@@ -13,6 +13,7 @@ import {
   PLAYER_STATE
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
+import { getWaterProfileAt } from '/shared/math.js';
 import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
@@ -107,6 +108,7 @@ const net = new NetworkManager(scene, {
   },
 
   onGameStarted(data) {
+    audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     currentMap = world.buildFromSeed(data.seed);
     minimap.bake(currentMap);
     world.syncLoot(data.loot || []);
@@ -170,6 +172,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    audio.setMusicEnabled(false);
     currentMap = world.buildFromSeed(data.seed);
     minimap.bake(currentMap);
     world.syncLoot(data.loot || []);
@@ -404,6 +407,8 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    audio.setMusicEnabled(true); // la música vuelve solo en el lobby
+    audio.stopAmbience?.();
     document.exitPointerLock?.();
     localPlayer.active = false;
     localPlayer.endSlide();
@@ -477,6 +482,42 @@ lobby.bindControls({
 
 let minimapAccum = 0;
 
+// Ambiente de partida (bosque, río, motor del avión) y explosiones de los cañones del AC-130
+const AIRBORNE_STATES = new Set([PLAYER_STATE.SKYDIVING, PLAYER_STATE.PARACHUTING]);
+const ambienceState = { inGame: false, riverProximity: 0, planeDistance: 1e9, inPlane: false, altitude: 0, swimming: false };
+let ambienceAccum = 0;
+let cannonClock = 0;
+
+function updateGameAudio(dt) {
+  const inGame = localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY;
+  // Cañonazos: mientras el avión dispara, un impacto cada ~0,6 s en su punto de mira
+  if (inGame && world.aircraftFiring && planeState?.active !== false) {
+    cannonClock -= dt;
+    if (cannonClock <= 0) {
+      cannonClock = 0.45 + Math.random() * 0.35;
+      const a = world.aircraftAim;
+      const d = Math.hypot(a.x - camera.position.x, a.y - camera.position.y, a.z - camera.position.z);
+      audio.playExplosion?.(d, a);
+    }
+  } else cannonClock = 0.2;
+
+  ambienceAccum += dt;
+  if (ambienceAccum < 0.1) return;
+  ambienceAccum = 0;
+  const s = ambienceState;
+  s.inGame = inGame;
+  s.inPlane = localPlayer.state === PLAYER_STATE.PLANE;
+  s.swimming = Boolean(localPlayer.isSwimming);
+  s.altitude = AIRBORNE_STATES.has(localPlayer.state) ? Math.max(0, localPlayer.y - 20) : 0;
+  const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
+  s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
+  s.planeDistance =
+    planeState && planeState.active !== false && world.planeSmoothPos
+      ? camera.position.distanceTo(world.planeSmoothPos)
+      : 1e9;
+  audio.updateAmbience?.(s);
+}
+
 // Contador de FPS del HUD (se actualiza dos veces por segundo; el DOM no se toca por fotograma)
 const fpsMeter = createFpsMeter({
   onUpdate(fps, level, worstMs) {
@@ -503,6 +544,7 @@ function renderFrame(dt, elapsed) {
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap);
   hud.update(dt);
+  updateGameAudio(dt);
 
   minimapAccum += dt;
   if (minimapAccum >= 0.05 && localPlayer.active) {

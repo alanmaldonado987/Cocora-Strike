@@ -91,6 +91,12 @@ export const aircraftMethods = {
     rig.setDoorsOpen(_aircraftCmds.doorsOpen);
     rig.aimTurrets(_aimTarget.set(_aircraftCmds.aimX, _aircraftCmds.aimY, _aircraftCmds.aimZ));
     rig.setFiring(_aircraftCmds.firing);
+    // Para el audio: si los cañones disparan y hacia dónde (punto de impacto cosmético)
+    this.aircraftFiring = _aircraftCmds.firing;
+    this.aircraftAim = this.aircraftAim || { x: 0, y: 0, z: 0 };
+    this.aircraftAim.x = _aircraftCmds.aimX;
+    this.aircraftAim.y = _aircraftCmds.aimY;
+    this.aircraftAim.z = _aircraftCmds.aimZ;
     rig.setInteriorLight?.(viewer?.state === PLAYER_STATE.PLANE);
   },
 

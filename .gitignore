@@ -13,3 +13,6 @@ playwright-report/
 
 # Repos externos descargados como fuente de modelos (pesan GB; los GLB optimizados van en client/assets/models)
 Modelos 3D/CocoraStrike (daycoder)/
+
+# Sonidos descargados (fuente; al juego solo van los recortes de client/assets/sounds)
+Modelos 3D/Sonidos (descargas)/

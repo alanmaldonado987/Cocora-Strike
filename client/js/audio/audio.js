@@ -4,6 +4,12 @@
 // - Gestor de polifonía con límite estricto de 24 voces (robo de la voz más lejana/antigua)
 // - Offset aleatorio en noiseBuffer y micro-variación de pitch para eliminar efecto metralleta robótico
 // - Espacialización direccional (StereoPannerNode / PannerNode) relativa a la cámara del jugador
+// - Sonidos grabados (armas, explosiones, agua, ambiente y avión) desde sampleBank.js; el sintetizador queda de respaldo
+
+import { sampleBankMethods } from './sampleBank.js';
+
+/** Volumen de la música del lobby (en partida queda en 0). */
+const MUSIC_VOLUME = 0.18;
 
 const DEFAULT_AUDIO_CFG = {
   maxVoices: 24,
@@ -65,6 +71,7 @@ export class SoundEngine {
 
     // Estado del planificador lookahead de música ambiental
     this.musicTimer = null;
+    this.musicWanted = true; // el juego arranca en el menú/lobby
     this.musicStep = 0;
     this.nextMusicNoteTime = 0;
 
@@ -105,8 +112,13 @@ export class SoundEngine {
     this.sfxGain.connect(this.masterGain);
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0.18;
+    this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME : 0;
     this.musicGain.connect(this.masterGain);
+
+    // Bus de ambiente (bosque, río, motor del avión): independiente de la música
+    this.ambienceGain = this.ctx.createGain();
+    this.ambienceGain.gain.value = 0.9;
+    this.ambienceGain.connect(this.masterGain);
 
     const sampleRate = this.ctx.sampleRate || 44100;
     const length = Math.floor(sampleRate * this.cfg.noiseBufferDurationSec);
@@ -116,7 +128,32 @@ export class SoundEngine {
       data[i] = Math.random() * 2 - 1;
     }
 
-    this.startAmbientMusic();
+    if (this.musicWanted) this.startAmbientMusic();
+    // Las muestras grabadas cargan en segundo plano; mientras tanto suena el sintetizador
+    this.loadSampleBank().catch(() => {});
+  }
+
+  /**
+   * Música solo en el lobby: en partida se apaga con un fundido corto y deja oír el ambiente, las armas y el avión.
+   * @param {boolean} on
+   */
+  setMusicEnabled(on) {
+    this.musicWanted = Boolean(on);
+    if (!this.ctx || !this.musicGain) return;
+    const now = this.ctx.currentTime;
+    const g = this.musicGain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    if (on) {
+      this.startAmbientMusic();
+      g.linearRampToValueAtTime(MUSIC_VOLUME, now + 1.2);
+    } else {
+      g.linearRampToValueAtTime(0, now + 1.0);
+      clearTimeout(this._musicStopTimer);
+      this._musicStopTimer = setTimeout(() => {
+        if (!this.musicWanted) this.stopAmbientMusic();
+      }, 1100);
+    }
   }
 
   dispose() {
@@ -366,6 +403,8 @@ export class SoundEngine {
     const pitchJitter = 0.96 + Math.random() * 0.08;
     const spatialPos = distance > 0.25 ? sourcePos : null;
 
+    if (this._playShotSample(weaponId, distance, spatialPos, maxHear)) return;
+
     if (weaponId === 'fists') {
       this.playFilteredNoise(0.11, 1450 * pitchJitter, 620, 0.28 * atten, {
         when: now,
@@ -596,19 +635,71 @@ export class SoundEngine {
   playSplash(strength = 1) {
     if (!this.ctx || this.muted) return;
     const s = Math.max(0.4, Math.min(1.4, strength));
+    if (this.playSample(s > 1 ? 'splash_big' : 'splash', { volume: 0.55 * s, jitter: 0.08 })) return;
     this.playFilteredNoise(0.42, 2400, 260, 0.34 * s);
     this._playPunchOsc('sine', 180, 60, 0.18, 0.16 * s);
   }
 
   playSwimStroke() {
     if (!this.ctx || this.muted) return;
+    // Brazada: chapoteo corto, más agudo y suave que un chapuzón
+    if (this.playSample('splash', { volume: 0.16, pitch: 1.3, jitter: 0.12, lowpass: 3200 })) return;
     this.playFilteredNoise(0.26, 1500, 520, 0.14);
   }
 
   playDrowning() {
     if (!this.ctx || this.muted) return;
+    // La toma dura varios segundos: no se superpone si el daño por ahogo llega seguido
+    const now = this.ctx.currentTime;
+    if (this.hasSample('drowning')) {
+      if (now - (this._lastDrownAt || -99) < 3.6) return;
+      this._lastDrownAt = now;
+      this.playSample('drowning', { volume: 0.45, jitter: 0.03 });
+      return;
+    }
     this._playPunchOsc('sine', 420, 140, 0.16, 0.12);
     this.playFilteredNoise(0.2, 700, 220, 0.16);
+  }
+
+  /**
+   * Explosión (cañones del AC-130, y en el futuro granadas): crujido cercano o retumbo grave lejano.
+   * @param {number} distance
+   * @param {{x:number,y:number,z:number}|null} sourcePos
+   */
+  playExplosion(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted) return;
+    const pos = distance > 0.25 ? sourcePos : null;
+    const far = distance > 140;
+    if (this.playSample(far && this.hasSample('explosion_far') ? 'explosion_far' : 'explosion', {
+      volume: far ? 1.0 : 0.85, distance, maxHear: 650, sourcePos: pos, jitter: 0.08
+    })) return;
+    const atten = Math.max(0.05, 1 - distance / 650);
+    this._playPunchOsc('sine', 90, 24, 0.7, 0.7 * atten, { distance, sourcePos: pos });
+    this.playFilteredNoise(0.9, 1800, 120, 0.6 * atten, { distance, sourcePos: pos });
+  }
+
+  /** Disparo con muestra grabada (toma cercana o lejana). Devuelve false si no hay muestra y se sintetiza. */
+  _playShotSample(weaponId, distance, sourcePos, maxHear) {
+    if (!this.samples) return false;
+    if (weaponId === 'fists') {
+      return this.playSample('melee_swing', { volume: 0.5, distance, maxHear: 40, sourcePos, jitter: 0.1 });
+    }
+    const near = `shot_${weaponId}`;
+    const far = `${near}_far`;
+    const useFar = distance > 45 && this.hasSample(far);
+    const ok = this.playSample(useFar ? far : near, {
+      volume: weaponId === 'sniper' || weaponId === 'shotgun' ? 1.0 : 0.85,
+      distance,
+      maxHear,
+      sourcePos,
+      jitter: 0.04
+    });
+    // Las tomas cercanas son muy secas: un golpe grave sintetizado les da cuerpo en las armas propias
+    if (ok && distance < 3) {
+      const body = weaponId === 'shotgun' || weaponId === 'sniper' ? 0.42 : 0.26;
+      this._playPunchOsc('sine', 120, 38, 0.16, body);
+    }
+    return ok;
   }
 
   playVault() {
@@ -780,3 +871,6 @@ export class SoundEngine {
     }
   }
 }
+
+// Banco de sonidos grabados (playSample, bucles de ambiente y motor del avión)
+Object.assign(SoundEngine.prototype, sampleBankMethods);

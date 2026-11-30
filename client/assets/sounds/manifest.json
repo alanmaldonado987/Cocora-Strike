@@ -1,0 +1,127 @@
+{
+ "samples": {
+  "shot_pistol": [
+   "shots/pistol_1.wav",
+   "shots/pistol_2.wav",
+   "shots/pistol_3.wav",
+   "shots/pistol_4.wav"
+  ],
+  "shot_pistol_far": [
+   "shots/pistol_far_1.wav",
+   "shots/pistol_far_2.wav",
+   "shots/pistol_far_3.wav"
+  ],
+  "shot_revolver": [
+   "shots/revolver_1.wav",
+   "shots/revolver_2.wav"
+  ],
+  "shot_revolver_far": [
+   "shots/revolver_far_1.wav",
+   "shots/revolver_far_2.wav"
+  ],
+  "shot_shotgun": [
+   "shots/shotgun_1.wav",
+   "shots/shotgun_2.wav",
+   "shots/shotgun_3.wav",
+   "shots/shotgun_4.wav"
+  ],
+  "shot_shotgun_far": [
+   "shots/shotgun_far_1.wav",
+   "shots/shotgun_far_2.wav",
+   "shots/shotgun_far_3.wav"
+  ],
+  "shot_smg": [
+   "shots/smg_1.wav",
+   "shots/smg_2.wav",
+   "shots/smg_3.wav",
+   "shots/smg_4.wav"
+  ],
+  "shot_smg_far": [
+   "shots/smg_far_1.wav",
+   "shots/smg_far_2.wav",
+   "shots/smg_far_3.wav"
+  ],
+  "shot_assault_rifle": [
+   "shots/assault_rifle_1.wav",
+   "shots/assault_rifle_2.wav",
+   "shots/assault_rifle_3.wav",
+   "shots/assault_rifle_4.wav"
+  ],
+  "shot_assault_rifle_far": [
+   "shots/assault_rifle_far_1.wav",
+   "shots/assault_rifle_far_2.wav"
+  ],
+  "shot_rifle": [
+   "shots/rifle_1.wav",
+   "shots/rifle_2.wav",
+   "shots/rifle_3.wav",
+   "shots/rifle_4.wav"
+  ],
+  "shot_rifle_far": [
+   "shots/rifle_far_1.wav",
+   "shots/rifle_far_2.wav",
+   "shots/rifle_far_3.wav"
+  ],
+  "shot_sniper": [
+   "shots/sniper_1.wav",
+   "shots/sniper_2.wav",
+   "shots/sniper_3.wav",
+   "shots/sniper_4.wav"
+  ],
+  "shot_sniper_far": [
+   "shots/sniper_far_1.wav",
+   "shots/sniper_far_2.wav",
+   "shots/sniper_far_3.wav"
+  ],
+  "explosion": [
+   "explosions/explosion_1.wav",
+   "explosions/explosion_2.wav",
+   "explosions/explosion_3.wav",
+   "explosions/explosion_4.wav",
+   "explosions/explosion_5.wav",
+   "explosions/synthetic_1.flac"
+  ],
+  "explosion_far": [
+   "explosions/rumble_1.wav",
+   "explosions/rumble_2.wav"
+  ],
+  "blast_small": [
+   "explosions/blast_1.wav",
+   "explosions/blast_2.wav",
+   "explosions/blast_3.wav"
+  ],
+  "melee_swing": [
+   "melee/slice_1.wav",
+   "melee/slice_2.wav"
+  ],
+  "melee_hit": [
+   "melee/hit_1.wav",
+   "melee/hit_2.wav",
+   "melee/hit_3.wav"
+  ],
+  "splash": [
+   "water/water_splash-01.flac",
+   "water/water_splash-02.flac",
+   "water/water_splash-03.flac",
+   "water/water_splash-04.flac",
+   "water/water_splash-05.flac",
+   "water/water_splash-06.flac"
+  ],
+  "splash_big": [
+   "water/splash1.wav",
+   "water/splash2.wav"
+  ],
+  "drowning": [
+   "water/drowning.wav"
+  ],
+  "amb_river": [
+   "ambient/river_loop.wav"
+  ],
+  "amb_forest": [
+   "ambient/forest_loop.mp3"
+  ],
+  "plane_engine": [
+   "plane/prop_loop.flac"
+  ]
+ }
+}

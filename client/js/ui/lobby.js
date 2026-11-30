@@ -12,6 +12,7 @@ import { escapeHtml } from './elements.js';
 export function createLobby({ ui, getSelfId }) {
   let hostId = null;
   let hostName = '';
+  let lastLobbyState = null;
   const isSelfHost = () => Boolean(hostId) && hostId === getSelfId();
 
   /**
@@ -51,6 +52,7 @@ export function createLobby({ ui, getSelfId }) {
 
   /** Refleja el estado del lobby enviado por el servidor. */
   function renderLobbyState(data) {
+    lastLobbyState = data;
     ui.lobbyCount.textContent = String(data.players.length);
     hostId = data.hostId || null;
     hostName = data.players.find((p) => p.id === hostId)?.name || '';
@@ -202,9 +204,12 @@ export function createLobby({ ui, getSelfId }) {
   }
 
   // El servidor reparte el estado del lobby ANTES de confirmar al jugador su id (lobby_joined): al recibirlo hay que
-  // volver a evaluar si es el anfitrión; si no, un anfitrión solo en la sala veía sus controles desactivados
+  // volver a evaluar si es el anfitrión; si no, un anfitrión solo en la sala veía sus controles desactivados.
+  // Se redibuja el último estado completo (no solo los controles) para que también la ficha propia diga «TÚ» en vez
+  // de «LAN» y el texto de la sala sea el del anfitrión, que antes quedaban mal hasta que entraba otro humano.
   function refreshHostControls() {
-    applyHostControls();
+    if (lastLobbyState) renderLobbyState(lastLobbyState);
+    else applyHostControls();
   }
 
   return { showNetworkInfo, showWaitingRoom, renderLobbyState, renderGameOver, bindControls, refreshHostControls };

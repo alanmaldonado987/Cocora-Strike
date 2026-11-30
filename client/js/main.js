@@ -34,6 +34,8 @@ import { createLobby } from './ui/lobby.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
+import { preloadCocoraModels } from './world/cocoraAssets.js';
+import { preloadSoldierModel } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
 const scene = new THREE.Scene();
@@ -42,7 +44,9 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 const renderer = createRenderer(container);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
-await preloadExternalModelAssets();
+// Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
+// avatar use el modelo procedural antiguo
+await Promise.all([preloadExternalModelAssets(), preloadCocoraModels(), preloadSoldierModel()]);
 const world = new VoxelWorld(scene);
 let currentMap = world.buildFromSeed(DEFAULT_MAP_SEED);
 

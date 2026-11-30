@@ -1,0 +1,174 @@
+// client/js/world/cocoraAssets.js
+// Modelos GLB del repo CocoraStrike (generados con Meshy) ya optimizados por tools/optimize_glb.py y servidos desde
+// client/assets/models/. Este módulo los precarga una sola vez (GLTFLoader local, sin CDN), convierte sus
+// materiales PBR a MeshToonMaterial (look cel-shaded del juego) y entrega copias normalizadas en metros.
+//
+// Las geometrías, texturas y materiales de cada plantilla se COMPARTEN entre copias (no se liberan al destruir
+// una copia): ver isSharedCocoraResource.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const BASE = '/assets/models/';
+
+/**
+ * Catálogo de modelos estáticos. `size`: medida objetivo en metros del lado más largo (o `height` para la
+ * altura). `yaw`: giro para que el frente/cañón del modelo quede hacia +Z. `grip`: fracción del largo (desde la
+ * culata, 0..1) donde va la mano; el origen del modelo queda en ese punto para montarlo en la mano.
+ */
+export const COCORA_MODELS = Object.freeze({
+  // Botín
+  ammo_box: { url: 'loot/ammo_box.glb', size: 0.42 },
+  medkit: { url: 'loot/medkit.glb', size: 0.42 },
+  bandage: { url: 'loot/bandage.glb', size: 0.26 },
+  // Armas de época (equivalente histórico de cada arma del juego)
+  pistol_9mm: { url: 'weapons/pistol_9mm.glb', size: 0.22, yaw: Math.PI / 2, grip: 0.22 },
+  revolver_38: { url: 'weapons/revolver_38.glb', size: 0.27, yaw: Math.PI / 2, grip: 0.22 },
+  shotgun: { url: 'weapons/shotgun.glb', size: 1.0, yaw: Math.PI / 2, grip: 0.38 },
+  smg: { url: 'weapons/smg.glb', size: 0.48, yaw: Math.PI / 2, grip: 0.32 },
+  akm: { url: 'weapons/akm.glb', size: 0.88, yaw: Math.PI / 2, grip: 0.36 },
+  fal: { url: 'weapons/fal.glb', size: 1.08, yaw: Math.PI / 2, grip: 0.36 },
+  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34 },
+  // El modelo tiene el mango perpendicular a la hoja: se gira para que el mango quede en la mano y la hoja arriba
+  machete: { url: 'weapons/machete.glb', size: 0.62, yaw: Math.PI / 2, pitch: -Math.PI / 2, grip: 0.12 }
+});
+
+/** Arma del juego -> modelo de época. */
+export const ERA_WEAPON_MODEL = Object.freeze({
+  fists: 'machete',
+  pistol: 'pistol_9mm',
+  revolver: 'revolver_38',
+  shotgun: 'shotgun',
+  smg: 'smg',
+  assault_rifle: 'akm',
+  rifle: 'fal',
+  sniper: 'sniper_338'
+});
+
+const _templates = new Map(); // key -> { scene, length, axis }
+const _sharedResources = new Set();
+let _toonGradient = null;
+let _loader = null;
+
+function toonGradient() {
+  if (_toonGradient) return _toonGradient;
+  // Misma rampa de 3 tonos que el resto de personajes/objetos cel-shaded
+  const data = new Uint8Array([86, 86, 86, 255, 168, 168, 168, 255, 255, 255, 255, 255]);
+  _toonGradient = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  _toonGradient.minFilter = THREE.NearestFilter;
+  _toonGradient.magFilter = THREE.NearestFilter;
+  _toonGradient.generateMipmaps = false;
+  _toonGradient.needsUpdate = true;
+  return _toonGradient;
+}
+
+/** Convierte el material PBR de glTF a toon (comparte la textura de color). */
+export function toToonMaterial(src) {
+  const mat = new THREE.MeshToonMaterial({
+    color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+    map: src.map || null,
+    gradientMap: toonGradient(),
+    side: src.side ?? THREE.FrontSide,
+    transparent: src.transparent,
+    alphaTest: src.alphaTest || 0
+  });
+  if (mat.map) {
+    mat.map.colorSpace = THREE.SRGBColorSpace;
+    mat.map.anisotropy = 4;
+  }
+  mat.name = src.name;
+  return mat;
+}
+
+function loader() {
+  _loader ??= new GLTFLoader();
+  return _loader;
+}
+
+/** Carga un GLB y convierte sus materiales a toon. Devuelve el `gltf` completo (escena y animaciones). */
+export async function loadCocoraGltf(url) {
+  const gltf = await loader().loadAsync(BASE + url);
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.material = toToonMaterial(o.material);
+    _sharedResources.add(o.geometry);
+    _sharedResources.add(o.material);
+    if (o.material.map) _sharedResources.add(o.material.map);
+  });
+  return gltf;
+}
+
+/** Precarga los modelos estáticos del catálogo (en paralelo). Los que fallen se registran y se omiten. */
+export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
+  await Promise.all(
+    keys.map(async (key) => {
+      if (_templates.has(key)) return;
+      const spec = COCORA_MODELS[key];
+      try {
+        const gltf = await loadCocoraGltf(spec.url);
+        _templates.set(key, normalizeTemplate(gltf.scene, spec));
+      } catch (err) {
+        console.warn(`[cocoraAssets] no se pudo cargar ${spec.url}:`, err?.message || err);
+      }
+    })
+  );
+}
+
+// Escala el modelo a su medida en metros, lo orienta hacia +Z y coloca el origen en el agarre (armas) o en la
+// base centrada (botín). Se hace una sola vez por plantilla.
+function normalizeTemplate(scene, spec) {
+  const pivot = new THREE.Group();
+  pivot.add(scene);
+  scene.rotation.set(spec.pitch || 0, spec.yaw || 0, 0); // orden XYZ: primero el giro (yaw), luego la inclinación (pitch)
+  pivot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const dim = box.getSize(new THREE.Vector3());
+  const longest = Math.max(dim.x, dim.y, dim.z) || 1;
+  const s = (spec.size || 1) / longest;
+  scene.scale.setScalar(s);
+  pivot.updateMatrixWorld(true);
+  box.setFromObject(scene);
+  const center = box.getCenter(new THREE.Vector3());
+  if (spec.grip !== undefined) {
+    // Arma: el cañón apunta a +Z; la culata está en box.min.z. La mano va a `grip` del largo y algo por debajo
+    // del eje para que el arma quede "empuñada" y no atravesada por la mano.
+    const gripZ = box.min.z + (box.max.z - box.min.z) * spec.grip;
+    scene.position.set(-center.x, -(box.min.y + (box.max.y - box.min.y) * 0.45), -gripZ);
+  } else {
+    // Botín: apoyado en el suelo (y = 0) y centrado
+    scene.position.set(-center.x, -box.min.y, -center.z);
+  }
+  pivot.updateMatrixWorld(true);
+  box.setFromObject(scene);
+  return { pivot, box: box.clone() };
+}
+
+export function hasCocoraModel(key) {
+  return _templates.has(key);
+}
+
+/**
+ * Copia lista para añadir a la escena (comparte geometría y material con la plantilla).
+ * En armas añade `userData.muzzleTip` en la boca del cañón (+Z), como las armas procedurales.
+ * @returns {THREE.Group | null}
+ */
+export function createCocoraModel(key) {
+  const tpl = _templates.get(key);
+  if (!tpl) return null;
+  const root = tpl.pivot.clone(true);
+  root.name = `cocora_${key}`;
+  if (COCORA_MODELS[key].grip !== undefined) {
+    const tip = new THREE.Object3D();
+    tip.position.set(0, (tpl.box.min.y + tpl.box.max.y) * 0.5 + 0.02, tpl.box.max.z);
+    root.add(tip);
+    root.userData.muzzleTip = tip;
+  }
+  return root;
+}
+
+/** Geometría/material/textura compartidos por las plantillas Cocora: nunca liberarlos desde una copia. */
+export function isSharedCocoraResource(resource) {
+  return _sharedResources.has(resource);
+}

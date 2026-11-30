@@ -15,8 +15,9 @@ import {
   applyActiveWeaponVisibility,
   readMuzzleWorldPosition
 } from './avatarPerf.js';
-import { createDetailedWeaponMesh } from './weapons.js';
+import { createDetailedWeaponMesh, createEraWeaponMesh } from './weapons.js';
 import { createAvatarAnimator } from './animation.js';
+import { createSoldierAvatar, isSoldierModelReady } from './soldierAvatar.js';
 
 
 
@@ -143,8 +144,29 @@ export function createParachuteCanopy() {
   return parachute;
 }
 
-// ==================== AVATAR PAISA INTEGRADO DESDE "MODELOS 3D/" (ESCALA 1.80M) ====================
+const ERA_WEAPON_IDS = ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
+
+// Dependencias que el avatar de soldado toma de este módulo (paracaídas, placa de nombre, colores y armas)
+const SOLDIER_DEPS = {
+  colors: AVATAR_COLORS,
+  createParachute: () => createParachuteCanopy(),
+  createOverheadPlate: (name, hex) => createEnemyOverheadPlate(name, hex),
+  createWeapons: () => Object.fromEntries(ERA_WEAPON_IDS.map((id) => [id, createEraWeaponMesh(id)])),
+  isSharedWeaponGeometry: (geo) => isSharedArmasV1Geometry(geo)
+};
+
+/**
+ * Avatar de jugador/bot. Usa el soldado con esqueleto y animaciones (client/assets/models/characters) que
+ * main.js precarga antes de entrar al juego; el avatar procedural antiguo solo queda como respaldo si ese
+ * modelo no pudo cargarse.
+ */
 export function createVoxelAvatar(name, colorIdx = 0, isLocal = false) {
+  if (isSoldierModelReady()) return createSoldierAvatar(name, colorIdx, isLocal, SOLDIER_DEPS);
+  return createLegacyPaisaAvatar(name, colorIdx, isLocal);
+}
+
+// ==================== AVATAR PAISA PROCEDURAL (RESPALDO) ====================
+function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false) {
   const shirtHex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
   const toonGrad = getSharedToonGradient();
 

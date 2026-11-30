@@ -3,6 +3,7 @@
 // precalentamiento progresivo de la GPU (shaders + subida de geometrías) para evitar congelones.
 
 import * as THREE from 'three';
+import { readRenderBackend } from './renderBackend.js';
 
 /** Tope de pixelRatio: por encima de 1.5 el coste de fill-rate no compensa la nitidez. */
 export const MAX_PIXEL_RATIO = 1.5;
@@ -33,13 +34,25 @@ export function readQualityPreset() {
 }
 
 /**
- * Crea el renderer principal y lo inserta en el contenedor.
+ * Crea el renderer principal y lo inserta en el contenedor. Con ?render=webgpu usa WebGPURenderer (experimental:
+ * WebGPU si el navegador lo tiene, si no su backend WebGL 2), con los parches de shader portados a TSL.
  * @param {HTMLElement} container
  * @param {{ maxPixelRatio: number, antialias: boolean }} [preset]
- * @returns {THREE.WebGLRenderer}
+ * @returns {Promise<any>} WebGLRenderer o WebGPURenderer
  */
-export function createRenderer(container, preset = QUALITY_PRESETS.alta) {
-  const renderer = new THREE.WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
+export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
+  let renderer;
+  if (readRenderBackend() === 'webgpu') {
+    const { WebGPURenderer } = await import('three/webgpu');
+    const { installNodePatches } = await import('../world/nodePatches.js');
+    renderer = new WebGPURenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
+    await renderer.init();
+    installNodePatches(renderer);
+    renderer.userData = { backend: renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGPURenderer/WebGL2' };
+  } else {
+    renderer = new THREE.WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
+    renderer.userData = { backend: 'WebGL' };
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -79,7 +92,8 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
 
   function warmUpGpu() {
     for (const [s, cam] of [[scene, camera], [localPlayer.fpRig?.scene, localPlayer.fpRig?.camera]]) {
-      if (s && cam) renderer.compile(s, cam);
+      // WebGPURenderer solo compila en asíncrono (no bloquea; el precalentado por lotes cubre el resto)
+      if (s && cam) (renderer.compile ? renderer.compile(s, cam) : renderer.compileAsync(s, cam));
     }
   }
 

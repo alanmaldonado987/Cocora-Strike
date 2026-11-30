@@ -32,7 +32,8 @@ export function createPerfOverlay({ renderer, world }) {
 
   return {
     afterMainRender() {
-      calls = renderer.info.render.calls;
+      // WebGPURenderer: render.calls es acumulado; drawCalls es el del fotograma
+      calls = renderer.info.render.drawCalls ?? renderer.info.render.calls;
       triangles = renderer.info.render.triangles;
       if (calls > maxCalls) maxCalls = calls;
     },
@@ -53,7 +54,7 @@ export function createPerfOverlay({ renderer, world }) {
       el.textContent =
         `${fps.toFixed(0)} fps · peor ${worst.toFixed(1)} ms\n` +
         `draw calls ${calls} (máx ${maxCalls}) · ${(triangles / 1000).toFixed(0)}k tri\n` +
-        `geo ${mem.geometries} · tex ${mem.textures} · shaders ${renderer.info.programs?.length ?? '?'}\n` +
+        `geo ${mem.geometries} · tex ${mem.textures} · shaders ${renderer.info.programs?.length ?? mem.programs ?? '?'} · ${renderer.userData?.backend ?? ''}\n` +
         `pixelRatio ${renderer.getPixelRatio().toFixed(2)} · vegetación ${tiles}`;
       windowStart = now;
       frames = 0;

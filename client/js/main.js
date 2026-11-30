@@ -47,7 +47,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 const quality = readQualityPreset();
-const renderer = createRenderer(container, quality);
+const renderer = await createRenderer(container, quality);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún

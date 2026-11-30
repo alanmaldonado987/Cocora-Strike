@@ -64,6 +64,7 @@ export class DoorBatcher {
     occluder.name = 'doorOccluder';
     occluder.matrixAutoUpdate = false;
     occluder.matrix.copy(local[0]);
+    occluder.matrixWorldNeedsUpdate = true; // matriz puesta a mano (desde r185 updateWorldMatrix lo respeta)
     pivot.add(occluder);
     this.root.add(pivot);
     this.doors.push({ pivot, local, visible: true });

@@ -83,6 +83,7 @@ export function getConsolidatedMaterial(mat, key, cache) {
     out.metalness = 1;
     out.onBeforeCompile = patchPbrFromAttribute;
     out.customProgramCacheKey = () => 'consolidated-pbr-rm';
+    out.userData.pbrFromAttribute = true; // equivalente TSL para WebGPURenderer (nodePatches.js)
   } else if (mat.userData?.celRim !== undefined) {
     // El cierre del contorno ya trae su intensidad; reutilizarlo deja el mismo shader
     out.onBeforeCompile = mat.onBeforeCompile;

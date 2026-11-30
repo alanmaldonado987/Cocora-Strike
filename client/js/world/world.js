@@ -20,6 +20,7 @@ import { materialMethods } from './materials.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
+import { visibilityMethods } from './visibility.js';
 import { wildlifeMethods } from './wildlife.js';
 
 export class VoxelWorld {
@@ -179,6 +180,7 @@ export class VoxelWorld {
     this.buildRealisticStructuresAndPOIs(this.mapData);
     this.buildInstancedEnvironment(this.mapData);
     this.rebuildCameraOccluders();
+    this.buildHorizonCulling(this.mapData);
     return this.mapData;
   }
 
@@ -385,5 +387,6 @@ mixMethods(
   aircraftMethods,
   lootMethods,
   wildlifeMethods,
-  effectMethods
+  effectMethods,
+  visibilityMethods
 );

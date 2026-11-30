@@ -78,6 +78,8 @@ export const lightMethods = {
     if (viewerPos && this.groundCover) this.groundCover.update(viewerPos);
     // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
+    // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja
+    if (camera) this.updateHorizonCulling(camera);
 
     if (!camera) return;
 

@@ -573,6 +573,7 @@ export const structureMethods = {
   // Edificaciones de época (GLB del repo CocoraStrike) colocadas por shared/map/eraStructures.js. Se añaden
   // DESPUÉS de fusionar los estáticos: sus geometrías son compartidas entre copias y no deben bakearse.
   addEraStructures(map) {
+    this.eraModels = [];
     for (const e of map.eraStructures || []) {
       const model = createCocoraModel(`era_${e.key}`);
       if (!model) continue;
@@ -585,6 +586,7 @@ export const structureMethods = {
         }
       });
       this.structuresGroup.add(model);
+      this.eraModels.push(model);
     }
   },
 

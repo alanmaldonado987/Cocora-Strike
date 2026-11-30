@@ -21,6 +21,8 @@ export function queryUiElements() {
     btnClearBots: document.getElementById('btn-clear-bots'),
     btnStartSolo: document.getElementById('btn-start-solo'),
     btnStartMatch: document.getElementById('btn-start-match'),
+    btnArmory: document.getElementById('btn-armory'),
+    hostHint: document.getElementById('host-hint'),
   
     hudScreen: document.getElementById('hud-screen'),
     sniperScopeOverlay: document.getElementById('sniper-scope-overlay'),

@@ -1216,3 +1216,70 @@ kbd {
   background: linear-gradient(90deg, #ef4444, #f59e0b);
   transition: width 0.12s ease-out;
 }
+
+/* ==================== Armería del lobby (apariencia de armas) ==================== */
+.armory-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.72);
+}
+.armory-overlay.hidden { display: none; }
+.armory-box {
+  width: min(920px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  background: rgba(15, 23, 42, 0.97);
+  border: 2px solid var(--ink-outline);
+  border-radius: 14px;
+  padding: 16px 18px;
+  color: #e2e8f0;
+}
+.armory-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.armory-head h2 { margin: 0; font-size: 1.15rem; }
+.armory-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.armory-tab {
+  background: rgba(30, 41, 59, 0.9);
+  color: #cbd5e1;
+  border: 1.5px solid #334155;
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.armory-tab.active { background: #f59e0b; color: #111827; border-color: #f59e0b; }
+.armory-body { display: grid; grid-template-columns: 420px 1fr; gap: 14px; }
+.armory-preview canvas, .armory-canvas-slot { width: 420px; height: 260px; border-radius: 10px; background: radial-gradient(circle at 50% 40%, #1e293b, #0b1220); display: block; }
+.armory-caption { margin-top: 6px; font-size: 0.82rem; color: #94a3b8; }
+.armory-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow: auto; }
+.armory-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1.5px solid #334155;
+  background: rgba(30, 41, 59, 0.75);
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+.armory-item:hover { border-color: #64748b; }
+.armory-item.selected { border-color: #22c55e; background: rgba(34, 197, 94, 0.16); }
+.armory-tag { font-size: 0.7rem; padding: 2px 6px; border-radius: 6px; background: #334155; color: #e2e8f0; }
+.armory-note { margin: 10px 0 0; font-size: 0.78rem; color: #94a3b8; }
+.host-hint { margin: 8px 0 0; font-size: 0.85rem; color: #fbbf24; font-weight: 700; }
+.host-hint.hidden { display: none; }
+@media (max-width: 760px) { .armory-body { grid-template-columns: 1fr; } }
+
+/* Controles de sala deshabilitados para quien no es anfitrión */
+.btn:disabled,
+select:disabled {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+  cursor: not-allowed;
+}

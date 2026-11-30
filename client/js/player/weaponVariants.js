@@ -1,0 +1,351 @@
+// client/js/player/weaponVariants.js
+// Fábrica de apariencias de arma (ver shared/weaponVariants.js). Todas las variantes cumplen el MISMO contrato que
+// el resto del juego espera de un arma:
+//   - grupo con el cañón (o la hoja) hacia +Z y el origen en la empuñadura (donde va la mano derecha);
+//   - userData.muzzleTip (boca del cañón / punta de la hoja), userData.muzzleFlash (fogonazo, armas de fuego) y
+//     userData.forendGripPos (dónde apoya la mano izquierda);
+//   - userData.isNormalizedModel = true (posición en primera persona calculada desde su geometría).
+// Las plantillas se construyen una sola vez por variante y cada copia comparte geometría y materiales.
+// Las armas procedurales v2 tienen decenas de piezas: se fusionan por material para no disparar los draw calls.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
+import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
+
+/** Medida objetivo (m) del lado más largo y fracción del largo (desde la culata) donde va la mano, por ranura. */
+const SLOT_FORM = {
+  fists: { size: 0.62, grip: 0.1 },
+  pistol: { size: 0.22, grip: 0.22 },
+  revolver: { size: 0.27, grip: 0.22 },
+  shotgun: { size: 1.0, grip: 0.38 },
+  smg: { size: 0.48, grip: 0.32 },
+  assault_rifle: { size: 0.9, grip: 0.36 },
+  rifle: { size: 1.08, grip: 0.36 },
+  sniper: { size: 1.18, grip: 0.34 }
+};
+const HANDGUNS = new Set(['pistol', 'revolver']);
+
+let _v2 = null; // módulo armasV2 (catálogo + materiales)
+let _v2Materials = null;
+let _melee = null; // módulo armasMelee
+const _templates = new Map(); // `${source}:${ref}` -> { root, muzzle: Vector3 }
+
+/** Carga los generadores procedurales v2 y de cuerpo a cuerpo (una vez, al arrancar el cliente). */
+export async function preloadWeaponVariantSources() {
+  const [v2, catalog, factory] = await Promise.all([
+    import('/Modelos%203D/armasV2/index.js').catch((e) => (console.warn('[armas] v2 no disponible:', e?.message), null)),
+    import('/Modelos%203D/armasMelee/data/catalog.js').catch((e) => (console.warn('[armas] catálogo cuerpo a cuerpo no disponible:', e?.message), null)),
+    import('/Modelos%203D/armasMelee/three/MeleeWeaponFactory.js').catch(() => null)
+  ]);
+  _v2 = v2;
+  if (catalog && factory) _melee = { catalog, factory: factory.weaponFactory };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Normalización común: escala a metros, orienta hacia +Z y coloca el origen en la empuñadura
+// ---------------------------------------------------------------------------------------------------------------
+const _box = new THREE.Box3();
+const _v = new THREE.Vector3();
+
+function normalize(object, { yaw = 0, pitch = 0, basis = null, size, grip, gripAtOrigin = false }, muzzleLocal = null) {
+  const pivot = new THREE.Group();
+  const inner = new THREE.Group();
+  inner.add(object);
+  if (basis) inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...basis));
+  else inner.rotation.set(pitch, yaw, 0);
+  pivot.add(inner);
+  pivot.updateMatrixWorld(true);
+  _box.setFromObject(inner);
+  const dim = _box.getSize(_v);
+  const s = size / (Math.max(dim.x, dim.y, dim.z) || 1);
+  inner.scale.setScalar(s);
+  pivot.updateMatrixWorld(true);
+  _box.setFromObject(inner);
+  const center = _box.getCenter(new THREE.Vector3());
+  if (!gripAtOrigin) {
+    const gripZ = _box.min.z + (_box.max.z - _box.min.z) * grip;
+    inner.position.set(-center.x, -(_box.min.y + (_box.max.y - _box.min.y) * 0.45), -gripZ);
+  }
+  pivot.updateMatrixWorld(true);
+  _box.setFromObject(inner);
+  // Punta: la del modelo si la trae; si no, el centro de la cara delantera de la caja
+  const tip = muzzleLocal
+    ? object.localToWorld(muzzleLocal.clone())
+    : new THREE.Vector3((_box.min.x + _box.max.x) * 0.5, (_box.min.y + _box.max.y) * 0.5 + 0.02, _box.max.z);
+  return { root: pivot, tip, box: _box.clone() };
+}
+
+// Fusiona las mallas estáticas de un arma por material (una draw call por material en vez de una por pieza)
+function mergeByMaterial(root) {
+  root.updateMatrixWorld(true);
+  const byMat = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const ng = g.index ? g.toNonIndexed() : g;
+    const list = byMat.get(o.material) || [];
+    list.push(ng);
+    byMat.set(o.material, list);
+  });
+  const out = new THREE.Group();
+  for (const [mat, geos] of byMat) {
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = true;
+    markSharedCocoraResource(merged);
+    out.add(mesh);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Plantillas por fuente
+// ---------------------------------------------------------------------------------------------------------------
+function v2Template(slot, ref) {
+  if (!_v2) return null;
+  const def = _v2.WEAPON_CATALOG.find((d) => d.id === ref);
+  if (!def) return null;
+  _v2Materials ??= _v2.createWeaponMaterialLibrary();
+  const result = def.build(_v2Materials);
+  // Los modelos v2 se construyen a lo largo de X. La boca del cañón es el extremo MÁS ESTRECHO (la culata o la
+  // empuñadura ocupan más alto): de ahí salen el sentido del arma y el punto exacto de la boca
+  const merged = mergeByMaterial(result.root);
+  const muzzle = findMuzzleEnd(merged, V2_MUZZLE_AT_WIDE_END.has(ref));
+  const yaw = muzzle.x < 0 ? Math.PI / 2 : -Math.PI / 2;
+  for (const mat of new Set([...merged.children].map((m) => m.material))) markSharedCocoraResource(mat);
+  const form = SLOT_FORM[slot] || { size: 0.6, grip: 0.4 };
+  const muzzleAbs = new THREE.Vector3(muzzle.userData.absX, muzzle.y, muzzle.z);
+  return normalize(merged, { yaw, size: form.size, grip: form.grip }, muzzleAbs);
+}
+
+function meleeTemplate(ref) {
+  if (!_melee) return null;
+  const config = _melee.catalog.WEAPONS.find((w) => w.id === ref);
+  if (!config) return null;
+  const rig = _melee.factory.build(config);
+  rig.gizmos.visible = false;
+  // Hoja a lo largo de +Y con la empuñadura en el origen: se gira para que la hoja apunte a +Z
+  const visual = rig.gripPivot;
+  visual.removeFromParent();
+  visual.traverse((o) => {
+    if (o.isMesh) {
+      markSharedCocoraResource(o.geometry);
+      markSharedCocoraResource(o.material);
+    }
+  });
+  const size = config.kind === 'knife' ? 0.34 : 0.66;
+  // Base: X (ancho de la hoja) -> +Y, Y (largo) -> +Z, Z (grosor) -> +X: la hoja queda vertical, filo abajo/arriba
+  const basis = [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)];
+  return normalize(visual, { basis, size, gripAtOrigin: true }, rig.tipLocal.clone());
+}
+
+// Extremo estrecho a lo largo de X (boca del cañón) en el espacio del grupo fusionado. Devuelve un punto con
+// x = extremo (con signo relativo al centro: negativo si la boca está en -X), y/z = centro de esa sección.
+// Excepciones: armas cuyo extremo del cañón es más alto que la empuñadura (el revólver lleva el tambor delante)
+const V2_MUZZLE_AT_WIDE_END = new Set(['revolver-357']);
+
+function findMuzzleEnd(group, wideEnd = false) {
+  _box.setFromObject(group);
+  const minX = _box.min.x, maxX = _box.max.x, cx = (minX + maxX) * 0.5;
+  const band = (maxX - minX) * 0.08;
+  const ends = [{ lo: Infinity, hi: -Infinity, sy: 0, sz: 0, n: 0 }, { lo: Infinity, hi: -Infinity, sy: 0, sz: 0, n: 0 }];
+  for (const mesh of group.children) {
+    const pos = mesh.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const e = x < minX + band ? ends[0] : x > maxX - band ? ends[1] : null;
+      if (!e) continue;
+      const y = pos.getY(i);
+      if (y < e.lo) e.lo = y;
+      if (y > e.hi) e.hi = y;
+      e.sy += y;
+      e.sz += pos.getZ(i);
+      e.n++;
+    }
+  }
+  const h0 = ends[0].hi - ends[0].lo, h1 = ends[1].hi - ends[1].lo;
+  const muzzleAtMax = wideEnd ? h1 > h0 : h1 <= h0;
+  const e = muzzleAtMax ? ends[1] : ends[0];
+  // Punto devuelto relativo al centro en X para conocer el sentido; normalize() recibe el punto absoluto
+  const p = new THREE.Vector3(muzzleAtMax ? maxX : minX, e.n ? e.sy / e.n : 0, e.n ? e.sz / e.n : 0);
+  p.x -= cx;
+  p.userData = { absX: muzzleAtMax ? maxX : minX };
+  return p;
+}
+
+function getTemplate(slot, variant) {
+  const key = `${slot}|${variant.id}`;
+  if (_templates.has(key)) return _templates.get(key);
+  let tpl = null;
+  try {
+    if (variant.source === 'v2') tpl = v2Template(slot, variant.ref);
+    else if (variant.source === 'melee') tpl = meleeTemplate(variant.ref);
+  } catch (err) {
+    console.warn(`[armas] no se pudo construir ${variant.id}:`, err?.message || err);
+  }
+  _templates.set(key, tpl);
+  return tpl;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fogonazo compartido y contrato de arma
+// ---------------------------------------------------------------------------------------------------------------
+let _flash = null;
+function flashResources() {
+  if (_flash) return _flash;
+  const outerGeo = new THREE.ConeGeometry(0.07, 0.26, 8, 1, true);
+  outerGeo.rotateX(Math.PI / 2);
+  outerGeo.translate(0, 0, 0.13);
+  const coreGeo = new THREE.SphereGeometry(0.04, 8, 6);
+  const outerMat = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
+  const coreMat = new THREE.MeshBasicMaterial({ color: '#fff7d6', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
+  for (const r of [outerGeo, coreGeo, outerMat, coreMat]) markSharedCocoraResource(r);
+  _flash = { outerGeo, coreGeo, outerMat, coreMat };
+  return _flash;
+}
+
+function finishWeapon(model, slot, tipPos) {
+  const tip = model.userData.muzzleTip || new THREE.Object3D();
+  if (!model.userData.muzzleTip) {
+    tip.position.copy(tipPos);
+    model.add(tip);
+    model.userData.muzzleTip = tip;
+  }
+  if (slot !== 'fists') {
+    const fm = flashResources();
+    const flash = new THREE.Group();
+    flash.add(new THREE.Mesh(fm.outerGeo, fm.outerMat), new THREE.Mesh(fm.coreGeo, fm.coreMat));
+    flash.visible = false;
+    tip.add(flash);
+    model.userData.muzzleFlash = flash;
+    // Mano izquierda: guardamanos (~55 % del cañón) en armas largas; bajo la empuñadura en pistolas
+    model.userData.forendGripPos = HANDGUNS.has(slot)
+      ? new THREE.Vector3(0, tip.position.y - 0.07, tip.position.z * 0.05)
+      : new THREE.Vector3(0, tip.position.y - 0.035, tip.position.z * 0.55);
+  }
+  model.userData.isNormalizedModel = true;
+  model.userData.isEraModel = true; // compatibilidad con el código que ya distinguía los GLB
+  return model;
+}
+
+/**
+ * Crea el arma de una ranura con la apariencia elegida (o la de por defecto si no existe o no cargó).
+ * @param {string} slot fists | pistol | revolver | shotgun | smg | assault_rifle | rifle | sniper
+ * @param {string} [variantId]
+ * @returns {THREE.Object3D}
+ */
+export function createWeaponVariantMesh(slot, variantId) {
+  const variant = getWeaponVariant(slot, variantId) || getWeaponVariant(slot, DEFAULT_WEAPON_SKINS[slot]);
+  const model = variant ? buildVariant(slot, variant) : null;
+  if (model) return model;
+  // Respaldo: arma procedural clásica
+  return slot === 'fists' ? createCafeteroMachete() : createArmasV1WeaponMesh(slot, 1.0);
+}
+
+function buildVariant(slot, variant) {
+  if (variant.source === 'cafetero') return createCafeteroMachete();
+  if (variant.source === 'v1') return createArmasV1WeaponMesh(slot, 1.0);
+  if (variant.source === 'glb') {
+    const m = createCocoraModel(variant.ref);
+    return m ? finishWeapon(m, slot, null) : null;
+  }
+  const tpl = getTemplate(slot, variant);
+  if (!tpl) return null;
+  const copy = tpl.root.clone(true);
+  return finishWeapon(copy, slot, tpl.tip);
+}
+
+/**
+ * Construye en segundo plano las plantillas procedurales (v2 y armas blancas): cada una cuesta 0.2-0.7 s de CPU y,
+ * hecha bajo demanda en plena partida (p. ej. al aparecer un bot con otra apariencia), produciría tirones. Se hace
+ * una por hueco libre del navegador mientras el jugador está en el menú o el lobby.
+ * @param {string[]} [priority] ids de variante a construir primero (las del propio jugador)
+ */
+export function warmWeaponVariantTemplates(priority = []) {
+  const queue = [];
+  for (const [slot, list] of Object.entries(WEAPON_VARIANTS)) {
+    for (const v of list) if (v.source === 'v2' || v.source === 'melee') queue.push([slot, v]);
+  }
+  queue.sort((a, b) => (priority.includes(b[1].id) ? 1 : 0) - (priority.includes(a[1].id) ? 1 : 0));
+  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 0 }), 30));
+  const step = () => {
+    const next = queue.shift();
+    if (!next) return;
+    getTemplate(next[0], next[1]);
+    idle(step);
+  };
+  idle(step);
+}
+
+/** Vista previa de cualquier modelo del catálogo (incluido el arsenal sin mecánica). */
+export function createArsenalPreviewMesh(variant) {
+  if (variant.source === 'glb') return createCocoraModel(variant.ref);
+  const tpl = getTemplate('preview', variant);
+  return tpl ? tpl.root.clone(true) : null;
+}
+
+/** Crea las 8 armas de un avatar según su elección. */
+export function createWeaponSet(skins = DEFAULT_WEAPON_SKINS) {
+  return Object.fromEntries(WEAPON_VARIANT_SLOTS.map((slot) => [slot, createWeaponVariantMesh(slot, skins?.[slot])]));
+}
+
+/** Libera solo lo que no es compartido (las plantillas y los materiales del catálogo se reutilizan). */
+export function disposeWeaponMesh(mesh, isSharedGeometry = () => false) {
+  mesh.removeFromParent();
+  mesh.traverse((o) => {
+    if (o.geometry && !isSharedCocoraResource(o.geometry) && !isSharedGeometry(o.geometry)) o.geometry.dispose();
+  });
+}
+
+// Machete cafetero procedural (~0.52 m), el arma blanca original del juego
+let _cafetero = null;
+function createCafeteroMachete() {
+  if (!_cafetero) {
+    const walnut = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#5b3a1e' }));
+    const brass = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#c9a227' }));
+    const steel = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#cfd6dc' }));
+    const parts = [];
+    const grip = new THREE.CylinderGeometry(0.018, 0.022, 0.14, 10);
+    grip.rotateX(Math.PI / 2);
+    grip.translate(0, -0.01, 0.02);
+    parts.push([grip, walnut]);
+    const guard = new THREE.CapsuleGeometry(0.012, 0.06, 3, 8);
+    guard.translate(0, 0, 0.095);
+    parts.push([guard, brass]);
+    // Hoja con perfil curvo (forma de machete, no una caja)
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -0.022);
+    shape.quadraticCurveTo(0.24, -0.03, 0.42, -0.018);
+    shape.quadraticCurveTo(0.47, 0.0, 0.43, 0.03);
+    shape.quadraticCurveTo(0.22, 0.028, 0, 0.022);
+    shape.closePath();
+    const blade = new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 1, curveSegments: 10 });
+    blade.translate(0, 0, -0.003);
+    blade.rotateY(-Math.PI / 2);
+    blade.translate(0, 0.004, 0.1);
+    parts.push([blade, steel]);
+    for (const [g, m] of parts) {
+      markSharedCocoraResource(g);
+      markSharedCocoraResource(m);
+    }
+    _cafetero = parts;
+  }
+  const root = new THREE.Group();
+  for (const [g, m] of _cafetero) {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.castShadow = true;
+    root.add(mesh);
+  }
+  const tip = new THREE.Object3D();
+  tip.position.set(0, 0, 0.54);
+  root.add(tip);
+  root.userData.muzzleTip = tip;
+  root.userData.isNormalizedModel = true;
+  return root;
+}

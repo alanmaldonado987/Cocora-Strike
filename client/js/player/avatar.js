@@ -15,7 +15,8 @@ import {
   applyActiveWeaponVisibility,
   readMuzzleWorldPosition
 } from './avatarPerf.js';
-import { createDetailedWeaponMesh, createEraWeaponMesh } from './weapons.js';
+import { createDetailedWeaponMesh } from './weapons.js';
+import { createWeaponSet, disposeWeaponMesh } from './weaponVariants.js';
 import { createAvatarAnimator } from './animation.js';
 import { createSoldierAvatar, isSoldierModelReady } from './soldierAvatar.js';
 
@@ -144,14 +145,13 @@ export function createParachuteCanopy() {
   return parachute;
 }
 
-const ERA_WEAPON_IDS = ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
-
 // Dependencias que el avatar de soldado toma de este módulo (paracaídas, placa de nombre, colores y armas)
 const SOLDIER_DEPS = {
   colors: AVATAR_COLORS,
   createParachute: () => createParachuteCanopy(),
   createOverheadPlate: (name, hex) => createEnemyOverheadPlate(name, hex),
-  createWeapons: () => Object.fromEntries(ERA_WEAPON_IDS.map((id) => [id, createEraWeaponMesh(id)])),
+  createWeapons: (skins) => createWeaponSet(skins),
+  disposeWeapon: (mesh) => disposeWeaponMesh(mesh, isSharedArmasV1Geometry),
   isSharedWeaponGeometry: (geo) => isSharedArmasV1Geometry(geo)
 };
 
@@ -160,8 +160,8 @@ const SOLDIER_DEPS = {
  * main.js precarga antes de entrar al juego; el avatar procedural antiguo solo queda como respaldo si ese
  * modelo no pudo cargarse.
  */
-export function createVoxelAvatar(name, colorIdx = 0, isLocal = false) {
-  if (isSoldierModelReady()) return createSoldierAvatar(name, colorIdx, isLocal, SOLDIER_DEPS);
+export function createVoxelAvatar(name, colorIdx = 0, isLocal = false, weaponSkins = null) {
+  if (isSoldierModelReady()) return createSoldierAvatar(name, colorIdx, isLocal, SOLDIER_DEPS, weaponSkins);
   return createLegacyPaisaAvatar(name, colorIdx, isLocal);
 }
 

@@ -16,4 +16,7 @@ opt Characters/soldier_combat.glb characters/soldier_combat.anim.glb --anim-only
 for m in ammo_box medkit bandage; do opt "Loot/$m.glb" "loot/$m.glb" --tex 512; done
 
 # Armas de época (las que usa el juego hoy, con su equivalente histórico)
-for m in pistol_9mm revolver_38 shotgun smg akm fal sniper_338; do opt "Weapons/$m.glb" "weapons/$m.glb" --tex 512; done
+for m in pistol_9mm revolver_38 shotgun smg akm fal sniper_338 galil m4_carbine m60 m2_50cal grenade landmine mortar_60mm tatuco combat_knife; do opt "Weapons/$m.glb" "weapons/$m.glb" --tex 512; done
+
+# Edificaciones de época (exteriores con colisión de caja; ver shared/map/eraStructures.js)
+for m in tienda church finca_1f lab_shack outpost warehouse rural_house lumber_house camp_shelter andean_ruins barrels; do opt "Structures/$m.glb" "structures/$m.glb" --tex 1024; done

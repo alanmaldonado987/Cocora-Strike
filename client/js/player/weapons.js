@@ -5,7 +5,8 @@
 
 import * as THREE from 'three';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
-import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from '../world/cocoraAssets.js';
+import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
+import { createWeaponVariantMesh } from './weaponVariants.js';
 import {
   WEAPONS,
   WEAPON_SLOTS,
@@ -108,42 +109,11 @@ function getWeaponMaterials() {
 
 // Modelos 3D completos de "Armas v1" en escala métrica real (con geometrías y materiales PBR compartidos en caché)
 /**
- * Arma de época en GLB (AKM, FAL, revólver .38...) para avatares, botín y primera persona; si el modelo no está
- * disponible cae en el arma procedural de "Armas v1". Mismo contrato: cañón hacia +Z y userData.muzzleTip.
+ * Arma con la apariencia por defecto de su ranura (ver shared/weaponVariants.js). Se mantiene por compatibilidad;
+ * para la elección de cada jugador usar createWeaponVariantMesh(slot, variantId).
  */
-export function createEraWeaponMesh(weaponId, scale = 1.0) {
-  const model = ERA_WEAPON_MODEL[weaponId] ? createCocoraModel(ERA_WEAPON_MODEL[weaponId]) : null;
-  if (!model) return createDetailedWeaponMesh(weaponId, scale);
-  if (scale !== 1.0) model.scale.setScalar(scale);
-  const tip = model.userData.muzzleTip;
-  // Fogonazo (mismo contrato que "Armas v1": grupo oculto bajo muzzleTip que el viewmodel enciende al disparar)
-  const flash = new THREE.Group();
-  const fm = eraFlashResources();
-  flash.add(new THREE.Mesh(fm.outerGeo, fm.outerMat), new THREE.Mesh(fm.coreGeo, fm.coreMat));
-  flash.visible = false;
-  tip.add(flash);
-  model.userData.muzzleFlash = flash;
-  // Agarre de la mano izquierda: guardamanos (~55 % del cañón) en armas largas; bajo la empuñadura en pistolas
-  const isHandgun = weaponId === 'pistol' || weaponId === 'revolver';
-  model.userData.forendGripPos = isHandgun
-    ? new THREE.Vector3(0.0, tip.position.y - 0.07, tip.position.z * 0.05)
-    : new THREE.Vector3(0, tip.position.y - 0.035, tip.position.z * 0.55);
-  model.userData.isEraModel = true;
-  return model;
-}
-
-let _eraFlash = null;
-function eraFlashResources() {
-  if (_eraFlash) return _eraFlash;
-  const outerGeo = new THREE.ConeGeometry(0.07, 0.26, 8, 1, true);
-  outerGeo.rotateX(Math.PI / 2);
-  outerGeo.translate(0, 0, 0.13);
-  const coreGeo = new THREE.SphereGeometry(0.04, 8, 6);
-  const outerMat = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
-  const coreMat = new THREE.MeshBasicMaterial({ color: '#fff7d6', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
-  for (const r of [outerGeo, coreGeo, outerMat, coreMat]) markSharedCocoraResource(r);
-  _eraFlash = { outerGeo, coreGeo, outerMat, coreMat };
-  return _eraFlash;
+export function createEraWeaponMesh(weaponId) {
+  return createWeaponVariantMesh(weaponId, DEFAULT_WEAPON_SKINS[weaponId]);
 }
 
 export function createDetailedWeaponMesh(weaponId, scale = 1.0) {

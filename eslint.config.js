@@ -18,7 +18,7 @@ export default [
     }
   },
   {
-    files: ['server/**/*.js', 'test/**/*.js', 'eslint.config.js', 'playwright.config.js'],
+    files: ['server/**/*.js', 'test/**/*.js', 'tools/**/*.js', 'tools/**/*.mjs', 'eslint.config.js', 'playwright.config.js'],
     languageOptions: { globals: globals.node }
   },
   {

@@ -5,6 +5,7 @@
 // que la GPU descarta); reponerla copia de vuelta las posiciones originales.
 
 import * as THREE from 'three';
+import { refitBoundsTree } from './raycastAccel.js';
 import {
   consolidationKey,
   getConsolidatedMaterial,
@@ -149,6 +150,8 @@ export class WindowBatcher {
       }
       attr.addUpdateRange(s, e - s);
       attr.needsUpdate = true;
+      // El árbol del rayo de cámara debe seguir a los vértices: un marco roto ya no bloquea la cámara
+      refitBoundsTree(r.bucket.mesh.geometry);
     }
   }
 

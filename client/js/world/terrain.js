@@ -16,6 +16,7 @@ import {
 } from '/shared/mapData.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { _occSphere, _tmpVecA } from './common.js';
+import { ensureBoundsTree } from './raycastAccel.js';
 
 // ==================== PRESUPUESTO DE RENDER (sin pérdida de calidad) ====================
 // Terreno y vegetación se dividen en bloques para que la cámara y la sombra solar solo
@@ -41,6 +42,8 @@ export const terrainMethods = {
         if (!geo) return;
         if (!geo.boundingSphere) geo.computeBoundingSphere();
         if (!geo.boundingBox) geo.computeBoundingBox();
+        // Árbol BVH para el rayo de cámara (raycastAccel.js): una sola vez por geometría compartida
+        ensureBoundsTree(geo);
         _occSphere.copy(geo.boundingSphere).applyMatrix4(obj.matrixWorld);
         this.cameraOccluders.push({
           mesh: obj,

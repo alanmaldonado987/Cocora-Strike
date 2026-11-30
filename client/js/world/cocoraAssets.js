@@ -28,14 +28,14 @@ export const COCORA_MODELS = Object.freeze({
   smg: { url: 'weapons/smg.glb', size: 0.48, yaw: Math.PI / 2, grip: 0.32 },
   akm: { url: 'weapons/akm.glb', size: 0.88, yaw: Math.PI / 2, grip: 0.36 },
   fal: { url: 'weapons/fal.glb', size: 1.08, yaw: Math.PI / 2, grip: 0.36 },
-  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34 },
-  // El modelo tiene el mango perpendicular a la hoja: se gira para que el mango quede en la mano y la hoja arriba
-  machete: { url: 'weapons/machete.glb', size: 0.62, yaw: Math.PI / 2, pitch: -Math.PI / 2, grip: 0.12 }
+  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34 }
 });
 
-/** Arma del juego -> modelo de época. */
+/**
+ * Arma del juego -> modelo de época. El cuerpo a cuerpo (fists) conserva el machete cafetero procedural: el
+ * "machete" del repo es un hacha con el mango perpendicular y no se ve bien en la mano.
+ */
 export const ERA_WEAPON_MODEL = Object.freeze({
-  fists: 'machete',
   pistol: 'pistol_9mm',
   revolver: 'revolver_38',
   shotgun: 'shotgun',
@@ -166,6 +166,12 @@ export function createCocoraModel(key) {
     root.userData.muzzleTip = tip;
   }
   return root;
+}
+
+/** Marca recursos creados una sola vez y compartidos entre copias (p. ej. el fogonazo de las armas GLB). */
+export function markSharedCocoraResource(resource) {
+  if (resource) _sharedResources.add(resource);
+  return resource;
 }
 
 /** Geometría/material/textura compartidos por las plantillas Cocora: nunca liberarlos desde una copia. */

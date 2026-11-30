@@ -5,12 +5,19 @@
 import * as THREE from 'three';
 import { damp, PLAYER_STATE } from '/shared/mapData.js';
 import { applyActiveWeaponVisibility } from './avatarPerf.js';
-import { createDetailedWeaponMesh } from './weapons.js';
+import { createEraWeaponMesh } from './weapons.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
 const _fpAdsPos = new THREE.Vector3();
 const _fpPos = new THREE.Vector3();
+
+// Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
+// distancia de la mira a la cámara en ADS
+const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22 };
+const FP_SIGHT_ABOVE_BORE = { pistol: 0.055, revolver: 0.055 }; // armas largas: alza más alta (culata baja)
+const FP_SIGHT_ABOVE_BORE_LONG = 0.09;
+const FP_ADS_Z = { pistol: -0.32, revolver: -0.32, smg: -0.3, shotgun: -0.34, assault_rifle: -0.34, rifle: -0.36, sniper: -0.34 };
 
 // ==================== RIG VIEWMODEL EN 1RA PERSONA CON SOPORTE PARA LAS 5 ARMAS ====================
 export class FirstPersonWeaponRig {
@@ -66,22 +73,39 @@ export class FirstPersonWeaponRig {
 
   buildArmedRig(weaponId) {
     const holder = new THREE.Group();
-    const weapon = createDetailedWeaponMesh(weaponId, 1.15);
+    // Arma de época en GLB (misma que ven los demás en tercera persona); el machete sigue siendo procedural
+    const weapon = createEraWeaponMesh(weaponId, weaponId === 'fists' ? 1.15 : 1.0);
     weapon.rotation.y = Math.PI;
     holder.add(weapon);
+    const isEra = Boolean(weapon.userData.isEraModel);
+    if (isEra) {
+      // El origen de los GLB está en la empuñadura: se adelanta el arma para que la culata no invada la cámara y
+      // en ADS la línea de mira (eje del cañón + alza) queda exactamente en el centro de la pantalla
+      const fwd = FP_FORWARD[weaponId] ?? 0.12;
+      weapon.position.z = -fwd;
+      const sightY = weapon.userData.muzzleTip.position.y + (FP_SIGHT_ABOVE_BORE[weaponId] ?? FP_SIGHT_ABOVE_BORE_LONG);
+      holder.userData.adsPos = new THREE.Vector3(0, -sightY, FP_ADS_Z[weaponId] ?? -0.24);
+    }
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#eab68c', roughness: 0.65 });
-    const cuffMat = new THREE.MeshStandardMaterial({ color: '#10b981', roughness: 0.7 });
+    // Brazos del soldado: manga de camuflado, guante negro táctico y brazalete con el color del jugador
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: '#4b5a3a', roughness: 0.85 });
+    const gloveMat = new THREE.MeshStandardMaterial({ color: '#1c1d1f', roughness: 0.6 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: '#10b981', roughness: 0.7 });
 
     const makeForearm = () => {
       const g = new THREE.Group();
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.24, 10), cuffMat);
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.26, 12), sleeveMat);
       sleeve.rotation.x = Math.PI / 2;
-      sleeve.position.z = 0.16;
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
-      hand.position.z = 0.01;
-      g.add(sleeve, hand);
-      g.userData.sleeve = sleeve;
+      sleeve.position.z = 0.17;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.03, 12), bandMat);
+      band.rotation.x = Math.PI / 2;
+      band.position.z = 0.24;
+      const glove = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.05, 4, 10), gloveMat);
+      glove.rotation.x = Math.PI / 2;
+      glove.scale.set(1.15, 0.85, 1);
+      glove.position.z = 0.0;
+      g.add(sleeve, band, glove);
+      g.userData.band = band;
       return g;
     };
 
@@ -100,7 +124,8 @@ export class FirstPersonWeaponRig {
       const fg = weapon.userData.forendGripPos;
       rightArm.position.set(0.015, -0.085, 0.06);
       rightArm.rotation.set(0.2, -0.05, 0);
-      leftArm.position.set(-0.042, fg ? fg.y * 1.15 - 0.026 : -0.045, fg ? -fg.z * 1.15 : -0.26);
+      const s = isEra ? 1 : 1.15;
+      leftArm.position.set(-0.042, fg ? fg.y * s - 0.026 : -0.045, fg ? -fg.z * s + weapon.position.z : -0.26);
       leftArm.rotation.set(0.14, 0.36, -0.15);
     }
 
@@ -113,8 +138,8 @@ export class FirstPersonWeaponRig {
 
   setShirtColor(hex) {
     for (const m of Object.values(this.models)) {
-      m.userData.rightArm.userData.sleeve.material.color.set(hex);
-      m.userData.leftArm.userData.sleeve.material.color.set(hex);
+      m.userData.rightArm.userData.band.material.color.set(hex);
+      m.userData.leftArm.userData.band.material.color.set(hex);
     }
   }
 
@@ -197,6 +222,8 @@ export class FirstPersonWeaponRig {
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
 
+    const eraAds = this.models[this.currentWeapon]?.userData.adsPos;
+    if (eraAds) _fpAdsPos.copy(eraAds);
     _fpPos.copy(_fpHipPos).lerp(_fpAdsPos, this.adsBlend);
     _fpPos.x += bobX + this.swayX - this.sprintBlend * 0.07;
     _fpPos.y += bobY + this.swayY - this.sprintBlend * 0.04 - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);

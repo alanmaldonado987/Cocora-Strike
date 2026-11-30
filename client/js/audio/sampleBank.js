@@ -143,7 +143,7 @@ export const sampleBankMethods = {
    * - bosque/viento de fondo siempre (más bajo dentro del avión),
    * - río según la cercanía al agua,
    * - motor del avión según la distancia (dentro de la bodega, apagado por el fuselaje: filtro grave).
-   * @param {{ inGame: boolean, riverProximity: number, planeDistance: number, inPlane: boolean, altitude: number, swimming: boolean }} s
+   * @param {{ inGame: boolean, riverProximity: number, planeDistance: number, inPlane: boolean, altitude: number, swimming: boolean, wind?: number, fireProximity?: number }} s
    */
   updateAmbience(s) {
     if (!this.ctx || !this.samples) return;
@@ -151,12 +151,20 @@ export const sampleBankMethods = {
     const forest = this.loops.get('amb_forest') || this.startLoop('amb_forest');
     const river = this.loops.get('amb_river') || this.startLoop('amb_river');
     const engine = this.loops.get('plane_engine') || this.startLoop('plane_engine', { lowpass: 2400 });
+    const wind = this.loops.get('amb_wind') || this.startLoop('amb_wind', { lowpass: 3000 });
+    const fire = this.loops.get('amb_fire') || this.startLoop('amb_fire');
     if (!s.inGame) {
       forest?.setLevel(0, null, null, 0.6);
       river?.setLevel(0, null, null, 0.6);
       engine?.setLevel(0, null, null, 0.4);
+      wind?.setLevel(0, null, null, 0.4);
+      fire?.setLevel(0, null, null, 0.4);
       return;
     }
+    // Viento de caída libre (más agudo y rápido cuanto más fuerte) y crepitar del fuego cercano
+    const w = s.wind || 0;
+    wind?.setLevel(0.75 * w, 900 + 5200 * w, 0.85 + 0.35 * w, 0.25);
+    fire?.setLevel(0.6 * (s.fireProximity || 0) ** 1.5, null, null, 0.3);
     const high = Math.max(0, Math.min(1, (s.altitude - 25) / 60)); // en el aire el ambiente del suelo se pierde
     forest?.setLevel(s.inPlane ? 0.02 : 0.32 * (1 - high * 0.85), s.swimming ? 900 : 12000);
     river?.setLevel(s.inPlane ? 0 : 0.55 * s.riverProximity * (1 - high), s.swimming ? 700 : 14000);

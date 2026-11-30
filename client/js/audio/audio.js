@@ -73,6 +73,23 @@ export function computeStereoPan(
 // Armas pesadas: ametralladoras con la grabación más parecida; lanzadores con sonido sintetizado propio
 const SHOT_SAMPLE_ALIAS = { lmg_m60: 'assault_rifle', hmg_m2: 'sniper' };
 const LAUNCHER_IDS = new Set(['rocket_launcher', 'mortar_60mm', 'tatuco']);
+// Superficies con pisada grabada (el metal sigue sintetizado: no hay toma limpia de chapa)
+const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water']);
+// Recarga grabada por arma (pistola: cargador + corredera; escopeta: bombeo; largas: cargador de fusil)
+const RELOAD_SAMPLE = {
+  pistol: 'reload_pistol',
+  revolver: 'reload_pistol',
+  smg: 'reload_smg',
+  shotgun: 'reload_shotgun',
+  assault_rifle: 'reload_rifle',
+  rifle: 'reload_rifle',
+  sniper: 'reload_rifle',
+  lmg_m60: 'reload_rifle',
+  hmg_m2: 'reload_rifle',
+  rocket_launcher: 'reload_rifle',
+  mortar_60mm: 'reload_rifle',
+  tatuco: 'reload_rifle'
+};
 
 export class SoundEngine {
   constructor(config = DEFAULT_AUDIO_CFG) {
@@ -707,6 +724,13 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
 
     const now = this.ctx.currentTime;
+    if (this.hasSample('cloth')) {
+      // Roce de tela grabado al ritmo del vendaje
+      for (let i = 0; i < BANDAGE_RUSTLE_OFFSETS_SEC.length; i++) {
+        this.playSample('cloth', { volume: 0.4, when: now + BANDAGE_RUSTLE_OFFSETS_SEC[i], jitter: 0.1, priority: VOICE_PRIORITY.LOCAL });
+      }
+      return;
+    }
     for (let i = 0; i < BANDAGE_RUSTLE_OFFSETS_SEC.length; i++) {
       const when = now + BANDAGE_RUSTLE_OFFSETS_SEC[i];
       const v1 = this.playFilteredNoise(0.24, 2100, 950, 0.20, { when, distance: 0 });
@@ -728,6 +752,9 @@ export class SoundEngine {
   playFallImpact(damage = 25) {
     if (!this.ctx || this.muted) return;
     const scale = Math.min(1.3, 0.65 + damage / 90);
+    // Pisada fuerte y ropa grabadas sobre el golpe grave sintetizado
+    this.playSample('step_sand', { volume: 0.7 * scale, pitch: 0.75, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
+    this.playSample('cloth', { volume: 0.45, pitch: 0.9, priority: VOICE_PRIORITY.LOCAL });
     this._playPunchOsc('sine', 98, 22, 0.28, 0.58 * scale);
     this._playPunchOsc('triangle', 160, 36, 0.20, 0.38 * scale);
     this.playFilteredNoise(0.22, 720, 160, 0.52 * scale);
@@ -747,6 +774,12 @@ export class SoundEngine {
     const v = (isSprinting ? 1.35 : 1) * (0.85 + Math.random() * 0.15);
     const bright = isSprinting ? 1.12 : 1;
     const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
+
+    // Pisada grabada según el material
+    const stepSample = mat === 'metal' ? null : `step_${STEP_SURFACES.has(mat) ? mat : 'grass'}`;
+    if (stepSample && this.playSample(stepSample, { volume: (isSprinting ? 0.5 : 0.34) * v, pitch: isSprinting ? 1.06 : 1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
+      return;
+    }
 
     switch (mat) {
       case 'stone':
@@ -806,6 +839,10 @@ export class SoundEngine {
     const p = this._vary(0.07);
     const v = isSprinting ? 1.15 : 1;
     const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
+    if (this.playSample('cloth', { volume: 0.32 * v, pitch: 1.1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
+      this._playPunchOsc('sine', 138 * p, 88 * p, 0.09, 0.18 * v, local(0.004));
+      return;
+    }
     this._playPunchOsc('sine', 138 * p, 88 * p, 0.09, 0.3 * v, local(0.004));
     this._playPunchOsc('triangle', 72 * p, 52, 0.07, 0.1 * v, local(0.004));
     this.playFilteredNoise(0.14, 1050 * p, 2500 * p, 0.12 * v, local(0.022, { q: 0.9 }));
@@ -815,6 +852,7 @@ export class SoundEngine {
   /** Cambio de arma: doble clic mecánico (selector y encaje), sin tono musical. */
   playSelect() {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('weapon_select', { volume: 0.45, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) return;
     const t = this.ctx.currentTime;
     const p = this._vary(0.05);
     const local = (when, extra = null) => ({ when, priority: VOICE_PRIORITY.LOCAL, attack: 0.001, ...extra });
@@ -898,6 +936,10 @@ export class SoundEngine {
 
   /** Disparo de lanzacohetes o mortero: golpe grave y soplido de gases. */
   _playLauncher(weaponId, distance, sourcePos) {
+    const rocket = weaponId === 'rocket_launcher';
+    if (this.playSample(rocket ? 'rocket_launch' : 'blast_small', { volume: rocket ? 0.9 : 0.75, pitch: rocket ? 1 : 0.8, distance, maxHear: 300, sourcePos, jitter: 0.05 })) {
+      return;
+    }
     const atten = Math.max(0.05, 1 - distance / 300);
     const mortar = weaponId !== 'rocket_launcher';
     this._playPunchOsc('sine', mortar ? 70 : 95, 30, mortar ? 0.45 : 0.3, 0.75 * atten, { distance, sourcePos });
@@ -910,6 +952,7 @@ export class SoundEngine {
     const pos = distance > 0.25 ? sourcePos : null;
     const atten = Math.max(0.05, 1 - distance / 160);
     this._playPunchOsc('sine', 120, 60, 0.12, 0.35 * atten, { distance, sourcePos: pos });
+    if (this.playSample('smoke_hiss', { volume: 0.55, distance, maxHear: 160, sourcePos: pos, jitter: 0.05 })) return;
     this.playFilteredNoise(3.2, 5200, 2600, 0.22 * atten, { distance, sourcePos: pos });
   }
 
@@ -918,8 +961,25 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     this.playGlassBreak(distance, sourcePos);
     const pos = distance > 0.25 ? sourcePos : null;
+    if (this.playSample('fire_burst', { volume: 0.8, distance, maxHear: 180, sourcePos: pos, jitter: 0.05 })) return;
     const atten = Math.max(0.05, 1 - distance / 180);
     this.playFilteredNoise(1.6, 700, 260, 0.5 * atten, { distance, sourcePos: pos });
+  }
+
+  /** Lanzar un explosivo: anilla/seguro y silbido del brazo. */
+  playThrow() {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playSample('grenade_pin', { volume: 0.4, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
+    if (!this.playSample('throw_whoosh', { volume: 0.5, when: t + 0.12, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
+      this.playFilteredNoise(0.2, 900, 2400, 0.18, { when: t + 0.12 });
+    }
+  }
+
+  /** Rebote de una granada contra el suelo o una pared. */
+  playGrenadeBounce(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted) return;
+    this.playSample('grenade_bounce', { volume: 0.45, distance, maxHear: 45, sourcePos: distance > 0.25 ? sourcePos : null, jitter: 0.1 });
   }
 
   /** Aturdido: pitido agudo en los oídos que se apaga. */
@@ -930,12 +990,17 @@ export class SoundEngine {
 
   playVault() {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('cloth', { volume: 0.4, pitch: 0.95, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
+      this._playPunchOsc('triangle', 165, 72, 0.11, 0.14);
+      return;
+    }
     this.playFilteredNoise(0.16, 950, 420, 0.24);
     this._playPunchOsc('triangle', 165, 72, 0.11, 0.22);
   }
 
   playDoorToggle(isOpen = true, distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 55) return;
+    if (this.playSample(isOpen ? 'door_open' : 'door_close', { volume: 0.7, distance, maxHear: 55, sourcePos, jitter: 0.06 })) return;
     const atten = Math.max(0.05, 1 - distance / 55);
     const opts = { distance, sourcePos };
     this._playPunchOsc('triangle', isOpen ? 190 : 250, isOpen ? 290 : 120, 0.14, 0.24 * atten, opts);
@@ -944,6 +1009,7 @@ export class SoundEngine {
 
   playDoorBreak(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 95) return;
+    if (this.playSample('door_break', { volume: 0.95, distance, maxHear: 95, sourcePos, jitter: 0.06 })) return;
     const atten = Math.max(0.05, 1 - distance / 95);
     const opts = { distance, sourcePos };
     this._playPunchOsc('sawtooth', 145, 36, 0.26, 0.48 * atten, opts);
@@ -952,6 +1018,7 @@ export class SoundEngine {
 
   playGlassBreak(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 85) return;
+    if (this.playSample('glass_break', { volume: 0.85, distance, maxHear: 85, sourcePos, jitter: 0.07 })) return;
     const atten = Math.max(0.05, 1 - distance / 85);
     const now = this.ctx.currentTime;
     this.playFilteredNoise(0.22, 5400, 1900, 0.36 * atten, { when: now, distance, sourcePos });
@@ -982,6 +1049,8 @@ export class SoundEngine {
 
   playAnimalAlert(species = 'bear', distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 140) return;
+    const bear = species === 'bear';
+    if (this.playSample(bear ? 'animal_bear' : 'animal_jaguar', { volume: 0.9, pitch: bear ? 0.72 : 1.05, distance, maxHear: 140, sourcePos, jitter: 0.06 })) return;
     const atten = Math.max(0.08, 1 - distance / 140);
     const now = this.ctx.currentTime;
     const opts = { when: now, distance, sourcePos };
@@ -1020,6 +1089,7 @@ export class SoundEngine {
     const t = this.ctx.currentTime;
     const p = this._vary(0.06);
     const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
+    this.playSample('parachute_open', { volume: 0.7, pitch: 0.85, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
     // Fase 1: liberación (ruido paso-alto muy corto + tic del broche)
     this.playFilteredNoise(0.06, 2800 * p, 1900, 0.3, local(t, 0.002, { filterType: 'highpass', q: 0.8 }));
     this._playPunchOsc('square', 1500 * p, 600, 0.025, 0.04, local(t, 0.001));
@@ -1058,6 +1128,7 @@ export class SoundEngine {
    */
   playPickup() {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('pickup', { volume: 0.55, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) return;
     const t = this.ctx.currentTime;
     const p = this._vary(0.04);
     const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
@@ -1069,8 +1140,19 @@ export class SoundEngine {
     this._playPunchOsc('sine', base * 1.5, base * 1.49, 0.16, 0.04, local(t + 0.065, 0.006));
   }
 
-  playReload() {
+  /**
+   * Recarga: con weaponId, la toma grabada de esa arma (al empezar); sin él, el clic de cierre (al terminar).
+   * @param {string|null} [weaponId]
+   */
+  playReload(weaponId = null) {
     if (!this.ctx || this.muted) return;
+    if (weaponId) {
+      const name = RELOAD_SAMPLE[weaponId];
+      const heavy = weaponId === 'mortar_60mm' || weaponId === 'tatuco';
+      if (name && this.playSample(name, { volume: 0.6, pitch: heavy ? 0.8 : 1, jitter: 0.03, priority: VOICE_PRIORITY.LOCAL })) return;
+    } else if (this.playSample('weapon_select', { volume: 0.35, pitch: 1.1, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) {
+      return;
+    }
     const now = this.ctx.currentTime;
     for (let i = 0; i < RELOAD_OFFSETS.length; i++) {
       const when = now + RELOAD_OFFSETS[i];

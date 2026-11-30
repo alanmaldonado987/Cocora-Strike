@@ -65,7 +65,7 @@ function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap) {
+export function createExplosivesFx(scene, getMap, { onBounce = null } = {}) {
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
@@ -121,6 +121,13 @@ export function createExplosivesFx(scene, getMap) {
       } else {
         p.a = p.b;
         p.b = { t: time, x, y, z };
+        // Rebote de un lanzable: la velocidad vertical pasa de caer a subir (o se frena en seco)
+        const span = p.b.t - p.a.t;
+        if (span > 0 && THROWABLE_IDS.has(type)) {
+          const vy = (p.b.y - p.a.y) / (span / 1000);
+          if (p.lastVy !== undefined && p.lastVy < -2.5 && vy > -0.6) onBounce?.(x, y, z);
+          p.lastVy = vy;
+        }
       }
     }
     for (const [id, p] of projectiles) if (!seen.has(id)) removeProjectile(id, p);
@@ -334,6 +341,7 @@ export function createExplosivesFx(scene, getMap) {
         }
       });
       fireLightOwner = e;
+      e.fire = { x: data.x, z: data.z, r };
       areas.set(data.id, e);
     }
   }
@@ -374,5 +382,17 @@ export function createExplosivesFx(scene, getMap) {
     fireLightOwner = null;
   }
 
-  return { syncProjectiles, explode, addArea, update, reset };
+  /** 0..1: cuán cerca está un punto del fuego activo más próximo (para el bucle de crepitar). */
+  function fireProximity(x, z) {
+    let best = 0;
+    for (const e of areas.values()) {
+      const d = e.fire ? Math.hypot(e.fire.x - x, e.fire.z - z) : Infinity;
+      if (d === Infinity) continue;
+      const k = 1 - Math.max(0, d - e.fire.r) / 28;
+      if (k > best) best = Math.min(1, k);
+    }
+    return best;
+  }
+
+  return { syncProjectiles, explode, addArea, update, reset, fireProximity };
 }

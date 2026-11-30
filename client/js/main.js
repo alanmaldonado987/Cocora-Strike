@@ -91,7 +91,11 @@ minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({ ui, getSelfId: () => net.selfId });
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
-const explosivesFx = createExplosivesFx(scene, () => currentMap);
+const explosivesFx = createExplosivesFx(scene, () => currentMap, {
+  onBounce(x, y, z) {
+    audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
+  }
+});
 // En partida la apariencia de cada ranura la decide el servidor (el botín recogido trae su propio modelo)
 let lastServerSkins = null;
 function applyServerSkins(skins) {
@@ -412,7 +416,7 @@ const net = new NetworkManager(scene, {
     localPlayer.reloading = false;
     localPlayer.weapons = data.weapons;
     localPlayer.reserveAmmo = data.reserveAmmo;
-    audio.playReload();
+    audio.playReload(); // clic de cierre (la toma de recarga sonó al empezar)
   },
 
   onHealStarted(data) {
@@ -560,6 +564,14 @@ function updateGameAudio(dt) {
   s.inPlane = localPlayer.state === PLAYER_STATE.PLANE;
   s.swimming = Boolean(localPlayer.isSwimming);
   s.altitude = AIRBORNE_STATES.has(localPlayer.state) ? Math.max(0, localPlayer.y - 20) : 0;
+  // Viento: fuerte en caída libre, suave con el paracaídas abierto
+  s.wind =
+    localPlayer.state === PLAYER_STATE.SKYDIVING
+      ? Math.min(1, 0.55 + Math.abs(localPlayer.currentDescentSpeed || 0) / 60)
+      : localPlayer.state === PLAYER_STATE.PARACHUTING
+      ? 0.28
+      : 0;
+  s.fireProximity = inGame ? explosivesFx.fireProximity(localPlayer.x, localPlayer.z) : 0;
   const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
   s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
   s.planeDistance =

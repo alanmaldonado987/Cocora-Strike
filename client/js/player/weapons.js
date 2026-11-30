@@ -208,7 +208,7 @@ export const weaponMethods = {
     this.fireCadenceState.burstActive = false;
     this.reloadStart = performance.now();
     this.reloadDuration = wSpec.reloadMs;
-    this.audio.playReload();
+    this.audio.playReload(this.equipped);
     this.onReloadRequest?.();
   },
 
@@ -260,6 +260,7 @@ export const weaponMethods = {
       const left = this.throwables?.[type] || 0;
       if (left <= 0) return false;
       this.throwables = { ...this.throwables, [type]: left - 1 };
+      this.audio?.playThrow?.();
     } else if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
         this.tryReload();

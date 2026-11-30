@@ -61,7 +61,10 @@ export const sampleBankMethods = {
    * Reproduce una variante de una muestra con atenuación por distancia y paneo estéreo.
    * @returns {boolean} false si la muestra no está disponible (el llamador usa el sonido sintetizado)
    */
-  playSample(name, { volume = 1, distance = 0, maxHear = 120, sourcePos = null, pitch = 1, jitter = 0.05, when = 0, lowpass = 0 } = {}) {
+  playSample(
+    name,
+    { volume = 1, distance = 0, maxHear = 120, sourcePos = null, pitch = 1, jitter = 0.05, when = 0, lowpass = 0, priority = null } = {}
+  ) {
     const list = this.samples?.get(name);
     if (!this.ctx || this.muted || !list) return false;
     if (distance > maxHear) return true; // existe pero no se oye a esta distancia
@@ -86,7 +89,7 @@ export const sampleBankMethods = {
     }
     this._connectSpatialTarget(tail, distance > 0.25 ? sourcePos : null);
     const dur = src.buffer.duration / src.playbackRate.value;
-    this._acquireVoiceSlot(src, gain, t, t + dur, distance);
+    this._acquireVoiceSlot(src, gain, t, t + dur, distance, priority);
     src.start(t);
     return true;
   },

@@ -163,6 +163,7 @@ export const weaponMethods = {
   trySwitchWeapon(weaponId) {
     if (!this.weapons[weaponId]?.unlocked || this.equipped === weaponId) return;
     this.equipped = weaponId;
+    this.audio?.playSelect?.();
     this.reloading = false;
     this.fireCadenceState.burstActive = false;
     this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec, 0.08);

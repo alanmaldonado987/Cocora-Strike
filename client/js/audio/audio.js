@@ -11,6 +11,17 @@ import { sampleBankMethods } from './sampleBank.js';
 /** Volumen de la música del lobby (en partida queda en 0). */
 const MUSIC_VOLUME = 0.18;
 
+/**
+ * Prioridad de voz en el pool: al llenarse se roba primero la de menor prioridad (y dentro de ella la más
+ * lejana/antigua). Los sonidos del propio jugador (pasos, salto, paracaídas, recogida) nunca ceden ante disparos
+ * o ambiente lejano de bots.
+ */
+export const VOICE_PRIORITY = Object.freeze({ FAR: 0, NORMAL: 1, LOCAL: 2 });
+/** Más allá de esta distancia un sonido se considera de fondo (prioridad FAR). */
+const FAR_VOICE_DIST = 60;
+/** Fundido al robar una voz (evita el "pop" de cortar la envolvente en seco). */
+const STEAL_FADE_SEC = 0.012;
+
 const DEFAULT_AUDIO_CFG = {
   maxVoices: 24,
   musicStepDurationSec: 0.26,
@@ -28,7 +39,7 @@ const MELODY_PATTERN = [
 const BASS_PATTERN = [110.0, 110.0, 130.81, 130.81, 146.83, 146.83, 164.81, 130.81];
 const BANDAGE_RUSTLE_OFFSETS_SEC = [0, 0.44, 0.90, 1.38];
 const GLASS_CHIME_FREQS = [2450, 3180, 3890];
-const PICKUP_NOTES = [523.25, 659.25, 783.99];
+const PICKUP_BASE_HZ = 880;
 const RELOAD_OFFSETS = [0, 0.14];
 const VICTORY_NOTES = [523.25, 659.25, 783.99, 1046.5];
 
@@ -88,9 +99,7 @@ export class SoundEngine {
 
   init(customCtx = null) {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
-        this.ctx.resume();
-      }
+      this.ensureRunning();
       return;
     }
 
@@ -102,6 +111,8 @@ export class SoundEngine {
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
     }
+
+    this._installAutoResume();
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : 0.75;
@@ -131,6 +142,48 @@ export class SoundEngine {
     if (this.musicWanted) this.startAmbientMusic();
     // Las muestras grabadas cargan en segundo plano; mientras tanto suena el sintetizador
     this.loadSampleBank().catch(() => {});
+  }
+
+  /**
+   * Reanuda el contexto si el navegador lo dejó en 'suspended' (autoplay, pestaña en segundo plano) o
+   * 'interrupted' (Safari/iOS tras una llamada o al bloquear). El reloj currentTime se congela mientras está
+   * suspendido, así que la cola del planificador sigue siendo válida al reanudar.
+   */
+  ensureRunning() {
+    const ctx = this.ctx;
+    if (!ctx || typeof ctx.resume !== 'function') return;
+    if (ctx.state !== 'suspended' && ctx.state !== 'interrupted') return;
+    try {
+      const p = ctx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {
+      // Sin gesto del usuario el navegador puede negarse: se reintenta en la siguiente interacción
+    }
+  }
+
+  /** Escucha cualquier interacción (y el regreso a la pestaña) para reanudar el audio automáticamente. */
+  _installAutoResume() {
+    if (this._autoResumeInstalled || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+      return;
+    }
+    this._autoResumeInstalled = true;
+    const kick = () => this.ensureRunning();
+    const opts = { capture: true, passive: true };
+    for (const type of ['pointerdown', 'mousedown', 'keydown', 'touchstart']) {
+      window.addEventListener(type, kick, opts);
+    }
+    window.addEventListener('focus', kick);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) kick();
+      });
+    }
+    // Si el sistema suspende el contexto con la pestaña visible, se intenta reanudar en cuanto se pueda
+    if (this.ctx && 'onstatechange' in this.ctx) {
+      this.ctx.onstatechange = () => {
+        if (typeof document === 'undefined' || !document.hidden) kick();
+      };
+    }
   }
 
   /**
@@ -281,32 +334,17 @@ export class SoundEngine {
     list.length = write;
   }
 
-  _acquireVoiceSlot(source, gainNode, startTime, endTime, distance = 0) {
+  /**
+   * Registra una voz en el pool (tope estricto cfg.maxVoices). Si está lleno roba la de menor prioridad y,
+   * dentro de ella, la más lejana y luego la más antigua. Una voz nueva de menor prioridad que todas las activas
+   * no roba a nadie: se reproduce muda y se libera sola (así un tiroteo de bots nunca tapa los pasos propios).
+   * @param {number|null} [priority] VOICE_PRIORITY; por defecto NORMAL, o FAR si suena lejos
+   */
+  _acquireVoiceSlot(source, gainNode, startTime, endTime, distance = 0, priority = null) {
     if (!this.ctx) return null;
     const now = this.ctx.currentTime;
     this._pruneFinishedVoices(now);
-
-    const maxVoices = this.cfg.maxVoices;
-    if (this.activeVoices.length >= maxVoices) {
-      // Robar la voz más lejana; a igual distancia, robar la más antigua (menor startTime)
-      let victimIdx = 0;
-      let bestDist = -1;
-      let oldestStart = Infinity;
-      for (let i = 0; i < this.activeVoices.length; i++) {
-        const v = this.activeVoices[i];
-        if (v.distance > bestDist + 0.5 || (Math.abs(v.distance - bestDist) <= 0.5 && v.startTime < oldestStart)) {
-          bestDist = v.distance;
-          oldestStart = v.startTime;
-          victimIdx = i;
-        }
-      }
-      const victim = this.activeVoices[victimIdx];
-      this._silenceVoice(victim, now);
-      const last = this.activeVoices.pop();
-      if (victimIdx < this.activeVoices.length) {
-        this.activeVoices[victimIdx] = last;
-      }
-    }
+    const prio = priority ?? (distance > FAR_VOICE_DIST ? VOICE_PRIORITY.FAR : VOICE_PRIORITY.NORMAL);
 
     const entry = {
       source,
@@ -314,26 +352,75 @@ export class SoundEngine {
       startTime,
       endTime,
       distance,
+      priority: prio,
       ended: false
     };
     if (source && 'onended' in source) {
+      // Al terminar se desconecta el grafo (fuente -> filtros -> ganancia) para no dejar nodos huérfanos
       source.onended = () => {
         entry.ended = true;
+        try {
+          source.disconnect?.();
+          gainNode?.disconnect?.();
+        } catch {
+          // ya desconectado
+        }
       };
     }
+
+    const maxVoices = this.cfg.maxVoices;
+    if (this.activeVoices.length >= maxVoices) {
+      let victimIdx = 0;
+      for (let i = 1; i < this.activeVoices.length; i++) {
+        const v = this.activeVoices[i];
+        const b = this.activeVoices[victimIdx];
+        if (v.priority !== b.priority) {
+          if (v.priority < b.priority) victimIdx = i;
+        } else if (
+          v.distance > b.distance + 0.5 ||
+          (Math.abs(v.distance - b.distance) <= 0.5 && v.startTime < b.startTime)
+        ) {
+          victimIdx = i;
+        }
+      }
+      const victim = this.activeVoices[victimIdx];
+      if (victim.priority > prio) {
+        // Todas las voces activas importan más: la nueva suena muda y no entra al pool
+        this._muteVoiceNode(gainNode, now);
+        entry.ended = true;
+        return entry;
+      }
+      this._silenceVoice(victim, now);
+      const last = this.activeVoices.pop();
+      if (victimIdx < this.activeVoices.length) {
+        this.activeVoices[victimIdx] = last;
+      }
+    }
+
     this.activeVoices.push(entry);
     return entry;
   }
 
+  _muteVoiceNode(gainNode, now) {
+    const g = gainNode?.gain;
+    if (!g) return;
+    g.cancelScheduledValues?.(now);
+    g.setValueAtTime(0, now);
+  }
+
+  /** Detiene una voz robada con un fundido muy corto (sin clic) y la deja liberarse sola. */
   _silenceVoice(voice, now) {
     if (!voice || voice.ended) return;
     voice.ended = true;
     try {
-      if (voice.gainNode?.gain) {
-        voice.gainNode.gain.cancelScheduledValues?.(now);
-        voice.gainNode.gain.setValueAtTime(0.0001, now);
+      const g = voice.gainNode?.gain;
+      if (g) {
+        const current = Number.isFinite(g.value) ? g.value : 0.0001;
+        g.cancelScheduledValues?.(now);
+        g.setValueAtTime(Math.max(0.0001, current), now);
+        g.linearRampToValueAtTime(0, now + STEAL_FADE_SEC);
       }
-      voice.source?.stop(now);
+      voice.source?.stop(Math.max(now + STEAL_FADE_SEC + 0.004, voice.startTime || 0));
     } catch {
       // Ignorar si el nodo ya había finalizado en el hilo de audio
     }
@@ -548,11 +635,10 @@ export class SoundEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(startFreq, when);
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), when + duration);
-    g.gain.setValueAtTime(Math.max(0.001, volume), when);
-    g.gain.exponentialRampToValueAtTime(0.001, when + duration + 0.01);
+    this._shapeEnvelope(g.gain, when, opts?.attack || 0, volume, duration + 0.01);
     osc.connect(g);
     this._connectSpatialTarget(g, opts?.sourcePos || null);
-    const voice = this._acquireVoiceSlot(osc, g, when, when + duration + 0.02, distance);
+    const voice = this._acquireVoiceSlot(osc, g, when, when + duration + 0.02, distance, opts?.priority ?? null);
     osc.start(when);
     osc.stop(when + duration + 0.02);
     return voice;
@@ -571,14 +657,13 @@ export class SoundEngine {
     }
 
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.Q.value = 1.2;
+    filter.type = opts?.filterType || 'bandpass';
+    filter.Q.value = opts?.q ?? 1.2;
     filter.frequency.setValueAtTime(startFreq, when);
     filter.frequency.exponentialRampToValueAtTime(Math.max(70, endFreq), when + duration);
 
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(Math.max(0.001, volume), when);
-    g.gain.exponentialRampToValueAtTime(0.001, when + duration);
+    this._shapeEnvelope(g.gain, when, opts?.attack || 0, volume, duration);
 
     src.connect(filter);
     filter.connect(g);
@@ -586,9 +671,26 @@ export class SoundEngine {
 
     const clipDur = duration + 0.02;
     const randomOffset = this._pickRandomNoiseOffset(clipDur * playbackRate);
-    const voice = this._acquireVoiceSlot(src, g, when, when + clipDur, distance);
+    const voice = this._acquireVoiceSlot(src, g, when, when + clipDur, distance, opts?.priority ?? null);
     src.start(when, randomOffset, clipDur);
     return voice;
+  }
+
+  /** Envolvente: ataque lineal opcional (sin clic) y caída exponencial hasta el final. */
+  _shapeEnvelope(param, when, attack, volume, total) {
+    const peak = Math.max(0.001, volume);
+    if (attack > 0) {
+      param.setValueAtTime(0.0001, when);
+      param.linearRampToValueAtTime(peak, when + attack);
+    } else {
+      param.setValueAtTime(peak, when);
+    }
+    param.exponentialRampToValueAtTime(0.001, when + Math.max(total, attack + 0.005));
+  }
+
+  /** Variación sutil de tono por evento (±amount) para que ningún efecto suene idéntico dos veces. */
+  _vary(amount = 0.06) {
+    return 1 - amount + Math.random() * amount * 2;
   }
 
   // Sonido rítmico de vendaje / botiquín programado en AudioContext.currentTime (cancelable sin setTimeout)
@@ -623,19 +725,101 @@ export class SoundEngine {
     this.playFilteredNoise(0.22, 720, 160, 0.52 * scale);
   }
 
-  playFootstep(inWater = false) {
+  /**
+   * Paso del jugador local según el material bajo los pies (ver shared/footstepSurface.js).
+   * Correr: más fuerte, algo más brillante y con un roce extra de suela.
+   * @param {string|boolean} surface 'grass' | 'stone' | 'wood' | 'metal' | 'sand' | 'water' (true = agua, por compatibilidad)
+   * @param {boolean} isSprinting
+   */
+  playFootstep(surface = 'grass', isSprinting = false) {
     if (!this.ctx || this.muted) return;
-    if (inWater) {
-      this.playFilteredNoise(0.09, 1850, 880, 0.17);
-    } else {
-      this.playFilteredNoise(0.055, 340, 140, 0.13);
+    const mat = surface === true ? 'water' : surface === false || !surface ? 'grass' : surface;
+    const t = this.ctx.currentTime;
+    const p = this._vary(0.07);
+    const v = (isSprinting ? 1.35 : 1) * (0.85 + Math.random() * 0.15);
+    const bright = isSprinting ? 1.12 : 1;
+    const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
+
+    switch (mat) {
+      case 'stone':
+        // Concreto/empedrado/interior: transiente duro de tacón + cuerpo medio corto
+        this.playFilteredNoise(0.028, 3400 * p * bright, 2600, 0.11 * v, local(0.001, { filterType: 'highpass', q: 0.7 }));
+        this.playFilteredNoise(0.05, 1500 * p * bright, 700, 0.08 * v, local(0.002, { q: 1.6 }));
+        this._playPunchOsc('sine', 125 * p, 70, 0.045, 0.07 * v, local(0.002));
+        break;
+      case 'wood':
+        // Madera: golpe hueco resonante (tablas) con un armónico y algo de crujido
+        this._playPunchOsc('sine', 205 * p, 150 * p, 0.08, 0.12 * v, local(0.002));
+        this._playPunchOsc('triangle', 410 * p, 300 * p, 0.045, 0.04 * v, local(0.002));
+        this.playFilteredNoise(0.05, 1200 * p * bright, 600, 0.06 * v, local(0.003, { q: 2.2 }));
+        break;
+      case 'metal':
+        // Lámina/techo de zinc: chasquido agudo y dos parciales inarmónicos que vibran un instante
+        this.playFilteredNoise(0.03, 3800 * p, 3000, 0.1 * v, local(0.001, { filterType: 'highpass', q: 0.8 }));
+        this._playPunchOsc('sine', 840 * p, 790 * p, 0.16, 0.035 * v, local(0.002));
+        this._playPunchOsc('sine', 1290 * p, 1220 * p, 0.12, 0.025 * v, local(0.002));
+        this._playPunchOsc('sine', 140 * p, 90, 0.06, 0.08 * v, local(0.002));
+        break;
+      case 'sand':
+        // Arena/grava: pisada blanda y granulada, sin golpe grave marcado
+        this.playFilteredNoise(0.09, 650 * p * bright, 300, 0.1 * v, local(0.008, { q: 0.6 }));
+        this.playFilteredNoise(0.06, 4600 * p, 3600, 0.03 * v, local(0.005, { filterType: 'highpass', q: 0.5 }));
+        break;
+      case 'water':
+        // Charco/orilla: salpicadura con burbuja ascendente ("plop")
+        this.playFilteredNoise(0.12, 1900 * p * bright, 800, 0.15 * v, local(0.004, { q: 0.9 }));
+        this._playPunchOsc('sine', 600 * p, 1100 * p, 0.05, 0.03 * v, local(0.004));
+        break;
+      default:
+        // Pasto/tierra: crujido suave, roce de hojas y un golpe sordo
+        this.playFilteredNoise(0.07, 900 * p * bright, 380, 0.11 * v, local(0.004, { q: 0.8 }));
+        this.playFilteredNoise(0.05, 3200 * p, 2400, 0.03 * v, local(0.006, { q: 1.0 }));
+        this._playPunchOsc('sine', 85 * p, 55, 0.05, 0.07 * v, local(0.003));
+        break;
     }
+    if (isSprinting && mat !== 'water') {
+      // Roce de suela al impulsarse (solo al correr)
+      this.playFilteredNoise(0.04, 2200 * p, 1500, 0.035, {
+        when: t + 0.035,
+        priority: VOICE_PRIORITY.LOCAL,
+        attack: 0.004,
+        q: 1.1
+      });
+    }
+  }
+
+  /**
+   * Salto: golpe grave de empuje (barrido corto 138 -> 88 Hz) + roce de ropa/aire (paso-banda ascendente, ~140 ms).
+   * @param {boolean} isSprinting
+   */
+  playJump(isSprinting = false) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const p = this._vary(0.07);
+    const v = isSprinting ? 1.15 : 1;
+    const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
+    this._playPunchOsc('sine', 138 * p, 88 * p, 0.09, 0.3 * v, local(0.004));
+    this._playPunchOsc('triangle', 72 * p, 52, 0.07, 0.1 * v, local(0.004));
+    this.playFilteredNoise(0.14, 1050 * p, 2500 * p, 0.12 * v, local(0.022, { q: 0.9 }));
+    this.playFilteredNoise(0.03, 3300 * p, 2800, 0.05 * v, local(0.002, { filterType: 'highpass', q: 0.7 }));
+  }
+
+  /** Cambio de arma: doble clic mecánico (selector y encaje), sin tono musical. */
+  playSelect() {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const p = this._vary(0.05);
+    const local = (when, extra = null) => ({ when, priority: VOICE_PRIORITY.LOCAL, attack: 0.001, ...extra });
+    this.playFilteredNoise(0.03, 3600 * p, 2800, 0.14, local(t, { filterType: 'highpass', q: 0.8 }));
+    this._playPunchOsc('square', 2300 * p, 1700, 0.018, 0.03, local(t));
+    this.playFilteredNoise(0.04, 1900 * p, 1200, 0.12, local(t + 0.07, { q: 1.8 }));
+    this._playPunchOsc('triangle', 900 * p, 620, 0.03, 0.04, local(t + 0.07));
   }
 
   playSplash(strength = 1) {
     if (!this.ctx || this.muted) return;
     const s = Math.max(0.4, Math.min(1.4, strength));
-    if (this.playSample(s > 1 ? 'splash_big' : 'splash', { volume: 0.55 * s, jitter: 0.08 })) return;
+    if (this.playSample(s > 1 ? 'splash_big' : 'splash', { volume: 0.55 * s, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) return;
     this.playFilteredNoise(0.42, 2400, 260, 0.34 * s);
     this._playPunchOsc('sine', 180, 60, 0.18, 0.16 * s);
   }
@@ -643,7 +827,7 @@ export class SoundEngine {
   playSwimStroke() {
     if (!this.ctx || this.muted) return;
     // Brazada: chapoteo corto, más agudo y suave que un chapuzón
-    if (this.playSample('splash', { volume: 0.16, pitch: 1.3, jitter: 0.12, lowpass: 3200 })) return;
+    if (this.playSample('splash', { volume: 0.16, pitch: 1.3, jitter: 0.12, lowpass: 3200, priority: VOICE_PRIORITY.LOCAL })) return;
     this.playFilteredNoise(0.26, 1500, 520, 0.14);
   }
 
@@ -654,7 +838,7 @@ export class SoundEngine {
     if (this.hasSample('drowning')) {
       if (now - (this._lastDrownAt || -99) < 3.6) return;
       this._lastDrownAt = now;
-      this.playSample('drowning', { volume: 0.45, jitter: 0.03 });
+      this.playSample('drowning', { volume: 0.45, jitter: 0.03, priority: VOICE_PRIORITY.LOCAL });
       return;
     }
     this._playPunchOsc('sine', 420, 140, 0.16, 0.12);
@@ -785,9 +969,23 @@ export class SoundEngine {
     osc.stop(now + 0.56);
   }
 
+  /**
+   * Apertura del paracaídas en dos fases (~550 ms): chasquido seco del arnés/tela y, enseguida, el golpe
+   * profundo del aire inflando la vela (paso-bajo que barre de 180 a 950 Hz y cae suave) con un aleteo final.
+   */
   playParachuteOpen() {
     if (!this.ctx || this.muted) return;
-    this.playFilteredNoise(0.45, 350, 1650, 0.42);
+    const t = this.ctx.currentTime;
+    const p = this._vary(0.06);
+    const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
+    // Fase 1: liberación (ruido paso-alto muy corto + tic del broche)
+    this.playFilteredNoise(0.06, 2800 * p, 1900, 0.3, local(t, 0.002, { filterType: 'highpass', q: 0.8 }));
+    this._playPunchOsc('square', 1500 * p, 600, 0.025, 0.04, local(t, 0.001));
+    // Fase 2: la vela se llena de aire
+    const t2 = t + 0.07;
+    this.playFilteredNoise(0.46, 180 * p, 950 * p, 0.5, local(t2, 0.06, { filterType: 'lowpass', q: 0.9 }));
+    this._playPunchOsc('sine', 78 * p, 44, 0.28, 0.22, local(t2 + 0.01, 0.03));
+    this.playFilteredNoise(0.24, 720 * p, 380, 0.06, local(t2 + 0.2, 0.03, { q: 1.4 }));
   }
 
   playHitmarker(isHeadshot = false) {
@@ -812,24 +1010,21 @@ export class SoundEngine {
     this._playPunchOsc('sine', 125, 38, 0.18, 0.45);
   }
 
+  /**
+   * Recogida de objeto: clic metálico breve (~35 ms) y cierre del seguro, seguidos de una confirmación
+   * armónica limpia y baja (dos parciales en quinta, ~880 y ~1320 Hz), sin sonar a arcade.
+   */
   playPickup() {
     if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    for (let idx = 0; idx < PICKUP_NOTES.length; idx++) {
-      const f = PICKUP_NOTES[idx];
-      const when = now + idx * 0.055;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, when);
-      g.gain.setValueAtTime(0.24, when);
-      g.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
-      osc.connect(g);
-      g.connect(this.sfxGain);
-      this._acquireVoiceSlot(osc, g, when, when + 0.13, 0);
-      osc.start(when);
-      osc.stop(when + 0.13);
-    }
+    const t = this.ctx.currentTime;
+    const p = this._vary(0.04);
+    const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
+    this.playFilteredNoise(0.035, 4300 * p, 3400, 0.2, local(t, 0.001, { filterType: 'highpass', q: 0.9 }));
+    this._playPunchOsc('triangle', 2500 * p, 1900, 0.03, 0.05, local(t, 0.001));
+    this.playFilteredNoise(0.03, 2400 * p, 1700, 0.11, local(t + 0.05, 0.001, { q: 1.6 }));
+    const base = PICKUP_BASE_HZ * p;
+    this._playPunchOsc('sine', base, base * 0.995, 0.2, 0.07, local(t + 0.06, 0.006));
+    this._playPunchOsc('sine', base * 1.5, base * 1.49, 0.16, 0.04, local(t + 0.065, 0.006));
   }
 
   playReload() {

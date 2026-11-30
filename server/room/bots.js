@@ -26,12 +26,18 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { normalizeAngle } from './constants.js';
+import { nextNavWaypoint, botGrenadeAim, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 
 const BOT_GUN_TYPES = new Set(WEAPON_SLOTS);
 const _botEyeVec = { x: 0, y: 0, z: 0 };
 const _botTargetProbe = { x: 0, y: 0, z: 0 };
 const _botShotOrigin = { x: 0, y: 0, z: 0 };
 const _botShotDir = { x: 0, y: 0, z: 0 };
+/** Distancias (m) a las que un bot considera lanzar una granada. */
+const BOT_GRENADE_MIN_M = 9;
+const BOT_GRENADE_MAX_M = 26;
+/** Tras perder de vista a un enemigo, durante este tiempo (ms) puede lanzar a su última posición. */
+const BOT_GRENADE_LOST_MS = 3000;
 const _steerOut = { yaw: 0, shouldJump: false };
 
 export const botsMethods = {
@@ -95,6 +101,50 @@ export const botsMethods = {
       }
     }
     return { x: goalX, z: goalZ };
+  },
+
+  /** Presupuesto de rutas de Recast del tick actual (compartido por todos los bots). */
+  navBudget() {
+    const tick = this.tickCount || 0;
+    if (this._navBudgetTick !== tick) {
+      this._navBudgetTick = tick;
+      this._navBudgetLeft = NAV_PATHS_PER_TICK;
+    }
+    this._navBudgetObj ??= { spend: () => (this._navBudgetLeft > 0 ? (this._navBudgetLeft--, true) : false) };
+    return this._navBudgetObj;
+  },
+
+  /**
+   * Granada de bot: a un enemigo a 9-26 m que solo deja ver la cabeza (a cubierto) o, con poca probabilidad, a la
+   * vista; o a la última posición de uno que acaba de esconderse. Los bots fáciles no lanzan granadas.
+   */
+  maybeThrowBotGrenade(bot, enemy, enemyDist, diffCfg, now, inWater) {
+    const ai = bot.ai;
+    const cooldown = diffCfg.grenadeCooldownMs || 0;
+    if (cooldown <= 0 || !(bot.grenades > 0) || inWater || !bot.onGround || bot.healingUntil > now) return;
+    if (now < (ai.nextGrenadeAt || 0)) return;
+    let target = null;
+    if (enemy && enemyDist >= BOT_GRENADE_MIN_M && enemyDist <= BOT_GRENADE_MAX_M) {
+      _botShotOrigin.x = bot.x;
+      _botShotOrigin.y = bot.y + PLAYER_EYE_HEIGHT;
+      _botShotOrigin.z = bot.z;
+      _botTargetProbe.x = enemy.x;
+      _botTargetProbe.y = enemy.y + this.getParticipantHeight(enemy) * 0.55;
+      _botTargetProbe.z = enemy.z;
+      const chestVisible = hasLineOfSight(this.map, _botShotOrigin, _botTargetProbe, 0.1);
+      if (!chestVisible || Math.random() < 0.004) target = enemy;
+    } else if (!enemy && ai.lastSeen && now - ai.lastSeen.at < BOT_GRENADE_LOST_MS) {
+      const d = Math.hypot(ai.lastSeen.x - bot.x, ai.lastSeen.z - bot.z);
+      if (d >= BOT_GRENADE_MIN_M && d <= BOT_GRENADE_MAX_M && Math.random() < 0.05) target = ai.lastSeen;
+    }
+    if (!target) return;
+    const eye = { x: bot.x, y: bot.y + PLAYER_EYE_HEIGHT, z: bot.z };
+    const aim = botGrenadeAim(eye, target);
+    if (!aim) return;
+    if (this.throwGrenadeFor(bot, aim.dir, aim.cookMs, now)) {
+      ai.nextGrenadeAt = now + cooldown * (0.7 + Math.random() * 0.6);
+      if (ai.lastSeen) ai.lastSeen.at = 0;
+    }
   },
 
   canBotSeeTarget(bot, other, maxRange, now) {
@@ -238,6 +288,12 @@ export const botsMethods = {
     }
 
     if (nearestEnemy) {
+      // Última posición vista (para lanzar una granada si se esconde)
+      ai.lastSeen ??= { x: 0, y: 0, z: 0, at: 0 };
+      ai.lastSeen.x = nearestEnemy.x;
+      ai.lastSeen.y = nearestEnemy.y;
+      ai.lastSeen.z = nearestEnemy.z;
+      ai.lastSeen.at = now;
       if (ai.spottedTargetId !== nearestEnemy.id) {
         ai.spottedTargetId = nearestEnemy.id;
         ai.spottedSince = now;
@@ -333,7 +389,17 @@ export const botsMethods = {
       moveSpeed = 5.4;
     }
 
-    const desiredYaw = Math.atan2(desiredGoal.x - bot.x, desiredGoal.z - bot.z);
+    // Ruta por la malla de navegación (Recast) hacia el objetivo: se camina a la próxima esquina; sin malla, recto
+    const nav = this.navService?.getNav(this.seed) ?? null;
+    const waypoint = nav
+      ? nextNavWaypoint(ai, bot, desiredGoal, now, nav, this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z), this.navBudget())
+      : null;
+    const steerGoal = waypoint || desiredGoal;
+    // Frena al llegar a una esquina de la ruta (giro) para no pasarse ni cortar por el borde de una escalera
+    if (waypoint && waypoint !== desiredGoal && Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z) < NAV_CORNER_SLOW_M) {
+      moveSpeed = Math.min(moveSpeed, NAV_CORNER_SPEED);
+    }
+    const desiredYaw = Math.atan2(steerGoal.x - bot.x, steerGoal.z - bot.z);
     const botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
     // Si el bot tiene poco aliento en la laguna o el río, prioriza salir suavemente hacia la orilla más cercana
     let targetYaw = desiredYaw;
@@ -342,7 +408,10 @@ export const botsMethods = {
       const escapeSide = bot.x >= riverCenter ? 1 : -1;
       targetYaw = Math.atan2(escapeSide * 48, 0);
     }
-    const steered = this.steerWithWhiskers(bot, targetYaw, 3.4, PLAYER_RADIUS);
+    // Con ruta de la malla los obstáculos ya están rodeados: los bigotes solo miran hasta la próxima esquina (con 3.4 m
+    // detectaban paredes de más allá y desviaban al bot en pisos y pasillos estrechos)
+    const lookDist = waypoint ? Math.max(0.8, Math.min(1.6, Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z))) : 3.4;
+    const steered = this.steerWithWhiskers(bot, targetYaw, lookDist, PLAYER_RADIUS);
     const moveYaw = steered.yaw;
 
     if (steered.shouldJump && bot.onGround && !botInSwimWater) {
@@ -404,6 +473,8 @@ export const botsMethods = {
       bot.fallPeakY = bot.y;
     }
 
+    this.maybeThrowBotGrenade(bot, nearestEnemy, nearestEnemyDist, diffCfg, now, botInSwimWater);
+
     if (nearestEnemy && bot.alive && !botInSwimWater && !bot.isSwimming && bot.healingUntil <= now) {
       bot.yaw = Math.atan2(nearestEnemy.x - bot.x, nearestEnemy.z - bot.z);
       const reacted = now - ai.spottedSince >= diffCfg.reactionMs;
@@ -453,6 +524,7 @@ export const botsMethods = {
       ai.stuckRefX = bot.x;
       ai.stuckRefZ = bot.z;
       ai.stuckTimer = 0;
+      if (netAdvance < 0.45) ai.navRepathAt = 0; // atascado: ruta nueva en el próximo tick
     }
 
     const movedStep = Math.hypot(bot.x - prevX, bot.z - prevZ);

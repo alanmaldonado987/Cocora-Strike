@@ -95,6 +95,16 @@ export class GameRoom {
     this.tickInterval = setInterval(() => this.tick(), 1000 / TICK_RATE);
   }
 
+  /**
+   * Activa las rutas de los bots por malla de navegación (server/nav). La malla de cada mapa se construye en otro
+   * hilo apenas se conoce su semilla; mientras tanto los bots usan su esquiva local.
+   * @param {import('./nav/navService.js').NavService} service
+   */
+  enableNavigation(service) {
+    this.navService = service;
+    service.request(this.nextSeed ?? this.seed);
+  }
+
   createFreshWeaponsMap() {
     return createWeaponInventory();
   }
@@ -189,6 +199,7 @@ export class GameRoom {
 
   tick() {
     const now = Date.now();
+    this.tickCount = (this.tickCount || 0) + 1;
 
     if (this.phase === GAME_PHASE.LOBBY) {
       if (this.lobbyCountdown !== null) {

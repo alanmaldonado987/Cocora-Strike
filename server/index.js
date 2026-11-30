@@ -13,6 +13,7 @@ import { GameRoom } from './gameRoom.js';
 import { RateLimiter, sanitizers } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
+import { NavService } from './nav/navService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +80,8 @@ if (process.env.PHYSICS !== 'legacy') {
 }
 
 const room = new GameRoom(io);
+// Rutas de los bots por malla de navegación (Recast en otro hilo; desactivable con NAV=0)
+if (process.env.NAV !== '0') room.enableNavigation(new NavService());
 
 // Semilla del mapa de la próxima partida: el cliente arma ese mapa al cargar (no tiene que esperar la sala)
 app.get('/api/next-seed', (_req, res) => {

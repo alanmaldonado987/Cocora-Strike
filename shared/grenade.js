@@ -32,6 +32,8 @@ export const GRENADE_CONFIG = Object.freeze({
   friction: 0.55,
   /** Rozamiento al rodar/deslizar apoyada (Coulomb): solo rueda sola en pendientes de más de ~42°. */
   groundFriction: 0.9,
+  /** Resistencia al rodar/patinar sobre pasto y tierra, proporcional a la velocidad (1/s). */
+  groundDrag: 3,
   /** Por debajo de esta rapidez (m/s) sobre un suelo, se queda quieta. */
   restSpeed: 0.55,
   /** Paso fijo de simulación (s): igual en servidor y cliente. */
@@ -201,6 +203,10 @@ export function stepGrenade(map, g) {
       g.vy -= vn * ny;
       g.vz -= vn * nz;
     }
+    const kd = Math.exp(-C.groundDrag * dt);
+    g.vx *= kd;
+    g.vy *= kd;
+    g.vz *= kd;
     const s = Math.hypot(g.vx, g.vy, g.vz);
     const dec = C.groundFriction * C.gravity * ny * dt;
     if (s <= dec || s < C.restSpeed * 0.5) {

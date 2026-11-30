@@ -178,6 +178,8 @@ export const lobbyMethods = {
   /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
   pickNextSeed() {
     this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    // La malla de navegación de los bots se construye en otro hilo mientras la sala espera
+    this.navService?.request(this.nextSeed);
   },
 
   broadcastLobbyState() {
@@ -234,6 +236,7 @@ export const lobbyMethods = {
     this.matchStartTime = Date.now();
     this.stormDamageAccum = 0;
     this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.navService?.request(this.seed);
     disposePhysicsWorld(this.map);
     this.map = generateCocoraMap(this.seed);
     attachPhysicsWorld(this.map);

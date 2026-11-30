@@ -20,6 +20,8 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",
+    "@recast-navigation/core": "^0.44.0",
+    "@recast-navigation/generators": "^0.44.0",
     "animouse": "^0.10.0",
     "express": "^4.21.2",
     "socket.io": "^4.8.1",

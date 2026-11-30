@@ -2,7 +2,9 @@
 // Guardia de la Fase 5: el mapa generado debe ser idéntico, bit a bit, al de antes de modularizar shared/.
 // La huella cubre todos los datos del mapa (rejillas, edificios, puertas, props, spawns, colisionadores...) y un
 // muestreo de sus funciones de consulta, para 3 semillas. La referencia se generó con el código previo a la
-// Fase 5 (commit e7f9bb6). Si un cambio de diseño del mapa es intencional, regenerar el archivo de referencia.
+// Fase 5 (commit e7f9bb6). Si un cambio de diseño del mapa es intencional, regenerar el archivo de referencia con
+//   UPDATE_MAP_GOLDEN=1 node --test test/mapFingerprint.test.js
+// Regenerada en la Fase 6B al añadir las edificaciones de época (shared/map/eraStructures.js).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,6 +55,12 @@ function fingerprint(seed) {
   }
   data.__samples = shortHash(JSON.stringify(samples));
   return data;
+}
+
+if (process.env.UPDATE_MAP_GOLDEN) {
+  const next = {};
+  for (const seed of Object.keys(GOLDEN)) next[seed] = fingerprint(Number(seed));
+  fs.writeFileSync(new URL('./fixtures/mapFingerprint.golden.json', import.meta.url), JSON.stringify(next, null, 1) + '\n');
 }
 
 for (const seed of Object.keys(GOLDEN)) {

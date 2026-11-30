@@ -13,6 +13,7 @@ import {
   getRiverCenterWorldX,
   smoothstep
 } from '../math.js';
+import { placeEraStructures } from './eraStructures.js';
 
 /**
  * Cuevas, puentes, arquitectura multinivel (pueblo de Salento, fincas, puestos), casas destruidas, ruinas,
@@ -911,6 +912,9 @@ export function buildStructures(ctx) {
   addLootSpawn(craterX - 0.8, craterBottomY + 0.05, craterZ + 0.6, 'shotgun', false);
   addLootSpawn(craterX + 1.2, craterBottomY + 0.05, craterZ - 0.8, 'bandage', false);
 
+  // Edificaciones de época (GLB del repo CocoraStrike) alrededor de los POIs, con colisión de caja
+  const eraStructures = placeEraStructures(ctx);
+
   // Actualizar acantilados rocosos por pendiente tras todas las nivelaciones de terrazas y cuevas
   for (let gz = 0; gz < GRID_SIZE; gz++) {
     for (let gx = 0; gx < GRID_SIZE; gx++) {
@@ -928,6 +932,7 @@ export function buildStructures(ctx) {
 
 
   return {
+    eraStructures,
     evaluateBridgeHeight,
     cocoraMonument,
     helicopterWreck,

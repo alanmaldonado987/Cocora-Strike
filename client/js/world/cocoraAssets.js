@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 
 const BASE = '/assets/models/';
 
@@ -28,7 +29,21 @@ export const COCORA_MODELS = Object.freeze({
   smg: { url: 'weapons/smg.glb', size: 0.48, yaw: Math.PI / 2, grip: 0.32 },
   akm: { url: 'weapons/akm.glb', size: 0.88, yaw: Math.PI / 2, grip: 0.36 },
   fal: { url: 'weapons/fal.glb', size: 1.08, yaw: Math.PI / 2, grip: 0.36 },
-  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34 }
+  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34 },
+  galil: { url: 'weapons/galil.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.36 },
+  m4_carbine: { url: 'weapons/m4_carbine.glb', size: 0.86, yaw: Math.PI / 2, grip: 0.36 },
+  combat_knife: { url: 'weapons/combat_knife.glb', size: 0.32, yaw: Math.PI / 2, grip: 0.15 },
+  // Arsenal sin mecánica en partida (solo vista previa en la armería del lobby)
+  m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2 },
+  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2 },
+  mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9 },
+  tatuco: { url: 'weapons/tatuco.glb', size: 0.7 },
+  grenade: { url: 'weapons/grenade.glb', size: 0.12 },
+  landmine: { url: 'weapons/landmine.glb', size: 0.3 },
+  // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
+  ...Object.fromEntries(
+    Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])
+  )
 });
 
 /**

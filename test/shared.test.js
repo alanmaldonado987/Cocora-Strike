@@ -21,7 +21,7 @@ import {
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = '89a6537abd0f4406313679e4c56d2b77f9aa8817086ebdb8dcaf6a5d93fd4cfb';
+const DEFAULT_MAP_FINGERPRINT = '815171ccc7f0f70b0497547e1acc4d55cb65dd912c004c4755d61cbd33051aa0'; // Fase 6B: edificaciones de época
 
 function fingerprint(map) {
   const h = createHash('sha256');

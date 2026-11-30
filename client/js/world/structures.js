@@ -17,6 +17,8 @@ import {
   buildExternalCocoraSignGroup
 } from '/Modelos%203D/cocoraModels.js';
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
+import { buildCorniceRingGeometry } from './corniceGeometry.js';
+import { createCocoraModel } from './cocoraAssets.js';
 
 function zocaloOrBeamMat(beamMat) {
   return beamMat;
@@ -332,7 +334,8 @@ export const structureMethods = {
 
         // Cornisa colonial de terracota entre niveles (ColonialHouse.tsx)
         if (f > 0) {
-          const cornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.24, 0.14, b.d + 0.24), CM.cornice);
+          // Marco perimetral (no losa maciza): no tapa el hueco de la escalera ni el interior del piso
+          const cornice = new THREE.Mesh(buildCorniceRingGeometry(b.w, b.d), CM.cornice);
           cornice.position.set(b.x, yBase, b.z);
           cornice.castShadow = true;
           g.add(cornice);
@@ -570,6 +573,25 @@ export const structureMethods = {
     }
 
     this.mergeStaticStructures();
+    this.addEraStructures(map);
+  },
+
+  // Edificaciones de época (GLB del repo CocoraStrike) colocadas por shared/map/eraStructures.js. Se añaden
+  // DESPUÉS de fusionar los estáticos: sus geometrías son compartidas entre copias y no deben bakearse.
+  addEraStructures(map) {
+    for (const e of map.eraStructures || []) {
+      const model = createCocoraModel(`era_${e.key}`);
+      if (!model) continue;
+      model.position.set(e.x, e.y, e.z);
+      model.rotation.y = e.rotY;
+      model.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      this.structuresGroup.add(model);
+    }
   },
 
   // Fusiona las piezas estáticas de las estructuras (muros, techos, escalones, barandas, cimientos,

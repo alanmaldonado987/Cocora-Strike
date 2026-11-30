@@ -10,6 +10,31 @@ import { escapeHtml } from './elements.js';
  * @param {() => string|null} deps.getSelfId id de socket propio (para marcar "TÚ")
  */
 export function createLobby({ ui, getSelfId }) {
+  let hostId = null;
+  let hostName = '';
+  const isSelfHost = () => Boolean(hostId) && hostId === getSelfId();
+
+  /**
+   * Solo el anfitrión (primer humano de la sala) inicia y configura la partida. El servidor lo exige de todos
+   * modos; aquí se desactivan los controles y se explica a los demás que esperen.
+   */
+  function applyHostControls() {
+    const host = isSelfHost();
+    for (const el of [ui.btnStartSolo, ui.btnStartMatch, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect]) {
+      if (!el) continue;
+      el.disabled = !host;
+      el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
+    }
+    if (ui.hostHint) {
+      ui.hostHint.classList.toggle('hidden', host || !hostId);
+      ui.hostHint.textContent = `👑 Anfitrión: ${hostName}. Solo el anfitrión puede iniciar y configurar la partida.`;
+    }
+    if (ui.btnBackLobby) {
+      ui.btnBackLobby.disabled = !host;
+      ui.btnBackLobby.textContent = host ? ui.btnBackLobby.dataset.hostText || ui.btnBackLobby.textContent : '⏳ El anfitrión volverá al lobby (o en 30 s)';
+    }
+  }
+
   /** Banner con la URL LAN para que otros equipos de la red se unan. */
   function showNetworkInfo(info) {
     if (ui.lanBanner && info.lanUrls && info.lanUrls.length > 0) {
@@ -27,6 +52,10 @@ export function createLobby({ ui, getSelfId }) {
   /** Refleja el estado del lobby enviado por el servidor. */
   function renderLobbyState(data) {
     ui.lobbyCount.textContent = String(data.players.length);
+    hostId = data.hostId || null;
+    hostName = data.players.find((p) => p.id === hostId)?.name || '';
+    if (ui.btnBackLobby && !ui.btnBackLobby.dataset.hostText) ui.btnBackLobby.dataset.hostText = ui.btnBackLobby.textContent;
+    applyHostControls();
 
     if (ui.botDifficultySelect && data.botDifficulty) {
       ui.botDifficultySelect.value = data.botDifficulty;
@@ -41,11 +70,13 @@ export function createLobby({ ui, getSelfId }) {
       ui.aircraftTypeSelect.value = data.aircraftType;
     }
 
-    if (data.countdown !== null) {
+    if (data.countdown != null) {
       ui.lobbyCountdown.textContent = `⏱️ Despegue automático en ${data.countdown}s...`;
     } else {
       ui.lobbyCountdown.textContent =
-        data.players.length >= 2
+        !isSelfHost()
+          ? `Esperando a que el anfitrión (${hostName || '...'}) inicie la partida. Mientras tanto, visita la Armería.`
+          : data.players.length >= 2
           ? '¡Sala lista! Inicia la partida o espera más jugadores en tu red Wi-Fi / LAN.'
           : 'Elige la cantidad de Bots IA o comparte la dirección LAN para jugar con amigos.';
     }
@@ -58,7 +89,7 @@ export function createLobby({ ui, getSelfId }) {
       li.innerHTML = `
         <span class="chip-dot" style="background:${dotColor}"></span>
         <span>${escapeHtml(p.name)}</span>
-        <span class="chip-tag">${p.isBot ? 'BOT IA' : p.id === getSelfId() ? 'TÚ' : 'LAN'}</span>
+        <span class="chip-tag">${p.isBot ? 'BOT IA' : p.id === getSelfId() ? 'TÚ' : 'LAN'}${p.id === hostId ? ' 👑' : ''}</span>
       `;
       ui.lobbyPlayersList.appendChild(li);
     }
@@ -84,6 +115,7 @@ export function createLobby({ ui, getSelfId }) {
       ui.gameoverRanking.appendChild(tr);
     }
 
+    applyHostControls();
     ui.gameoverScreen.classList.remove('hidden');
   }
 
@@ -93,8 +125,13 @@ export function createLobby({ ui, getSelfId }) {
    * @param {object} deps.audio SoundEngine (se inicializa con el primer gesto del usuario)
    * @param {object} deps.net NetworkManager
    * @param {(nickname: string) => void} deps.onNickname recibe el apodo elegido
+   * @param {{ open: () => void }} [deps.armory] armería (apariencia de armas)
    */
-  function bindControls({ audio, net, onNickname }) {
+  function bindControls({ audio, net, onNickname, armory }) {
+    ui.btnArmory?.addEventListener('click', () => {
+      audio.init();
+      armory?.open();
+    });
     function submitJoinLobby() {
       audio.init();
       const raw = ui.nicknameInput.value.trim();

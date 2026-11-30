@@ -20,6 +20,7 @@ import { S2C, quantize } from '../../shared/protocol.js';
 export const lobbyMethods = {
   addHumanPlayer(socket, nickname) {
     const p = this.createFreshParticipant(socket.id, nickname, false);
+    if (!this.hostId || !this.players.has(this.hostId)) this.hostId = socket.id;
     if (this.phase === GAME_PHASE.PLAYING) {
       p.alive = false;
       p.spectating = true;
@@ -54,6 +55,7 @@ export const lobbyMethods = {
     if (!p) return;
     const wasPlayingAlive = this.phase === GAME_PHASE.PLAYING && p.alive && !p.spectating;
     this.players.delete(socketId);
+    if (this.hostId === socketId) this.reassignHost();
 
     if (wasPlayingAlive) {
       this.io.emit(S2C.PLAYER_ELIMINATED, {
@@ -137,14 +139,34 @@ export const lobbyMethods = {
     this.broadcastLobbyState();
   },
 
+  // Antes, con 2+ humanos arrancaba una cuenta atrás de 10 s que iniciaba la partida SIN el anfitrión. Ahora solo
+  // el anfitrión inicia: el método se conserva (lo llaman entradas y salidas de la sala) y solo cancela cualquier
+  // cuenta atrás pendiente.
   checkAutoLobbyStart() {
-    if (this.phase !== GAME_PHASE.LOBBY) return;
-    const humans = Array.from(this.players.values()).filter((p) => !p.isBot);
-    if (humans.length >= 2 && this.lobbyCountdown === null) {
-      this.lobbyCountdown = 10;
-    } else if (humans.length < 2 && this.lobbyCountdown !== null) {
-      this.lobbyCountdown = null;
+    this.lobbyCountdown = null;
+  },
+
+  /** ¿Puede este socket iniciar y configurar la partida? */
+  isHost(socketId) {
+    return Boolean(socketId) && socketId === this.hostId;
+  },
+
+  /** El anfitrión se fue: pasa al humano que lleva más tiempo en la sala (orden de entrada). */
+  reassignHost() {
+    this.hostId = null;
+    for (const p of this.players.values()) {
+      if (!p.isBot) {
+        this.hostId = p.id;
+        break;
+      }
     }
+  },
+
+  /** Apariencia de armas elegida por un jugador (ya validada contra el catálogo). */
+  setWeaponSkins(socketId, skins) {
+    const p = this.players.get(socketId);
+    if (!p || p.isBot) return;
+    p.weaponSkins = skins;
   },
 
   broadcastLobbyState() {
@@ -162,6 +184,7 @@ export const lobbyMethods = {
       botCount,
       botDifficulty: this.botDifficulty,
       aircraftType: this.aircraftPreference || 'auto',
+      hostId: this.hostId,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     });
   },

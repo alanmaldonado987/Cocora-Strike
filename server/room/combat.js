@@ -344,6 +344,7 @@ export const combatMethods = {
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating);
     if (aliveList.length <= 1) {
       this.phase = GAME_PHASE.ENDED;
+      this.gameOverAt = Date.now();
       const winner = aliveList[0] || null;
       if (winner) winner.placement = 1;
 

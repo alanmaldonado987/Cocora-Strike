@@ -95,10 +95,15 @@ io.on('connection', (socket) => {
     const p = room.addHumanPlayer(socket, name);
     socket.emit(S2C.LOBBY_JOINED, { selfId: p.id, phase: room.phase });
   });
-  on(C2S.CONFIGURE_BOTS, (cfg) => room.configureBots(cfg));
-  on(C2S.ADD_BOT, () => room.addBot());
-  on(C2S.CLEAR_BOTS, () => room.clearBots());
-  on(C2S.START_GAME, (opts) => room.startGame(opts));
+  // Controles de sala: solo el anfitrión (primer humano). El resto se ignora en silencio.
+  const hostOnly = (fn) => (payload) => {
+    if (room.isHost(socket.id)) fn(payload);
+  };
+  on(C2S.CONFIGURE_BOTS, hostOnly((cfg) => room.configureBots(cfg)));
+  on(C2S.ADD_BOT, hostOnly(() => room.addBot()));
+  on(C2S.CLEAR_BOTS, hostOnly(() => room.clearBots()));
+  on(C2S.START_GAME, hostOnly((opts) => room.startGame(opts)));
+  on(C2S.SET_WEAPON_SKINS, ({ skins }) => room.setWeaponSkins(socket.id, skins));
   on(C2S.PLAYER_JUMP, () => room.handlePlayerJump(socket.id));
   on(C2S.PLAYER_INPUT, (data) => room.handlePlayerInput(socket.id, data));
   on(C2S.PLAYER_SLIDE, (data) => room.handlePlayerSlide(socket.id, data));
@@ -110,7 +115,7 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_PICKUP, ({ lootId }) => room.handlePickup(socket.id, lootId));
   on(C2S.PLAYER_INTERACT_DOOR, ({ doorId }) => room.handleInteractDoor(socket.id, doorId));
   on(C2S.PLAYER_BREAK_WINDOW, ({ windowId }) => room.handleBreakWindow(socket.id, windowId));
-  on(C2S.RESET_LOBBY, () => room.resetToLobby(false));
+  on(C2S.RESET_LOBBY, hostOnly(() => room.resetToLobby(false)));
 
   socket.on('disconnect', () => {
     room.removePlayer(socket.id);

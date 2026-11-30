@@ -241,6 +241,7 @@ export class VoxelWorld {
       if (Math.abs(dEntry.curAngle - dEntry.targetAngle) > 0.005) {
         dEntry.curAngle = damp(dEntry.curAngle, dEntry.targetAngle, 12, dt);
         dEntry.pivot.rotation.y = dEntry.curAngle;
+        this.doorBatcher?.update(dEntry.batchIndex);
       }
     }
 

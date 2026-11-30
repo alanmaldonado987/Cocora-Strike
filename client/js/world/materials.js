@@ -15,6 +15,8 @@ export function createCelToonMaterial(options = {}, rimStrength = 0.58) {
     ...options
   });
   if (rimStrength > 0) {
+    // Marca para la consolidación de materiales (materialConsolidation.js): mismo contorno, mismo shader
+    mat.userData.celRim = rimStrength;
     mat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',

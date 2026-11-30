@@ -5,8 +5,13 @@
 // que la GPU descarta); reponerla copia de vuelta las posiciones originales.
 
 import * as THREE from 'three';
+import {
+  consolidationKey,
+  getConsolidatedMaterial,
+  bakeMaterialAttributes
+} from './materialConsolidation.js';
 
-const CELL = 64;
+const CELL = 128;
 
 /** Materiales iguales creados por separado (p. ej. el marco de cada ventana) se tratan como uno solo. */
 function materialKey(m) {
@@ -47,10 +52,12 @@ export class WindowBatcher {
     group.traverse((o) => {
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
       const src = Array.isArray(o.material) ? o.material[0] : o.material;
-      const mk = materialKey(src);
+      // Materiales que solo difieren en color/rugosidad/metalicidad comparten lote (valores por vértice)
+      const ck = consolidationKey(src);
+      const mk = ck ?? materialKey(src);
       let mat = this.materials.get(mk);
       if (!mat) {
-        mat = src;
+        mat = ck ? getConsolidatedMaterial(src, ck, this.materials) : src;
         this.materials.set(mk, mat);
       }
       const e = o.matrixWorld.elements;
@@ -64,6 +71,7 @@ export class WindowBatcher {
       }
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       g.applyMatrix4(o.matrixWorld);
+      if (ck) bakeMaterialAttributes(g, src);
       list.push({ bucket: b, start: b.vertexCount, count: g.attributes.position.count });
       b.parts.push(g);
       b.vertexCount += g.attributes.position.count;
@@ -80,7 +88,7 @@ export class WindowBatcher {
       const geo = new THREE.BufferGeometry();
       for (const n of names) {
         const first = b.parts[0].attributes[n];
-        const out = new Float32Array(b.vertexCount * first.itemSize);
+        const out = new first.array.constructor(b.vertexCount * first.itemSize); // colores Uint16 normalizados incluidos
         let offset = 0;
         for (const g of b.parts) {
           out.set(g.attributes[n].array, offset);

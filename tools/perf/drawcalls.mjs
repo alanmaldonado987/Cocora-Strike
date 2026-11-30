@@ -39,6 +39,7 @@ function count(cam) {
   scene.traverseVisible((o) => {
     if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite)) return;
     if (o.isInstancedMesh && o.count === 0) return;
+    if (o.material && !Array.isArray(o.material) && o.material.visible === false) return; // three no lo dibuja
     if (o.frustumCulled && !o.isSprite) {
       if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); sph.copy(o.boundingSphere); }
       else { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); sph.copy(g.boundingSphere); }
@@ -59,7 +60,7 @@ function shadowCount() {
   const f = sl.shadow.getFrustum ? sl.shadow.getFrustum() : null;
   let calls = 0;
   scene.traverseVisible((o) => {
-    if (!o.isMesh || !o.castShadow) return;
+    if (!o.isMesh || !o.castShadow || o.material?.visible === false) return;
     if (o.isInstancedMesh && o.count === 0) return;
     if (o.frustumCulled && f) {
       if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); sph.copy(o.boundingSphere); }
@@ -108,6 +109,7 @@ scenario('avión 198 m', -150, 0, 198, 1, 0.2, -50);
     grp.traverseVisible((o) => {
       if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite)) return;
       if (o.isInstancedMesh && o.count === 0) return;
+      if (o.material && !Array.isArray(o.material) && o.material.visible === false) return;
       if (o.frustumCulled && !o.isSprite) {
         if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); sph.copy(o.boundingSphere); }
         else { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); sph.copy(g.boundingSphere); }

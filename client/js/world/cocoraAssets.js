@@ -40,6 +40,10 @@ export const COCORA_MODELS = Object.freeze({
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7 },
   grenade: { url: 'weapons/grenade.glb', size: 0.12 },
   landmine: { url: 'weapons/landmine.glb', size: 0.3 },
+  // Fauna (lado mayor en metros: largo del oso y del chigüiro, envergadura del cóndor)
+  fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
+  fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
+  fauna_condor: { url: 'wildlife/condor.glb', size: 2.6 },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])

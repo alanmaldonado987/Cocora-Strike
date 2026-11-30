@@ -182,6 +182,11 @@ export class VoxelWorld {
   update(dt, timeSec, planeState, stormState, viewerPos = null) {
     this.windUniform.value = timeSec;
     this.waterTexture.offset.y -= dt * 0.44;
+    // Ondas: avanzan con la corriente algo más lentas que las vetas de espuma y derivan un poco de lado
+    if (this.waterNormalTexture) {
+      this.waterNormalTexture.offset.y -= dt * 0.3;
+      this.waterNormalTexture.offset.x += dt * 0.02;
+    }
 
     // El sol (frustum de sombras) y las luces puntuales se actualizan en updateRenderBudget(),
     // que main.js llama justo antes de renderizar, ya con la cámara del fotograma.

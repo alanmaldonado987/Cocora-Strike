@@ -7,8 +7,12 @@ import { populateExternalBearModel, populateExternalCondorModel, populateExterna
 import { damp, WILDLIFE_STATE } from '/shared/mapData.js';
 import { SnapshotBuffer, createSampleOut } from '../net/interpolation.js';
 import { getSharedToonGradient } from '../player/avatar.js';
+import { createCocoraModel } from './cocoraAssets.js';
 
 const _wildSample = createSampleOut();
+
+/** Especie -> modelo GLB (client/assets/models/wildlife). El jaguar del repo es una silueta plana: sigue procedural. */
+const GLB_FAUNA = { bear: 'fauna_bear', capybara: 'fauna_capybara', tapir: 'fauna_capybara', condor: 'fauna_condor' };
 
 function createAnimalHealthBarSprite() {
   const canvas = document.createElement('canvas');
@@ -96,6 +100,33 @@ function createWildlifeModel(species) {
   let paws = null;
   let wingOuterL = null;
   let wingOuterR = null;
+
+  // Modelo GLB del repo CocoraStrike (oso, chigüiro, cóndor): cuerpo completo texturizado dentro de bodyPivot, que
+  // conserva la animación procedural actual (trote, embestida de pie, planeo con alabeo). Sin patas articuladas: los
+  // grupos de patas/alas quedan vacíos y la animación los mueve sin efecto.
+  const glbKey = GLB_FAUNA[species];
+  const glb = glbKey ? createCocoraModel(glbKey) : null;
+  if (glb) {
+    glb.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone(); // propio para el destello rojo al recibir daño
+      o.material.emissive = new THREE.Color(0x000000);
+      flashMaterials.push(o.material);
+    });
+    if (species === 'condor') {
+      // El modelo viene erguido (posado con las alas abiertas): se tumba para volar horizontal, cabeza al frente
+      glb.rotation.x = 1.2;
+      glb.position.y = 0.9;
+    }
+    bodyPivot.add(glb);
+    const box = new THREE.Box3().setFromObject(glb);
+    hpBarSprite.position.y = box.max.y + 0.3;
+    alertSprite.position.y = box.max.y + 0.75;
+    return {
+      root, bodyPivot, headPivot, legFL, legFR, legBL, legBR, paws, tailPivot, wingL, wingR, wingOuterL, wingOuterR,
+      alertSprite, hpBarSprite, flashMaterials, species, isGlb: true
+    };
+  }
 
   if (species === 'bear') {
     // Oso de Anteojos articulado integrado desde "Animación v2" (Bear.tsx: torso/grupa/cruz, babero y 4 zarpas con garras)
@@ -290,6 +321,7 @@ export const wildlifeMethods = {
         m.bodyPivot.rotation.x = Math.sin(timeSec * 0.6 + entry.localPhase) * 0.04;
         m.bodyPivot.rotation.z = Math.cos(timeSec * 1.15 + entry.localPhase) * 0.16;
         if (m.tailPivot) m.tailPivot.rotation.x = Math.sin(timeSec * 0.8 + entry.localPhase) * 0.08;
+        if (m.isGlb) m.bodyPivot.position.y = Math.sin(tWing) * 0.12; // planeo: ondulación algo mayor sin aleteo
         continue;
       }
 
@@ -297,6 +329,8 @@ export const wildlifeMethods = {
       const stepFreq = entry.pose === 'run' ? 10.0 : isMoving ? 4.6 : 0.0;
       entry.localPhase += dt * stepFreq;
       const phase = entry.localPhase;
+      // Modelos GLB sin patas articuladas: balanceo lateral al ritmo del paso para que el andar se note
+      if (m.isGlb) m.bodyPivot.rotation.z = isMoving ? Math.sin(phase) * (entry.pose === 'run' ? 0.09 : 0.05) : 0;
 
       if (m.species === 'bear') {
         // Animación v2 de Oso de Anteojos: erguido feroz con zarpazos al atacar, galope asimétrico y flexión de zarpas

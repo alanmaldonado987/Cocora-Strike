@@ -37,6 +37,7 @@ import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
+import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadSoldierModel } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -48,7 +49,7 @@ const renderer = createRenderer(container);
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
-await Promise.all([preloadExternalModelAssets(), preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources()]);
+await Promise.all([preloadExternalModelAssets(), preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources(), preloadTerrainTextures()]);
 const world = new VoxelWorld(scene);
 let currentMap = world.buildFromSeed(DEFAULT_MAP_SEED);
 
@@ -96,6 +97,7 @@ const net = new NetworkManager(scene, {
 
   onLobbyJoined() {
     lobby.showWaitingRoom();
+    lobby.refreshHostControls();
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
   },

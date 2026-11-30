@@ -201,5 +201,11 @@ export function createLobby({ ui, getSelfId }) {
     });
   }
 
-  return { showNetworkInfo, showWaitingRoom, renderLobbyState, renderGameOver, bindControls };
+  // El servidor reparte el estado del lobby ANTES de confirmar al jugador su id (lobby_joined): al recibirlo hay que
+  // volver a evaluar si es el anfitrión; si no, un anfitrión solo en la sala veía sus controles desactivados
+  function refreshHostControls() {
+    applyHostControls();
+  }
+
+  return { showNetworkInfo, showWaitingRoom, renderLobbyState, renderGameOver, bindControls, refreshHostControls };
 }

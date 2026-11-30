@@ -20,3 +20,9 @@ for m in pistol_9mm revolver_38 shotgun smg akm fal sniper_338 galil m4_carbine 
 
 # Edificaciones de época (exteriores con colisión de caja; ver shared/map/eraStructures.js)
 for m in tienda church finca_1f lab_shack outpost warehouse rural_house lumber_house camp_shelter andean_ruins barrels; do opt "Structures/$m.glb" "structures/$m.glb" --tex 1024; done
+
+# Fauna (el jaguar del repo es una silueta plana: el juego mantiene su jaguar procedural)
+for m in bear capybara condor; do opt "Wildlife/$m.glb" "wildlife/$m.glb" --tex 1024; done
+
+# Texturas de terreno CC0 (calles, senderos, río, roca, tierra y pasto)
+python -I "$HERE/build_terrain_textures.py" "$SRC/../Textures/Terrain"

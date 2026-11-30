@@ -52,6 +52,11 @@ app.use('/vendor/three', express.static(path.join(ROOT_DIR, 'node_modules', 'thr
 app.use('/vendor/three-addons', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'examples', 'jsm')));
 // Motor de colisión Rapier (WASM embebido, build determinista): el mismo que usa el servidor
 app.use('/vendor/three-mesh-bvh', express.static(path.join(ROOT_DIR, 'node_modules', 'three-mesh-bvh', 'build')));
+// Grafo de animación (Animouse) y sus dependencias ESM, resueltas por el importmap de index.html
+app.use('/vendor/animouse', express.static(path.join(ROOT_DIR, 'node_modules', 'animouse', 'dist')));
+app.use('/vendor/ferrsign', express.static(path.join(ROOT_DIR, 'node_modules', 'ferrsign', 'dist')));
+app.use('/vendor/delaunator', express.static(path.join(ROOT_DIR, 'node_modules', 'delaunator')));
+app.use('/vendor/robust-predicates', express.static(path.join(ROOT_DIR, 'node_modules', 'robust-predicates')));
 app.use('/vendor/rapier', express.static(path.join(ROOT_DIR, 'node_modules', '@dimforge', 'rapier3d-deterministic-compat', 'dist')));
 // Servir estáticamente la carpeta de modelos externos "/Modelos 3D" (soportando espacio codificado %20 en HTTP)
 app.use(['/Modelos 3D', '/Modelos%203D'], express.static(path.join(ROOT_DIR, 'Modelos 3D')));

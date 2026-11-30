@@ -1840,7 +1840,19 @@ export function buildCleanStoneBridge(br, map) {
  *    - Cerca con pilares de piedra (Props.tsx -> Fence)
  *    - Botiquín (Props.tsx -> Medkit)
  * ============================================================================ */
-function buildWaxPalmFrondGeo(len, droop, rnd, leafletMax = 0.72) {
+/** Caja delgada solo con sus caras de arriba y abajo (las laterales miden 1.4 cm y no se ven). */
+function flatLeafletGeo() {
+  const box = new THREE.BoxGeometry(1, 0.014, 0.10);
+  // Grupos de BoxGeometry: +x, -x, +y, -y, +z, -z (6 índices cada uno)
+  const idx = box.index.array;
+  const keep = [];
+  for (const g of box.groups) if (g.materialIndex === 2 || g.materialIndex === 3) for (let i = 0; i < g.count; i++) keep.push(idx[g.start + i]);
+  box.setIndex(keep);
+  box.clearGroups();
+  return box;
+}
+
+function buildWaxPalmFrondGeo(len, droop, rnd, leafletMax = 0.72, { stemRadial = 5, leafletSides = true } = {}) {
   const b = new GeoBuilder();
   const n = 10;
   const pts = [];
@@ -1849,11 +1861,11 @@ function buildWaxPalmFrondGeo(len, droop, rnd, leafletMax = 0.72) {
     pts.push(new THREE.Vector3(t * len, -droop * t * t * len, 0));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
-  const stem = new THREE.TubeGeometry(curve, 8, 0.032, 5, false);
+  const stem = new THREE.TubeGeometry(curve, 8, 0.032, stemRadial, false);
   b.add(stem);
   stem.dispose();
 
-  const leaf = new THREE.BoxGeometry(1, 0.014, 0.10);
+  const leaf = leafletSides ? new THREE.BoxGeometry(1, 0.014, 0.10) : flatLeafletGeo();
   leaf.translate(0.5, 0, 0);
   const tmp = new THREE.Matrix4();
   const rz = new THREE.Matrix4();
@@ -1883,7 +1895,14 @@ function buildWaxPalmFrondGeo(len, droop, rnd, leafletMax = 0.72) {
   return b.build(true);
 }
 
-export function createExternalWaxPalmPrototypeGeo() {
+/**
+ * Palma de cera instanciada. Sin opciones: el modelo original (7 760 triángulos). Las opciones solo quitan
+ * geometría que no se ve desde el suelo (caras laterales de foliolos de 1.4 cm, tapas internas del tronco) o
+ * redondean menos; la secuencia aleatoria es la misma.
+ * @param {{ trunkRadial?: number, stemRadial?: number, leafletSides?: boolean, openTrunk?: boolean }} [detail]
+ */
+export function createExternalWaxPalmPrototypeGeo({ trunkRadial = 10, stemRadial = 5, leafletSides = true, openTrunk = false } = {}) {
+  const frondDetail = { stemRadial, leafletSides };
   const rnd = modelRng(20);
   const main = new GeoBuilder();
   const H = 16.2;
@@ -1900,11 +1919,11 @@ export function createExternalWaxPalmPrototypeGeo() {
     const t1 = (s + 1) / segs;
     const rBot = 0.30 * (1 - t0 * 0.46);
     const rTop = 0.30 * (1 - t1 * 0.46);
-    const segGeo = new THREE.CylinderGeometry(rTop, rBot, segH + 0.02, 10);
+    const segGeo = new THREE.CylinderGeometry(rTop, rBot, segH + 0.02, trunkRadial, 1, openTrunk);
     main.addColored(segGeo, s % 2 === 0 ? '#dbd9c8' : '#c4c2b0', [0, s * segH + segH * 0.5, 0]);
     segGeo.dispose();
 
-    const ringGeo = new THREE.CylinderGeometry(rTop * 1.05, rTop * 1.05, 0.09, 10);
+    const ringGeo = new THREE.CylinderGeometry(rTop * 1.05, rTop * 1.05, 0.09, trunkRadial);
     main.addColored(ringGeo, '#7d8070', [0, (s + 0.9) * segH, 0]);
     ringGeo.dispose();
   }
@@ -1920,7 +1939,7 @@ export function createExternalWaxPalmPrototypeGeo() {
     { n: 6, len: 3.5, tilt: [-0.05, -0.34], droop: 0.30, col: '#2f7624' }
   ];
   layers.forEach((L, k) => {
-    const f = buildWaxPalmFrondGeo(L.len, L.droop, rnd);
+    const f = buildWaxPalmFrondGeo(L.len, L.droop, rnd, 0.72, frondDetail);
     for (let i = 0; i < L.n; i++) {
       const theta = (i / L.n) * Math.PI * 2 + k * 0.7 + (rnd() - 0.5) * 0.28;
       const tilt = L.tilt[0] + (L.tilt[1] - L.tilt[0]) * rnd();
@@ -1930,7 +1949,7 @@ export function createExternalWaxPalmPrototypeGeo() {
   });
 
   // Hojas secas colgantes y racimos de frutos rojos
-  const deadFrond = buildWaxPalmFrondGeo(2.4, 0.12, rnd, 0.5);
+  const deadFrond = buildWaxPalmFrondGeo(2.4, 0.12, rnd, 0.5, frondDetail);
   for (let i = 0; i < 4; i++) {
     main.addColored(deadFrond, '#b08e45', [0, crownY - 0.25, 0], [0, (i / 4) * Math.PI * 2 + 0.4, -1.25], 1, 'YZX');
   }

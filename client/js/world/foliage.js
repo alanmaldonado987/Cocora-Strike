@@ -29,7 +29,9 @@ const FOLIAGE_BOUNDS_PADDING = 3.0; // margen por el balanceo del viento en GPU
 // Prototipos unificados para todos los lotes de InstancedMesh (modelos externos integrados + vegetación + mobiliario + nubes)
 export function createAllInstancedPrototypes() {
   // 1. Palma de Cera integrada desde "Modelos 3D/" (WaxPalm: tronco anillado + 18 frondas curvas con foliolos + frutos)
-  const waxPalmGeo = createExternalWaxPalmPrototypeGeo();
+  // Palmas sin las caras que no se ven desde el suelo (laterales de foliolos de 1.4 cm, tapas internas del
+  // tronco): de 7 760 a 4 352 triángulos con la misma silueta
+  const waxPalmGeo = createExternalWaxPalmPrototypeGeo({ leafletSides: false, openTrunk: true });
 
   // 2. Árbol Frondoso de Bosque de Niebla
   const treeParts = [

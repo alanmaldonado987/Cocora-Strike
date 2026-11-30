@@ -25,6 +25,7 @@ const RUN_CLIP_SPEED = 5.6;
 const CROUCH_CLIP_SPEED = 1.4;
 
 function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
+  out.sit = false;
   out.clip = clip;
   out.timeScale = timeScale;
   out.loop = loop;
@@ -39,6 +40,7 @@ const clampRate = (v) => Math.max(0.55, Math.min(1.6, v));
  * Rellena `out` (sin asignar memoria) con { clip, timeScale, loop, holdAt, aim }.
  * - holdAt >= 0: pose congelada en ese segundo del clip (sentado, caída libre, agachado quieto).
  * - aim: 0..1 peso de la pose de apuntado en la parte superior (con arma de fuego).
+ * - sit: sentado en la bodega del avión (el avatar dobla las piernas de forma procedural).
  */
 export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false } = {}) {
   const speed = horizSpeed ?? 0;
@@ -49,7 +51,9 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     if (moveMode === MOVE_MODE.WALK_CABIN) return set(out, SOLDIER_CLIPS.walk, 1.1);
     if (moveMode === MOVE_MODE.RAMP_JUMP) return set(out, SOLDIER_CLIPS.jump, 1.2, false);
     if (moveMode === MOVE_MODE.STAND) return set(out, SOLDIER_CLIPS.idle);
-    return set(out, SOLDIER_CLIPS.crouch, 0, true, 0.35); // sentado en la bodega
+    set(out, SOLDIER_CLIPS.idle); // sentado en la bodega: idle arriba + piernas dobladas por pose procedural
+    out.sit = true;
+    return out;
   }
   if (state === PLAYER_STATE.SKYDIVING) return set(out, SOLDIER_CLIPS.jump, 0, true, 0.75);
   if (state === PLAYER_STATE.PARACHUTING) return set(out, SOLDIER_CLIPS.idle, 0.6);

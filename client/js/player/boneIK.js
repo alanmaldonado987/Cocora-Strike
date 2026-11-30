@@ -1,0 +1,98 @@
+// client/js/player/boneIK.js
+// Utilidades de pose procedural sobre esqueletos (sin asignaciones por fotograma):
+// - solveTwoBoneIK: brazo/pierna de dos huesos que lleva el extremo (mano/pie) a un punto del mundo.
+// - rotateBoneWorld: gira un hueso alrededor de un eje expresado en el MUNDO (útil para sentarse o inclinarse
+//   sin conocer los ejes locales de cada rig).
+
+import * as THREE from 'three';
+
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _t = new THREE.Vector3();
+const _ab = new THREE.Vector3();
+const _ac = new THREE.Vector3();
+const _at = new THREE.Vector3();
+const _ba = new THREE.Vector3();
+const _bc = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+const _localAxis = new THREE.Vector3();
+const _qUpper = new THREE.Quaternion();
+const _qLower = new THREE.Quaternion();
+const _qInv = new THREE.Quaternion();
+const _qRot = new THREE.Quaternion();
+const _qParent = new THREE.Quaternion();
+
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+/**
+ * Gira `bone` un ángulo `angle` alrededor de `worldAxis` (normalizado, en coordenadas del mundo).
+ * @param {THREE.Object3D} bone
+ * @param {THREE.Vector3} worldAxis
+ * @param {number} angle radianes
+ */
+export function rotateBoneWorld(bone, worldAxis, angle) {
+  if (!bone || Math.abs(angle) < 1e-5) return;
+  bone.getWorldQuaternion(_qUpper);
+  _localAxis.copy(worldAxis).applyQuaternion(_qInv.copy(_qUpper).invert());
+  _qRot.setFromAxisAngle(_localAxis, angle);
+  bone.quaternion.multiply(_qRot);
+}
+
+/**
+ * IK analítica de dos huesos (hombro->codo->mano). Primero dobla el codo para que la distancia hombro-mano sea la
+ * del objetivo y luego gira el hombro para apuntar la mano al objetivo. `blend` (0..1) mezcla con la pose actual.
+ * El plano de flexión sale de la pose actual, así que el codo conserva su orientación natural.
+ * @param {THREE.Object3D} upper hueso superior (brazo)
+ * @param {THREE.Object3D} lower hueso medio (antebrazo)
+ * @param {THREE.Object3D} end extremo (mano)
+ * @param {THREE.Vector3} target punto objetivo en el mundo
+ * @param {number} [blend]
+ */
+export function solveTwoBoneIK(upper, lower, end, target, blend = 1) {
+  if (!upper || !lower || !end || blend <= 0.001) return;
+  upper.getWorldPosition(_a);
+  lower.getWorldPosition(_b);
+  end.getWorldPosition(_c);
+  _t.copy(_c).lerp(target, clamp(blend, 0, 1));
+
+  const lab = _b.distanceTo(_a);
+  const lcb = _c.distanceTo(_b);
+  if (lab < 1e-6 || lcb < 1e-6) return;
+  const lat = clamp(_t.distanceTo(_a), Math.abs(lab - lcb) + 1e-4, lab + lcb - 1e-4);
+
+  // 1) Flexión del codo (ángulos actual -> deseado, ley de cosenos)
+  _ac.subVectors(_c, _a).normalize();
+  _ab.subVectors(_b, _a).normalize();
+  _ba.subVectors(_a, _b).normalize();
+  _bc.subVectors(_c, _b).normalize();
+  const acab0 = Math.acos(clamp(_ac.dot(_ab), -1, 1));
+  const babc0 = Math.acos(clamp(_ba.dot(_bc), -1, 1));
+  const acab1 = Math.acos(clamp((lcb * lcb - lab * lab - lat * lat) / (-2 * lab * lat), -1, 1));
+  const babc1 = Math.acos(clamp((lat * lat - lab * lab - lcb * lcb) / (-2 * lab * lcb), -1, 1));
+  _axis.crossVectors(_ac, _ab);
+  if (_axis.lengthSq() < 1e-10) _axis.crossVectors(_ac, _bc.subVectors(_t, _a)); // brazo recto: usar el objetivo
+  if (_axis.lengthSq() < 1e-10) return;
+  _axis.normalize();
+
+  upper.getWorldQuaternion(_qUpper);
+  lower.getWorldQuaternion(_qLower);
+  _localAxis.copy(_axis).applyQuaternion(_qInv.copy(_qUpper).invert());
+  upper.quaternion.multiply(_qRot.setFromAxisAngle(_localAxis, acab1 - acab0));
+  _localAxis.copy(_axis).applyQuaternion(_qInv.copy(_qLower).invert());
+  lower.quaternion.multiply(_qRot.setFromAxisAngle(_localAxis, babc1 - babc0));
+
+  // 2) Girar el brazo completo para que la mano mire al objetivo
+  end.getWorldPosition(_c);
+  upper.getWorldPosition(_a);
+  _ac.subVectors(_c, _a).normalize();
+  _at.subVectors(_t, _a).normalize();
+  _qRot.setFromUnitVectors(_ac, _at); // giro en el mundo
+  upper.getWorldQuaternion(_qUpper);
+  _qUpper.premultiply(_qRot);
+  if (upper.parent) {
+    upper.parent.getWorldQuaternion(_qParent).invert();
+    _qUpper.premultiply(_qParent);
+  }
+  upper.quaternion.copy(_qUpper);
+}

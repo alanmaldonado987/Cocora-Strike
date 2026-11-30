@@ -12,6 +12,7 @@ import { PLAYER_STATE, MOVE_MODE } from '/shared/mapData.js';
 import { loadCocoraGltf, isSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
 import { pickSoldierClip, SOLDIER_CLIPS } from './soldierClips.js';
+import { solveTwoBoneIK, rotateBoneWorld } from './boneIK.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -19,6 +20,18 @@ const SOLDIER_YAW = 0;
 const FADE_S = 0.18;
 /** Agarre del arma respecto a la muñeca (hueso RightHand), en metros y en ejes del avatar con la pose de apuntado. */
 const GRIP_OFFSET_M = new THREE.Vector3(0, -0.03, 0.07);
+/** Sentado: cuánto baja la cadera (m) y cuánto se doblan cadera y rodilla (rad). */
+const SIT_DROP_M = 0.47;
+const SIT_HIP_RAD = 1.45;
+const SIT_KNEE_RAD = 1.5;
+const LEG_SIDES = [{ upLeg: 'LeftUpLeg', leg: 'LeftLeg' }, { upLeg: 'RightUpLeg', leg: 'RightLeg' }];
+/**
+ * Dónde va la mano derecha al apuntar, respecto al cuello (metros, ejes del avatar: +Z al frente, -X su derecha).
+ * Relativo al cuello para que siga al cuerpo al agacharse, saltar o deslizarse.
+ */
+const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
+const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
+const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Huesos que toma la pose de apuntado (sin columna ni cabeza: el clip original gira el torso). */
 const AIM_BONES = ['LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand'];
 
@@ -112,7 +125,9 @@ function extractPose(clip, bones) {
   return pose;
 }
 
-const _axis = new THREE.Vector3();
+const _lateral = new THREE.Vector3();
+const _target = new THREE.Vector3();
+const _neckLocal = new THREE.Vector3();
 const _xAxis = new THREE.Vector3(1, 0, 0);
 const _qPitch = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
@@ -202,7 +217,8 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps) {
     hideWeaponInAds: false,
     activeWeapon: 'fists',
     pitch: 0,
-    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0 }
+    sitBlend: 0,
+    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false }
   };
 
   function play(choice) {
@@ -240,37 +256,73 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps) {
     st.oneShotLeft = seconds;
   }
 
-  // Pose de apuntado sobre la parte superior + inclinación del tronco según el pitch de la cámara
-  function applyUpperBody(dt) {
-    st.aimBlend += (st.choice.aim - st.aimBlend) * Math.min(1, dt * 10);
+  // Pose procedural sobre la animación: sentarse, apuntar con el arma al hombro y mano izquierda en el guardamanos
+  function applyProceduralPose(dt) {
+    const k = Math.min(1, dt * 10);
+    st.aimBlend += (st.choice.aim - st.aimBlend) * k;
+    st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
+    root.updateWorldMatrix(true, false);
+    _lateral.set(1, 0, 0).applyQuaternion(root.getWorldQuaternion(_qa));
+
+    // 1) Sentado en la bodega: muslos hacia delante y pantorrillas verticales, cadera a la altura del banco
+    body.position.y = tpl.offsetY - SIT_DROP_M * st.sitBlend;
+    if (st.sitBlend > 0.01) {
+      for (const side of LEG_SIDES) {
+        rotateBoneWorld(bones.get(side.upLeg), _lateral, -SIT_HIP_RAD * st.sitBlend);
+        rotateBoneWorld(bones.get(side.leg), _lateral, SIT_KNEE_RAD * st.sitBlend);
+      }
+    }
+
+    // 2) Brazos en guardia de apuntado (pose del clip de rifle) e inclinación del tronco con la cámara
     if (st.aimBlend > 0.01) {
       for (const [boneName, q] of tpl.aimPose) {
         const bone = bones.get(boneName);
         if (bone) bone.quaternion.slerp(q, st.aimBlend * 0.85);
       }
     }
-    const spine = bones.get('Spine01');
-    if (spine && spine.parent && Math.abs(st.pitch) > 1e-3) {
-      // Eje lateral del avatar expresado en el espacio del padre del hueso
-      root.getWorldQuaternion(_qa);
-      spine.parent.getWorldQuaternion(_qb);
-      _axis.set(1, 0, 0).applyQuaternion(_qa).applyQuaternion(_qb.invert());
-      _qa.setFromAxisAngle(_axis, -st.pitch * 0.55 * Math.max(0.35, st.aimBlend));
-      spine.quaternion.premultiply(_qa);
+    if (Math.abs(st.pitch) > 1e-3) {
+      rotateBoneWorld(bones.get('Spine01'), _lateral, -st.pitch * 0.4 * Math.max(0.35, st.aimBlend));
     }
 
-    // Arma alineada con la mirada mientras apunta: el cañón (+Z del arma) va hacia el frente del avatar con la
-    // inclinación de la cámara; sin apuntar (correr, nadar...) el arma sigue a la mano con el montaje calibrado
+    const weapon = weapons[st.activeWeapon];
+    const armed = st.aimBlend > 0.01 && st.activeWeapon !== 'fists';
+    if (armed) {
+      // 3) Mano derecha al hombro (armas largas) o con los brazos extendidos (pistolas), girando con el pitch
+      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : RIFLE_HOLD;
+      const p = st.pitch;
+      const neck = bones.get('neck');
+      if (neck) root.worldToLocal(neck.getWorldPosition(_neckLocal));
+      else _neckLocal.set(0, 1.5, 0);
+      // Giro del punto de agarre alrededor del cuello con el pitch (mirar arriba sube el arma)
+      _target.set(
+        _neckLocal.x + hold.x,
+        _neckLocal.y + hold.y * Math.cos(p) + hold.z * Math.sin(p),
+        _neckLocal.z - hold.y * Math.sin(p) + hold.z * Math.cos(p)
+      );
+      root.localToWorld(_target);
+      solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, st.aimBlend);
+    }
+
+    // 4) Cañón (+Z del arma) hacia el frente del avatar con la inclinación de la cámara; sin apuntar, el arma
+    //    sigue a la mano con el montaje calibrado
     if (rightHand && st.aimBlend > 0.01) {
-      rightHand.updateWorldMatrix(true, false);
       rightHand.getWorldQuaternion(_qb).invert();
       root.getWorldQuaternion(_qa);
       _qPitch.setFromAxisAngle(_xAxis, -st.pitch);
-      _qa.multiply(_qPitch); // objetivo en el mundo
-      _qb.multiply(_qa); // local respecto a la mano
+      _qa.multiply(_qPitch);
+      _qb.multiply(_qa);
       weaponMount.quaternion.copy(tpl.mountQuat).slerp(_qb, Math.min(1, st.aimBlend));
     } else {
       weaponMount.quaternion.copy(tpl.mountQuat);
+    }
+
+    // 5) Mano izquierda en el guardamanos (o sujetando la empuñadura en pistolas)
+    const fg = weapon?.userData?.forendGripPos;
+    if (armed && fg && leftHand) {
+      weapon.updateWorldMatrix(true, false);
+      _target.copy(fg);
+      weapon.localToWorld(_target);
+      solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _target, st.aimBlend);
     }
   }
 
@@ -338,7 +390,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps) {
         }
       }
       mixer.update(dt);
-      applyUpperBody(dt);
+      applyProceduralPose(dt);
 
       if (st.damageFlash > 0) {
         st.damageFlash -= dt;

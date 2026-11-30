@@ -25,7 +25,8 @@ test('soldado: deslizar, saltar, nadar, morir y fases del avión', () => {
   const dead = pick(PLAYER_STATE.DEAD, MOVE_MODE.IDLE);
   assert.equal(dead.clip, SOLDIER_CLIPS.dead);
   assert.equal(dead.loop, false);
-  assert.equal(pick(PLAYER_STATE.PLANE, MOVE_MODE.SEATED).holdAt >= 0, true);
+  assert.equal(pick(PLAYER_STATE.PLANE, MOVE_MODE.SEATED).sit, true, 'sentado en la bodega');
+  assert.equal(pick(PLAYER_STATE.PLANE, MOVE_MODE.STAND).sit, false);
   assert.equal(pick(PLAYER_STATE.PLANE, MOVE_MODE.WALK_CABIN).clip, SOLDIER_CLIPS.walk);
   assert.equal(pick(PLAYER_STATE.SKYDIVING, MOVE_MODE.FALL).clip, SOLDIER_CLIPS.jump);
 });

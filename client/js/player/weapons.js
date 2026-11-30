@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
+import { createCocoraModel, ERA_WEAPON_MODEL } from '../world/cocoraAssets.js';
 import {
   WEAPONS,
   WEAPON_SLOTS,
@@ -106,6 +107,17 @@ function getWeaponMaterials() {
 }
 
 // Modelos 3D completos de "Armas v1" en escala métrica real (con geometrías y materiales PBR compartidos en caché)
+/**
+ * Arma de época en GLB (AKM, FAL, revólver .38, machete...) para avatares y botín; si el modelo no está
+ * disponible cae en el arma procedural de "Armas v1". Mismo contrato: cañón hacia +Z y userData.muzzleTip.
+ */
+export function createEraWeaponMesh(weaponId, scale = 1.0) {
+  const model = createCocoraModel(ERA_WEAPON_MODEL[weaponId]);
+  if (!model) return createDetailedWeaponMesh(weaponId, scale);
+  if (scale !== 1.0) model.scale.setScalar(scale);
+  return model;
+}
+
 export function createDetailedWeaponMesh(weaponId, scale = 1.0) {
   if (weaponId === 'fists') {
     const M = getWeaponMaterials();

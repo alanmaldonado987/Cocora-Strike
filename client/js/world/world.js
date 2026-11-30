@@ -4,6 +4,7 @@
 // materials, foliage, lights, sky, terrain, structures, aircraft, loot, wildlife y effects (agua en water.js).
 
 import * as THREE from 'three';
+import { isSharedCocoraResource } from './cocoraAssets.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
 import { generateCocoraMap, damp } from '/shared/mapData.js';
@@ -116,7 +117,8 @@ export class VoxelWorld {
         child.geometry &&
         !this.sharedGeometries.has(child.geometry) &&
         !isSharedArmasV1Geometry(child.geometry) &&
-        !isSharedAircraftGeometry(child.geometry)
+        !isSharedAircraftGeometry(child.geometry) &&
+        !isSharedCocoraResource(child.geometry)
       ) {
         child.geometry.dispose();
       }
@@ -128,7 +130,8 @@ export class VoxelWorld {
             !m ||
             this.sharedMaterials.has(m) ||
             isSharedArmasV1Material(m) ||
-            isSharedAircraftMaterial(m)
+            isSharedAircraftMaterial(m) ||
+            isSharedCocoraResource(m)
           ) {
             continue;
           }

@@ -5,9 +5,80 @@ import * as THREE from 'three';
 import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
 import { LOOT_TYPES } from '/shared/mapData.js';
 import { createDetailedWeaponMesh } from '../player/weapons.js';
+import { createCocoraModel, ERA_WEAPON_MODEL } from './cocoraAssets.js';
 import { _yAxis } from './common.js';
 
 export const LOOT_VISIBLE_DISTANCE = 150; // metros
+
+/** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
+const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box' };
+
+// Representación procedural anterior (respaldo si un GLB no cargó)
+function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, firearmIds) {
+  if (firearmIds.has(type)) {
+    const wScale = type === 'pistol' || type === 'revolver' ? 1.38 : 1.15;
+    const gunModel = createDetailedWeaponMesh(type, wScale);
+    gunModel.rotation.z = Math.PI / 2 - 0.12;
+    gunModel.rotation.x = 0.04;
+    realShape.add(gunModel);
+
+    realShape.traverse((child) => {
+      if (child.isMesh && child.material && child.material.isMeshStandardMaterial) {
+        const cloned = child.material.clone();
+        cloned.emissive = accentColor;
+        cloned.emissiveIntensity = 0.24;
+        child.material = cloned;
+        highlightMeshes.push(cloned);
+      }
+    });
+  } else if (type === 'medkit') {
+    const extMed = createExternalMedkitLootMesh();
+    realShape.add(extMed.group);
+    for (let i = 0; i < extMed.highlightMats.length; i++) {
+      highlightMeshes.push(extMed.highlightMats[i]);
+    }
+  } else if (type === 'bandage') {
+    const gauzeMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.7 });
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: '#2dd4bf',
+      emissive: '#0d9488',
+      emissiveIntensity: 0.42,
+      roughness: 0.4
+    });
+    const r1 = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 12), gauzeMat);
+    r1.position.set(-0.09, 0.11, 0);
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.06, 12), bandMat);
+    stripe.position.set(-0.09, 0.11, 0);
+    const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.20, 12), gauzeMat);
+    r2.rotation.z = Math.PI / 2;
+    r2.position.set(0.12, 0.10, 0.04);
+    realShape.add(r1, stripe, r2);
+    highlightMeshes.push(bandMat);
+  } else {
+    const pouchMat = new THREE.MeshStandardMaterial({
+      color: '#4d7c0f',
+      emissive: '#3f6212',
+      emissiveIntensity: 0.28,
+      roughness: 0.55
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: '#facc15',
+      emissive: '#ca8a04',
+      emissiveIntensity: 0.34,
+      roughness: 0.25,
+      metalness: 0.85
+    });
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.26), pouchMat);
+    for (let b = 0; b < 4; b++) {
+      const bullet = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.16, 8), brassMat);
+      bullet.rotation.z = Math.PI / 2;
+      bullet.position.set(0, 0.11, -0.075 + b * 0.05);
+      realShape.add(bullet);
+    }
+    realShape.add(pack);
+    highlightMeshes.push(brassMat, pouchMat);
+  }
+}
 
 export const lootMethods = {
   syncLoot(items) {
@@ -67,68 +138,27 @@ export const lootMethods = {
       realShape.rotation.y = ((item.x * 13.7 + item.z * 7.3) % 6.28);
       const highlightMeshes = [];
 
-      if (firearmIds.has(item.type)) {
-        const wScale = item.type === 'pistol' || item.type === 'revolver' ? 1.38 : 1.15;
-        const gunModel = createDetailedWeaponMesh(item.type, wScale);
-        gunModel.rotation.z = Math.PI / 2 - 0.12;
-        gunModel.rotation.x = 0.04;
-        realShape.add(gunModel);
-
-        realShape.traverse((child) => {
-          if (child.isMesh && child.material && child.material.isMeshStandardMaterial) {
-            const cloned = child.material.clone();
-            cloned.emissive = accentColor;
-            cloned.emissiveIntensity = 0.24;
-            child.material = cloned;
-            highlightMeshes.push(cloned);
-          }
-        });
-      } else if (item.type === 'medkit') {
-        const extMed = createExternalMedkitLootMesh();
-        realShape.add(extMed.group);
-        for (let i = 0; i < extMed.highlightMats.length; i++) {
-          highlightMeshes.push(extMed.highlightMats[i]);
+      // Modelos GLB de época (client/assets/models) con un brillo del color del tipo de botín; si alguno no
+      // cargó se usa la representación procedural anterior
+      const eraKey = firearmIds.has(item.type) ? ERA_WEAPON_MODEL[item.type] : LOOT_MODEL[item.type] || 'ammo_box';
+      const eraModel = createCocoraModel(eraKey);
+      if (eraModel) {
+        if (firearmIds.has(item.type)) {
+          // Arma tumbada de lado sobre el suelo
+          eraModel.scale.multiplyScalar(item.type === 'pistol' || item.type === 'revolver' ? 1.45 : 1.1);
+          eraModel.rotation.z = Math.PI / 2 - 0.12;
         }
-      } else if (item.type === 'bandage') {
-        const gauzeMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.7 });
-        const bandMat = new THREE.MeshStandardMaterial({
-          color: '#2dd4bf',
-          emissive: '#0d9488',
-          emissiveIntensity: 0.42,
-          roughness: 0.4
+        eraModel.traverse((child) => {
+          if (!child.isMesh) return;
+          const lit = child.material.clone();
+          lit.emissive = accentColor.clone();
+          lit.emissiveIntensity = 0.12;
+          child.material = lit;
+          highlightMeshes.push(lit);
         });
-        const r1 = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 12), gauzeMat);
-        r1.position.set(-0.09, 0.11, 0);
-        const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.06, 12), bandMat);
-        stripe.position.set(-0.09, 0.11, 0);
-        const r2 = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.20, 12), gauzeMat);
-        r2.rotation.z = Math.PI / 2;
-        r2.position.set(0.12, 0.10, 0.04);
-        realShape.add(r1, stripe, r2);
-        highlightMeshes.push(bandMat);
+        realShape.add(eraModel);
       } else {
-        const pouchMat = new THREE.MeshStandardMaterial({
-          color: '#4d7c0f',
-          emissive: '#3f6212',
-          emissiveIntensity: 0.28,
-          roughness: 0.55
-        });
-        const brassMat = new THREE.MeshStandardMaterial({
-          color: '#facc15',
-          emissive: '#ca8a04',
-          emissiveIntensity: 0.34,
-          roughness: 0.25,
-          metalness: 0.85
-        });
-        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.26), pouchMat);
-        for (let b = 0; b < 4; b++) {
-          const bullet = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.16, 8), brassMat);
-          bullet.rotation.z = Math.PI / 2;
-          bullet.position.set(0, 0.11, -0.075 + b * 0.05);
-          realShape.add(bullet);
-        }
-        realShape.add(pack);
-        highlightMeshes.push(brassMat, pouchMat);
+        addProceduralLootShape(item.type, realShape, highlightMeshes, accentColor, firearmIds);
       }
 
       realShape.updateMatrixWorld(true);

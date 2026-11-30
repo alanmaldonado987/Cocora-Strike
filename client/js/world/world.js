@@ -294,6 +294,7 @@ export class VoxelWorld {
       const activeRig = this.getActiveAircraftRig();
       this.driveActiveAircraft(planeState, viewerPos);
       activeRig?.update(dt, { pitch: turbPitch, roll: turbRoll });
+      this.aircraftCrews?.[this.activeAircraftId]?.update(dt, viewerPos);
     } else {
       this.planeMesh.visible = false;
       this.planeInitialized = false;

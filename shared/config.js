@@ -477,10 +477,12 @@ export const PARACHUTE_CONFIG = {
   freefallDiveBonus: 3.4,
   freefallGlideReduction: 2.0,
   freefallHorizontalSpeed: 23.5,
+  freefallAutoGlideRatio: 0.38,  // Planeo frontal natural hacia donde miras sin pulsar teclas
   freefallGravityAccel: 28.0,
   canopyMinSpeed: 7.6,
   canopyMaxSpeed: 8.6,
   canopyHorizontalSpeed: 18.5,
+  canopyAutoGlideRatio: 0.25,    // Avance suave de la vela hacia el rumbo de la vista
   canopyOpenDecel: 38.0
 };
 

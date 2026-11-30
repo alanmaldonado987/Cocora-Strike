@@ -298,7 +298,10 @@ export class NetworkManager {
           entry.avatar.root.rotation.set(0, localPose.yaw, 0);
           entry.avatar.setWeapon(entry.equipped);
           const cabinMode = localPose.phase === 'sit' ? 'seated' : localPose.phase;
-          entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, 0, cabinMode, dt, false, false, false);
+          const seatWorldYaw = (planeState.yaw || 0) + (localPose.yaw || 0);
+          const relCabinYaw = Math.atan2(Math.sin((entry.yaw || 0) - seatWorldYaw), Math.cos((entry.yaw || 0) - seatWorldYaw));
+          entry.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
+          entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, entry.pitch || 0, cabinMode, dt, false, false, false);
         } else {
           entry.avatar.root.visible = false;
         }

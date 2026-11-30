@@ -28,6 +28,7 @@ function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
   out.sit = false;
   out.skydive = false;
   out.parachute = false;
+  out.rampDive = false;
   out.clip = clip;
   out.timeScale = timeScale;
   out.loop = loop;
@@ -52,7 +53,11 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
   if (state === PLAYER_STATE.DEAD) return set(out, SOLDIER_CLIPS.dead, 1, false);
   if (state === PLAYER_STATE.PLANE) {
     if (moveMode === MOVE_MODE.WALK_CABIN) return set(out, SOLDIER_CLIPS.walk, 1.1);
-    if (moveMode === MOVE_MODE.RAMP_JUMP) return set(out, SOLDIER_CLIPS.jump, 1.2, false);
+    if (moveMode === MOVE_MODE.RAMP_JUMP) {
+      set(out, SOLDIER_CLIPS.jump, 1.2, false);
+      out.rampDive = true;
+      return out;
+    }
     if (moveMode === MOVE_MODE.STAND) return set(out, SOLDIER_CLIPS.idle);
     set(out, SOLDIER_CLIPS.idle); // sentado en la bodega: idle arriba + piernas dobladas por pose procedural
     out.sit = true;

@@ -165,3 +165,49 @@ test('stepPlayer: cliente y servidor convergen con 0.000m de desincronización b
   );
   assert.ok(desync < 1e-6, `desincronización cliente-servidor debe ser 0, actual=${desync}`);
 });
+
+test('stepPlayer: caída libre planea hacia donde mira la cámara y alterna entre planeo horizontal y picada vertical según pitch', () => {
+  const glideState = createPlayerKinematicState({
+    x: PLAZA_X,
+    y: PLAZA_Y + 160,
+    z: PLAZA_Z,
+    onGround: false,
+    state: 'skydiving',
+    jumpStartAltitude: 160
+  });
+  const diveState = createPlayerKinematicState({
+    x: PLAZA_X,
+    y: PLAZA_Y + 160,
+    z: PLAZA_Z,
+    onGround: false,
+    state: 'skydiving',
+    jumpStartAltitude: 160
+  });
+
+  // 1) Sin pulsar teclas, mirar hacia +X (yaw = pi/2) produce planeo horizontal suave en esa dirección
+  const coastState = createPlayerKinematicState({
+    x: PLAZA_X,
+    y: PLAZA_Y + 160,
+    z: PLAZA_Z,
+    onGround: false,
+    state: 'skydiving',
+    jumpStartAltitude: 160
+  });
+  for (let i = 0; i < 30; i++) {
+    stepPlayer(coastState, { moveX: 0, moveZ: 0, yaw: Math.PI / 2, pitch: 0.05, buttons: 0 }, SIM_DT, map);
+  }
+  assert.ok(coastState.x > PLAZA_X + 2.5, `debe planear hacia la dirección de la mirada (+X), actual=${coastState.x - PLAZA_X}`);
+
+  // 2) Pulsando avance: mirar al horizonte/arriba avanza más lejos horizontalmente y cae menos que mirar en picada
+  for (let i = 0; i < 90; i++) {
+    stepPlayer(glideState, { moveX: 0, moveZ: 1, yaw: 0, pitch: 0.25, buttons: 0 }, SIM_DT, map);
+    stepPlayer(diveState, { moveX: 0, moveZ: 1, yaw: 0, pitch: -1.15, buttons: 0 }, SIM_DT, map);
+  }
+  const glideHoriz = glideState.z - PLAZA_Z;
+  const diveHoriz = diveState.z - PLAZA_Z;
+  const glideDrop = (PLAZA_Y + 160) - glideState.y;
+  const diveDrop = (PLAZA_Y + 160) - diveState.y;
+
+  assert.ok(glideHoriz > diveHoriz * 1.4, `planeo (${glideHoriz}) debe avanzar más horizontalmente que picada (${diveHoriz})`);
+  assert.ok(diveDrop > glideDrop + 3.5, `picada (${diveDrop}) debe descender más rápido que planeo (${glideDrop})`);
+});

@@ -376,7 +376,10 @@ export class LocalPlayerController {
           this.walkPhase = localPose.walkCycle;
 
           if (this.avatar) {
-            this.avatar.animate(localPose.walkCycle, 'plane', this.equipped, 0, this.moveMode, dt, false, false);
+            const seatWorldYaw = (planeState.yaw || 0) + (localPose.yaw || 0);
+            const relCabinYaw = Math.atan2(Math.sin(this.yaw - seatWorldYaw), Math.cos(this.yaw - seatWorldYaw));
+            this.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
+            this.avatar.animate(localPose.walkCycle, 'plane', this.equipped, this.pitch, this.moveMode, dt, false, false);
           }
         }
       } else {

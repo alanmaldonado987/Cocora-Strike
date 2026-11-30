@@ -20,6 +20,7 @@ import {
   _tmpInstColor
 } from './common.js';
 import { perturbGeometry, mergeOrganicParts } from './materials.js';
+import { InstanceCuller } from './instanceCulling.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 
 // Tamaño de bloque y radio de visión por tipo de prop: ver foliageStreaming.js (portado de PropStreamer.cs)
@@ -291,6 +292,8 @@ export const foliageMethods = {
       if (usedInstColor && inst.instanceColor) inst.instanceColor.needsUpdate = true;
       inst.computeBoundingSphere();
       inst.boundingSphere.radius += FOLIAGE_BOUNDS_PADDING;
+      // Recorte por instancia (visibility.js): guarda las matrices originales de este bloque
+      inst.userData.culler = new InstanceCuller(inst);
     };
 
     const addBatch = (list, geo, mat, castShadow = false, receiveShadow = false, yOffset = -0.03, tierName = 'cover', lodGeo = null) => {
@@ -430,6 +433,7 @@ export const foliageMethods = {
 
   /** Visibilidad final de un bloque: nivel por distancia (streaming/LOD) y oclusión por relieve (visibility.js). */
   applyFoliageTileVisibility(t) {
+    this.markInstanceCullingDirty?.();
     const shown = t.occluded !== true;
     if (t.lo) {
       t.hi.visible = shown && t.level === 1;

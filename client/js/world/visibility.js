@@ -7,6 +7,13 @@
 import * as THREE from 'three';
 import { HorizonCuller } from './horizonCulling.js';
 
+/** Recalcular el recorte por instancia si la cámara se movió/giró más que esto (el margen lo cubre). */
+const INSTANCE_CULL_MOVE = 0.5;
+const INSTANCE_CULL_TURN_COS = Math.cos((1.2 * Math.PI) / 180);
+const _frustum = new THREE.Frustum();
+const _pv = new THREE.Matrix4();
+const _camDir = new THREE.Vector3();
+
 /** Distancia (m) bajo la cual lo que proyecta sombra nunca se oculta (la sombra solar cubre ~56 m). */
 export const SHADOW_KEEP_DISTANCE = 90;
 /** Altura de la cámara sobre el terreno (m) a partir de la cual no se calcula la oclusión. */
@@ -114,5 +121,39 @@ export const visibilityMethods = {
       }
     }
     this.horizonCulledCount = culled;
+  }
+  ,
+
+  /**
+   * Recorte por instancia de la vegetación visible (instanceCulling.js). Solo recalcula si la cámara se movió,
+   * giró o cambió de campo de visión, o si algún bloque cambió de visibilidad.
+   * @param {THREE.Camera} camera
+   */
+  updateInstanceCulling(camera) {
+    if (!camera || !this.foliageTiles) return;
+    camera.updateMatrixWorld();
+    camera.getWorldPosition(_eye);
+    camera.getWorldDirection(_camDir);
+    const st = (this._instCull ??= { x: NaN, y: 0, z: 0, dx: 0, dy: 0, dz: 0, p0: 0, p5: 0, dirty: true });
+    const pe = camera.projectionMatrix.elements;
+    const moved = (_eye.x - st.x) ** 2 + (_eye.y - st.y) ** 2 + (_eye.z - st.z) ** 2 > INSTANCE_CULL_MOVE * INSTANCE_CULL_MOVE;
+    const turned = _camDir.x * st.dx + _camDir.y * st.dy + _camDir.z * st.dz < INSTANCE_CULL_TURN_COS;
+    const zoomed = Math.abs(pe[0] - st.p0) > 1e-4 || Math.abs(pe[5] - st.p5) > 1e-4;
+    if (!st.dirty && !moved && !turned && !zoomed) return;
+    Object.assign(st, { x: _eye.x, y: _eye.y, z: _eye.z, dx: _camDir.x, dy: _camDir.y, dz: _camDir.z, p0: pe[0], p5: pe[5], dirty: false });
+    _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pv);
+    for (const t of this.foliageTiles) {
+      for (const mesh of [t.hi, t.lo]) {
+        const culler = mesh?.userData.culler;
+        if (!culler || !mesh.visible) continue;
+        culler.cull(_frustum, _eye, mesh.castShadow ? SHADOW_KEEP_DISTANCE : 0);
+      }
+    }
+  },
+
+  /** Algún bloque cambió de visibilidad: su recorte puede ser de otra posición de cámara. */
+  markInstanceCullingDirty() {
+    if (this._instCull) this._instCull.dirty = true;
   }
 };

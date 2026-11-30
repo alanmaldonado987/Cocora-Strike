@@ -80,6 +80,8 @@ export const lightMethods = {
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
     // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja
     if (camera) this.updateHorizonCulling(camera);
+    // Recorte por instancia: dentro de cada bloque visible solo se dibujan las plantas en cámara
+    if (camera) this.updateInstanceCulling(camera);
 
     if (!camera) return;
 

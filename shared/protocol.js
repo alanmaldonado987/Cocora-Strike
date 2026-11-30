@@ -22,7 +22,8 @@ export const C2S = Object.freeze({
   PLAYER_CANCEL_HEAL: 'player_cancel_heal',
   PLAYER_PICKUP: 'player_pickup',
   PLAYER_INTERACT_DOOR: 'player_interact_door',
-  PLAYER_BREAK_WINDOW: 'player_break_window'
+  PLAYER_BREAK_WINDOW: 'player_break_window',
+  SET_WEAPON_SKINS: 'set_weapon_skins'
 });
 
 /** Mensajes servidor -> cliente. */

@@ -25,6 +25,19 @@ import {
 import { createWeaponInventory, serializeUnlockedWeapons } from '../shared/weapons.js';
 import { TICK_RATE, TICK_DT } from './room/constants.js';
 import { WorldTickEncoder } from '../shared/snapshotCodec.js';
+import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
+
+/** Tras el fin de partida, vuelta automática al lobby si el anfitrión no la pide. */
+export const GAME_OVER_AUTO_LOBBY_MS = 30_000;
+
+function randomWeaponSkins() {
+  const out = {};
+  for (const slot of WEAPON_VARIANT_SLOTS) {
+    const list = WEAPON_VARIANTS[slot];
+    out[slot] = list[Math.floor(Math.random() * list.length)].id;
+  }
+  return out;
+}
 import { lobbyMethods } from './room/lobby.js';
 import { interactablesMethods } from './room/interactables.js';
 import { lootMethods } from './room/loot.js';
@@ -62,6 +75,8 @@ export class GameRoom {
     this._participantsBuf = [];
 
     this.plane = null;
+    this.hostId = null; // anfitrión: primer humano de la sala; solo él inicia y configura la partida
+    this.gameOverAt = 0;
     this.storm = this.createInitialStorm();
     // Códec compacto de world_tick (presupuesto de red < 30 KB/s por cliente)
     this.tickEncoder = new WorldTickEncoder();
@@ -85,6 +100,8 @@ export class GameRoom {
       name: cleanName,
       isBot,
       colorIdx,
+      // Apariencia de armas: los humanos la eligen en la armería del lobby; los bots varían al azar
+      weaponSkins: isBot ? randomWeaponSkins() : { ...DEFAULT_WEAPON_SKINS },
       seatIndex: 0,
       cabinDisembarkStartAt: 0,
       cabinProgress: 0,
@@ -175,6 +192,13 @@ export class GameRoom {
           this.broadcastLobbyState();
         }
       }
+      return;
+    }
+
+    // Fin de partida: si nadie (el anfitrión) vuelve al lobby, se vuelve solo para no dejar a nadie atascado
+    if (this.phase === GAME_PHASE.ENDED && this.gameOverAt && now - this.gameOverAt > GAME_OVER_AUTO_LOBBY_MS) {
+      this.gameOverAt = 0;
+      this.resetToLobby(false);
       return;
     }
 
@@ -364,6 +388,7 @@ export class GameRoom {
         breath: Math.round(p.breath ?? SWIM_CONFIG.maxBreath),
         isHealing: p.healingUntil > Date.now(),
         healingItem: p.healingUntil > Date.now() ? p.healingItem : null,
+        weaponSkins: p.weaponSkins,
         reloading: p.reloadingUntil > Date.now(),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)
       };

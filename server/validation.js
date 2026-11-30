@@ -4,6 +4,7 @@
 
 import { BOT_DIFFICULTIES, PLAYER_STATE, TRANSPORT_AIRCRAFT_TYPES, WEAPONS } from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
+import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 
 const MAX_ID_LENGTH = 64;
 const MAX_COORD = 10000;
@@ -121,6 +122,9 @@ export const sanitizers = {
 
   [C2S.PLAYER_SLIDE]: (p) => ({ active: isObject(p) && p.active === true }),
 
+  // Apariencia de armas: solo ranuras y variantes del catálogo (shared/weaponVariants.js)
+  [C2S.SET_WEAPON_SKINS]: (p) => (isObject(p) ? { skins: sanitizeWeaponSkins(p.skins) } : null),
+
   [C2S.PLAYER_SHOOT]: (p) => {
     if (!isObject(p)) return null;
     const origin = vec3(p.origin);
@@ -165,6 +169,7 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_INPUT]: 40,
   [C2S.PLAYER_SHOOT]: 30,
   [C2S.PLAYER_SLIDE]: 6,
+  [C2S.SET_WEAPON_SKINS]: 4,
   [C2S.PLAYER_JUMP]: 6,
   [C2S.PLAYER_RELOAD]: 6,
   [C2S.PLAYER_SWITCH_WEAPON]: 12,

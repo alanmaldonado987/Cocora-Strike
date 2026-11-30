@@ -9,7 +9,8 @@ import {
   CABIN_DISEMBARK_MS,
   ANIMATION_FEEL_CONFIG,
   MOVE_MODE,
-  PLAYER_STATE
+  PLAYER_STATE,
+  WEAPONS
 } from '/shared/mapData.js';
 import { createVoxelAvatar } from '../player/avatar.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
@@ -187,7 +188,8 @@ export class NetworkManager {
 
       let entry = this.remotePlayers.get(id);
       if (!entry) {
-        const avatar = createVoxelAvatar(pData.name, pData.colorIdx, false);
+        // Cada rival/aliado se ve con la apariencia de armas que eligió (viaja en el snapshot)
+        const avatar = createVoxelAvatar(pData.name, pData.colorIdx, false, pData.weaponSkins);
         avatar.root.position.set(pData.x, pData.y, pData.z);
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);
@@ -219,7 +221,8 @@ export class NetworkManager {
           state: pData.state,
           equipped: pData.equipped,
           alive: pData.alive,
-          entityProxy: { x: pData.x, y: pData.y, z: pData.z, alive: true, state: PLAYER_STATE.GROUND }
+          entityProxy: { x: pData.x, y: pData.y, z: pData.z, alive: true, state: PLAYER_STATE.GROUND },
+          weaponSkins: pData.weaponSkins
         };
         this.remotePlayers.set(id, entry);
       } else {
@@ -232,6 +235,14 @@ export class NetworkManager {
         entry.avatar.setHealth(entry.hp, entry.maxHp);
         entry.equipped = pData.equipped;
         entry.alive = pData.alive;
+        // Recarga: el progreso se estima desde que empezó (el servidor solo envía si está recargando)
+        if (pData.reloading && !entry.reloading) entry.reloadStartLocal = performance.now();
+        entry.reloading = Boolean(pData.reloading);
+        // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
+        if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
+          entry.weaponSkins = pData.weaponSkins;
+          entry.avatar.setWeaponSkins?.(pData.weaponSkins);
+        }
       }
 
       if (!hasTime) entry.buffer.clear();
@@ -377,7 +388,10 @@ export class NetworkManager {
         entry.isSliding,
         entry.isCrouching,
         entry.isHealing,
-        horizSpeed
+        horizSpeed,
+        entry.reloading
+          ? Math.min(1, (performance.now() - (entry.reloadStartLocal || 0)) / Math.max(1, WEAPONS[entry.equipped]?.reloadMs || 1500))
+          : -1
       );
 
       if ((entry.isSwimming || effectiveMode === MOVE_MODE.SWIM || effectiveMode === MOVE_MODE.SWIM_FAST || effectiveMode === MOVE_MODE.SWIM_IDLE) && worldInstance) {
@@ -462,6 +476,11 @@ export class NetworkManager {
 
   sendSlideState(active) {
     this.socket.emit(C2S.PLAYER_SLIDE, { active });
+  }
+
+  /** Envía la apariencia de armas elegida (el servidor la valida y la reparte en el snapshot). */
+  sendWeaponSkins(skins) {
+    this.socket.emit(C2S.SET_WEAPON_SKINS, { skins });
   }
 
   joinLobby(name) {

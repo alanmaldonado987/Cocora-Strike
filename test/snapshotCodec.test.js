@@ -17,6 +17,7 @@ function fullPlayer(id, overrides = {}) {
     jumpAltitude: 175.7, equipped: 'pistol', mag: 7, reserveAmmo: 24, medkits: 1, bandages: 2, isSwimming: false,
     breath: 100, isHealing: false, healingItem: null, reloading: false,
     unlockedWeapons: { pistol: true, rifle: false },
+    weaponSkins: { pistol: 'v2:pistola-9mm' },
     ...overrides
   };
 }

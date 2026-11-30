@@ -42,7 +42,7 @@ import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
-import { preloadSoldierModel } from './player/soldierAvatar.js';
+import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -100,6 +100,8 @@ world.applyShadowQuality(quality.shadowMapSize);
 let currentMap = await world.buildFromSeedAsync(await nextSeedPromise);
 let nextMapPending = false;
 bootMark('mundo');
+// Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
+setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 

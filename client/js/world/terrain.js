@@ -30,6 +30,7 @@ export const terrainMethods = {
    */
   rebuildCameraOccluders() {
     this.cameraOccluders.length = 0;
+    const pendingTrees = new Set();
     this.terrainGroup.updateMatrixWorld(true);
     this.structuresGroup.updateMatrixWorld(true);
 
@@ -42,8 +43,9 @@ export const terrainMethods = {
         if (!geo) return;
         if (!geo.boundingSphere) geo.computeBoundingSphere();
         if (!geo.boundingBox) geo.computeBoundingBox();
-        // Árbol BVH para el rayo de cámara (raycastAccel.js): una sola vez por geometría compartida
-        ensureBoundsTree(geo);
+        // Árbol BVH para el rayo de cámara (raycastAccel.js): se arma en tiempo libre (scheduleBoundsTrees);
+        // mientras tanto el rayo usa el recorrido normal (más lento, mismo resultado)
+        pendingTrees.add(geo);
         _occSphere.copy(geo.boundingSphere).applyMatrix4(obj.matrixWorld);
         this.cameraOccluders.push({
           mesh: obj,
@@ -56,6 +58,33 @@ export const terrainMethods = {
 
     registerGroup(this.terrainGroup);
     registerGroup(this.structuresGroup);
+    this.scheduleBoundsTrees([...pendingTrees]);
+  },
+
+  /**
+   * Arma los árboles BVH de a poco, en ratos libres del navegador (~8 ms por tanda), en vez de ~0.6 s seguidos
+   * al cargar el mapa.
+   * @param {THREE.BufferGeometry[]} geometries
+   */
+  scheduleBoundsTrees(geometries) {
+    const queue = (this.boundsTreeQueue = geometries);
+    const idle = typeof requestIdleCallback === 'function'
+      ? (fn) => requestIdleCallback(fn, { timeout: 200 })
+      : (fn) => setTimeout(fn, 16);
+    const work = (deadline) => {
+      if (this.boundsTreeQueue !== queue) return; // llegó otro mapa
+      // Todo el tiempo libre que ofrezca el navegador (al menos 8 ms por tanda)
+      const until = performance.now() + Math.max(8, deadline?.timeRemaining ? deadline.timeRemaining() : 0);
+      while (queue.length > 0 && performance.now() < until) ensureBoundsTree(queue.pop());
+      if (queue.length > 0) idle(work);
+    };
+    if (queue.length > 0) idle(work);
+  },
+
+  /** Arma ya todos los árboles pendientes (pruebas y herramientas de medición). */
+  flushBoundsTrees() {
+    const queue = this.boundsTreeQueue || [];
+    while (queue.length > 0) ensureBoundsTree(queue.pop());
   },
 
   /**

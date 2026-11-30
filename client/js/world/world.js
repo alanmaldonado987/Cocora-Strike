@@ -21,6 +21,7 @@ import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
 import { visibilityMethods } from './visibility.js';
+import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
 
 export class VoxelWorld {
@@ -152,37 +153,74 @@ export class VoxelWorld {
     }
   }
 
+  /**
+   * Construye el mundo del mapa `seed` de una vez (al iniciar o volver al lobby).
+   * @returns {any} mapData
+   */
   buildFromSeed(seed) {
-    this.builtSeed = seed;
-    this.clearGroup(this.terrainGroup);
-    this.clearGroup(this.structuresGroup);
-    this.clearGroup(this.foliageGroup);
-    this.doorVisuals.clear();
-    this.windowVisuals.clear();
-    this.resetMapLightAnchors();
-    this.planeInitialized = false;
-    this.lastPlaneServerRef = null;
-
-    for (let i = 0; i < this.particlePool.length; i++) {
-      this.particlePool[i].active = false;
-    }
-    this.syncParticleBatches();
-    for (let i = 0; i < this.tracerPool.length; i++) {
-      this.clearTracer(this.tracerPool[i]);
-    }
-    this.tracerLines.visible = false;
-
-    // Mundo de colisión Rapier del mapa (raycasts exactos); se libera el del mapa anterior
-    if (this.mapData) disposePhysicsWorld(this.mapData);
-    this.mapData = generateCocoraMap(seed);
-    attachPhysicsWorld(this.mapData);
-    this.groundCover.reset(this.mapData, seed);
-    this.buildOrganicTerrainAndRiver(this.mapData);
-    this.buildRealisticStructuresAndPOIs(this.mapData);
-    this.buildInstancedEnvironment(this.mapData);
-    this.rebuildCameraOccluders();
-    this.buildHorizonCulling(this.mapData);
+    for (const phase of this.buildPhases(seed)) phase.run();
     return this.mapData;
+  }
+
+  /**
+   * Igual que buildFromSeed, pero cede el hilo principal entre fases (al cargar la página): la página se
+   * pinta y responde en vez de quedar congelada ~4 s seguidos.
+   * @returns {Promise<any>} mapData
+   */
+  async buildFromSeedAsync(seed) {
+    for (const phase of this.buildPhases(seed)) {
+      phase.run();
+      await yieldToMain();
+    }
+    return this.mapData;
+  }
+
+  /** Fases de construcción; los tiempos (ms) quedan en this.buildTimings. */
+  buildPhases(seed) {
+    const timings = (this.buildTimings = {});
+    const phase = (name, fn) => ({
+      run: () => {
+        const t = performance.now();
+        fn();
+        timings[name] = Math.round(performance.now() - t);
+      }
+    });
+    return [
+      phase('limpiar', () => {
+        this.builtSeed = null;
+        this.clearGroup(this.terrainGroup);
+        this.clearGroup(this.structuresGroup);
+        this.clearGroup(this.foliageGroup);
+        this.doorVisuals.clear();
+        this.windowVisuals.clear();
+        this.resetMapLightAnchors();
+        this.planeInitialized = false;
+        this.lastPlaneServerRef = null;
+        for (let i = 0; i < this.particlePool.length; i++) {
+          this.particlePool[i].active = false;
+        }
+        this.syncParticleBatches();
+        for (let i = 0; i < this.tracerPool.length; i++) {
+          this.clearTracer(this.tracerPool[i]);
+        }
+        this.tracerLines.visible = false;
+        // Mundo de colisión Rapier del mapa (raycasts exactos); se libera el del mapa anterior
+        if (this.mapData) disposePhysicsWorld(this.mapData);
+      }),
+      phase('mapa', () => {
+        this.mapData = generateCocoraMap(seed);
+      }),
+      phase('fisica', () => attachPhysicsWorld(this.mapData)),
+      phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
+      phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
+      phase('estructuras', () => this.buildRealisticStructuresAndPOIs(this.mapData)),
+      phase('vegetacion', () => this.buildInstancedEnvironment(this.mapData)),
+      phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
+      phase('horizonte', () => {
+        this.buildHorizonCulling(this.mapData);
+        this.builtSeed = seed; // al final: un mapa a medio construir nunca cuenta como listo
+      })
+    ];
   }
 
   update(dt, timeSec, planeState, stormState, viewerPos = null) {

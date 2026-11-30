@@ -96,7 +96,8 @@ bootMark('recursos');
 const world = new VoxelWorld(scene);
 world.applyShadowQuality(quality.shadowMapSize);
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
-let currentMap = world.buildFromSeed(await nextSeedPromise);
+// Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
+let currentMap = await world.buildFromSeedAsync(await nextSeedPromise);
 let nextMapPending = false;
 bootMark('mundo');
 

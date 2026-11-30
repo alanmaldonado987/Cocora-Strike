@@ -1,4 +1,4 @@
-// Precalentado de la GPU: compila para el destino real (textura del reescalado) y los programas de sombra
+// Precalentado de la GPU: por partes, hacia el destino real (textura del reescalado) y con los programas de sombra
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -13,24 +13,27 @@ function fakeRenderer() {
     shadowMap: { enabled: true },
     getRenderTarget: () => target,
     setRenderTarget: (t) => { target = t; },
-    compileAsync(scene) {
+    compileAsync(object, cam, refScene) {
       const mats = [];
-      scene.traverse((o) => { if (o.material) mats.push(o.material); });
-      calls.push({ scene, target, mats });
+      object.traverse((o) => { if (o.material) mats.push([o, o.material]); });
+      calls.push({ object, target, refScene, mats, fog: refScene?.fog ?? null });
       return Promise.resolve();
     }
   };
 }
 
-test('warmUpGpu: escena hacia la textura del reescalado, sombras con su material de profundidad y todo restaurado', async () => {
+test('warmUpGpu: escena hacia la textura del reescalado, sombras sin niebla con su material de profundidad, todo restaurado', async () => {
   const r = fakeRenderer();
   const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0xffffff, 0.001);
   const wall = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
   wall.castShadow = true;
   const leaf = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: new THREE.Texture(), alphaTest: 0.5 }));
   leaf.castShadow = true;
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
-  scene.add(wall, leaf, glass);
+  const big = new THREE.Group();
+  for (let i = 0; i < 90; i++) big.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  scene.add(wall, leaf, glass, big);
   const sceneTarget = new THREE.WebGLRenderTarget(4, 4);
   const quad = new THREE.Scene();
   const warm = createGpuWarmUp({
@@ -40,16 +43,22 @@ test('warmUpGpu: escena hacia la textura del reescalado, sombras con su material
   });
   const original = [wall.material, leaf.material, glass.material];
   await warm.warmUpGpu();
-  assert.equal(r.calls[0].scene, scene);
-  assert.equal(r.calls[0].target, sceneTarget, 'la escena se compila para la textura del reescalado');
-  assert.equal(r.calls[1].scene, quad);
-  assert.equal(r.calls[1].target, null, 'el pase de reescalado va al canvas');
-  const shadow = r.calls[2];
-  assert.ok(shadow.target && shadow.target.isWebGLRenderTarget, 'sombras hacia una textura');
-  const depthMats = shadow.mats.filter((m) => m.isMeshDepthMaterial);
-  assert.equal(depthMats.length, 2, 'solo los que proyectan sombra');
-  assert.equal(depthMats.find((m) => m.map)?.alphaTest, 0.5, 'la hoja recorta igual que en la sombra');
+
+  const main = r.calls.filter((c) => c.target === sceneTarget);
+  const compiled = new Set(main.map((c) => c.object));
+  for (const o of [wall, leaf, glass, ...big.children]) assert.ok(compiled.has(o), 'cada objeto se compila hacia la textura');
+  assert.ok(main.every((c) => c.refScene === scene && c.fog), 'con la escena completa como referencia (niebla)');
+  assert.ok(!compiled.has(big), 'los grupos grandes se reparten en partes');
+
+  const shadow = r.calls.filter((c) => c.target && c.target !== sceneTarget);
+  assert.ok(shadow.length > 0 && shadow.every((c) => c.fog === null), 'sombras sin niebla');
+  const depth = shadow.flatMap((c) => c.mats).filter(([, m]) => m.isMeshDepthMaterial);
+  assert.deepEqual(new Set(depth.map(([o]) => o)), new Set([wall, leaf]), 'solo los que proyectan sombra');
+  assert.equal(depth.find(([o]) => o === leaf)[1].alphaTest, 0.5, 'la hoja recorta igual que en la sombra');
+
+  assert.ok(r.calls.some((c) => c.object === quad && c.target === null), 'el pase de reescalado va al canvas');
   assert.deepEqual([wall.material, leaf.material, glass.material], original, 'materiales restaurados');
+  assert.ok(scene.fog, 'niebla restaurada');
   assert.equal(r.getRenderTarget(), null, 'destino restaurado');
 });
 

@@ -20,6 +20,7 @@ import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset } from './core/quality.js';
 import { createResolutionScaler } from './core/resolution.js';
+import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { createFrameLoop } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import {
@@ -48,6 +49,11 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 
 const quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
+// Resolución interna reducida + reescalado con nitidez (solo WebGLRenderer). ?escala=1 dibuja a resolución nativa.
+const scaleOverride = readScaleOverride();
+const upscaler = renderer.isWebGLRenderer
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? quality.renderScaleMax, samples: quality.msaaSamples })
+  : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
@@ -508,12 +514,15 @@ const fpsMeter = createFpsMeter({
 
 // Medición (?perf) y resolución dinámica entre los límites del preset de calidad
 const perfOverlay = createPerfOverlay({ renderer, world });
-const resolutionScaler = new URLSearchParams(window.location.search).has('resfija')
+// Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
+const resolutionScaler = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null
   ? null
-  : createResolutionScaler({
-    min: quality.minPixelRatio,
-    max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
-  });
+  : upscaler
+    ? createResolutionScaler({ min: quality.renderScaleMin, max: quality.renderScaleMax })
+    : createResolutionScaler({
+      min: quality.minPixelRatio,
+      max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
+    });
 let lastFrameAt = null;
 
 function renderFrame(dt, elapsed) {
@@ -542,8 +551,11 @@ function renderFrame(dt, elapsed) {
   const warming = gpuWarmUp.isPending();
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
-  renderer.render(scene, camera);
-  perfOverlay?.afterMainRender();
+  if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
+  else {
+    renderer.render(scene, camera);
+    perfOverlay?.afterMainRender();
+  }
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
   localPlayer.renderViewmodel(renderer);
@@ -556,7 +568,10 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
   // Resolución dinámica con el tiempo REAL del fotograma (el dt del bucle está acotado); ?resfija la desactiva
   if (resolutionScaler && lastFrameAt !== null) {
     const next = resolutionScaler.sample(now - lastFrameAt, now);
-    if (next !== null) renderer.setPixelRatio(next);
+    if (next !== null) {
+      if (upscaler) upscaler.setScale(next);
+      else renderer.setPixelRatio(next);
+    }
   }
   lastFrameAt = now;
 });
@@ -564,6 +579,7 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
 if (window.__cocoro) {
   // Permite avanzar fotogramas a mano desde la consola aunque la pestaña esté en segundo plano
   window.__cocoro.renderFrame = frameLoop.step;
+  window.__cocoro.upscaler = upscaler;
   window.__cocoro.net = net;
 }
 

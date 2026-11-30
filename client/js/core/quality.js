@@ -73,7 +73,50 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
  * @param {object} deps.localPlayer LocalPlayerController (escena/cámara del arma en primera persona)
  * @param {object} deps.world VoxelWorld (grupos de terreno, estructuras, vegetación, botín y fauna)
  */
-export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world }) {
+/** Igual que WebGLShadowMap: la sombra se dibuja con la cara opuesta del material. */
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+
+/**
+ * Material de profundidad que usará la pasada de sombras para este objeto (réplica de getDepthMaterial de three:
+ * mismos parámetros de programa, así el programa queda compilado de antemano).
+ * @param {THREE.Object3D} object
+ * @param {THREE.Material} material
+ * @param {Map<number, THREE.MeshDepthMaterial>} shared variantes simples por lado
+ */
+export function shadowDepthMaterialFor(object, material, shared) {
+  const custom = /** @type {any} */ (object).customDepthMaterial;
+  if (custom) return custom;
+  const m = /** @type {any} */ (material);
+  const side = m.shadowSide !== null && m.shadowSide !== undefined ? m.shadowSide : SHADOW_SIDE[m.side];
+  const ownVariant = (m.displacementMap && m.displacementScale !== 0) || (m.alphaMap && m.alphaTest > 0) ||
+    (m.map && m.alphaTest > 0) || m.alphaToCoverage === true;
+  let d;
+  if (ownVariant) {
+    d = new THREE.MeshDepthMaterial();
+    d.alphaMap = m.alphaMap;
+    d.alphaTest = m.alphaToCoverage === true ? 0.5 : m.alphaTest;
+    d.map = m.map;
+    d.displacementMap = m.displacementMap;
+    d.displacementScale = m.displacementScale;
+    d.displacementBias = m.displacementBias;
+  } else {
+    d = shared.get(side);
+    if (!d) {
+      d = new THREE.MeshDepthMaterial();
+      shared.set(side, d);
+    }
+  }
+  d.side = side;
+  return d;
+}
+
+/**
+ * @param {object} deps
+ * @param {() => THREE.WebGLRenderTarget | null} [deps.getSceneTarget] dónde se dibuja la escena (textura del
+ *   reescalado o null = canvas): cambia la variante de cada shader, así que hay que compilar para ese destino
+ * @param {() => Array<{ scene: THREE.Scene, camera: THREE.Camera }>} [deps.extraScenes] otras escenas al canvas
+ */
+export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, getSceneTarget, extraScenes }) {
   // Prepara la GPU antes de que algo se vea, para que no se congele el juego la primera vez que se
   // dibuja algo (al saltar del avión se congelaba ~0.8-1 s y al abrir el paracaídas ~0.2 s):
   //  1) warmUpGpu(): compila los shaders de todos los objetos, también de los ocultos (paracaídas,
@@ -95,13 +138,48 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
   /** @returns {Promise<void>} se resuelve cuando los programas están compilados (en paralelo si se puede) */
   function warmUpGpu() {
     const pending = [];
-    for (const [s, cam] of [[scene, camera], [localPlayer.fpRig?.scene, localPlayer.fpRig?.camera]]) {
-      // compileAsync (WebGL: KHR_parallel_shader_compile) compila sin bloquear el hilo principal
-      if (s && cam) pending.push(renderer.compileAsync ? renderer.compileAsync(s, cam) : Promise.resolve(renderer.compile(s, cam)));
+    // compileAsync (WebGL: KHR_parallel_shader_compile) compila sin bloquear el hilo principal. La variante de
+    // cada programa depende del destino (canvas sRGB o textura lineal): se compila con el destino real.
+    const compileOn = (s, cam, target) => {
+      if (!s || !cam) return;
+      if (!renderer.compileAsync) {
+        renderer.compile(s, cam);
+        return;
+      }
+      const prev = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+      if (renderer.setRenderTarget) renderer.setRenderTarget(target ?? null);
+      try {
+        pending.push(renderer.compileAsync(s, cam)); // la parte síncrona (crear los programas) ocurre aquí
+      } finally {
+        if (renderer.setRenderTarget) renderer.setRenderTarget(prev);
+      }
+    };
+    compileOn(scene, camera, getSceneTarget ? getSceneTarget() : null);
+    compileOn(localPlayer.fpRig?.scene, localPlayer.fpRig?.camera, null);
+    for (const extra of extraScenes ? extraScenes() : []) compileOn(extra.scene, extra.camera, null);
+
+    // Programas de la pasada de sombras (compile de three no los prepara): por un instante cada objeto que
+    // proyecta sombra lleva su material de profundidad y se compila hacia una textura, como en esa pasada.
+    if (renderer.isWebGLRenderer && renderer.shadowMap?.enabled) {
+      const shared = new Map();
+      const swapped = [];
+      scene.traverse((o) => {
+        if (!(o.isMesh || o.isLine || o.isPoints) || !o.castShadow || !o.material || Array.isArray(o.material)) return;
+        swapped.push([o, o.material]);
+        o.material = shadowDepthMaterialFor(o, o.material, shared);
+      });
+      const shadowTarget = new THREE.WebGLRenderTarget(1, 1);
+      try {
+        compileOn(scene, camera, shadowTarget);
+      } finally {
+        for (const [o, m] of swapped) o.material = m;
+      }
+      pending.push(Promise.resolve().then(() => shadowTarget.dispose()));
     }
     // Respaldo: si algún driver no avisa que terminó, a los 8 s se dibuja igual (nunca pantalla en negro)
-    const timeout = new Promise((resolve) => setTimeout(resolve, 8000));
-    return Promise.race([Promise.all(pending), timeout]).then(() => {});
+    let timer = null;
+    const timeout = new Promise((resolve) => { timer = setTimeout(resolve, 8000); });
+    return Promise.race([Promise.all(pending), timeout]).then(() => clearTimeout(timer));
   }
 
   const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;

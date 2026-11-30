@@ -94,7 +94,16 @@ bootMark('mundo');
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 
-const gpuWarmUp = createGpuWarmUp({ renderer, scene, camera, localPlayer, world });
+const gpuWarmUp = createGpuWarmUp({
+  renderer,
+  scene,
+  camera,
+  localPlayer,
+  world,
+  // Con el reescalado la escena se dibuja en una textura (otra variante de cada shader que en el canvas)
+  getSceneTarget: () => (upscaler && upscaler.scale < 0.999 ? upscaler.target : null),
+  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }] : [])
+});
 
 // Modo depuración (?debug en la URL): expone objetos internos para medir rendimiento desde la consola.
 if (new URLSearchParams(window.location.search).has('debug')) {
@@ -109,6 +118,7 @@ let gpuReady = false;
 gpuWarmUp.warmUpGpu().then(() => {
   gpuReady = true;
   bootMark('shaders');
+  boot.programsAtShaders = renderer.info.programs?.map((p) => p.name || p.type || '?') ?? [];
   gpuWarmUp.queueMapWarmUp();
 });
 
@@ -574,7 +584,8 @@ function renderFrame(dt, elapsed) {
 
   world.updateRenderBudget(localPlayer, camera, dt);
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
-  if (!boot.marks.primerFotograma) bootMark('primerFotograma');
+  const firstFrame = !boot.marks.primerFotograma;
+  if (firstFrame) bootMark('primerFotograma');
   const warming = gpuWarmUp.isPending();
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
@@ -586,6 +597,12 @@ function renderFrame(dt, elapsed) {
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
   localPlayer.renderViewmodel(renderer);
+  if (firstFrame) {
+    // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
+    boot.marks.primerFotogramaFin = Math.round(performance.now());
+    const before = boot.programsAtShaders?.length ?? 0;
+    boot.programsFirstFrame = (renderer.info.programs || []).slice(before).map((p) => `${p.name || '?'} | ${String(p.cacheKey).slice(0, 160)}`);
+  }
 }
 
 // Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado): se dibuja a 12 fps.

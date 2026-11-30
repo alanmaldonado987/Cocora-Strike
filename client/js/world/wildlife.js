@@ -10,6 +10,11 @@ import { getSharedToonGradient } from '../player/avatar.js';
 
 const _wildSample = createSampleOut();
 
+/** Distancia máxima a la que se dibuja y anima la fauna terrestre (metros, 3D). */
+export const WILDLIFE_VISIBLE_DISTANCE = 140;
+/** El cóndor vuela alto y su silueta se reconoce desde más lejos. */
+export const WILDLIFE_VISIBLE_DISTANCE_CONDOR = 260;
+
 function createAnimalHealthBarSprite() {
   const canvas = document.createElement('canvas');
   canvas.width = 160;
@@ -249,7 +254,7 @@ export const wildlifeMethods = {
     }
   },
 
-  updateWildlifeVisuals(dt, timeSec) {
+  updateWildlifeVisuals(dt, timeSec, viewerPos = null) {
     const lerpF = 1 - Math.exp(-12 * dt);
     const renderTime = this.wildlifeClock.renderTime(performance.now());
     for (const entry of this.wildlifeEntries.values()) {
@@ -258,6 +263,24 @@ export const wildlifeMethods = {
       if (entry.buffer.sample(renderTime, _wildSample)) {
         m.root.position.set(_wildSample.x, _wildSample.y, _wildSample.z);
         m.root.rotation.set(0, _wildSample.yaw, 0);
+      }
+
+      // Cada animal son decenas de piezas articuladas: lejos no se dibuja ni se anima (el cóndor vuela alto
+      // y se ve desde más lejos). La posición se sigue actualizando para que reaparezca en su sitio.
+      if (viewerPos) {
+        const maxD = m.species === 'condor' ? WILDLIFE_VISIBLE_DISTANCE_CONDOR : WILDLIFE_VISIBLE_DISTANCE;
+        const dx = m.root.position.x - viewerPos.x;
+        const dy = m.root.position.y - viewerPos.y;
+        const dz = m.root.position.z - viewerPos.z;
+        m.root.visible = dx * dx + dy * dy + dz * dz < maxD * maxD;
+        if (!m.root.visible) {
+          // Un destello de daño pendiente se cierra ya: si no, el animal reaparecería en rojo
+          if (entry.flashTimer > 0) {
+            entry.flashTimer = 0;
+            for (const mat of m.flashMaterials) mat.emissive.setHex(0x000000);
+          }
+          continue;
+        }
       }
 
       if (m.species !== 'condor' && this.mapData) {

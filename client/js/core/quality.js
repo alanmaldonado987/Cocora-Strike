@@ -8,17 +8,44 @@ import * as THREE from 'three';
 export const MAX_PIXEL_RATIO = 1.5;
 
 /**
+ * Presets de calidad (como los Quality Levels de la beta en Unity). Se eligen con ?calidad=baja|media|alta
+ * (queda guardado en el navegador) o se usa el último elegido; por defecto "alta". La resolución dinámica
+ * se mueve entre minPixelRatio y maxPixelRatio según el tiempo real de cada fotograma.
+ */
+export const QUALITY_PRESETS = Object.freeze({
+  baja: Object.freeze({ id: 'baja', maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false }),
+  media: Object.freeze({ id: 'media', maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true }),
+  alta: Object.freeze({ id: 'alta', maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true })
+});
+
+const QUALITY_STORAGE_KEY = 'cocora.calidad';
+
+/** @returns {(typeof QUALITY_PRESETS)[keyof typeof QUALITY_PRESETS]} */
+export function readQualityPreset() {
+  let id = new URLSearchParams(window.location.search).get('calidad');
+  try {
+    if (id && QUALITY_PRESETS[id]) window.localStorage.setItem(QUALITY_STORAGE_KEY, id);
+    else id = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+  } catch {
+    // almacenamiento no disponible (modo privado): se usa el de la URL o el por defecto
+  }
+  return QUALITY_PRESETS[id] || QUALITY_PRESETS.alta;
+}
+
+/**
  * Crea el renderer principal y lo inserta en el contenedor.
  * @param {HTMLElement} container
+ * @param {{ maxPixelRatio: number, antialias: boolean }} [preset]
  * @returns {THREE.WebGLRenderer}
  */
-export function createRenderer(container) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+export function createRenderer(container, preset = QUALITY_PRESETS.alta) {
+  const renderer = new THREE.WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // PCF (no PCFSoft): menos muestras por píxel; con la sombra acotada a ~56 m la diferencia casi no se ve
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
   return renderer;
 }
@@ -66,10 +93,16 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
         if (isDrawable(o) && o.visible) warmQueue.push(o);
       });
     }
-    for (const group of [world.terrainGroup, world.structuresGroup, world.foliageGroup]) {
+    for (const group of [world.terrainGroup, world.structuresGroup]) {
       group.traverseVisible((o) => {
         if (isDrawable(o) && o.frustumCulled) warmQueue.push(o);
       });
+    }
+    // Vegetación: también los bloques que el streaming tiene apagados y los modelos LOD, para que no haya
+    // tirones cuando aparezcan al moverse o al saltar del avión
+    for (const t of world.foliageTiles || []) {
+      warmQueue.push(t.hi);
+      if (t.lo) warmQueue.push(t.lo);
     }
   }
 
@@ -86,6 +119,11 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
           a.visible = true;
           warmForcedVisible.push(a);
         }
+      }
+      // ...y el objeto mismo si está apagado (bloques de vegetación lejanos, modelos LOD)
+      if (!o.visible) {
+        o.visible = true;
+        warmForcedVisible.push(o);
       }
       warmBatch.push(o, o.frustumCulled);
       o.frustumCulled = false;

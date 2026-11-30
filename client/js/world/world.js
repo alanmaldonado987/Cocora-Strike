@@ -163,12 +163,12 @@ export class VoxelWorld {
 
     for (let i = 0; i < this.particlePool.length; i++) {
       this.particlePool[i].active = false;
-      this.particlePool[i].mesh.visible = false;
     }
+    this.syncParticleBatches();
     for (let i = 0; i < this.tracerPool.length; i++) {
-      this.tracerPool[i].active = false;
-      this.tracerPool[i].line.visible = false;
+      this.clearTracer(this.tracerPool[i]);
     }
+    this.tracerLines.visible = false;
 
     this.mapData = generateCocoraMap(seed);
     this.groundCover.reset(this.mapData, seed);
@@ -305,8 +305,9 @@ export class VoxelWorld {
 
     this.updateStormAtmosphere(dt, timeSec, stormState, viewerPos);
 
-    // Botín: cada objeto son ~10 piezas; más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles,
-    // así que no se dibuja (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
+    // Botín: más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles, así que no se dibuja
+    // (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
+    this.updateSharedLootPulse(timeSec);
     const lootMaxD2 = LOOT_VISIBLE_DISTANCE * LOOT_VISIBLE_DISTANCE;
     for (const obj of this.lootMeshes.values()) {
       if (viewerPos) {
@@ -327,20 +328,26 @@ export class VoxelWorld {
       }
     }
 
-    this.updateWildlifeVisuals(dt, timeSec);
+    this.updateWildlifeVisuals(dt, timeSec, viewerPos);
 
-    // Actualizar trazadores del Object Pool
+    // Actualizar trazadores del Object Pool (un solo LineSegments: se desvanecen con el alfa por vértice)
+    let anyTracer = false;
+    const tracerCol = this.tracerColAttr;
     for (let i = 0; i < this.tracerPool.length; i++) {
       const t = this.tracerPool[i];
       if (!t.active) continue;
       t.ttl -= dt;
       if (t.ttl <= 0) {
-        t.active = false;
-        t.line.visible = false;
+        this.clearTracer(t);
       } else {
-        t.mat.opacity = t.ttl / t.maxTtl;
+        const alpha = 0.88 * (t.ttl / t.maxTtl);
+        tracerCol.setW(t.index * 2, alpha);
+        tracerCol.setW(t.index * 2 + 1, alpha);
+        tracerCol.needsUpdate = true;
+        anyTracer = true;
       }
     }
+    this.tracerLines.visible = anyTracer;
 
     // Actualizar partículas del Object Pool
     for (let i = 0; i < this.particlePool.length; i++) {
@@ -349,18 +356,17 @@ export class VoxelWorld {
       p.ttl -= dt;
       if (p.ttl <= 0) {
         p.active = false;
-        p.mesh.visible = false;
       } else {
         p.vy -= p.gravity * dt;
-        p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y += p.vy * dt;
-        p.mesh.position.z += p.vz * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
         if (p.growRate !== 0) {
           p.scale = Math.max(0.15, p.scale + p.growRate * dt);
-          p.mesh.scale.setScalar(p.scale);
         }
       }
     }
+    this.syncParticleBatches();
   }
 }
 

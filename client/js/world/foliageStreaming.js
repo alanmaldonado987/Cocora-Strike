@@ -1,0 +1,72 @@
+// client/js/world/foliageStreaming.js
+// Streaming por distancia de la vegetación y los props instanciados (portado de PropStreamer.cs de la beta en Unity).
+// Lógica pura, sin THREE: decide qué bloques se dibujan y con qué nivel de detalle; foliage.js aplica el resultado.
+//
+// Cada tipo de prop pertenece a un nivel (tier) con su tamaño de bloque y su radio de visión. Los bloques grandes
+// tienen radio grande para no multiplicar las llamadas de dibujo; los pequeños (pasto, interiores) solo se dibujan
+// cerca. Los árboles altos no desaparecen: pasan a un modelo simplificado (LOD) a partir de lodDistance.
+
+/**
+ * @typedef {{ tileSize: number, radius: number, altitudeBoost: boolean, lodDistance?: number }} FoliageTier
+ */
+
+/** @type {Readonly<Record<string, FoliageTier>>} */
+export const FOLIAGE_TIERS = Object.freeze({
+  // Pasto alto, espuma y cantos rodados: miden pocos píxeles pasados ~100 m
+  ground: Object.freeze({ tileSize: 64, radius: 110, altitudeBoost: false }),
+  // Mobiliario interior: solo se ve por puertas y ventanas cercanas
+  interior: Object.freeze({ tileSize: 64, radius: 70, altitudeBoost: false }),
+  // Cafetos y helechos: forman los cultivos en terraza, se ven algo más lejos
+  shrub: Object.freeze({ tileSize: 96, radius: 180, altitudeBoost: true }),
+  // Coberturas tácticas (muros, sacos, barriles, carretas, cercas, troncos, rocas, arbustos de sigilo):
+  // deben verse a distancia de francotirador para que lo que ve el jugador coincida con el servidor
+  cover: Object.freeze({ tileSize: 128, radius: 320, altitudeBoost: true }),
+  // Palmas de cera y árboles: siempre visibles, con modelo simple lejos
+  tall: Object.freeze({ tileSize: 160, radius: Infinity, altitudeBoost: true, lodDistance: 140 })
+});
+
+/** Segundos entre revisiones (como UpdateInterval = 0.25 en PropStreamer.cs). */
+export const FOLIAGE_STREAM_INTERVAL = 0.25;
+
+/** Altura sobre el suelo a partir de la cual el radio crece (caída libre, avión). */
+const BOOST_START_AGL = 30;
+/** Metros de altura que duplican el radio. */
+const BOOST_PER_METERS = 100;
+
+/**
+ * Factor de ampliación del radio según la altura sobre el suelo: en el avión o en caída libre se ve mucho más lejos.
+ * @param {number} heightAboveGround
+ */
+export function altitudeRadiusScale(heightAboveGround) {
+  return 1 + Math.max(0, heightAboveGround - BOOST_START_AGL) / BOOST_PER_METERS;
+}
+
+/**
+ * Decide si un bloque se dibuja y con qué detalle.
+ * @param {FoliageTier} tier
+ * @param {number} tileCenterX
+ * @param {number} tileCenterZ
+ * @param {number} viewerX
+ * @param {number} viewerZ
+ * @param {number} heightAboveGround
+ * @returns {0 | 1 | 2} 0 = oculto, 1 = detalle completo, 2 = modelo simplificado (LOD)
+ */
+export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ, heightAboveGround) {
+  const dx = tileCenterX - viewerX;
+  const dz = tileCenterZ - viewerZ;
+  const d2 = dx * dx + dz * dz;
+  // Medio lado en diagonal: el bloque cuenta como cercano si cualquier parte de él puede estarlo
+  const halfDiag = tier.tileSize * 0.7072;
+  const boost = tier.altitudeBoost ? altitudeRadiusScale(heightAboveGround) : 1;
+  if (Number.isFinite(tier.radius)) {
+    const r = tier.radius * boost + halfDiag;
+    if (d2 > r * r) return 0;
+  }
+  if (tier.lodDistance !== undefined) {
+    // El LOD usa distancia 3D: desde el avión los árboles quedan lejos aunque estén justo debajo
+    const lr = tier.lodDistance + halfDiag;
+    const h = Math.max(0, heightAboveGround);
+    if (d2 + h * h > lr * lr) return 2;
+  }
+  return 1;
+}

@@ -37,6 +37,17 @@ export const lightMethods = {
     return anchor;
   },
 
+  /** Resolución del mapa de sombras solar según el preset de calidad (core/quality.js). */
+  applyShadowQuality(mapSize) {
+    if (!this.sunLight || this.sunLight.shadow.mapSize.x === mapSize) return;
+    this.sunLight.shadow.mapSize.set(mapSize, mapSize);
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.shadowTexelSize = (this.shadowHalf * 2) / mapSize;
+  },
+
   resetMapLightAnchors() {
     this.lightAnchors = this.lightAnchors.filter((a) => a.userData.light.persistent);
     for (const slot of this.pointLightSlots) {
@@ -65,6 +76,8 @@ export const lightMethods = {
 
     // Pasto y flores: generar/mostrar los bloques cercanos al jugador
     if (viewerPos && this.groundCover) this.groundCover.update(viewerPos);
+    // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
+    if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
 
     if (!camera) return;
 

@@ -20,8 +20,9 @@ import {
   _tmpInstColor
 } from './common.js';
 import { perturbGeometry, mergeOrganicParts } from './materials.js';
+import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 
-const FOLIAGE_TILE_SIZE = 160; // metros por bloque de instancias
+// Tamaño de bloque y radio de visión por tipo de prop: ver foliageStreaming.js (portado de PropStreamer.cs)
 
 const FOLIAGE_BOUNDS_PADDING = 3.0; // margen por el balanceo del viento en GPU
 
@@ -202,12 +203,38 @@ export function createAllInstancedPrototypes() {
     { geo: new THREE.SphereGeometry(0.11, 8, 8), x: 0, y: -0.09, z: 0, color: '#fef08a' }
   ];
 
+  // 16. Modelos simplificados (LOD) para palmas y árboles lejanos: misma silueta y colores, ~2-5 % de triángulos
+  const palmLodParts = [
+    { geo: new THREE.CylinderGeometry(0.17, 0.31, 16.2, 6), x: 0, y: 8.1, z: 0, color: '#d2d0bf' },
+    { geo: new THREE.CylinderGeometry(0.11, 0.18, 1.0, 5), x: 0, y: 16.65, z: 0, color: '#6a933e' }
+  ];
+  const addPalmLodFronds = (n, len, droop, phase, color) => {
+    for (let i = 0; i < n; i++) {
+      const frond = new THREE.BoxGeometry(0.75, 0.1, len);
+      frond.translate(0, 0, len / 2);
+      frond.rotateX(droop);
+      frond.rotateY((i / n) * Math.PI * 2 + phase);
+      palmLodParts.push({ geo: frond, x: 0, y: 17.1, z: 0, color });
+    }
+  };
+  addPalmLodFronds(5, 2.6, -0.75, 0, '#489d38');
+  addPalmLodFronds(7, 3.4, 0.2, 0.7, '#3a892c');
+  addPalmLodFronds(4, 2.4, 1.25, 0.4, '#b08e45');
+
+  const treeLodParts = [
+    { geo: new THREE.CylinderGeometry(0.26, 0.42, 4.6, 5), x: 0, y: 2.3, z: 0, color: '#583b26' },
+    { geo: new THREE.IcosahedronGeometry(2.9, 0), x: 0, y: 6.3, z: 0, sy: 0.82, color: '#1f7a41' },
+    { geo: new THREE.IcosahedronGeometry(1.9, 0), x: 0.4, y: 8.0, z: -0.2, sy: 0.85, color: '#2b9348' }
+  ];
+
   // 15. Nube Volumétrica Unitaria para InstancedMesh global de cielo
   const cloudPuffGeo = perturbGeometry(new THREE.IcosahedronGeometry(1.0, 1), 0.15, 47);
 
   return {
     waxPalms: waxPalmGeo,
+    waxPalmsLod: mergeOrganicParts(palmLodParts),
     cloudTrees: mergeOrganicParts(treeParts),
+    cloudTreesLod: mergeOrganicParts(treeLodParts),
     stealthBushes: mergeOrganicParts(stealthBushParts),
     coffeeBushes: coffeeBushGeo,
     ferns: mergeOrganicParts(fernParts),
@@ -234,49 +261,78 @@ export function createAllInstancedPrototypes() {
 export const foliageMethods = {
   // Agrupación 100% en THREE.InstancedMesh para vegetación, rocas, espuma, cercas, coberturas y mobiliario interior
   buildInstancedEnvironment(map) {
-    const addBatch = (list, geo, mat, castShadow = false, receiveShadow = false, yOffset = -0.03) => {
-      if (!list || list.length === 0) return;
+    // Bloques registrados para el streaming por distancia (updateFoliageStreaming)
+    this.foliageTiles = [];
+    this.foliageStreamTimer = 0;
 
-      // Repartir las instancias en bloques de 160 m, cada uno con su volumen envolvente,
-      // para que la cámara y la sombra solar descarten los bloques que no ven.
+    const fillInstances = (inst, tile, yOffset) => {
+      let usedInstColor = false;
+      for (let i = 0; i < tile.length; i++) {
+        const p = tile[i];
+        _tmpVecA.set(p.x, p.y + yOffset, p.z);
+        _tmpEuler.set(p.rotX || 0, p.rotY || 0, p.rotZ || 0);
+        _tmpQuatA.setFromEuler(_tmpEuler);
+        const s = p.scale || 1;
+        _tmpScale.set(p.sx ?? s, p.sy ?? s, p.sz ?? s);
+        _tmpMat4.compose(_tmpVecA, _tmpQuatA, _tmpScale);
+        inst.setMatrixAt(i, _tmpMat4);
+        if (p.colorHex) {
+          inst.setColorAt(i, _tmpInstColor.set(p.colorHex));
+          usedInstColor = true;
+        }
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (usedInstColor && inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.boundingSphere.radius += FOLIAGE_BOUNDS_PADDING;
+    };
+
+    const addBatch = (list, geo, mat, castShadow = false, receiveShadow = false, yOffset = -0.03, tierName = 'cover', lodGeo = null) => {
+      if (!list || list.length === 0) return;
+      const tier = FOLIAGE_TIERS[tierName];
+      const size = tier.tileSize;
+
+      // Repartir las instancias en bloques del tamaño de su nivel, cada uno con su volumen envolvente,
+      // para que la cámara, la sombra solar y el streaming por distancia descarten los bloques que no hacen falta.
       const tiles = new Map();
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
-        const key = Math.floor((p.x + WORLD_HALF) / FOLIAGE_TILE_SIZE) * 1000 +
-          Math.floor((p.z + WORLD_HALF) / FOLIAGE_TILE_SIZE);
-        let tile = tiles.get(key);
-        if (!tile) {
-          tile = [];
-          tiles.set(key, tile);
+        const ix = Math.floor((p.x + WORLD_HALF) / size);
+        const iz = Math.floor((p.z + WORLD_HALF) / size);
+        const key = ix * 1000 + iz;
+        let entry = tiles.get(key);
+        if (!entry) {
+          entry = { ix, iz, items: [] };
+          tiles.set(key, entry);
         }
-        tile.push(p);
+        entry.items.push(p);
       }
 
-      for (const tile of tiles.values()) {
+      for (const { ix, iz, items: tile } of tiles.values()) {
         const inst = new THREE.InstancedMesh(geo, mat, tile.length);
         inst.castShadow = castShadow;
         inst.receiveShadow = receiveShadow;
-
-        let usedInstColor = false;
-        for (let i = 0; i < tile.length; i++) {
-          const p = tile[i];
-          _tmpVecA.set(p.x, p.y + yOffset, p.z);
-          _tmpEuler.set(p.rotX || 0, p.rotY || 0, p.rotZ || 0);
-          _tmpQuatA.setFromEuler(_tmpEuler);
-          const s = p.scale || 1;
-          _tmpScale.set(p.sx ?? s, p.sy ?? s, p.sz ?? s);
-          _tmpMat4.compose(_tmpVecA, _tmpQuatA, _tmpScale);
-          inst.setMatrixAt(i, _tmpMat4);
-          if (p.colorHex) {
-            inst.setColorAt(i, _tmpInstColor.set(p.colorHex));
-            usedInstColor = true;
-          }
-        }
-        inst.instanceMatrix.needsUpdate = true;
-        if (usedInstColor && inst.instanceColor) inst.instanceColor.needsUpdate = true;
-        inst.computeBoundingSphere();
-        inst.boundingSphere.radius += FOLIAGE_BOUNDS_PADDING;
+        fillInstances(inst, tile, yOffset);
         this.foliageGroup.add(inst);
+
+        let lo = null;
+        if (lodGeo) {
+          lo = new THREE.InstancedMesh(lodGeo, mat, tile.length);
+          lo.castShadow = castShadow;
+          lo.receiveShadow = receiveShadow;
+          fillInstances(lo, tile, yOffset);
+          lo.visible = false;
+          this.foliageGroup.add(lo);
+        }
+
+        this.foliageTiles.push({
+          hi: inst,
+          lo,
+          tier,
+          cx: ix * size + size / 2 - WORLD_HALF,
+          cz: iz * size + size / 2 - WORLD_HALF,
+          level: 1
+        });
       }
     };
 
@@ -306,16 +362,18 @@ export const foliageMethods = {
     }
 
     // Sombras reales activadas en palmas de cera, árboles, rocas, cercas y coberturas
-    addBatch(map.props.waxPalms, this.prototypes.waxPalms, this.windMatTall, true, true);
-    addBatch(map.props.cloudTrees, this.prototypes.cloudTrees, this.windMatTall, true, true);
-    addBatch(map.props.stealthBushes, this.prototypes.stealthBushes, this.windMatLow, false, true);
-    addBatch(map.props.coffeeBushes, this.prototypes.coffeeBushes, this.windMatLow, false, true);
-    addBatch(map.props.ferns, this.prototypes.ferns, this.windMatLow, false, true);
-    addBatch(map.props.tallGrass, this.prototypes.tallGrass, this.windMatLow, false, false);
+    const P = this.prototypes;
+    addBatch(map.props.waxPalms, P.waxPalms, this.windMatTall, true, true, -0.03, 'tall', P.waxPalmsLod);
+    addBatch(map.props.cloudTrees, P.cloudTrees, this.windMatTall, true, true, -0.03, 'tall', P.cloudTreesLod);
+    addBatch(map.props.stealthBushes, P.stealthBushes, this.windMatLow, false, true, -0.03, 'cover');
+    addBatch(map.props.coffeeBushes, P.coffeeBushes, this.windMatLow, false, true, -0.03, 'shrub');
+    addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');
+    addBatch(map.props.tallGrass, P.tallGrass, this.windMatLow, false, false, -0.03, 'ground');
     // Rocas angulosas de montaña y cantos rodados de río/laguna con textura de erosión/musgo y hundimiento -0.2m en Y
-    addBatch(map.props.boulders, this.prototypes.boulders, this.rockInstancedMat, true, true, -0.2);
-    addBatch(map.props.riverCobbles, this.prototypes.riverCobbles, this.rockInstancedMat, true, true, -0.2);
-    addBatch(map.props.riverFoam, this.prototypes.riverFoam, this.foamInstancedMat, false, false, 0.0);
+    // (los cantos rodados son pequeños: sin sombra propia, como el recorte de sombras pequeñas de URP)
+    addBatch(map.props.boulders, P.boulders, this.rockInstancedMat, true, true, -0.2, 'cover');
+    addBatch(map.props.riverCobbles, P.riverCobbles, this.rockInstancedMat, false, true, -0.2, 'ground');
+    addBatch(map.props.riverFoam, P.riverFoam, this.foamInstancedMat, false, false, 0.0, 'ground');
 
     // Obstáculos tácticos y cercas con postes de piedra
     addBatch(map.props.stoneWalls, this.prototypes.stoneWalls, this.sharedInstancedMat, true, true);
@@ -327,12 +385,45 @@ export const foliageMethods = {
 
     // Interiores variados de casas Paisas en InstancedMesh (cero sobrecarga de draw calls)
     if (map.interiorItems) {
-      addBatch(map.interiorItems.beds, this.prototypes.interiorBed, this.sharedInstancedMat, false, true, 0.0);
-      addBatch(map.interiorItems.tables, this.prototypes.interiorTable, this.sharedInstancedMat, false, true, 0.0);
-      addBatch(map.interiorItems.chairs, this.prototypes.interiorChair, this.sharedInstancedMat, false, true, 0.0);
-      addBatch(map.interiorItems.cabinets, this.prototypes.interiorCabinet, this.sharedInstancedMat, false, true, 0.0);
-      addBatch(map.interiorItems.paintings, this.prototypes.interiorPainting, this.sharedInstancedMat, false, false, 0.0);
-      addBatch(map.interiorItems.lamps, this.prototypes.interiorLamp, this.sharedInstancedMat, false, false, 0.0);
+      addBatch(map.interiorItems.beds, P.interiorBed, this.sharedInstancedMat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.tables, P.interiorTable, this.sharedInstancedMat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.chairs, P.interiorChair, this.sharedInstancedMat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.cabinets, P.interiorCabinet, this.sharedInstancedMat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.paintings, P.interiorPainting, this.sharedInstancedMat, false, false, 0.0, 'interior');
+      addBatch(map.interiorItems.lamps, P.interiorLamp, this.sharedInstancedMat, false, false, 0.0, 'interior');
     }
+  },
+
+  // Enciende/apaga bloques por distancia y alterna el LOD de los árboles (cada FOLIAGE_STREAM_INTERVAL s).
+  // force = true aplica el cambio ya (p. ej. al saltar del avión o al reconstruir el mapa).
+  updateFoliageStreaming(viewer, dt, force = false) {
+    if (!viewer || !this.foliageTiles || this.foliageTiles.length === 0) return;
+    this.foliageStreamTimer -= dt;
+    if (!force && this.foliageStreamTimer > 0) return;
+    this.foliageStreamTimer = FOLIAGE_STREAM_INTERVAL;
+
+    let ground = 0;
+    if (this.mapData) {
+      ground = this.mapData.getTerrainHeightAt
+        ? this.mapData.getTerrainHeightAt(viewer.x, viewer.z)
+        : this.mapData.getGroundHeightAt(viewer.x, viewer.z);
+    }
+    const agl = Number.isFinite(ground) ? viewer.y - ground : 0;
+
+    let visibleTiles = 0;
+    for (let i = 0; i < this.foliageTiles.length; i++) {
+      const t = this.foliageTiles[i];
+      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl);
+      if (level !== 0) visibleTiles++;
+      if (level === t.level) continue;
+      t.level = level;
+      if (t.lo) {
+        t.hi.visible = level === 1;
+        t.lo.visible = level === 2;
+      } else {
+        t.hi.visible = level !== 0;
+      }
+    }
+    this.foliageVisibleTiles = visibleTiles;
   }
 };

@@ -17,7 +17,8 @@ import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset } from './core/quality.js';
+import { createResolutionScaler } from './core/resolution.js';
 import { createFrameLoop } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import {
@@ -35,6 +36,7 @@ import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
+import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
 import { preloadSoldierModel } from './player/soldierAvatar.js';
@@ -43,13 +45,15 @@ const container = document.getElementById('game-container');
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
-const renderer = createRenderer(container);
+const quality = readQualityPreset();
+const renderer = createRenderer(container, quality);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
 await Promise.all([preloadExternalModelAssets(), preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources()]);
 const world = new VoxelWorld(scene);
+world.applyShadowQuality(quality.shadowMapSize);
 let currentMap = world.buildFromSeed(DEFAULT_MAP_SEED);
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
@@ -486,6 +490,16 @@ const fpsMeter = createFpsMeter({
   }
 });
 
+// Medición (?perf) y resolución dinámica entre los límites del preset de calidad
+const perfOverlay = createPerfOverlay({ renderer, world });
+const resolutionScaler = new URLSearchParams(window.location.search).has('resfija')
+  ? null
+  : createResolutionScaler({
+    min: quality.minPixelRatio,
+    max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
+  });
+let lastFrameAt = null;
+
 function renderFrame(dt, elapsed) {
   fpsMeter.tick(performance.now());
 
@@ -513,12 +527,23 @@ function renderFrame(dt, elapsed) {
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
   renderer.render(scene, camera);
+  perfOverlay?.afterMainRender();
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
   localPlayer.renderViewmodel(renderer);
 }
 
-const frameLoop = createFrameLoop(renderFrame);
+const frameLoop = createFrameLoop((dt, elapsed) => {
+  const now = performance.now();
+  renderFrame(dt, elapsed);
+  perfOverlay?.tick(now);
+  // Resolución dinámica con el tiempo REAL del fotograma (el dt del bucle está acotado); ?resfija la desactiva
+  if (resolutionScaler && lastFrameAt !== null) {
+    const next = resolutionScaler.sample(now - lastFrameAt, now);
+    if (next !== null) renderer.setPixelRatio(next);
+  }
+  lastFrameAt = now;
+});
 
 if (window.__cocoro) {
   // Permite avanzar fotogramas a mano desde la consola aunque la pestaña esté en segundo plano

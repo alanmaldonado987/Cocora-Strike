@@ -19,6 +19,7 @@ import {
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCorniceRingGeometry } from './corniceGeometry.js';
 import { createCocoraModel } from './cocoraAssets.js';
+import { WindowBatcher } from './windowBatch.js';
 
 function zocaloOrBeamMat(beamMat) {
   return beamMat;
@@ -562,14 +563,20 @@ export const structureMethods = {
     }
 
     // Construir Ventanas Coloniales Transparentes y Rompibles (transparent: true, opacity: 0.35, depthWrite: false)
+    // Agrupadas por zona y material (windowBatch.js): romper una ventana colapsa solo sus vértices
     const shutterPalette = ['#2b6cb0', '#2f7a4f', '#c8652f', '#0284c7'];
     let winIdx = 0;
+    this.windowBatcher = new WindowBatcher(this.structuresGroup);
     for (const w of map.windows || []) {
       const frameHex = shutterPalette[winIdx % shutterPalette.length];
       winIdx++;
       const { group: wg } = buildColonialWindowGroup(w, frameHex);
-      this.structuresGroup.add(wg);
-      this.windowVisuals.set(w.id, { data: w, group: wg });
+      this.windowBatcher.add(w.id, wg);
+      this.windowVisuals.set(w.id, { data: w });
+    }
+    this.windowBatcher.build();
+    for (const w of map.windows || []) {
+      if (w.broken) this.windowBatcher.setVisible(w.id, false);
     }
 
     this.mergeStaticStructures();
@@ -603,7 +610,6 @@ export const structureMethods = {
     const root = this.structuresGroup;
     const keepRoots = new Set();
     for (const entry of this.doorVisuals.values()) keepRoots.add(entry.pivot);
-    for (const entry of this.windowVisuals.values()) keepRoots.add(entry.group);
     for (const anchor of this.lightAnchors) keepRoots.add(anchor);
     if (this.heliAnimState?.rotorHead) keepRoots.add(this.heliAnimState.rotorHead);
     if (this.heliAnimState?.chinGun) keepRoots.add(this.heliAnimState.chinGun);
@@ -774,7 +780,7 @@ export const structureMethods = {
       const isBrk = set.has(id);
       entry.data.broken = isBrk;
       if (entry.data.collider) entry.data.collider.enabled = !isBrk;
-      entry.group.visible = !isBrk;
+      this.windowBatcher?.setVisible(id, !isBrk);
     }
   },
 
@@ -784,7 +790,7 @@ export const structureMethods = {
     if (!entry) return;
     entry.data.broken = true;
     if (entry.data.collider) entry.data.collider.enabled = false;
-    entry.group.visible = false;
+    this.windowBatcher?.setVisible(payload.windowId, false);
     if (spawnFX) {
       this.spawnWindowShatterFX(
         payload.x ?? entry.data.x,

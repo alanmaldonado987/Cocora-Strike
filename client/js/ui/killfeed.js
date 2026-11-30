@@ -19,6 +19,10 @@ export function createKillfeed(killfeedEl) {
       div.textContent = `⛰️ ${victim} cayó desde gran altura`;
     } else if (reason === 'drown') {
       div.textContent = `🌊 ${victim} se ahogó en el río Quindío`;
+    } else if (reason === 'explosion') {
+      div.textContent = killer === 'Una explosión' ? `💥 ${victim} murió en una explosión` : `💥 ${killer} voló a ${victim}`;
+    } else if (reason === 'fire') {
+      div.textContent = killer === 'El fuego' ? `🔥 ${victim} murió quemado` : `🔥 ${killer} quemó a ${victim}`;
     } else {
       div.textContent = `🎯 ${killer} eliminó a ${victim}`;
     }

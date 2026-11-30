@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import {
   WEAPONS,
+  HEAVY_WEAPON_IDS,
   PARACHUTE_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
@@ -26,6 +27,7 @@ import {
   createDamageFlashState,
   triggerDamageFlash
 } from './hudUpdater.js';
+import { getWeaponVariant } from '/shared/weaponVariants.js';
 
 const WEAPON_SVG_PATHS = {
   fists: 'M12 25 L28 23 L32 18 L106 14 L112 19 L32 25 L28 29 L12 29 Z',
@@ -35,8 +37,23 @@ const WEAPON_SVG_PATHS = {
   smg: 'M20 15 L96 15 L96 19 L74 19 L74 28 L68 28 L68 20 L54 20 L56 34 L49 34 L47 20 L34 20 L30 31 L22 31 L26 19 L20 19 Z',
   assault_rifle: 'M8 18 L26 17 L28 14 L52 14 L55 10 L69 10 L71 14 L112 14 L112 18 L74 18 L70 22 L59 22 L61 34 L53 34 L51 22 L38 22 L33 32 L26 32 L30 22 L10 25 Z',
   rifle: 'M6 21 L26 16 L46 14 L112 15 L112 18 L78 18 L74 22 L58 22 L63 34 L54 35 L50 22 L36 22 L31 32 L24 32 L28 22 L6 26 Z',
-  sniper: 'M4 21 L26 17 L48 17 L50 11 L78 11 L80 17 L116 17 L116 20 L74 20 L66 24 L56 32 L49 32 L53 22 L28 22 L8 27 Z'
+  sniper: 'M4 21 L26 17 L48 17 L50 11 L78 11 L80 17 L116 17 L116 20 L74 20 L66 24 L56 32 L49 32 L53 22 L28 22 L8 27 Z',
+  lmg_m60: 'M6 20 L24 16 L44 15 L48 11 L70 11 L72 15 L114 15 L114 19 L80 19 L76 25 L64 25 L60 34 L52 34 L56 23 L40 22 L34 31 L26 31 L30 22 L6 25 Z M60 26 L72 26 L70 33 L62 33 Z',
+  hmg_m2: 'M10 13 L40 13 L40 10 L60 10 L60 13 L116 13 L116 18 L60 18 L60 24 L40 24 L40 20 L22 20 L22 27 L16 27 L16 20 L10 20 Z M44 24 L50 24 L56 35 L36 35 Z',
+  rocket_launcher: 'M6 14 L114 14 L114 22 L6 22 Z M40 22 L48 22 L46 32 L40 32 Z M62 22 L70 22 L68 30 L62 30 Z M2 12 L8 12 L8 24 L2 24 Z',
+  mortar_60mm: 'M30 30 L84 8 L90 13 L36 34 Z M40 30 L28 36 L64 36 Z M58 22 L60 36 L64 36 L62 20 Z',
+  tatuco: 'M8 16 L104 16 L112 18 L104 20 L8 20 Z M24 20 L32 20 L30 30 L24 30 Z M50 20 L56 20 L56 28 L50 28 Z',
+  throwable: 'M52 12 L66 12 L66 8 L72 8 L76 12 L80 14 L72 16 C82 20 82 34 66 36 L54 36 C38 34 38 20 52 16 Z'
 };
+
+/** Nombre del arma en mano: los explosivos muestran el tipo concreto (granada de humo, molotov…). */
+function equippedWeaponName(wKey, localPlayer) {
+  if (wKey === 'throwable') {
+    const v = getWeaponVariant('throwable', localPlayer.weaponSkins?.throwable);
+    if (v) return v.label.replace(/\s*\((v2|época)\)$/i, '');
+  }
+  return (WEAPONS[wKey] || WEAPONS.fists).name;
+}
 
 const HP_GRAD_HIGH = 'linear-gradient(90deg, #16a34a, #22c55e, #4ade80)';
 const HP_GRAD_MID = 'linear-gradient(90deg, #d97706, #f59e0b)';
@@ -109,6 +126,21 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     ui.targetHud.classList.remove('hidden');
     clearTimeout(targetHudTimeout);
     targetHudTimeout = setTimeout(() => ui.targetHud.classList.add('hidden'), 2200);
+  }
+
+  // Granada aturdidora: pantalla blanca que se desvanece durante el aturdimiento
+  let stunEl = null;
+  function flashStun(ms = 3000) {
+    if (!stunEl) {
+      stunEl = document.createElement('div');
+      stunEl.style.cssText = 'position:fixed;inset:0;background:#fff;pointer-events:none;z-index:40;opacity:0;transition:opacity 0s';
+      document.body.appendChild(stunEl);
+    }
+    stunEl.style.transition = 'opacity 0s';
+    stunEl.style.opacity = '0.96';
+    void stunEl.offsetWidth;
+    stunEl.style.transition = `opacity ${Math.max(400, ms)}ms ease-in`;
+    stunEl.style.opacity = '0';
   }
 
   function flashDamage(colorRgba = 'rgba(239, 68, 68, 0.65)') {
@@ -231,13 +263,27 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const wKey = localPlayer.equipped || 'fists';
     const wSpec = WEAPONS[wKey] || WEAPONS.fists;
     const wState = localPlayer.weapons[wKey];
-    if (hudCache.weaponKey !== wKey) {
-      hudCache.weaponKey = wKey;
-      setTextIfChanged(hudCache, 'weaponName', ui.weaponName, wSpec.name.toUpperCase());
+    const nameKey = wKey === 'throwable' ? `throwable|${localPlayer.weaponSkins?.throwable}` : wKey;
+    if (hudCache.weaponKey !== nameKey) {
+      hudCache.weaponKey = nameKey;
+      setTextIfChanged(hudCache, 'weaponName', ui.weaponName, equippedWeaponName(wKey, localPlayer).toUpperCase());
       setAttrIfChanged(hudCache, 'weaponIconD', ui.weaponIconPath, 'd', WEAPON_SVG_PATHS[wKey] || WEAPON_SVG_PATHS.fists);
     }
 
-    if (wSpec.magSize === 0) {
+    if (wSpec.throwable) {
+      // Explosivos: cuántos quedan del tipo en mano y, aparte, del total
+      const throwables = localPlayer.throwables || {};
+      const inHand = throwables[localPlayer.weaponSkins?.throwable] || 0;
+      let total = 0;
+      for (const k in throwables) total += throwables[k];
+      hudCache.ammoCurNum = -1;
+      hudCache.ammoResNum = -1;
+      setTextIfChanged(hudCache, 'ammoCur', ui.ammoCurrent, String(inHand));
+      setTextIfChanged(hudCache, 'ammoRes', ui.ammoReserve, total > inHand ? `/${total}` : '');
+      setStyleIfChanged(hudCache, 'wChargeW', ui.weaponChargeFill, 'width', inHand > 0 ? '100%' : '0%');
+    } else if (wSpec.magSize === 0) {
+      hudCache.ammoCurNum = -1;
+      hudCache.ammoResNum = -1;
       setTextIfChanged(hudCache, 'ammoCur', ui.ammoCurrent, '∞');
       setTextIfChanged(hudCache, 'ammoRes', ui.ammoReserve, '');
       setStyleIfChanged(hudCache, 'wChargeW', ui.weaponChargeFill, 'width', '100%');
@@ -247,9 +293,11 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache.ammoCurNum = curMag;
         setTextIfChanged(hudCache, 'ammoCur', ui.ammoCurrent, String(curMag));
       }
-      if (hudCache.ammoResNum !== localPlayer.reserveAmmo) {
-        hudCache.ammoResNum = localPlayer.reserveAmmo;
-        setTextIfChanged(hudCache, 'ammoRes', ui.ammoReserve, `/${localPlayer.reserveAmmo}`);
+      // Lanzacohetes y morteros muestran su munición propia
+      const reserve = wSpec.ownReserve ? (wState?.reserve || 0) : localPlayer.reserveAmmo;
+      if (hudCache.ammoResNum !== reserve) {
+        hudCache.ammoResNum = reserve;
+        setTextIfChanged(hudCache, 'ammoRes', ui.ammoReserve, `/${reserve}`);
       }
       if (ui.weaponChargeFill) {
         const rawMagPct = localPlayer.reloading
@@ -271,6 +319,13 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     updateSlotClass(ui.slotAssaultRifle, 'assault_rifle');
     updateSlotClass(ui.slotRifle, 'rifle');
     updateSlotClass(ui.slotSniper, 'sniper');
+    // Ranura 8: cualquier arma pesada; ranura 9: explosivos
+    if (ui.slotHeavy) {
+      let heavyUnlocked = false;
+      for (let i = 0; i < HEAVY_WEAPON_IDS.length; i++) if (localPlayer.weapons[HEAVY_WEAPON_IDS[i]]?.unlocked) heavyUnlocked = true;
+      updateWeaponSlotIfChanged(hudCache, 'slot_heavy', ui.slotHeavy, heavyUnlocked, HEAVY_WEAPON_IDS.includes(localPlayer.equipped));
+    }
+    updateSlotClass(ui.slotThrowable, 'throwable');
 
     const isReloading = Boolean(localPlayer.reloading);
     toggleClassIfChanged(hudCache, 'reloadHidden', ui.reloadWrap, 'hidden', !isReloading);
@@ -443,6 +498,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     spawnFloatingDamage,
     showEnemyHealthFeedback,
     flashDamage,
+    flashStun,
     showHitmarker,
     /** Objeto interactuable [E] detectado por el último sensado (loot o puerta). */
     getInteractable: () => currentInteractable

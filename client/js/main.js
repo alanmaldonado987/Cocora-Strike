@@ -6,7 +6,6 @@
 import * as THREE from 'three';
 import {
   DEFAULT_MAP_SEED,
-  LOOT_TYPES,
   SWIM_CONFIG,
   CLIENT_PERF_CONFIG,
   AUDIO_CONFIG,
@@ -39,6 +38,8 @@ import { createFpsMeter } from './ui/fpsMeter.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
+import { lootItemLabel } from './world/loot.js';
+import { createExplosivesFx } from './world/explosivesFx.js';
 import { preloadSoldierModel } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -89,6 +90,15 @@ const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, ge
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({ ui, getSelfId: () => net.selfId });
+// Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
+const explosivesFx = createExplosivesFx(scene, () => currentMap);
+// En partida la apariencia de cada ranura la decide el servidor (el botín recogido trae su propio modelo)
+let lastServerSkins = null;
+function applyServerSkins(skins) {
+  if (skins === lastServerSkins) return;
+  lastServerSkins = skins;
+  localPlayer.setWeaponSkins(skins);
+}
 const audioLookDir = new THREE.Vector3();
 
 const net = new NetworkManager(scene, {
@@ -146,6 +156,9 @@ const net = new NetworkManager(scene, {
     localPlayer.kills = 0;
     localPlayer.weapons = createWeaponInventory();
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
+    localPlayer.throwables = {};
+    lastServerSkins = null;
+    explosivesFx.reset();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
     localPlayer.isHealing = false;
@@ -205,6 +218,7 @@ const net = new NetworkManager(scene, {
       world.syncWildlife(snapshot.wildlife, snapshot.t);
     }
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
+    explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
 
     const me = snapshot.players?.[net.selfId];
     if (me) {
@@ -221,6 +235,14 @@ const net = new NetworkManager(scene, {
       }
       if (me.unlockedWeapons) {
         applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+      }
+      if (me.throwables) localPlayer.throwables = me.throwables;
+      if (me.weaponSkins) applyServerSkins(me.weaponSkins);
+      const noThrowablesLeft = !Object.values(localPlayer.throwables || {}).some((n) => n > 0);
+      if (localPlayer.equipped === 'throwable' && noThrowablesLeft && me.equipped !== 'throwable') {
+        // Sin explosivos el servidor guarda la ranura de lanzables y pone la mejor arma
+        localPlayer.equipped = me.equipped;
+        localPlayer.setEquippedWeaponVisual(me.equipped);
       }
 
       if (localPlayer.state === PLAYER_STATE.PLANE && me.state !== PLAYER_STATE.PLANE) {
@@ -267,9 +289,11 @@ const net = new NetworkManager(scene, {
       localPlayer.equipped = data.equipped;
       localPlayer.weapons = data.weapons;
       localPlayer.reserveAmmo = data.reserveAmmo;
+      if (data.throwables) localPlayer.throwables = data.throwables;
+      // El modelo recogido (variante) pasa a ser el de su ranura, en primera y tercera persona
+      if (data.weaponSkins) applyServerSkins(data.weaponSkins);
       localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
-      const label = LOOT_TYPES[data.type]?.label || data.type;
-      hud.showToast(`+ Recogido: ${label}`);
+      hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },
 
@@ -362,6 +386,28 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  onExplosion(data) {
+    explosivesFx.explode(data);
+    const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
+    if (data.kind === 'smoke') audio.playSmokeGrenade?.(dist, data);
+    else if (data.kind === 'fire') audio.playMolotov?.(dist, data);
+    else audio.playExplosion(dist, data);
+    // Sacudida de cámara según la cercanía (y el tamaño de la explosión)
+    if (data.kind !== 'smoke' && dist < data.r * 5) {
+      const k = 1 - dist / (data.r * 5);
+      localPlayer.triggerCameraShake(Math.min(0.6, 0.08 + k * 0.5), 0.3 + k * 0.4);
+    }
+  },
+
+  onAreaEffect(data) {
+    explosivesFx.addArea(data);
+  },
+
+  onStunned(data) {
+    hud.flashStun?.(data.ms) ?? hud.flashDamage('rgba(255, 255, 255, 0.95)');
+    audio.playStunRing?.(data.ms);
+  },
+
   onReloadComplete(data) {
     localPlayer.reloading = false;
     localPlayer.weapons = data.weapons;
@@ -407,6 +453,10 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    explosivesFx.reset();
+    // Fuera de partida vuelven las apariencias elegidas en la armería
+    lastServerSkins = null;
+    localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
     audio.stopAmbience?.();
     document.exitPointerLock?.();
@@ -432,6 +482,7 @@ localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
+localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
@@ -543,6 +594,7 @@ function renderFrame(dt, elapsed) {
   );
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap);
+  explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
   hud.update(dt);
   updateGameAudio(dt);
 

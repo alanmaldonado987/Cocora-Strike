@@ -111,7 +111,9 @@ test('todas las armas de los slots existen con datos válidos', () => {
   for (const id of WEAPON_SLOTS) {
     const w = WEAPONS[id];
     assert.ok(w, `falta ${id}`);
-    assert.ok(w.damage > 0 && w.fireRateMs > 0);
+    assert.ok(w.fireRateMs > 0);
+    // Lanzables y lanzadores hacen daño por explosión (EXPLOSIVES), no por impacto
+    if (!w.throwable && !w.projectile) assert.ok(w.damage > 0, `${id} sin daño`);
   }
 });
 

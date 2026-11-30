@@ -64,6 +64,8 @@ export const inputMethods = {
       if (e.code === 'Digit5') this.trySwitchWeapon('assault_rifle');
       if (e.code === 'Digit6') this.trySwitchWeapon('rifle');
       if (e.code === 'Digit7') this.trySwitchWeapon('sniper');
+      if (e.code === 'Digit8') this.cycleHeavyWeapon();
+      if (e.code === 'Digit9') this.selectOrCycleThrowable();
       if (e.code === 'Backquote' || e.code === 'Digit0') this.trySwitchWeapon('fists');
 
       if (e.code === 'KeyE') this.onInteractRequest?.();

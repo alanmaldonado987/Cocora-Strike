@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WEAPONS, WEAPON_SLOTS, LOOT_TYPES } from '../shared/mapData.js';
+import { WEAPONS, FIREARM_SLOTS as WEAPON_SLOTS, LOOT_TYPES } from '../shared/mapData.js';
 import {
   createArmasV1WeaponMesh,
   isSharedArmasV1Geometry,

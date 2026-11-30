@@ -857,14 +857,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     /** Cambia la apariencia de las armas (solo reconstruye las ranuras que cambiaron). */
     setWeaponSkins(skins) {
       if (!skins) return;
-      const fresh = deps.createWeapons(skins);
       for (const k of weaponKeys) {
-        if (currentSkins[k] === skins[k] && weapons[k]) {
-          deps.disposeWeapon?.(fresh[k]);
-          continue;
-        }
+        if (currentSkins[k] === skins[k] && weapons[k]) continue;
         if (weapons[k]) deps.disposeWeapon?.(weapons[k]);
-        weapons[k] = fresh[k];
+        weapons[k] = deps.createWeapon ? deps.createWeapon(k, skins[k]) : deps.createWeapons(skins)[k];
         weapons[k].visible = k === st.activeWeapon;
         weaponMount.add(weapons[k]);
       }

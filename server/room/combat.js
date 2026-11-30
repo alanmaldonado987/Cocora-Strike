@@ -29,8 +29,10 @@ export const combatMethods = {
   },
 
   // viewTime: instante (hora del servidor) en que el tirador veía a los demás; los bots no lo usan.
-  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null) {
+  // aimTarget (opcional, bots): punto al que apuntan los lanzables y morteros con tiro parabólico
+  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null) {
     const now = Date.now();
+    if (shooter.isBot && shooter.stunnedUntil > now) return; // aturdido por una granada aturdidora
     const rewindTime = shooter.isBot ? null : resolveRewindTime(viewTime, now);
     const wSpec = WEAPONS[weaponId];
     const wState = shooter.weapons[weaponId];
@@ -66,6 +68,26 @@ export const combatMethods = {
       y: (rawDir.y || 0) / baseLen,
       z: (rawDir.z || 0) / baseLen
     };
+
+    // Explosivos lanzables y armas de proyectil (lanzacohetes, morteros): no son disparos instantáneos
+    if (wSpec.throwable) {
+      this.throwExplosive(shooter, origin, baseDir, now, aimTarget);
+      return;
+    }
+    if (wSpec.projectile) {
+      this.launchHeavyProjectile(shooter, origin, baseDir, wSpec, now, aimTarget);
+      this.io.emit(S2C.SHOT_FIRED, {
+        shooterId: shooter.id,
+        weapon: weaponId,
+        origin,
+        endPoint: origin,
+        extraEnds: [],
+        hitPlayer: false,
+        mag: wState.mag,
+        reserveAmmo: shooter.reserveAmmo
+      });
+      return;
+    }
 
     if (weaponId !== 'fists') {
       for (const animal of this.wildlife.values()) {
@@ -317,6 +339,8 @@ export const combatMethods = {
       else if (sourceName === 'jaguar') killerLabel = 'Jaguar Colombiano';
       else if (sourceName === 'fall') killerLabel = 'Caída de Altura';
       else if (sourceName === 'drown') killerLabel = 'El Río Quindío';
+      else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
+      else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
 
       this.io.emit(S2C.PLAYER_ELIMINATED, {
         victimId: victim.id,

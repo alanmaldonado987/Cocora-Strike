@@ -23,7 +23,14 @@ const SLOT_FORM = {
   smg: { size: 0.48, grip: 0.32 },
   assault_rifle: { size: 0.9, grip: 0.36 },
   rifle: { size: 1.08, grip: 0.36 },
-  sniper: { size: 1.18, grip: 0.34 }
+  sniper: { size: 1.18, grip: 0.34 },
+  lmg_m60: { size: 1.1, grip: 0.4 },
+  hmg_m2: { size: 1.6, grip: 0.3 },
+  rocket_launcher: { size: 0.95, grip: 0.42 },
+  mortar_60mm: { size: 0.9, grip: 0.45 },
+  tatuco: { size: 0.7, grip: 0.4 },
+  // Explosivos: se sostienen por el centro; su tamaño real va en cada variante (variant.size)
+  throwable: { size: 0.14, grip: 0.5 }
 };
 const HANDGUNS = new Set(['pistol', 'revolver']);
 
@@ -107,7 +114,8 @@ function mergeByMaterial(root) {
 // ---------------------------------------------------------------------------------------------------------------
 // Plantillas por fuente
 // ---------------------------------------------------------------------------------------------------------------
-function v2Template(slot, ref) {
+function v2Template(slot, variant) {
+  const ref = variant.ref;
   if (!_v2) return null;
   const def = _v2.WEAPON_CATALOG.find((d) => d.id === ref);
   if (!def) return null;
@@ -121,7 +129,7 @@ function v2Template(slot, ref) {
   for (const mat of new Set([...merged.children].map((m) => m.material))) markSharedCocoraResource(mat);
   const form = SLOT_FORM[slot] || { size: 0.6, grip: 0.4 };
   const muzzleAbs = new THREE.Vector3(muzzle.userData.absX, muzzle.y, muzzle.z);
-  return normalize(merged, { yaw, size: form.size, grip: form.grip }, muzzleAbs);
+  return normalize(merged, { yaw, size: variant.size || form.size, grip: form.grip }, muzzleAbs);
 }
 
 function meleeTemplate(ref) {
@@ -184,7 +192,7 @@ function getTemplate(slot, variant) {
   if (_templates.has(key)) return _templates.get(key);
   let tpl = null;
   try {
-    if (variant.source === 'v2') tpl = v2Template(slot, variant.ref);
+    if (variant.source === 'v2') tpl = v2Template(slot, variant);
     else if (variant.source === 'melee') tpl = meleeTemplate(variant.ref);
   } catch (err) {
     console.warn(`[armas] no se pudo construir ${variant.id}:`, err?.message || err);
@@ -213,11 +221,17 @@ function flashResources() {
 function finishWeapon(model, slot, tipPos) {
   const tip = model.userData.muzzleTip || new THREE.Object3D();
   if (!model.userData.muzzleTip) {
-    tip.position.copy(tipPos);
+    if (tipPos) tip.position.copy(tipPos);
+    else {
+      // Modelos sin boca de cañón (granada, mina, mortero): el frente de su caja
+      model.updateMatrixWorld(true);
+      _box.setFromObject(model);
+      if (!_box.isEmpty()) tip.position.set((_box.min.x + _box.max.x) * 0.5, (_box.min.y + _box.max.y) * 0.5, _box.max.z);
+    }
     model.add(tip);
     model.userData.muzzleTip = tip;
   }
-  if (slot !== 'fists') {
+  if (slot !== 'fists' && slot !== 'throwable') {
     const fm = flashResources();
     const flash = new THREE.Group();
     flash.add(new THREE.Mesh(fm.outerGeo, fm.outerMat), new THREE.Mesh(fm.coreGeo, fm.coreMat));
@@ -236,7 +250,7 @@ function finishWeapon(model, slot, tipPos) {
 
 /**
  * Crea el arma de una ranura con la apariencia elegida (o la de por defecto si no existe o no cargó).
- * @param {string} slot fists | pistol | revolver | shotgun | smg | assault_rifle | rifle | sniper
+ * @param {string} slot fists | pistol | … | sniper | lmg_m60 | hmg_m2 | rocket_launcher | mortar_60mm | tatuco | throwable
  * @param {string} [variantId]
  * @returns {THREE.Object3D}
  */
@@ -290,7 +304,7 @@ export function createArsenalPreviewMesh(variant) {
   return tpl ? tpl.root.clone(true) : null;
 }
 
-/** Crea las 8 armas de un avatar según su elección. */
+/** Crea todas las armas de un avatar (una por ranura) según su elección. */
 export function createWeaponSet(skins = DEFAULT_WEAPON_SKINS) {
   return Object.fromEntries(WEAPON_VARIANT_SLOTS.map((slot) => [slot, createWeaponVariantMesh(slot, skins?.[slot])]));
 }

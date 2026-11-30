@@ -70,6 +70,10 @@ export function computeStereoPan(
   return Math.max(-maxPanAbs, Math.min(maxPanAbs, pan));
 }
 
+// Armas pesadas: ametralladoras con la grabación más parecida; lanzadores con sonido sintetizado propio
+const SHOT_SAMPLE_ALIAS = { lmg_m60: 'assault_rifle', hmg_m2: 'sniper' };
+const LAUNCHER_IDS = new Set(['rocket_launcher', 'mortar_60mm', 'tatuco']);
+
 export class SoundEngine {
   constructor(config = DEFAULT_AUDIO_CFG) {
     this.cfg = { ...DEFAULT_AUDIO_CFG, ...config };
@@ -491,6 +495,10 @@ export class SoundEngine {
     const spatialPos = distance > 0.25 ? sourcePos : null;
 
     if (this._playShotSample(weaponId, distance, spatialPos, maxHear)) return;
+    if (LAUNCHER_IDS.has(weaponId)) {
+      this._playLauncher(weaponId, distance, spatialPos);
+      return;
+    }
 
     if (weaponId === 'fists') {
       this.playFilteredNoise(0.11, 1450 * pitchJitter, 620, 0.28 * atten, {
@@ -868,7 +876,9 @@ export class SoundEngine {
     if (weaponId === 'fists') {
       return this.playSample('melee_swing', { volume: 0.5, distance, maxHear: 40, sourcePos, jitter: 0.1 });
     }
-    const near = `shot_${weaponId}`;
+    // Armas pesadas sin grabación propia: la toma más parecida (los lanzadores suenan con un golpe sintetizado)
+    if (LAUNCHER_IDS.has(weaponId)) return false;
+    const near = `shot_${SHOT_SAMPLE_ALIAS[weaponId] || weaponId}`;
     const far = `${near}_far`;
     const useFar = distance > 45 && this.hasSample(far);
     const ok = this.playSample(useFar ? far : near, {
@@ -884,6 +894,38 @@ export class SoundEngine {
       this._playPunchOsc('sine', 120, 38, 0.16, body);
     }
     return ok;
+  }
+
+  /** Disparo de lanzacohetes o mortero: golpe grave y soplido de gases. */
+  _playLauncher(weaponId, distance, sourcePos) {
+    const atten = Math.max(0.05, 1 - distance / 300);
+    const mortar = weaponId !== 'rocket_launcher';
+    this._playPunchOsc('sine', mortar ? 70 : 95, 30, mortar ? 0.45 : 0.3, 0.75 * atten, { distance, sourcePos });
+    this.playFilteredNoise(mortar ? 0.35 : 0.8, mortar ? 900 : 2400, 180, 0.55 * atten, { distance, sourcePos });
+  }
+
+  /** Granada de humo: estallido sordo y siseo largo del humo. */
+  playSmokeGrenade(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted) return;
+    const pos = distance > 0.25 ? sourcePos : null;
+    const atten = Math.max(0.05, 1 - distance / 160);
+    this._playPunchOsc('sine', 120, 60, 0.12, 0.35 * atten, { distance, sourcePos: pos });
+    this.playFilteredNoise(3.2, 5200, 2600, 0.22 * atten, { distance, sourcePos: pos });
+  }
+
+  /** Molotov: vidrio que se rompe y llamarada. */
+  playMolotov(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted) return;
+    this.playGlassBreak(distance, sourcePos);
+    const pos = distance > 0.25 ? sourcePos : null;
+    const atten = Math.max(0.05, 1 - distance / 180);
+    this.playFilteredNoise(1.6, 700, 260, 0.5 * atten, { distance, sourcePos: pos });
+  }
+
+  /** Aturdido: pitido agudo en los oídos que se apaga. */
+  playStunRing(ms = 3000) {
+    if (!this.ctx || this.muted) return;
+    this._playPunchOsc('sine', 3400, 3150, Math.max(0.8, ms / 1000), 0.12);
   }
 
   playVault() {

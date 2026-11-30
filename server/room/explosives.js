@@ -1,0 +1,420 @@
+// server/room/explosives.js
+// Explosivos y armas de proyectil (autoritativo en el servidor):
+//   - Lanzables (granadas, bombas, molotov, minas): salen con la dirección de la mira, caen con gravedad, rebotan y
+//     detonan por espoleta (o al impactar, el molotov). La mina se planta y explota cuando alguien pasa por encima.
+//   - Proyectiles de armas pesadas: el cohete vuela casi recto y explota al impactar; mortero y tatuco hacen una
+//     parábola alta hacia el punto que se apunta.
+//   - Efectos: onda expansiva con daño decreciente y línea de visión (frag), aturdimiento (stun), nube que tapa la
+//     visión de los bots (smoke) y fuego en el suelo que quema por segundo (fire).
+// Los clientes reciben los proyectiles en vuelo en cada world_tick y los efectos como eventos (EXPLOSION,
+// AREA_EFFECT, STUNNED). Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
+
+import {
+  EXPLOSIVES,
+  EXPLOSIVE_GRAVITY,
+  THROWABLE_WEAPON_ID,
+  HEAVY_WEAPON_IDS,
+  FIREARM_SLOTS,
+  PLAYER_STATE,
+  raycastVoxels,
+  hasLineOfSight
+} from '../../shared/mapData.js';
+import { S2C, quantize } from '../../shared/protocol.js';
+import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
+
+const MAX_PROJECTILE_LIFE_MS = 20_000;
+const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
+const OWNER_GRACE_MS = 250; // un cohete no choca con quien lo dispara al salir
+const THROWABLE_TYPES = WEAPON_VARIANTS[THROWABLE_WEAPON_ID].map((v) => v.id);
+
+const _dir = { x: 0, y: 0, z: 0 };
+
+/** Velocidad inicial para llegar de `from` a `to` con un ángulo de lanzamiento fijo (tiro parabólico). */
+export function solveLobVelocity(from, to, angleDeg, gravity = EXPLOSIVE_GRAVITY) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.5) return { x: 0, y: Math.sqrt(2 * gravity * 3), z: 0 };
+  const h = to.y - from.y;
+  let theta = (angleDeg * Math.PI) / 180;
+  // Si el objetivo está muy alto para ese ángulo, se sube el ángulo hasta que haya solución
+  for (let i = 0; i < 6; i++) {
+    const denom = 2 * Math.cos(theta) ** 2 * (d * Math.tan(theta) - h);
+    if (denom > 0.01) {
+      const v = Math.sqrt((gravity * d * d) / denom);
+      const vh = v * Math.cos(theta);
+      return { x: (dx / d) * vh, y: v * Math.sin(theta), z: (dz / d) * vh };
+    }
+    theta = Math.min(1.45, theta + 0.08);
+  }
+  return { x: (dx / d) * 8, y: 18, z: (dz / d) * 8 };
+}
+
+export const explosivesMethods = {
+  resetExplosives() {
+    this.projectiles = new Map();
+    this.areaEffects = [];
+    this.nextProjectileId = 1;
+    this.nextAreaId = 1;
+  },
+
+  spawnProjectile(type, owner, x, y, z, vx, vy, vz, now, gravity = EXPLOSIVE_GRAVITY) {
+    if (!this.projectiles) this.resetExplosives();
+    const cfg = EXPLOSIVES[type];
+    const id = this.nextProjectileId++;
+    const pr = {
+      id,
+      type,
+      kind: cfg.kind,
+      owner: owner ? owner.id : null,
+      x, y, z, vx, vy, vz,
+      gravity,
+      born: now,
+      fuseAt: cfg.fuseMs ? now + cfg.fuseMs : Infinity,
+      impact: Boolean(cfg.impact),
+      bounce: Boolean(cfg.bounce),
+      resting: false,
+      mine: false,
+      armedAt: Infinity
+    };
+    this.projectiles.set(id, pr);
+    return pr;
+  },
+
+  /**
+   * Lanza el explosivo que el jugador tiene seleccionado en la ranura de lanzables.
+   * @param {object} p participante
+   * @param {{x:number,y:number,z:number}} origin ojos / boca
+   * @param {{x:number,y:number,z:number}} dir dirección de la mira (normalizada)
+   * @param {number} now
+   * @param {{x:number,y:number,z:number}|null} [target] punto objetivo (bots): tiro parabólico exacto
+   */
+  throwExplosive(p, origin, dir, now, target = null) {
+    const type = p.weaponSkins?.[THROWABLE_WEAPON_ID];
+    const cfg = EXPLOSIVES[type];
+    const count = p.throwables?.[type] || 0;
+    if (!cfg || count <= 0) return false;
+    p.throwables = { ...p.throwables, [type]: count - 1 };
+
+    let v;
+    if (target) {
+      v = solveLobVelocity(origin, target, 32);
+      const speed = Math.hypot(v.x, v.y, v.z);
+      if (speed > cfg.throwSpeed * 1.25) {
+        const k = (cfg.throwSpeed * 1.25) / speed;
+        v = { x: v.x * k, y: v.y * k, z: v.z * k };
+      }
+    } else {
+      // Un poco de elevación sobre la mira: el arco natural de un lanzamiento
+      const len = Math.hypot(dir.x, dir.y + 0.16, dir.z) || 1;
+      v = { x: (dir.x / len) * cfg.throwSpeed, y: ((dir.y + 0.16) / len) * cfg.throwSpeed, z: (dir.z / len) * cfg.throwSpeed };
+    }
+    const sx = origin.x + dir.x * 0.45;
+    const sy = origin.y + dir.y * 0.45 - 0.1;
+    const sz = origin.z + dir.z * 0.45;
+    this.spawnProjectile(type, p, sx, sy, sz, v.x + (p.vx || 0) * 0.5, v.y, v.z + (p.vz || 0) * 0.5, now);
+
+    if (p.throwables[type] <= 0) this.selectNextThrowable(p);
+    return true;
+  },
+
+  /** Si se acabó el tipo en mano, pasa al siguiente que quede; si no queda ninguno, guarda la ranura. */
+  selectNextThrowable(p) {
+    const next = THROWABLE_TYPES.find((t) => (p.throwables?.[t] || 0) > 0);
+    if (next) {
+      p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: next };
+      return;
+    }
+    if (p.weapons[THROWABLE_WEAPON_ID]) p.weapons[THROWABLE_WEAPON_ID].unlocked = false;
+    if (p.equipped === THROWABLE_WEAPON_ID) {
+      const best = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS].reverse().find((w) => p.weapons[w]?.unlocked);
+      p.equipped = best || 'fists';
+    }
+  },
+
+  /** El jugador elige otro tipo de lanzable (tecla 9 repetida). */
+  handleSelectThrowable(socketId, type) {
+    const p = this.players.get(socketId);
+    if (!p || !p.alive) return;
+    if (!THROWABLE_TYPES.includes(type) || (p.throwables?.[type] || 0) <= 0) return;
+    p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: type };
+  },
+
+  /** Dispara el proyectil de un arma pesada (cohete, mortero, tatuco). */
+  launchHeavyProjectile(p, origin, dir, wSpec, now, target = null) {
+    const type = wSpec.projectile;
+    const cfg = EXPLOSIVES[type];
+    if (!cfg) return;
+    const sx = origin.x + dir.x * 0.9;
+    const sy = origin.y + dir.y * 0.9;
+    const sz = origin.z + dir.z * 0.9;
+    if (cfg.lob) {
+      let aim = target;
+      if (!aim) {
+        const hit = raycastVoxels(this.map, origin, dir, wSpec.range);
+        aim = hit.hit ? hit.point : { x: origin.x + dir.x * wSpec.range, y: origin.y + dir.y * wSpec.range, z: origin.z + dir.z * wSpec.range };
+      }
+      const spread = cfg.inaccuracy || 0;
+      const dist = Math.hypot(aim.x - sx, aim.z - sz);
+      const tgt = {
+        x: aim.x + (Math.random() - 0.5) * 2 * spread * dist,
+        y: aim.y,
+        z: aim.z + (Math.random() - 0.5) * 2 * spread * dist
+      };
+      const v = solveLobVelocity({ x: sx, y: sy, z: sz }, tgt, cfg.launchAngleDeg);
+      this.spawnProjectile(type, p, sx, sy, sz, v.x, v.y, v.z, now);
+    } else {
+      const s = cfg.speed || 50;
+      this.spawnProjectile(type, p, sx, sy, sz, dir.x * s, dir.y * s, dir.z * s, now, cfg.gravity ?? EXPLOSIVE_GRAVITY);
+    }
+  },
+
+  updateExplosives(dt, now) {
+    if (!this.projectiles) this.resetExplosives();
+    for (const pr of [...this.projectiles.values()]) {
+      if (!this.projectiles.has(pr.id)) continue; // ya detonó por otra explosión
+      if (now - pr.born > MAX_PROJECTILE_LIFE_MS && !pr.mine) {
+        this.projectiles.delete(pr.id);
+        continue;
+      }
+      if (pr.mine) {
+        if (now >= pr.armedAt && this.mineTriggered(pr)) this.detonate(pr, now);
+        continue;
+      }
+      if (!pr.resting) this.stepProjectile(pr, dt, now);
+      if (this.projectiles.has(pr.id) && now >= pr.fuseAt) this.detonate(pr, now);
+    }
+    this.updateAreaEffects(dt, now);
+  },
+
+  stepProjectile(pr, dt, now) {
+    pr.vy -= pr.gravity * dt;
+    const mx = pr.vx * dt;
+    const my = pr.vy * dt;
+    const mz = pr.vz * dt;
+    const len = Math.hypot(mx, my, mz);
+    if (len < 1e-5) return;
+    _dir.x = mx / len;
+    _dir.y = my / len;
+    _dir.z = mz / len;
+    const from = { x: pr.x, y: pr.y, z: pr.z };
+
+    // Impacto directo contra un jugador (cohetes, morteros, molotov)
+    if (pr.impact) {
+      for (const t of this.players.values()) {
+        if (!t.alive || t.spectating || t.state === PLAYER_STATE.PLANE) continue;
+        if (t.id === pr.owner && now - pr.born < OWNER_GRACE_MS) continue;
+        const hit = this.intersectRayPlayer(from, _dir, t, len);
+        if (hit) {
+          pr.x = hit.point.x;
+          pr.y = hit.point.y;
+          pr.z = hit.point.z;
+          this.detonate(pr, now);
+          return;
+        }
+      }
+    }
+
+    const hit = raycastVoxels(this.map, from, _dir, len);
+    let onGround;
+    let floor;
+    if (!hit.hit || hit.dist > len) {
+      // Sin construcciones en el camino: el terreno (o un piso) también detiene el proyectil
+      const nx = pr.x + mx;
+      const ny = pr.y + my;
+      const nz = pr.z + mz;
+      const ground = this.map.getFloorBelowY(nx, Math.max(pr.y, ny) + 0.3, nz);
+      if (ny > ground) {
+        pr.x = nx;
+        pr.y = ny;
+        pr.z = nz;
+        if (pr.y < -40) this.projectiles.delete(pr.id);
+        return;
+      }
+      pr.x = nx;
+      pr.y = ground + 0.02;
+      pr.z = nz;
+      floor = ground;
+      onGround = true;
+    } else {
+      pr.x = hit.point.x - _dir.x * 0.05;
+      pr.y = hit.point.y - _dir.y * 0.05;
+      pr.z = hit.point.z - _dir.z * 0.05;
+      floor = this.map.getFloorBelowY(pr.x, pr.y + 0.3, pr.z);
+      onGround = Math.abs(floor - hit.point.y) < 0.4 || _dir.y < -0.6;
+    }
+    if (pr.impact) {
+      this.detonate(pr, now);
+      return;
+    }
+    if (pr.kind === 'mine' || !pr.bounce) {
+      // Mina y carga satchel: se quedan donde caen
+      pr.resting = true;
+      pr.y = (onGround ? floor : pr.y) + 0.04;
+      pr.vx = pr.vy = pr.vz = 0;
+      if (pr.kind === 'mine') {
+        pr.mine = true;
+        pr.armedAt = now + (EXPLOSIVES[pr.type].armMs || 1500);
+      }
+      return;
+    }
+    if (onGround) {
+      pr.vy = Math.abs(pr.vy) * 0.22;
+      pr.vx *= 0.32; // la tierra y el pasto frenan mucho: no rueda ladera abajo
+      pr.vz *= 0.32;
+      if (Math.hypot(pr.vx, pr.vy, pr.vz) < REST_SPEED) {
+        pr.resting = true;
+        pr.y = floor + 0.05;
+        pr.vx = pr.vy = pr.vz = 0;
+      }
+    } else {
+      // Pared: rebota hacia atrás perdiendo energía
+      pr.vx = -pr.vx * 0.35;
+      pr.vz = -pr.vz * 0.35;
+    }
+  },
+
+  mineTriggered(pr) {
+    const r = EXPLOSIVES[pr.type].triggerRadius || 1.6;
+    for (const t of this.players.values()) {
+      if (!t.alive || t.spectating || t.state !== PLAYER_STATE.GROUND || t.id === pr.owner) continue;
+      if (Math.hypot(t.x - pr.x, t.z - pr.z) <= r && Math.abs(t.y - pr.y) < 1.5) return true;
+    }
+    return false;
+  },
+
+  detonate(pr, now) {
+    if (!this.projectiles.delete(pr.id)) return;
+    const cfg = EXPLOSIVES[pr.type];
+    const owner = pr.owner ? this.players.get(pr.owner) || null : null;
+    const x = pr.x;
+    const y = pr.y;
+    const z = pr.z;
+    this.io.emit(S2C.EXPLOSION, {
+      id: pr.id,
+      type: pr.type,
+      kind: cfg.kind,
+      x: quantize(x, 2),
+      y: quantize(y, 2),
+      z: quantize(z, 2),
+      r: cfg.radius
+    });
+    if (cfg.kind === 'frag' || cfg.kind === 'mine') this.applyBlast(x, y, z, cfg, owner, now);
+    else if (cfg.kind === 'stun') this.applyStun(x, y, z, cfg, now);
+    else if (cfg.kind === 'smoke') this.addAreaEffect('smoke', x, y, z, cfg.radius, cfg.durationMs, now, null);
+    else if (cfg.kind === 'fire') this.addAreaEffect('fire', x, y, z, cfg.radius, cfg.durationMs, now, owner, cfg.dps);
+  },
+
+  /** Onda expansiva: daño decreciente con la distancia y solo si hay línea de visión desde el centro. */
+  applyBlast(x, y, z, cfg, owner, now) {
+    const center = { x, y: y + 0.35, z };
+    const r = cfg.radius;
+    for (const t of this.players.values()) {
+      if (!t.alive || t.spectating || t.state === PLAYER_STATE.PLANE) continue;
+      const chest = { x: t.x, y: t.y + 1.0, z: t.z };
+      const d = Math.hypot(chest.x - center.x, chest.y - center.y, chest.z - center.z);
+      if (d > r) continue;
+      if (!hasLineOfSight(this.map, center, chest, 0.15)) continue;
+      const dmg = Math.max(1, Math.round(cfg.damage * (1 - 0.8 * (d / r))));
+      this.damagePlayer(t, dmg, owner && owner.id !== t.id ? owner : null, 'explosion', false, chest);
+    }
+    for (const a of this.wildlife.values()) {
+      if (!a.alive) continue;
+      const d = Math.hypot(a.x - x, a.y + 0.6 - center.y, a.z - z);
+      if (d > r) continue;
+      this.damageWildlife(a, Math.max(1, Math.round(cfg.damage * (1 - 0.8 * (d / r)))), owner, { x: a.x, y: a.y + 0.6, z: a.z });
+    }
+    for (const door of this.map.doors || []) {
+      if (door.destroyed) continue;
+      const d = Math.hypot(door.x - x, door.y + 1 - y, door.z - z);
+      if (d <= r) this.damageDoor(door, Math.round(cfg.damage * (1 - 0.6 * (d / r))));
+    }
+    for (const win of this.map.windows || []) {
+      if (win.broken) continue;
+      if (Math.hypot(win.x - x, win.y + win.height * 0.5 - y, win.z - z) <= r * 1.3) this.shatterWindow(win);
+    }
+    // Reacción en cadena: otros explosivos dentro del radio detonan también
+    for (const other of [...this.projectiles.values()]) {
+      if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);
+    }
+  },
+
+  applyStun(x, y, z, cfg, now) {
+    const center = { x, y: y + 0.35, z };
+    for (const t of this.players.values()) {
+      if (!t.alive || t.spectating || t.state === PLAYER_STATE.PLANE) continue;
+      const eye = { x: t.x, y: t.y + 1.6, z: t.z };
+      const d = Math.hypot(eye.x - center.x, eye.y - center.y, eye.z - center.z);
+      if (d > cfg.radius || !hasLineOfSight(this.map, center, eye, 0.15)) continue;
+      const ms = Math.round(cfg.stunMs * (1 - 0.5 * (d / cfg.radius)));
+      t.stunnedUntil = now + ms;
+      if (!t.isBot) this.io.to(t.id).emit(S2C.STUNNED, { ms });
+    }
+  },
+
+  addAreaEffect(kind, x, y, z, r, durationMs, now, owner, dps = 0) {
+    const area = { id: this.nextAreaId++, kind, x, y, z, r, until: now + durationMs, owner: owner ? owner.id : null, dps };
+    this.areaEffects.push(area);
+    this.io.emit(S2C.AREA_EFFECT, {
+      id: area.id,
+      kind,
+      x: quantize(x, 2),
+      y: quantize(y, 2),
+      z: quantize(z, 2),
+      r,
+      durationMs
+    });
+  },
+
+  updateAreaEffects(dt, now) {
+    if (!this.areaEffects) return;
+    for (let i = this.areaEffects.length - 1; i >= 0; i--) {
+      const a = this.areaEffects[i];
+      if (now >= a.until) {
+        this.areaEffects.splice(i, 1);
+        continue;
+      }
+      if (a.kind !== 'fire') continue;
+      const owner = a.owner ? this.players.get(a.owner) || null : null;
+      for (const t of this.players.values()) {
+        if (!t.alive || t.spectating || t.state !== PLAYER_STATE.GROUND) continue;
+        if (Math.hypot(t.x - a.x, t.z - a.z) > a.r || t.y < a.y - 1.2 || t.y > a.y + 2.2) continue;
+        t.fireDamageAccum = (t.fireDamageAccum || 0) + a.dps * dt;
+        const n = Math.floor(t.fireDamageAccum);
+        if (n >= 1) {
+          t.fireDamageAccum -= n;
+          this.damagePlayer(t, n, owner && owner.id !== t.id ? owner : null, 'fire', false, null);
+        }
+      }
+    }
+  },
+
+  /** ¿El segmento a->b atraviesa alguna nube de humo? (tapa la visión de los bots) */
+  isLineBlockedBySmoke(a, b) {
+    if (!this.areaEffects || this.areaEffects.length === 0) return false;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const len2 = dx * dx + dy * dy + dz * dz || 1;
+    for (const s of this.areaEffects) {
+      if (s.kind !== 'smoke') continue;
+      const cy = s.y + 1.2; // la nube sube un poco sobre el punto de detonación
+      const t = Math.max(0, Math.min(1, ((s.x - a.x) * dx + (cy - a.y) * dy + (s.z - a.z) * dz) / len2));
+      const px = a.x + dx * t - s.x;
+      const py = a.y + dy * t - cy;
+      const pz = a.z + dz * t - s.z;
+      if (px * px + py * py + pz * pz <= s.r * s.r) return true;
+    }
+    return false;
+  },
+
+  /** Proyectiles en vuelo y minas para el world_tick: [id, tipo, x, y, z]. */
+  serializeProjectiles() {
+    if (!this.projectiles || this.projectiles.size === 0) return [];
+    const out = [];
+    for (const pr of this.projectiles.values()) {
+      out.push([pr.id, pr.type, quantize(pr.x, 2), quantize(pr.y, 2), quantize(pr.z, 2)]);
+    }
+    return out;
+  }
+};

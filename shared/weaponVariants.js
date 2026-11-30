@@ -11,7 +11,7 @@
 //   - cafetero: machete cafetero procedural del juego
 // @ts-check
 
-/** @typedef {{ id: string, label: string, source: 'v1' | 'v2' | 'glb' | 'melee' | 'cafetero', ref?: string }} WeaponVariant */
+/** @typedef {{ id: string, label: string, source: 'v1' | 'v2' | 'glb' | 'melee' | 'cafetero', ref?: string, size?: number }} WeaponVariant */
 
 /** @returns {WeaponVariant} */
 const melee = (ref, label) => ({ id: `melee:${ref}`, label, source: 'melee', ref });
@@ -73,12 +73,32 @@ export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly 
     { id: 'glb:sniper_338', label: 'Francotirador .338 (repo)', source: 'glb', ref: 'sniper_338' },
     { id: 'v2:francotirador-338', label: 'Francotirador .338 detallado (v2)', source: 'v2', ref: 'francotirador-338' },
     { id: 'v1', label: 'Francotirador clásico (v1)', source: 'v1' }
+  ]),
+  // Armas pesadas (tecla 8): un modelo cada una
+  lmg_m60: Object.freeze([{ id: 'glb:m60', label: 'Ametralladora M60 (época)', source: 'glb', ref: 'm60' }]),
+  hmg_m2: Object.freeze([{ id: 'glb:m2_50cal', label: 'Ametralladora M2 .50 (época)', source: 'glb', ref: 'm2_50cal' }]),
+  rocket_launcher: Object.freeze([{ id: 'v2:lanzacohetes', label: 'Lanzacohetes HEAT 66 mm (v2)', source: 'v2', ref: 'lanzacohetes', size: 0.95 }]),
+  mortar_60mm: Object.freeze([{ id: 'glb:mortar_60mm', label: 'Mortero 60 mm (época)', source: 'glb', ref: 'mortar_60mm' }]),
+  tatuco: Object.freeze([{ id: 'glb:tatuco', label: 'Tatuco (época)', source: 'glb', ref: 'tatuco' }]),
+  // Explosivos lanzables (tecla 9): el tipo en mano es la variante elegida; su comportamiento está en
+  // EXPLOSIVES (shared/config.js) con el mismo id
+  throwable: Object.freeze([
+    { id: 'v2:granada-fragmentacion', label: 'Granada de fragmentación M67 (v2)', source: 'v2', ref: 'granada-fragmentacion', size: 0.12 },
+    { id: 'glb:grenade', label: 'Granada (época)', source: 'glb', ref: 'grenade' },
+    { id: 'v2:granada-aturdidora', label: 'Granada aturdidora (v2)', source: 'v2', ref: 'granada-aturdidora', size: 0.14 },
+    { id: 'v2:granada-humo', label: 'Granada de humo M18 (v2)', source: 'v2', ref: 'granada-humo', size: 0.15 },
+    { id: 'v2:bomba-tubo', label: 'Bomba de tubo con temporizador (v2)', source: 'v2', ref: 'bomba-tubo', size: 0.28 },
+    { id: 'v2:bomba-mochila', label: 'Carga satchel (v2)', source: 'v2', ref: 'bomba-mochila', size: 0.36 },
+    { id: 'v2:casera-tuberia', label: 'Bomba casera de tubería (v2)', source: 'v2', ref: 'casera-tuberia', size: 0.26 },
+    { id: 'v2:casera-cinta', label: 'Carga improvisada con cinta (v2)', source: 'v2', ref: 'casera-cinta', size: 0.24 },
+    { id: 'v2:molotov', label: 'Cóctel molotov (v2)', source: 'v2', ref: 'molotov', size: 0.3 },
+    { id: 'glb:landmine', label: 'Mina antipersonal (época)', source: 'glb', ref: 'landmine' }
   ])
 }));
 
 /**
- * Arsenal sin mecánica de juego todavía (explosivos y armas pesadas): se puede ver en el selector del lobby, pero
- * no se recoge ni se dispara en partida.
+ * Explosivos y armas pesadas en una sola lista, para la pestaña «Arsenal» del lobby. Ya se recogen en el mapa y se
+ * usan en partida (ranuras de armas pesadas y de lanzables); aquí solo se listan para verlos de cerca.
  * @type {readonly WeaponVariant[]}
  */
 export const ARSENAL_PREVIEW_ONLY = Object.freeze(/** @type {WeaponVariant[]} */ ([

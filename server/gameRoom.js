@@ -48,6 +48,7 @@ import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
+import { explosivesMethods } from './room/explosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -110,6 +111,8 @@ export class GameRoom {
       hp: 100,
       maxHp: 100,
       breath: SWIM_CONFIG.maxBreath, // aliento para nadar; a 0 empieza a ahogarse
+      throwables: {}, // explosivos lanzables que lleva: { idDeVariante: cantidad }
+      stunnedUntil: 0,
       isSwimming: false,
       drownDamageAccum: 0,
       kills: 0,
@@ -268,7 +271,12 @@ export class GameRoom {
       if (p.reloadingUntil > 0 && now >= p.reloadingUntil) {
         const wSpec = WEAPONS[p.reloadWeapon];
         const wState = p.weapons[p.reloadWeapon];
-        if (wSpec && wState && p.reserveAmmo > 0) {
+        if (wSpec && wState && wSpec.ownReserve) {
+          // Lanzacohetes y morteros: su munición propia, no la reserva común
+          const take = Math.min(wSpec.magSize - wState.mag, wState.reserve || 0);
+          wState.mag += take;
+          wState.reserve -= take;
+        } else if (wSpec && wState && p.reserveAmmo > 0) {
           const needed = wSpec.magSize - wState.mag;
           const take = Math.min(needed, p.reserveAmmo);
           wState.mag += take;
@@ -289,7 +297,7 @@ export class GameRoom {
         for (const item of this.loot.values()) {
           const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
           // Auto-recolección de munición y consumibles al pasar cerca (y armas para Bots o si el jugador solo lleva machete)
-          const shouldAuto = Boolean(spec.autoPickup) || p.isBot || p.equipped === 'fists';
+          const shouldAuto = Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee');
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
             this.applyLootToPlayer(p, item);
           }
@@ -318,6 +326,7 @@ export class GameRoom {
 
     this.updateWildlife(TICK_DT, now);
     this.updateStorm(TICK_DT);
+    this.updateExplosives(TICK_DT, now);
 
     this.recordPositionHistory(now);
 
@@ -344,7 +353,8 @@ export class GameRoom {
         phaseIndex: Math.min(STORM_PHASES.length, this.storm.phaseIndex + 1),
         dps: this.storm.dps
       },
-      aliveCount: this.getAliveCount()
+      aliveCount: this.getAliveCount(),
+      projectiles: this.serializeProjectiles()
     }));
   }
 
@@ -389,6 +399,7 @@ export class GameRoom {
         isHealing: p.healingUntil > Date.now(),
         healingItem: p.healingUntil > Date.now() ? p.healingItem : null,
         weaponSkins: p.weaponSkins,
+        throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)
       };
@@ -408,5 +419,6 @@ Object.assign(
   wildlifeMethods,
   stormMethods,
   lagCompensationMethods,
-  swimmingMethods
+  swimmingMethods,
+  explosivesMethods
 );

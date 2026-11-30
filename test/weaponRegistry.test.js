@@ -25,6 +25,11 @@ const LEGACY_INVENTORY = {
   rifle: { unlocked: false, mag: 0 },
   sniper: { unlocked: false, mag: 0 }
 };
+// Pesadas y lanzables: munición propia en `reserve`
+for (const id of ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'mortar_60mm', 'tatuco', 'throwable']) {
+  LEGACY_INVENTORY[id] = { unlocked: false, mag: 0 };
+}
+for (const k of Object.keys(LEGACY_INVENTORY)) LEGACY_INVENTORY[k].reserve = 0;
 
 test('armas: el inventario inicial es idéntico (incluido el orden de claves) y siempre nuevo', () => {
   const a = createWeaponInventory();
@@ -52,7 +57,7 @@ test('armas: serialización de desbloqueadas ida y vuelta', () => {
   server.smg.unlocked = true;
   server.sniper.unlocked = true;
   const wire = serializeUnlockedWeapons(server);
-  assert.deepEqual(wire, { pistol: false, revolver: false, shotgun: false, smg: true, assault_rifle: false, rifle: false, sniper: true });
+  assert.deepEqual(wire, { pistol: false, revolver: false, shotgun: false, smg: true, assault_rifle: false, rifle: false, sniper: true, lmg_m60: false, hmg_m2: false, rocket_launcher: false, mortar_60mm: false, tatuco: false, throwable: false });
   const client = createWeaponInventory();
   applyUnlockedWeapons(client, wire);
   assert.deepEqual(client, server);

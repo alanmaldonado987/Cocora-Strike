@@ -5,11 +5,12 @@
 
 import * as THREE from 'three';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
-import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
+import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh } from './weaponVariants.js';
 import {
   WEAPONS,
   WEAPON_SLOTS,
+  HEAVY_WEAPON_IDS,
   WEAPON_FEEL_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
@@ -160,6 +161,30 @@ export const weaponMethods = {
     this.trySwitchWeapon(next);
   },
 
+  /** Tecla 8: pasa a la siguiente arma pesada que se tenga (ametralladoras, lanzacohetes, morteros). */
+  cycleHeavyWeapon() {
+    const owned = HEAVY_WEAPON_IDS.filter((w) => this.weapons[w]?.unlocked);
+    if (owned.length === 0) return;
+    const idx = owned.indexOf(this.equipped);
+    this.trySwitchWeapon(owned[(idx + 1) % owned.length]);
+  },
+
+  /** Tecla 9: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
+  selectOrCycleThrowable() {
+    const owned = WEAPON_VARIANTS.throwable.map((v) => v.id).filter((t) => (this.throwables?.[t] || 0) > 0);
+    if (owned.length === 0) return;
+    const current = this.weaponSkins?.throwable;
+    if (this.equipped === 'throwable' || !owned.includes(current)) {
+      const next = this.equipped === 'throwable' ? owned[(owned.indexOf(current) + 1) % owned.length] : owned[0];
+      if (next !== current) {
+        this.setWeaponSkins({ ...this.weaponSkins, throwable: next });
+        this.onSelectThrowableRequest?.(next);
+        this.audio?.playSelect?.();
+      }
+    }
+    this.trySwitchWeapon('throwable');
+  },
+
   trySwitchWeapon(weaponId) {
     if (!this.weapons[weaponId]?.unlocked || this.equipped === weaponId) return;
     this.equipped = weaponId;
@@ -175,7 +200,9 @@ export const weaponMethods = {
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     if (!wSpec || wSpec.magSize === 0 || this.reloading) return;
-    if (wState.mag >= wSpec.magSize || this.reserveAmmo <= 0) return;
+    // Lanzacohetes y morteros recargan de su propia munición
+    const reserve = wSpec.ownReserve ? wState.reserve || 0 : this.reserveAmmo;
+    if (wState.mag >= wSpec.magSize || reserve <= 0) return;
 
     this.reloading = true;
     this.fireCadenceState.burstActive = false;
@@ -227,7 +254,13 @@ export const weaponMethods = {
       this.cancelClientHeal(true);
     }
 
-    if (wSpec.magSize > 0) {
+    if (wSpec.throwable) {
+      // Explosivo lanzable: gasta uno del tipo en mano (el servidor lo confirma en el snapshot)
+      const type = this.weaponSkins?.throwable;
+      const left = this.throwables?.[type] || 0;
+      if (left <= 0) return false;
+      this.throwables = { ...this.throwables, [type]: left - 1 };
+    } else if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
         this.tryReload();
         return false;
@@ -258,7 +291,7 @@ export const weaponMethods = {
         this.camera.position.z
       );
       const camHit = raycastVoxels(mapData, _fireCamOrigin, _fireCamDir, wSpec.range + 20);
-      if (this.avatar && this.equipped !== 'fists') {
+      if (this.avatar && this.equipped !== 'fists' && this.equipped !== 'throwable') {
         this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fireShotOrigin);
       }
       _fireAimDir.set(
@@ -269,7 +302,8 @@ export const weaponMethods = {
     }
 
     if ((wSpec.pellets || 1) === 1) {
-      const spread = this.aimingZoom ? wSpec.spread * (this.equipped === 'sniper' ? 0.08 : 0.35) : wSpec.spread;
+      const baseSpread = wSpec.spread || 0;
+      const spread = this.aimingZoom ? baseSpread * (this.equipped === 'sniper' ? 0.08 : 0.35) : baseSpread;
       _fireAimDir.x += (Math.random() - 0.5) * spread;
       _fireAimDir.y += (Math.random() - 0.5) * spread;
       _fireAimDir.z += (Math.random() - 0.5) * spread;

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { isSharedCocoraResource } from './cocoraAssets.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
-import { generateCocoraMap, damp } from '/shared/mapData.js';
+import { generateCocoraMap, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { mixMethods } from '../core/mixin.js';
 import { ServerClock } from '../net/interpolation.js';
 import { aircraftMethods } from './aircraft.js';
@@ -170,7 +170,10 @@ export class VoxelWorld {
     }
     this.tracerLines.visible = false;
 
+    // Mundo de colisión Rapier del mapa (raycasts exactos); se libera el del mapa anterior
+    if (this.mapData) disposePhysicsWorld(this.mapData);
     this.mapData = generateCocoraMap(seed);
+    attachPhysicsWorld(this.mapData);
     this.groundCover.reset(this.mapData, seed);
     this.buildOrganicTerrainAndRiver(this.mapData);
     this.buildRealisticStructuresAndPOIs(this.mapData);

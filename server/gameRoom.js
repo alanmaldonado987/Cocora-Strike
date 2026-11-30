@@ -20,7 +20,8 @@ import {
   applyEntitySeparation,
   GAME_PHASE,
   MOVE_MODE,
-  PLAYER_STATE
+  PLAYER_STATE,
+  attachPhysicsWorld
 } from '../shared/mapData.js';
 import { createWeaponInventory, serializeUnlockedWeapons } from '../shared/weapons.js';
 import { TICK_RATE, TICK_DT } from './room/constants.js';
@@ -56,6 +57,7 @@ export class GameRoom {
     this.phase = GAME_PHASE.LOBBY;
     this.seed = DEFAULT_MAP_SEED;
     this.map = generateCocoraMap(this.seed);
+    attachPhysicsWorld(this.map);
 
     this.botDifficulty = 'easy';
     this.desiredBotCount = 6;

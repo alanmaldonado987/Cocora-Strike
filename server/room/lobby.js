@@ -12,7 +12,9 @@ import {
   createRNG,
   GAME_PHASE,
   MOVE_MODE,
-  PLAYER_STATE
+  PLAYER_STATE,
+  attachPhysicsWorld,
+  disposePhysicsWorld
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
 import { S2C, quantize } from '../../shared/protocol.js';
@@ -215,7 +217,9 @@ export const lobbyMethods = {
     this.matchStartTime = Date.now();
     this.stormDamageAccum = 0;
     this.seed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    disposePhysicsWorld(this.map);
     this.map = generateCocoraMap(this.seed);
+    attachPhysicsWorld(this.map);
     this.syncMapInteractiveIndex();
     const rng = createRNG(this.seed + 77);
 

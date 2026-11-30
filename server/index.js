@@ -6,11 +6,13 @@ import express from 'express';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import fs from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
 import { RateLimiter, sanitizers } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
+import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,12 +50,27 @@ const HOST = '0.0.0.0';
 // Servir Three.js y sus addons (GLTFLoader, OBJLoader, FontLoader, TextGeometry, BufferGeometryUtils) localmente desde node_modules
 app.use('/vendor/three', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'build')));
 app.use('/vendor/three-addons', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'examples', 'jsm')));
+// Motor de colisión Rapier (WASM embebido, build determinista): el mismo que usa el servidor
+app.use('/vendor/rapier', express.static(path.join(ROOT_DIR, 'node_modules', '@dimforge', 'rapier3d-deterministic-compat', 'dist')));
 // Servir estáticamente la carpeta de modelos externos "/Modelos 3D" (soportando espacio codificado %20 en HTTP)
 app.use(['/Modelos 3D', '/Modelos%203D'], express.static(path.join(ROOT_DIR, 'Modelos 3D')));
 // Servir módulo determinista compartido
 app.use('/shared', express.static(path.join(ROOT_DIR, 'shared')));
 // Servir frontend estático
 app.use(express.static(path.join(ROOT_DIR, 'client')));
+
+// Mundo de colisión Rapier con las mallas reales de las edificaciones GLB: se carga antes de generar el primer mapa.
+// PHYSICS=legacy desactiva Rapier y deja los raycasts analíticos anteriores.
+if (process.env.PHYSICS !== 'legacy') {
+  try {
+    await initPhysicsEngine({
+      loadAsset: (rel) => fs.readFile(path.join(ROOT_DIR, 'client', 'assets', 'models', rel))
+    });
+    console.log('[physics] Rapier listo (colisiones exactas con terreno y edificaciones)');
+  } catch (err) {
+    console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err?.message || err);
+  }
+}
 
 const room = new GameRoom(io);
 

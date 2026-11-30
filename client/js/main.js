@@ -10,7 +10,8 @@ import {
   SWIM_CONFIG,
   CLIENT_PERF_CONFIG,
   AUDIO_CONFIG,
-  PLAYER_STATE
+  PLAYER_STATE,
+  initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { SoundEngine } from './audio/audio.js';
@@ -51,7 +52,22 @@ const renderer = createRenderer(container, quality);
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
-await Promise.all([preloadExternalModelAssets(), preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources()]);
+// Rapier (colisión exacta): mismas mallas que el servidor. ?fisica=legacy usa los raycasts anteriores.
+const physicsReady = new URLSearchParams(window.location.search).get('fisica') === 'legacy'
+  ? Promise.resolve()
+  : initPhysicsEngine({
+    loadAsset: (rel) => fetch(`/assets/models/${rel}`).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.arrayBuffer();
+    })
+  }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
+await Promise.all([
+  preloadExternalModelAssets(),
+  preloadCocoraModels(),
+  preloadSoldierModel(),
+  preloadWeaponVariantSources(),
+  physicsReady
+]);
 const world = new VoxelWorld(scene);
 world.applyShadowQuality(quality.shadowMapSize);
 let currentMap = world.buildFromSeed(DEFAULT_MAP_SEED);

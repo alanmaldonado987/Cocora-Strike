@@ -31,7 +31,8 @@ import {
   makeMesh,
   zCylinder,
   tubeMesh,
-  buildFlightCrewFigure,
+  addPilotStation,
+  addGunnerStation,
   buildArmoredCockpitSeat,
   buildOleoWheelAssembly,
   TelescopicPiston,
@@ -380,6 +381,7 @@ export function buildCH47Transport(addLightAnchorFn = null) {
 
   const scaledAirframe = new THREE.Group();
   scaledAirframe.scale.setScalar(CH47_SCALE);
+  const crewStations = [];
   scaledAirframe.position.y = MODEL_OFFSET_Y;
   root.add(scaledAirframe);
 
@@ -543,9 +545,18 @@ export function buildCH47Transport(addLightAnchorFn = null) {
   for (const px of [-0.28, 0.28]) {
     const pSeat = buildArmoredCockpitSeat(M, 0.96);
     pSeat.position.set(px, 1.04, 2.26);
-    const pilot = buildFlightCrewFigure(M, true, 0.96);
-    pilot.position.set(px, 1.04, 2.26);
-    scaledAirframe.add(pSeat, pilot);
+    scaledAirframe.add(pSeat);
+    // Palanca colectiva a la izquierda de cada piloto (la cíclica es el tubo central de más abajo)
+    const collX = px + 0.09;
+    scaledAirframe.add(
+      tubeMesh([new THREE.Vector3(collX, 0.95, 2.16), new THREE.Vector3(collX, 1.06, 2.25), new THREE.Vector3(collX, 1.1, 2.31)], 0.01, M.cockpitSeatBlack)
+    );
+    crewStations.push(
+      addPilotStation(scaledAirframe, px, 1.04, 2.26, 0.96, CH47_SCALE, {
+        left: new THREE.Vector3(collX, 1.105, 2.31),
+        right: new THREE.Vector3(px, 1.19, 2.40)
+      })
+    );
 
     scaledAirframe.add(
       tubeMesh(
@@ -595,11 +606,9 @@ export function buildCH47Transport(addLightAnchorFn = null) {
   const starboardMinigun = buildWindowM134Station(-1, GUN_WIN.z, M);
   scaledAirframe.add(portMinigun.base, portMinigun.state.pan, starboardMinigun.base, starboardMinigun.state.pan);
 
-  for (const s of [-1, 1]) {
-    const crewGunner = buildFlightCrewFigure(M, false, 0.94);
-    crewGunner.position.set(s * 0.36, RAW_FLOOR_Y, GUN_WIN.z - 0.06);
-    crewGunner.rotation.y = s * (Math.PI / 2);
-    scaledAirframe.add(crewGunner);
+  // Artilleros: puestos para el soldado real (el juego los rellena; ver client/js/world/aircraftCrew.js)
+  for (const mg of [portMinigun.state, starboardMinigun.state]) {
+    crewStations.push(addGunnerStation(scaledAirframe, mg, CH47_SCALE, RAW_FLOOR_Y, -0.28, 0.1));
   }
 
   // Tren cuádruple de aterrizaje con amortiguadores oleoneumáticos y torreta FLIR ventral
@@ -899,6 +908,8 @@ export function buildCH47Transport(addLightAnchorFn = null) {
 
     /** Afustes articulados expuestos (pan/tilt/recoil/spinCluster) para depuración y pruebas. */
     turrets: minigunMounts,
+    /** Anclajes de tripulación (pilotos y artilleros) para el soldado jugable real. */
+    crewStations,
 
     getState() {
       return { throttle: state.throttle, rpm: state.rpm, rampOpen: state.rampOpen, rampTarget: state.rampTarget };

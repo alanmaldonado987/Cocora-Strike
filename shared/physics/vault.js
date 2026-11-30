@@ -4,6 +4,7 @@
 
 import { WORLD_HALF, PLAYER_RADIUS, PLAYER_CROUCH_HEIGHT } from '../config.js';
 import { resolveSlidingHorizontal } from './collision.js';
+import { CLIMBABLE_ERA_KEYS } from '../map/eraStructures.js';
 
 const VAULTABLE_TAGS = new Set([
   'fence',
@@ -21,6 +22,10 @@ const VAULTABLE_TAGS = new Set([
   'balcony_rail',
   'heli_low'
 ]);
+
+const VAULT_LAND_DISTS = [1.65, 2.05, 2.35];
+const CLIMB_LAND_DISTS = [0.95, 1.25, 1.65, 2.05, 2.35];
+const isVaultable = (c) => VAULTABLE_TAGS.has(c.tag) || (c.tag === 'era_structure' && CLIMBABLE_ERA_KEYS.has(c.meta?.key));
 
 /**
  * Busca un obstáculo saltable justo delante (W+Espacio) y devuelve el punto de aterrizaje seguro.
@@ -45,7 +50,7 @@ export function findVaultableObstacle(map, x, y, z, yaw) {
     const pz = z + fz * probeD;
     for (let i = 0; i < nearby.length; i++) {
       const c = nearby[i];
-      if (c.enabled === false || !VAULTABLE_TAGS.has(c.tag)) continue;
+      if (c.enabled === false || !isVaultable(c)) continue;
       const obsH = c.maxY - y;
       if (obsH < 0.42 || obsH > 1.38) continue;
 
@@ -78,7 +83,10 @@ export function findVaultableObstacle(map, x, y, z, yaw) {
   }
 
   let landing = null;
-  for (const landD of [1.65, 2.05, 2.35]) {
+  // Barriles y refugios: primero se intenta quedar ENCIMA (trepar); si no hay sitio, se pasa por encima como siempre
+  const climb = bestObstacle.tag === 'era_structure';
+  const landDists = climb ? CLIMB_LAND_DISTS : VAULT_LAND_DISTS;
+  for (const landD of landDists) {
     const lx = x + fx * landD;
     const lz = z + fz * landD;
     if (Math.abs(lx) > WORLD_HALF - 2.5 || Math.abs(lz) > WORLD_HALF - 2.5) continue;

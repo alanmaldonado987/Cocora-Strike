@@ -92,11 +92,16 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
   const warmBatch = [];
   const warmForcedVisible = [];
 
+  /** @returns {Promise<void>} se resuelve cuando los programas están compilados (en paralelo si se puede) */
   function warmUpGpu() {
+    const pending = [];
     for (const [s, cam] of [[scene, camera], [localPlayer.fpRig?.scene, localPlayer.fpRig?.camera]]) {
-      // WebGPURenderer solo compila en asíncrono (no bloquea; el precalentado por lotes cubre el resto)
-      if (s && cam) (renderer.compile ? renderer.compile(s, cam) : renderer.compileAsync(s, cam));
+      // compileAsync (WebGL: KHR_parallel_shader_compile) compila sin bloquear el hilo principal
+      if (s && cam) pending.push(renderer.compileAsync ? renderer.compileAsync(s, cam) : Promise.resolve(renderer.compile(s, cam)));
     }
+    // Respaldo: si algún driver no avisa que terminó, a los 8 s se dibuja igual (nunca pantalla en negro)
+    const timeout = new Promise((resolve) => setTimeout(resolve, 8000));
+    return Promise.race([Promise.all(pending), timeout]).then(() => {});
   }
 
   const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;

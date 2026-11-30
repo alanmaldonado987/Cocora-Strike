@@ -44,11 +44,23 @@ import { preloadCocoraModels } from './world/cocoraAssets.js';
 import { preloadSoldierModel } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
+// Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
+const urlParams = new URLSearchParams(window.location.search);
+const boot = (window.__boot = { marks: {} });
+const bootMark = (name) => { boot.marks[name] = Math.round(performance.now()); };
+bootMark('modulos');
+// ?shaderfrio: cambia el texto de todos los shaders para medir la compilación como en una primera visita
+// (el navegador guarda en disco los programas ya compilados)
+if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
+
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 const quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
+// Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
+if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
+bootMark('renderer');
 // Resolución interna reducida + reescalado con nitidez (solo WebGLRenderer). ?escala=1 dibuja a resolución nativa.
 const scaleOverride = readScaleOverride();
 const upscaler = renderer.isWebGLRenderer
@@ -74,9 +86,11 @@ await Promise.all([
   preloadWeaponVariantSources(),
   physicsReady
 ]);
+bootMark('recursos');
 const world = new VoxelWorld(scene);
 world.applyShadowQuality(quality.shadowMapSize);
 let currentMap = world.buildFromSeed(DEFAULT_MAP_SEED);
+bootMark('mundo');
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 
@@ -87,9 +101,16 @@ if (new URLSearchParams(window.location.search).has('debug')) {
   window.__cocoro = { THREE, renderer, scene, camera, world, localPlayer };
 }
 
-// Preparar la GPU con el mapa del lobby (los materiales y variantes de shader se reutilizan en la partida)
-gpuWarmUp.warmUpGpu();
-gpuWarmUp.queueMapWarmUp();
+// Preparar la GPU con el mapa del lobby (los materiales y variantes de shader se reutilizan en la partida).
+// Los shaders se compilan en paralelo (KHR_parallel_shader_compile) y la escena 3D no se dibuja hasta que
+// estén listos: dibujar con un programa a medio compilar congelaba la página varios segundos. El menú (HTML)
+// responde mientras tanto.
+let gpuReady = false;
+gpuWarmUp.warmUpGpu().then(() => {
+  gpuReady = true;
+  bootMark('shaders');
+  gpuWarmUp.queueMapWarmUp();
+});
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -122,6 +143,8 @@ const net = new NetworkManager(scene, {
 
   onLobbyJoined() {
     lobby.showWaitingRoom();
+    // Ya se conoce el id propio: reevaluar si este jugador es el anfitrión (por si el estado llegó antes)
+    lobby.refreshHostControls();
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
   },
@@ -189,7 +212,8 @@ const net = new NetworkManager(scene, {
     ui.hudScreen.classList.remove('hidden');
     ui.killfeed.innerHTML = '';
     requestRawPointerLock(renderer.domElement);
-    gpuWarmUp.warmUpGpu();
+    gpuReady = false;
+    gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
     gpuWarmUp.queueMapWarmUp();
   },
 
@@ -214,7 +238,8 @@ const net = new NetworkManager(scene, {
     ui.lobbyScreen.classList.add('hidden');
     ui.hudScreen.classList.remove('hidden');
     hud.showToast('Partida en curso: modo espectador hasta la siguiente ronda');
-    gpuWarmUp.warmUpGpu();
+    gpuReady = false;
+    gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
     gpuWarmUp.queueMapWarmUp();
   },
 
@@ -548,6 +573,8 @@ function renderFrame(dt, elapsed) {
   }
 
   world.updateRenderBudget(localPlayer, camera, dt);
+  if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
+  if (!boot.marks.primerFotograma) bootMark('primerFotograma');
   const warming = gpuWarmUp.isPending();
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
@@ -561,8 +588,25 @@ function renderFrame(dt, elapsed) {
   localPlayer.renderViewmodel(renderer);
 }
 
+// Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado): se dibuja a 12 fps.
+// Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
+const MENU_FRAME_SEC = 1 / 12;
+let menuAccum = 0;
+let menuDt = 0;
+const isMenuOpen = () => !ui.lobbyScreen.classList.contains('hidden') || !ui.gameoverScreen.classList.contains('hidden');
+
 const frameLoop = createFrameLoop((dt, elapsed) => {
   const now = performance.now();
+  if (isMenuOpen()) {
+    menuAccum += dt;
+    menuDt += dt;
+    if (menuAccum < MENU_FRAME_SEC) return;
+    menuAccum = 0;
+    renderFrame(Math.min(menuDt, 0.1), elapsed);
+    menuDt = 0;
+    lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
+    return;
+  }
   renderFrame(dt, elapsed);
   perfOverlay?.tick(now);
   // Resolución dinámica con el tiempo REAL del fotograma (el dt del bucle está acotado); ?resfija la desactiva

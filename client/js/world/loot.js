@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
 import { LOOT_TYPES } from '/shared/mapData.js';
 import { createDetailedWeaponMesh } from '../player/weapons.js';
-import { createCocoraModel, ERA_WEAPON_MODEL } from './cocoraAssets.js';
+import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
 import { createWeaponVariantMesh } from '../player/weaponVariants.js';
 import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
@@ -14,6 +14,29 @@ export const LOOT_VISIBLE_DISTANCE = 150; // metros
 
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
 const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box' };
+
+// Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
+const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'mortar_60mm', 'tatuco', 'throwable']);
+const BEAM_HEIGHT = 9;
+let _beamGeo = null;
+const _beamMats = new Map();
+function createLootBeam(color) {
+  if (!_beamGeo) {
+    _beamGeo = new THREE.CylinderGeometry(0.05, 0.16, BEAM_HEIGHT, 8, 1, true);
+    _beamGeo.translate(0, BEAM_HEIGHT / 2, 0);
+    markSharedCocoraResource(_beamGeo);
+  }
+  let mat = _beamMats.get(color);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    markSharedCocoraResource(mat);
+    _beamMats.set(color, mat);
+  }
+  const beam = new THREE.Mesh(_beamGeo, mat);
+  beam.renderOrder = 2;
+  beam.raycast = () => {}; // no interfiere con la detección de objetos
+  return beam;
+}
 
 /** Ranura de arma que representa un botín (las armas blancas se equipan en la ranura de puños). */
 const lootSlot = (type) => (type === 'melee' ? 'fists' : type);
@@ -151,6 +174,10 @@ export const lootMethods = {
       }
       slopeHolder.add(glowRing);
       root.add(slopeHolder);
+      if (SPECIAL_LOOT.has(item.type)) {
+        // Rojo para las armas pesadas, naranja para los explosivos
+        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : '#ef4444'));
+      }
 
       const realShape = new THREE.Group();
       realShape.rotation.y = ((item.x * 13.7 + item.z * 7.3) % 6.28);

@@ -16,14 +16,20 @@ import {
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 
+/** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
+const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, mortar_60mm: 3, tatuco: 3, throwable: 3 };
+
 /**
  * Todo el catálogo como botín: cada variante de cada ranura (armas blancas, armas de fuego, pesadas y lanzables).
- * Se garantiza que cada una aparezca al menos una vez en el mapa.
+ * Se garantiza que cada una aparezca al menos una vez en el mapa (las pesadas y los explosivos, varias veces).
  */
 export function catalogLootEntries() {
   const out = [];
   for (const [slot, list] of Object.entries(WEAPON_VARIANTS)) {
-    for (const v of list) out.push({ type: slot === 'fists' ? 'melee' : slot, variant: v.id });
+    const copies = CATALOG_COPIES[slot] || 1;
+    for (let c = 0; c < copies; c++) {
+      for (const v of list) out.push({ type: slot === 'fists' ? 'melee' : slot, variant: v.id });
+    }
   }
   return out;
 }
@@ -45,10 +51,10 @@ export const lootMethods = {
       if (r < 0.36) return 'smg';
       if (r < 0.44) return 'assault_rifle';
       if (r < 0.51) return 'rifle';
-      if (r < 0.56) return 'sniper';
+      if (r < 0.54) return 'sniper';
       if (r < 0.6) return pick(HEAVY_WEAPON_IDS);
-      if (r < 0.7) return THROWABLE_WEAPON_ID;
-      if (r < 0.73) return 'melee';
+      if (r < 0.72) return THROWABLE_WEAPON_ID;
+      if (r < 0.74) return 'melee';
       if (r < 0.84) return 'ammo';
       if (r < 0.92) return 'bandage';
       return 'medkit';

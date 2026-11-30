@@ -45,7 +45,13 @@ function findFlat(room) {
           if (Math.abs(room.map.getTerrainHeightAt(x + dx, z + dz) - h0) > 0.25) flat = false;
         }
       }
-      if (flat && Math.abs(room.map.getFloorBelowY(x + 4, h0 + 3, z) - h0) < 0.3) return { x, z };
+      if (!flat || Math.abs(room.map.getFloorBelowY(x + 4, h0 + 3, z) - h0) >= 0.3) continue;
+      // Sin construcciones, árboles ni rocas cerca: la granada debe volar y caer limpia
+      let clear = true;
+      for (let dz = -3; dz <= 3 && clear; dz += 1.5) {
+        if (room.map.colliders.querySegmentXZ(x - 3, z + dz, x + 9, z + dz).some((c) => c.enabled !== false)) clear = false;
+      }
+      if (clear) return { x, z };
     }
   }
   throw new Error('no hay claro plano');
@@ -64,7 +70,9 @@ test('arsenal: cada variante de cada ranura aparece al menos una vez como botín
   try {
     const entries = catalogLootEntries();
     const total = Object.values(WEAPON_VARIANTS).reduce((n, list) => n + list.length, 0);
-    assert.equal(entries.length, total);
+    // Cada variante al menos una vez (las pesadas y los explosivos, con varias copias)
+    assert.equal(new Set(entries.map((e) => `${e.type}|${e.variant}`)).size, total);
+    assert.ok(entries.filter((e) => e.type === 'throwable').length >= 3 * WEAPON_VARIANTS.throwable.length);
     const onMap = new Set(room.loot ? [...room.loot.values()].map((it) => `${it.type}|${it.variant}`) : []);
     for (const e of entries) {
       assert.ok(onMap.has(`${e.type}|${e.variant}`), `no aparece en el mapa: ${e.type} ${e.variant}`);

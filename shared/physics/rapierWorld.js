@@ -6,7 +6,8 @@
 //  - cajas y cilindros del mapa (muros, techos, puertas, ventanas, troncos...), con su objeto original asociado
 //  - edificaciones de época: la malla REAL del GLB que dibuja el cliente (antes, una caja maciza del tamaño del modelo)
 //
-// Fase 1 (esta): solo consultas. El movimiento del jugador sigue usando shared/physics/playerController.js.
+// Solo consultas: el movimiento usa las cajas del proxy de cada edificación (shared/physics/collisionProxy.js), que
+// están en el mapa desde su generación, así que servidor y cliente se mueven igual con o sin Rapier.
 // Si Rapier no se inicializó, attachPhysicsWorld no hace nada y raycast.js usa la implementación anterior.
 // @ts-check
 
@@ -152,31 +153,29 @@ export function attachPhysicsWorld(map) {
   original.set(terrainCol.handle, null);
   triangles += GRID_SIZE * GRID_SIZE * 2;
 
-  // Edificaciones de época: sus cajas se crean en el mismo orden que map.eraStructures
-  const eraBoxes = [];
+  // Edificaciones de época: malla real. Sus cajas de movimiento (meta.era) no se añaden a Rapier; un impacto
+  // devuelve un colisionador representativo con el mismo tag.
   const all = map.colliders.allColliders;
-  for (let i = 0; i < all.length; i++) if (all[i].tag === 'era_structure') eraBoxes.push(all[i]);
-  const replacedBoxes = new Set();
+  const meshedEras = new Set();
   const eras = map.eraStructures || [];
   for (let i = 0; i < eras.length; i++) {
     const e = eras[i];
     const mesh = eraMeshes.get(e.key);
-    const box = eraBoxes[i];
-    if (!mesh || !box) continue;
+    if (!mesh) continue;
     const half = e.rotY * 0.5;
     const desc = R.ColliderDesc.trimesh(mesh.positions, mesh.indices)
       .setTranslation(e.x, e.y, e.z)
       .setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
     const c = world.createCollider(desc);
-    original.set(c.handle, box);
-    replacedBoxes.add(box);
+    original.set(c.handle, { type: 'mesh', tag: 'era_structure', enabled: true, meta: { era: i, key: e.key } });
+    meshedEras.add(i);
     triangles += mesh.indices.length / 3;
   }
 
   // Cajas y cilindros
   for (let i = 0; i < all.length; i++) {
     const col = all[i];
-    if (replacedBoxes.has(col)) continue;
+    if (col.tag === 'era_structure' && meshedEras.has(col.meta?.era)) continue;
     let desc;
     if (col.type === 'box') {
       const hx = (col.maxX - col.minX) * 0.5;
@@ -210,7 +209,7 @@ export function attachPhysicsWorld(map) {
     stats: {
       colliders: original.size,
       triangles,
-      eraMeshes: replacedBoxes.size,
+      eraMeshes: meshedEras.size,
       buildMs: nowMs() - t0
     },
     /**

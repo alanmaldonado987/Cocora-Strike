@@ -9,8 +9,23 @@ import {
   SWIM_CONFIG,
   PLAYER_RADIUS,
   PLAYER_HEIGHT,
-  PLAYER_STATE
+  PLAYER_STATE,
+  MOVEMENT_CONFIG
 } from '../config.js';
+
+/**
+ * Altura (sobre los pies) hasta la que una caja transitable deja de bloquear en horizontal.
+ * Las cajas grandes de siempre usan 0.85 m (margen para aterrizar en un techo al saltar); las del proxy de las
+ * edificaciones solo hasta el escalón que el controlador sube solo: con 0.85 el jugador se metía en repisas y
+ * escalones del modelo de entre 0.45 y 0.85 m sin subirse a ellos.
+ */
+const WALKABLE_SKIP_HEIGHT = 0.85;
+const ERA_PROXY_SKIP_HEIGHT = MOVEMENT_CONFIG.maxStepHeight;
+/**
+ * Margen de consulta para las cajas finas (proxy) en resolveSlidingHorizontal: lo que el punto puede desplazarse en
+ * las 3 iteraciones de empuje. El margen general de 2.2 m metía cientos de cajas del proxy en cada paso.
+ */
+const FINE_SLIDE_MARGIN = 1.2;
 
 /**
  * Profundidad del río en (x, z): distancia de la superficie al lecho (0 fuera del agua).
@@ -72,14 +87,14 @@ export function resolveSlidingHorizontal(map, x, y, z, radius = PLAYER_RADIUS, h
   const yBottom = y + 0.38;
   const yTop = y + height - 0.04;
 
-  const nearby = map.colliders.queryNear(rx, rz, radius + 2.2);
+  const nearby = map.colliders.queryNear(rx, rz, radius + 2.2, undefined, radius + FINE_SLIDE_MARGIN);
 
   for (let iter = 0; iter < 3; iter++) {
     for (let i = 0; i < nearby.length; i++) {
       const c = nearby[i];
       if (c.enabled === false) continue;
       if (yTop <= c.minY || yBottom >= c.maxY) continue;
-      if (c.walkableTop && c.maxY <= y + 0.85) continue;
+      if (c.walkableTop && c.maxY <= y + (c.tag === 'era_structure' ? ERA_PROXY_SKIP_HEIGHT : WALKABLE_SKIP_HEIGHT)) continue;
 
       if (c.type === 'cylinder') {
         const dx = rx - c.x;

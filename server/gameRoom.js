@@ -56,6 +56,9 @@ export class GameRoom {
     this.io = io;
     this.phase = GAME_PHASE.LOBBY;
     this.seed = DEFAULT_MAP_SEED;
+    // Semilla de la PRÓXIMA partida: se anuncia en la sala para que el cliente arme ese mapa mientras espera
+    // (al iniciar ya no tiene que reconstruirlo: eran 2-4 s con la página congelada)
+    this.pickNextSeed();
     this.map = generateCocoraMap(this.seed);
     attachPhysicsWorld(this.map);
 

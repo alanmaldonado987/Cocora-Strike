@@ -174,6 +174,11 @@ export const lobbyMethods = {
     p.weaponSkins = skins;
   },
 
+  /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
+  pickNextSeed() {
+    this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+  },
+
   broadcastLobbyState() {
     const list = Array.from(this.players.values()).map((p) => ({
       id: p.id,
@@ -190,6 +195,7 @@ export const lobbyMethods = {
       botDifficulty: this.botDifficulty,
       aircraftType: this.aircraftPreference || 'auto',
       hostId: this.hostId,
+      nextSeed: this.nextSeed,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     });
   },
@@ -226,7 +232,7 @@ export const lobbyMethods = {
     this.lobbyCountdown = null;
     this.matchStartTime = Date.now();
     this.stormDamageAccum = 0;
-    this.seed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
     disposePhysicsWorld(this.map);
     this.map = generateCocoraMap(this.seed);
     attachPhysicsWorld(this.map);
@@ -342,6 +348,7 @@ export const lobbyMethods = {
   resetToLobby(removeBots = false) {
     this.phase = GAME_PHASE.LOBBY;
     this.practice = false;
+    this.pickNextSeed();
     this.plane = null;
     this.loot.clear();
     this.wildlife.clear();

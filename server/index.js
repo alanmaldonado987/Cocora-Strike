@@ -75,6 +75,11 @@ if (process.env.PHYSICS !== 'legacy') {
 
 const room = new GameRoom(io);
 
+// Semilla del mapa de la próxima partida: el cliente arma ese mapa al cargar (no tiene que esperar la sala)
+app.get('/api/next-seed', (_req, res) => {
+  res.json({ seed: room.nextSeed });
+});
+
 app.get('/health', (_req, res) => {
   const lanList = getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`);
   res.json({

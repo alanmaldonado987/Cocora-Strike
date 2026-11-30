@@ -153,6 +153,7 @@ export class VoxelWorld {
   }
 
   buildFromSeed(seed) {
+    this.builtSeed = seed;
     this.clearGroup(this.terrainGroup);
     this.clearGroup(this.structuresGroup);
     this.clearGroup(this.foliageGroup);

@@ -11,6 +11,7 @@ import {
   CLIENT_PERF_CONFIG,
   AUDIO_CONFIG,
   PLAYER_STATE,
+  GAME_PHASE,
   initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
@@ -79,7 +80,12 @@ const physicsReady = new URLSearchParams(window.location.search).get('fisica') =
       return r.arrayBuffer();
     })
   }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
+const nextSeedPromise = fetch('/api/next-seed')
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => (Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED))
+  .catch(() => DEFAULT_MAP_SEED);
 await Promise.all([
+  nextSeedPromise,
   preloadExternalModelAssets(),
   preloadCocoraModels(),
   preloadSoldierModel(),
@@ -89,7 +95,9 @@ await Promise.all([
 bootMark('recursos');
 const world = new VoxelWorld(scene);
 world.applyShadowQuality(quality.shadowMapSize);
-let currentMap = world.buildFromSeed(DEFAULT_MAP_SEED);
+// Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
+let currentMap = world.buildFromSeed(await nextSeedPromise);
+let nextMapPending = false;
 bootMark('mundo');
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
@@ -161,11 +169,27 @@ const net = new NetworkManager(scene, {
 
   onLobbyState(data) {
     lobby.renderLobbyState(data);
+    // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
+    if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
+      nextMapPending = true;
+      setTimeout(() => {
+        nextMapPending = false;
+        if (world.builtSeed === data.nextSeed) return;
+        currentMap = world.buildFromSeed(data.nextSeed);
+        minimap.bake(currentMap);
+        gpuReady = false;
+        gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
+        gpuWarmUp.queueMapWarmUp();
+      }, 50);
+    }
   },
 
   onGameStarted(data) {
-    currentMap = world.buildFromSeed(data.seed);
-    minimap.bake(currentMap);
+    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
+    if (world.builtSeed !== data.seed) {
+      currentMap = world.buildFromSeed(data.seed);
+      minimap.bake(currentMap);
+    }
     world.syncLoot(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
@@ -228,8 +252,11 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
-    currentMap = world.buildFromSeed(data.seed);
-    minimap.bake(currentMap);
+    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
+    if (world.builtSeed !== data.seed) {
+      currentMap = world.buildFromSeed(data.seed);
+      minimap.bake(currentMap);
+    }
     world.syncLoot(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);

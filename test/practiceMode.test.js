@@ -41,3 +41,19 @@ test('partida libre: un humano solo, sin bots, sin daño de tormenta ni fin de p
   r.resetToLobby(true);
   assert.equal(r.practice, false);
 });
+
+test('sala: la partida usa el mapa anunciado (nextSeed) y al volver al lobby se anuncia otro', () => {
+  const { r, events } = room();
+  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  const announced = events.filter(([, ev]) => ev === S2C.LOBBY_STATE).pop()[2].nextSeed;
+  assert.ok(Number.isInteger(announced));
+  r.startGame({ practice: true });
+  assert.equal(r.seed, announced, 'el cliente ya tiene armado este mapa');
+  let changed = false;
+  for (let i = 0; i < 20 && !changed; i++) {
+    r.resetToLobby(true);
+    changed = r.nextSeed !== announced;
+    r.startGame({ practice: true });
+  }
+  assert.ok(changed, 'después de una partida se elige otro mapa');
+});

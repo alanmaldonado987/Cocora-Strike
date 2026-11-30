@@ -10,3 +10,6 @@ Thumbs.db
 # Playwright
 test-results/
 playwright-report/
+
+# Repos externos descargados como fuente de modelos (pesan GB; los GLB optimizados van en client/assets/models)
+Modelos 3D/CocoraStrike (daycoder)/

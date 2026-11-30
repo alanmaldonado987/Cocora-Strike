@@ -16,4 +16,4 @@ opt Characters/soldier_combat.glb characters/soldier_combat.anim.glb --anim-only
 for m in ammo_box medkit bandage; do opt "Loot/$m.glb" "loot/$m.glb" --tex 512; done
 
 # Armas de época (las que usa el juego hoy, con su equivalente histórico)
-for m in pistol_9mm revolver_38 shotgun smg akm fal sniper_338 machete; do opt "Weapons/$m.glb" "weapons/$m.glb" --tex 512; done
+for m in pistol_9mm revolver_38 shotgun smg akm fal sniper_338; do opt "Weapons/$m.glb" "weapons/$m.glb" --tex 512; done

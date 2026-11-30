@@ -28,7 +28,9 @@ test('soldado: deslizar, saltar, nadar, morir y fases del avión', () => {
   assert.equal(pick(PLAYER_STATE.PLANE, MOVE_MODE.SEATED).sit, true, 'sentado en la bodega');
   assert.equal(pick(PLAYER_STATE.PLANE, MOVE_MODE.STAND).sit, false);
   assert.equal(pick(PLAYER_STATE.PLANE, MOVE_MODE.WALK_CABIN).clip, SOLDIER_CLIPS.walk);
-  assert.equal(pick(PLAYER_STATE.SKYDIVING, MOVE_MODE.FALL).clip, SOLDIER_CLIPS.jump);
+  assert.equal(pick(PLAYER_STATE.SKYDIVING, MOVE_MODE.FALL).skydive, true, 'caída libre = pose de planeo');
+  assert.equal(pick(PLAYER_STATE.PARACHUTING, MOVE_MODE.FALL).parachute, true);
+  assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.IDLE).skydive, false);
 });
 
 test('soldado: con arma de fuego apunta salvo al correr', () => {

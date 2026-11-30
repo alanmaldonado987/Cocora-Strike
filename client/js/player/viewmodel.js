@@ -5,12 +5,20 @@
 import * as THREE from 'three';
 import { damp, PLAYER_STATE } from '/shared/mapData.js';
 import { applyActiveWeaponVisibility } from './avatarPerf.js';
-import { createEraWeaponMesh } from './weapons.js';
+import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
+import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
+import { createWeaponVariantMesh, disposeWeaponMesh } from './weaponVariants.js';
+import { createFirstPersonArms } from './soldierAvatar.js';
+import { solveTwoBoneIK } from './boneIK.js';
+import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
 const _fpAdsPos = new THREE.Vector3();
 const _fpPos = new THREE.Vector3();
+const _fpTarget = new THREE.Vector3();
+const _fpQuat = new THREE.Quaternion();
+const _fpZero = new THREE.Vector3(0, -0.05, 0.3);
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
 // distancia de la mira a la cámara en ADS
@@ -38,16 +46,15 @@ export class FirstPersonWeaponRig {
     this.scene.add(this.camera);
     this.camera.add(this.pivot);
 
-    this.models = {
-      fists: this.buildArmedRig('fists'),
-      pistol: this.buildArmedRig('pistol'),
-      revolver: this.buildArmedRig('revolver'),
-      shotgun: this.buildArmedRig('shotgun'),
-      smg: this.buildArmedRig('smg'),
-      assault_rifle: this.buildArmedRig('assault_rifle'),
-      rifle: this.buildArmedRig('rifle'),
-      sniper: this.buildArmedRig('sniper')
-    };
+    this.skins = { ...DEFAULT_WEAPON_SKINS };
+    this.models = {};
+    for (const id of ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper']) {
+      this.models[id] = this.buildArmedRig(id, this.skins[id]);
+    }
+    // Brazos y manos del soldado (los mismos de la tercera persona), colocados sobre el arma por IK
+    this.arms = createFirstPersonArms();
+    if (this.arms) this.camera.add(this.arms.root);
+    this.reloadSample = createReloadSample();
     this.modelKeys = Object.keys(this.models);
     for (let i = 0; i < this.modelKeys.length; i++) {
       const k = this.modelKeys[i];
@@ -71,76 +78,49 @@ export class FirstPersonWeaponRig {
     this.setWeapon('fists', true);
   }
 
-  buildArmedRig(weaponId) {
+  buildArmedRig(weaponId, variantId) {
     const holder = new THREE.Group();
-    // Arma de época en GLB (misma que ven los demás en tercera persona); el machete sigue siendo procedural
-    const weapon = createEraWeaponMesh(weaponId, weaponId === 'fists' ? 1.15 : 1.0);
+    // Arma con la apariencia elegida por el jugador (la misma que ven los demás en tercera persona)
+    const weapon = createWeaponVariantMesh(weaponId, variantId);
     weapon.rotation.y = Math.PI;
     holder.add(weapon);
-    const isEra = Boolean(weapon.userData.isEraModel);
-    if (isEra) {
-      // El origen de los GLB está en la empuñadura: se adelanta el arma para que la culata no invada la cámara y
-      // en ADS la línea de mira (eje del cañón + alza) queda exactamente en el centro de la pantalla
+    const normalized = Boolean(weapon.userData.isNormalizedModel);
+    if (!normalized) weapon.scale.setScalar(1.15); // armas procedurales v1: escala histórica de primera persona
+    if (normalized && weaponId === 'fists' && weapon.userData.muzzleTip) {
+      // Armas blancas: hoja un poco hacia arriba para que se vea entera en la esquina inferior derecha
+      // (orden XYZ: tras el giro de 180° la inclinación positiva levanta la punta)
+      weapon.rotation.set(0.95, Math.PI - 0.35, 0);
+      holder.userData.hipPos = new THREE.Vector3(0.2, -0.2, -0.36);
+    }
+    if (normalized && weaponId !== 'fists') {
+      // El origen está en la empuñadura: se adelanta el arma para que la culata no invada la cámara y en ADS la
+      // línea de mira (eje del cañón + alza) queda exactamente en el centro de la pantalla
       const fwd = FP_FORWARD[weaponId] ?? 0.12;
       weapon.position.z = -fwd;
       const sightY = weapon.userData.muzzleTip.position.y + (FP_SIGHT_ABOVE_BORE[weaponId] ?? FP_SIGHT_ABOVE_BORE_LONG);
       holder.userData.adsPos = new THREE.Vector3(0, -sightY, FP_ADS_Z[weaponId] ?? -0.24);
     }
-
-    // Brazos del soldado: manga de camuflado, guante negro táctico y brazalete con el color del jugador
-    const sleeveMat = new THREE.MeshStandardMaterial({ color: '#4b5a3a', roughness: 0.85 });
-    const gloveMat = new THREE.MeshStandardMaterial({ color: '#1c1d1f', roughness: 0.6 });
-    const bandMat = new THREE.MeshStandardMaterial({ color: '#10b981', roughness: 0.7 });
-
-    const makeForearm = () => {
-      const g = new THREE.Group();
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.26, 12), sleeveMat);
-      sleeve.rotation.x = Math.PI / 2;
-      sleeve.position.z = 0.17;
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.047, 0.03, 12), bandMat);
-      band.rotation.x = Math.PI / 2;
-      band.position.z = 0.24;
-      const glove = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.05, 4, 10), gloveMat);
-      glove.rotation.x = Math.PI / 2;
-      glove.scale.set(1.15, 0.85, 1);
-      glove.position.z = 0.0;
-      g.add(sleeve, band, glove);
-      g.userData.band = band;
-      return g;
-    };
-
-    const rightArm = makeForearm();
-    const leftArm = makeForearm();
-    if (weaponId === 'fists') {
-      rightArm.position.set(0.02, -0.05, 0.02);
-      rightArm.rotation.set(0.28, -0.14, 0.08);
-      leftArm.visible = false;
-    } else if (weaponId === 'pistol' || weaponId === 'revolver') {
-      rightArm.position.set(0.015, -0.09, 0.04);
-      rightArm.rotation.set(0.22, -0.06, 0);
-      leftArm.position.set(-0.04, -0.095, 0.03);
-      leftArm.rotation.set(0.24, 0.28, -0.08);
-    } else {
-      const fg = weapon.userData.forendGripPos;
-      rightArm.position.set(0.015, -0.085, 0.06);
-      rightArm.rotation.set(0.2, -0.05, 0);
-      const s = isEra ? 1 : 1.15;
-      leftArm.position.set(-0.042, fg ? fg.y * s - 0.026 : -0.045, fg ? -fg.z * s + weapon.position.z : -0.26);
-      leftArm.rotation.set(0.14, 0.36, -0.15);
-    }
-
-    holder.add(rightArm, leftArm);
     holder.userData.weaponMesh = weapon;
-    holder.userData.rightArm = rightArm;
-    holder.userData.leftArm = leftArm;
     return holder;
   }
 
-  setShirtColor(hex) {
-    for (const m of Object.values(this.models)) {
-      m.userData.rightArm.userData.band.material.color.set(hex);
-      m.userData.leftArm.userData.band.material.color.set(hex);
+  /** Cambia la apariencia de las armas de primera persona (solo reconstruye las ranuras que cambiaron). */
+  setWeaponSkins(skins) {
+    for (const k of this.modelKeys) {
+      if (this.skins[k] === skins?.[k]) continue;
+      const old = this.models[k];
+      disposeWeaponMesh(old.userData.weaponMesh, isSharedArmasV1Geometry);
+      old.removeFromParent();
+      const fresh = this.buildArmedRig(k, skins?.[k]);
+      fresh.visible = k === this.currentWeapon;
+      this.models[k] = fresh;
+      this.pivot.add(fresh);
     }
+    this.skins = { ...DEFAULT_WEAPON_SKINS, ...(skins || {}) };
+  }
+
+  setShirtColor(hex) {
+    this.arms?.setTint(hex);
   }
 
   setAspect(aspect) {
@@ -222,6 +202,8 @@ export class FirstPersonWeaponRig {
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
 
+    const customHip = this.models[this.currentWeapon]?.userData.hipPos;
+    if (customHip) _fpHipPos.copy(customHip);
     const eraAds = this.models[this.currentWeapon]?.userData.adsPos;
     if (eraAds) _fpAdsPos.copy(eraAds);
     _fpPos.copy(_fpHipPos).lerp(_fpAdsPos, this.adsBlend);
@@ -246,21 +228,25 @@ export class FirstPersonWeaponRig {
     }
 
     const wMesh = this.models[this.currentWeapon]?.userData.weaponMesh;
+    let reloadHand = null;
     if (wMesh) {
       const slide = wMesh.userData.slideGroup;
       const mag = wMesh.userData.magGroup;
       const flash = wMesh.userData.muzzleFlash;
-      if (info.reloading) {
-        const rSin = Math.sin(Math.min(1, info.reloadProgress) * Math.PI);
-        rotZ += rSin * 0.45;
-        rotX += rSin * 0.2;
+      const fg = wMesh.userData.forendGripPos;
+      if (info.reloading && this.currentWeapon !== 'fists') {
+        // Recarga por fases (reloadMotion.js), sincronizada con el tiempo real de recarga del arma
+        const p = Math.min(1, Math.max(0, info.reloadProgress));
+        const rs = sampleReloadMotion(this.currentWeapon, p, fg || _fpZero, wMesh.userData.muzzleTip?.position, this.reloadSample);
+        rotZ += rs.tiltZ;
+        rotX += rs.tiltX;
+        _fpPos.y += -rs.drop + rs.jolt;
+        reloadHand = rs.hand;
+        // Armas procedurales v1 con cargador separado: además se mueve la pieza
         if (mag) {
-          if (wMesh.userData.isRevolver) {
-            mag.position.x = rSin * 0.036;
-            mag.position.y = -rSin * 0.012;
-          } else {
-            mag.position.y = -rSin * 0.14;
-          }
+          const out = p > 0.3 && p < 0.62 ? Math.sin(((p - 0.3) / 0.32) * Math.PI) : 0;
+          if (wMesh.userData.isRevolver) mag.position.x = out * 0.036;
+          else mag.position.y = -out * 0.14;
         }
       } else {
         if (mag) {
@@ -285,6 +271,35 @@ export class FirstPersonWeaponRig {
 
     this.pivot.position.copy(_fpPos);
     this.pivot.rotation.set(rotX, rotY, rotZ);
+    this.solveArms(wMesh, reloadHand, info);
+  }
+
+  // Manos del soldado sobre el arma: derecha en la empuñadura; izquierda en el guardamanos o siguiendo la recarga
+  solveArms(wMesh, reloadHand, info) {
+    const arms = this.arms;
+    if (!arms) return;
+    arms.root.visible = this.pivot.visible && !info.isHealing;
+    if (!arms.root.visible || !wMesh) return;
+    this.camera.updateMatrixWorld(true);
+    arms.resetPose();
+    const b = arms.bones;
+    // La muñeca queda un poco detrás y debajo del punto de agarre (la palma envuelve la empuñadura)
+    _fpTarget.set(0, -0.02, -0.075);
+    wMesh.localToWorld(_fpTarget);
+    solveTwoBoneIK(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpTarget, 1);
+    const fg = wMesh.userData.forendGripPos;
+    if (this.currentWeapon === 'fists' || !fg) {
+      // Mano libre: abajo a la izquierda, fuera del encuadre
+      _fpTarget.set(-0.3, -0.5, -0.2);
+      this.camera.localToWorld(_fpTarget);
+    } else {
+      const h = reloadHand || fg;
+      _fpTarget.set(h.x - 0.02, h.y - 0.035, h.z - 0.05);
+      wMesh.localToWorld(_fpTarget);
+    }
+    solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
+    // Palmas orientadas como en la guardia de apuntado respecto al arma (no con los dedos hacia arriba)
+    arms.alignHands(wMesh.getWorldQuaternion(_fpQuat), this.currentWeapon !== 'fists' && !reloadHand);
   }
 
   render(renderer) {

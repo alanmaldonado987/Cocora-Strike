@@ -26,6 +26,8 @@ const CROUCH_CLIP_SPEED = 1.4;
 
 function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
   out.sit = false;
+  out.skydive = false;
+  out.parachute = false;
   out.clip = clip;
   out.timeScale = timeScale;
   out.loop = loop;
@@ -41,6 +43,7 @@ const clampRate = (v) => Math.max(0.55, Math.min(1.6, v));
  * - holdAt >= 0: pose congelada en ese segundo del clip (sentado, caída libre, agachado quieto).
  * - aim: 0..1 peso de la pose de apuntado en la parte superior (con arma de fuego).
  * - sit: sentado en la bodega del avión (el avatar dobla las piernas de forma procedural).
+ * - skydive / parachute: pose procedural de planeo o de manos en las bandas del paracaídas.
  */
 export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false } = {}) {
   const speed = horizSpeed ?? 0;
@@ -55,8 +58,18 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     out.sit = true;
     return out;
   }
-  if (state === PLAYER_STATE.SKYDIVING) return set(out, SOLDIER_CLIPS.jump, 0, true, 0.75);
-  if (state === PLAYER_STATE.PARACHUTING) return set(out, SOLDIER_CLIPS.idle, 0.6);
+  // Caída libre y paracaídas: base de idle + pose procedural de planeo (cuerpo horizontal, brazos abiertos) o de
+  // manos en las bandas; ya no se congela el clip de salto, que dejaba el cuerpo vertical girando con la cámara
+  if (state === PLAYER_STATE.SKYDIVING) {
+    set(out, SOLDIER_CLIPS.idle, 0.5);
+    out.skydive = true;
+    return out;
+  }
+  if (state === PLAYER_STATE.PARACHUTING) {
+    set(out, SOLDIER_CLIPS.idle, 0.6);
+    out.parachute = true;
+    return out;
+  }
   if (state === PLAYER_STATE.SWIMMING || moveMode === MOVE_MODE.SWIM || moveMode === MOVE_MODE.SWIM_FAST || moveMode === MOVE_MODE.SWIM_IDLE || moveMode === MOVE_MODE.SWIMMING) {
     return set(out, SOLDIER_CLIPS.swim, moveMode === MOVE_MODE.SWIM_FAST ? 1.5 : 1);
   }

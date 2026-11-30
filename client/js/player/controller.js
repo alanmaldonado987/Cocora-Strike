@@ -55,6 +55,8 @@ export class LocalPlayerController {
     this.fpCanopy = createParachuteCanopy();
     this.scene.add(this.fpCanopy);
     this.fpRig = new FirstPersonWeaponRig();
+    // Apariencia de armas elegida en la armería del lobby (main.js la carga del navegador y la sincroniza)
+    this.weaponSkins = null;
 
     this.active = false;
     this.alive = true;
@@ -185,13 +187,21 @@ export class LocalPlayerController {
       this.avatar.root.removeFromParent();
       this.avatar.dispose?.();
     }
-    this.avatar = createVoxelAvatar(name, colorIdx, true);
+    this.avatar = createVoxelAvatar(name, colorIdx, true, this.weaponSkins);
     this.scene.add(this.avatar.root);
 
     const hex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
     this.fpRig.setShirtColor(hex);
     this.setEquippedWeaponVisual(this.equipped, true);
     this.cameraInitializedOnFoot = false;
+  }
+
+  /** Aplica la apariencia de armas elegida al avatar propio y a la primera persona. */
+  setWeaponSkins(skins) {
+    this.weaponSkins = { ...skins };
+    this.avatar?.setWeaponSkins?.(this.weaponSkins);
+    this.fpRig.setWeaponSkins(this.weaponSkins);
+    this.setEquippedWeaponVisual(this.equipped, true);
   }
 
   tryRequestHeal(preferredType = 'medkit') {
@@ -528,7 +538,9 @@ export class LocalPlayerController {
           this.isSliding,
           this.isCrouching,
           this.isHealing,
-          Math.hypot(this.vx || 0, this.vz || 0)
+          Math.hypot(this.vx || 0, this.vz || 0),
+          // Recarga visible también en tercera persona (mismo progreso que la primera persona)
+          this.reloading ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration)) : -1
         );
       }
     }

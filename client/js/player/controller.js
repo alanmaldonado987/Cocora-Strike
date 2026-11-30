@@ -567,8 +567,10 @@ export class LocalPlayerController {
 
     this.fpCanopy.visible = this.alive && this.cameraMode === 'first' && this.state === PLAYER_STATE.PARACHUTING;
     if (this.fpCanopy.visible) {
-      this.fpCanopy.position.set(this.x, this.y + 2.85, this.z);
+      this.fpCanopy.position.set(renderX, renderY + 2.85, renderZ);
       this.fpCanopy.rotation.y = this.yaw;
+      const targetCanopyRoll = -(this._airControl.moveSide || 0) * 0.14;
+      this.fpCanopy.rotation.z += (targetCanopyRoll - this.fpCanopy.rotation.z) * (1 - Math.exp(-10 * dt));
     }
 
     const reloadProgress = this.reloading

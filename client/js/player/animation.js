@@ -21,38 +21,45 @@ const _ikPoleR = new THREE.Vector3();
 
 const clampVal = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
-// Ángulos maestros del sistema aerodinámico de caída (en radianes, 0 = vertical colgado del arnés)
+// Ángulos maestros del descenso militar profesional (en radianes, 0 = postura vertical erguida en arnés):
+// - Modo 2 (Delta / Belly-to-Earth): ~83° desde la vertical (1.45 rad), horizontal boca abajo mirando al suelo.
+// - Modo 1 (Head-first Dive): ángulo picado hacia adelante (~65°–72° respecto a la horizontal / ~115°–125° desde la
+//   vertical, acotado respecto a la cámara para jamás invertirse 180° ni quedar boca arriba).
+// - Roll lateral bloqueado estrictamente dentro de ±15° (±0.26 rad), sin oscilaciones sinusoidales en el cuerpo.
 export const AERO_FALL_POSE = Object.freeze({
-  glideBodyPitch: 1.48,  // ~85° horizontal belly-to-earth con pecho firme contra el viento
-  diveBodyPitch: 2.74,   // ~157° picada vertical head-first apuntando en dirección a la caída
-  brakeFlareLift: 0.20,  // elevación adicional del pecho al frenar descenso / mirar arriba
-  maxBankRoll: 0.52,     // alabeo lateral máximo (A/D + viraje) en planeo
-  diveBankRoll: 0.36     // alabeo lateral acotado en picada de alta velocidad
+  glideBodyPitch: 1.45,    // postura horizontal de frenado/planeo (belly-to-earth, pecho hacia tierra)
+  diveMinPitch: 1.96,      // picada táctica base al presionar W (~112° desde la vertical, cabeza hacia abajo/adelante)
+  diveMaxPitch: 2.18,      // tope estricto de picada (~125° desde la vertical, nunca 180° invertido)
+  brakeFlareLift: 0.14,    // elevación controlada al frenar con S (~75° desde la vertical)
+  maxBankRoll: 0.24,       // tope estricto de alabeo lateral (±13.8° < ±15°)
+  chuteMaxTilt: 0.14,      // inclinación leve en paracaídas (±8° al avanzar/frenar/girar)
+  chuteResetCap: 0.34,     // recorte inmediato al abrir paracaídas para impedir quedar colgado horizontal o invertido
+  chuteSettleLambda: 16.0  // convergencia exponencial suave a postura vertical en ~0.25 s
 });
 
 /**
- * Estado mutable reutilizable del controlador aerodinámico de caída (cero asignaciones en bucle).
+ * Estado mutable reutilizable del controlador aerodinámico de descenso (cero asignaciones en bucle).
  */
 export function createAerodynamicFallState() {
   return {
     skydiveWeight: 0,
     chuteWeight: 0,
-    diveBlend: 0,       // 0 = planeo horizontal estable, 1 = caída en picada head-first
-    bodyPitch: 0,       // inclinación global acumulada (interpola suave al abrir paracaídas)
-    bankRoll: 0,        // alabeo lateral suavizado (-izq / +der)
-    asymArm: 0,         // ajuste asimétrico de brazos al alabear (-1..+1)
-    headLookUp: 0,      // elevación natural y limitada de cuello/cabeza mirando al horizonte
-    canopyInflate: 1,   // apertura progresiva del velamen (0.28 -> 1)
-    harnessSwing: 0,    // péndulo amortiguado al frenar de caída libre/picada al arnés
-    harnessSwingVel: 0,
-    windPhase: 0,
+    diveBlend: 0,       // 0 = Modo 2 (Belly-to-Earth / Boxman), 1 = Modo 1 (Head-first Dive)
+    bodyPitch: 0,       // inclinación controlada del cuerpo (0 rad = vertical erguido)
+    bankRoll: 0,        // alabeo lateral amortiguado acotado a ±15° (cero oscilación sinusoidal)
+    asymArm: 0,         // ajuste asimétrico suave en brazos al desplazarse lateralmente
+    headLookUp: 0,      // elevación firme de cuello/cabeza hacia el horizonte o el objetivo en tierra
+    canopyInflate: 1,   // despliegue progresivo del velamen (0.35 -> 1)
+    windPhase: 0,       // micro-tensión muscular sutil en extremidades
     wasSkydiving: false
   };
 }
 
 /**
- * Avanza un fotograma el sistema aerodinámico de 2 poses (planeo belly-to-earth <-> picada head-first)
- * y su transición continua hacia la postura vertical colgada del paracaídas.
+ * Avanza un fotograma el sistema de descenso militar profesional:
+ * - Cero volteretas y cero inversión (roll <= ±15°, espalda siempre arriba/hacia cámara).
+ * - Modo 1 (Head-first Dive al presionar W / picar) <-> Modo 2 (Belly-to-Earth Boxman al soltar W o frenar con S).
+ * - Reseteo limpio en ~0.25 s a postura vertical estricta al abrir el paracaídas.
  * @param {ReturnType<typeof createAerodynamicFallState>} aero
  * @param {{ state: string, pitch?: number, vy?: number, moveFwd?: number, moveSide?: number, yawRate?: number }} input
  * @param {number} dt
@@ -65,97 +72,78 @@ export function stepAerodynamicFallPose(aero, input, dt) {
   const descentSpeed = Math.max(0, -(input.vy || 0));
   const moveFwd = clampVal(input.moveFwd || 0, -1, 1);
   const moveSide = clampVal(input.moveSide || 0, -1, 1);
-  const yawRate = clampVal(input.yawRate || 0, -8, 8);
+  const yawRate = clampVal(input.yawRate || 0, -6, 6);
 
-  // Detectar apertura del paracaídas para inyectar péndulo natural de desaceleración en el arnés
+  // Al abrir el paracaídas: resetear de inmediato el pitch horizontal de caída libre para que jamás cuelgue invertido
   if (isChute && aero.wasSkydiving) {
-    aero.canopyInflate = 0.28;
-    aero.harnessSwingVel = clampVal(aero.bodyPitch * 1.35, 0.6, 3.6);
+    aero.canopyInflate = 0.35;
+    aero.diveBlend = 0;
+    aero.bodyPitch = clampVal(aero.bodyPitch * 0.18, 0, AERO_FALL_POSE.chuteResetCap);
+    aero.bankRoll = clampVal(aero.bankRoll * 0.4, -AERO_FALL_POSE.chuteMaxTilt, AERO_FALL_POSE.chuteMaxTilt);
   }
   aero.wasSkydiving = isSkydive;
 
-  aero.skydiveWeight = damp(aero.skydiveWeight, isSkydive ? 1 : 0, isChute ? 6.5 : 8.5, safeDt);
-  aero.chuteWeight = damp(aero.chuteWeight, isChute ? 1 : 0, 6.5, safeDt);
-  aero.canopyInflate = isChute ? damp(aero.canopyInflate, 1, 9.0, safeDt) : 1;
+  // Pesos limpios: al entrar en paracaídas skydiveWeight cae rápido (~0.18 s) y chuteWeight toma el control vertical
+  aero.skydiveWeight = damp(aero.skydiveWeight, isSkydive ? 1 : 0, isChute ? 18.0 : 10.0, safeDt);
+  aero.chuteWeight = damp(aero.chuteWeight, isChute ? 1 : 0, 14.0, safeDt);
+  aero.canopyInflate = isChute ? damp(aero.canopyInflate, 1, 12.0, safeDt) : 1;
 
-  // Resorte amortiguado de recepción del arnés al abrir el paracaídas desde planeo o desde picada vertical
-  if (isChute || Math.abs(aero.harnessSwing) > 1e-4 || Math.abs(aero.harnessSwingVel) > 1e-4) {
-    const springK = 26.0;
-    const dampC = 7.2;
-    const acc = -springK * aero.harnessSwing - dampC * aero.harnessSwingVel;
-    aero.harnessSwingVel += acc * safeDt;
-    aero.harnessSwing = clampVal(aero.harnessSwing + aero.harnessSwingVel * safeDt, -0.35, 0.48);
-    if (!isChute && !isSkydive) {
-      aero.harnessSwing = damp(aero.harnessSwing, 0, 12, safeDt);
-      aero.harnessSwingVel *= Math.exp(-12 * safeDt);
-    }
-  }
-
-  // Factor continuo 0..1 entre Pose 1 (planeo belly-to-earth) y Pose 2 (picada head-first):
-  // responde a impulsar hacia adelante/abajo (W + pitch negativo) y a la velocidad vertical real de caída.
+  // Selección limpia entre Modo 2 (0 = Belly-to-Earth Boxman) y Modo 1 (1 = Head-first Dive):
+  // - Presionar W (avanzar) o picar decididamente hacia abajo activa Modo 1.
+  // - Soltar W (mirada normal) o frenar con S regresa con amortiguación exponencial al Modo 2 horizontal.
   let targetDive = 0;
   if (isSkydive) {
-    if (moveFwd < -0.15) {
-      // Frenar con S mantiene postura horizontal firme de máxima resistencia al aire
+    if (moveFwd < -0.1) {
       targetDive = 0;
+    } else if (moveFwd > 0.15) {
+      const diveBoost = clampVal((-pitch + 0.35) / 0.65, 0.72, 1.0);
+      targetDive = clampVal(moveFwd * diveBoost, 0, 1);
     } else {
-      const pitchFactor = clampVal((-pitch - 0.16) / 0.78, 0, 1);
-      const speedFactor = descentSpeed > 0.5 ? clampVal((descentSpeed - 16.0) / 3.4, 0, 1) : 0;
-      const fwdDrive = moveFwd > 0.1 ? moveFwd * clampVal((-pitch + 0.30) / 0.55, 0.35, 1) : 0;
-      const lookUpBrake = pitch > 0.05 ? pitch * 0.75 : 0;
-      targetDive = clampVal(
-        Math.max(pitchFactor * 0.88 + speedFactor * 0.25, fwdDrive * 0.68 + pitchFactor * 0.52 + speedFactor * 0.22) - lookUpBrake,
-        0,
-        1
-      );
+      const steepPitch = clampVal((-pitch - 0.38) / 0.65, 0, 1);
+      const highSpeed = descentSpeed > 17.8 ? clampVal((descentSpeed - 17.8) / 2.6, 0, 0.5) : 0;
+      targetDive = clampVal(Math.max(steepPitch, highSpeed), 0, 1);
     }
-  } else if (!isChute) {
-    targetDive = 0;
-  } else {
-    // Al abrir el paracaídas deshace suavemente la postura de picada hacia la postura colgada
-    targetDive = 0;
   }
-  aero.diveBlend = damp(aero.diveBlend, targetDive, isSkydive ? 7.2 : 5.8, safeDt);
+  aero.diveBlend = damp(aero.diveBlend, targetDive, isSkydive ? 8.0 : 16.0, safeDt);
 
-  // Micro-oscilación tensa de resistencia al viento (frecuencia más viva en picada, amplitud siempre contenida)
-  const windFreq = 10.5 + aero.diveBlend * 4.5;
-  aero.windPhase += safeDt * windFreq;
+  // Micro-tensión sutil de resistencia al aire (solo en manos/rodillas, cero oscilación de tronco)
+  aero.windPhase += safeDt * 8.0;
 
-  // Inclinación maestra del cuerpo: interpola sin cortes entre planeo (1.48), picada (2.74) y arnés vertical (~0.06)
-  const brakeLift = isSkydive
-    ? (moveFwd < -0.1 ? -moveFwd * AERO_FALL_POSE.brakeFlareLift : 0) + clampVal(pitch * 0.22, 0, AERO_FALL_POSE.brakeFlareLift)
-    : 0;
-  const targetSkydivePitch =
-    AERO_FALL_POSE.glideBodyPitch +
-    (AERO_FALL_POSE.diveBodyPitch - AERO_FALL_POSE.glideBodyPitch) * aero.diveBlend -
-    brakeLift * (1 - aero.diveBlend);
-  const chuteSway = Math.sin(aero.windPhase * 0.14) * 0.035;
-  const targetChutePitch = 0.06 + aero.harnessSwing + moveFwd * 0.12 + clampVal(-pitch * 0.10, -0.10, 0.14) + chuteSway;
+  let targetBodyPitch = 0;
+  let pitchLambda = 12.0;
+  if (isSkydive) {
+    const brakeLift = moveFwd < -0.1 ? -moveFwd * AERO_FALL_POSE.brakeFlareLift : 0;
+    const camDownAngle = Math.max(0, -pitch);
+    // Ángulo de picada acotado además por el ángulo de cámara (+1.28 rad máx.) para que siempre se vea el dorso
+    const safeDivePitch = Math.min(
+      AERO_FALL_POSE.diveMaxPitch,
+      Math.min(camDownAngle + 1.28, AERO_FALL_POSE.diveMinPitch + camDownAngle * 0.22)
+    );
+    const glidePitch = AERO_FALL_POSE.glideBodyPitch - brakeLift;
+    targetBodyPitch = glidePitch + (safeDivePitch - glidePitch) * aero.diveBlend;
+    pitchLambda = 9.0;
+  } else if (isChute) {
+    // Postura vertical estricta (~0°), con leve inclinación controlada de ±8° al avanzar (W) o frenar (S)
+    targetBodyPitch = clampVal(moveFwd * AERO_FALL_POSE.chuteMaxTilt, -AERO_FALL_POSE.chuteMaxTilt, AERO_FALL_POSE.chuteMaxTilt);
+    pitchLambda = AERO_FALL_POSE.chuteSettleLambda;
+  }
+  aero.bodyPitch = clampVal(damp(aero.bodyPitch, targetBodyPitch, pitchLambda, safeDt), -0.16, AERO_FALL_POSE.diveMaxPitch);
+  if (isChute) {
+    // Garantía dura: con el paracaídas abierto jamás puede superar el cono vertical del arnés
+    aero.bodyPitch = clampVal(aero.bodyPitch, -AERO_FALL_POSE.chuteMaxTilt, AERO_FALL_POSE.chuteResetCap);
+  }
 
-  const targetBodyPitch = isSkydive
-    ? targetSkydivePitch
-    : isChute
-    ? targetChutePitch
-    : 0;
-  const pitchLambda = isSkydive ? 8.5 : isChute ? 5.8 : 11.0;
-  aero.bodyPitch = damp(aero.bodyPitch, targetBodyPitch, pitchLambda, safeDt);
+  // Bloqueo estricto de estabilidad lateral: máximo ±15° (±0.24 rad) en caída libre y ±8° en paracaídas, cero seno
+  const steer = clampVal(moveSide * 0.85 - yawRate * 0.08, -1, 1);
+  const rollCap = isSkydive ? AERO_FALL_POSE.maxBankRoll * (1 - aero.diveBlend * 0.35) : isChute ? AERO_FALL_POSE.chuteMaxTilt : 0;
+  aero.bankRoll = clampVal(damp(aero.bankRoll, steer * rollCap, 9.0, safeDt), -AERO_FALL_POSE.maxBankRoll, AERO_FALL_POSE.maxBankRoll);
+  aero.asymArm = damp(aero.asymArm, (isSkydive || isChute) ? steer : 0, 9.5, safeDt);
 
-  // Alabeo lateral (roll) y asimetría de brazos con A/D y velocidad de giro horizontal
-  const maxRoll = AERO_FALL_POSE.maxBankRoll + (AERO_FALL_POSE.diveBankRoll - AERO_FALL_POSE.maxBankRoll) * aero.diveBlend;
-  const rawSteer = clampVal(moveSide * 0.82 - yawRate * 0.16, -1, 1);
-  const targetRoll = isSkydive
-    ? rawSteer * maxRoll
-    : isChute
-    ? clampVal(moveSide * 0.26 - yawRate * 0.08, -0.32, 0.32) + chuteSway * 0.8
-    : 0;
-  aero.bankRoll = damp(aero.bankRoll, targetRoll, 8.5, safeDt);
-  aero.asymArm = damp(aero.asymArm, (isSkydive || isChute) ? clampVal(moveSide * 0.9 - yawRate * 0.12, -1, 1) : 0, 9.0, safeDt);
-
-  // Mirar hacia arriba/horizonte mientras planea (acotado estrictamente para nunca quebrar la malla del cuello)
+  // Cabeza: mirando con firmeza al horizonte en Modo 2 (0.86 rad) y hacia el objetivo en tierra en Modo 1 (0.76 rad)
   const targetHeadUp = isSkydive
-    ? (1 - aero.diveBlend) * clampVal(0.78 + pitch * 0.28, 0.42, 0.96) + aero.diveBlend * 0.18
+    ? (1 - aero.diveBlend) * clampVal(0.86 + pitch * 0.16, 0.62, 0.96) + aero.diveBlend * 0.76
     : 0;
-  aero.headLookUp = damp(aero.headLookUp, targetHeadUp, 9.5, safeDt);
+  aero.headLookUp = damp(aero.headLookUp, targetHeadUp, 10.0, safeDt);
 
   return aero;
 }
@@ -420,112 +408,112 @@ export function createAvatarAnimator(rig) {
       dt
     );
 
-    if (state === PLAYER_STATE.SKYDIVING || state === PLAYER_STATE.PARACHUTING) {
+    if (state === PLAYER_STATE.PARACHUTING) {
+      // Postura vertical estricta colgado del arnés: cero pitch horizontal residual, brazos naturales a los elevadores
+      // (dentro del alcance real de 0.59 m para no estirar huesos) y piernas verticales ligeramente flexionadas abajo.
       weaponMount.visible = false;
-      const d = aero.diveBlend;
-      const chute = aero.chuteWeight;
-      const micro = Math.sin(aero.windPhase) * (0.018 * (1 - d * 0.45)) * (1 - chute);
-      const microAlt = Math.sin(aero.windPhase + 1.9) * (0.016 * (1 - d * 0.45)) * (1 - chute);
-      const asym = aero.asymArm;
+      parachute.scale.setScalar(aero.canopyInflate);
+      parachute.rotation.z = -aero.bankRoll * 0.8;
+      parachute.rotation.x = clampVal(aero.bodyPitch * 0.5, -0.14, 0.14);
 
-      if (state === PLAYER_STATE.PARACHUTING) {
-        parachute.scale.setScalar(aero.canopyInflate);
-        parachute.rotation.z = -aero.bankRoll * 0.65;
-        parachute.rotation.x = clampVal((aero.bodyPitch - 0.06) * 0.35, -0.22, 0.28);
-      }
-
-      // Pelvis y torso interpolados continuamente entre planeo horizontal, picada head-first y arnés vertical
-      const targetPelvisY = (0.94 - d * 0.04) * (1 - chute) + 0.88 * chute;
-      pelvisGroup.position.y = damp(pelvisGroup.position.y, targetPelvisY, 12, dt);
-      pelvisGroup.rotation.set(aero.bodyPitch, -asym * 0.12 * (1 - chute), aero.bankRoll * 0.72);
-
-      // Tensión muscular dorsal en planeo (-0.24 rad), torso recto en picada (-0.02 rad) y erguido en el arnés (-0.04 rad)
-      const skyTorsoArch = -0.24 * (1 - d) - 0.02 * d;
-      const targetTorsoX = skyTorsoArch * (1 - chute) - 0.04 * chute;
+      pelvisGroup.position.y = damp(pelvisGroup.position.y, 0.90, 16, dt);
+      pelvisGroup.rotation.set(aero.bodyPitch, 0, aero.bankRoll);
       torsoGroup.rotation.set(
-        damp(torsoGroup.rotation.x, targetTorsoX, 12, dt),
-        damp(torsoGroup.rotation.y, -asym * 0.10, 10, dt),
-        damp(torsoGroup.rotation.z, aero.bankRoll * 0.28, 12, dt)
+        damp(torsoGroup.rotation.x, 0.02, 16, dt),
+        damp(torsoGroup.rotation.y, -aero.asymArm * 0.06, 14, dt),
+        damp(torsoGroup.rotation.z, aero.bankRoll * 0.25, 16, dt)
       );
 
-      // Cuello y cabeza: inclinación positiva natural hacia el horizonte en planeo, alineada en picada y libre en paracaídas
-      const skyNeckX = -aero.headLookUp * 0.54;
-      const skyHeadX = -aero.headLookUp * 0.46;
-      const chuteNeckX = -0.10;
-      const chuteHeadX = clampVal(-0.12 - pitch * 0.38, -0.62, 0.52);
+      if (ruanaFrontPivot) ruanaFrontPivot.rotation.x = damp(ruanaFrontPivot.rotation.x, -0.04, 14, dt);
+      if (ruanaBackPivot) ruanaBackPivot.rotation.x = damp(ruanaBackPivot.rotation.x, 0.04, 14, dt);
+      if (neckGroup) neckGroup.rotation.set(damp(neckGroup.rotation.x, -0.06, 16, dt), 0, 0);
+
+      torsoGroup.updateMatrixWorld(true);
+      const asymPull = aero.asymArm * 0.04;
+      _ikTargetTorso.set(0.22, 0.52 - asymPull, 0.14);
+      _ikPoleL.set(0.75, -0.25, 0.2);
+      solveArmIK(leftArm.shoulder, leftArm.elbow, _ikTargetTorso, _ikPoleL, 0.28, 0.31);
+
+      _ikTargetTorso.set(-0.22, 0.52 + asymPull, 0.14);
+      _ikPoleR.set(-0.75, -0.25, 0.2);
+      solveArmIK(rightArm.shoulder, rightArm.elbow, _ikTargetTorso, _ikPoleR, 0.28, 0.31);
+
+      // Piernas juntas colgando verticalmente hacia abajo con leve flexión de rodilla lista para aterrizar
+      leftLeg.hip.rotation.set(damp(leftLeg.hip.rotation.x, -0.10, 16, dt), 0, damp(leftLeg.hip.rotation.z || 0, 0.03, 16, dt));
+      rightLeg.hip.rotation.set(damp(rightLeg.hip.rotation.x, -0.08, 16, dt), 0, damp(rightLeg.hip.rotation.z || 0, -0.03, 16, dt));
+      leftLeg.knee.rotation.x = damp(leftLeg.knee.rotation.x, 0.24, 16, dt);
+      rightLeg.knee.rotation.x = damp(rightLeg.knee.rotation.x, 0.22, 16, dt);
+      if (leftLeg.ankle) leftLeg.ankle.rotation.x = damp(leftLeg.ankle.rotation.x, 0.14, 16, dt);
+      if (rightLeg.ankle) rightLeg.ankle.rotation.x = damp(rightLeg.ankle.rotation.x, 0.14, 16, dt);
+      headPivot.rotation.set(damp(headPivot.rotation.x, clampVal(-pitch * 0.35, -0.45, 0.45), 16, dt), -aero.asymArm * 0.12, 0);
+
+      st.wasAirborne = true;
+      return;
+    }
+
+    if (state === PLAYER_STATE.SKYDIVING) {
+      // Descenso militar en caída libre (cero volteretas, cero inversión):
+      // - Modo 2 (d=0): Belly-to-Earth en posición Boxman (brazos en "V" ~90°, piernas al ancho de hombros y rodillas ~35°).
+      // - Modo 1 (d=1): Head-first Dive (torso recto en ángulo picado, brazos pegados a los costados, piernas juntas y rectas).
+      weaponMount.visible = false;
+      const d = aero.diveBlend;
+      const micro = Math.sin(aero.windPhase) * 0.008 * (1 - d * 0.5);
+      const asym = aero.asymArm;
+
+      pelvisGroup.position.y = damp(pelvisGroup.position.y, 0.92, 14, dt);
+      pelvisGroup.rotation.set(aero.bodyPitch, 0, aero.bankRoll);
+
+      const torsoArch = -0.22 * (1 - d);
+      torsoGroup.rotation.set(
+        damp(torsoGroup.rotation.x, torsoArch, 14, dt),
+        damp(torsoGroup.rotation.y, -asym * 0.06, 12, dt),
+        damp(torsoGroup.rotation.z, aero.bankRoll * 0.20, 14, dt)
+      );
+
       if (neckGroup) {
-        neckGroup.rotation.set(
-          damp(neckGroup.rotation.x, skyNeckX * (1 - chute) + chuteNeckX * chute, 12, dt),
-          damp(neckGroup.rotation.y || 0, -asym * 0.14, 10, dt),
-          0
-        );
+        neckGroup.rotation.set(damp(neckGroup.rotation.x, -aero.headLookUp * 0.52, 14, dt), 0, 0);
       }
       headPivot.rotation.set(
-        damp(headPivot.rotation.x, skyHeadX * (1 - chute) + chuteHeadX * chute, 12, dt),
-        damp(headPivot.rotation.y || 0, -asym * 0.18, 10, dt),
+        damp(headPivot.rotation.x, -aero.headLookUp * 0.48, 14, dt),
+        damp(headPivot.rotation.y || 0, -asym * 0.12, 12, dt),
         0
       );
 
-      if (ruanaFrontPivot) {
-        const rf = (-0.34 * (1 - d) - 0.12 * d + micro * 1.4) * (1 - chute) + (-0.06 + aero.bankRoll * 0.2) * chute;
-        ruanaFrontPivot.rotation.x = damp(ruanaFrontPivot.rotation.x, rf, 14, dt);
-      }
-      if (ruanaBackPivot) {
-        const rb = (-0.58 * (1 - d) - 0.18 * d - microAlt * 1.4) * (1 - chute) + 0.04 * chute;
-        ruanaBackPivot.rotation.x = damp(ruanaBackPivot.rotation.x, rb, 14, dt);
-      }
+      if (ruanaFrontPivot) ruanaFrontPivot.rotation.x = damp(ruanaFrontPivot.rotation.x, -0.28 * (1 - d) - 0.08 * d, 14, dt);
+      if (ruanaBackPivot) ruanaBackPivot.rotation.x = damp(ruanaBackPivot.rotation.x, -0.46 * (1 - d) - 0.12 * d, 14, dt);
 
-      // Brazos: semiflexionados y firmes estabilizando en planeo -> pegados a los costados en picada -> bandas del arnés
-      if (chute > 0.65) {
-        torsoGroup.updateMatrixWorld(true);
-        _ikTargetTorso.set(0.30, 0.94 - asym * 0.06, 0.06);
-        _ikPoleL.set(1.0, -0.3, 0);
-        solveArmIK(leftArm.shoulder, leftArm.elbow, _ikTargetTorso, _ikPoleL, 0.28, 0.31);
+      // Brazos: Boxman (codos ~90° a la altura de hombros, antebrazos al frente) <-> pegados a los costados en picada
+      const shX = -1.35 * (1 - d) + 0.18 * d;
+      const shZ = 0.68 * (1 - d) + 0.08 * d;
+      const elX = -1.18 * (1 - d) - 0.06 * d;
+      const asymArmMod = asym * 0.10 * (1 - d * 0.5);
 
-        _ikTargetTorso.set(-0.30, 0.94 + asym * 0.06, 0.06);
-        _ikPoleR.set(-1.0, -0.3, 0);
-        solveArmIK(rightArm.shoulder, rightArm.elbow, _ikTargetTorso, _ikPoleR, 0.28, 0.31);
-      } else {
-        const shXBase = -1.62 * (1 - d) + 0.22 * d;
-        const shZSpread = 0.56 * (1 - d) + 0.09 * d;
-        const elBend = -0.54 * (1 - d) - 0.10 * d;
-        const asymPitch = asym * 0.18 * (1 - d * 0.5);
-        const asymSpread = asym * 0.16 * (1 - d * 0.6);
+      leftArm.shoulder.rotation.set(
+        damp(leftArm.shoulder.rotation.x, shX - asymArmMod + micro, 14, dt),
+        0,
+        damp(leftArm.shoulder.rotation.z || 0, -(shZ + asymArmMod), 14, dt)
+      );
+      leftArm.elbow.rotation.set(damp(leftArm.elbow.rotation.x, elX, 14, dt), 0, 0);
 
-        leftArm.shoulder.rotation.set(
-          damp(leftArm.shoulder.rotation.x, shXBase - asymPitch + micro, 14, dt),
-          0,
-          damp(leftArm.shoulder.rotation.z || 0, -(shZSpread + asymSpread), 14, dt)
-        );
-        leftArm.elbow.rotation.set(damp(leftArm.elbow.rotation.x, elBend - asym * 0.10, 14, dt), 0, 0);
+      rightArm.shoulder.rotation.set(
+        damp(rightArm.shoulder.rotation.x, shX + asymArmMod - micro, 14, dt),
+        0,
+        damp(rightArm.shoulder.rotation.z || 0, shZ - asymArmMod, 14, dt)
+      );
+      rightArm.elbow.rotation.set(damp(rightArm.elbow.rotation.x, elX, 14, dt), 0, 0);
 
-        rightArm.shoulder.rotation.set(
-          damp(rightArm.shoulder.rotation.x, shXBase + asymPitch - micro, 14, dt),
-          0,
-          damp(rightArm.shoulder.rotation.z || 0, shZSpread - asymSpread, 14, dt)
-        );
-        rightArm.elbow.rotation.set(damp(rightArm.elbow.rotation.x, elBend + asym * 0.10, 14, dt), 0, 0);
-      }
+      // Piernas: al ancho de hombros y semiflexionadas (~35° = 0.62 rad) en planeo <-> juntas y rectas en picada
+      const hipX = 0.22 * (1 - d) + 0.02 * d;
+      const hipZ = 0.17 * (1 - d) + 0.02 * d;
+      const kneeX = 0.62 * (1 - d) + 0.04 * d;
+      const ankleX = 0.32 * (1 - d) + 0.45 * d;
 
-      // Piernas: firmes atrás con rodillas levemente flexionadas en planeo -> juntas y estiradas en picada -> arnés
-      const hipXSky = 0.26 * (1 - d) + 0.04 * d;
-      const hipZSky = 0.14 * (1 - d) + 0.025 * d;
-      const kneeSky = 0.48 * (1 - d) + 0.06 * d;
-      const ankleSky = 0.38 * (1 - d) + 0.52 * d;
-
-      const hipLX = hipXSky * (1 - chute) - 0.26 * chute + micro * 0.6;
-      const hipRX = hipXSky * (1 - chute) - 0.14 * chute + microAlt * 0.6;
-      const hipZ = hipZSky * (1 - chute) + 0.07 * chute;
-      const kneeL = kneeSky * (1 - chute) + 0.36 * chute + micro;
-      const kneeR = kneeSky * (1 - chute) + 0.26 * chute + microAlt;
-      const ankleRot = ankleSky * (1 - chute) + 0.32 * chute;
-
-      leftLeg.hip.rotation.set(damp(leftLeg.hip.rotation.x, hipLX, 14, dt), 0, damp(leftLeg.hip.rotation.z || 0, hipZ, 14, dt));
-      rightLeg.hip.rotation.set(damp(rightLeg.hip.rotation.x, hipRX, 14, dt), 0, damp(rightLeg.hip.rotation.z || 0, -hipZ, 14, dt));
-      leftLeg.knee.rotation.x = damp(leftLeg.knee.rotation.x, kneeL, 14, dt);
-      rightLeg.knee.rotation.x = damp(rightLeg.knee.rotation.x, kneeR, 14, dt);
-      if (leftLeg.ankle) leftLeg.ankle.rotation.x = damp(leftLeg.ankle.rotation.x, ankleRot, 14, dt);
-      if (rightLeg.ankle) rightLeg.ankle.rotation.x = damp(rightLeg.ankle.rotation.x, ankleRot, 14, dt);
+      leftLeg.hip.rotation.set(damp(leftLeg.hip.rotation.x, hipX, 14, dt), 0, damp(leftLeg.hip.rotation.z || 0, hipZ, 14, dt));
+      rightLeg.hip.rotation.set(damp(rightLeg.hip.rotation.x, hipX, 14, dt), 0, damp(rightLeg.hip.rotation.z || 0, -hipZ, 14, dt));
+      leftLeg.knee.rotation.x = damp(leftLeg.knee.rotation.x, kneeX + micro, 14, dt);
+      rightLeg.knee.rotation.x = damp(rightLeg.knee.rotation.x, kneeX - micro, 14, dt);
+      if (leftLeg.ankle) leftLeg.ankle.rotation.x = damp(leftLeg.ankle.rotation.x, ankleX, 14, dt);
+      if (rightLeg.ankle) rightLeg.ankle.rotation.x = damp(rightLeg.ankle.rotation.x, ankleX, 14, dt);
 
       st.wasAirborne = true;
       return;

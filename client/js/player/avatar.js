@@ -130,14 +130,14 @@ export function createParachuteCanopy() {
 
   const cordMat = new THREE.LineBasicMaterial({ color: '#e2e8f0' });
   [
-    [-1.25, -0.5, -0.28],
-    [1.25, -0.5, 0.28],
-    [-1.25, 0.5, -0.28],
-    [1.25, 0.5, 0.28]
+    [-1.25, -0.5, -0.21],
+    [1.25, -0.5, 0.21],
+    [-1.25, 0.5, -0.21],
+    [1.25, 0.5, 0.21]
   ].forEach(([cx, cz, hx]) => {
     const cGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(cx, -0.18, cz),
-      new THREE.Vector3(hx, -1.12, 0.04)
+      new THREE.Vector3(hx, -1.20, 0.12)
     ]);
     parachute.add(new THREE.Line(cGeo, cordMat));
   });

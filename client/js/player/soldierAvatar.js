@@ -53,15 +53,20 @@ const LEG_SIDES = [
 const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
 const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
-/** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para planear horizontal o caer en picada. */
+/** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
-/** Poses de manos respecto al cuello: estabilización semiflexionada en planeo, pegadas a los costados en picada y arnés. */
-const SKYDIVE_HAND = { x: 0.54, y: 0.04, z: 0.20 };
-const SKYDIVE_DIVE_HAND = { x: 0.21, y: -0.50, z: -0.07 };
-const RAMP_DIVE_HAND = { x: 0.48, y: 0.22, z: 0.28 };
-const CHUTE_HAND = { x: 0.24, y: 0.55, z: 0.04 };
-/** Rapidez con que el cuerpo sigue los giros de la vista en el aire (1/s), dejando un alabeo natural en cada viraje. */
-const AIR_YAW_FOLLOW = 7.0;
+/**
+ * Poses tácticas de manos respecto al cuello (dentro del alcance real de ~0.46 m del brazo para no estirar la malla):
+ * - SKYDIVE_HAND: posición Boxman (codos flexionados ~90° a altura de hombros, antebrazos firmes hacia adelante).
+ * - SKYDIVE_DIVE_HAND: pegados firmemente a los costados del torso con manos apuntando atrás/arriba en picada.
+ * - CHUTE_HAND: levantadas de forma natural sujetando los elevadores del arnés a altura de cabeza/hombros.
+ */
+const SKYDIVE_HAND = { x: 0.40, y: 0.18, z: 0.22 };
+const SKYDIVE_DIVE_HAND = { x: 0.20, y: -0.44, z: -0.06 };
+const RAMP_DIVE_HAND = { x: 0.42, y: 0.20, z: 0.24 };
+const CHUTE_HAND = { x: 0.21, y: 0.21, z: 0.14 };
+/** Seguimiento firme del rumbo de cámara en el aire (1/s), sin giros rezagados que provoquen volteretas. */
+const AIR_YAW_FOLLOW = 11.0;
 /** Huesos que toma la pose de apuntado (sin columna ni cabeza: el clip original gira el torso). */
 const AIM_BONES = ['LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand'];
 
@@ -185,6 +190,7 @@ function extractPose(clip, bones) {
 
 const _lateral = new THREE.Vector3();
 const _forward = new THREE.Vector3();
+const _flightUp = new THREE.Vector3();
 const _upVec = new THREE.Vector3();
 const _handPose = { x: 0, y: 0, z: 0 };
 const _target = new THREE.Vector3();
@@ -409,8 +415,12 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
   const tint = new THREE.Color(0xffffff).lerp(new THREE.Color(accentHex), 0.22);
   const mats = [];
   const bones = new Map();
+  const bindPose = [];
   body.traverse((o) => {
-    if (o.isBone) bones.set(o.name, o);
+    if (o.isBone) {
+      bones.set(o.name, o);
+      bindPose.push([o, o.quaternion.clone(), o.position.clone()]);
+    }
     if (o.isMesh) {
       o.material = o.material.clone();
       o.material.color.copy(tint);
@@ -513,7 +523,9 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     const reversible = choice.clip === SOLDIER_CLIPS.walk || choice.clip === SOLDIER_CLIPS.crouch;
     const dir = reversible ? st.walkDir : 1;
     if (choice.holdAt >= 0) {
-      action.time = Math.min(choice.holdAt, action.getClip().duration);
+      // Alternar 1e-4 s invalida la caché interna de PropertyMixer para que siempre restaure los huesos antes de la IK
+      st.holdFlip = st.holdFlip ? 0 : 1e-4;
+      action.time = Math.min(choice.holdAt + st.holdFlip, action.getClip().duration);
       action.timeScale = 0;
     } else {
       action.timeScale = choice.timeScale * dir;
@@ -555,21 +567,47 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     const aero = st.aero;
     st.flyBlend = aero.skydiveWeight;
     st.chuteBlend = aero.chuteWeight;
+    const airborneBlend = st.state === PLAYER_STATE.PARACHUTING ? 1 : Math.max(st.flyBlend, st.chuteBlend);
 
-    // Micro-oscilación tensa contra el viento (sin rebote suelto de muñeco de trapo)
-    const microLift = Math.sin(aero.windPhase * 0.5) * 0.012 * st.flyBlend * (1 - aero.diveBlend * 0.5);
-    body.position.y = bodyBaseY + microLift;
+    // Posición vertical limpia (cero oscilación sinusoidal en el tronco durante el descenso)
+    body.position.y = bodyBaseY;
     body.position.z = 0;
     body.rotation.y = st.lowerYaw;
     root.updateWorldMatrix(true, true);
 
     flight.getWorldQuaternion(_qa);
     _lateral.set(1, 0, 0).applyQuaternion(_qa);
+    _flightUp.set(0, 1, 0).applyQuaternion(_qa);
     _forward.set(0, 0, 1).applyQuaternion(_qa);
     _upVec.set(0, 1, 0).applyQuaternion(root.getWorldQuaternion(_qb));
 
     // 1) Sentado en el banco de la bodega: cadera sobre la lona, espalda al respaldo, botas en el piso
     applySeatedPose(seatRig, st.sitBlend, TROOP_SEAT);
+
+    // 1a-pre) Enderezar pelvis y hombros en el aire: el clip Idle deja la cadera girada ~45° de lado, lo que al
+    //         inclinarse en caída libre provocaba alabeo permanente y volteretas laterales (boca arriba).
+    if (airborneBlend > 0.01) {
+      const align = Math.min(1, airborneBlend * 1.15);
+      const upL = bones.get('LeftUpLeg');
+      const upR = bones.get('RightUpLeg');
+      if (upL && upR) {
+        flight.worldToLocal(upL.getWorldPosition(_pA));
+        flight.worldToLocal(upR.getWorldPosition(_pB));
+        const hipYawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+        const hipRollErr = Math.atan2(_pA.y - _pB.y, _pA.x - _pB.x);
+        rotateBoneWorld(bones.get('Hips'), _flightUp, hipYawErr * align);
+        rotateBoneWorld(bones.get('Hips'), _forward, -hipRollErr * align);
+      }
+      const shL = bones.get('LeftArm');
+      const shR = bones.get('RightArm');
+      if (shL && shR) {
+        flight.worldToLocal(shL.getWorldPosition(_pA));
+        flight.worldToLocal(shR.getWorldPosition(_pB));
+        const shYawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+        rotateBoneWorld(bones.get('Spine01'), _flightUp, shYawErr * 0.55 * align);
+        rotateBoneWorld(bones.get('Spine'), _flightUp, shYawErr * 0.45 * align);
+      }
+    }
 
     // 1a) Impulso controlado en el borde de la rampa del avión antes de entrar en planeo
     if (st.rampBlend > 0.01 && st.flyBlend < 0.85) {
@@ -586,35 +624,33 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     // 1b) Sistema aerodinámico rígido de dos poses:
     //     - Pose 1 (dive=0): planeo belly-to-earth arqueado, brazos semiflexionados, piernas firmes y vista al horizonte.
     //     - Pose 2 (dive=1): picada head-first vertical, torso recto, brazos pegados a los costados y piernas estiradas.
-    if (st.flyBlend > 0.01) {
+    if (st.flyBlend > 0.01 && st.state === PLAYER_STATE.SKYDIVING) {
       const dive = aero.diveBlend;
-      const microA = Math.sin(aero.windPhase) * (0.018 * (1 - dive * 0.45));
-      const microB = Math.sin(aero.windPhase + 1.9) * (0.016 * (1 - dive * 0.45));
+      const micro = Math.sin(aero.windPhase) * 0.008 * (1 - dive * 0.5);
 
-      // Tensión muscular dorsal en planeo (-0.22 rad) -> torso completamente recto en picada (-0.02 rad)
-      const arch = (-0.22 * (1 - dive) - 0.02 * dive) * st.flyBlend;
+      const arch = -0.22 * (1 - dive) * st.flyBlend;
       rotateBoneWorld(bones.get('Spine02'), _lateral, arch * 0.30);
       rotateBoneWorld(bones.get('Spine01'), _lateral, arch * 0.40);
       rotateBoneWorld(bones.get('Spine'), _lateral, arch * 0.30);
 
-      // Piernas firmes con leve flexión en planeo (0.50 rad) -> juntas y estiradas cortando el viento en picada (0.07 rad)
-      const thighBack = (0.28 * (1 - dive) + 0.04 * dive) * st.flyBlend;
-      const kneeBend = (0.50 * (1 - dive) + 0.07 * dive) * st.flyBlend;
-      const legSpread = (0.14 * (1 - dive) + 0.025 * dive) * st.flyBlend;
-      const footPoint = (0.36 * (1 - dive) + 0.50 * dive) * st.flyBlend;
+      // Piernas: al ancho de hombros y semiflexionadas hacia arriba (~35° = 0.62 rad) en Modo 2 <-> juntas y rectas en Modo 1
+      const thighBack = (0.22 * (1 - dive) + 0.02 * dive) * st.flyBlend;
+      const kneeBend = (0.62 * (1 - dive) + 0.04 * dive) * st.flyBlend;
+      const legSpread = (0.17 * (1 - dive) + 0.02 * dive) * st.flyBlend;
+      const footPoint = (0.32 * (1 - dive) + 0.46 * dive) * st.flyBlend;
       for (let i = 0; i < LEG_SIDES.length; i++) {
         const side = LEG_SIDES[i];
-        const tremor = (i === 0 ? microA : microB) * st.flyBlend;
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, thighBack + tremor * 0.45);
-        rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * legSpread);
+        const tremor = (i === 0 ? micro : -micro) * st.flyBlend;
+        rotateBoneWorld(bones.get(side.upLeg), _lateral, thighBack);
+        rotateBoneWorld(bones.get(side.upLeg), _forward, side.sign * legSpread);
         rotateBoneWorld(bones.get(side.leg), _lateral, kneeBend + tremor);
         rotateBoneWorld(bones.get(side.foot), _lateral, footPoint);
       }
 
-      // Animación de mirar hacia arriba/horizonte mientras planea (limitada en aero.headLookUp para no quebrar la malla)
-      const neckLift = -aero.headLookUp * 0.58 * st.flyBlend;
-      const headLift = -aero.headLookUp * 0.42 * st.flyBlend;
-      const airLookTurn = Math.max(-0.38, Math.min(0.38, -aero.asymArm * 0.26 - st.yawLag * 0.42)) * st.flyBlend;
+      // Cabeza firme hacia el horizonte en Modo 2 y hacia el objetivo en tierra en Modo 1
+      const neckLift = -aero.headLookUp * 0.56 * st.flyBlend;
+      const headLift = -aero.headLookUp * 0.44 * st.flyBlend;
+      const airLookTurn = Math.max(-0.26, Math.min(0.26, -aero.asymArm * 0.20)) * st.flyBlend;
       rotateBoneWorld(bones.get('neck'), _lateral, neckLift);
       rotateBoneWorld(bones.get('Head'), _lateral, headLift);
       rotateBoneWorld(bones.get('neck'), _upVec, airLookTurn * 0.45);
@@ -623,20 +659,21 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       _handPose.x = SKYDIVE_HAND.x + (SKYDIVE_DIVE_HAND.x - SKYDIVE_HAND.x) * dive;
       _handPose.y = SKYDIVE_HAND.y + (SKYDIVE_DIVE_HAND.y - SKYDIVE_HAND.y) * dive;
       _handPose.z = SKYDIVE_HAND.z + (SKYDIVE_DIVE_HAND.z - SKYDIVE_HAND.z) * dive;
-      placeHandsRelativeToNeck(_handPose, st.flyBlend, microA * 0.7, aero.asymArm * (1 - dive * 0.55));
+      placeHandsRelativeToNeck(_handPose, st.flyBlend, micro * 0.5, aero.asymArm * (1 - dive * 0.5));
     }
 
-    // 1c) Paracaídas: interpolación fluida desde planeo o picada hacia postura vertical colgada del arnés
+    // 1c) Paracaídas abierto: postura vertical estricta colgado del arnés, piernas juntas abajo con leve flexión
+    //     de rodilla lista para aterrizar y brazos levantados con naturalidad a los elevadores (sin estirar huesos).
     if (st.chuteBlend > 0.01) {
-      const gentleSway = Math.sin(st.clock * 1.9) * 0.025;
+      const cb = st.state === PLAYER_STATE.PARACHUTING ? Math.max(0.75, st.chuteBlend) : st.chuteBlend;
       for (let i = 0; i < LEG_SIDES.length; i++) {
         const side = LEG_SIDES[i];
-        const phase = i === 0 ? gentleSway : -gentleSway;
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, (-0.18 + phase) * st.chuteBlend);
-        rotateBoneWorld(bones.get(side.leg), _lateral, (0.28 + Math.abs(phase)) * st.chuteBlend);
-        rotateBoneWorld(bones.get(side.foot), _lateral, 0.24 * st.chuteBlend);
+        rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.10 * cb);
+        rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * 0.025 * cb);
+        rotateBoneWorld(bones.get(side.leg), _lateral, 0.24 * cb);
+        rotateBoneWorld(bones.get(side.foot), _lateral, 0.16 * cb);
       }
-      placeHandsRelativeToNeck(CHUTE_HAND, st.chuteBlend, 0, aero.asymArm * 0.45);
+      placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
     }
 
     // 2) Libre movimiento de torso, cuello y cabeza con la mirada (arriba/abajo y giro horizontal)
@@ -808,21 +845,20 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     ai.yawRate = st.yawRate;
     const aero = stepAerodynamicFallPose(st.aero, ai, dt);
 
-    const airborne = Math.max(aero.skydiveWeight, aero.chuteWeight);
-    st.yawLag *= airborne > 0.02 ? Math.exp(-AIR_YAW_FOLLOW * dt) : 0;
-    st.yawLag = Math.max(-0.48, Math.min(0.48, st.yawLag));
+    const airborne = st.state === PLAYER_STATE.PARACHUTING ? 1 : Math.max(aero.skydiveWeight, aero.chuteWeight);
+    st.yawLag *= st.state === PLAYER_STATE.SKYDIVING ? Math.exp(-AIR_YAW_FOLLOW * dt) : 0;
+    st.yawLag = Math.max(-0.14, Math.min(0.14, st.yawLag));
 
     const ramp = st.rampBlend * (1 - airborne);
-    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.56;
+    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50;
     flight.rotation.z = aero.bankRoll * airborne;
-
-    const airSlipYaw = Math.abs(st.velSide) > 0.5 ? Math.atan2(st.velSide, Math.max(5.5, Math.abs(st.velFwd))) * 0.38 : 0;
-    flight.rotation.y = (st.yawLag + airSlipYaw * (1 - aero.diveBlend * 0.6)) * airborne;
+    // En paracaídas yaw=0 estricto; en caída libre acotado a ±8° para evitar acople Euler YXZ -> roll
+    flight.rotation.y = st.state === PLAYER_STATE.SKYDIVING ? st.yawLag * aero.skydiveWeight : 0;
 
     if (parachute.visible) {
       parachute.scale.setScalar(aero.canopyInflate);
-      parachute.rotation.z = -aero.bankRoll * 0.55;
-      parachute.rotation.x = Math.max(-0.22, Math.min(0.28, (aero.bodyPitch - 0.06) * 0.32));
+      parachute.rotation.z = -aero.bankRoll * 0.8;
+      parachute.rotation.x = Math.max(-0.14, Math.min(0.14, aero.bodyPitch * 0.5));
     }
 
     // En tierra: las piernas se orientan hacia el vector de avance (diagonales/lateral/atrás) y acompañan giros en sitio
@@ -944,6 +980,15 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
         }
       }
       mixer.update(dt);
+      if (inFreefallOrChute) {
+        // Partir cada fotograma aéreo de la pose base simétrica (A-pose): impide acumulación de rotaciones y elimina
+        // el giro lateral de 45° en la cadera del clip Idle.
+        for (let i = 0; i < bindPose.length; i++) {
+          const entry = bindPose[i];
+          entry[0].quaternion.copy(entry[1]);
+          entry[0].position.copy(entry[2]);
+        }
+      }
       applyProceduralPose(dt);
 
       if (st.damageFlash > 0) {

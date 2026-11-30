@@ -31,8 +31,13 @@ test('soldado: deslizar, saltar, nadar, morir y fases del avión', () => {
   const ramp = pick(PLAYER_STATE.PLANE, MOVE_MODE.RAMP_JUMP);
   assert.equal(ramp.clip, SOLDIER_CLIPS.jump);
   assert.equal(ramp.rampDive, true, 'salto en rampa inicia el impulso hacia caída libre');
-  assert.equal(pick(PLAYER_STATE.SKYDIVING, MOVE_MODE.FALL).skydive, true, 'caída libre = pose de planeo');
-  assert.equal(pick(PLAYER_STATE.PARACHUTING, MOVE_MODE.FALL).parachute, true);
+  const sky = pick(PLAYER_STATE.SKYDIVING, MOVE_MODE.FALL);
+  assert.equal(sky.skydive, true, 'caída libre = pose aerodinámica');
+  assert.equal(sky.timeScale, 0, 'congela el idle base para eliminar balanceo de muñeco de trapo');
+  assert.ok(sky.holdAt >= 0);
+  const chute = pick(PLAYER_STATE.PARACHUTING, MOVE_MODE.FALL);
+  assert.equal(chute.parachute, true);
+  assert.equal(chute.timeScale, 0);
   assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.IDLE).skydive, false);
 });
 

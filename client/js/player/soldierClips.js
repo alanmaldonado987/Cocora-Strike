@@ -63,15 +63,15 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     out.sit = true;
     return out;
   }
-  // Caída libre y paracaídas: base de idle + pose procedural de planeo (cuerpo horizontal, brazos abiertos) o de
-  // manos en las bandas; ya no se congela el clip de salto, que dejaba el cuerpo vertical girando con la cámara
+  // Caída libre y paracaídas: clip base congelado (cero balanceo flojo del idle) + pose aerodinámica rígida de
+  // dos estados (planeo horizontal belly-to-earth <-> picada vertical head-first) o colgado firme del arnés
   if (state === PLAYER_STATE.SKYDIVING) {
-    set(out, SOLDIER_CLIPS.idle, 0.5);
+    set(out, SOLDIER_CLIPS.idle, 0, true, 0);
     out.skydive = true;
     return out;
   }
   if (state === PLAYER_STATE.PARACHUTING) {
-    set(out, SOLDIER_CLIPS.idle, 0.6);
+    set(out, SOLDIER_CLIPS.idle, 0, true, 0);
     out.parachute = true;
     return out;
   }

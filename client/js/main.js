@@ -177,10 +177,16 @@ const net = new NetworkManager(scene, {
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
       nextMapPending = true;
-      setTimeout(() => {
+      setTimeout(async () => {
+        if (world.builtSeed === data.nextSeed) {
+          nextMapPending = false;
+          return;
+        }
+        // Por pasos: la sala sigue respondiendo mientras se arma el mapa (antes la congelaba varios segundos)
+        const built = await world.buildFromSeedAsync(data.nextSeed);
         nextMapPending = false;
-        if (world.builtSeed === data.nextSeed) return;
-        currentMap = world.buildFromSeed(data.nextSeed);
+        if (!built) return; // el inicio de la partida la reemplazó
+        currentMap = built;
         minimap.bake(currentMap);
         gpuReady = false;
         gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });

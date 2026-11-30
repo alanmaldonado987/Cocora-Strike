@@ -46,7 +46,14 @@ export const structureMethods = {
     );
   },
 
+  /** Igual que buildRealisticStructuresAndPOIsSteps, de corrido. */
   buildRealisticStructuresAndPOIs(map) {
+    const steps = this.buildRealisticStructuresAndPOIsSteps(map);
+    while (!steps.next().done);
+  },
+
+  /** Estructuras del mapa como generador: cede entre secciones y cada 3 edificios (era ~1.6 s seguidos). */
+  *buildRealisticStructuresAndPOIsSteps(map) {
     const stoneMat = createCelToonMaterial({ color: '#788290' });
     const darkStoneMat = createCelToonMaterial({ color: '#535d6b' });
     const ruinStoneMat = createCelToonMaterial({ color: '#64707d' });
@@ -89,6 +96,7 @@ export const structureMethods = {
     this.structuresGroup.add(fountain);
 
     // 4 Puentes de Piedra Reparados ("Modelos 3D/": sin wireframe/contornos negros sucios ni bloques desfasados)
+    yield;
     for (const br of map.bridges) {
       const cleanBridge = buildCleanStoneBridge(br, map);
       cleanBridge.traverse((o) => {
@@ -99,6 +107,7 @@ export const structureMethods = {
 
     // Cuevas Rocosas Explorables
     const caveRockGeo = perturbGeometry(new THREE.DodecahedronGeometry(1.0, 1), 0.22, 141);
+    yield;
     for (const cv of map.caves || []) {
       const g = new THREE.Group();
       g.position.set(cv.x, cv.floorY, cv.z);
@@ -167,6 +176,7 @@ export const structureMethods = {
     }
 
     // Casas Destruidas / En Ruinas
+    yield;
     for (const rh of map.ruinedHouses || []) {
       const g = new THREE.Group();
       const foundH = Math.max(0.6, rh.floorY - rh.minGroundY);
@@ -215,6 +225,7 @@ export const structureMethods = {
     caveRockGeo.dispose();
 
     // Ruinas Precolombinas
+    yield;
     for (const r of map.ruins) {
       const g = new THREE.Group();
       const platform = new THREE.Mesh(new THREE.CylinderGeometry(10.8, 11.8, 3.0, 12), ruinStoneMat);
@@ -238,7 +249,10 @@ export const structureMethods = {
 
     // Casas Coloniales Reparadas ("Modelos 3D/": tejas 3D con computeVertexNormals() + luz cálida y ventanas con cristal transparente real)
     let warmHouseLights = 0;
+    yield;
+    let builtSinceYield = 0;
     for (const b of map.buildings) {
+      if (++builtSinceYield % 3 === 0) yield;
       const g = new THREE.Group();
       const foundH = Math.max(0.8, b.floorY - b.minGroundY);
       const foundation = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.72, foundH, b.d + 0.72), CM.stoneFoundation);
@@ -529,6 +543,7 @@ export const structureMethods = {
     // Construir Puertas Interactivas/Destructibles (E para abrir/cerrar, destructibles a disparos)
     // Hoja, panel y pomo de todas las puertas en tres InstancedMesh (doorBatch.js); cada puerta conserva su pivote
     this.doorBatcher = new DoorBatcher(this.structuresGroup, { leaf: doorWoodMat, inset: zocaloOrBeamMat(beamMat), handle: goldMat });
+    yield;
     for (const d of map.doors || []) {
       const pivot = new THREE.Group();
       const halfW = d.width * 0.5;
@@ -566,7 +581,9 @@ export const structureMethods = {
       if (w.broken) this.windowBatcher.setVisible(w.id, false);
     }
 
+    yield;
     this.mergeStaticStructures();
+    yield;
     this.addEraStructures(map);
   },
 

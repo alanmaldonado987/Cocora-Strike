@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { isSharedCocoraResource } from './cocoraAssets.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
-import { generateCocoraMap, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
+import { generateCocoraMapSteps, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { mixMethods } from '../core/mixin.js';
 import { ServerClock } from '../net/interpolation.js';
 import { aircraftMethods } from './aircraft.js';
@@ -158,6 +158,7 @@ export class VoxelWorld {
    * @returns {any} mapData
    */
   buildFromSeed(seed) {
+    this._buildToken = (this._buildToken || 0) + 1; // cancela una construcción por pasos en curso
     for (const phase of this.buildPhases(seed)) phase.run();
     return this.mapData;
   }
@@ -168,9 +169,16 @@ export class VoxelWorld {
    * @returns {Promise<any>} mapData
    */
   async buildFromSeedAsync(seed) {
+    const token = (this._buildToken = (this._buildToken || 0) + 1);
     for (const phase of this.buildPhases(seed)) {
-      phase.run();
+      // Las fases que son generadores (mapa, estructuras) ceden también entre sus pasos
+      const steps = phase.steps();
+      while (!steps.next().done) {
+        await yieldToMain();
+        if (this._buildToken !== token) return null; // otra construcción la reemplazó
+      }
       await yieldToMain();
+      if (this._buildToken !== token) return null;
     }
     return this.mapData;
   }
@@ -178,11 +186,26 @@ export class VoxelWorld {
   /** Fases de construcción; los tiempos (ms) quedan en this.buildTimings. */
   buildPhases(seed) {
     const timings = (this.buildTimings = {});
+    // Una fase es una función o un generador (cede entre pasos); el tiempo medido es el de trabajo, sin esperas
     const phase = (name, fn) => ({
-      run: () => {
-        const t = performance.now();
-        fn();
-        timings[name] = Math.round(performance.now() - t);
+      *steps() {
+        let t = performance.now();
+        const r = fn();
+        let spent = performance.now() - t;
+        if (r && typeof r.next === 'function') {
+          for (;;) {
+            t = performance.now();
+            const s = r.next();
+            spent += performance.now() - t;
+            if (s.done) break;
+            yield;
+          }
+        }
+        timings[name] = Math.round(spent);
+      },
+      run() {
+        const steps = this.steps();
+        while (!steps.next().done);
       }
     });
     return [
@@ -207,13 +230,13 @@ export class VoxelWorld {
         // Mundo de colisión Rapier del mapa (raycasts exactos); se libera el del mapa anterior
         if (this.mapData) disposePhysicsWorld(this.mapData);
       }),
-      phase('mapa', () => {
-        this.mapData = generateCocoraMap(seed);
-      }),
+      phase('mapa', function* () {
+        this.mapData = yield* generateCocoraMapSteps(seed);
+      }.bind(this)),
       phase('fisica', () => attachPhysicsWorld(this.mapData)),
       phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
-      phase('estructuras', () => this.buildRealisticStructuresAndPOIs(this.mapData)),
+      phase('estructuras', () => this.buildRealisticStructuresAndPOIsSteps(this.mapData)),
       phase('vegetacion', () => this.buildInstancedEnvironment(this.mapData)),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
       phase('horizonte', () => {

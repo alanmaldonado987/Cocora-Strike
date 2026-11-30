@@ -10,7 +10,23 @@
 //   - avión y tormenta: la parte que cambia en cada tick y el resto en fotogramas clave.
 // El decodificador del cliente reconstruye EXACTAMENTE los mismos objetos de antes ({ t, players, wildlife,
 // plane, storm, aliveCount }), así que el resto del cliente no cambia.
+// Las listas calientes de jugadores y fauna viajan en binario (snapshotBinary.js), sin convertir números a texto
+// en cada tick. Los ids de jugador van en una tabla (`pid`) que solo se reenvía al cambiar o en el fotograma
+// clave, y cada jugador manda solo los campos que cambiaron (máscara de bits; filas completas en el fotograma
+// clave). `n` numera los ticks: si el cliente ve un salto (reconexión), espera al fotograma clave.
 // @ts-check
+
+import {
+  PLAYER_HOT_COLUMNS,
+  WILDLIFE_COLUMNS,
+  StringTable,
+  packRows,
+  unpackRows,
+  packDeltaRows,
+  unpackDeltaRows,
+  escapeMap,
+  columnsFor
+} from './snapshotBinary.js';
 
 /** Fotograma clave: reenvía todo lo frío cada segundo (clientes recién llegados, paquetes perdidos). */
 export const KEYFRAME_TICKS = 20;
@@ -43,6 +59,9 @@ export const WILDLIFE_FIELDS = Object.freeze([
 /** Parte del avión que cambia en cada tick. */
 export const PLANE_HOT_FIELDS = Object.freeze(['x', 'y', 'z', 'elapsed', 'active']);
 
+const PLAYER_COLUMNS = columnsFor(PLAYER_HOT_FIELDS, PLAYER_HOT_COLUMNS);
+const WILDLIFE_COLUMN_LIST = columnsFor(WILDLIFE_FIELDS, WILDLIFE_COLUMNS);
+
 function packFields(obj, fields) {
   const out = new Array(fields.length);
   for (let i = 0; i < fields.length; i++) {
@@ -63,7 +82,15 @@ function unpackFields(arr, fields, into) {
 
 /** Codificador del servidor (uno por sala): recuerda lo último enviado para mandar solo cambios. */
 export class WorldTickEncoder {
-  constructor() {
+  /** @param {{ binary?: boolean }} [options] binary=false: todo en JSON (como antes) */
+  constructor({ binary = true } = {}) {
+    this.binary = binary;
+    /** firma de la última tabla de ids enviada */
+    this.pidSig = null;
+    /** @type {Map<string, number>} */
+    this.pidIndex = new Map();
+    /** @type {Map<string, any[]>} última fila caliente enviada por jugador (base del envío diferencial) */
+    this.lastRows = new Map();
     this.tickCount = 0;
     /** @type {Map<string, string>} firma JSON de los campos fríos enviados por jugador */
     this.coldSig = new Map();
@@ -73,6 +100,9 @@ export class WorldTickEncoder {
 
   /** Fuerza fotograma clave en el próximo tick (nueva ronda, alguien se une). */
   reset() {
+    this.pidSig = null;
+    this.pidIndex = new Map();
+    this.lastRows.clear();
     this.tickCount = 0;
     this.coldSig.clear();
     this.planeRef = null;
@@ -137,14 +167,49 @@ export class WorldTickEncoder {
 
     if (full.storm && (keyframe || this.tickCount % STORM_EVERY_TICKS === 0)) msg.s = full.storm;
 
+    if (this.binary) this.packBinary(msg, keyframe);
+
     this.tickCount++;
     return msg;
+  }
+
+  /** Pasa msg.p (y msg.w) a binario: msg.pb / msg.wb + tabla de cadenas msg.st (+ escapes msg.bx). */
+  packBinary(msg, keyframe) {
+    const ids = Object.keys(msg.p);
+    const sig = ids.join('\n');
+    if (keyframe || sig !== this.pidSig) {
+      msg.pid = ids;
+      this.pidSig = sig;
+      this.pidIndex = new Map(ids.map((id, i) => [id, i]));
+    }
+    const strings = new StringTable();
+    /** @type {Array<[number, number, number, any]>} */
+    const escapes = [];
+    const rows = ids.map((id) => msg.p[id]);
+    const prev = ids.map((id) => (keyframe ? null : this.lastRows.get(id) ?? null));
+    msg.pb = packDeltaRows(rows, prev, ids.map((id) => /** @type {number} */ (this.pidIndex.get(id))), PLAYER_COLUMNS, strings, escapes, 0);
+    if (keyframe) this.lastRows.clear();
+    ids.forEach((id, i) => this.lastRows.set(id, rows[i]));
+    delete msg.p;
+    msg.n = this.tickCount;
+    if (msg.w) {
+      msg.wb = packRows(msg.w, WILDLIFE_COLUMN_LIST, strings, escapes, 1);
+      delete msg.w;
+    }
+    msg.st = strings.list;
+    if (escapes.length > 0) msg.bx = escapes;
   }
 }
 
 /** Decodificador del cliente: reconstruye el snapshot completo con la caché de lo frío. */
 export class WorldTickDecoder {
   constructor() {
+    /** @type {string[] | null} tabla de ids de jugador de la parte binaria */
+    this.pid = null;
+    /** @type {Map<string, any[]>} última fila caliente por jugador (base del envío diferencial) */
+    this.lastRows = new Map();
+    /** número del último tick binario decodificado */
+    this.lastN = -1;
     /** @type {Map<string, Record<string, any>>} */
     this.cold = new Map();
     this.planeCold = null;
@@ -173,6 +238,7 @@ export class WorldTickDecoder {
    * @returns {{ t: number, players: Record<string, any>, wildlife?: any[], plane: any, storm: any, aliveCount: number }}
    */
   decode(msg) {
+    if (msg.pb || msg.wb) msg = this.unpackBinary(msg);
     if (msg.pc) {
       for (const id in msg.pc) {
         this.cold.set(id, unpackFields(msg.pc[id], PLAYER_COLD_FIELDS, {}));
@@ -202,6 +268,7 @@ export class WorldTickDecoder {
     if (msg.s) this.storm = msg.s;
 
     const out = /** @type {any} */ ({ t: msg.t, players, plane, storm: this.storm, aliveCount: msg.a });
+    // (msg.p/msg.w pueden venir de la parte binaria: mismas listas que en JSON)
     if (msg.w) {
       out.wildlife = msg.w.map((arr) => {
         const a = {};
@@ -209,6 +276,31 @@ export class WorldTickDecoder {
         return a;
       });
     }
+    return out;
+  }
+
+  /** Reconstruye msg.p / msg.w (las mismas listas que en JSON) desde la parte binaria. */
+  unpackBinary(msg) {
+    const out = Object.assign({}, msg);
+    if (msg.pid) this.pid = msg.pid;
+    const esc = escapeMap(msg.bx);
+    if (msg.pb) {
+      // Un salto en la numeración (reconexión, mensaje perdido): las bases ya no sirven
+      if (typeof msg.n === 'number' && msg.n !== this.lastN + 1) this.lastRows.clear();
+      if (typeof msg.n === 'number') this.lastN = msg.n;
+      const pid = this.pid;
+      const { rows, rowIds } = unpackDeltaRows(msg.pb, PLAYER_COLUMNS, msg.st, esc, 0, (rowId) => (pid ? this.lastRows.get(pid[rowId]) : null));
+      const p = {};
+      for (let i = 0; i < rows.length; i++) {
+        const id = pid ? pid[rowIds[i]] : undefined;
+        // Sin tabla de ids o sin base todavía: llega completa en el próximo fotograma clave
+        if (id === undefined || !rows[i]) continue;
+        this.lastRows.set(id, /** @type {any[]} */ (rows[i]));
+        p[id] = rows[i];
+      }
+      out.p = p;
+    }
+    if (msg.wb) out.w = unpackRows(msg.wb, WILDLIFE_COLUMN_LIST, msg.st, esc, 1);
     return out;
   }
 }

@@ -563,12 +563,23 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     }
     const hSpeed = baseHSpeed * pitchHorizScale;
 
-    const targetDescent = computeTargetDescentSpeed(
+    let targetDescent = computeTargetDescentSpeed(
       state.jumpStartAltitude || PARACHUTE_CONFIG.planeHeightAboveValley,
       state.state,
       state.pitch,
       PARACHUTE_CONFIG
     );
+    if (state.state === PLAYER_STATE.SKYDIVING && wishLen > 0) {
+      const fwdAlign = wishX * Math.sin(state.yaw || 0) + wishZ * Math.cos(state.yaw || 0);
+      if (fwdAlign > 0.2 && state.pitch < 0.05) {
+        // Impulsar con W hacia adelante/abajo refuerza la velocidad de picada
+        const wBoost = 1.4 * fwdAlign * Math.min(1, (-state.pitch + 0.15) / 0.55);
+        targetDescent = Math.min(PARACHUTE_CONFIG.freefallMaxSpeed + PARACHUTE_CONFIG.freefallDiveBonus, targetDescent + wBoost);
+      } else if (fwdAlign < -0.2) {
+        // Frenar con S estabiliza el planeo horizontal reduciendo la caída vertical
+        targetDescent = Math.max(13.2, targetDescent + 1.4 * fwdAlign);
+      }
+    }
 
     let descent = state.currentDescentSpeed || PARACHUTE_CONFIG.freefallInitialSpeed;
     if (state.state === PLAYER_STATE.PARACHUTING && descent > targetDescent) {

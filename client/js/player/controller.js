@@ -87,6 +87,7 @@ export class LocalPlayerController {
     this._stepEvents = createStepEvents();
     this._reconcileEvents = createStepEvents();
     this._reconcileProbe = {};
+    this._airControl = { vy: 0, moveFwd: 0, moveSide: 0 };
 
     this.airMomentumX = 0;
     this.airMomentumZ = 0;
@@ -536,6 +537,16 @@ export class LocalPlayerController {
         this.avatar.root.position.set(renderX, renderY, renderZ);
         this.avatar.root.rotation.set(0, this.yaw, 0);
         this.avatar.setWeapon(this.equipped);
+        this._airControl.vy =
+          this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING
+            ? -(this.currentDescentSpeed || Math.abs(this.vy || 0))
+            : (this.vy || 0);
+        this._airControl.moveFwd =
+          (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) -
+          (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
+        this._airControl.moveSide =
+          (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) -
+          (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
         this.avatar.animate(
           this.walkPhase,
           this.state,
@@ -548,7 +559,8 @@ export class LocalPlayerController {
           this.isHealing,
           Math.hypot(this.vx || 0, this.vz || 0),
           // Recarga visible también en tercera persona (mismo progreso que la primera persona)
-          this.reloading ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration)) : -1
+          this.reloading ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration)) : -1,
+          this._airControl
         );
       }
     }

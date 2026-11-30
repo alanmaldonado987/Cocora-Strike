@@ -221,9 +221,10 @@ export const cameraMethods = {
     let targetPivotH = this.isSliding ? 1.05 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
 
     if (this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING) {
-      desiredDist = 5.8;
-      shoulderOffset = 0.18;
-      targetPivotH = 1.75;
+      const diveCamT = this.state === PLAYER_STATE.SKYDIVING ? Math.max(0, Math.min(1, (-this.pitch - 0.18) / 0.85)) : 0;
+      desiredDist = 5.8 + diveCamT * 0.45;
+      shoulderOffset = 0.18 * (1 - diveCamT * 0.6);
+      targetPivotH = this.state === PLAYER_STATE.SKYDIVING ? 1.32 - diveCamT * 0.22 : 1.72;
     } else if (!this.alive) {
       desiredDist = 10;
       shoulderOffset = 0;

@@ -231,6 +231,7 @@ export class NetworkManager {
           dustAccum: 0,
           healPartAccum: 0,
           waterRippleAccum: 0,
+          airControl: { vy: 0, moveFwd: 0, moveSide: 0 },
           state: pData.state,
           equipped: pData.equipped,
           alive: pData.alive,
@@ -394,6 +395,22 @@ export class NetworkManager {
         animPhaseToRender = basePhase + stepRate * ANIMATION_FEEL_CONFIG.remoteAnimLeadSec;
       }
 
+      if (hasSample && (entry.state === PLAYER_STATE.SKYDIVING || entry.state === PLAYER_STATE.PARACHUTING)) {
+        const sy = Math.sin(entry.yaw || 0);
+        const cy = Math.cos(entry.yaw || 0);
+        const svx = _sample.vx || 0;
+        const svz = _sample.vz || 0;
+        const fwdV = svx * sy + svz * cy;
+        const rightV = -svx * cy + svz * sy;
+        entry.airControl.vy = sampleVy;
+        entry.airControl.moveFwd = Math.max(-1, Math.min(1, (fwdV - 7.0) / 14.0));
+        entry.airControl.moveSide = Math.max(-1, Math.min(1, rightV / 14.0));
+      } else {
+        entry.airControl.vy = sampleVy;
+        entry.airControl.moveFwd = 0;
+        entry.airControl.moveSide = 0;
+      }
+
       entry.avatar.animate(
         animPhaseToRender,
         entry.state,
@@ -407,7 +424,8 @@ export class NetworkManager {
         horizSpeed,
         entry.reloading
           ? Math.min(1, (performance.now() - (entry.reloadStartLocal || 0)) / Math.max(1, WEAPONS[entry.equipped]?.reloadMs || 1500))
-          : -1
+          : -1,
+        entry.airControl
       );
 
       if ((entry.isSwimming || effectiveMode === MOVE_MODE.SWIM || effectiveMode === MOVE_MODE.SWIM_FAST || effectiveMode === MOVE_MODE.SWIM_IDLE) && worldInstance) {

@@ -20,6 +20,7 @@ export function queryUiElements() {
     btnAddBot: document.getElementById('btn-add-bot'),
     btnClearBots: document.getElementById('btn-clear-bots'),
     btnStartSolo: document.getElementById('btn-start-solo'),
+    btnStartPractice: document.getElementById('btn-start-practice'),
     btnStartMatch: document.getElementById('btn-start-match'),
     btnArmory: document.getElementById('btn-armory'),
     hostHint: document.getElementById('host-hint'),

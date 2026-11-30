@@ -71,7 +71,7 @@ export const sanitizers = {
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, ...botConfig(p) };
   },
 
   [C2S.PLAYER_INPUT]: (p) => {

@@ -48,6 +48,9 @@ export const lobbyMethods = {
       this.syncLobbyBotsCount(this.desiredBotCount);
       this.checkAutoLobbyStart();
     }
+    // Primero el id propio y después el estado de la sala: si llegaba al revés, el cliente pintaba la sala sin
+    // saber que era el anfitrión y dejaba los botones de inicio bloqueados hasta que entrara otro jugador.
+    socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
     this.broadcastLobbyState();
     return p;
   },
@@ -191,8 +194,15 @@ export const lobbyMethods = {
     });
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
+
+    // Partida libre (práctica): sin bots, sin daño de tormenta y sin fin mientras quede un humano vivo
+    this.practice = Boolean(practice);
+    if (this.practice) {
+      botCount = 0;
+      autoFillBots = false;
+    }
 
     if (botDifficulty && BOT_DIFFICULTIES[botDifficulty]) {
       this.botDifficulty = botDifficulty;
@@ -208,7 +218,7 @@ export const lobbyMethods = {
       this.syncLobbyBotsCount(targetBots);
     }
 
-    if (this.players.size < 2) {
+    if (this.players.size < 2 && !this.practice) {
       this._spawnOneBot();
     }
 
@@ -331,6 +341,7 @@ export const lobbyMethods = {
 
   resetToLobby(removeBots = false) {
     this.phase = GAME_PHASE.LOBBY;
+    this.practice = false;
     this.plane = null;
     this.loot.clear();
     this.wildlife.clear();

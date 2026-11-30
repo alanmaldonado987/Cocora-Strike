@@ -342,7 +342,8 @@ export const combatMethods = {
     if (this.phase !== GAME_PHASE.PLAYING) return;
 
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating);
-    if (aliveList.length <= 1) {
+    // En partida libre se termina solo cuando no queda nadie vivo
+    if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) {
       this.phase = GAME_PHASE.ENDED;
       this.gameOverAt = Date.now();
       const winner = aliveList[0] || null;

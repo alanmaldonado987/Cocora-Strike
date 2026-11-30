@@ -66,6 +66,7 @@ export const stormMethods = {
       this.storm.dps = STORM_CLOSED_DPS;
     }
 
+    if (this.practice) return; // partida libre: la tormenta se ve pero no daña
     this.stormDamageAccum += dt;
     while (this.stormDamageAccum >= 1.0) {
       this.stormDamageAccum -= 1.0;

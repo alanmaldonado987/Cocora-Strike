@@ -20,7 +20,7 @@ export function createLobby({ ui, getSelfId }) {
    */
   function applyHostControls() {
     const host = isSelfHost();
-    for (const el of [ui.btnStartSolo, ui.btnStartMatch, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect]) {
+    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect]) {
       if (!el) continue;
       el.disabled = !host;
       el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
@@ -176,6 +176,12 @@ export function createLobby({ ui, getSelfId }) {
       net.startGame({ autoFillBots: true, botCount: selectedBots, botDifficulty, aircraftType });
     });
 
+    ui.btnStartPractice?.addEventListener('click', () => {
+      audio.init();
+      const aircraftType = ui.aircraftTypeSelect?.value || 'auto';
+      net.startGame({ practice: true, botCount: 0, aircraftType });
+    });
+
     ui.btnStartMatch.addEventListener('click', () => {
       audio.init();
       const botDifficulty = ui.botDifficultySelect?.value || 'easy';
@@ -201,5 +207,5 @@ export function createLobby({ ui, getSelfId }) {
     });
   }
 
-  return { showNetworkInfo, showWaitingRoom, renderLobbyState, renderGameOver, bindControls };
+  return { showNetworkInfo, showWaitingRoom, renderLobbyState, renderGameOver, bindControls, refreshHostControls: applyHostControls };
 }

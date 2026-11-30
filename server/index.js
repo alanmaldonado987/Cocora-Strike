@@ -110,8 +110,8 @@ io.on('connection', (socket) => {
   };
 
   on(C2S.JOIN_LOBBY, ({ name }) => {
-    const p = room.addHumanPlayer(socket, name);
-    socket.emit(S2C.LOBBY_JOINED, { selfId: p.id, phase: room.phase });
+    // addHumanPlayer confirma el id (LOBBY_JOINED) antes de difundir el estado de la sala
+    room.addHumanPlayer(socket, name);
   });
   // Controles de sala: solo el anfitrión (primer humano). El resto se ignora en silencio.
   const hostOnly = (fn) => (payload) => {

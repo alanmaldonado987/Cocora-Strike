@@ -52,7 +52,10 @@ export function createAllInstancedPrototypes() {
   ];
 
   // 4. Cafeto detallado integrado desde "Modelos 3D/" (CoffeeBush: ramas + hojas planas + cerezas rojas y verdes)
-  const coffeeBushGeo = createExternalCoffeeBushPrototypeGeo();
+  // Cafetos: las 100 hojas eran esferas de 48 triángulos (6 868 por planta, el 58 % de la vegetación a la vista).
+  // Cerca, hojas de 4x3 segmentos (misma silueta, 2 504); lejos (LOD del bloque), 3x2 y bayas tetraedro (1 090).
+  const coffeeBushGeo = createExternalCoffeeBushPrototypeGeo({ leafW: 4, leafH: 3, berry: 'octa', branchSeg: 4, trunkSeg: 6 });
+  const coffeeBushLodGeo = createExternalCoffeeBushPrototypeGeo({ leafW: 3, leafH: 2, berry: 'tetra', branchSeg: 3, trunkSeg: 5 });
 
   // 5. Helecho Gigante
   const fernParts = [];
@@ -237,6 +240,7 @@ export function createAllInstancedPrototypes() {
     cloudTreesLod: mergeOrganicParts(treeLodParts),
     stealthBushes: mergeOrganicParts(stealthBushParts),
     coffeeBushes: coffeeBushGeo,
+    coffeeBushesLod: coffeeBushLodGeo,
     ferns: mergeOrganicParts(fernParts),
     tallGrass: mergeOrganicParts(grassParts),
     boulders: rockGeo,
@@ -366,7 +370,7 @@ export const foliageMethods = {
     addBatch(map.props.waxPalms, P.waxPalms, this.windMatTall, true, true, -0.03, 'tall', P.waxPalmsLod);
     addBatch(map.props.cloudTrees, P.cloudTrees, this.windMatTall, true, true, -0.03, 'tall', P.cloudTreesLod);
     addBatch(map.props.stealthBushes, P.stealthBushes, this.windMatLow, false, true, -0.03, 'cover');
-    addBatch(map.props.coffeeBushes, P.coffeeBushes, this.windMatLow, false, true, -0.03, 'shrub');
+    addBatch(map.props.coffeeBushes, P.coffeeBushes, this.windMatLow, false, true, -0.03, 'shrub', P.coffeeBushesLod);
     addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');
     addBatch(map.props.tallGrass, P.tallGrass, this.windMatLow, false, false, -0.03, 'ground');
     // Rocas angulosas de montaña y cantos rodados de río/laguna con textura de erosión/musgo y hundimiento -0.2m en Y
@@ -417,13 +421,19 @@ export const foliageMethods = {
       if (level !== 0) visibleTiles++;
       if (level === t.level) continue;
       t.level = level;
-      if (t.lo) {
-        t.hi.visible = level === 1;
-        t.lo.visible = level === 2;
-      } else {
-        t.hi.visible = level !== 0;
-      }
+      this.applyFoliageTileVisibility(t);
     }
     this.foliageVisibleTiles = visibleTiles;
+  },
+
+  /** Visibilidad final de un bloque: nivel por distancia (streaming/LOD) y oclusión por relieve (visibility.js). */
+  applyFoliageTileVisibility(t) {
+    const shown = t.occluded !== true;
+    if (t.lo) {
+      t.hi.visible = shown && t.level === 1;
+      t.lo.visible = shown && t.level === 2;
+    } else {
+      t.hi.visible = shown && t.level !== 0;
+    }
   }
 };

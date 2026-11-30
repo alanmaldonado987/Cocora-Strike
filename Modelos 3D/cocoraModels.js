@@ -1951,17 +1951,27 @@ export function createExternalWaxPalmPrototypeGeo() {
   return main.build(true);
 }
 
-export function createExternalCoffeeBushPrototypeGeo() {
+/**
+ * Cafeto instanciado. Las opciones solo cambian el detalle de cada pieza (segmentos de hojas, ramas y tronco,
+ * forma de las bayas); la secuencia aleatoria es la misma, así que hojas y bayas quedan en el mismo lugar.
+ * Sin opciones: el modelo original (6 868 triángulos, casi todo en las 100 hojas de esfera 6x5).
+ * @param {{ leafW?: number, leafH?: number, branchSeg?: number, trunkSeg?: number, berry?: 'ico' | 'octa' | 'tetra' | 'none' }} [detail]
+ */
+export function createExternalCoffeeBushPrototypeGeo({ leafW = 6, leafH = 5, branchSeg = 5, trunkSeg = 7, berry: berryShape = 'ico' } = {}) {
   const r = modelRng(38);
   const main = new GeoBuilder();
 
-  const trunk = new THREE.CylinderGeometry(0.032, 0.058, 1.38, 7);
+  const trunk = new THREE.CylinderGeometry(0.032, 0.058, 1.38, trunkSeg);
   main.addColored(trunk, '#5b3a1e', [0, 0.69, 0]);
   trunk.dispose();
 
-  const leaf = new THREE.SphereGeometry(0.088, 6, 5);
+  const leaf = new THREE.SphereGeometry(0.088, leafW, leafH);
   leaf.scale(1.5, 0.24, 0.88);
-  const berry = new THREE.IcosahedronGeometry(0.032, 0);
+  const berry = berryShape === 'octa'
+    ? new THREE.OctahedronGeometry(0.032, 0)
+    : berryShape === 'tetra'
+      ? new THREE.TetrahedronGeometry(0.036, 0)
+      : new THREE.IcosahedronGeometry(0.032, 0);
 
   const nb = 10;
   for (let i = 0; i < nb; i++) {
@@ -1969,7 +1979,7 @@ export function createExternalCoffeeBushPrototypeGeo() {
     const L = 0.78 - (i / nb) * 0.42;
     const yaw = i * 2.4 + r() * 0.6;
     const pitch = 0.35 + r() * 0.25;
-    const branch = new THREE.CylinderGeometry(0.012, 0.022, L, 5);
+    const branch = new THREE.CylinderGeometry(0.012, 0.022, L, branchSeg);
     branch.translate(0, L / 2, 0);
     main.addColored(branch, '#5b3a1e', [0, y, 0], [0, yaw, -(Math.PI / 2 - pitch)], 1, 'YZX');
     branch.dispose();
@@ -1994,6 +2004,7 @@ export function createExternalCoffeeBushPrototypeGeo() {
         for (let q = 0; q < 2; q++) {
           const a = r() * Math.PI * 2;
           const isGreen = r() > 0.74;
+          if (berryShape === 'none') continue;
           main.addColored(
             berry,
             isGreen ? '#86b63a' : '#d1261f',

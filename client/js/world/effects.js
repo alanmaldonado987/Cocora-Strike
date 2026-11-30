@@ -79,6 +79,43 @@ export const effectMethods = {
     }
   },
 
+  // Explosión de granada: bola de fuego que crece, chispas, tierra levantada y humo que sube (~60 partículas del pool)
+  spawnGrenadeExplosionFX(x, y, z) {
+    const pm = this.poolMats;
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const up = 0.15 + Math.random() * 0.85;
+      const s = 2.5 + Math.random() * 4.5;
+      const h = Math.sqrt(1 - up * up);
+      this._acquireParticle(x, y + 0.25, z, Math.cos(a) * h * s, up * s, Math.sin(a) * h * s, pm.fireOrange, 0.28 + Math.random() * 0.22, 1.5, 2.4, 7);
+    }
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 8 + Math.random() * 7;
+      this._acquireParticle(x, y + 0.2, z, Math.cos(a) * s, 2 + Math.random() * 6, Math.sin(a) * s, pm.sparkGold, 0.35 + Math.random() * 0.25, 16, 0.7, 0);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 1.5 + Math.random() * 3;
+      this._acquireParticle(x, y + 0.1, z, Math.cos(a) * s, 3 + Math.random() * 4, Math.sin(a) * s, pm.dust, 0.7 + Math.random() * 0.4, 11, 1.6, 0.8);
+    }
+    for (let i = 0; i < 12; i++) {
+      this._acquireParticle(
+        x + (Math.random() - 0.5) * 1.2,
+        y + 0.4 + Math.random() * 0.6,
+        z + (Math.random() - 0.5) * 1.2,
+        (Math.random() - 0.5) * 1.4,
+        1.0 + Math.random() * 1.6,
+        (Math.random() - 0.5) * 1.4,
+        pm.darkSmoke,
+        1.5 + Math.random() * 0.7,
+        -0.5,
+        2.6,
+        2.4
+      );
+    }
+  },
+
   spawnSlideDust(x, y, z, yaw) {
     const backX = -Math.sin(yaw);
     const backZ = -Math.cos(yaw);

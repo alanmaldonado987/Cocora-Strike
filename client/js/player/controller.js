@@ -31,6 +31,7 @@ import { AVATAR_COLORS, createParachuteCanopy, createVoxelAvatar } from './avata
 import { _planeAnchor, cameraMethods } from './camera.js';
 import { FirstPersonWeaponRig, viewmodelMethods } from './viewmodel.js';
 import { weaponMethods } from './weapons.js';
+import { grenadeThrowMethods } from './grenadeThrow.js';
 
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
@@ -136,6 +137,11 @@ export class LocalPlayerController {
     this.reserveAmmo = 24;
     this.medkits = 0;
     this.bandages = 1;
+    this.grenades = 0;
+    this.grenadeCookStart = null;
+    this.lastGrenadeThrowAt = 0;
+    this.onGrenadeThrow = null;
+    this.onGrenadePin = null;
     this.isHealing = false;
     this.healStart = 0;
     this.healDuration = HEAL_CONFIG.durationMs || 2000;
@@ -580,5 +586,6 @@ mixMethods(
   inputMethods,
   weaponMethods,
   viewmodelMethods,
-  cameraMethods
+  cameraMethods,
+  grenadeThrowMethods
 );

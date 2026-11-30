@@ -11,6 +11,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
+import { GRENADE_CONFIG } from '../../shared/grenade.js';
 
 export const lootMethods = {
   spawnInitialLoot(rng) {
@@ -19,15 +20,16 @@ export const lootMethods = {
 
     const randomLootType = () => {
       const r = rng();
-      if (r < 0.12) return 'pistol';
-      if (r < 0.22) return 'revolver';
-      if (r < 0.34) return 'shotgun';
-      if (r < 0.46) return 'smg';
-      if (r < 0.56) return 'assault_rifle';
-      if (r < 0.65) return 'rifle';
-      if (r < 0.72) return 'sniper';
-      if (r < 0.84) return 'ammo';
-      if (r < 0.92) return 'bandage';
+      if (r < 0.11) return 'pistol';
+      if (r < 0.2) return 'revolver';
+      if (r < 0.31) return 'shotgun';
+      if (r < 0.42) return 'smg';
+      if (r < 0.52) return 'assault_rifle';
+      if (r < 0.61) return 'rifle';
+      if (r < 0.67) return 'sniper';
+      if (r < 0.79) return 'ammo';
+      if (r < 0.85) return 'grenade';
+      if (r < 0.925) return 'bandage';
       return 'medkit';
     };
 
@@ -140,6 +142,12 @@ export const lootMethods = {
       } else {
         return false;
       }
+    } else if (item.type === 'grenade') {
+      if ((p.grenades || 0) < GRENADE_CONFIG.maxCarry) {
+        p.grenades = Math.min(GRENADE_CONFIG.maxCarry, (p.grenades || 0) + GRENADE_CONFIG.lootAmount);
+      } else {
+        return false;
+      }
     }
 
     this.loot.delete(item.id);
@@ -150,6 +158,7 @@ export const lootMethods = {
       hp: p.hp,
       medkits: p.medkits,
       bandages: p.bandages,
+      grenades: p.grenades || 0,
       equipped: p.equipped,
       weapons: p.weapons,
       reserveAmmo: p.reserveAmmo

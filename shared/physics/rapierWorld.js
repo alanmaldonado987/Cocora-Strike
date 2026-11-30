@@ -202,6 +202,7 @@ export function attachPhysicsWorld(map) {
     return !col || col.enabled !== false;
   };
   const hitOut = { t: 0, collider: null };
+  const normalOut = { t: 0, nx: 0, ny: 1, nz: 0 };
 
   const physics = {
     engine: 'rapier',
@@ -228,6 +229,25 @@ export function attachPhysicsWorld(map) {
       hitOut.t = hit.timeOfImpact;
       hitOut.collider = original.get(hit.collider.handle) ?? null;
       return hitOut;
+    },
+    /**
+     * Como raycast pero con la normal de la superficie: objeto reutilizado { t, nx, ny, nz } o null.
+     * (Granadas: rebote sobre terreno, mallas GLB y cajas; las puertas abiertas no cuentan.)
+     */
+    raycastNormal(ox, oy, oz, dx, dy, dz, maxDist) {
+      ray.origin.x = ox;
+      ray.origin.y = oy;
+      ray.origin.z = oz;
+      ray.dir.x = dx;
+      ray.dir.y = dy;
+      ray.dir.z = dz;
+      const hit = world.castRayAndGetNormal(ray, maxDist, true, undefined, undefined, undefined, undefined, enabledFilter);
+      if (!hit) return null;
+      normalOut.t = hit.timeOfImpact;
+      normalOut.nx = hit.normal.x;
+      normalOut.ny = hit.normal.y;
+      normalOut.nz = hit.normal.z;
+      return normalOut;
     },
     dispose() {
       if (!physics.world) return;

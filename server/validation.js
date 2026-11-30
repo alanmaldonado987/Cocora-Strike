@@ -5,6 +5,7 @@
 import { BOT_DIFFICULTIES, PLAYER_STATE, TRANSPORT_AIRCRAFT_TYPES, WEAPONS } from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
+import { GRENADE_CONFIG } from '../shared/grenade.js';
 
 const MAX_ID_LENGTH = 64;
 const MAX_COORD = 10000;
@@ -160,6 +161,17 @@ export const sanitizers = {
   [C2S.PLAYER_BREAK_WINDOW]: (p) => {
     const windowId = isObject(p) ? id(p.windowId) : null;
     return windowId === null ? null : { windowId };
+  },
+
+  // Granada: dirección de la mirada y cuánto se cocinó (ms; el servidor acota a la mecha)
+  [C2S.PLAYER_THROW_GRENADE]: (p) => {
+    if (!isObject(p)) return null;
+    const dir = vec3(p.dir);
+    if (!dir) return null;
+    const len = Math.hypot(dir.x, dir.y, dir.z);
+    if (len < 1e-6) return null;
+    const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, GRENADE_CONFIG.fuseMs) : 0;
+    return { dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, cookMs };
   }
 };
 
@@ -178,6 +190,7 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_PICKUP]: 15,
   [C2S.PLAYER_INTERACT_DOOR]: 8,
   [C2S.PLAYER_BREAK_WINDOW]: 10,
+  [C2S.PLAYER_THROW_GRENADE]: 3,
   [C2S.JOIN_LOBBY]: 3,
   [C2S.CONFIGURE_BOTS]: 6,
   [C2S.ADD_BOT]: 6,

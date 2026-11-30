@@ -23,6 +23,7 @@ export const C2S = Object.freeze({
   PLAYER_PICKUP: 'player_pickup',
   PLAYER_INTERACT_DOOR: 'player_interact_door',
   PLAYER_BREAK_WINDOW: 'player_break_window',
+  PLAYER_THROW_GRENADE: 'player_throw_grenade',
   SET_WEAPON_SKINS: 'set_weapon_skins'
 });
 
@@ -49,6 +50,8 @@ export const S2C = Object.freeze({
   WILDLIFE_ATTACK: 'wildlife_attack',
   WILDLIFE_KILLED: 'wildlife_killed',
   RELOAD_COMPLETE: 'reload_complete',
+  GRENADE_THROWN: 'grenade_thrown',
+  GRENADE_EXPLODED: 'grenade_exploded',
   HEAL_STARTED: 'heal_started',
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',

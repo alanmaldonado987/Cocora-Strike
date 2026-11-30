@@ -17,6 +17,7 @@ import {
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
+import { GrenadeView } from './world/grenades.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset } from './core/quality.js';
@@ -94,6 +95,7 @@ await Promise.all([
 ]);
 bootMark('recursos');
 const world = new VoxelWorld(scene);
+const grenadeView = new GrenadeView(scene, world);
 world.applyShadowQuality(quality.shadowMapSize);
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
@@ -194,6 +196,7 @@ const net = new NetworkManager(scene, {
       minimap.bake(currentMap);
     }
     world.syncLoot(data.loot || []);
+    grenadeView.clear();
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncWildlife(data.wildlife || []);
@@ -230,6 +233,8 @@ const net = new NetworkManager(scene, {
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
+    localPlayer.grenades = me?.grenades ?? 0;
+    localPlayer.grenadeCookStart = null;
     localPlayer.isHealing = false;
     localPlayer.reloading = false;
     if (planeState) {
@@ -261,6 +266,7 @@ const net = new NetworkManager(scene, {
       minimap.bake(currentMap);
     }
     world.syncLoot(data.loot || []);
+    grenadeView.clear();
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncWildlife(data.wildlife || []);
@@ -298,6 +304,7 @@ const net = new NetworkManager(scene, {
       localPlayer.kills = me.kills;
       localPlayer.medkits = me.medkits;
       localPlayer.bandages = me.bandages ?? localPlayer.bandages;
+      localPlayer.grenades = me.grenades ?? localPlayer.grenades;
       localPlayer.reserveAmmo = me.reserveAmmo;
       // Aliento autoritativo del servidor; sonido de burbujas mientras se ahoga
       if (typeof me.breath === 'number') {
@@ -336,6 +343,19 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  onGrenadeThrown(data) {
+    grenadeView.spawn(data);
+    if (data.ownerId === net.selfId) localPlayer.grenades = data.grenades ?? localPlayer.grenades;
+  },
+
+  onGrenadeExploded(data) {
+    grenadeView.remove(data.id);
+    world.spawnGrenadeExplosionFX(data.x, data.y, data.z);
+    const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
+    audio.playExplosion(dist, data);
+    if (localPlayer.active && dist < 22) localPlayer.triggerCameraShake(0.12 + 0.5 * (1 - dist / 22), 0.55);
+  },
+
   onWindowBroken(data) {
     world.applyWindowBroken(data, true);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
@@ -350,6 +370,7 @@ const net = new NetworkManager(scene, {
       localPlayer.hp = data.hp;
       localPlayer.medkits = data.medkits;
       localPlayer.bandages = data.bandages ?? localPlayer.bandages;
+      localPlayer.grenades = data.grenades ?? localPlayer.grenades;
       localPlayer.equipped = data.equipped;
       localPlayer.weapons = data.weapons;
       localPlayer.reserveAmmo = data.reserveAmmo;
@@ -494,6 +515,8 @@ const net = new NetworkManager(scene, {
 
   onReturnedToLobby() {
     document.exitPointerLock?.();
+    grenadeView.clear();
+    localPlayer.grenadeCookStart = null;
     localPlayer.active = false;
     localPlayer.endSlide();
     localPlayer.isVaulting = false;
@@ -517,6 +540,8 @@ localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
+localPlayer.onGrenadeThrow = ({ dir, cookMs }) => net.requestThrowGrenade(dir, cookMs);
+localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
@@ -595,6 +620,8 @@ function renderFrame(dt, elapsed) {
 
   world.update(dt, elapsed, planeState, stormState, localPlayer);
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList());
+  localPlayer.updateGrenadeCook();
+  grenadeView.update(dt);
   camera.getWorldDirection(audioLookDir);
   audio.updateListener(
     camera.position.x,

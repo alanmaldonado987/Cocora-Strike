@@ -19,7 +19,7 @@ function lootPhase(type) {
 }
 
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
-const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box' };
+const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', grenade: 'grenade' };
 
 // Representación procedural anterior (respaldo si un GLB no cargó)
 function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, firearmIds) {
@@ -201,6 +201,8 @@ export const lootMethods = {
           // Arma tumbada de lado sobre el suelo
           eraModel.scale.multiplyScalar(item.type === 'pistol' || item.type === 'revolver' ? 1.45 : 1.1);
           eraModel.rotation.z = Math.PI / 2 - 0.12;
+        } else if (item.type === 'grenade') {
+          eraModel.scale.multiplyScalar(2.2); // 12 cm reales se pierden en el pasto: en el suelo se agranda
         }
         eraModel.traverse((child) => {
           if (!child.isMesh) return;

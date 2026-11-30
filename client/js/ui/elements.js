@@ -60,6 +60,7 @@ export function queryUiElements() {
     drownWarning: document.getElementById('drown-warning'),
     medkitCount: document.getElementById('medkit-count'),
     bandageCount: document.getElementById('bandage-count'),
+    grenadeCount: document.getElementById('grenade-count'),
     stealthBadge: document.getElementById('stealth-badge'),
     reloadWrap: document.getElementById('reload-bar-wrap'),
     reloadFill: document.getElementById('reload-bar-fill'),

@@ -625,6 +625,26 @@ export class SoundEngine {
     this.playFilteredNoise(0.10, 820, 340, 0.18 * atten, opts);
   }
 
+  /** Seguro de la granada al quitarlo (clic metálico corto). */
+  playGrenadePin() {
+    if (!this.ctx || this.muted) return;
+    this._playPunchOsc('square', 2600, 1700, 0.045, 0.1, null);
+    this._playPunchOsc('triangle', 900, 1400, 0.06, 0.08, { when: this.ctx.currentTime + 0.05 });
+  }
+
+  /** Explosión de granada: golpe grave, estruendo de ruido filtrado y, de cerca, cascajo. */
+  playExplosion(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted || distance > 260) return;
+    const atten = Math.max(0.06, 1 - distance / 260);
+    const opts = { distance, sourcePos };
+    this._playPunchOsc('sine', 115, 26, 0.75, 0.95 * atten, opts);
+    this._playPunchOsc('sawtooth', 72, 24, 0.42, 0.36 * atten, opts);
+    this.playFilteredNoise(0.95, 1500, 85, 0.9 * atten, opts);
+    if (distance < 60) {
+      this.playFilteredNoise(0.3, 4200, 900, 0.32 * atten, { distance, sourcePos, when: this.ctx.currentTime + 0.06 });
+    }
+  }
+
   playDoorBreak(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 95) return;
     const atten = Math.max(0.05, 1 - distance / 95);

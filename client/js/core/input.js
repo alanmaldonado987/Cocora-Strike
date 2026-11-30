@@ -68,11 +68,14 @@ export const inputMethods = {
 
       if (e.code === 'KeyE') this.onInteractRequest?.();
       if (e.code === 'KeyH') this.tryRequestHeal('medkit');
-      if (e.code === 'KeyG' || e.code === 'KeyQ') this.tryRequestHeal('bandage');
+      if (e.code === 'KeyQ') this.tryRequestHeal('bandage');
+      // Granada: mantener G = quitar el seguro (cocinar); soltar = lanzar
+      if (e.code === 'KeyG' && !e.repeat) this.startGrenadeCook();
     });
 
     window.addEventListener('keyup', (e) => {
       this.keys[e.code] = false;
+      if (e.code === 'KeyG') this.releaseGrenade?.();
     });
 
     window.addEventListener(

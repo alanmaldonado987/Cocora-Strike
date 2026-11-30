@@ -539,6 +539,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
         playOneShot(st.punchFlip ? SOLDIER_CLIPS.punchRight : SOLDIER_CLIPS.punchLeft, 0.42);
       }
     },
+    /** Gesto de lanzar una granada (brazo derecho por encima del hombro). */
+    triggerThrow() {
+      playOneShot(SOLDIER_CLIPS.punchRight, 0.5);
+    },
     /** Cada cuántas llamadas a animate() se recalcula el esqueleto (1 = siempre; ver animLod.js). */
     setAnimationStride(stride) {
       st.animStride = Math.max(1, stride | 0);

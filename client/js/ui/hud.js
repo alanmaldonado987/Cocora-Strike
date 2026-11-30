@@ -4,6 +4,7 @@
 // Todo el refresco usa dirty-checking (ui/hudUpdater.js) para no tocar el DOM si nada cambió.
 
 import * as THREE from 'three';
+import { GRENADE_CONFIG } from '/shared/grenade.js';
 import {
   WEAPONS,
   PARACHUTE_CONFIG,
@@ -173,6 +174,10 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       hudCache.medkits = localPlayer.medkits;
       setTextIfChanged(hudCache, 'medkitText', ui.medkitCount, String(localPlayer.medkits));
     }
+    if (ui.grenadeCount && hudCache.grenades !== localPlayer.grenades) {
+      hudCache.grenades = localPlayer.grenades;
+      setTextIfChanged(hudCache, 'grenadeText', ui.grenadeCount, String(localPlayer.grenades || 0));
+    }
     if (ui.bandageCount && hudCache.bandages !== localPlayer.bandages) {
       hudCache.bandages = localPlayer.bandages;
       setTextIfChanged(hudCache, 'bandageText', ui.bandageCount, String(localPlayer.bandages));
@@ -285,9 +290,24 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     if (ui.healWrap) {
+      // La misma barra muestra la mecha de la granada mientras se mantiene [G]
+      const cookLeft = localPlayer.alive ? localPlayer.grenadeCookLeftMs?.() ?? -1 : -1;
+      const cooking = cookLeft >= 0;
       const showHeal = Boolean(localPlayer.isHealing && localPlayer.alive);
-      toggleClassIfChanged(hudCache, 'healHidden', ui.healWrap, 'hidden', !showHeal);
-      if (showHeal) {
+      toggleClassIfChanged(hudCache, 'healHidden', ui.healWrap, 'hidden', !showHeal && !cooking);
+      if (cooking) {
+        setTextIfChanged(hudCache, 'healLabel', ui.healLabel, '💣 GRANADA SIN SEGURO · SUELTA [G]');
+        const remTenths = Math.round(cookLeft / 100);
+        if (hudCache.healRemTenths !== remTenths) {
+          hudCache.healRemTenths = remTenths;
+          setTextIfChanged(hudCache, 'healTimer', ui.healTimer, `${(remTenths / 10).toFixed(1)}s`);
+        }
+        const pctCook = Math.round((cookLeft / GRENADE_CONFIG.fuseMs) * 100);
+        if (hudCache.healPct !== pctCook) {
+          hudCache.healPct = pctCook;
+          setStyleIfChanged(hudCache, 'healW', ui.healFill, 'width', `${pctCook}%`);
+        }
+      } else if (showHeal) {
         const elapsedHeal = performance.now() - localPlayer.healStart;
         const dur = Math.max(1, localPlayer.healDuration);
         const pctHeal = Math.round(Math.min(100, (elapsedHeal / dur) * 100));

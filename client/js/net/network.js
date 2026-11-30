@@ -12,12 +12,17 @@ import {
   PLAYER_STATE,
   WEAPONS
 } from '/shared/mapData.js';
+import { Frustum, Matrix4, Sphere } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
+import { animationStride, fovZoomScale } from '../player/animLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 
 const _sample = createSampleOut();
+const _lodFrustum = new Frustum();
+const _lodProjView = new Matrix4();
+const _lodSphere = new Sphere(undefined, 1.3);
 
 export class NetworkManager {
   constructor(scene, callbacks = {}) {
@@ -263,8 +268,15 @@ export class NetworkManager {
     entry.state = data.state;
   }
 
-  updateInterpolation(dt, worldInstance = null, planeState = null, mapData = null) {
+  updateInterpolation(dt, worldInstance = null, planeState = null, mapData = null, camera = null) {
     const renderTime = this.serverClock.renderTime(performance.now());
+    // Nivel de detalle de animación: frustum y zoom de la cámara de este fotograma (ver animLod.js)
+    let lodZoom = 1;
+    if (camera) {
+      camera.updateMatrixWorld();
+      _lodFrustum.setFromProjectionMatrix(_lodProjView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      lodZoom = fovZoomScale(camera.fov);
+    }
     this.lastRenderTime = renderTime; // se envía con cada disparo (compensación de latencia)
 
     // Desacoplamiento Simulación vs Renderizado: interpola posiciones y fases de animación de TODOS los
@@ -298,6 +310,7 @@ export class NetworkManager {
           entry.avatar.root.rotation.set(0, localPose.yaw, 0);
           entry.avatar.setWeapon(entry.equipped);
           const cabinMode = localPose.phase === 'sit' ? 'seated' : localPose.phase;
+          entry.avatar.setAnimationStride?.(1); // en la bodega del avión todos están cerca de la cámara
           entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, 0, cabinMode, dt, false, false, false);
         } else {
           entry.avatar.root.visible = false;
@@ -378,6 +391,17 @@ export class NetworkManager {
         animPhaseToRender = basePhase + stepRate * ANIMATION_FEEL_CONFIG.remoteAnimLeadSec;
       }
 
+      if (entry.avatar.setAnimationStride) {
+        let stride = 1;
+        if (camera) {
+          const p = entry.avatar.root.position;
+          _lodSphere.center.set(p.x, p.y + 0.9, p.z);
+          const e = camera.matrixWorld.elements;
+          const dist = Math.hypot(p.x - e[12], p.y + 0.9 - e[13], p.z - e[14]);
+          stride = animationStride(dist, _lodFrustum.intersectsSphere(_lodSphere), lodZoom);
+        }
+        entry.avatar.setAnimationStride(stride);
+      }
       entry.avatar.animate(
         animPhaseToRender,
         entry.state,

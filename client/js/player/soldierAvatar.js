@@ -251,6 +251,11 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     velSide: 0,
     clock: Math.random() * 10,
     reloadP: -1,
+    // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
+    // animTick arranca desfasado para que los soldados lejanos no se actualicen todos en el mismo fotograma
+    animStride: 1,
+    animTick: Math.floor(Math.random() * 8),
+    animDt: 0,
     choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false }
   };
   const reloadSample = createReloadSample();
@@ -480,6 +485,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
         playOneShot(st.punchFlip ? SOLDIER_CLIPS.punchRight : SOLDIER_CLIPS.punchLeft, 0.42);
       }
     },
+    /** Cada cuántas llamadas a animate() se recalcula el esqueleto (1 = siempre; ver animLod.js). */
+    setAnimationStride(stride) {
+      st.animStride = Math.max(1, stride | 0);
+    },
     /** Grafo de animación (depuración y pruebas): nodo actual, estados y máquina de Animouse. */
     animGraph: graph,
     getMuzzleWorldPosition(fallbackOut, targetOut = muzzleWorldOut) {
@@ -497,15 +506,21 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       pickSoldierClip(st.choice, state, moveMode, { isSliding, isCrouching, horizSpeed, armed: equipped && equipped !== 'fists' });
       graph.apply(st.choice);
 
-      if (st.oneShot) {
-        st.oneShotLeft -= dt;
-        if (st.oneShotLeft <= 0) {
-          st.oneShot.fadeOut(0.12);
-          st.oneShot = null;
+      st.animDt += dt;
+      if (++st.animTick >= st.animStride) {
+        const stepDt = st.animDt;
+        st.animTick = 0;
+        st.animDt = 0;
+        if (st.oneShot) {
+          st.oneShotLeft -= stepDt;
+          if (st.oneShotLeft <= 0) {
+            st.oneShot.fadeOut(0.12);
+            st.oneShot = null;
+          }
         }
+        graph.update(stepDt);
+        applyProceduralPose(stepDt);
       }
-      graph.update(dt);
-      applyProceduralPose(dt);
 
       if (st.damageFlash > 0) {
         st.damageFlash -= dt;

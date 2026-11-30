@@ -1,0 +1,29 @@
+// client/js/player/animLod.js
+// Nivel de detalle de la animación de los soldados remotos y bots (módulo puro: se prueba en Node).
+// El esqueleto (mixer + grafo + pose procedural) cuesta ~0.1 ms por soldado; cerca y en pantalla se anima en cada
+// fotograma, lejos o fuera de cámara cada 2, 4 u 8 fotogramas con el tiempo acumulado (no pierden el ritmo).
+// Con la mira (FOV pequeño) la distancia se escala por el zoom: un enemigo lejano visto con mira cuenta como cerca.
+
+/** Distancias (m, ya escaladas por el zoom) a partir de las cuales se anima cada 2, 4 y 8 fotogramas. */
+export const ANIM_LOD_DISTANCES = Object.freeze([28, 60, 120]);
+/** Fotogramas entre actualizaciones de un soldado fuera de cámara. */
+export const ANIM_LOD_HIDDEN_STRIDE = 8;
+/** FOV vertical (grados) de referencia: el de la cámara sin mira. */
+export const ANIM_LOD_BASE_FOV = 72;
+
+/** Factor de zoom de la cámara: < 1 con mira (la distancia efectiva se acorta). */
+export function fovZoomScale(fovDeg, baseFovDeg = ANIM_LOD_BASE_FOV) {
+  const t = Math.tan((Math.max(1, fovDeg) * Math.PI) / 360);
+  const b = Math.tan((baseFovDeg * Math.PI) / 360);
+  return Math.min(1, t / b);
+}
+
+/** Cada cuántos fotogramas se actualiza la animación de un soldado. */
+export function animationStride(distance, inView, zoomScale = 1) {
+  if (!inView) return ANIM_LOD_HIDDEN_STRIDE;
+  const d = distance * zoomScale;
+  if (!(d > ANIM_LOD_DISTANCES[0])) return 1;
+  if (d <= ANIM_LOD_DISTANCES[1]) return 2;
+  if (d <= ANIM_LOD_DISTANCES[2]) return 4;
+  return 8;
+}

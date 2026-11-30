@@ -601,7 +601,7 @@ function renderFrame(dt, elapsed) {
     Math.atan2(audioLookDir.x, audioLookDir.z)
   );
   net.sendPlayerState(localPlayer);
-  net.updateInterpolation(dt, world, planeState, currentMap);
+  net.updateInterpolation(dt, world, planeState, currentMap, camera);
   hud.update(dt);
 
   minimapAccum += dt;

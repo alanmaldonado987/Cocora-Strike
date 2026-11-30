@@ -21,11 +21,30 @@ const SOLDIER_YAW = 0;
 const FADE_S = 0.18;
 /** Agarre del arma respecto a la muñeca (hueso RightHand), en metros y en ejes del avatar con la pose de apuntado. */
 const GRIP_OFFSET_M = new THREE.Vector3(0, -0.03, 0.07);
-/** Sentado: cuánto baja la cadera (m) y cuánto se doblan cadera y rodilla (rad). */
-const SIT_DROP_M = 0.47;
-const SIT_HIP_RAD = 1.45;
-const SIT_KNEE_RAD = 1.5;
-const LEG_SIDES = [{ upLeg: 'LeftUpLeg', leg: 'LeftLeg' }, { upLeg: 'RightUpLeg', leg: 'RightLeg' }];
+/**
+ * Banco de tropa de CH-47 y AC-130 (medido en sus constructores, metros desde el punto de anclaje del jugador en
+ * el piso): cara superior de la lona a 0.477 m y respaldo 0.329 m por detrás.
+ */
+export const TROOP_SEAT = Object.freeze({ seatTopY: 0.477, backZ: -0.329 });
+/**
+ * Calibración del soldado sentado (medida sobre la malla con piel):
+ * - GLUTE_DEPTH: de la articulación de la cadera a la cara inferior de glúteo/muslo con el muslo horizontal.
+ * - BACK_FROM_HIP: de la articulación de la cadera a la espalda (chaleco) en Z.
+ * - BACK_GAP: holgura entre espalda y respaldo; SIT_LEAN: inclinación del tronco hacia el respaldo (rad).
+ * - ANKLE_H / TOE_H: altura del tobillo y de la punta del pie sobre el piso con la bota plana.
+ */
+const GLUTE_DEPTH = 0.084;
+const BACK_FROM_HIP = -0.139;
+const BACK_GAP = 0.02;
+const SIT_LEAN = 0.07;
+const ANKLE_H = 0.157;
+const TOE_H = 0.05;
+/** Pantorrilla algo adelantada respecto a la vertical (rad): rodilla a ~93-97° con este banco. */
+const SHIN_FWD = 0.1;
+const LEG_SIDES = [
+  { sign: 1, upLeg: 'LeftUpLeg', leg: 'LeftLeg', foot: 'LeftFoot', toe: 'LeftToeBase', arm: 'LeftArm', fore: 'LeftForeArm', hand: 'LeftHand' },
+  { sign: -1, upLeg: 'RightUpLeg', leg: 'RightLeg', foot: 'RightFoot', toe: 'RightToeBase', arm: 'RightArm', fore: 'RightForeArm', hand: 'RightHand' }
+];
 /**
  * Dónde va la mano derecha al apuntar, respecto al cuello (metros, ejes del avatar: +Z al frente, -X su derecha).
  * Relativo al cuello para que siga al cuerpo al agacharse, saltar o deslizarse.
@@ -146,6 +165,192 @@ const _xAxis = new THREE.Vector3(1, 0, 0);
 const _qPitch = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
+const _pA = new THREE.Vector3();
+const _pB = new THREE.Vector3();
+const _pC = new THREE.Vector3();
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+const _hip = new THREE.Vector3();
+const _knee = new THREE.Vector3();
+const _ankle = new THREE.Vector3();
+const _toe = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _side = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------------------------------------------
+// Poses procedurales compartidas por el jugador y la tripulación de las aeronaves (misma calibración).
+// Todas trabajan en el marco `frame` (un Object3D a escala métrica con el origen en el piso y +Z al frente).
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Gira `bone` para que su hijo `child` apunte a `target` (mundo); `blend` 0..1. */
+function aimBoneAt(bone, child, target, blend = 1) {
+  if (!bone || !child || blend <= 0.001) return;
+  bone.getWorldPosition(_pA);
+  child.getWorldPosition(_pB);
+  _vA.subVectors(_pB, _pA);
+  _vB.subVectors(target, _pA);
+  if (_vA.lengthSq() < 1e-10 || _vB.lengthSq() < 1e-10) return;
+  _vA.normalize();
+  _vB.normalize();
+  const angle = _vA.angleTo(_vB);
+  if (angle < 1e-4) return;
+  _axis.crossVectors(_vA, _vB);
+  if (_axis.lengthSq() < 1e-12) return;
+  rotateBoneWorld(bone, _axis.normalize(), angle * blend);
+}
+
+/**
+ * Rodilla de una pierna de longitudes fijas entre cadera y tobillo (marco local, +Z al frente): queda en el plano
+ * vertical que los une, flexionada hacia delante. Si no alcanza, la pierna queda estirada hacia el tobillo.
+ */
+function solveKnee(hip, ankle, thigh, shin, out) {
+  _vA.subVectors(ankle, hip);
+  const d = Math.min(_vA.length(), thigh + shin - 1e-4);
+  _vA.normalize();
+  const a = (thigh * thigh - shin * shin + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, thigh * thigh - a * a));
+  // Perpendicular a la pierna hacia el frente (+Z) dentro del plano vertical
+  _vB.set(0, 0, 1).addScaledVector(_vA, -_vA.z);
+  if (_vB.lengthSq() < 1e-8) _vB.set(0, 0, 1);
+  _vB.normalize();
+  return out.copy(hip).addScaledVector(_vA, a).addScaledVector(_vB, h);
+}
+
+/** Lleva una pierna a rodilla/tobillo dados (coordenadas de `frame`) y deja la bota plana sobre el piso. */
+function placeLeg(frame, bones, side, kneeLocal, ankleLocal, blend) {
+  const upLeg = bones.get(side.upLeg);
+  const leg = bones.get(side.leg);
+  const foot = bones.get(side.foot);
+  const toe = bones.get(side.toe);
+  if (!upLeg || !leg || !foot) return;
+  aimBoneAt(upLeg, leg, frame.localToWorld(_pC.copy(kneeLocal)), blend);
+  aimBoneAt(leg, foot, frame.localToWorld(_pC.copy(ankleLocal)), blend);
+  if (toe) {
+    // Punta del pie al frente y a la altura de la suela: bota apoyada sin hundirse ni levantarse
+    frame.worldToLocal(foot.getWorldPosition(_pC));
+    const footLen = foot.getWorldPosition(_pA).distanceTo(toe.getWorldPosition(_pB));
+    const dy = _pC.y - TOE_H;
+    const horiz = Math.sqrt(Math.max(0.0001, footLen * footLen - dy * dy));
+    _toe.set(_pC.x + side.sign * 0.02, TOE_H, _pC.z + horiz);
+    aimBoneAt(foot, toe, frame.localToWorld(_toe), blend);
+  }
+}
+
+/**
+ * Sentado (banco de tropa o butaca de cabina): cadera exactamente sobre el cojín, espalda junto al respaldo, muslos
+ * casi paralelos al asiento, rodillas a ~95-100°, botas planas en el piso y manos sobre los muslos o los mandos.
+ * Sustituye a la antigua rotación fija de cadera/rodilla sobre el clip, que hundía la pelvis en la lona y doblaba
+ * la pierna derecha hacia atrás (el idle tiene una pierna adelantada).
+ * @param {{ frame: THREE.Object3D, body: THREE.Object3D, bones: Map<string, THREE.Object3D> }} rig
+ * @param {number} blend 0..1
+ * @param {{ seatTopY: number, backZ: number, hands?: (THREE.Vector3|null)[] | null }} seat
+ */
+export function applySeatedPose(rig, blend, seat) {
+  if (blend <= 0.01) return;
+  const { frame, body, bones } = rig;
+  const upL = bones.get('LeftUpLeg');
+  const upR = bones.get('RightUpLeg');
+  if (!upL || !upR) return;
+
+  // 0) Pelvis de frente: el idle la deja girada (una pierna adelantada); se endereza sobre la vertical
+  _up.set(0, 1, 0).transformDirection(frame.matrixWorld);
+  frame.worldToLocal(upL.getWorldPosition(_pA));
+  frame.worldToLocal(upR.getWorldPosition(_pB));
+  rotateBoneWorld(bones.get('Hips'), _up, Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x) * blend);
+
+  // 1) Cadera sobre el cojín y espalda a BACK_GAP del respaldo (corrige la altura medida, no la supone)
+  frame.worldToLocal(upL.getWorldPosition(_pA));
+  frame.worldToLocal(upR.getWorldPosition(_pB));
+  _hip.addVectors(_pA, _pB).multiplyScalar(0.5);
+  const targetY = seat.seatTopY + GLUTE_DEPTH;
+  const targetZ = seat.backZ + BACK_GAP - BACK_FROM_HIP;
+  const bodyScale = body.parent ? body.parent.getWorldScale(_pC).y / frame.getWorldScale(_vA).y : 1;
+  body.position.y += ((targetY - _hip.y) * blend) / bodyScale;
+  body.position.z += ((targetZ - _hip.z) * blend) / bodyScale;
+
+  // 2) Tronco apoyado en el respaldo
+  _side.set(1, 0, 0).transformDirection(frame.matrixWorld);
+  rotateBoneWorld(bones.get('Spine01'), _side, -SIT_LEAN * blend);
+
+  // 3) Piernas: muslo hasta la rodilla (pendiente justa para que la pantorrilla baje vertical hasta el tobillo)
+  for (const side of LEG_SIDES) {
+    const up = bones.get(side.upLeg);
+    const leg = bones.get(side.leg);
+    const foot = bones.get(side.foot);
+    if (!up || !leg || !foot) continue;
+    const thigh = up.getWorldPosition(_pA).distanceTo(leg.getWorldPosition(_pB)) / frame.getWorldScale(_vA).y;
+    const shin = leg.getWorldPosition(_pA).distanceTo(foot.getWorldPosition(_pB)) / frame.getWorldScale(_vA).y;
+    frame.worldToLocal(up.getWorldPosition(_hip));
+    const drop = _hip.y - ANKLE_H;
+    const shinDown = shin * Math.cos(SHIN_FWD);
+    const sinT = Math.max(-0.2, Math.min(0.7, (drop - shinDown) / Math.max(0.05, thigh)));
+    const cosT = Math.sqrt(1 - sinT * sinT);
+    _knee.set(_hip.x + side.sign * 0.03, _hip.y - thigh * sinT, _hip.z + thigh * cosT);
+    _ankle.set(_hip.x + side.sign * 0.05, _knee.y - shinDown, _knee.z + shin * Math.sin(SHIN_FWD));
+    placeLeg(frame, bones, side, _knee, _ankle, blend);
+  }
+
+  // 4) Manos: a los mandos si los hay, si no apoyadas sobre la mitad de cada muslo
+  for (let i = 0; i < LEG_SIDES.length; i++) {
+    const side = LEG_SIDES[i];
+    const hand = bones.get(side.hand);
+    if (!hand) continue;
+    const ctrl = seat.hands?.[i];
+    if (ctrl) {
+      _pC.copy(ctrl);
+    } else {
+      const up = bones.get(side.upLeg);
+      const leg = bones.get(side.leg);
+      frame.worldToLocal(up.getWorldPosition(_hip));
+      frame.worldToLocal(leg.getWorldPosition(_knee));
+      _pC.lerpVectors(_hip, _knee, 0.6);
+      _pC.x += side.sign * 0.035;
+      _pC.y += 0.1;
+      frame.localToWorld(_pC);
+    }
+    solveTwoBoneIK(bones.get(side.arm), bones.get(side.fore), hand, _pC, blend);
+  }
+}
+
+/**
+ * Artillero de pie en el afuste: rodillas algo flexionadas, pie izquierdo adelantado, tronco inclinado hacia el
+ * arma y girado con el afuste, manos en las empuñaduras (siguen pan/tilt) y retroceso en hombros al disparar.
+ * @param {{ frame: THREE.Object3D, body: THREE.Object3D, bones: Map<string, THREE.Object3D> }} rig
+ * @param {{ gripL: THREE.Vector3, gripR: THREE.Vector3, twist: number, recoil: number }} g
+ */
+export function applyGunnerPose(rig, g) {
+  const { frame, body, bones } = rig;
+  const scale = frame.getWorldScale(_vA).y;
+  body.position.y -= 0.05 / (body.parent ? body.parent.getWorldScale(_pC).y / scale : 1);
+  _side.set(1, 0, 0).transformDirection(frame.matrixWorld);
+  _up.set(0, 1, 0).transformDirection(frame.matrixWorld);
+  // Torso: se inclina hacia el arma y gira con el afuste (la cadera acompaña un poco, el resto la columna)
+  rotateBoneWorld(bones.get('Hips'), _up, g.twist * 0.25);
+  rotateBoneWorld(bones.get('Spine01'), _up, g.twist * 0.55);
+  rotateBoneWorld(bones.get('Spine01'), _side, 0.17 + g.recoil * 0.02);
+  // Piernas: base firme, pie izquierdo adelantado y derecho atrás, botas planas. La rodilla se resuelve con las
+  // longitudes reales de muslo y pantorrilla (flexionada hacia el frente) para que el tobillo llegue al piso
+  for (const side of LEG_SIDES) {
+    const up = bones.get(side.upLeg);
+    const leg = bones.get(side.leg);
+    const foot = bones.get(side.foot);
+    if (!up || !leg || !foot) continue;
+    const thigh = up.getWorldPosition(_pA).distanceTo(leg.getWorldPosition(_pB)) / scale;
+    const shin = leg.getWorldPosition(_pA).distanceTo(foot.getWorldPosition(_pB)) / scale;
+    frame.worldToLocal(up.getWorldPosition(_hip));
+    _ankle.set(side.sign * 0.15, ANKLE_H, side.sign > 0 ? 0.12 : -0.12);
+    solveKnee(_hip, _ankle, thigh, shin, _knee);
+    placeLeg(frame, bones, side, _knee, _ankle, 1);
+  }
+  // Hombros: sacudida corta con cada pulso de retroceso
+  if (g.recoil > 0.001) {
+    rotateBoneWorld(bones.get('LeftShoulder'), _side, g.recoil * 0.026);
+    rotateBoneWorld(bones.get('RightShoulder'), _side, g.recoil * 0.026);
+  }
+  solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), bones.get('LeftHand'), g.gripL, 1);
+  solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), bones.get('RightHand'), g.gripR, 1);
+}
 
 /**
  * @param {string} name
@@ -253,6 +458,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false }
   };
   const reloadSample = createReloadSample();
+  const seatRig = { frame: root, body, bones };
 
   function play(choice) {
     const action = actions.get(choice.clip);
@@ -302,14 +508,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     flight.updateWorldMatrix(false, false);
     _lateral.set(1, 0, 0).applyQuaternion(flight.getWorldQuaternion(_qa));
 
-    // 1) Sentado en la bodega: muslos hacia delante y pantorrillas verticales, cadera a la altura del banco
-    body.position.y = bodyBaseY - SIT_DROP_M * st.sitBlend;
-    if (st.sitBlend > 0.01) {
-      for (const side of LEG_SIDES) {
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, -SIT_HIP_RAD * st.sitBlend);
-        rotateBoneWorld(bones.get(side.leg), _lateral, SIT_KNEE_RAD * st.sitBlend);
-      }
-    }
+    // 1) Sentado en el banco de la bodega: cadera sobre la lona, espalda al respaldo, botas en el piso
+    body.position.y = bodyBaseY;
+    body.position.z = 0;
+    applySeatedPose(seatRig, st.sitBlend, TROOP_SEAT);
 
     // 1b) Caída libre: piernas algo flexionadas hacia atrás, cabeza levantada y brazos abiertos en "W"
     if (st.flyBlend > 0.01) {
@@ -530,6 +732,87 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
         const k = Math.max(0, st.damageFlash / 0.14);
         for (const m of mats) m.emissive.setRGB(0.9 * k, 0.1 * k, 0.08 * k);
       }
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tripulación de las aeronaves (pilotos y artilleros) con el MISMO soldado jugable: sin armas, nombre ni
+// paracaídas, sin mezclador por fotograma (la pose base es el primer fotograma del idle) y con un material
+// compartido por rol: una malla con piel = una draw call por tripulante.
+// ---------------------------------------------------------------------------------------------------------------
+/** Tinte del uniforme por rol (multiplica la textura del camuflado): pilotos con el traje de vuelo más oscuro. */
+const CREW_TINTS = Object.freeze({ pilot: 0x8f998c, gunner: 0xffffff });
+const _crewMaterials = new Map();
+
+function crewMaterial(role, source) {
+  const key = `${role}:${source.uuid}`;
+  if (!_crewMaterials.has(key)) {
+    const m = source.clone();
+    m.color.set(CREW_TINTS[role] ?? 0xffffff);
+    _crewMaterials.set(key, m);
+  }
+  return _crewMaterials.get(key);
+}
+
+/**
+ * @param {'pilot'|'gunner'} role
+ * @returns {null | { root: THREE.Group, role: string, poseSeated: (seat: object) => void, poseGunner: (g: object) => void }}
+ */
+export function createCrewSoldier(role = 'gunner') {
+  const tpl = _template;
+  if (!tpl) return null;
+  const root = new THREE.Group();
+  root.name = `crew_${role}`;
+  const body = cloneSkinned(tpl.scene);
+  body.scale.setScalar(tpl.scale);
+  body.position.y = tpl.offsetY;
+  root.add(body);
+  const bones = new Map();
+  body.traverse((o) => {
+    if (o.isBone) bones.set(o.name, o);
+    if (o.isMesh) {
+      o.material = crewMaterial(role, o.material);
+      o.frustumCulled = false; // la caja de la malla con piel no sigue la pose
+    }
+  });
+
+  // Pose base: primer fotograma del idle (brazos relajados), muestreada una vez
+  const idle = tpl.clips.get(SOLDIER_CLIPS.idle);
+  if (idle) {
+    const mixer = new THREE.AnimationMixer(body);
+    const action = mixer.clipAction(idle);
+    action.play();
+    mixer.update(0);
+    action.stop();
+    mixer.uncacheRoot(body);
+  }
+  const base = [];
+  for (const b of bones.values()) base.push([b, b.quaternion.clone(), b.position.clone()]);
+  const baseY = body.position.y;
+  const rig = { frame: root, body, bones };
+
+  function reset() {
+    for (const [b, q, p] of base) {
+      b.quaternion.copy(q);
+      b.position.copy(p);
+    }
+    body.position.set(0, baseY, 0);
+    root.updateWorldMatrix(true, true);
+  }
+
+  return {
+    root,
+    role,
+    /** @param {{ seatTopY: number, backZ: number, hands?: (THREE.Vector3|null)[] }} seat */
+    poseSeated(seat) {
+      reset();
+      applySeatedPose(rig, 1, seat);
+    },
+    /** @param {{ gripL: THREE.Vector3, gripR: THREE.Vector3, twist: number, recoil: number }} g */
+    poseGunner(g) {
+      reset();
+      applyGunnerPose(rig, g);
     }
   };
 }

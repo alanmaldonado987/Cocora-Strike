@@ -8,7 +8,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ERA_STRUCTURE_MODELS } from '../shared/map/eraStructures.js';
-import { readGlbTriangles, normalizeLikeCocoraTemplate, simplifyForCollision } from '../shared/physics/glbMesh.js';
+import { readGlbTriangles, normalizeLikeCocoraTemplate, simplifyForCollision, ensureGlbDecoder } from '../shared/physics/glbMesh.js';
+
+await ensureGlbDecoder();
 import { buildCollisionProxy } from '../shared/physics/collisionProxy.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

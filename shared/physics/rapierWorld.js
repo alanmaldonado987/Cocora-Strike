@@ -13,7 +13,7 @@
 
 import { GRID_SIZE, CELL_SIZE } from '../config.js';
 import { ERA_STRUCTURE_MODELS } from '../map/eraStructures.js';
-import { readGlbTriangles, normalizeLikeCocoraTemplate, simplifyForCollision } from './glbMesh.js';
+import { readGlbTriangles, normalizeLikeCocoraTemplate, simplifyForCollision, ensureGlbDecoder } from './glbMesh.js';
 
 /** Tamaño de celda (m) para simplificar las mallas de colisión de las edificaciones GLB. */
 export const ERA_COLLISION_CELL = 0.12;
@@ -52,6 +52,7 @@ export function initPhysicsEngine(options = {}) {
       const R = mod.default ?? mod;
       await R.init();
       if (options.loadAsset) {
+        await ensureGlbDecoder(); // los GLB van comprimidos con meshopt (glTF-Transform)
         await Promise.all(
           Object.entries(ERA_STRUCTURE_MODELS).map(async ([key, spec]) => {
             try {

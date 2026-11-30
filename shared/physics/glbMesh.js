@@ -51,15 +51,54 @@ function apply(m, x, y, z, out, o) {
  * @param {number} index
  * @returns {{ array: Float32Array | Uint32Array, size: number, count: number }}
  */
-function readAccessor(gltf, bin, index) {
+/** @type {any} */
+let meshoptDecoder = null;
+
+/**
+ * Carga el decodificador meshopt (EXT_meshopt_compression, el que trae three): hace falta antes de leer un GLB
+ * comprimido con glTF-Transform. 'three/addons/' resuelve igual en Node (exports de three) y en el navegador
+ * (importmap).
+ */
+export async function ensureGlbDecoder() {
+  if (!meshoptDecoder) {
+    const mod = await import('three/addons/libs/meshopt_decoder.module.js');
+    await mod.MeshoptDecoder.ready;
+    meshoptDecoder = mod.MeshoptDecoder;
+  }
+  return meshoptDecoder;
+}
+
+/** bufferViews comprimidos con meshopt, ya decodificados: índice -> Uint8Array con el formato sin comprimir. */
+function decodeMeshoptViews(gltf, bin) {
+  const out = new Map();
+  (gltf.bufferViews || []).forEach((view, i) => {
+    const ext = view.extensions?.EXT_meshopt_compression;
+    if (!ext) return;
+    if (!meshoptDecoder) throw new Error('glbMesh: GLB con meshopt; llamar antes a ensureGlbDecoder()');
+    const source = bin.subarray(ext.byteOffset || 0, (ext.byteOffset || 0) + ext.byteLength);
+    const target = new Uint8Array(ext.count * ext.byteStride);
+    meshoptDecoder.decodeGltfBuffer(target, ext.count, ext.byteStride, source, ext.mode, ext.filter);
+    out.set(i, { bytes: target, byteStride: ext.byteStride });
+  });
+  return out;
+}
+
+const COMPONENT_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+/** Divisor de los enteros normalizados (KHR_mesh_quantization): valor = max(entero / divisor, -1). */
+const NORMALIZED_DIV = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
+
+function readAccessor(gltf, bin, index, decoded) {
   const acc = gltf.accessors[index];
   const view = gltf.bufferViews[acc.bufferView];
   const size = COMPONENTS[acc.type];
-  const base = bin.byteOffset + (view.byteOffset || 0) + (acc.byteOffset || 0);
-  const dv = new DataView(bin.buffer);
-  const compBytes = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }[acc.componentType];
-  const stride = view.byteStride || compBytes * size;
-  const isFloat = acc.componentType === 5126;
+  const dec = decoded?.get(acc.bufferView);
+  const bytes = dec ? dec.bytes : bin;
+  const base = bytes.byteOffset + (dec ? 0 : view.byteOffset || 0) + (acc.byteOffset || 0);
+  const dv = new DataView(bytes.buffer);
+  const compBytes = COMPONENT_BYTES[acc.componentType];
+  const stride = (dec ? dec.byteStride : view.byteStride) || compBytes * size;
+  const norm = acc.normalized ? NORMALIZED_DIV[acc.componentType] : 0;
+  const isFloat = acc.componentType === 5126 || norm > 0;
   const array = isFloat ? new Float32Array(acc.count * size) : new Uint32Array(acc.count * size);
   for (let i = 0; i < acc.count; i++) {
     for (let c = 0; c < size; c++) {
@@ -69,10 +108,12 @@ function readAccessor(gltf, bin, index) {
         case 5126: v = dv.getFloat32(p, true); break;
         case 5125: v = dv.getUint32(p, true); break;
         case 5123: v = dv.getUint16(p, true); break;
+        case 5122: v = dv.getInt16(p, true); break;
         case 5121: v = dv.getUint8(p); break;
+        case 5120: v = dv.getInt8(p); break;
         default: throw new Error(`glbMesh: tipo de componente no soportado ${acc.componentType}`);
       }
-      array[i * size + c] = v;
+      array[i * size + c] = norm > 0 ? Math.max(v / norm, -1) : v;
     }
   }
   return { array, size, count: acc.count };
@@ -100,6 +141,7 @@ export function readGlbTriangles(data) {
     offset += 8 + len;
   }
   if (!gltf || !bin) throw new Error('glbMesh: GLB sin JSON o sin buffer binario');
+  const decoded = decodeMeshoptViews(gltf, bin);
 
   const positions = [];
   const indices = [];
@@ -114,7 +156,7 @@ export function readGlbTriangles(data) {
     if (node.mesh !== undefined) {
       for (const prim of gltf.meshes[node.mesh].primitives) {
         if ((prim.mode ?? 4) !== 4 || prim.attributes.POSITION === undefined) continue;
-        const pos = readAccessor(gltf, bin, prim.attributes.POSITION);
+        const pos = readAccessor(gltf, bin, prim.attributes.POSITION, decoded);
         // Caja local de la geometría -> 8 esquinas transformadas (igual que Box3.expandByObject sin "precise")
         const lmin = [Infinity, Infinity, Infinity];
         const lmax = [-Infinity, -Infinity, -Infinity];
@@ -138,7 +180,7 @@ export function readGlbTriangles(data) {
           positions.push(tmp[0], tmp[1], tmp[2]);
         }
         if (prim.indices !== undefined) {
-          const idx = readAccessor(gltf, bin, prim.indices);
+          const idx = readAccessor(gltf, bin, prim.indices, decoded);
           for (let i = 0; i < idx.count; i++) indices.push(baseVertex + idx.array[i]);
         } else {
           for (let i = 0; i < pos.count; i++) indices.push(baseVertex + i);

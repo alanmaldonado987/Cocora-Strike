@@ -161,8 +161,8 @@ const SOLDIER_DEPS = {
  * main.js precarga antes de entrar al juego; el avatar procedural antiguo solo queda como respaldo si ese
  * modelo no pudo cargarse.
  */
-export function createVoxelAvatar(name, colorIdx = 0, isLocal = false, weaponSkins = null) {
-  if (isSoldierModelReady()) return createSoldierAvatar(name, colorIdx, isLocal, SOLDIER_DEPS, weaponSkins);
+export function createVoxelAvatar(name, colorIdx = 0, isLocal = false, weaponSkins = null, character = 'auto') {
+  if (isSoldierModelReady()) return createSoldierAvatar(name, colorIdx, isLocal, SOLDIER_DEPS, weaponSkins, character);
   return createLegacyPaisaAvatar(name, colorIdx, isLocal);
 }
 

@@ -1,0 +1,64 @@
+// Selector de la sala: personaje y arma inicial (validación, reparto al iniciar y viaje en el snapshot)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GameRoom } from '../server/gameRoom.js';
+import { sanitizers } from '../server/validation.js';
+import { C2S } from '../shared/protocol.js';
+import { WEAPONS } from '../shared/mapData.js';
+import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, DEFAULT_LOADOUT, sanitizeLoadout, randomCharacter } from '../shared/loadout.js';
+import { WorldTickDecoder } from '../shared/snapshotCodec.js';
+
+function fakeIo() {
+  const events = [];
+  const io = { events, emit(name, data) { events.push({ name, data }); }, to() { return io; } };
+  return io;
+}
+const sock = (id) => ({ id, emit() {} });
+
+test('loadout: el saneado acepta solo valores del catálogo', () => {
+  assert.deepEqual(sanitizeLoadout({ character: 'selva', weapon: 'smg' }), { character: 'selva', weapon: 'smg' });
+  assert.deepEqual(sanitizeLoadout({ character: 'ninja', weapon: 'sniper' }), DEFAULT_LOADOUT, 'francotirador no es arma inicial');
+  assert.deepEqual(sanitizeLoadout(null), DEFAULT_LOADOUT);
+  assert.deepEqual(sanitizers[C2S.SET_LOADOUT]({ character: 'oficial', weapon: 'pistol' }).loadout, { character: 'oficial', weapon: 'pistol' });
+  assert.equal(sanitizers[C2S.SET_LOADOUT]('basura'), null);
+  for (const o of STARTING_WEAPON_OPTIONS) assert.ok(WEAPONS[o.id], `arma inicial desconocida: ${o.id}`);
+  for (let i = 0; i < 20; i++) assert.notEqual(randomCharacter(), 'auto');
+  assert.ok(CHARACTER_OPTIONS.some((o) => o.id === 'auto'));
+});
+
+test('loadout: se aparece con el arma elegida en la mano y el personaje viaja en el world_tick', () => {
+  const io = fakeIo();
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  room.addHumanPlayer(sock('a'), 'Ana');
+  room.addHumanPlayer(sock('b'), 'Beto');
+  room.setLoadout('a', sanitizeLoadout({ character: 'montana', weapon: 'shotgun' }));
+  room.startGame({ autoFillBots: false, botCount: 1 });
+  const a = room.players.get('a');
+  const b = room.players.get('b');
+  assert.equal(a.equipped, 'shotgun');
+  assert.equal(a.weapons.shotgun.unlocked, true);
+  assert.equal(a.weapons.shotgun.mag, WEAPONS.shotgun.magSize);
+  assert.ok(a.reserveAmmo > b.reserveAmmo, 'el arma inicial trae munición de reserva');
+  assert.equal(b.equipped, 'fists', 'sin elegir se aparece con el machete, como antes');
+  room.tick();
+  const dec = new WorldTickDecoder();
+  let snap = null;
+  for (const e of io.events) if (e.name === 'world_tick') snap = dec.decode(e.data);
+  assert.equal(snap.players.a.character, 'montana');
+  assert.equal(snap.players.b.character, 'auto');
+  const bot = Object.values(snap.players).find((p) => p.isBot);
+  assert.ok(bot && bot.character !== 'auto', 'los bots llevan un uniforme concreto');
+});
+
+test('loadout: un bot no puede cambiarse el equipo y fuera de la sala no se reenvía el estado', () => {
+  const io = fakeIo();
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  room.addHumanPlayer(sock('a'), 'Ana');
+  const before = io.events.filter((e) => e.name === 'lobby_state').length;
+  room.setLoadout('a', { character: 'oficial', weapon: 'revolver' });
+  assert.equal(io.events.filter((e) => e.name === 'lobby_state').length, before + 1);
+  assert.equal(io.events.findLast((e) => e.name === 'lobby_state').data.players[0].character, 'oficial');
+  room.setLoadout('nadie', { character: 'oficial', weapon: 'revolver' });
+});

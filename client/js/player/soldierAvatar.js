@@ -86,6 +86,8 @@ let _loading = null;
  * pose de apuntado del soldado base; cada jugador recibe uno según su colorIdx. Si ninguno carga, se usa el base.
  */
 const SOLDIER_VARIANT_FILES = ['characters/soldier_selva.glb', 'characters/soldier_oficial.glb', 'characters/soldier_montana.glb'];
+/** Personaje del selector de la sala (shared/loadout.js) -> índice en SOLDIER_VARIANT_FILES; 'base' es el soldado base. */
+const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2 });
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
 let _variants = [];
 
@@ -98,11 +100,17 @@ function buildBodyTemplate(scene, clips, aimPose) {
   return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, ...calibrateHandMount(scene, aimPose, scale) };
 }
 
-/** Plantilla de cuerpo para un jugador: variante fija por colorIdx (mismo índice = mismo uniforme en todos los clientes). */
-export function soldierTemplateFor(colorIdx) {
-  if (_variants.length === 0) return _template;
-  const i = Math.abs(Math.trunc(Number(colorIdx) || 0)) % _variants.length;
-  return _variants[i];
+/**
+ * Plantilla de cuerpo para un jugador: el personaje elegido en la sala ('base', 'selva', 'oficial', 'montana') o,
+ * con 'auto', una variante fija por colorIdx (mismo índice = mismo uniforme en todos los clientes).
+ */
+export function soldierTemplateFor(colorIdx, character = 'auto') {
+  if (character === 'base') return _template;
+  const chosen = CHARACTER_VARIANT_INDEX[character];
+  if (chosen !== undefined) return _variants[chosen] || _template;
+  const available = _variants.filter(Boolean);
+  if (available.length === 0) return _template;
+  return available[Math.abs(Math.trunc(Number(colorIdx) || 0)) % available.length];
 }
 
 /** Precarga el soldado y sus clips (una vez). Resuelve a true si quedó listo. */
@@ -125,7 +133,8 @@ export function preloadSoldierModel() {
         console.warn(`[soldierAvatar] variante no disponible (${f}):`, err?.message || err);
         return null;
       })));
-      _variants = loaded.filter(Boolean).map((g) => buildBodyTemplate(g.scene, clips, aimPose));
+      // Se conserva la posición de cada archivo (null si no cargó) para que el personaje elegido sea el mismo cuerpo
+      _variants = loaded.map((g) => (g ? buildBodyTemplate(g.scene, clips, aimPose) : null));
       return true;
     } catch (err) {
       console.warn('[soldierAvatar] no se pudo cargar el soldado:', err?.message || err);
@@ -401,8 +410,8 @@ export function applyGunnerPose(rig, g) {
  * @param {boolean} isLocal
  * @param {{ createParachute: () => THREE.Object3D, createOverheadPlate: (name: string, hex: string) => THREE.Sprite, colors: string[] }} deps
  */
-export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins = null) {
-  const tpl = soldierTemplateFor(colorIdx);
+export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins = null, character = 'auto') {
+  const tpl = soldierTemplateFor(colorIdx, character);
   const accentHex = deps.colors[colorIdx % deps.colors.length];
   const root = new THREE.Group();
   root.name = `avatar_${name}`;

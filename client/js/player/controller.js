@@ -191,7 +191,7 @@ export class LocalPlayerController {
     }
   }
 
-  spawnAvatar(name, colorIdx = 0, seatIndex = 0) {
+  spawnAvatar(name, colorIdx = 0, seatIndex = 0, character = 'auto') {
     this.seatIndex = seatIndex;
     this.isCabinDisembarking = false;
     this.cabinDisembarkTimer = 0;
@@ -199,7 +199,7 @@ export class LocalPlayerController {
       this.avatar.root.removeFromParent();
       this.avatar.dispose?.();
     }
-    this.avatar = createVoxelAvatar(name, colorIdx, true, this.weaponSkins);
+    this.avatar = createVoxelAvatar(name, colorIdx, true, this.weaponSkins, character);
     this.scene.add(this.avatar.root);
 
     const hex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];

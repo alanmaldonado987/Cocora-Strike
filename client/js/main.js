@@ -36,6 +36,7 @@ import { createMinimap } from './ui/minimap.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
+import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
@@ -162,6 +163,8 @@ const ui = queryUiElements();
 let planeState = null;
 let stormState = null;
 let myNickname = '';
+// Personaje y arma inicial del selector de la sala (se reemplaza por el picker cuando existe el DOM)
+let loadout = loadSavedLoadout();
 const hudCache = createHudCache();
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;
@@ -199,6 +202,7 @@ const net = new NetworkManager(scene, {
     lobby.refreshHostControls();
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
+    net.sendLoadout(loadout);
   },
 
   onLobbyState(data) {
@@ -253,7 +257,8 @@ const net = new NetworkManager(scene, {
     localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
       me ? me.colorIdx : 0,
-      me ? me.seatIndex : 0
+      me ? me.seatIndex : 0,
+      me?.character || loadout.character
     );
     localPlayer.setEquippedWeaponVisual('fists', true);
     localPlayer.active = true;
@@ -266,6 +271,13 @@ const net = new NetworkManager(scene, {
     localPlayer.kills = 0;
     localPlayer.weapons = createWeaponInventory();
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
+    // Arma inicial elegida en la sala: el servidor ya la desbloqueó y la puso en la mano
+    if (me?.unlockedWeapons) applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+    if (me?.equipped && me.equipped !== 'fists' && localPlayer.weapons[me.equipped]) {
+      localPlayer.weapons[me.equipped].mag = me.mag ?? localPlayer.weapons[me.equipped].mag;
+      localPlayer.equipped = me.equipped;
+      localPlayer.setEquippedWeaponVisual(me.equipped, true);
+    }
     localPlayer.throwables = {};
     lastServerSkins = null;
     explosivesFx.reset();
@@ -641,6 +653,15 @@ const armory = createArmory({
     net.sendWeaponSkins(skins);
   }
 });
+const loadoutPicker = createLoadoutPicker({
+  characterSelect: document.getElementById('character-select'),
+  weaponSelect: document.getElementById('starting-weapon-select'),
+  onChange(next) {
+    loadout = next;
+    if (net.selfId) net.sendLoadout(next);
+  }
+});
+loadout = loadoutPicker.get();
 
 lobby.bindControls({
   audio,

@@ -45,6 +45,7 @@ import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
+import { preloadUnityNature } from './world/unityNature.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -91,6 +92,7 @@ await Promise.all([
   nextSeedPromise,
   preloadExternalModelAssets(),
   preloadCocoraModels(),
+  preloadUnityNature(),
   preloadSoldierModel(),
   preloadWeaponVariantSources(),
   physicsReady
@@ -677,9 +679,9 @@ function renderFrame(dt, elapsed) {
   }
 }
 
-// Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado): se dibuja a 12 fps.
-// Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
-const MENU_FRAME_SEC = 1 / 12;
+// Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado) y la cámara gira despacio:
+// se dibuja a 8 fps. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
+const MENU_FRAME_SEC = 1 / 8;
 let menuAccum = 0;
 let menuDt = 0;
 const isMenuOpen = () => !ui.lobbyScreen.classList.contains('hidden') || !ui.gameoverScreen.classList.contains('hidden');

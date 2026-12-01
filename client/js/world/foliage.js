@@ -19,7 +19,8 @@ import {
   _tmpMat4,
   _tmpInstColor
 } from './common.js';
-import { perturbGeometry, mergeOrganicParts } from './materials.js';
+import { perturbGeometry, mergeOrganicParts, createTexturedWindFoliageMaterial, createTexturedStaticMaterial } from './materials.js';
+import { buildUnityNaturePrototypes, relativeTint } from './unityNature.js';
 import { InstanceCuller } from './instanceCulling.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 
@@ -266,6 +267,25 @@ export function createAllInstancedPrototypes() {
 }
 
 export const foliageMethods = {
+  /**
+   * Prototipos de CocoraStrikeUnity (unityNature.js) creados una sola vez y compartidos entre mapas: no se liberan
+   * al reconstruir. Vacío si los modelos no cargaron (quedan los procedurales).
+   */
+  getUnityFoliage() {
+    if (!this._unityFoliage) {
+      this._unityFoliage = buildUnityNaturePrototypes(
+        this.prototypes,
+        (map, wind) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map),
+        (map, key) => createTexturedStaticMaterial(map, key === 'boulders' ? 'rock' : 'toon')
+      );
+      for (const { geo, mat } of Object.values(this._unityFoliage)) {
+        this.sharedGeometries.add(geo);
+        this.sharedMaterials.add(mat);
+      }
+    }
+    return this._unityFoliage;
+  },
+
   // Agrupación 100% en THREE.InstancedMesh para vegetación, rocas, espuma, cercas, coberturas y mobiliario interior
   buildInstancedEnvironment(map) {
     // Bloques registrados para el streaming por distancia (updateFoliageStreaming)
@@ -284,7 +304,9 @@ export const foliageMethods = {
         _tmpMat4.compose(_tmpVecA, _tmpQuatA, _tmpScale);
         inst.setMatrixAt(i, _tmpMat4);
         if (p.colorHex) {
-          inst.setColorAt(i, _tmpInstColor.set(p.colorHex));
+          _tmpInstColor.set(p.colorHex);
+          if (inst.material.userData.relativeInstanceTint) relativeTint(_tmpInstColor);
+          inst.setColorAt(i, _tmpInstColor);
           usedInstColor = true;
         }
       }
@@ -372,15 +394,25 @@ export const foliageMethods = {
 
     // Sombras reales activadas en palmas de cera, árboles, rocas, cercas y coberturas
     const P = this.prototypes;
-    addBatch(map.props.waxPalms, P.waxPalms, this.windMatTall, true, true, -0.03, 'tall', P.waxPalmsLod);
-    addBatch(map.props.cloudTrees, P.cloudTrees, this.windMatTall, true, true, -0.03, 'tall', P.cloudTreesLod);
-    addBatch(map.props.stealthBushes, P.stealthBushes, this.windMatLow, false, true, -0.03, 'cover');
-    addBatch(map.props.coffeeBushes, P.coffeeBushes, this.windMatLow, false, true, -0.03, 'shrub', P.coffeeBushesLod);
+    // Modelos de CocoraStrikeUnity (con textura) donde estén cargados; si no, los procedurales de siempre.
+    // Tienen pocos triángulos (palma 1 014 contra 4 352), así que no necesitan modelo LOD.
+    const U = this.getUnityFoliage();
+    const use = (key, mat, lod = null) => (U[key] ? { geo: U[key].geo, mat: U[key].mat, lod: null } : { geo: P[key], mat, lod });
+    const palm = use('waxPalms', this.windMatTall, P.waxPalmsLod);
+    const tree = use('cloudTrees', this.windMatTall, P.cloudTreesLod);
+    const bush = use('stealthBushes', this.windMatLow);
+    const coffee = use('coffeeBushes', this.windMatLow, P.coffeeBushesLod);
+    const grass = use('tallGrass', this.windMatLow);
+    addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
+    addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
+    addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover');
+    addBatch(map.props.coffeeBushes, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
     addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');
-    addBatch(map.props.tallGrass, P.tallGrass, this.windMatLow, false, false, -0.03, 'ground');
+    addBatch(map.props.tallGrass, grass.geo, grass.mat, false, false, -0.03, 'ground');
     // Rocas angulosas de montaña y cantos rodados de río/laguna con textura de erosión/musgo y hundimiento -0.2m en Y
     // (los cantos rodados son pequeños: sin sombra propia, como el recorte de sombras pequeñas de URP)
-    addBatch(map.props.boulders, P.boulders, this.rockInstancedMat, true, true, -0.2, 'cover');
+    const rock = use('boulders', this.rockInstancedMat);
+    addBatch(map.props.boulders, rock.geo, rock.mat, true, true, -0.2, 'cover');
     addBatch(map.props.riverCobbles, P.riverCobbles, this.rockInstancedMat, false, true, -0.2, 'ground');
     addBatch(map.props.riverFoam, P.riverFoam, this.foamInstancedMat, false, false, 0.0, 'ground');
 
@@ -390,7 +422,8 @@ export const foliageMethods = {
     addBatch(map.props.barrels, this.prototypes.barrels, this.sharedInstancedMat, true, true);
     addBatch(map.props.woodenCarts, this.prototypes.woodenCarts, this.sharedInstancedMat, true, true);
     addBatch(map.props.fences, this.prototypes.fences, this.sharedInstancedMat, true, true);
-    addBatch(allLogs, this.prototypes.fallenLogs, this.sharedInstancedMat, true, true);
+    const log = use('fallenLogs', this.sharedInstancedMat);
+    addBatch(allLogs, log.geo, log.mat, true, true);
 
     // Interiores variados de casas Paisas en InstancedMesh (cero sobrecarga de draw calls)
     if (map.interiorItems) {

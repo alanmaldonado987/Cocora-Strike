@@ -33,6 +33,9 @@ import { FirstPersonWeaponRig, viewmodelMethods } from './viewmodel.js';
 import { weaponMethods } from './weapons.js';
 import { grenadeThrowMethods } from './grenadeThrow.js';
 
+/** Velocidad de la cámara que gira sobre el mapa en la sala (antes 0.00012: una vuelta cada 52 s). */
+export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
+
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
   constructor(scene, camera, domElement, audio) {
@@ -306,7 +309,8 @@ export class LocalPlayerController {
       if (this.avatar) this.avatar.root.visible = false;
       this.fpCanopy.visible = false;
       this.fpRig.update(dt, { visible: false, state: PLAYER_STATE.LOBBY });
-      const t = performance.now() * 0.00012;
+      // Vuelta lenta de fondo para la sala (una vuelta cada ~3,5 min): con poco movimiento basta dibujar pocos fotogramas
+      const t = performance.now() * LOBBY_ORBIT_RAD_PER_MS;
       this.camera.position.set(Math.cos(t) * 145 + 35, 58, Math.sin(t) * 145);
       this.camera.lookAt(45, 10, 6);
       return;

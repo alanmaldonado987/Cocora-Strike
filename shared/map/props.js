@@ -37,6 +37,8 @@ export function buildProps(ctx) {
     getSurfaceAt,
     getTerrainHeightAt,
     lumberCamp,
+    mirador,
+    mountainRuins,
     puestoNorte,
     puestoSur,
     rng,
@@ -63,7 +65,15 @@ export function buildProps(ctx) {
     barrels: [],
     woodenCarts: [],
     fences: [],
-    fallenLogs: []
+    fallenLogs: [],
+    parkBenchesRustic: [],
+    parkBenchesModern: [],
+    equestrianTrails: [],
+    mossyPaths: [],
+    stoneSteps: [],
+    streetlightsMountain: [],
+    streetlightsTwin: [],
+    streetlightsLantern: []
   };
 
   // Rocas alrededor del cráter de explosión (trinchera natural) y cantos rodados / peñascos erosionados en río y laguna
@@ -525,6 +535,204 @@ export function buildProps(ctx) {
     });
   }
 
+  // ==================== 8. ELEMENTOS 3D URBANOS Y CAMINOS DEL VALLE DE COCORA ====================
+  // 8A. Bancos coloniales de parque y bancos rústicos alrededor de la Plaza de Salento, Fincas, Mirador y Caserío
+  const benchCandidates = [
+    // Alrededor de la fuente central de Salento (mirando al centro de la plaza)
+    { x: salento.x - 6.8, z: salento.z, rotY: Math.PI * 0.5, modern: true },
+    { x: salento.x + 6.8, z: salento.z, rotY: -Math.PI * 0.5, modern: true },
+    { x: salento.x, z: salento.z - 6.8, rotY: 0, modern: true },
+    { x: salento.x, z: salento.z + 6.8, rotY: Math.PI, modern: true },
+    { x: salento.x - 11.5, z: salento.z - 10.5, rotY: 0, modern: true },
+    { x: salento.x + 11.5, z: salento.z - 10.5, rotY: 0, modern: true },
+    { x: salento.x - 11.5, z: salento.z + 10.5, rotY: Math.PI, modern: true },
+    { x: salento.x + 11.5, z: salento.z + 10.5, rotY: Math.PI, modern: true },
+    // Explanadas de Fincas, Mirador, Monumento y Caserío (bancos rústicos y de parque)
+    { x: fincaOcaso.x - 9.5, z: fincaOcaso.z + 7.5, rotY: 0, modern: false },
+    { x: fincaOcaso.x + 9.5, z: fincaOcaso.z + 8.0, rotY: Math.PI * 0.5, modern: false },
+    { x: fincaPalma.x - 9.5, z: fincaPalma.z - 8.0, rotY: 0, modern: false },
+    { x: fincaPalma.x + 9.5, z: fincaPalma.z + 7.5, rotY: -Math.PI * 0.5, modern: false },
+    { x: caserioEste.x - 8.5, z: caserioEste.z + 7.2, rotY: 0, modern: true },
+    { x: caserioEste.x + 8.5, z: caserioEste.z - 7.2, rotY: Math.PI, modern: false },
+    { x: mirador.x - 6.8, z: mirador.z + 6.2, rotY: 0, modern: false },
+    { x: mirador.x + 6.8, z: mirador.z + 6.2, rotY: Math.PI, modern: false },
+    { x: 4 - 9.5, z: -88 + 4.2, rotY: 0, modern: true },
+    { x: 4 + 9.5, z: -88 + 4.2, rotY: 0, modern: true }
+  ];
+  for (const bc of benchCandidates) {
+    if (getWaterProfileAt(bc.x, bc.z).distFromEdge < 6.0) continue;
+    const by = getTerrainHeightAt(bc.x, bc.z);
+    if (by <= WATER_LEVEL + 0.8 || getSlopeAt(bc.x, bc.z) > 0.36) continue;
+    if (!exclusion.canPlace(bc.x, bc.z, 1.35)) continue;
+    const alongX = Math.abs(Math.cos(bc.rotY)) >= Math.abs(Math.sin(bc.rotY));
+    const hx = alongX ? 0.98 : 0.34;
+    const hz = alongX ? 0.34 : 0.98;
+    exclusion.register(bc.x, bc.z, 1.3);
+    colliders.addBox(bc.x - hx, bc.x + hx, by - 0.35, by + 0.52, bc.z - hz, bc.z + hz, true, 'bench');
+    const targetList = bc.modern ? props.parkBenchesModern : props.parkBenchesRustic;
+    targetList.push({ x: bc.x, y: by, z: bc.z, scale: 1.0, rotY: bc.rotY });
+  }
+
+  // 8B. Alumbrado público: farolas dobles en Salento, faroles coloniales en plazas/fincas y postes en senderos/puentes
+  const twinLampSpots = [
+    [salento.x - 9.5, salento.z - 9.5, 0],
+    [salento.x + 9.5, salento.z - 9.5, 0],
+    [salento.x - 9.5, salento.z + 9.5, 0],
+    [salento.x + 9.5, salento.z + 9.5, 0],
+    [salento.x - 28, salento.z - 9.5, Math.PI * 0.5],
+    [salento.x - 28, salento.z + 9.5, Math.PI * 0.5],
+    [salento.x + 30, salento.z - 9.5, Math.PI * 0.5],
+    [salento.x + 30, salento.z + 9.5, Math.PI * 0.5],
+    [salento.x, salento.z - 35, 0],
+    [salento.x, salento.z + 35, 0]
+  ];
+  for (const [lx, lz, rotY] of twinLampSpots) {
+    const ly = getTerrainHeightAt(lx, lz);
+    if (ly <= WATER_LEVEL + 1.0 || getSlopeAt(lx, lz) > 0.38 || !exclusion.canPlace(lx, lz, 0.95)) continue;
+    exclusion.register(lx, lz, 0.95);
+    colliders.addCylinder(lx, lz, 0.22, ly - 0.4, ly + 4.4, 'streetlight');
+    props.streetlightsTwin.push({ x: lx, y: ly, z: lz, scale: 1.0, rotY, emitLight: true });
+  }
+
+  const lanternSpots = [
+    [salento.x + 17.5, salento.z - 6.5, -Math.PI * 0.5],
+    [salento.x + 17.5, salento.z + 6.5, -Math.PI * 0.5],
+    [fincaOcaso.x - 8.2, fincaOcaso.z - 7.5, 0],
+    [fincaOcaso.x + 8.2, fincaOcaso.z + 7.5, Math.PI],
+    [fincaPalma.x - 8.2, fincaPalma.z + 7.5, Math.PI],
+    [fincaPalma.x + 8.2, fincaPalma.z - 7.5, 0],
+    [caserioEste.x - 7.5, caserioEste.z - 6.8, 0],
+    [caserioEste.x + 7.5, caserioEste.z + 6.8, Math.PI],
+    [bodegaRio.x + 9.2, bodegaRio.z + 6.8, -Math.PI * 0.5],
+    [4 - 12.8, -88 + 3.6, 0],
+    [4 + 12.8, -88 + 3.6, 0]
+  ];
+  for (const [lx, lz, rotY] of lanternSpots) {
+    const ly = getTerrainHeightAt(lx, lz);
+    if (ly <= WATER_LEVEL + 0.9 || getSlopeAt(lx, lz) > 0.42 || !exclusion.canPlace(lx, lz, 0.9)) continue;
+    exclusion.register(lx, lz, 0.9);
+    colliders.addCylinder(lx, lz, 0.20, ly - 0.4, ly + 4.0, 'streetlight');
+    props.streetlightsLantern.push({ x: lx, y: ly, z: lz, scale: 1.0, rotY, emitLight: true });
+  }
+
+  // Farolas rústicas de camino junto a estribos de puentes y senderos principales
+  for (const br of bridges) {
+    for (const side of [-1, 1]) {
+      const lx = br.x + side * (br.totalHalf + 1.8);
+      const lz = br.z + (side > 0 ? 3.8 : -3.8);
+      const ly = getTerrainHeightAt(lx, lz);
+      if (ly <= WATER_LEVEL + 0.9 || !exclusion.canPlace(lx, lz, 0.9)) continue;
+      exclusion.register(lx, lz, 0.9);
+      colliders.addCylinder(lx, lz, 0.20, ly - 0.4, ly + 4.1, 'streetlight');
+      props.streetlightsMountain.push({
+        x: lx,
+        y: ly,
+        z: lz,
+        scale: 1.0,
+        rotY: side > 0 ? Math.PI : 0,
+        emitLight: true
+      });
+    }
+  }
+  for (let segIdx = 0; segIdx < Math.min(6, trailSegments.length) && props.streetlightsMountain.length < 18; segIdx++) {
+    const [ax, az, bx, bz] = trailSegments[segIdx];
+    const segLen = Math.hypot(bx - ax, bz - az);
+    if (segLen < 36) continue;
+    const dirX = (bx - ax) / segLen;
+    const dirZ = (bz - az) / segLen;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    for (const frac of [0.32, 0.68]) {
+      const lx = ax + dirX * (segLen * frac) + perpX * 4.1;
+      const lz = az + dirZ * (segLen * frac) + perpZ * 4.1;
+      if (getWaterProfileAt(lx, lz).distFromEdge < 7.5) continue;
+      const ly = getTerrainHeightAt(lx, lz);
+      if (ly <= WATER_LEVEL + 1.0 || getSlopeAt(lx, lz) > 0.44 || !exclusion.canPlace(lx, lz, 0.95)) continue;
+      exclusion.register(lx, lz, 0.9);
+      colliders.addCylinder(lx, lz, 0.20, ly - 0.4, ly + 4.1, 'streetlight');
+      props.streetlightsMountain.push({
+        x: lx,
+        y: ly,
+        z: lz,
+        scale: 1.0,
+        rotY: Math.atan2(-perpX, -perpZ),
+        emitLight: false
+      });
+    }
+  }
+
+  // 8C. Tramos de sendero ecuestre empedrado, lajas musgosas de jardín y escalinatas de piedra transitables
+  for (let segIdx = 0; segIdx < trailSegments.length && props.equestrianTrails.length < 26; segIdx++) {
+    const [ax, az, bx, bz] = trailSegments[segIdx];
+    const segLen = Math.hypot(bx - ax, bz - az);
+    if (segLen < 24) continue;
+    const dirX = (bx - ax) / segLen;
+    const dirZ = (bz - az) / segLen;
+    const pathYaw = Math.atan2(dirX, dirZ);
+    for (let d = 14; d < segLen - 14 && props.equestrianTrails.length < 26; d += 26) {
+      const px = ax + dirX * d;
+      const pz = az + dirZ * d;
+      if (getWaterProfileAt(px, pz).distFromEdge < 9.0) continue;
+      const py = getTerrainHeightAt(px, pz);
+      const slope = getSlopeAt(px, pz);
+      if (py <= WATER_LEVEL + 1.0 || slope > 0.28) continue;
+      props.equestrianTrails.push({ x: px, y: py, z: pz, scale: 1.0, rotY: pathYaw });
+    }
+  }
+
+  const gardenAnchors = [
+    [salento.x + 16, salento.z, 0],
+    [salento.x - 16, salento.z, 0],
+    [fincaOcaso.x, fincaOcaso.z + 9.5, 0],
+    [fincaOcaso.x + 10.5, fincaOcaso.z - 2.0, Math.PI * 0.5],
+    [fincaPalma.x, fincaPalma.z - 9.5, 0],
+    [fincaPalma.x - 10.5, fincaPalma.z + 2.0, Math.PI * 0.5],
+    [caserioEste.x, caserioEste.z + 8.5, 0],
+    [mirador.x, mirador.z + 7.5, 0],
+    [mountainRuins.x, mountainRuins.z - 12.2, 0],
+    [4, -88 + 5.6, 0]
+  ];
+  for (const [gx, gz, rotY] of gardenAnchors) {
+    for (const stepOff of [0, 3.3]) {
+      const px = gx + Math.sin(rotY) * stepOff;
+      const pz = gz + Math.cos(rotY) * stepOff;
+      if (getWaterProfileAt(px, pz).distFromEdge < 7.0) continue;
+      const py = getTerrainHeightAt(px, pz);
+      if (py <= WATER_LEVEL + 0.9 || getSlopeAt(px, pz) > 0.34) continue;
+      props.mossyPaths.push({ x: px, y: py, z: pz, scale: 1.0, rotY });
+    }
+  }
+
+  // Escalinatas de piedra en accesos elevados (Mirador, Ruinas Andinas y colina del Monumento COCORA)
+  const stepCandidates = [
+    { x: 4, z: -88 + 8.4, uphillYaw: Math.PI }, // Sube hacia el Monumento COCORA (-Z)
+    { x: mirador.x + 8.2, z: mirador.z, uphillYaw: -Math.PI * 0.5 },
+    { x: mountainRuins.x - 12.8, z: mountainRuins.z, uphillYaw: Math.PI * 0.5 },
+    { x: puestoNorte.x, z: puestoNorte.z + 9.8, uphillYaw: Math.PI },
+    { x: puestoSur.x, z: puestoSur.z - 9.8, uphillYaw: 0 }
+  ];
+  for (const sc of stepCandidates) {
+    if (getWaterProfileAt(sc.x, sc.z).distFromEdge < 8.0) continue;
+    if (!exclusion.canPlace(sc.x, sc.z, 2.2)) continue;
+    const sinU = Math.sin(sc.uphillYaw);
+    const cosU = Math.cos(sc.uphillYaw);
+    const lowY = getTerrainHeightAt(sc.x - sinU * 1.6, sc.z - cosU * 1.6);
+    const highY = getTerrainHeightAt(sc.x + sinU * 1.6, sc.z + cosU * 1.6);
+    const baseY = Math.min(lowY, highY) - 0.08;
+    if (baseY <= WATER_LEVEL + 0.8) continue;
+    exclusion.register(sc.x, sc.z, 2.1);
+    // 4 peldaños anchos transitables (<= 0.30m de contrahuella por tramo para subida suave del jugador)
+    for (let s = 0; s < 4; s++) {
+      const localZ = -1.35 + s * 0.9;
+      const cxStep = sc.x + sinU * localZ;
+      const czStep = sc.z + cosU * localZ;
+      const hx = Math.abs(cosU) * 1.32 + Math.abs(sinU) * 0.48;
+      const hz = Math.abs(sinU) * 1.32 + Math.abs(cosU) * 0.48;
+      const topY = baseY + (s + 1) * 0.27;
+      colliders.addBox(cxStep - hx, cxStep + hx, baseY - 0.35, topY, czStep - hz, czStep + hz, true, 'stone_steps');
+    }
+    props.stoneSteps.push({ x: sc.x, y: baseY, z: sc.z, scale: 1.0, rotY: sc.uphillYaw });
+  }
 
   return {
     props

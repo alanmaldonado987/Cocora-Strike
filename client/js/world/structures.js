@@ -18,6 +18,7 @@ import {
 } from '/Modelos%203D/cocoraModels.js';
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCorniceRingGeometry } from './corniceGeometry.js';
+import { buildHouseInteriorArchitecture } from './cocoraInteriors.js';
 import { createCocoraModel } from './cocoraAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
@@ -360,9 +361,13 @@ export const structureMethods = {
           const cornice = new THREE.Mesh(buildCorniceRingGeometry(b.w, b.d), CM.cornice);
           cornice.position.set(b.x, yBase, b.z);
           cornice.castShadow = true;
+          cornice.receiveShadow = true;
           g.add(cornice);
         }
       }
+
+      // Acabados arquitectónicos interiores estilo Valle de Cocora / Salento (zócalos pintados, marcos, vigas y barandas)
+      buildHouseInteriorArchitecture(b, g, CM, this.sharedMaterials);
 
       for (let sIdx = 1; sIdx < (b.walkableSlabs?.length || 0); sIdx++) {
         const sl = b.walkableSlabs[sIdx];
@@ -387,6 +392,7 @@ export const structureMethods = {
         const stringer = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.08, 0.18, slopeLen), CM.woodBeam);
         stringer.position.set(cxStair, (st.y0 + st.y1) * 0.5 - 0.10, (st.zStart + st.zEnd) * 0.5);
         stringer.rotation.x = pitchAng;
+        stringer.receiveShadow = true;
         g.add(stringer);
 
         const stepCount = 12;
@@ -394,14 +400,9 @@ export const structureMethods = {
           const t = (k + 0.5) / stepCount;
           const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.04, 0.08, Math.abs(runZ) / stepCount + 0.06), CM.woodDeck);
           stepMesh.position.set(cxStair, st.y0 + riseY * t - 0.04, st.zStart + runZ * t);
+          stepMesh.receiveShadow = true;
           g.add(stepMesh);
         }
-
-        const railX = st.eastSide ? st.minX - 0.08 : st.maxX + 0.08;
-        const railLen = Math.abs(runZ) - 0.6;
-        const guardRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.94, railLen), CM.woodBeam);
-        guardRail.position.set(railX, st.y1 + 0.47, (st.zStart + st.zEnd) * 0.5);
-        g.add(guardRail);
       }
 
       // Balcones Coloniales con barandal torneado, ménsulas y materas de geranios (ColonialHouse.tsx)
@@ -415,6 +416,7 @@ export const structureMethods = {
         const frontRailMesh = new THREE.Mesh(buildColonialRailingGeo(bw), zocaloMat);
         frontRailMesh.position.set(cxBal, bal.y, outerZ);
         frontRailMesh.castShadow = true;
+        frontRailMesh.receiveShadow = true;
         g.add(frontRailMesh);
 
         const sideRailGeo = buildColonialRailingGeo(Math.max(0.6, bd - 0.12));
@@ -423,6 +425,7 @@ export const structureMethods = {
           sRail.position.set(cxBal + sx * (bw * 0.5 - 0.04), bal.y, czBal);
           sRail.rotation.y = Math.PI * 0.5;
           sRail.castShadow = true;
+          sRail.receiveShadow = true;
           g.add(sRail);
         }
 
@@ -430,6 +433,7 @@ export const structureMethods = {
           const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.15), CM.woodBeam);
           bracket.position.set(cxBal + bxOff, bal.y - 0.46, czBal);
           bracket.rotation.x = bal.south ? -0.68 : 0.68;
+          bracket.receiveShadow = true;
           g.add(bracket);
         }
 
@@ -437,10 +441,13 @@ export const structureMethods = {
           const potZ = bal.south ? outerZ - 0.18 : outerZ + 0.18;
           const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.075, 0.18, 8), CM.potClay);
           pot.position.set(cxBal + pxOff, bal.y + 0.09, potZ);
+          pot.receiveShadow = true;
           const bush = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), CM.potFoliage);
           bush.position.set(cxBal + pxOff, bal.y + 0.25, potZ);
+          bush.receiveShadow = true;
           const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), CM.potFlower);
           bloom.position.set(cxBal + pxOff + 0.05, bal.y + 0.34, potZ + 0.04);
+          bloom.receiveShadow = true;
           g.add(pot, bush, bloom);
         }
       }
@@ -449,6 +456,7 @@ export const structureMethods = {
       const lanternZ = b.doorSide === 'north' ? b.z - b.d * 0.5 - 0.16 : b.z + b.d * 0.5 + 0.16;
       const lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.28), CM.lanternMetal);
       lanternArm.position.set(b.x - 1.35, b.floorY + 2.52, lanternZ);
+      lanternArm.receiveShadow = true;
       const lanternGlow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.20, 0.14), CM.lanternGlow);
       lanternGlow.position.set(b.x - 1.35, b.floorY + 2.38, lanternZ + (b.doorSide === 'north' ? -0.10 : 0.10));
       g.add(lanternArm, lanternGlow);
@@ -458,6 +466,7 @@ export const structureMethods = {
           const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, b.wallH + 0.06, 10), CM.woodBeam);
           col.position.set(b.x + sx * (b.w * 0.5), b.floorY + b.wallH * 0.5, b.z + sz * (b.d * 0.5));
           col.castShadow = true;
+          col.receiveShadow = true;
           g.add(col);
         }
       }
@@ -471,6 +480,7 @@ export const structureMethods = {
             const pSeg = new THREE.Mesh(new THREE.BoxGeometry(sideSegW, pH, 0.28), CM.stoneFoundation);
             pSeg.position.set(b.x + sx * (1.1 + sideSegW * 0.5), topWallY + pH * 0.5, b.z + sz * (b.d * 0.5 - 0.05));
             pSeg.castShadow = true;
+            pSeg.receiveShadow = true;
             g.add(pSeg);
           }
         }
@@ -478,6 +488,7 @@ export const structureMethods = {
           const pSide = new THREE.Mesh(new THREE.BoxGeometry(0.28, pH, b.d), CM.stoneFoundation);
           pSide.position.set(b.x + sx * (b.w * 0.5 - 0.05), topWallY + pH * 0.5, b.z);
           pSide.castShadow = true;
+          pSide.receiveShadow = true;
           g.add(pSide);
         }
       } else {
@@ -494,6 +505,7 @@ export const structureMethods = {
         gablesMesh.position.set(b.x, topWallY, b.z);
         gablesMesh.castShadow = true;
         gablesMesh.receiveShadow = true;
+        gablesMesh.geometry.computeVertexNormals();
         g.add(gablesMesh);
 
         for (const sg of [1, -1]) {
@@ -507,6 +519,7 @@ export const structureMethods = {
 
           const eaveBeam = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.12, 0.14), CM.woodBeam);
           eaveBeam.position.set(b.x, topWallY - 0.02, b.z + sg * (halfD - 0.07));
+          eaveBeam.receiveShadow = true;
           g.add(eaveBeam);
         }
 
@@ -522,10 +535,12 @@ export const structureMethods = {
         const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.65, 4.2, 8), zocaloMat);
         tower.position.set(b.x - b.w * 0.24, topWallY + 2.4, b.z);
         tower.castShadow = true;
+        tower.receiveShadow = true;
         const spire = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.2, 8), CM.roofTiles);
         spire.geometry.computeVertexNormals();
         spire.position.set(b.x - b.w * 0.24, topWallY + 5.6, b.z);
         spire.castShadow = true;
+        spire.receiveShadow = true;
         const cross = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), goldMat);
         cross.position.set(b.x - b.w * 0.24, topWallY + 6.9, b.z);
         g.add(tower, spire, cross);
@@ -591,17 +606,23 @@ export const structureMethods = {
   // DESPUÉS de fusionar los estáticos: sus geometrías son compartidas entre copias y no deben bakearse.
   addEraStructures(map) {
     this.eraModels = [];
+    const castEraShadows = this.qualityPreset?.id !== 'baja';
     for (const e of map.eraStructures || []) {
       const model = createCocoraModel(`era_${e.key}`);
       if (!model) continue;
       model.position.set(e.x, e.y, e.z);
       model.rotation.y = e.rotY;
+      model.matrixAutoUpdate = false;
+      model.updateMatrix();
       model.traverse((o) => {
+        o.matrixAutoUpdate = false;
+        o.updateMatrix();
         if (o.isMesh) {
-          o.castShadow = true;
+          o.castShadow = castEraShadows;
           o.receiveShadow = true;
         }
       });
+      model.updateMatrixWorld(true);
       this.structuresGroup.add(model);
       this.eraModels.push(model);
     }

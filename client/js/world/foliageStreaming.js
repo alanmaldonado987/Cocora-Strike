@@ -49,22 +49,26 @@ export function altitudeRadiusScale(heightAboveGround) {
  * @param {number} viewerX
  * @param {number} viewerZ
  * @param {number} heightAboveGround
+ * @param {number} [qualityScale] escala del preset de calidad (1.0 en alta, 0.5 en baja)
  * @returns {0 | 1 | 2} 0 = oculto, 1 = detalle completo, 2 = modelo simplificado (LOD)
  */
-export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ, heightAboveGround) {
+export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ, heightAboveGround, qualityScale = 1) {
   const dx = tileCenterX - viewerX;
   const dz = tileCenterZ - viewerZ;
   const d2 = dx * dx + dz * dz;
   // Medio lado en diagonal: el bloque cuenta como cercano si cualquier parte de él puede estarlo
   const halfDiag = tier.tileSize * 0.7072;
   const boost = tier.altitudeBoost ? altitudeRadiusScale(heightAboveGround) : 1;
-  if (Number.isFinite(tier.radius)) {
-    const r = tier.radius * boost + halfDiag;
+  // En calidad baja incluso los árboles lejanos fuera de 310 m se apagan para mantener < 300 draw calls desde el aire
+  const baseRadius = qualityScale < 0.65 && !Number.isFinite(tier.radius) ? 310 : tier.radius;
+  if (Number.isFinite(baseRadius)) {
+    const scaleFactor = Number.isFinite(tier.radius) ? qualityScale : 1;
+    const r = baseRadius * scaleFactor * boost + halfDiag;
     if (d2 > r * r) return 0;
   }
   if (tier.lodDistance !== undefined) {
     // El LOD usa distancia 3D: desde el avión los árboles quedan lejos aunque estén justo debajo
-    const lr = tier.lodDistance + halfDiag;
+    const lr = tier.lodDistance * qualityScale + halfDiag;
     const h = Math.max(0, heightAboveGround);
     if (d2 + h * h > lr * lr) return 2;
   }

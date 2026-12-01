@@ -13,6 +13,14 @@ const BASE = '/assets/sounds/';
  */
 let _manifest = null;
 
+/**
+ * Bucles largos de ambiente y motor: se decodifican a 24 kHz en vez de la frecuencia del contexto (48 kHz). Son
+ * sonidos de fondo sin agudos importantes y ocupan casi la mitad de la memoria del banco (el bosque, 45 s en
+ * estéreo, pasaba de 17 MB); así el banco decodificado baja de ~48 a ~36 MB sin tocar armas ni impactos.
+ */
+export const LOW_RATE_SAMPLE = /^(amb_|plane_engine$)/;
+const LOW_RATE_HZ = 24000;
+
 export const sampleBankMethods = {
   /** Carga el manifiesto y todas las muestras en paralelo (no bloquea si algo falla). */
   loadSampleBank() {
@@ -34,7 +42,7 @@ export const sampleBankMethods = {
     const jobs = [];
     for (const [name, files] of Object.entries(_manifest.samples || {})) {
       jobs.push(
-        Promise.all(files.map((f) => this._decodeSample(f))).then((buffers) => {
+        Promise.all(files.map((f) => this._decodeSample(f, LOW_RATE_SAMPLE.test(name) ? LOW_RATE_HZ : 0))).then((buffers) => {
           const ok = buffers.filter(Boolean);
           if (ok.length) this.samples.set(name, ok);
         })
@@ -43,9 +51,17 @@ export const sampleBankMethods = {
     await Promise.all(jobs);
   },
 
-  async _decodeSample(file) {
+  async _decodeSample(file, rateHz = 0) {
     try {
       const data = await (await fetch(BASE + file)).arrayBuffer();
+      // A menor frecuencia: un contexto sin conexión decodifica remuestreando (el contexto principal lo reproduce)
+      if (rateHz > 0 && rateHz < this.ctx.sampleRate && typeof OfflineAudioContext === 'function') {
+        try {
+          return await new OfflineAudioContext(2, 1, rateHz).decodeAudioData(data.slice(0));
+        } catch {
+          // navegador sin soporte: decodificación normal
+        }
+      }
       return await this.ctx.decodeAudioData(data);
     } catch (err) {
       console.warn(`[audio] no se pudo cargar ${file}:`, err?.message || err);

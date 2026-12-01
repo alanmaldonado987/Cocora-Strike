@@ -20,7 +20,7 @@ import {
   _tmpInstColor
 } from './common.js';
 import { perturbGeometry, mergeOrganicParts, createTexturedWindFoliageMaterial, createTexturedStaticMaterial } from './materials.js';
-import { buildUnityNaturePrototypes, relativeTint } from './unityNature.js';
+import { buildUnityNaturePrototypes, relativeTint, splitVariant, UNITY_NATURE } from './unityNature.js';
 import { InstanceCuller } from './instanceCulling.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 
@@ -276,7 +276,7 @@ export const foliageMethods = {
       this._unityFoliage = buildUnityNaturePrototypes(
         this.prototypes,
         (map, wind) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map),
-        (map, key) => createTexturedStaticMaterial(map, key === 'boulders' ? 'rock' : 'toon')
+        (map) => createTexturedStaticMaterial(map)
       );
       for (const { geo, mat } of Object.values(this._unityFoliage)) {
         this.sharedGeometries.add(geo);
@@ -404,7 +404,14 @@ export const foliageMethods = {
     const coffee = use('coffeeBushes', this.windMatLow, P.coffeeBushesLod);
     const grass = use('tallGrass', this.windMatLow);
     addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
-    addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
+    if (U.cloudTrees && U.jungleTrees) {
+      // Parte de los árboles de niebla como árbol de selva de Unity (solo cambia el dibujo)
+      const [cloud, jungle] = splitVariant(map.props.cloudTrees, UNITY_NATURE.jungleTrees.share);
+      addBatch(cloud, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
+      addBatch(jungle, U.jungleTrees.geo, U.jungleTrees.mat, true, true, -0.03, 'tall');
+    } else {
+      addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
+    }
     addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover');
     addBatch(map.props.coffeeBushes, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
     addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');

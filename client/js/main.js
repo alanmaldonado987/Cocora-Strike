@@ -139,12 +139,22 @@ gpuWarmUp.warmUpGpu().then(() => {
   gpuWarmUp.queueMapWarmUp();
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+// Tamaño del lienzo: con la ventana y también con el contenedor (si la página arrancó oculta o minimizada, el
+// navegador puede dar 0 × 0 y no volver a emitir 'resize' al mostrarse: el lienzo quedaba en 0 × 0 y todo negro)
+function applyViewportSize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (!(w > 0 && h > 0)) return; // oculta: se conserva el tamaño anterior
+  const size = renderer.getSize(_viewportSize);
+  if (size.x === w && size.y === h) return;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
   localPlayer.onResize(camera.aspect);
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  renderer.setSize(w, h);
+}
+const _viewportSize = new THREE.Vector2();
+window.addEventListener('resize', applyViewportSize);
+if (typeof ResizeObserver === 'function') new ResizeObserver(applyViewportSize).observe(container);
 
 const ui = queryUiElements();
 

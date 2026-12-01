@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 // unityNature.js importa módulos del cliente con rutas del navegador (/shared/...): se resuelven con el cargador de perf
 register(pathToFileURL(new URL('../tools/perf/loader.mjs', import.meta.url).pathname).href);
-const { fitToPrototype, relativeTint, UNITY_NATURE } = await import('../client/js/world/unityNature.js');
+const { fitToPrototype, relativeTint, splitVariant, UNITY_NATURE } = await import('../client/js/world/unityNature.js');
 
 test('fitToPrototype iguala la altura del prototipo y apoya la base en y=0, centrada en XZ', () => {
   const src = new THREE.BoxGeometry(2, 4, 2).translate(5, 10, -3);
@@ -39,4 +39,14 @@ test('cada especie de Unity tiene modelo, ajuste y aclarado', () => {
     assert.ok(spec.fit === 'height' || spec.fit === 'size', key);
     assert.ok(spec.tint >= 1 && spec.tint <= 3, key);
   }
+});
+
+test('splitVariant reparte por posición: estable, completo y cerca de la proporción pedida', () => {
+  const list = [];
+  for (let i = 0; i < 400; i++) list.push({ x: (i * 37.1) % 500 - 250, z: (i * 91.7) % 500 - 250 });
+  const [a, b] = splitVariant(list, 0.35);
+  assert.equal(a.length + b.length, list.length);
+  assert.ok(b.length > 100 && b.length < 180, `variante ${b.length}/400`);
+  const [, b2] = splitVariant([...list].reverse(), 0.35);
+  assert.deepEqual(new Set(b2), new Set(b), 'no depende del orden');
 });

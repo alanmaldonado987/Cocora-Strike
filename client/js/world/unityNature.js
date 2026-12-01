@@ -16,6 +16,8 @@ import { loadCocoraGltf } from './cocoraAssets.js';
 export const UNITY_NATURE = Object.freeze({
   waxPalms: { url: 'nature/wax_palm.glb', fit: 'height', wind: 'tall', tint: 1.05 },
   cloudTrees: { url: 'nature/cloud_tree.glb', fit: 'height', wind: 'tall', tint: 1.5 },
+  // Variante: parte de los árboles de niebla se dibuja como árbol de selva (misma medida y colisión del mapa)
+  jungleTrees: { url: 'nature/jungle_tree.glb', fit: 'height', wind: 'tall', tint: 1.4, variantOf: 'cloudTrees', share: 0.35 },
   stealthBushes: { url: 'nature/stealth_bush.glb', fit: 'height', wind: 'low', tint: 1.9 },
   coffeeBushes: { url: 'nature/coffee_bush.glb', fit: 'height', wind: 'low', tint: 1.05 },
   tallGrass: { url: 'nature/tall_grass.glb', fit: 'height', wind: 'low', tint: 2.2 },
@@ -34,6 +36,21 @@ export function relativeTint(color, strength = 0.4) {
   color.g = 1 + (Math.min(color.g / lum, 1.6) - 1) * strength;
   color.b = 1 + (Math.min(color.b / lum, 1.6) - 1) * strength;
   return color;
+}
+
+/**
+ * Reparte de forma determinista (por posición) una lista del mapa entre el modelo base y su variante: todos los
+ * clientes ven la misma especie en el mismo sitio y los datos del mapa (colisión, servidor) no cambian.
+ * @returns {[any[], any[]]} [base, variante]
+ */
+export function splitVariant(list, share) {
+  const base = [];
+  const variant = [];
+  for (const p of list || []) {
+    const h = Math.abs(Math.sin(p.x * 12.9898 + p.z * 78.233) * 43758.5453) % 1;
+    (h < share ? variant : base).push(p);
+  }
+  return [base, variant];
 }
 
 /** key -> { geometry (sin escalar, en flotantes), map } */
@@ -113,7 +130,7 @@ export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMa
   const out = {};
   for (const [key, spec] of Object.entries(UNITY_NATURE)) {
     const src = _sources.get(key);
-    const target = prototypes[key];
+    const target = prototypes[spec.variantOf || key];
     if (!src || !target) continue;
     const geo = fitToPrototype(src.geometry, target, spec.fit);
     const mat = spec.wind ? makeWindMat(src.map, spec.wind) : makeStaticMat(src.map, key);

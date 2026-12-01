@@ -163,12 +163,11 @@ export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map) {
 }
 
 /**
- * Material sin viento con textura para modelos de Unity. Las rocas van con PBR como las procedurales
- * (rockInstancedMat): con toon la cara en sombra quedaba casi negra. Los troncos, toon con contorno.
+ * Material sin viento con textura para modelos de Unity (rocas y troncos): toon con contorno, como el resto del
+ * mundo. (Con PBR las rocas quedaban casi negras al atardecer y a contraluz.)
  */
-export function createTexturedStaticMaterial(map, kind = 'toon') {
+export function createTexturedStaticMaterial(map) {
   if (map) map.colorSpace = THREE.SRGBColorSpace;
-  if (kind === 'rock') return new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0.02 });
   return createCelToonMaterial({ map }, 0.52);
 }
 

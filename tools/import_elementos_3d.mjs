@@ -119,7 +119,14 @@ const CATALOG = [
     size: 13.0,
     tris: 7500,
     tex: 1024
-  }
+  },
+  // Mobiliario temático de interiores generado con Meshy CLI (Escuela, Restaurante/Café, Tienda, Casa/Hotel)
+  { src: 'Interiores/school_desk.glb', out: 'furniture/school_desk.glb', size: 1.25, tris: 2400, tex: 512 },
+  { src: 'Interiores/school_chalkboard.glb', out: 'furniture/school_chalkboard.glb', size: 1.85, tris: 2200, tex: 512 },
+  { src: 'Interiores/restaurant_table.glb', out: 'furniture/restaurant_table.glb', size: 1.52, tris: 2600, tex: 512 },
+  { src: 'Interiores/cafe_bar.glb', out: 'furniture/cafe_bar.glb', size: 2.15, tris: 2800, tex: 512 },
+  { src: 'Interiores/shop_shelf.glb', out: 'furniture/shop_shelf.glb', size: 1.85, tris: 2600, tex: 512 },
+  { src: 'Interiores/colonial_sofa.glb', out: 'furniture/colonial_sofa.glb', size: 1.9, tris: 2400, tex: 512 }
 ];
 
 function countTris(doc) {
@@ -210,10 +217,12 @@ const io = new NodeIO()
     'meshopt.encoder': MeshoptEncoder
   });
 
+const onlyFurniture = process.argv.includes('--only-furniture');
 let sumBefore = 0;
 let sumAfter = 0;
 
 for (const entry of CATALOG) {
+  if (onlyFurniture && !entry.out.startsWith('furniture/')) continue;
   const srcPath = await resolveSourcePath(entry);
   const outPath = path.join(OUT_ROOT, entry.out);
   const beforeBytes = (await fs.stat(srcPath)).size;

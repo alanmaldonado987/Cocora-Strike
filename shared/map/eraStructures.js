@@ -105,16 +105,13 @@ function placeProxyWithCarves(key, proxy, placement, emitBox) {
  * @type {Array<[string, string[]]>}
  */
 const PLAN = [
-  ['salento', ['church', 'tienda', 'rural_house', 'colonial_villa', 'colonial_park']],
-  ['caserioEste', ['tienda', 'rural_house', 'terracotta_cottages']],
-  ['fincaOcaso', ['finca_1f', 'hacienda_courtyard', 'barrels']],
-  ['fincaPalma', ['finca_1f', 'colonial_villa', 'barrels']],
-  ['lumberCamp', ['lumber_house', 'camp_shelter']],
-  ['bodegaRio', ['warehouse', 'barrels']],
-  ['puestoNorte', ['outpost']],
-  ['puestoSur', ['outpost', 'lab_shack']],
-  ['mountainRuins', ['andean_ruins', 'stone_cottage']],
-  ['mirador', ['camp_shelter', 'stone_cottage']],
+  ['salento', ['colonial_park']],
+  ['fincaOcaso', ['barrels']],
+  ['fincaPalma', ['barrels']],
+  ['lumberCamp', ['camp_shelter']],
+  ['bodegaRio', ['barrels']],
+  ['mountainRuins', ['andean_ruins']],
+  ['mirador', ['camp_shelter']],
   // Helicópteros de la beta de Unity junto a los puestos militares (cobertura y punto de referencia)
   ['puestoNorte', ['ah64_wreck']],
   ['puestoSur', ['uh1h_wreck']]

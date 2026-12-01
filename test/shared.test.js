@@ -21,7 +21,7 @@ import {
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = 'c2adf2626f09396350a612d937a61507c9670b60d70108f3f943239877729da3'; // Merge origin/main + Elementos 3D + interiores del Cocora
+const DEFAULT_MAP_FINGERPRINT = '838f72606767975a2620eaf855e1e08d48f1673f259edfa9e31e85882b883e9a'; // Edificios 100% accesibles + mobiliario Meshy
 
 function fingerprint(map) {
   const h = createHash('sha256');

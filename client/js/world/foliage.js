@@ -463,6 +463,19 @@ export const foliageMethods = {
       addBatch(map.interiorItems.paintings, P.interiorPainting, this.sharedInstancedMat, false, false, 0.0, 'interior');
       addBatch(map.interiorItems.baskets, P.interiorBasket, this.sharedInstancedMat, false, true, 0.0, 'interior');
       addBatch(map.interiorItems.lamps, P.interiorLamp, this.sharedInstancedMat, false, false, 0.0, 'interior');
+      // Mobiliario temático generado con Meshy CLI (Escuela, Restaurante/Café, Tienda, Casa/Hotel)
+      const mDesk = useElem('schoolDesks');
+      const mBoard = useElem('schoolChalkboards');
+      const mRTable = useElem('restaurantTables');
+      const mCafe = useElem('cafeBars');
+      const mShelf = useElem('shopShelves');
+      const mSofa = useElem('colonialSofas');
+      addBatch(map.interiorItems.schoolDesks, mDesk.geo, mDesk.mat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.schoolChalkboards, mBoard.geo, mBoard.mat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.restaurantTables, mRTable.geo, mRTable.mat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.cafeBars, mCafe.geo, mCafe.mat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.shopShelves, mShelf.geo, mShelf.mat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.colonialSofas, mSofa.geo, mSofa.mat, false, true, 0.0, 'interior');
       for (const lm of map.interiorItems.lamps || []) {
         if (lm.isBright && this.addLightAnchor) {
           this.addLightAnchor(this.foliageGroup, '#ffcf75', 1.12, 12.5, 1.75, lm.x, lm.y - 0.18, lm.z);

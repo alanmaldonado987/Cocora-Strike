@@ -207,7 +207,7 @@ export class NetworkManager {
       let entry = this.remotePlayers.get(id);
       if (!entry) {
         // Cada rival/aliado se ve con la apariencia de armas que eligió (viaja en el snapshot)
-        const avatar = createVoxelAvatar(pData.name, pData.colorIdx, false, pData.weaponSkins);
+        const avatar = createVoxelAvatar(pData.name, pData.colorIdx, false, pData.weaponSkins, pData.character);
         avatar.root.position.set(pData.x, pData.y, pData.z);
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);
@@ -540,6 +540,11 @@ export class NetworkManager {
   /** Envía la apariencia de armas elegida (el servidor la valida y la reparte en el snapshot). */
   sendWeaponSkins(skins) {
     this.socket.emit(C2S.SET_WEAPON_SKINS, { skins });
+  }
+
+  /** Personaje y arma inicial elegidos en la sala. */
+  sendLoadout(loadout) {
+    this.socket.emit(C2S.SET_LOADOUT, loadout);
   }
 
   joinLobby(name) {

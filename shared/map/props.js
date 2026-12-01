@@ -73,7 +73,12 @@ export function buildProps(ctx) {
     stoneSteps: [],
     streetlightsMountain: [],
     streetlightsTwin: [],
-    streetlightsLantern: []
+    streetlightsLantern: [],
+    // Especies de la beta de Unity (MapGenerator.cs): selva húmeda, palma de selva, guadua junto al agua y plátano
+    jungleTrees: [],
+    junglePalms: [],
+    guadua: [],
+    plantains: []
   };
 
   // Rocas alrededor del cráter de explosión (trinchera natural) y cantos rodados / peñascos erosionados en río y laguna
@@ -735,6 +740,48 @@ export function buildProps(ctx) {
       break;
     }
   }
+
+  // 8B. Especies de CocoraStrikeUnity (al final: no cambia dónde quedó todo lo anterior). Mismas reglas que
+  //    PlaceCategory de MapGenerator.cs, con menos ejemplares (son modelos de ~2 500 triángulos).
+  const placeSpecies = (list, max, attempts, opts) => {
+    for (let i = 0; i < attempts && list.length < max; i++) {
+      const wx = (rng() - 0.5) * (WORLD_SIZE - opts.margin) + (rng() - 0.5) * 6;
+      const wz = (rng() - 0.5) * (WORLD_SIZE - opts.margin) + (rng() - 0.5) * 6;
+      const edge = getWaterProfileAt(wx, wz).distFromEdge;
+      if (edge < opts.waterEdge) continue;
+      if (opts.maxWaterDist && edge > opts.maxWaterDist) continue;
+      if (opts.density) {
+        const d = getForestDensity(wx + opts.density[0], wz + opts.density[1]);
+        if (d < opts.density[2] && rng() > opts.density[3]) continue;
+      }
+      const gy = getTerrainHeightAt(wx, wz);
+      const surf = getSurfaceAt(wx, wz);
+      if (gy < WATER_LEVEL + opts.minAboveWater || surf === SURFACE.CAVE_ROCK || surf === SURFACE.TOWN_COBBLESTONE) continue;
+      if (opts.forbidTrail && surf === SURFACE.DIRT_TRAIL) continue;
+      if (getSlopeAt(wx, wz) > opts.maxSlope || !exclusion.canPlace(wx, wz, opts.exclusionR)) continue;
+      const scale = opts.scaleMin + rng() * opts.scaleRange;
+      exclusion.register(wx, wz, opts.registerR);
+      colliders.addCylinder(wx, wz, opts.trunkR * scale, gy - 0.25, gy + opts.trunkH * scale, opts.tag);
+      list.push({ x: wx, y: gy, z: wz, scale, rotY: rng() * Math.PI * 2 });
+    }
+  };
+  placeSpecies(props.jungleTrees, 85, 6000, {
+    margin: 40, waterEdge: 6, minAboveWater: 1.0, maxSlope: 0.7, exclusionR: 4.2, registerR: 3.8,
+    scaleMin: 0.8, scaleRange: 0.6, density: [-260, 190, 0.40, 0.10], trunkR: 0.7, trunkH: 9, tag: 'tree_trunk'
+  });
+  placeSpecies(props.junglePalms, 75, 4600, {
+    margin: 38, waterEdge: 4, minAboveWater: 0.8, maxSlope: 0.75, exclusionR: 2.4, registerR: 2.2,
+    scaleMin: 0.8, scaleRange: 0.5, density: [70, 310, 0.36, 0.18], trunkR: 0.3, trunkH: 11, tag: 'palm_trunk'
+  });
+  // Guadua: matas a orillas del río y las quebradas
+  placeSpecies(props.guadua, 60, 5000, {
+    margin: 36, waterEdge: 4, maxWaterDist: 34, minAboveWater: 0.6, maxSlope: 0.7, exclusionR: 3.0, registerR: 2.8,
+    scaleMin: 0.8, scaleRange: 0.5, trunkR: 0.9, trunkH: 8, tag: 'tree_trunk'
+  });
+  placeSpecies(props.plantains, 60, 2000, {
+    margin: 40, waterEdge: 5, minAboveWater: 1.0, maxSlope: 0.55, exclusionR: 1.8, registerR: 1.6,
+    scaleMin: 0.8, scaleRange: 0.45, forbidTrail: true, trunkR: 0.25, trunkH: 3.2, tag: 'tree_trunk'
+  });
 
   return {
     props

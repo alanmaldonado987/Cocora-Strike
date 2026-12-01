@@ -36,6 +36,9 @@ import { createMinimap } from './ui/minimap.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
+import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
+import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
+import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
@@ -103,6 +106,7 @@ await Promise.all([
 bootMark('recursos');
 const world = new VoxelWorld(scene);
 world.applyQualityPreset(quality);
+world.applyPointLightBudget(quality.pointLights ?? 6);
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
 let currentMap = await world.buildFromSeedAsync(await nextSeedPromise);
@@ -141,18 +145,30 @@ gpuWarmUp.warmUpGpu().then(() => {
   gpuWarmUp.queueMapWarmUp();
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+// Tamaño del lienzo: con la ventana y también con el contenedor (si la página arrancó oculta o minimizada, el
+// navegador puede dar 0 × 0 y no volver a emitir 'resize' al mostrarse: el lienzo quedaba en 0 × 0 y todo negro)
+function applyViewportSize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (!(w > 0 && h > 0)) return; // oculta: se conserva el tamaño anterior
+  const size = renderer.getSize(_viewportSize);
+  if (size.x === w && size.y === h) return;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
   localPlayer.onResize(camera.aspect);
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  renderer.setSize(w, h);
+}
+const _viewportSize = new THREE.Vector2();
+window.addEventListener('resize', applyViewportSize);
+if (typeof ResizeObserver === 'function') new ResizeObserver(applyViewportSize).observe(container);
 
 const ui = queryUiElements();
 
 let planeState = null;
 let stormState = null;
 let myNickname = '';
+// Personaje y arma inicial del selector de la sala (se reemplaza por el picker cuando existe el DOM)
+let loadout = loadSavedLoadout();
 const hudCache = createHudCache();
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;
@@ -165,6 +181,7 @@ const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({ ui, getSelfId: () => net.selfId });
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
+  addLightAnchor: world.addLightAnchor.bind(world),
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   }
@@ -189,6 +206,7 @@ const net = new NetworkManager(scene, {
     lobby.refreshHostControls();
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
+    net.sendLoadout(loadout);
   },
 
   onLobbyState(data) {
@@ -243,7 +261,8 @@ const net = new NetworkManager(scene, {
     localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
       me ? me.colorIdx : 0,
-      me ? me.seatIndex : 0
+      me ? me.seatIndex : 0,
+      me?.character || loadout.character
     );
     localPlayer.setEquippedWeaponVisual('fists', true);
     localPlayer.active = true;
@@ -256,6 +275,13 @@ const net = new NetworkManager(scene, {
     localPlayer.kills = 0;
     localPlayer.weapons = createWeaponInventory();
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
+    // Arma inicial elegida en la sala: el servidor ya la desbloqueó y la puso en la mano
+    if (me?.unlockedWeapons) applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+    if (me?.equipped && me.equipped !== 'fists' && localPlayer.weapons[me.equipped]) {
+      localPlayer.weapons[me.equipped].mag = me.mag ?? localPlayer.weapons[me.equipped].mag;
+      localPlayer.equipped = me.equipped;
+      localPlayer.setEquippedWeaponVisual(me.equipped, true);
+    }
     localPlayer.throwables = {};
     lastServerSkins = null;
     explosivesFx.reset();
@@ -625,10 +651,38 @@ localPlayer.onCameraModeChanged = (mode) => {
 localPlayer.setWeaponSkins(loadSavedWeaponSkins());
 // Precalentar en segundo plano las armas procedurales (bots y rivales pueden usar cualquier apariencia)
 warmWeaponVariantTemplates(Object.values(localPlayer.weaponSkins));
+const loadoutPicker = createLoadoutPicker({
+  characterContainer: document.getElementById('character-cards'),
+  weaponContainer: document.getElementById('weapon-cards'),
+  onChange(next) {
+    loadout = next;
+    if (net.selfId) net.sendLoadout(next);
+  }
+});
+loadout = loadoutPicker.get();
+/** Retratos de las armas iniciales con la apariencia de la armería (se rehacen al cambiarla). */
+function refreshWeaponPortraits() {
+  try {
+    const skins = localPlayer.weaponSkins || {};
+    loadoutPicker.setWeaponImages(renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] }))));
+  } catch (err) {
+    console.warn('[sala] no se pudieron dibujar las armas del selector:', err?.message || err);
+  }
+}
+// Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
+requestAnimationFrame(() => {
+  try {
+    loadoutPicker.setCharacterImages(renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto')));
+  } catch (err) {
+    console.warn('[sala] no se pudieron dibujar los personajes del selector:', err?.message || err);
+  }
+  refreshWeaponPortraits();
+});
 const armory = createArmory({
   onChange(skins) {
     localPlayer.setWeaponSkins(skins);
     net.sendWeaponSkins(skins);
+    refreshWeaponPortraits();
   }
 });
 

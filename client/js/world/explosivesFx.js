@@ -65,7 +65,7 @@ function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap, { onBounce = null } = {}) {
+export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null } = {}) {
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
@@ -76,13 +76,39 @@ export function createExplosivesFx(scene, getMap, { onBounce = null } = {}) {
   const effects = [];
   /** id del área -> efecto (para no duplicarla) */
   const areas = new Map();
-  // Luz de los estallidos: una sola, reutilizada (sin crear luces nuevas que recompilan shaders)
-  const blastLight = new THREE.PointLight('#ffb15c', 0, 30, 2);
-  root.add(blastLight);
+  /**
+   * Luz puntual de un efecto. Con addLightAnchor (world/lights.js) es un anclaje que toma una de las luces del pool
+   * fijo del mundo solo mientras brilla, con prioridad sobre las lámparas: cada PointLight propia encarecía todos
+   * los píxeles iluminados aun apagada (~0,75 ms cada una en el pueblo con la UHD 620).
+   */
+  function makeLight(color, distance, decay) {
+    if (addLightAnchor) {
+      const a = addLightAnchor(root, color, 0, distance, decay, 0, 0, 0, true);
+      a.userData.light.priority = true;
+      a.visible = false;
+      return {
+        position: a.position,
+        color: a.userData.light.color,
+        get intensity() {
+          return a.userData.light.intensity;
+        },
+        set intensity(v) {
+          a.userData.light.intensity = v;
+          a.visible = v > 0.001;
+        }
+      };
+    }
+    const l = new THREE.PointLight(color, 0, distance, decay);
+    root.add(l);
+    return l;
+  }
+  // Luz de los estallidos: una sola, reutilizada
+  const blastLight = makeLight('#ffb15c', 30, 2);
   let blastLightTimer = 0;
+  let blastPeak = 0;
+  let blastDur = 0.3;
   // Luz del fuego: también una sola (la del molotov más reciente)
-  const fireLight = new THREE.PointLight('#ff8a3d', 0, 18, 2);
-  root.add(fireLight);
+  const fireLight = makeLight('#ff8a3d', 18, 2);
   let fireLightOwner = null;
 
   function groundY(x, y, z) {
@@ -267,8 +293,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null } = {}) {
     blastLight.color.set(color);
     blastLight.intensity = intensity;
     blastLightTimer = dur;
-    blastLight.userData.peak = intensity;
-    blastLight.userData.dur = dur;
+    blastPeak = intensity;
+    blastDur = dur;
   }
 
   // ---------------------------------------------------------------- áreas de humo y fuego
@@ -351,8 +377,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null } = {}) {
     updateProjectiles(dt, renderTime);
     if (blastLightTimer > 0) {
       blastLightTimer -= dt;
-      const d = blastLight.userData.dur || 0.3;
-      blastLight.intensity = Math.max(0, (blastLight.userData.peak || 0) * (blastLightTimer / d));
+      blastLight.intensity = Math.max(0, blastPeak * (blastLightTimer / (blastDur || 0.3)));
     }
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i];

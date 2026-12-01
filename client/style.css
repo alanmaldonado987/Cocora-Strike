@@ -309,6 +309,105 @@ html, body {
   cursor: pointer;
 }
 
+/* Selector de personaje y arma inicial (tarjetas con retrato) */
+.loadout-bar {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.loadout-title {
+  font-size: 0.76rem;
+  color: #94a3b8;
+  margin-bottom: 6px;
+}
+
+.loadout-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.loadout-cards-characters {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(92px, 1fr);
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.loadout-cards-weapons {
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+}
+
+.loadout-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 7px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, rgba(51, 65, 85, 0.55), rgba(2, 6, 23, 0.85));
+  color: #f8fafc;
+  cursor: pointer;
+  text-align: center;
+  font: inherit;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.loadout-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.loadout-card.selected {
+  border-color: var(--yellow-col, #facc15);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 6px 18px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.18), rgba(2, 6, 23, 0.9));
+}
+
+.loadout-card-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  font-size: 2rem;
+  border-radius: 7px;
+  background: radial-gradient(circle at 50% 40%, rgba(148, 163, 184, 0.22), rgba(15, 23, 42, 0));
+}
+
+.loadout-cards-characters .loadout-card-art {
+  aspect-ratio: 3 / 4;
+}
+
+.loadout-cards-weapons .loadout-card-art {
+  aspect-ratio: 20 / 11;
+}
+
+.loadout-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.loadout-card-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.loadout-card-hint {
+  font-size: 0.66rem;
+  color: #94a3b8;
+  line-height: 1.1;
+}
+
 .players-grid {
   list-style: none;
   display: grid;

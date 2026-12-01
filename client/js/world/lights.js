@@ -37,6 +37,21 @@ export const lightMethods = {
     return anchor;
   },
 
+  /**
+   * Cuántas luces puntuales hay según el preset de calidad (core/quality.js). Cada una entra en el shader de todo
+   * lo iluminado aunque esté apagada (~0,75 ms de GPU por luz en el pueblo con una gráfica integrada). Llamar
+   * antes de compilar los shaders: cambiar el número después obliga a recompilarlos.
+   * @param {number} count
+   */
+  applyPointLightBudget(count) {
+    const n = Math.max(0, Math.min(MAX_ACTIVE_POINT_LIGHTS, Math.round(count)));
+    while (this.pointLightSlots.length > n) {
+      const slot = this.pointLightSlots.pop();
+      slot.light.removeFromParent();
+      slot.light.dispose?.();
+    }
+  },
+
   /** Resolución del mapa de sombras solar según el preset de calidad (core/quality.js). */
   applyShadowQuality(mapSize) {
     if (!this.sunLight || this.sunLight.shadow.mapSize.x === mapSize) return;
@@ -115,15 +130,17 @@ export const lightMethods = {
       const wp = a.getWorldPosition(a.userData.worldPos);
       _lightSphere.set(wp, a.userData.light.distance);
       if (!_frustum.intersectsSphere(_lightSphere)) continue;
-      a.userData.lightScore = wp.distanceToSquared(camera.position);
+      // Las luces de efectos (estallidos, fuego) ganan a las lámparas del mapa: duran poco y se notan más
+      a.userData.lightScore = wp.distanceToSquared(camera.position) * (a.userData.light.priority ? 0.05 : 1);
       candidates.push(a);
     }
     // Solo si hay más candidatas que luces se elige por cercanía y se funde el cambio;
     // si caben todas, entran a plena intensidad (idéntico a tenerlas siempre encendidas).
-    const contested = candidates.length > MAX_ACTIVE_POINT_LIGHTS;
+    const budget = this.pointLightSlots.length;
+    const contested = candidates.length > budget;
     if (contested) {
       candidates.sort(this.compareLightCandidates);
-      candidates.length = MAX_ACTIVE_POINT_LIGHTS;
+      candidates.length = budget;
     }
 
     const slots = this.pointLightSlots;
@@ -148,12 +165,34 @@ export const lightMethods = {
         if (slots[j].anchor === a) { assigned = true; break; }
       }
       if (assigned) continue;
+      let free = -1;
       for (let j = 0; j < slots.length; j++) {
         if (!slots[j].anchor) {
-          slots[j].anchor = a;
-          slots[j].weight = contested ? 0 : 1;
+          free = j;
           break;
         }
+      }
+      // Un destello (prioridad) no espera el fundido de otra luz: toma al instante la ranura de la lámpara más
+      // lejana y entra a plena intensidad (dura ~0,3 s; con el fundido casi no se vería)
+      if (a.userData.light.priority) {
+        if (free < 0) {
+          let worst = -1;
+          for (let j = 0; j < slots.length; j++) {
+            const other = slots[j].anchor;
+            if (other.userData.light.priority) continue;
+            if (worst < 0 || other.userData.lightScore > slots[worst].anchor.userData.lightScore) worst = j;
+          }
+          free = worst;
+        }
+        if (free >= 0) {
+          slots[free].anchor = a;
+          slots[free].weight = 1;
+        }
+        continue;
+      }
+      if (free >= 0) {
+        slots[free].anchor = a;
+        slots[free].weight = contested ? 0 : 1;
       }
     }
     // 3) Aplicar posición, color e intensidad

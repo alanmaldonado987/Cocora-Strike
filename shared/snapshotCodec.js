@@ -46,7 +46,7 @@ export const PLAYER_HOT_FIELDS = Object.freeze([
 /** Campos que cambian rara vez (se envían al cambiar o en fotograma clave). */
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
-  'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables'
+  'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character'
 ]);
 const PLAYER_BOOL_FIELDS = new Set([
   'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot'

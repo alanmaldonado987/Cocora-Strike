@@ -101,6 +101,7 @@ await Promise.all([
 bootMark('recursos');
 const world = new VoxelWorld(scene);
 world.applyShadowQuality(quality.shadowMapSize);
+world.applyPointLightBudget(quality.pointLights ?? 6);
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
 let currentMap = await world.buildFromSeedAsync(await nextSeedPromise);

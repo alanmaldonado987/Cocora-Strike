@@ -37,6 +37,21 @@ export const lightMethods = {
     return anchor;
   },
 
+  /**
+   * Cuántas luces puntuales hay según el preset de calidad (core/quality.js). Cada una entra en el shader de todo
+   * lo iluminado aunque esté apagada (~0,75 ms de GPU por luz en el pueblo con una gráfica integrada). Llamar
+   * antes de compilar los shaders: cambiar el número después obliga a recompilarlos.
+   * @param {number} count
+   */
+  applyPointLightBudget(count) {
+    const n = Math.max(0, Math.min(MAX_ACTIVE_POINT_LIGHTS, Math.round(count)));
+    while (this.pointLightSlots.length > n) {
+      const slot = this.pointLightSlots.pop();
+      slot.light.removeFromParent();
+      slot.light.dispose?.();
+    }
+  },
+
   /** Resolución del mapa de sombras solar según el preset de calidad (core/quality.js). */
   applyShadowQuality(mapSize) {
     if (!this.sunLight || this.sunLight.shadow.mapSize.x === mapSize) return;
@@ -104,10 +119,11 @@ export const lightMethods = {
     }
     // Solo si hay más candidatas que luces se elige por cercanía y se funde el cambio;
     // si caben todas, entran a plena intensidad (idéntico a tenerlas siempre encendidas).
-    const contested = candidates.length > MAX_ACTIVE_POINT_LIGHTS;
+    const budget = this.pointLightSlots.length;
+    const contested = candidates.length > budget;
     if (contested) {
       candidates.sort(this.compareLightCandidates);
-      candidates.length = MAX_ACTIVE_POINT_LIGHTS;
+      candidates.length = budget;
     }
 
     const slots = this.pointLightSlots;

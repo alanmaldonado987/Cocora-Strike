@@ -50,3 +50,14 @@ test('luces: con el pool lleno, un destello prioritario entra al instante a plen
   w.updateRenderBudget(null, camera, 1 / 60);
   assert.ok(!w.pointLightSlots.some((s) => s.anchor === flash), 'apagado, deja la ranura');
 });
+
+test('luces: el preset baja deja 2 luces en la escena y nunca usa más', () => {
+  const { w, scene, camera } = makeWorld();
+  w.applyPointLightBudget(2);
+  let lights = 0;
+  scene.traverse((o) => { if (o.isPointLight) lights++; });
+  assert.equal(lights, 2);
+  for (let i = 0; i < 5; i++) w.addLightAnchor(scene, '#ffcf75', 1.2, 14, 1.7, i * 2 - 4, 2, -8 - i);
+  for (let f = 0; f < 30; f++) w.updateRenderBudget(null, camera, 1 / 60);
+  assert.equal(w.pointLightSlots.filter((s) => s.anchor).length, 2);
+});

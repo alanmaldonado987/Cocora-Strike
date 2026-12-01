@@ -48,6 +48,7 @@ export function generateCocoraMap(seed = DEFAULT_MAP_SEED) {
  * @param {number} [seed]
  */
 export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
+  /** @type {any} */
   const ctx = { seed, ...(yield* buildTerrainSteps(seed)) };
   yield;
   Object.assign(ctx, yield* buildStructuresSteps(ctx));

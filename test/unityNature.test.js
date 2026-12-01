@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 
 // unityNature.js importa módulos del cliente con rutas del navegador (/shared/...): se resuelven con el cargador de perf
-register(pathToFileURL(new URL('../tools/perf/loader.mjs', import.meta.url).pathname).href);
+register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const { fitToPrototype, relativeTint, UNITY_NATURE } = await import('../client/js/world/unityNature.js');
 
 test('fitToPrototype iguala la altura del prototipo y apoya la base en y=0, centrada en XZ', () => {

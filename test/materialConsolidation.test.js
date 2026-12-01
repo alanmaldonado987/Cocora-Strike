@@ -2,7 +2,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import {
   consolidationKey,
@@ -10,7 +9,7 @@ import {
   PBR_ATTRIBUTE
 } from '../client/js/world/materialConsolidation.js';
 
-register(pathToFileURL(new URL('../tools/perf/loader.mjs', import.meta.url).pathname).href);
+register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 
 test('consolidationKey: solo el color, la rugosidad y la metalicidad pueden diferir', () => {
   const a = new THREE.MeshStandardMaterial({ color: 0xff0000, roughness: 0.3, metalness: 0.1 });

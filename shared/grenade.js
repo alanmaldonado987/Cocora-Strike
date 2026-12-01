@@ -117,7 +117,7 @@ export function castGrenadeRay(map, ox, oy, oz, dx, dy, dz, maxDist) {
 /**
  * Avanza la granada un paso fijo (GRENADE_CONFIG.stepDt). Modifica g.
  * @param {any} map
- * @param {{x:number,y:number,z:number,vx:number,vy:number,vz:number,resting:boolean}} g
+ * @param {{x:number,y:number,z:number,vx:number,vy:number,vz:number,resting:boolean,gravity?:number}} g
  */
 export function stepGrenade(map, g) {
   const C = GRENADE_CONFIG;

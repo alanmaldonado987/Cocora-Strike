@@ -2,6 +2,8 @@
 // Explosivos y armas de proyectil (autoritativo en el servidor):
 //   - Lanzables (granadas, bombas, molotov, minas): salen con la dirección de la mira, caen con gravedad, rebotan y
 //     detonan por espoleta (o al impactar, el molotov). La mina se planta y explota cuando alguien pasa por encima.
+//     Los que rebotan usan la física de shared/grenade.js (barrido sobre Rapier, sin patinar ladera abajo) y los de
+//     mecha se pueden cocinar: el cliente manda cuánto tiempo los tuvo sin seguro (cookMs).
 //   - Proyectiles de armas pesadas: el cohete vuela casi recto y explota al impactar; mortero y tatuco hacen una
 //     parábola alta hacia el punto que se apunta.
 //   - Efectos: onda expansiva con daño decreciente y línea de visión (frag), aturdimiento (stun), nube que tapa la
@@ -21,11 +23,14 @@ import {
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
+import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade } from '../../shared/grenade.js';
 
 const MAX_PROJECTILE_LIFE_MS = 20_000;
 const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
 const OWNER_GRACE_MS = 250; // un cohete no choca con quien lo dispara al salir
 const THROWABLE_TYPES = WEAPON_VARIANTS[THROWABLE_WEAPON_ID].map((v) => v.id);
+/** Lanzable con el que se empieza la partida libre. */
+export const PRACTICE_THROWABLE = 'v2:granada-fragmentacion';
 
 const _dir = { x: 0, y: 0, z: 0 };
 
@@ -88,8 +93,9 @@ export const explosivesMethods = {
    * @param {{x:number,y:number,z:number}} dir dirección de la mira (normalizada)
    * @param {number} now
    * @param {{x:number,y:number,z:number}|null} [target] punto objetivo (bots): tiro parabólico exacto
+   * @param {number} [cookMs] tiempo que se tuvo sin seguro antes de lanzar (solo los cocinables; se acota a la mecha)
    */
-  throwExplosive(p, origin, dir, now, target = null) {
+  throwExplosive(p, origin, dir, now, target = null, cookMs = 0) {
     const type = p.weaponSkins?.[THROWABLE_WEAPON_ID];
     const cfg = EXPLOSIVES[type];
     const count = p.throwables?.[type] || 0;
@@ -112,10 +118,24 @@ export const explosivesMethods = {
     const sx = origin.x + dir.x * 0.45;
     const sy = origin.y + dir.y * 0.45 - 0.1;
     const sz = origin.z + dir.z * 0.45;
-    this.spawnProjectile(type, p, sx, sy, sz, v.x + (p.vx || 0) * 0.5, v.y, v.z + (p.vz || 0) * 0.5, now);
+    const pr = this.spawnProjectile(type, p, sx, sy, sz, v.x + (p.vx || 0) * 0.5, v.y, v.z + (p.vz || 0) * 0.5, now);
+    if (canCookExplosive(cfg)) {
+      const fuseLeft = fuseLeftAfterCook(cfg.fuseMs, cookMs);
+      pr.fuseAt = now + fuseLeft;
+      if (fuseLeft <= 0) this.detonate(pr, now); // cocinada de más: explota en la mano
+    }
 
     if (p.throwables[type] <= 0) this.selectNextThrowable(p);
     return true;
+  },
+
+  /** Partida libre: se empieza con granadas de fragmentación (para probarlas, y el cocinado, sin buscar botín). */
+  givePracticeThrowables(p, type = PRACTICE_THROWABLE) {
+    const cfg = EXPLOSIVES[type];
+    if (!cfg || !p.weapons?.[THROWABLE_WEAPON_ID]) return;
+    p.throwables = { ...p.throwables, [type]: cfg.maxCarry };
+    p.weapons[THROWABLE_WEAPON_ID].unlocked = true;
+    p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: type };
   },
 
   /** Si se acabó el tipo en mano, pasa al siguiente que quede; si no queda ninguno, guarda la ranura. */
@@ -188,6 +208,17 @@ export const explosivesMethods = {
   },
 
   stepProjectile(pr, dt, now) {
+    // Lanzables que rebotan: física compartida a paso fijo (rebotes, rozamiento y reposo sobre Rapier)
+    if (pr.bounce && !pr.impact) {
+      pr.simAcc = (pr.simAcc || 0) + dt;
+      const step = GRENADE_CONFIG.stepDt;
+      while (pr.simAcc >= step && !pr.resting) {
+        stepGrenade(this.map, pr);
+        pr.simAcc -= step;
+      }
+      if (pr.y < -40) this.projectiles.delete(pr.id);
+      return;
+    }
     pr.vy -= pr.gravity * dt;
     const mx = pr.vx * dt;
     const my = pr.vy * dt;

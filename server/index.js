@@ -147,7 +147,6 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_PICKUP, ({ lootId }) => room.handlePickup(socket.id, lootId));
   on(C2S.PLAYER_INTERACT_DOOR, ({ doorId }) => room.handleInteractDoor(socket.id, doorId));
   on(C2S.PLAYER_BREAK_WINDOW, ({ windowId }) => room.handleBreakWindow(socket.id, windowId));
-  on(C2S.PLAYER_THROW_GRENADE, (data) => room.handleThrowGrenade(socket.id, data));
   on(C2S.RESET_LOBBY, hostOnly(() => room.resetToLobby(false)));
 
   socket.on('disconnect', () => {

@@ -141,10 +141,12 @@ export class LocalPlayerController {
     this.reserveAmmo = 24;
     this.medkits = 0;
     this.bandages = 1;
-    this.grenades = 0;
+    // Lanzables con G / clic (grenadeThrow.js): inicio del cocinado, su mecha y el arma a la que se vuelve
     this.grenadeCookStart = null;
-    this.lastGrenadeThrowAt = 0;
-    this.onGrenadeThrow = null;
+    this.grenadeCookSource = null;
+    this.grenadeCookFuseMs = 0;
+    this.grenadeReturnWeapon = null;
+    this.pendingCookMs = 0;
     this.onGrenadePin = null;
     this.isHealing = false;
     this.healStart = 0;

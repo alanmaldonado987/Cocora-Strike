@@ -5,7 +5,6 @@
 import { BOT_DIFFICULTIES, PLAYER_STATE, TRANSPORT_AIRCRAFT_TYPES, WEAPONS, EXPLOSIVES } from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
-import { GRENADE_CONFIG } from '../shared/grenade.js';
 
 const MAX_ID_LENGTH = 64;
 const MAX_COORD = 10000;
@@ -138,7 +137,9 @@ export const sanitizers = {
     if (len < 1e-6) return null;
     // viewTime: hora del servidor que veía el tirador (el servidor la acota al rebobinar)
     const viewTime = finite(p.viewTime) ? p.viewTime : null;
-    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime };
+    // cookMs: lanzables cocinados (el servidor lo acota a la mecha de cada tipo)
+    const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, 20000) : 0;
+    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs };
   },
 
   [C2S.PLAYER_SWITCH_WEAPON]: (p) => {
@@ -166,16 +167,6 @@ export const sanitizers = {
     return windowId === null ? null : { windowId };
   },
 
-  // Granada: dirección de la mirada y cuánto se cocinó (ms; el servidor acota a la mecha)
-  [C2S.PLAYER_THROW_GRENADE]: (p) => {
-    if (!isObject(p)) return null;
-    const dir = vec3(p.dir);
-    if (!dir) return null;
-    const len = Math.hypot(dir.x, dir.y, dir.z);
-    if (len < 1e-6) return null;
-    const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, GRENADE_CONFIG.fuseMs) : 0;
-    return { dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, cookMs };
-  }
 };
 
 // Mensajes por segundo permitidos (ráfaga = rate * burstSeconds).
@@ -194,7 +185,6 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_PICKUP]: 15,
   [C2S.PLAYER_INTERACT_DOOR]: 8,
   [C2S.PLAYER_BREAK_WINDOW]: 10,
-  [C2S.PLAYER_THROW_GRENADE]: 3,
   [C2S.JOIN_LOBBY]: 3,
   [C2S.CONFIGURE_BOTS]: 6,
   [C2S.ADD_BOT]: 6,

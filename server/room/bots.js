@@ -29,7 +29,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { normalizeAngle } from './constants.js';
-import { nextNavWaypoint, botGrenadeAim, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
+import { nextNavWaypoint, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 
 // Armas que un bot empuña y dispara: las de fuego y las pesadas (los lanzables se lanzan aparte)
 const BOT_GUN_TYPES = new Set([...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS]);
@@ -120,14 +120,17 @@ export const botsMethods = {
   },
 
   /**
-   * Granada de bot: a un enemigo a 9-26 m que solo deja ver la cabeza (a cubierto) o, con poca probabilidad, a la
-   * vista; o a la última posición de uno que acaba de esconderse. Los bots fáciles no lanzan granadas.
+   * Explosivo de bot contra quien se cubre: a un enemigo a 9-26 m que solo deja ver la cabeza (a cubierto) o, con
+   * poca probabilidad, a la vista; o a la última posición de uno que acaba de esconderse. Usa el lanzable que lleve
+   * en mano (tiro parabólico de throwExplosive). Los bots fáciles no lo hacen; el lanzamiento a un enemigo a la
+   * vista sigue en updateBots.
    */
   maybeThrowBotGrenade(bot, enemy, enemyDist, diffCfg, now, inWater) {
     const ai = bot.ai;
     const cooldown = diffCfg.grenadeCooldownMs || 0;
-    if (cooldown <= 0 || !(bot.grenades > 0) || inWater || !bot.onGround || bot.healingUntil > now) return;
-    if (now < (ai.nextGrenadeAt || 0)) return;
+    const type = bot.weaponSkins?.[THROWABLE_WEAPON_ID];
+    if (cooldown <= 0 || !((bot.throwables?.[type] || 0) > 0) || inWater || !bot.onGround || bot.healingUntil > now) return;
+    if (now < (ai.nextGrenadeAt || 0) || now < (ai.nextThrowAt || 0)) return;
     let target = null;
     if (enemy && enemyDist >= BOT_GRENADE_MIN_M && enemyDist <= BOT_GRENADE_MAX_M) {
       _botShotOrigin.x = bot.x;
@@ -144,10 +147,10 @@ export const botsMethods = {
     }
     if (!target) return;
     const eye = { x: bot.x, y: bot.y + PLAYER_EYE_HEIGHT, z: bot.z };
-    const aim = botGrenadeAim(eye, target);
-    if (!aim) return;
-    if (this.throwGrenadeFor(bot, aim.dir, aim.cookMs, now)) {
+    const feet = { x: target.x, y: target.y, z: target.z };
+    if (this.throwExplosive(bot, eye, { x: 0, y: 1, z: 0 }, now, feet)) {
       ai.nextGrenadeAt = now + cooldown * (0.7 + Math.random() * 0.6);
+      ai.nextThrowAt = now + BOT_THROW_COOLDOWN_MS;
       if (ai.lastSeen) ai.lastSeen.at = 0;
     }
   },

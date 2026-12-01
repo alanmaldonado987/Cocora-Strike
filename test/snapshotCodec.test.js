@@ -24,7 +24,7 @@ function fullPlayer(id, overrides = {}) {
     id, name: `N-${id}`, isBot: false, colorIdx: 2, seatIndex: 1, cabinProgress: 0, alive: true, hp: 80,
     maxHp: 100, kills: 1, state: 'ground', x: 1.5, y: 2.25, z: -3.125, vx: 0.5, vz: -0.25, vy: 0, lastSeq: 42,
     yaw: 1.234, pitch: -0.1, onGround: true, animWalk: 0.5, moveMode: 'run', isSliding: false, isCrouching: true,
-    jumpAltitude: 175.7, equipped: 'pistol', mag: 7, reserveAmmo: 24, medkits: 1, bandages: 2, grenades: 1, isSwimming: false,
+    jumpAltitude: 175.7, equipped: 'pistol', mag: 7, reserveAmmo: 24, medkits: 1, bandages: 2, isSwimming: false,
     breath: 100, isHealing: false, healingItem: null, reloading: false,
     unlockedWeapons: { pistol: true, rifle: false },
     weaponSkins: { pistol: 'v2:pistola-9mm' },

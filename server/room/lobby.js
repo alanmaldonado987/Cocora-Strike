@@ -18,7 +18,6 @@ import {
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
 import { S2C, quantize } from '../../shared/protocol.js';
-import { GRENADE_CONFIG } from '../../shared/grenade.js';
 
 export const lobbyMethods = {
   addHumanPlayer(socket, nickname) {
@@ -327,9 +326,8 @@ export const lobbyMethods = {
       p.reserveAmmo = 24;
       p.medkits = 0;
       p.bandages = 1;
-      // En la partida libre (práctica) se empieza con granadas para poder probarlas sin buscar botín
-      p.grenades = this.practice ? GRENADE_CONFIG.maxCarry : 0;
-      p.lastGrenadeAt = 0;
+      // En la partida libre (práctica) se empieza con granadas de fragmentación para probarlas sin buscar botín
+      if (this.practice) this.givePracticeThrowables(p);
       p.healingUntil = 0;
       p.healingItem = null;
       p.reloadingUntil = 0;
@@ -366,7 +364,6 @@ export const lobbyMethods = {
     this.pickNextSeed();
     this.plane = null;
     this.loot.clear();
-    this.resetGrenades();
     this.wildlife.clear();
     this.lobbyCountdown = null;
 

@@ -439,8 +439,7 @@ export const LOOT_TYPES = {
   melee: { id: 'melee', label: 'Arma blanca', color: '#fde68a', pickupRadius: 1.65, autoPickup: false },
   ammo: { id: 'ammo', label: 'Caja de Munición (+36)', color: '#84cc16', amount: 36, pickupRadius: 1.75, autoPickup: true },
   medkit: { id: 'medkit', label: 'Botiquín (+50 HP)', color: '#f43f5e', heal: 50, pickupRadius: 1.75, autoPickup: true },
-  bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
-  grenade: { id: 'grenade', label: 'Granada de Fragmentación', color: '#65a30d', pickupRadius: 1.7, autoPickup: true }
+  bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true }
 };
 
 export const BOT_DIFFICULTIES = {

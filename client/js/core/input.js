@@ -71,13 +71,13 @@ export const inputMethods = {
       if (e.code === 'KeyE') this.onInteractRequest?.();
       if (e.code === 'KeyH') this.tryRequestHeal('medkit');
       if (e.code === 'KeyQ') this.tryRequestHeal('bandage');
-      // Granada: mantener G = quitar el seguro (cocinar); soltar = lanzar
-      if (e.code === 'KeyG' && !e.repeat) this.startGrenadeCook();
+      // Explosivo: mantener G = sacarlo y, si tiene mecha, quitar el seguro (cocinar); soltar = lanzar
+      if (e.code === 'KeyG' && !e.repeat) this.startGrenadeCook('key');
     });
 
     window.addEventListener('keyup', (e) => {
       this.keys[e.code] = false;
-      if (e.code === 'KeyG') this.releaseGrenade?.();
+      if (e.code === 'KeyG') this.releaseGrenade?.('key');
     });
 
     window.addEventListener(

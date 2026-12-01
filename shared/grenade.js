@@ -1,28 +1,18 @@
 // shared/grenade.js
-// Granada de fragmentación: configuración, lanzamiento, física de vuelo y rebote, y daño de la explosión.
-// Se usa igual en el servidor (autoritativo) y en el cliente (dibujo): con el mismo mapa, el mismo estado inicial y
-// el mismo paso fijo, la trayectoria sale igual en los dos lados; el servidor manda además el punto de explosión.
-// La física son consultas de rayo sobre el mundo Rapier del mapa (terreno, edificios GLB, cajas, puertas cerradas),
-// sin cuerpos dinámicos: cada granada es independiente y se puede adelantar (alcanzar) al recibirla tarde.
+// Física de los explosivos lanzables que rebotan (granadas, bombas de tubo, caseras) y su mecha cocinada.
+// La usa el servidor (explosives.js) en lugar del rebote simple: barrido de esfera sobre el mundo Rapier del mapa
+// (terreno, edificios GLB, cajas, puertas cerradas), rozamiento de Coulomb al apoyarse (no patina ladera abajo),
+// arrastre en el agua y paso fijo, sin cuerpos dinámicos. Daño, radio y velocidad de salida van por tipo en
+// EXPLOSIVES (shared/config.js); aquí solo la física común.
 // @ts-check
 
 import { WORLD_HALF, WATER_LEVEL } from './config.js';
-import { raycastVoxels, hasLineOfSight } from './physics/raycast.js';
+import { raycastVoxels } from './physics/raycast.js';
 
 export const GRENADE_CONFIG = Object.freeze({
-  /** Granadas que se pueden llevar. */
-  maxCarry: 3,
-  /** Mecha desde que se quita el seguro (mantener G = cocinar). */
-  fuseMs: 3500,
-  /** Tiempo mínimo entre lanzamientos (ms). */
-  throwCooldownMs: 900,
-  /** Velocidad de salida (m/s) y elevación extra hacia arriba (fracción de la dirección). */
-  throwSpeed: 16,
-  lobUp: 0.14,
-  /** Fracción de la velocidad del jugador que hereda la granada. */
-  inheritVelocity: 0.5,
-  /** Radio físico (m) de la granada. */
+  /** Radio físico (m) del explosivo. */
   radius: 0.07,
+  /** Gravedad por defecto (m/s²); cada proyectil puede traer la suya (g.gravity). */
   gravity: 9.81,
   /** Rozamiento con el aire y dentro del agua (1/s). */
   airDrag: 0.06,
@@ -36,75 +26,27 @@ export const GRENADE_CONFIG = Object.freeze({
   groundDrag: 3,
   /** Por debajo de esta rapidez (m/s) sobre un suelo, se queda quieta. */
   restSpeed: 0.55,
-  /** Paso fijo de simulación (s): igual en servidor y cliente. */
-  stepDt: 1 / 60,
-  /** Daño máximo hasta innerRadius y cae linealmente a 0 en outerRadius (m). */
-  maxDamage: 100,
-  innerRadius: 1.6,
-  outerRadius: 7,
-  /** Si solo se ven los pies desde la explosión (cobertura parcial), el daño se multiplica por esto. */
-  feetOnlyMult: 0.5,
-  /** Botín: unidades por objeto recogido. */
-  lootAmount: 1
+  /** Paso fijo de simulación (s). */
+  stepDt: 1 / 60
 });
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 /** Coseno mínimo del ángulo de incidencia en el barrido (más rasante lo atrapa el apoyo en el suelo). */
 const MIN_SWEEP_COS = 0.2;
 
-/** Daño (sin cobertura) a `distance` metros del centro de la explosión. */
-export function grenadeDamageAt(distance) {
-  const C = GRENADE_CONFIG;
-  if (!(distance >= 0)) return 0;
-  if (distance <= C.innerRadius) return C.maxDamage;
-  if (distance >= C.outerRadius) return 0;
-  return Math.round(C.maxDamage * (1 - (distance - C.innerRadius) / (C.outerRadius - C.innerRadius)));
-}
-
-/** Tiempo de mecha restante (ms) tras cocinarla `cookMs`. 0 = explota en la mano. */
-export function fuseLeftAfterCook(cookMs) {
-  const c = Number.isFinite(cookMs) ? clamp(cookMs, 0, GRENADE_CONFIG.fuseMs) : 0;
-  return GRENADE_CONFIG.fuseMs - c;
-}
-
 /**
- * Estado inicial de una granada lanzada desde la mano.
- * @param {{x:number,y:number,z:number}} hand punto de salida
- * @param {{x:number,y:number,z:number}} dir dirección de la mirada (normalizada o no)
- * @param {{x:number,y:number,z:number}} [playerVel]
+ * ¿Se puede "cocinar" (quitar el seguro y esperar antes de lanzar)? Solo los de mecha que rebotan: granadas de
+ * fragmentación y aturdidora, bombas de tubo y caseras. El humo, el molotov (impacto) y la mina no.
+ * @param {{ kind?: string, fuseMs?: number, bounce?: boolean, impact?: boolean } | undefined} cfg
  */
-export function launchGrenade(hand, dir, playerVel = { x: 0, y: 0, z: 0 }) {
-  const C = GRENADE_CONFIG;
-  let dx = dir.x;
-  let dy = dir.y + C.lobUp;
-  let dz = dir.z;
-  const len = Math.hypot(dx, dy, dz) || 1;
-  dx /= len;
-  dy /= len;
-  dz /= len;
-  const iv = C.inheritVelocity;
-  return {
-    x: hand.x,
-    y: hand.y,
-    z: hand.z,
-    vx: dx * C.throwSpeed + (playerVel.x || 0) * iv,
-    vy: dy * C.throwSpeed + Math.max(0, playerVel.y || 0) * iv,
-    vz: dz * C.throwSpeed + (playerVel.z || 0) * iv,
-    resting: false
-  };
+export function canCookExplosive(cfg) {
+  return Boolean(cfg && cfg.bounce && !cfg.impact && (cfg.fuseMs || 0) > 0 && cfg.kind !== 'smoke');
 }
 
-/** Punto de salida: a la altura de los ojos, algo adelante y a la derecha de la mirada. */
-export function grenadeHandPoint(eye, dir) {
-  const hl = Math.hypot(dir.x, dir.z) || 1;
-  // Derecha del jugador: con el frente en +Z su derecha es -X, es decir (-dz, 0, dx)
-  const rx = -dir.z / hl;
-  const rz = dir.x / hl;
-  return {
-    x: eye.x + dir.x * 0.45 + rx * 0.18,
-    y: eye.y + dir.y * 0.45 - 0.12,
-    z: eye.z + dir.z * 0.45 + rz * 0.18
-  };
+/** Mecha restante (ms) tras cocinar `cookMs` una mecha de `fuseMs`. 0 = explota en la mano. */
+export function fuseLeftAfterCook(fuseMs, cookMs) {
+  const c = Number.isFinite(cookMs) ? clamp(cookMs, 0, fuseMs) : 0;
+  return fuseMs - c;
 }
 
 const _hit = { t: 0, nx: 0, ny: 1, nz: 0 };
@@ -184,7 +126,7 @@ export function stepGrenade(map, g) {
   const R = C.radius;
   const ground0 = map.getTerrainHeightAt(g.x, g.z);
   const inWater = g.y < WATER_LEVEL && ground0 < WATER_LEVEL;
-  g.vy -= C.gravity * (inWater ? 0.35 : 1) * dt;
+  g.vy -= (g.gravity ?? C.gravity) * (inWater ? 0.35 : 1) * dt;
   const k = Math.exp(-(inWater ? C.waterDrag : C.airDrag) * dt);
   g.vx *= k;
   g.vy *= k;
@@ -319,23 +261,4 @@ export function stepGrenade(map, g) {
 export function stepGrenadeN(map, g, n) {
   for (let i = 0; i < n && !g.resting; i++) stepGrenade(map, g);
   return g;
-}
-
-/**
- * Daño de una explosión en (cx, cy, cz) a un participante de pie en (x, y, z) con altura `height`.
- * Distancia al punto más cercano de su cuerpo; cobertura por línea de visión a pecho y cabeza (daño completo) o
- * solo a los pies (feetOnlyMult). Sin línea de visión no hay daño.
- */
-export function grenadeDamageTo(map, cx, cy, cz, x, y, z, height) {
-  const closestY = clamp(cy, y, y + height);
-  const d = Math.hypot(x - cx, closestY - cy, z - cz);
-  const base = grenadeDamageAt(d);
-  if (base <= 0) return 0;
-  const from = { x: cx, y: cy + 0.2, z: cz };
-  const chest = { x, y: y + height * 0.55, z };
-  const head = { x, y: y + height * 0.9, z };
-  if (hasLineOfSight(map, from, chest, 0.3) || hasLineOfSight(map, from, head, 0.3)) return base;
-  const feet = { x, y: y + 0.25, z };
-  if (hasLineOfSight(map, from, feet, 0.3)) return Math.round(base * GRENADE_CONFIG.feetOnlyMult);
-  return 0;
 }

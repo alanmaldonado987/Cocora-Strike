@@ -4,7 +4,6 @@
 // Todo el refresco usa dirty-checking (ui/hudUpdater.js) para no tocar el DOM si nada cambió.
 
 import * as THREE from 'three';
-import { GRENADE_CONFIG } from '/shared/grenade.js';
 import {
   WEAPONS,
   HEAVY_WEAPON_IDS,
@@ -206,9 +205,11 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       hudCache.medkits = localPlayer.medkits;
       setTextIfChanged(hudCache, 'medkitText', ui.medkitCount, String(localPlayer.medkits));
     }
-    if (ui.grenadeCount && hudCache.grenades !== localPlayer.grenades) {
-      hudCache.grenades = localPlayer.grenades;
-      setTextIfChanged(hudCache, 'grenadeText', ui.grenadeCount, String(localPlayer.grenades || 0));
+    // Explosivos que lleva (todos los tipos): el atajo [G] lanza el que está elegido
+    const throwableCount = localPlayer.throwableCount?.() ?? 0;
+    if (ui.grenadeCount && hudCache.grenades !== throwableCount) {
+      hudCache.grenades = throwableCount;
+      setTextIfChanged(hudCache, 'grenadeText', ui.grenadeCount, String(throwableCount));
     }
     if (ui.bandageCount && hudCache.bandages !== localPlayer.bandages) {
       hudCache.bandages = localPlayer.bandages;
@@ -345,19 +346,19 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     if (ui.healWrap) {
-      // La misma barra muestra la mecha de la granada mientras se mantiene [G]
+      // La misma barra muestra la mecha del explosivo mientras se cocina ([G] o clic mantenido)
       const cookLeft = localPlayer.alive ? localPlayer.grenadeCookLeftMs?.() ?? -1 : -1;
       const cooking = cookLeft >= 0;
       const showHeal = Boolean(localPlayer.isHealing && localPlayer.alive);
       toggleClassIfChanged(hudCache, 'healHidden', ui.healWrap, 'hidden', !showHeal && !cooking);
       if (cooking) {
-        setTextIfChanged(hudCache, 'healLabel', ui.healLabel, '💣 GRANADA SIN SEGURO · SUELTA [G]');
+        setTextIfChanged(hudCache, 'healLabel', ui.healLabel, '💣 SIN SEGURO · SUELTA PARA LANZAR');
         const remTenths = Math.round(cookLeft / 100);
         if (hudCache.healRemTenths !== remTenths) {
           hudCache.healRemTenths = remTenths;
           setTextIfChanged(hudCache, 'healTimer', ui.healTimer, `${(remTenths / 10).toFixed(1)}s`);
         }
-        const pctCook = Math.round((cookLeft / GRENADE_CONFIG.fuseMs) * 100);
+        const pctCook = Math.round((cookLeft / Math.max(1, localPlayer.grenadeCookFuseMs || 1)) * 100);
         if (hudCache.healPct !== pctCook) {
           hudCache.healPct = pctCook;
           setStyleIfChanged(hudCache, 'healW', ui.healFill, 'width', `${pctCook}%`);

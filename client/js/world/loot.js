@@ -21,7 +21,7 @@ function lootPhase(type) {
 }
 
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
-const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', grenade: 'grenade' };
+const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box' };
 
 // Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
 const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'mortar_60mm', 'tatuco', 'throwable']);

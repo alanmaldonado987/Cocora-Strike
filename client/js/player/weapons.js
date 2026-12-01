@@ -231,6 +231,12 @@ export const weaponMethods = {
       return;
     }
 
+    // Explosivo en mano: mantener el clic cocina (si tiene mecha) y soltarlo lanza (ver grenadeThrow.js)
+    if (wSpec.throwable) {
+      this.processThrowableMouse(pressed);
+      return;
+    }
+
     const fireIntervalSec = Math.max(0.03, (wSpec.fireRateMs || 200) / 1000);
     const shots = stepFireAccumulator(
       this.fireCadenceState,
@@ -260,7 +266,7 @@ export const weaponMethods = {
       const left = this.throwables?.[type] || 0;
       if (left <= 0) return false;
       this.throwables = { ...this.throwables, [type]: left - 1 };
-      this.audio?.playThrow?.();
+      this.audio?.playThrow?.({ pin: !(this.grenadeCookFuseMs > 0) }); // el seguro ya sonó al cocinar
     } else if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
         this.tryReload();
@@ -329,6 +335,7 @@ export const weaponMethods = {
     slot.dir.y = _fireAimDir.y;
     slot.dir.z = _fireAimDir.z;
     slot.weapon = this.equipped;
+    slot.cookMs = wSpec.throwable ? this.pendingCookMs || 0 : 0;
     this.onShootRequest?.(slot);
     return true;
   },

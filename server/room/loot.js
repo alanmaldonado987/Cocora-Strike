@@ -221,7 +221,6 @@ export const lootMethods = {
       hp: p.hp,
       medkits: p.medkits,
       bandages: p.bandages,
-      grenades: p.grenades || 0,
       equipped: p.equipped,
       weapons: p.weapons,
       reserveAmmo: p.reserveAmmo,

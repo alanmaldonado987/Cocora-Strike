@@ -49,7 +49,6 @@ import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
-import { grenadeMethods } from './room/grenades.js';
 import { explosivesMethods } from './room/explosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
@@ -77,7 +76,6 @@ export class GameRoom {
     this.syncMapInteractiveIndex();
     this.nextLootId = 1;
     this.nextAnimalId = 1;
-    this.resetGrenades();
     this.nextColorIdx = 0;
     this.nextBotStaggerIdx = 0;
     this._participantsBuf = [];
@@ -165,8 +163,6 @@ export class GameRoom {
       reserveAmmo: 24,
       medkits: 0,
       bandages: 0,
-      grenades: 0,
-      lastGrenadeAt: 0,
       healingUntil: 0,
       healingItem: null,
       reloadingUntil: 0,
@@ -346,7 +342,6 @@ export class GameRoom {
 
     this.updateWildlife(TICK_DT, now);
     this.updateStorm(TICK_DT);
-    this.updateGrenades(now);
     this.updateExplosives(TICK_DT, now);
 
     this.recordPositionHistory(now);
@@ -415,7 +410,6 @@ export class GameRoom {
         reserveAmmo: p.reserveAmmo,
         medkits: p.medkits,
         bandages: p.bandages,
-        grenades: p.grenades || 0,
         isSwimming: Boolean(p.isSwimming),
         breath: Math.round(p.breath ?? SWIM_CONFIG.maxBreath),
         isHealing: p.healingUntil > Date.now(),
@@ -442,6 +436,5 @@ Object.assign(
   stormMethods,
   lagCompensationMethods,
   swimmingMethods,
-  grenadeMethods,
   explosivesMethods
 );

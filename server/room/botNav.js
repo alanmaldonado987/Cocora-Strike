@@ -1,8 +1,7 @@
 // server/room/botNav.js
-// Ayudas de la IA de bots: seguir una ruta de la malla de navegación (Recast) y apuntar una granada.
+// Ayudas de la IA de bots: seguir una ruta de la malla de navegación (Recast).
 // Módulo puro salvo computeNavPath (consulta WASM): se prueba en Node.
 
-import { GRENADE_CONFIG } from '../../shared/grenade.js';
 import { computeNavPath } from '../nav/navService.js';
 
 /** Se recalcula la ruta si el objetivo se movió más que esto (m) o pasó este tiempo (ms). */
@@ -38,30 +37,4 @@ export function nextNavWaypoint(ai, bot, goal, now, nav, groundY, budget) {
     ai.navIdx++;
   }
   return ai.navIdx < path.length ? path[ai.navIdx] : goal;
-}
-
-/**
- * Dirección y tiempo de cocinado para que una granada caiga cerca de `target` desde `eye`.
- * Tiro parabólico de ángulo bajo (rapidez fija) apuntando ~3 m antes por lo que rueda tras caer; la dirección
- * descuenta la elevación extra (lobUp) que añade el lanzamiento. Devuelve null si está fuera de alcance.
- */
-export function botGrenadeAim(eye, target) {
-  const C = GRENADE_CONFIG;
-  const dx = target.x - eye.x;
-  const dz = target.z - eye.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist < 1) return null;
-  const d = Math.max(4, dist - 3);
-  const dy = target.y - eye.y;
-  const v2 = C.throwSpeed * C.throwSpeed;
-  const g = C.gravity;
-  const disc = v2 * v2 - g * (g * d * d + 2 * dy * v2);
-  if (disc < 0) return null;
-  const theta = Math.atan((v2 - Math.sqrt(disc)) / (g * d));
-  const hx = dx / dist;
-  const hz = dz / dist;
-  const dir = { x: hx * Math.cos(theta), y: Math.sin(theta) - C.lobUp, z: hz * Math.cos(theta) };
-  const flightMs = (d / (C.throwSpeed * Math.cos(theta))) * 1000;
-  const cookMs = Math.max(0, Math.min(1500, C.fuseMs - flightMs - 900));
-  return { dir, cookMs, theta };
 }

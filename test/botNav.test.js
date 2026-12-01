@@ -3,10 +3,9 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { init as initRecast, NavMeshQuery } from '@recast-navigation/core';
 import { generateSoloNavMesh } from '@recast-navigation/generators';
-import { nextNavWaypoint, botGrenadeAim } from '../server/room/botNav.js';
+import { nextNavWaypoint } from '../server/room/botNav.js';
 import { buildNavConfig, buildNavGeometry } from '../server/nav/navGeometry.js';
 import { generateCocoraMap, initPhysicsEngine, attachPhysicsWorld, DEFAULT_MAP_SEED } from '../shared/mapData.js';
-import { launchGrenade, grenadeHandPoint, stepGrenadeN } from '../shared/grenade.js';
 
 let wallNav;
 let map;
@@ -67,26 +66,6 @@ test('bots: la geometría de navegación incluye terreno, edificios y cajas, sin
   assert.ok(stairs > 0);
   assert.ok(geo.stats.boxes <= solid + stairs * 2, 'puertas y ventanas fuera (+2 barandas por escalera)');
   assert.ok(geo.stats.floorsAndStairs >= stairs, 'pisos y escaleras de los edificios incluidos');
-});
-
-test('bots: la granada apuntada cae cerca del objetivo (física real)', () => {
-  // Zona abierta y casi plana del mapa de prueba (ver grenade.test.js)
-  const base = { x: -205, z: -115 };
-  for (const dist of [11, 17, 23]) {
-    const eye = { x: base.x, y: map.getTerrainHeightAt(base.x, base.z) + 1.65, z: base.z };
-    const target = { x: base.x, z: base.z + dist };
-    target.y = map.getTerrainHeightAt(target.x, target.z);
-    const aim = botGrenadeAim(eye, target);
-    assert.ok(aim, `alcance ${dist} m`);
-    const len = Math.hypot(aim.dir.x, aim.dir.y, aim.dir.z);
-    const d = { x: aim.dir.x / len, y: aim.dir.y / len, z: aim.dir.z / len };
-    const g = launchGrenade(grenadeHandPoint(eye, d), d);
-    stepGrenadeN(map, g, 60 * 5);
-    const miss = Math.hypot(g.x - target.x, g.z - target.z);
-    assert.ok(miss < 6, `a ${dist} m queda a ${miss.toFixed(1)} m del objetivo`);
-    assert.ok(aim.cookMs >= 0 && aim.cookMs <= 1500);
-  }
-  assert.equal(botGrenadeAim({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 80 }), null, 'fuera de alcance');
 });
 
 test('bots: una escalera de 34° entre dos pisos es transitable (no la descarta el filtro de cornisas)', () => {

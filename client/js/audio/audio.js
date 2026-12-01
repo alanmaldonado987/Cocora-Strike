@@ -974,10 +974,11 @@ export class SoundEngine {
   }
 
   /** Lanzar un explosivo: anilla/seguro y silbido del brazo. */
-  playThrow() {
+  /** Lanzamiento: seguro (si no se quitó ya al cocinar) y silbido del brazo. */
+  playThrow({ pin = true } = {}) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
-    this.playSample('grenade_pin', { volume: 0.4, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
+    if (pin) this.playGrenadePin();
     if (!this.playSample('throw_whoosh', { volume: 0.5, when: t + 0.12, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
       this.playFilteredNoise(0.2, 900, 2400, 0.18, { when: t + 0.12 });
     }
@@ -1017,6 +1018,7 @@ export class SoundEngine {
   /** Seguro de la granada al quitarlo (clic metálico corto). */
   playGrenadePin() {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('grenade_pin', { volume: 0.4, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
     this._playPunchOsc('square', 2600, 1700, 0.045, 0.1, null);
     this._playPunchOsc('triangle', 900, 1400, 0.06, 0.08, { when: this.ctx.currentTime + 0.05 });
   }

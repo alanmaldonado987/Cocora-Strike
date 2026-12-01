@@ -109,15 +109,6 @@ export class NetworkManager {
       this.callbacks.onWindowBroken?.(data);
     });
 
-    s.on(S2C.GRENADE_THROWN, (data) => {
-      this.remotePlayers.get(data.ownerId)?.avatar.triggerThrow?.();
-      this.callbacks.onGrenadeThrown?.(data);
-    });
-
-    s.on(S2C.GRENADE_EXPLODED, (data) => {
-      this.callbacks.onGrenadeExploded?.(data);
-    });
-
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
       if (shooterEntry) {
@@ -576,10 +567,6 @@ export class NetworkManager {
 
   requestSwitchWeapon(weapon) {
     this.socket.emit(C2S.PLAYER_SWITCH_WEAPON, { weapon });
-  }
-
-  requestThrowGrenade(dir, cookMs = 0) {
-    this.socket.emit(C2S.PLAYER_THROW_GRENADE, { dir, cookMs });
   }
 
   requestHeal(itemType = 'medkit') {

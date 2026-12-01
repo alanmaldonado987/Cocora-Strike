@@ -451,7 +451,8 @@ export const BOT_DIFFICULTIES = {
     damageMult: 0.55,
     fireChance: 0.09,
     burstPauseMs: 1150,
-    visionRange: 72
+    visionRange: 72,
+    grenadeCooldownMs: 0 // los bots fáciles no lanzan granadas
   },
   normal: {
     id: 'normal',
@@ -461,7 +462,8 @@ export const BOT_DIFFICULTIES = {
     damageMult: 0.82,
     fireChance: 0.21,
     burstPauseMs: 520,
-    visionRange: 105
+    visionRange: 105,
+    grenadeCooldownMs: 16000
   },
   hard: {
     id: 'hard',
@@ -471,7 +473,8 @@ export const BOT_DIFFICULTIES = {
     damageMult: 1.0,
     fireChance: 0.36,
     burstPauseMs: 180,
-    visionRange: 145
+    visionRange: 145,
+    grenadeCooldownMs: 9000
   }
 };
 

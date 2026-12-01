@@ -68,3 +68,27 @@ test('SpatialCollisionIndex reinicia queryStamp limpiamente al alcanzar maxStamp
   assert.equal(res[0], box);
   assert.equal(index._stamps[0], 1);
 });
+
+test('SpatialCollisionIndex: las cajas finas se filtran por distancia exacta y siguen en querySegmentXZ', () => {
+  const idx = new SpatialCollisionIndex(10, 2);
+  const coarse = idx.addBox(3, 4, 0, 1, 3, 4);
+  const near = idx.addBox(1, 1.5, 0, 1, -0.2, 0.2, false, 'era_structure', null, true);
+  const far = idx.addBox(6, 6.5, 0, 1, -0.2, 0.2, false, 'era_structure', null, true);
+  const multi = idx.addBox(-5, 5, 0, 1, -7, -6.5, false, 'era_structure', null, true);
+
+  const r1 = [...idx.queryNear(0, 0, 1.2)];
+  assert.ok(r1.includes(coarse), 'la general llega por celda aunque esté lejos');
+  assert.ok(r1.includes(near));
+  assert.ok(!r1.includes(far), 'la fina fuera del radio no llega');
+  assert.ok(!r1.includes(multi));
+
+  const r2 = [...idx.queryNear(0, 0, 1.2, undefined, 7)];
+  assert.ok(r2.includes(far) && r2.includes(multi), 'fineRadius amplía solo la parte fina');
+  assert.equal(r2.filter((c) => c === multi).length, 1, 'sin duplicados de cajas en varias celdas');
+
+  const seg = [...idx.querySegmentXZ(-20, 0, 20, 0)];
+  assert.ok(seg.includes(near) && seg.includes(far) && seg.includes(coarse));
+  // Celda general sin colisionadores propios: las finas de esa celda deben llegar igual
+  const lone = idx.addBox(41, 41.5, 0, 1, 41, 41.5, false, 'era_structure', null, true);
+  assert.ok([...idx.querySegmentXZ(35, 41.2, 45, 41.2)].includes(lone));
+});

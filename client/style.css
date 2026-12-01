@@ -971,6 +971,17 @@ kbd {
 
 .medkit-chip { color: #fda4af; }
 .bandage-chip { color: #fde68a; }
+.grenade-chip { color: #bef264; }
+
+/* Pantallas medianas: la fila de ranuras de armas (abajo a la derecha, hasta ~520 px de ancho) llega bajo el panel
+   central de vida y consumibles; el panel sube por encima de esa fila. En pantallas angostas además se alinea a la
+   izquierda para no chocar con el cuadro de munición. */
+@media (max-width: 1440px) {
+  .hud-bottom-center { bottom: 52px; }
+}
+@media (max-width: 1000px) {
+  .hud-bottom-center { left: 18px; transform: none; }
+}
 
 .stealth-badge {
   padding: 4px 12px;

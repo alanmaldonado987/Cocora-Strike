@@ -27,8 +27,8 @@ import {
 import {
   resolveSlidingHorizontal
 } from './physics/collision.js';
-import { buildTerrain, createGroundQueries } from './map/terrain.js';
-import { buildStructures } from './map/buildings.js';
+import { buildTerrainSteps, createGroundQueries } from './map/terrain.js';
+import { buildStructuresSteps } from './map/buildings.js';
 import { buildProps } from './map/props.js';
 
 /**
@@ -36,9 +36,24 @@ import { buildProps } from './map/props.js';
  * @param {number} [seed] semilla del mapa
  */
 export function generateCocoraMap(seed = DEFAULT_MAP_SEED) {
-  const ctx = { seed, ...buildTerrain(seed) };
-  Object.assign(ctx, buildStructures(ctx));
+  const it = generateCocoraMapSteps(seed);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/**
+ * Generación del mapa por pasos (generador): el cliente cede el hilo entre pasos al armar el mapa en la sala o al
+ * cargar. Mismo resultado que generateCocoraMap.
+ * @param {number} [seed]
+ */
+export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
+  const ctx = { seed, ...(yield* buildTerrainSteps(seed)) };
+  yield;
+  Object.assign(ctx, yield* buildStructuresSteps(ctx));
+  yield;
   Object.assign(ctx, createGroundQueries(ctx));
+  yield;
   Object.assign(ctx, buildProps(ctx));
   const {
     blastCrater,

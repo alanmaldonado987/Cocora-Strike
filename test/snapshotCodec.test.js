@@ -9,6 +9,16 @@ import {
 } from '../shared/snapshotCodec.js';
 import { GameRoom } from '../server/gameRoom.js';
 
+/** Bytes en el cable: JSON (socket.io pone un marcador por cada adjunto binario) + los adjuntos binarios. */
+function wireBytes(msg) {
+  let bin = 0;
+  const json = JSON.stringify(msg, (k, v) => {
+    if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) { bin += v.byteLength; return { _placeholder: true, num: 0 }; }
+    return v;
+  });
+  return Buffer.byteLength(json) + bin;
+}
+
 function fullPlayer(id, overrides = {}) {
   return {
     id, name: `N-${id}`, isBot: false, colorIdx: 2, seatIndex: 1, cabinProgress: 0, alive: true, hp: 80,
@@ -70,7 +80,7 @@ test('códec: lo frío solo viaja al cambiar o en fotograma clave; el avión es 
 });
 
 test('códec: la fauna lejana de todos los humanos no se envía', () => {
-  const enc = new WorldTickEncoder();
+  const enc = new WorldTickEncoder({ binary: false });
   const near = { id: 'n', species: 'cow', x: 10, y: 0, z: 10, yaw: 0, hp: 1, maxHp: 1, aiState: 'idle', pose: 'idle', animPhase: 0 };
   const far = { ...near, id: 'f', x: WILDLIFE_INTEREST_RADIUS * 3 };
   const msg = enc.encode({ t: 0, players: {}, wildlife: [near, far], plane: null, storm, aliveCount: 0, interest: [{ x: 0, z: 0 }] });
@@ -81,7 +91,7 @@ test('códec: la fauna lejana de todos los humanos no se envía', () => {
 test('códec: una partida real con 2 humanos + 2 bots cabe holgadamente en 30 KB/s', () => {
   let bytes = 0;
   let ticks = 0;
-  const io = { emit(ev, d) { if (ev === 'world_tick') { bytes += JSON.stringify(d).length; ticks++; } }, to() { return io; } };
+  const io = { emit(ev, d) { if (ev === 'world_tick') { bytes += wireBytes(d); ticks++; } }, to() { return io; } };
   const room = new GameRoom(io);
   clearInterval(room.tickInterval);
   room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
@@ -97,4 +107,100 @@ test('códec: una partida real con 2 humanos + 2 bots cabe holgadamente en 30 KB
   }
   const kbps = bytes / 1024 / (ticks / 20);
   assert.ok(kbps < 20, `world_tick ocupa ${kbps.toFixed(2)} KB/s (antes ~160 KB/s)`);
+});
+
+test('códec binario: valores fuera de columna (null, decimales de más, enteros enormes, >255 cadenas) viajan exactos', () => {
+  const enc = new WorldTickEncoder();
+  const dec = new WorldTickDecoder();
+  const players = {};
+  for (let i = 0; i < 300; i++) {
+    players[`p${i}`] = fullPlayer(`p${i}`, {
+      equipped: i === 0 ? null : `arma_${i}`, // 300 cadenas distintas: la tabla se llena y el resto se escapa
+      hp: i === 1 ? 80.5 : 80,
+      lastSeq: i === 2 ? 3e9 : 42,
+      x: i === 3 ? 0.1 + 0.2 : 1.5,
+      breath: i === 4 ? 300 : 100,
+      mag: i === 5 ? undefined : 7
+    });
+  }
+  const msg = enc.encode({ t: 5, players, wildlife: [], plane: null, storm, aliveCount: 300 });
+  assert.ok(msg.pb instanceof ArrayBuffer && msg.bx.length > 0, 'binario con escapes');
+  const snap = dec.decode(msg);
+  const expected = new WorldTickDecoder().decode(new WorldTickEncoder({ binary: false }).encode({ t: 5, players, wildlife: [], plane: null, storm, aliveCount: 300 }));
+  assert.deepStrictEqual(snap.players, expected.players);
+  assert.equal(snap.players.p3.x, 0.1 + 0.2);
+  assert.equal(snap.players.p2.lastSeq, 3e9);
+});
+
+test('códec binario: sin tabla de ids un cliente nuevo espera al fotograma clave', () => {
+  const enc = new WorldTickEncoder();
+  const p = { a: fullPlayer('a') };
+  const frame = () => enc.encode({ t: 0, players: p, wildlife: [], plane: null, storm, aliveCount: 1 });
+  frame(); // fotograma clave con pid
+  const late = new WorldTickDecoder();
+  late.seedPlayers(p); // el cliente nuevo ya tiene lo frío (game_started)
+  assert.deepEqual(Object.keys(late.decode(frame()).players), [], 'sin pid todavía');
+  let snap = null;
+  for (let i = 1; i < KEYFRAME_TICKS; i++) snap = late.decode(frame());
+  assert.deepEqual(Object.keys(snap.players), ['a']);
+});
+
+test('códec binario: en una partida real reconstruye lo mismo que JSON en cada tick y ocupa menos', () => {
+  const room = new GameRoom({ emit() {}, to() { return this; } });
+  clearInterval(room.tickInterval);
+  room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  room.startGame({ autoFillBots: true, botCount: 6 });
+  const json = new WorldTickEncoder({ binary: false });
+  const jsonDec = new WorldTickDecoder();
+  const binDec = new WorldTickDecoder();
+  const encodeBin = room.tickEncoder.encode.bind(room.tickEncoder);
+  let compared = 0;
+  let jsonBytes = 0;
+  let binBytes = 0;
+  room.tickEncoder.encode = (full) => {
+    const copy = JSON.parse(JSON.stringify(full));
+    const jm = json.encode(copy);
+    const bm = encodeBin(full);
+    jsonBytes += wireBytes(jm);
+    binBytes += wireBytes(bm);
+    assert.deepStrictEqual(binDec.decode(bm), jsonDec.decode(JSON.parse(JSON.stringify(jm))));
+    compared++;
+    return bm;
+  };
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => t;
+  try {
+    for (let i = 0; i < 20 * 40; i++) { t += 50; room.tick(); }
+  } finally {
+    Date.now = realNow;
+  }
+  assert.ok(compared > 700, `ticks comparados: ${compared}`);
+  assert.ok(binBytes < jsonBytes * 0.6, `binario ${binBytes} B vs JSON ${jsonBytes} B`);
+});
+
+test('códec binario: solo viajan los campos que cambian y un tick perdido nunca produce valores viejos', () => {
+  const enc = new WorldTickEncoder();
+  const p = { a: fullPlayer('a'), b: fullPlayer('b') };
+  const frame = () => enc.encode({ t: 0, players: p, wildlife: [], plane: null, storm, aliveCount: 2 });
+  const dec = new WorldTickDecoder();
+  dec.seedPlayers(p);
+  const k = frame();
+  dec.decode(k);
+  const still = frame();
+  assert.ok(still.pb.byteLength < k.pb.byteLength / 4, `sin cambios: ${still.pb.byteLength} B vs ${k.pb.byteLength} B`);
+  const s2 = dec.decode(still);
+  assert.equal(s2.players.a.x, 1.5, 'lo que no cambió sale de la base');
+  assert.equal(s2.players.b.hp, 80);
+  // Se pierde un tick con cambios
+  p.a.x = 99.125;
+  frame();
+  p.b.hp = 10;
+  const after = dec.decode(frame());
+  assert.equal(after.players.a, undefined, 'tras el salto no hay base: espera al fotograma clave');
+  assert.equal(after.players.b, undefined);
+  let snap = null;
+  for (let i = 0; i < KEYFRAME_TICKS; i++) snap = dec.decode(frame());
+  assert.equal(snap.players.a.x, 99.125);
+  assert.equal(snap.players.b.hp, 10);
 });

@@ -1,9 +1,17 @@
 // shared/map/eraStructures.js
 // Edificaciones de época del repo CocoraStrike (modelos GLB en client/assets/models/structures) colocadas de forma
-// determinista alrededor de los Puntos de Interés. Son exteriores (sin interior recorrible): el servidor y el
-// cliente añaden una colisión de caja del tamaño del modelo y el cliente dibuja el GLB encima.
+// determinista alrededor de los Puntos de Interés. La colisión para moverse son las cajas del proxy generado desde
+// el GLB (shared/map/eraCollisionProxy.data.js, ver shared/physics/collisionProxy.js): siguen la forma real del
+// modelo (porches, aleros, huecos). Si un modelo no tiene proxy se usa una caja del tamaño del modelo.
+// Las balas usan la malla exacta con Rapier (shared/physics/rapierWorld.js).
 // Cliente y servidor ejecutan este mismo código con la misma semilla, así que la física coincide.
 // @ts-check
+
+import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
+import { placeCollisionProxy } from '../physics/collisionProxy.js';
+
+/** Grosor máximo (m) de una caja del proxy para tratarla como superficie transitable (piso, porche, techo). */
+const PROXY_WALKABLE_THICKNESS = 0.6;
 
 import { WATER_LEVEL } from '../config.js';
 
@@ -11,6 +19,9 @@ import { WATER_LEVEL } from '../config.js';
  * Proporciones (x, y, z) de cada modelo tal como vienen en el GLB y su lado mayor objetivo en metros.
  * El cliente escala el modelo con la misma regla (lado mayor = size), así que la caja coincide con lo dibujado.
  */
+/** Edificaciones a las que se puede trepar (salto sobre obstáculos) y quedarse encima: barriles y refugio. */
+export const CLIMBABLE_ERA_KEYS = new Set(['barrels', 'camp_shelter']);
+
 export const ERA_STRUCTURE_MODELS = Object.freeze({
   tienda: { dims: [0.95, 0.55, 0.95], size: 9 },
   church: { dims: [2.0, 1.63, 1.53], size: 15 },
@@ -97,7 +108,23 @@ export function placeEraStructures(ctx) {
           if (hi - lo > 3.2 || lo < WATER_LEVEL + 1.2) continue;
           const y = (lo + hi) * 0.5;
           levelRectPlatform(x, z, halfX + 1.2, halfZ + 1.2, y, 4.0);
-          colliders.addBox(x - halfX, x + halfX, y, y + h, z - halfZ, z + halfZ, true, 'era_structure');
+          // meta.era: índice en la lista de edificaciones (Rapier agrupa así las cajas de cada una); meta.key: modelo
+          // (p. ej. a barriles y refugios se puede trepar con el salto sobre obstáculos, ver physics/vault.js)
+          const meta = { era: out.length, key };
+          const proxy = ERA_COLLISION_PROXY.models[key];
+          // Barriles y refugios: todas sus cajas son transitables (se puede trepar y quedarse encima)
+          const climbable = CLIMBABLE_ERA_KEYS.has(key);
+          if (proxy) {
+            // Solo las cajas delgadas (pisos, porches, techos) son "transitables": el controlador deja subir a ellas
+            // caminando si están a menos de ~0.85 m. Las macizas (paredes, cajones) bloquean siempre; se puede caer
+            // encima de ellas al saltar (querySupportSurfaceY), pero no meterse a medias.
+            placeCollisionProxy(ERA_COLLISION_PROXY, proxy.boxes, { x, y, z, rotY }, (x0, x1, y0, y1, z0, z1) => {
+              const walkable = climbable || y1 - y0 <= PROXY_WALKABLE_THICKNESS;
+              colliders.addBox(x0, x1, y0, y1, z0, z1, walkable, 'era_structure', meta, true);
+            });
+          } else {
+            colliders.addBox(x - halfX, x + halfX, y, y + h, z - halfZ, z + halfZ, true, 'era_structure', meta);
+          }
           exclusion.register(x, z, reach);
           out.push({ key, x, y, z, rotY, w, h, d });
           placed = true;

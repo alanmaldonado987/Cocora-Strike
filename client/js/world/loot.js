@@ -10,7 +10,15 @@ import { createWeaponVariantMesh } from '../player/weaponVariants.js';
 import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
 
-export const LOOT_VISIBLE_DISTANCE = 150; // metros
+// Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
+export const LOOT_VISIBLE_DISTANCE = 90; // metros
+
+/** Fase del brillo pulsante por tipo de botín (todos los objetos del mismo tipo comparten material). */
+function lootPhase(type) {
+  let h = 0;
+  for (let i = 0; i < type.length; i++) h = (h * 31 + type.charCodeAt(i)) % 6283;
+  return h / 1000;
+}
 
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
 const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box' };
@@ -122,6 +130,58 @@ function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, f
 }
 
 export const lootMethods = {
+  // Geometría y materiales COMPARTIDOS por todos los objetos del mismo tipo: antes cada objeto clonaba sus
+  // materiales (sin agrupar estados ni programas) y cada halo tenía su propia geometría.
+  _lootShared() {
+    if (!this._lootSharedState) {
+      const ringGeo = new THREE.RingGeometry(0.28, 0.46, 18);
+      this.sharedGeometries.add(ringGeo);
+      this._lootSharedState = { ringGeo, rings: new Map(), lit: new Map() };
+    }
+    return this._lootSharedState;
+  },
+
+  _lootRingMaterial(type, color) {
+    const st = this._lootShared();
+    let entry = st.rings.get(type);
+    if (!entry) {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      this.sharedMaterials.add(mat);
+      entry = { mat, phase: lootPhase(type) };
+      st.rings.set(type, entry);
+    }
+    return entry.mat;
+  },
+
+  _lootLitMaterial(modelKey, type, src, accentColor) {
+    const st = this._lootShared();
+    const key = `${modelKey}|${type}|${src.uuid}`;
+    let entry = st.lit.get(key);
+    if (!entry) {
+      const mat = src.clone();
+      mat.emissive = accentColor.clone();
+      mat.emissiveIntensity = 0.12;
+      this.sharedMaterials.add(mat);
+      entry = { mat, phase: lootPhase(type) };
+      st.lit.set(key, entry);
+    }
+    return entry.mat;
+  },
+
+  /** Brillo pulsante de los materiales compartidos del botín: una vez por fotograma, no por objeto. */
+  updateSharedLootPulse(timeSec) {
+    const st = this._lootSharedState;
+    if (!st) return;
+    for (const e of st.lit.values()) e.mat.emissiveIntensity = 0.20 + Math.sin(timeSec * 3.6 + e.phase) * 0.10;
+    for (const e of st.rings.values()) e.mat.opacity = 0.28 + Math.sin(timeSec * 3.6 + e.phase) * 0.16;
+  },
+
   syncLoot(items) {
     for (const obj of this.lootMeshes.values()) {
       this.lootGroup.remove(obj);
@@ -154,15 +214,9 @@ export const lootMethods = {
       const root = new THREE.Group();
       root.position.set(item.x, item.y, item.z);
 
-      // Halo brillante suave en el suelo para identificar el objeto claramente
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: spec.color,
-        transparent: true,
-        opacity: 0.42,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      });
-      const glowRing = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.46, 18), ringMat);
+      // Halo brillante suave en el suelo para identificar el objeto claramente (geometría y material compartidos)
+      const ringMat = this._lootRingMaterial(item.type, spec.color);
+      const glowRing = new THREE.Mesh(this._lootShared().ringGeo, ringMat);
       glowRing.rotation.x = -Math.PI / 2;
       glowRing.position.y = 0.03;
 
@@ -202,13 +256,11 @@ export const lootMethods = {
           eraModel.rotation.z = Math.PI / 2 - 0.12;
           if (eraModel.userData.muzzleFlash) eraModel.userData.muzzleFlash.removeFromParent();
         }
+        // Material con brillo compartido por modelo y tipo (pulsa en updateSharedLootPulse, una vez por fotograma)
+        const litKey = item.variant || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
         eraModel.traverse((child) => {
           if (!child.isMesh || !child.material?.emissive) return;
-          const lit = child.material.clone();
-          lit.emissive = accentColor.clone();
-          lit.emissiveIntensity = 0.12;
-          child.material = lit;
-          highlightMeshes.push(lit);
+          child.material = this._lootLitMaterial(litKey, item.type, child.material, accentColor);
         });
         realShape.add(eraModel);
       } else {
@@ -222,8 +274,8 @@ export const lootMethods = {
       }
 
       slopeHolder.add(realShape);
+      // Solo el respaldo procedural tiene materiales propios por objeto; el resto pulsa en updateSharedLootPulse
       root.userData.highlightMats = highlightMeshes;
-      root.userData.glowRingMat = ringMat;
       root.userData.phase = Math.random() * Math.PI * 2;
 
       this.lootGroup.add(root);

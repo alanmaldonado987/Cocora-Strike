@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { isSharedCocoraResource } from './cocoraAssets.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
-import { generateCocoraMap, damp } from '/shared/mapData.js';
+import { generateCocoraMapSteps, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { mixMethods } from '../core/mixin.js';
 import { ServerClock } from '../net/interpolation.js';
 import { aircraftMethods } from './aircraft.js';
@@ -20,6 +20,8 @@ import { materialMethods } from './materials.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
+import { visibilityMethods } from './visibility.js';
+import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
 
 export class VoxelWorld {
@@ -151,32 +153,97 @@ export class VoxelWorld {
     }
   }
 
+  /**
+   * Construye el mundo del mapa `seed` de una vez (al iniciar o volver al lobby).
+   * @returns {any} mapData
+   */
   buildFromSeed(seed) {
-    this.clearGroup(this.terrainGroup);
-    this.clearGroup(this.structuresGroup);
-    this.clearGroup(this.foliageGroup);
-    this.doorVisuals.clear();
-    this.windowVisuals.clear();
-    this.resetMapLightAnchors();
-    this.planeInitialized = false;
-    this.lastPlaneServerRef = null;
-
-    for (let i = 0; i < this.particlePool.length; i++) {
-      this.particlePool[i].active = false;
-      this.particlePool[i].mesh.visible = false;
-    }
-    for (let i = 0; i < this.tracerPool.length; i++) {
-      this.tracerPool[i].active = false;
-      this.tracerPool[i].line.visible = false;
-    }
-
-    this.mapData = generateCocoraMap(seed);
-    this.groundCover.reset(this.mapData, seed);
-    this.buildOrganicTerrainAndRiver(this.mapData);
-    this.buildRealisticStructuresAndPOIs(this.mapData);
-    this.buildInstancedEnvironment(this.mapData);
-    this.rebuildCameraOccluders();
+    this._buildToken = (this._buildToken || 0) + 1; // cancela una construcción por pasos en curso
+    for (const phase of this.buildPhases(seed)) phase.run();
     return this.mapData;
+  }
+
+  /**
+   * Igual que buildFromSeed, pero cede el hilo principal entre fases (al cargar la página): la página se
+   * pinta y responde en vez de quedar congelada ~4 s seguidos.
+   * @returns {Promise<any>} mapData
+   */
+  async buildFromSeedAsync(seed) {
+    const token = (this._buildToken = (this._buildToken || 0) + 1);
+    for (const phase of this.buildPhases(seed)) {
+      // Las fases que son generadores (mapa, estructuras) ceden también entre sus pasos
+      const steps = phase.steps();
+      while (!steps.next().done) {
+        await yieldToMain();
+        if (this._buildToken !== token) return null; // otra construcción la reemplazó
+      }
+      await yieldToMain();
+      if (this._buildToken !== token) return null;
+    }
+    return this.mapData;
+  }
+
+  /** Fases de construcción; los tiempos (ms) quedan en this.buildTimings. */
+  buildPhases(seed) {
+    const timings = (this.buildTimings = {});
+    // Una fase es una función o un generador (cede entre pasos); el tiempo medido es el de trabajo, sin esperas
+    const phase = (name, fn) => ({
+      *steps() {
+        let t = performance.now();
+        const r = fn();
+        let spent = performance.now() - t;
+        if (r && typeof r.next === 'function') {
+          for (;;) {
+            t = performance.now();
+            const s = r.next();
+            spent += performance.now() - t;
+            if (s.done) break;
+            yield;
+          }
+        }
+        timings[name] = Math.round(spent);
+      },
+      run() {
+        const steps = this.steps();
+        while (!steps.next().done);
+      }
+    });
+    return [
+      phase('limpiar', () => {
+        this.builtSeed = null;
+        this.clearGroup(this.terrainGroup);
+        this.clearGroup(this.structuresGroup);
+        this.clearGroup(this.foliageGroup);
+        this.doorVisuals.clear();
+        this.windowVisuals.clear();
+        this.resetMapLightAnchors();
+        this.planeInitialized = false;
+        this.lastPlaneServerRef = null;
+        for (let i = 0; i < this.particlePool.length; i++) {
+          this.particlePool[i].active = false;
+        }
+        this.syncParticleBatches();
+        for (let i = 0; i < this.tracerPool.length; i++) {
+          this.clearTracer(this.tracerPool[i]);
+        }
+        this.tracerLines.visible = false;
+        // Mundo de colisión Rapier del mapa (raycasts exactos); se libera el del mapa anterior
+        if (this.mapData) disposePhysicsWorld(this.mapData);
+      }),
+      phase('mapa', function* () {
+        this.mapData = yield* generateCocoraMapSteps(seed);
+      }.bind(this)),
+      phase('fisica', () => attachPhysicsWorld(this.mapData)),
+      phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
+      phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
+      phase('estructuras', () => this.buildRealisticStructuresAndPOIsSteps(this.mapData)),
+      phase('vegetacion', () => this.buildInstancedEnvironment(this.mapData)),
+      phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
+      phase('horizonte', () => {
+        this.buildHorizonCulling(this.mapData);
+        this.builtSeed = seed; // al final: un mapa a medio construir nunca cuenta como listo
+      })
+    ];
   }
 
   update(dt, timeSec, planeState, stormState, viewerPos = null) {
@@ -243,6 +310,7 @@ export class VoxelWorld {
       if (Math.abs(dEntry.curAngle - dEntry.targetAngle) > 0.005) {
         dEntry.curAngle = damp(dEntry.curAngle, dEntry.targetAngle, 12, dt);
         dEntry.pivot.rotation.y = dEntry.curAngle;
+        this.doorBatcher?.update(dEntry.batchIndex);
       }
     }
 
@@ -311,8 +379,9 @@ export class VoxelWorld {
 
     this.updateStormAtmosphere(dt, timeSec, stormState, viewerPos);
 
-    // Botín: cada objeto son ~10 piezas; más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles,
-    // así que no se dibuja (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
+    // Botín: más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles, así que no se dibuja
+    // (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
+    this.updateSharedLootPulse(timeSec);
     const lootMaxD2 = LOOT_VISIBLE_DISTANCE * LOOT_VISIBLE_DISTANCE;
     for (const obj of this.lootMeshes.values()) {
       if (viewerPos) {
@@ -333,20 +402,26 @@ export class VoxelWorld {
       }
     }
 
-    this.updateWildlifeVisuals(dt, timeSec);
+    this.updateWildlifeVisuals(dt, timeSec, viewerPos);
 
-    // Actualizar trazadores del Object Pool
+    // Actualizar trazadores del Object Pool (un solo LineSegments: se desvanecen con el alfa por vértice)
+    let anyTracer = false;
+    const tracerCol = this.tracerColAttr;
     for (let i = 0; i < this.tracerPool.length; i++) {
       const t = this.tracerPool[i];
       if (!t.active) continue;
       t.ttl -= dt;
       if (t.ttl <= 0) {
-        t.active = false;
-        t.line.visible = false;
+        this.clearTracer(t);
       } else {
-        t.mat.opacity = t.ttl / t.maxTtl;
+        const alpha = 0.88 * (t.ttl / t.maxTtl);
+        tracerCol.setW(t.index * 2, alpha);
+        tracerCol.setW(t.index * 2 + 1, alpha);
+        tracerCol.needsUpdate = true;
+        anyTracer = true;
       }
     }
+    this.tracerLines.visible = anyTracer;
 
     // Actualizar partículas del Object Pool
     for (let i = 0; i < this.particlePool.length; i++) {
@@ -355,18 +430,17 @@ export class VoxelWorld {
       p.ttl -= dt;
       if (p.ttl <= 0) {
         p.active = false;
-        p.mesh.visible = false;
       } else {
         p.vy -= p.gravity * dt;
-        p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y += p.vy * dt;
-        p.mesh.position.z += p.vz * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
         if (p.growRate !== 0) {
           p.scale = Math.max(0.15, p.scale + p.growRate * dt);
-          p.mesh.scale.setScalar(p.scale);
         }
       }
     }
+    this.syncParticleBatches();
   }
 }
 
@@ -381,5 +455,6 @@ mixMethods(
   aircraftMethods,
   lootMethods,
   wildlifeMethods,
-  effectMethods
+  effectMethods,
+  visibilityMethods
 );

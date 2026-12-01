@@ -15,6 +15,8 @@ export function createCelToonMaterial(options = {}, rimStrength = 0.58) {
     ...options
   });
   if (rimStrength > 0) {
+    // Marca para la consolidación de materiales (materialConsolidation.js): mismo contorno, mismo shader
+    mat.userData.celRim = rimStrength;
     mat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -108,12 +110,18 @@ export function mergeOrganicParts(parts) {
 
 // rimOutline: oscurece las superficies vistas de canto (contorno cel-shaded). Las flores lo
 // desactivan para que los pétalos conserven su color vivo.
-function createWindFoliageMaterial(windUniform, swayAmp = 0.035, side = THREE.FrontSide, rimOutline = true) {
+function createWindFoliageMaterial(windUniform, swayAmp = 0.035, side = THREE.FrontSide, rimOutline = true, map = null) {
+  // Con textura (modelos de CocoraStrikeUnity) el color sale de la textura; sin ella, de los colores por vértice
   const mat = new THREE.MeshToonMaterial({
-    vertexColors: true,
+    vertexColors: !map,
+    map,
     gradientMap: getSharedToonGradient(),
     side
   });
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+  }
   // El caché de shaders de three usa el texto de onBeforeCompile: distinguir la variante sin contorno
   mat.customProgramCacheKey = () => (rimOutline ? 'wind-foliage-rim' : 'wind-foliage-flat');
   mat.onBeforeCompile = (shader) => {
@@ -147,6 +155,21 @@ function createWindFoliageMaterial(windUniform, swayAmp = 0.035, side = THREE.Fr
     );
   };
   return mat;
+}
+
+/** Material de vegetación con viento y la textura de un modelo de Unity (palmas, árboles, matas). */
+export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map) {
+  return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map);
+}
+
+/**
+ * Material sin viento con textura para modelos de Unity. Las rocas van con PBR como las procedurales
+ * (rockInstancedMat): con toon la cara en sombra quedaba casi negra. Los troncos, toon con contorno.
+ */
+export function createTexturedStaticMaterial(map, kind = 'toon') {
+  if (map) map.colorSpace = THREE.SRGBColorSpace;
+  if (kind === 'rock') return new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0.02 });
+  return createCelToonMaterial({ map }, 0.52);
 }
 
 export const materialMethods = {

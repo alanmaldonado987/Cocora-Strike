@@ -20,7 +20,8 @@ import {
   applyEntitySeparation,
   GAME_PHASE,
   MOVE_MODE,
-  PLAYER_STATE
+  PLAYER_STATE,
+  attachPhysicsWorld
 } from '../shared/mapData.js';
 import { createWeaponInventory, serializeUnlockedWeapons } from '../shared/weapons.js';
 import { TICK_RATE, TICK_DT } from './room/constants.js';
@@ -56,7 +57,11 @@ export class GameRoom {
     this.io = io;
     this.phase = GAME_PHASE.LOBBY;
     this.seed = DEFAULT_MAP_SEED;
+    // Semilla de la PRÓXIMA partida: se anuncia en la sala para que el cliente arme ese mapa mientras espera
+    // (al iniciar ya no tiene que reconstruirlo: eran 2-4 s con la página congelada)
+    this.pickNextSeed();
     this.map = generateCocoraMap(this.seed);
+    attachPhysicsWorld(this.map);
 
     this.botDifficulty = 'easy';
     this.desiredBotCount = 6;
@@ -87,6 +92,16 @@ export class GameRoom {
     this.stormDamageAccum = 0;
 
     this.tickInterval = setInterval(() => this.tick(), 1000 / TICK_RATE);
+  }
+
+  /**
+   * Activa las rutas de los bots por malla de navegación (server/nav). La malla de cada mapa se construye en otro
+   * hilo apenas se conoce su semilla; mientras tanto los bots usan su esquiva local.
+   * @param {import('./nav/navService.js').NavService} service
+   */
+  enableNavigation(service) {
+    this.navService = service;
+    service.request(this.nextSeed ?? this.seed);
   }
 
   createFreshWeaponsMap() {
@@ -183,6 +198,7 @@ export class GameRoom {
 
   tick() {
     const now = Date.now();
+    this.tickCount = (this.tickCount || 0) + 1;
 
     if (this.phase === GAME_PHASE.LOBBY) {
       if (this.lobbyCountdown !== null) {

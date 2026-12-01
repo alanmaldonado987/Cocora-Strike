@@ -75,9 +75,18 @@ export class SpatialExclusionGrid {
  * Índice espacial de colisionadores (cajas AABB y cilindros verticales) con consultas sin asignaciones.
  */
 export class SpatialCollisionIndex {
-  constructor(cellSize = 10) {
+  /**
+   * @param {number} [cellSize] celda de la rejilla general (m)
+   * @param {number} [fineCellSize] celda de la rejilla fina para cajas pequeñas y densas (proxy de edificaciones)
+   */
+  constructor(cellSize = 10, fineCellSize = 2) {
     this.cellSize = cellSize;
     this.cells = new Map();
+    // Rejilla fina: en una celda de 10 m caben cientos de cajas del proxy de una edificación; aquí se filtran
+    // por distancia exacta. fineBuckets guarda las mismas cajas por celda general para querySegmentXZ.
+    this.fineCellSize = fineCellSize;
+    this.fineCells = new Map();
+    this.fineBuckets = new Map();
     this.allColliders = [];
     this._stamps = new Int32Array(2048);
     this._queryStamp = 0;
@@ -103,27 +112,20 @@ export class SpatialCollisionIndex {
     return next;
   }
 
-  addBox(minX, maxX, minY, maxY, minZ, maxZ, walkableTop = false, tag = 'wall', meta = null) {
+  /**
+   * @param {boolean} [fine] true: va a la rejilla fina (cajas pequeñas en grupos densos, p. ej. el proxy de una
+   *   edificación); queryNear las devuelve solo si su huella XZ está a menos de `radius` del punto.
+   */
+  addBox(minX, maxX, minY, maxY, minZ, maxZ, walkableTop = false, tag = 'wall', meta = null, fine = false) {
     const col = { type: 'box', minX, maxX, minY, maxY, minZ, maxZ, walkableTop, tag, enabled: true, meta };
     const id = this.allColliders.length;
     this.allColliders.push(col);
     this._ensureStampCapacity(id);
-    const cs = this.cellSize;
-    const cx0 = Math.floor(minX / cs) | 0;
-    const cx1 = Math.floor(maxX / cs) | 0;
-    const cz0 = Math.floor(minZ / cs) | 0;
-    const cz1 = Math.floor(maxZ / cs) | 0;
-    for (let cz = cz0; cz <= cz1; cz++) {
-      const zPart = (cz + CELL_OFFSET) | 0;
-      for (let cx = cx0; cx <= cx1; cx++) {
-        const k = (((cx + CELL_OFFSET) << CELL_SHIFT) + zPart) | 0;
-        let list = this.cells.get(k);
-        if (!list) {
-          list = [];
-          this.cells.set(k, list);
-        }
-        list.push(id);
-      }
+    if (fine) {
+      insertIdInCells(this.fineCells, this.fineCellSize, minX, maxX, minZ, maxZ, id);
+      insertIdInCells(this.fineBuckets, this.cellSize, minX, maxX, minZ, maxZ, id);
+    } else {
+      insertIdInCells(this.cells, this.cellSize, minX, maxX, minZ, maxZ, id);
     }
     return col;
   }
@@ -153,7 +155,16 @@ export class SpatialCollisionIndex {
     return col;
   }
 
-  queryNear(x, z, radius, out) {
+  /**
+   * Colisionadores cerca de (x, z). Las cajas de la rejilla general vienen por celda (pueden estar más lejos que
+   * `radius`); las de la rejilla fina solo si su huella está a `fineRadius` o menos (por defecto, `radius`).
+   * @param {number} x
+   * @param {number} z
+   * @param {number} radius
+   * @param {any[]} [out]
+   * @param {number} [fineRadius]
+   */
+  queryNear(x, z, radius, out, fineRadius = radius) {
     const customOut = Array.isArray(out);
     const target = customOut ? out : this._nearOut;
     const cs = this.cellSize;
@@ -176,6 +187,30 @@ export class SpatialCollisionIndex {
           if (stamps[id] !== stamp) {
             stamps[id] = stamp;
             target[count++] = all[id];
+          }
+        }
+      }
+    }
+    if (this.fineCells.size > 0) {
+      const fs = this.fineCellSize;
+      const fx0 = Math.floor((x - fineRadius) / fs) | 0;
+      const fx1 = Math.floor((x + fineRadius) / fs) | 0;
+      const fz0 = Math.floor((z - fineRadius) / fs) | 0;
+      const fz1 = Math.floor((z + fineRadius) / fs) | 0;
+      const r2 = fineRadius * fineRadius;
+      for (let cz = fz0; cz <= fz1; cz++) {
+        const zPart = (cz + CELL_OFFSET) | 0;
+        for (let cx = fx0; cx <= fx1; cx++) {
+          const list = this.fineCells.get((((cx + CELL_OFFSET) << CELL_SHIFT) + zPart) | 0);
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const id = list[i];
+            if (stamps[id] === stamp) continue;
+            stamps[id] = stamp;
+            const c = all[id];
+            const dx = c.minX > x ? c.minX - x : (x > c.maxX ? x - c.maxX : 0);
+            const dz = c.minZ > z ? c.minZ - z : (z > c.maxZ ? z - c.maxZ : 0);
+            if (dx * dx + dz * dz <= r2) target[count++] = c;
           }
         }
       }
@@ -206,9 +241,19 @@ export class SpatialCollisionIndex {
       for (let cx = cx0; cx <= cx1; cx++) {
         const key = (((cx + CELL_OFFSET) << CELL_SHIFT) + zPart) | 0;
         const list = this.cells.get(key);
-        if (!list) continue;
-        for (let i = 0; i < list.length; i++) {
-          const id = list[i];
+        if (list) {
+          for (let i = 0; i < list.length; i++) {
+            const id = list[i];
+            if (stamps[id] !== stamp) {
+              stamps[id] = stamp;
+              target[count++] = all[id];
+            }
+          }
+        }
+        const fineList = this.fineBuckets.get(key);
+        if (!fineList) continue;
+        for (let i = 0; i < fineList.length; i++) {
+          const id = fineList[i];
           if (stamps[id] !== stamp) {
             stamps[id] = stamp;
             target[count++] = all[id];
@@ -219,5 +264,25 @@ export class SpatialCollisionIndex {
     if (count === 0 && !customOut) return EMPTY_RESULTS;
     target.length = count;
     return target;
+  }
+}
+
+/** Registra `id` en las celdas de `cells` (lado `cs`) que cubre el rectángulo XZ dado. */
+function insertIdInCells(cells, cs, minX, maxX, minZ, maxZ, id) {
+  const cx0 = Math.floor(minX / cs) | 0;
+  const cx1 = Math.floor(maxX / cs) | 0;
+  const cz0 = Math.floor(minZ / cs) | 0;
+  const cz1 = Math.floor(maxZ / cs) | 0;
+  for (let cz = cz0; cz <= cz1; cz++) {
+    const zPart = (cz + CELL_OFFSET) | 0;
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const k = (((cx + CELL_OFFSET) << CELL_SHIFT) + zPart) | 0;
+      let list = cells.get(k);
+      if (!list) {
+        list = [];
+        cells.set(k, list);
+      }
+      list.push(id);
+    }
   }
 }

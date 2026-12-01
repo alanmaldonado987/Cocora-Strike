@@ -14,6 +14,11 @@ import {
 } from './common.js';
 import { MAX_ACTIVE_POINT_LIGHTS } from './lights.js';
 
+const PARTICLE_POOL_SIZE = 220;
+/** Medio lado (m) del área con sombra solar alrededor del jugador. */
+const SUN_SHADOW_HALF = 56;
+const TRACER_POOL_SIZE = 36;
+
 export const skyMethods = {
   initLightingInstancedCloudsAndPools() {
     this.scene.background = this.clearSkyColor.clone();
@@ -22,14 +27,17 @@ export const skyMethods = {
     this.hemiLight = new THREE.HemisphereLight('#eef8ff', '#3a5f41', 0.98);
     this.scene.add(this.hemiLight);
 
-    // Luz solar cálida con sombras dinámicas PCFSoftShadowMap de 2048x2048 siguiendo al jugador
+    // Luz solar cálida con sombras dinámicas PCF de 2048x2048 siguiendo al jugador. Como en la beta de Unity
+    // (Shadow Distance = 50 m), la sombra cubre solo los ~56 m alrededor del jugador: la mitad de texeles por
+    // metro que antes (92 m) se convierte en el doble de nitidez y en mucho menos que dibujar en el mapa de sombras.
     this.sunLight = new THREE.DirectionalLight('#fff2c4', 1.48);
     this.sunLight.position.set(120, 180, 90);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 265;
-    const shadowHalf = 92;
+    const shadowHalf = SUN_SHADOW_HALF;
+    this.shadowHalf = shadowHalf;
     this.sunLight.shadow.camera.left = -shadowHalf;
     this.sunLight.shadow.camera.right = shadowHalf;
     this.sunLight.shadow.camera.top = shadowHalf;
@@ -183,15 +191,19 @@ export const skyMethods = {
     };
     Object.values(this.poolMats).forEach((m) => this.sharedMaterials.add(m));
 
-    for (let i = 0; i < 220; i++) {
-      const mesh = new THREE.Mesh(poolPartGeo, this.poolMats.sparkGold);
-      mesh.visible = false;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      this.poolGroup.add(mesh);
+    // Las partículas se dibujan con un InstancedMesh por material (antes: 220 mallas, una llamada de dibujo
+    // por partícula viva). Cada ranura del pool guarda su estado; syncParticleBatches() vuelca las vivas.
+    this.particleGeo = poolPartGeo;
+    this.particleBatches = new Map();
+    for (const mat of Object.values(this.poolMats)) this._particleBatch(mat);
+
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
       this.particlePool.push({
         active: false,
-        mesh,
+        mat: this.poolMats.sparkGold,
+        x: 0,
+        y: 0,
+        z: 0,
         vx: 0,
         vy: 0,
         vz: 0,
@@ -203,33 +215,92 @@ export const skyMethods = {
       });
     }
 
-    for (let i = 0; i < 36; i++) {
-      const positions = new Float32Array(6);
-      const lineGeo = new THREE.BufferGeometry();
-      const posAttr = new THREE.BufferAttribute(positions, 3);
-      posAttr.setUsage(THREE.DynamicDrawUsage);
-      lineGeo.setAttribute('position', posAttr);
-      const lineMat = new THREE.LineBasicMaterial({
-        color: '#bae6fd',
-        transparent: true,
-        opacity: 0.88
-      });
-      this.sharedGeometries.add(lineGeo);
-      this.sharedMaterials.add(lineMat);
-
-      const line = new THREE.Line(lineGeo, lineMat);
-      line.visible = false;
-      line.frustumCulled = false;
-      this.poolGroup.add(line);
-      this.tracerPool.push({
-        active: false,
-        line,
-        posAttr,
-        mat: lineMat,
-        ttl: 0,
-        maxTtl: 0.08
-      });
+    // Trazadoras: un único LineSegments con color RGBA por vértice (antes: 36 líneas con material propio).
+    // Una trazadora apagada tiene alfa 0 y longitud 0.
+    const tracerPositions = new Float32Array(TRACER_POOL_SIZE * 2 * 3);
+    const tracerColors = new Float32Array(TRACER_POOL_SIZE * 2 * 4);
+    const tracerGeo = new THREE.BufferGeometry();
+    const tracerPosAttr = new THREE.BufferAttribute(tracerPositions, 3);
+    const tracerColAttr = new THREE.BufferAttribute(tracerColors, 4);
+    tracerPosAttr.setUsage(THREE.DynamicDrawUsage);
+    tracerColAttr.setUsage(THREE.DynamicDrawUsage);
+    tracerGeo.setAttribute('position', tracerPosAttr);
+    tracerGeo.setAttribute('color', tracerColAttr);
+    const tracerMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+    this.sharedGeometries.add(tracerGeo);
+    this.sharedMaterials.add(tracerMat);
+    this.tracerLines = new THREE.LineSegments(tracerGeo, tracerMat);
+    this.tracerLines.visible = false;
+    this.tracerLines.frustumCulled = false;
+    this.poolGroup.add(this.tracerLines);
+    this.tracerPosAttr = tracerPosAttr;
+    this.tracerColAttr = tracerColAttr;
+    for (let i = 0; i < TRACER_POOL_SIZE; i++) {
+      this.tracerPool.push({ active: false, index: i, r: 1, g: 1, b: 1, ttl: 0, maxTtl: 0.08 });
     }
+  },
+
+  /** InstancedMesh de partículas para un material (se crea la primera vez que se usa ese material). */
+  _particleBatch(mat) {
+    let inst = this.particleBatches.get(mat);
+    if (!inst) {
+      inst = new THREE.InstancedMesh(this.particleGeo, mat, PARTICLE_POOL_SIZE);
+      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      inst.count = 0;
+      inst.visible = false;
+      inst.frustumCulled = false; // las partículas se mueven: su caja envolvente no es fija
+      inst.castShadow = false;
+      inst.receiveShadow = false;
+      this.sharedMaterials.add(mat);
+      this.poolGroup.add(inst);
+      this.particleBatches.set(mat, inst);
+    }
+    return inst;
+  },
+
+  /** Vuelca las partículas vivas a sus InstancedMesh (una llamada de dibujo por material en uso). */
+  syncParticleBatches() {
+    for (const inst of this.particleBatches.values()) inst.count = 0;
+    for (let i = 0; i < this.particlePool.length; i++) {
+      const p = this.particlePool[i];
+      if (!p.active) continue;
+      const inst = this._particleBatch(p.mat);
+      _tmpMat4.makeScale(p.scale, p.scale, p.scale);
+      _tmpMat4.elements[12] = p.x;
+      _tmpMat4.elements[13] = p.y;
+      _tmpMat4.elements[14] = p.z;
+      inst.setMatrixAt(inst.count++, _tmpMat4);
+    }
+    for (const inst of this.particleBatches.values()) {
+      const wasVisible = inst.visible;
+      inst.visible = inst.count > 0;
+      if (inst.visible || wasVisible) inst.instanceMatrix.needsUpdate = true;
+    }
+  },
+
+  /** Escribe una trazadora en el LineSegments compartido. */
+  writeTracer(t, ox, oy, oz, ex, ey, ez, alpha) {
+    const pos = this.tracerPosAttr;
+    const col = this.tracerColAttr;
+    const a = t.index * 2;
+    pos.setXYZ(a, ox, oy, oz);
+    pos.setXYZ(a + 1, ex, ey, ez);
+    col.setXYZW(a, t.r, t.g, t.b, alpha);
+    col.setXYZW(a + 1, t.r, t.g, t.b, alpha);
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+  },
+
+  /** Apaga una trazadora (alfa 0 y longitud 0). */
+  clearTracer(t) {
+    t.active = false;
+    const a = t.index * 2;
+    this.tracerPosAttr.setXYZ(a, 0, -1000, 0);
+    this.tracerPosAttr.setXYZ(a + 1, 0, -1000, 0);
+    this.tracerColAttr.setW(a, 0);
+    this.tracerColAttr.setW(a + 1, 0);
+    this.tracerPosAttr.needsUpdate = true;
+    this.tracerColAttr.needsUpdate = true;
   },
 
   updateCloudInstancedMatrices() {

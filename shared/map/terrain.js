@@ -41,7 +41,24 @@ import {
  * @param {number} seed semilla del mapa
  * @returns {object} estado compartido de la generación (se pasa a buildStructures/createGroundQueries/buildProps)
  */
+/**
+ * Igual que buildTerrainSteps pero de corrido (servidor y pruebas).
+ * @param {number} seed
+ */
 export function buildTerrain(seed) {
+  const it = buildTerrainSteps(seed);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/**
+ * Generación del terreno como generador: cede (yield) cada pocas filas de la malla para que el navegador pueda
+ * repartirla entre fotogramas (era una tarea de ~1 s seguida). Los cálculos y su orden no cambian: el resultado es
+ * idéntico al de buildTerrain.
+ * @param {number} seed
+ */
+export function* buildTerrainSteps(seed) {
   const rng = createRNG(seed);
   const V = GRID_SIZE + 1;
   const heightGrid = new Float32Array(V * V);
@@ -120,8 +137,10 @@ export function buildTerrain(seed) {
     [bSouth.x - 25, bSouth.z, fincaOcaso.x + 14, fincaOcaso.z]
   ];
 
+  yield;
   // 1. Generación base de malla orgánica continua (321x321 vértices) con río elevado y laguna nadable
   for (let vz = 0; vz < V; vz++) {
+    if ((vz & 3) === 3) yield;
     const wz = (vz - GRID_SIZE / 2) * CELL_SIZE;
 
     let fordFactor = 0;
@@ -245,6 +264,7 @@ export function buildTerrain(seed) {
   // para eliminar cualquier arista triangular diagonal entre orilla verde, grava húmeda y lecho.
   const smoothedHeights = new Float32Array(heightGrid);
   for (let vz = 1; vz < V - 1; vz++) {
+    if ((vz & 7) === 7) yield;
     const wz = (vz - GRID_SIZE / 2) * CELL_SIZE;
     for (let vx = 1; vx < V - 1; vx++) {
       const wx = (vx - GRID_SIZE / 2) * CELL_SIZE;

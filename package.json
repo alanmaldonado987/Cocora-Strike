@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.shared.json",
     "perf:drawcalls": "node tools/perf/drawcalls.mjs",
-    "build:collision": "node tools/build_collision_proxy.mjs"
+    "build:collision": "node tools/build_collision_proxy.mjs",
+    "import:unity": "node tools/import_unity_assets.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -30,9 +31,14 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@playwright/test": "^1.65.1",
     "eslint": "^9.39.5",
     "globals": "^17.14.0",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.33.5",
     "typescript": "^5.9.3"
   }
 }

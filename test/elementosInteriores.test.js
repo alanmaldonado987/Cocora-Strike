@@ -31,7 +31,13 @@ const OPTIMIZED_GLBS = [
   'props/streetlight_mountain.glb',
   'props/streetlight_twin.glb',
   'props/streetlight_lantern.glb',
-  'structures/colonial_park.glb'
+  'structures/colonial_park.glb',
+  'furniture/school_desk.glb',
+  'furniture/school_chalkboard.glb',
+  'furniture/restaurant_table.glb',
+  'furniture/cafe_bar.glb',
+  'furniture/shop_shelf.glb',
+  'furniture/colonial_sofa.glb'
 ];
 
 test('Elementos 3D: los 13 GLB locales existen, decodifican en LAN y apoyan su base en Y = 0', async () => {
@@ -50,9 +56,12 @@ test('Elementos 3D: los 13 GLB locales existen, decodifican en LAN y apoyan su b
   }
 });
 
-test('Elementos 3D: estructuras, bancos, caminos, escalinatas y farolas quedan integrados con colisiones', () => {
-  for (const key of ['colonial_villa', 'stone_cottage', 'hacienda_courtyard', 'terracotta_cottages', 'colonial_park']) {
-    assert.ok(map.eraStructures.some((e) => e.key === key), `falta eraStructure ${key} en el mapa`);
+test('Elementos 3D: parque, ruinas, bancos, caminos, escalinatas y farolas quedan integrados con colisiones', () => {
+  assert.ok(map.eraStructures.some((e) => e.key === 'colonial_park'), 'falta eraStructure colonial_park en el mapa');
+  // Ningún cascarón cerrado no-transitable permanece en eraStructures
+  const closedShells = new Set(['colonial_villa', 'stone_cottage', 'hacienda_courtyard', 'terracotta_cottages', 'tienda', 'rural_house']);
+  for (const e of map.eraStructures) {
+    assert.ok(!closedShells.has(e.key), `cascarón cerrado no accesible aún presente: ${e.key}`);
   }
   for (const propKey of [
     'parkBenchesRustic',
@@ -72,10 +81,17 @@ test('Elementos 3D: estructuras, bancos, caminos, escalinatas y farolas quedan i
   }
 });
 
-test('Interiores Cocora: mobiliario rico y puertas/huecos de escalera 100 % despejados', () => {
+test('Interiores Cocora: mobiliario rico (escuela, restaurante, café, tienda, hotel) y puertas/escaleras despejadas', () => {
   const it = map.interiorItems;
-  for (const k of ['beds', 'tables', 'chairs', 'cabinets', 'counters', 'benches', 'rugs', 'paintings', 'baskets', 'lamps']) {
+  for (const k of [
+    'beds', 'tables', 'chairs', 'cabinets', 'benches', 'rugs', 'paintings', 'baskets', 'lamps',
+    'schoolDesks', 'schoolChalkboards', 'restaurantTables', 'cafeBars', 'shopShelves', 'colonialSofas'
+  ]) {
     assert.ok(Array.isArray(it[k]) && it[k].length > 0, `interiorItems.${k} debe tener elementos`);
+  }
+  const kinds = new Set(map.buildings.map((b) => b.kind));
+  for (const req of ['school', 'restaurant', 'cafe', 'shop', 'hotel', 'church', 'finca', 'house']) {
+    assert.ok(kinds.has(req), `falta edificio identificado con kind='${req}'`);
   }
 
   const furnitureCols = map.colliders.allColliders.filter((c) => c.tag === 'furniture' && c.type === 'box');

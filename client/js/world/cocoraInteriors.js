@@ -11,6 +11,43 @@ import { mergeOrganicParts, perturbGeometry } from './materials.js';
 
 let _interiorPlasterMat = null;
 const _accentZocaloCache = new Map();
+const _signMatCache = new Map();
+
+/** Crea (y cachea) un letrero colonial de madera pintada para identificar Escuela, Restaurante, Café, Tienda, Hotel, etc. */
+function getFacadeSignMaterial(label, zocaloColor) {
+  const key = `${label}|${zocaloColor}`;
+  let mat = _signMatCache.get(key);
+  if (mat) return mat;
+  let tex = null;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#3b2314';
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = zocaloColor || '#d97706';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, 496, 112);
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 46px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 256, 66);
+    }
+    tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    color: tex ? '#ffffff' : '#4a2c18',
+    roughness: 0.72,
+    metalness: 0.04
+  });
+  _signMatCache.set(key, mat);
+  return mat;
+}
 
 /** Material compartido de pared interior blanca encalada (mate con ligero tono cálido de bahareque). */
 function getInteriorPlasterMaterial() {
@@ -224,6 +261,21 @@ export function buildHouseInteriorArchitecture(b, g, CM, sharedMaterials) {
     // Retablo de madera y dorado en el muro testero Norte
     addStaticBox(3.4, 2.85, 0.14, b.x, b.floorY + 1.85, b.z - inHalfD + 0.12, CM.woodBeam);
     addStaticBox(1.8, 1.95, 0.18, b.x, b.floorY + 1.95, b.z - inHalfD + 0.16, trimAccentMat);
+  }
+
+  // Letrero colonial exterior sobre la puerta principal para identificar Escuela, Restaurante, Café, Tienda, Hotel, etc.
+  if (b.label) {
+    const signMat = getFacadeSignMaterial(b.label, b.zocaloColor);
+    if (sharedMaterials) sharedMaterials.add(signMat);
+    const faceNorth = b.doorSide === 'north';
+    const signZ = faceNorth ? b.z - b.d * 0.5 - 0.18 : b.z + b.d * 0.5 + 0.18;
+    const signBoard = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.58, 0.07), signMat);
+    signBoard.position.set(b.x, b.floorY + 2.84, signZ);
+    if (faceNorth) signBoard.rotation.y = Math.PI;
+    signBoard.castShadow = false;
+    signBoard.receiveShadow = true;
+    signBoard.userData.keepSeparate = true;
+    g.add(signBoard);
   }
 }
 

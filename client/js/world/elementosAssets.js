@@ -21,7 +21,14 @@ export const ELEMENTOS_INSTANCED_SPECS = Object.freeze({
   stoneSteps: Object.freeze({ url: 'paths/stone_steps.glb', size: 3.8, tint: 1.12, kind: 'rock' }),
   streetlightsMountain: Object.freeze({ url: 'props/streetlight_mountain.glb', size: 4.4, tint: 1.05, kind: 'toon' }),
   streetlightsTwin: Object.freeze({ url: 'props/streetlight_twin.glb', size: 4.8, tint: 1.1, kind: 'toon' }),
-  streetlightsLantern: Object.freeze({ url: 'props/streetlight_lantern.glb', size: 4.2, tint: 1.1, kind: 'toon' })
+  streetlightsLantern: Object.freeze({ url: 'props/streetlight_lantern.glb', size: 4.2, tint: 1.1, kind: 'toon' }),
+  // Mobiliario temático generado con Meshy CLI (Escuela, Restaurante/Café, Tienda y Casa/Hotel)
+  schoolDesks: Object.freeze({ url: 'furniture/school_desk.glb', size: 1.25, tint: 1.12, kind: 'toon' }),
+  schoolChalkboards: Object.freeze({ url: 'furniture/school_chalkboard.glb', size: 1.85, tint: 1.1, kind: 'toon' }),
+  restaurantTables: Object.freeze({ url: 'furniture/restaurant_table.glb', size: 1.52, tint: 1.12, kind: 'toon' }),
+  cafeBars: Object.freeze({ url: 'furniture/cafe_bar.glb', size: 2.15, tint: 1.12, kind: 'toon' }),
+  shopShelves: Object.freeze({ url: 'furniture/shop_shelf.glb', size: 1.85, tint: 1.12, kind: 'toon' }),
+  colonialSofas: Object.freeze({ url: 'furniture/colonial_sofa.glb', size: 1.9, tint: 1.12, kind: 'toon' })
 });
 
 const _loadedElementos = new Map();
@@ -202,6 +209,41 @@ export function createElementosFallbackPrototypes() {
     stoneSteps: mergeOrganicParts(stoneStepsParts),
     streetlightsMountain: mergeOrganicParts(mountainLampParts),
     streetlightsTwin: mergeOrganicParts(twinLampParts),
-    streetlightsLantern: mergeOrganicParts(lanternLampParts)
+    streetlightsLantern: mergeOrganicParts(lanternLampParts),
+    schoolDesks: mergeOrganicParts([
+      { geo: new THREE.BoxGeometry(1.18, 0.06, 0.52), x: 0, y: 0.74, z: -0.14, color: '#9c6639' },
+      { geo: new THREE.BoxGeometry(1.18, 0.06, 0.34), x: 0, y: 0.44, z: 0.24, color: '#784b26' },
+      { geo: new THREE.BoxGeometry(0.06, 0.74, 0.78), x: -0.52, y: 0.37, z: 0.04, color: '#27272a' },
+      { geo: new THREE.BoxGeometry(0.06, 0.74, 0.78), x: 0.52, y: 0.37, z: 0.04, color: '#27272a' }
+    ]),
+    schoolChalkboards: mergeOrganicParts([
+      { geo: new THREE.BoxGeometry(1.76, 1.08, 0.08), x: 0, y: 1.28, z: 0, color: '#14532d' },
+      { geo: new THREE.BoxGeometry(1.84, 0.08, 0.12), x: 0, y: 0.74, z: 0.02, color: '#784b26' },
+      { geo: new THREE.BoxGeometry(0.08, 1.82, 0.10), x: -0.84, y: 0.91, z: 0, color: '#5c381b' },
+      { geo: new THREE.BoxGeometry(0.08, 1.82, 0.10), x: 0.84, y: 0.91, z: 0, color: '#5c381b' }
+    ]),
+    restaurantTables: mergeOrganicParts([
+      { geo: new THREE.BoxGeometry(1.48, 0.08, 0.96), x: 0, y: 0.76, z: 0, color: '#8a562d' },
+      { geo: new THREE.BoxGeometry(1.12, 0.02, 0.42), x: 0, y: 0.81, z: 0, color: '#dc2626' },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: -0.60, y: 0.37, z: -0.36, color: '#4d301b' },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: 0.60, y: 0.37, z: -0.36, color: '#4d301b' },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: -0.60, y: 0.37, z: 0.36, color: '#4d301b' },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: 0.60, y: 0.37, z: 0.36, color: '#4d301b' }
+    ]),
+    cafeBars: mergeOrganicParts([
+      { geo: new THREE.BoxGeometry(2.08, 0.98, 0.74), x: 0, y: 0.49, z: 0, color: '#166534' },
+      { geo: new THREE.BoxGeometry(2.14, 0.08, 0.82), x: 0, y: 1.02, z: 0, color: '#5c381b' },
+      { geo: new THREE.BoxGeometry(0.46, 0.34, 0.34), x: -0.52, y: 1.23, z: 0, color: '#b45309' }
+    ]),
+    shopShelves: mergeOrganicParts([
+      { geo: new THREE.BoxGeometry(1.48, 1.82, 0.52), x: 0, y: 0.91, z: 0, color: '#784b26' },
+      { geo: new THREE.BoxGeometry(1.36, 0.18, 0.42), x: 0, y: 0.56, z: 0.04, color: '#c89f6c' },
+      { geo: new THREE.BoxGeometry(1.36, 0.18, 0.42), x: 0, y: 1.18, z: 0.04, color: '#dc2626' }
+    ]),
+    colonialSofas: mergeOrganicParts([
+      { geo: new THREE.BoxGeometry(1.86, 0.34, 0.82), x: 0, y: 0.24, z: 0, color: '#5c381b' },
+      { geo: new THREE.BoxGeometry(1.66, 0.18, 0.68), x: 0, y: 0.48, z: 0.04, color: '#fef3c7' },
+      { geo: new THREE.BoxGeometry(1.74, 0.44, 0.18), x: 0, y: 0.68, z: -0.32, color: '#b91c1c' }
+    ])
   };
 }

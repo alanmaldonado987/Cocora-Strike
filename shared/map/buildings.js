@@ -272,6 +272,7 @@ export function* buildStructuresSteps(ctx) {
       hasBalcony = true,
       hasTower = false,
       kind = 'house',
+      label = '',
       lootHint = null
     } = cfg;
 
@@ -615,7 +616,76 @@ export function* buildStructuresSteps(ctx) {
         return true;
       };
 
-      if (kind === 'church') {
+      if (kind === 'school') {
+        // Escuela Rural: tablero verde al frente + filas de pupitres con pasillo central amplio + aula/biblioteca P2
+        if (f === 0) {
+          registerPiece(interiorItems.schoolChalkboards, x - 1.2, z - d * 0.5 + 0.82, 0.92, 0.34, 1.85, 0, false);
+          for (const rowZ of [z - 1.25, z + 1.05]) {
+            registerPiece(interiorItems.schoolDesks, x - 2.45, rowZ, 0.62, 0.44, 0.78, 0, true, 0.24);
+            registerPiece(interiorItems.schoolDesks, x + 0.15, rowZ, 0.62, 0.44, 0.78, 0, true, 0.24);
+          }
+          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z + d * 0.24, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
+          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.76, z: z - d * 0.2, rotY: Math.PI * 0.5, scale: 1.0 });
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
+          addLootSpawn(x - 2.45, yBase + 0.79, z - 1.25, lootHint || 'smg', true);
+          addLootSpawn(x + 0.15, yBase + 0.03, z + 1.8, 'medkit', true);
+        } else {
+          interiorItems.rugs.push({ x: x - 1.2, y: yBase, z, rotY: 0, scale: 1.0 });
+          registerPiece(interiorItems.schoolChalkboards, x - 1.2, z - d * 0.5 + 0.82, 0.92, 0.34, 1.85, 0, false);
+          registerPiece(interiorItems.schoolDesks, x - 2.35, z - 0.6, 0.62, 0.44, 0.78, 0, true);
+          registerPiece(interiorItems.schoolDesks, x - 2.35, z + 1.4, 0.62, 0.44, 0.78, 0, true);
+          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z + 0.4, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
+          addLootSpawn(x - 1.0, yBase + 0.03, z + 0.9, lootHint || 'rifle', true);
+          addLootSpawn(x - 2.35, yBase + 0.79, z - 0.6, 'ammo', true);
+        }
+      } else if (kind === 'restaurant' || kind === 'cafe') {
+        // Restaurante / Fonda Paisa / Café del Cocora: barra cafetera + mesas con vajilla + sofá colonial en salón
+        if (f === 0) {
+          interiorItems.rugs.push({ x: x - 1.4, y: yBase, z: z - 0.4, rotY: 0, scale: 1.05 });
+          registerPiece(interiorItems.cafeBars, x - w * 0.5 + 0.85, z + d * 0.22, 0.44, 1.08, 1.08, Math.PI * 0.5, true);
+          const rt1 = registerPiece(interiorItems.restaurantTables, x - 1.95, z - 1.45, 0.76, 0.50, 0.82, 0, true);
+          if (rt1) {
+            registerPiece(interiorItems.chairs, x - 2.95, z - 1.45, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.06);
+            registerPiece(interiorItems.chairs, x - 0.95, z - 1.45, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.06);
+          }
+          if (kind === 'cafe') {
+            registerPiece(interiorItems.colonialSofas, x + 0.45, z - d * 0.5 + 1.05, 0.95, 0.46, 0.82, 0, true);
+          } else {
+            registerPiece(interiorItems.restaurantTables, x + 0.35, z - 1.45, 0.76, 0.50, 0.82, 0, true);
+          }
+          registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z - d * 0.5 + 0.92, 0.36, 0.32, 0.52, 0.3, true);
+          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.74, z: z - d * 0.22, rotY: Math.PI * 0.5, scale: 1.0 });
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
+          addLootSpawn(x - 1.95, rt1 ? yBase + 0.83 : yBase + 0.03, z - 1.45, lootHint || 'shotgun', true);
+          addLootSpawn(x + 0.6, yBase + 0.03, z + 0.9, 'medkit', true);
+        } else {
+          interiorItems.rugs.push({ x: x - 1.0, y: yBase, z: z - 0.2, rotY: 0, scale: 1.0 });
+          registerPiece(interiorItems.restaurantTables, x - 1.85, z - 0.85, 0.76, 0.50, 0.82, 0, true);
+          registerPiece(interiorItems.colonialSofas, x - w * 0.5 + 0.95, z + 1.35, 0.46, 0.95, 0.82, Math.PI * 0.5, true);
+          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.70, z: z - 1.2, rotY: Math.PI * 0.5, scale: 1.0 });
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
+          addLootSpawn(x - 1.0, yBase + 0.03, z + 0.9, lootHint || 'rifle', true);
+          addLootSpawn(x - 1.85, yBase + 0.83, z - 0.85, 'ammo', true);
+        }
+      } else if (kind === 'shop') {
+        // Tienda / Abarrotes Salento: estanterías con sacos/frascos + mostrador + canastos
+        if (f === 0) {
+          registerPiece(interiorItems.cafeBars, x - 1.85, z - 1.2, 1.08, 0.44, 1.08, 0, true);
+          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z + d * 0.20, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
+          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z - d * 0.20, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
+          registerPiece(interiorItems.baskets, x + 1.2, z - d * 0.5 + 0.95, 0.36, 0.32, 0.52, 0.5, true);
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
+          addLootSpawn(x - 1.85, yBase + 1.09, z - 1.2, lootHint || 'shotgun', true);
+          addLootSpawn(x + 0.9, yBase + 0.03, z + 0.9, 'ammo', true);
+        } else {
+          interiorItems.rugs.push({ x: x - 1.0, y: yBase, z: z + 0.2, rotY: 0, scale: 0.95 });
+          registerPiece(interiorItems.beds, x - 1.9, z - d * 0.5 + 1.52, 0.68, 1.01, 0.62, 0, true);
+          registerPiece(interiorItems.colonialSofas, x - w * 0.5 + 0.95, z + 1.4, 0.46, 0.95, 0.82, Math.PI * 0.5, true);
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
+          addLootSpawn(x, yBase + 0.03, z + 0.9, lootHint || 'smg', true);
+        }
+      } else if (kind === 'church') {
         // Iglesia Nuestra Señora del Carmen: nave central despejada + bancas laterales + altar + coro en piso 2
         if (f === 0) {
           interiorItems.rugs.push({ x, y: yBase, z: z - 0.4, rotY: Math.PI * 0.5, scale: 1.25 });
@@ -687,11 +757,16 @@ export function* buildStructuresSteps(ctx) {
           registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z - d * 0.5 + 0.88, 0.36, 0.32, 0.52, 0.5, true);
           interiorItems.paintings.push({ x: x + w * 0.5 - 0.18, y: floorY + 1.74, z: z + 0.2, rotY: -Math.PI * 0.5, scale: 1.0 });
         } else {
-          // En casonas comerciales, fincas y Gran Hotel de 2-3 pisos: mostrador cafetero con molino + canasto de grano
-          const counterX = x - Math.min(2.35, w * 0.22);
-          const counterZ = z + d * 0.5 - 1.55;
-          if (!registerPiece(interiorItems.counters, counterX, counterZ, 1.04, 0.34, 1.02, Math.PI, true)) {
-            registerPiece(interiorItems.counters, x - w * 0.5 + 0.72, z - d * 0.24, 0.34, 1.04, 1.02, Math.PI * 0.5, true);
+          // En casonas comerciales, fincas y Gran Hotel de 2-3 pisos: sofá colonial o mostrador cafetero + canasto
+          if (kind === 'hotel') {
+            registerPiece(interiorItems.cafeBars, x - Math.min(2.35, w * 0.22), z + d * 0.5 - 1.55, 1.08, 0.44, 1.08, Math.PI, true);
+            registerPiece(interiorItems.colonialSofas, x + 0.65, z - d * 0.5 + 1.15, 0.95, 0.46, 0.82, 0, true);
+          } else {
+            const counterX = x - Math.min(2.35, w * 0.22);
+            const counterZ = z + d * 0.5 - 1.55;
+            if (!registerPiece(interiorItems.colonialSofas, counterX, counterZ, 0.95, 0.46, 0.82, Math.PI, true)) {
+              registerPiece(interiorItems.counters, x - w * 0.5 + 0.72, z - d * 0.24, 0.34, 1.04, 1.02, Math.PI * 0.5, true);
+            }
           }
           registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z + d * 0.5 - 0.92, 0.36, 0.32, 0.52, 0.35, true);
         }
@@ -783,6 +858,7 @@ export function* buildStructuresSteps(ctx) {
       hasBalcony,
       hasTower,
       kind,
+      label,
       furniture:
         kind === 'church' || kind === 'mirador'
           ? null
@@ -794,48 +870,48 @@ export function* buildStructuresSteps(ctx) {
   }
 
   yield;
-  // --- PUEBLO CENTRAL AMPLIADO DE SALENTO (13 Edificios incluyendo 2 y 3 niveles) ---
+  // --- PUEBLO CENTRAL AMPLIADO DE SALENTO (13 Edificios 100 % accesibles e identificados por rol) ---
   // Gran Hotel / Alcaldía Colonial de 3 Pisos frente a la plaza
-  addMultilevelBuilding({ x: salento.x, z: salento.z - 25, w: 14.5, d: 11.5, floors: 3, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, lootHint: 'rifle' });
+  addMultilevelBuilding({ x: salento.x, z: salento.z - 25, w: 14.5, d: 11.5, floors: 3, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, kind: 'hotel', label: 'GRAN HOTEL', lootHint: 'rifle' });
   // Iglesia Nuestra Señora del Carmen (2 Niveles + Torre Campanario)
-  addMultilevelBuilding({ x: salento.x + 25, z: salento.z, w: 13.0, d: 15.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#eab308', doorSide: 'south', hasBalcony: true, hasTower: true, kind: 'church', lootHint: 'sniper' });
-  // Casonas Comerciales de 2 Niveles alrededor de la plaza
-  addMultilevelBuilding({ x: salento.x, z: salento.z + 25, w: 13.5, d: 11.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'both', hasBalcony: true, lootHint: 'shotgun' });
-  addMultilevelBuilding({ x: salento.x - 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: true, lootHint: 'smg' });
-  addMultilevelBuilding({ x: salento.x + 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#9333ea', doorSide: 'south', hasBalcony: true, lootHint: 'pistol' });
-  addMultilevelBuilding({ x: salento.x - 19, z: salento.z + 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#f59e0b', doorSide: 'north', hasBalcony: true, lootHint: 'shotgun' });
-  // Casas Coloniales en las calles exteriores de Salento
-  addMultilevelBuilding({ x: salento.x + 19, z: salento.z + 23, w: 10.5, d: 9.5, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false, lootHint: 'smg' });
-  addMultilevelBuilding({ x: salento.x - 25, z: salento.z, w: 11.5, d: 10.5, floors: 2, hasAzotea: true, wallColor: '#f1f5f9', zocaloColor: '#0284c7', doorSide: 'both', hasBalcony: true, lootHint: 'rifle' });
-  addMultilevelBuilding({ x: salento.x - 38, z: salento.z - 18, w: 10.0, d: 9.0, floors: 1, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false });
-  addMultilevelBuilding({ x: salento.x - 38, z: salento.z + 18, w: 10.0, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#ea580c', doorSide: 'north', hasBalcony: false });
-  addMultilevelBuilding({ x: salento.x + 42, z: salento.z - 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'south', hasBalcony: false });
-  addMultilevelBuilding({ x: salento.x + 42, z: salento.z + 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false });
-  addMultilevelBuilding({ x: salento.x, z: salento.z - 46, w: 12.0, d: 10.2, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#059669', doorSide: 'both', hasBalcony: true, lootHint: 'smg' });
+  addMultilevelBuilding({ x: salento.x + 25, z: salento.z, w: 13.0, d: 15.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#eab308', doorSide: 'south', hasBalcony: true, hasTower: true, kind: 'church', label: 'IGLESIA', lootHint: 'sniper' });
+  // Fonda / Restaurante, Escuela Rural, Café del Cocora y Tienda alrededor de la plaza
+  addMultilevelBuilding({ x: salento.x, z: salento.z + 25, w: 13.5, d: 11.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'both', hasBalcony: true, kind: 'restaurant', label: 'RESTAURANTE', lootHint: 'shotgun' });
+  addMultilevelBuilding({ x: salento.x - 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: true, kind: 'school', label: 'ESCUELA RURAL', lootHint: 'smg' });
+  addMultilevelBuilding({ x: salento.x + 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#9333ea', doorSide: 'south', hasBalcony: true, kind: 'cafe', label: 'CAFE COCORA', lootHint: 'pistol' });
+  addMultilevelBuilding({ x: salento.x - 19, z: salento.z + 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#f59e0b', doorSide: 'north', hasBalcony: true, kind: 'shop', label: 'TIENDA', lootHint: 'shotgun' });
+  // Casas Coloniales y locales en las calles exteriores de Salento
+  addMultilevelBuilding({ x: salento.x + 19, z: salento.z + 23, w: 10.5, d: 9.5, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false, kind: 'cafe', label: 'FONDA PAISA', lootHint: 'smg' });
+  addMultilevelBuilding({ x: salento.x - 25, z: salento.z, w: 11.5, d: 10.5, floors: 2, hasAzotea: true, wallColor: '#f1f5f9', zocaloColor: '#0284c7', doorSide: 'both', hasBalcony: true, kind: 'restaurant', label: 'RESTAURANTE', lootHint: 'rifle' });
+  addMultilevelBuilding({ x: salento.x - 38, z: salento.z - 18, w: 10.0, d: 9.0, floors: 1, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false, kind: 'house', label: 'CASA' });
+  addMultilevelBuilding({ x: salento.x - 38, z: salento.z + 18, w: 10.0, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#ea580c', doorSide: 'north', hasBalcony: false, kind: 'shop', label: 'TIENDA' });
+  addMultilevelBuilding({ x: salento.x + 42, z: salento.z - 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'south', hasBalcony: false, kind: 'house', label: 'CASA' });
+  addMultilevelBuilding({ x: salento.x + 42, z: salento.z + 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false, kind: 'house', label: 'CASA' });
+  addMultilevelBuilding({ x: salento.x, z: salento.z - 46, w: 12.0, d: 10.2, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#059669', doorSide: 'both', hasBalcony: true, kind: 'house', label: 'POSADA', lootHint: 'smg' });
 
   yield;
   // --- FINCAS CAFETERAS MULTINIVEL + BENEFICIADEROS ---
-  addMultilevelBuilding({ x: fincaOcaso.x, z: fincaOcaso.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, kind: 'finca', lootHint: 'rifle' });
-  addMultilevelBuilding({ x: fincaOcaso.x + 19, z: fincaOcaso.z - 6, w: 10.0, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#92400e', doorSide: 'south', hasBalcony: false, kind: 'finca', lootHint: 'shotgun' });
+  addMultilevelBuilding({ x: fincaOcaso.x, z: fincaOcaso.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, kind: 'finca', label: 'FINCA OCASO', lootHint: 'rifle' });
+  addMultilevelBuilding({ x: fincaOcaso.x + 19, z: fincaOcaso.z - 6, w: 10.0, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#92400e', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'BENEFICIADERO', lootHint: 'shotgun' });
 
-  addMultilevelBuilding({ x: fincaPalma.x, z: fincaPalma.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'both', hasBalcony: true, kind: 'finca', lootHint: 'shotgun' });
-  addMultilevelBuilding({ x: fincaPalma.x - 19, z: fincaPalma.z + 6, w: 10.2, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'finca', lootHint: 'smg' });
+  addMultilevelBuilding({ x: fincaPalma.x, z: fincaPalma.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'both', hasBalcony: true, kind: 'finca', label: 'FINCA PALMA', lootHint: 'shotgun' });
+  addMultilevelBuilding({ x: fincaPalma.x - 19, z: fincaPalma.z + 6, w: 10.2, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'house', label: 'CASA FINCA', lootHint: 'smg' });
 
   yield;
   // --- BODEGA DEL RÍO (2 Niveles + Azotea transitable con cobertura) ---
-  addMultilevelBuilding({ x: bodegaRio.x, z: bodegaRio.z, w: 14.5, d: 11.5, floors: 2, hasAzotea: true, wallColor: '#e2e8f0', zocaloColor: '#475569', doorSide: 'both', hasBalcony: false, kind: 'warehouse', lootHint: 'shotgun' });
-  addMultilevelBuilding({ x: bodegaRio.x - 18, z: bodegaRio.z - 10, w: 9.8, d: 8.6, floors: 1, wallColor: '#d6b38c', zocaloColor: '#784b26', doorSide: 'south', hasBalcony: false, kind: 'warehouse', lootHint: 'pistol' });
+  addMultilevelBuilding({ x: bodegaRio.x, z: bodegaRio.z, w: 14.5, d: 11.5, floors: 2, hasAzotea: true, wallColor: '#e2e8f0', zocaloColor: '#475569', doorSide: 'both', hasBalcony: false, kind: 'warehouse', label: 'BODEGA RIO', lootHint: 'shotgun' });
+  addMultilevelBuilding({ x: bodegaRio.x - 18, z: bodegaRio.z - 10, w: 9.8, d: 8.6, floors: 1, wallColor: '#d6b38c', zocaloColor: '#784b26', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'DESPACHO', lootHint: 'pistol' });
 
   yield;
   // --- PUESTOS DE AVANZADA DE 2 Y 3 NIVELES CON AZOTEA ---
-  addMultilevelBuilding({ x: puestoNorte.x, z: puestoNorte.z, w: 12.2, d: 11.0, floors: 3, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#334155', doorSide: 'south', hasBalcony: true, kind: 'outpost', lootHint: 'sniper' });
-  addMultilevelBuilding({ x: puestoSur.x, z: puestoSur.z, w: 12.5, d: 11.0, floors: 2, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#475569', doorSide: 'north', hasBalcony: true, kind: 'outpost', lootHint: 'rifle' });
+  addMultilevelBuilding({ x: puestoNorte.x, z: puestoNorte.z, w: 12.2, d: 11.0, floors: 3, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#334155', doorSide: 'south', hasBalcony: true, kind: 'outpost', label: 'PUESTO NORTE', lootHint: 'sniper' });
+  addMultilevelBuilding({ x: puestoSur.x, z: puestoSur.z, w: 12.5, d: 11.0, floors: 2, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#475569', doorSide: 'north', hasBalcony: true, kind: 'outpost', label: 'FORTIN SUR', lootHint: 'rifle' });
 
   yield;
   // --- CASERÍO LA QUEBRADA (Este del mapa) ---
-  addMultilevelBuilding({ x: caserioEste.x, z: caserioEste.z, w: 12.2, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#ea580c', doorSide: 'both', hasBalcony: true, lootHint: 'rifle' });
-  addMultilevelBuilding({ x: caserioEste.x - 16, z: caserioEste.z - 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false, lootHint: 'smg' });
-  addMultilevelBuilding({ x: caserioEste.x + 15, z: caserioEste.z + 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, lootHint: 'pistol' });
+  addMultilevelBuilding({ x: caserioEste.x, z: caserioEste.z, w: 12.2, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#ea580c', doorSide: 'both', hasBalcony: true, kind: 'school', label: 'ESCUELA', lootHint: 'rifle' });
+  addMultilevelBuilding({ x: caserioEste.x - 16, z: caserioEste.z - 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'TIENDA', lootHint: 'smg' });
+  addMultilevelBuilding({ x: caserioEste.x + 15, z: caserioEste.z + 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'restaurant', label: 'FONDA', lootHint: 'pistol' });
 
   yield;
   // --- CAMPAMENTO MADERERO + MIRADOR ---

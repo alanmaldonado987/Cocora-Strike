@@ -1,0 +1,244 @@
+// client/js/world/decals.js
+// Marcas que quedan en el mundo: huecos de bala en paredes, suelo y estructuras, y manchas negras de quemado de las
+// explosiones (en el suelo y en las paredes cercanas). Solo visuales (cada cliente las calcula con su propio raycast).
+// - Cada tipo es un InstancedMesh (una sola llamada de dibujo) con un tope de marcas: al llenarse se reemplaza la
+//   más vieja. Se borran al empezar otra partida.
+// - Las marcas no se ponen sobre puertas (se abren o se rompen y la marca quedaría flotando).
+
+import * as THREE from 'three';
+import { raycastVoxels } from '/shared/mapData.js';
+
+const BULLET_CAPACITY = 500;
+const SCORCH_CAPACITY = 90;
+const SURFACE_OFFSET = 0.012; // separación de la superficie para que no parpadee contra ella
+const MAX_DECAL_DISTANCE = 140; // disparos más lejanos que esto del jugador no dejan marca (no se verían)
+
+const _q = new THREE.Quaternion();
+const _qRoll = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _z = new THREE.Vector3(0, 0, 1);
+
+function canvasTexture(size, draw) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Hueco de bala: centro oscuro, borde de material astillado y polvo alrededor. */
+function bulletHoleTexture() {
+  return canvasTexture(64, (g, S) => {
+    const c = S / 2;
+    let grad = g.createRadialGradient(c, c, 0, c, c, c);
+    grad.addColorStop(0, 'rgba(40,36,32,0.55)');
+    grad.addColorStop(0.45, 'rgba(70,64,58,0.28)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, S, S);
+    // grietas cortas
+    g.strokeStyle = 'rgba(25,22,20,0.55)';
+    g.lineWidth = 1.2;
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + Math.random() * 0.5;
+      const r0 = S * 0.1;
+      const r1 = S * (0.2 + Math.random() * 0.16);
+      g.beginPath();
+      g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+      g.lineTo(c + Math.cos(a + 0.2) * r1, c + Math.sin(a + 0.2) * r1);
+      g.stroke();
+    }
+    grad = g.createRadialGradient(c, c, 0, c, c, S * 0.13);
+    grad.addColorStop(0, 'rgba(5,5,5,1)');
+    grad.addColorStop(0.75, 'rgba(18,16,14,0.95)');
+    grad.addColorStop(1, 'rgba(18,16,14,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(c, c, S * 0.13, 0, Math.PI * 2);
+    g.fill();
+  });
+}
+
+/** Quemado de explosión: hollín negro irregular que se difumina hacia afuera. */
+function scorchTexture() {
+  return canvasTexture(256, (g, S) => {
+    const c = S / 2;
+    const grad = g.createRadialGradient(c, c, 0, c, c, c);
+    grad.addColorStop(0, 'rgba(8,7,6,0.95)');
+    grad.addColorStop(0.35, 'rgba(14,12,10,0.85)');
+    grad.addColorStop(0.7, 'rgba(22,19,16,0.45)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, S, S);
+    // manchas y salpicaduras irregulares
+    for (let i = 0; i < 60; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.pow(Math.random(), 0.6) * c * 0.95;
+      const r = 4 + Math.random() * 16 * (1 - d / c);
+      g.fillStyle = `rgba(10,9,8,${0.25 + Math.random() * 0.4})`;
+      g.beginPath();
+      g.arc(c + Math.cos(a) * d, c + Math.sin(a) * d, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+}
+
+function decalMaterial(map, opacity) {
+  return new THREE.MeshLambertMaterial({
+    map,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4
+  });
+}
+
+/** Lote de marcas de un tipo: InstancedMesh con anillo (la marca nueva reemplaza a la más vieja). */
+function createDecalBatch(scene, material, capacity) {
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const mesh = new THREE.InstancedMesh(geo, material, capacity);
+  mesh.count = 0;
+  mesh.frustumCulled = false; // las marcas están repartidas por todo el mapa
+  mesh.renderOrder = 1;
+  mesh.name = 'decals';
+  scene.add(mesh);
+  let next = 0;
+  return {
+    mesh,
+    add(point, normal, size, roll = Math.random() * Math.PI * 2) {
+      _n.set(normal.x, normal.y, normal.z).normalize();
+      _q.setFromUnitVectors(_z, _n);
+      _qRoll.setFromAxisAngle(_z, roll);
+      _q.multiply(_qRoll);
+      _p.set(point.x + _n.x * SURFACE_OFFSET, point.y + _n.y * SURFACE_OFFSET, point.z + _n.z * SURFACE_OFFSET);
+      _s.set(size, size, size);
+      _m.compose(_p, _q, _s);
+      mesh.setMatrixAt(next, _m);
+      next = (next + 1) % capacity;
+      mesh.count = Math.min(capacity, mesh.count + 1);
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+    clear() {
+      mesh.count = 0;
+      next = 0;
+    }
+  };
+}
+
+/**
+ * Raycast con la normal de la superficie. Con el mundo Rapier del mapa es exacto; sin él, la normal sale de la cara
+ * de la caja tocada o de la pendiente del terreno. Devuelve null si no toca nada o si toca una puerta.
+ */
+function raycastSurface(map, origin, dir, maxDist) {
+  const hit = raycastVoxels(map, origin, dir, maxDist);
+  if (!hit.hit || hit.dist >= maxDist) return null;
+  const col = hit.collider;
+  if (col && (col.tag === 'door' || col.meta?.doorId)) return null;
+  const point = { x: origin.x + dir.x * hit.dist, y: origin.y + dir.y * hit.dist, z: origin.z + dir.z * hit.dist };
+  const physics = map.physics;
+  if (physics?.raycastNormal) {
+    const h = physics.raycastNormal(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist);
+    if (h) return { point, normal: { x: h.nx, y: h.ny, z: h.nz }, dist: hit.dist };
+  }
+  if (col && col.type === 'box') {
+    // Cara de la caja más cercana al punto de impacto
+    const faces = [
+      [Math.abs(point.x - col.minX), -1, 0, 0],
+      [Math.abs(point.x - col.maxX), 1, 0, 0],
+      [Math.abs(point.y - col.minY), 0, -1, 0],
+      [Math.abs(point.y - col.maxY), 0, 1, 0],
+      [Math.abs(point.z - col.minZ), 0, 0, -1],
+      [Math.abs(point.z - col.maxZ), 0, 0, 1]
+    ];
+    faces.sort((a, b) => a[0] - b[0]);
+    return { point, normal: { x: faces[0][1], y: faces[0][2], z: faces[0][3] }, dist: hit.dist };
+  }
+  if (!col && map.getTerrainNormalAt) {
+    const n = map.getTerrainNormalAt(point.x, point.z);
+    return { point, normal: { x: n.x, y: n.y, z: n.z }, dist: hit.dist };
+  }
+  // Cilindro (árbol, poste): normal horizontal desde su eje
+  if (col && col.type === 'cylinder' && Number.isFinite(col.x)) {
+    const nx = point.x - col.x;
+    const nz = point.z - col.z;
+    const l = Math.hypot(nx, nz) || 1;
+    return { point, normal: { x: nx / l, y: 0, z: nz / l }, dist: hit.dist };
+  }
+  return { point, normal: { x: -dir.x, y: -dir.y, z: -dir.z }, dist: hit.dist };
+}
+
+/**
+ * @param {THREE.Scene} scene
+ * @param {() => any} getMap mapa vigente (sus colisionadores / mundo Rapier)
+ * @param {() => {x:number,y:number,z:number}} getViewer posición del jugador (para no gastar en marcas lejanas)
+ */
+export function createDecals(scene, getMap, getViewer) {
+  const bullets = createDecalBatch(scene, decalMaterial(bulletHoleTexture(), 0.95), BULLET_CAPACITY);
+  const scorches = createDecalBatch(scene, decalMaterial(scorchTexture(), 0.92), SCORCH_CAPACITY);
+  const _dir = { x: 0, y: 0, z: 0 };
+
+  function nearViewer(p) {
+    const v = getViewer();
+    return !v || Math.hypot(p.x - v.x, p.y - v.y, p.z - v.z) < MAX_DECAL_DISTANCE;
+  }
+
+  /** Marca de un disparo de `origin` a `end` si el rayo termina contra una superficie (no contra un jugador). */
+  function addBulletHole(origin, end) {
+    const map = getMap();
+    if (!map || !origin || !end || !nearViewer(end)) return;
+    const dx = end.x - origin.x;
+    const dy = end.y - origin.y;
+    const dz = end.z - origin.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.5) return;
+    _dir.x = dx / len;
+    _dir.y = dy / len;
+    _dir.z = dz / len;
+    const s = raycastSurface(map, origin, _dir, len + 0.4);
+    // Si la superficie está bastante antes del final, la bala terminó en otra cosa (un jugador, un animal)
+    if (!s || s.dist < len - 0.6) return;
+    bullets.add(s.point, s.normal, 0.11 + Math.random() * 0.05);
+  }
+
+  /** Quemado de una explosión: en el suelo bajo ella y en las paredes que tenga cerca. */
+  function addScorch(x, y, z, radius) {
+    const map = getMap();
+    const center = { x, y: y + 0.4, z };
+    if (!map || !nearViewer(center)) return;
+    const size = Math.max(1.6, radius * 0.75);
+    _dir.x = 0;
+    _dir.y = -1;
+    _dir.z = 0;
+    const ground = raycastSurface(map, center, _dir, 3);
+    if (ground) scorches.add(ground.point, ground.normal, size);
+    // Paredes a menos de ~media onda: rayos horizontales en 8 direcciones
+    const reach = Math.max(2.2, radius * 0.6);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      _dir.x = Math.cos(a);
+      _dir.y = 0;
+      _dir.z = Math.sin(a);
+      const wall = raycastSurface(map, center, _dir, reach);
+      if (!wall || Math.abs(wall.normal.y) > 0.6) continue;
+      // Más grande y oscura cuanto más cerca de la pared estalló
+      const k = 1 - wall.dist / reach;
+      scorches.add(wall.point, wall.normal, size * (0.55 + 0.6 * k));
+    }
+  }
+
+  return {
+    addBulletHole,
+    addScorch,
+    clear() {
+      bullets.clear();
+      scorches.clear();
+    }
+  };
+}

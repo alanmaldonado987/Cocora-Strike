@@ -346,6 +346,7 @@ export const lobbyMethods = {
       p.throwables = {};
       p.stunnedUntil = 0;
       p.fireDamageAccum = 0;
+      p.burningUntil = 0;
       if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
       p.reserveAmmo = 24;
       p.medkits = 0;

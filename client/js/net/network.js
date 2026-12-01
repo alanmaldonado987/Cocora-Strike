@@ -173,6 +173,10 @@ export class NetworkManager {
       this.callbacks.onAreaEffect?.(data);
     });
 
+    s.on(S2C.PLAYER_BURNING, (data) => {
+      this.callbacks.onPlayerBurning?.(data);
+    });
+
     s.on(S2C.STUNNED, (data) => {
       this.callbacks.onStunned?.(data);
     });

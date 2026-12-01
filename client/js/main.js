@@ -53,6 +53,7 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
+import { createDecals } from './world/decals.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -195,8 +196,11 @@ minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({ ui, getSelfId: () => net.selfId });
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
+// Huecos de bala y quemados de explosiones que quedan en paredes y suelo
+const decals = createDecals(scene, () => currentMap, () => localPlayer);
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   addLightAnchor: world.addLightAnchor.bind(world),
+  onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   }
@@ -300,6 +304,7 @@ const net = new NetworkManager(scene, {
     localPlayer.throwables = {};
     lastServerSkins = null;
     explosivesFx.reset();
+    decals.clear();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
     localPlayer.grenadeCookStart = null;
@@ -451,6 +456,11 @@ const net = new NetworkManager(scene, {
 
   onShotFired(data) {
     world.spawnShotFX(data.origin, data.endPoint, data.hitPlayer, data.extraEnds);
+    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan
+    if (data.weapon !== 'fists' && data.endPoint && !data.hitPlayer) decals.addBulletHole(data.origin, data.endPoint);
+    if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {
+      for (const end of data.extraEnds) decals.addBulletHole(data.origin, end);
+    }
 
     const dist = Math.hypot(
       data.origin.x - localPlayer.x,
@@ -551,6 +561,22 @@ const net = new NetworkManager(scene, {
     explosivesFx.addArea(data);
   },
 
+  onPlayerBurning(data) {
+    if (data.playerId === net.selfId) {
+      // Llamas sobre uno mismo (se ven en tercera persona) y aviso en pantalla
+      explosivesFx.setBurning(data.playerId, data.ms, () => (localPlayer.alive ? localPlayer : null));
+      hud.flashDamage('rgba(249, 115, 22, 0.55)');
+      if (!localPlayer.burningToastAt || performance.now() - localPlayer.burningToastAt > 4000) {
+        localPlayer.burningToastAt = performance.now();
+        hud.showToast('🔥 ¡Te estás quemando! Sal del fuego o lánzate al agua');
+      }
+      return;
+    }
+    const entry = net.remotePlayers.get(data.playerId);
+    if (!entry) return;
+    explosivesFx.setBurning(data.playerId, data.ms, () => (entry.alive && entry.avatar.root.visible ? entry.avatar.root.position : null));
+  },
+
   onStunned(data) {
     hud.flashStun?.(data.ms) ?? hud.flashDamage('rgba(255, 255, 255, 0.95)');
     audio.playStunRing?.(data.ms);
@@ -606,6 +632,7 @@ const net = new NetworkManager(scene, {
 
   onReturnedToLobby() {
     explosivesFx.reset();
+    decals.clear();
     // Fuera de partida vuelven las apariencias elegidas en la armería
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
@@ -918,6 +945,8 @@ if (window.__cocoro) {
   window.__cocoro.upscaler = upscaler;
   window.__cocoro.net = net;
   window.__cocoro.lobbyShowcase = lobbyShowcase;
+  window.__cocoro.decals = decals;
+  window.__cocoro.explosivesFx = explosivesFx;
 }
 
 frameLoop.start();

@@ -58,6 +58,7 @@ export const S2C = Object.freeze({
   EXPLOSION: 'explosion',
   AREA_EFFECT: 'area_effect',
   STUNNED: 'stunned',
+  PLAYER_BURNING: 'player_burning',
   RETURNED_TO_LOBBY: 'returned_to_lobby'
 });
 

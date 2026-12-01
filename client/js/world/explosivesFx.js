@@ -65,7 +65,7 @@ function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null } = {}) {
+export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null } = {}) {
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
@@ -279,13 +279,16 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       }
       shards.visible = e.age < e.life * 0.95;
     });
-    // Mancha quemada en el suelo
-    const scorch = new THREE.Mesh(scorchGeo, baseMats.scorch.clone());
-    scorch.position.set(x, gy + 0.01, z);
-    scorch.scale.setScalar(r * 0.35);
-    addEffect(scorch, 25, (e) => {
-      scorch.material.opacity = 0.55 * Math.min(1, (e.life - e.age) / 5);
-    });
+    // Quemado que queda en el suelo y en las paredes cercanas (world/decals.js); sin él, una mancha temporal
+    if (onScorch) onScorch(x, y, z, r);
+    else {
+      const scorch = new THREE.Mesh(scorchGeo, baseMats.scorch.clone());
+      scorch.position.set(x, gy + 0.01, z);
+      scorch.scale.setScalar(r * 0.35);
+      addEffect(scorch, 25, (e) => {
+        scorch.material.opacity = 0.55 * Math.min(1, (e.life - e.age) / 5);
+      });
+    }
   }
 
   function flashLight(x, y, z, color, intensity, dur) {
@@ -349,6 +352,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       scorch.position.set(data.x, gy + 0.03, data.z);
       scorch.scale.setScalar(r);
       group.add(scorch);
+      // El suelo queda chamuscado después de apagarse
+      onScorch?.(data.x, gy, data.z, r * 1.2);
       fireLight.position.set(data.x, gy + 1, data.z);
       let smokeAccum = 0;
       const e = addEffect(group, life, (ef, dt) => {
@@ -373,8 +378,47 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   }
 
   // ---------------------------------------------------------------- bucle
+  // ---------------------------------------------------------------- jugadores en llamas
+  /** key -> { until, getPos, accum } */
+  const burning = new Map();
+  /**
+   * Llamas sobre un jugador que arde (el servidor avisa con PLAYER_BURNING).
+   * @param {string} key id del jugador
+   * @param {number} ms cuánto más arde
+   * @param {() => ({x:number,y:number,z:number}|null)} getPos posición actual de sus pies (null si ya no se ve)
+   */
+  function setBurning(key, ms, getPos) {
+    const b = burning.get(key);
+    const until = performance.now() + ms;
+    if (b) {
+      b.until = Math.max(b.until, until);
+      b.getPos = getPos;
+    } else burning.set(key, { until, getPos, accum: 0 });
+  }
+
+  function updateBurning(dt) {
+    const now = performance.now();
+    for (const [key, b] of burning) {
+      const pos = now < b.until ? b.getPos() : null;
+      if (!pos) {
+        burning.delete(key);
+        continue;
+      }
+      b.accum += dt;
+      if (b.accum < 0.06) continue;
+      b.accum = 0;
+      // Lenguas de fuego que suben por el cuerpo y algo de humo oscuro
+      const ox = (Math.random() - 0.5) * 0.5;
+      const oz = (Math.random() - 0.5) * 0.5;
+      const h = 0.3 + Math.random() * 1.3;
+      spawnPuff(pos.x + ox, pos.y + h, pos.z + oz, 0.12, 0.32, Math.random() < 0.35 ? baseMats.flameCore : baseMats.flame, 0.9, 0.35, 2.2);
+      if (Math.random() < 0.25) spawnPuff(pos.x + ox, pos.y + 1.7, pos.z + oz, 0.15, 0.55, baseMats.darkSmoke, 0.4, 1.1, 1.6);
+    }
+  }
+
   function update(dt, renderTime) {
     updateProjectiles(dt, renderTime);
+    updateBurning(dt);
     if (blastLightTimer > 0) {
       blastLightTimer -= dt;
       blastLight.intensity = Math.max(0, blastPeak * (blastLightTimer / (blastDur || 0.3)));
@@ -397,6 +441,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   }
 
   function reset() {
+    burning.clear();
     for (const [id, p] of projectiles) removeProjectile(id, p);
     for (const e of effects) disposeEffect(e);
     effects.length = 0;
@@ -419,5 +464,5 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     return best;
   }
 
-  return { syncProjectiles, explode, addArea, update, reset, fireProximity };
+  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning };
 }

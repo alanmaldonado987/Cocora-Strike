@@ -21,6 +21,11 @@ import {
 } from './common.js';
 import { perturbGeometry, mergeOrganicParts, createTexturedWindFoliageMaterial, createTexturedStaticMaterial } from './materials.js';
 import { buildUnityNaturePrototypes, relativeTint } from './unityNature.js';
+import {
+  buildElementosInstancedPrototypes,
+  createElementosFallbackPrototypes
+} from './elementosAssets.js';
+import { createCocoraFurniturePrototypes } from './cocoraInteriors.js';
 import { InstanceCuller } from './instanceCulling.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 
@@ -163,52 +168,9 @@ export function createAllInstancedPrototypes() {
     { geo: perturbGeometry(new THREE.IcosahedronGeometry(0.20, 0), 0.15, 17), x: 0.8, y: 0.50, z: -0.06, sx: 1.6, sy: 0.5, color: '#2b8a3e' }
   ];
 
-  // 14. Mobiliario Interior Paisa en InstancedMesh (Camas, Mesas, Sillas, Alacenas y Cuadros)
-  const bedParts = [
-    { geo: new THREE.BoxGeometry(1.30, 0.26, 1.98), x: 0, y: 0.26, z: 0, color: '#6b4226' },
-    { geo: new THREE.BoxGeometry(1.32, 0.88, 0.10), x: 0, y: 0.48, z: -0.96, color: '#54331d' },
-    { geo: new THREE.BoxGeometry(1.22, 0.20, 1.84), x: 0, y: 0.46, z: 0.02, color: '#f8fafc' },
-    { geo: new THREE.BoxGeometry(1.24, 0.14, 1.22), x: 0, y: 0.52, z: 0.32, color: '#dc2626' }, // Cobija roja paisa
-    { geo: new THREE.BoxGeometry(0.84, 0.12, 0.38), x: 0, y: 0.60, z: -0.64, color: '#fef3c7' }
-  ];
-
-  const tableParts = [
-    { geo: new THREE.BoxGeometry(1.44, 0.09, 0.92), x: 0, y: 0.76, z: 0, color: '#8f5b34' },
-    { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: -0.60, y: 0.37, z: -0.36, color: '#54351e' },
-    { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: 0.60, y: 0.37, z: -0.36, color: '#54351e' },
-    { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: -0.60, y: 0.37, z: 0.36, color: '#54351e' },
-    { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.74, 6), x: 0.60, y: 0.37, z: 0.36, color: '#54351e' }
-  ];
-
-  const chairParts = [
-    { geo: new THREE.BoxGeometry(0.46, 0.06, 0.46), x: 0, y: 0.45, z: 0, color: '#9c6639' },
-    { geo: new THREE.BoxGeometry(0.46, 0.48, 0.06), x: 0, y: 0.71, z: -0.20, color: '#784b26' },
-    { geo: new THREE.BoxGeometry(0.05, 0.44, 0.05), x: -0.19, y: 0.22, z: -0.19, color: '#54351e' },
-    { geo: new THREE.BoxGeometry(0.05, 0.44, 0.05), x: 0.19, y: 0.22, z: -0.19, color: '#54351e' },
-    { geo: new THREE.BoxGeometry(0.05, 0.44, 0.05), x: -0.19, y: 0.22, z: 0.19, color: '#54351e' },
-    { geo: new THREE.BoxGeometry(0.05, 0.44, 0.05), x: 0.19, y: 0.22, z: 0.19, color: '#54351e' }
-  ];
-
-  const cabinetParts = [
-    { geo: new THREE.BoxGeometry(1.42, 1.82, 0.62), x: 0, y: 0.91, z: 0, color: '#784b26' },
-    { geo: new THREE.BoxGeometry(1.50, 0.10, 0.68), x: 0, y: 1.84, z: 0, color: '#54331d' },
-    { geo: new THREE.BoxGeometry(0.62, 1.54, 0.05), x: -0.34, y: 0.92, z: 0.32, color: '#9c6639' },
-    { geo: new THREE.BoxGeometry(0.62, 1.54, 0.05), x: 0.34, y: 0.92, z: 0.32, color: '#9c6639' }
-  ];
-
-  const paintingParts = [
-    { geo: new THREE.BoxGeometry(1.12, 0.78, 0.06), x: 0, y: 0, z: 0, color: '#452815' },
-    { geo: new THREE.BoxGeometry(0.98, 0.64, 0.07), x: 0, y: 0, z: 0.01, color: '#38bdf8' },
-    { geo: new THREE.BoxGeometry(0.98, 0.26, 0.075), x: 0, y: -0.19, z: 0.012, color: '#22c55e' },
-    { geo: new THREE.ConeGeometry(0.22, 0.32, 4), x: -0.18, y: 0.02, z: 0.02, sx: 1.2, sz: 0.2, color: '#15803d' },
-    { geo: new THREE.SphereGeometry(0.09, 8, 8), x: 0.26, y: 0.16, z: 0.02, sz: 0.2, color: '#facc15' }
-  ];
-
-  const lampParts = [
-    { geo: new THREE.CylinderGeometry(0.03, 0.03, 0.26, 6), x: 0, y: 0.10, z: 0, color: '#27272a' },
-    { geo: new THREE.ConeGeometry(0.26, 0.16, 10), x: 0, y: -0.02, z: 0, color: '#b45309' },
-    { geo: new THREE.SphereGeometry(0.11, 8, 8), x: 0, y: -0.09, z: 0, color: '#fef08a' }
-  ];
+  // 14. Mobiliario Interior del Valle de Cocora / Salento + Elementos 3D (respaldos métricos con Y=0)
+  const cocoraFurniture = createCocoraFurniturePrototypes();
+  const elementosFallback = createElementosFallbackPrototypes();
 
   // 16. Modelos simplificados (LOD) para palmas y árboles lejanos: misma silueta y colores, ~2-5 % de triángulos
   const palmLodParts = [
@@ -256,12 +218,8 @@ export function createAllInstancedPrototypes() {
     woodenCarts: mergeOrganicParts(cartParts),
     fences: fenceGeo,
     fallenLogs: mergeOrganicParts(fallenLogParts),
-    interiorBed: mergeOrganicParts(bedParts),
-    interiorTable: mergeOrganicParts(tableParts),
-    interiorChair: mergeOrganicParts(chairParts),
-    interiorCabinet: mergeOrganicParts(cabinetParts),
-    interiorPainting: mergeOrganicParts(paintingParts),
-    interiorLamp: mergeOrganicParts(lampParts),
+    ...cocoraFurniture,
+    ...elementosFallback,
     cloudPuff: cloudPuffGeo
   };
 }
@@ -284,6 +242,23 @@ export const foliageMethods = {
       }
     }
     return this._unityFoliage;
+  },
+
+  /**
+   * Prototipos GLB de "Elementos 3D/" (bancos, senderos, escalinatas y farolas) cargados desde /assets/models/.
+   * Sus geometrías y materiales quedan protegidos en sharedGeometries/sharedMaterials para evitar fugas en dispose().
+   */
+  getElementosFoliage() {
+    if (!this._elementosFoliage) {
+      this._elementosFoliage = buildElementosInstancedPrototypes((map, kind) =>
+        createTexturedStaticMaterial(map, kind)
+      );
+      for (const { geo, mat } of Object.values(this._elementosFoliage)) {
+        this.sharedGeometries.add(geo);
+        this.sharedMaterials.add(mat);
+      }
+    }
+    return this._elementosFoliage;
   },
 
   // Agrupación 100% en THREE.InstancedMesh para vegetación, rocas, espuma, cercas, coberturas y mobiliario interior
@@ -343,6 +318,8 @@ export const foliageMethods = {
         const inst = new THREE.InstancedMesh(geo, mat, tile.length);
         inst.castShadow = castShadow;
         inst.receiveShadow = receiveShadow;
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
         fillInstances(inst, tile, yOffset);
         this.foliageGroup.add(inst);
 
@@ -351,6 +328,8 @@ export const foliageMethods = {
           lo = new THREE.InstancedMesh(lodGeo, mat, tile.length);
           lo.castShadow = castShadow;
           lo.receiveShadow = receiveShadow;
+          lo.matrixAutoUpdate = false;
+          lo.updateMatrix();
           fillInstances(lo, tile, yOffset);
           lo.visible = false;
           this.foliageGroup.add(lo);
@@ -416,23 +395,68 @@ export const foliageMethods = {
     addBatch(map.props.riverCobbles, P.riverCobbles, this.rockInstancedMat, false, true, -0.2, 'ground');
     addBatch(map.props.riverFoam, P.riverFoam, this.foamInstancedMat, false, false, 0.0, 'ground');
 
-    // Obstáculos tácticos y cercas con postes de piedra
-    addBatch(map.props.stoneWalls, this.prototypes.stoneWalls, this.sharedInstancedMat, true, true);
-    addBatch(allCoffeeSacks, this.prototypes.coffeeSacks, this.sharedInstancedMat, true, true);
-    addBatch(map.props.barrels, this.prototypes.barrels, this.sharedInstancedMat, true, true);
-    addBatch(map.props.woodenCarts, this.prototypes.woodenCarts, this.sharedInstancedMat, true, true);
-    addBatch(map.props.fences, this.prototypes.fences, this.sharedInstancedMat, true, true);
+    // Obstáculos tácticos y cercas con postes de piedra (en calidad baja proyectan sombra solo árboles/estructuras grandes)
+    const propShadows = this.qualityPreset?.id !== 'baja';
+    addBatch(map.props.stoneWalls, this.prototypes.stoneWalls, this.sharedInstancedMat, propShadows, true);
+    addBatch(allCoffeeSacks, this.prototypes.coffeeSacks, this.sharedInstancedMat, propShadows, true);
+    addBatch(map.props.barrels, this.prototypes.barrels, this.sharedInstancedMat, propShadows, true);
+    addBatch(map.props.woodenCarts, this.prototypes.woodenCarts, this.sharedInstancedMat, propShadows, true);
+    addBatch(map.props.fences, this.prototypes.fences, this.sharedInstancedMat, propShadows, true);
     const log = use('fallenLogs', this.sharedInstancedMat);
-    addBatch(allLogs, log.geo, log.mat, true, true);
+    addBatch(allLogs, log.geo, log.mat, propShadows, true);
 
-    // Interiores variados de casas Paisas en InstancedMesh (cero sobrecarga de draw calls)
+    // Modelos de "Elementos 3D/" instanciados por bloques (bancos, caminos, escalinatas y farolas con anclas de luz)
+    const E = this.getElementosFoliage();
+    const useElem = (key, fallbackMat = this.sharedInstancedMat) =>
+      E[key] ? { geo: E[key].geo, mat: E[key].mat } : { geo: P[key], mat: fallbackMat };
+
+    const benchRustic = useElem('parkBenchesRustic');
+    const benchModern = useElem('parkBenchesModern');
+    const trailEq = useElem('equestrianTrails', this.rockInstancedMat);
+    const pathMossy = useElem('mossyPaths', this.rockInstancedMat);
+    const stepsStone = useElem('stoneSteps', this.rockInstancedMat);
+    const lampMtn = useElem('streetlightsMountain');
+    const lampTwin = useElem('streetlightsTwin');
+    const lampLantern = useElem('streetlightsLantern');
+
+    addBatch(map.props.parkBenchesRustic, benchRustic.geo, benchRustic.mat, propShadows, true, 0.0, 'cover');
+    addBatch(map.props.parkBenchesModern, benchModern.geo, benchModern.mat, propShadows, true, 0.0, 'cover');
+    addBatch(map.props.equestrianTrails, trailEq.geo, trailEq.mat, false, true, -0.02, 'ground');
+    addBatch(map.props.mossyPaths, pathMossy.geo, pathMossy.mat, false, true, -0.015, 'ground');
+    addBatch(map.props.stoneSteps, stepsStone.geo, stepsStone.mat, propShadows, true, 0.0, 'shrub');
+    addBatch(map.props.streetlightsMountain, lampMtn.geo, lampMtn.mat, propShadows, true, 0.0, 'cover');
+    addBatch(map.props.streetlightsTwin, lampTwin.geo, lampTwin.mat, propShadows, true, 0.0, 'cover');
+    addBatch(map.props.streetlightsLantern, lampLantern.geo, lampLantern.mat, propShadows, true, 0.0, 'cover');
+
+    // Anclas de iluminación cálida en farolas urbanas (administradas por el pool fijo MAX_ACTIVE_POINT_LIGHTS de lights.js)
+    const allStreetlights = [
+      ...(map.props.streetlightsTwin || []),
+      ...(map.props.streetlightsLantern || []),
+      ...(map.props.streetlightsMountain || [])
+    ];
+    for (const sl of allStreetlights) {
+      if (sl.emitLight && this.addLightAnchor) {
+        this.addLightAnchor(this.foliageGroup, '#ffd27a', 1.05, 15.0, 1.7, sl.x, sl.y + 4.15, sl.z);
+      }
+    }
+
+    // Interiores detallados estilo Valle de Cocora / Salento en InstancedMesh (cero sobrecarga por casa)
     if (map.interiorItems) {
       addBatch(map.interiorItems.beds, P.interiorBed, this.sharedInstancedMat, false, true, 0.0, 'interior');
       addBatch(map.interiorItems.tables, P.interiorTable, this.sharedInstancedMat, false, true, 0.0, 'interior');
       addBatch(map.interiorItems.chairs, P.interiorChair, this.sharedInstancedMat, false, true, 0.0, 'interior');
       addBatch(map.interiorItems.cabinets, P.interiorCabinet, this.sharedInstancedMat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.counters, P.interiorCounter, this.sharedInstancedMat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.benches, P.interiorBench, this.sharedInstancedMat, false, true, 0.0, 'interior');
+      addBatch(map.interiorItems.rugs, P.interiorRug, this.sharedInstancedMat, false, true, 0.0, 'interior');
       addBatch(map.interiorItems.paintings, P.interiorPainting, this.sharedInstancedMat, false, false, 0.0, 'interior');
+      addBatch(map.interiorItems.baskets, P.interiorBasket, this.sharedInstancedMat, false, true, 0.0, 'interior');
       addBatch(map.interiorItems.lamps, P.interiorLamp, this.sharedInstancedMat, false, false, 0.0, 'interior');
+      for (const lm of map.interiorItems.lamps || []) {
+        if (lm.isBright && this.addLightAnchor) {
+          this.addLightAnchor(this.foliageGroup, '#ffcf75', 1.12, 12.5, 1.75, lm.x, lm.y - 0.18, lm.z);
+        }
+      }
     }
   },
 
@@ -452,10 +476,11 @@ export const foliageMethods = {
     }
     const agl = Number.isFinite(ground) ? viewer.y - ground : 0;
 
+    const qScale = this.qualityPreset?.foliageScale ?? 1;
     let visibleTiles = 0;
     for (let i = 0; i < this.foliageTiles.length; i++) {
       const t = this.foliageTiles[i];
-      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl);
+      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl, qScale);
       if (level !== 0) visibleTiles++;
       if (level === t.level) continue;
       t.level = level;

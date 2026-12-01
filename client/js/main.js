@@ -12,7 +12,9 @@ import {
   AUDIO_CONFIG,
   PLAYER_STATE,
   GAME_PHASE,
-  initPhysicsEngine
+  initPhysicsEngine,
+  WATER_LEVEL,
+  getWaterProfileAt
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { SoundEngine } from './audio/audio.js';
@@ -351,6 +353,7 @@ const net = new NetworkManager(scene, {
 
   onGrenadeThrown(data) {
     grenadeView.spawn(data);
+    audio.playThrow(Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z), data);
     if (data.ownerId === net.selfId) localPlayer.grenades = data.grenades ?? localPlayer.grenades;
   },
 
@@ -635,6 +638,12 @@ function renderFrame(dt, elapsed) {
     camera.position.z,
     Math.atan2(audioLookDir.x, audioLookDir.z)
   );
+  // Ambiente del valle (viento según la altura, río según la distancia al agua, grillos y pájaros)
+  audio.updateAmbience(dt, {
+    active: localPlayer.active && localPlayer.alive,
+    altitude01: (localPlayer.y - (WATER_LEVEL + 5)) / 40,
+    riverDist: getWaterProfileAt(localPlayer.x, localPlayer.z).distFromEdge
+  });
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   hud.update(dt);
@@ -703,6 +712,7 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
 if (window.__cocoro) {
   // Permite avanzar fotogramas a mano desde la consola aunque la pestaña esté en segundo plano
   window.__cocoro.renderFrame = frameLoop.step;
+  window.__cocoro.audio = audio;
   window.__cocoro.upscaler = upscaler;
   window.__cocoro.net = net;
 }

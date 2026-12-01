@@ -5,6 +5,19 @@
 // - Offset aleatorio en noiseBuffer y micro-variación de pitch para eliminar efecto metralleta robótico
 // - Espacialización direccional (StereoPannerNode / PannerNode) relativa a la cámara del jugador
 
+import {
+  SYNTH_RATE,
+  SYNTH_RECIPES,
+  SHOT_WEAPONS,
+  synthShot,
+  synthWindLoop,
+  synthRiverLoop,
+  synthCricketLoop
+} from './synthBank.js';
+
+/** Arma del juego -> receta de disparo del banco sintetizado (los fusiles de asalto usan la de fusil). */
+const SHOT_RECIPE = { pistol: 'pistol', revolver: 'revolver', shotgun: 'shotgun', smg: 'smg', sniper: 'sniper', assault_rifle: 'rifle', rifle: 'rifle' };
+
 const DEFAULT_AUDIO_CFG = {
   maxVoices: 24,
   musicStepDurationSec: 0.26,
@@ -77,6 +90,14 @@ export class SoundEngine {
     this.listenerY = 0;
     this.listenerZ = 0;
     this.listenerYaw = 0;
+
+    // Banco sintetizado (recetas de CocoraStrikeUnity): nombre -> AudioBuffer[]; se llena en ratos libres
+    this.synth = new Map();
+    this._synthQueue = null;
+    // Ambiente del valle: viento, río, grillos y pájaros
+    this.ambientGain = null;
+    this.ambient = null;
+    this._nextBirdAt = 0;
   }
 
   init(customCtx = null) {
@@ -116,7 +137,119 @@ export class SoundEngine {
       data[i] = Math.random() * 2 - 1;
     }
 
+    this.ambientGain = this.ctx.createGain();
+    this.ambientGain.gain.value = 0.7;
+    this.ambientGain.connect(this.masterGain);
+
     this.startAmbientMusic();
+    this._scheduleSynthBank();
+  }
+
+  // ==================== Banco sintetizado (CocoraStrikeUnity/WorldAudio.cs) ====================
+
+  /** Genera el banco por partes en ratos libres (~60 s de audio, ~1 s de cálculo): ambiente primero, disparos al final. */
+  _scheduleSynthBank() {
+    if (this._synthQueue) return;
+    const q = (this._synthQueue = []);
+    q.push(['wind', () => [synthWindLoop()]], ['river', () => [synthRiverLoop()]], ['crickets', () => [synthCricketLoop()]]);
+    for (const name of ['boom', 'glass', 'creak', 'woodCrash', 'step', 'swoosh', 'thud', 'bird']) {
+      const [fn, count] = SYNTH_RECIPES[name];
+      for (let v = 0; v < count; v++) q.push([name, () => [fn(v)], true]);
+    }
+    for (const w of SHOT_WEAPONS) for (let v = 0; v < 3; v++) q.push([`shot_${w}`, () => [synthShot(w, v)], true]);
+    const g = typeof window !== 'undefined' ? window : globalThis;
+    const idle = g.requestIdleCallback ? (fn) => g.requestIdleCallback(fn, { timeout: 400 }) : (fn) => setTimeout(fn, 16);
+    const pump = (deadline) => {
+      const until = performance.now() + 8;
+      while (q.length > 0 && (deadline?.timeRemaining ? deadline.timeRemaining() > 2 : performance.now() < until)) {
+        const [name, make, append] = q.shift();
+        const bufs = make().map((data) => this._toBuffer(data));
+        if (append && this.synth.has(name)) this.synth.get(name).push(...bufs);
+        else this.synth.set(name, bufs);
+        if (name === 'crickets') this.startAmbience();
+      }
+      if (q.length > 0) idle(pump);
+    };
+    idle(pump);
+  }
+
+  _toBuffer(data) {
+    const buf = this.ctx.createBuffer(1, data.length, SYNTH_RATE);
+    buf.copyToChannel ? buf.copyToChannel(data, 0) : buf.getChannelData(0).set(data);
+    return buf;
+  }
+
+  /**
+   * Reproduce una muestra del banco (variante al azar). Devuelve false si aún no está generada: quien llama usa
+   * entonces el sonido sintetizado anterior.
+   */
+  _playSample(name, volume, { distance = 0, sourcePos = null, pitchJitter = 0.06, when = null, rate = 1 } = {}) {
+    const list = this.synth.get(name);
+    if (!this.ctx || !list || list.length === 0) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = list[(Math.random() * list.length) | 0];
+    src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * pitchJitter);
+    const g = this.ctx.createGain();
+    g.gain.value = Math.max(0.0001, volume);
+    src.connect(g);
+    this._connectSpatialTarget(g, distance > 0.25 ? sourcePos : null);
+    const t = when ?? this.ctx.currentTime;
+    this._acquireVoiceSlot(src, g, t, t + src.buffer.duration / src.playbackRate.value + 0.02, distance);
+    src.start(t);
+    return true;
+  }
+
+  /** Inicia los bucles de ambiente en silencio; updateAmbience les da volumen según dónde esté el jugador. */
+  startAmbience() {
+    if (!this.ctx || this.ambient) return;
+    const make = (name) => {
+      const list = this.synth.get(name);
+      if (!list) return null;
+      const src = this.ctx.createBufferSource();
+      src.buffer = list[0];
+      src.loop = true;
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      src.connect(g);
+      g.connect(this.ambientGain);
+      src.start(this.ctx.currentTime, Math.random() * src.buffer.duration);
+      return g;
+    };
+    this.ambient = { wind: make('wind'), river: make('river'), crickets: make('crickets') };
+  }
+
+  /**
+   * Ambiente del valle (como AmbientAudio.cs): viento más fuerte en las alturas, el río según la distancia al agua,
+   * grillos en el pasto y pájaros que cantan entre los árboles cercanos. active=false lo apaga (menú, sala).
+   * @param {{ active: boolean, altitude01: number, riverDist: number }} s
+   */
+  updateAmbience(dt, { active, altitude01 = 0, riverDist = 999 }) {
+    if (!this.ambient || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const set = (g, target, k) => {
+      if (!g) return;
+      const v = g.gain.value + (target - g.gain.value) * Math.min(1, dt * k);
+      g.gain.setValueAtTime(v, now);
+    };
+    const alt = Math.max(0, Math.min(1, altitude01));
+    const river = Math.max(0, Math.min(1, 1 - Math.max(0, riverDist) / 60));
+    set(this.ambient.wind, active ? 0.14 + alt * 0.3 : 0, 1);
+    // El río se apaga con la altura (en caída libre sobre el río no debe sonar como en la orilla)
+    set(this.ambient.river, active ? river * river * 0.55 * (1 - alt) : 0, 2);
+    set(this.ambient.crickets, active ? 0.05 * (1 - alt * 0.7) : 0, 1);
+    if (active && !this.muted && now >= this._nextBirdAt) {
+      this._nextBirdAt = now + 2.5 + Math.random() * 5.5;
+      const a = Math.random() * Math.PI * 2;
+      const r = 12 + Math.random() * 23;
+      const pos = { x: this.listenerX + Math.cos(a) * r, z: this.listenerZ + Math.sin(a) * r };
+      this._playSample('bird', (0.25 + Math.random() * 0.25) * Math.max(0.2, 1 - r / 80), { distance: r, sourcePos: pos, pitchJitter: 0.12 });
+    }
+  }
+
+  /** Lanzamiento de granada (silbido corto). */
+  playThrow(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted || distance > 40) return;
+    this._playSample('swoosh', 0.5 * Math.max(0.1, 1 - distance / 40), { distance, sourcePos });
   }
 
   dispose() {
@@ -361,6 +494,9 @@ export class SoundEngine {
     const maxHear = weaponId === 'sniper' ? 380 : 220;
     if (distance > maxHear) return;
     const atten = Math.max(0.04, 1 - distance / maxHear);
+    // Disparo del banco sintetizado (con eco del valle); de lejos suena más grave y apagado
+    const recipe = SHOT_RECIPE[weaponId];
+    if (recipe && this._playSample(`shot_${recipe}`, 0.62 * atten, { distance, sourcePos, pitchJitter: 0.04, rate: distance > 90 ? 0.93 : 1 })) return;
     const now = this.ctx.currentTime;
     // Ligera variación orgánica de tono (+/-4%) para evitar timbre idéntico en ráfagas automáticas
     const pitchJitter = 0.96 + Math.random() * 0.08;
@@ -588,7 +724,7 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     if (inWater) {
       this.playFilteredNoise(0.09, 1850, 880, 0.17);
-    } else {
+    } else if (!this._playSample('step', 0.16, { pitchJitter: 0.1 })) {
       this.playFilteredNoise(0.055, 340, 140, 0.13);
     }
   }
@@ -620,6 +756,7 @@ export class SoundEngine {
   playDoorToggle(isOpen = true, distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 55) return;
     const atten = Math.max(0.05, 1 - distance / 55);
+    if (this._playSample('creak', 0.3 * atten, { distance, sourcePos, rate: isOpen ? 1 : 1.15 })) return;
     const opts = { distance, sourcePos };
     this._playPunchOsc('triangle', isOpen ? 190 : 250, isOpen ? 290 : 120, 0.14, 0.24 * atten, opts);
     this.playFilteredNoise(0.10, 820, 340, 0.18 * atten, opts);
@@ -636,6 +773,7 @@ export class SoundEngine {
   playExplosion(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 260) return;
     const atten = Math.max(0.06, 1 - distance / 260);
+    if (this._playSample('boom', 1.0 * atten, { distance, sourcePos, pitchJitter: 0.05 })) return;
     const opts = { distance, sourcePos };
     this._playPunchOsc('sine', 115, 26, 0.75, 0.95 * atten, opts);
     this._playPunchOsc('sawtooth', 72, 24, 0.42, 0.36 * atten, opts);
@@ -648,6 +786,7 @@ export class SoundEngine {
   playDoorBreak(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 95) return;
     const atten = Math.max(0.05, 1 - distance / 95);
+    if (this._playSample('woodCrash', 0.6 * atten, { distance, sourcePos })) return;
     const opts = { distance, sourcePos };
     this._playPunchOsc('sawtooth', 145, 36, 0.26, 0.48 * atten, opts);
     this.playFilteredNoise(0.28, 1250, 220, 0.52 * atten, opts);
@@ -656,6 +795,7 @@ export class SoundEngine {
   playGlassBreak(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 85) return;
     const atten = Math.max(0.05, 1 - distance / 85);
+    if (this._playSample('glass', 0.45 * atten, { distance, sourcePos })) return;
     const now = this.ctx.currentTime;
     this.playFilteredNoise(0.22, 5400, 1900, 0.36 * atten, { when: now, distance, sourcePos });
     for (let idx = 0; idx < GLASS_CHIME_FREQS.length; idx++) {

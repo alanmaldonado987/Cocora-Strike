@@ -33,7 +33,13 @@ test('warmUpGpu: escena hacia la textura del reescalado, sombras sin niebla con 
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
   const big = new THREE.Group();
   for (let i = 0; i < 90; i++) big.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
-  scene.add(wall, leaf, glass, big);
+  // Edificio con una pieza que proyecta sombra y otra que no, en la misma unidad de trabajo
+  const house = new THREE.Group();
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  roof.castShadow = true;
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  house.add(roof, trim);
+  scene.add(wall, leaf, glass, big, house);
   const sceneTarget = new THREE.WebGLRenderTarget(4, 4);
   const quad = new THREE.Scene();
   const warm = createGpuWarmUp({
@@ -41,7 +47,7 @@ test('warmUpGpu: escena hacia la textura del reescalado, sombras sin niebla con 
     getSceneTarget: () => sceneTarget,
     extraScenes: () => [{ scene: quad, camera: new THREE.OrthographicCamera() }]
   });
-  const original = [wall.material, leaf.material, glass.material];
+  const original = [wall.material, leaf.material, glass.material, trim.material];
   await warm.warmUpGpu();
 
   const main = r.calls.filter((c) => c.target === sceneTarget);
@@ -53,11 +59,14 @@ test('warmUpGpu: escena hacia la textura del reescalado, sombras sin niebla con 
   const shadow = r.calls.filter((c) => c.target && c.target !== sceneTarget);
   assert.ok(shadow.length > 0 && shadow.every((c) => c.fog === null), 'sombras sin niebla');
   const depth = shadow.flatMap((c) => c.mats).filter(([, m]) => m.isMeshDepthMaterial);
-  assert.deepEqual(new Set(depth.map(([o]) => o)), new Set([wall, leaf]), 'solo los que proyectan sombra');
+  assert.deepEqual(new Set(depth.map(([o]) => o)), new Set([wall, leaf, roof]), 'solo los que proyectan sombra');
   assert.equal(depth.find(([o]) => o === leaf)[1].alphaTest, 0.5, 'la hoja recorta igual que en la sombra');
+  // compile de three recorre también lo oculto: lo que no proyecta sombra no debe compilarse otra vez sin niebla
+  const noFogNormal = shadow.flatMap((c) => c.mats).filter(([, m]) => !m.isMeshDepthMaterial && !m.isMeshDistanceMaterial);
+  assert.deepEqual(noFogNormal, [], 'ningún material normal se compila en la pasada de sombras');
 
   assert.ok(r.calls.some((c) => c.object === quad && c.target === null), 'el pase de reescalado va al canvas');
-  assert.deepEqual([wall.material, leaf.material, glass.material], original, 'materiales restaurados');
+  assert.deepEqual([wall.material, leaf.material, glass.material, trim.material], original, 'materiales restaurados');
   assert.ok(scene.fog, 'niebla restaurada');
   assert.equal(r.getRenderTarget(), null, 'destino restaurado');
 });

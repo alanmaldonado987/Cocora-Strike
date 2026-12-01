@@ -181,9 +181,18 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       // proyecta sombra lleva su material de profundidad, sin niebla y hacia una textura, como en esa pasada.
       if (withShadows) {
         const swapped = [];
+        // Lo que no proyecta sombra queda sin material durante esta pasada (compile de three recorre también lo
+        // oculto): si no, sus materiales normales se compilaban otra vez sin niebla, una variante que el juego nunca
+        // usa (~45 programas de más y varios segundos en la primera visita con la GPU integrada)
+        const bare = [];
         for (const root of unit) {
           root.traverse((o) => {
-            if (!(o.isMesh || o.isLine || o.isPoints) || !o.castShadow || !o.material || Array.isArray(o.material)) return;
+            if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite)) return;
+            if (!o.castShadow || !o.material || Array.isArray(o.material)) {
+              if (o.material) bare.push([o, o.material]);
+              o.material = null;
+              return;
+            }
             swapped.push([o, o.material]);
             o.material = shadowDepthMaterialFor(o, o.material, shared);
           });
@@ -198,6 +207,7 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
             for (const [o, m] of swapped) o.material = m;
           }
         }
+        for (const [o, m] of bare) o.material = m;
       }
       await yieldNow();
     }

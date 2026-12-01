@@ -37,6 +37,9 @@ import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
+import { createMainMenu } from './ui/mainMenu.js';
+import { createLobbyShowcase } from './ui/lobbyShowcase.js';
+import { recordMatch, loadNickname, saveNickname } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
@@ -593,6 +596,10 @@ const net = new NetworkManager(scene, {
 
     const iWon = data.winnerId === net.selfId;
     if (iWon) audio.playVictory();
+    // Perfil local: partidas, bajas y victorias (nivel del lobby)
+    const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
+    recordMatch({ kills: Number(myRow?.kills) || 0, won: iWon });
+    mainMenu.refreshStats();
 
     lobby.renderGameOver(data, iWon);
   },
@@ -663,20 +670,33 @@ localPlayer.onCameraModeChanged = (mode) => {
 localPlayer.setWeaponSkins(loadSavedWeaponSkins());
 // Precalentar en segundo plano las armas procedurales (bots y rivales pueden usar cualquier apariencia)
 warmWeaponVariantTemplates(Object.values(localPlayer.weaponSkins));
+// Lobby principal: menú (modos, paneles, perfil) y el personaje elegido en 3D en el centro
+const mainMenu = createMainMenu({ ui, audio });
+const lobbyShowcase = createLobbyShowcase({
+  container: document.getElementById('lb-showcase'),
+  isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen'))
+});
 const loadoutPicker = createLoadoutPicker({
   characterContainer: document.getElementById('character-cards'),
   weaponContainer: document.getElementById('weapon-cards'),
   onChange(next) {
     loadout = next;
     if (net.selfId) net.sendLoadout(next);
+    mainMenu.setLoadout(next);
+    lobbyShowcase.set({ character: next.character, weapon: next.weapon });
   }
 });
 loadout = loadoutPicker.get();
+mainMenu.setLoadout(loadout);
+lobbyShowcase.set({ character: loadout.character, weapon: loadout.weapon, skins: localPlayer.weaponSkins });
+lobbyShowcase.start();
 /** Retratos de las armas iniciales con la apariencia de la armería (se rehacen al cambiarla). */
 function refreshWeaponPortraits() {
   try {
     const skins = localPlayer.weaponSkins || {};
-    loadoutPicker.setWeaponImages(renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] }))));
+    const images = renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] })));
+    loadoutPicker.setWeaponImages(images);
+    mainMenu.setWeaponImages(images);
   } catch (err) {
     console.warn('[sala] no se pudieron dibujar las armas del selector:', err?.message || err);
   }
@@ -684,7 +704,9 @@ function refreshWeaponPortraits() {
 // Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
 requestAnimationFrame(() => {
   try {
-    loadoutPicker.setCharacterImages(renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto')));
+    const images = renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
+    loadoutPicker.setCharacterImages(images);
+    mainMenu.setCharacterImages(images);
   } catch (err) {
     console.warn('[sala] no se pudieron dibujar los personajes del selector:', err?.message || err);
   }
@@ -695,6 +717,7 @@ const armory = createArmory({
     localPlayer.setWeaponSkins(skins);
     net.sendWeaponSkins(skins);
     refreshWeaponPortraits();
+    lobbyShowcase.set({ skins: { ...skins } });
   }
 });
 
@@ -704,8 +727,11 @@ lobby.bindControls({
   armory,
   onNickname: (nickname) => {
     myNickname = nickname;
+    saveNickname(nickname);
   }
 });
+// Se entra a la sala al abrir el juego (con el apodo de la última vez); el apodo se cambia en el perfil
+lobby.autoJoin(loadNickname());
 
 let minimapAccum = 0;
 
@@ -826,8 +852,10 @@ function renderFrame(dt, elapsed) {
 }
 
 // Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado) y la cámara gira despacio:
-// se dibuja a 8 fps. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
+// se dibuja a 8 fps. El lobby principal es opaco (fondo y personaje propios): ahí basta con 2 fps para que la
+// lógica de fondo siga viva. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
 const MENU_FRAME_SEC = 1 / 8;
+const LOBBY_FRAME_SEC = 1 / 2;
 let menuAccum = 0;
 let menuDt = 0;
 const isMenuOpen = () => !ui.lobbyScreen.classList.contains('hidden') || !ui.gameoverScreen.classList.contains('hidden');
@@ -862,7 +890,8 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
   if (isMenuOpen()) {
     menuAccum += dt;
     menuDt += dt;
-    if (menuAccum < MENU_FRAME_SEC) return;
+    const lobbyOpaque = !ui.lobbyScreen.classList.contains('hidden');
+    if (menuAccum < (lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC)) return;
     menuAccum = 0;
     renderFrame(Math.min(menuDt, 0.1), elapsed);
     menuDt = 0;
@@ -888,6 +917,7 @@ if (window.__cocoro) {
   window.__cocoro.audio = audio;
   window.__cocoro.upscaler = upscaler;
   window.__cocoro.net = net;
+  window.__cocoro.lobbyShowcase = lobbyShowcase;
 }
 
 frameLoop.start();

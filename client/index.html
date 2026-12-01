@@ -142,83 +142,109 @@
   </button>
 
   <!-- ==================== PANTALLA 1: LOBBY ==================== -->
-  <section id="lobby-screen" class="overlay-screen">
-    <div class="lobby-card">
-      <div class="colombia-ribbon">
-        <span class="c-yellow"></span>
-        <span class="c-blue"></span>
-        <span class="c-red"></span>
-      </div>
+  <section id="lobby-screen" class="overlay-screen lobby-v2">
+    <div class="lb-bg" aria-hidden="true"></div>
+    <div id="lb-showcase" class="lb-showcase" title="Arrastra para girar · doble clic para centrar"></div>
 
-      <header class="lobby-header">
-        <span class="region-badge">QUINDÍO · COLOMBIA · CEL-SHADED 3D · MULTIJUGADOR LAN</span>
-        <h1>BATALLA EN EL COCORA</h1>
-        <p class="subtitle">
-          Salta a ~196m (10s de caída libre) hacia el monumento COCORA, el helicóptero estrellado y el pueblo paisa con puertas y cristales dinámicos.
-        </p>
-        <div id="lan-url-banner" class="lan-banner hidden"></div>
-      </header>
-
-      <!-- Paso 1: Ingresar Nickname -->
-      <div id="join-panel" class="panel-box">
-        <label for="nickname-input">Tu Apodo de Combatiente</label>
-        <div class="join-row">
-          <input
-            type="text"
-            id="nickname-input"
-            maxlength="16"
-            placeholder="Ej. ArrieroPaisa"
-            autocomplete="off"
-          />
-          <button id="btn-join-lobby" class="btn btn-primary">Entrar al Lobby</button>
+    <!-- Barra superior: perfil del jugador y estado de la red -->
+    <header class="lb-top">
+      <div class="lb-profile">
+        <div class="lb-avatar"><img id="lb-avatar-img" alt="" draggable="false" /><span id="lb-avatar-fallback">🪖</span></div>
+        <div class="lb-profile-main">
+          <div class="lb-name-row">
+            <input type="text" id="nickname-input" maxlength="16" placeholder="Tu apodo" autocomplete="off" spellcheck="false" aria-label="Tu apodo de combatiente" />
+            <button id="btn-join-lobby" class="lb-icon-btn" type="button" title="Guardar apodo">✔</button>
+          </div>
+          <div class="lb-level-row">
+            <span class="lb-level" id="lb-level">NV. 1</span>
+            <span class="lb-xp"><span class="lb-xp-fill" id="lb-xp-fill"></span></span>
+          </div>
         </div>
       </div>
+      <div class="lb-stats">
+        <div class="lb-stat"><span class="lb-stat-icon">🏆</span><span id="lb-stat-wins">0</span><small>Victorias</small></div>
+        <div class="lb-stat"><span class="lb-stat-icon">🎯</span><span id="lb-stat-kills">0</span><small>Bajas</small></div>
+        <div class="lb-stat"><span class="lb-stat-icon">🪂</span><span id="lb-stat-games">0</span><small>Partidas</small></div>
+      </div>
+      <div class="lb-top-right">
+        <div id="lan-url-banner" class="lb-chip lan-banner hidden"></div>
+        <button id="lb-room-chip" class="lb-chip lb-chip-btn" type="button" title="Ver la sala">👥 Sala · <span id="lobby-count">0</span></button>
+      </div>
+    </header>
 
-      <!-- Paso 2: Sala de espera multijugador + Configuración de Bots -->
-      <div id="waiting-panel" class="panel-box hidden">
-        <div class="waiting-top">
-          <div>
-            <h2>Sala de Espera <span id="lobby-count" class="pill-count">0</span></h2>
-            <p id="lobby-countdown" class="countdown-text">
-              Configura los Bots IA o invita amigos por Wi-Fi / LAN para jugar...
-            </p>
-          </div>
-          <div class="bot-controls">
-            <button id="btn-add-bot" class="btn btn-secondary" title="Añadir un Bot extra">+ Bot</button>
-            <button id="btn-clear-bots" class="btn btn-ghost" title="Dejar 0 Bots para jugar solo entre amigos LAN">0 Bots (Solo LAN)</button>
-          </div>
-        </div>
+    <!-- Columna izquierda: equipo y extras -->
+    <aside class="lb-left">
+      <button id="lb-card-loadout" class="lb-card lb-card-loadout" type="button">
+        <span class="lb-card-kicker">Equipamiento</span>
+        <span class="lb-card-title" id="lb-loadout-character">Personaje</span>
+        <span class="lb-card-sub" id="lb-loadout-weapon">Arma inicial</span>
+        <img id="lb-loadout-weapon-img" class="lb-card-art" alt="" draggable="false" />
+      </button>
+      <button id="btn-armory" class="lb-card lb-card-armory" type="button" title="Elegir la apariencia de cada arma">
+        <span class="lb-card-kicker">Armería</span>
+        <span class="lb-card-title">Apariencias</span>
+        <span class="lb-card-sub">55 modelos de armas</span>
+        <span class="lb-card-emoji">🔫</span>
+      </button>
+      <div class="lb-card-row">
+        <button id="lb-card-controls" class="lb-card lb-card-small" type="button">
+          <span class="lb-card-emoji">⌨️</span><span class="lb-card-title">Controles</span>
+        </button>
+        <button id="lb-card-room" class="lb-card lb-card-small" type="button">
+          <span class="lb-card-emoji">🤖</span><span class="lb-card-title">Bots</span>
+        </button>
+      </div>
+      <div class="lb-news">
+        <span class="lb-news-tag">NUEVO</span>
+        <strong>Arsenal completo</strong>
+        <span>Ametralladoras, lanzacohetes, morteros, granadas, molotov y minas en el mapa.</span>
+      </div>
+    </aside>
 
-        <div class="bot-config-bar">
-          <div class="config-field">
-            <label for="bot-difficulty-select">🎯 Dificultad de Bots IA</label>
-            <select id="bot-difficulty-select">
-              <option value="easy" selected>Fácil (Recomendado · Reacción 1.5s)</option>
-              <option value="normal">Normal (Equilibrado)</option>
-              <option value="hard">Difícil (Veterano)</option>
-            </select>
-          </div>
-          <div class="config-field">
-            <label for="bot-count-select">🤖 Cantidad de Bots (0–8)</label>
-            <select id="bot-count-select">
-              <option value="0">0 Bots (Solo Humanos LAN)</option>
-              <option value="2">2 Bots</option>
-              <option value="4">4 Bots</option>
-              <option value="6" selected>6 Bots (Estándar)</option>
-              <option value="8">8 Bots (Máximo)</option>
-            </select>
-          </div>
-          <div class="config-field">
-            <label for="aircraft-type-select">✈️ Aeronave de Desembarco</label>
-            <select id="aircraft-type-select">
-              <option value="auto" selected>Alternar (AC-130J / CH-47F)</option>
-              <option value="ac130">AC-130J Ghostrider</option>
-              <option value="ch47">CH-47F Chinook</option>
-            </select>
-          </div>
-        </div>
+    <!-- Columna derecha: modos de juego -->
+    <nav class="lb-modes" aria-label="Modo de juego">
+      <button class="lb-mode selected" type="button" data-mode="br">
+        <span class="lb-mode-title">BATTLE ROYALE</span>
+        <span class="lb-mode-sub">Partida rápida · se rellena con bots</span>
+        <span class="lb-mode-icon">🪂</span>
+      </button>
+      <button class="lb-mode" type="button" data-mode="lan">
+        <span class="lb-mode-title">SALA LAN</span>
+        <span class="lb-mode-sub">Con amigos de tu red Wi-Fi</span>
+        <span class="lb-mode-icon">👥</span>
+      </button>
+      <button class="lb-mode" type="button" data-mode="practice">
+        <span class="lb-mode-title">PRÁCTICA</span>
+        <span class="lb-mode-sub">Solo, sin bots ni tormenta</span>
+        <span class="lb-mode-icon">🧪</span>
+      </button>
+    </nav>
 
-        <div class="loadout-bar" title="Tu equipo para esta partida (lo elige cada jugador)">
+    <!-- Barra inferior: estado de la sala y botón de jugar -->
+    <footer class="lb-bottom">
+      <button id="lb-open-loadout" class="lb-btn lb-btn-loadout" type="button">🎒 EQUIPAMIENTO</button>
+      <div class="lb-status">
+        <p id="lobby-countdown" class="lb-status-text">Conectando con el servidor…</p>
+        <p id="host-hint" class="lb-status-host hidden"></p>
+      </div>
+      <button id="lb-play" class="lb-btn lb-btn-play" type="button">
+        <span class="lb-play-label">JUGAR</span>
+        <span class="lb-play-mode" id="lb-play-mode">Battle Royale</span>
+      </button>
+    </footer>
+
+    <!-- Acciones reales de cada modo (las usa lobby.js; el botón JUGAR pulsa la del modo elegido) -->
+    <div class="lb-hidden-actions" hidden>
+      <button id="btn-start-solo" type="button" title="Partida rápida con bots"></button>
+      <button id="btn-start-match" type="button" title="Iniciar partida con la sala"></button>
+      <button id="btn-start-practice" type="button" title="Partida libre de práctica"></button>
+    </div>
+
+    <!-- ===== Paneles ===== -->
+    <div id="lb-drawer-loadout" class="lb-drawer hidden" role="dialog" aria-label="Equipamiento">
+      <div class="lb-drawer-box">
+        <div class="lb-drawer-head"><h2>🎒 Equipamiento</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div class="loadout-bar">
           <div class="loadout-group">
             <div class="loadout-title">🪖 Personaje</div>
             <div id="character-cards" class="loadout-cards loadout-cards-characters" aria-label="Personaje"></div>
@@ -228,43 +254,71 @@
             <div id="weapon-cards" class="loadout-cards loadout-cards-weapons" aria-label="Arma inicial"></div>
           </div>
         </div>
-
-        <ul id="lobby-players-list" class="players-grid"></ul>
-
-        <p id="host-hint" class="host-hint hidden"></p>
-        <div class="start-actions">
-          <button id="btn-armory" class="btn btn-secondary" type="button" title="Elegir la apariencia de cada arma">
-            🔫 Armería
-          </button>
-          <button id="btn-start-practice" class="btn btn-secondary" type="button" title="Tú solo, sin bots, sin daño de tormenta: para probar">
-            🧪 Partida Libre (Práctica)
-          </button>
-          <button id="btn-start-solo" class="btn btn-accent">
-            🤖 Partida Rápida (Rellenar con Bots)
-          </button>
-          <button id="btn-start-match" class="btn btn-primary">
-            ✈️ Iniciar Partida Ahora
-          </button>
-        </div>
+        <p class="lb-drawer-note">Los rifles, el francotirador, las armas pesadas y los explosivos se consiguen en el mapa.</p>
       </div>
+    </div>
 
-      <!-- Guía rápida de controles -->
-      <div class="controls-guide">
-        <div><kbd>WASD</kbd> Moverse</div>
-        <div><kbd>W+Espacio</kbd> Parkour / Saltar</div>
-        <div><kbd>E</kbd> Recoger · Puertas</div>
-        <div><kbd>Shift</kbd> Sprint</div>
-        <div><kbd>C</kbd> Sigilo Arbusto</div>
-        <div><kbd>Shift+W+C</kbd> Derrape</div>
-        <div><kbd>Clic Izq</kbd> Disparar</div>
-        <div><kbd>Clic Der</kbd> Mira / Zoom</div>
-        <div><kbd>1</kbd>–<kbd>7</kbd> Armas</div>
-        <div><kbd>R</kbd> Recargar</div>
-        <div><kbd>H</kbd> Botiquín (2s)</div>
-        <div><kbd>Q</kbd> Venda (2s)</div>
-        <div><kbd>G</kbd> Granada (mantén para cocinar)</div>
-        <div><kbd>V</kbd> Cámara 1ra/3ra</div>
-        <div><kbd>M</kbd> Mute</div>
+    <div id="lb-drawer-room" class="lb-drawer hidden" role="dialog" aria-label="Sala y bots">
+      <div class="lb-drawer-box">
+        <div class="lb-drawer-head"><h2>👥 Sala y bots</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div class="bot-config-bar">
+          <div class="config-field">
+            <label for="bot-difficulty-select">🎯 Dificultad de los bots</label>
+            <select id="bot-difficulty-select">
+              <option value="easy" selected>Fácil (reacción 1.5 s)</option>
+              <option value="normal">Normal</option>
+              <option value="hard">Difícil (veterano)</option>
+            </select>
+          </div>
+          <div class="config-field">
+            <label for="bot-count-select">🤖 Cantidad de bots</label>
+            <select id="bot-count-select">
+              <option value="0">0 (solo humanos LAN)</option>
+              <option value="2">2 bots</option>
+              <option value="4">4 bots</option>
+              <option value="6" selected>6 bots (estándar)</option>
+              <option value="8">8 bots (máximo)</option>
+            </select>
+          </div>
+          <div class="config-field">
+            <label for="aircraft-type-select">✈️ Aeronave</label>
+            <select id="aircraft-type-select">
+              <option value="auto" selected>Alternar (AC-130J / CH-47F)</option>
+              <option value="ac130">AC-130J Ghostrider</option>
+              <option value="ch47">CH-47F Chinook</option>
+            </select>
+          </div>
+        </div>
+        <div class="lb-room-actions">
+          <button id="btn-add-bot" class="btn btn-secondary" type="button" title="Añadir un bot">+ Bot</button>
+          <button id="btn-clear-bots" class="btn btn-ghost" type="button" title="Sin bots: solo jugadores de la red">0 Bots (solo LAN)</button>
+        </div>
+        <ul id="lobby-players-list" class="players-grid"></ul>
+      </div>
+    </div>
+
+    <div id="lb-drawer-controls" class="lb-drawer hidden" role="dialog" aria-label="Controles">
+      <div class="lb-drawer-box">
+        <div class="lb-drawer-head"><h2>⌨️ Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div class="controls-guide">
+          <div><kbd>WASD</kbd> Moverse</div>
+          <div><kbd>W+Espacio</kbd> Parkour / Saltar</div>
+          <div><kbd>E</kbd> Recoger · Puertas</div>
+          <div><kbd>Shift</kbd> Sprint</div>
+          <div><kbd>C</kbd> Sigilo Arbusto</div>
+          <div><kbd>Shift+W+C</kbd> Derrape</div>
+          <div><kbd>Clic Izq</kbd> Disparar</div>
+          <div><kbd>Clic Der</kbd> Mira / Zoom</div>
+          <div><kbd>1</kbd>–<kbd>7</kbd> Armas</div>
+          <div><kbd>8</kbd> Armas pesadas</div>
+          <div><kbd>9</kbd> Explosivos</div>
+          <div><kbd>R</kbd> Recargar</div>
+          <div><kbd>H</kbd> Botiquín (2s)</div>
+          <div><kbd>Q</kbd> Venda (2s)</div>
+          <div><kbd>G</kbd> Granada (mantén para cocinar)</div>
+          <div><kbd>V</kbd> Cámara 1ra/3ra</div>
+          <div><kbd>M</kbd> Silenciar</div>
+        </div>
       </div>
     </div>
   </section>

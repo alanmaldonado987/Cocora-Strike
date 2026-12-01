@@ -89,3 +89,35 @@ export async function captureSplash({ width = 1920, height = 1080, quality = 0.8
   const res = await fetch('/__splash', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
   return res.json();
 }
+
+/**
+ * Fondo del lobby (client/assets/ui/lobby_bg.jpg): el valle con el monumento COCORA en la colina, enmarcado por
+ * palmas de cera, sin personajes (el lobby dibuja encima, en 3D, el personaje elegido).
+ */
+export async function captureLobbyBackground({ width = 1920, height = 1080, quality = 0.85 } = {}) {
+  const { THREE, renderer, scene, world, localPlayer } = window.__cocoro;
+  const map = world.mapData;
+  const mon = map.cocoraMonument;
+  const cam = new THREE.PerspectiveCamera(55, width / height, 0.1, 1500);
+  const px = mon.x + 22;
+  const pz = mon.z + 46;
+  cam.position.set(px, map.getTerrainHeightAt(px, pz) + 5, pz);
+  cam.lookAt(mon.x - 2, mon.y + 2, mon.z);
+  localPlayer.x = px;
+  localPlayer.y = cam.position.y;
+  localPlayer.z = pz;
+  for (let i = 0; i < 8; i++) {
+    world.updateRenderBudget?.(localPlayer, cam, 0.05);
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  const prevRatio = renderer.getPixelRatio();
+  const prevSize = renderer.getSize(new THREE.Vector2());
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height, false);
+  renderer.render(scene, cam);
+  const blob = await new Promise((r) => renderer.domElement.toBlob(r, 'image/jpeg', quality));
+  renderer.setPixelRatio(prevRatio);
+  renderer.setSize(prevSize.x, prevSize.y, false);
+  const res = await fetch('/__splash?name=lobby_bg', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+  return res.json();
+}

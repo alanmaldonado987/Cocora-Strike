@@ -7,7 +7,8 @@
 //   Abrir http://localhost:3002/?debug, esperar a que cargue y en la consola:
 //     await import('/__splash-scene.js').then((m) => m.captureSplash())
 //   tools/splash_scene.js compone la escena, la dibuja a 1920x1080 y la envía a POST /__splash, que la guarda en
-//   client/assets/ui/splash.jpg.
+//   client/assets/ui/splash.jpg. El fondo del lobby (sin personajes):
+//     await import('/__splash-scene.js').then((m) => m.captureLobbyBackground())
 // Solo para desarrollo: no forma parte del servidor del juego.
 
 import express from 'express';
@@ -39,10 +40,13 @@ app.use('/shared', express.static(path.join(ROOT, 'shared')));
 app.use(express.static(path.join(ROOT, 'client')));
 
 app.get('/__splash-scene.js', (_req, res) => res.type('text/javascript').sendFile(path.join(ROOT, 'tools', 'splash_scene.js')));
+// ?name=lobby_bg guarda el fondo del lobby; sin nombre, el arte de la pantalla de carga
+const OUTPUTS = { splash: OUT, lobby_bg: path.join(ROOT, 'client', 'assets', 'ui', 'lobby_bg.jpg') };
 app.post('/__splash', express.raw({ type: 'image/jpeg', limit: '20mb' }), (req, res) => {
-  fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, req.body);
-  console.log(`[splash] guardado ${path.relative(ROOT, OUT)} (${Math.round(req.body.length / 1024)} KB)`);
+  const out = OUTPUTS[req.query.name] || OUT;
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, req.body);
+  console.log(`[splash] guardado ${path.relative(ROOT, out)} (${Math.round(req.body.length / 1024)} KB)`);
   res.json({ ok: true, bytes: req.body.length });
 });
 

@@ -39,15 +39,15 @@ export function createLobby({ ui, getSelfId }) {
   /** Banner con la URL LAN para que otros equipos de la red se unan. */
   function showNetworkInfo(info) {
     if (ui.lanBanner && info.lanUrls && info.lanUrls.length > 0) {
-      ui.lanBanner.textContent = `🌐 Red Local Wi-Fi / LAN: ${info.lanUrls[0]}`;
+      ui.lanBanner.textContent = `🌐 LAN: ${info.lanUrls[0]}`;
+      ui.lanBanner.title = 'Comparte esta dirección con quienes estén en tu red Wi-Fi para jugar juntos';
       ui.lanBanner.classList.remove('hidden');
     }
   }
 
-  /** Oculta el formulario de apodo y muestra la sala de espera. */
+  /** Ya dentro de la sala (el lobby principal se muestra desde el arranque; esto marca que hay conexión). */
   function showWaitingRoom() {
-    ui.joinPanel.classList.add('hidden');
-    ui.waitingPanel.classList.remove('hidden');
+    ui.lobbyScreen.classList.add('is-online');
   }
 
   /** Refleja el estado del lobby enviado por el servidor. */
@@ -134,17 +134,39 @@ export function createLobby({ ui, getSelfId }) {
       audio.init();
       armory?.open();
     });
-    function submitJoinLobby() {
-      audio.init();
+    // Entrar a la sala (al arrancar) o cambiar de apodo (volver a entrar con el nuevo: el servidor reemplaza la
+    // ficha del mismo jugador). Sin apodo se inventa uno de arriero.
+    let joinedAs = null;
+    function submitJoinLobby({ silent = false } = {}) {
+      if (!silent) audio.init();
       const raw = ui.nicknameInput.value.trim();
       const myNickname = raw || `Arriero_${Math.floor(100 + Math.random() * 899)}`;
+      ui.nicknameInput.value = myNickname;
+      if (myNickname === joinedAs) return;
+      joinedAs = myNickname;
       onNickname(myNickname);
       net.joinLobby(myNickname);
     }
+    autoJoin = (savedName) => {
+      ui.nicknameInput.value = savedName || '';
+      submitJoinLobby({ silent: true });
+    };
 
-    ui.btnJoin.addEventListener('click', submitJoinLobby);
+    ui.btnJoin.addEventListener('click', () => {
+      submitJoinLobby();
+      ui.nicknameInput.blur();
+    });
     ui.nicknameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') submitJoinLobby();
+      if (e.key === 'Enter') {
+        submitJoinLobby();
+        ui.nicknameInput.blur();
+      } else if (e.key === 'Escape') {
+        ui.nicknameInput.value = joinedAs || '';
+        ui.nicknameInput.blur();
+      }
+    });
+    ui.nicknameInput.addEventListener('blur', () => {
+      if (ui.nicknameInput.value.trim() && ui.nicknameInput.value.trim() !== joinedAs) submitJoinLobby();
     });
 
     function sendBotConfigFromSelectors() {
@@ -213,10 +235,20 @@ export function createLobby({ ui, getSelfId }) {
   // volver a evaluar si es el anfitrión; si no, un anfitrión solo en la sala veía sus controles desactivados.
   // Se redibuja el último estado completo (no solo los controles) para que también la ficha propia diga «TÚ» en vez
   // de «LAN» y el texto de la sala sea el del anfitrión, que antes quedaban mal hasta que entraba otro humano.
+  let autoJoin = () => {};
   function refreshHostControls() {
     if (lastLobbyState) renderLobbyState(lastLobbyState);
     else applyHostControls();
   }
 
-  return { showNetworkInfo, showWaitingRoom, renderLobbyState, renderGameOver, bindControls, refreshHostControls };
+  return {
+    showNetworkInfo,
+    showWaitingRoom,
+    renderLobbyState,
+    renderGameOver,
+    bindControls,
+    refreshHostControls,
+    /** Entra a la sala con el apodo guardado (o uno inventado) sin esperar a que el jugador lo escriba. */
+    autoJoin: (savedName) => autoJoin(savedName)
+  };
 }

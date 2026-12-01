@@ -151,7 +151,8 @@ export const effectMethods = {
       }
     }
 
-    if (endPoint) {
+    // El impacto (polvo, astillas, chispas o sangre) lo dibuja world/gunFx.js; aquí queda solo como respaldo
+    if (endPoint && !this.impactFxExternal) {
       const pCount = hitPlayer ? 6 : 4;
       const mat = hitPlayer ? this.poolMats.hitRed : this.poolMats.sparkGold;
       for (let i = 0; i < pCount; i++) {

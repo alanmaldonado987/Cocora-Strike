@@ -56,12 +56,15 @@ export const playerActionsMethods = {
       });
     } else if (p.state === PLAYER_STATE.SKYDIVING && clearance >= PARACHUTE_CONFIG.minClearanceToOpen) {
       p.state = PLAYER_STATE.PARACHUTING;
+      // Este aviso llega antes que el paso de movimiento con la misma pulsación: sin la pausa, ese paso lo cerraba
+      p.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       p.fallPeakY = p.y;
       p.vy = -computeTargetDescentSpeed(p.jumpAltitude, 'parachuting', p.pitch);
       this.io.emit(S2C.PLAYER_JUMPED, { playerId: p.id, state: PLAYER_STATE.PARACHUTING });
     } else if (p.state === PLAYER_STATE.GROUND && clearance >= PARACHUTE_CONFIG.minClearanceToOpen) {
       p.jumpAltitude = Math.max(PARACHUTE_CONFIG.minJumpHeightRef, clearance);
       p.state = PLAYER_STATE.PARACHUTING;
+      p.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       p.isSliding = false;
       p.isCrouching = false;
       p.onGround = false;

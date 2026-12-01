@@ -201,6 +201,7 @@ const lobby = createLobby({ ui, getSelfId: () => net.selfId });
 const decals = createDecals(scene, () => currentMap, () => localPlayer);
 // Vainas que caen y humo del cañón al disparar
 const gunFx = createGunFx(scene, () => currentMap, () => localPlayer);
+world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
 const _remoteMuzzle = new THREE.Vector3();
 const _remoteFwd = new THREE.Vector3();
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
@@ -462,6 +463,11 @@ const net = new NetworkManager(scene, {
 
   onShotFired(data) {
     world.spawnShotFX(data.origin, data.endPoint, data.hitPlayer, data.extraEnds);
+    // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
+    if (data.weapon !== 'fists' && data.endPoint) {
+      gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer));
+      if (Array.isArray(data.extraEnds)) for (const end of data.extraEnds) gunFx.emitImpact(end, data.origin, false);
+    }
     // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan
     if (data.weapon !== 'fists' && data.endPoint && !data.hitPlayer) decals.addBulletHole(data.origin, data.endPoint);
     if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {

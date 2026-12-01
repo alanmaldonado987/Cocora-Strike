@@ -69,3 +69,27 @@ test('paracaídas: cerca del suelo no se puede cerrar', () => {
   steps(st, 1, pressF);
   assert.equal(st.state, PLAYER_STATE.PARACHUTING);
 });
+
+test('paracaídas (servidor): el paso con la misma pulsación que lo abrió no lo cierra', async () => {
+  const { GameRoom } = await import('../server/gameRoom.js');
+  const room = new GameRoom({ emit() {}, to() { return { emit() {} }; } });
+  try {
+    room.addHumanPlayer({ id: 'p1', emit() {} }, 'Tester');
+    room.startGame({ autoFillBots: false, botCount: 0, botDifficulty: 'easy' });
+    clearInterval(room.tickInterval);
+    const p = room.players.get('p1');
+    const floor = room.map.getFloorBelowY(X, 260, Z);
+    Object.assign(p, { x: X, y: floor + 150, z: Z, state: PLAYER_STATE.SKYDIVING, onGround: false, vy: -15 });
+    // 1) El cliente abre con Espacio y avisa (PLAYER_JUMP): el servidor lo abre al instante
+    room.handlePlayerJump('p1');
+    assert.equal(p.state, PLAYER_STATE.PARACHUTING);
+    // 2) Llega el paso de movimiento con esa misma pulsación de Espacio
+    const seq0 = (p.lastProcessedSeq || p.lastSeq || 0) + 1;
+    const steps = [];
+    for (let i = 0; i < 6; i++) steps.push({ seq: seq0 + i, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: i < 3 ? PLAYER_INPUT_BUTTONS.JUMP : 0 });
+    room.handlePlayerInput('p1', { steps });
+    assert.equal(p.state, PLAYER_STATE.PARACHUTING, 'sigue abierto');
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});

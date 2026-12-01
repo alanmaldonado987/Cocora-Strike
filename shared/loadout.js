@@ -3,13 +3,18 @@
 // Lo usan el cliente (selector de la sala, avatar) y el servidor (validación y reparto al iniciar la partida).
 // @ts-check
 
-/** Uniformes (modelos en client/assets/models/characters). 'auto' = según el color del jugador, como antes. */
+/**
+ * Personajes (modelos en client/assets/models/characters). 'auto' = un uniforme del Ejército según el color del
+ * jugador, como antes. El paisa y el guerrillero vienen de CocoraStrikeUnity (tools/build_character_variants.mjs).
+ */
 export const CHARACTER_OPTIONS = Object.freeze([
-  Object.freeze({ id: 'auto', label: 'Automático (según tu color)' }),
-  Object.freeze({ id: 'base', label: 'Soldado regular' }),
-  Object.freeze({ id: 'selva', label: 'Fuerzas de selva' }),
-  Object.freeze({ id: 'oficial', label: 'Oficial' }),
-  Object.freeze({ id: 'montana', label: 'Batallón de alta montaña' })
+  Object.freeze({ id: 'auto', label: 'Automático', hint: 'Uniforme según tu color' }),
+  Object.freeze({ id: 'base', label: 'Soldado regular', hint: 'Ejército' }),
+  Object.freeze({ id: 'selva', label: 'Fuerzas de selva', hint: 'Ejército' }),
+  Object.freeze({ id: 'oficial', label: 'Oficial', hint: 'Ejército' }),
+  Object.freeze({ id: 'montana', label: 'Alta montaña', hint: 'Ejército' }),
+  Object.freeze({ id: 'paisa', label: 'Campesino paisa', hint: 'Arriero del Quindío' }),
+  Object.freeze({ id: 'guerrillero', label: 'Guerrillero', hint: 'Insurgente' })
 ]);
 
 /**
@@ -17,11 +22,11 @@ export const CHARACTER_OPTIONS = Object.freeze([
  * explosivos siguen saliendo del botín (si no, el battle royale perdería su búsqueda inicial).
  */
 export const STARTING_WEAPON_OPTIONS = Object.freeze([
-  Object.freeze({ id: 'fists', label: 'Machete (sin arma de fuego)' }),
-  Object.freeze({ id: 'pistol', label: 'Pistola' }),
-  Object.freeze({ id: 'revolver', label: 'Revólver' }),
-  Object.freeze({ id: 'smg', label: 'Subfusil' }),
-  Object.freeze({ id: 'shotgun', label: 'Escopeta' })
+  Object.freeze({ id: 'fists', label: 'Machete', hint: 'Sin arma de fuego' }),
+  Object.freeze({ id: 'pistol', label: 'Pistola', hint: 'Ligera' }),
+  Object.freeze({ id: 'revolver', label: 'Revólver', hint: 'Seis tiros' }),
+  Object.freeze({ id: 'smg', label: 'Subfusil', hint: 'Ráfaga corta' }),
+  Object.freeze({ id: 'shotgun', label: 'Escopeta', hint: 'Corta distancia' })
 ]);
 
 export const DEFAULT_LOADOUT = Object.freeze({ character: 'auto', weapon: 'fists' });

@@ -37,6 +37,8 @@ import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
+import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
+import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
@@ -647,21 +649,40 @@ localPlayer.onCameraModeChanged = (mode) => {
 localPlayer.setWeaponSkins(loadSavedWeaponSkins());
 // Precalentar en segundo plano las armas procedurales (bots y rivales pueden usar cualquier apariencia)
 warmWeaponVariantTemplates(Object.values(localPlayer.weaponSkins));
-const armory = createArmory({
-  onChange(skins) {
-    localPlayer.setWeaponSkins(skins);
-    net.sendWeaponSkins(skins);
-  }
-});
 const loadoutPicker = createLoadoutPicker({
-  characterSelect: document.getElementById('character-select'),
-  weaponSelect: document.getElementById('starting-weapon-select'),
+  characterContainer: document.getElementById('character-cards'),
+  weaponContainer: document.getElementById('weapon-cards'),
   onChange(next) {
     loadout = next;
     if (net.selfId) net.sendLoadout(next);
   }
 });
 loadout = loadoutPicker.get();
+/** Retratos de las armas iniciales con la apariencia de la armería (se rehacen al cambiarla). */
+function refreshWeaponPortraits() {
+  try {
+    const skins = localPlayer.weaponSkins || {};
+    loadoutPicker.setWeaponImages(renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] }))));
+  } catch (err) {
+    console.warn('[sala] no se pudieron dibujar las armas del selector:', err?.message || err);
+  }
+}
+// Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
+requestAnimationFrame(() => {
+  try {
+    loadoutPicker.setCharacterImages(renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto')));
+  } catch (err) {
+    console.warn('[sala] no se pudieron dibujar los personajes del selector:', err?.message || err);
+  }
+  refreshWeaponPortraits();
+});
+const armory = createArmory({
+  onChange(skins) {
+    localPlayer.setWeaponSkins(skins);
+    net.sendWeaponSkins(skins);
+    refreshWeaponPortraits();
+  }
+});
 
 lobby.bindControls({
   audio,

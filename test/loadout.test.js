@@ -17,6 +17,9 @@ const sock = (id) => ({ id, emit() {} });
 
 test('loadout: el saneado acepta solo valores del catálogo', () => {
   assert.deepEqual(sanitizeLoadout({ character: 'selva', weapon: 'smg' }), { character: 'selva', weapon: 'smg' });
+  assert.deepEqual(sanitizeLoadout({ character: 'paisa', weapon: 'fists' }), { character: 'paisa', weapon: 'fists' });
+  assert.equal(sanitizeLoadout({ character: 'guerrillero' }).character, 'guerrillero');
+  for (const o of [...CHARACTER_OPTIONS, ...STARTING_WEAPON_OPTIONS]) assert.ok(o.label && o.hint, `tarjeta sin texto: ${o.id}`);
   assert.deepEqual(sanitizeLoadout({ character: 'ninja', weapon: 'sniper' }), DEFAULT_LOADOUT, 'francotirador no es arma inicial');
   assert.deepEqual(sanitizeLoadout(null), DEFAULT_LOADOUT);
   assert.deepEqual(sanitizers[C2S.SET_LOADOUT]({ character: 'oficial', weapon: 'pistol' }).loadout, { character: 'oficial', weapon: 'pistol' });

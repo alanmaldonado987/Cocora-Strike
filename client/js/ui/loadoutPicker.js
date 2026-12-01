@@ -1,9 +1,12 @@
 // client/js/ui/loadoutPicker.js
-// Selector de la sala: personaje (uniforme) y arma con la que se aparece en el mapa. Se guarda en el navegador
-// y se envía al servidor, que valida y reparte el arma al iniciar la partida.
+// Selector de la sala: tarjetas de personaje y de arma inicial (con su imagen). Se guarda en el navegador y se
+// envía al servidor, que valida y reparte el arma al iniciar la partida. Las imágenes las pone main.js cuando los
+// modelos están listos (ui/loadoutPortraits.js); hasta entonces cada tarjeta muestra un icono.
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, sanitizeLoadout } from '/shared/loadout.js';
 
 const STORAGE_KEY = 'cocora.loadout.v1';
+const CHARACTER_ICON = { auto: '🎲', paisa: '🤠', guerrillero: '🎯' };
+const WEAPON_ICON = { fists: '🔪' };
 
 export function loadSavedLoadout() {
   try {
@@ -21,35 +24,76 @@ function saveLoadout(loadout) {
   }
 }
 
-function fillSelect(select, options, value) {
-  if (!select) return;
-  select.replaceChildren(
+function buildCards(container, options, icons, fallbackIcon, onPick) {
+  const cards = new Map();
+  if (!container) return cards;
+  container.replaceChildren(
     ...options.map((o) => {
-      const opt = document.createElement('option');
-      opt.value = o.id;
-      opt.textContent = o.label;
-      return opt;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'loadout-card';
+      btn.dataset.id = o.id;
+      btn.setAttribute('role', 'radio');
+      btn.title = `${o.label} · ${o.hint}`;
+      const art = document.createElement('span');
+      art.className = 'loadout-card-art';
+      art.textContent = icons[o.id] || fallbackIcon;
+      const name = document.createElement('span');
+      name.className = 'loadout-card-name';
+      name.textContent = o.label;
+      const hint = document.createElement('span');
+      hint.className = 'loadout-card-hint';
+      hint.textContent = o.hint;
+      btn.append(art, name, hint);
+      btn.addEventListener('click', () => onPick(o.id));
+      cards.set(o.id, { btn, art });
+      return btn;
     })
   );
-  select.value = value;
+  container.setAttribute('role', 'radiogroup');
+  return cards;
+}
+
+function markSelected(cards, id) {
+  for (const [cid, { btn }] of cards) {
+    const on = cid === id;
+    btn.classList.toggle('selected', on);
+    btn.setAttribute('aria-checked', String(on));
+  }
+}
+
+function setImages(cards, images) {
+  for (const [id, url] of images) {
+    const card = cards.get(id);
+    if (!card || !url) continue;
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = '';
+    img.draggable = false;
+    card.art.replaceChildren(img);
+    card.art.classList.add('has-image');
+  }
 }
 
 /**
- * Llena los dos selects y avisa cada cambio.
- * @param {{ characterSelect: HTMLSelectElement|null, weaponSelect: HTMLSelectElement|null, onChange: (l: {character: string, weapon: string}) => void }} opts
+ * @param {{ characterContainer: HTMLElement|null, weaponContainer: HTMLElement|null, onChange: (l: {character: string, weapon: string}) => void }} opts
  */
-export function createLoadoutPicker({ characterSelect, weaponSelect, onChange }) {
+export function createLoadoutPicker({ characterContainer, weaponContainer, onChange }) {
   let current = loadSavedLoadout();
-  fillSelect(characterSelect, CHARACTER_OPTIONS, current.character);
-  fillSelect(weaponSelect, STARTING_WEAPON_OPTIONS, current.weapon);
-  const update = () => {
-    current = sanitizeLoadout({ character: characterSelect?.value, weapon: weaponSelect?.value });
+  const pick = (patch) => {
+    current = sanitizeLoadout({ ...current, ...patch });
+    markSelected(characterCards, current.character);
+    markSelected(weaponCards, current.weapon);
     saveLoadout(current);
     onChange?.(current);
   };
-  characterSelect?.addEventListener('change', update);
-  weaponSelect?.addEventListener('change', update);
+  const characterCards = buildCards(characterContainer, CHARACTER_OPTIONS, CHARACTER_ICON, '🪖', (id) => pick({ character: id }));
+  const weaponCards = buildCards(weaponContainer, STARTING_WEAPON_OPTIONS, WEAPON_ICON, '🔫', (id) => pick({ weapon: id }));
+  markSelected(characterCards, current.character);
+  markSelected(weaponCards, current.weapon);
   return {
-    get: () => ({ ...current })
+    get: () => ({ ...current }),
+    setCharacterImages: (images) => setImages(characterCards, images),
+    setWeaponImages: (images) => setImages(weaponCards, images)
   };
 }

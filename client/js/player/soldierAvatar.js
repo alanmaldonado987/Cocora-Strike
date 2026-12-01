@@ -85,9 +85,18 @@ let _loading = null;
  * Cuerpos alternativos del Ejército (Meshy, mismo esqueleto de 24 huesos que soldier.glb): reutilizan los clips y la
  * pose de apuntado del soldado base; cada jugador recibe uno según su colorIdx. Si ninguno carga, se usa el base.
  */
-const SOLDIER_VARIANT_FILES = ['characters/soldier_selva.glb', 'characters/soldier_oficial.glb', 'characters/soldier_montana.glb'];
+const SOLDIER_VARIANT_FILES = [
+  'characters/soldier_selva.glb',
+  'characters/soldier_oficial.glb',
+  'characters/soldier_montana.glb',
+  // Personajes de CocoraStrikeUnity con el esqueleto del soldado (tools/build_character_variants.mjs)
+  'characters/character_paisa.glb',
+  'characters/character_guerrillero.glb'
+];
 /** Personaje del selector de la sala (shared/loadout.js) -> índice en SOLDIER_VARIANT_FILES; 'base' es el soldado base. */
-const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2 });
+const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4 });
+/** Con 'auto' solo se reparten uniformes del Ejército (como antes de existir el selector). */
+const AUTO_VARIANT_COUNT = 3;
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
 let _variants = [];
 
@@ -108,9 +117,33 @@ export function soldierTemplateFor(colorIdx, character = 'auto') {
   if (character === 'base') return _template;
   const chosen = CHARACTER_VARIANT_INDEX[character];
   if (chosen !== undefined) return _variants[chosen] || _template;
-  const available = _variants.filter(Boolean);
+  const available = _variants.slice(0, AUTO_VARIANT_COUNT).filter(Boolean);
   if (available.length === 0) return _template;
   return available[Math.abs(Math.trunc(Number(colorIdx) || 0)) % available.length];
+}
+
+/**
+ * Copia del personaje en una pose de reposo (primer tramo del clip de espera) para retratos de la sala: mide
+ * SOLDIER_HEIGHT_M, con los pies en y = 0 y mirando a +Z. null si el soldado aún no cargó.
+ * @param {string} character id de shared/loadout.js
+ */
+export function createSoldierPortraitModel(character) {
+  const tpl = soldierTemplateFor(0, character);
+  if (!tpl) return null;
+  const body = cloneSkinned(tpl.scene);
+  body.scale.setScalar(tpl.scale);
+  body.position.y = tpl.offsetY;
+  const idle = tpl.clips.get(SOLDIER_CLIPS.idle);
+  if (idle) {
+    const mixer = new THREE.AnimationMixer(body);
+    mixer.clipAction(idle).play();
+    // Sin detener la acción: al detenerla el mezclador devuelve los huesos a la pose de enlace (T)
+    mixer.setTime(Math.min(0.6, idle.duration * 0.25));
+  }
+  const holder = new THREE.Group();
+  holder.add(body);
+  holder.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  return holder;
 }
 
 /** Precarga el soldado y sus clips (una vez). Resuelve a true si quedó listo. */

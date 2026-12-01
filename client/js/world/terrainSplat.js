@@ -94,31 +94,39 @@ ${decl}
 varying vec4 vSplatA;
 varying vec4 vSplatB;
 varying vec2 vSplatXZ;
-vec3 splatSample(sampler2D tex, float tile) { return texture2D(tex, vSplatXZ * tile).rgb; }`
+// Muestreo con derivadas explícitas: así se puede saltar cada capa cuando su peso es ~0 sin romper el mipmap
+vec3 splatSample(sampler2D tex, float tile, vec2 dx, vec2 dy) { return textureGrad(tex, vSplatXZ * tile, dx * tile, dy * tile).rgb; }`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
 {
-  // Mezcla de capas según los pesos del vértice; el color plano del terreno queda debajo como base
+  // Mezcla de capas según los pesos del vértice; el color plano del terreno queda debajo como base.
+  // Solo se leen las capas con peso: casi todo el suelo tiene una o dos (antes se leían las 7 en cada píxel,
+  // ~2,3 ms de GPU en el pueblo con la UHD 620)
+  vec2 sdx = dFdx(vSplatXZ);
+  vec2 sdy = dFdy(vSplatXZ);
+  const float SPLAT_MIN = 0.004;
   float wSum = vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y;
   if (wSum > 0.002) {
-    vec3 texCol =
-      splatSample(tSplat_cobble, tSplatTile_cobble) * vSplatA.x +
-      splatSample(tSplat_trail, tSplatTile_trail) * vSplatA.y +
-      splatSample(tSplat_sand, tSplatTile_sand) * vSplatA.z +
-      splatSample(tSplat_riverbed, tSplatTile_riverbed) * vSplatA.w +
-      splatSample(tSplat_rock, tSplatTile_rock) * vSplatB.x +
-      splatSample(tSplat_soil, tSplatTile_soil) * vSplatB.y;
+    vec3 texCol = vec3(0.0);
+    if (vSplatA.x > SPLAT_MIN) texCol += splatSample(tSplat_cobble, tSplatTile_cobble, sdx, sdy) * vSplatA.x;
+    if (vSplatA.y > SPLAT_MIN) texCol += splatSample(tSplat_trail, tSplatTile_trail, sdx, sdy) * vSplatA.y;
+    if (vSplatA.z > SPLAT_MIN) texCol += splatSample(tSplat_sand, tSplatTile_sand, sdx, sdy) * vSplatA.z;
+    if (vSplatA.w > SPLAT_MIN) texCol += splatSample(tSplat_riverbed, tSplatTile_riverbed, sdx, sdy) * vSplatA.w;
+    if (vSplatB.x > SPLAT_MIN) texCol += splatSample(tSplat_rock, tSplatTile_rock, sdx, sdy) * vSplatB.x;
+    if (vSplatB.y > SPLAT_MIN) texCol += splatSample(tSplat_soil, tSplatTile_soil, sdx, sdy) * vSplatB.y;
     diffuseColor.rgb = mix(diffuseColor.rgb, texCol / wSum * 1.08, clamp(wSum, 0.0, 1.0) * 0.9);
   }
   // Pasto: se conserva su color estilizado y la textura solo aporta detalle de luminosidad
-  float gl = dot(splatSample(tSplat_grass, tSplatTile_grass), vec3(0.3333));
-  diffuseColor.rgb *= mix(1.0, 0.7 + gl * 1.25, vSplatB.z * 0.55);
+  if (vSplatB.z > SPLAT_MIN) {
+    float gl = dot(splatSample(tSplat_grass, tSplatTile_grass, sdx, sdy), vec3(0.3333));
+    diffuseColor.rgb *= mix(1.0, 0.7 + gl * 1.25, vSplatB.z * 0.55);
+  }
 }`
       );
   };
-  material.customProgramCacheKey = () => 'terrain-splat-v1';
+  material.customProgramCacheKey = () => 'terrain-splat-v2';
   material.needsUpdate = true;
   return true;
 }

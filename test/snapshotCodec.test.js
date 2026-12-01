@@ -29,6 +29,7 @@ function fullPlayer(id, overrides = {}) {
     unlockedWeapons: { pistol: true, rifle: false },
     weaponSkins: { pistol: 'v2:pistola-9mm' },
     throwables: { 'v2:molotov': 2 },
+    character: 'selva',
     ...overrides
   };
 }

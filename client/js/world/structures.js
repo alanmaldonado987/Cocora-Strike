@@ -3,6 +3,7 @@
 // geometrías por material, puertas interactivas/destructibles y ventanas rompibles.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildAH64ApacheWreckSite } from '/Modelos%203D/ah64Wreck.js';
 import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry } from '/Modelos%203D/avionesShared.js';
@@ -27,6 +28,52 @@ import {
   consolidatedAttributeNames,
   bakeMaterialAttributes
 } from './materialConsolidation.js';
+
+/**
+ * Funde las mallas de un grupo por material, en coordenadas del propio grupo (para piezas que se animan juntas,
+ * como el rotor del helicóptero estrellado: una llamada de dibujo por material en vez de una por pieza).
+ * Solo funde materiales simples y opacos con atributos compatibles; el resto queda igual.
+ * @param {THREE.Object3D} root
+ */
+export function mergeSubtreeByMaterial(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map();
+  root.traverse((o) => {
+    if (o === root || !o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.material?.transparent) return;
+    const g = o.geometry;
+    const names = Object.keys(g.attributes).sort().join(',');
+    const key = `${o.material.uuid}|${names}|${o.castShadow}|${o.receiveShadow}`;
+    let b = buckets.get(key);
+    if (!b) buckets.set(key, (b = { material: o.material, meshes: [], cast: o.castShadow, receive: o.receiveShadow }));
+    b.meshes.push(o);
+  });
+  const rel = new THREE.Matrix4();
+  for (const b of buckets.values()) {
+    if (b.meshes.length < 2) continue;
+    const parts = b.meshes.map((m) => {
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      rel.multiplyMatrices(inv, m.matrixWorld);
+      g.applyMatrix4(rel);
+      return g;
+    });
+    const merged = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, b.material);
+    mesh.castShadow = b.cast;
+    mesh.receiveShadow = b.receive;
+    for (const m of b.meshes) m.removeFromParent();
+    root.add(mesh);
+  }
+  // Grupos que quedaron vacíos
+  for (let i = root.children.length - 1; i >= 0; i--) {
+    const ch = root.children[i];
+    let hasMesh = false;
+    ch.traverse((o) => { if (o.isMesh) hasMesh = true; });
+    if (!hasMesh && !ch.isMesh) ch.removeFromParent();
+  }
+}
 
 function zocaloOrBeamMat(beamMat) {
   return beamMat;
@@ -185,6 +232,11 @@ export const structureMethods = {
       found.castShadow = true;
       found.receiveShadow = true;
       g.add(found);
+      // Las ruinas son el modelo de Unity (edificación de época): aquí solo va el cimiento
+      if (rh.glb) {
+        this.structuresGroup.add(g);
+        continue;
+      }
 
       const weatheredWall = createCelToonMaterial({ color: '#d6d3d1' });
       const addBrokenWall = (wx, wz, sx, sy, sz) => {
@@ -619,8 +671,17 @@ export const structureMethods = {
     const keepRoots = new Set();
     for (const entry of this.doorVisuals.values()) keepRoots.add(entry.pivot);
     for (const anchor of this.lightAnchors) keepRoots.add(anchor);
-    if (this.heliAnimState?.rotorHead) keepRoots.add(this.heliAnimState.rotorHead);
-    if (this.heliAnimState?.chinGun) keepRoots.add(this.heliAnimState.chinGun);
+    // El rotor gira: sus ~20 piezas se funden por material dentro de su propio grupo (sigue girando entero).
+    // El cañón no se mueve: entra en la fusión estática normal.
+    if (this.heliAnimState?.rotorHead) {
+      mergeSubtreeByMaterial(this.heliAnimState.rotorHead);
+      keepRoots.add(this.heliAnimState.rotorHead);
+    }
+    if (this.heliAnimState?.chinGun) {
+      this.heliAnimState.chinGun.traverse((o) => {
+        delete o.userData.keepSeparate;
+      });
+    }
     if (this.heliAnimState?.fireMeshes) {
       for (const f of this.heliAnimState.fireMeshes) keepRoots.add(f.mesh);
     }

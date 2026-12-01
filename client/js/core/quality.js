@@ -17,9 +17,9 @@ export const MAX_PIXEL_RATIO = 1.5;
 // renderScale*: escala de la resolución INTERNA de la escena respecto del canvas (upscaler.js la reescala con
 // nitidez); la resolución dinámica se mueve entre esos dos valores. msaaSamples: antialiasing de esa textura.
 export const QUALITY_PRESETS = Object.freeze({
-  baja: Object.freeze({ id: 'baja', maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0 }),
-  media: Object.freeze({ id: 'media', maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4 }),
-  alta: Object.freeze({ id: 'alta', maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4 })
+  baja: Object.freeze({ id: 'baja', maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, pointLights: 2 }),
+  media: Object.freeze({ id: 'media', maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, pointLights: 4 }),
+  alta: Object.freeze({ id: 'alta', maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, pointLights: 6 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';
@@ -181,9 +181,18 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       // proyecta sombra lleva su material de profundidad, sin niebla y hacia una textura, como en esa pasada.
       if (withShadows) {
         const swapped = [];
+        // Lo que no proyecta sombra queda sin material durante esta pasada (compile de three recorre también lo
+        // oculto): si no, sus materiales normales se compilaban otra vez sin niebla, una variante que el juego nunca
+        // usa (~45 programas de más y varios segundos en la primera visita con la GPU integrada)
+        const bare = [];
         for (const root of unit) {
           root.traverse((o) => {
-            if (!(o.isMesh || o.isLine || o.isPoints) || !o.castShadow || !o.material || Array.isArray(o.material)) return;
+            if (!(o.isMesh || o.isLine || o.isPoints || o.isSprite)) return;
+            if (!o.castShadow || !o.material || Array.isArray(o.material)) {
+              if (o.material) bare.push([o, o.material]);
+              o.material = null;
+              return;
+            }
             swapped.push([o, o.material]);
             o.material = shadowDepthMaterialFor(o, o.material, shared);
           });
@@ -198,6 +207,7 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
             for (const [o, m] of swapped) o.material = m;
           }
         }
+        for (const [o, m] of bare) o.material = m;
       }
       await yieldNow();
     }

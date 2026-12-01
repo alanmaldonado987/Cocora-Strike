@@ -13,6 +13,7 @@ import {
   GAME_PHASE,
   MOVE_MODE,
   PLAYER_STATE,
+  WEAPONS,
   attachPhysicsWorld,
   disposePhysicsWorld
 } from '../../shared/mapData.js';
@@ -177,6 +178,28 @@ export const lobbyMethods = {
     p.weaponSkins = skins;
   },
 
+  /** Personaje y arma inicial elegidos en la sala (ya validados con shared/loadout.js). */
+  setLoadout(socketId, loadout) {
+    const p = this.players.get(socketId);
+    if (!p || p.isBot || !loadout) return;
+    p.loadout = { ...loadout };
+    if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
+  },
+
+  /**
+   * Arma con la que aparece en el mapa: desbloqueada, con el cargador lleno, media munición inicial de reserva y en
+   * la mano. El machete ('fists') es lo de siempre.
+   */
+  applyStartingWeapon(p) {
+    const w = p.loadout?.weapon;
+    const spec = WEAPONS[w];
+    if (!spec || w === 'fists' || !p.weapons?.[w]) return;
+    p.weapons[w].unlocked = true;
+    p.weapons[w].mag = spec.magSize;
+    p.reserveAmmo += Math.round((spec.startAmmo || 24) * 0.5);
+    p.equipped = w;
+  },
+
   /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
   pickNextSeed() {
     this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
@@ -190,6 +213,7 @@ export const lobbyMethods = {
       name: p.name,
       isBot: p.isBot,
       colorIdx: p.colorIdx,
+      character: p.loadout?.character || 'auto',
       spectating: p.spectating
     }));
     const botCount = list.filter((p) => p.isBot).length;
@@ -332,6 +356,7 @@ export const lobbyMethods = {
       p.healingItem = null;
       p.reloadingUntil = 0;
       p.reloadWeapon = null;
+      this.applyStartingWeapon(p);
 
       if (p.isBot && p.ai) {
         p.ai.jumpDelay = 1.6 + rng() * (this.plane.maxDuration * 0.75);

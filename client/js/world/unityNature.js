@@ -20,7 +20,13 @@ export const UNITY_NATURE = Object.freeze({
   coffeeBushes: { url: 'nature/coffee_bush.glb', fit: 'height', wind: 'low', tint: 1.05 },
   tallGrass: { url: 'nature/tall_grass.glb', fit: 'height', wind: 'low', tint: 2.2 },
   boulders: { url: 'nature/boulder.glb', fit: 'size', wind: null, tint: 1.4 },
-  fallenLogs: { url: 'nature/fallen_log.glb', fit: 'size', wind: null, tint: 2.4 }
+  fallenLogs: { url: 'nature/fallen_log.glb', fit: 'size', wind: null, tint: 2.4 },
+  // Especies propias de Unity (listas del mapa en shared/map/props.js): altura en metros con escala 1, como las
+  // alturas esperadas de PropPlacer.cs; versión lejana de tools/build_nature_lods.mjs
+  jungleTrees: { url: 'nature/jungle_tree.glb', lod: 'nature/jungle_tree_lod.glb', height: 16, wind: 'tall', tint: 1.4 },
+  junglePalms: { url: 'nature/jungle_palm.glb', lod: 'nature/jungle_palm_lod.glb', height: 12, wind: 'tall', tint: 1.3 },
+  guadua: { url: 'nature/guadua.glb', lod: 'nature/guadua_lod.glb', height: 9, wind: 'tall', tint: 1.3 },
+  plantains: { url: 'nature/plantain.glb', lod: 'nature/plantain_lod.glb', height: 4, wind: 'low', tint: 1.3 }
 });
 
 /**
@@ -36,7 +42,7 @@ export function relativeTint(color, strength = 0.4) {
   return color;
 }
 
-/** key -> { geometry (sin escalar, en flotantes), map } */
+/** key -> { geometry (sin escalar, en flotantes), map, lodGeometry } */
 const _sources = new Map();
 
 /** Copia un atributo (posiblemente cuantizado: enteros normalizados) a Float32 con sus valores reales. */
@@ -78,9 +84,14 @@ export async function preloadUnityNature() {
     Object.entries(UNITY_NATURE).map(async ([key, spec]) => {
       if (_sources.has(key)) return;
       try {
-        const gltf = await loadCocoraGltf(spec.url);
+        const [gltf, lodGltf] = await Promise.all([
+          loadCocoraGltf(spec.url),
+          spec.lod ? loadCocoraGltf(spec.lod).catch(() => null) : null
+        ]);
         const merged = mergeModel(gltf.scene);
-        if (merged) _sources.set(key, merged);
+        if (!merged) return;
+        merged.lodGeometry = lodGltf ? mergeModel(lodGltf.scene)?.geometry || null : null;
+        _sources.set(key, merged);
       } catch (err) {
         console.warn(`[unityNature] sin ${spec.url}:`, err?.message || err);
       }
@@ -88,24 +99,40 @@ export async function preloadUnityNature() {
   );
 }
 
-/** Geometría de Unity escalada y centrada como el prototipo procedural `target` (base en y=0, centrada en XZ). */
-export function fitToPrototype(geometry, target, fit) {
+/**
+ * Geometría de Unity con la base en y=0, centrada en XZ y escalada: a la medida del prototipo procedural `target`
+ * ('height' iguala la altura, 'size' el lado mayor) o, si `target` es un número, a esa altura en metros.
+ * `lod` (opcional) recibe exactamente la misma transformación (sus UV y forma coinciden con el modelo completo).
+ * @returns {THREE.BufferGeometry | { geo: THREE.BufferGeometry, lod: THREE.BufferGeometry }}
+ */
+export function fitToPrototype(geometry, target, fit, lod = null) {
   const g = geometry.clone();
   g.computeBoundingBox();
-  target.computeBoundingBox();
   const s0 = g.boundingBox.getSize(new THREE.Vector3());
-  const s1 = target.boundingBox.getSize(new THREE.Vector3());
-  const k = fit === 'size' ? Math.max(s1.x, s1.y, s1.z) / Math.max(s0.x, s0.y, s0.z, 1e-6) : s1.y / Math.max(s0.y, 1e-6);
+  let k;
+  if (typeof target === 'number') {
+    k = target / Math.max(s0.y, 1e-6);
+  } else {
+    target.computeBoundingBox();
+    const s1 = target.boundingBox.getSize(new THREE.Vector3());
+    k = fit === 'size' ? Math.max(s1.x, s1.y, s1.z) / Math.max(s0.x, s0.y, s0.z, 1e-6) : s1.y / Math.max(s0.y, 1e-6);
+  }
   const c = g.boundingBox.getCenter(new THREE.Vector3());
-  g.translate(-c.x, -g.boundingBox.min.y, -c.z);
-  g.scale(k, k, k);
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
+  const minY = g.boundingBox.min.y;
+  const place = (x) => {
+    x.translate(-c.x, -minY, -c.z);
+    x.scale(k, k, k);
+    x.computeBoundingBox();
+    x.computeBoundingSphere();
+    return x;
+  };
+  place(g);
+  if (!lod) return g;
+  return { geo: g, lod: place(lod.clone()) };
 }
 
 /**
- * Prototipos de Unity listos para los lotes de foliage.js: key -> { geo, mat }. makeWindMat(map, 'tall'|'low') crea
+ * Prototipos de Unity listos para los lotes de foliage.js: key -> { geo, mat, lod }. makeWindMat(map, 'tall'|'low') crea
  * el material con viento; las rocas y troncos usan un toon sin viento.
  * @param {Record<string, THREE.BufferGeometry>} prototypes prototipos procedurales (para la medida)
  */
@@ -113,13 +140,15 @@ export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMa
   const out = {};
   for (const [key, spec] of Object.entries(UNITY_NATURE)) {
     const src = _sources.get(key);
-    const target = prototypes[key];
+    const target = spec.height ?? prototypes[key];
     if (!src || !target) continue;
-    const geo = fitToPrototype(src.geometry, target, spec.fit);
+    const fitted = fitToPrototype(src.geometry, target, spec.fit, src.lodGeometry);
+    const geo = fitted.isBufferGeometry ? fitted : fitted.geo;
+    const lod = fitted.isBufferGeometry ? null : fitted.lod;
     const mat = spec.wind ? makeWindMat(src.map, spec.wind) : makeStaticMat(src.map, key);
     mat.color.setScalar(spec.tint ?? 1);
     mat.userData.relativeInstanceTint = true;
-    out[key] = { geo, mat };
+    out[key] = { geo, mat, lod };
   }
   return out;
 }

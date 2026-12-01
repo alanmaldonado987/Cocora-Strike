@@ -276,10 +276,11 @@ export const foliageMethods = {
       this._unityFoliage = buildUnityNaturePrototypes(
         this.prototypes,
         (map, wind) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map),
-        (map, key) => createTexturedStaticMaterial(map, key === 'boulders' ? 'rock' : 'toon')
+        (map) => createTexturedStaticMaterial(map)
       );
-      for (const { geo, mat } of Object.values(this._unityFoliage)) {
+      for (const { geo, mat, lod } of Object.values(this._unityFoliage)) {
         this.sharedGeometries.add(geo);
+        if (lod) this.sharedGeometries.add(lod);
         this.sharedMaterials.add(mat);
       }
     }
@@ -405,6 +406,16 @@ export const foliageMethods = {
     const grass = use('tallGrass', this.windMatLow);
     addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
     addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
+    // Especies que solo existen como modelo de Unity (sin procedural de respaldo): selva, palma, guadua y plátano
+    const unityOnly = [
+      ['jungleTrees', 'forest', true],
+      ['junglePalms', 'forest', true],
+      ['guadua', 'forest', true],
+      ['plantains', 'shrub', false]
+    ];
+    for (const [key, tier, cast] of unityOnly) {
+      if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, U[key].lod);
+    }
     addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover');
     addBatch(map.props.coffeeBushes, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
     addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');

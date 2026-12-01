@@ -24,6 +24,7 @@ export const C2S = Object.freeze({
   PLAYER_INTERACT_DOOR: 'player_interact_door',
   PLAYER_BREAK_WINDOW: 'player_break_window',
   SET_WEAPON_SKINS: 'set_weapon_skins',
+  SET_LOADOUT: 'set_loadout',
   PLAYER_SELECT_THROWABLE: 'player_select_throwable'
 });
 

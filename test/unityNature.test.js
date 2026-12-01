@@ -36,7 +36,16 @@ test('relativeTint conserva el matiz pero no oscurece la textura', () => {
 test('cada especie de Unity tiene modelo, ajuste y aclarado', () => {
   for (const [key, spec] of Object.entries(UNITY_NATURE)) {
     assert.match(spec.url, /^nature\/.+\.glb$/, key);
-    assert.ok(spec.fit === 'height' || spec.fit === 'size', key);
+    assert.ok(spec.fit === 'height' || spec.fit === 'size' || spec.height > 0, key);
     assert.ok(spec.tint >= 1 && spec.tint <= 3, key);
   }
+});
+
+test('fitToPrototype a una altura en metros: el LOD recibe la misma transformación', () => {
+  const src = new THREE.BoxGeometry(2, 5, 2).translate(3, 4, 1);
+  const lod = new THREE.BoxGeometry(2, 5, 2).translate(3, 4, 1);
+  const { geo, lod: l } = fitToPrototype(src, 12, 'height', lod);
+  assert.ok(Math.abs(geo.boundingBox.getSize(new THREE.Vector3()).y - 12) < 1e-6);
+  assert.deepEqual(l.boundingBox.min.toArray(), geo.boundingBox.min.toArray());
+  assert.deepEqual(l.boundingBox.max.toArray(), geo.boundingBox.max.toArray());
 });

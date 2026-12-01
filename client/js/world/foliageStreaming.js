@@ -22,7 +22,10 @@ export const FOLIAGE_TIERS = Object.freeze({
   // deben verse a distancia de francotirador para que lo que ve el jugador coincida con el servidor
   cover: Object.freeze({ tileSize: 128, radius: 320, altitudeBoost: true }),
   // Palmas de cera y árboles: siempre visibles, con modelo simple lejos
-  tall: Object.freeze({ tileSize: 160, radius: Infinity, altitudeBoost: true, lodDistance: 140 })
+  tall: Object.freeze({ tileSize: 160, radius: Infinity, altitudeBoost: true, lodDistance: 140 }),
+  // Selva de Unity (ceibas, palmas de selva, guadua; ~2 500 triángulos cada una): siempre visibles, pero pasan a su
+  // modelo simplificado mucho antes (detalle completo hasta ~120 m)
+  forest: Object.freeze({ tileSize: 128, radius: Infinity, altitudeBoost: true, lodDistance: 30 })
 });
 
 /** Segundos entre revisiones (como UpdateInterval = 0.25 en PropStreamer.cs). */

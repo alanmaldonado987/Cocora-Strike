@@ -17,10 +17,10 @@ export const effectMethods = {
     slot.scale = scale;
     slot.ttl = ttl;
     slot.maxTtl = ttl;
-    slot.mesh.material = mat;
-    slot.mesh.position.set(x, y, z);
-    slot.mesh.scale.setScalar(scale);
-    slot.mesh.visible = true;
+    slot.mat = mat;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
   },
 
   _acquireTracer(ox, oy, oz, ex, ey, ez, hitPlayer) {
@@ -29,12 +29,18 @@ export const effectMethods = {
     slot.active = true;
     slot.ttl = 0.08;
     slot.maxTtl = 0.08;
-    slot.posAttr.setXYZ(0, ox, oy, oz);
-    slot.posAttr.setXYZ(1, ex, ey, ez);
-    slot.posAttr.needsUpdate = true;
-    slot.mat.color.setHex(hitPlayer ? 0xfde047 : 0xbae6fd);
-    slot.mat.opacity = 0.88;
-    slot.line.visible = true;
+    // Mismos colores de antes (#fde047 al impactar a un jugador, #bae6fd si no), en espacio lineal
+    if (hitPlayer) {
+      slot.r = 0.9823;
+      slot.g = 0.7454;
+      slot.b = 0.063;
+    } else {
+      slot.r = 0.491;
+      slot.g = 0.7913;
+      slot.b = 0.9823;
+    }
+    this.writeTracer(slot, ox, oy, oz, ex, ey, ez, 0.88);
+    this.tracerLines.visible = true;
   },
 
   spawnDoorBreakFX(x, y, z) {

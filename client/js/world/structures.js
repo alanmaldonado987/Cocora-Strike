@@ -19,6 +19,14 @@ import {
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCorniceRingGeometry } from './corniceGeometry.js';
 import { createCocoraModel } from './cocoraAssets.js';
+import { WindowBatcher } from './windowBatch.js';
+import { DoorBatcher } from './doorBatch.js';
+import {
+  consolidationKey,
+  getConsolidatedMaterial,
+  consolidatedAttributeNames,
+  bakeMaterialAttributes
+} from './materialConsolidation.js';
 
 function zocaloOrBeamMat(beamMat) {
   return beamMat;
@@ -38,7 +46,14 @@ export const structureMethods = {
     );
   },
 
+  /** Igual que buildRealisticStructuresAndPOIsSteps, de corrido. */
   buildRealisticStructuresAndPOIs(map) {
+    const steps = this.buildRealisticStructuresAndPOIsSteps(map);
+    while (!steps.next().done);
+  },
+
+  /** Estructuras del mapa como generador: cede entre secciones y cada 3 edificios (era ~1.6 s seguidos). */
+  *buildRealisticStructuresAndPOIsSteps(map) {
     const stoneMat = createCelToonMaterial({ color: '#788290' });
     const darkStoneMat = createCelToonMaterial({ color: '#535d6b' });
     const ruinStoneMat = createCelToonMaterial({ color: '#64707d' });
@@ -81,6 +96,7 @@ export const structureMethods = {
     this.structuresGroup.add(fountain);
 
     // 4 Puentes de Piedra Reparados ("Modelos 3D/": sin wireframe/contornos negros sucios ni bloques desfasados)
+    yield;
     for (const br of map.bridges) {
       const cleanBridge = buildCleanStoneBridge(br, map);
       cleanBridge.traverse((o) => {
@@ -91,6 +107,7 @@ export const structureMethods = {
 
     // Cuevas Rocosas Explorables
     const caveRockGeo = perturbGeometry(new THREE.DodecahedronGeometry(1.0, 1), 0.22, 141);
+    yield;
     for (const cv of map.caves || []) {
       const g = new THREE.Group();
       g.position.set(cv.x, cv.floorY, cv.z);
@@ -159,6 +176,7 @@ export const structureMethods = {
     }
 
     // Casas Destruidas / En Ruinas
+    yield;
     for (const rh of map.ruinedHouses || []) {
       const g = new THREE.Group();
       const foundH = Math.max(0.6, rh.floorY - rh.minGroundY);
@@ -207,6 +225,7 @@ export const structureMethods = {
     caveRockGeo.dispose();
 
     // Ruinas Precolombinas
+    yield;
     for (const r of map.ruins) {
       const g = new THREE.Group();
       const platform = new THREE.Mesh(new THREE.CylinderGeometry(10.8, 11.8, 3.0, 12), ruinStoneMat);
@@ -230,7 +249,10 @@ export const structureMethods = {
 
     // Casas Coloniales Reparadas ("Modelos 3D/": tejas 3D con computeVertexNormals() + luz cálida y ventanas con cristal transparente real)
     let warmHouseLights = 0;
+    yield;
+    let builtSinceYield = 0;
     for (const b of map.buildings) {
+      if (++builtSinceYield % 3 === 0) yield;
       const g = new THREE.Group();
       const foundH = Math.max(0.8, b.floorY - b.minGroundY);
       const foundation = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.72, foundH, b.d + 0.72), CM.stoneFoundation);
@@ -519,6 +541,9 @@ export const structureMethods = {
     }
 
     // Construir Puertas Interactivas/Destructibles (E para abrir/cerrar, destructibles a disparos)
+    // Hoja, panel y pomo de todas las puertas en tres InstancedMesh (doorBatch.js); cada puerta conserva su pivote
+    this.doorBatcher = new DoorBatcher(this.structuresGroup, { leaf: doorWoodMat, inset: zocaloOrBeamMat(beamMat), handle: goldMat });
+    yield;
     for (const d of map.doors || []) {
       const pivot = new THREE.Group();
       const halfW = d.width * 0.5;
@@ -527,58 +552,45 @@ export const structureMethods = {
       } else {
         pivot.position.set(d.x, d.y, d.z - halfW);
       }
-
-      const panelGroup = new THREE.Group();
-      if (d.axis === 'z') {
-        const leaf = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.height, 0.11), doorWoodMat);
-        leaf.position.set(halfW, d.height * 0.5, 0);
-        leaf.castShadow = true;
-        leaf.receiveShadow = true;
-        const inset = new THREE.Mesh(new THREE.BoxGeometry(d.width * 0.72, d.height * 0.36, 0.14), zocaloOrBeamMat(beamMat));
-        inset.position.set(halfW, d.height * 0.70, 0);
-        const handle = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), goldMat);
-        handle.position.set(d.width - 0.20, 1.05, 0.08);
-        panelGroup.add(leaf, inset, handle);
-      } else {
-        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.11, d.height, d.width), doorWoodMat);
-        leaf.position.set(0, d.height * 0.5, halfW);
-        leaf.castShadow = true;
-        leaf.receiveShadow = true;
-        const inset = new THREE.Mesh(new THREE.BoxGeometry(0.14, d.height * 0.36, d.width * 0.72), beamMat);
-        inset.position.set(0, d.height * 0.70, halfW);
-        const handle = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), goldMat);
-        handle.position.set(0.08, 1.05, d.width - 0.20);
-        panelGroup.add(leaf, inset, handle);
-      }
-      pivot.add(panelGroup);
-      this.structuresGroup.add(pivot);
+      const batchIndex = this.doorBatcher.add(d, pivot);
 
       this.doorVisuals.set(d.id, {
         data: d,
         pivot,
+        batchIndex,
         curAngle: 0,
         targetAngle: 0
       });
     }
+    this.doorBatcher.build();
 
     // Construir Ventanas Coloniales Transparentes y Rompibles (transparent: true, opacity: 0.35, depthWrite: false)
+    // Agrupadas por zona y material (windowBatch.js): romper una ventana colapsa solo sus vértices
     const shutterPalette = ['#2b6cb0', '#2f7a4f', '#c8652f', '#0284c7'];
     let winIdx = 0;
+    this.windowBatcher = new WindowBatcher(this.structuresGroup);
     for (const w of map.windows || []) {
       const frameHex = shutterPalette[winIdx % shutterPalette.length];
       winIdx++;
       const { group: wg } = buildColonialWindowGroup(w, frameHex);
-      this.structuresGroup.add(wg);
-      this.windowVisuals.set(w.id, { data: w, group: wg });
+      this.windowBatcher.add(w.id, wg);
+      this.windowVisuals.set(w.id, { data: w });
+    }
+    this.windowBatcher.build();
+    for (const w of map.windows || []) {
+      if (w.broken) this.windowBatcher.setVisible(w.id, false);
     }
 
+    yield;
     this.mergeStaticStructures();
+    yield;
     this.addEraStructures(map);
   },
 
   // Edificaciones de época (GLB del repo CocoraStrike) colocadas por shared/map/eraStructures.js. Se añaden
   // DESPUÉS de fusionar los estáticos: sus geometrías son compartidas entre copias y no deben bakearse.
   addEraStructures(map) {
+    this.eraModels = [];
     for (const e of map.eraStructures || []) {
       const model = createCocoraModel(`era_${e.key}`);
       if (!model) continue;
@@ -591,6 +603,7 @@ export const structureMethods = {
         }
       });
       this.structuresGroup.add(model);
+      this.eraModels.push(model);
     }
   },
 
@@ -598,12 +611,13 @@ export const structureMethods = {
   // monumento, restos del helicóptero...) que comparten material y banderas de sombra, agrupadas por
   // zonas de 64 m. Los triángulos, materiales y sombras son exactamente los mismos; solo cambia que
   // se envían en muchas menos llamadas de dibujo. Puertas, ventanas, piezas transparentes, ocultas
-  // o con lógica propia quedan intactas.
+  // o con lógica propia quedan intactas. Los materiales que solo difieren en color, rugosidad o metalicidad
+  // se agrupan en uno (materialConsolidation.js) y esos valores viajan como atributos de vértice.
   mergeStaticStructures() {
+    const consolidatedMats = (this._consolidatedMats ??= new Map());
     const root = this.structuresGroup;
     const keepRoots = new Set();
     for (const entry of this.doorVisuals.values()) keepRoots.add(entry.pivot);
-    for (const entry of this.windowVisuals.values()) keepRoots.add(entry.group);
     for (const anchor of this.lightAnchors) keepRoots.add(anchor);
     if (this.heliAnimState?.rotorHead) keepRoots.add(this.heliAnimState.rotorHead);
     if (this.heliAnimState?.chinGun) keepRoots.add(this.heliAnimState.chinGun);
@@ -614,7 +628,8 @@ export const structureMethods = {
     root.updateMatrixWorld(true);
     const rootInverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
     const defaultOnBeforeRender = THREE.Object3D.prototype.onBeforeRender;
-    const CELL = 64;
+    // 128 m: con la consolidación de materiales, menos llamadas sin dibujar más triángulos fuera de vista
+    const CELL = 128;
 
     const buckets = new Map();
     const visit = (obj, chainVisible) => {
@@ -630,13 +645,26 @@ export const structureMethods = {
       if (!geo.attributes.position || geo.morphAttributes.position) return;
       const names = Object.keys(geo.attributes).sort();
       for (const n of names) if (geo.attributes[n].isInterleavedBufferAttribute) return;
-      const signature = names.map((n) => n + geo.attributes[n].itemSize).join(',');
+      const matKey = consolidationKey(mat);
+      // En un grupo consolidado, `color` (y la rugosidad/metalicidad) salen del material de cada pieza
+      const extra = matKey ? consolidatedAttributeNames(mat) : [];
+      const partNames = matKey ? [...names.filter((n) => !extra.includes(n)), ...extra].sort() : names;
+      const signature = partNames.map((n) => n + (extra.includes(n) ? '' : geo.attributes[n].itemSize)).join(',');
       const e = obj.matrixWorld.elements;
       const cell = Math.floor(e[12] / CELL) + ':' + Math.floor(e[14] / CELL);
-      const key = [cell, mat.uuid, obj.castShadow, obj.receiveShadow, obj.renderOrder, obj.frustumCulled, signature].join('|');
+      const key = [cell, matKey ?? mat.uuid, obj.castShadow, obj.receiveShadow, obj.renderOrder, obj.frustumCulled, signature].join('|');
       let bucket = buckets.get(key);
       if (!bucket) {
-        bucket = { material: mat, names, meshes: [], castShadow: obj.castShadow, receiveShadow: obj.receiveShadow, renderOrder: obj.renderOrder, frustumCulled: obj.frustumCulled };
+        bucket = {
+          material: matKey ? getConsolidatedMaterial(mat, matKey, consolidatedMats) : mat,
+          consolidated: Boolean(matKey),
+          names: partNames,
+          meshes: [],
+          castShadow: obj.castShadow,
+          receiveShadow: obj.receiveShadow,
+          renderOrder: obj.renderOrder,
+          frustumCulled: obj.frustumCulled
+        };
         buckets.set(key, bucket);
       }
       bucket.meshes.push(obj);
@@ -654,6 +682,7 @@ export const structureMethods = {
         const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
         toMatrix.multiplyMatrices(rootInverse, mesh.matrixWorld);
         g.applyMatrix4(toMatrix);
+        if (bucket.consolidated) bakeMaterialAttributes(g, mesh.material);
         // Una escala en espejo invierte el sentido de los triángulos: restaurarlo
         if (toMatrix.determinant() < 0) {
           for (const n of bucket.names) {
@@ -758,12 +787,12 @@ export const structureMethods = {
     if (d.collider) d.collider.enabled = !d.isOpen && !d.destroyed;
 
     if (d.destroyed) {
-      entry.pivot.visible = false;
+      this.doorBatcher?.setVisible(entry.batchIndex, false);
       if (justDestroyed && spawnDebris) {
         this.spawnDoorBreakFX(d.x, d.y + 1.1, d.z);
       }
     } else {
-      entry.pivot.visible = true;
+      this.doorBatcher?.setVisible(entry.batchIndex, true);
       entry.targetAngle = d.isOpen ? d.swingSign * 1.48 : 0;
     }
   },
@@ -774,7 +803,7 @@ export const structureMethods = {
       const isBrk = set.has(id);
       entry.data.broken = isBrk;
       if (entry.data.collider) entry.data.collider.enabled = !isBrk;
-      entry.group.visible = !isBrk;
+      this.windowBatcher?.setVisible(id, !isBrk);
     }
   },
 
@@ -784,7 +813,7 @@ export const structureMethods = {
     if (!entry) return;
     entry.data.broken = true;
     if (entry.data.collider) entry.data.collider.enabled = false;
-    entry.group.visible = false;
+    this.windowBatcher?.setVisible(payload.windowId, false);
     if (spawnFX) {
       this.spawnWindowShatterFX(
         payload.x ?? entry.data.x,

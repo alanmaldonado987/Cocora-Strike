@@ -205,6 +205,12 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       hudCache.medkits = localPlayer.medkits;
       setTextIfChanged(hudCache, 'medkitText', ui.medkitCount, String(localPlayer.medkits));
     }
+    // Explosivos que lleva (todos los tipos): el atajo [G] lanza el que está elegido
+    const throwableCount = localPlayer.throwableCount?.() ?? 0;
+    if (ui.grenadeCount && hudCache.grenades !== throwableCount) {
+      hudCache.grenades = throwableCount;
+      setTextIfChanged(hudCache, 'grenadeText', ui.grenadeCount, String(throwableCount));
+    }
     if (ui.bandageCount && hudCache.bandages !== localPlayer.bandages) {
       hudCache.bandages = localPlayer.bandages;
       setTextIfChanged(hudCache, 'bandageText', ui.bandageCount, String(localPlayer.bandages));
@@ -340,9 +346,24 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     if (ui.healWrap) {
+      // La misma barra muestra la mecha del explosivo mientras se cocina ([G] o clic mantenido)
+      const cookLeft = localPlayer.alive ? localPlayer.grenadeCookLeftMs?.() ?? -1 : -1;
+      const cooking = cookLeft >= 0;
       const showHeal = Boolean(localPlayer.isHealing && localPlayer.alive);
-      toggleClassIfChanged(hudCache, 'healHidden', ui.healWrap, 'hidden', !showHeal);
-      if (showHeal) {
+      toggleClassIfChanged(hudCache, 'healHidden', ui.healWrap, 'hidden', !showHeal && !cooking);
+      if (cooking) {
+        setTextIfChanged(hudCache, 'healLabel', ui.healLabel, '💣 SIN SEGURO · SUELTA PARA LANZAR');
+        const remTenths = Math.round(cookLeft / 100);
+        if (hudCache.healRemTenths !== remTenths) {
+          hudCache.healRemTenths = remTenths;
+          setTextIfChanged(hudCache, 'healTimer', ui.healTimer, `${(remTenths / 10).toFixed(1)}s`);
+        }
+        const pctCook = Math.round((cookLeft / Math.max(1, localPlayer.grenadeCookFuseMs || 1)) * 100);
+        if (hudCache.healPct !== pctCook) {
+          hudCache.healPct = pctCook;
+          setStyleIfChanged(hudCache, 'healW', ui.healFill, 'width', `${pctCook}%`);
+        }
+      } else if (showHeal) {
         const elapsedHeal = performance.now() - localPlayer.healStart;
         const dur = Math.max(1, localPlayer.healDuration);
         const pctHeal = Math.round(Math.min(100, (elapsedHeal / dur) * 100));

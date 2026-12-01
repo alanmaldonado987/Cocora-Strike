@@ -16,11 +16,14 @@ export const MAX_FRAME_DT = 0.05;
  * @returns {{ start: () => void, step: () => void }} `step` avanza un fotograma a mano (modo ?debug)
  */
 export function createFrameLoop(onFrame) {
-  const clock = new THREE.Clock();
+  // THREE.Clock está obsoleto desde r183; Timer mide igual (sin pausar al ocultar la pestaña, como Clock:
+  // MAX_FRAME_DT ya acota el salto al volver)
+  const timer = new THREE.Timer();
 
   function step() {
-    const dt = Math.min(MAX_FRAME_DT, clock.getDelta());
-    const elapsed = clock.elapsedTime;
+    timer.update();
+    const dt = Math.min(MAX_FRAME_DT, timer.getDelta());
+    const elapsed = timer.getElapsed();
     onFrame(dt, elapsed);
   }
 

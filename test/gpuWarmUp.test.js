@@ -1,0 +1,73 @@
+// Precalentado de la GPU: por partes, hacia el destino real (textura del reescalado) y con los programas de sombra
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createGpuWarmUp, shadowDepthMaterialFor } from '../client/js/core/quality.js';
+
+function fakeRenderer() {
+  let target = null;
+  const calls = [];
+  return {
+    calls,
+    isWebGLRenderer: true,
+    shadowMap: { enabled: true },
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => { target = t; },
+    compileAsync(object, cam, refScene) {
+      const mats = [];
+      object.traverse((o) => { if (o.material) mats.push([o, o.material]); });
+      calls.push({ object, target, refScene, mats, fog: refScene?.fog ?? null });
+      return Promise.resolve();
+    }
+  };
+}
+
+test('warmUpGpu: escena hacia la textura del reescalado, sombras sin niebla con su material de profundidad, todo restaurado', async () => {
+  const r = fakeRenderer();
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0xffffff, 0.001);
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  wall.castShadow = true;
+  const leaf = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: new THREE.Texture(), alphaTest: 0.5 }));
+  leaf.castShadow = true;
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial());
+  const big = new THREE.Group();
+  for (let i = 0; i < 90; i++) big.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  scene.add(wall, leaf, glass, big);
+  const sceneTarget = new THREE.WebGLRenderTarget(4, 4);
+  const quad = new THREE.Scene();
+  const warm = createGpuWarmUp({
+    renderer: r, scene, camera: new THREE.PerspectiveCamera(), localPlayer: {}, world: {},
+    getSceneTarget: () => sceneTarget,
+    extraScenes: () => [{ scene: quad, camera: new THREE.OrthographicCamera() }]
+  });
+  const original = [wall.material, leaf.material, glass.material];
+  await warm.warmUpGpu();
+
+  const main = r.calls.filter((c) => c.target === sceneTarget);
+  const compiled = new Set(main.map((c) => c.object));
+  for (const o of [wall, leaf, glass, ...big.children]) assert.ok(compiled.has(o), 'cada objeto se compila hacia la textura');
+  assert.ok(main.every((c) => c.refScene === scene && c.fog), 'con la escena completa como referencia (niebla)');
+  assert.ok(!compiled.has(big), 'los grupos grandes se reparten en partes');
+
+  const shadow = r.calls.filter((c) => c.target && c.target !== sceneTarget);
+  assert.ok(shadow.length > 0 && shadow.every((c) => c.fog === null), 'sombras sin niebla');
+  const depth = shadow.flatMap((c) => c.mats).filter(([, m]) => m.isMeshDepthMaterial);
+  assert.deepEqual(new Set(depth.map(([o]) => o)), new Set([wall, leaf]), 'solo los que proyectan sombra');
+  assert.equal(depth.find(([o]) => o === leaf)[1].alphaTest, 0.5, 'la hoja recorta igual que en la sombra');
+
+  assert.ok(r.calls.some((c) => c.object === quad && c.target === null), 'el pase de reescalado va al canvas');
+  assert.deepEqual([wall.material, leaf.material, glass.material], original, 'materiales restaurados');
+  assert.ok(scene.fog, 'niebla restaurada');
+  assert.equal(r.getRenderTarget(), null, 'destino restaurado');
+});
+
+test('shadowDepthMaterialFor: lado opuesto como la pasada de sombras y variantes compartidas', () => {
+  const shared = new Map();
+  const o = new THREE.Mesh();
+  const a = shadowDepthMaterialFor(o, new THREE.MeshStandardMaterial(), shared);
+  const b = shadowDepthMaterialFor(o, new THREE.MeshToonMaterial(), shared);
+  assert.equal(a, b);
+  assert.equal(a.side, THREE.BackSide);
+  assert.equal(shadowDepthMaterialFor(o, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), shared).side, THREE.DoubleSide);
+});

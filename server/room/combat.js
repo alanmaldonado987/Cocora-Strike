@@ -25,12 +25,13 @@ export const combatMethods = {
     if (shooter.healingUntil > 0) {
       this.cancelHealForPlayer(shooter);
     }
-    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime);
+    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, null, payload.cookMs || 0);
   },
 
   // viewTime: instante (hora del servidor) en que el tirador veía a los demás; los bots no lo usan.
   // aimTarget (opcional, bots): punto al que apuntan los lanzables y morteros con tiro parabólico
-  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null) {
+  // cookMs (opcional): tiempo sin seguro de un lanzable cocinable antes de soltarlo
+  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0) {
     const now = Date.now();
     if (shooter.isBot && shooter.stunnedUntil > now) return; // aturdido por una granada aturdidora
     const rewindTime = shooter.isBot ? null : resolveRewindTime(viewTime, now);
@@ -71,7 +72,7 @@ export const combatMethods = {
 
     // Explosivos lanzables y armas de proyectil (lanzacohetes, morteros): no son disparos instantáneos
     if (wSpec.throwable) {
-      this.throwExplosive(shooter, origin, baseDir, now, aimTarget);
+      this.throwExplosive(shooter, origin, baseDir, now, aimTarget, cookMs);
       return;
     }
     if (wSpec.projectile) {
@@ -366,7 +367,8 @@ export const combatMethods = {
     if (this.phase !== GAME_PHASE.PLAYING) return;
 
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating);
-    if (aliveList.length <= 1) {
+    // En partida libre se termina solo cuando no queda nadie vivo
+    if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) {
       this.phase = GAME_PHASE.ENDED;
       this.gameOverAt = Date.now();
       const winner = aliveList[0] || null;

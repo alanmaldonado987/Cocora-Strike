@@ -109,6 +109,56 @@ export function raycastVoxels(map, origin, dir, maxDist = 540) {
   const dy = dir.y / len;
   const dz = dir.z / len;
 
+  // Mundo Rapier del mapa (shared/physics/rapierWorld.js): geometría exacta, incluidas las edificaciones GLB
+  const physics = /** @type {any} */ (map).physics;
+  if (physics && physics.world) return raycastRapier(physics, origin, dx, dy, dz, maxDist);
+  return raycastLegacy(map, origin, dx, dy, dz, maxDist);
+}
+
+/**
+ * Distancia a la que el rayo sale del mundo jugable (|x| o |z| >= WORLD_HALF), o Infinity.
+ */
+function distanceToWorldEdge(ox, oz, dx, dz) {
+  let t = Infinity;
+  if (dx > 1e-9) t = Math.min(t, (WORLD_HALF - ox) / dx);
+  else if (dx < -1e-9) t = Math.min(t, (-WORLD_HALF - ox) / dx);
+  if (dz > 1e-9) t = Math.min(t, (WORLD_HALF - oz) / dz);
+  else if (dz < -1e-9) t = Math.min(t, (-WORLD_HALF - oz) / dz);
+  return Math.max(0, t);
+}
+
+function rayResult(origin, dx, dy, dz, hitFound, dist, collider, maxDist) {
+  const safeBackoff = hitFound ? Math.max(0, dist - 0.03) : maxDist;
+  return {
+    hit: hitFound,
+    dist,
+    collider,
+    point: {
+      x: origin.x + dx * safeBackoff,
+      y: origin.y + dy * safeBackoff,
+      z: origin.z + dz * safeBackoff
+    }
+  };
+}
+
+function raycastRapier(physics, origin, dx, dy, dz, maxDist) {
+  // El borde del mundo bloquea como una pared (igual que la implementación anterior)
+  const edge = distanceToWorldEdge(origin.x, origin.z, dx, dz);
+  const limit = Math.min(maxDist, edge);
+  const hit = limit > 0 ? physics.raycast(origin.x, origin.y, origin.z, dx, dy, dz, limit) : null;
+  if (hit) {
+    // Mismo mínimo que las intersecciones analíticas (origen dentro de una caja -> 0.001)
+    return rayResult(origin, dx, dy, dz, true, Math.max(0.001, hit.t), hit.collider, maxDist);
+  }
+  if (edge <= maxDist) return rayResult(origin, dx, dy, dz, true, edge, null, maxDist);
+  return rayResult(origin, dx, dy, dz, false, maxDist, null, maxDist);
+}
+
+/**
+ * Implementación anterior (sin Rapier): cajas y cilindros analíticos + marcha de 0.45 m sobre la rejilla de alturas.
+ */
+function raycastLegacy(map, origin, dx, dy, dz, maxDist) {
+
   let bestT = maxDist;
   let hitFound = false;
   let bestCol = null;
@@ -165,17 +215,19 @@ export function raycastVoxels(map, origin, dir, maxDist = 540) {
     prevD = d;
   }
 
-  const safeBackoff = hitFound ? Math.max(0, bestT - 0.03) : maxDist;
-  return {
-    hit: hitFound,
-    dist: bestT,
-    collider: bestCol,
-    point: {
-      x: origin.x + dx * safeBackoff,
-      y: origin.y + dy * safeBackoff,
-      z: origin.z + dz * safeBackoff
-    }
-  };
+  return rayResult(origin, dx, dy, dz, hitFound, bestT, bestCol, maxDist);
+}
+
+/**
+ * Raycast forzando la implementación anterior (para comparar en pruebas o depurar).
+ * @param {import('../mapGen.js').CocoraMap} map
+ * @param {{ x: number, y: number, z: number }} origin
+ * @param {{ x: number, y: number, z: number }} dir
+ * @param {number} [maxDist]
+ */
+export function raycastVoxelsLegacy(map, origin, dir, maxDist = 540) {
+  const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+  return raycastLegacy(map, origin, dir.x / len, dir.y / len, dir.z / len, maxDist);
 }
 
 /**

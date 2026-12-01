@@ -3,15 +3,18 @@
 // de piezas geométricas. Mantiene EXACTAMENTE la API pública que usan el jugador local, la red y los bots:
 //   root, parachute, weapons, animate(...), setWeapon, setOpacity, setHealth, triggerDamageFlash,
 //   triggerFireEffect, getMuzzleWorldPosition, dispose.
-// La animación usa THREE.AnimationMixer con fundidos entre clips (idle, caminar, correr, agachado, salto, nado,
-// deslizar, muerte y golpes) y una pose de apuntado en la parte superior cuando lleva un arma de fuego.
+// La animación usa un grafo de Animouse sobre THREE.AnimationMixer (ver soldierAnimGraph.js): blend trees de
+// locomoción (idle-caminar-correr) y de agachado mezclados por la velocidad, estados de salto, nado, deslizar y
+// muerte con fundidos, golpes superpuestos y una pose de apuntado en la parte superior con arma de fuego.
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE } from '/shared/mapData.js';
 import { loadCocoraGltf, isSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
-import { pickSoldierClip, SOLDIER_CLIPS } from './soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES } from './soldierClips.js';
+import { createSoldierAnimGraph } from './soldierAnimGraph.js';
+import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
@@ -19,7 +22,6 @@ import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
 const SOLDIER_YAW = 0;
-const FADE_S = 0.18;
 /** Agarre del arma respecto a la muñeca (hueso RightHand), en metros y en ejes del avatar con la pose de apuntado. */
 const GRIP_OFFSET_M = new THREE.Vector3(0, -0.03, 0.07);
 /**
@@ -69,6 +71,18 @@ const CHUTE_HAND = { x: 0.21, y: 0.21, z: 0.14 };
 const AIR_YAW_FOLLOW = 11.0;
 /** Huesos que toma la pose de apuntado (sin columna ni cabeza: el clip original gira el torso). */
 const AIM_BONES = ['LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand'];
+
+const FOOT_SIDES = [
+  { up: 'LeftUpLeg', leg: 'LeftLeg', foot: 'LeftFoot' },
+  { up: 'RightUpLeg', leg: 'RightLeg', foot: 'RightFoot' }
+];
+/** Desfase (m) por debajo del cual un pie no se corrige. */
+const FOOT_IK_EPS_M = 0.01;
+/** (x, z, refY) => cota del suelo (terreno, puentes, escaleras y pisos). La fija main.js al cargar el mapa. */
+let _groundSampler = null;
+export function setSoldierGroundSampler(fn) {
+  _groundSampler = typeof fn === 'function' ? fn : null;
+}
 
 let _template = null; // { scene, clips: Map<string, AnimationClip>, aimPose: Map<string, Quaternion>, scale, offsetY }
 let _loading = null;
@@ -472,8 +486,8 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
   const mixer = new THREE.AnimationMixer(body);
   const actions = new Map();
   for (const [clipName, clip] of tpl.clips) actions.set(clipName, mixer.clipAction(clip));
+  const graph = createSoldierAnimGraph(mixer, tpl.clips);
   const st = {
-    current: null,
     oneShot: null,
     oneShotLeft: 0,
     punchFlip: false,
@@ -503,6 +517,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     velFwd: 0,
     velSide: 0,
     velVert: 0,
+    airVy: 0,
     airInputFwd: 0,
     airInputSide: 0,
     hasAirControl: false,
@@ -510,34 +525,56 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     aeroInput: { state: PLAYER_STATE.GROUND, pitch: 0, vy: 0, moveFwd: 0, moveSide: 0, yawRate: 0 },
     clock: Math.random() * 10,
     reloadP: -1,
+    // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
+    // animTick arranca desfasado para que los soldados lejanos no se actualicen todos en el mismo fotograma
+    animStride: 1,
+    animTick: Math.floor(Math.random() * 8),
+    animDt: 0,
     choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
   };
   const reloadSample = createReloadSample();
   const seatRig = { frame: root, body, bones };
+  const footSt = createFootIKState();
+  const footPos = [new THREE.Vector3(), new THREE.Vector3()];
+  const footTarget = new THREE.Vector3();
 
-  function play(choice) {
-    const action = actions.get(choice.clip);
-    if (!action) return;
-    action.setLoop(choice.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
-    action.clampWhenFinished = !choice.loop;
-    const reversible = choice.clip === SOLDIER_CLIPS.walk || choice.clip === SOLDIER_CLIPS.crouch;
-    const dir = reversible ? st.walkDir : 1;
-    if (choice.holdAt >= 0) {
-      // Alternar 1e-4 s invalida la caché interna de PropertyMixer para que siempre restaure los huesos antes de la IK
-      st.holdFlip = st.holdFlip ? 0 : 1e-4;
-      action.time = Math.min(choice.holdAt + st.holdFlip, action.getClip().duration);
-      action.timeScale = 0;
-    } else {
-      action.timeScale = choice.timeScale * dir;
+  // Pies en el terreno (ver footIK.js): solo cerca de la cámara, en suelo y en locomoción
+  function applyFootIK(dt) {
+    const sampler = _groundSampler;
+    if (!sampler) return;
+    const node = st.choice.node;
+    const p = root.position;
+    const enabled =
+      root.parent?.isScene === true &&
+      st.state === PLAYER_STATE.GROUND &&
+      st.animStride === 1 &&
+      st.sitBlend < 0.01 &&
+      st.flyBlend < 0.01 &&
+      st.chuteBlend < 0.01 &&
+      (node === SOLDIER_NODES.loco || node === SOLDIER_NODES.crouch);
+    if (!enabled && footSt.w < 0.01) return;
+    for (let i = 0; i < 2; i++) bones.get(FOOT_SIDES[i].foot)?.getWorldPosition(footPos[i]);
+    let rootGround = NaN;
+    let gL = NaN;
+    let gR = NaN;
+    if (enabled) {
+      const refY = p.y + FOOT_IK.probeUpM;
+      rootGround = sampler(p.x, p.z, refY);
+      gL = sampler(footPos[0].x, footPos[0].z, refY);
+      gR = sampler(footPos[1].x, footPos[1].z, refY);
     }
-    if (st.current === action) return;
-    action.enabled = true;
-    action.setEffectiveWeight(1);
-    if (!choice.loop || choice.holdAt >= 0) action.reset();
-    if (choice.holdAt >= 0) action.time = Math.min(choice.holdAt, action.getClip().duration);
-    action.play();
-    if (st.current) st.current.crossFadeTo(action, FADE_S, false);
-    st.current = action;
+    const w = updateFootIK(footSt, dt, enabled, p.y, rootGround, gL, gR);
+    if (w < 0.01) return;
+    // Suelo plano (la mayor parte del mapa): nada que corregir, no se resuelve el IK (~55 µs por soldado)
+    const drop = footSt.drop * w;
+    if (drop < -FOOT_IK_EPS_M) body.position.y += drop;
+    for (let i = 0; i < 2; i++) {
+      if (Math.abs(footSt.off[i] * w) < FOOT_IK_EPS_M && drop >= -FOOT_IK_EPS_M) continue;
+      const s = FOOT_SIDES[i];
+      footTarget.copy(footPos[i]);
+      footTarget.y += footSt.off[i] * w;
+      solveTwoBoneIK(bones.get(s.up), bones.get(s.leg), bones.get(s.foot), footTarget, 1);
+    }
   }
 
   function playOneShot(clipName, seconds) {
@@ -675,6 +712,8 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       }
       placeHandsRelativeToNeck(CHUTE_HAND, cb, 0, aero.asymArm * 0.35);
     }
+    // 1d) Pies apoyados en escalones, rampas y laderas
+    applyFootIK(dt);
 
     // 2) Libre movimiento de torso, cuello y cabeza con la mirada (arriba/abajo y giro horizontal)
     const isDead = st.choice.clip === SOLDIER_CLIPS.dead;
@@ -946,6 +985,18 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
         playOneShot(st.punchFlip ? SOLDIER_CLIPS.punchRight : SOLDIER_CLIPS.punchLeft, 0.42);
       }
     },
+    /** Gesto de lanzar una granada (brazo derecho por encima del hombro). */
+    triggerThrow() {
+      playOneShot(SOLDIER_CLIPS.punchRight, 0.5);
+    },
+    /** Cada cuántas llamadas a animate() se recalcula el esqueleto (1 = siempre; ver animLod.js). */
+    setAnimationStride(stride) {
+      st.animStride = Math.max(1, stride | 0);
+    },
+    /** Estado de los pies en el terreno (depuración): peso, descenso de cadera y desfase de cada pie. */
+    footIK: footSt,
+    /** Grafo de animación (depuración y pruebas): nodo actual, estados y máquina de Animouse. */
+    animGraph: graph,
     getMuzzleWorldPosition(fallbackOut, targetOut = muzzleWorldOut) {
       return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut);
     },
@@ -970,26 +1021,32 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       if (state !== PLAYER_STATE.PLANE) st.lookYawOffset = 0;
 
       pickSoldierClip(st.choice, state, moveMode, { isSliding, isCrouching, horizSpeed, armed: equipped && equipped !== 'fists' });
-      play(st.choice);
+      graph.apply(st.choice, st.walkDir);
 
-      if (st.oneShot) {
-        st.oneShotLeft -= dt;
-        if (st.oneShotLeft <= 0) {
-          st.oneShot.fadeOut(0.12);
-          st.oneShot = null;
+      st.animDt += dt;
+      if (++st.animTick >= st.animStride) {
+        const stepDt = st.animDt;
+        st.animTick = 0;
+        st.animDt = 0;
+        if (st.oneShot) {
+          st.oneShotLeft -= stepDt;
+          if (st.oneShotLeft <= 0) {
+            st.oneShot.fadeOut(0.12);
+            st.oneShot = null;
+          }
         }
-      }
-      mixer.update(dt);
-      if (inFreefallOrChute) {
-        // Partir cada fotograma aéreo de la pose base simétrica (A-pose): impide acumulación de rotaciones y elimina
-        // el giro lateral de 45° en la cadera del clip Idle.
-        for (let i = 0; i < bindPose.length; i++) {
-          const entry = bindPose[i];
-          entry[0].quaternion.copy(entry[1]);
-          entry[0].position.copy(entry[2]);
+        graph.update(stepDt);
+        if (inFreefallOrChute) {
+          // Partir cada fotograma aéreo de la pose base simétrica (A-pose): impide acumulación de rotaciones y elimina
+          // el giro lateral de 45° en la cadera del clip Idle.
+          for (let i = 0; i < bindPose.length; i++) {
+            const entry = bindPose[i];
+            entry[0].quaternion.copy(entry[1]);
+            entry[0].position.copy(entry[2]);
+          }
         }
+        applyProceduralPose(stepDt);
       }
-      applyProceduralPose(dt);
 
       if (st.damageFlash > 0) {
         st.damageFlash -= dt;

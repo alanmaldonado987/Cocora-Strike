@@ -9,7 +9,15 @@
     {
       "imports": {
         "three": "/vendor/three/three.module.js",
-        "three/addons/": "/vendor/three-addons/"
+        "three/webgpu": "/vendor/three/three.webgpu.js",
+        "three/tsl": "/vendor/three/three.tsl.js",
+        "three-mesh-bvh": "/vendor/three-mesh-bvh/index.module.js",
+        "animouse": "/vendor/animouse/index.js",
+        "ferrsign": "/vendor/ferrsign/index.js",
+        "delaunator": "/vendor/delaunator/index.js",
+        "robust-predicates": "/vendor/robust-predicates/index.js",
+        "three/addons/": "/vendor/three-addons/",
+        "@dimforge/rapier3d-deterministic-compat": "/vendor/rapier/rapier.mjs"
       }
     }
   </script>
@@ -111,6 +119,9 @@
           <button id="btn-armory" class="btn btn-secondary" type="button" title="Elegir la apariencia de cada arma">
             🔫 Armería
           </button>
+          <button id="btn-start-practice" class="btn btn-secondary" type="button" title="Tú solo, sin bots, sin daño de tormenta: para probar">
+            🧪 Partida Libre (Práctica)
+          </button>
           <button id="btn-start-solo" class="btn btn-accent">
             🤖 Partida Rápida (Rellenar con Bots)
           </button>
@@ -133,7 +144,8 @@
         <div><kbd>1</kbd>–<kbd>7</kbd> Armas</div>
         <div><kbd>R</kbd> Recargar</div>
         <div><kbd>H</kbd> Botiquín (2s)</div>
-        <div><kbd>G</kbd>/<kbd>Q</kbd> Venda (2s)</div>
+        <div><kbd>Q</kbd> Venda (2s)</div>
+        <div><kbd>G</kbd> Granada (mantén para cocinar)</div>
         <div><kbd>V</kbd> Cámara 1ra/3ra</div>
         <div><kbd>M</kbd> Mute</div>
       </div>
@@ -254,8 +266,9 @@
           </div>
         </div>
         <div class="consumables-row">
-          <span id="medkit-badge" class="consumable-chip medkit-chip">🩹 [H] Botiquín: <strong id="medkit-count">0</strong></span>
-          <span id="bandage-badge" class="consumable-chip bandage-chip">🧻 [G] Vendas: <strong id="bandage-count">1</strong></span>
+          <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)">🩹 [H] <strong id="medkit-count">0</strong></span>
+          <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)">🧻 [Q] <strong id="bandage-count">1</strong></span>
+          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Explosivos (tecla 9 para elegir · mantén G o el clic para cocinar y suelta para lanzar)">💣 [G] <strong id="grenade-count">0</strong></span>
         </div>
       </div>
     </div>

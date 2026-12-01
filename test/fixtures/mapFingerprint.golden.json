@@ -5,10 +5,10 @@
   "buildings": "e1cf4d102fe1e656",
   "caves": "d0b6371f3a269c9b",
   "cocoraMonument": "6f60969c3732dbbe",
-  "colliders": "85bec3914565472b",
+  "colliders": "bc64e7acb5c4a4f1",
   "doors": "3c1093ed16c0ef7a",
   "eraStructures": "e58940bd98e3aec2",
-  "exclusion": "8c57b428a1608c70",
+  "exclusion": "8a27a0bcc1e4713e",
   "findSafeLootPlacement": "2f1739b65ffb9b1b",
   "getBlock": "2f1739b65ffb9b1b",
   "getFloorBelowY": "2f1739b65ffb9b1b",
@@ -27,7 +27,7 @@
   "logPiles": "b95f952f6b8411ca",
   "lootSpawns": "b359828b3bcf1ea0",
   "mountainPeaks": "79aa692cd81b88bf",
-  "props": "4e4fe1511edb8e03",
+  "props": "211e697636559d87",
   "riverCrossings": "e21dccb220395efc",
   "ruinedHouses": "af9f142f8298eed5",
   "ruins": "edb727444b637c0a",
@@ -37,7 +37,7 @@
   "trailSegments": "bcb8efcdd8aa9537",
   "wildlifeSpawns": "36307631a22a50ab",
   "windows": "c00f9e7a3ab82749",
-  "__samples": "92c1a91210350860"
+  "__samples": "e3f3fe96da2e09b1"
  },
  "12345": {
   "blastCrater": "a604931b689725e8",
@@ -45,10 +45,10 @@
   "buildings": "270ff93db8a0d679",
   "caves": "201a7a53b6565069",
   "cocoraMonument": "cbd66c8aa8cd6798",
-  "colliders": "c5b8c6a0c2f4ebf8",
+  "colliders": "5c64872dbde25fc3",
   "doors": "e39e1c7c6a3903bb",
   "eraStructures": "dbfdfcd97b6ace63",
-  "exclusion": "e4423b7eefe4b5f9",
+  "exclusion": "4f232c47be17e015",
   "findSafeLootPlacement": "2f1739b65ffb9b1b",
   "getBlock": "2f1739b65ffb9b1b",
   "getFloorBelowY": "2f1739b65ffb9b1b",
@@ -67,7 +67,7 @@
   "logPiles": "b5a22988cac56f17",
   "lootSpawns": "04605ea9474c6571",
   "mountainPeaks": "79aa692cd81b88bf",
-  "props": "bb1bee39c5e13b6f",
+  "props": "e9842ddb00f1bc77",
   "riverCrossings": "e21dccb220395efc",
   "ruinedHouses": "f599b21efdc3e476",
   "ruins": "885458f230ed71f9",
@@ -77,7 +77,7 @@
   "trailSegments": "bcb8efcdd8aa9537",
   "wildlifeSpawns": "f773bd53fedfa326",
   "windows": "83c8182b585925e5",
-  "__samples": "34892be2ea9cb33d"
+  "__samples": "4b7c1a8465ef6bc5"
  },
  "202699": {
   "blastCrater": "4048eae7ceb03af2",
@@ -85,10 +85,10 @@
   "buildings": "44c297f6ab868f89",
   "caves": "4d9598ca0b022bd2",
   "cocoraMonument": "31981f0d9f29329d",
-  "colliders": "66486ff6a666ccdc",
+  "colliders": "0d3600ade6080310",
   "doors": "87af3ca71a35deb3",
   "eraStructures": "d048dd2a35e453a8",
-  "exclusion": "d1e461adc4ffe59b",
+  "exclusion": "a44592fc6dc81032",
   "findSafeLootPlacement": "2f1739b65ffb9b1b",
   "getBlock": "2f1739b65ffb9b1b",
   "getFloorBelowY": "2f1739b65ffb9b1b",
@@ -107,7 +107,7 @@
   "logPiles": "d847a5a5959d8e7b",
   "lootSpawns": "71c9579ea5a46301",
   "mountainPeaks": "79aa692cd81b88bf",
-  "props": "1d8996458fdc96b7",
+  "props": "3cb70208bbe80d75",
   "riverCrossings": "e21dccb220395efc",
   "ruinedHouses": "2e7641d69bb8b03f",
   "ruins": "5e5828965004134c",
@@ -117,6 +117,6 @@
   "trailSegments": "bcb8efcdd8aa9537",
   "wildlifeSpawns": "b4a309fcafd3f01f",
   "windows": "b112df012b58845e",
-  "__samples": "f0ca5879a97e91c6"
+  "__samples": "664cd236325f071d"
  }
 }

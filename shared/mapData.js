@@ -10,6 +10,7 @@
 // - physics/raycast.js    raycasts y línea de visión
 // - physics/vault.js      obstáculos saltables (parkour)
 // - physics/playerController.js  controlador cinemático determinista compartido
+// - physics/rapierWorld.js        mundo de colisión Rapier (WASM) para consultas exactas, incluidas mallas GLB
 // @ts-check
 export * from './config.js';
 export * from './math.js';
@@ -21,3 +22,4 @@ export * from './physics/collision.js';
 export * from './physics/raycast.js';
 export * from './physics/vault.js';
 export * from './physics/playerController.js';
+export * from './physics/rapierWorld.js';

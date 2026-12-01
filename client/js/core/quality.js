@@ -3,22 +3,65 @@
 // precalentamiento progresivo de la GPU (shaders + subida de geometrías) para evitar congelones.
 
 import * as THREE from 'three';
+import { readRenderBackend } from './renderBackend.js';
+import { yieldToMain } from './yieldToMain.js';
 
 /** Tope de pixelRatio: por encima de 1.5 el coste de fill-rate no compensa la nitidez. */
 export const MAX_PIXEL_RATIO = 1.5;
 
 /**
- * Crea el renderer principal y lo inserta en el contenedor.
- * @param {HTMLElement} container
- * @returns {THREE.WebGLRenderer}
+ * Presets de calidad (como los Quality Levels de la beta en Unity). Se eligen con ?calidad=baja|media|alta
+ * (queda guardado en el navegador) o se usa el último elegido; por defecto "alta". La resolución dinámica
+ * se mueve entre minPixelRatio y maxPixelRatio según el tiempo real de cada fotograma.
  */
-export function createRenderer(container) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+// renderScale*: escala de la resolución INTERNA de la escena respecto del canvas (upscaler.js la reescala con
+// nitidez); la resolución dinámica se mueve entre esos dos valores. msaaSamples: antialiasing de esa textura.
+export const QUALITY_PRESETS = Object.freeze({
+  baja: Object.freeze({ id: 'baja', maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0 }),
+  media: Object.freeze({ id: 'media', maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4 }),
+  alta: Object.freeze({ id: 'alta', maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4 })
+});
+
+const QUALITY_STORAGE_KEY = 'cocora.calidad';
+
+/** @returns {(typeof QUALITY_PRESETS)[keyof typeof QUALITY_PRESETS]} */
+export function readQualityPreset() {
+  let id = new URLSearchParams(window.location.search).get('calidad');
+  try {
+    if (id && QUALITY_PRESETS[id]) window.localStorage.setItem(QUALITY_STORAGE_KEY, id);
+    else id = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+  } catch {
+    // almacenamiento no disponible (modo privado): se usa el de la URL o el por defecto
+  }
+  return QUALITY_PRESETS[id] || QUALITY_PRESETS.alta;
+}
+
+/**
+ * Crea el renderer principal y lo inserta en el contenedor. Con ?render=webgpu usa WebGPURenderer (experimental:
+ * WebGPU si el navegador lo tiene, si no su backend WebGL 2), con los parches de shader portados a TSL.
+ * @param {HTMLElement} container
+ * @param {{ maxPixelRatio: number, antialias: boolean }} [preset]
+ * @returns {Promise<any>} WebGLRenderer o WebGPURenderer
+ */
+export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
+  let renderer;
+  if (readRenderBackend() === 'webgpu') {
+    const { WebGPURenderer } = await import('three/webgpu');
+    const { installNodePatches } = await import('../world/nodePatches.js');
+    renderer = new WebGPURenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
+    await renderer.init();
+    installNodePatches(renderer);
+    renderer.userData = { backend: renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGPURenderer/WebGL2' };
+  } else {
+    renderer = new THREE.WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
+    renderer.userData = { backend: 'WebGL' };
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // PCF (no PCFSoft): menos muestras por píxel; con la sombra acotada a ~56 m la diferencia casi no se ve
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
   return renderer;
 }
@@ -31,7 +74,50 @@ export function createRenderer(container) {
  * @param {object} deps.localPlayer LocalPlayerController (escena/cámara del arma en primera persona)
  * @param {object} deps.world VoxelWorld (grupos de terreno, estructuras, vegetación, botín y fauna)
  */
-export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world }) {
+/** Igual que WebGLShadowMap: la sombra se dibuja con la cara opuesta del material. */
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+
+/**
+ * Material de profundidad que usará la pasada de sombras para este objeto (réplica de getDepthMaterial de three:
+ * mismos parámetros de programa, así el programa queda compilado de antemano).
+ * @param {THREE.Object3D} object
+ * @param {THREE.Material} material
+ * @param {Map<number, THREE.MeshDepthMaterial>} shared variantes simples por lado
+ */
+export function shadowDepthMaterialFor(object, material, shared) {
+  const custom = /** @type {any} */ (object).customDepthMaterial;
+  if (custom) return custom;
+  const m = /** @type {any} */ (material);
+  const side = m.shadowSide !== null && m.shadowSide !== undefined ? m.shadowSide : SHADOW_SIDE[m.side];
+  const ownVariant = (m.displacementMap && m.displacementScale !== 0) || (m.alphaMap && m.alphaTest > 0) ||
+    (m.map && m.alphaTest > 0) || m.alphaToCoverage === true;
+  let d;
+  if (ownVariant) {
+    d = new THREE.MeshDepthMaterial();
+    d.alphaMap = m.alphaMap;
+    d.alphaTest = m.alphaToCoverage === true ? 0.5 : m.alphaTest;
+    d.map = m.map;
+    d.displacementMap = m.displacementMap;
+    d.displacementScale = m.displacementScale;
+    d.displacementBias = m.displacementBias;
+  } else {
+    d = shared.get(side);
+    if (!d) {
+      d = new THREE.MeshDepthMaterial();
+      shared.set(side, d);
+    }
+  }
+  d.side = side;
+  return d;
+}
+
+/**
+ * @param {object} deps
+ * @param {() => THREE.WebGLRenderTarget | null} [deps.getSceneTarget] dónde se dibuja la escena (textura del
+ *   reescalado o null = canvas): cambia la variante de cada shader, así que hay que compilar para ese destino
+ * @param {() => Array<{ scene: THREE.Scene, camera: THREE.Camera }>} [deps.extraScenes] otras escenas al canvas
+ */
+export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, getSceneTarget, extraScenes }) {
   // Prepara la GPU antes de que algo se vea, para que no se congele el juego la primera vez que se
   // dibuja algo (al saltar del avión se congelaba ~0.8-1 s y al abrir el paracaídas ~0.2 s):
   //  1) warmUpGpu(): compila los shaders de todos los objetos, también de los ocultos (paracaídas,
@@ -50,10 +136,80 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
   const warmBatch = [];
   const warmForcedVisible = [];
 
-  function warmUpGpu() {
-    for (const [s, cam] of [[scene, camera], [localPlayer.fpRig?.scene, localPlayer.fpRig?.camera]]) {
-      if (s && cam) renderer.compile(s, cam);
+  /**
+   * Compila los programas de la escena sin congelar la página: por partes (cediendo el hilo entre una y otra)
+   * y en paralelo en el driver (compileAsync / KHR_parallel_shader_compile).
+   * @returns {Promise<void>} se resuelve cuando los programas están listos (o a los 8 s, como respaldo)
+   */
+  async function warmUpGpu() {
+    const pending = [];
+    const yieldNow = yieldToMain;
+    // La variante de cada programa depende del destino (canvas sRGB o textura lineal) y de la niebla de la
+    // escena: se compila con el destino real y con la escena completa como referencia (luces, niebla).
+    const compileOn = (object, cam, target, refScene) => {
+      if (!object || !cam) return;
+      if (!renderer.compileAsync) {
+        renderer.compile(object, cam, refScene);
+        return;
+      }
+      const prev = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+      if (renderer.setRenderTarget) renderer.setRenderTarget(target ?? null);
+      try {
+        pending.push(renderer.compileAsync(object, cam, refScene)); // aquí se crean los programas
+      } finally {
+        if (renderer.setRenderTarget) renderer.setRenderTarget(prev);
+      }
+    };
+
+    // Unidades de trabajo: cada hijo de la escena, y los grupos grandes de a 40 objetos
+    const units = [];
+    for (const child of scene.children) {
+      if (child.children.length > 40) {
+        for (let i = 0; i < child.children.length; i += 40) units.push(child.children.slice(i, i + 40));
+      } else {
+        units.push([child]);
+      }
     }
+    const sceneTarget = getSceneTarget ? getSceneTarget() : null;
+    const withShadows = renderer.isWebGLRenderer && renderer.shadowMap?.enabled;
+    const shared = new Map();
+    const shadowTarget = withShadows ? new THREE.WebGLRenderTarget(1, 1) : null;
+
+    for (const unit of units) {
+      for (const object of unit) compileOn(object, camera, sceneTarget, scene);
+      // Programas de la pasada de sombras (compile de three no los prepara): por un instante cada objeto que
+      // proyecta sombra lleva su material de profundidad, sin niebla y hacia una textura, como en esa pasada.
+      if (withShadows) {
+        const swapped = [];
+        for (const root of unit) {
+          root.traverse((o) => {
+            if (!(o.isMesh || o.isLine || o.isPoints) || !o.castShadow || !o.material || Array.isArray(o.material)) return;
+            swapped.push([o, o.material]);
+            o.material = shadowDepthMaterialFor(o, o.material, shared);
+          });
+        }
+        if (swapped.length > 0) {
+          const fog = scene.fog;
+          scene.fog = null;
+          try {
+            for (const object of unit) compileOn(object, camera, shadowTarget, scene);
+          } finally {
+            scene.fog = fog;
+            for (const [o, m] of swapped) o.material = m;
+          }
+        }
+      }
+      await yieldNow();
+    }
+    compileOn(localPlayer.fpRig?.scene, localPlayer.fpRig?.camera, null, localPlayer.fpRig?.scene);
+    for (const extra of extraScenes ? extraScenes() : []) compileOn(extra.scene, extra.camera, null, extra.scene);
+
+    // Respaldo: si algún driver no avisa que terminó, a los 8 s se dibuja igual (nunca pantalla en negro)
+    let timer = null;
+    const timeout = new Promise((resolve) => { timer = setTimeout(resolve, 8000); });
+    await Promise.race([Promise.all(pending), timeout]);
+    clearTimeout(timer);
+    shadowTarget?.dispose();
   }
 
   const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
@@ -66,10 +222,16 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
         if (isDrawable(o) && o.visible) warmQueue.push(o);
       });
     }
-    for (const group of [world.terrainGroup, world.structuresGroup, world.foliageGroup]) {
+    for (const group of [world.terrainGroup, world.structuresGroup]) {
       group.traverseVisible((o) => {
         if (isDrawable(o) && o.frustumCulled) warmQueue.push(o);
       });
+    }
+    // Vegetación: también los bloques que el streaming tiene apagados y los modelos LOD, para que no haya
+    // tirones cuando aparezcan al moverse o al saltar del avión
+    for (const t of world.foliageTiles || []) {
+      warmQueue.push(t.hi);
+      if (t.lo) warmQueue.push(t.lo);
     }
   }
 
@@ -86,6 +248,11 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world })
           a.visible = true;
           warmForcedVisible.push(a);
         }
+      }
+      // ...y el objeto mismo si está apagado (bloques de vegetación lejanos, modelos LOD)
+      if (!o.visible) {
+        o.visible = true;
+        warmForcedVisible.push(o);
       }
       warmBatch.push(o, o.frustumCulled);
       o.frustumCulled = false;

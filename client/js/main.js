@@ -9,7 +9,9 @@ import {
   SWIM_CONFIG,
   CLIENT_PERF_CONFIG,
   AUDIO_CONFIG,
-  PLAYER_STATE
+  PLAYER_STATE,
+  GAME_PHASE,
+  initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
@@ -17,7 +19,9 @@ import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset } from './core/quality.js';
+import { createResolutionScaler } from './core/resolution.js';
+import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { createFrameLoop } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import {
@@ -35,38 +39,105 @@ import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
+import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
+import { preloadUnityNature } from './world/unityNature.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
-import { preloadSoldierModel } from './player/soldierAvatar.js';
+import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
+// Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
+const urlParams = new URLSearchParams(window.location.search);
+const boot = (window.__boot = { marks: {} });
+const bootMark = (name) => { boot.marks[name] = Math.round(performance.now()); };
+bootMark('modulos');
+// ?shaderfrio: cambia el texto de todos los shaders para medir la compilación como en una primera visita
+// (el navegador guarda en disco los programas ya compilados)
+if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
+
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
-const renderer = createRenderer(container);
+const quality = readQualityPreset();
+const renderer = await createRenderer(container, quality);
+// Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
+if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
+bootMark('renderer');
+// Resolución interna reducida + reescalado con nitidez (solo WebGLRenderer). ?escala=1 dibuja a resolución nativa.
+const scaleOverride = readScaleOverride();
+const upscaler = renderer.isWebGLRenderer
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? quality.renderScaleMax, samples: quality.msaaSamples })
+  : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
-await Promise.all([preloadExternalModelAssets(), preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources(), preloadTerrainTextures()]);
+// Rapier (colisión exacta): mismas mallas que el servidor. ?fisica=legacy usa los raycasts anteriores.
+const physicsReady = new URLSearchParams(window.location.search).get('fisica') === 'legacy'
+  ? Promise.resolve()
+  : initPhysicsEngine({
+    loadAsset: (rel) => fetch(`/assets/models/${rel}`).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.arrayBuffer();
+    })
+  }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
+const nextSeedPromise = fetch('/api/next-seed')
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => (Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED))
+  .catch(() => DEFAULT_MAP_SEED);
+await Promise.all([
+  nextSeedPromise,
+  preloadExternalModelAssets(),
+  preloadCocoraModels(),
+  preloadUnityNature(),
+  preloadSoldierModel(),
+  preloadWeaponVariantSources(),
+  preloadTerrainTextures(),
+  physicsReady
+]);
+bootMark('recursos');
 const world = new VoxelWorld(scene);
-let currentMap = world.buildFromSeed(DEFAULT_MAP_SEED);
+world.applyShadowQuality(quality.shadowMapSize);
+// Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
+// Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
+let currentMap = await world.buildFromSeedAsync(await nextSeedPromise);
+let nextMapPending = false;
+bootMark('mundo');
+// Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
+setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 
-const gpuWarmUp = createGpuWarmUp({ renderer, scene, camera, localPlayer, world });
+const gpuWarmUp = createGpuWarmUp({
+  renderer,
+  scene,
+  camera,
+  localPlayer,
+  world,
+  // Con el reescalado la escena se dibuja en una textura (otra variante de cada shader que en el canvas)
+  getSceneTarget: () => (upscaler && upscaler.scale < 0.999 ? upscaler.target : null),
+  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }] : [])
+});
 
 // Modo depuración (?debug en la URL): expone objetos internos para medir rendimiento desde la consola.
 if (new URLSearchParams(window.location.search).has('debug')) {
   window.__cocoro = { THREE, renderer, scene, camera, world, localPlayer };
 }
 
-// Preparar la GPU con el mapa del lobby (los materiales y variantes de shader se reutilizan en la partida)
-gpuWarmUp.warmUpGpu();
-gpuWarmUp.queueMapWarmUp();
+// Preparar la GPU con el mapa del lobby (los materiales y variantes de shader se reutilizan en la partida).
+// Los shaders se compilan en paralelo (KHR_parallel_shader_compile) y la escena 3D no se dibuja hasta que
+// estén listos: dibujar con un programa a medio compilar congelaba la página varios segundos. El menú (HTML)
+// responde mientras tanto.
+let gpuReady = false;
+gpuWarmUp.warmUpGpu().then(() => {
+  gpuReady = true;
+  bootMark('shaders');
+  boot.programsAtShaders = renderer.info.programs?.map((p) => p.name || p.type || '?') ?? [];
+  gpuWarmUp.queueMapWarmUp();
+});
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -112,6 +183,7 @@ const net = new NetworkManager(scene, {
 
   onLobbyJoined() {
     lobby.showWaitingRoom();
+    // Ya se conoce el id propio: reevaluar si este jugador es el anfitrión (por si el estado llegó antes)
     lobby.refreshHostControls();
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
@@ -119,12 +191,34 @@ const net = new NetworkManager(scene, {
 
   onLobbyState(data) {
     lobby.renderLobbyState(data);
+    // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
+    if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
+      nextMapPending = true;
+      setTimeout(async () => {
+        if (world.builtSeed === data.nextSeed) {
+          nextMapPending = false;
+          return;
+        }
+        // Por pasos: la sala sigue respondiendo mientras se arma el mapa (antes la congelaba varios segundos)
+        const built = await world.buildFromSeedAsync(data.nextSeed);
+        nextMapPending = false;
+        if (!built) return; // el inicio de la partida la reemplazó
+        currentMap = built;
+        minimap.bake(currentMap);
+        gpuReady = false;
+        gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
+        gpuWarmUp.queueMapWarmUp();
+      }, 50);
+    }
   },
 
   onGameStarted(data) {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
-    currentMap = world.buildFromSeed(data.seed);
-    minimap.bake(currentMap);
+    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
+    if (world.builtSeed !== data.seed) {
+      currentMap = world.buildFromSeed(data.seed);
+      minimap.bake(currentMap);
+    }
     world.syncLoot(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
@@ -165,6 +259,8 @@ const net = new NetworkManager(scene, {
     explosivesFx.reset();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
+    localPlayer.grenadeCookStart = null;
+    localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
     localPlayer.reloading = false;
     if (planeState) {
@@ -184,14 +280,18 @@ const net = new NetworkManager(scene, {
     ui.hudScreen.classList.remove('hidden');
     ui.killfeed.innerHTML = '';
     requestRawPointerLock(renderer.domElement);
-    gpuWarmUp.warmUpGpu();
+    gpuReady = false;
+    gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
     gpuWarmUp.queueMapWarmUp();
   },
 
   onJoinedMidgame(data) {
     audio.setMusicEnabled(false);
-    currentMap = world.buildFromSeed(data.seed);
-    minimap.bake(currentMap);
+    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
+    if (world.builtSeed !== data.seed) {
+      currentMap = world.buildFromSeed(data.seed);
+      minimap.bake(currentMap);
+    }
     world.syncLoot(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
@@ -210,7 +310,8 @@ const net = new NetworkManager(scene, {
     ui.lobbyScreen.classList.add('hidden');
     ui.hudScreen.classList.remove('hidden');
     hud.showToast('Partida en curso: modo espectador hasta la siguiente ronda');
-    gpuWarmUp.warmUpGpu();
+    gpuReady = false;
+    gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
     gpuWarmUp.queueMapWarmUp();
   },
 
@@ -464,6 +565,8 @@ const net = new NetworkManager(scene, {
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
     audio.stopAmbience?.();
     document.exitPointerLock?.();
+    localPlayer.grenadeCookStart = null;
+    localPlayer.grenadeReturnWeapon = null;
     localPlayer.active = false;
     localPlayer.endSlide();
     localPlayer.isVaulting = false;
@@ -488,6 +591,7 @@ localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
+localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
@@ -592,11 +696,25 @@ const fpsMeter = createFpsMeter({
   }
 });
 
+// Medición (?perf) y resolución dinámica entre los límites del preset de calidad
+const perfOverlay = createPerfOverlay({ renderer, world });
+// Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
+const resolutionScaler = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null
+  ? null
+  : upscaler
+    ? createResolutionScaler({ min: quality.renderScaleMin, max: quality.renderScaleMax })
+    : createResolutionScaler({
+      min: quality.minPixelRatio,
+      max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
+    });
+let lastFrameAt = null;
+
 function renderFrame(dt, elapsed) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer);
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList());
+  localPlayer.updateGrenadeCook();
   camera.getWorldDirection(audioLookDir);
   audio.updateListener(
     camera.position.x,
@@ -605,7 +723,7 @@ function renderFrame(dt, elapsed) {
     Math.atan2(audioLookDir.x, audioLookDir.z)
   );
   net.sendPlayerState(localPlayer);
-  net.updateInterpolation(dt, world, planeState, currentMap);
+  net.updateInterpolation(dt, world, planeState, currentMap, camera);
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
   hud.update(dt);
   updateGameAudio(dt);
@@ -617,20 +735,65 @@ function renderFrame(dt, elapsed) {
   }
 
   world.updateRenderBudget(localPlayer, camera, dt);
+  if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
+  const firstFrame = !boot.marks.primerFotograma;
+  if (firstFrame) bootMark('primerFotograma');
   const warming = gpuWarmUp.isPending();
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
-  renderer.render(scene, camera);
+  if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
+  else {
+    renderer.render(scene, camera);
+    perfOverlay?.afterMainRender();
+  }
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
   localPlayer.renderViewmodel(renderer);
+  if (firstFrame) {
+    // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
+    boot.marks.primerFotogramaFin = Math.round(performance.now());
+    const before = boot.programsAtShaders?.length ?? 0;
+    boot.programsFirstFrame = (renderer.info.programs || []).slice(before).map((p) => `${p.name || '?'} | ${String(p.cacheKey).slice(0, 160)}`);
+  }
 }
 
-const frameLoop = createFrameLoop(renderFrame);
+// Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado) y la cámara gira despacio:
+// se dibuja a 8 fps. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
+const MENU_FRAME_SEC = 1 / 8;
+let menuAccum = 0;
+let menuDt = 0;
+const isMenuOpen = () => !ui.lobbyScreen.classList.contains('hidden') || !ui.gameoverScreen.classList.contains('hidden');
+
+const frameLoop = createFrameLoop((dt, elapsed) => {
+  const now = performance.now();
+  if (isMenuOpen()) {
+    menuAccum += dt;
+    menuDt += dt;
+    if (menuAccum < MENU_FRAME_SEC) return;
+    menuAccum = 0;
+    renderFrame(Math.min(menuDt, 0.1), elapsed);
+    menuDt = 0;
+    lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
+    return;
+  }
+  renderFrame(dt, elapsed);
+  perfOverlay?.tick(now);
+  // Resolución dinámica con el tiempo REAL del fotograma (el dt del bucle está acotado); ?resfija la desactiva
+  if (resolutionScaler && lastFrameAt !== null) {
+    const next = resolutionScaler.sample(now - lastFrameAt, now);
+    if (next !== null) {
+      if (upscaler) upscaler.setScale(next);
+      else renderer.setPixelRatio(next);
+    }
+  }
+  lastFrameAt = now;
+});
 
 if (window.__cocoro) {
   // Permite avanzar fotogramas a mano desde la consola aunque la pestaña esté en segundo plano
   window.__cocoro.renderFrame = frameLoop.step;
+  window.__cocoro.audio = audio;
+  window.__cocoro.upscaler = upscaler;
   window.__cocoro.net = net;
 }
 

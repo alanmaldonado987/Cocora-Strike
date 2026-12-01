@@ -23,8 +23,49 @@ export const SOLDIER_CLIPS = Object.freeze({
 const WALK_CLIP_SPEED = 1.6;
 const RUN_CLIP_SPEED = 5.6;
 const CROUCH_CLIP_SPEED = 1.4;
+/** Duración (s) de un ciclo de caminar y de correr en el GLB: con la velocidad dan la zancada de cada clip. */
+const WALK_CLIP_CYCLE = 1.17;
+const RUN_CLIP_CYCLE = 0.73;
+
+/** Nodos del grafo de animación (máquina de estados + blend trees de Animouse, ver soldierAnimGraph.js). */
+export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', slide: 'slide', dead: 'dead' });
+/** Pose de agachado quieto: un instante del clip de agachado convertido en clip propio (ancla 0 de su árbol). */
+export const CROUCH_HOLD_CLIP = 'crouch_hold';
+export const CROUCH_HOLD_AT_S = 0.35;
+/** Anclas (m/s) de los árboles 1D: el valor de mezcla es la velocidad horizontal. */
+export const LOCO_ANCHORS = Object.freeze({ idle: 0, walk: WALK_CLIP_SPEED, run: RUN_CLIP_SPEED });
+export const CROUCH_ANCHORS = Object.freeze({ hold: 0, walk: CROUCH_CLIP_SPEED });
+
+const NODE_OF_CLIP = Object.freeze({
+  [SOLDIER_CLIPS.idle]: SOLDIER_NODES.loco,
+  [SOLDIER_CLIPS.walk]: SOLDIER_NODES.loco,
+  [SOLDIER_CLIPS.run]: SOLDIER_NODES.loco,
+  [SOLDIER_CLIPS.crouch]: SOLDIER_NODES.crouch,
+  [SOLDIER_CLIPS.jump]: SOLDIER_NODES.jump,
+  [SOLDIER_CLIPS.swim]: SOLDIER_NODES.swim,
+  [SOLDIER_CLIPS.slide]: SOLDIER_NODES.slide,
+  [SOLDIER_CLIPS.dead]: SOLDIER_NODES.dead
+});
+const BLEND_OF_CLIP = Object.freeze({ [SOLDIER_CLIPS.walk]: WALK_CLIP_SPEED, [SOLDIER_CLIPS.run]: RUN_CLIP_SPEED, [SOLDIER_CLIPS.crouch]: CROUCH_CLIP_SPEED });
+
+/**
+ * Ritmo del árbol de locomoción para que los pies no patinen. Entre caminar y correr los dos clips van en fase
+ * (SyncGroup) con un ciclo y una zancada que son la mezcla de ambos; el ritmo es velocidad / (zancada / ciclo).
+ */
+export function locomotionRate(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CLIP_CYCLE) {
+  if (!(speed > 0.05)) return 1;
+  if (speed <= WALK_CLIP_SPEED) return clampRate(speed / WALK_CLIP_SPEED);
+  if (speed >= RUN_CLIP_SPEED) return clampRate(speed / RUN_CLIP_SPEED);
+  const t = (speed - WALK_CLIP_SPEED) / (RUN_CLIP_SPEED - WALK_CLIP_SPEED);
+  const cycle = (1 - t) * walkCycle + t * runCycle;
+  const stride = (1 - t) * WALK_CLIP_SPEED * walkCycle + t * RUN_CLIP_SPEED * runCycle;
+  return clampRate((speed * cycle) / stride);
+}
 
 function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
+  out.node = NODE_OF_CLIP[clip] ?? SOLDIER_NODES.loco;
+  out.blend = BLEND_OF_CLIP[clip] ?? 0;
+  out.rate = timeScale;
   out.sit = false;
   out.skydive = false;
   out.parachute = false;
@@ -39,8 +80,17 @@ function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
 
 const clampRate = (v) => Math.max(0.55, Math.min(1.6, v));
 
+/** Locomoción en suelo: un solo nodo (idle-caminar-correr) mezclado por la velocidad real, no por el modo. */
+function loco(out, clip, timeScale, speed, aim) {
+  set(out, clip, timeScale, true, -1, aim);
+  out.blend = speed;
+  out.rate = locomotionRate(speed);
+  return out;
+}
+
 /**
- * Rellena `out` (sin asignar memoria) con { clip, timeScale, loop, holdAt, aim }.
+ * Rellena `out` (sin asignar memoria) con { clip, timeScale, loop, holdAt, aim } y, para el grafo de animación,
+ * { node, blend, rate }: nodo de la máquina de estados, valor del blend tree (m/s) y ritmo del nodo.
  * - holdAt >= 0: pose congelada en ese segundo del clip (sentado, caída libre, agachado quieto).
  * - aim: 0..1 peso de la pose de apuntado en la parte superior (con arma de fuego).
  * - sit: sentado en la bodega del avión (el avatar dobla las piernas de forma procedural).
@@ -81,9 +131,18 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
 
   if (isSliding || moveMode === MOVE_MODE.SLIDE) return set(out, SOLDIER_CLIPS.slide, 1, false);
   if (moveMode === MOVE_MODE.JUMP || moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.VAULT) return set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
-  if (moveMode === MOVE_MODE.CROUCH_WALK) return set(out, SOLDIER_CLIPS.crouch, clampRate(speed / CROUCH_CLIP_SPEED), true, -1, aim);
-  if (moveMode === MOVE_MODE.CROUCH_IDLE || (isCrouching && speed < 0.2)) return set(out, SOLDIER_CLIPS.crouch, 0, true, 0.35, aim);
-  if (moveMode === MOVE_MODE.SPRINT) return set(out, SOLDIER_CLIPS.run, clampRate(speed / RUN_CLIP_SPEED));
-  if (moveMode === MOVE_MODE.WALK) return set(out, SOLDIER_CLIPS.walk, clampRate(speed / WALK_CLIP_SPEED), true, -1, aim);
-  return set(out, SOLDIER_CLIPS.idle, 1, true, -1, aim);
+  if (moveMode === MOVE_MODE.CROUCH_WALK) {
+    set(out, SOLDIER_CLIPS.crouch, clampRate(speed / CROUCH_CLIP_SPEED), true, -1, aim);
+    out.blend = speed;
+    return out;
+  }
+  if (moveMode === MOVE_MODE.CROUCH_IDLE || (isCrouching && speed < 0.2)) {
+    set(out, SOLDIER_CLIPS.crouch, 0, true, CROUCH_HOLD_AT_S, aim);
+    out.blend = 0;
+    out.rate = 1;
+    return out;
+  }
+  if (moveMode === MOVE_MODE.SPRINT) return loco(out, SOLDIER_CLIPS.run, clampRate(speed / RUN_CLIP_SPEED), speed, 0);
+  if (moveMode === MOVE_MODE.WALK) return loco(out, SOLDIER_CLIPS.walk, clampRate(speed / WALK_CLIP_SPEED), speed, aim);
+  return loco(out, SOLDIER_CLIPS.idle, 1, speed, aim);
 }

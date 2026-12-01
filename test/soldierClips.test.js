@@ -1,7 +1,7 @@
 // Selección de clip del avatar de soldado (sustituye al avatar de piezas) según estado y modo de movimiento
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickSoldierClip, SOLDIER_CLIPS } from '../client/js/player/soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, locomotionRate } from '../client/js/player/soldierClips.js';
 import { PLAYER_STATE, MOVE_MODE } from '../shared/config.js';
 
 const pick = (state, mode, opts) => ({ ...pickSoldierClip({}, state, mode, opts) });
@@ -46,6 +46,42 @@ test('soldado: con arma de fuego apunta salvo al correr', () => {
   assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.WALK, { armed: true, horizSpeed: 2 }).aim, 1);
   assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.SPRINT, { armed: true, horizSpeed: 6 }).aim, 0);
   assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.IDLE, { armed: false }).aim, 0);
+});
+
+test('soldado: grafo de animación — nodo, valor de mezcla y ritmo', () => {
+  const walk = pick(PLAYER_STATE.GROUND, MOVE_MODE.WALK, { horizSpeed: 3.2 });
+  assert.equal(walk.node, SOLDIER_NODES.loco);
+  assert.equal(walk.blend, 3.2, 'la mezcla sigue la velocidad real, no el modo');
+  assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.SPRINT, { horizSpeed: 6 }).node, SOLDIER_NODES.loco, 'caminar y correr son el mismo nodo');
+  const idle = pick(PLAYER_STATE.GROUND, MOVE_MODE.IDLE, { horizSpeed: 0 });
+  assert.equal(idle.node, SOLDIER_NODES.loco);
+  assert.equal(idle.blend, 0);
+  assert.equal(idle.rate, 1);
+  const crouchIdle = pick(PLAYER_STATE.GROUND, MOVE_MODE.CROUCH_IDLE);
+  assert.equal(crouchIdle.node, SOLDIER_NODES.crouch);
+  assert.equal(crouchIdle.blend, 0);
+  assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.CROUCH_WALK, { horizSpeed: 1 }).blend, 1);
+  assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.JUMP).node, SOLDIER_NODES.jump);
+  assert.equal(pick(PLAYER_STATE.SWIMMING, MOVE_MODE.SWIM_FAST).rate, 1.5);
+  assert.equal(pick(PLAYER_STATE.DEAD, MOVE_MODE.IDLE).node, SOLDIER_NODES.dead);
+  const cabin = pick(PLAYER_STATE.PLANE, MOVE_MODE.WALK_CABIN);
+  assert.equal(cabin.node, SOLDIER_NODES.loco);
+  assert.ok(cabin.blend > 1, 'caminar por la cabina = ancla de caminar');
+  assert.equal(pick(PLAYER_STATE.SKYDIVING, MOVE_MODE.FALL).blend, 0);
+});
+
+test('soldado: ritmo de locomoción sin patinar en las anclas y continuo entre ellas', () => {
+  assert.equal(locomotionRate(0), 1);
+  assert.ok(Math.abs(locomotionRate(1.6) - 1) < 1e-9);
+  assert.ok(Math.abs(locomotionRate(5.6) - 1) < 1e-9);
+  let prev = locomotionRate(1.6);
+  for (let v = 1.65; v < 5.6; v += 0.05) {
+    const r = locomotionRate(v);
+    assert.ok(Math.abs(r - prev) < 0.02, `salto de ritmo en ${v.toFixed(2)} m/s`);
+    assert.ok(r >= 0.55 && r <= 1.6);
+    prev = r;
+  }
+  assert.ok(locomotionRate(7) > 1, 'más rápido que el clip de correr = ritmo mayor');
 });
 
 test('soldado: todos los clips usados existen en los GLB optimizados', async () => {

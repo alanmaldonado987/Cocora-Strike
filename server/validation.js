@@ -71,7 +71,7 @@ export const sanitizers = {
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, ...botConfig(p) };
   },
 
   [C2S.PLAYER_INPUT]: (p) => {
@@ -137,7 +137,9 @@ export const sanitizers = {
     if (len < 1e-6) return null;
     // viewTime: hora del servidor que veía el tirador (el servidor la acota al rebobinar)
     const viewTime = finite(p.viewTime) ? p.viewTime : null;
-    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime };
+    // cookMs: lanzables cocinados (el servidor lo acota a la mecha de cada tipo)
+    const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, 20000) : 0;
+    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs };
   },
 
   [C2S.PLAYER_SWITCH_WEAPON]: (p) => {
@@ -163,7 +165,8 @@ export const sanitizers = {
   [C2S.PLAYER_BREAK_WINDOW]: (p) => {
     const windowId = isObject(p) ? id(p.windowId) : null;
     return windowId === null ? null : { windowId };
-  }
+  },
+
 };
 
 // Mensajes por segundo permitidos (ráfaga = rate * burstSeconds).

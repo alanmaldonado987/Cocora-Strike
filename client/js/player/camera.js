@@ -265,6 +265,7 @@ export const cameraMethods = {
         _camRaycaster.set(_camPivot, _camBackDir);
         _camRaycaster.near = 0.05;
         _camRaycaster.far = maxRayCheckDist;
+        _camRaycaster.firstHitOnly = true; // three-mesh-bvh: basta el impacto más cercano de cada malla
         _camRayHits.length = 0;
         _camRaycaster.intersectObjects(occluders, false, _camRayHits);
         if (_camRayHits.length > 0 && _camRayHits[0].distance < closestHitDist) {

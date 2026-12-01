@@ -22,6 +22,9 @@ const FAR_VOICE_DIST = 60;
 /** Fundido al robar una voz (evita el "pop" de cortar la envolvente en seco). */
 const STEAL_FADE_SEC = 0.012;
 
+
+/** Arma del juego -> receta de disparo del banco sintetizado (los fusiles de asalto usan la de fusil). */
+
 const DEFAULT_AUDIO_CFG = {
   maxVoices: 24,
   musicStepDurationSec: 0.26,
@@ -116,6 +119,10 @@ export class SoundEngine {
     this.listenerY = 0;
     this.listenerZ = 0;
     this.listenerYaw = 0;
+
+    // Banco sintetizado (recetas de CocoraStrikeUnity): nombre -> AudioBuffer[]; se llena en ratos libres
+    // Ambiente del valle: viento, río, grillos y pájaros
+    this.ambient = null;
   }
 
   init(customCtx = null) {
@@ -967,10 +974,11 @@ export class SoundEngine {
   }
 
   /** Lanzar un explosivo: anilla/seguro y silbido del brazo. */
-  playThrow() {
+  /** Lanzamiento: seguro (si no se quitó ya al cocinar) y silbido del brazo. */
+  playThrow({ pin = true } = {}) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
-    this.playSample('grenade_pin', { volume: 0.4, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
+    if (pin) this.playGrenadePin();
     if (!this.playSample('throw_whoosh', { volume: 0.5, when: t + 0.12, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
       this.playFilteredNoise(0.2, 900, 2400, 0.18, { when: t + 0.12 });
     }
@@ -1005,6 +1013,14 @@ export class SoundEngine {
     const opts = { distance, sourcePos };
     this._playPunchOsc('triangle', isOpen ? 190 : 250, isOpen ? 290 : 120, 0.14, 0.24 * atten, opts);
     this.playFilteredNoise(0.10, 820, 340, 0.18 * atten, opts);
+  }
+
+  /** Seguro de la granada al quitarlo (clic metálico corto). */
+  playGrenadePin() {
+    if (!this.ctx || this.muted) return;
+    if (this.playSample('grenade_pin', { volume: 0.4, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    this._playPunchOsc('square', 2600, 1700, 0.045, 0.1, null);
+    this._playPunchOsc('triangle', 900, 1400, 0.06, 0.08, { when: this.ctx.currentTime + 0.05 });
   }
 
   playDoorBreak(distance = 0, sourcePos = null) {

@@ -21,7 +21,23 @@ import { placeEraStructures } from './eraStructures.js';
  * @param {object} ctx estado de buildTerrain
  * @returns {object} datos nuevos usados por las secciones siguientes
  */
+/**
+ * Igual que buildStructuresSteps pero de corrido (servidor y pruebas).
+ * @param {any} ctx
+ */
 export function buildStructures(ctx) {
+  const it = buildStructuresSteps(ctx);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/**
+ * Estructuras como generador: cede (yield) entre secciones para que el navegador no quede congelado al armar el
+ * mapa. Mismo orden de cálculo (y del generador aleatorio) que antes: resultado idéntico.
+ * @param {any} ctx
+ */
+export function* buildStructuresSteps(ctx) {
   const {
     addLootSpawn,
     bodegaRio,
@@ -54,6 +70,7 @@ export function buildStructures(ctx) {
     windows
   } = ctx;
 
+  yield;
   // ==================== 2. CUEVAS ROCOSAS EXPLORABLES EN LAS MONTAÑAS ====================
   const caveDefs = [
     { name: 'Cueva del Cóndor', cx: 210, cz: 190, yaw: -2.35, width: 8.6, length: 16.5, loot: ['sniper', 'medkit', 'ammo'] },
@@ -152,6 +169,7 @@ export function buildStructures(ctx) {
     });
   }
 
+  yield;
   // ==================== 3. PUENTES ELEVADOS CON RAMPAS SUAVES SOBRE LAS ORILLAS REALES ====================
   for (const bz of bridgeZCoords) {
     const cx = getRiverCenterWorldX(bz);
@@ -225,6 +243,7 @@ export function buildStructures(ctx) {
     return null;
   }
 
+  yield;
   // ==================== 4. ARQUITECTURA MULTINIVEL (1, 2 Y 3 PISOS) CON TERRAZAS Y CIMIENTOS ====================
   // Nivelar la Plaza Central de Salento tomando la cota alta natural de su explanada (cero hundimiento)
   let salentoPlazaH = WATER_LEVEL + 4.5;
@@ -613,6 +632,7 @@ export function buildStructures(ctx) {
     });
   }
 
+  yield;
   // --- PUEBLO CENTRAL AMPLIADO DE SALENTO (13 Edificios incluyendo 2 y 3 niveles) ---
   // Gran Hotel / Alcaldía Colonial de 3 Pisos frente a la plaza
   addMultilevelBuilding({ x: salento.x, z: salento.z - 25, w: 14.5, d: 11.5, floors: 3, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, lootHint: 'rifle' });
@@ -632,6 +652,7 @@ export function buildStructures(ctx) {
   addMultilevelBuilding({ x: salento.x + 42, z: salento.z + 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false });
   addMultilevelBuilding({ x: salento.x, z: salento.z - 46, w: 12.0, d: 10.2, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#059669', doorSide: 'both', hasBalcony: true, lootHint: 'smg' });
 
+  yield;
   // --- FINCAS CAFETERAS MULTINIVEL + BENEFICIADEROS ---
   addMultilevelBuilding({ x: fincaOcaso.x, z: fincaOcaso.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, kind: 'finca', lootHint: 'rifle' });
   addMultilevelBuilding({ x: fincaOcaso.x + 19, z: fincaOcaso.z - 6, w: 10.0, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#92400e', doorSide: 'south', hasBalcony: false, kind: 'finca', lootHint: 'shotgun' });
@@ -639,19 +660,23 @@ export function buildStructures(ctx) {
   addMultilevelBuilding({ x: fincaPalma.x, z: fincaPalma.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'both', hasBalcony: true, kind: 'finca', lootHint: 'shotgun' });
   addMultilevelBuilding({ x: fincaPalma.x - 19, z: fincaPalma.z + 6, w: 10.2, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'finca', lootHint: 'smg' });
 
+  yield;
   // --- BODEGA DEL RÍO (2 Niveles + Azotea transitable con cobertura) ---
   addMultilevelBuilding({ x: bodegaRio.x, z: bodegaRio.z, w: 14.5, d: 11.5, floors: 2, hasAzotea: true, wallColor: '#e2e8f0', zocaloColor: '#475569', doorSide: 'both', hasBalcony: false, kind: 'warehouse', lootHint: 'shotgun' });
   addMultilevelBuilding({ x: bodegaRio.x - 18, z: bodegaRio.z - 10, w: 9.8, d: 8.6, floors: 1, wallColor: '#d6b38c', zocaloColor: '#784b26', doorSide: 'south', hasBalcony: false, kind: 'warehouse', lootHint: 'pistol' });
 
+  yield;
   // --- PUESTOS DE AVANZADA DE 2 Y 3 NIVELES CON AZOTEA ---
   addMultilevelBuilding({ x: puestoNorte.x, z: puestoNorte.z, w: 12.2, d: 11.0, floors: 3, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#334155', doorSide: 'south', hasBalcony: true, kind: 'outpost', lootHint: 'sniper' });
   addMultilevelBuilding({ x: puestoSur.x, z: puestoSur.z, w: 12.5, d: 11.0, floors: 2, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#475569', doorSide: 'north', hasBalcony: true, kind: 'outpost', lootHint: 'rifle' });
 
+  yield;
   // --- CASERÍO LA QUEBRADA (Este del mapa) ---
   addMultilevelBuilding({ x: caserioEste.x, z: caserioEste.z, w: 12.2, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#ea580c', doorSide: 'both', hasBalcony: true, lootHint: 'rifle' });
   addMultilevelBuilding({ x: caserioEste.x - 16, z: caserioEste.z - 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false, lootHint: 'smg' });
   addMultilevelBuilding({ x: caserioEste.x + 15, z: caserioEste.z + 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, lootHint: 'pistol' });
 
+  yield;
   // --- CAMPAMENTO MADERERO + MIRADOR ---
   addMultilevelBuilding({ x: lumberCamp.x, z: lumberCamp.z, w: 12.5, d: 10.5, floors: 2, wallColor: '#d6b38c', zocaloColor: '#784b26', doorSide: 'both', hasBalcony: true, kind: 'lumber', lootHint: 'shotgun' });
   for (const [ox, oz, rot] of [[-15, 9, 0.2], [15, -8, -0.4], [-11, -14, 0.9]]) {
@@ -668,6 +693,7 @@ export function buildStructures(ctx) {
 
   addMultilevelBuilding({ x: mirador.x, z: mirador.z, w: 9.6, d: 9.6, floors: 1, wallColor: '#9c6639', zocaloColor: '#f59e0b', kind: 'mirador', lootHint: 'sniper' });
 
+  yield;
   // ==================== 5. CASAS DESTRUIDAS Y RUINAS EN CAMPO ABIERTO ====================
   const ruinedSpecs = [
     { x: -12, z: -118, w: 10.2, d: 8.8, loot: 'shotgun' },

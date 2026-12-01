@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 
 const BASE = '/assets/models/';
@@ -100,7 +101,8 @@ export function toToonMaterial(src) {
 }
 
 function loader() {
-  _loader ??= new GLTFLoader();
+  // Los GLB van comprimidos con meshopt (glTF-Transform): geometría y animaciones cuantizadas
+  _loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   return _loader;
 }
 

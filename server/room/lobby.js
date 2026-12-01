@@ -12,7 +12,9 @@ import {
   createRNG,
   GAME_PHASE,
   MOVE_MODE,
-  PLAYER_STATE
+  PLAYER_STATE,
+  attachPhysicsWorld,
+  disposePhysicsWorld
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
 import { S2C, quantize } from '../../shared/protocol.js';
@@ -46,6 +48,9 @@ export const lobbyMethods = {
       this.syncLobbyBotsCount(this.desiredBotCount);
       this.checkAutoLobbyStart();
     }
+    // Primero el id propio y después el estado de la sala: si llegaba al revés, el cliente pintaba la sala sin
+    // saber que era el anfitrión y dejaba los botones de inicio bloqueados hasta que entrara otro jugador.
+    socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
     this.broadcastLobbyState();
     return p;
   },
@@ -172,6 +177,13 @@ export const lobbyMethods = {
     p.weaponSkins = skins;
   },
 
+  /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
+  pickNextSeed() {
+    this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    // La malla de navegación de los bots se construye en otro hilo mientras la sala espera
+    this.navService?.request(this.nextSeed);
+  },
+
   broadcastLobbyState() {
     const list = Array.from(this.players.values()).map((p) => ({
       id: p.id,
@@ -188,12 +200,20 @@ export const lobbyMethods = {
       botDifficulty: this.botDifficulty,
       aircraftType: this.aircraftPreference || 'auto',
       hostId: this.hostId,
+      nextSeed: this.nextSeed,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     });
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
+
+    // Partida libre (práctica): sin bots, sin daño de tormenta y sin fin mientras quede un humano vivo
+    this.practice = Boolean(practice);
+    if (this.practice) {
+      botCount = 0;
+      autoFillBots = false;
+    }
 
     if (botDifficulty && BOT_DIFFICULTIES[botDifficulty]) {
       this.botDifficulty = botDifficulty;
@@ -209,7 +229,7 @@ export const lobbyMethods = {
       this.syncLobbyBotsCount(targetBots);
     }
 
-    if (this.players.size < 2) {
+    if (this.players.size < 2 && !this.practice) {
       this._spawnOneBot();
     }
 
@@ -217,8 +237,11 @@ export const lobbyMethods = {
     this.lobbyCountdown = null;
     this.matchStartTime = Date.now();
     this.stormDamageAccum = 0;
-    this.seed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.navService?.request(this.seed);
+    disposePhysicsWorld(this.map);
     this.map = generateCocoraMap(this.seed);
+    attachPhysicsWorld(this.map);
     this.syncMapInteractiveIndex();
     const rng = createRNG(this.seed + 77);
 
@@ -303,6 +326,8 @@ export const lobbyMethods = {
       p.reserveAmmo = 24;
       p.medkits = 0;
       p.bandages = 1;
+      // En la partida libre (práctica) se empieza con granadas de fragmentación para probarlas sin buscar botín
+      if (this.practice) this.givePracticeThrowables(p);
       p.healingUntil = 0;
       p.healingItem = null;
       p.reloadingUntil = 0;
@@ -335,6 +360,8 @@ export const lobbyMethods = {
 
   resetToLobby(removeBots = false) {
     this.phase = GAME_PHASE.LOBBY;
+    this.practice = false;
+    this.pickNextSeed();
     this.plane = null;
     this.loot.clear();
     this.wildlife.clear();

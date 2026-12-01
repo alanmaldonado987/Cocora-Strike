@@ -54,6 +54,7 @@ import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
 import { createDecals } from './world/decals.js';
+import { createGunFx } from './world/gunFx.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -198,6 +199,10 @@ const lobby = createLobby({ ui, getSelfId: () => net.selfId });
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 // Huecos de bala y quemados de explosiones que quedan en paredes y suelo
 const decals = createDecals(scene, () => currentMap, () => localPlayer);
+// Vainas que caen y humo del cañón al disparar
+const gunFx = createGunFx(scene, () => currentMap, () => localPlayer);
+const _remoteMuzzle = new THREE.Vector3();
+const _remoteFwd = new THREE.Vector3();
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   addLightAnchor: world.addLightAnchor.bind(world),
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
@@ -305,6 +310,7 @@ const net = new NetworkManager(scene, {
     lastServerSkins = null;
     explosivesFx.reset();
     decals.clear();
+    gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
     localPlayer.grenadeCookStart = null;
@@ -469,6 +475,16 @@ const net = new NetworkManager(scene, {
     );
     const isSelf = data.shooterId === net.selfId;
     audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin);
+    // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
+    if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
+      const shooter = net.remotePlayers.get(data.shooterId);
+      _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+      if (_remoteFwd.lengthSq() > 1e-4) {
+        _remoteMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
+        if (shooter?.avatar?.getMuzzleWorldPosition) shooter.avatar.getMuzzleWorldPosition(_remoteMuzzle, _remoteMuzzle);
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd });
+      }
+    }
 
     if (data.shooterId === net.selfId && localPlayer.weapons[data.weapon]) {
       localPlayer.weapons[data.weapon].mag = data.mag;
@@ -633,6 +649,7 @@ const net = new NetworkManager(scene, {
   onReturnedToLobby() {
     explosivesFx.reset();
     decals.clear();
+    gunFx.clear();
     // Fuera de partida vuelven las apariencias elegidas en la armería
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
@@ -661,6 +678,7 @@ world.wildlifeClock = net.serverClock;
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
+localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
@@ -846,6 +864,7 @@ function renderFrame(dt, elapsed) {
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
+  gunFx.update(dt);
   hud.update(dt);
   updateGameAudio(dt);
 
@@ -946,6 +965,7 @@ if (window.__cocoro) {
   window.__cocoro.net = net;
   window.__cocoro.lobbyShowcase = lobbyShowcase;
   window.__cocoro.decals = decals;
+  window.__cocoro.gunFx = gunFx;
   window.__cocoro.explosivesFx = explosivesFx;
 }
 

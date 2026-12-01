@@ -39,7 +39,7 @@ export class FirstPersonWeaponRig {
     keyLight.position.set(2.2, 3.8, 2.5);
     this.scene.add(keyLight);
 
-    this.flashLight = new THREE.PointLight('#fbbf24', 0, 3.2);
+    this.flashLight = new THREE.PointLight('#ffb366', 0, 3.2);
     this.flashLight.position.set(0.2, -0.1, -0.8);
     this.scene.add(this.flashLight);
 
@@ -163,7 +163,8 @@ export class FirstPersonWeaponRig {
         : 0.05;
     this.recoilZ = Math.min(0.12, this.recoilZ + recoilScale);
     this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1);
-    this.flashTimer = 0.05;
+    this.flashTimer = 0.035; // uno o dos fotogramas, como un fogonazo real
+    this.flashJitter = 0.75 + Math.random() * 0.5;
   }
 
   update(dt, info) {
@@ -265,10 +266,14 @@ export class FirstPersonWeaponRig {
       if (this.flashTimer > 0) {
         this.flashTimer -= dt;
         if (flash) {
+          if (!flash.visible) {
+            flash.userData.baseScale ??= flash.scale.x;
+            flash.scale.setScalar(flash.userData.baseScale * (this.flashJitter || 1));
+            flash.rotation.z = Math.random() * Math.PI * 2;
+          }
           flash.visible = true;
-          flash.rotation.z = Math.random() * Math.PI;
         }
-        this.flashLight.intensity = 2.6;
+        this.flashLight.intensity = 2.2;
       } else {
         if (flash) flash.visible = false;
         this.flashLight.intensity = 0;

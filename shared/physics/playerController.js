@@ -65,6 +65,7 @@ export function createStepEvents() {
     slideEnded: false,
     slideEndedToCrouch: false,
     parachuteOpened: false,
+    parachuteClosed: false,
     cancelHeal: false,
     stepUpDeltaY: 0,
     movedHorizDist: 0
@@ -93,6 +94,7 @@ export function resetStepEvents(ev) {
   ev.slideEnded = false;
   ev.slideEndedToCrouch = false;
   ev.parachuteOpened = false;
+  ev.parachuteClosed = false;
   ev.cancelHeal = false;
   ev.stepUpDeltaY = 0;
   ev.movedHorizDist = 0;
@@ -497,7 +499,12 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   const slideJustPressed = slideHeld && !state.prevSlideHeld;
   const sprintHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.SPRINT);
   const adsHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.ADS);
-  const parachutePressed = Boolean(buttons & PLAYER_INPUT_BUTTONS.PARACHUTE) || jumpJustPressed;
+  // Paracaídas: solo cuenta el instante de pulsar (mantener la tecla no lo abre y cierra en bucle)
+  const parachuteHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.PARACHUTE);
+  const parachutePressed = (parachuteHeld && !state.prevParachuteHeld) || jumpJustPressed;
+  state.prevParachuteHeld = parachuteHeld;
+  if (state.parachuteToggleCooldown > 0) state.parachuteToggleCooldown = Math.max(0, state.parachuteToggleCooldown - dt);
+  const canToggleChute = !(state.parachuteToggleCooldown > 0);
 
   state.prevJumpHeld = jumpHeld;
   state.prevCrouchHeld = crouchHeld;
@@ -538,10 +545,22 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     const floorY = map.getFloorBelowY(state.x, state.y, state.z);
     state.currentGroundClearance = Math.max(0, state.y - floorY);
 
-    if (state.state === PLAYER_STATE.SKYDIVING && parachutePressed && state.currentGroundClearance >= PARACHUTE_CONFIG.minClearanceToOpen) {
+    if (state.state === PLAYER_STATE.SKYDIVING && parachutePressed && canToggleChute && state.currentGroundClearance >= PARACHUTE_CONFIG.minClearanceToOpen) {
       state.state = PLAYER_STATE.PARACHUTING;
       state.airPeakY = state.y;
+      state.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       ev.parachuteOpened = true;
+    } else if (
+      state.state === PLAYER_STATE.PARACHUTING &&
+      parachutePressed &&
+      canToggleChute &&
+      state.currentGroundClearance >= PARACHUTE_CONFIG.minClearanceToClose
+    ) {
+      // Cerrar la vela: vuelve a caída libre (se puede abrir otra vez; a baja altura se abre sola)
+      state.state = PLAYER_STATE.SKYDIVING;
+      state.airPeakY = state.y;
+      state.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
+      ev.parachuteClosed = true;
     }
 
     state.airMomentumX = (state.airMomentumX || 0) * Math.exp(-1.9 * dt);

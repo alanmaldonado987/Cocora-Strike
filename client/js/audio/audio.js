@@ -1100,6 +1100,13 @@ export class SoundEngine {
    * Apertura del paracaídas en dos fases (~550 ms): chasquido seco del arnés/tela y, enseguida, el golpe
    * profundo del aire inflando la vela (paso-bajo que barre de 180 a 950 Hz y cae suave) con un aleteo final.
    */
+  /** Cerrar el paracaídas: tela que se suelta y el viento que vuelve a golpear. */
+  playParachuteClose() {
+    if (!this.ctx || this.muted) return;
+    if (this.playSample('cloth', { volume: 0.55, pitch: 0.8, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    this.playFilteredNoise(0.35, 1400, 500, 0.3, { priority: VOICE_PRIORITY.LOCAL });
+  }
+
   playParachuteOpen() {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;

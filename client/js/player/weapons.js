@@ -24,6 +24,8 @@ const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
 const _fireCamOrigin = new THREE.Vector3();
 const _fireShotOrigin = new THREE.Vector3();
+const _fxMuzzle = new THREE.Vector3();
+const _fxRight = new THREE.Vector3();
 
 const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   origin: { x: 0, y: 0, z: 0 },
@@ -325,6 +327,20 @@ export const weaponMethods = {
 
     this.avatar?.triggerFireEffect();
     this.fpRig.triggerFire(this.equipped);
+    if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
+      if (this.cameraMode === 'first') {
+        // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
+        _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
+        this.camera.getWorldPosition(_fxMuzzle);
+        _fxMuzzle.addScaledVector(_fireCamDir, 0.8).addScaledVector(_fxRight, 0.13);
+        _fxMuzzle.y -= 0.13;
+      } else if (this.avatar?.getMuzzleWorldPosition) {
+        this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fxMuzzle);
+      } else {
+        _fxMuzzle.copy(_fireShotOrigin);
+      }
+      this.onShotFx({ weapon: this.equipped, muzzle: _fxMuzzle, forward: _fireCamDir });
+    }
 
     const slot = _shotPayloadPool[_shotPayloadCursor];
     _shotPayloadCursor = (_shotPayloadCursor + 1) & 7;

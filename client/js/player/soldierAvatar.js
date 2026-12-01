@@ -1021,6 +1021,15 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       st.damageFlash = 0.14;
     },
     triggerFireEffect() {
+      const fl = weapons[st.activeWeapon]?.userData?.muzzleFlash;
+      if (fl && st.activeWeapon !== 'fists') {
+        fl.userData.baseScale ??= fl.scale.x;
+        fl.scale.setScalar(fl.userData.baseScale * (0.8 + Math.random() * 0.45));
+        fl.rotation.z = Math.random() * Math.PI * 2;
+        fl.visible = true;
+        st.flashUntil = performance.now() + 45;
+        st.flashMesh = fl;
+      }
       if (st.activeWeapon === 'fists') {
         // Golpe/tajo cuerpo a cuerpo alternando brazos
         st.punchFlip = !st.punchFlip;
@@ -1045,6 +1054,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     /** Misma firma que el animador procedural (ver ./animation.js), incluyendo airControl opcional sin asignar memoria. */
     animate(walkPhase, state, equipped, pitch = 0, moveMode = MOVE_MODE.IDLE, dt = 0.016, isSliding = false, isCrouching = false, isHealing = false, horizSpeed = null, reloadProgress = -1, airControl = null) {
       st.reloadP = reloadProgress;
+      if (st.flashMesh && performance.now() >= st.flashUntil) {
+        st.flashMesh.visible = false;
+        st.flashMesh = null;
+      }
       st.state = state;
       if (airControl) {
         st.hasAirControl = true;

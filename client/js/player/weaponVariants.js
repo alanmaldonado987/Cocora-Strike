@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
 import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
+import { installMuzzleFlash } from './muzzleFlash.js';
 
 /** Medida objetivo (m) del lado más largo y fracción del largo (desde la culata) donde va la mano, por ranura. */
 const SLOT_FORM = {
@@ -202,22 +203,8 @@ function getTemplate(slot, variant) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Fogonazo compartido y contrato de arma
+// Contrato de arma (boca del cañón, fogonazo realista de ./muzzleFlash.js y agarre)
 // ---------------------------------------------------------------------------------------------------------------
-let _flash = null;
-function flashResources() {
-  if (_flash) return _flash;
-  const outerGeo = new THREE.ConeGeometry(0.07, 0.26, 8, 1, true);
-  outerGeo.rotateX(Math.PI / 2);
-  outerGeo.translate(0, 0, 0.13);
-  const coreGeo = new THREE.SphereGeometry(0.04, 8, 6);
-  const outerMat = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
-  const coreMat = new THREE.MeshBasicMaterial({ color: '#fff7d6', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
-  for (const r of [outerGeo, coreGeo, outerMat, coreMat]) markSharedCocoraResource(r);
-  _flash = { outerGeo, coreGeo, outerMat, coreMat };
-  return _flash;
-}
-
 function finishWeapon(model, slot, tipPos) {
   const tip = model.userData.muzzleTip || new THREE.Object3D();
   if (!model.userData.muzzleTip) {
@@ -232,12 +219,8 @@ function finishWeapon(model, slot, tipPos) {
     model.userData.muzzleTip = tip;
   }
   if (slot !== 'fists' && slot !== 'throwable') {
-    const fm = flashResources();
-    const flash = new THREE.Group();
-    flash.add(new THREE.Mesh(fm.outerGeo, fm.outerMat), new THREE.Mesh(fm.coreGeo, fm.coreMat));
-    flash.visible = false;
-    tip.add(flash);
-    model.userData.muzzleFlash = flash;
+    // Fogonazo realista (estrella + lenguas cortas) en la boca del cañón
+    installMuzzleFlash(model, slot);
     // Mano izquierda: guardamanos (~55 % del cañón) en armas largas; bajo la empuñadura en pistolas
     model.userData.forendGripPos = HANDGUNS.has(slot)
       ? new THREE.Vector3(0, tip.position.y - 0.07, tip.position.z * 0.05)
@@ -259,12 +242,19 @@ export function createWeaponVariantMesh(slot, variantId) {
   const model = variant ? buildVariant(slot, variant) : null;
   if (model) return model;
   // Respaldo: arma procedural clásica
-  return slot === 'fists' ? createCafeteroMachete() : createArmasV1WeaponMesh(slot, 1.0);
+  return slot === 'fists' ? createCafeteroMachete() : createClassicV1(slot);
+}
+
+/** Arma clásica v1 con el fogonazo realista en vez de su cono amarillo. */
+function createClassicV1(slot) {
+  const m = createArmasV1WeaponMesh(slot, 1.0);
+  installMuzzleFlash(m, slot);
+  return m;
 }
 
 function buildVariant(slot, variant) {
   if (variant.source === 'cafetero') return createCafeteroMachete();
-  if (variant.source === 'v1') return createArmasV1WeaponMesh(slot, 1.0);
+  if (variant.source === 'v1') return createClassicV1(slot);
   if (variant.source === 'glb') {
     const m = createCocoraModel(variant.ref);
     return m ? finishWeapon(m, slot, null) : null;

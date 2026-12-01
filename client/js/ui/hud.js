@@ -449,7 +449,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'actionBannerText',
           ui.actionBanner,
-          `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con WASD`
+          alt >= PARACHUTE_CONFIG.minClearanceToClose
+            ? `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con WASD · [ESPACIO]/[F] Cerrar`
+            : `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con WASD`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);

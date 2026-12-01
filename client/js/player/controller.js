@@ -450,6 +450,9 @@ export class LocalPlayerController {
             this.audio.playParachuteOpen();
             this.onJumpRequest?.();
           }
+          if (ev.parachuteClosed) {
+            this.audio.playParachuteClose?.();
+          }
           if (ev.slideStarted) {
             this.slideDustAccum = 0;
             this.audio.playSlide(0);

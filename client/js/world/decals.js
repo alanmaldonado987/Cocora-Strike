@@ -64,27 +64,52 @@ function bulletHoleTexture() {
   });
 }
 
-/** Quemado de explosión: hollín negro irregular que se difumina hacia afuera. */
+/** Quemado de explosión: hollín negro continuo, con borde irregular y rayas que salen del centro, todo difuminado. */
 function scorchTexture() {
   return canvasTexture(256, (g, S) => {
     const c = S / 2;
-    const grad = g.createRadialGradient(c, c, 0, c, c, c);
-    grad.addColorStop(0, 'rgba(8,7,6,0.95)');
-    grad.addColorStop(0.35, 'rgba(14,12,10,0.85)');
-    grad.addColorStop(0.7, 'rgba(22,19,16,0.45)');
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, S, S);
-    // manchas y salpicaduras irregulares
-    for (let i = 0; i < 60; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const d = Math.pow(Math.random(), 0.6) * c * 0.95;
-      const r = 4 + Math.random() * 16 * (1 - d / c);
-      g.fillStyle = `rgba(10,9,8,${0.25 + Math.random() * 0.4})`;
-      g.beginPath();
-      g.arc(c + Math.cos(a) * d, c + Math.sin(a) * d, r, 0, Math.PI * 2);
-      g.fill();
+    // Borde irregular: el radio varía con el ángulo (ruido suave de varios armónicos)
+    const k1 = Math.random() * 6;
+    const k2 = Math.random() * 6;
+    const radiusAt = (a) => c * (0.62 + 0.1 * Math.sin(a * 3 + k1) + 0.07 * Math.sin(a * 7 + k2) + 0.04 * Math.sin(a * 13));
+    g.filter = 'blur(10px)';
+    g.fillStyle = 'rgba(16,13,11,0.75)';
+    g.beginPath();
+    for (let i = 0; i <= 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      const r = radiusAt(a);
+      if (i === 0) g.moveTo(c + Math.cos(a) * r, c + Math.sin(a) * r);
+      else g.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r);
     }
+    g.closePath();
+    g.fill();
+    // Rayas de la onda expansiva
+    g.filter = 'blur(4px)';
+    g.strokeStyle = 'rgba(10,8,7,0.45)';
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r1 = radiusAt(a) * (1.0 + Math.random() * 0.35);
+      g.lineWidth = 2 + Math.random() * 5;
+      g.beginPath();
+      g.moveTo(c + Math.cos(a) * c * 0.2, c + Math.sin(a) * c * 0.2);
+      g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+      g.stroke();
+    }
+    // Centro más negro y ceniza clara salpicada
+    g.filter = 'blur(14px)';
+    const core = g.createRadialGradient(c, c, 0, c, c, c * 0.45);
+    core.addColorStop(0, 'rgba(4,4,4,0.95)');
+    core.addColorStop(1, 'rgba(10,9,8,0)');
+    g.fillStyle = core;
+    g.fillRect(0, 0, S, S);
+    g.filter = 'blur(2px)';
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.random() * c * 0.55;
+      g.fillStyle = `rgba(70,64,58,${0.15 + Math.random() * 0.2})`;
+      g.fillRect(c + Math.cos(a) * d, c + Math.sin(a) * d, 2 + Math.random() * 3, 2 + Math.random() * 3);
+    }
+    g.filter = 'none';
   });
 }
 
@@ -229,7 +254,7 @@ export function createDecals(scene, getMap, getViewer) {
       if (!wall || Math.abs(wall.normal.y) > 0.6) continue;
       // Más grande y oscura cuanto más cerca de la pared estalló
       const k = 1 - wall.dist / reach;
-      scorches.add(wall.point, wall.normal, size * (0.55 + 0.6 * k));
+      scorches.add(wall.point, wall.normal, Math.min(2.8, size * (0.4 + 0.45 * k)));
     }
   }
 

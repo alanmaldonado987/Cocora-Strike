@@ -7,7 +7,7 @@ import { MODEL_TEX } from '/Modelos%203D/cocoraModels.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { createAllInstancedPrototypes } from './foliage.js';
 import { GroundCover } from './groundCover.js';
-import { createRiverFlowTexture, createFoamShaderMaterial } from './water.js';
+import { createRiverFlowTexture, createRiverNormalTexture, createFoamShaderMaterial } from './water.js';
 
 export function createCelToonMaterial(options = {}, rimStrength = 0.58) {
   const mat = new THREE.MeshToonMaterial({
@@ -176,6 +176,7 @@ export const materialMethods = {
   initSharedMaterialCache() {
     this.windUniform = { value: 0 };
     this.waterTexture = createRiverFlowTexture();
+    this.waterNormalTexture = createRiverNormalTexture();
     this.prototypes = createAllInstancedPrototypes();
 
     // Conjuntos protegidos de recursos compartidos para evitar eliminarlos en disposeObjectTree()

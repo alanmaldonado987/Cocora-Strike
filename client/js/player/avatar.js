@@ -16,7 +16,7 @@ import {
   readMuzzleWorldPosition
 } from './avatarPerf.js';
 import { createDetailedWeaponMesh } from './weapons.js';
-import { createWeaponSet, disposeWeaponMesh } from './weaponVariants.js';
+import { createWeaponSet, createWeaponVariantMesh, disposeWeaponMesh } from './weaponVariants.js';
 import { createAvatarAnimator } from './animation.js';
 import { createSoldierAvatar, isSoldierModelReady } from './soldierAvatar.js';
 
@@ -151,6 +151,7 @@ const SOLDIER_DEPS = {
   createParachute: () => createParachuteCanopy(),
   createOverheadPlate: (name, hex) => createEnemyOverheadPlate(name, hex),
   createWeapons: (skins) => createWeaponSet(skins),
+  createWeapon: (slot, variantId) => createWeaponVariantMesh(slot, variantId),
   disposeWeapon: (mesh) => disposeWeaponMesh(mesh, isSharedArmasV1Geometry),
   isSharedWeaponGeometry: (geo) => isSharedArmasV1Geometry(geo)
 };

@@ -1,0 +1,271 @@
+{
+ "samples": {
+  "shot_pistol": [
+   "shots/pistol_1.wav",
+   "shots/pistol_2.wav",
+   "shots/pistol_3.wav",
+   "shots/pistol_4.wav"
+  ],
+  "shot_pistol_far": [
+   "shots/pistol_far_1.wav",
+   "shots/pistol_far_2.wav",
+   "shots/pistol_far_3.wav"
+  ],
+  "shot_revolver": [
+   "shots/revolver_1.wav",
+   "shots/revolver_2.wav"
+  ],
+  "shot_revolver_far": [
+   "shots/revolver_far_1.wav",
+   "shots/revolver_far_2.wav"
+  ],
+  "shot_shotgun": [
+   "shots/shotgun_1.wav",
+   "shots/shotgun_2.wav",
+   "shots/shotgun_3.wav",
+   "shots/shotgun_4.wav"
+  ],
+  "shot_shotgun_far": [
+   "shots/shotgun_far_1.wav",
+   "shots/shotgun_far_2.wav",
+   "shots/shotgun_far_3.wav"
+  ],
+  "shot_smg": [
+   "shots/smg_1.wav",
+   "shots/smg_2.wav",
+   "shots/smg_3.wav",
+   "shots/smg_4.wav"
+  ],
+  "shot_smg_far": [
+   "shots/smg_far_1.wav",
+   "shots/smg_far_2.wav",
+   "shots/smg_far_3.wav"
+  ],
+  "shot_assault_rifle": [
+   "shots/assault_rifle_1.wav",
+   "shots/assault_rifle_2.wav",
+   "shots/assault_rifle_3.wav",
+   "shots/assault_rifle_4.wav"
+  ],
+  "shot_assault_rifle_far": [
+   "shots/assault_rifle_far_1.wav",
+   "shots/assault_rifle_far_2.wav"
+  ],
+  "shot_rifle": [
+   "shots/rifle_1.wav",
+   "shots/rifle_2.wav",
+   "shots/rifle_3.wav",
+   "shots/rifle_4.wav"
+  ],
+  "shot_rifle_far": [
+   "shots/rifle_far_1.wav",
+   "shots/rifle_far_2.wav",
+   "shots/rifle_far_3.wav"
+  ],
+  "shot_sniper": [
+   "shots/sniper_1.wav",
+   "shots/sniper_2.wav",
+   "shots/sniper_3.wav",
+   "shots/sniper_4.wav"
+  ],
+  "shot_sniper_far": [
+   "shots/sniper_far_1.wav",
+   "shots/sniper_far_2.wav",
+   "shots/sniper_far_3.wav"
+  ],
+  "explosion": [
+   "explosions/explosion_1.wav",
+   "explosions/explosion_2.wav",
+   "explosions/explosion_3.wav",
+   "explosions/explosion_4.wav",
+   "explosions/explosion_5.wav",
+   "explosions/synthetic_1.flac"
+  ],
+  "explosion_far": [
+   "explosions/rumble_1.wav",
+   "explosions/rumble_2.wav"
+  ],
+  "blast_small": [
+   "explosions/blast_1.wav",
+   "explosions/blast_2.wav",
+   "explosions/blast_3.wav"
+  ],
+  "melee_swing": [
+   "melee/slice_1.wav",
+   "melee/slice_2.wav"
+  ],
+  "melee_hit": [
+   "melee/hit_1.wav",
+   "melee/hit_2.wav",
+   "melee/hit_3.wav"
+  ],
+  "splash": [
+   "water/water_splash-01.flac",
+   "water/water_splash-02.flac",
+   "water/water_splash-03.flac",
+   "water/water_splash-04.flac",
+   "water/water_splash-05.flac",
+   "water/water_splash-06.flac"
+  ],
+  "splash_big": [
+   "water/splash1.wav",
+   "water/splash2.wav"
+  ],
+  "drowning": [
+   "water/drowning.wav"
+  ],
+  "amb_river": [
+   "ambient/river_loop.wav"
+  ],
+  "amb_forest": [
+   "ambient/forest_loop.mp3"
+  ],
+  "plane_engine": [
+   "plane/prop_loop.flac"
+  ],
+  "step_grass": [
+   "steps/step_grass_1.wav",
+   "steps/step_grass_2.wav",
+   "steps/step_grass_3.wav",
+   "steps/step_grass_4.wav",
+   "steps/step_grass_5.wav",
+   "steps/step_grass_6.wav",
+   "steps/step_grass_7.wav",
+   "steps/step_grass_8.wav"
+  ],
+  "step_stone": [
+   "steps/step_stone_1.wav",
+   "steps/step_stone_2.wav",
+   "steps/step_stone_3.wav",
+   "steps/step_stone_4.wav",
+   "steps/step_stone_5.wav",
+   "steps/step_stone_6.wav",
+   "steps/step_stone_7.wav"
+  ],
+  "step_wood": [
+   "steps/step_wood_1.wav",
+   "steps/step_wood_2.wav",
+   "steps/step_wood_3.wav",
+   "steps/step_wood_4.wav",
+   "steps/step_wood_5.wav",
+   "steps/step_wood_6.wav",
+   "steps/step_wood_7.wav"
+  ],
+  "step_sand": [
+   "steps/step_sand_1.wav",
+   "steps/step_sand_2.wav",
+   "steps/step_sand_3.wav",
+   "steps/step_sand_4.wav",
+   "steps/step_sand_5.wav",
+   "steps/step_sand_6.wav",
+   "steps/step_sand_7.wav"
+  ],
+  "step_water": [
+   "steps/step_water_1.wav",
+   "steps/step_water_2.wav",
+   "steps/step_water_3.wav"
+  ],
+  "door_open": [
+   "doors/door_open_1.wav",
+   "doors/door_open_2.wav",
+   "doors/door_open_3.wav",
+   "doors/door_open_4.wav",
+   "doors/door_open_5.wav",
+   "doors/door_open_6.wav"
+  ],
+  "door_close": [
+   "doors/door_close_1.wav",
+   "doors/door_close_2.wav",
+   "doors/door_close_3.wav",
+   "doors/door_close_4.wav",
+   "doors/door_close_5.wav",
+   "doors/door_close_6.wav",
+   "doors/door_close_7.wav",
+   "doors/door_close_8.wav"
+  ],
+  "door_break": [
+   "doors/door_break_1.wav",
+   "doors/door_break_2.wav",
+   "doors/door_break_3.wav",
+   "doors/door_break_4.wav"
+  ],
+  "glass_break": [
+   "glass/glass_break_1.wav",
+   "glass/glass_break_2.wav",
+   "glass/glass_break_3.wav",
+   "glass/glass_break_4.wav",
+   "glass/glass_break_5.wav"
+  ],
+  "reload_pistol": [
+   "reload/reload_pistol_1.wav"
+  ],
+  "reload_rifle": [
+   "reload/reload_rifle_1.wav"
+  ],
+  "reload_smg": [
+   "reload/reload_smg_1.wav"
+  ],
+  "reload_shotgun": [
+   "reload/reload_shotgun_1.wav"
+  ],
+  "weapon_select": [
+   "ui/weapon_select_1.wav",
+   "ui/weapon_select_2.wav"
+  ],
+  "pickup": [
+   "ui/pickup_1.wav",
+   "ui/pickup_2.wav",
+   "ui/pickup_3.wav",
+   "ui/pickup_4.wav"
+  ],
+  "cloth": [
+   "cloth/cloth_1.wav",
+   "cloth/cloth_2.wav",
+   "cloth/cloth_3.wav",
+   "cloth/cloth_4.wav"
+  ],
+  "parachute_open": [
+   "cloth/parachute_open_1.wav",
+   "cloth/parachute_open_2.wav"
+  ],
+  "throw_whoosh": [
+   "explosives/throw_whoosh_1.wav",
+   "explosives/throw_whoosh_2.wav"
+  ],
+  "grenade_pin": [
+   "explosives/grenade_pin_1.wav",
+   "explosives/grenade_pin_2.wav"
+  ],
+  "grenade_bounce": [
+   "explosives/grenade_bounce_1.wav",
+   "explosives/grenade_bounce_2.wav",
+   "explosives/grenade_bounce_3.wav",
+   "explosives/grenade_bounce_4.wav"
+  ],
+  "smoke_hiss": [
+   "explosives/smoke_hiss_1.wav"
+  ],
+  "rocket_launch": [
+   "explosives/rocket_launch_1.wav"
+  ],
+  "fire_burst": [
+   "explosives/fire_burst_1.wav"
+  ],
+  "animal_bear": [
+   "animals/animal_bear_1.wav",
+   "animals/animal_bear_2.wav",
+   "animals/animal_bear_3.wav"
+  ],
+  "animal_jaguar": [
+   "animals/animal_jaguar_1.wav",
+   "animals/animal_jaguar_2.wav",
+   "animals/animal_jaguar_3.wav"
+  ],
+  "amb_wind": [
+   "ambient/wind_loop.flac"
+  ],
+  "amb_fire": [
+   "ambient/fire_loop.flac"
+  ]
+ }
+}

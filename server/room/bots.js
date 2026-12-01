@@ -7,7 +7,10 @@ import {
   PLAYER_RADIUS,
   PLAYER_EYE_HEIGHT,
   WEAPONS,
-  WEAPON_SLOTS,
+  FIREARM_SLOTS,
+  HEAVY_WEAPON_IDS,
+  THROWABLE_WEAPON_ID,
+  EXPLOSIVES,
   BOT_DIFFICULTIES,
   BOT_AI_CONFIG,
   PARACHUTE_CONFIG,
@@ -28,7 +31,9 @@ import {
 import { normalizeAngle } from './constants.js';
 import { nextNavWaypoint, botGrenadeAim, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 
-const BOT_GUN_TYPES = new Set(WEAPON_SLOTS);
+// Armas que un bot empuña y dispara: las de fuego y las pesadas (los lanzables se lanzan aparte)
+const BOT_GUN_TYPES = new Set([...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS]);
+const BOT_THROW_COOLDOWN_MS = 7000;
 const _botEyeVec = { x: 0, y: 0, z: 0 };
 const _botTargetProbe = { x: 0, y: 0, z: 0 };
 const _botShotOrigin = { x: 0, y: 0, z: 0 };
@@ -173,6 +178,8 @@ export const botsMethods = {
     _botTargetProbe.x = other.x;
     _botTargetProbe.y = other.y + otherHeight * 0.62;
     _botTargetProbe.z = other.z;
+    // El humo de una granada tapa la visión
+    if (this.isLineBlockedBySmoke?.(_botEyeVec, _botTargetProbe)) return false;
     if (hasLineOfSight(this.map, _botEyeVec, _botTargetProbe, 0.1)) {
       return true;
     }
@@ -340,6 +347,27 @@ export const botsMethods = {
         desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, bestLoot.x, bestLoot.z);
         moveSpeed = 7.4;
       }
+    } else if (!nearestEnemy) {
+      // Sin enemigos a la vista: explosivos (si no lleva) y armas pesadas que no tenga, si están cerca
+      const hasThrowables = Object.values(bot.throwables || {}).some((n) => n > 0);
+      let bestLoot = null;
+      let bestDist = 45;
+      for (const item of this.loot.values()) {
+        if (Math.abs(item.y - bot.y) > 4.0) continue;
+        const wants =
+          (item.type === THROWABLE_WEAPON_ID && !hasThrowables) ||
+          (HEAVY_WEAPON_IDS.includes(item.type) && !bot.weapons[item.type]?.unlocked);
+        if (!wants) continue;
+        const d = Math.hypot(item.x - bot.x, item.z - bot.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestLoot = item;
+        }
+      }
+      if (bestLoot) {
+        desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, bestLoot.x, bestLoot.z);
+        moveSpeed = 7.0;
+      }
     }
 
     if (!desiredGoal && nearestEnemy) {
@@ -354,6 +382,12 @@ export const botsMethods = {
           ? 28
           : bot.equipped === 'sniper'
           ? 48
+          : bot.equipped === 'mortar_60mm' || bot.equipped === 'tatuco'
+          ? 55
+          : bot.equipped === 'hmg_m2'
+          ? 36
+          : bot.equipped === 'rocket_launcher' || bot.equipped === 'lmg_m60'
+          ? 30
           : 24;
       if (nearestEnemyDist > desiredRange + 5) {
         desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, nearestEnemy.x, nearestEnemy.z);
@@ -473,6 +507,19 @@ export const botsMethods = {
       bot.fallPeakY = bot.y;
     }
 
+    // Lanzador sin munición propia: cambia a la mejor arma que tenga
+    const eqSpec = WEAPONS[bot.equipped];
+    const eqState = bot.weapons?.[bot.equipped];
+    if (eqSpec?.ownReserve && eqState && eqState.mag <= 0 && (eqState.reserve || 0) <= 0 && bot.reloadingUntil <= now) {
+      let best = 'fists';
+      for (const id of BOT_GUN_TYPES) {
+        const ws = bot.weapons?.[id];
+        if (!ws?.unlocked || id === bot.equipped) continue;
+        if (WEAPONS[id].ownReserve && ws.mag + (ws.reserve || 0) <= 0) continue;
+        if (best === 'fists' || WEAPONS[id].damage > WEAPONS[best].damage) best = id;
+      }
+      bot.equipped = best;
+    }
     this.maybeThrowBotGrenade(bot, nearestEnemy, nearestEnemyDist, diffCfg, now, botInSwimWater);
 
     if (nearestEnemy && bot.alive && !botInSwimWater && !bot.isSwimming && bot.healingUntil <= now) {
@@ -490,8 +537,27 @@ export const botsMethods = {
         _botTargetProbe.y = aimTargetY;
         _botTargetProbe.z = nearestEnemy.z;
         const clearShot = hasLineOfSight(this.map, _botShotOrigin, _botTargetProbe, 0.1);
+        const enemyFeet = { x: nearestEnemy.x, y: nearestEnemy.y, z: nearestEnemy.z };
+        const throwType = bot.weaponSkins?.throwable;
+        const canThrow =
+          (bot.throwables?.[throwType] || 0) > 0 &&
+          nearestEnemyDist > 9 &&
+          nearestEnemyDist < 30 &&
+          now >= (ai.nextThrowAt || 0) &&
+          Math.random() < 0.2;
 
-        if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85) {
+        if (canThrow) {
+          // Granada o explosivo con tiro parabólico hacia los pies del enemigo
+          ai.nextThrowAt = now + BOT_THROW_COOLDOWN_MS;
+          this.throwExplosive(bot, _botShotOrigin, { x: 0, y: 1, z: 0 }, now, enemyFeet);
+        } else if (wSpec && wSpec.projectile && nearestEnemyDist <= wSpec.range * 0.9 && (clearShot || EXPLOSIVES[wSpec.projectile]?.lob)) {
+          // Lanzacohetes y morteros: el mortero dispara por encima de obstáculos al punto del enemigo
+          _botShotDir.x = nearestEnemy.x - _botShotOrigin.x;
+          _botShotDir.y = aimTargetY - _botShotOrigin.y;
+          _botShotDir.z = nearestEnemy.z - _botShotOrigin.z;
+          this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult, null, enemyFeet);
+          ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs * 2;
+        } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85) {
           const baseJitter = 0.055 * diffCfg.spreadMult;
           _botShotDir.x = nearestEnemy.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
           _botShotDir.y = aimTargetY - _botShotOrigin.y + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;

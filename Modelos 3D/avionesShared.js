@@ -1110,32 +1110,73 @@ export function tubeMesh(points, radius, mat, closed = false, radialSegs = 6) {
   return makeMesh(g, mat);
 }
 
-export function buildFlightCrewFigure(M, seated = true, scale = 1.0) {
-  const g = new THREE.Group();
-  g.scale.setScalar(scale);
-  const base = seated ? 0 : 0.27;
-  const torso = makeMesh(new THREE.CapsuleGeometry(0.062, 0.12, 2, 7), M.crewSuit, 0, base + 0.13, seated ? -0.02 : 0);
-  const head = makeMesh(new THREE.SphereGeometry(0.046, 10, 8), M.crewHelmet, 0, base + 0.29, seated ? -0.015 : 0);
-  head.scale.set(1, 1.08, 1.05);
-  const visor = makeMesh(new THREE.SphereGeometry(0.041, 10, 6, 0, TAU, 0, Math.PI / 2.3), M.crewVisor, 0, base + 0.285, seated ? 0.014 : 0.028);
-  visor.rotation.x = Math.PI / 2;
-  g.add(torso, head, visor);
+// ---------------------------------------------------------------------------------------------------------------
+// Puestos de tripulación. Las aeronaves ya no dibujan muñecos: solo dejan anclajes (Object3D vacíos) que el juego
+// rellena con el soldado jugable real (client/js/world/aircraftCrew.js). Así este módulo sigue sin depender del
+// juego y la tripulación usa la misma fábrica y calibración que el jugador.
+// ---------------------------------------------------------------------------------------------------------------
 
-  for (const s of [-1, 1]) {
-    const arm = makeMesh(new THREE.CapsuleGeometry(0.022, 0.12, 2, 6), M.crewSuit, s * 0.078, base + 0.13, seated ? 0.05 : 0.04);
-    arm.rotation.x = seated ? -1.0 : -0.7;
-    g.add(arm);
-    if (seated) {
-      const thigh = makeMesh(new THREE.CapsuleGeometry(0.03, 0.12, 2, 6), M.crewSuit, s * 0.04, 0.02, 0.09);
-      thigh.rotation.x = Math.PI / 2;
-      const shin = makeMesh(new THREE.CapsuleGeometry(0.026, 0.12, 2, 6), M.crewSuit, s * 0.04, -0.07, 0.17);
-      g.add(thigh, shin);
-    } else {
-      const leg = makeMesh(new THREE.CapsuleGeometry(0.03, 0.2, 2, 6), M.crewSuit, s * 0.038, 0.13, 0);
-      g.add(leg);
-    }
-  }
-  return g;
+/**
+ * Piloto sentado en una butaca blindada (buildArmoredCockpitSeat) colocada en (px, seatY, seatZ) del fuselaje.
+ * El anclaje queda en el piso bajo la butaca (pie del pedestal) mirando a +Z (morro).
+ * @param {THREE.Object3D} parent grupo del fuselaje a escala "raw"
+ * @param {number} airScale escala raw -> metros del fuselaje
+ * @param {{ left?: THREE.Vector3|null, right?: THREE.Vector3|null }} controls puntos raw de los mandos por mano
+ */
+export function addPilotStation(parent, px, seatY, seatZ, seatScale, airScale, controls = {}) {
+  const pedestal = 0.165 * seatScale; // del cojín al pie del pedestal (ver buildArmoredCockpitSeat)
+  const anchor = new THREE.Group();
+  anchor.name = 'crewPilotStation';
+  anchor.position.set(px, seatY - pedestal, seatZ);
+  const handAnchor = (p) => {
+    if (!p) return null;
+    const h = new THREE.Object3D();
+    h.position.copy(p);
+    parent.add(h);
+    return h;
+  };
+  anchor.userData.crew = {
+    role: 'pilot',
+    airScale,
+    // Cara superior del cojín y cara delantera del respaldo (reclinado 0.12 rad), en metros desde el anclaje
+    seatTopY: (pedestal + 0.002 * seatScale) * airScale,
+    backZ: -(0.095 - 0.024) * seatScale * airScale - 0.02,
+    handL: handAnchor(controls.left || null),
+    handR: handAnchor(controls.right || null)
+  };
+  parent.add(anchor);
+  return anchor;
+}
+
+/**
+ * Artillero de pie tras un afuste articulado (estado con pan/tilt/recoil): empuñaduras de pala en el grupo de
+ * retroceso (siguen pan, tilt y el retroceso de cada disparo) y anclaje en el piso, detrás de ellas, mirando al arma.
+ * @param {THREE.Object3D} parent grupo del fuselaje a escala "raw"
+ * @param {object} mount estado del afuste ({ pan, tilt, recoil, ... })
+ * @param {number} floorY piso de la bodega (raw)
+ * @param {number} gripZ posición de las empuñaduras a lo largo del arma (raw, negativo = hacia la culata)
+ * @param {number} standBack distancia horizontal de las empuñaduras a los pies del artillero (raw)
+ */
+export function addGunnerStation(parent, mount, airScale, floorY, gripZ = -0.27, standBack = 0.1) {
+  const gripL = new THREE.Object3D();
+  const gripR = new THREE.Object3D();
+  // El artillero mira a +Z del arma: su izquierda es +X del afuste
+  gripL.position.set(0.055, -0.012, gripZ);
+  gripR.position.set(-0.055, -0.012, gripZ);
+  mount.recoil.add(gripL, gripR);
+
+  const basePan = mount.pan.rotation.y;
+  const dirX = Math.sin(basePan);
+  const dirZ = Math.cos(basePan);
+  const back = -gripZ + standBack;
+  const anchor = new THREE.Group();
+  anchor.name = 'crewGunnerStation';
+  anchor.position.set(mount.pan.position.x - dirX * back, floorY, mount.pan.position.z - dirZ * back);
+  anchor.rotation.y = basePan;
+  // standBack: el juego recoloca los pies detrás de las empuñaduras cuando el arma gira o se inclina mucho
+  anchor.userData.crew = { role: 'gunner', airScale, mount, gripL, gripR, basePan, standBack };
+  parent.add(anchor);
+  return anchor;
 }
 
 export function buildArmoredCockpitSeat(M, scale = 1.0) {

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AUDIO_CONFIG } from '../shared/mapData.js';
-import { SoundEngine, computeStereoPan } from '../client/js/audio/audio.js';
+import { SoundEngine, computeStereoPan, VOICE_PRIORITY } from '../client/js/audio/audio.js';
 
 function createMockAudioContext() {
   const events = {
@@ -201,5 +201,71 @@ test('computeStereoPan y playShot espacializan correctamente izquierda, centro y
   assert.ok(mockCtx.events.stereoPans.length >= 1);
   assert.ok(mockCtx.events.stereoPans[0] > 0.85);
 
+  engine.dispose();
+});
+
+test('prioridad de voces: disparos lejanos de bots nunca roban los pasos, el salto ni la recogida del jugador', () => {
+  const mockCtx = createMockAudioContext();
+  const engine = new SoundEngine(AUDIO_CONFIG);
+  engine.init(mockCtx);
+  engine.stopAmbientMusic();
+  mockCtx.currentTime = 2.0;
+
+  // Pool lleno de disparos de bots a media y larga distancia
+  for (let i = 0; i < 30; i++) engine.playShot('assault_rifle', i % 2 ? 90 : 25, { x: 30, y: 0, z: 30 });
+  assert.equal(engine.activeVoices.length, AUDIO_CONFIG.maxVoices);
+
+  // Sonidos propios: entran robando primero las voces lejanas y luego las normales
+  engine.playFootstep('stone', true);
+  engine.playJump(false);
+  engine.playPickup();
+  engine.playParachuteOpen();
+  const local = engine.activeVoices.filter((v) => v.priority === VOICE_PRIORITY.LOCAL).length;
+  assert.ok(local >= 14, `deberían sonar todas las voces locales (${local})`);
+
+  // Más disparos lejanos después: ninguna voz local se pierde
+  for (let i = 0; i < 40; i++) engine.playShot('sniper', 150, { x: -80, y: 0, z: 10 });
+  const localAfter = engine.activeVoices.filter((v) => v.priority === VOICE_PRIORITY.LOCAL).length;
+  assert.equal(localAfter, local);
+  assert.ok(engine.activeVoices.length <= AUDIO_CONFIG.maxVoices);
+
+  engine.dispose();
+});
+
+test('robo de voz con fundido corto (sin clic) y AudioContext suspendido/interrumpido se reanuda', () => {
+  const mockCtx = createMockAudioContext();
+  const engine = new SoundEngine(AUDIO_CONFIG);
+  engine.init(mockCtx);
+  engine.stopAmbientMusic();
+  mockCtx.currentTime = 1.0;
+  for (let i = 0; i < 25; i++) engine.playShot('pistol', 10 + i, { x: 5, y: 0, z: 5 });
+  const stops = mockCtx.events.stoppedNodes.filter((n) => n.when > 1.0 && n.when < 1.05);
+  assert.ok(stops.length >= 1, 'la voz robada se detiene tras un fundido breve, no en seco');
+
+  mockCtx.state = 'interrupted';
+  engine.ensureRunning();
+  assert.equal(mockCtx.state, 'running');
+  mockCtx.state = 'suspended';
+  engine.init(); // cualquier interacción posterior reanuda
+  assert.equal(mockCtx.state, 'running');
+  engine.dispose();
+});
+
+test('pasos por superficie: cada material produce un timbre distinto y la firma antigua sigue funcionando', () => {
+  const mockCtx = createMockAudioContext();
+  const engine = new SoundEngine(AUDIO_CONFIG);
+  engine.init(mockCtx);
+  engine.stopAmbientMusic();
+  const counts = {};
+  for (const surf of ['grass', 'stone', 'wood', 'metal', 'sand', 'water']) {
+    const before = mockCtx.events.oscStarts.length + mockCtx.events.bufferStarts.length;
+    engine.playFootstep(surf, false);
+    counts[surf] = mockCtx.events.oscStarts.length + mockCtx.events.bufferStarts.length - before;
+    assert.ok(counts[surf] >= 2, `${surf} usa al menos dos capas`);
+  }
+  assert.ok(counts.metal > counts.sand, 'el metal suma parciales resonantes');
+  // Compatibilidad con la firma anterior (booleano = agua)
+  assert.doesNotThrow(() => engine.playFootstep(true));
+  assert.doesNotThrow(() => engine.playFootstep(false, true));
   engine.dispose();
 });

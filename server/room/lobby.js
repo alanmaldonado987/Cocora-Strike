@@ -172,6 +172,9 @@ export const lobbyMethods = {
   setWeaponSkins(socketId, skins) {
     const p = this.players.get(socketId);
     if (!p || p.isBot) return;
+    // La elección de la armería se recuerda: en partida, recoger otra variante cambia la apariencia solo hasta
+    // la siguiente ronda
+    p.preferredSkins = skins;
     p.weaponSkins = skins;
   },
 
@@ -282,6 +285,7 @@ export const lobbyMethods = {
     };
 
     this.storm = this.createInitialStorm(rng);
+    this.resetExplosives();
     this.spawnInitialLoot(rng);
     this.spawnInitialWildlife(rng);
 
@@ -316,6 +320,10 @@ export const lobbyMethods = {
       p.drownDamageAccum = 0;
       p.equipped = 'fists';
       p.weapons = this.createFreshWeaponsMap();
+      p.throwables = {};
+      p.stunnedUntil = 0;
+      p.fireDamageAccum = 0;
+      if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
       p.reserveAmmo = 24;
       p.medkits = 0;
       p.bandages = 1;

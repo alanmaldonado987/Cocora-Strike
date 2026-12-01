@@ -547,10 +547,21 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     state.airMomentumX = (state.airMomentumX || 0) * Math.exp(-1.9 * dt);
     state.airMomentumZ = (state.airMomentumZ || 0) * Math.exp(-1.9 * dt);
 
-    const hSpeed =
+    const baseHSpeed =
       state.state === PLAYER_STATE.SKYDIVING
         ? PARACHUTE_CONFIG.freefallHorizontalSpeed
         : PARACHUTE_CONFIG.canopyHorizontalSpeed;
+    // En caída libre: mirar al horizonte/arriba maximiza el planeo horizontal; mirar en picada concentra la caída vertical
+    let pitchHorizScale = 1.0;
+    if (state.state === PLAYER_STATE.SKYDIVING) {
+      if (state.pitch < -0.25) {
+        const diveT = Math.min(1, (-state.pitch - 0.25) / 0.95);
+        pitchHorizScale = 1.0 - 0.42 * diveT;
+      } else if (state.pitch > -0.1) {
+        pitchHorizScale = 1.0 + 0.06 * Math.min(1, (state.pitch + 0.1) / 0.45);
+      }
+    }
+    const hSpeed = baseHSpeed * pitchHorizScale;
 
     const targetDescent = computeTargetDescentSpeed(
       state.jumpStartAltitude || PARACHUTE_CONFIG.planeHeightAboveValley,
@@ -573,8 +584,23 @@ export function stepPlayer(state, input, dt, map, options = {}) {
 
     const prevX = state.x;
     const prevZ = state.z;
-    const airVx = wishX * hSpeed + state.airMomentumX;
-    const airVz = wishZ * hSpeed + state.airMomentumZ;
+    let targetAirVx;
+    let targetAirVz;
+    if (wishLen > 0) {
+      targetAirVx = wishX * hSpeed + state.airMomentumX;
+      targetAirVz = wishZ * hSpeed + state.airMomentumZ;
+    } else {
+      // Sin pulsar teclas: planea suavemente hacia la dirección donde mira la cámara (menos avance si cae en picada)
+      const autoRatio =
+        state.state === PLAYER_STATE.SKYDIVING
+          ? (PARACHUTE_CONFIG.freefallAutoGlideRatio ?? 0.38) * Math.max(0.16, Math.cos(state.pitch || 0))
+          : (PARACHUTE_CONFIG.canopyAutoGlideRatio ?? 0.25);
+      const autoSpeed = baseHSpeed * autoRatio;
+      targetAirVx = Math.sin(state.yaw || 0) * autoSpeed + state.airMomentumX;
+      targetAirVz = Math.cos(state.yaw || 0) * autoSpeed + state.airMomentumZ;
+    }
+    const airVx = dampScalar(state.vx || 0, targetAirVx, 10.0, dt);
+    const airVz = dampScalar(state.vz || 0, targetAirVz, 10.0, dt);
     stepCharacterPhysics(map, state, airVx, airVz, dt, 0, PLAYER_RADIUS, PLAYER_HEIGHT);
     state.vx = airVx;
     state.vz = airVz;

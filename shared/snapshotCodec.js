@@ -46,7 +46,7 @@ export const PLAYER_HOT_FIELDS = Object.freeze([
 /** Campos que cambian rara vez (se envían al cambiar o en fotograma clave). */
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages', 'grenades',
-  'healingItem', 'unlockedWeapons', 'weaponSkins'
+  'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables'
 ]);
 const PLAYER_BOOL_FIELDS = new Set([
   'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot'
@@ -111,7 +111,7 @@ export class WorldTickEncoder {
 
   /**
    * @param {{ t: number, players: Record<string, any>, wildlife: any[] | null, plane: any, storm: any,
-   *           aliveCount: number, interest?: Array<{ x: number, z: number }> }} full
+   *           aliveCount: number, interest?: Array<{ x: number, z: number }>, projectiles?: any[] }} full
    * @returns {Record<string, any>} mensaje compacto para el cable
    */
   encode(full) {
@@ -166,6 +166,8 @@ export class WorldTickEncoder {
     }
 
     if (full.storm && (keyframe || this.tickCount % STORM_EVERY_TICKS === 0)) msg.s = full.storm;
+    // Proyectiles en vuelo y minas plantadas: [id, tipo, x, y, z] (pocos y cortos; solo si hay alguno)
+    if (full.projectiles && full.projectiles.length > 0) msg.x = full.projectiles;
 
     if (this.binary) this.packBinary(msg, keyframe);
 
@@ -267,7 +269,7 @@ export class WorldTickDecoder {
 
     if (msg.s) this.storm = msg.s;
 
-    const out = /** @type {any} */ ({ t: msg.t, players, plane, storm: this.storm, aliveCount: msg.a });
+    const out = /** @type {any} */ ({ t: msg.t, players, plane, storm: this.storm, aliveCount: msg.a, projectiles: msg.x || [] });
     // (msg.p/msg.w pueden venir de la parte binaria: mismas listas que en JSON)
     if (msg.w) {
       out.wildlife = msg.w.map((arr) => {

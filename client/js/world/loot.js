@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
 import { LOOT_TYPES } from '/shared/mapData.js';
 import { createDetailedWeaponMesh } from '../player/weapons.js';
-import { createCocoraModel, ERA_WEAPON_MODEL } from './cocoraAssets.js';
+import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
+import { createWeaponVariantMesh } from '../player/weaponVariants.js';
+import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
@@ -20,6 +22,45 @@ function lootPhase(type) {
 
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
 const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', grenade: 'grenade' };
+
+// Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
+const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'mortar_60mm', 'tatuco', 'throwable']);
+const BEAM_HEIGHT = 9;
+let _beamGeo = null;
+const _beamMats = new Map();
+function createLootBeam(color) {
+  if (!_beamGeo) {
+    _beamGeo = new THREE.CylinderGeometry(0.05, 0.16, BEAM_HEIGHT, 8, 1, true);
+    _beamGeo.translate(0, BEAM_HEIGHT / 2, 0);
+    markSharedCocoraResource(_beamGeo);
+  }
+  let mat = _beamMats.get(color);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    markSharedCocoraResource(mat);
+    _beamMats.set(color, mat);
+  }
+  const beam = new THREE.Mesh(_beamGeo, mat);
+  beam.renderOrder = 2;
+  beam.raycast = () => {}; // no interfiere con la detección de objetos
+  return beam;
+}
+
+/** Ranura de arma que representa un botín (las armas blancas se equipan en la ranura de puños). */
+const lootSlot = (type) => (type === 'melee' ? 'fists' : type);
+
+/** Escala en el suelo para que se distinga de lejos (los explosivos miden 12-36 cm). */
+function lootWeaponScale(type) {
+  if (type === 'throwable') return 2.0;
+  if (type === 'pistol' || type === 'revolver') return 1.45;
+  return 1.1;
+}
+
+/** Nombre del objeto concreto: el de su variante (p. ej. «Granada de humo M18») o el del tipo de botín. */
+export function lootItemLabel(item) {
+  const variant = item.variant ? getWeaponVariant(lootSlot(item.type), item.variant) : null;
+  return variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
+}
 
 // Representación procedural anterior (respaldo si un GLB no cargó)
 function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, firearmIds) {
@@ -187,6 +228,10 @@ export const lootMethods = {
       }
       slopeHolder.add(glowRing);
       root.add(slopeHolder);
+      if (SPECIAL_LOOT.has(item.type)) {
+        // Rojo para las armas pesadas, naranja para los explosivos
+        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : '#ef4444'));
+      }
 
       const realShape = new THREE.Group();
       realShape.rotation.y = ((item.x * 13.7 + item.z * 7.3) % 6.28);
@@ -194,19 +239,28 @@ export const lootMethods = {
 
       // Modelos GLB de época (client/assets/models) con un brillo del color del tipo de botín; si alguno no
       // cargó se usa la representación procedural anterior
-      const eraKey = firearmIds.has(item.type) ? ERA_WEAPON_MODEL[item.type] : LOOT_MODEL[item.type] || 'ammo_box';
-      const eraModel = createCocoraModel(eraKey);
+      const isWeapon = Object.hasOwn(WEAPON_VARIANTS, lootSlot(item.type));
+      let eraModel;
+      if (isWeapon) {
+        // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla
+        eraModel = item.variant
+          ? createWeaponVariantMesh(lootSlot(item.type), item.variant)
+          : createCocoraModel(ERA_WEAPON_MODEL[item.type]);
+      } else {
+        eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
+      }
       if (eraModel) {
-        if (firearmIds.has(item.type)) {
+        if (isWeapon) {
           // Arma tumbada de lado sobre el suelo
-          eraModel.scale.multiplyScalar(item.type === 'pistol' || item.type === 'revolver' ? 1.45 : 1.1);
+          eraModel.scale.multiplyScalar(lootWeaponScale(item.type));
           eraModel.rotation.z = Math.PI / 2 - 0.12;
-        } else if (item.type === 'grenade') {
-          eraModel.scale.multiplyScalar(2.2); // 12 cm reales se pierden en el pasto: en el suelo se agranda
+          if (eraModel.userData.muzzleFlash) eraModel.userData.muzzleFlash.removeFromParent();
         }
+        // Material con brillo compartido por modelo y tipo (pulsa en updateSharedLootPulse, una vez por fotograma)
+        const litKey = item.variant || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
         eraModel.traverse((child) => {
-          if (!child.isMesh) return;
-          child.material = this._lootLitMaterial(eraKey, item.type, child.material, accentColor);
+          if (!child.isMesh || !child.material?.emissive) return;
+          child.material = this._lootLitMaterial(litKey, item.type, child.material, accentColor);
         });
         realShape.add(eraModel);
       } else {
@@ -264,10 +318,9 @@ export const lootMethods = {
       const score = horiz - Math.max(0, dot) * 1.65;
       if (score < bestScore) {
         bestScore = score;
-        const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
         out.kind = 'loot';
         out.id = item.id;
-        out.promptText = `[E] RECOGER ${spec.label.toUpperCase()}`;
+        out.promptText = `[E] RECOGER ${lootItemLabel(item).toUpperCase()}`;
       }
     }
 

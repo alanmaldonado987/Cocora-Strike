@@ -8,6 +8,7 @@ import { buildCH47Transport } from '/Modelos%203D/ch47Transport.js';
 import { PLAYER_STATE } from '/shared/mapData.js';
 import { _tmpVecA, _tmpVecB, _yAxis } from './common.js';
 import { createAircraftCommands, computeAircraftCommands } from './aircraftDirector.js';
+import { createAircraftCrew } from './aircraftCrew.js';
 
 // Órdenes del fotograma reutilizadas (cero asignaciones) y punto de mira temporal
 const _aircraftCmds = createAircraftCommands();
@@ -45,6 +46,8 @@ export const aircraftMethods = {
     ch47.group.visible = false;
     g.add(ac130.group, ch47.group);
     this.aircraftRigs = { ac130, ch47 };
+    // Pilotos y artilleros con el soldado real en los puestos que deja cada aeronave
+    this.aircraftCrews = { ac130: createAircraftCrew(ac130), ch47: createAircraftCrew(ch47) };
     this.activeAircraftId = 'ac130';
     return g;
   },
@@ -91,6 +94,12 @@ export const aircraftMethods = {
     rig.setDoorsOpen(_aircraftCmds.doorsOpen);
     rig.aimTurrets(_aimTarget.set(_aircraftCmds.aimX, _aircraftCmds.aimY, _aircraftCmds.aimZ));
     rig.setFiring(_aircraftCmds.firing);
+    // Para el audio: si los cañones disparan y hacia dónde (punto de impacto cosmético)
+    this.aircraftFiring = _aircraftCmds.firing;
+    this.aircraftAim = this.aircraftAim || { x: 0, y: 0, z: 0 };
+    this.aircraftAim.x = _aircraftCmds.aimX;
+    this.aircraftAim.y = _aircraftCmds.aimY;
+    this.aircraftAim.z = _aircraftCmds.aimZ;
     rig.setInteriorLight?.(viewer?.state === PLAYER_STATE.PLANE);
   },
 

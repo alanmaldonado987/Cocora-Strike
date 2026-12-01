@@ -1,0 +1,398 @@
+// client/js/world/explosivesFx.js
+// Efectos de los explosivos (el servidor decide trayectorias, daño y áreas; aquí solo se dibujan):
+//   - proyectiles en vuelo (granadas, cargas, minas, cohetes y morteros) interpolados entre ticks del servidor;
+//   - estallido: destello, bola de fuego, onda de polvo y esquirlas; destello blanco de la aturdidora;
+//   - áreas: nube de humo que tapa la vista (también desde dentro) y fuego del molotov.
+// Geometrías y materiales base compartidos; cada efecto clona solo el material cuya opacidad anima.
+
+import * as THREE from 'three';
+import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { createWeaponVariantMesh, disposeWeaponMesh } from '../player/weaponVariants.js';
+import { markSharedCocoraResource } from './cocoraAssets.js';
+
+const THROWABLE_IDS = new Set(WEAPON_VARIANTS.throwable.map((v) => v.id));
+const MAX_PUFFS_PER_SMOKE = 16;
+
+// Recursos compartidos (se crean una vez)
+const sphereGeo = new THREE.IcosahedronGeometry(1, 2);
+const puffGeo = new THREE.IcosahedronGeometry(1, 1);
+const ringGeo = new THREE.RingGeometry(0.7, 1, 28);
+ringGeo.rotateX(-Math.PI / 2);
+const shardGeo = new THREE.BoxGeometry(0.06, 0.06, 0.14);
+const flameGeo = new THREE.ConeGeometry(0.28, 1, 7, 1, true);
+flameGeo.translate(0, 0.5, 0);
+const scorchGeo = new THREE.CircleGeometry(1, 20);
+scorchGeo.rotateX(-Math.PI / 2);
+
+const baseMats = {
+  fireball: new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+  core: new THREE.MeshBasicMaterial({ color: '#fff4c2', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+  dust: new THREE.MeshBasicMaterial({ color: '#8a7a66', transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+  smoke: new THREE.MeshLambertMaterial({ color: '#b9bec4', transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+  darkSmoke: new THREE.MeshLambertMaterial({ color: '#3b3734', transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+  shard: new THREE.MeshBasicMaterial({ color: '#ffcf6b' }),
+  flame: new THREE.MeshBasicMaterial({ color: '#ff7a1a', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+  flameCore: new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+  scorch: new THREE.MeshBasicMaterial({ color: '#15110d', transparent: true, opacity: 0.55, depthWrite: false }),
+  rocketBody: new THREE.MeshLambertMaterial({ color: '#4b5320' }),
+  rocketTip: new THREE.MeshLambertMaterial({ color: '#2b2b2b' }),
+  trail: new THREE.MeshBasicMaterial({ color: '#d6d3d1', transparent: true, depthWrite: false })
+};
+
+// Cohete y proyectil de mortero: piezas simples (se ven pocos metros y muy rápido)
+const rocketBodyGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.5, 8);
+rocketBodyGeo.rotateX(Math.PI / 2);
+const rocketTipGeo = new THREE.ConeGeometry(0.045, 0.16, 8);
+rocketTipGeo.rotateX(Math.PI / 2);
+rocketTipGeo.translate(0, 0, 0.33);
+const shellGeo = new THREE.CapsuleGeometry(0.05, 0.18, 3, 8);
+shellGeo.rotateX(Math.PI / 2);
+for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo]) markSharedCocoraResource(g);
+
+function createProjectileMesh(type) {
+  if (THROWABLE_IDS.has(type)) return createWeaponVariantMesh('throwable', type);
+  const g = new THREE.Group();
+  if (type === 'rocket') {
+    g.add(new THREE.Mesh(rocketBodyGeo, baseMats.rocketBody), new THREE.Mesh(rocketTipGeo, baseMats.rocketTip));
+  } else {
+    g.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
+  }
+  g.userData.isShell = true;
+  return g;
+}
+
+/**
+ * @param {THREE.Scene} scene
+ * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
+ */
+export function createExplosivesFx(scene, getMap, { onBounce = null } = {}) {
+  const root = new THREE.Group();
+  root.name = 'explosivesFx';
+  scene.add(root);
+
+  /** id -> { mesh, type, a: {t,x,y,z}, b: {t,x,y,z}, spin } */
+  const projectiles = new Map();
+  /** efectos con vida: { group, age, life, update(e, dt) } */
+  const effects = [];
+  /** id del área -> efecto (para no duplicarla) */
+  const areas = new Map();
+  // Luz de los estallidos: una sola, reutilizada (sin crear luces nuevas que recompilan shaders)
+  const blastLight = new THREE.PointLight('#ffb15c', 0, 30, 2);
+  root.add(blastLight);
+  let blastLightTimer = 0;
+  // Luz del fuego: también una sola (la del molotov más reciente)
+  const fireLight = new THREE.PointLight('#ff8a3d', 0, 18, 2);
+  root.add(fireLight);
+  let fireLightOwner = null;
+
+  function groundY(x, y, z) {
+    const map = getMap();
+    if (!map?.getFloorBelowY) return y;
+    return map.getFloorBelowY(x, y + 0.5, z);
+  }
+
+  function addEffect(group, life, update) {
+    root.add(group);
+    const e = { group, age: 0, life, update };
+    effects.push(e);
+    return e;
+  }
+
+  function disposeEffect(e) {
+    e.group.removeFromParent();
+    e.group.traverse((o) => {
+      if (o.material && !Object.values(baseMats).includes(o.material)) o.material.dispose();
+    });
+  }
+
+  // ---------------------------------------------------------------- proyectiles
+  function syncProjectiles(list, t) {
+    const seen = new Set();
+    const time = Number.isFinite(t) ? t : performance.now();
+    for (const [id, type, x, y, z] of list || []) {
+      seen.add(id);
+      let p = projectiles.get(id);
+      if (!p) {
+        const mesh = createProjectileMesh(type);
+        mesh.position.set(x, y, z);
+        root.add(mesh);
+        p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0 };
+        projectiles.set(id, p);
+      } else {
+        p.a = p.b;
+        p.b = { t: time, x, y, z };
+        // Rebote de un lanzable: la velocidad vertical pasa de caer a subir (o se frena en seco)
+        const span = p.b.t - p.a.t;
+        if (span > 0 && THROWABLE_IDS.has(type)) {
+          const vy = (p.b.y - p.a.y) / (span / 1000);
+          if (p.lastVy !== undefined && p.lastVy < -2.5 && vy > -0.6) onBounce?.(x, y, z);
+          p.lastVy = vy;
+        }
+      }
+    }
+    for (const [id, p] of projectiles) if (!seen.has(id)) removeProjectile(id, p);
+  }
+
+  function removeProjectile(id, p = projectiles.get(id)) {
+    if (!p) return;
+    disposeWeaponMesh(p.mesh);
+    projectiles.delete(id);
+  }
+
+  const _dir = new THREE.Vector3();
+  function updateProjectiles(dt, renderTime) {
+    for (const p of projectiles.values()) {
+      const span = p.b.t - p.a.t;
+      let k = 1;
+      if (span > 0 && Number.isFinite(renderTime)) k = Math.max(0, Math.min(1.3, (renderTime - p.a.t) / span));
+      const x = p.a.x + (p.b.x - p.a.x) * k;
+      const y = p.a.y + (p.b.y - p.a.y) * k;
+      const z = p.a.z + (p.b.z - p.a.z) * k;
+      _dir.set(p.b.x - p.a.x, p.b.y - p.a.y, p.b.z - p.a.z);
+      const moving = _dir.lengthSq() > 1e-4;
+      p.mesh.position.set(x, y, z);
+      if (p.mesh.userData.isShell) {
+        if (moving) p.mesh.lookAt(x + _dir.x, y + _dir.y, z + _dir.z);
+        // Estela de humo del cohete
+        p.trailAccum += dt;
+        if (moving && p.type === 'rocket' && p.trailAccum > 0.03) {
+          p.trailAccum = 0;
+          spawnPuff(x, y, z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
+        }
+      } else if (moving) {
+        p.mesh.rotation.x += dt * p.spin;
+        p.mesh.rotation.z += dt * p.spin * 0.6;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- piezas de efectos
+  function spawnPuff(x, y, z, r0, r1, mat, opacity, life, rise = 0.6) {
+    const m = new THREE.Mesh(puffGeo, mat.clone());
+    m.position.set(x, y, z);
+    m.scale.setScalar(r0);
+    addEffect(m, life, (e) => {
+      const k = e.age / e.life;
+      m.scale.setScalar(r0 + (r1 - r0) * Math.sqrt(k));
+      m.position.y += rise * 0.016;
+      m.material.opacity = opacity * (1 - k);
+    });
+  }
+
+  function explode(data) {
+    removeProjectile(data.id);
+    const { x, y, z } = data;
+    const r = data.r || 5;
+    if (data.kind === 'smoke') {
+      spawnPuff(x, y + 0.2, z, 0.3, 1.6, baseMats.smoke, 0.8, 0.8);
+      return;
+    }
+    if (data.kind === 'stun') {
+      // Destello blanco cegador y un anillo en el suelo
+      const flash = new THREE.Mesh(sphereGeo, baseMats.core.clone());
+      flash.position.set(x, y + 0.4, z);
+      addEffect(flash, 0.35, (e) => {
+        const k = e.age / e.life;
+        flash.scale.setScalar(0.5 + k * 3.5);
+        flash.material.opacity = 1 - k;
+      });
+      flashLight(x, y + 1, z, '#ffffff', 9, 0.25);
+      return;
+    }
+    const big = data.kind === 'fire' ? 0.45 : Math.min(1.6, r / 5);
+    // Núcleo y bola de fuego
+    const core = new THREE.Mesh(sphereGeo, baseMats.core.clone());
+    const ball = new THREE.Mesh(sphereGeo, baseMats.fireball.clone());
+    core.position.set(x, y + 0.5 * big, z);
+    ball.position.copy(core.position);
+    const fireGroup = new THREE.Group();
+    fireGroup.add(core, ball);
+    addEffect(fireGroup, 0.55, (e) => {
+      const k = e.age / e.life;
+      core.scale.setScalar(big * (0.6 + 1.6 * Math.sqrt(k)));
+      ball.scale.setScalar(big * (1 + 2.6 * Math.sqrt(k)));
+      core.material.opacity = Math.max(0, 1 - k * 2.2);
+      ball.material.opacity = 0.9 * (1 - k);
+      ball.position.y += 0.02;
+    });
+    flashLight(x, y + 1.2, z, '#ffb15c', 14 * big, 0.3);
+    if (data.kind === 'fire') return;
+
+    // Onda de polvo a ras de suelo
+    const gy = groundY(x, y, z) + 0.06;
+    const ring = new THREE.Mesh(ringGeo, baseMats.dust.clone());
+    ring.position.set(x, gy, z);
+    addEffect(ring, 0.7, (e) => {
+      const k = e.age / e.life;
+      ring.scale.setScalar(0.5 + r * 1.1 * Math.sqrt(k));
+      ring.material.opacity = 0.55 * (1 - k);
+    });
+    // Humo oscuro que sube
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      spawnPuff(x + Math.cos(a) * 0.6 * big, y + 0.4 + Math.random() * 0.6, z + Math.sin(a) * 0.6 * big, 0.4 * big, 2.1 * big, baseMats.darkSmoke, 0.65, 2.4 + Math.random(), 1.2);
+    }
+    // Esquirlas incandescentes con gravedad
+    const shards = new THREE.Group();
+    const vel = [];
+    for (let i = 0; i < 14; i++) {
+      const s = new THREE.Mesh(shardGeo, baseMats.shard);
+      s.position.set(x, y + 0.3, z);
+      const a = Math.random() * Math.PI * 2;
+      const up = 3 + Math.random() * 7;
+      const out = 5 + Math.random() * 9;
+      vel.push(new THREE.Vector3(Math.cos(a) * out, up, Math.sin(a) * out));
+      shards.add(s);
+    }
+    addEffect(shards, 0.9, (e, dt) => {
+      for (let i = 0; i < shards.children.length; i++) {
+        const s = shards.children[i];
+        vel[i].y -= 16 * dt;
+        s.position.addScaledVector(vel[i], dt);
+        s.lookAt(s.position.x + vel[i].x, s.position.y + vel[i].y, s.position.z + vel[i].z);
+      }
+      shards.visible = e.age < e.life * 0.95;
+    });
+    // Mancha quemada en el suelo
+    const scorch = new THREE.Mesh(scorchGeo, baseMats.scorch.clone());
+    scorch.position.set(x, gy + 0.01, z);
+    scorch.scale.setScalar(r * 0.35);
+    addEffect(scorch, 25, (e) => {
+      scorch.material.opacity = 0.55 * Math.min(1, (e.life - e.age) / 5);
+    });
+  }
+
+  function flashLight(x, y, z, color, intensity, dur) {
+    blastLight.position.set(x, y, z);
+    blastLight.color.set(color);
+    blastLight.intensity = intensity;
+    blastLightTimer = dur;
+    blastLight.userData.peak = intensity;
+    blastLight.userData.dur = dur;
+  }
+
+  // ---------------------------------------------------------------- áreas de humo y fuego
+  function addArea(data) {
+    if (areas.has(data.id)) return;
+    const life = (data.durationMs || 10000) / 1000;
+    const r = data.r || 5;
+    const gy = groundY(data.x, data.y, data.z);
+    if (data.kind === 'smoke') {
+      // Nube densa: bolas que crecen, se mueven despacio y se desvanecen al final
+      const group = new THREE.Group();
+      const puffs = [];
+      for (let i = 0; i < MAX_PUFFS_PER_SMOKE; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * r * 0.75;
+        const m = new THREE.Mesh(puffGeo, baseMats.smoke.clone());
+        const size = r * (0.35 + Math.random() * 0.3);
+        m.position.set(data.x + Math.cos(a) * d, gy + size * 0.55 + Math.random() * r * 0.35, data.z + Math.sin(a) * d);
+        m.userData = { size, drift: (Math.random() - 0.5) * 0.25, phase: Math.random() * 6 };
+        group.add(m);
+        puffs.push(m);
+      }
+      const e = addEffect(group, life, (ef) => {
+        const grow = Math.min(1, ef.age / 2.5);
+        const fade = Math.min(1, (ef.life - ef.age) / 3);
+        for (const m of puffs) {
+          const u = m.userData;
+          m.scale.setScalar(u.size * (0.25 + 0.75 * grow) * (1 + 0.05 * Math.sin(ef.age * 0.7 + u.phase)));
+          m.position.x += u.drift * 0.01;
+          m.material.opacity = 0.82 * grow * fade;
+        }
+      });
+      areas.set(data.id, e);
+    } else if (data.kind === 'fire') {
+      // Llamas que titilan sobre el suelo + mancha negra
+      const group = new THREE.Group();
+      const flames = [];
+      const n = Math.round(6 + r * 3);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * r * 0.9;
+        const fx = data.x + Math.cos(a) * d;
+        const fz = data.z + Math.sin(a) * d;
+        const fy = groundY(fx, gy, fz);
+        const f = new THREE.Mesh(flameGeo, (i % 3 === 0 ? baseMats.flameCore : baseMats.flame).clone());
+        f.position.set(fx, fy, fz);
+        f.userData = { h: 0.6 + Math.random() * 1.1, phase: Math.random() * 10 };
+        group.add(f);
+        flames.push(f);
+      }
+      const scorch = new THREE.Mesh(scorchGeo, baseMats.scorch.clone());
+      scorch.position.set(data.x, gy + 0.03, data.z);
+      scorch.scale.setScalar(r);
+      group.add(scorch);
+      fireLight.position.set(data.x, gy + 1, data.z);
+      let smokeAccum = 0;
+      const e = addEffect(group, life, (ef, dt) => {
+        const fade = Math.min(1, (ef.life - ef.age) / 1.5);
+        for (const f of flames) {
+          const u = f.userData;
+          const flick = 0.75 + 0.25 * Math.sin(ef.age * 14 + u.phase) + 0.1 * Math.sin(ef.age * 31 + u.phase * 2);
+          f.scale.set(1, u.h * flick * fade, 1);
+          f.material.opacity = 0.85 * fade;
+        }
+        if (fireLightOwner === e) fireLight.intensity = (3 + Math.sin(ef.age * 20) * 0.8) * fade;
+        smokeAccum += dt;
+        if (smokeAccum > 0.35 && fade > 0.3) {
+          smokeAccum = 0;
+          spawnPuff(data.x + (Math.random() - 0.5) * r, gy + 1.2, data.z + (Math.random() - 0.5) * r, 0.3, 1.4, baseMats.darkSmoke, 0.45, 2.2, 1.5);
+        }
+      });
+      fireLightOwner = e;
+      e.fire = { x: data.x, z: data.z, r };
+      areas.set(data.id, e);
+    }
+  }
+
+  // ---------------------------------------------------------------- bucle
+  function update(dt, renderTime) {
+    updateProjectiles(dt, renderTime);
+    if (blastLightTimer > 0) {
+      blastLightTimer -= dt;
+      const d = blastLight.userData.dur || 0.3;
+      blastLight.intensity = Math.max(0, (blastLight.userData.peak || 0) * (blastLightTimer / d));
+    }
+    for (let i = effects.length - 1; i >= 0; i--) {
+      const e = effects[i];
+      e.age += dt;
+      if (e.age >= e.life) {
+        disposeEffect(e);
+        effects.splice(i, 1);
+        if (fireLightOwner === e) {
+          fireLightOwner = null;
+          fireLight.intensity = 0;
+        }
+        for (const [id, a] of areas) if (a === e) areas.delete(id);
+        continue;
+      }
+      e.update(e, dt);
+    }
+  }
+
+  function reset() {
+    for (const [id, p] of projectiles) removeProjectile(id, p);
+    for (const e of effects) disposeEffect(e);
+    effects.length = 0;
+    areas.clear();
+    blastLight.intensity = 0;
+    blastLightTimer = 0;
+    fireLight.intensity = 0;
+    fireLightOwner = null;
+  }
+
+  /** 0..1: cuán cerca está un punto del fuego activo más próximo (para el bucle de crepitar). */
+  function fireProximity(x, z) {
+    let best = 0;
+    for (const e of areas.values()) {
+      const d = e.fire ? Math.hypot(e.fire.x - x, e.fire.z - z) : Infinity;
+      if (d === Infinity) continue;
+      const k = 1 - Math.max(0, d - e.fire.r) / 28;
+      if (k > best) best = Math.min(1, k);
+    }
+    return best;
+  }
+
+  return { syncProjectiles, explode, addArea, update, reset, fireProximity };
+}

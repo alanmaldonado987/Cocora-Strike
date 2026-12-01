@@ -34,13 +34,17 @@ export const COCORA_MODELS = Object.freeze({
   galil: { url: 'weapons/galil.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.36 },
   m4_carbine: { url: 'weapons/m4_carbine.glb', size: 0.86, yaw: Math.PI / 2, grip: 0.36 },
   combat_knife: { url: 'weapons/combat_knife.glb', size: 0.32, yaw: Math.PI / 2, grip: 0.15 },
-  // Arsenal sin mecánica en partida (solo vista previa en la armería del lobby)
-  m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2 },
-  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2 },
-  mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9 },
-  tatuco: { url: 'weapons/tatuco.glb', size: 0.7 },
+  // Armas pesadas (tecla 8) y explosivos lanzables (tecla 9)
+  m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2, grip: 0.4 },
+  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3 },
+  mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
+  tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
   grenade: { url: 'weapons/grenade.glb', size: 0.12 },
   landmine: { url: 'weapons/landmine.glb', size: 0.3 },
+  // Fauna (lado mayor en metros: largo del oso y del chigüiro, envergadura del cóndor)
+  fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
+  fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
+  fauna_condor: { url: 'wildlife/condor.glb', size: 2.6 },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])

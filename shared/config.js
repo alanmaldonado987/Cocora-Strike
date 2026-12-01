@@ -127,8 +127,12 @@ export const BLOCK = {
   WATER: 5
 };
 
-// Arsenal táctico completo de "Armas v1" (7 armas de fuego 3D diferenciadas + machete ligero de respaldo inicial)
-export const WEAPON_SLOTS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
+// Arsenal táctico completo: 7 armas de fuego (teclas 1-7), 5 armas pesadas (tecla 8, cicla entre las que se
+// llevan), la ranura de explosivos lanzables (tecla 9, cicla el tipo) y el machete de respaldo inicial (tecla 0).
+export const FIREARM_SLOTS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
+export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'mortar_60mm', 'tatuco'];
+export const THROWABLE_WEAPON_ID = 'throwable';
+export const WEAPON_SLOTS = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS, THROWABLE_WEAPON_ID];
 
 export const WEAPONS = {
   fists: {
@@ -273,7 +277,148 @@ export const WEAPONS = {
     adsFov: 22, // Zoom óptico exclusivo de mira telescópica
     moveSpeedMult: 0.93,
     auto: false
+  },
+
+  // ---- Armas pesadas (tecla 8). Las ametralladoras disparan como las demás; las de `projectile` lanzan un
+  // proyectil que explota (ver EXPLOSIVES). `ownReserve`: su munición no sale de la reserva común sino de la propia.
+  lmg_m60: {
+    id: 'lmg_m60',
+    slot: 8,
+    name: 'Ametralladora M60',
+    magSize: 100,
+    startAmmo: 100,
+    fireRateMs: 92,
+    damage: 20,
+    headshotMult: 1.5,
+    reloadMs: 4200,
+    range: 260,
+    spread: 0.022,
+    pellets: 1,
+    recoil: 0.012,
+    adsFov: 50,
+    moveSpeedMult: 0.84,
+    auto: true
+  },
+  hmg_m2: {
+    id: 'hmg_m2',
+    slot: 8,
+    name: 'Ametralladora M2 .50',
+    magSize: 50,
+    startAmmo: 50,
+    fireRateMs: 150,
+    damage: 42,
+    headshotMult: 1.5,
+    reloadMs: 5200,
+    range: 340,
+    spread: 0.028,
+    pellets: 1,
+    recoil: 0.03,
+    adsFov: 50,
+    moveSpeedMult: 0.72,
+    auto: true
+  },
+  rocket_launcher: {
+    id: 'rocket_launcher',
+    slot: 8,
+    name: 'Lanzacohetes HEAT 66 mm',
+    magSize: 1,
+    startAmmo: 3,
+    ownReserve: true,
+    projectile: 'rocket',
+    fireRateMs: 1200,
+    damage: 0,
+    headshotMult: 1,
+    reloadMs: 2600,
+    range: 220,
+    spread: 0.004,
+    pellets: 1,
+    recoil: 0.09,
+    adsFov: 50,
+    moveSpeedMult: 0.86,
+    auto: false
+  },
+  mortar_60mm: {
+    id: 'mortar_60mm',
+    slot: 8,
+    name: 'Mortero 60 mm',
+    magSize: 1,
+    startAmmo: 4,
+    ownReserve: true,
+    projectile: 'mortar',
+    fireRateMs: 1500,
+    damage: 0,
+    headshotMult: 1,
+    reloadMs: 2400,
+    range: 170,
+    spread: 0,
+    pellets: 1,
+    recoil: 0.07,
+    adsFov: 56,
+    moveSpeedMult: 0.8,
+    auto: false
+  },
+  tatuco: {
+    id: 'tatuco',
+    slot: 8,
+    name: 'Tatuco (mortero artesanal)',
+    magSize: 1,
+    startAmmo: 3,
+    ownReserve: true,
+    projectile: 'tatuco',
+    fireRateMs: 1600,
+    damage: 0,
+    headshotMult: 1,
+    reloadMs: 2800,
+    range: 130,
+    spread: 0,
+    pellets: 1,
+    recoil: 0.07,
+    adsFov: 58,
+    moveSpeedMult: 0.85,
+    auto: false
+  },
+
+  // ---- Explosivos lanzables (tecla 9). Una sola ranura: el tipo en mano es la "apariencia" elegida de la ranura
+  // (weaponSkins.throwable) y la cantidad de cada tipo vive en el inventario `throwables` del jugador.
+  throwable: {
+    id: 'throwable',
+    slot: 9,
+    name: 'Explosivo lanzable',
+    magSize: 0,
+    throwable: true,
+    fireRateMs: 900,
+    damage: 0,
+    headshotMult: 1,
+    reloadMs: 0,
+    range: 40,
+    spread: 0,
+    pellets: 1,
+    recoil: 0.02,
+    adsFov: 70,
+    moveSpeedMult: 1.0,
+    auto: false
   }
+};
+
+// Comportamiento de cada explosivo. Las claves de los lanzables son los ids de variante de la ranura `throwable`
+// (shared/weaponVariants.js); `rocket`, `mortar` y `tatuco` son los proyectiles de las armas pesadas.
+// kind: frag (explota y daña), stun (aturde), smoke (nube que tapa la visión), fire (fuego en el suelo),
+//       mine (se planta y explota al pasar alguien).
+export const EXPLOSIVE_GRAVITY = 16; // m/s²: algo menos que el salto (22) para que el arco se lea bien
+export const EXPLOSIVES = {
+  'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },
+  'glb:grenade': { kind: 'frag', fuseMs: 3200, radius: 6, damage: 100, throwSpeed: 18, maxCarry: 4, bounce: true },
+  'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
+  'v2:granada-humo': { kind: 'smoke', fuseMs: 1500, radius: 7.5, damage: 0, durationMs: 16000, throwSpeed: 18, maxCarry: 3, bounce: true },
+  'v2:bomba-tubo': { kind: 'frag', fuseMs: 5000, radius: 7.5, damage: 125, throwSpeed: 15, maxCarry: 2, bounce: true },
+  'v2:bomba-mochila': { kind: 'frag', fuseMs: 4000, radius: 9, damage: 165, throwSpeed: 10, maxCarry: 2, bounce: false },
+  'v2:casera-tuberia': { kind: 'frag', fuseMs: 3500, radius: 5.5, damage: 90, throwSpeed: 16, maxCarry: 3, bounce: true },
+  'v2:casera-cinta': { kind: 'frag', fuseMs: 3000, radius: 5, damage: 80, throwSpeed: 16, maxCarry: 3, bounce: true },
+  'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
+  'glb:landmine': { kind: 'mine', fuseMs: 0, radius: 4.5, damage: 135, throwSpeed: 5, maxCarry: 2, armMs: 1500, triggerRadius: 1.6 },
+  rocket: { kind: 'frag', fuseMs: 6000, radius: 5.5, damage: 130, speed: 58, gravity: 1.5, impact: true },
+  mortar: { kind: 'frag', fuseMs: 12000, radius: 7, damage: 115, impact: true, lob: true, launchAngleDeg: 62 },
+  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 }
 };
 
 export const LOOT_TYPES = {
@@ -284,6 +429,14 @@ export const LOOT_TYPES = {
   assault_rifle: { id: 'assault_rifle', label: 'Rifle de Asalto M4-T', color: '#10b981', pickupRadius: 1.75, autoPickup: false },
   rifle: { id: 'rifle', label: 'Fusil Clásico AK-M', color: '#f59e0b', pickupRadius: 1.75, autoPickup: false },
   sniper: { id: 'sniper', label: 'Rifle de Francotirador .338', color: '#ef4444', pickupRadius: 1.8, autoPickup: false },
+  lmg_m60: { id: 'lmg_m60', label: 'Ametralladora M60', color: '#94a3b8', pickupRadius: 1.9, autoPickup: false },
+  hmg_m2: { id: 'hmg_m2', label: 'Ametralladora M2 .50', color: '#64748b', pickupRadius: 2.0, autoPickup: false },
+  rocket_launcher: { id: 'rocket_launcher', label: 'Lanzacohetes HEAT 66 mm', color: '#dc2626', pickupRadius: 1.9, autoPickup: false },
+  mortar_60mm: { id: 'mortar_60mm', label: 'Mortero 60 mm', color: '#78716c', pickupRadius: 1.9, autoPickup: false },
+  tatuco: { id: 'tatuco', label: 'Tatuco (mortero artesanal)', color: '#a16207', pickupRadius: 1.9, autoPickup: false },
+  // Explosivo lanzable y arma blanca: el modelo y el nombre concretos van en `variant` del objeto de botín
+  throwable: { id: 'throwable', label: 'Explosivo', color: '#f97316', pickupRadius: 1.75, autoPickup: true },
+  melee: { id: 'melee', label: 'Arma blanca', color: '#fde68a', pickupRadius: 1.65, autoPickup: false },
   ammo: { id: 'ammo', label: 'Caja de Munición (+36)', color: '#84cc16', amount: 36, pickupRadius: 1.75, autoPickup: true },
   medkit: { id: 'medkit', label: 'Botiquín (+50 HP)', color: '#f43f5e', heal: 50, pickupRadius: 1.75, autoPickup: true },
   bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
@@ -481,10 +634,12 @@ export const PARACHUTE_CONFIG = {
   freefallDiveBonus: 3.4,
   freefallGlideReduction: 2.0,
   freefallHorizontalSpeed: 23.5,
+  freefallAutoGlideRatio: 0.38,  // Planeo frontal natural hacia donde miras sin pulsar teclas
   freefallGravityAccel: 28.0,
   canopyMinSpeed: 7.6,
   canopyMaxSpeed: 8.6,
   canopyHorizontalSpeed: 18.5,
+  canopyAutoGlideRatio: 0.25,    // Avance suave de la vela hacia el rumbo de la vista
   canopyOpenDecel: 38.0
 };
 

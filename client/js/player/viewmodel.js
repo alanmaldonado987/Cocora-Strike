@@ -7,6 +7,7 @@ import { damp, PLAYER_STATE } from '/shared/mapData.js';
 import { applyActiveWeaponVisibility } from './avatarPerf.js';
 import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
+import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh } from './weaponVariants.js';
 import { createFirstPersonArms } from './soldierAvatar.js';
 import { solveTwoBoneIK } from './boneIK.js';
@@ -22,7 +23,7 @@ const _fpZero = new THREE.Vector3(0, -0.05, 0.3);
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
 // distancia de la mira a la cámara en ADS
-const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22 };
+const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22, lmg_m60: 0.2, hmg_m2: 0.3, rocket_launcher: 0.12, mortar_60mm: 0.1, tatuco: 0.12 };
 const FP_SIGHT_ABOVE_BORE = { pistol: 0.055, revolver: 0.055 }; // armas largas: alza más alta (culata baja)
 const FP_SIGHT_ABOVE_BORE_LONG = 0.09;
 const FP_ADS_Z = { pistol: -0.32, revolver: -0.32, smg: -0.3, shotgun: -0.34, assault_rifle: -0.34, rifle: -0.36, sniper: -0.34 };
@@ -48,7 +49,7 @@ export class FirstPersonWeaponRig {
 
     this.skins = { ...DEFAULT_WEAPON_SKINS };
     this.models = {};
-    for (const id of ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper']) {
+    for (const id of WEAPON_IDS) {
       this.models[id] = this.buildArmedRig(id, this.skins[id]);
     }
     // Brazos y manos del soldado (los mismos de la tercera persona), colocados sobre el arma por IK
@@ -92,7 +93,11 @@ export class FirstPersonWeaponRig {
       weapon.rotation.set(0.95, Math.PI - 0.35, 0);
       holder.userData.hipPos = new THREE.Vector3(0.2, -0.2, -0.36);
     }
-    if (normalized && weaponId !== 'fists') {
+    if (normalized && weaponId === 'throwable') {
+      // Explosivo en la mano derecha, abajo a la derecha (sin mira: se lanza en arco)
+      weapon.rotation.set(0.4, Math.PI - 0.5, 0);
+      holder.userData.hipPos = new THREE.Vector3(0.2, -0.17, -0.36);
+    } else if (normalized && weaponId !== 'fists') {
       // El origen está en la empuñadura: se adelanta el arma para que la culata no invada la cámara y en ADS la
       // línea de mira (eje del cañón + alza) queda exactamente en el centro de la pantalla
       const fwd = FP_FORWARD[weaponId] ?? 0.12;
@@ -141,7 +146,8 @@ export class FirstPersonWeaponRig {
   }
 
   triggerFire(weaponId) {
-    if (weaponId === 'fists') {
+    if (weaponId === 'fists' || weaponId === 'throwable') {
+      // Puñal o lanzamiento: el mismo gesto de brazo hacia delante
       this.meleeProgress = 0.001;
       return;
     }
@@ -170,7 +176,7 @@ export class FirstPersonWeaponRig {
     }
 
     this.equipBlend = Math.min(1, this.equipBlend + dt * 4.5);
-    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && !info.reloading;
+    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && this.currentWeapon !== 'throwable' && !info.reloading;
     const canSprint = info.sprinting && info.moving && info.onGround && !info.isSliding && !canAds && !info.reloading;
 
     this.adsBlend = damp(this.adsBlend, canAds ? 1 : 0, 15, dt);

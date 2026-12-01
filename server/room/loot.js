@@ -6,37 +6,79 @@ import {
   WATER_LEVEL,
   WEAPONS,
   LOOT_TYPES,
+  EXPLOSIVES,
+  HEAVY_WEAPON_IDS,
+  THROWABLE_WEAPON_ID,
   getRiverCenterWorldX,
   hasLineOfSight,
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
-import { GRENADE_CONFIG } from '../../shared/grenade.js';
+import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
+
+/** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
+const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, mortar_60mm: 3, tatuco: 3, throwable: 3 };
+
+/**
+ * Todo el catálogo como botín: cada variante de cada ranura (armas blancas, armas de fuego, pesadas y lanzables).
+ * Se garantiza que cada una aparezca al menos una vez en el mapa (las pesadas y los explosivos, varias veces).
+ */
+export function catalogLootEntries() {
+  const out = [];
+  for (const [slot, list] of Object.entries(WEAPON_VARIANTS)) {
+    const copies = CATALOG_COPIES[slot] || 1;
+    for (let c = 0; c < copies; c++) {
+      for (const v of list) out.push({ type: slot === 'fists' ? 'melee' : slot, variant: v.id });
+    }
+  }
+  return out;
+}
+
+/** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
+const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
 
 export const lootMethods = {
   spawnInitialLoot(rng) {
     this.loot.clear();
     this.nextLootId = 1;
 
+    const pick = (list) => list[Math.floor(rng() * list.length)];
     const randomLootType = () => {
       const r = rng();
-      if (r < 0.11) return 'pistol';
-      if (r < 0.2) return 'revolver';
-      if (r < 0.31) return 'shotgun';
-      if (r < 0.42) return 'smg';
-      if (r < 0.52) return 'assault_rifle';
-      if (r < 0.61) return 'rifle';
-      if (r < 0.67) return 'sniper';
-      if (r < 0.79) return 'ammo';
-      if (r < 0.85) return 'grenade';
-      if (r < 0.925) return 'bandage';
+      if (r < 0.1) return 'pistol';
+      if (r < 0.18) return 'revolver';
+      if (r < 0.27) return 'shotgun';
+      if (r < 0.36) return 'smg';
+      if (r < 0.44) return 'assault_rifle';
+      if (r < 0.51) return 'rifle';
+      if (r < 0.54) return 'sniper';
+      if (r < 0.6) return pick(HEAVY_WEAPON_IDS);
+      if (r < 0.72) return THROWABLE_WEAPON_ID;
+      if (r < 0.74) return 'melee';
+      if (r < 0.84) return 'ammo';
+      if (r < 0.92) return 'bandage';
       return 'medkit';
     };
+    // Variante al azar para el botín que la lleva (armas y lanzables); consumibles sin variante
+    const randomVariant = (type) => {
+      const list = WEAPON_VARIANTS[lootSlotOf(type)];
+      return list ? pick(list).id : null;
+    };
 
-    for (const sp of this.map.lootSpawns) {
-      const type = sp.preferredType || randomLootType();
-      this.createLootItem(type, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure));
+    // 1) El catálogo completo primero, repartido al azar entre los puntos de botín del mapa
+    const required = catalogLootEntries();
+    const spawns = [...this.map.lootSpawns];
+    for (let i = spawns.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [spawns[i], spawns[j]] = [spawns[j], spawns[i]];
     }
+    spawns.forEach((sp, idx) => {
+      const forced = required[idx];
+      const type = forced ? forced.type : sp.preferredType || randomLootType();
+      const variant = forced ? forced.variant : randomVariant(type);
+      this.createLootItem(type, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), variant);
+    });
+    const pending = required.slice(spawns.length);
 
     for (let i = 0; i < 65; i++) {
       const wx = (rng() - 0.5) * 520;
@@ -48,11 +90,13 @@ export const lootMethods = {
 
       this.map.exclusion.register(wx, wz, 0.9);
       const safe = this.map.findSafeLootPlacement(wx, gy, wz);
-      this.createLootItem(randomLootType(), safe.x, safe.y, safe.z, safe.onFlatStructure);
+      const forced = pending.shift();
+      const type = forced ? forced.type : randomLootType();
+      this.createLootItem(type, safe.x, safe.y, safe.z, safe.onFlatStructure, forced ? forced.variant : randomVariant(type));
     }
   },
 
-  createLootItem(type, x, y, z, onFlatStructure = false) {
+  createLootItem(type, x, y, z, onFlatStructure = false, variant = null) {
     const id = `loot_${this.nextLootId++}`;
     const item = {
       id,
@@ -62,6 +106,9 @@ export const lootMethods = {
       z: quantize(z, 2),
       onFlatStructure: Boolean(onFlatStructure)
     };
+    // Modelo concreto (variante): armas, armas blancas y el tipo de explosivo
+    if (variant) item.variant = variant;
+    if (type === THROWABLE_WEAPON_ID) item.count = 1;
     this.loot.set(id, item);
     return item;
   },
@@ -115,16 +162,37 @@ export const lootMethods = {
 
   applyLootToPlayer(p, item) {
     const wSpec = WEAPONS[item.type];
-    if (wSpec && item.type !== 'fists') {
+    if (item.type === 'melee') {
+      // Arma blanca: cambia la apariencia del machete (misma arma)
+      if (!item.variant) return false;
+      if (p.weaponSkins?.fists === item.variant) return false;
+      p.weaponSkins = { ...p.weaponSkins, fists: item.variant };
+    } else if (item.type === THROWABLE_WEAPON_ID) {
+      const type = item.variant;
+      const cfg = EXPLOSIVES[type];
+      if (!cfg) return false;
+      const have = p.throwables?.[type] || 0;
+      if (have >= cfg.maxCarry) return false;
+      p.throwables = { ...p.throwables, [type]: Math.min(cfg.maxCarry, have + (item.count || 1)) };
+      p.weapons[THROWABLE_WEAPON_ID].unlocked = true;
+      const sel = p.weaponSkins?.[THROWABLE_WEAPON_ID];
+      if (!((p.throwables[sel] || 0) > 0)) p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: type };
+    } else if (wSpec && item.type !== 'fists') {
       const slotState = p.weapons[item.type];
       const wasUnlocked = slotState.unlocked;
       slotState.unlocked = true;
-      if (!wasUnlocked) {
+      if (wSpec.ownReserve) {
+        // Lanzacohetes y morteros: munición propia
+        if (!wasUnlocked) slotState.mag = wSpec.magSize;
+        slotState.reserve = (slotState.reserve || 0) + (wSpec.startAmmo || 2);
+      } else if (!wasUnlocked) {
         slotState.mag = wSpec.magSize;
         p.reserveAmmo += wSpec.startAmmo || 30;
       } else {
         p.reserveAmmo += Math.round((wSpec.startAmmo || 24) * 0.75);
       }
+      // Misma arma con otra apariencia: el modelo recogido pasa a ser el de esa ranura
+      if (item.variant) p.weaponSkins = { ...p.weaponSkins, [item.type]: item.variant };
       if (p.equipped === 'fists' || (p.isBot && wSpec.slot > (WEAPONS[p.equipped]?.slot || 0))) {
         p.equipped = item.type;
       }
@@ -142,18 +210,13 @@ export const lootMethods = {
       } else {
         return false;
       }
-    } else if (item.type === 'grenade') {
-      if ((p.grenades || 0) < GRENADE_CONFIG.maxCarry) {
-        p.grenades = Math.min(GRENADE_CONFIG.maxCarry, (p.grenades || 0) + GRENADE_CONFIG.lootAmount);
-      } else {
-        return false;
-      }
     }
 
     this.loot.delete(item.id);
     this.io.emit(S2C.LOOT_PICKED, {
       lootId: item.id,
       type: item.type,
+      variant: item.variant,
       playerId: p.id,
       hp: p.hp,
       medkits: p.medkits,
@@ -161,7 +224,9 @@ export const lootMethods = {
       grenades: p.grenades || 0,
       equipped: p.equipped,
       weapons: p.weapons,
-      reserveAmmo: p.reserveAmmo
+      reserveAmmo: p.reserveAmmo,
+      throwables: p.throwables,
+      weaponSkins: p.weaponSkins
     });
     return true;
   }

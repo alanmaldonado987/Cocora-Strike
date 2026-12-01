@@ -24,7 +24,8 @@ export const C2S = Object.freeze({
   PLAYER_INTERACT_DOOR: 'player_interact_door',
   PLAYER_BREAK_WINDOW: 'player_break_window',
   PLAYER_THROW_GRENADE: 'player_throw_grenade',
-  SET_WEAPON_SKINS: 'set_weapon_skins'
+  SET_WEAPON_SKINS: 'set_weapon_skins',
+  PLAYER_SELECT_THROWABLE: 'player_select_throwable'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -56,6 +57,9 @@ export const S2C = Object.freeze({
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',
   GAME_OVER: 'game_over',
+  EXPLOSION: 'explosion',
+  AREA_EFFECT: 'area_effect',
+  STUNNED: 'stunned',
   RETURNED_TO_LOBBY: 'returned_to_lobby'
 });
 

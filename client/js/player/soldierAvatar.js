@@ -23,11 +23,30 @@ const SOLDIER_HEIGHT_M = 1.78;
 const SOLDIER_YAW = 0;
 /** Agarre del arma respecto a la muñeca (hueso RightHand), en metros y en ejes del avatar con la pose de apuntado. */
 const GRIP_OFFSET_M = new THREE.Vector3(0, -0.03, 0.07);
-/** Sentado: cuánto baja la cadera (m) y cuánto se doblan cadera y rodilla (rad). */
-const SIT_DROP_M = 0.47;
-const SIT_HIP_RAD = 1.45;
-const SIT_KNEE_RAD = 1.5;
-const LEG_SIDES = [{ upLeg: 'LeftUpLeg', leg: 'LeftLeg' }, { upLeg: 'RightUpLeg', leg: 'RightLeg' }];
+/**
+ * Banco de tropa de CH-47 y AC-130 (medido en sus constructores, metros desde el punto de anclaje del jugador en
+ * el piso): cara superior de la lona a 0.477 m y respaldo 0.329 m por detrás.
+ */
+export const TROOP_SEAT = Object.freeze({ seatTopY: 0.477, backZ: -0.329 });
+/**
+ * Calibración del soldado sentado (medida sobre la malla con piel):
+ * - GLUTE_DEPTH: de la articulación de la cadera a la cara inferior de glúteo/muslo con el muslo horizontal.
+ * - BACK_FROM_HIP: de la articulación de la cadera a la espalda (chaleco) en Z.
+ * - BACK_GAP: holgura entre espalda y respaldo; SIT_LEAN: inclinación del tronco hacia el respaldo (rad).
+ * - ANKLE_H / TOE_H: altura del tobillo y de la punta del pie sobre el piso con la bota plana.
+ */
+const GLUTE_DEPTH = 0.084;
+const BACK_FROM_HIP = -0.139;
+const BACK_GAP = 0.02;
+const SIT_LEAN = 0.07;
+const ANKLE_H = 0.157;
+const TOE_H = 0.05;
+/** Pantorrilla algo adelantada respecto a la vertical (rad): rodilla a ~93-97° con este banco. */
+const SHIN_FWD = 0.1;
+const LEG_SIDES = [
+  { sign: 1, upLeg: 'LeftUpLeg', leg: 'LeftLeg', foot: 'LeftFoot', toe: 'LeftToeBase', arm: 'LeftArm', fore: 'LeftForeArm', hand: 'LeftHand' },
+  { sign: -1, upLeg: 'RightUpLeg', leg: 'RightLeg', foot: 'RightFoot', toe: 'RightToeBase', arm: 'RightArm', fore: 'RightForeArm', hand: 'RightHand' }
+];
 /**
  * Dónde va la mano derecha al apuntar, respecto al cuello (metros, ejes del avatar: +Z al frente, -X su derecha).
  * Relativo al cuello para que siga al cuerpo al agacharse, saltar o deslizarse.
@@ -35,14 +54,16 @@ const LEG_SIDES = [{ upLeg: 'LeftUpLeg', leg: 'LeftLeg' }, { upLeg: 'RightUpLeg'
 const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
 const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
-/** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para planear horizontal. */
+/** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para planear horizontal o caer en picada. */
 const FLIGHT_PIVOT_Y = 1.0;
-/** Caída libre: inclinación base (cuerpo casi horizontal) y manos abiertas en "W" respecto al cuello (eje del cuerpo). */
-const SKYDIVE_TILT = 1.22;
-const SKYDIVE_HAND = { x: 0.56, y: 0.06, z: 0.18 };
+/** Caída libre: inclinación base de planeo horizontal (~75°) y poses de manos en planeo ("W"), picada (flecha) y salto de rampa. */
+const SKYDIVE_TILT = 1.30;
+const SKYDIVE_HAND = { x: 0.58, y: 0.08, z: 0.22 };
+const SKYDIVE_DIVE_HAND = { x: 0.27, y: -0.36, z: -0.08 };
+const RAMP_DIVE_HAND = { x: 0.48, y: 0.22, z: 0.28 };
 const CHUTE_HAND = { x: 0.24, y: 0.55, z: 0.04 };
-/** Retraso del giro del cuerpo respecto a la cámara en el aire (1/s): evita que el cuerpo "dé vueltas" al mirar. */
-const AIR_YAW_FOLLOW = 2.2;
+/** Rapidez con que el cuerpo sigue los giros de la vista en el aire (1/s), dejando un alabeo natural en cada viraje. */
+const AIR_YAW_FOLLOW = 6.5;
 /** Huesos que toma la pose de apuntado (sin columna ni cabeza: el clip original gira el torso). */
 const AIM_BONES = ['LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand'];
 
@@ -60,6 +81,29 @@ export function setSoldierGroundSampler(fn) {
 
 let _template = null; // { scene, clips: Map<string, AnimationClip>, aimPose: Map<string, Quaternion>, scale, offsetY }
 let _loading = null;
+/**
+ * Cuerpos alternativos del Ejército (Meshy, mismo esqueleto de 24 huesos que soldier.glb): reutilizan los clips y la
+ * pose de apuntado del soldado base; cada jugador recibe uno según su colorIdx. Si ninguno carga, se usa el base.
+ */
+const SOLDIER_VARIANT_FILES = ['characters/soldier_selva.glb', 'characters/soldier_oficial.glb', 'characters/soldier_montana.glb'];
+/** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
+let _variants = [];
+
+/** Escala, apoyo en el piso y montaje del arma de un cuerpo con piel (plantilla compartida o variante). */
+function buildBodyTemplate(scene, clips, aimPose) {
+  scene.rotation.y = SOLDIER_YAW;
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene, true);
+  const scale = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
+  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, ...calibrateHandMount(scene, aimPose, scale) };
+}
+
+/** Plantilla de cuerpo para un jugador: variante fija por colorIdx (mismo índice = mismo uniforme en todos los clientes). */
+export function soldierTemplateFor(colorIdx) {
+  if (_variants.length === 0) return _template;
+  const i = Math.abs(Math.trunc(Number(colorIdx) || 0)) % _variants.length;
+  return _variants[i];
+}
 
 /** Precarga el soldado y sus clips (una vez). Resuelve a true si quedó listo. */
 export function preloadSoldierModel() {
@@ -74,13 +118,14 @@ export function preloadSoldierModel() {
       for (const c of [...base.animations, ...moves.animations, ...combat.animations]) {
         clips.set(c.name, pinRootMotion(c));
       }
-      const scene = base.scene;
-      scene.rotation.y = SOLDIER_YAW;
-      scene.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(scene, true);
-      const scale = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
       const aimPose = extractPose(clips.get(SOLDIER_CLIPS.aim), AIM_BONES);
-      _template = { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, ...calibrateHandMount(scene, aimPose, scale) };
+      _template = buildBodyTemplate(base.scene, clips, aimPose);
+      // Variantes opcionales: una que falle no impide jugar con las demás (o con el soldado base)
+      const loaded = await Promise.all(SOLDIER_VARIANT_FILES.map((f) => loadCocoraGltf(f).catch((err) => {
+        console.warn(`[soldierAvatar] variante no disponible (${f}):`, err?.message || err);
+        return null;
+      })));
+      _variants = loaded.filter(Boolean).map((g) => buildBodyTemplate(g.scene, clips, aimPose));
       return true;
     } catch (err) {
       console.warn('[soldierAvatar] no se pudo cargar el soldado:', err?.message || err);
@@ -153,6 +198,9 @@ function extractPose(clip, bones) {
 }
 
 const _lateral = new THREE.Vector3();
+const _forward = new THREE.Vector3();
+const _upVec = new THREE.Vector3();
+const _handPose = { x: 0, y: 0, z: 0 };
 const _target = new THREE.Vector3();
 const _neckLocal = new THREE.Vector3();
 const _euler = new THREE.Euler();
@@ -160,6 +208,192 @@ const _xAxis = new THREE.Vector3(1, 0, 0);
 const _qPitch = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
+const _pA = new THREE.Vector3();
+const _pB = new THREE.Vector3();
+const _pC = new THREE.Vector3();
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+const _hip = new THREE.Vector3();
+const _knee = new THREE.Vector3();
+const _ankle = new THREE.Vector3();
+const _toe = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _side = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------------------------------------------
+// Poses procedurales compartidas por el jugador y la tripulación de las aeronaves (misma calibración).
+// Todas trabajan en el marco `frame` (un Object3D a escala métrica con el origen en el piso y +Z al frente).
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Gira `bone` para que su hijo `child` apunte a `target` (mundo); `blend` 0..1. */
+function aimBoneAt(bone, child, target, blend = 1) {
+  if (!bone || !child || blend <= 0.001) return;
+  bone.getWorldPosition(_pA);
+  child.getWorldPosition(_pB);
+  _vA.subVectors(_pB, _pA);
+  _vB.subVectors(target, _pA);
+  if (_vA.lengthSq() < 1e-10 || _vB.lengthSq() < 1e-10) return;
+  _vA.normalize();
+  _vB.normalize();
+  const angle = _vA.angleTo(_vB);
+  if (angle < 1e-4) return;
+  _axis.crossVectors(_vA, _vB);
+  if (_axis.lengthSq() < 1e-12) return;
+  rotateBoneWorld(bone, _axis.normalize(), angle * blend);
+}
+
+/**
+ * Rodilla de una pierna de longitudes fijas entre cadera y tobillo (marco local, +Z al frente): queda en el plano
+ * vertical que los une, flexionada hacia delante. Si no alcanza, la pierna queda estirada hacia el tobillo.
+ */
+function solveKnee(hip, ankle, thigh, shin, out) {
+  _vA.subVectors(ankle, hip);
+  const d = Math.min(_vA.length(), thigh + shin - 1e-4);
+  _vA.normalize();
+  const a = (thigh * thigh - shin * shin + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, thigh * thigh - a * a));
+  // Perpendicular a la pierna hacia el frente (+Z) dentro del plano vertical
+  _vB.set(0, 0, 1).addScaledVector(_vA, -_vA.z);
+  if (_vB.lengthSq() < 1e-8) _vB.set(0, 0, 1);
+  _vB.normalize();
+  return out.copy(hip).addScaledVector(_vA, a).addScaledVector(_vB, h);
+}
+
+/** Lleva una pierna a rodilla/tobillo dados (coordenadas de `frame`) y deja la bota plana sobre el piso. */
+function placeLeg(frame, bones, side, kneeLocal, ankleLocal, blend) {
+  const upLeg = bones.get(side.upLeg);
+  const leg = bones.get(side.leg);
+  const foot = bones.get(side.foot);
+  const toe = bones.get(side.toe);
+  if (!upLeg || !leg || !foot) return;
+  aimBoneAt(upLeg, leg, frame.localToWorld(_pC.copy(kneeLocal)), blend);
+  aimBoneAt(leg, foot, frame.localToWorld(_pC.copy(ankleLocal)), blend);
+  if (toe) {
+    // Punta del pie al frente y a la altura de la suela: bota apoyada sin hundirse ni levantarse
+    frame.worldToLocal(foot.getWorldPosition(_pC));
+    const footLen = foot.getWorldPosition(_pA).distanceTo(toe.getWorldPosition(_pB));
+    const dy = _pC.y - TOE_H;
+    const horiz = Math.sqrt(Math.max(0.0001, footLen * footLen - dy * dy));
+    _toe.set(_pC.x + side.sign * 0.02, TOE_H, _pC.z + horiz);
+    aimBoneAt(foot, toe, frame.localToWorld(_toe), blend);
+  }
+}
+
+/**
+ * Sentado (banco de tropa o butaca de cabina): cadera exactamente sobre el cojín, espalda junto al respaldo, muslos
+ * casi paralelos al asiento, rodillas a ~95-100°, botas planas en el piso y manos sobre los muslos o los mandos.
+ * Sustituye a la antigua rotación fija de cadera/rodilla sobre el clip, que hundía la pelvis en la lona y doblaba
+ * la pierna derecha hacia atrás (el idle tiene una pierna adelantada).
+ * @param {{ frame: THREE.Object3D, body: THREE.Object3D, bones: Map<string, THREE.Object3D> }} rig
+ * @param {number} blend 0..1
+ * @param {{ seatTopY: number, backZ: number, hands?: (THREE.Vector3|null)[] | null }} seat
+ */
+export function applySeatedPose(rig, blend, seat) {
+  if (blend <= 0.01) return;
+  const { frame, body, bones } = rig;
+  const upL = bones.get('LeftUpLeg');
+  const upR = bones.get('RightUpLeg');
+  if (!upL || !upR) return;
+
+  // 0) Pelvis de frente: el idle la deja girada (una pierna adelantada); se endereza sobre la vertical
+  _up.set(0, 1, 0).transformDirection(frame.matrixWorld);
+  frame.worldToLocal(upL.getWorldPosition(_pA));
+  frame.worldToLocal(upR.getWorldPosition(_pB));
+  rotateBoneWorld(bones.get('Hips'), _up, Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x) * blend);
+
+  // 1) Cadera sobre el cojín y espalda a BACK_GAP del respaldo (corrige la altura medida, no la supone)
+  frame.worldToLocal(upL.getWorldPosition(_pA));
+  frame.worldToLocal(upR.getWorldPosition(_pB));
+  _hip.addVectors(_pA, _pB).multiplyScalar(0.5);
+  const targetY = seat.seatTopY + GLUTE_DEPTH;
+  const targetZ = seat.backZ + BACK_GAP - BACK_FROM_HIP;
+  const bodyScale = body.parent ? body.parent.getWorldScale(_pC).y / frame.getWorldScale(_vA).y : 1;
+  body.position.y += ((targetY - _hip.y) * blend) / bodyScale;
+  body.position.z += ((targetZ - _hip.z) * blend) / bodyScale;
+
+  // 2) Tronco apoyado en el respaldo
+  _side.set(1, 0, 0).transformDirection(frame.matrixWorld);
+  rotateBoneWorld(bones.get('Spine01'), _side, -SIT_LEAN * blend);
+
+  // 3) Piernas: muslo hasta la rodilla (pendiente justa para que la pantorrilla baje vertical hasta el tobillo)
+  for (const side of LEG_SIDES) {
+    const up = bones.get(side.upLeg);
+    const leg = bones.get(side.leg);
+    const foot = bones.get(side.foot);
+    if (!up || !leg || !foot) continue;
+    const thigh = up.getWorldPosition(_pA).distanceTo(leg.getWorldPosition(_pB)) / frame.getWorldScale(_vA).y;
+    const shin = leg.getWorldPosition(_pA).distanceTo(foot.getWorldPosition(_pB)) / frame.getWorldScale(_vA).y;
+    frame.worldToLocal(up.getWorldPosition(_hip));
+    const drop = _hip.y - ANKLE_H;
+    const shinDown = shin * Math.cos(SHIN_FWD);
+    const sinT = Math.max(-0.2, Math.min(0.7, (drop - shinDown) / Math.max(0.05, thigh)));
+    const cosT = Math.sqrt(1 - sinT * sinT);
+    _knee.set(_hip.x + side.sign * 0.03, _hip.y - thigh * sinT, _hip.z + thigh * cosT);
+    _ankle.set(_hip.x + side.sign * 0.05, _knee.y - shinDown, _knee.z + shin * Math.sin(SHIN_FWD));
+    placeLeg(frame, bones, side, _knee, _ankle, blend);
+  }
+
+  // 4) Manos: a los mandos si los hay, si no apoyadas sobre la mitad de cada muslo
+  for (let i = 0; i < LEG_SIDES.length; i++) {
+    const side = LEG_SIDES[i];
+    const hand = bones.get(side.hand);
+    if (!hand) continue;
+    const ctrl = seat.hands?.[i];
+    if (ctrl) {
+      _pC.copy(ctrl);
+    } else {
+      const up = bones.get(side.upLeg);
+      const leg = bones.get(side.leg);
+      frame.worldToLocal(up.getWorldPosition(_hip));
+      frame.worldToLocal(leg.getWorldPosition(_knee));
+      _pC.lerpVectors(_hip, _knee, 0.6);
+      _pC.x += side.sign * 0.035;
+      _pC.y += 0.1;
+      frame.localToWorld(_pC);
+    }
+    solveTwoBoneIK(bones.get(side.arm), bones.get(side.fore), hand, _pC, blend);
+  }
+}
+
+/**
+ * Artillero de pie en el afuste: rodillas algo flexionadas, pie izquierdo adelantado, tronco inclinado hacia el
+ * arma y girado con el afuste, manos en las empuñaduras (siguen pan/tilt) y retroceso en hombros al disparar.
+ * @param {{ frame: THREE.Object3D, body: THREE.Object3D, bones: Map<string, THREE.Object3D> }} rig
+ * @param {{ gripL: THREE.Vector3, gripR: THREE.Vector3, twist: number, recoil: number }} g
+ */
+export function applyGunnerPose(rig, g) {
+  const { frame, body, bones } = rig;
+  const scale = frame.getWorldScale(_vA).y;
+  body.position.y -= 0.05 / (body.parent ? body.parent.getWorldScale(_pC).y / scale : 1);
+  _side.set(1, 0, 0).transformDirection(frame.matrixWorld);
+  _up.set(0, 1, 0).transformDirection(frame.matrixWorld);
+  // Torso: se inclina hacia el arma y gira con el afuste (la cadera acompaña un poco, el resto la columna)
+  rotateBoneWorld(bones.get('Hips'), _up, g.twist * 0.25);
+  rotateBoneWorld(bones.get('Spine01'), _up, g.twist * 0.55);
+  rotateBoneWorld(bones.get('Spine01'), _side, 0.17 + g.recoil * 0.02);
+  // Piernas: base firme, pie izquierdo adelantado y derecho atrás, botas planas. La rodilla se resuelve con las
+  // longitudes reales de muslo y pantorrilla (flexionada hacia el frente) para que el tobillo llegue al piso
+  for (const side of LEG_SIDES) {
+    const up = bones.get(side.upLeg);
+    const leg = bones.get(side.leg);
+    const foot = bones.get(side.foot);
+    if (!up || !leg || !foot) continue;
+    const thigh = up.getWorldPosition(_pA).distanceTo(leg.getWorldPosition(_pB)) / scale;
+    const shin = leg.getWorldPosition(_pA).distanceTo(foot.getWorldPosition(_pB)) / scale;
+    frame.worldToLocal(up.getWorldPosition(_hip));
+    _ankle.set(side.sign * 0.15, ANKLE_H, side.sign > 0 ? 0.12 : -0.12);
+    solveKnee(_hip, _ankle, thigh, shin, _knee);
+    placeLeg(frame, bones, side, _knee, _ankle, 1);
+  }
+  // Hombros: sacudida corta con cada pulso de retroceso
+  if (g.recoil > 0.001) {
+    rotateBoneWorld(bones.get('LeftShoulder'), _side, g.recoil * 0.026);
+    rotateBoneWorld(bones.get('RightShoulder'), _side, g.recoil * 0.026);
+  }
+  solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), bones.get('LeftHand'), g.gripL, 1);
+  solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), bones.get('RightHand'), g.gripR, 1);
+}
 
 /**
  * @param {string} name
@@ -168,7 +402,7 @@ const _qb = new THREE.Quaternion();
  * @param {{ createParachute: () => THREE.Object3D, createOverheadPlate: (name: string, hex: string) => THREE.Sprite, colors: string[] }} deps
  */
 export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins = null) {
-  const tpl = _template;
+  const tpl = soldierTemplateFor(colorIdx);
   const accentHex = deps.colors[colorIdx % deps.colors.length];
   const root = new THREE.Group();
   root.name = `avatar_${name}`;
@@ -253,10 +487,19 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     hideWeaponInAds: false,
     activeWeapon: 'fists',
     pitch: 0,
+    lookYawOffset: 0,
+    lookYawSmooth: 0,
     sitBlend: 0,
+    rampBlend: 0,
     flyBlend: 0,
+    diveBlend: 0,
     chuteBlend: 0,
     yawLag: 0,
+    yawRate: 0,
+    turnTwist: 0,
+    lowerYaw: 0,
+    walkDir: 1,
+    lastParent: null,
     lastYaw: null,
     lastX: null,
     lastZ: null,
@@ -269,9 +512,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     animStride: 1,
     animTick: Math.floor(Math.random() * 8),
     animDt: 0,
-    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false }
+    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
   };
   const reloadSample = createReloadSample();
+  const seatRig = { frame: root, body, bones };
   const footSt = createFootIKState();
   const footPos = [new THREE.Vector3(), new THREE.Vector3()];
   const footTarget = new THREE.Vector3();
@@ -326,62 +570,137 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     st.oneShotLeft = seconds;
   }
 
-  // Pose procedural sobre la animación: sentarse, apuntar con el arma al hombro y mano izquierda en el guardamanos
+  // Pose procedural sobre la animación: sentarse, planeo/caída libre, giro/inclinación libre con la vista y apuntado IK
   function applyProceduralPose(dt) {
     const k = Math.min(1, dt * 10);
     st.clock += dt;
     st.aimBlend += (st.choice.aim - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
-    st.flyBlend += ((st.choice.skydive ? 1 : 0) - st.flyBlend) * Math.min(1, dt * 4);
-    st.chuteBlend += ((st.choice.parachute ? 1 : 0) - st.chuteBlend) * Math.min(1, dt * 4);
+    st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
+    st.flyBlend += ((st.choice.skydive ? 1 : 0) - st.flyBlend) * Math.min(1, dt * 7.5);
+    st.chuteBlend += ((st.choice.parachute ? 1 : 0) - st.chuteBlend) * Math.min(1, dt * 6);
+    st.lookYawSmooth += (st.lookYawOffset - st.lookYawSmooth) * Math.min(1, dt * 12);
+
     applyFlight(dt);
-    root.updateWorldMatrix(true, false);
-    flight.updateWorldMatrix(false, false);
-    _lateral.set(1, 0, 0).applyQuaternion(flight.getWorldQuaternion(_qa));
+    body.position.y = bodyBaseY + Math.sin(st.clock * 4.2) * 0.032 * st.flyBlend;
+    body.position.z = 0;
+    body.rotation.y = st.lowerYaw;
+    root.updateWorldMatrix(true, true);
 
-    // 1) Sentado en la bodega: muslos hacia delante y pantorrillas verticales, cadera a la altura del banco
-    body.position.y = bodyBaseY - SIT_DROP_M * st.sitBlend;
-    if (st.sitBlend > 0.01) {
-      for (const side of LEG_SIDES) {
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, -SIT_HIP_RAD * st.sitBlend);
-        rotateBoneWorld(bones.get(side.leg), _lateral, SIT_KNEE_RAD * st.sitBlend);
-      }
+    flight.getWorldQuaternion(_qa);
+    _lateral.set(1, 0, 0).applyQuaternion(_qa);
+    _forward.set(0, 0, 1).applyQuaternion(_qa);
+    _upVec.set(0, 1, 0).applyQuaternion(root.getWorldQuaternion(_qb));
+
+    // 1) Sentado en el banco de la bodega: cadera sobre la lona, espalda al respaldo, botas en el piso
+    applySeatedPose(seatRig, st.sitBlend, TROOP_SEAT);
+
+    // 1a) Impulso de salida en el borde de la rampa del avión (clavado inicial antes de pasar a caída libre)
+    if (st.rampBlend > 0.01 && st.flyBlend < 0.85) {
+      const rb = st.rampBlend * (1 - st.flyBlend);
+      rotateBoneWorld(bones.get('Spine01'), _lateral, 0.22 * rb);
+      rotateBoneWorld(bones.get('neck'), _lateral, -0.45 * rb);
+      rotateBoneWorld(bones.get('LeftUpLeg'), _lateral, 0.35 * rb);
+      rotateBoneWorld(bones.get('RightUpLeg'), _lateral, -0.25 * rb);
+      rotateBoneWorld(bones.get('LeftLeg'), _lateral, 0.55 * rb);
+      rotateBoneWorld(bones.get('RightLeg'), _lateral, 0.65 * rb);
+      placeHandsRelativeToNeck(RAMP_DIVE_HAND, rb, 0);
     }
 
-    // 1b) Caída libre: piernas algo flexionadas hacia atrás, cabeza levantada y brazos abiertos en "W"
+    // 1b) Caída libre y planeo: mezcla continua entre postura extendida de planeo ("W") y flecha aerodinámica en picada
     if (st.flyBlend > 0.01) {
-      const flutter = Math.sin(st.clock * 7.3) * 0.05;
-      for (const side of LEG_SIDES) {
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, (0.32 + flutter) * st.flyBlend);
-        rotateBoneWorld(bones.get(side.leg), _lateral, 0.95 * st.flyBlend);
+      const dive = st.diveBlend;
+      const windFast = Math.sin(st.clock * 9.4);
+      const windAlt = Math.sin(st.clock * 9.4 + 1.8);
+      const flutter = windFast * (0.065 - 0.025 * dive);
+      // Arco dorsal de paracaidista en planeo, más recto y aerodinámico al picar hacia abajo
+      const arch = -0.18 * (1 - dive * 0.65) * st.flyBlend;
+      rotateBoneWorld(bones.get('Spine01'), _lateral, arch);
+      rotateBoneWorld(bones.get('Spine'), _lateral, arch * 0.85);
+
+      const thighBack = (0.36 * (1 - dive) + 0.14 * dive) * st.flyBlend;
+      const kneeBend = (0.92 * (1 - dive) + 0.28 * dive) * st.flyBlend;
+      const legSpread = (0.16 * (1 - dive) + 0.04 * dive) * st.flyBlend;
+      for (let i = 0; i < LEG_SIDES.length; i++) {
+        const side = LEG_SIDES[i];
+        const wave = (i === 0 ? windFast : windAlt) * (0.08 - 0.03 * dive) * st.flyBlend;
+        rotateBoneWorld(bones.get(side.upLeg), _lateral, thighBack + wave * 0.5);
+        rotateBoneWorld(bones.get(side.upLeg), _forward, -side.sign * legSpread);
+        rotateBoneWorld(bones.get(side.leg), _lateral, kneeBend + wave);
+        rotateBoneWorld(bones.get(side.foot), _lateral, 0.32 * st.flyBlend);
       }
-      rotateBoneWorld(bones.get('neck'), _lateral, -0.75 * st.flyBlend);
-      placeHandsRelativeToNeck(SKYDIVE_HAND, st.flyBlend, flutter);
+
+      // Cabeza y cuello: levantados mirando al horizonte al planear, alineados con el picado al mirar abajo, y guiando giros
+      const neckLift = (-0.76 * (1 - dive) - 0.34 * dive) * st.flyBlend;
+      const headLift = (-0.22 * (1 - dive) - 0.08 * dive - Math.max(-0.35, Math.min(0.35, st.pitch * 0.22))) * st.flyBlend;
+      const airLookTurn = Math.max(-0.45, Math.min(0.45, -st.yawLag * 0.55 + st.yawRate * 0.08)) * st.flyBlend;
+      rotateBoneWorld(bones.get('neck'), _lateral, neckLift);
+      rotateBoneWorld(bones.get('Head'), _lateral, headLift);
+      rotateBoneWorld(bones.get('neck'), _upVec, airLookTurn * 0.45);
+      rotateBoneWorld(bones.get('Head'), _upVec, airLookTurn * 0.55);
+
+      _handPose.x = SKYDIVE_HAND.x + (SKYDIVE_DIVE_HAND.x - SKYDIVE_HAND.x) * dive;
+      _handPose.y = SKYDIVE_HAND.y + (SKYDIVE_DIVE_HAND.y - SKYDIVE_HAND.y) * dive;
+      _handPose.z = SKYDIVE_HAND.z + (SKYDIVE_DIVE_HAND.z - SKYDIVE_HAND.z) * dive;
+      placeHandsRelativeToNeck(_handPose, st.flyBlend, flutter);
     }
-    // 1c) Paracaídas: manos arriba sujetando las bandas, piernas colgando relajadas
+
+    // 1c) Paracaídas: manos arriba sujetando las bandas, piernas colgando con balanceo suave
     if (st.chuteBlend > 0.01) {
-      for (const side of LEG_SIDES) {
-        rotateBoneWorld(bones.get(side.upLeg), _lateral, -0.22 * st.chuteBlend);
-        rotateBoneWorld(bones.get(side.leg), _lateral, 0.3 * st.chuteBlend);
+      const legSway = Math.sin(st.clock * 2.2) * 0.06;
+      for (let i = 0; i < LEG_SIDES.length; i++) {
+        const side = LEG_SIDES[i];
+        const phase = i === 0 ? legSway : -legSway;
+        rotateBoneWorld(bones.get(side.upLeg), _lateral, (-0.22 + phase) * st.chuteBlend);
+        rotateBoneWorld(bones.get(side.leg), _lateral, (0.32 + Math.abs(phase)) * st.chuteBlend);
       }
       placeHandsRelativeToNeck(CHUTE_HAND, st.chuteBlend, 0);
     }
     // 1d) Pies apoyados en escalones, rampas y laderas
     applyFootIK(dt);
 
-    // 2) Brazos en guardia de apuntado (pose del clip de rifle) e inclinación del tronco con la cámara
+    // 2) Libre movimiento de torso, cuello y cabeza con la mirada (arriba/abajo y giro horizontal)
+    const isDead = st.choice.clip === SOLDIER_CLIPS.dead;
+    const lookWeight = isDead ? 0 : Math.max(0, 1 - st.flyBlend);
+    if (lookWeight > 0.01) {
+      const clampedPitch = Math.max(-1.35, Math.min(1.25, st.pitch));
+      // Con o sin arma: toda la columna superior y la cabeza acompañan cuando miras hacia arriba o hacia abajo
+      const torsoPitch = -clampedPitch * (0.46 + 0.06 * st.aimBlend) * lookWeight * (1 - st.sitBlend * 0.45);
+      const headPitch = -clampedPitch * (0.48 - 0.08 * st.aimBlend) * lookWeight;
+      if (Math.abs(torsoPitch) > 1e-4) {
+        rotateBoneWorld(bones.get('Spine02'), _lateral, torsoPitch * 0.24);
+        rotateBoneWorld(bones.get('Spine01'), _lateral, torsoPitch * 0.38);
+        rotateBoneWorld(bones.get('Spine'), _lateral, torsoPitch * 0.38);
+      }
+      if (Math.abs(headPitch) > 1e-4) {
+        rotateBoneWorld(bones.get('neck'), _lateral, headPitch * 0.45);
+        rotateBoneWorld(bones.get('Head'), _lateral, headPitch * 0.55);
+      }
+
+      // Contrarrotación del tronco respecto a las piernas (diagonales/giro en sitio) + mirada libre sentado en cabina
+      const airborne = Math.max(st.flyBlend, st.chuteBlend);
+      const footCounterYaw = -st.lowerYaw * (1 - airborne) * (1 - st.sitBlend);
+      const cabinLookYaw = Math.max(-1.15, Math.min(1.15, st.lookYawSmooth)) * st.sitBlend;
+      const totalUpperYaw = (footCounterYaw + cabinLookYaw) * lookWeight;
+      if (Math.abs(totalUpperYaw) > 1e-4) {
+        rotateBoneWorld(bones.get('Spine02'), _upVec, totalUpperYaw * 0.24);
+        rotateBoneWorld(bones.get('Spine01'), _upVec, totalUpperYaw * 0.30);
+        rotateBoneWorld(bones.get('Spine'), _upVec, totalUpperYaw * 0.24);
+        rotateBoneWorld(bones.get('neck'), _upVec, totalUpperYaw * 0.11);
+        rotateBoneWorld(bones.get('Head'), _upVec, totalUpperYaw * 0.11);
+      }
+    }
+
+    // 2b) Brazos en guardia de apuntado (pose del clip de rifle)
     if (st.aimBlend > 0.01) {
       for (const [boneName, q] of tpl.aimPose) {
         const bone = bones.get(boneName);
         if (bone) bone.quaternion.slerp(q, st.aimBlend * 0.85);
       }
     }
-    if (Math.abs(st.pitch) > 1e-3) {
-      rotateBoneWorld(bones.get('Spine01'), _lateral, -st.pitch * 0.4 * Math.max(0.35, st.aimBlend));
-    }
 
     const weapon = weapons[st.activeWeapon];
-    const armed = st.aimBlend > 0.01 && st.activeWeapon !== 'fists';
+    const armed = st.aimBlend > 0.01 && st.activeWeapon !== 'fists' && st.flyBlend < 0.2 && st.chuteBlend < 0.2;
     if (armed) {
       // 3) Mano derecha al hombro (armas largas) o con los brazos extendidos (pistolas), girando con el pitch
       const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : RIFLE_HOLD;
@@ -401,7 +720,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
 
     // 4) Cañón (+Z del arma) hacia el frente del avatar con la inclinación de la cámara; sin apuntar, el arma
     //    sigue a la mano con el montaje calibrado
-    if (rightHand && st.aimBlend > 0.01) {
+    if (rightHand && armed) {
       rightHand.getWorldQuaternion(_qb).invert();
       root.getWorldQuaternion(_qa);
       _qPitch.setFromAxisAngle(_xAxis, -st.pitch);
@@ -443,42 +762,100 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     }
   }
 
-  // Planeo: cuerpo horizontal según la velocidad, alabeo en los giros y cuerpo que sigue a la cámara con retraso
+  // Planeo, picada y locomoción direccional: inclina/alabea en el aire según pitch, velocidad y giro de vista, y
+  // orienta caderas/piernas hacia la dirección de desplazamiento o acompaña suavemente los giros en tierra.
   function applyFlight(dt) {
+    if (st.lastParent !== root.parent) {
+      st.lastParent = root.parent;
+      st.lastX = null;
+      st.lastZ = null;
+      st.lastYaw = null;
+      st.yawRate = 0;
+    }
+
     const yaw = root.rotation.y;
-    if (st.lastYaw !== null) {
-      let d = yaw - st.lastYaw;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      st.yawLag -= d; // el cuerpo no gira de golpe: conserva su rumbo y lo recupera poco a poco
+    let yawDelta = 0;
+    if (st.lastYaw !== null && dt > 1e-5) {
+      yawDelta = Math.atan2(Math.sin(yaw - st.lastYaw), Math.cos(yaw - st.lastYaw));
+      st.yawLag -= yawDelta;
+      const instRate = Math.max(-8, Math.min(8, yawDelta / dt));
+      st.yawRate += (instRate - st.yawRate) * Math.min(1, dt * 10);
+    } else {
+      st.yawRate *= Math.exp(-10 * dt);
     }
     st.lastYaw = yaw;
+
     const airborne = Math.max(st.flyBlend, st.chuteBlend);
     st.yawLag *= airborne > 0.02 ? Math.exp(-AIR_YAW_FOLLOW * dt) : 0;
-    st.yawLag = Math.max(-1.4, Math.min(1.4, st.yawLag));
+    st.yawLag = Math.max(-0.55, Math.min(0.55, st.yawLag));
 
-    // Velocidad horizontal en ejes del avatar (para inclinarse hacia donde avanza y alabear de lado)
+    // Velocidad horizontal en ejes del avatar (para inclinarse hacia donde avanza, alabear y orientar zancada)
     const x = root.position.x;
     const z = root.position.z;
-    if (st.lastX !== null && dt > 0) {
+    if (st.lastX !== null && dt > 1e-5) {
       const vx = (x - st.lastX) / dt;
       const vz = (z - st.lastZ) / dt;
       const s = Math.sin(yaw);
       const c = Math.cos(yaw);
       const fwd = vx * s + vz * c;
       const side = vx * c - vz * s;
-      st.velFwd += (fwd - st.velFwd) * Math.min(1, dt * 3);
-      st.velSide += (side - st.velSide) * Math.min(1, dt * 3);
+      const vLerp = Math.min(1, dt * 6);
+      st.velFwd += (fwd - st.velFwd) * vLerp;
+      st.velSide += (side - st.velSide) * vLerp;
+    } else {
+      st.velFwd *= 0.85;
+      st.velSide *= 0.85;
     }
     st.lastX = x;
     st.lastZ = z;
 
+    // Mezcla continua entre planeo horizontal y caída en picada según hacia dónde mira el jugador (pitch)
+    const targetDive = st.pitch < -0.22 ? Math.min(1, (-st.pitch - 0.22) / 0.90) : 0;
+    st.diveBlend += (targetDive - st.diveBlend) * Math.min(1, dt * 8);
+    const flareUp = st.pitch > -0.05 ? Math.min(0.40, (st.pitch + 0.05) * 0.45) : 0;
+
     const fly = st.flyBlend;
     const chute = st.chuteBlend;
-    const swing = Math.sin(st.clock * 1.4) * 0.05;
-    const forwardLean = Math.max(-0.25, Math.min(0.35, st.velFwd * 0.02));
-    flight.rotation.x = fly * (SKYDIVE_TILT + forwardLean) + chute * (0.06 + swing * 0.5);
-    flight.rotation.z = -Math.max(-0.6, Math.min(0.6, st.velSide * 0.05)) * (fly + chute * 0.6) + chute * swing;
-    flight.rotation.y = st.yawLag * airborne;
+    const ramp = st.rampBlend * (1 - fly);
+    const swing = Math.sin(st.clock * 1.5) * 0.05;
+    const forwardLean = Math.max(-0.20, Math.min(0.28, st.velFwd * 0.014));
+    const skydivePitch = SKYDIVE_TILT + st.diveBlend * 0.68 - flareUp + forwardLean;
+    const chutePitch = 0.08 + Math.max(-0.18, Math.min(0.26, -st.pitch * 0.22 + st.velFwd * 0.012)) + swing * 0.5;
+    flight.rotation.x = fly * skydivePitch + chute * chutePitch + ramp * 0.56;
+
+    const sideRoll = -Math.max(-0.55, Math.min(0.55, st.velSide * 0.042));
+    const turnRoll = -Math.max(-0.42, Math.min(0.42, st.yawRate * 0.11));
+    const totalBank = Math.max(-0.72, Math.min(0.72, sideRoll + turnRoll));
+    flight.rotation.z = totalBank * (fly + chute * 0.55) + chute * swing;
+
+    const airSlipYaw = Math.abs(st.velSide) > 0.4 ? Math.atan2(st.velSide, Math.max(4.5, Math.abs(st.velFwd))) * 0.5 : 0;
+    flight.rotation.y = (st.yawLag + airSlipYaw) * airborne;
+
+    // En tierra: las piernas se orientan hacia el vector de avance (diagonales/lateral/atrás) y acompañan giros en sitio
+    const isSlidingOrDead = st.choice.clip === SOLDIER_CLIPS.slide || st.choice.clip === SOLDIER_CLIPS.dead;
+    if (airborne < 0.05 && st.sitBlend < 0.05 && !isSlidingOrDead && st.rampBlend < 0.05) {
+      const hSpeed = Math.hypot(st.velFwd, st.velSide);
+      let targetLowerYaw = 0;
+      if (hSpeed > 0.45) {
+        st.turnTwist *= Math.exp(-10 * dt);
+        if (st.velFwd < -0.35) {
+          st.walkDir = -1;
+          targetLowerYaw = Math.max(-0.78, Math.min(0.78, Math.atan2(-st.velSide, -st.velFwd)));
+        } else {
+          st.walkDir = 1;
+          targetLowerYaw = Math.max(-0.78, Math.min(0.78, Math.atan2(st.velSide, Math.max(0.45, st.velFwd))));
+        }
+      } else {
+        st.walkDir = 1;
+        st.turnTwist = Math.max(-0.52, Math.min(0.52, (st.turnTwist - yawDelta) * Math.exp(-5.5 * dt)));
+        targetLowerYaw = st.turnTwist;
+      }
+      st.lowerYaw += (targetLowerYaw - st.lowerYaw) * Math.min(1, dt * 12);
+    } else {
+      st.walkDir = 1;
+      st.turnTwist = 0;
+      st.lowerYaw *= Math.exp(-12 * dt);
+    }
   }
 
   const tmpWorldVec = new THREE.Vector3();
@@ -510,17 +887,17 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     setWeapon(weaponId) {
       st.activeWeapon = applyActiveWeaponVisibility(weapons, weaponKeys, st.activeWeapon, weaponId);
     },
+    /** Desfase horizontal de mirada (rad) respecto al rumbo base del avatar (usado sentado en la bodega del avión). */
+    setLookYawOffset(offsetRad = 0) {
+      st.lookYawOffset = Number.isFinite(offsetRad) ? offsetRad : 0;
+    },
     /** Cambia la apariencia de las armas (solo reconstruye las ranuras que cambiaron). */
     setWeaponSkins(skins) {
       if (!skins) return;
-      const fresh = deps.createWeapons(skins);
       for (const k of weaponKeys) {
-        if (currentSkins[k] === skins[k] && weapons[k]) {
-          deps.disposeWeapon?.(fresh[k]);
-          continue;
-        }
+        if (currentSkins[k] === skins[k] && weapons[k]) continue;
         if (weapons[k]) deps.disposeWeapon?.(weapons[k]);
-        weapons[k] = fresh[k];
+        weapons[k] = deps.createWeapon ? deps.createWeapon(k, skins[k]) : deps.createWeapons(skins)[k];
         weapons[k].visible = k === st.activeWeapon;
         weaponMount.add(weapons[k]);
       }
@@ -559,12 +936,14 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       st.reloadP = reloadProgress;
       parachute.visible = state === PLAYER_STATE.PARACHUTING;
       const healing = Boolean(isHealing && state === PLAYER_STATE.GROUND && !isSliding);
+      const inFreefallOrChute = state === PLAYER_STATE.SKYDIVING || state === PLAYER_STATE.PARACHUTING;
       healProp.visible = healing;
-      weaponMount.visible = !healing && !st.hideWeaponInAds && st.lastAlpha > 0.25;
+      weaponMount.visible = !healing && !inFreefallOrChute && !st.hideWeaponInAds && st.lastAlpha > 0.25;
       st.pitch = pitch || 0;
+      if (state !== PLAYER_STATE.PLANE) st.lookYawOffset = 0;
 
       pickSoldierClip(st.choice, state, moveMode, { isSliding, isCrouching, horizSpeed, armed: equipped && equipped !== 'fists' });
-      graph.apply(st.choice);
+      graph.apply(st.choice, st.walkDir);
 
       st.animDt += dt;
       if (++st.animTick >= st.animStride) {
@@ -587,6 +966,87 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
         const k = Math.max(0, st.damageFlash / 0.14);
         for (const m of mats) m.emissive.setRGB(0.9 * k, 0.1 * k, 0.08 * k);
       }
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tripulación de las aeronaves (pilotos y artilleros) con el MISMO soldado jugable: sin armas, nombre ni
+// paracaídas, sin mezclador por fotograma (la pose base es el primer fotograma del idle) y con un material
+// compartido por rol: una malla con piel = una draw call por tripulante.
+// ---------------------------------------------------------------------------------------------------------------
+/** Tinte del uniforme por rol (multiplica la textura del camuflado): pilotos con el traje de vuelo más oscuro. */
+const CREW_TINTS = Object.freeze({ pilot: 0x8f998c, gunner: 0xffffff });
+const _crewMaterials = new Map();
+
+function crewMaterial(role, source) {
+  const key = `${role}:${source.uuid}`;
+  if (!_crewMaterials.has(key)) {
+    const m = source.clone();
+    m.color.set(CREW_TINTS[role] ?? 0xffffff);
+    _crewMaterials.set(key, m);
+  }
+  return _crewMaterials.get(key);
+}
+
+/**
+ * @param {'pilot'|'gunner'} role
+ * @returns {null | { root: THREE.Group, role: string, poseSeated: (seat: object) => void, poseGunner: (g: object) => void }}
+ */
+export function createCrewSoldier(role = 'gunner') {
+  const tpl = _template;
+  if (!tpl) return null;
+  const root = new THREE.Group();
+  root.name = `crew_${role}`;
+  const body = cloneSkinned(tpl.scene);
+  body.scale.setScalar(tpl.scale);
+  body.position.y = tpl.offsetY;
+  root.add(body);
+  const bones = new Map();
+  body.traverse((o) => {
+    if (o.isBone) bones.set(o.name, o);
+    if (o.isMesh) {
+      o.material = crewMaterial(role, o.material);
+      o.frustumCulled = false; // la caja de la malla con piel no sigue la pose
+    }
+  });
+
+  // Pose base: primer fotograma del idle (brazos relajados), muestreada una vez
+  const idle = tpl.clips.get(SOLDIER_CLIPS.idle);
+  if (idle) {
+    const mixer = new THREE.AnimationMixer(body);
+    const action = mixer.clipAction(idle);
+    action.play();
+    mixer.update(0);
+    action.stop();
+    mixer.uncacheRoot(body);
+  }
+  const base = [];
+  for (const b of bones.values()) base.push([b, b.quaternion.clone(), b.position.clone()]);
+  const baseY = body.position.y;
+  const rig = { frame: root, body, bones };
+
+  function reset() {
+    for (const [b, q, p] of base) {
+      b.quaternion.copy(q);
+      b.position.copy(p);
+    }
+    body.position.set(0, baseY, 0);
+    root.updateWorldMatrix(true, true);
+  }
+
+  return {
+    root,
+    role,
+    /** @param {{ seatTopY: number, backZ: number, hands?: (THREE.Vector3|null)[] }} seat */
+    poseSeated(seat) {
+      reset();
+      applySeatedPose(rig, 1, seat);
+    },
+    /** @param {{ gripL: THREE.Vector3, gripR: THREE.Vector3, twist: number, recoil: number }} g */
+    poseGunner(g) {
+      reset();
+      applyGunnerPose(rig, g);
     }
   };
 }

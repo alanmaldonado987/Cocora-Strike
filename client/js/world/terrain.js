@@ -15,6 +15,7 @@ import {
   getWaterProfileAt
 } from '/shared/mapData.js';
 import { getSharedToonGradient } from '../player/avatar.js';
+import { applyTerrainSplat, createSplatAttributes } from './terrainSplat.js';
 import { _occSphere, _tmpVecA } from './common.js';
 import { ensureBoundsTree } from './raycastAccel.js';
 
@@ -113,6 +114,10 @@ export const terrainMethods = {
 
     const posAttr = geo.attributes.position;
     const colors = new Float32Array(posAttr.count * 3);
+    // Pesos de texturas por vértice (calles, senderos, arena, lecho, roca, tierra, pasto): ver terrainSplat.js
+    const splat = createSplatAttributes(posAttr.count);
+    const SPLAT_A = { [SURFACE.TOWN_COBBLESTONE]: 0, [SURFACE.DIRT_TRAIL]: 1, [SURFACE.RIVER_SAND]: 2, [SURFACE.RIVER_BED]: 3 };
+    const SPLAT_B = { [SURFACE.ROCK_CLIFF]: 0, [SURFACE.RUINS_STONE]: 0, [SURFACE.CAVE_ROCK]: 0, [SURFACE.COFFEE_TERRACE]: 1, [SURFACE.LUMBER_EARTH]: 1, [SURFACE.SCORCHED_EARTH]: 1 };
     const tmpCol = new THREE.Color();
     const rockCol = new THREE.Color('#646e7c');
 
@@ -143,20 +148,29 @@ export const terrainMethods = {
 
       tmpCol.copy(palette[surf] || palette[SURFACE.GRASS_VALLEY]);
       const wp = getWaterProfileAt(wx, wz);
+      // Capa principal de la superficie
+      const sa = i * 4;
+      if (SPLAT_A[surf] !== undefined) splat.a[sa + SPLAT_A[surf]] = 1;
+      else if (SPLAT_B[surf] !== undefined) splat.b[sa + SPLAT_B[surf]] = 1;
+      else splat.b[sa + 2] = 1; // pasto (valle o montaña)
       // Mezcla orgánica gradual en la ribera: grava/piedra húmeda junto al agua -> arena cálida -> pasto verde del valle
       if (wp.active && wp.distFromEdge >= -1.2 && wp.distFromEdge < 9.5 && surf !== SURFACE.TOWN_COBBLESTONE) {
         const wetFactor = Math.max(0, Math.min(1, 1 - (wp.distFromEdge + 1.2) / 5.2));
         if (wetFactor > 0) {
           tmpCol.lerp(rockCol, wetFactor * 0.42);
+          // Ribera mojada: grava del lecho que sube hasta la orilla
+          splat.a[sa + 3] = Math.max(splat.a[sa + 3], wetFactor);
         }
         if (wp.distFromEdge > 3.2 && surf === SURFACE.GRASS_VALLEY) {
           const sandBlend = Math.max(0, 1 - (wp.distFromEdge - 3.2) / 5.5);
           tmpCol.lerp(palette[SURFACE.RIVER_SAND], sandBlend * 0.45);
+          splat.a[sa + 2] = Math.max(splat.a[sa + 2], sandBlend * 0.8);
         }
       }
       const slope = map.getSlopeAt(wx, wz);
       if (slope > 0.48 && h > WATER_LEVEL + 1.0 && surf !== SURFACE.CAVE_ROCK && surf !== SURFACE.SCORCHED_EARTH) {
         tmpCol.lerp(rockCol, Math.min(1, (slope - 0.48) * 1.6));
+        splat.b[sa] = Math.max(splat.b[sa], Math.min(1, (slope - 0.48) * 1.6));
       }
       const variation = Math.sin(wx * 0.09 + wz * 0.07) * 0.03 + Math.min(0.10, h * 0.0022);
       colors[i * 3] = Math.max(0, Math.min(1, tmpCol.r + variation * 0.6));
@@ -165,12 +179,15 @@ export const terrainMethods = {
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('splatA', new THREE.BufferAttribute(splat.a, 4));
+    geo.setAttribute('splatB', new THREE.BufferAttribute(splat.b, 4));
     geo.computeVertexNormals();
 
     const terrainMat = new THREE.MeshToonMaterial({
       vertexColors: true,
       gradientMap: getSharedToonGradient()
     });
+    applyTerrainSplat(terrainMat);
     // Terreno en bloques de 80 m que comparten los mismos atributos (posición, normal, color):
     // misma malla y mismas normales que antes, pero la cámara y la sombra solar descartan los
     // bloques fuera de su volumen en vez de procesar los ~205k triángulos completos.
@@ -213,6 +230,10 @@ export const terrainMethods = {
     const zMax = Math.min(WORLD_HALF, LAGOON_CONFIG.endZ + 5.5);
     const riverPositions = [];
     const riverUVs = [];
+    const riverColors = [];
+    const shallowCol = new THREE.Color('#7cc7bd');
+    const deepCol = new THREE.Color('#1d6b7a');
+    const waterCol = new THREE.Color();
     const riverIndices = [];
     const colsPerRow = xSegs + 1;
 
@@ -229,6 +250,11 @@ export const terrainMethods = {
         const wx = cx + (u * 2 - 1) * halfWidth;
         riverPositions.push(wx, WATER_LEVEL + 0.02, wz);
         riverUVs.push(u * (1 + ch.lagoonFactor * 2.4), t * 34);
+        // Profundidad aparente: 0 en las orillas, 1 en el centro (la laguna es más honda)
+        const edge = Math.abs(u * 2 - 1);
+        const depth = Math.min(1, (1 - edge * edge) * (1 + ch.lagoonFactor * 0.6));
+        waterCol.copy(shallowCol).lerp(deepCol, depth);
+        riverColors.push(waterCol.r, waterCol.g, waterCol.b, 0.4 + depth * 0.48);
       }
 
       if (s < zSegs) {
@@ -247,16 +273,23 @@ export const terrainMethods = {
     const riverGeo = new THREE.BufferGeometry();
     riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverPositions, 3));
     riverGeo.setAttribute('uv', new THREE.Float32BufferAttribute(riverUVs, 2));
+    riverGeo.setAttribute('color', new THREE.Float32BufferAttribute(riverColors, 4));
     riverGeo.setIndex(riverIndices);
     riverGeo.computeVertexNormals();
 
+    // Agua andina: verde azulado translúcido (se ve el lecho de grava en las orillas), vetas de corriente suaves y
+    // ondas por mapa de normales que fluyen río abajo
     const riverMat = new THREE.MeshStandardMaterial({
       map: this.waterTexture,
-      color: '#18b8d4',
+      normalMap: this.waterNormalTexture || null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      color: '#cfe9ec',
+      vertexColors: true,
       transparent: true,
-      opacity: 0.84,
-      roughness: 0.12,
-      metalness: 0.35,
+      opacity: 1,
+      depthWrite: false,
+      roughness: 0.08,
+      metalness: 0.18,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1

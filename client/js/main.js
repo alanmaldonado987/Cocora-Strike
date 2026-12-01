@@ -6,17 +6,15 @@
 import * as THREE from 'three';
 import {
   DEFAULT_MAP_SEED,
-  LOOT_TYPES,
   SWIM_CONFIG,
   CLIENT_PERF_CONFIG,
   AUDIO_CONFIG,
   PLAYER_STATE,
   GAME_PHASE,
-  initPhysicsEngine,
-  WATER_LEVEL,
-  getWaterProfileAt
+  initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
+import { getWaterProfileAt } from '/shared/math.js';
 import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { GrenadeView } from './world/grenades.js';
@@ -46,6 +44,9 @@ import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
 import { preloadUnityNature } from './world/unityNature.js';
+import { preloadTerrainTextures } from './world/terrainSplat.js';
+import { lootItemLabel } from './world/loot.js';
+import { createExplosivesFx } from './world/explosivesFx.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -95,6 +96,7 @@ await Promise.all([
   preloadUnityNature(),
   preloadSoldierModel(),
   preloadWeaponVariantSources(),
+  preloadTerrainTextures(),
   physicsReady
 ]);
 bootMark('recursos');
@@ -161,6 +163,19 @@ const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, ge
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({ ui, getSelfId: () => net.selfId });
+// Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
+const explosivesFx = createExplosivesFx(scene, () => currentMap, {
+  onBounce(x, y, z) {
+    audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
+  }
+});
+// En partida la apariencia de cada ranura la decide el servidor (el botín recogido trae su propio modelo)
+let lastServerSkins = null;
+function applyServerSkins(skins) {
+  if (skins === lastServerSkins) return;
+  lastServerSkins = skins;
+  localPlayer.setWeaponSkins(skins);
+}
 const audioLookDir = new THREE.Vector3();
 
 const net = new NetworkManager(scene, {
@@ -200,6 +215,7 @@ const net = new NetworkManager(scene, {
   },
 
   onGameStarted(data) {
+    audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);
@@ -241,6 +257,9 @@ const net = new NetworkManager(scene, {
     localPlayer.kills = 0;
     localPlayer.weapons = createWeaponInventory();
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
+    localPlayer.throwables = {};
+    lastServerSkins = null;
+    explosivesFx.reset();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
     localPlayer.grenades = me?.grenades ?? 0;
@@ -270,6 +289,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    audio.setMusicEnabled(false);
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);
@@ -307,6 +327,7 @@ const net = new NetworkManager(scene, {
       world.syncWildlife(snapshot.wildlife, snapshot.t);
     }
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
+    explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
 
     const me = snapshot.players?.[net.selfId];
     if (me) {
@@ -324,6 +345,14 @@ const net = new NetworkManager(scene, {
       }
       if (me.unlockedWeapons) {
         applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+      }
+      if (me.throwables) localPlayer.throwables = me.throwables;
+      if (me.weaponSkins) applyServerSkins(me.weaponSkins);
+      const noThrowablesLeft = !Object.values(localPlayer.throwables || {}).some((n) => n > 0);
+      if (localPlayer.equipped === 'throwable' && noThrowablesLeft && me.equipped !== 'throwable') {
+        // Sin explosivos el servidor guarda la ranura de lanzables y pone la mejor arma
+        localPlayer.equipped = me.equipped;
+        localPlayer.setEquippedWeaponVisual(me.equipped);
       }
 
       if (localPlayer.state === PLAYER_STATE.PLANE && me.state !== PLAYER_STATE.PLANE) {
@@ -385,9 +414,11 @@ const net = new NetworkManager(scene, {
       localPlayer.equipped = data.equipped;
       localPlayer.weapons = data.weapons;
       localPlayer.reserveAmmo = data.reserveAmmo;
+      if (data.throwables) localPlayer.throwables = data.throwables;
+      // El modelo recogido (variante) pasa a ser el de su ranura, en primera y tercera persona
+      if (data.weaponSkins) applyServerSkins(data.weaponSkins);
       localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
-      const label = LOOT_TYPES[data.type]?.label || data.type;
-      hud.showToast(`+ Recogido: ${label}`);
+      hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },
 
@@ -480,11 +511,33 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  onExplosion(data) {
+    explosivesFx.explode(data);
+    const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
+    if (data.kind === 'smoke') audio.playSmokeGrenade?.(dist, data);
+    else if (data.kind === 'fire') audio.playMolotov?.(dist, data);
+    else audio.playExplosion(dist, data);
+    // Sacudida de cámara según la cercanía (y el tamaño de la explosión)
+    if (data.kind !== 'smoke' && dist < data.r * 5) {
+      const k = 1 - dist / (data.r * 5);
+      localPlayer.triggerCameraShake(Math.min(0.6, 0.08 + k * 0.5), 0.3 + k * 0.4);
+    }
+  },
+
+  onAreaEffect(data) {
+    explosivesFx.addArea(data);
+  },
+
+  onStunned(data) {
+    hud.flashStun?.(data.ms) ?? hud.flashDamage('rgba(255, 255, 255, 0.95)');
+    audio.playStunRing?.(data.ms);
+  },
+
   onReloadComplete(data) {
     localPlayer.reloading = false;
     localPlayer.weapons = data.weapons;
     localPlayer.reserveAmmo = data.reserveAmmo;
-    audio.playReload();
+    audio.playReload(); // clic de cierre (la toma de recarga sonó al empezar)
   },
 
   onHealStarted(data) {
@@ -525,6 +578,12 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    explosivesFx.reset();
+    // Fuera de partida vuelven las apariencias elegidas en la armería
+    lastServerSkins = null;
+    localPlayer.setWeaponSkins(loadSavedWeaponSkins());
+    audio.setMusicEnabled(true); // la música vuelve solo en el lobby
+    audio.stopAmbience?.();
     document.exitPointerLock?.();
     grenadeView.clear();
     localPlayer.grenadeCookStart = null;
@@ -550,6 +609,7 @@ localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
+localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
 localPlayer.onGrenadeThrow = ({ dir, cookMs }) => net.requestThrowGrenade(dir, cookMs);
 localPlayer.onGrenadePin = () => audio.playGrenadePin();
@@ -602,6 +662,50 @@ lobby.bindControls({
 
 let minimapAccum = 0;
 
+// Ambiente de partida (bosque, río, motor del avión) y explosiones de los cañones del AC-130
+const AIRBORNE_STATES = new Set([PLAYER_STATE.SKYDIVING, PLAYER_STATE.PARACHUTING]);
+const ambienceState = { inGame: false, riverProximity: 0, planeDistance: 1e9, inPlane: false, altitude: 0, swimming: false };
+let ambienceAccum = 0;
+let cannonClock = 0;
+
+function updateGameAudio(dt) {
+  const inGame = localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY;
+  // Cañonazos: mientras el avión dispara, un impacto cada ~0,6 s en su punto de mira
+  if (inGame && world.aircraftFiring && planeState?.active !== false) {
+    cannonClock -= dt;
+    if (cannonClock <= 0) {
+      cannonClock = 0.45 + Math.random() * 0.35;
+      const a = world.aircraftAim;
+      const d = Math.hypot(a.x - camera.position.x, a.y - camera.position.y, a.z - camera.position.z);
+      audio.playExplosion?.(d, a);
+    }
+  } else cannonClock = 0.2;
+
+  ambienceAccum += dt;
+  if (ambienceAccum < 0.1) return;
+  ambienceAccum = 0;
+  const s = ambienceState;
+  s.inGame = inGame;
+  s.inPlane = localPlayer.state === PLAYER_STATE.PLANE;
+  s.swimming = Boolean(localPlayer.isSwimming);
+  s.altitude = AIRBORNE_STATES.has(localPlayer.state) ? Math.max(0, localPlayer.y - 20) : 0;
+  // Viento: fuerte en caída libre, suave con el paracaídas abierto
+  s.wind =
+    localPlayer.state === PLAYER_STATE.SKYDIVING
+      ? Math.min(1, 0.55 + Math.abs(localPlayer.currentDescentSpeed || 0) / 60)
+      : localPlayer.state === PLAYER_STATE.PARACHUTING
+      ? 0.28
+      : 0;
+  s.fireProximity = inGame ? explosivesFx.fireProximity(localPlayer.x, localPlayer.z) : 0;
+  const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
+  s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
+  s.planeDistance =
+    planeState && planeState.active !== false && world.planeSmoothPos
+      ? camera.position.distanceTo(world.planeSmoothPos)
+      : 1e9;
+  audio.updateAmbience?.(s);
+}
+
 // Contador de FPS del HUD (se actualiza dos veces por segundo; el DOM no se toca por fotograma)
 const fpsMeter = createFpsMeter({
   onUpdate(fps, level, worstMs) {
@@ -640,15 +744,11 @@ function renderFrame(dt, elapsed) {
     camera.position.z,
     Math.atan2(audioLookDir.x, audioLookDir.z)
   );
-  // Ambiente del valle (viento según la altura, río según la distancia al agua, grillos y pájaros)
-  audio.updateAmbience(dt, {
-    active: localPlayer.active && localPlayer.alive,
-    altitude01: (localPlayer.y - (WATER_LEVEL + 5)) / 40,
-    riverDist: getWaterProfileAt(localPlayer.x, localPlayer.z).distFromEdge
-  });
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
+  explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
   hud.update(dt);
+  updateGameAudio(dt);
 
   minimapAccum += dt;
   if (minimapAccum >= 0.05 && localPlayer.active) {

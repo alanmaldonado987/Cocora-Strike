@@ -6,10 +6,10 @@
 
 import { WEAPONS, WEAPON_SLOTS } from './config.js';
 
-/** @typedef {{ unlocked: boolean, mag: number }} WeaponSlotState */
+/** @typedef {{ unlocked: boolean, mag: number, reserve: number }} WeaponSlotState */
 /** @typedef {Record<string, WeaponSlotState>} WeaponInventory */
 
-/** Todas las armas en orden de ranura: puños/machete primero y luego las 7 de fuego. */
+/** Todas las armas en orden de ranura: machete, las 7 de fuego, las 5 pesadas y la ranura de lanzables. */
 export const WEAPON_IDS = Object.freeze(['fists', ...WEAPON_SLOTS]);
 
 /** Registro inmutable: id, índice de ranura en el HUD y especificación de balística/cadencia. */
@@ -40,7 +40,8 @@ export function getWeaponSpec(id) {
 export function createWeaponInventory() {
   /** @type {WeaponInventory} */
   const inventory = {};
-  for (const id of WEAPON_IDS) inventory[id] = { unlocked: id === 'fists', mag: 0 };
+  // `reserve`: munición propia de las armas con `ownReserve` (lanzacohetes, morteros); el resto usa la reserva común
+  for (const id of WEAPON_IDS) inventory[id] = { unlocked: id === 'fists', mag: 0, reserve: 0 };
   return inventory;
 }
 

@@ -457,13 +457,13 @@ export function createAvatarAnimator(rig) {
       backpackGroup.rotation.x = damp(backpackGroup.rotation.x, targetPack, 14, dt);
     }
 
-    const idleTorsoPitch = 0.06 - pitch * 0.35 + st.landingCompression * 0.5 + breath * 0.015;
+    const idleTorsoPitch = 0.06 - pitch * 0.38 + st.landingCompression * 0.5 + breath * 0.015;
     const targetTorsoPitch = activeHeal
       ? 0.16
       : w.slide * (0.38 - pitch * 0.45) +
-        w.crouch * 0.32 +
-        w.sprint * 0.26 +
-        w.air * 0.14 +
+        w.crouch * (0.32 - pitch * 0.32) +
+        w.sprint * (0.26 - pitch * 0.28) +
+        w.air * (0.14 - pitch * 0.30) +
         (w.idle + w.walk) * idleTorsoPitch;
     const targetTorsoYaw = w.slide * -0.18 + (w.walk + w.sprint) * (-0.06 * sPhi);
     const targetTorsoRoll = w.slide * 0.12;

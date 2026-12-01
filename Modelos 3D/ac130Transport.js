@@ -32,7 +32,8 @@ import {
   zCylinder,
   latheMesh,
   tubeMesh,
-  buildFlightCrewFigure,
+  addPilotStation,
+  addGunnerStation,
   buildArmoredCockpitSeat,
   buildOleoWheelAssembly,
   TelescopicPiston,
@@ -464,6 +465,7 @@ export function buildAC130Transport(addLightAnchorFn = null) {
 
   const scaledAirframe = new THREE.Group();
   scaledAirframe.scale.setScalar(AC130_SCALE);
+  const crewStations = [];
   scaledAirframe.position.y = MODEL_OFFSET_Y;
   root.add(scaledAirframe);
 
@@ -580,9 +582,14 @@ export function buildAC130Transport(addLightAnchorFn = null) {
   for (const px of [-0.27, 0.27]) {
     const cSeat = buildArmoredCockpitSeat(M, 1.0);
     cSeat.position.set(px, 1.14, 2.42);
-    const pilot = buildFlightCrewFigure(M, true, 1.0);
-    pilot.position.set(px, 1.14, 2.42);
-    scaledAirframe.add(cSeat, pilot);
+    scaledAirframe.add(cSeat);
+    // Manos en los dos cuernos del mando (toroide de media vuelta en x = px ± 0.05)
+    crewStations.push(
+      addPilotStation(scaledAirframe, px, 1.14, 2.42, 1.0, AC130_SCALE, {
+        left: new THREE.Vector3(px + 0.048, 1.275, 2.55),
+        right: new THREE.Vector3(px - 0.048, 1.275, 2.55)
+      })
+    );
 
     scaledAirframe.add(
       tubeMesh(
@@ -613,10 +620,9 @@ export function buildAC130Transport(addLightAnchorFn = null) {
   const howitzerMount = buildArticulatedSideWeapon('howitzer', PORTS.howitzer.z, M);
   scaledAirframe.add(rotaryMount.base, rotaryMount.state.pan, howitzerMount.base, howitzerMount.state.pan);
 
-  const gunner = buildFlightCrewFigure(M, false, 0.95);
-  gunner.position.set(0.24, RAW_FLOOR_Y, PORTS.rotary.z - 0.14);
-  gunner.rotation.y = Math.PI / 2;
-  scaledAirframe.add(gunner);
+  // Artillero del GAU-12 y cargador del obús: puestos para el soldado real (ver client/js/world/aircraftCrew.js)
+  crewStations.push(addGunnerStation(scaledAirframe, rotaryMount.state, AC130_SCALE, RAW_FLOOR_Y, -0.25, 0.1));
+  crewStations.push(addGunnerStation(scaledAirframe, howitzerMount.state, AC130_SCALE, RAW_FLOOR_Y, -0.26, 0.1));
 
   for (let i = 0; i < 4; i++) {
     const shell = new THREE.Group();
@@ -1105,6 +1111,8 @@ export function buildAC130Transport(addLightAnchorFn = null) {
 
     /** Afustes articulados expuestos (pan/tilt/recoil/spinCluster) para depuración y pruebas. */
     turrets: gunMounts,
+    /** Anclajes de tripulación (pilotos y artilleros) para el soldado jugable real. */
+    crewStations,
 
     getState() {
       return { throttle: state.throttle, rpm: state.rpm, rampOpen: state.rampOpen, rampTarget: state.rampTarget };

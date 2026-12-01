@@ -173,6 +173,19 @@ export class NetworkManager {
       this.callbacks.onPlayerHealed?.(data);
     });
 
+    // Explosivos: estallido, áreas de humo/fuego y aturdimiento propio
+    s.on(S2C.EXPLOSION, (data) => {
+      this.callbacks.onExplosion?.(data);
+    });
+
+    s.on(S2C.AREA_EFFECT, (data) => {
+      this.callbacks.onAreaEffect?.(data);
+    });
+
+    s.on(S2C.STUNNED, (data) => {
+      this.callbacks.onStunned?.(data);
+    });
+
     s.on(S2C.GAME_OVER, (data) => {
       this.callbacks.onGameOver?.(data);
     });
@@ -320,7 +333,10 @@ export class NetworkManager {
           entry.avatar.setWeapon(entry.equipped);
           const cabinMode = localPose.phase === 'sit' ? 'seated' : localPose.phase;
           entry.avatar.setAnimationStride?.(1); // en la bodega del avión todos están cerca de la cámara
-          entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, 0, cabinMode, dt, false, false, false);
+          const seatWorldYaw = (planeState.yaw || 0) + (localPose.yaw || 0);
+          const relCabinYaw = Math.atan2(Math.sin((entry.yaw || 0) - seatWorldYaw), Math.cos((entry.yaw || 0) - seatWorldYaw));
+          entry.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
+          entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, entry.pitch || 0, cabinMode, dt, false, false, false);
         } else {
           entry.avatar.root.visible = false;
         }
@@ -547,6 +563,11 @@ export class NetworkManager {
   requestShoot(payload) {
     // viewTime: instante del servidor que se veía en pantalla al disparar
     this.socket.emit(C2S.PLAYER_SHOOT, { ...payload, viewTime: this.lastRenderTime ?? undefined });
+  }
+
+  /** Elige qué explosivo lanzable va en la mano (el servidor comprueba que lo tenga). */
+  selectThrowable(type) {
+    if (type) this.socket.emit(C2S.PLAYER_SELECT_THROWABLE, { type });
   }
 
   requestReload() {

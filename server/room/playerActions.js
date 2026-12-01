@@ -315,7 +315,8 @@ export const playerActionsMethods = {
     const wState = p.weapons[p.equipped];
     if (!wSpec || !wState || wSpec.magSize === 0) return false;
     if (p.reloadingUntil > Date.now()) return false;
-    if (wState.mag >= wSpec.magSize || p.reserveAmmo <= 0) return false;
+    const reserve = wSpec.ownReserve ? wState.reserve || 0 : p.reserveAmmo;
+    if (wState.mag >= wSpec.magSize || reserve <= 0) return false;
 
     p.reloadingUntil = Date.now() + wSpec.reloadMs;
     p.reloadWeapon = p.equipped;

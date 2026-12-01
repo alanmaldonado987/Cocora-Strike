@@ -77,6 +77,8 @@ export function queryUiElements() {
     slotAssaultRifle: document.getElementById('slot-assault-rifle'),
     slotRifle: document.getElementById('slot-rifle'),
     slotSniper: document.getElementById('slot-sniper'),
+    slotHeavy: document.getElementById('slot-heavy'),
+    slotThrowable: document.getElementById('slot-throwable'),
   
     gameoverScreen: document.getElementById('gameover-screen'),
     gameoverTitle: document.getElementById('gameover-title'),

@@ -23,6 +23,7 @@ import {
   PLAYER_STATE
 } from '/shared/mapData.js';
 import { createWeaponInventory } from '/shared/weapons.js';
+import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { inputMethods } from '../core/input.js';
 import { mixMethods } from '../core/mixin.js';
@@ -385,7 +386,10 @@ export class LocalPlayerController {
           this.walkPhase = localPose.walkCycle;
 
           if (this.avatar) {
-            this.avatar.animate(localPose.walkCycle, 'plane', this.equipped, 0, this.moveMode, dt, false, false);
+            const seatWorldYaw = (planeState.yaw || 0) + (localPose.yaw || 0);
+            const relCabinYaw = Math.atan2(Math.sin(this.yaw - seatWorldYaw), Math.cos(this.yaw - seatWorldYaw));
+            this.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
+            this.avatar.animate(localPose.walkCycle, 'plane', this.equipped, this.pitch, this.moveMode, dt, false, false);
           }
         }
       } else {
@@ -436,6 +440,9 @@ export class LocalPlayerController {
           if (ev.cancelHeal && this.isHealing) {
             this.cancelClientHeal(true);
           }
+          if (ev.jumped) {
+            this.audio.playJump?.(sprinting);
+          }
           if (ev.parachuteOpened) {
             this.audio.playParachuteOpen();
             this.onJumpRequest?.();
@@ -465,7 +472,8 @@ export class LocalPlayerController {
             if (ev.landingImpactSpeed > 1.8) {
               this.applyLandingCameraDip(ev.landingImpactSpeed);
               if (ev.landingImpactSpeed > 4.2) {
-                this.audio.playFootstep(false);
+                // Aterrizaje: pisada fuerte sobre el material del suelo
+                this.audio.playFootstep(classifyFootstepSurface(mapData, this.x, this.y, this.z), true);
               }
             }
           }
@@ -492,9 +500,9 @@ export class LocalPlayerController {
             }
           } else if (this.onGround && ev.movedHorizDist > 0.003) {
             this.stepAccum += ev.movedHorizDist;
-            if (this.stepAccum >= 2.2) {
+            if (this.stepAccum >= (sprinting ? 2.6 : 2.2)) {
               this.stepAccum = 0;
-              this.audio.playFootstep(mapData.isInWater(this.x, this.y, this.z));
+              this.audio.playFootstep(classifyFootstepSurface(mapData, this.x, this.y, this.z), sprinting);
             }
           }
 

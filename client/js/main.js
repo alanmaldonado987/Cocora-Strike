@@ -173,6 +173,7 @@ const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({ ui, getSelfId: () => net.selfId });
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
+  addLightAnchor: world.addLightAnchor.bind(world),
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   }

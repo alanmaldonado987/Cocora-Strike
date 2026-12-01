@@ -98,7 +98,8 @@ export const lightMethods = {
       const wp = a.getWorldPosition(a.userData.worldPos);
       _lightSphere.set(wp, a.userData.light.distance);
       if (!_frustum.intersectsSphere(_lightSphere)) continue;
-      a.userData.lightScore = wp.distanceToSquared(camera.position);
+      // Las luces de efectos (estallidos, fuego) ganan a las lámparas del mapa: duran poco y se notan más
+      a.userData.lightScore = wp.distanceToSquared(camera.position) * (a.userData.light.priority ? 0.05 : 1);
       candidates.push(a);
     }
     // Solo si hay más candidatas que luces se elige por cercanía y se funde el cambio;
@@ -131,12 +132,34 @@ export const lightMethods = {
         if (slots[j].anchor === a) { assigned = true; break; }
       }
       if (assigned) continue;
+      let free = -1;
       for (let j = 0; j < slots.length; j++) {
         if (!slots[j].anchor) {
-          slots[j].anchor = a;
-          slots[j].weight = contested ? 0 : 1;
+          free = j;
           break;
         }
+      }
+      // Un destello (prioridad) no espera el fundido de otra luz: toma al instante la ranura de la lámpara más
+      // lejana y entra a plena intensidad (dura ~0,3 s; con el fundido casi no se vería)
+      if (a.userData.light.priority) {
+        if (free < 0) {
+          let worst = -1;
+          for (let j = 0; j < slots.length; j++) {
+            const other = slots[j].anchor;
+            if (other.userData.light.priority) continue;
+            if (worst < 0 || other.userData.lightScore > slots[worst].anchor.userData.lightScore) worst = j;
+          }
+          free = worst;
+        }
+        if (free >= 0) {
+          slots[free].anchor = a;
+          slots[free].weight = 1;
+        }
+        continue;
+      }
+      if (free >= 0) {
+        slots[free].anchor = a;
+        slots[free].weight = contested ? 0 : 1;
       }
     }
     // 3) Aplicar posición, color e intensidad

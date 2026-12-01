@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.shared.json",
     "perf:drawcalls": "node tools/perf/drawcalls.mjs",
     "build:collision": "node tools/build_collision_proxy.mjs",
-    "import:unity": "node tools/import_unity_assets.mjs"
+    "import:unity": "node tools/import_unity_assets.mjs",
+    "import:elementos": "node tools/import_elementos_3d.mjs"
   },
   "engines": {
     "node": ">=18"

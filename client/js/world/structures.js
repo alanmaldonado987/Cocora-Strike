@@ -185,6 +185,11 @@ export const structureMethods = {
       found.castShadow = true;
       found.receiveShadow = true;
       g.add(found);
+      // Las ruinas son el modelo de Unity (edificación de época): aquí solo va el cimiento
+      if (rh.glb) {
+        this.structuresGroup.add(g);
+        continue;
+      }
 
       const weatheredWall = createCelToonMaterial({ color: '#d6d3d1' });
       const addBrokenWall = (wx, wz, sx, sy, sz) => {

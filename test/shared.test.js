@@ -21,7 +21,7 @@ import {
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = '815171ccc7f0f70b0497547e1acc4d55cb65dd912c004c4755d61cbd33051aa0'; // Fase 6B: edificaciones de época
+const DEFAULT_MAP_FINGERPRINT = '278a0dff735a6112d1adac7c6fd6d0cf1779bdfbdb3aa98ade19b5f716e765da'; // ruinas y helicópteros de CocoraStrikeUnity
 
 function fingerprint(map) {
   const h = createHash('sha256');

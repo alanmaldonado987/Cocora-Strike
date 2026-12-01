@@ -704,7 +704,11 @@ export function* buildStructuresSteps(ctx) {
     { x: -15, z: 138, w: 10.0, d: 8.6, loot: 'rifle' }
   ];
 
-  for (const rs of ruinedSpecs) {
+  // Cada ruina es el modelo de CocoraStrikeUnity (structures/ruined_house.glb) con su colisión de cajas
+  // (eraStructures.js, colocación fija); aquí se nivela la parcela, se pone el cimiento y el botín.
+  ctx.fixedEraStructures = [];
+  for (let ri = 0; ri < ruinedSpecs.length; ri++) {
+    const rs = ruinedSpecs[ri];
     let maxH = WATER_LEVEL + 1.8;
     let minH = Infinity;
     for (let sz = rs.z - rs.d * 0.5 - 1.5; sz <= rs.z + rs.d * 0.5 + 1.5; sz += 2.0) {
@@ -720,19 +724,13 @@ export function* buildStructuresSteps(ctx) {
     exclusion.register(rs.x, rs.z, Math.hypot(rs.w, rs.d) * 0.65 + 2.5);
 
     colliders.addBox(rs.x - rs.w * 0.5 - 0.3, rs.x + rs.w * 0.5 + 0.3, minGroundY, floorY, rs.z - rs.d * 0.5 - 0.3, rs.z + rs.d * 0.5 + 0.3, true, 'ruin_floor');
-    // Muros derrumbados a media altura (cobertura táctica perfecta de 1.1m a 2.1m con brechas para entrar)
-    colliders.addBox(rs.x - rs.w * 0.5, rs.x - 1.1, floorY, floorY + 1.85, rs.z + rs.d * 0.5 - 0.18, rs.z + rs.d * 0.5 + 0.18, false, 'ruin_wall');
-    colliders.addBox(rs.x + 1.2, rs.x + rs.w * 0.5, floorY, floorY + 1.15, rs.z + rs.d * 0.5 - 0.18, rs.z + rs.d * 0.5 + 0.18, false, 'ruin_wall');
-    colliders.addBox(rs.x - rs.w * 0.5, rs.x + 0.8, floorY, floorY + 1.35, rs.z - rs.d * 0.5 - 0.18, rs.z - rs.d * 0.5 + 0.18, false, 'ruin_wall');
-    colliders.addBox(rs.x - rs.w * 0.5 - 0.18, rs.x - rs.w * 0.5 + 0.18, floorY, floorY + 2.15, rs.z - rs.d * 0.5, rs.z + 1.2, false, 'ruin_wall');
-    colliders.addBox(rs.x + rs.w * 0.5 - 0.18, rs.x + rs.w * 0.5 + 0.18, floorY, floorY + 1.05, rs.z - 1.4, rs.z + rs.d * 0.5, false, 'ruin_wall');
-    // Bloque de escombros interior
-    colliders.addBox(rs.x + 1.4, rs.x + 2.8, floorY, floorY + 0.85, rs.z - 1.8, rs.z - 0.5, true, 'rubble');
+    // Cuartos de vuelta distintos para que no se vean todas iguales
+    ctx.fixedEraStructures.push({ key: 'ruined_house', x: rs.x, y: floorY, z: rs.z, rotY: (ri % 4) * (Math.PI / 2) });
 
     addLootSpawn(rs.x - 1.2, floorY + 0.03, rs.z + 0.5, rs.loot, true);
-    addLootSpawn(rs.x + 2.1, floorY + 0.86, rs.z - 1.15, 'ammo', true);
+    addLootSpawn(rs.x + 1.6, floorY + 0.03, rs.z - 1.15, 'ammo', true);
 
-    ruinedHouses.push({ x: rs.x, z: rs.z, w: rs.w, d: rs.d, floorY, minGroundY });
+    ruinedHouses.push({ x: rs.x, z: rs.z, w: rs.w, d: rs.d, floorY, minGroundY, glb: true });
   }
 
   // Ruinas Andinas Precolombinas niveladas sobre terraza de piedra

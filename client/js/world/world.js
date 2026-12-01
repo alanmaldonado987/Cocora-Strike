@@ -168,9 +168,15 @@ export class VoxelWorld {
    * pinta y responde en vez de quedar congelada ~4 s seguidos.
    * @returns {Promise<any>} mapData
    */
-  async buildFromSeedAsync(seed) {
+  /**
+   * @param {number} seed
+   * @param {(fraction: number) => void} [onProgress] fracción 0..1 de fases terminadas (pantalla de carga)
+   */
+  async buildFromSeedAsync(seed, onProgress = null) {
     const token = (this._buildToken = (this._buildToken || 0) + 1);
-    for (const phase of this.buildPhases(seed)) {
+    const phases = [...this.buildPhases(seed)];
+    let donePhases = 0;
+    for (const phase of phases) {
       // Las fases que son generadores (mapa, estructuras) ceden también entre sus pasos
       const steps = phase.steps();
       while (!steps.next().done) {
@@ -179,6 +185,7 @@ export class VoxelWorld {
       }
       await yieldToMain();
       if (this._buildToken !== token) return null;
+      onProgress?.(++donePhases / phases.length);
     }
     return this.mapData;
   }

@@ -58,6 +58,9 @@ const urlParams = new URLSearchParams(window.location.search);
 const boot = (window.__boot = { marks: {} });
 const bootMark = (name) => { boot.marks[name] = Math.round(performance.now()); };
 bootMark('modulos');
+// Pantalla de carga (client/index.html): avanza con cada fase real del arranque
+const loadingUi = window.__loading || { set() {}, get: () => 100, done() {} };
+loadingUi.set(14, 'Preparando el motor 3D…');
 // ?shaderfrio: cambia el texto de todos los shaders para medir la compilación como en una primera visita
 // (el navegador guarda en disco los programas ya compilados)
 if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
@@ -70,6 +73,7 @@ const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
 bootMark('renderer');
+loadingUi.set(18, 'Cargando modelos, sonidos y texturas…');
 // Resolución interna reducida + reescalado con nitidez (solo WebGLRenderer). ?escala=1 dibuja a resolución nativa.
 const scaleOverride = readScaleOverride();
 const upscaler = renderer.isWebGLRenderer
@@ -92,7 +96,7 @@ const nextSeedPromise = fetch('/api/next-seed')
   .then((r) => (r.ok ? r.json() : null))
   .then((j) => (Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED))
   .catch(() => DEFAULT_MAP_SEED);
-await Promise.all([
+const preloadJobs = [
   nextSeedPromise,
   preloadExternalModelAssets(),
   preloadCocoraModels(),
@@ -102,14 +106,20 @@ await Promise.all([
   preloadWeaponVariantSources(),
   preloadTerrainTextures(),
   physicsReady
-]);
+];
+let preloadDone = 0;
+for (const job of preloadJobs) {
+  Promise.resolve(job).finally(() => loadingUi.set(18 + (++preloadDone / preloadJobs.length) * 37));
+}
+await Promise.all(preloadJobs);
 bootMark('recursos');
+loadingUi.set(56, 'Generando el valle del Cocora…');
 const world = new VoxelWorld(scene);
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
-let currentMap = await world.buildFromSeedAsync(await nextSeedPromise);
+let currentMap = await world.buildFromSeedAsync(await nextSeedPromise, (k) => loadingUi.set(56 + k * 22));
 let nextMapPending = false;
 bootMark('mundo');
 // Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
@@ -138,9 +148,11 @@ if (new URLSearchParams(window.location.search).has('debug')) {
 // estén listos: dibujar con un programa a medio compilar congelaba la página varios segundos. El menú (HTML)
 // responde mientras tanto.
 let gpuReady = false;
+loadingUi.set(80, 'Compilando shaders…');
 gpuWarmUp.warmUpGpu().then(() => {
   gpuReady = true;
   bootMark('shaders');
+  loadingUi.set(88, 'Subiendo el mapa a la tarjeta gráfica…');
   boot.programsAtShaders = renderer.info.programs?.map((p) => p.name || p.type || '?') ?? [];
   gpuWarmUp.queueMapWarmUp();
 });
@@ -820,8 +832,33 @@ let menuAccum = 0;
 let menuDt = 0;
 const isMenuOpen = () => !ui.lobbyScreen.classList.contains('hidden') || !ui.gameoverScreen.classList.contains('hidden');
 
+// La pantalla de carga se quita cuando el mapa ya está en la GPU (o tras un tope, para no dejar a nadie esperando)
+const LOADING_MAX_MS = 30000;
+let loadingActive = Boolean(window.__loading);
+let warmQueueStart = 0;
+gpuWarmUp.setFast(loadingActive);
+function updateLoadingScreen() {
+  if (!gpuReady) return;
+  const left = gpuWarmUp.remaining();
+  warmQueueStart = Math.max(warmQueueStart, left);
+  if (warmQueueStart > 0) loadingUi.set(88 + 11 * (1 - left / warmQueueStart));
+  if (left === 0 || performance.now() > LOADING_MAX_MS) {
+    loadingActive = false;
+    gpuWarmUp.setFast(false);
+    bootMark('cargaLista');
+    loadingUi.done();
+  }
+}
+
 const frameLoop = createFrameLoop((dt, elapsed) => {
   const now = performance.now();
+  if (loadingActive) {
+    // Mientras se ve la pantalla de carga se dibuja a ritmo completo: así el mapa sube antes a la GPU
+    renderFrame(Math.min(dt, 0.1), elapsed);
+    updateLoadingScreen();
+    lastFrameAt = null;
+    return;
+  }
   if (isMenuOpen()) {
     menuAccum += dt;
     menuDt += dt;

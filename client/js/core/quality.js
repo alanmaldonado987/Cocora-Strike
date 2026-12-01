@@ -131,6 +131,10 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
   const WARM_MIN_PER_FRAME = 6;
   const WARM_MAX_PER_FRAME = 48;
   const WARM_TARGET_FRAME_MS = 14;
+  // Con la pantalla de carga encima nadie ve los fotogramas: se sube mucho más por fotograma
+  const WARM_FAST_MAX_PER_FRAME = 600;
+  const WARM_FAST_TARGET_FRAME_MS = 90;
+  let warmFast = false;
   let warmPerFrame = 12;
   let warmQueue = [];
   const warmBatch = [];
@@ -270,8 +274,11 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
   }
 
   function adaptWarmRate(frameMs) {
-    if (frameMs < WARM_TARGET_FRAME_MS * 0.75) warmPerFrame = Math.min(WARM_MAX_PER_FRAME, Math.ceil(warmPerFrame * 1.4));
-    else if (frameMs > WARM_TARGET_FRAME_MS) warmPerFrame = Math.max(WARM_MIN_PER_FRAME, Math.floor(warmPerFrame * 0.7));
+    const target = warmFast ? WARM_FAST_TARGET_FRAME_MS : WARM_TARGET_FRAME_MS;
+    const max = warmFast ? WARM_FAST_MAX_PER_FRAME : WARM_MAX_PER_FRAME;
+    if (frameMs < target * 0.75) warmPerFrame = Math.min(max, Math.ceil(warmPerFrame * 1.6));
+    else if (frameMs > target) warmPerFrame = Math.max(WARM_MIN_PER_FRAME, Math.floor(warmPerFrame * 0.7));
+    if (warmPerFrame > max) warmPerFrame = max;
   }
 
   function endWarmBatch() {
@@ -288,6 +295,12 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     adaptWarmRate,
     endWarmBatch,
     /** true mientras quedan piezas del mapa por subir a la GPU */
-    isPending: () => warmQueue.length > 0
+    isPending: () => warmQueue.length > 0,
+    /** Modo rápido mientras la pantalla de carga tapa la escena (lotes grandes por fotograma) */
+    setFast: (on) => {
+      warmFast = Boolean(on);
+    },
+    /** Piezas del mapa que faltan por subir a la GPU (progreso de la pantalla de carga) */
+    remaining: () => warmQueue.length
   };
 }

@@ -21,8 +21,114 @@
       }
     }
   </script>
+  <!-- Pantalla de carga: estilos en línea para que se vea en el primer pintado, antes que todo lo demás -->
+  <style>
+    #loading-screen {
+      position: fixed; inset: 0; z-index: 10000; overflow: hidden;
+      display: flex; flex-direction: column; justify-content: flex-end;
+      background: #0b1220 url('/assets/ui/splash.jpg') center 35% / cover no-repeat;
+      color: #f8fafc; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      transition: opacity 0.6s ease;
+    }
+    #loading-screen.done { opacity: 0; pointer-events: none; }
+    #loading-screen::before {
+      content: ''; position: absolute; inset: 0;
+      background: linear-gradient(180deg, rgba(2, 6, 23, 0.55) 0%, rgba(2, 6, 23, 0) 26%, rgba(2, 6, 23, 0) 52%, rgba(2, 6, 23, 0.92) 100%);
+    }
+    #loading-screen .ls-title {
+      position: absolute; top: 5vh; left: 0; right: 0; text-align: center;
+    }
+    #loading-screen .ls-flag { display: inline-flex; width: 220px; height: 5px; border-radius: 3px; overflow: hidden; margin-bottom: 14px; }
+    #loading-screen .ls-flag i { display: block; height: 100%; }
+    #loading-screen .ls-kicker {
+      font-size: 13px; font-weight: 800; letter-spacing: 0.32em; color: #facc15; text-transform: uppercase;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+    }
+    #loading-screen h1 {
+      margin: 6px 0 0; font-size: clamp(40px, 7vw, 92px); font-weight: 900; letter-spacing: 0.04em; line-height: 1;
+      text-shadow: 0 4px 0 #0f172a, 0 10px 30px rgba(0, 0, 0, 0.75);
+    }
+    #loading-screen .ls-sub { margin-top: 10px; font-size: 15px; color: #e2e8f0; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
+    #loading-screen .ls-bottom { position: relative; padding: 0 8vw 6vh; }
+    #loading-screen .ls-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    #loading-screen .ls-stage { font-size: 15px; font-weight: 700; color: #f1f5f9; }
+    #loading-screen .ls-pct { font-size: 15px; font-weight: 800; color: #facc15; font-variant-numeric: tabular-nums; }
+    #loading-screen .ls-track { height: 10px; border-radius: 6px; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(250, 204, 21, 0.35); overflow: hidden; }
+    #loading-screen .ls-fill {
+      height: 100%; width: 3%; border-radius: 6px; transition: width 0.35s ease;
+      background: linear-gradient(90deg, #facc15 0%, #facc15 50%, #2563eb 50%, #2563eb 75%, #dc2626 75%);
+      background-size: 100vw 100%;
+    }
+    #loading-screen .ls-tip { margin-top: 12px; font-size: 13px; color: #cbd5e1; min-height: 1.3em; }
+    #loading-screen .ls-tip b { color: #facc15; }
+  </style>
 </head>
 <body>
+  <!-- ==================== PANTALLA DE CARGA ==================== -->
+  <div id="loading-screen" role="progressbar" aria-label="Cargando el juego" aria-valuemin="0" aria-valuemax="100" aria-valuenow="3">
+    <div class="ls-title">
+      <div class="ls-flag"><i style="width:50%;background:#facc15"></i><i style="width:25%;background:#2563eb"></i><i style="width:25%;background:#dc2626"></i></div>
+      <div class="ls-kicker">Quindío · Colombia · Battle Royale</div>
+      <h1>BATALLA EN EL COCORA</h1>
+      <div class="ls-sub">Salta sobre el valle de las palmas de cera. Solo uno queda en pie.</div>
+    </div>
+    <div class="ls-bottom">
+      <div class="ls-row"><span class="ls-stage" id="ls-stage">Cargando el juego…</span><span class="ls-pct" id="ls-pct">3%</span></div>
+      <div class="ls-track"><div class="ls-fill" id="ls-fill"></div></div>
+      <div class="ls-tip" id="ls-tip"></div>
+    </div>
+  </div>
+  <script>
+    // Progreso de carga (lo alimenta js/main.js); solo avanza, nunca retrocede
+    (function () {
+      var el = document.getElementById('loading-screen');
+      var fill = document.getElementById('ls-fill');
+      var pct = document.getElementById('ls-pct');
+      var stage = document.getElementById('ls-stage');
+      var tip = document.getElementById('ls-tip');
+      var tips = [
+        'Las <b>armas pesadas</b> brillan con un haz rojo; los <b>explosivos</b>, con uno naranja.',
+        'Mantén <b>G</b> para cocinar la granada antes de lanzarla.',
+        'El <b>humo</b> tapa la vista de los bots: úsalo para cruzar al descubierto.',
+        'Con <b>W + Espacio</b> saltas vallas, barriles y muros bajos.',
+        'Al caer del avión, apunta hacia abajo para llegar primero al suelo.',
+        'El <b>molotov</b> deja fuego en el suelo: nadie quiere quedarse ahí.',
+        'Cuidado con el río: si te quedas sin aire bajo el agua, te ahogas.',
+        'La tormenta se cierra: mira el mapa y muévete a tiempo.'
+      ];
+      var tipIdx = Math.floor(Math.random() * tips.length);
+      function showTip() { tip.innerHTML = tips[tipIdx++ % tips.length]; }
+      showTip();
+      var tipTimer = setInterval(showTip, 4500);
+      var current = 3;
+      // Mientras se descargan los módulos (aún sin señales de main.js) la barra avanza sola hasta el 12 %
+      var creep = setInterval(function () {
+        if (current >= 12) { clearInterval(creep); return; }
+        window.__loading.set(current + 1);
+      }, 160);
+      window.__loading = {
+        set: function (value, text) {
+          var v = Math.max(current, Math.min(100, Math.round(value)));
+          current = v;
+          fill.style.width = v + '%';
+          pct.textContent = v + '%';
+          el.setAttribute('aria-valuenow', String(v));
+          if (text) stage.textContent = text;
+        },
+        get: function () { return current; },
+        done: function () {
+          if (el.classList.contains('done')) return;
+          this.set(100, '¡Listo!');
+          clearInterval(tipTimer);
+          setTimeout(function () {
+            el.classList.add('done');
+            setTimeout(function () { el.remove(); }, 700);
+          }, 250);
+        }
+      };
+    })();
+  </script>
+
   <!-- Lienzo WebGL 3D -->
   <div id="game-container"></div>
 

@@ -43,6 +43,7 @@ import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
 import { preloadUnityNature } from './world/unityNature.js';
+import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
@@ -93,6 +94,7 @@ await Promise.all([
   preloadExternalModelAssets(),
   preloadCocoraModels(),
   preloadUnityNature(),
+  preloadElementosAssets(),
   preloadSoldierModel(),
   preloadWeaponVariantSources(),
   preloadTerrainTextures(),
@@ -100,7 +102,7 @@ await Promise.all([
 ]);
 bootMark('recursos');
 const world = new VoxelWorld(scene);
-world.applyShadowQuality(quality.shadowMapSize);
+world.applyQualityPreset(quality);
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
 let currentMap = await world.buildFromSeedAsync(await nextSeedPromise);

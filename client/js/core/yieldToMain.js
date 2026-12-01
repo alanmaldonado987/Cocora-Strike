@@ -11,6 +11,7 @@ if (channel) {
     const resolve = waiting.shift();
     if (resolve) resolve();
   };
+  /** @type {any} */ (channel.port1).unref?.();
 }
 
 /** @returns {Promise<void>} */

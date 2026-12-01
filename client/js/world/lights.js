@@ -48,6 +48,23 @@ export const lightMethods = {
     this.shadowTexelSize = (this.shadowHalf * 2) / mapSize;
   },
 
+  /** Ajusta sombras, cobertura de pasto cercano y radio de streaming según el preset de calidad (<300 draw calls en Baja). */
+  applyQualityPreset(preset) {
+    if (!preset) return;
+    this.qualityPreset = preset;
+    this.applyShadowQuality(preset.shadowMapSize);
+    const isLow = preset.id === 'baja';
+    if (this.groundCover?.group) {
+      this.groundCover.group.visible = !isLow;
+    }
+    if (this.structuresGroup) {
+      this.structuresGroup.traverse((o) => {
+        if (o.isMesh && o.userData.keepSeparate) o.castShadow = !isLow && o.castShadow;
+      });
+    }
+    this.foliageStreamTimer = 0;
+  },
+
   resetMapLightAnchors() {
     this.lightAnchors = this.lightAnchors.filter((a) => a.userData.light.persistent);
     for (const slot of this.pointLightSlots) {
@@ -74,8 +91,8 @@ export const lightMethods = {
       this.sunLight.position.copy(_sunSnapped).add(SUN_OFFSET);
     }
 
-    // Pasto y flores: generar/mostrar los bloques cercanos al jugador
-    if (viewerPos && this.groundCover) this.groundCover.update(viewerPos);
+    // Pasto y flores: generar/mostrar los bloques cercanos al jugador (desactivado en calidad baja para ahorrar draw calls)
+    if (viewerPos && this.groundCover && this.qualityPreset?.id !== 'baja') this.groundCover.update(viewerPos);
     // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
     // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja

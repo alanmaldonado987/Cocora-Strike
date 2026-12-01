@@ -549,43 +549,201 @@ export function* buildStructuresSteps(ctx) {
         addLootSpawn(x + bHalfW * 0.45, yBase + 0.03, (bMinZ + bMaxZ) * 0.5, f >= 2 ? 'sniper' : 'rifle', true);
       }
 
-      // Mobiliario interior variado Paisa (camas, mesas, sillas, alacenas, cuadros e iluminación cálida) + Loot
-      if (f === 0) {
-        const tableX = x - 1.25;
-        const tableZ = z - 0.85;
-        const tableTopY = floorY + 0.80;
-        colliders.addBox(tableX - 0.72, tableX + 0.72, floorY, tableTopY, tableZ - 0.46, tableZ + 0.46, true, 'furniture');
-        interiorItems.tables.push({ x: tableX, y: floorY, z: tableZ, rotY: 0, scale: 1.0 });
-        interiorItems.chairs.push({ x: tableX - 0.95, y: floorY, z: tableZ, rotY: Math.PI * 0.5, scale: 1.0 });
-        interiorItems.chairs.push({ x: tableX + 0.95, y: floorY, z: tableZ, rotY: -Math.PI * 0.5, scale: 1.0 });
+      // Mobiliario interior estilo Valle de Cocora / Salento (mesas macizas, sillas rústicas, alacenas con vajilla,
+      // mostradores, bancas, camas con ruana, tapetes tejidos, cuadros, canastos cafeteros y lámparas cálidas)
+      // con validación estricta de paso libre en puertas, pasillos (>= 1.65 m) y escaleras.
+      const inMinX = x - w * 0.5 + 0.34;
+      const inMaxX = x + w * 0.5 - 0.34;
+      const inMinZ = z - d * 0.5 + 0.34;
+      const inMaxZ = z + d * 0.5 - 0.34;
+      /** @type {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>} */
+      const placedFloorBoxes = [];
 
-        // Alacena / mueble de madera contra muro interior libre de escalera
-        const cabX = x - w * 0.5 + 0.52;
-        const cabZ = z + d * 0.22;
-        if (floors === 1 || Math.abs(cabX - x) > 1.5) {
-          colliders.addBox(cabX - 0.35, cabX + 0.35, floorY, floorY + 1.85, cabZ - 0.75, cabZ + 0.75, false, 'furniture');
-          interiorItems.cabinets.push({ x: cabX, y: floorY, z: cabZ, rotY: Math.PI * 0.5, scale: 1.0 });
+      const overlaps2D = (ax0, ax1, az0, az1, bx0, bx1, bz0, bz1, pad = 0) =>
+        ax0 < bx1 + pad && ax1 > bx0 - pad && az0 < bz1 + pad && az1 > bz0 - pad;
+
+      const canPlaceInteriorBox = (bx0, bx1, bz0, bz1, padFurniture = 0.22) => {
+        if (bx0 < inMinX || bx1 > inMaxX || bz0 < inMinZ || bz1 > inMaxZ) return false;
+        // Zona despejada frente a puertas de planta baja y puertas de balcón (1.95 m de fondo x 2.30 m de ancho)
+        if (southHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x - 1.18, x + 1.18, z + d * 0.5 - 2.05, z + d * 0.5 + 0.2)) {
+          return false;
+        }
+        if (northHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x - 1.18, x + 1.18, z - d * 0.5 - 0.2, z - d * 0.5 + 2.05)) {
+          return false;
+        }
+        if (westHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x - w * 0.5 - 0.2, x - w * 0.5 + 2.05, z - 1.18, z + 1.18)) {
+          return false;
+        }
+        if (eastHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x + w * 0.5 - 2.05, x + w * 0.5 + 0.2, z - 1.18, z + 1.18)) {
+          return false;
+        }
+        // Hueco completo de escaleras que salen o llegan a este piso + descansos amplios (2.15 m)
+        for (const st of stairs) {
+          if (st.level !== f && st.level !== f - 1) continue;
+          if (
+            overlaps2D(
+              bx0,
+              bx1,
+              bz0,
+              bz1,
+              st.hole.minX - 0.45,
+              st.hole.maxX + 0.45,
+              st.hole.minZ - 2.05,
+              st.hole.maxZ + 2.05
+            )
+          ) {
+            return false;
+          }
+        }
+        for (const prev of placedFloorBoxes) {
+          if (overlaps2D(bx0, bx1, bz0, bz1, prev.minX, prev.maxX, prev.minZ, prev.maxZ, padFurniture)) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      const registerPiece = (list, px, pz, hx, hz, height, rotY, walkableTop = true, pad = 0.22) => {
+        const bx0 = px - hx;
+        const bx1 = px + hx;
+        const bz0 = pz - hz;
+        const bz1 = pz + hz;
+        if (!canPlaceInteriorBox(bx0, bx1, bz0, bz1, pad)) return false;
+        colliders.addBox(bx0, bx1, yBase, yBase + height, bz0, bz1, walkableTop, 'furniture');
+        placedFloorBoxes.push({ minX: bx0, maxX: bx1, minZ: bz0, maxZ: bz1 });
+        list.push({ x: px, y: yBase, z: pz, rotY, scale: 1.0 });
+        return true;
+      };
+
+      if (kind === 'church') {
+        // Iglesia Nuestra Señora del Carmen: nave central despejada + bancas laterales + altar + coro en piso 2
+        if (f === 0) {
+          interiorItems.rugs.push({ x, y: yBase, z: z - 0.4, rotY: Math.PI * 0.5, scale: 1.25 });
+          for (const rowZ of [z - 1.6, z + 0.6, z + 2.8]) {
+            registerPiece(interiorItems.benches, x - 2.55, rowZ, 0.96, 0.28, 0.54, 0, true, 0.25);
+            registerPiece(interiorItems.benches, x + 2.55, rowZ, 0.96, 0.28, 0.54, 0, true, 0.25);
+          }
+          // Altar mayor sólido en cabecera Norte
+          const altarZ = z - d * 0.5 + 1.55;
+          if (canPlaceInteriorBox(x - 1.15, x + 1.15, altarZ - 0.5, altarZ + 0.5, 0.2)) {
+            colliders.addBox(x - 1.15, x + 1.15, yBase, yBase + 1.08, altarZ - 0.5, altarZ + 0.5, true, 'furniture');
+            placedFloorBoxes.push({ minX: x - 1.15, maxX: x + 1.15, minZ: altarZ - 0.5, maxZ: altarZ + 0.5 });
+          }
+          registerPiece(interiorItems.cabinets, x - w * 0.5 + 0.68, z - 3.6, 0.34, 0.74, 1.9, Math.PI * 0.5, false);
+          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.82, z: z - 1.2, rotY: Math.PI * 0.5, scale: 1.05 });
+          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.82, z: z + 2.0, rotY: Math.PI * 0.5, scale: 1.05 });
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z: z - 1.8, isBright: true });
+          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z: z + 2.2, isBright: false });
+          addLootSpawn(x, yBase + 1.09, altarZ, lootHint || 'sniper', true);
+          addLootSpawn(x - 1.2, yBase + 0.03, z + 1.2, 'medkit', true);
+        } else {
+          interiorItems.rugs.push({ x: x - 1.5, y: yBase, z: z + 0.4, rotY: 0, scale: 1.0 });
+          registerPiece(interiorItems.benches, x - 1.8, z - 1.4, 0.96, 0.28, 0.54, 0, true);
+          registerPiece(interiorItems.benches, x - 1.8, z + 1.6, 0.96, 0.28, 0.54, Math.PI, true);
+          registerPiece(interiorItems.cabinets, x - w * 0.5 + 0.68, z, 0.34, 0.74, 1.9, Math.PI * 0.5, false);
+          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.72, z: z - 2.0, rotY: Math.PI * 0.5, scale: 1.0 });
+          interiorItems.lamps.push({ x: x - 1.2, y: yBase + floorH - 0.22, z, isBright: false });
+          addLootSpawn(x - 1.5, yBase + 0.03, z + 0.2, 'sniper', true);
+          addLootSpawn(x - 2.4, yBase + 0.03, z - 2.4, 'ammo', true);
+        }
+      } else if (kind === 'mirador') {
+        // Kiosco Mirador del Cocora: mesa rústica, sillas, banca panorámica y canasto cafetero
+        interiorItems.rugs.push({ x, y: yBase, z, rotY: 0, scale: 0.95 });
+        const hasMiradorTable = registerPiece(interiorItems.tables, x - 1.35, z - 0.85, 0.74, 0.47, 0.80, 0, true);
+        if (hasMiradorTable) {
+          registerPiece(interiorItems.chairs, x - 2.35, z - 0.85, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.06);
+          registerPiece(interiorItems.chairs, x - 0.35, z - 0.85, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.06);
+        }
+        registerPiece(interiorItems.benches, x + 1.85, z + 1.55, 0.96, 0.28, 0.54, Math.PI, true);
+        registerPiece(interiorItems.baskets, x - 2.6, z + 2.1, 0.36, 0.32, 0.52, 0.4, true);
+        interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
+        addLootSpawn(x - 1.35, yBase + 0.81, z - 0.85, lootHint || 'sniper', true);
+        addLootSpawn(x + 1.2, yBase + 0.03, z - 1.1, 'ammo', true);
+      } else if (f === 0) {
+        // Planta Baja (1, 2 y 3 pisos): Sala-comedor cafetera, alacena con vajilla, mostrador/alcoba según tipología
+        const tableX = x - Math.min(2.15, w * 0.21);
+        const tableZ = z - Math.min(1.15, d * 0.12);
+        const tableTopY = floorY + 0.80;
+        interiorItems.rugs.push({ x: tableX, y: floorY, z: tableZ, rotY: 0, scale: 1.0 });
+
+        const placedTable = registerPiece(interiorItems.tables, tableX, tableZ, 0.74, 0.47, 0.80, 0, true);
+        if (placedTable) {
+          registerPiece(interiorItems.chairs, tableX - 1.02, tableZ, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.05);
+          registerPiece(interiorItems.chairs, tableX + 1.02, tableZ, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.05);
+          registerPiece(interiorItems.chairs, tableX, tableZ - 0.76, 0.24, 0.24, 0.50, 0, true, 0.05);
         }
 
-        // Cuadros paisas en pared interior y lámpara cálida de techo
-        interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: floorY + 1.72, z: z - d * 0.22, rotY: Math.PI * 0.5, scale: 1.0 });
-        interiorItems.lamps.push({ x, y: floorY + floorH - 0.22, z, isBright: buildings.length < 10 });
+        // Alacena cafetera con vajilla y frascos adosada al muro Oeste interior
+        const cabX = x - w * 0.5 + 0.66;
+        const cabZ = z + d * 0.23;
+        registerPiece(interiorItems.cabinets, cabX, cabZ, 0.33, 0.74, 1.90, Math.PI * 0.5, false);
 
-        addLootSpawn(tableX, tableTopY, tableZ, lootHint, true);
-        addLootSpawn(x + 1.1, floorY + 0.03, z + 1.0, null, true);
+        if (floors === 1) {
+          // En casas de 1 piso: rincón de alcoba tradicional en el costado Este (sin escalera) + canasto cafetero
+          const bedX = x + w * 0.5 - 1.12;
+          const bedZ = z - d * 0.5 + 1.52;
+          registerPiece(interiorItems.beds, bedX, bedZ, 0.68, 1.01, 0.62, 0, true);
+          registerPiece(interiorItems.benches, x + w * 0.5 - 0.72, z + d * 0.22, 0.28, 0.96, 0.54, -Math.PI * 0.5, true);
+          registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z - d * 0.5 + 0.88, 0.36, 0.32, 0.52, 0.5, true);
+          interiorItems.paintings.push({ x: x + w * 0.5 - 0.18, y: floorY + 1.74, z: z + 0.2, rotY: -Math.PI * 0.5, scale: 1.0 });
+        } else {
+          // En casonas comerciales, fincas y Gran Hotel de 2-3 pisos: mostrador cafetero con molino + canasto de grano
+          const counterX = x - Math.min(2.35, w * 0.22);
+          const counterZ = z + d * 0.5 - 1.55;
+          if (!registerPiece(interiorItems.counters, counterX, counterZ, 1.04, 0.34, 1.02, Math.PI, true)) {
+            registerPiece(interiorItems.counters, x - w * 0.5 + 0.72, z - d * 0.24, 0.34, 1.04, 1.02, Math.PI * 0.5, true);
+          }
+          registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z + d * 0.5 - 0.92, 0.36, 0.32, 0.52, 0.35, true);
+        }
+
+        // Cuadros del Valle de Cocora en muros interiores y lámpara colgante cálida
+        interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: floorY + 1.74, z: z - d * 0.22, rotY: Math.PI * 0.5, scale: 1.0 });
+        if (!northHasDoor) {
+          interiorItems.paintings.push({ x: x - 1.55, y: floorY + 1.74, z: z - d * 0.5 + 0.18, rotY: 0, scale: 0.95 });
+        }
+        interiorItems.lamps.push({ x, y: floorY + floorH - 0.22, z, isBright: buildings.length < 8 });
+
+        addLootSpawn(placedTable ? tableX : x - 1.1, placedTable ? tableTopY : floorY + 0.03, placedTable ? tableZ : z - 0.8, lootHint, true);
+        addLootSpawn(x + 0.85, floorY + 0.03, z + 0.95, null, true);
+      } else if (floors === 3 && f === 1) {
+        // Segundo piso de edificios de 3 niveles (Gran Hotel / Alcaldía / Puesto Norte): salón social central despejado
+        interiorItems.rugs.push({ x, y: yBase, z: z - 0.2, rotY: Math.PI * 0.5, scale: 1.05 });
+        const salonTable = registerPiece(interiorItems.tables, x, z - 0.55, 0.74, 0.47, 0.80, 0, true);
+        if (salonTable) {
+          registerPiece(interiorItems.chairs, x - 1.0, z - 0.55, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.05);
+          registerPiece(interiorItems.chairs, x + 1.0, z - 0.55, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.05);
+        }
+        registerPiece(interiorItems.benches, x, z + d * 0.5 - 1.15, 0.96, 0.28, 0.54, Math.PI, true);
+        if (!northHasDoor) {
+          interiorItems.paintings.push({ x, y: yBase + 1.72, z: z - d * 0.5 + 0.18, rotY: 0, scale: 1.05 });
+        }
+        interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
+
+        addLootSpawn(x, salonTable ? yBase + 0.81 : yBase + 0.03, z - 0.55, lootHint || 'rifle', true);
+        addLootSpawn(x - 0.9, yBase + 0.03, z + 1.2, 'ammo', true);
       } else {
-        // Dormitorio / sala en segundo o tercer piso con cama, silla y cuadro
-        const bedX = f % 2 === 1 ? x + 0.25 : x - 0.25;
-        const bedZ = z - d * 0.5 + 1.45;
-        colliders.addBox(bedX - 0.68, bedX + 0.68, yBase, yBase + 0.62, bedZ - 1.02, bedZ + 1.02, true, 'furniture');
-        interiorItems.beds.push({ x: bedX, y: yBase, z: bedZ, rotY: 0, scale: 1.0 });
-        interiorItems.chairs.push({ x: bedX - 1.35, y: yBase, z: bedZ + 0.4, rotY: 0.4, scale: 1.0 });
-        interiorItems.paintings.push({ x: bedX + 1.4, y: yBase + 1.68, z: z - d * 0.5 + 0.18, rotY: 0, scale: 1.0 });
+        // Pisos superiores de habitación cafetera (2do piso de casonas/fincas y 3er piso del Hotel):
+        // se ubica automáticamente en el costado libre de escaleras dejando paso limpio al balcón
+        const preferWest = f % 2 === 1 && totalClimbLevels === 1;
+        const bedCandX = preferWest ? x - w * 0.5 + 1.25 : x;
+        const bedZ = z - d * 0.5 + 1.52;
+        if (!registerPiece(interiorItems.beds, bedCandX, bedZ, 0.68, 1.01, 0.62, 0, true)) {
+          registerPiece(interiorItems.beds, x + 0.15, bedZ, 0.68, 1.01, 0.62, 0, true);
+        }
+        interiorItems.rugs.push({ x: preferWest ? bedCandX + 1.05 : x, y: yBase, z: z + 0.25, rotY: 0, scale: 0.92 });
+        registerPiece(interiorItems.cabinets, x - w * 0.5 + 0.66, z + 0.95, 0.33, 0.74, 1.90, Math.PI * 0.5, false);
+        registerPiece(interiorItems.chairs, x - 1.25, z + 1.35, 0.24, 0.24, 0.50, 0.45, true);
+        registerPiece(interiorItems.baskets, x - w * 0.5 + 0.76, z - d * 0.5 + 0.88, 0.36, 0.32, 0.52, 0.2, true);
+
+        if (!northHasDoor) {
+          interiorItems.paintings.push({ x: x + 0.6, y: yBase + 1.68, z: z - d * 0.5 + 0.18, rotY: 0, scale: 1.0 });
+        }
+        interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.68, z: z - 0.6, rotY: Math.PI * 0.5, scale: 0.95 });
         interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
 
         const upperTier = f === 2 ? 'sniper' : lootHint || 'rifle';
-        addLootSpawn(x, yBase + 0.03, z + 1.0, upperTier, true);
-        addLootSpawn(x - 1.2, yBase + 0.03, z + 1.6, f === 2 ? 'medkit' : 'ammo', true);
+        addLootSpawn(x, yBase + 0.03, z + 0.95, upperTier, true);
+        addLootSpawn(x - 0.95, yBase + 0.03, z + 1.55, f === 2 ? 'medkit' : 'ammo', true);
       }
     }
 
@@ -625,7 +783,10 @@ export function* buildStructuresSteps(ctx) {
       hasBalcony,
       hasTower,
       kind,
-      furniture: { tableX: x - 1.2, tableZ: z - 0.8, crateX: x + 1.4, crateZ: z + 1.1 },
+      furniture:
+        kind === 'church' || kind === 'mirador'
+          ? null
+          : { tableX: x - 1.2, tableZ: z - 0.8, crateX: x - w * 0.5 + 0.9, crateZ: z - d * 0.5 + 0.9 },
       walkableSlabs,
       stairs,
       balconies

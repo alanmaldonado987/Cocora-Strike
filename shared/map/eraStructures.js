@@ -33,7 +33,12 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
   lumber_house: { dims: [0.95, 0.63, 0.89], size: 9 },
   camp_shelter: { dims: [0.93, 0.7, 0.95], size: 6 },
   andean_ruins: { dims: [0.96, 0.51, 0.31], size: 12 },
-  barrels: { dims: [0.95, 0.48, 0.77], size: 2.6 }
+  barrels: { dims: [0.95, 0.48, 0.77], size: 2.6 },
+  colonial_villa: { dims: [10.5, 6.081, 9.469], size: 10.5 },
+  stone_cottage: { dims: [8.199, 8.261, 8.6], size: 8.6 },
+  hacienda_courtyard: { dims: [12.0, 4.378, 6.917], size: 12.0 },
+  terracotta_cottages: { dims: [13.5, 4.331, 5.884], size: 13.5 },
+  colonial_park: { dims: [12.838, 2.157, 13.0], size: 13.0 }
 });
 
 /**
@@ -41,16 +46,16 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
  * @type {Array<[string, string[]]>}
  */
 const PLAN = [
-  ['salento', ['church', 'tienda', 'rural_house']],
-  ['caserioEste', ['tienda', 'rural_house']],
-  ['fincaOcaso', ['finca_1f', 'barrels']],
-  ['fincaPalma', ['finca_1f', 'barrels']],
+  ['salento', ['church', 'tienda', 'rural_house', 'colonial_villa', 'colonial_park']],
+  ['caserioEste', ['tienda', 'rural_house', 'terracotta_cottages']],
+  ['fincaOcaso', ['finca_1f', 'hacienda_courtyard', 'barrels']],
+  ['fincaPalma', ['finca_1f', 'colonial_villa', 'barrels']],
   ['lumberCamp', ['lumber_house', 'camp_shelter']],
   ['bodegaRio', ['warehouse', 'barrels']],
   ['puestoNorte', ['outpost']],
   ['puestoSur', ['outpost', 'lab_shack']],
-  ['mountainRuins', ['andean_ruins']],
-  ['mirador', ['camp_shelter']]
+  ['mountainRuins', ['andean_ruins', 'stone_cottage']],
+  ['mirador', ['camp_shelter', 'stone_cottage']]
 ];
 
 /**

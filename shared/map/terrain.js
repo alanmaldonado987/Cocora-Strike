@@ -354,7 +354,11 @@ export function* buildTerrainSteps(seed) {
     tables: [],
     chairs: [],
     cabinets: [],
+    counters: [],
+    benches: [],
+    rugs: [],
     paintings: [],
+    baskets: [],
     lamps: []
   };
   const lootSpawns = [];

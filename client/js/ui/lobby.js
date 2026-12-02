@@ -248,6 +248,8 @@ export function createLobby({ ui, getSelfId }) {
     renderGameOver,
     bindControls,
     refreshHostControls,
+    /** ¿Este jugador es el anfitrión? (solo él puede terminar la partida para todos) */
+    isHost: () => isSelfHost(),
     /** Entra a la sala con el apodo guardado (o uno inventado) sin esperar a que el jugador lo escriba. */
     autoJoin: (savedName) => autoJoin(savedName)
   };

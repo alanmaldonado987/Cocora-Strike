@@ -35,6 +35,11 @@ export const inputMethods = {
 
       if (!this.active) return;
 
+      // Eliminado: teclas del espectador (cambiar de vista y de jugador)
+      if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
+        this.handleSpectatorKey(e.code);
+        return;
+      }
       if (e.code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
 
@@ -95,6 +100,12 @@ export const inputMethods = {
 
       if (!this.pointerLocked) {
         requestRawPointerLock(this.domElement);
+        return;
+      }
+      if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
+        // Espectador: clic izquierdo = siguiente jugador, derecho = anterior
+        if (e.button === 0) this.spectateNext(1);
+        else if (e.button === 2) this.spectateNext(-1);
         return;
       }
 

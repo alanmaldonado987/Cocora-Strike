@@ -26,6 +26,7 @@ import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { inputMethods } from '../core/input.js';
+import { spectatorMethods } from './spectator.js';
 import { mixMethods } from '../core/mixin.js';
 import { predictionMethods } from '../net/prediction.js';
 import { AVATAR_COLORS, createParachuteCanopy, createVoxelAvatar } from './avatar.js';
@@ -317,6 +318,14 @@ export class LocalPlayerController {
       const t = performance.now() * LOBBY_ORBIT_RAD_PER_MS;
       this.camera.position.set(Math.cos(t) * 145 + 35, 58, Math.sin(t) * 145);
       this.camera.lookAt(45, 10, 6);
+      return;
+    }
+
+    // Eliminado o espectando: la cámara sigue a otro jugador o vuela libre (ver ./spectator.js)
+    if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
+      this.fpCanopy.visible = false;
+      this.fpRig.update(dt, { visible: false, state: this.state });
+      this.updateSpectator(dt, mapData);
       return;
     }
 
@@ -615,6 +624,7 @@ mixMethods(
   LocalPlayerController,
   predictionMethods,
   inputMethods,
+  spectatorMethods,
   weaponMethods,
   viewmodelMethods,
   cameraMethods,

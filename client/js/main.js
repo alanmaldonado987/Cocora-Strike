@@ -38,6 +38,7 @@ import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
+import { createSpectatorMenu } from './ui/spectatorMenu.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, loadNickname, saveNickname } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
@@ -282,6 +283,7 @@ const net = new NetworkManager(scene, {
     localPlayer.vy = 0;
     localPlayer.resetPredictionBuffers?.();
     localPlayer.planeViewMode = 'cabin_third';
+    localPlayer.resetSpectator?.();
     localPlayer.cameraMode = 'third';
     localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
@@ -559,6 +561,9 @@ const net = new NetworkManager(scene, {
       localPlayer.cancelClientHeal(false);
       localPlayer.isCrouching = false;
       localPlayer.state = PLAYER_STATE.DEAD;
+      // Al morir se ve desde los ojos de quien te eliminó (si es un jugador o bot vivo)
+      localPlayer.resetSpectator?.();
+      localPlayer.spectate?.(data.killerId);
       ui.sniperScopeOverlay?.classList.add('hidden');
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
     } else if (data.killerId === net.selfId) {
@@ -643,16 +648,19 @@ const net = new NetworkManager(scene, {
     ui.stormVignette.style.opacity = '0';
 
     const iWon = data.winnerId === net.selfId;
-    if (iWon) audio.playVictory();
+    if (iWon && !leftMatch) audio.playVictory();
     // Perfil local: partidas, bajas y victorias (nivel del lobby)
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
     recordMatch({ kills: Number(myRow?.kills) || 0, won: iWon });
     mainMenu.refreshStats();
 
-    lobby.renderGameOver(data, iWon);
+    // Quien ya salió al lobby no ve la pantalla final (sigue en la sala hasta que todos vuelvan)
+    if (!leftMatch) lobby.renderGameOver(data, iWon);
   },
 
   onReturnedToLobby() {
+    leftMatch = false;
+    spectatorMenu.close();
     explosivesFx.reset();
     decals.clear();
     gunFx.clear();
@@ -678,6 +686,42 @@ const net = new NetworkManager(scene, {
   }
 });
 
+// ==================== MENÚ DEL ESPECTADOR (Esc estando eliminado) ====================
+let leftMatch = false; // salió al lobby con la partida en curso: entra en la siguiente
+const spectatorMenu = createSpectatorMenu({
+  isHost: () => lobby.isHost(),
+  onResume: () => requestRawPointerLock(renderer.domElement),
+  onLeave: leaveMatchToLobby,
+  onEndForAll: () => net.resetLobby() // el servidor devuelve a todos a la sala (solo lo acepta del anfitrión)
+});
+const inSpectatorView = () =>
+  localPlayer.active && !localPlayer.alive && localPlayer.state !== PLAYER_STATE.LOBBY && !ui.hudScreen.classList.contains('hidden');
+// Esc suelta el ratón (lo hace el navegador): estando eliminado, eso abre el menú
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && inSpectatorView()) spectatorMenu.open();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !document.pointerLockElement && inSpectatorView() && !spectatorMenu.isOpen()) spectatorMenu.open();
+});
+
+/** Salir de la partida (estando eliminado) al lobby: la partida sigue para los demás. */
+function leaveMatchToLobby() {
+  leftMatch = true;
+  document.exitPointerLock?.();
+  audio.stopAmbience?.();
+  audio.setMusicEnabled(true);
+  explosivesFx.reset();
+  localPlayer.active = false;
+  ui.hudScreen.classList.add('hidden');
+  ui.sniperScopeOverlay?.classList.add('hidden');
+  ui.stormVignette.style.opacity = '0';
+  ui.lobbyScreen.classList.remove('hidden');
+  // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice]) if (b) b.disabled = true;
+  mainMenu.syncPlayState();
+  if (ui.lobbyCountdown) ui.lobbyCountdown.textContent = '⏳ Partida en curso: entrarás en la siguiente cuando termine.';
+}
+
 // Fauna y jugadores comparten el reloj del servidor: se dibujan en el mismo instante y el
 // disparo envía ese instante para la compensación de latencia.
 world.wildlifeClock = net.serverClock;
@@ -688,6 +732,15 @@ localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
+// Espectador: jugadores vivos que se ven en el mapa (no los que siguen dentro del avión)
+localPlayer.getSpectateTargets = () => {
+  const out = [];
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY || !e.avatar?.root?.visible) continue;
+    out.push({ id: e.id, name: e.name, alive: true, position: e.avatar.root.position, yaw: e.yaw, pitch: e.pitch });
+  }
+  return out;
+};
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
 localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();

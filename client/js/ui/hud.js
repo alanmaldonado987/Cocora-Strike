@@ -397,7 +397,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache,
         'actionBannerText',
         ui.actionBanner,
-        '💀 ELIMINADO — Observando el desenlace en el Valle del Cocora...'
+        localPlayer.spectatorLabel?.() || '💀 ELIMINADO — Observando el desenlace en el Valle del Cocora...'
       );
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
     } else if (localPlayer.state === PLAYER_STATE.PLANE) {

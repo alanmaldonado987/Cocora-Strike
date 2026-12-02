@@ -171,6 +171,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     updateWeaponSlotIfChanged(hudCache, `slot_${weaponKey}`, el, unlocked, active);
   }
 
+  /** Partida de práctica: la zona no se cierra (el rótulo lo dice en vez de una cuenta atrás congelada). */
+  let practiceMode = false;
+
   function updateHUD(dt = 0.016) {
     if (!localPlayer.active) return;
     const currentMap = getMap();
@@ -488,11 +491,13 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       const dpsVal = stormState.dps || 1;
       const phaseIdx = stormState.phaseIndex;
       const stMode = stormState.state;
-      if (hudCache.stormState !== stMode || hudCache.stormPhase !== phaseIdx) {
+      if (hudCache.stormState !== stMode || hudCache.stormPhase !== phaseIdx || hudCache.stormPractice !== practiceMode) {
         hudCache.stormState = stMode;
         hudCache.stormPhase = phaseIdx;
-        const label =
-          stMode === STORM_STATE.SHRINKING
+        hudCache.stormPractice = practiceMode;
+        const label = practiceMode
+          ? '🎯 Zona fija (práctica)'
+          : stMode === STORM_STATE.SHRINKING
             ? `⚡ Cerrando F${phaseIdx}`
             : stMode === STORM_STATE.CLOSED
             ? `⚡ Zona Cerrada`
@@ -501,7 +506,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       }
 
       const secs = Math.max(0, stormState.timer || 0);
-      if (hudCache.stormSecs !== secs) {
+      if (practiceMode) setTextIfChanged(hudCache, 'stormTimerText', ui.stormTimerText, '∞');
+      else if (hudCache.stormSecs !== secs) {
         hudCache.stormSecs = secs;
         const mm = String(Math.floor(secs / 60)).padStart(2, '0');
         const ss = String(secs % 60).padStart(2, '0');
@@ -535,6 +541,10 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
   }
 
   return {
+    setPracticeMode(on) {
+      practiceMode = Boolean(on);
+      hudCache.stormSecs = null;
+    },
     update: updateHUD,
     showToast,
     spawnFloatingDamage,

@@ -13,7 +13,7 @@ const escapeHtml = (s) =>
  */
 export function scoreboardRows(players, selfId) {
   return Object.entries(players || {})
-    .filter(([, p]) => p && p.state !== PLAYER_STATE.LOBBY)
+    .filter(([, p]) => p && p.state !== PLAYER_STATE.LOBBY && !p.isDummy)
     .map(([id, p]) => ({
       id,
       name: p.name || 'Jugador',

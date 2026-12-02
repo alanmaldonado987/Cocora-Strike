@@ -40,6 +40,7 @@ import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
+import { createPracticeArsenal } from './ui/practiceArsenal.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
@@ -210,7 +211,12 @@ const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState
 const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, getStormState, getPlaneState });
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
-const lobby = createLobby({ ui, getSelfId: () => net.selfId });
+const lobby = createLobby({
+  ui,
+  getSelfId: () => net.selfId,
+  onKick: (id) => net.kickPlayer(id),
+  onTransferHost: (id) => net.transferHost(id)
+});
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 // Huecos de bala y quemados de explosiones que quedan en paredes y suelo
 const decals = createDecals(scene, () => currentMap, () => localPlayer);
@@ -255,6 +261,23 @@ const net = new NetworkManager(scene, {
     sendLoadout();
   },
 
+  /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
+  onKicked({ by } = {}) {
+    document.exitPointerLock?.();
+    const el = document.createElement('div');
+    el.className = 'spec-menu kicked-overlay';
+    el.setAttribute('role', 'alertdialog');
+    el.innerHTML = `<div class="spec-menu-box">
+        <div class="spec-menu-kicker">Sala</div>
+        <h2>Te expulsaron de la sala</h2>
+        <p class="spec-menu-note"></p>
+        <button type="button" class="spec-btn spec-btn-primary">↻ Volver a entrar</button>
+      </div>`;
+    el.querySelector('.spec-menu-note').textContent = `${by || 'El anfitrión'} te sacó de la sala.`;
+    el.querySelector('button').addEventListener('click', () => location.reload());
+    document.body.appendChild(el);
+  },
+
   onLobbyState(data) {
     lobby.renderLobbyState(data);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
@@ -293,6 +316,11 @@ const net = new NetworkManager(scene, {
 
   onGameStarted(data) {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
+    practiceMatch = Boolean(data.practice);
+    hud.setPracticeMode(practiceMatch);
+    if (data.practice) {
+      hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
+    }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);
@@ -337,6 +365,14 @@ const net = new NetworkManager(scene, {
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
     // Armas que el servidor ya desbloqueó al aparecer (todos empiezan con el machete; p. ej. práctica)
     if (me?.unlockedWeapons) applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+    // Práctica: el servidor manda el inventario completo (si no, las armas llegaban con el cargador vacío)
+    const practiceLoadout = data.practiceLoadouts?.[net.selfId];
+    if (practiceLoadout?.weapons) {
+      for (const [id, w] of Object.entries(practiceLoadout.weapons)) {
+        if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+      }
+      localPlayer.reserveAmmo = practiceLoadout.reserveAmmo ?? localPlayer.reserveAmmo;
+    }
     if (me?.equipped && me.equipped !== 'fists' && localPlayer.weapons[me.equipped]) {
       localPlayer.weapons[me.equipped].mag = me.mag ?? localPlayer.weapons[me.equipped].mag;
       localPlayer.equipped = me.equipped;
@@ -706,6 +742,9 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    practiceMatch = false;
+    hud.setPracticeMode(false);
+    practiceArsenal.close();
     leftMatch = false;
     // "Jugar otra vez" (anfitrión): en cuanto la sala vuelve, se pulsa JUGAR con el mismo modo
     if (playAgainPending) {
@@ -806,8 +845,32 @@ let playAgainPending = false;
 /** Últimos jugadores del servidor (nombre, vivo, bajas) para la tabla de Tab. */
 let lastSnapshotPlayers = {};
 const scoreboard = createScoreboard();
+/** La partida en curso es de práctica (todas las armas; el menú Esc ofrece elegir cualquiera). */
+let practiceMatch = false;
+const practiceArsenal = createPracticeArsenal({
+  getCurrent: () => ({ equipped: localPlayer.equipped, skins: localPlayer.weaponSkins }),
+  onDummiesHere() {
+    net.practiceDummiesHere();
+    practiceArsenal.close();
+    gameMenu.close();
+    requestRawPointerLock(renderer.domElement);
+  },
+  onPick(slot, variant) {
+    const skins = { ...localPlayer.weaponSkins, [slot]: variant };
+    localPlayer.setWeaponSkins(skins);
+    if (slot === 'throwable') net.selectThrowable(variant);
+    else net.sendWeaponSkins(skins);
+    if (localPlayer.equipped !== slot) localPlayer.trySwitchWeapon(slot);
+    // Elegida: de vuelta al juego con el arma en la mano
+    practiceArsenal.close();
+    gameMenu.close();
+    requestRawPointerLock(renderer.domElement);
+  }
+});
 const gameMenu = createGameMenu({
   isAlive: () => localPlayer.alive,
+  isPractice: () => practiceMatch,
+  onArsenal: () => practiceArsenal.open(),
   onResume: () => requestRawPointerLock(renderer.domElement),
   onSettings: (tab) => settingsMenu.open(tab),
   onForfeit: () => {
@@ -840,7 +903,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
-  if (gameMenu.isOpen()) gameMenu.close();
+  if (practiceArsenal.isOpen()) practiceArsenal.close(); // Esc en el arsenal vuelve al menú
+  else if (gameMenu.isOpen()) gameMenu.close();
   else gameMenu.open();
 });
 // Al volver a capturar el ratón (clic en el juego) el menú se cierra
@@ -848,12 +912,23 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement) {
     gameMenu.close();
     settingsMenu.close();
+    practiceArsenal.close();
   }
+});
+// Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyB' || e.repeat || !practiceMatch || !inGameView() || !localPlayer.alive) return;
+  if (settingsMenu.isOpen() || practiceArsenal.isOpen()) return;
+  document.exitPointerLock?.(); // eso abre el menú Esc; el arsenal queda encima
+  practiceArsenal.open();
 });
 
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
   leftMatch = true;
+  practiceMatch = false;
+  hud.setPracticeMode(false);
+  practiceArsenal.close();
   scoreboard.hide();
   gameMenu.close();
   document.exitPointerLock?.();

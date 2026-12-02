@@ -168,13 +168,36 @@ export const lobbyMethods = {
     }
   },
 
+  /**
+   * El anfitrión cede el mando a otro humano de la sala. Devuelve true si cambió.
+   * @param {string} byId quien lo pide (debe ser el anfitrión)
+   * @param {string} targetId nuevo anfitrión
+   */
+  transferHost(byId, targetId) {
+    const target = this.players.get(targetId);
+    if (!this.isHost(byId) || !target || target.isBot || targetId === byId) return false;
+    this.hostId = targetId;
+    this.broadcastLobbyState();
+    return true;
+  },
+
+  /**
+   * ¿Puede el anfitrión expulsar a este jugador? (otro humano que siga conectado). La desconexión del socket la
+   * hace server/index.js; al cerrarse, removePlayer lo quita de la sala o de la partida.
+   */
+  canKick(byId, targetId) {
+    const target = this.players.get(targetId);
+    return this.isHost(byId) && Boolean(target) && !target.isBot && targetId !== byId;
+  },
+
   /** Apariencia de armas elegida por un jugador (ya validada contra el catálogo). */
   setWeaponSkins(socketId, skins) {
     const p = this.players.get(socketId);
     if (!p || p.isBot) return;
     // La elección de la armería se recuerda: en partida, recoger otra variante cambia la apariencia solo hasta
     // la siguiente ronda
-    p.preferredSkins = skins;
+    // (en la práctica se cambian modelos para probarlos: eso no cambia la elección guardada de la armería)
+    if (!(this.practice && this.phase === GAME_PHASE.PLAYING)) p.preferredSkins = skins;
     p.weaponSkins = skins;
     // En la sala los demás ven su personaje con la apariencia elegida
     if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
@@ -225,6 +248,7 @@ export const lobbyMethods = {
 
     // Partida libre (práctica): sin bots, sin daño de tormenta y sin fin mientras quede un humano vivo
     this.practice = Boolean(practice);
+    this.removePracticeDummies?.();
     if (this.practice) {
       botCount = 0;
       autoFillBots = false;
@@ -342,8 +366,8 @@ export const lobbyMethods = {
       p.reserveAmmo = 24;
       p.medkits = 0;
       p.bandages = 1;
-      // En la partida libre (práctica) se empieza con granadas de fragmentación para probarlas sin buscar botín
-      if (this.practice) this.givePracticeThrowables(p);
+      // En la partida libre (práctica) se empieza con todo el arsenal para probarlo sin buscar botín
+      if (this.practice && !p.isBot) this.givePracticeArsenal(p);
       p.healingUntil = 0;
       p.healingItem = null;
       p.reloadingUntil = 0;
@@ -370,13 +394,26 @@ export const lobbyMethods = {
       brokenWindows: this.serializeBrokenWindows(),
       wildlife: this.serializeWildlife(),
       players: this.serializePlayers(),
-      botDifficulty: this.botDifficulty
+      botDifficulty: this.botDifficulty,
+      practice: this.practice,
+      // Práctica: el inventario completo (cargadores llenos) de cada humano; el snapshot solo trae qué armas tiene
+      practiceLoadouts: this.practice ? this.practiceLoadouts() : undefined
     });
+  },
+
+  /** Inventario inicial de cada humano en la práctica (armas con su cargador y su reserva propia). */
+  practiceLoadouts() {
+    const out = {};
+    for (const p of this.players.values()) {
+      if (!p.isBot) out[p.id] = { weapons: p.weapons, reserveAmmo: p.reserveAmmo };
+    }
+    return out;
   },
 
   resetToLobby(removeBots = false) {
     this.phase = GAME_PHASE.LOBBY;
     this.practice = false;
+    this.removePracticeDummies?.();
     this.pickNextSeed();
     this.plane = null;
     this.loot.clear();

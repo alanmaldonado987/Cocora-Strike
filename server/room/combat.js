@@ -342,20 +342,23 @@ export const combatMethods = {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
 
     victim.hp = Math.max(0, victim.hp - amount);
+    // Muñeco de práctica: muestra el impacto y vuelve a vida completa (nunca cae)
+    const dummyHp = victim.hp;
+    if (victim.isDummy) victim.hp = victim.maxHp;
 
     this.io.emit(S2C.PLAYER_DAMAGED, {
       targetId: victim.id,
       targetName: victim.name,
       attackerId: attacker ? attacker.id : null,
       damage: amount,
-      hp: victim.hp,
+      hp: dummyHp,
       maxHp: victim.maxHp,
       isHeadshot,
       source: sourceName,
       hitPoint: hitPoint || { x: victim.x, y: victim.y + 1.1, z: victim.z }
     });
 
-    if (victim.hp <= 0) {
+    if (victim.hp <= 0 && !victim.isDummy) {
       const aliveBefore = this.getAliveCount();
       const wasInPlane = victim.state === PLAYER_STATE.PLANE;
       victim.alive = false;
@@ -401,7 +404,7 @@ export const combatMethods = {
   getAliveCount() {
     let count = 0;
     for (const p of this.players.values()) {
-      if (p.alive && !p.spectating) count++;
+      if (p.alive && !p.spectating && !p.isDummy) count++;
     }
     return count;
   },
@@ -409,7 +412,7 @@ export const combatMethods = {
   checkWinCondition() {
     if (this.phase !== GAME_PHASE.PLAYING) return;
 
-    const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating);
+    const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
     if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) {
       this.phase = GAME_PHASE.ENDED;
@@ -418,7 +421,7 @@ export const combatMethods = {
       if (winner) winner.placement = 1;
 
       const ranking = Array.from(this.players.values())
-        .filter((p) => !p.spectating)
+        .filter((p) => !p.spectating && !p.isDummy)
         .map((p) => ({
           id: p.id,
           name: p.name,

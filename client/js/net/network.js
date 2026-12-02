@@ -55,6 +55,11 @@ export class NetworkManager {
       this.callbacks.onLobbyJoined?.(data);
     });
 
+    s.on(S2C.KICKED, (data) => {
+      this.kicked = true;
+      this.callbacks.onKicked?.(data);
+    });
+
     s.on(S2C.LOBBY_STATE, (data) => {
       this.callbacks.onLobbyState?.(data);
     });
@@ -570,6 +575,21 @@ export class NetworkManager {
 
   clearBots() {
     this.socket.emit(C2S.CLEAR_BOTS);
+  }
+
+  /** Anfitrión: expulsar a otro jugador de la sala. */
+  kickPlayer(targetId) {
+    if (targetId) this.socket.emit(C2S.KICK_PLAYER, { targetId });
+  }
+
+  /** Práctica: poner los muñecos de tiro delante de uno. */
+  practiceDummiesHere() {
+    this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
+  }
+
+  /** Anfitrión: ceder el mando de la sala a otro jugador. */
+  transferHost(targetId) {
+    if (targetId) this.socket.emit(C2S.TRANSFER_HOST, { targetId });
   }
 
   startGame(options = {}) {

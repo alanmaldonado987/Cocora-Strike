@@ -153,7 +153,22 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_INTERACT_DOOR, ({ doorId }) => room.handleInteractDoor(socket.id, doorId));
   on(C2S.PLAYER_BREAK_WINDOW, ({ windowId }) => room.handleBreakWindow(socket.id, windowId));
   on(C2S.RESET_LOBBY, hostOnly(() => room.resetToLobby(false)));
+  // El anfitrión gestiona la sala: pasar el mando o expulsar a alguien
+  on(C2S.TRANSFER_HOST, ({ targetId }) => room.transferHost(socket.id, targetId));
+  on(C2S.KICK_PLAYER, ({ targetId }) => {
+    if (!room.canKick(socket.id, targetId)) return;
+    const target = io.sockets.sockets.get(targetId);
+    const byName = room.players.get(socket.id)?.name || 'El anfitrión';
+    if (target) {
+      target.emit(S2C.KICKED, { by: byName });
+      target.disconnect(true); // al cerrarse, removePlayer lo saca de la sala
+    } else {
+      room.removePlayer(targetId);
+    }
+  });
   on(C2S.PLAYER_FORFEIT, () => room.handleForfeit(socket.id));
+  // Práctica: traer los muñecos de tiro delante del jugador
+  on(C2S.PRACTICE_DUMMIES_HERE, () => room.handlePracticeDummiesHere(socket.id));
 
   socket.on('disconnect', () => {
     room.removePlayer(socket.id);

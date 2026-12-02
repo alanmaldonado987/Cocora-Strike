@@ -1788,3 +1788,45 @@ select:disabled {
 .sb-state-dead { color: #f87171; font-weight: 700; }
 .sb-note { margin: 10px 0 0; text-align: center; font-size: 12px; color: #94a3b8; }
 .sb-note kbd { padding: 1px 6px; border-radius: 4px; background: #334155; color: #fff; font-size: 11px; }
+
+/* ===== Sala: el anfitrión puede ceder el liderazgo o expulsar ===== */
+.player-chip .chip-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.chip-btn {
+  padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; cursor: pointer;
+  background: rgba(30, 41, 59, 0.9); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.chip-btn:hover { border-color: #facc15; color: #facc15; }
+.chip-btn-danger:hover, .chip-btn-danger.confirm { border-color: #f87171; color: #fff; background: rgba(127, 29, 29, 0.9); }
+.kicked-overlay { z-index: 90; }
+
+/* ===== Arsenal del modo práctica ===== */
+.practice-arsenal { z-index: 65; }
+.pa-box {
+  width: min(860px, 94vw); max-height: 86vh; display: flex; flex-direction: column; border-radius: 16px;
+  background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(250, 204, 21, 0.35); color: #e2e8f0;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+.pa-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 16px 20px 0; }
+.pa-head h2 { margin: 2px 0 0; font-size: 22px; }
+.pa-close { background: none; border: 0; color: #94a3b8; font-size: 20px; cursor: pointer; }
+.pa-close:hover { color: #fff; }
+.pa-note { margin: 6px 20px 10px; font-size: 12px; color: #94a3b8; }
+.pa-body { overflow-y: auto; padding: 0 20px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.pa-slot h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: #facc15; }
+.pa-grid { display: flex; flex-direction: column; gap: 4px; }
+.pa-item {
+  text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer;
+  background: rgba(30, 41, 59, 0.85); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.pa-item:hover { border-color: #facc15; color: #fff; }
+.pa-item.active { border-color: rgba(250, 204, 21, 0.6); }
+.pa-item.in-hand { background: rgba(250, 204, 21, 0.18); }
+.pa-item.in-hand::after { content: '  · en la mano'; color: #facc15; font-size: 11px; }
+.spec-btn-arsenal { border-color: rgba(250, 204, 21, 0.55); }
+.spec-btn-arsenal.hidden { display: none; }
+.pa-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 20px 0 0; }
+.pa-dummies {
+  flex: none; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 800; cursor: pointer;
+  background: rgba(250, 204, 21, 0.15); color: #facc15; border: 1px solid rgba(250, 204, 21, 0.55);
+}
+.pa-dummies:hover { background: rgba(250, 204, 21, 0.3); color: #fff; }

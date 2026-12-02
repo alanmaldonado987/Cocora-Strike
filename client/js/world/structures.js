@@ -486,7 +486,7 @@ export const structureMethods = {
       }
 
       // Balcones Coloniales (frontales y esquineros en L) con LOD de detalles florales según calidad gráfica
-      const allowSmallDecor = this.qualityPreset?.id !== 'baja';
+      const allowSmallDecor = !this.qualityPreset?.lowDetail;
       for (const bal of b.balconies || []) {
         const bw = bal.maxX - bal.minX;
         const bd = bal.maxZ - bal.minZ;
@@ -790,7 +790,7 @@ export const structureMethods = {
   // DESPUÉS de fusionar los estáticos: sus geometrías son compartidas entre copias y no deben bakearse.
   addEraStructures(map) {
     this.eraModels = [];
-    const castEraShadows = this.qualityPreset?.id !== 'baja';
+    const castEraShadows = !this.qualityPreset?.lowDetail;
     for (const e of map.eraStructures || []) {
       const model = createCocoraModel(`era_${e.key}`);
       if (!model) continue;

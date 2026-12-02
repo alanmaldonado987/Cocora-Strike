@@ -5,35 +5,95 @@
 import * as THREE from 'three';
 import { readRenderBackend } from './renderBackend.js';
 import { yieldToMain } from './yieldToMain.js';
+import { detectAutoQuality, QUALITY_ORDER } from './autoQuality.js';
 
 /** Tope de pixelRatio: por encima de 1.5 el coste de fill-rate no compensa la nitidez. */
 export const MAX_PIXEL_RATIO = 1.5;
 
 /**
- * Presets de calidad (como los Quality Levels de la beta en Unity). Se eligen con ?calidad=baja|media|alta
- * (queda guardado en el navegador) o se usa el último elegido; por defecto "alta". La resolución dinámica
- * se mueve entre minPixelRatio y maxPixelRatio según el tiempo real de cada fotograma.
+ * Presets de calidad (como los Quality Levels de la beta en Unity). Se eligen con ?calidad=minima|baja|media|alta|auto
+ * (queda guardado en el navegador) o en Ajustes. Por defecto "auto": se detecta la GPU, la RAM y los núcleos
+ * (core/autoQuality.js) y, si en partida el equipo no llega, se recuerda un escalón menos para el próximo arranque.
+ * La resolución dinámica se mueve entre minPixelRatio y maxPixelRatio según el tiempo real de cada fotograma.
+ * lowDetail: sin pasto cercano, sin sombras de props pequeños y menos decoración (antes: id === 'baja').
  */
 // renderScale*: escala de la resolución INTERNA de la escena respecto del canvas (upscaler.js la reescala con
 // nitidez); la resolución dinámica se mueve entre esos dos valores. msaaSamples: antialiasing de esa textura.
 export const QUALITY_PRESETS = Object.freeze({
-  baja: Object.freeze({ id: 'baja', maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2 }),
+  // Mínima: PC muy modesto o sin GPU real. Sin sombras (una pasada de dibujo menos), resolución interna baja y poca
+  // vegetación; el reescalado con nitidez mantiene la imagen limpia.
+  minima: Object.freeze({ id: 'minima', lowDetail: true, maxPixelRatio: 0.85, minPixelRatio: 0.5, shadowMapSize: 0, antialias: false, renderScaleMax: 0.55, renderScaleMin: 0.42, msaaSamples: 0, foliageScale: 0.3, pointLights: 1 }),
+  baja: Object.freeze({ id: 'baja', lowDetail: true, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2 }),
   media: Object.freeze({ id: 'media', maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4 }),
   alta: Object.freeze({ id: 'alta', maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';
+/** Escalón recordado por la calidad automática cuando el equipo no llegó en partida. */
+const AUTO_DOWNGRADE_KEY = 'cocora.calidad.auto';
+let _autoDetected = null;
+
+/**
+ * Elección del jugador: un id de preset o 'auto' (por defecto).
+ * @returns {string}
+ */
+export function readQualityChoice() {
+  const fromUrl = new URLSearchParams(window.location.search).get('calidad');
+  try {
+    if (fromUrl === 'auto') window.localStorage.removeItem(QUALITY_STORAGE_KEY);
+    else if (fromUrl && QUALITY_PRESETS[fromUrl]) window.localStorage.setItem(QUALITY_STORAGE_KEY, fromUrl);
+    const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+    if (saved && QUALITY_PRESETS[saved]) return saved;
+  } catch {
+    // almacenamiento no disponible (modo privado): se usa el de la URL o el automático
+    if (fromUrl && QUALITY_PRESETS[fromUrl]) return fromUrl;
+  }
+  return 'auto';
+}
+
+/**
+ * Preset que corresponde a una elección ('auto' = detectado, o el escalón recordado si en partida no llegó).
+ * @param {string} choice
+ * @returns {string} id de preset
+ */
+export function resolveQualityId(choice) {
+  if (QUALITY_PRESETS[choice]) return choice;
+  _autoDetected ??= detectAutoQuality();
+  let id = _autoDetected;
+  try {
+    const down = window.localStorage.getItem(AUTO_DOWNGRADE_KEY);
+    if (down && QUALITY_PRESETS[down] && QUALITY_ORDER.indexOf(down) < QUALITY_ORDER.indexOf(id)) id = down;
+  } catch {}
+  return id;
+}
 
 /** @returns {(typeof QUALITY_PRESETS)[keyof typeof QUALITY_PRESETS]} */
 export function readQualityPreset() {
-  let id = new URLSearchParams(window.location.search).get('calidad');
+  return QUALITY_PRESETS[resolveQualityId(readQualityChoice())] || QUALITY_PRESETS.media;
+}
+
+/**
+ * En partida el equipo no llega ni con la resolución al mínimo: con calidad automática se recuerda un escalón menos
+ * para el próximo arranque. Con calidad elegida a mano no se toca la elección del jugador.
+ * @param {string} currentId preset activo
+ * @returns {string | null} preset recordado, o null si no aplica
+ */
+export function rememberAutoDowngrade(currentId) {
+  if (readQualityChoice() !== 'auto') return null;
+  const i = QUALITY_ORDER.indexOf(currentId);
+  if (i <= 0) return null;
+  const next = QUALITY_ORDER[i - 1];
   try {
-    if (id && QUALITY_PRESETS[id]) window.localStorage.setItem(QUALITY_STORAGE_KEY, id);
-    else id = window.localStorage.getItem(QUALITY_STORAGE_KEY);
-  } catch {
-    // almacenamiento no disponible (modo privado): se usa el de la URL o el por defecto
-  }
-  return QUALITY_PRESETS[id] || QUALITY_PRESETS.alta;
+    window.localStorage.setItem(AUTO_DOWNGRADE_KEY, next);
+  } catch {}
+  return next;
+}
+
+/** Al elegir calidad a mano (o restablecer) se olvida el escalón automático. */
+export function clearAutoDowngrade() {
+  try {
+    window.localStorage.removeItem(AUTO_DOWNGRADE_KEY);
+  } catch {}
 }
 
 /**
@@ -59,7 +119,8 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  // Sin mapa de sombras en "mínima": se ahorra la pasada de profundidad de toda la escena
+  renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
   // PCF (no PCFSoft): menos muestras por píxel; con la sombra acotada a ~56 m la diferencia casi no se ve
   renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);

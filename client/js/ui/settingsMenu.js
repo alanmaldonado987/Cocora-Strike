@@ -14,10 +14,10 @@ import {
   keyForAction,
   keyLabel
 } from '../core/settings.js';
-import { readQualityPreset } from '../core/quality.js';
+import { readQualityPreset, resolveQualityId, clearAutoDowngrade } from '../core/quality.js';
 
 const QUALITY_KEY = 'cocora.calidad';
-const QUALITY_LABEL = { baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)' };
+const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)' };
 // Teclas que no se pueden asignar (las usa el navegador o el juego para otra cosa)
 const RESERVED = new Set(['Escape', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight']);
 
@@ -131,15 +131,17 @@ export function createSettingsMenu({ onClose } = {}) {
       if (out) out.textContent = fmt[k] ? fmt[k](s[k]) : String(s[k]);
     }
     const active = readQualityPreset().id;
-    let saved = active;
+    let saved = 'auto';
     try {
-      saved = localStorage.getItem(QUALITY_KEY) || active;
+      saved = localStorage.getItem(QUALITY_KEY) || 'auto';
     } catch {}
     qualitySel.value = saved;
     qualityNote.textContent =
-      saved !== active
+      resolveQualityId(saved) !== active
         ? '⚠ La nueva calidad se aplica al recargar la página (fuera de partida se recarga sola al cerrar).'
-        : 'Baja: menos resolución, sombras y vegetación. Úsala si el juego va a tirones.';
+        : saved === 'auto'
+        ? `Automática: este equipo usa «${QUALITY_LABEL[active]}». Si en partida no llega, baja un escalón sola.`
+        : 'Baja / Mínima: menos resolución, sombras y vegetación. Úsalas si el juego va a tirones.';
     renderKeys();
   }
 
@@ -154,8 +156,10 @@ export function createSettingsMenu({ onClose } = {}) {
 
   qualitySel.addEventListener('change', () => {
     try {
-      localStorage.setItem(QUALITY_KEY, qualitySel.value);
+      if (qualitySel.value === 'auto') localStorage.removeItem(QUALITY_KEY);
+      else localStorage.setItem(QUALITY_KEY, qualitySel.value);
     } catch {}
+    clearAutoDowngrade();
     render();
   });
 
@@ -230,7 +234,7 @@ export function createSettingsMenu({ onClose } = {}) {
     capturing = null;
     el.classList.add('hidden');
     // La calidad elegida difiere de la que está funcionando: hace falta recargar para aplicarla
-    onClose?.({ needsReload: qualitySel.value !== readQualityPreset().id });
+    onClose?.({ needsReload: resolveQualityId(qualitySel.value) !== readQualityPreset().id });
   }
 
   return { open, close, isOpen: () => !el.classList.contains('hidden'), isCapturing: () => capturing !== null };

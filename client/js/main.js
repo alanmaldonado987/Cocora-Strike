@@ -19,7 +19,8 @@ import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade } from './core/quality.js';
+import { createPerfGuard } from './core/autoQuality.js';
 import { createResolutionScaler } from './core/resolution.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { createFrameLoop } from './core/loop.js';
@@ -1188,6 +1189,14 @@ const resolutionScaler = new URLSearchParams(window.location.search).has('resfij
       max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
     });
 let lastFrameAt = null;
+// Mínimo real de la resolución dinámica (el máximo puede quedar por debajo del mínimo nominal en pantallas DPR 1)
+const resolutionFloor = upscaler
+  ? Math.min(quality.renderScaleMin, quality.renderScaleMax)
+  : Math.min(quality.minPixelRatio, Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio));
+// Vigilante de FPS: si en partida no llega ni con la resolución al mínimo, se alivia ya (sin sombras ni pasto
+// cercano) y, con calidad automática, el próximo arranque usa un escalón menos
+const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
+let perfDegraded = false;
 
 function renderFrame(dt, elapsed) {
   fpsMeter.tick(performance.now());
@@ -1293,6 +1302,18 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
     if (next !== null) {
       if (upscaler) upscaler.setScale(next);
       else renderer.setPixelRatio(next);
+    }
+  }
+  if (perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {
+    const atMin = !resolutionScaler || resolutionScaler.ratio <= resolutionFloor + 1e-3;
+    if (perfGuard.sample(now - lastFrameAt, now, atMin)) {
+      perfDegraded = true;
+      const next = rememberAutoDowngrade(quality.id);
+      renderer.shadowMap.enabled = false;
+      world.applyQualityPreset({ ...quality, lowDetail: true, shadowMapSize: 0 });
+      hud.showToast(next
+        ? `⚙️ FPS bajos: sombras y pasto cercano apagados. La próxima vez arranca en calidad «${next}».`
+        : '⚙️ FPS bajos: sombras y pasto cercano apagados para esta partida (puedes bajar la calidad en Ajustes).');
     }
   }
   lastFrameAt = now;

@@ -15,7 +15,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'sprint', code: 'ShiftLeft', label: 'Correr' },
   { id: 'crouch', code: 'KeyC', label: 'Agacharse' },
   { id: 'slide', code: 'ControlLeft', label: 'Deslizarse' },
-  { id: 'prone', code: 'KeyZ', label: 'Cuerpo a tierra' },
+  { id: 'prone', code: 'KeyX', label: 'Cuerpo a tierra' },
   { id: 'interact', code: 'KeyE', label: 'Recoger / puertas' },
   { id: 'reload', code: 'KeyR', label: 'Recargar' },
   { id: 'medkit', code: 'KeyH', label: 'Botiquín' },
@@ -24,7 +24,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'parachute', code: 'KeyF', label: 'Paracaídas' },
   { id: 'camera', code: 'KeyV', label: 'Cámara 1ra / 3ra' },
   { id: 'sight', code: 'KeyT', label: 'Cambiar mira' },
-  { id: 'zoom', code: 'KeyX', label: 'Zoom del francotirador' },
+  { id: 'zoom', code: 'KeyZ', label: 'Zoom del francotirador' },
   { id: 'mute', code: 'KeyM', label: 'Silenciar' }
 ]);
 
@@ -42,6 +42,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volWorld: 1,
   volUi: 1,
   showFps: true,
+  // Pantalla completa al jugar con el teclado bloqueado: Ctrl+W y otros atajos del navegador no cierran la partida
+  lockBrowserKeys: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
 
@@ -67,6 +69,7 @@ function sanitize(raw) {
     volWorld: clamp(+s.volWorld, 0, 1, 1),
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
+    lockBrowserKeys: s.lockBrowserKeys !== false,
     keys
   };
 }

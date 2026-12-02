@@ -110,13 +110,13 @@ export class SceneUpscaler {
   }
 
   /**
-   * Cambia el MSAA de la pasada principal (cambio de calidad en vivo). El render target se recrea en el siguiente dibujo.
-   * @param {number} samples
+   * Muestras de antialiasing (MSAA) de la textura de la escena. Es lo que más cuesta en una gráfica integrada (4×
+   * multiplica el ancho de banda): el detalle dinámico lo baja antes que el pasto. Recrea la textura al cambiar.
+   * @param {number} samples 0, 2 o 4
    */
   setSamples(samples) {
-    const n = Math.max(0, Math.round(samples || 0));
-    if (this.target.samples === n) return;
-    this.target.samples = n;
+    if (this.target.samples === samples) return;
+    this.target.samples = samples;
     this.target.dispose();
   }
 

@@ -1,8 +1,8 @@
 // client/js/ui/settingsMenu.js
 // Ventana de Ajustes (desde el lobby con el botón ⚙ o en partida desde el menú Esc). Pestañas:
-//   General  — sensibilidad del ratón, invertir eje Y, campo de visión, contador de FPS;
+//   General  — sensibilidad del ratón, invertir eje Y, campo de visión, contador de FPS, bloquear atajos del navegador;
 //   Audio    — volumen general, música, ambiente, efectos y cada tipo de efecto (armas, explosiones, jugador…);
-//   Gráficos — calidad automática / mínima / baja / media / alta (se aplica al momento, sin recargar);
+//   Gráficos — calidad automática / mínima / baja / media / alta (al momento, sin recargar) y WebGL o WebGPU (al recargar);
 //   Controles — tecla de cada acción (clic en la tecla y pulsar la nueva; Esc cancela).
 // Todo se guarda al momento en el navegador (core/settings.js).
 
@@ -15,6 +15,7 @@ import {
   keyLabel
 } from '../core/settings.js';
 import { readQualityPreset, resolveQualityId, clearAutoDowngrade } from '../core/quality.js';
+import { readRenderBackend, readSavedRenderBackend, saveRenderBackend } from '../core/renderBackend.js';
 
 const QUALITY_KEY = 'cocora.calidad';
 const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)' };
@@ -52,6 +53,9 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <input type="range" min="-15" max="20" step="1" data-k="fov"><output></output></label>
           <label class="set-row"><span>Mostrar contador de FPS</span>
             <input type="checkbox" data-k="showFps"></label>
+          <label class="set-row"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
+            <input type="checkbox" data-k="lockBrowserKeys"></label>
+          <p class="set-note">Con la pantalla completa, Esc abre el menú del juego; para salir de ella mantén pulsado Esc.</p>
         </section>
         <section data-pane="audio" class="hidden">
           <label class="set-row"><span>Volumen general</span>
@@ -79,6 +83,9 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
               ${Object.entries(QUALITY_LABEL).map(([id, l]) => `<option value="${id}">${l}</option>`).join('')}
             </select></label>
           <p class="set-note" data-quality-note></p>
+          <label class="set-row"><span>Usar WebGL (recomendado)</span>
+            <input type="checkbox" data-webgl></label>
+          <p class="set-note" data-webgl-note></p>
         </section>
         <section data-pane="controles" class="hidden">
           <p class="set-note">Haz clic en una tecla y pulsa la nueva (Esc cancela). Los números 1–9 de las armas no cambian.</p>
@@ -95,6 +102,10 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
   const keysBox = el.querySelector('.set-keys');
   const qualitySel = el.querySelector('[data-quality]');
   const qualityNote = el.querySelector('[data-quality-note]');
+  const webglBox = el.querySelector('[data-webgl]');
+  const webglNote = el.querySelector('[data-webgl-note]');
+  // Lo que está funcionando en esta carga de la página (lo guardado cambia al tocar los ajustes)
+  const activeBackend = readRenderBackend();
   let capturing = null; // id de la acción que espera tecla
 
   const fmt = {
@@ -140,6 +151,14 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
       saved === 'auto'
         ? `Automática: este equipo usa «${QUALITY_LABEL[active]}». Si en partida no llega, baja un escalón sola.`
         : 'Baja / Mínima: menos resolución, sombras y vegetación. Úsalas si el juego va a tirones.';
+    const backend = readSavedRenderBackend();
+    webglBox.checked = backend === 'webgl';
+    webglNote.textContent =
+      backend !== activeBackend
+        ? '⚠ El cambio de WebGL se aplica al recargar la página (fuera de partida se recarga sola al cerrar).'
+        : backend === 'webgl'
+          ? 'WebGL es el modo estable y el más rápido hoy. Desactívalo solo para probar WebGPU (experimental).'
+          : 'Usando WebGPU (experimental). Si el juego va peor o se ve raro, vuelve a activar WebGL.';
     renderKeys();
   }
 
@@ -150,6 +169,11 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     updateSettings({ [k]: input.type === 'checkbox' ? input.checked : Number(input.value) });
     const out = input.parentElement.querySelector('output');
     if (out && fmt[k]) out.textContent = fmt[k](getSettings()[k]);
+  });
+
+  webglBox.addEventListener('change', () => {
+    saveRenderBackend(webglBox.checked ? 'webgl' : 'webgpu');
+    render();
   });
 
   qualitySel.addEventListener('change', () => {
@@ -185,6 +209,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
       try {
         localStorage.removeItem(QUALITY_KEY);
       } catch {}
+      saveRenderBackend('webgl');
       capturing = null;
       render();
     }
@@ -233,7 +258,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     if (el.classList.contains('hidden')) return;
     capturing = null;
     el.classList.add('hidden');
-    onClose?.();
+    // La calidad se aplica al momento (onQualityChange); el motor de dibujo (WebGL/WebGPU) necesita recargar
+    onClose?.({ needsReload: readSavedRenderBackend() !== activeBackend });
   }
 
   return { open, close, isOpen: () => !el.classList.contains('hidden'), isCapturing: () => capturing !== null };

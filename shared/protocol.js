@@ -69,11 +69,11 @@ export const S2C = Object.freeze({
 
 /**
  * Redondea a `decimals` decimales para reducir el tamaño del JSON en cable (snapshots a 20 Hz).
- * Equivale exactamente a `Number(value.toFixed(decimals))`.
+ * Equivale a `Number(value.toFixed(decimals))`, con -0 convertido en 0 (el códec binario no distingue el signo del cero).
  * @param {number} value
  * @param {number} decimals
  * @returns {number}
  */
 export function quantize(value, decimals) {
-  return Number(value.toFixed(decimals));
+  return Number(value.toFixed(decimals)) + 0;
 }

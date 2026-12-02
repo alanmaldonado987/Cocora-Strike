@@ -23,6 +23,11 @@ const MATE_SLOTS = [
   { x: -2.15, z: -2.4 },
   { x: 2.15, z: -2.4 }
 ];
+/** Corona amarilla junto al nombre del anfitrión de la sala. */
+const HOST_CROWN = '<span class="lb-tag-host" title="Anfitrión de la sala" aria-label="Anfitrión">' +
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#facc15" stroke="#a16207" stroke-width="1.2" stroke-linejoin="round" ' +
+  'd="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8z"/><circle cx="3" cy="7.5" r="1.6" fill="#facc15"/><circle cx="12" cy="4.5" r="1.6" fill="#facc15"/>' +
+  '<circle cx="21" cy="7.5" r="1.6" fill="#facc15"/></svg></span>';
 const HALF_FOV_TAN = Math.tan(THREE.MathUtils.degToRad(26 / 2));
 const _proj = new THREE.Vector3();
 
@@ -78,7 +83,7 @@ export function createLobbyShowcase({ container, isVisible }) {
 
   let avatar = null;
   let current = { character: null, weapon: 'fists', skins: null };
-  let selfLabel = { name: '', level: 1 };
+  let selfLabel = { name: '', level: 1, host: false };
   /** @type {Map<string, { info: any, avatar: any, group: THREE.Group, tag: HTMLElement, slot: number }>} */
   const mates = new Map();
   const tagLayer = document.createElement('div');
@@ -121,9 +126,9 @@ export function createLobbyShowcase({ container, isVisible }) {
     camera.updateProjectionMatrix();
   }
 
-  function tagHtml(name, level, self) {
+  function tagHtml(name, level, self, host) {
     const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-    return `<span class="lb-tag-lvl">${Number(level) || 1}</span><span class="lb-tag-name">${esc(name || 'Jugador')}</span>${self ? '<span class="lb-tag-you">TÚ</span>' : ''}`;
+    return `<span class="lb-tag-lvl">${Number(level) || 1}</span><span class="lb-tag-name">${esc(name || 'Jugador')}</span>${self ? '<span class="lb-tag-you">TÚ</span>' : ''}${host ? HOST_CROWN : ''}`;
   }
 
   /** Coloca la etiqueta HTML sobre la cabeza (proyección de la cámara). */
@@ -151,7 +156,7 @@ export function createLobbyShowcase({ container, isVisible }) {
     scene.add(group);
     const tag = document.createElement('div');
     tag.className = 'lb-tag';
-    tag.innerHTML = tagHtml(info.name, info.level, false);
+    tag.innerHTML = tagHtml(info.name, info.level, false, info.host);
     tagLayer.appendChild(tag);
     const m = { info, avatar: av, group, tag, slot, phase: Math.random() * 10 };
     for (let i = 0; i < 40; i++) animateMate(m, 0.05);
@@ -261,16 +266,16 @@ export function createLobbyShowcase({ container, isVisible }) {
         avatar.setWeapon(current.weapon);
       }
     },
-    /** Nombre y nivel propios (etiqueta sobre el personaje del centro). */
-    setSelf({ name, level }) {
-      selfLabel = { name: name ?? selfLabel.name, level: level ?? selfLabel.level };
-      selfTag.innerHTML = tagHtml(selfLabel.name, selfLabel.level, true);
+    /** Nombre, nivel y si es el anfitrión (etiqueta sobre el personaje del centro). */
+    setSelf({ name, level, host }) {
+      selfLabel = { name: name ?? selfLabel.name, level: level ?? selfLabel.level, host: host ?? selfLabel.host };
+      selfTag.innerHTML = tagHtml(selfLabel.name, selfLabel.level, true, selfLabel.host);
       selfTag.classList.toggle('hidden', !selfLabel.name);
     },
     /**
      * Compañeros de sala (solo humanos, sin uno mismo). Se reconstruye solo quien cambió de personaje.
      * @param {Array<{ id: string, name: string, level?: number, character?: string, weapon?: string,
-     *   weaponSkins?: Record<string, string>, colorIdx?: number }>} list
+     *   weaponSkins?: Record<string, string>, colorIdx?: number, host?: boolean }>} list
      */
     setMates(list) {
       const shown = (list || []).slice(0, MATE_SLOTS.length);
@@ -298,7 +303,7 @@ export function createLobbyShowcase({ container, isVisible }) {
               m.group.rotation.y = baseYawFor(info.weapon) - Math.sign(MATE_SLOTS[m.slot].x) * 0.35;
             }
             m.info = info;
-            m.tag.innerHTML = tagHtml(info.name, info.level, false);
+            m.tag.innerHTML = tagHtml(info.name, info.level, false, info.host);
           }
           continue;
         }

@@ -22,6 +22,7 @@ import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { createResolutionScaler } from './core/resolution.js';
+import { createDetailScaler, msaaSamplesFor } from './core/detailScaler.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { createFrameLoop } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
@@ -33,6 +34,7 @@ import {
 } from './ui/hudUpdater.js';
 import { queryUiElements } from './ui/elements.js';
 import { createHud } from './ui/hud.js';
+import { createDamageIndicator } from './ui/damageIndicator.js';
 import { createMinimap } from './ui/minimap.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
@@ -43,7 +45,7 @@ import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
 import { createPracticeArsenal } from './ui/practiceArsenal.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
-import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
+import { onSettingsChange, renderKeyHints, keyHint, getSettings } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
@@ -64,6 +66,7 @@ import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
+import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -226,6 +229,8 @@ function hideOpticsUi() {
   hudCache.scopeKey = 'none';
 }
 const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState });
+// Arcos rojos alrededor de la mira que señalan de dónde viene cada golpe recibido
+const damageIndicator = createDamageIndicator();
 const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, getStormState, getPlaneState });
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
@@ -310,11 +315,12 @@ const net = new NetworkManager(scene, {
         level: p.level,
         character: p.character,
         weaponSkins: p.weaponSkins,
-        colorIdx: p.colorIdx
+        colorIdx: p.colorIdx,
+        host: p.id === data.hostId
       }))
     );
     const me = (data.players || []).find((p) => p.id === net.selfId);
-    if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level });
+    if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level, host: me.id === data.hostId });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
       nextMapPending = true;
@@ -363,6 +369,7 @@ const net = new NetworkManager(scene, {
     localPlayer.isSliding = false;
     localPlayer.isVaulting = false;
     localPlayer.isCrouching = false;
+    localPlayer.isProne = false;
     localPlayer.vx = 0;
     localPlayer.vz = 0;
     localPlayer.vy = 0;
@@ -614,6 +621,7 @@ const net = new NetworkManager(scene, {
       } else {
         audio.playDamage();
         hud.flashDamage('rgba(239, 68, 68, 0.65)');
+        if (data.from) damageIndicator.add(data.from, data.damage, data.attackerId, performance.now());
       }
     }
   },
@@ -657,6 +665,7 @@ const net = new NetworkManager(scene, {
       localPlayer.isVaulting = false;
       localPlayer.cancelClientHeal(false);
       localPlayer.isCrouching = false;
+      localPlayer.isProne = false;
       localPlayer.state = PLAYER_STATE.DEAD;
       // Al morir se ve desde los ojos de quien te eliminó (si es un jugador o bot vivo)
       localPlayer.resetSpectator?.();
@@ -793,6 +802,7 @@ const net = new NetworkManager(scene, {
     localPlayer.endSlide();
     localPlayer.isVaulting = false;
     localPlayer.isCrouching = false;
+    localPlayer.isProne = false;
     localPlayer.state = PLAYER_STATE.LOBBY;
     resetHudCache(hudCache);
     hideOpticsUi();
@@ -843,6 +853,19 @@ const settingsMenu = createSettingsMenu({
       return;
     }
     hud.showToast?.(`🖥 Calidad gráfica «${preset.id}» aplicada`);
+  },
+  // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
+  onClose({ needsReload } = {}) {
+    if (!needsReload) return;
+    if (inGameView()) {
+      hud.showToast?.('🖥 Los nuevos ajustes gráficos se aplicarán al volver a cargar el juego.');
+    } else {
+      // En el lobby se recarga ya (sin ?calidad ni ?render en la dirección, que mandarían sobre lo elegido)
+      const url = new URL(location.href);
+      url.searchParams.delete('calidad');
+      url.searchParams.delete('render');
+      location.replace(url.toString());
+    }
   }
 });
 localPlayer.keyCaptureActive = () => settingsMenu.isCapturing();
@@ -913,6 +936,13 @@ const inGameView = () =>
   localPlayer.state !== PLAYER_STATE.LOBBY &&
   !ui.hudScreen.classList.contains('hidden') &&
   ui.gameoverScreen.classList.contains('hidden');
+// Atajos del navegador (Ctrl+W cierra la pestaña…): pantalla completa con teclado bloqueado, atajos cancelados y
+// confirmación antes de cerrar mientras se juega (core/browserShortcuts.js)
+installBrowserShortcutGuard({
+  isInMatch: inGameView,
+  isEnabled: () => getSettings().lockBrowserKeys,
+  canvas: renderer.domElement
+});
 // Tabla de la partida: visible mientras se mantiene pulsado Tab (vivos, bajas de cada jugador)
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Tab') return;
@@ -1193,6 +1223,13 @@ const makeResolutionScaler = (q) => fixedResolution
       max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio)
     });
 let resolutionScaler = makeResolutionScaler(quality);
+// Detalle dinámico: si con la resolución al mínimo aún faltan fotogramas, se acorta el pasto, la vegetación pequeña
+// y las sombras de soldados lejanos (core/detailScaler.js); ?resfija también lo desactiva
+const detailScaler = resolutionScaler ? createDetailScaler() : null;
+const limitsOf = (q) => upscaler
+  ? { min: q.renderScaleMin, max: q.renderScaleMax, now: () => upscaler.scale }
+  : { min: q.minPixelRatio, max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio), now: () => renderer.getPixelRatio() };
+let resolutionLimits = limitsOf(quality);
 let lastFrameAt = null;
 let shadowEvery = Math.max(1, quality.shadowEvery || 1);
 let shadowFrame = 0;
@@ -1231,6 +1268,7 @@ function applyQualityLive(preset) {
   }
   resolutionScaler = makeResolutionScaler(preset);
   resolutionFloor = floorOf(preset);
+  resolutionLimits = limitsOf(preset);
   perfGuard?.reset();
   perfDegraded = false;
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
@@ -1249,6 +1287,7 @@ function renderFrame(dt, elapsed) {
     camera.position.z,
     Math.atan2(audioLookDir.x, audioLookDir.z)
   );
+  damageIndicator.update(localPlayer.x, localPlayer.z, audioLookDir.x, audioLookDir.z, performance.now());
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
@@ -1345,6 +1384,15 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
     if (next !== null) {
       if (upscaler) upscaler.setScale(next);
       else renderer.setPixelRatio(next);
+    }
+    const res = resolutionLimits.now();
+    const detail = detailScaler?.sample(now - lastFrameAt, now, {
+      resolutionAtMin: res <= resolutionLimits.min + 0.001,
+      resolutionAtMax: res >= resolutionLimits.max - 0.001
+    });
+    if (detail != null) {
+      world.setDetailScale(detail);
+      upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples));
     }
   }
   if (perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {

@@ -48,7 +48,8 @@ export const inputMethods = {
       if (code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
 
-      if (code === 'KeyZ') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
+      // X: cuerpo a tierra (pulsar para tirarse / levantarse; corriendo hacia delante = plancha)
+      if (code === 'KeyX') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
       if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') {
         if (code === 'KeyC') {
           this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.CROUCH;
@@ -69,7 +70,7 @@ export const inputMethods = {
 
       if (code === 'KeyR') this.tryReload();
       if (code === 'KeyT' && !e.repeat) this.cycleSight();
-      if (code === 'KeyX' && !e.repeat) this.toggleScopeZoom(); // Z es cuerpo a tierra
+      if (code === 'KeyZ' && !e.repeat) this.toggleScopeZoom(); // X es cuerpo a tierra
       if (code === 'Digit1') this.trySwitchWeapon('pistol');
       if (code === 'Digit2') this.trySwitchWeapon('revolver');
       if (code === 'Digit3') this.trySwitchWeapon('shotgun');

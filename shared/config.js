@@ -44,6 +44,9 @@ export const MOVE_MODE = Object.freeze({
   DIVE: 'dive' // plancha hacia delante desde la carrera (cae cuerpo a tierra)
 });
 
+/** ¿Cuerpo a tierra (quieto o arrastrándose)? */
+export const isProneMoveMode = (m) => m === MOVE_MODE.PRONE_IDLE || m === MOVE_MODE.PRONE_CRAWL;
+
 /**
  * Armas que se emplazan en el suelo (WEAPONS[id].deploy): con el arma en mano, mantener el clic derecho arrodilla al
  * jugador y planta el arma (setupSec, quieto) y solo entonces puede disparar. 'mortar': apunta a un punto del terreno
@@ -123,8 +126,8 @@ export const PLAYER_SLIDE_HEIGHT = 0.95;
 export const PLAYER_EYE_HEIGHT = 1.64;
 export const PLAYER_CROUCH_EYE_HEIGHT = 1.02;
 export const PLAYER_SLIDE_EYE_HEIGHT = 0.85;
-// Cuerpo a tierra (tecla Z): perfil mínimo para cubrirse tras muros bajos y en el pasto
-export const PLAYER_PRONE_HEIGHT = 0.62;
+// Cuerpo a tierra: cápsula baja (pasa bajo obstáculos de 0.6 m) y ojos a ras de la hierba
+export const PLAYER_PRONE_HEIGHT = 0.6;
 export const PLAYER_PRONE_EYE_HEIGHT = 0.42;
 
 export const SURFACE = {
@@ -645,7 +648,8 @@ export const MOVEMENT_CONFIG = {
   walkSpeed: 5.5,
   sprintSpeed: 8.2,
   crouchSpeed: 3.4,
-  proneSpeed: 1.35,           // m/s arrastrándose cuerpo a tierra
+  proneSpeed: 1.15,           // arrastrándose cuerpo a tierra
+  proneTransitionSec: 0.45,   // tirarse al suelo o levantarse: sin avanzar mientras dura
   jumpVelocity: 7.6,
   gravity: 22.0,
 

@@ -500,7 +500,8 @@ export const foliageMethods = {
     }
     const agl = Number.isFinite(ground) ? viewer.y - ground : 0;
 
-    const qScale = this.qualityPreset?.foliageScale ?? 1;
+    // Preset de calidad y detalle dinámico (core/detailScaler.js): la vegetación pequeña se dibuja menos lejos
+    const qScale = (this.qualityPreset?.foliageScale ?? 1) * (this.detailScale ?? 1);
     let visibleTiles = 0;
     for (let i = 0; i < this.foliageTiles.length; i++) {
       const t = this.foliageTiles[i];

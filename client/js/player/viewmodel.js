@@ -900,7 +900,7 @@ export class FirstPersonWeaponRig {
 export const viewmodelMethods = {
   renderViewmodel(renderer) {
     // Nadando el arma va guardada: no se dibuja en primera persona
-    if (this.cameraMode === 'first' && this.state !== PLAYER_STATE.PLANE && !this.isSwimming) {
+    if (this.viewMode === 'first' && this.state !== PLAYER_STATE.PLANE && !this.isSwimming) {
       this.fpRig.render(renderer);
     }
   }

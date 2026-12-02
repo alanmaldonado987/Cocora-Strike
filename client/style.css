@@ -1755,6 +1755,9 @@ select:disabled {
   text-shadow: none;
 }
 .lobby-v2 .lb-tag-you { font-size: 10px; letter-spacing: 0.12em; color: #facc15; }
+/* Corona del anfitrión de la sala */
+.lobby-v2 .lb-tag-host { display: inline-flex; width: 18px; height: 18px; filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.7)); }
+.lobby-v2 .lb-tag-host svg { width: 100%; height: 100%; }
 .lobby-v2 .lb-tag-more {
   position: absolute; right: 8px; bottom: 18%; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800;
   background: rgba(2, 6, 23, 0.72); color: #cbd5e1;

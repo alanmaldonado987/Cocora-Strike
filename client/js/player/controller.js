@@ -47,6 +47,17 @@ export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
 
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
+  /**
+   * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con un arma emplazada (mortero, tatuco,
+   * M2), que siempre se ve desde detrás del hombro del artillero: en primera persona el arma de mano no existe y el
+   * cuerpo arrodillado taparía la cámara.
+   * @returns {'first' | 'third'}
+   */
+  get viewMode() {
+    if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy) return 'third';
+    return this.cameraMode;
+  }
+
   constructor(scene, camera, domElement, audio) {
     this.scene = scene;
     this.camera = camera;
@@ -614,12 +625,12 @@ export class LocalPlayerController {
     if (this.avatar && this.state !== PLAYER_STATE.PLANE) {
       this.ensureAvatarInWorldScene();
       const camCloseFade =
-        this.cameraMode === 'third'
+        this.viewMode === 'third'
           ? Math.max(0, Math.min(1, (this.smoothCamDist - 0.72) / 1.05))
           : 0;
       // Con el mortero emplazado el clic derecho no es mira: el artillero se ve entero
       const adsAlpha = this.aimingZoom && !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') ? Math.min(camCloseFade, 0.85) : camCloseFade;
-      const showLocalBody = this.alive && this.cameraMode === 'third' && !sniperAds && adsAlpha > 0.08;
+      const showLocalBody = this.alive && this.viewMode === 'third' && !sniperAds && adsAlpha > 0.08;
       this.avatar.root.visible = showLocalBody;
       if (this.alive) {
         // Actualizar siempre posición, rotación, IK y fase de animación aunque esté en 1ra persona o mira telescópica
@@ -677,7 +688,7 @@ export class LocalPlayerController {
     this.processWeaponFireAfterCamera(dt, mapData);
 
     this.fpRig.update(dt, {
-      visible: this.alive && this.cameraMode === 'first',
+      visible: this.alive && this.viewMode === 'first',
       state: this.state,
       aimingZoom: this.aimingZoom,
       sprinting,

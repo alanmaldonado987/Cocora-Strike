@@ -25,53 +25,70 @@
   <style>
     #loading-screen {
       position: fixed; inset: 0; z-index: 10000; overflow: hidden;
-      display: flex; flex-direction: column; justify-content: flex-end;
-      background: #0b1220 url('/assets/ui/splash.jpg') center 35% / cover no-repeat;
+      background: #120c14 url('/assets/ui/splash.jpg') center 58% / cover no-repeat;
       color: #f8fafc; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
       transition: opacity 0.6s ease;
     }
     #loading-screen.done { opacity: 0; pointer-events: none; }
+    /* Viñeta: oscurece bordes, arriba (logo) y abajo (barra) sin tapar a los personajes */
     #loading-screen::before {
-      content: ''; position: absolute; inset: 0;
-      background: linear-gradient(180deg, rgba(2, 6, 23, 0.55) 0%, rgba(2, 6, 23, 0) 26%, rgba(2, 6, 23, 0) 52%, rgba(2, 6, 23, 0.92) 100%);
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(ellipse 75% 70% at 50% 55%, rgba(10, 6, 12, 0) 55%, rgba(10, 6, 12, 0.55) 100%),
+        linear-gradient(180deg, rgba(10, 6, 12, 0.7) 0%, rgba(10, 6, 12, 0) 24%, rgba(10, 6, 12, 0) 66%, rgba(10, 6, 12, 0.94) 100%);
     }
-    #loading-screen .ls-title {
-      position: absolute; top: 5vh; left: 0; right: 0; text-align: center;
+    #loading-screen .ls-logo { position: absolute; top: clamp(16px, 4vh, 40px); left: clamp(18px, 3vw, 48px); line-height: 0.88; }
+    #loading-screen .ls-logo-top {
+      font-size: clamp(13px, 1.5vw, 22px); font-weight: 900; letter-spacing: 0.34em; text-transform: uppercase; color: #fde68a;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
     }
-    #loading-screen .ls-flag { display: inline-flex; width: 220px; height: 5px; border-radius: 3px; overflow: hidden; margin-bottom: 14px; }
+    #loading-screen .ls-logo-main {
+      font-size: clamp(46px, 7.4vw, 118px); font-weight: 900; font-style: italic; letter-spacing: 0.02em; text-transform: uppercase;
+      background: linear-gradient(180deg, #ffffff 0%, #fef3c7 55%, #f59e0b 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(0 4px 0 #1c0f0a) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.7));
+    }
+    #loading-screen .ls-logo-tag { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+    #loading-screen .ls-flag { display: inline-flex; width: clamp(70px, 7vw, 110px); height: 6px; transform: skewX(-20deg); overflow: hidden; }
     #loading-screen .ls-flag i { display: block; height: 100%; }
-    #loading-screen .ls-kicker {
-      font-size: 13px; font-weight: 800; letter-spacing: 0.32em; color: #facc15; text-transform: uppercase;
-      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+    #loading-screen .ls-mode {
+      padding: 3px 12px; font-size: clamp(11px, 1vw, 14px); font-weight: 900; letter-spacing: 0.26em; text-transform: uppercase; color: #111827;
+      background: linear-gradient(90deg, #facc15, #f59e0b); transform: skewX(-14deg);
     }
-    #loading-screen h1 {
-      margin: 6px 0 0; font-size: clamp(40px, 7vw, 92px); font-weight: 900; letter-spacing: 0.04em; line-height: 1;
-      text-shadow: 0 4px 0 #0f172a, 0 10px 30px rgba(0, 0, 0, 0.75);
+    #loading-screen .ls-badge {
+      position: absolute; top: clamp(16px, 4vh, 40px); right: 0; padding: 8px 26px 8px 34px;
+      font-size: clamp(11px, 1vw, 15px); font-weight: 700; letter-spacing: 0.08em; color: #e2e8f0;
+      background: linear-gradient(90deg, rgba(10, 6, 12, 0), rgba(10, 6, 12, 0.75) 30%); clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%);
     }
-    #loading-screen .ls-sub { margin-top: 10px; font-size: 15px; color: #e2e8f0; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
-    #loading-screen .ls-bottom { position: relative; padding: 0 8vw 6vh; }
-    #loading-screen .ls-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
-    #loading-screen .ls-stage { font-size: 15px; font-weight: 700; color: #f1f5f9; }
-    #loading-screen .ls-pct { font-size: 15px; font-weight: 800; color: #facc15; font-variant-numeric: tabular-nums; }
-    #loading-screen .ls-track { height: 10px; border-radius: 6px; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(250, 204, 21, 0.35); overflow: hidden; }
+    #loading-screen .ls-badge b { color: #facc15; font-weight: 900; }
+    #loading-screen .ls-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 clamp(18px, 6vw, 110px) clamp(18px, 5vh, 46px); }
+    #loading-screen .ls-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
+    #loading-screen .ls-stage { font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #f1f5f9; }
+    #loading-screen .ls-pct { font-size: 22px; font-weight: 900; font-style: italic; color: #facc15; font-variant-numeric: tabular-nums; }
+    #loading-screen .ls-track {
+      position: relative; height: 6px; background: rgba(255, 255, 255, 0.12); transform: skewX(-24deg); overflow: hidden;
+      box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.25);
+    }
     #loading-screen .ls-fill {
-      height: 100%; width: 3%; border-radius: 6px; transition: width 0.35s ease;
-      background: linear-gradient(90deg, #facc15 0%, #facc15 50%, #2563eb 50%, #2563eb 75%, #dc2626 75%);
-      background-size: 100vw 100%;
+      height: 100%; width: 3%; transition: width 0.35s ease;
+      background: linear-gradient(90deg, #f59e0b, #facc15 70%, #fff7cc);
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.85);
     }
-    #loading-screen .ls-tip { margin-top: 12px; font-size: 13px; color: #cbd5e1; min-height: 1.3em; }
+    #loading-screen .ls-tip { margin-top: 12px; font-size: 13px; color: #cbd5e1; min-height: 1.3em; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); }
     #loading-screen .ls-tip b { color: #facc15; }
   </style>
 </head>
 <body>
   <!-- ==================== PANTALLA DE CARGA ==================== -->
   <div id="loading-screen" role="progressbar" aria-label="Cargando el juego" aria-valuemin="0" aria-valuemax="100" aria-valuenow="3">
-    <div class="ls-title">
-      <div class="ls-flag"><i style="width:50%;background:#facc15"></i><i style="width:25%;background:#2563eb"></i><i style="width:25%;background:#dc2626"></i></div>
-      <div class="ls-kicker">Quindío · Colombia · Battle Royale</div>
-      <h1>BATALLA EN EL COCORA</h1>
-      <div class="ls-sub">Salta sobre el valle de las palmas de cera. Solo uno queda en pie.</div>
+    <div class="ls-logo">
+      <div class="ls-logo-top">Batalla en el</div>
+      <div class="ls-logo-main">Cocora</div>
+      <div class="ls-logo-tag">
+        <span class="ls-flag"><i style="width:50%;background:#facc15"></i><i style="width:25%;background:#2563eb"></i><i style="width:25%;background:#dc2626"></i></span>
+        <span class="ls-mode">Battle Royale</span>
+      </div>
     </div>
+    <div class="ls-badge"><b>Temporada 1</b> · Quindío, Colombia</div>
     <div class="ls-bottom">
       <div class="ls-row"><span class="ls-stage" id="ls-stage">Cargando el juego…</span><span class="ls-pct" id="ls-pct">3%</span></div>
       <div class="ls-track"><div class="ls-fill" id="ls-fill"></div></div>
@@ -302,6 +319,7 @@
           <div><kbd data-keys="interact">E</kbd> Recoger · Puertas</div>
           <div><kbd data-keys="sprint">Shift</kbd> Sprint</div>
           <div><kbd data-keys="crouch">C</kbd> Sigilo Arbusto</div>
+          <div><kbd data-keys="prone">X</kbd> Cuerpo a tierra</div>
           <div><kbd data-keys="sprint+forward+crouch">Shift+W+C</kbd> Derrape</div>
           <div><kbd>Clic Izq</kbd> Disparar</div>
           <div><kbd>Clic Der</kbd> Mira / Zoom</div>

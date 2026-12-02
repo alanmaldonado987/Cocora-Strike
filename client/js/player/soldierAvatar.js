@@ -12,7 +12,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES } from '/shared/mapData.js';
 import { loadCocoraGltf, isSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
-import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES } from './soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld } from './boneIK.js';
@@ -66,9 +66,6 @@ const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
-/** Cuerpo a tierra: altura del vientre sobre el suelo y giro del cuerpo (boca abajo, cabeza hacia delante). */
-const PRONE_PIVOT_Y = 0.2;
-const PRONE_BODY_PITCH = Math.PI / 2 - 0.06;
 /**
  * Poses tácticas de manos respecto al cuello (dentro del alcance real de ~0.46 m del brazo para no estirar la malla):
  * - SKYDIVE_HAND: posición Boxman (codos flexionados ~90° a altura de hombros, antebrazos firmes hacia adelante).
@@ -108,10 +105,16 @@ const SOLDIER_VARIANT_FILES = [
   'characters/soldier_montana.glb',
   // Personajes de CocoraStrikeUnity con el esqueleto del soldado (tools/build_character_variants.mjs)
   'characters/character_paisa.glb',
-  'characters/character_guerrillero.glb'
+  'characters/character_guerrillero.glb',
+  // Personaje hecho con Meshy a partir de una foto (tools/build_meshy_character.mjs)
+  'characters/character_alan.glb',
+  'characters/character_daniel.glb',
+  'characters/character_luis.glb',
+  'characters/character_garra.glb',
+  'characters/character_bollo.glb'
 ];
 /** Personaje del selector de la sala (shared/loadout.js) -> índice en SOLDIER_VARIANT_FILES; 'base' es el soldado base. */
-const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4 });
+const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4, Abelardo: 5, Petro: 6, Uribe: 7, garra: 8, bollo: 9 });
 /** Con 'auto' solo se reparten uniformes del Ejército (como antes de existir el selector). */
 const AUTO_VARIANT_COUNT = 3;
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
@@ -237,7 +240,8 @@ function calibrateHandMount(scene, aimPose, scale) {
   scene.updateMatrixWorld(true);
   // Mango dentro del puño cerrado (cuerpos con dedos): cuchillo y machete
   const fistR = measureFistGrip(hand, bones, 'Right');
-  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL, fistR };
+  const fistL = measureFistGrip(bones.get('LeftHand'), bones, 'Left');
+  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL, fistR, fistL };
 }
 
 /**
@@ -649,6 +653,8 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     deployDropT: -1,
     deployLoaded: true,
     aimBlend: 0,
+    stillTime: 0, // s de pie y quieto (para el giro de mirar alrededor y la respiración)
+    breathT: 0,
     damageFlash: 0,
     lastAlpha: 1,
     hideWeaponInAds: false,
@@ -687,8 +693,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     animStride: 1,
     animTick: Math.floor(Math.random() * 8),
     animDt: 0,
-    proneBlend: 0,
-    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false, prone: false }
+    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
   };
   const reloadSample = createReloadSample();
   const seatRig = { frame: root, body, bones };
@@ -710,7 +715,6 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       st.flyBlend < 0.01 &&
       st.chuteBlend < 0.01 &&
       st.deployBlend < 0.01 &&
-      st.proneBlend < 0.01 &&
       (node === SOLDIER_NODES.loco || node === SOLDIER_NODES.crouch);
     if (!enabled && footSt.w < 0.01) return;
     for (let i = 0; i < 2; i++) bones.get(FOOT_SIDES[i].foot)?.getWorldPosition(footPos[i]);
@@ -759,8 +763,6 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     st.aimBlend += ((st.oneShot ? 0 : st.choice.aim) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
-    // Tumbarse / levantarse en ~0,35 s (suave, sin saltos de pose)
-    st.proneBlend += ((st.choice.prone ? 1 : 0) - st.proneBlend) * Math.min(1, dt * 9);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido
     const deployWeapon = st.choice.deployed && WEAPONS[st.activeWeapon]?.deploy && DEPLOY_PROPS[st.activeWeapon] ? st.activeWeapon : null;
     st.deployBlend = deployWeapon ? Math.min(1, st.deployBlend + dt / DEPLOY_CONFIG.setupSec) : Math.max(0, st.deployBlend - dt * 3);
@@ -891,7 +893,11 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     if (lookWeight > 0.01) {
       const clampedPitch = Math.max(-1.35, Math.min(1.25, st.pitch));
       // Con o sin arma: toda la columna superior y la cabeza acompañan cuando miras hacia arriba o hacia abajo
-      const torsoPitch = -clampedPitch * (0.46 + 0.06 * st.aimBlend) * lookWeight * (1 - st.sitBlend * 0.45);
+      // Respiración en reposo (la pose tranquila es un instante fijo del clip Idle): el pecho sube y baja
+      const breath = st.choice.node === SOLDIER_NODES.loco && st.stillTime > 0.4
+          ? Math.sin(st.breathT * 2.3) * 0.018 * Math.min(1, (st.stillTime - 0.4) / 0.6)
+          : 0;
+      const torsoPitch = -clampedPitch * (0.46 + 0.06 * st.aimBlend) * lookWeight * (1 - st.sitBlend * 0.45) + breath;
       const headPitch = -clampedPitch * (0.48 - 0.08 * st.aimBlend) * lookWeight;
       if (Math.abs(torsoPitch) > 1e-4) {
         rotateBoneWorld(bones.get('Spine02'), _lateral, torsoPitch * 0.24);
@@ -1169,10 +1175,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     st.yawLag = Math.max(-0.14, Math.min(0.14, st.yawLag));
 
     const ramp = st.rampBlend * (1 - airborne);
-    // Cuerpo a tierra: el pivote del vientre baja casi al suelo y el cuerpo gira hacia delante hasta quedar boca abajo
-    const prone = st.proneBlend * (1 - airborne);
-    flight.position.y = FLIGHT_PIVOT_Y - prone * (FLIGHT_PIVOT_Y - PRONE_PIVOT_Y);
-    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50 + prone * PRONE_BODY_PITCH;
+    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50;
     flight.rotation.z = aero.bankRoll * airborne;
     // En paracaídas yaw=0 estricto; en caída libre acotado a ±8° para evitar acople Euler YXZ -> roll
     flight.rotation.y = st.state === PLAYER_STATE.SKYDIVING ? st.yawLag * aero.skydiveWeight : 0;
@@ -1184,8 +1187,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     }
 
     // En tierra: las piernas se orientan hacia el vector de avance (diagonales/lateral/atrás) y acompañan giros en sitio
-    const isSlidingOrDead = st.choice.clip === SOLDIER_CLIPS.slide || st.choice.clip === SOLDIER_CLIPS.dead;
-    if (airborne < 0.05 && st.sitBlend < 0.05 && !isSlidingOrDead && st.rampBlend < 0.05 && st.proneBlend < 0.05) {
+    // Deslizando, muerto o cuerpo a tierra: las piernas siguen al cuerpo (sin girarlas hacia el avance)
+    const isSlidingOrDead =
+      st.choice.clip === SOLDIER_CLIPS.slide || st.choice.clip === SOLDIER_CLIPS.dead || st.choice.node === SOLDIER_NODES.prone;
+    if (airborne < 0.05 && st.sitBlend < 0.05 && !isSlidingOrDead && st.rampBlend < 0.05) {
       const hSpeed = Math.hypot(st.velFwd, st.velSide);
       let targetLowerYaw = 0;
       if (hSpeed > 0.45) {
@@ -1254,6 +1259,14 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
         weapons[k] = deps.createWeapon ? deps.createWeapon(k, skins[k]) : deps.createWeapons(skins)[k];
         weapons[k].visible = k === st.activeWeapon;
         weaponMount.add(weapons[k]);
+        // Soldado lejano sin sombra: el arma nueva tampoco la proyecta (recuerda la suya para cuando se acerque)
+        if (st.castShadows === false) {
+          weapons[k].traverse((o) => {
+            if (!o.isMesh) return;
+            o.userData.castShadowBase = o.castShadow;
+            o.castShadow = false;
+          });
+        }
       }
       currentSkins = { ...skins };
     },
@@ -1264,6 +1277,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       st.damageFlash = 0.14;
     },
     triggerFireEffect() {
+      st.stillTime = 0; // disparar interrumpe el reposo (no mira alrededor justo después)
       // Mortero o tatuco emplazado: suelta la granada en la boca del tubo
       if (st.deployBlend > 0.5 && WEAPONS[st.activeWeapon]?.deploy === 'mortar') {
         st.deployDropT = 0;
@@ -1320,6 +1334,21 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     setAnimationStride(stride) {
       st.animStride = Math.max(1, stride | 0);
     },
+    /** Sombra del soldado (lejos se apaga: ver avatarCastsShadow en animLod.js). Solo recorre al cambiar. */
+    setCastShadows(on) {
+      on = Boolean(on);
+      if (st.castShadows === on) return;
+      st.castShadows = on;
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.userData.castShadowBase === undefined) o.userData.castShadowBase = o.castShadow;
+        o.castShadow = on && o.userData.castShadowBase;
+      });
+    },
+    /** Si el soldado proyecta sombra ahora mismo. */
+    get castsShadows() {
+      return st.castShadows !== false;
+    },
     /** Estado de los pies en el terreno (depuración): peso, descenso de cadera y desfase de cada pie. */
     footIK: footSt,
     /** Grafo de animación (depuración y pruebas): nodo actual, estados y máquina de Animouse. */
@@ -1358,8 +1387,28 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE) st.lookYawOffset = 0;
 
+      // Reposo: cuenta el tiempo de pie y quieto (sin disparar, recargar ni girar); tras IDLE_LOOK_AFTER_S mira
+      // alrededor una vez y vuelve a esperar
+      const standingStill =
+        state === PLAYER_STATE.GROUND &&
+        !isSliding &&
+        !isCrouching &&
+        !healing &&
+        reloadProgress < 0 &&
+        (moveMode === MOVE_MODE.IDLE || moveMode === MOVE_MODE.STAND) &&
+        (horizSpeed ?? 0) < 0.15 &&
+        Math.abs(st.yawRate) < 0.6;
+      st.stillTime = standingStill ? st.stillTime + dt : 0;
+      if (st.stillTime >= IDLE_LOOK_AFTER_S + IDLE_LOOK_DURATION_S) st.stillTime = 0;
+      st.breathT += dt;
       // Apuntado solo con armas de fuego: con el machete o un explosivo en mano los brazos son del clip
-      pickSoldierClip(st.choice, state, moveMode, { isSliding, isCrouching, horizSpeed, armed: Boolean(equipped) && equipped !== 'fists' && equipped !== 'throwable' });
+      pickSoldierClip(st.choice, state, moveMode, {
+        isSliding,
+        isCrouching,
+        horizSpeed,
+        armed: Boolean(equipped) && equipped !== 'fists' && equipped !== 'throwable',
+        idleLook: st.stillTime >= IDLE_LOOK_AFTER_S
+      });
       graph.apply(st.choice, st.walkDir);
 
       st.animDt += dt;
@@ -1498,12 +1547,105 @@ export function createCrewSoldier(role = 'gunner') {
 // De la malla con piel se conservan solo los triángulos que mueven los huesos de brazo, antebrazo y mano (el resto
 // del cuerpo no se dibuja) y las manos se colocan sobre el arma con IK cada fotograma.
 // ---------------------------------------------------------------------------------------------------------------
+const _fpFistRel = new THREE.Quaternion();
+const _fpHandQ = new THREE.Quaternion();
+const _fpHandScale = new THREE.Vector3();
+const _fpHandOff = new THREE.Vector3();
 const FP_ARM_BONES = new Set(
   ['LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'].concat(
     ...['Left', 'Right'].map((side) => Object.values(FINGER_BONE_SUFFIXES).map((suffix) => `${side}${suffix}`))
   )
 );
 const _armsGeoCache = new Map();
+
+/**
+ * Mangas de primera persona: cada vértice de brazo y antebrazo se acerca al eje de su hueso (FP_SLEEVE_SLIM) en
+ * proporción al peso de esos huesos; el guante y los dedos no cambian (los agarres y la palma medida siguen igual).
+ * Los brazos de primera persona son algo más grandes que los reales (FP_ARMS_SCALE) para alcanzar el arma: sin esto
+ * las mangas del cuerpo de tercera persona tapaban media pantalla.
+ */
+const FP_SLEEVE_SLIM = 0.58;
+const SLEEVE_SEGMENTS = Object.freeze({
+  LeftArm: 'LeftForeArm',
+  LeftForeArm: 'LeftHand',
+  RightArm: 'RightForeArm',
+  RightForeArm: 'RightHand'
+});
+function slimSleevePositions(mesh, posAttr, si, sw, boneNames, isArm) {
+  const pos = posAttr.clone();
+  const skel = mesh.skeleton;
+  const bindInv = mesh.bindMatrixInverse;
+  // Origen de cada hueso en el espacio de la geometría (pose de enlace)
+  const origin = (name) => {
+    const i = boneNames.indexOf(name);
+    if (i < 0) return null;
+    return new THREE.Vector3().setFromMatrixPosition(skel.boneInverses[i].clone().invert()).applyMatrix4(bindInv);
+  };
+  const segs = new Map();
+  for (const [from, to] of Object.entries(SLEEVE_SEGMENTS)) {
+    const a = origin(from);
+    const b = origin(to);
+    if (a && b && a.distanceToSquared(b) > 1e-8) segs.set(boneNames.indexOf(from), [a, b]);
+  }
+  // Mano -> segmento de su antebrazo (para el puño de la manga)
+  const handForearm = new Map();
+  for (const side of ['Left', 'Right']) {
+    const s = segs.get(boneNames.indexOf(`${side}ForeArm`));
+    if (s) handForearm.set(boneNames.indexOf(`${side}Hand`), s);
+  }
+  const p = new THREE.Vector3();
+  const axis = new THREE.Vector3();
+  const seg = new THREE.Line3();
+  for (let v = 0; v < pos.count; v++) {
+    if (!isArm[v]) continue;
+    // Peso de los huesos de manga y el segmento del de más peso
+    let wSleeve = 0;
+    let best = -1;
+    let bestW = 0;
+    for (let c = 0; c < 4; c++) {
+      const w = sw.getComponent(v, c);
+      const bi = si.getComponent(v, c);
+      if (!segs.has(bi)) continue;
+      wSleeve += w;
+      if (w > bestW) {
+        bestW = w;
+        best = bi;
+      }
+    }
+    p.fromBufferAttribute(pos, v);
+    if (best < 0 || wSleeve < 0.5) {
+      // Puño de la manga pesado a la mano: detrás de la muñeca (sobre el eje del antebrazo) también se adelgaza
+      const fore = handForearm.get(dominantBone(si, sw, v));
+      if (!fore) continue;
+      seg.set(fore[0], fore[1]);
+      if (seg.closestPointToPointParameter(p, false) > 0.98) continue;
+      seg.closestPointToPoint(p, true, axis);
+      p.sub(axis).multiplyScalar(FP_SLEEVE_SLIM).add(axis);
+      pos.setXYZ(v, p.x, p.y, p.z);
+      continue;
+    }
+    const [a, b] = segs.get(best);
+    seg.set(a, b);
+    seg.closestPointToPoint(p, true, axis);
+    const k = 1 - (1 - FP_SLEEVE_SLIM) * Math.min(1, wSleeve);
+    p.sub(axis).multiplyScalar(k).add(axis);
+    pos.setXYZ(v, p.x, p.y, p.z);
+  }
+  return pos;
+}
+
+function dominantBone(si, sw, v) {
+  let best = -1;
+  let bestW = -1;
+  for (let c = 0; c < 4; c++) {
+    const w = sw.getComponent(v, c);
+    if (w > bestW) {
+      bestW = w;
+      best = si.getComponent(v, c);
+    }
+  }
+  return best;
+}
 
 function armsOnlyGeometry(mesh) {
   const key = mesh.geometry.uuid;
@@ -1536,6 +1678,8 @@ function armsOnlyGeometry(mesh) {
   }
   const armsGeo = new THREE.BufferGeometry();
   for (const [name, attr] of Object.entries(g.attributes)) armsGeo.setAttribute(name, attr);
+  // Mangas adelgazadas (copia propia de las posiciones: el cuerpo de tercera persona no cambia)
+  armsGeo.setAttribute('position', slimSleevePositions(mesh, g.attributes.position, si, sw, boneNames, isArm));
   armsGeo.setIndex(out);
   armsGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
   _armsGeoCache.set(key, armsGeo);
@@ -1546,7 +1690,7 @@ function armsOnlyGeometry(mesh) {
  * Brazos del soldado para la escena de primera persona. Devuelve null si el modelo no cargó.
  * El grupo `root` se cuelga de la cámara del viewmodel: el cuello queda justo detrás y debajo de la cámara.
  */
-const FP_ARMS_SCALE = 1.3;
+const FP_ARMS_SCALE = 1.12;
 const FP_NECK_Y = -0.26;
 const FP_NECK_Z = -0.06;
 
@@ -1605,12 +1749,6 @@ export function createFirstPersonArms(opts = {}) {
       if (f1) { along.applyQuaternion(f1.quaternion); palm.applyQuaternion(f1.quaternion); }
       return { along, palm };
     },
-    /** Orienta una mano (hueso) a una rotación del mundo. */
-    setHandWorldQuat(hand, q) {
-      if (!hand?.parent) return;
-      hand.parent.getWorldQuaternion(_qa).invert();
-      hand.quaternion.copy(_qa.multiply(q));
-    },
     /**
      * Cierra los dedos (agarres de handGrip.js) sobre el arma.
      * @param {keyof GRIP_POSES} right
@@ -1628,13 +1766,62 @@ export function createFirstPersonArms(opts = {}) {
      * @param {THREE.Quaternion} weaponWorldQuat
      * @param {boolean} [leftToo]
      */
-    alignHands(weaponWorldQuat, leftToo = true) {
-      for (const [hand, rel] of [[bones.get('RightHand'), tpl.rightHandRel], [leftToo ? bones.get('LeftHand') : null, tpl.leftHandRel]]) {
+    alignHands(weaponWorldQuat, leftToo = true, melee = false) {
+      const rightRel = melee && tpl.fistR ? _fpFistRel.copy(tpl.fistR.quat).invert() : tpl.rightHandRel;
+      for (const [hand, rel] of [[bones.get('RightHand'), rightRel], [leftToo ? bones.get('LeftHand') : null, tpl.leftHandRel]]) {
         if (!hand || !rel || !hand.parent) continue;
         hand.parent.getWorldQuaternion(_qa).invert();
         _qb.copy(weaponWorldQuat).multiply(rel);
         hand.quaternion.copy(_qa.multiply(_qb));
       }
+    },
+    /**
+     * Dónde va la muñeca derecha para que el arma quede en el puño como en tercera persona: la empuñadura de pistola
+     * (userData.gripPos) o el mango del arma blanca dentro del hueco del puño (measureFistGrip). null si el cuerpo no
+     * tiene dedos (se usa el agarre de antes).
+     * @param {THREE.Object3D} weapon malla del arma de primera persona
+     * @param {boolean} melee cuchillo o machete
+     * @param {THREE.Vector3} out
+     */
+    rightWristTarget(weapon, melee, out) {
+      const fist = tpl.fistR;
+      const hand = bones.get('RightHand');
+      if (!fist || !hand) return null;
+      weapon.getWorldQuaternion(_fpHandQ).multiply(melee ? _fpFistRel.copy(fist.quat).invert() : tpl.rightHandRel);
+      const gp = melee ? null : weapon.userData.gripPos;
+      out.set(gp?.x || 0, gp?.y || 0, gp?.z || 0);
+      weapon.localToWorld(out);
+      hand.getWorldScale(_fpHandScale);
+      return out.sub(_fpHandOff.copy(fist.pos).multiplyScalar(_fpHandScale.x).applyQuaternion(_fpHandQ));
+    },
+    /** Si el cuerpo tiene dedos (puño medido en las dos manos). */
+    hasFists: Boolean(tpl.fistR && tpl.fistL),
+    /**
+     * Pose de una mano cerrada sobre una pieza del arma: el hueco del puño en `centerLocal` (espacio del arma) y el
+     * puño orientado como `frameInWeapon` (+Z hacia el pulgar, +Y hacia las puntas de los dedos, en ejes del arma).
+     * Devuelve dónde va la muñeca (outPos) y su orientación en el mundo (outQuat); null sin dedos.
+     * @param {'Right' | 'Left'} side
+     * @param {THREE.Object3D} weapon
+     * @param {THREE.Quaternion} frameInWeapon
+     * @param {THREE.Vector3} centerLocal
+     * @param {THREE.Vector3} outPos
+     * @param {THREE.Quaternion} outQuat
+     */
+    handOnWeapon(side, weapon, frameInWeapon, centerLocal, outPos, outQuat) {
+      const fist = side === 'Right' ? tpl.fistR : tpl.fistL;
+      const hand = bones.get(`${side}Hand`);
+      if (!fist || !hand) return null;
+      weapon.getWorldQuaternion(outQuat).multiply(frameInWeapon).multiply(_fpFistRel.copy(fist.quat).invert());
+      weapon.localToWorld(outPos.copy(centerLocal));
+      hand.getWorldScale(_fpHandScale);
+      return outPos.sub(_fpHandOff.copy(fist.pos).multiplyScalar(_fpHandScale.x).applyQuaternion(outQuat));
+    },
+    /** Orienta la mano en el mundo (después del IK del brazo). Acepta el lado ('Left' / 'Right') o el hueso. */
+    setHandWorldQuat(side, worldQuat) {
+      const hand = typeof side === 'string' ? bones.get(`${side}Hand`) : side;
+      if (!hand?.parent) return;
+      hand.parent.getWorldQuaternion(_qa).invert();
+      hand.quaternion.copy(_qa.multiply(worldQuat));
     },
     setTint(hex) {
       const tint = new THREE.Color(0xffffff).lerp(new THREE.Color(hex), 0.22);

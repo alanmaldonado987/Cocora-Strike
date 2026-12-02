@@ -379,7 +379,7 @@ export const explosivesMethods = {
       if (d > r) continue;
       if (!hasLineOfSight(this.map, center, chest, 0.15)) continue;
       const dmg = Math.max(1, Math.round(cfg.damage * (1 - 0.8 * (d / r))));
-      this.damagePlayer(t, dmg, owner && owner.id !== t.id ? owner : null, 'explosion', false, chest);
+      this.damagePlayer(t, dmg, owner && owner.id !== t.id ? owner : null, 'explosion', false, chest, center);
     }
     for (const a of this.wildlife.values()) {
       if (!a.alive) continue;

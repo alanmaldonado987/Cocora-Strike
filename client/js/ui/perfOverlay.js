@@ -55,7 +55,8 @@ export function createPerfOverlay({ renderer, world }) {
         `${fps.toFixed(0)} fps · peor ${worst.toFixed(1)} ms\n` +
         `draw calls ${calls} (máx ${maxCalls}) · ${(triangles / 1000).toFixed(0)}k tri\n` +
         `geo ${mem.geometries} · tex ${mem.textures} · shaders ${renderer.info.programs?.length ?? mem.programs ?? '?'} · ${renderer.userData?.backend ?? ''}\n` +
-        `pixelRatio ${renderer.getPixelRatio().toFixed(2)} · escala interna ${renderer.userData?.renderScale?.toFixed(2) ?? '1.00'} · vegetación ${tiles}`;
+        `pixelRatio ${renderer.getPixelRatio().toFixed(2)} · escala interna ${renderer.userData?.renderScale?.toFixed(2) ?? '1.00'} · vegetación ${tiles}` +
+        ` · detalle ${(world.detailScale ?? 1).toFixed(2)}`;
       windowStart = now;
       frames = 0;
       worst = 0;

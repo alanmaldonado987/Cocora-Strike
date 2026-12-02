@@ -342,7 +342,7 @@ export const weaponMethods = {
     const camX = this.x + (this.renderOffsetX || 0);
     const camY = this.y + (this.renderOffsetY || 0);
     const camZ = this.z + (this.renderOffsetZ || 0);
-    const eyeH = this.isProne
+    const eyeH = this.isProne || this.isDiving
       ? PLAYER_PRONE_EYE_HEIGHT
       : this.isSliding
       ? PLAYER_SLIDE_EYE_HEIGHT
@@ -353,7 +353,7 @@ export const weaponMethods = {
     _fireAimDir.copy(_fireCamDir);
 
     const sniperAds = this.isSniperScoped();
-    if (this.cameraMode === 'third' && !sniperAds) {
+    if (this.viewMode === 'third' && !sniperAds) {
       _fireCamOrigin.set(
         this.camera.position.x,
         this.camera.position.y,
@@ -403,7 +403,7 @@ export const weaponMethods = {
     this.avatar?.triggerFireEffect();
     this.fpRig.triggerFire(this.equipped);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
-      if (this.cameraMode === 'first') {
+      if (this.viewMode === 'first') {
         // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
         _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
         this.camera.getWorldPosition(_fxMuzzle);

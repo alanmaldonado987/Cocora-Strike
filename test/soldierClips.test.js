@@ -94,3 +94,24 @@ test('soldado: todos los clips usados existen en los GLB optimizados', async () 
   }
   for (const clip of Object.values(SOLDIER_CLIPS)) assert.ok(names.has(clip), `falta el clip ${clip}`);
 });
+
+test('soldado: reposo tranquilo y mirar alrededor solo tras un rato quieto', () => {
+  const out = {};
+  pickSoldierClip(out, PLAYER_STATE.GROUND, MOVE_MODE.IDLE, { horizSpeed: 0 });
+  assert.equal(out.node, SOLDIER_NODES.loco, 'quieto: pose tranquila del árbol de locomoción');
+  pickSoldierClip(out, PLAYER_STATE.GROUND, MOVE_MODE.IDLE, { horizSpeed: 0, idleLook: true });
+  assert.equal(out.node, SOLDIER_NODES.idleLook);
+  pickSoldierClip(out, PLAYER_STATE.GROUND, MOVE_MODE.WALK, { horizSpeed: 1.5, idleLook: true });
+  assert.equal(out.node, SOLDIER_NODES.loco, 'caminando nunca mira alrededor');
+});
+
+test('soldado: cuerpo a tierra quieto y arrastrándose', () => {
+  const out = {};
+  pickSoldierClip(out, PLAYER_STATE.GROUND, MOVE_MODE.PRONE_IDLE, { horizSpeed: 0, armed: true });
+  assert.equal(out.node, SOLDIER_NODES.prone);
+  assert.equal(out.blend, 0);
+  assert.equal(out.aim, 0, 'tendido sin la pose de apuntado de pie');
+  pickSoldierClip(out, PLAYER_STATE.GROUND, MOVE_MODE.PRONE_CRAWL, { horizSpeed: 1.1 });
+  assert.equal(out.node, SOLDIER_NODES.prone);
+  assert.ok(out.blend > 0 && out.rate > 1);
+});

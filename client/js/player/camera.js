@@ -15,7 +15,8 @@ import {
   stepCriticallyDampedSpring3D,
   raycastVoxels,
   PLAYER_STATE,
-  MOVE_MODE
+  MOVE_MODE,
+  damp
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
 
@@ -33,6 +34,38 @@ const _camRaycaster = new THREE.Raycaster();
 const _camRayHits = [];
 const _camNearbyMeshes = [];
 const _camWhiskerOrigin = new THREE.Vector3();
+const _camHead = new THREE.Vector3();
+const _camProbeDir = new THREE.Vector3();
+const _camToSmooth = new THREE.Vector3();
+
+// Espacios cerrados (interiores, pasillos, entre muros): la cámara de 3ra persona se acerca al personaje para que
+// el resorte de seguimiento y los giros rápidos no la metan en las paredes. Se mide cada ENCLOSURE_PROBE_SEC con
+// rayos desde la cabeza: techo encima y paredes detrás y a los lados.
+const ENCLOSURE_PROBE_SEC = 0.12;
+const ENCLOSURE_CEILING_M = 3.4;
+const ENCLOSURE_WALL_M = 3.2;
+/** Direcciones de las paredes medidas (ángulo respecto a la espalda de la cámara): atrás, diagonales y lados. */
+const ENCLOSURE_WALL_ANGLES = [0, 0.7, -0.7, Math.PI / 2, -Math.PI / 2];
+/** Cámara en espacios cerrados: distancia y hombro (normal / apuntando). */
+const INDOOR_CAM = Object.freeze({ dist: 1.85, distAds: 1.45, shoulder: 0.4, shoulderAds: 0.55 });
+
+/**
+ * Cuán cerrado está el sitio (0 = campo abierto, 1 = interior): techo encima y paredes cerca de la cámara.
+ * @param {any} mapData
+ * @param {THREE.Vector3} head
+ * @param {number} viewYaw
+ */
+export function measureEnclosure(mapData, head, viewYaw) {
+  _camProbeDir.set(0, 1, 0);
+  const ceiling = raycastVoxels(mapData, head, _camProbeDir, ENCLOSURE_CEILING_M).hit ? 1 : 0;
+  let walls = 0;
+  for (const a of ENCLOSURE_WALL_ANGLES) {
+    const yaw = viewYaw + Math.PI + a; // espalda de la cámara ± a
+    _camProbeDir.set(Math.sin(yaw), 0, Math.cos(yaw));
+    if (raycastVoxels(mapData, head, _camProbeDir, ENCLOSURE_WALL_M).hit) walls++;
+  }
+  return Math.min(1, ceiling * 0.55 + (walls / ENCLOSURE_WALL_ANGLES.length) * 0.75);
+}
 
 export const cameraMethods = {
   onResize(aspect) {
@@ -168,7 +201,7 @@ export const cameraMethods = {
     const bobSprintScale = sprinting ? CAMERA_FEEL_CONFIG.headBobSprintMult : 1.0;
     const adsBobAtten = this.aimingZoom ? 0.22 : 1.0;
 
-    if ((this.cameraMode === 'first' || sniperAds) && this.alive) {
+    if ((this.viewMode === 'first' || sniperAds) && this.alive) {
       let targetFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov + sprintFovDelta;
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
       else if (this.aimingZoom && this.equipped !== 'fists') targetFov = this.getAdsFov(wSpec);
@@ -227,7 +260,7 @@ export const cameraMethods = {
 
     let desiredDist = deployCam ? 4.4 : this.aimingZoom ? 2.15 : 3.35;
     let shoulderOffset = deployCam ? 0.95 : this.aimingZoom ? 0.78 : 0.54;
-    let targetPivotH = deployCam ? 1.75 : this.isProne ? 0.72 : this.isSliding ? 1.05 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
+    let targetPivotH = deployCam ? 1.75 : this.isSliding ? 1.05 : this.isProne ? 0.7 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
 
     if (this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING) {
       const diveCamT = this.state === PLAYER_STATE.SKYDIVING ? Math.max(0, Math.min(1, (-this.pitch - 0.18) / 0.85)) : 0;
@@ -238,6 +271,27 @@ export const cameraMethods = {
       desiredDist = 10;
       shoulderOffset = 0;
       targetPivotH = 4.5;
+    }
+
+    // Espacios cerrados: la cámara se acerca (y el hombro se recoge) en interiores y entre muros
+    const onFoot = this.alive && this.state === PLAYER_STATE.GROUND && !deployCam;
+    if (onFoot && mapData) {
+      this.enclosureProbeTimer = (this.enclosureProbeTimer || 0) - dt;
+      if (this.enclosureProbeTimer <= 0) {
+        this.enclosureProbeTimer = ENCLOSURE_PROBE_SEC;
+        _camHead.set(camX, camY + Math.min(1.5, targetPivotH), camZ);
+        this.enclosureTarget = measureEnclosure(mapData, _camHead, viewYaw);
+      }
+    } else {
+      this.enclosureTarget = 0;
+    }
+    // Entra rápido (antes de que la cámara toque la pared) y sale despacio (sin vaivenes al cruzar una puerta)
+    const enclosureTarget = this.enclosureTarget || 0;
+    this.enclosure = damp(this.enclosure || 0, enclosureTarget, enclosureTarget > (this.enclosure || 0) ? 9 : 2.5, dt);
+    if (onFoot && this.enclosure > 0.001) {
+      const k = this.enclosure;
+      desiredDist += ((this.aimingZoom ? INDOOR_CAM.distAds : INDOOR_CAM.dist) - desiredDist) * k;
+      shoulderOffset += ((this.aimingZoom ? INDOOR_CAM.shoulderAds : INDOOR_CAM.shoulder) - shoulderOffset) * k;
     }
 
     this.smoothEyeHeight = stepCriticallyDampedSpring(
@@ -251,9 +305,17 @@ export const cameraMethods = {
       ? Math.sin((this.renderWalkPhase ?? this.walkPhase) * 2) * CAMERA_FEEL_CONFIG.headBobThirdAmpY * bobSpeedWeight * bobSprintScale * adsBobAtten
       : 0;
 
+    // El hombro no puede quedar dentro de una pared (pegado a un muro a la derecha): desde ahí los rayos hacia
+    // atrás no la ven y la cámara la atraviesa. Se recoge hasta el borde con un margen.
+    const pivotY = camY + this.smoothEyeHeight + thirdBobY + this.cameraLandingOffset;
+    if (mapData && shoulderOffset > 0.01 && this.alive) {
+      _camHead.set(camX, pivotY, camZ);
+      const sideHit = raycastVoxels(mapData, _camHead, _camRightVec, shoulderOffset + CAMERA_COLLISION_OFFSET * 0.6);
+      if (sideHit.hit) shoulderOffset = Math.max(0, Math.min(shoulderOffset, sideHit.dist - CAMERA_COLLISION_OFFSET * 0.6));
+    }
     _camPivot.set(
       camX + _camRightVec.x * shoulderOffset,
-      camY + this.smoothEyeHeight + thirdBobY + this.cameraLandingOffset,
+      pivotY,
       camZ + _camRightVec.z * shoulderOffset
     );
 
@@ -326,6 +388,21 @@ export const cameraMethods = {
         CAMERA_FEEL_CONFIG.followSpringOmega,
         dt
       );
+    }
+
+    // El resorte de seguimiento va algo por detrás de la posición deseada: al girar rápido o al pegarse a una pared
+    // podía dejar la cámara al otro lado del muro. Si entre el pivote y la cámara hay algo, se trae delante de ello.
+    if (mapData && this.alive) {
+      _camToSmooth.copy(this.smoothCamPos).sub(_camPivot);
+      const len = _camToSmooth.length();
+      if (len > 0.05) {
+        _camToSmooth.divideScalar(len);
+        const hit = raycastVoxels(mapData, _camPivot, _camToSmooth, len + CAMERA_COLLISION_OFFSET);
+        if (hit.hit && hit.dist - CAMERA_COLLISION_OFFSET < len) {
+          this.smoothCamPos.copy(_camPivot).addScaledVector(_camToSmooth, Math.max(0.2, hit.dist - CAMERA_COLLISION_OFFSET));
+          this.smoothCamVel.set(0, 0, 0);
+        }
+      }
     }
 
     this.camera.position.set(

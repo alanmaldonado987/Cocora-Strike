@@ -9,13 +9,14 @@ import {
   CABIN_DISEMBARK_MS,
   ANIMATION_FEEL_CONFIG,
   MOVE_MODE,
+  isProneMoveMode,
   PLAYER_STATE,
   WEAPONS,
   EXPLOSIVES
 } from '/shared/mapData.js';
 import { Frustum, Matrix4, Sphere } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
-import { animationStride, fovZoomScale } from '../player/animLod.js';
+import { animationStride, fovZoomScale, avatarCastsShadow } from '../player/animLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
@@ -407,11 +408,11 @@ export class NetworkManager {
           ? MOVE_MODE.SWIM
           : entry.moveMode;
 
-      const remoteProne = effectiveMode === MOVE_MODE.PRONE_IDLE || effectiveMode === MOVE_MODE.PRONE_CRAWL;
       if (effectiveMode === MOVE_MODE.DIVE) {
         // Plancha en el aire: pose tumbada (soldierClips trata DIVE como cuerpo a tierra)
-      } else if (remoteProne && hasSample) {
-        effectiveMode = horizSpeed >= 0.3 ? MOVE_MODE.PRONE_CRAWL : MOVE_MODE.PRONE_IDLE;
+      } else if (isProneMoveMode(effectiveMode)) {
+        // Cuerpo a tierra: arrastrándose o quieto según la velocidad real del avatar
+        if (hasSample) effectiveMode = horizSpeed >= 0.12 ? MOVE_MODE.PRONE_CRAWL : MOVE_MODE.PRONE_IDLE;
       } else if (hasSample && entry.state === PLAYER_STATE.GROUND && !entry.isSwimming && !entry.isSliding && effectiveMode !== MOVE_MODE.VAULT) {
         if (Math.abs(sampleVy) > 2.4 && _sample.data?.onGround === false) {
           effectiveMode = sampleVy > 0.5 ? MOVE_MODE.JUMP : MOVE_MODE.FALL;
@@ -454,6 +455,9 @@ export class NetworkManager {
           const e = camera.matrixWorld.elements;
           const dist = Math.hypot(p.x - e[12], p.y + 0.9 - e[13], p.z - e[14]);
           stride = animationStride(dist, _lodFrustum.intersectsSphere(_lodSphere), lodZoom);
+          // Con el detalle dinámico bajo (core/detailScaler.js) las sombras de soldados llegan menos lejos
+          const shadowReach = 0.4 + 0.6 * (worldInstance?.detailScale ?? 1);
+          entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows));
         }
         entry.avatar.setAnimationStride(stride);
       }

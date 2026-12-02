@@ -79,6 +79,7 @@ export const playerActionsMethods = {
       p.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       p.isSliding = false;
       p.isCrouching = false;
+      p.isProne = false;
       p.onGround = false;
       p.fallPeakY = p.y;
       p.vy = -computeTargetDescentSpeed(p.jumpAltitude, 'parachuting', p.pitch);
@@ -97,6 +98,7 @@ export const playerActionsMethods = {
     p.moveMode = MOVE_MODE.FALL;
     p.isSliding = false;
     p.isCrouching = false;
+    p.isProne = false;
     p.onGround = false;
     p.x = this.plane.x + backX + (Math.random() - 0.5) * 0.5;
     p.y = this.plane.y - 1.48;
@@ -139,7 +141,7 @@ export const playerActionsMethods = {
   },
 
   getParticipantEyeHeight(p) {
-    if (p.isProne) return PLAYER_PRONE_EYE_HEIGHT;
+    if (p.isProne || p.isDiving) return PLAYER_PRONE_EYE_HEIGHT;
     if (p.isSliding) return PLAYER_SLIDE_EYE_HEIGHT;
     if (p.isCrouching) return PLAYER_CROUCH_EYE_HEIGHT;
     return PLAYER_EYE_HEIGHT;

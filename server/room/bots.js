@@ -162,7 +162,7 @@ export const botsMethods = {
     const horizDist = Math.hypot(dx, dz);
 
     let effectiveRange = maxRange;
-    if ((other.isCrouching || other.isSliding) && this.map.isConcealedInBush(other.x, other.z)) {
+    if ((other.isCrouching || other.isSliding || other.isProne) && this.map.isConcealedInBush(other.x, other.z)) {
       effectiveRange = Math.min(maxRange, 14);
     }
     if (horizDist > effectiveRange) return false;

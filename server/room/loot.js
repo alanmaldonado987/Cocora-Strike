@@ -120,7 +120,8 @@ export const lootMethods = {
     });
     const pending = pendingCatalog;
 
-    for (let i = 0; i < 65; i++) {
+    // Puntos sueltos por el valle; si aún queda catálogo (armas o miras) se siguen buscando sitios hasta colocarlo todo
+    for (let i = 0; i < 65 || (pending.length > 0 && i < 600); i++) {
       const wx = (rng() - 0.5) * 520;
       const wz = (rng() - 0.5) * 520;
       if (Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;

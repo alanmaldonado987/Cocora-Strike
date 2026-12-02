@@ -170,7 +170,7 @@ export const wildlifeMethods = {
                 y: animal.y,
                 z: animal.z
               });
-              this.damagePlayer(target, spec.attackDamage, null, animal.species, false);
+              this.damagePlayer(target, spec.attackDamage, null, animal.species, false, null, animal);
             }
           } else {
             const wp = this.resolveRiverCrossingWaypoint(animal.x, animal.z, target.x, target.z);

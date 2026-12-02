@@ -42,16 +42,23 @@ test('prone: Z tumba, se arrastra despacio y Z otra vez se levanta', () => {
   assert.equal(st.isCrouching, false, 'con sitio se levanta de pie');
 });
 
-test('prone: saltar o agacharse desde tumbado incorpora a cuclillas sin saltar', () => {
+/** Espera a que termine la transición de tumbarse/levantarse (proneLockTimer). */
+function waitTransition(st) {
+  const n = Math.ceil(MOVEMENT_CONFIG.proneTransitionSec / SIM_DT) + 2;
+  for (let i = 0; i < n; i++) step(st);
+}
+
+test('prone: saltar desde tumbado levanta sin despegar; agacharse pasa a cuclillas', () => {
   const st = standing();
   step(st, PLAYER_INPUT_BUTTONS.PRONE);
-  step(st);
+  waitTransition(st);
   step(st, PLAYER_INPUT_BUTTONS.JUMP);
   assert.equal(st.isProne, false);
-  assert.equal(st.isCrouching, true);
+  assert.equal(st.isCrouching, false, 'con sitio se levanta de pie');
   assert.ok(st.onGround, 'no despegó');
+  waitTransition(st);
   step(st, PLAYER_INPUT_BUTTONS.PRONE);
-  step(st);
+  waitTransition(st);
   step(st, PLAYER_INPUT_BUTTONS.CROUCH);
   assert.equal(st.isProne, false);
   assert.equal(st.isCrouching, true);
@@ -62,6 +69,7 @@ test('prone: correr desde tumbado lo levanta; no se puede deslizar tumbado', () 
   step(st, PLAYER_INPUT_BUTTONS.PRONE);
   step(st, PLAYER_INPUT_BUTTONS.SLIDE, 1);
   assert.equal(st.isSliding, false);
+  waitTransition(st);
   step(st, PLAYER_INPUT_BUTTONS.SPRINT, 1);
   assert.equal(st.isProne, false);
 });

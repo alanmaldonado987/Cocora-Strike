@@ -161,7 +161,12 @@ function analyzeHand(rig, side, skin, topo) {
   tips = merged.sort((a, b) => sOf(a) - sOf(b));
   let thumbTip = null;
   if (tips.length >= 2) {
-    const a = tips[0], b = tips[tips.length - 1];
+    // En cada extremo, la punta más corta de las que están casi a la misma altura lateral: en manos delgadas el
+    // pulgar puede quedar pegado al índice y no ser el extremo exacto.
+    const shortestNear = (edge) => tips
+      .filter((v) => Math.abs(sOf(v) - sOf(edge)) < 0.05 * len)
+      .reduce((m, v) => (tOf.get(v) < tOf.get(m) ? v : m), edge);
+    const a = shortestNear(tips[0]), b = shortestNear(tips[tips.length - 1]);
     thumbTip = tOf.get(a) < tOf.get(b) ? a : b;
     // Debe ser claramente más corto que el dedo más largo
     if (tOf.get(thumbTip) > 0.86) thumbTip = null;

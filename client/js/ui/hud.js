@@ -11,6 +11,7 @@ import {
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
   PLAYER_SLIDE_EYE_HEIGHT,
+  PLAYER_PRONE_EYE_HEIGHT,
   SWIM_CONFIG,
   CLIENT_PERF_CONFIG,
   PLAYER_STATE,
@@ -239,7 +240,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     if (stepHudSensorThrottle(hudSensorState, dt, canSenseGround)) {
       hudSensorState.concealed = Boolean(
         currentMap &&
-          (localPlayer.isCrouching || localPlayer.isSliding) &&
+          (localPlayer.isCrouching || localPlayer.isSliding || localPlayer.isProne) &&
           currentMap.isConcealedInBush(localPlayer.x, localPlayer.z)
       );
 
@@ -247,6 +248,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         camera.getWorldDirection(hudLookDir);
         const eyeH = localPlayer.isSliding
           ? PLAYER_SLIDE_EYE_HEIGHT
+          : localPlayer.isProne
+          ? PLAYER_PRONE_EYE_HEIGHT
           : localPlayer.isCrouching
           ? PLAYER_CROUCH_EYE_HEIGHT
           : PLAYER_EYE_HEIGHT;
@@ -261,7 +264,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         );
         hudSensorState.interactable = found;
       }
-    } else if (canSenseGround && !(localPlayer.isCrouching || localPlayer.isSliding)) {
+    } else if (canSenseGround && !(localPlayer.isCrouching || localPlayer.isSliding || localPlayer.isProne)) {
       // Salir de sigilo visualmente al instante si deja de agacharse/deslizarse sin esperar 100 ms
       hudSensorState.concealed = false;
     }

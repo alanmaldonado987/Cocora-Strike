@@ -21,8 +21,8 @@ export const CHARACTER_BODY_FILES = [
   'character_guerrillero.glb',
   'character_alan.glb',
   'character_daniel.glb',
-  'character_luis.glb',
-  'character_garra.glb'
+  'character_luis.glb'
+  // character_garra.glb va sin dedos a propósito (tools/build_meshy_character.mjs --sin-dedos)
 ];
 
 await MeshoptDecoder.ready;

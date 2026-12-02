@@ -69,6 +69,17 @@ export const combatMethods = {
       y: (rawDir.y || 0) / baseLen,
       z: (rawDir.z || 0) / baseLen
     };
+    // Pegado a una pared, un cliente antiguo podía mandar la dirección desde la boca del arma (metida en la pared)
+    // hacia un punto que quedaba detrás: la bala salía hacia atrás. Nunca se dispara a espaldas de quien dispara.
+    if (!shooter.isBot && Number.isFinite(shooter.yaw)) {
+      const fx = Math.sin(shooter.yaw);
+      const fz = Math.cos(shooter.yaw);
+      const horiz = Math.hypot(baseDir.x, baseDir.z);
+      if (horiz > 0.2 && (baseDir.x * fx + baseDir.z * fz) / horiz < -0.2) {
+        baseDir.x = fx * horiz;
+        baseDir.z = fz * horiz;
+      }
+    }
 
     // Explosivos lanzables y armas de proyectil (lanzacohetes, morteros): no son disparos instantáneos
     if (wSpec.throwable) {

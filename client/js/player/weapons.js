@@ -17,6 +17,7 @@ import {
   PLAYER_SLIDE_EYE_HEIGHT,
   stepFireAccumulator,
   raycastVoxels,
+  hasLineOfSight,
   PLAYER_STATE
 } from '/shared/mapData.js';
 
@@ -24,6 +25,8 @@ const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
 const _fireCamOrigin = new THREE.Vector3();
 const _fireShotOrigin = new THREE.Vector3();
+const _fireEye = new THREE.Vector3();
+const _fireTmp = new THREE.Vector3();
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
 
@@ -300,14 +303,24 @@ export const weaponMethods = {
         this.camera.position.z
       );
       const camHit = raycastVoxels(mapData, _fireCamOrigin, _fireCamDir, wSpec.range + 20);
+      _fireEye.copy(_fireShotOrigin);
       if (this.avatar && this.equipped !== 'fists' && this.equipped !== 'throwable') {
         this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fireShotOrigin);
+        // Pegado a una pared la boca del arma queda dentro o al otro lado de ella: entonces el punto apuntado queda
+        // DETRÁS de la boca y la bala salía hacia atrás ("rebotaba"). En ese caso se dispara desde los ojos.
+        _fireTmp.set(camHit.point.x, camHit.point.y, camHit.point.z).sub(_fireShotOrigin);
+        if (_fireTmp.dot(_fireCamDir) < 0.25 || !hasLineOfSight(mapData, _fireEye, _fireShotOrigin, 0.04)) {
+          _fireShotOrigin.copy(_fireEye);
+        }
       }
       _fireAimDir.set(
         camHit.point.x - _fireShotOrigin.x,
         camHit.point.y - _fireShotOrigin.y,
         camHit.point.z - _fireShotOrigin.z
-      ).normalize();
+      );
+      // Si aun así el blanco queda detrás (o encima) del origen, se dispara recto hacia donde mira la cámara
+      if (_fireAimDir.dot(_fireCamDir) < 0.05) _fireAimDir.copy(_fireCamDir);
+      _fireAimDir.normalize();
     }
 
     if ((wSpec.pellets || 1) === 1) {

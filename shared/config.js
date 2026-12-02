@@ -641,6 +641,12 @@ export const PARACHUTE_CONFIG = {
   // El paracaídas se puede cerrar (volver a caída libre) y abrir de nuevo con la misma tecla. Para cerrarlo hay que
   // estar por encima de la apertura automática con margen, y entre un cambio y otro pasa un instante.
   minClearanceToClose: 40.0,
+  // Saltar desde un sitio alto (techo, puente, barranco): el paracaídas se abre solo si quedan más de
+  // groundAutoOpenClearance m de caída; a mano (Espacio / F) desde caídas de groundManualMinDrop m.
+  groundAutoOpenClearance: 10.0,
+  groundAutoOpenMinFallSpeed: 4.0,
+  groundManualMinDrop: 6.0,
+  groundManualMinClearance: 5.0,
   toggleCooldownSec: 0.7,
   minJumpHeightRef: 15,
   maxJumpHeightRef: 205,

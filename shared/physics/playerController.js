@@ -859,11 +859,18 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       state.airPeakY = state.y;
       ev.jumped = true;
     }
-  } else if (!state.isVaulting && !state.onGround && state.coyoteTimer <= 0 && (jumpJustPressed || parachutePressed)) {
-    if (
-      state.currentGroundClearance >= PARACHUTE_CONFIG.minClearanceToOpen &&
-      (state.airPeakY ?? state.y) - (state.y - state.currentGroundClearance) >= PARACHUTE_CONFIG.minJumpHeightRef
-    ) {
+  } else if (!state.isVaulting && !state.onGround && state.coyoteTimer <= 0 && !state.isSwimming) {
+    // En el aire tras saltar o caer de un sitio alto: a mano con Espacio / F, o solo si la caída es grande
+    const dropSoFar = (state.airPeakY ?? state.y) - (state.y - state.currentGroundClearance);
+    const manualOpen =
+      (jumpJustPressed || parachutePressed) &&
+      state.currentGroundClearance >= PARACHUTE_CONFIG.groundManualMinClearance &&
+      dropSoFar >= PARACHUTE_CONFIG.groundManualMinDrop;
+    const autoOpen =
+      state.vy < -PARACHUTE_CONFIG.groundAutoOpenMinFallSpeed &&
+      state.currentGroundClearance >= PARACHUTE_CONFIG.groundAutoOpenClearance;
+    if (manualOpen || autoOpen) {
+      state.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       const floorY = state.y - state.currentGroundClearance;
       state.jumpStartAltitude = Math.max(PARACHUTE_CONFIG.minJumpHeightRef, (state.airPeakY ?? state.y) - floorY);
       state.currentDescentSpeed = Math.max(4, -state.vy);

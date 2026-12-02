@@ -9,10 +9,27 @@ import {
   hasLineOfSight,
   GAME_PHASE,
   PLAYER_STATE,
-  WILDLIFE_STATE
+  WILDLIFE_STATE,
+  MOVE_MODE,
+  DEPLOY_CONFIG
 } from '../../shared/mapData.js';
 import { positionAt, resolveRewindTime } from './lagCompensation.js';
 import { S2C } from '../../shared/protocol.js';
+
+/**
+ * Punto de impacto pedido con un arma emplazada: finito y a una distancia horizontal de la boca del tubo dentro del
+ * alcance del arma (con un pequeño margen por redondeo). null si no vale.
+ * @param {{x:number,y:number,z:number}} origin
+ * @param {{x:number,y:number,z:number}|null|undefined} target
+ * @param {{ range: number, minRange?: number }} wSpec
+ */
+export function sanitizeDeployTarget(origin, target, wSpec) {
+  if (!target || !origin) return null;
+  const d = Math.hypot(target.x - origin.x, target.z - origin.z);
+  if (d < (wSpec.minRange || 0) * 0.9 || d > wSpec.range * 1.02) return null;
+  if (Math.abs(target.y - origin.y) > wSpec.range) return null;
+  return { x: target.x, y: target.y, z: target.z };
+}
 
 export const combatMethods = {
   handleShoot(socketId, payload) {
@@ -22,10 +39,22 @@ export const combatMethods = {
     if (shooter.isSwimming) return; // nadando el arma va guardada
     if (!payload || !payload.origin || !payload.dir) return;
 
+    // Armas emplazadas (mortero, tatuco, M2): solo con el montaje hecho; los morteros, al punto elegido dentro del alcance
+    let aimTarget = null;
+    const wSpec = WEAPONS[shooter.equipped];
+    if (wSpec?.deploy) {
+      if (shooter.moveMode !== MOVE_MODE.DEPLOYED) return;
+      if ((shooter.deployTimer || 0) < DEPLOY_CONFIG.setupSec * DEPLOY_CONFIG.serverSetupFraction) return;
+      if (wSpec.deploy === 'mortar') {
+        aimTarget = sanitizeDeployTarget(payload.origin, payload.target, wSpec);
+        if (!aimTarget) return;
+      }
+    }
+
     if (shooter.healingUntil > 0) {
       this.cancelHealForPlayer(shooter);
     }
-    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, null, payload.cookMs || 0);
+    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0);
   },
 
   // viewTime: instante (hora del servidor) en que el tirador veía a los demás; los bots no lo usan.

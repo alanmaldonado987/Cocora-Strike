@@ -36,7 +36,21 @@ export const MOVE_MODE = Object.freeze({
   SWIMMING: 'swimming', // legado: lo compara la animación del avatar; la simulación no lo asigna
   SEATED: 'seated',
   WALK_CABIN: 'walk_cabin',
-  RAMP_JUMP: 'ramp_jump'
+  RAMP_JUMP: 'ramp_jump',
+  DEPLOYED: 'deployed' // arrodillado junto a un arma emplazada en el suelo (mortero, tatuco)
+});
+
+/**
+ * Armas que se emplazan en el suelo (WEAPONS[id].deploy): con el arma en mano, mantener el clic derecho arrodilla al
+ * jugador y planta el arma (setupSec, quieto) y solo entonces puede disparar. 'mortar': apunta a un punto del terreno
+ * y dropSec es lo que tarda la granada desde que la suelta en la boca hasta que sale. 'tripod': ametralladora sobre
+ * su trípode, tiro directo hacia donde mira.
+ */
+export const DEPLOY_CONFIG = Object.freeze({
+  setupSec: 1.1,
+  dropSec: 0.4,
+  /** El servidor acepta el disparo con este margen del montaje (los pasos de red pueden ir algo por detrás). */
+  serverSetupFraction: 0.6
 });
 
 /** Fase de la sala de juego en el servidor. */
@@ -303,6 +317,7 @@ export const WEAPONS = {
     id: 'hmg_m2',
     slot: 8,
     name: 'Ametralladora M2 .50',
+    deploy: 'tripod', // solo se dispara emplazada sobre su trípode
     magSize: 50,
     startAmmo: 50,
     fireRateMs: 150,
@@ -345,6 +360,8 @@ export const WEAPONS = {
     startAmmo: 4,
     ownReserve: true,
     projectile: 'mortar',
+    deploy: 'mortar', // tiro parabólico a un punto del terreno
+    minRange: 15,
     fireRateMs: 1500,
     damage: 0,
     headshotMult: 1,
@@ -365,6 +382,8 @@ export const WEAPONS = {
     startAmmo: 3,
     ownReserve: true,
     projectile: 'tatuco',
+    deploy: 'mortar',
+    minRange: 10,
     fireRateMs: 1600,
     damage: 0,
     headshotMult: 1,

@@ -142,7 +142,9 @@ export const sanitizers = {
     const viewTime = finite(p.viewTime) ? p.viewTime : null;
     // cookMs: lanzables cocinados (el servidor lo acota a la mecha de cada tipo)
     const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, 20000) : 0;
-    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs };
+    // target: punto del terreno elegido con un mortero emplazado (el servidor acota el alcance)
+    const target = p.target === undefined ? null : vec3(p.target);
+    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target };
   },
 
   [C2S.PLAYER_SWITCH_WEAPON]: (p) => {

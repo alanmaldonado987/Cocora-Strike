@@ -19,7 +19,7 @@ export const PREDICTION_CARRY_FIELDS = Object.freeze([
   'slideTimer', 'slideCooldownTimer', 'slideSpeed', 'slideDirX', 'slideDirZ',
   'vaultTimer', 'vaultDuration', 'vaultStartX', 'vaultStartY', 'vaultStartZ', 'vaultEndX', 'vaultEndY',
   'vaultEndZ', 'vaultApexY', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',
-  'currentGroundClearance'
+  'currentGroundClearance', 'deployTimer'
 ]);
 
 /**
@@ -70,6 +70,7 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.coyoteTimer ||= 0;
   probe.jumpBufferTimer ||= 0;
   probe.slideTimer ||= 0;
+  probe.deployTimer ||= 0;
   probe.slideCooldownTimer ||= 0;
   probe.slideSpeed ||= 0;
   if (!probe.slideDirX && !probe.slideDirZ) probe.slideDirZ = 1;

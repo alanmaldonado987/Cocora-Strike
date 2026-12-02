@@ -16,7 +16,15 @@ export const SOLDIER_CLIPS = Object.freeze({
   slide: 'slide_light',
   punchLeft: 'Left_Jab_from_Guard',
   punchRight: 'Right_Jab_from_Guard',
-  aim: 'Rifle_Aim_Turn_Right'
+  aim: 'Rifle_Aim_Turn_Right',
+  // Armas (soldier_weapons.anim.glb, generados con Meshy: tools/build_weapon_anims.mjs)
+  macheteSlash: 'machete_slash',
+  macheteChop: 'machete_chop',
+  throwOverhand: 'throw_overhand',
+  placeMine: 'place_mine',
+  kneelDown: 'kneel_down',
+  kneelReload: 'kneel_reload',
+  carryHeavy: 'carry_heavy'
 });
 
 /** Velocidades (m/s) a las que los clips de caminar/correr/agachado se ven a ritmo 1:1. */
@@ -28,7 +36,9 @@ const WALK_CLIP_CYCLE = 1.17;
 const RUN_CLIP_CYCLE = 0.73;
 
 /** Nodos del grafo de animación (máquina de estados + blend trees de Animouse, ver soldierAnimGraph.js). */
-export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', slide: 'slide', dead: 'dead' });
+export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', slide: 'slide', dead: 'dead', kneel: 'kneel' });
+/** Ritmo del clip de arrodillarse para que dure lo que el montaje del mortero (1.6 s de clip / 1.1 s de montaje). */
+export const KNEEL_CLIP_RATE = 1.6 / 1.1;
 /** Pose de agachado quieto: un instante del clip de agachado convertido en clip propio (ancla 0 de su árbol). */
 export const CROUCH_HOLD_CLIP = 'crouch_hold';
 export const CROUCH_HOLD_AT_S = 0.35;
@@ -70,6 +80,7 @@ function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
   out.skydive = false;
   out.parachute = false;
   out.rampDive = false;
+  out.deployed = false;
   out.clip = clip;
   out.timeScale = timeScale;
   out.loop = loop;
@@ -95,6 +106,7 @@ function loco(out, clip, timeScale, speed, aim) {
  * - aim: 0..1 peso de la pose de apuntado en la parte superior (con arma de fuego).
  * - sit: sentado en la bodega del avión (el avatar dobla las piernas de forma procedural).
  * - skydive / parachute: pose procedural de planeo o de manos en las bandas del paracaídas.
+ * - deployed: arrodillado junto a un arma emplazada (mortero, tatuco).
  */
 export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false } = {}) {
   const speed = horizSpeed ?? 0;
@@ -134,6 +146,14 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
   if (moveMode === MOVE_MODE.CROUCH_WALK) {
     set(out, SOLDIER_CLIPS.crouch, clampRate(speed / CROUCH_CLIP_SPEED), true, -1, aim);
     out.blend = speed;
+    return out;
+  }
+  // Arrodillado junto al mortero emplazado: clip de arrodillarse (queda en su último fotograma, rodilla en tierra) y
+  // manos en el tubo por IK (soldierAvatar.js); sin pose de apuntado
+  if (moveMode === MOVE_MODE.DEPLOYED) {
+    set(out, SOLDIER_CLIPS.kneelDown, KNEEL_CLIP_RATE, false, -1, 0);
+    out.node = SOLDIER_NODES.kneel;
+    out.deployed = true;
     return out;
   }
   if (moveMode === MOVE_MODE.CROUCH_IDLE || (isCrouching && speed < 0.2)) {

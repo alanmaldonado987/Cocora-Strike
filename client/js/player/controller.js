@@ -381,6 +381,8 @@ export class LocalPlayerController {
       this.updateSpectator(dt, mapData);
       return;
     }
+    // Vivo otra vez: el cuerpo que se ocultaba en la vista del jugador espectado vuelve a verse
+    this.releaseSpectatorPov();
 
     stepRecoilSpring(this.recoilState, dt, WEAPON_FEEL_CONFIG);
 

@@ -36,6 +36,9 @@ import {
 import { applyRecoilShot } from '/shared/recoil.js';
 
 const SCOPE_NONE = 'none';
+/** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
+const ROCKET_SCOPE_WEAPON = 'rocket_launcher';
+const ROCKET_SCOPE_SIGHT = 'x2_5';
 
 const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
@@ -603,6 +606,8 @@ export const weaponMethods = {
   getAdsFov(wSpec) {
     this.ensureSightState();
     if (this.equipped === 'sniper') return SNIPER_ZOOMS[this.sniperZoomIdx % SNIPER_ZOOMS.length].fov;
+    // El lanzacohetes trae su propia óptica (2.5x): se apunta por ella como con una mira telescópica
+    if (this.equipped === ROCKET_SCOPE_WEAPON) return adsFovForSight(ROCKET_SCOPE_SIGHT, wSpec.adsFov || 56);
     return adsFovForSight(this.getSightFor(this.equipped), wSpec.adsFov || 56);
   },
 
@@ -627,6 +632,12 @@ export const weaponMethods = {
         info.nv = s.nightVision;
         info.label = s.nightVision ? 'VISIÓN NOCTURNA' : 'ÓPTICA CÓNDOR';
         info.zoomLabel = SNIPER_ZOOMS[this.sniperZoomIdx % SNIPER_ZOOMS.length].label;
+      } else if (this.equipped === ROCKET_SCOPE_WEAPON) {
+        info.mode = 'scope';
+        info.reticle = 'chevron';
+        info.color = '#f8fafc';
+        info.label = 'ÓPTICA DEL LANZACOHETES';
+        info.zoomLabel = '2.5x';
       } else if (s.scope) {
         info.mode = 'scope';
         info.reticle = s.reticle;

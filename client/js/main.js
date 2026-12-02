@@ -998,6 +998,7 @@ localPlayer.getSpectateTargets = () => {
       name: e.name,
       alive: true,
       position: e.avatar.root.position,
+      avatar: e.avatar,
       yaw: e.yaw,
       pitch: e.pitch,
       // Para el HUD del espectador: vida y arma de quien se sigue

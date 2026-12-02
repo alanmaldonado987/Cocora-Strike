@@ -56,6 +56,7 @@ window.fpShot = async (cfg) => {
   rig.scopeOverlay = false; // el overlay real es DOM; aquí se ve el arma siempre
   info.aimingZoom = ads; info.sprinting = sprint; info.moving = moving || sprint;
   info.reloading = reload >= 0; info.reloadProgress = Math.max(0, reload);
+  info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
   rig.equipBlend = 1; rig._equipS.value = 1;
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) rig.update(dt, info);

@@ -683,6 +683,7 @@ export class LocalPlayerController {
       sprinting,
       isSliding: this.isSliding,
       isHealing: this.isHealing,
+      healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
       moving: movingHoriz,
       onGround: this.onGround,
       reloading: this.reloading,

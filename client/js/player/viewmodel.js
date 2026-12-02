@@ -47,10 +47,6 @@ const MELEE_SWINGS = [
   // Estocada al frente
   [[0.02, 0.02, 0.1, 0.18, 0.05, 0], [-0.05, 0.03, -0.3, -0.12, 0.12, 0.1]]
 ];
-const smooth01 = (a, b, x) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 // Espacio libre mínimo (m) entre la cámara del viewmodel y el punto más cercano del arma (culata): evita que el arma
 // atraviese el plano cercano o tape la vista, en cadera y al apuntar
@@ -72,6 +68,18 @@ const smoothStep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+// Curación en primera persona: el antebrazo izquierdo delante y la mano derecha da vueltas con la venda alrededor;
+// la venda crece sobre el antebrazo con el progreso. Puntos en el espacio de la cámara del arma (m).
+const HEAL_LEFT_HAND = new THREE.Vector3(0.02, -0.17, -0.44);
+const HEAL_WRAP_CENTER = new THREE.Vector3(-0.09, -0.2, -0.46);
+const HEAL_WRAP_RADIUS = 0.06;
+const HEAL_WRAP_TURNS_PER_SEC = 1.7;
+const _healMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.9, metalness: 0 });
+const _healGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1);
+const _healA = new THREE.Vector3();
+const _healB = new THREE.Vector3();
+const _healUp = new THREE.Vector3(0, 1, 0);
 
 // Geometría y materiales COMPARTIDOS de la utilería (cargador de recarga) y de las miras montadas en el arma
 const _propGeo = {
@@ -528,9 +536,9 @@ export class FirstPersonWeaponRig {
         // Preparación rápida, golpe seco y vuelta suave a la guardia
         const p = this.meleeProgress;
         const [wind, hit] = MELEE_SWINGS[this.meleeSwing ?? 0];
-        const w = smooth01(0, 0.22, p);
-        const s = smooth01(0.22, 0.5, p);
-        const back = 1 - smooth01(0.58, 1, p);
+        const w = smoothStep(0, 0.22, p);
+        const s = smoothStep(0.22, 0.5, p);
+        const back = 1 - smoothStep(0.58, 1, p);
         const k = (i) => (wind[i] * (1 - s) + hit[i] * s) * w * back;
         _fpPos.x += k(0);
         _fpPos.y += k(1);
@@ -575,7 +583,7 @@ export class FirstPersonWeaponRig {
     let reloadHand = null;
     const prop = this.reloadBlend > 0.001 && wMesh ? this.getPropMag() : this.propMag;
     if (wMesh) {
-      wMesh.visible = !grenadeHidden;
+      wMesh.visible = !grenadeHidden && !info.isHealing;
       const slide = wMesh.userData.slideGroup;
       const mag = wMesh.userData.magGroup;
       const flash = wMesh.userData.muzzleFlash;
@@ -740,12 +748,99 @@ export class FirstPersonWeaponRig {
     shoulder.updateMatrixWorld(true);
   }
 
+  /**
+   * Vendarse: el arma baja fuera de la vista; el antebrazo izquierdo queda delante y la mano derecha rodea el antebrazo
+   * con la venda, que va cubriendo el brazo según el progreso de la curación (info.healProgress 0..1).
+   */
+  solveHealArms(info) {
+    const arms = this.arms;
+    arms.root.visible = true;
+    this.camera.updateMatrixWorld(true);
+    arms.resetPose();
+    if (this._shoulderBase) for (const [bn, p] of this._shoulderBase) bn.position.copy(p);
+    arms.root.updateMatrixWorld(true);
+    if (!this.healProps) {
+      // Venda en el antebrazo y rollo en la mano derecha (geometría y material compartidos)
+      const g = new THREE.Group();
+      const wrap = new THREE.Mesh(_healGeo, _healMat);
+      const roll = new THREE.Mesh(_healGeo, _healMat);
+      g.add(wrap, roll);
+      g.userData = { wrap, roll };
+      this.camera.add(g);
+      this.healProps = g;
+    }
+    this.healProps.visible = true;
+    const progress = Math.min(1, Math.max(0, info.healProgress || 0));
+    const b = arms.bones;
+    // Antebrazo izquierdo delante, mano casi horizontal
+    _fpTarget.copy(HEAL_LEFT_HAND);
+    this.camera.localToWorld(_fpTarget);
+    this.extendReach('Left', arms.leftHand, _fpTarget);
+    solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
+    // Mano izquierda con la palma hacia abajo y los dedos hacia la derecha (el antebrazo se ofrece de lado)
+    this.camera.getWorldQuaternion(_fpQ3);
+    this.orientHandCam('Left', 1, 0, 0, 0, -1, 0, _fpQ3, _fpQ2);
+    arms.setHandWorldQuat(arms.leftHand, _fpQ2);
+    // Mano derecha dando vueltas alrededor del antebrazo
+    const ang = (performance.now() / 1000) * Math.PI * 2 * HEAL_WRAP_TURNS_PER_SEC;
+    _fpTarget.set(HEAL_WRAP_CENTER.x, HEAL_WRAP_CENTER.y + Math.sin(ang) * HEAL_WRAP_RADIUS, HEAL_WRAP_CENTER.z + Math.cos(ang) * HEAL_WRAP_RADIUS);
+    this.camera.localToWorld(_fpTarget);
+    this.extendReach('Right', arms.rightHand, _fpTarget);
+    solveTwoBoneIK(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpTarget, 1);
+    // Mano derecha con los dedos hacia la izquierda, la palma mirando al antebrazo según la vuelta
+    this.orientHandCam('Right', -1, 0, 0, 0, -Math.sin(ang), -Math.cos(ang), _fpQ3, _fpQ2);
+    arms.setHandWorldQuat(arms.rightHand, _fpQ2);
+    arms.setGrip?.('cup', 'relaxed');
+    // Venda: desde la muñeca hacia el codo, más larga cuanto más avanza la curación
+    const { wrap, roll } = this.healProps.userData;
+    b.get('LeftForeArm').getWorldPosition(_healA);
+    arms.leftHand.getWorldPosition(_healB);
+    this.camera.worldToLocal(_healA);
+    this.camera.worldToLocal(_healB);
+    const len = _healA.distanceTo(_healB);
+    const cover = len * (0.25 + 0.6 * progress);
+    _fpV.subVectors(_healA, _healB).normalize();
+    wrap.position.copy(_healB).addScaledVector(_fpV, cover / 2 - len * 0.05);
+    wrap.quaternion.setFromUnitVectors(_healUp, _fpV);
+    wrap.scale.set(0.052, cover, 0.052);
+    arms.rightHand.getWorldPosition(_healA);
+    this.camera.worldToLocal(_healA);
+    roll.position.copy(_healA);
+    roll.quaternion.setFromUnitVectors(_healUp, _fpV);
+    const r = 0.026 * (1 - 0.5 * progress);
+    roll.scale.set(r, 0.045, r);
+  }
+
+  /**
+   * Orientación de una mano en el espacio de la cámara: dedos hacia (ax, ay, az) y palma hacia (px, py, pz).
+   * @param {'Left' | 'Right'} side
+   */
+  orientHandCam(side, ax, ay, az, px, py, pz, camQuat, out) {
+    const key = side === 'Left' ? '_leftInvCam' : '_rightInvCam';
+    if (!this[key]) {
+      const h = this.arms.handAxes(side);
+      _fpV3.crossVectors(h.along, h.palm);
+      this[key] = new THREE.Matrix4().makeBasis(h.along, h.palm, _fpV3).invert();
+    }
+    _fpV.set(ax, ay, az).normalize();
+    _fpV2.set(px, py, pz);
+    _fpV2.addScaledVector(_fpV, -_fpV2.dot(_fpV)).normalize();
+    _fpV3.crossVectors(_fpV, _fpV2);
+    _fpM1.makeBasis(_fpV, _fpV2, _fpV3).multiply(this[key]);
+    return out.setFromRotationMatrix(_fpM1).premultiply(camQuat);
+  }
+
   // Manos del soldado sobre el arma: la derecha cierra el puño sobre la empuñadura (o el mango del machete / el objeto),
   // la izquierda se apoya bajo el guardamanos, la bomba o la empuñadura (pistolas) o sigue la recarga
   solveArms(wMesh, reloadHand, info, grenadeHidden = false) {
     const arms = this.arms;
     if (!arms) return;
-    arms.root.visible = this.pivot.visible && !info.isHealing && !grenadeHidden;
+    if (info.isHealing && this.pivot.visible) {
+      this.solveHealArms(info);
+      return;
+    }
+    if (this.healProps) this.healProps.visible = false;
+    arms.root.visible = this.pivot.visible && !grenadeHidden;
     if (!arms.root.visible || !wMesh) return;
     this.camera.updateMatrixWorld(true);
     arms.resetPose();

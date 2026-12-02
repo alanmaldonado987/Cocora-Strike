@@ -21,6 +21,7 @@ import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound } from './deployProps.js';
 import { FLINCH_SEC, sampleDeployHands } from './deployHands.js';
+import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -231,7 +232,9 @@ function calibrateHandMount(scene, aimPose, scale) {
   const leftHandRel = bones.get('LeftHand') ? bones.get('LeftHand').getWorldQuaternion(new THREE.Quaternion()) : handQuat.clone();
   for (const [b, q] of saved) b.quaternion.copy(q); // la plantilla vuelve a su pose de reposo antes de clonarse
   scene.updateMatrixWorld(true);
-  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL };
+  // Mango dentro del puño cerrado (cuerpos con dedos): cuchillo y machete
+  const fistR = measureFistGrip(hand, bones, 'Right');
+  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL, fistR };
 }
 
 /**
@@ -248,6 +251,12 @@ function measurePalm(scene, hand) {
   scene.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     const idx = o.skeleton.bones.indexOf(hand);
+    // Los dedos (huesos hijos de la mano) cuentan como mano: la palma medida es la misma que sin ellos
+    const underHand = (b) => {
+      for (let p = b?.parent; p; p = p.parent) if (p === hand) return true;
+      return false;
+    };
+    const fingerIdx = new Set(o.skeleton.bones.map((b, i) => (underHand(b) ? i : -1)).filter((i) => i >= 0));
     const { position, skinIndex, skinWeight } = o.geometry.attributes;
     if (idx < 0 || !position || !skinIndex || !skinWeight) return;
     for (let i = 0; i < position.count; i++) {
@@ -257,7 +266,7 @@ function measurePalm(scene, hand) {
         const w = skinWeight.getComponent(i, k);
         if (w > bw) { bw = w; best = skinIndex.getComponent(i, k); }
       }
-      if (best !== idx) continue;
+      if (best !== idx && !fingerIdx.has(best)) continue;
       v.fromBufferAttribute(position, i);
       o.applyBoneTransform(i, v);
       o.localToWorld(v);
@@ -561,6 +570,9 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
   const leftHand = bones.get('LeftHand');
   const weaponMount = new THREE.Group();
   weaponMount.name = 'weaponMount';
+  // Dedos (si el cuerpo los tiene): se cierran sobre lo que sostiene cada mano
+  const handRigR = createHandRig(bones, 'Right');
+  const handRigL = createHandRig(bones, 'Left');
   // Los huesos de Meshy heredan la escala de la armadura (p. ej. ×0.01): se compensa con la escala real del
   // hueso para que el arma y el botiquín midan sus metros reales
   root.updateMatrixWorld(true);
@@ -928,7 +940,17 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     // 4) Cañón (+Z del arma) hacia el frente del avatar con la inclinación de la cámara. Se orienta la MANO como en
     //    la guardia de apuntado respecto al arma y el arma sigue montada en la palma: mano y arma nunca se separan
     //    (antes se giraba solo el arma y la empuñadura quedaba fuera de la mano)
-    weaponMount.quaternion.copy(tpl.mountQuat);
+    // Cuchillo y machete: el mango atraviesa el puño cerrado y la hoja sale por el lado del pulgar
+    const inFist = st.activeWeapon === 'fists' && tpl.fistR;
+    weaponMount.quaternion.copy(inFist ? tpl.fistR.quat : tpl.mountQuat);
+    // Armas de fuego: misma orientación calibrada, con la empuñadura en el hueco del puño (si el cuerpo tiene dedos)
+    weaponMount.position.copy(tpl.fistR ? tpl.fistR.pos : tpl.mountPos);
+    // y el arma se corre para que su empuñadura de pistola (userData.gripPos) quede dentro de ese puño
+    const gripPos = tpl.fistR && !inFist ? weapon?.userData?.gripPos : null;
+    if (weapon) {
+      if (gripPos) weapon.position.copy(gripPos).negate();
+      else weapon.position.set(0, 0, 0);
+    }
     if (rightHand && armed && tpl.rightHandRel) {
       root.getWorldQuaternion(_qa);
       _qPitch.setFromAxisAngle(_xAxis, -st.pitch);
@@ -963,6 +985,22 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
 
     // 6) Arma emplazada: plantada delante, manos sacando la granada, llevándola a la boca y soltándola
     applyDeployHands(deployWeapon);
+
+    // 7) Dedos cerrados sobre lo que sostiene cada mano
+    if (handRigR || handRigL) {
+      const deployKind = deployWeapon && st.deployBlend > 0.5 ? WEAPONS[deployWeapon].deploy : null;
+      const grips = pickGripPoses({
+        weapon: st.activeWeapon,
+        weaponVisible: weaponMount.visible,
+        armed,
+        leftOnForend: armed && Boolean(fg) && !reloading,
+        healing: healProp.visible,
+        deployed: deployKind,
+        holdingRound: deployHands.roundVisible
+      });
+      applyHandGrip(handRigR, GRIP_POSES[grips.right], dt);
+      applyHandGrip(handRigL, GRIP_POSES[grips.left], dt);
+    }
   }
 
   /** Arrodillado junto al mortero o el tatuco (el clip de arrodillarse pone las piernas; aquí, arma y manos). */
@@ -1448,7 +1486,11 @@ export function createCrewSoldier(role = 'gunner') {
 // De la malla con piel se conservan solo los triángulos que mueven los huesos de brazo, antebrazo y mano (el resto
 // del cuerpo no se dibuja) y las manos se colocan sobre el arma con IK cada fotograma.
 // ---------------------------------------------------------------------------------------------------------------
-const FP_ARM_BONES = new Set(['LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand']);
+const FP_ARM_BONES = new Set(
+  ['LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'].concat(
+    ...['Left', 'Right'].map((side) => Object.values(FINGER_BONE_SUFFIXES).map((suffix) => `${side}${suffix}`))
+  )
+);
 const _armsGeoCache = new Map();
 
 function armsOnlyGeometry(mesh) {
@@ -1534,11 +1576,22 @@ export function createFirstPersonArms(opts = {}) {
     const b = bones.get(name);
     if (b) base.push([b, q.clone()]);
   }
+  const fingersR = createHandRig(bones, 'Right');
+  const fingersL = createHandRig(bones, 'Left');
   return {
     root,
     bones,
     leftHand: bones.get('LeftHand'),
     rightHand: bones.get('RightHand'),
+    /**
+     * Cierra los dedos (agarres de handGrip.js) sobre el arma.
+     * @param {keyof GRIP_POSES} right
+     * @param {keyof GRIP_POSES} left
+     */
+    setGrip(right, left) {
+      applyHandGrip(fingersR, GRIP_POSES[right] || GRIP_POSES.relaxed, 0);
+      applyHandGrip(fingersL, GRIP_POSES[left] || GRIP_POSES.relaxed, 0);
+    },
     resetPose() {
       for (const [b, q] of base) b.quaternion.copy(q);
     },

@@ -311,6 +311,7 @@ export class FirstPersonWeaponRig {
     solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
     // Palmas orientadas como en la guardia de apuntado respecto al arma (no con los dedos hacia arriba)
     arms.alignHands(wMesh.getWorldQuaternion(_fpQuat), this.currentWeapon !== 'fists' && !reloadHand);
+    arms.setGrip?.(this.currentWeapon === 'fists' ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : 'handle', fg && this.currentWeapon !== 'fists' && !reloadHand ? 'forend' : 'relaxed');
   }
 
   render(renderer) {

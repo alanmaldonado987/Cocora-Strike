@@ -16,6 +16,7 @@ import { prune, dedup, meshopt } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { refitCharacterRig } from './lib/characterRigFit.mjs';
+import { addFingerBones, removeFingerBones } from './lib/handRig.mjs';
 
 export const CHARACTER_SOURCES = Object.freeze([
   { id: 'paisa', src: 'paisa_farmer.glb', out: 'character_paisa.glb' },
@@ -282,7 +283,10 @@ async function buildOne(templatePath, srcPath, outPath) {
   mat.setBaseColorTexture(tex).setNormalTexture(null).setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(1);
 
   // Esqueleto ajustado a ESTE cuerpo (muñecas, codos, rodillas, tobillos, cuello) y pesos nuevos
+  // (la plantilla trae los dedos del soldado: se quitan y se rehacen para la mano de este cuerpo)
+  removeFingerBones(tpl);
   refitCharacterRig(tpl, await io.read(templatePath));
+  addFingerBones(tpl);
   for (const anim of tRoot.listAnimations()) anim.dispose();
   await tpl.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   await io.write(outPath, tpl);

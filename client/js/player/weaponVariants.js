@@ -34,6 +34,12 @@ const SLOT_FORM = {
   throwable: { size: 0.14, grip: 0.5 }
 };
 const HANDGUNS = new Set(['pistol', 'revolver']);
+/**
+ * Ranuras cuyo modelo v2 trae una pieza 'empunadura' que es solo la empuñadura de pistola (en la pistola es todo el
+ * armazón y en el francotirador va dentro del chasis): `userData.gripPos` = parte alta de esa empuñadura, donde el
+ * avatar cierra la mano (soldierAvatar.js).
+ */
+const V2_GRIP_PART_SLOTS = new Set(['smg', 'assault_rifle', 'rifle', 'revolver']);
 
 let _v2 = null; // módulo armasV2 (catálogo + materiales)
 let _v2Materials = null;
@@ -122,6 +128,16 @@ function v2Template(slot, variant) {
   if (!def) return null;
   _v2Materials ??= _v2.createWeaponMaterialLibrary();
   const result = def.build(_v2Materials);
+  // Empuñadura de pistola (armas largas y revólver): su parte alta es donde se cierra la mano
+  let gripPoint = null;
+  if (V2_GRIP_PART_SLOTS.has(slot)) {
+    const part = result.root.getObjectByName('empunadura');
+    if (part) {
+      result.root.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(part);
+      if (!b.isEmpty()) gripPoint = new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y + (b.max.y - b.min.y) * 0.62, (b.min.z + b.max.z) / 2);
+    }
+  }
   // Los modelos v2 se construyen a lo largo de X. La boca del cañón es el extremo MÁS ESTRECHO (la culata o la
   // empuñadura ocupan más alto): de ahí salen el sentido del arma y el punto exacto de la boca
   const merged = mergeByMaterial(result.root);
@@ -130,7 +146,13 @@ function v2Template(slot, variant) {
   for (const mat of new Set([...merged.children].map((m) => m.material))) markSharedCocoraResource(mat);
   const form = SLOT_FORM[slot] || { size: 0.6, grip: 0.4 };
   const muzzleAbs = new THREE.Vector3(muzzle.userData.absX, muzzle.y, muzzle.z);
-  return normalize(merged, { yaw, size: variant.size || form.size, grip: form.grip }, muzzleAbs);
+  const tpl = normalize(merged, { yaw, size: variant.size || form.size, grip: form.grip }, muzzleAbs);
+  if (gripPoint) {
+    const inner = merged.parent;
+    inner.updateMatrix();
+    tpl.gripPos = gripPoint.applyMatrix4(inner.matrix);
+  }
+  return tpl;
 }
 
 function meleeTemplate(ref) {
@@ -262,6 +284,7 @@ function buildVariant(slot, variant) {
   const tpl = getTemplate(slot, variant);
   if (!tpl) return null;
   const copy = tpl.root.clone(true);
+  if (tpl.gripPos) copy.userData.gripPos = tpl.gripPos.clone();
   return finishWeapon(copy, slot, tpl.tip);
 }
 

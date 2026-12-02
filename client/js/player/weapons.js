@@ -192,7 +192,12 @@ export const weaponMethods = {
     const owned = HEAVY_WEAPON_IDS.filter((w) => this.weapons[w]?.unlocked);
     if (owned.length === 0) return;
     const idx = owned.indexOf(this.equipped);
-    this.trySwitchWeapon(owned[(idx + 1) % owned.length]);
+    const next = owned[(idx + 1) % owned.length];
+    this.trySwitchWeapon(next);
+    // Las pesadas comparten la tecla 8: se avisa cuál va y que hay más
+    if (owned.length > 1) {
+      this.onDeployHint?.(`🔁 ${WEAPONS[next]?.name || next} (${owned.indexOf(next) + 1}/${owned.length}) · pulsa 8 otra vez para la siguiente pesada`);
+    }
   },
 
   /** Tecla 9: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */

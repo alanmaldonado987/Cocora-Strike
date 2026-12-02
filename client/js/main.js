@@ -1017,7 +1017,7 @@ localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada'
 localPlayer.onDeployHint = (msg) => hud.showToast(msg);
 localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
-  hud.showToast(picked ? `🔭 Mira montada: ${label}` : `🔭 Mira: ${label}`);
+  hud.showToast(picked ? `🔭 Mira montada: ${label} · T para cambiar` : `🔭 Mira: ${label}`);
 };
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);

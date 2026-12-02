@@ -30,6 +30,27 @@ const _fpV = new THREE.Vector3();
 const _fpV2 = new THREE.Vector3();
 const _fpV3 = new THREE.Vector3();
 const _fpM1 = new THREE.Matrix4();
+// Alcance del brazo (hombro que se adelanta si el arma queda lejos)
+const _reachA = new THREE.Vector3();
+const _reachB = new THREE.Vector3();
+const _reachC = new THREE.Vector3();
+const _reachS = new THREE.Vector3();
+/** Lo que puede adelantarse un hombro (m de mundo): la clavícula no se ve en primera persona. */
+const MAX_SHOULDER_REACH = 0.45;
+// Golpes de machete/cuchillo: se alternan para que no sea siempre el mismo. Cada uno: [preparación, impacto] con
+// [x, y, z, rotX, rotY, rotZ] relativos a la pose de cadera (x nunca pasa del centro de la pantalla).
+const MELEE_SWINGS = [
+  // Tajo diagonal de derecha a izquierda (arriba-derecha -> abajo-izquierda)
+  [[0.08, 0.1, 0.05, 0.65, -0.45, -0.6], [-0.15, -0.08, -0.17, -0.95, 0.6, 0.55]],
+  // Revés de izquierda a derecha
+  [[-0.13, 0.05, 0.02, 0.3, 0.7, 0.55], [0.1, -0.05, -0.16, -0.45, -0.65, -0.45]],
+  // Estocada al frente
+  [[0.02, 0.02, 0.1, 0.18, 0.05, 0], [-0.05, 0.03, -0.3, -0.12, 0.12, 0.1]]
+];
+const smooth01 = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 // Espacio libre mínimo (m) entre la cámara del viewmodel y el punto más cercano del arma (culata): evita que el arma
 // atraviese el plano cercano o tape la vista, en cadera y al apuntar
@@ -364,6 +385,9 @@ export class FirstPersonWeaponRig {
     }
     if (weaponId === 'fists') {
       this.meleeProgress = 0.001;
+      // Siguiente golpe distinto al anterior (tajo, revés, estocada)
+      const n = MELEE_SWINGS.length;
+      this.meleeSwing = ((this.meleeSwing ?? -1) + 1 + (Math.random() < 0.35 ? 1 : 0)) % n;
       return;
     }
     const recoilScale =
@@ -581,15 +605,22 @@ export class FirstPersonWeaponRig {
     let rotZ = -this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + this.sprintBlend * 0.22 - this.swayX * 1.6;
 
     if (this.meleeProgress > 0) {
-      this.meleeProgress += dt * 3.8;
+      this.meleeProgress += dt * 3.2;
       if (this.meleeProgress >= 1) this.meleeProgress = 0;
       else {
-        // El machete corta hacia dentro pero sin cruzar el centro de la pantalla
-        const arc = Math.sin(this.meleeProgress * Math.PI);
-        _fpPos.x -= arc * 0.12;
-        _fpPos.z -= arc * 0.15;
-        rotX -= arc * 0.85;
-        rotY += arc * 0.5;
+        // Preparación rápida, golpe seco y vuelta suave a la guardia
+        const p = this.meleeProgress;
+        const [wind, hit] = MELEE_SWINGS[this.meleeSwing ?? 0];
+        const w = smooth01(0, 0.22, p);
+        const s = smooth01(0.22, 0.5, p);
+        const back = 1 - smooth01(0.58, 1, p);
+        const k = (i) => (wind[i] * (1 - s) + hit[i] * s) * w * back;
+        _fpPos.x += k(0);
+        _fpPos.y += k(1);
+        _fpPos.z += k(2);
+        rotX += k(3);
+        rotY += k(4);
+        rotZ += k(5);
       }
     }
 
@@ -764,8 +795,32 @@ export class FirstPersonWeaponRig {
       const sc = hand.getWorldScale(_fpV).x;
       _fpTarget.sub(_fpV2.copy(palm).multiplyScalar(sc).applyQuaternion(handQuat));
     }
+    this.extendReach(bonesPrefix, hand, _fpTarget);
     solveTwoBoneIK(b.get(bonesPrefix + 'Arm'), b.get(bonesPrefix + 'ForeArm'), hand, _fpTarget, 1);
     arms.setHandWorldQuat(hand, handQuat);
+  }
+
+  /**
+   * Si la mano no llega al punto de agarre con el brazo estirado, se adelanta el hombro (fuera de cámara) lo que falte:
+   * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
+   */
+  extendReach(prefix, hand, target) {
+    const b = this.arms.bones;
+    const shoulder = b.get(prefix + 'Shoulder');
+    const upper = b.get(prefix + 'Arm');
+    const lower = b.get(prefix + 'ForeArm');
+    if (!shoulder?.parent || !upper || !lower) return;
+    upper.getWorldPosition(_reachA);
+    lower.getWorldPosition(_reachB);
+    hand.getWorldPosition(_reachC);
+    const reach = (_reachA.distanceTo(_reachB) + _reachB.distanceTo(_reachC)) * 0.97;
+    const excess = Math.min(MAX_SHOULDER_REACH, _reachA.distanceTo(target) - reach);
+    if (excess <= 0) return;
+    shoulder.getWorldPosition(_reachS);
+    _reachS.addScaledVector(_reachB.subVectors(target, _reachA).normalize(), excess);
+    shoulder.parent.worldToLocal(_reachS);
+    shoulder.position.copy(_reachS);
+    shoulder.updateMatrixWorld(true);
   }
 
   // Manos del soldado sobre el arma: la derecha cierra el puño sobre la empuñadura (o el mango del machete / el objeto),
@@ -777,6 +832,12 @@ export class FirstPersonWeaponRig {
     if (!arms.root.visible || !wMesh) return;
     this.camera.updateMatrixWorld(true);
     arms.resetPose();
+    // Hombros a su sitio (extendReach los adelanta cada fotograma según haga falta)
+    if (!this._shoulderBase) {
+      this._shoulderBase = ['Left', 'Right'].map((p) => arms.bones.get(p + 'Shoulder')).filter(Boolean).map((bn) => [bn, bn.position.clone()]);
+    }
+    for (const [bn, p] of this._shoulderBase) bn.position.copy(p);
+    arms.root.updateMatrixWorld(true);
     const holder = this.models[this.currentWeapon];
     const anchors = holder?.userData.anchors;
     const wq = wMesh.getWorldQuaternion(_fpQuat);
@@ -803,10 +864,12 @@ export class FirstPersonWeaponRig {
       this.camera.localToWorld(_fpTarget);
       solveTwoBoneIK(arms.bones.get('LeftArm'), arms.bones.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
     } else {
+      // Primero la orientación: orientSupportHand usa _fpV/_fpV2/_fpV3 como temporales (antes pisaba el punto de
+      // agarre y la mano izquierda se iba ~1 m fuera del arma)
+      this.orientSupportHand(anchors?.support.style === 'side', wq, _fpQ2);
       if (reloadHand) _fpV.set(reloadHand.x, reloadHand.y - 0.03, reloadHand.z);
       else if (anchors) _fpV.set(anchors.support.x, anchors.support.y - 0.014, anchors.support.z);
       else _fpV.set(fg.x, fg.y - 0.035, fg.z);
-      this.orientSupportHand(anchors?.support.style === 'side', wq, _fpQ2);
       this.gripHand('L', wMesh, _fpV, _fpQ2, arms.palmL, 'Left');
     }
     arms.setGrip?.(melee ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : 'handle', !melee && !reloadHand ? 'forend' : 'relaxed');

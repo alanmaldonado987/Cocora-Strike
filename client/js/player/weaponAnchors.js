@@ -18,7 +18,7 @@ export const OPTIC_AXIS_ABOVE_RAIL = { tube_small: 0.026, reflex: 0.026, holo: 0
 export const EYE_RELIEF = { pistol: 0.3, revolver: 0.3, smg: 0.15, shotgun: 0.17, assault_rifle: 0.17, rifle: 0.18, sniper: 0.1, lmg_m60: 0.18 };
 
 /** Fracción (desde la empuñadura hasta la boca) donde la mano de soporte agarra, por arma. */
-const SUPPORT_AT = { smg: 0.55, shotgun: 0.55, assault_rifle: 0.5, rifle: 0.5, sniper: 0.5, lmg_m60: 0.45, hmg_m2: 0.4, rocket_launcher: 0.45 };
+const SUPPORT_AT = { smg: 0.5, shotgun: 0.5, assault_rifle: 0.42, rifle: 0.42, sniper: 0.4, lmg_m60: 0.4, hmg_m2: 0.38, rocket_launcher: 0.45 };
 const SIGHT_WINDOW = { pistol: [0.02, 0.9], revolver: [0.02, 0.9] };
 
 const under = (o, root) => {
@@ -140,6 +140,11 @@ export function measureWeapon(root, slot) {
       if (!ok && rs >= 0) { if (i - rs > bl) { bl = i - rs; bs = rs; } rs = -1; }
     }
     if (bs >= 0 && slot !== 'shotgun') szz = zAt(bs + (bl - 1) / 2);
+    // El tramo plano puede caer en el tubo de gases o junto a la boca: la mano no pasa de la mitad del guardamanos
+    const span = tipZ - gripZ;
+    const lo = gripZ + span * (sa - 0.1);
+    const hi = gripZ + span * (sa + 0.08);
+    szz = span > 0 ? Math.min(hi, Math.max(lo, szz)) : Math.max(hi, Math.min(lo, szz));
   }
   const si = idxOf(szz);
   const sb = Number.isFinite(bot[si]) ? bot[si] : gripY;

@@ -200,7 +200,7 @@ test('servidor: la caída de daño por distancia reduce el daño de un disparo r
 // ---------- Miras ----------
 
 test('miras: definiciones completas, retículas válidas y botín por cada accesorio', () => {
-  assert.deepEqual(ATTACHABLE_SIGHT_IDS, ['red_dot', 'holo', 'x2_5', 'x3', 'x4', 'night']);
+  assert.deepEqual(ATTACHABLE_SIGHT_IDS, ['red_dot', 'reflex', 'holo', 'x1_5', 'x2', 'x2_5', 'x3', 'x4', 'night']);
   const reticles = new Set();
   for (const id of ATTACHABLE_SIGHT_IDS) {
     const s = SIGHTS[id];
@@ -212,7 +212,10 @@ test('miras: definiciones completas, retículas válidas y botín por cada acces
     assert.equal(loot.autoPickup, false);
     assert.equal(sightIdFromLootType(loot.id), id);
   }
-  assert.equal(reticles.size, 6, 'seis formas distintas');
+  assert.equal(reticles.size, 9, 'nueve formas distintas');
+  assert.equal(SIGHTS.reflex.reticle, 'reflex');
+  assert.equal(SIGHTS.x1_5.magnification, 1.5);
+  assert.equal(SIGHTS.x2.magnification, 2);
   assert.ok(RETICLE_SVG.sniper);
   assert.equal(sightIdFromLootType('pistol'), null);
   assert.equal(sightIdFromLootType('sight_iron'), null);
@@ -222,9 +225,9 @@ test('miras: definiciones completas, retículas válidas y botín por cada acces
 });
 
 test('miras: compatibilidad por arma', () => {
-  assert.deepEqual([...compatibleSights('pistol')], ['red_dot']);
-  assert.deepEqual([...compatibleSights('revolver')], ['red_dot']);
-  assert.deepEqual([...compatibleSights('shotgun')], ['red_dot', 'holo']);
+  assert.deepEqual([...compatibleSights('pistol')], ['red_dot', 'reflex']);
+  assert.deepEqual([...compatibleSights('revolver')], ['red_dot', 'reflex']);
+  assert.deepEqual([...compatibleSights('shotgun')], ['red_dot', 'reflex', 'holo', 'x1_5']);
   for (const w of ['smg', 'assault_rifle', 'rifle', 'lmg_m60']) {
     for (const id of ATTACHABLE_SIGHT_IDS) assert.ok(isSightCompatible(w, id), `${w} ${id}`);
   }

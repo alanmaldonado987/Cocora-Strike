@@ -15,7 +15,7 @@ export const GRIP_POSES = Object.freeze({
   // Empuñadura de pistola o de fusil, con el índice algo más suelto
   handle: Object.freeze({ f1: 1.2, f2: 1.3, thumb: 0.75 }),
   // Mano de apoyo bajo el guardamanos
-  forend: Object.freeze({ f1: 0.7, f2: 0.6, thumb: 0.35 }),
+  forend: Object.freeze({ f1: 1.0, f2: 0.9, thumb: 0.3 }),
   // Granada o botiquín en la palma
   cup: Object.freeze({ f1: 0.95, f2: 1.05, thumb: 0.8 })
 });

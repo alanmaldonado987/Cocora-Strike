@@ -12,7 +12,13 @@ const mils = (axis, positions) => positions.map((p) => (axis === 'h' ? C(p, 50, 
 
 export const RETICLE_SVG = Object.freeze({
   // Punto rojo: un punto sólido
-  dot: C(50, 50, 3.4),
+  dot: C(50, 50, 4),
+  // Réflex: círculo rojo fino con punto central
+  reflex: C(50, 50, 24, 1.6) + C(50, 50, 2.2),
+  // 1.5x: cruz fina con punto rojo
+  cross_thin: L(10, 50, 44, 50, 1) + L(56, 50, 90, 50, 1) + L(50, 10, 50, 44, 1) + L(50, 56, 50, 90, 1) + C(50, 50, 2),
+  // 2x: poste con marcas de caída de bala
+  post_ticks: L(50, 50, 50, 92, 1.6) + L(8, 50, 40, 50, 1.4) + L(60, 50, 92, 50, 1.4) + L(44, 62, 56, 62, 1.2) + L(45, 72, 55, 72, 1.2) + L(46, 82, 54, 82, 1.2) + C(50, 50, 1.8),
   // Holográfica: círculo con punto central y cuatro marcas
   circle_dot: C(50, 50, 22, 1.8) + C(50, 50, 1.9) + L(50, 22, 50, 28, 1.6) + L(50, 72, 50, 78, 1.6) + L(22, 50, 28, 50, 1.6) + L(72, 50, 78, 50, 1.6),
   // 2.5x: cruz grande con hueco central

@@ -9,10 +9,27 @@ import {
   hasLineOfSight,
   GAME_PHASE,
   PLAYER_STATE,
-  WILDLIFE_STATE
+  WILDLIFE_STATE,
+  MOVE_MODE,
+  DEPLOY_CONFIG
 } from '../../shared/mapData.js';
 import { positionAt, resolveRewindTime } from './lagCompensation.js';
 import { S2C } from '../../shared/protocol.js';
+
+/**
+ * Punto de impacto pedido con un arma emplazada: finito y a una distancia horizontal de la boca del tubo dentro del
+ * alcance del arma (con un pequeño margen por redondeo). null si no vale.
+ * @param {{x:number,y:number,z:number}} origin
+ * @param {{x:number,y:number,z:number}|null|undefined} target
+ * @param {{ range: number, minRange?: number }} wSpec
+ */
+export function sanitizeDeployTarget(origin, target, wSpec) {
+  if (!target || !origin) return null;
+  const d = Math.hypot(target.x - origin.x, target.z - origin.z);
+  if (d < (wSpec.minRange || 0) * 0.9 || d > wSpec.range * 1.02) return null;
+  if (Math.abs(target.y - origin.y) > wSpec.range) return null;
+  return { x: target.x, y: target.y, z: target.z };
+}
 
 export const combatMethods = {
   handleShoot(socketId, payload) {
@@ -22,10 +39,22 @@ export const combatMethods = {
     if (shooter.isSwimming) return; // nadando el arma va guardada
     if (!payload || !payload.origin || !payload.dir) return;
 
+    // Armas emplazadas (mortero, tatuco, M2): solo con el montaje hecho; los morteros, al punto elegido dentro del alcance
+    let aimTarget = null;
+    const wSpec = WEAPONS[shooter.equipped];
+    if (wSpec?.deploy) {
+      if (shooter.moveMode !== MOVE_MODE.DEPLOYED) return;
+      if ((shooter.deployTimer || 0) < DEPLOY_CONFIG.setupSec * DEPLOY_CONFIG.serverSetupFraction) return;
+      if (wSpec.deploy === 'mortar') {
+        aimTarget = sanitizeDeployTarget(payload.origin, payload.target, wSpec);
+        if (!aimTarget) return;
+      }
+    }
+
     if (shooter.healingUntil > 0) {
       this.cancelHealForPlayer(shooter);
     }
-    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, null, payload.cookMs || 0);
+    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0);
   },
 
   // viewTime: instante (hora del servidor) en que el tirador veía a los demás; los bots no lo usan.
@@ -69,6 +98,17 @@ export const combatMethods = {
       y: (rawDir.y || 0) / baseLen,
       z: (rawDir.z || 0) / baseLen
     };
+    // Pegado a una pared, un cliente antiguo podía mandar la dirección desde la boca del arma (metida en la pared)
+    // hacia un punto que quedaba detrás: la bala salía hacia atrás. Nunca se dispara a espaldas de quien dispara.
+    if (!shooter.isBot && Number.isFinite(shooter.yaw)) {
+      const fx = Math.sin(shooter.yaw);
+      const fz = Math.cos(shooter.yaw);
+      const horiz = Math.hypot(baseDir.x, baseDir.z);
+      if (horiz > 0.2 && (baseDir.x * fx + baseDir.z * fz) / horiz < -0.2) {
+        baseDir.x = fx * horiz;
+        baseDir.z = fz * horiz;
+      }
+    }
 
     // Explosivos lanzables y armas de proyectil (lanzacohetes, morteros): no son disparos instantáneos
     if (wSpec.throwable) {
@@ -302,21 +342,25 @@ export const combatMethods = {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
 
     victim.hp = Math.max(0, victim.hp - amount);
+    // Muñeco de práctica: muestra el impacto y vuelve a vida completa (nunca cae)
+    const dummyHp = victim.hp;
+    if (victim.isDummy) victim.hp = victim.maxHp;
 
     this.io.emit(S2C.PLAYER_DAMAGED, {
       targetId: victim.id,
       targetName: victim.name,
       attackerId: attacker ? attacker.id : null,
       damage: amount,
-      hp: victim.hp,
+      hp: dummyHp,
       maxHp: victim.maxHp,
       isHeadshot,
       source: sourceName,
       hitPoint: hitPoint || { x: victim.x, y: victim.y + 1.1, z: victim.z }
     });
 
-    if (victim.hp <= 0) {
+    if (victim.hp <= 0 && !victim.isDummy) {
       const aliveBefore = this.getAliveCount();
+      const wasInPlane = victim.state === PLAYER_STATE.PLANE;
       victim.alive = false;
       victim.isSliding = false;
       victim.isCrouching = false;
@@ -333,7 +377,8 @@ export const combatMethods = {
         ['sniper', 'rifle', 'assault_rifle', 'shotgun', 'smg', 'revolver', 'pistol'].find(
           (w) => victim.weapons[w]?.unlocked
         ) || 'ammo';
-      this.spawnDroppedLootPair(bestDrop, 'medkit', victim.x, victim.y, victim.z);
+      // Quien abandona desde el avión no deja su botín flotando en el cielo
+      if (!(sourceName === 'quit' && wasInPlane)) this.spawnDroppedLootPair(bestDrop, 'medkit', victim.x, victim.y, victim.z);
 
       let killerLabel = attacker ? attacker.name : 'La Tormenta';
       if (sourceName === 'bear') killerLabel = 'Oso de Anteojos';
@@ -342,6 +387,7 @@ export const combatMethods = {
       else if (sourceName === 'drown') killerLabel = 'El Río Quindío';
       else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
       else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
+      else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';
 
       this.io.emit(S2C.PLAYER_ELIMINATED, {
         victimId: victim.id,
@@ -358,7 +404,7 @@ export const combatMethods = {
   getAliveCount() {
     let count = 0;
     for (const p of this.players.values()) {
-      if (p.alive && !p.spectating) count++;
+      if (p.alive && !p.spectating && !p.isDummy) count++;
     }
     return count;
   },
@@ -366,7 +412,7 @@ export const combatMethods = {
   checkWinCondition() {
     if (this.phase !== GAME_PHASE.PLAYING) return;
 
-    const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating);
+    const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
     if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) {
       this.phase = GAME_PHASE.ENDED;
@@ -375,7 +421,7 @@ export const combatMethods = {
       if (winner) winner.placement = 1;
 
       const ranking = Array.from(this.players.values())
-        .filter((p) => !p.spectating)
+        .filter((p) => !p.spectating && !p.isDummy)
         .map((p) => ({
           id: p.id,
           name: p.name,

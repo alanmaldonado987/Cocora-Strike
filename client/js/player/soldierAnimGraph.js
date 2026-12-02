@@ -97,6 +97,8 @@ export function createSoldierAnimGraph(mixer, clips) {
     [SOLDIER_NODES.slide]: new ClipState(action(SOLDIER_CLIPS.slide, false)),
     [SOLDIER_NODES.dead]: new ClipState(action(SOLDIER_CLIPS.dead, false))
   };
+  // Arrodillarse junto al arma emplazada (clip opcional: si no cargó, el agachado quieto hace de reposo)
+  if (clips.has(SOLDIER_CLIPS.kneelDown)) states[SOLDIER_NODES.kneel] = new ClipState(action(SOLDIER_CLIPS.kneelDown, false));
   for (const [name, state] of Object.entries(states)) state.name = name;
   const loco = states[SOLDIER_NODES.loco];
   const crouch = states[SOLDIER_NODES.crouch];
@@ -114,7 +116,7 @@ export function createSoldierAnimGraph(mixer, clips) {
      * anclas negativas (clips invertidos) con el mismo ritmo.
      */
     apply(choice, dir = 1) {
-      const state = states[choice.node] ?? loco;
+      const state = states[choice.node] ?? (choice.node === SOLDIER_NODES.kneel ? crouch : loco);
       if (state === loco || state === crouch) {
         const blend = (Number.isFinite(choice.blend) ? choice.blend : 0) * (dir < 0 ? -1 : 1);
         if (state.blendValue !== blend) state.setBlend(blend);

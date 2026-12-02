@@ -3,6 +3,8 @@
 // armería) en la mano, respirando en su pose de espera. Se gira arrastrando con el ratón.
 // Tiene su propio lienzo WebGL transparente sobre el fondo del lobby; solo dibuja mientras el lobby está a la vista
 // (a 30 fps como máximo) y libera el personaje anterior al cambiarlo.
+// Los demás jugadores reales de la sala (no los bots) aparecen a los lados con su personaje, su arma y su
+// apariencia, con el nombre y el nivel encima (como en la sala de espera de los shooters).
 
 import * as THREE from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
@@ -14,6 +16,15 @@ const BASE_YAW = 1.15; // de frente y un poco de tres cuartos (el modelo mira a 
 // Con arma de fuego la pose de apuntado gira el torso: se compensa para que siga mirando a la cámara
 const ARMED_YAW = 0.7;
 const baseYawFor = (weapon) => (weapon && weapon !== 'fists' ? ARMED_YAW : BASE_YAW);
+// Sitios de los compañeros: a los lados y un paso por detrás del jugador
+const MATE_SLOTS = [
+  { x: -1.15, z: -1.1 },
+  { x: 1.15, z: -1.1 },
+  { x: -2.15, z: -2.4 },
+  { x: 2.15, z: -2.4 }
+];
+const HALF_FOV_TAN = Math.tan(THREE.MathUtils.degToRad(26 / 2));
+const _proj = new THREE.Vector3();
 
 /** Sombra suave bajo los pies (textura radial generada una vez). */
 function createContactShadow() {
@@ -67,6 +78,18 @@ export function createLobbyShowcase({ container, isVisible }) {
 
   let avatar = null;
   let current = { character: null, weapon: 'fists', skins: null };
+  let selfLabel = { name: '', level: 1 };
+  /** @type {Map<string, { info: any, avatar: any, group: THREE.Group, tag: HTMLElement, slot: number }>} */
+  const mates = new Map();
+  const tagLayer = document.createElement('div');
+  tagLayer.className = 'lb-tags';
+  container.appendChild(tagLayer);
+  const selfTag = document.createElement('div');
+  selfTag.className = 'lb-tag lb-tag-self';
+  tagLayer.appendChild(selfTag);
+  const moreTag = document.createElement('div');
+  moreTag.className = 'lb-tag-more hidden';
+  tagLayer.appendChild(moreTag);
   let yaw = BASE_YAW;
   let yawVel = 0;
   let dragging = false;
@@ -80,11 +103,69 @@ export function createLobbyShowcase({ container, isVisible }) {
     const h = container.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // Encuadre de cuerpo entero: más cerca en pantallas anchas, más lejos si el contenedor es estrecho
-    const dist = camera.aspect < 0.75 ? 7.0 : 5.9;
-    camera.position.set(0, 1.05, dist);
-    camera.lookAt(0, 0.95, 0);
+    frameCamera();
+  }
+
+  /** Encuadre de cuerpo entero; con compañeros se aleja lo justo para que quepan todos. */
+  function frameCamera() {
+    // Más cerca en pantallas anchas, más lejos si el contenedor es estrecho
+    let dist = camera.aspect < 0.75 ? 7.0 : 5.9;
+    for (const m of mates.values()) {
+      const s = MATE_SLOTS[m.slot];
+      dist = Math.max(dist, (Math.abs(s.x) + 0.55) / (HALF_FOV_TAN * camera.aspect) + s.z);
+    }
+    dist = Math.min(dist, 12);
+    const lift = (dist - 5.9) * 0.06; // algo más alto al alejarse: se ven los nombres de los de atrás
+    camera.position.set(0, 1.05 + lift, dist);
+    camera.lookAt(0, 0.95 + lift * 0.5, -0.6 * Math.min(1, mates.size));
     camera.updateProjectionMatrix();
+  }
+
+  function tagHtml(name, level, self) {
+    const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    return `<span class="lb-tag-lvl">${Number(level) || 1}</span><span class="lb-tag-name">${esc(name || 'Jugador')}</span>${self ? '<span class="lb-tag-you">TÚ</span>' : ''}`;
+  }
+
+  /** Coloca la etiqueta HTML sobre la cabeza (proyección de la cámara). */
+  function placeTag(tag, x, y, z) {
+    _proj.set(x, y, z).project(camera);
+    const visible = _proj.z < 1 && Math.abs(_proj.x) < 1.1 && Math.abs(_proj.y) < 1.1;
+    tag.style.display = visible ? '' : 'none';
+    if (!visible) return;
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    tag.style.transform = `translate(-50%, -100%) translate(${((_proj.x + 1) / 2) * w}px, ${((1 - _proj.y) / 2) * h}px)`;
+  }
+
+  function buildMate(info, slot) {
+    const group = new THREE.Group();
+    const s = MATE_SLOTS[slot];
+    group.position.set(s.x, 0, s.z);
+    // Mirando hacia la cámara, girados un poco hacia el centro
+    group.rotation.y = baseYawFor(info.weapon) - Math.sign(s.x) * 0.35;
+    const shadow = createContactShadow();
+    group.add(shadow);
+    const av = createVoxelAvatar('', info.colorIdx || 0, true, info.weaponSkins || null, info.character || 'auto');
+    av.setWeapon(info.weapon || 'fists');
+    group.add(av.root);
+    scene.add(group);
+    const tag = document.createElement('div');
+    tag.className = 'lb-tag';
+    tag.innerHTML = tagHtml(info.name, info.level, false);
+    tagLayer.appendChild(tag);
+    const m = { info, avatar: av, group, tag, slot, phase: Math.random() * 10 };
+    for (let i = 0; i < 40; i++) animateMate(m, 0.05);
+    return m;
+  }
+
+  function disposeMate(m) {
+    m.group.removeFromParent();
+    m.avatar.dispose?.();
+    m.tag.remove();
+  }
+
+  function animateMate(m, dt) {
+    m.avatar.animate(0, PLAYER_STATE.GROUND, m.info.weapon || 'fists', -0.05, MOVE_MODE.IDLE, dt, false, false, false, 0, -1);
   }
 
   function rebuild() {
@@ -123,7 +204,14 @@ export function createLobbyShowcase({ container, isVisible }) {
     }
     turntable.rotation.y = yaw;
     stepAnimation(step);
+    for (const m of mates.values()) animateMate(m, step);
     renderer.render(scene, camera);
+    // Nombres y niveles sobre las cabezas
+    placeTag(selfTag, 0, 2.08, 0);
+    for (const m of mates.values()) {
+      const s = MATE_SLOTS[m.slot];
+      placeTag(m.tag, s.x, 2.08, s.z);
+    }
   }
 
   // Girar arrastrando (con inercia al soltar)
@@ -172,6 +260,59 @@ export function createLobbyShowcase({ container, isVisible }) {
         if (skinsChanged) avatar.setWeaponSkins?.(current.skins);
         avatar.setWeapon(current.weapon);
       }
+    },
+    /** Nombre y nivel propios (etiqueta sobre el personaje del centro). */
+    setSelf({ name, level }) {
+      selfLabel = { name: name ?? selfLabel.name, level: level ?? selfLabel.level };
+      selfTag.innerHTML = tagHtml(selfLabel.name, selfLabel.level, true);
+      selfTag.classList.toggle('hidden', !selfLabel.name);
+    },
+    /**
+     * Compañeros de sala (solo humanos, sin uno mismo). Se reconstruye solo quien cambió de personaje.
+     * @param {Array<{ id: string, name: string, level?: number, character?: string, weapon?: string,
+     *   weaponSkins?: Record<string, string>, colorIdx?: number }>} list
+     */
+    setMates(list) {
+      const shown = (list || []).slice(0, MATE_SLOTS.length);
+      const keep = new Set(shown.map((p) => p.id));
+      for (const [id, m] of mates) {
+        if (!keep.has(id)) {
+          disposeMate(m);
+          mates.delete(id);
+        }
+      }
+      const used = new Set([...mates.values()].map((m) => m.slot));
+      for (const info of shown) {
+        const m = mates.get(info.id);
+        const skinsKey = JSON.stringify(info.weaponSkins || null);
+        if (m) {
+          if (m.info.character !== info.character || m.skinsKey !== skinsKey) {
+            const slot = m.slot;
+            disposeMate(m);
+            const fresh = buildMate(info, slot);
+            fresh.skinsKey = skinsKey;
+            mates.set(info.id, fresh);
+          } else {
+            if (m.info.weapon !== info.weapon) {
+              m.avatar.setWeapon(info.weapon || 'fists');
+              m.group.rotation.y = baseYawFor(info.weapon) - Math.sign(MATE_SLOTS[m.slot].x) * 0.35;
+            }
+            m.info = info;
+            m.tag.innerHTML = tagHtml(info.name, info.level, false);
+          }
+          continue;
+        }
+        let slot = 0;
+        while (used.has(slot)) slot++;
+        used.add(slot);
+        const fresh = buildMate(info, slot);
+        fresh.skinsKey = skinsKey;
+        mates.set(info.id, fresh);
+      }
+      const extra = (list || []).length - shown.length;
+      moreTag.classList.toggle('hidden', extra <= 0);
+      moreTag.textContent = extra > 0 ? `+${extra} en la sala` : '';
+      frameCamera();
     },
     start() {
       cancelAnimationFrame(raf);

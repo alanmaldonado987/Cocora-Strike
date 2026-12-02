@@ -13,8 +13,10 @@ import {
   stepCriticallyDampedSpring,
   stepCriticallyDampedSpring3D,
   raycastVoxels,
-  PLAYER_STATE
+  PLAYER_STATE,
+  MOVE_MODE
 } from '/shared/mapData.js';
+import { getSettings } from '../core/settings.js';
 
 const _camLookDir = new THREE.Vector3();
 const _camRightVec = new THREE.Vector3();
@@ -165,7 +167,7 @@ export const cameraMethods = {
     const adsBobAtten = this.aimingZoom ? 0.22 : 1.0;
 
     if ((this.cameraMode === 'first' || sniperAds) && this.alive) {
-      let targetFov = CAMERA_FEEL_CONFIG.baseFirstFov + sprintFovDelta;
+      let targetFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov + sprintFovDelta;
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
       else if (this.aimingZoom && this.equipped !== 'fists') targetFov = wSpec.adsFov || 56;
       const newFirstFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
@@ -206,9 +208,11 @@ export const cameraMethods = {
       return;
     }
 
-    let targetFov = this.aimingZoom
+    // Mortero emplazado: el clic derecho no hace zoom; la cámara se aleja y sube para ver al artillero y la parábola
+    const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
+    let targetFov = this.aimingZoom && !deployCam
       ? (wSpec.adsFov || 54)
-      : CAMERA_FEEL_CONFIG.baseThirdFov + sprintFovDelta;
+      : CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);
     const newThirdFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
     if (Math.abs(newThirdFov - this.camera.fov) > 0.005) {
@@ -216,9 +220,9 @@ export const cameraMethods = {
       this.camera.updateProjectionMatrix();
     }
 
-    let desiredDist = this.aimingZoom ? 2.15 : 3.35;
-    let shoulderOffset = this.aimingZoom ? 0.78 : 0.54;
-    let targetPivotH = this.isSliding ? 1.05 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
+    let desiredDist = deployCam ? 4.4 : this.aimingZoom ? 2.15 : 3.35;
+    let shoulderOffset = deployCam ? 0.95 : this.aimingZoom ? 0.78 : 0.54;
+    let targetPivotH = deployCam ? 1.75 : this.isSliding ? 1.05 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
 
     if (this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING) {
       const diveCamT = this.state === PLAYER_STATE.SKYDIVING ? Math.max(0, Math.min(1, (-this.pitch - 0.18) / 0.85)) : 0;

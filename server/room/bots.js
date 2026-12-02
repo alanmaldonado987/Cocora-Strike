@@ -15,6 +15,7 @@ import {
   BOT_AI_CONFIG,
   PARACHUTE_CONFIG,
   HEAL_CONFIG,
+  DEPLOY_CONFIG,
   computeFallDamage,
   computeTargetDescentSpeed,
   getRiverCenterWorldX,
@@ -426,6 +427,18 @@ export const botsMethods = {
       moveSpeed = 5.4;
     }
 
+    // Mortero, tatuco o M2 con un enemigo a tiro: se queda quieto y emplazado (como el jugador) y no dispara hasta montarlo
+    const deploySpec = WEAPONS[bot.equipped]?.deploy ? WEAPONS[bot.equipped] : null;
+    const botDeploy = Boolean(
+      deploySpec && nearestEnemy && bot.onGround && !bot.isSwimming && !outsideSafe && now >= ai.evadeUntil &&
+        nearestEnemyDist >= (deploySpec.minRange || 0) && nearestEnemyDist <= deploySpec.range * 0.9
+    );
+    ai.deployT = botDeploy ? (ai.deployT || 0) + dt : 0;
+    if (botDeploy) {
+      desiredGoal = { x: bot.x, z: bot.z };
+      moveSpeed = 0;
+    }
+
     // Ruta por la malla de navegación (Recast) hacia el objetivo: se camina a la próxima esquina; sin malla, recto
     const nav = this.navService?.getNav(this.seed) ?? null;
     const waypoint = nav
@@ -553,14 +566,17 @@ export const botsMethods = {
           // Granada o explosivo con tiro parabólico hacia los pies del enemigo
           ai.nextThrowAt = now + BOT_THROW_COOLDOWN_MS;
           this.throwExplosive(bot, _botShotOrigin, { x: 0, y: 1, z: 0 }, now, enemyFeet);
-        } else if (wSpec && wSpec.projectile && nearestEnemyDist <= wSpec.range * 0.9 && (clearShot || EXPLOSIVES[wSpec.projectile]?.lob)) {
+        } else if (
+          wSpec && wSpec.projectile && nearestEnemyDist <= wSpec.range * 0.9 && (clearShot || EXPLOSIVES[wSpec.projectile]?.lob) &&
+          (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)
+        ) {
           // Lanzacohetes y morteros: el mortero dispara por encima de obstáculos al punto del enemigo
           _botShotDir.x = nearestEnemy.x - _botShotOrigin.x;
           _botShotDir.y = aimTargetY - _botShotOrigin.y;
           _botShotDir.z = nearestEnemy.z - _botShotOrigin.z;
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult, null, enemyFeet);
           ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs * 2;
-        } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85) {
+        } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85 && (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)) {
           const baseJitter = 0.055 * diffCfg.spreadMult;
           _botShotDir.x = nearestEnemy.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
           _botShotDir.y = aimTargetY - _botShotOrigin.y + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
@@ -576,6 +592,12 @@ export const botsMethods = {
       bot.yaw = normalizeAngle(bot.yaw + normalizeAngle(moveYaw - bot.yaw) * Math.min(1, dt * 10));
     }
 
+    // Emplazado no está atascado: quieto a propósito
+    if (botDeploy) {
+      ai.stuckTimer = 0;
+      ai.stuckRefX = bot.x;
+      ai.stuckRefZ = bot.z;
+    }
     ai.stuckTimer += dt;
     if (ai.stuckTimer >= 1.2) {
       const netAdvance = Math.hypot(bot.x - ai.stuckRefX, bot.z - ai.stuckRefZ);
@@ -598,7 +620,9 @@ export const botsMethods = {
 
     const movedStep = Math.hypot(bot.x - prevX, bot.z - prevZ);
     bot.animWalk = movedStep > 0.01 ? bot.animWalk + dt * (moveSpeed > 6.5 ? 12 : 8.5) : bot.animWalk;
-    bot.moveMode = bot.isSliding
+    bot.moveMode = botDeploy && bot.onGround
+      ? MOVE_MODE.DEPLOYED
+      : bot.isSliding
       ? MOVE_MODE.SLIDE
       : !bot.onGround
       ? bot.vy > 0.6

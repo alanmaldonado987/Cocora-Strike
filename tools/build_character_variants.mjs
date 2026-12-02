@@ -2,9 +2,10 @@
 // Personajes de CocoraStrikeUnity (paisa, guerrillero) -> cuerpos con piel para el soldado de la web.
 //
 // Los GLB de Unity (Meshy) tienen textura pero no esqueleto. Están en pose T, con la misma convención que el soldado
-// base (alto normalizado a 2 unidades, mirando a +Z), así que se les copia el esqueleto de soldier.glb y se transfieren
-// sus pesos de piel por vecinos más cercanos (más un suavizado sobre la malla). El esqueleto queda idéntico al del
-// soldado base, de modo que los clips compartidos (que traen traslaciones por hueso) encajan sin estirar.
+// base (alto normalizado a 2 unidades, mirando a +Z), así que se les copia el esqueleto de soldier.glb, se transfieren
+// sus pesos de piel por vecinos más cercanos y, al final, el esqueleto se ajusta a las proporciones del cuerpo nuevo
+// con pesos recalculados (tools/lib/characterRigFit.mjs). El juego adapta los clips a cada cuerpo
+// (client/js/player/clipRetarget.js), así que las longitudes propias de los huesos no estiran la malla.
 //
 // Uso: node tools/build_character_variants.mjs <carpeta Models/Characters de Unity> [salida]
 //   salida por defecto: client/assets/models/characters
@@ -14,6 +15,8 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, dedup, meshopt } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
+import { refitCharacterRig } from './lib/characterRigFit.mjs';
+import { addFingerBones, removeFingerBones } from './lib/handRig.mjs';
 
 export const CHARACTER_SOURCES = Object.freeze([
   { id: 'paisa', src: 'paisa_farmer.glb', out: 'character_paisa.glb' },
@@ -279,6 +282,11 @@ async function buildOne(templatePath, srcPath, outPath) {
   tex.setImage(new Uint8Array(jpeg)).setMimeType('image/jpeg');
   mat.setBaseColorTexture(tex).setNormalTexture(null).setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(1);
 
+  // Esqueleto ajustado a ESTE cuerpo (muñecas, codos, rodillas, tobillos, cuello) y pesos nuevos
+  // (la plantilla trae los dedos del soldado: se quitan y se rehacen para la mano de este cuerpo)
+  removeFingerBones(tpl);
+  refitCharacterRig(tpl, await io.read(templatePath));
+  addFingerBones(tpl);
   for (const anim of tRoot.listAnimations()) anim.dispose();
   await tpl.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   await io.write(outPath, tpl);

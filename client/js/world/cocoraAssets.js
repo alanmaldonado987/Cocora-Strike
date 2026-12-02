@@ -16,7 +16,9 @@ const BASE = '/assets/models/';
 /**
  * Catálogo de modelos estáticos. `size`: medida objetivo en metros del lado más largo (o `height` para la
  * altura). `yaw`: giro para que el frente/cañón del modelo quede hacia +Z. `grip`: fracción del largo (desde la
- * culata, 0..1) donde va la mano; el origen del modelo queda en ese punto para montarlo en la mano.
+ * culata, 0..1) donde va la mano; el origen del modelo queda en ese punto para montarlo en la mano. `hand`: [y, z]
+ * (m, respecto a ese origen) de la parte alta de la empuñadura de pistola, donde se cierra el puño del avatar; medido
+ * sobre vistas laterales del modelo (en las armas largas el origen cae en la culata o el cajón).
  */
 export const COCORA_MODELS = Object.freeze({
   // Botín
@@ -26,16 +28,16 @@ export const COCORA_MODELS = Object.freeze({
   // Armas de época (equivalente histórico de cada arma del juego)
   pistol_9mm: { url: 'weapons/pistol_9mm.glb', size: 0.22, yaw: Math.PI / 2, grip: 0.22 },
   revolver_38: { url: 'weapons/revolver_38.glb', size: 0.27, yaw: Math.PI / 2, grip: 0.22 },
-  shotgun: { url: 'weapons/shotgun.glb', size: 1.0, yaw: Math.PI / 2, grip: 0.38 },
-  smg: { url: 'weapons/smg.glb', size: 0.48, yaw: Math.PI / 2, grip: 0.32 },
-  akm: { url: 'weapons/akm.glb', size: 0.88, yaw: Math.PI / 2, grip: 0.36 },
-  fal: { url: 'weapons/fal.glb', size: 1.08, yaw: Math.PI / 2, grip: 0.36 },
-  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34 },
-  galil: { url: 'weapons/galil.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.36 },
-  m4_carbine: { url: 'weapons/m4_carbine.glb', size: 0.86, yaw: Math.PI / 2, grip: 0.36 },
+  shotgun: { url: 'weapons/shotgun.glb', size: 1.0, yaw: Math.PI / 2, grip: 0.38, hand: [-0.035, -0.056] },
+  smg: { url: 'weapons/smg.glb', size: 0.48, yaw: Math.PI / 2, grip: 0.32, hand: [-0.021, -0.003] },
+  akm: { url: 'weapons/akm.glb', size: 0.88, yaw: Math.PI / 2, grip: 0.36, hand: [0.037, 0.122] },
+  fal: { url: 'weapons/fal.glb', size: 1.08, yaw: Math.PI / 2, grip: 0.36, hand: [-0.022, -0.075] },
+  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34, hand: [-0.024, -0.048] },
+  galil: { url: 'weapons/galil.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.36, hand: [-0.033, -0.04] },
+  m4_carbine: { url: 'weapons/m4_carbine.glb', size: 0.86, yaw: Math.PI / 2, grip: 0.36, hand: [-0.037, -0.012] },
   combat_knife: { url: 'weapons/combat_knife.glb', size: 0.32, yaw: Math.PI / 2, grip: 0.15 },
   // Armas pesadas (tecla 8) y explosivos lanzables (tecla 9)
-  m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2, grip: 0.4 },
+  m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2, grip: 0.4, hand: [-0.03, -0.225] },
   m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3 },
   mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
@@ -185,6 +187,8 @@ export function createCocoraModel(key) {
     tip.position.set(0, (tpl.box.min.y + tpl.box.max.y) * 0.5 + 0.02, tpl.box.max.z);
     root.add(tip);
     root.userData.muzzleTip = tip;
+    const hand = COCORA_MODELS[key].hand;
+    if (hand) root.userData.gripPos = new THREE.Vector3(0, hand[0], hand[1]);
   }
   return root;
 }

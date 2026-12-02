@@ -93,3 +93,36 @@ test('paracaídas (servidor): el paso con la misma pulsación que lo abrió no l
     clearInterval(room.tickInterval);
   }
 });
+
+function fallingFrom(height, vy = -6) {
+  const st = createPlayerKinematicState({ x: X, y: FLOOR + height, z: Z, onGround: false, state: PLAYER_STATE.GROUND });
+  st.vy = vy;
+  st.coyoteTimer = 0;
+  st.airPeakY = FLOOR + height + 1;
+  return st;
+}
+
+test('paracaídas: al caer de un sitio alto se abre solo', () => {
+  const st = fallingFrom(PARACHUTE_CONFIG.groundAutoOpenClearance + 8);
+  steps(st, 3);
+  assert.equal(st.state, PLAYER_STATE.PARACHUTING);
+});
+
+test('paracaídas: en una caída media se abre a mano (y no solo)', () => {
+  const h = PARACHUTE_CONFIG.groundAutoOpenClearance - 2;
+  const solo = fallingFrom(h);
+  steps(solo, 2);
+  assert.equal(solo.state, PLAYER_STATE.GROUND, 'sin pulsar no se abre');
+  const manual = fallingFrom(h);
+  steps(manual, 1);
+  steps(manual, 1, pressF);
+  assert.equal(manual.state, PLAYER_STATE.PARACHUTING);
+});
+
+test('paracaídas: un salto normal en el suelo nunca lo abre', () => {
+  const st = createPlayerKinematicState({ x: X, y: FLOOR, z: Z, onGround: true, state: PLAYER_STATE.GROUND });
+  const jump = { ...idle, buttons: PLAYER_INPUT_BUTTONS.JUMP };
+  steps(st, 1, jump);
+  steps(st, 60, jump);
+  assert.equal(st.state, PLAYER_STATE.GROUND);
+});

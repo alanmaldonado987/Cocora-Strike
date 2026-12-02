@@ -20,12 +20,14 @@ import {
   createStepEvents,
   stepPlayer,
   MOVE_MODE,
-  PLAYER_STATE
+  PLAYER_STATE,
+  WEAPONS
 } from '/shared/mapData.js';
 import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { inputMethods } from '../core/input.js';
+import { spectatorMethods } from './spectator.js';
 import { mixMethods } from '../core/mixin.js';
 import { predictionMethods } from '../net/prediction.js';
 import { AVATAR_COLORS, createVoxelAvatar } from './avatar.js';
@@ -332,6 +334,14 @@ export class LocalPlayerController {
       return;
     }
 
+    // Eliminado o espectando: la cámara sigue a otro jugador o vuela libre (ver ./spectator.js)
+    if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
+      this.fpCanopy.visible = false;
+      this.fpRig.update(dt, { visible: false, state: this.state });
+      this.updateSpectator(dt, mapData);
+      return;
+    }
+
     stepRecoilSpring(this.recoilState, dt, WEAPON_FEEL_CONFIG);
 
     let movingHoriz = false;
@@ -553,7 +563,8 @@ export class LocalPlayerController {
         this.cameraMode === 'third'
           ? Math.max(0, Math.min(1, (this.smoothCamDist - 0.72) / 1.05))
           : 0;
-      const adsAlpha = this.aimingZoom ? Math.min(camCloseFade, 0.85) : camCloseFade;
+      // Con el mortero emplazado el clic derecho no es mira: el artillero se ve entero
+      const adsAlpha = this.aimingZoom && !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') ? Math.min(camCloseFade, 0.85) : camCloseFade;
       const showLocalBody = this.alive && this.cameraMode === 'third' && !sniperAds && adsAlpha > 0.08;
       this.avatar.root.visible = showLocalBody;
       if (this.alive) {
@@ -564,6 +575,7 @@ export class LocalPlayerController {
         this.avatar.root.position.set(renderX, renderY, renderZ);
         this.avatar.root.rotation.set(0, this.yaw, 0);
         this.avatar.setWeapon(this.equipped);
+        this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
         this._airControl.vy =
           this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING
             ? -(this.currentDescentSpeed || Math.abs(this.vy || 0))
@@ -629,6 +641,7 @@ mixMethods(
   LocalPlayerController,
   predictionMethods,
   inputMethods,
+  spectatorMethods,
   weaponMethods,
   viewmodelMethods,
   cameraMethods,

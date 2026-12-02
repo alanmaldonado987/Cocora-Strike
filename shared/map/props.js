@@ -2,6 +2,7 @@
 // Props del mapa: vegetación orgánica sin cuadrículas, cobertura táctica con colisión deslizante y spawns de fauna.
 // @ts-check
 
+import { fitRockCollider } from './rockShape.js';
 import {
   fbm2D,
   getRiverCenterWorldX,
@@ -20,6 +21,18 @@ import {
  * @param {object} ctx estado de las secciones anteriores
  * @returns {object} props generados
  */
+
+/**
+ * Colisión de una roca con su forma real: inclinada y escalada como se dibuja (ver ./rockShape.js). Antes era un
+ * cilindro vertical centrado en la base, más angosto que el modelo y sin tener en cuenta la inclinación: la roca se
+ * atravesaba, sobre todo por el lado hacia el que se inclina.
+ * @param {number} sink cuánto se hunde el cilindro bajo la base (rocas del cauce: hasta el lecho del río)
+ */
+function addRockCollider(colliders, x, y, z, sx, sy, sz, rotX, rotY, rotZ, sink = 0.5) {
+  const c = fitRockCollider(x, y, z, sx, sy, sz, rotX, rotY, rotZ);
+  colliders.addCylinder(c.x, c.z, c.r, y - sink, c.top, 'boulder');
+}
+
 export function buildProps(ctx) {
   const {
     bodegaRio,
@@ -90,18 +103,24 @@ export function buildProps(ctx) {
     const rz = craterZ + Math.sin(ang) * rr;
     const ry = getTerrainHeightAt(rx, rz);
     const sz = 1.05 + rng() * 0.85;
-    colliders.addCylinder(rx, rz, sz * 0.43, ry - 0.5, ry + sz * 0.72, 'boulder');
+    const csx = sz * (0.9 + rng() * 0.22);
+    const csy = sz * (0.82 + rng() * 0.28);
+    const csz = sz * (0.9 + rng() * 0.22);
+    const crx = (rng() - 0.5) * 0.45;
+    const cry = rng() * Math.PI * 2;
+    const crz = (rng() - 0.5) * 0.45;
+    addRockCollider(colliders, rx, ry, rz, csx, csy, csz, crx, cry, crz);
     props.boulders.push({
       x: rx,
       y: ry,
       z: rz,
       scale: sz,
-      sx: sz * (0.9 + rng() * 0.22),
-      sy: sz * (0.82 + rng() * 0.28),
-      sz: sz * (0.9 + rng() * 0.22),
-      rotX: (rng() - 0.5) * 0.45,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.45,
+      sx: csx,
+      sy: csy,
+      sz: csz,
+      rotX: crx,
+      rotY: cry,
+      rotZ: crz,
       colorHex: craterColors[i % craterColors.length]
     });
   }
@@ -114,18 +133,25 @@ export function buildProps(ctx) {
     const bedY = getTerrainHeightAt(cx, wz);
     const rockScale = 1.35 + rng() * 1.15;
     const emergenceY = Math.max(bedY + 0.15, WATER_LEVEL - 0.18);
-    colliders.addCylinder(cx, wz, rockScale * 0.42, bedY - 0.4, emergenceY + rockScale * 0.62, 'boulder');
+    const rsx = rockScale * (0.95 + rng() * 0.22);
+    const rsy = rockScale * (0.78 + rng() * 0.22);
+    const rsz = rockScale * (0.95 + rng() * 0.22);
+    // Desde el lecho hasta la parte que sobresale del agua
+    const rrx = (rng() - 0.5) * 0.55;
+    const rry = rng() * Math.PI * 2;
+    const rrz = (rng() - 0.5) * 0.55;
+    addRockCollider(colliders, cx, emergenceY, wz, rsx, rsy, rsz, rrx, rry, rrz, emergenceY - bedY + 0.4);
     props.riverCobbles.push({
       x: cx,
       y: emergenceY,
       z: wz,
       scale: rockScale,
-      sx: rockScale * (0.95 + rng() * 0.22),
-      sy: rockScale * (0.78 + rng() * 0.22),
-      sz: rockScale * (0.95 + rng() * 0.22),
-      rotX: (rng() - 0.5) * 0.55,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.55,
+      sx: rsx,
+      sy: rsy,
+      sz: rsz,
+      rotX: rrx,
+      rotY: rry,
+      rotZ: rrz,
       colorHex: wetRiverRockColors[Math.floor(rng() * wetRiverRockColors.length)]
     });
     props.riverFoam.push({ x: cx, y: WATER_LEVEL + 0.05, z: wz, scale: rockScale * 0.95, rotY: rng() * Math.PI * 2 });
@@ -149,20 +175,24 @@ export function buildProps(ctx) {
     const sz = 0.68 + Math.pow(rng(), 1.3) * 1.65;
     if (!exclusion.canPlace(rx, wz, sz * 0.5 + 0.55)) continue;
     exclusion.register(rx, wz, sz * 0.45 + 0.35);
-    if (sz >= 1.1) {
-      colliders.addCylinder(rx, wz, sz * 0.42, ry - 0.6, ry + sz * 0.58, 'boulder');
-    }
+    const bsx = sz * (0.92 + rng() * 0.28);
+    const bsy = sz * (0.72 + rng() * 0.28);
+    const bsz = sz * (0.92 + rng() * 0.28);
+    const brx = (rng() - 0.5) * 0.85;
+    const bry = rng() * Math.PI * 2;
+    const brz = (rng() - 0.5) * 0.85;
+    addRockCollider(colliders, rx, ry, wz, bsx, bsy, bsz, brx, bry, brz, 0.6);
     props.riverCobbles.push({
       x: rx,
       y: ry,
       z: wz,
       scale: sz,
-      sx: sz * (0.92 + rng() * 0.28),
-      sy: sz * (0.72 + rng() * 0.28),
-      sz: sz * (0.92 + rng() * 0.28),
-      rotX: (rng() - 0.5) * 0.85,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.85,
+      sx: bsx,
+      sy: bsy,
+      sz: bsz,
+      rotX: brx,
+      rotY: bry,
+      rotZ: brz,
       colorHex: wetRiverRockColors[Math.floor(rng() * wetRiverRockColors.length)]
     });
   }
@@ -327,11 +357,16 @@ export function buildProps(ctx) {
 
     const ewOrient = rng() < 0.5;
     const rotY = (ewOrient ? 0 : Math.PI * 0.5) + (rng() - 0.5) * 0.18;
-    const hx = ewOrient ? 1.95 : 0.34;
-    const hz = ewOrient ? 0.34 : 1.95;
+    // Medidas del tronco de CocoraStrikeUnity (fallen_log.glb ajustado): 3.94 m de largo, 1.28 de ancho y 0.78 de
+    // alto con escala 1; la colisión anterior (0.68 de ancho, sin escala) dejaba medio tronco atravesable
+    const scale = 0.92 + rng() * 0.25;
+    const halfLong = 1.9 * scale;
+    const halfWide = 0.6 * scale;
+    const hx = ewOrient ? halfLong : halfWide;
+    const hz = ewOrient ? halfWide : halfLong;
     exclusion.register(wx, wz, 2.1);
-    colliders.addBox(wx - hx, wx + hx, gy - 0.4, gy + 0.58, wz - hz, wz + hz, true, 'fallen_log');
-    props.fallenLogs.push({ x: wx, y: gy, z: wz, scale: 0.92 + rng() * 0.25, rotY });
+    colliders.addBox(wx - hx, wx + hx, gy - 0.4, gy + 0.72 * scale, wz - hz, wz + hz, true, 'fallen_log');
+    props.fallenLogs.push({ x: wx, y: gy, z: wz, scale, rotY });
   }
 
   // Máscara orgánica de bosques densos mezclados con claros abiertos
@@ -386,9 +421,7 @@ export function buildProps(ctx) {
     if (!exclusion.canPlace(wx, wz, radius + 0.85)) continue;
 
     exclusion.register(wx, wz, radius + 0.55);
-    if (sizeMeters >= 1.1) {
-      colliders.addCylinder(wx, wz, radius * 0.86, gy - 0.8, gy + sizeMeters * 0.72, 'boulder');
-    }
+    // La colisión se pone abajo, con la escala real de cada eje (mismo orden de rng: el mapa no cambia)
 
     let colorHex;
     if (wpHere.active && wpHere.distFromEdge < 12.0) {
@@ -399,17 +432,24 @@ export function buildProps(ctx) {
       colorHex = andeanGreyTints[Math.floor(rng() * andeanGreyTints.length)];
     }
 
+    const vsx = sizeMeters * (0.88 + rng() * 0.26);
+    const vsy = sizeMeters * (0.80 + rng() * 0.32);
+    const vsz = sizeMeters * (0.88 + rng() * 0.26);
+    const vrx = (rng() - 0.5) * 0.62;
+    const vry = rng() * Math.PI * 2;
+    const vrz = (rng() - 0.5) * 0.62;
+    addRockCollider(colliders, wx, gy, wz, vsx, vsy, vsz, vrx, vry, vrz, 0.8);
     props.boulders.push({
       x: wx,
       y: gy,
       z: wz,
       scale: sizeMeters,
-      sx: sizeMeters * (0.88 + rng() * 0.26),
-      sy: sizeMeters * (0.80 + rng() * 0.32),
-      sz: sizeMeters * (0.88 + rng() * 0.26),
-      rotX: (rng() - 0.5) * 0.62,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.62,
+      sx: vsx,
+      sy: vsy,
+      sz: vsz,
+      rotX: vrx,
+      rotY: vry,
+      rotZ: vrz,
       colorHex
     });
   }
@@ -431,7 +471,8 @@ export function buildProps(ctx) {
 
     const scale = 0.75 + rng() * 0.70; // 0.75x a 1.45x
     exclusion.register(wx, wz, 2.55);
-    colliders.addCylinder(wx, wz, 0.35 * scale, gy - 0.25, gy + 16.4 * scale, 'palm_trunk');
+    // Tronco de la palma de Unity: ~0.45 m de radio en la base (antes 0.35)
+    colliders.addCylinder(wx, wz, 0.42 * scale, gy - 0.25, gy + 16.4 * scale, 'palm_trunk');
     props.waxPalms.push({ x: wx, y: gy, z: wz, scale, rotY: rng() * Math.PI * 2 });
   }
 
@@ -451,7 +492,8 @@ export function buildProps(ctx) {
 
     const scale = 0.75 + rng() * 0.70; // 0.75x a 1.45x
     exclusion.register(wx, wz, 3.2);
-    colliders.addCylinder(wx, wz, 0.43 * scale, gy, gy + 6.5 * scale, 'tree_trunk');
+    // Tronco del árbol de niebla de Unity: ~0.65 m de radio a la altura del cuerpo (antes 0.43)
+    colliders.addCylinder(wx, wz, 0.62 * scale, gy, gy + 6.5 * scale, 'tree_trunk');
     props.cloudTrees.push({ x: wx, y: gy, z: wz, scale, rotY: rng() * Math.PI * 2 });
   }
 
@@ -767,20 +809,20 @@ export function buildProps(ctx) {
   };
   placeSpecies(props.jungleTrees, 85, 6000, {
     margin: 40, waterEdge: 6, minAboveWater: 1.0, maxSlope: 0.7, exclusionR: 4.2, registerR: 3.8,
-    scaleMin: 0.8, scaleRange: 0.6, density: [-260, 190, 0.40, 0.10], trunkR: 0.7, trunkH: 9, tag: 'tree_trunk'
+    scaleMin: 0.8, scaleRange: 0.6, density: [-260, 190, 0.40, 0.10], trunkR: 1.5, trunkH: 9, tag: 'tree_trunk' // tronco con raíces: ~1.8 m de radio a la altura del cuerpo
   });
   placeSpecies(props.junglePalms, 75, 4600, {
     margin: 38, waterEdge: 4, minAboveWater: 0.8, maxSlope: 0.75, exclusionR: 2.4, registerR: 2.2,
-    scaleMin: 0.8, scaleRange: 0.5, density: [70, 310, 0.36, 0.18], trunkR: 0.3, trunkH: 11, tag: 'palm_trunk'
+    scaleMin: 0.8, scaleRange: 0.5, density: [70, 310, 0.36, 0.18], trunkR: 0.4, trunkH: 11, tag: 'palm_trunk'
   });
   // Guadua: matas a orillas del río y las quebradas
   placeSpecies(props.guadua, 60, 5000, {
     margin: 36, waterEdge: 4, maxWaterDist: 34, minAboveWater: 0.6, maxSlope: 0.7, exclusionR: 3.0, registerR: 2.8,
-    scaleMin: 0.8, scaleRange: 0.5, trunkR: 0.9, trunkH: 8, tag: 'tree_trunk'
+    scaleMin: 0.8, scaleRange: 0.5, trunkR: 1.2, trunkH: 8, tag: 'tree_trunk' // mata de tallos de ~0.5 a 2 m del centro
   });
   placeSpecies(props.plantains, 60, 2000, {
     margin: 40, waterEdge: 5, minAboveWater: 1.0, maxSlope: 0.55, exclusionR: 1.8, registerR: 1.6,
-    scaleMin: 0.8, scaleRange: 0.45, forbidTrail: true, trunkR: 0.25, trunkH: 3.2, tag: 'tree_trunk'
+    scaleMin: 0.8, scaleRange: 0.45, forbidTrail: true, trunkR: 0.3, trunkH: 3.2, tag: 'tree_trunk'
   });
 
   return {

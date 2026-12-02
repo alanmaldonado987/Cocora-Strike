@@ -10,7 +10,8 @@ import {
   ANIMATION_FEEL_CONFIG,
   MOVE_MODE,
   PLAYER_STATE,
-  WEAPONS
+  WEAPONS,
+  EXPLOSIVES
 } from '/shared/mapData.js';
 import { Frustum, Matrix4, Sphere } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
@@ -52,6 +53,11 @@ export class NetworkManager {
     s.on(S2C.LOBBY_JOINED, (data) => {
       this.selfId = data.selfId;
       this.callbacks.onLobbyJoined?.(data);
+    });
+
+    s.on(S2C.KICKED, (data) => {
+      this.kicked = true;
+      this.callbacks.onKicked?.(data);
     });
 
     s.on(S2C.LOBBY_STATE, (data) => {
@@ -112,7 +118,9 @@ export class NetworkManager {
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
       if (shooterEntry) {
-        shooterEntry.avatar.triggerFireEffect();
+        // Explosivo lanzado: gesto por encima del hombro (o agacharse a plantar la mina); el resto, efecto de disparo
+        if (data.weapon === 'throwable') shooterEntry.avatar.triggerThrow?.(EXPLOSIVES[shooterEntry.weaponSkins?.throwable]?.kind);
+        else shooterEntry.avatar.triggerFireEffect();
       }
       this.callbacks.onShotFired?.(data);
     });
@@ -257,6 +265,7 @@ export class NetworkManager {
         entry.maxHp = pData.maxHp ?? entry.maxHp;
         entry.avatar.setHealth(entry.hp, entry.maxHp);
         entry.equipped = pData.equipped;
+        entry.mag = pData.mag;
         entry.alive = pData.alive;
         // Recarga: el progreso se estima desde que empezó (el servidor solo envía si está recargando)
         if (pData.reloading && !entry.reloading) entry.reloadStartLocal = performance.now();
@@ -440,6 +449,7 @@ export class NetworkManager {
         entry.airControl.moveSide = 0;
       }
 
+      entry.avatar.setDeployLoaded?.(!(entry.mag <= 0));
       entry.avatar.animate(
         animPhaseToRender,
         entry.state,
@@ -567,6 +577,21 @@ export class NetworkManager {
     this.socket.emit(C2S.CLEAR_BOTS);
   }
 
+  /** Anfitrión: expulsar a otro jugador de la sala. */
+  kickPlayer(targetId) {
+    if (targetId) this.socket.emit(C2S.KICK_PLAYER, { targetId });
+  }
+
+  /** Práctica: poner los muñecos de tiro delante de uno. */
+  practiceDummiesHere() {
+    this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
+  }
+
+  /** Anfitrión: ceder el mando de la sala a otro jugador. */
+  transferHost(targetId) {
+    if (targetId) this.socket.emit(C2S.TRANSFER_HOST, { targetId });
+  }
+
   startGame(options = {}) {
     if (typeof options === 'boolean') {
       this.socket.emit(C2S.START_GAME, { autoFillBots: options });
@@ -615,6 +640,11 @@ export class NetworkManager {
 
   requestBreakWindow(windowId) {
     if (windowId) this.socket.emit(C2S.PLAYER_BREAK_WINDOW, { windowId });
+  }
+
+  /** Abandonar la partida en curso (queda eliminado). */
+  forfeit() {
+    this.socket.emit(C2S.PLAYER_FORFEIT);
   }
 
   resetLobby() {

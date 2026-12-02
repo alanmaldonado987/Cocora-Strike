@@ -38,8 +38,13 @@ import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
+import { createGameMenu } from './ui/gameMenu.js';
+import { createScoreboard } from './ui/scoreboard.js';
+import { createPracticeArsenal } from './ui/practiceArsenal.js';
+import { createSettingsMenu } from './ui/settingsMenu.js';
+import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
-import { recordMatch, loadNickname, saveNickname } from './ui/playerStats.js';
+import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
@@ -88,6 +93,17 @@ const upscaler = renderer.isWebGLRenderer
   : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
+// La música del lobby se intenta encender ya al cargar (y el tema se descarga mientras tanto). Si el navegador lo
+// permite (p. ej. Chrome en una dirección donde ya se jugó a menudo, o con la reproducción automática permitida)
+// suena enseguida; si no, el audio queda en pausa y arranca con el primer clic, toque o tecla en CUALQUIER parte.
+audio.init();
+{
+  const unlockAudio = () => {
+    audio.init();
+    for (const type of ['pointerdown', 'keydown', 'touchstart']) window.removeEventListener(type, unlockAudio, true);
+  };
+  for (const type of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(type, unlockAudio, true);
+}
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
 // Rapier (colisión exacta): mismas mallas que el servidor. ?fisica=legacy usa los raycasts anteriores.
@@ -199,7 +215,12 @@ const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState
 const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, getStormState, getPlaneState });
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
-const lobby = createLobby({ ui, getSelfId: () => net.selfId });
+const lobby = createLobby({
+  ui,
+  getSelfId: () => net.selfId,
+  onKick: (id) => net.kickPlayer(id),
+  onTransferHost: (id) => net.transferHost(id)
+});
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 // Huecos de bala y quemados de explosiones que quedan en paredes y suelo
 const decals = createDecals(scene, () => currentMap, () => localPlayer);
@@ -227,6 +248,12 @@ const audioLookDir = new THREE.Vector3();
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
+    // El servidor se reinició con otro código: recargar para no jugar con la simulación vieja (los choques y el
+    // movimiento se calculan también aquí; con versiones distintas había tirones y objetos que se atravesaban)
+    if (info.buildId) {
+      if (!pageBuildId) pageBuildId = info.buildId;
+      else if (info.buildId !== pageBuildId) reloadForNewBuild();
+    }
   },
 
   onLobbyJoined() {
@@ -235,11 +262,41 @@ const net = new NetworkManager(scene, {
     lobby.refreshHostControls();
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
-    net.sendLoadout(loadout);
+    sendLoadout();
+  },
+
+  /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
+  onKicked({ by } = {}) {
+    document.exitPointerLock?.();
+    const el = document.createElement('div');
+    el.className = 'spec-menu kicked-overlay';
+    el.setAttribute('role', 'alertdialog');
+    el.innerHTML = `<div class="spec-menu-box">
+        <div class="spec-menu-kicker">Sala</div>
+        <h2>Te expulsaron de la sala</h2>
+        <p class="spec-menu-note"></p>
+        <button type="button" class="spec-btn spec-btn-primary">↻ Volver a entrar</button>
+      </div>`;
+    el.querySelector('.spec-menu-note').textContent = `${by || 'El anfitrión'} te sacó de la sala.`;
+    el.querySelector('button').addEventListener('click', () => location.reload());
+    document.body.appendChild(el);
   },
 
   onLobbyState(data) {
     lobby.renderLobbyState(data);
+    // Los demás jugadores reales (no bots) se ven en la sala junto al propio
+    lobbyShowcase.setMates(
+      (data.players || []).filter((p) => !p.isBot && p.id !== net.selfId).map((p) => ({
+        id: p.id,
+        name: p.name,
+        level: p.level,
+        character: p.character,
+        weaponSkins: p.weaponSkins,
+        colorIdx: p.colorIdx
+      }))
+    );
+    const me = (data.players || []).find((p) => p.id === net.selfId);
+    if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
       nextMapPending = true;
@@ -263,6 +320,11 @@ const net = new NetworkManager(scene, {
 
   onGameStarted(data) {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
+    practiceMatch = Boolean(data.practice);
+    hud.setPracticeMode(practiceMatch);
+    if (data.practice) {
+      hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
+    }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);
@@ -286,6 +348,7 @@ const net = new NetworkManager(scene, {
     localPlayer.vy = 0;
     localPlayer.resetPredictionBuffers?.();
     localPlayer.planeViewMode = 'cabin_third';
+    localPlayer.resetSpectator?.();
     localPlayer.cameraMode = 'third';
     localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
@@ -304,8 +367,16 @@ const net = new NetworkManager(scene, {
     localPlayer.kills = 0;
     localPlayer.weapons = createWeaponInventory();
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
-    // Arma inicial elegida en la sala: el servidor ya la desbloqueó y la puso en la mano
+    // Armas que el servidor ya desbloqueó al aparecer (todos empiezan con el machete; p. ej. práctica)
     if (me?.unlockedWeapons) applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+    // Práctica: el servidor manda el inventario completo (si no, las armas llegaban con el cargador vacío)
+    const practiceLoadout = data.practiceLoadouts?.[net.selfId];
+    if (practiceLoadout?.weapons) {
+      for (const [id, w] of Object.entries(practiceLoadout.weapons)) {
+        if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+      }
+      localPlayer.reserveAmmo = practiceLoadout.reserveAmmo ?? localPlayer.reserveAmmo;
+    }
     if (me?.equipped && me.equipped !== 'fists' && localPlayer.weapons[me.equipped]) {
       localPlayer.weapons[me.equipped].mag = me.mag ?? localPlayer.weapons[me.equipped].mag;
       localPlayer.equipped = me.equipped;
@@ -382,6 +453,8 @@ const net = new NetworkManager(scene, {
       world.syncWildlife(snapshot.wildlife, snapshot.t);
     }
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
+    lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
+    if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
 
     const me = snapshot.players?.[net.selfId];
@@ -563,6 +636,9 @@ const net = new NetworkManager(scene, {
       localPlayer.cancelClientHeal(false);
       localPlayer.isCrouching = false;
       localPlayer.state = PLAYER_STATE.DEAD;
+      // Al morir se ve desde los ojos de quien te eliminó (si es un jugador o bot vivo)
+      localPlayer.resetSpectator?.();
+      localPlayer.spectate?.(data.killerId);
       ui.sniperScopeOverlay?.classList.add('hidden');
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
     } else if (data.killerId === net.selfId) {
@@ -647,16 +723,39 @@ const net = new NetworkManager(scene, {
     ui.stormVignette.style.opacity = '0';
 
     const iWon = data.winnerId === net.selfId;
-    if (iWon) audio.playVictory();
+    if (iWon && !leftMatch) audio.playVictory();
     // Perfil local: partidas, bajas y victorias (nivel del lobby)
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
-    recordMatch({ kills: Number(myRow?.kills) || 0, won: iWon });
+    const kills = Number(myRow?.kills) || 0;
+    const before = levelOf(loadStats());
+    const after = levelOf(recordMatch({ kills, won: iWon }));
     mainMenu.refreshStats();
+    if (net.selfId) sendLoadout(); // el nivel nuevo se ve en la sala de los demás
 
-    lobby.renderGameOver(data, iWon);
+    // Quien ya salió al lobby no ve la pantalla final (sigue en la sala hasta que todos vuelvan)
+    if (!leftMatch) {
+      lobby.renderGameOver(data, iWon, {
+        placement: Number(myRow?.placement) || (data.ranking || []).length,
+        total: (data.ranking || []).length,
+        kills,
+        xp: xpForMatch({ kills, won: iWon }),
+        before,
+        after
+      });
+    }
   },
 
   onReturnedToLobby() {
+    practiceMatch = false;
+    hud.setPracticeMode(false);
+    practiceArsenal.close();
+    leftMatch = false;
+    // "Jugar otra vez" (anfitrión): en cuanto la sala vuelve, se pulsa JUGAR con el mismo modo
+    if (playAgainPending) {
+      playAgainPending = false;
+      setTimeout(() => mainMenu.play(), 600);
+    }
+    gameMenu.close();
     explosivesFx.reset();
     decals.clear();
     gunFx.clear();
@@ -682,6 +781,179 @@ const net = new NetworkManager(scene, {
   }
 });
 
+// ==================== VERSIÓN DEL SERVIDOR ====================
+let pageBuildId = null;
+function reloadForNewBuild() {
+  hud.showToast?.('🔄 El servidor se actualizó: recargando el juego…');
+  setTimeout(() => location.reload(), 900);
+}
+
+// ==================== AJUSTES ====================
+// Se aplican al momento: volúmenes al audio, contador de FPS; la sensibilidad, el campo de visión y las teclas se
+// leen directamente donde se usan (input.js, camera.js).
+onSettingsChange((s) => {
+  // Ayudas en pantalla (HUD, panel de controles) con las teclas elegidas
+  renderKeyHints();
+  ui.btnMute.title = `Silenciar / Activar Audio (Tecla ${keyHint('mute')})`;
+  audio.setVolumes?.({
+    master: s.volMaster,
+    music: s.volMusic,
+    sfx: s.volSfx,
+    ambience: s.volAmbience,
+    weapons: s.volWeapons,
+    explosions: s.volExplosions,
+    player: s.volPlayer,
+    world: s.volWorld,
+    ui: s.volUi
+  });
+  ui.fpsCount?.parentElement?.classList.toggle('hidden', !s.showFps);
+});
+const settingsMenu = createSettingsMenu({
+  onClose({ needsReload }) {
+    if (!needsReload) return;
+    if (inGameView()) {
+      hud.showToast?.('🖥 La nueva calidad gráfica se aplicará al volver a cargar el juego.');
+    } else {
+      // En el lobby se recarga ya (sin ?calidad en la dirección, que mandaría sobre lo elegido)
+      const url = new URL(location.href);
+      url.searchParams.delete('calidad');
+      location.replace(url.toString());
+    }
+  }
+});
+localPlayer.keyCaptureActive = () => settingsMenu.isCapturing();
+// Botón ⚙ junto al de audio (lobby y partida)
+const btnSettings = document.createElement('button');
+btnSettings.id = 'btn-settings';
+btnSettings.type = 'button';
+btnSettings.className = 'floating-audio-btn floating-settings-btn';
+btnSettings.title = 'Ajustes: ratón, volumen, gráficos y teclas';
+btnSettings.textContent = '⚙ Ajustes';
+btnSettings.addEventListener('click', () => {
+  document.exitPointerLock?.();
+  settingsMenu.open();
+});
+// Ajustes y Audio van juntos arriba a la derecha; el HUD y la barra del lobby se apartan según su ancho real
+const topActions = document.createElement('div');
+topActions.className = 'top-actions';
+topActions.append(btnSettings, ui.btnMute);
+document.body.appendChild(topActions);
+const syncTopActionsWidth = () =>
+  document.documentElement.style.setProperty('--top-actions-w', `${Math.ceil(topActions.getBoundingClientRect().width)}px`);
+syncTopActionsWidth();
+if (typeof ResizeObserver === 'function') new ResizeObserver(syncTopActionsWidth).observe(topActions);
+
+// ==================== MENÚ DE PARTIDA (Esc) ====================
+let leftMatch = false; // salió al lobby con la partida en curso: entra en la siguiente
+let playAgainPending = false;
+/** Últimos jugadores del servidor (nombre, vivo, bajas) para la tabla de Tab. */
+let lastSnapshotPlayers = {};
+const scoreboard = createScoreboard();
+/** La partida en curso es de práctica (todas las armas; el menú Esc ofrece elegir cualquiera). */
+let practiceMatch = false;
+const practiceArsenal = createPracticeArsenal({
+  getCurrent: () => ({ equipped: localPlayer.equipped, skins: localPlayer.weaponSkins }),
+  onDummiesHere() {
+    net.practiceDummiesHere();
+    practiceArsenal.close();
+    gameMenu.close();
+    requestRawPointerLock(renderer.domElement);
+  },
+  onPick(slot, variant) {
+    const skins = { ...localPlayer.weaponSkins, [slot]: variant };
+    localPlayer.setWeaponSkins(skins);
+    if (slot === 'throwable') net.selectThrowable(variant);
+    else net.sendWeaponSkins(skins);
+    if (localPlayer.equipped !== slot) localPlayer.trySwitchWeapon(slot);
+    // Elegida: de vuelta al juego con el arma en la mano
+    practiceArsenal.close();
+    gameMenu.close();
+    requestRawPointerLock(renderer.domElement);
+  }
+});
+const gameMenu = createGameMenu({
+  isAlive: () => localPlayer.alive,
+  isPractice: () => practiceMatch,
+  onArsenal: () => practiceArsenal.open(),
+  onResume: () => requestRawPointerLock(renderer.domElement),
+  onSettings: (tab) => settingsMenu.open(tab),
+  onForfeit: () => {
+    net.forfeit(); // el servidor lo da por eliminado ("Abandonó la partida")
+    leaveMatchToLobby();
+  },
+  onLeave: leaveMatchToLobby
+});
+/** En partida, con el HUD a la vista y sin la pantalla final. */
+const inGameView = () =>
+  localPlayer.active &&
+  localPlayer.state !== PLAYER_STATE.LOBBY &&
+  !ui.hudScreen.classList.contains('hidden') &&
+  ui.gameoverScreen.classList.contains('hidden');
+// Tabla de la partida: visible mientras se mantiene pulsado Tab (vivos, bajas de cada jugador)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Tab') return;
+  if (!inGameView() || settingsMenu.isOpen() || gameMenu.isOpen()) return;
+  e.preventDefault(); // que Tab no mueva el foco por la página
+  if (!e.repeat) scoreboard.show(lastSnapshotPlayers, net.selfId);
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Tab') scoreboard.hide();
+});
+// Al perder el foco la ventana (Alt+Tab) no llega el keyup: se cierra igual
+window.addEventListener('blur', () => scoreboard.hide());
+// Esc suelta el ratón (lo hace el navegador): en partida, eso abre el menú
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen()) gameMenu.open();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
+  if (practiceArsenal.isOpen()) practiceArsenal.close(); // Esc en el arsenal vuelve al menú
+  else if (gameMenu.isOpen()) gameMenu.close();
+  else gameMenu.open();
+});
+// Al volver a capturar el ratón (clic en el juego) el menú se cierra
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement) {
+    gameMenu.close();
+    settingsMenu.close();
+    practiceArsenal.close();
+  }
+});
+// Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyB' || e.repeat || !practiceMatch || !inGameView() || !localPlayer.alive) return;
+  if (settingsMenu.isOpen() || practiceArsenal.isOpen()) return;
+  document.exitPointerLock?.(); // eso abre el menú Esc; el arsenal queda encima
+  practiceArsenal.open();
+});
+
+/** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
+function leaveMatchToLobby({ ended = false } = {}) {
+  leftMatch = true;
+  practiceMatch = false;
+  hud.setPracticeMode(false);
+  practiceArsenal.close();
+  scoreboard.hide();
+  gameMenu.close();
+  document.exitPointerLock?.();
+  audio.stopAmbience?.();
+  audio.setMusicEnabled(true);
+  explosivesFx.reset();
+  localPlayer.active = false;
+  ui.hudScreen.classList.add('hidden');
+  ui.sniperScopeOverlay?.classList.add('hidden');
+  ui.stormVignette.style.opacity = '0';
+  ui.lobbyScreen.classList.remove('hidden');
+  // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice]) if (b) b.disabled = true;
+  mainMenu.syncPlayState();
+  if (ui.lobbyCountdown) {
+    ui.lobbyCountdown.textContent = ended
+      ? '⏳ La partida terminó: la sala vuelve cuando el anfitrión decida (o en 30 s).'
+      : '⏳ Partida en curso: entrarás en la siguiente cuando termine.';
+  }
+}
+
 // Fauna y jugadores comparten el reloj del servidor: se dibujan en el mismo instante y el
 // disparo envía ese instante para la compensación de latencia.
 world.wildlifeClock = net.serverClock;
@@ -692,10 +964,33 @@ localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
+// Espectador: jugadores vivos que se ven en el mapa (no los que siguen dentro del avión)
+localPlayer.getSpectateTargets = () => {
+  const out = [];
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY || !e.avatar?.root?.visible) continue;
+    out.push({
+      id: e.id,
+      name: e.name,
+      alive: true,
+      position: e.avatar.root.position,
+      yaw: e.yaw,
+      pitch: e.pitch,
+      // Para el HUD del espectador: vida y arma de quien se sigue
+      hp: e.hp,
+      maxHp: e.maxHp,
+      equipped: e.equipped,
+      weaponSkins: e.weaponSkins,
+      reloading: Boolean(e.reloading)
+    });
+  }
+  return out;
+};
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
 localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
+localPlayer.onDeployHint = (msg) => hud.showToast(msg);
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);
@@ -736,12 +1031,16 @@ const loadoutPicker = createLoadoutPicker({
   weaponContainer: document.getElementById('weapon-cards'),
   onChange(next) {
     loadout = next;
-    if (net.selfId) net.sendLoadout(next);
+    if (net.selfId) sendLoadout();
     mainMenu.setLoadout(next);
     lobbyShowcase.set({ character: next.character, weapon: next.weapon });
   }
 });
 loadout = loadoutPicker.get();
+/** Equipo elegido + nivel del perfil (el nivel solo se muestra en la sala de los demás). */
+function sendLoadout() {
+  net.sendLoadout({ ...loadout, level: levelOf(loadStats()).level });
+}
 mainMenu.setLoadout(loadout);
 lobbyShowcase.set({ character: loadout.character, weapon: loadout.weapon, skins: localPlayer.weaponSkins });
 lobbyShowcase.start();
@@ -780,6 +1079,13 @@ lobby.bindControls({
   audio,
   net,
   armory,
+  onPlayAgain: () => {
+    playAgainPending = true;
+  },
+  onLeaveToLobby: () => {
+    ui.gameoverScreen.classList.add('hidden');
+    leaveMatchToLobby({ ended: true });
+  },
   onNickname: (nickname) => {
     myNickname = nickname;
     saveNickname(nickname);

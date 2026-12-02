@@ -4,7 +4,8 @@
 // muestreo de sus funciones de consulta, para 3 semillas. La referencia se generó con el código previo a la
 // Fase 5 (commit e7f9bb6). Si un cambio de diseño del mapa es intencional, regenerar el archivo de referencia con
 //   UPDATE_MAP_GOLDEN=1 node --test test/mapFingerprint.test.js
-// Regenerada en la Fase 6B al añadir las edificaciones de época (shared/map/eraStructures.js).
+// Regenerada en la Fase 6B al añadir las edificaciones de época (shared/map/eraStructures.js), y otra vez al incluir
+// los interiores de los edificios y las colisiones de rocas, troncos y árboles a la medida de los modelos de Unity.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

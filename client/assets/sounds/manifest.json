@@ -1,78 +1,5 @@
 {
  "samples": {
-  "shot_pistol": [
-   "shots/pistol_1.wav",
-   "shots/pistol_2.wav",
-   "shots/pistol_3.wav",
-   "shots/pistol_4.wav"
-  ],
-  "shot_pistol_far": [
-   "shots/pistol_far_1.wav",
-   "shots/pistol_far_2.wav",
-   "shots/pistol_far_3.wav"
-  ],
-  "shot_revolver": [
-   "shots/revolver_1.wav",
-   "shots/revolver_2.wav"
-  ],
-  "shot_revolver_far": [
-   "shots/revolver_far_1.wav",
-   "shots/revolver_far_2.wav"
-  ],
-  "shot_shotgun": [
-   "shots/shotgun_1.wav",
-   "shots/shotgun_2.wav",
-   "shots/shotgun_3.wav",
-   "shots/shotgun_4.wav"
-  ],
-  "shot_shotgun_far": [
-   "shots/shotgun_far_1.wav",
-   "shots/shotgun_far_2.wav",
-   "shots/shotgun_far_3.wav"
-  ],
-  "shot_smg": [
-   "shots/smg_1.wav",
-   "shots/smg_2.wav",
-   "shots/smg_3.wav",
-   "shots/smg_4.wav"
-  ],
-  "shot_smg_far": [
-   "shots/smg_far_1.wav",
-   "shots/smg_far_2.wav",
-   "shots/smg_far_3.wav"
-  ],
-  "shot_assault_rifle": [
-   "shots/assault_rifle_1.wav",
-   "shots/assault_rifle_2.wav",
-   "shots/assault_rifle_3.wav",
-   "shots/assault_rifle_4.wav"
-  ],
-  "shot_assault_rifle_far": [
-   "shots/assault_rifle_far_1.wav",
-   "shots/assault_rifle_far_2.wav"
-  ],
-  "shot_rifle": [
-   "shots/rifle_1.wav",
-   "shots/rifle_2.wav",
-   "shots/rifle_3.wav",
-   "shots/rifle_4.wav"
-  ],
-  "shot_rifle_far": [
-   "shots/rifle_far_1.wav",
-   "shots/rifle_far_2.wav",
-   "shots/rifle_far_3.wav"
-  ],
-  "shot_sniper": [
-   "shots/sniper_1.wav",
-   "shots/sniper_2.wav",
-   "shots/sniper_3.wav",
-   "shots/sniper_4.wav"
-  ],
-  "shot_sniper_far": [
-   "shots/sniper_far_1.wav",
-   "shots/sniper_far_2.wav",
-   "shots/sniper_far_3.wav"
-  ],
   "explosion": [
    "explosions/explosion_1.wav",
    "explosions/explosion_2.wav",
@@ -190,11 +117,7 @@
    "doors/door_break_4.wav"
   ],
   "glass_break": [
-   "glass/glass_break_1.wav",
-   "glass/glass_break_2.wav",
-   "glass/glass_break_3.wav",
-   "glass/glass_break_4.wav",
-   "glass/glass_break_5.wav"
+   "glass/glass_break_1.wav"
   ],
   "reload_pistol": [
    "reload/reload_pistol_1.wav"
@@ -225,8 +148,7 @@
    "cloth/cloth_4.wav"
   ],
   "parachute_open": [
-   "cloth/parachute_open_1.wav",
-   "cloth/parachute_open_2.wav"
+   "cloth/parachute_open_1.wav"
   ],
   "throw_whoosh": [
    "explosives/throw_whoosh_1.wav",
@@ -266,6 +188,80 @@
   ],
   "amb_fire": [
    "ambient/fire_loop.flac"
+  ],
+  "shot_lmg_m60": [
+   "shots/lmg_m60_1.wav",
+   "shots/lmg_m60_2.wav"
+  ],
+  "shot_hmg_m2": [
+   "shots/hmg_m2_1.wav",
+   "shots/hmg_m2_2.wav"
+  ],
+  "stun_ring": [
+   "player/tinnitus.wav"
+  ],
+  "hurt": [
+   "player/hurt_1.wav",
+   "player/hurt_2.wav",
+   "player/hurt_3.wav",
+   "player/hurt_4.wav",
+   "player/hurt_5.wav"
+  ],
+  "slide": [
+   "player/slide_1.wav",
+   "player/slide_2.wav"
+  ],
+  "jump": [
+   "player/jump_1.wav",
+   "player/jump_2.wav"
+  ],
+  "body_fall": [
+   "player/body_fall.wav"
+  ],
+  "parachute_close": [
+   "cloth/parachute_close_1.wav"
+  ],
+  "shot_pistol": [
+   "shots/pistol_1.wav"
+  ],
+  "shot_revolver": [
+   "shots/pistol_1.wav"
+  ],
+  "shot_shotgun": [
+   "shots/shotgun_1.wav"
+  ],
+  "shot_smg": [
+   "shots/assault_rifle_1.wav",
+   "shots/assault_rifle_2.wav",
+   "shots/assault_rifle_3.wav",
+   "shots/assault_rifle_4.wav"
+  ],
+  "shot_smg_far": [
+   "shots/assault_rifle_far_1.wav",
+   "shots/assault_rifle_far_2.wav"
+  ],
+  "shot_assault_rifle": [
+   "shots/assault_rifle_1.wav",
+   "shots/assault_rifle_2.wav",
+   "shots/assault_rifle_3.wav",
+   "shots/assault_rifle_4.wav"
+  ],
+  "shot_assault_rifle_far": [
+   "shots/assault_rifle_far_1.wav",
+   "shots/assault_rifle_far_2.wav"
+  ],
+  "shot_rifle": [
+   "shots/assault_rifle_1.wav",
+   "shots/assault_rifle_2.wav",
+   "shots/assault_rifle_3.wav",
+   "shots/assault_rifle_4.wav"
+  ],
+  "shot_rifle_far": [
+   "shots/assault_rifle_far_1.wav",
+   "shots/assault_rifle_far_2.wav"
+  ],
+  "shot_sniper": [
+   "shots/lmg_m60_1.wav"
   ]
  }
 }

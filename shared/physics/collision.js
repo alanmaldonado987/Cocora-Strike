@@ -93,7 +93,9 @@ export function resolveSlidingHorizontal(map, x, y, z, radius = PLAYER_RADIUS, h
     for (let i = 0; i < nearby.length; i++) {
       const c = nearby[i];
       if (c.enabled === false) continue;
-      if (yTop <= c.minY || yBottom >= c.maxY) continue;
+      // Las rocas no se "saltan" por la franja de 0.38 m de los escalones: al saltar contra una roca con la cima a
+      // ~1.2-1.6 m de los pies, el cuerpo entraba en ella sin llegar a pararse encima y caía dentro
+      if (yTop <= c.minY || (c.tag === 'boulder' ? y + 0.05 : yBottom) >= c.maxY) continue;
       if (c.walkableTop && c.maxY <= y + (c.tag === 'era_structure' ? ERA_PROXY_SKIP_HEIGHT : WALKABLE_SKIP_HEIGHT)) continue;
 
       if (c.type === 'cylinder') {

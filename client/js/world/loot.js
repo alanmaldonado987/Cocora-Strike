@@ -9,6 +9,7 @@ import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from '.
 import { createWeaponVariantMesh } from '../player/weaponVariants.js';
 import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
+import { keyHint } from '../core/settings.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -350,6 +351,8 @@ export const lootMethods = {
       }
     }
 
+    const interactTag = `[${keyHint('interact').toUpperCase()}]`;
+
     // Si hay una puerta CERRADA entre el jugador y el botín interior, priorizar abrir la puerta;
     // una vez abierta (isOpen = true), priorizar recoger el botín antes que volver a cerrar la puerta.
     if (
@@ -359,21 +362,21 @@ export const lootMethods = {
     ) {
       out.kind = 'door';
       out.id = bestDoor.id;
-      out.promptText = '[E] ABRIR PUERTA';
+      out.promptText = `${interactTag} ABRIR PUERTA`;
       return out;
     }
 
     if (bestLootItem) {
       out.kind = 'loot';
       out.id = bestLootItem.id;
-      out.promptText = `[E] RECOGER ${lootItemLabel(bestLootItem).toUpperCase()}`;
+      out.promptText = `${interactTag} RECOGER ${lootItemLabel(bestLootItem).toUpperCase()}`;
       return out;
     }
 
     if (bestDoor) {
       out.kind = 'door';
       out.id = bestDoor.id;
-      out.promptText = bestDoor.isOpen ? '[E] CERRAR PUERTA' : '[E] ABRIR PUERTA';
+      out.promptText = bestDoor.isOpen ? `${interactTag} CERRAR PUERTA` : `${interactTag} ABRIR PUERTA`;
       return out;
     }
 

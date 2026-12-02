@@ -12,6 +12,7 @@ export const C2S = Object.freeze({
   CLEAR_BOTS: 'clear_bots',
   START_GAME: 'start_game',
   RESET_LOBBY: 'reset_lobby',
+  PLAYER_FORFEIT: 'player_forfeit',
   PLAYER_INPUT: 'player_input',
   PLAYER_JUMP: 'player_jump',
   PLAYER_SLIDE: 'player_slide',
@@ -25,7 +26,10 @@ export const C2S = Object.freeze({
   PLAYER_BREAK_WINDOW: 'player_break_window',
   SET_WEAPON_SKINS: 'set_weapon_skins',
   SET_LOADOUT: 'set_loadout',
-  PLAYER_SELECT_THROWABLE: 'player_select_throwable'
+  PLAYER_SELECT_THROWABLE: 'player_select_throwable',
+  KICK_PLAYER: 'kick_player',
+  TRANSFER_HOST: 'transfer_host',
+  PRACTICE_DUMMIES_HERE: 'practice_dummies_here'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -59,7 +63,8 @@ export const S2C = Object.freeze({
   AREA_EFFECT: 'area_effect',
   STUNNED: 'stunned',
   PLAYER_BURNING: 'player_burning',
-  RETURNED_TO_LOBBY: 'returned_to_lobby'
+  RETURNED_TO_LOBBY: 'returned_to_lobby',
+  KICKED: 'kicked'
 });
 
 /**

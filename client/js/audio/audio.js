@@ -69,6 +69,17 @@ export function computeStereoPan(
   return Math.max(-maxPanAbs, Math.min(maxPanAbs, pan));
 }
 
+/** Categorías de efectos con volumen propio (además del general de efectos). */
+export const SFX_CATEGORIES = Object.freeze(['weapons', 'explosions', 'player', 'world', 'ui']);
+const SFX_CATEGORY_METHODS = {
+  weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin'],
+  explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
+  player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
+    'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playSwimStroke', 'playDrowning', 'playSplash'],
+  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playAnimalAlert'],
+  ui: ['playHitmarker', 'playPickup', 'playVictory']
+};
+
 // Lanzadores: sonido propio (cohete / explosión pequeña); las ametralladoras ya tienen grabación propia
 const LAUNCHER_IDS = new Set(['rocket_launcher', 'mortar_60mm', 'tatuco']);
 // Superficies con pisada grabada (el metal sigue sintetizado: no hay toma limpia de chapa)
@@ -99,7 +110,11 @@ export class SoundEngine {
     this.noiseBuffer = null;
     this.muted = false;
     // Volúmenes del menú de Ajustes (0..1), multiplican el nivel de fábrica de cada canal
-    this.vol = { master: 1, music: 1, sfx: 1, ambience: 1 };
+    this.vol = { master: 1, music: 1, sfx: 1, ambience: 1 , ...Object.fromEntries(SFX_CATEGORIES.map((c) => [c, 1])) };
+    /** Buses por categoría de efecto (armas, explosiones…), todos colgando de sfxGain */
+    this.catGains = {};
+    /** Categoría del sonido que se está reproduciendo (la pone el envoltorio de cada play*) */
+    this._cat = null;
 
     // Estado del planificador lookahead de música ambiental
     this.musicWanted = true; // el juego arranca en el menú/lobby
@@ -143,6 +158,12 @@ export class SoundEngine {
     this.sfxGain = this.ctx.createGain();
     this.sfxGain.gain.value = 0.85 * this.vol.sfx;
     this.sfxGain.connect(this.masterGain);
+    for (const c of SFX_CATEGORIES) {
+      const g = this.ctx.createGain();
+      g.gain.value = this.vol[c] ?? 1;
+      g.connect(this._sfxOut());
+      this.catGains[c] = g;
+    }
 
     this.musicGain = this.ctx.createGain();
     this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME * this.vol.music : 0;
@@ -254,10 +275,12 @@ export class SoundEngine {
   }
 
   /** Volúmenes del menú de Ajustes: { master, music, sfx, ambience } entre 0 y 1. */
-  setVolumes({ master = 1, music = 1, sfx = 1, ambience = 1 } = {}) {
+  setVolumes({ master = 1, music = 1, sfx = 1, ambience = 1, ...cats } = {}) {
     this.vol = { master, music, sfx, ambience };
+    for (const c of SFX_CATEGORIES) this.vol[c] = Number.isFinite(cats[c]) ? cats[c] : 1;
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
+    for (const c of SFX_CATEGORIES) this.catGains[c]?.gain.setTargetAtTime(this.vol[c], t, 0.03);
     this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.75 * master, t, 0.03);
     this.sfxGain.gain.setTargetAtTime(0.85 * sfx, t, 0.03);
     this.ambienceGain?.gain.setTargetAtTime(0.9 * ambience, t, 0.03);
@@ -421,9 +444,14 @@ export class SoundEngine {
    * Conecta un nodo de ganancia de efecto hacia sfxGain pasando por un StereoPannerNode
    * (o PannerNode de respaldo) cuando existe posición mundial de la fuente sonora.
    */
+  /** Bus de salida del efecto en curso: el de su categoría (volumen propio) o el general de efectos. */
+  _sfxOut() {
+    return (this._cat && this.catGains[this._cat]) || this.sfxGain;
+  }
+
   _connectSpatialTarget(node, sourcePos = null) {
     if (!this.ctx || !sourcePos || !Number.isFinite(sourcePos.x) || !Number.isFinite(sourcePos.z)) {
-      node.connect(this.sfxGain);
+      node.connect(this._sfxOut());
       return 0;
     }
 
@@ -438,7 +466,7 @@ export class SoundEngine {
     );
 
     if (Math.abs(pan) < 0.01) {
-      node.connect(this.sfxGain);
+      node.connect(this._sfxOut());
       return 0;
     }
 
@@ -446,7 +474,7 @@ export class SoundEngine {
       const panner = this.ctx.createStereoPanner();
       panner.pan.setValueAtTime(pan, this.ctx.currentTime);
       node.connect(panner);
-      panner.connect(this.sfxGain);
+      panner.connect(this._sfxOut());
       return pan;
     }
 
@@ -455,11 +483,11 @@ export class SoundEngine {
       panner.panningModel = 'equalpower';
       panner.setPosition(pan, 0, 1 - Math.abs(pan));
       node.connect(panner);
-      panner.connect(this.sfxGain);
+      panner.connect(this._sfxOut());
       return pan;
     }
 
-    node.connect(this.sfxGain);
+    node.connect(this._sfxOut());
     return 0;
   }
 
@@ -1092,7 +1120,7 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.32, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     osc.connect(g);
-    g.connect(this.sfxGain);
+    g.connect(this._sfxOut());
     this._acquireVoiceSlot(osc, g, now, now + 0.12, 0);
     osc.start(now);
     osc.stop(now + 0.12);
@@ -1146,7 +1174,7 @@ export class SoundEngine {
       g.gain.setValueAtTime(0.14, when);
       g.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
       osc.connect(g);
-      g.connect(this.sfxGain);
+      g.connect(this._sfxOut());
       this._acquireVoiceSlot(osc, g, when, when + 0.05, 0);
       osc.start(when);
       osc.stop(when + 0.05);
@@ -1166,7 +1194,7 @@ export class SoundEngine {
       g.gain.setValueAtTime(0.28, when);
       g.gain.exponentialRampToValueAtTime(0.001, when + 0.45);
       osc.connect(g);
-      g.connect(this.sfxGain);
+      g.connect(this._sfxOut());
       this._acquireVoiceSlot(osc, g, when, when + 0.46, 0);
       osc.start(when);
       osc.stop(when + 0.46);
@@ -1176,3 +1204,21 @@ export class SoundEngine {
 
 // Banco de sonidos grabados (playSample, bucles de ambiente y motor del avión)
 Object.assign(SoundEngine.prototype, sampleBankMethods);
+
+// Cada efecto suena por el bus de su categoría (volumen configurable en Ajustes → Audio). Un efecto llamado desde
+// otro (p. ej. el vidrio del molotov) conserva la categoría del de fuera.
+for (const [cat, methods] of Object.entries(SFX_CATEGORY_METHODS)) {
+  for (const name of methods) {
+    const orig = SoundEngine.prototype[name];
+    if (typeof orig !== 'function') continue;
+    SoundEngine.prototype[name] = function (...args) {
+      if (this._cat) return orig.apply(this, args);
+      this._cat = cat;
+      try {
+        return orig.apply(this, args);
+      } finally {
+        this._cat = null;
+      }
+    };
+  }
+}

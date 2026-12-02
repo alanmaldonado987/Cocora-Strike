@@ -33,6 +33,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volMusic: 1,
   volSfx: 1,
   volAmbience: 1,
+  volWeapons: 1,
+  volExplosions: 1,
+  volPlayer: 1,
+  volWorld: 1,
+  volUi: 1,
   showFps: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
@@ -53,6 +58,11 @@ function sanitize(raw) {
     volMusic: clamp(+s.volMusic, 0, 1, 1),
     volSfx: clamp(+s.volSfx, 0, 1, 1),
     volAmbience: clamp(+s.volAmbience, 0, 1, 1),
+    volWeapons: clamp(+s.volWeapons, 0, 1, 1),
+    volExplosions: clamp(+s.volExplosions, 0, 1, 1),
+    volPlayer: clamp(+s.volPlayer, 0, 1, 1),
+    volWorld: clamp(+s.volWorld, 0, 1, 1),
+    volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
     keys
   };

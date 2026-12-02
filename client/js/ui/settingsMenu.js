@@ -1,7 +1,7 @@
 // client/js/ui/settingsMenu.js
 // Ventana de Ajustes (desde el lobby con el botón ⚙ o en partida desde el menú Esc). Pestañas:
 //   General  — sensibilidad del ratón, invertir eje Y, campo de visión, contador de FPS;
-//   Audio    — volumen general, música, efectos y ambiente;
+//   Audio    — volumen general, música, ambiente, efectos y cada tipo de efecto (armas, explosiones, jugador…);
 //   Gráficos — calidad baja / media / alta (se aplica al recargar la página);
 //   Controles — tecla de cada acción (clic en la tecla y pulsar la nueva; Esc cancela).
 // Todo se guarda al momento en el navegador (core/settings.js).
@@ -56,10 +56,20 @@ export function createSettingsMenu({ onClose } = {}) {
         <section data-pane="audio" class="hidden">
           <label class="set-row"><span>Volumen general</span>
             <input type="range" min="0" max="1" step="0.05" data-k="volMaster"><output></output></label>
-          <label class="set-row"><span>Música (lobby)</span>
+          <label class="set-row"><span>Música</span>
             <input type="range" min="0" max="1" step="0.05" data-k="volMusic"><output></output></label>
-          <label class="set-row"><span>Efectos (armas, pasos…)</span>
+          <label class="set-row"><span>Efectos (todos)</span>
             <input type="range" min="0" max="1" step="0.05" data-k="volSfx"><output></output></label>
+          <label class="set-row set-sub"><span>Armas (disparos, recargas)</span>
+            <input type="range" min="0" max="1" step="0.05" data-k="volWeapons"><output></output></label>
+          <label class="set-row set-sub"><span>Explosiones y granadas</span>
+            <input type="range" min="0" max="1" step="0.05" data-k="volExplosions"><output></output></label>
+          <label class="set-row set-sub"><span>Jugador (pasos, saltos, voz)</span>
+            <input type="range" min="0" max="1" step="0.05" data-k="volPlayer"><output></output></label>
+          <label class="set-row set-sub"><span>Mundo (puertas, vidrios, animales)</span>
+            <input type="range" min="0" max="1" step="0.05" data-k="volWorld"><output></output></label>
+          <label class="set-row set-sub"><span>Avisos (impactos, recoger, victoria)</span>
+            <input type="range" min="0" max="1" step="0.05" data-k="volUi"><output></output></label>
           <label class="set-row"><span>Ambiente (selva, viento)</span>
             <input type="range" min="0" max="1" step="0.05" data-k="volAmbience"><output></output></label>
         </section>
@@ -93,7 +103,12 @@ export function createSettingsMenu({ onClose } = {}) {
     volMaster: (v) => `${Math.round(v * 100)}%`,
     volMusic: (v) => `${Math.round(v * 100)}%`,
     volSfx: (v) => `${Math.round(v * 100)}%`,
-    volAmbience: (v) => `${Math.round(v * 100)}%`
+    volAmbience: (v) => `${Math.round(v * 100)}%`,
+    volWeapons: (v) => `${Math.round(v * 100)}%`,
+    volExplosions: (v) => `${Math.round(v * 100)}%`,
+    volPlayer: (v) => `${Math.round(v * 100)}%`,
+    volWorld: (v) => `${Math.round(v * 100)}%`,
+    volUi: (v) => `${Math.round(v * 100)}%`
   };
 
   function renderKeys() {

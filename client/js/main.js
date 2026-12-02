@@ -39,6 +39,7 @@ import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createGameMenu } from './ui/gameMenu.js';
+import { createScoreboard } from './ui/scoreboard.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
@@ -412,6 +413,8 @@ const net = new NetworkManager(scene, {
       world.syncWildlife(snapshot.wildlife, snapshot.t);
     }
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
+    lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
+    if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
 
     const me = snapshot.players?.[net.selfId];
@@ -749,7 +752,17 @@ onSettingsChange((s) => {
   // Ayudas en pantalla (HUD, panel de controles) con las teclas elegidas
   renderKeyHints();
   ui.btnMute.title = `Silenciar / Activar Audio (Tecla ${keyHint('mute')})`;
-  audio.setVolumes?.({ master: s.volMaster, music: s.volMusic, sfx: s.volSfx, ambience: s.volAmbience });
+  audio.setVolumes?.({
+    master: s.volMaster,
+    music: s.volMusic,
+    sfx: s.volSfx,
+    ambience: s.volAmbience,
+    weapons: s.volWeapons,
+    explosions: s.volExplosions,
+    player: s.volPlayer,
+    world: s.volWorld,
+    ui: s.volUi
+  });
   ui.fpsCount?.parentElement?.classList.toggle('hidden', !s.showFps);
 });
 const settingsMenu = createSettingsMenu({
@@ -782,6 +795,9 @@ document.body.appendChild(btnSettings);
 // ==================== MENÚ DE PARTIDA (Esc) ====================
 let leftMatch = false; // salió al lobby con la partida en curso: entra en la siguiente
 let playAgainPending = false;
+/** Últimos jugadores del servidor (nombre, vivo, bajas) para la tabla de Tab. */
+let lastSnapshotPlayers = {};
+const scoreboard = createScoreboard();
 const gameMenu = createGameMenu({
   isAlive: () => localPlayer.alive,
   onResume: () => requestRawPointerLock(renderer.domElement),
@@ -798,6 +814,18 @@ const inGameView = () =>
   localPlayer.state !== PLAYER_STATE.LOBBY &&
   !ui.hudScreen.classList.contains('hidden') &&
   ui.gameoverScreen.classList.contains('hidden');
+// Tabla de la partida: visible mientras se mantiene pulsado Tab (vivos, bajas de cada jugador)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Tab') return;
+  if (!inGameView() || settingsMenu.isOpen() || gameMenu.isOpen()) return;
+  e.preventDefault(); // que Tab no mueva el foco por la página
+  if (!e.repeat) scoreboard.show(lastSnapshotPlayers, net.selfId);
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Tab') scoreboard.hide();
+});
+// Al perder el foco la ventana (Alt+Tab) no llega el keyup: se cierra igual
+window.addEventListener('blur', () => scoreboard.hide());
 // Esc suelta el ratón (lo hace el navegador): en partida, eso abre el menú
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen()) gameMenu.open();
@@ -818,6 +846,7 @@ document.addEventListener('pointerlockchange', () => {
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
   leftMatch = true;
+  scoreboard.hide();
   gameMenu.close();
   document.exitPointerLock?.();
   audio.stopAmbience?.();

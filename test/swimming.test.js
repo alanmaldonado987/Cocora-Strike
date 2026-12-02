@@ -10,6 +10,7 @@ import {
   isSwimmingAt,
   getSwimFloatY
 } from '../shared/mapData.js';
+import { resolveSlidingHorizontal } from '../shared/physics/collision.js';
 
 function createRoom() {
   const io = { emit() {}, to() { return io; } };
@@ -22,7 +23,15 @@ function createRoom() {
 function findRiverSpot(map) {
   for (let z = -250; z <= 250; z += 5) {
     const cx = getRiverCenterWorldX(z);
-    if (getWaterDepthAt(map, cx, z) >= 2.3) return { cx, z };
+    if (getWaterDepthAt(map, cx, z) < 2.3) continue;
+    // El carril por el que el test camina hacia el río debe estar libre de árboles, rocas y props
+    let libre = true;
+    for (let x = cx + 30; x >= cx && libre; x -= 0.5) {
+      const y = map.getFloorBelowY(x, map.getTerrainHeightAt(x, z) + 1, z);
+      const slid = resolveSlidingHorizontal(map, x, y, z);
+      if (Math.hypot(slid.x - x, slid.z - z) > 0.01) libre = false;
+    }
+    if (libre) return { cx, z };
   }
   throw new Error('sin río profundo');
 }

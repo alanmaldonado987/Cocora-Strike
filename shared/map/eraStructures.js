@@ -101,6 +101,18 @@ function placeProxyWithCarves(key, proxy, placement, emitBox) {
 }
 
 /**
+ * Botín que acompaña a cada edificación de época (antes ninguna tenía): [tipo preferido, lado]. Se coloca pegado al
+ * borde de la caja del modelo (a ras del suelo de la parcela nivelada), nunca dentro de sus cajas de colisión.
+ */
+const ERA_LOOT = Object.freeze({
+  camp_shelter: 'bandage',
+  andean_ruins: 'revolver',
+  ah64_wreck: 'ammo',
+  uh1h_wreck: 'ammo',
+  colonial_park: 'medkit'
+});
+
+/**
  * Qué edificaciones van junto a cada POI (por orden de preferencia).
  * @type {Array<[string, string[]]>}
  */
@@ -202,6 +214,13 @@ export function placeEraStructures(ctx) {
             colliders.addBox(x - halfX, x + halfX, y, y + h, z - halfZ, z + halfZ, true, 'era_structure', meta);
           }
           exclusion.register(x, z, reach);
+          if (ctx.addLootSpawn && ERA_LOOT[key]) {
+            // Pegado al borde de la caja, mirando al POI, para que quede a la vista y sin tapar por el modelo
+            const toPoi = Math.atan2(poi.x - x, poi.z - z);
+            const ex = x + Math.sin(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
+            const ez = z + Math.cos(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
+            ctx.addLootSpawn(ex, getTerrainHeightAt(ex, ez) + 0.03, ez, ERA_LOOT[key], false);
+          }
           out.push({ key, x, y, z, rotY, w, h, d });
           placed = true;
         }

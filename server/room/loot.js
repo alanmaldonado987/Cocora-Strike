@@ -72,13 +72,31 @@ export const lootMethods = {
       const j = Math.floor(rng() * (i + 1));
       [spawns[i], spawns[j]] = [spawns[j], spawns[i]];
     }
-    spawns.forEach((sp, idx) => {
-      const forced = required[idx];
-      const type = forced ? forced.type : sp.preferredType || randomLootType();
+    // Un punto con tipo preferido (p. ej. el francotirador del mirador) lo conserva: si el catálogo trae una variante de
+    // ese tipo se la lleva, y si no, usa el tipo preferido con una variante al azar. Antes el catálogo, al repartirse
+    // por orden, pisaba el tipo preferido de los primeros puntos.
+    const pendingCatalog = required.slice();
+    const takeCatalog = (type) => {
+      const i = pendingCatalog.findIndex((e) => e.type === type);
+      return i >= 0 ? pendingCatalog.splice(i, 1)[0] : null;
+    };
+    const plain = [];
+    for (const sp of spawns) {
+      if (!sp.preferredType) {
+        plain.push(sp);
+        continue;
+      }
+      const forced = takeCatalog(sp.preferredType);
+      this.createLootItem(sp.preferredType, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), forced ? forced.variant : randomVariant(sp.preferredType));
+    }
+    // Los demás puntos reparten el resto del catálogo y, agotado, botín al azar
+    plain.forEach((sp) => {
+      const forced = pendingCatalog.shift();
+      const type = forced ? forced.type : randomLootType();
       const variant = forced ? forced.variant : randomVariant(type);
       this.createLootItem(type, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), variant);
     });
-    const pending = required.slice(spawns.length);
+    const pending = pendingCatalog;
 
     for (let i = 0; i < 65; i++) {
       const wx = (rng() - 0.5) * 520;
@@ -143,10 +161,14 @@ export const lootMethods = {
     const effH = this.getParticipantHeight(p);
     if (item.y < p.y - 0.85 || item.y > p.y + effH + 0.55) return false;
 
-    if (manual) return true;
-    const chest = { x: p.x, y: p.y + 0.95, z: p.z };
+    // Línea de visión contra el mapa también al recoger a mano: no se puede agarrar botín a través de paredes o pisos.
+    // Se prueba desde el pecho y desde la cabeza (el botín sobre una mesa o repisa se ve desde arriba).
     const lootPt = { x: item.x, y: item.y + 0.16, z: item.z };
-    return hasLineOfSight(this.map, chest, lootPt, 0.22);
+    const tol = manual ? 0.3 : 0.22;
+    const chest = { x: p.x, y: p.y + 0.95, z: p.z };
+    if (hasLineOfSight(this.map, chest, lootPt, tol)) return true;
+    if (!manual) return false;
+    return hasLineOfSight(this.map, { x: p.x, y: p.y + Math.max(1.2, effH - 0.15), z: p.z }, lootPt, tol);
   },
 
   handlePickup(socketId, lootId) {
@@ -213,11 +235,11 @@ export const lootMethods = {
     }
 
     this.loot.delete(item.id);
-    this.io.emit(S2C.LOOT_PICKED, {
-      lootId: item.id,
-      type: item.type,
-      variant: item.variant,
-      playerId: p.id,
+    // Evento público (todos quitan el objeto del mapa) sin el inventario de quien lo recogió...
+    const publicEvent = { lootId: item.id, type: item.type, variant: item.variant, playerId: p.id };
+    // ...y el inventario completo solo para el dueño
+    const privateEvent = {
+      ...publicEvent,
       hp: p.hp,
       medkits: p.medkits,
       bandages: p.bandages,
@@ -226,7 +248,11 @@ export const lootMethods = {
       reserveAmmo: p.reserveAmmo,
       throwables: p.throwables,
       weaponSkins: p.weaponSkins
-    });
+    };
+    for (const other of this.players.values()) {
+      if (other.isBot) continue;
+      this.io.to(other.id).emit(S2C.LOOT_PICKED, other === p ? privateEvent : publicEvent);
+    }
     return true;
   }
 };

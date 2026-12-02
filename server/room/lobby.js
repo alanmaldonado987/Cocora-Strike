@@ -196,7 +196,8 @@ export const lobbyMethods = {
     if (!p || p.isBot) return;
     // La elección de la armería se recuerda: en partida, recoger otra variante cambia la apariencia solo hasta
     // la siguiente ronda
-    p.preferredSkins = skins;
+    // (en la práctica se cambian modelos para probarlos: eso no cambia la elección guardada de la armería)
+    if (!(this.practice && this.phase === GAME_PHASE.PLAYING)) p.preferredSkins = skins;
     p.weaponSkins = skins;
     // En la sala los demás ven su personaje con la apariencia elegida
     if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();

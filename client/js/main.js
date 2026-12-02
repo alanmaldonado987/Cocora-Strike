@@ -40,6 +40,7 @@ import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
+import { createPracticeArsenal } from './ui/practiceArsenal.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
@@ -315,8 +316,9 @@ const net = new NetworkManager(scene, {
 
   onGameStarted(data) {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
+    practiceMatch = Boolean(data.practice);
     if (data.practice) {
-      hud.showToast('🎯 Práctica: tienes todas las armas y la munición no se acaba · 1–7 armas · 8 pesadas · 9 explosivos (repite la tecla para cambiar)');
+      hud.showToast('🎯 Práctica: tienes todas las armas y la munición no se acaba · B (o Esc) para elegir cualquier arma y modelo');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
@@ -731,6 +733,8 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    practiceMatch = false;
+    practiceArsenal.close();
     leftMatch = false;
     // "Jugar otra vez" (anfitrión): en cuanto la sala vuelve, se pulsa JUGAR con el mismo modo
     if (playAgainPending) {
@@ -831,8 +835,26 @@ let playAgainPending = false;
 /** Últimos jugadores del servidor (nombre, vivo, bajas) para la tabla de Tab. */
 let lastSnapshotPlayers = {};
 const scoreboard = createScoreboard();
+/** La partida en curso es de práctica (todas las armas; el menú Esc ofrece elegir cualquiera). */
+let practiceMatch = false;
+const practiceArsenal = createPracticeArsenal({
+  getCurrent: () => ({ equipped: localPlayer.equipped, skins: localPlayer.weaponSkins }),
+  onPick(slot, variant) {
+    const skins = { ...localPlayer.weaponSkins, [slot]: variant };
+    localPlayer.setWeaponSkins(skins);
+    if (slot === 'throwable') net.selectThrowable(variant);
+    else net.sendWeaponSkins(skins);
+    if (localPlayer.equipped !== slot) localPlayer.trySwitchWeapon(slot);
+    // Elegida: de vuelta al juego con el arma en la mano
+    practiceArsenal.close();
+    gameMenu.close();
+    requestRawPointerLock(renderer.domElement);
+  }
+});
 const gameMenu = createGameMenu({
   isAlive: () => localPlayer.alive,
+  isPractice: () => practiceMatch,
+  onArsenal: () => practiceArsenal.open(),
   onResume: () => requestRawPointerLock(renderer.domElement),
   onSettings: (tab) => settingsMenu.open(tab),
   onForfeit: () => {
@@ -865,7 +887,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
-  if (gameMenu.isOpen()) gameMenu.close();
+  if (practiceArsenal.isOpen()) practiceArsenal.close(); // Esc en el arsenal vuelve al menú
+  else if (gameMenu.isOpen()) gameMenu.close();
   else gameMenu.open();
 });
 // Al volver a capturar el ratón (clic en el juego) el menú se cierra
@@ -873,12 +896,22 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement) {
     gameMenu.close();
     settingsMenu.close();
+    practiceArsenal.close();
   }
+});
+// Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyB' || e.repeat || !practiceMatch || !inGameView() || !localPlayer.alive) return;
+  if (settingsMenu.isOpen() || practiceArsenal.isOpen()) return;
+  document.exitPointerLock?.(); // eso abre el menú Esc; el arsenal queda encima
+  practiceArsenal.open();
 });
 
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
   leftMatch = true;
+  practiceMatch = false;
+  practiceArsenal.close();
   scoreboard.hide();
   gameMenu.close();
   document.exitPointerLock?.();

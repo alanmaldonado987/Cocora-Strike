@@ -8,13 +8,15 @@
 /**
  * @param {{
  *   isAlive: () => boolean,
+ *   isPractice?: () => boolean,
+ *   onArsenal?: () => void,
  *   onResume: () => void,
  *   onSettings: (tab?: string) => void,
  *   onForfeit: () => void,
  *   onLeave: () => void
  * }} deps
  */
-export function createGameMenu({ isAlive, onResume, onSettings, onForfeit, onLeave }) {
+export function createGameMenu({ isAlive, isPractice = () => false, onArsenal, onResume, onSettings, onForfeit, onLeave }) {
   const el = document.createElement('div');
   el.id = 'game-menu';
   el.className = 'spec-menu hidden';
@@ -25,6 +27,7 @@ export function createGameMenu({ isAlive, onResume, onSettings, onForfeit, onLea
       <div class="spec-menu-kicker"></div>
       <h2></h2>
       <button type="button" class="spec-btn spec-btn-primary" data-act="resume"></button>
+      <button type="button" class="spec-btn spec-btn-arsenal" data-act="arsenal">🔫 Elegir arma (práctica)</button>
       <button type="button" class="spec-btn" data-act="settings">⚙ Ajustes</button>
       <button type="button" class="spec-btn" data-act="controls">🎮 Controles</button>
       <button type="button" class="spec-btn spec-btn-danger" data-act="forfeit">🏳 Abandonar partida</button>
@@ -48,6 +51,7 @@ export function createGameMenu({ isAlive, onResume, onSettings, onForfeit, onLea
     btn('resume').textContent = alive ? '▶ Continuar' : '👁 Seguir mirando';
     btn('forfeit').textContent = '🏳 Abandonar partida';
     btn('controls').classList.toggle('hidden', !alive);
+    btn('arsenal').classList.toggle('hidden', !(alive && isPractice()));
     btn('forfeit').classList.toggle('hidden', !alive);
     btn('leave').classList.toggle('hidden', alive);
     note.textContent = alive
@@ -66,6 +70,10 @@ export function createGameMenu({ isAlive, onResume, onSettings, onForfeit, onLea
       confirmForfeit = true;
       btn('forfeit').textContent = '⚠ ¿Seguro? Pulsa otra vez para abandonar';
       return;
+    }
+    if (act === 'arsenal') {
+      onArsenal?.();
+      return; // el menú sigue abierto debajo del arsenal
     }
     if (act === 'settings' || act === 'controls') {
       onSettings(act === 'controls' ? 'controles' : 'general');

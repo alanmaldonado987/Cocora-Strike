@@ -1,22 +1,20 @@
 // client/js/ui/gameMenu.js
 // Menú de partida (Esc). La partida NO se pausa (es multijugador): solo se suelta el ratón y se ofrecen opciones.
-//   Vivo:      Continuar · Ajustes · Controles · Abandonar partida (pide confirmación) · Terminar para todos (anfitrión)
-//   Eliminado: Seguir mirando · Ajustes · Salir al lobby · Terminar para todos (anfitrión)
+//   Vivo:      Continuar · Ajustes · Controles · Abandonar partida (pide confirmación)
+//   Eliminado: Seguir mirando · Ajustes · Salir al lobby
 // "Abandonar" y "Salir al lobby" son solo de este jugador: la partida sigue para los demás y él entra en la
 // siguiente (el servidor devuelve a todos a la sala al terminar).
 
 /**
  * @param {{
- *   isHost: () => boolean,
  *   isAlive: () => boolean,
  *   onResume: () => void,
  *   onSettings: (tab?: string) => void,
  *   onForfeit: () => void,
- *   onLeave: () => void,
- *   onEndForAll: () => void
+ *   onLeave: () => void
  * }} deps
  */
-export function createGameMenu({ isHost, isAlive, onResume, onSettings, onForfeit, onLeave, onEndForAll }) {
+export function createGameMenu({ isAlive, onResume, onSettings, onForfeit, onLeave }) {
   const el = document.createElement('div');
   el.id = 'game-menu';
   el.className = 'spec-menu hidden';
@@ -31,7 +29,6 @@ export function createGameMenu({ isHost, isAlive, onResume, onSettings, onForfei
       <button type="button" class="spec-btn" data-act="controls">🎮 Controles</button>
       <button type="button" class="spec-btn spec-btn-danger" data-act="forfeit">🏳 Abandonar partida</button>
       <button type="button" class="spec-btn" data-act="leave">🏠 Salir al lobby</button>
-      <button type="button" class="spec-btn spec-btn-danger" data-act="end">⏹ Terminar la partida para todos</button>
       <p class="spec-menu-note"></p>
     </div>`;
   document.body.appendChild(el);
@@ -44,7 +41,6 @@ export function createGameMenu({ isHost, isAlive, onResume, onSettings, onForfei
 
   function open() {
     const alive = isAlive();
-    const host = isHost();
     confirmForfeit = false;
     kicker.textContent = alive ? 'Partida en curso' : 'Eliminado';
     kicker.classList.toggle('alive', alive);
@@ -54,11 +50,8 @@ export function createGameMenu({ isHost, isAlive, onResume, onSettings, onForfei
     btn('controls').classList.toggle('hidden', !alive);
     btn('forfeit').classList.toggle('hidden', !alive);
     btn('leave').classList.toggle('hidden', alive);
-    btn('end').classList.toggle('hidden', !host);
     note.textContent = alive
       ? 'El juego no se detiene: los demás siguen jugando mientras estás en este menú.'
-      : host
-      ? 'Saliendo al lobby, la partida sigue para los demás; al terminarla, todos vuelven a la sala.'
       : 'La partida sigue para los demás. Entrarás en la siguiente cuando termine.';
     el.classList.remove('hidden');
   }
@@ -82,7 +75,6 @@ export function createGameMenu({ isHost, isAlive, onResume, onSettings, onForfei
     if (act === 'resume') onResume();
     else if (act === 'forfeit') onForfeit();
     else if (act === 'leave') onLeave();
-    else if (act === 'end') onEndForAll();
   });
 
   return { open, close, isOpen: () => !el.classList.contains('hidden') };

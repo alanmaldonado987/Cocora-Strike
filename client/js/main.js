@@ -769,7 +769,6 @@ document.body.appendChild(btnSettings);
 let leftMatch = false; // salió al lobby con la partida en curso: entra en la siguiente
 let playAgainPending = false;
 const gameMenu = createGameMenu({
-  isHost: () => lobby.isHost(),
   isAlive: () => localPlayer.alive,
   onResume: () => requestRawPointerLock(renderer.domElement),
   onSettings: (tab) => settingsMenu.open(tab),
@@ -777,8 +776,7 @@ const gameMenu = createGameMenu({
     net.forfeit(); // el servidor lo da por eliminado ("Abandonó la partida")
     leaveMatchToLobby();
   },
-  onLeave: leaveMatchToLobby,
-  onEndForAll: () => net.resetLobby() // el servidor devuelve a todos a la sala (solo lo acepta del anfitrión)
+  onLeave: leaveMatchToLobby
 });
 /** En partida, con el HUD a la vista y sin la pantalla final. */
 const inGameView = () =>

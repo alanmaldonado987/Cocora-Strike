@@ -36,6 +36,8 @@ const _fpM1 = new THREE.Matrix4();
 const FP_MIN_CLEARANCE_HIP = 0.1;
 const FP_MIN_CLEARANCE_ADS = 0.16;
 // Frecuencias (rad/s) de los resortes críticamente amortiguados de las transiciones (sin rebote ni saltos de velocidad)
+// Velocidad de apuntado por arma (rad/s del resorte ADS): las pesadas tardan más en subir el arma al ojo
+const FP_ADS_OMEGA = { pistol: 22, revolver: 21, smg: 19, shotgun: 16, assault_rifle: 17, rifle: 15, sniper: 12, lmg_m60: 11, hmg_m2: 9 };
 const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
@@ -530,7 +532,7 @@ export class FirstPersonWeaponRig {
     const canSprint = info.sprinting && info.moving && info.onGround && !info.isSliding && !canAds && !info.reloading;
 
     // Transiciones con resortes críticamente amortiguados: cambian de velocidad con suavidad, sin saltos ni rebote
-    this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, FP_OMEGA.ads, dt)));
+    this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, FP_ADS_OMEGA[this.currentWeapon] ?? FP_OMEGA.ads, dt)));
     this.sprintBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._sprintS, canSprint ? 1 : 0, FP_OMEGA.sprint, dt)));
     this.slideBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._slideS, info.isSliding ? 1 : 0, FP_OMEGA.slide, dt)));
     this.equipBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._equipS, 1, FP_OMEGA.equip, dt)));
@@ -569,8 +571,9 @@ export class FirstPersonWeaponRig {
     _fpHipPos.z -= holder?.userData.zShiftHip || 0;
     _fpAdsPos.z -= holder?.userData.zShiftAds || 0;
     _fpPos.copy(_fpHipPos).lerp(_fpAdsPos, this.adsBlend);
-    _fpPos.x += bobX + this.swayX - this.sprintBlend * 0.07;
-    _fpPos.y += bobY + this.swayY - this.sprintBlend * 0.04 - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);
+    const swayK = 1 - this.adsBlend * 0.7; // al apuntar el vaivén del ratón se reduce ~70 %
+    _fpPos.x += bobX + this.swayX * swayK - this.sprintBlend * 0.07;
+    _fpPos.y += bobY + this.swayY * swayK - this.sprintBlend * 0.04 - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);
     _fpPos.z += this.recoilZ + this.sprintBlend * 0.05;
 
     let rotX = this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0);

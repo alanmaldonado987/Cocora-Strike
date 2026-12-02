@@ -28,7 +28,8 @@ export const C2S = Object.freeze({
   SET_LOADOUT: 'set_loadout',
   PLAYER_SELECT_THROWABLE: 'player_select_throwable',
   KICK_PLAYER: 'kick_player',
-  TRANSFER_HOST: 'transfer_host'
+  TRANSFER_HOST: 'transfer_host',
+  PRACTICE_DUMMIES_HERE: 'practice_dummies_here'
 });
 
 /** Mensajes servidor -> cliente. */

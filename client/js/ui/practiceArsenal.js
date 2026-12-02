@@ -25,9 +25,9 @@ const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /**
- * @param {{ onPick: (slot: string, variantId: string) => void, getCurrent: () => { equipped?: string, skins?: Record<string,string> } }} deps
+ * @param {{ onPick: (slot: string, variantId: string) => void, onDummiesHere?: () => void, getCurrent: () => { equipped?: string, skins?: Record<string,string> } }} deps
  */
-export function createPracticeArsenal({ onPick, getCurrent }) {
+export function createPracticeArsenal({ onPick, onDummiesHere, getCurrent }) {
   const el = document.createElement('div');
   el.id = 'practice-arsenal';
   el.className = 'spec-menu practice-arsenal hidden';
@@ -42,7 +42,10 @@ export function createPracticeArsenal({ onPick, getCurrent }) {
         </div>
         <button type="button" class="pa-close" data-act="close" aria-label="Cerrar">✕</button>
       </header>
-      <p class="pa-note">Haz clic en un modelo para equiparlo. La munición no se acaba.</p>
+      <div class="pa-tools">
+        <p class="pa-note">Haz clic en un modelo para equiparlo. La munición no se acaba.</p>
+        <button type="button" class="pa-dummies" data-act="dummies">🎯 Traer los muñecos aquí</button>
+      </div>
       <div class="pa-body">
         ${SLOTS.filter(([slot]) => WEAPON_VARIANTS[slot]?.length)
           .map(
@@ -72,6 +75,10 @@ export function createPracticeArsenal({ onPick, getCurrent }) {
   el.addEventListener('click', (e) => {
     if (e.target === el || e.target.closest('[data-act="close"]')) {
       close();
+      return;
+    }
+    if (e.target.closest('[data-act="dummies"]')) {
+      onDummiesHere?.();
       return;
     }
     const item = e.target.closest('.pa-item');

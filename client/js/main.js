@@ -317,8 +317,9 @@ const net = new NetworkManager(scene, {
   onGameStarted(data) {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     practiceMatch = Boolean(data.practice);
+    hud.setPracticeMode(practiceMatch);
     if (data.practice) {
-      hud.showToast('🎯 Práctica: tienes todas las armas y la munición no se acaba · B (o Esc) para elegir cualquier arma y modelo');
+      hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
@@ -364,6 +365,14 @@ const net = new NetworkManager(scene, {
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
     // Armas que el servidor ya desbloqueó al aparecer (todos empiezan con el machete; p. ej. práctica)
     if (me?.unlockedWeapons) applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+    // Práctica: el servidor manda el inventario completo (si no, las armas llegaban con el cargador vacío)
+    const practiceLoadout = data.practiceLoadouts?.[net.selfId];
+    if (practiceLoadout?.weapons) {
+      for (const [id, w] of Object.entries(practiceLoadout.weapons)) {
+        if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+      }
+      localPlayer.reserveAmmo = practiceLoadout.reserveAmmo ?? localPlayer.reserveAmmo;
+    }
     if (me?.equipped && me.equipped !== 'fists' && localPlayer.weapons[me.equipped]) {
       localPlayer.weapons[me.equipped].mag = me.mag ?? localPlayer.weapons[me.equipped].mag;
       localPlayer.equipped = me.equipped;
@@ -734,6 +743,7 @@ const net = new NetworkManager(scene, {
 
   onReturnedToLobby() {
     practiceMatch = false;
+    hud.setPracticeMode(false);
     practiceArsenal.close();
     leftMatch = false;
     // "Jugar otra vez" (anfitrión): en cuanto la sala vuelve, se pulsa JUGAR con el mismo modo
@@ -839,6 +849,12 @@ const scoreboard = createScoreboard();
 let practiceMatch = false;
 const practiceArsenal = createPracticeArsenal({
   getCurrent: () => ({ equipped: localPlayer.equipped, skins: localPlayer.weaponSkins }),
+  onDummiesHere() {
+    net.practiceDummiesHere();
+    practiceArsenal.close();
+    gameMenu.close();
+    requestRawPointerLock(renderer.domElement);
+  },
   onPick(slot, variant) {
     const skins = { ...localPlayer.weaponSkins, [slot]: variant };
     localPlayer.setWeaponSkins(skins);
@@ -911,6 +927,7 @@ window.addEventListener('keydown', (e) => {
 function leaveMatchToLobby({ ended = false } = {}) {
   leftMatch = true;
   practiceMatch = false;
+  hud.setPracticeMode(false);
   practiceArsenal.close();
   scoreboard.hide();
   gameMenu.close();

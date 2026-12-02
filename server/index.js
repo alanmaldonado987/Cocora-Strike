@@ -167,6 +167,8 @@ io.on('connection', (socket) => {
     }
   });
   on(C2S.PLAYER_FORFEIT, () => room.handleForfeit(socket.id));
+  // Práctica: traer los muñecos de tiro delante del jugador
+  on(C2S.PRACTICE_DUMMIES_HERE, () => room.handlePracticeDummiesHere(socket.id));
 
   socket.on('disconnect', () => {
     room.removePlayer(socket.id);

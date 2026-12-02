@@ -248,6 +248,7 @@ export const lobbyMethods = {
 
     // Partida libre (práctica): sin bots, sin daño de tormenta y sin fin mientras quede un humano vivo
     this.practice = Boolean(practice);
+    this.removePracticeDummies?.();
     if (this.practice) {
       botCount = 0;
       autoFillBots = false;
@@ -394,13 +395,25 @@ export const lobbyMethods = {
       wildlife: this.serializeWildlife(),
       players: this.serializePlayers(),
       botDifficulty: this.botDifficulty,
-      practice: this.practice
+      practice: this.practice,
+      // Práctica: el inventario completo (cargadores llenos) de cada humano; el snapshot solo trae qué armas tiene
+      practiceLoadouts: this.practice ? this.practiceLoadouts() : undefined
     });
+  },
+
+  /** Inventario inicial de cada humano en la práctica (armas con su cargador y su reserva propia). */
+  practiceLoadouts() {
+    const out = {};
+    for (const p of this.players.values()) {
+      if (!p.isBot) out[p.id] = { weapons: p.weapons, reserveAmmo: p.reserveAmmo };
+    }
+    return out;
   },
 
   resetToLobby(removeBots = false) {
     this.phase = GAME_PHASE.LOBBY;
     this.practice = false;
+    this.removePracticeDummies?.();
     this.pickNextSeed();
     this.plane = null;
     this.loot.clear();

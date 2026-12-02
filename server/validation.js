@@ -204,7 +204,8 @@ export const RATE_LIMITS = {
   [C2S.RESET_LOBBY]: 2,
   [C2S.PLAYER_FORFEIT]: 2,
   [C2S.KICK_PLAYER]: 3,
-  [C2S.TRANSFER_HOST]: 3
+  [C2S.TRANSFER_HOST]: 3,
+  [C2S.PRACTICE_DUMMIES_HERE]: 2
 };
 
 export class RateLimiter {

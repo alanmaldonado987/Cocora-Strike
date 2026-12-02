@@ -50,6 +50,7 @@ import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
+import { dummiesMethods } from './room/dummies.js';
 import { explosivesMethods, PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './room/explosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
@@ -267,6 +268,8 @@ export class GameRoom {
 
     for (const p of allParticipants) {
       if (!p.alive || p.spectating) continue;
+      if (p.isDummy) continue; // muñecos de práctica: quietos, sin IA ni botín
+      if (this.practice) this.maybeSpawnPracticeDummies(p);
 
       if (p.healingUntil > 0 && now >= p.healingUntil) {
         const itemType = p.healingItem;
@@ -390,6 +393,7 @@ export class GameRoom {
         id: p.id,
         name: p.name,
         isBot: p.isBot,
+        isDummy: p.isDummy || undefined,
         colorIdx: p.colorIdx,
         seatIndex: p.seatIndex || 0,
         cabinProgress: quantize(p.cabinProgress || 0, 3),
@@ -445,5 +449,6 @@ Object.assign(
   stormMethods,
   lagCompensationMethods,
   swimmingMethods,
-  explosivesMethods
+  explosivesMethods,
+  dummiesMethods
 );

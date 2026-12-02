@@ -1824,3 +1824,9 @@ select:disabled {
 .pa-item.in-hand::after { content: '  · en la mano'; color: #facc15; font-size: 11px; }
 .spec-btn-arsenal { border-color: rgba(250, 204, 21, 0.55); }
 .spec-btn-arsenal.hidden { display: none; }
+.pa-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 20px 0 0; }
+.pa-dummies {
+  flex: none; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 800; cursor: pointer;
+  background: rgba(250, 204, 21, 0.15); color: #facc15; border: 1px solid rgba(250, 204, 21, 0.55);
+}
+.pa-dummies:hover { background: rgba(250, 204, 21, 0.3); color: #fff; }

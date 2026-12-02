@@ -96,6 +96,13 @@ export class LocalPlayerController {
     this.reconcileOffsetX = 0;
     this.reconcileOffsetY = 0;
     this.reconcileOffsetZ = 0;
+    // Posición antes del último paso fijo (interpolación de render) y desplazamiento visual del fotograma
+    this._simPrevX = undefined;
+    this._simPrevY = 0;
+    this._simPrevZ = 0;
+    this.renderOffsetX = 0;
+    this.renderOffsetY = 0;
+    this.renderOffsetZ = 0;
     this._stepEvents = createStepEvents();
     this._reconcileEvents = createStepEvents();
     this._reconcileProbe = {};
@@ -256,6 +263,38 @@ export class LocalPlayerController {
       this.onCancelHealRequest?.();
       this.onHealCancelledLocal?.();
     }
+  }
+
+  /**
+   * Desplazamiento visual (render − simulación) de este fotograma: interpolación entre los dos últimos pasos
+   * fijos más el suavizado de la reconciliación. Cámara, avatar y origen del disparo usan el mismo valor.
+   */
+  updateRenderInterpolation() {
+    let ix = 0;
+    let iy = 0;
+    let iz = 0;
+    if (this.state !== PLAYER_STATE.PLANE && this._simPrevX !== undefined) {
+      const dx = this._simPrevX - this.x;
+      const dy = this._simPrevY - this.y;
+      const dz = this._simPrevZ - this.z;
+      // Más de 4 m en un paso = teletransporte (reaparición, salida del avión, corrección grande): sin interpolar
+      if (dx * dx + dy * dy + dz * dz < 16) {
+        const back = 1 - Math.min(1, Math.max(0, this.simAccum / SIM_DT));
+        ix = dx * back;
+        iy = dy * back;
+        iz = dz * back;
+      }
+    }
+    this.renderOffsetX = ix + (this.reconcileOffsetX || 0);
+    this.renderOffsetY = iy + (this.reconcileOffsetY || 0);
+    this.renderOffsetZ = iz + (this.reconcileOffsetZ || 0);
+    // Fase de pasos (balanceo de cámara y ciclo de piernas) interpolada igual: si no, se repetía en los
+    // fotogramas sin paso y el balanceo "tartamudeaba" en monitores de más de 60 Hz
+    const pw = this._simPrevWalk;
+    const dw = pw === undefined ? 0 : this.walkPhase - pw;
+    this.renderWalkPhase = dw > 0 && dw < 1
+      ? this.walkPhase - dw * (1 - Math.min(1, Math.max(0, this.simAccum / SIM_DT)))
+      : this.walkPhase;
   }
 
   endSlide() {
@@ -423,6 +462,11 @@ export class LocalPlayerController {
 
         while (this.simAccum >= SIM_DT) {
           this.simAccum -= SIM_DT;
+          // Estado anterior al paso: el render interpola entre este y el resultado del paso (updateRenderInterpolation)
+          this._simPrevX = this.x;
+          this._simPrevY = this.y;
+          this._simPrevZ = this.z;
+          this._simPrevWalk = this.walkPhase;
 
           let buttons = this.queuedButtonsMask;
           this.queuedButtonsMask = 0;
@@ -552,9 +596,14 @@ export class LocalPlayerController {
       this.reconcileOffsetZ *= reconDecay;
     }
 
-    const renderX = this.x + this.reconcileOffsetX;
-    const renderY = this.y + this.reconcileOffsetY;
-    const renderZ = this.z + this.reconcileOffsetZ;
+    // Interpolación de render ("Fix Your Timestep"): la física avanza en pasos fijos de 1/60 s, pero el monitor
+    // puede ir a 75/120/144 Hz o con fotogramas irregulares. Dibujar siempre el último paso hacía que el jugador
+    // avanzara a saltos (cero o dos pasos por fotograma = "cuadro por cuadro"). Se dibuja el punto entre el paso
+    // anterior y el actual según el tiempo sobrante del acumulador: movimiento continuo a cualquier tasa de refresco.
+    this.updateRenderInterpolation();
+    const renderX = this.x + this.renderOffsetX;
+    const renderY = this.y + this.renderOffsetY;
+    const renderZ = this.z + this.renderOffsetZ;
 
     const sniperAds = this.isSniperScoped();
     if (this.avatar && this.state !== PLAYER_STATE.PLANE) {
@@ -587,7 +636,7 @@ export class LocalPlayerController {
           (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) -
           (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
         this.avatar.animate(
-          this.walkPhase,
+          this.renderWalkPhase ?? this.walkPhase,
           this.state,
           this.equipped,
           this.pitch,

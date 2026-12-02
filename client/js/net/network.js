@@ -46,6 +46,26 @@ export class NetworkManager {
   registerSocketEvents() {
     const s = this.socket;
 
+    // Conexión: con Wi-Fi inestable Socket.IO se reconecta solo, pero con OTRO id de socket. Antes el jugador
+    // quedaba fuera de la sala sin aviso ("fantasma"). Ahora se avisa y, al volver, se reingresa con el mismo
+    // nombre (si la partida sigue, como espectador hasta la siguiente ronda).
+    s.on('disconnect', (reason) => {
+      if (this.kicked) return;
+      this._lostConnection = true;
+      this.callbacks.onConnectionChange?.({ connected: false, reason });
+    });
+    s.on('connect', () => {
+      if (!this._lostConnection) return;
+      this._lostConnection = false;
+      // socket.recovered: el servidor conservó la sesión (mismo id, paquetes perdidos reenviados): seguir jugando
+      if (!s.recovered) {
+        this.serverClock.reset();
+        this.tickDecoder = new WorldTickDecoder();
+        if (this.lastJoinName !== undefined && !this.kicked) this.socket.emit(C2S.JOIN_LOBBY, { name: this.lastJoinName });
+      }
+      this.callbacks.onConnectionChange?.({ connected: true });
+    });
+
     s.on(S2C.NETWORK_INFO, (data) => {
       this.callbacks.onNetworkInfo?.(data);
     });
@@ -532,7 +552,9 @@ export class NetworkManager {
 
   sendPlayerState(localPlayer) {
     const now = performance.now();
-    if (now - this.lastSendTime < 45) return; // Sincronizado con ~22 Hz de red
+    // Cada ~33 ms (2 pasos de simulación): el servidor los consume a ritmo fijo (cola por tick), así que enviar
+    // en lotes más pequeños reduce la latencia del movimiento y mantiene la cola pareja
+    if (now - this.lastSendTime < 33) return;
     this.lastSendTime = now;
 
     if (!localPlayer.active || !localPlayer.alive) return;
@@ -562,6 +584,7 @@ export class NetworkManager {
   }
 
   joinLobby(name) {
+    this.lastJoinName = name;
     this.socket.emit(C2S.JOIN_LOBBY, { name });
   }
 

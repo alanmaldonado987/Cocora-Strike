@@ -266,6 +266,10 @@ const net = new NetworkManager(scene, {
   },
 
   /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
+  onConnectionChange({ connected }) {
+    if (connected) hud.showToast('✅ Conexión recuperada');
+    else hud.showToast('📶 Conexión perdida con el servidor… reconectando');
+  },
   onKicked({ by } = {}) {
     document.exitPointerLock?.();
     const el = document.createElement('div');

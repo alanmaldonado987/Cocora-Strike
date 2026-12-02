@@ -47,6 +47,16 @@ test('isSwimmingAt: agua profunda sí; orilla, puente o caída desde arriba no',
   assert.ok(floatY + 1.64 > WATER_LEVEL);
 });
 
+/** Pasos de simulación reales (como un cliente): el servidor los encola y el tick los consume a ritmo fijo. */
+function sendSteps(room, id, p, n, moveX, moveZ) {
+  const steps = [];
+  for (let i = 0; i < n; i++) {
+    p._testSeq = (p._testSeq || p.lastProcessedSeq || 0) + 1;
+    steps.push({ seq: p._testSeq, moveX, moveZ, yaw: 0, pitch: 0, buttons: 0 });
+  }
+  room.handlePlayerInput(id, { yaw: 0, pitch: 0, steps });
+}
+
 function enterRiver(room) {
   const p = room.createFreshParticipant('h1', 'Nadador');
   room.players.set('h1', p);
@@ -55,19 +65,16 @@ function enterRiver(room) {
   const startX = cx + 30;
   Object.assign(p, { alive: true, state: 'ground', x: startX, z, y: room.map.getTerrainHeightAt(startX, z), onGround: true });
   p.fallPeakY = p.y;
-  // Entrar caminando al río a 5 m/s (mensajes cada 50 ms), como un cliente real
+  // Entrar caminando al río (3 pasos de 1/60 s por tick de 50 ms), como un cliente real
   let now = Date.now();
   const realNow = Date.now;
   Date.now = () => now;
   try {
-    for (let i = 0; i < 160; i++) {
+    for (let i = 0; i < 400; i++) {
       now += 50;
-      const tx = Math.max(cx, p.x - 0.25);
-      const swimming = isSwimmingAt(room.map, tx, p.y, z) || p.isSwimming;
-      const ty = swimming ? getSwimFloatY(room.map, tx, z) : room.map.getFloorBelowY(tx, p.y + 1, z);
-      room.handlePlayerInput('h1', { x: tx, y: ty, z, yaw: 0, pitch: 0, onGround: true, moveMode: 'swim' });
+      sendSteps(room, 'h1', p, 3, -1, 0);
       room.tick();
-      if (Math.abs(p.x - cx) < 0.3 && p.isSwimming) break;
+      if (p.isSwimming && p.x <= cx + 0.5) break;
     }
   } finally {
     Date.now = realNow;
@@ -155,18 +162,11 @@ test('caer desde gran altura en agua profunda nadable (laguna o río) inflige 0 
     onGround: false
   });
 
-  const floatY = getSwimFloatY(room.map, lagoonX, lagoonZ);
-  room.handlePlayerInput('h_dive', {
-    x: lagoonX,
-    y: floatY,
-    z: lagoonZ,
-    yaw: 0,
-    pitch: 0,
-    onGround: true,
-    isSwimming: true,
-    state: 'swimming',
-    moveMode: 'swim_idle'
-  });
+  // Caída real paso a paso (sin paracaídas manual) hasta tocar el agua
+  for (let i = 0; i < 1200 && !p.isSwimming && p.alive; i++) {
+    sendSteps(room, 'h_dive', p, 3, 0, 0);
+    room.runQueuedInputSteps(p);
+  }
 
   assert.equal(p.hp, 100, 'el agua profunda debe desactivar el daño por caída');
   assert.equal(p.isSwimming, true, 'debe quedar flotando en estado swimming');

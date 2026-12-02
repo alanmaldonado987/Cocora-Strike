@@ -142,9 +142,10 @@ export const cameraMethods = {
     }
 
     const wSpec = WEAPONS[this.equipped] || WEAPONS.fists;
-    const camX = this.x + (this.reconcileOffsetX || 0);
-    const camY = this.y + (this.reconcileOffsetY || 0);
-    const camZ = this.z + (this.reconcileOffsetZ || 0);
+    // Posición de render: interpolada entre pasos fijos + suavizado de reconciliación (controller.js)
+    const camX = this.x + (this.renderOffsetX || 0);
+    const camY = this.y + (this.renderOffsetY || 0);
+    const camZ = this.z + (this.renderOffsetZ || 0);
 
     // Apertura progresiva de FOV (+3° a +5°) proporcional a la velocidad real alcanzada al esprintar/deslizarse
     const horizSpeed = Math.hypot(this.vx || 0, this.vz || 0);
@@ -192,8 +193,9 @@ export const cameraMethods = {
       let bobY = 0;
       if (canApplyBob) {
         const ampScale = bobSpeedWeight * bobSprintScale * adsBobAtten;
-        bobX = Math.cos(this.walkPhase) * CAMERA_FEEL_CONFIG.headBobFirstAmpX * ampScale;
-        bobY = Math.sin(this.walkPhase * 2) * CAMERA_FEEL_CONFIG.headBobFirstAmpY * ampScale;
+        const phase = this.renderWalkPhase ?? this.walkPhase;
+        bobX = Math.cos(phase) * CAMERA_FEEL_CONFIG.headBobFirstAmpX * ampScale;
+        bobY = Math.sin(phase * 2) * CAMERA_FEEL_CONFIG.headBobFirstAmpY * ampScale;
       }
 
       this.camera.position.set(
@@ -243,7 +245,7 @@ export const cameraMethods = {
     );
 
     const thirdBobY = canApplyBob
-      ? Math.sin(this.walkPhase * 2) * CAMERA_FEEL_CONFIG.headBobThirdAmpY * bobSpeedWeight * bobSprintScale * adsBobAtten
+      ? Math.sin((this.renderWalkPhase ?? this.walkPhase) * 2) * CAMERA_FEEL_CONFIG.headBobThirdAmpY * bobSpeedWeight * bobSprintScale * adsBobAtten
       : 0;
 
     _camPivot.set(

@@ -3,11 +3,8 @@
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
 import {
-  WORLD_HALF,
-  WATER_LEVEL,
   SWIM_CONFIG,
   SIM_DT,
-  PLAYER_RADIUS,
   PLAYER_HEIGHT,
   PLAYER_CROUCH_HEIGHT,
   PLAYER_SLIDE_HEIGHT,
@@ -20,20 +17,25 @@ import {
   HEAL_CONFIG,
   computeFallDamage,
   computeTargetDescentSpeed,
-  resolveSlidingHorizontal,
-  getWaterDepthAt,
-  getSwimFloatY,
-  isSwimmingAt,
   createStepEvents,
   stepPlayer,
   GAME_PHASE,
   MOVE_MODE,
   PLAYER_STATE
 } from '../../shared/mapData.js';
-import { consumeMoveBudget } from '../validation.js';
 import { S2C } from '../../shared/protocol.js';
+import { TICK_DT } from './constants.js';
 
 const _serverStepEvents = createStepEvents();
+
+/** Pasos de simulación (1/60 s) que caben en un tick del servidor (1/20 s). */
+const STEPS_PER_TICK = Math.round(TICK_DT / SIM_DT);
+/** Crédito máximo acumulado: un paquete que llega 2 ticks tarde se recupera sin perder pasos. */
+const STEP_CREDIT_MAX = STEPS_PER_TICK * 3;
+/** Por encima de este margen (~150 ms) se drena un paso extra por tick. */
+const INPUT_QUEUE_CATCHUP = STEPS_PER_TICK * 3;
+/** Tamaño máximo de la cola (~0,5 s de pasos). */
+const INPUT_QUEUE_MAX = 30;
 
 export const playerActionsMethods = {
   /** Abandonar la partida (menú Esc): el jugador queda eliminado como si hubiera caído y pasa a espectador. */
@@ -139,6 +141,16 @@ export const playerActionsMethods = {
     return PLAYER_EYE_HEIGHT;
   },
 
+  /**
+   * Entrada del jugador: orientación + lote de pasos de simulación (stepPlayer idéntico en cliente y servidor).
+   *
+   * Los pasos NO se simulan al llegar: se encolan y el tick los consume a ritmo fijo (runQueuedInputSteps).
+   * Antes cada mensaje avanzaba al jugador de golpe (0, 3 o 6 pasos según cómo llegaran los paquetes por Wi-Fi),
+   * y como los snapshots salen a 20 Hz, los demás lo veían avanzar a tirones y "teletransportarse". Además la
+   * cola limita la velocidad: el servidor nunca simula más tiempo del que ha pasado (sin speedhack enviando
+   * más pasos por mensaje). La antigua ruta de posiciones (x/y/z del cliente) se elimina: el cliente actual no
+   * la usa y permitía teletransportarse o atravesar paredes declarando isVaulting.
+   */
   handlePlayerInput(socketId, data) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
     const p = this.players.get(socketId);
@@ -149,160 +161,79 @@ export const playerActionsMethods = {
       p.pitch = Math.max(-1.45, Math.min(1.45, data.pitch));
     }
     if (p.state === PLAYER_STATE.PLANE) return;
+    if (!Array.isArray(data.steps) || data.steps.length === 0) return;
 
-    // Simulación cinemática compartida paso a paso (stepPlayer idéntico en cliente y servidor)
-    if (Array.isArray(data.steps) && data.steps.length > 0) {
-      const now = Date.now();
-      for (let i = 0; i < data.steps.length; i++) {
-        const cmd = data.steps[i];
-        if (!p.alive || p.state === PLAYER_STATE.PLANE) break;
-        if (cmd.seq <= (p.lastProcessedSeq || 0)) continue;
-        p.lastProcessedSeq = cmd.seq;
-        p.isHealing = p.healingUntil > now;
+    const queue = p.inputQueue || (p.inputQueue = []);
+    let lastSeq = queue.length > 0 ? queue[queue.length - 1].seq : p.lastProcessedSeq || 0;
+    for (let i = 0; i < data.steps.length; i++) {
+      const cmd = data.steps[i];
+      if (cmd.seq <= lastSeq) continue; // repetido o fuera de orden
+      lastSeq = cmd.seq;
+      queue.push(cmd);
+    }
+    // Cola acotada (~0,5 s): si se llena es un cliente que envía de más; se descarta lo más viejo y la
+    // reconciliación del cliente lo devuelve a la posición autoritativa
+    if (queue.length > INPUT_QUEUE_MAX) queue.splice(0, queue.length - INPUT_QUEUE_MAX);
+  },
 
-        const ev = stepPlayer(p, cmd, SIM_DT, this.map, {
-          reloading: p.reloadingUntil > now,
-          eventsOut: _serverStepEvents
-        });
-        p.animWalk = p.walkPhase || 0;
-        p.fallPeakY = p.airPeakY ?? p.y;
-
-        if (ev.cancelHeal && p.healingUntil > 0) {
-          this.cancelHealForPlayer(p);
-        }
-        if (ev.slideStarted) {
-          this.io.emit(S2C.PLAYER_SLID, { playerId: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
-        }
-        if (ev.parachuteOpened) {
-          this.io.emit(S2C.PLAYER_JUMPED, { playerId: p.id, state: PLAYER_STATE.PARACHUTING });
-        }
-        if (ev.vaultBreakWindowId) {
-          this.handleBreakWindow(socketId, ev.vaultBreakWindowId);
-        }
-        if (ev.landed && !ev.fromParachute && ev.fallDistance > 0 && !ev.landedInDeepWater) {
-          const fallDmg =
-            ev.waterDepth > SWIM_CONFIG.swimDepth
-              ? 0
-              : computeFallDamage(ev.waterDepth > 0.45 ? ev.fallDistance * 0.5 : ev.fallDistance);
-          if (fallDmg > 0) this.damagePlayer(p, fallDmg, null, 'fall', false);
-        }
-      }
+  /**
+   * Consume la cola de pasos del jugador a ritmo de tiempo real: STEPS_PER_TICK por tick (50 ms = 3 pasos de
+   * 1/60 s) más un pequeño crédito para absorber el jitter. Si la cola crece (reloj del cliente algo más rápido
+   * o ráfaga tras un corte de Wi-Fi) se drena 1 paso extra por tick hasta volver al margen normal.
+   * @param {any} p jugador humano
+   */
+  runQueuedInputSteps(p) {
+    const queue = p.inputQueue;
+    if (!queue || queue.length === 0) {
+      // Sin pasos: el crédito se guarda (máx. 2 ticks) para el siguiente paquete que llegue tarde
+      p.stepCredit = Math.min(STEP_CREDIT_MAX, (p.stepCredit || 0) + STEPS_PER_TICK);
       return;
     }
-
-    if (typeof data.animWalk === 'number' && Number.isFinite(data.animWalk)) p.animWalk = data.animWalk;
-    if (typeof data.moveMode === 'string') p.moveMode = data.moveMode;
-    if (typeof data.isSliding === 'boolean') p.isSliding = p.state === PLAYER_STATE.GROUND ? data.isSliding : false;
-    if (typeof data.isCrouching === 'boolean') p.isCrouching = p.state === PLAYER_STATE.GROUND && !p.isSliding ? data.isCrouching : false;
-
-    // Si corre rápido (sprint), derrapa o salta, cancelar curación canalizada de 2.0s
-    if (p.healingUntil > 0 && (p.moveMode === MOVE_MODE.SPRINT || p.isSliding || data.onGround === false)) {
-      this.cancelHealForPlayer(p);
+    if (!p.alive || p.state === PLAYER_STATE.PLANE) {
+      queue.length = 0;
+      return;
     }
+    let credit = Math.min(STEP_CREDIT_MAX, (p.stepCredit || 0) + STEPS_PER_TICK);
+    if (queue.length > INPUT_QUEUE_CATCHUP) credit += 1;
+    const n = Math.min(queue.length, Math.floor(credit));
+    p.stepCredit = credit - n;
 
-    if ((p.state === PLAYER_STATE.SKYDIVING || p.state === PLAYER_STATE.GROUND) && data.state === PLAYER_STATE.PARACHUTING) {
-      p.state = PLAYER_STATE.PARACHUTING;
-      p.isSliding = false;
-      p.isCrouching = false;
-      p.fallPeakY = p.y;
-    }
+    const now = Date.now();
+    let i = 0;
+    for (; i < n; i++) {
+      const cmd = queue[i];
+      if (!p.alive || p.state === PLAYER_STATE.PLANE) break;
+      p.lastProcessedSeq = cmd.seq;
+      p.isHealing = p.healingUntil > now;
 
-    if (typeof data.x === 'number' && typeof data.y === 'number' && typeof data.z === 'number') {
-      if (!Number.isFinite(data.x) || !Number.isFinite(data.y) || !Number.isFinite(data.z)) return;
+      const ev = stepPlayer(p, cmd, SIM_DT, this.map, {
+        reloading: p.reloadingUntil > now,
+        eventsOut: _serverStepEvents
+      });
+      p.animWalk = p.walkPhase || 0;
+      p.fallPeakY = p.airPeakY ?? p.y;
 
-      const limit = WORLD_HALF - 2.2;
-      const clampedX = Math.max(-limit, Math.min(limit, data.x));
-      const clampedZ = Math.max(-limit, Math.min(limit, data.z));
-      const clampedY = Math.max(0.4, Math.min(280, data.y));
-
-      const horizDist = Math.hypot(clampedX - p.x, clampedZ - p.z);
-      const isVaulting = p.moveMode === MOVE_MODE.VAULT || Boolean(data.isVaulting);
-      if (horizDist < 16.0) {
-        // Limitar la velocidad: el servidor avanza como máximo lo que el presupuesto de movimiento permite
-        const allowed = consumeMoveBudget(p, p.state, horizDist);
-        let targetX = clampedX;
-        let targetZ = clampedZ;
-        if (allowed < horizDist) {
-          const k = horizDist > 0 ? allowed / horizDist : 0;
-          targetX = p.x + (clampedX - p.x) * k;
-          targetZ = p.z + (clampedZ - p.z) * k;
-        }
-        const effHeight = this.getParticipantHeight(p);
-        if (isVaulting && horizDist < 4.5) {
-          p.x = targetX;
-          p.z = targetZ;
-        } else {
-          const slid = resolveSlidingHorizontal(this.map, targetX, clampedY, targetZ, PLAYER_RADIUS, effHeight);
-          p.x = slid.x;
-          p.z = slid.z;
-        }
-        const minTerrainY = this.map.getTerrainHeightAt
-          ? this.map.getTerrainHeightAt(p.x, p.z)
-          : this.map.getGroundHeightAt(p.x, p.z, clampedY);
-        p.y = Math.max(minTerrainY, clampedY);
+      if (ev.cancelHeal && p.healingUntil > 0) {
+        this.cancelHealForPlayer(p);
       }
-
-      const floorY = this.map.getFloorBelowY(p.x, p.y + 0.5, p.z);
-      const nearFloor = p.y - floorY <= 0.25;
-
-      if (p.state === PLAYER_STATE.SKYDIVING || p.state === PLAYER_STATE.PARACHUTING) {
-        if (p.state === PLAYER_STATE.SKYDIVING && p.y - floorY <= PARACHUTE_CONFIG.autoDeployHeight) {
-          p.state = PLAYER_STATE.PARACHUTING;
-          p.fallPeakY = p.y;
-        }
-
-        const wasUnprotectedSkydive = p.state === PLAYER_STATE.SKYDIVING;
-        if (wasUnprotectedSkydive) p.fallPeakY = Math.max(p.fallPeakY, p.y);
-        else p.fallPeakY = p.y;
-
-        const waterDepthHere = getWaterDepthAt(this.map, p.x, p.z);
-        const landedInDeepWater = waterDepthHere > SWIM_CONFIG.swimDepth && p.y <= WATER_LEVEL + 0.35;
-
-        if (landedInDeepWater || nearFloor || ((data.state === PLAYER_STATE.GROUND || data.state === PLAYER_STATE.SWIMMING) && p.y - floorY <= 2.8)) {
-          const landingY = landedInDeepWater ? getSwimFloatY(this.map, p.x, p.z) : floorY;
-          const fallDist = p.fallPeakY - landingY;
-          p.y = landingY;
-          p.state = PLAYER_STATE.GROUND;
-          p.isSwimming = landedInDeepWater || isSwimmingAt(this.map, p.x, p.y, p.z);
-          p.onGround = true;
-          p.vy = 0;
-          p.fallPeakY = landingY;
-
-          // Caer en agua profunda nadable desactiva por completo el daño por caída (0 HP)
-          if (wasUnprotectedSkydive && !p.isSwimming && waterDepthHere <= SWIM_CONFIG.swimDepth) {
-            const fallDmg = computeFallDamage(fallDist);
-            if (fallDmg > 0) this.damagePlayer(p, fallDmg, null, 'fall', false);
-          }
-        }
-      } else if (p.state === PLAYER_STATE.GROUND) {
-        const clientAirborne = data.onGround === false || !nearFloor;
-        const swimming = isSwimmingAt(this.map, p.x, p.y, p.z);
-        p.isSwimming = swimming;
-        if (swimming) {
-          // Aterrizar en cuerpo de agua nadable (> 1.25m) anula 100% el daño por caída y activa flotabilidad
-          if (p.healingUntil > 0) this.cancelHealForPlayer(p);
-          p.isSliding = false;
-          p.isCrouching = false;
-          p.onGround = true;
-          p.fallPeakY = p.y;
-        } else if (clientAirborne && !nearFloor) {
-          p.fallPeakY = p.onGround ? p.y : Math.max(p.fallPeakY, p.y);
-          p.onGround = false;
-        } else {
-          if (!p.onGround) {
-            const fallDist = p.fallPeakY - floorY;
-            const waterDepth = getWaterDepthAt(this.map, p.x, p.z);
-            const fallDmg =
-              waterDepth > SWIM_CONFIG.swimDepth
-                ? 0
-                : computeFallDamage(waterDepth > 0.45 ? fallDist * 0.5 : fallDist);
-            if (fallDmg > 0) this.damagePlayer(p, fallDmg, null, 'fall', false);
-          }
-          p.onGround = true;
-          p.fallPeakY = p.y;
-        }
+      if (ev.slideStarted) {
+        this.io.emit(S2C.PLAYER_SLID, { playerId: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+      }
+      if (ev.parachuteOpened) {
+        this.io.emit(S2C.PLAYER_JUMPED, { playerId: p.id, state: PLAYER_STATE.PARACHUTING });
+      }
+      if (ev.vaultBreakWindowId) {
+        this.handleBreakWindow(p.id, ev.vaultBreakWindowId);
+      }
+      if (ev.landed && !ev.fromParachute && ev.fallDistance > 0 && !ev.landedInDeepWater) {
+        const fallDmg =
+          ev.waterDepth > SWIM_CONFIG.swimDepth
+            ? 0
+            : computeFallDamage(ev.waterDepth > 0.45 ? ev.fallDistance * 0.5 : ev.fallDistance);
+        if (fallDmg > 0) this.damagePlayer(p, fallDmg, null, 'fall', false);
       }
     }
+    queue.splice(0, i);
   },
 
   handleSwitchWeapon(socketId, weaponId) {

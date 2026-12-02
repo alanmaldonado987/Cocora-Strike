@@ -44,9 +44,17 @@ function getLocalIPv4Addresses() {
 
 const app = express();
 const server = http.createServer(app);
+// Wi-Fi/LAN inestable: con connectionStateRecovery un corte breve (< RECONNECT_GRACE_MS) recupera el MISMO id de
+// socket y los paquetes perdidos; mientras tanto el jugador sigue en la sala (ver 'disconnect' más abajo).
+// perMessageDeflate apagado: los world_tick ya van comprimidos en binario y deflate solo añadía latencia y CPU.
+const RECONNECT_GRACE_MS = 15000;
 const io = new Server(server, {
-  cors: { origin: '*' }
+  cors: { origin: '*' },
+  perMessageDeflate: false,
+  connectionStateRecovery: { maxDisconnectionDuration: RECONNECT_GRACE_MS, skipMiddlewares: true }
 });
+/** Eliminaciones aplazadas de jugadores desconectados por la red (id de socket → temporizador). */
+const pendingRemovals = new Map();
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -104,6 +112,12 @@ app.get('/health', (_req, res) => {
 });
 
 io.on('connection', (socket) => {
+  // Reconexión recuperada: el jugador nunca salió de la sala, se cancela su eliminación aplazada
+  const pending = pendingRemovals.get(socket.id);
+  if (pending) {
+    clearTimeout(pending);
+    pendingRemovals.delete(socket.id);
+  }
   const lanList = getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`);
   socket.emit(S2C.NETWORK_INFO, { port: PORT, lanUrls: lanList, buildId: BUILD_ID });
   room.broadcastLobbyState();
@@ -170,8 +184,18 @@ io.on('connection', (socket) => {
   // Práctica: traer los muñecos de tiro delante del jugador
   on(C2S.PRACTICE_DUMMIES_HERE, () => room.handlePracticeDummiesHere(socket.id));
 
-  socket.on('disconnect', () => {
-    room.removePlayer(socket.id);
+  socket.on('disconnect', (reason) => {
+    // Corte de red (no cierre voluntario): se espera un poco por si vuelve con el mismo id
+    const networkDrop = reason === 'transport close' || reason === 'transport error' || reason === 'ping timeout';
+    if (!networkDrop) {
+      room.removePlayer(socket.id);
+      return;
+    }
+    const id = socket.id;
+    pendingRemovals.set(id, setTimeout(() => {
+      pendingRemovals.delete(id);
+      room.removePlayer(id);
+    }, RECONNECT_GRACE_MS + 1000));
   });
 });
 

@@ -312,9 +312,10 @@ export const weaponMethods = {
     this.camera.updateMatrixWorld();
     this.camera.getWorldDirection(_fireCamDir);
 
-    const camX = this.x + (this.reconcileOffsetX || 0);
-    const camY = this.y + (this.reconcileOffsetY || 0);
-    const camZ = this.z + (this.reconcileOffsetZ || 0);
+    // Posición de render: interpolada entre pasos fijos + suavizado de reconciliación (controller.js)
+    const camX = this.x + (this.renderOffsetX || 0);
+    const camY = this.y + (this.renderOffsetY || 0);
+    const camZ = this.z + (this.renderOffsetZ || 0);
     const eyeH = this.isSliding
       ? PLAYER_SLIDE_EYE_HEIGHT
       : this.isCrouching

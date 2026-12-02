@@ -12,7 +12,7 @@ import { addFingerBones, removeFingerBones, FINGER_SUFFIXES } from '../tools/lib
 import { GRIP_POSES, pickGripPoses, applyHandGrip } from '../client/js/player/handGrip.js';
 
 const DIR = path.resolve('client/assets/models/characters');
-const FILES = ['soldier.glb', 'soldier_selva.glb', 'soldier_oficial.glb', 'soldier_montana.glb', 'character_paisa.glb', 'character_guerrillero.glb', 'character_alan.glb', 'character_daniel.glb', 'character_luis.glb'];
+const FILES = ['soldier.glb', 'soldier_selva.glb', 'soldier_oficial.glb', 'soldier_montana.glb', 'character_paisa.glb', 'character_guerrillero.glb', 'character_alan.glb', 'character_daniel.glb', 'character_luis.glb', 'character_garra.glb'];
 const FINGERS = ['Left', 'Right'].flatMap((s) => Object.values(FINGER_SUFFIXES).map((x) => `${s}${x}`));
 
 await MeshoptDecoder.ready;

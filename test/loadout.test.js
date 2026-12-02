@@ -33,9 +33,11 @@ test('loadout: el saneado acepta solo valores del catálogo', () => {
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'Abelardo');
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'Petro');
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'Uribe');
+  for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'garra');
   assert.equal(sanitizeLoadout({ character: 'Abelardo' }).character, 'Abelardo');
   assert.equal(sanitizeLoadout({ character: 'Petro' }).character, 'Petro');
   assert.equal(sanitizeLoadout({ character: 'Uribe' }).character, 'Uribe');
+  assert.equal(sanitizeLoadout({ character: 'garra' }).character, 'garra');
   assert.ok(CHARACTER_OPTIONS.some((o) => o.id === 'auto'));
 });
 

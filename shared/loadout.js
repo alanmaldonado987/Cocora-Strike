@@ -6,7 +6,7 @@
 /**
  * Personajes (modelos en client/assets/models/characters). 'auto' = un uniforme del Ejército según el color del
  * jugador, como antes. El paisa y el guerrillero vienen de CocoraStrikeUnity (tools/build_character_variants.mjs).
- * Abelardo, Petro y Uribe son personajes hechos con Meshy a partir de una foto (tools/build_meshy_character.mjs); `bots: false` los deja
+ * Abelardo, Petro, Uribe y La garra son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
  * fuera del reparto de los bots, para que no salgan copias suyas en la partida.
  */
 export const CHARACTER_OPTIONS = Object.freeze([
@@ -19,7 +19,8 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'guerrillero', label: 'Guerrillero', hint: 'Insurgente' }),
   Object.freeze({ id: 'Abelardo', label: 'Abelardo', hint: 'Saco cruzado azul', bots: false }),
   Object.freeze({ id: 'Petro', label: 'Petro', hint: 'Traje azul y gafas', bots: false }),
-  Object.freeze({ id: 'Uribe', label: 'Uribe', hint: 'Traje gris y corbata', bots: false })
+  Object.freeze({ id: 'Uribe', label: 'Uribe', hint: 'Traje gris y corbata', bots: false }),
+  Object.freeze({ id: 'garra', label: 'La garra', hint: 'Flaco, gorra verde y camiseta fucsia', bots: false })
 ]);
 
 /**

@@ -21,7 +21,8 @@ export const CHARACTER_BODY_FILES = [
   'character_guerrillero.glb',
   'character_alan.glb',
   'character_daniel.glb',
-  'character_luis.glb'
+  'character_luis.glb',
+  'character_garra.glb'
 ];
 
 await MeshoptDecoder.ready;

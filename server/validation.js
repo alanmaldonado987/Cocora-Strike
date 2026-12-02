@@ -69,6 +69,9 @@ export const sanitizers = {
   [C2S.JOIN_LOBBY]: (p) => ({ name: sanitizeName(isObject(p) ? p.name : '') }),
 
   [C2S.CONFIGURE_BOTS]: (p) => (isObject(p) ? botConfig(p) : null),
+  // Expulsar / pasar el anfitrión: id de socket de otro jugador
+  [C2S.KICK_PLAYER]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
+  [C2S.TRANSFER_HOST]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
@@ -199,7 +202,9 @@ export const RATE_LIMITS = {
   [C2S.CLEAR_BOTS]: 4,
   [C2S.START_GAME]: 2,
   [C2S.RESET_LOBBY]: 2,
-  [C2S.PLAYER_FORFEIT]: 2
+  [C2S.PLAYER_FORFEIT]: 2,
+  [C2S.KICK_PLAYER]: 3,
+  [C2S.TRANSFER_HOST]: 3
 };
 
 export class RateLimiter {

@@ -210,7 +210,12 @@ const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState
 const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, getStormState, getPlaneState });
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
-const lobby = createLobby({ ui, getSelfId: () => net.selfId });
+const lobby = createLobby({
+  ui,
+  getSelfId: () => net.selfId,
+  onKick: (id) => net.kickPlayer(id),
+  onTransferHost: (id) => net.transferHost(id)
+});
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 // Huecos de bala y quemados de explosiones que quedan en paredes y suelo
 const decals = createDecals(scene, () => currentMap, () => localPlayer);
@@ -253,6 +258,23 @@ const net = new NetworkManager(scene, {
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
     sendLoadout();
+  },
+
+  /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
+  onKicked({ by } = {}) {
+    document.exitPointerLock?.();
+    const el = document.createElement('div');
+    el.className = 'spec-menu kicked-overlay';
+    el.setAttribute('role', 'alertdialog');
+    el.innerHTML = `<div class="spec-menu-box">
+        <div class="spec-menu-kicker">Sala</div>
+        <h2>Te expulsaron de la sala</h2>
+        <p class="spec-menu-note"></p>
+        <button type="button" class="spec-btn spec-btn-primary">↻ Volver a entrar</button>
+      </div>`;
+    el.querySelector('.spec-menu-note').textContent = `${by || 'El anfitrión'} te sacó de la sala.`;
+    el.querySelector('button').addEventListener('click', () => location.reload());
+    document.body.appendChild(el);
   },
 
   onLobbyState(data) {

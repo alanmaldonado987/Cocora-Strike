@@ -1788,3 +1788,13 @@ select:disabled {
 .sb-state-dead { color: #f87171; font-weight: 700; }
 .sb-note { margin: 10px 0 0; text-align: center; font-size: 12px; color: #94a3b8; }
 .sb-note kbd { padding: 1px 6px; border-radius: 4px; background: #334155; color: #fff; font-size: 11px; }
+
+/* ===== Sala: el anfitrión puede ceder el liderazgo o expulsar ===== */
+.player-chip .chip-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+.chip-btn {
+  padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; cursor: pointer;
+  background: rgba(30, 41, 59, 0.9); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.chip-btn:hover { border-color: #facc15; color: #facc15; }
+.chip-btn-danger:hover, .chip-btn-danger.confirm { border-color: #f87171; color: #fff; background: rgba(127, 29, 29, 0.9); }
+.kicked-overlay { z-index: 90; }

@@ -9,8 +9,30 @@ import { mapKey } from '../core/settings.js';
  * @param {object} deps
  * @param {object} deps.ui elementos de queryUiElements()
  * @param {() => string|null} deps.getSelfId id de socket propio (para marcar "TÚ")
+ * @param {(id: string) => void} [deps.onKick] anfitrión: expulsar a un jugador
+ * @param {(id: string) => void} [deps.onTransferHost] anfitrión: ceder el mando
  */
-export function createLobby({ ui, getSelfId }) {
+export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
+  /** Botón de expulsar pendiente de confirmar (segundo clic): id del jugador */
+  let confirmKickId = null;
+  ui.lobbyPlayersList.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || !isSelfHost()) return;
+    const id = btn.dataset.id;
+    if (btn.dataset.act === 'host') {
+      onTransferHost?.(id);
+    } else if (btn.dataset.act === 'kick') {
+      if (confirmKickId !== id) {
+        // Primer clic: pedir confirmación (expulsar no se deshace)
+        confirmKickId = id;
+        btn.textContent = '¿Seguro?';
+        btn.classList.add('confirm');
+        return;
+      }
+      confirmKickId = null;
+      onKick?.(id);
+    }
+  });
   let hostId = null;
   let hostName = '';
   let lastLobbyState = null;
@@ -99,6 +121,14 @@ export function createLobby({ ui, getSelfId }) {
         <span class="chip-dot" style="background:${dotColor}"></span>
         <span>${escapeHtml(p.name)}</span>
         <span class="chip-tag">${p.isBot ? 'BOT IA' : p.id === getSelfId() ? 'TÚ' : 'LAN'}${p.id === hostId ? ' 👑' : ''}</span>
+        ${
+          isSelfHost() && !p.isBot && p.id !== getSelfId()
+            ? `<span class="chip-actions">
+                <button type="button" class="chip-btn" data-act="host" data-id="${escapeHtml(p.id)}" title="Dar el liderazgo de la sala a ${escapeHtml(p.name)}">👑 Líder</button>
+                <button type="button" class="chip-btn chip-btn-danger${confirmKickId === p.id ? ' confirm' : ''}" data-act="kick" data-id="${escapeHtml(p.id)}" title="Expulsar a ${escapeHtml(p.name)} de la sala">${confirmKickId === p.id ? '¿Seguro?' : '✕ Expulsar'}</button>
+              </span>`
+            : ''
+        }
       `;
       ui.lobbyPlayersList.appendChild(li);
     }

@@ -168,6 +168,28 @@ export const lobbyMethods = {
     }
   },
 
+  /**
+   * El anfitrión cede el mando a otro humano de la sala. Devuelve true si cambió.
+   * @param {string} byId quien lo pide (debe ser el anfitrión)
+   * @param {string} targetId nuevo anfitrión
+   */
+  transferHost(byId, targetId) {
+    const target = this.players.get(targetId);
+    if (!this.isHost(byId) || !target || target.isBot || targetId === byId) return false;
+    this.hostId = targetId;
+    this.broadcastLobbyState();
+    return true;
+  },
+
+  /**
+   * ¿Puede el anfitrión expulsar a este jugador? (otro humano que siga conectado). La desconexión del socket la
+   * hace server/index.js; al cerrarse, removePlayer lo quita de la sala o de la partida.
+   */
+  canKick(byId, targetId) {
+    const target = this.players.get(targetId);
+    return this.isHost(byId) && Boolean(target) && !target.isBot && targetId !== byId;
+  },
+
   /** Apariencia de armas elegida por un jugador (ya validada contra el catálogo). */
   setWeaponSkins(socketId, skins) {
     const p = this.players.get(socketId);

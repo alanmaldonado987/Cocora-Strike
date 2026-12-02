@@ -92,3 +92,26 @@ test('partida normal: no se regala el arsenal', () => {
   assert.equal(me.weapons.sniper.unlocked, false);
   assert.equal(me.reserveAmmo, 24);
 });
+
+test('sala: el anfitrión cede el liderazgo a otro humano (no a un bot ni si no es anfitrión)', () => {
+  const { r } = room();
+  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  r.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
+  assert.equal(r.hostId, 'h1');
+  assert.equal(r.transferHost('h2', 'h2'), false, 'quien no es anfitrión no puede');
+  r.addBot();
+  const bot = [...r.players.values()].find((p) => p.isBot);
+  if (bot) assert.equal(r.transferHost('h1', bot.id), false, 'un bot no puede ser anfitrión');
+  assert.equal(r.transferHost('h1', 'h2'), true);
+  assert.equal(r.hostId, 'h2');
+});
+
+test('sala: solo el anfitrión puede expulsar, y nunca a sí mismo ni a un bot', () => {
+  const { r } = room();
+  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  r.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
+  assert.equal(r.canKick('h1', 'h2'), true);
+  assert.equal(r.canKick('h2', 'h1'), false);
+  assert.equal(r.canKick('h1', 'h1'), false);
+  assert.equal(r.canKick('h1', 'nadie'), false);
+});

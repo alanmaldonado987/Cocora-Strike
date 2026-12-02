@@ -20,6 +20,18 @@ import {
  * @param {object} ctx estado de las secciones anteriores
  * @returns {object} props generados
  */
+
+/**
+ * Colisión de una roca a la medida de lo que se ve. El modelo de roca (boulder.glb de CocoraStrikeUnity, y el canto
+ * rodado) mide de radio ~0.62 veces su escala horizontal y ~0.68 de alto: los colisionadores anteriores (0.42-0.43)
+ * eran de la roca procedural vieja y dejaban medio metro o más de roca atravesable en las grandes.
+ */
+const ROCK_COLLIDER_RADIUS = 0.58;
+const ROCK_COLLIDER_HEIGHT = 0.64;
+function addRockCollider(colliders, x, z, baseY, sx, sy, sz, sink = 0.5) {
+  colliders.addCylinder(x, z, ROCK_COLLIDER_RADIUS * Math.max(sx, sz), baseY - sink, baseY + ROCK_COLLIDER_HEIGHT * sy, 'boulder');
+}
+
 export function buildProps(ctx) {
   const {
     bodegaRio,
@@ -90,15 +102,18 @@ export function buildProps(ctx) {
     const rz = craterZ + Math.sin(ang) * rr;
     const ry = getTerrainHeightAt(rx, rz);
     const sz = 1.05 + rng() * 0.85;
-    colliders.addCylinder(rx, rz, sz * 0.43, ry - 0.5, ry + sz * 0.72, 'boulder');
+    const csx = sz * (0.9 + rng() * 0.22);
+    const csy = sz * (0.82 + rng() * 0.28);
+    const csz = sz * (0.9 + rng() * 0.22);
+    addRockCollider(colliders, rx, rz, ry, csx, csy, csz);
     props.boulders.push({
       x: rx,
       y: ry,
       z: rz,
       scale: sz,
-      sx: sz * (0.9 + rng() * 0.22),
-      sy: sz * (0.82 + rng() * 0.28),
-      sz: sz * (0.9 + rng() * 0.22),
+      sx: csx,
+      sy: csy,
+      sz: csz,
       rotX: (rng() - 0.5) * 0.45,
       rotY: rng() * Math.PI * 2,
       rotZ: (rng() - 0.5) * 0.45,
@@ -114,15 +129,19 @@ export function buildProps(ctx) {
     const bedY = getTerrainHeightAt(cx, wz);
     const rockScale = 1.35 + rng() * 1.15;
     const emergenceY = Math.max(bedY + 0.15, WATER_LEVEL - 0.18);
-    colliders.addCylinder(cx, wz, rockScale * 0.42, bedY - 0.4, emergenceY + rockScale * 0.62, 'boulder');
+    const rsx = rockScale * (0.95 + rng() * 0.22);
+    const rsy = rockScale * (0.78 + rng() * 0.22);
+    const rsz = rockScale * (0.95 + rng() * 0.22);
+    // Desde el lecho hasta la parte que sobresale del agua
+    addRockCollider(colliders, cx, wz, emergenceY, rsx, rsy, rsz, emergenceY - bedY + 0.4);
     props.riverCobbles.push({
       x: cx,
       y: emergenceY,
       z: wz,
       scale: rockScale,
-      sx: rockScale * (0.95 + rng() * 0.22),
-      sy: rockScale * (0.78 + rng() * 0.22),
-      sz: rockScale * (0.95 + rng() * 0.22),
+      sx: rsx,
+      sy: rsy,
+      sz: rsz,
       rotX: (rng() - 0.5) * 0.55,
       rotY: rng() * Math.PI * 2,
       rotZ: (rng() - 0.5) * 0.55,
@@ -149,17 +168,18 @@ export function buildProps(ctx) {
     const sz = 0.68 + Math.pow(rng(), 1.3) * 1.65;
     if (!exclusion.canPlace(rx, wz, sz * 0.5 + 0.55)) continue;
     exclusion.register(rx, wz, sz * 0.45 + 0.35);
-    if (sz >= 1.1) {
-      colliders.addCylinder(rx, wz, sz * 0.42, ry - 0.6, ry + sz * 0.58, 'boulder');
-    }
+    const bsx = sz * (0.92 + rng() * 0.28);
+    const bsy = sz * (0.72 + rng() * 0.28);
+    const bsz = sz * (0.92 + rng() * 0.28);
+    addRockCollider(colliders, rx, wz, ry, bsx, bsy, bsz, 0.6);
     props.riverCobbles.push({
       x: rx,
       y: ry,
       z: wz,
       scale: sz,
-      sx: sz * (0.92 + rng() * 0.28),
-      sy: sz * (0.72 + rng() * 0.28),
-      sz: sz * (0.92 + rng() * 0.28),
+      sx: bsx,
+      sy: bsy,
+      sz: bsz,
       rotX: (rng() - 0.5) * 0.85,
       rotY: rng() * Math.PI * 2,
       rotZ: (rng() - 0.5) * 0.85,
@@ -386,9 +406,7 @@ export function buildProps(ctx) {
     if (!exclusion.canPlace(wx, wz, radius + 0.85)) continue;
 
     exclusion.register(wx, wz, radius + 0.55);
-    if (sizeMeters >= 1.1) {
-      colliders.addCylinder(wx, wz, radius * 0.86, gy - 0.8, gy + sizeMeters * 0.72, 'boulder');
-    }
+    // La colisión se pone abajo, con la escala real de cada eje (mismo orden de rng: el mapa no cambia)
 
     let colorHex;
     if (wpHere.active && wpHere.distFromEdge < 12.0) {
@@ -399,14 +417,18 @@ export function buildProps(ctx) {
       colorHex = andeanGreyTints[Math.floor(rng() * andeanGreyTints.length)];
     }
 
+    const vsx = sizeMeters * (0.88 + rng() * 0.26);
+    const vsy = sizeMeters * (0.80 + rng() * 0.32);
+    const vsz = sizeMeters * (0.88 + rng() * 0.26);
+    addRockCollider(colliders, wx, wz, gy, vsx, vsy, vsz, 0.8);
     props.boulders.push({
       x: wx,
       y: gy,
       z: wz,
       scale: sizeMeters,
-      sx: sizeMeters * (0.88 + rng() * 0.26),
-      sy: sizeMeters * (0.80 + rng() * 0.32),
-      sz: sizeMeters * (0.88 + rng() * 0.26),
+      sx: vsx,
+      sy: vsy,
+      sz: vsz,
       rotX: (rng() - 0.5) * 0.62,
       rotY: rng() * Math.PI * 2,
       rotZ: (rng() - 0.5) * 0.62,

@@ -13,7 +13,6 @@ import {
   buildColonialRoofTilesGeo,
   buildColonialGablesGeo,
   buildColonialRailingGeo,
-  buildColonialWindowGroup,
   buildCleanStoneBridge,
   buildExternalCocoraSignGroup
 } from '/Modelos%203D/cocoraModels.js';
@@ -21,6 +20,7 @@ import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCorniceRingGeometry } from './corniceGeometry.js';
 import { buildHouseInteriorArchitecture } from './cocoraInteriors.js';
 import { createCocoraModel } from './cocoraAssets.js';
+import { buildFittedWindowGroup, getLoadedDoorPrototypes } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
 import {
@@ -352,7 +352,7 @@ export const structureMethods = {
       const floorH = b.floorH || 3.60;
       const floors = b.floors || 1;
 
-      const buildLevelFacade = (axis, fixedCoord, length, yBase, hasDoor, showZocalo) => {
+      const buildLevelFacade = (axis, fixedCoord, length, fullWallSpan, yBase, hasDoor, showZocalo) => {
         const zocH = showZocalo ? 0.94 : 0.28;
         const center = axis === 'z' ? b.x : b.z;
         const halfL = length * 0.5;
@@ -371,15 +371,15 @@ export const structureMethods = {
         };
 
         if (!hasDoor) {
-          // Vanos reales abiertos en el muro para que las ventanas transparentes dejen ver el interior amoblado
-          const winW = Math.min(2.35, length * 0.44);
+          // Vano alineado al milímetro con buildings.js: winOpenW = min(2.36, fullWallSpan * 0.44), Y = [0.94..2.38]
+          const winW = Math.min(2.36, fullWallSpan * 0.44);
           const sideL = halfL - winW * 0.5;
           addSeg(center, length, yBase, zocH, zocaloMat, 0.03);
           if (zocH < 0.94) addSeg(center, length, yBase + zocH, 0.94 - zocH, wallMat, 0.0);
           addSeg(center - winW * 0.5 - sideL * 0.5, sideL, yBase + 0.94, 1.44, wallMat);
           addSeg(center + winW * 0.5 + sideL * 0.5, sideL, yBase + 0.94, 1.44, wallMat);
           addSeg(center, length, yBase + 2.38, floorH - 2.38, wallMat);
-          addSeg(center, winW + 0.26, yBase + 2.38, 0.10, CM.woodBeam, 0.08);
+          addSeg(center, winW + 0.18, yBase + 2.385, 0.09, CM.woodBeam, 0.05);
         } else {
           const sideLen = halfL - doorW * 0.5;
           const leftC = center - doorW * 0.5 - sideLen * 0.5;
@@ -399,13 +399,15 @@ export const structureMethods = {
         const isGround = f === 0;
         const southDoor = isGround ? b.doorSide === 'south' || b.doorSide === 'both' : b.hasBalcony && balconyFrontSouth;
         const northDoor = isGround ? b.doorSide === 'north' || b.doorSide === 'both' : b.hasBalcony && !balconyFrontSouth;
-        const westDoor = isGround && floors === 1 && b.doorSide === 'west';
+        const westDoor = isGround
+          ? Boolean(b.westGroundDoor || (floors === 1 && b.doorSide === 'west'))
+          : Boolean(f === 1 && b.westBalcony);
         const eastDoor = isGround && floors === 1 && b.doorSide === 'east';
 
-        buildLevelFacade('z', b.z + b.d * 0.5, b.w, yBase, southDoor, isGround);
-        buildLevelFacade('z', b.z - b.d * 0.5, b.w, yBase, northDoor, isGround);
-        buildLevelFacade('x', b.x - b.w * 0.5, b.d - wt, yBase, westDoor, isGround);
-        buildLevelFacade('x', b.x + b.w * 0.5, b.d - wt, yBase, eastDoor, isGround);
+        buildLevelFacade('z', b.z + b.d * 0.5, b.w, b.w, yBase, southDoor, isGround);
+        buildLevelFacade('z', b.z - b.d * 0.5, b.w, b.w, yBase, northDoor, isGround);
+        buildLevelFacade('x', b.x - b.w * 0.5, b.d - wt, b.d, yBase, westDoor, isGround);
+        buildLevelFacade('x', b.x + b.w * 0.5, b.d - wt, b.d, yBase, eastDoor, isGround);
 
         // Cornisa colonial de terracota entre niveles (ColonialHouse.tsx)
         if (f > 0) {
@@ -420,6 +422,19 @@ export const structureMethods = {
 
       // Acabados arquitectónicos interiores estilo Valle de Cocora / Salento (zócalos pintados, marcos, vigas y barandas)
       buildHouseInteriorArchitecture(b, g, CM, this.sharedMaterials);
+
+      // Escalinatas exteriores de piedra frente a puertas sobre ladera (se fusionan con el bloque estático de la celda)
+      for (const ps of b.porchSteps || []) {
+        const pw = ps.maxX - ps.minX;
+        const ph = ps.maxY - ps.minY;
+        const pd = ps.maxZ - ps.minZ;
+        if (pw <= 0.05 || ph <= 0.04 || pd <= 0.05) continue;
+        const stepStone = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), CM.stoneFoundation);
+        stepStone.position.set((ps.minX + ps.maxX) * 0.5, (ps.minY + ps.maxY) * 0.5, (ps.minZ + ps.maxZ) * 0.5);
+        stepStone.castShadow = false;
+        stepStone.receiveShadow = true;
+        g.add(stepStone);
+      }
 
       for (let sIdx = 1; sIdx < (b.walkableSlabs?.length || 0); sIdx++) {
         const sl = b.walkableSlabs[sIdx];
@@ -457,14 +472,41 @@ export const structureMethods = {
         }
       }
 
-      // Balcones Coloniales con barandal torneado, ménsulas y materas de geranios (ColonialHouse.tsx)
+      // Balcones Coloniales (frontales y esquineros en L) con LOD de detalles florales según calidad gráfica
+      const allowSmallDecor = this.qualityPreset?.id !== 'baja';
       for (const bal of b.balconies || []) {
         const bw = bal.maxX - bal.minX;
         const bd = bal.maxZ - bal.minZ;
         const cxBal = (bal.minX + bal.maxX) * 0.5;
         const czBal = (bal.minZ + bal.maxZ) * 0.5;
-        const outerZ = bal.south ? bal.maxZ - 0.06 : bal.minZ + 0.06;
 
+        if (bal.axis === 'x') {
+          const outerX = bal.minX + 0.06;
+          const longRail = new THREE.Mesh(buildColonialRailingGeo(bd), zocaloMat);
+          longRail.position.set(outerX, bal.y, czBal);
+          longRail.rotation.y = Math.PI * 0.5;
+          longRail.castShadow = true;
+          longRail.receiveShadow = true;
+          g.add(longRail);
+
+          const endZ = bal.south ? bal.minZ + 0.04 : bal.maxZ - 0.04;
+          const capRail = new THREE.Mesh(buildColonialRailingGeo(Math.max(0.6, bw - 0.12)), zocaloMat);
+          capRail.position.set(cxBal, bal.y, endZ);
+          capRail.castShadow = true;
+          capRail.receiveShadow = true;
+          g.add(capRail);
+
+          for (const bzOff of [-bd * 0.32, bd * 0.32]) {
+            const bracket = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 0.12), CM.woodBeam);
+            bracket.position.set(cxBal, bal.y - 0.46, czBal + bzOff);
+            bracket.rotation.z = -0.68;
+            bracket.receiveShadow = true;
+            g.add(bracket);
+          }
+          continue;
+        }
+
+        const outerZ = bal.south ? bal.maxZ - 0.06 : bal.minZ + 0.06;
         const frontRailMesh = new THREE.Mesh(buildColonialRailingGeo(bw), zocaloMat);
         frontRailMesh.position.set(cxBal, bal.y, outerZ);
         frontRailMesh.castShadow = true;
@@ -473,6 +515,7 @@ export const structureMethods = {
 
         const sideRailGeo = buildColonialRailingGeo(Math.max(0.6, bd - 0.12));
         for (const sx of [-1, 1]) {
+          if (sx < 0 && bal.openWestEnd) continue;
           const sRail = new THREE.Mesh(sx < 0 ? sideRailGeo : sideRailGeo.clone(), zocaloMat);
           sRail.position.set(cxBal + sx * (bw * 0.5 - 0.04), bal.y, czBal);
           sRail.rotation.y = Math.PI * 0.5;
@@ -489,19 +532,68 @@ export const structureMethods = {
           g.add(bracket);
         }
 
-        for (const pxOff of [-bw * 0.32, 0.05, bw * 0.30]) {
-          const potZ = bal.south ? outerZ - 0.18 : outerZ + 0.18;
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.075, 0.18, 8), CM.potClay);
-          pot.position.set(cxBal + pxOff, bal.y + 0.09, potZ);
-          pot.receiveShadow = true;
-          const bush = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), CM.potFoliage);
-          bush.position.set(cxBal + pxOff, bal.y + 0.25, potZ);
-          bush.receiveShadow = true;
-          const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), CM.potFlower);
-          bloom.position.set(cxBal + pxOff + 0.05, bal.y + 0.34, potZ + 0.04);
-          bloom.receiveShadow = true;
-          g.add(pot, bush, bloom);
+        if (allowSmallDecor) {
+          for (const pxOff of [-bw * 0.32, 0.05, bw * 0.30]) {
+            const potZ = bal.south ? outerZ - 0.18 : outerZ + 0.18;
+            const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.075, 0.18, 8), CM.potClay);
+            pot.position.set(cxBal + pxOff, bal.y + 0.09, potZ);
+            pot.receiveShadow = true;
+            const bush = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), CM.potFoliage);
+            bush.position.set(cxBal + pxOff, bal.y + 0.25, potZ);
+            bush.receiveShadow = true;
+            const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), CM.potFlower);
+            bloom.position.set(cxBal + pxOff + 0.05, bal.y + 0.34, potZ + 0.04);
+            bloom.receiveShadow = true;
+            g.add(pot, bush, bloom);
+          }
         }
+      }
+
+      // Tipología porche_zocalo_alto: porche frontal cubierto con columnas de cedro, chambrana lateral y tejaroz
+      if (b.frontPorch) {
+        const fp = b.frontPorch;
+        const pw = fp.maxX - fp.minX;
+        const pd = fp.maxZ - fp.minZ;
+        const pxC = (fp.minX + fp.maxX) * 0.5;
+        const pzC = (fp.minZ + fp.maxZ) * 0.5;
+        const outerColZ = fp.south ? fp.maxZ - 0.16 : fp.minZ + 0.16;
+
+        const porchBase = new THREE.Mesh(new THREE.BoxGeometry(pw, Math.max(0.4, fp.y - b.minGroundY), pd), CM.stoneFoundation);
+        porchBase.position.set(pxC, (fp.y + b.minGroundY) * 0.5, pzC);
+        porchBase.receiveShadow = true;
+        g.add(porchBase);
+
+        for (const cxOff of fp.colOffsets) {
+          const pCol = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.82, 8), CM.woodBeam);
+          pCol.position.set(b.x + cxOff, fp.y + 1.41, outerColZ);
+          pCol.castShadow = true;
+          pCol.receiveShadow = true;
+          g.add(pCol);
+        }
+
+        const headerBeam = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.24, 0.16, 0.18), CM.woodBeam);
+        headerBeam.position.set(pxC, fp.y + 2.84, outerColZ);
+        headerBeam.receiveShadow = true;
+        g.add(headerBeam);
+
+        const awningSlope = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.48, 0.11, pd + 0.45), CM.roofTiles);
+        awningSlope.position.set(pxC, fp.y + 3.06, pzC);
+        awningSlope.rotation.x = fp.south ? 0.28 : -0.28;
+        awningSlope.castShadow = true;
+        awningSlope.receiveShadow = true;
+        g.add(awningSlope);
+      }
+
+      // Tipología fonda_esquina: cenefa colonial multicolor bajo el alero y canes de madera tallada
+      if (b.typology === 'fonda_esquina') {
+        const friezeY = b.floorY + b.wallH - 0.22;
+        const friezeZ1 = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.08, 0.22, 0.06), zocaloMat);
+        friezeZ1.position.set(b.x, friezeY, b.z + b.d * 0.5 + 0.14);
+        const friezeZ2 = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.08, 0.22, 0.06), zocaloMat);
+        friezeZ2.position.set(b.x, friezeY, b.z - b.d * 0.5 - 0.14);
+        const friezeX = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, b.d + 0.08), zocaloMat);
+        friezeX.position.set(b.x - b.w * 0.5 - 0.14, friezeY, b.z);
+        g.add(friezeZ1, friezeZ2, friezeX);
       }
 
       // Farol colonial exterior en fachada principal
@@ -581,6 +673,29 @@ export const structureMethods = {
         tilesMesh.castShadow = true;
         tilesMesh.receiveShadow = true;
         g.add(tilesMesh);
+
+        // Tipología altillo_dos_aguas: buhardilla tradicional cafetera de madera y teja en el faldón principal
+        if (b.typology === 'altillo_dos_aguas') {
+          const dSign = b.doorSide === 'north' ? -1 : 1;
+          const dormZ = b.z + dSign * (b.d * 0.22);
+          const dormY = topWallY + rise * 0.62;
+          const dormBody = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.25, 1.75), wallMat);
+          dormBody.position.set(b.x, dormY, dormZ);
+          dormBody.castShadow = true;
+          dormBody.receiveShadow = true;
+          const dormShutter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 0.12), zocaloMat);
+          dormShutter.position.set(b.x, dormY + 0.04, dormZ + dSign * 0.88);
+          dormShutter.receiveShadow = true;
+          const dormRoofL = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.1, 2.05), CM.roofTiles);
+          dormRoofL.position.set(b.x - 0.62, dormY + 0.78, dormZ);
+          dormRoofL.rotation.z = 0.42;
+          dormRoofL.castShadow = true;
+          const dormRoofR = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.1, 2.05), CM.roofTiles);
+          dormRoofR.position.set(b.x + 0.62, dormY + 0.78, dormZ);
+          dormRoofR.rotation.z = -0.42;
+          dormRoofR.castShadow = true;
+          g.add(dormBody, dormShutter, dormRoofL, dormRoofR);
+        }
       }
 
       if (b.hasTower) {
@@ -608,8 +723,12 @@ export const structureMethods = {
     }
 
     // Construir Puertas Interactivas/Destructibles (E para abrir/cerrar, destructibles a disparos)
-    // Hoja, panel y pomo de todas las puertas en tres InstancedMesh (doorBatch.js); cada puerta conserva su pivote
-    this.doorBatcher = new DoorBatcher(this.structuresGroup, { leaf: doorWoodMat, inset: zocaloOrBeamMat(beamMat), handle: goldMat });
+    // Agrupadas en InstancedMesh por variante GLB (pivote exacto en bisagra) o respaldo de 3 mallas instanciadas
+    this.doorBatcher = new DoorBatcher(
+      this.structuresGroup,
+      { leaf: doorWoodMat, inset: zocaloOrBeamMat(beamMat), handle: goldMat },
+      getLoadedDoorPrototypes(this.sharedMaterials, this.sharedGeometries)
+    );
     yield;
     for (const d of map.doors || []) {
       const pivot = new THREE.Group();
@@ -639,7 +758,7 @@ export const structureMethods = {
     for (const w of map.windows || []) {
       const frameHex = shutterPalette[winIdx % shutterPalette.length];
       winIdx++;
-      const { group: wg } = buildColonialWindowGroup(w, frameHex);
+      const { group: wg } = buildFittedWindowGroup(w, frameHex, this.sharedMaterials);
       this.windowBatcher.add(w.id, wg);
       this.windowVisuals.set(w.id, { data: w });
     }

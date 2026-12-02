@@ -10,10 +10,16 @@ import {
   WORLD_HALF
 } from '../config.js';
 import {
+  createRNG,
   getRiverCenterWorldX,
   smoothstep
 } from '../math.js';
 import { placeEraStructures } from './eraStructures.js';
+import {
+  pickBuildingWindowStyles,
+  pickBuildingDoorStyles,
+  pickBuildingTypology
+} from './openingStyles.js';
 
 /**
  * Cuevas, puentes, arquitectura multinivel (pueblo de Salento, fincas, puestos), casas destruidas, ruinas,
@@ -64,11 +70,13 @@ export function* buildStructuresSteps(ctx) {
     ruinedHouses,
     ruins,
     salento,
+    seed,
     surfaceGrid,
     surfaceHeights,
     V,
     windows
   } = ctx;
+  const openingRng = createRNG(((seed || 202699) ^ 0x51a7e170) >>> 0);
 
   yield;
   // ==================== 2. CUEVAS ROCOSAS EXPLORABLES EN LAS MONTAÑAS ====================
@@ -273,7 +281,8 @@ export function* buildStructuresSteps(ctx) {
       hasTower = false,
       kind = 'house',
       label = '',
-      lootHint = null
+      lootHint = null,
+      typology: requestedTypology
     } = cfg;
 
     // 1. Muestrear altura máxima y mínima natural en el área de cimentación (footprint)
@@ -332,16 +341,73 @@ export function* buildStructuresSteps(ctx) {
     ];
     const stairs = [];
     const balconies = [];
+    const porchSteps = [];
+    const winStyles = pickBuildingWindowStyles(kind, openingRng);
+    const doorStyles = pickBuildingDoorStyles(kind, openingRng);
+    const typology = pickBuildingTypology(
+      { kind, floors, hasBalcony, hasAzotea, hasTower, typology: requestedTypology },
+      openingRng
+    );
+    const westBalcony = typology === 'esquinera_balcon_L' && floors === 2 && hasBalcony && !hasAzotea && !hasTower;
+    const westGroundDoor = floors === 1 && (doorSide === 'west' || typology === 'fonda_esquina');
+    let frontPorch = null;
+    let bldWinSeq = 0;
 
-    // Helper para muros perimetrales de cada piso (con puertas interactivas/destructibles y ventanas de cristal rompibles)
-    const addLevelWall = (axis, fixedCoord, spanMin, spanMax, yBase, hasDoorOpening, isExteriorGround = false) => {
+    // Escalinata exterior de piedra cuando el terreno alrededor de una puerta baja respecto a floorY
+    const addDoorwayPorchSteps = (axis, wallCoord, centerSpan, outSign) => {
+      let minOutY = floorY;
+      for (const dist of [1.6, 2.4, 3.3, 4.1]) {
+        const sx = axis === 'z' ? centerSpan : wallCoord + outSign * dist;
+        const sz = axis === 'z' ? wallCoord + outSign * dist : centerSpan;
+        minOutY = Math.min(minOutY, getTerrainHeightAt(sx, sz));
+      }
+      const totalDrop = floorY - minOutY;
+      if (totalDrop <= 0.24) return;
+      const stepCount = Math.min(6, Math.max(1, Math.ceil(totalDrop / 0.26)));
+      const treadDepth = 0.56;
+      const halfStepW = 1.24;
+      for (let s = 0; s < stepCount; s++) {
+        const topY = Number((floorY - ((s + 1) / (stepCount + 1)) * totalDrop).toFixed(3));
+        const d0 = 0.35 + s * treadDepth;
+        const d1 = d0 + treadDepth + 0.04;
+        let x0, x1, z0, z1;
+        if (axis === 'z') {
+          x0 = centerSpan - halfStepW;
+          x1 = centerSpan + halfStepW;
+          z0 = outSign > 0 ? wallCoord + d0 : wallCoord - d1;
+          z1 = outSign > 0 ? wallCoord + d1 : wallCoord - d0;
+        } else {
+          z0 = centerSpan - halfStepW;
+          z1 = centerSpan + halfStepW;
+          x0 = outSign > 0 ? wallCoord + d0 : wallCoord - d1;
+          x1 = outSign > 0 ? wallCoord + d1 : wallCoord - d0;
+        }
+        colliders.addBox(x0, x1, minGroundY, topY, z0, z1, true, 'porch_step');
+        walkableSlabs.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, y: topY });
+        porchSteps.push({ minX: x0, maxX: x1, minY: Math.min(minOutY - 0.35, topY - 0.45), maxY: topY, minZ: z0, maxZ: z1 });
+      }
+    };
+
+    // Helper para muros perimetrales de cada piso (con puertas interactivas/destructibles y ventanas de cristal/GLB rompibles)
+    const addLevelWall = (axis, fixedCoord, spanMin, spanMax, yBase, hasDoorOpening, isExteriorGround = false, isBalconyDoor = false) => {
       const mid = (spanMin + spanMax) * 0.5;
       if (!hasDoorOpening) {
         const winHalfW = Math.min(1.18, (spanMax - spanMin) * 0.22);
+        const winOpenW = Number((winHalfW * 2).toFixed(3));
         const winH = 1.44;
         const winId = `win_${windows.length + 1}`;
+        const isGroundLevel = Math.abs(yBase - floorY) < 0.08;
+        // Combinar determinísticamente ventanas coloniales transparentes (en PB para ver el interior) con las 11 GLB
+        const winRoll = openingRng();
+        const style =
+          isGroundLevel && winRoll < 0.42
+            ? 'colonial_glass'
+            : bldWinSeq++ % 3 === 2
+              ? winStyles.secondary
+              : winStyles.primary;
         let winCol = null;
         if (axis === 'z') {
+          const rotY = fixedCoord > z ? 0 : Math.PI;
           colliders.addBox(spanMin, mid - winHalfW, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
           colliders.addBox(mid + winHalfW, spanMax, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
           colliders.addBox(mid - winHalfW, mid + winHalfW, yBase, yBase + 0.94, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'sill', { windowId: winId });
@@ -353,12 +419,16 @@ export function* buildStructuresSteps(ctx) {
             y: yBase + 0.94,
             z: fixedCoord,
             axis: 'z',
-            width: winHalfW * 2 - 0.08,
+            rotY,
+            width: winOpenW,
             height: winH,
+            depth: 0.22,
+            style,
             broken: false,
             collider: winCol
           });
         } else {
+          const rotY = fixedCoord > x ? Math.PI * 0.5 : -Math.PI * 0.5;
           colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, spanMin, mid - winHalfW, false, 'wall');
           colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, mid + winHalfW, spanMax, false, 'wall');
           colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + 0.94, mid - winHalfW, mid + winHalfW, false, 'sill', { windowId: winId });
@@ -370,8 +440,11 @@ export function* buildStructuresSteps(ctx) {
             y: yBase + 0.94,
             z: mid,
             axis: 'x',
-            width: winHalfW * 2 - 0.08,
+            rotY,
+            width: winOpenW,
             height: winH,
+            depth: 0.22,
+            style,
             broken: false,
             collider: winCol
           });
@@ -379,11 +452,14 @@ export function* buildStructuresSteps(ctx) {
         return;
       }
 
+      const spawnDoor = isExteriorGround || isBalconyDoor;
+      const chosenDoorStyle = isBalconyDoor ? doorStyles.balcony : doorStyles.ground;
       if (axis === 'z') {
+        const outSign = fixedCoord > z ? 1 : -1;
         colliders.addBox(spanMin, mid - doorHalfW, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
         colliders.addBox(mid + doorHalfW, spanMax, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
         colliders.addBox(mid - doorHalfW, mid + doorHalfW, yBase + doorH, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'lintel');
-        if (isExteriorGround) {
+        if (spawnDoor) {
           const doorId = `door_${doors.length + 1}`;
           const doorCol = colliders.addBox(
             mid - doorHalfW + 0.04,
@@ -404,19 +480,26 @@ export function* buildStructuresSteps(ctx) {
             axis: 'z',
             width: doorHalfW * 2 - 0.08,
             height: doorH - 0.04,
-            swingSign: fixedCoord > z ? -1 : 1,
+            depth: 0.13,
+            outwardSign: outSign,
+            // Puertas de balcón abren hacia adentro para no barrer al jugador fuera de la baranda
+            swingSign: isBalconyDoor ? outSign : -outSign,
+            style: chosenDoorStyle,
+            isBalcony: isBalconyDoor,
             isOpen: false,
             hp: 90,
             maxHp: 90,
             destroyed: false,
             collider: doorCol
           });
+          if (isExteriorGround) addDoorwayPorchSteps('z', fixedCoord, mid, outSign);
         }
       } else {
+        const outSign = fixedCoord > x ? 1 : -1;
         colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, spanMin, mid - doorHalfW, false, 'wall');
         colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, mid + doorHalfW, spanMax, false, 'wall');
         colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase + doorH, yBase + floorH, mid - doorHalfW, mid + doorHalfW, false, 'lintel');
-        if (isExteriorGround) {
+        if (spawnDoor) {
           const doorId = `door_${doors.length + 1}`;
           const doorCol = colliders.addBox(
             fixedCoord - 0.09,
@@ -437,13 +520,18 @@ export function* buildStructuresSteps(ctx) {
             axis: 'x',
             width: doorHalfW * 2 - 0.08,
             height: doorH - 0.04,
-            swingSign: fixedCoord > x ? -1 : 1,
+            depth: 0.13,
+            outwardSign: outSign,
+            swingSign: isBalconyDoor ? -outSign : outSign * -1,
+            style: chosenDoorStyle,
+            isBalcony: isBalconyDoor,
             isOpen: false,
             hp: 90,
             maxHp: 90,
             destroyed: false,
             collider: doorCol
           });
+          if (isExteriorGround) addDoorwayPorchSteps('x', fixedCoord, mid, outSign);
         }
       }
     };
@@ -519,33 +607,74 @@ export function* buildStructuresSteps(ctx) {
       const yBase = floorY + f * floorH;
       const isGround = f === 0;
 
-      // En pisos superiores con balcón, abrir puerta hacia el balcón exterior estilo Salento
+      // En pisos superiores con balcón, abrir puerta hacia el balcón exterior estilo Salento (frontal y lateral en L)
       const southHasDoor = isGround
         ? doorSide === 'south' || doorSide === 'both'
         : hasBalcony && balconyFrontSouth;
       const northHasDoor = isGround
         ? doorSide === 'north' || doorSide === 'both'
         : hasBalcony && !balconyFrontSouth;
-      const westHasDoor = isGround && floors === 1 && doorSide === 'west';
+      const westHasDoor = isGround ? westGroundDoor : f === 1 && westBalcony;
       const eastHasDoor = isGround && floors === 1 && doorSide === 'east';
 
-      addLevelWall('z', z + d * 0.5, x - w * 0.5, x + w * 0.5, yBase, southHasDoor, isGround && southHasDoor);
-      addLevelWall('z', z - d * 0.5, x - w * 0.5, x + w * 0.5, yBase, northHasDoor, isGround && northHasDoor);
-      addLevelWall('x', x - w * 0.5, z - d * 0.5, z + d * 0.5, yBase, westHasDoor, isGround && westHasDoor);
-      addLevelWall('x', x + w * 0.5, z - d * 0.5, z + d * 0.5, yBase, eastHasDoor, isGround && eastHasDoor);
+      // Porche cubierto de zócalo alto frente a la entrada principal (columnas despejan >= 2.9 m el vano central)
+      if (isGround && typology === 'porche_zocalo_alto' && (southHasDoor || northHasDoor)) {
+        const porchSouth = southHasDoor || doorSide !== 'north';
+        const pDepth = 1.72;
+        const pHalfW = Math.min(w * 0.42, 4.8);
+        const pMinZ = porchSouth ? z + d * 0.5 : z - d * 0.5 - pDepth;
+        const pMaxZ = porchSouth ? z + d * 0.5 + pDepth : z - d * 0.5;
+        colliders.addBox(x - pHalfW, x + pHalfW, minGroundY, floorY, pMinZ, pMaxZ, true, 'porch');
+        walkableSlabs.push({ minX: x - pHalfW, maxX: x + pHalfW, minZ: pMinZ, maxZ: pMaxZ, y: floorY });
+        const outerColZ = porchSouth ? pMaxZ - 0.16 : pMinZ + 0.16;
+        const colOffsets = [-pHalfW + 0.18, -1.48, 1.48, pHalfW - 0.18].filter(
+          (v, idx, arr) => idx === 0 || Math.abs(v - arr[idx - 1]) > 0.45
+        );
+        for (const cxOff of colOffsets) {
+          colliders.addCylinder(x + cxOff, outerColZ, 0.14, floorY, floorY + 2.82, 'pillar');
+        }
+        frontPorch = {
+          minX: x - pHalfW,
+          maxX: x + pHalfW,
+          minZ: pMinZ,
+          maxZ: pMaxZ,
+          y: floorY,
+          south: porchSouth,
+          colOffsets
+        };
+        addDoorwayPorchSteps('z', porchSouth ? pMaxZ - 0.35 : pMinZ + 0.35, x, porchSouth ? 1 : -1);
+      }
 
-      // Balcón transitable de madera en pisos superiores (f >= 1)
+      addLevelWall('z', z + d * 0.5, x - w * 0.5, x + w * 0.5, yBase, southHasDoor, isGround && southHasDoor, !isGround && southHasDoor);
+      addLevelWall('z', z - d * 0.5, x - w * 0.5, x + w * 0.5, yBase, northHasDoor, isGround && northHasDoor, !isGround && northHasDoor);
+      addLevelWall('x', x - w * 0.5, z - d * 0.5, z + d * 0.5, yBase, westHasDoor, isGround && westHasDoor, !isGround && westHasDoor);
+      addLevelWall('x', x + w * 0.5, z - d * 0.5, z + d * 0.5, yBase, eastHasDoor, isGround && eastHasDoor, !isGround && eastHasDoor);
+
+      // Balcón transitable de madera en pisos superiores (f >= 1), con variante esquinera corrida en L
       if (f >= 1 && hasBalcony) {
         const bDepth = 1.65;
-        const bHalfW = w * 0.36;
+        const bHalfW = f === 1 && westBalcony ? w * 0.46 : w * 0.36;
+        const bMinX = f === 1 && westBalcony ? x - w * 0.5 - bDepth : x - bHalfW;
+        const bMaxX = x + bHalfW;
         const bMinZ = balconyFrontSouth ? z + d * 0.5 : z - d * 0.5 - bDepth;
         const bMaxZ = balconyFrontSouth ? z + d * 0.5 + bDepth : z - d * 0.5;
-        colliders.addBox(x - bHalfW, x + bHalfW, yBase - 0.18, yBase, bMinZ, bMaxZ, true, 'balcony');
-        walkableSlabs.push({ minX: x - bHalfW, maxX: x + bHalfW, minZ: bMinZ, maxZ: bMaxZ, y: yBase });
+        colliders.addBox(bMinX, bMaxX, yBase - 0.18, yBase, bMinZ, bMaxZ, true, 'balcony');
+        walkableSlabs.push({ minX: bMinX, maxX: bMaxX, minZ: bMinZ, maxZ: bMaxZ, y: yBase });
 
         const outerZ = balconyFrontSouth ? bMaxZ : bMinZ;
-        colliders.addBox(x - bHalfW, x + bHalfW, yBase, yBase + 0.98, outerZ - 0.08, outerZ + 0.08, false, 'balcony_rail');
-        balconies.push({ minX: x - bHalfW, maxX: x + bHalfW, minZ: bMinZ, maxZ: bMaxZ, y: yBase, south: balconyFrontSouth });
+        colliders.addBox(bMinX, bMaxX, yBase, yBase + 0.98, outerZ - 0.08, outerZ + 0.08, false, 'balcony_rail');
+        balconies.push({ minX: bMinX, maxX: bMaxX, minZ: bMinZ, maxZ: bMaxZ, y: yBase, south: balconyFrontSouth, axis: 'z', openWestEnd: f === 1 && westBalcony });
+
+        if (f === 1 && westBalcony) {
+          const wMinX = x - w * 0.5 - bDepth;
+          const wMaxX = x - w * 0.5;
+          const wMinZ = balconyFrontSouth ? z - d * 0.42 : bMaxZ;
+          const wMaxZ = balconyFrontSouth ? bMinZ : z + d * 0.42;
+          colliders.addBox(wMinX, wMaxX, yBase - 0.18, yBase, wMinZ, wMaxZ, true, 'balcony');
+          walkableSlabs.push({ minX: wMinX, maxX: wMaxX, minZ: wMinZ, maxZ: wMaxZ, y: yBase });
+          colliders.addBox(wMinX - 0.08, wMinX + 0.08, yBase, yBase + 0.98, wMinZ, wMaxZ, false, 'balcony_rail');
+          balconies.push({ minX: wMinX, maxX: wMaxX, minZ: wMinZ, maxZ: wMaxZ, y: yBase, west: true, axis: 'x', south: balconyFrontSouth });
+        }
 
         addLootSpawn(x + bHalfW * 0.45, yBase + 0.03, (bMinZ + bMaxZ) * 0.5, f >= 2 ? 'sniper' : 'rifle', true);
       }
@@ -863,7 +992,15 @@ export function* buildStructuresSteps(ctx) {
         kind === 'church' || kind === 'mirador'
           ? null
           : { tableX: x - 1.2, tableZ: z - 0.8, crateX: x - w * 0.5 + 0.9, crateZ: z - d * 0.5 + 0.9 },
+      typology,
+      westBalcony,
+      westGroundDoor,
+      frontPorch,
+      windowStyle: winStyles.primary,
+      doorStyle: doorStyles.ground,
+      balconyDoorStyle: doorStyles.balcony,
       walkableSlabs,
+      porchSteps,
       stairs,
       balconies
     });
@@ -873,13 +1010,13 @@ export function* buildStructuresSteps(ctx) {
   // --- PUEBLO CENTRAL AMPLIADO DE SALENTO (13 Edificios 100 % accesibles e identificados por rol) ---
   // Gran Hotel / Alcaldía Colonial de 3 Pisos frente a la plaza
   addMultilevelBuilding({ x: salento.x, z: salento.z - 25, w: 14.5, d: 11.5, floors: 3, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, kind: 'hotel', label: 'GRAN HOTEL', lootHint: 'rifle' });
-  // Iglesia Nuestra Señora del Carmen (2 Niveles + Torre Campanario)
-  addMultilevelBuilding({ x: salento.x + 25, z: salento.z, w: 13.0, d: 15.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#eab308', doorSide: 'south', hasBalcony: true, hasTower: true, kind: 'church', label: 'IGLESIA', lootHint: 'sniper' });
-  // Fonda / Restaurante, Escuela Rural, Café del Cocora y Tienda alrededor de la plaza
+  // Iglesia Nuestra Señora del Carmen (2 Niveles + Torre Campanario, acceso doble norte/sur)
+  addMultilevelBuilding({ x: salento.x + 25, z: salento.z, w: 13.0, d: 15.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#eab308', doorSide: 'both', hasBalcony: true, hasTower: true, kind: 'church', label: 'IGLESIA', lootHint: 'sniper' });
+  // Fonda / Restaurante, Escuela Rural, Café del Cocora y Tienda alrededor de la plaza (acceso frontal y posterior)
   addMultilevelBuilding({ x: salento.x, z: salento.z + 25, w: 13.5, d: 11.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'both', hasBalcony: true, kind: 'restaurant', label: 'RESTAURANTE', lootHint: 'shotgun' });
-  addMultilevelBuilding({ x: salento.x - 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: true, kind: 'school', label: 'ESCUELA RURAL', lootHint: 'smg' });
-  addMultilevelBuilding({ x: salento.x + 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#9333ea', doorSide: 'south', hasBalcony: true, kind: 'cafe', label: 'CAFE COCORA', lootHint: 'pistol' });
-  addMultilevelBuilding({ x: salento.x - 19, z: salento.z + 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#f59e0b', doorSide: 'north', hasBalcony: true, kind: 'shop', label: 'TIENDA', lootHint: 'shotgun' });
+  addMultilevelBuilding({ x: salento.x - 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'both', hasBalcony: true, kind: 'school', label: 'ESCUELA RURAL', lootHint: 'smg' });
+  addMultilevelBuilding({ x: salento.x + 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#9333ea', doorSide: 'both', hasBalcony: true, kind: 'cafe', label: 'CAFE COCORA', lootHint: 'pistol' });
+  addMultilevelBuilding({ x: salento.x - 19, z: salento.z + 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#f59e0b', doorSide: 'both', hasBalcony: true, kind: 'shop', label: 'TIENDA', lootHint: 'shotgun' });
   // Casas Coloniales y locales en las calles exteriores de Salento
   addMultilevelBuilding({ x: salento.x + 19, z: salento.z + 23, w: 10.5, d: 9.5, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false, kind: 'cafe', label: 'FONDA PAISA', lootHint: 'smg' });
   addMultilevelBuilding({ x: salento.x - 25, z: salento.z, w: 11.5, d: 10.5, floors: 2, hasAzotea: true, wallColor: '#f1f5f9', zocaloColor: '#0284c7', doorSide: 'both', hasBalcony: true, kind: 'restaurant', label: 'RESTAURANTE', lootHint: 'rifle' });
@@ -887,7 +1024,10 @@ export function* buildStructuresSteps(ctx) {
   addMultilevelBuilding({ x: salento.x - 38, z: salento.z + 18, w: 10.0, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#ea580c', doorSide: 'north', hasBalcony: false, kind: 'shop', label: 'TIENDA' });
   addMultilevelBuilding({ x: salento.x + 42, z: salento.z - 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'south', hasBalcony: false, kind: 'house', label: 'CASA' });
   addMultilevelBuilding({ x: salento.x + 42, z: salento.z + 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false, kind: 'house', label: 'CASA' });
-  addMultilevelBuilding({ x: salento.x, z: salento.z - 46, w: 12.0, d: 10.2, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#059669', doorSide: 'both', hasBalcony: true, kind: 'house', label: 'POSADA', lootHint: 'smg' });
+  addMultilevelBuilding({ x: salento.x, z: salento.z - 46, w: 12.0, d: 10.2, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#059669', doorSide: 'both', hasBalcony: true, kind: 'house', label: 'POSADA', typology: 'esquinera_balcon_L', lootHint: 'smg' });
+  // Nuevas casas tradicionales estilo Salento / Cocora (porche con columnas, altillo de dos aguas y fonda esquinera)
+  addMultilevelBuilding({ x: salento.x - 22, z: salento.z + 45, w: 11.4, d: 9.8, floors: 2, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: true, kind: 'house', label: 'CASA BALCON', typology: 'esquinera_balcon_L', lootHint: 'rifle' });
+  addMultilevelBuilding({ x: salento.x + 22, z: salento.z + 45, w: 11.0, d: 9.6, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#16a34a', doorSide: 'north', hasBalcony: false, kind: 'house', label: 'CASA PORCHE', typology: 'porche_zocalo_alto', lootHint: 'shotgun' });
 
   yield;
   // --- FINCAS CAFETERAS MULTINIVEL + BENEFICIADEROS ---
@@ -903,15 +1043,16 @@ export function* buildStructuresSteps(ctx) {
   addMultilevelBuilding({ x: bodegaRio.x - 18, z: bodegaRio.z - 10, w: 9.8, d: 8.6, floors: 1, wallColor: '#d6b38c', zocaloColor: '#784b26', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'DESPACHO', lootHint: 'pistol' });
 
   yield;
-  // --- PUESTOS DE AVANZADA DE 2 Y 3 NIVELES CON AZOTEA ---
-  addMultilevelBuilding({ x: puestoNorte.x, z: puestoNorte.z, w: 12.2, d: 11.0, floors: 3, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#334155', doorSide: 'south', hasBalcony: true, kind: 'outpost', label: 'PUESTO NORTE', lootHint: 'sniper' });
-  addMultilevelBuilding({ x: puestoSur.x, z: puestoSur.z, w: 12.5, d: 11.0, floors: 2, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#475569', doorSide: 'north', hasBalcony: true, kind: 'outpost', label: 'FORTIN SUR', lootHint: 'rifle' });
+  // --- PUESTOS DE AVANZADA DE 2 Y 3 NIVELES CON AZOTEA (acceso norte y sur) ---
+  addMultilevelBuilding({ x: puestoNorte.x, z: puestoNorte.z, w: 12.2, d: 11.0, floors: 3, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#334155', doorSide: 'both', hasBalcony: true, kind: 'outpost', label: 'PUESTO NORTE', lootHint: 'sniper' });
+  addMultilevelBuilding({ x: puestoSur.x, z: puestoSur.z, w: 12.5, d: 11.0, floors: 2, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#475569', doorSide: 'both', hasBalcony: true, kind: 'outpost', label: 'FORTIN SUR', lootHint: 'rifle' });
 
   yield;
   // --- CASERÍO LA QUEBRADA (Este del mapa) ---
   addMultilevelBuilding({ x: caserioEste.x, z: caserioEste.z, w: 12.2, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#ea580c', doorSide: 'both', hasBalcony: true, kind: 'school', label: 'ESCUELA', lootHint: 'rifle' });
   addMultilevelBuilding({ x: caserioEste.x - 16, z: caserioEste.z - 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'TIENDA', lootHint: 'smg' });
-  addMultilevelBuilding({ x: caserioEste.x + 15, z: caserioEste.z + 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'restaurant', label: 'FONDA', lootHint: 'pistol' });
+  addMultilevelBuilding({ x: caserioEste.x + 15, z: caserioEste.z + 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'restaurant', label: 'FONDA', typology: 'fonda_esquina', lootHint: 'pistol' });
+  addMultilevelBuilding({ x: caserioEste.x + 16, z: caserioEste.z - 15, w: 10.4, d: 9.2, floors: 1, wallColor: '#fefce8', zocaloColor: '#d97706', doorSide: 'south', hasBalcony: false, kind: 'house', label: 'CASA ALTILLO', typology: 'altillo_dos_aguas', lootHint: 'medkit' });
 
   yield;
   // --- CAMPAMENTO MADERERO + MIRADOR ---

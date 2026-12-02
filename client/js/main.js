@@ -55,6 +55,8 @@ import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels } from './world/cocoraAssets.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
+import { preloadOpeningsAssets } from './world/openingsAssets.js';
+import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
@@ -123,6 +125,8 @@ const preloadJobs = [
   preloadCocoraModels(),
   preloadUnityNature(),
   preloadElementosAssets(),
+  preloadOpeningsAssets(),
+  preloadParachuteModels(),
   preloadSoldierModel(),
   preloadWeaponVariantSources(),
   preloadTerrainTextures(),

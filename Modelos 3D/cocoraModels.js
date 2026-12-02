@@ -1600,13 +1600,16 @@ export function buildColonialRailingGeo(len) {
 
 /**
  * Construye una ventana colonial con cristal transparente real (opacity: 0.35, depthWrite: false),
- * montantes de madera, alféizar y contraventanas laterales abiertas (sin planos negros opacos).
+ * montantes de madera, alféizar empotrado y hojas laterales plegadas estrictamente dentro del vano
+ * (Box3 exacto W x H x <= 0.24 m, cero desbordamiento fuera de los muros).
  */
 export function buildColonialWindowGroup(wData, frameColor = '#2b6cb0') {
   const CM = getColonialHouseMaterials();
   const wg = new THREE.Group();
   wg.position.set(wData.x, wData.y + wData.height * 0.5, wData.z);
-  if (wData.axis === 'x') {
+  if (typeof wData.rotY === 'number') {
+    wg.rotation.y = wData.rotY;
+  } else if (wData.axis === 'x') {
     wg.rotation.y = Math.PI / 2;
   }
 
@@ -1614,42 +1617,43 @@ export function buildColonialWindowGroup(wData, frameColor = '#2b6cb0') {
   const H = wData.height;
   const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.68, metalness: 0.05 });
 
-  // Marco perimetral abierto (sin caja central opaca que bloquee la visión)
+  // Marco perimetral empotrado al ras exacto de la caja W x H x 0.16 m
   const barT = 0.065;
-  const frameDepth = 0.12;
-  addPrim(wg, new THREE.BoxGeometry(W + 0.08, barT, frameDepth), frameMat, [0, H * 0.5 - barT * 0.5, 0]);
-  addPrim(wg, new THREE.BoxGeometry(W + 0.08, barT, frameDepth), frameMat, [0, -H * 0.5 + barT * 0.5, 0]);
-  addPrim(wg, new THREE.BoxGeometry(barT, H, frameDepth), frameMat, [-W * 0.5 + barT * 0.5, 0, 0]);
-  addPrim(wg, new THREE.BoxGeometry(barT, H, frameDepth), frameMat, [W * 0.5 - barT * 0.5, 0, 0]);
+  const frameDepth = 0.16;
+  addPrim(wg, new THREE.BoxGeometry(W, barT, frameDepth), frameMat, [0, H * 0.5 - barT * 0.5, 0]);
+  addPrim(wg, new THREE.BoxGeometry(W, barT, frameDepth), frameMat, [0, -H * 0.5 + barT * 0.5, 0]);
+  addPrim(wg, new THREE.BoxGeometry(barT, H - barT * 2, frameDepth), frameMat, [-W * 0.5 + barT * 0.5, 0, 0]);
+  addPrim(wg, new THREE.BoxGeometry(barT, H - barT * 2, frameDepth), frameMat, [W * 0.5 - barT * 0.5, 0, 0]);
+
+  // Alféizar de piedra encajado en la base interior del vano (sin bajar de -H*0.5 ni sobresalir de W)
+  addPrim(wg, new THREE.BoxGeometry(W, 0.05, 0.23), CM.windowSill, [0, -H * 0.5 + 0.025, 0]);
+
+  // Postigos coloniales laterales plegados dentro de las jambas del vano (cero invasión del muro exterior/interior)
+  const jambShutW = Math.min(0.18, W * 0.11);
+  for (const side of [-1, 1]) {
+    const shut = addPrim(
+      wg,
+      new THREE.BoxGeometry(jambShutW, H - barT * 2 - 0.02, 0.045),
+      frameMat,
+      [side * (W * 0.5 - barT - jambShutW * 0.5), 0, 0.05]
+    );
+    shut.userData.noCameraBlock = true;
+  }
 
   // Cristal con transparencia real (permite ver el interior amoblado desde afuera y viceversa)
-  const glassPane = new THREE.Mesh(new THREE.BoxGeometry(W - 0.10, H - 0.10, 0.025), CM.windowGlass);
+  const glassPane = new THREE.Mesh(new THREE.BoxGeometry(W - barT * 2, H - barT * 2, 0.025), CM.windowGlass);
   glassPane.userData.noCameraBlock = true;
   glassPane.castShadow = false;
   glassPane.receiveShadow = false;
   wg.add(glassPane);
 
-  // Montantes de madera coloniales
-  for (const k of [-0.25, 0, 0.25]) {
-    const vBar = addPrim(wg, new THREE.BoxGeometry(0.032, H - 0.10, 0.045), CM.windowMullion, [W * k, 0, 0]);
+  // Montantes de madera coloniales contenidos dentro del marco
+  for (const k of [-0.22, 0, 0.22]) {
+    const vBar = addPrim(wg, new THREE.BoxGeometry(0.032, H - barT * 2, 0.045), CM.windowMullion, [W * k, 0, 0]);
     vBar.userData.noCameraBlock = true;
   }
-  const hBar = addPrim(wg, new THREE.BoxGeometry(W - 0.10, 0.032, 0.045), CM.windowMullion, [0, 0, 0]);
+  const hBar = addPrim(wg, new THREE.BoxGeometry(W - barT * 2, 0.032, 0.045), CM.windowMullion, [0, 0, 0]);
   hBar.userData.noCameraBlock = true;
-
-  // Alféizar de piedra y contraventanas exteriores abiertas a los lados
-  addPrim(wg, new THREE.BoxGeometry(W + 0.24, 0.08, 0.34), CM.windowSill, [0, -H * 0.5 - 0.03, 0]);
-  const shutW = Math.min(0.46, W * 0.26);
-  for (const side of [-1, 1]) {
-    for (const zSide of [-0.15, 0.15]) {
-      addPrim(
-        wg,
-        new THREE.BoxGeometry(shutW, H - 0.06, 0.035),
-        frameMat,
-        [side * (W * 0.5 + shutW * 0.5 + 0.03), 0, zSide]
-      );
-    }
-  }
 
   return { group: wg, glassPane };
 }

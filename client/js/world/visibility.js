@@ -150,6 +150,7 @@ export const visibilityMethods = {
         culler.cull(_frustum, _eye, mesh.castShadow ? SHADOW_KEEP_DISTANCE : 0);
       }
     }
+    this.doorBatcher?.cullFrustum?.(_frustum, _eye, this.qualityPreset?.id === 'baja' ? 165 : 240);
   },
 
   /** Algún bloque cambió de visibilidad: su recorte puede ser de otra posición de cámara. */

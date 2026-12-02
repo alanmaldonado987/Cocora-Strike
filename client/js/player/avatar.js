@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
 import { buildExternalCharacterRig } from '/Modelos%203D/cocoraModels.js';
+import { isSharedCocoraResource } from '../world/cocoraAssets.js';
+import { createParachuteRig, disposeParachuteRig } from './parachuteModel.js';
 import {
   createPoseWeights
 } from '/shared/mapData.js';
@@ -110,45 +112,11 @@ function createEnemyOverheadPlate(name, accentHex) {
   return sprite;
 }
 
-// Paracaídas tipo parapente curvado Low-Poly tricolor colombiano (escala 1.80m)
-export function createParachuteCanopy() {
-  const parachute = new THREE.Group();
-  parachute.position.set(0, 2.85, 0);
-
-  const yMat = new THREE.MeshLambertMaterial({ color: '#facc15' });
-  const bMat = new THREE.MeshLambertMaterial({ color: '#2563eb' });
-  const rMat = new THREE.MeshLambertMaterial({ color: '#dc2626' });
-
-  const centerWing = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 1.35), yMat);
-  const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.13, 1.3), bMat);
-  leftWing.position.set(0.96, -0.14, 0);
-  leftWing.rotation.z = -0.28;
-  const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.13, 1.3), rMat);
-  rightWing.position.set(-0.96, -0.14, 0);
-  rightWing.rotation.z = 0.28;
-  parachute.add(centerWing, leftWing, rightWing);
-
-  const cordMat = new THREE.LineBasicMaterial({ color: '#e2e8f0' });
-  [
-    [-1.25, -0.5, -0.21],
-    [1.25, -0.5, 0.21],
-    [-1.25, 0.5, -0.21],
-    [1.25, 0.5, 0.21]
-  ].forEach(([cx, cz, hx]) => {
-    const cGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(cx, -0.18, cz),
-      new THREE.Vector3(hx, -1.20, 0.12)
-    ]);
-    parachute.add(new THREE.Line(cGeo, cordMat));
-  });
-  parachute.visible = false;
-  return parachute;
-}
-
-// Dependencias que el avatar de soldado toma de este módulo (paracaídas, placa de nombre, colores y armas)
+// Dependencias que el avatar de soldado toma de este módulo (paracaídas GLB, placa de nombre, colores y armas)
 const SOLDIER_DEPS = {
   colors: AVATAR_COLORS,
-  createParachute: () => createParachuteCanopy(),
+  createParachute: (variantSeed = 0) => createParachuteRig(variantSeed),
+  disposeParachute: (chute) => disposeParachuteRig(chute),
   createOverheadPlate: (name, hex) => createEnemyOverheadPlate(name, hex),
   createWeapons: (skins) => createWeaponSet(skins),
   createWeapon: (slot, variantId) => createWeaponVariantMesh(slot, variantId),
@@ -217,7 +185,7 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false) {
     weaponMount.add(m);
   }
 
-  const parachute = createParachuteCanopy();
+  const parachute = createParachuteRig(colorIdx);
   root.add(parachute);
 
   let overheadPlate = null;
@@ -254,6 +222,8 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false) {
     parachute,
     weapons,
     dispose() {
+      disposeParachuteRig(parachute);
+      parachute.removeFromParent();
       root.traverse((child) => {
         if (child.isSprite && child.material?.map) {
           child.material.map.dispose();
@@ -263,7 +233,8 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false) {
         if (
           child.geometry &&
           !sharedGeos.has(child.geometry) &&
-          !isSharedArmasV1Geometry(child.geometry)
+          !isSharedArmasV1Geometry(child.geometry) &&
+          !isSharedCocoraResource(child.geometry)
         ) {
           child.geometry.dispose();
         }

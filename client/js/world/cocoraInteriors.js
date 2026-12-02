@@ -124,9 +124,10 @@ export function buildHouseInteriorArchitecture(b, g, CM, sharedMaterials) {
   };
 
   // Tramo de zócalo interior pintado + listón guardapolvo + friso encalado sobre un muro interior
-  const addInteriorWallTrim = (axis, innerCoord, spanLen, yBase, hasDoor) => {
-    const zocH = 1.02;
-    const railH = 0.055;
+  // (altura 0.84 + 0.05 = 0.89 m < 0.94 m para quedar 100 % debajo del vano libre de las ventanas)
+  const addInteriorWallTrim = (axis, innerCoord, spanLen, fullWallSpan, yBase, hasDoor) => {
+    const zocH = 0.84;
+    const railH = 0.05;
     const thick = 0.034;
     const center = axis === 'z' ? b.x : b.z;
     const halfL = spanLen * 0.5;
@@ -135,24 +136,28 @@ export function buildHouseInteriorArchitecture(b, g, CM, sharedMaterials) {
       if (runLen <= 0.08) return;
       if (axis === 'z') {
         addStaticBox(runLen, zocH, thick, runCenter, yBase + zocH * 0.5, innerCoord, zocaloIntMat);
-        addStaticBox(runLen, railH, thick + 0.018, runCenter, yBase + zocH + railH * 0.5, innerCoord, trimAccentMat);
+        addStaticBox(runLen, railH, thick + 0.016, runCenter, yBase + zocH + railH * 0.5, innerCoord, trimAccentMat);
         // Solera/cornisa superior de madera en la unión con el techo
         addStaticBox(runLen, 0.11, 0.09, runCenter, yBase + floorH - 0.24, innerCoord, CM.woodBeam);
       } else {
         addStaticBox(thick, zocH, runLen, innerCoord, yBase + zocH * 0.5, runCenter, zocaloIntMat);
-        addStaticBox(thick + 0.018, railH, runLen, innerCoord, yBase + zocH + railH * 0.5, runCenter, trimAccentMat);
+        addStaticBox(thick + 0.016, railH, runLen, innerCoord, yBase + zocH + railH * 0.5, runCenter, trimAccentMat);
         addStaticBox(0.09, 0.11, runLen, innerCoord, yBase + floorH - 0.24, runCenter, CM.woodBeam);
       }
     };
 
     if (!hasDoor) {
       placeRun(center, spanLen);
-      // Repisa interior de madera bajo el vano de ventana (alféizar interior cafetero)
-      const winW = Math.min(2.35, (spanLen + wt) * 0.44);
+      // Repisa y jambas interiores de madera enmarcando el vano de ventana sin invadir [0.94..2.38]
+      const winW = Math.min(2.36, fullWallSpan * 0.44);
       if (axis === 'z') {
-        addStaticBox(winW + 0.22, 0.06, 0.12, center, yBase + 0.93, innerCoord, CM.woodDeck);
+        addStaticBox(winW + 0.18, 0.045, 0.11, center, yBase + 0.915, innerCoord, CM.woodDeck);
+        addStaticBox(0.07, 1.46, 0.06, center - winW * 0.5 - 0.035, yBase + 1.66, innerCoord, CM.woodBeam);
+        addStaticBox(0.07, 1.46, 0.06, center + winW * 0.5 + 0.035, yBase + 1.66, innerCoord, CM.woodBeam);
       } else {
-        addStaticBox(0.12, 0.06, winW + 0.22, innerCoord, yBase + 0.93, center, CM.woodDeck);
+        addStaticBox(0.11, 0.045, winW + 0.18, innerCoord, yBase + 0.915, center, CM.woodDeck);
+        addStaticBox(0.06, 1.46, 0.07, innerCoord, yBase + 1.66, center - winW * 0.5 - 0.035, CM.woodBeam);
+        addStaticBox(0.06, 1.46, 0.07, innerCoord, yBase + 1.66, center + winW * 0.5 + 0.035, CM.woodBeam);
       }
     } else {
       const clearHalf = doorW * 0.5 + 0.05;
@@ -181,16 +186,18 @@ export function buildHouseInteriorArchitecture(b, g, CM, sharedMaterials) {
     const isGround = f === 0;
     const southDoor = isGround ? b.doorSide === 'south' || b.doorSide === 'both' : b.hasBalcony && balconyFrontSouth;
     const northDoor = isGround ? b.doorSide === 'north' || b.doorSide === 'both' : b.hasBalcony && !balconyFrontSouth;
-    const westDoor = isGround && floors === 1 && b.doorSide === 'west';
+    const westDoor = isGround
+      ? Boolean(b.westGroundDoor || (floors === 1 && b.doorSide === 'west'))
+      : Boolean(f === 1 && b.westBalcony);
     const eastDoor = isGround && floors === 1 && b.doorSide === 'east';
 
     const innerSpanX = b.w - wt - 0.04;
     const innerSpanZ = b.d - wt - 0.04;
 
-    addInteriorWallTrim('z', b.z + inHalfD - 0.018, innerSpanX, yBase, southDoor);
-    addInteriorWallTrim('z', b.z - inHalfD + 0.018, innerSpanX, yBase, northDoor);
-    addInteriorWallTrim('x', b.x - inHalfW + 0.018, innerSpanZ, yBase, westDoor);
-    addInteriorWallTrim('x', b.x + inHalfW - 0.018, innerSpanZ, yBase, eastDoor);
+    addInteriorWallTrim('z', b.z + inHalfD - 0.018, innerSpanX, b.w, yBase, southDoor);
+    addInteriorWallTrim('z', b.z - inHalfD + 0.018, innerSpanX, b.w, yBase, northDoor);
+    addInteriorWallTrim('x', b.x - inHalfW + 0.018, innerSpanZ, b.d, yBase, westDoor);
+    addInteriorWallTrim('x', b.x + inHalfW - 0.018, innerSpanZ, b.d, yBase, eastDoor);
 
     // Pilastras esquineras interiores de madera vista
     for (const sx of [-1, 1]) {

@@ -452,10 +452,11 @@ export function createGroundQueries(ctx) {
       }
     }
 
-    // 2. Pisos, terrazas, balcones, escaleras interiores y azoteas de edificios multinivel
+    // 2. Pisos, terrazas, balcones, escalinatas de acceso, escaleras interiores y azoteas de edificios multinivel
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (Math.abs(wx - b.x) > b.w * 0.5 + 2.2 || Math.abs(wz - b.z) > b.d * 0.5 + 2.2) continue;
+      const padBound = b.groundQueryPad || 4.6;
+      if (Math.abs(wx - b.x) > b.w * 0.5 + padBound || Math.abs(wz - b.z) > b.d * 0.5 + padBound) continue;
 
       if (refY === undefined) {
         // Sin cota de referencia de entidad, devolver la cota nivelada de planta baja del edificio

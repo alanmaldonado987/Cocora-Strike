@@ -297,23 +297,23 @@
       <div class="lb-drawer-box">
         <div class="lb-drawer-head"><h2>⌨️ Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <div class="controls-guide">
-          <div><kbd>WASD</kbd> Moverse</div>
-          <div><kbd>W+Espacio</kbd> Parkour / Saltar</div>
-          <div><kbd>E</kbd> Recoger · Puertas</div>
-          <div><kbd>Shift</kbd> Sprint</div>
-          <div><kbd>C</kbd> Sigilo Arbusto</div>
-          <div><kbd>Shift+W+C</kbd> Derrape</div>
+          <div><kbd data-keys="move">WASD</kbd> Moverse</div>
+          <div><kbd data-keys="forward+jump">W+Espacio</kbd> Parkour / Saltar</div>
+          <div><kbd data-keys="interact">E</kbd> Recoger · Puertas</div>
+          <div><kbd data-keys="sprint">Shift</kbd> Sprint</div>
+          <div><kbd data-keys="crouch">C</kbd> Sigilo Arbusto</div>
+          <div><kbd data-keys="sprint+forward+crouch">Shift+W+C</kbd> Derrape</div>
           <div><kbd>Clic Izq</kbd> Disparar</div>
           <div><kbd>Clic Der</kbd> Mira / Zoom</div>
           <div><kbd>1</kbd>–<kbd>7</kbd> Armas</div>
           <div><kbd>8</kbd> Armas pesadas</div>
           <div><kbd>9</kbd> Explosivos</div>
-          <div><kbd>R</kbd> Recargar</div>
-          <div><kbd>H</kbd> Botiquín (2s)</div>
-          <div><kbd>Q</kbd> Venda (2s)</div>
-          <div><kbd>G</kbd> Granada (mantén para cocinar)</div>
-          <div><kbd>V</kbd> Cámara 1ra/3ra</div>
-          <div><kbd>M</kbd> Silenciar</div>
+          <div><kbd data-keys="reload">R</kbd> Recargar</div>
+          <div><kbd data-keys="medkit">H</kbd> Botiquín (2s)</div>
+          <div><kbd data-keys="bandage">Q</kbd> Venda (2s)</div>
+          <div><kbd data-keys="grenade">G</kbd> Granada (mantén para cocinar)</div>
+          <div><kbd data-keys="camera">V</kbd> Cámara 1ra/3ra</div>
+          <div><kbd data-keys="mute">M</kbd> Silenciar</div>
         </div>
       </div>
     </div>
@@ -433,9 +433,9 @@
           </div>
         </div>
         <div class="consumables-row">
-          <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)">🩹 [H] <strong id="medkit-count">0</strong></span>
-          <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)">🧻 [Q] <strong id="bandage-count">1</strong></span>
-          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Explosivos (tecla 9 para elegir · mantén G o el clic para cocinar y suelta para lanzar)">💣 [G] <strong id="grenade-count">0</strong></span>
+          <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)">🩹 <span data-keys="medkit" data-keys-wrap="brackets">[H]</span> <strong id="medkit-count">0</strong></span>
+          <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)">🧻 <span data-keys="bandage" data-keys-wrap="brackets">[Q]</span> <strong id="bandage-count">1</strong></span>
+          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Explosivos (tecla 9 para elegir · mantén G o el clic para cocinar y suelta para lanzar)">💣 <span data-keys="grenade" data-keys-wrap="brackets">[G]</span> <strong id="grenade-count">0</strong></span>
         </div>
       </div>
     </div>

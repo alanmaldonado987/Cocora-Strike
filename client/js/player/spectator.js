@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { PLAYER_EYE_HEIGHT, WORLD_HALF, raycastVoxels } from '/shared/mapData.js';
+import { keyHint, moveKeysHint } from '../core/settings.js';
 
 export const SPECTATOR_MODES = ['pov', 'follow', 'free'];
 const MODE_LABEL = { pov: 'Vista del jugador', follow: 'Cámara detrás', free: 'Cámara libre' };
@@ -86,9 +87,9 @@ export const spectatorMethods = {
     const s = this.spectatorState();
     const target = s.mode !== 'free' ? this.spectatorTargets().find((t) => t.id === s.targetId) : null;
     if (target) {
-      return `👁 ESPECTANDO A ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]} — Clic: siguiente · Clic der.: anterior · V: cambiar vista · Esc: menú`;
+      return `👁 ESPECTANDO A ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]} — Clic: siguiente · Clic der.: anterior · ${keyHint('camera')}: cambiar vista · Esc: menú`;
     }
-    return '🕊 CÁMARA LIBRE — WASD moverse · Espacio / Ctrl subir y bajar · Shift rápido · V: seguir a un jugador · Esc: menú';
+    return `🕊 CÁMARA LIBRE — ${moveKeysHint()} moverse · ${keyHint('jump')} / ${keyHint('slide')} subir y bajar · ${keyHint('sprint')} rápido · ${keyHint('camera')}: seguir a un jugador · Esc: menú`;
   },
 
   /** Un fotograma de espectador: mueve la cámara según la vista elegida. */

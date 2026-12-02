@@ -146,3 +146,27 @@ export function keyLabel(code) {
   };
   return names[code] || code;
 }
+
+/** Tecla de una acción tal como se muestra en los avisos ("E", "Espacio", "Shift izq."...). */
+export function keyHint(id) {
+  return keyLabel(keyForAction(id));
+}
+
+/** Teclas de movimiento para los avisos: "WASD" de fábrica; si se cambiaron, "I/J/K/L". */
+export function moveKeysHint() {
+  const keys = ['forward', 'left', 'back', 'right'].map(keyHint);
+  return keys.every((k) => k.length === 1) ? keys.join('') : keys.join('/');
+}
+
+/**
+ * Rellena los elementos con data-keys="accion+accion" (p. ej. "sprint+forward+crouch" o "move") con las teclas
+ * configuradas. Se llama al cargar y cada vez que cambian los Ajustes.
+ * @param {ParentNode} [root]
+ */
+export function renderKeyHints(root = document) {
+  for (const el of root.querySelectorAll('[data-keys]')) {
+    const parts = el.dataset.keys.split('+').map((id) => (id === 'move' ? moveKeysHint() : keyHint(id)));
+    const text = parts.join('+');
+    el.textContent = el.dataset.keysWrap === 'brackets' ? `[${text}]` : text;
+  }
+}

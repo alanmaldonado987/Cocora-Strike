@@ -28,6 +28,10 @@ import {
   triggerDamageFlash
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
+import { keyHint, moveKeysHint } from '../core/settings.js';
+
+/** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
+const K = (id) => keyHint(id).toUpperCase();
 
 const WEAPON_SVG_PATHS = {
   fists: 'M12 25 L28 23 L32 18 L106 14 L112 19 L32 25 L28 29 L12 29 Z',
@@ -432,7 +436,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         const airLabel = rawLabel.toUpperCase();
         const text = disembark
           ? `✈️ ${airLabel} · AVANZANDO POR LA BODEGA HACIA LA RAMPA...`
-          : `✈️ ${airLabel} (${alt}m) · [V] Vista Cabina/Exterior — Pulsa [ESPACIO] o [F] para desembarcar`;
+          : `✈️ ${airLabel} (${alt}m) · [${K('camera')}] Vista Cabina/Exterior — Pulsa [${K('jump')}] o [${K('parachute')}] para desembarcar`;
         setTextIfChanged(hudCache, 'actionBannerText', ui.actionBanner, text);
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -448,7 +452,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'actionBannerText',
           ui.actionBanner,
-          `🦅 CAÍDA LIBRE · Alt: ${alt}m (Auto: ${PARACHUTE_CONFIG.autoDeployHeight}m) · ${spd} m/s — [ESPACIO]/[F] Paracaídas`
+          `🦅 CAÍDA LIBRE · Alt: ${alt}m (Auto: ${PARACHUTE_CONFIG.autoDeployHeight}m) · ${spd} m/s — [${K('jump')}]/[${K('parachute')}] Paracaídas`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -465,8 +469,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           'actionBannerText',
           ui.actionBanner,
           alt >= PARACHUTE_CONFIG.minClearanceToClose
-            ? `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con WASD · [ESPACIO]/[F] Cerrar`
-            : `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con WASD`
+            ? `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con ${moveKeysHint()} · [${K('jump')}]/[${K('parachute')}] Cerrar`
+            : `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con ${moveKeysHint()}`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);

@@ -40,7 +40,7 @@ import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
-import { onSettingsChange } from './core/settings.js';
+import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
@@ -746,6 +746,9 @@ function reloadForNewBuild() {
 // Se aplican al momento: volúmenes al audio, contador de FPS; la sensibilidad, el campo de visión y las teclas se
 // leen directamente donde se usan (input.js, camera.js).
 onSettingsChange((s) => {
+  // Ayudas en pantalla (HUD, panel de controles) con las teclas elegidas
+  renderKeyHints();
+  ui.btnMute.title = `Silenciar / Activar Audio (Tecla ${keyHint('mute')})`;
   audio.setVolumes?.({ master: s.volMaster, music: s.volMusic, sfx: s.volSfx, ambience: s.volAmbience });
   ui.fpsCount?.parentElement?.classList.toggle('hidden', !s.showFps);
 });

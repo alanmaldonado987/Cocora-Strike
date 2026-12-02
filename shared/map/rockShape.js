@@ -2,8 +2,8 @@
 // Forma de las rocas para su colisión. Las rocas se dibujan inclinadas (giro en los 3 ejes) y escaladas distinto en
 // cada eje: un cilindro vertical centrado en su base dejaba fuera el lado hacia el que se inclinan (se atravesaban por
 // detrás). Aquí se transforman los puntos del contorno del modelo igual que en el dibujo (client/js/world/foliage.js:
-// posición + giro XYZ + escala, y el mismo desplazamiento vertical) y el cilindro se ajusta a lo que queda a la altura
-// del cuerpo: centrado donde de verdad está la roca y con su radio real.
+// posición + giro XYZ + escala, y el mismo desplazamiento vertical) y el cilindro envuelve la roca entera: centrado
+// donde de verdad está y con su radio real.
 // @ts-check
 
 /**
@@ -27,16 +27,32 @@ const ROCK_HULL = [
 
 /** Desplazamiento vertical con el que se dibujan las rocas (foliage.js: peñascos y cantos rodados). */
 export const ROCK_DRAW_Y_OFFSET = -0.2;
-/** Altura del cuerpo: lo que la roca tenga más arriba no estorba al caminar. */
-const BODY_TOP = 2.0;
 /** El contorno es un polígono y el cilindro lo envuelve: se encoge un poco para no dejar paredes invisibles. */
 const RADIUS_FIT = 0.94;
+const TOP_MARGIN = 0.04;
 
 /**
  * Cilindro de colisión de una roca dibujada en (x, y, z) con escala (sx, sy, sz) y giro Euler XYZ (rotX, rotY, rotZ).
  * @returns {{ x: number, z: number, r: number, top: number }}
  */
 export function fitRockCollider(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0, yOffset = ROCK_DRAW_Y_OFFSET) {
+  const world = rockHullWorld(x, y, z, sx, sy, sz, rotX, rotY, rotZ, yOffset);
+  let top = -Infinity;
+  const pts = [];
+  // Toda la roca, también lo alto: en pendiente o al saltar el cuerpo queda por encima de la base y la parte de arriba
+  // de una roca grande inclinada sobresale (la cabeza y la cámara se metían en ella)
+  for (let i = 0; i < world.length; i += 3) {
+    if (world[i + 1] > top) top = world[i + 1];
+    pts.push(world[i], world[i + 2]);
+  }
+  return fitCircle(pts, top, sx, sy, sz);
+}
+
+/**
+ * Puntos del contorno de la roca en el mundo, transformados como el dibujo: [x0, y0, z0, x1, y1, z1, ...].
+ * @returns {number[]}
+ */
+export function rockHullWorld(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0, yOffset = ROCK_DRAW_Y_OFFSET) {
   // Matriz de giro como THREE.Euler 'XYZ' (R = Rx · Ry · Rz)
   const a = Math.cos(rotX), b = Math.sin(rotX);
   const c = Math.cos(rotY), d = Math.sin(rotY);
@@ -47,19 +63,18 @@ export function fitRockCollider(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 
   const m31 = bf - ae * d, m32 = be + af * d, m33 = a * c;
   const baseY = y + yOffset;
 
-  const pts = [];
-  let top = -Infinity;
+  const out = [];
   for (const [px, py, pz] of ROCK_HULL) {
     const lx = px * sx;
     const ly = py * sy;
     const lz = pz * sz;
-    const wx = x + m11 * lx + m12 * ly + m13 * lz;
-    const wy = baseY + m21 * lx + m22 * ly + m23 * lz;
-    const wz = z + m31 * lx + m32 * ly + m33 * lz;
-    if (wy > top) top = wy;
-    if (wy <= y + BODY_TOP) pts.push(wx, wz);
+    out.push(x + m11 * lx + m12 * ly + m13 * lz, baseY + m21 * lx + m22 * ly + m23 * lz, z + m31 * lx + m32 * ly + m33 * lz);
   }
-  if (pts.length === 0) return { x, z, r: 0.5 * Math.max(sx, sz), top: Math.max(top, y + 0.3) };
+  return out;
+}
+
+/** Cilindro que envuelve la huella (pts = [x, z, ...]) de la roca. */
+function fitCircle(pts, top, sx, sy, sz) {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let i = 0; i < pts.length; i += 2) {
     if (pts[i] < minX) minX = pts[i];
@@ -71,5 +86,6 @@ export function fitRockCollider(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 
   const cz = (minZ + maxZ) / 2;
   let r = 0;
   for (let i = 0; i < pts.length; i += 2) r = Math.max(r, Math.hypot(pts[i] - cx, pts[i + 1] - cz));
-  return { x: cx, z: cz, r: r * RADIUS_FIT, top };
+  // El contorno es una muestra de puntos: la cima real puede quedar hasta ~3.5 % de la altura por encima
+  return { x: cx, z: cz, r: r * RADIUS_FIT, top: top + TOP_MARGIN * Math.max(sx, sy, sz) };
 }

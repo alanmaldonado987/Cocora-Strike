@@ -65,12 +65,18 @@ html, body {
   );
 }
 
-/* Botón superior derecho de Audio con contorno definido */
-.floating-audio-btn {
+/* Grupo de botones arriba a la derecha (Ajustes y Audio); --top-actions-w lo mide main.js */
+.top-actions {
   position: fixed;
   top: 14px;
   right: 16px;
   z-index: 60;
+  display: flex;
+  gap: 8px;
+}
+
+/* Botón superior derecho de Audio con contorno definido */
+.floating-audio-btn {
   background: rgba(15, 23, 42, 0.90);
   color: #f8fafc;
   border: 2px solid var(--ink-outline);
@@ -641,7 +647,7 @@ kbd {
 .hud-top-right {
   position: absolute;
   top: 14px;
-  right: 142px;
+  right: calc(var(--top-actions-w, 220px) + 26px);
   display: flex;
   gap: 8px;
   z-index: 22;
@@ -1422,7 +1428,7 @@ select:disabled {
 
 /* --- Barra superior --- */
 .lobby-v2 .lb-top {
-  position: absolute; top: 14px; left: 18px; right: 150px;
+  position: absolute; top: 14px; left: 18px; right: calc(var(--top-actions-w, 220px) + 30px);
   display: flex; align-items: center; gap: 18px; z-index: 2;
 }
 .lobby-v2 .lb-profile {
@@ -1612,7 +1618,6 @@ select:disabled {
 .spec-menu-note { margin: 4px 0 0; font-size: 12px; color: #94a3b8; }
 
 /* ==================== AJUSTES Y MENÚ DE PARTIDA ==================== */
-.floating-settings-btn { right: 148px; }
 .spec-menu-kicker.alive { color: #facc15; }
 .set-menu {
   position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;

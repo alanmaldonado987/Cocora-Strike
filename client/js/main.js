@@ -790,7 +790,15 @@ btnSettings.addEventListener('click', () => {
   document.exitPointerLock?.();
   settingsMenu.open();
 });
-document.body.appendChild(btnSettings);
+// Ajustes y Audio van juntos arriba a la derecha; el HUD y la barra del lobby se apartan según su ancho real
+const topActions = document.createElement('div');
+topActions.className = 'top-actions';
+topActions.append(btnSettings, ui.btnMute);
+document.body.appendChild(topActions);
+const syncTopActionsWidth = () =>
+  document.documentElement.style.setProperty('--top-actions-w', `${Math.ceil(topActions.getBoundingClientRect().width)}px`);
+syncTopActionsWidth();
+if (typeof ResizeObserver === 'function') new ResizeObserver(syncTopActionsWidth).observe(topActions);
 
 // ==================== MENÚ DE PARTIDA (Esc) ====================
 let leftMatch = false; // salió al lobby con la partida en curso: entra en la siguiente

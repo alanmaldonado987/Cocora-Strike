@@ -17,8 +17,17 @@ Las fuentes originales están en `Modelos 3D/Sonidos (descargas)/` (fuera de git
 | Pasos en madera, piedra, hojas, grava y barro (`steps/`) | [Different steps on wood, stone, leaves, gravel and mud](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds | CC0 |
 | Puertas que abren y cierran (`doors/door_open_*`, `doors/door_close_*`) | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |
 | Puertas, ropa, paracaídas, recogida, pisadas y clics (`doors/`, `cloth/`, `ui/`, `steps/step_sand_*`) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
-| Vidrio roto (`glass/glass_break_1.wav`) | [Glass Break](https://opengameart.org/content/glass-break) | Till Behrend (subido por TinyWorlds) | CC0 |
-| Vidrio, madera rota y rebotes de metal (`glass/`, `doors/door_break_*`, `explosives/grenade_bounce_*`) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
+| Ventana rota (`glass/glass_break_1.wav`) | [Glass Burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Disparo M60, variante ráfaga (`shots/lmg_m60_2.wav`) | [Shot Beretta M12 9mm](https://bigsoundbank.com/shot-beretta-m12-9-mm-s0437.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Disparo M2 .50, variante seca (`shots/hmg_m2_1.wav`) | [Shot in .357 Magnum](https://bigsoundbank.com/shot-in-357-magnum-9-mm-s0438.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Pitido de aturdimiento (`player/tinnitus.wav`, recorte de 4 s) | [Tinnitus](https://bigsoundbank.com/tinnitus-s1388.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Grito de dolor (`player/hurt_5.wav`) | [Cry of Pain](https://bigsoundbank.com/cry-of-pain-s2361.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Deslizamiento (`player/slide_*.wav`, recortes de pasos en grava) | [Footsteps on gravels #2](https://bigsoundbank.com/footsteps-on-gravels-2-s1117.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Salto (`player/jump_*.wav`) | [Jumping on dirt road](https://bigsoundbank.com/jumping-on-dirt-road-1-s1837.html), [Jumping on Grass](https://bigsoundbank.com/jumping-on-grass-1-s1839.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Caída fuerte (`player/body_fall.wav`) | [Body Fall #1](https://bigsoundbank.com/body-fall-1-s2452.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Disparo M60 y M2 .50 (`shots/lmg_m60_1.wav`; `shots/hmg_m2_2.wav` es la misma toma 22 % más grave) | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | **CC-BY 4.0** |
+| Quejidos al recibir daño (`player/hurt_1..4.wav`) | [DAMAGE SOUNDS (Male) - Audio Pack](https://opengameart.org/content/damage-sounds-male-audio-pack) | VoiceBosch (SoundBiter SFX) | **CC-BY-SA 4.0** |
+| Madera rota y rebotes de metal (`doors/door_break_*`, `explosives/grenade_bounce_*`) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
 | Madera rota y resorte de la anilla (`doors/door_break_*`, `explosives/grenade_pin_*`) | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |
 | Pasos mojados y en madera, aire, siseo de humo (`steps/`, `explosives/`) | [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2) | rubberduck | CC0 |
 | Recarga de pistola (`reload/reload_pistol_1.wav`) | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol | CC0 |
@@ -36,3 +45,20 @@ Las fuentes originales están en `Modelos 3D/Sonidos (descargas)/` (fuera de git
 (https://opengameart.org/content/airplane-prop-loop), con licencia
 [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/). Se usa sin cambios
 de contenido; en el juego se le aplican volumen, filtro y tono en tiempo real.
+
+## Atribución obligatoria (CC-BY 4.0)
+
+"Light Machine Gun" por **KuraiWolf**, publicado en OpenGameArt.org
+(https://opengameart.org/content/light-machine-gun), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: recortado, pasado a
+mono 32 kHz y normalizado; `hmg_m2_2.wav` además bajado de tono un 22 %.
+
+## Atribución obligatoria (CC-BY-SA 4.0)
+
+"DAMAGE SOUNDS (Male) - Audio Pack" (grunts 01, 03, 05 y 09) por **VoiceBosch** (SoundBiter SFX library),
+publicado en OpenGameArt.org (https://opengameart.org/content/damage-sounds-male-audio-pack), con licencia
+[Creative Commons Attribution-ShareAlike 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Cambios:
+recortados, pasados a mono 32 kHz y normalizados. Los archivos derivados (`player/hurt_1..4.wav`) se distribuyen
+bajo la misma licencia CC-BY-SA 4.0.
+
+BigSoundBank (Joseph Sardin) publica sus sonidos como CC0 / dominio público: no exige atribución, se cita por cortesía.

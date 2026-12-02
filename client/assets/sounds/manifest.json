@@ -190,11 +190,7 @@
    "doors/door_break_4.wav"
   ],
   "glass_break": [
-   "glass/glass_break_1.wav",
-   "glass/glass_break_2.wav",
-   "glass/glass_break_3.wav",
-   "glass/glass_break_4.wav",
-   "glass/glass_break_5.wav"
+   "glass/glass_break_1.wav"
   ],
   "reload_pistol": [
    "reload/reload_pistol_1.wav"
@@ -266,6 +262,35 @@
   ],
   "amb_fire": [
    "ambient/fire_loop.flac"
+  ],
+  "shot_lmg_m60": [
+   "shots/lmg_m60_1.wav",
+   "shots/lmg_m60_2.wav"
+  ],
+  "shot_hmg_m2": [
+   "shots/hmg_m2_1.wav",
+   "shots/hmg_m2_2.wav"
+  ],
+  "stun_ring": [
+   "player/tinnitus.wav"
+  ],
+  "hurt": [
+   "player/hurt_1.wav",
+   "player/hurt_2.wav",
+   "player/hurt_3.wav",
+   "player/hurt_4.wav",
+   "player/hurt_5.wav"
+  ],
+  "slide": [
+   "player/slide_1.wav",
+   "player/slide_2.wav"
+  ],
+  "jump": [
+   "player/jump_1.wav",
+   "player/jump_2.wav"
+  ],
+  "body_fall": [
+   "player/body_fall.wav"
   ]
  }
 }

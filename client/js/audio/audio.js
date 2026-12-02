@@ -69,8 +69,7 @@ export function computeStereoPan(
   return Math.max(-maxPanAbs, Math.min(maxPanAbs, pan));
 }
 
-// Armas pesadas: ametralladoras con la grabación más parecida; lanzadores con sonido sintetizado propio
-const SHOT_SAMPLE_ALIAS = { lmg_m60: 'assault_rifle', hmg_m2: 'sniper' };
+// Lanzadores: sonido propio (cohete / explosión pequeña); las ametralladoras ya tienen grabación propia
 const LAUNCHER_IDS = new Set(['rocket_launcher', 'mortar_60mm', 'tatuco']);
 // Superficies con pisada grabada (el metal sigue sintetizado: no hay toma limpia de chapa)
 const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water']);
@@ -717,9 +716,11 @@ export class SoundEngine {
   playFallImpact(damage = 25) {
     if (!this.ctx || this.muted) return;
     const scale = Math.min(1.3, 0.65 + damage / 90);
-    // Pisada fuerte y ropa grabadas sobre el golpe grave sintetizado
-    this.playSample('step_sand', { volume: 0.7 * scale, pitch: 0.75, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
-    this.playSample('cloth', { volume: 0.45, pitch: 0.9, priority: VOICE_PRIORITY.LOCAL });
+    // Cuerpo que cae contra el suelo y roce de ropa (grabados); sin muestras, golpe sintetizado
+    if (this.playSample('body_fall', { volume: Math.min(1, 0.75 * scale), jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) {
+      this.playSample('cloth', { volume: 0.4, pitch: 0.9, priority: VOICE_PRIORITY.LOCAL });
+      return;
+    }
     this._playPunchOsc('sine', 98, 22, 0.28, 0.58 * scale);
     this._playPunchOsc('triangle', 160, 36, 0.20, 0.38 * scale);
     this.playFilteredNoise(0.22, 720, 160, 0.52 * scale);
@@ -804,8 +805,9 @@ export class SoundEngine {
     const p = this._vary(0.07);
     const v = isSprinting ? 1.15 : 1;
     const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
-    if (this.playSample('cloth', { volume: 0.32 * v, pitch: 1.1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
-      this._playPunchOsc('sine', 138 * p, 88 * p, 0.09, 0.18 * v, local(0.004));
+    // Impulso de los pies contra el suelo y roce de ropa (grabados)
+    if (this.playSample('jump', { volume: 0.55 * v, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) {
+      this.playSample('cloth', { volume: 0.25 * v, pitch: 1.1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL });
       return;
     }
     this._playPunchOsc('sine', 138 * p, 88 * p, 0.09, 0.3 * v, local(0.004));
@@ -879,9 +881,9 @@ export class SoundEngine {
     if (weaponId === 'fists') {
       return this.playSample('melee_swing', { volume: 0.5, distance, maxHear: 40, sourcePos, jitter: 0.1 });
     }
-    // Armas pesadas sin grabación propia: la toma más parecida (los lanzadores suenan con un golpe sintetizado)
+    // Los lanzadores van por _playLauncher
     if (LAUNCHER_IDS.has(weaponId)) return false;
-    const near = `shot_${SHOT_SAMPLE_ALIAS[weaponId] || weaponId}`;
+    const near = `shot_${weaponId}`;
     const far = `${near}_far`;
     const useFar = distance > 45 && this.hasSample(far);
     const ok = this.playSample(useFar ? far : near, {
@@ -891,11 +893,6 @@ export class SoundEngine {
       sourcePos,
       jitter: 0.04
     });
-    // Las tomas cercanas son muy secas: un golpe grave sintetizado les da cuerpo en las armas propias
-    if (ok && distance < 3) {
-      const body = weaponId === 'shotgun' || weaponId === 'sniper' ? 0.42 : 0.26;
-      this._playPunchOsc('sine', 120, 38, 0.16, body);
-    }
     return ok;
   }
 
@@ -916,8 +913,8 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     const pos = distance > 0.25 ? sourcePos : null;
     const atten = Math.max(0.05, 1 - distance / 160);
-    this._playPunchOsc('sine', 120, 60, 0.12, 0.35 * atten, { distance, sourcePos: pos });
     if (this.playSample('smoke_hiss', { volume: 0.55, distance, maxHear: 160, sourcePos: pos, jitter: 0.05 })) return;
+    this._playPunchOsc('sine', 120, 60, 0.12, 0.35 * atten, { distance, sourcePos: pos });
     this.playFilteredNoise(3.2, 5200, 2600, 0.22 * atten, { distance, sourcePos: pos });
   }
 
@@ -948,16 +945,17 @@ export class SoundEngine {
     this.playSample('grenade_bounce', { volume: 0.45, distance, maxHear: 45, sourcePos: distance > 0.25 ? sourcePos : null, jitter: 0.1 });
   }
 
-  /** Aturdido: pitido agudo en los oídos que se apaga. */
+  /** Aturdido: pitido agudo en los oídos que se apaga (grabación de acúfeno tras una explosión). */
   playStunRing(ms = 3000) {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('stun_ring', { volume: 0.32, priority: VOICE_PRIORITY.LOCAL })) return;
     this._playPunchOsc('sine', 3400, 3150, Math.max(0.8, ms / 1000), 0.12);
   }
 
   playVault() {
     if (!this.ctx || this.muted) return;
-    if (this.playSample('cloth', { volume: 0.4, pitch: 0.95, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
-      this._playPunchOsc('triangle', 165, 72, 0.11, 0.14);
+    if (this.playSample('jump', { volume: 0.45, pitch: 0.92, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) {
+      this.playSample('cloth', { volume: 0.4, pitch: 0.95, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL });
       return;
     }
     this.playFilteredNoise(0.16, 950, 420, 0.24);
@@ -1015,6 +1013,7 @@ export class SoundEngine {
 
   playSlide(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 90) return;
+    if (this.playSample('slide', { volume: 0.7, distance, maxHear: 90, sourcePos: distance > 0.25 ? sourcePos : null, jitter: 0.06 })) return;
     const atten = Math.max(0.08, 1 - distance / 90);
     const opts = { distance, sourcePos };
     this.playFilteredNoise(0.62, 1350, 320, 0.36 * atten, opts);
@@ -1070,7 +1069,8 @@ export class SoundEngine {
     const t = this.ctx.currentTime;
     const p = this._vary(0.06);
     const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
-    this.playSample('parachute_open', { volume: 0.7, pitch: 0.85, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
+    if (this.playSample('parachute_open', { volume: 0.7, pitch: 0.85, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    // Sin muestras: apertura sintetizada en dos fases
     // Fase 1: liberación (ruido paso-alto muy corto + tic del broche)
     this.playFilteredNoise(0.06, 2800 * p, 1900, 0.3, local(t, 0.002, { filterType: 'highpass', q: 0.8 }));
     this._playPunchOsc('square', 1500 * p, 600, 0.025, 0.04, local(t, 0.001));
@@ -1098,8 +1098,10 @@ export class SoundEngine {
     osc.stop(now + 0.12);
   }
 
+  /** Recibir daño: quejido del jugador (grabado); sin muestras, golpe grave sintetizado. */
   playDamage() {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('hurt', { volume: 0.6, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;
     this._playPunchOsc('sine', 125, 38, 0.18, 0.45);
   }
 

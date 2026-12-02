@@ -297,11 +297,12 @@ const net = new NetworkManager(scene, {
         level: p.level,
         character: p.character,
         weaponSkins: p.weaponSkins,
-        colorIdx: p.colorIdx
+        colorIdx: p.colorIdx,
+        host: p.id === data.hostId
       }))
     );
     const me = (data.players || []).find((p) => p.id === net.selfId);
-    if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level });
+    if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level, host: me.id === data.hostId });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
       nextMapPending = true;

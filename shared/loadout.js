@@ -6,6 +6,8 @@
 /**
  * Personajes (modelos en client/assets/models/characters). 'auto' = un uniforme del Ejército según el color del
  * jugador, como antes. El paisa y el guerrillero vienen de CocoraStrikeUnity (tools/build_character_variants.mjs).
+ * Alan es un personaje hecho con Meshy a partir de una foto (tools/build_meshy_character.mjs); `bots: false` lo deja
+ * fuera del reparto de los bots, para que no salgan copias suyas en la partida.
  */
 export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'auto', label: 'Automático', hint: 'Uniforme según tu color' }),
@@ -14,7 +16,8 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'oficial', label: 'Oficial', hint: 'Ejército' }),
   Object.freeze({ id: 'montana', label: 'Alta montaña', hint: 'Ejército' }),
   Object.freeze({ id: 'paisa', label: 'Campesino paisa', hint: 'Arriero del Quindío' }),
-  Object.freeze({ id: 'guerrillero', label: 'Guerrillero', hint: 'Insurgente' })
+  Object.freeze({ id: 'guerrillero', label: 'Guerrillero', hint: 'Insurgente' }),
+  Object.freeze({ id: 'alan', label: 'Alan', hint: 'Saco cruzado azul', bots: false })
 ]);
 
 /**
@@ -41,8 +44,8 @@ export function sanitizeLoadout(raw) {
   return { character, weapon: DEFAULT_LOADOUT.weapon };
 }
 
-/** Personaje al azar para los bots (sin 'auto'). */
+/** Personaje al azar para los bots (sin 'auto' ni los personajes solo para humanos). */
 export function randomCharacter(rng = Math.random) {
-  const pool = CHARACTER_OPTIONS.filter((o) => o.id !== 'auto');
+  const pool = CHARACTER_OPTIONS.filter((o) => o.id !== 'auto' && o.bots !== false);
   return pool[Math.floor(rng() * pool.length) % pool.length].id;
 }

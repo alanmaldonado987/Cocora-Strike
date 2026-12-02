@@ -105,10 +105,12 @@ const SOLDIER_VARIANT_FILES = [
   'characters/soldier_montana.glb',
   // Personajes de CocoraStrikeUnity con el esqueleto del soldado (tools/build_character_variants.mjs)
   'characters/character_paisa.glb',
-  'characters/character_guerrillero.glb'
+  'characters/character_guerrillero.glb',
+  // Personaje hecho con Meshy a partir de una foto (tools/build_meshy_character.mjs)
+  'characters/character_alan.glb'
 ];
 /** Personaje del selector de la sala (shared/loadout.js) -> índice en SOLDIER_VARIANT_FILES; 'base' es el soldado base. */
-const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4 });
+const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4, alan: 5 });
 /** Con 'auto' solo se reparten uniformes del Ejército (como antes de existir el selector). */
 const AUTO_VARIANT_COUNT = 3;
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */

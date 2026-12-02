@@ -16,3 +16,6 @@ Modelos 3D/CocoraStrike (daycoder)/
 
 # Sonidos descargados (fuente; al juego solo van los recortes de client/assets/sounds)
 Modelos 3D/Sonidos (descargas)/
+
+# Salidas intermedias de Meshy (el personaje final va en client/assets/models/characters)
+meshy_output/

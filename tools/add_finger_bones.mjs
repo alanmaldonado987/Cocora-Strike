@@ -18,7 +18,8 @@ export const CHARACTER_BODY_FILES = [
   'soldier_oficial.glb',
   'soldier_montana.glb',
   'character_paisa.glb',
-  'character_guerrillero.glb'
+  'character_guerrillero.glb',
+  'character_alan.glb'
 ];
 
 await MeshoptDecoder.ready;

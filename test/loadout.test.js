@@ -29,6 +29,9 @@ test('loadout: el saneado acepta solo valores del catálogo', () => {
   assert.equal(sanitizers[C2S.SET_LOADOUT]('basura'), null);
   for (const o of STARTING_WEAPON_OPTIONS) assert.ok(WEAPONS[o.id], `arma inicial desconocida: ${o.id}`);
   for (let i = 0; i < 20; i++) assert.notEqual(randomCharacter(), 'auto');
+  // Los personajes solo para humanos (p. ej. hechos a partir de una foto) no se reparten a los bots
+  for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'alan');
+  assert.equal(sanitizeLoadout({ character: 'alan' }).character, 'alan');
   assert.ok(CHARACTER_OPTIONS.some((o) => o.id === 'auto'));
 });
 

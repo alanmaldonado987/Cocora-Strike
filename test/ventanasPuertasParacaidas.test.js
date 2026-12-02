@@ -100,7 +100,8 @@ test('Bloque 1: 11 ventanas GLB + atlas local encajan estrictamente en el Box3 d
     const geo = extractNormalizedOpeningGeometry(docToThreeGroup(doc), 'unitCenter');
     assert.ok(geo, `Geometría vacía en ${id}`);
     const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
-    assert.ok(tris > 20 && tris <= 1050, `Conteo de triángulos fuera de presupuesto en ${id}: ${tris}`);
+    // Hasta 2600: por debajo de ~1000 la simplificación deformaba la malla y destrozaba la textura (manchones)
+    assert.ok(tris > 20 && tris <= 2600, `Conteo de triángulos fuera de presupuesto en ${id}: ${tris}`);
     // Verificar que TEXCOORD_0 existe y cubre su celda del atlas sin degenerar a (0,0)
     const uvAttr = geo.attributes.uv;
     assert.ok(uvAttr && uvAttr.count > 0, `Falta atributo UV en ventana ${id}`);

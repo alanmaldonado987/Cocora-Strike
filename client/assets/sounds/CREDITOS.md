@@ -27,6 +27,7 @@ Las fuentes originales están en `Modelos 3D/Sonidos (descargas)/` (fuera de git
 | Fuego del molotov y crepitar en bucle (`explosives/fire_burst_1.wav`, `ambient/fire_loop.flac`) | [Fire Crackling](https://opengameart.org/content/fire-crackling) | AntumDeluge | CC0 |
 | Viento de caída libre (`ambient/wind_loop.flac`) | [wind whoosh loop](https://opengameart.org/content/wind-whoosh-loop) | SketchMan3 | CC0 |
 | Rugidos de oso y jaguar (`animals/`) | [80 CC0 creature SFX](https://opengameart.org/content/80-cc0-creature-sfx) | rubberduck | CC0 |
+| Música del lobby (`music/epic_boss_battle.ogg`, convertida de WAV a OGG) | [Boss Battle Music](https://opengameart.org/content/boss-battle-music) | Juhani Junkala | CC0 |
 | Motor del avión (`plane/prop_loop.flac`) | [Airplane Prop Loop](https://opengameart.org/content/airplane-prop-loop) | jakobthiesen | **CC-BY 3.0** |
 
 ## Atribución obligatoria (CC-BY 3.0)

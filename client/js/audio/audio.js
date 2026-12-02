@@ -9,7 +9,9 @@
 import { sampleBankMethods } from './sampleBank.js';
 
 /** Volumen de la música del lobby (en partida queda en 0). */
-const MUSIC_VOLUME = 0.18;
+const MUSIC_VOLUME = 0.3;
+// Tema del lobby: «Epic Boss Battle» de Juhani Junkala (CC0, bucle perfecto). Ver assets/sounds/CREDITOS.md
+const MUSIC_TRACK_URL = '/assets/sounds/music/epic_boss_battle.ogg';
 
 /**
  * Prioridad de voz en el pool: al llenarse se roba primero la de menor prioridad (y dentro de ella la más
@@ -27,7 +29,6 @@ const STEAL_FADE_SEC = 0.012;
 
 const DEFAULT_AUDIO_CFG = {
   maxVoices: 24,
-  musicStepDurationSec: 0.26,
   lookaheadIntervalMs: 40,
   scheduleAheadTimeSec: 0.12,
   noiseBufferDurationSec: 1.6,
@@ -35,11 +36,6 @@ const DEFAULT_AUDIO_CFG = {
   maxPanAbs: 0.94
 };
 
-const MELODY_PATTERN = [
-  220.0, 329.63, 261.63, 392.0, 440.0, 329.63, 293.66, 392.0,
-  261.63, 329.63, 392.0, 523.25, 440.0, 392.0, 329.63, 293.66
-];
-const BASS_PATTERN = [110.0, 110.0, 130.81, 130.81, 146.83, 146.83, 164.81, 130.81];
 const BANDAGE_RUSTLE_OFFSETS_SEC = [0, 0.44, 0.90, 1.38];
 const GLASS_CHIME_FREQS = [2450, 3180, 3890];
 const PICKUP_BASE_HZ = 880;
@@ -107,10 +103,7 @@ export class SoundEngine {
     this.vol = { master: 1, music: 1, sfx: 1, ambience: 1 };
 
     // Estado del planificador lookahead de música ambiental
-    this.musicTimer = null;
     this.musicWanted = true; // el juego arranca en el menú/lobby
-    this.musicStep = 0;
-    this.nextMusicNoteTime = 0;
 
     // Registro de polifonía activa (tope estricto de 24 voces)
     this.activeVoices = [];
@@ -275,92 +268,41 @@ export class SoundEngine {
     }
   }
 
-  // ==================== PLANIFICADOR LOOKAHEAD DE MÚSICA AMBIENTAL ====================
+  // ==================== MÚSICA DEL LOBBY ====================
 
+  /** Música del lobby: el tema épico grabado, en bucle sin cortes (se descarga la primera vez que hace falta). */
   startAmbientMusic() {
-    if (this.musicTimer || !this.ctx) return;
-    this.nextMusicNoteTime = this.ctx.currentTime + 0.03;
-    this.musicTimer = setInterval(() => {
-      this.pumpMusicScheduler();
-    }, this.cfg.lookaheadIntervalMs);
+    // Fuera del navegador (pruebas) no hay de dónde descargar el tema
+    if (this._musicSrc || !this.ctx || typeof location === 'undefined') return;
+    this._musicBufferPromise ??= fetch(MUSIC_TRACK_URL)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .then((data) => this.ctx.decodeAudioData(data))
+      .catch((err) => {
+        console.warn('[audio] no se pudo cargar la música del lobby:', err?.message || err);
+        this._musicBufferPromise = null;
+        return null;
+      });
+    const token = (this._musicToken = (this._musicToken || 0) + 1);
+    this._musicBufferPromise.then((buffer) => {
+      // Mientras cargaba pudo empezar la partida (o volver a pedirse): solo suena la última petición vigente
+      if (!buffer || !this.musicWanted || this._musicSrc || token !== this._musicToken) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.connect(this.musicGain);
+      src.start();
+      this._musicSrc = src;
+    });
   }
 
   stopAmbientMusic() {
-    if (this.musicTimer !== null) {
-      clearInterval(this.musicTimer);
-      this.musicTimer = null;
-    }
-  }
-
-  /**
-   * Programa anticipadamente todas las notas que caen dentro de la ventana lookahead
-   * usando exclusivamente el reloj de hardware AudioContext.currentTime.
-   */
-  pumpMusicScheduler() {
-    if (!this.ctx) return 0;
-    if (this.ctx.state !== 'running' || this.muted) {
-      this.nextMusicNoteTime = this.ctx.currentTime + 0.03;
-      return 0;
-    }
-
-    const now = this.ctx.currentTime;
-    if (this.nextMusicNoteTime < now - 0.25) {
-      this.nextMusicNoteTime = now + 0.01;
-    }
-
-    let scheduledSteps = 0;
-    const horizon = now + this.cfg.scheduleAheadTimeSec;
-    while (this.nextMusicNoteTime < horizon) {
-      this._scheduleMusicStep(this.musicStep++, this.nextMusicNoteTime);
-      this.nextMusicNoteTime += this.cfg.musicStepDurationSec;
-      scheduledSteps++;
-    }
-    return scheduledSteps;
-  }
-
-  _scheduleMusicStep(step, when) {
-    const freq = MELODY_PATTERN[step % MELODY_PATTERN.length];
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, when);
-
-    gain.gain.setValueAtTime(0.001, when);
-    gain.gain.linearRampToValueAtTime(0.14, when + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.24);
-
-    osc.connect(gain);
-    gain.connect(this.musicGain);
-    osc.start(when);
-    osc.stop(when + 0.25);
-
-    if (step % 2 === 0) {
-      const bFreq = BASS_PATTERN[(step >> 1) % BASS_PATTERN.length];
-      const bOsc = this.ctx.createOscillator();
-      const bGain = this.ctx.createGain();
-      bOsc.type = 'sine';
-      bOsc.frequency.setValueAtTime(bFreq, when);
-      bGain.gain.setValueAtTime(0.001, when);
-      bGain.gain.linearRampToValueAtTime(0.17, when + 0.02);
-      bGain.gain.exponentialRampToValueAtTime(0.001, when + 0.36);
-      bOsc.connect(bGain);
-      bGain.connect(this.musicGain);
-      bOsc.start(when);
-      bOsc.stop(when + 0.38);
-    } else if (this.noiseBuffer) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'highpass';
-      filter.frequency.value = 5200;
-      const nGain = this.ctx.createGain();
-      nGain.gain.setValueAtTime(0.035, when);
-      nGain.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
-      src.connect(filter);
-      filter.connect(nGain);
-      nGain.connect(this.musicGain);
-      const offset = this._pickRandomNoiseOffset(0.06);
-      src.start(when, offset, 0.06);
+    this._musicToken = (this._musicToken || 0) + 1;
+    if (this._musicSrc) {
+      try {
+        this._musicSrc.stop();
+      } catch {}
+      this._musicSrc.disconnect();
+      this._musicSrc = null;
     }
   }
 

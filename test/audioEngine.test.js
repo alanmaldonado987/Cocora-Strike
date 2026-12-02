@@ -110,25 +110,45 @@ test('AUDIO_CONFIG establece el límite de 24 voces y ventana lookahead', () => 
   assert.ok(AUDIO_CONFIG.lookaheadIntervalMs > 0);
 });
 
-test('planificador lookahead programa pasos musicales precisos sobre AudioContext.currentTime sin derivar', () => {
+test('música del lobby: el tema suena en bucle, se detiene al entrar a la partida y no arranca tarde', async () => {
   const mockCtx = createMockAudioContext();
   const engine = new SoundEngine(AUDIO_CONFIG);
   engine.init(mockCtx);
-  engine.stopAmbientMusic(); // Controlamos el avance manualmente en el test
+  const started = [];
+  mockCtx.createBufferSource = () => {
+    const src = { loop: false, buffer: null, connect() {}, disconnect() {}, start() { started.push(src); }, stop() { src.stopped = true; } };
+    return src;
+  };
+  const fakeBuffer = { duration: 123 };
+  const hadLocation = 'location' in globalThis;
+  globalThis.location ??= { href: 'http://localhost/' };
+  engine._musicBufferPromise = Promise.resolve(fakeBuffer);
 
-  engine.nextMusicNoteTime = 0;
-  mockCtx.currentTime = 0;
-  const s1 = engine.pumpMusicScheduler();
-  assert.equal(s1, 1); // [0.00] cae dentro de [0, 0.12)
-  assert.ok(Math.abs(engine.nextMusicNoteTime - AUDIO_CONFIG.musicStepDurationSec) < 1e-9);
+  engine.musicWanted = true;
+  engine.startAmbientMusic();
+  await engine._musicBufferPromise;
+  await null;
+  assert.equal(started.length, 1);
+  assert.equal(started[0].loop, true, 'el tema se repite sin cortes');
+  assert.equal(started[0].buffer, fakeBuffer);
 
-  // Avanzar reloj de hardware a 0.20 s -> horizonte 0.32 s: programa el paso en 0.26 s y deja next en 0.52 s
-  mockCtx.currentTime = 0.20;
-  const s2 = engine.pumpMusicScheduler();
-  assert.equal(s2, 1);
-  assert.ok(Math.abs(engine.nextMusicNoteTime - 0.52) < 1e-9);
+  engine.startAmbientMusic(); // pedirla otra vez no la duplica
+  await null;
+  assert.equal(started.length, 1);
 
+  engine.stopAmbientMusic();
+  assert.equal(started[0].stopped, true);
+
+  // Si la partida empieza mientras el tema aún carga, no debe sonar después
+  engine.musicWanted = true;
+  engine.startAmbientMusic();
+  engine.musicWanted = false;
+  engine.stopAmbientMusic();
+  await engine._musicBufferPromise;
+  await null;
+  assert.equal(started.length, 1);
   engine.dispose();
+  if (!hadLocation) delete globalThis.location;
 });
 
 test('gestor de polifonía aplica límite estricto de 24 voces robando la voz más lejana/antigua', () => {

@@ -516,7 +516,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
   healProp.visible = false;
   (leftHand || root).add(healProp);
 
-  const parachute = deps.createParachute();
+  const parachute = deps.createParachute(colorIdx);
   root.add(parachute);
   let overheadPlate = null;
   if (!isLocal) {
@@ -980,6 +980,8 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(body);
+      deps.disposeParachute?.(parachute);
+      parachute.removeFromParent();
       root.traverse((child) => {
         if (child.isSprite && child.material?.map) {
           child.material.map.dispose();

@@ -28,7 +28,13 @@ import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { inputMethods } from '../core/input.js';
 import { mixMethods } from '../core/mixin.js';
 import { predictionMethods } from '../net/prediction.js';
-import { AVATAR_COLORS, createParachuteCanopy, createVoxelAvatar } from './avatar.js';
+import { AVATAR_COLORS, createVoxelAvatar } from './avatar.js';
+import {
+  createParachuteRig,
+  disposeParachuteRig,
+  PARACHUTE_HARNESS_MOUNT_Y,
+  PARACHUTE_HARNESS_MOUNT_Z
+} from './parachuteModel.js';
 import { _planeAnchor, cameraMethods } from './camera.js';
 import { FirstPersonWeaponRig, viewmodelMethods } from './viewmodel.js';
 import { weaponMethods } from './weapons.js';
@@ -57,7 +63,7 @@ export class LocalPlayerController {
     this.cabinDisembarkTimer = 0;
     this.cabinDisembarkDuration = CABIN_DISEMBARK_MS / 1000;
 
-    this.fpCanopy = createParachuteCanopy();
+    this.fpCanopy = createParachuteRig(0);
     this.scene.add(this.fpCanopy);
     this.fpRig = new FirstPersonWeaponRig();
     // Apariencia de armas elegida en la armería del lobby (main.js la carga del navegador y la sincroniza)
@@ -200,6 +206,12 @@ export class LocalPlayerController {
       this.avatar.root.removeFromParent();
       this.avatar.dispose?.();
     }
+    if (this.fpCanopy) {
+      this.fpCanopy.removeFromParent();
+      disposeParachuteRig(this.fpCanopy);
+    }
+    this.fpCanopy = createParachuteRig(colorIdx);
+    this.scene.add(this.fpCanopy);
     this.avatar = createVoxelAvatar(name, colorIdx, true, this.weaponSkins, character);
     this.scene.add(this.avatar.root);
 
@@ -582,7 +594,9 @@ export class LocalPlayerController {
 
     this.fpCanopy.visible = this.alive && this.cameraMode === 'first' && this.state === PLAYER_STATE.PARACHUTING;
     if (this.fpCanopy.visible) {
-      this.fpCanopy.position.set(renderX, renderY + 2.85, renderZ);
+      const fwdX = -Math.sin(this.yaw) * PARACHUTE_HARNESS_MOUNT_Z;
+      const fwdZ = -Math.cos(this.yaw) * PARACHUTE_HARNESS_MOUNT_Z;
+      this.fpCanopy.position.set(renderX + fwdX, renderY + PARACHUTE_HARNESS_MOUNT_Y, renderZ + fwdZ);
       this.fpCanopy.rotation.y = this.yaw;
       const targetCanopyRoll = -(this._airControl.moveSide || 0) * 0.14;
       this.fpCanopy.rotation.z += (targetCanopyRoll - this.fpCanopy.rotation.z) * (1 - Math.exp(-10 * dt));

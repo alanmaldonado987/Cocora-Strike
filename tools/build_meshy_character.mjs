@@ -22,6 +22,23 @@ import { addFingerBones } from './lib/handRig.mjs';
 const TEXTURE_SIZE = 1024;
 
 /**
+ * Exportación de Meshy con nombres de Mixamo («mixamorig:Spine»…): mismos 24 huesos y jerarquía que los cuerpos del
+ * juego, con otros nombres. La columna va al revés: Mixamo cuenta desde la cadera (Spine, Spine1, Spine2) y el juego
+ * desde el cuello (Spine02 junto a la cadera, luego Spine01 y Spine).
+ */
+const MIXAMO_NAMES = Object.freeze({ Spine: 'Spine02', Spine1: 'Spine01', Spine2: 'Spine', Neck: 'neck', HeadTop_End: 'head_end' });
+export function normalizeMixamoNames(root) {
+  let renamed = 0;
+  for (const node of root.listNodes()) {
+    const m = /^mixamorig\d*:(.+)$/.exec(node.getName());
+    if (!m) continue;
+    node.setName(MIXAMO_NAMES[m[1]] ?? m[1]);
+    renamed++;
+  }
+  return renamed;
+}
+
+/**
  * Imagen -> JPEG cuadrado de TEXTURE_SIZE. En un proceso aparte: @gltf-transform/functions carga otra versión de
  * sharp (vía ndarray-pixels) y las dos libvips no conviven en el mismo proceso.
  * @param {Uint8Array} image
@@ -45,6 +62,7 @@ const io = new NodeIO()
 export async function buildMeshyCharacter(src, out) {
   const doc = await io.read(src);
   const root = doc.getRoot();
+  normalizeMixamoNames(root);
   if (root.listSkins().length !== 1) throw new Error(`${src}: se esperaba un solo esqueleto`);
   const joints = root.listSkins()[0].listJoints().map((j) => j.getName());
   for (const name of ['Hips', 'Head', 'LeftHand', 'RightHand', 'LeftFoot', 'RightFoot']) {

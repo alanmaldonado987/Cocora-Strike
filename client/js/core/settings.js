@@ -1,0 +1,148 @@
+// client/js/core/settings.js
+// Ajustes del jugador (se guardan en el navegador): ratón, campo de visión, volúmenes, calidad gráfica, contador de
+// FPS y teclas. Las teclas se reasignan traduciendo la tecla física a la tecla "de fábrica" de esa acción, así el
+// resto del juego sigue preguntando por 'KeyW', 'Space'... sin enterarse del cambio.
+
+const STORAGE_KEY = 'cocora.settings.v1';
+
+/** Acciones reasignables: id, tecla de fábrica y nombre. Los números de las armas quedan fijos. */
+export const KEY_ACTIONS = Object.freeze([
+  { id: 'forward', code: 'KeyW', label: 'Avanzar' },
+  { id: 'back', code: 'KeyS', label: 'Retroceder' },
+  { id: 'left', code: 'KeyA', label: 'Izquierda' },
+  { id: 'right', code: 'KeyD', label: 'Derecha' },
+  { id: 'jump', code: 'Space', label: 'Saltar / paracaídas' },
+  { id: 'sprint', code: 'ShiftLeft', label: 'Correr' },
+  { id: 'crouch', code: 'KeyC', label: 'Agacharse' },
+  { id: 'slide', code: 'ControlLeft', label: 'Deslizarse' },
+  { id: 'interact', code: 'KeyE', label: 'Recoger / puertas' },
+  { id: 'reload', code: 'KeyR', label: 'Recargar' },
+  { id: 'medkit', code: 'KeyH', label: 'Botiquín' },
+  { id: 'bandage', code: 'KeyQ', label: 'Venda' },
+  { id: 'grenade', code: 'KeyG', label: 'Granada' },
+  { id: 'parachute', code: 'KeyF', label: 'Paracaídas' },
+  { id: 'camera', code: 'KeyV', label: 'Cámara 1ra / 3ra' },
+  { id: 'mute', code: 'KeyM', label: 'Silenciar' }
+]);
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  sensitivity: 1, // multiplicador de la velocidad del ratón
+  invertY: false,
+  fov: 0, // grados sobre el campo de visión de fábrica (-15 .. +20)
+  volMaster: 1,
+  volMusic: 1,
+  volSfx: 1,
+  volAmbience: 1,
+  showFps: true,
+  keys: {} // id de acción -> tecla física (solo las cambiadas)
+});
+
+const clamp = (v, a, b, d) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+
+function sanitize(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const keys = {};
+  if (s.keys && typeof s.keys === 'object') {
+    for (const a of KEY_ACTIONS) if (typeof s.keys[a.id] === 'string' && s.keys[a.id].length < 32) keys[a.id] = s.keys[a.id];
+  }
+  return {
+    sensitivity: clamp(+s.sensitivity, 0.2, 3, 1),
+    invertY: s.invertY === true,
+    fov: clamp(+s.fov, -15, 20, 0),
+    volMaster: clamp(+s.volMaster, 0, 1, 1),
+    volMusic: clamp(+s.volMusic, 0, 1, 1),
+    volSfx: clamp(+s.volSfx, 0, 1, 1),
+    volAmbience: clamp(+s.volAmbience, 0, 1, 1),
+    showFps: s.showFps !== false,
+    keys
+  };
+}
+
+let current = (() => {
+  try {
+    return sanitize(JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'));
+  } catch {
+    return sanitize(null);
+  }
+})();
+const listeners = new Set();
+let remap = buildRemap(current.keys);
+
+/**
+ * Tabla tecla física -> tecla de fábrica. Una tecla de fábrica cuya acción se movió a otra queda sin función
+ * (a menos que otra acción la use), para que no haga dos cosas.
+ */
+function buildRemap(keys) {
+  const map = new Map();
+  for (const a of KEY_ACTIONS) {
+    const phys = keys[a.id];
+    if (phys && phys !== a.code) {
+      map.set(phys, a.code);
+      if (!map.has(a.code)) map.set(a.code, null);
+    }
+  }
+  return map;
+}
+
+export function getSettings() {
+  return current;
+}
+
+/** Cambia ajustes, los guarda y avisa a quien los aplica (audio, cámara, HUD). */
+export function updateSettings(patch) {
+  current = sanitize({ ...current, ...patch, keys: patch.keys ? { ...patch.keys } : current.keys });
+  remap = buildRemap(current.keys);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    /* sin almacenamiento: solo esta sesión */
+  }
+  for (const fn of listeners) fn(current);
+}
+
+export function resetSettings() {
+  updateSettings({ ...DEFAULT_SETTINGS, keys: {} });
+}
+
+export function onSettingsChange(fn) {
+  listeners.add(fn);
+  fn(current);
+  return () => listeners.delete(fn);
+}
+
+/**
+ * Tecla física -> tecla que entiende el juego (la de fábrica de la acción asignada). null = sin función.
+ * @param {string} code KeyboardEvent.code
+ */
+export function mapKey(code) {
+  return remap.has(code) ? remap.get(code) : code;
+}
+
+/** Tecla física asignada a una acción (la de fábrica si no se cambió). */
+export function keyForAction(id) {
+  const a = KEY_ACTIONS.find((x) => x.id === id);
+  return current.keys[id] || a?.code;
+}
+
+/** Nombre corto y legible de una tecla ("KeyW" -> "W", "ShiftLeft" -> "Shift izq."). */
+export function keyLabel(code) {
+  if (!code) return '—';
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  const names = {
+    Space: 'Espacio',
+    ShiftLeft: 'Shift izq.',
+    ShiftRight: 'Shift der.',
+    ControlLeft: 'Ctrl izq.',
+    ControlRight: 'Ctrl der.',
+    AltLeft: 'Alt',
+    Tab: 'Tab',
+    CapsLock: 'Bloq Mayús',
+    Backquote: '`',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→'
+  };
+  return names[code] || code;
+}

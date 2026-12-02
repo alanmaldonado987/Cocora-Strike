@@ -126,7 +126,9 @@ export const sanitizers = {
   // Apariencia de armas: solo ranuras y variantes del catálogo (shared/weaponVariants.js)
   [C2S.SET_WEAPON_SKINS]: (p) => (isObject(p) ? { skins: sanitizeWeaponSkins(p.skins) } : null),
   // Personaje y arma inicial elegidos en la sala (solo valores del catálogo, shared/loadout.js)
-  [C2S.SET_LOADOUT]: (p) => (isObject(p) ? { loadout: sanitizeLoadout(p) } : null),
+  // level: nivel del perfil local (solo cosmético, se ve en la sala)
+  [C2S.SET_LOADOUT]: (p) =>
+    isObject(p) ? { loadout: sanitizeLoadout(p), level: finite(p.level) ? clamp(Math.round(p.level), 1, 999) : 1 } : null,
   // Tipo de explosivo lanzable a poner en mano (solo los que existen en el catálogo)
   [C2S.PLAYER_SELECT_THROWABLE]: (p) =>
     isObject(p) && typeof p.type === 'string' && Object.hasOwn(EXPLOSIVES, p.type) ? { type: p.type } : null,
@@ -194,7 +196,8 @@ export const RATE_LIMITS = {
   [C2S.ADD_BOT]: 6,
   [C2S.CLEAR_BOTS]: 4,
   [C2S.START_GAME]: 2,
-  [C2S.RESET_LOBBY]: 2
+  [C2S.RESET_LOBBY]: 2,
+  [C2S.PLAYER_FORFEIT]: 2
 };
 
 export class RateLimiter {

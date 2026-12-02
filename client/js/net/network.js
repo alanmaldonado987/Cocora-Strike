@@ -617,6 +617,11 @@ export class NetworkManager {
     if (windowId) this.socket.emit(C2S.PLAYER_BREAK_WINDOW, { windowId });
   }
 
+  /** Abandonar la partida en curso (queda eliminado). */
+  forfeit() {
+    this.socket.emit(C2S.PLAYER_FORFEIT);
+  }
+
   resetLobby() {
     this.socket.emit(C2S.RESET_LOBBY);
   }

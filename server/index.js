@@ -139,7 +139,7 @@ io.on('connection', (socket) => {
   on(C2S.CLEAR_BOTS, hostOnly(() => room.clearBots()));
   on(C2S.START_GAME, hostOnly((opts) => room.startGame(opts)));
   on(C2S.SET_WEAPON_SKINS, ({ skins }) => room.setWeaponSkins(socket.id, skins));
-  on(C2S.SET_LOADOUT, ({ loadout }) => room.setLoadout(socket.id, loadout));
+  on(C2S.SET_LOADOUT, ({ loadout, level }) => room.setLoadout(socket.id, loadout, level));
   on(C2S.PLAYER_SELECT_THROWABLE, ({ type }) => room.handleSelectThrowable(socket.id, type));
   on(C2S.PLAYER_JUMP, () => room.handlePlayerJump(socket.id));
   on(C2S.PLAYER_INPUT, (data) => room.handlePlayerInput(socket.id, data));
@@ -153,6 +153,7 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_INTERACT_DOOR, ({ doorId }) => room.handleInteractDoor(socket.id, doorId));
   on(C2S.PLAYER_BREAK_WINDOW, ({ windowId }) => room.handleBreakWindow(socket.id, windowId));
   on(C2S.RESET_LOBBY, hostOnly(() => room.resetToLobby(false)));
+  on(C2S.PLAYER_FORFEIT, () => room.handleForfeit(socket.id));
 
   socket.on('disconnect', () => {
     room.removePlayer(socket.id);

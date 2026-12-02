@@ -1,5 +1,5 @@
 // shared/loadout.js
-// Equipo elegido en la sala: personaje (uniforme del Ejército) y arma con la que se aparece en el mapa.
+// Equipo elegido en la sala: personaje (uniforme del Ejército). Todos aparecen con el machete.
 // Lo usan el cliente (selector de la sala, avatar) y el servidor (validación y reparto al iniciar la partida).
 // @ts-check
 
@@ -18,21 +18,17 @@ export const CHARACTER_OPTIONS = Object.freeze([
 ]);
 
 /**
- * Armas con las que se puede empezar. Solo armas ligeras: los rifles, el francotirador, las pesadas y los
- * explosivos siguen saliendo del botín (si no, el battle royale perdería su búsqueda inicial).
+ * Arma con la que se aparece: SIEMPRE el machete. En un battle royale todas las armas salen del botín del mapa
+ * (antes se podía elegir una ligera en la sala; se quitó para que nadie empiece con ventaja).
+ * Queda como lista de una sola opción para el retrato de la tarjeta de equipamiento.
  */
 export const STARTING_WEAPON_OPTIONS = Object.freeze([
-  Object.freeze({ id: 'fists', label: 'Machete', hint: 'Sin arma de fuego' }),
-  Object.freeze({ id: 'pistol', label: 'Pistola', hint: 'Ligera' }),
-  Object.freeze({ id: 'revolver', label: 'Revólver', hint: 'Seis tiros' }),
-  Object.freeze({ id: 'smg', label: 'Subfusil', hint: 'Ráfaga corta' }),
-  Object.freeze({ id: 'shotgun', label: 'Escopeta', hint: 'Corta distancia' })
+  Object.freeze({ id: 'fists', label: 'Machete', hint: 'Todas las armas se consiguen en el mapa' })
 ]);
 
 export const DEFAULT_LOADOUT = Object.freeze({ character: 'auto', weapon: 'fists' });
 
 const CHARACTER_IDS = new Set(CHARACTER_OPTIONS.map((o) => o.id));
-const WEAPON_IDS = new Set(STARTING_WEAPON_OPTIONS.map((o) => o.id));
 
 /**
  * Deja solo valores del catálogo (lo que no lo sea vuelve al valor por defecto).
@@ -41,8 +37,8 @@ const WEAPON_IDS = new Set(STARTING_WEAPON_OPTIONS.map((o) => o.id));
  */
 export function sanitizeLoadout(raw) {
   const character = raw && typeof raw.character === 'string' && CHARACTER_IDS.has(raw.character) ? raw.character : DEFAULT_LOADOUT.character;
-  const weapon = raw && typeof raw.weapon === 'string' && WEAPON_IDS.has(raw.weapon) ? raw.weapon : DEFAULT_LOADOUT.weapon;
-  return { character, weapon };
+  // El arma ya no se elige: lo que venga (p. ej. un perfil guardado de antes) vuelve al machete
+  return { character, weapon: DEFAULT_LOADOUT.weapon };
 }
 
 /** Personaje al azar para los bots (sin 'auto'). */

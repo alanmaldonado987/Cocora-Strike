@@ -73,6 +73,14 @@ export const spectatorMethods = {
     else if (code === 'KeyQ' || code === 'ArrowLeft') this.spectateNext(-1);
   },
 
+  /** Jugador al que se está siguiendo (null en cámara libre o si no hay nadie). El HUD muestra su vida y su arma. */
+  spectatedTarget() {
+    if (this.alive) return null;
+    const s = this.spectatorState();
+    if (s.mode === 'free' || !s.targetId) return null;
+    return this.spectatorTargets().find((t) => t.id === s.targetId) || null;
+  },
+
   /** Texto para el aviso de arriba (HUD). */
   spectatorLabel() {
     const s = this.spectatorState();

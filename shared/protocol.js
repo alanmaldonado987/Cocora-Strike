@@ -12,6 +12,7 @@ export const C2S = Object.freeze({
   CLEAR_BOTS: 'clear_bots',
   START_GAME: 'start_game',
   RESET_LOBBY: 'reset_lobby',
+  PLAYER_FORFEIT: 'player_forfeit',
   PLAYER_INPUT: 'player_input',
   PLAYER_JUMP: 'player_jump',
   PLAYER_SLIDE: 'player_slide',

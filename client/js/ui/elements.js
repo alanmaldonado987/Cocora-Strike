@@ -84,7 +84,8 @@ export function queryUiElements() {
     gameoverTitle: document.getElementById('gameover-title'),
     gameoverWinner: document.getElementById('gameover-winner'),
     gameoverRanking: document.getElementById('gameover-ranking'),
-    btnBackLobby: document.getElementById('btn-back-lobby')
+    btnBackLobby: document.getElementById('btn-back-lobby'),
+    btnPlayAgain: document.getElementById('btn-play-again')
   };
 }
 

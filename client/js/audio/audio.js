@@ -103,6 +103,8 @@ export class SoundEngine {
     this.sfxGain = null;
     this.noiseBuffer = null;
     this.muted = false;
+    // Volúmenes del menú de Ajustes (0..1), multiplican el nivel de fábrica de cada canal
+    this.vol = { master: 1, music: 1, sfx: 1, ambience: 1 };
 
     // Estado del planificador lookahead de música ambiental
     this.musicTimer = null;
@@ -143,20 +145,20 @@ export class SoundEngine {
     this._installAutoResume();
 
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.75;
+    this.masterGain.gain.value = this.muted ? 0 : 0.75 * this.vol.master;
     this.masterGain.connect(this.ctx.destination);
 
     this.sfxGain = this.ctx.createGain();
-    this.sfxGain.gain.value = 0.85;
+    this.sfxGain.gain.value = 0.85 * this.vol.sfx;
     this.sfxGain.connect(this.masterGain);
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME : 0;
+    this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME * this.vol.music : 0;
     this.musicGain.connect(this.masterGain);
 
     // Bus de ambiente (bosque, río, motor del avión): independiente de la música
     this.ambienceGain = this.ctx.createGain();
-    this.ambienceGain.gain.value = 0.9;
+    this.ambienceGain.gain.value = 0.9 * this.vol.ambience;
     this.ambienceGain.connect(this.masterGain);
 
     const sampleRate = this.ctx.sampleRate || 44100;
@@ -227,7 +229,7 @@ export class SoundEngine {
     g.setValueAtTime(g.value, now);
     if (on) {
       this.startAmbientMusic();
-      g.linearRampToValueAtTime(MUSIC_VOLUME, now + 1.2);
+      g.linearRampToValueAtTime(MUSIC_VOLUME * this.vol.music, now + 1.2);
     } else {
       g.linearRampToValueAtTime(0, now + 1.0);
       clearTimeout(this._musicStopTimer);
@@ -254,9 +256,23 @@ export class SoundEngine {
     this.init();
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.75, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.75 * this.vol.master, this.ctx.currentTime, 0.03);
     }
     return this.muted;
+  }
+
+  /** Volúmenes del menú de Ajustes: { master, music, sfx, ambience } entre 0 y 1. */
+  setVolumes({ master = 1, music = 1, sfx = 1, ambience = 1 } = {}) {
+    this.vol = { master, music, sfx, ambience };
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.75 * master, t, 0.03);
+    this.sfxGain.gain.setTargetAtTime(0.85 * sfx, t, 0.03);
+    this.ambienceGain?.gain.setTargetAtTime(0.9 * ambience, t, 0.03);
+    if (this.musicWanted) {
+      this.musicGain.gain.cancelScheduledValues(t);
+      this.musicGain.gain.setTargetAtTime(MUSIC_VOLUME * music, t, 0.05);
+    }
   }
 
   // ==================== PLANIFICADOR LOOKAHEAD DE MÚSICA AMBIENTAL ====================

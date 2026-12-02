@@ -177,7 +177,7 @@
       <button id="lb-card-loadout" class="lb-card lb-card-loadout" type="button">
         <span class="lb-card-kicker">Equipamiento</span>
         <span class="lb-card-title" id="lb-loadout-character">Personaje</span>
-        <span class="lb-card-sub" id="lb-loadout-weapon">Arma inicial</span>
+        <span class="lb-card-sub" id="lb-loadout-weapon">Empiezas con machete</span>
         <img id="lb-loadout-weapon-img" class="lb-card-art" alt="" draggable="false" />
       </button>
       <button id="btn-armory" class="lb-card lb-card-armory" type="button" title="Elegir la apariencia de cada arma">
@@ -249,12 +249,8 @@
             <div class="loadout-title">🪖 Personaje</div>
             <div id="character-cards" class="loadout-cards loadout-cards-characters" aria-label="Personaje"></div>
           </div>
-          <div class="loadout-group">
-            <div class="loadout-title">🔫 Arma inicial</div>
-            <div id="weapon-cards" class="loadout-cards loadout-cards-weapons" aria-label="Arma inicial"></div>
-          </div>
         </div>
-        <p class="lb-drawer-note">Los rifles, el francotirador, las armas pesadas y los explosivos se consiguen en el mapa.</p>
+        <p class="lb-drawer-note">Todos aparecen con el machete: las armas, la munición y los explosivos se consiguen en el mapa.</p>
       </div>
     </div>
 
@@ -514,33 +510,43 @@
   </section>
 
   <!-- ==================== PANTALLA 3: FIN DE PARTIDA ==================== -->
-  <section id="gameover-screen" class="overlay-screen hidden">
-    <div class="gameover-card">
-      <div class="colombia-ribbon">
-        <span class="c-yellow"></span>
-        <span class="c-blue"></span>
-        <span class="c-red"></span>
-      </div>
-      <h1 id="gameover-title">🏆 ¡VICTORIA EN EL COCORA!</h1>
-      <p id="gameover-winner" class="winner-banner">Ganador: ---</p>
+  <section id="gameover-screen" class="overlay-screen go-screen hidden">
+    <div class="go-bg" aria-hidden="true"></div>
+    <div class="go-layout">
+      <div class="go-main">
+        <div class="go-kicker" id="gameover-kicker">Fin de la partida</div>
+        <h1 id="gameover-title">PARTIDA FINALIZADA</h1>
+        <p id="gameover-winner" class="go-winner">Campeón: ---</p>
 
-      <div class="ranking-wrapper">
-        <table class="ranking-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Combatiente</th>
-              <th>Tipo</th>
-              <th>Bajas</th>
-            </tr>
-          </thead>
+        <div class="go-stats">
+          <div class="go-stat go-stat-place"><span class="go-stat-label">Puesto</span><strong id="go-place">#–</strong><span class="go-stat-sub" id="go-place-of">de –</span></div>
+          <div class="go-stat"><span class="go-stat-label">Bajas</span><strong id="go-kills">0</strong></div>
+          <div class="go-stat"><span class="go-stat-label">XP ganada</span><strong id="go-xp">+0</strong><span class="go-stat-sub" id="go-xp-detail"></span></div>
+        </div>
+
+        <div class="go-level">
+          <span class="go-level-tag" id="go-level">NV. 1</span>
+          <span class="go-level-bar"><span class="go-level-fill" id="go-level-fill"></span></span>
+          <span class="go-level-up hidden" id="go-level-up">¡SUBISTE DE NIVEL!</span>
+        </div>
+
+        <div class="go-actions">
+          <button id="btn-play-again" class="go-btn go-btn-play" type="button">
+            <span class="go-btn-label">JUGAR OTRA VEZ</span>
+            <span class="go-btn-sub">Mismo modo, misma sala</span>
+          </button>
+          <button id="btn-back-lobby" class="go-btn go-btn-lobby" type="button">🏠 Volver al lobby</button>
+        </div>
+        <p class="go-note" id="go-note"></p>
+      </div>
+
+      <div class="go-ranking">
+        <h2>Clasificación</h2>
+        <table class="go-table">
+          <thead><tr><th>#</th><th>Combatiente</th><th>Bajas</th></tr></thead>
           <tbody id="gameover-ranking"></tbody>
         </table>
       </div>
-
-      <button id="btn-back-lobby" class="btn btn-primary btn-large">
-        Volver a la Sala de Espera
-      </button>
     </div>
   </section>
 

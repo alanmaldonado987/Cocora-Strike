@@ -328,6 +328,7 @@ export const combatMethods = {
 
     if (victim.hp <= 0) {
       const aliveBefore = this.getAliveCount();
+      const wasInPlane = victim.state === PLAYER_STATE.PLANE;
       victim.alive = false;
       victim.isSliding = false;
       victim.isCrouching = false;
@@ -344,7 +345,8 @@ export const combatMethods = {
         ['sniper', 'rifle', 'assault_rifle', 'shotgun', 'smg', 'revolver', 'pistol'].find(
           (w) => victim.weapons[w]?.unlocked
         ) || 'ammo';
-      this.spawnDroppedLootPair(bestDrop, 'medkit', victim.x, victim.y, victim.z);
+      // Quien abandona desde el avión no deja su botín flotando en el cielo
+      if (!(sourceName === 'quit' && wasInPlane)) this.spawnDroppedLootPair(bestDrop, 'medkit', victim.x, victim.y, victim.z);
 
       let killerLabel = attacker ? attacker.name : 'La Tormenta';
       if (sourceName === 'bear') killerLabel = 'Oso de Anteojos';
@@ -353,6 +355,7 @@ export const combatMethods = {
       else if (sourceName === 'drown') killerLabel = 'El Río Quindío';
       else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
       else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
+      else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';
 
       this.io.emit(S2C.PLAYER_ELIMINATED, {
         victimId: victim.id,

@@ -188,7 +188,8 @@ test('Bloque 2: 6 puertas GLB normalizadas con pivote exacto en bisagra lateral 
   const root = new THREE.Group();
   const dummyMats = { leaf: new THREE.MeshBasicMaterial(), inset: new THREE.MeshBasicMaterial(), handle: new THREE.MeshBasicMaterial() };
   const batcher = new DoorBatcher(root, dummyMats, protos);
-  const pivots = map.doors.map((d) => {
+  // Las puertas Meshy de las casas destructibles no van al DoorBatcher (client/js/world/destructibleHouses.js)
+  const pivots = map.doors.filter((d) => d.style !== 'meshy_salento').map((d) => {
     const pv = new THREE.Group();
     if (d.axis === 'z') pv.position.set(d.x - d.width * 0.5, d.y, d.z);
     else pv.position.set(d.x, d.y, d.z - d.width * 0.5);

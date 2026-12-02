@@ -21,7 +21,7 @@ import {
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = '764aef1ba4fea581e0d3884763d3ac5b7708485ea6790b6f18c2c52dbc46b21d'; // Ventanas/puertas/paracaídas GLB + tipologías Salento
+const DEFAULT_MAP_FINGERPRINT = '5ec13bbbc09538a571b46fdc4bfc9ed788741c7d89a7e9a0255929edc3cc672c'; // + casas de Salento destructibles (Meshy)
 
 function fingerprint(map) {
   const h = createHash('sha256');

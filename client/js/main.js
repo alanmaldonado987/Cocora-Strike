@@ -333,6 +333,7 @@ const net = new NetworkManager(scene, {
     world.syncLoot(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
+    world.syncHouseDamage(data.houseDamage || []);
     world.syncWildlife(data.wildlife || []);
     planeState = data.plane;
     stormState = data.storm;
@@ -426,6 +427,7 @@ const net = new NetworkManager(scene, {
     world.syncLoot(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
+    world.syncHouseDamage(data.houseDamage || []);
     world.syncWildlife(data.wildlife || []);
     planeState = data.plane;
     stormState = data.storm;
@@ -508,6 +510,12 @@ const net = new NetworkManager(scene, {
     } else {
       audio.playDoorToggle(data.isOpen, dist, data);
     }
+  },
+
+  onHouseChunksDestroyed(data) {
+    world.applyHouseChunks(data, true);
+    const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
+    audio.playDoorBreak(dist, data);
   },
 
   onWindowBroken(data) {

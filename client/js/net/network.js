@@ -115,6 +115,10 @@ export class NetworkManager {
       this.callbacks.onWindowBroken?.(data);
     });
 
+    s.on(S2C.HOUSE_CHUNKS_DESTROYED, (data) => {
+      this.callbacks.onHouseChunksDestroyed?.(data);
+    });
+
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
       if (shooterEntry) {

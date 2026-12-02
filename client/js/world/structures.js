@@ -24,6 +24,7 @@ import { createCocoraModel } from './cocoraAssets.js';
 import { buildFittedWindowGroup, getLoadedDoorPrototypes } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
+import { MESHY_OPENING_STYLE } from '/shared/map/destructibleHouses.js';
 import {
   consolidationKey,
   getConsolidatedMaterial,
@@ -824,6 +825,7 @@ export const structureMethods = {
     );
     yield;
     for (const d of map.doors || []) {
+      if (d.style === MESHY_OPENING_STYLE) continue; // casas destructibles: destructibleHouses.js
       const pivot = new THREE.Group();
       const halfW = d.width * 0.5;
       if (d.axis === 'z') {
@@ -849,6 +851,7 @@ export const structureMethods = {
     let winIdx = 0;
     this.windowBatcher = new WindowBatcher(this.structuresGroup);
     for (const w of map.windows || []) {
+      if (w.style === MESHY_OPENING_STYLE) continue;
       const frameHex = shutterPalette[winIdx % shutterPalette.length];
       winIdx++;
       const { group: wg } = buildFittedWindowGroup(w, frameHex, this.sharedMaterials);
@@ -864,6 +867,8 @@ export const structureMethods = {
     this.mergeStaticStructures();
     yield;
     this.addEraStructures(map);
+    yield;
+    this.buildDestructibleHouses(map);
   },
 
   // Edificaciones de época (GLB del repo CocoraStrike) colocadas por shared/map/eraStructures.js. Se añaden
@@ -1080,6 +1085,16 @@ export const structureMethods = {
     d.destroyed = Boolean(payload.destroyed);
     if (d.collider) d.collider.enabled = !d.isOpen && !d.destroyed;
 
+    if (entry.meshy) {
+      if (d.destroyed) {
+        if (justDestroyed) this.knockDownMeshyDoor(entry, spawnDebris);
+        if (justDestroyed && spawnDebris) this.spawnDoorBreakFX(d.x, d.y + 1.1, d.z);
+      } else {
+        entry.pivot.visible = true;
+        entry.targetAngle = d.isOpen ? entry.meshy.swing : 0;
+      }
+      return;
+    }
     if (d.destroyed) {
       this.doorBatcher?.setVisible(entry.batchIndex, false);
       if (justDestroyed && spawnDebris) {
@@ -1097,6 +1112,10 @@ export const structureMethods = {
       const isBrk = set.has(id);
       entry.data.broken = isBrk;
       if (entry.data.collider) entry.data.collider.enabled = !isBrk;
+      if (entry.meshy) {
+        if (isBrk) this.breakMeshyWindow(id, false);
+        continue;
+      }
       this.windowBatcher?.setVisible(id, !isBrk);
     }
   },
@@ -1107,7 +1126,8 @@ export const structureMethods = {
     if (!entry) return;
     entry.data.broken = true;
     if (entry.data.collider) entry.data.collider.enabled = false;
-    this.windowBatcher?.setVisible(payload.windowId, false);
+    if (entry.meshy) this.breakMeshyWindow(payload.windowId, spawnFX);
+    else this.windowBatcher?.setVisible(payload.windowId, false);
     if (spawnFX) {
       this.spawnWindowShatterFX(
         payload.x ?? entry.data.x,

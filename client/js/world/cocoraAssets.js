@@ -43,6 +43,9 @@ export const COCORA_MODELS = Object.freeze({
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
   grenade: { url: 'weapons/grenade.glb', size: 0.12 },
   landmine: { url: 'weapons/landmine.glb', size: 0.3 },
+  // Puerta tallada y ventana con postigos (Meshy) de las casas destructibles de Salento
+  salento_door: { url: 'destructible/salento_door.glb', size: 2.3 },
+  salento_window: { url: 'destructible/salento_window.glb', size: 1.9 },
   // Fauna (lado mayor en metros: largo del oso y del chigüiro, envergadura del cóndor)
   fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
   fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
@@ -137,7 +140,7 @@ function toArchitecturalStructureMaterial(src) {
 /** Carga un GLB y adapta sus materiales (PBR nítido en edificaciones `structures/`, toon estilizado en el resto). */
 export async function loadCocoraGltf(url) {
   const gltf = await loader().loadAsync(BASE + url);
-  const isStructure = url.startsWith('structures/');
+  const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;

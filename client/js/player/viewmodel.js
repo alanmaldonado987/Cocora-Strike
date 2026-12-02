@@ -150,6 +150,69 @@ function buildOptic(sight) {
   return g;
 }
 
+// Estilo de mira de hierro por arma: alza (notch = muesca, ring = aro, dots = 3 puntos, groove = ranura) + punto de mira
+const IRON_STYLE = { assault_rifle: 'ring', rifle: 'notch', smg: 'ring', pistol: 'dots', revolver: 'dots', shotgun: 'groove', lmg_m60: 'notch' };
+const _ironMat = {
+  steel: new THREE.MeshStandardMaterial({ color: '#0b0f14', roughness: 0.5, metalness: 0.7 }),
+  dot: new THREE.MeshBasicMaterial({ color: '#f8fafc' })
+};
+_opticGeo.tubeIron = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true);
+
+/**
+ * Mira de hierro con alza y punto de mira (mallas simples, geometría y materiales compartidos). La línea de mira pasa
+ * por la parte alta de la muesca/centro del aro y la punta del punto de mira, a la altura `h`, y es paralela al cañón.
+ * userData: rearZ (posición del alza), rearBack (cuánto sobresale hacia atrás).
+ */
+function buildIronSights(style, h, rearZ, frontZ, x) {
+  const g = new THREE.Group();
+  g.userData.isOptic = true;
+  const add = (geo, mat, sx, sy, sz, px, py, pz, rx = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.scale.set(sx, sy, sz);
+    m.position.set(x + px, py, pz);
+    m.rotation.x = rx;
+    m.userData.isOptic = true;
+    g.add(m);
+    return m;
+  };
+  const box = _opticGeo.box;
+  const leg = 0.03; // las patas se hunden en el cuerpo del arma
+  if (style === 'ring') {
+    // Aro trasero (apertura) con dos orejas y punto de mira con capucha
+    add(_opticGeo.tubeIron, _ironMat.steel, 0.009, 0.006, 0.009, 0, h, rearZ, Math.PI / 2).material = _opticMat.bodyOpen;
+    add(box, _ironMat.steel, 0.004, 0.028, 0.008, -0.013, h - 0.006, rearZ);
+    add(box, _ironMat.steel, 0.004, 0.028, 0.008, 0.013, h - 0.006, rearZ);
+    add(box, _ironMat.steel, 0.026, leg, 0.012, 0, h - 0.019 - leg / 2, rearZ);
+    add(box, _ironMat.steel, 0.004, leg + 0.004, 0.004, 0, h - leg / 2 + 0.002, frontZ);
+    add(box, _ironMat.steel, 0.002, 0.016, 0.004, -0.007, h - 0.006, frontZ);
+    add(box, _ironMat.steel, 0.002, 0.016, 0.004, 0.007, h - 0.006, frontZ);
+  } else if (style === 'dots') {
+    // Pistola: alza con muesca y dos puntos blancos + punto de mira con punto blanco
+    add(box, _ironMat.steel, 0.011, 0.012 + leg, 0.008, -0.0095, h - 0.006 - leg / 2 + 0.005, rearZ);
+    add(box, _ironMat.steel, 0.011, 0.012 + leg, 0.008, 0.0095, h - 0.006 - leg / 2 + 0.005, rearZ);
+    add(box, _ironMat.dot, 0.003, 0.003, 0.001, -0.0095, h - 0.002, rearZ + 0.0045);
+    add(box, _ironMat.dot, 0.003, 0.003, 0.001, 0.0095, h - 0.002, rearZ + 0.0045);
+    add(box, _ironMat.steel, 0.006, leg + 0.002, 0.008, 0, h - leg / 2 + 0.001, frontZ);
+    add(box, _ironMat.dot, 0.003, 0.003, 0.001, 0, h - 0.003, frontZ - 0.0045);
+  } else if (style === 'groove') {
+    // Escopeta: ranura de alza y cuenta delantera
+    add(box, _ironMat.steel, 0.012, 0.008 + leg, 0.02, -0.0075, h - 0.004 - leg / 2 + 0.004, rearZ);
+    add(box, _ironMat.steel, 0.012, 0.008 + leg, 0.02, 0.0075, h - 0.004 - leg / 2 + 0.004, rearZ);
+    add(_opticGeo.box, _ironMat.dot, 0.006, 0.006, 0.006, 0, h - 0.003, frontZ);
+    add(box, _ironMat.steel, 0.004, leg, 0.004, 0, h - 0.003 - leg / 2, frontZ);
+  } else {
+    // Estilo AK: alza de muesca y punto de mira con poste
+    add(box, _ironMat.steel, 0.012, 0.008 + leg, 0.01, -0.0085, h - 0.004 - leg / 2 + 0.004, rearZ);
+    add(box, _ironMat.steel, 0.012, 0.008 + leg, 0.01, 0.0085, h - 0.004 - leg / 2 + 0.004, rearZ);
+    add(box, _ironMat.steel, 0.004, leg + 0.002, 0.005, 0, h - leg / 2 + 0.001, frontZ);
+    add(box, _ironMat.steel, 0.002, 0.012, 0.004, -0.006, h - 0.006, frontZ);
+    add(box, _ironMat.steel, 0.002, 0.012, 0.004, 0.006, h - 0.006, frontZ);
+  }
+  g.userData.rearZ = rearZ;
+  g.userData.rearBack = 0.008;
+  return g;
+}
+
 // ==================== RIG VIEWMODEL EN 1RA PERSONA CON SOPORTE PARA LAS 5 ARMAS ====================
 export class FirstPersonWeaponRig {
   constructor() {
@@ -351,6 +414,19 @@ export class FirstPersonWeaponRig {
     if (!ud || ud.anchorsDone || !ud.weaponMesh || weaponId === 'fists' || weaponId === 'throwable') return ud?.anchors || null;
     ud.anchorsDone = true;
     ud.anchors = measureWeapon(ud.weaponMesh, weaponId);
+    const a = ud.anchors;
+    const style = IRON_STYLE[weaponId];
+    if (a && style) {
+      // Alza y punto de mira propios, alineados con el cañón: la línea de mira va por sus puntas, a una altura h
+      const tipZ = ud.weaponMesh.userData.muzzleTip ? ud.weaponMesh.userData.muzzleTip.position.z : a.frontZ;
+      const h = Math.max(a.sightTop, a.frontTop) + 0.012;
+      const handgun = weaponId === 'pistol' || weaponId === 'revolver';
+      const frontZ = tipZ - (handgun ? 0.012 : 0.035);
+      const rearZ = Math.min(a.rearSightZ + 0.012, frontZ - 0.12);
+      ud.ironH = h;
+      ud.ironObj = buildIronSights(style, h, rearZ, frontZ, a.sightX);
+      ud.weaponMesh.add(ud.ironObj);
+    }
     this.applyAds(weaponId);
     return ud.anchors;
   }
@@ -368,6 +444,13 @@ export class FirstPersonWeaponRig {
     const relief = EYE_RELIEF[weaponId] ?? 0.14;
     let eyeY = a.lineY;
     let eyeZ = a.rearSightZ - relief;
+    if (ud.ironObj) {
+      ud.ironObj.visible = !mount;
+      if (!mount) {
+        eyeY = ud.ironH;
+        eyeZ = ud.ironObj.userData.rearZ - ud.ironObj.userData.rearBack - relief;
+      }
+    }
     if (mount) {
       const ob = mount.obj;
       eyeY = a.sightTop + ob.userData.below;
@@ -377,7 +460,7 @@ export class FirstPersonWeaponRig {
     let guard = 0;
     while (guard++ < 12) {
       let worst = -Infinity;
-      const limit = (mount ? a.mountZ - mount.obj.userData.rear : a.rearSightZ) - 0.005;
+      const limit = (mount ? a.mountZ - mount.obj.userData.rear : ud.ironObj ? ud.ironObj.userData.rearZ - 0.01 : a.rearSightZ) - 0.005;
       for (let z = eyeZ; z < limit; z += 0.01) {
         const t = a.topAt(z);
         if (Number.isFinite(t) && t > worst) worst = t;

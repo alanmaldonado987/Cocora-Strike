@@ -81,7 +81,7 @@ for (const w of weapons) {
       }, mode);
       if (mode === 'walk' || mode === 'sprint') await page.keyboard.down('KeyW');
       if (mode === 'sprint') await page.keyboard.down('ShiftLeft');
-      await wait(1400);
+      await page.evaluate(() => { const r = window.__cocoro.localPlayer.fpRig; r._adsS.value = window.__cocoro.localPlayer.aimingZoom ? 1 : 0; r._equipS.value = 1; window.__cocoro.localPlayer.fovSpring.vel = 0; }); await wait(6000);
       const info = await page.evaluate(() => { const lp = window.__cocoro.localPlayer; return `${lp.equipped} sight=${lp.getActiveSightId()} fov=${lp.camera.fov.toFixed(1)}`; });
       console.log(`${((Date.now() - t0) / 1000).toFixed(0)}s ${w} ${s} ${mode}: ${info}`);
       await shot(`${w}_${s}_${mode}`);

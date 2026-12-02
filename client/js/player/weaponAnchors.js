@@ -149,5 +149,5 @@ export function measureWeapon(root, slot) {
   const support = handgun
     ? { x: 0.03, y: gripY, z: gripZ, style: 'side' }
     : { x: 0, y: sb - 0.018, z: szz, style: 'under' };
-  return { box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
+  return { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
 }

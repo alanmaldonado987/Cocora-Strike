@@ -38,8 +38,12 @@ import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
 import { createLoadoutPicker, loadSavedLoadout } from './ui/loadoutPicker.js';
 import { createMainMenu } from './ui/mainMenu.js';
+import { createGameMenu } from './ui/gameMenu.js';
+import { createScoreboard } from './ui/scoreboard.js';
+import { createSettingsMenu } from './ui/settingsMenu.js';
+import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
-import { recordMatch, loadNickname, saveNickname } from './ui/playerStats.js';
+import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
@@ -53,6 +57,8 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
+import { createDecals } from './world/decals.js';
+import { createGunFx } from './world/gunFx.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
 
 const container = document.getElementById('game-container');
@@ -84,6 +90,17 @@ const upscaler = renderer.isWebGLRenderer
   : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
+// La música del lobby se intenta encender ya al cargar (y el tema se descarga mientras tanto). Si el navegador lo
+// permite (p. ej. Chrome en una dirección donde ya se jugó a menudo, o con la reproducción automática permitida)
+// suena enseguida; si no, el audio queda en pausa y arranca con el primer clic, toque o tecla en CUALQUIER parte.
+audio.init();
+{
+  const unlockAudio = () => {
+    audio.init();
+    for (const type of ['pointerdown', 'keydown', 'touchstart']) window.removeEventListener(type, unlockAudio, true);
+  };
+  for (const type of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(type, unlockAudio, true);
+}
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
 // Rapier (colisión exacta): mismas mallas que el servidor. ?fisica=legacy usa los raycasts anteriores.
@@ -195,8 +212,16 @@ minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({ ui, getSelfId: () => net.selfId });
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
+// Huecos de bala y quemados de explosiones que quedan en paredes y suelo
+const decals = createDecals(scene, () => currentMap, () => localPlayer);
+// Vainas que caen y humo del cañón al disparar
+const gunFx = createGunFx(scene, () => currentMap, () => localPlayer);
+world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
+const _remoteMuzzle = new THREE.Vector3();
+const _remoteFwd = new THREE.Vector3();
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   addLightAnchor: world.addLightAnchor.bind(world),
+  onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   }
@@ -213,6 +238,12 @@ const audioLookDir = new THREE.Vector3();
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
+    // El servidor se reinició con otro código: recargar para no jugar con la simulación vieja (los choques y el
+    // movimiento se calculan también aquí; con versiones distintas había tirones y objetos que se atravesaban)
+    if (info.buildId) {
+      if (!pageBuildId) pageBuildId = info.buildId;
+      else if (info.buildId !== pageBuildId) reloadForNewBuild();
+    }
   },
 
   onLobbyJoined() {
@@ -221,11 +252,24 @@ const net = new NetworkManager(scene, {
     lobby.refreshHostControls();
     // El servidor necesita la apariencia de armas para repartirla a los demás jugadores
     if (localPlayer.weaponSkins) net.sendWeaponSkins(localPlayer.weaponSkins);
-    net.sendLoadout(loadout);
+    sendLoadout();
   },
 
   onLobbyState(data) {
     lobby.renderLobbyState(data);
+    // Los demás jugadores reales (no bots) se ven en la sala junto al propio
+    lobbyShowcase.setMates(
+      (data.players || []).filter((p) => !p.isBot && p.id !== net.selfId).map((p) => ({
+        id: p.id,
+        name: p.name,
+        level: p.level,
+        character: p.character,
+        weaponSkins: p.weaponSkins,
+        colorIdx: p.colorIdx
+      }))
+    );
+    const me = (data.players || []).find((p) => p.id === net.selfId);
+    if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
       nextMapPending = true;
@@ -272,6 +316,7 @@ const net = new NetworkManager(scene, {
     localPlayer.vy = 0;
     localPlayer.resetPredictionBuffers?.();
     localPlayer.planeViewMode = 'cabin_third';
+    localPlayer.resetSpectator?.();
     localPlayer.cameraMode = 'third';
     localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
@@ -290,7 +335,7 @@ const net = new NetworkManager(scene, {
     localPlayer.kills = 0;
     localPlayer.weapons = createWeaponInventory();
     localPlayer.reserveAmmo = me ? me.reserveAmmo : 24;
-    // Arma inicial elegida en la sala: el servidor ya la desbloqueó y la puso en la mano
+    // Armas que el servidor ya desbloqueó al aparecer (todos empiezan con el machete; p. ej. práctica)
     if (me?.unlockedWeapons) applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
     if (me?.equipped && me.equipped !== 'fists' && localPlayer.weapons[me.equipped]) {
       localPlayer.weapons[me.equipped].mag = me.mag ?? localPlayer.weapons[me.equipped].mag;
@@ -300,6 +345,8 @@ const net = new NetworkManager(scene, {
     localPlayer.throwables = {};
     lastServerSkins = null;
     explosivesFx.reset();
+    decals.clear();
+    gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
     localPlayer.grenadeCookStart = null;
@@ -366,6 +413,8 @@ const net = new NetworkManager(scene, {
       world.syncWildlife(snapshot.wildlife, snapshot.t);
     }
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
+    lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
+    if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
 
     const me = snapshot.players?.[net.selfId];
@@ -451,6 +500,16 @@ const net = new NetworkManager(scene, {
 
   onShotFired(data) {
     world.spawnShotFX(data.origin, data.endPoint, data.hitPlayer, data.extraEnds);
+    // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
+    if (data.weapon !== 'fists' && data.endPoint) {
+      gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer));
+      if (Array.isArray(data.extraEnds)) for (const end of data.extraEnds) gunFx.emitImpact(end, data.origin, false);
+    }
+    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan
+    if (data.weapon !== 'fists' && data.endPoint && !data.hitPlayer) decals.addBulletHole(data.origin, data.endPoint);
+    if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {
+      for (const end of data.extraEnds) decals.addBulletHole(data.origin, end);
+    }
 
     const dist = Math.hypot(
       data.origin.x - localPlayer.x,
@@ -459,6 +518,16 @@ const net = new NetworkManager(scene, {
     );
     const isSelf = data.shooterId === net.selfId;
     audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin);
+    // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
+    if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
+      const shooter = net.remotePlayers.get(data.shooterId);
+      _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+      if (_remoteFwd.lengthSq() > 1e-4) {
+        _remoteMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
+        if (shooter?.avatar?.getMuzzleWorldPosition) shooter.avatar.getMuzzleWorldPosition(_remoteMuzzle, _remoteMuzzle);
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd });
+      }
+    }
 
     if (data.shooterId === net.selfId && localPlayer.weapons[data.weapon]) {
       localPlayer.weapons[data.weapon].mag = data.mag;
@@ -527,6 +596,9 @@ const net = new NetworkManager(scene, {
       localPlayer.cancelClientHeal(false);
       localPlayer.isCrouching = false;
       localPlayer.state = PLAYER_STATE.DEAD;
+      // Al morir se ve desde los ojos de quien te eliminó (si es un jugador o bot vivo)
+      localPlayer.resetSpectator?.();
+      localPlayer.spectate?.(data.killerId);
       ui.sniperScopeOverlay?.classList.add('hidden');
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
     } else if (data.killerId === net.selfId) {
@@ -549,6 +621,22 @@ const net = new NetworkManager(scene, {
 
   onAreaEffect(data) {
     explosivesFx.addArea(data);
+  },
+
+  onPlayerBurning(data) {
+    if (data.playerId === net.selfId) {
+      // Llamas sobre uno mismo (se ven en tercera persona) y aviso en pantalla
+      explosivesFx.setBurning(data.playerId, data.ms, () => (localPlayer.alive ? localPlayer : null));
+      hud.flashDamage('rgba(249, 115, 22, 0.55)');
+      if (!localPlayer.burningToastAt || performance.now() - localPlayer.burningToastAt > 4000) {
+        localPlayer.burningToastAt = performance.now();
+        hud.showToast('🔥 ¡Te estás quemando! Sal del fuego o lánzate al agua');
+      }
+      return;
+    }
+    const entry = net.remotePlayers.get(data.playerId);
+    if (!entry) return;
+    explosivesFx.setBurning(data.playerId, data.ms, () => (entry.alive && entry.avatar.root.visible ? entry.avatar.root.position : null));
   },
 
   onStunned(data) {
@@ -595,17 +683,39 @@ const net = new NetworkManager(scene, {
     ui.stormVignette.style.opacity = '0';
 
     const iWon = data.winnerId === net.selfId;
-    if (iWon) audio.playVictory();
+    if (iWon && !leftMatch) audio.playVictory();
     // Perfil local: partidas, bajas y victorias (nivel del lobby)
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
-    recordMatch({ kills: Number(myRow?.kills) || 0, won: iWon });
+    const kills = Number(myRow?.kills) || 0;
+    const before = levelOf(loadStats());
+    const after = levelOf(recordMatch({ kills, won: iWon }));
     mainMenu.refreshStats();
+    if (net.selfId) sendLoadout(); // el nivel nuevo se ve en la sala de los demás
 
-    lobby.renderGameOver(data, iWon);
+    // Quien ya salió al lobby no ve la pantalla final (sigue en la sala hasta que todos vuelvan)
+    if (!leftMatch) {
+      lobby.renderGameOver(data, iWon, {
+        placement: Number(myRow?.placement) || (data.ranking || []).length,
+        total: (data.ranking || []).length,
+        kills,
+        xp: xpForMatch({ kills, won: iWon }),
+        before,
+        after
+      });
+    }
   },
 
   onReturnedToLobby() {
+    leftMatch = false;
+    // "Jugar otra vez" (anfitrión): en cuanto la sala vuelve, se pulsa JUGAR con el mismo modo
+    if (playAgainPending) {
+      playAgainPending = false;
+      setTimeout(() => mainMenu.play(), 600);
+    }
+    gameMenu.close();
     explosivesFx.reset();
+    decals.clear();
+    gunFx.clear();
     // Fuera de partida vuelven las apariencias elegidas en la armería
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
@@ -628,15 +738,175 @@ const net = new NetworkManager(scene, {
   }
 });
 
+// ==================== VERSIÓN DEL SERVIDOR ====================
+let pageBuildId = null;
+function reloadForNewBuild() {
+  hud.showToast?.('🔄 El servidor se actualizó: recargando el juego…');
+  setTimeout(() => location.reload(), 900);
+}
+
+// ==================== AJUSTES ====================
+// Se aplican al momento: volúmenes al audio, contador de FPS; la sensibilidad, el campo de visión y las teclas se
+// leen directamente donde se usan (input.js, camera.js).
+onSettingsChange((s) => {
+  // Ayudas en pantalla (HUD, panel de controles) con las teclas elegidas
+  renderKeyHints();
+  ui.btnMute.title = `Silenciar / Activar Audio (Tecla ${keyHint('mute')})`;
+  audio.setVolumes?.({
+    master: s.volMaster,
+    music: s.volMusic,
+    sfx: s.volSfx,
+    ambience: s.volAmbience,
+    weapons: s.volWeapons,
+    explosions: s.volExplosions,
+    player: s.volPlayer,
+    world: s.volWorld,
+    ui: s.volUi
+  });
+  ui.fpsCount?.parentElement?.classList.toggle('hidden', !s.showFps);
+});
+const settingsMenu = createSettingsMenu({
+  onClose({ needsReload }) {
+    if (!needsReload) return;
+    if (inGameView()) {
+      hud.showToast?.('🖥 La nueva calidad gráfica se aplicará al volver a cargar el juego.');
+    } else {
+      // En el lobby se recarga ya (sin ?calidad en la dirección, que mandaría sobre lo elegido)
+      const url = new URL(location.href);
+      url.searchParams.delete('calidad');
+      location.replace(url.toString());
+    }
+  }
+});
+localPlayer.keyCaptureActive = () => settingsMenu.isCapturing();
+// Botón ⚙ junto al de audio (lobby y partida)
+const btnSettings = document.createElement('button');
+btnSettings.id = 'btn-settings';
+btnSettings.type = 'button';
+btnSettings.className = 'floating-audio-btn floating-settings-btn';
+btnSettings.title = 'Ajustes: ratón, volumen, gráficos y teclas';
+btnSettings.textContent = '⚙ Ajustes';
+btnSettings.addEventListener('click', () => {
+  document.exitPointerLock?.();
+  settingsMenu.open();
+});
+// Ajustes y Audio van juntos arriba a la derecha; el HUD y la barra del lobby se apartan según su ancho real
+const topActions = document.createElement('div');
+topActions.className = 'top-actions';
+topActions.append(btnSettings, ui.btnMute);
+document.body.appendChild(topActions);
+const syncTopActionsWidth = () =>
+  document.documentElement.style.setProperty('--top-actions-w', `${Math.ceil(topActions.getBoundingClientRect().width)}px`);
+syncTopActionsWidth();
+if (typeof ResizeObserver === 'function') new ResizeObserver(syncTopActionsWidth).observe(topActions);
+
+// ==================== MENÚ DE PARTIDA (Esc) ====================
+let leftMatch = false; // salió al lobby con la partida en curso: entra en la siguiente
+let playAgainPending = false;
+/** Últimos jugadores del servidor (nombre, vivo, bajas) para la tabla de Tab. */
+let lastSnapshotPlayers = {};
+const scoreboard = createScoreboard();
+const gameMenu = createGameMenu({
+  isAlive: () => localPlayer.alive,
+  onResume: () => requestRawPointerLock(renderer.domElement),
+  onSettings: (tab) => settingsMenu.open(tab),
+  onForfeit: () => {
+    net.forfeit(); // el servidor lo da por eliminado ("Abandonó la partida")
+    leaveMatchToLobby();
+  },
+  onLeave: leaveMatchToLobby
+});
+/** En partida, con el HUD a la vista y sin la pantalla final. */
+const inGameView = () =>
+  localPlayer.active &&
+  localPlayer.state !== PLAYER_STATE.LOBBY &&
+  !ui.hudScreen.classList.contains('hidden') &&
+  ui.gameoverScreen.classList.contains('hidden');
+// Tabla de la partida: visible mientras se mantiene pulsado Tab (vivos, bajas de cada jugador)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Tab') return;
+  if (!inGameView() || settingsMenu.isOpen() || gameMenu.isOpen()) return;
+  e.preventDefault(); // que Tab no mueva el foco por la página
+  if (!e.repeat) scoreboard.show(lastSnapshotPlayers, net.selfId);
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Tab') scoreboard.hide();
+});
+// Al perder el foco la ventana (Alt+Tab) no llega el keyup: se cierra igual
+window.addEventListener('blur', () => scoreboard.hide());
+// Esc suelta el ratón (lo hace el navegador): en partida, eso abre el menú
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen()) gameMenu.open();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
+  if (gameMenu.isOpen()) gameMenu.close();
+  else gameMenu.open();
+});
+// Al volver a capturar el ratón (clic en el juego) el menú se cierra
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement) {
+    gameMenu.close();
+    settingsMenu.close();
+  }
+});
+
+/** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
+function leaveMatchToLobby({ ended = false } = {}) {
+  leftMatch = true;
+  scoreboard.hide();
+  gameMenu.close();
+  document.exitPointerLock?.();
+  audio.stopAmbience?.();
+  audio.setMusicEnabled(true);
+  explosivesFx.reset();
+  localPlayer.active = false;
+  ui.hudScreen.classList.add('hidden');
+  ui.sniperScopeOverlay?.classList.add('hidden');
+  ui.stormVignette.style.opacity = '0';
+  ui.lobbyScreen.classList.remove('hidden');
+  // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice]) if (b) b.disabled = true;
+  mainMenu.syncPlayState();
+  if (ui.lobbyCountdown) {
+    ui.lobbyCountdown.textContent = ended
+      ? '⏳ La partida terminó: la sala vuelve cuando el anfitrión decida (o en 30 s).'
+      : '⏳ Partida en curso: entrarás en la siguiente cuando termine.';
+  }
+}
+
 // Fauna y jugadores comparten el reloj del servidor: se dibujan en el mismo instante y el
 // disparo envía ese instante para la compensación de latencia.
 world.wildlifeClock = net.serverClock;
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
+localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
+// Espectador: jugadores vivos que se ven en el mapa (no los que siguen dentro del avión)
+localPlayer.getSpectateTargets = () => {
+  const out = [];
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY || !e.avatar?.root?.visible) continue;
+    out.push({
+      id: e.id,
+      name: e.name,
+      alive: true,
+      position: e.avatar.root.position,
+      yaw: e.yaw,
+      pitch: e.pitch,
+      // Para el HUD del espectador: vida y arma de quien se sigue
+      hp: e.hp,
+      maxHp: e.maxHp,
+      equipped: e.equipped,
+      weaponSkins: e.weaponSkins,
+      reloading: Boolean(e.reloading)
+    });
+  }
+  return out;
+};
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
 localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
@@ -682,12 +952,16 @@ const loadoutPicker = createLoadoutPicker({
   weaponContainer: document.getElementById('weapon-cards'),
   onChange(next) {
     loadout = next;
-    if (net.selfId) net.sendLoadout(next);
+    if (net.selfId) sendLoadout();
     mainMenu.setLoadout(next);
     lobbyShowcase.set({ character: next.character, weapon: next.weapon });
   }
 });
 loadout = loadoutPicker.get();
+/** Equipo elegido + nivel del perfil (el nivel solo se muestra en la sala de los demás). */
+function sendLoadout() {
+  net.sendLoadout({ ...loadout, level: levelOf(loadStats()).level });
+}
 mainMenu.setLoadout(loadout);
 lobbyShowcase.set({ character: loadout.character, weapon: loadout.weapon, skins: localPlayer.weaponSkins });
 lobbyShowcase.start();
@@ -726,6 +1000,13 @@ lobby.bindControls({
   audio,
   net,
   armory,
+  onPlayAgain: () => {
+    playAgainPending = true;
+  },
+  onLeaveToLobby: () => {
+    ui.gameoverScreen.classList.add('hidden');
+    leaveMatchToLobby({ ended: true });
+  },
   onNickname: (nickname) => {
     myNickname = nickname;
     saveNickname(nickname);
@@ -820,6 +1101,7 @@ function renderFrame(dt, elapsed) {
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
+  gunFx.update(dt);
   hud.update(dt);
   updateGameAudio(dt);
 
@@ -919,6 +1201,9 @@ if (window.__cocoro) {
   window.__cocoro.upscaler = upscaler;
   window.__cocoro.net = net;
   window.__cocoro.lobbyShowcase = lobbyShowcase;
+  window.__cocoro.decals = decals;
+  window.__cocoro.gunFx = gunFx;
+  window.__cocoro.explosivesFx = explosivesFx;
 }
 
 frameLoop.start();

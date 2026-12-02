@@ -23,6 +23,8 @@ export function createKillfeed(killfeedEl) {
       div.textContent = killer === 'Una explosión' ? `💥 ${victim} murió en una explosión` : `💥 ${killer} voló a ${victim}`;
     } else if (reason === 'fire') {
       div.textContent = killer === 'El fuego' ? `🔥 ${victim} murió quemado` : `🔥 ${killer} quemó a ${victim}`;
+    } else if (reason === 'quit') {
+      div.textContent = `🏳 ${victim} abandonó la partida`;
     } else {
       div.textContent = `🎯 ${killer} eliminó a ${victim}`;
     }

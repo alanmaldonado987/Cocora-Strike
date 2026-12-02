@@ -19,7 +19,7 @@ export const PREDICTION_CARRY_FIELDS = Object.freeze([
   'slideTimer', 'slideCooldownTimer', 'slideSpeed', 'slideDirX', 'slideDirZ',
   'vaultTimer', 'vaultDuration', 'vaultStartX', 'vaultStartY', 'vaultStartZ', 'vaultEndX', 'vaultEndY',
   'vaultEndZ', 'vaultApexY', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',
-  'currentGroundClearance', 'deployTimer'
+  'currentGroundClearance', 'prevParachuteHeld', 'parachuteToggleCooldown', 'deployTimer'
 ]);
 
 /**
@@ -80,6 +80,8 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.prevJumpHeld = Boolean(probe.prevJumpHeld);
   probe.prevCrouchHeld = Boolean(probe.prevCrouchHeld);
   probe.prevSlideHeld = Boolean(probe.prevSlideHeld);
+  probe.prevParachuteHeld = Boolean(probe.prevParachuteHeld);
+  probe.parachuteToggleCooldown ||= 0;
 
   for (let i = 0; i < unackedSteps.length; i++) {
     stepPlayer(probe, unackedSteps[i], SIM_DT, map, options);

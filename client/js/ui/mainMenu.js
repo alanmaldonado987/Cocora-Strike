@@ -114,7 +114,7 @@ export function createMainMenu({ ui, audio }) {
     const character = CHARACTER_OPTIONS.find((o) => o.id === loadout.character) || CHARACTER_OPTIONS[0];
     const weapon = STARTING_WEAPON_OPTIONS.find((o) => o.id === loadout.weapon) || STARTING_WEAPON_OPTIONS[0];
     $('lb-loadout-character').textContent = character.label;
-    $('lb-loadout-weapon').textContent = `Arma inicial: ${weapon.label}`;
+    $('lb-loadout-weapon').textContent = 'Empiezas con machete';
     const wImg = weaponImages.get(weapon.id);
     const wEl = $('lb-loadout-weapon-img');
     if (wImg) wEl.src = wImg;
@@ -146,6 +146,8 @@ export function createMainMenu({ ui, audio }) {
       renderLoadoutSummary();
     },
     refreshStats: renderStats,
+    /** Pulsa JUGAR con el modo elegido (para "Jugar otra vez"). */
+    play: () => playBtn.click(),
     syncPlayState,
     closeDrawers
   };

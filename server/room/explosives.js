@@ -12,6 +12,7 @@
 // AREA_EFFECT, STUNNED). Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
 import {
+  BLAST_ENV_CONFIG,
   EXPLOSIVES,
   EXPLOSIVE_GRAVITY,
   THROWABLE_WEAPON_ID,
@@ -37,6 +38,16 @@ const _dir = { x: 0, y: 0, z: 0 };
 
 // El tiro parabólico vive en shared/ballistics.js (el cliente dibuja la misma curva); se reexporta por compatibilidad
 export { solveLobVelocity };
+
+/** Distancia de un punto a la hoja de una puerta (rectángulo vertical de ancho width y alto height). */
+function distanceToDoor(door, x, y, z) {
+  const half = (door.width || 1.6) / 2;
+  const along = door.axis === 'z' ? x - door.x : z - door.z; // la hoja se extiende en x (axis z) o en z (axis x)
+  const across = door.axis === 'z' ? z - door.z : x - door.x;
+  const da = Math.max(0, Math.abs(along) - half);
+  const dy = Math.max(0, door.y - y, y - (door.y + (door.height || 2.3)));
+  return Math.hypot(da, across, dy);
+}
 
 export const explosivesMethods = {
   resetExplosives() {
@@ -320,7 +331,11 @@ export const explosivesMethods = {
     if (cfg.kind === 'frag' || cfg.kind === 'mine') this.applyBlast(x, y, z, cfg, owner, now);
     else if (cfg.kind === 'stun') this.applyStun(x, y, z, cfg, now);
     else if (cfg.kind === 'smoke') this.addAreaEffect('smoke', x, y, z, cfg.radius, cfg.durationMs, now, null);
-    else if (cfg.kind === 'fire') this.addAreaEffect('fire', x, y, z, cfg.radius, cfg.durationMs, now, owner, cfg.dps);
+    else if (cfg.kind === 'fire') {
+      const floor = this.map.getFloorBelowY ? this.map.getFloorBelowY(x, y + 0.3, z) : y;
+      const fy = Number.isFinite(floor) && floor <= y + 0.3 && floor > y - 6 ? floor : y;
+      this.addAreaEffect('fire', x, fy, z, cfg.radius, cfg.durationMs, now, owner, cfg.dps);
+    }
   },
 
   /** Onda expansiva: daño decreciente con la distancia y solo si hay línea de visión desde el centro. */
@@ -342,10 +357,13 @@ export const explosivesMethods = {
       if (d > r) continue;
       this.damageWildlife(a, Math.max(1, Math.round(cfg.damage * (1 - 0.8 * (d / r)))), owner, { x: a.x, y: a.y + 0.6, z: a.z });
     }
+    // Puertas: se mide al punto más cercano de la hoja (no a su centro) y la madera cede fácil ante la onda
+    const doorReach = r * BLAST_ENV_CONFIG.doorRadiusMult;
     for (const door of this.map.doors || []) {
       if (door.destroyed) continue;
-      const d = Math.hypot(door.x - x, door.y + 1 - y, door.z - z);
-      if (d <= r) this.damageDoor(door, Math.round(cfg.damage * (1 - 0.6 * (d / r))));
+      const d = distanceToDoor(door, x, y, z);
+      if (d > doorReach) continue;
+      this.damageDoor(door, Math.round(cfg.damage * BLAST_ENV_CONFIG.doorDamageMult * (1 - 0.5 * (d / doorReach))));
     }
     for (const win of this.map.windows || []) {
       if (win.broken) continue;
@@ -397,13 +415,57 @@ export const explosivesMethods = {
       for (const t of this.players.values()) {
         if (!t.alive || t.spectating || t.state !== PLAYER_STATE.GROUND) continue;
         if (Math.hypot(t.x - a.x, t.z - a.z) > a.r || t.y < a.y - 1.2 || t.y > a.y + 2.2) continue;
-        t.fireDamageAccum = (t.fireDamageAccum || 0) + a.dps * dt;
-        const n = Math.floor(t.fireDamageAccum);
-        if (n >= 1) {
-          t.fireDamageAccum -= n;
-          this.damagePlayer(t, n, owner && owner.id !== t.id ? owner : null, 'fire', false, null);
+        t.inFireAt = now;
+        t.burnOwner = a.owner;
+        this.burnPlayer(t, a.dps * dt, owner, now);
+      }
+      // La madera de las puertas también arde
+      for (const door of this.map.doors || []) {
+        if (door.destroyed || distanceToDoor(door, a.x, a.y + 0.5, a.z) > a.r) continue;
+        door.fireAccum = (door.fireAccum || 0) + BLAST_ENV_CONFIG.fireDoorDps * dt;
+        if (door.fireAccum >= 10) {
+          const n = Math.floor(door.fireAccum);
+          door.fireAccum -= n;
+          this.damageDoor(door, n);
         }
       }
+    }
+    // Quien salió del fuego sigue ardiendo un rato (daño menor hasta que se apaga)
+    for (const t of this.players.values()) {
+      if (!t.burningUntil || now >= t.burningUntil) continue;
+      if (!t.alive || t.spectating) {
+        t.burningUntil = 0;
+        continue;
+      }
+      if (t.inFireAt === now) continue; // ya quemó este tick dentro del área
+      if (t.isSwimming) {
+        t.burningUntil = 0; // el agua lo apaga
+        continue;
+      }
+      const owner = t.burnOwner ? this.players.get(t.burnOwner) || null : null;
+      this.burnPlayer(t, BLAST_ENV_CONFIG.burnDps * dt, owner, now, false);
+    }
+  },
+
+  /**
+   * Daño de fuego acumulado (entero por golpe) y aviso a los clientes de que el jugador arde (llamas encima).
+   * @param {boolean} [refresh] si estar en el fuego renueva el tiempo que seguirá ardiendo
+   */
+  burnPlayer(t, amount, owner, now, refresh = true) {
+    if (refresh) {
+      const wasBurning = t.burningUntil > now;
+      t.burningUntil = now + BLAST_ENV_CONFIG.burnMs;
+      // Aviso con poca frecuencia: al empezar a arder y luego como mucho cada segundo
+      if (!wasBurning || now - (t.burnNotifiedAt || 0) > 1000) {
+        t.burnNotifiedAt = now;
+        this.io.emit(S2C.PLAYER_BURNING, { playerId: t.id, ms: BLAST_ENV_CONFIG.burnMs + 300 });
+      }
+    }
+    t.fireDamageAccum = (t.fireDamageAccum || 0) + amount;
+    const n = Math.floor(t.fireDamageAccum);
+    if (n >= 1) {
+      t.fireDamageAccum -= n;
+      this.damagePlayer(t, n, owner && owner.id !== t.id ? owner : null, 'fire', false, null);
     }
   },
 

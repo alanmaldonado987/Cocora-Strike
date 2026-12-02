@@ -176,28 +176,17 @@ export const lobbyMethods = {
     // la siguiente ronda
     p.preferredSkins = skins;
     p.weaponSkins = skins;
-  },
-
-  /** Personaje y arma inicial elegidos en la sala (ya validados con shared/loadout.js). */
-  setLoadout(socketId, loadout) {
-    const p = this.players.get(socketId);
-    if (!p || p.isBot || !loadout) return;
-    p.loadout = { ...loadout };
+    // En la sala los demás ven su personaje con la apariencia elegida
     if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
   },
 
-  /**
-   * Arma con la que aparece en el mapa: desbloqueada, con el cargador lleno, media munición inicial de reserva y en
-   * la mano. El machete ('fists') es lo de siempre.
-   */
-  applyStartingWeapon(p) {
-    const w = p.loadout?.weapon;
-    const spec = WEAPONS[w];
-    if (!spec || w === 'fists' || !p.weapons?.[w]) return;
-    p.weapons[w].unlocked = true;
-    p.weapons[w].mag = spec.magSize;
-    p.reserveAmmo += Math.round((spec.startAmmo || 24) * 0.5);
-    p.equipped = w;
+  /** Personaje y arma inicial elegidos en la sala (ya validados con shared/loadout.js). */
+  setLoadout(socketId, loadout, level) {
+    const p = this.players.get(socketId);
+    if (!p || p.isBot || !loadout) return;
+    p.loadout = { ...loadout };
+    if (Number.isFinite(level)) p.level = level;
+    if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
   },
 
   /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
@@ -214,7 +203,9 @@ export const lobbyMethods = {
       isBot: p.isBot,
       colorIdx: p.colorIdx,
       character: p.loadout?.character || 'auto',
-      spectating: p.spectating
+      spectating: p.spectating,
+      // Para verse en la sala: arma inicial, apariencia de armas y nivel (los bots no se muestran)
+      ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1 })
     }));
     const botCount = list.filter((p) => p.isBot).length;
     this.io.emit(S2C.LOBBY_STATE, {
@@ -346,6 +337,7 @@ export const lobbyMethods = {
       p.throwables = {};
       p.stunnedUntil = 0;
       p.fireDamageAccum = 0;
+      p.burningUntil = 0;
       if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
       p.reserveAmmo = 24;
       p.medkits = 0;
@@ -356,7 +348,6 @@ export const lobbyMethods = {
       p.healingItem = null;
       p.reloadingUntil = 0;
       p.reloadWeapon = null;
-      this.applyStartingWeapon(p);
 
       if (p.isBot && p.ai) {
         p.ai.jumpDelay = 1.6 + rng() * (this.plane.maxDuration * 0.75);

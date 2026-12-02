@@ -14,10 +14,13 @@ import { RateLimiter, sanitizers } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
+import { computeBuildId } from './buildId.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+// Versión del código del cliente: los navegadores recargan solos si cambia (ver ./buildId.js)
+const BUILD_ID = computeBuildId(ROOT_DIR);
 
 function getLocalIPv4Addresses() {
   const nets = os.networkInterfaces();
@@ -95,13 +98,14 @@ app.get('/health', (_req, res) => {
     phase: room.phase,
     players: room.players.size,
     botDifficulty: room.botDifficulty,
-    lanUrls: lanList
+    lanUrls: lanList,
+    buildId: BUILD_ID
   });
 });
 
 io.on('connection', (socket) => {
   const lanList = getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`);
-  socket.emit(S2C.NETWORK_INFO, { port: PORT, lanUrls: lanList });
+  socket.emit(S2C.NETWORK_INFO, { port: PORT, lanUrls: lanList, buildId: BUILD_ID });
   room.broadcastLobbyState();
 
   const limiter = new RateLimiter();
@@ -135,7 +139,7 @@ io.on('connection', (socket) => {
   on(C2S.CLEAR_BOTS, hostOnly(() => room.clearBots()));
   on(C2S.START_GAME, hostOnly((opts) => room.startGame(opts)));
   on(C2S.SET_WEAPON_SKINS, ({ skins }) => room.setWeaponSkins(socket.id, skins));
-  on(C2S.SET_LOADOUT, ({ loadout }) => room.setLoadout(socket.id, loadout));
+  on(C2S.SET_LOADOUT, ({ loadout, level }) => room.setLoadout(socket.id, loadout, level));
   on(C2S.PLAYER_SELECT_THROWABLE, ({ type }) => room.handleSelectThrowable(socket.id, type));
   on(C2S.PLAYER_JUMP, () => room.handlePlayerJump(socket.id));
   on(C2S.PLAYER_INPUT, (data) => room.handlePlayerInput(socket.id, data));
@@ -149,6 +153,7 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_INTERACT_DOOR, ({ doorId }) => room.handleInteractDoor(socket.id, doorId));
   on(C2S.PLAYER_BREAK_WINDOW, ({ windowId }) => room.handleBreakWindow(socket.id, windowId));
   on(C2S.RESET_LOBBY, hostOnly(() => room.resetToLobby(false)));
+  on(C2S.PLAYER_FORFEIT, () => room.handleForfeit(socket.id));
 
   socket.on('disconnect', () => {
     room.removePlayer(socket.id);

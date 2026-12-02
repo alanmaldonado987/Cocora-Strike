@@ -33,6 +33,12 @@ function saveStats(stats) {
   }
 }
 
+/** Experiencia que da una partida (para la pantalla final). */
+export function xpForMatch({ kills = 0, won = false }) {
+  const k = Math.max(0, kills | 0);
+  return { total: XP_GAME + k * XP_KILL + (won ? XP_WIN : 0), game: XP_GAME, kills: k * XP_KILL, win: won ? XP_WIN : 0 };
+}
+
 /** Suma una partida terminada (con las bajas propias y si se ganó). */
 export function recordMatch({ kills = 0, won = false }) {
   const s = loadStats();

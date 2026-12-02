@@ -36,6 +36,14 @@ import { S2C } from '../../shared/protocol.js';
 const _serverStepEvents = createStepEvents();
 
 export const playerActionsMethods = {
+  /** Abandonar la partida (menú Esc): el jugador queda eliminado como si hubiera caído y pasa a espectador. */
+  handleForfeit(socketId) {
+    if (this.phase !== GAME_PHASE.PLAYING) return;
+    const p = this.players.get(socketId);
+    if (!p || !p.alive || p.spectating) return;
+    this.damagePlayer(p, Math.max(1, p.hp), null, 'quit');
+  },
+
   handlePlayerJump(socketId) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
     const p = this.players.get(socketId);
@@ -56,12 +64,15 @@ export const playerActionsMethods = {
       });
     } else if (p.state === PLAYER_STATE.SKYDIVING && clearance >= PARACHUTE_CONFIG.minClearanceToOpen) {
       p.state = PLAYER_STATE.PARACHUTING;
+      // Este aviso llega antes que el paso de movimiento con la misma pulsación: sin la pausa, ese paso lo cerraba
+      p.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       p.fallPeakY = p.y;
       p.vy = -computeTargetDescentSpeed(p.jumpAltitude, 'parachuting', p.pitch);
       this.io.emit(S2C.PLAYER_JUMPED, { playerId: p.id, state: PLAYER_STATE.PARACHUTING });
     } else if (p.state === PLAYER_STATE.GROUND && clearance >= PARACHUTE_CONFIG.minClearanceToOpen) {
       p.jumpAltitude = Math.max(PARACHUTE_CONFIG.minJumpHeightRef, clearance);
       p.state = PLAYER_STATE.PARACHUTING;
+      p.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       p.isSliding = false;
       p.isCrouching = false;
       p.onGround = false;

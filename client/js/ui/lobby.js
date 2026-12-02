@@ -3,6 +3,7 @@
 
 import { AVATAR_COLORS } from '../player/avatar.js';
 import { escapeHtml } from './elements.js';
+import { mapKey } from '../core/settings.js';
 
 /**
  * @param {object} deps
@@ -30,9 +31,16 @@ export function createLobby({ ui, getSelfId }) {
       ui.hostHint.classList.toggle('hidden', host || !hostId);
       ui.hostHint.textContent = `👑 Anfitrión: ${hostName}. Solo el anfitrión puede iniciar y configurar la partida.`;
     }
-    if (ui.btnBackLobby) {
-      ui.btnBackLobby.disabled = !host;
-      ui.btnBackLobby.textContent = host ? ui.btnBackLobby.dataset.hostText || ui.btnBackLobby.textContent : '⏳ El anfitrión volverá al lobby (o en 30 s)';
+    // Pantalla final: el anfitrión decide (otra partida o volver a la sala); los demás pueden ir ya al lobby
+    if (ui.btnPlayAgain) {
+      ui.btnPlayAgain.disabled = !host;
+      ui.btnPlayAgain.title = host ? '' : 'Solo el anfitrión puede iniciar otra partida';
+    }
+    const goNote = document.getElementById('go-note');
+    if (goNote) {
+      goNote.textContent = host
+        ? 'Si no eliges nada, todos vuelven a la sala en 30 s.'
+        : `👑 ${hostName || 'El anfitrión'} decide si se juega otra (todos vuelven a la sala en 30 s).`;
     }
   }
 
@@ -56,7 +64,6 @@ export function createLobby({ ui, getSelfId }) {
     ui.lobbyCount.textContent = String(data.players.length);
     hostId = data.hostId || null;
     hostName = data.players.find((p) => p.id === hostId)?.name || '';
-    if (ui.btnBackLobby && !ui.btnBackLobby.dataset.hostText) ui.btnBackLobby.dataset.hostText = ui.btnBackLobby.textContent;
     applyHostControls();
 
     if (ui.botDifficultySelect && data.botDifficulty) {
@@ -98,20 +105,55 @@ export function createLobby({ ui, getSelfId }) {
   }
 
   /** Título, campeón y ranking de la pantalla final. */
-  function renderGameOver(data, iWon) {
-    ui.gameoverTitle.textContent = iWon
-      ? '🏆 ¡VICTORIA MAGISTRAL EN EL COCORA!'
-      : '🌄 PARTIDA FINALIZADA';
-    ui.gameoverWinner.textContent = `Campeón: ${data.winnerName} (${data.winnerKills} bajas)`;
+  /**
+   * Pantalla final (estilo lobby): puesto, bajas, experiencia ganada y nivel, más la clasificación.
+   * @param {object} data GAME_OVER del servidor
+   * @param {boolean} iWon
+   * @param {{ placement: number, total: number, kills: number, xp: {total:number, game:number, kills:number, win:number},
+   *   before: {level:number, progress:number}, after: {level:number, progress:number} }} [me]
+   */
+  function renderGameOver(data, iWon, me) {
+    const $ = (id) => document.getElementById(id);
+    const kicker = $('gameover-kicker');
+    if (kicker) kicker.textContent = iWon ? 'Victoria' : 'Fin de la partida';
+    ui.gameoverScreen.classList.toggle('go-won', iWon);
+    ui.gameoverTitle.textContent = iWon ? '¡CAMPEÓN DEL COCORA!' : me?.placement ? `QUEDASTE #${me.placement}` : 'PARTIDA FINALIZADA';
+    ui.gameoverWinner.textContent = iWon
+      ? `Último en pie con ${data.winnerKills} bajas`
+      : `Campeón: ${data.winnerName} (${data.winnerKills} bajas)`;
+
+    if (me) {
+      $('go-place').textContent = `#${me.placement}`;
+      $('go-place-of').textContent = `de ${me.total}`;
+      $('go-kills').textContent = String(me.kills);
+      $('go-xp').textContent = `+${me.xp.total}`;
+      const parts = [`partida +${me.xp.game}`];
+      if (me.xp.kills) parts.push(`bajas +${me.xp.kills}`);
+      if (me.xp.win) parts.push(`victoria +${me.xp.win}`);
+      $('go-xp-detail').textContent = parts.join(' · ');
+      const up = me.after.level > me.before.level;
+      $('go-level').textContent = `NV. ${me.after.level}`;
+      $('go-level-up').classList.toggle('hidden', !up);
+      // La barra arranca donde estaba y se llena hasta el progreso nuevo (desde 0 si subió de nivel)
+      const fill = $('go-level-fill');
+      fill.style.transition = 'none';
+      fill.style.width = `${Math.round((up ? 0 : me.before.progress) * 100)}%`;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          fill.style.transition = '';
+          fill.style.width = `${Math.round(me.after.progress * 100)}%`;
+        })
+      );
+    }
 
     ui.gameoverRanking.innerHTML = '';
     for (const row of data.ranking || []) {
       const tr = document.createElement('tr');
-      if (row.id === getSelfId()) tr.style.background = 'rgba(34, 197, 94, 0.18)';
+      const self = row.id === getSelfId();
+      if (self) tr.className = 'go-self';
       tr.innerHTML = `
-        <td><strong>#${escapeHtml(row.placement)}</strong></td>
-        <td>${escapeHtml(row.name)} ${row.id === getSelfId() ? '(Tú)' : ''}</td>
-        <td>${row.isBot ? '🤖 Bot IA' : '🧑 Jugador'}</td>
+        <td><strong>${escapeHtml(row.placement)}</strong></td>
+        <td>${row.isBot ? '🤖' : '🧑'} ${escapeHtml(row.name)}${self ? ' <em>(Tú)</em>' : ''}</td>
         <td><strong>${escapeHtml(row.kills)}</strong></td>
       `;
       ui.gameoverRanking.appendChild(tr);
@@ -129,7 +171,7 @@ export function createLobby({ ui, getSelfId }) {
    * @param {(nickname: string) => void} deps.onNickname recibe el apodo elegido
    * @param {{ open: () => void }} [deps.armory] armería (apariencia de armas)
    */
-  function bindControls({ audio, net, onNickname, armory }) {
+  function bindControls({ audio, net, onNickname, armory, onPlayAgain, onLeaveToLobby }) {
     ui.btnArmory?.addEventListener('click', () => {
       audio.init();
       armory?.open();
@@ -216,6 +258,13 @@ export function createLobby({ ui, getSelfId }) {
 
     ui.btnBackLobby.addEventListener('click', () => {
       audio.init();
+      if (isSelfHost()) net.resetLobby();
+      else onLeaveToLobby?.(); // solo este jugador: la sala vuelve para todos cuando el anfitrión decida
+    });
+    ui.btnPlayAgain?.addEventListener('click', () => {
+      audio.init();
+      if (!isSelfHost()) return;
+      onPlayAgain?.();
       net.resetLobby();
     });
 
@@ -227,7 +276,7 @@ export function createLobby({ ui, getSelfId }) {
     ui.btnMute.addEventListener('click', handleToggleMute);
     window.addEventListener('keydown', (e) => {
       if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'SELECT') return;
-      if (e.code === 'KeyM') handleToggleMute();
+      if (mapKey(e.code) === 'KeyM') handleToggleMute();
     });
   }
 
@@ -248,6 +297,8 @@ export function createLobby({ ui, getSelfId }) {
     renderGameOver,
     bindControls,
     refreshHostControls,
+    /** ¿Este jugador es el anfitrión? (solo él puede terminar la partida para todos) */
+    isHost: () => isSelfHost(),
     /** Entra a la sala con el apodo guardado (o uno inventado) sin esperar a que el jugador lo escriba. */
     autoJoin: (savedName) => autoJoin(savedName)
   };

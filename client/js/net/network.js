@@ -176,6 +176,10 @@ export class NetworkManager {
       this.callbacks.onAreaEffect?.(data);
     });
 
+    s.on(S2C.PLAYER_BURNING, (data) => {
+      this.callbacks.onPlayerBurning?.(data);
+    });
+
     s.on(S2C.STUNNED, (data) => {
       this.callbacks.onStunned?.(data);
     });
@@ -616,6 +620,11 @@ export class NetworkManager {
 
   requestBreakWindow(windowId) {
     if (windowId) this.socket.emit(C2S.PLAYER_BREAK_WINDOW, { windowId });
+  }
+
+  /** Abandonar la partida en curso (queda eliminado). */
+  forfeit() {
+    this.socket.emit(C2S.PLAYER_FORFEIT);
   }
 
   resetLobby() {

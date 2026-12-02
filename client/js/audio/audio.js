@@ -9,7 +9,9 @@
 import { sampleBankMethods } from './sampleBank.js';
 
 /** Volumen de la música del lobby (en partida queda en 0). */
-const MUSIC_VOLUME = 0.18;
+const MUSIC_VOLUME = 0.3;
+// Tema del lobby: «Epic Boss Battle» de Juhani Junkala (CC0, bucle perfecto). Ver assets/sounds/CREDITOS.md
+const MUSIC_TRACK_URL = '/assets/sounds/music/epic_boss_battle.ogg';
 
 /**
  * Prioridad de voz en el pool: al llenarse se roba primero la de menor prioridad (y dentro de ella la más
@@ -27,7 +29,6 @@ const STEAL_FADE_SEC = 0.012;
 
 const DEFAULT_AUDIO_CFG = {
   maxVoices: 24,
-  musicStepDurationSec: 0.26,
   lookaheadIntervalMs: 40,
   scheduleAheadTimeSec: 0.12,
   noiseBufferDurationSec: 1.6,
@@ -35,11 +36,6 @@ const DEFAULT_AUDIO_CFG = {
   maxPanAbs: 0.94
 };
 
-const MELODY_PATTERN = [
-  220.0, 329.63, 261.63, 392.0, 440.0, 329.63, 293.66, 392.0,
-  261.63, 329.63, 392.0, 523.25, 440.0, 392.0, 329.63, 293.66
-];
-const BASS_PATTERN = [110.0, 110.0, 130.81, 130.81, 146.83, 146.83, 164.81, 130.81];
 const BANDAGE_RUSTLE_OFFSETS_SEC = [0, 0.44, 0.90, 1.38];
 const GLASS_CHIME_FREQS = [2450, 3180, 3890];
 const PICKUP_BASE_HZ = 880;
@@ -73,8 +69,18 @@ export function computeStereoPan(
   return Math.max(-maxPanAbs, Math.min(maxPanAbs, pan));
 }
 
-// Armas pesadas: ametralladoras con la grabación más parecida; lanzadores con sonido sintetizado propio
-const SHOT_SAMPLE_ALIAS = { lmg_m60: 'assault_rifle', hmg_m2: 'sniper' };
+/** Categorías de efectos con volumen propio (además del general de efectos). */
+export const SFX_CATEGORIES = Object.freeze(['weapons', 'explosions', 'player', 'world', 'ui']);
+const SFX_CATEGORY_METHODS = {
+  weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin'],
+  explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
+  player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
+    'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playSwimStroke', 'playDrowning', 'playSplash'],
+  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playAnimalAlert'],
+  ui: ['playHitmarker', 'playPickup', 'playVictory']
+};
+
+// Lanzadores: sonido propio (cohete / explosión pequeña); las ametralladoras ya tienen grabación propia
 const LAUNCHER_IDS = new Set(['rocket_launcher', 'mortar_60mm', 'tatuco']);
 // Superficies con pisada grabada (el metal sigue sintetizado: no hay toma limpia de chapa)
 const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water']);
@@ -103,12 +109,15 @@ export class SoundEngine {
     this.sfxGain = null;
     this.noiseBuffer = null;
     this.muted = false;
+    // Volúmenes del menú de Ajustes (0..1), multiplican el nivel de fábrica de cada canal
+    this.vol = { master: 1, music: 1, sfx: 1, ambience: 1 , ...Object.fromEntries(SFX_CATEGORIES.map((c) => [c, 1])) };
+    /** Buses por categoría de efecto (armas, explosiones…), todos colgando de sfxGain */
+    this.catGains = {};
+    /** Categoría del sonido que se está reproduciendo (la pone el envoltorio de cada play*) */
+    this._cat = null;
 
     // Estado del planificador lookahead de música ambiental
-    this.musicTimer = null;
     this.musicWanted = true; // el juego arranca en el menú/lobby
-    this.musicStep = 0;
-    this.nextMusicNoteTime = 0;
 
     // Registro de polifonía activa (tope estricto de 24 voces)
     this.activeVoices = [];
@@ -143,20 +152,26 @@ export class SoundEngine {
     this._installAutoResume();
 
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.75;
+    this.masterGain.gain.value = this.muted ? 0 : 0.75 * this.vol.master;
     this.masterGain.connect(this.ctx.destination);
 
     this.sfxGain = this.ctx.createGain();
-    this.sfxGain.gain.value = 0.85;
+    this.sfxGain.gain.value = 0.85 * this.vol.sfx;
     this.sfxGain.connect(this.masterGain);
+    for (const c of SFX_CATEGORIES) {
+      const g = this.ctx.createGain();
+      g.gain.value = this.vol[c] ?? 1;
+      g.connect(this._sfxOut());
+      this.catGains[c] = g;
+    }
 
     this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME : 0;
+    this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME * this.vol.music : 0;
     this.musicGain.connect(this.masterGain);
 
     // Bus de ambiente (bosque, río, motor del avión): independiente de la música
     this.ambienceGain = this.ctx.createGain();
-    this.ambienceGain.gain.value = 0.9;
+    this.ambienceGain.gain.value = 0.9 * this.vol.ambience;
     this.ambienceGain.connect(this.masterGain);
 
     const sampleRate = this.ctx.sampleRate || 44100;
@@ -227,7 +242,7 @@ export class SoundEngine {
     g.setValueAtTime(g.value, now);
     if (on) {
       this.startAmbientMusic();
-      g.linearRampToValueAtTime(MUSIC_VOLUME, now + 1.2);
+      g.linearRampToValueAtTime(MUSIC_VOLUME * this.vol.music, now + 1.2);
     } else {
       g.linearRampToValueAtTime(0, now + 1.0);
       clearTimeout(this._musicStopTimer);
@@ -254,97 +269,62 @@ export class SoundEngine {
     this.init();
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.75, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.75 * this.vol.master, this.ctx.currentTime, 0.03);
     }
     return this.muted;
   }
 
-  // ==================== PLANIFICADOR LOOKAHEAD DE MÚSICA AMBIENTAL ====================
+  /** Volúmenes del menú de Ajustes: { master, music, sfx, ambience } entre 0 y 1. */
+  setVolumes({ master = 1, music = 1, sfx = 1, ambience = 1, ...cats } = {}) {
+    this.vol = { master, music, sfx, ambience };
+    for (const c of SFX_CATEGORIES) this.vol[c] = Number.isFinite(cats[c]) ? cats[c] : 1;
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    for (const c of SFX_CATEGORIES) this.catGains[c]?.gain.setTargetAtTime(this.vol[c], t, 0.03);
+    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.75 * master, t, 0.03);
+    this.sfxGain.gain.setTargetAtTime(0.85 * sfx, t, 0.03);
+    this.ambienceGain?.gain.setTargetAtTime(0.9 * ambience, t, 0.03);
+    if (this.musicWanted) {
+      this.musicGain.gain.cancelScheduledValues(t);
+      this.musicGain.gain.setTargetAtTime(MUSIC_VOLUME * music, t, 0.05);
+    }
+  }
 
+  // ==================== MÚSICA DEL LOBBY ====================
+
+  /** Música del lobby: el tema épico grabado, en bucle sin cortes (se descarga la primera vez que hace falta). */
   startAmbientMusic() {
-    if (this.musicTimer || !this.ctx) return;
-    this.nextMusicNoteTime = this.ctx.currentTime + 0.03;
-    this.musicTimer = setInterval(() => {
-      this.pumpMusicScheduler();
-    }, this.cfg.lookaheadIntervalMs);
+    // Fuera del navegador (pruebas) no hay de dónde descargar el tema
+    if (this._musicSrc || !this.ctx || typeof location === 'undefined') return;
+    this._musicBufferPromise ??= fetch(MUSIC_TRACK_URL)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .then((data) => this.ctx.decodeAudioData(data))
+      .catch((err) => {
+        console.warn('[audio] no se pudo cargar la música del lobby:', err?.message || err);
+        this._musicBufferPromise = null;
+        return null;
+      });
+    const token = (this._musicToken = (this._musicToken || 0) + 1);
+    this._musicBufferPromise.then((buffer) => {
+      // Mientras cargaba pudo empezar la partida (o volver a pedirse): solo suena la última petición vigente
+      if (!buffer || !this.musicWanted || this._musicSrc || token !== this._musicToken) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.connect(this.musicGain);
+      src.start();
+      this._musicSrc = src;
+    });
   }
 
   stopAmbientMusic() {
-    if (this.musicTimer !== null) {
-      clearInterval(this.musicTimer);
-      this.musicTimer = null;
-    }
-  }
-
-  /**
-   * Programa anticipadamente todas las notas que caen dentro de la ventana lookahead
-   * usando exclusivamente el reloj de hardware AudioContext.currentTime.
-   */
-  pumpMusicScheduler() {
-    if (!this.ctx) return 0;
-    if (this.ctx.state !== 'running' || this.muted) {
-      this.nextMusicNoteTime = this.ctx.currentTime + 0.03;
-      return 0;
-    }
-
-    const now = this.ctx.currentTime;
-    if (this.nextMusicNoteTime < now - 0.25) {
-      this.nextMusicNoteTime = now + 0.01;
-    }
-
-    let scheduledSteps = 0;
-    const horizon = now + this.cfg.scheduleAheadTimeSec;
-    while (this.nextMusicNoteTime < horizon) {
-      this._scheduleMusicStep(this.musicStep++, this.nextMusicNoteTime);
-      this.nextMusicNoteTime += this.cfg.musicStepDurationSec;
-      scheduledSteps++;
-    }
-    return scheduledSteps;
-  }
-
-  _scheduleMusicStep(step, when) {
-    const freq = MELODY_PATTERN[step % MELODY_PATTERN.length];
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, when);
-
-    gain.gain.setValueAtTime(0.001, when);
-    gain.gain.linearRampToValueAtTime(0.14, when + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.24);
-
-    osc.connect(gain);
-    gain.connect(this.musicGain);
-    osc.start(when);
-    osc.stop(when + 0.25);
-
-    if (step % 2 === 0) {
-      const bFreq = BASS_PATTERN[(step >> 1) % BASS_PATTERN.length];
-      const bOsc = this.ctx.createOscillator();
-      const bGain = this.ctx.createGain();
-      bOsc.type = 'sine';
-      bOsc.frequency.setValueAtTime(bFreq, when);
-      bGain.gain.setValueAtTime(0.001, when);
-      bGain.gain.linearRampToValueAtTime(0.17, when + 0.02);
-      bGain.gain.exponentialRampToValueAtTime(0.001, when + 0.36);
-      bOsc.connect(bGain);
-      bGain.connect(this.musicGain);
-      bOsc.start(when);
-      bOsc.stop(when + 0.38);
-    } else if (this.noiseBuffer) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'highpass';
-      filter.frequency.value = 5200;
-      const nGain = this.ctx.createGain();
-      nGain.gain.setValueAtTime(0.035, when);
-      nGain.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
-      src.connect(filter);
-      filter.connect(nGain);
-      nGain.connect(this.musicGain);
-      const offset = this._pickRandomNoiseOffset(0.06);
-      src.start(when, offset, 0.06);
+    this._musicToken = (this._musicToken || 0) + 1;
+    if (this._musicSrc) {
+      try {
+        this._musicSrc.stop();
+      } catch {}
+      this._musicSrc.disconnect();
+      this._musicSrc = null;
     }
   }
 
@@ -464,9 +444,14 @@ export class SoundEngine {
    * Conecta un nodo de ganancia de efecto hacia sfxGain pasando por un StereoPannerNode
    * (o PannerNode de respaldo) cuando existe posición mundial de la fuente sonora.
    */
+  /** Bus de salida del efecto en curso: el de su categoría (volumen propio) o el general de efectos. */
+  _sfxOut() {
+    return (this._cat && this.catGains[this._cat]) || this.sfxGain;
+  }
+
   _connectSpatialTarget(node, sourcePos = null) {
     if (!this.ctx || !sourcePos || !Number.isFinite(sourcePos.x) || !Number.isFinite(sourcePos.z)) {
-      node.connect(this.sfxGain);
+      node.connect(this._sfxOut());
       return 0;
     }
 
@@ -481,7 +466,7 @@ export class SoundEngine {
     );
 
     if (Math.abs(pan) < 0.01) {
-      node.connect(this.sfxGain);
+      node.connect(this._sfxOut());
       return 0;
     }
 
@@ -489,7 +474,7 @@ export class SoundEngine {
       const panner = this.ctx.createStereoPanner();
       panner.pan.setValueAtTime(pan, this.ctx.currentTime);
       node.connect(panner);
-      panner.connect(this.sfxGain);
+      panner.connect(this._sfxOut());
       return pan;
     }
 
@@ -498,11 +483,11 @@ export class SoundEngine {
       panner.panningModel = 'equalpower';
       panner.setPosition(pan, 0, 1 - Math.abs(pan));
       node.connect(panner);
-      panner.connect(this.sfxGain);
+      panner.connect(this._sfxOut());
       return pan;
     }
 
-    node.connect(this.sfxGain);
+    node.connect(this._sfxOut());
     return 0;
   }
 
@@ -759,9 +744,11 @@ export class SoundEngine {
   playFallImpact(damage = 25) {
     if (!this.ctx || this.muted) return;
     const scale = Math.min(1.3, 0.65 + damage / 90);
-    // Pisada fuerte y ropa grabadas sobre el golpe grave sintetizado
-    this.playSample('step_sand', { volume: 0.7 * scale, pitch: 0.75, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
-    this.playSample('cloth', { volume: 0.45, pitch: 0.9, priority: VOICE_PRIORITY.LOCAL });
+    // Cuerpo que cae contra el suelo y roce de ropa (grabados); sin muestras, golpe sintetizado
+    if (this.playSample('body_fall', { volume: Math.min(1, 0.75 * scale), jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) {
+      this.playSample('cloth', { volume: 0.4, pitch: 0.9, priority: VOICE_PRIORITY.LOCAL });
+      return;
+    }
     this._playPunchOsc('sine', 98, 22, 0.28, 0.58 * scale);
     this._playPunchOsc('triangle', 160, 36, 0.20, 0.38 * scale);
     this.playFilteredNoise(0.22, 720, 160, 0.52 * scale);
@@ -846,8 +833,9 @@ export class SoundEngine {
     const p = this._vary(0.07);
     const v = isSprinting ? 1.15 : 1;
     const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
-    if (this.playSample('cloth', { volume: 0.32 * v, pitch: 1.1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
-      this._playPunchOsc('sine', 138 * p, 88 * p, 0.09, 0.18 * v, local(0.004));
+    // Impulso de los pies contra el suelo y roce de ropa (grabados)
+    if (this.playSample('jump', { volume: 0.55 * v, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) {
+      this.playSample('cloth', { volume: 0.25 * v, pitch: 1.1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL });
       return;
     }
     this._playPunchOsc('sine', 138 * p, 88 * p, 0.09, 0.3 * v, local(0.004));
@@ -921,9 +909,9 @@ export class SoundEngine {
     if (weaponId === 'fists') {
       return this.playSample('melee_swing', { volume: 0.5, distance, maxHear: 40, sourcePos, jitter: 0.1 });
     }
-    // Armas pesadas sin grabación propia: la toma más parecida (los lanzadores suenan con un golpe sintetizado)
+    // Los lanzadores van por _playLauncher
     if (LAUNCHER_IDS.has(weaponId)) return false;
-    const near = `shot_${SHOT_SAMPLE_ALIAS[weaponId] || weaponId}`;
+    const near = `shot_${weaponId}`;
     const far = `${near}_far`;
     const useFar = distance > 45 && this.hasSample(far);
     const ok = this.playSample(useFar ? far : near, {
@@ -933,11 +921,6 @@ export class SoundEngine {
       sourcePos,
       jitter: 0.04
     });
-    // Las tomas cercanas son muy secas: un golpe grave sintetizado les da cuerpo en las armas propias
-    if (ok && distance < 3) {
-      const body = weaponId === 'shotgun' || weaponId === 'sniper' ? 0.42 : 0.26;
-      this._playPunchOsc('sine', 120, 38, 0.16, body);
-    }
     return ok;
   }
 
@@ -958,8 +941,8 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     const pos = distance > 0.25 ? sourcePos : null;
     const atten = Math.max(0.05, 1 - distance / 160);
-    this._playPunchOsc('sine', 120, 60, 0.12, 0.35 * atten, { distance, sourcePos: pos });
     if (this.playSample('smoke_hiss', { volume: 0.55, distance, maxHear: 160, sourcePos: pos, jitter: 0.05 })) return;
+    this._playPunchOsc('sine', 120, 60, 0.12, 0.35 * atten, { distance, sourcePos: pos });
     this.playFilteredNoise(3.2, 5200, 2600, 0.22 * atten, { distance, sourcePos: pos });
   }
 
@@ -990,16 +973,17 @@ export class SoundEngine {
     this.playSample('grenade_bounce', { volume: 0.45, distance, maxHear: 45, sourcePos: distance > 0.25 ? sourcePos : null, jitter: 0.1 });
   }
 
-  /** Aturdido: pitido agudo en los oídos que se apaga. */
+  /** Aturdido: pitido agudo en los oídos que se apaga (grabación de acúfeno tras una explosión). */
   playStunRing(ms = 3000) {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('stun_ring', { volume: 0.32, priority: VOICE_PRIORITY.LOCAL })) return;
     this._playPunchOsc('sine', 3400, 3150, Math.max(0.8, ms / 1000), 0.12);
   }
 
   playVault() {
     if (!this.ctx || this.muted) return;
-    if (this.playSample('cloth', { volume: 0.4, pitch: 0.95, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
-      this._playPunchOsc('triangle', 165, 72, 0.11, 0.14);
+    if (this.playSample('jump', { volume: 0.45, pitch: 0.92, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) {
+      this.playSample('cloth', { volume: 0.4, pitch: 0.95, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL });
       return;
     }
     this.playFilteredNoise(0.16, 950, 420, 0.24);
@@ -1057,6 +1041,7 @@ export class SoundEngine {
 
   playSlide(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted || distance > 90) return;
+    if (this.playSample('slide', { volume: 0.7, distance, maxHear: 90, sourcePos: distance > 0.25 ? sourcePos : null, jitter: 0.06 })) return;
     const atten = Math.max(0.08, 1 - distance / 90);
     const opts = { distance, sourcePos };
     this.playFilteredNoise(0.62, 1350, 320, 0.36 * atten, opts);
@@ -1100,12 +1085,20 @@ export class SoundEngine {
    * Apertura del paracaídas en dos fases (~550 ms): chasquido seco del arnés/tela y, enseguida, el golpe
    * profundo del aire inflando la vela (paso-bajo que barre de 180 a 950 Hz y cae suave) con un aleteo final.
    */
+  /** Cerrar el paracaídas: tela que se suelta y el viento que vuelve a golpear. */
+  playParachuteClose() {
+    if (!this.ctx || this.muted) return;
+    if (this.playSample('parachute_close', { volume: 0.6, pitch: 0.9, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    this.playFilteredNoise(0.35, 1400, 500, 0.3, { priority: VOICE_PRIORITY.LOCAL });
+  }
+
   playParachuteOpen() {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
     const p = this._vary(0.06);
     const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
-    this.playSample('parachute_open', { volume: 0.7, pitch: 0.85, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
+    if (this.playSample('parachute_open', { volume: 0.75, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    // Sin muestras: apertura sintetizada en dos fases
     // Fase 1: liberación (ruido paso-alto muy corto + tic del broche)
     this.playFilteredNoise(0.06, 2800 * p, 1900, 0.3, local(t, 0.002, { filterType: 'highpass', q: 0.8 }));
     this._playPunchOsc('square', 1500 * p, 600, 0.025, 0.04, local(t, 0.001));
@@ -1127,14 +1120,16 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.32, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     osc.connect(g);
-    g.connect(this.sfxGain);
+    g.connect(this._sfxOut());
     this._acquireVoiceSlot(osc, g, now, now + 0.12, 0);
     osc.start(now);
     osc.stop(now + 0.12);
   }
 
+  /** Recibir daño: quejido del jugador (grabado); sin muestras, golpe grave sintetizado. */
   playDamage() {
     if (!this.ctx || this.muted) return;
+    if (this.playSample('hurt', { volume: 0.6, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;
     this._playPunchOsc('sine', 125, 38, 0.18, 0.45);
   }
 
@@ -1179,7 +1174,7 @@ export class SoundEngine {
       g.gain.setValueAtTime(0.14, when);
       g.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
       osc.connect(g);
-      g.connect(this.sfxGain);
+      g.connect(this._sfxOut());
       this._acquireVoiceSlot(osc, g, when, when + 0.05, 0);
       osc.start(when);
       osc.stop(when + 0.05);
@@ -1199,7 +1194,7 @@ export class SoundEngine {
       g.gain.setValueAtTime(0.28, when);
       g.gain.exponentialRampToValueAtTime(0.001, when + 0.45);
       osc.connect(g);
-      g.connect(this.sfxGain);
+      g.connect(this._sfxOut());
       this._acquireVoiceSlot(osc, g, when, when + 0.46, 0);
       osc.start(when);
       osc.stop(when + 0.46);
@@ -1209,3 +1204,21 @@ export class SoundEngine {
 
 // Banco de sonidos grabados (playSample, bucles de ambiente y motor del avión)
 Object.assign(SoundEngine.prototype, sampleBankMethods);
+
+// Cada efecto suena por el bus de su categoría (volumen configurable en Ajustes → Audio). Un efecto llamado desde
+// otro (p. ej. el vidrio del molotov) conserva la categoría del de fuera.
+for (const [cat, methods] of Object.entries(SFX_CATEGORY_METHODS)) {
+  for (const name of methods) {
+    const orig = SoundEngine.prototype[name];
+    if (typeof orig !== 'function') continue;
+    SoundEngine.prototype[name] = function (...args) {
+      if (this._cat) return orig.apply(this, args);
+      this._cat = cat;
+      try {
+        return orig.apply(this, args);
+      } finally {
+        this._cat = null;
+      }
+    };
+  }
+}

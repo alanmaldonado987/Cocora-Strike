@@ -423,7 +423,21 @@ export const WEAPONS = {
 // (shared/weaponVariants.js); `rocket`, `mortar` y `tatuco` son los proyectiles de las armas pesadas.
 // kind: frag (explota y daña), stun (aturde), smoke (nube que tapa la visión), fire (fuego en el suelo),
 //       mine (se planta y explota al pasar alguien).
-export const EXPLOSIVE_GRAVITY = 16; // m/s²: algo menos que el salto (22) para que el arco se lea bien
+export const EXPLOSIVE_GRAVITY = 16;
+
+/**
+ * Daño de los explosivos y del fuego al entorno y a los jugadores:
+ * - Las puertas son de madera: una explosión a menos de radio x doorRadiusMult las daña con el daño de la
+ *   explosión x doorDamageMult (una granada a ~5 m ya tumba una puerta de 90 de vida).
+ * - Quien pisa el fuego queda ardiendo burnMs al salir (burnDps por segundo); el fuego quema las puertas que toca.
+ */
+export const BLAST_ENV_CONFIG = {
+  doorRadiusMult: 1.25,
+  doorDamageMult: 2.2,
+  burnMs: 2500,
+  burnDps: 6,
+  fireDoorDps: 22
+}; // m/s²: algo menos que el salto (22) para que el arco se lea bien
 export const EXPLOSIVES = {
   'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },
   'glb:grenade': { kind: 'frag', fuseMs: 3200, radius: 6, damage: 100, throwSpeed: 18, maxCarry: 4, bounce: true },
@@ -643,6 +657,16 @@ export const PARACHUTE_CONFIG = {
   autoDeployHeight: 25.0,        // Apertura automática a 25 metros del suelo
   manualOpenOnly: false,
   minClearanceToOpen: 6.0,
+  // El paracaídas se puede cerrar (volver a caída libre) y abrir de nuevo con la misma tecla. Para cerrarlo hay que
+  // estar por encima de la apertura automática con margen, y entre un cambio y otro pasa un instante.
+  minClearanceToClose: 40.0,
+  // Saltar desde un sitio alto (techo, puente, barranco): el paracaídas se abre solo si quedan más de
+  // groundAutoOpenClearance m de caída; a mano (Espacio / F) desde caídas de groundManualMinDrop m.
+  groundAutoOpenClearance: 10.0,
+  groundAutoOpenMinFallSpeed: 4.0,
+  groundManualMinDrop: 6.0,
+  groundManualMinClearance: 5.0,
+  toggleCooldownSec: 0.7,
   minJumpHeightRef: 15,
   maxJumpHeightRef: 205,
   heightSpeedMode: 'faster_from_high',

@@ -98,6 +98,17 @@ export const combatMethods = {
       y: (rawDir.y || 0) / baseLen,
       z: (rawDir.z || 0) / baseLen
     };
+    // Pegado a una pared, un cliente antiguo podía mandar la dirección desde la boca del arma (metida en la pared)
+    // hacia un punto que quedaba detrás: la bala salía hacia atrás. Nunca se dispara a espaldas de quien dispara.
+    if (!shooter.isBot && Number.isFinite(shooter.yaw)) {
+      const fx = Math.sin(shooter.yaw);
+      const fz = Math.cos(shooter.yaw);
+      const horiz = Math.hypot(baseDir.x, baseDir.z);
+      if (horiz > 0.2 && (baseDir.x * fx + baseDir.z * fz) / horiz < -0.2) {
+        baseDir.x = fx * horiz;
+        baseDir.z = fz * horiz;
+      }
+    }
 
     // Explosivos lanzables y armas de proyectil (lanzacohetes, morteros): no son disparos instantáneos
     if (wSpec.throwable) {
@@ -346,6 +357,7 @@ export const combatMethods = {
 
     if (victim.hp <= 0) {
       const aliveBefore = this.getAliveCount();
+      const wasInPlane = victim.state === PLAYER_STATE.PLANE;
       victim.alive = false;
       victim.isSliding = false;
       victim.isCrouching = false;
@@ -362,7 +374,8 @@ export const combatMethods = {
         ['sniper', 'rifle', 'assault_rifle', 'shotgun', 'smg', 'revolver', 'pistol'].find(
           (w) => victim.weapons[w]?.unlocked
         ) || 'ammo';
-      this.spawnDroppedLootPair(bestDrop, 'medkit', victim.x, victim.y, victim.z);
+      // Quien abandona desde el avión no deja su botín flotando en el cielo
+      if (!(sourceName === 'quit' && wasInPlane)) this.spawnDroppedLootPair(bestDrop, 'medkit', victim.x, victim.y, victim.z);
 
       let killerLabel = attacker ? attacker.name : 'La Tormenta';
       if (sourceName === 'bear') killerLabel = 'Oso de Anteojos';
@@ -371,6 +384,7 @@ export const combatMethods = {
       else if (sourceName === 'drown') killerLabel = 'El Río Quindío';
       else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
       else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
+      else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';
 
       this.io.emit(S2C.PLAYER_ELIMINATED, {
         victimId: victim.id,

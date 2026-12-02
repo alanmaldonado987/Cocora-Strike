@@ -27,6 +27,7 @@ import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { inputMethods } from '../core/input.js';
+import { spectatorMethods } from './spectator.js';
 import { mixMethods } from '../core/mixin.js';
 import { predictionMethods } from '../net/prediction.js';
 import { AVATAR_COLORS, createParachuteCanopy, createVoxelAvatar } from './avatar.js';
@@ -321,6 +322,14 @@ export class LocalPlayerController {
       return;
     }
 
+    // Eliminado o espectando: la cámara sigue a otro jugador o vuela libre (ver ./spectator.js)
+    if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
+      this.fpCanopy.visible = false;
+      this.fpRig.update(dt, { visible: false, state: this.state });
+      this.updateSpectator(dt, mapData);
+      return;
+    }
+
     stepRecoilSpring(this.recoilState, dt, WEAPON_FEEL_CONFIG);
 
     let movingHoriz = false;
@@ -450,6 +459,9 @@ export class LocalPlayerController {
           if (ev.parachuteOpened) {
             this.audio.playParachuteOpen();
             this.onJumpRequest?.();
+          }
+          if (ev.parachuteClosed) {
+            this.audio.playParachuteClose?.();
           }
           if (ev.slideStarted) {
             this.slideDustAccum = 0;
@@ -615,6 +627,7 @@ mixMethods(
   LocalPlayerController,
   predictionMethods,
   inputMethods,
+  spectatorMethods,
   weaponMethods,
   viewmodelMethods,
   cameraMethods,

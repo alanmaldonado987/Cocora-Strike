@@ -28,6 +28,10 @@ import {
   triggerDamageFlash
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
+import { keyHint, moveKeysHint } from '../core/settings.js';
+
+/** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
+const K = (id) => keyHint(id).toUpperCase();
 
 const WEAPON_SVG_PATHS = {
   fists: 'M12 25 L28 23 L32 18 L106 14 L112 19 L32 25 L28 29 L12 29 Z',
@@ -159,10 +163,11 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     hitmarkerTimeout = setTimeout(() => ui.hitmarker.classList.add('hidden'), 150);
   }
 
-  function updateSlotClass(el, weaponKey) {
+  function updateSlotClass(el, weaponKey, spec = null) {
     if (!el) return;
-    const unlocked = Boolean(localPlayer.weapons[weaponKey]?.unlocked);
-    const active = localPlayer.equipped === weaponKey;
+    // Espectando: solo se conoce el arma en mano del otro jugador
+    const unlocked = spec ? spec.equipped === weaponKey : Boolean(localPlayer.weapons[weaponKey]?.unlocked);
+    const active = (spec ? spec.equipped : localPlayer.equipped) === weaponKey;
     updateWeaponSlotIfChanged(hudCache, `slot_${weaponKey}`, el, unlocked, active);
   }
 
@@ -172,7 +177,11 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const planeState = getPlaneState();
     const stormState = getStormState();
 
-    const hpPct = Math.round(Math.max(0, Math.min(100, localPlayer.hp)) * 10) / 10;
+    // Eliminado siguiendo a alguien: la vida y el arma que se ven son las suyas
+    const spec = localPlayer.spectatedTarget?.() || null;
+    const hpNow = spec ? Number(spec.hp) || 0 : localPlayer.hp;
+    const hpMax = spec ? Number(spec.maxHp) || 100 : 100;
+    const hpPct = Math.round(Math.max(0, Math.min(100, (hpNow / hpMax) * 100)) * 10) / 10;
     if (hudCache.hpPct !== hpPct) {
       hudCache.hpPct = hpPct;
       ui.hpFill.style.width = `${hpPct}%`;
@@ -180,10 +189,10 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const hpGrad = hpPct > 45 ? HP_GRAD_HIGH : hpPct > 22 ? HP_GRAD_MID : HP_GRAD_LOW;
     setStyleIfChanged(hudCache, 'hpBg', ui.hpFill, 'background', hpGrad);
 
-    const hpCeil = Math.ceil(localPlayer.hp);
-    if (hudCache.hpCeil !== hpCeil) {
-      hudCache.hpCeil = hpCeil;
-      setTextIfChanged(hudCache, 'hpText', ui.hpText, `${hpCeil}/100`);
+    const hpLabel = `${Math.ceil(hpNow)}/${hpMax}`;
+    if (hudCache.hpCeil !== hpLabel) {
+      hudCache.hpCeil = hpLabel;
+      setTextIfChanged(hudCache, 'hpText', ui.hpText, hpLabel);
     }
 
     // Aliento: visible nadando o mientras se recupera; aviso al ahogarse
@@ -266,17 +275,25 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       toggleClassIfChanged(hudCache, 'interactHidden', ui.interactPrompt, 'hidden', !showInteract);
     }
 
-    const wKey = localPlayer.equipped || 'fists';
+    const owner = spec || localPlayer;
+    const wKey = (WEAPONS[owner.equipped] ? owner.equipped : null) || 'fists';
     const wSpec = WEAPONS[wKey] || WEAPONS.fists;
     const wState = localPlayer.weapons[wKey];
-    const nameKey = wKey === 'throwable' ? `throwable|${localPlayer.weaponSkins?.throwable}` : wKey;
+    const nameKey = (spec ? `${spec.id}|` : '') + (wKey === 'throwable' ? `throwable|${owner.weaponSkins?.throwable}` : wKey);
     if (hudCache.weaponKey !== nameKey) {
       hudCache.weaponKey = nameKey;
-      setTextIfChanged(hudCache, 'weaponName', ui.weaponName, equippedWeaponName(wKey, localPlayer).toUpperCase());
+      setTextIfChanged(hudCache, 'weaponName', ui.weaponName, equippedWeaponName(wKey, owner).toUpperCase());
       setAttrIfChanged(hudCache, 'weaponIconD', ui.weaponIconPath, 'd', WEAPON_SVG_PATHS[wKey] || WEAPON_SVG_PATHS.fists);
     }
 
-    if (wSpec.throwable) {
+    if (spec) {
+      // La munición del otro jugador no se envía: solo su arma
+      hudCache.ammoCurNum = -1;
+      hudCache.ammoResNum = -1;
+      setTextIfChanged(hudCache, 'ammoCur', ui.ammoCurrent, wSpec.magSize === 0 ? '∞' : '—');
+      setTextIfChanged(hudCache, 'ammoRes', ui.ammoReserve, spec.reloading ? ' recargando' : '');
+      setStyleIfChanged(hudCache, 'wChargeW', ui.weaponChargeFill, 'width', '100%');
+    } else if (wSpec.throwable) {
       // Explosivos: cuántos quedan del tipo en mano y, aparte, del total
       const throwables = localPlayer.throwables || {};
       const inHand = throwables[localPlayer.weaponSkins?.throwable] || 0;
@@ -317,21 +334,23 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       }
     }
 
-    updateSlotClass(ui.slotFists, 'fists');
-    updateSlotClass(ui.slotPistol, 'pistol');
-    updateSlotClass(ui.slotRevolver, 'revolver');
-    updateSlotClass(ui.slotShotgun, 'shotgun');
-    updateSlotClass(ui.slotSmg, 'smg');
-    updateSlotClass(ui.slotAssaultRifle, 'assault_rifle');
-    updateSlotClass(ui.slotRifle, 'rifle');
-    updateSlotClass(ui.slotSniper, 'sniper');
+    updateSlotClass(ui.slotFists, 'fists', spec);
+    updateSlotClass(ui.slotPistol, 'pistol', spec);
+    updateSlotClass(ui.slotRevolver, 'revolver', spec);
+    updateSlotClass(ui.slotShotgun, 'shotgun', spec);
+    updateSlotClass(ui.slotSmg, 'smg', spec);
+    updateSlotClass(ui.slotAssaultRifle, 'assault_rifle', spec);
+    updateSlotClass(ui.slotRifle, 'rifle', spec);
+    updateSlotClass(ui.slotSniper, 'sniper', spec);
     // Ranura 8: cualquier arma pesada; ranura 9: explosivos
     if (ui.slotHeavy) {
       let heavyUnlocked = false;
-      for (let i = 0; i < HEAVY_WEAPON_IDS.length; i++) if (localPlayer.weapons[HEAVY_WEAPON_IDS[i]]?.unlocked) heavyUnlocked = true;
-      updateWeaponSlotIfChanged(hudCache, 'slot_heavy', ui.slotHeavy, heavyUnlocked, HEAVY_WEAPON_IDS.includes(localPlayer.equipped));
+      const heavyActive = HEAVY_WEAPON_IDS.includes(owner.equipped);
+      if (spec) heavyUnlocked = heavyActive;
+      else for (let i = 0; i < HEAVY_WEAPON_IDS.length; i++) if (localPlayer.weapons[HEAVY_WEAPON_IDS[i]]?.unlocked) heavyUnlocked = true;
+      updateWeaponSlotIfChanged(hudCache, 'slot_heavy', ui.slotHeavy, heavyUnlocked, heavyActive);
     }
-    updateSlotClass(ui.slotThrowable, 'throwable');
+    updateSlotClass(ui.slotThrowable, 'throwable', spec);
 
     const isReloading = Boolean(localPlayer.reloading);
     toggleClassIfChanged(hudCache, 'reloadHidden', ui.reloadWrap, 'hidden', !isReloading);
@@ -397,7 +416,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache,
         'actionBannerText',
         ui.actionBanner,
-        '💀 ELIMINADO — Observando el desenlace en el Valle del Cocora...'
+        localPlayer.spectatorLabel?.() || '💀 ELIMINADO — Observando el desenlace en el Valle del Cocora...'
       );
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
     } else if (localPlayer.state === PLAYER_STATE.PLANE) {
@@ -417,7 +436,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         const airLabel = rawLabel.toUpperCase();
         const text = disembark
           ? `✈️ ${airLabel} · AVANZANDO POR LA BODEGA HACIA LA RAMPA...`
-          : `✈️ ${airLabel} (${alt}m) · [V] Vista Cabina/Exterior — Pulsa [ESPACIO] o [F] para desembarcar`;
+          : `✈️ ${airLabel} (${alt}m) · [${K('camera')}] Vista Cabina/Exterior — Pulsa [${K('jump')}] o [${K('parachute')}] para desembarcar`;
         setTextIfChanged(hudCache, 'actionBannerText', ui.actionBanner, text);
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -433,7 +452,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'actionBannerText',
           ui.actionBanner,
-          `🦅 CAÍDA LIBRE · Alt: ${alt}m (Auto: ${PARACHUTE_CONFIG.autoDeployHeight}m) · ${spd} m/s — [ESPACIO]/[F] Paracaídas`
+          `🦅 CAÍDA LIBRE · Alt: ${alt}m (Auto: ${PARACHUTE_CONFIG.autoDeployHeight}m) · ${spd} m/s — [${K('jump')}]/[${K('parachute')}] Paracaídas`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -449,7 +468,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'actionBannerText',
           ui.actionBanner,
-          `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con WASD`
+          alt >= PARACHUTE_CONFIG.minClearanceToClose
+            ? `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con ${moveKeysHint()} · [${K('jump')}]/[${K('parachute')}] Cerrar`
+            : `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con ${moveKeysHint()}`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);

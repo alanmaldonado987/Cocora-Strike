@@ -9,6 +9,7 @@ import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from '.
 import { createWeaponVariantMesh } from '../player/weaponVariants.js';
 import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
+import { keyHint } from '../core/settings.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -320,7 +321,7 @@ export const lootMethods = {
         bestScore = score;
         out.kind = 'loot';
         out.id = item.id;
-        out.promptText = `[E] RECOGER ${lootItemLabel(item).toUpperCase()}`;
+        out.promptText = `[${keyHint('interact').toUpperCase()}] RECOGER ${lootItemLabel(item).toUpperCase()}`;
       }
     }
 
@@ -343,7 +344,7 @@ export const lootMethods = {
         bestScore = score;
         out.kind = 'door';
         out.id = d.id;
-        out.promptText = d.isOpen ? '[E] CERRAR PUERTA' : '[E] ABRIR PUERTA';
+        out.promptText = `[${keyHint('interact').toUpperCase()}] ${d.isOpen ? 'CERRAR' : 'ABRIR'} PUERTA`;
       }
     }
 

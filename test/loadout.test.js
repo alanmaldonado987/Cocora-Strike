@@ -1,4 +1,4 @@
-// Selector de la sala: personaje y arma inicial (validación, reparto al iniciar y viaje en el snapshot)
+// Selector de la sala: personaje (validación y viaje en el snapshot). El arma no se elige: todos con machete.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameRoom } from '../server/gameRoom.js';
@@ -16,34 +16,37 @@ function fakeIo() {
 const sock = (id) => ({ id, emit() {} });
 
 test('loadout: el saneado acepta solo valores del catálogo', () => {
-  assert.deepEqual(sanitizeLoadout({ character: 'selva', weapon: 'smg' }), { character: 'selva', weapon: 'smg' });
+  // El arma ya no se elige: cualquier valor (también de un perfil guardado de antes) vuelve al machete
+  assert.deepEqual(sanitizeLoadout({ character: 'selva', weapon: 'smg' }), { character: 'selva', weapon: 'fists' });
   assert.deepEqual(sanitizeLoadout({ character: 'paisa', weapon: 'fists' }), { character: 'paisa', weapon: 'fists' });
   assert.equal(sanitizeLoadout({ character: 'guerrillero' }).character, 'guerrillero');
   for (const o of [...CHARACTER_OPTIONS, ...STARTING_WEAPON_OPTIONS]) assert.ok(o.label && o.hint, `tarjeta sin texto: ${o.id}`);
   assert.deepEqual(sanitizeLoadout({ character: 'ninja', weapon: 'sniper' }), DEFAULT_LOADOUT, 'francotirador no es arma inicial');
   assert.deepEqual(sanitizeLoadout(null), DEFAULT_LOADOUT);
-  assert.deepEqual(sanitizers[C2S.SET_LOADOUT]({ character: 'oficial', weapon: 'pistol' }).loadout, { character: 'oficial', weapon: 'pistol' });
+  assert.deepEqual(sanitizers[C2S.SET_LOADOUT]({ character: 'oficial', weapon: 'pistol' }).loadout, { character: 'oficial', weapon: 'fists' });
+  assert.deepEqual(STARTING_WEAPON_OPTIONS.map((o) => o.id), ['fists'], 'solo machete al empezar');
+  assert.equal(sanitizers[C2S.SET_LOADOUT]({ character: 'base', level: 7.4 }).level, 7);
   assert.equal(sanitizers[C2S.SET_LOADOUT]('basura'), null);
   for (const o of STARTING_WEAPON_OPTIONS) assert.ok(WEAPONS[o.id], `arma inicial desconocida: ${o.id}`);
   for (let i = 0; i < 20; i++) assert.notEqual(randomCharacter(), 'auto');
   assert.ok(CHARACTER_OPTIONS.some((o) => o.id === 'auto'));
 });
 
-test('loadout: se aparece con el arma elegida en la mano y el personaje viaja en el world_tick', () => {
+test('loadout: todos aparecen con el machete (aunque pidan otra arma) y el personaje viaja en el world_tick', () => {
   const io = fakeIo();
   const room = new GameRoom(io);
   clearInterval(room.tickInterval);
   room.addHumanPlayer(sock('a'), 'Ana');
   room.addHumanPlayer(sock('b'), 'Beto');
-  room.setLoadout('a', sanitizeLoadout({ character: 'montana', weapon: 'shotgun' }));
+  // Un cliente viejo o tramposo que manda un arma: el servidor la ignora
+  room.setLoadout('a', { character: 'montana', weapon: 'shotgun' });
   room.startGame({ autoFillBots: false, botCount: 1 });
   const a = room.players.get('a');
   const b = room.players.get('b');
-  assert.equal(a.equipped, 'shotgun');
-  assert.equal(a.weapons.shotgun.unlocked, true);
-  assert.equal(a.weapons.shotgun.mag, WEAPONS.shotgun.magSize);
-  assert.ok(a.reserveAmmo > b.reserveAmmo, 'el arma inicial trae munición de reserva');
-  assert.equal(b.equipped, 'fists', 'sin elegir se aparece con el machete, como antes');
+  assert.equal(a.equipped, 'fists');
+  assert.equal(a.weapons.shotgun.unlocked, false, 'las armas solo salen del botín');
+  assert.equal(a.reserveAmmo, b.reserveAmmo);
+  assert.equal(b.equipped, 'fists');
   room.tick();
   const dec = new WorldTickDecoder();
   let snap = null;

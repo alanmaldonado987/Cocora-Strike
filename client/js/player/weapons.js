@@ -17,6 +17,7 @@ import {
   PLAYER_SLIDE_EYE_HEIGHT,
   stepFireAccumulator,
   raycastVoxels,
+  hasLineOfSight,
   PLAYER_STATE,
   MOVE_MODE,
   DEPLOY_CONFIG
@@ -27,6 +28,10 @@ const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
 const _fireCamOrigin = new THREE.Vector3();
 const _fireShotOrigin = new THREE.Vector3();
+const _fireEye = new THREE.Vector3();
+const _fireTmp = new THREE.Vector3();
+const _fxMuzzle = new THREE.Vector3();
+const _fxRight = new THREE.Vector3();
 
 const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   origin: { x: 0, y: 0, z: 0 },
@@ -326,14 +331,24 @@ export const weaponMethods = {
         this.camera.position.z
       );
       const camHit = raycastVoxels(mapData, _fireCamOrigin, _fireCamDir, wSpec.range + 20);
+      _fireEye.copy(_fireShotOrigin);
       if (this.avatar && this.equipped !== 'fists' && this.equipped !== 'throwable') {
         this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fireShotOrigin);
+        // Pegado a una pared la boca del arma queda dentro o al otro lado de ella: entonces el punto apuntado queda
+        // DETRÁS de la boca y la bala salía hacia atrás ("rebotaba"). En ese caso se dispara desde los ojos.
+        _fireTmp.set(camHit.point.x, camHit.point.y, camHit.point.z).sub(_fireShotOrigin);
+        if (_fireTmp.dot(_fireCamDir) < 0.25 || !hasLineOfSight(mapData, _fireEye, _fireShotOrigin, 0.04)) {
+          _fireShotOrigin.copy(_fireEye);
+        }
       }
       _fireAimDir.set(
         camHit.point.x - _fireShotOrigin.x,
         camHit.point.y - _fireShotOrigin.y,
         camHit.point.z - _fireShotOrigin.z
-      ).normalize();
+      );
+      // Si aun así el blanco queda detrás (o encima) del origen, se dispara recto hacia donde mira la cámara
+      if (_fireAimDir.dot(_fireCamDir) < 0.05) _fireAimDir.copy(_fireCamDir);
+      _fireAimDir.normalize();
     }
 
     if ((wSpec.pellets || 1) === 1) {
@@ -353,6 +368,20 @@ export const weaponMethods = {
 
     this.avatar?.triggerFireEffect();
     this.fpRig.triggerFire(this.equipped);
+    if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
+      if (this.cameraMode === 'first') {
+        // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
+        _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
+        this.camera.getWorldPosition(_fxMuzzle);
+        _fxMuzzle.addScaledVector(_fireCamDir, 0.8).addScaledVector(_fxRight, 0.13);
+        _fxMuzzle.y -= 0.13;
+      } else if (this.avatar?.getMuzzleWorldPosition) {
+        this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fxMuzzle);
+      } else {
+        _fxMuzzle.copy(_fireShotOrigin);
+      }
+      this.onShotFx({ weapon: this.equipped, muzzle: _fxMuzzle, forward: _fireCamDir });
+    }
 
     const slot = _shotPayloadPool[_shotPayloadCursor];
     _shotPayloadCursor = (_shotPayloadCursor + 1) & 7;

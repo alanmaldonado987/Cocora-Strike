@@ -16,7 +16,7 @@ Las fuentes originales están en `Modelos 3D/Sonidos (descargas)/` (fuera de git
 | Pasos en pasto y piedra (`steps/step_grass_*`, `steps/step_stone_*`) | [Fantozzi's Footsteps (Grass/Sand & Stone)](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi (subido por qubodup) | CC0 |
 | Pasos en madera, piedra, hojas, grava y barro (`steps/`) | [Different steps on wood, stone, leaves, gravel and mud](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds | CC0 |
 | Puertas que abren y cierran (`doors/door_open_*`, `doors/door_close_*`) | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |
-| Puertas, ropa, paracaídas, recogida, pisadas y clics (`doors/`, `cloth/`, `ui/`, `steps/step_sand_*`) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
+| Puertas, ropa, recogida, pisadas y clics (`doors/`, `cloth/`, `ui/`, `steps/step_sand_*`) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
 | Ventana rota (`glass/glass_break_1.wav`) | [Glass Burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Disparo M60, variante ráfaga (`shots/lmg_m60_2.wav`) | [Shot Beretta M12 9mm](https://bigsoundbank.com/shot-beretta-m12-9-mm-s0437.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Disparo M2 .50, variante seca (`shots/hmg_m2_1.wav`) | [Shot in .357 Magnum](https://bigsoundbank.com/shot-in-357-magnum-9-mm-s0438.html) | Joseph Sardin (BigSoundBank) | CC0 |
@@ -24,6 +24,8 @@ Las fuentes originales están en `Modelos 3D/Sonidos (descargas)/` (fuera de git
 | Grito de dolor (`player/hurt_5.wav`) | [Cry of Pain](https://bigsoundbank.com/cry-of-pain-s2361.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Deslizamiento (`player/slide_*.wav`, recortes de pasos en grava) | [Footsteps on gravels #2](https://bigsoundbank.com/footsteps-on-gravels-2-s1117.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Salto (`player/jump_*.wav`) | [Jumping on dirt road](https://bigsoundbank.com/jumping-on-dirt-road-1-s1837.html), [Jumping on Grass](https://bigsoundbank.com/jumping-on-grass-1-s1839.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Paracaídas al abrirse (`cloth/parachute_open_1.wav`) | [Flag #3](https://bigsoundbank.com/flag-3-s1789.html) (bandera de nailon sacudida) | Joseph Sardin (BigSoundBank) | CC0 |
+| Paracaídas al cerrarse (`cloth/parachute_close_1.wav`) | [Flag in the Wind #2](https://bigsoundbank.com/flag-in-the-wind-2-s1633.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Caída fuerte (`player/body_fall.wav`) | [Body Fall #1](https://bigsoundbank.com/body-fall-1-s2452.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Disparo M60 y M2 .50 (`shots/lmg_m60_1.wav`; `shots/hmg_m2_2.wav` es la misma toma 22 % más grave) | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | **CC-BY 4.0** |
 | Quejidos al recibir daño (`player/hurt_1..4.wav`) | [DAMAGE SOUNDS (Male) - Audio Pack](https://opengameart.org/content/damage-sounds-male-audio-pack) | VoiceBosch (SoundBiter SFX) | **CC-BY-SA 4.0** |

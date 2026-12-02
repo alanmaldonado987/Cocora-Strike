@@ -1060,7 +1060,7 @@ export class SoundEngine {
   /** Cerrar el paracaídas: tela que se suelta y el viento que vuelve a golpear. */
   playParachuteClose() {
     if (!this.ctx || this.muted) return;
-    if (this.playSample('cloth', { volume: 0.55, pitch: 0.8, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    if (this.playSample('parachute_close', { volume: 0.6, pitch: 0.9, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
     this.playFilteredNoise(0.35, 1400, 500, 0.3, { priority: VOICE_PRIORITY.LOCAL });
   }
 
@@ -1069,7 +1069,7 @@ export class SoundEngine {
     const t = this.ctx.currentTime;
     const p = this._vary(0.06);
     const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
-    if (this.playSample('parachute_open', { volume: 0.7, pitch: 0.85, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    if (this.playSample('parachute_open', { volume: 0.75, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
     // Sin muestras: apertura sintetizada en dos fases
     // Fase 1: liberación (ruido paso-alto muy corto + tic del broche)
     this.playFilteredNoise(0.06, 2800 * p, 1900, 0.3, local(t, 0.002, { filterType: 'highpass', q: 0.8 }));

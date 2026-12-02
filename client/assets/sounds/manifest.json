@@ -221,8 +221,7 @@
    "cloth/cloth_4.wav"
   ],
   "parachute_open": [
-   "cloth/parachute_open_1.wav",
-   "cloth/parachute_open_2.wav"
+   "cloth/parachute_open_1.wav"
   ],
   "throw_whoosh": [
    "explosives/throw_whoosh_1.wav",
@@ -291,6 +290,9 @@
   ],
   "body_fall": [
    "player/body_fall.wav"
+  ],
+  "parachute_close": [
+   "cloth/parachute_close_1.wav"
   ]
  }
 }

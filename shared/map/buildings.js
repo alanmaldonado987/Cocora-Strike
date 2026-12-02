@@ -10,10 +10,12 @@ import {
   WORLD_HALF
 } from '../config.js';
 import {
+  createRNG,
   getRiverCenterWorldX,
   smoothstep
 } from '../math.js';
 import { placeEraStructures } from './eraStructures.js';
+import { pickBuildingWindowStyles, pickBuildingDoorStyles } from './openingStyles.js';
 
 /**
  * Cuevas, puentes, arquitectura multinivel (pueblo de Salento, fincas, puestos), casas destruidas, ruinas,
@@ -64,11 +66,13 @@ export function* buildStructuresSteps(ctx) {
     ruinedHouses,
     ruins,
     salento,
+    seed,
     surfaceGrid,
     surfaceHeights,
     V,
     windows
   } = ctx;
+  const openingRng = createRNG(((seed || 202699) ^ 0x51a7e170) >>> 0);
 
   yield;
   // ==================== 2. CUEVAS ROCOSAS EXPLORABLES EN LAS MONTAÑAS ====================
@@ -332,16 +336,30 @@ export function* buildStructuresSteps(ctx) {
     ];
     const stairs = [];
     const balconies = [];
+    const winStyles = pickBuildingWindowStyles(kind, openingRng);
+    const doorStyles = pickBuildingDoorStyles(kind, openingRng);
+    let bldWinSeq = 0;
 
-    // Helper para muros perimetrales de cada piso (con puertas interactivas/destructibles y ventanas de cristal rompibles)
+    // Helper para muros perimetrales de cada piso (con puertas interactivas/destructibles y ventanas de cristal/GLB rompibles)
     const addLevelWall = (axis, fixedCoord, spanMin, spanMax, yBase, hasDoorOpening, isExteriorGround = false) => {
       const mid = (spanMin + spanMax) * 0.5;
       if (!hasDoorOpening) {
         const winHalfW = Math.min(1.18, (spanMax - spanMin) * 0.22);
+        const winOpenW = Number((winHalfW * 2).toFixed(3));
         const winH = 1.44;
         const winId = `win_${windows.length + 1}`;
+        const isGroundLevel = Math.abs(yBase - floorY) < 0.08;
+        // Combinar determinísticamente ventanas coloniales transparentes (en PB para ver el interior) con las 11 GLB
+        const winRoll = openingRng();
+        const style =
+          isGroundLevel && winRoll < 0.42
+            ? 'colonial_glass'
+            : bldWinSeq++ % 3 === 2
+              ? winStyles.secondary
+              : winStyles.primary;
         let winCol = null;
         if (axis === 'z') {
+          const rotY = fixedCoord > z ? 0 : Math.PI;
           colliders.addBox(spanMin, mid - winHalfW, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
           colliders.addBox(mid + winHalfW, spanMax, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
           colliders.addBox(mid - winHalfW, mid + winHalfW, yBase, yBase + 0.94, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'sill', { windowId: winId });
@@ -353,12 +371,16 @@ export function* buildStructuresSteps(ctx) {
             y: yBase + 0.94,
             z: fixedCoord,
             axis: 'z',
-            width: winHalfW * 2 - 0.08,
+            rotY,
+            width: winOpenW,
             height: winH,
+            depth: 0.22,
+            style,
             broken: false,
             collider: winCol
           });
         } else {
+          const rotY = fixedCoord > x ? Math.PI * 0.5 : -Math.PI * 0.5;
           colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, spanMin, mid - winHalfW, false, 'wall');
           colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, mid + winHalfW, spanMax, false, 'wall');
           colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + 0.94, mid - winHalfW, mid + winHalfW, false, 'sill', { windowId: winId });
@@ -370,8 +392,11 @@ export function* buildStructuresSteps(ctx) {
             y: yBase + 0.94,
             z: mid,
             axis: 'x',
-            width: winHalfW * 2 - 0.08,
+            rotY,
+            width: winOpenW,
             height: winH,
+            depth: 0.22,
+            style,
             broken: false,
             collider: winCol
           });
@@ -863,6 +888,9 @@ export function* buildStructuresSteps(ctx) {
         kind === 'church' || kind === 'mirador'
           ? null
           : { tableX: x - 1.2, tableZ: z - 0.8, crateX: x - w * 0.5 + 0.9, crateZ: z - d * 0.5 + 0.9 },
+      windowStyle: winStyles.primary,
+      doorStyle: doorStyles.ground,
+      balconyDoorStyle: doorStyles.balcony,
       walkableSlabs,
       stairs,
       balconies

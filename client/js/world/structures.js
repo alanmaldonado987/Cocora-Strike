@@ -13,7 +13,6 @@ import {
   buildColonialRoofTilesGeo,
   buildColonialGablesGeo,
   buildColonialRailingGeo,
-  buildColonialWindowGroup,
   buildCleanStoneBridge,
   buildExternalCocoraSignGroup
 } from '/Modelos%203D/cocoraModels.js';
@@ -21,6 +20,7 @@ import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCorniceRingGeometry } from './corniceGeometry.js';
 import { buildHouseInteriorArchitecture } from './cocoraInteriors.js';
 import { createCocoraModel } from './cocoraAssets.js';
+import { buildFittedWindowGroup } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
 import {
@@ -352,7 +352,7 @@ export const structureMethods = {
       const floorH = b.floorH || 3.60;
       const floors = b.floors || 1;
 
-      const buildLevelFacade = (axis, fixedCoord, length, yBase, hasDoor, showZocalo) => {
+      const buildLevelFacade = (axis, fixedCoord, length, fullWallSpan, yBase, hasDoor, showZocalo) => {
         const zocH = showZocalo ? 0.94 : 0.28;
         const center = axis === 'z' ? b.x : b.z;
         const halfL = length * 0.5;
@@ -371,15 +371,15 @@ export const structureMethods = {
         };
 
         if (!hasDoor) {
-          // Vanos reales abiertos en el muro para que las ventanas transparentes dejen ver el interior amoblado
-          const winW = Math.min(2.35, length * 0.44);
+          // Vano alineado al milímetro con buildings.js: winOpenW = min(2.36, fullWallSpan * 0.44), Y = [0.94..2.38]
+          const winW = Math.min(2.36, fullWallSpan * 0.44);
           const sideL = halfL - winW * 0.5;
           addSeg(center, length, yBase, zocH, zocaloMat, 0.03);
           if (zocH < 0.94) addSeg(center, length, yBase + zocH, 0.94 - zocH, wallMat, 0.0);
           addSeg(center - winW * 0.5 - sideL * 0.5, sideL, yBase + 0.94, 1.44, wallMat);
           addSeg(center + winW * 0.5 + sideL * 0.5, sideL, yBase + 0.94, 1.44, wallMat);
           addSeg(center, length, yBase + 2.38, floorH - 2.38, wallMat);
-          addSeg(center, winW + 0.26, yBase + 2.38, 0.10, CM.woodBeam, 0.08);
+          addSeg(center, winW + 0.18, yBase + 2.385, 0.09, CM.woodBeam, 0.05);
         } else {
           const sideLen = halfL - doorW * 0.5;
           const leftC = center - doorW * 0.5 - sideLen * 0.5;
@@ -402,10 +402,10 @@ export const structureMethods = {
         const westDoor = isGround && floors === 1 && b.doorSide === 'west';
         const eastDoor = isGround && floors === 1 && b.doorSide === 'east';
 
-        buildLevelFacade('z', b.z + b.d * 0.5, b.w, yBase, southDoor, isGround);
-        buildLevelFacade('z', b.z - b.d * 0.5, b.w, yBase, northDoor, isGround);
-        buildLevelFacade('x', b.x - b.w * 0.5, b.d - wt, yBase, westDoor, isGround);
-        buildLevelFacade('x', b.x + b.w * 0.5, b.d - wt, yBase, eastDoor, isGround);
+        buildLevelFacade('z', b.z + b.d * 0.5, b.w, b.w, yBase, southDoor, isGround);
+        buildLevelFacade('z', b.z - b.d * 0.5, b.w, b.w, yBase, northDoor, isGround);
+        buildLevelFacade('x', b.x - b.w * 0.5, b.d - wt, b.d, yBase, westDoor, isGround);
+        buildLevelFacade('x', b.x + b.w * 0.5, b.d - wt, b.d, yBase, eastDoor, isGround);
 
         // Cornisa colonial de terracota entre niveles (ColonialHouse.tsx)
         if (f > 0) {
@@ -639,7 +639,7 @@ export const structureMethods = {
     for (const w of map.windows || []) {
       const frameHex = shutterPalette[winIdx % shutterPalette.length];
       winIdx++;
-      const { group: wg } = buildColonialWindowGroup(w, frameHex);
+      const { group: wg } = buildFittedWindowGroup(w, frameHex, this.sharedMaterials);
       this.windowBatcher.add(w.id, wg);
       this.windowVisuals.set(w.id, { data: w });
     }

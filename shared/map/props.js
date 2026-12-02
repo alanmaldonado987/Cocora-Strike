@@ -2,6 +2,7 @@
 // Props del mapa: vegetación orgánica sin cuadrículas, cobertura táctica con colisión deslizante y spawns de fauna.
 // @ts-check
 
+import { fitRockCollider } from './rockShape.js';
 import {
   fbm2D,
   getRiverCenterWorldX,
@@ -22,14 +23,14 @@ import {
  */
 
 /**
- * Colisión de una roca a la medida de lo que se ve. El modelo de roca (boulder.glb de CocoraStrikeUnity, y el canto
- * rodado) mide de radio ~0.62 veces su escala horizontal y ~0.68 de alto: los colisionadores anteriores (0.42-0.43)
- * eran de la roca procedural vieja y dejaban medio metro o más de roca atravesable en las grandes.
+ * Colisión de una roca con su forma real: inclinada y escalada como se dibuja (ver ./rockShape.js). Antes era un
+ * cilindro vertical centrado en la base, más angosto que el modelo y sin tener en cuenta la inclinación: la roca se
+ * atravesaba, sobre todo por el lado hacia el que se inclina.
+ * @param {number} sink cuánto se hunde el cilindro bajo la base (rocas del cauce: hasta el lecho del río)
  */
-const ROCK_COLLIDER_RADIUS = 0.58;
-const ROCK_COLLIDER_HEIGHT = 0.64;
-function addRockCollider(colliders, x, z, baseY, sx, sy, sz, sink = 0.5) {
-  colliders.addCylinder(x, z, ROCK_COLLIDER_RADIUS * Math.max(sx, sz), baseY - sink, baseY + ROCK_COLLIDER_HEIGHT * sy, 'boulder');
+function addRockCollider(colliders, x, y, z, sx, sy, sz, rotX, rotY, rotZ, sink = 0.5) {
+  const c = fitRockCollider(x, y, z, sx, sy, sz, rotX, rotY, rotZ);
+  colliders.addCylinder(c.x, c.z, c.r, y - sink, c.top, 'boulder');
 }
 
 export function buildProps(ctx) {
@@ -105,7 +106,10 @@ export function buildProps(ctx) {
     const csx = sz * (0.9 + rng() * 0.22);
     const csy = sz * (0.82 + rng() * 0.28);
     const csz = sz * (0.9 + rng() * 0.22);
-    addRockCollider(colliders, rx, rz, ry, csx, csy, csz);
+    const crx = (rng() - 0.5) * 0.45;
+    const cry = rng() * Math.PI * 2;
+    const crz = (rng() - 0.5) * 0.45;
+    addRockCollider(colliders, rx, ry, rz, csx, csy, csz, crx, cry, crz);
     props.boulders.push({
       x: rx,
       y: ry,
@@ -114,9 +118,9 @@ export function buildProps(ctx) {
       sx: csx,
       sy: csy,
       sz: csz,
-      rotX: (rng() - 0.5) * 0.45,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.45,
+      rotX: crx,
+      rotY: cry,
+      rotZ: crz,
       colorHex: craterColors[i % craterColors.length]
     });
   }
@@ -133,7 +137,10 @@ export function buildProps(ctx) {
     const rsy = rockScale * (0.78 + rng() * 0.22);
     const rsz = rockScale * (0.95 + rng() * 0.22);
     // Desde el lecho hasta la parte que sobresale del agua
-    addRockCollider(colliders, cx, wz, emergenceY, rsx, rsy, rsz, emergenceY - bedY + 0.4);
+    const rrx = (rng() - 0.5) * 0.55;
+    const rry = rng() * Math.PI * 2;
+    const rrz = (rng() - 0.5) * 0.55;
+    addRockCollider(colliders, cx, emergenceY, wz, rsx, rsy, rsz, rrx, rry, rrz, emergenceY - bedY + 0.4);
     props.riverCobbles.push({
       x: cx,
       y: emergenceY,
@@ -142,9 +149,9 @@ export function buildProps(ctx) {
       sx: rsx,
       sy: rsy,
       sz: rsz,
-      rotX: (rng() - 0.5) * 0.55,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.55,
+      rotX: rrx,
+      rotY: rry,
+      rotZ: rrz,
       colorHex: wetRiverRockColors[Math.floor(rng() * wetRiverRockColors.length)]
     });
     props.riverFoam.push({ x: cx, y: WATER_LEVEL + 0.05, z: wz, scale: rockScale * 0.95, rotY: rng() * Math.PI * 2 });
@@ -171,7 +178,10 @@ export function buildProps(ctx) {
     const bsx = sz * (0.92 + rng() * 0.28);
     const bsy = sz * (0.72 + rng() * 0.28);
     const bsz = sz * (0.92 + rng() * 0.28);
-    addRockCollider(colliders, rx, wz, ry, bsx, bsy, bsz, 0.6);
+    const brx = (rng() - 0.5) * 0.85;
+    const bry = rng() * Math.PI * 2;
+    const brz = (rng() - 0.5) * 0.85;
+    addRockCollider(colliders, rx, ry, wz, bsx, bsy, bsz, brx, bry, brz, 0.6);
     props.riverCobbles.push({
       x: rx,
       y: ry,
@@ -180,9 +190,9 @@ export function buildProps(ctx) {
       sx: bsx,
       sy: bsy,
       sz: bsz,
-      rotX: (rng() - 0.5) * 0.85,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.85,
+      rotX: brx,
+      rotY: bry,
+      rotZ: brz,
       colorHex: wetRiverRockColors[Math.floor(rng() * wetRiverRockColors.length)]
     });
   }
@@ -420,7 +430,10 @@ export function buildProps(ctx) {
     const vsx = sizeMeters * (0.88 + rng() * 0.26);
     const vsy = sizeMeters * (0.80 + rng() * 0.32);
     const vsz = sizeMeters * (0.88 + rng() * 0.26);
-    addRockCollider(colliders, wx, wz, gy, vsx, vsy, vsz, 0.8);
+    const vrx = (rng() - 0.5) * 0.62;
+    const vry = rng() * Math.PI * 2;
+    const vrz = (rng() - 0.5) * 0.62;
+    addRockCollider(colliders, wx, gy, wz, vsx, vsy, vsz, vrx, vry, vrz, 0.8);
     props.boulders.push({
       x: wx,
       y: gy,
@@ -429,9 +442,9 @@ export function buildProps(ctx) {
       sx: vsx,
       sy: vsy,
       sz: vsz,
-      rotX: (rng() - 0.5) * 0.62,
-      rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.62,
+      rotX: vrx,
+      rotY: vry,
+      rotZ: vrz,
       colorHex
     });
   }

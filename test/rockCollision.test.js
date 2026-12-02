@@ -1,5 +1,6 @@
 // test/rockCollision.test.js
-// Las rocas se pueden atravesar solo si su colisión es más chica que el modelo: aquí se camina contra ellas.
+// Las rocas se dibujan inclinadas y con escala distinta en cada eje: su colisión debe seguir esa forma, o se
+// atraviesan por el lado hacia el que se inclinan. Aquí se camina contra ellas desde 8 direcciones.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,56 +12,58 @@ import {
   createPlayerKinematicState,
   stepPlayer
 } from '../shared/mapData.js';
+import { fitRockCollider } from '../shared/map/rockShape.js';
 
 const map = generateCocoraMap(DEFAULT_MAP_SEED);
-// Radio horizontal del modelo de roca (boulder.glb ajustado) por unidad de escala, medido en el cliente
-const VISUAL_RADIUS = 0.62;
 
-/** Camina 4 s hacia el centro de la roca desde 7 m y devuelve lo más cerca que llegó del centro. */
-function closestApproach(rock) {
-  const yaw0 = 1.3; // siempre desde el mismo lado (prueba determinista)
-  const start = { x: rock.x + Math.sin(yaw0) * 7, z: rock.z + Math.cos(yaw0) * 7 };
-  const st = createPlayerKinematicState({
-    x: start.x,
-    y: map.getFloorBelowY(start.x, rock.y + 4, start.z),
-    z: start.z,
-    onGround: true,
-    state: PLAYER_STATE.GROUND
-  });
-  let best = Infinity;
-  for (let i = 0; i < 240; i++) {
-    // moveX / moveZ son la dirección en el mundo: derecho hacia el centro de la roca
-    const dx = rock.x - st.x;
-    const dz = rock.z - st.z;
+/** Camina hacia el centro real de la roca desde 7 m en la dirección `ang`. */
+function walkInto(rock, c, ang) {
+  const sx = c.x + Math.sin(ang) * 7;
+  const sz = c.z + Math.cos(ang) * 7;
+  const st = createPlayerKinematicState({ x: sx, y: map.getFloorBelowY(sx, rock.y + 4, sz), z: sz, onGround: true, state: PLAYER_STATE.GROUND });
+  let closest = Infinity;
+  for (let i = 0; i < 220; i++) {
+    // moveX / moveZ: dirección en el mundo
+    const dx = c.x - st.x;
+    const dz = c.z - st.z;
     const len = Math.hypot(dx, dz) || 1;
     stepPlayer(st, { moveX: dx / len, moveZ: dz / len, yaw: Math.atan2(dx, dz), pitch: 0, buttons: 0 }, SIM_DT, map);
-    if (st.y < rock.y + rock.sy * 0.5) best = Math.min(best, Math.hypot(st.x - rock.x, st.z - rock.z));
+    // Lo que cuenta es el cuerpo a la altura de la roca (subirse encima de una roca baja está bien)
+    if (st.y < c.top - 0.25) closest = Math.min(closest, Math.hypot(st.x - c.x, st.z - c.z));
   }
-  return best;
+  return closest;
 }
 
-test('rocas: el jugador no se mete dentro de las rocas grandes', () => {
-  const big = map.props.boulders
-    .filter((b) => b.scale > 2.2 && map.getSlopeAt(b.x, b.z) < 0.3)
-    .slice(0, 6);
-  assert.ok(big.length >= 3, 'hay rocas grandes para probar');
-  for (const rock of big) {
-    const visual = VISUAL_RADIUS * Math.max(rock.sx, rock.sz);
-    const closest = closestApproach(rock);
-    // El cuerpo del jugador (centro + su radio) se detiene en la superficie de la roca, con un margen de 25 cm
-    // por lo irregular del modelo. Con las colisiones anteriores quedaba ~0.6 m dentro.
-    assert.ok(
-      closest >= visual + PLAYER_RADIUS - 0.25,
-      `roca en (${rock.x.toFixed(1)}, ${rock.z.toFixed(1)}) escala ${rock.scale.toFixed(2)}: llegó a ${closest.toFixed(2)} m del centro (modelo ${visual.toFixed(2)} m)`
-    );
+test('rocas: no se atraviesan por ningún lado (también por el que se inclinan)', () => {
+  const rocks = map.props.boulders.filter((b) => b.scale > 1.6 && map.getSlopeAt(b.x, b.z) < 0.35).slice(0, 25);
+  assert.ok(rocks.length >= 10, 'hay rocas grandes para probar');
+  const inside = [];
+  for (const rock of rocks) {
+    const c = fitRockCollider(rock.x, rock.y, rock.z, rock.sx, rock.sy, rock.sz, rock.rotX, rock.rotY, rock.rotZ);
+    for (let k = 0; k < 8; k++) {
+      const closest = walkInto(rock, c, (k / 8) * Math.PI * 2);
+      // Cuerpo del jugador (centro + radio) dentro de la forma real de la roca: más de 10 cm = se mete
+      if (closest - PLAYER_RADIUS - c.r < -0.1) inside.push(`(${rock.x.toFixed(1)}, ${rock.z.toFixed(1)}) dir ${k}`);
+    }
   }
+  assert.deepEqual(inside, [], `se mete en: ${inside.join(', ')}`);
+});
+
+test('rocas: la colisión sigue el centro real de la roca inclinada', () => {
+  // Una roca alta muy inclinada: el centro de lo que se ve a la altura del cuerpo se corre respecto de la base
+  const c = fitRockCollider(0, 0, 0, 3, 4, 3, 0.31, 0, 0);
+  assert.ok(Math.abs(c.z) > 0.2, `centro corrido ${c.z.toFixed(2)} m`);
+  const flat = fitRockCollider(0, 0, 0, 3, 4, 3, 0, 0, 0);
+  assert.ok(Math.abs(flat.x) < 0.1 && Math.abs(flat.z) < 0.1);
+  assert.ok(flat.r > 1.6 && flat.r < 1.9, `radio ${flat.r.toFixed(2)}`);
 });
 
 test('rocas: también las pequeñas tienen colisión', () => {
   const small = map.props.boulders.filter((b) => b.scale < 1.1);
   assert.ok(small.length > 0);
   for (const rock of small.slice(0, 10)) {
-    const near = map.colliders.querySegmentXZ(rock.x - 0.1, rock.z, rock.x + 0.1, rock.z);
-    assert.ok(near.some((c) => c.tag === 'boulder' && Math.hypot(c.x - rock.x, c.z - rock.z) < 0.01), 'roca chica sin colisión');
+    const c = fitRockCollider(rock.x, rock.y, rock.z, rock.sx, rock.sy, rock.sz, rock.rotX, rock.rotY, rock.rotZ);
+    const near = map.colliders.querySegmentXZ(c.x - 0.1, c.z, c.x + 0.1, c.z);
+    assert.ok(near.some((o) => o.tag === 'boulder' && Math.hypot(o.x - c.x, o.z - c.z) < 0.01), 'roca chica sin colisión');
   }
 });

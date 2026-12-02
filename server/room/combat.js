@@ -31,6 +31,12 @@ export function sanitizeDeployTarget(origin, target, wSpec) {
   return { x: target.x, y: target.y, z: target.z };
 }
 
+/** Posición horizontal (x, z) del origen del daño, redondeada al cm; null si no hay (tormenta, caída...). */
+function damageSourceXZ(src) {
+  if (!src || !Number.isFinite(src.x) || !Number.isFinite(src.z)) return null;
+  return { x: Math.round(src.x * 100) / 100, z: Math.round(src.z * 100) / 100 };
+}
+
 export const combatMethods = {
   handleShoot(socketId, payload) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
@@ -338,7 +344,8 @@ export const combatMethods = {
     };
   },
 
-  damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null) {
+  // sourcePos: de dónde vino el daño (explosión, animal) para el indicador de dirección; por defecto, el atacante
+  damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
 
     victim.hp = Math.max(0, victim.hp - amount);
@@ -355,7 +362,8 @@ export const combatMethods = {
       maxHp: victim.maxHp,
       isHeadshot,
       source: sourceName,
-      hitPoint: hitPoint || { x: victim.x, y: victim.y + 1.1, z: victim.z }
+      hitPoint: hitPoint || { x: victim.x, y: victim.y + 1.1, z: victim.z },
+      from: damageSourceXZ(sourcePos || attacker)
     });
 
     if (victim.hp <= 0 && !victim.isDummy) {
@@ -364,6 +372,7 @@ export const combatMethods = {
       victim.alive = false;
       victim.isSliding = false;
       victim.isCrouching = false;
+      victim.isProne = false;
       victim.healingUntil = 0;
       victim.healingItem = null;
       victim.state = PLAYER_STATE.DEAD;

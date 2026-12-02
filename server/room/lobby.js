@@ -348,6 +348,7 @@ export const lobbyMethods = {
       p.onGround = false;
       p.isSliding = false;
       p.isCrouching = false;
+      p.isProne = false;
       p.moveMode = MOVE_MODE.SEATED;
       p.jumpAltitude = PARACHUTE_CONFIG.planeHeightAboveValley;
       p.fallPeakY = this.plane.y;
@@ -431,6 +432,7 @@ export const lobbyMethods = {
       p.kills = 0;
       p.isSliding = false;
       p.isCrouching = false;
+      p.isProne = false;
       p.state = PLAYER_STATE.LOBBY;
     }
 

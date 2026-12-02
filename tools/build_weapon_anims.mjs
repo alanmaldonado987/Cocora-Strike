@@ -13,7 +13,8 @@ import { prune, dedup, meshopt } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 /**
- * file: descarga de Meshy (acción de su biblioteca entre paréntesis); from/to: tramo (s); reverse: al revés.
+ * file: descarga de Meshy (acción de su biblioteca entre paréntesis); from/to: tramo (s); reverse: al revés;
+ * inPlace: se quita el avance horizontal de la cadera (el juego mueve al personaje), conservando el balanceo.
  */
 export const WEAPON_ANIM_SOURCES = Object.freeze([
   { file: 'machete_slash.glb', name: 'machete_slash', from: 0, to: 1.53 }, // 219 Right-hand Sword Slash
@@ -22,7 +23,10 @@ export const WEAPON_ANIM_SOURCES = Object.freeze([
   { file: 'place_side.glb', name: 'place_mine', from: 0.3, to: 3.6 }, // 274 Crouch Pick Up Place Side: agacharse y dejar
   { file: 'kneel_one_knee.glb', name: 'kneel_down', from: 0, to: 1.6, reverse: true }, // 365 Kneel on One Knee and Stand
   { file: 'kneel_reload.glb', name: 'kneel_reload', from: 0, to: 6.9 }, // 165 Kneeling Reload
-  { file: 'carry_heavy.glb', name: 'carry_heavy', from: 0, to: 0.967 } // 610 Carry Heavy Cannon Forward (en el sitio)
+  { file: 'carry_heavy.glb', name: 'carry_heavy', from: 0, to: 0.967 }, // 610 Carry Heavy Cannon Forward (en el sitio)
+  // Cuerpo a tierra: pose de tendido con el fusil (se congela en 0 s) y arrastrarse (al revés y sin avance de cadera)
+  { file: 'prone_reload.glb', name: 'prone_idle', from: 0, to: 0.5 }, // 168 Prone Reload: primer instante, fusil al frente
+  { file: 'crawl_backward.glb', name: 'prone_crawl', from: 0, to: 1, reverse: true, inPlace: true } // 549 Crawl Backward
 ]);
 
 await MeshoptDecoder.ready;
@@ -66,6 +70,20 @@ function trimSampler(times, values, stride, from, to, reverse, isQuat) {
   return { T, V };
 }
 
+/** Avance lineal de la cadera en X/Z (del primer al último fotograma) restado: el clip queda en el sitio y en bucle. */
+function removeHorizontalDrift(T, V) {
+  const n = T.length;
+  if (n < 2) return;
+  const dur = T[n - 1] - T[0] || 1;
+  const dx = V[(n - 1) * 3] - V[0];
+  const dz = V[(n - 1) * 3 + 2] - V[2];
+  for (let i = 0; i < n; i++) {
+    const k = (T[i] - T[0]) / dur;
+    V[i * 3] -= dx * k;
+    V[i * 3 + 2] -= dz * k;
+  }
+}
+
 const [srcDir, outArg] = process.argv.slice(2);
 if (!srcDir) {
   console.error('Uso: node tools/build_weapon_anims.mjs <carpeta con los GLB de Meshy> [salida]');
@@ -99,6 +117,7 @@ for (const spec of WEAPON_ANIM_SOURCES) {
     const output = sampler.getOutput();
     const stride = output.getElementSize();
     const { T, V } = trimSampler(input.getArray(), output.getArray(), stride, spec.from, Math.min(spec.to, input.getMax([])[0]), spec.reverse, pathName === 'rotation');
+    if (spec.inPlace && pathName === 'translation' && target.getName() === 'Hips') removeHorizontalDrift(T, V);
     const s = out.createAnimationSampler()
       .setInput(out.createAccessor().setType('SCALAR').setArray(T).setBuffer(buffer))
       .setOutput(out.createAccessor().setType(output.getType()).setArray(V).setBuffer(buffer))

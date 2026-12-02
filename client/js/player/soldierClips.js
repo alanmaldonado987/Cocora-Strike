@@ -24,7 +24,10 @@ export const SOLDIER_CLIPS = Object.freeze({
   placeMine: 'place_mine',
   kneelDown: 'kneel_down',
   kneelReload: 'kneel_reload',
-  carryHeavy: 'carry_heavy'
+  carryHeavy: 'carry_heavy',
+  // Cuerpo a tierra (soldier_weapons.anim.glb): pose tendida con el fusil y arrastrarse
+  proneIdle: 'prone_idle',
+  proneCrawl: 'prone_crawl'
 });
 
 /** Velocidades (m/s) a las que los clips de caminar/correr/agachado se ven a ritmo 1:1. */
@@ -36,7 +39,20 @@ const WALK_CLIP_CYCLE = 1.17;
 const RUN_CLIP_CYCLE = 0.73;
 
 /** Nodos del grafo de animación (máquina de estados + blend trees de Animouse, ver soldierAnimGraph.js). */
-export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', slide: 'slide', dead: 'dead', kneel: 'kneel' });
+export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', slide: 'slide', dead: 'dead', kneel: 'kneel', prone: 'prone', idleLook: 'idleLook' });
+/**
+ * Reposo: el clip Idle de Meshy mira y gira el torso de izquierda a derecha sin parar (cabeza ±50°, cadera hasta 40°)
+ * y se mezclaba también al arrancar a caminar. De pie y quieto se usa su primer instante como pose tranquila
+ * (IDLE_CALM_CLIP, con respiración procedural en el avatar) y el giro completo solo tras IDLE_LOOK_AFTER_S quieto,
+ * una vez (dura lo que el clip, IDLE_LOOK_DURATION_S), y vuelve a esperar.
+ */
+export const IDLE_CALM_CLIP = 'idle_calm';
+export const IDLE_LOOK_AFTER_S = 7;
+export const IDLE_LOOK_DURATION_S = 4;
+/** Cuerpo a tierra: pose quieta (instante 0 de prone_idle) y velocidad (m/s) a la que el arrastre va a ritmo 1:1. */
+export const PRONE_HOLD_CLIP = 'prone_hold';
+export const PRONE_CRAWL_CLIP_SPEED = 0.375;
+export const PRONE_ANCHORS = Object.freeze({ hold: 0, crawl: PRONE_CRAWL_CLIP_SPEED });
 /** Ritmo del clip de arrodillarse para que dure lo que el montaje del mortero (1.6 s de clip / 1.1 s de montaje). */
 export const KNEEL_CLIP_RATE = 1.6 / 1.1;
 /** Pose de agachado quieto: un instante del clip de agachado convertido en clip propio (ancla 0 de su árbol). */
@@ -108,7 +124,7 @@ function loco(out, clip, timeScale, speed, aim) {
  * - skydive / parachute: pose procedural de planeo o de manos en las bandas del paracaídas.
  * - deployed: arrodillado junto a un arma emplazada (mortero, tatuco).
  */
-export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false } = {}) {
+export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false } = {}) {
   const speed = horizSpeed ?? 0;
   const aim = armed ? 1 : 0;
 
@@ -143,6 +159,17 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
 
   if (isSliding || moveMode === MOVE_MODE.SLIDE) return set(out, SOLDIER_CLIPS.slide, 1, false);
   if (moveMode === MOVE_MODE.JUMP || moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.VAULT) return set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
+  // Cuerpo a tierra: árbol propio (pose tendida <-> arrastrarse); sin pose de apuntado de pie encima
+  if (moveMode === MOVE_MODE.PRONE_CRAWL || moveMode === MOVE_MODE.PRONE_IDLE) {
+    const crawling = moveMode === MOVE_MODE.PRONE_CRAWL && speed > 0.1;
+    set(out, crawling ? SOLDIER_CLIPS.proneCrawl : SOLDIER_CLIPS.proneIdle, 1, true, crawling ? -1 : 0, 0);
+    out.node = SOLDIER_NODES.prone;
+    out.blend = crawling ? speed : 0;
+    // El clip avanza 0.375 m por ciclo: a la velocidad del juego (~1.15 m/s) va rápido; se acota para no agitarse
+    out.rate = crawling ? Math.max(0.8, Math.min(2.4, speed / PRONE_CRAWL_CLIP_SPEED)) : 1;
+    out.timeScale = out.rate;
+    return out;
+  }
   if (moveMode === MOVE_MODE.CROUCH_WALK) {
     set(out, SOLDIER_CLIPS.crouch, clampRate(speed / CROUCH_CLIP_SPEED), true, -1, aim);
     out.blend = speed;
@@ -164,5 +191,8 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
   }
   if (moveMode === MOVE_MODE.SPRINT) return loco(out, SOLDIER_CLIPS.run, clampRate(speed / RUN_CLIP_SPEED), speed, 0);
   if (moveMode === MOVE_MODE.WALK) return loco(out, SOLDIER_CLIPS.walk, clampRate(speed / WALK_CLIP_SPEED), speed, aim);
-  return loco(out, SOLDIER_CLIPS.idle, 1, speed, aim);
+  loco(out, SOLDIER_CLIPS.idle, 1, speed, aim);
+  // Quieto un buen rato: una pasada del clip completo (mirar alrededor)
+  if (idleLook && speed < 0.15) out.node = SOLDIER_NODES.idleLook;
+  return out;
 }

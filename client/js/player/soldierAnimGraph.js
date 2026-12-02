@@ -10,7 +10,17 @@
 
 import * as THREE from 'three';
 import { AnimationMachine, ClipState, LinearBlendTree } from 'animouse';
-import { SOLDIER_CLIPS, SOLDIER_NODES, LOCO_ANCHORS, CROUCH_ANCHORS, CROUCH_HOLD_CLIP, CROUCH_HOLD_AT_S } from './soldierClips.js';
+import {
+  SOLDIER_CLIPS,
+  SOLDIER_NODES,
+  LOCO_ANCHORS,
+  CROUCH_ANCHORS,
+  CROUCH_HOLD_CLIP,
+  CROUCH_HOLD_AT_S,
+  PRONE_HOLD_CLIP,
+  PRONE_ANCHORS,
+  IDLE_CALM_CLIP
+} from './soldierClips.js';
 
 export const GRAPH_FADE_S = 0.18;
 
@@ -79,11 +89,16 @@ export function createSoldierAnimGraph(mixer, clips) {
   const crouchClip = clips.get(SOLDIER_CLIPS.crouch);
   const crouchHold = action(CROUCH_HOLD_CLIP, true, crouchClip && createPoseClip(crouchClip, CROUCH_HOLD_AT_S, CROUCH_HOLD_CLIP));
 
+  // Reposo tranquilo: el primer instante de Idle (es también su último: el giro completo enlaza sin salto)
+  const idleClip = clips.get(SOLDIER_CLIPS.idle);
+  const idleCalm = action(IDLE_CALM_CLIP, true, idleClip && createPoseClip(idleClip, 0, IDLE_CALM_CLIP));
+  const idleLookAction = action(SOLDIER_CLIPS.idle, false);
+
   const states = {
     [SOLDIER_NODES.loco]: new LinearBlendTree([
       { action: reversed(SOLDIER_CLIPS.run), value: -LOCO_ANCHORS.run },
       { action: reversed(SOLDIER_CLIPS.walk), value: -LOCO_ANCHORS.walk },
-      { action: action(SOLDIER_CLIPS.idle, true), value: LOCO_ANCHORS.idle, isSynchronized: false },
+      { action: idleCalm, value: LOCO_ANCHORS.idle, isSynchronized: false },
       { action: action(SOLDIER_CLIPS.walk, true), value: LOCO_ANCHORS.walk },
       { action: action(SOLDIER_CLIPS.run, true), value: LOCO_ANCHORS.run }
     ]),
@@ -95,18 +110,33 @@ export function createSoldierAnimGraph(mixer, clips) {
     [SOLDIER_NODES.jump]: new ClipState(action(SOLDIER_CLIPS.jump, false)),
     [SOLDIER_NODES.swim]: new ClipState(action(SOLDIER_CLIPS.swim, true)),
     [SOLDIER_NODES.slide]: new ClipState(action(SOLDIER_CLIPS.slide, false)),
-    [SOLDIER_NODES.dead]: new ClipState(action(SOLDIER_CLIPS.dead, false))
+    [SOLDIER_NODES.dead]: new ClipState(action(SOLDIER_CLIPS.dead, false)),
+    [SOLDIER_NODES.idleLook]: new ClipState(idleLookAction)
   };
   // Arrodillarse junto al arma emplazada (clip opcional: si no cargó, el agachado quieto hace de reposo)
   if (clips.has(SOLDIER_CLIPS.kneelDown)) states[SOLDIER_NODES.kneel] = new ClipState(action(SOLDIER_CLIPS.kneelDown, false));
+  // Cuerpo a tierra (clips opcionales: si no cargaron, hace de reposo el agachado)
+  if (clips.has(SOLDIER_CLIPS.proneIdle) && clips.has(SOLDIER_CLIPS.proneCrawl)) {
+    const proneHold = action(PRONE_HOLD_CLIP, true, createPoseClip(clips.get(SOLDIER_CLIPS.proneIdle), 0, PRONE_HOLD_CLIP));
+    states[SOLDIER_NODES.prone] = new LinearBlendTree([
+      { action: reversed(SOLDIER_CLIPS.proneCrawl), value: -PRONE_ANCHORS.crawl },
+      { action: proneHold, value: PRONE_ANCHORS.hold, isSynchronized: false },
+      { action: action(SOLDIER_CLIPS.proneCrawl, true), value: PRONE_ANCHORS.crawl }
+    ]);
+  }
   for (const [name, state] of Object.entries(states)) state.name = name;
   const loco = states[SOLDIER_NODES.loco];
   const crouch = states[SOLDIER_NODES.crouch];
+  const prone = states[SOLDIER_NODES.prone] || null;
   loco.setBlend(0);
   crouch.setBlend(0);
+  prone?.setBlend(0);
 
   const machine = new AnimationMachine(loco, mixer);
-  for (const [name, state] of Object.entries(states)) machine.addEventTransition(name, { to: state, duration: GRAPH_FADE_S });
+  // Tirarse al suelo dura lo que la transición de la simulación (proneTransitionSec): fundido más largo
+  for (const [name, state] of Object.entries(states)) {
+    machine.addEventTransition(name, { to: state, duration: name === SOLDIER_NODES.prone ? 0.4 : GRAPH_FADE_S });
+  }
 
   return {
     machine,
@@ -116,14 +146,18 @@ export function createSoldierAnimGraph(mixer, clips) {
      * anclas negativas (clips invertidos) con el mismo ritmo.
      */
     apply(choice, dir = 1) {
-      const state = states[choice.node] ?? (choice.node === SOLDIER_NODES.kneel ? crouch : loco);
-      if (state === loco || state === crouch) {
+      const state =
+        states[choice.node] ?? (choice.node === SOLDIER_NODES.kneel || choice.node === SOLDIER_NODES.prone ? crouch : loco);
+      if (state === loco || state === crouch || state === prone) {
         const blend = (Number.isFinite(choice.blend) ? choice.blend : 0) * (dir < 0 ? -1 : 1);
         if (state.blendValue !== blend) state.setBlend(blend);
       }
       const rate = Number.isFinite(choice.rate) && choice.rate >= 0 ? choice.rate : 1;
       if (state.timeScale !== rate) state.timeScale = rate;
-      if (machine.currentState !== state) machine.handleEvent(state.name);
+      if (machine.currentState !== state) {
+        if (state === states[SOLDIER_NODES.idleLook]) idleLookAction.reset(); // cada vez desde el principio
+        machine.handleEvent(state.name);
+      }
     },
     /** Avanza el grafo y el mixer (sustituye a mixer.update). */
     update(dt) {

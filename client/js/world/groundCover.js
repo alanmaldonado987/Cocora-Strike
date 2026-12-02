@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG } from '/shared/mapData.js';
 
 const TILE_SIZE = 24;
-const VISIBLE_RADIUS = 72;
+const VISIBLE_RADIUS = 72; // con todo el detalle; el detalle dinámico lo acorta (setVisibleRadius)
 const KEEP_RADIUS = 200; // bloques más lejanos se liberan
 const MAX_GROUND_CLEARANCE = 45; // por encima de esto (cayendo del avión) no hace falta generar
 const GRASS_SPACING = 0.85; // separación media entre matas (con variación)
@@ -246,8 +246,14 @@ export class GroundCover {
   }
 
   // Llamar una vez por fotograma con la posición del jugador (pies)
+  /** Radio de dibujo del pasto (m): VISIBLE_RADIUS con todo el detalle; menos si el detalle dinámico baja. */
+  setVisibleRadius(r) {
+    this.visibleRadius = Math.max(TILE_SIZE, Math.min(VISIBLE_RADIUS, r));
+  }
+
   update(viewer) {
     if (!this.map || !viewer) return;
+    const visibleRadius = this.visibleRadius ?? VISIBLE_RADIUS;
     const groundY = this.map.getTerrainHeightAt(viewer.x, viewer.z);
     const nearGround = viewer.y - groundY < MAX_GROUND_CLEARANCE;
 
@@ -255,7 +261,7 @@ export class GroundCover {
       // Generar los bloques cercanos que falten, empezando por los más próximos
       const ctx = Math.floor((viewer.x + WORLD_HALF) / TILE_SIZE);
       const ctz = Math.floor((viewer.z + WORLD_HALF) / TILE_SIZE);
-      const span = Math.ceil(VISIBLE_RADIUS / TILE_SIZE) + 1;
+      const span = Math.ceil(visibleRadius / TILE_SIZE) + 1;
       const maxTile = Math.ceil((WORLD_HALF * 2) / TILE_SIZE) - 1;
       let built = 0;
       for (let ring = 0; ring <= span && built < TILES_PER_FRAME; ring++) {
@@ -269,7 +275,7 @@ export class GroundCover {
             if (this.tiles.has(key)) continue;
             const cx = tx * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
             const cz = tz * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
-            if (Math.hypot(cx - viewer.x, cz - viewer.z) > VISIBLE_RADIUS + TILE_SIZE) continue;
+            if (Math.hypot(cx - viewer.x, cz - viewer.z) > visibleRadius + TILE_SIZE) continue;
             this.tiles.set(key, this.buildTile(tx, tz));
             built++;
           }
@@ -277,7 +283,7 @@ export class GroundCover {
       }
     }
 
-    const showDist = VISIBLE_RADIUS + TILE_SIZE * 0.5;
+    const showDist = visibleRadius + TILE_SIZE * 0.5;
     for (const [key, tile] of this.tiles) {
       const d = Math.hypot(tile.cx - viewer.x, tile.cz - viewer.z);
       if (d > KEEP_RADIUS) {

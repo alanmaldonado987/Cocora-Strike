@@ -10,6 +10,8 @@ import {
   PLAYER_RADIUS,
   PLAYER_HEIGHT,
   PLAYER_CROUCH_HEIGHT,
+  PLAYER_PRONE_HEIGHT,
+  PLAYER_PRONE_EYE_HEIGHT,
   PLAYER_SLIDE_HEIGHT,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
@@ -75,6 +77,7 @@ export const playerActionsMethods = {
       p.parachuteToggleCooldown = PARACHUTE_CONFIG.toggleCooldownSec;
       p.isSliding = false;
       p.isCrouching = false;
+      p.isProne = false;
       p.onGround = false;
       p.fallPeakY = p.y;
       p.vy = -computeTargetDescentSpeed(p.jumpAltitude, 'parachuting', p.pitch);
@@ -93,6 +96,7 @@ export const playerActionsMethods = {
     p.moveMode = MOVE_MODE.FALL;
     p.isSliding = false;
     p.isCrouching = false;
+    p.isProne = false;
     p.onGround = false;
     p.x = this.plane.x + backX + (Math.random() - 0.5) * 0.5;
     p.y = this.plane.y - 1.48;
@@ -129,12 +133,14 @@ export const playerActionsMethods = {
 
   getParticipantHeight(p) {
     if (p.isSliding) return PLAYER_SLIDE_HEIGHT;
+    if (p.isProne) return PLAYER_PRONE_HEIGHT;
     if (p.isCrouching) return PLAYER_CROUCH_HEIGHT;
     return PLAYER_HEIGHT;
   },
 
   getParticipantEyeHeight(p) {
     if (p.isSliding) return PLAYER_SLIDE_EYE_HEIGHT;
+    if (p.isProne) return PLAYER_PRONE_EYE_HEIGHT;
     if (p.isCrouching) return PLAYER_CROUCH_EYE_HEIGHT;
     return PLAYER_EYE_HEIGHT;
   },
@@ -204,6 +210,7 @@ export const playerActionsMethods = {
       p.state = PLAYER_STATE.PARACHUTING;
       p.isSliding = false;
       p.isCrouching = false;
+      p.isProne = false;
       p.fallPeakY = p.y;
     }
 
@@ -283,6 +290,7 @@ export const playerActionsMethods = {
           if (p.healingUntil > 0) this.cancelHealForPlayer(p);
           p.isSliding = false;
           p.isCrouching = false;
+          p.isProne = false;
           p.onGround = true;
           p.fallPeakY = p.y;
         } else if (clientAirborne && !nearFloor) {

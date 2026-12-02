@@ -37,8 +37,9 @@ export function readQualityPreset() {
 }
 
 /**
- * Crea el renderer principal y lo inserta en el contenedor. Con ?render=webgpu usa WebGPURenderer (experimental:
- * WebGPU si el navegador lo tiene, si no su backend WebGL 2), con los parches de shader portados a TSL.
+ * Crea el renderer principal y lo inserta en el contenedor. Con WebGL desactivado en Ajustes (o ?render=webgpu) usa
+ * WebGPURenderer (experimental: WebGPU si el navegador lo tiene, si no su backend WebGL 2), con los parches de
+ * shader portados a TSL.
  * @param {HTMLElement} container
  * @param {{ maxPixelRatio: number, antialias: boolean }} [preset]
  * @returns {Promise<any>} WebGLRenderer o WebGPURenderer

@@ -1,12 +1,18 @@
 // client/js/ui/loadoutPicker.js
-// Selector de la sala: tarjetas de personaje y de arma inicial (con su imagen). Se guarda en el navegador y se
-// envía al servidor, que valida y reparte el arma al iniciar la partida. Las imágenes las pone main.js cuando los
+// Selector de la sala: tarjetas de personaje, paracaídas y arma inicial (con su imagen 3D). Se guarda en el navegador
+// y se envía al servidor, que lo valida y sincroniza con el resto de la sala. Las imágenes las pone main.js cuando los
 // modelos están listos (ui/loadoutPortraits.js); hasta entonces cada tarjeta muestra un icono.
-import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, sanitizeLoadout } from '/shared/loadout.js';
+import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS, sanitizeLoadout } from '/shared/loadout.js';
 
 const STORAGE_KEY = 'cocora.loadout.v1';
 const CHARACTER_ICON = { auto: '🎲', paisa: '🤠', guerrillero: '🎯' };
 const WEAPON_ICON = { fists: '🔪' };
+const PARACHUTE_ICON = {
+  auto: '🎲',
+  parachute_military: '🪂',
+  parachute_tactical: '🦅',
+  parachute_airdrop: '📦'
+};
 
 export function loadSavedLoadout() {
   try {
@@ -76,24 +82,28 @@ function setImages(cards, images) {
 }
 
 /**
- * @param {{ characterContainer: HTMLElement|null, weaponContainer: HTMLElement|null, onChange: (l: {character: string, weapon: string}) => void }} opts
+ * @param {{ characterContainer: HTMLElement|null, weaponContainer?: HTMLElement|null, parachuteContainer?: HTMLElement|null, onChange: (l: {character: string, weapon: string, parachute: string}) => void }} opts
  */
-export function createLoadoutPicker({ characterContainer, weaponContainer, onChange }) {
+export function createLoadoutPicker({ characterContainer, weaponContainer = null, parachuteContainer = null, onChange }) {
   let current = loadSavedLoadout();
   const pick = (patch) => {
     current = sanitizeLoadout({ ...current, ...patch });
     markSelected(characterCards, current.character);
     markSelected(weaponCards, current.weapon);
+    markSelected(parachuteCards, current.parachute);
     saveLoadout(current);
     onChange?.(current);
   };
   const characterCards = buildCards(characterContainer, CHARACTER_OPTIONS, CHARACTER_ICON, '🪖', (id) => pick({ character: id }));
   const weaponCards = buildCards(weaponContainer, STARTING_WEAPON_OPTIONS, WEAPON_ICON, '🔫', (id) => pick({ weapon: id }));
+  const parachuteCards = buildCards(parachuteContainer, PARACHUTE_OPTIONS, PARACHUTE_ICON, '🪂', (id) => pick({ parachute: id }));
   markSelected(characterCards, current.character);
   markSelected(weaponCards, current.weapon);
+  markSelected(parachuteCards, current.parachute);
   return {
     get: () => ({ ...current }),
     setCharacterImages: (images) => setImages(characterCards, images),
-    setWeaponImages: (images) => setImages(weaponCards, images)
+    setWeaponImages: (images) => setImages(weaponCards, images),
+    setParachuteImages: (images) => setImages(parachuteCards, images)
   };
 }

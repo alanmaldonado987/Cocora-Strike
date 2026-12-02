@@ -346,8 +346,9 @@ html, body {
   scrollbar-width: thin;
 }
 
-.loadout-cards-weapons {
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+.loadout-cards-weapons,
+.loadout-cards-parachutes {
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
 }
 
 .loadout-card {

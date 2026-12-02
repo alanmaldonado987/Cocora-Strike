@@ -218,8 +218,15 @@ export class NetworkManager {
 
       let entry = this.remotePlayers.get(id);
       if (!entry) {
-        // Cada rival/aliado se ve con la apariencia de armas que eligió (viaja en el snapshot)
-        const avatar = createVoxelAvatar(pData.name, pData.colorIdx, false, pData.weaponSkins, pData.character);
+        // Cada rival/aliado se ve con el personaje, paracaídas y apariencia de armas que eligió (viaja en el snapshot)
+        const avatar = createVoxelAvatar(
+          pData.name,
+          pData.colorIdx,
+          false,
+          pData.weaponSkins,
+          pData.character,
+          pData.parachute
+        );
         avatar.root.position.set(pData.x, pData.y, pData.z);
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);

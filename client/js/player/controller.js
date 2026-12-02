@@ -200,7 +200,7 @@ export class LocalPlayerController {
     }
   }
 
-  spawnAvatar(name, colorIdx = 0, seatIndex = 0, character = 'auto') {
+  spawnAvatar(name, colorIdx = 0, seatIndex = 0, character = 'auto', parachute = 'auto') {
     this.seatIndex = seatIndex;
     this.isCabinDisembarking = false;
     this.cabinDisembarkTimer = 0;
@@ -212,9 +212,9 @@ export class LocalPlayerController {
       this.fpCanopy.removeFromParent();
       disposeParachuteRig(this.fpCanopy);
     }
-    this.fpCanopy = createParachuteRig(colorIdx);
+    this.fpCanopy = createParachuteRig(parachute, colorIdx);
     this.scene.add(this.fpCanopy);
-    this.avatar = createVoxelAvatar(name, colorIdx, true, this.weaponSkins, character);
+    this.avatar = createVoxelAvatar(name, colorIdx, true, this.weaponSkins, character, parachute);
     this.scene.add(this.avatar.root);
 
     const hex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];

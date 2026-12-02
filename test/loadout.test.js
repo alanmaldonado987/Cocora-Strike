@@ -5,7 +5,15 @@ import { GameRoom } from '../server/gameRoom.js';
 import { sanitizers } from '../server/validation.js';
 import { C2S } from '../shared/protocol.js';
 import { WEAPONS } from '../shared/mapData.js';
-import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, DEFAULT_LOADOUT, sanitizeLoadout, randomCharacter } from '../shared/loadout.js';
+import {
+  CHARACTER_OPTIONS,
+  STARTING_WEAPON_OPTIONS,
+  PARACHUTE_OPTIONS,
+  DEFAULT_LOADOUT,
+  sanitizeLoadout,
+  randomCharacter,
+  randomParachute
+} from '../shared/loadout.js';
 import { WorldTickDecoder } from '../shared/snapshotCodec.js';
 
 function fakeIo() {
@@ -15,31 +23,51 @@ function fakeIo() {
 }
 const sock = (id) => ({ id, emit() {} });
 
-test('loadout: el saneado acepta solo valores del catálogo', () => {
+test('loadout: el saneado acepta solo valores del catálogo (personaje y paracaídas)', () => {
   // El arma ya no se elige: cualquier valor (también de un perfil guardado de antes) vuelve al machete
-  assert.deepEqual(sanitizeLoadout({ character: 'selva', weapon: 'smg' }), { character: 'selva', weapon: 'fists' });
-  assert.deepEqual(sanitizeLoadout({ character: 'paisa', weapon: 'fists' }), { character: 'paisa', weapon: 'fists' });
+  assert.deepEqual(sanitizeLoadout({ character: 'selva', weapon: 'smg' }), {
+    character: 'selva',
+    weapon: 'fists',
+    parachute: 'auto'
+  });
+  assert.deepEqual(sanitizeLoadout({ character: 'paisa', weapon: 'fists', parachute: 'parachute_tactical' }), {
+    character: 'paisa',
+    weapon: 'fists',
+    parachute: 'parachute_tactical'
+  });
   assert.equal(sanitizeLoadout({ character: 'guerrillero' }).character, 'guerrillero');
-  for (const o of [...CHARACTER_OPTIONS, ...STARTING_WEAPON_OPTIONS]) assert.ok(o.label && o.hint, `tarjeta sin texto: ${o.id}`);
-  assert.deepEqual(sanitizeLoadout({ character: 'ninja', weapon: 'sniper' }), DEFAULT_LOADOUT, 'francotirador no es arma inicial');
+  assert.equal(sanitizeLoadout({ parachute: 'parachute_airdrop' }).parachute, 'parachute_airdrop');
+  assert.equal(sanitizeLoadout({ parachute: 'cohete_falso' }).parachute, 'auto');
+  for (const o of [...CHARACTER_OPTIONS, ...STARTING_WEAPON_OPTIONS, ...PARACHUTE_OPTIONS]) {
+    assert.ok(o.label && o.hint, `tarjeta sin texto: ${o.id}`);
+  }
+  assert.deepEqual(sanitizeLoadout({ character: 'ninja', weapon: 'sniper', parachute: 'invalido' }), DEFAULT_LOADOUT, 'francotirador no es arma inicial');
   assert.deepEqual(sanitizeLoadout(null), DEFAULT_LOADOUT);
-  assert.deepEqual(sanitizers[C2S.SET_LOADOUT]({ character: 'oficial', weapon: 'pistol' }).loadout, { character: 'oficial', weapon: 'fists' });
+  assert.deepEqual(sanitizers[C2S.SET_LOADOUT]({ character: 'oficial', weapon: 'pistol', parachute: 'parachute_military' }).loadout, {
+    character: 'oficial',
+    weapon: 'fists',
+    parachute: 'parachute_military'
+  });
   assert.deepEqual(STARTING_WEAPON_OPTIONS.map((o) => o.id), ['fists'], 'solo machete al empezar');
   assert.equal(sanitizers[C2S.SET_LOADOUT]({ character: 'base', level: 7.4 }).level, 7);
   assert.equal(sanitizers[C2S.SET_LOADOUT]('basura'), null);
   for (const o of STARTING_WEAPON_OPTIONS) assert.ok(WEAPONS[o.id], `arma inicial desconocida: ${o.id}`);
-  for (let i = 0; i < 20; i++) assert.notEqual(randomCharacter(), 'auto');
+  for (let i = 0; i < 20; i++) {
+    assert.notEqual(randomCharacter(), 'auto');
+    assert.notEqual(randomParachute(), 'auto');
+  }
   assert.ok(CHARACTER_OPTIONS.some((o) => o.id === 'auto'));
+  assert.ok(PARACHUTE_OPTIONS.some((o) => o.id === 'auto'));
 });
 
-test('loadout: todos aparecen con el machete (aunque pidan otra arma) y el personaje viaja en el world_tick', () => {
+test('loadout: todos aparecen con el machete y personaje + paracaídas viajan en el world_tick', () => {
   const io = fakeIo();
   const room = new GameRoom(io);
   clearInterval(room.tickInterval);
   room.addHumanPlayer(sock('a'), 'Ana');
   room.addHumanPlayer(sock('b'), 'Beto');
-  // Un cliente viejo o tramposo que manda un arma: el servidor la ignora
-  room.setLoadout('a', { character: 'montana', weapon: 'shotgun' });
+  // Un cliente viejo o tramposo que manda un arma: el servidor la ignora pero respeta personaje y paracaídas válidos
+  room.setLoadout('a', { character: 'montana', weapon: 'shotgun', parachute: 'parachute_airdrop' });
   room.startGame({ autoFillBots: false, botCount: 1 });
   const a = room.players.get('a');
   const b = room.players.get('b');
@@ -52,9 +80,12 @@ test('loadout: todos aparecen con el machete (aunque pidan otra arma) y el perso
   let snap = null;
   for (const e of io.events) if (e.name === 'world_tick') snap = dec.decode(e.data);
   assert.equal(snap.players.a.character, 'montana');
+  assert.equal(snap.players.a.parachute, 'parachute_airdrop');
   assert.equal(snap.players.b.character, 'auto');
+  assert.equal(snap.players.b.parachute, 'auto');
   const bot = Object.values(snap.players).find((p) => p.isBot);
   assert.ok(bot && bot.character !== 'auto', 'los bots llevan un uniforme concreto');
+  assert.ok(bot && bot.parachute !== 'auto', 'los bots llevan un paracaídas concreto');
 });
 
 test('loadout: un bot no puede cambiarse el equipo y fuera de la sala no se reenvía el estado', () => {

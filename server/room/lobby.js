@@ -226,6 +226,7 @@ export const lobbyMethods = {
       isBot: p.isBot,
       colorIdx: p.colorIdx,
       character: p.loadout?.character || 'auto',
+      parachute: p.loadout?.parachute || 'auto',
       spectating: p.spectating,
       // Para verse en la sala: arma inicial, apariencia de armas y nivel (los bots no se muestran)
       ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1 })

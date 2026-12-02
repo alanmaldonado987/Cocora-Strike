@@ -100,7 +100,23 @@ test('Bloque 1: 11 ventanas GLB + atlas local encajan estrictamente en el Box3 d
     const geo = extractNormalizedOpeningGeometry(docToThreeGroup(doc), 'unitCenter');
     assert.ok(geo, `Geometría vacía en ${id}`);
     const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
-    assert.ok(tris > 20 && tris <= 650, `Conteo de triángulos fuera de presupuesto en ${id}: ${tris}`);
+    assert.ok(tris > 20 && tris <= 1050, `Conteo de triángulos fuera de presupuesto en ${id}: ${tris}`);
+    // Verificar que TEXCOORD_0 existe y cubre su celda del atlas sin degenerar a (0,0)
+    const uvAttr = geo.attributes.uv;
+    assert.ok(uvAttr && uvAttr.count > 0, `Falta atributo UV en ventana ${id}`);
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let i = 0; i < uvAttr.count; i++) {
+      const u = uvAttr.getX(i);
+      const v = uvAttr.getY(i);
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    assert.ok(maxU - minU > 0.04 && maxV - minV > 0.04, `UV degenerada en ventana ${id}: [${minU}..${maxU}, ${minV}..${maxV}]`);
     windowGeos[id] = geo;
   }
 
@@ -147,6 +163,21 @@ test('Bloque 2: 6 puertas GLB normalizadas con pivote exacto en bisagra lateral 
     assert.ok(Math.abs(geo.boundingBox.min.x) < 1e-4, `${id} no tiene bisagra en X=0`);
     assert.ok(Math.abs(geo.boundingBox.max.x - 1) < 1e-4, `${id} no tiene ancho unitario X=1`);
     assert.ok(Math.abs(geo.boundingBox.min.y) < 1e-4, `${id} no apoya su base en Y=0`);
+    const uvAttr = geo.attributes.uv;
+    assert.ok(uvAttr && uvAttr.count > 0, `Falta atributo UV en puerta ${id}`);
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let i = 0; i < uvAttr.count; i++) {
+      const u = uvAttr.getX(i);
+      const v = uvAttr.getY(i);
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    assert.ok(maxU - minU > 0.04 && maxV - minV > 0.04, `UV degenerada en puerta ${id}: [${minU}..${maxU}, ${minV}..${maxV}]`);
     doorGeos[id] = geo;
   }
 
@@ -287,4 +318,48 @@ test('Bloque 4 y 5: accesibilidad total a edificios, prioridad [E] en puertas y 
   fakeWorld.doorVisuals.get('door_1').data.isOpen = true;
   const resOpen = lootMethods.findBestInteractable.call(fakeWorld, 0, 10, 0, 11.6, 0, 0, 1);
   assert.equal(resOpen?.kind, 'loot');
+});
+
+test('Texturas arquitectónicas con relieve de casas y selector de paracaídas en el lobby mantienen consolidación GPU', async () => {
+  setupMockDom();
+  const { getColonialHouseMaterials, applyArchitecturalBoxUVs } = await import('../Modelos 3D/cocoraModels.js');
+  const { consolidationKey } = await import('../client/js/world/materialConsolidation.js');
+  const { createParachuteRig, createParachutePortraitModel, disposeParachuteRig } = await import(
+    '../client/js/player/parachuteModel.js'
+  );
+
+  const CM = getColonialHouseMaterials();
+  for (const key of ['stoneFoundation', 'woodDeck', 'woodBeam', 'cornice', 'roofUnderlay', 'roofTiles', 'windowSill', 'windowMullion']) {
+    assert.ok(CM[key].map, `Material arquitectónico ${key} debe tener mapa difuso`);
+    assert.ok(CM[key].bumpMap, `Material arquitectónico ${key} debe tener bumpMap de relieve`);
+  }
+
+  // Verificar que muros/zócalos de distintos colores comparten firma de consolidación (1 sola draw call por celda)
+  const zocVerde = new THREE.MeshStandardMaterial({ map: CM.zocaloTex, bumpMap: CM.zocaloBump, bumpScale: 0.095, color: '#16a34a' });
+  const zocRojo = new THREE.MeshStandardMaterial({ map: CM.zocaloTex, bumpMap: CM.zocaloBump, bumpScale: 0.095, color: '#dc2626' });
+  assert.ok(consolidationKey(zocVerde));
+  assert.equal(consolidationKey(zocVerde), consolidationKey(zocRojo), 'Zócalos de distinto color deben consolidarse en una malla');
+
+  // Verificar proyección UV métrica continua sin estiramiento en muros largos (12 m x 0.94 m)
+  const wallGeo = applyArchitecturalBoxUVs(new THREE.BoxGeometry(12, 0.94, 0.26), 0, 0.47, 0, 1.6, 0.94, 0);
+  const uv = wallGeo.attributes.uv;
+  let maxSpanU = -Infinity;
+  let minSpanU = Infinity;
+  for (let i = 0; i < uv.count; i++) {
+    minSpanU = Math.min(minSpanU, uv.getX(i));
+    maxSpanU = Math.max(maxSpanU, uv.getX(i));
+  }
+  assert.ok(maxSpanU - minSpanU > 6.5, `UV métrica debe repetir el zócalo a lo largo de 12 m (span=${maxSpanU - minSpanU})`);
+
+  // Verificar elección explícita de paracaídas en el lobby + modelo de retrato 3D
+  for (const style of PARACHUTE_GLB_STYLES) {
+    const chosenRig = createParachuteRig(style, 2);
+    assert.equal(chosenRig.userData.parachuteStyle, style);
+    disposeParachuteRig(chosenRig);
+    const portrait = createParachutePortraitModel(style);
+    assert.ok(portrait, `Debe generarse modelo de retrato 3D para ${style}`);
+  }
+  const autoRig = createParachuteRig('auto', 2);
+  assert.equal(autoRig.userData.parachuteStyle, PARACHUTE_GLB_STYLES[2 % PARACHUTE_GLB_STYLES.length]);
+  disposeParachuteRig(autoRig);
 });

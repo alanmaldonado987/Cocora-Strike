@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WINDOW_GLB_STYLES, DOOR_GLB_STYLES } from '/shared/map/openingStyles.js';
-import { buildColonialWindowGroup } from '/Modelos%203D/cocoraModels.js';
+import { MODEL_TEX, buildColonialWindowGroup } from '/Modelos%203D/cocoraModels.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
 
 const BASE = '/assets/models/';
@@ -108,11 +108,19 @@ async function loadSharedAtlasMaterial(relUrl, roughness, metalness) {
   // Los UV de los GLB usan convención glTF (origen superior izquierdo: flipY = false)
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
   markSharedCocoraResource(tex);
+  const microBump = MODEL_TEX.cedarPlanksBump ? MODEL_TEX.cedarPlanksBump([3, 3]) : null;
+  if (microBump) markSharedCocoraResource(microBump);
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: tex,
+    bumpMap: microBump,
+    bumpScale: 0.032,
+    emissive: 0x181009,
+    emissiveIntensity: 0.06,
     roughness,
     metalness
   });

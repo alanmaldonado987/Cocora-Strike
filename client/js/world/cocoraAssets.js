@@ -108,17 +108,46 @@ function loader() {
   return _loader;
 }
 
-/** Carga un GLB y convierte sus materiales a toon. Devuelve el `gltf` completo (escena y animaciones). */
+/**Material PBR equilibrado para edificaciones GLB (`structures/`): conserva mapa difuso nítido, normalMap y rugosidad sin posterizar.*/
+function toArchitecturalStructureMaterial(src) {
+  const map = src.map || null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+  }
+  if (src.normalMap) src.normalMap.anisotropy = 4;
+  const mat = new THREE.MeshStandardMaterial({
+    color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+    map,
+    normalMap: src.normalMap || null,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: src.roughnessMap || null,
+    roughness: Math.min(0.92, Math.max(0.62, src.roughness ?? 0.82)),
+    metalness: Math.min(0.25, src.metalness ?? 0.04),
+    emissive: new THREE.Color(0x1a130c),
+    emissiveIntensity: 0.08,
+    side: src.side ?? THREE.FrontSide,
+    transparent: src.transparent,
+    alphaTest: src.alphaTest || 0
+  });
+  mat.name = src.name;
+  return mat;
+}
+
+/** Carga un GLB y adapta sus materiales (PBR nítido en edificaciones `structures/`, toon estilizado en el resto). */
 export async function loadCocoraGltf(url) {
   const gltf = await loader().loadAsync(BASE + url);
+  const isStructure = url.startsWith('structures/');
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
-    o.material = toToonMaterial(o.material);
+    o.material = isStructure ? toArchitecturalStructureMaterial(o.material) : toToonMaterial(o.material);
     _sharedResources.add(o.geometry);
     _sharedResources.add(o.material);
     if (o.material.map) _sharedResources.add(o.material.map);
+    if (o.material.normalMap) _sharedResources.add(o.material.normalMap);
+    if (o.material.roughnessMap) _sharedResources.add(o.material.roughnessMap);
   });
   return gltf;
 }

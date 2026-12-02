@@ -45,8 +45,8 @@ import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
-import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
-import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
+import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
+import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
@@ -354,7 +354,8 @@ const net = new NetworkManager(scene, {
       myNickname || 'Cafetero',
       me ? me.colorIdx : 0,
       me ? me.seatIndex : 0,
-      me?.character || loadout.character
+      me?.character || loadout.character,
+      me?.parachute || loadout.parachute
     );
     localPlayer.setEquippedWeaponVisual('fists', true);
     localPlayer.active = true;
@@ -1029,6 +1030,7 @@ const lobbyShowcase = createLobbyShowcase({
 const loadoutPicker = createLoadoutPicker({
   characterContainer: document.getElementById('character-cards'),
   weaponContainer: document.getElementById('weapon-cards'),
+  parachuteContainer: document.getElementById('parachute-cards'),
   onChange(next) {
     loadout = next;
     if (net.selfId) sendLoadout();
@@ -1063,6 +1065,13 @@ requestAnimationFrame(() => {
     mainMenu.setCharacterImages(images);
   } catch (err) {
     console.warn('[sala] no se pudieron dibujar los personajes del selector:', err?.message || err);
+  }
+  try {
+    const chuteImages = renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
+    loadoutPicker.setParachuteImages(chuteImages);
+    mainMenu.setParachuteImages(chuteImages);
+  } catch (err) {
+    console.warn('[sala] no se pudieron dibujar los paracaídas del selector:', err?.message || err);
   }
   refreshWeaponPortraits();
 });

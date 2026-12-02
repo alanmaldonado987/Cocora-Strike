@@ -294,13 +294,16 @@ export const lootMethods = {
   },
 
   // Búsqueda sin allocs del mejor objeto o puerta interactiva cercana ([E] RECOGER... / [E] ABRIR PUERTA)
+  // Prioriza puertas cerradas frente al jugador para que el botín interior detrás de una puerta cerrada no secuestre [E].
   findBestInteractable(px, py, pz, eyeY, lookDirX, lookDirY, lookDirZ) {
     const out = this._interactResult;
     out.kind = null;
     out.id = null;
     out.promptText = '';
 
-    let bestScore = Infinity;
+    let bestLootScore = Infinity;
+    let bestLootHoriz = Infinity;
+    let bestLootItem = null;
 
     for (const item of this.lootItemsData.values()) {
       const dx = item.x - px;
@@ -316,15 +319,15 @@ export const lootMethods = {
       if (horiz > 1.85 && dot < 0.55) continue;
 
       const score = horiz - Math.max(0, dot) * 1.65;
-      if (score < bestScore) {
-        bestScore = score;
-        out.kind = 'loot';
-        out.id = item.id;
-        out.promptText = `[E] RECOGER ${lootItemLabel(item).toUpperCase()}`;
+      if (score < bestLootScore) {
+        bestLootScore = score;
+        bestLootHoriz = horiz;
+        bestLootItem = item;
       }
     }
 
-    if (out.kind) return out;
+    let bestDoorScore = Infinity;
+    let bestDoor = null;
 
     for (const entry of this.doorVisuals.values()) {
       const d = entry.data;
@@ -338,15 +341,29 @@ export const lootMethods = {
       const dot = (vx * lookDirX + vy * lookDirY + vz * lookDirZ) / dist3;
       if (horiz > 1.7 && dot < 0.45) continue;
 
-      const score = horiz - Math.max(0, dot) * 1.2;
-      if (score < bestScore) {
-        bestScore = score;
-        out.kind = 'door';
-        out.id = d.id;
-        out.promptText = d.isOpen ? '[E] CERRAR PUERTA' : '[E] ABRIR PUERTA';
+      // Bonificación cuando la puerta está cerrada frente a la mirada: permite abrir primero antes de recoger botín interior
+      const closedFrontBonus = !d.isOpen && dot >= 0.48 ? 0.65 : 0;
+      const score = horiz - Math.max(0, dot) * 1.45 - closedFrontBonus;
+      if (score < bestDoorScore) {
+        bestDoorScore = score;
+        bestDoor = d;
       }
     }
 
-    return out.kind ? out : null;
+    if (bestDoor && (!bestLootItem || bestDoorScore <= bestLootScore || (!bestDoor.isOpen && Math.hypot(bestDoor.x - px, bestDoor.z - pz) <= bestLootHoriz + 0.45))) {
+      out.kind = 'door';
+      out.id = bestDoor.id;
+      out.promptText = bestDoor.isOpen ? '[E] CERRAR PUERTA' : '[E] ABRIR PUERTA';
+      return out;
+    }
+
+    if (bestLootItem) {
+      out.kind = 'loot';
+      out.id = bestLootItem.id;
+      out.promptText = `[E] RECOGER ${lootItemLabel(bestLootItem).toUpperCase()}`;
+      return out;
+    }
+
+    return null;
   }
 };

@@ -1,9 +1,10 @@
 // client/js/world/doorBatch.js
-// Puertas interactivas instanciadas: hoja, panel y pomo de TODAS las puertas se dibujan en tres InstancedMesh
-// (antes eran tres mallas por puerta: ~90 llamadas de dibujo solo al mirar el pueblo). Cada puerta conserva su
-// pivote (la animación de apertura gira ese pivote) y una hoja invisible para la colisión de la cámara.
-// Las cajas usan una geometría unitaria escalada: mismas caras, normales (three corrige la escala no uniforme
-// en instancias) y UV que la BoxGeometry de cada puerta.
+// Puertas interactivas instanciadas con pivote exacto en su bisagra lateral:
+// - Si se pasan prototipos GLB optimizados (`variantPrototypes`, normalizados en X=[0..1], Y=[0..1], Z=[-0.5..0.5]
+//   y empaquetados sobre un único atlas doors_atlas.jpg), agrupa todas las puertas por variante en como máximo
+//   6 InstancedMesh para todo el mapa, escalando cada hoja exactamente al ancho y alto del vano.
+// - Si no hay prototipos GLB cargados (o en pruebas sin activos), conserva intacta la construcción de 3 InstancedMesh
+//   (hoja, panel y pomo) compatible vértice a vértice con el diseño anterior.
 
 import * as THREE from 'three';
 
@@ -12,8 +13,9 @@ const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _yAxis = new THREE.Vector3(0, 1, 0);
 
-/** Medidas y posición (en el pivote) de cada pieza, igual que la construcción anterior por mallas. */
+/** Medidas y posición (en el pivote) de cada pieza procedural, igual que la construcción anterior por mallas. */
 export function doorPartLayout(d) {
   const w = d.width;
   const h = d.height;
@@ -32,64 +34,162 @@ export function doorPartLayout(d) {
   };
 }
 
+/**
+ * Calcula la matriz local respecto al pivote en la bisagra (0, 0, 0) para una geometría GLB unitaria
+ * X=[0..1], Y=[0..1], Z=[-0.5..0.5], orientando la cara labrada hacia el exterior sin invertir normales.
+ */
+export function computeGlbDoorLocalMatrix(d, out = new THREE.Matrix4()) {
+  const w = d.width;
+  const h = d.height;
+  const thick = d.depth || 0.13;
+  const outSign = d.outwardSign ?? 1;
+
+  if (d.axis === 'z') {
+    if (outSign >= 0) {
+      _p.set(0, 0, 0);
+      _q.identity();
+    } else {
+      _p.set(w, 0, 0);
+      _q.setFromAxisAngle(_yAxis, Math.PI);
+    }
+    _s.set(w, h, thick);
+  } else {
+    if (outSign < 0) {
+      _p.set(0, 0, 0);
+      _q.setFromAxisAngle(_yAxis, -Math.PI * 0.5);
+    } else {
+      _p.set(0, 0, w);
+      _q.setFromAxisAngle(_yAxis, Math.PI * 0.5);
+    }
+    _s.set(w, h, thick);
+  }
+  return out.compose(_p, _q, _s);
+}
+
 export class DoorBatcher {
   /**
    * @param {THREE.Object3D} root grupo en el origen donde viven los pivotes (structuresGroup)
    * @param {{ leaf: THREE.Material, inset: THREE.Material, handle: THREE.Material }} mats
+   * @param {Map<string, { geo: THREE.BufferGeometry, mat: THREE.Material }> | null} [variantPrototypes]
    */
-  constructor(root, mats) {
+  constructor(root, mats, variantPrototypes = null) {
     this.root = root;
     this.mats = mats;
+    this.variantPrototypes = variantPrototypes && variantPrototypes.size > 0 ? variantPrototypes : null;
     this.unitBox = new THREE.BoxGeometry(1, 1, 1);
     this.handleGeo = new THREE.SphereGeometry(0.055, 6, 6);
     // Material que three nunca dibuja (material.visible = false) pero que el Raycaster sí atraviesa
     this.occluderMat = new THREE.MeshBasicMaterial({ visible: false });
-    this.doors = []; // { pivot, local: [leaf, inset, handle] Matrix4, visible }
+    this.doors = [];
     this.meshes = null;
+    this._variantGroups = new Map(); // styleId -> { proto, doorIndices: number[], mesh: InstancedMesh | null }
+    this._legacyDoorIndices = [];
+    this._legacyMeshes = null;
   }
 
   /**
-   * Registra una puerta. El pivote ya debe tener su posición; queda como hijo de root.
+   * Registra una puerta. El pivote ya debe tener su posición en el borde de bisagra; queda como hijo de root.
    * @returns {number} índice de la puerta en el lote
    */
   add(d, pivot) {
     const L = doorPartLayout(d);
-    const local = [
-      new THREE.Matrix4().compose(_p.fromArray(L.leaf.pos), _q.identity(), _s.fromArray(L.leaf.size)),
-      new THREE.Matrix4().compose(_p.fromArray(L.inset.pos), _q.identity(), _s.fromArray(L.inset.size)),
-      new THREE.Matrix4().makeTranslation(L.handle.pos[0], L.handle.pos[1], L.handle.pos[2])
-    ];
+    const leafOccluderMatrix = new THREE.Matrix4().compose(
+      _p.fromArray(L.leaf.pos),
+      _q.identity(),
+      _s.fromArray(L.leaf.size)
+    );
+
     // Solo para la cámara en 3ra persona (rebuildCameraOccluders): no se dibuja
     const occluder = new THREE.Mesh(this.unitBox, this.occluderMat);
     occluder.name = 'doorOccluder';
     occluder.matrixAutoUpdate = false;
-    occluder.matrix.copy(local[0]);
-    occluder.matrixWorldNeedsUpdate = true; // matriz puesta a mano (desde r185 updateWorldMatrix lo respeta)
+    occluder.matrix.copy(leafOccluderMatrix);
+    occluder.matrixWorldNeedsUpdate = true;
     pivot.add(occluder);
     this.root.add(pivot);
-    this.doors.push({ pivot, local, visible: true });
-    return this.doors.length - 1;
+
+    const doorIdx = this.doors.length;
+    const proto = d.style && this.variantPrototypes ? this.variantPrototypes.get(d.style) : null;
+
+    if (proto) {
+      let grp = this._variantGroups.get(d.style);
+      if (!grp) {
+        grp = { style: d.style, proto, doorIndices: [], mesh: null };
+        this._variantGroups.set(d.style, grp);
+      }
+      const instSlot = grp.doorIndices.length;
+      grp.doorIndices.push(doorIdx);
+      const glbLocal = computeGlbDoorLocalMatrix(d, new THREE.Matrix4());
+      this.doors.push({
+        pivot,
+        visible: true,
+        isGlb: true,
+        grp,
+        instSlot,
+        glbLocal
+      });
+    } else {
+      const local = [
+        leafOccluderMatrix,
+        new THREE.Matrix4().compose(_p.fromArray(L.inset.pos), _q.identity(), _s.fromArray(L.inset.size)),
+        new THREE.Matrix4().makeTranslation(L.handle.pos[0], L.handle.pos[1], L.handle.pos[2])
+      ];
+      const legacySlot = this._legacyDoorIndices.length;
+      this._legacyDoorIndices.push(doorIdx);
+      this.doors.push({
+        pivot,
+        visible: true,
+        isGlb: false,
+        legacySlot,
+        local
+      });
+    }
+
+    return doorIdx;
   }
 
-  /** Crea las tres mallas instanciadas. Llamar una vez, después de registrar todas las puertas. */
+  /** Crea las mallas instanciadas (1 por variante GLB usada y/o las 3 de respaldo). Llamar una vez tras registrar todas. */
   build() {
-    const n = this.doors.length;
-    const specs = [
-      { name: 'doorLeaves', geo: this.unitBox, mat: this.mats.leaf, castShadow: true, receiveShadow: true },
-      { name: 'doorInsets', geo: this.unitBox, mat: this.mats.inset, castShadow: false, receiveShadow: false },
-      { name: 'doorHandles', geo: this.handleGeo, mat: this.mats.handle, castShadow: false, receiveShadow: false }
-    ];
-    this.meshes = specs.map((s) => {
-      const mesh = new THREE.InstancedMesh(s.geo, s.mat, Math.max(1, n));
-      mesh.name = s.name;
-      mesh.count = n;
-      mesh.castShadow = s.castShadow;
-      mesh.receiveShadow = s.receiveShadow;
+    this.meshes = [];
+
+    // 1. Lotes de respaldo procedural (si no hay variantes GLB o alguna puerta no define style)
+    if (this._legacyDoorIndices.length > 0 || this._variantGroups.size === 0) {
+      const nLeg = this._legacyDoorIndices.length;
+      const specs = [
+        { name: 'doorLeaves', geo: this.unitBox, mat: this.mats.leaf, castShadow: true, receiveShadow: true },
+        { name: 'doorInsets', geo: this.unitBox, mat: this.mats.inset, castShadow: false, receiveShadow: false },
+        { name: 'doorHandles', geo: this.handleGeo, mat: this.mats.handle, castShadow: false, receiveShadow: false }
+      ];
+      this._legacyMeshes = specs.map((s) => {
+        const mesh = new THREE.InstancedMesh(s.geo, s.mat, Math.max(1, nLeg));
+        mesh.name = s.name;
+        mesh.count = nLeg;
+        mesh.castShadow = s.castShadow;
+        mesh.receiveShadow = s.receiveShadow;
+        mesh.matrixAutoUpdate = false;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        return mesh;
+      });
+      this.meshes.push(...this._legacyMeshes);
+    }
+
+    // 2. Lotes GLB instanciados por estilo (comparten un único material doors_atlas.jpg)
+    for (const grp of this._variantGroups.values()) {
+      const count = grp.doorIndices.length;
+      if (count === 0) continue;
+      const mesh = new THREE.InstancedMesh(grp.proto.geo, grp.proto.mat, count);
+      mesh.name = `doorGlb_${grp.style}`;
+      mesh.count = count;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      return mesh;
-    });
-    for (let i = 0; i < n; i++) this.update(i);
+      grp.mesh = mesh;
+      this.meshes.push(mesh);
+    }
+
+    for (let i = 0; i < this.doors.length; i++) this.update(i);
+
     for (const mesh of this.meshes) {
       mesh.computeBoundingSphere();
       // Las hojas giran hasta ~1.5 rad alrededor de su bisagra: margen para no recortarlas al abrirse
@@ -103,10 +203,24 @@ export class DoorBatcher {
     const door = this.doors[i];
     if (!door || !this.meshes) return;
     door.pivot.updateMatrix();
+
+    if (door.isGlb) {
+      const mesh = door.grp.mesh;
+      if (!mesh) return;
+      if (door.visible) {
+        mesh.setMatrixAt(door.instSlot, _m.multiplyMatrices(door.pivot.matrix, door.glbLocal));
+      } else {
+        mesh.setMatrixAt(door.instSlot, HIDDEN);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
+
+    if (!this._legacyMeshes) return;
     for (let k = 0; k < 3; k++) {
-      const mesh = this.meshes[k];
-      if (door.visible) mesh.setMatrixAt(i, _m.multiplyMatrices(door.pivot.matrix, door.local[k]));
-      else mesh.setMatrixAt(i, HIDDEN);
+      const mesh = this._legacyMeshes[k];
+      if (door.visible) mesh.setMatrixAt(door.legacySlot, _m.multiplyMatrices(door.pivot.matrix, door.local[k]));
+      else mesh.setMatrixAt(door.legacySlot, HIDDEN);
       mesh.instanceMatrix.needsUpdate = true;
     }
   }

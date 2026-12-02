@@ -20,7 +20,7 @@ import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCorniceRingGeometry } from './corniceGeometry.js';
 import { buildHouseInteriorArchitecture } from './cocoraInteriors.js';
 import { createCocoraModel } from './cocoraAssets.js';
-import { buildFittedWindowGroup } from './openingsAssets.js';
+import { buildFittedWindowGroup, getLoadedDoorPrototypes } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
 import {
@@ -421,6 +421,19 @@ export const structureMethods = {
       // Acabados arquitectónicos interiores estilo Valle de Cocora / Salento (zócalos pintados, marcos, vigas y barandas)
       buildHouseInteriorArchitecture(b, g, CM, this.sharedMaterials);
 
+      // Escalinatas exteriores de piedra frente a puertas sobre ladera (se fusionan con el bloque estático de la celda)
+      for (const ps of b.porchSteps || []) {
+        const pw = ps.maxX - ps.minX;
+        const ph = ps.maxY - ps.minY;
+        const pd = ps.maxZ - ps.minZ;
+        if (pw <= 0.05 || ph <= 0.04 || pd <= 0.05) continue;
+        const stepStone = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), CM.stoneFoundation);
+        stepStone.position.set((ps.minX + ps.maxX) * 0.5, (ps.minY + ps.maxY) * 0.5, (ps.minZ + ps.maxZ) * 0.5);
+        stepStone.castShadow = false;
+        stepStone.receiveShadow = true;
+        g.add(stepStone);
+      }
+
       for (let sIdx = 1; sIdx < (b.walkableSlabs?.length || 0); sIdx++) {
         const sl = b.walkableSlabs[sIdx];
         const sw = sl.maxX - sl.minX;
@@ -608,8 +621,12 @@ export const structureMethods = {
     }
 
     // Construir Puertas Interactivas/Destructibles (E para abrir/cerrar, destructibles a disparos)
-    // Hoja, panel y pomo de todas las puertas en tres InstancedMesh (doorBatch.js); cada puerta conserva su pivote
-    this.doorBatcher = new DoorBatcher(this.structuresGroup, { leaf: doorWoodMat, inset: zocaloOrBeamMat(beamMat), handle: goldMat });
+    // Agrupadas en InstancedMesh por variante GLB (pivote exacto en bisagra) o respaldo de 3 mallas instanciadas
+    this.doorBatcher = new DoorBatcher(
+      this.structuresGroup,
+      { leaf: doorWoodMat, inset: zocaloOrBeamMat(beamMat), handle: goldMat },
+      getLoadedDoorPrototypes(this.sharedMaterials, this.sharedGeometries)
+    );
     yield;
     for (const d of map.doors || []) {
       const pivot = new THREE.Group();

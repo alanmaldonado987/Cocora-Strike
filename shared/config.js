@@ -37,8 +37,13 @@ export const MOVE_MODE = Object.freeze({
   SEATED: 'seated',
   WALK_CABIN: 'walk_cabin',
   RAMP_JUMP: 'ramp_jump',
-  DEPLOYED: 'deployed' // arrodillado junto a un arma emplazada en el suelo (mortero, tatuco)
+  DEPLOYED: 'deployed', // arrodillado junto a un arma emplazada en el suelo (mortero, tatuco)
+  PRONE_IDLE: 'prone_idle', // cuerpo a tierra, quieto
+  PRONE_CRAWL: 'prone_crawl' // cuerpo a tierra, arrastrándose
 });
+
+/** ¿Cuerpo a tierra (quieto o arrastrándose)? */
+export const isProneMoveMode = (m) => m === MOVE_MODE.PRONE_IDLE || m === MOVE_MODE.PRONE_CRAWL;
 
 /**
  * Armas que se emplazan en el suelo (WEAPONS[id].deploy): con el arma en mano, mantener el clic derecho arrodilla al
@@ -119,6 +124,9 @@ export const PLAYER_SLIDE_HEIGHT = 0.95;
 export const PLAYER_EYE_HEIGHT = 1.64;
 export const PLAYER_CROUCH_EYE_HEIGHT = 1.02;
 export const PLAYER_SLIDE_EYE_HEIGHT = 0.85;
+// Cuerpo a tierra: cápsula baja (pasa bajo obstáculos de 0.6 m) y ojos a ras de la hierba
+export const PLAYER_PRONE_HEIGHT = 0.6;
+export const PLAYER_PRONE_EYE_HEIGHT = 0.42;
 
 export const SURFACE = {
   GRASS_VALLEY: 0,
@@ -567,7 +575,8 @@ export const PLAYER_INPUT_BUTTONS = {
   CROUCH: 1 << 2,
   SLIDE: 1 << 3,
   ADS: 1 << 4,
-  PARACHUTE: 1 << 5
+  PARACHUTE: 1 << 5,
+  PRONE: 1 << 6
 };
 
 // ==================== FASE 2: CINEMÁTICA Y SENSACIÓN DE MOVIMIENTO (GAME FEEL) ====================
@@ -577,6 +586,8 @@ export const MOVEMENT_CONFIG = {
   walkSpeed: 5.5,
   sprintSpeed: 8.2,
   crouchSpeed: 3.4,
+  proneSpeed: 1.15,           // arrastrándose cuerpo a tierra
+  proneTransitionSec: 0.45,   // tirarse al suelo o levantarse: sin avanzar mientras dura
   jumpVelocity: 7.6,
   gravity: 22.0,
 

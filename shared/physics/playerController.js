@@ -11,6 +11,7 @@ import {
   PLAYER_HEIGHT,
   PLAYER_CROUCH_HEIGHT,
   PLAYER_SLIDE_HEIGHT,
+  PLAYER_PRONE_HEIGHT,
   WEAPONS,
   HEAL_CONFIG,
   SLIDE_CONFIG,
@@ -102,6 +103,27 @@ export function resetStepEvents(ev) {
   return ev;
 }
 
+/** Tirarse al suelo (cuerpo a tierra): deja de estar agachado y queda quieto lo que dura la transición. */
+function enterProne(state) {
+  state.isProne = true;
+  state.isCrouching = false;
+  state.proneLockTimer = MOVEMENT_CONFIG.proneTransitionSec;
+}
+
+/** Levantarse del suelo: de pie si cabe, si no agachado; si tampoco cabe (bajo un obstáculo), sigue tendido. */
+function leaveProne(map, state) {
+  if (hasCapsuleClearance(map, state.x, state.y, state.z, PLAYER_RADIUS, PLAYER_HEIGHT)) {
+    state.isProne = false;
+    state.isCrouching = false;
+  } else if (hasCapsuleClearance(map, state.x, state.y, state.z, PLAYER_RADIUS, PLAYER_CROUCH_HEIGHT)) {
+    state.isProne = false;
+    state.isCrouching = true;
+  } else {
+    return;
+  }
+  state.proneLockTimer = MOVEMENT_CONFIG.proneTransitionSec;
+}
+
 /**
  * Estado cinemático completo del jugador compartido por cliente (predicción) y servidor (autoridad).
  * @param {object} [overrides] valores iniciales a sobrescribir
@@ -121,6 +143,9 @@ export function createPlayerKinematicState(overrides = {}) {
     moveMode: MOVE_MODE.IDLE,
     walkPhase: 0,
     isCrouching: false,
+    isProne: false,
+    proneLockTimer: 0,
+    prevProneHeld: false,
     isSliding: false,
     isSwimming: false,
     isVaulting: false,
@@ -506,7 +531,8 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     !state.isVaulting;
   state.deployTimer = deploying ? Math.min(DEPLOY_CONFIG.setupSec, (state.deployTimer || 0) + dt) : 0;
   if (deploying) {
-    buttons &= ~(PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PARACHUTE);
+    buttons &= ~(PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PARACHUTE | PLAYER_INPUT_BUTTONS.PRONE);
+    state.isProne = false; // el arma emplazada se maneja arrodillado
   }
   const jumpHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.JUMP);
   const jumpJustPressed = jumpHeld && !state.prevJumpHeld;
@@ -523,9 +549,16 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   if (state.parachuteToggleCooldown > 0) state.parachuteToggleCooldown = Math.max(0, state.parachuteToggleCooldown - dt);
   const canToggleChute = !(state.parachuteToggleCooldown > 0);
 
+  const proneHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.PRONE);
+  const proneJustPressed = proneHeld && !state.prevProneHeld;
+
   state.prevJumpHeld = jumpHeld;
   state.prevCrouchHeld = crouchHeld;
   state.prevSlideHeld = slideHeld;
+  state.prevProneHeld = proneHeld;
+  if (state.proneLockTimer > 0) state.proneLockTimer = Math.max(0, state.proneLockTimer - dt);
+  // Cuerpo a tierra solo en suelo firme: el avión, la caída libre o el agua lo cancelan
+  if (state.isProne && (state.state !== PLAYER_STATE.GROUND || state.isSwimming)) state.isProne = false;
 
   if (state.state === PLAYER_STATE.PLANE || state.state === PLAYER_STATE.LOBBY || state.state === PLAYER_STATE.DEAD || state.state === PLAYER_STATE.SPECTATING) {
     return ev;
@@ -543,7 +576,9 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     wishZ = 0;
   }
 
-  const sprinting = sprintHeld && !adsHeld && !options.reloading && !state.isSliding;
+  // Cuerpo a tierra + correr hacia algún lado: se levanta para correr (si hay sitio sobre la cabeza)
+  if (state.isProne && sprintHeld && wishLen > 0 && !adsHeld && state.onGround && state.proneLockTimer <= 0) leaveProne(map, state);
+  const sprinting = sprintHeld && !adsHeld && !options.reloading && !state.isSliding && !state.isProne;
   if (sprinting && state.isCrouching) {
     if (hasCapsuleClearance(map, state.x, state.y, state.z, PLAYER_RADIUS, PLAYER_HEIGHT)) {
       state.isCrouching = false;
@@ -749,6 +784,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
         ev.slideEnded = true;
       }
       state.isCrouching = false;
+      state.isProne = false;
       if (state.isHealing) ev.cancelHeal = true;
       ev.enteredWater = true;
       ev.landingImpactSpeed = Math.abs(preVy);
@@ -791,9 +827,26 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     const velDirX = curHorizSpeed > 0.1 ? state.vx / curHorizSpeed : fwdX;
     const velDirZ = curHorizSpeed > 0.1 ? state.vz / curHorizSpeed : fwdZ;
     const forwardAlign = velDirX * fwdX + velDirZ * fwdZ;
-    const wantsSlide = (slideJustPressed || (crouchJustPressed && sprintHeld)) && !state.isSliding;
+    const wantsSlide = (slideJustPressed || (crouchJustPressed && sprintHeld)) && !state.isSliding && !state.isProne;
+    let postureHandled = false;
+    if (proneJustPressed && !state.isSliding && state.proneLockTimer <= 0) {
+      // X: tirarse al suelo o levantarse (de pie, o agachado si no cabe de pie)
+      postureHandled = true;
+      if (state.isProne) leaveProne(map, state);
+      else enterProne(state);
+    } else if (state.isProne && crouchJustPressed && state.proneLockTimer <= 0) {
+      // C cuerpo a tierra: pasa a agachado
+      postureHandled = true;
+      if (hasCapsuleClearance(map, state.x, state.y, state.z, PLAYER_RADIUS, PLAYER_CROUCH_HEIGHT)) {
+        state.isProne = false;
+        state.isCrouching = true;
+        state.proneLockTimer = MOVEMENT_CONFIG.proneTransitionSec;
+      }
+    }
 
-    if (
+    if (postureHandled || state.isProne) {
+      // sin slide ni cambio de agachado en este paso
+    } else if (
       wantsSlide &&
       state.slideCooldownTimer <= 0 &&
       curHorizSpeed >= SLIDE_FEEL_CONFIG.minEntrySpeed &&
@@ -822,6 +875,12 @@ export function stepPlayer(state, input, dt, map, options = {}) {
         state.isCrouching = true;
       }
     }
+  }
+
+  // Cuerpo a tierra: Espacio no salta, levanta al jugador
+  if (state.isProne && state.jumpBufferTimer > 0) {
+    if (state.proneLockTimer <= 0) leaveProne(map, state);
+    state.jumpBufferTimer = 0;
   }
 
   // Activación de salto (suelo + coyote time + jump buffer) / vaulting / paracaídas en altura
@@ -1002,15 +1061,18 @@ export function stepPlayer(state, input, dt, map, options = {}) {
 
   const wMoveMult = WEAPONS[state.equipped]?.moveSpeedMult || 1.0;
   const healMult = state.isHealing ? HEAL_CONFIG.moveSpeedMult || 0.45 : 1.0;
-  const baseSpeed = state.isCrouching
+  const baseSpeed = state.isProne
+    ? MOVEMENT_CONFIG.proneSpeed
+    : state.isCrouching
     ? MOVEMENT_CONFIG.crouchSpeed
     : sprinting
     ? MOVEMENT_CONFIG.sprintSpeed
     : MOVEMENT_CONFIG.walkSpeed;
   const wading = state.y < WATER_LEVEL - 0.4 && getWaterDepthAt(map, state.x, state.z) > 0.45;
   const wadeMult = wading ? SWIM_CONFIG.wadeSpeedMult : 1.0;
-  const targetSpeed = wishLen > 0 ? baseSpeed * wMoveMult * healMult * wadeMult : 0;
-  const effH = state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
+  // Mientras se tira al suelo o se levanta no avanza
+  const targetSpeed = wishLen > 0 && !(state.proneLockTimer > 0) ? baseSpeed * wMoveMult * healMult * wadeMult : 0;
+  const effH = state.isProne ? PLAYER_PRONE_HEIGHT : state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
 
   if (state.onGround) {
     applyGroundFriction(state, dt, MOVEMENT_CONFIG);
@@ -1031,6 +1093,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   const horizSpeed = Math.hypot(state.vx, state.vz);
 
   if (!state.onGround) {
+    state.isProne = false; // se arrastró fuera de un borde: cae de pie
     if (wasOnGround && !ev.jumped) {
       state.airPeakY = prevY;
     } else {
@@ -1057,13 +1120,19 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       state.moveMode = MOVE_MODE.JUMP;
     } else if (horizSpeed > 0.25 && moved > 0.002 * (dt / (1 / 60))) {
       const speedRatio = Math.min(1.35, horizSpeed / Math.max(1, baseSpeed));
-      const baseFreq = sprinting ? 13 : state.isCrouching ? 7 : 9.5;
+      const baseFreq = sprinting ? 13 : state.isProne ? 4 : state.isCrouching ? 7 : 9.5;
       state.walkPhase += dt * baseFreq * Math.max(0.45, speedRatio);
-      state.moveMode = sprinting && horizSpeed > 6.2 ? MOVE_MODE.SPRINT : state.isCrouching ? MOVE_MODE.CROUCH_WALK : MOVE_MODE.WALK;
+      state.moveMode = state.isProne
+        ? MOVE_MODE.PRONE_CRAWL
+        : sprinting && horizSpeed > 6.2
+        ? MOVE_MODE.SPRINT
+        : state.isCrouching
+        ? MOVE_MODE.CROUCH_WALK
+        : MOVE_MODE.WALK;
     } else if (deploying) {
       state.moveMode = MOVE_MODE.DEPLOYED;
     } else {
-      state.moveMode = state.isCrouching ? MOVE_MODE.CROUCH_IDLE : MOVE_MODE.IDLE;
+      state.moveMode = state.isProne ? MOVE_MODE.PRONE_IDLE : state.isCrouching ? MOVE_MODE.CROUCH_IDLE : MOVE_MODE.IDLE;
     }
   }
 

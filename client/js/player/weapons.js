@@ -15,6 +15,7 @@ import {
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
   PLAYER_SLIDE_EYE_HEIGHT,
+  PLAYER_PRONE_EYE_HEIGHT,
   stepFireAccumulator,
   raycastVoxels,
   hasLineOfSight,
@@ -317,6 +318,8 @@ export const weaponMethods = {
     const camZ = this.z + (this.reconcileOffsetZ || 0);
     const eyeH = this.isSliding
       ? PLAYER_SLIDE_EYE_HEIGHT
+      : this.isProne
+      ? PLAYER_PRONE_EYE_HEIGHT
       : this.isCrouching
       ? PLAYER_CROUCH_EYE_HEIGHT
       : PLAYER_EYE_HEIGHT;
@@ -324,7 +327,7 @@ export const weaponMethods = {
     _fireAimDir.copy(_fireCamDir);
 
     const sniperAds = this.aimingZoom && this.equipped === 'sniper';
-    if (this.cameraMode === 'third' && !sniperAds) {
+    if (this.viewMode === 'third' && !sniperAds) {
       _fireCamOrigin.set(
         this.camera.position.x,
         this.camera.position.y,
@@ -369,7 +372,7 @@ export const weaponMethods = {
     this.avatar?.triggerFireEffect();
     this.fpRig.triggerFire(this.equipped);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
-      if (this.cameraMode === 'first') {
+      if (this.viewMode === 'first') {
         // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
         _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
         this.camera.getWorldPosition(_fxMuzzle);

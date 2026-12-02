@@ -56,6 +56,9 @@ export const inputMethods = {
         }
       }
 
+      // X: cuerpo a tierra (pulsar para tirarse / levantarse)
+      if (code === 'KeyX') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
+
       if (code === 'Space' || code === 'KeyF') {
         if (this.state === PLAYER_STATE.PLANE) {
           this.startCabinDisembarkSequence();

@@ -41,7 +41,12 @@ app.use(express.static(path.join(ROOT, 'client')));
 
 app.get('/__splash-scene.js', (_req, res) => res.type('text/javascript').sendFile(path.join(ROOT, 'tools', 'splash_scene.js')));
 // ?name=lobby_bg guarda el fondo del lobby; sin nombre, el arte de la pantalla de carga
-const OUTPUTS = { splash: OUT, lobby_bg: path.join(ROOT, 'client', 'assets', 'ui', 'lobby_bg.jpg') };
+// ?name=preview: prueba de encuadre, fuera del juego (meshy_output no va a git)
+const OUTPUTS = {
+  splash: OUT,
+  lobby_bg: path.join(ROOT, 'client', 'assets', 'ui', 'lobby_bg.jpg'),
+  preview: path.join(ROOT, 'meshy_output', 'splash-preview.jpg')
+};
 app.post('/__splash', express.raw({ type: 'image/jpeg', limit: '20mb' }), (req, res) => {
   const out = OUTPUTS[req.query.name] || OUT;
   fs.mkdirSync(path.dirname(out), { recursive: true });

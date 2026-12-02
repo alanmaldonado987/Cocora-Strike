@@ -12,7 +12,9 @@ import { addFingerBones, removeFingerBones, FINGER_SUFFIXES } from '../tools/lib
 import { GRIP_POSES, pickGripPoses, applyHandGrip } from '../client/js/player/handGrip.js';
 
 const DIR = path.resolve('client/assets/models/characters');
-const FILES = ['soldier.glb', 'soldier_selva.glb', 'soldier_oficial.glb', 'soldier_montana.glb', 'character_paisa.glb', 'character_guerrillero.glb'];
+const FILES = ['soldier.glb', 'soldier_selva.glb', 'soldier_oficial.glb', 'soldier_montana.glb', 'character_paisa.glb', 'character_guerrillero.glb', 'character_alan.glb', 'character_daniel.glb', 'character_luis.glb', 'character_bollo.glb'];
+/** Cuerpos sin dedos a propósito: manos de tan pocos vértices que cerrarlas pliega la malla (mano rígida). */
+const RIGID_HAND_FILES = ['character_garra.glb'];
 const FINGERS = ['Left', 'Right'].flatMap((s) => Object.values(FINGER_SUFFIXES).map((x) => `${s}${x}`));
 
 await MeshoptDecoder.ready;
@@ -101,3 +103,12 @@ test('agarre: puño con arma blanca, empuñadura con armas de fuego, apoyo en el
   const palm = new THREE.Vector3(0, 0, 1).applyQuaternion(rig.rest[0]);
   assert.ok(finger.dot(palm) > 0.9, 'el dedo cerrado apunta a la palma');
 });
+
+for (const f of RIGID_HAND_FILES) {
+  test(`${f}: sin huesos de dedos (mano rígida) y con el esqueleto de 24 huesos`, async () => {
+    const rig = readRig(await io.read(path.join(DIR, f)));
+    for (const name of FINGERS) assert.ok(!rig.byName.has(name), `no debería tener ${name}`);
+    for (const name of ['Hips', 'Head', 'LeftHand', 'RightHand']) assert.ok(rig.byName.has(name), `falta ${name}`);
+  });
+}
+

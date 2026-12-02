@@ -357,11 +357,16 @@ export function buildProps(ctx) {
 
     const ewOrient = rng() < 0.5;
     const rotY = (ewOrient ? 0 : Math.PI * 0.5) + (rng() - 0.5) * 0.18;
-    const hx = ewOrient ? 1.95 : 0.34;
-    const hz = ewOrient ? 0.34 : 1.95;
+    // Medidas del tronco de CocoraStrikeUnity (fallen_log.glb ajustado): 3.94 m de largo, 1.28 de ancho y 0.78 de
+    // alto con escala 1; la colisión anterior (0.68 de ancho, sin escala) dejaba medio tronco atravesable
+    const scale = 0.92 + rng() * 0.25;
+    const halfLong = 1.9 * scale;
+    const halfWide = 0.6 * scale;
+    const hx = ewOrient ? halfLong : halfWide;
+    const hz = ewOrient ? halfWide : halfLong;
     exclusion.register(wx, wz, 2.1);
-    colliders.addBox(wx - hx, wx + hx, gy - 0.4, gy + 0.58, wz - hz, wz + hz, true, 'fallen_log');
-    props.fallenLogs.push({ x: wx, y: gy, z: wz, scale: 0.92 + rng() * 0.25, rotY });
+    colliders.addBox(wx - hx, wx + hx, gy - 0.4, gy + 0.72 * scale, wz - hz, wz + hz, true, 'fallen_log');
+    props.fallenLogs.push({ x: wx, y: gy, z: wz, scale, rotY });
   }
 
   // Máscara orgánica de bosques densos mezclados con claros abiertos
@@ -466,7 +471,8 @@ export function buildProps(ctx) {
 
     const scale = 0.75 + rng() * 0.70; // 0.75x a 1.45x
     exclusion.register(wx, wz, 2.55);
-    colliders.addCylinder(wx, wz, 0.35 * scale, gy - 0.25, gy + 16.4 * scale, 'palm_trunk');
+    // Tronco de la palma de Unity: ~0.45 m de radio en la base (antes 0.35)
+    colliders.addCylinder(wx, wz, 0.42 * scale, gy - 0.25, gy + 16.4 * scale, 'palm_trunk');
     props.waxPalms.push({ x: wx, y: gy, z: wz, scale, rotY: rng() * Math.PI * 2 });
   }
 
@@ -486,7 +492,8 @@ export function buildProps(ctx) {
 
     const scale = 0.75 + rng() * 0.70; // 0.75x a 1.45x
     exclusion.register(wx, wz, 3.2);
-    colliders.addCylinder(wx, wz, 0.43 * scale, gy, gy + 6.5 * scale, 'tree_trunk');
+    // Tronco del árbol de niebla de Unity: ~0.65 m de radio a la altura del cuerpo (antes 0.43)
+    colliders.addCylinder(wx, wz, 0.62 * scale, gy, gy + 6.5 * scale, 'tree_trunk');
     props.cloudTrees.push({ x: wx, y: gy, z: wz, scale, rotY: rng() * Math.PI * 2 });
   }
 
@@ -802,20 +809,20 @@ export function buildProps(ctx) {
   };
   placeSpecies(props.jungleTrees, 85, 6000, {
     margin: 40, waterEdge: 6, minAboveWater: 1.0, maxSlope: 0.7, exclusionR: 4.2, registerR: 3.8,
-    scaleMin: 0.8, scaleRange: 0.6, density: [-260, 190, 0.40, 0.10], trunkR: 0.7, trunkH: 9, tag: 'tree_trunk'
+    scaleMin: 0.8, scaleRange: 0.6, density: [-260, 190, 0.40, 0.10], trunkR: 1.5, trunkH: 9, tag: 'tree_trunk' // tronco con raíces: ~1.8 m de radio a la altura del cuerpo
   });
   placeSpecies(props.junglePalms, 75, 4600, {
     margin: 38, waterEdge: 4, minAboveWater: 0.8, maxSlope: 0.75, exclusionR: 2.4, registerR: 2.2,
-    scaleMin: 0.8, scaleRange: 0.5, density: [70, 310, 0.36, 0.18], trunkR: 0.3, trunkH: 11, tag: 'palm_trunk'
+    scaleMin: 0.8, scaleRange: 0.5, density: [70, 310, 0.36, 0.18], trunkR: 0.4, trunkH: 11, tag: 'palm_trunk'
   });
   // Guadua: matas a orillas del río y las quebradas
   placeSpecies(props.guadua, 60, 5000, {
     margin: 36, waterEdge: 4, maxWaterDist: 34, minAboveWater: 0.6, maxSlope: 0.7, exclusionR: 3.0, registerR: 2.8,
-    scaleMin: 0.8, scaleRange: 0.5, trunkR: 0.9, trunkH: 8, tag: 'tree_trunk'
+    scaleMin: 0.8, scaleRange: 0.5, trunkR: 1.2, trunkH: 8, tag: 'tree_trunk' // mata de tallos de ~0.5 a 2 m del centro
   });
   placeSpecies(props.plantains, 60, 2000, {
     margin: 40, waterEdge: 5, minAboveWater: 1.0, maxSlope: 0.55, exclusionR: 1.8, registerR: 1.6,
-    scaleMin: 0.8, scaleRange: 0.45, forbidTrail: true, trunkR: 0.25, trunkH: 3.2, tag: 'tree_trunk'
+    scaleMin: 0.8, scaleRange: 0.45, forbidTrail: true, trunkR: 0.3, trunkH: 3.2, tag: 'tree_trunk'
   });
 
   return {

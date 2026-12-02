@@ -224,6 +224,12 @@ const audioLookDir = new THREE.Vector3();
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
+    // El servidor se reinició con otro código: recargar para no jugar con la simulación vieja (los choques y el
+    // movimiento se calculan también aquí; con versiones distintas había tirones y objetos que se atravesaban)
+    if (info.buildId) {
+      if (!pageBuildId) pageBuildId = info.buildId;
+      else if (info.buildId !== pageBuildId) reloadForNewBuild();
+    }
   },
 
   onLobbyJoined() {
@@ -685,6 +691,13 @@ const net = new NetworkManager(scene, {
     ui.stormVignette.style.opacity = '0';
   }
 });
+
+// ==================== VERSIÓN DEL SERVIDOR ====================
+let pageBuildId = null;
+function reloadForNewBuild() {
+  hud.showToast?.('🔄 El servidor se actualizó: recargando el juego…');
+  setTimeout(() => location.reload(), 900);
+}
 
 // ==================== MENÚ DEL ESPECTADOR (Esc estando eliminado) ====================
 let leftMatch = false; // salió al lobby con la partida en curso: entra en la siguiente

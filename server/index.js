@@ -14,10 +14,13 @@ import { RateLimiter, sanitizers } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
+import { computeBuildId } from './buildId.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+// Versión del código del cliente: los navegadores recargan solos si cambia (ver ./buildId.js)
+const BUILD_ID = computeBuildId(ROOT_DIR);
 
 function getLocalIPv4Addresses() {
   const nets = os.networkInterfaces();
@@ -95,13 +98,14 @@ app.get('/health', (_req, res) => {
     phase: room.phase,
     players: room.players.size,
     botDifficulty: room.botDifficulty,
-    lanUrls: lanList
+    lanUrls: lanList,
+    buildId: BUILD_ID
   });
 });
 
 io.on('connection', (socket) => {
   const lanList = getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`);
-  socket.emit(S2C.NETWORK_INFO, { port: PORT, lanUrls: lanList });
+  socket.emit(S2C.NETWORK_INFO, { port: PORT, lanUrls: lanList, buildId: BUILD_ID });
   room.broadcastLobbyState();
 
   const limiter = new RateLimiter();

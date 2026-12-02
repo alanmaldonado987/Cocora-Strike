@@ -10,7 +10,7 @@
 //   - comprimido con meshopt.
 //
 // Uso: node tools/build_meshy_character.mjs <rigged.glb de Meshy> <salida .glb>
-//   p. ej. node tools/build_meshy_character.mjs meshy_output/personaje-alan/rigged.glb client/assets/models/characters/character_alan.glb
+//   p. ej. node tools/build_meshy_character.mjs meshy_output/personaje-Abelardo/rigged.glb client/assets/models/characters/character_alan.glb
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NodeIO } from '@gltf-transform/core';

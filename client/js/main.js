@@ -47,6 +47,7 @@ import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
+import { SIGHTS } from '/shared/sights.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
@@ -211,6 +212,18 @@ const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorInterval
 const getMap = () => currentMap;
 const getPlaneState = () => planeState;
 const getStormState = () => stormState;
+/** Oculta óptica, retícula, visión nocturna y filtro verde (muerte, fin de partida, volver a la sala) y sincroniza la caché del HUD. */
+function hideOpticsUi() {
+  ui.sniperScopeOverlay?.classList.add('hidden');
+  ui.reflexReticle?.classList.add('hidden');
+  ui.nvOverlay?.classList.add('hidden');
+  ui.gameContainer?.classList.remove('nv-active');
+  hudCache.scopeHidden = true;
+  hudCache.reflexHidden = true;
+  hudCache.nvHidden = true;
+  hudCache.nvActive = false;
+  hudCache.scopeKey = 'none';
+}
 const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState });
 const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, getStormState, getPlaneState });
 minimap.bake(currentMap);
@@ -322,6 +335,8 @@ const net = new NetworkManager(scene, {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
+    localPlayer.resetSights();
+    if (practiceMatch) localPlayer.grantAllSights(); // práctica: todas las miras para probarlas
     if (data.practice) {
       hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
@@ -405,7 +420,7 @@ const net = new NetworkManager(scene, {
     invalidateHudSensors(hudSensorState);
     ui.lobbyScreen.classList.add('hidden');
     ui.gameoverScreen.classList.add('hidden');
-    ui.sniperScopeOverlay?.classList.add('hidden');
+    hideOpticsUi();
     ui.targetHud?.classList.add('hidden');
     ui.hudScreen.classList.remove('hidden');
     ui.killfeed.innerHTML = '';
@@ -530,6 +545,8 @@ const net = new NetworkManager(scene, {
       // El modelo recogido (variante) pasa a ser el de su ranura, en primera y tercera persona
       if (data.weaponSkins) applyServerSkins(data.weaponSkins);
       localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
+      // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
+      if (data.sight) localPlayer.grantSight(data.sight);
       hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },
@@ -639,7 +656,7 @@ const net = new NetworkManager(scene, {
       // Al morir se ve desde los ojos de quien te eliminó (si es un jugador o bot vivo)
       localPlayer.resetSpectator?.();
       localPlayer.spectate?.(data.killerId);
-      ui.sniperScopeOverlay?.classList.add('hidden');
+      hideOpticsUi();
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
     } else if (data.killerId === net.selfId) {
       hud.showToast(`🔥 ¡Eliminaste a ${data.victimName}!`);
@@ -719,7 +736,7 @@ const net = new NetworkManager(scene, {
     document.exitPointerLock?.();
     resetHudCache(hudCache);
     ui.stormWarning.classList.add('hidden');
-    ui.sniperScopeOverlay?.classList.add('hidden');
+    hideOpticsUi();
     ui.stormVignette.style.opacity = '0';
 
     const iWon = data.winnerId === net.selfId;
@@ -773,7 +790,7 @@ const net = new NetworkManager(scene, {
     localPlayer.isCrouching = false;
     localPlayer.state = PLAYER_STATE.LOBBY;
     resetHudCache(hudCache);
-    ui.sniperScopeOverlay?.classList.add('hidden');
+    hideOpticsUi();
     ui.hudScreen.classList.add('hidden');
     ui.gameoverScreen.classList.add('hidden');
     ui.lobbyScreen.classList.remove('hidden');
@@ -941,7 +958,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   explosivesFx.reset();
   localPlayer.active = false;
   ui.hudScreen.classList.add('hidden');
-  ui.sniperScopeOverlay?.classList.add('hidden');
+  hideOpticsUi();
   ui.stormVignette.style.opacity = '0';
   ui.lobbyScreen.classList.remove('hidden');
   // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
@@ -991,6 +1008,10 @@ localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
 localPlayer.onDeployHint = (msg) => hud.showToast(msg);
+localPlayer.onSightChange = (weaponId, sightId, picked) => {
+  const label = SIGHTS[sightId]?.label || 'Mira de hierro';
+  hud.showToast(picked ? `🔭 Mira montada: ${label}` : `🔭 Mira: ${label}`);
+};
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);

@@ -15,6 +15,7 @@ import {
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
+import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType } from '../../shared/sights.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
 const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, mortar_60mm: 3, tatuco: 3, throwable: 3 };
@@ -34,6 +35,25 @@ export function catalogLootEntries() {
   return out;
 }
 
+/** Miras garantizadas en el mapa (copias según su rareza) y tabla de aparición al azar (pesos). */
+export function sightCatalogEntries() {
+  const out = [];
+  for (const id of ATTACHABLE_SIGHT_IDS) for (let c = 0; c < SIGHTS[id].lootCopies; c++) out.push({ type: sightLootType(id), variant: null });
+  return out;
+}
+const SIGHT_WEIGHT_TOTAL = ATTACHABLE_SIGHT_IDS.reduce((sum, id) => sum + SIGHTS[id].lootWeight, 0);
+/** Elige una mira al azar según su rareza (punto rojo común ... visión nocturna rara). @param {number} r 0..1 */
+export function pickSightLootType(r) {
+  let acc = r * SIGHT_WEIGHT_TOTAL;
+  for (const id of ATTACHABLE_SIGHT_IDS) {
+    acc -= SIGHTS[id].lootWeight;
+    if (acc <= 0) return sightLootType(id);
+  }
+  return sightLootType(ATTACHABLE_SIGHT_IDS[ATTACHABLE_SIGHT_IDS.length - 1]);
+}
+/** Parte del botín al azar que son miras. */
+const SIGHT_LOOT_SHARE = 0.11;
+
 /** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
 const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
 
@@ -44,7 +64,9 @@ export const lootMethods = {
 
     const pick = (list) => list[Math.floor(rng() * list.length)];
     const randomLootType = () => {
-      const r = rng();
+      let r = rng();
+      if (r < SIGHT_LOOT_SHARE) return pickSightLootType(r / SIGHT_LOOT_SHARE);
+      r = (r - SIGHT_LOOT_SHARE) / (1 - SIGHT_LOOT_SHARE);
       if (r < 0.1) return 'pistol';
       if (r < 0.18) return 'revolver';
       if (r < 0.27) return 'shotgun';
@@ -66,7 +88,7 @@ export const lootMethods = {
     };
 
     // 1) El catálogo completo primero, repartido al azar entre los puntos de botín del mapa
-    const required = catalogLootEntries();
+    const required = [...catalogLootEntries(), ...sightCatalogEntries()];
     const spawns = [...this.map.lootSpawns];
     for (let i = spawns.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -196,6 +218,12 @@ export const lootMethods = {
       if (p.equipped === 'fists' || (p.isBot && wSpec.slot > (WEAPONS[p.equipped]?.slot || 0))) {
         p.equipped = item.type;
       }
+    } else if (sightIdFromLootType(item.type)) {
+      // Mira: va al inventario de accesorios de quien la recoge (el cliente la monta sola en el arma compatible)
+      const sightId = sightIdFromLootType(item.type);
+      p.attachments ??= {};
+      if (p.attachments[sightId]) return false;
+      p.attachments[sightId] = true;
     } else if (item.type === 'ammo') {
       p.reserveAmmo += LOOT_TYPES.ammo.amount;
     } else if (item.type === 'medkit') {
@@ -217,6 +245,7 @@ export const lootMethods = {
       lootId: item.id,
       type: item.type,
       variant: item.variant,
+      sight: sightIdFromLootType(item.type) || undefined,
       playerId: p.id,
       hp: p.hp,
       medkits: p.medkits,

@@ -23,6 +23,7 @@ import {
   hasLineOfSight
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
+import { WEAPONS } from '../../shared/config.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade } from '../../shared/grenade.js';
 import { solveLobVelocity } from '../../shared/ballistics.js';
@@ -33,6 +34,9 @@ const OWNER_GRACE_MS = 250; // un cohete no choca con quien lo dispara al salir
 const THROWABLE_TYPES = WEAPON_VARIANTS[THROWABLE_WEAPON_ID].map((v) => v.id);
 /** Lanzable con el que se empieza la partida libre. */
 export const PRACTICE_THROWABLE = 'v2:granada-fragmentacion';
+/** Práctica: munición común y propia (lanzacohetes, morteros) con la que se empieza y que se rellena al recargar. */
+export const PRACTICE_RESERVE_AMMO = 999;
+export const PRACTICE_OWN_RESERVE = 99;
 
 const _dir = { x: 0, y: 0, z: 0 };
 
@@ -119,8 +123,30 @@ export const explosivesMethods = {
       if (fuseLeft <= 0) this.detonate(pr, now); // cocinada de más: explota en la mano
     }
 
+    // En la práctica los explosivos no se acaban: el que se lanza vuelve a la mochila
+    if (this.practice && !p.isBot) p.throwables = { ...p.throwables, [type]: cfg.maxCarry };
     if (p.throwables[type] <= 0) this.selectNextThrowable(p);
     return true;
+  },
+
+  /**
+   * Partida libre (para probar): todas las armas desbloqueadas con el cargador lleno, munición de sobra, todos los
+   * explosivos y algo de curación. Se elige con 1–7, 8 (pesadas, repetir para cambiar) y 9 (explosivos).
+   */
+  givePracticeArsenal(p) {
+    for (const [id, spec] of Object.entries(WEAPONS)) {
+      const slot = p.weapons?.[id];
+      if (!slot || id === 'fists' || id === THROWABLE_WEAPON_ID) continue;
+      slot.unlocked = true;
+      slot.mag = spec.magSize || 0;
+      if (spec.ownReserve) slot.reserve = PRACTICE_OWN_RESERVE;
+    }
+    p.reserveAmmo = PRACTICE_RESERVE_AMMO;
+    p.medkits = Math.max(p.medkits || 0, 5);
+    p.bandages = Math.max(p.bandages || 0, 5);
+    // Todos los explosivos; el de fragmentación queda en la mano
+    for (const t of THROWABLE_TYPES) if (t !== PRACTICE_THROWABLE) this.givePracticeThrowables(p, t);
+    this.givePracticeThrowables(p, PRACTICE_THROWABLE);
   },
 
   /** Partida libre: se empieza con granadas de fragmentación (para probarlas, y el cocinado, sin buscar botín). */

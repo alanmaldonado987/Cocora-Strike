@@ -293,6 +293,9 @@ const net = new NetworkManager(scene, {
 
   onGameStarted(data) {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
+    if (data.practice) {
+      hud.showToast('🎯 Práctica: tienes todas las armas y la munición no se acaba · 1–7 armas · 8 pesadas · 9 explosivos (repite la tecla para cambiar)');
+    }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);

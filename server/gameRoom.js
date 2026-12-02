@@ -50,7 +50,7 @@ import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
-import { explosivesMethods } from './room/explosives.js';
+import { explosivesMethods, PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './room/explosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -300,6 +300,11 @@ export class GameRoom {
           const take = Math.min(needed, p.reserveAmmo);
           wState.mag += take;
           p.reserveAmmo -= take;
+        }
+        // Práctica: la munición no se acaba
+        if (this.practice && !p.isBot) {
+          p.reserveAmmo = PRACTICE_RESERVE_AMMO;
+          if (wState && wSpec?.ownReserve) wState.reserve = PRACTICE_OWN_RESERVE;
         }
         p.reloadingUntil = 0;
         p.reloadWeapon = null;

@@ -342,8 +342,8 @@ export const lobbyMethods = {
       p.reserveAmmo = 24;
       p.medkits = 0;
       p.bandages = 1;
-      // En la partida libre (práctica) se empieza con granadas de fragmentación para probarlas sin buscar botín
-      if (this.practice) this.givePracticeThrowables(p);
+      // En la partida libre (práctica) se empieza con todo el arsenal para probarlo sin buscar botín
+      if (this.practice && !p.isBot) this.givePracticeArsenal(p);
       p.healingUntil = 0;
       p.healingItem = null;
       p.reloadingUntil = 0;
@@ -370,7 +370,8 @@ export const lobbyMethods = {
       brokenWindows: this.serializeBrokenWindows(),
       wildlife: this.serializeWildlife(),
       players: this.serializePlayers(),
-      botDifficulty: this.botDifficulty
+      botDifficulty: this.botDifficulty,
+      practice: this.practice
     });
   },
 

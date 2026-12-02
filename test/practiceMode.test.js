@@ -57,3 +57,38 @@ test('sala: la partida usa el mapa anunciado (nextSeed) y al volver al lobby se 
   }
   assert.ok(changed, 'después de una partida se elige otro mapa');
 });
+
+test('partida libre: se empieza con todas las armas, explosivos y munición que no se acaba', async () => {
+  const { WEAPONS, THROWABLE_WEAPON_ID } = await import('../shared/config.js');
+  const { PRACTICE_RESERVE_AMMO, PRACTICE_THROWABLE } = await import('../server/room/explosives.js');
+  const { r } = room();
+  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  r.startGame({ practice: true });
+  const me = r.players.get('h1');
+  for (const [id, spec] of Object.entries(WEAPONS)) {
+    assert.ok(me.weapons[id].unlocked, `${id} desbloqueada`);
+    if (id !== 'fists' && id !== THROWABLE_WEAPON_ID) assert.equal(me.weapons[id].mag, spec.magSize, `${id} con cargador lleno`);
+  }
+  assert.equal(me.reserveAmmo, PRACTICE_RESERVE_AMMO);
+  assert.ok(Object.keys(me.throwables).length > 1, 'todos los explosivos');
+  assert.equal(me.weaponSkins[THROWABLE_WEAPON_ID], PRACTICE_THROWABLE);
+  // Recargar en práctica rellena la reserva
+  me.state = 'ground';
+  me.equipped = 'pistol';
+  me.weapons.pistol.mag = 0;
+  me.reserveAmmo = 3;
+  me.reloadWeapon = 'pistol';
+  me.reloadingUntil = Date.now() - 1;
+  r.tick();
+  assert.equal(me.reserveAmmo, PRACTICE_RESERVE_AMMO);
+});
+
+test('partida normal: no se regala el arsenal', () => {
+  const { r } = room();
+  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  r.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
+  r.startGame({ botCount: 0 });
+  const me = r.players.get('h1');
+  assert.equal(me.weapons.sniper.unlocked, false);
+  assert.equal(me.reserveAmmo, 24);
+});

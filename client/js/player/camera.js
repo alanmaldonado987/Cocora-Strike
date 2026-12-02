@@ -9,6 +9,7 @@ import {
   CAMERA_FEEL_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
+  PLAYER_PRONE_EYE_HEIGHT,
   PLAYER_SLIDE_EYE_HEIGHT,
   stepCriticallyDampedSpring,
   stepCriticallyDampedSpring3D,
@@ -177,7 +178,9 @@ export const cameraMethods = {
         this.camera.updateProjectionMatrix();
       }
 
-      const targetEye = this.isSliding
+      const targetEye = this.isProne
+        ? PLAYER_PRONE_EYE_HEIGHT
+        : this.isSliding
         ? PLAYER_SLIDE_EYE_HEIGHT
         : this.isCrouching
         ? PLAYER_CROUCH_EYE_HEIGHT
@@ -224,7 +227,7 @@ export const cameraMethods = {
 
     let desiredDist = deployCam ? 4.4 : this.aimingZoom ? 2.15 : 3.35;
     let shoulderOffset = deployCam ? 0.95 : this.aimingZoom ? 0.78 : 0.54;
-    let targetPivotH = deployCam ? 1.75 : this.isSliding ? 1.05 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
+    let targetPivotH = deployCam ? 1.75 : this.isProne ? 0.72 : this.isSliding ? 1.05 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
 
     if (this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING) {
       const diveCamT = this.state === PLAYER_STATE.SKYDIVING ? Math.max(0, Math.min(1, (-this.pitch - 0.18) / 0.85)) : 0;

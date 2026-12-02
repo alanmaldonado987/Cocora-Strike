@@ -7,6 +7,8 @@ import {
   SIM_DT,
   PLAYER_HEIGHT,
   PLAYER_CROUCH_HEIGHT,
+  PLAYER_PRONE_HEIGHT,
+  PLAYER_PRONE_EYE_HEIGHT,
   PLAYER_SLIDE_HEIGHT,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
@@ -130,12 +132,14 @@ export const playerActionsMethods = {
   },
 
   getParticipantHeight(p) {
+    if (p.isProne) return PLAYER_PRONE_HEIGHT; // hitbox baja: tumbado se cubre tras muros bajos y en el pasto
     if (p.isSliding) return PLAYER_SLIDE_HEIGHT;
     if (p.isCrouching) return PLAYER_CROUCH_HEIGHT;
     return PLAYER_HEIGHT;
   },
 
   getParticipantEyeHeight(p) {
+    if (p.isProne) return PLAYER_PRONE_EYE_HEIGHT;
     if (p.isSliding) return PLAYER_SLIDE_EYE_HEIGHT;
     if (p.isCrouching) return PLAYER_CROUCH_EYE_HEIGHT;
     return PLAYER_EYE_HEIGHT;

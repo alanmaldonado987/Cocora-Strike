@@ -81,6 +81,7 @@ function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
   out.parachute = false;
   out.rampDive = false;
   out.deployed = false;
+  out.prone = false;
   out.clip = clip;
   out.timeScale = timeScale;
   out.loop = loop;
@@ -139,6 +140,19 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
   }
   if (state === PLAYER_STATE.SWIMMING || moveMode === MOVE_MODE.SWIM || moveMode === MOVE_MODE.SWIM_FAST || moveMode === MOVE_MODE.SWIM_IDLE || moveMode === MOVE_MODE.SWIMMING) {
     return set(out, SOLDIER_CLIPS.swim, moveMode === MOVE_MODE.SWIM_FAST ? 1.5 : 1);
+  }
+
+  // Cuerpo a tierra: el cuerpo se tumba de forma procedural (soldierAvatar.js, proneBlend); arrastrarse usa el
+  // ciclo de caminar lento (piernas y brazos alternos) y quieto el idle con el arma apuntando
+  if (moveMode === MOVE_MODE.PRONE_CRAWL) {
+    set(out, SOLDIER_CLIPS.walk, clampRate(speed / 1.1) * 0.7, true, -1, aim);
+    out.prone = true;
+    return out;
+  }
+  if (moveMode === MOVE_MODE.PRONE_IDLE) {
+    set(out, SOLDIER_CLIPS.idle, 1, true, -1, aim);
+    out.prone = true;
+    return out;
   }
 
   if (isSliding || moveMode === MOVE_MODE.SLIDE) return set(out, SOLDIER_CLIPS.slide, 1, false);

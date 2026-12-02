@@ -14,6 +14,7 @@ import {
   WEAPON_FEEL_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
+  PLAYER_PRONE_EYE_HEIGHT,
   PLAYER_SLIDE_EYE_HEIGHT,
   stepFireAccumulator,
   raycastVoxels,
@@ -316,7 +317,9 @@ export const weaponMethods = {
     const camX = this.x + (this.renderOffsetX || 0);
     const camY = this.y + (this.renderOffsetY || 0);
     const camZ = this.z + (this.renderOffsetZ || 0);
-    const eyeH = this.isSliding
+    const eyeH = this.isProne
+      ? PLAYER_PRONE_EYE_HEIGHT
+      : this.isSliding
       ? PLAYER_SLIDE_EYE_HEIGHT
       : this.isCrouching
       ? PLAYER_CROUCH_EYE_HEIGHT

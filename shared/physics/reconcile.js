@@ -15,7 +15,7 @@ import { stepPlayer } from './playerController.js';
 
 /** Estado interno de la simulación que no viaja en el snapshot y debe arrastrarse entre pasos. */
 export const PREDICTION_CARRY_FIELDS = Object.freeze([
-  'isVaulting', 'coyoteTimer', 'jumpBufferTimer', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld',
+  'isVaulting', 'coyoteTimer', 'jumpBufferTimer', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld',
   'slideTimer', 'slideCooldownTimer', 'slideSpeed', 'slideDirX', 'slideDirZ',
   'vaultTimer', 'vaultDuration', 'vaultStartX', 'vaultStartY', 'vaultStartZ', 'vaultEndX', 'vaultEndY',
   'vaultEndZ', 'vaultApexY', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',
@@ -59,6 +59,8 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.walkPhase = snap.animWalk ?? fallback.walkPhase;
   probe.isSliding = Boolean(snap.isSliding);
   probe.isCrouching = Boolean(snap.isCrouching);
+  // Cuerpo a tierra viaja en moveMode (prone_idle / prone_crawl): sin campo nuevo en el snapshot
+  probe.isProne = typeof probe.moveMode === 'string' && probe.moveMode.startsWith('prone');
   probe.isSwimming = Boolean(snap.isSwimming);
   probe.isHealing = Boolean(snap.isHealing);
   probe.equipped = snap.equipped || fallback.equipped;
@@ -80,6 +82,7 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.prevJumpHeld = Boolean(probe.prevJumpHeld);
   probe.prevCrouchHeld = Boolean(probe.prevCrouchHeld);
   probe.prevSlideHeld = Boolean(probe.prevSlideHeld);
+  probe.prevProneHeld = Boolean(probe.prevProneHeld);
   probe.prevParachuteHeld = Boolean(probe.prevParachuteHeld);
   probe.parachuteToggleCooldown ||= 0;
 

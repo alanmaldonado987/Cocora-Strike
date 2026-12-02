@@ -112,6 +112,7 @@ export class LocalPlayerController {
     this.airMomentumZ = 0;
 
     this.isCrouching = false;
+    this.isProne = false;
     this.isSliding = false;
     this.isSwimming = false;
     this.swimStrokeAccum = 0;
@@ -384,12 +385,13 @@ export class LocalPlayerController {
     stepRecoilSpring(this.recoilState, dt, WEAPON_FEEL_CONFIG);
 
     let movingHoriz = false;
-    const sprinting =
+    let sprinting =
       Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']) &&
       !this.aimingZoom &&
       !this.reloading &&
       !this.isSliding;
 
+    if (sprinting && this.isProne) sprinting = false; // la simulación decide si se levanta (playerController.js)
     if (sprinting && this.isCrouching) {
       this.isCrouching = false;
     }
@@ -474,6 +476,7 @@ export class LocalPlayerController {
           if (this.keys['KeyF']) buttons |= PLAYER_INPUT_BUTTONS.PARACHUTE;
           if (this.keys['ShiftLeft'] || this.keys['ShiftRight']) buttons |= PLAYER_INPUT_BUTTONS.SPRINT;
           if (this.keys['KeyC']) buttons |= PLAYER_INPUT_BUTTONS.CROUCH;
+          if (this.keys['KeyZ']) buttons |= PLAYER_INPUT_BUTTONS.PRONE;
           if (this.keys['ControlLeft'] || this.keys['ControlRight']) buttons |= PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.CROUCH;
           if (this.aimingZoom) buttons |= PLAYER_INPUT_BUTTONS.ADS;
 

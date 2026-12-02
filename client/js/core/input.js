@@ -48,6 +48,7 @@ export const inputMethods = {
       if (code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
 
+      if (code === 'KeyZ') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
       if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') {
         if (code === 'KeyC') {
           this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.CROUCH;

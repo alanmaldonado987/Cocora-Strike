@@ -66,6 +66,9 @@ const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
+/** Cuerpo a tierra: altura del vientre sobre el suelo y giro del cuerpo (boca abajo, cabeza hacia delante). */
+const PRONE_PIVOT_Y = 0.2;
+const PRONE_BODY_PITCH = Math.PI / 2 - 0.06;
 /**
  * Poses tácticas de manos respecto al cuello (dentro del alcance real de ~0.46 m del brazo para no estirar la malla):
  * - SKYDIVE_HAND: posición Boxman (codos flexionados ~90° a altura de hombros, antebrazos firmes hacia adelante).
@@ -684,7 +687,8 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     animStride: 1,
     animTick: Math.floor(Math.random() * 8),
     animDt: 0,
-    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
+    proneBlend: 0,
+    choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false, prone: false }
   };
   const reloadSample = createReloadSample();
   const seatRig = { frame: root, body, bones };
@@ -706,6 +710,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
       st.flyBlend < 0.01 &&
       st.chuteBlend < 0.01 &&
       st.deployBlend < 0.01 &&
+      st.proneBlend < 0.01 &&
       (node === SOLDIER_NODES.loco || node === SOLDIER_NODES.crouch);
     if (!enabled && footSt.w < 0.01) return;
     for (let i = 0; i < 2; i++) bones.get(FOOT_SIDES[i].foot)?.getWorldPosition(footPos[i]);
@@ -754,6 +759,8 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     st.aimBlend += ((st.oneShot ? 0 : st.choice.aim) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
+    // Tumbarse / levantarse en ~0,35 s (suave, sin saltos de pose)
+    st.proneBlend += ((st.choice.prone ? 1 : 0) - st.proneBlend) * Math.min(1, dt * 9);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido
     const deployWeapon = st.choice.deployed && WEAPONS[st.activeWeapon]?.deploy && DEPLOY_PROPS[st.activeWeapon] ? st.activeWeapon : null;
     st.deployBlend = deployWeapon ? Math.min(1, st.deployBlend + dt / DEPLOY_CONFIG.setupSec) : Math.max(0, st.deployBlend - dt * 3);
@@ -1162,7 +1169,10 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     st.yawLag = Math.max(-0.14, Math.min(0.14, st.yawLag));
 
     const ramp = st.rampBlend * (1 - airborne);
-    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50;
+    // Cuerpo a tierra: el pivote del vientre baja casi al suelo y el cuerpo gira hacia delante hasta quedar boca abajo
+    const prone = st.proneBlend * (1 - airborne);
+    flight.position.y = FLIGHT_PIVOT_Y - prone * (FLIGHT_PIVOT_Y - PRONE_PIVOT_Y);
+    flight.rotation.x = aero.bodyPitch * airborne + ramp * 0.50 + prone * PRONE_BODY_PITCH;
     flight.rotation.z = aero.bankRoll * airborne;
     // En paracaídas yaw=0 estricto; en caída libre acotado a ±8° para evitar acople Euler YXZ -> roll
     flight.rotation.y = st.state === PLAYER_STATE.SKYDIVING ? st.yawLag * aero.skydiveWeight : 0;
@@ -1175,7 +1185,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
 
     // En tierra: las piernas se orientan hacia el vector de avance (diagonales/lateral/atrás) y acompañan giros en sitio
     const isSlidingOrDead = st.choice.clip === SOLDIER_CLIPS.slide || st.choice.clip === SOLDIER_CLIPS.dead;
-    if (airborne < 0.05 && st.sitBlend < 0.05 && !isSlidingOrDead && st.rampBlend < 0.05) {
+    if (airborne < 0.05 && st.sitBlend < 0.05 && !isSlidingOrDead && st.rampBlend < 0.05 && st.proneBlend < 0.05) {
       const hSpeed = Math.hypot(st.velFwd, st.velSide);
       let targetLowerYaw = 0;
       if (hSpeed > 0.45) {

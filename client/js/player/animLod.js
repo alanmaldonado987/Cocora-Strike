@@ -3,6 +3,7 @@
 // El esqueleto (mixer + grafo + pose procedural) cuesta ~0.1 ms por soldado; cerca y en pantalla se anima en cada
 // fotograma, lejos o fuera de cámara cada 2, 4 u 8 fotogramas con el tiempo acumulado (no pierden el ritmo).
 // Con la mira (FOV pequeño) la distancia se escala por el zoom: un enemigo lejano visto con mira cuenta como cerca.
+// También decide hasta qué distancia proyectan sombra (avatarCastsShadow).
 
 /** Distancias (m, ya escaladas por el zoom) a partir de las cuales se anima cada 2, 4 y 8 fotogramas. */
 export const ANIM_LOD_DISTANCES = Object.freeze([28, 60, 120]);
@@ -26,4 +27,17 @@ export function animationStride(distance, inView, zoomScale = 1) {
   if (d <= ANIM_LOD_DISTANCES[1]) return 2;
   if (d <= ANIM_LOD_DISTANCES[2]) return 4;
   return 8;
+}
+
+/**
+ * Distancia (m, escalada por el zoom) hasta la que un soldado proyecta sombra. Cada uno son ~11 k triángulos con
+ * esqueleto que la pasada de sombras vuelve a dibujar; a más distancia su sombra ocupa pocos texels del mapa de
+ * sombras (2048 px para ~112 m) y no se echa en falta.
+ */
+export const AVATAR_SHADOW_DISTANCE = 32;
+
+/** Si un soldado a `distance` m proyecta sombra (con histéresis de 2 m para que no parpadee en el borde). */
+export function avatarCastsShadow(distance, zoomScale = 1, wasCasting = true) {
+  const d = distance * zoomScale;
+  return d < AVATAR_SHADOW_DISTANCE + (wasCasting ? 2 : -2);
 }

@@ -109,6 +109,17 @@ export class SceneUpscaler {
     this.setScale(scale);
   }
 
+  /**
+   * Muestras de antialiasing (MSAA) de la textura de la escena. Es lo que más cuesta en una gráfica integrada (4×
+   * multiplica el ancho de banda): el detalle dinámico lo baja antes que el pasto. Recrea la textura al cambiar.
+   * @param {number} samples 0, 2 o 4
+   */
+  setSamples(samples) {
+    if (this.target.samples === samples) return;
+    this.target.samples = samples;
+    this.target.dispose();
+  }
+
   /** @param {number} scale 0.3..1 respecto del canvas */
   setScale(scale) {
     this.scale = Math.min(1, Math.max(0.3, scale));

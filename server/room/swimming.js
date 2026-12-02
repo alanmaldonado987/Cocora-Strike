@@ -27,6 +27,7 @@ export const swimmingMethods = {
         p.onGround = true;
         p.fallPeakY = p.y;
         p.isCrouching = false;
+        p.isProne = false;
         p.isSliding = false;
         const moving = p.moveMode === MOVE_MODE.WALK || p.moveMode === MOVE_MODE.SPRINT || p.moveMode === MOVE_MODE.SWIM || p.moveMode === MOVE_MODE.SWIM_FAST;
         p.moveMode = moving ? (p.moveMode === MOVE_MODE.SPRINT ? MOVE_MODE.SWIM_FAST : MOVE_MODE.SWIM) : MOVE_MODE.SWIM_IDLE;

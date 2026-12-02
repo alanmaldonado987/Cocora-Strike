@@ -80,6 +80,17 @@ export const lightMethods = {
     this.foliageStreamTimer = 0;
   },
 
+  /**
+   * Detalle dinámico (core/detailScaler.js): 1 = completo; menos acorta el pasto, la vegetación pequeña y la
+   * distancia a la que los soldados proyectan sombra (network.js), sin tocar la cobertura táctica ni los árboles.
+   * @param {number} scale 0.25..1
+   */
+  setDetailScale(scale) {
+    this.detailScale = Math.max(0.25, Math.min(1, scale));
+    this.groundCover?.setVisibleRadius?.(72 * (0.4 + 0.6 * this.detailScale));
+    this.foliageStreamTimer = 0; // reevaluar el streaming ya
+  },
+
   resetMapLightAnchors() {
     this.lightAnchors = this.lightAnchors.filter((a) => a.userData.light.persistent);
     for (const slot of this.pointLightSlots) {

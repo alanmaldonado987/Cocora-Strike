@@ -10,7 +10,7 @@
 // resultado quedaba metros atrás y el cliente era devuelto al punto de inicio en cada snapshot ("se queda pegado").
 // @ts-check
 
-import { SIM_DT } from '../config.js';
+import { SIM_DT, PLAYER_STATE, MOVE_MODE } from '../config.js';
 import { stepPlayer } from './playerController.js';
 
 /** Estado interno de la simulación que no viaja en el snapshot y debe arrastrarse entre pasos. */
@@ -19,7 +19,8 @@ export const PREDICTION_CARRY_FIELDS = Object.freeze([
   'slideTimer', 'slideCooldownTimer', 'slideSpeed', 'slideDirX', 'slideDirZ',
   'vaultTimer', 'vaultDuration', 'vaultStartX', 'vaultStartY', 'vaultStartZ', 'vaultEndX', 'vaultEndY',
   'vaultEndZ', 'vaultApexY', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',
-  'currentGroundClearance', 'prevParachuteHeld', 'parachuteToggleCooldown', 'deployTimer'
+  'currentGroundClearance', 'prevParachuteHeld', 'parachuteToggleCooldown', 'deployTimer',
+  'isProne', 'proneLockTimer', 'prevProneHeld'
 ]);
 
 /**
@@ -82,6 +83,14 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.prevSlideHeld = Boolean(probe.prevSlideHeld);
   probe.prevParachuteHeld = Boolean(probe.prevParachuteHeld);
   probe.parachuteToggleCooldown ||= 0;
+  // Cuerpo a tierra: el snapshot no trae el flag, pero el modo de movimiento del servidor lo delata
+  if (typeof snap.moveMode === 'string' && snap.state === PLAYER_STATE.GROUND && snap.onGround) {
+    probe.isProne = snap.moveMode === MOVE_MODE.PRONE_IDLE || snap.moveMode === MOVE_MODE.PRONE_CRAWL;
+  } else {
+    probe.isProne = Boolean(probe.isProne);
+  }
+  probe.proneLockTimer ||= 0;
+  probe.prevProneHeld = Boolean(probe.prevProneHeld);
 
   for (let i = 0; i < unackedSteps.length; i++) {
     stepPlayer(probe, unackedSteps[i], SIM_DT, map, options);

@@ -22,10 +22,12 @@ export const MAX_PIXEL_RATIO = 1.5;
 export const QUALITY_PRESETS = Object.freeze({
   // Mínima: PC muy modesto o sin GPU real. Sin sombras (una pasada de dibujo menos), resolución interna baja y poca
   // vegetación; el reescalado con nitidez mantiene la imagen limpia.
-  minima: Object.freeze({ id: 'minima', lowDetail: true, maxPixelRatio: 0.85, minPixelRatio: 0.5, shadowMapSize: 0, antialias: false, renderScaleMax: 0.55, renderScaleMin: 0.42, msaaSamples: 0, foliageScale: 0.3, pointLights: 1 }),
-  baja: Object.freeze({ id: 'baja', lowDetail: true, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2 }),
-  media: Object.freeze({ id: 'media', maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4 }),
-  alta: Object.freeze({ id: 'alta', maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6 })
+  // shadowEvery: cada cuántos fotogramas se recalcula el mapa de sombras (el sol no se mueve; solo cambian los
+  // personajes y el encuadre centrado en el jugador): 2-3 fotogramas casi no se notan y ahorran esa pasada
+  minima: Object.freeze({ id: 'minima', lowDetail: true, shadowEvery: 3, maxPixelRatio: 0.85, minPixelRatio: 0.5, shadowMapSize: 0, antialias: false, renderScaleMax: 0.55, renderScaleMin: 0.42, msaaSamples: 0, foliageScale: 0.3, pointLights: 1 }),
+  baja: Object.freeze({ id: 'baja', lowDetail: true, shadowEvery: 3, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2 }),
+  media: Object.freeze({ id: 'media', shadowEvery: 2, maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4 }),
+  alta: Object.freeze({ id: 'alta', shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';

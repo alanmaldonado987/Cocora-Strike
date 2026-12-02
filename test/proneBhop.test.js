@@ -113,3 +113,22 @@ test('bunny hop: el strafe aéreo no supera el tope aunque se mantenga mucho tie
   }
   assert.ok(Math.hypot(st.vx, st.vz) <= MOVEMENT_CONFIG.bhopMaxSpeed + 1e-6);
 });
+
+test('plancha: corriendo + Z se lanza de frente y cae cuerpo a tierra', () => {
+  const st = standing();
+  for (let i = 0; i < 40; i++) step(st, PLAYER_INPUT_BUTTONS.SPRINT, 1);
+  const runSpeed = Math.hypot(st.vx, st.vz);
+  step(st, PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.PRONE, 1);
+  assert.equal(st.isDiving, true, 'despega en plancha');
+  assert.equal(st.onGround, false);
+  assert.ok(Math.hypot(st.vx, st.vz) >= Math.min(runSpeed, MOVEMENT_CONFIG.diveForwardSpeed) - 0.2);
+  let landed = false;
+  for (let i = 0; i < 120 && !landed; i++) {
+    const ev = step(st, PLAYER_INPUT_BUTTONS.SPRINT, 1);
+    if (st.moveMode === MOVE_MODE.DIVE) assert.equal(st.isDiving, true);
+    landed = Boolean(ev.diveLanded);
+  }
+  assert.ok(landed, 'aterriza');
+  assert.equal(st.isProne, true, 'queda tumbado');
+  assert.equal(st.isDiving, false);
+});

@@ -123,6 +123,7 @@ export function createPlayerKinematicState(overrides = {}) {
     walkPhase: 0,
     isCrouching: false,
     isProne: false,
+    isDiving: false,
     isSliding: false,
     isSwimming: false,
     isVaulting: false,
@@ -765,6 +766,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       }
       state.isCrouching = false;
       state.isProne = false;
+      state.isDiving = false;
       if (state.isHealing) ev.cancelHeal = true;
       ev.enteredWater = true;
       ev.landingImpactSpeed = Math.abs(preVy);
@@ -829,6 +831,20 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       state.vz = velDirZ * state.slideSpeed;
       if (state.isHealing) ev.cancelHeal = true;
       ev.slideStarted = true;
+    } else if (proneJustPressed && sprintHeld && !state.isProne && !state.isSliding && curHorizSpeed >= MOVEMENT_CONFIG.diveMinSpeed && forwardAlign > 0.3) {
+      // Plancha: lanzarse de frente en la dirección de la carrera y caer cuerpo a tierra al tocar el suelo
+      state.isDiving = true;
+      state.isCrouching = false;
+      const k = Math.max(curHorizSpeed, MOVEMENT_CONFIG.diveForwardSpeed) / Math.max(0.001, curHorizSpeed);
+      state.vx *= k;
+      state.vz *= k;
+      state.vy = MOVEMENT_CONFIG.diveUpVelocity;
+      state.onGround = false;
+      state.coyoteTimer = 0;
+      state.jumpBufferTimer = 0;
+      state.airPeakY = state.y;
+      if (state.isHealing) ev.cancelHeal = true;
+      ev.diveStarted = true;
     } else if (proneJustPressed && !state.isSliding) {
       // Cuerpo a tierra (alternar). Al levantarse: de pie si hay sitio, si no agachado, si tampoco sigue tumbado
       if (state.isProne) {
@@ -1059,7 +1075,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   const wading = state.y < WATER_LEVEL - 0.4 && getWaterDepthAt(map, state.x, state.z) > 0.45;
   const wadeMult = wading ? SWIM_CONFIG.wadeSpeedMult : 1.0;
   const targetSpeed = wishLen > 0 ? baseSpeed * wMoveMult * healMult * wadeMult : 0;
-  const effH = state.isProne ? PLAYER_PRONE_HEIGHT : state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
+  const effH = state.isProne || state.isDiving ? PLAYER_PRONE_HEIGHT : state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
 
   if (state.onGround) {
     applyGroundFriction(state, dt, MOVEMENT_CONFIG);
@@ -1097,9 +1113,16 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     } else {
       state.airPeakY = Math.max(state.airPeakY ?? state.y, state.y);
     }
-    state.moveMode = state.vy > 0.6 ? MOVE_MODE.JUMP : MOVE_MODE.FALL;
+    state.moveMode = state.isDiving ? MOVE_MODE.DIVE : state.vy > 0.6 ? MOVE_MODE.JUMP : MOVE_MODE.FALL;
   } else {
     state.coyoteTimer = MOVEMENT_CONFIG.coyoteTimeSec;
+    if (!wasOnGround && state.isDiving) {
+      // Fin de la plancha: queda tumbado y el roce del suelo frena el deslizamiento
+      state.isDiving = false;
+      state.isProne = true;
+      state.jumpBufferTimer = 0;
+      ev.diveLanded = true;
+    }
     if (!wasOnGround) {
       ev.landed = true;
       ev.landingImpactSpeed = Math.max(0, -preVy);

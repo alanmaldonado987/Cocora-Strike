@@ -149,7 +149,7 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     out.prone = true;
     return out;
   }
-  if (moveMode === MOVE_MODE.PRONE_IDLE) {
+  if (moveMode === MOVE_MODE.PRONE_IDLE || moveMode === MOVE_MODE.DIVE) {
     set(out, SOLDIER_CLIPS.idle, 1, true, -1, aim);
     out.prone = true;
     return out;

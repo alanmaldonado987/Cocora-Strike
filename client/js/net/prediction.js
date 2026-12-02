@@ -85,6 +85,7 @@ export const predictionMethods = {
     this.isSliding = probe.isSliding;
     this.isCrouching = probe.isCrouching;
     this.isProne = probe.isProne;
+    this.isDiving = probe.isDiving;
     for (const k of PREDICTION_CARRY_FIELDS) this[k] = probe[k];
 
     if (errDist >= 2.0) {

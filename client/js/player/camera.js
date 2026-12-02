@@ -178,7 +178,7 @@ export const cameraMethods = {
         this.camera.updateProjectionMatrix();
       }
 
-      const targetEye = this.isProne
+      const targetEye = this.isProne || this.isDiving
         ? PLAYER_PRONE_EYE_HEIGHT
         : this.isSliding
         ? PLAYER_SLIDE_EYE_HEIGHT

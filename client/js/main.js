@@ -1189,6 +1189,9 @@ const resolutionScaler = new URLSearchParams(window.location.search).has('resfij
       max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
     });
 let lastFrameAt = null;
+const shadowEvery = Math.max(1, quality.shadowEvery || 1);
+let shadowFrame = 0;
+if (shadowEvery > 1) renderer.shadowMap.autoUpdate = false;
 // Mínimo real de la resolución dinámica (el máximo puede quedar por debajo del mínimo nominal en pantallas DPR 1)
 const resolutionFloor = upscaler
   ? Math.min(quality.renderScaleMin, quality.renderScaleMax)
@@ -1225,6 +1228,11 @@ function renderFrame(dt, elapsed) {
   }
 
   world.updateRenderBudget(localPlayer, camera, dt);
+  // Mapa de sombras a ritmo del preset (ver QUALITY_PRESETS.shadowEvery)
+  if (renderer.shadowMap.enabled && shadowEvery > 1) {
+    shadowFrame = (shadowFrame + 1) % shadowEvery;
+    renderer.shadowMap.needsUpdate = shadowFrame === 0;
+  }
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
   const firstFrame = !boot.marks.primerFotograma;
   if (firstFrame) bootMark('primerFotograma');

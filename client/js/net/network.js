@@ -408,7 +408,9 @@ export class NetworkManager {
           : entry.moveMode;
 
       const remoteProne = effectiveMode === MOVE_MODE.PRONE_IDLE || effectiveMode === MOVE_MODE.PRONE_CRAWL;
-      if (remoteProne && hasSample) {
+      if (effectiveMode === MOVE_MODE.DIVE) {
+        // Plancha en el aire: pose tumbada (soldierClips trata DIVE como cuerpo a tierra)
+      } else if (remoteProne && hasSample) {
         effectiveMode = horizSpeed >= 0.3 ? MOVE_MODE.PRONE_CRAWL : MOVE_MODE.PRONE_IDLE;
       } else if (hasSample && entry.state === PLAYER_STATE.GROUND && !entry.isSwimming && !entry.isSliding && effectiveMode !== MOVE_MODE.VAULT) {
         if (Math.abs(sampleVy) > 2.4 && _sample.data?.onGround === false) {

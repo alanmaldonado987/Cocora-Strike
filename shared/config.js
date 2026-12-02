@@ -40,7 +40,8 @@ export const MOVE_MODE = Object.freeze({
   RAMP_JUMP: 'ramp_jump',
   DEPLOYED: 'deployed', // arrodillado junto a un arma emplazada en el suelo (mortero, tatuco)
   PRONE_IDLE: 'prone_idle', // cuerpo a tierra, quieto
-  PRONE_CRAWL: 'prone_crawl' // cuerpo a tierra, arrastrándose
+  PRONE_CRAWL: 'prone_crawl', // cuerpo a tierra, arrastrándose
+  DIVE: 'dive' // plancha hacia delante desde la carrera (cae cuerpo a tierra)
 });
 
 /**
@@ -665,6 +666,11 @@ export const MOVEMENT_CONFIG = {
   bhopPerfectBoost: 1.045,    // x velocidad horizontal por salto encadenado perfecto
   bhopMinSpeed: 4.5,          // m/s mínimos para que el salto encadenado dé impulso
   bhopMaxSpeed: 10.6,         // m/s tope de velocidad ganada saltando/strafeando (esprint = 8.2)
+
+  // Plancha (dive): corriendo + cuerpo a tierra = lanzarse de frente y caer tumbado (estilo Warzone)
+  diveMinSpeed: 6.0,          // m/s de carrera mínimos para lanzarse
+  diveForwardSpeed: 9.4,      // m/s horizontales al despegar
+  diveUpVelocity: 3.4,        // m/s verticales (salto bajo y largo)
 
   // Escalones y adhesión a pendientes / escaleras
   maxStepHeight: 0.45,        // m: altura máxima de escalón que se sube automáticamente

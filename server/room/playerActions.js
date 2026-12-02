@@ -132,7 +132,7 @@ export const playerActionsMethods = {
   },
 
   getParticipantHeight(p) {
-    if (p.isProne) return PLAYER_PRONE_HEIGHT; // hitbox baja: tumbado se cubre tras muros bajos y en el pasto
+    if (p.isProne || p.isDiving) return PLAYER_PRONE_HEIGHT; // hitbox baja: tumbado se cubre tras muros bajos y en el pasto
     if (p.isSliding) return PLAYER_SLIDE_HEIGHT;
     if (p.isCrouching) return PLAYER_CROUCH_HEIGHT;
     return PLAYER_HEIGHT;

@@ -61,6 +61,7 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.isCrouching = Boolean(snap.isCrouching);
   // Cuerpo a tierra viaja en moveMode (prone_idle / prone_crawl): sin campo nuevo en el snapshot
   probe.isProne = typeof probe.moveMode === 'string' && probe.moveMode.startsWith('prone');
+  probe.isDiving = probe.moveMode === 'dive';
   probe.isSwimming = Boolean(snap.isSwimming);
   probe.isHealing = Boolean(snap.isHealing);
   probe.equipped = snap.equipped || fallback.equipped;

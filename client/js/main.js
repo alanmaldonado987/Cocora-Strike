@@ -89,6 +89,17 @@ const upscaler = renderer.isWebGLRenderer
   : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
+// La música del lobby se intenta encender ya al cargar (y el tema se descarga mientras tanto). Si el navegador lo
+// permite (p. ej. Chrome en una dirección donde ya se jugó a menudo, o con la reproducción automática permitida)
+// suena enseguida; si no, el audio queda en pausa y arranca con el primer clic, toque o tecla en CUALQUIER parte.
+audio.init();
+{
+  const unlockAudio = () => {
+    audio.init();
+    for (const type of ['pointerdown', 'keydown', 'touchstart']) window.removeEventListener(type, unlockAudio, true);
+  };
+  for (const type of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(type, unlockAudio, true);
+}
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
 // Rapier (colisión exacta): mismas mallas que el servidor. ?fisica=legacy usa los raycasts anteriores.

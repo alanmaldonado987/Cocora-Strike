@@ -350,10 +350,16 @@ export const lootMethods = {
       }
     }
 
-    if (bestDoor && (!bestLootItem || bestDoorScore <= bestLootScore || (!bestDoor.isOpen && Math.hypot(bestDoor.x - px, bestDoor.z - pz) <= bestLootHoriz + 0.45))) {
+    // Si hay una puerta CERRADA entre el jugador y el botín interior, priorizar abrir la puerta;
+    // una vez abierta (isOpen = true), priorizar recoger el botín antes que volver a cerrar la puerta.
+    if (
+      bestDoor &&
+      !bestDoor.isOpen &&
+      (!bestLootItem || bestDoorScore <= bestLootScore || Math.hypot(bestDoor.x - px, bestDoor.z - pz) <= bestLootHoriz + 0.45)
+    ) {
       out.kind = 'door';
       out.id = bestDoor.id;
-      out.promptText = bestDoor.isOpen ? '[E] CERRAR PUERTA' : '[E] ABRIR PUERTA';
+      out.promptText = '[E] ABRIR PUERTA';
       return out;
     }
 
@@ -361,6 +367,13 @@ export const lootMethods = {
       out.kind = 'loot';
       out.id = bestLootItem.id;
       out.promptText = `[E] RECOGER ${lootItemLabel(bestLootItem).toUpperCase()}`;
+      return out;
+    }
+
+    if (bestDoor) {
+      out.kind = 'door';
+      out.id = bestDoor.id;
+      out.promptText = bestDoor.isOpen ? '[E] CERRAR PUERTA' : '[E] ABRIR PUERTA';
       return out;
     }
 

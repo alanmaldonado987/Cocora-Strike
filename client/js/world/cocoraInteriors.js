@@ -186,7 +186,9 @@ export function buildHouseInteriorArchitecture(b, g, CM, sharedMaterials) {
     const isGround = f === 0;
     const southDoor = isGround ? b.doorSide === 'south' || b.doorSide === 'both' : b.hasBalcony && balconyFrontSouth;
     const northDoor = isGround ? b.doorSide === 'north' || b.doorSide === 'both' : b.hasBalcony && !balconyFrontSouth;
-    const westDoor = isGround && floors === 1 && b.doorSide === 'west';
+    const westDoor = isGround
+      ? Boolean(b.westGroundDoor || (floors === 1 && b.doorSide === 'west'))
+      : Boolean(f === 1 && b.westBalcony);
     const eastDoor = isGround && floors === 1 && b.doorSide === 'east';
 
     const innerSpanX = b.w - wt - 0.04;

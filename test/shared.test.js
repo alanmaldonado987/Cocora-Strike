@@ -21,7 +21,7 @@ import {
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = '838f72606767975a2620eaf855e1e08d48f1673f259edfa9e31e85882b883e9a'; // Edificios 100% accesibles + mobiliario Meshy
+const DEFAULT_MAP_FINGERPRINT = '764aef1ba4fea581e0d3884763d3ac5b7708485ea6790b6f18c2c52dbc46b21d'; // Ventanas/puertas/paracaídas GLB + tipologías Salento
 
 function fingerprint(map) {
   const h = createHash('sha256');

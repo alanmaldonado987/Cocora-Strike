@@ -14,6 +14,7 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _yAxis = new THREE.Vector3(0, 1, 0);
+const _doorSph = new THREE.Sphere(new THREE.Vector3(), 2.35);
 
 /** Medidas y posición (en el pivote) de cada pieza procedural, igual que la construcción anterior por mallas. */
 export function doorPartLayout(d) {
@@ -114,11 +115,23 @@ export class DoorBatcher {
     if (proto) {
       let grp = this._variantGroups.get(d.style);
       if (!grp) {
-        grp = { style: d.style, proto, doorIndices: [], mesh: null };
+        grp = {
+          style: d.style,
+          proto,
+          doorIndices: [],
+          centers: [],
+          baseMatrices: [],
+          activeSlotOf: [],
+          isCulled: false,
+          mesh: null
+        };
         this._variantGroups.set(d.style, grp);
       }
       const instSlot = grp.doorIndices.length;
       grp.doorIndices.push(doorIdx);
+      grp.centers.push(new THREE.Vector3(d.x, d.y + d.height * 0.5, d.z));
+      grp.baseMatrices.push(new THREE.Matrix4());
+      grp.activeSlotOf.push(instSlot);
       const glbLocal = computeGlbDoorLocalMatrix(d, new THREE.Matrix4());
       this.doors.push({
         pivot,
@@ -205,14 +218,17 @@ export class DoorBatcher {
     door.pivot.updateMatrix();
 
     if (door.isGlb) {
-      const mesh = door.grp.mesh;
+      const grp = door.grp;
+      const mesh = grp.mesh;
       if (!mesh) return;
-      if (door.visible) {
-        mesh.setMatrixAt(door.instSlot, _m.multiplyMatrices(door.pivot.matrix, door.glbLocal));
-      } else {
-        mesh.setMatrixAt(door.instSlot, HIDDEN);
+      const targetMat = door.visible
+        ? grp.baseMatrices[door.instSlot].multiplyMatrices(door.pivot.matrix, door.glbLocal)
+        : grp.baseMatrices[door.instSlot].copy(HIDDEN);
+      const activeSlot = grp.isCulled ? grp.activeSlotOf[door.instSlot] : door.instSlot;
+      if (activeSlot >= 0) {
+        mesh.setMatrixAt(activeSlot, targetMat);
+        mesh.instanceMatrix.needsUpdate = true;
       }
-      mesh.instanceMatrix.needsUpdate = true;
       return;
     }
 
@@ -232,5 +248,42 @@ export class DoorBatcher {
     door.visible = visible;
     door.pivot.visible = visible; // la hoja invisible deja de bloquear la cámara
     this.update(i);
+  }
+
+  /**
+   * Empaqueta únicamente las puertas GLB dentro del frustum y distancia máxima (LOD/culling por instancia),
+   * anulando draw calls (count = 0) de variantes fuera de vista sin afectar puertas legacy.
+   * @param {THREE.Frustum} frustum
+   * @param {THREE.Vector3} eye
+   * @param {number} [maxDist]
+   */
+  cullFrustum(frustum, eye, maxDist = 230) {
+    if (this._variantGroups.size === 0) return;
+    const maxDistSq = maxDist * maxDist;
+    for (const grp of this._variantGroups.values()) {
+      const mesh = grp.mesh;
+      if (!mesh) continue;
+      grp.isCulled = true;
+      let activeCount = 0;
+      const total = grp.doorIndices.length;
+      for (let s = 0; s < total; s++) {
+        const door = this.doors[grp.doorIndices[s]];
+        const c = grp.centers[s];
+        if (!door.visible || eye.distanceToSquared(c) > maxDistSq) {
+          grp.activeSlotOf[s] = -1;
+          continue;
+        }
+        _doorSph.center.copy(c);
+        if (!frustum.intersectsSphere(_doorSph)) {
+          grp.activeSlotOf[s] = -1;
+          continue;
+        }
+        grp.activeSlotOf[s] = activeCount;
+        mesh.setMatrixAt(activeCount, grp.baseMatrices[s]);
+        activeCount++;
+      }
+      mesh.count = activeCount;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 }

@@ -32,6 +32,15 @@ export const PARACHUTE_GLB_STYLES = Object.freeze([
   'parachute_airdrop'
 ]);
 
+/** Tipologías arquitectónicas tradicionales del Valle de Cocora / Salento (Quindío). */
+export const SALENTO_HOUSE_TYPOLOGIES = Object.freeze([
+  'clasica_salento',
+  'esquinera_balcon_L',
+  'porche_zocalo_alto',
+  'altillo_dos_aguas',
+  'fonda_esquina'
+]);
+
 const KIND_WINDOW_POOLS = Object.freeze({
   church: ['win_arched_stone', 'win_arched_mirror', 'win_colonial_grid'],
   warehouse: ['win_warehouse', 'win_arched_stone', 'win_timber_shutter'],
@@ -100,3 +109,30 @@ export function pickBuildingDoorStyles(kind, rng) {
   const balcony = balconyPool[Math.floor(rng() * balconyPool.length) % balconyPool.length];
   return { ground, balcony };
 }
+
+/**
+ * Selecciona determinísticamente la tipología arquitectónica de Salento compatible con la volumetría del edificio.
+ * @param {{ kind: string, floors: number, hasBalcony: boolean, hasAzotea: boolean, hasTower: boolean, typology?: string }} spec
+ * @param {() => number} rng
+ */
+export function pickBuildingTypology(spec, rng) {
+  if (spec.typology) return spec.typology;
+  if (spec.kind === 'church' || spec.kind === 'mirador' || spec.kind === 'warehouse' || spec.kind === 'outpost') {
+    return 'clasica_salento';
+  }
+  const candidates = ['clasica_salento'];
+  if (spec.floors === 2 && spec.hasBalcony && !spec.hasAzotea && !spec.hasTower) {
+    candidates.push('esquinera_balcon_L');
+  }
+  if (!spec.hasTower) {
+    candidates.push('porche_zocalo_alto');
+  }
+  if (!spec.hasAzotea && !spec.hasTower) {
+    candidates.push('altillo_dos_aguas');
+  }
+  if (spec.kind === 'cafe' || spec.kind === 'restaurant' || spec.kind === 'shop' || spec.kind === 'house') {
+    candidates.push('fonda_esquina');
+  }
+  return candidates[Math.floor(rng() * candidates.length) % candidates.length];
+}
+

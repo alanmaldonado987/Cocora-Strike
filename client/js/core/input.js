@@ -68,6 +68,8 @@ export const inputMethods = {
       }
 
       if (code === 'KeyR') this.tryReload();
+      if (code === 'KeyT' && !e.repeat) this.cycleSight();
+      if (code === 'KeyX' && !e.repeat) this.toggleScopeZoom(); // Z es cuerpo a tierra
       if (code === 'Digit1') this.trySwitchWeapon('pistol');
       if (code === 'Digit2') this.trySwitchWeapon('revolver');
       if (code === 'Digit3') this.trySwitchWeapon('shotgun');
@@ -97,6 +99,8 @@ export const inputMethods = {
       'wheel',
       (e) => {
         if (!this.active || !this.alive || this.state !== PLAYER_STATE.GROUND) return;
+        // Con el francotirador apuntando la rueda cambia el nivel de zoom en vez de cambiar de arma
+        if (this.aimingZoom && this.equipped === 'sniper' && this.toggleScopeZoom()) return;
         this.cycleWeapon(e.deltaY > 0 ? 1 : -1);
       },
       { passive: true }
@@ -153,9 +157,9 @@ export const inputMethods = {
 
     document.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked || !this.active) return;
-      const isSniperAds = this.aimingZoom && this.equipped === 'sniper';
       const prefs = getSettings();
-      const sens = (isSniperAds ? 0.00075 : this.aimingZoom ? 0.0014 : 0.0022) * prefs.sensitivity;
+      // Con óptica la sensibilidad baja con el FOV (0.00075 con el zoom de 22 grados de siempre; menos aún en 16X)
+      const sens = (this.aimingZoom ? 0.0014 * (this.isSniperScoped() ? Math.min(1, this.camera.fov / 41) : 1) : 0.0022) * prefs.sensitivity;
       const deltaYaw = -e.movementX * sens;
       const deltaPitch = -e.movementY * sens * (prefs.invertY ? -1 : 1);
       this.yaw += deltaYaw;

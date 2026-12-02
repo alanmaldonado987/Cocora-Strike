@@ -171,7 +171,7 @@ export const cameraMethods = {
     if ((this.cameraMode === 'first' || sniperAds) && this.alive) {
       let targetFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov + sprintFovDelta;
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
-      else if (this.aimingZoom && this.equipped !== 'fists') targetFov = wSpec.adsFov || 56;
+      else if (this.aimingZoom && this.equipped !== 'fists') targetFov = this.getAdsFov(wSpec);
       const newFirstFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
       if (Math.abs(newFirstFov - this.camera.fov) > 0.005) {
         this.camera.fov = newFirstFov;
@@ -216,7 +216,7 @@ export const cameraMethods = {
     // Mortero emplazado: el clic derecho no hace zoom; la cámara se aleja y sube para ver al artillero y la parábola
     const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
     let targetFov = this.aimingZoom && !deployCam
-      ? (wSpec.adsFov || 54)
+      ? this.getAdsFov(wSpec)
       : CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);
     const newThirdFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);

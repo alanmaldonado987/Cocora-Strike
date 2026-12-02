@@ -1830,3 +1830,71 @@ select:disabled {
   background: rgba(250, 204, 21, 0.15); color: #facc15; border: 1px solid rgba(250, 204, 21, 0.55);
 }
 .pa-dummies:hover { background: rgba(250, 204, 21, 0.3); color: #fff; }
+
+/* ==================== MIRAS (accesorios): óptica, punto rojo/holográfica y visión nocturna ==================== */
+.sniper-scope:not(.hidden) {
+  animation: scope-in 0.14s ease-out;
+}
+@keyframes scope-in {
+  from { opacity: 0; transform: scale(1.06); }
+  to { opacity: 1; transform: scale(1); }
+}
+.scope-reticle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: rgba(248, 250, 252, 0.78);
+  overflow: visible;
+}
+/* Retícula pequeña y brillante en el centro, sin máscara: el arma se sigue viendo */
+.reflex-reticle {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  z-index: 19;
+  pointer-events: none;
+  color: #ff3b30;
+  filter: drop-shadow(0 0 3px currentColor) drop-shadow(0 0 7px currentColor);
+  animation: scope-in 0.1s ease-out;
+}
+.reflex-reticle.hidden { display: none; }
+.crosshair[data-reticle="on"] .ch-ring,
+.crosshair[data-reticle="on"] .ch-line,
+.crosshair[data-reticle="on"] .ch-dot { display: none; }
+
+/* Visión nocturna: fósforo verde sobre el canvas del juego + barrido y ruido */
+#game-container.nv-active canvas {
+  filter: brightness(1.7) contrast(1.15) grayscale(1) sepia(1) hue-rotate(70deg) saturate(2.2);
+}
+.nv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 17;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 20, 0, 0.22) 0, rgba(0, 20, 0, 0.22) 1px, transparent 1px, transparent 3px),
+    radial-gradient(circle at 50% 50%, transparent 40%, rgba(0, 25, 0, 0.55) 100%);
+  animation: nv-flicker 0.18s steps(2) infinite;
+}
+.nv-overlay.hidden { display: none; }
+@keyframes nv-flicker {
+  0% { opacity: 0.85; background-position: 0 0, 0 0; }
+  100% { opacity: 1; background-position: 0 2px, 0 0; }
+}
+.scope-circle.nv .scope-reticle { color: #86efac; }
+.weapon-sight {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #7dd3fc;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px #000;
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.weapon-sight.hidden { display: none; }
+.weapon-header-row { display: flex; align-items: baseline; }

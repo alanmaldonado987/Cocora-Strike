@@ -18,8 +18,11 @@ import {
   stepFireAccumulator,
   raycastVoxels,
   hasLineOfSight,
-  PLAYER_STATE
+  PLAYER_STATE,
+  MOVE_MODE,
+  DEPLOY_CONFIG
 } from '/shared/mapData.js';
+import { DeployAimPreview } from './deployAim.js';
 
 const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
@@ -33,8 +36,13 @@ const _fxRight = new THREE.Vector3();
 const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   origin: { x: 0, y: 0, z: 0 },
   dir: { x: 0, y: 0, z: 0 },
-  weapon: 'fists'
+  weapon: 'fists',
+  target: undefined
 }));
+const _deployMuzzle = new THREE.Vector3();
+const _deployCamDir = new THREE.Vector3();
+/** Aviso "mantén el clic derecho" como mucho cada tantos ms. */
+const DEPLOY_HINT_MS = 2500;
 
 let _shotPayloadCursor = 0;
 
@@ -231,8 +239,28 @@ export const weaponMethods = {
     const pressed = this.pendingShotPress;
     this.pendingShotPress = false;
 
+    // Mortero y tatuco: se emplazan (clic derecho), se apunta a un punto del terreno y se carga por la boca
+    if (wSpec?.deploy === 'mortar') {
+      this.updateDeployAim(mapData, wSpec, wState, canShootNow);
+      if (canShootNow) this.processDeployedFire(wSpec, wState, pressed);
+      else this.deployDrop = null;
+      return;
+    }
+    this.deployAim?.hide();
+    this.deployDrop = null;
+
     if (!canShootNow) {
       stepFireAccumulator(this.fireCadenceState, dt, false, false, (wSpec?.fireRateMs || 200) / 1000, false);
+      return;
+    }
+
+    // M2 sobre su trípode: solo dispara emplazada (clic derecho mantenido); mientras tanto, recordar cómo
+    if (wSpec.deploy === 'tripod' && !this.isDeployReady()) {
+      if (pressed && performance.now() - (this.lastDeployHintAt || 0) > DEPLOY_HINT_MS) {
+        this.lastDeployHintAt = performance.now();
+        this.onDeployHint?.(`Mantén el clic derecho para emplazar la ${wSpec.name || 'ametralladora'} en su trípode`);
+      }
+      stepFireAccumulator(this.fireCadenceState, dt, false, false, (wSpec.fireRateMs || 200) / 1000, false);
       return;
     }
 
@@ -367,6 +395,99 @@ export const weaponMethods = {
     slot.cookMs = wSpec.throwable ? this.pendingCookMs || 0 : 0;
     this.onShootRequest?.(slot);
     return true;
+  },
+
+  /** Emplazado y con el montaje terminado (el servidor exige lo mismo para disparar). */
+  isDeployReady() {
+    return this.moveMode === MOVE_MODE.DEPLOYED && (this.deployTimer || 0) >= DEPLOY_CONFIG.setupSec - 1e-3;
+  },
+
+  /** Trayectoria del mortero mientras está emplazado (deployAim.js). */
+  updateDeployAim(mapData, wSpec, wState, canShootNow) {
+    if (!this.deployAim && this.scene) this.deployAim = new DeployAimPreview(this.scene);
+    const aim = this.deployAim;
+    if (!aim) return;
+    if (!canShootNow || this.moveMode !== MOVE_MODE.DEPLOYED) {
+      aim.hide();
+      return;
+    }
+    if (!this.isDeployReady() || !this.avatar?.getDeployMuzzleWorldPosition?.(_deployMuzzle)) {
+      aim.showLabel(`Emplazando ${wSpec.name || 'mortero'}…`);
+      return;
+    }
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(_deployCamDir);
+    aim.update({
+      from: _deployMuzzle,
+      camOrigin: this.camera.position,
+      camDir: _deployCamDir,
+      map: mapData,
+      wSpec,
+      ammo: (wState?.mag || 0) + (wState?.reserve || 0)
+    });
+  },
+
+  /**
+   * Clic con el mortero en mano: si está emplazado suelta la granada en la boca (la mano tarda DEPLOY_CONFIG.dropSec
+   * y entonces sale el disparo hacia el punto marcado); si no, recuerda cómo emplazarlo.
+   */
+  processDeployedFire(wSpec, wState, pressed) {
+    const now = performance.now();
+    const ready = this.isDeployReady();
+    if (this.deployDrop) {
+      if (!ready) {
+        this.deployDrop = null; // lo recogió antes de soltar la granada: no sale
+        return;
+      }
+      if (now >= this.deployDrop.at) {
+        this.executeDeployedShot(wSpec, wState, this.deployDrop.target);
+        this.deployDrop = null;
+      }
+      return;
+    }
+    if (!pressed) return;
+    if (!ready) {
+      if (now - (this.lastDeployHintAt || 0) > DEPLOY_HINT_MS) {
+        this.lastDeployHintAt = now;
+        this.onDeployHint?.(`Mantén el clic derecho para emplazar el ${(wSpec.name || 'mortero').toLowerCase()}`);
+      }
+      return;
+    }
+    if (this.reloading || now < (this.deployNextShotAt || 0)) return;
+    if (wState.mag <= 0) {
+      this.tryReload();
+      return;
+    }
+    if (!this.deployAim?.valid) return;
+    this.deployDrop = { at: now + DEPLOY_CONFIG.dropSec * 1000, target: this.deployAim.target.clone() };
+    this.deployNextShotAt = now + Math.max(wSpec.fireRateMs || 0, DEPLOY_CONFIG.dropSec * 1000 + 200);
+    if (this.isHealing) this.cancelClientHeal(true);
+    this.avatar?.triggerFireEffect(); // la mano suelta la granada en la boca del tubo
+  },
+
+  /** Sale la granada: desde la boca del tubo hacia el punto marcado; después se saca la siguiente. */
+  executeDeployedShot(wSpec, wState, target) {
+    if (wState.mag <= 0) return;
+    if (!this.avatar?.getDeployMuzzleWorldPosition?.(_fireShotOrigin)) return;
+    wState.mag -= 1;
+    _fireAimDir.set(target.x - _fireShotOrigin.x, target.y - _fireShotOrigin.y, target.z - _fireShotOrigin.z).normalize();
+    const kick = (wSpec.recoil || 0.05) * WEAPON_FEEL_CONFIG.recoilVisualMult * 0.6;
+    this.recoilState.targetPitch = Math.min(0.28, this.recoilState.targetPitch + kick);
+    const slot = _shotPayloadPool[_shotPayloadCursor];
+    _shotPayloadCursor = (_shotPayloadCursor + 1) & 7;
+    slot.origin.x = _fireShotOrigin.x;
+    slot.origin.y = _fireShotOrigin.y;
+    slot.origin.z = _fireShotOrigin.z;
+    slot.dir.x = _fireAimDir.x;
+    slot.dir.y = _fireAimDir.y;
+    slot.dir.z = _fireAimDir.z;
+    slot.weapon = this.equipped;
+    slot.cookMs = 0;
+    slot.target = { x: target.x, y: target.y, z: target.z };
+    this.onShootRequest?.(slot);
+    slot.target = undefined;
+    // Siguiente granada a la boca (recarga de su munición propia)
+    if ((wState.reserve || 0) > 0) this.tryReload();
   },
 
   isSniperScoped() {

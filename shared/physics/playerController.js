@@ -20,7 +20,8 @@ import {
   MOVEMENT_CONFIG,
   computeTargetDescentSpeed,
   MOVE_MODE,
-  PLAYER_STATE
+  PLAYER_STATE,
+  DEPLOY_CONFIG
 } from '../config.js';
 import {
   getWaterDepthAt,
@@ -125,6 +126,7 @@ export function createPlayerKinematicState(overrides = {}) {
     isVaulting: false,
     isHealing: false,
     equipped: 'fists',
+    deployTimer: 0,
     coyoteTimer: 0,
     jumpBufferTimer: 0,
     prevJumpHeld: false,
@@ -490,7 +492,22 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     state.equipped = input.equipped;
   }
 
-  const buttons = input?.buttons >>> 0;
+  let buttons = input?.buttons >>> 0;
+  // Arma emplazada (mortero, tatuco): con el arma en mano, en el suelo y el clic derecho (ADS) mantenido el jugador se
+  // arrodilla y planta el arma; mientras dure no se mueve, no salta ni derrapa. deployTimer cuenta el montaje: el
+  // servidor no deja disparar hasta completarlo (DEPLOY_CONFIG.setupSec).
+  const deploying =
+    Boolean(buttons & PLAYER_INPUT_BUTTONS.ADS) &&
+    Boolean(WEAPONS[state.equipped]?.deploy) &&
+    state.state === PLAYER_STATE.GROUND &&
+    Boolean(state.onGround) &&
+    !state.isSwimming &&
+    !state.isSliding &&
+    !state.isVaulting;
+  state.deployTimer = deploying ? Math.min(DEPLOY_CONFIG.setupSec, (state.deployTimer || 0) + dt) : 0;
+  if (deploying) {
+    buttons &= ~(PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PARACHUTE);
+  }
   const jumpHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.JUMP);
   const jumpJustPressed = jumpHeld && !state.prevJumpHeld;
   const crouchHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.CROUCH);
@@ -515,8 +532,8 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   }
 
   // Dirección de movimiento deseada en el plano horizontal (espacio mundo)
-  let wishX = Number.isFinite(input?.moveX) ? input.moveX : 0;
-  let wishZ = Number.isFinite(input?.moveZ) ? input.moveZ : 0;
+  let wishX = !deploying && Number.isFinite(input?.moveX) ? input.moveX : 0;
+  let wishZ = !deploying && Number.isFinite(input?.moveZ) ? input.moveZ : 0;
   const wishLen = Math.hypot(wishX, wishZ);
   if (wishLen > 1e-5) {
     wishX /= wishLen;
@@ -1043,6 +1060,8 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       const baseFreq = sprinting ? 13 : state.isCrouching ? 7 : 9.5;
       state.walkPhase += dt * baseFreq * Math.max(0.45, speedRatio);
       state.moveMode = sprinting && horizSpeed > 6.2 ? MOVE_MODE.SPRINT : state.isCrouching ? MOVE_MODE.CROUCH_WALK : MOVE_MODE.WALK;
+    } else if (deploying) {
+      state.moveMode = MOVE_MODE.DEPLOYED;
     } else {
       state.moveMode = state.isCrouching ? MOVE_MODE.CROUCH_IDLE : MOVE_MODE.IDLE;
     }

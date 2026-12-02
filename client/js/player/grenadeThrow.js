@@ -72,7 +72,7 @@ export const grenadeThrowMethods = {
     this.pendingCookMs = cookMs;
     const ok = this.executeSinglePostCameraShot(this.currentMap, WEAPONS[THROWABLE_WEAPON_ID], wState);
     this.pendingCookMs = 0;
-    if (ok) this.avatar?.triggerThrow?.();
+    if (ok) this.avatar?.triggerThrow?.(EXPLOSIVES[this.weaponSkins?.throwable]?.kind);
     return ok;
   },
 

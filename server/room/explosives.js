@@ -25,6 +25,7 @@ import {
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade } from '../../shared/grenade.js';
+import { solveLobVelocity } from '../../shared/ballistics.js';
 
 const MAX_PROJECTILE_LIFE_MS = 20_000;
 const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
@@ -35,26 +36,8 @@ export const PRACTICE_THROWABLE = 'v2:granada-fragmentacion';
 
 const _dir = { x: 0, y: 0, z: 0 };
 
-/** Velocidad inicial para llegar de `from` a `to` con un ángulo de lanzamiento fijo (tiro parabólico). */
-export function solveLobVelocity(from, to, angleDeg, gravity = EXPLOSIVE_GRAVITY) {
-  const dx = to.x - from.x;
-  const dz = to.z - from.z;
-  const d = Math.hypot(dx, dz);
-  if (d < 0.5) return { x: 0, y: Math.sqrt(2 * gravity * 3), z: 0 };
-  const h = to.y - from.y;
-  let theta = (angleDeg * Math.PI) / 180;
-  // Si el objetivo está muy alto para ese ángulo, se sube el ángulo hasta que haya solución
-  for (let i = 0; i < 6; i++) {
-    const denom = 2 * Math.cos(theta) ** 2 * (d * Math.tan(theta) - h);
-    if (denom > 0.01) {
-      const v = Math.sqrt((gravity * d * d) / denom);
-      const vh = v * Math.cos(theta);
-      return { x: (dx / d) * vh, y: v * Math.sin(theta), z: (dz / d) * vh };
-    }
-    theta = Math.min(1.45, theta + 0.08);
-  }
-  return { x: (dx / d) * 8, y: 18, z: (dz / d) * 8 };
-}
+// El tiro parabólico vive en shared/ballistics.js (el cliente dibuja la misma curva); se reexporta por compatibilidad
+export { solveLobVelocity };
 
 /** Distancia de un punto a la hoja de una puerta (rectángulo vertical de ancho width y alto height). */
 function distanceToDoor(door, x, y, z) {
@@ -176,9 +159,12 @@ export const explosivesMethods = {
     const type = wSpec.projectile;
     const cfg = EXPLOSIVES[type];
     if (!cfg) return;
-    const sx = origin.x + dir.x * 0.9;
-    const sy = origin.y + dir.y * 0.9;
-    const sz = origin.z + dir.z * 0.9;
+    // Los morteros emplazados lanzan desde la boca del tubo (el origen que manda el cliente, ya validado): así la
+    // granada sigue exactamente la parábola que el artillero ve dibujada
+    const lead = wSpec.deploy ? 0 : 0.9;
+    const sx = origin.x + dir.x * lead;
+    const sy = origin.y + dir.y * lead;
+    const sz = origin.z + dir.z * lead;
     if (cfg.lob) {
       let aim = target;
       if (!aim) {
@@ -230,10 +216,11 @@ export const explosivesMethods = {
       if (pr.y < -40) this.projectiles.delete(pr.id);
       return;
     }
-    pr.vy -= pr.gravity * dt;
+    // Parábola exacta (no Euler): el punto de impacto no depende del paso y coincide con la curva que dibuja el cliente
     const mx = pr.vx * dt;
-    const my = pr.vy * dt;
+    const my = pr.vy * dt - 0.5 * pr.gravity * dt * dt;
     const mz = pr.vz * dt;
+    pr.vy -= pr.gravity * dt;
     const len = Math.hypot(mx, my, mz);
     if (len < 1e-5) return;
     _dir.x = mx / len;

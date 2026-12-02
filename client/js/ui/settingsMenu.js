@@ -2,7 +2,7 @@
 // Ventana de Ajustes (desde el lobby con el botón ⚙ o en partida desde el menú Esc). Pestañas:
 //   General  — sensibilidad del ratón, invertir eje Y, campo de visión, contador de FPS;
 //   Audio    — volumen general, música, ambiente, efectos y cada tipo de efecto (armas, explosiones, jugador…);
-//   Gráficos — calidad baja / media / alta (se aplica al recargar la página);
+//   Gráficos — calidad automática / mínima / baja / media / alta (se aplica al momento, sin recargar);
 //   Controles — tecla de cada acción (clic en la tecla y pulsar la nueva; Esc cancela).
 // Todo se guarda al momento en el navegador (core/settings.js).
 
@@ -24,7 +24,7 @@ const RESERVED = new Set(['Escape', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'Meta
 /**
  * @param {{ onClose?: () => void }} [deps]
  */
-export function createSettingsMenu({ onClose } = {}) {
+export function createSettingsMenu({ onClose, onQualityChange } = {}) {
   const el = document.createElement('div');
   el.id = 'settings-menu';
   el.className = 'set-menu hidden';
@@ -137,9 +137,7 @@ export function createSettingsMenu({ onClose } = {}) {
     } catch {}
     qualitySel.value = saved;
     qualityNote.textContent =
-      resolveQualityId(saved) !== active
-        ? '⚠ La nueva calidad se aplica al recargar la página (fuera de partida se recarga sola al cerrar).'
-        : saved === 'auto'
+      saved === 'auto'
         ? `Automática: este equipo usa «${QUALITY_LABEL[active]}». Si en partida no llega, baja un escalón sola.`
         : 'Baja / Mínima: menos resolución, sombras y vegetación. Úsalas si el juego va a tirones.';
     renderKeys();
@@ -160,6 +158,8 @@ export function createSettingsMenu({ onClose } = {}) {
       else localStorage.setItem(QUALITY_KEY, qualitySel.value);
     } catch {}
     clearAutoDowngrade();
+    // Se aplica al momento (sombras, resolución, pasto, MSAA); la densidad de vegetación del mapa, en el próximo mapa
+    onQualityChange?.(resolveQualityId(qualitySel.value));
     render();
   });
 
@@ -233,8 +233,7 @@ export function createSettingsMenu({ onClose } = {}) {
     if (el.classList.contains('hidden')) return;
     capturing = null;
     el.classList.add('hidden');
-    // La calidad elegida difiere de la que está funcionando: hace falta recargar para aplicarla
-    onClose?.({ needsReload: resolveQualityId(qualitySel.value) !== readQualityPreset().id });
+    onClose?.();
   }
 
   return { open, close, isOpen: () => !el.classList.contains('hidden'), isCapturing: () => capturing !== null };

@@ -77,7 +77,10 @@ export const lightMethods = {
     }
     if (this.structuresGroup) {
       this.structuresGroup.traverse((o) => {
-        if (o.isMesh && o.userData.keepSeparate) o.castShadow = !isLow && o.castShadow;
+        if (!o.isMesh || !o.userData.keepSeparate) return;
+        // Se recuerda el valor original para poder volver a subir la calidad en vivo
+        if (o.userData.baseCastShadow === undefined) o.userData.baseCastShadow = o.castShadow;
+        o.castShadow = !isLow && o.userData.baseCastShadow;
       });
     }
     this.foliageStreamTimer = 0;

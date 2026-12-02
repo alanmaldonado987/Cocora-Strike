@@ -109,6 +109,17 @@ export class SceneUpscaler {
     this.setScale(scale);
   }
 
+  /**
+   * Cambia el MSAA de la pasada principal (cambio de calidad en vivo). El render target se recrea en el siguiente dibujo.
+   * @param {number} samples
+   */
+  setSamples(samples) {
+    const n = Math.max(0, Math.round(samples || 0));
+    if (this.target.samples === n) return;
+    this.target.samples = n;
+    this.target.dispose();
+  }
+
   /** @param {number} scale 0.3..1 respecto del canvas */
   setScale(scale) {
     this.scale = Math.min(1, Math.max(0.3, scale));

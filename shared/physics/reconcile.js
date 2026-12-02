@@ -10,7 +10,7 @@
 // resultado quedaba metros atrás y el cliente era devuelto al punto de inicio en cada snapshot ("se queda pegado").
 // @ts-check
 
-import { SIM_DT } from '../config.js';
+import { SIM_DT, MOVE_MODE } from '../config.js';
 import { stepPlayer } from './playerController.js';
 
 /** Estado interno de la simulación que no viaja en el snapshot y debe arrastrarse entre pasos. */
@@ -61,7 +61,7 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.isCrouching = Boolean(snap.isCrouching);
   // Cuerpo a tierra viaja en moveMode (prone_idle / prone_crawl): sin campo nuevo en el snapshot
   probe.isProne = typeof probe.moveMode === 'string' && probe.moveMode.startsWith('prone');
-  probe.isDiving = probe.moveMode === 'dive';
+  probe.isDiving = probe.moveMode === MOVE_MODE.DIVE;
   probe.isSwimming = Boolean(snap.isSwimming);
   probe.isHealing = Boolean(snap.isHealing);
   probe.equipped = snap.equipped || fallback.equipped;

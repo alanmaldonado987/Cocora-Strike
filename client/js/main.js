@@ -19,7 +19,7 @@ import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { createResolutionScaler } from './core/resolution.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
@@ -82,7 +82,7 @@ if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
-const quality = readQualityPreset();
+let quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
@@ -831,16 +831,18 @@ onSettingsChange((s) => {
   ui.fpsCount?.parentElement?.classList.toggle('hidden', !s.showFps);
 });
 const settingsMenu = createSettingsMenu({
-  onClose({ needsReload }) {
-    if (!needsReload) return;
-    if (inGameView()) {
-      hud.showToast?.('🖥 La nueva calidad gráfica se aplicará al volver a cargar el juego.');
-    } else {
-      // En el lobby se recarga ya (sin ?calidad en la dirección, que mandaría sobre lo elegido)
-      const url = new URL(location.href);
-      url.searchParams.delete('calidad');
-      location.replace(url.toString());
+  // La calidad elegida en Ajustes se aplica al momento, sin recargar la página
+  onQualityChange(id) {
+    const preset = QUALITY_PRESETS[id];
+    if (!preset || preset.id === quality.id) return;
+    try {
+      applyQualityLive(preset);
+    } catch {
+      // Aún cargando (el bucle de dibujo no existe todavía): se aplica al recargar
+      location.reload();
+      return;
     }
+    hud.showToast?.(`🖥 Calidad gráfica «${preset.id}» aplicada`);
   }
 });
 localPlayer.keyCaptureActive = () => settingsMenu.isCapturing();
@@ -1180,26 +1182,58 @@ const fpsMeter = createFpsMeter({
 // Medición (?perf) y resolución dinámica entre los límites del preset de calidad
 const perfOverlay = createPerfOverlay({ renderer, world });
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
-const resolutionScaler = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null
+const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
+const makeResolutionScaler = (q) => fixedResolution
   ? null
   : upscaler
-    ? createResolutionScaler({ min: quality.renderScaleMin, max: quality.renderScaleMax })
+    ? createResolutionScaler({ min: q.renderScaleMin, max: q.renderScaleMax })
     : createResolutionScaler({
-      min: quality.minPixelRatio,
-      max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
+      min: q.minPixelRatio,
+      max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio)
     });
+let resolutionScaler = makeResolutionScaler(quality);
 let lastFrameAt = null;
-const shadowEvery = Math.max(1, quality.shadowEvery || 1);
+let shadowEvery = Math.max(1, quality.shadowEvery || 1);
 let shadowFrame = 0;
-if (shadowEvery > 1) renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Mínimo real de la resolución dinámica (el máximo puede quedar por debajo del mínimo nominal en pantallas DPR 1)
-const resolutionFloor = upscaler
-  ? Math.min(quality.renderScaleMin, quality.renderScaleMax)
-  : Math.min(quality.minPixelRatio, Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio));
+const floorOf = (q) => upscaler
+  ? Math.min(q.renderScaleMin, q.renderScaleMax)
+  : Math.min(q.minPixelRatio, Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
+let resolutionFloor = floorOf(quality);
 // Vigilante de FPS: si en partida no llega ni con la resolución al mínimo, se alivia ya (sin sombras ni pasto
 // cercano) y, con calidad automática, el próximo arranque usa un escalón menos
 const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
 let perfDegraded = false;
+
+/**
+ * Cambia la calidad gráfica en caliente (Ajustes): sombras y su cadencia, resolución interna y sus límites, MSAA,
+ * pasto cercano y luces. Lo que se decide al generar el mapa (densidad de vegetación, decoración pequeña) se aplica
+ * en el próximo mapa. El antialias del canvas no se puede cambiar sin recrear el contexto (lo cubre el MSAA).
+ * @param {(typeof QUALITY_PRESETS)[keyof typeof QUALITY_PRESETS]} preset
+ */
+function applyQualityLive(preset) {
+  quality = preset;
+  renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
+  shadowEvery = Math.max(1, preset.shadowEvery || 1);
+  shadowFrame = 0;
+  renderer.shadowMap.autoUpdate = shadowEvery <= 1;
+  renderer.shadowMap.needsUpdate = true;
+  world.applyQualityPreset(preset);
+  // Solo se quitan luces (añadir obligaría a crear luces nuevas; al recargar se recupera el número completo)
+  world.applyPointLightBudget(preset.pointLights ?? 6);
+  if (upscaler) {
+    upscaler.setSamples(preset.msaaSamples ?? 0);
+    if (!fixedResolution) upscaler.setScale(preset.renderScaleMax);
+  } else if (!fixedResolution) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
+  }
+  resolutionScaler = makeResolutionScaler(preset);
+  resolutionFloor = floorOf(preset);
+  perfGuard?.reset();
+  perfDegraded = false;
+  lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
+}
 
 function renderFrame(dt, elapsed) {
   fpsMeter.tick(performance.now());

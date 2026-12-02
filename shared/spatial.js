@@ -8,6 +8,8 @@ import { SPATIAL_GRID_CONFIG } from './config.js';
 const CELL_OFFSET = SPATIAL_GRID_CONFIG.coordOffset;
 const CELL_SHIFT = SPATIAL_GRID_CONFIG.coordShift;
 const MAX_QUERY_STAMP = SPATIAL_GRID_CONFIG.maxStamp;
+// Radio desde el que un registro ya no se garantiza hallado por la búsqueda de celdas vecinas (radius + 7 sobre celdas de 8 m).
+const LARGE_RADIUS = 6;
 const EMPTY_RESULTS = Object.freeze([]);
 
 /**
@@ -25,6 +27,9 @@ export class SpatialExclusionGrid {
   constructor(cellSize = 8) {
     this.cellSize = cellSize;
     this.buckets = new Map();
+    // Registros grandes (puentes, estructuras): su radio supera el alcance de la búsqueda por celdas vecinas,
+    // por eso se guardan aparte y se comprueban siempre.
+    this.large = [];
   }
 
   _key(cx, cz) {
@@ -32,6 +37,14 @@ export class SpatialExclusionGrid {
   }
 
   canPlace(x, z, radius) {
+    const large = this.large;
+    for (let i = 0; i < large.length; i++) {
+      const item = large[i];
+      const minSep = radius + item.r;
+      const dx = x - item.x;
+      const dz = z - item.z;
+      if (dx * dx + dz * dz < minSep * minSep) return false;
+    }
     const rPad = radius + 7;
     const cs = this.cellSize;
     const cx0 = Math.floor((x - rPad) / cs) | 0;
@@ -59,6 +72,10 @@ export class SpatialExclusionGrid {
 
   register(x, z, radius) {
     const cs = this.cellSize;
+    if (radius > LARGE_RADIUS) {
+      this.large.push({ x, z, r: radius });
+      return;
+    }
     const cx = Math.floor(x / cs) | 0;
     const cz = Math.floor(z / cs) | 0;
     const key = (((cx + CELL_OFFSET) << 10) + (cz + CELL_OFFSET)) | 0;

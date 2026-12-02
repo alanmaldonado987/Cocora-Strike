@@ -11,9 +11,17 @@ import {
 
 export const stormMethods = {
   createInitialStorm(rng = Math.random) {
+    // El mismo generador (sembrado con la semilla de la partida) decide después el centro de cada fase
+    this.stormRng = rng;
+    const centerX = (rng() - 0.45) * 70;
+    const centerZ = (rng() - 0.5) * 70;
     return {
-      centerX: (rng() - 0.45) * 70,
-      centerZ: (rng() - 0.5) * 70,
+      centerX,
+      centerZ,
+      startCenterX: centerX,
+      startCenterZ: centerZ,
+      targetCenterX: centerX,
+      targetCenterZ: centerZ,
       radius: 365,
       startRadius: 365,
       targetRadius: STORM_PHASES[0].targetRadius,
@@ -22,6 +30,23 @@ export const stormMethods = {
       timer: STORM_PHASES[0].waitSec,
       dps: STORM_PHASES[0].dps
     };
+  },
+
+  /**
+   * Elige el centro del siguiente círculo seguro: aleatorio (determinista con la semilla de la partida) pero dentro
+   * del círculo actual, de modo que el nuevo círculo (radio targetRadius) quede contenido en el de inicio de fase.
+   */
+  pickNextStormCenter() {
+    const st = this.storm;
+    const rng = this.stormRng || Math.random;
+    const maxShift = Math.max(0, st.startRadius - st.targetRadius);
+    const ang = rng() * Math.PI * 2;
+    // sqrt: reparto uniforme en el disco; 0.8 deja margen para que el borde nunca roce el círculo anterior
+    const dist = Math.sqrt(rng()) * maxShift * 0.8;
+    st.startCenterX = st.centerX;
+    st.startCenterZ = st.centerZ;
+    st.targetCenterX = st.centerX + Math.cos(ang) * dist;
+    st.targetCenterZ = st.centerZ + Math.sin(ang) * dist;
   },
 
   updateStorm(dt) {
@@ -36,6 +61,7 @@ export const stormMethods = {
           this.storm.state = STORM_STATE.SHRINKING;
           this.storm.startRadius = this.storm.radius;
           this.storm.targetRadius = phaseCfg.targetRadius;
+          this.pickNextStormCenter();
           this.storm.timer = phaseCfg.shrinkSec;
         }
       } else if (this.storm.state === STORM_STATE.SHRINKING) {
@@ -44,9 +70,14 @@ export const stormMethods = {
         const progress = Math.min(1, Math.max(0, 1 - this.storm.timer / phaseCfg.shrinkSec));
         this.storm.radius =
           this.storm.startRadius + (this.storm.targetRadius - this.storm.startRadius) * progress;
+        // El centro se desplaza a la vez que el radio: el círculo nunca sale del de inicio de la fase
+        this.storm.centerX = this.storm.startCenterX + (this.storm.targetCenterX - this.storm.startCenterX) * progress;
+        this.storm.centerZ = this.storm.startCenterZ + (this.storm.targetCenterZ - this.storm.startCenterZ) * progress;
 
         if (this.storm.timer <= 0) {
           this.storm.radius = this.storm.targetRadius;
+          this.storm.centerX = this.storm.targetCenterX;
+          this.storm.centerZ = this.storm.targetCenterZ;
           this.storm.phaseIndex += 1;
           const nextCfg = STORM_PHASES[this.storm.phaseIndex];
           if (nextCfg) {

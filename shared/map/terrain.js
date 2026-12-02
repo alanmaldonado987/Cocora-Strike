@@ -301,6 +301,18 @@ export function* buildTerrainSteps(seed) {
     return h11 + (1 - tx) * (h01 - h11) + (1 - tz) * (h10 - h11);
   }
 
+  // Núcleos ya nivelados (en orden de llamada). Un nivelado posterior NO puede tocar los vértices que quedaron dentro
+  // del núcleo de una plataforma anterior: antes el último edificio sobrescribía el cimiento de los anteriores y
+  // los dejaba flotando o enterrados. La primera plataforma en nivelar conserva prioridad sobre su huella.
+  const levelledCores = [];
+  function insideLevelledCore(wx, wz) {
+    for (let i = 0; i < levelledCores.length; i++) {
+      const c = levelledCores[i];
+      if (wx >= c.minX && wx <= c.maxX && wz >= c.minZ && wz <= c.maxZ) return true;
+    }
+    return false;
+  }
+
   // Helper para nivelar una plataforma rectangular u orientada sobre heightGrid sin crear jamás un hueco
   function levelRectPlatform(cx, cz, halfW, halfD, targetY, blendMargin = 5.0, raiseOnly = false, surfOverride = null) {
     const vx0 = Math.max(0, Math.floor((cx - halfW - blendMargin + WORLD_HALF) / CELL_SIZE));
@@ -320,6 +332,7 @@ export function* buildTerrainSteps(seed) {
         const outDist = Math.hypot(dx, dz);
         if (outDist > blendMargin) continue;
 
+        if (insideLevelledCore(wx, wz)) continue;
         const idx = vz * V + vx;
         const curH = heightGrid[idx];
         if (outDist <= 0.001) {
@@ -336,6 +349,8 @@ export function* buildTerrainSteps(seed) {
         }
       }
     }
+    // Se registra al terminar: esta plataforma se nivela entera aunque se solape consigo misma
+    levelledCores.push({ minX: cx - halfW, maxX: cx + halfW, minZ: cz - halfD, maxZ: cz + halfD });
   }
 
   const exclusion = new SpatialExclusionGrid(8);

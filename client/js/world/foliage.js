@@ -362,7 +362,7 @@ export const foliageMethods = {
       rows.forEach((zList, rowIdx) => {
         for (const zOff of zList) {
           allLogs.push({
-            x: lp.x - sinR * zOff,
+            x: lp.x + sinR * zOff,
             y: lp.y + rowIdx * 0.48,
             z: lp.z + cosR * zOff,
             scale: 1.08,

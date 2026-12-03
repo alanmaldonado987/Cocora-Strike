@@ -1,8 +1,9 @@
 // tools/import_ventanas_puertas_paracaidas.mjs
 // Escanea, simplifica, normaliza y empaqueta los 20 modelos de "Modelos 3D/Elementos 3D/{Ventanas,Puertas,Paracaidas}/"
 // hacia client/assets/models/{windows,doors,parachutes}/ para carga 100 % local en LAN manteniendo 30+ FPS:
-// - 11 ventanas: caja unitaria exacta [-0.5..0.5]^3 + atlas compartido 1024x1024 (1 draw call por celda en WindowBatcher).
-// - 6 puertas: pivote exacto en bisagra lateral X=[0..1], base Y=[0..1], grosor Z=[-0.5..0.5] + atlas compartido 1024x1024.
+// - 11 ventanas: caja unitaria exacta [-0.5..0.5]^3 + atlas compartido 3072x2304, 768 px por ventana (1 draw call por celda).
+// - 6 puertas: pivote exacto en bisagra lateral X=[0..1], base Y=[0..1], grosor Z=[-0.5..0.5] + atlas compartido 2304x1536.
+// - Modelos con `bake`: textura horneada de frente (Modelos 3D/Elementos 3D/_horneado/<id>.png) y proyección frontal.
 // - 3 paracaídas: punto inferior de arnés/bandas en (0, 0, 0) (minY = 0, XZ centrado), envergadura real 3.40 m.
 // Uso: node tools/import_ventanas_puertas_paracaidas.mjs
 
@@ -12,40 +13,52 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, weld, simplify, normals, meshopt, flatten, join } from '@gltf-transform/functions';
+import { dedup, prune, weld, normals, meshopt, flatten, join } from '@gltf-transform/functions';
 import { MeshoptSimplifier, MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_ROOT = path.join(ROOT, 'Modelos 3D', 'Elementos 3D');
+// Texturas "horneadas": vista frontal ortográfica del modelo Meshy original (768 px, sin luz). Para los modelos con
+// miles de islas UV diminutas, que no se pueden simplificar sin destrozar la textura: se usa esta imagen con
+// proyección frontal (planarUv) sobre la malla simplificada. Se generan renderizando el GLB original de frente
+// con la cámara ajustada a su caja (X a lo ancho, Y a lo alto), igual que normalizeGeometryMode.
+const BAKE_DIR = path.join(SRC_ROOT, '_horneado');
 const OUT_ROOT = path.join(ROOT, 'client', 'assets', 'models');
 
 const WINDOWS_CATALOG = [
-  { id: 'win_arched_stone', match: 'Arched_Stone_Window', tris: 420 },
-  { id: 'win_arched_mirror', match: 'Arched_Window_Mirror', tris: 460 },
-  { id: 'win_blue_shutter', match: 'Blue_Shuttered_Cottage_Window', tris: 460 },
-  { id: 'win_double_casement', match: 'Double_door_cabinet', tris: 380, proceduralTile: 'cedar_wood' },
-  { id: 'win_open_shutter', match: 'Open_Shutter_Window', tris: 440 },
-  { id: 'win_timber_shutter', match: 'Twin_Timber_Shutters', tris: 440 },
-  { id: 'win_white_frame', match: 'White_Window_Frame', tris: 380, proceduralTile: 'colonial_cream' },
-  { id: 'win_colonial_grid', match: 'Window_Design_Blueprint', tris: 420 },
-  { id: 'win_curtains', match: 'Window_with_Curtains', tris: 480 },
-  { id: 'win_warehouse', match: 'warehouse_window_mv', tris: 420 },
-  { id: 'win_classic', match: 'window_20260112', tris: 320 }
+  { id: 'win_arched_stone', match: 'Arched_Stone_Window', tris: 1360 },
+  { id: 'win_arched_mirror', match: 'Arched_Window_Mirror', tris: 1200, bake: true },
+  { id: 'win_blue_shutter', match: 'Blue_Shuttered_Cottage_Window', tris: 1200, bake: true },
+  { id: 'win_double_casement', match: 'Double_door_cabinet', tris: 460, proceduralTile: 'cedar_wood', planarUv: true },
+  { id: 'win_open_shutter', match: 'Open_Shutter_Window', tris: 1200, bake: true },
+  { id: 'win_timber_shutter', match: 'Twin_Timber_Shutters', tris: 2200, bake: true },
+  { id: 'win_white_frame', match: 'White_Window_Frame', tris: 460, proceduralTile: 'colonial_cream', planarUv: true },
+  { id: 'win_colonial_grid', match: 'Window_Design_Blueprint', tris: 1000, bake: true },
+  { id: 'win_curtains', match: 'Window_with_Curtains', tris: 2200, bake: true },
+  { id: 'win_warehouse', match: 'warehouse_window_mv', tris: 1280 },
+  { id: 'win_classic', match: 'window_20260112', tris: 1120 }
 ];
 
 const DOORS_CATALOG = [
-  { id: 'door_arched_brick', match: 'Arched_Brick_Entryway', tris: 520 },
-  { id: 'door_wrought_iron', match: 'Double_Arched_Wrought_Iron_Gate', tris: 520, rotateX90Pos: true, proceduralTile: 'wrought_iron' },
-  { id: 'door_floral_balcony', match: 'Floral_Balcony_Door', tris: 560 },
-  { id: 'door_wood_panel', match: 'Modern_Wood_Door', tris: 480 },
-  { id: 'door_ornate_colonial', match: 'Ornate_Wooden_Doorway', tris: 560 },
-  { id: 'door_rustic_iron', match: 'Rustbound_Threshold', tris: 440 }
+  { id: 'door_arched_brick', match: 'Arched_Brick_Entryway', tris: 1800, bake: true },
+  {
+    id: 'door_wrought_iron',
+    match: 'Double_Arched_Wrought_Iron_Gate',
+    tris: 2600,
+    rotateX90Pos: true,
+    proceduralTile: 'wrought_iron',
+    planarUv: true
+  },
+  { id: 'door_floral_balcony', match: 'Floral_Balcony_Door', tris: 1800, bake: true },
+  { id: 'door_wood_panel', match: 'Modern_Wood_Door', tris: 2040 },
+  { id: 'door_ornate_colonial', match: 'Ornate_Wooden_Doorway', tris: 2460 },
+  { id: 'door_rustic_iron', match: 'Rustbound_Threshold', tris: 1980 }
 ];
 
 const PARACHUTES_CATALOG = [
-  { id: 'parachute_military', match: 'Paraquedas_Estilo_Militar', tris: 1650, span: 3.4 },
-  { id: 'parachute_tactical', match: '20260612_texture.glb', tris: 1650, span: 3.45 },
-  { id: 'parachute_airdrop', match: 'rust_airdrop_parachute', tris: 1650, span: 3.45 }
+  { id: 'parachute_military', match: 'Paraquedas_Estilo_Militar', tris: 1850, span: 3.4 },
+  { id: 'parachute_tactical', match: '20260612_texture.glb', tris: 1850, span: 3.45 },
+  { id: 'parachute_airdrop', match: 'rust_airdrop_parachute', tris: 1850, span: 3.45 }
 ];
 
 function countTris(doc) {
@@ -77,7 +90,12 @@ function resetNodeTransforms(doc) {
   }
 }
 
-function extractFirstImageBytes(doc) {
+function extractBaseColorImageBytes(doc) {
+  for (const mat of doc.getRoot().listMaterials()) {
+    const baseTex = mat.getBaseColorTexture();
+    const raw = baseTex?.getImage();
+    if (raw && raw.byteLength > 0) return Buffer.from(raw);
+  }
   for (const tex of doc.getRoot().listTextures()) {
     const raw = tex.getImage();
     if (raw && raw.byteLength > 0) return Buffer.from(raw);
@@ -113,8 +131,20 @@ function clearAllMaterialsToCleanBase(doc) {
   }
 }
 
-async function simplifyDocument(doc, targetTris) {
-  // Eliminar normales previas antes de weld() para soldar costuras de caras duras (se recalculan suaves al final)
+async function simplifyDocument(doc, targetTris, allowSloppy = false, dropUv = false) {
+  // Con proyección frontal las UV originales sobran: quitarlas deja soldar las costuras y simplificar limpio
+  if (dropUv) {
+    for (const m of doc.getRoot().listMeshes()) {
+      for (const p of m.listPrimitives()) {
+        const uv = p.getAttribute('TEXCOORD_0');
+        if (uv) {
+          p.setAttribute('TEXCOORD_0', null);
+          uv.dispose();
+        }
+      }
+    }
+  }
+  // Eliminar normales/tangentes previas antes de weld() pero CONSERVAR TEXCOORD_0 para no romper costuras de islas UV
   for (const m of doc.getRoot().listMeshes()) {
     for (const p of m.listPrimitives()) {
       const nrm = p.getAttribute('NORMAL');
@@ -129,42 +159,46 @@ async function simplifyDocument(doc, targetTris) {
       }
     }
   }
-  await doc.transform(flatten(), join(), dedup(), prune(), weld());
-  let cur = countTris(doc);
-  if (targetTris && cur > targetTris) {
-    await doc.transform(
-      simplify({
-        simplifier: MeshoptSimplifier,
-        ratio: targetTris / cur,
-        error: 1.0,
-        lockBorder: false
-      })
-    );
-    cur = countTris(doc);
-    // Respaldo sloppy de meshoptimizer para rejas/cuerdas con muchos subcomponentes desconectados
-    if (cur > targetTris * 1.35) {
-      for (const m of doc.getRoot().listMeshes()) {
-        for (const p of m.listPrimitives()) {
-          const idxAcc = p.getIndices();
-          const posAcc = p.getAttribute('POSITION');
-          if (!idxAcc || !posAcc) continue;
-          const srcIdx = idxAcc.getArray();
-          const srcPos = posAcc.getArray();
-          if (!(srcPos instanceof Float32Array) || srcIdx.length / 3 <= targetTris) continue;
-          const idx32 = srcIdx instanceof Uint32Array ? srcIdx : new Uint32Array(srcIdx);
-          const primShare = Math.min(
-            idx32.length,
-            Math.max(60, Math.round((targetTris * (idx32.length / 3)) / cur)) * 3
+  await doc.transform(flatten(), join(), dedup(), prune({ keepAttributes: true }), weld());
+  const cur = countTris(doc);
+  if (!targetTris || cur <= targetTris) return;
+  // Simplificación que respeta la textura: penaliza el error en UV (las costuras de las islas no se cruzan) y
+  // NUNCA usa simplifySloppy (arrugaba la malla y mezclaba islas: puertas y ventanas con manchones de textura).
+  // Si el error tolerado no alcanza el objetivo, se queda con más triángulos en vez de deformar.
+  for (const m of doc.getRoot().listMeshes()) {
+    for (const p of m.listPrimitives()) {
+      const idxAcc = p.getIndices();
+      const posAcc = p.getAttribute('POSITION');
+      const uvAcc = p.getAttribute('TEXCOORD_0');
+      if (!idxAcc || !posAcc || !(posAcc.getArray() instanceof Float32Array)) continue;
+      const idx32 = idxAcc.getArray() instanceof Uint32Array ? idxAcc.getArray() : new Uint32Array(idxAcc.getArray());
+      const share = Math.max(60, Math.round((targetTris * (idx32.length / 3)) / cur)) * 3;
+      let out = idx32;
+      // Error creciente hasta acercarse al objetivo (meshopt conserva por sí solo las costuras de UV)
+      for (const err of [0.008, 0.02, 0.04, 0.08, 0.15]) {
+        if (uvAcc && uvAcc.getArray() instanceof Float32Array && !allowSloppy) {
+          [out] = MeshoptSimplifier.simplifyWithAttributes(
+            idx32, posAcc.getArray(), 3, uvAcc.getArray(), 2, [1.5, 1.5], null, share, err
           );
-          const [sloppyIdx] = MeshoptSimplifier.simplifySloppy(idx32, srcPos, 3, null, primShare, 1.0);
-          if (sloppyIdx && sloppyIdx.length >= 12) {
-            idxAcc.setArray(sloppyIdx);
-          }
+        } else {
+          [out] = MeshoptSimplifier.simplify(idx32, posAcc.getArray(), 3, share, err);
+        }
+        if (out.length <= share * 1.5) break;
+      }
+      // Modelos con miles de islas UV diminutas (las costuras bloquean el colapso): modo permisivo, que puede
+      // cruzar costuras pero pagando el error de UV (peso alto) para no mezclar zonas de la textura
+      if (out.length > share * 1.5 && uvAcc && uvAcc.getArray() instanceof Float32Array && !allowSloppy) {
+        for (const err of [0.02, 0.05, 0.1]) {
+          [out] = MeshoptSimplifier.simplifyWithAttributes(
+            idx32, posAcc.getArray(), 3, uvAcc.getArray(), 2, [4, 4], null, share, err, ['Permissive']
+          );
+          if (out.length <= share * 1.5) break;
         }
       }
-      await doc.transform(prune(), weld());
+      if (out && out.length >= 12) idxAcc.setArray(out);
     }
   }
+  await doc.transform(prune({ keepAttributes: true }));
 }
 
 /**
@@ -247,13 +281,14 @@ function normalizeGeometryMode(doc, mode, span = 1) {
     const s = span / Math.max(dx, dz, 1e-5);
     return [Number((dx * s).toFixed(3)), Number((dy * s).toFixed(3)), Number((dz * s).toFixed(3))];
   }
-  return mode === 'unitHinge' ? [1, 1, 1] : [1, 1, 1];
+  return [1, 1, 1];
 }
 
 /**
  * Remapea TEXCOORD_0 al sub-rectángulo correspondiente del atlas compartido (con margen interior anti-sangrado de mipmap).
+ * Si `forcePlanar` es true o el modelo carecía de UVs, proyecta coordenadas frontales limpias desde la caja normalizada.
  */
-function remapUvsToAtlasTile(doc, col, row, cols, rows, atlasW, atlasH, padPx) {
+function remapUvsToAtlasTile(doc, col, row, cols, rows, atlasW, atlasH, padPx, mode, forcePlanar = false) {
   const tileW = Math.floor(atlasW / cols);
   const tileH = Math.floor(atlasH / rows);
   const u0 = (col * tileW + padPx) / atlasW;
@@ -268,22 +303,34 @@ function remapUvsToAtlasTile(doc, col, row, cols, rows, atlasW, atlasH, padPx) {
       const pos = pr.getAttribute('POSITION');
       if (!pos) continue;
       let uv = pr.getAttribute('TEXCOORD_0');
-      if (!uv) {
+      if (!uv || forcePlanar) {
+        if (uv) {
+          pr.setAttribute('TEXCOORD_0', null);
+          uv.dispose();
+        }
         const arr = new Float32Array(pos.getCount() * 2);
         for (let i = 0; i < pos.getCount(); i++) {
           pos.getElement(i, p3);
-          const uRaw = Math.min(1, Math.max(0, p3[0] + 0.5));
-          const vRaw = Math.min(1, Math.max(0, 0.5 - p3[1]));
-          arr[i * 2] = u0 + uRaw * uSpan;
-          arr[i * 2 + 1] = v0 + vRaw * vSpan;
+          const uNorm = mode === 'unitHinge' ? p3[0] : p3[0] + 0.5;
+          const yNorm = mode === 'unitHinge' ? p3[1] : p3[1] + 0.5;
+          // Convención glTF: V=0 arriba (yNorm=1), V=1 abajo (yNorm=0)
+          const uClamped = Math.min(1, Math.max(0, uNorm));
+          const vClamped = Math.min(1, Math.max(0, 1 - yNorm));
+          arr[i * 2] = u0 + uClamped * uSpan;
+          arr[i * 2 + 1] = v0 + vClamped * vSpan;
         }
         uv = doc.createAccessor('TEXCOORD_0').setType('VEC2').setArray(arr);
         pr.setAttribute('TEXCOORD_0', uv);
       } else {
         for (let i = 0; i < uv.getCount(); i++) {
           uv.getElement(i, uv2);
-          const uClamped = Math.min(1, Math.max(0, uv2[0]));
-          const vClamped = Math.min(1, Math.max(0, uv2[1]));
+          // Soportar coordenadas envolventes fuera de [0..1] sin aplastarlas a los bordes
+          let uRaw = uv2[0];
+          let vRaw = uv2[1];
+          if (uRaw < -0.02 || uRaw > 1.02) uRaw = ((uRaw % 1) + 1) % 1;
+          if (vRaw < -0.02 || vRaw > 1.02) vRaw = ((vRaw % 1) + 1) % 1;
+          const uClamped = Math.min(1, Math.max(0, uRaw));
+          const vClamped = Math.min(1, Math.max(0, vRaw));
           uv.setElement(i, [u0 + uClamped * uSpan, v0 + vClamped * vSpan]);
         }
       }
@@ -291,8 +338,34 @@ function remapUvsToAtlasTile(doc, col, row, cols, rows, atlasW, atlasH, padPx) {
   }
 }
 
+function assertValidTexcoord0(doc, label) {
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  let total = 0;
+  const uv2 = [0, 0];
+  for (const m of doc.getRoot().listMeshes()) {
+    for (const pr of m.listPrimitives()) {
+      const uv = pr.getAttribute('TEXCOORD_0');
+      if (!uv) throw new Error(`[UV ERROR] ${label}: falta atributo TEXCOORD_0 tras el empaquetado`);
+      for (let i = 0; i < uv.getCount(); i++) {
+        uv.getElement(i, uv2);
+        total++;
+        if (uv2[0] < minU) minU = uv2[0];
+        if (uv2[0] > maxU) maxU = uv2[0];
+        if (uv2[1] < minV) minV = uv2[1];
+        if (uv2[1] > maxV) maxV = uv2[1];
+      }
+    }
+  }
+  if (total === 0 || maxU - minU < 0.02 || maxV - minV < 0.02) {
+    throw new Error(`[UV ERROR] ${label}: rango UV degenerado (${minU}..${maxU}, ${minV}..${maxV})`);
+  }
+}
+
 /**
- * Construye un atlas JPEG con Pillow a partir de celdas crudas o procedurales, replicando bordes (`padPx`) contra sangrado mipmap.
+ * Construye un atlas JPEG HD con Pillow a partir de celdas horneadas (realzadas con enfoque/contraste) o procedurales coloniales.
  */
 function buildAtlasJpeg(tiles, cols, rows, atlasW, atlasH, padPx, outFile) {
   const payload = tiles.map((t) => ({
@@ -303,8 +376,8 @@ function buildAtlasJpeg(tiles, cols, rows, atlasW, atlasH, padPx, outFile) {
   }));
 
   const py = `
-import base64, io, json, sys
-from PIL import Image, ImageDraw
+import base64, io, json, math, random, sys
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 Image.init()
 
 cfg = json.loads(sys.stdin.read())
@@ -313,33 +386,99 @@ W, H, pad = cfg["W"], cfg["H"], cfg["pad"]
 tw, th = W // cols, H // rows
 iw, ih = tw - 2 * pad, th - 2 * pad
 
-atlas = Image.new("RGB", (W, H), (122, 92, 64))
+atlas = Image.new("RGB", (W, H), (112, 82, 54))
+
+def wood_grain_layer(w, h, base_rgb, dark_rgb, light_rgb, seed=17, vertical=True):
+    rng = random.Random(seed)
+    im = Image.new("RGB", (w, h), base_rgb)
+    dr = ImageDraw.Draw(im)
+    span = w if vertical else h
+    length = h if vertical else w
+    for i in range(0, span, 2):
+        t = (math.sin(i * 0.17) * 0.5 + 0.5) * 0.6 + rng.random() * 0.4
+        col = tuple(int(dark_rgb[c] + (light_rgb[c] - dark_rgb[c]) * t) for c in range(3))
+        if vertical:
+            dr.line([(i, 0), (i, length)], fill=col, width=2)
+        else:
+            dr.line([(0, i), (length, i)], fill=col, width=2)
+    return im.filter(ImageFilter.GaussianBlur(0.5))
 
 def make_procedural(kind, w, h):
-    im = Image.new("RGB", (w, h), (140, 90, 50))
-    dr = ImageDraw.Draw(im)
     if kind == "cedar_wood":
-        for y in range(h):
-            v = int(118 + 18 * ((y * 7) % 13) / 13)
-            dr.line([(0, y), (w, y)], fill=(v, int(v * 0.58), int(v * 0.31)))
-        dr.rectangle([4, 4, w - 5, h - 5], outline=(82, 46, 22), width=6)
+        # Ventana doble batiente de cedro tallado con cuarterones y paños de vidrio translúcido
+        im = wood_grain_layer(w, h, (132, 78, 40), (88, 48, 22), (166, 104, 56), seed=23, vertical=True)
+        dr = ImageDraw.Draw(im)
+        m = max(14, w // 14)
+        dr.rectangle([2, 2, w - 3, h - 3], outline=(64, 34, 15), width=m // 2)
+        dr.rectangle([m, m, w - m - 1, h - m - 1], outline=(182, 118, 66), width=4)
+        # Cuatro cuarterones superiores acristalados + dos tableros inferiores de cedro
+        mid_x = w // 2
+        split_y = int(h * 0.64)
+        for gx0, gx1 in [(m + 10, mid_x - 8), (mid_x + 8, w - m - 10)]:
+            # Vidrio superior con reflejo diagonal celeste andino
+            dr.rectangle([gx0, m + 10, gx1, split_y - 8], fill=(82, 118, 142), outline=(66, 36, 16), width=5)
+            dr.polygon([(gx0 + 6, m + 16), (gx0 + (gx1 - gx0) // 2, m + 16), (gx0 + 6, split_y - 24)], fill=(132, 174, 198))
+            mid_gy = (m + 10 + split_y - 8) // 2
+            dr.line([(gx0, mid_gy), (gx1, mid_gy)], fill=(74, 42, 20), width=5)
+            # Tablero inferior rebajado de madera
+            dr.rectangle([gx0, split_y + 8, gx1, h - m - 12], fill=(116, 66, 32), outline=(62, 32, 14), width=5)
+            dr.rectangle([gx0 + 10, split_y + 18, gx1 - 10, h - m - 22], outline=(168, 108, 60), width=3)
+        dr.line([(mid_x, m), (mid_x, h - m)], fill=(58, 30, 12), width=8)
+        # Falleba central de bronce envejecido
+        dr.rectangle([mid_x - 5, split_y - 28, mid_x + 5, split_y + 14], fill=(198, 158, 72), outline=(92, 68, 24), width=2)
+        return im
     elif kind == "colonial_cream":
-        im.paste((242, 236, 222), [0, 0, w, h])
-        dr.rectangle([6, 6, w - 7, h - 7], outline=(42, 108, 130), width=10)
-        dr.line([(w // 2, 6), (w // 2, h - 7)], fill=(42, 108, 130), width=6)
-        dr.line([(6, h // 2), (w - 7, h // 2)], fill=(42, 108, 130), width=6)
+        # Ventana colonial de Salento: marco azul añil / crema envejecido, montantes finos y cristal reflejante
+        im = wood_grain_layer(w, h, (234, 226, 210), (206, 196, 176), (246, 241, 230), seed=41, vertical=False)
+        dr = ImageDraw.Draw(im)
+        f = max(18, w // 12)
+        dr.rectangle([0, 0, w - 1, h - 1], outline=(30, 88, 126), width=f)
+        dr.rectangle([f, f, w - f - 1, h - f - 1], fill=(92, 134, 160), outline=(22, 64, 94), width=6)
+        # Reflejos suaves en el cristal
+        dr.polygon([(f + 8, f + 8), (w // 2, f + 8), (f + 8, h // 2 + 20)], fill=(142, 186, 210))
+        dr.polygon([(w // 2 + 12, f + 8), (w - f - 8, f + 8), (w // 2 + 12, h // 2)], fill=(128, 172, 198))
+        # Rejilla colonial de madera pintada crema y añil
+        for kx in (1, 2):
+            x = f + (w - 2 * f) * kx // 3
+            dr.line([(x, f), (x, h - f)], fill=(236, 230, 216), width=8)
+            dr.line([(x, f), (x, h - f)], fill=(34, 94, 132), width=3)
+        for ky in (1, 2):
+            y = f + (h - 2 * f) * ky // 3
+            dr.line([(f, y), (w - f, y)], fill=(236, 230, 216), width=8)
+            dr.line([(f, y), (w - f, y)], fill=(34, 94, 132), width=3)
+        # Alféizar inferior de piedra tallada
+        dr.rectangle([0, h - f, w - 1, h - 1], fill=(176, 168, 152), outline=(118, 112, 98), width=3)
+        return im
     elif kind == "wrought_iron":
-        im.paste((44, 49, 56), [0, 0, w, h])
-        for x in range(12, w, 24):
-            dr.line([(x, 0), (x, h)], fill=(28, 32, 38), width=5)
-        for y in (h // 4, h // 2, (3 * h) // 4):
-            dr.line([(0, y), (w, y)], fill=(62, 68, 76), width=6)
-    return im
+        # Portón colonial de hierro forjado negro mate sobre fondo de tablones de cedro oscuro y remaches
+        im = wood_grain_layer(w, h, (92, 54, 28), (62, 34, 16), (122, 74, 38), seed=59, vertical=True)
+        dr = ImageDraw.Draw(im)
+        m = max(16, w // 15)
+        dr.rectangle([0, 0, w - 1, h - 1], outline=(36, 40, 46), width=m)
+        # Arco superior de forja colonial
+        dr.arc([m // 2, m // 2, w - m // 2, int(h * 0.68)], 180, 0, fill=(32, 36, 42), width=10)
+        step = max(20, (w - 2 * m) // 8)
+        for x in range(m + step // 2, w - m, step):
+            dr.line([(x, m), (x, h - m)], fill=(28, 32, 38), width=7)
+            dr.line([(x - 2, m), (x - 2, h - m)], fill=(68, 74, 84), width=2)
+        for y in (int(h * 0.24), int(h * 0.52), int(h * 0.78)):
+            dr.rectangle([m, y - 6, w - m, y + 6], fill=(34, 38, 45), outline=(74, 80, 90), width=2)
+            for x in range(m + step // 2, w - m, step):
+                dr.ellipse([x - 4, y - 4, x + 4, y + 4], fill=(168, 138, 76))
+        # Placa central y aldabón de bronce
+        cx, cy = w // 2, int(h * 0.52)
+        dr.rectangle([cx - 14, cy - 26, cx + 14, cy + 26], fill=(44, 48, 56), outline=(182, 146, 72), width=3)
+        dr.ellipse([cx - 9, cy - 4, cx + 9, cy + 14], outline=(206, 168, 84), width=4)
+        return im
+    return Image.new("RGB", (w, h), (140, 90, 50))
 
 for item in cfg["tiles"]:
     if item["b64"]:
         raw = base64.b64decode(item["b64"])
         tile = Image.open(io.BytesIO(raw)).convert("RGB").resize((iw, ih), Image.LANCZOS)
+        tile = ImageEnhance.Contrast(tile).enhance(1.12)
+        tile = ImageEnhance.Color(tile).enhance(1.08)
+        tile = tile.filter(ImageFilter.UnsharpMask(radius=1.15, percent=115, threshold=2))
     else:
         tile = make_procedural(item["procedural"], iw, ih)
 
@@ -357,7 +496,7 @@ for item in cfg["tiles"]:
 
     atlas.paste(padded, (item["col"] * tw, item["row"] * th))
 
-atlas.save(cfg["out"], "JPEG", quality=85, optimize=True, progressive=False)
+atlas.save(cfg["out"], "JPEG", quality=88, optimize=True, progressive=False)
 `;
 
   execFileSync('python', ['-I', '-c', py], {
@@ -369,14 +508,16 @@ atlas.save(cfg["out"], "JPEG", quality=85, optimize=True, progressive=False)
 function resizeSingleTextureJpeg(rawBytes, maxSide) {
   const py = [
     'import io, sys',
-    'from PIL import Image',
+    'from PIL import Image, ImageEnhance, ImageFilter',
     'Image.init()',
     `max_side = ${maxSide}`,
     'img = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB")',
     's = min(1.0, max_side / max(img.size))',
     'if s < 1.0: img = img.resize((max(1, round(img.width * s)), max(1, round(img.height * s))), Image.LANCZOS)',
+    'img = ImageEnhance.Contrast(img).enhance(1.10)',
+    'img = img.filter(ImageFilter.UnsharpMask(radius=1.0, percent=105, threshold=2))',
     'out = io.BytesIO()',
-    'img.save(out, "JPEG", quality=83, optimize=True, progressive=False)',
+    'img.save(out, "JPEG", quality=86, optimize=True, progressive=False)',
     'sys.stdout.buffer.write(out.getvalue())'
   ].join('\n');
   return execFileSync('python', ['-I', '-c', py], {
@@ -399,122 +540,125 @@ let sumAfter = 0;
 const onlyParachutes = process.argv.includes('--only-parachutes');
 
 if (!onlyParachutes) {
-  // 1. VENTANAS (11 GLBs + windows_atlas.jpg 1024x1024 en cuadrícula 4x3)
-const winDir = path.join(OUT_ROOT, 'windows');
-await fs.mkdir(winDir, { recursive: true });
-const winAtlasTiles = [];
-const WIN_COLS = 4;
-const WIN_ROWS = 3;
-const WIN_ATLAS_W = 1024;
-const WIN_ATLAS_H = 1024;
-const PAD = 8;
+  // 1. VENTANAS (11 GLBs + windows_atlas.jpg 3072x2304 en cuadrícula 4x3 = 768x768 por ventana)
+  const winDir = path.join(OUT_ROOT, 'windows');
+  await fs.mkdir(winDir, { recursive: true });
+  const winAtlasTiles = [];
+  const WIN_COLS = 4;
+  const WIN_ROWS = 3;
+  const WIN_ATLAS_W = 3072;
+  const WIN_ATLAS_H = 2304;
+  const PAD = 12;
 
-for (let idx = 0; idx < WINDOWS_CATALOG.length; idx++) {
-  const entry = WINDOWS_CATALOG[idx];
-  const srcPath = await findMatchingGlb('Ventanas', entry.match);
-  const outPath = path.join(winDir, `${entry.id}.glb`);
-  const beforeBytes = (await fs.stat(srcPath)).size;
-  const doc = await io.read(srcPath);
-  const tris0 = countTris(doc);
-  const imgBytes = extractFirstImageBytes(doc);
+  for (let idx = 0; idx < WINDOWS_CATALOG.length; idx++) {
+    const entry = WINDOWS_CATALOG[idx];
+    const srcPath = await findMatchingGlb('Ventanas', entry.match);
+    const outPath = path.join(winDir, `${entry.id}.glb`);
+    const beforeBytes = (await fs.stat(srcPath)).size;
+    const doc = await io.read(srcPath);
+    const tris0 = countTris(doc);
+    const imgBytes = entry.bake ? await fs.readFile(path.join(BAKE_DIR, `${entry.id}.png`)) : extractBaseColorImageBytes(doc);
 
-  const col = idx % WIN_COLS;
-  const row = Math.floor(idx / WIN_COLS);
-  winAtlasTiles.push({ col, row, imageBytes: imgBytes, procedural: entry.proceduralTile });
+    const col = idx % WIN_COLS;
+    const row = Math.floor(idx / WIN_COLS);
+    winAtlasTiles.push({ col, row, imageBytes: imgBytes, procedural: entry.proceduralTile });
 
-  clearAllMaterialsToCleanBase(doc);
-  await simplifyDocument(doc, entry.tris);
-  normalizeGeometryMode(doc, 'unitCenter');
-  remapUvsToAtlasTile(doc, col, row, WIN_COLS, WIN_ROWS, WIN_ATLAS_W, WIN_ATLAS_H, PAD);
+    clearAllMaterialsToCleanBase(doc);
+    await simplifyDocument(doc, entry.tris, Boolean(entry.planarUv || entry.bake || !imgBytes), Boolean(entry.bake || entry.planarUv));
+    normalizeGeometryMode(doc, 'unitCenter');
+    remapUvsToAtlasTile(doc, col, row, WIN_COLS, WIN_ROWS, WIN_ATLAS_W, WIN_ATLAS_H, PAD, 'unitCenter', Boolean(entry.planarUv || entry.bake));
 
-  await doc.transform(
-    normals({ overwrite: true }),
-    weld(),
-    meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
-    prune()
-  );
+    await doc.transform(
+      normals({ overwrite: true }),
+      weld(),
+      meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
+      prune({ keepAttributes: true })
+    );
+    assertValidTexcoord0(doc, entry.id);
 
-  await io.write(outPath, doc);
-  const afterBytes = (await fs.stat(outPath)).size;
-  const tris1 = countTris(doc);
-  sumBefore += beforeBytes;
-  sumAfter += afterBytes;
-  console.log(
-    `[ventana]  ${entry.id.padEnd(24)} ${String(tris0).padStart(9)} -> ${String(tris1).padStart(4)} tris | ` +
-      `${(beforeBytes / 1048576).toFixed(2).padStart(6)} MB -> ${(afterBytes / 1024).toFixed(1).padStart(5)} KB | tile=(${col},${row})`
-  );
+    await io.write(outPath, doc);
+    const afterBytes = (await fs.stat(outPath)).size;
+    const tris1 = countTris(doc);
+    sumBefore += beforeBytes;
+    sumAfter += afterBytes;
+    console.log(
+      `[ventana]  ${entry.id.padEnd(24)} ${String(tris0).padStart(9)} -> ${String(tris1).padStart(4)} tris | ` +
+        `${(beforeBytes / 1048576).toFixed(2).padStart(6)} MB -> ${(afterBytes / 1024).toFixed(1).padStart(5)} KB | tile=(${col},${row})`
+    );
+  }
+
+  const winAtlasPath = path.join(winDir, 'windows_atlas.jpg');
+  buildAtlasJpeg(winAtlasTiles, WIN_COLS, WIN_ROWS, WIN_ATLAS_W, WIN_ATLAS_H, PAD, winAtlasPath);
+  const winAtlasBytes = (await fs.stat(winAtlasPath)).size;
+  sumAfter += winAtlasBytes;
+  console.log(`[atlas]    windows/windows_atlas.jpg -> ${(winAtlasBytes / 1024).toFixed(1)} KB (${WIN_ATLAS_W}x${WIN_ATLAS_H} compartido por las 11 ventanas)`);
+
+  // 2. PUERTAS (6 GLBs con pivote en bisagra X=0 + doors_atlas.jpg 2304x1536 en cuadrícula 3x2 = 768x768 por puerta)
+  const doorDir = path.join(OUT_ROOT, 'doors');
+  await fs.mkdir(doorDir, { recursive: true });
+  const doorAtlasTiles = [];
+  const DOOR_COLS = 3;
+  const DOOR_ROWS = 2;
+  const DOOR_ATLAS_W = 2304;
+  const DOOR_ATLAS_H = 1536;
+
+  for (let idx = 0; idx < DOORS_CATALOG.length; idx++) {
+    const entry = DOORS_CATALOG[idx];
+    const srcPath = await findMatchingGlb('Puertas', entry.match);
+    const outPath = path.join(doorDir, `${entry.id}.glb`);
+    const beforeBytes = (await fs.stat(srcPath)).size;
+    const doc = await io.read(srcPath);
+    const tris0 = countTris(doc);
+    const imgBytes = entry.bake ? await fs.readFile(path.join(BAKE_DIR, `${entry.id}.png`)) : extractBaseColorImageBytes(doc);
+
+    const col = idx % DOOR_COLS;
+    const row = Math.floor(idx / DOOR_COLS);
+    doorAtlasTiles.push({ col, row, imageBytes: imgBytes, procedural: entry.proceduralTile });
+
+    clearAllMaterialsToCleanBase(doc);
+    await simplifyDocument(doc, entry.tris, Boolean(entry.planarUv || entry.bake || !imgBytes), Boolean(entry.bake || entry.planarUv));
+    if (entry.rotateX90Pos) rotatePositionsX90Pos(doc);
+    normalizeGeometryMode(doc, 'unitHinge');
+    remapUvsToAtlasTile(doc, col, row, DOOR_COLS, DOOR_ROWS, DOOR_ATLAS_W, DOOR_ATLAS_H, PAD, 'unitHinge', Boolean(entry.planarUv || entry.bake));
+
+    await doc.transform(
+      normals({ overwrite: true }),
+      weld(),
+      meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
+      prune({ keepAttributes: true })
+    );
+    assertValidTexcoord0(doc, entry.id);
+
+    await io.write(outPath, doc);
+    const afterBytes = (await fs.stat(outPath)).size;
+    const tris1 = countTris(doc);
+    sumBefore += beforeBytes;
+    sumAfter += afterBytes;
+    console.log(
+      `[puerta]   ${entry.id.padEnd(24)} ${String(tris0).padStart(9)} -> ${String(tris1).padStart(4)} tris | ` +
+        `${(beforeBytes / 1048576).toFixed(2).padStart(6)} MB -> ${(afterBytes / 1024).toFixed(1).padStart(5)} KB | bisagra X=0 tile=(${col},${row})`
+    );
+  }
+
+  const doorAtlasPath = path.join(doorDir, 'doors_atlas.jpg');
+  buildAtlasJpeg(doorAtlasTiles, DOOR_COLS, DOOR_ROWS, DOOR_ATLAS_W, DOOR_ATLAS_H, PAD, doorAtlasPath);
+  const doorAtlasBytes = (await fs.stat(doorAtlasPath)).size;
+  sumAfter += doorAtlasBytes;
+  console.log(`[atlas]    doors/doors_atlas.jpg   -> ${(doorAtlasBytes / 1024).toFixed(1)} KB (${DOOR_ATLAS_W}x${DOOR_ATLAS_H} compartido por las 6 puertas)`);
 }
 
-const winAtlasPath = path.join(winDir, 'windows_atlas.jpg');
-buildAtlasJpeg(winAtlasTiles, WIN_COLS, WIN_ROWS, WIN_ATLAS_W, WIN_ATLAS_H, PAD, winAtlasPath);
-const winAtlasBytes = (await fs.stat(winAtlasPath)).size;
-sumAfter += winAtlasBytes;
-console.log(`[atlas]    windows/windows_atlas.jpg -> ${(winAtlasBytes / 1024).toFixed(1)} KB (1024x1024 compartido por las 11 ventanas)`);
-
-// 2. PUERTAS (6 GLBs con pivote en bisagra X=0 + doors_atlas.jpg 1024x1024 en cuadrícula 3x2)
-const doorDir = path.join(OUT_ROOT, 'doors');
-await fs.mkdir(doorDir, { recursive: true });
-const doorAtlasTiles = [];
-const DOOR_COLS = 3;
-const DOOR_ROWS = 2;
-const DOOR_ATLAS_W = 1024;
-const DOOR_ATLAS_H = 1024;
-
-for (let idx = 0; idx < DOORS_CATALOG.length; idx++) {
-  const entry = DOORS_CATALOG[idx];
-  const srcPath = await findMatchingGlb('Puertas', entry.match);
-  const outPath = path.join(doorDir, `${entry.id}.glb`);
-  const beforeBytes = (await fs.stat(srcPath)).size;
-  const doc = await io.read(srcPath);
-  const tris0 = countTris(doc);
-  const imgBytes = extractFirstImageBytes(doc);
-
-  const col = idx % DOOR_COLS;
-  const row = Math.floor(idx / DOOR_COLS);
-  doorAtlasTiles.push({ col, row, imageBytes: imgBytes, procedural: entry.proceduralTile });
-
-  clearAllMaterialsToCleanBase(doc);
-  await simplifyDocument(doc, entry.tris);
-  if (entry.rotateX90Pos) rotatePositionsX90Pos(doc);
-  normalizeGeometryMode(doc, 'unitHinge');
-  remapUvsToAtlasTile(doc, col, row, DOOR_COLS, DOOR_ROWS, DOOR_ATLAS_W, DOOR_ATLAS_H, PAD);
-
-  await doc.transform(
-    normals({ overwrite: true }),
-    weld(),
-    meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
-    prune()
-  );
-
-  await io.write(outPath, doc);
-  const afterBytes = (await fs.stat(outPath)).size;
-  const tris1 = countTris(doc);
-  sumBefore += beforeBytes;
-  sumAfter += afterBytes;
-  console.log(
-    `[puerta]   ${entry.id.padEnd(24)} ${String(tris0).padStart(9)} -> ${String(tris1).padStart(4)} tris | ` +
-      `${(beforeBytes / 1048576).toFixed(2).padStart(6)} MB -> ${(afterBytes / 1024).toFixed(1).padStart(5)} KB | bisagra X=0 tile=(${col},${row})`
-  );
-}
-
-const doorAtlasPath = path.join(doorDir, 'doors_atlas.jpg');
-buildAtlasJpeg(doorAtlasTiles, DOOR_COLS, DOOR_ROWS, DOOR_ATLAS_W, DOOR_ATLAS_H, PAD, doorAtlasPath);
-const doorAtlasBytes = (await fs.stat(doorAtlasPath)).size;
-sumAfter += doorAtlasBytes;
-console.log(`[atlas]    doors/doors_atlas.jpg   -> ${(doorAtlasBytes / 1024).toFixed(1)} KB (1024x1024 compartido por las 6 puertas)`);
-}
-
-// 3. PARACAÍDAS (3 GLBs con punto de arnés en (0, 0, 0) y textura JPEG 512x512 embebida)
+// 3. PARACAÍDAS (3 GLBs con punto de arnés en (0, 0, 0) y textura JPEG 768x768 nítida embebida)
+const skipParachutes = process.argv.includes('--skip-parachutes');
 const chuteDir = path.join(OUT_ROOT, 'parachutes');
-await fs.mkdir(chuteDir, { recursive: true });
+if (!skipParachutes) await fs.mkdir(chuteDir, { recursive: true });
 
-for (const entry of PARACHUTES_CATALOG) {
+for (const entry of skipParachutes ? [] : PARACHUTES_CATALOG) {
   const srcPath = await findMatchingGlb('Paracaidas', entry.match);
   const outPath = path.join(chuteDir, `${entry.id}.glb`);
   const beforeBytes = (await fs.stat(srcPath)).size;
   const doc = await io.read(srcPath);
   const tris0 = countTris(doc);
-  const imgBytes = extractFirstImageBytes(doc);
+  const imgBytes = entry.bake ? await fs.readFile(path.join(BAKE_DIR, `${entry.id}.png`)) : extractBaseColorImageBytes(doc);
 
   for (const mat of doc.getRoot().listMaterials()) {
     mat.setMetallicRoughnessTexture(null);
@@ -526,11 +670,11 @@ for (const entry of PARACHUTES_CATALOG) {
     mat.setDoubleSided(true);
   }
 
-  await simplifyDocument(doc, entry.tris);
+  await simplifyDocument(doc, entry.tris, true);
   const dims = normalizeGeometryMode(doc, 'parachute', entry.span);
 
-  // Dejar solo una textura baseColor comprimida 512x512 JPEG
-  const compressed = imgBytes ? resizeSingleTextureJpeg(imgBytes, 512) : null;
+  // Dejar una textura baseColor nítida 768x768 JPEG embebida
+  const compressed = imgBytes ? resizeSingleTextureJpeg(imgBytes, 768) : null;
   for (const tex of doc.getRoot().listTextures()) tex.dispose();
   if (compressed) {
     const tex = doc.createTexture(entry.id).setImage(new Uint8Array(compressed)).setMimeType('image/jpeg');
@@ -544,7 +688,7 @@ for (const entry of PARACHUTES_CATALOG) {
     normals({ overwrite: true }),
     weld(),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
-    prune()
+    prune({ keepAttributes: true })
   );
 
   await io.write(outPath, doc);

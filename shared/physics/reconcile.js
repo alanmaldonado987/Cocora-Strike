@@ -15,12 +15,12 @@ import { stepPlayer } from './playerController.js';
 
 /** Estado interno de la simulación que no viaja en el snapshot y debe arrastrarse entre pasos. */
 export const PREDICTION_CARRY_FIELDS = Object.freeze([
-  'isVaulting', 'coyoteTimer', 'jumpBufferTimer', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld',
+  'isVaulting', 'coyoteTimer', 'jumpBufferTimer', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld',
   'slideTimer', 'slideCooldownTimer', 'slideSpeed', 'slideDirX', 'slideDirZ',
   'vaultTimer', 'vaultDuration', 'vaultStartX', 'vaultStartY', 'vaultStartZ', 'vaultEndX', 'vaultEndY',
   'vaultEndZ', 'vaultApexY', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',
   'currentGroundClearance', 'prevParachuteHeld', 'parachuteToggleCooldown', 'deployTimer',
-  'isProne', 'proneLockTimer', 'prevProneHeld'
+  'isProne', 'proneLockTimer'
 ]);
 
 /**
@@ -60,6 +60,8 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.walkPhase = snap.animWalk ?? fallback.walkPhase;
   probe.isSliding = Boolean(snap.isSliding);
   probe.isCrouching = Boolean(snap.isCrouching);
+  // La plancha viaja en moveMode ('dive'); cuerpo a tierra se deduce más abajo
+  probe.isDiving = probe.moveMode === MOVE_MODE.DIVE;
   probe.isSwimming = Boolean(snap.isSwimming);
   probe.isHealing = Boolean(snap.isHealing);
   probe.equipped = snap.equipped || fallback.equipped;
@@ -81,6 +83,7 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.prevJumpHeld = Boolean(probe.prevJumpHeld);
   probe.prevCrouchHeld = Boolean(probe.prevCrouchHeld);
   probe.prevSlideHeld = Boolean(probe.prevSlideHeld);
+  probe.prevProneHeld = Boolean(probe.prevProneHeld);
   probe.prevParachuteHeld = Boolean(probe.prevParachuteHeld);
   probe.parachuteToggleCooldown ||= 0;
   // Cuerpo a tierra: el snapshot no trae el flag, pero el modo de movimiento del servidor lo delata
@@ -90,7 +93,6 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
     probe.isProne = Boolean(probe.isProne);
   }
   probe.proneLockTimer ||= 0;
-  probe.prevProneHeld = Boolean(probe.prevProneHeld);
 
   for (let i = 0; i < unackedSteps.length; i++) {
     stepPlayer(probe, unackedSteps[i], SIM_DT, map, options);

@@ -54,7 +54,10 @@ export const lightMethods = {
 
   /** Resolución del mapa de sombras solar según el preset de calidad (core/quality.js). */
   applyShadowQuality(mapSize) {
-    if (!this.sunLight || this.sunLight.shadow.mapSize.x === mapSize) return;
+    if (!this.sunLight) return;
+    // 0 = sin sombras (preset mínima o degradado en partida por FPS bajos)
+    this.sunLight.castShadow = mapSize > 0;
+    if (mapSize <= 0 || this.sunLight.shadow.mapSize.x === mapSize) return;
     this.sunLight.shadow.mapSize.set(mapSize, mapSize);
     if (this.sunLight.shadow.map) {
       this.sunLight.shadow.map.dispose();
@@ -68,13 +71,16 @@ export const lightMethods = {
     if (!preset) return;
     this.qualityPreset = preset;
     this.applyShadowQuality(preset.shadowMapSize);
-    const isLow = preset.id === 'baja';
+    const isLow = Boolean(preset.lowDetail);
     if (this.groundCover?.group) {
       this.groundCover.group.visible = !isLow;
     }
     if (this.structuresGroup) {
       this.structuresGroup.traverse((o) => {
-        if (o.isMesh && o.userData.keepSeparate) o.castShadow = !isLow && o.castShadow;
+        if (!o.isMesh || !o.userData.keepSeparate) return;
+        // Se recuerda el valor original para poder volver a subir la calidad en vivo
+        if (o.userData.baseCastShadow === undefined) o.userData.baseCastShadow = o.castShadow;
+        o.castShadow = !isLow && o.userData.baseCastShadow;
       });
     }
     this.foliageStreamTimer = 0;
@@ -118,7 +124,7 @@ export const lightMethods = {
     }
 
     // Pasto y flores: generar/mostrar los bloques cercanos al jugador (desactivado en calidad baja para ahorrar draw calls)
-    if (viewerPos && this.groundCover && this.qualityPreset?.id !== 'baja') this.groundCover.update(viewerPos);
+    if (viewerPos && this.groundCover && !this.qualityPreset?.lowDetail) this.groundCover.update(viewerPos);
     // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
     // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja

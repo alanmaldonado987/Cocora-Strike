@@ -16,6 +16,7 @@ import {
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { takeFromCrate } from '../../shared/crate.js';
+import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType } from '../../shared/sights.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
 const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, mortar_60mm: 3, tatuco: 3, throwable: 3 };
@@ -35,6 +36,25 @@ export function catalogLootEntries() {
   return out;
 }
 
+/** Miras garantizadas en el mapa (copias según su rareza) y tabla de aparición al azar (pesos). */
+export function sightCatalogEntries() {
+  const out = [];
+  for (const id of ATTACHABLE_SIGHT_IDS) for (let c = 0; c < SIGHTS[id].lootCopies; c++) out.push({ type: sightLootType(id), variant: null });
+  return out;
+}
+const SIGHT_WEIGHT_TOTAL = ATTACHABLE_SIGHT_IDS.reduce((sum, id) => sum + SIGHTS[id].lootWeight, 0);
+/** Elige una mira al azar según su rareza (punto rojo común ... visión nocturna rara). @param {number} r 0..1 */
+export function pickSightLootType(r) {
+  let acc = r * SIGHT_WEIGHT_TOTAL;
+  for (const id of ATTACHABLE_SIGHT_IDS) {
+    acc -= SIGHTS[id].lootWeight;
+    if (acc <= 0) return sightLootType(id);
+  }
+  return sightLootType(ATTACHABLE_SIGHT_IDS[ATTACHABLE_SIGHT_IDS.length - 1]);
+}
+/** Parte del botín al azar que son miras. */
+const SIGHT_LOOT_SHARE = 0.11;
+
 /** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
 const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
 
@@ -45,7 +65,9 @@ export const lootMethods = {
 
     const pick = (list) => list[Math.floor(rng() * list.length)];
     const randomLootType = () => {
-      const r = rng();
+      let r = rng();
+      if (r < SIGHT_LOOT_SHARE) return pickSightLootType(r / SIGHT_LOOT_SHARE);
+      r = (r - SIGHT_LOOT_SHARE) / (1 - SIGHT_LOOT_SHARE);
       if (r < 0.1) return 'pistol';
       if (r < 0.18) return 'revolver';
       if (r < 0.27) return 'shotgun';
@@ -67,21 +89,40 @@ export const lootMethods = {
     };
 
     // 1) El catálogo completo primero, repartido al azar entre los puntos de botín del mapa
-    const required = catalogLootEntries();
+    const required = [...catalogLootEntries(), ...sightCatalogEntries()];
     const spawns = [...this.map.lootSpawns];
     for (let i = spawns.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [spawns[i], spawns[j]] = [spawns[j], spawns[i]];
     }
-    spawns.forEach((sp, idx) => {
-      const forced = required[idx];
-      const type = forced ? forced.type : sp.preferredType || randomLootType();
+    // Un punto con tipo preferido (p. ej. el francotirador del mirador) lo conserva: si el catálogo trae una variante de
+    // ese tipo se la lleva, y si no, usa el tipo preferido con una variante al azar. Antes el catálogo, al repartirse
+    // por orden, pisaba el tipo preferido de los primeros puntos.
+    const pendingCatalog = required.slice();
+    const takeCatalog = (type) => {
+      const i = pendingCatalog.findIndex((e) => e.type === type);
+      return i >= 0 ? pendingCatalog.splice(i, 1)[0] : null;
+    };
+    const plain = [];
+    for (const sp of spawns) {
+      if (!sp.preferredType) {
+        plain.push(sp);
+        continue;
+      }
+      const forced = takeCatalog(sp.preferredType);
+      this.createLootItem(sp.preferredType, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), forced ? forced.variant : randomVariant(sp.preferredType));
+    }
+    // Los demás puntos reparten el resto del catálogo y, agotado, botín al azar
+    plain.forEach((sp) => {
+      const forced = pendingCatalog.shift();
+      const type = forced ? forced.type : randomLootType();
       const variant = forced ? forced.variant : randomVariant(type);
       this.createLootItem(type, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), variant);
     });
-    const pending = required.slice(spawns.length);
+    const pending = pendingCatalog;
 
-    for (let i = 0; i < 65; i++) {
+    // Puntos sueltos por el valle; si aún queda catálogo (armas o miras) se siguen buscando sitios hasta colocarlo todo
+    for (let i = 0; i < 65 || (pending.length > 0 && i < 600); i++) {
       const wx = (rng() - 0.5) * 520;
       const wz = (rng() - 0.5) * 520;
       if (Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;
@@ -190,10 +231,14 @@ export const lootMethods = {
     const effH = this.getParticipantHeight(p);
     if (item.y < p.y - 0.85 || item.y > p.y + effH + 0.55) return false;
 
-    if (manual) return true;
-    const chest = { x: p.x, y: p.y + 0.95, z: p.z };
+    // Línea de visión contra el mapa también al recoger a mano: no se puede agarrar botín a través de paredes o pisos.
+    // Se prueba desde el pecho y desde la cabeza (el botín sobre una mesa o repisa se ve desde arriba).
     const lootPt = { x: item.x, y: item.y + 0.16, z: item.z };
-    return hasLineOfSight(this.map, chest, lootPt, 0.22);
+    const tol = manual ? 0.3 : 0.22;
+    const chest = { x: p.x, y: p.y + 0.95, z: p.z };
+    if (hasLineOfSight(this.map, chest, lootPt, tol)) return true;
+    if (!manual) return false;
+    return hasLineOfSight(this.map, { x: p.x, y: p.y + Math.max(1.2, effH - 0.15), z: p.z }, lootPt, tol);
   },
 
   handlePickup(socketId, lootId) {
@@ -245,6 +290,12 @@ export const lootMethods = {
       if (p.equipped === 'fists' || (p.isBot && wSpec.slot > (WEAPONS[p.equipped]?.slot || 0))) {
         p.equipped = item.type;
       }
+    } else if (sightIdFromLootType(item.type)) {
+      // Mira: va al inventario de accesorios de quien la recoge (el cliente la monta sola en el arma compatible)
+      const sightId = sightIdFromLootType(item.type);
+      p.attachments ??= {};
+      if (p.attachments[sightId]) return false;
+      p.attachments[sightId] = true;
     } else if (item.type === 'ammo') {
       p.reserveAmmo += LOOT_TYPES.ammo.amount;
     } else if (item.type === 'medkit') {
@@ -262,11 +313,13 @@ export const lootMethods = {
     }
 
     this.loot.delete(item.id);
-    this.io.emit(S2C.LOOT_PICKED, {
-      lootId: item.id,
-      type: item.type,
-      variant: item.variant,
-      playerId: p.id,
+    // Evento público (todos quitan el objeto del mapa) sin el inventario de quien lo recogió...
+    const publicEvent = { lootId: item.id, type: item.type, variant: item.variant, playerId: p.id };
+    // ...y el inventario completo (incluida la mira recogida y sus accesorios) solo para el dueño
+    const privateEvent = {
+      ...publicEvent,
+      sight: sightIdFromLootType(item.type) || undefined,
+      attachments: p.attachments,
       hp: p.hp,
       medkits: p.medkits,
       bandages: p.bandages,
@@ -275,7 +328,11 @@ export const lootMethods = {
       reserveAmmo: p.reserveAmmo,
       throwables: p.throwables,
       weaponSkins: p.weaponSkins
-    });
+    };
+    for (const other of this.players.values()) {
+      if (other.isBot) continue;
+      this.io.to(other.id).emit(S2C.LOOT_PICKED, other === p ? privateEvent : publicEvent);
+    }
     return true;
   }
 };

@@ -25,10 +25,12 @@ export function createJavelinLock() {
  * @param {{x,y,z}} eye ojos
  * @param {{x,y,z}} dir dirección de la cámara (unitaria)
  * @param {Array<{id,x,y,z}>} candidates jugadores (posición de los pies)
- * @returns {{x,y,z,lockId:string|null}|null}
+ * @returns {{x: number, y: number, z: number, lockId: string | null, dist?: number} | null}
  */
 export function findLockCandidate(map, eye, dir, candidates, range, minRange) {
+  /** @type {{ x: number, y: number, z: number, lockId: string | null, dist?: number } | null} */
   let best = null;
+  /** @type {number} */
   let bestAng = JAVELIN_LOCK.playerTol;
   for (const c of candidates || []) {
     const tx = c.x;

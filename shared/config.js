@@ -1,6 +1,7 @@
 // shared/config.js
 // Constantes del juego: mundo, jugador, armas, botín, bots, tormenta, caída y paracaídas.
 // @ts-check
+import { sightLootTypes } from './sights.js';
 
 // ==================== ESTADOS (constantes congeladas) ====================
 // Valores en cable idénticos a los strings históricos: cliente, servidor y snapshots siguen siendo compatibles.
@@ -39,7 +40,8 @@ export const MOVE_MODE = Object.freeze({
   RAMP_JUMP: 'ramp_jump',
   DEPLOYED: 'deployed', // arrodillado junto a un arma emplazada en el suelo (mortero, tatuco)
   PRONE_IDLE: 'prone_idle', // cuerpo a tierra, quieto
-  PRONE_CRAWL: 'prone_crawl' // cuerpo a tierra, arrastrándose
+  PRONE_CRAWL: 'prone_crawl', // cuerpo a tierra, arrastrándose
+  DIVE: 'dive' // plancha hacia delante desde la carrera (cae cuerpo a tierra)
 });
 
 /** ¿Cuerpo a tierra (quieto o arrastrándose)? */
@@ -181,7 +183,7 @@ export const WEAPONS = {
     magSize: 15,
     startAmmo: 30,
     fireRateMs: 210,
-    damage: 24,
+    damage: 28,
     headshotMult: 1.6,
     reloadMs: 1050,
     range: 115,
@@ -199,7 +201,7 @@ export const WEAPONS = {
     magSize: 6,
     startAmmo: 18,
     fireRateMs: 430,
-    damage: 44,
+    damage: 36,
     headshotMult: 1.85,
     reloadMs: 1680,
     range: 145,
@@ -235,7 +237,7 @@ export const WEAPONS = {
     magSize: 32,
     startAmmo: 64,
     fireRateMs: 75,
-    damage: 13,
+    damage: 15,
     headshotMult: 1.45,
     reloadMs: 1320,
     range: 95,
@@ -252,8 +254,8 @@ export const WEAPONS = {
     name: 'Rifle de Asalto M4-T',
     magSize: 30,
     startAmmo: 60,
-    fireRateMs: 96,
-    damage: 19,
+    fireRateMs: 100,
+    damage: 17,
     headshotMult: 1.6,
     reloadMs: 1560,
     range: 265,
@@ -270,8 +272,8 @@ export const WEAPONS = {
     name: 'Fusil Clásico AK-M',
     magSize: 30,
     startAmmo: 60,
-    fireRateMs: 112,
-    damage: 21,
+    fireRateMs: 135,
+    damage: 22,
     headshotMult: 1.55,
     reloadMs: 1720,
     range: 250,
@@ -310,7 +312,7 @@ export const WEAPONS = {
     magSize: 100,
     startAmmo: 100,
     fireRateMs: 92,
-    damage: 20,
+    damage: 15,
     headshotMult: 1.5,
     reloadMs: 4200,
     range: 260,
@@ -329,7 +331,7 @@ export const WEAPONS = {
     magSize: 50,
     startAmmo: 50,
     fireRateMs: 150,
-    damage: 42,
+    damage: 25,
     headshotMult: 1.5,
     reloadMs: 5200,
     range: 340,
@@ -451,6 +453,64 @@ export const WEAPONS = {
   }
 };
 
+// ==================== BALANCE POR CLASE: DAÑO, BALÍSTICA, CAÍDA DE DAÑO Y RETROCESO ====================
+// TTK en el cuerpo a corta distancia (100 PV, sin casco): (balas necesarias - 1) x cadencia.
+//
+//   arma             daño  cadencia  balas  TTK cuerpo   cabeza (balas)
+//   pistola 9mm       28    210 ms     4     630 ms      1.6x = 44  (3)
+//   revólver .357     36    430 ms     3     860 ms      1.85x = 66 (2)
+//   subfusil MP-9     15     75 ms     7     450 ms      1.45x = 21 (5)
+//   M4-T (asalto)     17    100 ms     6     500 ms      1.6x = 27  (4)
+//   AK-M (fusil)      22    135 ms     5     540 ms      1.55x = 34 (3)  pega más fuerte y es más lento
+//   M60 (LMG)         15     92 ms     7     552 ms      1.5x = 22  (5)
+//   M2 .50 (HMG)      25    150 ms     4     450 ms      1.5x = 37  (3)  solo emplazada
+//   francotirador     76   1150 ms     2    1150 ms      2.0x = 152 (1)  cabeza = baja de un tiro
+//   escopeta 12G   8 x 13    780 ms   1-2    0-780 ms     (104 a quemarropa; cae muy rápido con la distancia)
+//
+// muzzleVelocity (m/s) y bulletGravity (m/s²): la bala sigue una parábola (shared/ballistics.js). zeroRange es la
+// distancia a la que la mira "cruza" la trayectoria: más cerca la bala va casi recta, más lejos cae.
+// falloffStart/falloffEnd/minDamageMult: el daño baja linealmente de 1x a minDamageMult entre ambas distancias.
+export const BALLISTICS_CONFIG = {
+  gravityScale: 2.0, // la gravedad real (9.81) se duplica para que la caída se note a las distancias de este mapa
+  minSegments: 3,
+  maxSegments: 12,
+  segmentLengthM: 40 // un tramo del rayo cada ~40 m de alcance
+};
+
+// Retroceso por arma. Ángulos en radianes por disparo (la cámara sube `vertical`):
+//   vertical        patada vertical de cada bala
+//   horizontalBias  deriva lateral media (+ derecha, - izquierda) como fracción de `vertical`
+//   horizontalRandom  dispersión lateral aleatoria (fracción de `vertical`)
+//   firstShotMult   multiplicador del primer disparo de una ráfaga
+//   climb           ganancia por bala consecutiva (la ráfaga "trepa"); tope en climbCap balas
+//   recovery        multiplicador de la velocidad de retorno al centro (1 = WEAPON_FEEL_CONFIG.recoilReturnOmega)
+//   maxPitch        tope acumulado de la patada vertical
+//   adsMult / crouchMult  reducción al apuntar / agachado
+export const RECOIL_PATTERNS = {
+  pistol: { vertical: 0.0205, horizontalBias: 0.05, horizontalRandom: 0.3, firstShotMult: 1.0, climb: 0.02, climbCap: 5, recovery: 1.35, maxPitch: 0.14, adsMult: 0.7, crouchMult: 0.82 },
+  revolver: { vertical: 0.046, horizontalBias: 0.12, horizontalRandom: 0.25, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.95, maxPitch: 0.16, adsMult: 0.72, crouchMult: 0.85 },
+  shotgun: { vertical: 0.052, horizontalBias: 0, horizontalRandom: 0.2, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.85, maxPitch: 0.16, adsMult: 0.75, crouchMult: 0.85 },
+  smg: { vertical: 0.0074, horizontalBias: 0, horizontalRandom: 1.1, firstShotMult: 1.0, climb: 0.025, climbCap: 10, recovery: 1.2, maxPitch: 0.1, adsMult: 0.62, crouchMult: 0.78 },
+  assault_rifle: { vertical: 0.0112, horizontalBias: 0.12, horizontalRandom: 0.4, firstShotMult: 1.2, climb: 0.05, climbCap: 10, recovery: 1.0, maxPitch: 0.16, adsMult: 0.6, crouchMult: 0.8 },
+  rifle: { vertical: 0.0175, horizontalBias: 0.5, horizontalRandom: 0.35, firstShotMult: 1.3, climb: 0.07, climbCap: 10, recovery: 0.9, maxPitch: 0.2, adsMult: 0.65, crouchMult: 0.82 },
+  sniper: { vertical: 0.075, horizontalBias: 0.05, horizontalRandom: 0.1, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.7, maxPitch: 0.2, adsMult: 0.55, crouchMult: 0.8 },
+  lmg_m60: { vertical: 0.0135, horizontalBias: 0.25, horizontalRandom: 0.5, firstShotMult: 1.1, climb: 0.1, climbCap: 14, recovery: 0.6, maxPitch: 0.24, adsMult: 0.7, crouchMult: 0.85 },
+  hmg_m2: { vertical: 0.024, horizontalBias: 0.15, horizontalRandom: 0.4, firstShotMult: 1.0, climb: 0.12, climbCap: 12, recovery: 0.55, maxPitch: 0.26, adsMult: 0.8, crouchMult: 1.0 }
+};
+
+const WEAPON_BALLISTICS = {
+  pistol: { muzzleVelocity: 360, bulletGravity: 9.81, zeroRange: 25, falloffStart: 25, falloffEnd: 70, minDamageMult: 0.65 },
+  revolver: { muzzleVelocity: 430, bulletGravity: 9.81, zeroRange: 35, falloffStart: 30, falloffEnd: 90, minDamageMult: 0.7 },
+  shotgun: { muzzleVelocity: 400, bulletGravity: 9.81, zeroRange: 20, falloffStart: 8, falloffEnd: 30, minDamageMult: 0.25 },
+  smg: { muzzleVelocity: 400, bulletGravity: 9.81, zeroRange: 30, falloffStart: 20, falloffEnd: 60, minDamageMult: 0.6 },
+  assault_rifle: { muzzleVelocity: 880, bulletGravity: 9.81, zeroRange: 100, falloffStart: 60, falloffEnd: 200, minDamageMult: 0.78 },
+  rifle: { muzzleVelocity: 715, bulletGravity: 9.81, zeroRange: 100, falloffStart: 55, falloffEnd: 190, minDamageMult: 0.75 },
+  sniper: { muzzleVelocity: 900, bulletGravity: 9.81, zeroRange: 200, falloffStart: 0, falloffEnd: 540, minDamageMult: 1 },
+  lmg_m60: { muzzleVelocity: 850, bulletGravity: 9.81, zeroRange: 120, falloffStart: 50, falloffEnd: 180, minDamageMult: 0.7 },
+  hmg_m2: { muzzleVelocity: 890, bulletGravity: 9.81, zeroRange: 150, falloffStart: 80, falloffEnd: 280, minDamageMult: 0.8 }
+};
+for (const [id, extra] of Object.entries(WEAPON_BALLISTICS)) Object.assign(WEAPONS[id], extra, { recoilPattern: RECOIL_PATTERNS[id] });
+
 // Comportamiento de cada explosivo. Las claves de los lanzables son los ids de variante de la ranura `throwable`
 // (shared/weaponVariants.js); `rocket`, `mortar` y `tatuco` son los proyectiles de las armas pesadas.
 // kind: frag (explota y daña), stun (aturde), smoke (nube que tapa la visión), fire (fuego en el suelo),
@@ -509,7 +569,9 @@ export const LOOT_TYPES = {
   medkit: { id: 'medkit', label: 'Botiquín (+50 HP)', color: '#f43f5e', heal: 50, pickupRadius: 1.75, autoPickup: true },
   bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
   // Caja militar con inventario (shared/crate.js): se abre con E y se saquea desde un panel
-  crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false }
+  crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false },
+  // Miras (accesorios): sight_red_dot, sight_holo, sight_x2_5, sight_x3, sight_x4, sight_night (ver shared/sights.js)
+  ...sightLootTypes()
 };
 
 export const BOT_DIFFICULTIES = {
@@ -631,6 +693,17 @@ export const MOVEMENT_CONFIG = {
   // Asistencias de salto deterministas
   coyoteTimeSec: 0.10,        // 100 ms de margen para saltar tras abandonar un borde
   jumpBufferTimeSec: 0.12,    // 120 ms de memoria de salto si se pulsa antes de aterrizar
+
+  // Bunny hop: volver a saltar justo al aterrizar (jump buffer) conserva la velocidad sin fricción de suelo y
+  // suma un pequeño impulso; el strafe aéreo (estilo Quake) también acelera. Ambos con tope.
+  bhopPerfectBoost: 1.045,    // x velocidad horizontal por salto encadenado perfecto
+  bhopMinSpeed: 4.5,          // m/s mínimos para que el salto encadenado dé impulso
+  bhopMaxSpeed: 10.6,         // m/s tope de velocidad ganada saltando/strafeando (esprint = 8.2)
+
+  // Plancha (dive): corriendo + cuerpo a tierra = lanzarse de frente y caer tumbado (estilo Warzone)
+  diveMinSpeed: 6.0,          // m/s de carrera mínimos para lanzarse
+  diveForwardSpeed: 9.4,      // m/s horizontales al despegar
+  diveUpVelocity: 3.4,        // m/s verticales (salto bajo y largo)
 
   // Escalones y adhesión a pendientes / escaleras
   maxStepHeight: 0.45,        // m: altura máxima de escalón que se sube automáticamente

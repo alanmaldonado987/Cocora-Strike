@@ -371,7 +371,7 @@ export const foliageMethods = {
       rows.forEach((zList, rowIdx) => {
         for (const zOff of zList) {
           allLogs.push({
-            x: lp.x - sinR * zOff,
+            x: lp.x + sinR * zOff,
             y: lp.y + rowIdx * 0.48,
             z: lp.z + cosR * zOff,
             scale: 1.08,
@@ -416,7 +416,7 @@ export const foliageMethods = {
     addBatch(map.props.riverFoam, P.riverFoam, this.foamInstancedMat, false, false, 0.0, 'ground');
 
     // Obstáculos tácticos y cercas con postes de piedra (en calidad baja proyectan sombra solo árboles/estructuras grandes)
-    const propShadows = this.qualityPreset?.id !== 'baja';
+    const propShadows = !this.qualityPreset?.lowDetail;
     addBatch(map.props.stoneWalls, this.prototypes.stoneWalls, this.sharedInstancedMat, propShadows, true);
     addBatch(allCoffeeSacks, this.prototypes.coffeeSacks, this.sharedInstancedMat, propShadows, true);
     addBatch(map.props.barrels, this.prototypes.barrels, this.sharedInstancedMat, propShadows, true);

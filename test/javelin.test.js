@@ -25,7 +25,15 @@ function room() {
       const y = r.map.getFloorBelowY(x, 400, z);
       const y2 = r.map.getFloorBelowY(x, 400, z + 60);
       if (r.map.isInWater(x, y + 0.5, z)) continue;
-      if (hasLineOfSight(r.map, { x, y: y + 1.6, z }, { x, y: y2 + 1.2, z: z + 60 }, 0.05)) spot = { x, z, y, y2 };
+      // Línea de visión y también el arco del misil despejado (sin palmas ni árboles en medio)
+      const apex = { x, y: Math.max(y, y2) + 36, z: z + 21 };
+      if (
+        hasLineOfSight(r.map, { x, y: y + 1.6, z }, { x, y: y2 + 1.2, z: z + 60 }, 0.05) &&
+        hasLineOfSight(r.map, { x, y: y + 1.6, z }, apex, 0.05) &&
+        hasLineOfSight(r.map, apex, { x, y: y2 + 1.2, z: z + 60 }, 0.05)
+      ) {
+        spot = { x, z, y, y2 };
+      }
     }
   }
   assert.ok(spot, 'hay un claro para probar');

@@ -392,7 +392,7 @@ export const skyMethods = {
 
     this.scene.fog.color.copy(this.clearFogColor).lerp(this.crashFogColor, cf * 0.78).lerp(this.stormFogColor, sf);
     this.scene.fog.density = 0.00155 + cf * 0.0068 + sf * sf * 0.025;
-    this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.65).lerp(this.stormSkyColor, sf);
+    this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.78).lerp(this.stormSkyColor, sf);
 
     if (this.hemiLight && this.sunLight) {
       this.hemiLight.color.copy(this.baseHemiSky).lerp(this.crashHemiSky, cf * 0.85);

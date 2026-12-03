@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { generateCocoraMap } from '../shared/mapData.js';
-import { NATURE_TRUNKS, natureTrunk, modelToWorldXZ, fallenLogBoxes, FALLEN_LOG } from '../shared/map/natureColliders.js';
+import { NATURE_TRUNKS, natureTrunk, modelToWorldXZ, fallenLogBox, FALLEN_LOG } from '../shared/map/natureColliders.js';
+import { addOrientedBox } from '../shared/map/orientedBox.js';
 
 test('vegetación: el punto del modelo gira y escala igual que la instancia que dibuja el cliente', () => {
   for (const rotY of [0, 0.7, 2.1, 4.4]) {
@@ -35,15 +36,27 @@ test('vegetación: cada árbol, palma, guadua y plátano del mapa tiene su tronc
 });
 
 test('vegetación: el tronco caído se cubre con cajas que siguen su eje, sin paredes anchas a los lados', () => {
-  const boxes = fallenLogBoxes(0, 0, 1, 0);
-  assert.equal(boxes.length, FALLEN_LOG.segments);
-  // Puntos del eje dentro de alguna caja
-  for (let k = 0; k <= 10; k++) {
-    const t = k / 10;
-    const x = FALLEN_LOG.ax + (FALLEN_LOG.bx - FALLEN_LOG.ax) * t;
-    const z = FALLEN_LOG.az + (FALLEN_LOG.bz - FALLEN_LOG.az) * t;
-    assert.ok(boxes.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ), `t=${t}`);
+  for (const rotY of [0, Math.PI / 2, 0.08]) {
+    const boxes = [];
+    const fake = { addBox: (minX, maxX, minY, maxY, minZ, maxZ) => boxes.push({ minX, maxX, minZ, maxZ }) };
+    const lb = fallenLogBox(0, 0, 1, rotY);
+    addOrientedBox(fake, lb.cx, lb.cz, lb.halfLong, lb.halfWide, lb.yaw, 0, lb.top, true, 'fallen_log');
+    assert.ok(boxes.length >= 1);
+    // Puntos del eje del tronco (girados como la instancia) dentro de alguna caja
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const p = modelToWorldXZ(
+        FALLEN_LOG.ax + (FALLEN_LOG.bx - FALLEN_LOG.ax) * t,
+        FALLEN_LOG.az + (FALLEN_LOG.bz - FALLEN_LOG.az) * t,
+        0, 0, 1, rotY
+      );
+      assert.ok(boxes.some((b) => p.x >= b.minX - 1e-6 && p.x <= b.maxX + 1e-6 && p.z >= b.minZ - 1e-6 && p.z <= b.maxZ + 1e-6), `rotY ${rotY} t=${t}`);
+    }
+    // Menos área que la caja anterior, con el ancho de todo el modelo (1.9 × 0.6 de semiejes)
+    const area = boxes.reduce((a, b) => a + (b.maxX - b.minX) * (b.maxZ - b.minZ), 0);
+    const old = [];
+    addOrientedBox({ addBox: (minX, maxX, minY, maxY, minZ, maxZ) => old.push((maxX - minX) * (maxZ - minZ)) }, 0, 0, 1.9, 0.6, rotY, 0, 1, true, 'x');
+    const oldArea = old.reduce((a, b) => a + b, 0);
+    assert.ok(area < oldArea * 0.85, `área ${area.toFixed(2)} frente a ${oldArea.toFixed(2)}`);
   }
-  // Cada caja es mucho más angosta que la caja única de antes (1.2 m de ancho en todo el largo)
-  for (const b of boxes) assert.ok(b.maxZ - b.minZ < 1.0, `ancho ${(b.maxZ - b.minZ).toFixed(2)}`);
 });

@@ -14,7 +14,9 @@ import {
   getRiverCenterWorldX,
   smoothstep
 } from '../math.js';
+import { addOrientedBox } from './orientedBox.js';
 import { placeEraStructures } from './eraStructures.js';
+import { placeDestructibleHouses } from './destructibleHouses.js';
 import {
   pickBuildingWindowStyles,
   pickBuildingDoorStyles,
@@ -145,19 +147,29 @@ export function* buildStructuresSteps(ctx) {
       colliders.addCylinder(bx, bz, 1.2, floorY - 1.0, floorY + 11.5, 'cave_back');
     }
 
-    // Bóveda superior de roca sobre la cueva (minY = floorY + 4.1m para nunca empujar al jugador al techo)
-    const vaultR = Math.max(halfW, halfL) * 0.88;
+    // Bóveda superior de roca sobre la cueva (minY = floorY + 4.1m para nunca empujar al jugador al techo).
+    // Mismo rectángulo orientado que el bloque visual (ancho + 3.4, largo + 2.4, desplazado -0.3 en z local): se
+    // descompone en celdas de ~2.4 m rotadas con el yaw, cada una cubierta por su AABB (antes era un cuadrado fijo sin yaw).
     const roofTopY = floorY + 12.2;
-    colliders.addBox(
-      cd.cx - vaultR,
-      cd.cx + vaultR,
-      floorY + clearanceH,
-      roofTopY,
-      cd.cz - vaultR,
-      cd.cz + vaultR,
-      true,
-      'cave_roof'
-    );
+    {
+      const roofW = cd.width + 3.4;
+      const roofL = cd.length + 2.4;
+      const nx = Math.max(1, Math.ceil(roofW / 2.4));
+      const nz = Math.max(1, Math.ceil(roofL / 2.4));
+      const cw = roofW / nx;
+      const cl = roofL / nz;
+      const ext = 0.5 * (cw * Math.abs(cosY) + cl * Math.abs(sinY));
+      const extZ = 0.5 * (cw * Math.abs(sinY) + cl * Math.abs(cosY));
+      for (let iz = 0; iz < nz; iz++) {
+        const lz = -0.3 - roofL * 0.5 + (iz + 0.5) * cl;
+        for (let ix = 0; ix < nx; ix++) {
+          const lx = -roofW * 0.5 + (ix + 0.5) * cw;
+          const rx = cd.cx + sinY * lz + cosY * lx;
+          const rz = cd.cz + cosY * lz - sinY * lx;
+          colliders.addBox(rx - ext, rx + ext, floorY + clearanceH, roofTopY, rz - extZ, rz + extZ, true, 'cave_roof');
+        }
+      }
+    }
 
     // Loot de alto nivel dentro de la cueva
     addLootSpawn(cd.cx - sinY * 3.2, floorY + 0.04, cd.cz - cosY * 3.2, cd.loot[0], true);
@@ -211,19 +223,42 @@ export function* buildStructuresSteps(ctx) {
       rightGround
     });
 
-    // Colisionadores alineados con el Puente de Piedra reparado: tablero, 8 tramos suaves de rampa, pretiles completos y pilares inferiores
+    // Colisionadores alineados con el Puente de Piedra reparado: tablero, rampas finas, pretiles que siguen el modelo y pilares
     colliders.addBox(cx - spanFlatHalf, cx + spanFlatHalf, deckY - 0.36, deckY, bz - widthHalf, bz + widthHalf, true, 'bridge');
-    for (let s = 0; s < 8; s++) {
-      const t0 = s / 8;
-      const t1 = (s + 1) / 8;
-      const lyTop = leftGround + (deckY - leftGround) * t1;
-      const ryTop = rightGround + (deckY - rightGround) * t1;
+    // Rampas: la altura exacta la da evaluateBridgeHeight (pendiente continua, sin escalones). Las losas finas solo
+    // aportan la etiqueta de material (pasos de madera) y su cara superior queda SIEMPRE por debajo de la rampa
+    // (cota del borde bajo de cada tramo), de modo que nunca crean un peldaño ni frenan al jugador.
+    const rampSlats = 12;
+    const rampY = (ground, t) => ground + (deckY - ground) * t;
+    for (let s = 0; s < rampSlats; s++) {
+      const t0 = s / rampSlats;
+      const t1 = (s + 1) / rampSlats;
+      const lyTop = rampY(leftGround, t0);
+      const ryTop = rampY(rightGround, t0);
       colliders.addBox(cx - totalHalf + rampLen * t0, cx - totalHalf + rampLen * t1, lyTop - 0.45, lyTop, bz - widthHalf, bz + widthHalf, true, 'bridge_ramp');
       colliders.addBox(cx + totalHalf - rampLen * t1, cx + totalHalf - rampLen * t0, ryTop - 0.45, ryTop, bz - widthHalf, bz + widthHalf, true, 'bridge_ramp');
     }
-    // Pretiles laterales de piedra sobre el tramo central y las rampas
-    colliders.addBox(cx - totalHalf + 0.6, cx + totalHalf - 0.6, Math.min(leftGround, rightGround) - 0.2, deckY + 1.02, bz - widthHalf - 0.24, bz - widthHalf + 0.14, false, 'railing');
-    colliders.addBox(cx - totalHalf + 0.6, cx + totalHalf - 0.6, Math.min(leftGround, rightGround) - 0.2, deckY + 1.02, bz + widthHalf - 0.14, bz + widthHalf + 0.24, false, 'railing');
+    // Pretiles de piedra: misma posición y grosor que el modelo (0.30 m a widthHalf - 0.16) y solo tan altos como la
+    // parte visible sobre el tablero / la rampa (antes bajaban macizos hasta el lecho y eran muros invisibles).
+    const railInner = widthHalf - 0.31;
+    const railOuter = widthHalf - 0.01;
+    const railSlices = 6;
+    for (const side of [-1, 1]) {
+      const zA = side < 0 ? bz - railOuter : bz + railInner;
+      const zB = side < 0 ? bz - railInner : bz + railOuter;
+      colliders.addBox(cx - spanFlatHalf, cx + spanFlatHalf, deckY - 0.1, deckY + 0.96, zA, zB, false, 'railing');
+      for (let s = 0; s < railSlices; s++) {
+        const t0 = s / railSlices;
+        const t1 = (s + 1) / railSlices;
+        // Rampa izquierda (t crece hacia el centro) y derecha (espejo)
+        const lyA = rampY(leftGround, t0);
+        const lyB = rampY(leftGround, t1);
+        colliders.addBox(cx - totalHalf + rampLen * t0, cx - totalHalf + rampLen * t1, lyA - 0.1, lyB + 0.96, zA, zB, false, 'railing');
+        const ryA = rampY(rightGround, t0);
+        const ryB = rampY(rightGround, t1);
+        colliders.addBox(cx + totalHalf - rampLen * t1, cx + totalHalf - rampLen * t0, ryA - 0.1, ryB + 0.96, zA, zB, false, 'railing');
+      }
+    }
     // Pilares y estribos macizos bajo los arcos del puente (evitan atravesar la mampostería desde el río)
     for (const pierOffX of [-16.8, -5.6, 5.6, 16.8]) {
       const bedH = getTerrainHeightAt(cx + pierOffX, bz) - 0.6;
@@ -1064,7 +1099,8 @@ export function* buildStructuresSteps(ctx) {
     levelRectPlatform(lx, lz, 2.8, 1.8, ly, 3.0, false, SURFACE.LUMBER_EARTH);
     const flatLy = getTerrainHeightAt(lx, lz);
     exclusion.register(lx, lz, 4.8);
-    colliders.addBox(lx - 2.4, lx + 2.4, flatLy - 0.8, flatLy + 1.55, lz - 1.3, lz + 1.3, true, 'logs');
+    // Pila de troncos (4.1 m de largo x 3.1 m de ancho, ver foliage.js), girada con rot como se dibuja
+    addOrientedBox(colliders, lx, lz, 2.05, 1.55, rot, flatLy - 0.8, flatLy + 1.55, true, 'logs');
     logPiles.push({ x: lx, y: flatLy, z: lz, rotY: rot });
     addLootSpawn(lx, flatLy + 1.56, lz, ox < 0 ? 'smg' : 'ammo', true);
   }
@@ -1316,6 +1352,8 @@ export function* buildStructuresSteps(ctx) {
 
   // Edificaciones de época (GLB del repo CocoraStrike) alrededor de los POIs, con colisión de caja
   const eraStructures = placeEraStructures(ctx);
+  // Casas de Salento destructibles por fragmentos (destructibleHouses.js), con puerta y ventanas Meshy
+  const destructibleHouses = placeDestructibleHouses(ctx);
 
   // Actualizar acantilados rocosos por pendiente tras todas las nivelaciones de terrazas y cuevas
   for (let gz = 0; gz < GRID_SIZE; gz++) {
@@ -1335,6 +1373,7 @@ export function* buildStructuresSteps(ctx) {
 
   return {
     eraStructures,
+    destructibleHouses,
     evaluateBridgeHeight,
     cocoraMonument,
     helicopterWreck,

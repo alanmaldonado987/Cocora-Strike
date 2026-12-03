@@ -22,6 +22,13 @@ import { S2C, quantize } from '../../shared/protocol.js';
 
 export const lobbyMethods = {
   addHumanPlayer(socket, nickname) {
+    // JOIN_LOBBY repetido desde el mismo socket (doble clic, reintento): antes reemplazaba al jugador por uno
+    // nuevo y, en plena partida, lo dejaba muerto/espectador. Ahora solo se reconfirma el id y la sala.
+    if (this.players.has(socket.id)) {
+      socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
+      this.broadcastLobbyState?.();
+      return;
+    }
     const p = this.createFreshParticipant(socket.id, nickname, false);
     if (!this.hostId || !this.players.has(this.hostId)) this.hostId = socket.id;
     if (this.phase === GAME_PHASE.PLAYING) {
@@ -39,6 +46,7 @@ export const lobbyMethods = {
         loot: Array.from(this.loot.values()),
         doors: this.serializeDoors(),
         brokenWindows: this.serializeBrokenWindows(),
+      houseDamage: this.serializeHouseDamage(),
         wildlife: this.serializeWildlife(),
         storm: this.storm,
         plane: this.plane,
@@ -226,6 +234,7 @@ export const lobbyMethods = {
       isBot: p.isBot,
       colorIdx: p.colorIdx,
       character: p.loadout?.character || 'auto',
+      parachute: p.loadout?.parachute || 'auto',
       spectating: p.spectating,
       // Para verse en la sala: arma inicial, apariencia de armas y nivel (los bots no se muestran)
       ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1 })
@@ -394,6 +403,7 @@ export const lobbyMethods = {
       loot: Array.from(this.loot.values()),
       doors: this.serializeDoors(),
       brokenWindows: this.serializeBrokenWindows(),
+      houseDamage: this.serializeHouseDamage(),
       wildlife: this.serializeWildlife(),
       players: this.serializePlayers(),
       botDifficulty: this.botDifficulty,

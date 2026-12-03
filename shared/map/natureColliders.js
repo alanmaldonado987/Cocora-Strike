@@ -27,10 +27,10 @@ export const NATURE_TRUNKS = Object.freeze({
 
 /**
  * Tronco caído (fallen_log.glb): eje (del extremo a al b) y medio grosor, con escala 1. El tronco va algo en diagonal
- * en el modelo (~10°): una sola caja alineada a los ejes lo envolvía con paredes invisibles a los lados.
+ * en el modelo (~10°): una caja con el ancho de todo el modelo dejaba paredes invisibles a los lados.
  */
 // Extremos del eje recortados medio grosor (las cajas lo vuelven a sumar): el tronco mide 3.94 m de punta a punta
-export const FALLEN_LOG = Object.freeze({ ax: -1.65, az: 0.24, bx: 1.67, bz: -0.31, half: 0.34, top: 0.72, segments: 3 });
+export const FALLEN_LOG = Object.freeze({ ax: -1.65, az: 0.24, bx: 1.67, bz: -0.31, half: 0.34, top: 0.72 });
 
 /** Posición en el mundo de un punto (x, z) del modelo, con la instancia en (wx, wz), escala y giro rotY (THREE). */
 export function modelToWorldXZ(px, pz, wx, wz, scale, rotY) {
@@ -47,29 +47,23 @@ export function natureTrunk(key, wx, wz, scale, rotY) {
 }
 
 /**
- * Cajas (alineadas a los ejes) que siguen el tronco caído: lo parten en tramos y cada uno envuelve su trozo.
- * @returns {Array<{ minX: number, maxX: number, minZ: number, maxZ: number, top: number }>}
+ * Caja orientada del tronco caído (para shared/map/orientedBox.js): sobre su eje real, con su grosor.
+ * @returns {{ cx: number, cz: number, halfLong: number, halfWide: number, yaw: number, top: number }}
  */
-export function fallenLogBoxes(wx, wz, scale, rotY) {
+export function fallenLogBox(wx, wz, scale, rotY) {
   const L = FALLEN_LOG;
   const a = modelToWorldXZ(L.ax, L.az, wx, wz, scale, rotY);
   const b = modelToWorldXZ(L.bx, L.bz, wx, wz, scale, rotY);
-  const h = L.half * scale;
-  const out = [];
-  for (let i = 0; i < L.segments; i++) {
-    const t0 = i / L.segments;
-    const t1 = (i + 1) / L.segments;
-    const x0 = a.x + (b.x - a.x) * t0;
-    const z0 = a.z + (b.z - a.z) * t0;
-    const x1 = a.x + (b.x - a.x) * t1;
-    const z1 = a.z + (b.z - a.z) * t1;
-    out.push({
-      minX: Math.min(x0, x1) - h,
-      maxX: Math.max(x0, x1) + h,
-      minZ: Math.min(z0, z1) - h,
-      maxZ: Math.max(z0, z1) + h,
-      top: L.top * scale
-    });
-  }
-  return out;
+  const dx = L.bx - L.ax;
+  const dz = L.bz - L.az;
+  // Con rotación Y = yaw, el eje X local apunta a (cos yaw, -sin yaw): el eje del tronco en el modelo es yaw0
+  const yaw0 = Math.atan2(-dz, dx);
+  return {
+    cx: (a.x + b.x) / 2,
+    cz: (a.z + b.z) / 2,
+    halfLong: (Math.hypot(dx, dz) / 2 + L.half) * scale,
+    halfWide: L.half * scale,
+    yaw: yaw0 + rotY,
+    top: L.top * scale
+  };
 }

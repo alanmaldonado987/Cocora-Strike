@@ -47,6 +47,26 @@ export class NetworkManager {
   registerSocketEvents() {
     const s = this.socket;
 
+    // Conexión: con Wi-Fi inestable Socket.IO se reconecta solo, pero con OTRO id de socket. Antes el jugador
+    // quedaba fuera de la sala sin aviso ("fantasma"). Ahora se avisa y, al volver, se reingresa con el mismo
+    // nombre (si la partida sigue, como espectador hasta la siguiente ronda).
+    s.on('disconnect', (reason) => {
+      if (this.kicked) return;
+      this._lostConnection = true;
+      this.callbacks.onConnectionChange?.({ connected: false, reason });
+    });
+    s.on('connect', () => {
+      if (!this._lostConnection) return;
+      this._lostConnection = false;
+      // socket.recovered: el servidor conservó la sesión (mismo id, paquetes perdidos reenviados): seguir jugando
+      if (!s.recovered) {
+        this.serverClock.reset();
+        this.tickDecoder = new WorldTickDecoder();
+        if (this.lastJoinName !== undefined && !this.kicked) this.socket.emit(C2S.JOIN_LOBBY, { name: this.lastJoinName });
+      }
+      this.callbacks.onConnectionChange?.({ connected: true });
+    });
+
     s.on(S2C.NETWORK_INFO, (data) => {
       this.callbacks.onNetworkInfo?.(data);
     });
@@ -126,6 +146,10 @@ export class NetworkManager {
 
     s.on(S2C.WINDOW_BROKEN, (data) => {
       this.callbacks.onWindowBroken?.(data);
+    });
+
+    s.on(S2C.HOUSE_CHUNKS_DESTROYED, (data) => {
+      this.callbacks.onHouseChunksDestroyed?.(data);
     });
 
     s.on(S2C.SHOT_FIRED, (data) => {
@@ -231,8 +255,15 @@ export class NetworkManager {
 
       let entry = this.remotePlayers.get(id);
       if (!entry) {
-        // Cada rival/aliado se ve con la apariencia de armas que eligió (viaja en el snapshot)
-        const avatar = createVoxelAvatar(pData.name, pData.colorIdx, false, pData.weaponSkins, pData.character);
+        // Cada rival/aliado se ve con el personaje, paracaídas y apariencia de armas que eligió (viaja en el snapshot)
+        const avatar = createVoxelAvatar(
+          pData.name,
+          pData.colorIdx,
+          false,
+          pData.weaponSkins,
+          pData.character,
+          pData.parachute
+        );
         avatar.root.position.set(pData.x, pData.y, pData.z);
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);
@@ -400,7 +431,9 @@ export class NetworkManager {
           ? MOVE_MODE.SWIM
           : entry.moveMode;
 
-      if (isProneMoveMode(effectiveMode)) {
+      if (effectiveMode === MOVE_MODE.DIVE) {
+        // Plancha en el aire: pose tumbada (soldierClips trata DIVE como cuerpo a tierra)
+      } else if (isProneMoveMode(effectiveMode)) {
         // Cuerpo a tierra: arrastrándose o quieto según la velocidad real del avatar
         if (hasSample) effectiveMode = horizSpeed >= 0.12 ? MOVE_MODE.PRONE_CRAWL : MOVE_MODE.PRONE_IDLE;
       } else if (hasSample && entry.state === PLAYER_STATE.GROUND && !entry.isSwimming && !entry.isSliding && effectiveMode !== MOVE_MODE.VAULT) {
@@ -551,7 +584,9 @@ export class NetworkManager {
 
   sendPlayerState(localPlayer) {
     const now = performance.now();
-    if (now - this.lastSendTime < 45) return; // Sincronizado con ~22 Hz de red
+    // Cada ~33 ms (2 pasos de simulación): el servidor los consume a ritmo fijo (cola por tick), así que enviar
+    // en lotes más pequeños reduce la latencia del movimiento y mantiene la cola pareja
+    if (now - this.lastSendTime < 33) return;
     this.lastSendTime = now;
 
     if (!localPlayer.active || !localPlayer.alive) return;
@@ -581,6 +616,7 @@ export class NetworkManager {
   }
 
   joinLobby(name) {
+    this.lastJoinName = name;
     this.socket.emit(C2S.JOIN_LOBBY, { name });
   }
 

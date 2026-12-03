@@ -3,7 +3,8 @@
 // @ts-check
 
 import { fitRockCollider } from './rockShape.js';
-import { natureTrunk, fallenLogBoxes } from './natureColliders.js';
+import { natureTrunk, fallenLogBox } from './natureColliders.js';
+import { addOrientedBox } from './orientedBox.js';
 import {
   fbm2D,
   getRiverCenterWorldX,
@@ -221,10 +222,9 @@ export function buildProps(ctx) {
       const surf = getSurfaceAt(fx, fz);
       if (fy <= WATER_LEVEL + 0.9 || surf === SURFACE.TOWN_COBBLESTONE || surf === SURFACE.SCORCHED_EARTH) continue;
       if (getSlopeAt(fx, fz) > 0.45 || !exclusion.canPlace(fx, fz, 1.8)) continue;
-      const hx = Math.abs(dirX) * 1.76 + 0.24;
-      const hz = Math.abs(dirZ) * 1.76 + 0.24;
       exclusion.register(fx, fz, 1.8);
-      colliders.addBox(fx - hx, fx + hx, fy - 0.4, fy + 1.14, fz - hz, fz + hz, false, 'fence');
+      // Cerca diagonal: cajas orientadas a lo largo del sendero (antes una sola AABB enorme e invisible)
+      addOrientedBox(colliders, fx, fz, 1.76, 0.24, fenceRotY, fy - 0.4, fy + 1.14, false, 'fence');
       props.fences.push({ x: fx, y: fy, z: fz, scale: 1.0, rotY: fenceRotY });
     }
   }
@@ -258,10 +258,8 @@ export function buildProps(ctx) {
 
     const ewOrient = rng() < 0.5;
     const rotY = (ewOrient ? 0 : Math.PI * 0.5) + (rng() - 0.5) * 0.14;
-    const hx = ewOrient ? 1.7 : 0.28;
-    const hz = ewOrient ? 0.28 : 1.7;
     exclusion.register(wx, wz, 2.0);
-    colliders.addBox(wx - hx, wx + hx, gy - 0.6, gy + 1.18, wz - hz, wz + hz, false, 'stone_wall');
+    addOrientedBox(colliders, wx, wz, 1.7, 0.28, rotY, gy - 0.6, gy + 1.18, false, 'stone_wall');
     props.stoneWalls.push({ x: wx, y: gy, z: wz, scale: 1.0, rotY });
   }
 
@@ -318,10 +316,8 @@ export function buildProps(ctx) {
 
     const ewOrient = rng() < 0.5;
     const rotY = (ewOrient ? 0 : Math.PI * 0.5) + (rng() - 0.5) * 0.14;
-    const hx = ewOrient ? 1.3 : 0.78;
-    const hz = ewOrient ? 0.78 : 1.3;
     exclusion.register(wx, wz, 2.0);
-    colliders.addBox(wx - hx, wx + hx, gy - 0.4, gy + 1.22, wz - hz, wz + hz, true, 'cart');
+    addOrientedBox(colliders, wx, wz, 1.3, 0.78, rotY, gy - 0.4, gy + 1.22, true, 'cart');
     props.woodenCarts.push({ x: wx, y: gy, z: wz, scale: 1.0, rotY });
   }
 
@@ -338,10 +334,8 @@ export function buildProps(ctx) {
 
     const ewOrient = rng() < 0.5;
     const rotY = (ewOrient ? 0 : Math.PI * 0.5) + (rng() - 0.5) * 0.12;
-    const hx = ewOrient ? 1.82 : 0.22;
-    const hz = ewOrient ? 0.22 : 1.82;
     exclusion.register(wx, wz, 1.95);
-    colliders.addBox(wx - hx, wx + hx, gy - 0.4, gy + 1.14, wz - hz, wz + hz, false, 'fence');
+    addOrientedBox(colliders, wx, wz, 1.82, 0.22, rotY, gy - 0.4, gy + 1.14, false, 'fence');
     props.fences.push({ x: wx, y: gy, z: wz, scale: 1.0, rotY });
   }
 
@@ -361,10 +355,9 @@ export function buildProps(ctx) {
     // Tronco de CocoraStrikeUnity (fallen_log.glb ajustado): 3.94 m de largo y ~0.68 de grueso con escala 1
     const scale = 0.92 + rng() * 0.25;
     exclusion.register(wx, wz, 2.1);
-    // El tronco va algo en diagonal en el modelo: tres cajas que lo siguen (natureColliders.js)
-    for (const bx of fallenLogBoxes(wx, wz, scale, rotY)) {
-      colliders.addBox(bx.minX, bx.maxX, gy - 0.4, gy + bx.top, bx.minZ, bx.maxZ, true, 'fallen_log');
-    }
+    // Caja orientada sobre el eje real del tronco, que en el modelo va algo en diagonal (natureColliders.js)
+    const lb = fallenLogBox(wx, wz, scale, rotY);
+    addOrientedBox(colliders, lb.cx, lb.cz, lb.halfLong, lb.halfWide, lb.yaw, gy - 0.4, gy + lb.top, true, 'fallen_log');
     props.fallenLogs.push({ x: wx, y: gy, z: wz, scale, rotY });
   }
 
@@ -592,11 +585,8 @@ export function buildProps(ctx) {
     const by = getTerrainHeightAt(bx, bz);
     if (by <= WATER_LEVEL + 0.8 || getSlopeAt(bx, bz) > 0.38) return false;
     if (!exclusion.canPlace(bx, bz, 1.3)) return false;
-    const alongX = Math.abs(Math.cos(rotY)) >= Math.abs(Math.sin(rotY));
-    const hx = alongX ? 0.98 : 0.34;
-    const hz = alongX ? 0.34 : 0.98;
     exclusion.register(bx, bz, 1.25);
-    colliders.addBox(bx - hx, bx + hx, by - 0.35, by + 0.52, bz - hz, bz + hz, true, 'bench');
+    addOrientedBox(colliders, bx, bz, 0.98, 0.34, rotY, by - 0.35, by + 0.52, true, 'bench');
     const targetList = modern ? props.parkBenchesModern : props.parkBenchesRustic;
     targetList.push({ x: bx, y: by, z: bz, scale: 1.0, rotY });
     return true;
@@ -776,10 +766,9 @@ export function buildProps(ctx) {
         const localZ = -1.35 + s * 0.9;
         const cxStep = sx + sinU * localZ;
         const czStep = sz + cosU * localZ;
-        const hx = Math.abs(cosU) * 1.32 + Math.abs(sinU) * 0.48;
-        const hz = Math.abs(sinU) * 1.32 + Math.abs(cosU) * 0.48;
         const topY = baseY + (s + 1) * 0.27;
-        colliders.addBox(cxStep - hx, cxStep + hx, baseY - 0.35, topY, czStep - hz, czStep + hz, true, 'stone_steps');
+        // Peldaño girado según la pendiente: ancho 2.64 m (eje local X), huella 0.9 m en la dirección de subida
+        addOrientedBox(colliders, cxStep, czStep, 1.32, 0.48, uphillYaw, baseY - 0.35, topY, true, 'stone_steps');
       }
       props.stoneSteps.push({ x: sx, y: baseY, z: sz, scale: 1.0, rotY: uphillYaw });
       break;

@@ -102,6 +102,23 @@ function railClamp(g, below, len, { lever = 'qd', width = 0.026 } = {}) {
   }
 }
 
+/**
+ * Micro punto rojo "a cuestas" (piggyback) sobre una óptica de aumento, como en las prismáticas de combate modernas:
+ * placa, cuerpo bajo con botones y ventana trapezoidal con vidrio ámbar. `y` = cara de apoyo, `z` = centro.
+ */
+function microDot(g, y, z) {
+  put(g, roundedBox(0.022, 0.004, 0.03, 0.0015), MAT.bodyDark, 0, y + 0.002, z);
+  put(g, roundedBox(0.024, 0.007, 0.03, 0.002), MAT.body, 0, y + 0.0075, z - 0.002);
+  for (const x of [-0.0125, 0.0125]) put(g, roundedBox(0.002, 0.003, 0.006, 0.0008), MAT.metal, x, y + 0.007, z + 0.004);
+  const b = y + 0.011;
+  const outer = [[-0.012, b], [0.012, b], [0.0095, b + 0.017], [-0.0095, b + 0.017]];
+  const inner = [[-0.0095, b + 0.0015], [0.0095, b + 0.0015], [0.0074, b + 0.0145], [-0.0074, b + 0.0145]];
+  put(g, frame(outer, inner, 0.007), MAT.body, 0, 0, z + 0.008, -0.12, 0, 0);
+  put(g, new THREE.PlaneGeometry(0.017, 0.013), MAT.glassAmber, 0, b + 0.008, z + 0.0085, -0.12, 0, 0);
+  // Emisor (punto rojo encendido) en el cuerpo, mirando al vidrio
+  put(g, disc(0.0012, 10), MAT.irLens, 0, b + 0.0005, z - 0.006, -Math.PI / 2, 0, 0);
+}
+
 // ---------- miras ----------
 const BUILDERS = {
   /** Punto rojo de tubo cerrado: Ø30 × 62 mm, tapas abatibles abiertas, perilla de brillo a la derecha. */
@@ -217,6 +234,8 @@ const BUILDERS = {
     put(g, roundedBox(0.026, below - 0.018, 0.07, 0.004), MAT.body, 0, -below + (below - 0.018) / 2 + 0.007, 0);
     for (const z of [-0.018, 0.018]) put(g, cylX(0.005, 0.01, 12), MAT.metal, 0.019, -below + 0.006, z);
     railClamp(g, below, 0.075, { lever: 'screw', width: 0.028 });
+    // Micro punto rojo encima (para el cuerpo a cuerpo, como las 4x de combate modernas)
+    microDot(g, 0.025, -0.012);
     return { below, rear: L / 2 + 0.006, front: L / 2 };
   },
 

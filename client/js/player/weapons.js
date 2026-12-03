@@ -777,25 +777,25 @@ export const weaponMethods = {
         info.color = '#f8fafc';
         info.label = 'ÓPTICA DEL LANZACOHETES';
         info.zoomLabel = '2.5x';
-      } else if (s.open && this.cameraMode === 'first') {
+      } else if (s.open && this.viewMode === 'first') {
         // Óptica abierta (1.5x/2x): se mira a través de su tubo, con la retícula en el vidrio y sin máscara negra
         info.mode = 'optic';
         info.reticle = s.reticle;
-        info.color = s.color;
+        info.color = s.reticleColor || s.color;
         info.label = s.short;
         info.zoomLabel = '';
       } else if (s.scope) {
         info.mode = 'scope';
         info.reticle = s.reticle;
-        info.color = s.color;
+        info.color = s.reticleColor || s.color;
         info.nv = s.nightVision;
         info.label = s.short.toUpperCase();
         info.zoomLabel = '';
-      } else if (s.reticle !== 'none' && this.cameraMode === 'first') {
+      } else if (s.reticle !== 'none' && this.viewMode === 'first') {
         // Punto rojo, réflex y holográfica: la retícula va en el vidrio de la mira, proyectada al infinito
         info.mode = 'optic';
         info.reticle = s.reticle;
-        info.color = s.color;
+        info.color = s.reticleColor || s.color;
         info.label = s.short;
         info.zoomLabel = '';
       }

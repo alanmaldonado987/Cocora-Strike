@@ -591,6 +591,9 @@ export class FirstPersonWeaponRig {
     this.pivot.visible = info.visible && info.state === PLAYER_STATE.GROUND && !this.scopeOverlay;
     if (!this.pivot.visible) {
       this.flashLight.intensity = 0;
+      // Al volver a verse (p. ej. apuntar desde tercera persona) el arma sube a la mira desde la cadera, siempre igual
+      this._adsS.value = 0;
+      this._adsS.vel = 0;
       return;
     }
 

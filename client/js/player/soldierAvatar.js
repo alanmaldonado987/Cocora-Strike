@@ -21,6 +21,7 @@ import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound } from './deployProps.js';
 import { FLINCH_SEC, sampleDeployHands } from './deployHands.js';
+import { attachFingerHands } from './handModel.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
@@ -578,6 +579,12 @@ export function createSoldierAvatar(
       mats.push(o.material);
     }
   });
+  // Manos de cinco dedos (guantes) en lugar de la manopla, con el mismo agarre que en primera persona
+  const gloves = attachFingerHands(bones, body);
+  if (gloves) {
+    gloves.material.color.multiply(tint);
+    mats.push(gloves.material);
+  }
   prepareAvatarMaterialsForFade(mats, isLocal);
 
   // Armas de época en la mano derecha (mismo contrato que las procedurales: cañón +Z y muzzleTip)
@@ -588,6 +595,8 @@ export function createSoldierAvatar(
   // Dedos (si el cuerpo los tiene): se cierran sobre lo que sostiene cada mano
   const handRigR = createHandRig(bones, 'Right');
   const handRigL = createHandRig(bones, 'Left');
+  if (handRigR) handRigR.five = gloves?.Right || null;
+  if (handRigL) handRigL.five = gloves?.Left || null;
   // Los huesos de Meshy heredan la escala de la armadura (p. ej. ×0.01): se compensa con la escala real del
   // hueso para que el arma y el botiquín midan sus metros reales
   root.updateMatrixWorld(true);
@@ -1742,12 +1751,20 @@ export function createFirstPersonArms(opts = {}) {
   }
   const fingersR = createHandRig(bones, 'Right');
   const fingersL = createHandRig(bones, 'Left');
+  // Las mismas manos de cinco dedos que en tercera persona (la malla con piel se dibuja en la escena del arma)
+  const gloves = attachFingerHands(bones, body);
+  if (gloves) {
+    if (fingersR) fingersR.five = gloves.Right;
+    if (fingersL) fingersL.five = gloves.Left;
+  }
   return {
     root,
     bones,
     leftHand: bones.get('LeftHand'),
     rightHand: bones.get('RightHand'),
     /** Centro de la palma de cada mano y del puño cerrado (espacio local del hueso) y orientación de cada mano respecto al arma. */
+    /** Manos de cinco dedos (handModel.js), null si el cuerpo no tiene dedos. */
+    gloves,
     palmR: tpl.mountPos, palmL: tpl.palmL, fistR: tpl.fistR, rightHandRel: tpl.rightHandRel, leftHandRel: tpl.leftHandRel,
     /** Ejes de una mano en su espacio local: hacia las puntas de los dedos (en reposo) y normal de la palma. */
     handAxes(side) {

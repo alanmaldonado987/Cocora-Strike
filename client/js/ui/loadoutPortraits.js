@@ -5,11 +5,14 @@
 import * as THREE from 'three';
 import { createSoldierPortraitModel } from '../player/soldierAvatar.js';
 import { createWeaponVariantMesh } from '../player/weaponVariants.js';
+import { createParachutePortraitModel } from '../player/parachuteModel.js';
 
 const CHAR_W = 180;
 const CHAR_H = 240;
 const WEAPON_W = 200;
 const WEAPON_H = 110;
+const CHUTE_W = 200;
+const CHUTE_H = 180;
 
 function withRenderer(width, height, draw) {
   const canvas = document.createElement('canvas');
@@ -83,6 +86,36 @@ export function renderWeaponPortraits(weapons) {
       renderer.render(scene, camera);
       out.set(id, canvas.toDataURL('image/png'));
       scene.remove(holder);
+    }
+  });
+  return out;
+}
+
+/**
+ * Renderiza retratos 3D de los paracaídas GLB para el selector de equipamiento del lobby.
+ * @param {string[]} ids
+ * @returns {Map<string, string>}
+ */
+export function renderParachutePortraits(ids) {
+  const out = new Map();
+  withRenderer(CHUTE_W, CHUTE_H, (renderer, scene, canvas) => {
+    const camera = new THREE.PerspectiveCamera(34, CHUTE_W / CHUTE_H, 0.1, 30);
+    for (const id of ids) {
+      const model = createParachutePortraitModel(id);
+      if (!model) continue;
+      const box = new THREE.Box3().setFromObject(model);
+      const center = box.getCenter(new THREE.Vector3());
+      const dim = box.getSize(new THREE.Vector3());
+      model.position.sub(center);
+      model.rotation.y = 0.48;
+      model.rotation.x = 0.14;
+      const span = Math.max(dim.x, dim.y, dim.z, 1.0);
+      camera.position.set(0, span * 0.12, span * 1.52);
+      camera.lookAt(0, 0, 0);
+      scene.add(model);
+      renderer.render(scene, camera);
+      out.set(id, canvas.toDataURL('image/png'));
+      scene.remove(model);
     }
   });
   return out;

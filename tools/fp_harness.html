@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- Arnés de pruebas visuales de primera/tercera persona (lo sirve tools/fp_shots.mjs en /__fp.html del servidor del juego). -->
+<html><head><meta charset="utf-8"><title>fp harness</title>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three/addons/":"/vendor/three-addons/","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
+</script>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
+#reticle{position:fixed;left:50%;top:50%;width:0;height:0}</style></head>
+<body><div id="hud"></div>
+<script type="module">
+import * as THREE from 'three';
+import { FirstPersonWeaponRig } from '/js/player/viewmodel.js';
+import { preloadSoldierModel } from '/js/player/soldierAvatar.js';
+import { createVoxelAvatar } from '/js/player/avatar.js';
+import { preloadWeaponVariantSources } from '/js/player/weaponVariants.js';
+import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
+import { adsFovForSight, SIGHTS } from '/shared/sights.js';
+import { WEAPONS } from '/shared/config.js';
+
+const W = innerWidth, H = innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+document.body.appendChild(renderer.domElement);
+await Promise.all([preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources()]);
+
+// Mundo mínimo: cielo, suelo y unos blancos para ver el zoom y la línea de mira
+const world = new THREE.Scene();
+world.background = new THREE.Color('#9ec9ee');
+world.add(new THREE.HemisphereLight('#ffffff', '#44663a', 1.4));
+const sun = new THREE.DirectionalLight('#fff3d6', 1.6); sun.position.set(4, 8, 3); world.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#4f8f45' }));
+ground.rotation.x = -Math.PI / 2; world.add(ground);
+const tgtMat = new THREE.MeshStandardMaterial({ color: '#b83a2e' });
+for (const [x, z, h] of [[0, -20, 1.8], [-5, -30, 1.8], [6, -40, 1.8], [0, -80, 1.8], [3, -12, 1.8]]) {
+  const t = new THREE.Mesh(new THREE.BoxGeometry(0.5, h, 0.3), tgtMat); t.position.set(x, h / 2, z); world.add(t);
+}
+for (let i = -8; i <= 8; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3, 0.2), new THREE.MeshStandardMaterial({ color: i % 2 ? '#888' : '#fff' })); p.position.set(i * 6, 1.5, -60); world.add(p); }
+const cam = new THREE.PerspectiveCamera(78, W / H, 0.05, 500);
+cam.position.set(0, 1.62, 0);
+
+const rig = new FirstPersonWeaponRig();
+rig.setAspect(W / H);
+rig.setWeapon('fists', true);
+window.rig = rig; window.THREE = THREE;
+let tp = null;
+
+const info = { visible: true, state: 'ground', aimingZoom: false, sprinting: false, isSliding: false, isHealing: false, moving: false, onGround: true, reloading: false, reloadProgress: 0 };
+window.fpShot = async (cfg) => {
+  const { weapon = 'fists', sight = 'iron', ads = false, sprint = false, moving = false, reload = -1, steps = 90, fov = 78 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  rig.setWeapon(weapon, true);
+  rig.setSight(weapon, sight);
+  const s = SIGHTS[sight] || SIGHTS.iron;
+  const isSniper = weapon === 'sniper';
+  const scopeOverlay = ads && (isSniper || s.scope);
+  rig.scopeOverlay = false; // el overlay real es DOM; aquí se ve el arma siempre
+  info.aimingZoom = ads; info.sprinting = sprint; info.moving = moving || sprint;
+  info.reloading = reload >= 0; info.reloadProgress = Math.max(0, reload);
+  info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
+  rig.equipBlend = 1; rig._equipS.value = 1;
+  const dt = 1 / 60;
+  for (let i = 0; i < steps; i++) rig.update(dt, info);
+  cam.fov = ads ? (isSniper ? 22 : adsFovForSight(sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
+  cam.updateProjectionMatrix();
+  renderer.autoClear = true;
+  renderer.render(world, cam);
+  rig.render(renderer);
+  return { scopeOverlay, fov: cam.fov, pos: rig.pivot.position.toArray() };
+};
+// Tercera persona: avatar con arma delante de la cámara
+window.tpShot = async (cfg) => {
+  const { weapon = 'assault_rifle', yaw = 0.6, dist = 2.6, h = 1.2, aim = true, steps = 40, move = 0, crouch = false, mode = 'idle', speed = 0, side = 0 } = cfg;
+  if (!tp) {
+    tp = createVoxelAvatar('T', 0, false, null, 'auto');
+    world.add(tp.root);
+  }
+  tp.setWeapon(weapon);
+  const dt = 1 / 60;
+  for (let i = 0; i < steps; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
+  cam.fov = 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(0, h * 0.9, -3); cam.updateProjectionMatrix();
+  renderer.autoClear = true; renderer.render(world, cam);
+  return {};
+};
+// Vista lateral/superior del viewmodel completo (brazos + arma) para revisar agarres y la línea de mira
+const sideCam = new THREE.PerspectiveCamera(35, W / H, 0.01, 10);
+window.sideShot = async (cfg) => {
+  const { weapon = 'assault_rifle', sight = 'iron', ads = false, view = 'side', reload = -1, steps = 90, d = 1.3, cx = 0, cy = -0.15, cz = -0.35 } = cfg;
+  rig.setWeapon(weapon, true); rig.setSight(weapon, sight); rig.scopeOverlay = false;
+  info.aimingZoom = ads; info.sprinting = false; info.moving = false; info.reloading = reload >= 0; info.reloadProgress = Math.max(0, reload);
+  rig.equipBlend = 1; rig._equipS.value = 1;
+  for (let i = 0; i < steps; i++) rig.update(1 / 60, info);
+  rig.pivot.visible = true;
+  if (cfg.cam) { sideCam.position.set(...cfg.cam); sideCam.up.set(0, 1, 0); sideCam.lookAt(...cfg.at); sideCam.fov = cfg.fov || 35; sideCam.updateProjectionMatrix(); }
+  else if (view === 'side') { sideCam.position.set(cx - d, cy, cz); sideCam.up.set(0, 1, 0); sideCam.lookAt(cx, cy, cz); }
+  else if (view === 'sideR') { sideCam.position.set(cx + d, cy, cz); sideCam.up.set(0, 1, 0); sideCam.lookAt(cx, cy, cz); }
+  else if (view === 'top') { sideCam.position.set(cx, cy + d, cz); sideCam.up.set(0, 0, -1); sideCam.lookAt(cx, cy, cz); }
+  else { sideCam.position.set(cx, cy, cz + d); sideCam.up.set(0, 1, 0); sideCam.lookAt(cx, cy, cz); }
+  rig.camera.add(sideCam);
+  rig.camera.updateMatrixWorld(true);
+  renderer.autoClear = true; renderer.setClearColor('#cfd8e3'); renderer.render(rig.scene, sideCam);
+  rig.camera.remove(sideCam);
+  return {};
+};
+// Perfil del arma (en el espacio local del modelo: +Z cañón, Y arriba, origen en la empuñadura): caja y, por franjas de Z, alto máximo y mínimo
+window.profile = (weapon, bins = 16) => {
+  const w = rig.models[weapon].userData.weaponMesh;
+  w.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(w.matrixWorld).invert();
+  const v = new THREE.Vector3();
+  const pts = [];
+  w.traverse((o) => { if (!o.isMesh) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); pts.push(v.x, v.y, v.z); } });
+  let minZ = 1e9, maxZ = -1e9, minY = 1e9, maxY = -1e9, minX = 1e9, maxX = -1e9;
+  for (let i = 0; i < pts.length; i += 3) { minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]); minY = Math.min(minY, pts[i + 1]); maxY = Math.max(maxY, pts[i + 1]); minZ = Math.min(minZ, pts[i + 2]); maxZ = Math.max(maxZ, pts[i + 2]); }
+  const rows = [];
+  for (let b = 0; b < bins; b++) { const z0 = minZ + ((maxZ - minZ) * b) / bins, z1 = minZ + ((maxZ - minZ) * (b + 1)) / bins; let hi = -1e9, lo = 1e9, n = 0; for (let i = 0; i < pts.length; i += 3) { if (pts[i + 2] >= z0 && pts[i + 2] < z1) { hi = Math.max(hi, pts[i + 1]); lo = Math.min(lo, pts[i + 1]); n++; } } rows.push(`z[${z0.toFixed(2)},${z1.toFixed(2)}] y[${lo.toFixed(3)},${hi.toFixed(3)}] n=${n}`); }
+  const tip = w.userData.muzzleTip.position;
+  return { weapon, n: pts.length / 3, box: [minX, maxX, minY, maxY, minZ, maxZ].map((x) => +x.toFixed(3)), tip: tip.toArray().map((x) => +x.toFixed(3)), forend: w.userData.forendGripPos?.toArray().map((x) => +x.toFixed(3)), gripPos: w.userData.gripPos?.toArray().map((x) => +x.toFixed(3)), scale: w.scale.x, rows };
+};
+window.ready = true;
+</script></body></html>

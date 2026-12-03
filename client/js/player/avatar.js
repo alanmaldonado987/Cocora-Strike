@@ -118,7 +118,7 @@ function createEnemyOverheadPlate(name, accentHex) {
 // Dependencias que el avatar de soldado toma de este módulo (paracaídas GLB, placa de nombre, colores y armas)
 const SOLDIER_DEPS = {
   colors: AVATAR_COLORS,
-  createParachute: (variantSeed = 0) => createParachuteRig(variantSeed),
+  createParachute: (choiceOrSeed = 0, fallbackColorIdx = 0) => createParachuteRig(choiceOrSeed, fallbackColorIdx),
   disposeParachute: (chute) => disposeParachuteRig(chute),
   createOverheadPlate: (name, hex) => createEnemyOverheadPlate(name, hex),
   createWeapons: (skins) => createWeaponSet(skins),
@@ -132,13 +132,22 @@ const SOLDIER_DEPS = {
  * main.js precarga antes de entrar al juego; el avatar procedural antiguo solo queda como respaldo si ese
  * modelo no pudo cargarse.
  */
-export function createVoxelAvatar(name, colorIdx = 0, isLocal = false, weaponSkins = null, character = 'auto') {
-  if (isSoldierModelReady()) return createSoldierAvatar(name, colorIdx, isLocal, SOLDIER_DEPS, weaponSkins, character);
-  return createLegacyPaisaAvatar(name, colorIdx, isLocal);
+export function createVoxelAvatar(
+  name,
+  colorIdx = 0,
+  isLocal = false,
+  weaponSkins = null,
+  character = 'auto',
+  parachute = 'auto'
+) {
+  if (isSoldierModelReady()) {
+    return createSoldierAvatar(name, colorIdx, isLocal, SOLDIER_DEPS, weaponSkins, character, parachute);
+  }
+  return createLegacyPaisaAvatar(name, colorIdx, isLocal, parachute);
 }
 
 // ==================== AVATAR PAISA PROCEDURAL (RESPALDO) ====================
-function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false) {
+function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false, parachuteChoice = 'auto') {
   const shirtHex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
   const toonGrad = getSharedToonGradient();
 
@@ -188,7 +197,7 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false) {
     weaponMount.add(m);
   }
 
-  const parachute = createParachuteRig(colorIdx);
+  const parachute = createParachuteRig(parachuteChoice, colorIdx);
   root.add(parachute);
 
   let overheadPlate = null;

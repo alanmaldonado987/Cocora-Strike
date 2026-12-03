@@ -6,7 +6,7 @@
 /**
  * Personajes (modelos en client/assets/models/characters). 'auto' = un uniforme del Ejército según el color del
  * jugador, como antes. El paisa y el guerrillero vienen de CocoraStrikeUnity (tools/build_character_variants.mjs).
- * Abelardo, Petro, Uribe y La garra son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
+ * Abelardo, Petro, Uribe, La garra y el Bollo de yuca son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
  * fuera del reparto de los bots, para que no salgan copias suyas en la partida.
  */
 export const CHARACTER_OPTIONS = Object.freeze([
@@ -20,7 +20,8 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'Abelardo', label: 'Abelardo', hint: 'Saco cruzado azul', bots: false }),
   Object.freeze({ id: 'Petro', label: 'Petro', hint: 'Traje azul y gafas', bots: false }),
   Object.freeze({ id: 'Uribe', label: 'Uribe', hint: 'Traje gris y corbata', bots: false }),
-  Object.freeze({ id: 'garra', label: 'La garra', hint: 'Flaco, gorra verde y camiseta fucsia', bots: false })
+  Object.freeze({ id: 'garra', label: 'La garra', hint: 'Flaco, gorra verde y camiseta fucsia', bots: false }),
+  Object.freeze({ id: 'bollo', label: 'Bollo de yuca', hint: 'Uniforme de colegio a cuadros y morral', bots: false })
 ]);
 
 /**
@@ -32,23 +33,42 @@ export const STARTING_WEAPON_OPTIONS = Object.freeze([
   Object.freeze({ id: 'fists', label: 'Machete', hint: 'Todas las armas se consiguen en el mapa' })
 ]);
 
-export const DEFAULT_LOADOUT = Object.freeze({ character: 'auto', weapon: 'fists' });
+/**
+ * Paracaídas elegibles en la sala (modelos GLB en client/assets/models/parachutes).
+ * 'auto' reparte una de las 3 variantes según el color del jugador en la sala.
+ */
+export const PARACHUTE_OPTIONS = Object.freeze([
+  Object.freeze({ id: 'auto', label: 'Automático', hint: 'Según tu color en la sala' }),
+  Object.freeze({ id: 'parachute_military', label: 'Militar oliva', hint: 'Campana táctica del Ejército' }),
+  Object.freeze({ id: 'parachute_tactical', label: 'Táctico comando', hint: 'Ala rápida de inserción' }),
+  Object.freeze({ id: 'parachute_airdrop', label: 'Suministro aéreo', hint: 'Lona reforzada de carga' })
+]);
+
+export const DEFAULT_LOADOUT = Object.freeze({ character: 'auto', weapon: 'fists', parachute: 'auto' });
 
 const CHARACTER_IDS = new Set(CHARACTER_OPTIONS.map((o) => o.id));
+const PARACHUTE_IDS = new Set(PARACHUTE_OPTIONS.map((o) => o.id));
 
 /**
  * Deja solo valores del catálogo (lo que no lo sea vuelve al valor por defecto).
  * @param {any} raw
- * @returns {{ character: string, weapon: string }}
+ * @returns {{ character: string, weapon: string, parachute: string }}
  */
 export function sanitizeLoadout(raw) {
   const character = raw && typeof raw.character === 'string' && CHARACTER_IDS.has(raw.character) ? raw.character : DEFAULT_LOADOUT.character;
+  const parachute = raw && typeof raw.parachute === 'string' && PARACHUTE_IDS.has(raw.parachute) ? raw.parachute : DEFAULT_LOADOUT.parachute;
   // El arma ya no se elige: lo que venga (p. ej. un perfil guardado de antes) vuelve al machete
-  return { character, weapon: DEFAULT_LOADOUT.weapon };
+  return { character, weapon: DEFAULT_LOADOUT.weapon, parachute };
 }
 
 /** Personaje al azar para los bots (sin 'auto' ni los personajes solo para humanos). */
 export function randomCharacter(rng = Math.random) {
   const pool = CHARACTER_OPTIONS.filter((o) => o.id !== 'auto' && !('bots' in o && o.bots === false));
+  return pool[Math.floor(rng() * pool.length) % pool.length].id;
+}
+
+/** Paracaídas al azar para los bots (sin 'auto'). */
+export function randomParachute(rng = Math.random) {
+  const pool = PARACHUTE_OPTIONS.filter((o) => o.id !== 'auto');
   return pool[Math.floor(rng() * pool.length) % pool.length].id;
 }

@@ -110,10 +110,11 @@ const SOLDIER_VARIANT_FILES = [
   'characters/character_alan.glb',
   'characters/character_daniel.glb',
   'characters/character_luis.glb',
-  'characters/character_garra.glb'
+  'characters/character_garra.glb',
+  'characters/character_bollo.glb'
 ];
 /** Personaje del selector de la sala (shared/loadout.js) -> índice en SOLDIER_VARIANT_FILES; 'base' es el soldado base. */
-const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4, Abelardo: 5, Petro: 6, Uribe: 7, garra: 8 });
+const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4, Abelardo: 5, Petro: 6, Uribe: 7, garra: 8, bollo: 9 });
 /** Con 'auto' solo se reparten uniformes del Ejército (como antes de existir el selector). */
 const AUTO_VARIANT_COUNT = 3;
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
@@ -529,7 +530,15 @@ export function applyGunnerPose(rig, g) {
  * @param {boolean} isLocal
  * @param {{ createParachute: () => THREE.Object3D, createOverheadPlate: (name: string, hex: string) => THREE.Sprite, colors: string[] }} deps
  */
-export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins = null, character = 'auto') {
+export function createSoldierAvatar(
+  name,
+  colorIdx,
+  isLocal,
+  deps,
+  weaponSkins = null,
+  character = 'auto',
+  parachutePref = 'auto'
+) {
   const tpl = soldierTemplateFor(colorIdx, character);
   const accentHex = deps.colors[colorIdx % deps.colors.length];
   const root = new THREE.Group();
@@ -629,7 +638,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     return deployRounds.get(kind);
   }
 
-  const parachute = deps.createParachute(colorIdx);
+  const parachute = deps.createParachute(parachutePref, colorIdx);
   root.add(parachute);
   let overheadPlate = null;
   if (!isLocal) {
@@ -1739,6 +1748,16 @@ export function createFirstPersonArms(opts = {}) {
     bones,
     leftHand: bones.get('LeftHand'),
     rightHand: bones.get('RightHand'),
+    /** Centro de la palma de cada mano y del puño cerrado (espacio local del hueso) y orientación de cada mano respecto al arma. */
+    palmR: tpl.mountPos, palmL: tpl.palmL, fistR: tpl.fistR, rightHandRel: tpl.rightHandRel, leftHandRel: tpl.leftHandRel,
+    /** Ejes de una mano en su espacio local: hacia las puntas de los dedos (en reposo) y normal de la palma. */
+    handAxes(side) {
+      const f1 = bones.get(side + 'HandFingers1');
+      const along = new THREE.Vector3(0, 1, 0);
+      const palm = new THREE.Vector3(0, 0, 1);
+      if (f1) { along.applyQuaternion(f1.quaternion); palm.applyQuaternion(f1.quaternion); }
+      return { along, palm };
+    },
     /**
      * Cierra los dedos (agarres de handGrip.js) sobre el arma.
      * @param {keyof GRIP_POSES} right
@@ -1806,9 +1825,9 @@ export function createFirstPersonArms(opts = {}) {
       hand.getWorldScale(_fpHandScale);
       return outPos.sub(_fpHandOff.copy(fist.pos).multiplyScalar(_fpHandScale.x).applyQuaternion(outQuat));
     },
-    /** Orienta la mano en el mundo (después del IK del brazo). */
+    /** Orienta la mano en el mundo (después del IK del brazo). Acepta el lado ('Left' / 'Right') o el hueso. */
     setHandWorldQuat(side, worldQuat) {
-      const hand = bones.get(`${side}Hand`);
+      const hand = typeof side === 'string' ? bones.get(`${side}Hand`) : side;
       if (!hand?.parent) return;
       hand.parent.getWorldQuaternion(_qa).invert();
       hand.quaternion.copy(_qa.multiply(worldQuat));

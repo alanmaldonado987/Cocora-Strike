@@ -13,6 +13,7 @@ import { ServerClock } from '../net/interpolation.js';
 import { aircraftMethods } from './aircraft.js';
 import { _tmpEuler, _tmpQuatB } from './common.js';
 import { effectMethods } from './effects.js';
+import { destructibleHouseMethods } from './destructibleHouses.js';
 import { foliageMethods } from './foliage.js';
 import { lightMethods } from './lights.js';
 import { LOOT_VISIBLE_DISTANCE, lootMethods } from './loot.js';
@@ -60,10 +61,10 @@ export class VoxelWorld {
     // - Transición cálida de incendio (ámbar/anaranjado humeante + cenizas/brasas) a < 45m del AH-64D siniestrado
     this.stormAtmosphereFactor = 0;
     this.crashAtmosphereFactor = 0;
-    this.clearSkyColor = new THREE.Color('#8bc6e6');
-    this.stormSkyColor = new THREE.Color('#211132');
-    this.crashSkyColor = new THREE.Color('#703c1f');
-    this.clearFogColor = new THREE.Color('#b6d0e4');
+    this.clearSkyColor = new THREE.Color('#a6cbe4');
+    this.stormSkyColor = new THREE.Color('#261338');
+    this.crashSkyColor = new THREE.Color('#582814');
+    this.clearFogColor = new THREE.Color('#a6cbe4');
     this.stormFogColor = new THREE.Color('#261338');
     this.crashFogColor = new THREE.Color('#582814');
     this.baseHemiSky = new THREE.Color('#eef8ff');
@@ -223,6 +224,8 @@ export class VoxelWorld {
         this.clearGroup(this.foliageGroup);
         this.doorVisuals.clear();
         this.windowVisuals.clear();
+        this.dhHouses = [];
+        this.dhPieces = [];
         this.resetMapLightAnchors();
         this.planeInitialized = false;
         this.lastPlaneServerRef = null;
@@ -311,6 +314,9 @@ export class VoxelWorld {
         }
       }
     }
+
+    // Escombros de las casas destructibles (caen, se acuestan y se funden al asentarse)
+    this.updateDestructibleHouses(dt);
 
     // Animar giro suave de puertas interactivas abiertas/cerradas de forma continua
     for (const dEntry of this.doorVisuals.values()) {
@@ -463,5 +469,6 @@ mixMethods(
   lootMethods,
   wildlifeMethods,
   effectMethods,
+  destructibleHouseMethods,
   visibilityMethods
 );

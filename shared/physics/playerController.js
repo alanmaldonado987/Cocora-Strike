@@ -10,8 +10,8 @@ import {
   PLAYER_RADIUS,
   PLAYER_HEIGHT,
   PLAYER_CROUCH_HEIGHT,
-  PLAYER_SLIDE_HEIGHT,
   PLAYER_PRONE_HEIGHT,
+  PLAYER_SLIDE_HEIGHT,
   WEAPONS,
   HEAL_CONFIG,
   SLIDE_CONFIG,
@@ -144,8 +144,8 @@ export function createPlayerKinematicState(overrides = {}) {
     walkPhase: 0,
     isCrouching: false,
     isProne: false,
+    isDiving: false,
     proneLockTimer: 0,
-    prevProneHeld: false,
     isSliding: false,
     isSwimming: false,
     isVaulting: false,
@@ -157,6 +157,7 @@ export function createPlayerKinematicState(overrides = {}) {
     prevJumpHeld: false,
     prevCrouchHeld: false,
     prevSlideHeld: false,
+    prevProneHeld: false,
     slideTimer: 0,
     slideCooldownTimer: 0,
     slideSpeed: 0,
@@ -540,6 +541,8 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   const crouchJustPressed = crouchHeld && !state.prevCrouchHeld;
   const slideHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.SLIDE);
   const slideJustPressed = slideHeld && !state.prevSlideHeld;
+  const proneHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.PRONE);
+  const proneJustPressed = proneHeld && !state.prevProneHeld;
   const sprintHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.SPRINT);
   const adsHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.ADS);
   // Paracaídas: solo cuenta el instante de pulsar (mantener la tecla no lo abre y cierra en bucle)
@@ -548,9 +551,6 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   state.prevParachuteHeld = parachuteHeld;
   if (state.parachuteToggleCooldown > 0) state.parachuteToggleCooldown = Math.max(0, state.parachuteToggleCooldown - dt);
   const canToggleChute = !(state.parachuteToggleCooldown > 0);
-
-  const proneHeld = Boolean(buttons & PLAYER_INPUT_BUTTONS.PRONE);
-  const proneJustPressed = proneHeld && !state.prevProneHeld;
 
   state.prevJumpHeld = jumpHeld;
   state.prevCrouchHeld = crouchHeld;
@@ -785,6 +785,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       }
       state.isCrouching = false;
       state.isProne = false;
+      state.isDiving = false;
       if (state.isHealing) ev.cancelHeal = true;
       ev.enteredWater = true;
       ev.landingImpactSpeed = Math.abs(preVy);
@@ -829,7 +830,22 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     const forwardAlign = velDirX * fwdX + velDirZ * fwdZ;
     const wantsSlide = (slideJustPressed || (crouchJustPressed && sprintHeld)) && !state.isSliding && !state.isProne;
     let postureHandled = false;
-    if (proneJustPressed && !state.isSliding && state.proneLockTimer <= 0) {
+    if (proneJustPressed && sprintHeld && !state.isProne && !state.isSliding && curHorizSpeed >= MOVEMENT_CONFIG.diveMinSpeed && forwardAlign > 0.3) {
+      postureHandled = true;
+      // Plancha: lanzarse de frente en la dirección de la carrera y caer cuerpo a tierra al tocar el suelo
+      state.isDiving = true;
+      state.isCrouching = false;
+      const k = Math.max(curHorizSpeed, MOVEMENT_CONFIG.diveForwardSpeed) / Math.max(0.001, curHorizSpeed);
+      state.vx *= k;
+      state.vz *= k;
+      state.vy = MOVEMENT_CONFIG.diveUpVelocity;
+      state.onGround = false;
+      state.coyoteTimer = 0;
+      state.jumpBufferTimer = 0;
+      state.airPeakY = state.y;
+      if (state.isHealing) ev.cancelHeal = true;
+      ev.diveStarted = true;
+    } else if (proneJustPressed && !state.isSliding && state.proneLockTimer <= 0) {
       // X: tirarse al suelo o levantarse (de pie, o agachado si no cabe de pie)
       postureHandled = true;
       if (state.isProne) leaveProne(map, state);
@@ -1072,15 +1088,27 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   const wadeMult = wading ? SWIM_CONFIG.wadeSpeedMult : 1.0;
   // Mientras se tira al suelo o se levanta no avanza
   const targetSpeed = wishLen > 0 && !(state.proneLockTimer > 0) ? baseSpeed * wMoveMult * healMult * wadeMult : 0;
-  const effH = state.isProne ? PLAYER_PRONE_HEIGHT : state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
+  const effH = state.isProne || state.isDiving ? PLAYER_PRONE_HEIGHT : state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
 
   if (state.onGround) {
     applyGroundFriction(state, dt, MOVEMENT_CONFIG);
     accelerateHorizontal(state, wishX, wishZ, targetSpeed, MOVEMENT_CONFIG.groundAccel, dt);
   } else {
-    applyAirFriction(state, dt, MOVEMENT_CONFIG);
+    // Arrastre aéreo solo sin dirección pulsada: con ella se conserva el impulso del salto (antes se perdía ~20 %
+    // por salto y encadenar saltos frenaba en vez de mantener la carrera)
+    if (wishLen <= 0) applyAirFriction(state, dt, MOVEMENT_CONFIG);
     const airWishCap = Math.min(targetSpeed, MOVEMENT_CONFIG.maxAirWishSpeed);
+    // El strafe aéreo puede sumar velocidad (bunny hop), pero nunca por encima de bhopMaxSpeed. Una velocidad
+    // mayor que ya traía (explosión, bajada en slide) no se recorta: solo se impide ganarla con el teclado.
+    const preAirSpeed = Math.hypot(state.vx, state.vz);
     accelerateHorizontal(state, wishX, wishZ, airWishCap, MOVEMENT_CONFIG.airAccel, dt);
+    const postAirSpeed = Math.hypot(state.vx, state.vz);
+    const airCap = Math.max(preAirSpeed, MOVEMENT_CONFIG.bhopMaxSpeed);
+    if (postAirSpeed > airCap) {
+      const k = airCap / postAirSpeed;
+      state.vx *= k;
+      state.vz *= k;
+    }
   }
 
   integrateGroundAirMotor(map, state, dt, PLAYER_RADIUS, effH, wasOnGround, ev.jumped, ev, MOVEMENT_CONFIG);
@@ -1099,9 +1127,16 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     } else {
       state.airPeakY = Math.max(state.airPeakY ?? state.y, state.y);
     }
-    state.moveMode = state.vy > 0.6 ? MOVE_MODE.JUMP : MOVE_MODE.FALL;
+    state.moveMode = state.isDiving ? MOVE_MODE.DIVE : state.vy > 0.6 ? MOVE_MODE.JUMP : MOVE_MODE.FALL;
   } else {
     state.coyoteTimer = MOVEMENT_CONFIG.coyoteTimeSec;
+    if (!wasOnGround && state.isDiving) {
+      // Fin de la plancha: queda tumbado y el roce del suelo frena el deslizamiento
+      state.isDiving = false;
+      state.isProne = true;
+      state.jumpBufferTimer = 0;
+      ev.diveLanded = true;
+    }
     if (!wasOnGround) {
       ev.landed = true;
       ev.landingImpactSpeed = Math.max(0, -preVy);
@@ -1111,7 +1146,15 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     state.airPeakY = state.y;
 
     // Jump Buffering: si se pulsó salto <= 120 ms antes de tocar tierra, despegar al instante
-    if (!wasOnGround && state.jumpBufferTimer > 0) {
+    if (!wasOnGround && state.jumpBufferTimer > 0 && !state.isProne) {
+      // Salto encadenado perfecto (bunny hop): sin pasar por la fricción del suelo y con un pequeño impulso
+      const hopSpeed = Math.hypot(state.vx, state.vz);
+      if (hopSpeed >= MOVEMENT_CONFIG.bhopMinSpeed && hopSpeed < MOVEMENT_CONFIG.bhopMaxSpeed) {
+        const k = Math.min(MOVEMENT_CONFIG.bhopPerfectBoost, MOVEMENT_CONFIG.bhopMaxSpeed / hopSpeed);
+        state.vx *= k;
+        state.vz *= k;
+      }
+      state.isCrouching = false;
       state.vy = MOVEMENT_CONFIG.jumpVelocity;
       state.onGround = false;
       state.coyoteTimer = 0;

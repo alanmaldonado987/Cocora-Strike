@@ -28,6 +28,12 @@ export function queryUiElements() {
   
     hudScreen: document.getElementById('hud-screen'),
     sniperScopeOverlay: document.getElementById('sniper-scope-overlay'),
+    scopeReticle: document.getElementById('scope-reticle'),
+    scopeTelemetry: document.getElementById('scope-telemetry'),
+    reflexReticle: document.getElementById('reflex-reticle'),
+    nvOverlay: document.getElementById('nv-overlay'),
+    gameContainer: document.getElementById('game-container'),
+    weaponSight: document.getElementById('weapon-sight'),
     minimapCanvas: document.getElementById('minimap-canvas'),
     stormPhaseText: document.getElementById('storm-phase-text'),
     stormTimerText: document.getElementById('storm-timer-text'),

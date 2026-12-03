@@ -121,13 +121,45 @@ export function getLoadedParachuteCount() {
 }
 
 /**
- * Crea una instancia de paracaídas conectada al punto de arnés/manos del jugador, seleccionando de forma
- * determinista uno de los 3 modelos GLB según `variantSeed` (colorIdx / seatIndex).
- * @param {number} [variantSeed]
+ * Resuelve el id de modelo GLB de paracaídas a partir de la elección del jugador en el lobby ('auto' o id concreto)
+ * o de un índice numérico determinista (`colorIdx` / `seatIndex`).
+ * @param {string | number} [choiceOrSeed]
+ * @param {number} [fallbackColorIdx]
  */
-export function createParachuteRig(variantSeed = 0) {
-  const idx = ((Math.trunc(variantSeed) % PARACHUTE_GLB_STYLES.length) + PARACHUTE_GLB_STYLES.length) % PARACHUTE_GLB_STYLES.length;
-  const styleId = PARACHUTE_GLB_STYLES[idx];
+export function resolveParachuteStyle(choiceOrSeed = 0, fallbackColorIdx = 0) {
+  if (typeof choiceOrSeed === 'string' && PARACHUTE_GLB_STYLES.includes(choiceOrSeed)) {
+    return choiceOrSeed;
+  }
+  const seedNum = typeof choiceOrSeed === 'number' && Number.isFinite(choiceOrSeed) ? choiceOrSeed : fallbackColorIdx;
+  const idx = ((Math.trunc(seedNum) % PARACHUTE_GLB_STYLES.length) + PARACHUTE_GLB_STYLES.length) % PARACHUTE_GLB_STYLES.length;
+  return PARACHUTE_GLB_STYLES[idx];
+}
+
+/**
+ * Crea un modelo de retrato 3D centrado para las tarjetas del selector de equipamiento en el lobby.
+ * @param {string} styleId
+ * @returns {THREE.Group | null}
+ */
+export function createParachutePortraitModel(styleId) {
+  const tpl = _templates.get(styleId);
+  if (!tpl) return null;
+  const clone = tpl.clone(true);
+  const holder = new THREE.Group();
+  holder.add(clone);
+  holder.traverse((o) => {
+    if (o.isMesh) o.frustumCulled = false;
+  });
+  return holder;
+}
+
+/**
+ * Crea una instancia de paracaídas conectada al punto de arnés/manos del jugador, usando el modelo elegido en
+ * el lobby (`parachute_military`, `parachute_tactical`, `parachute_airdrop`) o determinista por `colorIdx` si es `'auto'`.
+ * @param {string | number} [choiceOrSeed]
+ * @param {number} [fallbackColorIdx]
+ */
+export function createParachuteRig(choiceOrSeed = 0, fallbackColorIdx = 0) {
+  const styleId = resolveParachuteStyle(choiceOrSeed, fallbackColorIdx);
 
   const parachute = new THREE.Group();
   parachute.name = `parachute_${styleId}`;

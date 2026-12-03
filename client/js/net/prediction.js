@@ -31,6 +31,7 @@ export const predictionMethods = {
     this.reconcileOffsetX = 0;
     this.reconcileOffsetY = 0;
     this.reconcileOffsetZ = 0;
+    this._simPrevX = undefined;
     this.prevJumpHeld = false;
     this.prevCrouchHeld = false;
     this.prevSlideHeld = false;
@@ -64,6 +65,13 @@ export const predictionMethods = {
     const prevRenderY = this.y + this.reconcileOffsetY;
     const prevRenderZ = this.z + this.reconcileOffsetZ;
 
+    // El tramo de interpolación de render se mueve con la corrección: si no, la mezcla prev→actual
+    // reintroducía parte del error que el suavizado de reconciliación acaba de ocultar
+    if (this._simPrevX !== undefined) {
+      this._simPrevX += probe.x - this.x;
+      this._simPrevY += probe.y - this.y;
+      this._simPrevZ += probe.z - this.z;
+    }
     this.x = probe.x;
     this.y = probe.y;
     this.z = probe.z;
@@ -76,6 +84,8 @@ export const predictionMethods = {
     // "deslizándose" localmente desde una posición que ya no le corresponde
     this.isSliding = probe.isSliding;
     this.isCrouching = probe.isCrouching;
+    this.isProne = probe.isProne;
+    this.isDiving = probe.isDiving;
     for (const k of PREDICTION_CARRY_FIELDS) this[k] = probe[k];
 
     if (errDist >= 2.0) {

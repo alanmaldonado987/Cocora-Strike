@@ -21,6 +21,12 @@ const _look = new THREE.Vector3();
 const _pos = new THREE.Vector3();
 const _target = new THREE.Vector3();
 const _dir = { x: 0, y: 0, z: 0 };
+/** Capa que la cámara no dibuja: el cuerpo del jugador espectado desde sus ojos (si no, se ve el interior de su cara). */
+const POV_HIDDEN_LAYER = 5;
+
+function setAvatarLayer(avatar, layer) {
+  avatar?.root?.traverse((o) => o.layers.set(layer));
+}
 
 export const spectatorMethods = {
   /** Estado del espectador (se crea al primer uso). */
@@ -92,6 +98,14 @@ export const spectatorMethods = {
     return `🕊 CÁMARA LIBRE — ${moveKeysHint()} moverse · ${keyHint('jump')} / ${keyHint('slide')} subir y bajar · ${keyHint('sprint')} rápido · ${keyHint('camera')}: seguir a un jugador · Esc: menú`;
   },
 
+  /** Deja de ocultar el cuerpo del jugador espectado (cambio de vista o de jugador, o al volver a jugar). */
+  releaseSpectatorPov() {
+    const s = this._spec;
+    if (!s?.povAvatar) return;
+    setAvatarLayer(s.povAvatar, 0);
+    s.povAvatar = null;
+  },
+
   /** Un fotograma de espectador: mueve la cámara según la vista elegida. */
   updateSpectator(dt, mapData) {
     const s = this.spectatorState();
@@ -114,6 +128,16 @@ export const spectatorMethods = {
     const cosP = Math.cos(this.pitch);
     _look.set(Math.sin(this.yaw) * cosP, Math.sin(this.pitch), Math.cos(this.yaw) * cosP).normalize();
 
+    // Desde sus ojos su propio cuerpo no se dibuja (solo para esta cámara); en las otras vistas sí
+    const povAvatar = s.mode === 'pov' && target ? target.avatar || null : null;
+    if (s.povAvatar !== povAvatar) {
+      this.releaseSpectatorPov();
+      if (povAvatar) {
+        setAvatarLayer(povAvatar, POV_HIDDEN_LAYER);
+        s.povAvatar = povAvatar;
+      }
+    }
+
     if (s.mode === 'pov' && target) {
       // Desde sus ojos, con su orientación (suavizada para que no tiemble)
       const p = target.position;
@@ -124,8 +148,8 @@ export const spectatorMethods = {
       this.pitch += (tPitch - this.pitch) * k;
       const cp = Math.cos(this.pitch);
       _look.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp).normalize();
-      // Un poco por delante de la cabeza para no ver el interior del modelo
-      _pos.set(p.x, p.y + PLAYER_EYE_HEIGHT, p.z).addScaledVector(_look, 0.22);
+      // A la altura de sus ojos (su cuerpo está oculto para esta cámara)
+      _pos.set(p.x, p.y + PLAYER_EYE_HEIGHT, p.z).addScaledVector(_look, 0.05);
       this.camera.position.copy(_pos);
     } else if (s.mode === 'follow' && target) {
       // Detrás del jugador, girando con el ratón; si hay una pared en medio, la cámara se acerca

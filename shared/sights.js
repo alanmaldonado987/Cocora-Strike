@@ -1,0 +1,179 @@
+// shared/sights.js
+// Miras (accesorios de punto de mira): definiciones, compatibilidad con cada arma y cálculo del FOV al apuntar.
+// Lo usan el cliente (retícula, zoom, HUD), el servidor (botín y catálogo) y las pruebas. Módulo hoja: sin imports.
+// @ts-check
+
+/**
+ * @typedef {Object} SightSpec
+ * @property {string} id
+ * @property {string} label nombre completo
+ * @property {string} short texto corto del HUD ("Mira 3x")
+ * @property {number} magnification aumentos (1 = sin zoom adicional)
+ * @property {boolean} scope true = óptica con máscara circular (pantalla completa); false = punto/holográfica
+ * @property {string} reticle id de retícula (ver RETICLES)
+ * @property {string} color color de la retícula
+ * @property {boolean} nightVision visión nocturna (fósforo verde)
+ * @property {string} housing carcasa del modelo 3D en el arma: tube (punto rojo redondo), box (reflex cuadrado), holo, scope_low (1.5x/2x), scope, scope_nv
+ * @property {number} tier orden para elegir la "mejor" mira automáticamente
+ * @property {number} lootWeight peso de aparición en el botín (más alto = más común)
+ * @property {number} lootCopies copias garantizadas repartidas por el mapa al iniciar
+ */
+
+/** Retículas disponibles (el dibujo SVG vive en client/js/ui/reticles.js). */
+export const RETICLES = Object.freeze(['dot', 'reflex', 'circle_dot', 'cross_thin', 'post_ticks', 'cross', 'chevron', 'x_mil', 'box', 'sniper']);
+
+/** @type {Readonly<Record<string, Readonly<SightSpec>>>} */
+export const SIGHTS = Object.freeze({
+  iron: Object.freeze({ id: 'iron', label: 'Mira de hierro', short: 'Mira de hierro', magnification: 1, scope: false, reticle: 'none', color: '#ffffff', nightVision: false, housing: 'none', tier: 0, lootWeight: 0, lootCopies: 0 }),
+  red_dot: Object.freeze({ id: 'red_dot', label: 'Mira de punto rojo', short: 'Punto rojo', magnification: 1, scope: false, reticle: 'dot', color: '#ff3b30', nightVision: false, housing: 'tube', tier: 1, lootWeight: 5, lootCopies: 3 }),
+  reflex: Object.freeze({ id: 'reflex', label: 'Mira réflex (círculo rojo)', short: 'Réflex', magnification: 1, scope: false, reticle: 'reflex', color: '#ff2a2a', nightVision: false, housing: 'box', tier: 2, lootWeight: 4, lootCopies: 3 }),
+  holo: Object.freeze({ id: 'holo', label: 'Mira holográfica 1.25x', short: 'Holo 1.25x', magnification: 1.25, scope: false, reticle: 'circle_dot', color: '#ff5a4d', nightVision: false, housing: 'holo', tier: 3, lootWeight: 3, lootCopies: 2 }),
+  x1_5: Object.freeze({ id: 'x1_5', label: 'Mira telescópica 1.5x', short: 'Mira 1.5x', magnification: 1.5, scope: true, reticle: 'cross_thin', color: '#fca5a5', nightVision: false, housing: 'scope_low', tier: 4, lootWeight: 3, lootCopies: 2 }),
+  x2: Object.freeze({ id: 'x2', label: 'Mira telescópica 2x', short: 'Mira 2x', magnification: 2, scope: true, reticle: 'post_ticks', color: '#fde68a', nightVision: false, housing: 'scope_low', tier: 5, lootWeight: 2.6, lootCopies: 2 }),
+  x2_5: Object.freeze({ id: 'x2_5', label: 'Mira telescópica 2.5x', short: 'Mira 2.5x', magnification: 2.5, scope: true, reticle: 'cross', color: '#f8fafc', nightVision: false, housing: 'scope', tier: 6, lootWeight: 2.4, lootCopies: 2 }),
+  x3: Object.freeze({ id: 'x3', label: 'Mira telescópica 3x', short: 'Mira 3x', magnification: 3, scope: true, reticle: 'chevron', color: '#fde047', nightVision: false, housing: 'scope', tier: 7, lootWeight: 1.8, lootCopies: 2 }),
+  x4: Object.freeze({ id: 'x4', label: 'Mira telescópica 4x', short: 'Mira 4x', magnification: 4, scope: true, reticle: 'x_mil', color: '#f8fafc', nightVision: false, housing: 'scope', tier: 8, lootWeight: 1, lootCopies: 1 }),
+  night: Object.freeze({ id: 'night', label: 'Mira de visión nocturna 3x', short: 'Visión nocturna 3x', magnification: 3, scope: true, reticle: 'box', color: '#86efac', nightVision: true, housing: 'scope_nv', tier: 9, lootWeight: 0.6, lootCopies: 1 })
+});
+
+/** Ids de miras que se pueden recoger (todas menos la de hierro). */
+export const ATTACHABLE_SIGHT_IDS = Object.freeze(Object.keys(SIGHTS).filter((id) => id !== 'iron'));
+
+/** Prefijo del tipo de botín de una mira: 'sight_red_dot'. */
+export const SIGHT_LOOT_PREFIX = 'sight_';
+
+/** @param {string} sightId */
+export const sightLootType = (sightId) => SIGHT_LOOT_PREFIX + sightId;
+
+/**
+ * Id de mira de un tipo de botín ('sight_x3' -> 'x3'), o null si no es una mira.
+ * @param {string} lootType
+ * @returns {string | null}
+ */
+export function sightIdFromLootType(lootType) {
+  if (typeof lootType !== 'string' || !lootType.startsWith(SIGHT_LOOT_PREFIX)) return null;
+  const id = lootType.slice(SIGHT_LOOT_PREFIX.length);
+  return id !== 'iron' && Object.hasOwn(SIGHTS, id) ? id : null;
+}
+
+/** Entradas de LOOT_TYPES de todas las miras (se mezclan en shared/config.js). */
+export function sightLootTypes() {
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const id of ATTACHABLE_SIGHT_IDS) {
+    const s = SIGHTS[id];
+    out[sightLootType(id)] = { id: sightLootType(id), label: s.label, color: s.color, pickupRadius: 1.7, autoPickup: false, sight: id };
+  }
+  return out;
+}
+
+const MAGNIFIED = ['x1_5', 'x2', 'x2_5', 'x3', 'x4', 'night'];
+/**
+ * Miras que admite cada arma (pistolas y revólver: solo punto rojo; escopeta: punto rojo y holográfica; las armas
+ * largas de cargador también ópticas; francotirador: solo visión nocturna, porque su mira de fábrica ya es un
+ * telescopio de 2 aumentos; puños, pesadas y explosivos: ninguna).
+ * @type {Readonly<Record<string, readonly string[]>>}
+ */
+const COMPATIBLE = Object.freeze({
+  pistol: Object.freeze(['red_dot', 'reflex']),
+  revolver: Object.freeze(['red_dot', 'reflex']),
+  shotgun: Object.freeze(['red_dot', 'reflex', 'holo', 'x1_5']),
+  smg: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  assault_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  lmg_m60: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  sniper: Object.freeze(['night'])
+});
+const NONE = Object.freeze(/** @type {string[]} */ ([]));
+
+/**
+ * Miras compatibles con un arma (sin asignar memoria: devuelve listas congeladas compartidas).
+ * @param {string} weaponId
+ * @returns {readonly string[]}
+ */
+export function compatibleSights(weaponId) {
+  return COMPATIBLE[weaponId] || NONE;
+}
+
+/**
+ * @param {string} weaponId
+ * @param {string} sightId
+ */
+export function isSightCompatible(weaponId, sightId) {
+  return compatibleSights(weaponId).includes(sightId);
+}
+
+/**
+ * La mejor mira (mayor `tier`) entre las que se tienen y valen para el arma; 'iron' si no hay ninguna.
+ * @param {string} weaponId
+ * @param {Record<string, boolean> | null | undefined} owned
+ */
+export function bestSight(weaponId, owned) {
+  const list = compatibleSights(weaponId);
+  let best = 'iron';
+  let bestTier = 0;
+  if (!owned) return best;
+  for (let i = 0; i < list.length; i++) {
+    const id = list[i];
+    if (owned[id] && SIGHTS[id].tier > bestTier) {
+      best = id;
+      bestTier = SIGHTS[id].tier;
+    }
+  }
+  return best;
+}
+
+/**
+ * Siguiente mira de la rotación [hierro, ...compatibles que se tienen] tras `current` (tecla de cambio de mira).
+ * @param {string} weaponId
+ * @param {Record<string, boolean> | null | undefined} owned
+ * @param {string} current
+ */
+export function nextSight(weaponId, owned, current) {
+  const list = compatibleSights(weaponId);
+  // Rotación sin asignar: se recorre la lista a partir de la posición de la actual
+  const startIdx = current === 'iron' ? -1 : list.indexOf(current);
+  for (let step = 1; step <= list.length + 1; step++) {
+    const idx = startIdx + step;
+    if (idx >= list.length) return 'iron';
+    if (owned && owned[list[idx]]) return list[idx];
+  }
+  return 'iron';
+}
+
+const DEG = Math.PI / 180;
+/**
+ * FOV vertical resultante de ampliar `fovDeg` por `magnification` aumentos (relación de tangentes, como una óptica).
+ * @param {number} fovDeg
+ * @param {number} magnification
+ */
+export function fovForMagnification(fovDeg, magnification) {
+  const m = Math.max(1, magnification);
+  return 2 * Math.atan(Math.tan((fovDeg * DEG) / 2) / m) / DEG;
+}
+
+/** FOV de partida sobre el que se calculan los aumentos de las ópticas (el de primera persona de fábrica). */
+export const SIGHT_BASE_FOV = 78;
+
+/**
+ * FOV objetivo al apuntar con una mira:
+ * - hierro y punto rojo: el FOV de apuntado del arma (adsFov);
+ * - holográfica: el del arma ampliado 1.25x;
+ * - ópticas: SIGHT_BASE_FOV ampliado por sus aumentos (nunca más ancho que el del arma).
+ * @param {string} sightId
+ * @param {number} weaponAdsFov
+ */
+export function adsFovForSight(sightId, weaponAdsFov) {
+  const s = SIGHTS[sightId] || SIGHTS.iron;
+  if (s.magnification <= 1) return weaponAdsFov;
+  if (!s.scope) return fovForMagnification(weaponAdsFov, s.magnification);
+  return Math.min(weaponAdsFov, fovForMagnification(SIGHT_BASE_FOV, s.magnification));
+}
+
+/**
+ * Los dos niveles de zoom del francotirador: el de siempre y uno más lejano. Alternan con la tecla de zoom.
+ */
+export const SNIPER_ZOOMS = Object.freeze([
+  Object.freeze({ fov: 22, label: '8X' }),
+  Object.freeze({ fov: 11, label: '16X' })
+]);

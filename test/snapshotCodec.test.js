@@ -31,6 +31,7 @@ function fullPlayer(id, overrides = {}) {
     throwables: { 'v2:molotov': 2 },
     character: 'selva',
     team: 'A',
+    parachute: 'parachute_military',
     ...overrides
   };
 }

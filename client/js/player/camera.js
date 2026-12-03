@@ -9,8 +9,8 @@ import {
   CAMERA_FEEL_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
-  PLAYER_SLIDE_EYE_HEIGHT,
   PLAYER_PRONE_EYE_HEIGHT,
+  PLAYER_SLIDE_EYE_HEIGHT,
   stepCriticallyDampedSpring,
   stepCriticallyDampedSpring3D,
   raycastVoxels,
@@ -176,9 +176,10 @@ export const cameraMethods = {
     }
 
     const wSpec = WEAPONS[this.equipped] || WEAPONS.fists;
-    const camX = this.x + (this.reconcileOffsetX || 0);
-    const camY = this.y + (this.reconcileOffsetY || 0);
-    const camZ = this.z + (this.reconcileOffsetZ || 0);
+    // Posición de render: interpolada entre pasos fijos + suavizado de reconciliación (controller.js)
+    const camX = this.x + (this.renderOffsetX || 0);
+    const camY = this.y + (this.renderOffsetY || 0);
+    const camZ = this.z + (this.renderOffsetZ || 0);
 
     // Apertura progresiva de FOV (+3° a +5°) proporcional a la velocidad real alcanzada al esprintar/deslizarse
     const horizSpeed = Math.hypot(this.vx || 0, this.vz || 0);
@@ -203,17 +204,17 @@ export const cameraMethods = {
     if ((this.viewMode === 'first' || sniperAds) && this.alive) {
       let targetFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov + sprintFovDelta;
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
-      else if (this.aimingZoom && this.equipped !== 'fists') targetFov = wSpec.adsFov || 56;
+      else if (this.aimingZoom && this.equipped !== 'fists') targetFov = this.getAdsFov(wSpec);
       const newFirstFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
       if (Math.abs(newFirstFov - this.camera.fov) > 0.005) {
         this.camera.fov = newFirstFov;
         this.camera.updateProjectionMatrix();
       }
 
-      const targetEye = this.isSliding
-        ? PLAYER_SLIDE_EYE_HEIGHT
-        : this.isProne
+      const targetEye = this.isProne || this.isDiving
         ? PLAYER_PRONE_EYE_HEIGHT
+        : this.isSliding
+        ? PLAYER_SLIDE_EYE_HEIGHT
         : this.isCrouching
         ? PLAYER_CROUCH_EYE_HEIGHT
         : PLAYER_EYE_HEIGHT;
@@ -228,8 +229,9 @@ export const cameraMethods = {
       let bobY = 0;
       if (canApplyBob) {
         const ampScale = bobSpeedWeight * bobSprintScale * adsBobAtten;
-        bobX = Math.cos(this.walkPhase) * CAMERA_FEEL_CONFIG.headBobFirstAmpX * ampScale;
-        bobY = Math.sin(this.walkPhase * 2) * CAMERA_FEEL_CONFIG.headBobFirstAmpY * ampScale;
+        const phase = this.renderWalkPhase ?? this.walkPhase;
+        bobX = Math.cos(phase) * CAMERA_FEEL_CONFIG.headBobFirstAmpX * ampScale;
+        bobY = Math.sin(phase * 2) * CAMERA_FEEL_CONFIG.headBobFirstAmpY * ampScale;
       }
 
       this.camera.position.set(
@@ -247,7 +249,7 @@ export const cameraMethods = {
     // Mortero emplazado: el clic derecho no hace zoom; la cámara se aleja y sube para ver al artillero y la parábola
     const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
     let targetFov = this.aimingZoom && !deployCam
-      ? (wSpec.adsFov || 54)
+      ? this.getAdsFov(wSpec)
       : CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);
     const newThirdFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
@@ -300,7 +302,7 @@ export const cameraMethods = {
     );
 
     const thirdBobY = canApplyBob
-      ? Math.sin(this.walkPhase * 2) * CAMERA_FEEL_CONFIG.headBobThirdAmpY * bobSpeedWeight * bobSprintScale * adsBobAtten
+      ? Math.sin((this.renderWalkPhase ?? this.walkPhase) * 2) * CAMERA_FEEL_CONFIG.headBobThirdAmpY * bobSpeedWeight * bobSprintScale * adsBobAtten
       : 0;
 
     // El hombro no puede quedar dentro de una pared (pegado a un muro a la derecha): desde ahí los rayos hacia

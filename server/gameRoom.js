@@ -25,9 +25,13 @@ import {
 } from '../shared/mapData.js';
 import { createWeaponInventory, serializeUnlockedWeapons } from '../shared/weapons.js';
 import { TICK_RATE, TICK_DT } from './room/constants.js';
+
+const TICK_MS = 1000 / TICK_RATE;
+const TICK_EARLY_TOLERANCE_MS = 4;
+const MAX_CATCHUP_TICKS = 4;
 import { WorldTickEncoder } from '../shared/snapshotCodec.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
-import { DEFAULT_LOADOUT, randomCharacter } from '../shared/loadout.js';
+import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loadout.js';
 
 /** Tras el fin de partida, vuelta automática al lobby si el anfitrión no la pide. */
 export const GAME_OVER_AUTO_LOBBY_MS = 30_000;
@@ -98,7 +102,54 @@ export class GameRoom {
     this.matchStartTime = 0;
     this.stormDamageAccum = 0;
 
-    this.tickInterval = setInterval(() => this.tick(), 1000 / TICK_RATE);
+    // Programador del tick con acumulador sobre performance.now(): setInterval se retrasa unos ms en cada
+    // vuelta y, sin compensar, el servidor simulaba menos tiempo del real (deriva) o daba dos ticks seguidos.
+    this._tickAccMs = 0;
+    this._tickLastAt = performance.now();
+    this._tickClockMs = Date.now();
+    this._tickErrorLoggedAt = 0;
+    this.tickInterval = setInterval(() => this.runScheduledTicks(), TICK_MS);
+  }
+
+  /**
+   * Ejecuta los ticks que tocan según el tiempo real transcurrido (máx. MAX_CATCHUP_TICKS seguidos tras un
+   * bloqueo del proceso). Un error en un tick ya no tumba el servidor ni deja la sala congelada: se registra
+   * (como mucho una vez cada 5 s) y la partida sigue en el tick siguiente.
+   */
+  runScheduledTicks() {
+    const t = performance.now();
+    this._tickAccMs += t - this._tickLastAt;
+    this._tickLastAt = t;
+    if (this._tickAccMs > TICK_MS * MAX_CATCHUP_TICKS) {
+      // Pausa larga (GC, disco, depurador): no recuperar en avalancha, retomar desde ahora
+      this._tickAccMs = TICK_MS;
+      this._tickClockMs = Date.now() - TICK_MS;
+    }
+    // Tolerancia de unos ms: setInterval a veces dispara un pelo antes y no debe saltarse el tick
+    while (this._tickAccMs >= TICK_MS - TICK_EARLY_TOLERANCE_MS) {
+      this._tickAccMs -= TICK_MS;
+      this._tickClockMs += TICK_MS;
+      try {
+        this.tick();
+      } catch (err) {
+        const nowWall = Date.now();
+        if (nowWall - this._tickErrorLoggedAt > 5000) {
+          this._tickErrorLoggedAt = nowWall;
+          console.error('[GameRoom] error en tick (la partida continúa):', err);
+        }
+      }
+    }
+  }
+
+  /**
+   * Hora del tick para snapshots y compensación de latencia: avanza exactamente TICK_MS por tick, así el
+   * cliente interpola sobre intervalos regulares (sin el jitter de setInterval). Si se separa del reloj real
+   * más de 100 ms (tick llamado a mano en tests, pausa larga) se usa el reloj real.
+   * @param {number} now Date.now()
+   */
+  tickTimeMs(now) {
+    const c = this._tickClockMs;
+    return c !== undefined && Math.abs(now - c) <= 100 ? c : now;
   }
 
   /**
@@ -125,8 +176,10 @@ export class GameRoom {
       colorIdx,
       // Apariencia de armas: los humanos la eligen en la armería del lobby; los bots varían al azar
       weaponSkins: isBot ? randomWeaponSkins() : { ...DEFAULT_WEAPON_SKINS },
-      // Personaje y arma inicial (selector de la sala); los bots, uniforme al azar y sin arma inicial
-      loadout: isBot ? { character: randomCharacter(), weapon: 'fists' } : { ...DEFAULT_LOADOUT },
+      // Personaje, paracaídas y arma inicial (selector de la sala); los bots eligen uniforme y paracaídas al azar
+      loadout: isBot
+        ? { character: randomCharacter(), weapon: 'fists', parachute: randomParachute() }
+        : { ...DEFAULT_LOADOUT },
       seatIndex: 0,
       cabinDisembarkStartAt: 0,
       cabinProgress: 0,
@@ -170,6 +223,9 @@ export class GameRoom {
       fallPeakY: 20,
       airPeakY: 20,
       lastProcessedSeq: 0,
+      // Pasos de entrada pendientes y crédito de simulación (ver runQueuedInputSteps en room/playerActions.js)
+      inputQueue: [],
+      stepCredit: 0,
       lastAlertedById: null,
       alertedUntil: 0,
       equipped: 'fists',
@@ -341,10 +397,14 @@ export class GameRoom {
         }
       }
 
-    if (p.isBot) {
-      this.updateBot(p, TICK_DT, now, allParticipants);
-    } else if (p.state === PLAYER_STATE.GROUND) {
-        applyEntitySeparation(p, allParticipants, PLAYER_RADIUS, TICK_DT, this.map);
+      if (p.isBot) {
+        this.updateBot(p, TICK_DT, now, allParticipants);
+      } else {
+        // Movimiento de los humanos a ritmo fijo: 3 pasos de 1/60 s por tick (ver handlePlayerInput)
+        this.runQueuedInputSteps(p);
+        if (p.alive && p.state === PLAYER_STATE.GROUND) {
+          applyEntitySeparation(p, allParticipants, PLAYER_RADIUS, TICK_DT, this.map);
+        }
       }
 
       if (p.state !== PLAYER_STATE.PLANE) {
@@ -367,7 +427,8 @@ export class GameRoom {
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateExplosives(TICK_DT, now);
 
-    this.recordPositionHistory(now);
+    const tickTime = this.tickTimeMs(now);
+    this.recordPositionHistory(tickTime);
 
     // Interés de la fauna: posiciones de los humanos (los bots no necesitan recibir snapshots)
     const interest = this._interestBuf;
@@ -377,7 +438,7 @@ export class GameRoom {
     }
 
     this.io.emit(S2C.WORLD_TICK, this.tickEncoder.encode({
-      t: now, // hora del servidor (ms): el cliente interpola las entidades remotas con ella
+      t: tickTime, // hora del tick (ms, pasos regulares de 50 ms): el cliente interpola las entidades remotas con ella
       interest,
       players: this.serializePlayers(),
       wildlife: this.serializeWildlife(),
@@ -441,6 +502,7 @@ export class GameRoom {
         weaponSkins: p.weaponSkins,
         character: p.loadout?.character || 'auto',
         team: p.team || null,
+        parachute: p.loadout?.parachute || 'auto',
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)

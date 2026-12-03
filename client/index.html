@@ -267,8 +267,12 @@
             <div class="loadout-title">🪖 Personaje</div>
             <div id="character-cards" class="loadout-cards loadout-cards-characters" aria-label="Personaje"></div>
           </div>
+          <div class="loadout-group">
+            <div class="loadout-title">🪂 Paracaídas de inserción</div>
+            <div id="parachute-cards" class="loadout-cards loadout-cards-parachutes" aria-label="Paracaídas"></div>
+          </div>
         </div>
-        <p class="lb-drawer-note">Todos aparecen con el machete: las armas, la munición y los explosivos se consiguen en el mapa.</p>
+        <p class="lb-drawer-note">Elige tu uniforme y el paracaídas con el que saltarás del avión. Todos aparecen con machete y las armas se consiguen en el mapa.</p>
       </div>
     </div>
 
@@ -353,15 +357,14 @@
     <!-- Mira Telescópica de Francotirador (Zoom Óptico FOV 22) -->
     <div id="sniper-scope-overlay" class="sniper-scope hidden">
       <div class="scope-circle">
-        <span class="scope-line-h"></span>
-        <span class="scope-line-v"></span>
-        <span class="scope-center-dot"></span>
-        <span class="scope-mil m-left"></span>
-        <span class="scope-mil m-right"></span>
-        <span class="scope-mil m-bottom"></span>
-        <div class="scope-telemetry">ÓPTICA CÓNDOR 8X · CALIBRADA</div>
+        <svg id="scope-reticle" class="scope-reticle" viewBox="0 0 100 100" aria-hidden="true"></svg>
+        <div id="scope-telemetry" class="scope-telemetry">ÓPTICA CÓNDOR 8X · CALIBRADA</div>
       </div>
     </div>
+    <!-- Mira de punto rojo / holográfica: retícula pequeña brillante en el centro, sin máscara -->
+    <svg id="reflex-reticle" class="reflex-reticle hidden" viewBox="0 0 100 100" aria-hidden="true"></svg>
+    <!-- Visión nocturna: líneas de barrido y ruido sobre la imagen (el filtro verde va en el canvas) -->
+    <div id="nv-overlay" class="nv-overlay hidden"></div>
 
     <!-- 1. ESQUINA SUPERIOR IZQUIERDA: Minimapa Circular con Radar + Estado de Tormenta -->
     <div class="hud-top-left">
@@ -479,6 +482,7 @@
       <div class="ammo-box">
         <div class="weapon-header-row">
           <div id="weapon-name" class="weapon-title">MACHETE CAFETERO</div>
+          <div id="weapon-sight" class="weapon-sight hidden"></div>
         </div>
         <div class="weapon-body-row">
           <svg id="weapon-icon-svg" class="weapon-silhouette" viewBox="0 0 120 38" aria-hidden="true">

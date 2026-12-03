@@ -2,7 +2,7 @@
 // Ventana de Ajustes (desde el lobby con el botón ⚙ o en partida desde el menú Esc). Pestañas:
 //   General  — sensibilidad del ratón, invertir eje Y, campo de visión, contador de FPS, bloquear atajos del navegador;
 //   Audio    — volumen general, música, ambiente, efectos y cada tipo de efecto (armas, explosiones, jugador…);
-//   Gráficos — calidad baja / media / alta y usar WebGL o WebGPU (se aplican al recargar la página);
+//   Gráficos — calidad automática / mínima / baja / media / alta (al momento, sin recargar) y WebGL o WebGPU (al recargar);
 //   Controles — tecla de cada acción (clic en la tecla y pulsar la nueva; Esc cancela).
 // Todo se guarda al momento en el navegador (core/settings.js).
 
@@ -14,18 +14,18 @@ import {
   keyForAction,
   keyLabel
 } from '../core/settings.js';
-import { readQualityPreset } from '../core/quality.js';
+import { readQualityPreset, resolveQualityId, clearAutoDowngrade } from '../core/quality.js';
 import { readRenderBackend, readSavedRenderBackend, saveRenderBackend } from '../core/renderBackend.js';
 
 const QUALITY_KEY = 'cocora.calidad';
-const QUALITY_LABEL = { baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)' };
+const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)' };
 // Teclas que no se pueden asignar (las usa el navegador o el juego para otra cosa)
 const RESERVED = new Set(['Escape', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight']);
 
 /**
  * @param {{ onClose?: () => void }} [deps]
  */
-export function createSettingsMenu({ onClose } = {}) {
+export function createSettingsMenu({ onClose, onQualityChange } = {}) {
   const el = document.createElement('div');
   el.id = 'settings-menu';
   el.className = 'set-menu hidden';
@@ -105,7 +105,6 @@ export function createSettingsMenu({ onClose } = {}) {
   const webglBox = el.querySelector('[data-webgl]');
   const webglNote = el.querySelector('[data-webgl-note]');
   // Lo que está funcionando en esta carga de la página (lo guardado cambia al tocar los ajustes)
-  const activeQuality = readQualityPreset().id;
   const activeBackend = readRenderBackend();
   let capturing = null; // id de la acción que espera tecla
 
@@ -142,15 +141,16 @@ export function createSettingsMenu({ onClose } = {}) {
       const out = input.parentElement.querySelector('output');
       if (out) out.textContent = fmt[k] ? fmt[k](s[k]) : String(s[k]);
     }
-    let saved = activeQuality;
+    const active = readQualityPreset().id;
+    let saved = 'auto';
     try {
-      saved = localStorage.getItem(QUALITY_KEY) || activeQuality;
+      saved = localStorage.getItem(QUALITY_KEY) || 'auto';
     } catch {}
     qualitySel.value = saved;
     qualityNote.textContent =
-      saved !== activeQuality
-        ? '⚠ La nueva calidad se aplica al recargar la página (fuera de partida se recarga sola al cerrar).'
-        : 'Baja: menos resolución, sombras y vegetación. Úsala si el juego va a tirones.';
+      saved === 'auto'
+        ? `Automática: este equipo usa «${QUALITY_LABEL[active]}». Si en partida no llega, baja un escalón sola.`
+        : 'Baja / Mínima: menos resolución, sombras y vegetación. Úsalas si el juego va a tirones.';
     const backend = readSavedRenderBackend();
     webglBox.checked = backend === 'webgl';
     webglNote.textContent =
@@ -178,8 +178,12 @@ export function createSettingsMenu({ onClose } = {}) {
 
   qualitySel.addEventListener('change', () => {
     try {
-      localStorage.setItem(QUALITY_KEY, qualitySel.value);
+      if (qualitySel.value === 'auto') localStorage.removeItem(QUALITY_KEY);
+      else localStorage.setItem(QUALITY_KEY, qualitySel.value);
     } catch {}
+    clearAutoDowngrade();
+    // Se aplica al momento (sombras, resolución, pasto, MSAA); la densidad de vegetación del mapa, en el próximo mapa
+    onQualityChange?.(resolveQualityId(qualitySel.value));
     render();
   });
 
@@ -254,8 +258,8 @@ export function createSettingsMenu({ onClose } = {}) {
     if (el.classList.contains('hidden')) return;
     capturing = null;
     el.classList.add('hidden');
-    // La calidad o el renderer elegidos difieren de los que están funcionando: hace falta recargar para aplicarlos
-    onClose?.({ needsReload: qualitySel.value !== activeQuality || readSavedRenderBackend() !== activeBackend });
+    // La calidad se aplica al momento (onQualityChange); el motor de dibujo (WebGL/WebGPU) necesita recargar
+    onClose?.({ needsReload: readSavedRenderBackend() !== activeBackend });
   }
 
   return { open, close, isOpen: () => !el.classList.contains('hidden'), isCapturing: () => capturing !== null };

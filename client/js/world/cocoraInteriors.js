@@ -6,7 +6,11 @@
 //   cuadros del Cocora, canastos cafeteros y lámparas cálidas) unificado en geometrías para InstancedMesh.
 
 import * as THREE from 'three';
-import { buildColonialRailingGeo } from '/Modelos%203D/cocoraModels.js';
+import {
+  MODEL_TEX,
+  applyArchitecturalBoxUVs,
+  buildColonialRailingGeo
+} from '/Modelos%203D/cocoraModels.js';
 import { mergeOrganicParts, perturbGeometry } from './materials.js';
 
 let _interiorPlasterMat = null;
@@ -49,11 +53,14 @@ function getFacadeSignMaterial(label, zocaloColor) {
   return mat;
 }
 
-/** Material compartido de pared interior blanca encalada (mate con ligero tono cálido de bahareque). */
+/** Material compartido de pared interior blanca encalada (bahareque con textura y relieve sutil de llana). */
 function getInteriorPlasterMaterial() {
   if (!_interiorPlasterMat) {
     _interiorPlasterMat = new THREE.MeshStandardMaterial({
-      color: '#f6f2e8',
+      map: MODEL_TEX.baharequePlaster([1, 1]),
+      bumpMap: MODEL_TEX.baharequeBump([1, 1]),
+      bumpScale: 0.055,
+      color: '#f7f3ea',
       roughness: 0.89,
       metalness: 0.02
     });
@@ -61,12 +68,15 @@ function getInteriorPlasterMaterial() {
   return _interiorPlasterMat;
 }
 
-/** Obtiene un material PBR consolidable para molduras/zócalos interiores en paleta tradicional cafetera. */
+/** Obtiene un material PBR consolidable con relieve de zócalo tallado de Salento en paleta tradicional cafetera. */
 function getInteriorAccentMaterial(hex, roughness = 0.72) {
   const key = `${hex}|${roughness}`;
   let m = _accentZocaloCache.get(key);
   if (!m) {
     m = new THREE.MeshStandardMaterial({
+      map: MODEL_TEX.salentoZocalo([1, 1]),
+      bumpMap: MODEL_TEX.salentoZocaloBump([1, 1]),
+      bumpScale: 0.085,
       color: hex,
       roughness,
       metalness: 0.04
@@ -112,9 +122,19 @@ export function buildHouseInteriorArchitecture(b, g, CM, sharedMaterials) {
   const inHalfD = b.d * 0.5 - wt * 0.5;
   const balconyFrontSouth = b.doorSide !== 'north';
 
-  const addStaticBox = (sx, sy, sz, px, py, pz, mat, rotX = 0, rotY = 0) => {
+  const addStaticBox = (sx, sy, sz, px, py, pz, mat, rotX = 0, rotY = 0, yAnchor = null) => {
     if (sx <= 0.03 || sy <= 0.02 || sz <= 0.03) return null;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+    const isZoc = mat === zocaloIntMat || mat === trimAccentMat;
+    const geo = applyArchitecturalBoxUVs(
+      new THREE.BoxGeometry(sx, sy, sz),
+      px,
+      py,
+      pz,
+      isZoc ? 1.6 : 2.2,
+      isZoc ? Math.max(0.2, sy) : 2.2,
+      isZoc ? (yAnchor ?? py - sy * 0.5) : null
+    );
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(px, py, pz);
     if (rotX !== 0 || rotY !== 0) mesh.rotation.set(rotX, rotY, 0);
     mesh.castShadow = false;

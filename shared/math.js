@@ -159,24 +159,34 @@ export function stepFireAccumulator(cadenceState, dt, triggerHeld, triggerPresse
 
 /**
  * Resorte de retroceso visual de dos etapas (golpe rápido hacia el objetivo + retorno amortiguado al centro).
+ * Sin asignaciones de memoria. `recoilState.recover` (opcional, 1 por defecto) escala la velocidad de retorno según el
+ * arma, y `sinceShot`/`shots` cuentan la ráfaga en curso (ver shared/recoil.js).
+ * @param {{ targetPitch: number, targetYaw: number, pitch: number, pitchVel: number, yaw: number, yawVel: number, recover?: number, sinceShot?: number, shots?: number }} recoilState
+ * @param {number} dt
+ * @param {{ recoilKickOmega: number, recoilReturnOmega: number }} cfg
  */
 export function stepRecoilSpring(recoilState, dt, cfg) {
   if (!(dt > 0)) return recoilState;
-  const returnDecay = Math.exp(-cfg.recoilReturnOmega * dt);
+  const returnDecay = Math.exp(-cfg.recoilReturnOmega * (recoilState.recover || 1) * dt);
   recoilState.targetPitch *= returnDecay;
   recoilState.targetYaw *= returnDecay;
   if (Math.abs(recoilState.targetPitch) < 1e-5) recoilState.targetPitch = 0;
   if (Math.abs(recoilState.targetYaw) < 1e-5) recoilState.targetYaw = 0;
+  recoilState.sinceShot = (recoilState.sinceShot || 0) + dt;
 
-  const pitchSpring = { value: recoilState.pitch, vel: recoilState.pitchVel };
-  stepCriticallyDampedSpring(pitchSpring, recoilState.targetPitch, cfg.recoilKickOmega, dt);
-  recoilState.pitch = pitchSpring.value;
-  recoilState.pitchVel = pitchSpring.vel;
+  // Resorte críticamente amortiguado en línea (idéntico a stepCriticallyDampedSpring, sin objetos temporales)
+  const omega = cfg.recoilKickOmega;
+  const exp = Math.exp(-omega * dt);
 
-  const yawSpring = { value: recoilState.yaw, vel: recoilState.yawVel };
-  stepCriticallyDampedSpring(yawSpring, recoilState.targetYaw, cfg.recoilKickOmega, dt);
-  recoilState.yaw = yawSpring.value;
-  recoilState.yawVel = yawSpring.vel;
+  const dp = recoilState.pitch - recoilState.targetPitch;
+  const cp = recoilState.pitchVel + omega * dp;
+  recoilState.pitch = recoilState.targetPitch + (dp + cp * dt) * exp;
+  recoilState.pitchVel = (recoilState.pitchVel - omega * cp * dt) * exp;
+
+  const dy = recoilState.yaw - recoilState.targetYaw;
+  const cy = recoilState.yawVel + omega * dy;
+  recoilState.yaw = recoilState.targetYaw + (dy + cy * dt) * exp;
+  recoilState.yawVel = (recoilState.yawVel - omega * cy * dt) * exp;
 
   return recoilState;
 }

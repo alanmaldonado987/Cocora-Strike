@@ -27,6 +27,7 @@ import { WEAPONS } from '../../shared/config.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade } from '../../shared/grenade.js';
 import { solveLobVelocity } from '../../shared/ballistics.js';
+import { ATTACHABLE_SIGHT_IDS } from '../../shared/sights.js';
 
 const MAX_PROJECTILE_LIFE_MS = 20_000;
 const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
@@ -142,6 +143,9 @@ export const explosivesMethods = {
       if (spec.ownReserve) slot.reserve = PRACTICE_OWN_RESERVE;
     }
     p.reserveAmmo = PRACTICE_RESERVE_AMMO;
+    // Todas las miras (el cliente también las activa al empezar la práctica)
+    p.attachments = {};
+    for (const id of ATTACHABLE_SIGHT_IDS) p.attachments[id] = true;
     p.medkits = Math.max(p.medkits || 0, 5);
     p.bandages = Math.max(p.bandages || 0, 5);
     // Todos los explosivos; el de fragmentación queda en la mano
@@ -395,6 +399,8 @@ export const explosivesMethods = {
       if (win.broken) continue;
       if (Math.hypot(win.x - x, win.y + win.height * 0.5 - y, win.z - z) <= r * 1.3) this.shatterWindow(win);
     }
+    // Casas destructibles: la onda arranca fragmentos de muro y techo
+    this.damageHousesByBlast(x, y, z, cfg);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {
       if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);

@@ -39,6 +39,8 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
   hacienda_courtyard: { dims: [12.0, 4.378, 6.917], size: 12.0 },
   terracotta_cottages: { dims: [13.5, 4.331, 5.884], size: 13.5 },
   colonial_park: { dims: [12.838, 2.157, 13.0], size: 13.0 },
+  // Casa de Salento destructible (Meshy): no se coloca aquí sino en destructibleHouses.js, por fragmentos
+  salento_destructible: { dims: [12.0, 7.671, 11.692], size: 12.0 },
   // Modelos de CocoraStrikeUnity (tools/import_unity_assets.mjs)
   ruined_house: { dims: [0.95, 0.55, 0.94], size: 10 },
   uh1h_wreck: { dims: [0.96, 0.28, 0.19], size: 14 },
@@ -99,6 +101,18 @@ function placeProxyWithCarves(key, proxy, placement, emitBox) {
     for (const b of pieces) emitBox(b[0], b[1], b[2], b[3], b[4], b[5]);
   });
 }
+
+/**
+ * Botín que acompaña a cada edificación de época (antes ninguna tenía): [tipo preferido, lado]. Se coloca pegado al
+ * borde de la caja del modelo (a ras del suelo de la parcela nivelada), nunca dentro de sus cajas de colisión.
+ */
+const ERA_LOOT = Object.freeze({
+  camp_shelter: 'bandage',
+  andean_ruins: 'revolver',
+  ah64_wreck: 'ammo',
+  uh1h_wreck: 'ammo',
+  colonial_park: 'medkit'
+});
 
 /**
  * Qué edificaciones van junto a cada POI (por orden de preferencia).
@@ -202,6 +216,13 @@ export function placeEraStructures(ctx) {
             colliders.addBox(x - halfX, x + halfX, y, y + h, z - halfZ, z + halfZ, true, 'era_structure', meta);
           }
           exclusion.register(x, z, reach);
+          if (ctx.addLootSpawn && ERA_LOOT[key]) {
+            // Pegado al borde de la caja, mirando al POI, para que quede a la vista y sin tapar por el modelo
+            const toPoi = Math.atan2(poi.x - x, poi.z - z);
+            const ex = x + Math.sin(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
+            const ez = z + Math.cos(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
+            ctx.addLootSpawn(ex, getTerrainHeightAt(ex, ez) + 0.03, ez, ERA_LOOT[key], false);
+          }
           out.push({ key, x, y, z, rotY, w, h, d });
           placed = true;
         }

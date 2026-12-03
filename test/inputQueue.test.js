@@ -1,0 +1,93 @@
+// Cola de entradas del servidor: los pasos del cliente se consumen a ritmo fijo en el tick (fluidez para los demás
+// jugadores y sin speedhack enviando más pasos de los que permite el tiempo real).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GameRoom } from '../server/gameRoom.js';
+
+function createRoomWithPlayer() {
+  const io = { emit() {}, to() { return io; } };
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  room.phase = 'playing';
+  const p = room.createFreshParticipant('p1', 'Cola');
+  const x = 40;
+  const z = 10;
+  Object.assign(p, { alive: true, state: 'ground', x, z, y: room.map.getFloorBelowY(x, 200, z), onGround: true });
+  room.players.set('p1', p);
+  return { room, p };
+}
+
+function steps(from, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push({ seq: from + i, moveX: 1, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 });
+  return out;
+}
+
+test('cola de entradas: los pasos se encolan y el tick consume 3 por tick (50 ms)', () => {
+  const { room, p } = createRoomWithPlayer();
+  room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(1, 6) });
+  assert.equal(p.inputQueue.length, 6, 'al llegar no se simula nada');
+  assert.equal(p.lastProcessedSeq || 0, 0);
+  room.runQueuedInputSteps(p);
+  assert.equal(p.lastProcessedSeq, 3);
+  room.runQueuedInputSteps(p);
+  assert.equal(p.lastProcessedSeq, 6);
+  assert.equal(p.inputQueue.length, 0);
+});
+
+test('cola de entradas: un cliente que envía de más no avanza más rápido que el tiempo real', () => {
+  const { room, p } = createRoomWithPlayer();
+  // 10 ticks (0,5 s de tiempo real) pero el cliente manda 120 pasos (2 s): speedhack x4
+  const startX = p.x;
+  let seq = 1;
+  for (let t = 0; t < 10; t++) {
+    room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(seq, 12) });
+    seq += 12;
+    room.runQueuedInputSteps(p);
+  }
+  // Como mucho 3 pasos por tick + 1 de recuperación (<= 40 pasos de 1/60 s): caminando a 5,5 m/s son ~3,7 m.
+  // Con el speedhack x4 habría recorrido ~11 m. Los pasos sobrantes se descartan (la cola está acotada).
+  const moved = p.x - startX;
+  assert.ok(moved > 1.5 && moved < 4.2, `recorrió ${moved.toFixed(2)} m en 0,5 s`);
+  assert.ok(p.inputQueue.length <= 30, 'la cola está acotada');
+});
+
+test('cola de entradas: un paquete que llega tarde se recupera sin perder pasos', () => {
+  const { room, p } = createRoomWithPlayer();
+  // Tick sin datos (paquete retrasado por el Wi-Fi) y luego llegan 6 pasos juntos
+  room.runQueuedInputSteps(p);
+  room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(1, 6) });
+  room.runQueuedInputSteps(p);
+  assert.equal(p.lastProcessedSeq, 6, 'el crédito del tick vacío permite ponerse al día');
+});
+
+test('cola de entradas: pasos repetidos o fuera de orden se ignoran y la ruta x/y/z ya no mueve al jugador', () => {
+  const { room, p } = createRoomWithPlayer();
+  room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(1, 3) });
+  room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(2, 3) });
+  assert.deepEqual(p.inputQueue.map((s) => s.seq), [1, 2, 3, 4]);
+  const before = { x: p.x, y: p.y, z: p.z };
+  room.handlePlayerInput('p1', { x: p.x + 10, y: p.y + 5, z: p.z, isVaulting: true });
+  assert.deepEqual({ x: p.x, y: p.y, z: p.z }, before, 'posición declarada por el cliente ignorada');
+});
+
+test('tick programado: un error dentro del tick no detiene la sala', () => {
+  const { room } = createRoomWithPlayer();
+  const realTick = room.tick;
+  let calls = 0;
+  room.tick = () => {
+    calls++;
+    throw new Error('fallo simulado');
+  };
+  const realError = console.error;
+  console.error = () => {};
+  try {
+    room._tickLastAt = performance.now() - 120;
+    room._tickAccMs = 0;
+    assert.doesNotThrow(() => room.runScheduledTicks());
+    assert.ok(calls >= 2, `se intentaron los ticks pendientes (${calls})`);
+  } finally {
+    console.error = realError;
+    room.tick = realTick;
+  }
+});

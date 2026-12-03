@@ -184,7 +184,11 @@ export const sanitizers = {
     const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, 20000) : 0;
     // target: punto del terreno elegido con un mortero emplazado (el servidor acota el alcance)
     const target = p.target === undefined ? null : vec3(p.target);
-    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target };
+    // lockId: jugador fijado por el Javelin (el servidor comprueba que siga vivo y cerca del punto); antes se perdía
+    // aquí y el misil nunca perseguía al blanco
+    const lockId = typeof p.lockId === 'string' && p.lockId.length > 0 && p.lockId.length <= 64 ? p.lockId : null;
+    // sup: el tirador lleva el silenciador puesto (el servidor comprueba que lo tenga y que el arma lo admita)
+    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target, lockId, sup: p.sup === true };
   },
 
   [C2S.PLAYER_SWITCH_WEAPON]: (p) => {
@@ -205,6 +209,14 @@ export const sanitizers = {
   [C2S.PLAYER_PICKUP]: (p) => {
     const lootId = isObject(p) ? id(p.lootId) : null;
     return lootId === null ? null : { lootId };
+  },
+
+  // Saquear la caja de un jugador caído: sin este saneador el mensaje llegaba sin datos y no se podía tomar nada
+  [C2S.CRATE_TAKE]: (p) => {
+    if (!isObject(p)) return null;
+    const lootId = id(p.lootId);
+    const index = p.index === 'all' ? 'all' : Number.isInteger(p.index) && p.index >= 0 && p.index < 256 ? p.index : null;
+    return lootId === null || index === null ? null : { lootId, index };
   },
 
   [C2S.PLAYER_INTERACT_DOOR]: (p) => {
@@ -234,6 +246,7 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_HEAL]: 6,
   [C2S.PLAYER_CANCEL_HEAL]: 6,
   [C2S.PLAYER_PICKUP]: 15,
+  [C2S.CRATE_TAKE]: 15,
   [C2S.PLAYER_DROP_WEAPON]: 4,
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,

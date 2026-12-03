@@ -227,8 +227,10 @@ test('miras: definiciones completas, retículas válidas y botín por cada acces
 test('miras: compatibilidad por arma', () => {
   assert.deepEqual([...compatibleSights('pistol')], ['red_dot', 'reflex']);
   assert.deepEqual([...compatibleSights('revolver')], ['red_dot', 'reflex']);
-  assert.deepEqual([...compatibleSights('shotgun')], ['red_dot', 'reflex', 'holo', 'x1_5']);
-  for (const w of ['smg', 'assault_rifle', 'rifle', 'lmg_m60']) {
+  assert.deepEqual([...compatibleSights('shotgun')], ['red_dot', 'reflex']);
+  assert.deepEqual([...compatibleSights('smg')], ['red_dot', 'reflex', 'holo', 'x1_5', 'x2']);
+  assert.ok(!isSightCompatible('smg', 'x4'));
+  for (const w of ['assault_rifle', 'rifle', 'lmg_m60']) {
     for (const id of ATTACHABLE_SIGHT_IDS) assert.ok(isSightCompatible(w, id), `${w} ${id}`);
   }
   for (const w of ['fists', 'throwable', 'hmg_m2', 'rocket_launcher', 'mortar_60mm']) assert.equal(compatibleSights(w).length, 0, w);

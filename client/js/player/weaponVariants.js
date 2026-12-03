@@ -47,6 +47,12 @@ const HANDGUNS = new Set(['pistol', 'revolver']);
  * avatar cierra la mano (soldierAvatar.js).
  */
 const V2_GRIP_PART_SLOTS = new Set(['smg', 'assault_rifle', 'rifle', 'revolver']);
+/**
+ * Modelos v2 sin empuñadura de pistola: punto donde cierra la mano (espacio del arma normalizada, m). La escopeta
+ * 12G se coge por la garganta de la culata, detrás del gatillo; sin esto la mano quedaba encima del cajón, junto al
+ * alza, y al apuntar tapaba la mira (se veía todo torcido).
+ */
+const V2_GRIP_AT = { 'escopeta-12g': [0, 0.03, -0.035] };
 
 let _v2 = null; // módulo armasV2 (catálogo + materiales)
 let _v2Materials = null;
@@ -177,6 +183,7 @@ function v2Template(slot, variant) {
     inner.updateMatrix();
     tpl.gripPos = gripPoint.applyMatrix4(inner.matrix);
   }
+  else if (V2_GRIP_AT[ref]) tpl.gripPos = new THREE.Vector3(...V2_GRIP_AT[ref]);
   return tpl;
 }
 

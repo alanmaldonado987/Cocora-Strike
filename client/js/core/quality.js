@@ -11,6 +11,45 @@ import { detectAutoQuality, QUALITY_ORDER } from './autoQuality.js';
 export const MAX_PIXEL_RATIO = 1.5;
 
 /**
+ * Presupuesto de píxeles INTERNOS de la escena por calidad (megapíxeles). La escala de render es relativa al lienzo:
+ * en un monitor 1440p o 4K la misma escala dibujaba 2-4 veces más píxeles que en 1080p y los FPS caían (y con
+ * pantallas de 120-165 Hz se nota aún más). Con el tope, la escena cuesta lo mismo en cualquier pantalla y el
+ * reescalado con nitidez (upscaler.js) la lleva al tamaño del monitor. 1080p = 2.07 MP.
+ */
+export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9 });
+
+/**
+ * Preset con la resolución interna acotada a su presupuesto de píxeles para un lienzo de cssW × cssH a `dpr`.
+ * Los límites mínimos bajan en la misma proporción (nunca por debajo de 0.3 de escala). Pura: la usan las pruebas.
+ * @template {{ id: string, maxPixelRatio: number, minPixelRatio: number, renderScaleMax: number, renderScaleMin: number }} P
+ * @param {P} preset
+ * @param {number} cssW
+ * @param {number} cssH
+ * @param {number} dpr
+ * @returns {P}
+ */
+export function budgetedPreset(preset, cssW, cssH, dpr) {
+  const budget = (PIXEL_BUDGET_MP[/** @type {keyof typeof PIXEL_BUDGET_MP} */ (preset.id)] ?? 1.9) * 1e6;
+  const css = Math.max(1, cssW * cssH);
+  const canvasRatio = Math.min(dpr || 1, preset.maxPixelRatio);
+  // Con reescalado: píxeles internos = css · ratio² · escala²
+  const scaleCap = Math.sqrt(budget / (css * canvasRatio * canvasRatio));
+  const renderScaleMax = Math.max(0.3, Math.min(preset.renderScaleMax, scaleCap));
+  const fs = renderScaleMax / preset.renderScaleMax;
+  // Sin reescalado (WebGPU): el pixelRatio del lienzo es la resolución interna
+  const ratioCap = Math.sqrt(budget / css);
+  const maxPixelRatio = Math.max(0.35, Math.min(preset.maxPixelRatio, ratioCap));
+  const fr = maxPixelRatio / preset.maxPixelRatio;
+  return {
+    ...preset,
+    renderScaleMax,
+    renderScaleMin: Math.max(0.3, Math.min(renderScaleMax, preset.renderScaleMin * fs)),
+    maxPixelRatio,
+    minPixelRatio: Math.max(0.35, Math.min(maxPixelRatio, preset.minPixelRatio * fr))
+  };
+}
+
+/**
  * Presets de calidad (como los Quality Levels de la beta en Unity). Se eligen con ?calidad=minima|baja|media|alta|auto
  * (queda guardado en el navegador) o en Ajustes. Por defecto "auto": se detecta la GPU, la RAM y los núcleos
  * (core/autoQuality.js) y, si en partida el equipo no llega, se recuerda un escalón menos para el próximo arranque.
@@ -119,7 +158,10 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
     renderer = new THREE.WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
     renderer.userData = { backend: 'WebGL' };
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
+  // Sin reescalado (WebGPU) el pixelRatio del lienzo es la resolución interna: se acota a su presupuesto de píxeles
+  const dpr = window.devicePixelRatio || 1;
+  const fitted = renderer.isWebGLRenderer || !('renderScaleMax' in preset) ? preset : budgetedPreset(/** @type {any} */ (preset), window.innerWidth, window.innerHeight, dpr);
+  renderer.setPixelRatio(Math.min(dpr, fitted.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Sin mapa de sombras en "mínima": se ahorra la pasada de profundidad de toda la escena

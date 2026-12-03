@@ -20,7 +20,7 @@ import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { createResolutionScaler } from './core/resolution.js';
 import { createDetailScaler, msaaSamplesFor } from './core/detailScaler.js';
@@ -101,8 +101,10 @@ bootMark('renderer');
 loadingUi.set(18, 'Cargando modelos, sonidos y texturas…');
 // Resolución interna reducida + reescalado con nitidez (solo WebGLRenderer). ?escala=1 dibuja a resolución nativa.
 const scaleOverride = readScaleOverride();
+/** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
+const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? quality.renderScaleMax, samples: quality.msaaSamples })
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
   : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
@@ -208,7 +210,10 @@ function applyViewportSize() {
   camera.updateProjectionMatrix();
   localPlayer.onResize(camera.aspect);
   renderer.setSize(w, h);
+  onViewportResized?.();
 }
+/** Se asigna al crear la resolución dinámica: rehace sus límites con el presupuesto de píxeles de la nueva ventana. */
+let onViewportResized = null;
 const _viewportSize = new THREE.Vector2();
 window.addEventListener('resize', applyViewportSize);
 if (typeof ResizeObserver === 'function') new ResizeObserver(applyViewportSize).observe(container);
@@ -625,6 +630,7 @@ const net = new NetworkManager(scene, {
       applyLootedInventory(data);
       // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
       if (data.sight) localPlayer.grantSight(data.sight);
+      if (data.type === 'suppressor') localPlayer.grantSuppressor();
       hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },
@@ -682,7 +688,7 @@ const net = new NetworkManager(scene, {
       data.origin.z - localPlayer.z
     );
     const isSelf = data.shooterId === net.selfId;
-    audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin);
+    audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
     // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
     if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
       const shooter = net.remotePlayers.get(data.shooterId);
@@ -1294,6 +1300,11 @@ localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
   hud.showToast(picked ? `🔭 Mira montada: ${label} · T para cambiar` : `🔭 Mira: ${label}`);
 };
+localPlayer.onSuppressorChange = (on, picked) => {
+  const key = keyHint('suppressor');
+  if (picked) hud.showToast(`🔇 Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
+  else hud.showToast(on ? '🔇 Silenciador puesto' : '🔊 Silenciador quitado');
+};
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);
@@ -1475,7 +1486,8 @@ const fpsMeter = createFpsMeter({
 const perfOverlay = createPerfOverlay({ renderer, world });
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
 const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
-const makeResolutionScaler = (q) => fixedResolution
+// Todos los límites usan el preset acotado al presupuesto de píxeles de la ventana (fitToScreen)
+const makeResolutionScaler = (preset, q = fitToScreen(preset)) => fixedResolution
   ? null
   : upscaler
     ? createResolutionScaler({ min: q.renderScaleMin, max: q.renderScaleMax })
@@ -1487,7 +1499,7 @@ let resolutionScaler = makeResolutionScaler(quality);
 // Detalle dinámico: si con la resolución al mínimo aún faltan fotogramas, se acorta el pasto, la vegetación pequeña
 // y las sombras de soldados lejanos (core/detailScaler.js); ?resfija también lo desactiva
 const detailScaler = resolutionScaler ? createDetailScaler() : null;
-const limitsOf = (q) => upscaler
+const limitsOf = (preset, q = fitToScreen(preset)) => upscaler
   ? { min: q.renderScaleMin, max: q.renderScaleMax, now: () => upscaler.scale }
   : { min: q.minPixelRatio, max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio), now: () => renderer.getPixelRatio() };
 let resolutionLimits = limitsOf(quality);
@@ -1496,7 +1508,7 @@ let shadowEvery = Math.max(1, quality.shadowEvery || 1);
 let shadowFrame = 0;
 renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Mínimo real de la resolución dinámica (el máximo puede quedar por debajo del mínimo nominal en pantallas DPR 1)
-const floorOf = (q) => upscaler
+const floorOf = (preset, q = fitToScreen(preset)) => upscaler
   ? Math.min(q.renderScaleMin, q.renderScaleMax)
   : Math.min(q.minPixelRatio, Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
 let resolutionFloor = floorOf(quality);
@@ -1504,6 +1516,16 @@ let resolutionFloor = floorOf(quality);
 // cercano) y, con calidad automática, el próximo arranque usa un escalón menos
 const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
 let perfDegraded = false;
+// Ventana redimensionada o pasada a otro monitor: límites nuevos con el presupuesto de píxeles (y escala dentro de ellos)
+onViewportResized = () => {
+  if (fixedResolution) return;
+  const fitted = fitToScreen(quality);
+  resolutionScaler = makeResolutionScaler(quality);
+  resolutionLimits = limitsOf(quality);
+  resolutionFloor = floorOf(quality);
+  if (upscaler) upscaler.setScale(fitted.renderScaleMax);
+  else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, fitted.maxPixelRatio));
+};
 
 /**
  * Cambia la calidad gráfica en caliente (Ajustes): sombras y su cadencia, resolución interna y sus límites, MSAA,
@@ -1523,9 +1545,9 @@ function applyQualityLive(preset) {
   world.applyPointLightBudget(preset.pointLights ?? 6);
   if (upscaler) {
     upscaler.setSamples(preset.msaaSamples ?? 0);
-    if (!fixedResolution) upscaler.setScale(preset.renderScaleMax);
+    if (!fixedResolution) upscaler.setScale(fitToScreen(preset).renderScaleMax);
   } else if (!fixedResolution) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, fitToScreen(preset).maxPixelRatio));
   }
   resolutionScaler = makeResolutionScaler(preset);
   resolutionFloor = floorOf(preset);

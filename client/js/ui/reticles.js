@@ -21,14 +21,23 @@ export const RETICLE_SVG = Object.freeze({
   post_ticks: L(50, 50, 50, 92, 1.6) + L(8, 50, 40, 50, 1.4) + L(60, 50, 92, 50, 1.4) + L(44, 62, 56, 62, 1.2) + L(45, 72, 55, 72, 1.2) + L(46, 82, 54, 82, 1.2) + C(50, 50, 1.8),
   // Holográfica: círculo con punto central y cuatro marcas
   circle_dot: C(50, 50, 22, 1.8) + C(50, 50, 1.9) + L(50, 22, 50, 28, 1.6) + L(50, 72, 50, 78, 1.6) + L(22, 50, 28, 50, 1.6) + L(72, 50, 78, 50, 1.6),
-  // 2.5x: cruz grande con hueco central
-  cross: L(8, 50, 42, 50, 1.8) + L(58, 50, 92, 50, 1.8) + L(50, 8, 50, 42, 1.8) + L(50, 58, 50, 92, 1.8) + C(50, 50, 1.2),
-  // 3x: chevron invertido con punto
-  chevron: `<path d="M30 66 L50 44 L70 66" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` + L(50, 8, 50, 36, 1.2) + L(8, 50, 36, 50, 1.2) + L(64, 50, 92, 50, 1.2) + C(50, 50, 1.2),
-  // 4x: aspa (X) con marcas milimétricas en los brazos
+  // 2.5x: de tres postes (estilo 30/30 europeo): postes gruesos a los lados y abajo (este en punta hasta el centro),
+  // hilo fino horizontal y vertical superior, punto central
+  cross:
+    L(0, 50, 30, 50, 3.4) + L(70, 50, 100, 50, 3.4) + L(30, 50, 46, 50, 0.7) + L(54, 50, 70, 50, 0.7) + L(50, 0, 50, 46, 0.7) +
+    `<path d="M47 100 L53 100 L53 62 L50 54 L47 62 Z" fill="currentColor"/>` + C(50, 50, 1.1),
+  // 4x tipo ACOG: chevron rojo iluminado cuya punta es el punto de impacto, poste fino debajo con la escalera de
+  // caída de bala (barras cada vez más cortas = 3, 4, 5, 6 cientos de metros) e hilos laterales finos
+  chevron:
+    `<path d="M50 49 L57.5 59 L54.6 59 L50 53 L45.4 59 L42.5 59 Z" fill="currentColor"/>` +
+    L(50, 59, 50, 90, 0.8) +
+    [[64, 7], [70, 5.6], [76, 4.4], [82, 3.3], [88, 2.4]].map(([y, w]) => L(50 - w, y, 50 + w, y, 0.9)).join('') +
+    L(4, 50, 34, 50, 0.7) + L(66, 50, 96, 50, 0.7),
+  // 3x mil-dot: hilos finos con puntos cada milésima (estimar distancia y corregir caída) y postes gruesos al borde
   x_mil:
-    L(12, 12, 44, 44, 1.6) + L(56, 56, 88, 88, 1.6) + L(88, 12, 56, 44, 1.6) + L(12, 88, 44, 56, 1.6) +
-    [20, 28, 36].map((p) => C(p, p, 0.9) + C(100 - p, p, 0.9) + C(p, 100 - p, 0.9) + C(100 - p, 100 - p, 0.9)).join('') + C(50, 50, 1.2),
+    L(18, 50, 82, 50, 0.7) + L(50, 18, 50, 82, 0.7) +
+    L(0, 50, 18, 50, 3) + L(82, 50, 100, 50, 3) + L(50, 82, 50, 100, 3) + L(50, 0, 50, 18, 3) +
+    [-4, -3, -2, -1, 1, 2, 3, 4].map((k) => C(50 + k * 7.5, 50, 1.15) + C(50, 50 + k * 7.5, 1.15)).join(''),
   // Visión nocturna: caja con esquinas y punto central
   box:
     `<rect x="36" y="36" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6"/>` +

@@ -18,7 +18,7 @@ export const OPTIC_AXIS_ABOVE_RAIL = { tube_small: 0.026, reflex: 0.026, holo: 0
 export const EYE_RELIEF = { pistol: 0.3, revolver: 0.3, smg: 0.15, shotgun: 0.17, assault_rifle: 0.17, rifle: 0.18, sniper: 0.1, lmg_m60: 0.18 };
 
 /** Fracción (desde la empuñadura hasta la boca) donde la mano de soporte agarra, por arma. */
-const SUPPORT_AT = { smg: 0.5, shotgun: 0.5, assault_rifle: 0.42, rifle: 0.42, sniper: 0.4, lmg_m60: 0.4, hmg_m2: 0.38, rocket_launcher: 0.45 };
+const SUPPORT_AT = { smg: 0.5, shotgun: 0.5, assault_rifle: 0.37, rifle: 0.37, sniper: 0.36, lmg_m60: 0.36, hmg_m2: 0.38, rocket_launcher: 0.45 };
 const SIGHT_WINDOW = { pistol: [0.02, 0.9], revolver: [0.02, 0.9] };
 
 const under = (o, root) => {

@@ -6,6 +6,13 @@ import { BOT_DIFFICULTIES, PLAYER_STATE, TRANSPORT_AIRCRAFT_TYPES, WEAPONS, EXPL
 import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { sanitizeLoadout } from '../shared/loadout.js';
+import { sanitizeTeamConfig, isTeamId } from '../shared/teamMode.js';
+
+/** Bando: 'A', 'B' o null (sin bando). undefined si no vale. */
+function teamOrNull(v) {
+  if (v === null) return null;
+  return isTeamId(v) ? v : undefined;
+}
 
 const MAX_ID_LENGTH = 64;
 const MAX_COORD = 10000;
@@ -75,7 +82,25 @@ export const sanitizers = {
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, ...botConfig(p) };
+  },
+
+  // Modo Equipos
+  [C2S.SET_TEAM]: (p) => {
+    if (!isObject(p)) return null;
+    const team = teamOrNull(p.team);
+    return team === undefined ? null : { team };
+  },
+  [C2S.MOVE_TEAM]: (p) => {
+    if (!isObject(p) || typeof p.targetId !== 'string' || p.targetId.length === 0 || p.targetId.length > MAX_ID_LENGTH) return null;
+    const team = teamOrNull(p.team);
+    return team === undefined ? null : { targetId: p.targetId, team };
+  },
+  // La configuración completa se valida contra las opciones de shared/teamMode.js (lo desconocido se descarta)
+  [C2S.SET_TEAM_CONFIG]: (p) => (isObject(p) && isObject(p.config) ? { config: sanitizeTeamConfig(p.config) } : null),
+  [C2S.TEAM_REVIVE]: (p) => {
+    if (!isObject(p) || typeof p.targetId !== 'string' || p.targetId.length === 0 || p.targetId.length > MAX_ID_LENGTH) return null;
+    return { targetId: p.targetId, active: p.active === true };
   },
 
   [C2S.PLAYER_INPUT]: (p) => {
@@ -205,7 +230,11 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_FORFEIT]: 2,
   [C2S.KICK_PLAYER]: 3,
   [C2S.TRANSFER_HOST]: 3,
-  [C2S.PRACTICE_DUMMIES_HERE]: 2
+  [C2S.PRACTICE_DUMMIES_HERE]: 2,
+  [C2S.SET_TEAM]: 6,
+  [C2S.MOVE_TEAM]: 8,
+  [C2S.SET_TEAM_CONFIG]: 8,
+  [C2S.TEAM_REVIVE]: 8
 };
 
 export class RateLimiter {

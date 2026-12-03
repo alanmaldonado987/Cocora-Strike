@@ -4,6 +4,7 @@
 import { AVATAR_COLORS } from '../player/avatar.js';
 import { escapeHtml } from './elements.js';
 import { mapKey } from '../core/settings.js';
+import { TEAMS } from '/shared/teamMode.js';
 
 /**
  * @param {object} deps
@@ -44,7 +45,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
    */
   function applyHostControls() {
     const host = isSelfHost();
-    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect]) {
+    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect]) {
       if (!el) continue;
       el.disabled = !host;
       el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
@@ -147,10 +148,19 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     const kicker = $('gameover-kicker');
     if (kicker) kicker.textContent = iWon ? 'Victoria' : 'Fin de la partida';
     ui.gameoverScreen.classList.toggle('go-won', iWon);
-    ui.gameoverTitle.textContent = iWon ? '¡CAMPEÓN DEL COCORA!' : me?.placement ? `QUEDASTE #${me.placement}` : 'PARTIDA FINALIZADA';
-    ui.gameoverWinner.textContent = iWon
-      ? `Último en pie con ${data.winnerKills} bajas`
-      : `Campeón: ${data.winnerName} (${data.winnerKills} bajas)`;
+    if (data.teams) {
+      // Modo Equipos: gana o pierde todo el bando; el marcador de rondas en lugar del puesto
+      const { winner, score, labels } = data.teams;
+      ui.gameoverTitle.textContent = !winner ? 'EMPATE' : iWon ? '¡TU EQUIPO GANÓ!' : 'TU EQUIPO PERDIÓ';
+      ui.gameoverWinner.textContent = winner
+        ? `${data.winnerName} gana ${score[winner]}–${score[winner === 'A' ? 'B' : 'A']} (${labels.A} ${score.A} · ${labels.B} ${score.B})`
+        : `${labels.A} ${score.A} · ${labels.B} ${score.B}`;
+    } else {
+      ui.gameoverTitle.textContent = iWon ? '¡CAMPEÓN DEL COCORA!' : me?.placement ? `QUEDASTE #${me.placement}` : 'PARTIDA FINALIZADA';
+      ui.gameoverWinner.textContent = iWon
+        ? `Último en pie con ${data.winnerKills} bajas`
+        : `Campeón: ${data.winnerName} (${data.winnerKills} bajas)`;
+    }
 
     if (me) {
       $('go-place').textContent = `#${me.placement}`;
@@ -183,7 +193,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       if (self) tr.className = 'go-self';
       tr.innerHTML = `
         <td><strong>${escapeHtml(row.placement)}</strong></td>
-        <td>${row.isBot ? '🤖' : '🧑'} ${escapeHtml(row.name)}${self ? ' <em>(Tú)</em>' : ''}</td>
+        <td>${row.isBot ? '🤖' : '🧑'} ${escapeHtml(row.name)}${self ? ' <em>(Tú)</em>' : ''}${row.team ? ` <span class="go-team" style="color:${row.team === 'A' ? TEAMS.A.color : TEAMS.B.color}">● ${escapeHtml(row.team === 'A' ? TEAMS.A.label : TEAMS.B.label)}</span>` : ''}</td>
         <td><strong>${escapeHtml(row.kills)}</strong></td>
       `;
       ui.gameoverRanking.appendChild(tr);
@@ -276,6 +286,11 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       audio.init();
       const aircraftType = ui.aircraftTypeSelect?.value || 'auto';
       net.startGame({ practice: true, botCount: 0, aircraftType });
+    });
+
+    ui.btnStartTeams?.addEventListener('click', () => {
+      audio.init();
+      net.startGame({ teams: true });
     });
 
     ui.btnStartMatch.addEventListener('click', () => {

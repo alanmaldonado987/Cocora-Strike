@@ -169,6 +169,11 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_FORFEIT, () => room.handleForfeit(socket.id));
   // Práctica: traer los muñecos de tiro delante del jugador
   on(C2S.PRACTICE_DUMMIES_HERE, () => room.handlePracticeDummiesHere(socket.id));
+  // Modo Equipos: elegir bando, el anfitrión mueve a otros y configura; mantener E junto a un aliado caído
+  on(C2S.SET_TEAM, ({ team }) => room.setPlayerTeam(socket.id, team));
+  on(C2S.MOVE_TEAM, ({ targetId, team }) => room.moveToTeam(socket.id, targetId, team));
+  on(C2S.SET_TEAM_CONFIG, hostOnly(({ config }) => room.setTeamConfig(config)));
+  on(C2S.TEAM_REVIVE, (data) => room.handleTeamRevive(socket.id, data));
 
   socket.on('disconnect', () => {
     room.removePlayer(socket.id);

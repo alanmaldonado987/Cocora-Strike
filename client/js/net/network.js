@@ -25,7 +25,6 @@ const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
 const _lodProjView = new Matrix4();
 const _lodSphere = new Sphere(undefined, 1.3);
-
 export class NetworkManager {
   constructor(scene, callbacks = {}) {
     this.scene = scene;
@@ -197,6 +196,17 @@ export class NetworkManager {
     s.on(S2C.RETURNED_TO_LOBBY, () => {
       this.clearRemoteAvatars();
       this.callbacks.onReturnedToLobby?.();
+    });
+
+    // Modo Equipos
+    s.on(S2C.TEAM_ROUND_OVER, (data) => {
+      this.callbacks.onTeamRoundOver?.(data);
+    });
+    s.on(S2C.TEAM_REVIVE_STATE, (data) => {
+      this.callbacks.onTeamReviveState?.(data);
+    });
+    s.on(S2C.TEAM_REVIVED, (data) => {
+      this.callbacks.onTeamRevived?.(data);
     });
   }
 
@@ -656,5 +666,26 @@ export class NetworkManager {
 
   resetLobby() {
     this.socket.emit(C2S.RESET_LOBBY);
+  }
+
+  // ---- Modo Equipos ----
+  /** Elegir bando en la sala ('A', 'B' o null para que lo reparta el servidor). */
+  setTeam(team) {
+    this.socket.emit(C2S.SET_TEAM, { team });
+  }
+
+  /** Anfitrión: pasar a otro jugador de bando. */
+  moveToTeam(targetId, team) {
+    if (targetId) this.socket.emit(C2S.MOVE_TEAM, { targetId, team });
+  }
+
+  /** Anfitrión: opciones del modo Equipos. */
+  setTeamConfig(config) {
+    this.socket.emit(C2S.SET_TEAM_CONFIG, { config });
+  }
+
+  /** Mantener (active) o soltar la tecla de revivir junto al cuerpo de un aliado. */
+  teamRevive(targetId, active) {
+    if (targetId) this.socket.emit(C2S.TEAM_REVIVE, { targetId, active: Boolean(active) });
   }
 }

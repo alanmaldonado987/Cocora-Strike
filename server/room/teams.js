@@ -1,0 +1,691 @@
+// server/room/teams.js
+// Modo Equipos: bandos en la sala, partida por rondas (equipo contra equipo), zona de combate fija y revivir a los
+// aliados caídos junto a su cuerpo. La configuración (y su validación) está en shared/teamMode.js.
+// Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
+
+import {
+  DEFAULT_MAP_SEED,
+  WEAPONS,
+  THROWABLE_WEAPON_ID,
+  SWIM_CONFIG,
+  GAME_PHASE,
+  MOVE_MODE,
+  PLAYER_STATE,
+  STORM_STATE,
+  WORLD_HALF,
+  generateCocoraMap,
+  createRNG,
+  attachPhysicsWorld,
+  disposePhysicsWorld,
+  isSwimmingAt,
+  getWaterDepthAt
+} from '../../shared/mapData.js';
+import {
+  TEAMS,
+  TEAM_IDS,
+  ZONE_SIZES,
+  TEAM_ZONE_DPS,
+  TEAM_ROUND_STATE,
+  DEFAULT_TEAM_CONFIG,
+  sanitizeTeamConfig,
+  isTeamId,
+  isAlly,
+  timeoutRoundWinner,
+  assignMissingTeams
+} from '../../shared/teamMode.js';
+import { S2C, quantize } from '../../shared/protocol.js';
+import { PRACTICE_OWN_RESERVE } from './explosives.js';
+
+/** Pausa entre rondas (marcador en pantalla) y antes de la pantalla final. */
+export const ROUND_INTERMISSION_MS = 5000;
+/** Segundos de caída y de llegar a la zona que se suman al reloj de la ronda cuando se salta del avión. */
+export const PLANE_LANDING_SEC = 20;
+/** Distancia máxima (m) al cuerpo del aliado para revivirlo. */
+export const REVIVE_RANGE = 2.6;
+/** ¿Este botín es un arma (o explosivo)? */
+export function isWeaponLoot(type) {
+  return Boolean(WEAPONS[type]) || type === THROWABLE_WEAPON_ID || type === 'melee';
+}
+
+/** Tope de bots que rellenan los bandos. */
+const MAX_TEAM_BOTS = 14;
+
+/**
+ * Dos bases opuestas en tierra firme, a `baseDistance` una de otra, cerca del centro del valle.
+ * @param {import('../../shared/mapGen.js').CocoraMap} map
+ * @param {() => number} rng
+ * @param {{ baseDistance: number }} zone
+ */
+export function findTeamBases(map, rng, zone) {
+  const dry = (x, z) => {
+    if (Math.abs(x) > WORLD_HALF - 25 || Math.abs(z) > WORLD_HALF - 25) return false;
+    const y = map.getGroundHeightAt(x, z);
+    return !isSwimmingAt(map, x, y, z) && getWaterDepthAt(map, x, z) < 0.3;
+  };
+  let best = null;
+  for (let i = 0; i < 60; i++) {
+    const r = i < 40 ? 30 + rng() * 110 : rng() * 200;
+    const a = rng() * Math.PI * 2;
+    const cx = Math.cos(a) * r;
+    const cz = Math.sin(a) * r;
+    const dir = rng() * Math.PI * 2;
+    const hx = (Math.cos(dir) * zone.baseDistance) / 2;
+    const hz = (Math.sin(dir) * zone.baseDistance) / 2;
+    const A = { x: cx + hx, z: cz + hz };
+    const B = { x: cx - hx, z: cz - hz };
+    if (!dry(A.x, A.z) || !dry(B.x, B.z) || !dry(cx, cz)) continue;
+    const dy = Math.abs(map.getGroundHeightAt(A.x, A.z) - map.getGroundHeightAt(B.x, B.z));
+    // Se prefieren bases a alturas parecidas (ninguno empieza con ventaja de terreno)
+    if (!best || dy < best.dy) best = { dy, center: { x: cx, z: cz }, A, B };
+    if (dy < 6) break;
+  }
+  if (!best) {
+    const h = zone.baseDistance / 2;
+    best = { dy: 0, center: { x: 0, z: 0 }, A: { x: h, z: 0 }, B: { x: -h, z: 0 } };
+  }
+  return { center: best.center, A: best.A, B: best.B };
+}
+
+/**
+ * Puestos de salida de un bando: en filas detrás de su base, mirando hacia el otro bando.
+ * @param {{ x: number, z: number }} base
+ * @param {{ x: number, z: number }} enemyBase
+ * @param {number} count
+ */
+export function teamSpawnSlots(base, enemyBase, count) {
+  const dx = enemyBase.x - base.x;
+  const dz = enemyBase.z - base.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const fx = dx / len;
+  const fz = dz / len;
+  const yaw = Math.atan2(fx, fz);
+  const PER_ROW = 4;
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / PER_ROW);
+    const inRow = Math.min(PER_ROW, count - row * PER_ROW);
+    const side = (i % PER_ROW) - (inRow - 1) / 2;
+    out.push({
+      x: base.x - fz * side * 2.4 - fx * row * 2.6,
+      z: base.z + fx * side * 2.4 - fz * row * 2.6,
+      yaw
+    });
+  }
+  return out;
+}
+
+export const teamsMethods = {
+  /** Configuración del modo Equipos (el anfitrión la cambia en la sala). */
+  setTeamConfig(raw) {
+    if (this.phase !== GAME_PHASE.LOBBY) return;
+    this.teamConfig = sanitizeTeamConfig(raw, this.teamConfig || DEFAULT_TEAM_CONFIG);
+    this.broadcastLobbyState();
+  },
+
+  /** Un jugador elige bando (null = sin bando: se reparte al empezar). */
+  setPlayerTeam(socketId, team) {
+    if (this.phase !== GAME_PHASE.LOBBY) return;
+    const p = this.players.get(socketId);
+    if (!p || p.isBot) return;
+    p.teamPref = isTeamId(team) ? team : null;
+    this.broadcastLobbyState();
+  },
+
+  /** El anfitrión cambia de bando a otro jugador. */
+  moveToTeam(byId, targetId, team) {
+    if (!this.isHost(byId) || this.phase !== GAME_PHASE.LOBBY) return false;
+    const p = this.players.get(targetId);
+    if (!p || p.isBot) return false;
+    p.teamPref = isTeamId(team) ? team : null;
+    this.broadcastLobbyState();
+    return true;
+  },
+
+  /** Humanos de la sala que juegan (los que entraron a mitad de partida también: se suman en la siguiente ronda). */
+  teamHumans() {
+    return Array.from(this.players.values()).filter((p) => !p.isBot && !p.isDummy);
+  },
+
+  /**
+   * Inicia una partida del modo Equipos: arma el mapa, reparte bandos, rellena con bots si se pidió y empieza la
+   * primera ronda. Los bots de la sala (Battle Royale) se quitan: los de cada bando se crean aquí.
+   */
+  startTeamMatch() {
+    if (this.phase === GAME_PHASE.PLAYING) return;
+    const cfg = (this.teamConfig = sanitizeTeamConfig(this.teamConfig || DEFAULT_TEAM_CONFIG));
+    this.practice = false;
+    this.removePracticeDummies?.();
+    this.botDifficulty = cfg.botDifficulty;
+    for (const [id, p] of this.players.entries()) if (p.isBot) this.players.delete(id);
+
+    const humans = this.teamHumans();
+    for (const p of humans) {
+      p.spectating = false;
+      p.team = p.teamPref || null;
+    }
+    const count = assignMissingTeams(humans);
+    if (cfg.fillBots) {
+      for (const t of TEAM_IDS) {
+        for (let n = count[t]; n < cfg.teamSize; n++) {
+          if (this.countBots() >= MAX_TEAM_BOTS) break;
+          const bot = this._spawnOneBot({ ignoreCap: true });
+          if (!bot) break;
+          bot.team = t;
+          bot.teamBot = true;
+        }
+      }
+    }
+    // Sin rivales (nadie en un bando) no hay partida: un bot hace de rival
+    for (const t of TEAM_IDS) {
+      if (!Array.from(this.players.values()).some((p) => p.team === t)) {
+        const bot = this._spawnOneBot({ ignoreCap: true });
+        if (bot) {
+          bot.team = t;
+          bot.teamBot = true;
+        }
+      }
+    }
+
+    this.phase = GAME_PHASE.PLAYING;
+    this.lobbyCountdown = null;
+    this.matchStartTime = Date.now();
+    this.stormDamageAccum = 0;
+    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.navService?.request(this.seed);
+    disposePhysicsWorld(this.map);
+    this.map = generateCocoraMap(this.seed);
+    attachPhysicsWorld(this.map);
+    this.syncMapInteractiveIndex();
+    this.plane = null;
+
+    const zone = ZONE_SIZES[cfg.zone];
+    const rng = createRNG(this.seed + 131);
+    const bases = findTeamBases(this.map, rng, zone);
+    this.teamMatch = {
+      config: cfg,
+      bases,
+      zone,
+      round: 0,
+      score: { A: 0, B: 0 },
+      roundState: TEAM_ROUND_STATE.FIGHTING,
+      roundEndsAt: 0,
+      intermissionUntil: 0,
+      lastRoundWinner: null,
+      roundRng: createRNG(this.seed + 7)
+    };
+    this.startTeamRound();
+  },
+
+  countBots() {
+    let n = 0;
+    for (const p of this.players.values()) if (p.isBot && !p.isDummy) n++;
+    return n;
+  },
+
+  /** Zona de combate fija: la «tormenta» no se cierra y su temporizador es el reloj de la ronda. */
+  createTeamZone() {
+    const { bases, zone, config } = this.teamMatch;
+    return {
+      centerX: bases.center.x,
+      centerZ: bases.center.z,
+      radius: zone.radius,
+      startRadius: zone.radius,
+      targetRadius: zone.radius,
+      phaseIndex: 0,
+      state: STORM_STATE.WAITING,
+      timer: config.roundTimeSec || 0,
+      dps: TEAM_ZONE_DPS
+    };
+  },
+
+  /** Nueva ronda: todos vivos en su base, con el armamento elegido; el botín y los explosivos se reponen. */
+  startTeamRound() {
+    const tm = this.teamMatch;
+    const cfg = tm.config;
+    tm.round += 1;
+    tm.roundState = TEAM_ROUND_STATE.FIGHTING;
+    tm.lastRoundWinner = null;
+    const now = Date.now();
+    tm.roundEndsAt = cfg.roundTimeSec > 0 ? now + cfg.roundTimeSec * 1000 : 0;
+    // Como en Battle Royale: el avión cruza por encima de la zona de combate y cada uno salta cuando quiere
+    // (el reloj de la ronda descuenta el vuelo y la caída)
+    this.plane = cfg.planeDrop
+      ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: tm.zone.radius + 45 })
+      : null;
+    if (this.plane && tm.roundEndsAt) tm.roundEndsAt += Math.round((this.plane.maxDuration + PLANE_LANDING_SEC) * 1000);
+
+    this.storm = this.createTeamZone();
+    this.stormDamageAccum = 0;
+    this.resetExplosives();
+    this.loot.clear();
+    this.wildlife.clear();
+    if (cfg.loot) {
+      this.spawnInitialLoot(tm.roundRng);
+      this.filterTeamLoot();
+    }
+    if (cfg.wildlife) this.spawnInitialWildlife(tm.roundRng);
+
+    // Quien llegó a mitad de partida entra en esta ronda, en el bando con menos gente
+    assignMissingTeams(Array.from(this.players.values()).filter((p) => !p.isDummy));
+
+    let seat = 0;
+    for (const t of TEAM_IDS) {
+      const members = Array.from(this.players.values()).filter((p) => p.team === t && !p.isDummy);
+      const slots = teamSpawnSlots(tm.bases[t], tm.bases[t === 'A' ? 'B' : 'A'], members.length);
+      members.forEach((p, i) => {
+        this.resetForTeamRound(p, slots[i]);
+        if (!this.plane) return;
+        this.boardPlane(p, seat++);
+        // Los bots saltan en la mitad central del vuelo, para caer cerca de la zona
+        if (p.isBot && p.ai) p.ai.jumpDelay = this.plane.maxDuration * (0.3 + tm.roundRng() * 0.4);
+      });
+    }
+
+    this.tickEncoder?.reset();
+    this.io.emit(S2C.GAME_STARTED, {
+      seed: this.seed,
+      plane: this.plane,
+      storm: this.storm,
+      loot: Array.from(this.loot.values()),
+      doors: this.serializeDoors(),
+      brokenWindows: this.serializeBrokenWindows(),
+      wildlife: this.serializeWildlife(),
+      players: this.serializePlayers(),
+      botDifficulty: this.botDifficulty,
+      practice: false,
+      teams: this.serializeTeamMatch(),
+      // Inventario completo al aparecer (el snapshot solo dice qué armas hay, no sus cargadores)
+      practiceLoadouts: this.practiceLoadouts()
+    });
+  },
+
+  /** Resumen del modo para el cliente (marcador, ronda, bandos y opciones). */
+  serializeTeamMatch() {
+    const tm = this.teamMatch;
+    if (!tm) return null;
+    return {
+      round: tm.round,
+      score: { ...tm.score },
+      config: { ...tm.config },
+      roundTimeLeftMs: tm.roundEndsAt ? Math.max(0, tm.roundEndsAt - Date.now()) : 0,
+      bases: {
+        A: { x: quantize(tm.bases.A.x, 1), z: quantize(tm.bases.A.z, 1) },
+        B: { x: quantize(tm.bases.B.x, 1), z: quantize(tm.bases.B.z, 1) }
+      }
+    };
+  },
+
+  /** Con «solo esta arma» o «solo machete» no hay armas ni explosivos en el suelo (sí munición y curas). */
+  filterTeamLoot() {
+    const mode = this.teamMatch.config.weapons;
+    if (mode === 'loot' || mode === 'all') return;
+    for (const [id, item] of this.loot.entries()) if (isWeaponLoot(item.type)) this.loot.delete(id);
+  },
+
+  /** Deja al jugador listo para la ronda en su puesto de salida. */
+  resetForTeamRound(p, slot) {
+    const cfg = this.teamMatch.config;
+    let x = slot?.x ?? 0;
+    let z = slot?.z ?? 0;
+    let y = this.map.getGroundHeightAt(x, z);
+    const base = this.teamMatch.bases[p.team] || { x, z };
+    for (let k = 0; k < 6 && isSwimmingAt(this.map, x, y, z); k++) {
+      x = (x + base.x) / 2;
+      z = (z + base.z) / 2;
+      y = this.map.getGroundHeightAt(x, z);
+    }
+    Object.assign(p, {
+      x,
+      y,
+      z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: slot?.yaw ?? 0,
+      pitch: 0,
+      alive: true,
+      spectating: false,
+      hp: cfg.startHp,
+      maxHp: cfg.startHp,
+      placement: 0,
+      state: PLAYER_STATE.GROUND,
+      onGround: true,
+      moveMode: MOVE_MODE.IDLE,
+      seatIndex: 0,
+      cabinDisembarkStartAt: 0,
+      cabinProgress: 0,
+      isSliding: false,
+      isCrouching: false,
+      isProne: false,
+      isVaulting: false,
+      isSwimming: false,
+      breath: SWIM_CONFIG.maxBreath,
+      drownDamageAccum: 0,
+      fallPeakY: y,
+      airPeakY: y,
+      lastAlertedById: null,
+      alertedUntil: 0,
+      stunnedUntil: 0,
+      fireDamageAccum: 0,
+      burningUntil: 0,
+      healingUntil: 0,
+      healingItem: null,
+      reloadingUntil: 0,
+      reloadWeapon: null,
+      deathPos: null,
+      reviving: null
+    });
+    // Las bajas cuentan para toda la partida (no se reinician entre rondas)
+    if (this.teamMatch.round === 1) p.kills = 0;
+    if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
+    this.applyTeamLoadout(p);
+    if (p.isBot && p.ai) {
+      p.ai.targetPoint = null;
+      p.ai.spottedTargetId = null;
+      p.ai.cachedTargetId = null;
+      p.ai.stuckTimer = 0;
+      p.ai.evadeUntil = 0;
+      p.ai.slideUntil = 0;
+      p.ai.nextDecisionAt = 0;
+    }
+  },
+
+  /** Armamento de salida según la opción elegida. */
+  applyTeamLoadout(p) {
+    const mode = this.teamMatch.config.weapons;
+    p.weapons = this.createFreshWeaponsMap();
+    p.throwables = {};
+    p.equipped = 'fists';
+    p.reserveAmmo = 24;
+    p.medkits = 0;
+    p.bandages = 1;
+    if (mode === 'all') {
+      this.givePracticeArsenal(p);
+      p.reserveAmmo = 360;
+      p.medkits = 2;
+      p.bandages = 3;
+      for (const [id, spec] of Object.entries(WEAPONS)) {
+        if (spec.ownReserve && p.weapons[id]) p.weapons[id].reserve = Math.min(PRACTICE_OWN_RESERVE, 6);
+      }
+      p.equipped = p.weapons.assault_rifle ? 'assault_rifle' : 'fists';
+    } else if (WEAPONS[mode] && mode !== 'fists' && p.weapons[mode]) {
+      const spec = WEAPONS[mode];
+      const slot = p.weapons[mode];
+      slot.unlocked = true;
+      slot.mag = spec.magSize || 0;
+      if (spec.ownReserve) slot.reserve = Math.max(4, (spec.magSize || 1) * 4);
+      p.reserveAmmo = Math.max(60, (spec.magSize || 10) * 5);
+      p.equipped = mode;
+      p.bandages = 2;
+    }
+  },
+
+  /** Reloj, zona, revividas y fin de la pausa entre rondas. Se llama en cada tick en lugar de la tormenta. */
+  updateTeamMatch(dt, now) {
+    const tm = this.teamMatch;
+    if (!tm) return;
+    if (tm.roundState === TEAM_ROUND_STATE.INTERMISSION) {
+      if (now >= tm.intermissionUntil) {
+        const cfg = tm.config;
+        if (tm.score.A >= cfg.roundsToWin || tm.score.B >= cfg.roundsToWin) this.finishTeamMatch();
+        else this.startTeamRound();
+      }
+      return;
+    }
+    // Reloj de la ronda (lo muestra el HUD con el temporizador de la zona)
+    if (tm.roundEndsAt) {
+      this.storm.timer = Math.max(0, (tm.roundEndsAt - now) / 1000);
+      if (now >= tm.roundEndsAt) {
+        this.endTeamRound(timeoutRoundWinner(Array.from(this.players.values()).filter((p) => !p.spectating && !p.isDummy)), 'time');
+        return;
+      }
+    }
+    // Fuera de la zona de combate se pierde vida
+    this.stormDamageAccum += dt;
+    while (this.stormDamageAccum >= 1.0) {
+      this.stormDamageAccum -= 1.0;
+      for (const p of this.players.values()) {
+        if (!p.alive || p.spectating || p.isDummy || p.state !== PLAYER_STATE.GROUND) continue; // en el aire, no
+        if (Math.hypot(p.x - this.storm.centerX, p.z - this.storm.centerZ) > this.storm.radius) {
+          this.damagePlayer(p, TEAM_ZONE_DPS, null, 'storm', false);
+        }
+      }
+    }
+    this.updateRevives(now);
+  },
+
+  /** Comprueba si un bando se quedó sin nadie en pie (fin de la ronda). */
+  checkTeamRound() {
+    const tm = this.teamMatch;
+    if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING || this.phase !== GAME_PHASE.PLAYING) return;
+    const alive = { A: 0, B: 0 };
+    for (const p of this.players.values()) {
+      if (p.alive && !p.spectating && !p.isDummy && isTeamId(p.team)) alive[p.team] += 1;
+    }
+    if (alive.A > 0 && alive.B > 0) return;
+    this.endTeamRound(alive.A > 0 ? 'A' : alive.B > 0 ? 'B' : null, 'elimination');
+  },
+
+  /**
+   * Fin de una ronda: punto para el ganador (null = empate, nadie suma) y pausa con el marcador.
+   * @param {'A'|'B'|null} winner
+   * @param {'elimination'|'time'} reason
+   */
+  endTeamRound(winner, reason) {
+    const tm = this.teamMatch;
+    if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING) return;
+    if (winner) tm.score[winner] += 1;
+    tm.roundState = TEAM_ROUND_STATE.INTERMISSION;
+    tm.lastRoundWinner = winner;
+    tm.intermissionUntil = Date.now() + ROUND_INTERMISSION_MS;
+    for (const p of this.players.values()) p.reviving = null;
+    const cfg = tm.config;
+    this.io.emit(S2C.TEAM_ROUND_OVER, {
+      round: tm.round,
+      winner,
+      winnerLabel: winner ? TEAMS[winner].label : null,
+      reason,
+      score: { ...tm.score },
+      matchOver: tm.score.A >= cfg.roundsToWin || tm.score.B >= cfg.roundsToWin,
+      nextInMs: ROUND_INTERMISSION_MS
+    });
+  },
+
+  /** Fin de la partida: pantalla final con el bando ganador y las bajas de cada uno. */
+  finishTeamMatch() {
+    const tm = this.teamMatch;
+    const winner = tm.score.A === tm.score.B ? null : tm.score.A > tm.score.B ? 'A' : 'B';
+    this.phase = GAME_PHASE.ENDED;
+    this.gameOverAt = Date.now();
+    const ranking = Array.from(this.players.values())
+      .filter((p) => !p.isDummy && isTeamId(p.team))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        isBot: p.isBot,
+        kills: p.kills,
+        team: p.team,
+        placement: winner ? (p.team === winner ? 1 : 2) : 1
+      }))
+      .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
+    const best = ranking.find((r) => r.team === winner) || ranking[0] || null;
+    this.io.emit(S2C.GAME_OVER, {
+      winnerId: best ? best.id : null,
+      winnerName: winner ? `Equipo ${TEAMS[winner].label}` : 'Empate',
+      winnerKills: winner ? ranking.filter((r) => r.team === winner).reduce((s, r) => s + r.kills, 0) : 0,
+      ranking,
+      teams: { winner, score: { ...tm.score }, labels: { A: TEAMS.A.label, B: TEAMS.B.label } }
+    });
+  },
+
+  /** El modo Equipos terminó (vuelta a la sala): fuera los bots de los bandos. */
+  clearTeamMatch() {
+    if (!this.teamMatch) return;
+    this.teamMatch = null;
+    for (const [id, p] of this.players.entries()) {
+      if (p.teamBot) this.players.delete(id);
+      p.team = null;
+      p.deathPos = null;
+      p.reviving = null;
+    }
+  },
+
+  /**
+   * Meta de un bot del modo Equipos cuando no ve enemigos: revivir a un compañero caído cercano (quieto junto al
+   * cuerpo mientras lo revive) o avanzar hacia el enemigo vivo más cercano. null = que deambule como siempre.
+   */
+  botTeamGoal(bot) {
+    const tm = this.teamMatch;
+    if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING) return null;
+    if (tm.config.revive) {
+      if (bot.reviving) return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
+      let body = null;
+      let bodyDist = 70;
+      for (const p of this.players.values()) {
+        if (p.alive || !p.deathPos || !isAlly(bot, p)) continue;
+        let taken = false;
+        for (const o of this.players.values()) if (o.reviving?.targetId === p.id) taken = true;
+        if (taken) continue;
+        const d = Math.hypot(p.deathPos.x - bot.x, p.deathPos.z - bot.z);
+        if (d < bodyDist) {
+          bodyDist = d;
+          body = p;
+        }
+      }
+      if (body) {
+        if (bodyDist <= REVIVE_RANGE * 0.75 && this.startRevive(bot, body)) {
+          return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
+        }
+        return { kind: 'revive', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, body.deathPos.x, body.deathPos.z), speed: 7.2 };
+      }
+    }
+    let enemy = null;
+    let enemyDist = Infinity;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.spectating || p.isDummy || !isTeamId(p.team) || p.team === bot.team) continue;
+      const d = Math.hypot(p.x - bot.x, p.z - bot.z);
+      if (d < enemyDist) {
+        enemyDist = d;
+        enemy = p;
+      }
+    }
+    if (!enemy) return null;
+    // Cada bot se abre un poco hacia un lado (fijo por bot) para no avanzar todos en fila india
+    const ai = bot.ai || {};
+    ai.flankOffset ??= (Math.random() - 0.5) * 18;
+    const dx = enemy.x - bot.x;
+    const dz = enemy.z - bot.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const k = Math.min(1, enemyDist / 40);
+    const gx = enemy.x + (-dz / len) * ai.flankOffset * k;
+    const gz = enemy.z + (dx / len) * ai.flankOffset * k;
+    return { kind: 'hunt', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, gx, gz), speed: 6.6 };
+  },
+
+  // ---------------------------------------------------------------- Revivir aliados
+
+  /** ¿Puede `reviver` empezar (o seguir) a revivir a `target`? */
+  canRevive(reviver, target) {
+    const tm = this.teamMatch;
+    if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING || !tm.config.revive) return false;
+    if (!reviver || !target || !reviver.alive || reviver.state !== PLAYER_STATE.GROUND || reviver.spectating) return false;
+    if (target.alive || !target.deathPos || !this.players.has(target.id) || !isAlly(reviver, target)) return false;
+    if (reviver.isSwimming) return false;
+    const d = Math.hypot(reviver.x - target.deathPos.x, reviver.z - target.deathPos.z);
+    return d <= REVIVE_RANGE && Math.abs(reviver.y - target.deathPos.y) <= 2.5;
+  },
+
+  /** Mantener/soltar la tecla de revivir junto al cuerpo de un aliado. */
+  handleTeamRevive(socketId, { targetId, active }) {
+    const p = this.players.get(socketId);
+    if (!p || !this.teamMatch) return;
+    if (!active) {
+      this.cancelRevive(p);
+      return;
+    }
+    this.startRevive(p, this.players.get(targetId));
+  },
+
+  startRevive(reviver, target) {
+    if (!this.canRevive(reviver, target)) return false;
+    if (reviver.reviving?.targetId === target.id) return true;
+    // Uno a la vez por cuerpo
+    for (const other of this.players.values()) {
+      if (other !== reviver && other.reviving?.targetId === target.id) return false;
+    }
+    if (reviver.healingUntil > 0) this.cancelHealForPlayer(reviver);
+    const now = Date.now();
+    const ms = this.teamMatch.config.reviveSec * 1000;
+    reviver.reviving = { targetId: target.id, startAt: now, endsAt: now + ms };
+    this.io.emit(S2C.TEAM_REVIVE_STATE, { reviverId: reviver.id, targetId: target.id, active: true, ms });
+    return true;
+  },
+
+  cancelRevive(reviver) {
+    if (!reviver?.reviving) return;
+    const targetId = reviver.reviving.targetId;
+    reviver.reviving = null;
+    this.io.emit(S2C.TEAM_REVIVE_STATE, { reviverId: reviver.id, targetId, active: false });
+  },
+
+  updateRevives(now) {
+    for (const p of this.players.values()) {
+      const rv = p.reviving;
+      if (!rv) continue;
+      const target = this.players.get(rv.targetId);
+      if (!this.canRevive(p, target)) {
+        this.cancelRevive(p);
+        continue;
+      }
+      if (now >= rv.endsAt) {
+        p.reviving = null;
+        this.reviveParticipant(target, p);
+      }
+    }
+  },
+
+  /** Vuelve a la ronda junto a su cuerpo, con la vida que da la opción de revivir. */
+  reviveParticipant(target, reviver) {
+    const pos = target.deathPos;
+    const cfg = this.teamMatch.config;
+    Object.assign(target, {
+      alive: true,
+      spectating: false,
+      hp: Math.min(target.maxHp || cfg.startHp, cfg.reviveHp),
+      state: PLAYER_STATE.GROUND,
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      onGround: true,
+      moveMode: MOVE_MODE.IDLE,
+      isSwimming: false,
+      fallPeakY: pos.y,
+      airPeakY: pos.y,
+      deathPos: null,
+      burningUntil: 0,
+      fireDamageAccum: 0
+    });
+    this.io.emit(S2C.TEAM_REVIVED, {
+      playerId: target.id,
+      playerName: target.name,
+      reviverId: reviver?.id || null,
+      reviverName: reviver?.name || '',
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      hp: target.hp,
+      maxHp: target.maxHp
+    });
+  },
+
+  /** Cuerpo de un caído (para revivirlo) y fin de ronda si su bando se quedó sin nadie. */
+  onTeamDeath(victim) {
+    victim.deathPos = { x: victim.x, y: victim.y, z: victim.z };
+    victim.reviving = null;
+    // Quien revivía a este jugador lo deja
+    for (const p of this.players.values()) if (p.reviving?.targetId === victim.id) this.cancelRevive(p);
+  }
+};

@@ -29,7 +29,12 @@ export const C2S = Object.freeze({
   PLAYER_SELECT_THROWABLE: 'player_select_throwable',
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
-  PRACTICE_DUMMIES_HERE: 'practice_dummies_here'
+  PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
+  // Modo Equipos
+  SET_TEAM: 'set_team',
+  MOVE_TEAM: 'move_team',
+  SET_TEAM_CONFIG: 'set_team_config',
+  TEAM_REVIVE: 'team_revive'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -64,7 +69,11 @@ export const S2C = Object.freeze({
   STUNNED: 'stunned',
   PLAYER_BURNING: 'player_burning',
   RETURNED_TO_LOBBY: 'returned_to_lobby',
-  KICKED: 'kicked'
+  KICKED: 'kicked',
+  // Modo Equipos
+  TEAM_ROUND_OVER: 'team_round_over',
+  TEAM_REVIVE_STATE: 'team_revive_state',
+  TEAM_REVIVED: 'team_revived'
 });
 
 /**

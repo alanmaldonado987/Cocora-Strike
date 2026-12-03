@@ -225,10 +225,10 @@
         <span class="lb-mode-sub">Partida rápida · se rellena con bots</span>
         <span class="lb-mode-icon">🪂</span>
       </button>
-      <button class="lb-mode" type="button" data-mode="lan">
-        <span class="lb-mode-title">SALA LAN</span>
-        <span class="lb-mode-sub">Con amigos de tu red Wi-Fi</span>
-        <span class="lb-mode-icon">👥</span>
+      <button class="lb-mode" type="button" data-mode="teams">
+        <span class="lb-mode-title">EQUIPOS</span>
+        <span class="lb-mode-sub">2 vs 2 · 4 vs 4 · personalizada, por rondas</span>
+        <span class="lb-mode-icon">⚔️</span>
       </button>
       <button class="lb-mode" type="button" data-mode="practice">
         <span class="lb-mode-title">PRÁCTICA</span>
@@ -255,6 +255,7 @@
       <button id="btn-start-solo" type="button" title="Partida rápida con bots"></button>
       <button id="btn-start-match" type="button" title="Iniciar partida con la sala"></button>
       <button id="btn-start-practice" type="button" title="Partida libre de práctica"></button>
+      <button id="btn-start-teams" type="button" title="Partida por equipos"></button>
     </div>
 
     <!-- ===== Paneles ===== -->
@@ -310,13 +311,21 @@
       </div>
     </div>
 
+    <div id="lb-drawer-teams" class="lb-drawer hidden" role="dialog" aria-label="Modo Equipos">
+      <div class="lb-drawer-box tm-box">
+        <div class="lb-drawer-head"><h2>⚔️ Equipos</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <!-- Lo arma client/js/ui/teamLobby.js: tamaño, bandos con sus jugadores y opciones de la partida -->
+        <div id="tm-root"></div>
+      </div>
+    </div>
+
     <div id="lb-drawer-controls" class="lb-drawer hidden" role="dialog" aria-label="Controles">
       <div class="lb-drawer-box">
         <div class="lb-drawer-head"><h2>⌨️ Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <div class="controls-guide">
           <div><kbd data-keys="move">WASD</kbd> Moverse</div>
           <div><kbd data-keys="forward+jump">W+Espacio</kbd> Parkour / Saltar</div>
-          <div><kbd data-keys="interact">E</kbd> Recoger · Puertas</div>
+          <div><kbd data-keys="interact">E</kbd> Recoger · Puertas · Revivir (mantén, en Equipos)</div>
           <div><kbd data-keys="sprint">Shift</kbd> Sprint</div>
           <div><kbd data-keys="crouch">C</kbd> Sigilo Arbusto</div>
           <div><kbd data-keys="prone">X</kbd> Cuerpo a tierra</div>

@@ -42,7 +42,8 @@ export const lobbyMethods = {
         wildlife: this.serializeWildlife(),
         storm: this.storm,
         plane: this.plane,
-        botDifficulty: this.botDifficulty
+        botDifficulty: this.botDifficulty,
+        teams: this.serializeTeamMatch?.() || null
       });
     } else {
       this.players.set(socket.id, p);
@@ -113,9 +114,10 @@ export const lobbyMethods = {
     }
   },
 
-  _spawnOneBot() {
+  /** Crea un bot en la sala (máximo 8; el modo Equipos puede pasar el tope para rellenar los bandos). */
+  _spawnOneBot({ ignoreCap = false } = {}) {
     const currentBots = Array.from(this.players.values()).filter((p) => p.isBot);
-    if (currentBots.length >= 8) return;
+    if (currentBots.length >= 8 && !ignoreCap) return null;
 
     const usedNames = new Set(Array.from(this.players.values()).map((p) => p.name));
     const available = BOT_NAMES.filter((n) => !usedNames.has(n));
@@ -127,6 +129,7 @@ export const lobbyMethods = {
     const botId = `bot_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const bot = this.createFreshParticipant(botId, botName, true);
     this.players.set(botId, bot);
+    return bot;
   },
 
   addBot() {
@@ -227,6 +230,7 @@ export const lobbyMethods = {
       colorIdx: p.colorIdx,
       character: p.loadout?.character || 'auto',
       spectating: p.spectating,
+      team: p.teamPref || null, // bando elegido para el modo Equipos
       // Para verse en la sala: arma inicial, apariencia de armas y nivel (los bots no se muestran)
       ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1 })
     }));
@@ -239,12 +243,19 @@ export const lobbyMethods = {
       aircraftType: this.aircraftPreference || 'auto',
       hostId: this.hostId,
       nextSeed: this.nextSeed,
+      teamConfig: this.teamConfig,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     });
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, teams = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
+    // Modo Equipos: rondas en tierra, sin avión ni tormenta (server/room/teams.js)
+    if (teams) {
+      this.startTeamMatch();
+      return;
+    }
+    this.clearTeamMatch?.();
 
     // Partida libre (práctica): sin bots, sin daño de tormenta y sin fin mientras quede un humano vivo
     this.practice = Boolean(practice);
@@ -283,44 +294,7 @@ export const lobbyMethods = {
     attachPhysicsWorld(this.map);
     this.syncMapInteractiveIndex();
     const rng = createRNG(this.seed + 77);
-
-    // Avión a ~198 metros reales sobre el valle central (~10 segundos completos de caída libre)
-    const valleyRefY = this.map.getTerrainHeightAt
-      ? this.map.getTerrainHeightAt(0, 0)
-      : this.map.getGroundHeightAt(0, 0);
-    const planeY = quantize(valleyRefY + PARACHUTE_CONFIG.planeHeightAboveValley, 1);
-
-    const angle = rng() * Math.PI * 2;
-    const startDist = 295;
-    const startX = Math.cos(angle) * startDist;
-    const startZ = Math.sin(angle) * startDist;
-    const endX = -startX + (rng() - 0.5) * 48;
-    const endZ = -startZ + (rng() - 0.5) * 48;
-
-    const dx = endX - startX;
-    const dz = endZ - startZ;
-    const len = Math.hypot(dx, dz) || 1;
-    const planeSpeed = 38;
-
-    const activeAircraft =
-      this.aircraftPreference === 'ac130' || this.aircraftPreference === 'ch47'
-        ? this.aircraftPreference
-        : ((this.matchCounter = (this.matchCounter || 0) + 1) % 2 === 1 ? 'ac130' : 'ch47');
-
-    this.plane = {
-      active: true,
-      aircraftType: activeAircraft,
-      label: activeAircraft === 'ch47' ? 'CH-47F Chinook' : 'AC-130J Ghostrider',
-      x: startX,
-      y: planeY,
-      z: startZ,
-      vx: (dx / len) * planeSpeed,
-      vz: (dz / len) * planeSpeed,
-      yaw: Math.atan2(dx, dz),
-      speed: planeSpeed,
-      elapsed: 0,
-      maxDuration: len / planeSpeed
-    };
+    this.plane = this.createMatchPlane(rng);
 
     this.storm = this.createInitialStorm(rng);
     this.resetExplosives();
@@ -329,29 +303,13 @@ export const lobbyMethods = {
 
     let seatCounter = 0;
     for (const p of this.players.values()) {
-      p.seatIndex = seatCounter++;
-      p.cabinDisembarkStartAt = 0;
-      p.cabinProgress = 0;
+      this.boardPlane(p, seatCounter++);
       p.alive = true;
       p.spectating = false;
       p.hp = 100;
       p.maxHp = 100;
       p.kills = 0;
       p.placement = 0;
-      p.state = PLAYER_STATE.PLANE;
-      p.x = this.plane.x;
-      p.y = this.plane.y;
-      p.z = this.plane.z;
-      p.vy = 0;
-      p.yaw = this.plane.yaw;
-      p.pitch = 0;
-      p.onGround = false;
-      p.isSliding = false;
-      p.isCrouching = false;
-      p.isProne = false;
-      p.moveMode = MOVE_MODE.SEATED;
-      p.jumpAltitude = PARACHUTE_CONFIG.planeHeightAboveValley;
-      p.fallPeakY = this.plane.y;
       p.lastAlertedById = null;
       p.alertedUntil = 0;
       p.breath = SWIM_CONFIG.maxBreath;
@@ -402,6 +360,82 @@ export const lobbyMethods = {
     });
   },
 
+  /**
+   * Avión de la partida a ~198 m sobre el valle (~10 s de caída libre). Sin `route` cruza todo el mapa; con ella
+   * (modo Equipos) pasa por encima de { x, z } y recorre `half` metros a cada lado.
+   * @param {() => number} rng
+   * @param {{ x: number, z: number, half: number }|null} [route]
+   */
+  createMatchPlane(rng, route = null) {
+    const valleyRefY = this.map.getTerrainHeightAt
+      ? this.map.getTerrainHeightAt(0, 0)
+      : this.map.getGroundHeightAt(0, 0);
+    const planeY = quantize(valleyRefY + PARACHUTE_CONFIG.planeHeightAboveValley, 1);
+
+    const angle = rng() * Math.PI * 2;
+    let startX, startZ, endX, endZ;
+    if (route) {
+      startX = route.x - Math.cos(angle) * route.half;
+      startZ = route.z - Math.sin(angle) * route.half;
+      endX = route.x + Math.cos(angle) * route.half;
+      endZ = route.z + Math.sin(angle) * route.half;
+    } else {
+      const startDist = 295;
+      startX = Math.cos(angle) * startDist;
+      startZ = Math.sin(angle) * startDist;
+      endX = -startX + (rng() - 0.5) * 48;
+      endZ = -startZ + (rng() - 0.5) * 48;
+    }
+
+    const dx = endX - startX;
+    const dz = endZ - startZ;
+    const len = Math.hypot(dx, dz) || 1;
+    const planeSpeed = 38;
+
+    const activeAircraft =
+      this.aircraftPreference === 'ac130' || this.aircraftPreference === 'ch47'
+        ? this.aircraftPreference
+        : ((this.matchCounter = (this.matchCounter || 0) + 1) % 2 === 1 ? 'ac130' : 'ch47');
+
+    return {
+      active: true,
+      aircraftType: activeAircraft,
+      label: activeAircraft === 'ch47' ? 'CH-47F Chinook' : 'AC-130J Ghostrider',
+      x: startX,
+      y: planeY,
+      z: startZ,
+      vx: (dx / len) * planeSpeed,
+      vz: (dz / len) * planeSpeed,
+      yaw: Math.atan2(dx, dz),
+      speed: planeSpeed,
+      elapsed: 0,
+      maxDuration: len / planeSpeed
+    };
+  },
+
+  /** Sienta al participante en el avión de la partida (asiento `seat`), listo para saltar. */
+  boardPlane(p, seat) {
+    p.seatIndex = seat;
+    p.cabinDisembarkStartAt = 0;
+    p.cabinProgress = 0;
+    p.state = PLAYER_STATE.PLANE;
+    p.x = this.plane.x;
+    p.y = this.plane.y;
+    p.z = this.plane.z;
+    p.vx = 0;
+    p.vy = 0;
+    p.vz = 0;
+    p.yaw = this.plane.yaw;
+    p.pitch = 0;
+    p.onGround = false;
+    p.isSliding = false;
+    p.isCrouching = false;
+    p.isProne = false;
+    p.moveMode = MOVE_MODE.SEATED;
+    p.jumpAltitude = PARACHUTE_CONFIG.planeHeightAboveValley;
+    p.fallPeakY = this.plane.y;
+  },
+
   /** Inventario inicial de cada humano en la práctica (armas con su cargador y su reserva propia). */
   practiceLoadouts() {
     const out = {};
@@ -413,6 +447,7 @@ export const lobbyMethods = {
 
   resetToLobby(removeBots = false) {
     this.phase = GAME_PHASE.LOBBY;
+    this.clearTeamMatch?.();
     this.practice = false;
     this.removePracticeDummies?.();
     this.pickNextSeed();
@@ -429,6 +464,7 @@ export const lobbyMethods = {
       p.alive = true;
       p.spectating = false;
       p.hp = 100;
+      p.maxHp = 100;
       p.kills = 0;
       p.isSliding = false;
       p.isCrouching = false;

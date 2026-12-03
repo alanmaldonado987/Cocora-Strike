@@ -1833,3 +1833,93 @@ select:disabled {
   background: rgba(250, 204, 21, 0.15); color: #facc15; border: 1px solid rgba(250, 204, 21, 0.55);
 }
 .pa-dummies:hover { background: rgba(250, 204, 21, 0.3); color: #fff; }
+
+/* ==================== MODO EQUIPOS: panel de la sala ==================== */
+.lobby-v2 .tm-box { width: min(1040px, 96vw); }
+.tm-presets { display: flex; gap: 8px; margin-bottom: 12px; }
+.tm-preset {
+  flex: 1; padding: 10px 12px; border-radius: 10px; font-weight: 900; font-size: 15px; letter-spacing: 0.04em;
+  background: rgba(30, 41, 59, 0.85); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.3); cursor: pointer;
+}
+.tm-preset.selected { background: linear-gradient(135deg, #facc15, #f59e0b); color: #1c1917; border-color: #facc15; }
+.tm-preset:disabled:not(.selected) { opacity: 0.55; cursor: default; }
+.tm-columns { display: grid; grid-template-columns: 1fr 0.8fr 1fr; gap: 10px; margin-bottom: 12px; }
+.tm-col {
+  --tm-c: #64748b;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; min-height: 150px;
+  background: rgba(2, 6, 23, 0.55); border: 1px solid color-mix(in srgb, var(--tm-c) 55%, transparent);
+  box-shadow: inset 0 3px 0 var(--tm-c);
+}
+.tm-col-none { opacity: 0.9; }
+.tm-col-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+.tm-col-head strong { display: inline-flex; align-items: center; gap: 7px; color: var(--tm-c); }
+.tm-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.tm-count { font-weight: 900; color: #e2e8f0; font-size: 13px; }
+.tm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.tm-player { padding: 6px 8px; }
+.tm-player.tm-self { border-color: var(--tm-c); }
+.tm-empty { color: #64748b; font-size: 12px; font-style: italic; padding: 4px 2px; }
+.tm-bots { margin: 0; font-size: 12px; color: #94a3b8; }
+.tm-warn { color: #fbbf24; }
+.tm-move:hover { border-color: var(--tm-c); color: var(--tm-c); }
+.tm-join {
+  padding: 8px; border-radius: 8px; font-weight: 900; cursor: pointer; color: #0f172a;
+  background: var(--tm-c); border: none;
+}
+.tm-col-none .tm-join { background: rgba(148, 163, 184, 0.25); color: #e2e8f0; }
+.tm-config .config-field select:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 760px) { .tm-columns { grid-template-columns: 1fr; } }
+
+/* ==================== MODO EQUIPOS: HUD en partida ==================== */
+.tm-hud { position: fixed; inset: 0; pointer-events: none; z-index: 30; font-family: inherit; }
+.tm-hud.hidden { display: none; }
+.tm-score {
+  position: absolute; top: 62px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 6px 14px; border-radius: 12px;
+  background: rgba(2, 6, 23, 0.72); border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.tm-side { --tm-c: #fff; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 86px; }
+.tm-side-name { font-size: 11px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tm-c); }
+.tm-side-pips { display: flex; align-items: center; gap: 3px; }
+.tm-side-pips i { width: 9px; height: 13px; border-radius: 2px; background: rgba(148, 163, 184, 0.25); transform: skewX(-12deg); }
+.tm-side-pips i.on { background: var(--tm-c); box-shadow: 0 0 6px var(--tm-c); }
+.tm-side-pips b { margin-left: 4px; font-size: 12px; color: #e2e8f0; }
+.tm-score-mid { display: flex; align-items: center; gap: 6px; font-size: 30px; font-weight: 900; font-style: italic; line-height: 1; }
+.tm-score-sep { color: #64748b; font-size: 22px; }
+.tm-banner {
+  position: absolute; top: 22%; left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 34px; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.82), rgba(2, 6, 23, 0.6)); text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.14); animation: tm-pop 0.35s ease-out;
+}
+.tm-banner.hidden { display: none; }
+.tm-banner small { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: #94a3b8; }
+.tm-banner strong { font-size: 40px; font-weight: 900; font-style: italic; letter-spacing: 0.02em; color: #f8fafc; }
+.tm-banner em { font-style: normal; font-size: 15px; color: #e2e8f0; }
+.tm-banner-win { border-color: rgba(250, 204, 21, 0.6); }
+.tm-banner-lose { border-color: rgba(248, 113, 113, 0.5); }
+@keyframes tm-pop { from { transform: translateX(-50%) scale(0.85); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+.tm-revive-bar {
+  position: absolute; left: 50%; top: 62%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  font-weight: 800; font-size: 14px; color: #f8fafc; text-shadow: 0 1px 3px #000;
+}
+.tm-revive-bar.hidden { display: none; }
+.tm-revive-track { width: 220px; height: 8px; border-radius: 4px; background: rgba(15, 23, 42, 0.8); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
+.tm-revive-track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #34d399, #a3e635); }
+.tm-markers { position: absolute; inset: 0; }
+.tm-marker {
+  --tm-c: #fff; position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  font-size: 11px; font-weight: 800; color: #f8fafc; text-shadow: 0 1px 2px #000; white-space: nowrap;
+}
+.tm-marker-ally span { color: var(--tm-c); }
+.tm-marker-ally i { display: block; height: 3px; width: 100%; max-width: 46px; background: var(--tm-c); border-radius: 2px; }
+.tm-marker-down b {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 16px;
+  background: rgba(220, 38, 38, 0.85); border: 2px solid #fff; animation: tm-pulse 1.2s ease-in-out infinite;
+}
+.tm-marker-down em { font-style: normal; font-size: 10px; color: #cbd5e1; }
+.tm-marker-down.tm-near em { color: #a3e635; font-size: 12px; }
+.tm-marker-down i { display: block; height: 3px; width: 0; max-width: 60px; background: #a3e635; border-radius: 2px; }
+@keyframes tm-pulse { 50% { transform: scale(1.15); } }

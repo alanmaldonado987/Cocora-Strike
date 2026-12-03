@@ -529,10 +529,10 @@ export const STORM_PHASES = [
 export const STORM_CLOSED_DPS = 12;
 
 export const FALL_DAMAGE_CONFIG = {
-  safeFallHeight: 3.2,    // <= 3.2m sin daño; saltar desde 2dos pisos (3.6m+), puentes altos o barrancos aplica daño real
-  severeFallHeight: 14.0, // Entre 3.2m y 14.0m daño progresivo de 12 a 68 HP; > 14.0m es 100 HP letal
-  minFallDamage: 12,
-  maxProgressiveDamage: 68,
+  safeFallHeight: 4.5,    // <= 4.5m sin daño: saltar de un segundo piso, un muro o un barranco bajo no quita vida
+  severeFallHeight: 16.0, // Entre 4.5m y 16.0m daño progresivo de 5 a 50 HP; > 16.0m es 100 HP letal
+  minFallDamage: 5,
+  maxProgressiveDamage: 50,
   lethalDamage: 100
 };
 

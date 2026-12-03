@@ -8,7 +8,7 @@ import { loadStats, levelOf } from './playerStats.js';
 
 const MODES = {
   br: { button: 'btnStartSolo', label: 'Battle Royale' },
-  lan: { button: 'btnStartMatch', label: 'Sala LAN' },
+  teams: { button: 'btnStartTeams', label: 'Equipos' },
   practice: { button: 'btnStartPractice', label: 'Práctica' }
 };
 const MODE_KEY = 'cocora.menuMode';
@@ -24,6 +24,7 @@ export function createMainMenu({ ui, audio }) {
   const drawers = {
     loadout: $('lb-drawer-loadout'),
     room: $('lb-drawer-room'),
+    teams: $('lb-drawer-teams'),
     controls: $('lb-drawer-controls')
   };
   let mode = (() => {
@@ -63,7 +64,7 @@ export function createMainMenu({ ui, audio }) {
       audio.init();
       audio.playSelect?.();
       selectMode(b.dataset.mode);
-      if (b.dataset.mode === 'lan') openDrawer('room');
+      if (b.dataset.mode === 'teams') openDrawer('teams');
     });
   }
   playBtn.addEventListener('click', () => {
@@ -73,7 +74,7 @@ export function createMainMenu({ ui, audio }) {
   });
   // lobby.js cambia `disabled` de las acciones al saber quién es el anfitrión: se copia al botón JUGAR
   const observer = new MutationObserver(syncPlayState);
-  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice']) {
+  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams']) {
     if (ui[key]) observer.observe(ui[key], { attributes: true, attributeFilter: ['disabled', 'title'] });
   }
 
@@ -149,6 +150,8 @@ export function createMainMenu({ ui, audio }) {
     /** Pulsa JUGAR con el modo elegido (para "Jugar otra vez"). */
     play: () => playBtn.click(),
     syncPlayState,
-    closeDrawers
+    closeDrawers,
+    /** Modo elegido en el menú ('br', 'teams' o 'practice'). */
+    getMode: () => mode
   };
 }

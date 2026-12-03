@@ -15,7 +15,10 @@ import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS, WEAPON_VA
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { installMuzzleFlash } from './muzzleFlash.js';
 import { createOpticModel } from './opticModels.js';
-import { applyIronSights, V2_PARTS_REPLACED_BY_KIT } from './ironSights.js';
+import { applyIronSights, V2_PARTS_REPLACED_BY_KIT, addGrenadePin, GRENADE_PIN_NAME } from './ironSights.js';
+
+/** Piezas de las granadas v2 que son el pasador y su anilla (frag y aturdidora; el ignitor del humo). */
+const GRENADE_PIN_PARTS = ['pasador', 'ignitor'];
 import { SIGHTS } from '/shared/sights.js';
 
 /** Medida objetivo (m) del lado más largo y fracción del largo (desde la culata) donde va la mano, por ranura. */
@@ -144,10 +147,26 @@ function v2Template(slot, variant) {
       if (!b.isEmpty()) gripPoint = new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y + (b.max.y - b.min.y) * 0.62, (b.min.z + b.max.z) / 2);
     }
   }
+  // Granadas: el pasador con su anilla es una pieza aparte (la mano de apoyo lo quita al quitar el seguro)
+  let pin = null;
+  if (slot === 'throwable') {
+    const part = GRENADE_PIN_PARTS.map((id) => result.root.getObjectByName(id)).find(Boolean);
+    if (part) {
+      result.root.updateMatrixWorld(true);
+      pin = mergeByMaterial(part);
+      part.removeFromParent();
+    }
+  }
   // Los modelos v2 se construyen a lo largo de X. La boca del cañón es el extremo MÁS ESTRECHO (la culata o la
   // empuñadura ocupan más alto): de ahí salen el sentido del arma y el punto exacto de la boca
   const merged = mergeByMaterial(result.root);
   const muzzle = findMuzzleEnd(merged, V2_MUZZLE_AT_WIDE_END.has(ref));
+  if (pin) {
+    // Después de medir la boca (findMuzzleEnd recorre solo mallas)
+    pin.name = GRENADE_PIN_NAME;
+    for (const m of pin.children) markSharedCocoraResource(m.material);
+    merged.add(pin);
+  }
   const yaw = muzzle.x < 0 ? Math.PI / 2 : -Math.PI / 2;
   for (const mat of new Set([...merged.children].map((m) => m.material))) markSharedCocoraResource(mat);
   const form = SLOT_FORM[slot] || { size: 0.6, grip: 0.4 };
@@ -343,6 +362,7 @@ function buildVariant(slot, variant) {
 /** Riel y miras de hierro propias de la variante (ironSights.js). */
 function withIronSights(model, variantId) {
   applyIronSights(model, variantId, toToonMaterial, markSharedCocoraResource);
+  addGrenadePin(model, variantId, toToonMaterial, markSharedCocoraResource);
   return model;
 }
 

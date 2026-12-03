@@ -178,7 +178,7 @@ const _trimmed = new WeakSet();
 const _buisOf = new WeakMap();
 /**
  * Quita del modelo (geometría compartida, una vez) los triángulos cuyo centro cae en la caja `trim` (con anyVertex,
- * basta con que un vértice suba de y0: no quedan astillas de la pieza recortada).
+ * basta con que un vértice suba de y0: no quedan astillas de la pieza recortada). x1 opcional: solo a la izquierda de x1.
  */
 function trimRegion(model, trim) {
   model.updateMatrixWorld(true);
@@ -205,7 +205,7 @@ function trimRegion(model, trim) {
       c.fromBufferAttribute(pos, i2).applyMatrix4(m);
       const cy = trim.anyVertex ? Math.max(a.y, b.y, c.y) : (a.y + b.y + c.y) / 3;
       const cz = (a.z + b.z + c.z) / 3;
-      if (cz > trim.z0 && cz < trim.z1 && cy > trim.y0) continue;
+      if (cz > trim.z0 && cz < trim.z1 && cy > trim.y0 && (trim.x1 === undefined || (a.x + b.x + c.x) / 3 < trim.x1)) continue;
       keep.push(i0, i1, i2);
     }
     g.setIndex(keep);
@@ -299,4 +299,46 @@ export function setIronSightsFolded(model, folded) {
   const buis = model ? _buisOf.get(model) : null;
   if (!buis) return;
   for (const leaf of buis) leaf.rotation.x = folded ? leaf.userData.foldAngle : 0;
+}
+
+// ---------- pasador de las granadas ----------
+/** Nombre del grupo del pasador con su anilla dentro del modelo de una granada (viewmodel.js lo quita al cocinar). */
+export const GRENADE_PIN_NAME = 'grenadePin';
+
+/**
+ * Granadas GLB con la anilla fundida en la malla: se recorta y se cambia por un pasador propio que se puede quitar.
+ * ring: centro de la anilla (normal de su plano por +Z), radio y grosor; trim: caja de la anilla original.
+ */
+const GLB_GRENADE_PINS = {
+  'glb:grenade': { ring: { x: -0.029, y: 0.104, z: 0.012, r: 0.0105, t: 0.0016 }, pinTo: { x: -0.006, y: 0.104, z: 0.012 }, trim: { z0: -0.05, z1: 0.05, y0: 0.083, x1: -0.019 } }
+};
+
+let _pinMat = null;
+/**
+ * Pasador de las granadas GLB (las v2 traen el suyo como pieza aparte; weaponVariants.js).
+ * @param {THREE.Object3D} model
+ * @param {string} variantId
+ * @param {(m: THREE.Material) => THREE.Material} makeMat
+ * @param {(r: object) => void} markShared
+ */
+export function addGrenadePin(model, variantId, makeMat, markShared) {
+  const spec = GLB_GRENADE_PINS[variantId];
+  if (!spec) return;
+  trimRegion(model, spec.trim);
+  _pinMat ??= makeMat(new THREE.MeshStandardMaterial({ color: '#b9bcc0', roughness: 0.3, metalness: 0.85 }));
+  const { ring, pinTo } = spec;
+  const torus = new THREE.TorusGeometry(ring.r, ring.t, 6, 18);
+  const len = Math.abs(pinTo.x - (ring.x + ring.r));
+  const bar = new THREE.CylinderGeometry(ring.t * 0.9, ring.t * 0.9, len, 6);
+  bar.rotateZ(Math.PI / 2);
+  bar.translate(ring.r + len / 2, 0, 0);
+  const geo = mergeGeometries([torus.toNonIndexed(), bar.toNonIndexed()], false);
+  markShared(geo);
+  markShared(_pinMat);
+  const g = new THREE.Group();
+  g.name = GRENADE_PIN_NAME;
+  const mesh = new THREE.Mesh(geo, _pinMat);
+  mesh.position.set(ring.x, ring.y, ring.z);
+  g.add(mesh);
+  model.add(g);
 }

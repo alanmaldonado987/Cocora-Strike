@@ -65,6 +65,12 @@ window.fpShot = async (cfg) => {
   rig.equipBlend = 1; rig._equipS.value = 1;
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) rig.update(dt, info);
+  // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)
+  if (cfg.pin !== undefined) {
+    rig.restorePin(); rig.cooking = false; rig.update(dt, info); rig.cooking = true;
+    const n = Math.round(cfg.pin * 0.42 * 60) + (cfg.pinExtra || 0);
+    for (let i = 0; i < n; i++) rig.update(dt, info);
+  }
   // Acción tras el disparo (bombeo / cerrojo): disparar y avanzar hasta la fracción `cycle` del ciclo
   if (cfg.cycle !== undefined) {
     rig.triggerFire(weapon);
@@ -76,6 +82,7 @@ window.fpShot = async (cfg) => {
   renderer.autoClear = true;
   renderer.render(world, cam);
   rig.render(renderer);
+  if (cfg.pin !== undefined) rig.cooking = false;
   return { scopeOverlay, fov: cam.fov, pos: rig.pivot.position.toArray() };
 };
 // Primer plano de una mano de los brazos de primera persona (después de un fpShot con el arma): cámara a `dist` m de la

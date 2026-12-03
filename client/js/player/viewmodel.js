@@ -15,7 +15,7 @@ import { solveTwoBoneIK } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
-import { setIronSightsFolded } from './ironSights.js';
+import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -66,6 +66,12 @@ const FP_NEAR = 0.01;
 const FP_CYCLE = { shotgun: { kind: 'pump', dur: 0.55 }, sniper: { kind: 'bolt', dur: 0.95 } };
 const _fpCycleHand = new THREE.Vector3();
 const _fpBolt = new THREE.Vector3();
+/** Quitar el seguro (s): la mano de apoyo llega a la anilla, tira y el pasador cae; luego la mano baja. */
+const PIN_PULL_DUR = 0.42;
+/** Mano de apoyo en reposo con un explosivo (fuera de la vista, abajo a la izquierda; espacio de la cámara). */
+const FP_LEFT_REST = new THREE.Vector3(-0.3, -0.5, -0.2);
+const _fpPinW = new THREE.Vector3();
+const _fpPinOff = new THREE.Vector3();
 const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
@@ -290,6 +296,7 @@ export class FirstPersonWeaponRig {
 
   /** Cambia la apariencia de las armas de primera persona (solo reconstruye las ranuras que cambiaron). */
   setWeaponSkins(skins) {
+    if (this.skins.throwable !== skins?.throwable) this.restorePin();
     for (const k of this.modelKeys) {
       if (this.skins[k] === skins?.[k]) continue;
       const old = this.models[k];
@@ -322,6 +329,7 @@ export class FirstPersonWeaponRig {
       this._equipS.vel = 0;
     }
     this.throwT = 0;
+    this.restorePin();
     this.reloadBlend = 0;
     this._reloadS.value = 0;
     this._reloadS.vel = 0;
@@ -366,6 +374,85 @@ export class FirstPersonWeaponRig {
     this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1);
     this.flashTimer = 0.035; // uno o dos fotogramas, como un fogonazo real
     this.flashJitter = 0.75 + Math.random() * 0.5;
+  }
+
+  /**
+   * Seguro de la granada: al empezar a cocinar, la mano de apoyo va a la anilla, tira de ella y el pasador sale y cae
+   * (en la escena del arma, con gravedad); después la mano baja. Deja en this.pinHand dónde va la muñeca izquierda
+   * (mundo) mientras dura. Las granadas sin pasador (bombas de mecha, molotov) no lo hacen.
+   */
+  updatePinPull(dt, wMesh) {
+    const cooking = Boolean(this.cooking);
+    // Pasador de la granada en mano (si ya salió, el que va en la mano o cayendo)
+    const pin = wMesh?.getObjectByName(GRENADE_PIN_NAME) || null;
+    if (cooking && !this._wasCooking && pin && !this.pinFall && this.throwT === 0) {
+      this.pinT = 1e-4;
+      this.pinObj = pin;
+      pin.userData.home ??= { parent: pin.parent, pos: pin.position.clone(), quat: pin.quaternion.clone() };
+    }
+    this._wasCooking = cooking;
+    // Pasador cayendo (en el espacio de la cámara del arma, que es la escena del viewmodel)
+    if (this.pinFall) {
+      const f = this.pinFall;
+      f.t += dt;
+      f.vel.y -= 9.8 * dt;
+      f.obj.position.addScaledVector(f.vel, dt);
+      f.obj.rotation.x += dt * 9;
+      f.obj.rotation.z += dt * 5;
+      if (f.t > 0.9) f.obj.visible = false;
+    }
+    if (!(this.pinT > 0) || !this.pinObj) return;
+    this.pinT += dt / PIN_PULL_DUR;
+    const t = this.pinT;
+    if (t >= 1) {
+      this.pinT = 0;
+      return;
+    }
+    // Anilla en el espacio de la cámara (mientras sigue en la granada)
+    this.camera.updateMatrixWorld(true);
+    if (!this.pinFall) {
+      // Centro de la anilla: el de la caja del pasador (sus mallas fusionadas tienen el origen en la granada)
+      this.pinObj.updateWorldMatrix(true, true);
+      (this._pinBox ??= new THREE.Box3()).setFromObject(this.pinObj).getCenter(_fpPinW);
+      this.camera.worldToLocal(_fpPinW);
+      this.pinRingCam = (this.pinRingCam || new THREE.Vector3()).copy(_fpPinW);
+    }
+    const ringCam = this.pinRingCam;
+    // Muñeca: abajo a la izquierda de la anilla, con los dedos llegando a ella; tirón hacia la izquierda
+    const reach = smoothStep(0, 0.42, t);
+    const pull = smoothStep(0.42, 0.68, t);
+    const away = smoothStep(0.7, 1, t);
+    _fpPinOff.set(-0.15 - pull * 0.1, -0.045 - pull * 0.03, 0.01 + pull * 0.02);
+    _fpPinW.copy(ringCam).add(_fpPinOff);
+    const handCam = _fpPinOff.lerpVectors(FP_LEFT_REST, _fpPinW, reach * (1 - away));
+    this.pinHand = this.camera.localToWorld((this._pinHandW ??= new THREE.Vector3()).copy(handCam));
+    // El pasador sale con la mano (sigue a la muñeca durante el tirón) y, al soltarlo, cae
+    if (pull > 0.05 && !this.pinFall) {
+      this.camera.attach(this.pinObj);
+      this.pinFall = { obj: this.pinObj, vel: new THREE.Vector3(), t: -1, pos0: this.pinObj.position.clone(), hand0: handCam.clone() };
+    }
+    const f = this.pinFall;
+    if (f && f.t < 0) {
+      f.obj.position.copy(f.pos0).add(handCam).sub(f.hand0);
+      if (pull >= 1) {
+        f.t = 0;
+        f.vel.set(-0.35, 0.2, 0.1);
+      }
+    }
+  }
+
+  /** Devuelve el pasador a su granada (la siguiente que se saca lo lleva puesto). */
+  restorePin() {
+    const obj = this.pinObj;
+    this.pinT = 0;
+    this.pinFall = null;
+    if (!obj?.userData.home) return;
+    const h = obj.userData.home;
+    h.parent.add(obj);
+    obj.position.copy(h.pos);
+    obj.quaternion.copy(h.quat);
+    obj.rotation.setFromQuaternion(h.quat);
+    obj.visible = true;
   }
 
   /**
@@ -606,10 +693,16 @@ export class FirstPersonWeaponRig {
     // Explosivo: con el seguro quitado se sostiene arriba a la derecha; al lanzar el brazo se echa atrás y avanza HACIA
     // LA DERECHA y arriba (nunca por el centro), la granada sale de la mano y el brazo baja antes de volver a subir
     let grenadeHidden = false;
+    this.pinHand = null;
+    if (isThrowable) this.updatePinPull(dt, holder?.userData.weaponMesh);
     if (isThrowable) {
       if (this.cooking && this.throwT === 0) {
-        _fpPos.y += 0.03;
+        // Mientras se quita el seguro la granada sube y se acerca al centro (la mano de apoyo llega a la anilla)
+        const lift = this.pinT > 0 ? Math.sin(Math.min(1, this.pinT) * Math.PI) : 0;
+        _fpPos.y += 0.03 + lift * 0.04;
+        _fpPos.x -= lift * 0.02;
         _fpPos.z += 0.04;
+        rotZ += lift * 0.15;
         _fpPos.x += Math.sin(this.bobTime * 3.1) * 0.002; // pulso leve de la mano
       }
       if (this.throwT > 0) {
@@ -619,6 +712,7 @@ export class FirstPersonWeaponRig {
           this.throwT = 0;
           this._equipS.value = 0; // la siguiente granada sube desde abajo
           this._equipS.vel = 0;
+          this.restorePin(); // la siguiente lleva su pasador
         } else {
           const wind = smoothStep(0, 0.3, t); // brazo atrás y abajo
           const fling = smoothStep(0.3, 0.55, t); // lanzamiento
@@ -962,7 +1056,22 @@ export class FirstPersonWeaponRig {
     }
     // --- mano izquierda ---
     const fg = wMesh.userData.forendGripPos;
-    if (melee || (!fg && !anchors)) {
+    if (this.currentWeapon === 'throwable') {
+      // Con un explosivo la mano de apoyo queda abajo, salvo cuando quita el seguro (updatePinPull)
+      if (this.pinHand) _fpTarget.copy(this.pinHand);
+      else {
+        _fpTarget.copy(FP_LEFT_REST);
+        this.camera.localToWorld(_fpTarget);
+      }
+      this.extendReach('Left', arms.leftHand, _fpTarget);
+      solveTwoBoneIK(arms.bones.get('LeftArm'), arms.bones.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
+      if (this.pinHand) {
+        // Dedos hacia la anilla (arriba a la derecha), palma hacia la granada
+        this.camera.getWorldQuaternion(_fpQ3);
+        this.orientHandCam('Left', 1, 0.25, -0.25, 0, -1, -0.3, _fpQ3, _fpQ2);
+        arms.setHandWorldQuat(arms.leftHand, _fpQ2);
+      }
+    } else if (melee || (!fg && !anchors)) {
       _fpTarget.set(-0.3, -0.5, -0.2);
       this.camera.localToWorld(_fpTarget);
       solveTwoBoneIK(arms.bones.get('LeftArm'), arms.bones.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
@@ -977,7 +1086,13 @@ export class FirstPersonWeaponRig {
     }
     arms.setGrip?.(
       melee ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : this.cycleRight ? 'fist' : 'handle',
-      !melee && (!reloadHand || reloadHand === _fpCycleHand) ? 'forend' : 'relaxed'
+      this.currentWeapon === 'throwable'
+        ? this.pinHand && this.pinT > 0.35
+          ? 'fist'
+          : 'relaxed'
+        : !melee && (!reloadHand || reloadHand === _fpCycleHand)
+        ? 'forend'
+        : 'relaxed'
     );
   }
 

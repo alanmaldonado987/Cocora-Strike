@@ -65,7 +65,7 @@ const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
 // distancia de la mira a la cámara en ADS
-const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22, lmg_m60: 0.2, hmg_m2: 0.3, rocket_launcher: 0.12, mortar_60mm: 0.1, tatuco: 0.12 };
+const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22, lmg_m60: 0.2, hmg_m2: 0.3, rocket_launcher: 0.12, javelin: 0.12, mortar_60mm: 0.1, tatuco: 0.12 };
 const FP_SIGHT_ABOVE_BORE = { pistol: 0.055, revolver: 0.055 }; // armas largas: alza más alta (culata baja)
 const FP_SIGHT_ABOVE_BORE_LONG = 0.09;
 const FP_ADS_Z = { pistol: -0.5, revolver: -0.5, smg: -0.3, shotgun: -0.34, assault_rifle: -0.34, rifle: -0.36, sniper: -0.34 };
@@ -155,7 +155,7 @@ export class FirstPersonWeaponRig {
         const rearZ = _fpBox.max.z; // tras el giro de 180°, la culata queda hacia +Z (hacia la cámara)
         const topY = _fpBox.max.y;
         holder.userData.adsPos = new THREE.Vector3(0, -(topY + FP_ADS_EYE_ABOVE), FP_ADS_STOCK_BEHIND - rearZ);
-        if (weaponId === 'rocket_launcher') {
+        if (weaponId === 'rocket_launcher' || weaponId === 'javelin') {
           // Lanzacohetes al hombro, como en tercera persona: tubo alto, a la derecha de la cabeza
           holder.userData.hipPos = new THREE.Vector3(0.16, -0.05 - topY * 0.5, 0.12 - rearZ);
         } else if (weapon.userData.forendGripPos) {

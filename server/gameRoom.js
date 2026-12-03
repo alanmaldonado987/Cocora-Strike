@@ -48,6 +48,7 @@ import { combatMethods } from './room/combat.js';
 import { botsMethods } from './room/bots.js';
 import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
+import { airdropMethods } from './room/airdrops.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
@@ -327,7 +328,8 @@ export class GameRoom {
         for (const item of this.loot.values()) {
           const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
           // Auto-recolección de munición y consumibles al pasar cerca (y armas para Bots o si el jugador solo lleva machete)
-          const shouldAuto = Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee');
+          const shouldAuto =
+            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate');
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
             this.applyLootToPlayer(p, item);
           }
@@ -356,6 +358,7 @@ export class GameRoom {
 
     this.updateWildlife(TICK_DT, now);
     this.updateStorm(TICK_DT);
+    this.updateAirdrops(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
 
     this.recordPositionHistory(now);
@@ -450,6 +453,7 @@ Object.assign(
   botsMethods,
   wildlifeMethods,
   stormMethods,
+  airdropMethods,
   lagCompensationMethods,
   swimmingMethods,
   explosivesMethods,

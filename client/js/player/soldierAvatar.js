@@ -935,7 +935,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     const armed = st.aimBlend > 0.01 && st.activeWeapon !== 'fists' && st.flyBlend < 0.2 && st.chuteBlend < 0.2 && st.deployBlend < 0.3;
     if (armed) {
       // 3) Mano derecha al hombro (armas largas) o con los brazos extendidos (pistolas), girando con el pitch
-      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' ? ROCKET_HOLD : RIFLE_HOLD;
+      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' || st.activeWeapon === 'javelin' ? ROCKET_HOLD : RIFLE_HOLD;
       const p = st.pitch;
       const neck = bones.get('neck');
       if (neck) root.worldToLocal(neck.getWorldPosition(_neckLocal));

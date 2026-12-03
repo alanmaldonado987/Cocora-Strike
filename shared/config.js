@@ -149,10 +149,10 @@ export const BLOCK = {
   WATER: 5
 };
 
-// Arsenal táctico completo: 7 armas de fuego (teclas 1-7), 5 armas pesadas (tecla 8, cicla entre las que se
+// Arsenal táctico completo: 7 armas de fuego (teclas 1-7), 6 armas pesadas (tecla 8, cicla entre las que se
 // llevan), la ranura de explosivos lanzables (tecla 9, cicla el tipo) y el machete de respaldo inicial (tecla 0).
 export const FIREARM_SLOTS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
-export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'mortar_60mm', 'tatuco'];
+export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'];
 export const THROWABLE_WEAPON_ID = 'throwable';
 export const WEAPON_SLOTS = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS, THROWABLE_WEAPON_ID];
 
@@ -360,6 +360,30 @@ export const WEAPONS = {
     moveSpeedMult: 0.86,
     auto: false
   },
+  // Lanzamisiles guiado (como el Javelin / JOKR de CoD): no se dispara sin fijar antes el blanco apuntando
+  // (lockOn, client/js/player/javelinLock.js); el misil sube y cae desde arriba sobre el punto o el jugador fijado
+  javelin: {
+    id: 'javelin',
+    slot: 8,
+    name: 'Lanzamisiles Javelin',
+    magSize: 1,
+    startAmmo: 2,
+    ownReserve: true,
+    projectile: 'javelin',
+    lockOn: true,
+    minRange: 18,
+    fireRateMs: 2000,
+    damage: 0,
+    headshotMult: 1,
+    reloadMs: 3400,
+    range: 320,
+    spread: 0,
+    pellets: 1,
+    recoil: 0.06,
+    adsFov: 30,
+    moveSpeedMult: 0.8,
+    auto: false
+  },
   mortar_60mm: {
     id: 'mortar_60mm',
     slot: 8,
@@ -458,6 +482,8 @@ export const EXPLOSIVES = {
   'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
   'glb:landmine': { kind: 'mine', fuseMs: 0, radius: 4.5, damage: 135, throwSpeed: 5, maxCarry: 2, armMs: 1500, triggerRadius: 1.6 },
   rocket: { kind: 'frag', fuseMs: 6000, radius: 5.5, damage: 130, speed: 58, gravity: 1.5, impact: true },
+  // Misil del Javelin: guiado en ataque desde arriba (sube apexHeight sobre el blanco y cae en picada)
+  javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, speed: 44, impact: true, guided: true, apexHeight: 42 },
   mortar: { kind: 'frag', fuseMs: 12000, radius: 7, damage: 115, impact: true, lob: true, launchAngleDeg: 62 },
   tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 }
 };
@@ -473,6 +499,7 @@ export const LOOT_TYPES = {
   lmg_m60: { id: 'lmg_m60', label: 'Ametralladora M60', color: '#94a3b8', pickupRadius: 1.9, autoPickup: false },
   hmg_m2: { id: 'hmg_m2', label: 'Ametralladora M2 .50', color: '#64748b', pickupRadius: 2.0, autoPickup: false },
   rocket_launcher: { id: 'rocket_launcher', label: 'Lanzacohetes HEAT 66 mm', color: '#dc2626', pickupRadius: 1.9, autoPickup: false },
+  javelin: { id: 'javelin', label: 'Lanzamisiles Javelin', color: '#b91c1c', pickupRadius: 1.9, autoPickup: false },
   mortar_60mm: { id: 'mortar_60mm', label: 'Mortero 60 mm', color: '#78716c', pickupRadius: 1.9, autoPickup: false },
   tatuco: { id: 'tatuco', label: 'Tatuco (mortero artesanal)', color: '#a16207', pickupRadius: 1.9, autoPickup: false },
   // Explosivo lanzable y arma blanca: el modelo y el nombre concretos van en `variant` del objeto de botín
@@ -480,7 +507,9 @@ export const LOOT_TYPES = {
   melee: { id: 'melee', label: 'Arma blanca', color: '#fde68a', pickupRadius: 1.65, autoPickup: false },
   ammo: { id: 'ammo', label: 'Caja de Munición (+36)', color: '#84cc16', amount: 36, pickupRadius: 1.75, autoPickup: true },
   medkit: { id: 'medkit', label: 'Botiquín (+50 HP)', color: '#f43f5e', heal: 50, pickupRadius: 1.75, autoPickup: true },
-  bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true }
+  bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
+  // Caja militar con inventario (shared/crate.js): se abre con E y se saquea desde un panel
+  crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false }
 };
 
 export const BOT_DIFFICULTIES = {

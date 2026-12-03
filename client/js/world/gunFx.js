@@ -40,6 +40,7 @@ const SMOKE = {
   lmg_m60: 0.9,
   hmg_m2: 1.4,
   rocket_launcher: 2.6,
+  javelin: 2.6,
   mortar_60mm: 2.2,
   tatuco: 2.0
 };

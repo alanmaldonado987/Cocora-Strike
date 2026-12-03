@@ -22,10 +22,10 @@ function lootPhase(type) {
 }
 
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
-const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box' };
+const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', crate: 'military_crate' };
 
 // Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
-const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'mortar_60mm', 'tatuco', 'throwable']);
+const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable', 'crate']);
 const BEAM_HEIGHT = 9;
 let _beamGeo = null;
 const _beamMats = new Map();
@@ -59,6 +59,7 @@ function lootWeaponScale(type) {
 
 /** Nombre del objeto concreto: el de su variante (p. ej. «Granada de humo M18») o el del tipo de botín. */
 export function lootItemLabel(item) {
+  if (item.type === 'crate') return item.ownerName ? `caja de ${item.ownerName}` : item.airdrop ? 'paquete de suministros' : 'caja militar';
   const variant = item.variant ? getWeaponVariant(lootSlot(item.type), item.variant) : null;
   return variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
 }
@@ -230,8 +231,8 @@ export const lootMethods = {
       slopeHolder.add(glowRing);
       root.add(slopeHolder);
       if (SPECIAL_LOOT.has(item.type)) {
-        // Rojo para las armas pesadas, naranja para los explosivos
-        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : '#ef4444'));
+        // Rojo para las armas pesadas, naranja para los explosivos, verde para las cajas militares
+        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : item.type === 'crate' ? '#a3e635' : '#ef4444'));
       }
 
       const realShape = new THREE.Group();
@@ -369,7 +370,7 @@ export const lootMethods = {
     if (bestLootItem) {
       out.kind = 'loot';
       out.id = bestLootItem.id;
-      out.promptText = `${interactTag} RECOGER ${lootItemLabel(bestLootItem).toUpperCase()}`;
+      out.promptText = `${interactTag} ${bestLootItem.type === 'crate' ? 'ABRIR' : 'RECOGER'} ${lootItemLabel(bestLootItem).toUpperCase()}`;
       return out;
     }
 

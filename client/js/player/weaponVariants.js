@@ -28,6 +28,7 @@ const SLOT_FORM = {
   lmg_m60: { size: 1.1, grip: 0.4 },
   hmg_m2: { size: 1.6, grip: 0.3 },
   rocket_launcher: { size: 0.95, grip: 0.42 },
+  javelin: { size: 1.2, grip: 0.5 },
   mortar_60mm: { size: 0.9, grip: 0.45 },
   tatuco: { size: 0.7, grip: 0.4 },
   // Explosivos: se sostienen por el centro; su tamaño real va en cada variante (variant.size)

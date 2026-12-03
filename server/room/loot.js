@@ -15,9 +15,10 @@ import {
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
+import { takeFromCrate } from '../../shared/crate.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
-const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, mortar_60mm: 3, tatuco: 3, throwable: 3 };
+const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, mortar_60mm: 3, tatuco: 3, throwable: 3 };
 
 /**
  * Todo el catálogo como botín: cada variante de cada ranura (armas blancas, armas de fuego, pesadas y lanzables).
@@ -134,6 +135,52 @@ export const lootMethods = {
     this.spawnDroppedLootList([type1, type2], cx, cy, cz);
   },
 
+  /**
+   * Caja militar con inventario (shared/crate.js) en el suelo cerca de (cx, cz). `meta`: datos que ve el panel
+   * (p. ej. ownerName: de quién era).
+   */
+  spawnCrate(contents, cx, cy, cz, meta = {}) {
+    if (!contents?.length) return null;
+    const safe = this.map.findSafeLootPlacement(cx, cy, cz);
+    const item = this.createLootItem('crate', safe.x, safe.y, safe.z, safe.onFlatStructure);
+    item.contents = contents;
+    Object.assign(item, meta);
+    this.io.emit(S2C.LOOT_SPAWNED, { items: [item] });
+    return item;
+  },
+
+  /** Saqueo de una caja desde el panel: una entrada (`index`) o todo ('all'). */
+  handleCrateTake(socketId, lootId, index) {
+    const p = this.players.get(socketId);
+    if (!p || !p.alive || p.state !== PLAYER_STATE.GROUND) return;
+    const item = this.loot.get(lootId);
+    if (!item || item.type !== 'crate') return;
+    if (!(index === 'all' || (Number.isInteger(index) && index >= 0 && index < item.contents.length))) return;
+    if (!this.canPlayerReachLoot(p, item, true)) return;
+    this.takeFromCrateItem(p, item, index);
+  },
+
+  /** Aplica el saqueo y avisa a todos: contenido nuevo (o la caja eliminada si quedó vacía). */
+  takeFromCrateItem(p, item, index) {
+    const { contents, tookAny } = takeFromCrate(p, item.contents, index);
+    if (!tookAny) return false;
+    item.contents = contents;
+    if (contents.length === 0) this.loot.delete(item.id);
+    this.io.emit(S2C.CRATE_TAKEN, {
+      lootId: item.id,
+      contents,
+      playerId: p.id,
+      medkits: p.medkits,
+      bandages: p.bandages,
+      equipped: p.equipped,
+      weapons: p.weapons,
+      reserveAmmo: p.reserveAmmo,
+      throwables: p.throwables,
+      weaponSkins: p.weaponSkins
+    });
+    return true;
+  },
+
   canPlayerReachLoot(p, item, manual = false) {
     const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
     const pickupR = manual ? 3.6 : (spec.pickupRadius || 1.7);
@@ -161,6 +208,8 @@ export const lootMethods = {
   },
 
   applyLootToPlayer(p, item) {
+    // Caja: los bots la vacían de una pasada (los jugadores la abren desde el panel)
+    if (item.type === 'crate') return this.takeFromCrateItem(p, item, 'all');
     const wSpec = WEAPONS[item.type];
     if (item.type === 'melee') {
       // Arma blanca: cambia la apariencia del machete (misma arma)

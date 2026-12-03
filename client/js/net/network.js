@@ -108,6 +108,18 @@ export class NetworkManager {
       this.callbacks.onLootSpawned?.(data);
     });
 
+    s.on(S2C.CRATE_TAKEN, (data) => {
+      this.callbacks.onCrateTaken?.(data);
+    });
+
+    s.on(S2C.AIRDROP_INBOUND, (data) => {
+      this.callbacks.onAirdropInbound?.(data);
+    });
+
+    s.on(S2C.AIRDROP_LANDED, (data) => {
+      this.callbacks.onAirdropLanded?.(data);
+    });
+
     s.on(S2C.DOOR_STATE_CHANGED, (data) => {
       this.callbacks.onDoorStateChanged?.(data);
     });
@@ -639,6 +651,11 @@ export class NetworkManager {
 
   requestPickup(lootId) {
     if (lootId) this.socket.emit(C2S.PLAYER_PICKUP, { lootId });
+  }
+
+  /** Caja militar: tomar una entrada (índice) o todo ('all'). */
+  requestCrateTake(lootId, index) {
+    if (lootId) this.socket.emit(C2S.CRATE_TAKE, { lootId, index });
   }
 
   requestInteractDoor(doorId) {

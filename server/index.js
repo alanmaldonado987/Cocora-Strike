@@ -150,6 +150,7 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_HEAL, ({ itemType }) => room.handleHeal(socket.id, itemType));
   on(C2S.PLAYER_CANCEL_HEAL, () => room.handleCancelHeal(socket.id));
   on(C2S.PLAYER_PICKUP, ({ lootId }) => room.handlePickup(socket.id, lootId));
+  on(C2S.CRATE_TAKE, ({ lootId, index }) => room.handleCrateTake(socket.id, lootId, index));
   on(C2S.PLAYER_INTERACT_DOOR, ({ doorId }) => room.handleInteractDoor(socket.id, doorId));
   on(C2S.PLAYER_BREAK_WINDOW, ({ windowId }) => room.handleBreakWindow(socket.id, windowId));
   on(C2S.RESET_LOBBY, hostOnly(() => room.resetToLobby(false)));

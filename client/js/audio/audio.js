@@ -81,7 +81,7 @@ const SFX_CATEGORY_METHODS = {
 };
 
 // Lanzadores: sonido propio (cohete / explosión pequeña); las ametralladoras ya tienen grabación propia
-const LAUNCHER_IDS = new Set(['rocket_launcher', 'mortar_60mm', 'tatuco']);
+const LAUNCHER_IDS = new Set(['rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco']);
 // Superficies con pisada grabada (el metal sigue sintetizado: no hay toma limpia de chapa)
 const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water']);
 // Recarga grabada por arma (pistola: cargador + corredera; escopeta: bombeo; largas: cargador de fusil)
@@ -96,6 +96,7 @@ const RELOAD_SAMPLE = {
   lmg_m60: 'reload_rifle',
   hmg_m2: 'reload_rifle',
   rocket_launcher: 'reload_rifle',
+  javelin: 'reload_rifle',
   mortar_60mm: 'reload_rifle',
   tatuco: 'reload_rifle'
 };
@@ -926,12 +927,12 @@ export class SoundEngine {
 
   /** Disparo de lanzacohetes o mortero: golpe grave y soplido de gases. */
   _playLauncher(weaponId, distance, sourcePos) {
-    const rocket = weaponId === 'rocket_launcher';
+    const rocket = weaponId === 'rocket_launcher' || weaponId === 'javelin';
     if (this.playSample(rocket ? 'rocket_launch' : 'blast_small', { volume: rocket ? 0.9 : 0.75, pitch: rocket ? 1 : 0.8, distance, maxHear: 300, sourcePos, jitter: 0.05 })) {
       return;
     }
     const atten = Math.max(0.05, 1 - distance / 300);
-    const mortar = weaponId !== 'rocket_launcher';
+    const mortar = !rocket;
     this._playPunchOsc('sine', mortar ? 70 : 95, 30, mortar ? 0.45 : 0.3, 0.75 * atten, { distance, sourcePos });
     this.playFilteredNoise(mortar ? 0.35 : 0.8, mortar ? 900 : 2400, 180, 0.55 * atten, { distance, sourcePos });
   }
@@ -954,6 +955,14 @@ export class SoundEngine {
     if (this.playSample('fire_burst', { volume: 0.8, distance, maxHear: 180, sourcePos: pos, jitter: 0.05 })) return;
     const atten = Math.max(0.05, 1 - distance / 180);
     this.playFilteredNoise(1.6, 700, 260, 0.5 * atten, { distance, sourcePos: pos });
+  }
+
+  /** Pitidos del fijado del Javelin: 'seek' mientras fija, 'locked' fijado, 'denied' disparo sin fijar. */
+  playLockTone(kind) {
+    if (!this.ctx || this.muted) return;
+    if (kind === 'locked') this._playPunchOsc('square', 1480, 1480, 0.06, 0.05, { priority: VOICE_PRIORITY.LOCAL });
+    else if (kind === 'denied') this._playPunchOsc('square', 220, 180, 0.12, 0.06, { priority: VOICE_PRIORITY.LOCAL });
+    else this._playPunchOsc('square', 880, 880, 0.05, 0.04, { priority: VOICE_PRIORITY.LOCAL });
   }
 
   /** Lanzar un explosivo: anilla/seguro y silbido del brazo. */

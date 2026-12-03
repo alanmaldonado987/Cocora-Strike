@@ -25,6 +25,12 @@ export const COCORA_MODELS = Object.freeze({
   ammo_box: { url: 'loot/ammo_box.glb', size: 0.42 },
   medkit: { url: 'loot/medkit.glb', size: 0.42 },
   bandage: { url: 'loot/bandage.glb', size: 0.26 },
+  // Caja militar (Meshy, tools/import_meshy_prop.mjs): la suelta quien muere y la trae el avión de suministros
+  military_crate: { url: 'loot/military_crate.glb', size: 0.95 },
+  // Avión de suministros (C-130, la misma célula del AC-130): 40 m de envergadura
+  c130: { url: 'vehicles/ac130_transport.glb', size: 40 },
+  // Lanzamisiles Javelin (Meshy): la boca en -X del modelo; el agarre a media longitud, bajo la unidad de mira
+  javelin: { url: 'weapons/javelin.glb', size: 1.2, yaw: Math.PI / 2, grip: 0.5 },
   // Armas de época (equivalente histórico de cada arma del juego)
   pistol_9mm: { url: 'weapons/pistol_9mm.glb', size: 0.22, yaw: Math.PI / 2, grip: 0.22 },
   revolver_38: { url: 'weapons/revolver_38.glb', size: 0.27, yaw: Math.PI / 2, grip: 0.22 },
@@ -47,6 +53,10 @@ export const COCORA_MODELS = Object.freeze({
   fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
   fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
   fauna_condor: { url: 'wildlife/condor.glb', size: 2.6 },
+  // Jaguar y danta de páramo (Meshy, 2026-12): frente hacia +Z, de punta a punta con la cola. (wildlife/jaguar.glb
+  // del repo es una silueta plana, sin volumen: no se usa)
+  fauna_jaguar: { url: 'wildlife/jaguar_meshy.glb', size: 2.1 },
+  fauna_tapir: { url: 'wildlife/tapir.glb', size: 1.9 },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])

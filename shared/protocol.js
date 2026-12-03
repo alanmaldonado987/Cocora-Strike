@@ -22,6 +22,7 @@ export const C2S = Object.freeze({
   PLAYER_HEAL: 'player_heal',
   PLAYER_CANCEL_HEAL: 'player_cancel_heal',
   PLAYER_PICKUP: 'player_pickup',
+  CRATE_TAKE: 'crate_take', // { lootId, index: número de entrada | 'all' }
   PLAYER_INTERACT_DOOR: 'player_interact_door',
   PLAYER_BREAK_WINDOW: 'player_break_window',
   SET_WEAPON_SKINS: 'set_weapon_skins',
@@ -45,6 +46,9 @@ export const S2C = Object.freeze({
   PLAYER_CABIN_DISEMBARK: 'player_cabin_disembark',
   LOOT_PICKED: 'loot_picked',
   LOOT_SPAWNED: 'loot_spawned',
+  CRATE_TAKEN: 'crate_taken', // contenido nuevo de una caja (y el inventario de quien tomó)
+  AIRDROP_INBOUND: 'airdrop_inbound', // avión de suministros en camino: ruta, altura y tiempos (server/room/airdrops.js)
+  AIRDROP_LANDED: 'airdrop_landed', // el paquete tocó suelo: ya es una caja de botín
   DOOR_STATE_CHANGED: 'door_state_changed',
   WINDOW_BROKEN: 'window_broken',
   SHOT_FIRED: 'shot_fired',

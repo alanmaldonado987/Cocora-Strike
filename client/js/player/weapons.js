@@ -24,6 +24,7 @@ import {
   DEPLOY_CONFIG
 } from '/shared/mapData.js';
 import { DeployAimPreview } from './deployAim.js';
+import { createJavelinLock, findLockCandidate, stepJavelinLock } from '/shared/javelinLock.js';
 
 const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
@@ -41,6 +42,9 @@ const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   target: undefined
 }));
 const _deployMuzzle = new THREE.Vector3();
+const _lockEye = new THREE.Vector3();
+const _lockCam = new THREE.Vector3();
+const _lockDir = new THREE.Vector3();
 const _deployCamDir = new THREE.Vector3();
 /** Aviso "mantén el clic derecho" como mucho cada tantos ms. */
 const DEPLOY_HINT_MS = 2500;
@@ -250,6 +254,26 @@ export const weaponMethods = {
     this.deployAim?.hide();
     this.deployDrop = null;
 
+    // Javelin: hay que fijar el blanco con la mira antes de disparar
+    if (wSpec?.lockOn) {
+      if (!this.updateJavelinLock(dt, mapData, wSpec, canShootNow)) {
+        if (pressed && canShootNow) {
+          this.audio?.playLockTone?.('denied');
+          if (performance.now() - (this.lastDeployHintAt || 0) > DEPLOY_HINT_MS) {
+            this.lastDeployHintAt = performance.now();
+            this.onDeployHint?.(
+              this.aimingZoom ? 'Mantén el blanco en el centro hasta que quede fijado' : 'Apunta con clic derecho y mantén el blanco en el centro para fijarlo'
+            );
+          }
+        }
+        stepFireAccumulator(this.fireCadenceState, dt, false, false, (wSpec.fireRateMs || 200) / 1000, false);
+        return;
+      }
+    } else if (this.javelinLock) {
+      this.javelinLock = null;
+      this.onJavelinLock?.(null);
+    }
+
     if (!canShootNow) {
       stepFireAccumulator(this.fireCadenceState, dt, false, false, (wSpec?.fireRateMs || 200) / 1000, false);
       return;
@@ -396,8 +420,59 @@ export const weaponMethods = {
     slot.dir.z = _fireAimDir.z;
     slot.weapon = this.equipped;
     slot.cookMs = wSpec.throwable ? this.pendingCookMs || 0 : 0;
+    const lock = wSpec.lockOn ? this.javelinLock : null;
+    if (lock?.locked && lock.target) {
+      slot.target = { x: lock.target.x, y: lock.target.y, z: lock.target.z };
+      slot.lockId = lock.lockId;
+      // Tras el disparo hay que volver a fijar
+      lock.progress = 0;
+      lock.locked = false;
+    }
     this.onShootRequest?.(slot);
+    slot.target = undefined;
+    slot.lockId = undefined;
     return true;
+  },
+
+  /**
+   * Fijado del Javelin (shared/javelinLock.js): avanza mientras se apunta con la mira a un jugador o a un punto a la
+   * vista y dentro del alcance; pita mientras fija y con tono continuo al fijar. Devuelve true si está fijado.
+   */
+  updateJavelinLock(dt, mapData, wSpec, canShootNow) {
+    if (!this.javelinLock) this.javelinLock = createJavelinLock();
+    const st = this.javelinLock;
+    const aiming = Boolean(canShootNow && this.aimingZoom);
+    let candidate = null;
+    if (aiming) {
+      this.camera.updateMatrixWorld();
+      this.camera.getWorldPosition(_lockCam);
+      this.camera.getWorldDirection(_lockDir);
+      const eyeH = this.isProne ? PLAYER_PRONE_EYE_HEIGHT : this.isCrouching ? PLAYER_CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT;
+      _lockEye.set(this.x, this.y + eyeH, this.z);
+      candidate = findLockCandidate(mapData, _lockCam, _lockDir, this.getLockCandidates?.() || [], wSpec.range, wSpec.minRange || 0);
+      // El servidor valida desde los ojos: si desde ahí no se ve, no se puede fijar
+      if (candidate) {
+        const dx = candidate.x - _lockEye.x;
+        const dy = candidate.y - _lockEye.y;
+        const dz = candidate.z - _lockEye.z;
+        const d = Math.hypot(dx, dy, dz);
+        const back = Math.max(0, d - 0.6) / d;
+        const near = { x: _lockEye.x + dx * back, y: _lockEye.y + dy * back, z: _lockEye.z + dz * back };
+        if (d < (wSpec.minRange || 0) || !hasLineOfSight(mapData, _lockEye, near, 0.05)) candidate = null;
+      }
+    }
+    const wasLocked = st.locked;
+    stepJavelinLock(st, dt, aiming, candidate);
+    const now = performance.now();
+    if (aiming && st.target && this.audio?.playLockTone) {
+      const every = st.locked ? 90 : 260 - 150 * st.progress;
+      if (now - (this.lastLockToneAt || 0) > every || st.locked !== wasLocked) {
+        this.lastLockToneAt = now;
+        this.audio.playLockTone(st.locked ? 'locked' : 'seek');
+      }
+    }
+    this.onJavelinLock?.({ aiming, progress: st.progress, locked: st.locked, lockId: st.lockId, hasTarget: Boolean(st.target) });
+    return st.locked && Boolean(st.target);
   },
 
   /** Emplazado y con el montaje terminado (el servidor exige lo mismo para disparar). */

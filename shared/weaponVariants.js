@@ -56,16 +56,17 @@ export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly 
     { id: 'v2:subfusil-mp9', label: 'Subfusil MP-9 detallado (v2)', source: 'v2', ref: 'subfusil-mp9' },
     { id: 'v1', label: 'Subfusil clásico (v1)', source: 'v1' }
   ]),
+  // Rifle de asalto M4-T (5.56): modelos de M4. Antes salía por defecto el AKM, que es el fusil de abajo
   assault_rifle: Object.freeze([
-    { id: 'glb:akm', label: 'AKM (época)', source: 'glb', ref: 'akm' },
-    { id: 'glb:galil', label: 'Galil (época)', source: 'glb', ref: 'galil' },
     { id: 'glb:m4_carbine', label: 'Carabina M4 (repo)', source: 'glb', ref: 'm4_carbine' },
     { id: 'v2:rifle-m4t', label: 'Rifle M4-T detallado (v2)', source: 'v2', ref: 'rifle-m4t' },
-    { id: 'v2:fusil-akm', label: 'Fusil AK-M detallado (v2)', source: 'v2', ref: 'fusil-akm' },
     { id: 'v1', label: 'Rifle de asalto clásico (v1)', source: 'v1' }
   ]),
+  // Fusil clásico AK-M (7.62) con las variantes de época FAL y Galil
   rifle: Object.freeze([
+    { id: 'glb:akm', label: 'AKM (época)', source: 'glb', ref: 'akm' },
     { id: 'glb:fal', label: 'FAL (época)', source: 'glb', ref: 'fal' },
+    { id: 'glb:galil', label: 'Galil (época)', source: 'glb', ref: 'galil' },
     { id: 'v2:fusil-akm', label: 'Fusil AK-M detallado (v2)', source: 'v2', ref: 'fusil-akm' },
     { id: 'v1', label: 'Rifle clásico (v1)', source: 'v1' }
   ]),

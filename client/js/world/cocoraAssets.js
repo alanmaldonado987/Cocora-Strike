@@ -75,8 +75,8 @@ export const ERA_WEAPON_MODEL = Object.freeze({
   revolver: 'revolver_38',
   shotgun: 'shotgun',
   smg: 'smg',
-  assault_rifle: 'akm',
-  rifle: 'fal',
+  assault_rifle: 'm4_carbine',
+  rifle: 'akm',
   sniper: 'sniper_338'
 });
 

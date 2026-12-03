@@ -15,6 +15,7 @@ import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS, WEAPON_VA
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { installMuzzleFlash } from './muzzleFlash.js';
 import { createOpticModel } from './opticModels.js';
+import { applyIronSights, V2_PARTS_REPLACED_BY_KIT } from './ironSights.js';
 import { SIGHTS } from '/shared/sights.js';
 
 /** Medida objetivo (m) del lado más largo y fracción del largo (desde la culata) donde va la mano, por ranura. */
@@ -131,6 +132,8 @@ function v2Template(slot, variant) {
   if (!def) return null;
   _v2Materials ??= _v2.createWeaponMaterialLibrary();
   const result = def.build(_v2Materials);
+  // Bloques de mira pegados (holográfica, réflex): se quitan y el arma lleva su kit de riel y miras abatibles
+  for (const partId of V2_PARTS_REPLACED_BY_KIT[ref] || []) result.root.getObjectByName(partId)?.removeFromParent();
   // Empuñadura de pistola (armas largas y revólver): su parte alta es donde se cierra la mano
   let gripPoint = null;
   if (V2_GRIP_PART_SLOTS.has(slot)) {
@@ -328,13 +331,19 @@ function buildVariant(slot, variant) {
   if (variant.source === 'v1') return createClassicV1(slot);
   if (variant.source === 'glb') {
     const m = createCocoraModel(variant.ref);
-    return m ? finishWeapon(m, slot, null) : null;
+    return m ? withIronSights(finishWeapon(m, slot, null), variant.id) : null;
   }
   const tpl = getTemplate(slot, variant);
   if (!tpl) return null;
   const copy = tpl.root.clone(true);
   if (tpl.gripPos) copy.userData.gripPos = tpl.gripPos.clone();
-  return finishWeapon(copy, slot, tpl.tip);
+  return withIronSights(finishWeapon(copy, slot, tpl.tip), variant.id);
+}
+
+/** Riel y miras de hierro propias de la variante (ironSights.js). */
+function withIronSights(model, variantId) {
+  applyIronSights(model, variantId, toToonMaterial, markSharedCocoraResource);
+  return model;
 }
 
 /**

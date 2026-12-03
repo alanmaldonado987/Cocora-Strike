@@ -15,6 +15,7 @@ import { solveTwoBoneIK } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
+import { setIronSightsFolded } from './ironSights.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -56,6 +57,8 @@ const FP_MIN_CLEARANCE_ADS = 0.16;
 // Frecuencias (rad/s) de los resortes críticamente amortiguados de las transiciones (sin rebote ni saltos de velocidad)
 // Velocidad de apuntado por arma (rad/s del resorte ADS): las pesadas tardan más en subir el arma al ojo
 const FP_ADS_OMEGA = { pistol: 22, revolver: 21, smg: 19, shotgun: 16, assault_rifle: 17, rifle: 15, sniper: 12, lmg_m60: 11, hmg_m2: 9 };
+/** Plano cercano de la cámara del arma sin apuntar (m); al apuntar sube hasta justo antes de la mira (adsNear). */
+const FP_NEAR = 0.01;
 const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
@@ -187,7 +190,7 @@ export class FirstPersonWeaponRig {
   constructor() {
     this.scene = new THREE.Scene();
     // Cámara propia del arma con plano cercano mínimo (1 cm) y lejano corto: el arma nunca se recorta al acercarse a la vista
-    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 6);
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, FP_NEAR, 6);
 
     this.scene.add(new THREE.HemisphereLight('#eef8ff', '#3a5a40', 1.05));
     const keyLight = new THREE.DirectionalLight('#fff5db', 1.45);
@@ -403,13 +406,17 @@ export class FirstPersonWeaponRig {
     const relief = EYE_RELIEF[weaponId] ?? 0.14;
     let eyeY = a.lineY;
     let eyeZ = a.rearSightZ - relief;
+    // Distancia del ojo a lo primero que se mira (alza u óptica): lo que quede más cerca se recorta al apuntar
+    let sightDist = relief;
     if (mount) {
       const ob = mount.obj;
       eyeY = a.sightTop + (ob.userData.belowLocal ?? ob.userData.below);
-      eyeZ = a.mountZ - (ob.userData.rearLocal ?? ob.userData.rear) - (ob.userData.reliefLocal ?? relief);
+      sightDist = ob.userData.reliefLocal ?? relief;
+      eyeZ = a.mountZ - (ob.userData.rearLocal ?? ob.userData.rear) - sightDist;
     }
-    // La culata o el cajón nunca por encima del ojo en el tramo entre el ojo y la mira
-    let guard = 0;
+    // La culata o el cajón nunca por encima del ojo en el tramo entre el ojo y la mira. Con la línea de mira conocida
+    // (ironSights.js) no se adelanta el ojo: lo que quede entre el ojo y el alza (la culata) se recorta (adsNear)
+    let guard = a.fixedLine ? 99 : 0;
     while (guard++ < 12) {
       let worst = -Infinity;
       const limit = (mount ? a.mountZ - (mount.obj.userData.rearLocal ?? mount.obj.userData.rear) : a.rearSightZ) - 0.005;
@@ -425,6 +432,10 @@ export class FirstPersonWeaponRig {
     _fpV.set(a.sightX, eyeY, eyeZ).applyMatrix4(mesh.matrix);
     ud.adsPos = (ud.adsPos || new THREE.Vector3()).set(-_fpV.x, -_fpV.y, -_fpV.z);
     ud.zShiftAds = 0;
+    // Plano cercano de la cámara al apuntar: un poco antes del alza/óptica (la culata y el cajón pegados al ojo no
+    // tapan la vista, como en los shooters modernos). Con ópticas de poca distancia de ojo queda casi en 1 cm.
+    const s = mesh.scale.x || 1;
+    ud.adsNear = Math.max(FP_NEAR, Math.min(0.2, sightDist * s - 0.035));
   }
 
   /** Monta (o quita) el modelo de la mira en el arma indicada: solo cambia al cambiar de mira. */
@@ -457,6 +468,8 @@ export class FirstPersonWeaponRig {
       mesh.add(obj);
       this.sightMount[weaponId] = { id: sightId, obj, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
     }
+    // Miras abatibles: plegadas con óptica, levantadas sin ella
+    setIronSightsFolded(mesh, sightId !== 'iron');
     this.applyAds(weaponId);
   }
 
@@ -497,6 +510,13 @@ export class FirstPersonWeaponRig {
     const adsAdd = this.sightMount[this.currentWeapon]?.adsAddMs || 0;
     const adsOmega = adsAdd > 0 ? 4.74 / (4.74 / adsOmegaBase + adsAdd / 1000) : adsOmegaBase;
     this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, adsOmega, dt)));
+    // Al apuntar, lo que queda entre el ojo y la mira (culata, cajón) no se dibuja
+    const nearAds = this.models[this.currentWeapon]?.userData.adsNear ?? FP_NEAR;
+    const nearNow = FP_NEAR + (nearAds - FP_NEAR) * this.adsBlend * this.adsBlend;
+    if (Math.abs(this.camera.near - nearNow) > 1e-4) {
+      this.camera.near = nearNow;
+      this.camera.updateProjectionMatrix();
+    }
     // Óptica abierta (1.5x/2x): con el ojo en el ocular solo queda el aro de goma alrededor de la imagen ampliada
     const hide = this.sightMount[this.currentWeapon]?.adsHide;
     if (hide) {

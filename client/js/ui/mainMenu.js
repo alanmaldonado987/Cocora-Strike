@@ -3,7 +3,7 @@
 // izquierda, perfil arriba y el botón JUGAR abajo. La lógica de la sala (anfitrión, bots, inicio) sigue en
 // lobby.js: el botón JUGAR pulsa la acción real del modo elegido y copia su estado (activo o no).
 
-import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS } from '/shared/loadout.js';
+import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
 import { loadStats, levelOf } from './playerStats.js';
 
 const MODES = {
@@ -36,7 +36,8 @@ export function createMainMenu({ ui, audio }) {
   })();
   let characterImages = new Map();
   let weaponImages = new Map();
-  let loadout = { character: 'auto', weapon: 'fists' };
+  let parachuteImages = new Map();
+  let loadout = { character: 'auto', weapon: 'fists', parachute: 'auto' };
 
   // ---- Modos y botón JUGAR ----
   function selectMode(next) {
@@ -113,11 +114,12 @@ export function createMainMenu({ ui, audio }) {
   function renderLoadoutSummary() {
     const character = CHARACTER_OPTIONS.find((o) => o.id === loadout.character) || CHARACTER_OPTIONS[0];
     const weapon = STARTING_WEAPON_OPTIONS.find((o) => o.id === loadout.weapon) || STARTING_WEAPON_OPTIONS[0];
+    const parachute = PARACHUTE_OPTIONS.find((o) => o.id === loadout.parachute) || PARACHUTE_OPTIONS[0];
     $('lb-loadout-character').textContent = character.label;
-    $('lb-loadout-weapon').textContent = 'Empiezas con machete';
-    const wImg = weaponImages.get(weapon.id);
+    $('lb-loadout-weapon').textContent = `🪂 ${parachute.label}`;
+    const artImg = parachuteImages.get(parachute.id === 'auto' ? 'parachute_military' : parachute.id) || weaponImages.get(weapon.id);
     const wEl = $('lb-loadout-weapon-img');
-    if (wImg) wEl.src = wImg;
+    if (artImg) wEl.src = artImg;
     else wEl.removeAttribute('src');
     // Retrato del perfil: el personaje elegido (con 'auto', el soldado de selva, que es el que se ve)
     const portrait = characterImages.get(character.id === 'auto' ? 'selva' : character.id);
@@ -143,6 +145,10 @@ export function createMainMenu({ ui, audio }) {
     },
     setWeaponImages(images) {
       weaponImages = images;
+      renderLoadoutSummary();
+    },
+    setParachuteImages(images) {
+      parachuteImages = images;
       renderLoadoutSummary();
     },
     refreshStats: renderStats,

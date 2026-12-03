@@ -483,14 +483,384 @@ export const MODEL_TEX = {
   },
 
   stucco(rep = [1, 1]) {
-    return getCachedTex(`stucco|${rep.join(',')}`, () =>
-      makeCanvasTex(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = '#f6f1e6';
+    return this.baharequePlaster(rep);
+  },
+
+  /**
+   * Revoque tradicional de bahareque / tapia pisada encalada (Salento): marcas de llana artesanal,
+   * variación cálida de cal, microfisuras finas y grano mineral en luminancia neutra alta para consolidar cualquier color de fachada.
+   */
+  baharequePlaster(rep = [1, 1]) {
+    return getCachedTex(`baharequePlaster|${rep.join(',')}|512`, () =>
+      makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#f4f0e6';
         ctx.fillRect(0, 0, w, h);
-        const r = modelRng(5);
-        drawSpeckle(ctx, w, h, 1100, ['#dfd7c4', '#ffffff', '#cfc5b0'], r, 1.5, 0.3);
+        const r = modelRng(501);
+        // Parches suaves de cal y arcilla clara aplicados con llana
+        for (let i = 0; i < 64; i++) {
+          const cx = r() * w;
+          const cy = r() * h;
+          const rad = 26 + r() * 68;
+          const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, rad);
+          const warm = i % 2 === 0 ? 'rgba(224, 214, 195, 0.34)' : 'rgba(255, 253, 248, 0.36)';
+          g.addColorStop(0, warm);
+          g.addColorStop(1, 'rgba(244, 240, 230, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Líneas horizontales sutiles de hiladas de tapia / esterilla de guadua bajo el pañete
+        for (let y = 16; y < h; y += 32) {
+          ctx.strokeStyle = y % 64 === 0 ? 'rgba(186, 175, 156, 0.24)' : 'rgba(255, 255, 255, 0.22)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(0, y + (r() - 0.5) * 3);
+          ctx.bezierCurveTo(w * 0.33, y + (r() - 0.5) * 5, w * 0.66, y + (r() - 0.5) * 5, w, y + (r() - 0.5) * 3);
+          ctx.stroke();
+        }
+        // Trazos arqueados de llana y microfisuras de secado
+        for (let i = 0; i < 48; i++) {
+          ctx.strokeStyle = i % 3 === 0 ? 'rgba(164, 152, 134, 0.28)' : 'rgba(255, 255, 255, 0.30)';
+          ctx.lineWidth = 0.8 + r() * 1.6;
+          const x0 = r() * w;
+          const y0 = r() * h;
+          ctx.beginPath();
+          ctx.arc(x0, y0, 14 + r() * 28, r() * Math.PI, r() * Math.PI + 1.3);
+          ctx.stroke();
+        }
+        drawSpeckle(ctx, w, h, 3200, ['#d5cbb8', '#ffffff', '#c4b8a2', '#ebe4d5'], r, 1.9, 0.32);
       }, rep)
     );
+  },
+
+  baharequeBump(rep = [1, 1]) {
+    return getCachedTex(`baharequeBump|${rep.join(',')}|512`, () => {
+      const tex = makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#8c8c8c';
+        ctx.fillRect(0, 0, w, h);
+        const r = modelRng(501);
+        drawSpeckle(ctx, w, h, 3600, ['#5e5e5e', '#b8b8b8', '#707070', '#a6a6a6'], r, 2.2, 0.38);
+        for (let y = 16; y < h; y += 32) {
+          ctx.strokeStyle = 'rgba(54, 54, 54, 0.35)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+        for (let i = 0; i < 55; i++) {
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(42, 42, 42, 0.36)' : 'rgba(212, 212, 212, 0.34)';
+          ctx.lineWidth = 1.0 + r() * 1.8;
+          const x0 = r() * w;
+          const y0 = r() * h;
+          ctx.beginPath();
+          ctx.arc(x0, y0, 14 + r() * 26, 0.2, 1.6);
+          ctx.stroke();
+        }
+      }, rep);
+      tex.colorSpace = THREE.NoColorSpace;
+      return tex;
+    });
+  },
+
+  /**
+   * Zócalo tallado de Salento / Eje Cafetero (512x512 en escala de grises de alto contraste luminoso):
+   * machihembrado vertical de cedro + tableros coloniales rebajados con rombo central, guardapolvo superior y rodapié.
+   * Al estar en luminancia neutra, `materialConsolidation.js` tiñe cada casa con su `b.zocaloColor` en 1 sola draw call.
+   */
+  salentoZocalo(rep = [1, 1]) {
+    return getCachedTex(`salentoZocalo|${rep.join(',')}|512`, () =>
+      makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#dcdcdc';
+        ctx.fillRect(0, 0, w, h);
+        const r = modelRng(613);
+        // Veta vertical fina de madera pintada
+        for (let x = 0; x < w; x += 2) {
+          const v = 208 + Math.round((r() - 0.5) * 26);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillRect(x, 0, 2, h);
+        }
+        // Ranuras verticales de tablillas machihembradas cada 32 px
+        for (let x = 0; x < w; x += 32) {
+          ctx.fillStyle = 'rgba(72, 72, 72, 0.42)';
+          ctx.fillRect(x, 42, 2, h - 84);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+          ctx.fillRect(x + 2, 42, 2, h - 84);
+        }
+        // Moldura guardapolvo superior y rodapié inferior con bisel colonial
+        ctx.fillStyle = '#ececec';
+        ctx.fillRect(0, 0, w, 38);
+        ctx.fillStyle = '#929292';
+        ctx.fillRect(0, 38, w, 7);
+        ctx.fillStyle = '#c4c4c4';
+        ctx.fillRect(0, h - 44, w, 44);
+        ctx.fillStyle = '#7c7c7c';
+        ctx.fillRect(0, h - 46, w, 6);
+        // Dos tableros coloniales rebajados con marco biselado y rombo cafetero tallado por repetición
+        for (const px of [18, w * 0.5 + 18]) {
+          const pw = w * 0.5 - 36;
+          const py = 66;
+          const ph = h - 132;
+          ctx.fillStyle = 'rgba(176, 176, 176, 0.55)';
+          ctx.fillRect(px, py, pw, ph);
+          ctx.strokeStyle = 'rgba(68, 68, 68, 0.72)';
+          ctx.lineWidth = 6;
+          ctx.strokeRect(px, py, pw, ph);
+          ctx.strokeStyle = 'rgba(252, 252, 252, 0.65)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(px + 6, py + 6, pw - 12, ph - 12);
+          // Rombo central tallado típico del Quindío
+          const cx = px + pw * 0.5;
+          const cy = py + ph * 0.5;
+          const rx = pw * 0.24;
+          const ry = ph * 0.24;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - ry);
+          ctx.lineTo(cx + rx, cy);
+          ctx.lineTo(cx, cy + ry);
+          ctx.lineTo(cx - rx, cy);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(232, 232, 232, 0.72)';
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = 'rgba(82, 82, 82, 0.68)';
+          ctx.stroke();
+        }
+      }, rep)
+    );
+  },
+
+  salentoZocaloBump(rep = [1, 1]) {
+    return getCachedTex(`salentoZocaloBump|${rep.join(',')}|512`, () => {
+      const tex = makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#9e9e9e';
+        ctx.fillRect(0, 0, w, h);
+        const r = modelRng(613);
+        for (let x = 0; x < w; x += 2) {
+          const v = 148 + Math.round((r() - 0.5) * 24);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillRect(x, 0, 2, h);
+        }
+        for (let x = 0; x < w; x += 32) {
+          ctx.fillStyle = '#2e2e2e';
+          ctx.fillRect(x, 42, 3, h - 84);
+        }
+        ctx.fillStyle = '#e6e6e6';
+        ctx.fillRect(0, 0, w, 36);
+        ctx.fillStyle = '#303030';
+        ctx.fillRect(0, 36, w, 8);
+        ctx.fillStyle = '#d4d4d4';
+        ctx.fillRect(0, h - 42, w, 42);
+        for (const px of [18, w * 0.5 + 18]) {
+          const pw = w * 0.5 - 36;
+          const py = 66;
+          const ph = h - 132;
+          ctx.fillStyle = '#6e6e6e';
+          ctx.fillRect(px, py, pw, ph);
+          ctx.strokeStyle = '#242424';
+          ctx.lineWidth = 7;
+          ctx.strokeRect(px, py, pw, ph);
+          ctx.fillStyle = '#8c8c8c';
+          ctx.fillRect(px + 12, py + 12, pw - 24, ph - 24);
+          const cx = px + pw * 0.5;
+          const cy = py + ph * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - ph * 0.24);
+          ctx.lineTo(cx + pw * 0.24, cy);
+          ctx.lineTo(cx, cy + ph * 0.24);
+          ctx.lineTo(cx - pw * 0.24, cy);
+          ctx.closePath();
+          ctx.fillStyle = '#dcdcdc';
+          ctx.fill();
+        }
+      }, rep);
+      tex.colorSpace = THREE.NoColorSpace;
+      return tex;
+    });
+  },
+
+  /**
+   * Teja de barro colonial cocida (512x512): hiladas curvas traslapadas en tonos terracota/siena/ocre,
+   * sombra de traslape horizontal, canales longitudinales y pátina sutil de musgo andino.
+   */
+  clayRoofTiles(rep = [1, 1]) {
+    return getCachedTex(`clayRoofTiles|${rep.join(',')}|512`, () =>
+      makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#b8522a';
+        ctx.fillRect(0, 0, w, h);
+        const r = modelRng(733);
+        const cols = 8;
+        const rows = 6;
+        const cw = w / cols;
+        const ch = h / rows;
+        const shades = ['#cf6438', '#b84f27', '#d87244', '#a6431f', '#c75b30', '#df7c4d'];
+        for (let row = 0; row < rows; row++) {
+          const y0 = row * ch;
+          for (let col = 0; col < cols; col++) {
+            const x0 = col * cw;
+            const base = shades[Math.floor(r() * shades.length)];
+            const g = ctx.createLinearGradient(x0, y0, x0 + cw, y0);
+            g.addColorStop(0, '#6e2912');
+            g.addColorStop(0.22, base);
+            g.addColorStop(0.52, '#eb8b5c');
+            g.addColorStop(0.82, base);
+            g.addColorStop(1, '#5e220e');
+            ctx.fillStyle = g;
+            ctx.fillRect(x0, y0, cw + 1, ch + 1);
+          }
+          // Sombra de traslape inferior de cada hilada de teja española
+          const shadowGrad = ctx.createLinearGradient(0, y0 + ch - 12, 0, y0 + ch + 2);
+          shadowGrad.addColorStop(0, 'rgba(46, 15, 5, 0)');
+          shadowGrad.addColorStop(0.75, 'rgba(46, 15, 5, 0.52)');
+          shadowGrad.addColorStop(1, 'rgba(255, 198, 158, 0.25)');
+          ctx.fillStyle = shadowGrad;
+          ctx.fillRect(0, y0 + ch - 12, w, 14);
+        }
+        drawSpeckle(ctx, w, h, 1800, ['#5c2310', '#f09c6e', '#783318', '#5e7338'], r, 2.2, 0.24);
+      }, rep)
+    );
+  },
+
+  clayRoofBump(rep = [1, 1]) {
+    return getCachedTex(`clayRoofBump|${rep.join(',')}|512`, () => {
+      const tex = makeCanvasTex(512, 512, (ctx, w, h) => {
+        const cols = 8;
+        const rows = 6;
+        const cw = w / cols;
+        const ch = h / rows;
+        for (let row = 0; row < rows; row++) {
+          const y0 = row * ch;
+          for (let col = 0; col < cols; col++) {
+            const x0 = col * cw;
+            const g = ctx.createLinearGradient(x0, y0, x0 + cw, y0);
+            g.addColorStop(0, '#2a2a2a');
+            g.addColorStop(0.5, '#eaeaea');
+            g.addColorStop(1, '#2a2a2a');
+            ctx.fillStyle = g;
+            ctx.fillRect(x0, y0, cw + 1, ch + 1);
+          }
+          ctx.fillStyle = '#181818';
+          ctx.fillRect(0, y0 + ch - 6, w, 6);
+        }
+      }, rep);
+      tex.colorSpace = THREE.NoColorSpace;
+      return tex;
+    });
+  },
+
+  /**
+   * Entablonado colonial de cedro y guayacán (512x512) para pisos, entrepisos, escaleras, vigas y cornisas:
+   * tablones alternados con juntas oscuras, vetas catedralicias, nudos y cabezas de clavos de forja.
+   */
+  cedarPlanks(rep = [1, 1]) {
+    return getCachedTex(`cedarPlanks|${rep.join(',')}|512`, () =>
+      makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#b57b45';
+        ctx.fillRect(0, 0, w, h);
+        const r = modelRng(821);
+        const planks = 6;
+        const ph = h / planks;
+        const tones = ['#c4884f', '#ad723c', '#cf935a', '#9e6532', '#bc8048', '#b47942'];
+        for (let p = 0; p < planks; p++) {
+          const y0 = p * ph;
+          ctx.fillStyle = tones[p % tones.length];
+          ctx.fillRect(0, y0, w, ph);
+          // Vetas longitudinales suaves dentro del tablón
+          for (let i = 0; i < 28; i++) {
+            ctx.strokeStyle = i % 2 === 0 ? 'rgba(72, 38, 14, 0.24)' : 'rgba(245, 206, 162, 0.20)';
+            ctx.lineWidth = 0.9 + r() * 2.2;
+            const yy = y0 + 4 + r() * (ph - 8);
+            ctx.beginPath();
+            ctx.moveTo(0, yy);
+            ctx.bezierCurveTo(w * 0.33, yy + (r() - 0.5) * 10, w * 0.66, yy + (r() - 0.5) * 10, w, yy);
+            ctx.stroke();
+          }
+          // Junta longitudinal entre tablones
+          ctx.fillStyle = 'rgba(42, 22, 8, 0.72)';
+          ctx.fillRect(0, y0, w, 2.5);
+          ctx.fillStyle = 'rgba(255, 224, 186, 0.24)';
+          ctx.fillRect(0, y0 + 2.5, w, 1.5);
+          // Corte transversal alternado + clavos de forja
+          const cutX = Math.round(((p * 0.37 + 0.18) % 0.82 + 0.09) * w);
+          ctx.fillStyle = 'rgba(42, 22, 8, 0.65)';
+          ctx.fillRect(cutX, y0, 2.5, ph);
+          for (const dy of [y0 + 12, y0 + ph - 12]) {
+            for (const dx of [cutX - 8, cutX + 9]) {
+              ctx.fillStyle = 'rgba(38, 24, 14, 0.8)';
+              ctx.beginPath();
+              ctx.arc((dx + w) % w, dy, 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }, rep)
+    );
+  },
+
+  cedarPlanksBump(rep = [1, 1]) {
+    return getCachedTex(`cedarPlanksBump|${rep.join(',')}|512`, () => {
+      const tex = makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#9c9c9c';
+        ctx.fillRect(0, 0, w, h);
+        const r = modelRng(821);
+        const planks = 6;
+        const ph = h / planks;
+        for (let p = 0; p < planks; p++) {
+          const y0 = p * ph;
+          for (let i = 0; i < 26; i++) {
+            ctx.strokeStyle = i % 2 === 0 ? 'rgba(58, 58, 58, 0.36)' : 'rgba(202, 202, 202, 0.32)';
+            ctx.lineWidth = 1.0 + r() * 2.0;
+            const yy = y0 + 3 + r() * (ph - 6);
+            ctx.beginPath();
+            ctx.moveTo(0, yy);
+            ctx.lineTo(w, yy + (r() - 0.5) * 4);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#1f1f1f';
+          ctx.fillRect(0, y0, w, 3);
+          const cutX = Math.round(((p * 0.37 + 0.18) % 0.82 + 0.09) * w);
+          ctx.fillRect(cutX, y0, 3, ph);
+        }
+      }, rep);
+      tex.colorSpace = THREE.NoColorSpace;
+      return tex;
+    });
+  },
+
+  stoneBump(rep = [1, 1], seed = 3) {
+    return getCachedTex(`stoneBump|${rep.join(',')}|${seed}|512`, () => {
+      const tex = makeCanvasTex(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#262626';
+        ctx.fillRect(0, 0, w, h);
+        const r = modelRng(seed);
+        const cols = 5;
+        const rows = 5;
+        const cw = w / cols;
+        const ch = h / rows;
+        for (let j = 0; j < rows; j++) {
+          for (let i = -1; i < cols; i++) {
+            const off = (j % 2) * cw * 0.5;
+            const x = i * cw + off + 5 + (r() - 0.5) * 6;
+            const y = j * ch + 5 + (r() - 0.5) * 6;
+            const sw = cw - 11 - r() * 10;
+            const sh = ch - 11 - r() * 8;
+            const lum = 148 + Math.floor(r() * 68);
+            for (const dx of [0, w]) {
+              ctx.fillStyle = `rgb(${lum},${lum},${lum})`;
+              drawRoundRect(ctx, x + dx, y, sw, sh, 10 + r() * 12);
+              ctx.fill();
+              ctx.fillStyle = 'rgba(255,255,255,0.28)';
+              drawRoundRect(ctx, x + dx + 6, y + 6, Math.max(4, sw - 12), Math.max(4, sh - 12), 8);
+              ctx.fill();
+            }
+          }
+        }
+        drawSpeckle(ctx, w, h, 900, ['#484848', '#dadada'], r, 2.2, 0.25);
+      }, rep);
+      tex.colorSpace = THREE.NoColorSpace;
+      return tex;
+    });
   },
 
   ruana() {
@@ -1473,37 +1843,119 @@ export function buildExternalHelicopterWreck(wreck, structuresGroup, addLightAnc
  *    - Ventanas reparadas: cristal con transparencia real (opacity: 0.35, depthWrite: false)
  *      y muros recortados alrededor de vanos reales para ver el interior amoblado.
  * ============================================================================ */
+/**
+ * Proyecta coordenadas UV arquitectónicas en escala métrica real (metros de mundo) según la normal de cada cara.
+ * Elimina el estiramiento de `BoxGeometry` en muros largos/angostos y alinea juntas entre paños contiguos.
+ */
+export function applyArchitecturalBoxUVs(geo, worldX = 0, worldY = 0, worldZ = 0, tileU = 2.4, tileV = 2.4, yAnchor = null) {
+  if (!geo?.attributes?.position) return geo;
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  const pos = geo.attributes.position;
+  const nrm = geo.attributes.normal;
+  let uv = geo.attributes.uv;
+  if (!uv || uv.count !== pos.count) {
+    uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+    geo.setAttribute('uv', uv);
+  }
+  const invU = 1 / Math.max(0.05, tileU);
+  const invV = 1 / Math.max(0.05, tileV);
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i) + worldX;
+    const wy = pos.getY(i) + worldY;
+    const wz = pos.getZ(i) + worldZ;
+    const nx = Math.abs(nrm.getX(i));
+    const ny = Math.abs(nrm.getY(i));
+    const nz = Math.abs(nrm.getZ(i));
+    if (ny > 0.72) {
+      uv.setXY(i, wx * invU, wz * invV);
+    } else if (nx > nz) {
+      const vCoord = yAnchor !== null ? (wy - yAnchor) * invV : wy * invV;
+      uv.setXY(i, wz * invU, vCoord);
+    } else {
+      const vCoord = yAnchor !== null ? (wy - yAnchor) * invV : wy * invV;
+      uv.setXY(i, wx * invU, vCoord);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
 let _colonialSharedMaterials = null;
+const _colonialWindowFrameMatCache = new Map();
 
 export function getColonialHouseMaterials() {
   if (_colonialSharedMaterials) return _colonialSharedMaterials;
-  const stoneTex = MODEL_TEX.stone([3, 0.8]);
-  const stuccoTex = MODEL_TEX.stucco([2, 2]);
-  const woodTex = MODEL_TEX.wood([1, 1]);
+  const stoneTex = MODEL_TEX.stone([1, 1], 3);
+  const stoneBump = MODEL_TEX.stoneBump([1, 1], 3);
+  const plasterTex = MODEL_TEX.baharequePlaster([1, 1]);
+  const plasterBump = MODEL_TEX.baharequeBump([1, 1]);
+  const zocaloTex = MODEL_TEX.salentoZocalo([1, 1]);
+  const zocaloBump = MODEL_TEX.salentoZocaloBump([1, 1]);
+  const cedarTex = MODEL_TEX.cedarPlanks([1, 1]);
+  const cedarBump = MODEL_TEX.cedarPlanksBump([1, 1]);
+  const roofTex = MODEL_TEX.clayRoofTiles([1, 1]);
+  const roofBump = MODEL_TEX.clayRoofBump([1, 1]);
 
   _colonialSharedMaterials = {
-    stoneFoundation: new THREE.MeshStandardMaterial({ map: stoneTex, color: '#a39e93', roughness: 0.92, metalness: 0.02 }),
-    stuccoBaseTex: stuccoTex,
-    woodTex,
-    woodDeck: new THREE.MeshStandardMaterial({ map: woodTex, color: '#8a582c', roughness: 0.78, metalness: 0.04 }),
-    woodBeam: new THREE.MeshStandardMaterial({ map: woodTex, color: '#5c381b', roughness: 0.8, metalness: 0.04 }),
-    cornice: new THREE.MeshStandardMaterial({ color: '#c8652f', roughness: 0.72, metalness: 0.04 }),
-    // REPARACIÓN 1 (Techo oscuro corregido): rugosidad/metalicidad calibradas + emisivo cálido sutil
+    stoneFoundation: new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      bumpMap: stoneBump,
+      bumpScale: 0.13,
+      color: '#b5b0a4',
+      roughness: 0.9,
+      metalness: 0.02
+    }),
+    stuccoBaseTex: plasterTex,
+    plasterTex,
+    plasterBump,
+    zocaloTex,
+    zocaloBump,
+    woodTex: cedarTex,
+    woodBump: cedarBump,
+    woodDeck: new THREE.MeshStandardMaterial({
+      map: cedarTex,
+      bumpMap: cedarBump,
+      bumpScale: 0.075,
+      color: '#a36e3d',
+      roughness: 0.76,
+      metalness: 0.04
+    }),
+    woodBeam: new THREE.MeshStandardMaterial({
+      map: cedarTex,
+      bumpMap: cedarBump,
+      bumpScale: 0.08,
+      color: '#633d1f',
+      roughness: 0.79,
+      metalness: 0.04
+    }),
+    cornice: new THREE.MeshStandardMaterial({
+      map: cedarTex,
+      bumpMap: cedarBump,
+      bumpScale: 0.065,
+      color: '#cf6832',
+      roughness: 0.7,
+      metalness: 0.04
+    }),
     roofUnderlay: new THREE.MeshStandardMaterial({
-      color: '#9e4727',
+      map: roofTex,
+      bumpMap: roofBump,
+      bumpScale: 0.09,
+      color: '#b5542f',
       emissive: '#2e1106',
-      emissiveIntensity: 0.14,
+      emissiveIntensity: 0.12,
       roughness: 0.68,
       metalness: 0.03
     }),
     roofTiles: new THREE.MeshStandardMaterial({
-      color: '#d96538',
-      emissive: '#421809',
-      emissiveIntensity: 0.18,
+      map: roofTex,
+      bumpMap: roofBump,
+      bumpScale: 0.12,
+      color: '#ee8252',
+      emissive: '#3d1608',
+      emissiveIntensity: 0.14,
       roughness: 0.62,
       metalness: 0.04
     }),
-    // REPARACIÓN 2 (Ventanas transparentes reales para ver el interior amoblado):
     windowGlass: new THREE.MeshStandardMaterial({
       color: '#9ad8ff',
       emissive: '#38bdf8',
@@ -1515,8 +1967,22 @@ export function getColonialHouseMaterials() {
       depthWrite: false,
       side: THREE.DoubleSide
     }),
-    windowSill: new THREE.MeshStandardMaterial({ color: '#c8c0b0', roughness: 0.85 }),
-    windowMullion: new THREE.MeshStandardMaterial({ color: '#5a3a1c', roughness: 0.75 }),
+    windowSill: new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      bumpMap: stoneBump,
+      bumpScale: 0.06,
+      color: '#d2cab9',
+      roughness: 0.84,
+      metalness: 0.02
+    }),
+    windowMullion: new THREE.MeshStandardMaterial({
+      map: cedarTex,
+      bumpMap: cedarBump,
+      bumpScale: 0.055,
+      color: '#634020',
+      roughness: 0.74,
+      metalness: 0.04
+    }),
     potClay: new THREE.MeshStandardMaterial({ color: '#b8552d', roughness: 0.8 }),
     potFoliage: new THREE.MeshStandardMaterial({ color: '#3f8a35', roughness: 0.75 }),
     potFlower: new THREE.MeshStandardMaterial({ color: '#e03a3a', roughness: 0.6 }),
@@ -1551,9 +2017,17 @@ export function buildColonialRoofTilesGeo(roofW, slopeLen, slopeAng, wallTopY, h
   tile.dispose();
   ridge.dispose();
 
-  // Recalcular normales explícitamente tras fusionar tejas inclinadas
+  // Recalcular normales y proyectar UV métricas de teja colonial traslapada (1 repetición cada 1.55 m)
   const finalGeo = main.build(true);
   finalGeo.computeVertexNormals();
+  const pos = finalGeo.attributes.position;
+  const uv = finalGeo.attributes.uv;
+  if (pos && uv) {
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, pos.getX(i) / 1.55, pos.getZ(i) / 1.55);
+    }
+    uv.needsUpdate = true;
+  }
   return finalGeo;
 }
 
@@ -1574,6 +2048,7 @@ export function buildColonialGablesGeo(D, rise, W) {
 
   const finalGeo = b.build(true);
   finalGeo.computeVertexNormals();
+  applyArchitecturalBoxUVs(finalGeo, 0, 0, 0, 2.4, 2.4);
   return finalGeo;
 }
 
@@ -1595,13 +2070,14 @@ export function buildColonialRailingGeo(len) {
   post.dispose();
   bal.dispose();
   rail.dispose();
-  return b.build(true);
+  const out = b.build(true);
+  applyArchitecturalBoxUVs(out, 0, 0, 0, 1.6, 0.96, 0);
+  return out;
 }
 
 /**
  * Construye una ventana colonial con cristal transparente real (opacity: 0.35, depthWrite: false),
- * montantes de madera, alféizar empotrado y hojas laterales plegadas estrictamente dentro del vano
- * (Box3 exacto W x H x <= 0.24 m, cero desbordamiento fuera de los muros).
+ * montantes de madera veteada, alféizar de piedra y postigos laterales tallados estrictamente dentro del vano.
  */
 export function buildColonialWindowGroup(wData, frameColor = '#2b6cb0') {
   const CM = getColonialHouseMaterials();
@@ -1615,20 +2091,31 @@ export function buildColonialWindowGroup(wData, frameColor = '#2b6cb0') {
 
   const W = wData.width;
   const H = wData.height;
-  const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.68, metalness: 0.05 });
+  let frameMat = _colonialWindowFrameMatCache.get(frameColor);
+  if (!frameMat) {
+    frameMat = new THREE.MeshStandardMaterial({
+      map: CM.zocaloTex,
+      bumpMap: CM.zocaloBump,
+      bumpScale: 0.055,
+      color: frameColor,
+      roughness: 0.66,
+      metalness: 0.05
+    });
+    _colonialWindowFrameMatCache.set(frameColor, frameMat);
+  }
 
   // Marco perimetral empotrado al ras exacto de la caja W x H x 0.16 m
   const barT = 0.065;
   const frameDepth = 0.16;
-  addPrim(wg, new THREE.BoxGeometry(W, barT, frameDepth), frameMat, [0, H * 0.5 - barT * 0.5, 0]);
-  addPrim(wg, new THREE.BoxGeometry(W, barT, frameDepth), frameMat, [0, -H * 0.5 + barT * 0.5, 0]);
-  addPrim(wg, new THREE.BoxGeometry(barT, H - barT * 2, frameDepth), frameMat, [-W * 0.5 + barT * 0.5, 0, 0]);
-  addPrim(wg, new THREE.BoxGeometry(barT, H - barT * 2, frameDepth), frameMat, [W * 0.5 - barT * 0.5, 0, 0]);
+  addPrim(wg, applyArchitecturalBoxUVs(new THREE.BoxGeometry(W, barT, frameDepth), 0, 0, 0, 1.2, 0.6), frameMat, [0, H * 0.5 - barT * 0.5, 0]);
+  addPrim(wg, applyArchitecturalBoxUVs(new THREE.BoxGeometry(W, barT, frameDepth), 0, 0, 0, 1.2, 0.6), frameMat, [0, -H * 0.5 + barT * 0.5, 0]);
+  addPrim(wg, applyArchitecturalBoxUVs(new THREE.BoxGeometry(barT, H - barT * 2, frameDepth), 0, 0, 0, 0.6, 1.2), frameMat, [-W * 0.5 + barT * 0.5, 0, 0]);
+  addPrim(wg, applyArchitecturalBoxUVs(new THREE.BoxGeometry(barT, H - barT * 2, frameDepth), 0, 0, 0, 0.6, 1.2), frameMat, [W * 0.5 - barT * 0.5, 0, 0]);
 
   // Alféizar de piedra encajado en la base interior del vano (sin bajar de -H*0.5 ni sobresalir de W)
-  addPrim(wg, new THREE.BoxGeometry(W, 0.05, 0.23), CM.windowSill, [0, -H * 0.5 + 0.025, 0]);
+  addPrim(wg, applyArchitecturalBoxUVs(new THREE.BoxGeometry(W, 0.05, 0.23), 0, 0, 0, 1.4, 1.4), CM.windowSill, [0, -H * 0.5 + 0.025, 0]);
 
-  // Postigos coloniales laterales plegados dentro de las jambas del vano (cero invasión del muro exterior/interior)
+  // Postigos coloniales laterales tallados dentro de las jambas del vano (cero invasión del muro exterior/interior)
   const jambShutW = Math.min(0.18, W * 0.11);
   for (const side of [-1, 1]) {
     const shut = addPrim(
@@ -1669,12 +2156,14 @@ let _bridgeSharedMats = null;
 function getStoneBridgeMaterials() {
   if (_bridgeSharedMats) return _bridgeSharedMats;
   const stoneTex = MODEL_TEX.stone([3.2, 1.2], 3);
+  const stoneBump = MODEL_TEX.stoneBump([3.2, 1.2], 3);
   const deckTex = MODEL_TEX.stone([6.0, 1.8], 7);
+  const deckBump = MODEL_TEX.stoneBump([6.0, 1.8], 7);
   _bridgeSharedMats = {
-    masonry: new THREE.MeshStandardMaterial({ map: stoneTex, color: '#a8a49a', roughness: 0.88, metalness: 0.02 }),
-    voussoir: new THREE.MeshStandardMaterial({ color: '#8d8980', roughness: 0.86, metalness: 0.03 }),
-    deck: new THREE.MeshStandardMaterial({ map: deckTex, color: '#9c988d', roughness: 0.88, metalness: 0.02 }),
-    cap: new THREE.MeshStandardMaterial({ color: '#837f75', roughness: 0.84, metalness: 0.03 })
+    masonry: new THREE.MeshStandardMaterial({ map: stoneTex, bumpMap: stoneBump, bumpScale: 0.12, color: '#a8a49a', roughness: 0.88, metalness: 0.02 }),
+    voussoir: new THREE.MeshStandardMaterial({ map: stoneTex, bumpMap: stoneBump, bumpScale: 0.1, color: '#8d8980', roughness: 0.86, metalness: 0.03 }),
+    deck: new THREE.MeshStandardMaterial({ map: deckTex, bumpMap: deckBump, bumpScale: 0.1, color: '#9c988d', roughness: 0.88, metalness: 0.02 }),
+    cap: new THREE.MeshStandardMaterial({ map: stoneTex, bumpMap: stoneBump, bumpScale: 0.08, color: '#837f75', roughness: 0.84, metalness: 0.03 })
   };
   return _bridgeSharedMats;
 }

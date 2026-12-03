@@ -530,7 +530,15 @@ export function applyGunnerPose(rig, g) {
  * @param {boolean} isLocal
  * @param {{ createParachute: () => THREE.Object3D, createOverheadPlate: (name: string, hex: string) => THREE.Sprite, colors: string[] }} deps
  */
-export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins = null, character = 'auto') {
+export function createSoldierAvatar(
+  name,
+  colorIdx,
+  isLocal,
+  deps,
+  weaponSkins = null,
+  character = 'auto',
+  parachutePref = 'auto'
+) {
   const tpl = soldierTemplateFor(colorIdx, character);
   const accentHex = deps.colors[colorIdx % deps.colors.length];
   const root = new THREE.Group();
@@ -630,7 +638,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     return deployRounds.get(kind);
   }
 
-  const parachute = deps.createParachute(colorIdx);
+  const parachute = deps.createParachute(parachutePref, colorIdx);
   root.add(parachute);
   let overheadPlate = null;
   if (!isLocal) {

@@ -13,6 +13,7 @@ import { ServerClock } from '../net/interpolation.js';
 import { aircraftMethods } from './aircraft.js';
 import { _tmpEuler, _tmpQuatB } from './common.js';
 import { effectMethods } from './effects.js';
+import { destructibleHouseMethods } from './destructibleHouses.js';
 import { foliageMethods } from './foliage.js';
 import { lightMethods } from './lights.js';
 import { LOOT_VISIBLE_DISTANCE, lootMethods } from './loot.js';
@@ -223,6 +224,8 @@ export class VoxelWorld {
         this.clearGroup(this.foliageGroup);
         this.doorVisuals.clear();
         this.windowVisuals.clear();
+        this.dhHouses = [];
+        this.dhPieces = [];
         this.resetMapLightAnchors();
         this.planeInitialized = false;
         this.lastPlaneServerRef = null;
@@ -311,6 +314,9 @@ export class VoxelWorld {
         }
       }
     }
+
+    // Escombros de las casas destructibles (caen, se acuestan y se funden al asentarse)
+    this.updateDestructibleHouses(dt);
 
     // Animar giro suave de puertas interactivas abiertas/cerradas de forma continua
     for (const dEntry of this.doorVisuals.values()) {
@@ -463,5 +469,6 @@ mixMethods(
   lootMethods,
   wildlifeMethods,
   effectMethods,
+  destructibleHouseMethods,
   visibilityMethods
 );

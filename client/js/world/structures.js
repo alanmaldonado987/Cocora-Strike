@@ -9,6 +9,7 @@ import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry } from '/Modelos%203D/avionesShared.js';
 import {
   MODEL_TEX,
+  applyArchitecturalBoxUVs,
   getColonialHouseMaterials,
   buildColonialRoofTilesGeo,
   buildColonialGablesGeo,
@@ -23,6 +24,7 @@ import { createCocoraModel } from './cocoraAssets.js';
 import { buildFittedWindowGroup, getLoadedDoorPrototypes } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
+import { MESHY_OPENING_STYLE } from '/shared/map/destructibleHouses.js';
 import {
   consolidationKey,
   getConsolidatedMaterial,
@@ -102,12 +104,12 @@ export const structureMethods = {
 
   /** Estructuras del mapa como generador: cede entre secciones y cada 3 edificios (era ~1.6 s seguidos). */
   *buildRealisticStructuresAndPOIsSteps(map) {
-    const stoneMat = createCelToonMaterial({ color: '#788290' });
-    const darkStoneMat = createCelToonMaterial({ color: '#535d6b' });
-    const ruinStoneMat = createCelToonMaterial({ color: '#64707d' });
-    const doorWoodMat = createCelToonMaterial({ color: '#7c4722' });
-    const beamMat = createCelToonMaterial({ color: '#4d301b' });
-    const clayRoofMat = createCelToonMaterial({ color: '#be4b26' });
+    const stoneMat = createCelToonMaterial({ map: MODEL_TEX.stone([1.8, 1.8], 3), color: '#a8b0bc' });
+    const darkStoneMat = createCelToonMaterial({ map: MODEL_TEX.rockDiffuse(), color: '#6b7585' });
+    const ruinStoneMat = createCelToonMaterial({ map: MODEL_TEX.stone([1.6, 1.6], 7), color: '#8f9aa6' });
+    const doorWoodMat = createCelToonMaterial({ map: MODEL_TEX.cedarPlanks([1.2, 1.8]), color: '#a8683a' });
+    const beamMat = createCelToonMaterial({ map: MODEL_TEX.cedarPlanks([1.5, 1.0]), color: '#6e4628' });
+    const clayRoofMat = createCelToonMaterial({ map: MODEL_TEX.clayRoofTiles([2.0, 2.0]), color: '#e26c40' });
     const goldMat = createCelToonMaterial({ color: '#facc15' }, 0.35);
     const CM = getColonialHouseMaterials();
     for (const sharedMat of Object.values(CM)) {
@@ -239,10 +241,14 @@ export const structureMethods = {
         continue;
       }
 
-      const weatheredWall = createCelToonMaterial({ color: '#d6d3d1' });
+      const weatheredWall = createCelToonMaterial({ map: MODEL_TEX.baharequePlaster([1.6, 1.6]), color: '#dad6ce' });
       const addBrokenWall = (wx, wz, sx, sy, sz) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), weatheredWall);
-        m.position.set(wx, rh.floorY + sy * 0.5, wz);
+        const wy = rh.floorY + sy * 0.5;
+        const m = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(sx, sy, sz), wx, wy, wz, 2.2, 2.2),
+          weatheredWall
+        );
+        m.position.set(wx, wy, wz);
         m.castShadow = true;
         m.receiveShadow = true;
         g.add(m);
@@ -308,11 +314,17 @@ export const structureMethods = {
       if (++builtSinceYield % 3 === 0) yield;
       const g = new THREE.Group();
       const foundH = Math.max(0.8, b.floorY - b.minGroundY);
-      const foundation = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.72, foundH, b.d + 0.72), CM.stoneFoundation);
+      const foundation = new THREE.Mesh(
+        applyArchitecturalBoxUVs(new THREE.BoxGeometry(b.w + 0.72, foundH, b.d + 0.72), b.x, b.floorY - foundH * 0.5, b.z, 2.4, 2.4),
+        CM.stoneFoundation
+      );
       foundation.position.set(b.x, b.floorY - foundH * 0.5, b.z);
       foundation.castShadow = true;
       foundation.receiveShadow = true;
-      const groundFloor = new THREE.Mesh(new THREE.BoxGeometry(b.w - 0.06, 0.06, b.d - 0.06), CM.woodDeck);
+      const groundFloor = new THREE.Mesh(
+        applyArchitecturalBoxUVs(new THREE.BoxGeometry(b.w - 0.06, 0.06, b.d - 0.06), b.x, b.floorY + 0.01, b.z, 2.0, 2.0),
+        CM.woodDeck
+      );
       groundFloor.position.set(b.x, b.floorY + 0.01, b.z);
       groundFloor.receiveShadow = true;
       g.add(foundation, groundFloor);
@@ -336,14 +348,19 @@ export const structureMethods = {
       }
 
       const wallMat = new THREE.MeshStandardMaterial({
-        map: MODEL_TEX.stucco([2, 2]),
+        map: CM.plasterTex,
+        bumpMap: CM.plasterBump,
+        bumpScale: 0.06,
         color: b.wallColor,
         roughness: 0.88,
         metalness: 0.02
       });
       const zocaloMat = new THREE.MeshStandardMaterial({
+        map: CM.zocaloTex,
+        bumpMap: CM.zocaloBump,
+        bumpScale: 0.095,
         color: b.zocaloColor,
-        roughness: 0.74,
+        roughness: 0.72,
         metalness: 0.04
       });
       const wt = 0.26;
@@ -359,12 +376,24 @@ export const structureMethods = {
 
         const addSeg = (cCenter, segLen, y0, h, mat, extraThick = 0) => {
           if (segLen <= 0.05 || h <= 0.04) return;
-          const m =
-            axis === 'z'
-              ? new THREE.Mesh(new THREE.BoxGeometry(segLen, h, wt + extraThick), mat)
-              : new THREE.Mesh(new THREE.BoxGeometry(wt + extraThick, h, segLen), mat);
-          if (axis === 'z') m.position.set(cCenter, y0 + h * 0.5, fixedCoord);
-          else m.position.set(fixedCoord, y0 + h * 0.5, cCenter);
+          const sx = axis === 'z' ? segLen : wt + extraThick;
+          const sz = axis === 'z' ? wt + extraThick : segLen;
+          const px = axis === 'z' ? cCenter : fixedCoord;
+          const py = y0 + h * 0.5;
+          const pz = axis === 'z' ? fixedCoord : cCenter;
+          const isZocalo = mat === zocaloMat;
+          const isBeam = mat === CM.woodBeam;
+          const geo = applyArchitecturalBoxUVs(
+            new THREE.BoxGeometry(sx, h, sz),
+            px,
+            py,
+            pz,
+            isZocalo ? 1.6 : isBeam ? 1.8 : 2.4,
+            isZocalo ? Math.max(0.28, zocH) : isBeam ? 0.9 : 2.4,
+            isZocalo ? yBase : null
+          );
+          const m = new THREE.Mesh(geo, mat);
+          m.position.set(px, py, pz);
           m.castShadow = true;
           m.receiveShadow = true;
           g.add(m);
@@ -412,7 +441,8 @@ export const structureMethods = {
         // Cornisa colonial de terracota entre niveles (ColonialHouse.tsx)
         if (f > 0) {
           // Marco perimetral (no losa maciza): no tapa el hueco de la escalera ni el interior del piso
-          const cornice = new THREE.Mesh(buildCorniceRingGeometry(b.w, b.d), CM.cornice);
+          const corniceGeo = applyArchitecturalBoxUVs(buildCorniceRingGeometry(b.w, b.d), b.x, yBase, b.z, 2.0, 1.0);
+          const cornice = new THREE.Mesh(corniceGeo, CM.cornice);
           cornice.position.set(b.x, yBase, b.z);
           cornice.castShadow = true;
           cornice.receiveShadow = true;
@@ -429,8 +459,14 @@ export const structureMethods = {
         const ph = ps.maxY - ps.minY;
         const pd = ps.maxZ - ps.minZ;
         if (pw <= 0.05 || ph <= 0.04 || pd <= 0.05) continue;
-        const stepStone = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), CM.stoneFoundation);
-        stepStone.position.set((ps.minX + ps.maxX) * 0.5, (ps.minY + ps.maxY) * 0.5, (ps.minZ + ps.maxZ) * 0.5);
+        const cxP = (ps.minX + ps.maxX) * 0.5;
+        const cyP = (ps.minY + ps.maxY) * 0.5;
+        const czP = (ps.minZ + ps.maxZ) * 0.5;
+        const stepStone = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(pw, ph, pd), cxP, cyP, czP, 2.0, 2.0),
+          CM.stoneFoundation
+        );
+        stepStone.position.set(cxP, cyP, czP);
         stepStone.castShadow = false;
         stepStone.receiveShadow = true;
         g.add(stepStone);
@@ -440,8 +476,13 @@ export const structureMethods = {
         const sl = b.walkableSlabs[sIdx];
         const sw = sl.maxX - sl.minX;
         const sd = sl.maxZ - sl.minZ;
-        const slabMesh = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.20, sd), CM.woodDeck);
-        slabMesh.position.set((sl.minX + sl.maxX) * 0.5, sl.y - 0.10, (sl.minZ + sl.maxZ) * 0.5);
+        const cxS = (sl.minX + sl.maxX) * 0.5;
+        const czS = (sl.minZ + sl.maxZ) * 0.5;
+        const slabMesh = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(sw, 0.20, sd), cxS, sl.y - 0.10, czS, 2.0, 2.0),
+          CM.woodDeck
+        );
+        slabMesh.position.set(cxS, sl.y - 0.10, czS);
         slabMesh.castShadow = true;
         slabMesh.receiveShadow = true;
         g.add(slabMesh);
@@ -456,7 +497,10 @@ export const structureMethods = {
         const dirSign = runZ >= 0 ? 1 : -1;
         const pitchAng = -dirSign * Math.atan2(riseY, Math.abs(runZ));
 
-        const stringer = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.08, 0.18, slopeLen), CM.woodBeam);
+        const stringer = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(sw - 0.08, 0.18, slopeLen), cxStair, st.y0, st.zStart, 1.8, 1.8),
+          CM.woodBeam
+        );
         stringer.position.set(cxStair, (st.y0 + st.y1) * 0.5 - 0.10, (st.zStart + st.zEnd) * 0.5);
         stringer.rotation.x = pitchAng;
         stringer.receiveShadow = true;
@@ -478,8 +522,13 @@ export const structureMethods = {
         const stepCount = 12;
         for (let k = 0; k < stepCount; k++) {
           const t = (k + 0.5) / stepCount;
-          const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.04, 0.08, Math.abs(runZ) / stepCount + 0.06), CM.woodDeck);
-          stepMesh.position.set(cxStair, st.y0 + riseY * t - 0.04, st.zStart + runZ * t);
+          const syP = st.y0 + riseY * t - 0.04;
+          const szP = st.zStart + runZ * t;
+          const stepMesh = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(sw - 0.04, 0.08, Math.abs(runZ) / stepCount + 0.06), cxStair, syP, szP, 1.6, 1.6),
+            CM.woodDeck
+          );
+          stepMesh.position.set(cxStair, syP, szP);
           stepMesh.receiveShadow = true;
           g.add(stepMesh);
         }
@@ -571,7 +620,10 @@ export const structureMethods = {
         const pzC = (fp.minZ + fp.maxZ) * 0.5;
         const outerColZ = fp.south ? fp.maxZ - 0.16 : fp.minZ + 0.16;
 
-        const porchBase = new THREE.Mesh(new THREE.BoxGeometry(pw, Math.max(0.4, fp.y - b.minGroundY), pd), CM.stoneFoundation);
+        const porchBase = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(pw, Math.max(0.4, fp.y - b.minGroundY), pd), pxC, (fp.y + b.minGroundY) * 0.5, pzC, 2.2, 2.2),
+          CM.stoneFoundation
+        );
         porchBase.position.set(pxC, (fp.y + b.minGroundY) * 0.5, pzC);
         porchBase.receiveShadow = true;
         g.add(porchBase);
@@ -584,12 +636,18 @@ export const structureMethods = {
           g.add(pCol);
         }
 
-        const headerBeam = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.24, 0.16, 0.18), CM.woodBeam);
+        const headerBeam = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(pw + 0.24, 0.16, 0.18), pxC, fp.y + 2.84, outerColZ, 1.8, 0.8),
+          CM.woodBeam
+        );
         headerBeam.position.set(pxC, fp.y + 2.84, outerColZ);
         headerBeam.receiveShadow = true;
         g.add(headerBeam);
 
-        const awningSlope = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.48, 0.11, pd + 0.45), CM.roofTiles);
+        const awningSlope = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(pw + 0.48, 0.11, pd + 0.45), pxC, fp.y + 3.06, pzC, 1.55, 1.55),
+          CM.roofTiles
+        );
         awningSlope.position.set(pxC, fp.y + 3.06, pzC);
         awningSlope.rotation.x = fp.south ? 0.28 : -0.28;
         awningSlope.castShadow = true;
@@ -600,11 +658,20 @@ export const structureMethods = {
       // Tipología fonda_esquina: cenefa colonial multicolor bajo el alero y canes de madera tallada
       if (b.typology === 'fonda_esquina') {
         const friezeY = b.floorY + b.wallH - 0.22;
-        const friezeZ1 = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.08, 0.22, 0.06), zocaloMat);
+        const friezeZ1 = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(b.w + 0.08, 0.22, 0.06), b.x, friezeY, b.z, 1.6, 0.22, friezeY - 0.11),
+          zocaloMat
+        );
         friezeZ1.position.set(b.x, friezeY, b.z + b.d * 0.5 + 0.14);
-        const friezeZ2 = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.08, 0.22, 0.06), zocaloMat);
+        const friezeZ2 = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(b.w + 0.08, 0.22, 0.06), b.x, friezeY, b.z, 1.6, 0.22, friezeY - 0.11),
+          zocaloMat
+        );
         friezeZ2.position.set(b.x, friezeY, b.z - b.d * 0.5 - 0.14);
-        const friezeX = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, b.d + 0.08), zocaloMat);
+        const friezeX = new THREE.Mesh(
+          applyArchitecturalBoxUVs(new THREE.BoxGeometry(0.06, 0.22, b.d + 0.08), b.x, friezeY, b.z, 1.6, 0.22, friezeY - 0.11),
+          zocaloMat
+        );
         friezeX.position.set(b.x - b.w * 0.5 - 0.14, friezeY, b.z);
         g.add(friezeZ1, friezeZ2, friezeX);
       }
@@ -634,22 +701,31 @@ export const structureMethods = {
         const sideSegW = b.w * 0.5 - 1.1;
         for (const sz of [-1, 1]) {
           for (const sx of [-1, 1]) {
-            const pSeg = new THREE.Mesh(new THREE.BoxGeometry(sideSegW, pH, 0.28), CM.stoneFoundation);
-            pSeg.position.set(b.x + sx * (1.1 + sideSegW * 0.5), topWallY + pH * 0.5, b.z + sz * (b.d * 0.5 - 0.05));
+            const pxS = b.x + sx * (1.1 + sideSegW * 0.5);
+            const pzS = b.z + sz * (b.d * 0.5 - 0.05);
+            const pSeg = new THREE.Mesh(
+              applyArchitecturalBoxUVs(new THREE.BoxGeometry(sideSegW, pH, 0.28), pxS, topWallY + pH * 0.5, pzS, 2.2, 2.2),
+              CM.stoneFoundation
+            );
+            pSeg.position.set(pxS, topWallY + pH * 0.5, pzS);
             pSeg.castShadow = true;
             pSeg.receiveShadow = true;
             g.add(pSeg);
           }
         }
         for (const sx of [-1, 1]) {
-          const pSide = new THREE.Mesh(new THREE.BoxGeometry(0.28, pH, b.d), CM.stoneFoundation);
-          pSide.position.set(b.x + sx * (b.w * 0.5 - 0.05), topWallY + pH * 0.5, b.z);
+          const pxS = b.x + sx * (b.w * 0.5 - 0.05);
+          const pSide = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(0.28, pH, b.d), pxS, topWallY + pH * 0.5, b.z, 2.2, 2.2),
+            CM.stoneFoundation
+          );
+          pSide.position.set(pxS, topWallY + pH * 0.5, b.z);
           pSide.castShadow = true;
           pSide.receiveShadow = true;
           g.add(pSide);
         }
       } else {
-        // Techo Colonial Reparado: hastiales de estuco + faldones + tejas 3D con computeVertexNormals() y luz cálida
+        // Techo Colonial Reparado: hastiales de bahareque con UV continua + faldones + tejas 3D con relieve
         const over = 0.65;
         const halfD = b.d * 0.5 + over;
         const rise = 1.78;
@@ -657,7 +733,7 @@ export const structureMethods = {
         const slopeAng = Math.atan2(rise, halfD);
         const roofW = b.w + over * 2;
 
-        const gablesGeo = buildColonialGablesGeo(b.d, rise, b.w);
+        const gablesGeo = applyArchitecturalBoxUVs(buildColonialGablesGeo(b.d, rise, b.w), b.x, topWallY, b.z, 2.4, 2.4);
         const gablesMesh = new THREE.Mesh(gablesGeo, wallMat);
         gablesMesh.position.set(b.x, topWallY, b.z);
         gablesMesh.castShadow = true;
@@ -666,7 +742,10 @@ export const structureMethods = {
         g.add(gablesMesh);
 
         for (const sg of [1, -1]) {
-          const deckSlope = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.12, slopeLen), CM.roofUnderlay);
+          const deckSlope = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(roofW, 0.12, slopeLen), b.x, topWallY, b.z, 1.55, 1.55),
+            CM.roofUnderlay
+          );
           deckSlope.position.set(b.x, topWallY + rise * 0.5 + 0.02, b.z + sg * halfD * 0.5);
           deckSlope.rotation.x = sg * slopeAng;
           deckSlope.geometry.computeVertexNormals();
@@ -674,7 +753,10 @@ export const structureMethods = {
           deckSlope.receiveShadow = true;
           g.add(deckSlope);
 
-          const eaveBeam = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.12, 0.14), CM.woodBeam);
+          const eaveBeam = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(roofW, 0.12, 0.14), b.x, topWallY, b.z, 1.8, 0.8),
+            CM.woodBeam
+          );
           eaveBeam.position.set(b.x, topWallY - 0.02, b.z + sg * (halfD - 0.07));
           eaveBeam.receiveShadow = true;
           g.add(eaveBeam);
@@ -692,18 +774,30 @@ export const structureMethods = {
           const dSign = b.doorSide === 'north' ? -1 : 1;
           const dormZ = b.z + dSign * (b.d * 0.22);
           const dormY = topWallY + rise * 0.62;
-          const dormBody = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.25, 1.75), wallMat);
+          const dormBody = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(2.35, 1.25, 1.75), b.x, dormY, dormZ, 2.4, 2.4),
+            wallMat
+          );
           dormBody.position.set(b.x, dormY, dormZ);
           dormBody.castShadow = true;
           dormBody.receiveShadow = true;
-          const dormShutter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 0.12), zocaloMat);
+          const dormShutter = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(1.15, 0.78, 0.12), b.x, dormY + 0.04, dormZ, 1.2, 0.78, dormY - 0.35),
+            zocaloMat
+          );
           dormShutter.position.set(b.x, dormY + 0.04, dormZ + dSign * 0.88);
           dormShutter.receiveShadow = true;
-          const dormRoofL = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.1, 2.05), CM.roofTiles);
+          const dormRoofL = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(1.42, 0.1, 2.05), b.x, dormY + 0.78, dormZ, 1.5, 1.5),
+            CM.roofTiles
+          );
           dormRoofL.position.set(b.x - 0.62, dormY + 0.78, dormZ);
           dormRoofL.rotation.z = 0.42;
           dormRoofL.castShadow = true;
-          const dormRoofR = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.1, 2.05), CM.roofTiles);
+          const dormRoofR = new THREE.Mesh(
+            applyArchitecturalBoxUVs(new THREE.BoxGeometry(1.42, 0.1, 2.05), b.x, dormY + 0.78, dormZ, 1.5, 1.5),
+            CM.roofTiles
+          );
           dormRoofR.position.set(b.x + 0.62, dormY + 0.78, dormZ);
           dormRoofR.rotation.z = -0.42;
           dormRoofR.castShadow = true;
@@ -744,6 +838,7 @@ export const structureMethods = {
     );
     yield;
     for (const d of map.doors || []) {
+      if (d.style === MESHY_OPENING_STYLE) continue; // casas destructibles: destructibleHouses.js
       const pivot = new THREE.Group();
       const halfW = d.width * 0.5;
       if (d.axis === 'z') {
@@ -769,6 +864,7 @@ export const structureMethods = {
     let winIdx = 0;
     this.windowBatcher = new WindowBatcher(this.structuresGroup);
     for (const w of map.windows || []) {
+      if (w.style === MESHY_OPENING_STYLE) continue;
       const frameHex = shutterPalette[winIdx % shutterPalette.length];
       winIdx++;
       const { group: wg } = buildFittedWindowGroup(w, frameHex, this.sharedMaterials);
@@ -784,6 +880,8 @@ export const structureMethods = {
     this.mergeStaticStructures();
     yield;
     this.addEraStructures(map);
+    yield;
+    this.buildDestructibleHouses(map);
   },
 
   // Edificaciones de época (GLB del repo CocoraStrike) colocadas por shared/map/eraStructures.js. Se añaden
@@ -1000,6 +1098,16 @@ export const structureMethods = {
     d.destroyed = Boolean(payload.destroyed);
     if (d.collider) d.collider.enabled = !d.isOpen && !d.destroyed;
 
+    if (entry.meshy) {
+      if (d.destroyed) {
+        if (justDestroyed) this.knockDownMeshyDoor(entry, spawnDebris);
+        if (justDestroyed && spawnDebris) this.spawnDoorBreakFX(d.x, d.y + 1.1, d.z);
+      } else {
+        entry.pivot.visible = true;
+        entry.targetAngle = d.isOpen ? entry.meshy.swing : 0;
+      }
+      return;
+    }
     if (d.destroyed) {
       this.doorBatcher?.setVisible(entry.batchIndex, false);
       if (justDestroyed && spawnDebris) {
@@ -1017,6 +1125,10 @@ export const structureMethods = {
       const isBrk = set.has(id);
       entry.data.broken = isBrk;
       if (entry.data.collider) entry.data.collider.enabled = !isBrk;
+      if (entry.meshy) {
+        if (isBrk) this.breakMeshyWindow(id, false);
+        continue;
+      }
       this.windowBatcher?.setVisible(id, !isBrk);
     }
   },
@@ -1027,7 +1139,8 @@ export const structureMethods = {
     if (!entry) return;
     entry.data.broken = true;
     if (entry.data.collider) entry.data.collider.enabled = false;
-    this.windowBatcher?.setVisible(payload.windowId, false);
+    if (entry.meshy) this.breakMeshyWindow(payload.windowId, spawnFX);
+    else this.windowBatcher?.setVisible(payload.windowId, false);
     if (spawnFX) {
       this.spawnWindowShatterFX(
         payload.x ?? entry.data.x,

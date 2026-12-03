@@ -30,6 +30,7 @@ function fullPlayer(id, overrides = {}) {
     weaponSkins: { pistol: 'v2:pistola-9mm' },
     throwables: { 'v2:molotov': 2 },
     character: 'selva',
+    parachute: 'parachute_military',
     ...overrides
   };
 }

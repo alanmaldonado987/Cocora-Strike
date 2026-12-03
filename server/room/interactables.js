@@ -4,6 +4,7 @@
 
 import { BOT_AI_CONFIG, GAME_PHASE, PLAYER_STATE } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
+import { distanceToCell, findUnsupportedCells, markCellsDestroyed } from '../../shared/map/destructibleHouses.js';
 
 const _doorSpatialQueryBuf = [];
 
@@ -63,6 +64,48 @@ export const interactablesMethods = {
       hp: d.hp,
       destroyed: Boolean(d.destroyed)
     }));
+  },
+
+  /** Fragmentos ya destruidos de cada casa destructible: [[casa, [celdas...]], ...] */
+  serializeHouseDamage() {
+    const out = [];
+    for (const h of this.map.destructibleHouses || []) {
+      const cells = [];
+      for (const cell of h.cells.values()) if (cell.destroyed) cells.push(cell.c);
+      if (cells.length) out.push([h.id, cells]);
+    }
+    return out;
+  },
+
+  /**
+   * Onda expansiva sobre las casas destructibles: daña los fragmentos cercanos (a su caja, no a su centro), los
+   * que llegan a 0 se destruyen y los que quedan sin apoyo hasta el suelo se derrumban con ellos.
+   */
+  damageHousesByBlast(x, y, z, cfg) {
+    const reach = cfg.radius * 0.5;
+    for (const h of this.map.destructibleHouses || []) {
+      if (Math.hypot(h.x - x, h.z - z) > reach + 11) continue;
+      const broken = [];
+      for (const cell of h.cells.values()) {
+        if (cell.destroyed) continue;
+        const d = distanceToCell(cell, x, y, z);
+        if (d > reach) continue;
+        cell.hp -= Math.round(cfg.damage * 1.5 * (1 - 0.85 * (d / reach)));
+        if (cell.hp <= 0) broken.push(cell.c);
+      }
+      if (!broken.length) continue;
+      markCellsDestroyed(h, broken);
+      const fallen = findUnsupportedCells(h);
+      markCellsDestroyed(h, fallen);
+      this.io.emit(S2C.HOUSE_CHUNKS_DESTROYED, {
+        house: h.id,
+        cells: broken,
+        fallen,
+        x: Math.round(x * 100) / 100,
+        y: Math.round(y * 100) / 100,
+        z: Math.round(z * 100) / 100
+      });
+    }
   },
 
   serializeBrokenWindows() {

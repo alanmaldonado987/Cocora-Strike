@@ -399,6 +399,8 @@ export const explosivesMethods = {
       if (win.broken) continue;
       if (Math.hypot(win.x - x, win.y + win.height * 0.5 - y, win.z - z) <= r * 1.3) this.shatterWindow(win);
     }
+    // Casas destructibles: la onda arranca fragmentos de muro y techo
+    this.damageHousesByBlast(x, y, z, cfg);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {
       if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);

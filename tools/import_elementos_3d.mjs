@@ -126,7 +126,30 @@ const CATALOG = [
   { src: 'Interiores/restaurant_table.glb', out: 'furniture/restaurant_table.glb', size: 1.52, tris: 2600, tex: 512 },
   { src: 'Interiores/cafe_bar.glb', out: 'furniture/cafe_bar.glb', size: 2.15, tris: 2800, tex: 512 },
   { src: 'Interiores/shop_shelf.glb', out: 'furniture/shop_shelf.glb', size: 1.85, tris: 2600, tex: 512 },
-  { src: 'Interiores/colonial_sofa.glb', out: 'furniture/colonial_sofa.glb', size: 1.9, tris: 2400, tex: 512 }
+  { src: 'Interiores/colonial_sofa.glb', out: 'furniture/colonial_sofa.glb', size: 1.9, tris: 2400, tex: 512 },
+  // Casa destructible de Salento generada con Meshy (text-to-3d, PBR 2k): la casa se fragmenta en el cliente
+  // (client/js/world/destructibleHouses.js) y la puerta y la ventana son piezas aparte que se pueden derribar
+  {
+    src: 'MeshyCasa/meshy_output/salento_destructible/salento_colonial_house.glb',
+    out: 'structures/salento_destructible.glb',
+    size: 12.0,
+    tris: 12000,
+    tex: 2048
+  },
+  {
+    src: 'MeshyCasa/meshy_output/salento_destructible/salento_carved_door.glb',
+    out: 'destructible/salento_door.glb',
+    size: 2.3,
+    tris: 2400,
+    tex: 1024
+  },
+  {
+    src: 'MeshyCasa/meshy_output/salento_destructible/salento_shutter_window.glb',
+    out: 'destructible/salento_window.glb',
+    size: 1.9,
+    tris: 2400,
+    tex: 1024
+  }
 ];
 
 function countTris(doc) {
@@ -218,11 +241,13 @@ const io = new NodeIO()
   });
 
 const onlyFurniture = process.argv.includes('--only-furniture');
+const onlyMeshyCasa = process.argv.includes('--only-meshycasa');
 let sumBefore = 0;
 let sumAfter = 0;
 
 for (const entry of CATALOG) {
   if (onlyFurniture && !entry.out.startsWith('furniture/')) continue;
+  if (onlyMeshyCasa && !entry.src?.startsWith('MeshyCasa/')) continue;
   const srcPath = await resolveSourcePath(entry);
   const outPath = path.join(OUT_ROOT, entry.out);
   const beforeBytes = (await fs.stat(srcPath)).size;

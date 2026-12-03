@@ -47,6 +47,7 @@ export const S2C = Object.freeze({
   LOOT_SPAWNED: 'loot_spawned',
   DOOR_STATE_CHANGED: 'door_state_changed',
   WINDOW_BROKEN: 'window_broken',
+  HOUSE_CHUNKS_DESTROYED: 'house_chunks_destroyed',
   SHOT_FIRED: 'shot_fired',
   PLAYER_DAMAGED: 'player_damaged',
   PLAYER_ELIMINATED: 'player_eliminated',

@@ -29,7 +29,7 @@ import {
   triggerDamageFlash
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
-import { SIGHTS, SNIPER_ZOOMS } from '/shared/sights.js';
+import { SIGHTS } from '/shared/sights.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
 
@@ -437,7 +437,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     if (!spec) {
       const sightId = localPlayer.getActiveSightId();
       if (wKey === 'sniper') {
-        sightText = `Zoom ${SNIPER_ZOOMS[localPlayer.sniperZoomIdx % SNIPER_ZOOMS.length].label}${sightId === 'night' ? ' · NV' : ''}`;
+        sightText = `Zoom ${localPlayer.currentSniperZoom().label}${sightId === 'night' ? ' · NV' : ''}`;
       } else if (sightId !== 'iron') {
         sightText = SIGHTS[sightId].short;
       }
@@ -452,7 +452,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setDatasetIfChanged(hudCache, 'chWeapon', ui.crosshair, 'weapon', wKey);
       const adsStr = localPlayer.aimingZoom && localPlayer.state === PLAYER_STATE.GROUND ? 'true' : 'false';
       setDatasetIfChanged(hudCache, 'chAds', ui.crosshair, 'ads', adsStr);
-      setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn ? 'on' : 'off');
+      setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || scope.mode === 'optic' ? 'on' : 'off');
       setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
     }
 

@@ -14,6 +14,8 @@ import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
 import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { installMuzzleFlash } from './muzzleFlash.js';
+import { createOpticModel } from './opticModels.js';
+import { SIGHTS } from '/shared/sights.js';
 
 /** Medida objetivo (m) del lado más largo y fracción del largo (desde la culata) donde va la mano, por ranura. */
 const SLOT_FORM = {
@@ -270,9 +272,55 @@ export function createWeaponVariantMesh(slot, variantId) {
 
 /** Arma clásica v1 con el fogonazo realista en vez de su cono amarillo. */
 function createClassicV1(slot) {
-  const m = createArmasV1WeaponMesh(slot, 1.0);
+  // Francotirador clásico = el "rifle de cazador": su mira de fábrica se cambia por la telescópica de cazador 3-9x
+  const hunter = slot === 'sniper';
+  const m = createArmasV1WeaponMesh(slot, 1.0, hunter ? { omitParts: ['mira'] } : undefined);
   installMuzzleFlash(m, slot);
+  if (hunter) mountHunterScope(m);
   return m;
+}
+
+/** Altura (m) del lomo del cajón del francotirador clásico sin su mira (donde apoyan los anillos), una vez. */
+let _hunterRailY = null;
+
+/**
+ * Modelo de una mira (opticModels.js) con su geometría y materiales marcados como compartidos: al liberar un arma no se
+ * borran (las copias los comparten). El vidrio de la retícula es propio de cada copia y sí se libera.
+ * @param {object} sight spec de shared/sights.js
+ */
+export function createMountedOptic(sight) {
+  const optic = createOpticModel(sight);
+  if (!optic) return null;
+  optic.traverse((o) => {
+    if (!o.isMesh || o.userData.isReticle) return;
+    markSharedCocoraResource(o.geometry);
+    markSharedCocoraResource(o.material);
+  });
+  return optic;
+}
+
+/** Telescópica de cazador sobre el cajón del francotirador clásico, a tamaño real, con el ocular sobre la empuñadura. */
+function mountHunterScope(m) {
+  const optic = createMountedOptic(SIGHTS.hunter_scope);
+  if (!optic) return;
+  if (_hunterRailY === null) {
+    // Lo más alto del cajón entre la empuñadura y el guardamanos, cerca del eje (sin la mira, que ya no está)
+    m.updateMatrixWorld(true);
+    let top = -Infinity;
+    const v = new THREE.Vector3();
+    m.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrix);
+        if (v.z > -0.02 && v.z < 0.26 && Math.abs(v.x) < 0.03 && v.y > top) top = v.y;
+      }
+    });
+    _hunterRailY = Number.isFinite(top) ? top : 0.06;
+  }
+  optic.position.set(0, _hunterRailY + optic.userData.below, 0.12);
+  optic.traverse((o) => (o.userData.isOptic = true));
+  m.add(optic);
 }
 
 function buildVariant(slot, variant) {

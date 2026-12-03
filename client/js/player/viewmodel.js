@@ -9,11 +9,12 @@ import { applyActiveWeaponVisibility } from './avatarPerf.js';
 import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
-import { createWeaponVariantMesh, disposeWeaponMesh } from './weaponVariants.js';
+import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';
 import { createFirstPersonArms } from './soldierAvatar.js';
 import { solveTwoBoneIK } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
+import { disposeOpticModel, opticParts } from './opticModels.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -404,14 +405,14 @@ export class FirstPersonWeaponRig {
     let eyeZ = a.rearSightZ - relief;
     if (mount) {
       const ob = mount.obj;
-      eyeY = a.sightTop + ob.userData.below;
-      eyeZ = a.mountZ - ob.userData.rear - relief;
+      eyeY = a.sightTop + (ob.userData.belowLocal ?? ob.userData.below);
+      eyeZ = a.mountZ - (ob.userData.rearLocal ?? ob.userData.rear) - (ob.userData.reliefLocal ?? relief);
     }
     // La culata o el cajón nunca por encima del ojo en el tramo entre el ojo y la mira
     let guard = 0;
     while (guard++ < 12) {
       let worst = -Infinity;
-      const limit = (mount ? a.mountZ - mount.obj.userData.rear : a.rearSightZ) - 0.005;
+      const limit = (mount ? a.mountZ - (mount.obj.userData.rearLocal ?? mount.obj.userData.rear) : a.rearSightZ) - 0.005;
       for (let z = eyeZ; z < limit; z += 0.01) {
         const t = a.topAt(z);
         if (Number.isFinite(t) && t > worst) worst = t;
@@ -434,17 +435,27 @@ export class FirstPersonWeaponRig {
     const mesh = holder?.userData.weaponMesh;
     if (cur) {
       cur.obj.removeFromParent();
+      disposeOpticModel(cur.obj);
       delete this.sightMount[weaponId];
     }
-    if (!mesh || weaponId === 'fists' || weaponId === 'throwable') return;
+    // El francotirador trae su óptica de fábrica (la nocturna solo cambia la imagen): no se monta otra encima
+    if (!mesh || weaponId === 'fists' || weaponId === 'throwable' || weaponId === 'sniper') return;
     this.ensureAnchors(weaponId);
     const a = holder.userData.anchors;
     if (!a) return;
     if (sightId !== 'iron') {
-      const obj = buildOptic(SIGHTS[sightId]);
-      obj.position.set(a.sightX, a.sightTop + obj.userData.below, a.mountZ);
+      const spec = SIGHTS[sightId];
+      const obj = createMountedOptic(spec) || buildOptic(spec);
+      // A tamaño real aunque el arma esté escalada: las medidas de la mira pasan al espacio del arma
+      mesh.updateWorldMatrix(true, false);
+      const k = 1 / (mesh.getWorldScale(_fpV).x || 1);
+      obj.scale.setScalar(k);
+      obj.userData.belowLocal = obj.userData.below * k;
+      obj.userData.rearLocal = obj.userData.rear * k;
+      obj.userData.reliefLocal = (spec.eyeReliefM || 0.14) * k;
+      obj.position.set(a.sightX, a.sightTop + obj.userData.belowLocal, a.mountZ);
       mesh.add(obj);
-      this.sightMount[weaponId] = { id: sightId, obj };
+      this.sightMount[weaponId] = { id: sightId, obj, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
     }
     this.applyAds(weaponId);
   }
@@ -481,7 +492,17 @@ export class FirstPersonWeaponRig {
     const canSprint = info.sprinting && info.moving && info.onGround && !info.isSliding && !canAds && !info.reloading;
 
     // Transiciones con resortes críticamente amortiguados: cambian de velocidad con suavidad, sin saltos ni rebote
-    this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, FP_ADS_OMEGA[this.currentWeapon] ?? FP_OMEGA.ads, dt)));
+    // Tiempo de apuntado: el del arma más el extra de la mira (con un resorte crítico, ~95 % en 4.74/ω segundos)
+    const adsOmegaBase = FP_ADS_OMEGA[this.currentWeapon] ?? FP_OMEGA.ads;
+    const adsAdd = this.sightMount[this.currentWeapon]?.adsAddMs || 0;
+    const adsOmega = adsAdd > 0 ? 4.74 / (4.74 / adsOmegaBase + adsAdd / 1000) : adsOmegaBase;
+    this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, adsOmega, dt)));
+    // Óptica abierta (1.5x/2x): con el ojo en el ocular solo queda el aro de goma alrededor de la imagen ampliada
+    const hide = this.sightMount[this.currentWeapon]?.adsHide;
+    if (hide) {
+      const show = this.adsBlend < 0.92;
+      if (hide[0] && hide[0].visible !== show) for (let i = 0; i < hide.length; i++) hide[i].visible = show;
+    }
     this.sprintBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._sprintS, canSprint ? 1 : 0, FP_OMEGA.sprint, dt)));
     this.slideBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._slideS, info.isSliding ? 1 : 0, FP_OMEGA.slide, dt)));
     this.equipBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._equipS, 1, FP_OMEGA.equip, dt)));

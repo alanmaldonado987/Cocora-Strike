@@ -28,6 +28,7 @@ import { createJavelinLock, findLockCandidate, stepJavelinLock } from '/shared/j
 import {
   SIGHTS,
   SNIPER_ZOOMS,
+  HUNTER_SCOPE_ZOOMS,
   ATTACHABLE_SIGHT_IDS,
   compatibleSights,
   bestSight,
@@ -668,11 +669,27 @@ export const weaponMethods = {
     return true;
   },
 
-  /** Alterna los dos niveles de zoom del francotirador (solo apuntando con él). */
+  /** ¿El francotirador en mano es el clásico (v1), con la telescópica de cazador 3-9x? */
+  hasHunterScope() {
+    return this.weaponSkins?.sniper === 'v1';
+  },
+
+  /** Niveles de zoom de la óptica del francotirador: 8x/16x, o 3x/6x/9x con la de cazador. */
+  sniperZoomLevels() {
+    return this.hasHunterScope() ? HUNTER_SCOPE_ZOOMS : SNIPER_ZOOMS;
+  },
+
+  /** Nivel de zoom actual del francotirador ({ fov, label }). */
+  currentSniperZoom() {
+    const z = this.sniperZoomLevels();
+    return z[(this.sniperZoomIdx || 0) % z.length];
+  },
+
+  /** Pasa al siguiente nivel de zoom del francotirador (solo apuntando con él). */
   toggleScopeZoom() {
     this.ensureSightState();
     if (this.equipped !== 'sniper' || !this.aimingZoom) return false;
-    this.sniperZoomIdx = (this.sniperZoomIdx + 1) % SNIPER_ZOOMS.length;
+    this.sniperZoomIdx = (this.sniperZoomIdx + 1) % this.sniperZoomLevels().length;
     this.audio?.playSelect?.();
     return true;
   },
@@ -680,7 +697,7 @@ export const weaponMethods = {
   /** FOV objetivo al apuntar con el arma en mano y su mira. */
   getAdsFov(wSpec) {
     this.ensureSightState();
-    if (this.equipped === 'sniper') return SNIPER_ZOOMS[this.sniperZoomIdx % SNIPER_ZOOMS.length].fov;
+    if (this.equipped === 'sniper') return this.currentSniperZoom().fov;
     // El lanzacohetes trae su propia óptica (2.5x): se apunta por ella como con una mira telescópica
     if (this.equipped === ROCKET_SCOPE_WEAPON) return adsFovForSight(ROCKET_SCOPE_SIGHT, wSpec.adsFov || 56);
     return adsFovForSight(this.getSightFor(this.equipped), wSpec.adsFov || 56);
@@ -701,18 +718,26 @@ export const weaponMethods = {
     if (canAim) {
       const s = SIGHTS[sightId];
       if (this.equipped === 'sniper') {
+        const hunter = this.hasHunterScope();
         info.mode = 'scope';
-        info.reticle = 'sniper';
-        info.color = '#f8fafc';
+        info.reticle = hunter ? 'duplex' : 'sniper';
+        info.color = hunter ? '#0b0f14' : '#f8fafc';
         info.nv = s.nightVision;
-        info.label = s.nightVision ? 'VISIÓN NOCTURNA' : 'ÓPTICA CÓNDOR';
-        info.zoomLabel = SNIPER_ZOOMS[this.sniperZoomIdx % SNIPER_ZOOMS.length].label;
+        info.label = s.nightVision ? 'VISIÓN NOCTURNA' : hunter ? 'TELESCÓPICA DE CAZADOR' : 'ÓPTICA CÓNDOR';
+        info.zoomLabel = this.currentSniperZoom().label;
       } else if (this.equipped === ROCKET_SCOPE_WEAPON) {
         info.mode = 'scope';
         info.reticle = 'chevron';
         info.color = '#f8fafc';
         info.label = 'ÓPTICA DEL LANZACOHETES';
         info.zoomLabel = '2.5x';
+      } else if (s.open && this.cameraMode === 'first') {
+        // Óptica abierta (1.5x/2x): se mira a través de su tubo, con la retícula en el vidrio y sin máscara negra
+        info.mode = 'optic';
+        info.reticle = s.reticle;
+        info.color = s.color;
+        info.label = s.short;
+        info.zoomLabel = '';
       } else if (s.scope) {
         info.mode = 'scope';
         info.reticle = s.reticle;
@@ -721,7 +746,8 @@ export const weaponMethods = {
         info.label = s.short.toUpperCase();
         info.zoomLabel = '';
       } else if (s.reticle !== 'none' && this.cameraMode === 'first') {
-        info.mode = 'dot';
+        // Punto rojo, réflex y holográfica: la retícula va en el vidrio de la mira, proyectada al infinito
+        info.mode = 'optic';
         info.reticle = s.reticle;
         info.color = s.color;
         info.label = s.short;

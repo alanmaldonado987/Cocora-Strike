@@ -992,7 +992,7 @@ export function createSoldierAvatar(
     const fg = weapon?.userData?.forendGripPos;
     const reloading = armed && fg && st.reloadP >= 0;
     if (reloading) {
-      sampleReloadMotion(st.activeWeapon, st.reloadP, fg, weapon.userData.muzzleTip?.position, reloadSample);
+      sampleReloadMotion(st.activeWeapon, st.reloadP, fg, weapon.userData.muzzleTip?.position, reloadSample, st.reloadPlan);
       _qPitch.setFromEuler(_euler.set(reloadSample.tiltX, 0, reloadSample.tiltZ));
       weaponMount.quaternion.multiply(_qPitch);
     }
@@ -1381,6 +1381,10 @@ export function createSoldierAvatar(
       return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut);
     },
     /** Misma firma que el animador procedural (ver ./animation.js), incluyendo airControl opcional sin asignar memoria. */
+    /** Plan de la recarga en curso (táctica, en vacío, cartucho a cartucho...; shared/reloadPlan.js) o null. */
+    setReloadPlan(plan) {
+      st.reloadPlan = plan || null;
+    },
     animate(walkPhase, state, equipped, pitch = 0, moveMode = MOVE_MODE.IDLE, dt = 0.016, isSliding = false, isCrouching = false, isHealing = false, horizSpeed = null, reloadProgress = -1, airControl = null) {
       st.reloadP = reloadProgress;
       if (st.flashMesh && performance.now() >= st.flashUntil) {

@@ -60,6 +60,8 @@ export const S2C = Object.freeze({
   WILDLIFE_ATTACK: 'wildlife_attack',
   WILDLIFE_KILLED: 'wildlife_killed',
   RELOAD_COMPLETE: 'reload_complete',
+  /** Munición que entró durante una recarga que sigue (cargador dentro, cada cartucho de la escopeta). */
+  AMMO_UPDATE: 'ammo_update',
   HEAL_STARTED: 'heal_started',
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',

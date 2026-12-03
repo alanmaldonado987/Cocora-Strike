@@ -760,6 +760,12 @@ const net = new NetworkManager(scene, {
     audio.playReload(); // clic de cierre (la toma de recarga sonó al empezar)
   },
 
+  // Munición que entró a mitad de recarga (cargador dentro, cada cartucho de la escopeta)
+  onAmmoUpdate(data) {
+    localPlayer.weapons = data.weapons;
+    localPlayer.reserveAmmo = data.reserveAmmo;
+  },
+
   onHealStarted(data) {
     if (!data || data.playerId === net.selfId) {
       localPlayer.beginClientHeal(data?.itemType || 'medkit', data?.durationMs || 2000);
@@ -1086,6 +1092,7 @@ world.wildlifeClock = net.serverClock;
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
 localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
+localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);

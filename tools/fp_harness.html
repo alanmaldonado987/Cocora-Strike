@@ -16,6 +16,7 @@ import { preloadWeaponVariantSources, createWeaponVariantMesh } from '/js/player
 import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
 import { WEAPONS } from '/shared/config.js';
+import { planReload } from '/shared/reloadPlan.js';
 
 const W = innerWidth, H = innerHeight;
 const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
@@ -57,10 +58,19 @@ window.fpShot = async (cfg) => {
   rig.scopeOverlay = false; // el overlay real es DOM; aquí se ve el arma siempre
   info.aimingZoom = ads; info.sprinting = sprint; info.moving = moving || sprint;
   info.reloading = reload >= 0; info.reloadProgress = Math.max(0, reload);
+  // Plan de recarga (táctica / vacía / cartuchos): mag = balas al empezar
+  const mag0 = cfg.mag ?? 0;
+  info.reloadPlan = reload >= 0 && cfg.mag !== undefined ? planReload(weapon, mag0, cfg.need ?? (WEAPONS[weapon]?.magSize || 0) - mag0) : null;
   info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
   rig.equipBlend = 1; rig._equipS.value = 1;
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) rig.update(dt, info);
+  // Acción tras el disparo (bombeo / cerrojo): disparar y avanzar hasta la fracción `cycle` del ciclo
+  if (cfg.cycle !== undefined) {
+    rig.triggerFire(weapon);
+    const n = Math.round(cfg.cycle * (weapon === 'sniper' ? 0.95 : 0.55) * 60);
+    for (let i = 0; i < n; i++) rig.update(dt, info);
+  }
   cam.fov = ads ? (isSniper ? 22 : adsFovForSight(sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
   cam.updateProjectionMatrix();
   renderer.autoClear = true;

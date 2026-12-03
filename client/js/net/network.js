@@ -19,6 +19,7 @@ import { createVoxelAvatar } from '../player/avatar.js';
 import { animationStride, fovZoomScale, avatarCastsShadow } from '../player/animLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
+import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 
 const _sample = createSampleOut();
@@ -197,6 +198,10 @@ export class NetworkManager {
       this.callbacks.onReloadComplete?.(data);
     });
 
+    s.on(S2C.AMMO_UPDATE, (data) => {
+      this.callbacks.onAmmoUpdate?.(data);
+    });
+
     s.on(S2C.HEAL_STARTED, (data) => {
       this.callbacks.onHealStarted?.(data);
     });
@@ -312,7 +317,16 @@ export class NetworkManager {
         entry.mag = pData.mag;
         entry.alive = pData.alive;
         // Recarga: el progreso se estima desde que empezó (el servidor solo envía si está recargando)
-        if (pData.reloading && !entry.reloading) entry.reloadStartLocal = performance.now();
+        if (pData.reloading && !entry.reloading) {
+          // Mismo plan que el servidor, con el cargador que tenía al empezar (táctica o en vacío, cartuchos)
+          entry.reloadStartLocal = performance.now();
+          const w = WEAPONS[pData.equipped];
+          const mag = pData.mag ?? entry.mag ?? 0;
+          entry.reloadPlan = w ? planReload(pData.equipped, mag, Math.max(0, (w.magSize || 0) - mag)) : null;
+          entry.avatar.setReloadPlan?.(entry.reloadPlan);
+        } else if (!pData.reloading && entry.reloading) {
+          entry.avatar.setReloadPlan?.(null);
+        }
         entry.reloading = Boolean(pData.reloading);
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
@@ -514,7 +528,7 @@ export class NetworkManager {
         entry.isHealing,
         horizSpeed,
         entry.reloading
-          ? Math.min(1, (performance.now() - (entry.reloadStartLocal || 0)) / Math.max(1, WEAPONS[entry.equipped]?.reloadMs || 1500))
+          ? Math.min(1, (performance.now() - (entry.reloadStartLocal || 0)) / Math.max(1, entry.reloadPlan?.durationMs || WEAPONS[entry.equipped]?.reloadMs || 1500))
           : -1,
         entry.airControl
       );

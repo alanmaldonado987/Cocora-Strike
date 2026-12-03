@@ -36,6 +36,7 @@ import {
   adsFovForSight
 } from '/shared/sights.js';
 import { applyRecoilShot } from '/shared/recoil.js';
+import { planReload } from '/shared/reloadPlan.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
@@ -243,12 +244,45 @@ export const weaponMethods = {
     const reserve = wSpec.ownReserve ? wState.reserve || 0 : this.reserveAmmo;
     if (wState.mag >= wSpec.magSize || reserve <= 0) return;
 
+    // Mismo plan que el servidor (táctica o en vacío, revólver, cartucho a cartucho): duración y coreografía
+    const plan = planReload(this.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
     this.reloading = true;
     this.fireCadenceState.burstActive = false;
     this.reloadStart = performance.now();
-    this.reloadDuration = wSpec.reloadMs;
+    this.reloadDuration = plan.durationMs;
+    this.reloadPlan = plan;
+    this.reloadWeapon = this.equipped;
+    // Revólver: los casquillos gastados caen juntos al abrir el tambor y expulsarlos
+    this.casingDropPending = plan.kind === 'revolver' ? wSpec.magSize - wState.mag : 0;
     this.audio.playReload(this.equipped);
     this.onReloadRequest?.();
+  },
+
+  /** Casquillos del revólver al suelo cuando la mano los expulsa (boca arriba, ~1/3 de la recarga). */
+  dropRevolverCasings() {
+    if (!this.reloading || this.reloadWeapon !== 'revolver') {
+      this.casingDropPending = 0;
+      return;
+    }
+    if (this.reloadProgressNow() < 0.36) return;
+    const count = this.casingDropPending;
+    this.casingDropPending = 0;
+    if (!this.onCasingDrop || count <= 0) return;
+    if (this.viewMode === 'first') {
+      this.camera.getWorldDirection(_fireCamDir);
+      _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
+      this.camera.getWorldPosition(_fxMuzzle);
+      _fxMuzzle.addScaledVector(_fireCamDir, 0.4).addScaledVector(_fxRight, 0.08);
+      _fxMuzzle.y -= 0.22;
+    } else {
+      _fxMuzzle.set(this.x, this.y + 1.15, this.z);
+    }
+    this.onCasingDrop({ weapon: 'revolver', pos: _fxMuzzle, count });
+  },
+
+  /** Progreso 0..1 de la recarga en curso (-1 si no se recarga). */
+  reloadProgressNow() {
+    return this.reloading ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration)) : -1;
   },
 
   processWeaponFireAfterCamera(dt, mapData = this.currentMap) {
@@ -259,6 +293,18 @@ export const weaponMethods = {
     this.fpRig.cooking = this.grenadeCookStart != null;
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
+    if (this.casingDropPending > 0) this.dropRevolverCasings();
+    // Escopeta cargando cartucho a cartucho: el gatillo la interrumpe en cuanto hay alguno dentro (el servidor hace
+    // lo mismo al recibir el disparo)
+    if (
+      this.reloading &&
+      this.reloadPlan?.kind === 'shells' &&
+      this.reloadWeapon === this.equipped &&
+      this.pendingShotPress &&
+      (wState?.mag || 0) > 0
+    ) {
+      this.reloading = false;
+    }
     const canShootNow =
       this.alive &&
       this.state === PLAYER_STATE.GROUND &&

@@ -107,7 +107,8 @@ export const combatMethods = {
     const wSpec = WEAPONS[weaponId];
     const wState = shooter.weapons[weaponId];
     if (!wSpec || !wState || !wState.unlocked) return;
-    if (shooter.reloadingUntil > now) return;
+    // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
+    if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
     if (now - shooter.lastShotAt < wSpec.fireRateMs * 0.82) return;
 
     if (wSpec.magSize > 0) {

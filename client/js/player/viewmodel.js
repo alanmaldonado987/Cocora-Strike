@@ -59,6 +59,13 @@ const FP_MIN_CLEARANCE_ADS = 0.16;
 const FP_ADS_OMEGA = { pistol: 22, revolver: 21, smg: 19, shotgun: 16, assault_rifle: 17, rifle: 15, sniper: 12, lmg_m60: 11, hmg_m2: 9 };
 /** Plano cercano de la cámara del arma sin apuntar (m); al apuntar sube hasta justo antes de la mira (adsNear). */
 const FP_NEAR = 0.01;
+/**
+ * Acción después de cada disparo: la escopeta bombea la corredera (mano izquierda atrás y adelante) y el
+ * francotirador acciona el cerrojo (la mano derecha deja la empuñadura: levantar, atrás, adelante, bajar). dur en s.
+ */
+const FP_CYCLE = { shotgun: { kind: 'pump', dur: 0.55 }, sniper: { kind: 'bolt', dur: 0.95 } };
+const _fpCycleHand = new THREE.Vector3();
+const _fpBolt = new THREE.Vector3();
 const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
@@ -349,6 +356,12 @@ export class FirstPersonWeaponRig {
         : weaponId === 'assault_rifle'
         ? 0.042
         : 0.05;
+    const cyc = FP_CYCLE[weaponId];
+    if (cyc) {
+      this.cycleT = 1e-4;
+      this.cycleKind = cyc.kind;
+      this.cycleDur = cyc.dur;
+    }
     this.recoilZ = Math.min(0.12, this.recoilZ + recoilScale);
     this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1);
     this.flashTimer = 0.035; // uno o dos fotogramas, como un fogonazo real
@@ -635,7 +648,8 @@ export class FirstPersonWeaponRig {
         // acabar (o al cancelar cambiando de arma) todo se mezcla con `blend` para que no haya saltos
         const p = info.reloading ? Math.min(1, Math.max(0, info.reloadProgress)) : this.lastReloadP || 0;
         this.lastReloadP = p;
-        const rs = sampleReloadMotion(this.currentWeapon, p, fg || _fpZero, wMesh.userData.muzzleTip?.position, this.reloadSample);
+        if (info.reloading) this.lastReloadPlan = info.reloadPlan || null;
+        const rs = sampleReloadMotion(this.currentWeapon, p, fg || _fpZero, wMesh.userData.muzzleTip?.position, this.reloadSample, this.lastReloadPlan);
         rotZ += rs.tiltZ * blend;
         rotX += rs.tiltX * blend;
         _fpPos.y += (-rs.drop + rs.jolt) * blend;
@@ -649,7 +663,8 @@ export class FirstPersonWeaponRig {
         }
         // Armas procedurales v1 con cargador separado: además se mueve la pieza
         if (mag) {
-          const out = p > 0.3 && p < 0.62 ? Math.sin(((p - 0.3) / 0.32) * Math.PI) : 0;
+          const ph = rs.phases;
+          const out = p > ph.toMag && p < ph.magIn ? Math.sin(((p - ph.toMag) / (ph.magIn - ph.toMag)) * Math.PI) : 0;
           if (wMesh.userData.isRevolver) mag.position.x = out * 0.036;
           else mag.position.y = -out * 0.14;
         }
@@ -661,6 +676,36 @@ export class FirstPersonWeaponRig {
           mag.position.y = 0;
         }
         if (slide && !wMesh.userData.isRevolver) slide.position.z = -this.recoilZ * 1.1;
+      }
+
+      // Bombeo o cerrojo después del disparo (si no se está recargando)
+      this.cycleRight = null;
+      if (this.cycleT > 0 && FP_CYCLE[this.currentWeapon]?.kind === this.cycleKind && blend < 0.01) {
+        this.cycleT += dt / this.cycleDur;
+        if (this.cycleT >= 1) this.cycleT = 0;
+        else {
+          const t = this.cycleT;
+          const env = smoothStep(0.05, 0.25, t) * (1 - smoothStep(0.72, 1, t));
+          if (this.cycleKind === 'pump' && fg) {
+            // Corredera atrás y adelante con la mano de apoyo
+            const back = smoothStep(0.18, 0.45, t) * (1 - smoothStep(0.5, 0.8, t));
+            _fpCycleHand.set(fg.x, fg.y, fg.z - 0.11 * back);
+            reloadHand = _fpCycleHand;
+            _fpPos.z += 0.012 * back;
+          } else if (this.cycleKind === 'bolt') {
+            // Cerrojo a la derecha del cajón, encima y delante de la empuñadura (derecha del tirador = -X del arma)
+            const gp = wMesh.userData.gripPos || _fpZero;
+            _fpBolt.set(gp.x - 0.045, gp.y + 0.085, gp.z + 0.07);
+            const up = smoothStep(0.12, 0.3, t) * (1 - smoothStep(0.62, 0.86, t));
+            const pull = smoothStep(0.3, 0.45, t) * (1 - smoothStep(0.47, 0.62, t));
+            _fpCycleHand.copy(gp).lerp(_fpBolt, up);
+            _fpCycleHand.z -= 0.075 * pull;
+            _fpCycleHand.y += 0.012 * smoothStep(0.25, 0.32, t) * (1 - smoothStep(0.58, 0.66, t));
+            this.cycleRight = _fpCycleHand;
+            rotZ -= 0.16 * env; // el arma se ladea para dejar ver el cerrojo
+          }
+          rotX += 0.03 * env;
+        }
       }
 
       if (this.flashTimer > 0) {
@@ -694,13 +739,17 @@ export class FirstPersonWeaponRig {
     if (!prop) return;
     const shotgun = this.currentWeapon === 'shotgun';
     let show = false;
+    // Fases del plan (táctica, en vacío o las de siempre): sale el viejo, cae, sube el nuevo y entra
+    const ph = rs.phases;
+    const dropAt = ph.magOut - (ph.magOut - ph.toMag) * 0.12;
+    const pickAt = ph.magOut + (ph.magIn - ph.magOut) * 0.22;
     if (shotgun) {
       show = rs.shellInHand;
     } else if (!hasOwnMag) {
-      show = (p >= 0.3 && p < 0.44) || (p >= 0.5 && p < 0.64);
+      show = (p >= ph.toMag && p < dropAt) || (p >= pickAt && p < ph.magIn + 0.02);
     }
     // Cargador viejo soltado: cae por gravedad un instante
-    const falling = !shotgun && !hasOwnMag && p >= 0.44 && p < 0.5;
+    const falling = !shotgun && !hasOwnMag && p >= dropAt && p < pickAt;
     if (!show && !falling) {
       prop.visible = false;
       this.propVel = 0;
@@ -905,7 +954,8 @@ export class FirstPersonWeaponRig {
     } else {
       _fpQ3.copy(wq).multiply(arms.rightHandRel);
       const gp = wMesh.userData.gripPos;
-      if (gp) _fpV.copy(gp);
+      if (this.cycleRight) _fpV.copy(this.cycleRight);
+      else if (gp) _fpV.copy(gp);
       else if (anchors) _fpV.set(anchors.grip.x, anchors.grip.y, anchors.grip.z);
       else _fpV.set(0, 0, 0);
       this.gripHand('R', wMesh, _fpV, _fpQ3, arms.fistR ? arms.fistR.pos : arms.palmR, 'Right');
@@ -925,7 +975,10 @@ export class FirstPersonWeaponRig {
       else _fpV.set(fg.x, fg.y - 0.035, fg.z);
       this.gripHand('L', wMesh, _fpV, _fpQ2, arms.palmL, 'Left');
     }
-    arms.setGrip?.(melee ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : 'handle', !melee && !reloadHand ? 'forend' : 'relaxed');
+    arms.setGrip?.(
+      melee ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : this.cycleRight ? 'fist' : 'handle',
+      !melee && (!reloadHand || reloadHand === _fpCycleHand) ? 'forend' : 'relaxed'
+    );
   }
 
   render(renderer) {

@@ -14,8 +14,8 @@ import {
   WEAPON_FEEL_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
-  PLAYER_SLIDE_EYE_HEIGHT,
   PLAYER_PRONE_EYE_HEIGHT,
+  PLAYER_SLIDE_EYE_HEIGHT,
   stepFireAccumulator,
   raycastVoxels,
   hasLineOfSight,
@@ -24,6 +24,21 @@ import {
   DEPLOY_CONFIG
 } from '/shared/mapData.js';
 import { DeployAimPreview } from './deployAim.js';
+import {
+  SIGHTS,
+  SNIPER_ZOOMS,
+  ATTACHABLE_SIGHT_IDS,
+  compatibleSights,
+  bestSight,
+  nextSight,
+  adsFovForSight
+} from '/shared/sights.js';
+import { applyRecoilShot } from '/shared/recoil.js';
+
+const SCOPE_NONE = 'none';
+/** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
+const ROCKET_SCOPE_WEAPON = 'rocket_launcher';
+const ROCKET_SCOPE_SIGHT = 'x2_5';
 
 const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
@@ -180,7 +195,12 @@ export const weaponMethods = {
     const owned = HEAVY_WEAPON_IDS.filter((w) => this.weapons[w]?.unlocked);
     if (owned.length === 0) return;
     const idx = owned.indexOf(this.equipped);
-    this.trySwitchWeapon(owned[(idx + 1) % owned.length]);
+    const next = owned[(idx + 1) % owned.length];
+    this.trySwitchWeapon(next);
+    // Las pesadas comparten la tecla 8: se avisa cuál va y que hay más
+    if (owned.length > 1) {
+      this.onDeployHint?.(`🔁 ${WEAPONS[next]?.name || next} (${owned.indexOf(next) + 1}/${owned.length}) · pulsa 8 otra vez para la siguiente pesada`);
+    }
   },
 
   /** Tecla 9: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
@@ -227,6 +247,11 @@ export const weaponMethods = {
   },
 
   processWeaponFireAfterCamera(dt, mapData = this.currentMap) {
+    // Óptica activa del arma en mano: tras la máscara el viewmodel se oculta; si no, monta el modelo de la mira
+    const scope = this.getScopeInfo();
+    this.fpRig.scopeOverlay = scope.mode === 'scope';
+    this.fpRig.setSight?.(this.equipped, this.getActiveSightId());
+    this.fpRig.cooking = this.grenadeCookStart != null;
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     const canShootNow =
@@ -313,20 +338,21 @@ export const weaponMethods = {
     this.camera.updateMatrixWorld();
     this.camera.getWorldDirection(_fireCamDir);
 
-    const camX = this.x + (this.reconcileOffsetX || 0);
-    const camY = this.y + (this.reconcileOffsetY || 0);
-    const camZ = this.z + (this.reconcileOffsetZ || 0);
-    const eyeH = this.isSliding
-      ? PLAYER_SLIDE_EYE_HEIGHT
-      : this.isProne
+    // Posición de render: interpolada entre pasos fijos + suavizado de reconciliación (controller.js)
+    const camX = this.x + (this.renderOffsetX || 0);
+    const camY = this.y + (this.renderOffsetY || 0);
+    const camZ = this.z + (this.renderOffsetZ || 0);
+    const eyeH = this.isProne || this.isDiving
       ? PLAYER_PRONE_EYE_HEIGHT
+      : this.isSliding
+      ? PLAYER_SLIDE_EYE_HEIGHT
       : this.isCrouching
       ? PLAYER_CROUCH_EYE_HEIGHT
       : PLAYER_EYE_HEIGHT;
     _fireShotOrigin.set(camX, camY + eyeH, camZ);
     _fireAimDir.copy(_fireCamDir);
 
-    const sniperAds = this.aimingZoom && this.equipped === 'sniper';
+    const sniperAds = this.isSniperScoped();
     if (this.viewMode === 'third' && !sniperAds) {
       _fireCamOrigin.set(
         this.camera.position.x,
@@ -356,7 +382,7 @@ export const weaponMethods = {
 
     if ((wSpec.pellets || 1) === 1) {
       const baseSpread = wSpec.spread || 0;
-      const spread = this.aimingZoom ? baseSpread * (this.equipped === 'sniper' ? 0.08 : 0.35) : baseSpread;
+      const spread = this.aimingZoom ? baseSpread * (sniperAds ? 0.08 : 0.35) : baseSpread;
       _fireAimDir.x += (Math.random() - 0.5) * spread;
       _fireAimDir.y += (Math.random() - 0.5) * spread;
       _fireAimDir.z += (Math.random() - 0.5) * spread;
@@ -364,10 +390,15 @@ export const weaponMethods = {
     }
 
     // Retroceso visual impulsado por resorte con retorno suave (tras emitir el rayo actual)
-    const kickBase = (wSpec.recoil || 0.016) * WEAPON_FEEL_CONFIG.recoilVisualMult * (this.aimingZoom ? 0.78 : 1.0);
-    this.recoilState.targetPitch = Math.min(0.28, this.recoilState.targetPitch + kickBase);
-    const yawJitter = (Math.random() - 0.5) * 2 * kickBase * WEAPON_FEEL_CONFIG.recoilHorizontalJitter;
-    this.recoilState.targetYaw = Math.max(-0.10, Math.min(0.10, this.recoilState.targetYaw + yawJitter));
+    // Patrón por arma: patada vertical, deriva lateral, primer disparo, trepada en ráfaga (shared/recoil.js)
+    if (wSpec.recoilPattern) {
+      applyRecoilShot(this.recoilState, wSpec.recoilPattern, this.aimingZoom, this.isCrouching, Math.random() * 2 - 1);
+    } else {
+      const kickBase = (wSpec.recoil || 0.016) * WEAPON_FEEL_CONFIG.recoilVisualMult * (this.aimingZoom ? 0.78 : 1.0);
+      this.recoilState.targetPitch = Math.min(0.28, this.recoilState.targetPitch + kickBase);
+      const yawJitter = (Math.random() - 0.5) * 2 * kickBase * WEAPON_FEEL_CONFIG.recoilHorizontalJitter;
+      this.recoilState.targetYaw = Math.max(-0.10, Math.min(0.10, this.recoilState.targetYaw + yawJitter));
+    }
 
     this.avatar?.triggerFireEffect();
     this.fpRig.triggerFire(this.equipped);
@@ -493,7 +524,136 @@ export const weaponMethods = {
     if ((wState.reserve || 0) > 0) this.tryReload();
   },
 
+  /**
+   * ¿Mirando por una óptica con máscara (la telescópica del francotirador o una mira 2.5x/3x/4x/visión nocturna)?
+   * Se conserva el nombre: el controlador lo usa para ocultar el cuerpo y forzar la cámara en primera persona.
+   */
   isSniperScoped() {
-    return this.alive && this.state === PLAYER_STATE.GROUND && this.equipped === 'sniper' && this.aimingZoom && !this.reloading;
+    return this.getScopeInfo().mode === 'scope';
+  },
+
+  // ==================== MIRAS (accesorios) ====================
+
+  /** Inventario de miras y elección por arma (se crean al primer uso: el controlador no los declara). */
+  ensureSightState() {
+    if (!this.sights) {
+      this.sights = {};
+      this.sightChoice = {};
+      this.sniperZoomIdx = 0;
+      this._scopeInfo = { mode: SCOPE_NONE, sightId: 'iron', reticle: 'none', color: '#fff', nv: false, label: '', zoomLabel: '', key: SCOPE_NONE };
+    }
+  },
+
+  /** Una mira recogida del suelo: se guarda y se monta sola en las armas compatibles si es mejor que la actual. */
+  grantSight(sightId) {
+    this.ensureSightState();
+    if (!SIGHTS[sightId] || sightId === 'iron') return false;
+    this.sights[sightId] = true;
+    for (const w of Object.keys(this.sightChoice)) {
+      if (compatibleSights(w).includes(sightId) && SIGHTS[sightId].tier > SIGHTS[this.getSightFor(w)].tier) delete this.sightChoice[w];
+    }
+    this.onSightChange?.(this.equipped, this.getActiveSightId(), true);
+    return true;
+  },
+
+  /** Modo práctica: todas las miras disponibles. */
+  grantAllSights() {
+    this.ensureSightState();
+    for (const id of ATTACHABLE_SIGHT_IDS) this.sights[id] = true;
+  },
+
+  /** Nueva partida: se pierden las miras recogidas. */
+  resetSights() {
+    this.sights = null;
+    this.ensureSightState();
+  },
+
+  /** Mira montada en un arma: la elegida con la tecla de cambio o, si no, la mejor compatible que se tenga. */
+  getSightFor(weaponId) {
+    this.ensureSightState();
+    const choice = this.sightChoice[weaponId];
+    if (choice === 'iron' || (choice && this.sights[choice] && compatibleSights(weaponId).includes(choice))) return choice;
+    return bestSight(weaponId, this.sights);
+  },
+
+  getActiveSightId() {
+    return this.getSightFor(this.equipped);
+  },
+
+  /** Tecla de cambio de mira: rota entre mira de hierro y las compatibles que se tienen para el arma en mano. */
+  cycleSight() {
+    this.ensureSightState();
+    if (compatibleSights(this.equipped).length === 0) return false;
+    const current = this.getActiveSightId();
+    const next = nextSight(this.equipped, this.sights, current);
+    if (next === current) return false;
+    this.sightChoice[this.equipped] = next;
+    this.audio?.playSelect?.();
+    this.onSightChange?.(this.equipped, next, false);
+    return true;
+  },
+
+  /** Alterna los dos niveles de zoom del francotirador (solo apuntando con él). */
+  toggleScopeZoom() {
+    this.ensureSightState();
+    if (this.equipped !== 'sniper' || !this.aimingZoom) return false;
+    this.sniperZoomIdx = (this.sniperZoomIdx + 1) % SNIPER_ZOOMS.length;
+    this.audio?.playSelect?.();
+    return true;
+  },
+
+  /** FOV objetivo al apuntar con el arma en mano y su mira. */
+  getAdsFov(wSpec) {
+    this.ensureSightState();
+    if (this.equipped === 'sniper') return SNIPER_ZOOMS[this.sniperZoomIdx % SNIPER_ZOOMS.length].fov;
+    // El lanzacohetes trae su propia óptica (2.5x): se apunta por ella como con una mira telescópica
+    if (this.equipped === ROCKET_SCOPE_WEAPON) return adsFovForSight(ROCKET_SCOPE_SIGHT, wSpec.adsFov || 56);
+    return adsFovForSight(this.getSightFor(this.equipped), wSpec.adsFov || 56);
+  },
+
+  /**
+   * Qué óptica se dibuja ahora: mode 'scope' (máscara circular), 'dot' (retícula pequeña sin máscara) o 'none'.
+   * Devuelve SIEMPRE el mismo objeto (sin asignar memoria); `key` cambia solo cuando hay que redibujar el HUD.
+   */
+  getScopeInfo() {
+    this.ensureSightState();
+    const info = this._scopeInfo;
+    info.mode = SCOPE_NONE;
+    info.nv = false;
+    const sightId = this.getSightFor(this.equipped);
+    info.sightId = sightId;
+    const canAim = this.alive && this.state === PLAYER_STATE.GROUND && this.aimingZoom && !this.reloading && !this.isSwimming;
+    if (canAim) {
+      const s = SIGHTS[sightId];
+      if (this.equipped === 'sniper') {
+        info.mode = 'scope';
+        info.reticle = 'sniper';
+        info.color = '#f8fafc';
+        info.nv = s.nightVision;
+        info.label = s.nightVision ? 'VISIÓN NOCTURNA' : 'ÓPTICA CÓNDOR';
+        info.zoomLabel = SNIPER_ZOOMS[this.sniperZoomIdx % SNIPER_ZOOMS.length].label;
+      } else if (this.equipped === ROCKET_SCOPE_WEAPON) {
+        info.mode = 'scope';
+        info.reticle = 'chevron';
+        info.color = '#f8fafc';
+        info.label = 'ÓPTICA DEL LANZACOHETES';
+        info.zoomLabel = '2.5x';
+      } else if (s.scope) {
+        info.mode = 'scope';
+        info.reticle = s.reticle;
+        info.color = s.color;
+        info.nv = s.nightVision;
+        info.label = s.short.toUpperCase();
+        info.zoomLabel = '';
+      } else if (s.reticle !== 'none' && this.cameraMode === 'first') {
+        info.mode = 'dot';
+        info.reticle = s.reticle;
+        info.color = s.color;
+        info.label = s.short;
+        info.zoomLabel = '';
+      }
+    }
+    info.key = info.mode === SCOPE_NONE ? SCOPE_NONE : `${info.mode}|${info.reticle}|${info.color}|${info.label}|${info.zoomLabel}|${info.nv}`;
+    return info;
   }
 };

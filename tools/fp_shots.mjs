@@ -1,0 +1,43 @@
+/* eslint-disable no-undef, no-unused-vars -- el código de page.evaluate corre en el navegador */
+// tools/fp_shots.mjs
+// Capturas rápidas del viewmodel (y del avatar en tercera persona) con el arnés tools/fp_harness.html: no hace falta
+// entrar en partida (el arma se actualiza con pasos de 1/60 s fijos, así los resortes quedan asentados).
+// Uso: node tools/fp_shots.mjs <carpeta> <trabajos.json | JSON en línea>
+//   trabajos = [{ name, kind:'fp'|'tp', weapon, sight, ads, sprint, reload, ... }]
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const out = process.argv[2] || 'fp_shots';
+const jobsArg = process.argv[3] || '[]';
+const jobs = jobsArg.trim().startsWith('[') ? JSON.parse(jobsArg) : JSON.parse(fs.readFileSync(jobsArg, 'utf8'));
+const PORT = Number(process.env.PORT || 3101);
+const W = Number(process.env.SHOT_W || 960);
+const H = Number(process.env.SHOT_H || 540);
+fs.mkdirSync(out, { recursive: true });
+
+const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
+let server = null;
+if (!(await health())) {
+  const env = { ...process.env, PORT: String(PORT) };
+  delete env.NO_COLOR;
+  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  for (let i = 0; i < 80 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
+}
+const harness = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'fp_harness.html'), 'utf8');
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: W, height: H } });
+page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(m.type().toUpperCase(), m.text()); });
+await page.route(`http://localhost:${PORT}/__fp.html`, (r) => r.fulfill({ contentType: 'text/html', body: harness }));
+await page.goto(`http://localhost:${PORT}/__fp.html`);
+await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
+for (const j of jobs) {
+  const fn = j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : 'fpShot';
+  const res = await page.evaluate(([f, cfg]) => window[f](cfg), [fn, j]);
+  await page.screenshot({ path: path.join(out, `${j.name}.png`) });
+  console.log(j.name, JSON.stringify(res));
+}
+await browser.close();
+server?.kill();

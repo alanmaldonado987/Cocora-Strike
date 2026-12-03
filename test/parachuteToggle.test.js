@@ -88,6 +88,9 @@ test('paracaídas (servidor): el paso con la misma pulsación que lo abrió no l
     const steps = [];
     for (let i = 0; i < 6; i++) steps.push({ seq: seq0 + i, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: i < 3 ? PLAYER_INPUT_BUTTONS.JUMP : 0 });
     room.handlePlayerInput('p1', { steps });
+    room.runQueuedInputSteps(p);
+    room.runQueuedInputSteps(p);
+    assert.equal(p.inputQueue.length, 0, 'el tick consumió los pasos encolados');
     assert.equal(p.state, PLAYER_STATE.PARACHUTING, 'sigue abierto');
   } finally {
     clearInterval(room.tickInterval);

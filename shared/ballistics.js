@@ -1,10 +1,13 @@
 // shared/ballistics.js
-// Tiro parabólico de morteros, tatucos y lanzables (cliente y servidor). El servidor lanza con solveLobVelocity e
-// integra la parábola exacta (ver server/room/explosives.js); el cliente dibuja con lobPointAt la misma curva, así
-// la trayectoria que ve el artillero es la que sigue la granada.
+// Balística compartida (cliente y servidor).
+// 1) Tiro parabólico de morteros, tatucos y lanzables: el servidor lanza con solveLobVelocity e integra la parábola
+//    exacta (ver server/room/explosives.js); el cliente dibuja con lobPointAt la misma curva.
+// 2) Trayectoria de las balas (computeBulletPath): sigue siendo "hitscan" con compensación de latencia, pero el rayo
+//    se parte en tramos que siguen una parábola (caída de bala). El servidor comprueba impactos tramo a tramo y el
+//    cliente usa la misma función para tiempo de vuelo y trazadoras.
 // @ts-check
 
-import { EXPLOSIVE_GRAVITY } from './config.js';
+import { EXPLOSIVE_GRAVITY, BALLISTICS_CONFIG } from './config.js';
 
 /** @typedef {{ x: number, y: number, z: number }} Vec3 */
 
@@ -68,4 +71,118 @@ export function clampLobTarget(from, target, minRange, maxRange) {
   if (d < 1e-6) return { x: from.x, z: from.z + minRange, dist: minRange, clamped: true };
   const dist = Math.min(maxRange, Math.max(minRange, d));
   return { x: from.x + (dx / d) * dist, z: from.z + (dz / d) * dist, dist, clamped: dist !== d };
+}
+
+// ==================== TRAYECTORIA DE BALAS ====================
+
+/**
+ * Trayectoria de una bala como polilínea: `count` tramos entre `count + 1` puntos (x, y, z intercalados en `pts`).
+ * Se reutiliza entre disparos (sin asignar memoria por disparo).
+ * @typedef {{ count: number, pts: Float64Array, totalLen: number, flightTime: number }} BulletPath
+ */
+
+/** @returns {BulletPath} */
+export function createBulletPath() {
+  return { count: 0, pts: new Float64Array((BALLISTICS_CONFIG.maxSegments + 1) * 3), totalLen: 0, flightTime: 0 };
+}
+
+/**
+ * Parábola de una bala. La bala sale con velocidad `muzzleVelocity` hacia (dx, dy, dz) (normalizada) corregida para
+ * cruzar la línea de mira a `zeroRange` m (la mira "pone a cero" el arma); desde ahí la gravedad la hace caer.
+ * Las armas sin `muzzleVelocity` (cuerpo a cuerpo) dan un único tramo recto.
+ * @param {number} ox
+ * @param {number} oy
+ * @param {number} oz
+ * @param {number} dx
+ * @param {number} dy
+ * @param {number} dz
+ * @param {{ range: number, muzzleVelocity?: number, bulletGravity?: number, zeroRange?: number }} spec
+ * @param {BulletPath} out
+ * @param {number} [range] alcance máximo (por defecto el del arma)
+ * @returns {BulletPath}
+ */
+export function computeBulletPath(ox, oy, oz, dx, dy, dz, spec, out, range = spec.range) {
+  const pts = out.pts;
+  const v = spec.muzzleVelocity || 0;
+  pts[0] = ox;
+  pts[1] = oy;
+  pts[2] = oz;
+  if (!(v > 0)) {
+    pts[3] = ox + dx * range;
+    pts[4] = oy + dy * range;
+    pts[5] = oz + dz * range;
+    out.count = 1;
+    out.totalLen = range;
+    out.flightTime = 0;
+    return out;
+  }
+  const g = (spec.bulletGravity ?? 9.81) * BALLISTICS_CONFIG.gravityScale;
+  // Compensación de la puesta a cero: velocidad vertical extra para anular la caída hasta zeroRange
+  const lift = 0.5 * g * ((spec.zeroRange ?? 0) / v);
+  const vx = dx * v;
+  const vy = dy * v + lift;
+  const vz = dz * v;
+  const flightTime = range / Math.hypot(vx, vy, vz);
+  let n = Math.ceil(range / BALLISTICS_CONFIG.segmentLengthM);
+  if (n < BALLISTICS_CONFIG.minSegments) n = BALLISTICS_CONFIG.minSegments;
+  else if (n > BALLISTICS_CONFIG.maxSegments) n = BALLISTICS_CONFIG.maxSegments;
+  let total = 0;
+  let px = ox;
+  let py = oy;
+  let pz = oz;
+  for (let i = 1; i <= n; i++) {
+    const t = (flightTime * i) / n;
+    const x = ox + vx * t;
+    const y = oy + vy * t - 0.5 * g * t * t;
+    const z = oz + vz * t;
+    const k = i * 3;
+    pts[k] = x;
+    pts[k + 1] = y;
+    pts[k + 2] = z;
+    total += Math.hypot(x - px, y - py, z - pz);
+    px = x;
+    py = y;
+    pz = z;
+  }
+  out.count = n;
+  out.totalLen = total;
+  out.flightTime = flightTime;
+  return out;
+}
+
+/**
+ * Segundos que tarda la bala en recorrer `dist` metros (para retardo visual de trazadoras e impactos).
+ * @param {{ muzzleVelocity?: number }} spec
+ * @param {number} dist
+ */
+export function bulletTimeOfFlight(spec, dist) {
+  return spec.muzzleVelocity ? dist / spec.muzzleVelocity : 0;
+}
+
+/**
+ * Multiplicador de daño por distancia: 1 hasta falloffStart, baja linealmente hasta minDamageMult en falloffEnd.
+ * @param {{ falloffStart?: number, falloffEnd?: number, minDamageMult?: number }} spec
+ * @param {number} dist metros recorridos por la bala
+ */
+export function damageFalloffMult(spec, dist) {
+  const start = spec.falloffStart;
+  const end = spec.falloffEnd;
+  const min = spec.minDamageMult ?? 1;
+  if (start === undefined || end === undefined || min >= 1 || dist <= start) return 1;
+  if (dist >= end) return min;
+  return 1 + ((min - 1) * (dist - start)) / (end - start);
+}
+
+/**
+ * Cuánto cae la bala (m) respecto a la línea de mira a `dist` metros: negativo = por debajo de la mira.
+ * Útil para pruebas y para mostrar la corrección de puntería.
+ * @param {{ range: number, muzzleVelocity?: number, bulletGravity?: number, zeroRange?: number }} spec
+ * @param {number} dist
+ */
+export function bulletDropAt(spec, dist) {
+  const v = spec.muzzleVelocity || 0;
+  if (!(v > 0)) return 0;
+  const g = (spec.bulletGravity ?? 9.81) * BALLISTICS_CONFIG.gravityScale;
+  const t = dist / v;
+  return 0.5 * g * (spec.zeroRange ?? 0) * t / v - 0.5 * g * t * t;
 }

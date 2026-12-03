@@ -19,7 +19,8 @@ import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS } from './core/quality.js';
+import { createPerfGuard } from './core/autoQuality.js';
 import { createResolutionScaler } from './core/resolution.js';
 import { createDetailScaler, msaaSamplesFor } from './core/detailScaler.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
@@ -49,6 +50,7 @@ import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
+import { SIGHTS } from '/shared/sights.js';
 import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
@@ -83,7 +85,7 @@ if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
-const quality = readQualityPreset();
+let quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
@@ -214,6 +216,18 @@ const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorInterval
 const getMap = () => currentMap;
 const getPlaneState = () => planeState;
 const getStormState = () => stormState;
+/** Oculta óptica, retícula, visión nocturna y filtro verde (muerte, fin de partida, volver a la sala) y sincroniza la caché del HUD. */
+function hideOpticsUi() {
+  ui.sniperScopeOverlay?.classList.add('hidden');
+  ui.reflexReticle?.classList.add('hidden');
+  ui.nvOverlay?.classList.add('hidden');
+  ui.gameContainer?.classList.remove('nv-active');
+  hudCache.scopeHidden = true;
+  hudCache.reflexHidden = true;
+  hudCache.nvHidden = true;
+  hudCache.nvActive = false;
+  hudCache.scopeKey = 'none';
+}
 const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState });
 // Arcos rojos alrededor de la mira que señalan de dónde viene cada golpe recibido
 const damageIndicator = createDamageIndicator();
@@ -271,6 +285,10 @@ const net = new NetworkManager(scene, {
   },
 
   /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
+  onConnectionChange({ connected }) {
+    if (connected) hud.showToast('✅ Conexión recuperada');
+    else hud.showToast('📶 Conexión perdida con el servidor… reconectando');
+  },
   onKicked({ by } = {}) {
     document.exitPointerLock?.();
     const el = document.createElement('div');
@@ -328,6 +346,8 @@ const net = new NetworkManager(scene, {
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
+    localPlayer.resetSights();
+    if (practiceMatch) localPlayer.grantAllSights(); // práctica: todas las miras para probarlas
     if (data.practice) {
       hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
@@ -414,7 +434,7 @@ const net = new NetworkManager(scene, {
     invalidateHudSensors(hudSensorState);
     ui.lobbyScreen.classList.add('hidden');
     ui.gameoverScreen.classList.add('hidden');
-    ui.sniperScopeOverlay?.classList.add('hidden');
+    hideOpticsUi();
     ui.targetHud?.classList.add('hidden');
     ui.hudScreen.classList.remove('hidden');
     ui.killfeed.innerHTML = '';
@@ -546,6 +566,8 @@ const net = new NetworkManager(scene, {
       // El modelo recogido (variante) pasa a ser el de su ranura, en primera y tercera persona
       if (data.weaponSkins) applyServerSkins(data.weaponSkins);
       localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
+      // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
+      if (data.sight) localPlayer.grantSight(data.sight);
       hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },
@@ -657,7 +679,7 @@ const net = new NetworkManager(scene, {
       // Al morir se ve desde los ojos de quien te eliminó (si es un jugador o bot vivo)
       localPlayer.resetSpectator?.();
       localPlayer.spectate?.(data.killerId);
-      ui.sniperScopeOverlay?.classList.add('hidden');
+      hideOpticsUi();
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
     } else if (data.killerId === net.selfId) {
       hud.showToast(`🔥 ¡Eliminaste a ${data.victimName}!`);
@@ -737,7 +759,7 @@ const net = new NetworkManager(scene, {
     document.exitPointerLock?.();
     resetHudCache(hudCache);
     ui.stormWarning.classList.add('hidden');
-    ui.sniperScopeOverlay?.classList.add('hidden');
+    hideOpticsUi();
     ui.stormVignette.style.opacity = '0';
 
     const iWon = data.winnerId === net.selfId;
@@ -792,7 +814,7 @@ const net = new NetworkManager(scene, {
     localPlayer.isProne = false;
     localPlayer.state = PLAYER_STATE.LOBBY;
     resetHudCache(hudCache);
-    ui.sniperScopeOverlay?.classList.add('hidden');
+    hideOpticsUi();
     ui.hudScreen.classList.add('hidden');
     ui.gameoverScreen.classList.add('hidden');
     ui.lobbyScreen.classList.remove('hidden');
@@ -828,7 +850,21 @@ onSettingsChange((s) => {
   ui.fpsCount?.parentElement?.classList.toggle('hidden', !s.showFps);
 });
 const settingsMenu = createSettingsMenu({
-  onClose({ needsReload }) {
+  // La calidad elegida en Ajustes se aplica al momento, sin recargar la página
+  onQualityChange(id) {
+    const preset = QUALITY_PRESETS[id];
+    if (!preset || preset.id === quality.id) return;
+    try {
+      applyQualityLive(preset);
+    } catch {
+      // Aún cargando (el bucle de dibujo no existe todavía): se aplica al recargar
+      location.reload();
+      return;
+    }
+    hud.showToast?.(`🖥 Calidad gráfica «${preset.id}» aplicada`);
+  },
+  // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
+  onClose({ needsReload } = {}) {
     if (!needsReload) return;
     if (inGameView()) {
       hud.showToast?.('🖥 Los nuevos ajustes gráficos se aplicarán al volver a cargar el juego.');
@@ -968,7 +1004,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   explosivesFx.reset();
   localPlayer.active = false;
   ui.hudScreen.classList.add('hidden');
-  ui.sniperScopeOverlay?.classList.add('hidden');
+  hideOpticsUi();
   ui.stormVignette.style.opacity = '0';
   ui.lobbyScreen.classList.remove('hidden');
   // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
@@ -1001,6 +1037,7 @@ localPlayer.getSpectateTargets = () => {
       name: e.name,
       alive: true,
       position: e.avatar.root.position,
+      avatar: e.avatar,
       yaw: e.yaw,
       pitch: e.pitch,
       // Para el HUD del espectador: vida y arma de quien se sigue
@@ -1018,6 +1055,10 @@ localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
 localPlayer.onDeployHint = (msg) => hud.showToast(msg);
+localPlayer.onSightChange = (weaponId, sightId, picked) => {
+  const label = SIGHTS[sightId]?.label || 'Mira de hierro';
+  hud.showToast(picked ? `🔭 Mira montada: ${label} · T para cambiar` : `🔭 Mira: ${label}`);
+};
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);
@@ -1189,21 +1230,66 @@ const fpsMeter = createFpsMeter({
 // Medición (?perf) y resolución dinámica entre los límites del preset de calidad
 const perfOverlay = createPerfOverlay({ renderer, world });
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
-const resolutionScaler = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null
+const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
+const makeResolutionScaler = (q) => fixedResolution
   ? null
   : upscaler
-    ? createResolutionScaler({ min: quality.renderScaleMin, max: quality.renderScaleMax })
+    ? createResolutionScaler({ min: q.renderScaleMin, max: q.renderScaleMax })
     : createResolutionScaler({
-      min: quality.minPixelRatio,
-      max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
+      min: q.minPixelRatio,
+      max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio)
     });
+let resolutionScaler = makeResolutionScaler(quality);
 // Detalle dinámico: si con la resolución al mínimo aún faltan fotogramas, se acorta el pasto, la vegetación pequeña
 // y las sombras de soldados lejanos (core/detailScaler.js); ?resfija también lo desactiva
 const detailScaler = resolutionScaler ? createDetailScaler() : null;
-const resolutionLimits = upscaler
-  ? { min: quality.renderScaleMin, max: quality.renderScaleMax, now: () => upscaler.scale }
-  : { min: quality.minPixelRatio, max: Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio), now: () => renderer.getPixelRatio() };
+const limitsOf = (q) => upscaler
+  ? { min: q.renderScaleMin, max: q.renderScaleMax, now: () => upscaler.scale }
+  : { min: q.minPixelRatio, max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio), now: () => renderer.getPixelRatio() };
+let resolutionLimits = limitsOf(quality);
 let lastFrameAt = null;
+let shadowEvery = Math.max(1, quality.shadowEvery || 1);
+let shadowFrame = 0;
+renderer.shadowMap.autoUpdate = shadowEvery <= 1;
+// Mínimo real de la resolución dinámica (el máximo puede quedar por debajo del mínimo nominal en pantallas DPR 1)
+const floorOf = (q) => upscaler
+  ? Math.min(q.renderScaleMin, q.renderScaleMax)
+  : Math.min(q.minPixelRatio, Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
+let resolutionFloor = floorOf(quality);
+// Vigilante de FPS: si en partida no llega ni con la resolución al mínimo, se alivia ya (sin sombras ni pasto
+// cercano) y, con calidad automática, el próximo arranque usa un escalón menos
+const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
+let perfDegraded = false;
+
+/**
+ * Cambia la calidad gráfica en caliente (Ajustes): sombras y su cadencia, resolución interna y sus límites, MSAA,
+ * pasto cercano y luces. Lo que se decide al generar el mapa (densidad de vegetación, decoración pequeña) se aplica
+ * en el próximo mapa. El antialias del canvas no se puede cambiar sin recrear el contexto (lo cubre el MSAA).
+ * @param {(typeof QUALITY_PRESETS)[keyof typeof QUALITY_PRESETS]} preset
+ */
+function applyQualityLive(preset) {
+  quality = preset;
+  renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
+  shadowEvery = Math.max(1, preset.shadowEvery || 1);
+  shadowFrame = 0;
+  renderer.shadowMap.autoUpdate = shadowEvery <= 1;
+  renderer.shadowMap.needsUpdate = true;
+  world.applyQualityPreset(preset);
+  // Solo se quitan luces (añadir obligaría a crear luces nuevas; al recargar se recupera el número completo)
+  world.applyPointLightBudget(preset.pointLights ?? 6);
+  if (upscaler) {
+    upscaler.setSamples(preset.msaaSamples ?? 0);
+    if (!fixedResolution) upscaler.setScale(preset.renderScaleMax);
+  } else if (!fixedResolution) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
+  }
+  resolutionScaler = makeResolutionScaler(preset);
+  resolutionFloor = floorOf(preset);
+  resolutionLimits = limitsOf(preset);
+  perfGuard?.reset();
+  perfDegraded = false;
+  lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
+}
 
 function renderFrame(dt, elapsed) {
   fpsMeter.tick(performance.now());
@@ -1233,6 +1319,11 @@ function renderFrame(dt, elapsed) {
   }
 
   world.updateRenderBudget(localPlayer, camera, dt);
+  // Mapa de sombras a ritmo del preset (ver QUALITY_PRESETS.shadowEvery)
+  if (renderer.shadowMap.enabled && shadowEvery > 1) {
+    shadowFrame = (shadowFrame + 1) % shadowEvery;
+    renderer.shadowMap.needsUpdate = shadowFrame === 0;
+  }
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
   const firstFrame = !boot.marks.primerFotograma;
   if (firstFrame) bootMark('primerFotograma');
@@ -1319,6 +1410,18 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
     if (detail != null) {
       world.setDetailScale(detail);
       upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples));
+    }
+  }
+  if (perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {
+    const atMin = !resolutionScaler || resolutionScaler.ratio <= resolutionFloor + 1e-3;
+    if (perfGuard.sample(now - lastFrameAt, now, atMin)) {
+      perfDegraded = true;
+      const next = rememberAutoDowngrade(quality.id);
+      renderer.shadowMap.enabled = false;
+      world.applyQualityPreset({ ...quality, lowDetail: true, shadowMapSize: 0 });
+      hud.showToast(next
+        ? `⚙️ FPS bajos: sombras y pasto cercano apagados. La próxima vez arranca en calidad «${next}».`
+        : '⚙️ FPS bajos: sombras y pasto cercano apagados para esta partida (puedes bajar la calidad en Ajustes).');
     }
   }
   lastFrameAt = now;

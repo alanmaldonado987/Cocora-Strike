@@ -506,6 +506,19 @@ export const structureMethods = {
         stringer.receiveShadow = true;
         g.add(stringer);
 
+        // Tablero lateral de la escalera: es la cara visible del colisionador 'stair_guard' (shared/map/buildings.js),
+        // que antes era un muro invisible junto a los peldaños
+        const guardX = st.eastSide ? st.minX - 0.08 : st.maxX + 0.08;
+        const guardMinZ = Math.min(st.zStart, st.zEnd) + 0.67;
+        const guardMaxZ = Math.max(st.zStart, st.zEnd) - 0.67;
+        const guardH = st.y1 - (st.y0 + 0.45);
+        if (guardMaxZ > guardMinZ && guardH > 0.1) {
+          const guardPanel = new THREE.Mesh(new THREE.BoxGeometry(0.10, guardH, guardMaxZ - guardMinZ), CM.woodBeam);
+          guardPanel.position.set(guardX, st.y0 + 0.45 + guardH * 0.5, (guardMinZ + guardMaxZ) * 0.5);
+          guardPanel.receiveShadow = true;
+          g.add(guardPanel);
+        }
+
         const stepCount = 12;
         for (let k = 0; k < stepCount; k++) {
           const t = (k + 0.5) / stepCount;
@@ -522,7 +535,7 @@ export const structureMethods = {
       }
 
       // Balcones Coloniales (frontales y esquineros en L) con LOD de detalles florales según calidad gráfica
-      const allowSmallDecor = this.qualityPreset?.id !== 'baja';
+      const allowSmallDecor = !this.qualityPreset?.lowDetail;
       for (const bal of b.balconies || []) {
         const bw = bal.maxX - bal.minX;
         const bd = bal.maxZ - bal.minZ;
@@ -875,7 +888,7 @@ export const structureMethods = {
   // DESPUÉS de fusionar los estáticos: sus geometrías son compartidas entre copias y no deben bakearse.
   addEraStructures(map) {
     this.eraModels = [];
-    const castEraShadows = this.qualityPreset?.id !== 'baja';
+    const castEraShadows = !this.qualityPreset?.lowDetail;
     for (const e of map.eraStructures || []) {
       const model = createCocoraModel(`era_${e.key}`);
       if (!model) continue;

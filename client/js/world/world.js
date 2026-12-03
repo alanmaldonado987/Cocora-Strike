@@ -61,10 +61,10 @@ export class VoxelWorld {
     // - Transición cálida de incendio (ámbar/anaranjado humeante + cenizas/brasas) a < 45m del AH-64D siniestrado
     this.stormAtmosphereFactor = 0;
     this.crashAtmosphereFactor = 0;
-    this.clearSkyColor = new THREE.Color('#8bc6e6');
-    this.stormSkyColor = new THREE.Color('#211132');
-    this.crashSkyColor = new THREE.Color('#703c1f');
-    this.clearFogColor = new THREE.Color('#b6d0e4');
+    this.clearSkyColor = new THREE.Color('#a6cbe4');
+    this.stormSkyColor = new THREE.Color('#261338');
+    this.crashSkyColor = new THREE.Color('#582814');
+    this.clearFogColor = new THREE.Color('#a6cbe4');
     this.stormFogColor = new THREE.Color('#261338');
     this.crashFogColor = new THREE.Color('#582814');
     this.baseHemiSky = new THREE.Color('#eef8ff');

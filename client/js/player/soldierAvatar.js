@@ -1747,6 +1747,16 @@ export function createFirstPersonArms(opts = {}) {
     bones,
     leftHand: bones.get('LeftHand'),
     rightHand: bones.get('RightHand'),
+    /** Centro de la palma de cada mano y del puño cerrado (espacio local del hueso) y orientación de cada mano respecto al arma. */
+    palmR: tpl.mountPos, palmL: tpl.palmL, fistR: tpl.fistR, rightHandRel: tpl.rightHandRel, leftHandRel: tpl.leftHandRel,
+    /** Ejes de una mano en su espacio local: hacia las puntas de los dedos (en reposo) y normal de la palma. */
+    handAxes(side) {
+      const f1 = bones.get(side + 'HandFingers1');
+      const along = new THREE.Vector3(0, 1, 0);
+      const palm = new THREE.Vector3(0, 0, 1);
+      if (f1) { along.applyQuaternion(f1.quaternion); palm.applyQuaternion(f1.quaternion); }
+      return { along, palm };
+    },
     /**
      * Cierra los dedos (agarres de handGrip.js) sobre el arma.
      * @param {keyof GRIP_POSES} right
@@ -1814,9 +1824,9 @@ export function createFirstPersonArms(opts = {}) {
       hand.getWorldScale(_fpHandScale);
       return outPos.sub(_fpHandOff.copy(fist.pos).multiplyScalar(_fpHandScale.x).applyQuaternion(outQuat));
     },
-    /** Orienta la mano en el mundo (después del IK del brazo). */
+    /** Orienta la mano en el mundo (después del IK del brazo). Acepta el lado ('Left' / 'Right') o el hueso. */
     setHandWorldQuat(side, worldQuat) {
-      const hand = bones.get(`${side}Hand`);
+      const hand = typeof side === 'string' ? bones.get(`${side}Hand`) : side;
       if (!hand?.parent) return;
       hand.parent.getWorldQuaternion(_qa).invert();
       hand.quaternion.copy(_qa.multiply(worldQuat));

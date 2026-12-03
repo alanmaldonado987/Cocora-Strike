@@ -155,6 +155,8 @@ test('stepPlayer: cliente y servidor convergen con 0.000m de desincronización b
     batch.push(cmd);
     if (batch.length === 3) {
       room.handlePlayerInput('p1', { yaw: cmd.yaw, pitch: cmd.pitch, steps: batch.splice(0, batch.length) });
+      // El servidor encola los pasos y los consume en el tick (3 por tick de 50 ms)
+      room.runQueuedInputSteps(serverPlayer);
     }
   }
 

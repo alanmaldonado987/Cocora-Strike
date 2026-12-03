@@ -15,6 +15,14 @@ import {
 } from '../../shared/mapData.js';
 import { positionAt, resolveRewindTime } from './lagCompensation.js';
 import { S2C } from '../../shared/protocol.js';
+import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
+
+// Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
+const _bulletPath = createBulletPath();
+const _segOrigin = { x: 0, y: 0, z: 0 };
+const _segDir = { x: 0, y: 0, z: 0 };
+/** Los bots apuntan sin compensar la caída de la bala: tiro recto (sin velocidad de boca). */
+const _botStraightSpec = { range: 0 };
 
 /**
  * Punto de impacto pedido con un arma emplazada: finito y a una distancia horizontal de la boca del tubo dentro del
@@ -174,53 +182,100 @@ export const combatMethods = {
         dir = { x: px / plen, y: py / plen, z: pz / plen };
       }
 
-      const worldHit = raycastVoxels(this.map, origin, dir, wSpec.range);
-      let bestDist = worldHit.dist;
-      let endPoint = worldHit.point;
+      // Trayectoria parabólica (caída de bala): el rayo se parte en tramos y se prueba cada uno en orden con el mundo y
+      // los blancos (con el mismo rebobinado de latencia). `travelled` = metros recorridos hasta el impacto (caída de daño).
+      let pathSpec = wSpec;
+      if (shooter.isBot) {
+        _botStraightSpec.range = wSpec.range;
+        pathSpec = _botStraightSpec;
+      }
+      computeBulletPath(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, pathSpec, _bulletPath, wSpec.range);
+      const pts = _bulletPath.pts;
+      let worldHit = null;
+      let endPoint = null;
       let hitTarget = null;
       let hitAnimal = null;
       let isHeadshot = false;
+      let travelled = 0;
 
-      for (const target of this.players.values()) {
-        if (target.id === shooter.id || !target.alive || target.state === PLAYER_STATE.PLANE || target.spectating) continue;
-        const pos = rewindTime === null ? target : positionAt(target, rewindTime);
-        const hit = this.intersectRayPlayer(origin, dir, target, bestDist, pos);
-        if (hit && hit.dist < bestDist) {
-          bestDist = hit.dist;
-          endPoint = hit.point;
-          hitTarget = target;
-          hitAnimal = null;
-          isHeadshot = hit.isHeadshot;
-        }
-      }
+      for (let seg = 0; seg < _bulletPath.count; seg++) {
+        const k = seg * 3;
+        const sx = pts[k];
+        const sy = pts[k + 1];
+        const sz = pts[k + 2];
+        const ddx = pts[k + 3] - sx;
+        const ddy = pts[k + 4] - sy;
+        const ddz = pts[k + 5] - sz;
+        const segLen = Math.hypot(ddx, ddy, ddz);
+        if (segLen < 1e-6) continue;
+        _segOrigin.x = sx;
+        _segOrigin.y = sy;
+        _segOrigin.z = sz;
+        _segDir.x = ddx / segLen;
+        _segDir.y = ddy / segLen;
+        _segDir.z = ddz / segLen;
 
-      for (const animal of this.wildlife.values()) {
-        if (!animal.alive) continue;
-        const aPos = rewindTime === null ? animal : positionAt(animal, rewindTime);
-        const hit = this.intersectRayCylinder(
-          origin,
-          dir,
-          aPos.x,
-          aPos.y,
-          aPos.z,
-          animal.radius + 0.14,
-          animal.height + 0.12,
-          bestDist
-        );
-        if (hit && hit.dist < bestDist) {
-          bestDist = hit.dist;
-          endPoint = hit.point;
-          hitAnimal = animal;
-          hitTarget = null;
-          isHeadshot = false;
+        const segWorld = raycastVoxels(this.map, _segOrigin, _segDir, segLen);
+        let bestDist = segWorld.dist;
+        let segEnd = segWorld.point;
+        let segTarget = null;
+        let segAnimal = null;
+        let segHead = false;
+
+        for (const target of this.players.values()) {
+          if (target.id === shooter.id || !target.alive || target.state === PLAYER_STATE.PLANE || target.spectating) continue;
+          const pos = rewindTime === null ? target : positionAt(target, rewindTime);
+          const hit = this.intersectRayPlayer(_segOrigin, _segDir, target, bestDist, pos);
+          if (hit && hit.dist < bestDist) {
+            bestDist = hit.dist;
+            segEnd = hit.point;
+            segTarget = target;
+            segAnimal = null;
+            segHead = hit.isHeadshot;
+          }
         }
+
+        for (const animal of this.wildlife.values()) {
+          if (!animal.alive) continue;
+          const aPos = rewindTime === null ? animal : positionAt(animal, rewindTime);
+          const hit = this.intersectRayCylinder(
+            _segOrigin,
+            _segDir,
+            aPos.x,
+            aPos.y,
+            aPos.z,
+            animal.radius + 0.14,
+            animal.height + 0.12,
+            bestDist
+          );
+          if (hit && hit.dist < bestDist) {
+            bestDist = hit.dist;
+            segEnd = hit.point;
+            segAnimal = animal;
+            segTarget = null;
+            segHead = false;
+          }
+        }
+
+        endPoint = segEnd;
+        if (segWorld.hit || segTarget || segAnimal) {
+          worldHit = segWorld;
+          hitTarget = segTarget;
+          hitAnimal = segAnimal;
+          isHeadshot = segHead;
+          travelled += bestDist;
+          break;
+        }
+        travelled += segLen;
       }
+      if (!endPoint) endPoint = { x: origin.x, y: origin.y, z: origin.z };
+      const falloff = damageFalloffMult(wSpec, travelled);
 
       if (pIdx < 5) tracerEnds.push(endPoint);
 
       if (hitTarget) {
         anyEntityHit = true;
-        const pelletDmg = wSpec.damage * (isHeadshot ? wSpec.headshotMult : 1) * damageMult;
+        const pelletDmg = wSpec.damage * (isHeadshot ? wSpec.headshotMult : 1) * damageMult * falloff;
         const prev = playerDamageMap.get(hitTarget) || { dmg: 0, isHeadshot: false, hitPoint: endPoint };
         prev.dmg += pelletDmg;
         prev.isHeadshot = prev.isHeadshot || isHeadshot;
@@ -228,12 +283,12 @@ export const combatMethods = {
         playerDamageMap.set(hitTarget, prev);
       } else if (hitAnimal) {
         anyEntityHit = true;
-        const pelletDmg = wSpec.damage * damageMult;
+        const pelletDmg = wSpec.damage * damageMult * falloff;
         const prev = animalDamageMap.get(hitAnimal) || { dmg: 0, hitPoint: endPoint };
         prev.dmg += pelletDmg;
         prev.hitPoint = endPoint;
         animalDamageMap.set(hitAnimal, prev);
-      } else if (worldHit.hit && worldHit.collider) {
+      } else if (worldHit && worldHit.hit && worldHit.collider) {
         if (worldHit.collider.tag === 'door' && worldHit.collider.meta?.doorId) {
           const door = this.doorsById.get(worldHit.collider.meta.doorId);
           if (door && !door.destroyed) {

@@ -29,6 +29,8 @@ import {
   triggerDamageFlash
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
+import { SIGHTS, SNIPER_ZOOMS } from '/shared/sights.js';
+import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
 
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
@@ -407,13 +409,49 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       }
     }
 
-    const sniperScoped = Boolean(localPlayer.isSniperScoped());
+    // Miras: óptica con máscara (2.5x/3x/4x/nocturna/francotirador), punto rojo/holográfica o nada. El dibujo de la
+    // retícula solo se rehace al cambiar de mira (scope.key); el resto son conmutadores de clase con caché.
+    const scope = localPlayer.getScopeInfo();
+    const sniperScoped = scope.mode === 'scope';
+    const reflexOn = scope.mode === 'dot';
+    const nvOn = sniperScoped && scope.nv;
     toggleClassIfChanged(hudCache, 'scopeHidden', ui.sniperScopeOverlay, 'hidden', !sniperScoped);
+    toggleClassIfChanged(hudCache, 'reflexHidden', ui.reflexReticle, 'hidden', !reflexOn);
+    toggleClassIfChanged(hudCache, 'nvHidden', ui.nvOverlay, 'hidden', !nvOn);
+    toggleClassIfChanged(hudCache, 'nvActive', ui.gameContainer, 'nv-active', nvOn);
+    if (hudCache.scopeKey !== scope.key) {
+      hudCache.scopeKey = scope.key;
+      if (sniperScoped) {
+        setReticle(ui.scopeReticle, scope.reticle);
+        if (ui.scopeReticle) ui.scopeReticle.style.color = scope.color;
+        setTextIfChanged(hudCache, 'scopeTelemetry', ui.scopeTelemetry, `${scope.label}${scope.zoomLabel ? ` ${scope.zoomLabel}` : ''} · CALIBRADA`);
+      } else if (reflexOn) {
+        setReticle(ui.reflexReticle, scope.reticle);
+        if (ui.reflexReticle) ui.reflexReticle.style.color = scope.color;
+      }
+    }
+
+    // Texto de la mira montada junto al nombre del arma ("Mira 3x", "Punto rojo", francotirador: su zoom)
+    let sightText = '';
+    if (!spec) {
+      const sightId = localPlayer.getActiveSightId();
+      if (wKey === 'sniper') {
+        sightText = `Zoom ${SNIPER_ZOOMS[localPlayer.sniperZoomIdx % SNIPER_ZOOMS.length].label}${sightId === 'night' ? ' · NV' : ''}`;
+      } else if (sightId !== 'iron') {
+        sightText = SIGHTS[sightId].short;
+      }
+    }
+    if (hudCache.sightText !== sightText) {
+      hudCache.sightText = sightText;
+      setTextIfChanged(hudCache, 'weaponSight', ui.weaponSight, sightText);
+      toggleClassIfChanged(hudCache, 'weaponSightHidden', ui.weaponSight, 'hidden', !sightText);
+    }
 
     if (ui.crosshair) {
       setDatasetIfChanged(hudCache, 'chWeapon', ui.crosshair, 'weapon', wKey);
       const adsStr = localPlayer.aimingZoom && localPlayer.state === PLAYER_STATE.GROUND ? 'true' : 'false';
       setDatasetIfChanged(hudCache, 'chAds', ui.crosshair, 'ads', adsStr);
+      setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn ? 'on' : 'off');
       setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
     }
 

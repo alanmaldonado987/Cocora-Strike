@@ -21,7 +21,7 @@ import {
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = '5ec13bbbc09538a571b46fdc4bfc9ed788741c7d89a7e9a0255929edc3cc672c'; // + casas de Salento destructibles (Meshy)
+const DEFAULT_MAP_FINGERPRINT = '7678410a8179a817d20e3eed5109e216937fcca9590970db1154fe8ffdccdb21'; // + casas de Salento destructibles (Meshy) + colisiones y mapa de mejoras
 
 function fingerprint(map) {
   const h = createHash('sha256');

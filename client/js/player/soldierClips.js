@@ -159,8 +159,9 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
 
   if (isSliding || moveMode === MOVE_MODE.SLIDE) return set(out, SOLDIER_CLIPS.slide, 1, false);
   if (moveMode === MOVE_MODE.JUMP || moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.VAULT) return set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
-  // Cuerpo a tierra: árbol propio (pose tendida <-> arrastrarse); sin pose de apuntado de pie encima
-  if (moveMode === MOVE_MODE.PRONE_CRAWL || moveMode === MOVE_MODE.PRONE_IDLE) {
+  // Cuerpo a tierra: árbol propio (pose tendida <-> arrastrarse); sin pose de apuntado de pie encima.
+  // La plancha (DIVE) es la misma pose tendida, en el aire, hasta caer al suelo
+  if (moveMode === MOVE_MODE.PRONE_CRAWL || moveMode === MOVE_MODE.PRONE_IDLE || moveMode === MOVE_MODE.DIVE) {
     const crawling = moveMode === MOVE_MODE.PRONE_CRAWL && speed > 0.1;
     set(out, crawling ? SOLDIER_CLIPS.proneCrawl : SOLDIER_CLIPS.proneIdle, 1, true, crawling ? -1 : 0, 0);
     out.node = SOLDIER_NODES.prone;

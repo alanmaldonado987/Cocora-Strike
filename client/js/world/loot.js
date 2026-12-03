@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
 import { LOOT_TYPES } from '/shared/mapData.js';
+import { SIGHTS, sightIdFromLootType } from '/shared/sights.js';
 import { createDetailedWeaponMesh } from '../player/weapons.js';
 import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
 import { createWeaponVariantMesh } from '../player/weaponVariants.js';
@@ -81,6 +82,22 @@ function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, f
         highlightMeshes.push(cloned);
       }
     });
+  } else if (sightIdFromLootType(type)) {
+    // Mira (accesorio): tubo con lente y soporte, del color de la mira; los holográficos/punto rojo son más cortos
+    const sight = SIGHTS[sightIdFromLootType(type)];
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.45, metalness: 0.7, emissive: accentColor, emissiveIntensity: 0.25 });
+    const lensMat = new THREE.MeshStandardMaterial({ color: sight.color, emissive: sight.color, emissiveIntensity: 0.6, roughness: 0.2 });
+    const len = sight.scope ? 0.34 : 0.14;
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, len, 12), bodyMat);
+    tube.rotation.z = Math.PI / 2;
+    tube.position.y = 0.09;
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 12), lensMat);
+    lens.rotation.z = Math.PI / 2;
+    lens.position.set(len / 2 + 0.002, 0.09, 0);
+    const mount = new THREE.Mesh(new THREE.BoxGeometry(len * 0.6, 0.04, 0.07), bodyMat);
+    mount.position.y = 0.03;
+    realShape.add(tube, lens, mount);
+    highlightMeshes.push(bodyMat, lensMat);
   } else if (type === 'medkit') {
     const extMed = createExternalMedkitLootMesh();
     realShape.add(extMed.group);
@@ -247,6 +264,8 @@ export const lootMethods = {
         eraModel = item.variant
           ? createWeaponVariantMesh(lootSlot(item.type), item.variant)
           : createCocoraModel(ERA_WEAPON_MODEL[item.type]);
+      } else if (sightIdFromLootType(item.type)) {
+        eraModel = null; // las miras usan la forma procedural de abajo
       } else {
         eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
       }

@@ -3,7 +3,8 @@
 // renderViewmodel se mezcla en LocalPlayerController.prototype.
 
 import * as THREE from 'three';
-import { damp, PLAYER_STATE } from '/shared/mapData.js';
+import { stepCriticallyDampedSpring, PLAYER_STATE } from '/shared/mapData.js';
+import { SIGHTS } from '/shared/sights.js';
 import { applyActiveWeaponVisibility } from './avatarPerf.js';
 import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
@@ -12,6 +13,7 @@ import { createWeaponVariantMesh, disposeWeaponMesh } from './weaponVariants.js'
 import { createFirstPersonArms } from './soldierAvatar.js';
 import { solveTwoBoneIK } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
+import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -20,61 +22,171 @@ const _fpPos = new THREE.Vector3();
 const _fpTarget = new THREE.Vector3();
 const _fpQuat = new THREE.Quaternion();
 const _fpZero = new THREE.Vector3(0, -0.05, 0.3);
-const _fpCenter = new THREE.Vector3();
-const _fpFore = new THREE.Vector3();
-/** Profundidad (cámara, m) del guardamanos sin apuntar: al alcance del brazo izquierdo. */
-const FP_HIP_FOREND_Z = -0.5;
-/**
- * Posturas de primera persona por tipo de arma, colocadas a mano (m y rad respecto a la cámara del viewmodel):
- * hip = sin apuntar (las armas largas la calculan con el guardamanos al alcance del brazo izquierdo), adsEyeDrop =
- * cuánto baja el arma bajo la línea de mira al apuntar (las manos no tapan el alza), sprint = desplazamiento y giro
- * al correr (armas largas cruzadas al pecho; pistolas y armas blancas abajo, en guardia baja).
- */
-const FP_POSES = Object.freeze({
-  long: { sprint: { x: -0.07, y: 0, z: 0.08, pitch: 0.1, yaw: 0.5, roll: 0.22 } },
-  handgun: { hip: [0.17, -0.17, -0.52], adsEyeDrop: 0.045, sprint: { x: 0.02, y: -0.09, z: 0.06, pitch: -0.55, yaw: 0.12, roll: 0.08 } },
-  melee: { hip: [0.28, -0.22, -0.42], sprint: { x: -0.02, y: -0.05, z: 0.05, pitch: -0.25, yaw: 0.2, roll: 0.12 } }
-});
-const fpPoseOf = (weaponId) => (HANDGUN_IDS.has(weaponId) ? FP_POSES.handgun : weaponId === 'fists' || weaponId === 'throwable' ? FP_POSES.melee : FP_POSES.long);
-/** ADS de armas largas: ojo sobre lo más alto del arma y culata detrás de la cámara (m). */
-const FP_ADS_EYE_ABOVE = 0.02;
-const FP_ADS_STOCK_BEHIND = 0.14;
-const _fpQR = new THREE.Quaternion();
-const _fpQL = new THREE.Quaternion();
 const _fpBox = new THREE.Box3();
+const _fpHandTmp = { x: 0, y: 0, z: 0 };
+const _fpQ2 = new THREE.Quaternion();
+const _fpQ3 = new THREE.Quaternion();
+const _fpV = new THREE.Vector3();
+const _fpV2 = new THREE.Vector3();
+const _fpV3 = new THREE.Vector3();
+const _fpM1 = new THREE.Matrix4();
+// Alcance del brazo (hombro que se adelanta si el arma queda lejos)
+const _reachA = new THREE.Vector3();
+const _reachB = new THREE.Vector3();
+const _reachC = new THREE.Vector3();
+const _reachS = new THREE.Vector3();
+/** Lo que puede adelantarse un hombro (m de mundo): la clavícula no se ve en primera persona. */
+const MAX_SHOULDER_REACH = 0.25;
+// Golpes de machete/cuchillo: se alternan para que no sea siempre el mismo. Cada uno: [preparación, impacto] con
+// [x, y, z, rotX, rotY, rotZ] relativos a la pose de cadera (x nunca pasa del centro de la pantalla).
+const MELEE_SWINGS = [
+  // Tajo diagonal de derecha a izquierda (arriba-derecha -> abajo-izquierda)
+  [[0.08, 0.1, 0.05, 0.65, -0.45, -0.6], [-0.15, -0.08, -0.17, -0.95, 0.6, 0.55]],
+  // Revés de izquierda a derecha
+  [[-0.13, 0.05, 0.02, 0.3, 0.7, 0.55], [0.1, -0.05, -0.16, -0.45, -0.65, -0.45]],
+  // Estocada al frente
+  [[0.02, 0.02, 0.1, 0.18, 0.05, 0], [-0.05, 0.03, -0.3, -0.12, 0.12, 0.1]]
+];
 
-/**
- * Cómo se cierra cada mano sobre el arma (cuerpos con dedos: handOnWeapon en soldierAvatar.js), en ejes del arma
- * (+Z hacia la boca, +Y arriba): +Z del puño hacia el pulgar y +Y hacia las puntas de los dedos.
- */
-function fistFrame(fingers, thumb) {
-  const y = new THREE.Vector3(...fingers).normalize();
-  const z = new THREE.Vector3(...thumb).normalize();
-  const x = new THREE.Vector3().crossVectors(y, z);
-  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-}
-/** Derecha en la empuñadura de pistola: pulgar arriba (la empuñadura se inclina hacia atrás), dedos rodeándola por delante. */
-const RIGHT_GRIP_FRAME = fistFrame([0, -0.3, 0.95], [0, 0.95, 0.3]);
-/** Arma blanca o explosivo: el mango atraviesa el puño a lo largo del arma (como en tercera persona). */
-const RIGHT_MELEE_FRAME = new THREE.Quaternion();
-/** Izquierda bajo el guardamanos: palma arriba, pulgar hacia delante, dedos cruzando hacia el otro lado. */
-const LEFT_FOREND_FRAME = fistFrame([-1, 0, 0], [0, 0, 1]);
-/** Izquierda en una pistola: envuelve a la derecha por el otro lado, dedos hacia abajo y adelante. */
-const LEFT_PISTOL_FRAME = fistFrame([0, -0.95, 0.3], [0, 0.3, 0.95]);
-const HANDGUN_IDS = new Set(['pistol', 'revolver']);
+// Espacio libre mínimo (m) entre la cámara del viewmodel y el punto más cercano del arma (culata): evita que el arma
+// atraviese el plano cercano o tape la vista, en cadera y al apuntar
+const FP_MIN_CLEARANCE_HIP = 0.1;
+const FP_MIN_CLEARANCE_ADS = 0.16;
+// Frecuencias (rad/s) de los resortes críticamente amortiguados de las transiciones (sin rebote ni saltos de velocidad)
+// Velocidad de apuntado por arma (rad/s del resorte ADS): las pesadas tardan más en subir el arma al ojo
+const FP_ADS_OMEGA = { pistol: 22, revolver: 21, smg: 19, shotgun: 16, assault_rifle: 17, rifle: 15, sniper: 12, lmg_m60: 11, hmg_m2: 9 };
+const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
 // distancia de la mira a la cámara en ADS
 const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22, lmg_m60: 0.2, hmg_m2: 0.3, rocket_launcher: 0.12, mortar_60mm: 0.1, tatuco: 0.12 };
 const FP_SIGHT_ABOVE_BORE = { pistol: 0.055, revolver: 0.055 }; // armas largas: alza más alta (culata baja)
 const FP_SIGHT_ABOVE_BORE_LONG = 0.09;
-const FP_ADS_Z = { pistol: -0.5, revolver: -0.5, smg: -0.3, shotgun: -0.34, assault_rifle: -0.34, rifle: -0.36, sniper: -0.34 };
+const FP_ADS_Z = { pistol: -0.32, revolver: -0.32, smg: -0.3, shotgun: -0.34, assault_rifle: -0.34, rifle: -0.36, sniper: -0.34 };
+
+const smoothStep = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// Curación en primera persona: el antebrazo izquierdo delante y la mano derecha da vueltas con la venda alrededor;
+// la venda crece sobre el antebrazo con el progreso. Puntos en el espacio de la cámara del arma (m).
+const HEAL_LEFT_HAND = new THREE.Vector3(0.02, -0.17, -0.44);
+const HEAL_WRAP_CENTER = new THREE.Vector3(-0.09, -0.2, -0.46);
+const HEAL_WRAP_RADIUS = 0.06;
+const HEAL_WRAP_TURNS_PER_SEC = 1.7;
+const _healMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.9, metalness: 0 });
+const _healGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1);
+const _healA = new THREE.Vector3();
+const _healB = new THREE.Vector3();
+const _healUp = new THREE.Vector3(0, 1, 0);
+
+// Geometría y materiales COMPARTIDOS de la utilería (cargador de recarga) y de las miras montadas en el arma
+const _propGeo = {
+  mag: new THREE.BoxGeometry(0.034, 0.14, 0.07),
+  tip: new THREE.BoxGeometry(0.03, 0.02, 0.064)
+};
+const _propMat = {
+  mag: new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.5, metalness: 0.7 }),
+  tip: new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.3, metalness: 0.85 })
+};
+const _opticGeo = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  tube: new THREE.CylinderGeometry(1, 1, 1, 14)
+};
+const _opticMat = {
+  body: new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.4, metalness: 0.8 }),
+  bodyOpen: new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.4, metalness: 0.8, side: THREE.DoubleSide }),
+  accent: new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.4, metalness: 0.5 }),
+  glassRed: new THREE.MeshBasicMaterial({ color: '#ff3b30', transparent: true, opacity: 0.08, depthWrite: false }),
+  glassBlue: new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.1, depthWrite: false }),
+  lensGreen: new THREE.MeshBasicMaterial({ color: '#4ade80' })
+};
+_opticGeo.tubeOpen = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
+
+/**
+ * Modelo de la mira con el ORIGEN en su eje óptico (la línea de mira) y el frente hacia +Z del arma. userData.rear = cuánto
+ * sobresale hacia atrás (m) y userData.below = distancia del eje a la base que se apoya en el riel. Cada tipo tiene su
+ * carcasa: punto rojo = tubo redondo abierto; réflex = marco cuadrado; holográfica = caja larga con capucha; 1.5x/2x = tubo
+ * corto abierto (se ve la imagen a través, sin máscara); 2.5x+ = telescopio cerrado (la máscara del HUD tapa el arma).
+ */
+function buildOptic(sight) {
+  const g = new THREE.Group();
+  g.userData.isOptic = true;
+  const add = (geo, mat, sx, sy, sz, px, py, pz) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.scale.set(sx, sy, sz);
+    m.position.set(px, py, pz);
+    m.userData.isOptic = true;
+    g.add(m);
+    return m;
+  };
+  const tubeZ = (mat, r, len, z, open = false) => {
+    const t = add(open ? _opticGeo.tubeOpen : _opticGeo.tube, mat, r, len, r, 0, 0, z);
+    t.rotation.x = Math.PI / 2;
+    return t;
+  };
+  const h = sight.housing;
+  if (h === 'tube') {
+    // Punto rojo: tubo redondo abierto con aro trasero y base
+    tubeZ(_opticMat.bodyOpen, 0.019, 0.05, 0, true);
+    tubeZ(_opticMat.bodyOpen, 0.022, 0.008, -0.022, true);
+    add(_opticGeo.box, _opticMat.body, 0.016, 0.012, 0.04, 0, -0.025, 0);
+    g.userData.rear = 0.026;
+    g.userData.below = 0.031;
+  } else if (h === 'box') {
+    // Réflex: marco CUADRADO con capucha superior roja y ventana abierta
+    const w = 0.044, ht = 0.04, d = 0.034, t = 0.006;
+    add(_opticGeo.box, _opticMat.body, w, t, d, 0, ht / 2, 0);
+    add(_opticGeo.box, _opticMat.body, w, t, d, 0, -ht / 2, 0);
+    add(_opticGeo.box, _opticMat.body, t, ht, d, -w / 2, 0, 0);
+    add(_opticGeo.box, _opticMat.body, t, ht, d, w / 2, 0, 0);
+    add(_opticGeo.box, _opticMat.accent, w * 0.8, 0.004, d * 0.7, 0, ht / 2 + 0.005, -0.004);
+    add(_opticGeo.box, _opticMat.body, 0.03, 0.012, 0.04, 0, -ht / 2 - 0.008, 0);
+    add(_opticGeo.box, _opticMat.glassRed, w - t, ht - t, 0.002, 0, 0, d * 0.35);
+    g.userData.rear = d / 2;
+    g.userData.below = ht / 2 + 0.014;
+  } else if (h === 'holo') {
+    // Holográfica: caja larga y baja con ventana ancha, paredes laterales largas y bloque trasero
+    const w = 0.056, ht = 0.044, d = 0.09, t = 0.006;
+    add(_opticGeo.box, _opticMat.body, w, t, d, 0, ht / 2, 0);
+    add(_opticGeo.box, _opticMat.body, w, t, 0.03, 0, -ht / 2, -d / 2 + 0.015);
+    add(_opticGeo.box, _opticMat.body, t, ht, d, -w / 2, 0, 0);
+    add(_opticGeo.box, _opticMat.body, t, ht, d, w / 2, 0, 0);
+    add(_opticGeo.box, _opticMat.body, 0.034, 0.016, 0.07, 0, -ht / 2 - 0.01, 0);
+    add(_opticGeo.box, _opticMat.glassRed, w - t, ht - t, 0.002, 0, 0, d * 0.2);
+    g.userData.rear = d / 2;
+    g.userData.below = ht / 2 + 0.018;
+  } else if (h === 'scope_low') {
+    // 1.5x / 2x: tubo corto ABIERTO con campanas, se mira a través (sin máscara negra)
+    const r = 0.023, len = 0.1;
+    tubeZ(_opticMat.bodyOpen, r, len, 0, true);
+    tubeZ(_opticMat.bodyOpen, r * 1.35, 0.025, len / 2 - 0.008, true);
+    tubeZ(_opticMat.bodyOpen, r * 1.2, 0.02, -len / 2 + 0.006, true);
+    add(_opticGeo.box, _opticMat.body, 0.016, 0.02, 0.06, 0, -r - 0.01, 0);
+    g.userData.rear = len / 2;
+    g.userData.below = r + 0.02;
+  } else {
+    // Telescópicas 2.5x-4x y nocturna: tubo cerrado
+    const nv = sight.nightVision;
+    const r = nv ? 0.026 : 0.021;
+    const len = nv ? 0.17 : 0.07 + sight.magnification * 0.035;
+    tubeZ(_opticMat.body, r, len, 0);
+    tubeZ(_opticMat.body, r * 1.4, 0.03, len / 2);
+    add(_opticGeo.box, _opticMat.body, 0.014, 0.05, 0.05, 0, -r - 0.012, 0);
+    add(_opticGeo.box, nv ? _opticMat.lensGreen : _opticMat.glassBlue, r * 1.5, r * 1.5, 0.004, 0, 0, len / 2 + 0.016);
+    g.userData.rear = len / 2;
+    g.userData.below = r + 0.03;
+  }
+  return g;
+}
 
 // ==================== RIG VIEWMODEL EN 1RA PERSONA CON SOPORTE PARA LAS 5 ARMAS ====================
 export class FirstPersonWeaponRig {
   constructor() {
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.04, 10);
+    // Cámara propia del arma con plano cercano mínimo (1 cm) y lejano corto: el arma nunca se recorta al acercarse a la vista
+    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 6);
 
     this.scene.add(new THREE.HemisphereLight('#eef8ff', '#3a5a40', 1.05));
     const keyLight = new THREE.DirectionalLight('#fff5db', 1.45);
@@ -111,6 +223,20 @@ export class FirstPersonWeaponRig {
     this.sprintBlend = 0;
     this.slideBlend = 0;
     this.equipBlend = 1;
+    // Un resorte críticamente amortiguado por transición (value + vel)
+    this._adsS = { value: 0, vel: 0 };
+    this._sprintS = { value: 0, vel: 0 };
+    this._slideS = { value: 0, vel: 0 };
+    this._equipS = { value: 1, vel: 0 };
+    this._reloadS = { value: 0, vel: 0 };
+    this.reloadBlend = 0;
+    this.scopeOverlay = false; // lo pone el controlador de armas cuando hay una óptica con máscara
+    this.cooking = false; // explosivo con el seguro quitado
+    this.throwT = 0; // progreso 0..1 del gesto de lanzar (0 = sin lanzar)
+    this.sightMount = {};
+    this.propMag = null;
+    this.propVel = 0;
+    this.propY = 0;
     this.swayX = 0;
     this.swayY = 0;
     this.bobTime = 0;
@@ -145,28 +271,7 @@ export class FirstPersonWeaponRig {
       const fwd = FP_FORWARD[weaponId] ?? 0.12;
       weapon.position.z = -fwd;
       const sightY = weapon.userData.muzzleTip.position.y + (FP_SIGHT_ABOVE_BORE[weaponId] ?? FP_SIGHT_ABOVE_BORE_LONG);
-      holder.userData.adsPos = new THREE.Vector3(0, -sightY - (fpPoseOf(weaponId).adsEyeDrop || 0), FP_ADS_Z[weaponId] ?? -0.24);
-      if (!HANDGUN_IDS.has(weaponId)) {
-        // Armas largas, medidas sobre el modelo: en ADS la mira (lo más alto del arma: alza, riel o visor) queda en
-        // el centro y la culata detrás de la cámara (mejilla en la culata); sin apuntar, la culata bajo la axila,
-        // casi fuera del encuadre. Antes la culata quedaba delante de la cámara y tapaba la vista al apuntar.
-        holder.updateMatrixWorld(true);
-        _fpBox.setFromObject(weapon, true);
-        const rearZ = _fpBox.max.z; // tras el giro de 180°, la culata queda hacia +Z (hacia la cámara)
-        const topY = _fpBox.max.y;
-        holder.userData.adsPos = new THREE.Vector3(0, -(topY + FP_ADS_EYE_ABOVE), FP_ADS_STOCK_BEHIND - rearZ);
-        if (weaponId === 'rocket_launcher') {
-          // Lanzacohetes al hombro, como en tercera persona: tubo alto, a la derecha de la cabeza
-          holder.userData.hipPos = new THREE.Vector3(0.16, -0.05 - topY * 0.5, 0.12 - rearZ);
-        } else if (weapon.userData.forendGripPos) {
-          // Sin apuntar: el guardamanos a una distancia que el brazo izquierdo alcanza (antes el arma quedaba tan
-          // adelante que la mano izquierda no llegaba y flotaba junto al cargador)
-          _fpFore.copy(weapon.userData.forendGripPos);
-          weapon.localToWorld(_fpFore);
-          holder.worldToLocal(_fpFore);
-          holder.userData.hipPos = new THREE.Vector3(0.17, -0.2, FP_HIP_FOREND_Z - _fpFore.z);
-        }
-      }
+      holder.userData.adsPos = new THREE.Vector3(0, -sightY, FP_ADS_Z[weaponId] ?? -0.24);
     }
     holder.userData.weaponMesh = weapon;
     return holder;
@@ -177,6 +282,7 @@ export class FirstPersonWeaponRig {
     for (const k of this.modelKeys) {
       if (this.skins[k] === skins?.[k]) continue;
       const old = this.models[k];
+      this.setSight(k, 'iron'); // la mira es compartida: se quita antes de liberar el arma
       disposeWeaponMesh(old.userData.weaponMesh, isSharedArmasV1Geometry);
       old.removeFromParent();
       const fresh = this.buildArmedRig(k, skins?.[k]);
@@ -199,7 +305,16 @@ export class FirstPersonWeaponRig {
   setWeapon(weaponId, instant = false) {
     const key = this.models[weaponId] ? weaponId : 'fists';
     if (this.currentWeapon === key) return;
-    if (!instant) this.equipBlend = 0;
+    if (!instant) {
+      this.equipBlend = 0;
+      this._equipS.value = 0;
+      this._equipS.vel = 0;
+    }
+    this.throwT = 0;
+    this.reloadBlend = 0;
+    this._reloadS.value = 0;
+    this._reloadS.vel = 0;
+    if (this.propMag) this.propMag.visible = false;
     this.currentWeapon = applyActiveWeaponVisibility(this.models, this.modelKeys, this.currentWeapon, key);
   }
 
@@ -209,9 +324,15 @@ export class FirstPersonWeaponRig {
   }
 
   triggerFire(weaponId) {
-    if (weaponId === 'fists' || weaponId === 'throwable') {
-      // Puñal o lanzamiento: el mismo gesto de brazo hacia delante
+    if (weaponId === 'throwable') {
+      this.throwT = 0.0001; // gesto de lanzar propio (ver update): por la derecha, nunca tapa el centro
+      return;
+    }
+    if (weaponId === 'fists') {
       this.meleeProgress = 0.001;
+      // Siguiente golpe distinto al anterior (tajo, revés, estocada)
+      const n = MELEE_SWINGS.length;
+      this.meleeSwing = ((this.meleeSwing ?? -1) + 1 + (Math.random() < 0.35 ? 1 : 0)) % n;
       return;
     }
     const recoilScale =
@@ -230,22 +351,141 @@ export class FirstPersonWeaponRig {
     this.flashJitter = 0.75 + Math.random() * 0.5;
   }
 
+  /**
+   * Distancia libre entre la cámara y la culata en cadera y al apuntar. Se calcula UNA vez por modelo, la primera vez
+   * que se muestra (así el modelo ya está cargado) a partir de su caja envolvente, y desplaza el arma hacia delante
+   * lo justo para que ninguna variante atraviese el plano cercano ni tape el centro de la vista.
+   */
+  solveClearance(holder) {
+    const ud = holder.userData;
+    if (ud.clearanceDone) return;
+    ud.clearanceDone = true;
+    ud.zShiftHip = 0;
+    ud.zShiftAds = 0;
+    const mesh = ud.weaponMesh;
+    if (!mesh || this.models.fists === holder || this.models.throwable === holder) return;
+    holder.updateMatrixWorld(true);
+    _fpBox.setFromObject(holder);
+    if (!Number.isFinite(_fpBox.max.z)) return;
+    const rear = _fpBox.max.z; // punto del arma más cercano a la cámara (en el espacio del pivote del arma)
+    const hip = ud.hipPos ? ud.hipPos.z : -0.44;
+    const ads = ud.adsPos ? ud.adsPos.z : -0.35;
+    ud.zShiftHip = Math.max(0, hip + rear - -FP_MIN_CLEARANCE_HIP);
+    // Con la línea de mira calculada (applyAds) el alivio del ojo ya garantiza el despeje
+    ud.zShiftAds = ud.anchors ? 0 : Math.max(0, ads + rear - -FP_MIN_CLEARANCE_ADS);
+  }
+
+  /**
+   * Mide el arma (una vez) con sus mallas reales: altura/posición del alza y del riel, empuñadura y apoyo de la mano de
+   * soporte (weaponAnchors.js). Con eso se calcula la pose de apuntado de CUALQUIER variante.
+   */
+  ensureAnchors(weaponId) {
+    const holder = this.models[weaponId];
+    const ud = holder?.userData;
+    if (!ud || ud.anchorsDone || !ud.weaponMesh || weaponId === 'fists' || weaponId === 'throwable') return ud?.anchors || null;
+    ud.anchorsDone = true;
+    ud.anchors = measureWeapon(ud.weaponMesh, weaponId);
+    this.applyAds(weaponId);
+    return ud.anchors;
+  }
+
+  /**
+   * Pose de apuntado: el OJO (origen de la cámara) queda exactamente sobre el eje de la mira (alza o eje óptico de la
+   * óptica montada), centrado, y a una distancia detrás de ella (alivio del ojo) que nunca mete la cámara en el arma.
+   */
+  applyAds(weaponId) {
+    const holder = this.models[weaponId];
+    const ud = holder.userData;
+    const a = ud.anchors;
+    if (!a) return;
+    const mount = this.sightMount[weaponId];
+    const relief = EYE_RELIEF[weaponId] ?? 0.14;
+    let eyeY = a.lineY;
+    let eyeZ = a.rearSightZ - relief;
+    if (mount) {
+      const ob = mount.obj;
+      eyeY = a.sightTop + ob.userData.below;
+      eyeZ = a.mountZ - ob.userData.rear - relief;
+    }
+    // La culata o el cajón nunca por encima del ojo en el tramo entre el ojo y la mira
+    let guard = 0;
+    while (guard++ < 12) {
+      let worst = -Infinity;
+      const limit = (mount ? a.mountZ - mount.obj.userData.rear : a.rearSightZ) - 0.005;
+      for (let z = eyeZ; z < limit; z += 0.01) {
+        const t = a.topAt(z);
+        if (Number.isFinite(t) && t > worst) worst = t;
+      }
+      if (worst < eyeY - 0.018) break;
+      eyeZ += 0.02;
+    }
+    const mesh = ud.weaponMesh;
+    mesh.updateMatrix();
+    _fpV.set(a.sightX, eyeY, eyeZ).applyMatrix4(mesh.matrix);
+    ud.adsPos = (ud.adsPos || new THREE.Vector3()).set(-_fpV.x, -_fpV.y, -_fpV.z);
+    ud.zShiftAds = 0;
+  }
+
+  /** Monta (o quita) el modelo de la mira en el arma indicada: solo cambia al cambiar de mira. */
+  setSight(weaponId, sightId) {
+    const cur = this.sightMount[weaponId];
+    if ((cur?.id ?? 'iron') === sightId) return;
+    const holder = this.models[weaponId];
+    const mesh = holder?.userData.weaponMesh;
+    if (cur) {
+      cur.obj.removeFromParent();
+      delete this.sightMount[weaponId];
+    }
+    if (!mesh || weaponId === 'fists' || weaponId === 'throwable') return;
+    this.ensureAnchors(weaponId);
+    const a = holder.userData.anchors;
+    if (!a) return;
+    if (sightId !== 'iron') {
+      const obj = buildOptic(SIGHTS[sightId]);
+      obj.position.set(a.sightX, a.sightTop + obj.userData.below, a.mountZ);
+      mesh.add(obj);
+      this.sightMount[weaponId] = { id: sightId, obj };
+    }
+    this.applyAds(weaponId);
+  }
+
+  /** Cargador de utilería que sale del arma en la recarga (se crea al primer uso y se reutiliza). */
+  getPropMag() {
+    if (!this.propMag) {
+      this.propMag = new THREE.Group();
+      const body = new THREE.Mesh(_propGeo.mag, _propMat.mag);
+      const tip = new THREE.Mesh(_propGeo.tip, _propMat.tip);
+      tip.position.y = 0.07;
+      this.propMag.add(body, tip);
+      this.propMag.visible = false;
+    }
+    return this.propMag;
+  }
+
   update(dt, info) {
-    // Ocultar modelo 3D cuando está en mira telescópica completa de francotirador
-    const sniperScoped = this.currentWeapon === 'sniper' && info.aimingZoom && !info.reloading;
-    this.pivot.visible = info.visible && info.state === PLAYER_STATE.GROUND && !sniperScoped;
+    // Tras la máscara de una óptica el arma no se dibuja (el overlay ya la tapa); punto rojo/holográfica/hierro la muestran
+    this.pivot.visible = info.visible && info.state === PLAYER_STATE.GROUND && !this.scopeOverlay;
     if (!this.pivot.visible) {
       this.flashLight.intensity = 0;
       return;
     }
 
-    this.equipBlend = Math.min(1, this.equipBlend + dt * 4.5);
-    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && this.currentWeapon !== 'throwable' && !info.reloading;
+    const holder = this.models[this.currentWeapon];
+    if (holder) {
+      this.ensureAnchors(this.currentWeapon);
+      this.solveClearance(holder);
+    }
+
+    const isThrowable = this.currentWeapon === 'throwable';
+    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && !isThrowable && !info.reloading;
     const canSprint = info.sprinting && info.moving && info.onGround && !info.isSliding && !canAds && !info.reloading;
 
-    this.adsBlend = damp(this.adsBlend, canAds ? 1 : 0, 15, dt);
-    this.sprintBlend = damp(this.sprintBlend, canSprint ? 1 : 0, 11, dt);
-    this.slideBlend = damp(this.slideBlend, info.isSliding ? 1 : 0, 14, dt);
+    // Transiciones con resortes críticamente amortiguados: cambian de velocidad con suavidad, sin saltos ni rebote
+    this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, FP_ADS_OMEGA[this.currentWeapon] ?? FP_OMEGA.ads, dt)));
+    this.sprintBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._sprintS, canSprint ? 1 : 0, FP_OMEGA.sprint, dt)));
+    this.slideBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._slideS, info.isSliding ? 1 : 0, FP_OMEGA.slide, dt)));
+    this.equipBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._equipS, 1, FP_OMEGA.equip, dt)));
+    this.reloadBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._reloadS, info.reloading && this.currentWeapon !== 'fists' ? 1 : 0, FP_OMEGA.reload, dt)));
 
     const freq = info.moving && info.onGround && !info.isSliding ? (info.sprinting ? 12.5 : 8.5) : 1.9;
     this.bobTime += dt * freq;
@@ -259,70 +499,122 @@ export class FirstPersonWeaponRig {
     this.recoilPitch *= Math.exp(-14 * dt);
 
     // Posición ADS despejada sin asignaciones new THREE.Vector3 por fotograma
-    _fpHipPos.set(0.24, -0.21, -0.44);
+    _fpHipPos.set(0.17, -0.2, -0.41);
     _fpAdsPos.set(0.095, -0.172, -0.35);
-    const pose = fpPoseOf(this.currentWeapon);
     if (this.currentWeapon === 'fists') {
-      _fpHipPos.fromArray(pose.hip);
+      _fpHipPos.set(0.28, -0.22, -0.42);
       _fpAdsPos.copy(_fpHipPos);
-    } else if (HANDGUN_IDS.has(this.currentWeapon)) {
-      _fpHipPos.fromArray(pose.hip); // brazos extendidos: las mangas no tapan media pantalla
+    } else if (this.currentWeapon === 'pistol' || this.currentWeapon === 'revolver') {
+      _fpHipPos.set(0.21, -0.18, -0.38);
       _fpAdsPos.set(0.075, -0.152, -0.32);
     } else if (this.currentWeapon === 'assault_rifle') {
-      _fpHipPos.set(0.23, -0.205, -0.43);
+      _fpHipPos.set(0.17, -0.2, -0.41);
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
 
-    const customHip = this.models[this.currentWeapon]?.userData.hipPos;
+    const customHip = holder?.userData.hipPos;
     if (customHip) _fpHipPos.copy(customHip);
-    const eraAds = this.models[this.currentWeapon]?.userData.adsPos;
+    const eraAds = holder?.userData.adsPos;
     if (eraAds) _fpAdsPos.copy(eraAds);
+    // Despeje de la culata respecto a la cámara (ver solveClearance)
+    _fpHipPos.z -= holder?.userData.zShiftHip || 0;
+    _fpAdsPos.z -= holder?.userData.zShiftAds || 0;
     _fpPos.copy(_fpHipPos).lerp(_fpAdsPos, this.adsBlend);
-    const sp = pose.sprint;
-    const sb = this.sprintBlend;
-    _fpPos.x += bobX + this.swayX + sb * sp.x;
-    _fpPos.y += bobY + this.swayY + sb * sp.y - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);
-    _fpPos.z += this.recoilZ + sb * sp.z;
+    const swayK = 1 - this.adsBlend * 0.7; // al apuntar el vaivén del ratón se reduce ~70 %
+    _fpPos.x += bobX + this.swayX * swayK - this.sprintBlend * 0.07;
+    _fpPos.y += bobY + this.swayY * swayK - this.sprintBlend * 0.04 - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);
+    _fpPos.z += this.recoilZ + this.sprintBlend * 0.05;
 
-    // Al correr: arma cruzada al pecho, pegada al cuerpo y con la boca arriba a la izquierda
-    let rotX = this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0) + sb * sp.pitch;
-    let rotY = -0.035 * (1 - this.adsBlend) + sb * sp.yaw + this.swayX * 1.5;
-    let rotZ = -this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp.roll - this.swayX * 1.6;
+    let rotX = this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0);
+    let rotY = -0.035 * (1 - this.adsBlend) + this.sprintBlend * 0.45 + this.swayX * 1.5;
+    let rotZ = -this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + this.sprintBlend * 0.22 - this.swayX * 1.6;
 
     if (this.meleeProgress > 0) {
-      this.meleeProgress += dt * 3.8;
+      this.meleeProgress += dt * 3.2;
       if (this.meleeProgress >= 1) this.meleeProgress = 0;
       else {
-        const arc = Math.sin(this.meleeProgress * Math.PI);
-        _fpPos.x -= arc * 0.22;
-        _fpPos.z -= arc * 0.15;
-        rotX -= arc * 0.85;
-        rotY += arc * 0.72;
+        // Preparación rápida, golpe seco y vuelta suave a la guardia
+        const p = this.meleeProgress;
+        const [wind, hit] = MELEE_SWINGS[this.meleeSwing ?? 0];
+        const w = smoothStep(0, 0.22, p);
+        const s = smoothStep(0.22, 0.5, p);
+        const back = 1 - smoothStep(0.58, 1, p);
+        const k = (i) => (wind[i] * (1 - s) + hit[i] * s) * w * back;
+        _fpPos.x += k(0);
+        _fpPos.y += k(1);
+        _fpPos.z += k(2);
+        rotX += k(3);
+        rotY += k(4);
+        rotZ += k(5);
       }
     }
 
-    const wMesh = this.models[this.currentWeapon]?.userData.weaponMesh;
+    // Explosivo: con el seguro quitado se sostiene arriba a la derecha; al lanzar el brazo se echa atrás y avanza HACIA
+    // LA DERECHA y arriba (nunca por el centro), la granada sale de la mano y el brazo baja antes de volver a subir
+    let grenadeHidden = false;
+    if (isThrowable) {
+      if (this.cooking && this.throwT === 0) {
+        _fpPos.y += 0.03;
+        _fpPos.z += 0.04;
+        _fpPos.x += Math.sin(this.bobTime * 3.1) * 0.002; // pulso leve de la mano
+      }
+      if (this.throwT > 0) {
+        this.throwT += dt * 2.4; // ~0.42 s en total
+        const t = this.throwT;
+        if (t >= 1) {
+          this.throwT = 0;
+          this._equipS.value = 0; // la siguiente granada sube desde abajo
+          this._equipS.vel = 0;
+        } else {
+          const wind = smoothStep(0, 0.3, t); // brazo atrás y abajo
+          const fling = smoothStep(0.3, 0.55, t); // lanzamiento
+          const drop = smoothStep(0.55, 0.9, t); // brazo baja fuera de la vista
+          _fpPos.x += wind * 0.05 + fling * 0.04;
+          _fpPos.y += wind * -0.04 + fling * 0.1 - drop * 0.3;
+          _fpPos.z += wind * 0.09 - fling * 0.22;
+          rotX += wind * 0.5 - fling * 1.1;
+          rotY += wind * 0.1 + fling * 0.15;
+          grenadeHidden = t > 0.5; // la granada ya salió de la mano
+        }
+      }
+    }
+
+    const wMesh = holder?.userData.weaponMesh;
     let reloadHand = null;
+    const prop = this.reloadBlend > 0.001 && wMesh ? this.getPropMag() : this.propMag;
     if (wMesh) {
+      wMesh.visible = !grenadeHidden && !info.isHealing;
       const slide = wMesh.userData.slideGroup;
       const mag = wMesh.userData.magGroup;
       const flash = wMesh.userData.muzzleFlash;
       const fg = wMesh.userData.forendGripPos;
-      if (info.reloading && this.currentWeapon !== 'fists') {
-        // Recarga por fases (reloadMotion.js), sincronizada con el tiempo real de recarga del arma
-        const p = Math.min(1, Math.max(0, info.reloadProgress));
+      const blend = this.reloadBlend;
+      if (this.currentWeapon !== 'fists' && blend > 0.001) {
+        // Recarga por fases (reloadMotion.js), sincronizada con el tiempo real de recarga del arma. Al empezar y al
+        // acabar (o al cancelar cambiando de arma) todo se mezcla con `blend` para que no haya saltos
+        const p = info.reloading ? Math.min(1, Math.max(0, info.reloadProgress)) : this.lastReloadP || 0;
+        this.lastReloadP = p;
         const rs = sampleReloadMotion(this.currentWeapon, p, fg || _fpZero, wMesh.userData.muzzleTip?.position, this.reloadSample);
-        rotZ += rs.tiltZ;
-        rotX += rs.tiltX;
-        _fpPos.y += -rs.drop + rs.jolt;
-        reloadHand = rs.hand;
+        rotZ += rs.tiltZ * blend;
+        rotX += rs.tiltX * blend;
+        _fpPos.y += (-rs.drop + rs.jolt) * blend;
+        if (fg) {
+          _fpHandTmp.x = fg.x + (rs.hand.x - fg.x) * blend;
+          _fpHandTmp.y = fg.y + (rs.hand.y - fg.y) * blend;
+          _fpHandTmp.z = fg.z + (rs.hand.z - fg.z) * blend;
+          reloadHand = _fpHandTmp;
+        } else {
+          reloadHand = rs.hand;
+        }
         // Armas procedurales v1 con cargador separado: además se mueve la pieza
         if (mag) {
           const out = p > 0.3 && p < 0.62 ? Math.sin(((p - 0.3) / 0.32) * Math.PI) : 0;
           if (wMesh.userData.isRevolver) mag.position.x = out * 0.036;
           else mag.position.y = -out * 0.14;
         }
+        this.updateReloadProp(prop, wMesh, rs, p, dt, Boolean(mag));
       } else {
+        if (prop) prop.visible = false;
         if (mag) {
           mag.position.x = 0;
           mag.position.y = 0;
@@ -349,58 +641,250 @@ export class FirstPersonWeaponRig {
 
     this.pivot.position.copy(_fpPos);
     this.pivot.rotation.set(rotX, rotY, rotZ);
-    this.solveArms(wMesh, reloadHand, info);
+    this.solveArms(wMesh, reloadHand, info, grenadeHidden);
   }
 
-  // Manos del soldado sobre el arma: derecha en la empuñadura; izquierda en el guardamanos o siguiendo la recarga
-  solveArms(wMesh, reloadHand, info) {
+  /**
+   * Cargador de utilería en la mano durante la recarga (sirve para todos los modelos, tengan o no cargador propio):
+   * 0.30-0.44 el cargador viejo sale con la mano y baja; 0.44-0.52 cae (se suelta); 0.50-0.62 el nuevo sube con la
+   * mano hasta el arma; después desaparece (ya está dentro). En la escopeta es una cartuchera que sube en cada ciclo.
+   */
+  updateReloadProp(prop, wMesh, rs, p, dt, hasOwnMag) {
+    if (!prop) return;
+    const shotgun = this.currentWeapon === 'shotgun';
+    let show = false;
+    if (shotgun) {
+      show = rs.shellInHand;
+    } else if (!hasOwnMag) {
+      show = (p >= 0.3 && p < 0.44) || (p >= 0.5 && p < 0.64);
+    }
+    // Cargador viejo soltado: cae por gravedad un instante
+    const falling = !shotgun && !hasOwnMag && p >= 0.44 && p < 0.5;
+    if (!show && !falling) {
+      prop.visible = false;
+      this.propVel = 0;
+      this.propY = 0;
+      return;
+    }
+    if (prop.parent !== wMesh) wMesh.add(prop);
+    prop.visible = true;
+    if (falling) {
+      this.propVel += 9.8 * dt;
+      this.propY -= this.propVel * dt;
+    } else {
+      this.propVel = 0;
+      this.propY = 0;
+    }
+    const h = rs.hand;
+    prop.position.set(h.x, h.y - 0.05 + this.propY, h.z + (shotgun ? -0.01 : 0));
+    prop.rotation.set(shotgun ? Math.PI / 2 : 0, 0, 0);
+    const sc = shotgun ? 0.55 : 1;
+    prop.scale.set(sc, sc * (shotgun ? 0.6 : 1), sc);
+  }
+
+  /**
+   * Orientación de la mano de apoyo: dedos hacia `d` y palma hacia `n` (ejes del arma). 'side' (pistola): dedos al frente y
+   * palma hacia el arma por la izquierda; si no, C bajo el guardamanos: palma arriba y dedos rodeando por la derecha.
+   */
+  orientSupportHand(side, wq, out) {
+    const arms = this.arms;
+    if (!this._leftInv) {
+      const ax = arms.handAxes('Left');
+      _fpV3.crossVectors(ax.along, ax.palm);
+      this._leftInv = new THREE.Matrix4().makeBasis(ax.along, ax.palm, _fpV3).invert();
+    }
+    if (side) {
+      _fpV.set(0, 0, 1);
+      _fpV2.set(-1, 0, 0);
+    } else {
+      _fpV.set(-1, 0, 0);
+      _fpV2.set(0, 1, 0);
+    }
+    _fpV3.crossVectors(_fpV, _fpV2);
+    _fpM1.makeBasis(_fpV, _fpV2, _fpV3).multiply(this._leftInv);
+    out.setFromRotationMatrix(_fpM1).premultiply(wq);
+    return out;
+  }
+
+  /**
+   * Coloca una mano para que el centro de su palma (o del puño cerrado) quede en `anchor` (espacio local del arma) con la
+   * orientación `handQuat` (mundo): la muñeca = ancla - giro(palma). Así el arma atraviesa el puño, no la mano al arma.
+   */
+  gripHand(side, wMesh, anchor, handQuat, palm, bonesPrefix) {
+    const arms = this.arms;
+    const b = arms.bones;
+    const hand = side === 'R' ? arms.rightHand : arms.leftHand;
+    _fpTarget.copy(anchor);
+    wMesh.localToWorld(_fpTarget);
+    if (palm) {
+      const sc = hand.getWorldScale(_fpV).x;
+      _fpTarget.sub(_fpV2.copy(palm).multiplyScalar(sc).applyQuaternion(handQuat));
+    }
+    this.extendReach(bonesPrefix, hand, _fpTarget);
+    solveTwoBoneIK(b.get(bonesPrefix + 'Arm'), b.get(bonesPrefix + 'ForeArm'), hand, _fpTarget, 1);
+    arms.setHandWorldQuat(hand, handQuat);
+  }
+
+  /**
+   * Si la mano no llega al punto de agarre con el brazo estirado, se adelanta el hombro (fuera de cámara) lo que falte:
+   * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
+   */
+  extendReach(prefix, hand, target) {
+    const b = this.arms.bones;
+    const shoulder = b.get(prefix + 'Shoulder');
+    const upper = b.get(prefix + 'Arm');
+    const lower = b.get(prefix + 'ForeArm');
+    if (!shoulder?.parent || !upper || !lower) return;
+    upper.getWorldPosition(_reachA);
+    lower.getWorldPosition(_reachB);
+    hand.getWorldPosition(_reachC);
+    const reach = (_reachA.distanceTo(_reachB) + _reachB.distanceTo(_reachC)) * 0.97;
+    const excess = Math.min(MAX_SHOULDER_REACH, _reachA.distanceTo(target) - reach);
+    if (excess <= 0) return;
+    shoulder.getWorldPosition(_reachS);
+    _reachS.addScaledVector(_reachB.subVectors(target, _reachA).normalize(), excess);
+    shoulder.parent.worldToLocal(_reachS);
+    shoulder.position.copy(_reachS);
+    shoulder.updateMatrixWorld(true);
+  }
+
+  /**
+   * Vendarse: el arma baja fuera de la vista; el antebrazo izquierdo queda delante y la mano derecha rodea el antebrazo
+   * con la venda, que va cubriendo el brazo según el progreso de la curación (info.healProgress 0..1).
+   */
+  solveHealArms(info) {
+    const arms = this.arms;
+    arms.root.visible = true;
+    this.camera.updateMatrixWorld(true);
+    arms.resetPose();
+    if (this._shoulderBase) for (const [bn, p] of this._shoulderBase) bn.position.copy(p);
+    arms.root.updateMatrixWorld(true);
+    if (!this.healProps) {
+      // Venda en el antebrazo y rollo en la mano derecha (geometría y material compartidos)
+      const g = new THREE.Group();
+      const wrap = new THREE.Mesh(_healGeo, _healMat);
+      const roll = new THREE.Mesh(_healGeo, _healMat);
+      g.add(wrap, roll);
+      g.userData = { wrap, roll };
+      this.camera.add(g);
+      this.healProps = g;
+    }
+    this.healProps.visible = true;
+    const progress = Math.min(1, Math.max(0, info.healProgress || 0));
+    const b = arms.bones;
+    // Antebrazo izquierdo delante, mano casi horizontal
+    _fpTarget.copy(HEAL_LEFT_HAND);
+    this.camera.localToWorld(_fpTarget);
+    this.extendReach('Left', arms.leftHand, _fpTarget);
+    solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
+    // Mano izquierda con la palma hacia abajo y los dedos hacia la derecha (el antebrazo se ofrece de lado)
+    this.camera.getWorldQuaternion(_fpQ3);
+    this.orientHandCam('Left', 1, 0, 0, 0, -1, 0, _fpQ3, _fpQ2);
+    arms.setHandWorldQuat(arms.leftHand, _fpQ2);
+    // Mano derecha dando vueltas alrededor del antebrazo
+    const ang = (performance.now() / 1000) * Math.PI * 2 * HEAL_WRAP_TURNS_PER_SEC;
+    _fpTarget.set(HEAL_WRAP_CENTER.x, HEAL_WRAP_CENTER.y + Math.sin(ang) * HEAL_WRAP_RADIUS, HEAL_WRAP_CENTER.z + Math.cos(ang) * HEAL_WRAP_RADIUS);
+    this.camera.localToWorld(_fpTarget);
+    this.extendReach('Right', arms.rightHand, _fpTarget);
+    solveTwoBoneIK(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpTarget, 1);
+    // Mano derecha con los dedos hacia la izquierda, la palma mirando al antebrazo según la vuelta
+    this.orientHandCam('Right', -1, 0, 0, 0, -Math.sin(ang), -Math.cos(ang), _fpQ3, _fpQ2);
+    arms.setHandWorldQuat(arms.rightHand, _fpQ2);
+    arms.setGrip?.('cup', 'relaxed');
+    // Venda: desde la muñeca hacia el codo, más larga cuanto más avanza la curación
+    const { wrap, roll } = this.healProps.userData;
+    b.get('LeftForeArm').getWorldPosition(_healA);
+    arms.leftHand.getWorldPosition(_healB);
+    this.camera.worldToLocal(_healA);
+    this.camera.worldToLocal(_healB);
+    const len = _healA.distanceTo(_healB);
+    const cover = len * (0.25 + 0.6 * progress);
+    _fpV.subVectors(_healA, _healB).normalize();
+    wrap.position.copy(_healB).addScaledVector(_fpV, cover / 2 - len * 0.05);
+    wrap.quaternion.setFromUnitVectors(_healUp, _fpV);
+    wrap.scale.set(0.052, cover, 0.052);
+    arms.rightHand.getWorldPosition(_healA);
+    this.camera.worldToLocal(_healA);
+    roll.position.copy(_healA);
+    roll.quaternion.setFromUnitVectors(_healUp, _fpV);
+    const r = 0.026 * (1 - 0.5 * progress);
+    roll.scale.set(r, 0.045, r);
+  }
+
+  /**
+   * Orientación de una mano en el espacio de la cámara: dedos hacia (ax, ay, az) y palma hacia (px, py, pz).
+   * @param {'Left' | 'Right'} side
+   */
+  orientHandCam(side, ax, ay, az, px, py, pz, camQuat, out) {
+    const key = side === 'Left' ? '_leftInvCam' : '_rightInvCam';
+    if (!this[key]) {
+      const h = this.arms.handAxes(side);
+      _fpV3.crossVectors(h.along, h.palm);
+      this[key] = new THREE.Matrix4().makeBasis(h.along, h.palm, _fpV3).invert();
+    }
+    _fpV.set(ax, ay, az).normalize();
+    _fpV2.set(px, py, pz);
+    _fpV2.addScaledVector(_fpV, -_fpV2.dot(_fpV)).normalize();
+    _fpV3.crossVectors(_fpV, _fpV2);
+    _fpM1.makeBasis(_fpV, _fpV2, _fpV3).multiply(this[key]);
+    return out.setFromRotationMatrix(_fpM1).premultiply(camQuat);
+  }
+
+  // Manos del soldado sobre el arma: la derecha cierra el puño sobre la empuñadura (o el mango del machete / el objeto),
+  // la izquierda se apoya bajo el guardamanos, la bomba o la empuñadura (pistolas) o sigue la recarga
+  solveArms(wMesh, reloadHand, info, grenadeHidden = false) {
     const arms = this.arms;
     if (!arms) return;
-    arms.root.visible = this.pivot.visible && !info.isHealing;
+    if (info.isHealing && this.pivot.visible) {
+      this.solveHealArms(info);
+      return;
+    }
+    if (this.healProps) this.healProps.visible = false;
+    arms.root.visible = this.pivot.visible && !grenadeHidden;
     if (!arms.root.visible || !wMesh) return;
     this.camera.updateMatrixWorld(true);
     arms.resetPose();
-    const b = arms.bones;
-    const melee = this.currentWeapon === 'fists';
-    const inHand = melee || this.currentWeapon === 'throwable';
-    const handgun = HANDGUN_IDS.has(this.currentWeapon);
-    const fists = Boolean(arms.hasFists && arms.handOnWeapon);
-    // Derecha: como en tercera persona, el puño cerrado sobre la empuñadura de pistola (o el mango del arma blanca).
-    // Cuerpos sin dedos: la muñeca un poco detrás y debajo del punto de agarre
-    let rightQ = null;
-    if (fists) {
-      const gp = inHand ? null : wMesh.userData.gripPos;
-      _fpCenter.set(gp?.x || 0, gp?.y || 0, gp?.z || 0);
-      arms.handOnWeapon('Right', wMesh, inHand ? RIGHT_MELEE_FRAME : RIGHT_GRIP_FRAME, _fpCenter, _fpTarget, _fpQR);
-      rightQ = _fpQR;
-    } else {
-      _fpTarget.set(0, -0.02, -0.075);
-      wMesh.localToWorld(_fpTarget);
+    // Hombros a su sitio (extendReach los adelanta cada fotograma según haga falta)
+    if (!this._shoulderBase) {
+      this._shoulderBase = ['Left', 'Right'].map((p) => arms.bones.get(p + 'Shoulder')).filter(Boolean).map((bn) => [bn, bn.position.clone()]);
     }
-    solveTwoBoneIK(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpTarget, 1);
+    for (const [bn, p] of this._shoulderBase) bn.position.copy(p);
+    arms.root.updateMatrixWorld(true);
+    const holder = this.models[this.currentWeapon];
+    const anchors = holder?.userData.anchors;
+    const wq = wMesh.getWorldQuaternion(_fpQuat);
+    const melee = this.currentWeapon === 'fists';
+    // --- mano derecha ---
+    if (melee && arms.fistR) {
+      // El mango cruza el puño cerrado: orientación inversa del marco del puño, mango en el origen del arma
+      _fpQ2.copy(arms.fistR.quat).invert();
+      _fpQ3.copy(wq).multiply(_fpQ2);
+      _fpV.set(0, 0, 0);
+      this.gripHand('R', wMesh, _fpV, _fpQ3, arms.fistR.pos, 'Right');
+    } else {
+      _fpQ3.copy(wq).multiply(arms.rightHandRel);
+      const gp = wMesh.userData.gripPos;
+      if (gp) _fpV.copy(gp);
+      else if (anchors) _fpV.set(anchors.grip.x, anchors.grip.y, anchors.grip.z);
+      else _fpV.set(0, 0, 0);
+      this.gripHand('R', wMesh, _fpV, _fpQ3, arms.fistR ? arms.fistR.pos : arms.palmR, 'Right');
+    }
+    // --- mano izquierda ---
     const fg = wMesh.userData.forendGripPos;
-    let leftQ = null;
-    if (inHand || !fg) {
-      // Mano libre: abajo a la izquierda, fuera del encuadre
+    if (melee || (!fg && !anchors)) {
       _fpTarget.set(-0.3, -0.5, -0.2);
       this.camera.localToWorld(_fpTarget);
-    } else if (fists && !reloadHand) {
-      // Izquierda: rodeando el guardamanos por debajo (o envolviendo la derecha en una pistola)
-      if (handgun) _fpCenter.set(fg.x + 0.025, fg.y + 0.02, fg.z);
-      else _fpCenter.set(fg.x, fg.y + 0.005, fg.z);
-      arms.handOnWeapon('Left', wMesh, handgun ? LEFT_PISTOL_FRAME : LEFT_FOREND_FRAME, _fpCenter, _fpTarget, _fpQL);
-      leftQ = _fpQL;
+      solveTwoBoneIK(arms.bones.get('LeftArm'), arms.bones.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
     } else {
-      const h = reloadHand || fg;
-      _fpTarget.set(h.x - 0.02, h.y - 0.035, h.z - 0.05);
-      wMesh.localToWorld(_fpTarget);
+      // Primero la orientación: orientSupportHand usa _fpV/_fpV2/_fpV3 como temporales (antes pisaba el punto de
+      // agarre y la mano izquierda se iba ~1 m fuera del arma)
+      this.orientSupportHand(anchors?.support.style === 'side', wq, _fpQ2);
+      if (reloadHand) _fpV.set(reloadHand.x, reloadHand.y - 0.03, reloadHand.z);
+      else if (anchors) _fpV.set(anchors.support.x, anchors.support.y - 0.014, anchors.support.z);
+      else _fpV.set(fg.x, fg.y - 0.035, fg.z);
+      this.gripHand('L', wMesh, _fpV, _fpQ2, arms.palmL, 'Left');
     }
-    solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
-    if (rightQ) arms.setHandWorldQuat('Right', rightQ);
-    if (leftQ) arms.setHandWorldQuat('Left', leftQ);
-    // Sin dedos: palmas orientadas como en la guardia de apuntado respecto al arma
-    if (!rightQ) arms.alignHands(wMesh.getWorldQuaternion(_fpQuat), !melee && !reloadHand, melee);
-    arms.setGrip?.(this.currentWeapon === 'fists' ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : 'handle', fg && this.currentWeapon !== 'fists' && !reloadHand ? 'forend' : 'relaxed');
+    arms.setGrip?.(melee ? 'fist' : this.currentWeapon === 'throwable' ? 'cup' : 'handle', !melee && !reloadHand ? 'forend' : 'relaxed');
   }
 
   render(renderer) {

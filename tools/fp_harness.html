@@ -65,6 +65,7 @@ window.fpShot = async (cfg) => {
   rig.equipBlend = 1; rig._equipS.value = 1;
   // Mira doble: apuntar por el micro punto rojo de encima (piggy)
   rig.piggyOn = !!cfg.piggy; rig._pigS.value = cfg.piggy ? 1 : 0; rig._pigS.vel = 0;
+  rig.setSuppressor(weapon, !!cfg.sup);
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) rig.update(dt, info);
   // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)

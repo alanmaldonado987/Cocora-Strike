@@ -444,6 +444,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       } else if (sightId !== 'iron') {
         sightText = SIGHTS[sightId].piggyback ? `${SIGHTS[sightId].short} + micro${localPlayer.usingPiggyback() ? ' (activa)' : ''}` : SIGHTS[sightId].short;
       }
+      if (localPlayer.isSuppressorActive()) sightText = sightText ? `${sightText} · Silenciador` : 'Silenciador';
     }
     if (hudCache.sightText !== sightText) {
       hudCache.sightText = sightText;

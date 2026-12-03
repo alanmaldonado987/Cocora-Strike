@@ -35,6 +35,7 @@ import {
   nextSight,
   adsFovForSight
 } from '/shared/sights.js';
+import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
 import { planReload } from '/shared/reloadPlan.js';
 
@@ -291,6 +292,7 @@ export const weaponMethods = {
     this.fpRig.scopeOverlay = scope.mode === 'scope';
     this.fpRig.setSight?.(this.equipped, this.getActiveSightId());
     this.fpRig.piggyOn = this.usingPiggyback();
+    this.fpRig.setSuppressor?.(this.equipped, this.isSuppressorActive());
     this.fpRig.cooking = this.grenadeCookStart != null;
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
@@ -472,8 +474,9 @@ export const weaponMethods = {
       this.recoilState.targetYaw = Math.max(-0.10, Math.min(0.10, this.recoilState.targetYaw + yawJitter));
     }
 
-    this.avatar?.triggerFireEffect();
-    this.fpRig.triggerFire(this.equipped);
+    const suppressed = this.isSuppressorActive();
+    this.avatar?.triggerFireEffect(suppressed);
+    this.fpRig.triggerFire(this.equipped, suppressed);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
       if (this.viewMode === 'first') {
         // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
@@ -507,6 +510,7 @@ export const weaponMethods = {
       lock.progress = 0;
       lock.locked = false;
     }
+    slot.sup = suppressed;
     this.onShootRequest?.(slot);
     slot.target = undefined;
     slot.lockId = undefined;
@@ -664,6 +668,8 @@ export const weaponMethods = {
       this.sightChoice = {};
       this.sniperZoomIdx = 0;
       this.piggybackOn = false;
+      this.suppressorOwned = false;
+      this.suppressorOn = true;
       this._scopeInfo = { mode: SCOPE_NONE, sightId: 'iron', reticle: 'none', color: '#fff', nv: false, label: '', zoomLabel: '', key: SCOPE_NONE };
     }
   },
@@ -684,6 +690,33 @@ export const weaponMethods = {
   grantAllSights() {
     this.ensureSightState();
     for (const id of ATTACHABLE_SIGHT_IDS) this.sights[id] = true;
+    this.suppressorOwned = true;
+  },
+
+  // ==================== SILENCIADOR (accesorio) ====================
+
+  /** Silenciador recogido del suelo: queda puesto en las armas con rosca. */
+  grantSuppressor() {
+    this.ensureSightState();
+    this.suppressorOwned = true;
+    this.suppressorOn = true;
+    this.onSuppressorChange?.(true, true);
+  },
+
+  /** Tecla U: enroscar o quitar el silenciador (solo si se tiene y el arma en mano lo admite). */
+  toggleSuppressor() {
+    this.ensureSightState();
+    if (!this.suppressorOwned || !canSuppress(this.equipped)) return false;
+    this.suppressorOn = !this.suppressorOn;
+    this.audio?.playSelect?.();
+    this.onSuppressorChange?.(this.suppressorOn, false);
+    return true;
+  },
+
+  /** ¿El arma en mano (u otra) dispara silenciada ahora? */
+  isSuppressorActive(weaponId = this.equipped) {
+    this.ensureSightState();
+    return isShotSuppressed(this.suppressorOwned ? { suppressor: true } : null, weaponId, this.suppressorOn);
   },
 
   /** Nueva partida: se pierden las miras recogidas. */

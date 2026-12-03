@@ -18,6 +18,7 @@ import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { takeFromCrate } from '../../shared/crate.js';
 import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType } from '../../shared/sights.js';
+import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE } from '../../shared/suppressor.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
 const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, mortar_60mm: 3, tatuco: 3, throwable: 3 };
@@ -41,6 +42,8 @@ export function catalogLootEntries() {
 export function sightCatalogEntries() {
   const out = [];
   for (const id of ATTACHABLE_SIGHT_IDS) for (let c = 0; c < SIGHTS[id].lootCopies; c++) out.push({ type: sightLootType(id), variant: null });
+  // Silenciadores: unos pocos garantizados (son raros)
+  for (let c = 0; c < SUPPRESSOR_LOOT_COPIES; c++) out.push({ type: SUPPRESSOR_LOOT_TYPE, variant: null });
   return out;
 }
 const SIGHT_WEIGHT_TOTAL = ATTACHABLE_SIGHT_IDS.reduce((sum, id) => sum + SIGHTS[id].lootWeight, 0);
@@ -68,7 +71,8 @@ export const lootMethods = {
     const randomLootType = () => {
       let r = rng();
       if (r < SIGHT_LOOT_SHARE) return pickSightLootType(r / SIGHT_LOOT_SHARE);
-      r = (r - SIGHT_LOOT_SHARE) / (1 - SIGHT_LOOT_SHARE);
+      if (r < SIGHT_LOOT_SHARE + SUPPRESSOR_LOOT_SHARE) return SUPPRESSOR_LOOT_TYPE;
+      r = (r - SIGHT_LOOT_SHARE - SUPPRESSOR_LOOT_SHARE) / (1 - SIGHT_LOOT_SHARE - SUPPRESSOR_LOOT_SHARE);
       if (r < 0.1) return 'pistol';
       if (r < 0.18) return 'revolver';
       if (r < 0.27) return 'shotgun';
@@ -353,6 +357,11 @@ export const lootMethods = {
       p.attachments ??= {};
       if (p.attachments[sightId]) return false;
       p.attachments[sightId] = true;
+    } else if (item.type === SUPPRESSOR_LOOT_TYPE) {
+      // Silenciador: uno sirve para todas las armas con rosca (se enrosca en la que esté en la mano)
+      p.attachments ??= {};
+      if (p.attachments.suppressor) return false;
+      p.attachments.suppressor = true;
     } else if (item.type === 'ammo') {
       p.reserveAmmo += LOOT_TYPES.ammo.amount;
     } else if (item.type === 'medkit') {

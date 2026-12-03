@@ -630,6 +630,7 @@ const net = new NetworkManager(scene, {
       applyLootedInventory(data);
       // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
       if (data.sight) localPlayer.grantSight(data.sight);
+      if (data.type === 'suppressor') localPlayer.grantSuppressor();
       hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },
@@ -687,7 +688,7 @@ const net = new NetworkManager(scene, {
       data.origin.z - localPlayer.z
     );
     const isSelf = data.shooterId === net.selfId;
-    audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin);
+    audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
     // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
     if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
       const shooter = net.remotePlayers.get(data.shooterId);
@@ -1298,6 +1299,11 @@ localPlayer.getLockCandidates = () => {
 localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
   hud.showToast(picked ? `🔭 Mira montada: ${label} · T para cambiar` : `🔭 Mira: ${label}`);
+};
+localPlayer.onSuppressorChange = (on, picked) => {
+  const key = keyHint('suppressor');
+  if (picked) hud.showToast(`🔇 Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
+  else hud.showToast(on ? '🔇 Silenciador puesto' : '🔊 Silenciador quitado');
 };
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);

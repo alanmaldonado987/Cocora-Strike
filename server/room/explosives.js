@@ -146,6 +146,7 @@ export const explosivesMethods = {
     // Todas las miras (el cliente también las activa al empezar la práctica)
     p.attachments = {};
     for (const id of ATTACHABLE_SIGHT_IDS) p.attachments[id] = true;
+    p.attachments.suppressor = true;
     p.medkits = Math.max(p.medkits || 0, 5);
     p.bandages = Math.max(p.bandages || 0, 5);
     // Todos los explosivos; el de fragmentación queda en la mano

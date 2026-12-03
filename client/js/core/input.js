@@ -70,6 +70,7 @@ export const inputMethods = {
 
       if (code === 'KeyR') this.tryReload();
       if (code === 'KeyT' && !e.repeat) this.cycleSight();
+      if (code === 'KeyU' && !e.repeat) this.toggleSuppressor();
       if (code === 'KeyZ' && !e.repeat) this.toggleScopeZoom(); // X es cuerpo a tierra
       if (code === 'Digit1') this.trySwitchWeapon('pistol');
       if (code === 'Digit2') this.trySwitchWeapon('revolver');

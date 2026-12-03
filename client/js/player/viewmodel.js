@@ -16,6 +16,7 @@ import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
+import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -264,6 +265,7 @@ export class FirstPersonWeaponRig {
     this.cooking = false; // explosivo con el seguro quitado
     this.throwT = 0; // progreso 0..1 del gesto de lanzar (0 = sin lanzar)
     this.sightMount = {};
+    this.suppressorMount = {};
     this.propMag = null;
     this.propVel = 0;
     this.propY = 0;
@@ -314,6 +316,7 @@ export class FirstPersonWeaponRig {
       if (this.skins[k] === skins?.[k]) continue;
       const old = this.models[k];
       this.setSight(k, 'iron'); // la mira es compartida: se quita antes de liberar el arma
+      this.setSuppressor(k, false);
       disposeWeaponMesh(old.userData.weaponMesh, isSharedArmasV1Geometry);
       old.removeFromParent();
       const fresh = this.buildArmedRig(k, skins?.[k]);
@@ -355,7 +358,8 @@ export class FirstPersonWeaponRig {
     this.swayY = Math.max(-0.035, Math.min(0.035, this.swayY + dy * 0.00014));
   }
 
-  triggerFire(weaponId) {
+  /** @param {string} weaponId @param {boolean} [suppressed] con silenciador no hay fogonazo */
+  triggerFire(weaponId, suppressed = false) {
     if (weaponId === 'throwable') {
       this.throwT = 0.0001; // gesto de lanzar propio (ver update): por la derecha, nunca tapa el centro
       return;
@@ -385,7 +389,7 @@ export class FirstPersonWeaponRig {
     }
     this.recoilZ = Math.min(0.12, this.recoilZ + recoilScale);
     this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1);
-    this.flashTimer = 0.035; // uno o dos fotogramas, como un fogonazo real
+    this.flashTimer = suppressed ? 0 : 0.035; // uno o dos fotogramas, como un fogonazo real
     this.flashJitter = 0.75 + Math.random() * 0.5;
   }
 
@@ -558,6 +562,30 @@ export class FirstPersonWeaponRig {
     // tapan la vista, como en los shooters modernos). Con ópticas de poca distancia de ojo queda casi en 1 cm.
     const s = mesh.scale.x || 1;
     ud.adsNear = Math.max(FP_NEAR, Math.min(0.2, sightDist * s - 0.035));
+  }
+
+  /** Enrosca (o quita) el silenciador en la boca del cañón del arma indicada: solo cambia al cambiar de estado. */
+  setSuppressor(weaponId, on) {
+    const cur = this.suppressorMount[weaponId];
+    if (Boolean(cur) === Boolean(on)) return;
+    if (cur) {
+      cur.removeFromParent();
+      delete this.suppressorMount[weaponId];
+    }
+    const mesh = on ? this.models[weaponId]?.userData.weaponMesh : null;
+    if (!mesh) return;
+    // En el centro de la boca del cañón (medido una vez por modelo), enroscado 1 cm sobre ella
+    if (mesh.userData.boreFront === undefined) mesh.userData.boreFront = measureBoreFront(mesh);
+    const front = mesh.userData.boreFront;
+    if (!front) return;
+    const obj = createSuppressorModel(weaponId);
+    // A tamaño real aunque el arma esté escalada
+    mesh.updateWorldMatrix(true, false);
+    const k = 1 / (mesh.getWorldScale(_fpV).x || 1);
+    obj.scale.multiplyScalar(k);
+    obj.position.set(front.x, front.y, front.z - 0.01 * k);
+    mesh.add(obj);
+    this.suppressorMount[weaponId] = obj;
   }
 
   /** Monta (o quita) el modelo de la mira en el arma indicada: solo cambia al cambiar de mira. */

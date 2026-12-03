@@ -184,7 +184,11 @@ export const sanitizers = {
     const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, 20000) : 0;
     // target: punto del terreno elegido con un mortero emplazado (el servidor acota el alcance)
     const target = p.target === undefined ? null : vec3(p.target);
-    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target };
+    // lockId: jugador fijado por el Javelin (el servidor comprueba que siga vivo y cerca del punto); antes se perdía
+    // aquí y el misil nunca perseguía al blanco
+    const lockId = typeof p.lockId === 'string' && p.lockId.length > 0 && p.lockId.length <= 64 ? p.lockId : null;
+    // sup: el tirador lleva el silenciador puesto (el servidor comprueba que lo tenga y que el arma lo admita)
+    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target, lockId, sup: p.sup === true };
   },
 
   [C2S.PLAYER_SWITCH_WEAPON]: (p) => {

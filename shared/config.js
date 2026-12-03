@@ -2,6 +2,7 @@
 // Constantes del juego: mundo, jugador, armas, botín, bots, tormenta, caída y paracaídas.
 // @ts-check
 import { sightLootTypes } from './sights.js';
+import { SUPPRESSOR_LOOT } from './suppressor.js';
 
 // ==================== ESTADOS (constantes congeladas) ====================
 // Valores en cable idénticos a los strings históricos: cliente, servidor y snapshots siguen siendo compatibles.
@@ -572,7 +573,9 @@ export const LOOT_TYPES = {
   // Caja militar con inventario (shared/crate.js): se abre con E y se saquea desde un panel
   crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false },
   // Miras (accesorios): sight_red_dot, sight_holo, sight_x2_5, sight_x3, sight_x4, sight_night (ver shared/sights.js)
-  ...sightLootTypes()
+  ...sightLootTypes(),
+  // Silenciador (accesorio, ver shared/suppressor.js)
+  suppressor: SUPPRESSOR_LOOT
 };
 
 export const BOT_DIFFICULTIES = {

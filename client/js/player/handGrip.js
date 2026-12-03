@@ -12,10 +12,10 @@ export const GRIP_POSES = Object.freeze({
   relaxed: Object.freeze({ f1: 0.3, f2: 0.4, thumb: 0.15 }),
   // Puño cerrado sobre un mango (cuchillo, machete)
   fist: Object.freeze({ f1: 1.45, f2: 1.55, thumb: 0.95 }),
-  // Empuñadura de pistola o de fusil, con el índice algo más suelto
-  handle: Object.freeze({ f1: 1.2, f2: 1.3, thumb: 0.75 }),
+  // Empuñadura de pistola o de fusil, con el índice algo más suelto (index: cuánto cierra el índice, sobre el gatillo)
+  handle: Object.freeze({ f1: 1.2, f2: 1.3, thumb: 1.0, index: 0.8 }),
   // Mano de apoyo bajo el guardamanos
-  forend: Object.freeze({ f1: 1.0, f2: 0.9, thumb: 0.3 }),
+  forend: Object.freeze({ f1: 1.0, f2: 1.1, thumb: 0.45 }),
   // Granada o botiquín en la palma
   cup: Object.freeze({ f1: 0.95, f2: 1.05, thumb: 0.8 })
 });
@@ -38,14 +38,16 @@ export function createHandRig(bones, side) {
     f2,
     thumb,
     rest: [f1.quaternion.clone(), f2?.quaternion.clone() || null, thumb?.quaternion.clone() || null],
-    curl: { f1: GRIP_POSES.relaxed.f1, f2: GRIP_POSES.relaxed.f2, thumb: GRIP_POSES.relaxed.thumb }
+    curl: { f1: GRIP_POSES.relaxed.f1, f2: GRIP_POSES.relaxed.f2, thumb: GRIP_POSES.relaxed.thumb, index: 1 },
+    /** Mano de cinco dedos (handModel.js) que sigue a este agarre, si el cuerpo la lleva. */
+    five: null
   };
 }
 
 /**
  * Lleva la mano hacia el agarre `pose` (suavizado) y dobla los dedos desde su orientación de reposo.
  * @param {ReturnType<typeof createHandRig>} rig
- * @param {{ f1: number, f2: number, thumb: number }} pose
+ * @param {{ f1: number, f2: number, thumb: number, index?: number }} pose
  * @param {number} dt
  */
 export function applyHandGrip(rig, pose, dt) {
@@ -55,6 +57,8 @@ export function applyHandGrip(rig, pose, dt) {
   c.f1 += (pose.f1 - c.f1) * k;
   c.f2 += (pose.f2 - c.f2) * k;
   c.thumb += (pose.thumb - c.thumb) * k;
+  c.index += ((pose.index ?? 1) - c.index) * k;
+  if (rig.five) poseFingerHand(rig.five, c);
   rig.f1.quaternion.copy(rig.rest[0]).multiply(_q.setFromAxisAngle(_xAxis, c.f1));
   if (rig.f2) rig.f2.quaternion.copy(rig.rest[1]).multiply(_q.setFromAxisAngle(_xAxis, c.f2));
   if (rig.thumb) rig.thumb.quaternion.copy(rig.rest[2]).multiply(_q.setFromAxisAngle(_xAxis, c.thumb));
@@ -99,4 +103,23 @@ export function measureFistGrip(hand, bones, side) {
   const x = new THREE.Vector3().crossVectors(y, z);
   const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
   return { pos, quat };
+}
+
+/**
+ * Cierra los cinco dedos con los ángulos del agarre (los mismos de la manopla: nudillos, segunda falange, pulgar) y
+ * el índice aparte (en la empuñadura queda más suelto, sobre el gatillo).
+ * @param {import('./handModel.js').FingerHand} hand
+ * @param {{ f1: number, f2: number, thumb: number, index: number }} c ángulos actuales (rad); index = factor del índice
+ */
+export function poseFingerHand(hand, c) {
+  for (const f of hand.fingers) {
+    const k = f.k * (f.index ? c.index : 1);
+    f.bones[0].quaternion.copy(f.rest).multiply(_q.setFromAxisAngle(_xAxis, c.f1 * k));
+    f.bones[1].quaternion.setFromAxisAngle(_xAxis, c.f2 * k);
+    f.bones[2].quaternion.setFromAxisAngle(_xAxis, c.f2 * 0.7 * k);
+  }
+  if (hand.thumb) {
+    hand.thumb.bones[0].quaternion.copy(hand.thumb.rest).multiply(_q.setFromAxisAngle(_xAxis, c.thumb));
+    hand.thumb.bones[1].quaternion.setFromAxisAngle(_xAxis, c.thumb * 0.8);
+  }
 }

@@ -15,6 +15,7 @@ const SLOTS = [
   ['lmg_m60', '8 · Ametralladora M60'],
   ['hmg_m2', '8 · Ametralladora M2 .50'],
   ['rocket_launcher', '8 · Lanzacohetes'],
+  ['javelin', '8 · Javelin'],
   ['mortar_60mm', '8 · Mortero 60 mm'],
   ['tatuco', '8 · Tatuco'],
   ['throwable', '9 · Explosivos'],

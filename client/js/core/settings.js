@@ -31,6 +31,7 @@ export const KEY_ACTIONS = Object.freeze([
 
 export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 1, // multiplicador de la velocidad del ratón
+  adsSensitivity: 1, // multiplicador extra al apuntar (además del ajuste automático por el zoom de la mira)
   invertY: false,
   fov: 0, // grados sobre el campo de visión de fábrica (-15 .. +20)
   volMaster: 1,
@@ -58,6 +59,7 @@ function sanitize(raw) {
   }
   return {
     sensitivity: clamp(+s.sensitivity, 0.2, 3, 1),
+    adsSensitivity: clamp(+s.adsSensitivity, 0.3, 2, 1),
     invertY: s.invertY === true,
     fov: clamp(+s.fov, -15, 20, 0),
     volMaster: clamp(+s.volMaster, 0, 1, 1),

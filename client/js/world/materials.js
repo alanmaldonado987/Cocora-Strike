@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { MODEL_TEX } from '/Modelos%203D/cocoraModels.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { createAllInstancedPrototypes } from './foliage.js';
-import { GroundCover } from './groundCover.js';
+import { GroundCover, getGroundCoverTextures } from './groundCover.js';
 import { createRiverFlowTexture, createRiverNormalTexture, createFoamShaderMaterial } from './water.js';
 
 export function createCelToonMaterial(options = {}, rimStrength = 0.58) {
@@ -157,6 +157,32 @@ function createWindFoliageMaterial(windUniform, swayAmp = 0.035, side = THREE.Fr
   return mat;
 }
 
+/**
+ * Tarjetas de pasto y flores (groundCover.js): textura con transparencia recortada, por ambas caras y con viento.
+ * tintPetals: el color de cada instancia solo tiñe lo que en la textura no tiene color (los pétalos, casi blancos);
+ * el centro amarillo y el tallo verde se quedan como están.
+ */
+export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals) {
+  const mat = createWindFoliageMaterial(windUniform, swayAmp, THREE.DoubleSide, false, map);
+  mat.alphaTest = 0.5;
+  // La textura sale algo más oscura que el suelo con el sombreado toon: se aclara para que se funda con él
+  mat.color.setScalar(tintPetals ? 1.0 : 1.18);
+  const windPatch = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => (tintPetals ? 'wind-card-petals' : 'wind-card');
+  mat.onBeforeCompile = (shader, renderer) => {
+    windPatch(shader, renderer);
+    if (!tintPetals) return;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
+        float petalSat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, 1.0 - smoothstep(0.08, 0.22, petalSat));
+      #endif`
+    );
+  };
+  return mat;
+}
+
 /** Material de vegetación con viento y la textura de un modelo de Unity (palmas, árboles, matas). */
 export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map) {
   return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map);
@@ -203,11 +229,18 @@ export const materialMethods = {
     this.sharedMaterials.add(this.rockInstancedMat);
     this.sharedMaterials.add(this.foamInstancedMat);
 
-    // Pasto denso y flores alrededor del jugador (hojas finas: se ven por ambas caras)
+    // Pasto denso y flores alrededor del jugador (hojas finas: se ven por ambas caras). Con sus texturas, tarjetas
+    // cruzadas con transparencia; si no cargaron, la forma low-poly de colores por vértice
+    const coverTex = getGroundCoverTextures();
     this.groundCover = new GroundCover(
       this.scene,
-      createWindFoliageMaterial(this.windUniform, 0.09, THREE.DoubleSide),
-      createWindFoliageMaterial(this.windUniform, 0.12, THREE.DoubleSide, false)
+      coverTex.grass
+        ? createCardFoliageMaterial(this.windUniform, 0.09, coverTex.grass, false)
+        : createWindFoliageMaterial(this.windUniform, 0.09, THREE.DoubleSide),
+      coverTex.flower
+        ? createCardFoliageMaterial(this.windUniform, 0.12, coverTex.flower, true)
+        : createWindFoliageMaterial(this.windUniform, 0.12, THREE.DoubleSide, false),
+      { grass: Boolean(coverTex.grass), flower: Boolean(coverTex.flower) }
     );
   }
 };

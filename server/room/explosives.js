@@ -195,6 +195,31 @@ export const explosivesMethods = {
     const sx = origin.x + dir.x * lead;
     const sy = origin.y + dir.y * lead;
     const sz = origin.z + dir.z * lead;
+    if (cfg.guided) {
+      // Javelin: al blanco fijado (o, para los bots, a lo que apuntan); sale hacia arriba y lo guía steerGuided
+      let aim = target;
+      if (!aim) {
+        const hit = raycastVoxels(this.map, origin, dir, wSpec.range);
+        aim = hit.hit ? hit.point : { x: origin.x + dir.x * wSpec.range, y: origin.y + dir.y * wSpec.range, z: origin.z + dir.z * wSpec.range };
+      }
+      const s = (cfg.speed || 40) * 0.55;
+      const len = Math.hypot(dir.x, Math.max(0, dir.y) + 1.1, dir.z) || 1;
+      const pr = this.spawnProjectile(type, p, sx, sy, sz, (dir.x / len) * s, ((Math.max(0, dir.y) + 1.1) / len) * s, (dir.z / len) * s, now, 0);
+      const horiz = Math.hypot(aim.x - sx, aim.z - sz);
+      Object.assign(pr, {
+        guided: true,
+        guideStage: 'climb',
+        tx: aim.x,
+        ty: aim.y,
+        tz: aim.z,
+        lockId: target?.lockId ?? null,
+        startX: sx,
+        startZ: sz,
+        // Cumbre: apexHeight sobre el más alto de los dos, menos en tiros cortos (que no salga del cuadro)
+        apexY: Math.max(sy, aim.y) + Math.min(cfg.apexHeight || 40, 10 + horiz * 0.45)
+      });
+      return;
+    }
     if (cfg.lob) {
       let aim = target;
       if (!aim) {
@@ -228,10 +253,59 @@ export const explosivesMethods = {
         if (now >= pr.armedAt && this.mineTriggered(pr)) this.detonate(pr, now);
         continue;
       }
+      if (pr.guided) this.steerGuided(pr, dt);
       if (!pr.resting) this.stepProjectile(pr, dt, now);
       if (this.projectiles.has(pr.id) && now >= pr.fuseAt) this.detonate(pr, now);
     }
     this.updateAreaEffects(dt, now);
+  },
+
+  /**
+   * Guiado del Javelin (ataque desde arriba): sube hacia un punto alto a un tercio del camino y, al llegar, cae en
+   * picada sobre el blanco; si fijó a un jugador, sigue su posición. Gira la velocidad hacia la dirección deseada
+   * (no se teletransporta) y acelera hasta su velocidad de crucero.
+   */
+  steerGuided(pr, dt) {
+    const cfg = EXPLOSIVES[pr.type];
+    if (pr.lockId) {
+      const t = this.players.get(pr.lockId);
+      if (t && t.alive) {
+        pr.tx = t.x;
+        pr.ty = t.y + 0.9;
+        pr.tz = t.z;
+      }
+    }
+    const totalH = Math.hypot(pr.tx - pr.startX, pr.tz - pr.startZ) || 1;
+    const doneH = Math.hypot(pr.x - pr.startX, pr.z - pr.startZ);
+    if (pr.guideStage === 'climb' && (pr.y >= pr.apexY - 2 || doneH >= totalH * 0.45)) pr.guideStage = 'dive';
+    let ax;
+    let ay;
+    let az;
+    if (pr.guideStage === 'climb') {
+      // Cumbre: a un 35 % del camino, a apexY
+      ax = pr.startX + (pr.tx - pr.startX) * 0.35 - pr.x;
+      ay = pr.apexY - pr.y;
+      az = pr.startZ + (pr.tz - pr.startZ) * 0.35 - pr.z;
+    } else {
+      ax = pr.tx - pr.x;
+      ay = pr.ty - pr.y;
+      az = pr.tz - pr.z;
+    }
+    const al = Math.hypot(ax, ay, az) || 1;
+    const speed = Math.hypot(pr.vx, pr.vy, pr.vz) || 1;
+    const turn = Math.min(1, (pr.guideStage === 'climb' ? 2.2 : 4.5) * dt);
+    let nx = pr.vx / speed + (ax / al - pr.vx / speed) * turn;
+    let ny = pr.vy / speed + (ay / al - pr.vy / speed) * turn;
+    let nz = pr.vz / speed + (az / al - pr.vz / speed) * turn;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl;
+    ny /= nl;
+    nz /= nl;
+    const target = cfg?.speed || 44;
+    const newSpeed = Math.min(target, speed + target * 0.9 * dt);
+    pr.vx = nx * newSpeed;
+    pr.vy = ny * newSpeed;
+    pr.vz = nz * newSpeed;
   },
 
   stepProjectile(pr, dt, now) {

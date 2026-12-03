@@ -641,6 +641,7 @@ export class LocalPlayerController {
         this.avatar.root.rotation.set(0, this.yaw, 0);
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
+        this.avatar.setReloadPlan?.(this.reloading ? this.reloadPlan : null);
         this._airControl.vy =
           this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING
             ? -(this.currentDescentSpeed || Math.abs(this.vy || 0))
@@ -700,7 +701,8 @@ export class LocalPlayerController {
       moving: movingHoriz,
       onGround: this.onGround,
       reloading: this.reloading,
-      reloadProgress
+      reloadProgress,
+      reloadPlan: this.reloading ? this.reloadPlan : null
     });
   }
 }

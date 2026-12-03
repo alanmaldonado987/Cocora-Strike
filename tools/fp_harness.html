@@ -10,12 +10,13 @@
 <script type="module">
 import * as THREE from 'three';
 import { FirstPersonWeaponRig } from '/js/player/viewmodel.js';
-import { preloadSoldierModel } from '/js/player/soldierAvatar.js';
+import { preloadSoldierModel, createFirstPersonArms } from '/js/player/soldierAvatar.js';
 import { createVoxelAvatar } from '/js/player/avatar.js';
-import { preloadWeaponVariantSources } from '/js/player/weaponVariants.js';
+import { preloadWeaponVariantSources, createWeaponVariantMesh } from '/js/player/weaponVariants.js';
 import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
 import { WEAPONS } from '/shared/config.js';
+import { planReload } from '/shared/reloadPlan.js';
 
 const W = innerWidth, H = innerHeight;
 const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
@@ -48,6 +49,7 @@ const info = { visible: true, state: 'ground', aimingZoom: false, sprinting: fal
 window.fpShot = async (cfg) => {
   const { weapon = 'fists', sight = 'iron', ads = false, sprint = false, moving = false, reload = -1, steps = 90, fov = 78 } = cfg;
   if (tp) { world.remove(tp.root); tp = null; }
+  if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [weapon]: cfg.skin });
   rig.setWeapon(weapon, true);
   rig.setSight(weapon, sight);
   const s = SIGHTS[sight] || SIGHTS.iron;
@@ -56,16 +58,83 @@ window.fpShot = async (cfg) => {
   rig.scopeOverlay = false; // el overlay real es DOM; aquí se ve el arma siempre
   info.aimingZoom = ads; info.sprinting = sprint; info.moving = moving || sprint;
   info.reloading = reload >= 0; info.reloadProgress = Math.max(0, reload);
+  // Plan de recarga (táctica / vacía / cartuchos): mag = balas al empezar
+  const mag0 = cfg.mag ?? 0;
+  info.reloadPlan = reload >= 0 && cfg.mag !== undefined ? planReload(weapon, mag0, cfg.need ?? (WEAPONS[weapon]?.magSize || 0) - mag0) : null;
   info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
   rig.equipBlend = 1; rig._equipS.value = 1;
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) rig.update(dt, info);
+  // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)
+  if (cfg.pin !== undefined) {
+    rig.restorePin(); rig.cooking = false; rig.update(dt, info); rig.cooking = true;
+    const n = Math.round(cfg.pin * 0.42 * 60) + (cfg.pinExtra || 0);
+    for (let i = 0; i < n; i++) rig.update(dt, info);
+  }
+  // Acción tras el disparo (bombeo / cerrojo): disparar y avanzar hasta la fracción `cycle` del ciclo
+  if (cfg.cycle !== undefined) {
+    rig.triggerFire(weapon);
+    const n = Math.round(cfg.cycle * (weapon === 'sniper' ? 0.95 : 0.55) * 60);
+    for (let i = 0; i < n; i++) rig.update(dt, info);
+  }
   cam.fov = ads ? (isSniper ? 22 : adsFovForSight(sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
   cam.updateProjectionMatrix();
   renderer.autoClear = true;
   renderer.render(world, cam);
   rig.render(renderer);
+  if (cfg.pin !== undefined) rig.cooking = false;
   return { scopeOverlay, fov: cam.fov, pos: rig.pivot.position.toArray() };
+};
+// Primer plano de una mano de los brazos de primera persona (después de un fpShot con el arma): cámara a `dist` m de la
+// muñeca en la dirección `dir` (ejes de la cámara del arma: +X derecha, +Y arriba, +Z hacia atrás)
+const handCam = new THREE.PerspectiveCamera(40, W / H, 0.002, 10);
+window.handShot = async (cfg) => {
+  await window.fpShot({ ...cfg, ads: cfg.ads ?? false });
+  const { side = 'Right', dir = [0.4, 0.3, 1], dist = 0.22, look = [0, 0, 0] } = cfg;
+  const hand = side === 'Right' ? rig.arms.rightHand : rig.arms.leftHand;
+  rig.scene.updateMatrixWorld(true);
+  const p = hand.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(...look));
+  const d = new THREE.Vector3(...dir).normalize().applyQuaternion(rig.camera.getWorldQuaternion(new THREE.Quaternion()));
+  handCam.position.copy(p).addScaledVector(d, dist);
+  handCam.up.set(0, 1, 0).applyQuaternion(rig.camera.getWorldQuaternion(new THREE.Quaternion()));
+  handCam.lookAt(p);
+  const bg = rig.scene.background;
+  rig.scene.background = new THREE.Color('#9aa7b4');
+  renderer.render(rig.scene, handCam);
+  rig.scene.background = bg;
+  return { p: p.toArray() };
+};
+// Mano suelta (brazos de primera persona en una escena aparte) con un agarre: vista en el marco de la mano
+// (dir: x de lado, y hacia los dedos, z hacia la palma)
+const gloveScene = new THREE.Scene();
+gloveScene.background = new THREE.Color('#9aa7b4');
+gloveScene.add(new THREE.HemisphereLight('#ffffff', '#556655', 1.6));
+const gsun = new THREE.DirectionalLight('#ffffff', 1.6); gsun.position.set(1, 2, 2); gloveScene.add(gsun);
+let gloveArms = null;
+window.gloveShot = async (cfg) => {
+  const { side = 'Right', pose = 'relaxed', dir = [0, 0, 1], dist = 0.25, up = [0, 1, 0] } = cfg;
+  if (!gloveArms) { gloveArms = createFirstPersonArms(); gloveScene.add(gloveArms.root); }
+  if (gloveArms.gloves) {
+    gloveArms.gloves.mesh.visible = !cfg.mitten;
+    for (const sd of ['Left', 'Right']) for (const n of ['HandFingers1', 'HandThumb1']) gloveArms.bones.get(sd + n)?.scale.setScalar(cfg.mitten ? 1 : 1e-3);
+  }
+  gloveArms.setGrip(pose, pose);
+  gloveScene.updateMatrixWorld(true);
+  const hand = side === 'Right' ? gloveArms.rightHand : gloveArms.leftHand;
+  const ax = gloveArms.handAxes(side);
+  const hq = hand.getWorldQuaternion(new THREE.Quaternion());
+  const along = ax.along.clone().applyQuaternion(hq).normalize();
+  const palm = ax.palm.clone().applyQuaternion(hq).normalize();
+  const lat = new THREE.Vector3().crossVectors(along, palm).normalize();
+  const sc = hand.getWorldScale(new THREE.Vector3()).x;
+  const f1 = gloveArms.bones.get(side + 'HandFingers1');
+  const c = hand.localToWorld(f1.position.clone().multiplyScalar(0.6));
+  const toW = (v) => new THREE.Vector3().addScaledVector(lat, v[0]).addScaledVector(along, v[1]).addScaledVector(palm, v[2]);
+  handCam.position.copy(c).addScaledVector(toW(dir).normalize(), dist);
+  handCam.up.copy(toW(up));
+  handCam.lookAt(c);
+  renderer.render(gloveScene, handCam);
+  return { L: f1.position.length() * sc };
 };
 // Tercera persona: avatar con arma delante de la cámara
 window.tpShot = async (cfg) => {
@@ -78,7 +147,7 @@ window.tpShot = async (cfg) => {
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
-  cam.fov = 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(0, h * 0.9, -3); cam.updateProjectionMatrix();
+  cam.fov = cfg.fov ?? 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(cfg.lookX ?? 0, cfg.lookY ?? h * 0.9, -3); cam.updateProjectionMatrix();
   renderer.autoClear = true; renderer.render(world, cam);
   return {};
 };
@@ -116,6 +185,55 @@ window.profile = (weapon, bins = 16) => {
   for (let b = 0; b < bins; b++) { const z0 = minZ + ((maxZ - minZ) * b) / bins, z1 = minZ + ((maxZ - minZ) * (b + 1)) / bins; let hi = -1e9, lo = 1e9, n = 0; for (let i = 0; i < pts.length; i += 3) { if (pts[i + 2] >= z0 && pts[i + 2] < z1) { hi = Math.max(hi, pts[i + 1]); lo = Math.min(lo, pts[i + 1]); n++; } } rows.push(`z[${z0.toFixed(2)},${z1.toFixed(2)}] y[${lo.toFixed(3)},${hi.toFixed(3)}] n=${n}`); }
   const tip = w.userData.muzzleTip.position;
   return { weapon, n: pts.length / 3, box: [minX, maxX, minY, maxY, minZ, maxZ].map((x) => +x.toFixed(3)), tip: tip.toArray().map((x) => +x.toFixed(3)), forend: w.userData.forendGripPos?.toArray().map((x) => +x.toFixed(3)), gripPos: w.userData.gripPos?.toArray().map((x) => +x.toFixed(3)), scale: w.scale.x, rows };
+};
+// Corte del arma: x mín/máx e y máx de los vértices por encima de yMin, por tramos de z (para medir miras)
+window.slice = (weapon, yMin, z0, z1, step) => {
+  const w = rig.models[weapon].userData.weaponMesh;
+  w.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(w.matrixWorld).invert();
+  const v = new THREE.Vector3();
+  const rows = [];
+  const acc = [];
+  for (let z = z0; z < z1 - 1e-9; z += step) acc.push({ z, lo: 1e9, hi: -1e9, top: -1e9, n: 0 });
+  w.traverse((o) => { if (!o.isMesh) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); if (v.y < yMin || v.z < z0 || v.z >= z1) continue; const r = acc[Math.floor((v.z - z0) / step)]; if (!r) continue; r.lo = Math.min(r.lo, v.x); r.hi = Math.max(r.hi, v.x); r.top = Math.max(r.top, v.y); r.n++; } });
+  for (const r of acc) if (r.n) rows.push(`z ${r.z.toFixed(3)} x[${r.lo.toFixed(4)},${r.hi.toFixed(4)}] top ${r.top.toFixed(4)} n=${r.n}`);
+  return rows;
+};
+// Modelo de un arma solo (variante concreta), encuadrado: de lado ('side'), desde atrás a la altura de la mira ('rear')
+// o de arriba ('top'). Para revisar riel, miras de hierro y piezas sin el brazo delante.
+const modelScene = new THREE.Scene();
+modelScene.add(new THREE.HemisphereLight('#ffffff', '#556655', 2.0));
+const msun = new THREE.DirectionalLight('#ffffff', 1.8); msun.position.set(-2, 3, 1); modelScene.add(msun);
+window.modelShot = async (cfg) => {
+  const { weapon = 'assault_rifle', skin, view = 'side', zoom = 1 } = cfg;
+  const m = createWeaponVariantMesh(weapon, skin);
+  modelScene.add(m);
+  m.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(m);
+  const c = b.getCenter(new THREE.Vector3());
+  const L = Math.max(b.max.z - b.min.z, 0.2);
+  if (view === 'ortho') {
+    // Vista lateral ortográfica (desde -X: +Z, la boca, a la derecha) con el encuadre z0..z1 × y0..y1 para medir piezas
+    const z0 = cfg.z0 ?? b.min.z, z1 = cfg.z1 ?? b.max.z;
+    const hgt = ((z1 - z0) * H) / W;
+    const y0 = cfg.y0 ?? b.min.y;
+    const oc = new THREE.OrthographicCamera(z0, z1, y0 + hgt, y0, -5, 5);
+    oc.position.set(-1, 0, 0);
+    oc.up.set(0, 1, 0);
+    oc.lookAt(0, 0, 0);
+    renderer.autoClear = true; renderer.setClearColor('#cfd8e3');
+    renderer.render(modelScene, oc);
+    modelScene.remove(m);
+    return { z0, z1, y0, y1: y0 + hgt };
+  }
+  const cam2 = new THREE.PerspectiveCamera(view === 'rear' ? 40 : 30, W / H, 0.005, 20);
+  if (view === 'side') { cam2.position.set(c.x + (L * 1.9) / zoom, c.y, c.z); cam2.lookAt(c); }
+  else if (view === 'top') { cam2.position.set(c.x, c.y + (L * 1.9) / zoom, c.z); cam2.up.set(1, 0, 0); cam2.lookAt(c); }
+  else { cam2.position.set(0, b.max.y + 0.005, b.min.z - 0.12); cam2.lookAt(0, b.max.y - 0.01, b.max.z); }
+  renderer.autoClear = true; renderer.setClearColor('#cfd8e3');
+  renderer.render(modelScene, cam2);
+  modelScene.remove(m);
+  return { box: [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z].map((x) => +x.toFixed(3)) };
 };
 window.ready = true;
 </script></body></html>

@@ -34,7 +34,7 @@ await page.route(`http://localhost:${PORT}/__fp.html`, (r) => r.fulfill({ conten
 await page.goto(`http://localhost:${PORT}/__fp.html`);
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
 for (const j of jobs) {
-  const fn = j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : 'fpShot';
+  const fn = j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : j.kind === 'model' ? 'modelShot' : j.kind === 'hand' ? 'handShot' : j.kind === 'glove' ? 'gloveShot' : 'fpShot';
   const res = await page.evaluate(([f, cfg]) => window[f](cfg), [fn, j]);
   await page.screenshot({ path: path.join(out, `${j.name}.png`) });
   console.log(j.name, JSON.stringify(res));

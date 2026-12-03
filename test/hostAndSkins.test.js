@@ -57,13 +57,13 @@ test('apariencia: la elección de cada jugador llega a los demás en el world_ti
   clearInterval(room.tickInterval);
   room.addHumanPlayer(sock('a'), 'Ana');
   room.addHumanPlayer(sock('b'), 'Beto');
-  room.setWeaponSkins('a', sanitizeWeaponSkins({ assault_rifle: 'glb:galil' }));
+  room.setWeaponSkins('a', sanitizeWeaponSkins({ assault_rifle: 'v2:rifle-m4t' }));
   room.startGame({ autoFillBots: false, botCount: 1 });
   room.tick();
   const dec = new WorldTickDecoder();
   let snap = null;
   for (const e of io.events) if (e.name === 'world_tick') snap = dec.decode(e.data);
-  assert.equal(snap.players.a.weaponSkins.assault_rifle, 'glb:galil');
+  assert.equal(snap.players.a.weaponSkins.assault_rifle, 'v2:rifle-m4t');
   assert.equal(snap.players.b.weaponSkins.assault_rifle, DEFAULT_WEAPON_SKINS.assault_rifle);
   const bot = Object.values(snap.players).find((p) => p.isBot);
   assert.ok(bot && bot.weaponSkins && WEAPON_VARIANTS.pistol.some((v) => v.id === bot.weaponSkins.pistol));

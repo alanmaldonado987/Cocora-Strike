@@ -326,6 +326,7 @@ export const lobbyMethods = {
 
     this.storm = this.createInitialStorm(rng);
     this.resetExplosives();
+    this.resetAirdrops();
     this.spawnInitialLoot(rng);
     this.spawnInitialWildlife(rng);
 

@@ -29,7 +29,7 @@ import {
   triggerDamageFlash
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
-import { SIGHTS, SNIPER_ZOOMS } from '/shared/sights.js';
+import { SIGHTS } from '/shared/sights.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
 
@@ -48,6 +48,7 @@ const WEAPON_SVG_PATHS = {
   lmg_m60: 'M6 20 L24 16 L44 15 L48 11 L70 11 L72 15 L114 15 L114 19 L80 19 L76 25 L64 25 L60 34 L52 34 L56 23 L40 22 L34 31 L26 31 L30 22 L6 25 Z M60 26 L72 26 L70 33 L62 33 Z',
   hmg_m2: 'M10 13 L40 13 L40 10 L60 10 L60 13 L116 13 L116 18 L60 18 L60 24 L40 24 L40 20 L22 20 L22 27 L16 27 L16 20 L10 20 Z M44 24 L50 24 L56 35 L36 35 Z',
   rocket_launcher: 'M6 14 L114 14 L114 22 L6 22 Z M40 22 L48 22 L46 32 L40 32 Z M62 22 L70 22 L68 30 L62 30 Z M2 12 L8 12 L8 24 L2 24 Z',
+  javelin: 'M4 15 L100 13 L112 11 L116 13 L116 23 L112 25 L100 23 L4 21 Z M58 6 L84 6 L84 13 L58 13 Z M66 23 L72 23 L72 31 L66 31 Z',
   mortar_60mm: 'M30 30 L84 8 L90 13 L36 34 Z M40 30 L28 36 L64 36 Z M58 22 L60 36 L64 36 L62 20 Z',
   tatuco: 'M8 16 L104 16 L112 18 L104 20 L8 20 Z M24 20 L32 20 L30 30 L24 30 Z M50 20 L56 20 L56 28 L50 28 Z',
   throwable: 'M52 12 L66 12 L66 8 L72 8 L76 12 L80 14 L72 16 C82 20 82 34 66 36 L54 36 C38 34 38 20 52 16 Z'
@@ -438,7 +439,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     if (!spec) {
       const sightId = localPlayer.getActiveSightId();
       if (wKey === 'sniper') {
-        sightText = `Zoom ${SNIPER_ZOOMS[localPlayer.sniperZoomIdx % SNIPER_ZOOMS.length].label}${sightId === 'night' ? ' · NV' : ''}`;
+        sightText = `Zoom ${localPlayer.currentSniperZoom().label}${sightId === 'night' ? ' · NV' : ''}`;
       } else if (sightId !== 'iron') {
         sightText = SIGHTS[sightId].short;
       }
@@ -453,7 +454,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setDatasetIfChanged(hudCache, 'chWeapon', ui.crosshair, 'weapon', wKey);
       const adsStr = localPlayer.aimingZoom && localPlayer.state === PLAYER_STATE.GROUND ? 'true' : 'false';
       setDatasetIfChanged(hudCache, 'chAds', ui.crosshair, 'ads', adsStr);
-      setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn ? 'on' : 'off');
+      setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || scope.mode === 'optic' ? 'on' : 'off');
       setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
     }
 

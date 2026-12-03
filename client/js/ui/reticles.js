@@ -33,6 +33,10 @@ export const RETICLE_SVG = Object.freeze({
   box:
     `<rect x="36" y="36" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6"/>` +
     L(6, 50, 30, 50, 1.2) + L(70, 50, 94, 50, 1.2) + L(50, 6, 50, 30, 1.2) + L(50, 70, 50, 94, 1.2) + C(50, 50, 1.6),
+  // Cazador 3-9x: cruz dúplex (brazos gruesos que se afinan cerca del centro), negra como en las de caza
+  duplex:
+    L(0, 50, 34, 50, 2.4) + L(66, 50, 100, 50, 2.4) + L(50, 66, 50, 100, 2.4) + L(50, 0, 50, 34, 2.4) +
+    L(34, 50, 49, 50, 0.7) + L(51, 50, 66, 50, 0.7) + L(50, 34, 50, 49, 0.7) + L(50, 51, 50, 66, 0.7),
   // Telescópica del francotirador: cruz fina con hueco, marcas milimétricas y punto rojo
   sniper:
     L(3, 50, 46, 50, 1) + L(54, 50, 97, 50, 1) + L(50, 3, 50, 46, 1) + L(50, 54, 50, 97, 1) +

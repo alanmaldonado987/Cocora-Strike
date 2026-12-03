@@ -116,6 +116,8 @@ export class VoxelWorld {
   disposeObjectTree(obj) {
     if (!obj) return;
     obj.traverse((child) => {
+      // Esqueleto propio (animales con huesos automáticos, quadrupedRig.js): su textura de huesos
+      if (child.isSkinnedMesh) child.skeleton?.dispose();
       if (
         child.geometry &&
         !this.sharedGeometries.has(child.geometry) &&

@@ -4,7 +4,7 @@
 // Los botones discretos (salto, agacharse, deslizarse, paracaídas) se encolan en `queuedButtonsMask` y se consumen
 // en el siguiente paso fijo de simulación (SIM_DT) para que cliente y servidor vean la misma secuencia.
 
-import { PLAYER_INPUT_BUTTONS, PLAYER_STATE } from '/shared/mapData.js';
+import { PLAYER_INPUT_BUTTONS, PLAYER_STATE, CAMERA_FEEL_CONFIG } from '/shared/mapData.js';
 import { getSettings, mapKey } from './settings.js';
 
 // Solicita Pointer Lock sin aceleración del sistema operativo (unadjustedMovement) con fallback seguro.
@@ -159,8 +159,14 @@ export const inputMethods = {
     document.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked || !this.active) return;
       const prefs = getSettings();
-      // Con óptica la sensibilidad baja con el FOV (0.00075 con el zoom de 22 grados de siempre; menos aún en 16X)
-      const sens = (this.aimingZoom ? 0.0014 * (this.isSniperScoped() ? Math.min(1, this.camera.fov / 41) : 1) : 0.0022) * prefs.sensitivity;
+      // Apuntando, la sensibilidad sigue la relación de tangentes del FOV (como CoD/PUBG): con un 4x el ratón mueve la
+      // vista lo mismo EN PANTALLA que sin zoom, sin sentirse "resbaloso"; más el multiplicador de apuntado de Ajustes
+      let sens = 0.0022 * prefs.sensitivity;
+      if (this.aimingZoom) {
+        const hipFov = (this.viewMode === 'first' ? CAMERA_FEEL_CONFIG.baseFirstFov : CAMERA_FEEL_CONFIG.baseThirdFov) + prefs.fov;
+        const ratio = Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((hipFov * Math.PI) / 360);
+        sens *= Math.min(1, Math.max(0.05, ratio)) * prefs.adsSensitivity;
+      }
       const deltaYaw = -e.movementX * sens;
       const deltaPitch = -e.movementY * sens * (prefs.invertY ? -1 : 1);
       this.yaw += deltaYaw;

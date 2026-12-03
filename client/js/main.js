@@ -45,6 +45,9 @@ import { createMainMenu } from './ui/mainMenu.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
 import { createPracticeArsenal } from './ui/practiceArsenal.js';
+import { updateJavelinHud } from './ui/javelinHud.js';
+import { createCratePanel } from './ui/cratePanel.js';
+import { createAirdropFx } from './world/airdrops.js';
 import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
@@ -66,6 +69,7 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
+import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx } from './world/explosivesFx.js';
 import { createDecals } from './world/decals.js';
@@ -139,6 +143,7 @@ const preloadJobs = [
   preloadSoldierModel(),
   preloadWeaponVariantSources(),
   preloadTerrainTextures(),
+  preloadGroundCoverTextures(),
   physicsReady
 ];
 let preloadDone = 0;
@@ -235,7 +240,14 @@ function hideOpticsUi() {
 const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState });
 // Arcos rojos alrededor de la mira que señalan de dónde viene cada golpe recibido
 const damageIndicator = createDamageIndicator();
-const minimap = createMinimap({ canvas: ui.minimapCanvas, world, localPlayer, getStormState, getPlaneState });
+const minimap = createMinimap({
+  canvas: ui.minimapCanvas,
+  world,
+  localPlayer,
+  getStormState,
+  getPlaneState,
+  getAirdrops: () => airdropFx
+});
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({
@@ -257,6 +269,13 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
+  }
+});
+// Paquete de suministros: C-130 y caja en paracaídas; al tocar suelo, humo verde que se ve desde lejos
+let airdropSmokeId = 0;
+const airdropFx = createAirdropFx(scene, {
+  onLanded: ({ x, y, z }) => {
+    explosivesFx.addArea({ id: `airdrop_smoke_${++airdropSmokeId}`, kind: 'smoke', x, y, z, r: 2.4, durationMs: 30000, color: '#4ade80' });
   }
 });
 // En partida la apariencia de cada ranura la decide el servidor (el botín recogido trae su propio modelo)
@@ -438,6 +457,7 @@ const net = new NetworkManager(scene, {
     localPlayer.throwables = {};
     lastServerSkins = null;
     explosivesFx.reset();
+    airdropFx.reset();
     decals.clear();
     gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
@@ -602,21 +622,30 @@ const net = new NetworkManager(scene, {
     world.removeLootItem(data.lootId);
     invalidateHudSensors(hudSensorState);
     if (data.playerId === net.selfId) {
-      audio.playPickup();
-      localPlayer.hp = data.hp;
-      localPlayer.medkits = data.medkits;
-      localPlayer.bandages = data.bandages ?? localPlayer.bandages;
-      localPlayer.equipped = data.equipped;
-      localPlayer.weapons = data.weapons;
-      localPlayer.reserveAmmo = data.reserveAmmo;
-      if (data.throwables) localPlayer.throwables = data.throwables;
-      // El modelo recogido (variante) pasa a ser el de su ranura, en primera y tercera persona
-      if (data.weaponSkins) applyServerSkins(data.weaponSkins);
-      localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
+      applyLootedInventory(data);
       // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
       if (data.sight) localPlayer.grantSight(data.sight);
       hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
+  },
+
+  // Alguien tomó algo de una caja militar: contenido nuevo (o la caja desaparece si quedó vacía)
+  onCrateTaken(data) {
+    const item = world.lootItemsData.get(data.lootId);
+    if (item) item.contents = data.contents;
+    if (!data.contents.length) world.removeLootItem(data.lootId);
+    invalidateHudSensors(hudSensorState);
+    cratePanel.update(data.lootId, data.contents);
+    if (data.playerId === net.selfId) applyLootedInventory(data);
+  },
+
+  onAirdropInbound(data) {
+    airdropFx.start(data, performance.now());
+    hud.showToast('✈️ ¡Paquete de suministros en camino! Míralo en el minimapa');
+  },
+
+  onAirdropLanded(data) {
+    airdropFx.landed(data);
   },
 
   onLootSpawned(data) {
@@ -835,6 +864,12 @@ const net = new NetworkManager(scene, {
     audio.playReload(); // clic de cierre (la toma de recarga sonó al empezar)
   },
 
+  // Munición que entró a mitad de recarga (cargador dentro, cada cartucho de la escopeta)
+  onAmmoUpdate(data) {
+    localPlayer.weapons = data.weapons;
+    localPlayer.reserveAmmo = data.reserveAmmo;
+  },
+
   onHealStarted(data) {
     if (!data || data.playerId === net.selfId) {
       localPlayer.beginClientHeal(data?.itemType || 'medkit', data?.durationMs || 2000);
@@ -910,6 +945,7 @@ const net = new NetworkManager(scene, {
     }
     gameMenu.close();
     explosivesFx.reset();
+    airdropFx.reset();
     decals.clear();
     gunFx.clear();
     // Fuera de partida vuelven las apariencias elegidas en la armería
@@ -1032,6 +1068,29 @@ function releaseRevive() {
 const scoreboard = createScoreboard();
 /** La partida en curso es de práctica (todas las armas; el menú Esc ofrece elegir cualquiera). */
 let practiceMatch = false;
+/** Inventario propio tras recoger botín o saquear una caja (lo manda el servidor). */
+function applyLootedInventory(data) {
+  audio.playPickup();
+  if (data.hp !== undefined) localPlayer.hp = data.hp;
+  localPlayer.medkits = data.medkits;
+  localPlayer.bandages = data.bandages ?? localPlayer.bandages;
+  localPlayer.equipped = data.equipped;
+  localPlayer.weapons = data.weapons;
+  localPlayer.reserveAmmo = data.reserveAmmo;
+  if (data.throwables) localPlayer.throwables = data.throwables;
+  // El modelo recogido (variante) pasa a ser el de su ranura, en primera y tercera persona
+  if (data.weaponSkins) applyServerSkins(data.weaponSkins);
+  localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
+}
+
+// Panel de saqueo de las cajas militares; al cerrarlo se vuelve a capturar el ratón para seguir jugando
+const cratePanel = createCratePanel({
+  onTake: (lootId, index) => net.requestCrateTake(lootId, index),
+  onClose: () => {
+    if (inGameView() && localPlayer.alive && !gameMenu.isOpen()) renderer.domElement.requestPointerLock?.();
+  }
+});
+
 const practiceArsenal = createPracticeArsenal({
   getCurrent: () => ({ equipped: localPlayer.equipped, skins: localPlayer.weaponSkins }),
   onDummiesHere() {
@@ -1091,7 +1150,7 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => scoreboard.hide());
 // Esc suelta el ratón (lo hace el navegador): en partida, eso abre el menú
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen()) gameMenu.open();
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen()) gameMenu.open();
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
@@ -1107,6 +1166,13 @@ document.addEventListener('pointerlockchange', () => {
     practiceArsenal.close();
   }
 });
+// Caja militar abierta: se cierra al alejarse, al morir o si la caja desapareció
+setInterval(() => {
+  if (!cratePanel.isOpen()) return;
+  const item = world.lootItemsData.get(cratePanel.openId());
+  const far = !item || Math.hypot(item.x - localPlayer.x, item.z - localPlayer.z) > 3.6 || Math.abs(item.y - localPlayer.y) > 2.2;
+  if (far || !localPlayer.alive || !inGameView()) cratePanel.close();
+}, 250);
 // Soltar el arma en la mano (Y por defecto, se cambia en Ajustes → Controles): queda en el suelo para un aliado
 window.addEventListener('keydown', (e) => {
   if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive) return;
@@ -1158,6 +1224,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   audio.stopAmbience?.();
   audio.setMusicEnabled(true);
   explosivesFx.reset();
+  airdropFx.reset();
   localPlayer.active = false;
   ui.hudScreen.classList.add('hidden');
   hideOpticsUi();
@@ -1180,6 +1247,7 @@ world.wildlifeClock = net.serverClock;
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
 localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
+localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
@@ -1211,6 +1279,17 @@ localPlayer.onGrenadePin = () => audio.playGrenadePin();
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
 localPlayer.onDeployHint = (msg) => hud.showToast(msg);
+// Javelin: retícula de fijado y blancos (jugadores remotos en tierra, vivos)
+localPlayer.onJavelinLock = (st) => updateJavelinHud(st);
+localPlayer.getLockCandidates = () => {
+  const out = [];
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || e.state !== PLAYER_STATE.GROUND || !e.avatar?.root) continue;
+    const p = e.avatar.root.position;
+    out.push({ id: e.id, x: p.x, y: p.y, z: p.z });
+  }
+  return out;
+};
 localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
   hud.showToast(picked ? `🔭 Mira montada: ${label} · T para cambiar` : `🔭 Mira: ${label}`);
@@ -1223,7 +1302,12 @@ localPlayer.onBreakWindowRequest = (windowId) => net.requestBreakWindow(windowId
 localPlayer.onInteractRequest = () => {
   const currentInteractable = hud.getInteractable();
   if (!currentInteractable) return;
-  if (currentInteractable.kind === 'loot') {
+  const lootItem = currentInteractable.kind === 'loot' ? world.lootItemsData.get(currentInteractable.id) : null;
+  if (lootItem?.type === 'crate') {
+    // Caja militar: abre el panel de saqueo y suelta el ratón para poder hacer clic
+    cratePanel.open(lootItem);
+    document.exitPointerLock?.();
+  } else if (currentInteractable.kind === 'loot') {
     net.requestPickup(currentInteractable.id);
   } else if (currentInteractable.kind === 'door') {
     net.requestInteractDoor(currentInteractable.id);
@@ -1369,10 +1453,10 @@ function updateGameAudio(dt) {
   s.fireProximity = inGame ? explosivesFx.fireProximity(localPlayer.x, localPlayer.z) : 0;
   const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
   s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
-  s.planeDistance =
-    planeState && planeState.active !== false && world.planeSmoothPos
-      ? camera.position.distanceTo(world.planeSmoothPos)
-      : 1e9;
+  s.planeDistance = Math.min(
+    planeState && planeState.active !== false && world.planeSmoothPos ? camera.position.distanceTo(world.planeSmoothPos) : 1e9,
+    airdropFx.nearestPlaneDistance(camera.position) // el C-130 de suministros también suena al pasar
+  );
   audio.updateAmbience?.(s);
 }
 
@@ -1468,6 +1552,7 @@ function renderFrame(dt, elapsed) {
   net.sendPlayerState(localPlayer);
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
+  airdropFx.update(performance.now());
   gunFx.update(dt);
   hud.update(dt);
   teamHud.update();

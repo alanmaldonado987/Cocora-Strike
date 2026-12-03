@@ -38,7 +38,7 @@ export function measureWeapon(root, slot) {
   const box = new THREE.Box3();
   const tmp = new THREE.Box3();
   root.traverse((o) => {
-    if (!o.isMesh || !o.visible || o.userData.isOptic) return;
+    if (!o.isMesh || !o.visible || o.userData.isOptic || o.userData.isKit) return;
     if (skip.some((s) => under(o, s))) return;
     meshes.push(o);
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
@@ -154,5 +154,21 @@ export function measureWeapon(root, slot) {
   const support = handgun
     ? { x: 0.03, y: gripY, z: gripZ, style: 'side' }
     : { x: 0, y: sb - 0.018, z: szz, style: 'under' };
-  return { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
+  const out = { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
+  // Miras de hierro y riel conocidos (ironSights.js): mandan sobre lo medido con rayos
+  const iron = root.userData.ironLine;
+  if (iron) {
+    out.rearSightZ = iron.rz;
+    out.lineY = iron.ry;
+    out.frontTop = iron.fy;
+    out.frontSightZ = iron.fz;
+    out.sightX = iron.x ?? 0;
+    out.fixedLine = true;
+  }
+  const rail = root.userData.rail;
+  if (rail) {
+    out.sightTop = rail.top;
+    out.mountZ = (rail.z0 + rail.z1) / 2;
+  }
+  return out;
 }

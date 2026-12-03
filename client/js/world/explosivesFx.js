@@ -52,7 +52,7 @@ for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo]) markSharedCocoraResourc
 function createProjectileMesh(type) {
   if (THROWABLE_IDS.has(type)) return createWeaponVariantMesh('throwable', type);
   const g = new THREE.Group();
-  if (type === 'rocket') {
+  if (type === 'rocket' || type === 'javelin') {
     g.add(new THREE.Mesh(rocketBodyGeo, baseMats.rocketBody), new THREE.Mesh(rocketTipGeo, baseMats.rocketTip));
   } else {
     g.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
@@ -181,7 +181,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         if (moving) p.mesh.lookAt(x + _dir.x, y + _dir.y, z + _dir.z);
         // Estela de humo del cohete
         p.trailAccum += dt;
-        if (moving && p.type === 'rocket' && p.trailAccum > 0.03) {
+        if (moving && (p.type === 'rocket' || p.type === 'javelin') && p.trailAccum > 0.03) {
           p.trailAccum = 0;
           spawnPuff(x, y, z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
         }
@@ -314,6 +314,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         const a = Math.random() * Math.PI * 2;
         const d = Math.sqrt(Math.random()) * r * 0.75;
         const m = new THREE.Mesh(puffGeo, baseMats.smoke.clone());
+        if (data.color) m.material.color.set(data.color); // humo de color (p. ej. verde del paquete aéreo)
         const size = r * (0.35 + Math.random() * 0.3);
         m.position.set(data.x + Math.cos(a) * d, gy + size * 0.55 + Math.random() * r * 0.35, data.z + Math.sin(a) * d);
         m.userData = { size, drift: (Math.random() - 0.5) * 0.25, phase: Math.random() * 6 };

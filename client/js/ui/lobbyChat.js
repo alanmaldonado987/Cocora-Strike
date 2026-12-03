@@ -35,7 +35,7 @@ export function createLobbyChat({ root, net, getSelfId }) {
     <header class="lb-chat-head">💬 Chat de la sala</header>
     <ul class="lb-chat-list" aria-live="polite"><li class="lb-chat-empty">Nadie ha escrito todavía. ¡Saluda!</li></ul>
     <form class="lb-chat-form" autocomplete="off">
-      <input type="text" class="lb-chat-input" maxlength="${CHAT_INPUT_MAX}" placeholder="Escribe un mensaje…" aria-label="Mensaje para la sala" spellcheck="false" />
+      <input type="text" class="lb-chat-input" maxlength="${CHAT_INPUT_MAX}" placeholder="Pulsa Enter para escribir a la sala…" aria-label="Mensaje para la sala" spellcheck="false" />
       <button type="submit" class="lb-chat-send" title="Enviar">➤</button>
     </form>`;
   const list = root.querySelector('.lb-chat-list');
@@ -52,6 +52,16 @@ export function createLobbyChat({ root, net, getSelfId }) {
   input.addEventListener('keydown', (e) => {
     e.stopPropagation(); // que las teclas del chat no lleguen a los atajos de la sala (M = silenciar, etc.)
     if (e.key === 'Escape') input.blur();
+  });
+
+  // Enter en la sala (sin otra caja de texto activa) pone el cursor en el chat, como en los shooters de consola
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.repeat) return;
+    if (root.closest('.overlay-screen')?.classList.contains('hidden') || !root.offsetParent) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    input.focus();
   });
 
   function add(msg) {

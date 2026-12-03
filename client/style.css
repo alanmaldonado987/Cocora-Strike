@@ -1504,20 +1504,10 @@ select:disabled {
 .lobby-v2 .lb-card-loadout { min-height: 112px; background: linear-gradient(135deg, rgba(120, 53, 15, 0.85), rgba(15, 23, 42, 0.9)); }
 .lobby-v2 .lb-card-armory { background: linear-gradient(135deg, rgba(30, 64, 175, 0.75), rgba(15, 23, 42, 0.9)); }
 .lobby-v2 .lb-card-emoji { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 34px; opacity: 0.85; }
-.lobby-v2 .lb-card-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.lobby-v2 .lb-card-small { min-height: 64px; justify-content: flex-end; }
-.lobby-v2 .lb-card-small .lb-card-title { font-size: 14px; }
-.lobby-v2 .lb-card-small .lb-card-emoji { top: 10px; right: 10px; transform: none; font-size: 22px; }
-.lobby-v2 .lb-news {
-  display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; border-radius: 12px;
-  background: rgba(2, 6, 23, 0.72); border-left: 3px solid #dc2626; color: #e2e8f0; font-size: 12px;
-}
-.lobby-v2 .lb-news strong { font-size: 14px; color: #f8fafc; }
-.lobby-v2 .lb-news-tag { align-self: flex-start; font-size: 9px; font-weight: 900; letter-spacing: 0.14em; padding: 2px 6px; border-radius: 4px; background: #dc2626; color: #fff; }
 
 /* --- Modos (derecha) --- */
 .lobby-v2 .lb-right {
-  position: absolute; right: 18px; top: 92px; bottom: 104px; width: min(300px, 24vw);
+  position: absolute; right: 18px; top: 92px; width: min(300px, 24vw);
   display: flex; flex-direction: column; gap: 12px; z-index: 2; pointer-events: none;
 }
 .lobby-v2 .lb-right > * { pointer-events: auto; }
@@ -1593,9 +1583,6 @@ select:disabled {
 @media (max-width: 1100px) {
   .lobby-v2 .lb-stats { display: none; }
   .lobby-v2 .lb-showcase { left: 18%; right: 22%; }
-}
-@media (max-height: 640px) {
-  .lobby-v2 .lb-news { display: none; }
 }
 
 /* ==================== MENÚ DEL ESPECTADOR (Esc estando eliminado) ==================== */
@@ -2008,20 +1995,31 @@ select:disabled {
 .weapon-sight.hidden { display: none; }
 .weapon-header-row { display: flex; align-items: baseline; }
 
-/* --- Chat de la sala (columna derecha, bajo los modos) --- */
+/* --- Chat de la sala: franja horizontal y transparente abajo a la izquierda (sobre la barra inferior) --- */
 .lobby-v2 .lb-chat {
-  flex: 1 1 auto; min-height: 140px;
-  display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;
-  background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.25); backdrop-filter: blur(4px);
+  position: absolute; left: 18px; bottom: 92px; width: min(620px, 44vw); z-index: 2;
+  display: flex; flex-direction: column; gap: 4px; background: none; border: 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.7);
 }
-.lobby-v2 .lb-chat-head { padding: 8px 12px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #fde68a; border-bottom: 1px solid rgba(148, 163, 184, 0.2); }
-.lobby-v2 .lb-chat-list { flex: 1; margin: 0; padding: 6px 10px; list-style: none; overflow-y: auto; font-size: 13px; line-height: 1.35; color: #e2e8f0; }
-.lobby-v2 .lb-chat-line { margin: 3px 0; word-wrap: break-word; overflow-wrap: anywhere; }
-.lobby-v2 .lb-chat-line time { margin-right: 6px; font-size: 10px; color: #64748b; }
-.lobby-v2 .lb-chat-line b { color: #93c5fd; }
+.lobby-v2 .lb-chat-head { display: none; }
+.lobby-v2 .lb-chat-list {
+  margin: 0; padding: 0; list-style: none; max-height: 132px; overflow-y: auto; scrollbar-width: none;
+  font-size: 14px; line-height: 1.4; color: #f1f5f9;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+}
+.lobby-v2 .lb-chat-list::-webkit-scrollbar { display: none; }
+.lobby-v2 .lb-chat-line { margin: 1px 0; overflow-wrap: anywhere; }
+.lobby-v2 .lb-chat-line::before { content: '[Sala] '; font-weight: 800; color: #facc15; }
+.lobby-v2 .lb-chat-line time { display: none; }
+.lobby-v2 .lb-chat-line b { color: #7dd3fc; }
 .lobby-v2 .lb-chat-self b { color: #facc15; }
-.lobby-v2 .lb-chat-empty { color: #64748b; font-style: italic; text-align: center; margin-top: 12px; }
-.lobby-v2 .lb-chat-form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid rgba(148, 163, 184, 0.2); }
-.lobby-v2 .lb-chat-input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(2, 6, 23, 0.7); color: #f8fafc; font-size: 13px; }
-.lobby-v2 .lb-chat-input:focus { outline: none; border-color: #facc15; }
-.lobby-v2 .lb-chat-send { padding: 0 12px; border: 0; border-radius: 8px; background: #facc15; color: #111827; font-weight: 900; cursor: pointer; }
+.lobby-v2 .lb-chat-empty { color: rgba(226, 232, 240, 0.6); font-style: italic; }
+.lobby-v2 .lb-chat-form { display: flex; align-items: center; gap: 8px; }
+.lobby-v2 .lb-chat-input {
+  flex: 1; min-width: 0; padding: 5px 2px; border: 0; border-bottom: 1px solid rgba(248, 250, 252, 0.35); border-radius: 0;
+  background: transparent; color: #f8fafc; font-size: 14px; text-shadow: inherit;
+}
+.lobby-v2 .lb-chat-input::placeholder { color: rgba(226, 232, 240, 0.55); }
+.lobby-v2 .lb-chat-input:focus { outline: none; border-bottom-color: #facc15; }
+.lobby-v2 .lb-chat-send { padding: 2px 6px; border: 0; background: transparent; color: #facc15; font-size: 16px; font-weight: 900; cursor: pointer; text-shadow: inherit; }
+@media (max-height: 700px) { .lobby-v2 .lb-chat-list { max-height: 84px; } }

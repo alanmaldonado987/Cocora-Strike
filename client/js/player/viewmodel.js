@@ -11,7 +11,7 @@ import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';
 import { createFirstPersonArms } from './soldierAvatar.js';
-import { solveTwoBoneIK } from './boneIK.js';
+import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
@@ -52,7 +52,15 @@ const MELEE_SWINGS = [
 
 // Espacio libre mínimo (m) entre la cámara del viewmodel y el punto más cercano del arma (culata): evita que el arma
 // atraviese el plano cercano o tape la vista, en cadera y al apuntar
-const FP_MIN_CLEARANCE_HIP = 0.1;
+// En cadera la culata sale por la esquina inferior derecha (fuera del encuadre): puede pasar por detrás del plano de
+// la cámara, como en los shooters modernos; antes se empujaba el arma adelante y se veía pequeña y lejana
+const FP_MIN_CLEARANCE_HIP = -0.12;
+/** Polos de los codos (cámara del arma): abajo y algo hacia fuera, como al sostener un arma de verdad. */
+const FP_ELBOW_POLE = { Left: new THREE.Vector3(-0.02, -0.8, -0.18), Right: new THREE.Vector3(0.5, -0.75, -0.02) };
+const _fpPole = new THREE.Vector3();
+/** Posición de cadera del pivote del arma (cámara del arma): armas largas y cortas. */
+const FP_HIP_LONG = new THREE.Vector3(0.15, -0.19, -0.34);
+const FP_HIP_PISTOL = new THREE.Vector3(0.19, -0.175, -0.33);
 const FP_MIN_CLEARANCE_ADS = 0.16;
 // Frecuencias (rad/s) de los resortes críticamente amortiguados de las transiciones (sin rebote ni saltos de velocidad)
 // Velocidad de apuntado por arma (rad/s del resorte ADS): las pesadas tardan más en subir el arma al ojo
@@ -475,7 +483,8 @@ export class FirstPersonWeaponRig {
     _fpBox.setFromObject(holder);
     if (!Number.isFinite(_fpBox.max.z)) return;
     const rear = _fpBox.max.z; // punto del arma más cercano a la cámara (en el espacio del pivote del arma)
-    const hip = ud.hipPos ? ud.hipPos.z : -0.44;
+    const short = holder === this.models.pistol || holder === this.models.revolver;
+    const hip = ud.hipPos ? ud.hipPos.z : short ? FP_HIP_PISTOL.z : FP_HIP_LONG.z;
     const ads = ud.adsPos ? ud.adsPos.z : -0.35;
     ud.zShiftHip = Math.max(0, hip + rear - -FP_MIN_CLEARANCE_HIP);
     // Con la línea de mira calculada (applyAds) el alivio del ojo ya garantiza el despeje
@@ -655,16 +664,18 @@ export class FirstPersonWeaponRig {
     this.recoilPitch *= Math.exp(-14 * dt);
 
     // Posición ADS despejada sin asignaciones new THREE.Vector3 por fotograma
-    _fpHipPos.set(0.17, -0.2, -0.41);
+    // Cadera como en los shooters modernos: el arma grande en la esquina inferior derecha, cerca de la cámara (los
+    // brazos quedan doblados con el codo abajo en vez de estirados desde el borde de la pantalla)
+    _fpHipPos.set(FP_HIP_LONG.x, FP_HIP_LONG.y, FP_HIP_LONG.z);
     _fpAdsPos.set(0.095, -0.172, -0.35);
     if (this.currentWeapon === 'fists') {
       _fpHipPos.set(0.28, -0.22, -0.42);
       _fpAdsPos.copy(_fpHipPos);
     } else if (this.currentWeapon === 'pistol' || this.currentWeapon === 'revolver') {
-      _fpHipPos.set(0.21, -0.18, -0.38);
+      _fpHipPos.set(FP_HIP_PISTOL.x, FP_HIP_PISTOL.y, FP_HIP_PISTOL.z);
       _fpAdsPos.set(0.075, -0.152, -0.32);
     } else if (this.currentWeapon === 'assault_rifle') {
-      _fpHipPos.set(0.17, -0.2, -0.41);
+      _fpHipPos.set(FP_HIP_LONG.x, FP_HIP_LONG.y, FP_HIP_LONG.z);
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
 
@@ -925,6 +936,12 @@ export class FirstPersonWeaponRig {
     }
     this.extendReach(bonesPrefix, hand, _fpTarget);
     solveTwoBoneIK(b.get(bonesPrefix + 'Arm'), b.get(bonesPrefix + 'ForeArm'), hand, _fpTarget, 1);
+    const pole = FP_ELBOW_POLE[bonesPrefix];
+    if (pole) {
+      _fpPole.copy(pole);
+      this.camera.localToWorld(_fpPole);
+      swingElbowToPole(b.get(bonesPrefix + 'Arm'), b.get(bonesPrefix + 'ForeArm'), hand, _fpPole, 1);
+    }
     arms.setHandWorldQuat(hand, handQuat);
   }
 

@@ -86,7 +86,7 @@ html, body {
   font-weight: 800;
   font-size: 0.82rem;
   cursor: pointer;
-  backdrop-filter: blur(6px);
+  /* sin backdrop-filter: el fondo ya es opaco y el desenfoque se recalculaba en cada fotograma sobre el juego */
   transition: transform 0.12s, background 0.15s;
 }
 
@@ -496,6 +496,15 @@ kbd {
   justify-content: center;
   /* Como una mira real: fuera de la lente todo negro, con el borde de la lente difuminado */
   background: radial-gradient(circle, transparent 31%, rgba(0, 0, 0, 0.55) 33%, #000 35.5%, #000 100%);
+}
+
+/* 1.5x / 2x: lente grande, se ve buena parte de alrededor (poco aumento) */
+.sniper-scope.wide {
+  background: radial-gradient(circle, transparent 41%, rgba(0, 0, 0, 0.5) 43%, #000 45.5%, #000 100%);
+}
+.sniper-scope.wide .scope-circle {
+  width: min(88vh, 88vw);
+  height: min(88vh, 88vw);
 }
 
 .scope-circle {

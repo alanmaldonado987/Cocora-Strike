@@ -45,7 +45,7 @@ test('miras: retícula al infinito en las de 1x y en las abiertas; las abiertas 
   for (const id of ['red_dot', 'reflex', 'holo', 'x1_5', 'x2']) assert.ok(opticParts(createOpticModel(SIGHTS[id]))?.glass, id);
   for (const id of ['x2_5', 'x3', 'x4', 'night', 'hunter_scope']) assert.equal(opticParts(createOpticModel(SIGHTS[id]))?.glass, null, id);
   for (const id of ['x1_5', 'x2']) {
-    assert.ok(SIGHTS[id].open);
+    assert.ok(SIGHTS[id].scope && !SIGHTS[id].open, `${id}: con la vista por la mira a pantalla completa`);
     const hide = opticParts(createOpticModel(SIGHTS[id])).adsHide;
     assert.ok(hide.length > 3, `${id}: oculta el cuerpo`);
   }

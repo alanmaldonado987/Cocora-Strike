@@ -780,6 +780,7 @@ export const weaponMethods = {
     const info = this._scopeInfo;
     info.mode = SCOPE_NONE;
     info.nv = false;
+    info.wide = false;
     const sightId = this.getSightFor(this.equipped);
     info.sightId = sightId;
     const canAim = this.alive && this.state === PLAYER_STATE.GROUND && this.aimingZoom && !this.reloading && !this.isSwimming;
@@ -816,6 +817,8 @@ export const weaponMethods = {
         info.zoomLabel = '';
       } else if (s.scope) {
         info.mode = 'scope';
+        // 1.5x/2x: lente más grande (se ve más alrededor), como las de poco aumento de los battle royale
+        info.wide = s.magnification <= 2;
         info.reticle = s.reticle;
         info.color = s.reticleColor || s.color;
         info.nv = s.nightVision;

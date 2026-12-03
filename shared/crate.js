@@ -72,10 +72,14 @@ export function crateEntryColor(entry) {
 
 /**
  * Aplica una entrada de caja al jugador (mutándolo). Devuelve la entrada que queda en la caja (lo que no cupo) o
- * null si se la llevó entera; `taken` dice si tomó algo.
+ * null si se la llevó entera; `taken` dice si tomó algo. Con `swap` (el jugador eligió esa arma en el panel) y ya
+ * teniendo esa ranura con OTRA variante, se cambian: se lleva la de la caja y deja la suya (como en PUBG).
+ * @param {any} p
+ * @param {any} entry
+ * @param {boolean} [swap]
  * @returns {{ taken: boolean, rest: object | null }}
  */
-export function applyCrateEntry(p, entry) {
+export function applyCrateEntry(p, entry, swap = false) {
   switch (entry.kind) {
     case 'weapon': {
       const spec = WEAPONS[entry.type];
@@ -87,6 +91,17 @@ export function applyCrateEntry(p, entry) {
         if (spec.ownReserve) slot.reserve = (slot.reserve || 0) + (entry.reserve || 0);
         if (entry.variant) p.weaponSkins = { ...p.weaponSkins, [entry.type]: entry.variant };
         if (p.equipped === 'fists') p.equipped = entry.type;
+      } else if (swap && entry.variant && entry.variant !== p.weaponSkins?.[entry.type]) {
+        // Cambio de arma: la suya (con su cargador) queda en la caja y se lleva la de la caja
+        const mine = { kind: 'weapon', type: entry.type, variant: p.weaponSkins?.[entry.type] || null, mag: slot.mag || 0, reserve: 0 };
+        if (spec.ownReserve) {
+          mine.reserve = slot.reserve || 0;
+          slot.reserve = entry.reserve || 0;
+        }
+        slot.mag = Math.min(spec.magSize ?? entry.mag, entry.mag || 0);
+        p.weaponSkins = { ...p.weaponSkins, [entry.type]: entry.variant };
+        p.equipped = entry.type;
+        return { taken: true, rest: mine };
       } else if (spec.ownReserve) {
         // Ya la tiene: se queda con la munición
         slot.reserve = (slot.reserve || 0) + (entry.mag || 0) + (entry.reserve || 0);
@@ -138,7 +153,7 @@ export function takeFromCrate(p, contents, index) {
       next.push(entry);
       return;
     }
-    const { taken, rest } = applyCrateEntry(p, entry);
+    const { taken, rest } = applyCrateEntry(p, entry, index !== 'all');
     tookAny ||= taken;
     if (rest) next.push(rest);
   });

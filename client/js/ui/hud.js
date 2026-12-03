@@ -419,6 +419,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const reflexOn = scope.mode === 'dot';
     const nvOn = sniperScoped && scope.nv;
     toggleClassIfChanged(hudCache, 'scopeHidden', ui.sniperScopeOverlay, 'hidden', !sniperScoped);
+    toggleClassIfChanged(hudCache, 'scopeWide', ui.sniperScopeOverlay, 'wide', sniperScoped && Boolean(scope.wide));
     toggleClassIfChanged(hudCache, 'reflexHidden', ui.reflexReticle, 'hidden', !reflexOn);
     toggleClassIfChanged(hudCache, 'nvHidden', ui.nvOverlay, 'hidden', !nvOn);
     toggleClassIfChanged(hudCache, 'nvActive', ui.gameContainer, 'nv-active', nvOn);

@@ -207,6 +207,14 @@ export const sanitizers = {
     return lootId === null ? null : { lootId };
   },
 
+  // Saquear la caja de un jugador caído: sin este saneador el mensaje llegaba sin datos y no se podía tomar nada
+  [C2S.CRATE_TAKE]: (p) => {
+    if (!isObject(p)) return null;
+    const lootId = id(p.lootId);
+    const index = p.index === 'all' ? 'all' : Number.isInteger(p.index) && p.index >= 0 && p.index < 256 ? p.index : null;
+    return lootId === null || index === null ? null : { lootId, index };
+  },
+
   [C2S.PLAYER_INTERACT_DOOR]: (p) => {
     const doorId = isObject(p) ? id(p.doorId) : null;
     return doorId === null ? null : { doorId };
@@ -234,6 +242,7 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_HEAL]: 6,
   [C2S.PLAYER_CANCEL_HEAL]: 6,
   [C2S.PLAYER_PICKUP]: 15,
+  [C2S.CRATE_TAKE]: 15,
   [C2S.PLAYER_DROP_WEAPON]: 4,
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,

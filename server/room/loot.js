@@ -54,7 +54,7 @@ export function pickSightLootType(r) {
   return sightLootType(ATTACHABLE_SIGHT_IDS[ATTACHABLE_SIGHT_IDS.length - 1]);
 }
 /** Parte del botín al azar que son miras. */
-const SIGHT_LOOT_SHARE = 0.11;
+const SIGHT_LOOT_SHARE = 0.17;
 
 /** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
 const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);

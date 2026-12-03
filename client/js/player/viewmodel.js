@@ -58,6 +58,8 @@ const FP_MIN_CLEARANCE_HIP = -0.12;
 /** Polos de los codos (cámara del arma): abajo y algo hacia fuera, como al sostener un arma de verdad. */
 const FP_ELBOW_POLE = { Left: new THREE.Vector3(-0.02, -0.8, -0.18), Right: new THREE.Vector3(0.5, -0.75, -0.02) };
 const _fpPole = new THREE.Vector3();
+/** Mano de apoyo bajo el guardamanos: cuánto rodean los dedos (0 = hacia la boca, 1 = perpendiculares al cañón). */
+const SUPPORT_WRAP = 0.55;
 /** Posición de cadera del pivote del arma (cámara del arma): armas largas y cortas. */
 const FP_HIP_LONG = new THREE.Vector3(0.15, -0.19, -0.34);
 const FP_HIP_PISTOL = new THREE.Vector3(0.19, -0.175, -0.33);
@@ -911,8 +913,12 @@ export class FirstPersonWeaponRig {
       _fpV.set(0, 0, 1);
       _fpV2.set(-1, 0, 0);
     } else {
-      _fpV.set(-1, 0, 0);
-      _fpV2.set(0, 1, 0);
+      // Bajo el guardamanos: dedos en diagonal hacia delante y rodeando por la derecha (no perpendiculares al cañón:
+      // con el antebrazo llegando desde abajo a la izquierda eso doblaba la muñeca ~90° y se veía torcida), palma
+      // arriba y algo inclinada hacia la izquierda del arma
+      _fpV.set(-SUPPORT_WRAP, 0.08, 1 - SUPPORT_WRAP).normalize();
+      _fpV2.set(0.4, 1, 0);
+      _fpV2.addScaledVector(_fpV, -_fpV2.dot(_fpV)).normalize();
     }
     _fpV3.crossVectors(_fpV, _fpV2);
     _fpM1.makeBasis(_fpV, _fpV2, _fpV3).multiply(this._leftInv);

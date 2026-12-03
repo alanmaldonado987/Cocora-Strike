@@ -89,6 +89,9 @@ const smoothStep = (a, b, x) => {
 // Curación en primera persona: el antebrazo izquierdo delante y la mano derecha da vueltas con la venda alrededor;
 // la venda crece sobre el antebrazo con el progreso. Puntos en el espacio de la cámara del arma (m).
 const HEAL_LEFT_HAND = new THREE.Vector3(0.02, -0.17, -0.44);
+// Manos al conducir (espacio de la cámara): volante del Hummer y manubrio de moto y bicicleta
+const DRIVE_WHEEL = Object.freeze({ r: 0.17, y: -0.36, z: -0.46, turn: 1.6 });
+const DRIVE_BAR = Object.freeze({ r: 0.27, y: -0.34, z: -0.5, turn: 0.5 });
 const HEAL_WRAP_CENTER = new THREE.Vector3(-0.09, -0.2, -0.46);
 const HEAL_WRAP_RADIUS = 0.06;
 const HEAL_WRAP_TURNS_PER_SEC = 1.7;
@@ -587,8 +590,19 @@ export class FirstPersonWeaponRig {
   }
 
   update(dt, info) {
+    // Conduciendo: sin arma, las dos manos en el volante o el manubrio
+    if (info.visible && info.driving) {
+      this.pivot.visible = false;
+      this.flashLight.intensity = 0;
+      this.solveDriveArms(info);
+      return;
+    }
+    if (this._driveArmsShown) {
+      this._driveArmsShown = false;
+      if (this.arms) this.arms.root.visible = false;
+    }
     // Tras la máscara de una óptica el arma no se dibuja (el overlay ya la tapa); punto rojo/holográfica/hierro la muestran
-    this.pivot.visible = info.visible && info.state === PLAYER_STATE.GROUND && !this.scopeOverlay;
+    this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {
       this.flashLight.intensity = 0;
       return;
@@ -933,6 +947,70 @@ export class FirstPersonWeaponRig {
   }
 
   /**
+   * Manos al volante (Hummer: a las 9 y a las 3, el volante gira con la dirección) o al manubrio (moto y bicicleta:
+   * los puños giran alrededor del eje de la dirección). info.driving = tipo de vehículo; info.steer −1..1 (+ derecha).
+   */
+  solveDriveArms(info) {
+    const arms = this.arms;
+    if (!arms) return;
+    arms.root.visible = true;
+    this._driveArmsShown = true;
+    if (this.healProps) this.healProps.visible = false;
+    this.camera.updateMatrixWorld(true);
+    arms.resetPose();
+    if (this._shoulderBase) for (const [bn, p] of this._shoulderBase) bn.position.copy(p);
+    arms.root.updateMatrixWorld(true);
+    this.camera.getWorldQuaternion(_fpQ3);
+    const steer = Math.max(-1, Math.min(1, info.steer || 0));
+    const wheel = info.driving === 'hummer';
+    for (const side of ['Left', 'Right']) {
+      const sign = side === 'Left' ? -1 : 1;
+      const hand = side === 'Left' ? arms.leftHand : arms.rightHand;
+      // Agarre del modelo del vehículo (world/vehicleModels.js: sigue al volante o al manubrio); si no, uno fijo
+      const gripObj = info.driveGrips?.[side === 'Left' ? 'left' : 'right'];
+      if (gripObj && info.driveCamera) {
+        // El brazo vive en la escena propia del viewmodel: el agarre (en el mundo) se pasa al espacio de la cámara
+        // del juego y de ahí a la del viewmodel, corrigiendo la diferencia de campo de visión para que la mano
+        // quede en pantalla justo sobre el volante
+        gripObj.getWorldPosition(_fpTarget);
+        info.driveCamera.worldToLocal(_fpTarget);
+        const k = Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((info.driveCamera.fov * Math.PI) / 360);
+        _fpTarget.x *= k;
+        _fpTarget.y *= k;
+        this.camera.localToWorld(_fpTarget);
+        this.extendReach(side, hand, _fpTarget);
+        solveTwoBoneIK(arms.bones.get(side + 'Arm'), arms.bones.get(side + 'ForeArm'), hand, _fpTarget, 1);
+        if (wheel) {
+          const ang = (sign < 0 ? Math.PI : 0) - steer * DRIVE_WHEEL.turn;
+          this.orientHandCam(side, -sign * 0.35, 0.25, -1, -Math.cos(ang), -Math.sin(ang), 0, _fpQ3, _fpQ2);
+        } else {
+          this.orientHandCam(side, -sign * 0.15, -0.45, -1, 0, -1, 0.35, _fpQ3, _fpQ2);
+        }
+      } else if (wheel) {
+        // Girar a la derecha = sentido horario visto por el conductor
+        const ang = (sign < 0 ? Math.PI : 0) - steer * DRIVE_WHEEL.turn;
+        _fpTarget.set(Math.cos(ang) * DRIVE_WHEEL.r, DRIVE_WHEEL.y + Math.sin(ang) * DRIVE_WHEEL.r, DRIVE_WHEEL.z);
+        this.camera.localToWorld(_fpTarget);
+        this.extendReach(side, hand, _fpTarget);
+        solveTwoBoneIK(arms.bones.get(side + 'Arm'), arms.bones.get(side + 'ForeArm'), hand, _fpTarget, 1);
+        // Dedos hacia delante rodeando el aro, palma hacia el centro del volante
+        this.orientHandCam(side, -sign * 0.35, 0.25, -1, -Math.cos(ang), -Math.sin(ang), 0, _fpQ3, _fpQ2);
+      } else {
+        // A la derecha el puño derecho vuelve hacia el piloto y el izquierdo se adelanta
+        const a = steer * DRIVE_BAR.turn;
+        _fpTarget.set(sign * DRIVE_BAR.r * Math.cos(a), DRIVE_BAR.y, DRIVE_BAR.z + sign * DRIVE_BAR.r * Math.sin(a));
+        this.camera.localToWorld(_fpTarget);
+        this.extendReach(side, hand, _fpTarget);
+        solveTwoBoneIK(arms.bones.get(side + 'Arm'), arms.bones.get(side + 'ForeArm'), hand, _fpTarget, 1);
+        // Puño cerrado sobre el manubrio: dedos hacia delante y abajo, palma hacia abajo
+        this.orientHandCam(side, -sign * 0.15, -0.45, -1, 0, -1, 0.35, _fpQ3, _fpQ2);
+      }
+      arms.setHandWorldQuat(hand, _fpQ2);
+    }
+    arms.setGrip?.('fist', 'fist');
+  }
+
+  /**
    * Vendarse: el arma baja fuera de la vista; el antebrazo izquierdo queda delante y la mano derecha rodea el antebrazo
    * con la venda, que va cubriendo el brazo según el progreso de la curación (info.healProgress 0..1).
    */
@@ -1097,7 +1175,8 @@ export class FirstPersonWeaponRig {
   }
 
   render(renderer) {
-    if (!this.pivot.visible) return;
+    // Conduciendo el arma no está (pivot oculto) pero las manos sí, en el volante
+    if (!this.pivot.visible && !this._driveArmsShown) return;
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
     renderer.clearDepth();

@@ -76,6 +76,7 @@ function botConfig(p) {
 
 const INPUT_STATES = new Set([
   PLAYER_STATE.GROUND,
+  PLAYER_STATE.VEHICLE,
   PLAYER_STATE.SKYDIVING,
   PLAYER_STATE.PARACHUTING,
   PLAYER_STATE.PLANE,
@@ -207,6 +208,24 @@ export const sanitizers = {
     return lootId === null ? null : { lootId };
   },
 
+  // Vehículos: subir y enderezar llevan el id del vehículo
+  [C2S.VEHICLE_ENTER]: (p) => {
+    const vehicleId = isObject(p) ? id(p.vehicleId) : null;
+    return vehicleId === null ? null : { vehicleId };
+  },
+  [C2S.VEHICLE_FLIP]: (p) => {
+    const vehicleId = isObject(p) ? id(p.vehicleId) : null;
+    return vehicleId === null ? null : { vehicleId };
+  },
+
+  // Tomar de una caja militar: una entrada (índice) o todo
+  [C2S.CRATE_TAKE]: (p) => {
+    const lootId = isObject(p) ? id(p.lootId) : null;
+    if (lootId === null) return null;
+    const index = p.index === 'all' ? 'all' : Number.isInteger(p.index) && p.index >= 0 && p.index < 64 ? p.index : null;
+    return index === null ? null : { lootId, index };
+  },
+
   [C2S.PLAYER_INTERACT_DOOR]: (p) => {
     const doorId = isObject(p) ? id(p.doorId) : null;
     return doorId === null ? null : { doorId };
@@ -234,6 +253,11 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_HEAL]: 6,
   [C2S.PLAYER_CANCEL_HEAL]: 6,
   [C2S.PLAYER_PICKUP]: 15,
+  [C2S.CRATE_TAKE]: 10,
+  [C2S.VEHICLE_ENTER]: 4,
+  [C2S.VEHICLE_EXIT]: 4,
+  [C2S.VEHICLE_SEAT]: 4,
+  [C2S.VEHICLE_FLIP]: 6,
   [C2S.PLAYER_DROP_WEAPON]: 4,
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,

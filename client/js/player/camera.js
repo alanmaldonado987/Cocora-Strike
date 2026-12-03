@@ -19,6 +19,7 @@ import {
   damp
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
+import { vehicleCameraFor, SEATED_EYE_HEIGHT } from './vehicleDriving.js';
 
 const _camLookDir = new THREE.Vector3();
 const _camRightVec = new THREE.Vector3();
@@ -211,7 +212,9 @@ export const cameraMethods = {
         this.camera.updateProjectionMatrix();
       }
 
-      const targetEye = this.isProne || this.isDiving
+      const targetEye = this.state === PLAYER_STATE.VEHICLE
+        ? SEATED_EYE_HEIGHT
+        : this.isProne || this.isDiving
         ? PLAYER_PRONE_EYE_HEIGHT
         : this.isSliding
         ? PLAYER_SLIDE_EYE_HEIGHT
@@ -262,7 +265,13 @@ export const cameraMethods = {
     let shoulderOffset = deployCam ? 0.95 : this.aimingZoom ? 0.78 : 0.54;
     let targetPivotH = deployCam ? 1.75 : this.isSliding ? 1.05 : this.isProne ? 0.7 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
 
-    if (this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING) {
+    if (this.state === PLAYER_STATE.VEHICLE && !this.aimingZoom) {
+      // En un vehículo: detrás y por encima, centrada (vehicleDriving.js alinea el rumbo si no se mueve el ratón)
+      const vc = vehicleCameraFor(this.vehicleView?.get(this.vehicleId)?.type);
+      desiredDist = vc.dist;
+      shoulderOffset = 0;
+      targetPivotH = vc.pivotH;
+    } else if (this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING) {
       const diveCamT = this.state === PLAYER_STATE.SKYDIVING ? Math.max(0, Math.min(1, (-this.pitch - 0.18) / 0.85)) : 0;
       desiredDist = 5.8 + diveCamT * 0.45;
       shoulderOffset = 0.18 * (1 - diveCamT * 0.6);

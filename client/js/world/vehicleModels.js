@@ -1,0 +1,333 @@
+// client/js/world/vehicleModels.js
+// Modelos por código de los vehículos de tierra (Hummer, moto TTR de enduro y bicicleta), a escala real y con las
+// medidas de shared/vehicles.js: origen en el suelo bajo el centro, +Z adelante, +X a la izquierda del conductor.
+// Una plantilla por tipo (geometría y materiales compartidos); cada copia trae sus piezas animables:
+//   parts.wheels      — giran sobre su +X con la velocidad (rotation.x)
+//   parts.steerPivots — viran sobre +Y con la dirección (rotation.y): ruedas delanteras, horquilla
+//   parts.handlebar   — manubrio de la moto y la bici (el mismo pivote de la horquilla), null en el Hummer
+//   parts.steeringWheel — volante del Hummer (gira sobre su +Z con la dirección), null en moto y bici
+//   parts.grips       — { left, right }: puntos donde el conductor agarra el volante o el manubrio (siguen el giro)
+// Los materiales pasan por `configureVehicleModels({ makeMat, markShared })` (el juego usa sus materiales toon).
+import * as THREE from 'three';
+import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
+import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
+
+export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter']);
+
+let makeMat = (m) => m;
+let markShared = () => {};
+/**
+ * @param {{ makeMat?: (m: THREE.Material) => THREE.Material, markShared?: (r: object) => void }} cfg
+ */
+export function configureVehicleModels(cfg) {
+  if (cfg.makeMat) makeMat = cfg.makeMat;
+  if (cfg.markShared) markShared = cfg.markShared;
+}
+
+const _mats = new Map();
+function mat(key, color, opts = {}) {
+  if (!_mats.has(key)) {
+    const { opacity, ...rest } = opts;
+    const m = makeMat(new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.15, ...rest }));
+    // Vidrio: se ve a través (desde la cabina en 1ª persona y desde fuera)
+    if (opacity != null) {
+      m.transparent = true;
+      m.opacity = opacity;
+      m.depthWrite = false;
+    }
+    markShared(m);
+    _mats.set(key, m);
+  }
+  return _mats.get(key);
+}
+
+/** Caja con su centro en (x, y, z). */
+function box(parent, w, h, d, x, y, z, material, rx = 0) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  markShared(g);
+  const m = new THREE.Mesh(g, material);
+  m.position.set(x, y, z);
+  m.rotation.x = rx;
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+/** Tubo de radio r entre dos puntos. */
+function tube(parent, a, b, r, material, seg = 8) {
+  const va = new THREE.Vector3(...a);
+  const vb = new THREE.Vector3(...b);
+  const len = va.distanceTo(vb);
+  const g = new THREE.CylinderGeometry(r, r, len, seg);
+  markShared(g);
+  const m = new THREE.Mesh(g, material);
+  m.position.copy(va).add(vb).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+/** Punto de agarre (sin geometría) en `parent`, en (x, y, z). */
+function grip(parent, name, x, y, z) {
+  const g = new THREE.Object3D();
+  g.name = name;
+  g.position.set(x, y, z);
+  parent.add(g);
+  return g;
+}
+
+/**
+ * Rueda: neumático y llanta en un grupo que gira sobre +X (parts.wheels), colgado de `parent` en (x, r, z).
+ * @param {'car' | 'knobby' | 'bike'} kind
+ */
+function wheel(parent, x, z, r, width, kind, name) {
+  const spin = new THREE.Group();
+  spin.name = name;
+  spin.position.set(x, r, z);
+  parent.add(spin);
+  const tire = mat('tire', '#1c1c1b', { roughness: 0.95, metalness: 0 });
+  if (kind === 'car') {
+    const g = new THREE.CylinderGeometry(r, r, width, 20);
+    g.rotateZ(Math.PI / 2);
+    markShared(g);
+    spin.add(new THREE.Mesh(g, tire));
+    const rim = new THREE.CylinderGeometry(r * 0.58, r * 0.58, width + 0.02, 10);
+    rim.rotateZ(Math.PI / 2);
+    markShared(rim);
+    spin.add(new THREE.Mesh(rim, mat('rim', '#6b6f63', { metalness: 0.5, roughness: 0.5 })));
+    // Tuercas: se ve que la rueda gira
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      box(spin, width + 0.04, 0.05, 0.05, 0, Math.cos(a) * r * 0.32, Math.sin(a) * r * 0.32, mat('rim', '#6b6f63'));
+    }
+  } else {
+    const tubeR = kind === 'bike' ? 0.022 : 0.065;
+    const g = new THREE.TorusGeometry(r - tubeR, tubeR, 8, 28);
+    g.rotateY(Math.PI / 2);
+    markShared(g);
+    spin.add(new THREE.Mesh(g, tire));
+    const hub = new THREE.CylinderGeometry(0.05, 0.05, kind === 'bike' ? 0.1 : 0.16, 10);
+    hub.rotateZ(Math.PI / 2);
+    markShared(hub);
+    const metal = mat('spoke', '#a9aca6', { metalness: 0.7, roughness: 0.35 });
+    spin.add(new THREE.Mesh(hub, metal));
+    const n = kind === 'bike' ? 8 : 6;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI;
+      const s = box(spin, 0.008, (r - tubeR * 2) * 2, 0.008, 0, 0, 0, metal);
+      s.rotation.x = a;
+    }
+  }
+  return spin;
+}
+
+// ------------------------------------------------------------------- Hummer
+function buildHummer() {
+  const t = VEHICLE_TYPES.hummer;
+  const root = new THREE.Group();
+  const olive = mat('olive', '#5a6236');
+  const dark = mat('dark', '#2a2c28');
+  const glass = mat('glass', '#3b4f5c', { roughness: 0.15, metalness: 0.4, opacity: 0.32 });
+  const light = mat('light', '#efe6c4', { emissive: new THREE.Color('#5a5440') });
+  // Chasis y bajos; bajo el capó, el bloque del motor (la cabina queda hueca: piso a 0,84 m)
+  box(root, 1.98, 0.3, 4.3, 0, 0.69, 0, olive);
+  box(root, 1.6, 0.18, 3.6, 0, 0.46, 0, dark);
+  box(root, 1.98, 0.3, 1.3, 0, 0.99, 1.58, olive);
+  // Capó (algo inclinado) y parrilla
+  box(root, 2.0, 0.28, 1.32, 0, 1.19, 1.58, olive, -0.04);
+  box(root, 1.7, 0.46, 0.08, 0, 0.9, 2.17, dark);
+  for (let i = -3; i <= 3; i++) box(root, 0.06, 0.32, 0.04, i * 0.2, 0.92, 2.22, olive);
+  box(root, 0.22, 0.12, 0.05, 0.62, 1.0, 2.22, light);
+  box(root, 0.22, 0.12, 0.05, -0.62, 1.0, 2.22, light);
+  // Defensas
+  box(root, 2.12, 0.2, 0.2, 0, 0.58, 2.25, dark);
+  box(root, 2.0, 0.18, 0.16, 0, 0.6, -2.27, dark);
+  // Cabina: puertas (laterales), trasera y mamparo bajo el parabrisas, marco de ventanas, techo
+  for (const x of [-0.96, 0.96]) box(root, 0.08, 0.56, 3.02, x, 1.08, -0.59, olive);
+  box(root, 2.0, 0.56, 0.08, 0, 1.08, -2.08, olive);
+  box(root, 2.0, 0.5, 0.1, 0, 1.11, 0.9, olive);
+  const roofY = t.height - 0.04;
+  box(root, 1.95, 0.08, 3.05, 0, roofY, -0.58, olive);
+  for (const x of [-0.95, 0.95]) {
+    for (const z of [0.9, 0.1, -0.85, -2.05]) box(root, 0.08, 0.5, 0.08, x, 1.6, z, olive);
+    box(root, 0.03, 0.44, 0.72, x * 1.005, 1.6, 0.5, glass);
+    box(root, 0.03, 0.44, 0.87, x * 1.005, 1.6, -0.375, glass);
+    box(root, 0.03, 0.44, 1.12, x * 1.005, 1.6, -1.45, glass);
+  }
+  // Parabrisas (dos hojas) y luneta
+  box(root, 1.86, 0.52, 0.06, 0, 1.6, 0.92, glass, 0.12);
+  box(root, 0.06, 0.52, 0.08, 0, 1.6, 0.93, olive, 0.12);
+  box(root, 1.9, 0.5, 0.06, 0, 1.6, -2.08, glass);
+  // Interior: tablero, asientos (cojín a la altura de la cadera del sentado) y volante del conductor
+  const seatMat = mat('seat', '#3a3528');
+  box(root, 1.86, 0.2, 0.22, 0, 1.25, 0.76, dark);
+  for (const s of t.seats) {
+    box(root, 0.5, 0.1, 0.48, s.x, s.y - 0.07, s.z - 0.04, seatMat);
+    box(root, 0.5, 0.56, 0.1, s.x, s.y + 0.2, s.z - 0.36, seatMat, -0.12);
+  }
+  const drv = t.seats[0];
+  const tilt = new THREE.Group();
+  tilt.position.set(drv.x, drv.y + 0.35, drv.z + 0.42);
+  tilt.rotation.x = -0.5; // la parte de arriba hacia el conductor
+  root.add(tilt);
+  tube(tilt, [0, 0, 0.12], [0, 0, 0.32], 0.025, dark); // columna hacia el tablero
+  const sw = new THREE.Group();
+  sw.name = 'steerwheel';
+  tilt.add(sw);
+  const ringG = new THREE.TorusGeometry(0.17, 0.018, 8, 24);
+  markShared(ringG);
+  sw.add(new THREE.Mesh(ringG, mat('wheelGrip', '#4b4a43')));
+  for (const a of [0, Math.PI, -Math.PI / 2]) {
+    const sp = box(sw, 0.16, 0.022, 0.02, Math.cos(a) * 0.085, Math.sin(a) * 0.085, 0, dark);
+    sp.rotation.z = a;
+  }
+  // +X es la izquierda del conductor
+  grip(sw, 'grip_L', 0.17, 0, 0);
+  grip(sw, 'grip_R', -0.17, 0, 0);
+  // Pasos de rueda
+  for (const x of [-0.96, 0.96]) {
+    box(root, 0.36, 0.1, 1.15, x, 1.08, 1.65, dark);
+    box(root, 0.36, 0.1, 1.15, x, 1.08, -1.65, dark);
+  }
+  // Ruedas (delanteras con pivote de dirección)
+  const steerPivots = [];
+  t.wheels.forEach((w, i) => {
+    if (w.z > 0) {
+      const pivot = new THREE.Group();
+      pivot.name = `steer_${i}`;
+      pivot.position.set(w.x, 0, w.z);
+      root.add(pivot);
+      wheel(pivot, 0, 0, w.r, 0.36, 'car', `wheel_${i}`);
+      steerPivots.push(pivot);
+    } else {
+      wheel(root, w.x, w.z, w.r, 0.36, 'car', `wheel_${i}`);
+    }
+  });
+  return root;
+}
+
+// ------------------------------------------------------------------- Moto TTR (enduro)
+function buildMoto() {
+  const t = VEHICLE_TYPES.moto;
+  const root = new THREE.Group();
+  const red = mat('motoRed', '#c3322b');
+  const white = mat('motoWhite', '#e9e8e2');
+  const black = mat('motoBlack', '#1f1f20');
+  const metal = mat('spoke', '#a9aca6', { metalness: 0.7, roughness: 0.35 });
+  const [front, rear] = t.wheels;
+  // Rueda trasera, basculante y amortiguador
+  wheel(root, 0, rear.z, rear.r, 0.12, 'knobby', 'wheel_1');
+  tube(root, [0.07, rear.r, rear.z], [0.07, 0.44, 0.02], 0.025, black);
+  tube(root, [-0.07, rear.r, rear.z], [-0.07, 0.44, 0.02], 0.025, black);
+  tube(root, [0, 0.5, -0.2], [0, 0.85, -0.05], 0.03, red);
+  // Motor, cuadro, depósito, sillín y laterales
+  box(root, 0.26, 0.32, 0.42, 0, 0.56, 0.12, black);
+  tube(root, [0, 0.42, 0.34], [0, 0.98, 0.52], 0.03, black);
+  tube(root, [0, 0.98, 0.5], [0, 0.88, -0.2], 0.028, black);
+  box(root, 0.32, 0.22, 0.46, 0, 0.94, 0.3, red);
+  box(root, 0.27, 0.09, 0.78, 0, 0.99, -0.22, black);
+  box(root, 0.3, 0.2, 0.36, 0, 0.82, -0.12, white);
+  // Guardabarros trasero alto y escape
+  box(root, 0.18, 0.04, 0.56, 0, 0.92, -0.66, white, 0.25);
+  tube(root, [-0.15, 0.5, 0.2], [-0.15, 0.78, -0.55], 0.04, metal);
+  // Horquilla, guardabarros delantero, faro y manubrio en el pivote de la dirección
+  const pivot = new THREE.Group();
+  pivot.name = 'steer_0';
+  pivot.position.set(0, 0, front.z);
+  root.add(pivot);
+  wheel(pivot, 0, 0, front.r, 0.12, 'knobby', 'wheel_0');
+  for (const x of [-0.08, 0.08]) tube(pivot, [x, front.r, 0], [x, 1.02, -0.2], 0.026, metal);
+  box(pivot, 0.16, 0.04, 0.46, 0, 0.8, 0.06, white, -0.15);
+  box(pivot, 0.22, 0.2, 0.08, 0, 1.0, -0.12, white);
+  box(pivot, 0.14, 0.1, 0.03, 0, 1.0, -0.08, mat('light', '#efe6c4'));
+  tube(pivot, [-t.width / 2 + 0.03, 1.13, -0.22], [t.width / 2 - 0.03, 1.13, -0.22], 0.016, black);
+  for (const x of [-t.width / 2 + 0.06, t.width / 2 - 0.06]) tube(pivot, [x, 1.13, -0.22], [x * 1.04, 1.13, -0.22], 0.028, black);
+  tube(pivot, [0, 1.02, -0.2], [0, t.height - 0.02, -0.22], 0.02, black);
+  grip(pivot, 'grip_L', t.width / 2 - 0.08, 1.13, -0.22);
+  grip(pivot, 'grip_R', -(t.width / 2 - 0.08), 1.13, -0.22);
+  return root;
+}
+
+// ------------------------------------------------------------------- Bicicleta
+function buildBicycle() {
+  const t = VEHICLE_TYPES.bicycle;
+  const root = new THREE.Group();
+  const frameMat = mat('bikeFrame', '#2e6f9e', { metalness: 0.35, roughness: 0.45 });
+  const black = mat('motoBlack', '#1f1f20');
+  const metal = mat('spoke', '#a9aca6', { metalness: 0.7, roughness: 0.35 });
+  const [front, rear] = t.wheels;
+  wheel(root, 0, rear.z, rear.r, 0.04, 'bike', 'wheel_1');
+  const bb = [0, 0.3, -0.04];
+  const seatTop = [0, 0.86, -0.2];
+  const head = [0, 0.84, 0.38];
+  const axleR = [0, rear.r, rear.z];
+  tube(root, bb, seatTop, 0.018, frameMat);
+  tube(root, bb, head, 0.02, frameMat);
+  tube(root, seatTop, head, 0.017, frameMat);
+  tube(root, bb, axleR, 0.012, frameMat);
+  tube(root, seatTop, axleR, 0.011, frameMat);
+  // Sillín, bielas y pedales
+  tube(root, seatTop, [0, 0.93, -0.23], 0.012, metal);
+  box(root, 0.14, 0.05, 0.26, 0, 0.95, -0.22, black);
+  tube(root, [-0.07, 0.3, -0.04], [0.07, 0.3, -0.04], 0.02, metal);
+  box(root, 0.1, 0.02, 0.06, 0.1, 0.3, 0.12, black);
+  box(root, 0.1, 0.02, 0.06, -0.1, 0.3, -0.2, black);
+  // Horquilla, manubrio y rueda delantera en el pivote de la dirección
+  const pivot = new THREE.Group();
+  pivot.name = 'steer_0';
+  pivot.position.set(0, 0, front.z);
+  root.add(pivot);
+  wheel(pivot, 0, 0, front.r, 0.04, 'bike', 'wheel_0');
+  for (const x of [-0.04, 0.04]) tube(pivot, [x, front.r, 0], [x * 0.5, head[1], head[2] - front.z], 0.012, frameMat);
+  tube(pivot, [0, head[1], head[2] - front.z], [0, 1.04, head[2] - front.z - 0.05], 0.014, metal);
+  tube(pivot, [-t.width / 2, 1.04, head[2] - front.z - 0.07], [t.width / 2, 1.04, head[2] - front.z - 0.07], 0.013, metal);
+  for (const s of [-1, 1]) tube(pivot, [s * (t.width / 2 - 0.1), 1.04, head[2] - front.z - 0.07], [s * t.width / 2, 1.04, head[2] - front.z - 0.07], 0.02, black);
+  tube(pivot, [0, 1.04, head[2] - front.z - 0.07], [0, t.height - 0.015, head[2] - front.z - 0.07], 0.012, metal);
+  grip(pivot, 'grip_L', t.width / 2 - 0.05, 1.04, head[2] - front.z - 0.07);
+  grip(pivot, 'grip_R', -(t.width / 2 - 0.05), 1.04, head[2] - front.z - 0.07);
+  return root;
+}
+
+const BUILDERS = { hummer: buildHummer, moto: buildMoto, bicycle: buildBicycle, helicopter: buildLittleBird };
+const _templates = new Map();
+
+/**
+ * Copia del modelo del tipo `type` (comparte geometría y materiales con la plantilla).
+ * @param {string} type
+ * @returns {THREE.Group}
+ */
+export function createVehicleModel(type) {
+  if (!_templates.has(type)) _templates.set(type, BUILDERS[type]());
+  const m = _templates.get(type).clone(true);
+  m.name = `vehicle_${type}`;
+  const wheels = [];
+  const steerPivots = [];
+  const grips = { left: null, right: null };
+  let steeringWheel = null;
+  let mainRotor = null;
+  let tailRotor = null;
+  let rotorBlur = null;
+  m.traverse((o) => {
+    if (o.name === 'mainRotor') mainRotor = o;
+    else if (o.name === 'tailRotor') tailRotor = o;
+    else if (o.name === 'rotorBlur') rotorBlur = o;
+    if (o.name.startsWith('wheel_')) wheels.push(o);
+    else if (o.name.startsWith('steer_')) steerPivots.push(o);
+    else if (o.name === 'steerwheel') steeringWheel = o;
+    else if (o.name === 'grip_L') grips.left = o;
+    else if (o.name === 'grip_R') grips.right = o;
+  });
+  m.userData.parts = {
+    wheels,
+    steerPivots,
+    handlebar: type === 'hummer' || type === 'helicopter' ? null : steerPivots[0] || null,
+    steeringWheel,
+    grips,
+    mainRotor,
+    tailRotor,
+    rotorBlur,
+    body: m
+  };
+  return m;
+}

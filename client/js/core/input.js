@@ -6,6 +6,7 @@
 
 import { PLAYER_INPUT_BUTTONS, PLAYER_STATE, CAMERA_FEEL_CONFIG } from '/shared/mapData.js';
 import { getSettings, mapKey } from './settings.js';
+import { vehicleKeyAction } from '../player/vehicleDriving.js';
 
 // Solicita Pointer Lock sin aceleración del sistema operativo (unadjustedMovement) con fallback seguro.
 // En navegadores modernos requestPointerLock devuelve una promesa: también se captura el rechazo del fallback
@@ -47,6 +48,18 @@ export const inputMethods = {
       }
       if (code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
+
+      // En un vehículo: E baja y B cambia de asiento (W/S/A/D, Espacio y Shift los lee la conducción)
+      if (this.state === PLAYER_STATE.VEHICLE) {
+        const action = vehicleKeyAction(code);
+        if (action) {
+          if (!e.repeat) {
+            if (action === 'exit') this.onVehicleExitRequest?.();
+            else this.onVehicleSeatRequest?.();
+          }
+          return;
+        }
+      }
 
       // X: cuerpo a tierra (pulsar para tirarse / levantarse; corriendo hacia delante = plancha)
       if (code === 'KeyX') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
@@ -167,6 +180,7 @@ export const inputMethods = {
         const ratio = Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((hipFov * Math.PI) / 360);
         sens *= Math.min(1, Math.max(0.05, ratio)) * prefs.adsSensitivity;
       }
+      if (e.movementX || e.movementY) this.lastMouseLookAt = performance.now(); // la cámara del vehículo deja de alinearse
       const deltaYaw = -e.movementX * sens;
       const deltaPitch = -e.movementY * sens * (prefs.invertY ? -1 : 1);
       this.yaw += deltaYaw;

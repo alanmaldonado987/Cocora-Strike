@@ -88,6 +88,7 @@ export const lobbyMethods = {
     const p = this.players.get(socketId);
     if (!p) return;
     const wasPlayingAlive = this.phase === GAME_PHASE.PLAYING && p.alive && !p.spectating;
+    if (p.state === PLAYER_STATE.VEHICLE) this.exitVehicle(p, { forced: true });
     this.players.delete(socketId);
     if (this.hostId === socketId) this.reassignHost();
 
@@ -327,6 +328,7 @@ export const lobbyMethods = {
     this.storm = this.createInitialStorm(rng);
     this.resetExplosives();
     this.resetAirdrops();
+    this.resetVehicles();
     this.spawnInitialLoot(rng);
     this.spawnInitialWildlife(rng);
 
@@ -484,6 +486,7 @@ export const lobbyMethods = {
     this.plane = null;
     this.loot.clear();
     this.wildlife.clear();
+    this.vehicles = new Map();
     this.lobbyCountdown = null;
 
     for (const [id, p] of this.players.entries()) {

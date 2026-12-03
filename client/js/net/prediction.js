@@ -7,6 +7,7 @@
 
 import { PLAYER_STATE } from '/shared/mapData.js';
 import { PREDICTION_CARRY_FIELDS, resimulateFromServer } from '/shared/physics/reconcile.js';
+import { vehicleStateFromRow } from '../player/vehicleDriving.js';
 
 export const predictionMethods = {
   flushPendingNetworkSteps() {
@@ -37,10 +38,18 @@ export const predictionMethods = {
     this.prevSlideHeld = false;
   },
 
-  reconcileWithServer(meSnapshot, mapData) {
+  /**
+   * @param {Record<string, any>} meSnapshot
+   * @param {any} mapData
+   * @param {Record<string, any> | null} [vehRow] fila (del mismo tick) del vehículo en que va: el conductor re-simula
+   *   su vehículo desde ella
+   */
+  reconcileWithServer(meSnapshot, mapData, vehRow = null) {
     if (!meSnapshot || !mapData || this.state === PLAYER_STATE.PLANE || !this.alive) return;
     const ackSeq = meSnapshot.lastSeq || 0;
     if (ackSeq <= 0) return;
+    this.syncVehicleFromServer?.(meSnapshot, vehRow);
+    const driving = meSnapshot.state === PLAYER_STATE.VEHICLE && meSnapshot.seat === 0 && vehRow && this.vehiclePred;
 
     while (this.unackedSteps.length > 0 && this.unackedSteps[0].seq <= ackSeq) {
       const acked = this.unackedSteps.shift();
@@ -52,8 +61,11 @@ export const predictionMethods = {
     // estaba en lastSeq, no el actual: ver shared/physics/reconcile.js
     resimulateFromServer(probe, meSnapshot, this._lastAckCarry, this, this.unackedSteps, mapData, {
       reloading: this.reloading,
-      eventsOut: this._reconcileEvents
+      eventsOut: this._reconcileEvents,
+      vehicleSnap: driving ? vehicleStateFromRow(vehRow, (this._vehSnapRow ??= {})) : null
     });
+    // Conduciendo, la predicción del vehículo sigue a la re-simulación (el cuerpo va sentado en él)
+    if (driving && probe.vehicle) Object.assign(this.vehiclePred, probe.vehicle);
 
     const errX = this.x - probe.x;
     const errY = this.y - probe.y;

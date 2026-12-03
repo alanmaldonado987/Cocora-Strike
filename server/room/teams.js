@@ -265,6 +265,8 @@ export const teamsMethods = {
     this.storm = this.createTeamZone();
     this.stormDamageAccum = 0;
     this.resetExplosives();
+    // Vehículos enteros y en sus puntos en cada ronda (quien iba sentado se baja antes de volver a su base)
+    this.resetVehicles();
     this.loot.clear();
     this.wildlife.clear();
     if (cfg.loot) {

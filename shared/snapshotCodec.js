@@ -19,6 +19,7 @@
 import {
   PLAYER_HOT_COLUMNS,
   WILDLIFE_COLUMNS,
+  VEHICLE_COLUMNS,
   StringTable,
   packRows,
   unpackRows,
@@ -46,11 +47,23 @@ export const PLAYER_HOT_FIELDS = Object.freeze([
 /** Campos que cambian rara vez (se envían al cambiar o en fotograma clave). */
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
-  'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving'
+  'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
+  'vehicleId', 'seat'
 ]);
 const PLAYER_BOOL_FIELDS = new Set([
   'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot'
 ]);
+
+/**
+ * Vehículos (server/room/vehicles.js). occupants: ids por asiento unidos con ',' ('' = vacío);
+ * flags: bit0 motor, bit1 volcado, bit2 destruido, bit3 en el suelo; rotor: régimen del rotor del helicóptero en
+ * un byte (0..250).
+ */
+export const VEHICLE_FIELDS = Object.freeze([
+  'id', 'type', 'x', 'y', 'z', 'heading', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'hp', 'occupants', 'flags', 'rotor'
+]);
+/** Radio de interés de los vehículos alrededor de cada humano (m). */
+export const VEHICLE_INTEREST_RADIUS = 180;
 
 export const WILDLIFE_FIELDS = Object.freeze([
   'id', 'species', 'x', 'y', 'z', 'yaw', 'hp', 'maxHp', 'aiState', 'pose', 'animPhase'
@@ -61,6 +74,12 @@ export const PLANE_HOT_FIELDS = Object.freeze(['x', 'y', 'z', 'elapsed', 'active
 
 const PLAYER_COLUMNS = columnsFor(PLAYER_HOT_FIELDS, PLAYER_HOT_COLUMNS);
 const WILDLIFE_COLUMN_LIST = columnsFor(WILDLIFE_FIELDS, WILDLIFE_COLUMNS);
+const VEHICLE_COLUMN_LIST = columnsFor(VEHICLE_FIELDS, VEHICLE_COLUMNS);
+
+/** ¿El vehículo cambia de un tick a otro? (en marcha, en el aire u ocupado) */
+function vehicleIsLive(v) {
+  return v.occupants !== '' || Math.abs(v.speed) > 0.01 || Math.abs(v.vx) + Math.abs(v.vz) + Math.abs(v.vy) > 0.01 || !(v.flags & 8) || v.rotor > 0;
+}
 
 function packFields(obj, fields) {
   const out = new Array(fields.length);
@@ -111,7 +130,7 @@ export class WorldTickEncoder {
 
   /**
    * @param {{ t: number, players: Record<string, any>, wildlife: any[] | null, plane: any, storm: any,
-   *           aliveCount: number, interest?: Array<{ x: number, z: number }>, projectiles?: any[] }} full
+   *           aliveCount: number, interest?: Array<{ x: number, z: number }>, projectiles?: any[], vehicles?: any[] | null }} full
    * @returns {Record<string, any>} mensaje compacto para el cable
    */
   encode(full) {
@@ -165,6 +184,25 @@ export class WorldTickEncoder {
       }
     }
 
+    // Vehículos cercanos a algún humano (o con ocupante): en marcha u ocupados en cada tick, los parados en el
+    // fotograma clave (el cliente conserva su último estado)
+    if (full.vehicles && full.vehicles.length > 0) {
+      const r2 = VEHICLE_INTEREST_RADIUS * VEHICLE_INTEREST_RADIUS;
+      const interest = full.interest || [];
+      const v = [];
+      for (const veh of full.vehicles) {
+        if (!keyframe && !vehicleIsLive(veh)) continue;
+        let near = interest.length === 0 || veh.occupants !== '';
+        for (let i = 0; i < interest.length && !near; i++) {
+          const dx = veh.x - interest[i].x;
+          const dz = veh.z - interest[i].z;
+          near = dx * dx + dz * dz <= r2;
+        }
+        if (near) v.push(packFields(veh, VEHICLE_FIELDS));
+      }
+      if (v.length > 0) msg.v = v;
+    }
+
     if (full.storm && (keyframe || this.tickCount % STORM_EVERY_TICKS === 0)) msg.s = full.storm;
     // Proyectiles en vuelo y minas plantadas: [id, tipo, x, y, z] (pocos y cortos; solo si hay alguno)
     if (full.projectiles && full.projectiles.length > 0) msg.x = full.projectiles;
@@ -197,6 +235,10 @@ export class WorldTickEncoder {
     if (msg.w) {
       msg.wb = packRows(msg.w, WILDLIFE_COLUMN_LIST, strings, escapes, 1);
       delete msg.w;
+    }
+    if (msg.v) {
+      msg.vb = packRows(msg.v, VEHICLE_COLUMN_LIST, strings, escapes, 2);
+      delete msg.v;
     }
     msg.st = strings.list;
     if (escapes.length > 0) msg.bx = escapes;
@@ -240,7 +282,7 @@ export class WorldTickDecoder {
    * @returns {{ t: number, players: Record<string, any>, wildlife?: any[], plane: any, storm: any, aliveCount: number }}
    */
   decode(msg) {
-    if (msg.pb || msg.wb) msg = this.unpackBinary(msg);
+    if (msg.pb || msg.wb || msg.vb) msg = this.unpackBinary(msg);
     if (msg.pc) {
       for (const id in msg.pc) {
         this.cold.set(id, unpackFields(msg.pc[id], PLAYER_COLD_FIELDS, {}));
@@ -271,6 +313,13 @@ export class WorldTickDecoder {
 
     const out = /** @type {any} */ ({ t: msg.t, players, plane, storm: this.storm, aliveCount: msg.a, projectiles: msg.x || [] });
     // (msg.p/msg.w pueden venir de la parte binaria: mismas listas que en JSON)
+    if (msg.v) {
+      out.vehicles = msg.v.map((arr) => {
+        const v = {};
+        for (let i = 0; i < VEHICLE_FIELDS.length; i++) v[VEHICLE_FIELDS[i]] = arr[i];
+        return v;
+      });
+    }
     if (msg.w) {
       out.wildlife = msg.w.map((arr) => {
         const a = {};
@@ -303,6 +352,7 @@ export class WorldTickDecoder {
       out.p = p;
     }
     if (msg.wb) out.w = unpackRows(msg.wb, WILDLIFE_COLUMN_LIST, msg.st, esc, 1);
+    if (msg.vb) out.v = unpackRows(msg.vb, VEHICLE_COLUMN_LIST, msg.st, esc, 2);
     return out;
   }
 }

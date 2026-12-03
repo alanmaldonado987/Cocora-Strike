@@ -56,6 +56,7 @@ import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
+import { vehiclesMethods } from './room/vehicles.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
@@ -404,6 +405,7 @@ export class GameRoom {
     else this.updateStorm(TICK_DT);
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateAirdrops(TICK_DT, now);
+    this.updateVehicles(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
 
     const tickTime = this.tickTimeMs(now);
@@ -421,6 +423,7 @@ export class GameRoom {
       interest,
       players: this.serializePlayers(),
       wildlife: this.serializeWildlife(),
+      vehicles: this.serializeVehicles(),
       plane: this.plane,
       storm: {
         centerX: quantize(this.storm.centerX, 1),
@@ -483,6 +486,8 @@ export class GameRoom {
         team: p.team || null,
         reviving: Boolean(p.reviving),
         parachute: p.loadout?.parachute || 'auto',
+        vehicleId: p.vehicleId || null,
+        seat: p.vehicleId ? p.seat : -1,
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)
@@ -507,5 +512,6 @@ Object.assign(
   swimmingMethods,
   explosivesMethods,
   dummiesMethods,
-  teamsMethods
+  teamsMethods,
+  vehiclesMethods
 );

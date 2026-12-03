@@ -191,6 +191,11 @@ io.on('connection', (socket) => {
   on(C2S.MOVE_TEAM, ({ targetId, team }) => room.moveToTeam(socket.id, targetId, team));
   on(C2S.SET_TEAM_CONFIG, hostOnly(({ config }) => room.setTeamConfig(config)));
   on(C2S.TEAM_REVIVE, (data) => room.handleTeamRevive(socket.id, data));
+  // Vehículos: subir, bajar, cambiar de asiento y enderezar (server/room/vehicles.js)
+  on(C2S.VEHICLE_ENTER, ({ vehicleId }) => room.handleVehicleEnter(socket.id, vehicleId));
+  on(C2S.VEHICLE_EXIT, () => room.handleVehicleExit(socket.id));
+  on(C2S.VEHICLE_SEAT, () => room.handleVehicleSeat(socket.id));
+  on(C2S.VEHICLE_FLIP, ({ vehicleId }) => room.handleVehicleFlip(socket.id, vehicleId));
 
   socket.on('disconnect', (reason) => {
     // Corte de red (no cierre voluntario): se espera un poco por si vuelve con el mismo id

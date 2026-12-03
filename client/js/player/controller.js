@@ -41,6 +41,7 @@ import { _planeAnchor, cameraMethods } from './camera.js';
 import { FirstPersonWeaponRig, viewmodelMethods } from './viewmodel.js';
 import { weaponMethods } from './weapons.js';
 import { grenadeThrowMethods } from './grenadeThrow.js';
+import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
 
 /** Velocidad de la cámara que gira sobre el mapa en la sala (antes 0.00012: una vuelta cada 52 s). */
 export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
@@ -117,6 +118,14 @@ export class LocalPlayerController {
     this._stepEvents = createStepEvents();
     this._reconcileEvents = createStepEvents();
     this._reconcileProbe = {};
+    // Vehículo (server/room/vehicles.js): cuál, asiento (0 = conductor) y, conduciendo, su copia predicha
+    this.vehicleId = null;
+    this.seat = -1;
+    this.vehiclePred = null;
+    this.vehicleView = null; // world/vehicles.js (lo pone main.js)
+    this.vehicleRenderTime = null; // () => hora de servidor que se dibuja (lo pone main.js)
+    this.vehicleRenderHeading = null;
+    this._vehInput = { moveX: 0, moveZ: 0, buttons: 0 };
     this._airControl = { vy: 0, moveFwd: 0, moveSide: 0 };
 
     this.airMomentumX = 0;
@@ -474,6 +483,9 @@ export class LocalPlayerController {
       } else {
         this.ensureAvatarInWorldScene();
         this.simAccum = Math.min(0.12, this.simAccum + dt);
+        // En un vehículo W/S/A/D son acelerador y dirección (vehicleDriving.js), no una dirección del mundo
+        const inVehicle = this.state === PLAYER_STATE.VEHICLE;
+        if (inVehicle) this.updateVehicleCameraAlign(dt);
 
         while (this.simAccum >= SIM_DT) {
           this.simAccum -= SIM_DT;
@@ -495,27 +507,35 @@ export class LocalPlayerController {
 
           // Valores redondeados al crear el paso: el cliente predice con exactamente lo que recibe el servidor
           // y el JSON de subida no arrastra 17 decimales por campo (presupuesto de red)
+          const vin = inVehicle ? vehicleInputFromKeys(this.keys, this._vehInput) : null;
           const cmd = {
             seq: ++this.inputSeq,
-            moveX: Math.round(wishX * 1000) / 1000,
-            moveZ: Math.round(wishZ * 1000) / 1000,
+            moveX: vin ? vin.moveX : Math.round(wishX * 1000) / 1000,
+            moveZ: vin ? vin.moveZ : Math.round(wishZ * 1000) / 1000,
             yaw: Math.round(this.yaw * 10000) / 10000,
             pitch: Math.round(this.pitch * 10000) / 10000,
-            buttons,
+            buttons: vin ? vin.buttons : buttons,
             equipped: this.equipped
           };
 
-          const ev = stepPlayer(this, cmd, SIM_DT, mapData, {
-            reloading: this.reloading,
-            eventsOut: this._stepEvents
-          });
+          if (inVehicle && this.vehiclePred) this._vehPrevHeading = this.vehiclePred.heading;
+          const ev = stepPlayer(
+            this,
+            cmd,
+            SIM_DT,
+            mapData,
+            (inVehicle && this.vehicleStepOptions()) || {
+              reloading: this.reloading,
+              eventsOut: this._stepEvents
+            }
+          );
 
           if (this.state === PLAYER_STATE.GROUND && !this.isVaulting && remoteEntities.length > 0) {
             applyEntitySeparation(this, remoteEntities, PLAYER_RADIUS, SIM_DT, mapData);
           }
 
           // Estado interno tras este paso: la reconciliación lo retoma en lastSeq (ver shared/physics/reconcile.js)
-          cmd.carry = capturePredictionCarry(this);
+          cmd.carry = capturePredictionCarry(this, inVehicle && this.seat === 0 ? this.vehiclePred : null);
 
           this.pendingNetSteps.push(cmd);
           if (this.pendingNetSteps.length > 24) this.pendingNetSteps.shift();
@@ -617,6 +637,7 @@ export class LocalPlayerController {
     // avanzara a saltos (cero o dos pasos por fotograma = "cuadro por cuadro"). Se dibuja el punto entre el paso
     // anterior y el actual según el tiempo sobrante del acumulador: movimiento continuo a cualquier tasa de refresco.
     this.updateRenderInterpolation();
+    this.updateVehicleRender();
     const renderX = this.x + this.renderOffsetX;
     const renderY = this.y + this.renderOffsetY;
     const renderZ = this.z + this.renderOffsetZ;
@@ -638,7 +659,15 @@ export class LocalPlayerController {
           this.avatar.setOpacity(adsAlpha, this.aimingZoom && this.smoothCamDist < 1.65);
         }
         this.avatar.root.position.set(renderX, renderY, renderZ);
-        this.avatar.root.rotation.set(0, this.yaw, 0);
+        // Sentado en un vehículo el cuerpo mira hacia el morro y la cabeza sigue a la cámara (como en el avión)
+        const seatedHeading =
+          this.state === PLAYER_STATE.VEHICLE && this.vehicleRenderHeading != null
+            ? this.vehicleRenderHeading + seatFacing(this.vehicleView?.get(this.vehicleId)?.type, this.seat)
+            : null;
+        this.avatar.root.rotation.set(0, seatedHeading ?? this.yaw, 0);
+        if (seatedHeading != null) {
+          this.avatar.setLookYawOffset?.(Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading)));
+        }
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
         this.avatar.setReloadPlan?.(this.reloading ? this.reloadPlan : null);
@@ -693,6 +722,12 @@ export class LocalPlayerController {
     this.fpRig.update(dt, {
       visible: this.alive && this.viewMode === 'first',
       state: this.state,
+      // Conduciendo: sin arma, manos al volante o al manubrio (viewmodel.js)
+      driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,
+      steer: this.vehiclePred?.steer ?? 0,
+      driveGrips: this.isDriving() ? this.vehicleView?.get(this.vehicleId)?.root.userData.parts?.grips ?? null : null,
+      driveCamera: this.camera,
+      seatedArmed: this.seatIsArmed(),
       aimingZoom: this.aimingZoom,
       sprinting,
       isSliding: this.isSliding,
@@ -715,5 +750,6 @@ mixMethods(
   weaponMethods,
   viewmodelMethods,
   cameraMethods,
-  grenadeThrowMethods
+  grenadeThrowMethods,
+  vehicleDrivingMethods
 );

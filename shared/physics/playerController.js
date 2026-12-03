@@ -32,6 +32,8 @@ import {
   stepCharacterPhysics
 } from './collision.js';
 import { findVaultableObstacle } from './vault.js';
+import { stepVehicle, createVehicleEvents, resetVehicleEvents } from './vehicleController.js';
+import { VEHICLE_TYPES, seatWorldPos, SEATED_FEET_BELOW_SEAT } from '../vehicles.js';
 
 /**
  * Amortiguación exponencial independiente de los FPS.
@@ -70,7 +72,9 @@ export function createStepEvents() {
     parachuteClosed: false,
     cancelHeal: false,
     stepUpDeltaY: 0,
-    movedHorizDist: 0
+    movedHorizDist: 0,
+    /** Eventos del vehículo que conduce (choque, aterrizaje, motor ahogado, vuelco). */
+    vehicle: createVehicleEvents()
   };
 }
 
@@ -100,6 +104,8 @@ export function resetStepEvents(ev) {
   ev.cancelHeal = false;
   ev.stepUpDeltaY = 0;
   ev.movedHorizDist = 0;
+  if (ev.vehicle) resetVehicleEvents(ev.vehicle);
+  else ev.vehicle = createVehicleEvents();
   return ev;
 }
 
@@ -141,6 +147,9 @@ export function createPlayerKinematicState(overrides = {}) {
     onGround: false,
     state: PLAYER_STATE.GROUND,
     moveMode: MOVE_MODE.IDLE,
+    // En un vehículo (PLAYER_STATE.VEHICLE): cuál y en qué asiento (0 = conductor)
+    vehicleId: /** @type {string | null} */ (null),
+    seat: -1,
     walkPhase: 0,
     isCrouching: false,
     isProne: false,
@@ -495,7 +504,7 @@ function integrateGroundAirMotor(map, state, dt, radius, height, wasOnGround, ju
  * @param {{ seq?: number, buttons?: number, moveX?: number, moveZ?: number, yaw?: number, pitch?: number, equipped?: string }} input
  * @param {number} dt segundos (SIM_DT)
  * @param {import('../mapGen.js').CocoraMap} map
- * @param {{ eventsOut?: ReturnType<typeof createStepEvents>, reloading?: boolean }} [options]
+ * @param {{ eventsOut?: ReturnType<typeof createStepEvents>, reloading?: boolean, vehicle?: import("./vehicleController.js").VehicleState }} [options] vehicle: el vehículo en que va (estado VEHICLE)
  * @returns {ReturnType<typeof createStepEvents>} eventos del paso
  */
 export function stepPlayer(state, input, dt, map, options = {}) {
@@ -561,6 +570,28 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   if (state.isProne && (state.state !== PLAYER_STATE.GROUND || state.isSwimming)) state.isProne = false;
 
   if (state.state === PLAYER_STATE.PLANE || state.state === PLAYER_STATE.LOBBY || state.state === PLAYER_STATE.DEAD || state.state === PLAYER_STATE.SPECTATING) {
+    return ev;
+  }
+
+  // En un vehículo: el conductor lo mueve con sus entradas (shared/physics/vehicleController.js); todos van en su
+  // asiento, sin saltar, agacharse ni deslizarse
+  if (state.state === PLAYER_STATE.VEHICLE) {
+    const veh = options.vehicle;
+    if (!veh) return ev;
+    const type = VEHICLE_TYPES[veh.type];
+    if (state.seat === 0) stepVehicle(veh, input, dt, map, ev.vehicle);
+    seatWorldPos(veh, type, state.seat, state);
+    state.y -= SEATED_FEET_BELOW_SEAT;
+    state.vx = veh.vx;
+    state.vy = veh.vy;
+    state.vz = veh.vz;
+    state.onGround = true;
+    state.isCrouching = false;
+    state.isProne = false;
+    state.isSliding = false;
+    state.isSwimming = false;
+    state.isVaulting = false;
+    state.moveMode = MOVE_MODE.VEHICLE;
     return ev;
   }
 

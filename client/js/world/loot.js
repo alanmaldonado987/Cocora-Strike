@@ -11,6 +11,7 @@ import { createWeaponVariantMesh } from '../player/weaponVariants.js';
 import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
 import { keyHint } from '../core/settings.js';
+import { VEHICLE_TYPES } from '/shared/vehicles.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -397,6 +398,18 @@ export const lootMethods = {
       out.kind = 'door';
       out.id = bestDoor.id;
       out.promptText = bestDoor.isOpen ? `${interactTag} CERRAR PUERTA` : `${interactTag} ABRIR PUERTA`;
+      return out;
+    }
+
+    // Vehículo al lado (client/js/world/vehicles.js): subir o, si está volcado, enderezarlo manteniendo la tecla
+    const veh = this.vehicleView?.nearest(px, pz, 2.3);
+    if (veh && Math.abs(veh.root.position.y - py) < 2.5) {
+      const flipped = (this.vehicleView.latest(veh.id)?.flags ?? 0) & 2;
+      out.kind = flipped ? 'vehicle_flip' : 'vehicle';
+      out.id = veh.id;
+      out.promptText = flipped
+        ? `${interactTag} MANTENER PARA ENDEREZAR`
+        : `${interactTag} SUBIR ${(VEHICLE_TYPES[veh.type]?.name || 'VEHÍCULO').toUpperCase()}`;
       return out;
     }
 

@@ -32,6 +32,8 @@ import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
+import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
+import { VEHICLE_TYPES } from '/shared/vehicles.js';
 
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
@@ -180,7 +182,79 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
   // Modo Equipos: la «zona» es el área de combate fija y su reloj, el de la ronda ({ round, unlimited } o null)
   let teamMode = null;
 
+  // Panel de conducción (se crea la primera vez que se sube a un vehículo): km/h, vida, asientos y teclas
+  let vehHud = null;
+  function ensureVehicleHud() {
+    if (vehHud) return vehHud;
+    const root = document.createElement('div');
+    root.className = 'vehicle-hud hidden';
+    root.innerHTML =
+      '<div class="vh-title"></div><div class="vh-speed"><b>0</b><span>km/h</span><em class="vh-alt hidden"></em></div>' +
+      '<div class="vh-warn hidden">⚠ SIN PILOTO</div>' +
+      '<div class="vh-hp"><div class="vh-hp-fill"></div></div><div class="vh-seats"></div><div class="vh-keys"></div>';
+    (ui.interactPrompt?.parentElement || document.body).appendChild(root);
+    vehHud = {
+      root,
+      title: root.querySelector('.vh-title'),
+      speed: root.querySelector('.vh-speed b'),
+      hp: root.querySelector('.vh-hp'),
+      hpFill: root.querySelector('.vh-hp-fill'),
+      seats: root.querySelector('.vh-seats'),
+      keys: root.querySelector('.vh-keys'),
+      alt: root.querySelector('.vh-alt'),
+      warn: root.querySelector('.vh-warn')
+    };
+    return vehHud;
+  }
+
+  function updateVehicleHud() {
+    const inside = localPlayer.alive && localPlayer.state === PLAYER_STATE.VEHICLE && localPlayer.vehicleId;
+    if (!inside) {
+      if (vehHud) toggleClassIfChanged(hudCache, 'vehHudHidden', vehHud.root, 'hidden', true);
+      return;
+    }
+    const row = world.vehicleView?.latest(localPlayer.vehicleId);
+    const veh = localPlayer.vehiclePred || row;
+    const type = veh && VEHICLE_TYPES[veh.type];
+    if (!type) return;
+    const h = ensureVehicleHud();
+    toggleClassIfChanged(hudCache, 'vehHudHidden', h.root, 'hidden', false);
+    // Helicóptero: altura sobre el suelo (o la azotea) bajo él y si alguien lo pilota
+    const map = getMap?.();
+    const altitude = type.flight && map ? veh.y - map.getGroundHeightAt(veh.x, veh.z, veh.y + 0.45) : 0;
+    const pilotless = Boolean(type.flight) && !(row?.occupants || '').split(',')[0];
+    const info = vehicleHudInfo({ type: veh.type, speed: veh.speed, hp: row?.hp ?? veh.hp, altitude, pilotless }, localPlayer.seat);
+    setTextIfChanged(hudCache, 'vehTitle', h.title, `${info.name.toUpperCase()} · ${info.seatName}`);
+    setTextIfChanged(hudCache, 'vehSpeed', h.speed, String(info.kmh));
+    toggleClassIfChanged(hudCache, 'vehHpHidden', h.hp, 'hidden', info.hpPct == null);
+    if (info.hpPct != null) setStyleIfChanged(hudCache, 'vehHpW', h.hpFill, 'width', `${info.hpPct}%`);
+    toggleClassIfChanged(hudCache, 'vehAltHidden', h.alt, 'hidden', info.altitude == null);
+    if (info.altitude != null) setTextIfChanged(hudCache, 'vehAlt', h.alt, `ALT ${info.altitude} m`);
+    toggleClassIfChanged(hudCache, 'vehWarnHidden', h.warn, 'hidden', !info.pilotless);
+    const occ = row?.occupants || '';
+    const layout = seatLayout(occ, type.seats.length, occ.split(',')[localPlayer.seat] || '');
+    if (localPlayer.seat >= 0 && localPlayer.seat < layout.length) layout[localPlayer.seat] = 'self';
+    const seatsHtml = layout.map((s, i) => `<span class="vh-seat ${s}" title="${vehicleHudInfo({ type: veh.type, speed: 0, hp: 0 }, i).seatName}"></span>`).join('');
+    if (hudCache.vehSeats !== seatsHtml) {
+      hudCache.vehSeats = seatsHtml;
+      h.seats.innerHTML = seatsHtml;
+    }
+    const driving = localPlayer.seat === 0;
+    const keys =
+      `[${K('interact')}] Bajar · ` +
+      (type.seats.length > 1 ? `[${K('seat')}] Asiento · ` : '') +
+      (driving && type.flight
+        ? `[${K('jump')}] Subir · [${K('crouch')}] Bajar · [${K('sprint')}] Rápido`
+        : driving
+        ? `[${K('jump')}] Freno de mano` + (type.boost ? ` · [${K('sprint')}] Turbo` : '')
+        : localPlayer.seatIsArmed?.()
+        ? 'Dispara por tu ventana'
+        : 'Pasajero');
+    setTextIfChanged(hudCache, 'vehKeys', h.keys, keys);
+  }
+
   function updateHUD(dt = 0.016) {
+    updateVehicleHud();
     if (!localPlayer.active) return;
     const currentMap = getMap();
     const planeState = getPlaneState();

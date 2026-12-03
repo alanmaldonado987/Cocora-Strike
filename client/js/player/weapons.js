@@ -307,7 +307,7 @@ export const weaponMethods = {
     }
     const canShootNow =
       this.alive &&
-      this.state === PLAYER_STATE.GROUND &&
+      (this.state === PLAYER_STATE.GROUND || this.canFireFromSeat?.()) &&
       !this.reloading &&
       !this.isSwimming &&
       Boolean(mapData) &&

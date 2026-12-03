@@ -21,6 +21,7 @@ import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js
 import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
+import { seatFacing } from '../player/vehicleDriving.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -244,6 +245,9 @@ export class NetworkManager {
     });
 
     // Explosivos: estallido, áreas de humo/fuego y aturdimiento propio
+    s.on(S2C.VEHICLE_DESTROYED, (data) => {
+      this.callbacks.onVehicleDestroyed?.(data);
+    });
     s.on(S2C.EXPLOSION, (data) => {
       this.callbacks.onExplosion?.(data);
     });
@@ -401,6 +405,8 @@ export class NetworkManager {
     entry.isSwimming = Boolean(data.isSwimming);
     entry.isHealing = Boolean(data.isHealing);
     entry.state = data.state;
+    entry.vehicleId = data.vehicleId ?? null;
+    entry.seat = data.seat ?? -1;
   }
 
   updateInterpolation(dt, worldInstance = null, planeState = null, mapData = null, camera = null) {
@@ -491,6 +497,15 @@ export class NetworkManager {
 
       entry.avatar.root.visible = true;
       entry.avatar.root.rotation.set(0, entry.yaw, 0);
+      // Sentado en un vehículo: el cuerpo hacia el morro (como se dibuja el vehículo) y la cabeza hacia donde mira
+      if (entry.state === PLAYER_STATE.VEHICLE) {
+        const drawn = this.vehicleView?.drawnHeading(entry.vehicleId);
+        const vh = drawn == null ? null : drawn + seatFacing(this.vehicleView.get(entry.vehicleId)?.type, entry.seat);
+        if (vh != null) {
+          entry.avatar.root.rotation.set(0, vh, 0);
+          entry.avatar.setLookYawOffset?.(Math.atan2(Math.sin(entry.yaw - vh), Math.cos(entry.yaw - vh)));
+        }
+      }
       entry.avatar.setWeapon(entry.equipped);
       updateOverheadPlate(entry.avatar, camera, downedBody ? 'down' : this.relationTo(entry));
 
@@ -643,6 +658,8 @@ export class NetworkManager {
         this._remoteEntityBuffer.push(entry.entityProxy);
       }
     }
+    // Vehículos: no se atraviesan a pie
+    this.vehicleView?.pushBodyProxies(this._remoteEntityBuffer);
     return this._remoteEntityBuffer;
   }
 
@@ -774,6 +791,23 @@ export class NetworkManager {
   /** Caja militar: tomar una entrada (índice) o todo ('all'). */
   requestCrateTake(lootId, index) {
     if (lootId) this.socket.emit(C2S.CRATE_TAKE, { lootId, index });
+  }
+
+  // Vehículos (server/room/vehicles.js)
+  vehicleEnter(vehicleId) {
+    if (vehicleId) this.socket.emit(C2S.VEHICLE_ENTER, { vehicleId });
+  }
+
+  vehicleExit() {
+    this.socket.emit(C2S.VEHICLE_EXIT);
+  }
+
+  vehicleSeat() {
+    this.socket.emit(C2S.VEHICLE_SEAT);
+  }
+
+  vehicleFlip(vehicleId) {
+    if (vehicleId) this.socket.emit(C2S.VEHICLE_FLIP, { vehicleId });
   }
 
   requestInteractDoor(doorId) {

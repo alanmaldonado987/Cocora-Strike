@@ -14,7 +14,9 @@ import {
   MOVE_MODE,
   DEPLOY_CONFIG
 } from '../../shared/mapData.js';
-import { positionAt, resolveRewindTime } from './lagCompensation.js';
+import { positionAt, resolveRewindTime, vehiclePoseAt } from './lagCompensation.js';
+import { rayHitsVehicle } from './vehicles.js';
+import { VEHICLE_TYPES, seatCanShoot, SEATED_LEGS } from '../../shared/vehicles.js';
 import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
@@ -23,6 +25,7 @@ import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../sh
 const _bulletPath = createBulletPath();
 const _segOrigin = { x: 0, y: 0, z: 0 };
 const _segDir = { x: 0, y: 0, z: 0 };
+const _vehPose = { type: '', x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };
 /** Los bots apuntan sin compensar la caída de la bala: tiro recto (sin velocidad de boca). */
 const _botStraightSpec = { range: 0 };
 
@@ -65,6 +68,9 @@ export function sanitizeLockTarget(room, shooter, payload, wSpec) {
   const out = { x: t.x, y: t.y, z: t.z, lockId: null };
   const locked = typeof payload.lockId === 'string' ? room.players.get(payload.lockId) : null;
   if (locked && locked.alive && locked.id !== shooter.id && Math.hypot(locked.x - t.x, locked.z - t.z) < 6) out.lockId = locked.id;
+  // También un vehículo (el helicóptero, sobre todo): el misil lo persigue
+  const veh = !locked && typeof payload.lockId === 'string' ? room.vehicles?.get(payload.lockId) : null;
+  if (veh && !veh.destroyedAt && veh.id !== shooter.vehicleId && Math.hypot(veh.x - t.x, veh.y - t.y, veh.z - t.z) < 8) out.lockId = veh.id;
   return out;
 }
 
@@ -72,9 +78,17 @@ export const combatMethods = {
   handleShoot(socketId, payload) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
     const shooter = this.players.get(socketId);
-    if (!shooter || !shooter.alive || shooter.state !== PLAYER_STATE.GROUND) return;
+    if (!shooter || !shooter.alive) return;
     if (shooter.isSwimming) return; // nadando el arma va guardada
     if (!payload || !payload.origin || !payload.dir) return;
+    if (shooter.state === PLAYER_STATE.VEHICLE) {
+      // Desde un vehículo: solo pasajeros con asiento de tiro, hacia fuera por su ventana y sin armas emplazadas
+      const veh = this.vehicleOf(shooter);
+      const d = payload.dir;
+      const len = Math.hypot(d.x || 0, d.y || 0, d.z || 0) || 1;
+      if (!veh || veh.destroyedAt || WEAPONS[shooter.equipped]?.deploy) return;
+      if (!seatCanShoot(VEHICLE_TYPES[veh.type], shooter.seat, veh.heading, Math.atan2(d.x || 0, d.z || 0), Math.asin(Math.max(-1, Math.min(1, (d.y || 0) / len))))) return;
+    } else if (shooter.state !== PLAYER_STATE.GROUND) return;
 
     // Armas emplazadas (mortero, tatuco, M2): solo con el montaje hecho; los morteros, al punto elegido dentro del alcance
     let aimTarget = null;
@@ -197,6 +211,7 @@ export const combatMethods = {
     const pelletCount = wSpec.pellets || 1;
     const playerDamageMap = new Map();
     const animalDamageMap = new Map();
+    const vehicleDamageMap = new Map();
     const tracerEnds = [];
     let anyEntityHit = false;
 
@@ -224,6 +239,7 @@ export const combatMethods = {
       let endPoint = null;
       let hitTarget = null;
       let hitAnimal = null;
+      let hitVehicle = null;
       let isHeadshot = false;
       let travelled = 0;
 
@@ -251,8 +267,27 @@ export const combatMethods = {
         let segAnimal = null;
         let segHead = false;
 
+        // Vehículos (no el propio): carrocería, o la ventana de un asiento de la cabina
+        let segVehicle = null;
+        let segWindow = -1;
+        if (this.vehicles) {
+          for (const veh of this.vehicles.values()) {
+            if (veh.destroyedAt || veh.id === shooter.vehicleId) continue;
+            const pose = rewindTime === null ? veh : vehiclePoseAt(veh, rewindTime, _vehPose);
+            const hit = rayHitsVehicle(pose, _segOrigin, _segDir, bestDist);
+            if (hit && hit.dist < bestDist) {
+              bestDist = hit.dist;
+              segEnd = hit.point;
+              segVehicle = veh;
+              segWindow = hit.window;
+            }
+          }
+        }
+
         for (const target of this.players.values()) {
           if (target.id === shooter.id || !target.alive || target.state === PLAYER_STATE.PLANE || target.spectating) continue;
+          // Dentro de una cabina solo se le alcanza por su ventana (abajo)
+          if (this.isShieldedOccupant?.(target)) continue;
           const pos = rewindTime === null ? target : positionAt(target, rewindTime);
           const hit = this.intersectRayPlayer(_segOrigin, _segDir, target, bestDist, pos);
           if (hit && hit.dist < bestDist) {
@@ -261,6 +296,8 @@ export const combatMethods = {
             segTarget = target;
             segAnimal = null;
             segHead = hit.isHeadshot;
+            segVehicle = null;
+            segWindow = -1;
           }
         }
 
@@ -283,14 +320,28 @@ export const combatMethods = {
             segAnimal = animal;
             segTarget = null;
             segHead = false;
+            segVehicle = null;
+            segWindow = -1;
           }
         }
 
+        // Por una ventana: el tiro es para quien va en ese asiento (si va alguien; si no, se queda en el vidrio)
+        if (segVehicle && segWindow >= 0) {
+          const occ = segVehicle.occupants[segWindow];
+          const p = occ ? this.players.get(occ) : null;
+          if (p?.alive) {
+            segTarget = p;
+            segHead = segEnd.y > p.y + 1.05;
+          }
+          segVehicle = null;
+        }
+
         endPoint = segEnd;
-        if (segWorld.hit || segTarget || segAnimal) {
+        if (segWorld.hit || segTarget || segAnimal || segVehicle || segWindow >= 0) {
           worldHit = segWorld;
           hitTarget = segTarget;
           hitAnimal = segAnimal;
+          hitVehicle = segVehicle;
           isHeadshot = segHead;
           travelled += bestDist;
           break;
@@ -310,6 +361,10 @@ export const combatMethods = {
         prev.isHeadshot = prev.isHeadshot || isHeadshot;
         prev.hitPoint = endPoint;
         playerDamageMap.set(hitTarget, prev);
+      } else if (hitVehicle) {
+        anyEntityHit = true;
+        const prev = vehicleDamageMap.get(hitVehicle) || 0;
+        vehicleDamageMap.set(hitVehicle, prev + wSpec.damage * damageMult * falloff);
       } else if (hitAnimal) {
         anyEntityHit = true;
         const pelletDmg = wSpec.damage * damageMult * falloff;
@@ -354,6 +409,8 @@ export const combatMethods = {
     for (const [animal, info] of animalDamageMap.entries()) {
       this.damageWildlife(animal, Math.max(1, Math.round(info.dmg)), shooter, info.hitPoint);
     }
+
+    for (const [veh, dmg] of vehicleDamageMap.entries()) this.damageVehicle(veh, dmg, shooter.id, 'bullet');
 
     if (wSpec.magSize > 0 && wState.mag === 0 && shooter.reserveAmmo > 0) {
       this.startReloadForPlayer(shooter);
@@ -410,14 +467,16 @@ export const combatMethods = {
   // pos: posición a usar para el objetivo (por defecto la actual; con compensación de latencia, la rebobinada)
   intersectRayPlayer(origin, dir, target, maxDist, pos = target) {
     const effHeight = this.getParticipantHeight(target);
+    // Sentado en un vehículo las piernas van dentro o pegadas a él: el cuerpo empieza en la cadera
+    const legs = target.state === PLAYER_STATE.VEHICLE ? SEATED_LEGS : 0;
     const hit = this.intersectRayCylinder(
       origin,
       dir,
       pos.x,
-      pos.y,
+      pos.y + legs,
       pos.z,
       PLAYER_RADIUS + 0.15,
-      effHeight,
+      effHeight - legs,
       maxDist
     );
     if (!hit) return null;
@@ -460,6 +519,8 @@ export const combatMethods = {
     if (victim.hp <= 0 && !victim.isDummy) {
       const aliveBefore = this.getAliveCount();
       const wasInPlane = victim.state === PLAYER_STATE.PLANE;
+      // Muere dentro de un vehículo: el cuerpo cae junto a él y el asiento queda libre
+      if (victim.state === PLAYER_STATE.VEHICLE) this.exitVehicle(victim, { forced: true });
       victim.alive = false;
       victim.isSliding = false;
       victim.isCrouching = false;
@@ -489,6 +550,7 @@ export const combatMethods = {
       else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
       else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
       else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';
+      else if (!attacker && sourceName === 'vehicle') killerLabel = 'Un vehículo';
 
       this.io.emit(S2C.PLAYER_ELIMINATED, {
         victimId: victim.id,

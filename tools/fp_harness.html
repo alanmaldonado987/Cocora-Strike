@@ -17,6 +17,9 @@ import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
 import { WEAPONS } from '/shared/config.js';
 import { planReload } from '/shared/reloadPlan.js';
+import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
+import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
+configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
 
 const W = innerWidth, H = innerHeight;
 const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
@@ -135,6 +138,29 @@ window.gloveShot = async (cfg) => {
   handCam.lookAt(c);
   renderer.render(gloveScene, handCam);
   return { L: f1.position.length() * sc };
+};
+// Vehículo suelto (client/js/world/vehicleModels.js): vista de lado, frente, arriba o tres cuartos
+window.vehicleShot = async (cfg) => {
+  const { type = 'hummer', view = 'three', steer = 0, spin = 0 } = cfg;
+  const m = createVehicleModel(type);
+  for (const p of m.userData.parts.steerPivots) p.rotation.y = steer;
+  for (const w of m.userData.parts.wheels) w.rotation.x = spin;
+  modelScene.add(m);
+  m.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(m);
+  const c = b.getCenter(new THREE.Vector3());
+  const L = b.getSize(new THREE.Vector3()).length();
+  const cam2 = new THREE.PerspectiveCamera(30, W / H, 0.01, 50);
+  const d = L * 1.7;
+  if (view === 'side') cam2.position.set(c.x + d, c.y, c.z);
+  else if (view === 'front') cam2.position.set(c.x, c.y + 0.2, c.z + d);
+  else if (view === 'top') { cam2.position.set(c.x, c.y + d, c.z); cam2.up.set(0, 0, 1); }
+  else cam2.position.set(c.x + d * 0.6, c.y + d * 0.35, c.z + d * 0.75);
+  cam2.lookAt(c);
+  renderer.autoClear = true; renderer.setClearColor('#cfd8e3');
+  renderer.render(modelScene, cam2);
+  modelScene.remove(m);
+  return { size: b.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)) };
 };
 // Tercera persona: avatar con arma delante de la cámara
 window.tpShot = async (cfg) => {

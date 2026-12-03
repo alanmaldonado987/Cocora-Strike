@@ -33,6 +33,8 @@ function fullPlayer(id, overrides = {}) {
     team: 'A',
     parachute: 'parachute_military',
     reviving: false,
+    vehicleId: null,
+    seat: -1,
     ...overrides
   };
 }
@@ -207,4 +209,45 @@ test('códec binario: solo viajan los campos que cambian y un tick perdido nunca
   for (let i = 0; i < KEYFRAME_TICKS; i++) snap = dec.decode(frame());
   assert.equal(snap.players.a.x, 99.125);
   assert.equal(snap.players.b.hp, 10);
+});
+
+// ---------------- Vehículos ----------------
+function vehicle(id, overrides = {}) {
+  return { id, type: 'hummer', x: 10.125, y: 20.5, z: -4.25, heading: 1.571, pitch: 0.05, roll: -0.02, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 1500, occupants: '', flags: 9, rotor: 0, ...overrides };
+}
+
+test('vehículos: ida y vuelta exacta y fuera del fotograma clave solo viajan los que se mueven u ocupados', () => {
+  const enc = new WorldTickEncoder();
+  const dec = new WorldTickDecoder();
+  const players = { a: fullPlayer('a', { state: 'vehicle', vehicleId: 'veh_2', seat: 0 }) };
+  const parked = vehicle('veh_1');
+  const moving = vehicle('veh_2', { type: 'moto', vx: 3.25, vz: -1.5, speed: 3.571, steer: 0.125, hp: 350, occupants: 'a', flags: 9 });
+  const far = vehicle('veh_3', { x: 300, z: 300 });
+  const interest = [{ x: 0, z: 0 }];
+  const s0 = dec.decode(enc.encode({ t: 1, players, wildlife: [], plane: null, storm, aliveCount: 1, vehicles: [parked, moving, far], interest }));
+  assert.deepEqual(s0.vehicles, [parked, moving], 'fotograma clave: todos los cercanos (el lejano no)');
+  assert.equal(s0.players.a.vehicleId, 'veh_2');
+  assert.equal(s0.players.a.seat, 0);
+  const s1 = dec.decode(enc.encode({ t: 2, players, wildlife: [], plane: null, storm, aliveCount: 1, vehicles: [parked, moving, far], interest }));
+  assert.deepEqual(s1.vehicles, [moving], 'después: solo el que se mueve o va ocupado');
+});
+
+test('vehículos: 14 en marcha y 20 jugadores caben en menos de 1.5 KB por tick', () => {
+  const enc = new WorldTickEncoder();
+  const players = {};
+  for (let i = 0; i < 20; i++) players[`p${i}`] = fullPlayer(`p${i}`, { x: Math.round(i * 3137) / 1000, z: -Math.round(i * 1711) / 1000 });
+  const vehicles = [];
+  for (let i = 0; i < 14; i++) vehicles.push(vehicle(`veh_${i + 1}`, { x: Math.round(i * 7313.1) / 1000, z: Math.round(i * 2177) / 1000, vx: 5.123, vz: 2.871, speed: 5.877, occupants: `p${i}`, heading: Math.round(i * 412.3) / 1000 }));
+  enc.encode({ t: 1, players, wildlife: [], plane: null, storm, aliveCount: 20, vehicles });
+  let max = 0;
+  for (let k = 0; k < 5; k++) {
+    // El servidor manda los valores ya redondeados a milímetros (quantize), como con los jugadores
+    for (const v of vehicles) {
+      v.x = Math.round((v.x + 0.2731) * 1000) / 1000;
+      v.heading = Math.round((v.heading + 0.0117) * 1000) / 1000;
+    }
+    for (const id in players) players[id].x = Math.round((players[id].x + 0.1) * 1000) / 1000;
+    max = Math.max(max, wireBytes(enc.encode({ t: 2 + k, players, wildlife: [], plane: null, storm, aliveCount: 20, vehicles })));
+  }
+  assert.ok(max < 1.5 * 1024, `tick de ${max} bytes`);
 });

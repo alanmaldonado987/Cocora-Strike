@@ -27,7 +27,7 @@ import { createWeaponInventory, serializeUnlockedWeapons } from '../shared/weapo
 import { TICK_RATE, TICK_DT } from './room/constants.js';
 import { WorldTickEncoder } from '../shared/snapshotCodec.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
-import { DEFAULT_LOADOUT, randomCharacter } from '../shared/loadout.js';
+import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loadout.js';
 
 /** Tras el fin de partida, vuelta automática al lobby si el anfitrión no la pide. */
 export const GAME_OVER_AUTO_LOBBY_MS = 30_000;
@@ -120,8 +120,10 @@ export class GameRoom {
       colorIdx,
       // Apariencia de armas: los humanos la eligen en la armería del lobby; los bots varían al azar
       weaponSkins: isBot ? randomWeaponSkins() : { ...DEFAULT_WEAPON_SKINS },
-      // Personaje y arma inicial (selector de la sala); los bots, uniforme al azar y sin arma inicial
-      loadout: isBot ? { character: randomCharacter(), weapon: 'fists' } : { ...DEFAULT_LOADOUT },
+      // Personaje, paracaídas y arma inicial (selector de la sala); los bots eligen uniforme y paracaídas al azar
+      loadout: isBot
+        ? { character: randomCharacter(), weapon: 'fists', parachute: randomParachute() }
+        : { ...DEFAULT_LOADOUT },
       seatIndex: 0,
       cabinDisembarkStartAt: 0,
       cabinProgress: 0,
@@ -431,6 +433,7 @@ export class GameRoom {
         healingItem: p.healingUntil > Date.now() ? p.healingItem : null,
         weaponSkins: p.weaponSkins,
         character: p.loadout?.character || 'auto',
+        parachute: p.loadout?.parachute || 'auto',
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)

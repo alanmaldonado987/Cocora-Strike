@@ -15,6 +15,7 @@ import {
   smoothstep
 } from '../math.js';
 import { placeEraStructures } from './eraStructures.js';
+import { placeDestructibleHouses } from './destructibleHouses.js';
 import {
   pickBuildingWindowStyles,
   pickBuildingDoorStyles,
@@ -1316,6 +1317,8 @@ export function* buildStructuresSteps(ctx) {
 
   // Edificaciones de época (GLB del repo CocoraStrike) alrededor de los POIs, con colisión de caja
   const eraStructures = placeEraStructures(ctx);
+  // Casas de Salento destructibles por fragmentos (destructibleHouses.js), con puerta y ventanas Meshy
+  const destructibleHouses = placeDestructibleHouses(ctx);
 
   // Actualizar acantilados rocosos por pendiente tras todas las nivelaciones de terrazas y cuevas
   for (let gz = 0; gz < GRID_SIZE; gz++) {
@@ -1335,6 +1338,7 @@ export function* buildStructuresSteps(ctx) {
 
   return {
     eraStructures,
+    destructibleHouses,
     evaluateBridgeHeight,
     cocoraMonument,
     helicopterWreck,

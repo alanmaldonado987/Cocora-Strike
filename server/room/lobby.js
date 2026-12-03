@@ -20,6 +20,9 @@ import {
 import { BOT_NAMES } from './constants.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 
+/** Mensajes del chat de la sala que se guardan para quien entra después. */
+const LOBBY_CHAT_KEEP = 40;
+
 export const lobbyMethods = {
   addHumanPlayer(socket, nickname) {
     // JOIN_LOBBY repetido desde el mismo socket (doble clic, reintento): antes reemplazaba al jugador por uno
@@ -61,8 +64,24 @@ export const lobbyMethods = {
     // Primero el id propio y después el estado de la sala: si llegaba al revés, el cliente pintaba la sala sin
     // saber que era el anfitrión y dejaba los botones de inicio bloqueados hasta que entrara otro jugador.
     socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
+    if (this.lobbyChat?.length) socket.emit(S2C.LOBBY_CHAT_HISTORY, { messages: this.lobbyChat });
     this.broadcastLobbyState();
     return p;
+  },
+
+  /**
+   * Chat de la sala: lo escribe un jugador real y le llega a todos (con su nombre y su bando, si tiene).
+   * Se guardan los últimos LOBBY_CHAT_KEEP mensajes para quien entre después.
+   * @returns {object|null} el mensaje difundido
+   */
+  handleLobbyChat(socketId, text) {
+    const p = this.players.get(socketId);
+    if (!p || p.isBot || typeof text !== 'string' || !text) return null;
+    const msg = { id: `m${(this.nextChatId = (this.nextChatId || 0) + 1)}`, from: p.id, name: p.name, team: p.team || null, text, t: Date.now() };
+    this.lobbyChat.push(msg);
+    if (this.lobbyChat.length > LOBBY_CHAT_KEEP) this.lobbyChat.splice(0, this.lobbyChat.length - LOBBY_CHAT_KEEP);
+    this.io.emit(S2C.LOBBY_CHAT_MESSAGE, msg);
+    return msg;
   },
 
   removePlayer(socketId) {

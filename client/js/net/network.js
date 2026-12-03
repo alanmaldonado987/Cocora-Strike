@@ -27,12 +27,14 @@ const _lodProjView = new Matrix4();
 const _lodSphere = new Sphere(undefined, 1.3);
 const _plateWorldPos = new Vector3();
 
-// Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js)
-function updateOverheadPlate(avatar, camera) {
+// Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
+// Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
+function updateOverheadPlate(avatar, camera, relation = null) {
   const plate = avatar.overheadPlate;
   if (!plate) return;
+  plate.userData.setRelation?.(relation === 'enemy' ? 'enemy' : null);
   let opacity = 0;
-  if (camera) {
+  if (camera && relation !== 'ally' && relation !== 'down') {
     plate.getWorldPosition(_plateWorldPos);
     const e = camera.matrixWorld.elements;
     opacity = overheadPlateOpacity(Math.hypot(_plateWorldPos.x - e[12], _plateWorldPos.y - e[13], _plateWorldPos.z - e[14]));
@@ -100,6 +102,14 @@ export class NetworkManager {
       this.callbacks.onLobbyState?.(data);
     });
 
+    s.on(S2C.LOBBY_CHAT_MESSAGE, (data) => {
+      this.callbacks.onLobbyChat?.(data);
+    });
+
+    s.on(S2C.LOBBY_CHAT_HISTORY, (data) => {
+      this.callbacks.onLobbyChatHistory?.(data);
+    });
+
     s.on(S2C.GAME_STARTED, (data) => {
       this.tickDecoder.seedPlayers(data.players);
       this.clearRemoteAvatars();
@@ -141,6 +151,10 @@ export class NetworkManager {
 
     s.on(S2C.LOOT_SPAWNED, (data) => {
       this.callbacks.onLootSpawned?.(data);
+    });
+
+    s.on(S2C.WEAPON_DROPPED, (data) => {
+      this.callbacks.onWeaponDropped?.(data);
     });
 
     s.on(S2C.DOOR_STATE_CHANGED, (data) => {
@@ -250,8 +264,15 @@ export class NetworkManager {
     });
   }
 
+  /** Relación de un jugador remoto con el local: 'ally', 'enemy' o null fuera del modo Equipos. */
+  relationTo(entry) {
+    if (!this.selfTeam || !entry.team) return null;
+    return entry.team === this.selfTeam ? 'ally' : 'enemy';
+  }
+
   syncSnapshotPlayers(playersObj, serverTime) {
     const activeIds = new Set(Object.keys(playersObj));
+    this.selfTeam = playersObj[this.selfId]?.team || null;
     // Snapshots sin hora (p. ej. game_started) se fechan con la hora estimada del servidor
     const hasTime = Number.isFinite(serverTime);
     const t = hasTime ? serverTime : (this.serverClock.serverNow(performance.now()) ?? 0);
@@ -334,6 +355,9 @@ export class NetworkManager {
           entry.avatar.setWeaponSkins?.(pData.weaponSkins);
         }
       }
+      // Modo Equipos: bando y si está reviviendo a un compañero (campos fríos del snapshot)
+      entry.team = pData.team || null;
+      entry.reviving = Boolean(pData.reviving);
 
       if (!hasTime) entry.buffer.clear();
       entry.buffer.push(t, pData.x, pData.y, pData.z, pData.yaw || 0, pData);
@@ -370,7 +394,9 @@ export class NetworkManager {
       const hasSample = entry.buffer.sample(renderTime, _sample);
       if (hasSample) this.applySampledPose(entry, _sample.data);
 
-      if (!entry.alive || entry.state === PLAYER_STATE.LOBBY) {
+      // Modo Equipos con revivir: el caído queda tendido en el suelo (clip Dead) hasta que lo revivan o acabe la ronda
+      const downedBody = !entry.alive && this.showDownedBodies && entry.state === PLAYER_STATE.DEAD && Boolean(entry.team);
+      if ((!entry.alive && !downedBody) || entry.state === PLAYER_STATE.LOBBY) {
         entry.avatar.root.visible = false;
         continue;
       }
@@ -400,7 +426,7 @@ export class NetworkManager {
           const relCabinYaw = Math.atan2(Math.sin((entry.yaw || 0) - seatWorldYaw), Math.cos((entry.yaw || 0) - seatWorldYaw));
           entry.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
           entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, entry.pitch || 0, cabinMode, dt, false, false, false);
-          updateOverheadPlate(entry.avatar, camera);
+          updateOverheadPlate(entry.avatar, camera, this.relationTo(entry));
         } else {
           entry.avatar.root.visible = false;
         }
@@ -440,14 +466,18 @@ export class NetworkManager {
       entry.avatar.root.visible = true;
       entry.avatar.root.rotation.set(0, entry.yaw, 0);
       entry.avatar.setWeapon(entry.equipped);
-      updateOverheadPlate(entry.avatar, camera);
+      updateOverheadPlate(entry.avatar, camera, downedBody ? 'down' : this.relationTo(entry));
 
       let effectiveMode =
         entry.isSwimming && entry.moveMode !== MOVE_MODE.SWIM && entry.moveMode !== MOVE_MODE.SWIM_FAST && entry.moveMode !== MOVE_MODE.SWIM_IDLE
           ? MOVE_MODE.SWIM
           : entry.moveMode;
 
-      if (effectiveMode === MOVE_MODE.DIVE) {
+      // Reviviendo a un compañero: de rodillas junto al cuerpo con el botiquín en la mano
+      const revivingPose = entry.reviving && entry.alive && entry.state === PLAYER_STATE.GROUND;
+      if (revivingPose) {
+        effectiveMode = MOVE_MODE.REVIVING;
+      } else if (effectiveMode === MOVE_MODE.DIVE) {
         // Plancha en el aire: pose tumbada (soldierClips trata DIVE como cuerpo a tierra)
       } else if (isProneMoveMode(effectiveMode)) {
         // Cuerpo a tierra: arrastrándose o quieto según la velocidad real del avatar
@@ -527,7 +557,7 @@ export class NetworkManager {
         dt,
         entry.isSliding,
         entry.isCrouching,
-        entry.isHealing,
+        entry.isHealing || revivingPose,
         horizSpeed,
         entry.reloading
           ? Math.min(1, (performance.now() - (entry.reloadStartLocal || 0)) / Math.max(1, WEAPONS[entry.equipped]?.reloadMs || 1500))
@@ -687,6 +717,16 @@ export class NetworkManager {
 
   requestReload() {
     this.socket.emit(C2S.PLAYER_RELOAD);
+  }
+
+  /** Mensaje para el chat de la sala. */
+  sendLobbyChat(text) {
+    if (typeof text === 'string' && text.trim()) this.socket.emit(C2S.LOBBY_CHAT, { text });
+  }
+
+  /** Suelta el arma en la mano (queda en el suelo para que la recoja otro). */
+  dropWeapon() {
+    this.socket.emit(C2S.PLAYER_DROP_WEAPON);
   }
 
   requestSwitchWeapon(weapon) {

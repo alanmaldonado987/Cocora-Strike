@@ -46,6 +46,7 @@ import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
 import { createPracticeArsenal } from './ui/practiceArsenal.js';
 import { createTeamLobby } from './ui/teamLobby.js';
+import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, mapKey } from './core/settings.js';
@@ -308,6 +309,13 @@ const net = new NetworkManager(scene, {
     document.body.appendChild(el);
   },
 
+  onLobbyChat(msg) {
+    lobbyChat.add(msg);
+  },
+  onLobbyChatHistory(data) {
+    lobbyChat.setHistory(data.messages);
+  },
+
   onLobbyState(data) {
     lobby.renderLobbyState(data);
     teamLobby.render(data);
@@ -375,11 +383,12 @@ const net = new NetworkManager(scene, {
     releaseRevive();
     if (teamMatch) {
       teamHud.start(teamMatch);
-      hud.setTeamMode({ round: teamMatch.round, unlimited: teamMatch.config.roundTimeSec === 0 });
+      hud.setTeamMode(teamHudMode(teamMatch));
     } else {
       teamHud.hide();
       hud.setTeamMode(null);
     }
+    net.showDownedBodies = Boolean(teamMatch?.config.revive);
     localPlayer.equipped = 'fists';
     localPlayer.isSliding = false;
     localPlayer.isVaulting = false;
@@ -490,8 +499,9 @@ const net = new NetworkManager(scene, {
     teamMatch = data.teams || null;
     if (teamMatch) {
       teamHud.start(teamMatch);
-      hud.setTeamMode({ round: teamMatch.round, unlimited: teamMatch.config.roundTimeSec === 0 });
+      hud.setTeamMode(teamHudMode(teamMatch));
     }
+    net.showDownedBodies = Boolean(teamMatch?.config.revive);
     localPlayer.active = true;
     localPlayer.alive = false;
     localPlayer.state = PLAYER_STATE.SPECTATING;
@@ -520,7 +530,7 @@ const net = new NetworkManager(scene, {
     }
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
     lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
-    if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId);
+    if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId, teamMatch);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
 
     const me = snapshot.players?.[net.selfId];
@@ -540,6 +550,7 @@ const net = new NetworkManager(scene, {
         applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
       }
       if (me.throwables) localPlayer.throwables = me.throwables;
+      localPlayer.isReviving = Boolean(me.reviving);
       if (me.weaponSkins) applyServerSkins(me.weaponSkins);
       const noThrowablesLeft = !Object.values(localPlayer.throwables || {}).some((n) => n > 0);
       if (localPlayer.equipped === 'throwable' && noThrowablesLeft && me.equipped !== 'throwable') {
@@ -610,6 +621,17 @@ const net = new NetworkManager(scene, {
 
   onLootSpawned(data) {
     if (data.items) world.addLootItems(data.items);
+  },
+
+  /** Soltaste el arma en la mano: queda en el suelo y la mano pasa a la siguiente que tengas. */
+  onWeaponDropped(data) {
+    localPlayer.reloading = false;
+    localPlayer.equipped = data.equipped;
+    localPlayer.weapons = data.weapons;
+    localPlayer.reserveAmmo = data.reserveAmmo;
+    localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
+    invalidateHudSensors(hudSensorState);
+    hud.showToast(`Soltaste: ${lootItemLabel({ type: data.type, variant: data.variant })}`);
   },
 
   onShotFired(data) {
@@ -716,6 +738,13 @@ const net = new NetworkManager(scene, {
 
   onTeamRevived(data) {
     teamHud.revived(data);
+    // Se levanta del suelo: destello de partículas de curación alrededor del cuerpo (el avatar pasa del clip Dead a de
+    // pie con la mezcla del grafo de animación) y sonido si está cerca
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      world.spawnHealParticles(data.x + Math.cos(a) * 0.45, data.y + 0.2 + (i % 2) * 0.5, data.z + Math.sin(a) * 0.45);
+    }
+    if (Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z) < 30) audio.playPickup();
     if (data.playerId === net.selfId) {
       // De vuelta en la ronda, junto al cuerpo
       localPlayer.ensureAvatarInWorldScene();
@@ -990,6 +1019,10 @@ let playAgainPending = false;
 let lastSnapshotPlayers = {};
 // Modo Equipos: resumen de la partida (null en Battle Royale y práctica)
 let teamMatch = null;
+/** Datos del modo Equipos para el letrero de la zona del HUD. */
+function teamHudMode(tm) {
+  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0 };
+}
 // Aliado al que se está reviviendo con E mantenida (id) o null
 let revivingTargetId = null;
 function releaseRevive() {
@@ -1049,7 +1082,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code !== 'Tab') return;
   if (!inGameView() || settingsMenu.isOpen() || gameMenu.isOpen()) return;
   e.preventDefault(); // que Tab no mueva el foco por la página
-  if (!e.repeat) scoreboard.show(lastSnapshotPlayers, net.selfId);
+  if (!e.repeat) scoreboard.show(lastSnapshotPlayers, net.selfId, teamMatch);
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Tab') scoreboard.hide();
@@ -1074,6 +1107,20 @@ document.addEventListener('pointerlockchange', () => {
     practiceArsenal.close();
   }
 });
+// Soltar el arma en la mano (Y por defecto, se cambia en Ajustes → Controles): queda en el suelo para un aliado
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive) return;
+  if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen()) return;
+  if (document.activeElement?.tagName === 'INPUT') return;
+  if (localPlayer.state !== PLAYER_STATE.GROUND) return;
+  const eq = localPlayer.equipped;
+  if (!eq || eq === 'fists' || eq === 'throwable') {
+    hud.showToast('No tienes un arma para soltar');
+    return;
+  }
+  net.dropWeapon();
+});
+
 // Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyB' || e.repeat || !practiceMatch || !inGameView() || !localPlayer.alive) return;
@@ -1201,6 +1248,7 @@ warmWeaponVariantTemplates(Object.values(localPlayer.weaponSkins));
 const mainMenu = createMainMenu({ ui, audio });
 // Modo Equipos: panel de la sala (bandos y opciones) e interfaz en partida (marcador, aliados, revivir)
 const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
+const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers });
 const lobbyShowcase = createLobbyShowcase({
   container: document.getElementById('lb-showcase'),

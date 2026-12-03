@@ -73,6 +73,8 @@ export class GameRoom {
 
     this.botDifficulty = 'easy';
     this.desiredBotCount = 6;
+    /** Últimos mensajes del chat de la sala (los recibe quien entra). */
+    this.lobbyChat = [];
     this.aircraftPreference = 'auto';
     this.matchCounter = 0;
     // Modo Equipos: opciones elegidas en la sala y estado de la partida por rondas (null fuera de ella)
@@ -390,6 +392,8 @@ export class GameRoom {
         for (const item of this.loot.values()) {
           const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
           // Auto-recolección de munición y consumibles al pasar cerca (y armas para Bots o si el jugador solo lleva machete)
+          // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
+          if (item.droppedBy === p.id) continue;
           const shouldAuto = Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee');
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
             this.applyLootToPlayer(p, item);
@@ -502,6 +506,7 @@ export class GameRoom {
         weaponSkins: p.weaponSkins,
         character: p.loadout?.character || 'auto',
         team: p.team || null,
+        reviving: Boolean(p.reviving),
         parachute: p.loadout?.parachute || 'auto',
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),

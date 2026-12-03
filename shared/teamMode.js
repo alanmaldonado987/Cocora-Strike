@@ -32,12 +32,32 @@ export const REVIVE_SEC_OPTIONS = Object.freeze([2, 3, 4, 6, 8]);
 export const REVIVE_HP_OPTIONS = Object.freeze([25, 40, 60, 100]);
 export const START_HP_OPTIONS = Object.freeze([100, 150, 200]);
 
-/** Tamaño de la zona de combate: distancia entre las dos bases y radio de la zona segura (m). */
+/** Tamaño de la zona de combate: distancia entre las dos bases y radio inicial de la zona segura (m). */
 export const ZONE_SIZES = Object.freeze({
+  tiny: Object.freeze({ label: 'Muy pequeña', baseDistance: 30, radius: 32 }),
   small: Object.freeze({ label: 'Pequeña', baseDistance: 45, radius: 48 }),
   medium: Object.freeze({ label: 'Mediana', baseDistance: 80, radius: 75 }),
   large: Object.freeze({ label: 'Grande', baseDistance: 130, radius: 115 })
 });
+
+/**
+ * Cierre de la zona (tormenta) en cada ronda: espera `stormDelaySec`, después se cierra en tres tramos durante
+ * `stormCloseSec` (con pausas cortas entre tramos) hasta `stormFinalRadius`. stormCloseSec = 0: zona fija.
+ */
+export const STORM_DELAY_OPTIONS = Object.freeze([0, 15, 30, 45, 60, 90, 120]);
+export const STORM_CLOSE_OPTIONS = Object.freeze([0, 45, 60, 90, 120, 180, 240, 300]);
+export const STORM_FINAL_RADIUS_OPTIONS = Object.freeze([3, 8, 15, 25]);
+/** Tramos del cierre: cuánto del recorrido (radio inicial -> final) queda tras cada uno y su daño por segundo. */
+const TEAM_STORM_STEPS = Object.freeze([
+  Object.freeze({ remain: 0.55, dps: 8 }),
+  Object.freeze({ remain: 0.22, dps: 12 }),
+  Object.freeze({ remain: 0, dps: 16 })
+]);
+/** Daño por segundo fuera de la zona una vez cerrada del todo. */
+export const TEAM_STORM_CLOSED_DPS = 20;
+/** Del tiempo de cierre: lo que dura cada tramo cerrándose y cada pausa entre tramos (3 × 0.25 + 2 × 0.125 = 1). */
+const STEP_SHRINK_SHARE = 0.25;
+const STEP_PAUSE_SHARE = 0.125;
 
 /** Momento de la ronda: combatiendo o en la pausa con el marcador entre rondas. */
 export const TEAM_ROUND_STATE = Object.freeze({ FIGHTING: 'fighting', INTERMISSION: 'intermission' });
@@ -81,7 +101,10 @@ export const DEFAULT_TEAM_CONFIG = Object.freeze({
   startHp: 100,
   fillBots: true,
   botDifficulty: 'normal',
-  zone: 'medium',
+  zone: 'small',
+  stormDelaySec: 30,
+  stormCloseSec: 120,
+  stormFinalRadius: 8,
   wildlife: false
 });
 
@@ -117,8 +140,80 @@ export function sanitizeTeamConfig(raw, base = DEFAULT_TEAM_CONFIG) {
       ? r.botDifficulty
       : base.botDifficulty,
     zone: Object.hasOwn(ZONE_SIZES, r.zone) ? r.zone : base.zone,
+    stormDelaySec: pick(r.stormDelaySec, STORM_DELAY_OPTIONS, base.stormDelaySec ?? DEFAULT_TEAM_CONFIG.stormDelaySec),
+    stormCloseSec: pick(r.stormCloseSec, STORM_CLOSE_OPTIONS, base.stormCloseSec ?? DEFAULT_TEAM_CONFIG.stormCloseSec),
+    stormFinalRadius: pick(
+      r.stormFinalRadius,
+      STORM_FINAL_RADIUS_OPTIONS,
+      base.stormFinalRadius ?? DEFAULT_TEAM_CONFIG.stormFinalRadius
+    ),
     wildlife: bool('wildlife')
   };
+}
+
+/**
+ * Tramos de cierre de la zona de una ronda: [{ waitSec, shrinkSec, targetRadius, dps }]. Vacío = zona fija.
+ * @param {{ stormDelaySec: number, stormCloseSec: number, stormFinalRadius: number }} cfg
+ * @param {{ radius: number }} zone
+ */
+export function teamStormPhases(cfg, zone) {
+  const total = cfg.stormCloseSec;
+  if (!(total > 0)) return [];
+  const finalR = Math.min(cfg.stormFinalRadius, zone.radius * 0.5);
+  const span = zone.radius - finalR;
+  return TEAM_STORM_STEPS.map((step, i) => ({
+    waitSec: i === 0 ? cfg.stormDelaySec : total * STEP_PAUSE_SHARE,
+    shrinkSec: total * STEP_SHRINK_SHARE,
+    targetRadius: finalR + span * step.remain,
+    dps: step.dps
+  }));
+}
+
+/**
+ * Avanza la zona `dt` segundos por sus tramos (centro fijo, entre las dos bases). Muta `storm`:
+ * state WAITING (timer = lo que falta para empezar a cerrarse) -> SHRINKING (timer = lo que falta para acabar el
+ * tramo) -> ... -> CLOSED. Mismos estados que la tormenta del Battle Royale, así el cliente la dibuja igual.
+ * @param {{ radius: number, startRadius: number, targetRadius: number, phaseIndex: number, state: string,
+ *   timer: number, dps: number }} storm
+ * @param {ReturnType<typeof teamStormPhases>} phases
+ * @param {number} dt
+ * @param {{ WAITING: string, SHRINKING: string, CLOSED: string }} STATE
+ */
+export function advanceTeamStorm(storm, phases, dt, STATE) {
+  const ph = phases[storm.phaseIndex];
+  if (!ph) {
+    storm.state = STATE.CLOSED;
+    storm.timer = 0;
+    storm.dps = TEAM_STORM_CLOSED_DPS;
+    return;
+  }
+  storm.timer -= dt;
+  if (storm.state === STATE.WAITING) {
+    storm.dps = ph.dps;
+    storm.targetRadius = ph.targetRadius;
+    if (storm.timer > 0) return;
+    storm.state = STATE.SHRINKING;
+    storm.startRadius = storm.radius;
+    storm.timer += ph.shrinkSec;
+  }
+  if (storm.state === STATE.SHRINKING) {
+    const progress = Math.min(1, Math.max(0, 1 - storm.timer / ph.shrinkSec));
+    storm.radius = storm.startRadius + (ph.targetRadius - storm.startRadius) * progress;
+    if (storm.timer > 0) return;
+    storm.radius = ph.targetRadius;
+    storm.phaseIndex += 1;
+    const next = phases[storm.phaseIndex];
+    if (next) {
+      storm.state = STATE.WAITING;
+      storm.timer = next.waitSec;
+      storm.targetRadius = next.targetRadius;
+      storm.dps = next.dps;
+    } else {
+      storm.state = STATE.CLOSED;
+      storm.timer = 0;
+      storm.dps = TEAM_STORM_CLOSED_DPS;
+    }
+  }
 }
 
 /** ¿Es un id de bando válido? */

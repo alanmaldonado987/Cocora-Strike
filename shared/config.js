@@ -39,6 +39,7 @@ export const MOVE_MODE = Object.freeze({
   WALK_CABIN: 'walk_cabin',
   RAMP_JUMP: 'ramp_jump',
   DEPLOYED: 'deployed', // arrodillado junto a un arma emplazada en el suelo (mortero, tatuco)
+  REVIVING: 'reviving', // modo Equipos: arrodillado junto al cuerpo de un aliado, reviviéndolo (solo animación)
   PRONE_IDLE: 'prone_idle', // cuerpo a tierra, quieto
   PRONE_CRAWL: 'prone_crawl', // cuerpo a tierra, arrastrándose
   DIVE: 'dive' // plancha hacia delante desde la carrera (cae cuerpo a tierra)

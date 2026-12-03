@@ -5,8 +5,12 @@ import {
   sanitizeTeamConfig,
   isAlly,
   timeoutRoundWinner,
-  assignMissingTeams
+  assignMissingTeams,
+  teamStormPhases,
+  advanceTeamStorm,
+  ZONE_SIZES
 } from '../shared/teamMode.js';
+import { STORM_STATE } from '../shared/config.js';
 import { teamSpawnSlots, REVIVE_RANGE } from '../server/room/teams.js';
 import { sanitizers } from '../server/validation.js';
 import { C2S } from '../shared/protocol.js';
@@ -273,4 +277,46 @@ test('teamMode: rellenar con bots completa los bandos y los bots no se atacan en
   });
   const friendlyKills = io.events.filter((e) => e.name === 'player_eliminated' && e.data.teamKill);
   assert.equal(friendlyKills.length, 0);
+});
+
+test('teamMode: la zona se cierra por pasos hasta el radio final y 0 la deja fija', () => {
+  const cfg = { stormDelaySec: 30, stormCloseSec: 120, stormFinalRadius: 8 };
+  const zone = ZONE_SIZES.small;
+  const phases = teamStormPhases(cfg, zone);
+  assert.equal(phases.length, 3);
+  assert.equal(phases[0].waitSec, 30, 'la primera espera es el retraso configurado');
+  assert.equal(phases.at(-1).targetRadius, 8);
+  for (let i = 1; i < phases.length; i++) assert.ok(phases[i].targetRadius < phases[i - 1].targetRadius);
+  const closingTime = phases.reduce((n, ph, i) => n + ph.shrinkSec + (i ? ph.waitSec : 0), 0);
+  assert.ok(Math.abs(closingTime - 120) < 1e-6, 'encoger + pausas = tiempo de cierre');
+  assert.deepEqual(teamStormPhases({ ...cfg, stormCloseSec: 0 }, zone), [], 'sin cierre: zona fija');
+
+  const storm = { state: STORM_STATE.WAITING, phaseIndex: 0, timer: phases[0].waitSec, radius: zone.radius, targetRadius: zone.radius, dps: 0 };
+  for (let t = 0; t < 200; t += 0.5) advanceTeamStorm(storm, phases, 0.5, STORM_STATE);
+  assert.equal(storm.state, STORM_STATE.CLOSED);
+  assert.equal(storm.radius, 8);
+  assert.ok(storm.dps > phases.at(-1).dps, 'cerrada, la tormenta pega más');
+});
+
+test('teamMode: soltar el arma la deja en el suelo con su munición y un aliado la recoge', () => {
+  const { io, room, a, b } = teamRoom();
+  a.weapons.pistol.unlocked = true;
+  a.weapons.pistol.mag = 5;
+  a.equipped = 'pistol';
+  const reserveBefore = b.reserveAmmo;
+  const item = room.handleDropWeapon('a1');
+  assert.ok(item, 'se creó el botín');
+  assert.equal(item.type, 'pistol');
+  assert.equal(item.mag, 5);
+  assert.equal(a.weapons.pistol.unlocked, false);
+  assert.equal(a.equipped, 'fists');
+  assert.ok(room.loot.has(item.id));
+  assert.ok(io.events.some((e) => e.name === 'loot_spawned' && e.data.items[0].id === item.id));
+  assert.equal(room.handleDropWeapon('a1'), null, 'con el machete no se suelta nada');
+
+  room.applyLootToPlayer(b, item);
+  assert.equal(b.weapons.pistol.unlocked, true);
+  assert.equal(b.weapons.pistol.mag, 5, 'trae la munición que tenía, sin regalo');
+  assert.equal(b.reserveAmmo, reserveBefore);
+  assert.ok(!room.loot.has(item.id));
 });

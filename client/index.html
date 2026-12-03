@@ -218,7 +218,8 @@
       </div>
     </aside>
 
-    <!-- Columna derecha: modos de juego -->
+    <!-- Columna derecha: modos de juego y chat de la sala -->
+    <div class="lb-right">
     <nav class="lb-modes" aria-label="Modo de juego">
       <button class="lb-mode selected" type="button" data-mode="br">
         <span class="lb-mode-title">BATTLE ROYALE</span>
@@ -236,6 +237,10 @@
         <span class="lb-mode-icon">🧪</span>
       </button>
     </nav>
+
+    <!-- Chat de la sala (lobbyChat.js) -->
+    <section id="lb-chat" class="lb-chat" aria-label="Chat de la sala"></section>
+    </div>
 
     <!-- Barra inferior: estado de la sala y botón de jugar -->
     <footer class="lb-bottom">
@@ -340,6 +345,7 @@
           <div><kbd>8</kbd> Armas pesadas</div>
           <div><kbd>9</kbd> Explosivos</div>
           <div><kbd data-keys="reload">R</kbd> Recargar</div>
+          <div><kbd data-keys="dropWeapon">Y</kbd> Soltar arma</div>
           <div><kbd data-keys="medkit">H</kbd> Botiquín (2s)</div>
           <div><kbd data-keys="bandage">Q</kbd> Venda (2s)</div>
           <div><kbd data-keys="grenade">G</kbd> Granada (mantén para cocinar)</div>

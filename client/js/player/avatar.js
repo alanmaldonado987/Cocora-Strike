@@ -72,24 +72,31 @@ function createEnemyOverheadPlate(name, accentHex) {
   sprite.position.set(0, 2.28, 0);
 
   let lastRenderedHp = -1;
+  let lastHp = 100;
+  let lastMaxHp = 100;
+  // Modo Equipos: 'enemy' pinta la placa en rojo (rival); null = colores normales (Battle Royale)
+  let relation = null;
   const renderPlate = (hp = 100, maxHp = 100) => {
+    lastHp = hp;
+    lastMaxHp = maxHp;
     const clampedHp = Math.max(0, Math.min(maxHp, Math.ceil(hp)));
     if (clampedHp === lastRenderedHp) return;
     lastRenderedHp = clampedHp;
 
     const pct = Math.max(0, Math.min(1, clampedHp / (maxHp || 100)));
+    const enemy = relation === 'enemy';
     ctx.clearRect(0, 0, 256, 88);
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    ctx.fillStyle = enemy ? 'rgba(69, 10, 10, 0.88)' : 'rgba(15, 23, 42, 0.84)';
     ctx.beginPath();
     ctx.roundRect(14, 8, 228, 70, 12);
     ctx.fill();
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = enemy ? '#ef4444' : accentHex;
+    ctx.lineWidth = enemy ? 4 : 2.5;
     ctx.stroke();
 
     ctx.font = 'bold 22px Segoe UI, sans-serif';
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = enemy ? '#fca5a5' : '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(name.slice(0, 15), 128, 30);
@@ -110,6 +117,12 @@ function createEnemyOverheadPlate(name, accentHex) {
 
   renderPlate(100, 100);
   sprite.userData.renderPlate = renderPlate;
+  sprite.userData.setRelation = (rel) => {
+    if (rel === relation) return;
+    relation = rel;
+    lastRenderedHp = -1;
+    renderPlate(lastHp, lastMaxHp);
+  };
   // Arranca oculta: network.js la muestra según la distancia a la cámara en cada fotograma
   sprite.visible = false;
   return sprite;

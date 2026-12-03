@@ -541,7 +541,13 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache.stormPractice = practiceMode;
         hudCache.stormTeam = teamKey;
         const label = teamMode
-          ? `⚔️ Ronda ${teamMode.round}`
+          ? teamMode.closing
+            ? stMode === STORM_STATE.SHRINKING
+              ? `⚔️ R${teamMode.round} · ⚡ Cerrando zona`
+              : stMode === STORM_STATE.CLOSED
+              ? `⚔️ R${teamMode.round} · Zona cerrada`
+              : `⚔️ R${teamMode.round} · Se cierra en`
+            : `⚔️ Ronda ${teamMode.round}`
           : practiceMode
           ? '🎯 Zona fija (práctica)'
           : stMode === STORM_STATE.SHRINKING
@@ -553,7 +559,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       }
 
       const secs = Math.max(0, stormState.timer || 0);
-      if (practiceMode || teamMode?.unlimited) setTextIfChanged(hudCache, 'stormTimerText', ui.stormTimerText, '∞');
+      if (practiceMode || (teamMode?.unlimited && !teamMode.closing)) setTextIfChanged(hudCache, 'stormTimerText', ui.stormTimerText, '∞');
       else if (hudCache.stormSecs !== secs) {
         hudCache.stormSecs = secs;
         const mm = String(Math.floor(secs / 60)).padStart(2, '0');

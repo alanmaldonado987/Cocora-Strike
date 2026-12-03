@@ -13,6 +13,9 @@ import {
   REVIVE_HP_OPTIONS,
   START_HP_OPTIONS,
   ZONE_SIZES,
+  STORM_DELAY_OPTIONS,
+  STORM_CLOSE_OPTIONS,
+  STORM_FINAL_RADIUS_OPTIONS,
   TEAM_WEAPON_MODES,
   DEFAULT_TEAM_CONFIG,
   teamWeaponLabel
@@ -21,7 +24,7 @@ import { escapeHtml } from './elements.js';
 
 const DIFFICULTY_LABEL = { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' };
 
-const fmtTime = (s) => (s === 0 ? 'Sin límite' : s < 60 ? `${s} s` : `${s / 60} min`);
+const fmtTime = (s) => (s === 0 ? 'Sin límite' : s < 60 ? `${s} s` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s / 60} min`);
 
 /** Opciones (clave, etiqueta, valores y su texto). Los booleanos van como Sí/No. */
 const FIELDS = [
@@ -35,7 +38,10 @@ const FIELDS = [
   { key: 'reviveSec', label: '⏳ Tiempo para revivir', values: REVIVE_SEC_OPTIONS, text: (v) => `${v} s`, dependsOn: 'revive' },
   { key: 'reviveHp', label: '🩹 Vida al revivir', values: REVIVE_HP_OPTIONS, text: (v) => `${v} HP`, dependsOn: 'revive' },
   { key: 'startHp', label: '💚 Vida inicial', values: START_HP_OPTIONS, text: (v) => `${v} HP` },
-  { key: 'zone', label: '🗺️ Zona de combate', values: Object.keys(ZONE_SIZES), text: (v) => ZONE_SIZES[v].label },
+  { key: 'zone', label: '🗺️ Zona de combate', values: Object.keys(ZONE_SIZES), text: (v) => `${ZONE_SIZES[v].label} (${ZONE_SIZES[v].radius * 2} m)` },
+  { key: 'stormCloseSec', label: '🌪️ Cierre de la zona', values: STORM_CLOSE_OPTIONS, text: (v) => (v === 0 ? 'No se cierra' : `En ${fmtTime(v)}`) },
+  { key: 'stormDelaySec', label: '⌛ La zona empieza a cerrarse', values: STORM_DELAY_OPTIONS, text: (v) => (v === 0 ? 'Al aterrizar' : `${fmtTime(v)} después`), dependsOn: 'stormCloseSec' },
+  { key: 'stormFinalRadius', label: '🎯 Zona final', values: STORM_FINAL_RADIUS_OPTIONS, text: (v) => `${v * 2} m de ancho`, dependsOn: 'stormCloseSec' },
   { key: 'fillBots', label: '🤖 Rellenar con bots', bool: true },
   { key: 'botDifficulty', label: '🎯 Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' },
   { key: 'wildlife', label: '🐻 Fauna (osos, jaguares)', bool: true }

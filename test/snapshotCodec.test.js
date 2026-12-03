@@ -32,6 +32,7 @@ function fullPlayer(id, overrides = {}) {
     character: 'selva',
     team: 'A',
     parachute: 'parachute_military',
+    reviving: false,
     ...overrides
   };
 }

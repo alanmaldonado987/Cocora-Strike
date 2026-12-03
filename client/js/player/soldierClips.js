@@ -184,6 +184,13 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     out.deployed = true;
     return out;
   }
+  // Modo Equipos, reviviendo a un aliado: el mismo clip de arrodillarse (rodilla en tierra junto al cuerpo), sin arma
+  // emplazada ni pose de apuntado; el botiquín en la mano lo pone el avatar (isHealing)
+  if (moveMode === MOVE_MODE.REVIVING) {
+    set(out, SOLDIER_CLIPS.kneelDown, KNEEL_CLIP_RATE, false, -1, 0);
+    out.node = SOLDIER_NODES.kneel;
+    return out;
+  }
   if (moveMode === MOVE_MODE.CROUCH_IDLE || (isCrouching && speed < 0.2)) {
     set(out, SOLDIER_CLIPS.crouch, 0, true, CROUCH_HOLD_AT_S, aim);
     out.blend = 0;

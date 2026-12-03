@@ -1,6 +1,6 @@
 // server/room/teams.js
-// Modo Equipos: bandos en la sala, partida por rondas (equipo contra equipo), zona de combate fija y revivir a los
-// aliados caídos junto a su cuerpo. La configuración (y su validación) está en shared/teamMode.js.
+// Modo Equipos: bandos en la sala, partida por rondas (equipo contra equipo), zona de combate que se cierra (o fija,
+// según la sala) y revivir a los aliados caídos junto a su cuerpo. La configuración (y su validación) está en shared/teamMode.js.
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
 import {
@@ -25,6 +25,8 @@ import {
   TEAM_IDS,
   ZONE_SIZES,
   TEAM_ZONE_DPS,
+  teamStormPhases,
+  advanceTeamStorm,
   TEAM_ROUND_STATE,
   DEFAULT_TEAM_CONFIG,
   sanitizeTeamConfig,
@@ -222,19 +224,25 @@ export const teamsMethods = {
     return n;
   },
 
-  /** Zona de combate fija: la «tormenta» no se cierra y su temporizador es el reloj de la ronda. */
+  /**
+   * Zona de combate de la ronda, centrada entre las bases. Si la sala eligió tiempo de cierre, se cierra por tramos
+   * (shared/teamMode.js: teamStormPhases) y su temporizador cuenta hasta el siguiente cambio; si no, queda fija y el
+   * temporizador es el reloj de la ronda.
+   */
   createTeamZone() {
     const { bases, zone, config } = this.teamMatch;
+    const phases = teamStormPhases(config, zone);
+    this.teamMatch.stormPhases = phases;
     return {
       centerX: bases.center.x,
       centerZ: bases.center.z,
       radius: zone.radius,
       startRadius: zone.radius,
-      targetRadius: zone.radius,
+      targetRadius: phases[0]?.targetRadius ?? zone.radius,
       phaseIndex: 0,
       state: STORM_STATE.WAITING,
-      timer: config.roundTimeSec || 0,
-      dps: TEAM_ZONE_DPS
+      timer: phases.length ? phases[0].waitSec : config.roundTimeSec || 0,
+      dps: phases[0]?.dps ?? TEAM_ZONE_DPS
     };
   },
 
@@ -432,9 +440,15 @@ export const teamsMethods = {
       }
       return;
     }
-    // Reloj de la ronda (lo muestra el HUD con el temporizador de la zona)
+    // Reloj de la ronda (con la zona fija lo muestra el temporizador de la zona; si se cierra, el marcador de equipos)
+    const closing = tm.stormPhases?.length > 0;
+    // La zona no empieza a cerrarse mientras haya gente en el avión o cayendo
+    const airborne = Array.from(this.players.values()).some(
+      (p) => p.alive && !p.isDummy && (p.state === PLAYER_STATE.PLANE || p.state === PLAYER_STATE.SKYDIVING || p.state === PLAYER_STATE.PARACHUTING)
+    );
+    if (closing && !airborne) advanceTeamStorm(this.storm, tm.stormPhases, dt, STORM_STATE);
     if (tm.roundEndsAt) {
-      this.storm.timer = Math.max(0, (tm.roundEndsAt - now) / 1000);
+      if (!closing) this.storm.timer = Math.max(0, (tm.roundEndsAt - now) / 1000);
       if (now >= tm.roundEndsAt) {
         this.endTeamRound(timeoutRoundWinner(Array.from(this.players.values()).filter((p) => !p.spectating && !p.isDummy)), 'time');
         return;
@@ -447,7 +461,7 @@ export const teamsMethods = {
       for (const p of this.players.values()) {
         if (!p.alive || p.spectating || p.isDummy || p.state !== PLAYER_STATE.GROUND) continue; // en el aire, no
         if (Math.hypot(p.x - this.storm.centerX, p.z - this.storm.centerZ) > this.storm.radius) {
-          this.damagePlayer(p, TEAM_ZONE_DPS, null, 'storm', false);
+          this.damagePlayer(p, Math.max(1, Math.round(this.storm.dps || TEAM_ZONE_DPS)), null, 'storm', false);
         }
       }
     }

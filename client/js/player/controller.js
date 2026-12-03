@@ -651,16 +651,18 @@ export class LocalPlayerController {
         this._airControl.moveSide =
           (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) -
           (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
+        // Modo Equipos: reviviendo a un aliado (lo confirma el servidor) se ve de rodillas con el botiquín
+        const revivingPose = Boolean(this.isReviving && this.state === PLAYER_STATE.GROUND);
         this.avatar.animate(
           this.renderWalkPhase ?? this.walkPhase,
           this.state,
           this.equipped,
           this.pitch,
-          this.moveMode,
+          revivingPose ? MOVE_MODE.REVIVING : this.moveMode,
           dt,
           this.isSliding,
           this.isCrouching,
-          this.isHealing,
+          this.isHealing || revivingPose,
           Math.hypot(this.vx || 0, this.vz || 0),
           // Recarga visible también en tercera persona (mismo progreso que la primera persona)
           this.reloading ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration)) : -1,

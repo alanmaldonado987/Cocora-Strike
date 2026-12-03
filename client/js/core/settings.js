@@ -18,6 +18,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'prone', code: 'KeyX', label: 'Cuerpo a tierra' },
   { id: 'interact', code: 'KeyE', label: 'Recoger / puertas' },
   { id: 'reload', code: 'KeyR', label: 'Recargar' },
+  { id: 'dropWeapon', code: 'KeyY', label: 'Soltar arma' },
   { id: 'medkit', code: 'KeyH', label: 'Botiquín' },
   { id: 'bandage', code: 'KeyQ', label: 'Venda' },
   { id: 'grenade', code: 'KeyG', label: 'Granada' },

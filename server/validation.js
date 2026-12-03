@@ -52,6 +52,16 @@ export function sanitizeName(v) {
   return Array.from(v).filter((ch) => !isInvisible(ch.codePointAt(0))).join('').slice(0, 32);
 }
 
+/** Largo máximo de un mensaje del chat de la sala. */
+export const CHAT_MAX_LENGTH = 160;
+
+/** Texto del chat: sin caracteres invisibles, espacios colapsados y recortado. Vacío = no se envía. */
+export function sanitizeChatText(v) {
+  if (typeof v !== 'string') return '';
+  const clean = Array.from(v.slice(0, CHAT_MAX_LENGTH * 4)).filter((ch) => !isInvisible(ch.codePointAt(0))).join('');
+  return Array.from(clean.replace(/\s+/g, ' ').trim()).slice(0, CHAT_MAX_LENGTH).join('');
+}
+
 function botConfig(p) {
   const out = {};
   if (typeof p.botDifficulty === 'string' && Object.hasOwn(BOT_DIFFICULTIES, p.botDifficulty)) {
@@ -187,6 +197,11 @@ export const sanitizers = {
     return { itemType: itemType === 'bandage' ? 'bandage' : 'medkit' };
   },
 
+  [C2S.LOBBY_CHAT]: (p) => {
+    const text = isObject(p) ? sanitizeChatText(p.text) : '';
+    return text ? { text } : null;
+  },
+
   [C2S.PLAYER_PICKUP]: (p) => {
     const lootId = isObject(p) ? id(p.lootId) : null;
     return lootId === null ? null : { lootId };
@@ -219,6 +234,8 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_HEAL]: 6,
   [C2S.PLAYER_CANCEL_HEAL]: 6,
   [C2S.PLAYER_PICKUP]: 15,
+  [C2S.PLAYER_DROP_WEAPON]: 4,
+  [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,
   [C2S.PLAYER_BREAK_WINDOW]: 10,
   [C2S.JOIN_LOBBY]: 3,

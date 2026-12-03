@@ -26,6 +26,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       <div class="tm-side" data-team="A"><span class="tm-side-name"></span><span class="tm-side-pips"></span></div>
       <div class="tm-score-mid"><span class="tm-score-num" data-team="A">0</span><span class="tm-score-sep">–</span><span class="tm-score-num" data-team="B">0</span></div>
       <div class="tm-side" data-team="B"><span class="tm-side-name"></span><span class="tm-side-pips"></span></div>
+      <div class="tm-clock hidden"></div>
     </div>
     <div class="tm-banner hidden"></div>
     <div class="tm-revive-bar hidden"><span class="tm-revive-text"></span><span class="tm-revive-track"><i></i></span></div>
@@ -36,6 +37,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
   const reviveBar = root.querySelector('.tm-revive-bar');
   const reviveText = root.querySelector('.tm-revive-text');
   const reviveFill = root.querySelector('.tm-revive-track i');
+  const clockEl = root.querySelector('.tm-clock');
   const pipsEl = { A: root.querySelector('[data-team="A"] .tm-side-pips'), B: root.querySelector('[data-team="B"] .tm-side-pips') };
   const scoreEl = { A: root.querySelector('.tm-score-num[data-team="A"]'), B: root.querySelector('.tm-score-num[data-team="B"]') };
   for (const t of ['A', 'B']) {
@@ -53,6 +55,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
   /** Marcadores en pantalla reutilizados por id de jugador */
   const markers = new Map();
   let lastPipsKey = '';
+  /** Hora local (performance.now) en que acaba la ronda, o 0 si no tiene límite */
+  let roundEndsLocal = 0;
 
   function showBanner(html, ms = 2600, cls = '') {
     banner.innerHTML = html;
@@ -71,6 +75,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     info = teams;
     active = true;
     revives.clear();
+    roundEndsLocal = teams.roundTimeLeftMs > 0 ? performance.now() + teams.roundTimeLeftMs : 0;
+    clockEl.classList.toggle('hidden', !roundEndsLocal);
     root.classList.remove('hidden');
     scoreEl.A.textContent = String(teams.score.A);
     scoreEl.B.textContent = String(teams.score.B);
@@ -173,6 +179,13 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     const selfId = getSelfId();
     const t = myTeam();
 
+    // Reloj de la ronda (debajo del marcador)
+    if (roundEndsLocal) {
+      const secs = Math.max(0, Math.ceil((roundEndsLocal - performance.now()) / 1000));
+      const txt = `⏱ ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+      if (clockEl.textContent !== txt) clockEl.textContent = txt;
+    }
+
     // Quién sigue en pie en cada bando (puntos encendidos / apagados)
     const lists = { A: [], B: [] };
     for (const p of Object.values(players)) if (p && isTeamId(p.team) && !p.isDummy) lists[p.team].push(p.alive ? 1 : 0);
@@ -208,7 +221,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       el.style.setProperty('--tm-c', TEAMS[t].color);
       if (p.alive) {
         el.className = 'tm-marker tm-marker-ally';
-        const html = `<span>${escapeHtml(p.name)}</span><i style="width:${Math.max(0, Math.min(100, (p.hp / (p.maxHp || 100)) * 100))}%"></i>`;
+        // Nombre, vida y una flecha del color del bando: se distingue de un rival (placa roja) a cualquier distancia
+        const html = `<span>${escapeHtml(p.name)}</span><i style="width:${Math.max(0, Math.min(100, (p.hp / (p.maxHp || 100)) * 100))}%"></i><u>▼</u>`;
         if (el._html !== html) el.innerHTML = el._html = html;
       } else {
         const rv = revives.get(p.id);

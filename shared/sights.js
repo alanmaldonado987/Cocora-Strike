@@ -19,6 +19,7 @@
  * @property {number} lootWeight peso de aparición en el botín (más alto = más común)
  * @property {number} lootCopies copias garantizadas repartidas por el mapa al iniciar
  * @property {boolean} [open] óptica con aumento ABIERTA (1.5x/2x): se mira a través de su tubo, sin máscara negra
+ * @property {string} [piggyback] mira doble: id de la mira 1x montada encima (se alterna con la rueda / Z al apuntar)
  * @property {boolean} [factory] mira de fábrica de un arma (no se recoge ni se monta en otras)
  * @property {number} reticleMoa tamaño angular de referencia de la retícula (punto o anillo), en MOA
  * @property {number} eyeReliefM distancia ojo-óptica al apuntar (m)
@@ -40,7 +41,7 @@ export const SIGHTS = Object.freeze({
   x2: Object.freeze({ id: 'x2', label: 'Mira telescópica 2x', short: 'Mira 2x', magnification: 2, scope: true, reticle: 'post_ticks', color: '#fde68a', nightVision: false, housing: 'scope_low', tier: 5, lootWeight: 2.6, lootCopies: 2, open: true, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 20, swayMult: 1.08 }),
   x2_5: Object.freeze({ id: 'x2_5', label: 'Mira telescópica 2.5x', short: 'Mira 2.5x', magnification: 2.5, scope: true, reticle: 'cross', color: '#f8fafc', nightVision: false, housing: 'scope', tier: 6, lootWeight: 2.4, lootCopies: 2, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 25, swayMult: 1.1 }),
   x3: Object.freeze({ id: 'x3', label: 'Mira telescópica 3x', short: 'Mira 3x', magnification: 3, scope: true, reticle: 'x_mil', color: '#fde047', reticleColor: '#0b0f14', nightVision: false, housing: 'scope', tier: 7, lootWeight: 1.8, lootCopies: 2, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 30, swayMult: 1.12 }),
-  x4: Object.freeze({ id: 'x4', label: 'Mira telescópica 4x', short: 'Mira 4x', magnification: 4, scope: true, reticle: 'chevron', color: '#f8fafc', reticleColor: '#ff3b2f', nightVision: false, housing: 'scope', tier: 8, lootWeight: 1, lootCopies: 1, reticleMoa: 1, eyeReliefM: 0.038, mountHeightM: 0.04, adsTimeAddMs: 45, swayMult: 1.15 }),
+  x4: Object.freeze({ id: 'x4', label: 'Mira telescópica 4x', short: 'Mira 4x', magnification: 4, scope: true, reticle: 'chevron', color: '#f8fafc', reticleColor: '#ff3b2f', piggyback: 'red_dot', nightVision: false, housing: 'scope', tier: 8, lootWeight: 1, lootCopies: 1, reticleMoa: 1, eyeReliefM: 0.038, mountHeightM: 0.04, adsTimeAddMs: 45, swayMult: 1.15 }),
   night: Object.freeze({ id: 'night', label: 'Mira de visión nocturna 3x', short: 'Visión nocturna 3x', magnification: 3, scope: true, reticle: 'box', color: '#86efac', nightVision: true, housing: 'scope_nv', tier: 9, lootWeight: 0.6, lootCopies: 1, reticleMoa: 1, eyeReliefM: 0.04, mountHeightM: 0.042, adsTimeAddMs: 50, swayMult: 1.15 }),
   // Telescópica de cazador 3-9x40: la de fábrica del francotirador clásico (v1). Zoom 3x/6x/9x con la tecla de zoom.
   hunter_scope: Object.freeze({ id: 'hunter_scope', label: 'Telescópica de cazador 3-9x', short: 'Cazador 3-9x', magnification: 3, scope: true, reticle: 'duplex', color: '#111827', nightVision: false, housing: 'hunter', tier: 0, lootWeight: 0, lootCopies: 0, factory: true, reticleMoa: 1, eyeReliefM: 0.09, mountHeightM: 0.046, adsTimeAddMs: 60, swayMult: 1.2 })

@@ -63,6 +63,8 @@ window.fpShot = async (cfg) => {
   info.reloadPlan = reload >= 0 && cfg.mag !== undefined ? planReload(weapon, mag0, cfg.need ?? (WEAPONS[weapon]?.magSize || 0) - mag0) : null;
   info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
   rig.equipBlend = 1; rig._equipS.value = 1;
+  // Mira doble: apuntar por el micro punto rojo de encima (piggy)
+  rig.piggyOn = !!cfg.piggy; rig._pigS.value = cfg.piggy ? 1 : 0; rig._pigS.vel = 0;
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) rig.update(dt, info);
   // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)
@@ -77,7 +79,7 @@ window.fpShot = async (cfg) => {
     const n = Math.round(cfg.cycle * (weapon === 'sniper' ? 0.95 : 0.55) * 60);
     for (let i = 0; i < n; i++) rig.update(dt, info);
   }
-  cam.fov = ads ? (isSniper ? 22 : adsFovForSight(sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
+  cam.fov = ads ? (isSniper ? 22 : adsFovForSight(cfg.piggy && SIGHTS[sight]?.piggyback ? SIGHTS[sight].piggyback : sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
   cam.updateProjectionMatrix();
   renderer.autoClear = true;
   renderer.render(world, cam);

@@ -290,6 +290,7 @@ export const weaponMethods = {
     const scope = this.getScopeInfo();
     this.fpRig.scopeOverlay = scope.mode === 'scope';
     this.fpRig.setSight?.(this.equipped, this.getActiveSightId());
+    this.fpRig.piggyOn = this.usingPiggyback();
     this.fpRig.cooking = this.grenadeCookStart != null;
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
@@ -662,6 +663,7 @@ export const weaponMethods = {
       this.sights = {};
       this.sightChoice = {};
       this.sniperZoomIdx = 0;
+      this.piggybackOn = false;
       this._scopeInfo = { mode: SCOPE_NONE, sightId: 'iron', reticle: 'none', color: '#fff', nv: false, label: '', zoomLabel: '', key: SCOPE_NONE };
     }
   },
@@ -731,10 +733,29 @@ export const weaponMethods = {
     return z[(this.sniperZoomIdx || 0) % z.length];
   },
 
-  /** Pasa al siguiente nivel de zoom del francotirador (solo apuntando con él). */
-  toggleScopeZoom() {
+  /** ¿Se apunta ahora por el micro punto rojo de encima de una mira doble (4x)? */
+  usingPiggyback() {
+    if (!this.piggybackOn || this.equipped === 'sniper') return false;
+    return Boolean(SIGHTS[this.getSightFor(this.equipped)]?.piggyback);
+  },
+
+  /**
+   * Tecla de zoom / rueda apuntando. Francotirador: siguiente nivel de zoom. Mira doble (4x + micro punto rojo):
+   * alterna entre las dos (dir > 0 = rueda hacia abajo = menos zoom = micro punto rojo; dir < 0 = la 4x).
+   * @param {number} [dir]
+   */
+  toggleScopeZoom(dir) {
     this.ensureSightState();
-    if (this.equipped !== 'sniper' || !this.aimingZoom) return false;
+    if (!this.aimingZoom) return false;
+    if (this.equipped !== 'sniper') {
+      if (!SIGHTS[this.getSightFor(this.equipped)]?.piggyback) return false;
+      const next = dir > 0 ? true : dir < 0 ? false : !this.piggybackOn;
+      if (next !== this.piggybackOn) {
+        this.piggybackOn = next;
+        this.audio?.playSelect?.();
+      }
+      return true;
+    }
     this.sniperZoomIdx = (this.sniperZoomIdx + 1) % this.sniperZoomLevels().length;
     this.audio?.playSelect?.();
     return true;
@@ -746,6 +767,7 @@ export const weaponMethods = {
     if (this.equipped === 'sniper') return this.currentSniperZoom().fov;
     // El lanzacohetes trae su propia óptica (2.5x): se apunta por ella como con una mira telescópica
     if (this.equipped === ROCKET_SCOPE_WEAPON) return adsFovForSight(ROCKET_SCOPE_SIGHT, wSpec.adsFov || 56);
+    if (this.usingPiggyback()) return adsFovForSight(SIGHTS[this.getSightFor(this.equipped)].piggyback, wSpec.adsFov || 56);
     return adsFovForSight(this.getSightFor(this.equipped), wSpec.adsFov || 56);
   },
 
@@ -777,6 +799,14 @@ export const weaponMethods = {
         info.color = '#f8fafc';
         info.label = 'ÓPTICA DEL LANZACOHETES';
         info.zoomLabel = '2.5x';
+      } else if (s.piggyback && this.piggybackOn && this.viewMode === 'first') {
+        // Mira doble apuntando por el micro punto rojo de encima: punto en su vidrio, sin máscara
+        const p = SIGHTS[s.piggyback];
+        info.mode = 'optic';
+        info.reticle = p.reticle;
+        info.color = p.color;
+        info.label = 'MICRO PUNTO ROJO';
+        info.zoomLabel = '';
       } else if (s.open && this.viewMode === 'first') {
         // Óptica abierta (1.5x/2x): se mira a través de su tubo, con la retícula en el vidrio y sin máscara negra
         info.mode = 'optic';

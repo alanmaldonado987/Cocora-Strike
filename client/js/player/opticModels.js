@@ -117,6 +117,7 @@ function microDot(g, y, z) {
   put(g, new THREE.PlaneGeometry(0.017, 0.013), MAT.glassAmber, 0, b + 0.008, z + 0.0085, -0.12, 0, 0);
   // Emisor (punto rojo encendido) en el cuerpo, mirando al vidrio
   put(g, disc(0.0012, 10), MAT.irLens, 0, b + 0.0005, z - 0.006, -Math.PI / 2, 0, 0);
+  return { y: b + 0.008, glass: [0.016, 0.012, b + 0.008, z + 0.0075] };
 }
 
 // ---------- miras ----------
@@ -235,8 +236,9 @@ const BUILDERS = {
     for (const z of [-0.018, 0.018]) put(g, cylX(0.005, 0.01, 12), MAT.metal, 0.019, -below + 0.006, z);
     railClamp(g, below, 0.075, { lever: 'screw', width: 0.028 });
     // Micro punto rojo encima (para el cuerpo a cuerpo, como las 4x de combate modernas)
-    microDot(g, 0.025, -0.012);
-    return { below, rear: L / 2 + 0.006, front: L / 2 };
+    // (mira doble: con la rueda/Z se apunta por él; piggy = altura de su eje sobre el de la 4x y su vidrio)
+    const piggy = microDot(g, 0.025, -0.012);
+    return { below, rear: L / 2 + 0.006, front: L / 2, piggy };
   },
 
   /** Nocturna 3x: tubo grueso (~35 mm) con iluminador IR al lado, ocular de goma grande y lente de fósforo verde. */
@@ -323,7 +325,7 @@ function combatScope(g, { L, r, bell, below }) {
 const _templates = new Map();
 /**
  * Piezas de cada copia montada (fuera de userData: Object3D.clone copia userData con JSON y no debe llevar mallas).
- * @type {WeakMap<THREE.Object3D, { glass: THREE.Mesh | null, adsHide: THREE.Mesh[] | null }>}
+ * @type {WeakMap<THREE.Object3D, { glass: THREE.Mesh | null, glass2?: THREE.Mesh, adsHide: THREE.Mesh[] | null }>}
  */
 const _extras = new WeakMap();
 
@@ -344,6 +346,7 @@ function template(sightId, housing) {
   g.userData.below = info.below;
   g.userData.rear = info.rear;
   g.userData.front = info.front;
+  if (info.piggy) g.userData.piggyY = info.piggy.y;
   t = { group: g, info };
   _templates.set(key, t);
   return t;
@@ -359,6 +362,7 @@ export function createOpticModel(sight) {
   const g = t.group.clone(true);
   g.name = `optic_${sight.id}`;
   g.userData = { ...t.group.userData, sightId: sight.id };
+  /** @type {{ glass: THREE.Mesh | null, glass2?: THREE.Mesh, adsHide: THREE.Mesh[] | null }} */
   const extras = { glass: null, adsHide: null };
   const gl = t.info.glass;
   if (gl) {
@@ -372,6 +376,15 @@ export function createOpticModel(sight) {
     }
     g.add(glass);
     extras.glass = glass;
+  }
+  if (t.info.piggy) {
+    // Vidrio del micro punto rojo de encima (mira doble), con su punto rojo al infinito
+    const pg = t.info.piggy.glass;
+    const glass2 = createReticleGlass(pg[0], pg[1], 'dot', '#ff3b30');
+    glass2.position.set(0, pg[2], pg[3]);
+    glass2.rotation.y = Math.PI;
+    g.add(glass2);
+    extras.glass2 = glass2;
   }
   if (t.info.open) {
     // Óptica abierta: en una real, el aumento hace que la imagen llene el ocular (no se ve el túnel del cuerpo). Al
@@ -387,8 +400,9 @@ export function createOpticModel(sight) {
 
 /** Libera el material propio de la retícula de una copia (la geometría compartida no se toca). */
 export function disposeOpticModel(obj) {
-  const glass = obj ? _extras.get(obj)?.glass : null;
-  if (glass) {
+  const ex = obj ? _extras.get(obj) : null;
+  for (const glass of [ex?.glass, ex?.glass2]) {
+    if (!glass) continue;
     glass.material.dispose();
     glass.geometry.dispose();
   }

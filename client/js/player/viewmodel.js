@@ -246,6 +246,9 @@ export class FirstPersonWeaponRig {
     this._slideS = { value: 0, vel: 0 };
     this._equipS = { value: 1, vel: 0 };
     this._reloadS = { value: 0, vel: 0 };
+    // Mira doble (4x con micro punto rojo encima): 0 = por la óptica, 1 = por el micro punto rojo
+    this._pigS = { value: 0, vel: 0 };
+    this.piggyBlend = 0;
     this.reloadBlend = 0;
     this.scopeOverlay = false; // lo pone el controlador de armas cuando hay una óptica con máscara
     this.cooking = false; // explosivo con el seguro quitado
@@ -531,6 +534,14 @@ export class FirstPersonWeaponRig {
     mesh.updateMatrix();
     _fpV.set(a.sightX, eyeY, eyeZ).applyMatrix4(mesh.matrix);
     ud.adsPos = (ud.adsPos || new THREE.Vector3()).set(-_fpV.x, -_fpV.y, -_fpV.z);
+    // Mira doble: segunda pose con el ojo a la altura del micro punto rojo montado encima de la óptica
+    const piggyY = mount?.obj.userData.piggyYLocal;
+    if (piggyY) {
+      _fpV.set(a.sightX, eyeY + piggyY, eyeZ).applyMatrix4(mesh.matrix);
+      ud.adsPosAlt = (ud.adsPosAlt || new THREE.Vector3()).set(-_fpV.x, -_fpV.y, -_fpV.z);
+    } else {
+      ud.adsPosAlt = null;
+    }
     ud.zShiftAds = 0;
     // Plano cercano de la cámara al apuntar: un poco antes del alza/óptica (la culata y el cajón pegados al ojo no
     // tapan la vista, como en los shooters modernos). Con ópticas de poca distancia de ojo queda casi en 1 cm.
@@ -564,6 +575,7 @@ export class FirstPersonWeaponRig {
       obj.userData.belowLocal = obj.userData.below * k;
       obj.userData.rearLocal = obj.userData.rear * k;
       obj.userData.reliefLocal = (spec.eyeReliefM || 0.14) * k;
+      if (obj.userData.piggyY) obj.userData.piggyYLocal = obj.userData.piggyY * k;
       obj.position.set(a.sightX, a.sightTop + obj.userData.belowLocal, a.mountZ);
       mesh.add(obj);
       this.sightMount[weaponId] = { id: sightId, obj, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
@@ -660,6 +672,10 @@ export class FirstPersonWeaponRig {
     if (customHip) _fpHipPos.copy(customHip);
     const eraAds = holder?.userData.adsPos;
     if (eraAds) _fpAdsPos.copy(eraAds);
+    // Mira doble: el arma baja (el ojo sube) del eje de la óptica al del micro punto rojo con un resorte
+    const pigTarget = this.piggyOn && holder?.userData.adsPosAlt ? 1 : 0;
+    this.piggyBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._pigS, pigTarget, FP_OMEGA.ads ?? 18, dt)));
+    if (this.piggyBlend > 1e-3 && holder?.userData.adsPosAlt) _fpAdsPos.lerp(holder.userData.adsPosAlt, this.piggyBlend);
     // Despeje de la culata respecto a la cámara (ver solveClearance)
     _fpHipPos.z -= holder?.userData.zShiftHip || 0;
     _fpAdsPos.z -= holder?.userData.zShiftAds || 0;

@@ -101,7 +101,8 @@ export const inputMethods = {
       (e) => {
         if (!this.active || !this.alive || this.state !== PLAYER_STATE.GROUND) return;
         // Con el francotirador apuntando la rueda cambia el nivel de zoom en vez de cambiar de arma
-        if (this.aimingZoom && this.equipped === 'sniper' && this.toggleScopeZoom()) return;
+        // y con una mira doble (4x + micro punto rojo) alterna entre las dos
+        if (this.aimingZoom && this.toggleScopeZoom(e.deltaY)) return;
         this.cycleWeapon(e.deltaY > 0 ? 1 : -1);
       },
       { passive: true }

@@ -441,7 +441,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       if (wKey === 'sniper') {
         sightText = `Zoom ${localPlayer.currentSniperZoom().label}${sightId === 'night' ? ' · NV' : ''}`;
       } else if (sightId !== 'iron') {
-        sightText = SIGHTS[sightId].short;
+        sightText = SIGHTS[sightId].piggyback ? `${SIGHTS[sightId].short} + micro${localPlayer.usingPiggyback() ? ' (activa)' : ''}` : SIGHTS[sightId].short;
       }
     }
     if (hudCache.sightText !== sightText) {

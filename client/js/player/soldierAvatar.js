@@ -1221,6 +1221,7 @@ export function createSoldierAvatar(name, colorIdx, isLocal, deps, weaponSkins =
     root,
     parachute,
     weapons,
+    overheadPlate,
     isSoldier: true,
     dispose() {
       mixer.stopAllAction();

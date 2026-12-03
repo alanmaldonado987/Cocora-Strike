@@ -65,7 +65,8 @@ function createEnemyOverheadPlate(name, accentHex) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  // depthTest activo: paredes, árboles y terreno tapan la placa (no se ve a través de obstáculos)
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.65, 0.56, 1);
   sprite.position.set(0, 2.28, 0);
@@ -109,6 +110,8 @@ function createEnemyOverheadPlate(name, accentHex) {
 
   renderPlate(100, 100);
   sprite.userData.renderPlate = renderPlate;
+  // Arranca oculta: network.js la muestra según la distancia a la cámara en cada fotograma
+  sprite.visible = false;
   return sprite;
 }
 
@@ -221,6 +224,7 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false) {
     rightLeg,
     parachute,
     weapons,
+    overheadPlate,
     dispose() {
       disposeParachuteRig(parachute);
       parachute.removeFromParent();

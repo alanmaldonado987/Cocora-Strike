@@ -14,9 +14,9 @@ import {
   WEAPONS,
   EXPLOSIVES
 } from '/shared/mapData.js';
-import { Frustum, Matrix4, Sphere } from 'three';
+import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
-import { animationStride, fovZoomScale, avatarCastsShadow } from '../player/animLod.js';
+import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity } from '../player/animLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
@@ -25,6 +25,22 @@ const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
 const _lodProjView = new Matrix4();
 const _lodSphere = new Sphere(undefined, 1.3);
+const _plateWorldPos = new Vector3();
+
+// Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js)
+function updateOverheadPlate(avatar, camera) {
+  const plate = avatar.overheadPlate;
+  if (!plate) return;
+  let opacity = 0;
+  if (camera) {
+    plate.getWorldPosition(_plateWorldPos);
+    const e = camera.matrixWorld.elements;
+    opacity = overheadPlateOpacity(Math.hypot(_plateWorldPos.x - e[12], _plateWorldPos.y - e[13], _plateWorldPos.z - e[14]));
+  }
+  plate.visible = opacity > 0;
+  plate.material.opacity = opacity;
+}
+
 export class NetworkManager {
   constructor(scene, callbacks = {}) {
     this.scene = scene;
@@ -353,6 +369,7 @@ export class NetworkManager {
           const relCabinYaw = Math.atan2(Math.sin((entry.yaw || 0) - seatWorldYaw), Math.cos((entry.yaw || 0) - seatWorldYaw));
           entry.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
           entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, entry.pitch || 0, cabinMode, dt, false, false, false);
+          updateOverheadPlate(entry.avatar, camera);
         } else {
           entry.avatar.root.visible = false;
         }
@@ -392,6 +409,7 @@ export class NetworkManager {
       entry.avatar.root.visible = true;
       entry.avatar.root.rotation.set(0, entry.yaw, 0);
       entry.avatar.setWeapon(entry.equipped);
+      updateOverheadPlate(entry.avatar, camera);
 
       let effectiveMode =
         entry.isSwimming && entry.moveMode !== MOVE_MODE.SWIM && entry.moveMode !== MOVE_MODE.SWIM_FAST && entry.moveMode !== MOVE_MODE.SWIM_IDLE

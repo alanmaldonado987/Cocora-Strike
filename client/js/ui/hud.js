@@ -177,6 +177,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
 
   /** Partida de práctica: la zona no se cierra (el rótulo lo dice en vez de una cuenta atrás congelada). */
   let practiceMode = false;
+  // Modo Equipos: la «zona» es el área de combate fija y su reloj, el de la ronda ({ round, unlimited } o null)
+  let teamMode = null;
 
   function updateHUD(dt = 0.016) {
     if (!localPlayer.active) return;
@@ -187,7 +189,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     // Eliminado siguiendo a alguien: la vida y el arma que se ven son las suyas
     const spec = localPlayer.spectatedTarget?.() || null;
     const hpNow = spec ? Number(spec.hp) || 0 : localPlayer.hp;
-    const hpMax = spec ? Number(spec.maxHp) || 100 : 100;
+    const hpMax = spec ? Number(spec.maxHp) || 100 : Number(localPlayer.maxHp) || 100;
     const hpPct = Math.round(Math.max(0, Math.min(100, (hpNow / hpMax) * 100)) * 10) / 10;
     if (hudCache.hpPct !== hpPct) {
       hudCache.hpPct = hpPct;
@@ -533,11 +535,21 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       const dpsVal = stormState.dps || 1;
       const phaseIdx = stormState.phaseIndex;
       const stMode = stormState.state;
-      if (hudCache.stormState !== stMode || hudCache.stormPhase !== phaseIdx || hudCache.stormPractice !== practiceMode) {
+      const teamKey = teamMode ? `t${teamMode.round}` : '';
+      if (hudCache.stormState !== stMode || hudCache.stormPhase !== phaseIdx || hudCache.stormPractice !== practiceMode || hudCache.stormTeam !== teamKey) {
         hudCache.stormState = stMode;
         hudCache.stormPhase = phaseIdx;
         hudCache.stormPractice = practiceMode;
-        const label = practiceMode
+        hudCache.stormTeam = teamKey;
+        const label = teamMode
+          ? teamMode.closing
+            ? stMode === STORM_STATE.SHRINKING
+              ? `⚔️ R${teamMode.round} · ⚡ Cerrando zona`
+              : stMode === STORM_STATE.CLOSED
+              ? `⚔️ R${teamMode.round} · Zona cerrada`
+              : `⚔️ R${teamMode.round} · Se cierra en`
+            : `⚔️ Ronda ${teamMode.round}`
+          : practiceMode
           ? '🎯 Zona fija (práctica)'
           : stMode === STORM_STATE.SHRINKING
             ? `⚡ Cerrando F${phaseIdx}`
@@ -548,7 +560,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       }
 
       const secs = Math.max(0, stormState.timer || 0);
-      if (practiceMode) setTextIfChanged(hudCache, 'stormTimerText', ui.stormTimerText, '∞');
+      if (practiceMode || (teamMode?.unlimited && !teamMode.closing)) setTextIfChanged(hudCache, 'stormTimerText', ui.stormTimerText, '∞');
       else if (hudCache.stormSecs !== secs) {
         hudCache.stormSecs = secs;
         const mm = String(Math.floor(secs / 60)).padStart(2, '0');
@@ -569,7 +581,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'stormWarningText',
           ui.stormWarning,
-          `⚡ ¡FUERA DE LA ZONA SEGURA! (-${dpsVal} HP/s) · DIRÍGETE AL CÍRCULO BLANCO ⚡`
+          teamMode
+            ? `⚔️ ¡FUERA DE LA ZONA DE COMBATE! (-${dpsVal} HP/s) · VUELVE AL CÍRCULO ⚔️`
+            : `⚡ ¡FUERA DE LA ZONA SEGURA! (-${dpsVal} HP/s) · DIRÍGETE AL CÍRCULO BLANCO ⚡`
         );
       }
       toggleClassIfChanged(hudCache, 'stormWarningHidden', ui.stormWarning, 'hidden', !outside);
@@ -585,6 +599,11 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
   return {
     setPracticeMode(on) {
       practiceMode = Boolean(on);
+      hudCache.stormSecs = null;
+    },
+    /** Modo Equipos: { round, unlimited } durante la partida, null fuera de ella. */
+    setTeamMode(info) {
+      teamMode = info ? { round: info.round, unlimited: Boolean(info.unlimited) } : null;
       hudCache.stormSecs = null;
     },
     update: updateHUD,

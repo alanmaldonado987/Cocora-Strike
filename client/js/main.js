@@ -10,6 +10,7 @@ import {
   CLIENT_PERF_CONFIG,
   AUDIO_CONFIG,
   PLAYER_STATE,
+  MOVE_MODE,
   GAME_PHASE,
   initPhysicsEngine
 } from '/shared/mapData.js';
@@ -47,8 +48,11 @@ import { createPracticeArsenal } from './ui/practiceArsenal.js';
 import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
+import { createTeamLobby } from './ui/teamLobby.js';
+import { createLobbyChat } from './ui/lobbyChat.js';
+import { createTeamHud } from './ui/teamHud.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
-import { onSettingsChange, renderKeyHints, keyHint, getSettings } from './core/settings.js';
+import { onSettingsChange, renderKeyHints, keyHint, getSettings, mapKey } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
@@ -324,8 +328,16 @@ const net = new NetworkManager(scene, {
     document.body.appendChild(el);
   },
 
+  onLobbyChat(msg) {
+    lobbyChat.add(msg);
+  },
+  onLobbyChatHistory(data) {
+    lobbyChat.setHistory(data.messages);
+  },
+
   onLobbyState(data) {
     lobby.renderLobbyState(data);
+    teamLobby.render(data);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
     lobbyShowcase.setMates(
       (data.players || []).filter((p) => !p.isBot && p.id !== net.selfId).map((p) => ({
@@ -385,6 +397,17 @@ const net = new NetworkManager(scene, {
     world.resetPlaneTracking(planeState);
 
     const me = data.players?.[net.selfId];
+    // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
+    teamMatch = data.teams || null;
+    releaseRevive();
+    if (teamMatch) {
+      teamHud.start(teamMatch);
+      hud.setTeamMode(teamHudMode(teamMatch));
+    } else {
+      teamHud.hide();
+      hud.setTeamMode(null);
+    }
+    net.showDownedBodies = Boolean(teamMatch?.config.revive);
     localPlayer.equipped = 'fists';
     localPlayer.isSliding = false;
     localPlayer.isVaulting = false;
@@ -408,7 +431,8 @@ const net = new NetworkManager(scene, {
     localPlayer.active = true;
     localPlayer.alive = true;
     localPlayer.state = PLAYER_STATE.PLANE;
-    localPlayer.hp = 100;
+    localPlayer.hp = me?.hp ?? 100;
+    localPlayer.maxHp = me?.maxHp ?? 100;
     localPlayer.breath = SWIM_CONFIG.maxBreath;
     localPlayer.isSwimming = false;
     localPlayer.lastDrownHp = 100;
@@ -448,6 +472,18 @@ const net = new NetworkManager(scene, {
       localPlayer.z = planeState.z;
       localPlayer.yaw = planeState.yaw + Math.PI;
       localPlayer.pitch = -0.08;
+    } else if (teamMatch && me) {
+      localPlayer.ensureAvatarInWorldScene();
+      localPlayer.state = PLAYER_STATE.GROUND;
+      localPlayer.onGround = true;
+      localPlayer.moveMode = MOVE_MODE.IDLE;
+      localPlayer.x = me.x;
+      localPlayer.y = me.y;
+      localPlayer.z = me.z;
+      // La cámara mira hacia donde mira el soldado (de frente al otro bando)
+      localPlayer.yaw = (me.yaw || 0) + Math.PI;
+      localPlayer.pitch = -0.05;
+      localPlayer.cameraInitializedOnFoot = false;
     }
 
     resetHudCache(hudCache);
@@ -480,6 +516,12 @@ const net = new NetworkManager(scene, {
     stormState = data.storm;
     world.resetPlaneTracking(planeState);
 
+    teamMatch = data.teams || null;
+    if (teamMatch) {
+      teamHud.start(teamMatch);
+      hud.setTeamMode(teamHudMode(teamMatch));
+    }
+    net.showDownedBodies = Boolean(teamMatch?.config.revive);
     localPlayer.active = true;
     localPlayer.alive = false;
     localPlayer.state = PLAYER_STATE.SPECTATING;
@@ -489,7 +531,11 @@ const net = new NetworkManager(scene, {
 
     ui.lobbyScreen.classList.add('hidden');
     ui.hudScreen.classList.remove('hidden');
-    hud.showToast('Partida en curso: modo espectador hasta la siguiente ronda');
+    hud.showToast(
+      teamMatch
+        ? 'Partida por equipos en curso: entras en la siguiente ronda'
+        : 'Partida en curso: modo espectador hasta la siguiente ronda'
+    );
     gpuReady = false;
     gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
     gpuWarmUp.queueMapWarmUp();
@@ -504,7 +550,7 @@ const net = new NetworkManager(scene, {
     }
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
     lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
-    if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId);
+    if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId, teamMatch);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
 
     const me = snapshot.players?.[net.selfId];
@@ -524,6 +570,7 @@ const net = new NetworkManager(scene, {
         applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
       }
       if (me.throwables) localPlayer.throwables = me.throwables;
+      localPlayer.isReviving = Boolean(me.reviving);
       if (me.weaponSkins) applyServerSkins(me.weaponSkins);
       const noThrowablesLeft = !Object.values(localPlayer.throwables || {}).some((n) => n > 0);
       if (localPlayer.equipped === 'throwable' && noThrowablesLeft && me.equipped !== 'throwable') {
@@ -603,6 +650,17 @@ const net = new NetworkManager(scene, {
 
   onLootSpawned(data) {
     if (data.items) world.addLootItems(data.items);
+  },
+
+  /** Soltaste el arma en la mano: queda en el suelo y la mano pasa a la siguiente que tengas. */
+  onWeaponDropped(data) {
+    localPlayer.reloading = false;
+    localPlayer.equipped = data.equipped;
+    localPlayer.weapons = data.weapons;
+    localPlayer.reserveAmmo = data.reserveAmmo;
+    localPlayer.setEquippedWeaponVisual(localPlayer.equipped);
+    invalidateHudSensors(hudSensorState);
+    hud.showToast(`Soltaste: ${lootItemLabel({ type: data.type, variant: data.variant })}`);
   },
 
   onShotFired(data) {
@@ -695,6 +753,52 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  // ---- Modo Equipos ----
+  onTeamRoundOver(data) {
+    releaseRevive();
+    teamHud.roundOver(data);
+    const myTeam = lastSnapshotPlayers?.[net.selfId]?.team;
+    if (data.winner && data.winner === myTeam) audio.playVictory?.();
+  },
+
+  onTeamReviveState(data) {
+    teamHud.reviveState(data);
+  },
+
+  onTeamRevived(data) {
+    teamHud.revived(data);
+    // Se levanta del suelo: destello de partículas de curación alrededor del cuerpo (el avatar pasa del clip Dead a de
+    // pie con la mezcla del grafo de animación) y sonido si está cerca
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      world.spawnHealParticles(data.x + Math.cos(a) * 0.45, data.y + 0.2 + (i % 2) * 0.5, data.z + Math.sin(a) * 0.45);
+    }
+    if (Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z) < 30) audio.playPickup();
+    if (data.playerId === net.selfId) {
+      // De vuelta en la ronda, junto al cuerpo
+      localPlayer.ensureAvatarInWorldScene();
+      localPlayer.resetSpectator?.();
+      localPlayer.resetPredictionBuffers?.();
+      localPlayer.alive = true;
+      localPlayer.state = PLAYER_STATE.GROUND;
+      localPlayer.onGround = true;
+      localPlayer.moveMode = MOVE_MODE.IDLE;
+      localPlayer.vx = 0;
+      localPlayer.vy = 0;
+      localPlayer.vz = 0;
+      localPlayer.x = data.x;
+      localPlayer.y = data.y;
+      localPlayer.z = data.z;
+      localPlayer.hp = data.hp;
+      localPlayer.maxHp = data.maxHp ?? localPlayer.maxHp;
+      localPlayer.cameraInitializedOnFoot = false;
+      requestRawPointerLock(renderer.domElement);
+      hud.showToast(`❤️‍🩹 ${data.reviverName || 'Un compañero'} te revivió`);
+    } else if (data.reviverId === net.selfId) {
+      hud.showToast(`❤️‍🩹 Reviviste a ${data.playerName}`);
+    }
+  },
+
   onPlayerEliminated(data) {
     killfeed.add(data.killerName, data.victimName, data.reason);
     if (data.victimId === net.selfId) {
@@ -711,7 +815,7 @@ const net = new NetworkManager(scene, {
       hideOpticsUi();
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
     } else if (data.killerId === net.selfId) {
-      hud.showToast(`🔥 ¡Eliminaste a ${data.victimName}!`);
+      hud.showToast(data.teamKill ? `⚠️ Eliminaste a tu compañero ${data.victimName}` : `🔥 ¡Eliminaste a ${data.victimName}!`);
     }
   },
 
@@ -797,10 +901,15 @@ const net = new NetworkManager(scene, {
     hideOpticsUi();
     ui.stormVignette.style.opacity = '0';
 
-    const iWon = data.winnerId === net.selfId;
-    if (iWon && !leftMatch) audio.playVictory();
     // Perfil local: partidas, bajas y victorias (nivel del lobby)
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
+    // En el modo Equipos gana todo el bando ganador
+    const iWon = data.teams ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
+    if (iWon && !leftMatch) audio.playVictory();
+    teamMatch = null;
+    releaseRevive();
+    teamHud.hide();
+    hud.setTeamMode(null);
     const kills = Number(myRow?.kills) || 0;
     const before = levelOf(loadStats());
     const after = levelOf(recordMatch({ kills, won: iWon }));
@@ -821,6 +930,10 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    teamMatch = null;
+    releaseRevive();
+    teamHud.hide();
+    hud.setTeamMode(null);
     practiceMatch = false;
     hud.setPracticeMode(false);
     practiceArsenal.close();
@@ -940,6 +1053,18 @@ let leftMatch = false; // salió al lobby con la partida en curso: entra en la s
 let playAgainPending = false;
 /** Últimos jugadores del servidor (nombre, vivo, bajas) para la tabla de Tab. */
 let lastSnapshotPlayers = {};
+// Modo Equipos: resumen de la partida (null en Battle Royale y práctica)
+let teamMatch = null;
+/** Datos del modo Equipos para el letrero de la zona del HUD. */
+function teamHudMode(tm) {
+  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0 };
+}
+// Aliado al que se está reviviendo con E mantenida (id) o null
+let revivingTargetId = null;
+function releaseRevive() {
+  if (revivingTargetId) net.teamRevive(revivingTargetId, false);
+  revivingTargetId = null;
+}
 const scoreboard = createScoreboard();
 /** La partida en curso es de práctica (todas las armas; el menú Esc ofrece elegir cualquiera). */
 let practiceMatch = false;
@@ -1016,7 +1141,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code !== 'Tab') return;
   if (!inGameView() || settingsMenu.isOpen() || gameMenu.isOpen()) return;
   e.preventDefault(); // que Tab no mueva el foco por la página
-  if (!e.repeat) scoreboard.show(lastSnapshotPlayers, net.selfId);
+  if (!e.repeat) scoreboard.show(lastSnapshotPlayers, net.selfId, teamMatch);
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Tab') scoreboard.hide();
@@ -1048,6 +1173,19 @@ setInterval(() => {
   const far = !item || Math.hypot(item.x - localPlayer.x, item.z - localPlayer.z) > 3.6 || Math.abs(item.y - localPlayer.y) > 2.2;
   if (far || !localPlayer.alive || !inGameView()) cratePanel.close();
 }, 250);
+// Soltar el arma en la mano (Y por defecto, se cambia en Ajustes → Controles): queda en el suelo para un aliado
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive) return;
+  if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen()) return;
+  if (document.activeElement?.tagName === 'INPUT') return;
+  if (localPlayer.state !== PLAYER_STATE.GROUND) return;
+  const eq = localPlayer.equipped;
+  if (!eq || eq === 'fists' || eq === 'throwable') {
+    hud.showToast('No tienes un arma para soltar');
+    return;
+  }
+  net.dropWeapon();
+});
 
 // Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
 window.addEventListener('keydown', (e) => {
@@ -1057,9 +1195,26 @@ window.addEventListener('keydown', (e) => {
   practiceArsenal.open();
 });
 
+// Modo Equipos: mantener E junto al cuerpo de un aliado caído lo revive (soltar o alejarse lo cancela)
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || !teamMatch || !inGameView() || !localPlayer.alive) return;
+  if (mapKey(e.code) !== 'KeyE' || settingsMenu.isOpen() || gameMenu.isOpen()) return;
+  const target = teamHud.nearestRevivable();
+  if (!target) return;
+  revivingTargetId = target.id;
+  net.teamRevive(target.id, true);
+});
+window.addEventListener('keyup', (e) => {
+  if (revivingTargetId && mapKey(e.code) === 'KeyE') releaseRevive();
+});
+window.addEventListener('blur', releaseRevive);
+
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
   leftMatch = true;
+  releaseRevive();
+  teamHud.hide();
+  hud.setTeamMode(null);
   practiceMatch = false;
   hud.setPracticeMode(false);
   practiceArsenal.close();
@@ -1175,6 +1330,10 @@ localPlayer.setWeaponSkins(loadSavedWeaponSkins());
 warmWeaponVariantTemplates(Object.values(localPlayer.weaponSkins));
 // Lobby principal: menú (modos, paneles, perfil) y el personaje elegido en 3D en el centro
 const mainMenu = createMainMenu({ ui, audio });
+// Modo Equipos: panel de la sala (bandos y opciones) e interfaz en partida (marcador, aliados, revivir)
+const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
+const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
+const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers });
 const lobbyShowcase = createLobbyShowcase({
   container: document.getElementById('lb-showcase'),
   isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen'))
@@ -1396,6 +1555,7 @@ function renderFrame(dt, elapsed) {
   airdropFx.update(performance.now());
   gunFx.update(dt);
   hud.update(dt);
+  teamHud.update();
   updateGameAudio(dt);
 
   minimapAccum += dt;

@@ -41,3 +41,18 @@ export function avatarCastsShadow(distance, zoomScale = 1, wasCasting = true) {
   const d = distance * zoomScale;
   return d < AVATAR_SHADOW_DISTANCE + (wasCasting ? 2 : -2);
 }
+
+/**
+ * Placa de nombre y vida sobre los demás jugadores: solo de cerca, para que no delate a rivales lejanos.
+ * Opaca hasta FULL m y se desvanece hasta desaparecer en MAX m. La distancia es la real (no se escala por
+ * el zoom): apuntar con mira no revela nombres lejanos.
+ */
+export const OVERHEAD_PLATE_FULL_DISTANCE = 18;
+export const OVERHEAD_PLATE_MAX_DISTANCE = 25;
+
+/** Opacidad (0..1) de la placa de un jugador a `distance` m de la cámara. */
+export function overheadPlateOpacity(distance) {
+  if (!(distance < OVERHEAD_PLATE_MAX_DISTANCE)) return 0;
+  if (distance <= OVERHEAD_PLATE_FULL_DISTANCE) return 1;
+  return (OVERHEAD_PLATE_MAX_DISTANCE - distance) / (OVERHEAD_PLATE_MAX_DISTANCE - OVERHEAD_PLATE_FULL_DISTANCE);
+}

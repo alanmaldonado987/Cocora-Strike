@@ -23,6 +23,8 @@ export const C2S = Object.freeze({
   PLAYER_CANCEL_HEAL: 'player_cancel_heal',
   PLAYER_PICKUP: 'player_pickup',
   CRATE_TAKE: 'crate_take', // { lootId, index: número de entrada | 'all' }
+  PLAYER_DROP_WEAPON: 'player_drop_weapon',
+  LOBBY_CHAT: 'lobby_chat',
   PLAYER_INTERACT_DOOR: 'player_interact_door',
   PLAYER_BREAK_WINDOW: 'player_break_window',
   SET_WEAPON_SKINS: 'set_weapon_skins',
@@ -30,7 +32,12 @@ export const C2S = Object.freeze({
   PLAYER_SELECT_THROWABLE: 'player_select_throwable',
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
-  PRACTICE_DUMMIES_HERE: 'practice_dummies_here'
+  PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
+  // Modo Equipos
+  SET_TEAM: 'set_team',
+  MOVE_TEAM: 'move_team',
+  SET_TEAM_CONFIG: 'set_team_config',
+  TEAM_REVIVE: 'team_revive'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -49,6 +56,9 @@ export const S2C = Object.freeze({
   CRATE_TAKEN: 'crate_taken', // contenido nuevo de una caja (y el inventario de quien tomó)
   AIRDROP_INBOUND: 'airdrop_inbound', // avión de suministros en camino: ruta, altura y tiempos (server/room/airdrops.js)
   AIRDROP_LANDED: 'airdrop_landed', // el paquete tocó suelo: ya es una caja de botín
+  WEAPON_DROPPED: 'weapon_dropped',
+  LOBBY_CHAT_MESSAGE: 'lobby_chat_message',
+  LOBBY_CHAT_HISTORY: 'lobby_chat_history',
   DOOR_STATE_CHANGED: 'door_state_changed',
   WINDOW_BROKEN: 'window_broken',
   HOUSE_CHUNKS_DESTROYED: 'house_chunks_destroyed',
@@ -71,7 +81,11 @@ export const S2C = Object.freeze({
   STUNNED: 'stunned',
   PLAYER_BURNING: 'player_burning',
   RETURNED_TO_LOBBY: 'returned_to_lobby',
-  KICKED: 'kicked'
+  KICKED: 'kicked',
+  // Modo Equipos
+  TEAM_ROUND_OVER: 'team_round_over',
+  TEAM_REVIVE_STATE: 'team_revive_state',
+  TEAM_REVIVED: 'team_revived'
 });
 
 /**

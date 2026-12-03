@@ -30,6 +30,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { normalizeAngle } from './constants.js';
+import { isAlly } from '../../shared/teamMode.js';
 import { nextNavWaypoint, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 
 // Armas que un bot empuña y dispara: las de fuego y las pesadas (los lanzables se lanzan aparte)
@@ -276,6 +277,7 @@ export const botsMethods = {
       for (let i = 0; i < allParticipants.length; i++) {
         const other = allParticipants[i];
         if (other.id === bot.id || !other.alive || other.state === PLAYER_STATE.PLANE || other.spectating) continue;
+        if (isAlly(bot, other)) continue; // modo Equipos: a los compañeros no se les dispara
         const d = Math.hypot(other.x - bot.x, other.z - bot.z);
         if (d < nearestEnemyDist && this.canBotSeeTarget(bot, other, nearestEnemyDist, now)) {
           nearestEnemy = other;
@@ -416,6 +418,18 @@ export const botsMethods = {
         };
         moveSpeed = 5.2;
       }
+    }
+
+    // Modo Equipos sin enemigos a la vista: revivir a un compañero caído (antes que buscar botín) o, si no tiene
+    // otra cosa que hacer, ir a buscar al otro bando
+    if (!nearestEnemy && this.teamMatch && !outsideSafe) {
+      const teamGoal = this.botTeamGoal(bot);
+      if (teamGoal && (teamGoal.kind === 'revive' || !desiredGoal)) {
+        desiredGoal = teamGoal.goal;
+        moveSpeed = teamGoal.speed;
+      }
+    } else if (bot.reviving && nearestEnemy) {
+      this.cancelRevive(bot);
     }
 
     if (!desiredGoal) {

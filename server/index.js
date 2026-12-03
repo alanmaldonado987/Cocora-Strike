@@ -165,6 +165,8 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_CANCEL_HEAL, () => room.handleCancelHeal(socket.id));
   on(C2S.PLAYER_PICKUP, ({ lootId }) => room.handlePickup(socket.id, lootId));
   on(C2S.CRATE_TAKE, ({ lootId, index }) => room.handleCrateTake(socket.id, lootId, index));
+  on(C2S.PLAYER_DROP_WEAPON, () => room.handleDropWeapon(socket.id));
+  on(C2S.LOBBY_CHAT, ({ text }) => room.handleLobbyChat(socket.id, text));
   on(C2S.PLAYER_INTERACT_DOOR, ({ doorId }) => room.handleInteractDoor(socket.id, doorId));
   on(C2S.PLAYER_BREAK_WINDOW, ({ windowId }) => room.handleBreakWindow(socket.id, windowId));
   on(C2S.RESET_LOBBY, hostOnly(() => room.resetToLobby(false)));
@@ -184,6 +186,11 @@ io.on('connection', (socket) => {
   on(C2S.PLAYER_FORFEIT, () => room.handleForfeit(socket.id));
   // Práctica: traer los muñecos de tiro delante del jugador
   on(C2S.PRACTICE_DUMMIES_HERE, () => room.handlePracticeDummiesHere(socket.id));
+  // Modo Equipos: elegir bando, el anfitrión mueve a otros y configura; mantener E junto a un aliado caído
+  on(C2S.SET_TEAM, ({ team }) => room.setPlayerTeam(socket.id, team));
+  on(C2S.MOVE_TEAM, ({ targetId, team }) => room.moveToTeam(socket.id, targetId, team));
+  on(C2S.SET_TEAM_CONFIG, hostOnly(({ config }) => room.setTeamConfig(config)));
+  on(C2S.TEAM_REVIVE, (data) => room.handleTeamRevive(socket.id, data));
 
   socket.on('disconnect', (reason) => {
     // Corte de red (no cierre voluntario): se espera un poco por si vuelve con el mismo id

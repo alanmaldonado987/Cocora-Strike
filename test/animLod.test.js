@@ -20,3 +20,15 @@ test('animLod: con mira el enemigo lejano cuenta como cercano', () => {
   assert.ok(scope4x > 0.2 && scope4x < 0.3, `zoom ${scope4x}`);
   assert.equal(animationStride(110, true, scope4x), 1, 'a 110 m con mira x4 se anima cada fotograma');
 });
+
+test('animLod: placa de nombre y vida solo de cerca, se desvanece y desaparece lejos', async () => {
+  const { overheadPlateOpacity, OVERHEAD_PLATE_FULL_DISTANCE: full, OVERHEAD_PLATE_MAX_DISTANCE: max } =
+    await import('../client/js/player/animLod.js');
+  assert.equal(overheadPlateOpacity(2), 1);
+  assert.equal(overheadPlateOpacity(full), 1);
+  const mid = overheadPlateOpacity((full + max) / 2);
+  assert.ok(mid > 0.4 && mid < 0.6, `a media transición ${mid}`);
+  assert.equal(overheadPlateOpacity(max), 0);
+  assert.equal(overheadPlateOpacity(200), 0, 'un rival lejano no se delata');
+  assert.equal(overheadPlateOpacity(NaN), 0, 'distancia inválida = oculta');
+});

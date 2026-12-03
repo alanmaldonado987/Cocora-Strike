@@ -18,6 +18,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'prone', code: 'KeyX', label: 'Cuerpo a tierra' },
   { id: 'interact', code: 'KeyE', label: 'Recoger / puertas' },
   { id: 'reload', code: 'KeyR', label: 'Recargar' },
+  { id: 'dropWeapon', code: 'KeyY', label: 'Soltar arma' },
   { id: 'medkit', code: 'KeyH', label: 'Botiquín' },
   { id: 'bandage', code: 'KeyQ', label: 'Venda' },
   { id: 'grenade', code: 'KeyG', label: 'Granada' },
@@ -34,7 +35,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   invertY: false,
   fov: 0, // grados sobre el campo de visión de fábrica (-15 .. +20)
   volMaster: 1,
-  volMusic: 1,
+  volMusic: 0.5, // la música a tope tapaba los disparos y los pasos
   volSfx: 1,
   volAmbience: 1,
   volWeapons: 1,
@@ -62,7 +63,9 @@ function sanitize(raw) {
     invertY: s.invertY === true,
     fov: clamp(+s.fov, -15, 20, 0),
     volMaster: clamp(+s.volMaster, 0, 1, 1),
-    volMusic: clamp(+s.volMusic, 0, 1, 1),
+    // Ajustes guardados antes de bajar la música por defecto (sin `v`): el 100 % era el valor de fábrica, no una
+    // elección, así que pasa al 50 %
+    volMusic: !s.v && s.volMusic === 1 ? 0.5 : clamp(+s.volMusic, 0, 1, 0.5),
     volSfx: clamp(+s.volSfx, 0, 1, 1),
     volAmbience: clamp(+s.volAmbience, 0, 1, 1),
     volWeapons: clamp(+s.volWeapons, 0, 1, 1),
@@ -72,7 +75,8 @@ function sanitize(raw) {
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
     lockBrowserKeys: s.lockBrowserKeys !== false,
-    keys
+    keys,
+    v: 2 // versión de los ajustes guardados
   };
 }
 

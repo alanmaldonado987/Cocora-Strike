@@ -1239,6 +1239,7 @@ export function createSoldierAvatar(
     root,
     parachute,
     weapons,
+    overheadPlate,
     isSoldier: true,
     dispose() {
       mixer.stopAllAction();

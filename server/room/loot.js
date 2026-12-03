@@ -11,7 +11,8 @@ import {
   THROWABLE_WEAPON_ID,
   getRiverCenterWorldX,
   hasLineOfSight,
-  PLAYER_STATE
+  PLAYER_STATE,
+  FIREARM_SLOTS
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
@@ -252,6 +253,51 @@ export const lootMethods = {
     }
   },
 
+  /**
+   * Suelta el arma en la mano: queda en el suelo como botín (con la munición que tenía) para que la recoja un aliado
+   * o quien sea. No se sueltan el machete ni los explosivos. La mano pasa a la mejor arma que quede.
+   * @returns {object|null} el objeto de botín creado
+   */
+  handleDropWeapon(socketId) {
+    const p = this.players.get(socketId);
+    if (!p || !p.alive || p.state !== PLAYER_STATE.GROUND) return null;
+    const type = p.equipped;
+    const wSpec = WEAPONS[type];
+    const slot = p.weapons?.[type];
+    if (!wSpec || !slot?.unlocked || type === 'fists' || type === THROWABLE_WEAPON_ID) return null;
+
+    // Un paso por delante del jugador, en un sitio donde se pueda ver y recoger
+    const yaw = Number(p.yaw) || 0;
+    const safe = this.map.findSafeLootPlacement(p.x + Math.sin(yaw) * 0.9, p.y, p.z + Math.cos(yaw) * 0.9);
+    const item = this.createLootItem(type, safe.x, safe.y, safe.z, safe.onFlatStructure, p.weaponSkins?.[type] || null);
+    item.dropped = true;
+    item.droppedBy = p.id;
+    item.mag = Math.max(0, slot.mag | 0);
+    if (wSpec.ownReserve) item.reserve = Math.max(0, slot.reserve | 0);
+
+    slot.unlocked = false;
+    slot.mag = 0;
+    if (wSpec.ownReserve) slot.reserve = 0;
+    if (p.reloadWeapon === type) {
+      p.reloadingUntil = 0;
+      p.reloadWeapon = null;
+    }
+    const best = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS].reverse().find((w) => p.weapons[w]?.unlocked);
+    p.equipped = best || 'fists';
+
+    this.io.emit(S2C.LOOT_SPAWNED, { items: [item] });
+    if (!p.isBot) {
+      this.io.to(p.id).emit(S2C.WEAPON_DROPPED, {
+        type,
+        variant: item.variant,
+        equipped: p.equipped,
+        weapons: p.weapons,
+        reserveAmmo: p.reserveAmmo
+      });
+    }
+    return item;
+  },
+
   applyLootToPlayer(p, item) {
     // Caja: los bots la vacían de una pasada (los jugadores la abren desde el panel)
     if (item.type === 'crate') return this.takeFromCrateItem(p, item, 'all');
@@ -275,7 +321,18 @@ export const lootMethods = {
       const slotState = p.weapons[item.type];
       const wasUnlocked = slotState.unlocked;
       slotState.unlocked = true;
-      if (wSpec.ownReserve) {
+      if (item.dropped) {
+        // Arma que soltó otro jugador: trae justo la munición que tenía (sin el regalo del botín nuevo)
+        const mag = Math.max(0, item.mag | 0);
+        const reserve = Math.max(0, item.reserve | 0);
+        if (wSpec.ownReserve) {
+          if (!wasUnlocked) {
+            slotState.mag = mag;
+            slotState.reserve = reserve;
+          } else slotState.reserve = (slotState.reserve || 0) + mag + reserve;
+        } else if (!wasUnlocked) slotState.mag = mag;
+        else p.reserveAmmo += mag;
+      } else if (wSpec.ownReserve) {
         // Lanzacohetes y morteros: munición propia
         if (!wasUnlocked) slotState.mag = wSpec.magSize;
         slotState.reserve = (slotState.reserve || 0) + (wSpec.startAmmo || 2);

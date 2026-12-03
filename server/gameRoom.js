@@ -55,6 +55,8 @@ import { airdropMethods } from './room/airdrops.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
+import { teamsMethods } from './room/teams.js';
+import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
@@ -71,8 +73,13 @@ export class GameRoom {
 
     this.botDifficulty = 'easy';
     this.desiredBotCount = 6;
+    /** Últimos mensajes del chat de la sala (los recibe quien entra). */
+    this.lobbyChat = [];
     this.aircraftPreference = 'auto';
     this.matchCounter = 0;
+    // Modo Equipos: opciones elegidas en la sala y estado de la partida por rondas (null fuera de ella)
+    this.teamConfig = { ...DEFAULT_TEAM_CONFIG };
+    this.teamMatch = null;
 
     this.players = new Map();
     this.loot = new Map();
@@ -184,6 +191,8 @@ export class GameRoom {
       maxHp: 100,
       breath: SWIM_CONFIG.maxBreath, // aliento para nadar; a 0 empieza a ahogarse
       throwables: {}, // explosivos lanzables que lleva: { idDeVariante: cantidad }
+      team: null, // bando en una partida del modo Equipos ('A' | 'B'); null en Battle Royale
+      teamPref: null, // bando elegido en la sala para el modo Equipos (null = que lo reparta el servidor)
       stunnedUntil: 0,
       isSwimming: false,
       drownDamageAccum: 0,
@@ -356,6 +365,8 @@ export class GameRoom {
         for (const item of this.loot.values()) {
           const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
           // Auto-recolección de munición y consumibles al pasar cerca (y armas para Bots o si el jugador solo lleva machete)
+          // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
+          if (item.droppedBy === p.id) continue;
           const shouldAuto =
             Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate');
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
@@ -389,7 +400,9 @@ export class GameRoom {
     }
 
     this.updateWildlife(TICK_DT, now);
-    this.updateStorm(TICK_DT);
+    if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
+    else this.updateStorm(TICK_DT);
+    if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateAirdrops(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
 
@@ -467,6 +480,8 @@ export class GameRoom {
         healingItem: p.healingUntil > Date.now() ? p.healingItem : null,
         weaponSkins: p.weaponSkins,
         character: p.loadout?.character || 'auto',
+        team: p.team || null,
+        reviving: Boolean(p.reviving),
         parachute: p.loadout?.parachute || 'auto',
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
@@ -491,5 +506,6 @@ Object.assign(
   lagCompensationMethods,
   swimmingMethods,
   explosivesMethods,
-  dummiesMethods
+  dummiesMethods,
+  teamsMethods
 );

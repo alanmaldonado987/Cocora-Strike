@@ -15,6 +15,7 @@ import {
   DEPLOY_CONFIG
 } from '../../shared/mapData.js';
 import { positionAt, resolveRewindTime } from './lagCompensation.js';
+import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
 
@@ -94,6 +95,7 @@ export const combatMethods = {
     if (shooter.healingUntil > 0) {
       this.cancelHealForPlayer(shooter);
     }
+    if (shooter.reviving) this.cancelRevive(shooter); // disparar suelta al aliado que se revivía
     this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0);
   },
 
@@ -183,7 +185,7 @@ export const combatMethods = {
         }
       }
       for (const other of this.players.values()) {
-        if (other.isBot && other.alive && other.id !== shooter.id && other.state === PLAYER_STATE.GROUND) {
+        if (other.isBot && other.alive && other.id !== shooter.id && other.state === PLAYER_STATE.GROUND && !isAlly(other, shooter)) {
           if (Math.hypot(other.x - shooter.x, other.z - shooter.z) < 42) {
             other.lastAlertedById = shooter.id;
             other.alertedUntil = now + 4500;
@@ -342,7 +344,7 @@ export const combatMethods = {
     });
 
     for (const [target, info] of playerDamageMap.entries()) {
-      if (target.isBot) {
+      if (target.isBot && !isAlly(target, shooter)) {
         target.lastAlertedById = shooter.id;
         target.alertedUntil = now + 6000;
       }
@@ -429,6 +431,13 @@ export const combatMethods = {
   // sourcePos: de dónde vino el daño (explosión, animal) para el indicador de dirección; por defecto, el atacante
   damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
+    const tm = this.teamMatch;
+    if (tm) {
+      if (tm.roundState !== TEAM_ROUND_STATE.FIGHTING) return; // entre rondas nadie recibe daño
+      // Sin fuego aliado, los compañeros no se hacen daño (el daño propio, p. ej. una granada, sí cuenta)
+      if (!tm.config.friendlyFire && attacker && attacker.id !== victim.id && isAlly(attacker, victim)) return;
+      if (victim.reviving) this.cancelRevive(victim);
+    }
 
     victim.hp = Math.max(0, victim.hp - amount);
     // Muñeco de práctica: muestra el impacto y vuelve a vida completa (nunca cae)
@@ -460,12 +469,15 @@ export const combatMethods = {
       victim.state = PLAYER_STATE.DEAD;
       victim.placement = aliveBefore;
 
-      if (attacker && attacker.id && attacker.id !== victim.id && this.players.has(attacker.id)) {
+      // Matar a un compañero (con fuego aliado) no cuenta como baja
+      if (attacker && attacker.id && attacker.id !== victim.id && this.players.has(attacker.id) && !isAlly(attacker, victim)) {
         attacker.kills += 1;
       }
 
       // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
-      if (!(sourceName === 'quit' && wasInPlane)) {
+      // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
+      if (tm) this.onTeamDeath(victim);
+      else if (!(sourceName === 'quit' && wasInPlane)) {
         this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
       }
 
@@ -483,7 +495,8 @@ export const combatMethods = {
         victimName: victim.name,
         killerId: attacker ? attacker.id : null,
         killerName: killerLabel,
-        reason: sourceName
+        reason: sourceName,
+        teamKill: tm && attacker ? isAlly(attacker, victim) : undefined
       });
 
       this.checkWinCondition();
@@ -500,6 +513,11 @@ export const combatMethods = {
 
   checkWinCondition() {
     if (this.phase !== GAME_PHASE.PLAYING) return;
+    // Modo Equipos: la ronda acaba cuando un bando se queda sin nadie en pie
+    if (this.teamMatch) {
+      this.checkTeamRound();
+      return;
+    }
 
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo

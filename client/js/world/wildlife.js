@@ -8,6 +8,7 @@ import { damp, WILDLIFE_STATE } from '/shared/mapData.js';
 import { SnapshotBuffer, createSampleOut } from '../net/interpolation.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { createCocoraModel } from './cocoraAssets.js';
+import { rigQuadruped } from './quadrupedRig.js';
 
 const _wildSample = createSampleOut();
 
@@ -16,7 +17,7 @@ export const WILDLIFE_VISIBLE_DISTANCE = 140;
 /** El cóndor vuela alto y su silueta se reconoce desde más lejos. */
 export const WILDLIFE_VISIBLE_DISTANCE_CONDOR = 260;
 /** Especie -> modelo GLB (client/assets/models/wildlife). El jaguar del repo es una silueta plana: sigue procedural. */
-const GLB_FAUNA = { bear: 'fauna_bear', capybara: 'fauna_capybara', tapir: 'fauna_capybara', condor: 'fauna_condor' };
+const GLB_FAUNA = { bear: 'fauna_bear', capybara: 'fauna_capybara', tapir: 'fauna_tapir', jaguar: 'fauna_jaguar', condor: 'fauna_condor' };
 
 function createAnimalHealthBarSprite() {
   const canvas = document.createElement('canvas');
@@ -105,9 +106,10 @@ function createWildlifeModel(species) {
   let wingOuterL = null;
   let wingOuterR = null;
 
-  // Modelo GLB del repo CocoraStrike (oso, chigüiro, cóndor): cuerpo completo texturizado dentro de bodyPivot, que
-  // conserva la animación procedural actual (trote, embestida de pie, planeo con alabeo). Sin patas articuladas: los
-  // grupos de patas/alas quedan vacíos y la animación los mueve sin efecto.
+  // Modelo GLB (oso, chigüiro y cóndor del repo CocoraStrike; jaguar y danta de Meshy): cuerpo completo texturizado
+  // dentro de bodyPivot, que conserva la animación procedural (trote, embestida de pie, planeo con alabeo). Los de
+  // cuatro patas reciben un esqueleto automático (quadrupedRig.js): patas, cabeza y cola se mueven con esos pivotes.
+  // Si no se puede (o en el cóndor), los grupos de patas quedan vacíos y solo se balancea el cuerpo.
   const glbKey = GLB_FAUNA[species];
   const glb = glbKey ? createCocoraModel(glbKey) : null;
   if (glb) {
@@ -122,13 +124,22 @@ function createWildlifeModel(species) {
       glb.rotation.x = 1.2;
       glb.position.y = 0.9;
     }
+    const rig = species === 'condor' ? null : rigQuadruped(glb);
     bodyPivot.add(glb);
     const box = new THREE.Box3().setFromObject(glb);
     hpBarSprite.position.y = box.max.y + 0.3;
     alertSprite.position.y = box.max.y + 0.75;
     return {
-      root, bodyPivot, headPivot, legFL, legFR, legBL, legBR, paws, tailPivot, wingL, wingR, wingOuterL, wingOuterR,
-      alertSprite, hpBarSprite, flashMaterials, species, isGlb: true
+      root, bodyPivot,
+      headPivot: rig?.head ?? headPivot,
+      legFL: rig?.legs[0] ?? legFL,
+      legFR: rig?.legs[1] ?? legFR,
+      legBL: rig?.legs[2] ?? legBL,
+      legBR: rig?.legs[3] ?? legBR,
+      paws,
+      tailPivot: rig?.tail ?? tailPivot,
+      wingL, wingR, wingOuterL, wingOuterR,
+      alertSprite, hpBarSprite, flashMaterials, species, isGlb: true, rigged: Boolean(rig)
     };
   }
 
@@ -352,7 +363,8 @@ export const wildlifeMethods = {
       entry.localPhase += dt * stepFreq;
       const phase = entry.localPhase;
       // Modelos GLB sin patas articuladas: balanceo lateral al ritmo del paso para que el andar se note
-      if (m.isGlb) m.bodyPivot.rotation.z = isMoving ? Math.sin(phase) * (entry.pose === 'run' ? 0.09 : 0.05) : 0;
+      // (con esqueleto, menos: ya se ven las patas)
+      if (m.isGlb) m.bodyPivot.rotation.z = isMoving ? Math.sin(phase) * (entry.pose === 'run' ? 0.09 : 0.05) * (m.rigged ? 0.4 : 1) : 0;
 
       if (m.species === 'bear') {
         // Animación v2 de Oso de Anteojos: erguido feroz con zarpazos al atacar, galope asimétrico y flexión de zarpas

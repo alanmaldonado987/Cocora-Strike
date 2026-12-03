@@ -1,0 +1,79 @@
+// test/handModel.test.js
+// Manos de cinco dedos: se cuelgan de los huesos de mano, ocultan la manopla, son una sola malla con piel y se cierran
+// con el agarre (en primera y tercera persona es el mismo código).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { attachFingerHands } from '../client/js/player/handModel.js';
+import { createHandRig, applyHandGrip, GRIP_POSES } from '../client/js/player/handGrip.js';
+
+/** Brazo de prueba: mano con los tres huesos de la manopla (marco: +Y hacia los dedos, +Z hacia la palma). */
+function fakeBody() {
+  const body = new THREE.Group();
+  const bones = new Map();
+  for (const side of ['Right', 'Left']) {
+    const hand = new THREE.Bone();
+    hand.name = `${side}Hand`;
+    hand.position.set(side === 'Right' ? -0.3 : 0.3, 1.2, 0);
+    body.add(hand);
+    const f1 = new THREE.Bone();
+    f1.name = `${side}HandFingers1`;
+    f1.position.set(0, 0.1, 0);
+    hand.add(f1);
+    const f2 = new THREE.Bone();
+    f2.name = `${side}HandFingers2`;
+    f2.position.set(0, 0.04, 0);
+    f1.add(f2);
+    const th = new THREE.Bone();
+    th.name = `${side}HandThumb1`;
+    th.position.set(0.035, 0.04, 0.015);
+    hand.add(th);
+    for (const b of [hand, f1, f2, th]) bones.set(b.name, b);
+  }
+  return { body, bones };
+}
+
+/** Posición de la segunda articulación del dedo medio y distancia de la punta del dedo al nudillo (marco de la mano). */
+const midFinger = (rig) => {
+  const [b0, b1, b2] = rig.fingers[1].bones;
+  const hand = b0.parent;
+  b2.updateWorldMatrix(true, false);
+  const joint = hand.worldToLocal(b1.getWorldPosition(new THREE.Vector3()));
+  const tip = hand.worldToLocal(b2.localToWorld(new THREE.Vector3(0, 0.02, 0)));
+  return { z: joint.z, reach: tip.distanceTo(b0.position) };
+};
+
+test('manos de cinco dedos: una malla con piel para las dos manos, cinco dedos y la manopla oculta', () => {
+  const { body, bones } = fakeBody();
+  const g = attachFingerHands(bones, body);
+  assert.ok(g?.mesh?.isSkinnedMesh, 'malla con piel');
+  assert.equal(g.mesh.parent, body);
+  for (const side of ['Right', 'Left']) {
+    assert.equal(g[side].fingers.length, 4, `${side}: cuatro dedos`);
+    assert.ok(g[side].thumb, `${side}: pulgar`);
+    for (const f of g[side].fingers) assert.equal(f.bones.length, 3, 'tres falanges');
+    assert.ok(bones.get(`${side}HandFingers1`).scale.x < 0.01, 'manopla encogida');
+  }
+  // 2 manos × (4 dedos × 3 + pulgar × 2 + nudillos) huesos
+  assert.equal(g.mesh.skeleton.bones.length, 2 * (12 + 2 + 1));
+  // Sin textura legible (en node), color de guante por defecto
+  assert.ok(g.material.color.r < 0.1);
+});
+
+test('agarre: los dedos se cierran hacia la palma y el índice queda más suelto en la empuñadura', () => {
+  const { body, bones } = fakeBody();
+  const g = attachFingerHands(bones, body);
+  const rig = createHandRig(bones, 'Right');
+  rig.five = g.Right;
+  applyHandGrip(rig, GRIP_POSES.relaxed, 0);
+  const open = midFinger(g.Right);
+  applyHandGrip(rig, GRIP_POSES.fist, 0);
+  const closed = midFinger(g.Right);
+  assert.ok(closed.z > open.z + 0.01, `el dedo va hacia la palma (${open.z.toFixed(3)} -> ${closed.z.toFixed(3)})`);
+  assert.ok(closed.reach < open.reach * 0.6, 'la punta vuelve hacia el nudillo (puño)');
+  applyHandGrip(rig, GRIP_POSES.handle, 0);
+  const idx = g.Right.fingers.find((f) => f.index).bones[0].quaternion;
+  const mid = g.Right.fingers[1].bones[0].quaternion;
+  assert.ok(idx.angleTo(g.Right.fingers[0].rest) < mid.angleTo(g.Right.fingers[1].rest), 'índice más suelto');
+});

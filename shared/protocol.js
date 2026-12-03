@@ -22,6 +22,7 @@ export const C2S = Object.freeze({
   PLAYER_HEAL: 'player_heal',
   PLAYER_CANCEL_HEAL: 'player_cancel_heal',
   PLAYER_PICKUP: 'player_pickup',
+  CRATE_TAKE: 'crate_take', // { lootId, index: número de entrada | 'all' }
   PLAYER_DROP_WEAPON: 'player_drop_weapon',
   LOBBY_CHAT: 'lobby_chat',
   PLAYER_INTERACT_DOOR: 'player_interact_door',
@@ -52,6 +53,9 @@ export const S2C = Object.freeze({
   PLAYER_CABIN_DISEMBARK: 'player_cabin_disembark',
   LOOT_PICKED: 'loot_picked',
   LOOT_SPAWNED: 'loot_spawned',
+  CRATE_TAKEN: 'crate_taken', // contenido nuevo de una caja (y el inventario de quien tomó)
+  AIRDROP_INBOUND: 'airdrop_inbound', // avión de suministros en camino: ruta, altura y tiempos (server/room/airdrops.js)
+  AIRDROP_LANDED: 'airdrop_landed', // el paquete tocó suelo: ya es una caja de botín
   WEAPON_DROPPED: 'weapon_dropped',
   LOBBY_CHAT_MESSAGE: 'lobby_chat_message',
   LOBBY_CHAT_HISTORY: 'lobby_chat_history',
@@ -66,6 +70,8 @@ export const S2C = Object.freeze({
   WILDLIFE_ATTACK: 'wildlife_attack',
   WILDLIFE_KILLED: 'wildlife_killed',
   RELOAD_COMPLETE: 'reload_complete',
+  /** Munición que entró durante una recarga que sigue (cargador dentro, cada cartucho de la escopeta). */
+  AMMO_UPDATE: 'ammo_update',
   HEAL_STARTED: 'heal_started',
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',

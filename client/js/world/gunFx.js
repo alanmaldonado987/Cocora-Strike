@@ -24,10 +24,14 @@ const CASINGS = {
   smg: { r: 0.0048, l: 0.019 },
   assault_rifle: { r: 0.0052, l: 0.045 },
   rifle: { r: 0.0058, l: 0.039 },
-  sniper: { r: 0.0068, l: 0.064 },
+  // Cerrojo: la vaina sale al accionarlo, no al disparar
+  sniper: { r: 0.0068, l: 0.064, delay: 0.42 },
   lmg_m60: { r: 0.0058, l: 0.051 },
   hmg_m2: { r: 0.0095, l: 0.099 },
-  shotgun: { shell: true, r: 0.0105, l: 0.068 }
+  // Corredera: el cartucho sale al bombear
+  shotgun: { shell: true, r: 0.0105, l: 0.068, delay: 0.27 },
+  // Revólver: no expulsa al disparar; los seis casquillos caen juntos al abrir el tambor (emitDrop)
+  revolver: { r: 0.0048, l: 0.029, noEject: true }
 };
 const SMOKE = {
   pistol: 0.7,
@@ -40,6 +44,7 @@ const SMOKE = {
   lmg_m60: 0.9,
   hmg_m2: 1.4,
   rocket_launcher: 2.6,
+  javelin: 2.6,
   mortar_60mm: 2.2,
   tatuco: 2.0
 };
@@ -198,7 +203,19 @@ export function createGunFx(scene, getMap, getViewer) {
 
     // Vaina: sale de la ventana de expulsión (un poco atrás de la boca), hacia la derecha y arriba
     const cfg = CASINGS[weapon];
-    if (!cfg) return;
+    if (!cfg || cfg.noEject) return;
+    if (cfg.delay) {
+      // Cerrojo o corredera: sale un momento después, al accionarlos
+      pending.push({ t: cfg.delay, cfg, muzzle: { x: muzzle.x, y: muzzle.y, z: muzzle.z }, f: { x: fx, y: fy, z: fz }, r: { x: rx, z: rz }, weapon });
+      return;
+    }
+    ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz);
+  }
+
+  /** Cerrojos y correderas pendientes (la vaina sale al accionarlos). */
+  const pending = [];
+
+  function ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz) {
     const back = weapon === 'pistol' ? 0.12 : 0.32;
     const ex = muzzle.x - fx * back + rx * 0.03;
     const ey = muzzle.y - fy * back + 0.02;
@@ -304,8 +321,31 @@ export function createGunFx(scene, getMap, getViewer) {
     return any;
   }
 
+  /**
+   * Casquillos que caen juntos (revólver al abrir el tambor): `count` vainas desde `pos`, casi sin impulso.
+   * @param {{ weapon: string, pos: {x:number,y:number,z:number}, count: number }} drop
+   */
+  function emitDrop({ weapon, pos, count }) {
+    const cfg = CASINGS[weapon];
+    if (!cfg || !pos) return;
+    const viewer = getViewer();
+    if (viewer && Math.hypot(pos.x - viewer.x, pos.y - viewer.y, pos.z - viewer.z) > MAX_FX_DISTANCE) return;
+    const batch = cfg.shell ? shells : casings;
+    for (let i = 0; i < count; i++) {
+      const a = (i / Math.max(1, count)) * Math.PI * 2;
+      batch.spawn(pos.x + Math.cos(a) * 0.012, pos.y, pos.z + Math.sin(a) * 0.012, Math.cos(a) * 0.25, -0.4 - Math.random() * 0.4, Math.sin(a) * 0.25, cfg);
+    }
+  }
+
   function update(dt) {
     const map = getMap();
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const it = pending[i];
+      it.t -= dt;
+      if (it.t > 0) continue;
+      pending.splice(i, 1);
+      ejectCasing(it.cfg, it.weapon, it.muzzle, it.f.x, it.f.y, it.f.z, it.r.x, it.r.z);
+    }
     stepCasings(casings, dt, map);
     stepCasings(shells, dt, map);
     stepCasings(chips, dt, map);
@@ -344,6 +384,7 @@ export function createGunFx(scene, getMap, getViewer) {
   }
 
   function clear() {
+    pending.length = 0;
     casings.clear();
     shells.clear();
     chips.clear();
@@ -351,5 +392,5 @@ export function createGunFx(scene, getMap, getViewer) {
     for (const s of smoke) s.sp.visible = false;
   }
 
-  return { emitShot, emitImpact, update, clear };
+  return { emitShot, emitDrop, emitImpact, update, clear };
 }

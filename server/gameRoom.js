@@ -9,7 +9,6 @@
 import {
   DEFAULT_MAP_SEED,
   PLAYER_RADIUS,
-  WEAPONS,
   LOOT_TYPES,
   STORM_PHASES,
   PARACHUTE_CONFIG,
@@ -52,12 +51,13 @@ import { combatMethods } from './room/combat.js';
 import { botsMethods } from './room/bots.js';
 import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
+import { airdropMethods } from './room/airdrops.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
-import { explosivesMethods, PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './room/explosives.js';
+import { explosivesMethods } from './room/explosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -358,35 +358,8 @@ export class GameRoom {
         }
       }
 
-      if (p.reloadingUntil > 0 && now >= p.reloadingUntil) {
-        const wSpec = WEAPONS[p.reloadWeapon];
-        const wState = p.weapons[p.reloadWeapon];
-        if (wSpec && wState && wSpec.ownReserve) {
-          // Lanzacohetes y morteros: su munición propia, no la reserva común
-          const take = Math.min(wSpec.magSize - wState.mag, wState.reserve || 0);
-          wState.mag += take;
-          wState.reserve -= take;
-        } else if (wSpec && wState && p.reserveAmmo > 0) {
-          const needed = wSpec.magSize - wState.mag;
-          const take = Math.min(needed, p.reserveAmmo);
-          wState.mag += take;
-          p.reserveAmmo -= take;
-        }
-        // Práctica: la munición no se acaba
-        if (this.practice && !p.isBot) {
-          p.reserveAmmo = PRACTICE_RESERVE_AMMO;
-          if (wState && wSpec?.ownReserve) wState.reserve = PRACTICE_OWN_RESERVE;
-        }
-        p.reloadingUntil = 0;
-        p.reloadWeapon = null;
-        if (!p.isBot) {
-          this.io.to(p.id).emit(S2C.RELOAD_COMPLETE, {
-            weapon: p.equipped,
-            weapons: p.weapons,
-            reserveAmmo: p.reserveAmmo
-          });
-        }
-      }
+      // Recarga en curso: la munición entra en su momento (cargador dentro, cada cartucho) y al final se cierra
+      if (p.reloadingUntil > 0) this.advanceReload(p, now);
 
       if (p.state === PLAYER_STATE.GROUND) {
         for (const item of this.loot.values()) {
@@ -394,7 +367,8 @@ export class GameRoom {
           // Auto-recolección de munición y consumibles al pasar cerca (y armas para Bots o si el jugador solo lleva machete)
           // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
           if (item.droppedBy === p.id) continue;
-          const shouldAuto = Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee');
+          const shouldAuto =
+            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate');
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
             this.applyLootToPlayer(p, item);
           }
@@ -429,6 +403,7 @@ export class GameRoom {
     if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
     else this.updateStorm(TICK_DT);
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
+    this.updateAirdrops(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
 
     const tickTime = this.tickTimeMs(now);
@@ -527,6 +502,7 @@ Object.assign(
   botsMethods,
   wildlifeMethods,
   stormMethods,
+  airdropMethods,
   lagCompensationMethods,
   swimmingMethods,
   explosivesMethods,

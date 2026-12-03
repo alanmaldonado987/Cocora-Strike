@@ -95,7 +95,14 @@ varying vec4 vSplatA;
 varying vec4 vSplatB;
 varying vec2 vSplatXZ;
 // Muestreo con derivadas explícitas: así se puede saltar cada capa cuando su peso es ~0 sin romper el mipmap
-vec3 splatSample(sampler2D tex, float tile, vec2 dx, vec2 dy) { return textureGrad(tex, vSplatXZ * tile, dx * tile, dy * tile).rgb; }`
+vec3 splatSample(sampler2D tex, float tile, vec2 dx, vec2 dy) { return textureGrad(tex, vSplatXZ * tile, dx * tile, dy * tile).rgb; }
+float splatHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float splatNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(splatHash(i), splatHash(i + vec2(1.0, 0.0)), u.x), mix(splatHash(i + vec2(0.0, 1.0)), splatHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`
       )
       .replace(
         '#include <color_fragment>',
@@ -118,15 +125,28 @@ vec3 splatSample(sampler2D tex, float tile, vec2 dx, vec2 dy) { return textureGr
     if (vSplatB.y > SPLAT_MIN) texCol += splatSample(tSplat_soil, tSplatTile_soil, sdx, sdy) * vSplatB.y;
     diffuseColor.rgb = mix(diffuseColor.rgb, texCol / wSum * 1.08, clamp(wSum, 0.0, 1.0) * 0.9);
   }
-  // Pasto: se conserva su color estilizado y la textura solo aporta detalle de luminosidad
+  // Pasto: la textura aporta su color (hojas amarillas, oscuras, tierra entre las matas) sobre la paleta del mapa:
+  // se divide por su color medio y se multiplica por el color del vértice, así el valle, la montaña y la ribera
+  // conservan su tono. Antes solo aportaba algo de brillo y de lejos el suelo se veía de un solo color.
   if (vSplatB.z > SPLAT_MIN) {
-    float gl = dot(splatSample(tSplat_grass, tSplatTile_grass, sdx, sdy), vec3(0.3333));
-    diffuseColor.rgb *= mix(1.0, 0.7 + gl * 1.25, vSplatB.z * 0.55);
+    vec3 base = diffuseColor.rgb;
+    vec3 g1 = splatSample(tSplat_grass, tSplatTile_grass, sdx, sdy);
+    const vec3 GRASS_AVG = vec3(0.1246, 0.1587, 0.0349); // color medio de grass.jpg (lineal)
+    vec3 col = base * mix(vec3(1.0), clamp(g1 / GRASS_AVG, 0.0, 2.5), 0.8);
+    // Manchas de pasto más claro y más oscuro (~22 m) que rompen la repetición de la tesela, y parches de pasto
+    // seco, más amarillo (~80 m), que se ven también de lejos (donde la textura ya se promedia a un solo color)
+    float patchN = splatNoise(vSplatXZ * 0.045) * 0.65 + splatNoise(vSplatXZ * 0.11 + 5.1) * 0.35;
+    col *= 0.76 + patchN * 0.46;
+    float dry = smoothstep(0.5, 0.8, splatNoise(vSplatXZ * 0.012 + 17.3));
+    col *= mix(vec3(1.0), vec3(1.22, 1.08, 0.66), dry * 0.7);
+    // Un poco menos saturado: el verde del mapa, solo, es casi fosforescente
+    col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.12);
+    diffuseColor.rgb = mix(base, col, vSplatB.z);
   }
 }`
       );
   };
-  material.customProgramCacheKey = () => 'terrain-splat-v2';
+  material.customProgramCacheKey = () => 'terrain-splat-v3';
   material.needsUpdate = true;
   return true;
 }

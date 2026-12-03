@@ -14,6 +14,12 @@ import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
 import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { installMuzzleFlash } from './muzzleFlash.js';
+import { createOpticModel } from './opticModels.js';
+import { applyIronSights, V2_PARTS_REPLACED_BY_KIT, addGrenadePin, GRENADE_PIN_NAME } from './ironSights.js';
+
+/** Piezas de las granadas v2 que son el pasador y su anilla (frag y aturdidora; el ignitor del humo). */
+const GRENADE_PIN_PARTS = ['pasador', 'ignitor'];
+import { SIGHTS } from '/shared/sights.js';
 
 /** Medida objetivo (m) del lado más largo y fracción del largo (desde la culata) donde va la mano, por ranura. */
 const SLOT_FORM = {
@@ -28,6 +34,7 @@ const SLOT_FORM = {
   lmg_m60: { size: 1.1, grip: 0.4 },
   hmg_m2: { size: 1.6, grip: 0.3 },
   rocket_launcher: { size: 0.95, grip: 0.42 },
+  javelin: { size: 1.2, grip: 0.5 },
   mortar_60mm: { size: 0.9, grip: 0.45 },
   tatuco: { size: 0.7, grip: 0.4 },
   // Explosivos: se sostienen por el centro; su tamaño real va en cada variante (variant.size)
@@ -128,6 +135,8 @@ function v2Template(slot, variant) {
   if (!def) return null;
   _v2Materials ??= _v2.createWeaponMaterialLibrary();
   const result = def.build(_v2Materials);
+  // Bloques de mira pegados (holográfica, réflex): se quitan y el arma lleva su kit de riel y miras abatibles
+  for (const partId of V2_PARTS_REPLACED_BY_KIT[ref] || []) result.root.getObjectByName(partId)?.removeFromParent();
   // Empuñadura de pistola (armas largas y revólver): su parte alta es donde se cierra la mano
   let gripPoint = null;
   if (V2_GRIP_PART_SLOTS.has(slot)) {
@@ -138,10 +147,26 @@ function v2Template(slot, variant) {
       if (!b.isEmpty()) gripPoint = new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y + (b.max.y - b.min.y) * 0.62, (b.min.z + b.max.z) / 2);
     }
   }
+  // Granadas: el pasador con su anilla es una pieza aparte (la mano de apoyo lo quita al quitar el seguro)
+  let pin = null;
+  if (slot === 'throwable') {
+    const part = GRENADE_PIN_PARTS.map((id) => result.root.getObjectByName(id)).find(Boolean);
+    if (part) {
+      result.root.updateMatrixWorld(true);
+      pin = mergeByMaterial(part);
+      part.removeFromParent();
+    }
+  }
   // Los modelos v2 se construyen a lo largo de X. La boca del cañón es el extremo MÁS ESTRECHO (la culata o la
   // empuñadura ocupan más alto): de ahí salen el sentido del arma y el punto exacto de la boca
   const merged = mergeByMaterial(result.root);
   const muzzle = findMuzzleEnd(merged, V2_MUZZLE_AT_WIDE_END.has(ref));
+  if (pin) {
+    // Después de medir la boca (findMuzzleEnd recorre solo mallas)
+    pin.name = GRENADE_PIN_NAME;
+    for (const m of pin.children) markSharedCocoraResource(m.material);
+    merged.add(pin);
+  }
   const yaw = muzzle.x < 0 ? Math.PI / 2 : -Math.PI / 2;
   for (const mat of new Set([...merged.children].map((m) => m.material))) markSharedCocoraResource(mat);
   const form = SLOT_FORM[slot] || { size: 0.6, grip: 0.4 };
@@ -269,9 +294,55 @@ export function createWeaponVariantMesh(slot, variantId) {
 
 /** Arma clásica v1 con el fogonazo realista en vez de su cono amarillo. */
 function createClassicV1(slot) {
-  const m = createArmasV1WeaponMesh(slot, 1.0);
+  // Francotirador clásico = el "rifle de cazador": su mira de fábrica se cambia por la telescópica de cazador 3-9x
+  const hunter = slot === 'sniper';
+  const m = createArmasV1WeaponMesh(slot, 1.0, hunter ? { omitParts: ['mira'] } : undefined);
   installMuzzleFlash(m, slot);
+  if (hunter) mountHunterScope(m);
   return m;
+}
+
+/** Altura (m) del lomo del cajón del francotirador clásico sin su mira (donde apoyan los anillos), una vez. */
+let _hunterRailY = null;
+
+/**
+ * Modelo de una mira (opticModels.js) con su geometría y materiales marcados como compartidos: al liberar un arma no se
+ * borran (las copias los comparten). El vidrio de la retícula es propio de cada copia y sí se libera.
+ * @param {object} sight spec de shared/sights.js
+ */
+export function createMountedOptic(sight) {
+  const optic = createOpticModel(sight);
+  if (!optic) return null;
+  optic.traverse((o) => {
+    if (!o.isMesh || o.userData.isReticle) return;
+    markSharedCocoraResource(o.geometry);
+    markSharedCocoraResource(o.material);
+  });
+  return optic;
+}
+
+/** Telescópica de cazador sobre el cajón del francotirador clásico, a tamaño real, con el ocular sobre la empuñadura. */
+function mountHunterScope(m) {
+  const optic = createMountedOptic(SIGHTS.hunter_scope);
+  if (!optic) return;
+  if (_hunterRailY === null) {
+    // Lo más alto del cajón entre la empuñadura y el guardamanos, cerca del eje (sin la mira, que ya no está)
+    m.updateMatrixWorld(true);
+    let top = -Infinity;
+    const v = new THREE.Vector3();
+    m.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrix);
+        if (v.z > -0.02 && v.z < 0.26 && Math.abs(v.x) < 0.03 && v.y > top) top = v.y;
+      }
+    });
+    _hunterRailY = Number.isFinite(top) ? top : 0.06;
+  }
+  optic.position.set(0, _hunterRailY + optic.userData.below, 0.12);
+  optic.traverse((o) => (o.userData.isOptic = true));
+  m.add(optic);
 }
 
 function buildVariant(slot, variant) {
@@ -279,13 +350,20 @@ function buildVariant(slot, variant) {
   if (variant.source === 'v1') return createClassicV1(slot);
   if (variant.source === 'glb') {
     const m = createCocoraModel(variant.ref);
-    return m ? finishWeapon(m, slot, null) : null;
+    return m ? withIronSights(finishWeapon(m, slot, null), variant.id) : null;
   }
   const tpl = getTemplate(slot, variant);
   if (!tpl) return null;
   const copy = tpl.root.clone(true);
   if (tpl.gripPos) copy.userData.gripPos = tpl.gripPos.clone();
-  return finishWeapon(copy, slot, tpl.tip);
+  return withIronSights(finishWeapon(copy, slot, tpl.tip), variant.id);
+}
+
+/** Riel y miras de hierro propias de la variante (ironSights.js). */
+function withIronSights(model, variantId) {
+  applyIronSights(model, variantId, toToonMaterial, markSharedCocoraResource);
+  addGrenadePin(model, variantId, toToonMaterial, markSharedCocoraResource);
+  return model;
 }
 
 /**

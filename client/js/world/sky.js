@@ -4,7 +4,6 @@
 
 import * as THREE from 'three';
 import { createRNG, damp, PLAYER_STATE } from '/shared/mapData.js';
-import { getSharedToonGradient } from '../player/avatar.js';
 import {
   _tmpVecA,
   _tmpScale,
@@ -63,7 +62,8 @@ export const skyMethods = {
     const cloudRng = createRNG(88421);
     const puffsFlat = [];
     for (let i = 0; i < 44; i++) {
-      const puffCount = 5 + Math.floor(cloudRng() * 5);
+      // Cúmulos: muchas bocanadas, más altas y grandes en el centro y más bajas y chicas en los bordes
+      const puffCount = 9 + Math.floor(cloudRng() * 7);
       const overallScale = 0.65 + cloudRng() * 1.25;
       const cluster = {
         x: (cloudRng() - 0.5) * 740,
@@ -75,14 +75,17 @@ export const skyMethods = {
       };
       for (let p = 0; p < puffCount; p++) {
         const pAng = cloudRng() * Math.PI * 2;
-        const pDist = Math.sqrt(cloudRng()) * 12.5 * overallScale;
+        const k = Math.sqrt(cloudRng());
+        const pDist = k * 14 * overallScale;
+        const big = 1.15 - k * 0.55; // 1.15 en el centro, 0.6 en el borde
+        const r = (5.4 + cloudRng() * 4.2) * overallScale * big;
         const puffDesc = {
           ox: Math.cos(pAng) * pDist,
-          oy: (cloudRng() - 0.45) * 3.8 * overallScale,
-          oz: Math.sin(pAng) * pDist * 0.8,
-          sx: (6.5 + cloudRng() * 8.5) * overallScale,
-          sy: (3.2 + cloudRng() * 4.0) * overallScale,
-          sz: (6.0 + cloudRng() * 8.0) * overallScale,
+          oy: (big - 0.6) * 7 * overallScale + cloudRng() * 1.5,
+          oz: Math.sin(pAng) * pDist * 0.7,
+          sx: r * (1.1 + cloudRng() * 0.3),
+          sy: r * (0.8 + cloudRng() * 0.2),
+          sz: r * (1.0 + cloudRng() * 0.3),
           rx: cloudRng() * 0.4,
           ry: cloudRng() * Math.PI * 2,
           rz: cloudRng() * 0.4,
@@ -94,12 +97,29 @@ export const skyMethods = {
       this.cloudClusters.push(cluster);
     }
 
-    const cloudMat = new THREE.MeshToonMaterial({
+    // Nubes suaves: iluminadas por el sol y el cielo (siguen el día y la noche), base gris azulada y bordes que se
+    // desvanecen (cuanto más de canto se ve la superficie, más transparente): sin el contorno facetado de antes
+    const cloudMat = new THREE.MeshLambertMaterial({
       color: '#ffffff',
-      gradientMap: getSharedToonGradient(),
+      emissive: '#b8c4d6',
+      emissiveIntensity: 0.5,
       transparent: true,
-      opacity: 0.88
+      depthWrite: false
     });
+    cloudMat.customProgramCacheKey = () => 'soft-cloud-v1';
+    cloudMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `{
+          vec3 cloudN = normalize(normal);
+          float facing = abs(dot(cloudN, normalize(vViewPosition)));
+          float up = dot(cloudN, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+          outgoingLight *= mix(vec3(0.8, 0.84, 0.9), vec3(1.0), smoothstep(-0.7, 0.5, up));
+          diffuseColor.a *= 0.9 * smoothstep(0.05, 0.55, facing);
+        }
+        #include <opaque_fragment>`
+      );
+    };
     this.sharedMaterials.add(cloudMat);
     this.cloudInstancedMesh = new THREE.InstancedMesh(this.prototypes.cloudPuff, cloudMat, puffsFlat.length);
     // Frustum Culling nativo de GPU con esfera envolvente global del cielo: oculta solo el draw call si la cámara

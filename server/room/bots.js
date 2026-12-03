@@ -335,13 +335,17 @@ export const botsMethods = {
       let bestDist = 85;
       for (const item of this.loot.values()) {
         if (Math.abs(item.y - bot.y) > 4.0) continue; // Priorizar suministros accesibles en su nivel actual
-        const isGun = BOT_GUN_TYPES.has(item.type);
+        // Caja militar: cuenta lo que lleva dentro (y solo se va a por ella si le sirve, para no quedarse rondando
+        // una caja con lo que ya no puede cargar)
+        const isCrate = item.type === 'crate';
+        const has = (pred) => (isCrate ? item.contents.some(pred) : pred({ kind: item.type, type: item.type }));
+        const isGun = has((e) => BOT_GUN_TYPES.has(e.type));
         const wantsWeapon = bot.equipped === 'fists' && isGun;
         const wantsHeal =
           bot.hp < 65 &&
-          ((item.type === 'medkit' && bot.medkits < 3) || (item.type === 'bandage' && bot.bandages < 5));
-        const wantsAmmo = bot.reserveAmmo < 15 && item.type === 'ammo';
-        if (!wantsWeapon && !wantsHeal && !wantsAmmo && nearestEnemy) continue;
+          ((has((e) => e.kind === 'medkit') && bot.medkits < 3) || (has((e) => e.kind === 'bandage') && bot.bandages < 5));
+        const wantsAmmo = bot.reserveAmmo < 15 && has((e) => e.kind === 'ammo');
+        if (!wantsWeapon && !wantsHeal && !wantsAmmo && (nearestEnemy || isCrate)) continue;
 
         const d = Math.hypot(item.x - bot.x, item.z - bot.z);
         if (d < bestDist) {
@@ -392,6 +396,8 @@ export const botsMethods = {
           ? 55
           : bot.equipped === 'hmg_m2'
           ? 36
+          : bot.equipped === 'javelin'
+          ? 50
           : bot.equipped === 'rocket_launcher' || bot.equipped === 'lmg_m60'
           ? 30
           : 24;

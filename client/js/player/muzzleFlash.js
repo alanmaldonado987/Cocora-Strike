@@ -123,6 +123,7 @@ export function muzzleFlashScale(slot) {
     case 'lmg_m60':
       return 1.15;
     case 'rocket_launcher':
+    case 'javelin':
     case 'mortar_60mm':
     case 'tatuco':
       return 1.6;

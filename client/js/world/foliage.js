@@ -197,7 +197,16 @@ export function createAllInstancedPrototypes() {
   ];
 
   // 15. Nube Volumétrica Unitaria para InstancedMesh global de cielo
-  const cloudPuffGeo = perturbGeometry(new THREE.IcosahedronGeometry(1.0, 1), 0.15, 47);
+  // Bocanada de nube: esfera suave (normales continuas) con la base aplanada, como un cúmulo
+  const cloudPuffGeo = new THREE.SphereGeometry(1.0, 14, 9);
+  {
+    const pos = cloudPuffGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (y < -0.35) pos.setY(i, -0.35 + (y + 0.35) * 0.3);
+    }
+    cloudPuffGeo.computeVertexNormals();
+  }
 
   return {
     waxPalms: waxPalmGeo,

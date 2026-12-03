@@ -2,6 +2,7 @@
 // Combate autoritativo: disparos, impactos, daño, eliminaciones y condición de victoria.
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
+import { buildDeathCrateContents } from '../../shared/crate.js';
 import {
   PLAYER_RADIUS,
   WEAPONS,
@@ -46,6 +47,27 @@ function damageSourceXZ(src) {
   return { x: Math.round(src.x * 100) / 100, z: Math.round(src.z * 100) / 100 };
 }
 
+/**
+ * Blanco fijado del Javelin (lockOn): punto finito dentro del alcance [minRange, range] que el tirador ve desde los
+ * ojos. Si además apunta a un jugador vivo cerca de ese punto, el misil lo persigue (lockId). Sin blanco válido no se
+ * dispara: como en CoD, el Javelin no tira sin fijar.
+ */
+export function sanitizeLockTarget(room, shooter, payload, wSpec) {
+  const t = payload?.target;
+  if (!t || ![t.x, t.y, t.z].every(Number.isFinite)) return null;
+  const eye = { x: shooter.x, y: shooter.y + room.getParticipantEyeHeight(shooter), z: shooter.z };
+  const dist = Math.hypot(t.x - eye.x, t.y - eye.y, t.z - eye.z);
+  if (dist < (wSpec.minRange || 0) * 0.8 || dist > wSpec.range * 1.05) return null;
+  // Se ve desde los ojos (el punto fijado suele estar sobre una superficie: se mira hasta medio metro antes)
+  const back = Math.max(0, dist - 0.6) / dist;
+  const near = { x: eye.x + (t.x - eye.x) * back, y: eye.y + (t.y - eye.y) * back, z: eye.z + (t.z - eye.z) * back };
+  if (!hasLineOfSight(room.map, eye, near, 0.05)) return null;
+  const out = { x: t.x, y: t.y, z: t.z, lockId: null };
+  const locked = typeof payload.lockId === 'string' ? room.players.get(payload.lockId) : null;
+  if (locked && locked.alive && locked.id !== shooter.id && Math.hypot(locked.x - t.x, locked.z - t.z) < 6) out.lockId = locked.id;
+  return out;
+}
+
 export const combatMethods = {
   handleShoot(socketId, payload) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
@@ -57,6 +79,10 @@ export const combatMethods = {
     // Armas emplazadas (mortero, tatuco, M2): solo con el montaje hecho; los morteros, al punto elegido dentro del alcance
     let aimTarget = null;
     const wSpec = WEAPONS[shooter.equipped];
+    if (wSpec?.lockOn && !shooter.isBot) {
+      aimTarget = sanitizeLockTarget(this, shooter, payload, wSpec);
+      if (!aimTarget) return;
+    }
     if (wSpec?.deploy) {
       if (shooter.moveMode !== MOVE_MODE.DEPLOYED) return;
       if ((shooter.deployTimer || 0) < DEPLOY_CONFIG.setupSec * DEPLOY_CONFIG.serverSetupFraction) return;
@@ -83,7 +109,8 @@ export const combatMethods = {
     const wSpec = WEAPONS[weaponId];
     const wState = shooter.weapons[weaponId];
     if (!wSpec || !wState || !wState.unlocked) return;
-    if (shooter.reloadingUntil > now) return;
+    // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
+    if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
     if (now - shooter.lastShotAt < wSpec.fireRateMs * 0.82) return;
 
     if (wSpec.magSize > 0) {
@@ -447,14 +474,12 @@ export const combatMethods = {
         attacker.kills += 1;
       }
 
-      const bestDrop =
-        ['sniper', 'rifle', 'assault_rifle', 'shotgun', 'smg', 'revolver', 'pistol'].find(
-          (w) => victim.weapons[w]?.unlocked
-        ) || 'ammo';
-      // Quien abandona desde el avión no deja su botín flotando en el cielo
+      // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
       // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
       if (tm) this.onTeamDeath(victim);
-      else if (!(sourceName === 'quit' && wasInPlane)) this.spawnDroppedLootPair(bestDrop, 'medkit', victim.x, victim.y, victim.z);
+      else if (!(sourceName === 'quit' && wasInPlane)) {
+        this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
+      }
 
       let killerLabel = attacker ? attacker.name : 'La Tormenta';
       if (sourceName === 'bear') killerLabel = 'Oso de Anteojos';

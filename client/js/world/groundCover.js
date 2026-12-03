@@ -31,7 +31,63 @@ const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _e = new THREE.Euler();
 
-// Mata de pasto low-poly: 7 hojas triangulares abiertas, base oscura y punta clara
+// Texturas de la cobertura (tools/build_foliage_textures.py). Se precargan antes de armar el mundo; si fallan, el
+// pasto y las flores siguen con su forma low-poly de colores por vértice.
+const FOLIAGE_TEX = { grass: '/assets/textures/foliage/grass_clump.png', flower: '/assets/textures/foliage/wildflower.png' };
+const _cardTextures = { grass: null, flower: null };
+
+/** Precarga las texturas de pasto y flores (una vez). */
+export async function preloadGroundCoverTextures() {
+  const loader = new THREE.TextureLoader();
+  await Promise.all(
+    Object.entries(FOLIAGE_TEX).map(async ([k, url]) => {
+      if (_cardTextures[k]) return;
+      try {
+        const tex = await loader.loadAsync(url);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        _cardTextures[k] = tex;
+      } catch (err) {
+        console.warn(`[pasto] textura ${url} no disponible:`, err?.message || err);
+      }
+    })
+  );
+}
+
+/** Texturas cargadas: { grass, flower } (null las que fallaron). */
+export function getGroundCoverTextures() {
+  return _cardTextures;
+}
+
+/**
+ * Tarjetas cruzadas (planos verticales que se cortan en el centro) con la textura: n planos de ancho w y alto h.
+ * Normales hacia arriba: se iluminan parejo por ambas caras, como el suelo.
+ */
+function createCrossedCardsGeometry(n, w, h) {
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI;
+    const dx = (Math.cos(a) * w) / 2;
+    const dz = (Math.sin(a) * w) / 2;
+    const o = pos.length / 3;
+    pos.push(-dx, 0, -dz, dx, 0, dz, dx, h, dz, -dx, h, -dz);
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const normals = new Float32Array(pos.length);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// Sin textura: mata de pasto low-poly, 7 hojas triangulares abiertas, base oscura y punta clara
 function createGrassClumpGeometry() {
   const positions = [];
   const colors = [];
@@ -65,7 +121,7 @@ function createGrassClumpGeometry() {
   return geo;
 }
 
-// Flor silvestre: tallo fino y corola de 5 pétalos; el color de la corola va por instancia
+// Sin textura: flor silvestre, tallo fino y corola de 5 pétalos; el color de la corola va por instancia
 function createFlowerGeometry() {
   const positions = [];
   const colors = [];
@@ -107,12 +163,14 @@ function createFlowerGeometry() {
 
 export class GroundCover {
   // grassMaterial / flowerMaterial: materiales de follaje con viento (DoubleSide, vertexColors)
-  constructor(scene, grassMaterial, flowerMaterial) {
+  // textured: { grass, flower } true si su material lleva textura (tarjetas cruzadas) en vez de colores por vértice
+  constructor(scene, grassMaterial, flowerMaterial, textured = { grass: false, flower: false }) {
     this.group = new THREE.Group();
     this.group.name = 'groundCover';
     scene.add(this.group);
-    this.grassGeo = createGrassClumpGeometry();
-    this.flowerGeo = createFlowerGeometry();
+    // Pasto: tres tarjetas cruzadas; flor: dos (con la textura, tallo y hojas van dibujados en ella)
+    this.grassGeo = textured.grass ? createCrossedCardsGeometry(3, 0.78, 0.62) : createGrassClumpGeometry();
+    this.flowerGeo = textured.flower ? createCrossedCardsGeometry(2, 0.52, 0.66) : createFlowerGeometry();
     this.grassMat = grassMaterial;
     this.flowerMat = flowerMaterial;
     this.tiles = new Map();

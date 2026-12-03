@@ -26,6 +26,8 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
+import { planReload } from '../../shared/reloadPlan.js';
+import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
 
 const _serverStepEvents = createStepEvents();
@@ -266,8 +268,75 @@ export const playerActionsMethods = {
     const reserve = wSpec.ownReserve ? wState.reserve || 0 : p.reserveAmmo;
     if (wState.mag >= wSpec.magSize || reserve <= 0) return false;
 
-    p.reloadingUntil = Date.now() + wSpec.reloadMs;
+    // Táctica o en vacío, revólver o cartucho a cartucho (shared/reloadPlan.js): cuánto dura y cuándo entra la munición
+    const now = Date.now();
+    const plan = planReload(p.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
+    p.reloadingUntil = now + plan.durationMs;
     p.reloadWeapon = p.equipped;
+    p.reloadKind = plan.kind;
+    p.reloadInserts = plan.inserts.map((ins) => ({ t: now + ins.at * plan.durationMs, rounds: ins.rounds }));
+    return true;
+  },
+
+  /**
+   * Avanza la recarga de `p`: mete la munición cuyo momento ya pasó (avisa al jugador del nuevo cargador) y, al
+   * terminar, la da por acabada. Si la recarga se corta (cambio de arma, curarse, disparar la escopeta), lo que ya
+   * entró se queda.
+   */
+  advanceReload(p, now = Date.now()) {
+    if (!(p.reloadingUntil > 0)) return;
+    const wSpec = WEAPONS[p.reloadWeapon];
+    const wState = p.weapons[p.reloadWeapon];
+    const done = now >= p.reloadingUntil;
+    let added = false;
+    const inserts = p.reloadInserts || [{ t: p.reloadingUntil, rounds: wSpec ? wSpec.magSize : 0 }];
+    while (inserts.length && (done || inserts[0].t <= now)) {
+      const ins = inserts.shift();
+      if (!wSpec || !wState) continue;
+      const room = wSpec.magSize - wState.mag;
+      if (wSpec.ownReserve) {
+        // Lanzacohetes y morteros: su munición propia, no la reserva común
+        const take = Math.min(room, ins.rounds, wState.reserve || 0);
+        wState.mag += take;
+        wState.reserve -= take;
+        added ||= take > 0;
+      } else {
+        const take = Math.min(room, ins.rounds, p.reserveAmmo);
+        wState.mag += take;
+        p.reserveAmmo -= take;
+        added ||= take > 0;
+      }
+    }
+    p.reloadInserts = inserts;
+    // Práctica: la munición no se acaba
+    if (added && this.practice && !p.isBot) {
+      p.reserveAmmo = PRACTICE_RESERVE_AMMO;
+      if (wState && wSpec?.ownReserve) wState.reserve = PRACTICE_OWN_RESERVE;
+    }
+    if (done) {
+      p.reloadingUntil = 0;
+      p.reloadWeapon = null;
+      p.reloadKind = null;
+      p.reloadInserts = null;
+    }
+    if (!p.isBot && (done || added)) {
+      this.io.to(p.id).emit(done ? S2C.RELOAD_COMPLETE : S2C.AMMO_UPDATE, {
+        weapon: p.equipped,
+        weapons: p.weapons,
+        reserveAmmo: p.reserveAmmo
+      });
+    }
+  },
+
+  /** La escopeta deja de cargar cartuchos para disparar (si ya tiene alguno dentro). */
+  interruptShellReload(p, weaponId, now = Date.now()) {
+    this.advanceReload(p, now);
+    if (!(p.reloadingUntil > now) || p.reloadKind !== 'shells' || p.reloadWeapon !== weaponId) return false;
+    if (!(p.weapons[weaponId]?.mag > 0)) return false;
+    p.reloadingUntil = 0;
+    p.reloadWeapon = null;
+    p.reloadKind = null;
+    p.reloadInserts = null;
     return true;
   },
 

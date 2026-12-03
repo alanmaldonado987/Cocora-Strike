@@ -47,6 +47,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
         <section data-pane="general">
           <label class="set-row"><span>Sensibilidad del ratón</span>
             <input type="range" min="0.2" max="3" step="0.05" data-k="sensitivity"><output></output></label>
+          <label class="set-row set-sub"><span>Al apuntar (se ajusta sola al zoom de cada mira)</span>
+            <input type="range" min="0.3" max="2" step="0.05" data-k="adsSensitivity"><output></output></label>
           <label class="set-row"><span>Invertir eje vertical</span>
             <input type="checkbox" data-k="invertY"></label>
           <label class="set-row"><span>Campo de visión</span>
@@ -110,6 +112,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
 
   const fmt = {
     sensitivity: (v) => `${(+v).toFixed(2)}×`,
+    adsSensitivity: (v) => `${(+v).toFixed(2)}×`,
     fov: (v) => (+v > 0 ? `+${v}°` : `${v}°`),
     volMaster: (v) => `${Math.round(v * 100)}%`,
     volMusic: (v) => `${Math.round(v * 100)}%`,

@@ -1573,9 +1573,10 @@ function bakeBucketByMaterial(partGroups, transformMat) {
   return bakedPairs;
 }
 
-function getCompiledWeaponTemplate(weaponId) {
-  if (_compiledWeaponTemplates.has(weaponId)) {
-    return _compiledWeaponTemplates.get(weaponId);
+function getCompiledWeaponTemplate(weaponId, omitParts = null) {
+  const cacheKey = omitParts && omitParts.length ? `${weaponId}|${omitParts.join(',')}` : weaponId;
+  if (_compiledWeaponTemplates.has(cacheKey)) {
+    return _compiledWeaponTemplates.get(cacheKey);
   }
 
   const materials = getArmasV1MaterialLibrary();
@@ -1623,6 +1624,7 @@ function getCompiledWeaponTemplate(weaponId) {
   const magGroups = [];
 
   for (const p of spec.parts) {
+    if (omitParts && omitParts.includes(p.id)) continue; // p. ej. la mira del francotirador, que se cambia por otra
     if (spec.slideIds.has(p.id)) slideGroups.push(p.group);
     else if (spec.magIds.has(p.id)) magGroups.push(p.group);
     else staticGroups.push(p.group);
@@ -1651,16 +1653,19 @@ function getCompiledWeaponTemplate(weaponId) {
     isRevolver: weaponId === 'revolver'
   };
 
-  _compiledWeaponTemplates.set(weaponId, compiled);
+  _compiledWeaponTemplates.set(cacheKey, compiled);
   return compiled;
 }
 
 /**
  * Instancia un modelo ligero (que comparte geometrías y materiales en caché) de cualquiera de las
  * 7 armas de "Armas v1", exponiendo `muzzleTip`, `slideGroup`, `magGroup`, `muzzleFlash` y `forendGripPos`.
+ * @param {string} weaponId
+ * @param {number} [scale]
+ * @param {{ omitParts?: string[] }} [opts] omitParts: piezas que no se incluyen (ids de createPartGroup, p. ej. 'mira')
  */
-export function createArmasV1WeaponMesh(weaponId, scale = 1.0) {
-  const tpl = getCompiledWeaponTemplate(weaponId);
+export function createArmasV1WeaponMesh(weaponId, scale = 1.0, opts = {}) {
+  const tpl = getCompiledWeaponTemplate(weaponId, opts.omitParts || null);
   const M = getArmasV1MaterialLibrary();
 
   const root = new THREE.Group();

@@ -12,7 +12,7 @@ import { WATER_LEVEL, GRID_SIZE, WORLD_HALF, SURFACE } from '/shared/mapData.js'
  * @param {() => object|null} deps.getStormState estado actual de la tormenta
  * @param {() => object|null} deps.getPlaneState estado actual del avión
  */
-export function createMinimap({ canvas, world, localPlayer, getStormState, getPlaneState }) {
+export function createMinimap({ canvas, world, localPlayer, getStormState, getPlaneState, getAirdrops = null }) {
   const ui = { minimapCanvas: canvas };
   const minimapBg = document.createElement('canvas');
   minimapBg.width = 176;
@@ -144,6 +144,27 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
       minimapCtx.beginPath();
       minimapCtx.arc(px, pz, 4, 0, Math.PI * 2);
       minimapCtx.fill();
+    }
+
+    // Paquete de suministros: punto de caída (cuadro verde que parpadea), cajas en tierra sin vaciar y el C-130
+    const airdrops = getAirdrops?.();
+    if (airdrops) {
+      const blink = 0.55 + 0.45 * Math.sin(elapsedSec * 6);
+      const drawCrate = (x, z, alpha) => {
+        minimapCtx.fillStyle = `rgba(74, 222, 128, ${alpha})`;
+        minimapCtx.strokeStyle = '#052e16';
+        minimapCtx.lineWidth = 1.5;
+        minimapCtx.fillRect(toMapCoord(x) - 4, toMapCoord(z) - 4, 8, 8);
+        minimapCtx.strokeRect(toMapCoord(x) - 4, toMapCoord(z) - 4, 8, 8);
+      };
+      for (const t of airdrops.pendingTargets()) drawCrate(t.x, t.z, blink);
+      for (const item of world.lootItemsData?.values() || []) if (item.airdrop) drawCrate(item.x, item.z, 0.95);
+      minimapCtx.fillStyle = '#e5e7eb';
+      for (const pl of airdrops.planes()) {
+        minimapCtx.beginPath();
+        minimapCtx.arc(toMapCoord(pl.x), toMapCoord(pl.z), 3.5, 0, Math.PI * 2);
+        minimapCtx.fill();
+      }
     }
 
     if (localPlayer.active && localPlayer.alive) {

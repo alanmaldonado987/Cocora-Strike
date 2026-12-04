@@ -7,6 +7,7 @@
 // - Sonidos grabados (armas, explosiones, agua, ambiente y avión) desde sampleBank.js; el sintetizador queda de respaldo
 
 import { sampleBankMethods } from './sampleBank.js';
+import { SUPPRESSED_MAX_HEAR } from '../../../shared/suppressor.js';
 
 /** Volumen de la música del lobby (en partida queda en 0). */
 const MUSIC_VOLUME = 0.3;
@@ -504,8 +505,12 @@ export class SoundEngine {
 
   // ==================== EFECTOS DE COMBATE Y AMBIENTE ====================
 
-  playShot(weaponId = 'pistol', distance = 0, sourcePos = null) {
+  playShot(weaponId = 'pistol', distance = 0, sourcePos = null, suppressed = false) {
     if (!this.ctx || this.muted) return;
+    if (suppressed && weaponId !== 'fists' && !LAUNCHER_IDS.has(weaponId)) {
+      this._playSuppressedShot(weaponId, distance, distance > 0.25 ? sourcePos : null);
+      return;
+    }
     const maxHear = weaponId === 'sniper' ? 380 : 220;
     if (distance > maxHear) return;
     const atten = Math.max(0.04, 1 - distance / maxHear);
@@ -933,6 +938,22 @@ export class SoundEngine {
       jitter: 0.04
     });
     return ok;
+  }
+
+  /**
+   * Disparo con silenciador: la misma toma del arma, baja, más aguda y sin agudos (un "pfft" sordo) y el chasquido
+   * del cerrojo; se oye a SUPPRESSED_MAX_HEAR metros como mucho.
+   */
+  _playSuppressedShot(weaponId, distance, sourcePos) {
+    const maxHear = weaponId === 'sniper' ? SUPPRESSED_MAX_HEAR * 1.3 : SUPPRESSED_MAX_HEAR;
+    if (distance > maxHear) return;
+    const atten = Math.max(0.05, 1 - distance / maxHear);
+    const jitter = 0.96 + Math.random() * 0.08;
+    const opts = { distance, sourcePos };
+    const sampled = this.samples && this.playSample(`shot_${weaponId}`, { volume: 0.26, pitch: 1.22, lowpass: 1500, distance, maxHear, sourcePos, jitter: 0.05 });
+    if (!sampled) this.playFilteredNoise(0.1, 1100 * jitter, 380, 0.34 * atten, { ...opts, playbackRate: jitter });
+    // Cerrojo / corredera: clic metálico corto, lo que más se oye de cerca
+    if (distance < 25) this.playFilteredNoise(0.035, 4200 * jitter, 2600, 0.1 * atten, opts);
   }
 
   /** Disparo de lanzacohetes o mortero: golpe grave y soplido de gases. */

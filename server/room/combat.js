@@ -19,6 +19,7 @@ import { rayHitsVehicle } from './vehicles.js';
 import { VEHICLE_TYPES, seatCanShoot, SEATED_LEGS } from '../../shared/vehicles.js';
 import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
+import { isShotSuppressed } from '../../shared/suppressor.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
 
 // Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
@@ -110,6 +111,7 @@ export const combatMethods = {
       this.cancelHealForPlayer(shooter);
     }
     if (shooter.reviving) this.cancelRevive(shooter); // disparar suelta al aliado que se revivía
+    shooter.suppressorFitted = payload.sup === true;
     this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0);
   },
 
@@ -394,6 +396,8 @@ export const combatMethods = {
       endPoint: tracerEnds[0] || origin,
       extraEnds: tracerEnds.slice(1),
       hitPlayer: anyEntityHit,
+      // Silenciado: los demás lo oyen bajo y de cerca, sin fogonazo
+      suppressed: !shooter.isBot && isShotSuppressed(shooter.attachments, weaponId, shooter.suppressorFitted),
       mag: wState.mag,
       reserveAmmo: shooter.reserveAmmo
     });

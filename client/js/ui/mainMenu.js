@@ -97,8 +97,6 @@ export function createMainMenu({ ui, audio }) {
   });
   $('lb-card-loadout')?.addEventListener('click', () => openDrawer('loadout'));
   $('lb-open-loadout')?.addEventListener('click', () => openDrawer('loadout'));
-  $('lb-card-controls')?.addEventListener('click', () => openDrawer('controls'));
-  $('lb-card-room')?.addEventListener('click', () => openDrawer('room'));
   $('lb-room-chip')?.addEventListener('click', () => openDrawer('room'));
 
   // ---- Perfil ----

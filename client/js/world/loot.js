@@ -100,6 +100,18 @@ function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, f
     mount.position.y = 0.03;
     realShape.add(tube, lens, mount);
     highlightMeshes.push(bodyMat, lensMat);
+  } else if (type === 'suppressor') {
+    // Silenciador: tubo de acero oscuro tumbado, con anillo de rosca y un brillo gris
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#1f2328', roughness: 0.5, metalness: 0.75, emissive: accentColor, emissiveIntensity: 0.22 });
+    const ringMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.35, metalness: 0.85, emissive: accentColor, emissiveIntensity: 0.3 });
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.38, 16), bodyMat);
+    tube.rotation.z = Math.PI / 2;
+    tube.position.y = 0.05;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.05, 16), ringMat);
+    ring.rotation.z = Math.PI / 2;
+    ring.position.set(-0.17, 0.05, 0);
+    realShape.add(tube, ring);
+    highlightMeshes.push(bodyMat, ringMat);
   } else if (type === 'medkit') {
     const extMed = createExternalMedkitLootMesh();
     realShape.add(extMed.group);
@@ -266,8 +278,8 @@ export const lootMethods = {
         eraModel = item.variant
           ? createWeaponVariantMesh(lootSlot(item.type), item.variant)
           : createCocoraModel(ERA_WEAPON_MODEL[item.type]);
-      } else if (sightIdFromLootType(item.type)) {
-        eraModel = null; // las miras usan la forma procedural de abajo
+      } else if (sightIdFromLootType(item.type) || item.type === 'suppressor') {
+        eraModel = null; // las miras y el silenciador usan la forma procedural de abajo
       } else {
         eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
       }

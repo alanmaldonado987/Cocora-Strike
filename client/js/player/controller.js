@@ -43,6 +43,9 @@ import { weaponMethods } from './weapons.js';
 import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
 
+/** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
+const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60']);
+
 /** Velocidad de la cámara que gira sobre el mapa en la sala (antes 0.00012: una vuelta cada 52 s). */
 export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
 
@@ -56,7 +59,19 @@ export class LocalPlayerController {
    */
   get viewMode() {
     if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy) return 'third';
+    if (this.cameraMode === 'third' && this.isTpAimThroughSight()) return 'first';
     return this.cameraMode;
+  }
+
+  /**
+   * Tercera persona + clic derecho con un arma de fuego de mano: se apunta POR LA MIRA (como en los battle royale
+   * modernos) y al soltar se vuelve detrás del hombro. Sin esto el punto rojo, la holográfica y la mira de hierro solo
+   * acercaban la cámara del hombro y la mira montada ni se veía.
+   */
+  isTpAimThroughSight() {
+    if (!this.aimingZoom || !this.alive || this.state !== PLAYER_STATE.GROUND || this.isSwimming) return false;
+    if (!TP_ADS_FIRST_WEAPONS.has(this.equipped)) return false;
+    return !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy);
   }
 
   constructor(scene, camera, domElement, audio) {

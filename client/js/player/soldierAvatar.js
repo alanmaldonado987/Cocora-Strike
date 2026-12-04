@@ -1294,7 +1294,7 @@ export function createSoldierAvatar(
     triggerDamageFlash() {
       st.damageFlash = 0.14;
     },
-    triggerFireEffect() {
+    triggerFireEffect(suppressed = false) {
       st.stillTime = 0; // disparar interrumpe el reposo (no mira alrededor justo después)
       // Mortero o tatuco emplazado: suelta la granada en la boca del tubo
       if (st.deployBlend > 0.5 && WEAPONS[st.activeWeapon]?.deploy === 'mortar') {
@@ -1302,7 +1302,7 @@ export function createSoldierAvatar(
         return;
       }
       const fl = weapons[st.activeWeapon]?.userData?.muzzleFlash;
-      if (fl && st.activeWeapon !== 'fists') {
+      if (fl && st.activeWeapon !== 'fists' && !suppressed) {
         fl.userData.baseScale ??= fl.scale.x;
         fl.scale.setScalar(fl.userData.baseScale * (0.8 + Math.random() * 0.45));
         fl.rotation.z = Math.random() * Math.PI * 2;

@@ -283,9 +283,9 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false, parachuteC
     triggerDamageFlash() {
       st.damageFlashTimer = 0.14;
     },
-    triggerFireEffect() {
+    triggerFireEffect(suppressed = false) {
       st.recoilAmount = 1.0;
-      st.flashTimer = 0.055;
+      st.flashTimer = suppressed ? 0 : 0.055;
     },
     getMuzzleWorldPosition(fallbackOut, targetOut = muzzleWorldOut) {
       return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut);

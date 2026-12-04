@@ -96,3 +96,40 @@ export function solveTwoBoneIK(upper, lower, end, target, blend = 1) {
   }
   upper.quaternion.copy(_qUpper);
 }
+
+const _pa = new THREE.Vector3();
+const _pp = new THREE.Vector3();
+/**
+ * Gira el brazo resuelto alrededor de la recta hombro→mano para que el codo apunte hacia `pole` (mundo), sin mover la
+ * mano: así los codos quedan abajo y hacia fuera como al sostener un arma de verdad, en vez de salir de la pose de
+ * reposo. `blend` 0..1 mezcla el giro.
+ */
+export function swingElbowToPole(upper, lower, end, pole, blend = 1) {
+  if (!upper || !lower || !end || blend <= 0.001) return;
+  upper.updateMatrixWorld(true);
+  upper.getWorldPosition(_a);
+  lower.getWorldPosition(_b);
+  end.getWorldPosition(_c);
+  _axis.subVectors(_c, _a);
+  if (_axis.lengthSq() < 1e-8) return;
+  _axis.normalize();
+  // Codo y polo proyectados al plano perpendicular a hombro→mano
+  _pa.subVectors(_b, _a);
+  _pa.addScaledVector(_axis, -_pa.dot(_axis));
+  _pp.subVectors(pole, _a);
+  _pp.addScaledVector(_axis, -_pp.dot(_axis));
+  if (_pa.lengthSq() < 1e-10 || _pp.lengthSq() < 1e-10) return;
+  _pa.normalize();
+  _pp.normalize();
+  let ang = Math.acos(clamp(_pa.dot(_pp), -1, 1));
+  if (_ab.crossVectors(_pa, _pp).dot(_axis) < 0) ang = -ang;
+  _qRot.setFromAxisAngle(_axis, ang * clamp(blend, 0, 1));
+  upper.getWorldQuaternion(_qUpper);
+  _qUpper.premultiply(_qRot);
+  if (upper.parent) {
+    upper.parent.getWorldQuaternion(_qParent).invert();
+    _qUpper.premultiply(_qParent);
+  }
+  upper.quaternion.copy(_qUpper);
+  upper.updateMatrixWorld(true);
+}

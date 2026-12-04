@@ -11,11 +11,12 @@ import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';
 import { createFirstPersonArms } from './soldierAvatar.js';
-import { solveTwoBoneIK } from './boneIK.js';
+import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
+import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -52,7 +53,17 @@ const MELEE_SWINGS = [
 
 // Espacio libre mínimo (m) entre la cámara del viewmodel y el punto más cercano del arma (culata): evita que el arma
 // atraviese el plano cercano o tape la vista, en cadera y al apuntar
-const FP_MIN_CLEARANCE_HIP = 0.1;
+// En cadera la culata sale por la esquina inferior derecha (fuera del encuadre): puede pasar por detrás del plano de
+// la cámara, como en los shooters modernos; antes se empujaba el arma adelante y se veía pequeña y lejana
+const FP_MIN_CLEARANCE_HIP = -0.12;
+/** Polos de los codos (cámara del arma): abajo y algo hacia fuera, como al sostener un arma de verdad. */
+const FP_ELBOW_POLE = { Left: new THREE.Vector3(-0.02, -0.8, -0.18), Right: new THREE.Vector3(0.5, -0.75, -0.02) };
+const _fpPole = new THREE.Vector3();
+/** Mano de apoyo bajo el guardamanos: cuánto rodean los dedos (0 = hacia la boca, 1 = perpendiculares al cañón). */
+const SUPPORT_WRAP = 0.55;
+/** Posición de cadera del pivote del arma (cámara del arma): armas largas y cortas. */
+const FP_HIP_LONG = new THREE.Vector3(0.15, -0.19, -0.34);
+const FP_HIP_PISTOL = new THREE.Vector3(0.19, -0.175, -0.33);
 const FP_MIN_CLEARANCE_ADS = 0.16;
 // Frecuencias (rad/s) de los resortes críticamente amortiguados de las transiciones (sin rebote ni saltos de velocidad)
 // Velocidad de apuntado por arma (rad/s del resorte ADS): las pesadas tardan más en subir el arma al ojo
@@ -249,11 +260,15 @@ export class FirstPersonWeaponRig {
     this._slideS = { value: 0, vel: 0 };
     this._equipS = { value: 1, vel: 0 };
     this._reloadS = { value: 0, vel: 0 };
+    // Mira doble (4x con micro punto rojo encima): 0 = por la óptica, 1 = por el micro punto rojo
+    this._pigS = { value: 0, vel: 0 };
+    this.piggyBlend = 0;
     this.reloadBlend = 0;
     this.scopeOverlay = false; // lo pone el controlador de armas cuando hay una óptica con máscara
     this.cooking = false; // explosivo con el seguro quitado
     this.throwT = 0; // progreso 0..1 del gesto de lanzar (0 = sin lanzar)
     this.sightMount = {};
+    this.suppressorMount = {};
     this.propMag = null;
     this.propVel = 0;
     this.propY = 0;
@@ -304,6 +319,7 @@ export class FirstPersonWeaponRig {
       if (this.skins[k] === skins?.[k]) continue;
       const old = this.models[k];
       this.setSight(k, 'iron'); // la mira es compartida: se quita antes de liberar el arma
+      this.setSuppressor(k, false);
       disposeWeaponMesh(old.userData.weaponMesh, isSharedArmasV1Geometry);
       old.removeFromParent();
       const fresh = this.buildArmedRig(k, skins?.[k]);
@@ -345,7 +361,8 @@ export class FirstPersonWeaponRig {
     this.swayY = Math.max(-0.035, Math.min(0.035, this.swayY + dy * 0.00014));
   }
 
-  triggerFire(weaponId) {
+  /** @param {string} weaponId @param {boolean} [suppressed] con silenciador no hay fogonazo */
+  triggerFire(weaponId, suppressed = false) {
     if (weaponId === 'throwable') {
       this.throwT = 0.0001; // gesto de lanzar propio (ver update): por la derecha, nunca tapa el centro
       return;
@@ -375,7 +392,7 @@ export class FirstPersonWeaponRig {
     }
     this.recoilZ = Math.min(0.12, this.recoilZ + recoilScale);
     this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1);
-    this.flashTimer = 0.035; // uno o dos fotogramas, como un fogonazo real
+    this.flashTimer = suppressed ? 0 : 0.035; // uno o dos fotogramas, como un fogonazo real
     this.flashJitter = 0.75 + Math.random() * 0.5;
   }
 
@@ -475,7 +492,8 @@ export class FirstPersonWeaponRig {
     _fpBox.setFromObject(holder);
     if (!Number.isFinite(_fpBox.max.z)) return;
     const rear = _fpBox.max.z; // punto del arma más cercano a la cámara (en el espacio del pivote del arma)
-    const hip = ud.hipPos ? ud.hipPos.z : -0.44;
+    const short = holder === this.models.pistol || holder === this.models.revolver;
+    const hip = ud.hipPos ? ud.hipPos.z : short ? FP_HIP_PISTOL.z : FP_HIP_LONG.z;
     const ads = ud.adsPos ? ud.adsPos.z : -0.35;
     ud.zShiftHip = Math.max(0, hip + rear - -FP_MIN_CLEARANCE_HIP);
     // Con la línea de mira calculada (applyAds) el alivio del ojo ya garantiza el despeje
@@ -534,11 +552,43 @@ export class FirstPersonWeaponRig {
     mesh.updateMatrix();
     _fpV.set(a.sightX, eyeY, eyeZ).applyMatrix4(mesh.matrix);
     ud.adsPos = (ud.adsPos || new THREE.Vector3()).set(-_fpV.x, -_fpV.y, -_fpV.z);
+    // Mira doble: segunda pose con el ojo a la altura del micro punto rojo montado encima de la óptica
+    const piggyY = mount?.obj.userData.piggyYLocal;
+    if (piggyY) {
+      _fpV.set(a.sightX, eyeY + piggyY, eyeZ).applyMatrix4(mesh.matrix);
+      ud.adsPosAlt = (ud.adsPosAlt || new THREE.Vector3()).set(-_fpV.x, -_fpV.y, -_fpV.z);
+    } else {
+      ud.adsPosAlt = null;
+    }
     ud.zShiftAds = 0;
     // Plano cercano de la cámara al apuntar: un poco antes del alza/óptica (la culata y el cajón pegados al ojo no
     // tapan la vista, como en los shooters modernos). Con ópticas de poca distancia de ojo queda casi en 1 cm.
     const s = mesh.scale.x || 1;
     ud.adsNear = Math.max(FP_NEAR, Math.min(0.2, sightDist * s - 0.035));
+  }
+
+  /** Enrosca (o quita) el silenciador en la boca del cañón del arma indicada: solo cambia al cambiar de estado. */
+  setSuppressor(weaponId, on) {
+    const cur = this.suppressorMount[weaponId];
+    if (Boolean(cur) === Boolean(on)) return;
+    if (cur) {
+      cur.removeFromParent();
+      delete this.suppressorMount[weaponId];
+    }
+    const mesh = on ? this.models[weaponId]?.userData.weaponMesh : null;
+    if (!mesh) return;
+    // En el centro de la boca del cañón (medido una vez por modelo), enroscado 1 cm sobre ella
+    if (mesh.userData.boreFront === undefined) mesh.userData.boreFront = measureBoreFront(mesh);
+    const front = mesh.userData.boreFront;
+    if (!front) return;
+    const obj = createSuppressorModel(weaponId);
+    // A tamaño real aunque el arma esté escalada
+    mesh.updateWorldMatrix(true, false);
+    const k = 1 / (mesh.getWorldScale(_fpV).x || 1);
+    obj.scale.multiplyScalar(k);
+    obj.position.set(front.x, front.y, front.z - 0.01 * k);
+    mesh.add(obj);
+    this.suppressorMount[weaponId] = obj;
   }
 
   /** Monta (o quita) el modelo de la mira en el arma indicada: solo cambia al cambiar de mira. */
@@ -567,6 +617,7 @@ export class FirstPersonWeaponRig {
       obj.userData.belowLocal = obj.userData.below * k;
       obj.userData.rearLocal = obj.userData.rear * k;
       obj.userData.reliefLocal = (spec.eyeReliefM || 0.14) * k;
+      if (obj.userData.piggyY) obj.userData.piggyYLocal = obj.userData.piggyY * k;
       obj.position.set(a.sightX, a.sightTop + obj.userData.belowLocal, a.mountZ);
       mesh.add(obj);
       this.sightMount[weaponId] = { id: sightId, obj, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
@@ -605,6 +656,9 @@ export class FirstPersonWeaponRig {
     this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {
       this.flashLight.intensity = 0;
+      // Al volver a verse (p. ej. apuntar desde tercera persona) el arma sube a la mira desde la cadera, siempre igual
+      this._adsS.value = 0;
+      this._adsS.vel = 0;
       return;
     }
 
@@ -654,16 +708,18 @@ export class FirstPersonWeaponRig {
     this.recoilPitch *= Math.exp(-14 * dt);
 
     // Posición ADS despejada sin asignaciones new THREE.Vector3 por fotograma
-    _fpHipPos.set(0.17, -0.2, -0.41);
+    // Cadera como en los shooters modernos: el arma grande en la esquina inferior derecha, cerca de la cámara (los
+    // brazos quedan doblados con el codo abajo en vez de estirados desde el borde de la pantalla)
+    _fpHipPos.set(FP_HIP_LONG.x, FP_HIP_LONG.y, FP_HIP_LONG.z);
     _fpAdsPos.set(0.095, -0.172, -0.35);
     if (this.currentWeapon === 'fists') {
       _fpHipPos.set(0.28, -0.22, -0.42);
       _fpAdsPos.copy(_fpHipPos);
     } else if (this.currentWeapon === 'pistol' || this.currentWeapon === 'revolver') {
-      _fpHipPos.set(0.21, -0.18, -0.38);
+      _fpHipPos.set(FP_HIP_PISTOL.x, FP_HIP_PISTOL.y, FP_HIP_PISTOL.z);
       _fpAdsPos.set(0.075, -0.152, -0.32);
     } else if (this.currentWeapon === 'assault_rifle') {
-      _fpHipPos.set(0.17, -0.2, -0.41);
+      _fpHipPos.set(FP_HIP_LONG.x, FP_HIP_LONG.y, FP_HIP_LONG.z);
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
 
@@ -671,6 +727,10 @@ export class FirstPersonWeaponRig {
     if (customHip) _fpHipPos.copy(customHip);
     const eraAds = holder?.userData.adsPos;
     if (eraAds) _fpAdsPos.copy(eraAds);
+    // Mira doble: el arma baja (el ojo sube) del eje de la óptica al del micro punto rojo con un resorte
+    const pigTarget = this.piggyOn && holder?.userData.adsPosAlt ? 1 : 0;
+    this.piggyBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._pigS, pigTarget, FP_OMEGA.ads ?? 18, dt)));
+    if (this.piggyBlend > 1e-3 && holder?.userData.adsPosAlt) _fpAdsPos.lerp(holder.userData.adsPosAlt, this.piggyBlend);
     // Despeje de la culata respecto a la cámara (ver solveClearance)
     _fpHipPos.z -= holder?.userData.zShiftHip || 0;
     _fpAdsPos.z -= holder?.userData.zShiftAds || 0;
@@ -895,8 +955,12 @@ export class FirstPersonWeaponRig {
       _fpV.set(0, 0, 1);
       _fpV2.set(-1, 0, 0);
     } else {
-      _fpV.set(-1, 0, 0);
-      _fpV2.set(0, 1, 0);
+      // Bajo el guardamanos: dedos en diagonal hacia delante y rodeando por la derecha (no perpendiculares al cañón:
+      // con el antebrazo llegando desde abajo a la izquierda eso doblaba la muñeca ~90° y se veía torcida), palma
+      // arriba y algo inclinada hacia la izquierda del arma
+      _fpV.set(-SUPPORT_WRAP, 0.08, 1 - SUPPORT_WRAP).normalize();
+      _fpV2.set(0.4, 1, 0);
+      _fpV2.addScaledVector(_fpV, -_fpV2.dot(_fpV)).normalize();
     }
     _fpV3.crossVectors(_fpV, _fpV2);
     _fpM1.makeBasis(_fpV, _fpV2, _fpV3).multiply(this._leftInv);
@@ -920,6 +984,12 @@ export class FirstPersonWeaponRig {
     }
     this.extendReach(bonesPrefix, hand, _fpTarget);
     solveTwoBoneIK(b.get(bonesPrefix + 'Arm'), b.get(bonesPrefix + 'ForeArm'), hand, _fpTarget, 1);
+    const pole = FP_ELBOW_POLE[bonesPrefix];
+    if (pole) {
+      _fpPole.copy(pole);
+      this.camera.localToWorld(_fpPole);
+      swingElbowToPole(b.get(bonesPrefix + 'Arm'), b.get(bonesPrefix + 'ForeArm'), hand, _fpPole, 1);
+    }
     arms.setHandWorldQuat(hand, handQuat);
   }
 

@@ -112,13 +112,15 @@ export function sampleReloadMotion(weaponId, p, forend, muzzle, out, plan = null
 
   // Envolvente de la inclinación: entra al principio y sale al final
   const env = smooth(0, P.tiltIn, p) * (1 - smooth(tactical ? P.seat : P.charge, 1, p));
-  out.tiltZ = env * (revolver ? 0.75 : handgun ? 0.35 : 0.5);
+  // Armas largas: se ladean ~17° (antes ~29°: con la boca hacia el centro de la pantalla el arma quedaba casi vertical
+  // y el brazo de apoyo cruzaba por encima para llegar al cargador), y bajan un poco más
+  out.tiltZ = env * (revolver ? 0.75 : handgun ? 0.35 : 0.3);
   out.tiltX = env * 0.22;
   if (revolver) {
     // Casquillos fuera: boca hacia arriba mientras la mano baja; luego el arma vuelve a nivel para el cargador rápido
     out.tiltX += (smooth(P.toMag, P.toMag + 0.06, p) - smooth(P.magOut - 0.04, P.magOut + 0.04, p)) * 0.55;
   }
-  out.drop = env * 0.05;
+  out.drop = env * (handgun ? 0.05 : 0.075);
   // Golpe de asentado del cargador y sacudida del cerrojo
   out.jolt = Math.sin(smooth(P.magIn, P.seat, p) * Math.PI) * 0.018 + (tactical ? 0 : Math.sin(smooth(P.seat + 0.1, P.charge, p) * Math.PI) * 0.01);
   return out;

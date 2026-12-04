@@ -35,6 +35,7 @@ import {
   nextSight,
   adsFovForSight
 } from '/shared/sights.js';
+import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
 import { planReload } from '/shared/reloadPlan.js';
 
@@ -290,6 +291,8 @@ export const weaponMethods = {
     const scope = this.getScopeInfo();
     this.fpRig.scopeOverlay = scope.mode === 'scope';
     this.fpRig.setSight?.(this.equipped, this.getActiveSightId());
+    this.fpRig.piggyOn = this.usingPiggyback();
+    this.fpRig.setSuppressor?.(this.equipped, this.isSuppressorActive());
     this.fpRig.cooking = this.grenadeCookStart != null;
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
@@ -471,8 +474,9 @@ export const weaponMethods = {
       this.recoilState.targetYaw = Math.max(-0.10, Math.min(0.10, this.recoilState.targetYaw + yawJitter));
     }
 
-    this.avatar?.triggerFireEffect();
-    this.fpRig.triggerFire(this.equipped);
+    const suppressed = this.isSuppressorActive();
+    this.avatar?.triggerFireEffect(suppressed);
+    this.fpRig.triggerFire(this.equipped, suppressed);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
       if (this.viewMode === 'first') {
         // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
@@ -506,6 +510,7 @@ export const weaponMethods = {
       lock.progress = 0;
       lock.locked = false;
     }
+    slot.sup = suppressed;
     this.onShootRequest?.(slot);
     slot.target = undefined;
     slot.lockId = undefined;
@@ -662,6 +667,9 @@ export const weaponMethods = {
       this.sights = {};
       this.sightChoice = {};
       this.sniperZoomIdx = 0;
+      this.piggybackOn = false;
+      this.suppressorOwned = false;
+      this.suppressorOn = true;
       this._scopeInfo = { mode: SCOPE_NONE, sightId: 'iron', reticle: 'none', color: '#fff', nv: false, label: '', zoomLabel: '', key: SCOPE_NONE };
     }
   },
@@ -682,6 +690,33 @@ export const weaponMethods = {
   grantAllSights() {
     this.ensureSightState();
     for (const id of ATTACHABLE_SIGHT_IDS) this.sights[id] = true;
+    this.suppressorOwned = true;
+  },
+
+  // ==================== SILENCIADOR (accesorio) ====================
+
+  /** Silenciador recogido del suelo: queda puesto en las armas con rosca. */
+  grantSuppressor() {
+    this.ensureSightState();
+    this.suppressorOwned = true;
+    this.suppressorOn = true;
+    this.onSuppressorChange?.(true, true);
+  },
+
+  /** Tecla U: enroscar o quitar el silenciador (solo si se tiene y el arma en mano lo admite). */
+  toggleSuppressor() {
+    this.ensureSightState();
+    if (!this.suppressorOwned || !canSuppress(this.equipped)) return false;
+    this.suppressorOn = !this.suppressorOn;
+    this.audio?.playSelect?.();
+    this.onSuppressorChange?.(this.suppressorOn, false);
+    return true;
+  },
+
+  /** ¿El arma en mano (u otra) dispara silenciada ahora? */
+  isSuppressorActive(weaponId = this.equipped) {
+    this.ensureSightState();
+    return isShotSuppressed(this.suppressorOwned ? { suppressor: true } : null, weaponId, this.suppressorOn);
   },
 
   /** Nueva partida: se pierden las miras recogidas. */
@@ -731,10 +766,29 @@ export const weaponMethods = {
     return z[(this.sniperZoomIdx || 0) % z.length];
   },
 
-  /** Pasa al siguiente nivel de zoom del francotirador (solo apuntando con él). */
-  toggleScopeZoom() {
+  /** ¿Se apunta ahora por el micro punto rojo de encima de una mira doble (4x)? */
+  usingPiggyback() {
+    if (!this.piggybackOn || this.equipped === 'sniper') return false;
+    return Boolean(SIGHTS[this.getSightFor(this.equipped)]?.piggyback);
+  },
+
+  /**
+   * Tecla de zoom / rueda apuntando. Francotirador: siguiente nivel de zoom. Mira doble (4x + micro punto rojo):
+   * alterna entre las dos (dir > 0 = rueda hacia abajo = menos zoom = micro punto rojo; dir < 0 = la 4x).
+   * @param {number} [dir]
+   */
+  toggleScopeZoom(dir) {
     this.ensureSightState();
-    if (this.equipped !== 'sniper' || !this.aimingZoom) return false;
+    if (!this.aimingZoom) return false;
+    if (this.equipped !== 'sniper') {
+      if (!SIGHTS[this.getSightFor(this.equipped)]?.piggyback) return false;
+      const next = dir > 0 ? true : dir < 0 ? false : !this.piggybackOn;
+      if (next !== this.piggybackOn) {
+        this.piggybackOn = next;
+        this.audio?.playSelect?.();
+      }
+      return true;
+    }
     this.sniperZoomIdx = (this.sniperZoomIdx + 1) % this.sniperZoomLevels().length;
     this.audio?.playSelect?.();
     return true;
@@ -746,6 +800,7 @@ export const weaponMethods = {
     if (this.equipped === 'sniper') return this.currentSniperZoom().fov;
     // El lanzacohetes trae su propia óptica (2.5x): se apunta por ella como con una mira telescópica
     if (this.equipped === ROCKET_SCOPE_WEAPON) return adsFovForSight(ROCKET_SCOPE_SIGHT, wSpec.adsFov || 56);
+    if (this.usingPiggyback()) return adsFovForSight(SIGHTS[this.getSightFor(this.equipped)].piggyback, wSpec.adsFov || 56);
     return adsFovForSight(this.getSightFor(this.equipped), wSpec.adsFov || 56);
   },
 
@@ -758,6 +813,7 @@ export const weaponMethods = {
     const info = this._scopeInfo;
     info.mode = SCOPE_NONE;
     info.nv = false;
+    info.wide = false;
     const sightId = this.getSightFor(this.equipped);
     info.sightId = sightId;
     const canAim = this.alive && this.state === PLAYER_STATE.GROUND && this.aimingZoom && !this.reloading && !this.isSwimming;
@@ -777,25 +833,35 @@ export const weaponMethods = {
         info.color = '#f8fafc';
         info.label = 'ÓPTICA DEL LANZACOHETES';
         info.zoomLabel = '2.5x';
-      } else if (s.open && this.cameraMode === 'first') {
+      } else if (s.piggyback && this.piggybackOn && this.viewMode === 'first') {
+        // Mira doble apuntando por el micro punto rojo de encima: punto en su vidrio, sin máscara
+        const p = SIGHTS[s.piggyback];
+        info.mode = 'optic';
+        info.reticle = p.reticle;
+        info.color = p.color;
+        info.label = 'MICRO PUNTO ROJO';
+        info.zoomLabel = '';
+      } else if (s.open && this.viewMode === 'first') {
         // Óptica abierta (1.5x/2x): se mira a través de su tubo, con la retícula en el vidrio y sin máscara negra
         info.mode = 'optic';
         info.reticle = s.reticle;
-        info.color = s.color;
+        info.color = s.reticleColor || s.color;
         info.label = s.short;
         info.zoomLabel = '';
       } else if (s.scope) {
         info.mode = 'scope';
+        // 1.5x/2x: lente más grande (se ve más alrededor), como las de poco aumento de los battle royale
+        info.wide = s.magnification <= 2;
         info.reticle = s.reticle;
-        info.color = s.color;
+        info.color = s.reticleColor || s.color;
         info.nv = s.nightVision;
         info.label = s.short.toUpperCase();
         info.zoomLabel = '';
-      } else if (s.reticle !== 'none' && this.cameraMode === 'first') {
+      } else if (s.reticle !== 'none' && this.viewMode === 'first') {
         // Punto rojo, réflex y holográfica: la retícula va en el vidrio de la mira, proyectada al infinito
         info.mode = 'optic';
         info.reticle = s.reticle;
-        info.color = s.color;
+        info.color = s.reticleColor || s.color;
         info.label = s.short;
         info.zoomLabel = '';
       }

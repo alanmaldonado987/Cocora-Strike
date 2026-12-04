@@ -11,13 +11,15 @@
  * @property {number} magnification aumentos (1 = sin zoom adicional)
  * @property {boolean} scope true = óptica con máscara circular (pantalla completa); false = punto/holográfica
  * @property {string} reticle id de retícula (ver RETICLES)
- * @property {string} color color de la retícula
+ * @property {string} color color de la retícula (y del botín)
+ * @property {string} [reticleColor] color de la retícula dentro de la óptica si difiere (mil-dot negra, chevron rojo)
  * @property {boolean} nightVision visión nocturna (fósforo verde)
  * @property {string} housing carcasa del modelo 3D en el arma: tube (punto rojo redondo), box (reflex cuadrado), holo, scope_low (1.5x/2x), scope, scope_nv
  * @property {number} tier orden para elegir la "mejor" mira automáticamente
  * @property {number} lootWeight peso de aparición en el botín (más alto = más común)
  * @property {number} lootCopies copias garantizadas repartidas por el mapa al iniciar
  * @property {boolean} [open] óptica con aumento ABIERTA (1.5x/2x): se mira a través de su tubo, sin máscara negra
+ * @property {string} [piggyback] mira doble: id de la mira 1x montada encima (se alterna con la rueda / Z al apuntar)
  * @property {boolean} [factory] mira de fábrica de un arma (no se recoge ni se monta en otras)
  * @property {number} reticleMoa tamaño angular de referencia de la retícula (punto o anillo), en MOA
  * @property {number} eyeReliefM distancia ojo-óptica al apuntar (m)
@@ -35,11 +37,11 @@ export const SIGHTS = Object.freeze({
   red_dot: Object.freeze({ id: 'red_dot', label: 'Mira de punto rojo', short: 'Punto rojo', magnification: 1, scope: false, reticle: 'dot', color: '#ff3b30', nightVision: false, housing: 'tube', tier: 1, lootWeight: 5, lootCopies: 3, reticleMoa: 2, eyeReliefM: 0.14, mountHeightM: 0.036, adsTimeAddMs: 0, swayMult: 1 }),
   reflex: Object.freeze({ id: 'reflex', label: 'Mira réflex (círculo rojo)', short: 'Réflex', magnification: 1, scope: false, reticle: 'reflex', color: '#ff2a2a', nightVision: false, housing: 'box', tier: 2, lootWeight: 4, lootCopies: 3, reticleMoa: 3.5, eyeReliefM: 0.16, mountHeightM: 0.02, adsTimeAddMs: 0, swayMult: 1 }),
   holo: Object.freeze({ id: 'holo', label: 'Mira holográfica 1.25x', short: 'Holo 1.25x', magnification: 1.25, scope: false, reticle: 'circle_dot', color: '#ff5a4d', nightVision: false, housing: 'holo', tier: 3, lootWeight: 3, lootCopies: 2, reticleMoa: 68, eyeReliefM: 0.12, mountHeightM: 0.034, adsTimeAddMs: 10, swayMult: 1 }),
-  x1_5: Object.freeze({ id: 'x1_5', label: 'Mira telescópica 1.5x', short: 'Mira 1.5x', magnification: 1.5, scope: true, reticle: 'cross_thin', color: '#fca5a5', nightVision: false, housing: 'scope_low', tier: 4, lootWeight: 3, lootCopies: 2, open: true, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.038, adsTimeAddMs: 15, swayMult: 1.05 }),
-  x2: Object.freeze({ id: 'x2', label: 'Mira telescópica 2x', short: 'Mira 2x', magnification: 2, scope: true, reticle: 'post_ticks', color: '#fde68a', nightVision: false, housing: 'scope_low', tier: 5, lootWeight: 2.6, lootCopies: 2, open: true, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 20, swayMult: 1.08 }),
+  x1_5: Object.freeze({ id: 'x1_5', label: 'Mira telescópica 1.5x', short: 'Mira 1.5x', magnification: 1.5, scope: true, reticle: 'cross_thin', color: '#fca5a5', nightVision: false, housing: 'scope_low', tier: 4, lootWeight: 3, lootCopies: 2, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.038, adsTimeAddMs: 15, swayMult: 1.05 }),
+  x2: Object.freeze({ id: 'x2', label: 'Mira telescópica 2x', short: 'Mira 2x', magnification: 2, scope: true, reticle: 'post_ticks', color: '#fde68a', nightVision: false, housing: 'scope_low', tier: 5, lootWeight: 2.6, lootCopies: 2, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 20, swayMult: 1.08 }),
   x2_5: Object.freeze({ id: 'x2_5', label: 'Mira telescópica 2.5x', short: 'Mira 2.5x', magnification: 2.5, scope: true, reticle: 'cross', color: '#f8fafc', nightVision: false, housing: 'scope', tier: 6, lootWeight: 2.4, lootCopies: 2, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 25, swayMult: 1.1 }),
-  x3: Object.freeze({ id: 'x3', label: 'Mira telescópica 3x', short: 'Mira 3x', magnification: 3, scope: true, reticle: 'chevron', color: '#fde047', nightVision: false, housing: 'scope', tier: 7, lootWeight: 1.8, lootCopies: 2, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 30, swayMult: 1.12 }),
-  x4: Object.freeze({ id: 'x4', label: 'Mira telescópica 4x', short: 'Mira 4x', magnification: 4, scope: true, reticle: 'x_mil', color: '#f8fafc', nightVision: false, housing: 'scope', tier: 8, lootWeight: 1, lootCopies: 1, reticleMoa: 1, eyeReliefM: 0.038, mountHeightM: 0.04, adsTimeAddMs: 45, swayMult: 1.15 }),
+  x3: Object.freeze({ id: 'x3', label: 'Mira telescópica 3x', short: 'Mira 3x', magnification: 3, scope: true, reticle: 'x_mil', color: '#fde047', reticleColor: '#0b0f14', nightVision: false, housing: 'scope', tier: 7, lootWeight: 1.8, lootCopies: 2, reticleMoa: 1, eyeReliefM: 0.045, mountHeightM: 0.04, adsTimeAddMs: 30, swayMult: 1.12 }),
+  x4: Object.freeze({ id: 'x4', label: 'Mira telescópica 4x', short: 'Mira 4x', magnification: 4, scope: true, reticle: 'chevron', color: '#f8fafc', reticleColor: '#ff3b2f', piggyback: 'red_dot', nightVision: false, housing: 'scope', tier: 8, lootWeight: 1, lootCopies: 1, reticleMoa: 1, eyeReliefM: 0.038, mountHeightM: 0.04, adsTimeAddMs: 45, swayMult: 1.15 }),
   night: Object.freeze({ id: 'night', label: 'Mira de visión nocturna 3x', short: 'Visión nocturna 3x', magnification: 3, scope: true, reticle: 'box', color: '#86efac', nightVision: true, housing: 'scope_nv', tier: 9, lootWeight: 0.6, lootCopies: 1, reticleMoa: 1, eyeReliefM: 0.04, mountHeightM: 0.042, adsTimeAddMs: 50, swayMult: 1.15 }),
   // Telescópica de cazador 3-9x40: la de fábrica del francotirador clásico (v1). Zoom 3x/6x/9x con la tecla de zoom.
   hunter_scope: Object.freeze({ id: 'hunter_scope', label: 'Telescópica de cazador 3-9x', short: 'Cazador 3-9x', magnification: 3, scope: true, reticle: 'duplex', color: '#111827', nightVision: false, housing: 'hunter', tier: 0, lootWeight: 0, lootCopies: 0, factory: true, reticleMoa: 1, eyeReliefM: 0.09, mountHeightM: 0.046, adsTimeAddMs: 60, swayMult: 1.2 })
@@ -78,16 +80,17 @@ export function sightLootTypes() {
 
 const MAGNIFIED = ['x1_5', 'x2', 'x2_5', 'x3', 'x4', 'night'];
 /**
- * Miras que admite cada arma (pistolas y revólver: solo punto rojo; escopeta: punto rojo y holográfica; las armas
- * largas de cargador también ópticas; francotirador: solo visión nocturna, porque su mira de fábrica ya es un
- * telescopio de 2 aumentos; puños, pesadas y explosivos: ninguna).
+ * Miras que admite cada arma, por su papel (como en los battle royale): pistolas, revólver y escopeta solo miras de
+ * 1x (punto rojo y réflex: la escopeta es de corta distancia); subfusil: de 1x, holográfica y las de poco aumento
+ * (1.5x/2x); fusiles, rifle de asalto y ametralladora ligera: todas, hasta la 4x y la nocturna; francotirador: solo
+ * visión nocturna (su mira de fábrica ya es un telescopio); puños, pesadas emplazadas y explosivos: ninguna.
  * @type {Readonly<Record<string, readonly string[]>>}
  */
 const COMPATIBLE = Object.freeze({
   pistol: Object.freeze(['red_dot', 'reflex']),
   revolver: Object.freeze(['red_dot', 'reflex']),
-  shotgun: Object.freeze(['red_dot', 'reflex', 'holo', 'x1_5']),
-  smg: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  shotgun: Object.freeze(['red_dot', 'reflex']),
+  smg: Object.freeze(['red_dot', 'reflex', 'holo', 'x1_5', 'x2']),
   assault_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
   rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
   lmg_m60: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),

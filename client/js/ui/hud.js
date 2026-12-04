@@ -493,6 +493,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const reflexOn = scope.mode === 'dot';
     const nvOn = sniperScoped && scope.nv;
     toggleClassIfChanged(hudCache, 'scopeHidden', ui.sniperScopeOverlay, 'hidden', !sniperScoped);
+    toggleClassIfChanged(hudCache, 'scopeWide', ui.sniperScopeOverlay, 'wide', sniperScoped && Boolean(scope.wide));
     toggleClassIfChanged(hudCache, 'reflexHidden', ui.reflexReticle, 'hidden', !reflexOn);
     toggleClassIfChanged(hudCache, 'nvHidden', ui.nvOverlay, 'hidden', !nvOn);
     toggleClassIfChanged(hudCache, 'nvActive', ui.gameContainer, 'nv-active', nvOn);
@@ -515,8 +516,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       if (wKey === 'sniper') {
         sightText = `Zoom ${localPlayer.currentSniperZoom().label}${sightId === 'night' ? ' · NV' : ''}`;
       } else if (sightId !== 'iron') {
-        sightText = SIGHTS[sightId].short;
+        sightText = SIGHTS[sightId].piggyback ? `${SIGHTS[sightId].short} + micro${localPlayer.usingPiggyback() ? ' (activa)' : ''}` : SIGHTS[sightId].short;
       }
+      if (localPlayer.isSuppressorActive()) sightText = sightText ? `${sightText} · Silenciador` : 'Silenciador';
     }
     if (hudCache.sightText !== sightText) {
       hudCache.sightText = sightText;
@@ -528,7 +530,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setDatasetIfChanged(hudCache, 'chWeapon', ui.crosshair, 'weapon', wKey);
       const adsStr = localPlayer.aimingZoom && localPlayer.state === PLAYER_STATE.GROUND ? 'true' : 'false';
       setDatasetIfChanged(hudCache, 'chAds', ui.crosshair, 'ads', adsStr);
-      setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || scope.mode === 'optic' ? 'on' : 'off');
+      // Apuntando por la mira de hierro en primera persona: el alza y el guion ya son la mira (sin cruz encima)
+      const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
+      setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
       setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
     }
 

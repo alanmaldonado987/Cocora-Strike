@@ -188,7 +188,7 @@ export class NetworkManager {
       if (shooterEntry) {
         // Explosivo lanzado: gesto por encima del hombro (o agacharse a plantar la mina); el resto, efecto de disparo
         if (data.weapon === 'throwable') shooterEntry.avatar.triggerThrow?.(EXPLOSIVES[shooterEntry.weaponSkins?.throwable]?.kind);
-        else shooterEntry.avatar.triggerFireEffect();
+        else shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed));
       }
       this.callbacks.onShotFired?.(data);
     });

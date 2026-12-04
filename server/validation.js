@@ -76,6 +76,7 @@ function botConfig(p) {
 
 const INPUT_STATES = new Set([
   PLAYER_STATE.GROUND,
+  PLAYER_STATE.VEHICLE,
   PLAYER_STATE.SKYDIVING,
   PLAYER_STATE.PARACHUTING,
   PLAYER_STATE.PLANE,
@@ -184,7 +185,7 @@ export const sanitizers = {
     const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, 20000) : 0;
     // target: punto del terreno elegido con un mortero emplazado (el servidor acota el alcance)
     const target = p.target === undefined ? null : vec3(p.target);
-    // lockId: jugador fijado por el Javelin (el servidor comprueba que siga vivo y cerca del punto); antes se perdía
+    // lockId: jugador o vehículo ('veh_N') fijado por el Javelin (el servidor comprueba que siga vivo y cerca del punto); antes se perdía
     // aquí y el misil nunca perseguía al blanco
     const lockId = typeof p.lockId === 'string' && p.lockId.length > 0 && p.lockId.length <= 64 ? p.lockId : null;
     // sup: el tirador lleva el silenciador puesto (el servidor comprueba que lo tenga y que el arma lo admita)
@@ -209,6 +210,16 @@ export const sanitizers = {
   [C2S.PLAYER_PICKUP]: (p) => {
     const lootId = isObject(p) ? id(p.lootId) : null;
     return lootId === null ? null : { lootId };
+  },
+
+  // Vehículos: subir y enderezar llevan el id del vehículo
+  [C2S.VEHICLE_ENTER]: (p) => {
+    const vehicleId = isObject(p) ? id(p.vehicleId) : null;
+    return vehicleId === null ? null : { vehicleId };
+  },
+  [C2S.VEHICLE_FLIP]: (p) => {
+    const vehicleId = isObject(p) ? id(p.vehicleId) : null;
+    return vehicleId === null ? null : { vehicleId };
   },
 
   // Saquear la caja de un jugador caído: sin este saneador el mensaje llegaba sin datos y no se podía tomar nada
@@ -247,6 +258,10 @@ export const RATE_LIMITS = {
   [C2S.PLAYER_CANCEL_HEAL]: 6,
   [C2S.PLAYER_PICKUP]: 15,
   [C2S.CRATE_TAKE]: 15,
+  [C2S.VEHICLE_ENTER]: 4,
+  [C2S.VEHICLE_EXIT]: 4,
+  [C2S.VEHICLE_SEAT]: 4,
+  [C2S.VEHICLE_FLIP]: 6,
   [C2S.PLAYER_DROP_WEAPON]: 4,
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,

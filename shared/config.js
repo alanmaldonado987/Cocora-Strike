@@ -15,6 +15,7 @@ export const PLAYER_STATE = Object.freeze({
   SKYDIVING: 'skydiving',
   PARACHUTING: 'parachuting',
   GROUND: 'ground',
+  VEHICLE: 'vehicle', // sentado en un vehículo (shared/vehicles.js): conduce o va de pasajero
   SWIMMING: 'swimming',
   DEAD: 'dead',
   SPECTATING: 'spectating'
@@ -43,6 +44,7 @@ export const MOVE_MODE = Object.freeze({
   REVIVING: 'reviving', // modo Equipos: arrodillado junto al cuerpo de un aliado, reviviéndolo (solo animación)
   PRONE_IDLE: 'prone_idle', // cuerpo a tierra, quieto
   PRONE_CRAWL: 'prone_crawl', // cuerpo a tierra, arrastrándose
+  VEHICLE: 'vehicle', // sentado en un vehículo (conductor o pasajero)
   DIVE: 'dive' // plancha hacia delante desde la carrera (cae cuerpo a tierra)
 });
 

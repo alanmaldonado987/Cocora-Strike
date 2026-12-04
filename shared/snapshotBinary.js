@@ -31,6 +31,15 @@ export const PLAYER_HOT_COLUMNS = Object.freeze({
   cabinProgress: mm, reloading: u8, isHealing: u8, breath: u8, kills: u16
 });
 
+/** Id 'veh_N' como u16 N */
+const vehId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'veh_' });
+
+/** Columnas en el orden de VEHICLE_FIELDS (snapshotCodec.js). */
+export const VEHICLE_COLUMNS = Object.freeze({
+  id: vehId, type: str, x: mm, y: mm, z: mm, heading: mm, pitch: mm, roll: mm, vx: mm, vy: mm, vz: mm, speed: mm,
+  steer: mm, hp: int, occupants: str, flags: u8, rotor: u8
+});
+
 /** Columnas en el orden de WILDLIFE_FIELDS (snapshotCodec.js). */
 export const WILDLIFE_COLUMNS = Object.freeze({
   id: animalId, species: str, x: cm, y: cm, z: cm, yaw: mm, hp: u16, maxHp: u16, aiState: str, pose: str, animPhase: cm

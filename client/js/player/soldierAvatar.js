@@ -1407,7 +1407,7 @@ export function createSoldierAvatar(
       healProp.visible = healing;
       weaponMount.visible = !healing && !inFreefallOrChute && !st.hideWeaponInAds && st.lastAlpha > 0.25;
       st.pitch = pitch || 0;
-      if (state !== PLAYER_STATE.PLANE) st.lookYawOffset = 0;
+      if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE) st.lookYawOffset = 0;
 
       // Reposo: cuenta el tiempo de pie y quieto (sin disparar, recargar ni girar); tras IDLE_LOOK_AFTER_S mira
       // alrededor una vez y vuelve a esperar

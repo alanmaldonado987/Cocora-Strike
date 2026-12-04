@@ -71,13 +71,23 @@ export function computeStereoPan(
 }
 
 /** Categorías de efectos con volumen propio (además del general de efectos). */
+/** Motores: a cuántos metros dejan de oírse y su carácter (tono en ralentí, marchas, subida y armónico). */
+const VEHICLE_ENGINE_HEAR_M = 90;
+const VEHICLE_ENGINE = {
+  hummer: { idleHz: 38, gears: 4, gearSpan: 6, rise: 0.9, subRatio: 0.5, filterHz: 520, volume: 0.22 },
+  moto: { idleHz: 72, gears: 5, gearSpan: 5.5, rise: 1.1, subRatio: 2, filterHz: 1400, volume: 0.16 },
+  // Helicóptero: turbina aguda (sin marchas) y el golpeteo de las palas (chop) por modulación de amplitud
+  helicopter: { idleHz: 180, gears: 1, gearSpan: 99, rise: 0.25, subRatio: 0.25, filterHz: 900, volume: 0.24, chopHz: 11 }
+};
+const HELI_HEAR_M = 260;
+
 export const SFX_CATEGORIES = Object.freeze(['weapons', 'explosions', 'player', 'world', 'ui']);
 const SFX_CATEGORY_METHODS = {
   weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin'],
   explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
   player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
     'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playSwimStroke', 'playDrowning', 'playSplash'],
-  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playAnimalAlert'],
+  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal'],
   ui: ['playHitmarker', 'playPickup', 'playVictory']
 };
 
@@ -956,6 +966,130 @@ export class SoundEngine {
     const mortar = !rocket;
     this._playPunchOsc('sine', mortar ? 70 : 95, 30, mortar ? 0.45 : 0.3, 0.75 * atten, { distance, sourcePos });
     this.playFilteredNoise(mortar ? 0.35 : 0.8, mortar ? 900 : 2400, 180, 0.55 * atten, { distance, sourcePos });
+  }
+
+  // ==================== VEHÍCULOS ====================
+
+  /**
+   * Motor de un vehículo cercano: una voz continua por vehículo (diente de sierra + armónico, paso bajo), con el
+   * tono de la marcha según la velocidad y la carga (acelerador), el volumen por distancia y paneo estéreo.
+   * Se llama cada fotograma por vehículo con el motor en marcha; pruneVehicleEngines apaga los que dejaron de oírse.
+   * @param {string} id
+   * @param {'hummer' | 'moto' | 'helicopter'} type
+   * @param {number} speed m/s (con signo)
+   * @param {number} load 0..1 (acelerador / turbo)
+   * @param {{ x: number, y: number, z: number }} pos
+   */
+  updateVehicleEngine(id, type, speed, load, pos) {
+    if (!this.ctx || !this.sfxGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const dist = Math.hypot(pos.x - this.listenerX, (pos.y || 0) - this.listenerY, pos.z - this.listenerZ);
+    const near = Math.max(0, 1 - dist / (type === 'helicopter' ? HELI_HEAR_M : VEHICLE_ENGINE_HEAR_M));
+    this.vehicleVoices ??= new Map();
+    let v = this.vehicleVoices.get(id);
+    if (!v) {
+      if (near <= 0) return;
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      sub.type = type === 'moto' ? 'square' : 'triangle';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.value = 2.2;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const subGain = ctx.createGain();
+      subGain.gain.value = type === 'moto' ? 0.35 : 0.8;
+      osc.connect(filter);
+      sub.connect(subGain);
+      subGain.connect(filter);
+      filter.connect(gain);
+      const pan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (pan) {
+        gain.connect(pan);
+        pan.connect(this.catGains.world || this.sfxGain);
+      } else gain.connect(this.catGains.world || this.sfxGain);
+      osc.start(now);
+      sub.start(now);
+      // Golpeteo de las palas: un LFO suma y resta a la ganancia (el "wop-wop" sigue al régimen)
+      let lfo = null;
+      let lfoGain = null;
+      if (type === 'helicopter') {
+        lfo = ctx.createOscillator();
+        lfo.type = 'sine';
+        lfoGain = ctx.createGain();
+        lfoGain.gain.value = 0;
+        lfo.connect(lfoGain);
+        lfoGain.connect(gain.gain);
+        lfo.start(now);
+      }
+      v = { osc, sub, filter, gain, pan, type, seen: now, lfo, lfoGain };
+      this.vehicleVoices.set(id, v);
+    }
+    v.seen = now;
+    const cfg = VEHICLE_ENGINE[type] || VEHICLE_ENGINE.hummer;
+    const s = Math.abs(speed);
+    // Marchas: el tono sube dentro de cada una y cae un poco al cambiar
+    const gear = Math.min(cfg.gears - 1, Math.floor(s / cfg.gearSpan));
+    const inGear = Math.min(1, (s - gear * cfg.gearSpan) / cfg.gearSpan);
+    const f = cfg.idleHz * (1 + gear * 0.18 + inGear * cfg.rise) * (1 + load * 0.12);
+    v.osc.frequency.setTargetAtTime(f, now, 0.06);
+    v.sub.frequency.setTargetAtTime(f * cfg.subRatio, now, 0.06);
+    v.filter.frequency.setTargetAtTime(cfg.filterHz * (0.6 + 0.4 * near) * (1 + load * 0.8), now, 0.08);
+    const level = near * near * cfg.volume * (0.55 + 0.3 * load + 0.15 * Math.min(1, s / 10));
+    v.gain.gain.setTargetAtTime(this.muted ? 0 : level, now, 0.08);
+    if (v.lfo) {
+      // Para el helicóptero `load` es el régimen del rotor: el chop se acelera y se marca con él
+      v.lfo.frequency.setTargetAtTime(2 + cfg.chopHz * load, now, 0.1);
+      v.lfoGain.gain.setTargetAtTime(this.muted ? 0 : level * 0.85 * load, now, 0.1);
+    }
+    if (v.pan) {
+      const p = computeStereoPan(this.listenerX, this.listenerZ, this.listenerYaw, pos.x, pos.z, this.cfg.spatialNearRefDist, this.cfg.maxPanAbs);
+      v.pan.pan.setTargetAtTime(p, now, 0.05);
+    }
+  }
+
+  /** Apaga los motores que no se actualizaron hace `maxAgeSec` (lejos, apagados, destruidos o fuera de la partida). */
+  pruneVehicleEngines(maxAgeSec = 0.25) {
+    if (!this.ctx || !this.vehicleVoices) return;
+    const now = this.ctx.currentTime;
+    for (const [id, v] of this.vehicleVoices) {
+      if (now - v.seen <= maxAgeSec) continue;
+      v.gain.gain.setTargetAtTime(0, now, 0.05);
+      v.osc.stop(now + 0.3);
+      v.sub.stop(now + 0.3);
+      v.lfo?.stop(now + 0.3);
+      this.vehicleVoices.delete(id);
+    }
+  }
+
+  /** Choque de un vehículo: golpe grave, chapa y cristales según la fuerza (m/s perdidos). */
+  playVehicleCrash(strength = 8, distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted) return;
+    const k = Math.min(1, strength / 20);
+    const atten = Math.max(0.05, 1 - distance / 160);
+    const pos = distance > 0.25 ? sourcePos : null;
+    this._playPunchOsc('sine', 70 + 30 * k, 28, 0.35 + 0.2 * k, (0.35 + 0.45 * k) * atten, { distance, sourcePos: pos });
+    this.playFilteredNoise(0.45 + 0.3 * k, 2600, 300, (0.3 + 0.35 * k) * atten, { distance, sourcePos: pos, q: 0.8 });
+    this.playFilteredNoise(0.25, 5200, 3600, 0.12 * k * atten, { distance, sourcePos: pos, q: 6 });
+  }
+
+  /** Derrape: chirrido de las llantas (ruido estrecho que baja de tono). */
+  playSkid(intensity = 1, distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted) return;
+    const atten = Math.max(0.05, 1 - distance / 120);
+    const pos = distance > 0.25 ? sourcePos : null;
+    this.playFilteredNoise(0.38, 2100 * this._vary(0.08), 1500, 0.16 * Math.min(1, intensity) * atten, { distance, sourcePos: pos, q: 9, attack: 0.03 });
+  }
+
+  /** Bicicleta: el clic de la cadena y el pedal (cada vuelta de biela). */
+  playPedal(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted) return;
+    const atten = Math.max(0, 1 - distance / 30);
+    if (atten <= 0) return;
+    const pos = distance > 0.25 ? sourcePos : null;
+    this.playFilteredNoise(0.035, 4200 * this._vary(0.1), 3000, 0.09 * atten, { distance, sourcePos: pos, q: 4 });
   }
 
   /** Granada de humo: estallido sordo y siseo largo del humo. */

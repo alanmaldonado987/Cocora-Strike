@@ -141,6 +141,12 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     out.sit = true;
     return out;
   }
+  // En un vehículo: sentado como en la bodega (idle arriba + piernas dobladas)
+  if (state === PLAYER_STATE.VEHICLE || moveMode === MOVE_MODE.VEHICLE) {
+    set(out, SOLDIER_CLIPS.idle, 0, true, 0);
+    out.sit = true;
+    return out;
+  }
   // Caída libre y paracaídas: clip base congelado (cero balanceo flojo del idle) + pose aerodinámica rígida de
   // dos estados (planeo horizontal belly-to-earth <-> picada vertical head-first) o colgado firme del arnés
   if (state === PLAYER_STATE.SKYDIVING) {

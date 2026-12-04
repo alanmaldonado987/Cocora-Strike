@@ -48,6 +48,8 @@ import { createPracticeArsenal } from './ui/practiceArsenal.js';
 import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
+import { createVehicleView } from './world/vehicles.js';
+import { configureVehicleModels } from './world/vehicleModels.js';
 import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
@@ -63,7 +65,7 @@ import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
-import { preloadCocoraModels } from './world/cocoraAssets.js';
+import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource } from './world/cocoraAssets.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
@@ -278,6 +280,11 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
 });
 // Paquete de suministros: C-130 y caja en paracaídas; al tocar suelo, humo verde que se ve desde lejos
 let airdropSmokeId = 0;
+// Vehículos de tierra (modelos por código con los materiales del juego)
+configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+const vehicleView = createVehicleView(scene);
+world.vehicleView = vehicleView;
+localPlayer.vehicleView = vehicleView;
 const airdropFx = createAirdropFx(scene, {
   onLanded: ({ x, y, z }) => {
     explosivesFx.addArea({ id: `airdrop_smoke_${++airdropSmokeId}`, kind: 'smoke', x, y, z, r: 2.4, durationMs: 30000, color: '#4ade80' });
@@ -463,6 +470,7 @@ const net = new NetworkManager(scene, {
     lastServerSkins = null;
     explosivesFx.reset();
     airdropFx.reset();
+    vehicleView.clear();
     decals.clear();
     gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
@@ -553,6 +561,7 @@ const net = new NetworkManager(scene, {
     if (snapshot.wildlife) {
       world.syncWildlife(snapshot.wildlife, snapshot.t);
     }
+    if (snapshot.vehicles) vehicleView.applySnapshot(snapshot.vehicles, snapshot.t);
     ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
     lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
     if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId, teamMatch);
@@ -588,7 +597,9 @@ const net = new NetworkManager(scene, {
         localPlayer.resetPredictionBuffers?.();
         localPlayer.forceSyncExitFromServer(me);
       } else if (localPlayer.state !== PLAYER_STATE.PLANE && me.state !== PLAYER_STATE.PLANE) {
-        localPlayer.reconcileWithServer?.(me, currentMap);
+        // Conduciendo: la fila de su vehículo en este mismo tick (re-simula vehículo y cuerpo juntos)
+        const myVehRow = me.vehicleId ? snapshot.vehicles?.find((v) => v.id === me.vehicleId) ?? null : null;
+        localPlayer.reconcileWithServer?.(me, currentMap, myVehRow);
       }
     }
   },
@@ -825,6 +836,11 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
+  onVehicleDestroyed(data) {
+    this.onExplosion({ ...data, id: `boom_${data.id}`, kind: 'frag', type: 'vehicle' });
+  },
+
   onExplosion(data) {
     explosivesFx.explode(data);
     const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
@@ -952,6 +968,7 @@ const net = new NetworkManager(scene, {
     gameMenu.close();
     explosivesFx.reset();
     airdropFx.reset();
+    vehicleView.clear();
     decals.clear();
     gunFx.clear();
     // Fuera de partida vuelven las apariencias elegidas en la armería
@@ -976,6 +993,11 @@ const net = new NetworkManager(scene, {
     ui.stormVignette.style.opacity = '0';
   }
 });
+// Vehículos: la red dibuja a los sentados según el vehículo; el jugador local baja/cambia de asiento
+net.vehicleView = vehicleView;
+localPlayer.vehicleRenderTime = () => net.serverClock.renderTime(performance.now());
+localPlayer.onVehicleExitRequest = () => net.vehicleExit();
+localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
 
 // ==================== VERSIÓN DEL SERVIDOR ====================
 let pageBuildId = null;
@@ -1196,6 +1218,7 @@ window.addEventListener('keydown', (e) => {
 // Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyB' || e.repeat || !practiceMatch || !inGameView() || !localPlayer.alive) return;
+  if (localPlayer.state === PLAYER_STATE.VEHICLE) return; // en un vehículo B cambia de asiento
   if (settingsMenu.isOpen() || practiceArsenal.isOpen()) return;
   document.exitPointerLock?.(); // eso abre el menú Esc; el arsenal queda encima
   practiceArsenal.open();
@@ -1294,6 +1317,12 @@ localPlayer.getLockCandidates = () => {
     const p = e.avatar.root.position;
     out.push({ id: e.id, x: p.x, y: p.y, z: p.z });
   }
+  // Vehículos (no el propio ni los destruidos): el Javelin los persigue igual
+  vehicleView.forEach((v) => {
+    if (v.id === localPlayer.vehicleId || (vehicleView.latest(v.id)?.flags ?? 0) & 4) return;
+    const p = v.root.position;
+    out.push({ id: v.id, x: p.x, y: p.y + 0.3, z: p.z });
+  });
   return out;
 };
 localPlayer.onSightChange = (weaponId, sightId, picked) => {
@@ -1322,8 +1351,28 @@ localPlayer.onInteractRequest = () => {
     net.requestPickup(currentInteractable.id);
   } else if (currentInteractable.kind === 'door') {
     net.requestInteractDoor(currentInteractable.id);
+  } else if (currentInteractable.kind === 'vehicle') {
+    net.vehicleEnter(currentInteractable.id);
+  } else if (currentInteractable.kind === 'vehicle_flip') {
+    startVehicleFlipHold(currentInteractable.id);
   }
 };
+
+// Vehículo volcado: mantener E lo endereza (el servidor cuenta un aviso cada 0,25 s; 1,5 s seguidos)
+let vehicleFlipTimer = null;
+function startVehicleFlipHold(vehicleId) {
+  if (vehicleFlipTimer) return;
+  net.vehicleFlip(vehicleId);
+  vehicleFlipTimer = setInterval(() => {
+    const it = hud.getInteractable();
+    if (!localPlayer.keys.KeyE || !localPlayer.alive || it?.kind !== 'vehicle_flip' || it.id !== vehicleId) {
+      clearInterval(vehicleFlipTimer);
+      vehicleFlipTimer = null;
+      return;
+    }
+    net.vehicleFlip(vehicleId);
+  }, 250);
+}
 localPlayer.onCameraModeChanged = (mode) => {
   const labels = {
     cabin_third: '🎥 Vista Avión: Cabina 3ra Persona',
@@ -1433,8 +1482,84 @@ const ambienceState = { inGame: false, riverProximity: 0, planeDistance: 1e9, in
 let ambienceAccum = 0;
 let cannonClock = 0;
 
+// Sonido de los vehículos: motores (tono por velocidad y acelerador), derrapes, choques y el pedaleo de la bici
+const vehAudioState = new Map();
+const _heliAudio = {};
+function updateVehicleAudio(dt, inGame) {
+  if (!inGame) {
+    vehAudioState.clear();
+    audio.pruneVehicleEngines?.(0);
+    return;
+  }
+  const cam = camera.position;
+  vehicleView.forEach((e) => {
+    const mine = e.id === localPlayer.vehicleId && localPlayer.vehiclePred;
+    const row = vehicleView.latest(e.id);
+    if (!row || row.flags & 4) return;
+    const s = mine ? localPlayer.vehiclePred : row;
+    const pos = e.root.position;
+    const dist = Math.hypot(pos.x - cam.x, pos.y - cam.y, pos.z - cam.z);
+    if (dist > 120) return;
+    let st = vehAudioState.get(e.id);
+    if (!st) vehAudioState.set(e.id, (st = { speed: s.speed, skidCd: 0, pedal: 0 }));
+    const speed = s.speed || 0;
+    const engine = mine ? s.engine : Boolean(row.flags & 1);
+    if (e.type === 'helicopter') {
+      // Rotor: el sonido sigue al régimen; cerca del suelo levanta polvo (u ondas en el agua)
+      const rotor = mine ? s.rotor || 0 : (vehicleView.sample(e.id, net.serverClock.renderTime(performance.now()), _heliAudio)?.rotor ?? 0);
+      if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos);
+      st.dust = (st.dust || 0) - dt;
+      if (rotor > 0.6 && st.dust <= 0 && currentMap) {
+        st.dust = 0.12;
+        const gy = currentMap.getGroundHeightAt(pos.x, pos.z, pos.y + 0.5);
+        if (pos.y - gy < 9) {
+          const a = Math.random() * Math.PI * 2;
+          const r = 2 + Math.random() * 2.5;
+          const dx = pos.x + Math.cos(a) * r;
+          const dz = pos.z + Math.sin(a) * r;
+          if (currentMap.isInWater?.(dx, gy + 0.2, dz)) world.spawnWaterRipples(dx, dz, true, 1.2);
+          else world.spawnSlideDust(dx, gy, dz, a);
+        }
+      }
+      // Alarma de daño (por debajo del 30 %) para quien va dentro
+      if (e.id === localPlayer.vehicleId && row.hp < 360) {
+        st.alarm = (st.alarm || 0) - dt;
+        if (st.alarm <= 0) {
+          st.alarm = 0.8;
+          audio.playLockTone?.('seek');
+        }
+      }
+    } else if (e.type === 'bicycle') {
+      st.pedal += (dt * Math.abs(speed)) / 2.2; // una vuelta de biela cada ~2,2 m
+      if (st.pedal >= 1) {
+        st.pedal %= 1;
+        audio.playPedal?.(dist, pos);
+      }
+    } else if (engine) {
+      const keys = localPlayer.keys;
+      const load = mine
+        ? (keys.KeyW || keys.KeyS || keys.ArrowUp || keys.ArrowDown ? 1 : 0.15) * ((s.boostT || 0) > 0 ? 1.3 : 1)
+        : Math.abs(speed) - Math.abs(st.speed) > 0.15 ? 1 : 0.3;
+      audio.updateVehicleEngine?.(e.id, e.type, speed, Math.min(1, load), pos);
+    }
+    // Derrape: la velocidad lateral (la que no va en el sentido del vehículo) chirría
+    const slip = Math.sqrt(Math.max(0, (s.vx || 0) ** 2 + (s.vz || 0) ** 2 - speed * speed));
+    st.skidCd -= dt;
+    if (slip > 3 && st.skidCd <= 0 && (mine ? s.onGround : row.flags & 8)) {
+      st.skidCd = 0.3;
+      audio.playSkid?.(slip / 8, dist, pos);
+    }
+    // Choque: una caída brusca de velocidad
+    const drop = Math.abs(st.speed) - Math.abs(speed);
+    if (drop > 5) audio.playVehicleCrash?.(drop, dist, pos);
+    st.speed = speed;
+  });
+  audio.pruneVehicleEngines?.();
+}
+
 function updateGameAudio(dt) {
   const inGame = localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY;
+  updateVehicleAudio(dt, inGame);
   // Cañonazos: mientras el avión dispara, un impacto cada ~0,6 s en su punto de mira
   if (inGame && world.aircraftFiring && planeState?.active !== false) {
     cannonClock -= dt;
@@ -1575,6 +1700,7 @@ function renderFrame(dt, elapsed) {
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
   airdropFx.update(performance.now());
+  vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   gunFx.update(dt);
   hud.update(dt);
   teamHud.update();
@@ -1704,6 +1830,7 @@ if (window.__cocoro) {
   window.__cocoro.lobbyShowcase = lobbyShowcase;
   window.__cocoro.decals = decals;
   window.__cocoro.gunFx = gunFx;
+  window.__cocoro.vehicleView = vehicleView;
   window.__cocoro.explosivesFx = explosivesFx;
 }
 

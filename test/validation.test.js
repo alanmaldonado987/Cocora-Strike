@@ -84,3 +84,23 @@ test('consumeMoveBudget: velocidad normal pasa, teletransporte se recorta', () =
   }
   assert.ok(total <= MAX_HORIZONTAL_SPEED.ground * 2 + 0.01, `total ${total} en 2 s`);
 });
+
+test('crate_take: id de la caja y una entrada o todo; sin datos válidos se descarta', () => {
+  const s = sanitizers.crate_take;
+  assert.deepEqual(s({ lootId: 'loot_7', index: 2 }), { lootId: 'loot_7', index: 2 });
+  assert.deepEqual(s({ lootId: 'loot_7', index: 'all' }), { lootId: 'loot_7', index: 'all' });
+  assert.equal(s(undefined), null);
+  assert.equal(s({ lootId: 'loot_7', index: -1 }), null);
+  assert.equal(s({ lootId: 'loot_7', index: '3' }), null);
+});
+
+test('servidor: todo mensaje cuyo manejador lee datos tiene su sanitizador (si no, llegaría undefined)', async () => {
+  const fs = await import('node:fs');
+  const { C2S } = await import('../shared/protocol.js');
+  const src = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
+  // on(C2S.X, (algo) => ...) o on(C2S.X, ({ ... }) => ...): el manejador usa el payload
+  const re = /on\(C2S\.([A-Z_]+),\s*\(\s*([^)\s][^)]*)\)\s*=>/g;
+  const missing = [];
+  for (const m of src.matchAll(re)) if (!sanitizers[C2S[m[1]]]) missing.push(m[1]);
+  assert.deepEqual(missing, []);
+});

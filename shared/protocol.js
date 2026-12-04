@@ -33,6 +33,11 @@ export const C2S = Object.freeze({
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
+  // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
+  VEHICLE_ENTER: 'vehicle_enter',
+  VEHICLE_EXIT: 'vehicle_exit',
+  VEHICLE_SEAT: 'vehicle_seat',
+  VEHICLE_FLIP: 'vehicle_flip',
   // Modo Equipos
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',
@@ -72,6 +77,8 @@ export const S2C = Object.freeze({
   RELOAD_COMPLETE: 'reload_complete',
   /** Munición que entró durante una recarga que sigue (cargador dentro, cada cartucho de la escopeta). */
   AMMO_UPDATE: 'ammo_update',
+  /** Vehículo destruido: explosión en (x, y, z); killerId = quien lo destruyó. */
+  VEHICLE_DESTROYED: 'vehicle_destroyed',
   HEAL_STARTED: 'heal_started',
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',

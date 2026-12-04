@@ -368,7 +368,7 @@ export function createAvatarAnimator(rig) {
       }
     }
 
-    if (state === PLAYER_STATE.PLANE || moveMode === MOVE_MODE.SEATED) {
+    if (state === PLAYER_STATE.PLANE || moveMode === MOVE_MODE.SEATED || moveMode === MOVE_MODE.VEHICLE) {
       const turb = Math.sin(st.breathClock * 1.4) * 0.035;
       pelvisGroup.position.y = damp(pelvisGroup.position.y, 0.50, speed, dt);
       pelvisGroup.rotation.set(damp(pelvisGroup.rotation.x, 0, speed, dt), 0, 0);

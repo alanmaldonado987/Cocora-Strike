@@ -1,0 +1,412 @@
+// shared/vehicles.js
+// Vehículos de tierra (docs/superpowers/specs/2026-12-03-vehiculos-tierra-design.md): tipos con su manejo, plazas,
+// dimensiones y vida; puntos de aparición en el mapa; y la geometría de asientos y salidas. Puro (servidor y cliente).
+//
+// Ejes del vehículo: +Z adelante, +X a la izquierda del conductor, +Y arriba, origen en el suelo bajo el centro.
+// Rumbo (heading) 0 = mira a +Z del mundo; se gira sobre +Y como en three.js. Cabeceo positivo = morro arriba;
+// alabeo positivo = lado izquierdo (+X) arriba.
+// @ts-check
+
+import { PLAYER_RADIUS, PLAYER_HEIGHT } from './config.js';
+import { resolveSlidingHorizontal } from './physics/collision.js';
+
+/**
+ * @typedef {{ x: number, y: number, z: number, driver: boolean, canShoot: boolean, exitSide: number, facing?: number,
+ *   pitchMin?: number, pitchMax?: number }} VehicleSeat
+ *   facing: hacia dónde mira el cuerpo sentado respecto al morro (las bancas del helicóptero, hacia fuera);
+ *   pitchMin/pitchMax: arco de cabeceo propio al disparar (si no, SEAT_FIRE_ARC).
+ * @typedef {{
+ *   id: string, name: string, seats: VehicleSeat[], length: number, width: number, height: number,
+ *   bodyCircles: { z: number, r: number }[], wheels: { x: number, z: number, r: number }[], wheelBase: number,
+ *   maxSpeed: number, maxReverse: number, accel: number, brake: number, steerMax: number, steerAtSpeed: number,
+ *   grip: number, handbrakeGrip: number, maxSlope: number, wadeDepth: number, maxHp: number | null,
+ *   bulletMult: number, explosiveMult: number, boost: { mult: number, sec: number, cooldownSec: number } | null,
+ *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[]
+ * }} VehicleType
+ * @typedef {{ maxSpeed: number, maxBack: number, boostMult: number, accel: number, climb: number, descend: number,
+ *   ceiling: number, spoolSec: number, yawRate: number, maxTilt: number, maxRoll: number, fallSpeed: number,
+ *   rotorRadius: number, rotorY: number }} HelicopterFlight
+ *   Vuelo arcade del helicóptero (shared/physics/helicopterController.js).
+ * @typedef {{ x: [number, number], y: [number, number], z: [number, number], glass?: boolean, toRider?: boolean }} VehicleHullBox
+ *   Cajas de la carrocería (ejes del vehículo, y desde el suelo) para tiros y explosivos; `glass`: la cabina con
+ *   ventanas (los tiros que entran por sus lados van al ocupante de ese asiento; el techo es del vehículo);
+ *   `toRider`: lo que le da es para quien va en el asiento 0 (bicicleta).
+ */
+
+/** @type {Readonly<Record<string, VehicleType>>} */
+export const VEHICLE_TYPES = Object.freeze({
+  // Bicicleta: silenciosa y lenta; sin vida propia (los tiros le dan al ciclista)
+  bicycle: {
+    id: 'bicycle',
+    name: 'Bicicleta',
+    seats: [{ x: 0, y: 0.95, z: -0.15, driver: true, canShoot: false, exitSide: 1 }],
+    length: 1.75,
+    width: 0.6,
+    height: 1.1,
+    bodyCircles: [
+      { z: 0.45, r: 0.33 },
+      { z: -0.45, r: 0.33 }
+    ],
+    wheels: [
+      { x: 0, z: 0.55, r: 0.34 },
+      { x: 0, z: -0.55, r: 0.34 }
+    ],
+    wheelBase: 1.1,
+    maxSpeed: 9,
+    maxReverse: 1.5,
+    accel: 3.2,
+    brake: 7,
+    steerMax: 0.62,
+    steerAtSpeed: 0.4,
+    grip: 9,
+    handbrakeGrip: 3,
+    maxSlope: 0.42,
+    wadeDepth: 0.5,
+    maxHp: null,
+    bulletMult: 1,
+    explosiveMult: 1,
+    boost: null,
+    mass: 90,
+    suspension: 0.06,
+    // Cuadro: sin vida propia, el tiro que le da es para el ciclista
+    hull: [{ x: [-0.12, 0.12], y: [0.2, 1.05], z: [-0.85, 0.85], toRider: true }]
+  },
+  // Moto TTR de enduro: rápida, ágil y frágil; el parrillero dispara
+  moto: {
+    id: 'moto',
+    name: 'Moto TTR',
+    seats: [
+      { x: 0, y: 0.95, z: 0.02, driver: true, canShoot: false, exitSide: 1 },
+      { x: 0, y: 1.02, z: -0.5, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    length: 2.1,
+    width: 0.8,
+    height: 1.2,
+    bodyCircles: [
+      { z: 0.55, r: 0.4 },
+      { z: -0.55, r: 0.4 }
+    ],
+    wheels: [
+      { x: 0, z: 0.72, r: 0.36 },
+      { x: 0, z: -0.68, r: 0.36 }
+    ],
+    wheelBase: 1.4,
+    maxSpeed: 24,
+    maxReverse: 2.5,
+    accel: 9,
+    brake: 14,
+    steerMax: 0.55,
+    steerAtSpeed: 0.3,
+    grip: 7,
+    handbrakeGrip: 2.5,
+    maxSlope: 0.6,
+    wadeDepth: 0.6,
+    maxHp: 350,
+    bulletMult: 1,
+    explosiveMult: 1,
+    boost: { mult: 1.3, sec: 2, cooldownSec: 8 },
+    mass: 140,
+    suspension: 0.12,
+    // Motor, depósito y sillín (el piloto va por encima y recibe los tiros que le dan a él)
+    hull: [{ x: [-0.2, 0.2], y: [0.28, 0.98], z: [-0.95, 0.95] }]
+  },
+  // Hummer: pesado, aguanta las balas y no tanto los explosivos; los tres pasajeros disparan por las ventanas
+  hummer: {
+    id: 'hummer',
+    name: 'Hummer',
+    seats: [
+      { x: 0.45, y: 0.9, z: 0.25, driver: true, canShoot: false, exitSide: 1 },
+      { x: -0.45, y: 0.9, z: 0.25, driver: false, canShoot: true, exitSide: -1 },
+      { x: 0.45, y: 0.9, z: -0.85, driver: false, canShoot: true, exitSide: 1 },
+      { x: -0.45, y: 0.9, z: -0.85, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    length: 4.7,
+    width: 2.2,
+    height: 1.9,
+    bodyCircles: [
+      { z: 1.5, r: 1.1 },
+      { z: 0.5, r: 1.1 },
+      { z: -0.5, r: 1.1 },
+      { z: -1.5, r: 1.1 }
+    ],
+    wheels: [
+      { x: 0.9, z: 1.65, r: 0.48 },
+      { x: -0.9, z: 1.65, r: 0.48 },
+      { x: 0.9, z: -1.65, r: 0.48 },
+      { x: -0.9, z: -1.65, r: 0.48 }
+    ],
+    wheelBase: 3.3,
+    maxSpeed: 21,
+    maxReverse: 6,
+    accel: 6,
+    brake: 12,
+    steerMax: 0.6,
+    steerAtSpeed: 0.35,
+    grip: 6,
+    handbrakeGrip: 2,
+    maxSlope: 0.55,
+    wadeDepth: 1.0,
+    maxHp: 1500,
+    bulletMult: 0.4,
+    explosiveMult: 2.5,
+    boost: { mult: 1.25, sec: 2.5, cooldownSec: 10 },
+    mass: 2400,
+    suspension: 0.18,
+    // Carrocería baja (capó, puertas) y cabina acristalada (world/vehicleModels.js)
+    hull: [
+      { x: [-1.0, 1.0], y: [0.35, 1.36], z: [-2.35, 2.3] },
+      { x: [-1.0, 1.0], y: [1.36, 1.9], z: [-2.1, 0.95], glass: true }
+    ]
+  },
+  // Helicóptero AH-6 Little Bird: transporte de asalto (docs/superpowers/specs/2026-12-03-helicoptero-design.md).
+  // Piloto y copiloto dentro (puertas abiertas), una banca por lado sobre los patines mirando hacia fuera.
+  helicopter: {
+    id: 'helicopter',
+    name: 'Helicóptero AH-6',
+    seats: [
+      { x: -0.32, y: 0.95, z: 0.55, driver: true, canShoot: false, exitSide: -1 },
+      { x: 0.32, y: 0.95, z: 0.55, driver: false, canShoot: true, exitSide: 1, pitchMin: -1.1, pitchMax: 0.5 },
+      { x: 1.05, y: 0.85, z: -0.25, driver: false, canShoot: true, exitSide: 1, facing: Math.PI / 2, pitchMin: -1.1, pitchMax: 0.5 },
+      { x: -1.05, y: 0.85, z: -0.25, driver: false, canShoot: true, exitSide: -1, facing: -Math.PI / 2, pitchMin: -1.1, pitchMax: 0.5 }
+    ],
+    length: 6.2,
+    width: 2.5,
+    height: 2.7,
+    bodyCircles: [
+      { z: 0.6, r: 1.0 },
+      { z: -0.5, r: 1.0 }
+    ],
+    tailCircles: [
+      { z: -2.4, r: 0.35 },
+      { z: -3.6, r: 0.35 }
+    ],
+    // Apoyos de los patines (para asentarse en el suelo)
+    wheels: [
+      { x: 0.9, z: 0.9, r: 0.05 },
+      { x: -0.9, z: 0.9, r: 0.05 },
+      { x: 0.9, z: -0.9, r: 0.05 },
+      { x: -0.9, z: -0.9, r: 0.05 }
+    ],
+    wheelBase: 1.8,
+    maxSpeed: 38,
+    maxReverse: 0,
+    accel: 0,
+    brake: 10,
+    steerMax: 0,
+    steerAtSpeed: 1,
+    grip: 8,
+    handbrakeGrip: 8,
+    maxSlope: 0.5,
+    wadeDepth: 1.2,
+    maxHp: 1200,
+    bulletMult: 0.5,
+    explosiveMult: 2,
+    boost: null,
+    mass: 1400,
+    suspension: 0.1,
+    // Cabina y botalón de cola (el rotor no recibe tiros); ocupantes expuestos: sin `glass`
+    hull: [
+      { x: [-0.9, 0.9], y: [0.45, 2.3], z: [-1.1, 1.6] },
+      { x: [-0.3, 0.3], y: [1.2, 2.0], z: [-4.6, -1.1] }
+    ],
+    flight: {
+      maxSpeed: 38,
+      maxBack: 12,
+      boostMult: 1.2,
+      accel: 9,
+      climb: 8,
+      descend: 7,
+      ceiling: 110,
+      spoolSec: 2.5,
+      yawRate: 1.6,
+      maxTilt: 0.35,
+      maxRoll: 0.4,
+      fallSpeed: 14,
+      rotorRadius: 3.6,
+      rotorY: 2.6
+    }
+  }
+});
+
+/**
+ * Puntos de aparición (seguros en cualquier semilla: el río no cambia; el servidor corre el vehículo al hueco libre
+ * más cercano si un árbol o una casa caen encima). Hummers junto a los pueblos con guarnición, motos en caseríos,
+ * fincas y puentes, bicicletas en los caminos.
+ * @type {ReadonlyArray<{ type: string, x: number, z: number, heading: number }>}
+ */
+export const VEHICLE_SPAWNS = Object.freeze([
+  { type: 'hummer', x: 88, z: 10, heading: Math.PI / 2 }, // Salento
+  { type: 'hummer', x: 53, z: -189, heading: Math.PI }, // Puesto Vigía Norte
+  { type: 'hummer', x: 78, z: 187, heading: 0 }, // Fortín del Sur
+  { type: 'moto', x: 185, z: 28, heading: -Math.PI / 2 }, // Caserío La Quebrada
+  { type: 'moto', x: 150, z: -138, heading: -Math.PI / 2 }, // Finca La Palma
+  { type: 'moto', x: -147, z: -148, heading: Math.PI / 2 }, // Campamento Maderero
+  { type: 'moto', x: -138, z: 146, heading: Math.PI / 2 }, // Finca El Ocaso
+  { type: 'moto', x: 22, z: 60, heading: -Math.PI / 2 }, // puente central (orilla este)
+  { type: 'moto', x: -28, z: -76, heading: -Math.PI / 2 }, // puente norte (orilla este)
+  { type: 'bicycle', x: -128, z: -18, heading: Math.PI / 2 }, // Mirador del Cocora
+  { type: 'bicycle', x: -84, z: 58, heading: 0 }, // Bodega del Río
+  { type: 'bicycle', x: 140, z: 122, heading: Math.PI }, // Ruinas Andinas
+  { type: 'bicycle', x: 36, z: 40, heading: Math.PI }, // Salento (salida al puente)
+  { type: 'bicycle', x: -58, z: -188, heading: -Math.PI / 2 }, // puente del extremo norte
+  { type: 'helicopter', x: 38, z: -174, heading: Math.PI }, // helipuerto del Puesto Vigía Norte
+  { type: 'helicopter', x: 101, z: 173, heading: 0 } // helipuerto del Fortín del Sur
+]);
+
+/** Régimen del rotor a tope en el byte del snapshot (0..250; 255 es la marca de escape del binario). */
+export const ROTOR_BYTE = 250;
+
+/** Los pies de quien va sentado quedan esta distancia por debajo del asiento (la cadera). */
+export const SEATED_FEET_BELOW_SEAT = 0.5;
+/** Sentado: ojos y altura del cuerpo sobre los pies (la pose sentada del soldado). */
+export const SEATED_EYE_HEIGHT = 1.25;
+export const SEATED_HEIGHT = 1.45;
+/** Sentado, las piernas quedan dentro o al lado del vehículo: el cuerpo que recibe tiros empieza a esta altura. */
+export const SEATED_LEGS = 0.45;
+/** Arco de tiro de un pasajero: hasta ±100° de su ventana y de −0,5 a +0,6 rad de cabeceo. */
+export const SEAT_FIRE_ARC = Object.freeze({ yaw: (100 * Math.PI) / 180, pitchMin: -0.5, pitchMax: 0.6 });
+
+/**
+ * ¿Puede disparar quien va en el asiento `seat` mirando a (yaw, pitch)? El conductor nunca; un pasajero con
+ * canShoot, dentro del arco de su ventana (el lado de exitSide: +1 = izquierda del vehículo).
+ * @param {VehicleType} type
+ * @param {number} seat
+ * @param {number} heading rumbo del vehículo
+ * @param {number} yaw hacia donde mira (atan2(dx, dz))
+ * @param {number} pitch
+ */
+export function seatCanShoot(type, seat, heading, yaw, pitch) {
+  const s = type?.seats[seat];
+  if (!s || s.driver || !s.canShoot) return false;
+  if (pitch < (s.pitchMin ?? SEAT_FIRE_ARC.pitchMin) || pitch > (s.pitchMax ?? SEAT_FIRE_ARC.pitchMax)) return false;
+  // Ventana = +X local (izquierda) por exitSide, en el mundo
+  const wx = Math.cos(heading) * s.exitSide;
+  const wz = -Math.sin(heading) * s.exitSide;
+  const windowYaw = Math.atan2(wx, wz);
+  const d = Math.atan2(Math.sin(yaw - windowYaw), Math.cos(yaw - windowYaw));
+  return Math.abs(d) <= SEAT_FIRE_ARC.yaw;
+}
+
+/**
+ * Inverso de vehicleLocalToWorld: un punto del mundo en ejes del vehículo (dir = true: una dirección, sin trasladar).
+ * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
+ * @param {number} wx
+ * @param {number} wy
+ * @param {number} wz
+ * @param {{ x: number, y: number, z: number }} out
+ * @param {boolean} [dir]
+ */
+export function worldToVehicleLocal(veh, wx, wy, wz, out, dir = false) {
+  const dx = dir ? wx : wx - veh.x;
+  const dy = dir ? wy : wy - veh.y;
+  const dz = dir ? wz : wz - veh.z;
+  const ch = Math.cos(veh.heading);
+  const sh = Math.sin(veh.heading);
+  const x1 = dx * ch - dz * sh;
+  const z2 = dx * sh + dz * ch;
+  const p = -(veh.pitch || 0);
+  const cp = Math.cos(p);
+  const sp = Math.sin(p);
+  const y1 = dy * cp + z2 * sp;
+  const lz = -dy * sp + z2 * cp;
+  const r = veh.roll || 0;
+  const cr = Math.cos(r);
+  const sr = Math.sin(r);
+  out.x = x1 * cr + y1 * sr;
+  out.y = -x1 * sr + y1 * cr;
+  out.z = lz;
+  return out;
+}
+
+/**
+ * Punto del vehículo (ejes del vehículo) en el mundo, con rumbo, cabeceo y alabeo.
+ * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
+ * @param {number} lx
+ * @param {number} ly
+ * @param {number} lz
+ * @param {{ x: number, y: number, z: number }} out
+ */
+export function vehicleLocalToWorld(veh, lx, ly, lz, out) {
+  // Alabeo (sobre Z), luego cabeceo (morro arriba: giro de -pitch sobre X), luego rumbo (sobre Y)
+  const r = veh.roll || 0;
+  const cr = Math.cos(r);
+  const sr = Math.sin(r);
+  const x1 = lx * cr - ly * sr;
+  const y1 = lx * sr + ly * cr;
+  const p = -(veh.pitch || 0);
+  const cp = Math.cos(p);
+  const sp = Math.sin(p);
+  const y2 = y1 * cp - lz * sp;
+  const z2 = y1 * sp + lz * cp;
+  const ch = Math.cos(veh.heading);
+  const sh = Math.sin(veh.heading);
+  out.x = veh.x + x1 * ch + z2 * sh;
+  out.y = veh.y + y2;
+  out.z = veh.z - x1 * sh + z2 * ch;
+  return out;
+}
+
+/**
+ * Posición del asiento `seat` en el mundo (donde va la cadera del ocupante).
+ * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
+ * @param {VehicleType} type
+ * @param {number} seat
+ * @param {{ x: number, y: number, z: number }} out
+ */
+export function seatWorldPos(veh, type, seat, out) {
+  const s = type.seats[seat] || type.seats[0];
+  return vehicleLocalToWorld(veh, s.x, s.y, s.z, out);
+}
+
+/**
+ * Salidas para bajar del asiento `seat`, en orden de preferencia: su lado, el lado contrario, delante, detrás y por
+ * arriba (sobre el techo). `y` de las de suelo = la del vehículo (quien baja busca el suelo).
+ * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
+ * @param {VehicleType} type
+ * @param {number} seat
+ * @param {{ x: number, y: number, z: number }[]} out al menos 5
+ * @returns {number}
+ */
+export function exitCandidates(veh, type, seat, out) {
+  const s = type.seats[seat] || type.seats[0];
+  const side = type.width / 2 + 0.7;
+  const flat = { x: veh.x, y: veh.y, z: veh.z, heading: veh.heading };
+  vehicleLocalToWorld(flat, s.exitSide * side, 0, s.z, out[0]);
+  vehicleLocalToWorld(flat, -s.exitSide * side, 0, s.z, out[1]);
+  vehicleLocalToWorld(flat, 0, 0, type.length / 2 + 0.8, out[2]);
+  vehicleLocalToWorld(flat, 0, 0, -(type.length / 2 + 0.8), out[3]);
+  vehicleLocalToWorld(flat, s.x, type.height + 0.3, s.z, out[4]);
+  return 5;
+}
+
+const _exits = [0, 1, 2, 3, 4].map(() => ({ x: 0, y: 0, z: 0 }));
+
+/**
+ * Dónde se baja quien va en `seat`: la primera salida de `exitCandidates` con suelo cerca (±1.5 m) y libre de
+ * colliders (la resolución deslizante del jugador no la mueve); si ninguna, sobre el techo. Escribe en `out` los pies.
+ * @param {any} map
+ * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
+ * @param {VehicleType} type
+ * @param {number} seat
+ * @param {{ x: number, y: number, z: number }} out
+ * @returns {boolean} true si sale al suelo, false si sale por arriba
+ */
+export function findExitPosition(map, veh, type, seat, out) {
+  const n = exitCandidates(veh, type, seat, _exits);
+  for (let i = 0; i < n - 1; i++) {
+    const c = _exits[i];
+    const g = map.getGroundHeightAt(c.x, c.z, veh.y + 2);
+    if (!(Math.abs(g - veh.y) <= 1.5)) continue;
+    const r = resolveSlidingHorizontal(map, c.x, g, c.z, PLAYER_RADIUS, PLAYER_HEIGHT);
+    if (Math.hypot(r.x - c.x, r.z - c.z) > 0.05) continue;
+    out.x = c.x;
+    out.y = g;
+    out.z = c.z;
+    return true;
+  }
+  const top = _exits[n - 1];
+  out.x = top.x;
+  out.y = Math.max(top.y, veh.y + type.height + 0.05);
+  out.z = top.z;
+  return false;
+}

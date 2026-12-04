@@ -1,0 +1,234 @@
+// client/js/world/vehicles.js
+// Vehículos en la escena del cliente: se crean al llegar en el world_tick (sección `vehicles`), se interpolan entre
+// snapshots con el mismo reloj de render que los jugadores remotos, giran las ruedas y viran la dirección, y la
+// carcasa de uno destruido se queda 20 s ennegrecida. El vehículo que conduce el jugador local se dibuja con su
+// predicción (setPredicted), no con el snapshot (que llega con retraso).
+import * as THREE from 'three';
+import { createVehicleModel } from './vehicleModels.js';
+import { VEHICLE_TYPES, ROTOR_BYTE } from '../../../shared/vehicles.js';
+import { PLAYER_STATE } from '../../../shared/config.js';
+
+/** Segundos que la carcasa de un vehículo destruido sigue en la escena. */
+export const CARCASS_SEC = 20;
+const MAX_STATES = 8;
+const STEERING_WHEEL_RATIO = 3;
+const TICK_MS = 50;
+const STALE_GAP_MS = 200;
+const NUM_FIELDS = ['x', 'y', 'z', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'rotor'];
+/** Vueltas por segundo del rotor principal y del de cola a régimen. */
+const MAIN_ROTOR_RAD_S = 42;
+const TAIL_ROTOR_RAD_S = 95;
+
+/** Diferencia de ángulos en (−π, π]. */
+const wrap = (a) => {
+  let d = a % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  else if (d <= -Math.PI) d += Math.PI * 2;
+  return d;
+};
+
+/**
+ * Estado entre `a` y `b` (f en 0..1); el rumbo por el camino más corto.
+ * @param {Record<string, any>} a
+ * @param {Record<string, any>} b
+ * @param {number} f
+ * @param {Record<string, any>} out
+ */
+export function interpolateVehicle(a, b, f, out) {
+  for (const k of NUM_FIELDS) out[k] = a[k] + (b[k] - a[k]) * f;
+  out.heading = wrap(a.heading + wrap(b.heading - a.heading) * f);
+  out.type = b.type;
+  out.flags = b.flags;
+  out.hp = b.hp;
+  out.occupants = b.occupants;
+  return out;
+}
+
+/**
+ * @param {THREE.Object3D} scene
+ */
+export function createVehicleView(scene) {
+  const group = new THREE.Group();
+  group.name = 'vehicles';
+  scene.add(group);
+  /** @type {Map<string, any>} */
+  const entries = new Map();
+  const _s = {};
+  const burnt = new THREE.MeshStandardMaterial({ color: '#1b1a18', roughness: 1 });
+
+  function sampleEntry(e, renderTime, out) {
+    const st = e.states;
+    if (st.length === 1 || renderTime <= st[0].t) return st[0];
+    if (renderTime >= st[st.length - 1].t) return st[st.length - 1];
+    let i = st.length - 2;
+    while (i > 0 && st[i].t > renderTime) i--;
+    const a = st[i];
+    const b = st[i + 1];
+    return interpolateVehicle(a, b, (renderTime - a.t) / Math.max(1, b.t - a.t), out);
+  }
+
+  function apply(e, s, dt) {
+    const r = e.root;
+    r.position.set(s.x, s.y, s.z);
+    r.rotation.set(0, 0, 0);
+    r.rotation.order = 'YXZ';
+    // Mismo orden que shared/vehicles.js (vehicleLocalToWorld): rumbo, cabeceo (morro arriba) y alabeo
+    r.rotation.y = s.heading;
+    r.rotation.x = -s.pitch;
+    r.rotation.z = s.roll;
+    const parts = r.userData.parts;
+    const t = VEHICLE_TYPES[e.type];
+    const spin = (s.speed * dt) / (t.wheels[0]?.r || 0.4);
+    for (const w of parts.wheels) w.rotation.x += spin;
+    // Dirección: + es a la derecha, que en el modelo es girar hacia −X (rotación negativa sobre +Y)
+    for (const p of parts.steerPivots) p.rotation.y = -s.steer;
+    // Helicóptero: rotores según el régimen y el disco difuminado a partir del 70 %
+    if (parts.mainRotor) {
+      const r = s.rotor || 0;
+      parts.mainRotor.rotation.y += r * MAIN_ROTOR_RAD_S * dt;
+      if (parts.tailRotor) parts.tailRotor.rotation.x += r * TAIL_ROTOR_RAD_S * dt;
+      if (parts.rotorBlur) parts.rotorBlur.visible = r > 0.7;
+    }
+    // Volante: unas tres veces el ángulo de las ruedas (positivo = horario visto por el conductor)
+    if (parts.steeringWheel) parts.steeringWheel.rotation.z = s.steer * STEERING_WHEEL_RATIO;
+  }
+
+  return {
+    group,
+    /**
+     * Estados del servidor (los que llegaron en este tick).
+     * @param {Array<Record<string, any>>} list
+     * @param {number} serverTime
+     */
+    applySnapshot(list, serverTime) {
+      for (const v of list || []) {
+        let e = entries.get(v.id);
+        if (!e) {
+          const root = createVehicleModel(v.type);
+          group.add(root);
+          e = { id: v.id, type: v.type, root, states: [], predicted: null, destroyedFor: 0, burnt: false };
+          entries.set(v.id, e);
+        }
+        // El rotor viaja en un byte: aquí se guarda 0..1, como en la predicción del piloto
+        const st = { t: serverTime, ...v, rotor: (v.rotor || 0) / ROTOR_BYTE };
+        const last = e.states[e.states.length - 1];
+        if (last && last.t >= serverTime) e.states[e.states.length - 1] = st;
+        else {
+          // Parado solo llega en los fotogramas clave: al arrancar, sin esto se interpolaba desde hace segundos
+          if (last && serverTime - last.t > STALE_GAP_MS) e.states.push({ ...last, t: serverTime - TICK_MS });
+          e.states.push(st);
+        }
+        if (e.states.length > MAX_STATES) e.states.shift();
+      }
+    },
+    /** El jugador local conduce `id`: se dibuja con este estado (o null para volver al snapshot). */
+    setPredicted(id, state) {
+      for (const e of entries.values()) if (e.id !== id) e.predicted = null;
+      const e = entries.get(id);
+      if (e) {
+        e.predicted = state;
+        // Se coloca ya: las manos del conductor (viewmodel) se apoyan en el volante en este mismo fotograma
+        if (state) {
+          apply(e, state, 0);
+          e.root.updateMatrixWorld(true);
+        }
+      }
+    },
+    /**
+     * @param {number} dt
+     * @param {number} renderTime hora de servidor que se dibuja (reloj de interpolación)
+     */
+    update(dt, renderTime) {
+      for (const e of entries.values()) {
+        const st = e.states;
+        if (!st.length) continue;
+        const s = e.predicted || sampleEntry(e, renderTime, _s);
+        apply(e, s, dt);
+        e.drawnHeading = s.heading;
+        // Destruido: carcasa negra y, a los 20 s, fuera
+        if (st[st.length - 1].flags & 4) {
+          if (!e.burnt) {
+            e.burnt = true;
+            e.root.traverse((o) => {
+              if (o.isMesh) o.material = burnt;
+            });
+          }
+          e.destroyedFor += dt;
+          if (e.destroyedFor >= CARCASS_SEC) {
+            group.remove(e.root);
+            entries.delete(e.id);
+          }
+        }
+      }
+    },
+    /** Entrada del vehículo `id` (o null). */
+    get(id) {
+      return entries.get(id) || null;
+    },
+    /** Vehículo más cercano a (x, z) dentro de maxDist (por su centro), o null. */
+    nearest(x, z, maxDist) {
+      let best = null;
+      let bd = maxDist;
+      for (const e of entries.values()) {
+        if (e.destroyedFor > 0 || e.burnt) continue;
+        const p = e.root.position;
+        const d = Math.hypot(p.x - x, p.z - z) - VEHICLE_TYPES[e.type].length / 2;
+        if (d <= bd) {
+          bd = d;
+          best = e;
+        }
+      }
+      return best;
+    },
+    /**
+     * Estado del vehículo `id` en renderTime (interpolado entre snapshots), copiado en `out`; null si no se conoce.
+     * @param {string} id
+     * @param {number} renderTime
+     * @param {Record<string, any>} out
+     */
+    sample(id, renderTime, out) {
+      const e = entries.get(id);
+      if (!e || !e.states.length) return null;
+      const s = sampleEntry(e, renderTime, out);
+      return s === out ? out : Object.assign(out, s);
+    },
+    /** Rumbo con que se dibujó el vehículo `id` en el último update (null si no está). */
+    drawnHeading(id) {
+      return entries.get(id)?.drawnHeading ?? null;
+    },
+    /** Último estado conocido del vehículo `id` (servidor) o null. */
+    latest(id) {
+      const e = entries.get(id);
+      return e && e.states.length ? e.states[e.states.length - 1] : null;
+    },
+    /**
+     * Añade a `out` los círculos del cuerpo de cada vehículo como obstáculos para la separación del jugador local
+     * (shared/physics/collision.js applyEntitySeparation: x, y, z, radius); el servidor aparta igual.
+     * @param {any[]} out
+     */
+    pushBodyProxies(out) {
+      for (const e of entries.values()) {
+        const t = VEHICLE_TYPES[e.type];
+        if (!t) continue;
+        e.proxies ??= t.bodyCircles.map((c) => ({ x: 0, y: 0, z: 0, radius: c.r, alive: true, state: PLAYER_STATE.GROUND, cz: c.z }));
+        const p = e.root.position;
+        const fx = Math.sin(e.root.rotation.y);
+        const fz = Math.cos(e.root.rotation.y);
+        for (const pr of e.proxies) {
+          pr.x = p.x + fx * pr.cz;
+          pr.y = p.y;
+          pr.z = p.z + fz * pr.cz;
+          out.push(pr);
+        }
+      }
+    },
+    /** Recorre los vehículos conocidos (entradas con id, type, root). */
+    forEach(fn) {
+      for (const e of entries.values()) fn(e);
+    },
+    clear() {
+      for (const e of entries.values()) group.remove(e.root);
+      entries.clear();
+    }
+  };
+}

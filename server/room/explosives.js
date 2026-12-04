@@ -28,6 +28,8 @@ import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade } from '../../shared/grenade.js';
 import { solveLobVelocity } from '../../shared/ballistics.js';
 import { ATTACHABLE_SIGHT_IDS } from '../../shared/sights.js';
+import { VEHICLE_TYPES } from '../../shared/vehicles.js';
+import { rayHitsVehicle } from './vehicles.js';
 
 const MAX_PROJECTILE_LIFE_MS = 20_000;
 const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
@@ -270,10 +272,15 @@ export const explosivesMethods = {
     const cfg = EXPLOSIVES[pr.type];
     if (pr.lockId) {
       const t = this.players.get(pr.lockId);
+      const v = t ? null : this.vehicles?.get(pr.lockId);
       if (t && t.alive) {
         pr.tx = t.x;
         pr.ty = t.y + 0.9;
         pr.tz = t.z;
+      } else if (v && !v.destroyedAt) {
+        pr.tx = v.x;
+        pr.ty = v.y + 1.2;
+        pr.tz = v.z;
       }
     }
     const totalH = Math.hypot(pr.tx - pr.startX, pr.tz - pr.startZ) || 1;
@@ -333,10 +340,25 @@ export const explosivesMethods = {
     _dir.z = mz / len;
     const from = { x: pr.x, y: pr.y, z: pr.z };
 
-    // Impacto directo contra un jugador (cohetes, morteros, molotov)
+    // Impacto directo contra un jugador o un vehículo (cohetes, morteros, molotov)
     if (pr.impact) {
+      if (this.vehicles) {
+        for (const veh of this.vehicles.values()) {
+          if (veh.destroyedAt) continue;
+          if (veh.id === this.players.get(pr.owner)?.vehicleId && now - pr.born < OWNER_GRACE_MS) continue;
+          const vh = rayHitsVehicle(veh, from, _dir, len);
+          if (vh) {
+            pr.x = vh.point.x - _dir.x * 0.05;
+            pr.y = vh.point.y - _dir.y * 0.05;
+            pr.z = vh.point.z - _dir.z * 0.05;
+            this.detonate(pr, now);
+            return;
+          }
+        }
+      }
       for (const t of this.players.values()) {
         if (!t.alive || t.spectating || t.state === PLAYER_STATE.PLANE) continue;
+        if (this.isShieldedOccupant?.(t)) continue;
         if (t.id === pr.owner && now - pr.born < OWNER_GRACE_MS) continue;
         const hit = this.intersectRayPlayer(from, _dir, t, len);
         if (hit) {
@@ -449,12 +471,23 @@ export const explosivesMethods = {
     const r = cfg.radius;
     for (const t of this.players.values()) {
       if (!t.alive || t.spectating || t.state === PLAYER_STATE.PLANE) continue;
+      if (this.isShieldedOccupant?.(t)) continue; // dentro de la cabina: la onda se la lleva el vehículo
       const chest = { x: t.x, y: t.y + 1.0, z: t.z };
       const d = Math.hypot(chest.x - center.x, chest.y - center.y, chest.z - center.z);
       if (d > r) continue;
       if (!hasLineOfSight(this.map, center, chest, 0.15)) continue;
       const dmg = Math.max(1, Math.round(cfg.damage * (1 - 0.8 * (d / r))));
       this.damagePlayer(t, dmg, owner && owner.id !== t.id ? owner : null, 'explosion', false, chest, center);
+    }
+    // Vehículos: a la distancia de su centro menos media eslora (la onda llega a la carrocería)
+    if (this.vehicles) {
+      for (const veh of [...this.vehicles.values()]) {
+        if (veh.destroyedAt) continue;
+        const half = VEHICLE_TYPES[veh.type].length / 2;
+        const d = Math.max(0, Math.hypot(veh.x - x, veh.y + 0.8 - center.y, veh.z - z) - half);
+        if (d > r) continue;
+        this.damageVehicle(veh, cfg.damage * (1 - 0.8 * (d / r)), owner ? owner.id : null, 'explosive');
+      }
     }
     for (const a of this.wildlife.values()) {
       if (!a.alive) continue;

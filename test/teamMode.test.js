@@ -10,7 +10,8 @@ import {
   advanceTeamStorm,
   ZONE_SIZES
 } from '../shared/teamMode.js';
-import { STORM_STATE } from '../shared/config.js';
+import { STORM_STATE, PLAYER_STATE } from '../shared/config.js';
+import { VEHICLE_SPAWNS } from '../shared/vehicles.js';
 import { teamSpawnSlots, REVIVE_RANGE } from '../server/room/teams.js';
 import { sanitizers } from '../server/validation.js';
 import { C2S } from '../shared/protocol.js';
@@ -319,4 +320,35 @@ test('teamMode: soltar el arma la deja en el suelo con su munición y un aliado 
   assert.equal(b.weapons.pistol.mag, 5, 'trae la munición que tenía, sin regalo');
   assert.equal(b.reserveAmmo, reserveBefore);
   assert.ok(!room.loot.has(item.id));
+});
+
+test('teamMode: los vehículos se reponen en cada ronda (y nadie sigue sentado)', () => {
+  withFakeClock((advance) => {
+    const { room, a, b } = teamRoom({ roundsToWin: 3 });
+    const hum = [...room.vehicles.values()].find((v) => v.type === 'hummer');
+    const moto = [...room.vehicles.values()].find((v) => v.type === 'moto');
+    const motoSpawn = { x: moto.x, z: moto.z };
+    room.damageVehicle(hum, 99999, null, 'explosive');
+    assert.ok(hum.destroyedAt > 0);
+    moto.x += 30;
+    moto.occupants[0] = a.id;
+    a.state = PLAYER_STATE.VEHICLE;
+    a.vehicleId = moto.id;
+    a.seat = 0;
+    room.damagePlayer(b, 999, a, 'rifle');
+    for (let i = 0; i < 120 && room.teamMatch.round < 2; i++) {
+      advance(50);
+      room.tick();
+    }
+    assert.equal(room.teamMatch.round, 2);
+    assert.equal(room.vehicles.size, VEHICLE_SPAWNS.length);
+    for (const v of room.vehicles.values()) {
+      assert.equal(v.destroyedAt, 0, `${v.id} entero`);
+      assert.ok(v.occupants.every((o) => o === null), `${v.id} vacío`);
+    }
+    const moto2 = [...room.vehicles.values()].find((v) => v.type === 'moto');
+    assert.ok(Math.hypot(moto2.x - motoSpawn.x, moto2.z - motoSpawn.z) < 1, 'la moto vuelve a su punto');
+    assert.notEqual(a.state, PLAYER_STATE.VEHICLE);
+    assert.equal(a.vehicleId, null);
+  });
 });

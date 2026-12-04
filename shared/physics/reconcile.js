@@ -12,6 +12,7 @@
 
 import { SIM_DT, PLAYER_STATE, MOVE_MODE } from '../config.js';
 import { stepPlayer } from './playerController.js';
+import { VEHICLE_CARRY_FIELDS } from './vehicleController.js';
 
 /** Estado interno de la simulación que no viaja en el snapshot y debe arrastrarse entre pasos. */
 export const PREDICTION_CARRY_FIELDS = Object.freeze([
@@ -28,9 +29,15 @@ export const PREDICTION_CARRY_FIELDS = Object.freeze([
  * @param {Record<string, any>} src
  * @returns {Record<string, any>}
  */
-export function capturePredictionCarry(src) {
+export function capturePredictionCarry(src, vehicle = null) {
   const out = {};
   for (const k of PREDICTION_CARRY_FIELDS) out[k] = src[k];
+  // Conduciendo: también los campos internos del vehículo (dirección, turbo, giro...)
+  if (vehicle) {
+    const vc = {};
+    for (const k of VEHICLE_CARRY_FIELDS) vc[k] = vehicle[k];
+    out.vehicleCarry = vc;
+  }
   return out;
 }
 
@@ -42,7 +49,8 @@ export function capturePredictionCarry(src) {
  * @param {Record<string, any>} fallback jugador local: valores de respaldo si falta algo
  * @param {Array<Record<string, any>>} unackedSteps pasos con seq > lastSeq, en orden
  * @param {any} map
- * @param {{ reloading?: boolean, eventsOut?: any }} [options]
+ * @param {{ reloading?: boolean, eventsOut?: any, vehicleSnap?: Record<string, any> | null, vehicle?: any }} [options] vehicleSnap:
+ *   el vehículo que conduce, tal como llegó en el snapshot (se re-simula con él y queda en probe.vehicle)
  * @returns {Record<string, any>} probe
  */
 export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps, map, options = {}) {
@@ -94,8 +102,26 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   }
   probe.proneLockTimer ||= 0;
 
+  probe.seat = snap.seat ?? fallback.seat;
+  probe.vehicleId = snap.vehicleId ?? fallback.vehicleId;
+  let stepOptions = options;
+  if (options.vehicleSnap) {
+    // Copia reutilizable del vehículo del servidor + sus campos internos en lastSeq
+    const veh = (probe.vehicle ??= {});
+    Object.assign(veh, options.vehicleSnap);
+    // Los campos internos (giro, turbo, enderezado) no viajan en la fila: los del paso confirmado; si ese paso fue
+    // caminando (recién subido), los de la predicción actual o 0
+    const vc = carry?.vehicleCarry ?? fallback.vehiclePred ?? null;
+    for (const k of VEHICLE_CARRY_FIELDS) {
+      const v = vc ? vc[k] : veh[k];
+      veh[k] = Number.isFinite(v) ? v : 0;
+    }
+    stepOptions = probe._vehicleStepOptions ??= {};
+    Object.assign(stepOptions, options);
+    stepOptions.vehicle = veh;
+  }
   for (let i = 0; i < unackedSteps.length; i++) {
-    stepPlayer(probe, unackedSteps[i], SIM_DT, map, options);
+    stepPlayer(probe, unackedSteps[i], SIM_DT, map, stepOptions);
   }
   return probe;
 }

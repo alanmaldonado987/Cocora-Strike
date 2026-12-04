@@ -391,6 +391,8 @@ const net = new NetworkManager(scene, {
     hud.setPracticeMode(practiceMatch);
     localPlayer.resetSights();
     if (practiceMatch) localPlayer.grantAllSights(); // práctica: todas las miras para probarlas
+    // Accesorios que el servidor ya da al empezar (Equipos con «Arsenal completo», práctica)
+    localPlayer.syncAttachments(data.players?.[net.selfId]?.attachments);
     if (data.practice) {
       hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
@@ -642,7 +644,7 @@ const net = new NetworkManager(scene, {
       applyLootedInventory(data);
       // Mira: va al inventario de accesorios y se monta sola en el arma compatible (el servidor ya la registró)
       if (data.sight) localPlayer.grantSight(data.sight);
-      if (data.type === 'suppressor') localPlayer.grantSuppressor();
+      if (data.suppressor) localPlayer.grantSuppressor();
       hud.showToast(`+ Recogido: ${lootItemLabel(data)}`);
     }
   },

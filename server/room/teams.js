@@ -411,6 +411,7 @@ export const teamsMethods = {
     p.medkits = 0;
     p.bandages = 1;
     p.armor = 0;
+    p.attachments = {}; // «Arsenal completo» los da todos (givePracticeArsenal); el cliente los recibe en GAME_STARTED
     if (mode === 'all') {
       this.givePracticeArsenal(p);
       p.reserveAmmo = 360;

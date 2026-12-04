@@ -492,7 +492,9 @@ export class GameRoom {
         seat: p.vehicleId ? p.seat : -1,
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
-        unlockedWeapons: serializeUnlockedWeapons(p.weapons)
+        unlockedWeapons: serializeUnlockedWeapons(p.weapons),
+        // Miras y silenciador (el cliente los sincroniza al empezar la partida o la ronda)
+        attachments: p.attachments || {}
       };
     }
     return out;

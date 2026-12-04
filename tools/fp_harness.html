@@ -17,6 +17,7 @@ import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
 import { WEAPONS } from '/shared/config.js';
 import { planReload } from '/shared/reloadPlan.js';
+import { mountLootAttachments } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
@@ -237,6 +238,8 @@ const msun = new THREE.DirectionalLight('#ffffff', 1.8); msun.position.set(-2, 3
 window.modelShot = async (cfg) => {
   const { weapon = 'assault_rifle', skin, view = 'side', zoom = 1 } = cfg;
   const m = createWeaponVariantMesh(weapon, skin);
+  // Accesorios montados como en el botín del suelo (lootSight / lootSup)
+  if (cfg.lootSight || cfg.lootSup) mountLootAttachments(m, weapon, skin || weapon, { sight: cfg.lootSight, suppressor: !!cfg.lootSup });
   modelScene.add(m);
   m.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(m);

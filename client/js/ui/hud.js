@@ -30,6 +30,7 @@ import {
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
+import { ARMOR_MAX } from '/shared/armor.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
 import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
@@ -97,7 +98,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     toastTimeout = setTimeout(() => ui.statusToast.classList.add('hidden'), 2200);
   }
 
-  function spawnFloatingDamage(hitPoint, damage, isCrit = false) {
+  function spawnFloatingDamage(hitPoint, damage, isCrit = false, armorDamage = 0) {
     if (!ui.floatingDmgLayer || !hitPoint) return;
     projVec.set(hitPoint.x, hitPoint.y + 0.4, hitPoint.z);
     projVec.project(camera);
@@ -110,10 +111,13 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     const el = document.createElement('div');
-    el.className = `dmg-pop${isCrit ? ' crit' : ''}`;
+    // Golpe que se comió el blindaje: en gris con el escudo (y lo que pasó a la salud, si algo pasó)
+    const armorOnly = armorDamage > 0 && damage <= 0;
+    el.className = `dmg-pop${isCrit ? ' crit' : ''}${armorOnly ? ' armor' : ''}`;
     el.style.left = `${sx + (Math.random() - 0.5) * 24}px`;
     el.style.top = `${sy}px`;
-    el.textContent = isCrit ? `-${damage} ★` : `-${damage}`;
+    const shield = armorDamage > 0 ? `🛡-${armorDamage}` : '';
+    el.textContent = armorOnly ? shield : `${isCrit ? `-${damage} ★` : `-${damage}`}${shield ? ` ${shield}` : ''}`;
     ui.floatingDmgLayer.appendChild(el);
     setTimeout(() => el.remove(), 750);
   }
@@ -276,6 +280,15 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     if (hudCache.hpCeil !== hpLabel) {
       hudCache.hpCeil = hpLabel;
       setTextIfChanged(hudCache, 'hpText', ui.hpText, hpLabel);
+    }
+
+    // Blindaje (barra gris bajo la salud): vacío se ve apagado, para recordar que existe el chaleco
+    if (ui.armorFill) {
+      const armorNow = Math.max(0, Math.min(ARMOR_MAX, Number(spec ? spec.armor : localPlayer.armor) || 0));
+      const armorPct = Math.round((armorNow / ARMOR_MAX) * 1000) / 10;
+      setStyleIfChanged(hudCache, 'armorW', ui.armorFill, 'width', `${armorPct}%`);
+      setTextIfChanged(hudCache, 'armorText', ui.armorText, String(Math.ceil(armorNow)));
+      toggleClassIfChanged(hudCache, 'armorEmpty', ui.armorBar, 'empty', armorNow <= 0);
     }
 
     // Aliento: visible nadando o mientras se recupera; aviso al ahogarse

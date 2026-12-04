@@ -410,6 +410,7 @@ export const teamsMethods = {
     p.reserveAmmo = 24;
     p.medkits = 0;
     p.bandages = 1;
+    p.armor = 0;
     if (mode === 'all') {
       this.givePracticeArsenal(p);
       p.reserveAmmo = 360;

@@ -187,6 +187,7 @@ export class LocalPlayerController {
     this.cameraLandingOffset = 0;
 
     this.hp = 100;
+    this.armor = 0; // blindaje (shared/armor.js), lo manda el servidor
     this.kills = 0;
     this.equipped = 'fists';
     this.weapons = createWeaponInventory();

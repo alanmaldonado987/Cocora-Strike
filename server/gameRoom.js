@@ -190,6 +190,7 @@ export class GameRoom {
       spectating: false,
       hp: 100,
       maxHp: 100,
+      armor: 0, // blindaje (0..ARMOR_MAX, shared/armor.js): absorbe balas al cuerpo
       breath: SWIM_CONFIG.maxBreath, // aliento para nadar; a 0 empieza a ahogarse
       throwables: {}, // explosivos lanzables que lleva: { idDeVariante: cantidad }
       team: null, // bando en una partida del modo Equipos ('A' | 'B'); null en Battle Royale
@@ -455,6 +456,7 @@ export class GameRoom {
         alive: p.alive,
         hp: p.hp,
         maxHp: p.maxHp,
+        armor: p.armor || 0,
         kills: p.kills,
         state: p.state,
         x: quantize(p.x, 3),

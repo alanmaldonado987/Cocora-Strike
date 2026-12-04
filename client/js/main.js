@@ -570,6 +570,7 @@ const net = new NetworkManager(scene, {
     const me = snapshot.players?.[net.selfId];
     if (me) {
       localPlayer.hp = me.hp;
+      localPlayer.armor = me.armor || 0;
       localPlayer.kills = me.kills;
       localPlayer.medkits = me.medkits;
       localPlayer.bandages = me.bandages ?? localPlayer.bandages;
@@ -721,11 +722,12 @@ const net = new NetworkManager(scene, {
     if (data.attackerId === net.selfId && data.targetId !== net.selfId) {
       audio.playHitmarker(data.isHeadshot);
       hud.showHitmarker(data.isHeadshot);
-      hud.spawnFloatingDamage(data.hitPoint, data.damage, data.isHeadshot);
+      hud.spawnFloatingDamage(data.hitPoint, data.damage, data.isHeadshot, data.armorDamage || 0);
       hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
     }
     if (data.targetId === net.selfId) {
       localPlayer.hp = data.hp;
+      if (data.armor !== undefined) localPlayer.armor = data.armor;
       if (data.source === 'fall') {
         audio.playFallImpact(data.damage);
         localPlayer.triggerCameraShake(Math.min(0.45, 0.14 + data.damage * 0.004), 0.38);
@@ -1100,6 +1102,7 @@ let practiceMatch = false;
 function applyLootedInventory(data) {
   audio.playPickup();
   if (data.hp !== undefined) localPlayer.hp = data.hp;
+  if (data.armor !== undefined) localPlayer.armor = data.armor;
   localPlayer.medkits = data.medkits;
   localPlayer.bandages = data.bandages ?? localPlayer.bandages;
   localPlayer.equipped = data.equipped;

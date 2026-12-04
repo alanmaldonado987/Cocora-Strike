@@ -572,6 +572,8 @@ export const LOOT_TYPES = {
   ammo: { id: 'ammo', label: 'Caja de Munición (+36)', color: '#84cc16', amount: 36, pickupRadius: 1.75, autoPickup: true },
   medkit: { id: 'medkit', label: 'Botiquín (+50 HP)', color: '#f43f5e', heal: 50, pickupRadius: 1.75, autoPickup: true },
   bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
+  // Chaleco antibalas: deja el blindaje al 100 % (cubre balas al cuerpo, no a la cabeza; ver shared/armor.js)
+  armor: { id: 'armor', label: 'Blindaje (100 %)', color: '#9ca3af', pickupRadius: 1.8, autoPickup: true },
   // Caja militar con inventario (shared/crate.js): se abre con E y se saquea desde un panel
   crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false },
   // Miras (accesorios): sight_red_dot, sight_holo, sight_x2_5, sight_x3, sight_x4, sight_night (ver shared/sights.js)

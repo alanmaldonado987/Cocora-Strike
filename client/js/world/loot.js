@@ -112,6 +112,27 @@ function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, f
     ring.position.set(-0.17, 0.05, 0);
     realShape.add(tube, ring);
     highlightMeshes.push(bodyMat, ringMat);
+  } else if (type === 'armor') {
+    // Chaleco antibalas tumbado: placa frontal gris acero, hombreras, bolsillos y una franja que brilla
+    const vestMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.75, metalness: 0.15, emissive: accentColor, emissiveIntensity: 0.18 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.4, metalness: 0.6, emissive: accentColor, emissiveIntensity: 0.3 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.85 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, 0.5), vestMat);
+    body.position.y = 0.05;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.32), plateMat);
+    plate.position.set(0, 0.105, 0.02);
+    realShape.add(body, plate);
+    for (const sx of [-0.14, 0.14]) {
+      const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.14), strapMat);
+      shoulder.position.set(sx, 0.08, -0.27);
+      realShape.add(shoulder);
+    }
+    for (const px of [-0.13, 0, 0.13]) {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.09), strapMat);
+      pouch.position.set(px, 0.12, 0.21);
+      realShape.add(pouch);
+    }
+    highlightMeshes.push(vestMat, plateMat);
   } else if (type === 'medkit') {
     const extMed = createExternalMedkitLootMesh();
     realShape.add(extMed.group);
@@ -278,8 +299,8 @@ export const lootMethods = {
         eraModel = item.variant
           ? createWeaponVariantMesh(lootSlot(item.type), item.variant)
           : createCocoraModel(ERA_WEAPON_MODEL[item.type]);
-      } else if (sightIdFromLootType(item.type) || item.type === 'suppressor') {
-        eraModel = null; // las miras y el silenciador usan la forma procedural de abajo
+      } else if (sightIdFromLootType(item.type) || item.type === 'suppressor' || item.type === 'armor') {
+        eraModel = null; // las miras, el silenciador y el chaleco usan la forma procedural de abajo
       } else {
         eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
       }

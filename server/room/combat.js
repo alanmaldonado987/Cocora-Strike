@@ -20,6 +20,7 @@ import { VEHICLE_TYPES, seatCanShoot, SEATED_LEGS } from '../../shared/vehicles.
 import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
+import { absorbWithArmor } from '../../shared/armor.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
 
 // Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
@@ -502,6 +503,11 @@ export const combatMethods = {
       if (victim.reviving) this.cancelRevive(victim);
     }
 
+    // Blindaje: las balas al cuerpo lo gastan primero (la cabeza, las explosiones y el resto van directo a la salud)
+    const shield = absorbWithArmor(victim.armor, amount, sourceName, isHeadshot);
+    victim.armor = shield.armor;
+    const armorHit = shield.absorbed;
+    amount = shield.damage;
     victim.hp = Math.max(0, victim.hp - amount);
     // Muñeco de práctica: muestra el impacto y vuelve a vida completa (nunca cae)
     const dummyHp = victim.hp;
@@ -512,6 +518,8 @@ export const combatMethods = {
       targetName: victim.name,
       attackerId: attacker ? attacker.id : null,
       damage: amount,
+      armorDamage: armorHit,
+      armor: victim.armor,
       hp: dummyHp,
       maxHp: victim.maxHp,
       isHeadshot,

@@ -1015,6 +1015,40 @@ kbd {
   text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.95);
 }
 
+/* Blindaje (bajo la barra de salud): gris acero; vacío queda apagado */
+.armor-bar-bg {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  background: rgba(9, 13, 22, 0.9);
+  border: 2px solid var(--ink-outline);
+  outline: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.2s;
+}
+.armor-bar-bg.empty { opacity: 0.5; }
+.armor-bar-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #6b7280, #9ca3af, #d1d5db);
+  transition: width 0.16s ease-out;
+}
+.armor-bar-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.95);
+}
+
 /* Aliento al nadar (sobre la barra de salud) */
 .breath-bar-bg {
   position: relative;
@@ -1302,6 +1336,11 @@ kbd {
 .dmg-pop.crit {
   color: var(--yellow-col);
   font-size: 1.38rem;
+}
+
+/* El golpe se lo comió el blindaje */
+.dmg-pop.armor {
+  color: #cbd5e1;
 }
 
 @keyframes dmgFloatUp {

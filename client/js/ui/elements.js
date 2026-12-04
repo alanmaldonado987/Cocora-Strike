@@ -62,6 +62,9 @@ export function queryUiElements() {
   
     hpFill: document.getElementById('hp-fill'),
     hpText: document.getElementById('hp-text'),
+    armorBar: document.getElementById('armor-bar'),
+    armorFill: document.getElementById('armor-fill'),
+    armorText: document.getElementById('armor-text'),
     breathBar: document.getElementById('breath-bar'),
     breathFill: document.getElementById('breath-fill'),
     drownWarning: document.getElementById('drown-warning'),

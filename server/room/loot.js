@@ -16,6 +16,7 @@ import {
 } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
+import { ARMOR_MAX } from '../../shared/armor.js';
 import { takeFromCrate } from '../../shared/crate.js';
 import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType } from '../../shared/sights.js';
 import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE } from '../../shared/suppressor.js';
@@ -59,6 +60,10 @@ export function pickSightLootType(r) {
 /** Parte del botín al azar que son miras. */
 const SIGHT_LOOT_SHARE = 0.17;
 
+/** Parte del botín al azar que son chalecos de blindaje, y copias garantizadas en cada mapa. */
+const ARMOR_LOOT_SHARE = 0.06;
+const ARMOR_CATALOG_COPIES = 30;
+
 /** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
 const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
 
@@ -72,7 +77,9 @@ export const lootMethods = {
       let r = rng();
       if (r < SIGHT_LOOT_SHARE) return pickSightLootType(r / SIGHT_LOOT_SHARE);
       if (r < SIGHT_LOOT_SHARE + SUPPRESSOR_LOOT_SHARE) return SUPPRESSOR_LOOT_TYPE;
-      r = (r - SIGHT_LOOT_SHARE - SUPPRESSOR_LOOT_SHARE) / (1 - SIGHT_LOOT_SHARE - SUPPRESSOR_LOOT_SHARE);
+      const extras = SIGHT_LOOT_SHARE + SUPPRESSOR_LOOT_SHARE;
+      if (r < extras + ARMOR_LOOT_SHARE) return 'armor';
+      r = (r - extras - ARMOR_LOOT_SHARE) / (1 - extras - ARMOR_LOOT_SHARE);
       if (r < 0.1) return 'pistol';
       if (r < 0.18) return 'revolver';
       if (r < 0.27) return 'shotgun';
@@ -95,6 +102,10 @@ export const lootMethods = {
 
     // 1) El catálogo completo primero, repartido al azar entre los puntos de botín del mapa
     const required = [...catalogLootEntries(), ...sightCatalogEntries()];
+    // Chalecos mezclados por todo el catálogo (no al final): caen en casas y en campo abierto por igual
+    for (let i = 0; i < ARMOR_CATALOG_COPIES; i++) {
+      required.splice(Math.floor(rng() * (required.length + 1)), 0, { type: 'armor', variant: null });
+    }
     const spawns = [...this.map.lootSpawns];
     for (let i = spawns.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -362,6 +373,10 @@ export const lootMethods = {
       p.attachments ??= {};
       if (p.attachments.suppressor) return false;
       p.attachments.suppressor = true;
+    } else if (item.type === 'armor') {
+      // Chaleco: deja el blindaje al máximo (si ya está lleno, se queda en el suelo)
+      if ((p.armor || 0) >= ARMOR_MAX) return false;
+      p.armor = ARMOR_MAX;
     } else if (item.type === 'ammo') {
       p.reserveAmmo += LOOT_TYPES.ammo.amount;
     } else if (item.type === 'medkit') {
@@ -387,6 +402,7 @@ export const lootMethods = {
       sight: sightIdFromLootType(item.type) || undefined,
       attachments: p.attachments,
       hp: p.hp,
+      armor: p.armor || 0,
       medkits: p.medkits,
       bandages: p.bandages,
       equipped: p.equipped,

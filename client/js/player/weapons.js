@@ -693,6 +693,17 @@ export const weaponMethods = {
     this.suppressorOwned = true;
   },
 
+  /** Accesorios que manda el servidor al empezar (sin avisos): miras y silenciador. */
+  syncAttachments(att) {
+    this.ensureSightState();
+    if (!att) return;
+    for (const id of Object.keys(att)) {
+      if (!att[id]) continue;
+      if (id === 'suppressor') this.suppressorOwned = true;
+      else if (SIGHTS[id] && id !== 'iron' && !SIGHTS[id].factory) this.sights[id] = true;
+    }
+  },
+
   // ==================== SILENCIADOR (accesorio) ====================
 
   /** Silenciador recogido del suelo: queda puesto en las armas con rosca. */

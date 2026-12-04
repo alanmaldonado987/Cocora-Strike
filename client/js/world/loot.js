@@ -7,7 +7,10 @@ import { LOOT_TYPES } from '/shared/mapData.js';
 import { SIGHTS, sightIdFromLootType } from '/shared/sights.js';
 import { createDetailedWeaponMesh } from '../player/weapons.js';
 import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
-import { createWeaponVariantMesh } from '../player/weaponVariants.js';
+import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVariants.js';
+import { measureWeapon } from '../player/weaponAnchors.js';
+import { setIronSightsFolded } from '../player/ironSights.js';
+import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
 import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
 import { keyHint } from '../core/settings.js';
@@ -63,7 +66,52 @@ function lootWeaponScale(type) {
 export function lootItemLabel(item) {
   if (item.type === 'crate') return item.ownerName ? `caja de ${item.ownerName}` : item.airdrop ? 'paquete de suministros' : 'caja militar';
   const variant = item.variant ? getWeaponVariant(lootSlot(item.type), item.variant) : null;
-  return variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
+  const base = variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
+  // Arma con accesorios montados: "Carabina M4 + Mira 3x + silenciador"
+  const onWeapon = Object.hasOwn(WEAPON_VARIANTS, lootSlot(item.type));
+  if (!onWeapon) return base;
+  const sight = item.sight && SIGHTS[item.sight] ? ` + ${SIGHTS[item.sight].short}` : '';
+  return base + sight + (item.suppressor ? ' + silenciador' : '');
+}
+
+// Puntos de montaje de mira y boca del cañón por modelo de arma (se miden una vez)
+const _lootAnchors = new Map();
+const _lootBore = new Map();
+const _lootScale = new THREE.Vector3();
+
+/**
+ * Accesorios que trae montados un arma del suelo (item.sight / item.suppressor), a tamaño real sobre el modelo aún
+ * sin escalar (luego crecen con él). La retícula no se dibuja en el suelo (su vidrio depende del ojo de quien apunta).
+ */
+export function mountLootAttachments(model, slot, modelKey, item) {
+  model.updateWorldMatrix(true, true);
+  const k = 1 / (model.getWorldScale(_lootScale).x || 1);
+  const spec = item.sight ? SIGHTS[item.sight] : null;
+  // El francotirador trae su óptica de fábrica: la nocturna solo se nombra
+  if (spec && slot !== 'sniper') {
+    if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, measureWeapon(model, slot));
+    const a = _lootAnchors.get(modelKey);
+    const obj = a ? createMountedOptic(spec) : null;
+    if (obj) {
+      obj.traverse((o) => {
+        if (o.userData?.isReticle) o.visible = false;
+      });
+      obj.scale.setScalar(k);
+      obj.position.set(a.sightX, a.sightTop + (obj.userData.below || 0) * k, a.mountZ);
+      model.add(obj);
+      setIronSightsFolded(model, true);
+    }
+  }
+  if (item.suppressor) {
+    if (!_lootBore.has(modelKey)) _lootBore.set(modelKey, measureBoreFront(model));
+    const front = _lootBore.get(modelKey);
+    if (front) {
+      const sup = createSuppressorModel(slot);
+      sup.scale.multiplyScalar(k);
+      sup.position.set(front.x, front.y, front.z - 0.01 * k);
+      model.add(sup);
+    }
+  }
 }
 
 // Representación procedural anterior (respaldo si un GLB no cargó)
@@ -306,6 +354,7 @@ export const lootMethods = {
       }
       if (eraModel) {
         if (isWeapon) {
+          if (item.sight || item.suppressor) mountLootAttachments(eraModel, lootSlot(item.type), item.variant || item.type, item);
           // Arma tumbada de lado sobre el suelo
           eraModel.scale.multiplyScalar(lootWeaponScale(item.type));
           eraModel.rotation.z = Math.PI / 2 - 0.12;

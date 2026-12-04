@@ -18,8 +18,8 @@ import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { ARMOR_MAX } from '../../shared/armor.js';
 import { takeFromCrate } from '../../shared/crate.js';
-import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType } from '../../shared/sights.js';
-import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE } from '../../shared/suppressor.js';
+import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType, compatibleSights } from '../../shared/sights.js';
+import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE, canSuppress } from '../../shared/suppressor.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
 const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, mortar_60mm: 3, tatuco: 3, throwable: 3 };
@@ -42,11 +42,13 @@ export function catalogLootEntries() {
 /** Miras garantizadas en el mapa (copias según su rareza) y tabla de aparición al azar (pesos). */
 export function sightCatalogEntries() {
   const out = [];
-  for (const id of ATTACHABLE_SIGHT_IDS) for (let c = 0; c < SIGHTS[id].lootCopies; c++) out.push({ type: sightLootType(id), variant: null });
+  for (const id of ATTACHABLE_SIGHT_IDS) for (let c = 0; c < SIGHTS[id].lootCopies * SIGHT_COPY_MULT; c++) out.push({ type: sightLootType(id), variant: null });
   // Silenciadores: unos pocos garantizados (son raros)
   for (let c = 0; c < SUPPRESSOR_LOOT_COPIES; c++) out.push({ type: SUPPRESSOR_LOOT_TYPE, variant: null });
   return out;
 }
+/** Copias sueltas de cada mira por mapa = lootCopies x esto. */
+const SIGHT_COPY_MULT = 2;
 const SIGHT_WEIGHT_TOTAL = ATTACHABLE_SIGHT_IDS.reduce((sum, id) => sum + SIGHTS[id].lootWeight, 0);
 /** Elige una mira al azar según su rareza (punto rojo común ... visión nocturna rara). @param {number} r 0..1 */
 export function pickSightLootType(r) {
@@ -59,6 +61,27 @@ export function pickSightLootType(r) {
 }
 /** Parte del botín al azar que son miras. */
 const SIGHT_LOOT_SHARE = 0.17;
+
+/**
+ * Armas del suelo que vienen con una mira compatible montada (y con silenciador): con solo ~20 miras sueltas en un
+ * valle de 520 m casi no se encontraban. Al recoger el arma, la mira (y el silenciador) pasan a los accesorios.
+ */
+export const WEAPON_SIGHT_CHANCE = 0.5;
+export const WEAPON_SUPPRESSOR_CHANCE = 0.15;
+/** El francotirador solo admite la nocturna (rara): sale montada mucho menos. */
+const SNIPER_NIGHT_CHANCE = 0.12;
+
+/** Mira al azar entre las compatibles con el arma, según su rareza. @param {string} weaponId @param {number} r 0..1 */
+export function pickWeaponSight(weaponId, r) {
+  const list = compatibleSights(weaponId);
+  const total = list.reduce((s, id) => s + SIGHTS[id].lootWeight, 0);
+  let acc = r * total;
+  for (const id of list) {
+    acc -= SIGHTS[id].lootWeight;
+    if (acc <= 0) return id;
+  }
+  return list[list.length - 1] || null;
+}
 
 /** Parte del botín al azar que son chalecos de blindaje, y copias garantizadas en cada mapa. */
 const ARMOR_LOOT_SHARE = 0.06;
@@ -170,6 +193,14 @@ export const lootMethods = {
       const forced = pending.shift();
       const type = forced ? forced.type : randomLootType();
       this.createLootItem(type, safe.x, safe.y, safe.z, safe.onFlatStructure, forced ? forced.variant : randomVariant(type));
+    }
+
+    // 2) Accesorios montados en las armas del suelo (al azar en cada partida)
+    for (const item of this.loot.values()) {
+      const compat = compatibleSights(item.type);
+      const chance = compat.length === 1 && compat[0] === 'night' ? SNIPER_NIGHT_CHANCE : WEAPON_SIGHT_CHANCE;
+      if (compat.length && rng() < chance) item.sight = pickWeaponSight(item.type, rng());
+      if (canSuppress(item.type) && rng() < WEAPON_SUPPRESSOR_CHANCE) item.suppressor = true;
     }
   },
 
@@ -381,6 +412,12 @@ export const lootMethods = {
       if (p.equipped === 'fists' || (p.isBot && wSpec.slot > (WEAPONS[p.equipped]?.slot || 0))) {
         p.equipped = item.type;
       }
+      // Accesorios que traía montados el arma
+      if (item.sight || item.suppressor) {
+        p.attachments ??= {};
+        if (item.sight) p.attachments[item.sight] = true;
+        if (item.suppressor) p.attachments.suppressor = true;
+      }
     } else if (sightIdFromLootType(item.type)) {
       // Mira: va al inventario de accesorios de quien la recoge (el cliente la monta sola en el arma compatible)
       const sightId = sightIdFromLootType(item.type);
@@ -418,7 +455,8 @@ export const lootMethods = {
     // ...y el inventario completo (incluida la mira recogida y sus accesorios) solo para el dueño
     const privateEvent = {
       ...publicEvent,
-      sight: sightIdFromLootType(item.type) || undefined,
+      sight: sightIdFromLootType(item.type) || item.sight || undefined,
+      suppressor: item.type === SUPPRESSOR_LOOT_TYPE || item.suppressor || undefined,
       attachments: p.attachments,
       hp: p.hp,
       armor: p.armor || 0,

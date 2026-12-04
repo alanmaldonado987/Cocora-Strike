@@ -357,6 +357,8 @@ export const lobbyMethods = {
       p.reserveAmmo = 24;
       p.medkits = 0;
       p.bandages = 1;
+      // Accesorios de cero en cada partida (antes los de la práctica seguían en el servidor y no en el cliente)
+      p.attachments = {};
       // En la partida libre (práctica) se empieza con todo el arsenal para probarlo sin buscar botín
       if (this.practice && !p.isBot) this.givePracticeArsenal(p);
       p.healingUntil = 0;

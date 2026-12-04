@@ -26,8 +26,12 @@ const LOBBY_CHAT_KEEP = 40;
 export const lobbyMethods = {
   addHumanPlayer(socket, nickname) {
     // JOIN_LOBBY repetido desde el mismo socket (doble clic, reintento): antes reemplazaba al jugador por uno
-    // nuevo y, en plena partida, lo dejaba muerto/espectador. Ahora solo se reconfirma el id y la sala.
+    // nuevo y, en plena partida, lo dejaba muerto/espectador. Ahora se reconfirma el id y la sala y, si trae otro
+    // apodo (el jugador lo cambió en la sala), se actualiza para todos sin tener que recargar la página.
     if (this.players.has(socket.id)) {
+      const current = this.players.get(socket.id);
+      const name = String(nickname || '').trim().slice(0, 16);
+      if (name && current.name !== name) current.name = name;
       socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
       this.broadcastLobbyState?.();
       return;

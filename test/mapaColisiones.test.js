@@ -135,17 +135,20 @@ test('terreno: el suelo de cada edificio queda a la cota de su piso (ninguna niv
   }
 });
 
-test('botín: los puntos con tipo preferido lo conservan', () => {
+test('botín: los puntos con tipo preferido que reciben botín lo conservan', () => {
   const room = createRoom();
   room.spawnInitialLoot(createRNG(1234));
   const items = [...room.loot.values()];
   const preferred = room.map.lootSpawns.filter((sp) => sp.preferredType);
   assert.ok(preferred.length > 5);
+  let filled = 0;
   for (const sp of preferred) {
     const it = items.find((i) => Math.abs(i.x - sp.x) < 0.01 && Math.abs(i.z - sp.z) < 0.01 && Math.abs(i.y - sp.y) < 0.01);
-    assert.ok(it, 'el punto debe tener botín');
+    if (!it) continue; // cada partida deja vacía una parte de los puntos fijos
+    filled++;
     assert.equal(it.type, sp.preferredType, `punto (${sp.x.toFixed(1)}, ${sp.z.toFixed(1)})`);
   }
+  assert.ok(filled > 0, 'algún punto preferido recibe botín');
 });
 
 test('botín: no se recoge a mano a través de paredes y LOOT_PICKED no filtra el inventario a los demás', () => {

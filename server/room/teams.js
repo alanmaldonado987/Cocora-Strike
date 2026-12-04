@@ -271,7 +271,7 @@ export const teamsMethods = {
     this.loot.clear();
     this.wildlife.clear();
     if (cfg.loot) {
-      this.spawnInitialLoot(tm.roundRng);
+      this.spawnInitialLoot(); // botín al azar en cada ronda
       this.filterTeamLoot();
     }
     if (cfg.wildlife) this.spawnInitialWildlife(tm.roundRng);

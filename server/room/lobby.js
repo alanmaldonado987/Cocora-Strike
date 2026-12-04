@@ -329,7 +329,7 @@ export const lobbyMethods = {
     this.resetExplosives();
     this.resetAirdrops();
     this.resetVehicles();
-    this.spawnInitialLoot(rng);
+    this.spawnInitialLoot(); // botín al azar en cada partida (no sale de la semilla del mapa)
     this.spawnInitialWildlife(rng);
 
     let seatCounter = 0;

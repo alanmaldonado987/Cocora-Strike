@@ -64,11 +64,24 @@ const SIGHT_LOOT_SHARE = 0.17;
 const ARMOR_LOOT_SHARE = 0.06;
 const ARMOR_CATALOG_COPIES = 30;
 
+/**
+ * Parte de los puntos fijos del mapa (casas, miradores…) que reciben botín en cada partida. El resto se deja vacío y
+ * su botín va a sitios al azar del valle, así que cada partida cambia qué casas tienen algo y dónde cae en el campo.
+ */
+const LOOT_SPOT_USE = 0.65;
+/** Sitios al azar del valle que se llenan siempre, además de los que dejan libres los puntos fijos vacíos. */
+const LOOT_FIELD_SPOTS = 65;
+
 /** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
 const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
 
 export const lootMethods = {
-  spawnInitialLoot(rng) {
+  /**
+   * Reparte el botín de la partida. Por defecto usa Math.random: el mapa es el mismo en todas las partidas, pero el
+   * botín no (las pruebas pueden pasar un generador con semilla para repetirlo).
+   * @param {() => number} [rng]
+   */
+  spawnInitialLoot(rng = Math.random) {
     this.loot.clear();
     this.nextLootId = 1;
 
@@ -106,7 +119,10 @@ export const lootMethods = {
     for (let i = 0; i < ARMOR_CATALOG_COPIES; i++) {
       required.splice(Math.floor(rng() * (required.length + 1)), 0, { type: 'armor', variant: null });
     }
-    const spawns = [...this.map.lootSpawns];
+    // Solo una parte de los puntos fijos (elegida al azar) recibe botín esta partida
+    const allSpawns = this.map.lootSpawns || [];
+    const spawns = allSpawns.filter(() => rng() < LOOT_SPOT_USE);
+    const skippedSpots = allSpawns.length - spawns.length;
     for (let i = spawns.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [spawns[i], spawns[j]] = [spawns[j], spawns[i]];
@@ -138,7 +154,9 @@ export const lootMethods = {
     const pending = pendingCatalog;
 
     // Puntos sueltos por el valle; si aún queda catálogo (armas o miras) se siguen buscando sitios hasta colocarlo todo
-    for (let i = 0; i < 65 || (pending.length > 0 && i < 600); i++) {
+    const fieldSpots = LOOT_FIELD_SPOTS + skippedSpots;
+    let placedInField = 0;
+    for (let i = 0; (placedInField < fieldSpots || pending.length > 0) && i < 1500; i++) {
       const wx = (rng() - 0.5) * 520;
       const wz = (rng() - 0.5) * 520;
       if (Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;
@@ -148,6 +166,7 @@ export const lootMethods = {
 
       this.map.exclusion.register(wx, wz, 0.9);
       const safe = this.map.findSafeLootPlacement(wx, gy, wz);
+      placedInField++;
       const forced = pending.shift();
       const type = forced ? forced.type : randomLootType();
       this.createLootItem(type, safe.x, safe.y, safe.z, safe.onFlatStructure, forced ? forced.variant : randomVariant(type));

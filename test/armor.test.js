@@ -78,3 +78,15 @@ test('blindaje: hay chalecos repartidos por el mapa y viaja en el snapshot', () 
   b.armor = 55;
   assert.equal(room.serializePlayers().b.armor, 55);
 });
+
+test('botín: cambia de sitio entre partidas (no sale de la semilla del mapa)', () => {
+  const { room } = playingRoom();
+  const where = () => new Set([...room.loot.values()].map((it) => `${it.type}@${it.x.toFixed(1)},${it.z.toFixed(1)}`));
+  room.spawnInitialLoot();
+  const first = where();
+  room.spawnInitialLoot();
+  const second = where();
+  const same = [...first].filter((k) => second.has(k)).length;
+  assert.ok(same < first.size * 0.5, `la mayoría del botín cambia (${same} de ${first.size} repetidos)`);
+  assert.ok(first.size > 200, `sigue habiendo mucho botín (${first.size})`);
+});

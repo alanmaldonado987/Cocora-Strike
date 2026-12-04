@@ -2012,11 +2012,17 @@ select:disabled {
 }
 .lobby-v2 .lb-chat-head { display: none; }
 .lobby-v2 .lb-chat-list {
-  margin: 0; padding: 0; list-style: none; max-height: 132px; overflow-y: auto; scrollbar-width: none;
+  margin: 0; padding: 0 8px 0 0; list-style: none; max-height: 150px; overflow-y: auto; overscroll-behavior: contain;
   font-size: 14px; line-height: 1.4; color: #f1f5f9;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  scrollbar-width: thin; scrollbar-color: rgba(250, 204, 21, 0.7) rgba(15, 23, 42, 0.35);
 }
-.lobby-v2 .lb-chat-list::-webkit-scrollbar { display: none; }
+/* Desvanecido arriba solo cuando hay mensajes más viejos por encima (lobbyChat.js pone .has-more) */
+.lobby-v2 .lb-chat-list.has-more {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px); mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+.lobby-v2 .lb-chat-list::-webkit-scrollbar { width: 6px; }
+.lobby-v2 .lb-chat-list::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.35); border-radius: 3px; }
+.lobby-v2 .lb-chat-list::-webkit-scrollbar-thumb { background: rgba(250, 204, 21, 0.7); border-radius: 3px; }
 .lobby-v2 .lb-chat-line { margin: 1px 0; overflow-wrap: anywhere; }
 .lobby-v2 .lb-chat-line::before { content: '[Sala] '; font-weight: 800; color: #facc15; }
 .lobby-v2 .lb-chat-line time { display: none; }
@@ -2031,7 +2037,7 @@ select:disabled {
 .lobby-v2 .lb-chat-input::placeholder { color: rgba(226, 232, 240, 0.55); }
 .lobby-v2 .lb-chat-input:focus { outline: none; border-bottom-color: #facc15; }
 .lobby-v2 .lb-chat-send { padding: 2px 6px; border: 0; background: transparent; color: #facc15; font-size: 16px; font-weight: 900; cursor: pointer; text-shadow: inherit; }
-@media (max-height: 700px) { .lobby-v2 .lb-chat-list { max-height: 84px; } }
+@media (max-height: 700px) { .lobby-v2 .lb-chat-list { max-height: 96px; } }
 
 /* Panel de conducción (client/js/ui/hud.js): abajo a la derecha, sobre el panel del arma */
 .vehicle-hud {

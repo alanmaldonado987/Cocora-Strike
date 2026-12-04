@@ -41,6 +41,10 @@ export function createLobbyChat({ root, net, getSelfId }) {
   const list = root.querySelector('.lb-chat-list');
   const input = root.querySelector('.lb-chat-input');
   const seen = new Set();
+  // Desvanecido arriba solo si hay mensajes ocultos por encima; la rueda desplaza el chat y no la sala
+  const updateFade = () => list.classList.toggle('has-more', list.scrollTop > 2);
+  list.addEventListener('scroll', updateFade, { passive: true });
+  list.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 
   root.querySelector('.lb-chat-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -72,6 +76,7 @@ export function createLobbyChat({ root, net, getSelfId }) {
     list.insertAdjacentHTML('beforeend', chatLineHtml(msg, getSelfId()));
     while (list.children.length > MAX_SHOWN) list.firstElementChild.remove();
     if (nearBottom || msg.from === getSelfId()) list.scrollTop = list.scrollHeight;
+    updateFade();
   }
 
   return {
@@ -80,6 +85,7 @@ export function createLobbyChat({ root, net, getSelfId }) {
     setHistory(messages) {
       for (const m of messages || []) add(m);
       list.scrollTop = list.scrollHeight;
+      updateFade();
     }
   };
 }

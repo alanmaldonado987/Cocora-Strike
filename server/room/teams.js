@@ -66,7 +66,8 @@ export function findTeamBases(map, rng, zone) {
   };
   let best = null;
   for (let i = 0; i < 60; i++) {
-    const r = i < 40 ? 30 + rng() * 110 : rng() * 200;
+    // Mapa completo: el centro va cerca del medio del valle para que las bases (muy separadas) quepan
+    const r = zone.fullMap ? rng() * 40 : i < 40 ? 30 + rng() * 110 : rng() * 200;
     const a = rng() * Math.PI * 2;
     const cx = Math.cos(a) * r;
     const cz = Math.sin(a) * r;
@@ -258,7 +259,7 @@ export const teamsMethods = {
     // Como en Battle Royale: el avión cruza por encima de la zona de combate y cada uno salta cuando quiere
     // (el reloj de la ronda descuenta el vuelo y la caída)
     this.plane = cfg.planeDrop
-      ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: tm.zone.radius + 45 })
+      ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: Math.min(tm.zone.radius + 45, WORLD_HALF + 30) })
       : null;
     if (this.plane && tm.roundEndsAt) tm.roundEndsAt += Math.round((this.plane.maxDuration + PLANE_LANDING_SEC) * 1000);
 

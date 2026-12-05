@@ -23,21 +23,30 @@ const HUNTER_HALF_LEN = 0.16;
 /**
  * Línea de mira de los modelos con miras propias: alza (rz, ry), punto de mira (fz, fy) y desvío lateral x del centro
  * de las miras (algunos modelos las tienen corridas unos milímetros), en metros. Opcional: trim (caja de la pieza del
- * modelo que tapa la línea, se recorta) y peep / notch (el alza pasa a ser una dioptra fija o una muesca en U, en la
- * línea).
- * @type {Readonly<Record<string, { rz: number, ry: number, fz: number, fy: number, x?: number, trim?: { z0: number, z1: number, y0: number, anyVertex?: boolean }, peep?: boolean, notch?: boolean }>>}
+ * modelo que tapa la línea, se recorta), peep / notch (el alza pasa a ser una dioptra fija o una muesca en U, en la
+ * línea), rail (tramo plano del lomo donde se monta la óptica: altura `top` y z0..z1, medidos con
+ * tools/measure_iron_lines.mjs; viewmodel.js lo usa para colocar la óptica y el ojo en ADS) y hideWithOptic (nodos
+ * del modelo —alza y punto de mira de hierro— que se ocultan al montar una óptica para no taparla).
+ * @type {Readonly<Record<string, { rz: number, ry: number, fz: number, fy: number, x?: number, trim?: { z0: number, z1: number, y0: number, anyVertex?: boolean }, peep?: boolean, notch?: boolean, rail?: { top: number, z0: number, z1: number }, hideWithOptic?: string[] }>>}
  */
 export const IRON_LINES = Object.freeze({
   // Arsenal CC0: medidas con tools/measure_iron_lines.mjs sobre el modelo normalizado (cima del alza y del punto de mira)
-  'glb:makarov': { rz: 0.007, ry: 0.065, fz: 0.133, fy: 0.0642 },
-  'glb:revolver_357': { rz: 0.034, ry: 0.0951, fz: 0.21, fy: 0.0954 },
-  'glb:shotgun_870': { rz: 0.07, ry: 0.1087, fz: 0.71, fy: 0.114 },
-  'glb:mp5': { rz: 0.027, ry: 0.139, fz: 0.368, fy: 0.138 },
-  'glb:m4a1': { rz: 0.04, ry: 0.1379, fz: 0.445, fy: 0.1433 },
-  'glb:ak47': { rz: 0.228, ry: 0.1385, fz: 0.613, fy: 0.1426 },
+  // Riel: corredera plana (z 0.03..0.12, lomo a 0.062)
+  'glb:makarov': { rz: 0.007, ry: 0.065, fz: 0.133, fy: 0.0642, rail: { top: 0.062, z0: 0.03, z1: 0.12 } },
+  // Riel: costilla del cañón entre el alza y el punto de mira (lomo ~0.086)
+  'glb:revolver_357': { rz: 0.034, ry: 0.0951, fz: 0.21, fy: 0.0954, rail: { top: 0.086, z0: 0.08, z1: 0.19 } },
+  // Riel: lomo del cajón (~0.105)
+  'glb:shotgun_870': { rz: 0.07, ry: 0.1087, fz: 0.71, fy: 0.114, rail: { top: 0.105, z0: 0.12, z1: 0.24 } },
+  // Riel: tapa plana del cajón entre el tambor del alza y el guardamanos (0.1278)
+  'glb:mp5': { rz: 0.027, ry: 0.139, fz: 0.368, fy: 0.138, rail: { top: 0.1278, z0: 0.06, z1: 0.19 } },
+  // Riel: lomo plano del cajón y guardamanos (0.1072); el alza (nodos sight / sight_2) se oculta con óptica
+  'glb:m4a1': { rz: 0.04, ry: 0.1379, fz: 0.445, fy: 0.1433, rail: { top: 0.1072, z0: 0.08, z1: 0.4 }, hideWithOptic: ['sight', 'sight_2'] },
+  // Riel: montura alta sobre el bloque del alza (0.1385): el alza va fundida en la malla y no se puede ocultar
+  'glb:ak47': { rz: 0.228, ry: 0.1385, fz: 0.613, fy: 0.1426, rail: { top: 0.1385, z0: 0.17, z1: 0.31 } },
   // AWM: la línea es el eje óptico de la telescópica de fábrica (del ocular al objetivo), no miras de hierro
   'glb:awm': { rz: AWM_SCOPE.z - HUNTER_HALF_LEN, ry: AWM_SCOPE.railY + HUNTER_BELOW, fz: AWM_SCOPE.z + HUNTER_HALF_LEN, fy: AWM_SCOPE.railY + HUNTER_BELOW },
-  'glb:m249': { rz: 0.2297, ry: 0.2909, fz: 0.6402, fy: 0.2909 }
+  // Riel: tapa de alimentación (~0.26) tras el alza; el aro del alza y su base se ocultan con óptica
+  'glb:m249': { rz: 0.2297, ry: 0.2909, fz: 0.6402, fy: 0.2909, rail: { top: 0.26, z0: 0.31, z1: 0.43 }, hideWithOptic: ['rear_base', 'rear_ring'] }
 });
 
 /**
@@ -183,6 +192,8 @@ function topBetween(model, z0, z1) {
 const _trimmed = new WeakSet();
 /** Hojas abatibles de cada arma (fuera de userData: Object3D.clone copia userData con JSON). */
 const _buisOf = new WeakMap();
+/** Nodos de las miras de hierro del modelo que se ocultan con una óptica (IRON_LINES.hideWithOptic). */
+const _hiddenOf = new WeakMap();
 /**
  * Quita del modelo (geometría compartida, una vez) los triángulos cuyo centro cae en la caja `trim` (con anyVertex,
  * basta con que un vértice suba de y0: no quedan astillas de la pieza recortada). x1 opcional: solo a la izquierda de x1.
@@ -246,6 +257,12 @@ export function applyIronSights(model, variantId, makeMat, markShared) {
       model.add(rear);
     }
     model.userData.ironLine = line;
+    if (line.rail) model.userData.rail = { z0: line.rail.z0, z1: line.rail.z1, top: line.rail.top };
+    if (line.hideWithOptic) {
+      const parts = [];
+      model.traverse((o) => { if (line.hideWithOptic.includes(o.name)) parts.push(o); });
+      if (parts.length) _hiddenOf.set(model, parts);
+    }
     return;
   }
   const kit = KITS[variantId];
@@ -303,9 +320,9 @@ export function applyIronSights(model, variantId, makeMat, markShared) {
 
 /** Pliega (true) o levanta las miras abatibles de un arma (con óptica se pliegan para no taparla). */
 export function setIronSightsFolded(model, folded) {
-  const buis = model ? _buisOf.get(model) : null;
-  if (!buis) return;
-  for (const leaf of buis) leaf.rotation.x = folded ? leaf.userData.foldAngle : 0;
+  if (!model) return;
+  for (const part of _hiddenOf.get(model) || []) part.visible = !folded;
+  for (const leaf of _buisOf.get(model) || []) leaf.rotation.x = folded ? leaf.userData.foldAngle : 0;
 }
 
 // ---------- pasador de las granadas ----------

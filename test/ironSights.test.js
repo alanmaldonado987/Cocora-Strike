@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { IRON_LINES, applyIronSights, setIronSightsFolded } from '../client/js/player/ironSights.js';
 import { WEAPON_VARIANTS, DEFAULT_WEAPON_SKINS, sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { FIREARM_SLOTS } from '../shared/config.js';
+import { compatibleSights } from '../shared/sights.js';
 
 const same = (m) => m;
 const noop = () => {};
@@ -98,4 +99,31 @@ test('granada: addGrenadePin no toca las granadas que ya traen su anilla como pi
     addGrenadePin(other, id, same, noop);
     assert.equal(other.children.length, 0, id);
   }
+});
+
+test('riel: cada arma que acepta ópticas tiene riel medido', () => {
+  // El AWM (sniper) lleva su telescópica de fábrica y solo admite visión nocturna: queda fuera
+  for (const slot of [...FIREARM_SLOTS, 'lmg_m60']) {
+    if (slot === 'sniper' || compatibleSights(slot).length === 0) continue;
+    const id = WEAPON_VARIANTS[slot][0].id;
+    const m = new THREE.Group();
+    applyIronSights(m, id, same, noop);
+    const rail = m.userData.rail;
+    assert.ok(rail, `${slot}: sin riel`);
+    assert.ok(rail.z1 > rail.z0 && Number.isFinite(rail.top), `${slot}: riel ${JSON.stringify(rail)}`);
+    // El riel queda entre el alza y el punto de mira de la línea (la óptica no se sale del arma)
+    assert.ok(rail.z0 > -0.1 && rail.z1 < IRON_LINES[id].fz + 0.05, `${slot}: riel fuera del arma`);
+  }
+});
+
+test('riel: las miras de hierro que estorban a la óptica se ocultan con una montada', () => {
+  const m = new THREE.Group();
+  const part = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), new THREE.MeshBasicMaterial());
+  part.name = 'sight_2';
+  m.add(part);
+  applyIronSights(m, 'glb:m4a1', same, noop);
+  setIronSightsFolded(m, true);
+  assert.equal(part.visible, false);
+  setIronSightsFolded(m, false);
+  assert.equal(part.visible, true);
 });

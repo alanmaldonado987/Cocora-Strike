@@ -115,3 +115,28 @@ reimporta sin su mira y monta `hunter_scope` como el francotirador clásico. La 
 - [ ] **Step 3:** capturas `*_hip` y `*_ads` de nuevo; comparar en una hoja antes/después.
 - [ ] **Step 4:** `npm run lint`, `npm run typecheck`, `npm test` → solo fallan los 3 tests de mapa ya conocidos.
 - [ ] **Step 5: Commit** `feat(primera-persona): postura baja y mano de apoyo por arma`.
+
+### Task 5: Fogonazo y trazadora desde la boca real del arma (primera persona)
+
+Añadida a pedido del usuario: el disparo debe verse salir del cañón real y la bala ir exactamente a la cruz, en cadera
+y al apuntar, como en los shooters modernos.
+
+**Files:**
+- Modify: `client/js/player/weapons.js` (punto `_fxMuzzle` en primera persona, hoy un desfase fijo de cámara)
+- Modify: `client/js/player/viewmodel.js` (método que da la boca del arma de primera persona en el mundo)
+- Modify: `client/js/main.js` / `client/js/world/effects.js` solo si la trazadora local necesita otro origen
+- Test: `test/viewmodelMuzzle.test.js` (función pura de proyección)
+
+**Interfaces:**
+- Produces: `projectViewmodelPoint(pointInVmCamera, vmCamera, worldCamera, depth, out)` (pura, en un módulo sin
+  imports de navegador) y `getMuzzleWorld(out)` en el rig de primera persona.
+
+- [ ] **Step 1: Test que falla** `'boca: un punto en el centro de la vista del viewmodel cae en el eje de la cámara del mundo'`
+  y `'boca: un punto abajo a la derecha sigue abajo a la derecha tras proyectar'` (cámaras con FOV distintos).
+- [ ] **Step 2:** ejecutarlo → FALLA.
+- [ ] **Step 3:** implementar la proyección (NDC con la cámara del viewmodel, reproyección con la del mundo a la
+  profundidad de la boca) y usarla para el fogonazo y el inicio de la trazadora local. El rayo del impacto sigue
+  saliendo del ojo hacia la cruz (no cambia).
+- [ ] **Step 4:** test → PASA; capturas de disparo en cadera y apuntando (pistola, AK-47, AWM): el fogonazo en la boca
+  del cañón visible y la trazadora saliendo de ahí hacia la cruz.
+- [ ] **Step 5: Commit** `feat(primera-persona): fogonazo y trazadora desde la boca real del arma`.

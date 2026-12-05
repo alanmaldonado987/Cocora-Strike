@@ -141,6 +141,9 @@ function toArchitecturalStructureMaterial(src) {
     emissiveIntensity: 0.08,
     side: src.side ?? THREE.FrontSide,
     transparent: src.transparent,
+    // Vidrios translúcidos y pintura por vértice de las fincas horneadas (tools/bake_casas_3d.mjs)
+    opacity: src.opacity ?? 1,
+    vertexColors: Boolean(src.vertexColors),
     alphaTest: src.alphaTest || 0
   });
   mat.name = src.name;

@@ -4,7 +4,12 @@
 
 import { BOT_AI_CONFIG, GAME_PHASE, PLAYER_STATE } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
-import { distanceToCell, findUnsupportedCells, markCellsDestroyed } from '../../shared/map/destructibleHouses.js';
+import {
+  DH_BULLET_DAMAGE_MULT,
+  distanceToCell,
+  findUnsupportedCells,
+  markCellsDestroyed
+} from '../../shared/map/destructibleHouses.js';
 
 const _doorSpatialQueryBuf = [];
 
@@ -84,7 +89,7 @@ export const interactablesMethods = {
   damageHousesByBlast(x, y, z, cfg) {
     const reach = cfg.radius * 0.5;
     for (const h of this.map.destructibleHouses || []) {
-      if (Math.hypot(h.x - x, h.z - z) > reach + 11) continue;
+      if (Math.hypot(h.x - x, h.z - z) > reach + 12) continue;
       const broken = [];
       for (const cell of h.cells.values()) {
         if (cell.destroyed) continue;
@@ -93,19 +98,38 @@ export const interactablesMethods = {
         cell.hp -= Math.round(cfg.damage * 1.5 * (1 - 0.85 * (d / reach)));
         if (cell.hp <= 0) broken.push(cell.c);
       }
-      if (!broken.length) continue;
-      markCellsDestroyed(h, broken);
-      const fallen = findUnsupportedCells(h);
-      markCellsDestroyed(h, fallen);
-      this.io.emit(S2C.HOUSE_CHUNKS_DESTROYED, {
-        house: h.id,
-        cells: broken,
-        fallen,
-        x: Math.round(x * 100) / 100,
-        y: Math.round(y * 100) / 100,
-        z: Math.round(z * 100) / 100
-      });
+      this.breakHouseCells(h, broken, x, y, z);
     }
+  },
+
+  /**
+   * Disparo que pega en un fragmento de casa (colisionador 'house_chunk'): le resta una parte del daño del arma.
+   * @param {{ house: number, cell: number }} meta
+   * @param {number} damage daño del proyectil (ya con multiplicadores y caída por distancia)
+   * @param {{ x: number, y: number, z: number }} point punto de impacto
+   */
+  damageHouseCellByShot(meta, damage, point) {
+    const h = this.map.destructibleHouses?.[meta?.house];
+    const cell = h?.cells.get(meta.cell);
+    if (!cell || cell.destroyed) return;
+    cell.hp -= Math.max(1, Math.round(damage * DH_BULLET_DAMAGE_MULT));
+    if (cell.hp <= 0) this.breakHouseCells(h, [cell.c], point.x, point.y, point.z);
+  },
+
+  /** Destruye fragmentos, derrumba los que quedan sin apoyo y avisa a todos. */
+  breakHouseCells(h, broken, x, y, z) {
+    if (!broken.length) return;
+    markCellsDestroyed(h, broken);
+    const fallen = findUnsupportedCells(h);
+    markCellsDestroyed(h, fallen);
+    this.io.emit(S2C.HOUSE_CHUNKS_DESTROYED, {
+      house: h.id,
+      cells: broken,
+      fallen,
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      z: Math.round(z * 100) / 100
+    });
   },
 
   serializeBrokenWindows() {

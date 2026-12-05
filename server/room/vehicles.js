@@ -216,6 +216,8 @@ export const vehiclesMethods = {
         const r = resolveSlidingHorizontal(this.map, cx, y + 0.07, cz, c.r + 0.3, t.height);
         if (Math.hypot(r.x - cx, r.z - cz) > 0.01) return false;
       }
+      // Helicóptero: nada alto (árbol, palma, muro) bajo el disco del rotor, con 2,4 m de margen
+      if (t.flight?.rotorRadius && !this.rotorClear(px, pz, y, t.flight.rotorRadius + 2.4)) return false;
       return this.map.getSlopeAt(px, pz) < 0.35;
     };
     if (free(x, z)) return { x, z };
@@ -228,6 +230,18 @@ export const vehiclesMethods = {
       }
     }
     return { x, z };
+  },
+
+  /** ¿Ningún colisionador de más de 1 m sobre el suelo `y` a menos de `radius` (en planta) de (x, z)? */
+  rotorClear(x, z, y, radius) {
+    for (const c of this.map.colliders.queryNear(x, z, radius + 2)) {
+      if (c.enabled === false || (c.maxY ?? Infinity) <= y + 1) continue;
+      const cx = c.x ?? (c.minX + c.maxX) / 2;
+      const cz = c.z ?? (c.minZ + c.maxZ) / 2;
+      const r = c.r ?? Math.hypot((c.maxX - c.minX) / 2, (c.maxZ - c.minZ) / 2);
+      if (Math.hypot(cx - x, cz - z) - r < radius) return false;
+    }
+    return true;
   },
 
   /**

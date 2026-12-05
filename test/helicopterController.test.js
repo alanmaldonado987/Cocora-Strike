@@ -143,9 +143,10 @@ function worstPenetration(map, v) {
 
 test('contra una casa y un tronco no los atraviesa', () => {
   const map = realMap();
-  // Casa de Salento con la cara sur en z = −27,1 (la de test/vehicleController.test.js), a 1,5 m del suelo
-  const g = map.getGroundHeightAt(56, -75, 99);
-  const h = flying(56, g + 1.5, -75, 0);
+  // Casa de Salento con la cara sur en z = −27,1 (la de test/vehicleController.test.js), a 1,5 m del suelo; sale de
+  // z = −64, pasada la roca que hay en z = −66,7 en esta semilla
+  const g = map.getGroundHeightAt(56, -64, 99);
+  const h = flying(56, g + 1.5, -64, 0);
   let crash = 0;
   let worst = 0;
   run(h, inp(1), 6, map, createVehicleEvents(), (s, e) => {

@@ -41,6 +41,10 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
   colonial_park: { dims: [12.838, 2.157, 13.0], size: 13.0 },
   // Casa de Salento destructible (Meshy): no se coloca aquí sino en destructibleHouses.js, por fragmentos
   salento_destructible: { dims: [12.0, 7.671, 11.692], size: 12.0 },
+  // Fincas de "Modelos 3D/Elementos 3D/Casas 3D" (tools/bake_casas_3d.mjs): también destructibles por fragmentos
+  finca_destructible: { dims: [13.4, 7.93, 11.01], size: 13.4 },
+  finca_modular_v1: { dims: [10.974, 6.49, 9.187], size: 10.974 },
+  finca_modular_v2: { dims: [13.57, 7.143, 11.768], size: 13.57 },
   // Modelos de CocoraStrikeUnity (tools/import_unity_assets.mjs)
   ruined_house: { dims: [0.95, 0.55, 0.94], size: 10 },
   uh1h_wreck: { dims: [0.96, 0.28, 0.19], size: 14 },

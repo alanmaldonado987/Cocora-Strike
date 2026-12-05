@@ -386,6 +386,9 @@ export const combatMethods = {
           if (win && !win.broken) {
             this.shatterWindow(win);
           }
+        } else if (worldHit.collider.tag === 'house_chunk') {
+          // Casas destructibles: cada impacto le quita vida al fragmento; al llegar a 0 se rompe (y lo que cuelgue)
+          this.damageHouseCellByShot(worldHit.collider.meta, wSpec.damage * damageMult * falloff, endPoint);
         }
       }
     }

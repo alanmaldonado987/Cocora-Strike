@@ -15,7 +15,7 @@ import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS, WEAPON_VA
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { installMuzzleFlash } from './muzzleFlash.js';
 import { createOpticModel } from './opticModels.js';
-import { applyIronSights, V2_PARTS_REPLACED_BY_KIT, addGrenadePin, GRENADE_PIN_NAME } from './ironSights.js';
+import { applyIronSights, V2_PARTS_REPLACED_BY_KIT, addGrenadePin, GRENADE_PIN_NAME, AWM_SCOPE } from './ironSights.js';
 
 /** Piezas de las granadas v2 que son el pasador y su anilla (frag y aturdidora; el ignitor del humo). */
 const GRENADE_PIN_PARTS = ['pasador', 'ignitor'];
@@ -309,7 +309,7 @@ function createClassicV1(slot) {
   return m;
 }
 
-/** Altura (m) del lomo del cajón del francotirador clásico sin su mira (donde apoyan los anillos), una vez. */
+/** Altura (m) del lomo del cajón del francotirador clásico (v1) sin su mira, medida una vez (la AWM pasa la suya). */
 let _hunterRailY = null;
 
 /**
@@ -328,11 +328,16 @@ export function createMountedOptic(sight) {
   return optic;
 }
 
-/** Telescópica de cazador sobre el cajón del francotirador clásico, a tamaño real, con el ocular sobre la empuñadura. */
-function mountHunterScope(m) {
+/**
+ * Telescópica de cazador sobre el cajón, a tamaño real. Sin `railY` mide el lomo del cajón (francotirador clásico v1).
+ * @param {THREE.Object3D} m arma
+ * @param {number|null} railY altura del lomo donde apoyan los anillos
+ * @param {number} z posición del centro del tubo
+ */
+function mountHunterScope(m, railY = null, z = 0.12) {
   const optic = createMountedOptic(SIGHTS.hunter_scope);
   if (!optic) return;
-  if (_hunterRailY === null) {
+  if (railY === null && _hunterRailY === null) {
     // Lo más alto del cajón entre la empuñadura y el guardamanos, cerca del eje (sin la mira, que ya no está)
     m.updateMatrixWorld(true);
     let top = -Infinity;
@@ -347,7 +352,7 @@ function mountHunterScope(m) {
     });
     _hunterRailY = Number.isFinite(top) ? top : 0.06;
   }
-  optic.position.set(0, _hunterRailY + optic.userData.below, 0.12);
+  optic.position.set(0, (railY ?? _hunterRailY) + optic.userData.below, z);
   optic.traverse((o) => (o.userData.isOptic = true));
   m.add(optic);
 }
@@ -360,7 +365,11 @@ function buildVariant(slot, variant) {
     // Granadas del arsenal CC0: la anilla ya viene como pieza aparte ('pin'); viewmodel.js la quita al prepararla
     const pin = m && slot === 'throwable' ? m.getObjectByName('pin') : null;
     if (pin) pin.name = GRENADE_PIN_NAME;
-    return m ? withIronSights(finishWeapon(m, slot, null), variant.id) : null;
+    if (!m) return null;
+    const model = withIronSights(finishWeapon(m, slot, null), variant.id);
+    // La AWM trae su telescópica de cazador de fábrica (el GLB ya no tiene la suya)
+    if (slot === 'sniper') mountHunterScope(model, AWM_SCOPE.railY, AWM_SCOPE.z);
+    return model;
   }
   const tpl = getTemplate(slot, variant);
   if (!tpl) return null;

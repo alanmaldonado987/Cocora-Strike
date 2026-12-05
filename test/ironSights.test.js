@@ -35,10 +35,9 @@ test('miras de hierro: cada línea va del alza al punto de mira, hacia la boca y
 });
 
 test('miras de hierro: las 8 armas de fuego del arsenal tienen su línea medida', () => {
-  // El AWM lleva mira telescópica; las demás, miras de hierro medidas en su modelo
+  // El AWM mide su línea sobre el eje de la telescópica de fábrica; las demás, miras de hierro medidas en su modelo
   for (const slot of [...FIREARM_SLOTS, 'lmg_m60']) {
     const id = WEAPON_VARIANTS[slot][0].id;
-    if (id === 'glb:awm') continue;
     assert.ok(IRON_LINES[id], `${slot}: falta la línea de mira de ${id}`);
   }
   // Una apariencia retirada vuelve a la predeterminada

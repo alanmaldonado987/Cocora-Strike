@@ -12,6 +12,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
+ * Telescópica de cazador de fábrica de la AWM (weaponVariants.js la monta con estos valores): altura (m) del lomo del
+ * cajón medida con tools/measure_iron_lines.mjs (franja central, entre z 0.08 y 0.30) y z del centro del tubo.
+ */
+export const AWM_SCOPE = Object.freeze({ railY: 0.161, z: 0.17 });
+// Del modelo del cazador (opticModels.js, housing 'hunter'): eje a 4.6 cm sobre la base de los anillos y tubo de 32 cm
+const HUNTER_BELOW = 0.046;
+const HUNTER_HALF_LEN = 0.16;
+
+/**
  * Línea de mira de los modelos con miras propias: alza (rz, ry), punto de mira (fz, fy) y desvío lateral x del centro
  * de las miras (algunos modelos las tienen corridas unos milímetros), en metros. Opcional: trim (caja de la pieza del
  * modelo que tapa la línea, se recorta) y peep / notch (el alza pasa a ser una dioptra fija o una muesca en U, en la
@@ -26,6 +35,8 @@ export const IRON_LINES = Object.freeze({
   'glb:mp5': { rz: 0.027, ry: 0.139, fz: 0.368, fy: 0.138 },
   'glb:m4a1': { rz: 0.04, ry: 0.1379, fz: 0.445, fy: 0.1433 },
   'glb:ak47': { rz: 0.228, ry: 0.1385, fz: 0.613, fy: 0.1426 },
+  // AWM: la línea es el eje óptico de la telescópica de fábrica (del ocular al objetivo), no miras de hierro
+  'glb:awm': { rz: AWM_SCOPE.z - HUNTER_HALF_LEN, ry: AWM_SCOPE.railY + HUNTER_BELOW, fz: AWM_SCOPE.z + HUNTER_HALF_LEN, fy: AWM_SCOPE.railY + HUNTER_BELOW },
   'glb:m249': { rz: 0.2297, ry: 0.2909, fz: 0.6402, fy: 0.2909 }
 });
 

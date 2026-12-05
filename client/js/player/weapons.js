@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
-import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, getWeaponVariant } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh } from './weaponVariants.js';
 import {
   WEAPONS,
@@ -761,9 +761,10 @@ export const weaponMethods = {
     return true;
   },
 
-  /** ¿El francotirador en mano es el clásico (v1), con la telescópica de cazador 3-9x? */
+  /** ¿El francotirador en mano trae la telescópica de cazador 3-9x de fábrica (marca factoryScope de su variante)? */
   hasHunterScope() {
-    return this.weaponSkins?.sniper === 'v1';
+    const id = this.weaponSkins?.sniper;
+    return getWeaponVariant('sniper', id)?.factoryScope === 'hunter_scope';
   },
 
   /** Niveles de zoom de la óptica del francotirador: 8x/16x, o 3x/6x/9x con la de cazador. */

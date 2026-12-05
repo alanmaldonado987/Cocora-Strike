@@ -11,7 +11,7 @@
 //   - cafetero: machete cafetero procedural del juego
 // @ts-check
 
-/** @typedef {{ id: string, label: string, source: 'v1' | 'v2' | 'glb' | 'melee' | 'cafetero', ref?: string, size?: number }} WeaponVariant */
+/** @typedef {{ id: string, label: string, source: 'v1' | 'v2' | 'glb' | 'melee' | 'cafetero', ref?: string, size?: number, factoryScope?: string }} WeaponVariant  (factoryScope: id de la mira de fábrica que trae el arma, p. ej. 'hunter_scope') */
 
 /** @type {Readonly<Record<string, readonly WeaponVariant[]>>} */
 export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly WeaponVariant[]>} */ ({
@@ -23,7 +23,7 @@ export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly 
   smg: Object.freeze([{ id: 'glb:mp5', label: 'Subfusil HK MP5', source: 'glb', ref: 'mp5' }]),
   assault_rifle: Object.freeze([{ id: 'glb:m4a1', label: 'Carabina M4A1', source: 'glb', ref: 'm4a1' }]),
   rifle: Object.freeze([{ id: 'glb:ak47', label: 'Fusil AK-47', source: 'glb', ref: 'ak47' }]),
-  sniper: Object.freeze([{ id: 'glb:awm', label: 'Francotirador AWM .338', source: 'glb', ref: 'awm' }]),
+  sniper: Object.freeze([{ id: 'glb:awm', label: 'Francotirador AWM .338', source: 'glb', ref: 'awm', factoryScope: 'hunter_scope' }]),
   // Armas pesadas (tecla 8): un modelo cada una
   lmg_m60: Object.freeze([{ id: 'glb:m249', label: 'Ametralladora M249', source: 'glb', ref: 'm249' }]),
   hmg_m2: Object.freeze([{ id: 'glb:m2_50cal', label: 'Ametralladora M2 .50', source: 'glb', ref: 'm2_50cal' }]),

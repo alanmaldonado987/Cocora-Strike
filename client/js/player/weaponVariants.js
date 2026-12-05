@@ -368,7 +368,7 @@ function buildVariant(slot, variant) {
     if (!m) return null;
     const model = withIronSights(finishWeapon(m, slot, null), variant.id);
     // La AWM trae su telescópica de cazador de fábrica (el GLB ya no tiene la suya)
-    if (slot === 'sniper') mountHunterScope(model, AWM_SCOPE.railY, AWM_SCOPE.z);
+    if (variant.factoryScope === 'hunter_scope') mountHunterScope(model, AWM_SCOPE.railY, AWM_SCOPE.z);
     return model;
   }
   const tpl = getTemplate(slot, variant);

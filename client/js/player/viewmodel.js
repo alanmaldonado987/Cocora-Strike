@@ -14,13 +14,14 @@ import { createFirstPersonArms } from './soldierAvatar.js';
 import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
-import { hipPose } from './viewmodelPose.js';
+import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
+const _fpHipRot = [0, 0, 0];
 const _fpAdsPos = new THREE.Vector3();
 const _fpPos = new THREE.Vector3();
 const _fpTarget = new THREE.Vector3();
@@ -490,7 +491,7 @@ export class FirstPersonWeaponRig {
     _fpBox.setFromObject(holder);
     if (!Number.isFinite(_fpBox.max.z)) return;
     const rear = _fpBox.max.z; // punto del arma más cercano a la cámara (en el espacio del pivote del arma)
-    const hip = ud.hipPos ? ud.hipPos.z : hipPose(weaponId).pos[2];
+    const hip = ud.hipPos ? ud.hipPos.z : hipPose(weaponId).pos?.[2] ?? -0.34;
     const ads = ud.adsPos ? ud.adsPos.z : -0.35;
     ud.zShiftHip = Math.max(0, hip + rear - -FP_MIN_CLEARANCE_HIP);
     // Con la línea de mira calculada (applyAds) el alivio del ojo ya garantiza el despeje
@@ -613,7 +614,10 @@ export class FirstPersonWeaponRig {
       obj.scale.setScalar(k);
       obj.userData.belowLocal = obj.userData.below * k;
       obj.userData.rearLocal = obj.userData.rear * k;
-      obj.userData.reliefLocal = (spec.eyeReliefM || 0.14) * k;
+      // Pistola y revólver con óptica: también a medio brazo (EYE_RELIEF); con los 14-16 cm de la óptica los
+      // antebrazos subían en vertical y los guantes tapaban la corredera
+      const handgun = weaponId === 'pistol' || weaponId === 'revolver';
+      obj.userData.reliefLocal = Math.max(spec.eyeReliefM || 0.14, handgun ? EYE_RELIEF[weaponId] : 0) * k;
       if (obj.userData.piggyY) obj.userData.piggyYLocal = obj.userData.piggyY * k;
       obj.position.set(a.sightX, a.sightTop + obj.userData.belowLocal, a.mountZ);
       mesh.add(obj);
@@ -709,7 +713,8 @@ export class FirstPersonWeaponRig {
     // brazos quedan doblados con el codo abajo en vez de estirados desde el borde de la pantalla)
     // Postura de cadera por arma (viewmodelPose.js): baja a la derecha con el cañón casi horizontal hacia la mira
     const hp = hipPose(this.currentWeapon);
-    _fpHipPos.fromArray(hp.pos);
+    // Arma blanca y explosivo (pos null): su posición va abajo (fists) o en userData.hipPos; si no, la de siempre
+    _fpHipPos.fromArray(hp.pos ?? FP_HIP_POSE.legacy.pos);
     _fpAdsPos.set(0.095, -0.172, -0.35);
     if (this.currentWeapon === 'fists') {
       _fpHipPos.set(0.28, -0.22, -0.42);
@@ -720,7 +725,7 @@ export class FirstPersonWeaponRig {
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
     // Giro de cadera (sin apuntar): se deshace al apuntar para que la mira quede centrada
-    const hipK = 1 - this.adsBlend;
+    const hr = hipRotation(this.currentWeapon, this.adsBlend, _fpHipRot);
 
     const customHip = holder?.userData.hipPos;
     if (customHip) _fpHipPos.copy(customHip);
@@ -739,9 +744,9 @@ export class FirstPersonWeaponRig {
     _fpPos.y += bobY + this.swayY * swayK - this.sprintBlend * 0.04 - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);
     _fpPos.z += this.recoilZ + this.sprintBlend * 0.05;
 
-    let rotX = hp.rot[0] * hipK + this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0);
-    let rotY = hp.rot[1] * hipK + this.sprintBlend * 0.45 + this.swayX * 1.5;
-    let rotZ = hp.rot[2] * hipK - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + this.sprintBlend * 0.22 - this.swayX * 1.6;
+    let rotX = hr[0] + this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0);
+    let rotY = hr[1] + this.sprintBlend * 0.45 + this.swayX * 1.5;
+    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + this.sprintBlend * 0.22 - this.swayX * 1.6;
 
     if (this.meleeProgress > 0) {
       this.meleeProgress += dt * 3.2;

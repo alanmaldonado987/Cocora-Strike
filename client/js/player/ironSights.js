@@ -35,8 +35,8 @@ export const IRON_LINES = Object.freeze({
   'glb:makarov': { rz: 0.007, ry: 0.065, fz: 0.133, fy: 0.0642, rail: { top: 0.062, z0: 0.03, z1: 0.12 } },
   // Riel: costilla del cañón entre el alza y el punto de mira (lomo ~0.086)
   'glb:revolver_357': { rz: 0.034, ry: 0.0951, fz: 0.21, fy: 0.0954, rail: { top: 0.086, z0: 0.08, z1: 0.19 } },
-  // Riel: lomo del cajón (~0.105)
-  'glb:shotgun_870': { rz: 0.07, ry: 0.1087, fz: 0.71, fy: 0.114, rail: { top: 0.105, z0: 0.12, z1: 0.24 } },
+  // Riel: lomo del cajón (~0.105). Alza (ojo) a 0.113, unos mm sobre el lomo: a 0.1087 el cajón tapaba la cuenta
+  'glb:shotgun_870': { rz: 0.07, ry: 0.113, fz: 0.71, fy: 0.114, rail: { top: 0.105, z0: 0.12, z1: 0.24 } },
   // Riel: tapa plana del cajón entre el tambor del alza y el guardamanos (0.1278)
   'glb:mp5': { rz: 0.027, ry: 0.139, fz: 0.368, fy: 0.138, rail: { top: 0.1278, z0: 0.06, z1: 0.19 } },
   // Riel: lomo plano del cajón y guardamanos (0.1072); alza y punto de mira (sight, sight_2, front_post) se ocultan con óptica

@@ -5,10 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { FP_HIP_POSE, hipPose } from '../client/js/player/viewmodelPose.js';
+import { FP_HIP_POSE, hipPose, hipRotation } from '../client/js/player/viewmodelPose.js';
 import { FIREARM_SLOTS } from '../shared/config.js';
 
-const SLOTS = [...FIREARM_SLOTS, 'lmg_m60'];
+// Armas ajustadas en primera persona (las emplazadas conservan la postura anterior: ver último test)
+const SLOTS = [...FIREARM_SLOTS, 'lmg_m60', 'rocket_launcher', 'javelin'];
 /** Cámara del arma (viewmodel.js): 60° de campo vertical; pantalla 16:9. */
 const TAN_V = Math.tan((60 * Math.PI) / 360);
 const ASPECT = 16 / 9;
@@ -54,7 +55,25 @@ test('pistola y revólver a medio brazo (las manos lejos del ojo) y con la misma
   assert.ok(hipPose('pistol').pos[2] <= -0.45);
 });
 
-test('un arma sin postura propia usa la de las armas largas; el arma blanca conserva su giro', () => {
-  assert.equal(hipPose('hmg_m2'), FP_HIP_POSE.long);
-  assert.deepEqual(hipPose('fists').rot, [0, -0.035, 0]);
+test('armas emplazadas con la postura anterior; arma blanca y explosivo sin posición propia y con su giro', () => {
+  for (const id of ['hmg_m2', 'mortar_60mm', 'tatuco']) assert.equal(hipPose(id), FP_HIP_POSE.legacy, id);
+  assert.deepEqual(FP_HIP_POSE.legacy, { pos: [0.15, -0.19, -0.34], rot: [0, -0.035, 0] });
+  assert.equal(hipPose('un_arma_nueva'), FP_HIP_POSE.long);
+  for (const id of ['fists', 'throwable']) {
+    assert.equal(hipPose(id).pos, null, id);
+    assert.deepEqual(hipPose(id).rot, [0, -0.035, 0], id);
+  }
+});
+
+test('el giro de cadera es entero sin apuntar, a medias en la transición y nulo al apuntar (mira centrada)', () => {
+  const out = [9, 9, 9];
+  for (const id of [...SLOTS, 'hmg_m2', 'fists']) {
+    const r = hipPose(id).rot;
+    assert.deepEqual(hipRotation(id, 0, out), r, id);
+    hipRotation(id, 0.5, out);
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(out[i] - r[i] / 2) < 1e-12, id);
+    assert.ok(hipRotation(id, 1, out).every((v) => v === 0), id);
+    assert.ok(hipRotation(id, 1.3, out).every((v) => v === 0), `${id}: adsBlend fuera de rango`);
+  }
+  assert.equal(hipRotation('rifle', 0, out), out, 'escribe en el array dado');
 });

@@ -18,6 +18,7 @@ import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
+import { projectViewmodelPoint } from './muzzleProject.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -32,6 +33,7 @@ const _fpHandTmp = { x: 0, y: 0, z: 0 };
 const _fpQ2 = new THREE.Quaternion();
 const _fpQ3 = new THREE.Quaternion();
 const _fpV = new THREE.Vector3();
+const _fpMuzzle = new THREE.Vector3();
 const _fpV2 = new THREE.Vector3();
 const _fpV3 = new THREE.Vector3();
 const _fpM1 = new THREE.Matrix4();
@@ -563,6 +565,30 @@ export class FirstPersonWeaponRig {
     // tapan la vista, como en los shooters modernos). Con ópticas de poca distancia de ojo queda casi en 1 cm.
     const s = mesh.scale.x || 1;
     ud.adsNear = Math.max(FP_NEAR, Math.min(0.2, sightDist * s - 0.035));
+  }
+
+  /**
+   * Boca del arma de primera persona en el mundo: donde se ve el fogonazo del viewmodel (o la tapa del silenciador),
+   * llevada de la escena del arma a la del juego por su posición en pantalla (otro FOV), a la misma profundidad.
+   * @param {THREE.Vector3} out
+   * @param {THREE.PerspectiveCamera} worldCamera cámara del juego
+   * @returns {THREE.Vector3|null} null si no hay arma de fuego a la vista
+   */
+  getMuzzleWorld(out, worldCamera) {
+    const mesh = this.models[this.currentWeapon]?.userData.weaponMesh;
+    if (!mesh || this.currentWeapon === 'fists' || !this.pivot.visible) return null;
+    const sup = this.suppressorMount[this.currentWeapon];
+    if (sup) {
+      // Tapa frontal del silenciador (0,0,0.18 del modelo, escalado por su largo)
+      _fpMuzzle.set(0, 0, 0.18);
+      sup.localToWorld(_fpMuzzle);
+    } else {
+      const src = mesh.userData.muzzleFlash || mesh.userData.muzzleTip;
+      if (!src) return null;
+      src.getWorldPosition(_fpMuzzle);
+    }
+    this.camera.worldToLocal(_fpMuzzle);
+    return projectViewmodelPoint(_fpMuzzle, this.camera, worldCamera, Math.max(0.3, -_fpMuzzle.z), out);
   }
 
   /** Enrosca (o quita) el silenciador en la boca del cañón del arma indicada: solo cambia al cambiar de estado. */

@@ -479,11 +479,13 @@ export const weaponMethods = {
     this.fpRig.triggerFire(this.equipped, suppressed);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
       if (this.viewMode === 'first') {
-        // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
-        _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
-        this.camera.getWorldPosition(_fxMuzzle);
-        _fxMuzzle.addScaledVector(_fireCamDir, 0.8).addScaledVector(_fxRight, 0.13);
-        _fxMuzzle.y -= 0.13;
+        // La boca real del arma del viewmodel (reproyectada al mundo); si no se puede, el desfase fijo de antes
+        if (!this.getFirstPersonMuzzle(_fxMuzzle)) {
+          _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
+          this.camera.getWorldPosition(_fxMuzzle);
+          _fxMuzzle.addScaledVector(_fireCamDir, 0.8).addScaledVector(_fxRight, 0.13);
+          _fxMuzzle.y -= 0.13;
+        }
       } else if (this.avatar?.getMuzzleWorldPosition) {
         this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fxMuzzle);
       } else {
@@ -722,6 +724,13 @@ export const weaponMethods = {
     this.audio?.playSelect?.();
     this.onSuppressorChange?.(this.suppressorOn, false);
     return true;
+  },
+
+  /** Boca del arma de primera persona en el mundo (fogonazo y origen visual de la trazadora); false si no se ve. */
+  getFirstPersonMuzzle(out) {
+    if (this.viewMode !== 'first') return false;
+    this.camera.updateMatrixWorld();
+    return Boolean(this.fpRig.getMuzzleWorld?.(out, this.camera));
   },
 
   /** ¿El arma en mano (u otra) dispara silenciada ahora? */

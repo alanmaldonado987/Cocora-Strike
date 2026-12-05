@@ -33,9 +33,10 @@ export const COCORA_MODELS = Object.freeze({
   javelin: { url: 'weapons/javelin.glb', size: 1.2, yaw: Math.PI / 2, grip: 0.5 },
   // Arsenal (una sola versión por arma, packs CC0: tools/import_cc0_weapon.mjs). Todas traen la boca del cañón en
   // -Z (yaw π) y sus piezas sueltas (cargador, cerrojo, corredera…) como nodos con nombre. Medidas reales en metros;
-  // `grip` y `hand` medidos sobre la silueta lateral de cada modelo (empuñadura de pistola).
-  makarov: { url: 'weapons/makarov.glb', size: 0.161, yaw: Math.PI, grip: 0.13, hand: [0.02, 0] },
-  revolver_357: { url: 'weapons/revolver_357.glb', size: 0.27, yaw: Math.PI, grip: 0.2, hand: [-0.01, 0] },
+  // `grip` y `hand` medidos sobre la silueta lateral de cada modelo (empuñadura de pistola). `hand` = [y, z] del centro
+  // del puño: en la Makarov y el revólver va a media empuñadura (más arriba el puño tapaba la corredera y el alza).
+  makarov: { url: 'weapons/makarov.glb', size: 0.161, yaw: Math.PI, grip: 0.13, hand: [-0.03, 0] },
+  revolver_357: { url: 'weapons/revolver_357.glb', size: 0.27, yaw: Math.PI, grip: 0.2, hand: [-0.02, -0.02] },
   shotgun_870: { url: 'weapons/shotgun_870.glb', size: 1.05, yaw: Math.PI, grip: 0.3, hand: [0.03, 0] },
   mp5: { url: 'weapons/mp5.glb', size: 0.68, yaw: Math.PI, grip: 0.39, hand: [0, 0] },
   m4a1: { url: 'weapons/m4a1.glb', size: 0.84, yaw: Math.PI, grip: 0.25, hand: [0.005, 0] },

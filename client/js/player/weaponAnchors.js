@@ -14,11 +14,21 @@ const XS = [-0.02, 0, 0.02];
 /** Altura (m) de la línea de mira sobre el riel para cada tipo de mira (centro de la ventana sobre la base). */
 export const OPTIC_AXIS_ABOVE_RAIL = { tube_small: 0.026, reflex: 0.026, holo: 0.03, scope_low: 0.03, scope: 0.034, scope_nv: 0.036 };
 
-/** Distancia (m) entre el ojo y la parte trasera de la mira (alza u óptica) al apuntar, por tipo de arma. */
-export const EYE_RELIEF = { pistol: 0.3, revolver: 0.3, smg: 0.15, shotgun: 0.17, assault_rifle: 0.17, rifle: 0.18, sniper: 0.1, lmg_m60: 0.18 };
+/**
+ * Distancia (m) entre el ojo y la parte trasera de la mira (alza u óptica) al apuntar, por tipo de arma. Pistola y
+ * revólver a medio brazo (0.5): a 0.3 los hombros, más bajos que el ojo, subían los antebrazos casi en vertical y
+ * el dorso de las manos tapaba el alza.
+ */
+export const EYE_RELIEF = { pistol: 0.5, revolver: 0.5, smg: 0.15, shotgun: 0.17, assault_rifle: 0.17, rifle: 0.18, sniper: 0.1, lmg_m60: 0.18 };
 
-/** Fracción (desde la empuñadura hasta la boca) donde la mano de soporte agarra, por arma. */
-const SUPPORT_AT = { smg: 0.5, shotgun: 0.5, assault_rifle: 0.37, rifle: 0.37, sniper: 0.36, lmg_m60: 0.36, hmg_m2: 0.38, rocket_launcher: 0.45 };
+/**
+ * Fracción (desde la empuñadura hasta la boca) donde la mano de soporte agarra, por arma. Medidas sobre la silueta
+ * lateral del arsenal: la escopeta 870 a media bomba y el AK-47 a media madera del guardamanos (al 0.37 caía en la
+ * punta curva del cargador y la mano quedaba colgando bajo el arma).
+ */
+const SUPPORT_AT = { smg: 0.5, shotgun: 0.585, assault_rifle: 0.37, rifle: 0.56, sniper: 0.36, lmg_m60: 0.36, hmg_m2: 0.38, rocket_launcher: 0.45 };
+/** Armas cuyo apoyo va justo en SUPPORT_AT (sin buscar el tramo plano de la panza: ahí está la bomba o el cargador). */
+const SUPPORT_EXACT = new Set(['shotgun', 'rifle']);
 const SIGHT_WINDOW = { pistol: [0.02, 0.9], revolver: [0.02, 0.9] };
 
 const under = (o, root) => {
@@ -139,7 +149,7 @@ export function measureWeapon(root, slot) {
       if (ok && rs < 0) rs = i;
       if (!ok && rs >= 0) { if (i - rs > bl) { bl = i - rs; bs = rs; } rs = -1; }
     }
-    if (bs >= 0 && slot !== 'shotgun') szz = zAt(bs + (bl - 1) / 2);
+    if (bs >= 0 && !SUPPORT_EXACT.has(slot)) szz = zAt(bs + (bl - 1) / 2);
     // El tramo plano puede caer en el tubo de gases o junto a la boca: la mano no pasa de la mitad del guardamanos
     const span = tipZ - gripZ;
     const lo = gripZ + span * (sa - 0.1);

@@ -14,6 +14,7 @@ import { createFirstPersonArms } from './soldierAvatar.js';
 import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
+import { hipPose } from './viewmodelPose.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
@@ -61,9 +62,6 @@ const FP_ELBOW_POLE = { Left: new THREE.Vector3(-0.02, -0.8, -0.18), Right: new 
 const _fpPole = new THREE.Vector3();
 /** Mano de apoyo bajo el guardamanos: cuánto rodean los dedos (0 = hacia la boca, 1 = perpendiculares al cañón). */
 const SUPPORT_WRAP = 0.55;
-/** Posición de cadera del pivote del arma (cámara del arma): armas largas y cortas. */
-const FP_HIP_LONG = new THREE.Vector3(0.15, -0.19, -0.34);
-const FP_HIP_PISTOL = new THREE.Vector3(0.19, -0.175, -0.33);
 const FP_MIN_CLEARANCE_ADS = 0.16;
 // Frecuencias (rad/s) de los resortes críticamente amortiguados de las transiciones (sin rebote ni saltos de velocidad)
 // Velocidad de apuntado por arma (rad/s del resorte ADS): las pesadas tardan más en subir el arma al ojo
@@ -480,7 +478,7 @@ export class FirstPersonWeaponRig {
    * que se muestra (así el modelo ya está cargado) a partir de su caja envolvente, y desplaza el arma hacia delante
    * lo justo para que ninguna variante atraviese el plano cercano ni tape el centro de la vista.
    */
-  solveClearance(holder) {
+  solveClearance(holder, weaponId) {
     const ud = holder.userData;
     if (ud.clearanceDone) return;
     ud.clearanceDone = true;
@@ -492,8 +490,7 @@ export class FirstPersonWeaponRig {
     _fpBox.setFromObject(holder);
     if (!Number.isFinite(_fpBox.max.z)) return;
     const rear = _fpBox.max.z; // punto del arma más cercano a la cámara (en el espacio del pivote del arma)
-    const short = holder === this.models.pistol || holder === this.models.revolver;
-    const hip = ud.hipPos ? ud.hipPos.z : short ? FP_HIP_PISTOL.z : FP_HIP_LONG.z;
+    const hip = ud.hipPos ? ud.hipPos.z : hipPose(weaponId).pos[2];
     const ads = ud.adsPos ? ud.adsPos.z : -0.35;
     ud.zShiftHip = Math.max(0, hip + rear - -FP_MIN_CLEARANCE_HIP);
     // Con la línea de mira calculada (applyAds) el alivio del ojo ya garantiza el despeje
@@ -665,7 +662,7 @@ export class FirstPersonWeaponRig {
     const holder = this.models[this.currentWeapon];
     if (holder) {
       this.ensureAnchors(this.currentWeapon);
-      this.solveClearance(holder);
+      this.solveClearance(holder, this.currentWeapon);
     }
 
     const isThrowable = this.currentWeapon === 'throwable';
@@ -710,18 +707,20 @@ export class FirstPersonWeaponRig {
     // Posición ADS despejada sin asignaciones new THREE.Vector3 por fotograma
     // Cadera como en los shooters modernos: el arma grande en la esquina inferior derecha, cerca de la cámara (los
     // brazos quedan doblados con el codo abajo en vez de estirados desde el borde de la pantalla)
-    _fpHipPos.set(FP_HIP_LONG.x, FP_HIP_LONG.y, FP_HIP_LONG.z);
+    // Postura de cadera por arma (viewmodelPose.js): baja a la derecha con el cañón casi horizontal hacia la mira
+    const hp = hipPose(this.currentWeapon);
+    _fpHipPos.fromArray(hp.pos);
     _fpAdsPos.set(0.095, -0.172, -0.35);
     if (this.currentWeapon === 'fists') {
       _fpHipPos.set(0.28, -0.22, -0.42);
       _fpAdsPos.copy(_fpHipPos);
     } else if (this.currentWeapon === 'pistol' || this.currentWeapon === 'revolver') {
-      _fpHipPos.set(FP_HIP_PISTOL.x, FP_HIP_PISTOL.y, FP_HIP_PISTOL.z);
       _fpAdsPos.set(0.075, -0.152, -0.32);
     } else if (this.currentWeapon === 'assault_rifle') {
-      _fpHipPos.set(FP_HIP_LONG.x, FP_HIP_LONG.y, FP_HIP_LONG.z);
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
+    // Giro de cadera (sin apuntar): se deshace al apuntar para que la mira quede centrada
+    const hipK = 1 - this.adsBlend;
 
     const customHip = holder?.userData.hipPos;
     if (customHip) _fpHipPos.copy(customHip);
@@ -740,9 +739,9 @@ export class FirstPersonWeaponRig {
     _fpPos.y += bobY + this.swayY * swayK - this.sprintBlend * 0.04 - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);
     _fpPos.z += this.recoilZ + this.sprintBlend * 0.05;
 
-    let rotX = this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0);
-    let rotY = -0.035 * (1 - this.adsBlend) + this.sprintBlend * 0.45 + this.swayX * 1.5;
-    let rotZ = -this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + this.sprintBlend * 0.22 - this.swayX * 1.6;
+    let rotX = hp.rot[0] * hipK + this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0);
+    let rotY = hp.rot[1] * hipK + this.sprintBlend * 0.45 + this.swayX * 1.5;
+    let rotZ = hp.rot[2] * hipK - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + this.sprintBlend * 0.22 - this.swayX * 1.6;
 
     if (this.meleeProgress > 0) {
       this.meleeProgress += dt * 3.2;

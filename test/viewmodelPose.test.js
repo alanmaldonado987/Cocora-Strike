@@ -1,0 +1,60 @@
+// test/viewmodelPose.test.js
+// Postura de cadera del arma en primera persona (client/js/player/viewmodelPose.js): abajo a la derecha, cañón casi
+// horizontal girado hacia la mira y sin cruzar el centro de la pantalla.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { FP_HIP_POSE, hipPose } from '../client/js/player/viewmodelPose.js';
+import { FIREARM_SLOTS } from '../shared/config.js';
+
+const SLOTS = [...FIREARM_SLOTS, 'lmg_m60'];
+/** Cámara del arma (viewmodel.js): 60° de campo vertical; pantalla 16:9. */
+const TAN_V = Math.tan((60 * Math.PI) / 360);
+const ASPECT = 16 / 9;
+const ndc = (p) => ({ x: p.x / -p.z / (TAN_V * ASPECT), y: p.y / -p.z / TAN_V });
+
+/** Punto del eje del arma a `d` m del pivote (hacia la boca) en el espacio de la cámara, con la postura de cadera. */
+function alongBarrel(pose, d) {
+  const [rx, ry, rz] = pose.rot;
+  return new THREE.Vector3(0, 0, -d).applyEuler(new THREE.Euler(rx, ry, rz)).add(new THREE.Vector3(...pose.pos));
+}
+
+test('cada arma de fuego tiene postura de cadera abajo a la derecha y delante de la cámara', () => {
+  for (const slot of SLOTS) {
+    const { pos } = hipPose(slot);
+    assert.ok(pos[0] > 0.1, `${slot}: a la derecha`);
+    assert.ok(pos[1] < -0.15, `${slot}: por debajo de la vista`);
+    assert.ok(pos[2] < -0.15, `${slot}: delante de la cámara`);
+  }
+});
+
+test('el cañón queda casi horizontal y girado hacia la mira (se ve el arma de lado, no de culata)', () => {
+  for (const slot of SLOTS) {
+    const [pitch, yaw] = hipPose(slot).rot;
+    assert.ok(Math.abs(pitch) <= 0.05, `${slot}: cabeceo ${pitch}`);
+    assert.ok(yaw >= 0.12 && yaw <= 0.3, `${slot}: guiñada ${yaw}`);
+  }
+});
+
+test('a lo largo del cañón (hasta 1.2 m del pivote) el arma no cruza la mira: queda abajo y a la derecha', () => {
+  for (const slot of SLOTS) {
+    const pose = hipPose(slot);
+    const len = slot === 'pistol' || slot === 'revolver' ? 0.25 : 1.2;
+    for (let d = 0; d <= len; d += 0.05) {
+      const s = ndc(alongBarrel(pose, d));
+      assert.ok(s.y < -0.2, `${slot} a ${d.toFixed(2)} m: por debajo de la mira (y ${s.y.toFixed(3)})`);
+      assert.ok(s.x > 0.02, `${slot} a ${d.toFixed(2)} m: a la derecha de la mira (x ${s.x.toFixed(3)})`);
+    }
+  }
+});
+
+test('pistola y revólver a medio brazo (las manos lejos del ojo) y con la misma postura', () => {
+  assert.equal(hipPose('revolver'), hipPose('pistol'));
+  assert.ok(hipPose('pistol').pos[2] <= -0.45);
+});
+
+test('un arma sin postura propia usa la de las armas largas; el arma blanca conserva su giro', () => {
+  assert.equal(hipPose('hmg_m2'), FP_HIP_POSE.long);
+  assert.deepEqual(hipPose('fists').rot, [0, -0.035, 0]);
+});

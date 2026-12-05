@@ -39,10 +39,11 @@ export const IRON_LINES = Object.freeze({
   'glb:shotgun_870': { rz: 0.07, ry: 0.1087, fz: 0.71, fy: 0.114, rail: { top: 0.105, z0: 0.12, z1: 0.24 } },
   // Riel: tapa plana del cajón entre el tambor del alza y el guardamanos (0.1278)
   'glb:mp5': { rz: 0.027, ry: 0.139, fz: 0.368, fy: 0.138, rail: { top: 0.1278, z0: 0.06, z1: 0.19 } },
-  // Riel: lomo plano del cajón y guardamanos (0.1072); el alza (nodos sight / sight_2) se oculta con óptica
-  'glb:m4a1': { rz: 0.04, ry: 0.1379, fz: 0.445, fy: 0.1433, rail: { top: 0.1072, z0: 0.08, z1: 0.4 }, hideWithOptic: ['sight', 'sight_2'] },
-  // Riel: montura alta sobre el bloque del alza (0.1385): el alza va fundida en la malla y no se puede ocultar
-  'glb:ak47': { rz: 0.228, ry: 0.1385, fz: 0.613, fy: 0.1426, rail: { top: 0.1385, z0: 0.17, z1: 0.31 } },
+  // Riel: lomo plano del cajón y guardamanos (0.1072); alza y punto de mira (sight, sight_2, front_post) se ocultan con óptica
+  'glb:m4a1': { rz: 0.04, ry: 0.1379, fz: 0.445, fy: 0.1433, rail: { top: 0.1072, z0: 0.08, z1: 0.4 }, hideWithOptic: ['sight', 'sight_2', 'front_post'] },
+  // Riel: tapa del cajón (~0.112) bajo el alza; alza y punto de mira son nodos propios (rear_sight, front_post, separados
+  // al importar con --split) y se ocultan con óptica
+  'glb:ak47': { rz: 0.228, ry: 0.1385, fz: 0.613, fy: 0.1426, rail: { top: 0.112, z0: 0.16, z1: 0.3 }, hideWithOptic: ['rear_sight', 'front_post'] },
   // AWM: la línea es el eje óptico de la telescópica de fábrica (del ocular al objetivo), no miras de hierro
   'glb:awm': { rz: AWM_SCOPE.z - HUNTER_HALF_LEN, ry: AWM_SCOPE.railY + HUNTER_BELOW, fz: AWM_SCOPE.z + HUNTER_HALF_LEN, fy: AWM_SCOPE.railY + HUNTER_BELOW },
   // Riel: tapa de alimentación (~0.26) tras el alza; el aro del alza y su base se ocultan con óptica

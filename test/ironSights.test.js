@@ -5,6 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { fileURLToPath } from 'node:url';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
 import { IRON_LINES, applyIronSights, setIronSightsFolded } from '../client/js/player/ironSights.js';
 import { WEAPON_VARIANTS, DEFAULT_WEAPON_SKINS, sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { FIREARM_SLOTS } from '../shared/config.js';
@@ -126,4 +130,20 @@ test('riel: las miras de hierro que estorban a la óptica se ocultan con una mon
   assert.equal(part.visible, false);
   setIronSightsFolded(m, false);
   assert.equal(part.visible, true);
+});
+
+test('riel: cada nombre de hideWithOptic existe como nodo en el GLB real del arma', async () => {
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  let comprobados = 0;
+  for (const [id, line] of Object.entries(IRON_LINES)) {
+    if (!line.hideWithOptic) continue;
+    const doc = await io.read(fileURLToPath(new URL(`../client/assets/models/weapons/${id.replace('glb:', '')}.glb`, import.meta.url)));
+    const names = new Set(doc.getRoot().listNodes().filter((n) => n.getMesh() || n.listChildren().length).map((n) => n.getName().toLowerCase()));
+    for (const name of line.hideWithOptic) {
+      assert.ok(names.has(name), `${id}: el GLB no tiene el nodo "${name}"`);
+      comprobados++;
+    }
+  }
+  assert.ok(comprobados >= 7, 'se comprobaron los nodos de M4A1, AK-47 y M249');
 });

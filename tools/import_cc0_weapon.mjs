@@ -5,11 +5,16 @@
 //   - las piezas con nombre (cargador, cerrojo, corredera, gatillo…) se CONSERVAN como nodos separados, en minúsculas,
 //     para que la recarga pueda moverlas; nada se fusiona;
 //   - --move <nodo>=x,y,z desplaza una pieza (m, espacio del modelo): algunos FBX traen el cargador "despiezado";
+//   - --split <nuevo>=<origen>:x0,y0,z0,x1,y1,z1 (repetible) saca de la malla del nodo <origen> (el nodo con la malla, p. ej. ak_47)
+//     los triángulos cuyo centro cae en esa caja (espacio del GLB, antes del giro y la escala del catálogo) a un nodo
+//     nuevo <nuevo> con el mismo material; el resto de <origen> queda intacto. Sirve para separar miras de hierro
+//     fundidas en la malla (alza, punto de mira) y poder ocultarlas al montar una óptica (IRON_LINES.hideWithOptic);
 //   - malla simplificada solo si pasa de --max-tris triángulos (meshoptimizer), y comprimida con meshopt.
 // La escala, el giro y el agarre se fijan en el catálogo del cliente (COCORA_MODELS en client/js/world/cocoraAssets.js).
 //
 // Uso: node tools/import_cc0_weapon.mjs <entrada.glb> <salida.glb> [--base-color img.png] [--tex 1024]
 //        [--max-tris 9000] [--move magazine=0,0.05,0] [--drop nodo1,nodo2] [--material-tex Material=img.png]
+//        [--split punto_de_mira=barrel:-1,0.05,-0.37,1,1,-0.31]
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -60,6 +65,57 @@ for (const spec of optAll('move')) {
   if (!n) throw new Error(`--move: no existe el nodo "${name}"`);
   const t = n.getTranslation();
   n.setTranslation([t[0] + d[0], t[1] + d[1], t[2] + d[2]]);
+}
+
+// --split: piezas sacadas de una malla por caja (ver la cabecera)
+for (const spec of optAll('split')) {
+  const m = /^([^=:]+)=([^:]*):(.+)$/.exec(spec);
+  const box = m ? m[3].split(',').map(Number) : [];
+  if (!m || box.length !== 6 || box.some(Number.isNaN)) throw new Error(`--split: formato nuevo=origen:x0,y0,z0,x1,y1,z1 (${spec})`);
+  const [, newName, srcName] = m;
+  const src = root.listNodes().find((x) => x.getMesh() && x.getName() === srcName.toLowerCase());
+  if (!src) throw new Error(`--split: no existe el nodo con malla "${srcName}"`);
+  const w = src.getWorldMatrix();
+  const lo = [0, 1, 2].map((i) => Math.min(box[i], box[i + 3]));
+  const hi = [0, 1, 2].map((i) => Math.max(box[i], box[i + 3]));
+  const newMesh = doc.createMesh(newName.toLowerCase());
+  const v = [0, 0, 0];
+  for (const prim of src.getMesh().listPrimitives()) {
+    const pos = prim.getAttribute('POSITION');
+    const idx = prim.getIndices();
+    const triCount = (idx ? idx.getCount() : pos.getCount()) / 3;
+    const vi = (t, k) => (idx ? idx.getScalar(t * 3 + k) : t * 3 + k);
+    const moved = [];
+    const kept = [];
+    for (let t = 0; t < triCount; t++) {
+      const c = [0, 0, 0];
+      for (let k = 0; k < 3; k++) {
+        pos.getElement(vi(t, k), v);
+        c[0] += (w[0] * v[0] + w[4] * v[1] + w[8] * v[2] + w[12]) / 3;
+        c[1] += (w[1] * v[0] + w[5] * v[1] + w[9] * v[2] + w[13]) / 3;
+        c[2] += (w[2] * v[0] + w[6] * v[1] + w[10] * v[2] + w[14]) / 3;
+      }
+      const inside = c.every((x, i) => x >= lo[i] && x <= hi[i]);
+      (inside ? moved : kept).push(vi(t, 0), vi(t, 1), vi(t, 2));
+    }
+    if (!moved.length) continue;
+    // Pieza nueva: vértices copiados (sin índice; weld los vuelve a unir) con el mismo material
+    const np = doc.createPrimitive().setMaterial(prim.getMaterial()).setMode(prim.getMode());
+    for (const sem of prim.listSemantics()) {
+      const a = prim.getAttribute(sem);
+      const out = new (a.getArray().constructor)(moved.length * a.getElementSize());
+      const e = new Array(a.getElementSize());
+      moved.forEach((vertex, n) => { a.getElement(vertex, e); out.set(e, n * a.getElementSize()); });
+      np.setAttribute(sem, doc.createAccessor().setType(a.getType()).setArray(out).setNormalized(a.getNormalized()));
+    }
+    newMesh.addPrimitive(np);
+    // El origen conserva el resto (con índice propio)
+    prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(kept)));
+  }
+  if (!newMesh.listPrimitives().length) throw new Error(`--split: la caja de "${newName}" no contiene triángulos de "${srcName}"`);
+  const node = doc.createNode(newName.toLowerCase()).setMesh(newMesh)
+    .setTranslation(src.getTranslation()).setRotation(src.getRotation()).setScale(src.getScale());
+  (src.getParentNode() ?? doc.getRoot().listScenes()[0]).addChild(node);
 }
 
 // Textura de color única (JPEG, TEX px); fuera normales, metal/rugosidad, oclusión y emisión

@@ -11,13 +11,13 @@ import { createWeaponVariantMesh, createArsenalPreviewMesh } from '../player/wea
 const STORAGE_KEY = 'cocora.weaponSkins';
 const TABS = [
   ['fists', 'Machete'],
-  ['pistol', '9 mm'],
+  ['pistol', 'Makarov'],
   ['revolver', '.357'],
-  ['shotgun', '12G'],
-  ['smg', 'MP-9'],
-  ['assault_rifle', 'M4-T'],
-  ['rifle', 'AK-M'],
-  ['sniper', '.338'],
+  ['shotgun', '870'],
+  ['smg', 'MP5'],
+  ['assault_rifle', 'M4A1'],
+  ['rifle', 'AK-47'],
+  ['sniper', 'AWM'],
   ['arsenal', 'Arsenal']
 ];
 

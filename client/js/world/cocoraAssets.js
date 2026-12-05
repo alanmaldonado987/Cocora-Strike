@@ -31,24 +31,30 @@ export const COCORA_MODELS = Object.freeze({
   c130: { url: 'vehicles/ac130_transport.glb', size: 40 },
   // Lanzamisiles Javelin (Meshy): la boca en -X del modelo; el agarre a media longitud, bajo la unidad de mira
   javelin: { url: 'weapons/javelin.glb', size: 1.2, yaw: Math.PI / 2, grip: 0.5 },
-  // Armas de época (equivalente histórico de cada arma del juego)
-  pistol_9mm: { url: 'weapons/pistol_9mm.glb', size: 0.22, yaw: Math.PI / 2, grip: 0.22 },
-  revolver_38: { url: 'weapons/revolver_38.glb', size: 0.27, yaw: Math.PI / 2, grip: 0.22 },
-  shotgun: { url: 'weapons/shotgun.glb', size: 1.0, yaw: Math.PI / 2, grip: 0.38, hand: [-0.035, -0.056] },
-  smg: { url: 'weapons/smg.glb', size: 0.48, yaw: Math.PI / 2, grip: 0.32, hand: [-0.021, -0.003] },
-  akm: { url: 'weapons/akm.glb', size: 0.88, yaw: Math.PI / 2, grip: 0.36, hand: [0.037, 0.122] },
-  fal: { url: 'weapons/fal.glb', size: 1.08, yaw: Math.PI / 2, grip: 0.36, hand: [-0.022, -0.075] },
-  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34, hand: [-0.024, -0.048] },
-  galil: { url: 'weapons/galil.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.36, hand: [-0.033, -0.04] },
-  m4_carbine: { url: 'weapons/m4_carbine.glb', size: 0.86, yaw: Math.PI / 2, grip: 0.36, hand: [-0.037, -0.012] },
-  combat_knife: { url: 'weapons/combat_knife.glb', size: 0.32, yaw: Math.PI / 2, grip: 0.15 },
-  // Armas pesadas (tecla 8) y explosivos lanzables (tecla 9)
-  m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2, grip: 0.4, hand: [-0.03, -0.225] },
+  // Arsenal (una sola versión por arma, packs CC0: tools/import_cc0_weapon.mjs). Todas traen la boca del cañón en
+  // -Z (yaw π) y sus piezas sueltas (cargador, cerrojo, corredera…) como nodos con nombre. Medidas reales en metros;
+  // `grip` y `hand` medidos sobre la silueta lateral de cada modelo (empuñadura de pistola).
+  makarov: { url: 'weapons/makarov.glb', size: 0.161, yaw: Math.PI, grip: 0.13, hand: [0.02, 0] },
+  revolver_357: { url: 'weapons/revolver_357.glb', size: 0.27, yaw: Math.PI, grip: 0.2, hand: [-0.01, 0] },
+  shotgun_870: { url: 'weapons/shotgun_870.glb', size: 1.05, yaw: Math.PI, grip: 0.3, hand: [0.03, 0] },
+  mp5: { url: 'weapons/mp5.glb', size: 0.68, yaw: Math.PI, grip: 0.39, hand: [0, 0] },
+  m4a1: { url: 'weapons/m4a1.glb', size: 0.84, yaw: Math.PI, grip: 0.25, hand: [0.005, 0] },
+  ak47: { url: 'weapons/ak47.glb', size: 0.88, yaw: Math.PI, grip: 0.27, hand: [-0.01, 0] },
+  awm: { url: 'weapons/awm.glb', size: 1.2, yaw: Math.PI, grip: 0.21, hand: [-0.02, 0] },
+  // Armas pesadas (tecla 8)
+  m249: { url: 'weapons/m249.glb', size: 1.04, yaw: Math.PI, grip: 0.25, hand: [0.02, 0] },
+  rpg7: { url: 'weapons/rpg7.glb', size: 0.95, yaw: Math.PI, grip: 0.44, hand: [-0.03, 0] },
   m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3 },
   mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
-  grenade: { url: 'weapons/grenade.glb', size: 0.12 },
-  landmine: { url: 'weapons/landmine.glb', size: 0.3 },
+  // Explosivos lanzables (tecla 9)
+  grenade_frag: { url: 'weapons/grenade_frag.glb', size: 0.1 },
+  flashbang: { url: 'weapons/flashbang.glb', size: 0.13 },
+  smoke_m18: { url: 'weapons/smoke_m18.glb', size: 0.15 },
+  molotov: { url: 'weapons/molotov.glb', size: 0.24 },
+  pipe_bomb: { url: 'weapons/pipe_bomb.glb', size: 0.25 },
+  c4: { url: 'weapons/c4.glb', size: 0.22 },
+  claymore: { url: 'weapons/claymore.glb', size: 0.24 },
   // Puerta tallada y ventana con postigos (Meshy) de las casas destructibles de Salento
   salento_door: { url: 'destructible/salento_door.glb', size: 2.3 },
   salento_window: { url: 'destructible/salento_window.glb', size: 1.9 },
@@ -71,13 +77,13 @@ export const COCORA_MODELS = Object.freeze({
  * "machete" del repo es un hacha con el mango perpendicular y no se ve bien en la mano.
  */
 export const ERA_WEAPON_MODEL = Object.freeze({
-  pistol: 'pistol_9mm',
-  revolver: 'revolver_38',
-  shotgun: 'shotgun',
-  smg: 'smg',
-  assault_rifle: 'm4_carbine',
-  rifle: 'akm',
-  sniper: 'sniper_338'
+  pistol: 'makarov',
+  revolver: 'revolver_357',
+  shotgun: 'shotgun_870',
+  smg: 'mp5',
+  assault_rifle: 'm4a1',
+  rifle: 'ak47',
+  sniper: 'awm'
 });
 
 const _templates = new Map(); // key -> { scene, length, axis }

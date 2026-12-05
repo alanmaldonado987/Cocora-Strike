@@ -183,7 +183,7 @@ export const WEAPONS = {
   pistol: {
     id: 'pistol',
     slot: 1,
-    name: 'Pistola Semiautomática 9mm',
+    name: 'Pistola Makarov PM',
     magSize: 15,
     startAmmo: 30,
     fireRateMs: 210,
@@ -201,7 +201,7 @@ export const WEAPONS = {
   revolver: {
     id: 'revolver',
     slot: 2,
-    name: 'Revólver Clásico .357',
+    name: 'Revólver .357 Magnum',
     magSize: 6,
     startAmmo: 18,
     fireRateMs: 430,
@@ -219,7 +219,7 @@ export const WEAPONS = {
   shotgun: {
     id: 'shotgun',
     slot: 3,
-    name: 'Escopeta de Corredera 12G',
+    name: 'Escopeta de Corredera 870',
     magSize: 6,
     startAmmo: 18,
     fireRateMs: 780,
@@ -237,7 +237,7 @@ export const WEAPONS = {
   smg: {
     id: 'smg',
     slot: 4,
-    name: 'Subfusil Compacto MP-9',
+    name: 'Subfusil HK MP5',
     magSize: 32,
     startAmmo: 64,
     fireRateMs: 75,
@@ -255,7 +255,7 @@ export const WEAPONS = {
   assault_rifle: {
     id: 'assault_rifle',
     slot: 5,
-    name: 'Rifle de Asalto M4-T',
+    name: 'Carabina M4A1',
     magSize: 30,
     startAmmo: 60,
     fireRateMs: 100,
@@ -273,7 +273,7 @@ export const WEAPONS = {
   rifle: {
     id: 'rifle',
     slot: 6,
-    name: 'Fusil Clásico AK-M',
+    name: 'Fusil AK-47',
     magSize: 30,
     startAmmo: 60,
     fireRateMs: 135,
@@ -291,7 +291,7 @@ export const WEAPONS = {
   sniper: {
     id: 'sniper',
     slot: 7,
-    name: 'Rifle de Francotirador .338',
+    name: 'Francotirador AWM .338',
     magSize: 5,
     startAmmo: 15,
     fireRateMs: 1150,
@@ -312,7 +312,7 @@ export const WEAPONS = {
   lmg_m60: {
     id: 'lmg_m60',
     slot: 8,
-    name: 'Ametralladora M60',
+    name: 'Ametralladora M249',
     magSize: 100,
     startAmmo: 100,
     fireRateMs: 92,
@@ -349,7 +349,7 @@ export const WEAPONS = {
   rocket_launcher: {
     id: 'rocket_launcher',
     slot: 8,
-    name: 'Lanzacohetes HEAT 66 mm',
+    name: 'Lanzacohetes RPG-7',
     magSize: 1,
     startAmmo: 3,
     ownReserve: true,
@@ -535,15 +535,10 @@ export const BLAST_ENV_CONFIG = {
   fireDoorDps: 22
 }; // m/s²: algo menos que el salto (22) para que el arco se lea bien
 export const EXPLOSIVES = {
-  'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },
-  'glb:grenade': { kind: 'frag', fuseMs: 3200, radius: 6, damage: 100, throwSpeed: 18, maxCarry: 4, bounce: true },
-  'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
+  'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },  'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
   'v2:granada-humo': { kind: 'smoke', fuseMs: 1500, radius: 7.5, damage: 0, durationMs: 16000, throwSpeed: 18, maxCarry: 3, bounce: true },
   'v2:bomba-tubo': { kind: 'frag', fuseMs: 5000, radius: 7.5, damage: 125, throwSpeed: 15, maxCarry: 2, bounce: true },
-  'v2:bomba-mochila': { kind: 'frag', fuseMs: 4000, radius: 9, damage: 165, throwSpeed: 10, maxCarry: 2, bounce: false },
-  'v2:casera-tuberia': { kind: 'frag', fuseMs: 3500, radius: 5.5, damage: 90, throwSpeed: 16, maxCarry: 3, bounce: true },
-  'v2:casera-cinta': { kind: 'frag', fuseMs: 3000, radius: 5, damage: 80, throwSpeed: 16, maxCarry: 3, bounce: true },
-  'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
+  'v2:bomba-mochila': { kind: 'frag', fuseMs: 4000, radius: 9, damage: 165, throwSpeed: 10, maxCarry: 2, bounce: false },  'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
   'glb:landmine': { kind: 'mine', fuseMs: 0, radius: 4.5, damage: 135, throwSpeed: 5, maxCarry: 2, armMs: 1500, triggerRadius: 1.6 },
   rocket: { kind: 'frag', fuseMs: 6000, radius: 5.5, damage: 130, speed: 58, gravity: 1.5, impact: true },
   // Misil del Javelin: guiado en ataque desde arriba (sube apexHeight sobre el blanco y cae en picada)

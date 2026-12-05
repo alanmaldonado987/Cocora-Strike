@@ -357,6 +357,9 @@ function buildVariant(slot, variant) {
   if (variant.source === 'v1') return createClassicV1(slot);
   if (variant.source === 'glb') {
     const m = createCocoraModel(variant.ref);
+    // Granadas del arsenal CC0: la anilla ya viene como pieza aparte ('pin'); viewmodel.js la quita al prepararla
+    const pin = m && slot === 'throwable' ? m.getObjectByName('pin') : null;
+    if (pin) pin.name = GRENADE_PIN_NAME;
     return m ? withIronSights(finishWeapon(m, slot, null), variant.id) : null;
   }
   const tpl = getTemplate(slot, variant);

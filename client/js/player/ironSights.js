@@ -19,18 +19,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * @type {Readonly<Record<string, { rz: number, ry: number, fz: number, fy: number, x?: number, trim?: { z0: number, z1: number, y0: number, anyVertex?: boolean }, peep?: boolean, notch?: boolean }>>}
  */
 export const IRON_LINES = Object.freeze({
-  'glb:pistol_9mm': { rz: -0.005, ry: 0.0835, fz: 0.16, fy: 0.083 },
-  'glb:revolver_38': { rz: 0.047, ry: 0.101, fz: 0.17, fy: 0.1 },
-  'glb:shotgun': { rz: 0.0, ry: 0.122, fz: 0.585, fy: 0.121 },
-  'glb:smg': { rz: -0.006, ry: 0.108, fz: 0.28, fy: 0.111, x: -0.004 },
-  // AKM: la hoja del alza del modelo es maciza (sin muesca) y su corredera tapaba el punto de mira; se cambia por un
-  // alza con muesca en U cuyo borde queda a la altura del punto de mira
-  'glb:akm': { rz: 0.31, ry: 0.1333, fz: 0.527, fy: 0.1333, x: 0.002, trim: { z0: 0.278, z1: 0.336, y0: 0.1305, anyVertex: true }, notch: true },
-  // FAL: el alza del modelo es un bloque macizo; se cambia por una dioptra (como la real) y el punto de mira asoma
-  // justo por encima del guardamanos de madera
-  'glb:fal': { rz: 0.225, ry: 0.1815, fz: 0.61, fy: 0.181, x: 0.004, trim: { z0: 0.17, z1: 0.252, y0: 0.1765 }, peep: true },
-  'glb:galil': { rz: 0.03, ry: 0.19, fz: 0.39, fy: 0.196, x: -0.003 },
-  'glb:m60': { rz: -0.18, ry: 0.249, fz: 0.44, fy: 0.248, x: 0.0065 }
+  // Arsenal CC0: sin líneas medidas todavía; la línea de mira sale de la geometría (weaponAnchors.js)
 });
 
 /**
@@ -309,9 +298,7 @@ export const GRENADE_PIN_NAME = 'grenadePin';
  * Granadas GLB con la anilla fundida en la malla: se recorta y se cambia por un pasador propio que se puede quitar.
  * ring: centro de la anilla (normal de su plano por +Z), radio y grosor; trim: caja de la anilla original.
  */
-const GLB_GRENADE_PINS = {
-  'glb:grenade': { ring: { x: -0.029, y: 0.104, z: 0.012, r: 0.0105, t: 0.0016 }, pinTo: { x: -0.006, y: 0.104, z: 0.012 }, trim: { z0: -0.05, z1: 0.05, y0: 0.083, x1: -0.019 } }
-};
+const GLB_GRENADE_PINS = {};
 
 let _pinMat = null;
 /**

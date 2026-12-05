@@ -90,8 +90,9 @@ test('arsenal: recoger una variante pone su apariencia y un arma blanca cambia l
     assert.equal(p.weapons.pistol.unlocked, true);
     assert.equal(p.weaponSkins.pistol, pistolVariant);
 
-    const melee = WEAPON_VARIANTS.fists[WEAPON_VARIANTS.fists.length - 1].id;
-    assert.equal(room.applyLootToPlayer(p, room.createLootItem('melee', p.x, p.y, p.z, false, melee)), true);
+    // Un solo machete en el arsenal: recogerlo deja la misma apariencia
+    const melee = WEAPON_VARIANTS.fists[0].id;
+    room.applyLootToPlayer(p, room.createLootItem('melee', p.x, p.y, p.z, false, melee));
     assert.equal(p.weaponSkins.fists, melee);
   } finally {
     clearInterval(room.tickInterval);

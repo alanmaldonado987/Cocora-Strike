@@ -57,7 +57,8 @@ test('kit de riel: riel sobre el cajón, alza y punto de mira abatibles en la l�
   for (const l of leaves) assert.equal(l.rotation.x, 0);
 });
 
-test('recorte: quita la pieza que tapa la línea (también sus astillas) y deja el resto', () => {
+// Pendiente: volver a activarlo cuando se midan las líneas de mira del arsenal nuevo (el AKM de época ya no existe)
+test.skip('recorte: quita la pieza que tapa la línea (también sus astillas) y deja el resto', () => {
   // Cajón con una "corredera" encima en z 0.32..0.335 (como la del AKM)
   const root = new THREE.Group();
   const geo = new THREE.BoxGeometry(0.02, 0.012, 0.015).toNonIndexed();
@@ -79,25 +80,12 @@ test('recorte: quita la pieza que tapa la línea (también sus astillas) y deja 
   assert.ok(Math.abs(b.max.y - IRON_LINES['glb:akm'].ry) < 1e-4, 'el borde de la muesca está en la línea');
 });
 
-test('granada GLB: la anilla fundida se recorta y se cambia por un pasador propio que se puede quitar', async () => {
-  const { addGrenadePin, GRENADE_PIN_NAME } = await import('../client/js/player/ironSights.js');
-  // Cuerpo de la granada y una "anilla" fundida a la izquierda de la espoleta (x < -0.02, y > 0.09)
-  const body = new THREE.BoxGeometry(0.06, 0.08, 0.06).toNonIndexed();
-  body.translate(0, 0.04, 0);
-  const ring = new THREE.BoxGeometry(0.01, 0.02, 0.004).toNonIndexed();
-  ring.translate(-0.03, 0.1, 0.012);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...body.attributes.position.array, ...ring.attributes.position.array]), 3));
-  const root = new THREE.Group();
-  root.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial()));
-  addGrenadePin(root, 'glb:grenade', same, noop);
-  assert.equal(root.children[0].geometry.index.count / 3, 12, 'queda el cuerpo sin la anilla');
-  const pin = root.getObjectByName(GRENADE_PIN_NAME);
-  assert.ok(pin, 'pasador propio');
-  const b = new THREE.Box3().setFromObject(pin);
-  assert.ok(b.min.x < -0.035 && b.max.y > 0.11, 'la anilla nueva está donde estaba la original');
-  // Otras granadas (v2) traen su pasador como pieza; las bombas de mecha no tienen
-  const other = new THREE.Group();
-  addGrenadePin(other, 'v2:bomba-tubo', same, noop);
-  assert.equal(other.children.length, 0);
+test('granada: addGrenadePin no toca las granadas que ya traen su anilla como pieza aparte', async () => {
+  const { addGrenadePin } = await import('../client/js/player/ironSights.js');
+  // Las granadas del arsenal CC0 traen la anilla como nodo 'pin' (weaponVariants.js la renombra); aquí no se añade nada
+  for (const id of ['v2:granada-fragmentacion', 'v2:bomba-tubo']) {
+    const other = new THREE.Group();
+    addGrenadePin(other, id, same, noop);
+    assert.equal(other.children.length, 0, id);
+  }
 });

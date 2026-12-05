@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { IRON_LINES, applyIronSights, setIronSightsFolded } from '../client/js/player/ironSights.js';
-import { WEAPON_VARIANTS } from '../shared/weaponVariants.js';
+import { WEAPON_VARIANTS, DEFAULT_WEAPON_SKINS, sanitizeWeaponSkins } from '../shared/weaponVariants.js';
+import { FIREARM_SLOTS } from '../shared/config.js';
 
 const same = (m) => m;
 const noop = () => {};
@@ -33,6 +34,17 @@ test('miras de hierro: cada línea va del alza al punto de mira, hacia la boca y
   for (const id of Object.keys(IRON_LINES)) assert.ok(ids.has(id), `${id} no es una variante`);
 });
 
+test('miras de hierro: las 8 armas de fuego del arsenal tienen su línea medida', () => {
+  // El AWM lleva mira telescópica; las demás, miras de hierro medidas en su modelo
+  for (const slot of [...FIREARM_SLOTS, 'lmg_m60']) {
+    const id = WEAPON_VARIANTS[slot][0].id;
+    if (id === 'glb:awm') continue;
+    assert.ok(IRON_LINES[id], `${slot}: falta la línea de mira de ${id}`);
+  }
+  // Una apariencia retirada vuelve a la predeterminada
+  assert.equal(sanitizeWeaponSkins({ rifle: 'v2:fusil-akm' }).rifle, DEFAULT_WEAPON_SKINS.rifle);
+});
+
 test('kit de riel: riel sobre el cajón, alza y punto de mira abatibles en la línea, y se pliegan con óptica', () => {
   const m = fakeWeapon();
   applyIronSights(m, 'v2:rifle-m4t', same, noop);
@@ -57,27 +69,26 @@ test('kit de riel: riel sobre el cajón, alza y punto de mira abatibles en la l�
   for (const l of leaves) assert.equal(l.rotation.x, 0);
 });
 
-// Pendiente: volver a activarlo cuando se midan las líneas de mira del arsenal nuevo (el AKM de época ya no existe)
-test.skip('recorte: quita la pieza que tapa la línea (también sus astillas) y deja el resto', () => {
-  // Cajón con una "corredera" encima en z 0.32..0.335 (como la del AKM)
+// Ninguna línea medida del arsenal nuevo pide recorte; el que usa el kit de la carabina (KITS['glb:m4_carbine'], caja
+// z 0.022..0.185 por encima de y 0.124) comparte el mismo trimRegion que las líneas con `trim`.
+test('recorte: quita la pieza que tapa la línea (también sus astillas) y deja el resto', () => {
+  // Cajón (lomo en y = 0.115) con una pieza encima en z 0.09..0.11, como un bloque de mira pegado
   const root = new THREE.Group();
-  const geo = new THREE.BoxGeometry(0.02, 0.012, 0.015).toNonIndexed();
-  geo.translate(0, 0.137, 0.3275);
+  const geo = new THREE.BoxGeometry(0.02, 0.012, 0.02).toNonIndexed();
+  geo.translate(0, 0.137, 0.1);
   const base = new THREE.BoxGeometry(0.02, 0.02, 0.3).toNonIndexed();
-  base.translate(0, 0.12, 0.4);
+  base.translate(0, 0.105, 0.3);
   const both = new THREE.BufferGeometry();
   const pos = new Float32Array([...geo.attributes.position.array, ...base.attributes.position.array]);
   both.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   root.add(new THREE.Mesh(both, new THREE.MeshBasicMaterial()));
-  applyIronSights(root, 'glb:akm', same, noop);
+  applyIronSights(root, 'glb:m4_carbine', same, noop);
   const mesh = root.children[0];
   const kept = mesh.geometry.index.count / 3;
   assert.equal(kept, 12, `queda solo el cajón (${kept} triángulos)`);
-  // Y monta el alza de muesca en la línea
-  const rear = kitMeshes(root)[0];
-  assert.ok(rear, 'alza de muesca');
-  const b = new THREE.Box3().setFromObject(rear);
-  assert.ok(Math.abs(b.max.y - IRON_LINES['glb:akm'].ry) < 1e-4, 'el borde de la muesca está en la línea');
+  // Y monta el kit de riel con su línea de mira
+  assert.ok(kitMeshes(root).length > 0, 'riel y miras del kit');
+  assert.ok(root.userData.ironLine, 'línea de mira');
 });
 
 test('granada: addGrenadePin no toca las granadas que ya traen su anilla como pieza aparte', async () => {

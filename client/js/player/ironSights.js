@@ -19,7 +19,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * @type {Readonly<Record<string, { rz: number, ry: number, fz: number, fy: number, x?: number, trim?: { z0: number, z1: number, y0: number, anyVertex?: boolean }, peep?: boolean, notch?: boolean }>>}
  */
 export const IRON_LINES = Object.freeze({
-  // Arsenal CC0: sin líneas medidas todavía; la línea de mira sale de la geometría (weaponAnchors.js)
+  // Arsenal CC0: medidas con tools/measure_iron_lines.mjs sobre el modelo normalizado (cima del alza y del punto de mira)
+  'glb:makarov': { rz: 0.007, ry: 0.065, fz: 0.133, fy: 0.0642 },
+  'glb:revolver_357': { rz: 0.034, ry: 0.0951, fz: 0.21, fy: 0.0954 },
+  'glb:shotgun_870': { rz: 0.07, ry: 0.1087, fz: 0.71, fy: 0.114 },
+  'glb:mp5': { rz: 0.027, ry: 0.139, fz: 0.368, fy: 0.138 },
+  'glb:m4a1': { rz: 0.04, ry: 0.1379, fz: 0.445, fy: 0.1433 },
+  'glb:ak47': { rz: 0.228, ry: 0.1385, fz: 0.613, fy: 0.1426 },
+  'glb:m249': { rz: 0.2297, ry: 0.2909, fz: 0.6402, fy: 0.2909 }
 });
 
 /**

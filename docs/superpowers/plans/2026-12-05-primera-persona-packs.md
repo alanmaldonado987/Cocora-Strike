@@ -1,0 +1,85 @@
+# Primera persona con packs animados · Plan de implementación
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Las 7 armas de fuego principales usan en primera persona un rig de brazos + arma animado por un animador
+(packs CC-BY 4.0), con sacar, quieto, disparar y recargar fluidos, sin subir la carga inicial ni bajar los FPS.
+
+**Architecture:** Una herramienta (`tools/import_fp_pack.mjs`) convierte cada pack en un GLB ligero por ranura
+(`client/assets/models/fp/<ranura>.glb`) con clips cortados y nombrados, más un JSON de metadatos (cámara, boca, línea de
+mira, riel). En el cliente, un módulo nuevo (`client/js/player/fpPackRig.js`) carga el rig de la ranura al equiparla por
+primera vez y lo dibuja en la escena del viewmodel en lugar de los brazos + arma actuales; una máquina de estados pequeña
+traduce los estados de juego a clips.
+
+**Tech Stack:** three.js 0.187 (`AnimationMixer`, `GLTFLoader` + meshopt), glTF-Transform (dequantize/resize/meshopt),
+`sharp` en proceso aparte, Node `--test`, arnés `tools/fp_shots.mjs`.
+
+**Spec:** `docs/superpowers/specs/2026-12-05-primera-persona-packs-design.md`
+
+## Global Constraints
+
+- Packs fuente (no se suben enteros al repo; solo el GLB optimizado): `C:/Users/P1000/Downloads/animacioens brazos armas/*.glb`
+  y `C:/Users/P1000/Downloads/armas-cc0-analisis/m4_pack/m4_pack.glb` (+ FBX original en `m4_pack/fbx/`).
+- Mapeo: `assault_rifle` ← M4 (BarcodeGames); `rifle` ← AKM (Vlasov Daniil); `pistol` ← animated_pistol; `revolver` ←
+  revolver_animated; `shotgun` ← la mejor de shotgun_animated / shotgun_animated (1); `smg` ← fps_animated_smg; `sniper`
+  ← sniper_animated (todos DJMaesen salvo los indicados). Todos CC-BY 4.0: crédito en `client/assets/models/CREDITOS.md`.
+- Por pack: ≤ 3 MB, texturas color 1024 / normal y metal 512, meshopt; nombres de clip de juego: `draw`, `idle`, `fire`,
+  `reload`, `reload_empty`, `holster`, `inspect` (los que existan).
+- Carga diferida al equipar la ranura; sin asignaciones por fotograma; un solo `AnimationMixer` activo.
+- La duración de recarga en pantalla se escala a `WEAPONS[id].reloadMs` (la del servidor manda).
+- Tercera persona, jugadores remotos, botín y armería no cambian.
+- Rama local `feat/armas-cc0`; no se sube nada.
+
+## Review Focus
+
+- Cambiar de arma a mitad de una recarga o disparo: el clip nuevo arranca limpio (sin manos congeladas a medias).
+- Pack aún cargando cuando se equipa el arma: se ve el viewmodel actual y luego se cambia sin parpadeo raro.
+- Apuntar con y sin óptica con el arma del pack: centrado.
+- Disparo automático largo (M4, subfusil): el clip `fire` se reinicia por tiro sin tartamudear.
+- Rendimiento en gráfica integrada: medir FPS con el arnés antes y después.
+
+---
+
+### Task 1: Herramienta de importación de packs + M4 y AKM
+
+**Files:** Create `tools/import_fp_pack.mjs`, `tools/fp_packs.json` (config por pack: fuente, escala, recortes de clip,
+nodos de piezas), `client/assets/models/fp/assault_rifle.glb`, `client/assets/models/fp/rifle.glb`,
+`client/assets/models/fp/packs.json` (metadatos medidos); Test `test/fpPacks.test.js`.
+
+- [ ] **Step 1: Test que falla** — `test/fpPacks.test.js`: para cada ranura en `client/assets/models/fp/packs.json`, el
+  GLB existe, pesa ≤ 3 MB, trae los clips listados con duración > 0, un nodo de cámara o una pose de cámara en el JSON,
+  la boca (`muzzle`) y la línea de mira (`sight: { rear, front }`) en coordenadas del rig.
+- [ ] **Step 2:** ejecutarlo → FALLA.
+- [ ] **Step 3:** herramienta: leer el pack (convertir spec/gloss a metal/rugosidad), escalar a metros, cortar y renombrar
+  clips según `tools/fp_packs.json`, quitar lo que no se ve en primera persona, texturas y meshopt; medir boca y línea
+  de mira del arma del pack y escribirlos en `packs.json`. Importar M4 y AKM.
+- [ ] **Step 4:** test → PASA; capturas de cada clip en el visor del controlador o con un arnés propio.
+- [ ] **Step 5: Commit** `feat(primera-persona): importador de packs animados, M4 y AKM`.
+
+### Task 2: Rig del pack en el viewmodel (M4 y AK en partida)
+
+**Files:** Create `client/js/player/fpPackRig.js` (+ lógica pura de estados en un módulo testeable), Modify
+`client/js/player/viewmodel.js`, `client/js/player/weapons.js` (eventos de disparo/recarga/cambio de arma),
+`tools/fp_harness.html` si hace falta; Test `test/fpPackState.test.js`.
+
+- [ ] **Step 1: Test que falla** — máquina de estados pura: `draw` al equipar, luego `idle` en bucle; `fire` por tiro
+  (reinicia); `reload` o `reload_empty` según el plan de recarga con su escala de tiempo = clip / `reloadMs`; cambiar de
+  arma corta cualquier clip.
+- [ ] **Step 2:** ejecutarlo → FALLA.
+- [ ] **Step 3:** carga diferida del GLB de la ranura; mientras carga, viewmodel actual; al estar listo, el rig del pack
+  reemplaza brazos + arma de esa ranura; balanceo al caminar y retroceso actuales aplicados al rig; ADS centrando la
+  línea de mira del arma del pack (y riel para ópticas); fogonazo y trazadora desde su boca.
+- [ ] **Step 4:** test → PASA; capturas en cadera, apuntando, disparando y recargando (M4 y AK); FPS antes/después.
+- [ ] **Step 5: Commit** `feat(primera-persona): rig animado de pack para M4 y AK en partida`.
+
+### Task 3: Pistola, revólver, escopeta, subfusil y francotirador
+
+**Files:** `tools/fp_packs.json` (recortes medidos de cada línea de tiempo de DJMaesen), `client/assets/models/fp/*.glb`,
+`client/assets/models/fp/packs.json`, `client/assets/models/CREDITOS.md`; Test `test/fpPacks.test.js` (ya cubre todo).
+
+- [ ] **Step 1:** encontrar los tramos de cada línea de tiempo (movimiento de cargador/corredera/cerrojo/cámara) y
+  documentarlos en `fp_packs.json`; elegir la mejor de las 2 escopetas con capturas.
+- [ ] **Step 2:** importar las 5; el test de packs pasa.
+- [ ] **Step 3:** capturas de cada arma en cadera, apuntando, disparando y recargando; la escopeta bombea y carga
+  cartucho a cartucho si el pack lo trae.
+- [ ] **Step 4: Commit** `feat(primera-persona): pistola, revólver, escopeta, subfusil y francotirador animados`.

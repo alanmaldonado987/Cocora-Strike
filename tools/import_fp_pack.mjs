@@ -1,0 +1,606 @@
+// tools/import_fp_pack.mjs
+// Pack de primera persona (brazos + arma animados, Sketchfab CC-BY 4.0) -> GLB ligero por ranura en
+// client/assets/models/fp/<ranura>.glb más sus metadatos medidos en client/assets/models/fp/packs.json.
+// La configuración de cada pack está en tools/fp_packs.json (fuente, escala, cámara, recortes de clip, piezas, miras).
+//
+// Qué hace, por pack:
+//   1. Lee el pack: un GLB (Sketchfab) o un FBX ("source" .fbx: se convierte con FBX2glTF, ruta en "fbx2gltf"; el
+//      GLB de Sketchfab del AKM trae la piel de los brazos rota en three.js y el FBX original no). Créditos: los
+//      asset.extras del propio GLB o de "metaFrom" (el GLB de Sketchfab). Nombres de nodo seguros para three.js y
+//      únicos; "rename" los aclara. Si trae KHR_materials_pbrSpecularGlossiness lo pasa a metal/rugosidad
+//      (metalRough()); "textures" asigna texturas sueltas del pack (en "textureDir") por material, y "materials"
+//      corrige factores (el M4 trae especular 0: sin esto quedaría de plástico mate) y el lado de su color ("tex").
+//   2. Clips de juego (draw, fire, reload, reload_empty, holster, inspect): cada uno sale de un clip del pack
+//      ("from") recortado a su tramo activo (el primer y el último fotograma en que algo se mueve; los packs de
+//      Sketchfab traen todos los clips en una sola línea de tiempo y three.js los alargaría desde 0) o a
+//      "start"/"end" si se dan, con el tiempo desplazado a 0. Todos los clips animan las mismas pistas (las que no
+//      traía su clip, quietas en la pose de reposo del pack): al cambiar de clip no quedan huesos a medias.
+//      "idle" es la pose de un instante de un clip ("at": segundos, "start" o "end") quieta durante "duration" s
+//      (el balanceo lo pone el cliente). Esa pose queda además como pose de reposo del GLB.
+//   3. Espacio del rig: un solo nodo raíz "fp_rig" (el nodo "root" de la configuración, con todo lo que cuelga) cuya
+//      transformación deja la cámara del animador ("camera.node", o el nodo con cámara de glTF; "forward": eje local
+//      hacia el que mira, -Z como en three.js o +X como las cámaras FBX) en el ORIGEN mirando a -Z con +Y arriba, en
+//      metros ("metresPerUnit" = metros por unidad del mundo del pack). Con "sightRadius" (m, el del arma de verdad)
+//      el rig entero se escala además desde la cámara hasta que alza y punto de mira estén a esa distancia: el
+//      encuadre no cambia y el arma queda a tamaño real (las ópticas del juego se modelan en metros). Lo que no
+//      cuelga de "root" (envoltorios de Sketchfab, cámara, vacíos) se descarta, y también los nodos de "drop".
+//   4. Texturas a JPEG (proceso aparte: dos versiones de sharp no conviven en el mismo proceso): color a 1024 px,
+//      relieve y metal/rugosidad a 512 px (4:4:4); sin oclusión ni emisión. Malla simplificada solo si pasa de 30 000
+//      triángulos; pistas de animación sin fotogramas redundantes (resample) y todo comprimido con meshopt.
+//   5. Mide en la pose quieta, en el espacio del rig, sobre la malla del arma ("weapon.meshes", o los vértices de una
+//      malla con piel cuyo hueso principal está en "weapon.joints"): ejes del arma (componentes principales ajustados
+//      al eje del modelado más cercano), la boca (centro del último 4 mm del cañón) y la línea de mira, mirando a lo
+//      largo del cañón por su plano central dentro de "window" = [desde, hasta] m por detrás de la boca (en metros
+//      antes del ajuste de "sightRadius"): "top" = lo más alto (punto de mira, fondo de la ranura del alza del AKM),
+//      "aperture" = centro del agujero del alza (M4). "rail" (opcional, misma ventana) da la línea superior del riel
+//      para montar ópticas. Todo también en el espacio del nodo del arma ("weapon.node"), para seguirla al animarse.
+//
+// Uso: node tools/import_fp_pack.mjs [ranura ...] [--info] [--profile]
+//   --info     solo analiza: clips del pack con su tramo activo y nodos (no escribe nada)
+//   --profile  imprime además el perfil del arma por su plano central (tramos tapados por cm desde la boca) para
+//              elegir las ventanas de alza, punto de mira y riel
+// Capturas de verificación: visor fp_pack_view.html (carpeta _tools del análisis de armas, fuera del repo).
+
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dedup, prune, weld, simplify, meshopt, metalRough, resample } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as M from './lib/fpPackMath.mjs';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CONFIG = JSON.parse(fs.readFileSync(path.join(REPO, 'tools/fp_packs.json'), 'utf8'));
+const OUT_DIR = path.join(REPO, 'client/assets/models/fp');
+const PACKS_JSON = path.join(OUT_DIR, 'packs.json');
+const TEX = 1024; // textura de color
+const DATA_TEX = 512; // relieve y metal/rugosidad
+const MAX_TRIS = 30000;
+const GAME_CLIPS = ['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster', 'inspect'];
+
+const args = process.argv.slice(2);
+const INFO = args.includes('--info');
+const PROFILE = args.includes('--profile');
+const slots = args.filter((a) => !a.startsWith('--'));
+for (const s of slots) if (!CONFIG[s]) throw new Error(`ranura desconocida: ${s} (ver tools/fp_packs.json)`);
+
+/** Imagen -> JPEG de lado máximo `size` en un proceso aparte; `data`: mapa de datos (4:4:4, sin submuestreo). */
+function toJpeg(image, size, data) {
+  const enc = data ? `{quality:85,chromaSubsampling:'4:4:4'}` : `{quality:84}`;
+  const code = `const sharp=require('sharp');const c=[];process.stdin.on('data',d=>c.push(d)).on('end',async()=>{` +
+    `process.stdout.write(await sharp(Buffer.concat(c)).removeAlpha().resize(${size},${size},{fit:'inside',withoutEnlargement:true}).jpeg(${enc}).toBuffer())})`;
+  return new Uint8Array(execFileSync(process.execPath, ['-e', code], { input: Buffer.from(image), maxBuffer: 256 << 20, cwd: REPO }));
+}
+
+/** JSON legible: objetos con sangría de 2 y listas de valores sueltos en una línea ([x, y, z]). */
+function pretty(v, ind = '') {
+  if (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object')) return `[${v.map((x) => JSON.stringify(x)).join(', ')}]`;
+  if (v && typeof v === 'object') {
+    const arr = Array.isArray(v);
+    const items = arr ? v.map((x) => pretty(x, `${ind}  `)) : Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${pretty(x, `${ind}  `)}`);
+    if (!items.length) return arr ? '[]' : '{}';
+    return `${arr ? '[' : '{'}\n${items.map((e) => `${ind}  ${e}`).join(',\n')}\n${ind}${arr ? ']' : '}'}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** JSON de un GLB (solo el primer bloque: sin cargar mallas ni texturas). */
+function glbJson(file) {
+  const b = fs.readFileSync(file);
+  return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+}
+
+/** FBX del pack -> GLB temporal con FBX2glTF ("fbx2gltf": ruta del ejecutable); devuelve su ruta. */
+function fbxToGlb(cfg, slot) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `fp_pack_${slot}_`));
+  const out = path.join(dir, 'pack');
+  execFileSync(cfg.fbx2gltf, ['-b', '--pbr-metallic-roughness', '--anim-framerate', 'bake30', '-i', cfg.source, '-o', out], { stdio: 'pipe' });
+  return `${out}.glb`;
+}
+
+/**
+ * Metal y rugosidad sueltos (grises) -> una imagen PNG de glTF de lado máximo `size` (R = 255, G = rugosidad,
+ * B = metal; sin archivo de metal, 0). Proceso aparte, como toJpeg.
+ */
+function packMetalRough(metalPath, roughPath, size) {
+  const code = `const sharp=require('sharp');(async()=>{const g=(f)=>sharp(f).resize(${size},${size},{fit:'inside'}).toColourspace('b-w').raw().toBuffer({resolveWithObject:true});` +
+    `const r=await g(${JSON.stringify(roughPath)});const m=${metalPath ? `await g(${JSON.stringify(metalPath)})` : 'null'};const w=r.info.width,h=r.info.height,n=w*h;` +
+    `if(m&&(m.info.width!==w||m.info.height!==h))throw new Error('metal y rugosidad de distinto tamaño');` +
+    `const o=Buffer.alloc(n*3);for(let k=0;k<n;k++){o[k*3]=255;o[k*3+1]=r.data[k*r.info.channels];o[k*3+2]=m?m.data[k*m.info.channels]:0}` +
+    `process.stdout.write(await sharp(o,{raw:{width:w,height:h,channels:3}}).png().toBuffer())})()`;
+  return new Uint8Array(execFileSync(process.execPath, ['-e', code], { maxBuffer: 256 << 20, cwd: REPO }));
+}
+
+const round = (v, d = 4) => (Array.isArray(v) ? v.map((x) => round(x, d)) : Number(v.toFixed(d)) + 0);
+const countTris = (root) => root.listMeshes().reduce((s, m) => s + m.listPrimitives()
+  .reduce((a, p) => a + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0), 0);
+
+/** Nombres de nodo seguros para three.js (PropertyBinding quita espacios y "[].:/") y únicos. */
+function sanitizeNames(root) {
+  const seen = new Set();
+  for (const n of root.listNodes()) {
+    const base = (n.getName() || 'nodo').replace(/[\s[\].:/|]/g, '_');
+    let name = base;
+    for (let k = 2; seen.has(name); k++) name = `${base}_${k}`;
+    seen.add(name);
+    n.setName(name);
+  }
+}
+
+function disposeTree(node) {
+  for (const c of node.listChildren()) disposeTree(c);
+  node.dispose();
+}
+
+/** Pistas de un clip: [{ node, path, times, values, size }]. */
+function tracksOf(anim) {
+  return anim.listChannels().map((ch) => {
+    const s = ch.getSampler();
+    if (s.getInterpolation() === 'CUBICSPLINE') throw new Error(`${anim.getName()}: interpolación CUBICSPLINE no soportada`);
+    if (ch.getTargetPath() === 'weights') throw new Error(`${anim.getName()}: pistas de morph no soportadas`);
+    return { node: ch.getTargetNode(), path: ch.getTargetPath(), times: s.getInput().getArray(), values: s.getOutput().getArray(),
+      size: s.getOutput().getElementSize() };
+  });
+}
+
+/** Tramo activo de un clip (unión de los tramos de sus pistas) y su rango de tiempos. */
+function clipSpan(tracks) {
+  let lo = Infinity, hi = -Infinity, t0 = Infinity, t1 = -Infinity;
+  for (const tr of tracks) {
+    t0 = Math.min(t0, tr.times[0]);
+    t1 = Math.max(t1, tr.times[tr.times.length - 1]);
+    const span = M.activeSpan(tr.times, tr.values, tr.size);
+    if (span) { lo = Math.min(lo, span[0]); hi = Math.max(hi, span[1]); }
+  }
+  return { range: [t0, t1], span: lo <= hi ? [lo, hi] : [t0, t1] };
+}
+
+const restOf = (node, p) => (p === 'translation' ? node.getTranslation() : p === 'rotation' ? node.getRotation() : node.getScale());
+
+/** Rotación de corrección para que el eje "forward" local de la cámara quede como -Z. */
+const FORWARD_FIX = {
+  '-Z': [0, 0, 0, 1],
+  '+X': [0, -Math.SQRT1_2, 0, Math.SQRT1_2], // giro de -90° en Y: -Z -> +X
+  '-X': [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+  '+Z': [0, 1, 0, 0],
+};
+
+/**
+ * Malla del arma en el espacio del rig: vértices (malla rígida por nombre, o con piel: los vértices cuyo hueso
+ * principal está en "joints") y sus triángulos (índices a los vértices; solo los que tienen los 3 vértices dentro).
+ * `axes`: los ejes X, Y, Z del espacio en que se modeló el arma, vistos en el rig (el modelador la alinea con ellos).
+ */
+function weaponGeometry(root, wcfg) {
+  const pts = [], tris = [];
+  let axes = null;
+  const axesOf = (m) => [0, 1, 2].map((c) => M.norm([m[c * 4], m[c * 4 + 1], m[c * 4 + 2]]));
+  const meshes = new Set(wcfg.meshes ?? []);
+  const joints = new Set(wcfg.joints ?? []);
+  const v = [0, 0, 0], j = [0, 0, 0, 0], w = [0, 0, 0, 0];
+  for (const node of root.listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const skin = node.getSkin();
+    const rigid = meshes.has(node.getName()) || meshes.has(mesh.getName());
+    let mats = null, want = null;
+    if (!rigid) {
+      if (!skin || !joints.size) continue;
+      const list = skin.listJoints();
+      const ibm = skin.getInverseBindMatrices();
+      mats = list.map((jn, k) => M.mul(jn.getWorldMatrix(), ibm ? Array.from(ibm.getElement(k, new Array(16))) : M.compose([0, 0, 0], [0, 0, 0, 1], 1)));
+      want = new Set(list.map((jn, k) => (joints.has(jn.getName()) ? k : -1)).filter((k) => k >= 0));
+      if (!want.size) continue;
+    }
+    const m = node.getWorldMatrix();
+    axes ??= rigid ? axesOf(m) : axesOf(mats[[...want][0]]);
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION'), J = prim.getAttribute('JOINTS_0'), W = prim.getAttribute('WEIGHTS_0');
+      const map = new Int32Array(pos.getCount()).fill(-1);
+      for (let i = 0; i < pos.getCount(); i++) {
+        pos.getElement(i, v);
+        if (rigid) { map[i] = pts.push(M.apply(m, v)) - 1; continue; }
+        J.getElement(i, j); W.getElement(i, w);
+        let best = 0;
+        for (let k = 1; k < 4; k++) if (w[k] > w[best]) best = k;
+        if (!want.has(j[best])) continue;
+        const p = [0, 0, 0];
+        for (let k = 0; k < 4; k++) {
+          if (!w[k]) continue;
+          const q = M.apply(mats[j[k]], v);
+          p[0] += w[k] * q[0]; p[1] += w[k] * q[1]; p[2] += w[k] * q[2];
+        }
+        map[i] = pts.push(p) - 1;
+      }
+      const idx = prim.getIndices();
+      const n = idx ? idx.getCount() : pos.getCount();
+      for (let t = 0; t < n; t += 3) {
+        const a = map[idx ? idx.getScalar(t) : t], b = map[idx ? idx.getScalar(t + 1) : t + 1], c = map[idx ? idx.getScalar(t + 2) : t + 2];
+        if (a >= 0 && b >= 0 && c >= 0) tris.push(a, b, c);
+      }
+    }
+  }
+  if (pts.length < 100) throw new Error(`malla del arma no encontrada o muy pequeña (${pts.length} vértices)`);
+  return { pts, tris, axes };
+}
+
+/**
+ * Tramos de alto (u) que tapa el arma mirando a lo largo del cañón por la línea lateral r = r0, entre d0 y d1 m por
+ * detrás de la boca: cada triángulo corta el plano r = r0 en un segmento (en f y u), que se recorta a ese tramo de f.
+ * Devuelve los tramos de u unidos (de arriba abajo) y el f medio de lo tocado.
+ */
+function coverAt(loc, tris, fmax, d0, d1, r0) {
+  const fa = fmax - d1, fb = fmax - d0;
+  const segs = [];
+  let fsum = 0, fn = 0;
+  for (let t = 0; t < tris.length; t += 3) {
+    const P = [loc[tris[t]], loc[tris[t + 1]], loc[tris[t + 2]]];
+    if (Math.max(P[0][0], P[1][0], P[2][0]) < fa || Math.min(P[0][0], P[1][0], P[2][0]) > fb) continue;
+    const hits = [];
+    for (let e = 0; e < 3; e++) {
+      const A = P[e], B = P[(e + 1) % 3];
+      if ((A[2] - r0) * (B[2] - r0) > 0 || A[2] === B[2]) continue;
+      const k = (r0 - A[2]) / (B[2] - A[2]);
+      hits.push([A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k]);
+    }
+    if (hits.length < 2) continue;
+    // Segmento de corte (f, u) recortado a [fa, fb]
+    let [p, q] = [hits[0], hits[1]];
+    if (p[0] > q[0]) [p, q] = [q, p];
+    if (q[0] < fa || p[0] > fb) continue;
+    const at = (f) => (q[0] === p[0] ? p[1] : p[1] + ((q[1] - p[1]) * (f - p[0])) / (q[0] - p[0]));
+    const f0 = Math.max(p[0], fa), f1 = Math.min(q[0], fb);
+    const u0 = q[0] === p[0] ? Math.min(p[1], q[1]) : at(f0), u1 = q[0] === p[0] ? Math.max(p[1], q[1]) : at(f1);
+    segs.push([Math.min(u0, u1), Math.max(u0, u1)]);
+    fsum += (f0 + f1) / 2; fn++;
+  }
+  segs.sort((x, y) => y[1] - x[1]);
+  const merged = [];
+  for (const sg of segs) {
+    const last = merged[merged.length - 1];
+    if (last && sg[1] >= last[0] - 0.0002) last[0] = Math.min(last[0], sg[0]);
+    else merged.push([...sg]);
+  }
+  return { merged, f: fn ? fsum / fn : null };
+}
+
+/**
+ * Ejes del arma, boca, alza, punto de mira y riel (espacio del rig). Coordenadas del arma: f hacia la boca,
+ * u hacia arriba, r a la derecha, medidas desde el centro de la nube de vértices.
+ *   mira "top": lo más alto de la pieza en la línea central (punto de mira, o el fondo de la ranura de un alza);
+ *   mira "aperture": el centro del agujero del alza (el primer hueco de 1-10 mm bajo su borde superior).
+ */
+function measureWeapon({ pts, tris, axes }, cfg, name) {
+  const pca = M.principalAxes(pts);
+  // Los ejes principales se ajustan al eje del modelado más cercano: los salientes de un lado (palanca, manija)
+  // los ladean un par de grados, y un plano central ladeado pasa al lado de un punto de mira de 2 mm
+  const snap = (a) => {
+    const best = axes.map((e) => M.dot(e, a)).reduce((bi, d, i, all) => (Math.abs(d) > Math.abs(all[bi]) ? i : bi), 0);
+    const d = M.dot(axes[best], a);
+    if (Math.abs(d) < 0.95) { console.warn(`  ${name}: eje principal a ${((Math.acos(Math.abs(d)) * 180) / Math.PI).toFixed(1)}° del modelado; se usa el principal`); return a; }
+    return axes[best].map((x) => x * Math.sign(d));
+  };
+  pca.axes = [snap(pca.axes[0]), snap(pca.axes[1])];
+  let F = M.norm(pca.axes[0]);
+  if (F[2] > 0) F = F.map((x) => -x); // la boca, lejos de la cámara (-Z)
+  let U = M.norm(pca.axes[1].map((x, k) => x - F[k] * M.dot(F, pca.axes[1])));
+  if (U[1] < 0) U = U.map((x) => -x);
+  const R = M.cross(F, U);
+  const c = pca.center;
+  const loc = pts.map((p) => { const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]; return [M.dot(d, F), M.dot(d, U), M.dot(d, R)]; });
+  const toRig = (f, u, r) => [0, 1, 2].map((k) => c[k] + f * F[k] + u * U[k] + r * R[k]);
+  let fmax = -Infinity, fmin = Infinity;
+  for (const p of loc) { fmax = Math.max(fmax, p[0]); fmin = Math.min(fmin, p[0]); }
+  // Boca: centro (alto y ancho) de los vértices del último 4 mm
+  const tip = loc.filter((p) => p[0] > fmax - 0.004);
+  const mid = (arr, k) => (Math.min(...arr.map((p) => p[k])) + Math.max(...arr.map((p) => p[k]))) / 2;
+  const mu = mid(tip, 1), mr = mid(tip, 2);
+  if (PROFILE) {
+    console.log(`  perfil de ${name} por la línea central (d = m desde la boca; u = alto sobre la boca; tramos tapados de arriba abajo):`);
+    for (let d = 0; d < fmax - fmin; d += 0.01) {
+      const { merged } = coverAt(loc, tris, fmax, d, d + 0.01, mr);
+      if (merged.length) console.log(`    d ${d.toFixed(2)}  ${merged.slice(0, 4).map(([a, b]) => `${(b - mu).toFixed(4)}..${(a - mu).toFixed(4)}`).join('  ')}`);
+    }
+  }
+  const sight = (spec, label) => {
+    const [d0, d1] = spec.window;
+    const { merged, f } = coverAt(loc, tris, fmax, d0, d1, mr);
+    if (!merged.length) throw new Error(`${name}: ${label} sin geometría en la línea central (${spec.window})`);
+    const mode = spec.mode ?? 'top';
+    if (mode === 'top') return toRig(f, merged[0][1], mr);
+    if (mode === 'aperture') {
+      for (let i = 0; i + 1 < merged.length; i++) {
+        const gap = merged[i][0] - merged[i + 1][1];
+        if (gap >= 0.001 && gap <= 0.01) return toRig(f, (merged[i][0] + merged[i + 1][1]) / 2, mr);
+      }
+      throw new Error(`${name}: ${label} sin agujero de 1-10 mm (${JSON.stringify(merged.slice(0, 4))})`);
+    }
+    throw new Error(`${name}: modo de mira desconocido ${mode}`);
+  };
+  const out = {
+    forward: F, up: U, length: fmax - fmin,
+    muzzle: toRig(fmax, mu, mr),
+    rear: sight(cfg.sight.rear, 'alza'),
+    front: sight(cfg.sight.front, 'punto de mira'),
+    rail: null,
+  };
+  if (cfg.rail) {
+    const tops = [];
+    for (let d = cfg.rail.window[0]; d < cfg.rail.window[1]; d += 0.005) {
+      const { merged } = coverAt(loc, tris, fmax, d, d + 0.005, mr);
+      if (merged.length) tops.push(merged[0][1]);
+    }
+    tops.sort((a, b) => a - b);
+    const u = tops[tops.length >> 1];
+    out.rail = { from: toRig(fmax - cfg.rail.window[1], u, mr), to: toRig(fmax - cfg.rail.window[0], u, mr) };
+  }
+  return out;
+}
+
+await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
+const io = new NodeIO()
+  .registerExtensions(ALL_EXTENSIONS)
+  .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+
+const packs = fs.existsSync(PACKS_JSON) ? JSON.parse(fs.readFileSync(PACKS_JSON, 'utf8')) : {};
+packs.space = 'rig: metros, +Y arriba; la cámara del animador en el origen mirando a -Z; pose de reposo del GLB = idle';
+packs.slots ??= {};
+
+for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
+  const cfg = CONFIG[slot];
+  console.log(`\n== ${slot} <- ${cfg.source}`);
+  const fbx = cfg.source.toLowerCase().endsWith('.fbx');
+  const sourceGlb = fbx ? fbxToGlb(cfg, slot) : cfg.source;
+  const doc = await io.read(sourceGlb);
+  if (fbx) fs.rmSync(path.dirname(sourceGlb), { recursive: true, force: true });
+  const root = doc.getRoot();
+  // Créditos: los del GLB de Sketchfab ("metaFrom", su asset.extras) o los del propio pack
+  const meta = (cfg.metaFrom ? glbJson(cfg.metaFrom).asset?.extras : root.getAsset().extras) ?? {};
+  const sourceBytes = fs.statSync(cfg.metaFrom ?? cfg.source).size;
+  sanitizeNames(root);
+  const byName = (n) => {
+    const node = root.listNodes().find((x) => x.getName() === n);
+    if (!node) throw new Error(`${slot}: no existe el nodo "${n}"`);
+    return node;
+  };
+  // "rename": nombres más claros (p. ej. el AKM tiene armadura y hueso del cargador ambos "mag1"), en orden
+  for (const [from, to] of Object.entries(cfg.rename ?? {})) {
+    if (root.listNodes().some((x) => x.getName() === to)) throw new Error(`${slot}: rename: ya existe "${to}"`);
+    byName(from).setName(to);
+  }
+
+  // --- Clips del pack y su tramo activo ---
+  const sourceAnims = new Map(root.listAnimations().map((a) => [a.getName(), a]));
+  const sourceTracks = new Map([...sourceAnims].map(([n, a]) => [n, tracksOf(a)]));
+  for (const [n, tracks] of sourceTracks) {
+    const { range, span } = clipSpan(tracks);
+    console.log(`  clip "${n}": ${tracks.length} pistas, tiempos ${range[0].toFixed(3)}-${range[1].toFixed(3)} s, se mueve ${span[0].toFixed(3)}-${span[1].toFixed(3)} s (${(span[1] - span[0]).toFixed(3)} s)`);
+  }
+  if (INFO) {
+    console.log('  nodos:', root.listNodes().map((n) => n.getName() + (n.getCamera() ? ' (cámara)' : '')).join(', '));
+    console.log('  nodos con malla:', root.listNodes().filter((n) => n.getMesh()).map((n) => `${n.getName()}${n.getSkin() ? ' (piel)' : ''}`).join(', '));
+    continue;
+  }
+
+  // --- Plan de clips de juego ---
+  const plan = [];
+  for (const [game, spec] of Object.entries(cfg.clips)) {
+    if (!GAME_CLIPS.includes(game)) throw new Error(`${slot}: "${game}" no es un clip de juego`);
+    const tracks = sourceTracks.get(spec.from);
+    if (!tracks) throw new Error(`${slot}: el pack no trae el clip "${spec.from}"`);
+    const { span } = clipSpan(tracks);
+    plan.push({ game, tracks, start: spec.start ?? span[0], end: spec.end ?? span[1] });
+  }
+  const idleTracks = sourceTracks.get(cfg.idle.from);
+  if (!idleTracks) throw new Error(`${slot}: el pack no trae el clip "${cfg.idle.from}" (idle)`);
+  const idleRange = clipSpan(idleTracks).range;
+  const idleAt = cfg.idle.at === 'start' ? idleRange[0] : cfg.idle.at === 'end' ? idleRange[1] : Number(cfg.idle.at);
+
+  // Pistas que anima cualquier clip de juego; valor de reposo del pack y de la pose quieta
+  const keyOf = (tr) => `${tr.node.getName()}|${tr.path}`;
+  const targets = new Map();
+  for (const p of plan) for (const tr of p.tracks) targets.set(keyOf(tr), { node: tr.node, path: tr.path, size: tr.size, rest: restOf(tr.node, tr.path) });
+  for (const tr of idleTracks) if (!targets.has(keyOf(tr))) targets.set(keyOf(tr), { node: tr.node, path: tr.path, size: tr.size, rest: restOf(tr.node, tr.path) });
+  const idleByKey = new Map(idleTracks.map((tr) => [keyOf(tr), M.sampleTrack(tr.times, tr.values, tr.size, idleAt, tr.path === 'rotation')]));
+  const idleValue = (key) => idleByKey.get(key) ?? targets.get(key).rest;
+
+  // Datos de cada clip de juego (antes de tocar la jerarquía)
+  const clipData = new Map();
+  for (const p of plan) {
+    const byKey = new Map(p.tracks.map((tr) => [keyOf(tr), tr]));
+    const data = new Map();
+    for (const [key, t] of targets) {
+      const tr = byKey.get(key);
+      data.set(key, tr
+        ? M.sliceTrack(tr.times, tr.values, tr.size, p.start, p.end, t.path === 'rotation')
+        : { times: Float32Array.from([0, p.end - p.start]), values: Float32Array.from([...t.rest, ...t.rest]) });
+    }
+    clipData.set(p.game, { data, duration: p.end - p.start, from: `${cfg.clips[p.game].from} ${p.start.toFixed(3)}-${p.end.toFixed(3)} s` });
+  }
+  {
+    const data = new Map();
+    const dur = cfg.idle.duration ?? 1;
+    for (const key of targets.keys()) {
+      const v = idleValue(key);
+      data.set(key, { times: Float32Array.from([0, dur]), values: Float32Array.from([...v, ...v]) });
+    }
+    clipData.set('idle', { data, duration: dur, from: `${cfg.idle.from} quieto en ${idleAt.toFixed(3)} s` });
+  }
+
+  // La pose quieta pasa a ser la de reposo del GLB
+  for (const [key, t] of targets) {
+    const v = idleValue(key);
+    if (t.path === 'translation') t.node.setTranslation(v);
+    else if (t.path === 'rotation') t.node.setRotation(M.norm(v));
+    else t.node.setScale(v);
+  }
+
+  // --- Espacio del rig: cámara en el origen mirando a -Z, en metros ---
+  const camNode = cfg.camera.node ? byName(cfg.camera.node) : root.listNodes().find((n) => n.getCamera());
+  if (!camNode) throw new Error(`${slot}: el pack no trae cámara (camera.node)`);
+  const camObj = camNode.getCamera();
+  const hFov = cfg.camera.hFovDeg ?? (camObj?.getType() === 'perspective'
+    ? (2 * Math.atan(Math.tan(camObj.getYFov() / 2) * (camObj.getAspectRatio() ?? 16 / 9)) * 180) / Math.PI : null);
+  const cam = M.decomposeUniform(camNode.getWorldMatrix());
+  const fix = FORWARD_FIX[cfg.camera.forward ?? '-Z'];
+  if (!fix) throw new Error(`${slot}: camera.forward debe ser uno de ${Object.keys(FORWARD_FIX)}`);
+  const qF = M.quatMul(cam.q, fix);
+  const qInv = [-qF[0], -qF[1], -qF[2], qF[3]];
+  const S = cfg.metresPerUnit;
+  const rp = M.apply(M.quatToMat(qInv), cam.t);
+  const N = M.compose([-S * rp[0], -S * rp[1], -S * rp[2]], qInv, S);
+  const rigRoot = byName(cfg.root);
+  const local = M.decomposeUniform(M.mul(N, rigRoot.getWorldMatrix()));
+  rigRoot.getParentNode()?.removeChild(rigRoot);
+  const scene = root.listScenes()[0];
+  for (const n of scene.listChildren()) if (n !== rigRoot) disposeTree(n);
+  for (const s of root.listScenes().slice(1)) s.dispose();
+  scene.addChild(rigRoot);
+  rigRoot.setName('fp_rig').setTranslation(local.t).setRotation(local.q).setScale([local.s, local.s, local.s]);
+  for (const n of cfg.drop ?? []) disposeTree(byName(n));
+  if (camObj) disposeTree(camNode); // la cámara de glTF del pack no se usa: su pose queda en packs.json
+  // La cámara solo se conserva si colgaba del rig (p. ej. el hueso FPS_Camera_j_01); si no, se fue con lo demás
+  let cameraNodeKept = null;
+  for (let p = camNode; !camNode.isDisposed() && p; p = p.getParentNode()) if (p === rigRoot) cameraNodeKept = camNode.getName();
+  console.log(`  rig: escala ${local.s.toFixed(5)}, cámara del pack en ${round(cam.t.map((x) => x * S), 4)} m (${camNode.getName()}, mira a ${cfg.camera.forward ?? '-Z'})`);
+
+  // --- Clips nuevos (las pistas quietas en la pose de reposo en todos los clips se omiten) ---
+  const buffer = root.listBuffers()[0];
+  const sameAsRest = (key) => {
+    const t = targets.get(key);
+    if (t.node.isDisposed()) return true;
+    const rest = restOf(t.node, t.path);
+    for (const { data } of clipData.values()) {
+      const { values } = data.get(key);
+      for (let i = 0; i < values.length; i++) if (Math.abs(values[i] - rest[i % t.size]) > 1e-5) return false;
+    }
+    return true;
+  };
+  const live = [...targets.keys()].filter((k) => !sameAsRest(k));
+  for (const a of root.listAnimations()) a.dispose();
+  for (const [game, { data, duration, from }] of clipData) {
+    const anim = doc.createAnimation(game);
+    for (const key of live) {
+      const t = targets.get(key);
+      const { times, values } = data.get(key);
+      const input = doc.createAccessor().setType('SCALAR').setArray(times).setBuffer(buffer);
+      const output = doc.createAccessor().setType(t.size === 4 ? 'VEC4' : 'VEC3').setArray(values).setBuffer(buffer);
+      const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+      anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(t.node).setTargetPath(t.path).setSampler(sampler));
+    }
+    console.log(`  ${game}: ${duration.toFixed(3)} s <- ${from}`);
+  }
+  console.log(`  pistas animadas: ${live.length} de ${targets.size}`);
+
+  // --- Materiales y texturas ---
+  if (root.listExtensionsUsed().some((e) => e.extensionName === 'KHR_materials_pbrSpecularGlossiness')) await doc.transform(metalRough());
+  // Texturas sueltas del pack (FBX): color, relieve y metal/rugosidad empaquetados (G = rugosidad, B = metal)
+  for (const [matName, t] of Object.entries(cfg.textures ?? {})) {
+    const m = root.listMaterials().find((x) => x.getName() === matName);
+    if (!m) throw new Error(`${slot}: no existe el material "${matName}"`);
+    const file = (k) => path.join(cfg.textureDir ?? '', t[k]);
+    const png = (bytes, name) => doc.createTexture(name).setImage(new Uint8Array(bytes)).setMimeType('image/png');
+    if (t.baseColor) m.setBaseColorTexture(png(fs.readFileSync(file('baseColor')), `${matName}_color`)).setBaseColorFactor([1, 1, 1, 1]);
+    if (t.normal) m.setNormalTexture(png(fs.readFileSync(file('normal')), `${matName}_normal`)).setNormalScale(1);
+    if (t.roughness) {
+      m.setMetallicRoughnessTexture(png(packMetalRough(t.metallic ? file('metallic') : null, file('roughness'), DATA_TEX), `${matName}_mr`))
+        .setMetallicFactor(1).setRoughnessFactor(1);
+    }
+  }
+  const texSize = new Map(); // textura -> [lado, ¿datos?]
+  const want = (t, size, data) => { if (t) texSize.set(t, [Math.max(size, texSize.get(t)?.[0] ?? 0), data]); };
+  for (const m of root.listMaterials()) {
+    const o = cfg.materials?.[m.getName()] ?? {};
+    if (o.metallic !== undefined) m.setMetallicFactor(o.metallic);
+    if (o.roughness !== undefined) m.setRoughnessFactor(o.roughness);
+    m.setEmissiveTexture(null).setEmissiveFactor([0, 0, 0]);
+    if (m.getOcclusionTexture() !== m.getMetallicRoughnessTexture()) m.setOcclusionTexture(null);
+    want(m.getBaseColorTexture(), o.tex ?? TEX, false);
+    want(m.getNormalTexture(), Math.min(DATA_TEX, o.tex ?? DATA_TEX), true);
+    want(m.getMetallicRoughnessTexture(), Math.min(DATA_TEX, o.tex ?? DATA_TEX), true);
+  }
+  await doc.transform(prune());
+  for (const t of root.listTextures()) {
+    const [size, data] = texSize.get(t) ?? [TEX, false];
+    t.setImage(toJpeg(t.getImage(), size, data)).setMimeType('image/jpeg').setURI('');
+  }
+
+  // --- Geometría y animación ---
+  const before = countTris(root);
+  await doc.transform(prune(), dedup(), weld(), resample());
+  if (before > MAX_TRIS) await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: MAX_TRIS / before, error: 0.002 }));
+
+  // --- Medidas (pose quieta, espacio del rig) ---
+  const weaponNode = byName(cfg.weapon.node);
+  const meas = measureWeapon(weaponGeometry(root, cfg.weapon), cfg, slot);
+  const toLocal = M.invert(weaponNode.getWorldMatrix());
+  // 7 cifras significativas: el espacio del hueso puede tener escala ~80 (AKM) y 4 decimales serían 8 mm
+  const loc = (p) => M.apply(toLocal, p).map((x) => Number(x.toPrecision(7)));
+  const weaponLocal = { muzzle: loc(meas.muzzle), rear: loc(meas.rear), front: loc(meas.front) };
+  if (meas.rail) weaponLocal.rail = { from: loc(meas.rail.from), to: loc(meas.rail.to) };
+  // Tamaño real: el rig entero se escala desde la cámara (el encuadre no cambia) hasta que la distancia del alza al
+  // punto de mira sea la del arma de verdad ("sightRadius", m). Lo medido en el espacio del arma no cambia.
+  const radius = Math.hypot(...[0, 1, 2].map((k) => meas.front[k] - meas.rear[k]));
+  const k = cfg.sightRadius ? cfg.sightRadius / radius : 1;
+  rigRoot.setTranslation(rigRoot.getTranslation().map((x) => x * k)).setScale(rigRoot.getScale().map((x) => x * k));
+  const scaled = (p) => p.map((x) => x * k);
+  for (const key of ['muzzle', 'rear', 'front']) meas[key] = scaled(meas[key]);
+  if (meas.rail) meas.rail = { from: scaled(meas.rail.from), to: scaled(meas.rail.to) };
+  meas.length *= k;
+  console.log(`  alza a punto de mira ${radius.toFixed(4)} m${cfg.sightRadius ? ` -> ${cfg.sightRadius} m (escala x${k.toFixed(4)})` : ''}`);
+
+  // --- Escritura ---
+  root.getAsset().generator = 'Cocora-Strike tools/import_fp_pack.mjs';
+  root.getAsset().extras = { title: meta.title, author: meta.author, license: meta.license, source: meta.source };
+  await doc.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const outFile = `${slot}.glb`;
+  await io.write(path.join(OUT_DIR, outFile), doc);
+  const bytes = fs.statSync(path.join(OUT_DIR, outFile)).size;
+
+  for (const p of Object.values(cfg.parts)) if (p) byName(p);
+  const authorName = (meta.author ?? '').replace(/\s*\(.*\)\s*$/, '');
+  const authorUrl = /\((https?:[^)]+)\)/.exec(meta.author ?? '')?.[1] ?? null;
+  packs.slots[slot] = {
+    file: outFile,
+    title: meta.title,
+    author: authorName,
+    authorUrl,
+    license: (meta.license ?? '').replace(/\s*\(.*\)\s*$/, ''),
+    licenseUrl: /\((https?:[^)]+)\)/.exec(meta.license ?? '')?.[1] ?? null,
+    url: meta.source,
+    bytes,
+    triangles: Math.round(countTris(root)),
+    scale: round(local.s * k, 6),
+    clips: Object.fromEntries(GAME_CLIPS.filter((g) => clipData.has(g)).map((g) => [g, round(clipData.get(g).duration, 3)])),
+    camera: {
+      node: cameraNodeKept,
+      position: [0, 0, 0],
+      quaternion: [0, 0, 0, 1],
+      hFovDeg: hFov && round(hFov, 1),
+      fovDeg: hFov ? round((2 * Math.atan(Math.tan((hFov * Math.PI) / 360) * (9 / 16)) * 180) / Math.PI, 1) : null,
+      note: `${cfg.camera.note ?? ''}; fovDeg = vertical a 16:9`.replace(/^; /, ''),
+    },
+    muzzle: round(meas.muzzle),
+    sight: { rear: round(meas.rear), front: round(meas.front) },
+    rail: meas.rail && { from: round(meas.rail.from), to: round(meas.rail.to) },
+    weapon: {
+      node: cfg.weapon.node,
+      forward: round(meas.forward),
+      up: round(meas.up),
+      length: round(meas.length, 3),
+      local: weaponLocal,
+    },
+    parts: cfg.parts,
+  };
+  console.log(`  ${outFile}: ${(sourceBytes / 1048576).toFixed(1)} MB -> ${(bytes / 1048576).toFixed(2)} MB, ${Math.round(before)} -> ${Math.round(countTris(root))} tri`);
+  console.log(`  arma ${meas.length.toFixed(3)} m · boca ${round(meas.muzzle)} · alza ${round(meas.rear)} · punto de mira ${round(meas.front)}`);
+}
+
+if (!INFO) {
+  const ordered = { space: packs.space, slots: Object.fromEntries(Object.keys(packs.slots).sort().map((k) => [k, packs.slots[k]])) };
+  fs.writeFileSync(PACKS_JSON, `${pretty(ordered)}\n`);
+  console.log(`\n${path.relative(REPO, PACKS_JSON)} escrito`);
+}

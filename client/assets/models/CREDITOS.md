@@ -49,6 +49,20 @@ conservan además el relieve y el metal/rugosidad del pack (`--pbr`, 256-1024 px
 |---|---|---|---|---|
 | `red_dot`, `holo`, `prism_3x`, `scope_6x`, `suppressor` | `assets/attachments/` de [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons) (modelados en Blender con `tools/build_small_parts.py` de ese repositorio) | TMC (trabajo propio de fc-weapons) | CC0 1.0 | Reimportados con `tools/import_cc0_weapon.mjs --tex 512 --drop reticle,reticle_ring --grey-tex 200,0.35`: solo la textura de color, pasada a gris neutro con poco contraste (el cliente la tiñe de aluminio negro anodizado), sin la retícula propia del modelo (el juego dibuja la suya), compresión meshopt. El cliente funde las piezas por material. Punto rojo → `red_dot`; holográfica → `holo`; 2.5x y 3x → `prism_3x`; 4x → `scope_6x` (con el micro punto rojo del juego encima) |
 
+## Primera persona: brazos + arma animados (`fp/`)
+
+Packs de Sketchfab con brazos y arma animados por su autor, convertidos con `tools/import_fp_pack.mjs` (configuración
+en `tools/fp_packs.json`; cámara, boca, línea de mira y riel medidos en `fp/packs.json`). Cambios comunes: clips cortados
+a su tramo y renombrados (`draw`, `idle`, `fire`, `reload`…), pose quieta (`idle`) sacada de un fotograma del pack, rig
+en metros con la cámara del animador en el origen y el arma a tamaño real (por la distancia entre alza y punto de
+mira), texturas en JPEG a 1024 px (color) y 512 px (relieve, metal/rugosidad), compresión meshopt y nodos que no se ven
+en primera persona descartados.
+
+| Archivo | Fuente | Autor | Licencia | Cambios |
+|---|---|---|---|---|
+| `assault_rifle.glb` (M4A1) | "M4 - FPS Weapon Animations Pack (v.1)" ([Sketchfab](https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef)) | [BarcodeGames](https://sketchfab.com/barcodegames) | **CC BY 4.0** | Del GLB de Sketchfab: materiales especular/brillo pasados a metal/rugosidad (con metal y rugosidad del arma corregidos: el pack trae especular 0), 5 clips cortados de una sola línea de tiempo (Draw, Fire, Reload, Reload_Empty, Holster), `idle` = primer fotograma de Fire |
+| `rifle.glb` (AK-47) | "AKM reload animation" ([Sketchfab](https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8)) | [Vlasov Daniil](https://sketchfab.com/dan741vlasov) | **CC BY 4.0** | Del FBX original del pack con sus texturas (en el GLB de Sketchfab la piel de los brazos sale rota en three.js); solo trae la recarga: `idle` = su primer fotograma; sacar y disparo los completa el cliente |
+
 ## Atribución obligatoria (CC BY 4.0)
 
 "MP5 submachine gun" por **Rotuma**, publicado en Sketchfab
@@ -57,3 +71,12 @@ conservan además el relieve y el metal/rugosidad del pack (`--pbr`, 256-1024 px
 [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons), que lo separó en cuerpo, cerrojo y cargador.
 Cambios: reimportado con `tools/import_cc0_weapon.mjs` (textura de color a 1024 px en JPEG más normales y metal/rugosidad a 256 px, compresión meshopt,
 piezas separadas conservadas, nodos sobrantes descartados).
+"M4 - FPS Weapon Animations Pack (v.1)" por **BarcodeGames** (https://sketchfab.com/barcodegames), publicado en
+Sketchfab (https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido con
+`tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/assault_rifle.glb`.
+
+"AKM reload animation" por **Vlasov Daniil** (https://sketchfab.com/dan741vlasov), publicado en Sketchfab
+(https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido desde su FBX con
+`tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/rifle.glb`.

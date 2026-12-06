@@ -1,0 +1,112 @@
+{
+  "space": "rig: metros, +Y arriba; la cámara del animador en el origen mirando a -Z; pose de reposo del GLB = idle",
+  "slots": {
+    "assault_rifle": {
+      "file": "assault_rifle.glb",
+      "title": "M4 - FPS Weapon Animations Pack (v.1)",
+      "author": "BarcodeGames",
+      "authorUrl": "https://sketchfab.com/barcodegames",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef",
+      "bytes": 1149528,
+      "triangles": 14138,
+      "scale": 0.009089,
+      "clips": {
+        "draw": 1.033,
+        "idle": 1,
+        "fire": 0.8,
+        "reload": 3.633,
+        "reload_empty": 3.767,
+        "holster": 0.567
+      },
+      "camera": {
+        "node": "FPS_Camera_j_01",
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 90,
+        "fovDeg": 58.7,
+        "note": "FBX: distancia focal 18 mm, película 36x24 mm, 960x540; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.0616, -0.0684, -0.6659],
+      "sight": {
+        "rear": [0.0616, -0.0064, -0.1478],
+        "front": [0.0616, -0.0063, -0.5158]
+      },
+      "rail": {
+        "from": [0.0616, -0.0386, -0.1751],
+        "to": [0.0616, -0.0386, -0.2932]
+      },
+      "weapon": {
+        "node": "Main_j_049",
+        "forward": [0, 0, -1],
+        "up": [0, 1, 0],
+        "length": 0.786,
+        "local": {
+          "muzzle": [0.3437147, 1.799675, 51.39527],
+          "rear": [0.3437147, 8.622459, -5.605753],
+          "front": [0.3437147, 8.628555, 34.88399],
+          "rail": {
+            "from": [0.3437147, 5.079407, -2.604727],
+            "to": [0.3437147, 5.079407, 10.39527]
+          }
+        }
+      },
+      "parts": {
+        "magazine": "Mag1_j_050",
+        "magazineSpare": "Mag2_j_051",
+        "bolt": "Bolt_j_052",
+        "boltCatch": "BoltCatch_j_053",
+        "trigger": "Trigger_j_054"
+      }
+    },
+    "rifle": {
+      "file": "rifle.glb",
+      "title": "AKM reload animation",
+      "author": "Vlasov Daniil",
+      "authorUrl": "https://sketchfab.com/dan741vlasov",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8",
+      "bytes": 1028156,
+      "triangles": 20429,
+      "scale": 0.027612,
+      "clips": {
+        "idle": 1,
+        "reload": 4.333
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 65,
+        "fovDeg": 39.4,
+        "note": "FBX: distancia focal 28.25 mm, película 36x24 mm, 1920x1080; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.0937, -0.0503, -1.0086],
+      "sight": {
+        "rear": [0.1015, -0.0155, -0.5364],
+        "front": [0.0929, -0.0018, -0.9141]
+      },
+      "rail": null,
+      "weapon": {
+        "node": "weapon",
+        "forward": [-0.0222, 0.0271, -0.9994],
+        "up": [-0.0551, 0.9981, 0.0283],
+        "length": 1.054,
+        "local": {
+          "muzzle": [-0.000006002579, 0.0005830711, 0.008115054],
+          "rear": [-0.000006002579, 0.001000538, 0.002378884],
+          "front": [-0.000006002579, 0.001172202, 0.006966632]
+        }
+      },
+      "parts": {
+        "magazine": "mag1",
+        "magazineSpare": "mag2",
+        "bolt": "bolt",
+        "magRelease": "mag_button",
+        "trigger": null
+      }
+    }
+  }
+}

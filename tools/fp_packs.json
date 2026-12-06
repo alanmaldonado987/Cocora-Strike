@@ -1,0 +1,138 @@
+{
+  "assault_rifle": {
+    "source": "C:/Users/P1000/Downloads/armas-cc0-analisis/m4_pack/m4_pack.glb",
+    "root": "Object_4",
+    "metresPerUnit": 1,
+    "camera": {
+      "node": "FPS_Camera_j_01",
+      "forward": "-Z",
+      "hFovDeg": 90,
+      "note": "FBX: distancia focal 18 mm, película 36x24 mm, 960x540"
+    },
+    "drop": ["FPS_Camera", "Object_6", "Hand"],
+    "clips": {
+      "draw": {
+        "from": "Draw"
+      },
+      "fire": {
+        "from": "Fire"
+      },
+      "reload": {
+        "from": "Reload"
+      },
+      "reload_empty": {
+        "from": "Reload_Empty"
+      },
+      "holster": {
+        "from": "Holster"
+      }
+    },
+    "idle": {
+      "from": "Fire",
+      "at": "start",
+      "duration": 1
+    },
+    "materials": {
+      "M4_D": {
+        "metallic": 0.35,
+        "roughness": 0.55
+      },
+      "Bullet5_56x45mm_D": {
+        "metallic": 0.85,
+        "roughness": 0.35,
+        "tex": 256
+      }
+    },
+    "weapon": {
+      "node": "Main_j_049",
+      "meshes": ["Main_M4_D_0"]
+    },
+    "parts": {
+      "magazine": "Mag1_j_050",
+      "magazineSpare": "Mag2_j_051",
+      "bolt": "Bolt_j_052",
+      "boltCatch": "BoltCatch_j_053",
+      "trigger": "Trigger_j_054"
+    },
+    "sight": {
+      "rear": {
+        "window": [0.5, 0.6],
+        "mode": "aperture"
+      },
+      "front": {
+        "window": [0.1, 0.2],
+        "mode": "top"
+      }
+    },
+    "rail": {
+      "window": [0.41, 0.54]
+    },
+    "sightRadius": 0.368
+  },
+  "rifle": {
+    "source": "C:/Users/P1000/Downloads/armas-cc0-analisis/akm_pack/fbx/source/AK_fps_animation.fbx",
+    "fbx2gltf": "C:/Users/P1000/Downloads/armas-cc0-analisis/_tools/node_modules/fbx2gltf/bin/Windows_NT/FBX2glTF.exe",
+    "metaFrom": "C:/Users/P1000/Downloads/animacioens brazos armas/akm_reload_animation.glb",
+    "textureDir": "C:/Users/P1000/Downloads/armas-cc0-analisis/akm_pack/fbx/textures",
+    "textures": {
+      "AK_mat": {
+        "baseColor": "AK_tex_AK_mat_BaseColor.png",
+        "normal": "AK_tex_AK_mat_Normal.png",
+        "metallic": "AK_tex_AK_mat_Metallic.png",
+        "roughness": "AK_tex_AK_mat_Roughness.png"
+      },
+      "Arms": {
+        "baseColor": "armBaseColor.png",
+        "normal": "armNormal.png",
+        "roughness": "armRoughness.png"
+      }
+    },
+    "rename": {
+      "mag1": "armature",
+      "mag1_2": "mag1",
+      "Camera_2": "camera_bone"
+    },
+    "root": "RootNode",
+    "metresPerUnit": 0.03125,
+    "sightRadius": 0.378,
+    "camera": {
+      "node": null,
+      "forward": "-Z",
+      "note": "FBX: distancia focal 28.25 mm, película 36x24 mm, 1920x1080"
+    },
+    "drop": ["Circle", "Cube", "Sphere", "Parallax"],
+    "clips": {
+      "reload": {
+        "from": "mag1|Reload"
+      }
+    },
+    "idle": {
+      "from": "mag1|Reload",
+      "at": "start",
+      "duration": 1
+    },
+    "materials": {},
+    "weapon": {
+      "node": "weapon",
+      "joints": ["weapon"]
+    },
+    "parts": {
+      "magazine": "mag1",
+      "magazineSpare": "mag2",
+      "bolt": "bolt",
+      "magRelease": "mag_button",
+      "trigger": null
+    },
+    "sight": {
+      "rear": {
+        "window": [0.5, 0.6],
+        "mode": "top"
+      },
+      "front": {
+        "window": [0.05, 0.12],
+        "mode": "top"
+      }
+    },
+    "rail": null
+  }
+}

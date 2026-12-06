@@ -31,6 +31,7 @@ import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
+import { armsOutfitMaterial } from './fpArmsOutfit.js';
 
 const BASE = '/assets/models/fp/';
 
@@ -307,10 +308,12 @@ export async function prefetchFpFiles(first = []) {
 
 
 /**
- * Material de los brazos del pack: PBR con sus mapas y las luces de la escena del arma, sin mapa de entorno.
+ * Material de los brazos del pack: PBR con sus mapas y las luces de la escena del arma, sin mapa de entorno; con la
+ * ropa del personaje elegido (fpArmsOutfit.js, tarea 15).
  * @param {THREE.MeshStandardMaterial} src
+ * @param {string} [pack] clave del pack (ranura, o 'arms' para arms.glb): sin ella, los brazos del pack tal cual
  */
-export function armMaterial(src) {
+export function armMaterial(src, pack) {
   const m = new THREE.MeshStandardMaterial({
     color: src.color.clone(),
     map: src.map || null,
@@ -323,7 +326,7 @@ export function armMaterial(src) {
   if (src.normalScale) m.normalScale.copy(src.normalScale);
   if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
   m.name = `fp_arms_${src.name || 'pack'}`;
-  return m;
+  return pack ? armsOutfitMaterial(m, pack, src.name) : m;
 }
 
 const _v = new THREE.Vector3();
@@ -372,7 +375,7 @@ export class FpPackRig {
       if (!src || Array.isArray(src) || !src.isMeshStandardMaterial) return;
       let m = mats.get(src);
       if (!m) {
-        m = arms.has(src.name) ? armMaterial(src) : fpMaterialFromSource(src);
+        m = arms.has(src.name) ? armMaterial(src, key) : fpMaterialFromSource(src);
         m.side = THREE.FrontSide;
         const look = this.view.looks?.[src.name];
         if (look?.tone !== undefined) m.color.multiplyScalar(look.tone);

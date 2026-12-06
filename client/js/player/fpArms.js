@@ -107,7 +107,7 @@ export class FpArms {
       if (!src || Array.isArray(src)) return;
       let m = mats.get(src);
       if (!m) {
-        m = armMaterial(src);
+        m = armMaterial(src, 'arms');
         m.side = THREE.FrontSide;
         mats.set(src, m);
       }

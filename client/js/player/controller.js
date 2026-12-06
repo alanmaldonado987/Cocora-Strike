@@ -39,6 +39,7 @@ import {
 } from './parachuteModel.js';
 import { _planeAnchor, cameraMethods } from './camera.js';
 import { FirstPersonWeaponRig, viewmodelMethods } from './viewmodel.js';
+import { setArmsOutfit } from './fpArmsOutfit.js';
 import { weaponMethods } from './weapons.js';
 import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
@@ -263,6 +264,8 @@ export class LocalPlayerController {
 
     const hex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
     this.fpRig.setShirtColor(hex);
+    // Brazos de primera persona con la ropa y la piel del personaje elegido (fpArmsOutfit.js)
+    setArmsOutfit(character, colorIdx);
     this.setEquippedWeaponVisual(this.equipped, true);
     this.cameraInitializedOnFoot = false;
   }

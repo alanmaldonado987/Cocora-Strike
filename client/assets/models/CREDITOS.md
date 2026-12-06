@@ -60,6 +60,11 @@ origen y el arma a tamaño real (por la distancia entre alza y punto de
 mira), texturas en JPEG a 1024 px (color) y 512 px (relieve, metal/rugosidad), compresión meshopt y nodos que no se ven
 en primera persona descartados.
 
+Ropa del personaje en esos brazos (`fp/outfit/`, `tools/build_fp_outfits.mjs`): una máscara por material de brazos de
+cada pack (PNG de 256 px sacado de su atlas y de su malla: distancia a la muñeca, guante o piel y la luz media del
+color; obra derivada de las texturas de cada pack, misma licencia y autor) y una muestra de tela de 128 px por
+personaje recortada de su propio modelo (`characters/`, mismos créditos que el personaje).
+
 Fuentes (no se suben al repo; dónde dejarlas: `tools/fp_packs.json`, campo `download` de cada pack, relativas a
 `~/Downloads` o a `--src`/`FP_PACKS_SRC`): botón "Download 3D Model" de cada página de Sketchfab. Las descargas en
 glTF y en formato original (FBX + texturas) son la misma obra con la misma licencia CC BY 4.0.

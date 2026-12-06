@@ -67,6 +67,7 @@ import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource } from './world/cocoraAssets.js';
+import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
@@ -141,6 +142,8 @@ const preloadJobs = [
   nextSeedPromise,
   preloadExternalModelAssets(),
   preloadCocoraModels(),
+  // Miras y silenciador GLB: antes del primer arma en mano, del botín del suelo y de la armería
+  preloadAttachmentModels(),
   preloadUnityNature(),
   preloadElementosAssets(),
   preloadOpeningsAssets(),

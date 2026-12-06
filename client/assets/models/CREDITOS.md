@@ -42,6 +42,12 @@ separados, y los nodos sobrantes (miras o vidrios propios del modelo) descartado
 | `javelin` | Generado con Meshy para este proyecto | — | según plan de Meshy | Ver el estado de la licencia de Meshy arriba |
 | `m2_50cal`, `mortar_60mm`, `tatuco` | CocoraStrike (daycoder-dc), generados con Meshy | daycoder-dc | sin licencia declarada | Ver el estado de la licencia arriba |
 
+## Miras y silenciador (`attachments/`)
+
+| Archivo | Fuente | Autor | Licencia | Cambios |
+|---|---|---|---|---|
+| `red_dot`, `holo`, `prism_3x`, `scope_6x`, `suppressor` | `assets/attachments/` de [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons) (modelados en Blender con `tools/build_small_parts.py` de ese repositorio) | TMC (trabajo propio de fc-weapons) | CC0 1.0 | Reimportados con `tools/import_cc0_weapon.mjs --tex 512 --drop reticle,reticle_ring --grey-tex 200,0.35`: solo la textura de color, pasada a gris neutro con poco contraste (el cliente la tiñe de aluminio negro anodizado), sin la retícula propia del modelo (el juego dibuja la suya), compresión meshopt. El cliente funde las piezas por material. Punto rojo → `red_dot`; holográfica → `holo`; 2.5x y 3x → `prism_3x`; 4x → `scope_6x` (con el micro punto rojo del juego encima) |
+
 ## Atribución obligatoria (CC BY 4.0)
 
 "MP5 submachine gun" por **Rotuma**, publicado en Sketchfab

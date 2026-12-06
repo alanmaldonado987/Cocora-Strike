@@ -9,12 +9,15 @@
 //     los triángulos cuyo centro cae en esa caja (espacio del GLB, antes del giro y la escala del catálogo) a un nodo
 //     nuevo <nuevo> con el mismo material; el resto de <origen> queda intacto. Sirve para separar miras de hierro
 //     fundidas en la malla (alza, punto de mira) y poder ocultarlas al montar una óptica (IRON_LINES.hideWithOptic);
+//   - --grey-tex media,contraste pasa las texturas de color a GRIS NEUTRO con esa media (0-255, sRGB) y el contraste
+//     multiplicado por ese factor: el material del cliente pone el color (p. ej. las miras CC0 de fc-weapons traen un
+//     camuflaje gris muy marcado que el juego tiñe de aluminio negro anodizado y deja como una variación sutil);
 //   - malla simplificada solo si pasa de --max-tris triángulos (meshoptimizer), y comprimida con meshopt.
 // La escala, el giro y el agarre se fijan en el catálogo del cliente (COCORA_MODELS en client/js/world/cocoraAssets.js).
 //
 // Uso: node tools/import_cc0_weapon.mjs <entrada.glb> <salida.glb> [--base-color img.png] [--tex 1024]
 //        [--max-tris 9000] [--move magazine=0,0.05,0] [--drop nodo1,nodo2] [--material-tex Material=img.png]
-//        [--split punto_de_mira=barrel:-1,0.05,-0.37,1,1,-0.31]
+//        [--split punto_de_mira=barrel:-1,0.05,-0.37,1,1,-0.31] [--grey-tex 200,0.35]
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -23,10 +26,20 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
-/** Imagen -> JPEG de lado máximo `size` (proceso aparte: dos versiones de sharp no conviven en el mismo proceso). */
-function toJpeg(image, size) {
-  const code = `const sharp=require('sharp');const c=[];process.stdin.on('data',d=>c.push(d)).on('end',async()=>{` +
-    `process.stdout.write(await sharp(Buffer.concat(c)).resize(${size},${size},{fit:'inside'}).jpeg({quality:84}).toBuffer())})`;
+/**
+ * Imagen -> JPEG de lado máximo `size` (proceso aparte: dos versiones de sharp no conviven en el mismo proceso).
+ * Con `grey` = [media, contraste] la pasa a gris neutro (ver --grey-tex).
+ */
+function toJpeg(image, size, grey = null) {
+  const toGrey = grey
+    ? `const r=await sharp(b).removeAlpha().raw().toBuffer({resolveWithObject:true});const p=r.data;const n=p.length/3;` +
+      `let m=0;for(let i=0;i<p.length;i+=3)m+=0.2126*p[i]+0.7152*p[i+1]+0.0722*p[i+2];m/=n;` +
+      `for(let i=0;i<p.length;i+=3){const l=0.2126*p[i]+0.7152*p[i+1]+0.0722*p[i+2];` +
+      `p[i]=p[i+1]=p[i+2]=Math.max(0,Math.min(255,Math.round(${grey[0]}+(l-m)*${grey[1]})))}` +
+      `b=await sharp(p,{raw:{width:r.info.width,height:r.info.height,channels:3}}).png().toBuffer();`
+    : '';
+  const code = `const sharp=require('sharp');const c=[];process.stdin.on('data',d=>c.push(d)).on('end',async()=>{let b=Buffer.concat(c);${toGrey}` +
+    `process.stdout.write(await sharp(b).resize(${size},${size},{fit:'inside'}).jpeg({quality:84}).toBuffer())})`;
   return new Uint8Array(execFileSync(process.execPath, ['-e', code], { input: Buffer.from(image), maxBuffer: 128 << 20 }));
 }
 
@@ -43,6 +56,8 @@ if (!input || !output) {
 }
 const TEX = Number(opt('tex', 1024));
 const MAX_TRIS = Number(opt('max-tris', 9000));
+const GREY = opt('grey-tex', null)?.split(',').map(Number) ?? null;
+if (GREY && (GREY.length !== 2 || GREY.some(Number.isNaN))) throw new Error('--grey-tex: formato media,contraste (p. ej. 200,0.35)');
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO()
@@ -122,14 +137,14 @@ for (const spec of optAll('split')) {
 const baseColorPath = opt('base-color', null);
 let shared = null;
 if (baseColorPath) {
-  const jpg = toJpeg(fs.readFileSync(baseColorPath), TEX);
+  const jpg = toJpeg(fs.readFileSync(baseColorPath), TEX, GREY);
   shared = doc.createTexture('base_color').setImage(jpg).setMimeType('image/jpeg');
 }
 // --material-tex Material=img.png: textura propia de un material (modelos con varias, como el molotov)
 const perMaterial = new Map();
 for (const spec of optAll('material-tex')) {
   const [name, file] = spec.split('=');
-  const jpg = toJpeg(fs.readFileSync(file), TEX);
+  const jpg = toJpeg(fs.readFileSync(file), TEX, GREY);
   perMaterial.set(name.toLowerCase(), doc.createTexture(name).setImage(jpg).setMimeType('image/jpeg'));
 }
 for (const m of root.listMaterials()) {
@@ -143,7 +158,7 @@ for (const t of root.listTextures()) {
   if (t === shared || [...perMaterial.values()].includes(t)) continue;
   const img = t.getImage();
   if (!img) continue;
-  const jpg = toJpeg(img, TEX);
+  const jpg = toJpeg(img, TEX, GREY);
   t.setImage(jpg).setMimeType('image/jpeg').setURI('');
 }
 

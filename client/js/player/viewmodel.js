@@ -579,8 +579,8 @@ export class FirstPersonWeaponRig {
     if (!mesh || this.currentWeapon === 'fists' || !this.pivot.visible) return null;
     const sup = this.suppressorMount[this.currentWeapon];
     if (sup) {
-      // Tapa frontal del silenciador (0,0,0.18 del modelo, escalado por su largo)
-      _fpMuzzle.set(0, 0, 0.18);
+      // Tapa frontal del silenciador (userData.capZ del modelo, escalado por su largo)
+      _fpMuzzle.set(0, 0, sup.userData.capZ ?? 0.18);
       sup.localToWorld(_fpMuzzle);
     } else {
       const src = mesh.userData.muzzleFlash || mesh.userData.muzzleTip;

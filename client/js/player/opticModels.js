@@ -11,6 +11,10 @@
 // userData.rear / userData.front = cuánto sobresale hacia atrás / adelante; userData.below = distancia del eje a la base
 // que se apoya en el riel (la altura de montaje). Las de 1x y las abiertas llevan un vidrio con la retícula proyectada al
 // infinito (reticleMaterial.js). Las geometrías se crean una vez por mira y se comparten entre copias.
+//
+// Punto rojo, holográfica, 2.5x/3x y 4x usan los modelos CC0 de zees-games/fc-weapons (client/assets/models/attachments,
+// ver OPTIC_GLB y registerOpticGltf): se cargan una vez (attachmentModels.js), se tiñen de aluminio negro anodizado y se
+// funden por material (2-3 draw calls por mira). Hasta que cargan, y en las demás miras, se usa el modelo por código.
 import * as THREE from 'three';
 import { createReticleGlass } from './reticleMaterial.js';
 
@@ -321,8 +325,267 @@ function combatScope(g, { L, r, bell, below }) {
   return { below, rear: L / 2 + 0.01, front: L / 2 };
 }
 
-/** Plantillas por mira (geometría compartida entre copias). */
+/** Plantillas por mira (geometría compartida entre copias; las GLB reemplazan a las de código al cargar). */
 const _templates = new Map();
+
+// ---------- miras GLB (CC0) ----------
+/**
+ * Miras con modelo GLB. Los GLB vienen con el origen en la base del riel, la boca hacia -Z y en metros; `scale` las
+ * achica (la 2.5x es la misma prismática que la 3x, algo menor), `glass` = material del vidrio, `piggy` = micro punto
+ * rojo encima (mira doble de la 4x).
+ */
+export const OPTIC_GLB = Object.freeze({
+  red_dot: { file: 'red_dot', glass: 'glassViolet', round: true },
+  holo: { file: 'holo', glass: 'glassClear', eyeBox: 0.03 },
+  x2_5: { file: 'prism_3x', glass: 'lens', scale: 0.9 },
+  x3: { file: 'prism_3x', glass: 'lens' },
+  x4: { file: 'scope_6x', glass: 'lens', piggy: true }
+});
+
+/** Archivos GLB de las miras (client/assets/models/attachments/<archivo>.glb). */
+export const OPTIC_GLB_FILES = Object.freeze([...new Set(Object.values(OPTIC_GLB).map((s) => s.file))]);
+
+/**
+ * Aluminio negro anodizado: la textura del GLB (gris neutro, --grey-tex) solo deja una variación sutil encima. Algo más
+ * claro que el real: sin mapa de entorno un metal casi negro se ve como una mancha plana y no se leen sus piezas.
+ */
+export const ANODIZED_COLOR = '#6e757e';
+const _glbBodyMats = new Map();
+function glbBodyMaterial(file, map) {
+  let m = _glbBodyMats.get(file);
+  if (m) return m;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+  }
+  m = new THREE.MeshStandardMaterial({ color: ANODIZED_COLOR, map: map || null, roughness: 0.44, metalness: 0.3 });
+  m.name = `optic_${file}`;
+  _glbBodyMats.set(file, m);
+  return m;
+}
+
+const _bm = new THREE.Matrix4();
+const _bn = new THREE.Matrix3();
+const _bv = new THREE.Vector3();
+
+/**
+ * Geometría a Float32 (los GLB van cuantizados con meshopt) con la matriz `matrix` aplicada.
+ * @returns {{ P: Float32Array, N: Float32Array | null, U: Float32Array | null, I: ArrayLike<number> }}
+ */
+export function bakeGeometry(geo, matrix) {
+  const pos = geo.attributes.position;
+  const nrm = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  const n = pos.count;
+  const P = new Float32Array(n * 3);
+  const N = nrm ? new Float32Array(n * 3) : null;
+  const U = uv ? new Float32Array(n * 2) : null;
+  _bn.getNormalMatrix(matrix);
+  for (let i = 0; i < n; i++) {
+    _bv.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+    P[i * 3] = _bv.x;
+    P[i * 3 + 1] = _bv.y;
+    P[i * 3 + 2] = _bv.z;
+    if (N) {
+      _bv.fromBufferAttribute(nrm, i).applyMatrix3(_bn).normalize();
+      N[i * 3] = _bv.x;
+      N[i * 3 + 1] = _bv.y;
+      N[i * 3 + 2] = _bv.z;
+    }
+    if (U) {
+      U[i * 2] = uv.getX(i);
+      U[i * 2 + 1] = uv.getY(i);
+    }
+  }
+  let I;
+  if (geo.index) {
+    I = new Uint32Array(geo.index.count);
+    for (let i = 0; i < I.length; i++) I[i] = geo.index.getX(i);
+  } else {
+    I = new Uint32Array(n);
+    for (let i = 0; i < n; i++) I[i] = i;
+  }
+  return { P, N, U, I };
+}
+
+/** Une piezas horneadas (bakeGeometry) en una sola geometría indexada. */
+export function mergeBaked(parts) {
+  let nv = 0;
+  let ni = 0;
+  for (const p of parts) {
+    nv += p.P.length / 3;
+    ni += p.I.length;
+  }
+  const P = new Float32Array(nv * 3);
+  const N = new Float32Array(nv * 3);
+  const anyUv = parts.some((p) => p.U);
+  const U = anyUv ? new Float32Array(nv * 2) : null;
+  const I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let vo = 0;
+  let io = 0;
+  let needNormals = false;
+  for (const p of parts) {
+    P.set(p.P, vo * 3);
+    if (p.N) N.set(p.N, vo * 3);
+    else needNormals = true;
+    if (U && p.U) U.set(p.U, vo * 2);
+    for (let i = 0; i < p.I.length; i++) I[io + i] = p.I[i] + vo;
+    vo += p.P.length / 3;
+    io += p.I.length;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  g.setIndex(new THREE.BufferAttribute(I, 1));
+  if (needNormals) g.computeVertexNormals();
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Caja [minX, minY, minZ, maxX, maxY, maxZ] de piezas horneadas. */
+function bakedBox(parts) {
+  const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const p of parts) {
+    for (let i = 0; i < p.P.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        b[k] = Math.min(b[k], p.P[i + k]);
+        b[k + 3] = Math.max(b[k + 3], p.P[i + k]);
+      }
+    }
+  }
+  return b;
+}
+
+/** Material del juego para un material del GLB: el texturizado es el cuerpo anodizado; el vidrio, el de la mira. */
+function glbMaterial(src, file, glassKey) {
+  const name = (src.name || '').toLowerCase();
+  if (name.includes('glass') || src.transparent) return MAT[glassKey] || MAT.lens;
+  if (src.map) return glbBodyMaterial(file, src.map);
+  if (name.includes('bore')) return MAT.inner;
+  if (name.includes('nickel') || name.includes('metal')) return MAT.metal;
+  return MAT.bodyDark;
+}
+
+/**
+ * Plantilla de una mira a partir de la escena de su GLB: girada para que la boca quede en +Z, con el origen en el eje
+ * óptico (centro del vidrio), las piezas fundidas por material y las medidas del contrato (below/rear/front) tomadas
+ * de la malla. Pura (sin cargar nada): la usan attachmentModels.js y las pruebas.
+ * @param {string} sightId
+ * @param {THREE.Object3D} scene escena del GLB (sin tocar: no se modifica)
+ */
+export function buildGlbOpticTemplate(sightId, scene) {
+  const spec = OPTIC_GLB[sightId];
+  if (!spec) return null;
+  scene.updateMatrixWorld(true);
+  const s = spec.scale || 1;
+  const pre = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().makeScale(s, s, s));
+  /** @type {Map<THREE.Material, any[]>} */
+  const byMat = new Map();
+  const glassParts = [];
+  const all = [];
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    const mat = glbMaterial(Array.isArray(o.material) ? o.material[0] : o.material, spec.file, spec.glass);
+    const part = bakeGeometry(o.geometry, _bm.multiplyMatrices(pre, o.matrixWorld));
+    if (!byMat.has(mat)) byMat.set(mat, []);
+    byMat.get(mat).push(part);
+    all.push(part);
+    if (mat === MAT[spec.glass]) glassParts.push(part);
+  });
+  if (!all.length || !glassParts.length) return null;
+  // Eje óptico = centro del vidrio (en x, y); la base del riel queda a `below` por debajo
+  const gb = bakedBox(glassParts);
+  const ax = (gb[0] + gb[3]) / 2;
+  const ay = (gb[1] + gb[4]) / 2;
+  for (const p of all) {
+    for (let i = 0; i < p.P.length; i += 3) {
+      p.P[i] -= ax;
+      p.P[i + 1] -= ay;
+    }
+  }
+  const box = bakedBox(all);
+  const g = new THREE.Group();
+  const info = {
+    below: -box[1],
+    rear: Math.max(0.005, -box[2]),
+    front: Math.max(0.005, box[5]),
+    fromGlb: true
+  };
+  if (spec.glass !== 'lens') {
+    // Mira de 1x: vidrio con la retícula al infinito justo detrás del vidrio del modelo (hacia el ojo)
+    const w = (gb[3] - gb[0]) * 0.96;
+    const h = (gb[4] - gb[1]) * 0.96;
+    info.glass = [w, h, 0, gb[2] - 0.0008];
+    if (spec.round) info.round = Math.min(w, h) / 2;
+    if (spec.eyeBox) info.eyeBox = spec.eyeBox;
+  }
+  if (spec.piggy) {
+    // Micro punto rojo sobre el tubo, detrás de la torreta de elevación, con un asiento que abraza el tubo
+    let top = -Infinity;
+    let zTurret = Infinity;
+    for (const p of all) {
+      for (let i = 0; i < p.P.length; i += 3) {
+        const x = p.P[i];
+        const y = p.P[i + 1];
+        const z = p.P[i + 2];
+        if (Math.abs(x) < 0.004 && z > -0.07 && z < -0.03 && y > top) top = y;
+        if (Math.abs(x) < 0.004 && y > 0.02 && z > -0.03 && z < zTurret) zTurret = z;
+      }
+    }
+    const zDot = Math.min(zTurret, 0) - 0.024;
+    const tmp = new THREE.Group();
+    put(tmp, roundedBox(0.02, 0.008, 0.03, 0.002), MAT.bodyDark, 0, top - 0.002, zDot);
+    info.piggy = microDot(tmp, top + 0.002, zDot);
+    tmp.updateMatrixWorld(true);
+    for (const m of tmp.children) {
+      const part = bakeGeometry(m.geometry, m.matrix);
+      if (!byMat.has(m.material)) byMat.set(m.material, []);
+      byMat.get(m.material).push(part);
+      m.geometry.dispose();
+    }
+  }
+  for (const [mat, parts] of byMat) {
+    const mesh = new THREE.Mesh(mergeBaked(parts), mat);
+    mesh.userData.isOptic = true;
+    g.add(mesh);
+  }
+  g.userData.isOptic = true;
+  g.userData.fromGlb = true;
+  g.userData.below = info.below;
+  g.userData.rear = info.rear;
+  g.userData.front = info.front;
+  if (info.piggy) g.userData.piggyY = info.piggy.y;
+  return { group: g, info };
+}
+
+/**
+ * Registra la escena de un GLB de miras (client/assets/models/attachments/<file>.glb): las miras que lo usan pasan a
+ * ese modelo en las copias que se creen desde ahora. Devuelve los ids registrados.
+ * @param {string} file
+ * @param {THREE.Object3D} scene
+ */
+export function registerOpticGltf(file, scene) {
+  const ids = [];
+  for (const [id, spec] of Object.entries(OPTIC_GLB)) {
+    if (spec.file !== file) continue;
+    const t = buildGlbOpticTemplate(id, scene);
+    if (!t) {
+      console.warn(`[opticModels] ${file}.glb: no se encontró el vidrio de la mira ${id}; se usa el modelo por código`);
+      continue;
+    }
+    _templates.set(id, t);
+    ids.push(id);
+  }
+  return ids;
+}
+
+/** ¿La mira ya usa su modelo GLB? */
+export function opticUsesGlb(sightId) {
+  return Boolean(_templates.get(sightId)?.info.fromGlb);
+}
+
 /**
  * Piezas de cada copia montada (fuera de userData: Object3D.clone copia userData con JSON y no debe llevar mallas).
  * @type {WeakMap<THREE.Object3D, { glass: THREE.Mesh | null, glass2?: THREE.Mesh, adsHide: THREE.Mesh[] | null }>}

@@ -1,12 +1,23 @@
 // client/js/player/suppressorModel.js
-// Modelo del silenciador que se enrosca en la boca del cañón (muzzleTip, eje +Z hacia delante). Tubo de acero
-// pavonado con anillo de rosca moleteado y tapa frontal; las geometrías y materiales son compartidos (marcados para
-// que disposeWeaponMesh no los libere al cambiar de arma).
+// Modelo del silenciador que se enrosca en la boca del cañón (muzzleTip, eje +Z hacia delante). El modelo es el GLB CC0
+// de zees-games/fc-weapons (client/assets/models/attachments/suppressor.glb: cuerpo con bandas, collar de rosca y tapa
+// con el ánima), teñido de negro y fundido en una sola malla (registerSuppressorGltf, lo carga attachmentModels.js);
+// hasta que carga se usa el tubo por código. Las geometrías y materiales son compartidos (marcados para que
+// disposeWeaponMesh no los libere al cambiar de arma).
+//
+// Contrato: origen en el arranque del collar (se enrosca 1 cm sobre la boca, ver viewmodel.js setSuppressor), eje +Z
+// hacia delante y userData.capZ = z de la tapa frontal (la usa getMuzzleWorld para el fogonazo y la trazadora).
 
 import * as THREE from 'three';
 import { markSharedCocoraResource } from '../world/cocoraAssets.js';
+import { bakeGeometry, mergeBaked } from './opticModels.js';
+
+/** Z de la tapa frontal del silenciador por código (m, sin escalar). */
+export const PROCEDURAL_SUPPRESSOR_CAP_Z = 0.1785;
 
 let _res = null;
+/** @type {{ meshes: [THREE.BufferGeometry, THREE.Material][], capZ: number } | null} */
+let _glb = null;
 const _inv = new THREE.Matrix4();
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
@@ -27,10 +38,50 @@ function resources() {
   cap.rotateX(Math.PI / 2);
   cap.translate(0, 0, 0.174);
   const hole = new THREE.CircleGeometry(0.006, 12);
-  hole.translate(0, 0, 0.1785);
+  hole.translate(0, 0, PROCEDURAL_SUPPRESSOR_CAP_Z);
   for (const r of [body, ring, bore, tube, collar, cap, hole]) markSharedCocoraResource(r);
   _res = { body, ring, bore, tube, collar, cap, hole };
   return _res;
+}
+
+/**
+ * Registra la escena del GLB del silenciador (boca hacia -Z, origen en el collar): se gira para que quede hacia +Z y
+ * se funde por material. Las copias que se creen desde ahora usan este modelo.
+ * @param {THREE.Object3D} scene
+ */
+export function registerSuppressorGltf(scene) {
+  scene.updateMatrixWorld(true);
+  const rot = new THREE.Matrix4().makeRotationY(Math.PI);
+  const m = new THREE.Matrix4();
+  /** @type {Map<THREE.Material, any[]>} */
+  const byMat = new Map();
+  const body = new THREE.MeshStandardMaterial({ color: '#676d75', roughness: 0.46, metalness: 0.35 });
+  body.name = 'suppressor_glb';
+  let capZ = -Infinity;
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    const src = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (src?.map && !body.map) {
+      body.map = src.map;
+      body.map.colorSpace = THREE.SRGBColorSpace;
+      body.map.anisotropy = 4;
+    }
+    const mat = src?.map ? body : resources().bore;
+    const part = bakeGeometry(o.geometry, m.multiplyMatrices(rot, o.matrixWorld));
+    for (let i = 2; i < part.P.length; i += 3) capZ = Math.max(capZ, part.P[i]);
+    if (!byMat.has(mat)) byMat.set(mat, []);
+    byMat.get(mat).push(part);
+  });
+  if (!byMat.size || !Number.isFinite(capZ)) return false;
+  markSharedCocoraResource(body);
+  if (body.map) markSharedCocoraResource(body.map);
+  _glb = { meshes: [...byMat].map(([mat, parts]) => [markSharedCocoraResource(mergeBaked(parts)), mat]), capZ };
+  return true;
+}
+
+/** ¿El silenciador ya usa el modelo GLB? */
+export function suppressorUsesGlb() {
+  return _glb !== null;
 }
 
 /** Largo relativo por arma: pistola y subfusil llevan uno más corto y fino. */
@@ -85,10 +136,16 @@ export function measureBoreFront(weapon) {
  * @param {string} weaponId ranura del arma (ajusta el tamaño)
  */
 export function createSuppressorModel(weaponId) {
-  const r = resources();
   const g = new THREE.Group();
   g.name = 'suppressor';
-  g.add(new THREE.Mesh(r.tube, r.body), new THREE.Mesh(r.collar, r.ring), new THREE.Mesh(r.cap, r.ring), new THREE.Mesh(r.hole, r.bore));
+  if (_glb) {
+    for (const [geo, mat] of _glb.meshes) g.add(new THREE.Mesh(geo, mat));
+    g.userData.capZ = _glb.capZ;
+  } else {
+    const r = resources();
+    g.add(new THREE.Mesh(r.tube, r.body), new THREE.Mesh(r.collar, r.ring), new THREE.Mesh(r.cap, r.ring), new THREE.Mesh(r.hole, r.bore));
+    g.userData.capZ = PROCEDURAL_SUPPRESSOR_CAP_Z;
+  }
   const [len, thick] = suppressorScale(weaponId);
   g.scale.set(thick, thick, len);
   g.traverse((o) => {

@@ -2,7 +2,8 @@
 // Monturas de las miras en primera persona (client/js/player/opticMount.js): dónde apoya cada mira en cada arma (asiento),
 // qué montura se pone en las armas sin riel (AKM de pack: montura lateral con riel sobre la tapa; escopeta, revólver y
 // pistola: riel o placa atornillados; M249: riel en la tapa de alimentación) y que las miras largas no se metan en la
-// cara (la nocturna tapaba media pantalla en cadera).
+// cara (la nocturna tapaba media pantalla en cadera). Que la base apoye de verdad sobre cada arma (rayos contra la malla
+// del pack) y el alza plegada del M4 se prueban con el rig del pack en test/fpPackOptics.test.js.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,8 +26,6 @@ test('asiento: cada arma con cada mira compatible apoya sobre un riel (propio o 
     for (const id of compatibleSights(weapon)) {
       const rear = createOpticModel(SIGHTS[id]).userData.rear;
       const s = opticSeat(key, rear);
-      // La base de la mira sobre el lomo del riel
-      assert.equal(s.lift, rail.top, `${key}/${id}: base a la altura del riel`);
       // La abrazadera entera sobre el riel
       assert.ok(s.along - MOUNT_CLAMP_HALF >= rail.z0 - 1e-9 && s.along + MOUNT_CLAMP_HALF <= rail.z1 + 1e-9, `${key}/${id}: abrazadera fuera del riel (${s.along.toFixed(3)})`);
       // El ocular no pasa del límite trasero (más atrás tapaba la vista en cadera) y la mira nunca va hacia atrás
@@ -49,8 +48,7 @@ test('armas sin riel: cada pack de fuego con miras compatibles y sin riel medido
   for (const [slot, meta] of Object.entries(packs.slots)) {
     if (meta.melee || !compatibleSights(slot).length || slot === 'sniper') continue; // francotirador: mira de fábrica
     const seat = OPTIC_SEATS[slot];
-    if (meta.rail) assert.equal(seat.mount, null, `${slot}: ya tiene riel`);
-    else assert.ok(seat.mount && OPTIC_MOUNTS[seat.mount], `${slot}: sin riel y sin montura`);
+    if (!meta.rail) assert.ok(seat.mount && OPTIC_MOUNTS[seat.mount], `${slot}: sin riel y sin montura`);
   }
   // El AKM: montura lateral (placa en el costado izquierdo del cajón hasta su riel lateral y riel sobre la tapa)
   assert.equal(OPTIC_SEATS.rifle.mount, 'ak_side');
@@ -72,10 +70,25 @@ test('monturas: una sola malla de pocos triángulos, riel arriba a la altura del
     assert.ok(Math.abs(b.min.z - spec.rail.z0) < 0.012 && Math.abs(b.max.z - spec.rail.z1) < 0.012, `${kind}: largo del riel`);
     // Compartida: la misma geometría en cada copia
     assert.equal(createOpticMount(kind).geometry, m.geometry);
-    for (const [key, seat] of Object.entries(OPTIC_SEATS)) if (seat.mount === kind) assert.equal(seat.lift, spec.rail.top, `${key}: asiento sobre su montura`);
   }
   // AKM: la placa baja por el costado izquierdo (+X) del cajón hasta su riel lateral
   const ak = new THREE.Box3().setFromObject(createOpticMount('ak_side'));
   assert.ok(ak.max.x > 0.028 && ak.min.y < -0.045, `ak_side: placa lateral ${ak.max.x.toFixed(3)} / ${ak.min.y.toFixed(3)}`);
   assert.equal(createOpticMount('nada'), null);
+});
+
+test('alza plegada: se quitan enteras las piezas que caben en la caja (sin astillas) y nunca una pieza más grande', async () => {
+  const { foldedIndex } = await import('../client/js/player/opticMount.js');
+  // Tres piezas: el "cajón" (plano largo bajo la caja), el "alza" (triángulo alto con un vértice fuera de la caja
+  // estricta pero dentro del margen) y un "tornillo" pegado al lomo (asoma 1 mm bajo el suelo de la caja)
+  const P = [
+    -1, 0, -1, 1, 0, -1, 0, 0, 1, // cajón
+    0, 0.01, 0, 0.004, 0.05, 0, 0.012, 0.012, 0.002, // alza (un vértice a x 0.012: fuera de la caja, dentro del margen)
+    0.003, 0.0085, 0.001, 0.005, 0.0085, 0.001, 0.004, 0.0095, 0.002, // tornillo
+    0.002, 0.011, 0.0005, 0.003, 0.011, 0.0005, 0.0025, 0.011, 0.0012 // vértices del alza repetidos (costura del UV)
+  ];
+  const index = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 4];
+  const box = [-0.01, 0.0095, -0.01, 0.01, 0.1, 0.01];
+  const keep = foldedIndex(P, index, box, 0.005);
+  assert.deepEqual(keep, [0, 1, 2]);
 });

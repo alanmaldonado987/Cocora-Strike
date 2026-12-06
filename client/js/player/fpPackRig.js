@@ -31,7 +31,7 @@ import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
-import { OPTIC_SEATS, opticSeat, createOpticMount } from './opticMount.js';
+import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMount.js';
 
 const BASE = '/assets/models/fp/';
 
@@ -444,12 +444,18 @@ export class FpPackRig {
     /** Montura de la mira (armas sin riel, opticMount.js) y alza plegada con óptica (foldIron). */
     this.opticMount = null;
     this.ironFold = null;
+    // Malla del alza que se pliega y su matriz al espacio del rig EN REPOSO (ahora, antes de ningún clip): la copia
+    // plegada se hace al montar la primera óptica, que puede llegar con el arma a media recarga o disparando
+    const fold = seat?.foldIron;
+    const foldMesh = fold ? this.scene.getObjectByName(fold.mesh) : null;
+    this._foldRest = foldMesh?.geometry?.index && !foldMesh.geometry.groups.length ? { mesh: foldMesh, toRig: foldMesh.matrixWorld.clone() } : null;
     // Punto de la mira (alza o extremo trasero de la óptica) que sigue al arma: el plano cercano al apuntar retrocede lo
-    // que este punto se acerca al ojo (adsView.adsNearPlane, viewmodel.render)
+    // que este punto se acerca al ojo (adsView.adsNearPlane, viewmodel.render). Cuelga del mismo nodo que la mira (la
+    // corredera de la pistola, donde también va su alza)
     this.sightRef = new THREE.Object3D();
     this.sightRef.name = 'fp_pack_sight_ref';
-    this.anchorAt(rear, 'fp_pack_sight').add(this.sightRef);
-    this.adsRelief = 0.17;
+    this.anchorAt(rear, 'fp_pack_sight', seatNode).add(this.sightRef);
+    this.adsRelief = 0;
 
     /** Mira montada (como sightMount de viewmodel.js) y silenciador. */
     this.sightMount = null;
@@ -702,13 +708,12 @@ export class FpPackRig {
    * @param {boolean} folded
    */
   foldIron(folded) {
-    const spec = OPTIC_SEATS[this.key]?.foldIron;
-    if (!spec) return;
+    const rest = this._foldRest;
+    if (!rest) return;
     if (!this.ironFold) {
       if (!folded) return;
-      const mesh = this.scene.getObjectByName(spec.mesh);
-      if (!mesh?.geometry?.index || mesh.geometry.groups.length) return;
-      this.ironFold = { mesh, full: mesh.geometry, folded: trimmedGeometry(mesh, spec.box, this.scene) };
+      const spec = OPTIC_SEATS[this.key].foldIron;
+      this.ironFold = { mesh: rest.mesh, full: rest.mesh.geometry, folded: foldedGeometry(rest.mesh.geometry, rest.toRig, spec) };
     }
     const f = this.ironFold;
     f.mesh.geometry = folded ? f.folded : f.full;
@@ -830,17 +835,18 @@ export class FpPackRig {
     this.suppressor = null;
     this.opticMount?.removeFromParent();
     this.opticMount = null;
-    if (this.ironFold) {
-      // La malla vuelve a su geometría (la libera ownMeshes); la copia plegada solo tiene su índice propio
-      this.ironFold.mesh.geometry = this.ironFold.full;
-      this.ironFold.folded.dispose();
-      this.ironFold = null;
-    }
+    // La malla del alza vuelve a su geometría y se liberan las dos: comparten los atributos y liberar cualquiera borra sus
+    // búferes de la GPU (los de la otra también), así que solo se hace aquí, con el rig entero fuera de uso
+    const folded = this.ironFold?.folded;
+    if (this.ironFold) this.ironFold.mesh.geometry = this.ironFold.full;
+    this.ironFold = null;
+    this._foldRest = null;
     const textures = new Set();
     for (const o of this.ownMeshes) {
       o.geometry?.dispose();
       if (o.isSkinnedMesh) o.skeleton?.dispose();
     }
+    folded?.dispose();
     for (const m of this.materials) {
       for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t) textures.add(t);
       releaseFirstPersonMaterial(m);
@@ -940,36 +946,20 @@ export class FpPackRig {
 }
 
 /**
- * Copia de la geometría de `mesh` (mismos atributos, un solo material) sin los triángulos de la caja `box`
- * [x0, y0, z0, x1, y1, z1] del espacio del rig en reposo (`root`): su centro en x y z dentro de la caja y algún vértice
- * por encima de y0 (sin astillas de la pieza recortada que asomen del lomo).
- * @param {THREE.Mesh} mesh
- * @param {number[]} box
- * @param {THREE.Object3D} root
+ * Copia de una geometría (mismos atributos, un solo material) sin las piezas del alza (opticMount.foldedIndex), medida
+ * con la matriz `toRig` de la malla en reposo.
+ * @param {THREE.BufferGeometry} src
+ * @param {THREE.Matrix4} toRig
+ * @param {{ box: readonly number[], margin: number }} spec
  */
-function trimmedGeometry(mesh, box, root) {
-  root.updateMatrixWorld(true);
-  const toRig = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(mesh.matrixWorld);
-  const src = mesh.geometry;
+function foldedGeometry(src, toRig, spec) {
   const pos = src.attributes.position;
-  const idx = src.index;
-  const keep = [];
-  const a = new THREE.Vector3();
-  const c = new THREE.Vector3();
-  for (let t = 0; t < idx.count; t += 3) {
-    c.set(0, 0, 0);
-    let top = -Infinity;
-    for (let k = 0; k < 3; k++) {
-      c.add(a.fromBufferAttribute(pos, idx.getX(t + k)).applyMatrix4(toRig));
-      top = Math.max(top, a.y);
-    }
-    c.multiplyScalar(1 / 3);
-    const inside = c.x > box[0] && top > box[1] && c.z > box[2] && c.x < box[3] && c.y < box[4] && c.z < box[5];
-    if (!inside) keep.push(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2));
-  }
+  const P = new Float32Array(pos.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) v.fromBufferAttribute(pos, i).applyMatrix4(toRig).toArray(P, i * 3);
   const g = new THREE.BufferGeometry();
   for (const name in src.attributes) g.setAttribute(name, src.attributes[name]);
-  g.setIndex(keep);
+  g.setIndex(foldedIndex(P, src.index.array, spec.box, spec.margin));
   g.boundingBox = src.boundingBox;
   g.boundingSphere = src.boundingSphere;
   return g;

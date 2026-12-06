@@ -158,6 +158,9 @@ window.fpShot = async (cfg) => {
     const n = Math.round(cfg.cycle * (weapon === 'sniper' ? 0.95 : 0.55) * 60);
     for (let i = 0; i < n; i++) rig.update(dt, info);
   }
+  // sightLate: la mira se monta ahora, con el clip a medias (recarga, disparo): la primera óptica del pack en la página
+  // hace la copia plegada del alza del M4 en ese momento
+  if (cfg.sightLate) { rig.setSight(weapon, cfg.sightLate); rig.update(dt, info); }
   renderer.autoClear = true;
   renderer.render(world, cam);
   rig.render(renderer);

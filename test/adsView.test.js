@@ -1,7 +1,8 @@
 // test/adsView.test.js
 // Apuntando y disparando (client/js/player/adsView.js): el retroceso por código se queda corto al apuntar y el plano
 // cercano de la cámara del arma retrocede con el arma, así nunca corta la mira ni deja ver el interior del arma (texturas
-// que desaparecían en fusiles, subfusiles y pesadas al disparar con la mira de hierro).
+// que desaparecían en fusiles, subfusiles y pesadas al disparar con la mira de hierro). Con el rig del pack y su clip de
+// disparo: test/fpPackOptics.test.js.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,30 +37,4 @@ test('plano cercano: el de siempre en cadera, el de la mira al apuntar quieto y 
   assert.ok(Math.abs(adsNearPlane(NEAR, nearAds, 1, relief, relief + 0.3) - nearAds) < 1e-12);
   // Nunca por debajo del mínimo
   assert.equal(adsNearPlane(NEAR, nearAds, 1, relief, 0.02), NEAR);
-});
-
-test('ráfaga apuntando (AKM con el hierro): la mira siempre queda delante del plano cercano', () => {
-  // Como viewmodel.update: cada tiro suma 0.05 m (tope 0.12) y 0.055 rad (tope 0.22) y se amortigua por fotograma
-  const relief = 0.18;
-  const nearAds = relief - 0.035;
-  const dt = 1 / 60;
-  let z = 0;
-  let pitch = 0;
-  const out = [0, 0];
-  let worst = Infinity;
-  for (let f = 0; f < 120; f++) {
-    if (f % 6 === 0) {
-      z = Math.min(0.12, z + 0.05);
-      pitch = Math.min(0.22, pitch + 0.055);
-    }
-    z *= Math.exp(-16 * dt);
-    pitch *= Math.exp(-14 * dt);
-    adsRecoil(z, pitch, 1, out);
-    // El alza se acerca lo que retrocede el arma (más lo que la sube el cabeceo, ~6 cm de brazo sobre la empuñadura)
-    const depth = relief - out[0] - Math.sin(out[1]) * 0.06;
-    const near = adsNearPlane(NEAR, nearAds, 1, relief, depth);
-    worst = Math.min(worst, depth - near);
-    assert.ok(out[0] <= ADS_KICK.maxZ + 1e-12);
-  }
-  assert.ok(worst >= relief - nearAds - 1e-9, `la mira a ${worst.toFixed(3)} m del plano cercano`);
 });

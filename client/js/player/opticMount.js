@@ -6,8 +6,8 @@
 // +Z hacia la boca, +Y arriba del arma y +X a la IZQUIERDA del tirador (arriba × adelante, como las anclas del pack).
 //
 // Asiento (OPTIC_SEATS, por pack o por variante de nuestro modelo):
-//  - lift: altura de la base de la mira sobre el punto de montaje: el lomo del riel de la montura (o, con riel propio,
-//    la corrección de lo que la abrazadera quedaba por encima de él, medida con el arnés: tools/fp_harness.html opticGap).
+//  - lift: altura de la base de la mira sobre el punto de montaje: el lomo del riel de la montura (con riel propio, 0:
+//    el punto medido ya está en su lomo). test/fpPackOptics.test.js lo comprueba con rayos contra la malla del pack.
 //  - back: hasta dónde puede sobresalir la mira hacia atrás (m desde el centro): las largas (nocturna, 4x) se adelantan
 //    lo justo. En el M4 del pack la cámara está a 15 cm del alza y la nocturna, centrada, dejaba el ocular a 12 cm del
 //    ojo: tapaba media pantalla en cadera. at: adelanto mínimo de todas las miras (negativo = detrás del punto de
@@ -24,7 +24,7 @@
 // montura que la base debe alcanzar.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { railGeometry, RAIL_HEIGHT } from './ironSights.js';
+import { railGeometry } from './ironSights.js';
 
 /** Media abrazadera más larga de las miras (la 4x y la nocturna: 7-7.5 cm): lo que tiene que caber en el riel. */
 export const MOUNT_CLAMP_HALF = 0.035;
@@ -73,6 +73,17 @@ export const OPTIC_MOUNTS = Object.freeze({
       [0.0122, -0.0039, -0.018, 0.0022, 0.0015, 'x']
     ])
   }),
+  // Subfusil (pack): riel corto atornillado sobre el lomo plano del cajón (en el centro del montaje asoma un tornillo de
+  // 4 mm donde la abrazadera se hundía; el lomo baja 3 mm de atrás hacia delante): base metida en el lomo
+  smg_rail: Object.freeze({
+    rail: Object.freeze({ z0: -0.06, z1: 0.06, top: 0.0085 }),
+    surface: -0.0035,
+    boxes: Object.freeze([[0, -0.002, 0, 0.024, 0.003, 0.12]]),
+    cyls: Object.freeze([
+      [0.0122, -0.002, -0.045, 0.0022, 0.0015, 'x'],
+      [0.0122, -0.002, 0.045, 0.0022, 0.0015, 'x']
+    ])
+  }),
   // Revólver (pack): base de riel sobre la banda del cañón (lomo de la banda 6-8 mm bajo el punto de montaje)
   revolver_rail: Object.freeze({
     rail: Object.freeze({ z0: -0.04, z1: 0.04, top: 0.0035 }),
@@ -100,24 +111,26 @@ export const OPTIC_MOUNTS = Object.freeze({
 
 /**
  * Asientos por pack (ranura) o variante de nuestro modelo. Sin entrada: en el centro del riel medido, como siempre.
- * @type {Readonly<Record<string, Readonly<{ lift: number, back: number, at?: number, mount: string | null, rail?: { z0: number, z1: number, top: number }, node?: string, foldIron?: { mesh: string, box: readonly number[] } }>>>}
+ * @type {Readonly<Record<string, Readonly<{ lift: number, back: number, at?: number, mount: string | null, rail?: { z0: number, z1: number, top: number }, node?: string, foldIron?: { mesh: string, box: readonly number[], margin: number } }>>>}
  */
 export const OPTIC_SEATS = Object.freeze({
-  // M4 (pack): riel del cajón superior (12 cm, packs.json rail; delante el guardamanos es 1.5 cm más alto). La abrazadera
-  // apoyaba 2 mm por encima de su lomo. El alza fija (en la malla) se oculta con una óptica
-  // foldIron: malla y caja del alza en el espacio del rig en reposo [x0, y0, z0, x1, y1, z1] (medida con el arnés: el
-  // alza ocupa z -0.168..-0.112 por encima del lomo del riel, y -0.0386, entre x 0.039 y 0.084)
+  // M4 (pack): riel del cajón superior (12 cm, packs.json rail; delante el guardamanos es 1.5 cm más alto). Su lomo tiene
+  // un canal central 2 mm más bajo: la abrazadera apoya en los bordes, a la altura medida. El alza fija (en la malla) se
+  // oculta con una óptica
+  // foldIron: malla, caja del alza en el espacio del rig en reposo [x0, y0, z0, x1, y1, z1] (el alza asoma en z
+  // -0.168..-0.112 por encima del lomo del riel, y -0.0386, entre x 0.039 y 0.084) y margen: sus piezas (9 componentes
+  // de la malla, con las mordazas hasta y -0.045) caben en la caja ampliada; el cajón y el riel, no (foldedIndex)
   assault_rifle: Object.freeze({
-    lift: -0.002,
+    lift: 0,
     back: 0.059,
     mount: null,
-    rail: Object.freeze({ z0: -0.059, z1: 0.059, top: -0.002 }),
-    foldIron: Object.freeze({ mesh: 'Main_M4_D_0', box: Object.freeze([0.035, -0.0375, -0.172, 0.09, 0.05, -0.108]) })
+    rail: Object.freeze({ z0: -0.059, z1: 0.059, top: 0 }),
+    foldIron: Object.freeze({ mesh: 'Main_M4_D_0', box: Object.freeze([0.035, -0.0375, -0.172, 0.09, 0.05, -0.108]), margin: 0.01 })
   }),
   // AKM (pack): sin riel; montura lateral (la base de la mira donde estaba: el apuntado no cambia)
   rifle: Object.freeze({ lift: OPTIC_MOUNTS.ak_side.rail.top, back: 0.07, mount: 'ak_side' }),
-  // Subfusil (pack): lomo plano del cajón de 24 cm (la abrazadera apoya: ±0.5 mm)
-  smg: Object.freeze({ lift: 0, back: 0.12, mount: null, rail: Object.freeze({ z0: -0.12, z1: 0.12, top: 0 }) }),
+  // Subfusil (pack): lomo plano del cajón con un tornillo en el centro: riel corto atornillado encima
+  smg: Object.freeze({ lift: OPTIC_MOUNTS.smg_rail.rail.top, back: 0.06, mount: 'smg_rail' }),
   // Escopeta (pack): el punto de montaje es el frente del lomo del cajón; la mira, 5 cm por detrás (sobre el cajón)
   shotgun: Object.freeze({ lift: OPTIC_MOUNTS.shotgun_rail.rail.top, back: 0.2, at: -0.05, mount: 'shotgun_rail' }),
   revolver: Object.freeze({ lift: OPTIC_MOUNTS.revolver_rail.rail.top, back: 0.04, mount: 'revolver_rail' }),
@@ -193,5 +206,72 @@ export function createOpticMount(kind) {
   return m;
 }
 
-/** Alto del riel (dientes + base), para quien monte un riel propio. */
-export { RAIL_HEIGHT };
+/**
+ * Índice de una malla sin las piezas de una caja (el alza fija que se pliega con una óptica, OPTIC_SEATS.foldIron).
+ * Pieza = componente conexa de la malla (triángulos unidos por vértices, soldados por posición a 0.1 mm: las costuras
+ * del UV parten los vértices). Se quita una pieza si cabe entera en la caja ampliada `margin`, su centro (x, z) cae en la
+ * caja y asoma por encima de su suelo (y0) o le falta como mucho 1.5 mm: así se van el alza, sus mordazas y su tornillo
+ * enteros (sin astillas) y nunca un triángulo del cajón o del riel, que son piezas más grandes que la caja.
+ * @param {ArrayLike<number>} P posiciones [x, y, z, ...] en el espacio de la caja (el del rig en reposo)
+ * @param {ArrayLike<number>} index índice de triángulos
+ * @param {readonly number[]} box [x0, y0, z0, x1, y1, z1]
+ * @param {number} margin m
+ * @returns {number[]} el índice que se queda
+ */
+export function foldedIndex(P, index, box, margin) {
+  const n = P.length / 3;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (a) => {
+    while (parent[a] !== a) {
+      parent[a] = parent[parent[a]];
+      a = parent[a];
+    }
+    return a;
+  };
+  const join = (a, b) => {
+    a = find(a);
+    b = find(b);
+    if (a !== b) parent[a] = b;
+  };
+  const weld = new Map();
+  for (let i = 0; i < n; i++) {
+    const k = `${Math.round(P[i * 3] * 1e4)},${Math.round(P[i * 3 + 1] * 1e4)},${Math.round(P[i * 3 + 2] * 1e4)}`;
+    const j = weld.get(k);
+    if (j === undefined) weld.set(k, i);
+    else join(i, j);
+  }
+  for (let t = 0; t < index.length; t += 3) {
+    join(index[t], index[t + 1]);
+    join(index[t], index[t + 2]);
+  }
+  // Caja de cada pieza
+  const lo = new Map();
+  const hi = new Map();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    let a = lo.get(r);
+    let b = hi.get(r);
+    if (!a) {
+      a = [Infinity, Infinity, Infinity];
+      b = [-Infinity, -Infinity, -Infinity];
+      lo.set(r, a);
+      hi.set(r, b);
+    }
+    for (let k = 0; k < 3; k++) {
+      a[k] = Math.min(a[k], P[i * 3 + k]);
+      b[k] = Math.max(b[k], P[i * 3 + k]);
+    }
+  }
+  const gone = new Set();
+  for (const [r, a] of lo) {
+    const b = hi.get(r);
+    const inside = a[0] > box[0] - margin && a[1] > box[1] - margin && a[2] > box[2] - margin && b[0] < box[3] + margin && b[1] < box[4] + margin && b[2] < box[5] + margin;
+    const cx = (a[0] + b[0]) / 2;
+    const cz = (a[2] + b[2]) / 2;
+    if (inside && cx > box[0] && cx < box[3] && cz > box[2] && cz < box[5] && b[1] > box[1] - 0.0015) gone.add(r);
+  }
+  const keep = [];
+  for (let t = 0; t < index.length; t += 3) if (!gone.has(find(index[t]))) keep.push(index[t], index[t + 1], index[t + 2]);
+  return keep;
+}

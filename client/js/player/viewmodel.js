@@ -383,6 +383,11 @@ export class FirstPersonWeaponRig {
     this.bobTime = 0;
     this.recoilZ = 0;
     this.recoilPitch = 0;
+    // Plano cercano al apuntar (updateNearPlane): el de la mira, el punto de la mira que sigue al arma y su distancia al
+    // ojo en reposo apuntando (los pone update; render puede llegar antes)
+    this._nearAds = FP_NEAR;
+    this._nearRef = null;
+    this._nearRelief = 0;
     this.meleeProgress = 0;
     this.flashTimer = 0;
     // Packs animados de primera persona (brazos + arma, fpPackRig.js): clave -> { rig, failed }; el rig se construye al
@@ -2738,7 +2743,7 @@ export class FirstPersonWeaponRig {
       ref.getWorldPosition(_fpNearV).applyMatrix4(this.camera.matrixWorldInverse);
       depth = -_fpNearV.z;
     }
-    const near = adsNearPlane(FP_NEAR, this._nearAds ?? FP_NEAR, b, this._nearRelief, depth);
+    const near = adsNearPlane(FP_NEAR, this._nearAds, b, this._nearRelief, depth);
     if (Math.abs(this.camera.near - near) > 1e-4) {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();

@@ -174,4 +174,4 @@ Orden: 6 → 11 → 12 → 7 → 13 → 8 → 9 → 14 → 10.
   primera persona con el patrón y colores del personaje (sin texturas nuevas por pack y personaje, sin coste por
   fotograma). Meshy solo si un traje no se logra bien así.
 - Solo primera persona del jugador local; tercera persona y los demás jugadores no cambian.
-Orden: 12 → 7 → 13 → 8 → 9 → 15 → 14 (la 10 queda pendiente de confirmar con el usuario).
+Orden: 12 → 7 → 13 → 8 → 9 → 15 → 14. La Task 10 (tercera persona) se guarda en el plan pero NO se hace ahora: el usuario avisa cuándo.

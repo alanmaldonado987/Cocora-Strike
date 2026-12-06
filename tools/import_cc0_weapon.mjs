@@ -20,7 +20,14 @@
 //     como antes: solo color, metal 0 y rugosidad 1. El color y la malla salen idénticos con o sin --pbr;
 //     con texturas sueltas (pack 3dmodelscc0) --normal img.png (verde DirectX si el nombre dice "DirectX" o con
 //     --normal-dx: se invierte a la convención de glTF) y --metal-rough metal.png,rough.png (se empaquetan en una
-//     imagen: G = rugosidad, B = metal), asignadas a los materiales de --base-color;
+//     imagen: G = rugosidad, B = metal), asignadas a los materiales de --base-color; con --normal-only solo el relieve
+//     (fuera metal/rugosidad y oclusión: el cliente pone los suyos);
+//   - --part-material <nombre>=<trozo1>,<trozo2> (repetible): las piezas cuyo nombre de nodo contiene alguno de esos
+//     trozos pasan a una copia de su material llamada <nombre> (mismas texturas). Sirve para que el cliente dé otro
+//     acabado a piezas sueltas (tornillos y tapas de acero, goma del ocular) aunque luego se fundan con --join;
+//   - --join funde las piezas por material (aplanadas: sin jerarquía ni nombres de nodo): muchas menos mallas y
+//     accesores, y bastante menos peso en modelos de decenas de piezas pequeñas (miras, silenciador);
+//   - --meshopt medium|high: nivel de compresión meshopt (por defecto medium; high cuantiza más, con filtros);
 //   - malla simplificada solo si pasa de --max-tris triángulos (meshoptimizer), y comprimida con meshopt.
 // La escala, el giro y el agarre se fijan en el catálogo del cliente (COCORA_MODELS en client/js/world/cocoraAssets.js).
 //
@@ -28,6 +35,7 @@
 //        [--max-tris 9000] [--move magazine=0,0.05,0] [--drop nodo1,nodo2] [--material-tex Material=img.png]
 //        [--split punto_de_mira=barrel:-1,0.05,-0.37,1,1,-0.31] [--grey-tex 200,0.35]
 //        [--pbr 512,256] [--pbr-quality 85] [--normal img.png] [--normal-dx] [--metal-rough metal.png,rough.png]
+//        [--normal-only] [--part-material steel=screw,bolt] [--join] [--meshopt high]
 //
 // Arsenal actual (2026-12-05; P = carpeta del pack 3dmodelscc0 "Guns&Explosives", G = sus FBX pasados a GLB,
 // F = fc-weapons/models; M4A1_Normal.png es DirectX aunque el nombre no lo diga: medido contra su mapa de altura):
@@ -43,10 +51,18 @@
 //   mp5 F/smg.glb --max-tris 8000 --pbr 256 · revolver_357 F/revolver.glb --max-tris 6000 --pbr 512,256
 //   awm F/marksman.glb --max-tris 9000 --drop aw_part_marksman_v2_part_{scope,glass,rubber,steel,black} --pbr 512,256
 //   m249 F/lmg.glb --max-tris 8000 --pbr 512,256 · rpg7 F/rocket_launcher_alt.glb --max-tris 6000 --pbr 512,256
+// Accesorios (A = fc-weapons/attachments, a client/assets/models/attachments; común a todos: --tex 512 --grey-tex 200,0.35
+// --pbr 512 --pbr-quality 80 --normal-only --join --meshopt high; el metal/rugosidad y la oclusión de este pack van a
+// manchas por isla del UV: el acabado lo pone el cliente, GLB_FINISH en client/js/player/opticModels.js):
+//   red_dot  A/red_dot.glb --drop reticle --part-material steel=screw,_cap
+//   holo     A/holo.glb --drop reticle,reticle_ring --part-material steel=screw,bolt
+//   prism_3x A/prism_3x.glb --drop reticle --part-material steel=screw,_cap
+//   scope_6x A/scope_6x.glb --part-material steel=screw,_cap --part-material rubber=eye_rubber
+//   suppressor A/suppressor.glb --part-material steel=collar --part-material bore=bore
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, weld, simplify, meshopt } from '@gltf-transform/functions';
+import { dedup, prune, weld, simplify, meshopt, flatten, join } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -122,6 +138,17 @@ const NORMAL = opt('normal', null);
 const METAL_ROUGH = opt('metal-rough', null)?.split(',') ?? null;
 if ((NORMAL || METAL_ROUGH) && !PBR) throw new Error('--normal y --metal-rough necesitan --pbr <px>');
 if (METAL_ROUGH && METAL_ROUGH.length !== 2) throw new Error('--metal-rough: formato metal.png,rugosidad.png');
+const PART_MATERIALS = optAll('part-material').map((spec) => {
+  const [name, list = ''] = spec.split('=');
+  const parts = list.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!name || !parts.length) throw new Error(`--part-material: formato nombre=trozo1,trozo2 (${spec})`);
+  return { name, parts };
+});
+const JOIN = args.includes('--join');
+const NORMAL_ONLY = args.includes('--normal-only');
+if (NORMAL_ONLY && !PBR) throw new Error('--normal-only necesita --pbr <px>');
+const MESHOPT_LEVEL = opt('meshopt', 'medium');
+if (!['medium', 'high'].includes(MESHOPT_LEVEL)) throw new Error('--meshopt: medium o high');
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO()
@@ -197,6 +224,20 @@ for (const spec of optAll('split')) {
   (src.getParentNode() ?? doc.getRoot().listScenes()[0]).addChild(node);
 }
 
+// --part-material: piezas con nombre a una copia de su material (una copia por material de origen y nombre)
+const partCopies = new Map();
+for (const n of root.listNodes()) {
+  const rule = n.getMesh() && PART_MATERIALS.find((r) => r.parts.some((p) => n.getName().includes(p)));
+  if (!rule) continue;
+  for (const prim of n.getMesh().listPrimitives()) {
+    const src = prim.getMaterial();
+    if (!src) continue;
+    const key = `${rule.name}|${src.getName()}`;
+    if (!partCopies.has(key)) partCopies.set(key, src.clone().setName(rule.name));
+    prim.setMaterial(partCopies.get(key));
+  }
+}
+
 // Textura de color única (JPEG, TEX px); fuera normales, metal/rugosidad, oclusión y emisión
 const baseColorPath = opt('base-color', null);
 let shared = null;
@@ -230,6 +271,8 @@ for (const m of root.listMaterials()) {
   if (!PBR) {
     m.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null);
     m.setMetallicFactor(0).setRoughnessFactor(1);
+  } else if (NORMAL_ONLY) {
+    m.setMetallicRoughnessTexture(null).setOcclusionTexture(null);
   } else if (m.getOcclusionTexture() !== m.getMetallicRoughnessTexture()) {
     m.setOcclusionTexture(null); // oclusión solo si viene gratis en la imagen de metal/rugosidad (canal R)
   }
@@ -248,11 +291,13 @@ for (const t of root.listTextures()) {
 const countTris = () =>
   root.listMeshes().reduce((s, m) => s + m.listPrimitives().reduce((a, p) => a + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0), 0);
 const before = countTris();
-await doc.transform(prune(), dedup(), weld());
+// Con --part-material, dedup no debe volver a juntar las copias (idénticas salvo el nombre)
+await doc.transform(prune(), dedup(PART_MATERIALS.length ? { keepUniqueNames: true } : {}), weld());
 if (before > MAX_TRIS) {
   await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: MAX_TRIS / before, error: 0.002 }));
 }
-await doc.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+if (JOIN) await doc.transform(flatten(), join({ keepNamed: false }), prune());
+await doc.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: MESHOPT_LEVEL }));
 await io.write(output, doc);
 const parts = root.listNodes().filter((n) => n.getMesh()).map((n) => n.getName());
 console.log(`${output}: ${Math.round(before)} -> ${Math.round(countTris())} tri, ${(fs.statSync(output).size / 1024).toFixed(0)} KB, piezas: ${parts.join(', ')}`);

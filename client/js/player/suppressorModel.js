@@ -1,7 +1,8 @@
 // client/js/player/suppressorModel.js
 // Modelo del silenciador que se enrosca en la boca del cañón (muzzleTip, eje +Z hacia delante). El modelo es el GLB CC0
 // de zees-games/fc-weapons (client/assets/models/attachments/suppressor.glb: cuerpo con bandas, collar de rosca y tapa
-// con el ánima), teñido de negro y fundido en una sola malla (registerSuppressorGltf, lo carga attachmentModels.js);
+// con el ánima), negro mate con el collar de acero (acabados GLB_FINISH de opticModels.js, con el relieve, la rugosidad
+// y la oclusión del pack) y fundido por acabado (registerSuppressorGltf, lo carga attachmentModels.js);
 // hasta que carga se usa el tubo por código. Las geometrías y materiales son compartidos (marcados para que
 // disposeWeaponMesh no los libere al cambiar de arma).
 //
@@ -10,7 +11,7 @@
 
 import * as THREE from 'three';
 import { markSharedCocoraResource } from '../world/cocoraAssets.js';
-import { bakeGeometry, mergeBaked } from './opticModels.js';
+import { bakeGeometry, mergeBaked, glbFinishMaterial } from './opticModels.js';
 
 /** Z de la tapa frontal del silenciador por código (m, sin escalar). */
 export const PROCEDURAL_SUPPRESSOR_CAP_Z = 0.1785;
@@ -53,34 +54,33 @@ export function registerSuppressorGltf(scene) {
   scene.updateMatrixWorld(true);
   const rot = new THREE.Matrix4().makeRotationY(Math.PI);
   const m = new THREE.Matrix4();
-  // Piezas con textura (el cuerpo) y sin ella (negro del ánima); el material se crea solo si el GLB sirve
-  /** @type {any[]} */
-  const bodyParts = [];
-  /** @type {any[]} */
-  const boreParts = [];
-  /** @type {THREE.Texture | null} */
-  let map = null;
+  // Piezas por acabado: cuerpo (texturizado), collar de acero (material "steel" al importar) y ánima (material "bore",
+  // o sin textura): negro sin luz. Los materiales se crean solo si el GLB sirve
+  /** @type {Map<string, { src: any, parts: any[] }>} */
+  const groups = new Map();
   let capZ = -Infinity;
   scene.traverse((o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     const src = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (src?.map) map ??= src.map;
+    const name = (src?.name || '').toLowerCase();
+    const kind = name === 'bore' || !src?.map ? 'bore' : name === 'steel' ? 'steel' : 'can';
     const part = bakeGeometry(o.geometry, m.multiplyMatrices(rot, o.matrixWorld));
     for (let i = 2; i < part.P.length; i += 3) capZ = Math.max(capZ, part.P[i]);
-    (src?.map ? bodyParts : boreParts).push(part);
+    if (!groups.has(kind)) groups.set(kind, { src, parts: [] });
+    groups.get(kind).parts.push(part);
   });
-  if (!bodyParts.length || !Number.isFinite(capZ)) return false;
-  const body = new THREE.MeshStandardMaterial({ color: '#676d75', roughness: 0.46, metalness: 0.35, map });
-  body.name = 'suppressor_glb';
-  if (map) {
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
-    markSharedCocoraResource(map);
-  }
-  markSharedCocoraResource(body);
+  if (!groups.has('can') || !Number.isFinite(capZ)) return false;
   /** @type {[THREE.BufferGeometry, THREE.Material][]} */
-  const meshes = [[markSharedCocoraResource(mergeBaked(bodyParts)), body]];
-  if (boreParts.length) meshes.push([markSharedCocoraResource(mergeBaked(boreParts)), resources().bore]);
+  const meshes = [];
+  for (const kind of ['can', 'steel', 'bore']) {
+    const g = groups.get(kind);
+    if (!g) continue;
+    const mat = kind === 'bore' ? resources().bore : glbFinishMaterial(kind, g.src, 'suppressor');
+    if (kind === 'can') mat.name = 'suppressor_glb';
+    for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.aoMap]) if (t) markSharedCocoraResource(t);
+    markSharedCocoraResource(mat);
+    meshes.push([markSharedCocoraResource(mergeBaked(g.parts)), mat]);
+  }
   _glb = { meshes, capZ };
   return true;
 }

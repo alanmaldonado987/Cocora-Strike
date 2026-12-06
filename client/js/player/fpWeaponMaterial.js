@@ -26,12 +26,21 @@ export const FP_ENV_DIFFUSE = 0.35;
 /** Reflejo del entorno en lo NO metálico (0..1): el cielo velaba de gris la madera; su brillo lo da la luz principal. */
 export const FP_ENV_DIELECTRIC = 0.3;
 /**
- * Color de las miras y del silenciador en mano respecto al compartido con el suelo: ese es más claro a propósito (sin
- * mapa de entorno el negro anodizado se veía como una mancha); con el entorno ya se leen sus piezas y se oscurece.
+ * Acabado en mano de las piezas de las miras y del silenciador GLB (`userData.fpLook` del material compartido con el
+ * suelo, ver GLB_FINISH en opticModels.js): ese es más claro a propósito (sin mapa de entorno el negro anodizado se veía
+ * como una mancha); con el entorno ya se leen sus piezas: `tone` multiplica el color, `metalness`/`roughness`
+ * sustituyen y `env` multiplica el reflejo del entorno (un negro anodizado brilla por su capa de óxido, no por su
+ * color: sin más reflejo quedaría mate). Los materiales por código no lo traen y conservan su color.
+ * @param {THREE.MeshStandardMaterial} m copia de primera persona
+ * @param {{ tone?: number, metalness?: number, roughness?: number, env?: number } | undefined} look
  */
-export const FP_ACCESSORY_TONE = 0.55;
-/** Solo se oscurecen los cuerpos de las miras y del silenciador GLB; los materiales por código ya traen su color. */
-const isToned = (mat) => mat.name.startsWith('optic_') || mat.name === 'suppressor_glb';
+function applyFpLook(m, look) {
+  if (!look) return;
+  if (look.tone !== undefined) m.color.multiplyScalar(look.tone);
+  if (look.metalness !== undefined) m.metalness = look.metalness;
+  if (look.roughness !== undefined) m.roughness = look.roughness;
+  if (look.env !== undefined) m.envMapIntensity = FP_ENV_INTENSITY * look.env;
+}
 
 /** Tamaño del mapa de entorno equirectangular (el PMREM del renderer lo difumina: no hace falta más). */
 const ENV_W = 128;
@@ -223,7 +232,7 @@ export function firstPersonMaterial(mat, accessory = false) {
   if (accessory && mat.type === 'MeshStandardMaterial' && !mat.transparent) {
     return cached(mat, () => {
       const m = finish(mat.clone());
-      if (isToned(mat)) m.color.multiplyScalar(FP_ACCESSORY_TONE);
+      applyFpLook(m, mat.userData.fpLook);
       m.name = `fp_${mat.name}`;
       return m;
     });

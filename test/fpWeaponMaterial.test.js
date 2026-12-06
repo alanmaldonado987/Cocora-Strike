@@ -86,7 +86,7 @@ test('primera persona: los toon con datos PBR pasan a PBR, una sola vez y sin to
   assert.equal(pbrSourceOf(toToonMaterial(withMaps)), null);
 });
 
-test('primera persona: miras y silenciador con entorno; retícula y vidrios intactos', () => {
+test('primera persona: miras y silenciador con entorno; retícula y vidrios intactos', async () => {
   const body = new THREE.MeshStandardMaterial({ color: '#6e757e', roughness: 0.44, metalness: 0.3 });
   const glassMat = new THREE.MeshBasicMaterial({ transparent: true });
   const tint = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.1 });
@@ -107,13 +107,27 @@ test('primera persona: miras y silenciador con entorno; retícula y vidrios inta
   assert.equal(glass.material, glassMat);
   assert.equal(tinted.material, tint);
   assert.equal(reticle.material, reticleMat);
-  // El cuerpo anodizado del GLB (optic_*) y el del silenciador (suppressor_glb) sí se oscurecen
-  for (const name of ['optic_x', 'suppressor_glb']) {
-    const glb = new THREE.MeshStandardMaterial({ color: '#6e757e', name });
+  // Las piezas GLB (acabados GLB_FINISH de opticModels.js) cambian en mano según su fpLook: el aluminio anodizado y el
+  // cuerpo del silenciador, casi negros con más reflejo; el acero, metálico; el material compartido con el suelo no cambia
+  const { glbFinishMaterial, GLB_FINISH } = await import('../client/js/player/opticModels.js');
+  for (const kind of /** @type {const} */ (['body', 'can', 'steel', 'rubber'])) {
+    const glb = glbFinishMaterial(kind, null, 'prueba');
+    const shared = { color: glb.color.r, metalness: glb.metalness, env: glb.envMapIntensity };
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), glb);
     fp.applyFirstPersonMaterials(mesh, true);
-    assert.ok(mesh.material.color.r < glb.color.r, `${name} más oscuro que el compartido con el suelo`);
+    const look = GLB_FINISH[kind].fp;
+    assert.ok(Math.abs(mesh.material.color.r - shared.color * look.tone) < 1e-6, `${kind}: tono en mano`);
+    assert.equal(mesh.material.metalness, look.metalness ?? shared.metalness, `${kind}: metal en mano`);
+    assert.equal(mesh.material.envMapIntensity, fp.FP_ENV_INTENSITY * (look.env ?? 1), `${kind}: reflejo del entorno`);
+    assert.ok(mesh.material.envMap, `${kind}: con entorno`);
+    assert.deepEqual([glb.color.r, glb.metalness, glb.envMapIntensity, glb.envMap], [shared.color, shared.metalness, shared.env, null], `${kind}: el compartido no cambia`);
   }
+  assert.ok(GLB_FINISH.body.fp.tone < 0.5 && GLB_FINISH.steel.fp.metalness >= 0.9, 'anodizado casi negro en mano, acero metálico');
+  // Un material sin fpLook (aunque se llame como uno GLB) conserva su color
+  const named = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: '#6e757e', name: 'optic_x' }));
+  const namedColor = named.material.color.r;
+  fp.applyFirstPersonMaterials(named, true);
+  assert.equal(named.material.color.r, namedColor);
   // Sin `accessory` (cuerpo de un arma procedural) un MeshStandardMaterial no se convierte
   const other = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
   const before = other.material;

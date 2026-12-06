@@ -101,10 +101,10 @@ test('miras GLB: medidas del contrato tomadas del modelo, retícula en el eje y 
     const lb = new THREE.Box3().setFromObject(lens);
     const c = lb.getCenter(new THREE.Vector3());
     assert.ok(Math.abs(c.x) < 1e-4 && Math.abs(c.y) < 1e-4, `${id}: vidrio en el eje (${c.x.toFixed(4)}, ${c.y.toFixed(4)})`);
-    // Pocas draw calls: las ~40 piezas del GLB fundidas por material
+    // Pocas draw calls: las ~40 piezas del GLB fundidas por acabado (cuerpo, acero, goma), el vidrio y la retícula
     const meshes = [];
     o.traverse((m) => m.isMesh && meshes.push(m));
-    assert.ok(meshes.length <= (id === 'x4' ? 9 : 3), `${id}: ${meshes.length} mallas`);
+    assert.ok(meshes.length <= (id === 'x4' ? 10 : 4), `${id}: ${meshes.length} mallas`);
     const parts = optics.opticParts(o);
     if (id === 'red_dot' || id === 'holo') {
       // Retícula del juego en el vidrio, centrada en el eje y dentro del cuerpo
@@ -159,7 +159,19 @@ test('miras GLB: el micro punto rojo de la 4x se coloca sobre el tubo con cualqu
   assert.ok(t === null || [t.info.piggy.y, ...t.info.piggy.glass].every(Number.isFinite), 'sin NaN');
 });
 
-test('silenciador GLB: hacia +Z desde el collar, tapa en userData.capZ y una sola malla', async () => {
+test('accesorios GLB: relieve del pack, piezas de acero aparte y ligeros (≤ 150 KB)', async () => {
+  for (const file of ['red_dot', 'holo', 'prism_3x', 'scope_6x', 'suppressor']) {
+    const kb = fs.statSync(new URL(`../client/assets/models/attachments/${file}.glb`, import.meta.url)).size / 1024;
+    assert.ok(kb <= 150, `${file}: ${kb.toFixed(0)} KB`);
+    const mats = new Map();
+    (await loadAttachment(file)).traverse((o) => o.isMesh && mats.set(o.material.name, o.material));
+    const body = [...mats.values()].find((m) => m.map && !['steel', 'rubber', 'bore'].includes(m.name));
+    assert.ok(body?.normalMap, `${file}: cuerpo con relieve`);
+    assert.ok(mats.get('steel')?.normalMap, `${file}: tornillos/tapas/collar de acero como material propio`);
+  }
+});
+
+test('silenciador GLB: hacia +Z desde el collar, tapa en userData.capZ y una malla por acabado', async () => {
   // suppressorModel.js importa rutas absolutas del cliente ('/shared/...'): se resuelven contra la raíz del repo
   register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
   const sup = await import('../client/js/player/suppressorModel.js');
@@ -172,7 +184,7 @@ test('silenciador GLB: hacia +Z desde el collar, tapa en userData.capZ y una sol
     g.updateMatrixWorld(true);
     const b = box(g);
     const meshes = g.children.filter((m) => m.isMesh);
-    assert.ok(meshes.length <= 2, `${w}: ${meshes.length} mallas`);
+    assert.ok(meshes.length <= 3, `${w}: ${meshes.length} mallas (cuerpo, collar de acero y ánima)`);
     // La tapa frontal (capZ, escalada por el largo del arma) es el extremo delantero; el collar arranca en el origen
     assert.ok(Math.abs(b.max.z - g.userData.capZ * g.scale.z) < 1e-4, `${w}: tapa en capZ`);
     assert.ok(b.min.z > -0.006 && b.min.z < 0.002, `${w}: arranca en el collar (${b.min.z.toFixed(4)})`);

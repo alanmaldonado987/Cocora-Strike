@@ -13,8 +13,9 @@
 // infinito (reticleMaterial.js). Las geometrías se crean una vez por mira y se comparten entre copias.
 //
 // Punto rojo, holográfica, 2.5x/3x y 4x usan los modelos CC0 de zees-games/fc-weapons (client/assets/models/attachments,
-// ver OPTIC_GLB y registerOpticGltf): se cargan una vez (attachmentModels.js), se tiñen de aluminio negro anodizado y se
-// funden por material (2-3 draw calls por mira). Hasta que cargan, y en las demás miras, se usa el modelo por código.
+// ver OPTIC_GLB y registerOpticGltf): se cargan una vez (attachmentModels.js), llevan aluminio negro anodizado con su
+// relieve, tornillos y tapas de acero y lentes con tratamiento (GLB_FINISH, GLB_LENS) y se funden por material (3-4
+// draw calls por mira). Hasta que cargan, y en las demás miras, se usa el modelo por código.
 import * as THREE from 'three';
 import { createReticleGlass } from './reticleMaterial.js';
 
@@ -333,7 +334,8 @@ const _templates = new Map();
  * Miras con modelo GLB. Los GLB vienen con el origen en la base del riel, la boca hacia -Z y en metros; `scale` las
  * achica (número, o [x, y, z] en ejes del GLB): la 2.5x es la misma prismática que la 3x algo menor, y la 4x de combate
  * es la telescópica 6x (278 mm) acortada a ~17 cm, como una 4x32 tipo ACOG (~15 cm), con el tubo apenas más fino.
- * `glass` = material del vidrio, `piggy` = micro punto rojo encima (mira doble de la 4x).
+ * `glass` = material del vidrio ('lens' = mira cerrada: lente con tratamiento, GLB_LENS), `piggy` = micro punto rojo
+ * encima (mira doble de la 4x).
  */
 export const OPTIC_GLB = Object.freeze({
   red_dot: { file: 'red_dot', glass: 'glassViolet', round: true },
@@ -347,23 +349,66 @@ export const OPTIC_GLB = Object.freeze({
 export const OPTIC_GLB_FILES = Object.freeze([...new Set(Object.values(OPTIC_GLB).map((s) => s.file))]);
 
 /**
- * Aluminio negro anodizado: la textura del GLB (gris neutro, --grey-tex) solo deja una variación sutil encima. Algo más
- * claro que el real: sin mapa de entorno un metal casi negro se ve como una mancha plana y no se leen sus piezas.
+ * Acabados de las piezas de las miras y del silenciador GLB. El GLB trae, del pack, el color en gris neutro (--grey-tex)
+ * y el relieve (grabados, ranuras, cabezas de tornillo; --normal-only); el acabado pone el color, el metal y la
+ * rugosidad. El metal/rugosidad y la oclusión del pack no se usan: van a manchas por isla del UV (islas solapadas al
+ * hornear) y el aluminio se veía a parches; por eso también el relieve va atenuado (GLB_NORMAL_SCALE).
+ *  - body: aluminio negro anodizado; steel: tornillos, tapas de torreta, pernos y collar (acero; piezas separadas al
+ *    importar con --part-material); rubber: goma del ocular; can: cuerpo del silenciador (negro mate, más áspero).
+ * Los valores base son los del mundo SIN mapa de entorno (tercera persona, suelo, armería): ahí un negro real se ve como
+ * una mancha, así que es un gris pavonado oscuro que deja leer el relieve. `fp` = el arma en mano (con entorno, ver
+ * fpWeaponMaterial.js): `tone` multiplica el color, `metalness`/`roughness` sustituyen a los de aquí y `env` multiplica
+ * el reflejo del entorno (el negro anodizado queda casi negro con brillos suaves en los cantos; el acero, plateado).
  */
-export const ANODIZED_COLOR = '#6e757e';
-const _glbBodyMats = new Map();
-function glbBodyMaterial(file, map) {
-  let m = _glbBodyMats.get(file);
+export const GLB_FINISH = Object.freeze({
+  body: { color: '#4d535b', roughness: 0.35, metalness: 0.35, fp: { tone: 0.25, metalness: 0.35, env: 1.5 } },
+  steel: { color: '#b9bfc6', roughness: 0.35, metalness: 0.55, fp: { tone: 0.9, metalness: 0.95, env: 1.5 } },
+  rubber: { color: '#303235', roughness: 0.85, metalness: 0, fp: { tone: 0.55 } },
+  can: { color: '#454a51', roughness: 0.5, metalness: 0.3, fp: { tone: 0.27, metalness: 0.35, env: 1.4 } }
+});
+/** Escala del relieve del pack (1 = como viene): a la mitad se leen los grabados sin las rayas de las islas solapadas. */
+export const GLB_NORMAL_SCALE = 0.55;
+const _finishMats = new Map();
+
+/**
+ * Material de un acabado (GLB_FINISH) con los mapas del material del GLB `src` (color y relieve), compartido por todas
+ * las copias de la pieza `key` (archivo GLB).
+ * @param {'body' | 'steel' | 'rubber' | 'can'} kind
+ * @param {any} src material del GLB
+ * @param {string} key
+ */
+export function glbFinishMaterial(kind, src, key) {
+  const id = `${kind}|${key}`;
+  let m = _finishMats.get(id);
   if (m) return m;
+  const f = GLB_FINISH[kind];
+  const map = src?.map || null;
   if (map) {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
   }
-  m = new THREE.MeshStandardMaterial({ color: ANODIZED_COLOR, map: map || null, roughness: 0.44, metalness: 0.3 });
-  m.name = `optic_${file}`;
-  _glbBodyMats.set(file, m);
+  if (src?.normalMap) src.normalMap.anisotropy = 4;
+  m = new THREE.MeshStandardMaterial({
+    color: f.color,
+    map,
+    normalMap: src?.normalMap || null,
+    roughness: f.roughness,
+    metalness: f.metalness
+  });
+  if (m.normalMap) m.normalScale.set(GLB_NORMAL_SCALE, src.normalScale?.y < 0 ? -GLB_NORMAL_SCALE : GLB_NORMAL_SCALE);
+  m.name = kind === 'body' ? `optic_${key}` : `${kind}_${key}`;
+  m.userData.fpLook = { ...f.fp };
+  _finishMats.set(id, m);
   return m;
 }
+
+/**
+ * Lentes de las miras cerradas GLB (2.5x/3x y 4x; el objetivo y el ocular van en la misma malla): tratamiento
+ * antirreflejo azulado. Metal liso con un brillo propio del tinte: sin entorno se ve del color del tratamiento; en mano
+ * refleja el cielo y las cajas de luz. Con la máscara de la óptica al apuntar no se ve (la retícula va en la máscara).
+ */
+const GLB_LENS = new THREE.MeshStandardMaterial({ color: '#35698a', roughness: 0.08, metalness: 1, emissive: '#031a24', emissiveIntensity: 1 });
+GLB_LENS.name = 'optic_lens';
 
 const _bm = new THREE.Matrix4();
 const _bn = new THREE.Matrix3();
@@ -467,11 +512,15 @@ function bakedBox(parts) {
   return b;
 }
 
-/** Material del juego para un material del GLB: el texturizado es el cuerpo anodizado; el vidrio, el de la mira. */
-function glbMaterial(src, file, glassKey) {
+/**
+ * Material del juego para un material del GLB: el vidrio, el de la mira (las cerradas, la lente con tratamiento); las
+ * piezas separadas al importar (steel, rubber) y el resto texturizado (cuerpo anodizado), su acabado (GLB_FINISH).
+ */
+function glbMaterial(src, spec) {
   const name = (src.name || '').toLowerCase();
-  if (name.includes('glass') || src.transparent) return MAT[glassKey] || MAT.lens;
-  if (src.map) return glbBodyMaterial(file, src.map);
+  if (name.includes('glass') || src.transparent) return spec.glass === 'lens' ? GLB_LENS : MAT[spec.glass] || MAT.lens;
+  if (name === 'steel' || name === 'rubber') return glbFinishMaterial(name, src, spec.file);
+  if (src.map) return glbFinishMaterial('body', src, spec.file);
   if (name.includes('bore')) return MAT.inner;
   if (name.includes('nickel') || name.includes('metal')) return MAT.metal;
   return MAT.bodyDark;
@@ -496,14 +545,15 @@ export function buildGlbOpticTemplate(sightId, scene, spec = OPTIC_GLB[sightId])
   const byMat = new Map();
   const glassParts = [];
   const all = [];
+  const glassMat = spec.glass === 'lens' ? GLB_LENS : MAT[spec.glass];
   scene.traverse((o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
-    const mat = glbMaterial(Array.isArray(o.material) ? o.material[0] : o.material, spec.file, spec.glass);
+    const mat = glbMaterial(Array.isArray(o.material) ? o.material[0] : o.material, spec);
     const part = bakeGeometry(o.geometry, _bm.multiplyMatrices(pre, o.matrixWorld));
     if (!byMat.has(mat)) byMat.set(mat, []);
     byMat.get(mat).push(part);
     all.push(part);
-    if (mat === MAT[spec.glass]) glassParts.push(part);
+    if (mat === glassMat) glassParts.push(part);
   });
   if (!all.length || !glassParts.length) return null;
   // Eje óptico = centro del vidrio (en x, y); la base del riel queda a `below` por debajo

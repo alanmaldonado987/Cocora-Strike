@@ -83,3 +83,24 @@ nodos de piezas), `client/assets/models/fp/assault_rifle.glb`, `client/assets/mo
 - [ ] **Step 3:** capturas de cada arma en cadera, apuntando, disparando y recargando; la escopeta bombea y carga
   cartucho a cartucho si el pack lo trae.
 - [ ] **Step 4: Commit** `feat(primera-persona): pistola, revólver, escopeta, subfusil y francotirador animados`.
+
+### Task 4: Mismas manos para las armas sin pack
+
+Pedido del usuario: todas las armas del juego con primera persona buena, usando las mismas manos de los packs.
+
+**Files:** `client/js/player/fpPackRig.js` (modo "brazos del pack + arma nuestra"), `client/assets/models/fp/arms.glb`
+(brazos y dedos extraídos del pack de referencia, sin arma), `client/js/player/fpGripPoses.js` (poses de dedos por tipo de
+agarre copiadas de los packs), clips por código para lo que no tiene pack; Test `test/fpGripPoses.test.js`.
+
+- [ ] Armas: M249 (agarre de fusil, recarga de caja), M2 .50, RPG-7 y Javelin (al hombro), mortero y tatuco (emplazados:
+  revisar si siguen con su sistema), lanzables (granada, aturdidora, humo: quitar anilla y lanzar; molotov: encender y
+  lanzar; C4 y Claymore: colocar), curarse (vendas y botiquín).
+- [ ] Manos ancladas por IK a puntos medidos de cada arma nuestra (empuñadura, guardamanos, cargador), dedos con la pose
+  del pack más parecido; capturas por arma.
+- [ ] Commit `feat(primera-persona): brazos del pack para armas sin animación propia`.
+
+### Task 5: Machete y cuchillos
+
+- [ ] Pack de cuchillo de DJMaesen (elegir el mejor de los 2) con sus ataques; el arma del pack se cambia por nuestro machete
+  cafetero (y los cuchillos nuevos cuando entren), agarre medido; capturas.
+- [ ] Commit `feat(primera-persona): machete con brazos y golpes animados`.

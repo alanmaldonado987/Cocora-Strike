@@ -44,9 +44,12 @@ export const COCORA_MODELS = Object.freeze({
   ak47: { url: 'weapons/ak47.glb', size: 0.88, yaw: Math.PI, grip: 0.27, hand: [-0.01, 0] },
   awm: { url: 'weapons/awm.glb', size: 1.2, yaw: Math.PI, grip: 0.21, hand: [-0.02, 0] },
   // Armas pesadas (tecla 8)
-  m249: { url: 'weapons/m249.glb', size: 1.04, yaw: Math.PI, grip: 0.25, hand: [0.02, 0] },
+  // M249: la boca real (centro del último centímetro del cañón) 7 cm por encima de muzzleTip
+  m249: { url: 'weapons/m249.glb', size: 1.04, yaw: Math.PI, grip: 0.25, hand: [0.02, 0], bore: [0.12, 0.775] },
   rpg7: { url: 'weapons/rpg7.glb', size: 0.95, yaw: Math.PI, grip: 0.44, hand: [-0.03, 0] },
-  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3 },
+  // M2: el cañón sube 26° sobre su trípode. `bore` = [y, z] de la boca real medida en el modelo: ahí va el fogonazo
+  // (muzzleTip, a media altura de la caja, queda 37 cm por debajo del cañón; lo siguen usando las poses y el disparo)
+  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3, bore: [0.445, 1.115] },
   mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
   // Cuchillos de los packs de primera persona de DJMaesen (tools/import_fp_pack.mjs "melee.export"): hoja hacia +Z,
@@ -258,6 +261,14 @@ export function createCocoraModel(key) {
     tip.position.set(0, (tpl.box.min.y + tpl.box.max.y) * 0.5 + 0.02, tpl.box.max.z);
     root.add(tip);
     root.userData.muzzleTip = tip;
+    // Boca real del cañón cuando no coincide con muzzleTip (fogonazo: muzzleFlash.installMuzzleFlash)
+    const bore = COCORA_MODELS[key].bore;
+    if (bore) {
+      const b = new THREE.Object3D();
+      b.position.set(0, bore[0], bore[1]);
+      root.add(b);
+      root.userData.boreTip = b;
+    }
     const hand = COCORA_MODELS[key].hand;
     if (hand) root.userData.gripPos = new THREE.Vector3(0, hand[0], hand[1]);
   }

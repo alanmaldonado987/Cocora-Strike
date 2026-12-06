@@ -25,6 +25,9 @@ import { visibilityMethods } from './visibility.js';
 import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
 
+/** Inicio de una trazadora pegada a la cámara, en el mundo (temporal reutilizado). */
+const _tracerPin = new THREE.Vector3();
+
 export class VoxelWorld {
   constructor(scene) {
     this.scene = scene;
@@ -429,6 +432,13 @@ export class VoxelWorld {
       if (t.ttl <= 0) {
         this.clearTracer(t);
       } else {
+        if (t.pin) {
+          // Inicio pegado a la cámara (trazadora propia): sigue al arma en pantalla; el impacto queda fijo
+          _tracerPin.set(t.lx, t.ly, t.lz);
+          t.pin.localToWorld(_tracerPin);
+          this.tracerPosAttr.setXYZ(t.index * 2, _tracerPin.x, _tracerPin.y, _tracerPin.z);
+          this.tracerPosAttr.needsUpdate = true;
+        }
         const alpha = 0.88 * (t.ttl / t.maxTtl);
         tracerCol.setW(t.index * 2, alpha);
         tracerCol.setW(t.index * 2 + 1, alpha);

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { muzzleBeforeImpact, projectViewmodelPoint } from '../client/js/player/muzzleProject.js';
+import { muzzleBeforeImpact, projectViewmodelPoint, tracerVisualStart, TRACER_VIEW, matchShotVisual, SHOT_VISUAL_MAX_AGE_MS, toViewLocal } from '../client/js/player/muzzleProject.js';
 
 function cams() {
   const vm = new THREE.PerspectiveCamera(60, 16 / 9, 0.01, 6);
@@ -47,4 +47,99 @@ test('trazadora: pared pegada al ojo (impacto antes que la boca) conserva el ori
   assert.equal(muzzleBeforeImpact(eye, fwd, muzzle, { x: 0, y: 1.6, z: -0.4 }), false);
   assert.equal(muzzleBeforeImpact(eye, fwd, muzzle, { x: 0, y: 1.6, z: -0.62 }), false, 'dentro de la holgura');
   assert.equal(muzzleBeforeImpact(eye, fwd, muzzle, { x: 0, y: 1.6, z: -20 }), true);
+});
+
+// ---- Inicio visible de la trazadora propia (tracerVisualStart) ----
+// Ojo en el origen mirando a -Z (derecha +X, arriba +Y); la boca abajo a la derecha en cadera y casi bajo la cruz al
+// apuntar. Sin el salto inicial (skip 0) para medir la mezcla sola.
+const EYE = { x: 0, y: 0, z: 0 };
+const FWD = { x: 0, y: 0, z: -1 };
+const UP = { x: 0, y: 1, z: 0 };
+const NO_SKIP = { ...TRACER_VIEW, skipHip: 0, skipAds: 0 };
+/** Posición en pantalla (tangentes) de un punto visto desde EYE. */
+const screen = (p) => ({ x: p.x / -p.z, y: p.y / -p.z });
+
+test('trazadora: en cadera sale exactamente de la boca', () => {
+  const muzzle = { x: 0.12, y: -0.1, z: -0.7 };
+  const out = tracerVisualStart(EYE, FWD, UP, muzzle, { x: 0, y: 0, z: -30 }, 0, { x: 0, y: 0, z: 0 }, NO_SKIP);
+  assert.ok(Math.hypot(out.x - muzzle.x, out.y - muzzle.y, out.z - muzzle.z) < 1e-9, JSON.stringify(out));
+});
+
+test('trazadora: apuntando no se desvía de lado (recta en pantalla hacia el impacto, también con dispersión)', () => {
+  // Boca algo a la derecha de la línea de mira (arma ladeada o mira desplazada) e impacto fuera del centro
+  const muzzle = { x: 0.02, y: -0.06, z: -0.8 };
+  for (const end of [{ x: 0, y: 0, z: -40 }, { x: 0.6, y: -0.2, z: -25 }]) {
+    const out = tracerVisualStart(EYE, FWD, UP, muzzle, end, 1, { x: 0, y: 0, z: 0 }, NO_SKIP);
+    const s = screen(out);
+    const e = screen(end);
+    assert.ok(Math.abs(s.x - e.x) < 1e-9, `sin desvío lateral: ${s.x} vs ${e.x}`);
+    assert.ok(s.y < e.y, 'sale por debajo de la cruz y sube hacia ella');
+    assert.ok(e.y - s.y < Math.abs(muzzle.y / muzzle.z), 'más cerca de la cruz que la boca');
+  }
+});
+
+test('trazadora: el desvío lateral baja de forma continua al apuntar', () => {
+  const muzzle = { x: 0.12, y: -0.1, z: -0.7 };
+  let prev = Infinity;
+  for (const ads of [0, 0.25, 0.5, 0.75, 1]) {
+    const out = tracerVisualStart(EYE, FWD, UP, muzzle, { x: 0, y: 0, z: -30 }, ads, { x: 0, y: 0, z: 0 }, NO_SKIP);
+    const lat = Math.abs(screen(out).x);
+    assert.ok(lat < prev || lat < 1e-9, `ads ${ads}: ${lat} >= ${prev}`);
+    prev = lat;
+  }
+});
+
+test('trazadora: empieza unos metros más allá sobre el tramo boca→impacto (más en mira), sin pasar de una fracción', () => {
+  const muzzle = { x: 0.12, y: -0.1, z: -0.7 };
+  const end = { x: 0, y: 0, z: -40 };
+  const base = tracerVisualStart(EYE, FWD, UP, muzzle, end, 0, { x: 0, y: 0, z: 0 }, NO_SKIP);
+  const hip = tracerVisualStart(EYE, FWD, UP, muzzle, end, 0, { x: 0, y: 0, z: 0 });
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  assert.ok(Math.abs(dist(base, hip) - TRACER_VIEW.skipHip) < 1e-9, 'salto de cadera');
+  // Sobre la recta boca→impacto
+  const along = dist(base, hip) + dist(hip, end);
+  assert.ok(Math.abs(along - dist(base, end)) < 1e-9, 'colineal');
+  const adsBase = tracerVisualStart(EYE, FWD, UP, muzzle, end, 1, { x: 0, y: 0, z: 0 }, NO_SKIP);
+  const ads = tracerVisualStart(EYE, FWD, UP, muzzle, end, 1, { x: 0, y: 0, z: 0 });
+  assert.ok(Math.abs(dist(adsBase, ads) - TRACER_VIEW.skipAds) < 1e-9, 'salto en mira');
+  // Disparo corto (pared a 2 m): el salto se limita a una fracción del tramo
+  const near = { x: 0, y: 0, z: -2 };
+  const nb = tracerVisualStart(EYE, FWD, UP, muzzle, near, 1, { x: 0, y: 0, z: 0 }, NO_SKIP);
+  const n = tracerVisualStart(EYE, FWD, UP, muzzle, near, 1, { x: 0, y: 0, z: 0 });
+  assert.ok(dist(nb, n) <= dist(nb, near) * TRACER_VIEW.skipMaxFrac + 1e-9, 'fracción máxima');
+});
+
+test('trazadora: con la pared pegada (impacto antes que la boca) no hay inicio visual (se usa el del servidor)', () => {
+  const muzzle = { x: 0.12, y: -0.1, z: -0.7 };
+  assert.equal(tracerVisualStart(EYE, FWD, UP, muzzle, { x: 0, y: 0, z: -0.5 }, 0.5, { x: 0, y: 0, z: 0 }), null);
+});
+
+test('trazadora: el eco del servidor se empareja con la boca del momento del disparo (origen, arma y antigüedad)', () => {
+  const slot = (t, weapon, x) => ({ t, weapon, ox: x, oy: 1.6, oz: 0 });
+  const slots = [slot(1000, 'smg', 0), slot(1075, 'smg', 0.3), slot(1150, 'smg', 0.6), slot(-1, '', 0)];
+  // El más viejo que coincide con el origen (5 cm) y el arma
+  assert.equal(matchShotVisual(slots, { x: 0.31, y: 1.6, z: 0 }, 'smg', 1200), 1);
+  assert.equal(matchShotVisual(slots, { x: 0.31, y: 1.6, z: 0 }, 'pistol', 1200), -1, 'otra arma');
+  assert.equal(matchShotVisual(slots, { x: 2, y: 1.6, z: 0 }, 'smg', 1200), -1, 'el servidor cambió el origen');
+  assert.equal(matchShotVisual(slots, { x: 0, y: 1.6, z: 0 }, 'smg', 1000 + SHOT_VISUAL_MAX_AGE_MS + 1), -1, 'demasiado viejo');
+  // Dos tiros desde el mismo sitio: primero el más viejo
+  const same = [slot(1100, 'smg', 0), slot(1000, 'smg', 0)];
+  assert.equal(matchShotVisual(same, { x: 0, y: 1.6, z: 0 }, 'smg', 1200), 1);
+});
+
+test('trazadora: el inicio pasa a coordenadas de la cámara del disparo (queda pegado al arma en pantalla)', () => {
+  const eye = { x: 3, y: 1.6, z: -2 };
+  const fwd = { x: 1, y: 0, z: 0 }; // mira a +X: la derecha (adelante × arriba) es +Z
+  const up = { x: 0, y: 1, z: 0 };
+  const p = { x: 3 + 0.7, y: 1.6 - 0.1, z: -2 + 0.12 };
+  const out = toViewLocal(eye, fwd, up, p, { x: 0, y: 0, z: 0 });
+  // Adelante = -Z de la cámara; derecha = adelante × arriba = (0,0,1) en el mundo
+  assert.ok(Math.abs(out.z + 0.7) < 1e-9 && Math.abs(out.y + 0.1) < 1e-9 && Math.abs(out.x - 0.12) < 1e-9, JSON.stringify(out));
+  // Con THREE: la cámara con esa orientación devuelve el mismo punto al pasarlo al mundo
+  const cam = new THREE.PerspectiveCamera();
+  cam.position.set(eye.x, eye.y, eye.z);
+  cam.lookAt(eye.x + 1, eye.y, eye.z);
+  cam.updateMatrixWorld(true);
+  const w = cam.localToWorld(new THREE.Vector3(out.x, out.y, out.z));
+  assert.ok(w.distanceTo(new THREE.Vector3(p.x, p.y, p.z)) < 1e-9, w.toArray().join());
 });

@@ -4,7 +4,7 @@
 // - Parkour Vaulting (W+Espacio), Looteo automático + contextual [E] y HUD exacto de referencia a 60 FPS.
 
 import * as THREE from 'three';
-import { muzzleBeforeImpact } from './player/muzzleProject.js';
+import { muzzleBeforeImpact, tracerVisualStart, toViewLocal } from './player/muzzleProject.js';
 import {
   DEFAULT_MAP_SEED,
   SWIM_CONFIG,
@@ -278,6 +278,9 @@ world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo,
 const _remoteMuzzle = new THREE.Vector3();
 const _selfMuzzle = new THREE.Vector3();
 const _selfFwd = new THREE.Vector3();
+const _selfUp = new THREE.Vector3();
+const _selfQuat = new THREE.Quaternion();
+const _selfPin = new THREE.Vector3();
 const _remoteFwd = new THREE.Vector3();
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   addLightAnchor: world.addLightAnchor.bind(world),
@@ -695,14 +698,46 @@ const net = new NetworkManager(scene, {
   },
 
   onShotFired(data) {
-    // La trazadora propia en primera persona sale de la boca real del arma (el impacto sigue yendo del ojo a la cruz)
+    // La trazadora propia en primera persona sale de la boca real del arma y converge al impacto (que sigue yendo del
+    // ojo a la cruz); al apuntar, desde la línea de mira (muzzleProject.tracerVisualStart). La boca, la cámara y el
+    // apuntado son los del instante del disparo (guardados al disparar); sin ellos, los de ahora. Mientras dura, su
+    // inicio sigue a la cámara (pegado al arma en pantalla) y el impacto queda fijo.
     let tracerOrigin = data.origin;
-    if (data.shooterId === net.selfId && data.weapon === localPlayer.equipped && localPlayer.getFirstPersonMuzzle(_selfMuzzle)) {
-      // Con la pared pegada al ojo la boca queda detrás del impacto: se conserva el origen del servidor
-      localPlayer.camera.getWorldDirection(_selfFwd);
-      if (!data.endPoint || muzzleBeforeImpact(data.origin, _selfFwd, _selfMuzzle, data.endPoint)) tracerOrigin = _selfMuzzle;
+    let pinCamera = null;
+    const isSelfShot = data.shooterId === net.selfId;
+    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first') {
+      const shot = localPlayer.takeShotVisual(data.origin, data.weapon);
+      if (shot) {
+        _selfFwd.copy(shot.forward);
+        _selfUp.copy(shot.up);
+        _selfMuzzle.copy(shot.muzzle);
+      }
+      const ok = shot || (data.weapon === localPlayer.equipped && localPlayer.getFirstPersonMuzzle(_selfMuzzle));
+      if (ok && !shot) {
+        localPlayer.camera.getWorldDirection(_selfFwd);
+        _selfUp.set(0, 1, 0).applyQuaternion(localPlayer.camera.getWorldQuaternion(_selfQuat));
+      }
+      // Con la pared pegada al ojo la boca queda detrás del impacto: se conserva el origen del servidor (null)
+      const ads = shot ? shot.ads : localPlayer.fpRig.adsBlend || 0;
+      if (ok && tracerVisualStart(data.origin, _selfFwd, _selfUp, _selfMuzzle, data.endPoint, ads, _selfMuzzle)) {
+        tracerOrigin = _selfMuzzle;
+        toViewLocal(data.origin, _selfFwd, _selfUp, _selfMuzzle, _selfPin);
+        pinCamera = localPlayer.camera;
+      }
+    } else if (data.endPoint && data.weapon !== 'fists') {
+      // Los demás (y uno mismo en tercera persona): la trazadora sale de la boca visible del arma de su avatar (el origen
+      // de los demás es su ojo en primera persona; el del M2 y el M249, unos cm bajo el cañón)
+      const shooter = isSelfShot ? localPlayer : net.remotePlayers.get(data.shooterId);
+      if (shooter?.avatar?.getMuzzleWorldPosition) {
+        _remoteMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
+        shooter.avatar.getMuzzleWorldPosition(_remoteMuzzle, _remoteMuzzle, true);
+        _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+        if (_remoteFwd.lengthSq() > 1e-4 && muzzleBeforeImpact(data.origin, _remoteFwd.normalize(), _remoteMuzzle, data.endPoint)) {
+          tracerOrigin = _remoteMuzzle;
+        }
+      }
     }
-    world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds);
+    world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinCamera, _selfPin);
     // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
     if (data.weapon !== 'fists' && data.endPoint) {
       gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer));
@@ -727,7 +762,7 @@ const net = new NetworkManager(scene, {
       _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
       if (_remoteFwd.lengthSq() > 1e-4) {
         _remoteMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
-        if (shooter?.avatar?.getMuzzleWorldPosition) shooter.avatar.getMuzzleWorldPosition(_remoteMuzzle, _remoteMuzzle);
+        if (shooter?.avatar?.getMuzzleWorldPosition) shooter.avatar.getMuzzleWorldPosition(_remoteMuzzle, _remoteMuzzle, true);
         gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd });
       }
     }

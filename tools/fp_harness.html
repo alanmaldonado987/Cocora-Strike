@@ -5,7 +5,8 @@
 {"imports":{"three":"/vendor/three/three.module.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three/addons/":"/vendor/three-addons/","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
 </script>
 <style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
-#reticle{position:fixed;left:50%;top:50%;width:0;height:0}</style></head>
+#reticle{position:fixed;left:50%;top:50%;width:0;height:0}
+#ov{position:fixed;left:0;top:0;pointer-events:none}</style></head>
 <body><div id="hud"></div>
 <script type="module">
 import * as THREE from 'three';
@@ -21,6 +22,8 @@ import { planReload } from '/shared/reloadPlan.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
+import { tracerVisualStart } from '/js/player/muzzleProject.js';
+import { createGunFx } from '/js/world/gunFx.js';
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
 
 const W = innerWidth, H = innerHeight;
@@ -44,6 +47,12 @@ for (let i = -8; i <= 8; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0
 const cam = new THREE.PerspectiveCamera(78, W / H, 0.05, 500);
 cam.position.set(0, 1.62, 0);
 
+// Capa 2D de marcas (boca proyectada, trazadora, cruz): cfg.marker en fpShot
+const ov = document.createElement('canvas');
+ov.id = 'ov'; ov.width = W; ov.height = H; document.body.appendChild(ov);
+const ovg = ov.getContext('2d');
+// Vainas y humo del mundo (world/gunFx.js) sobre un suelo plano: cfg.fx en fpShot
+const gunFx = createGunFx(world, () => ({ getFloorBelowY: () => 0 }), () => cam.position);
 const rig = new FirstPersonWeaponRig();
 rig.setAspect(W / H);
 rig.setWeapon('fists', true);
@@ -84,13 +93,29 @@ window.fpShot = async (cfg) => {
   // Mira doble: apuntar por el micro punto rojo de encima (piggy)
   rig.piggyOn = !!cfg.piggy; rig._pigS.value = cfg.piggy ? 1 : 0; rig._pigS.vel = 0;
   rig.setSuppressor(weapon, !!cfg.sup);
+  // Cámara del juego antes de avanzar (la boca proyectada al disparar usa su FOV)
+  cam.fov = ads ? (isSniper ? 22 : adsFovForSight(cfg.piggy && SIGHTS[sight]?.piggyback ? SIGHTS[sight].piggyback : sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  ovg.clearRect(0, 0, W, H);
+  gunFx.clear();
+  // Disparo con efectos: boca proyectada, cámara y apuntado del instante (como weapons.js) y fx = vaina y humo del mundo
+  let shot = null;
+  const fire = (sup) => {
+    rig.triggerFire(weapon, sup);
+    rig.scene.updateMatrixWorld(true);
+    const m = rig.getMuzzleWorld(new THREE.Vector3(), cam);
+    if (!m) return;
+    shot = { muzzle: m, ads: rig.adsBlend, casingDelay: rig.casingDelay(weapon) };
+    if (cfg.fx) gunFx.emitShot({ weapon, muzzle: m, forward: cam.getWorldDirection(new THREE.Vector3()), casingDelay: shot.casingDelay });
+  };
+  const step = (n) => { for (let i = 0; i < n; i++) { rig.update(dt, info); gunFx.update(dt); } };
   const dt = 1 / 60;
   for (let i = 0; i < (cfg.drawT !== undefined ? Math.round(cfg.drawT * 60) : steps); i++) rig.update(dt, info);
   // Disparos: burst = tiros previos a la cadencia del arma; fire = segundos después del último tiro
   const gap = Math.max(1, Math.round(((WEAPONS[weapon]?.fireRateMs || 100) / 1000) * 60));
   for (let k = 0; k < (cfg.burst || 0); k++) {
-    rig.triggerFire(weapon, !!cfg.sup);
-    for (let i = 0; i < gap; i++) rig.update(dt, info);
+    fire(!!cfg.sup);
+    step(gap);
   }
   if (cfg.fire !== undefined) {
     // attack: índice del golpe del arma blanca con pack (fpMelee.js) para este disparo (con 3+ golpes se eligen al azar)
@@ -100,9 +125,9 @@ window.fpShot = async (cfg) => {
       pk.meleeIndex = cfg.attack - 1;
       Math.random = () => 0;
     }
-    rig.triggerFire(weapon, !!cfg.sup);
+    fire(!!cfg.sup);
     Math.random = rnd;
-    for (let i = 0; i < Math.round(cfg.fire * 60); i++) rig.update(dt, info);
+    step(Math.round(cfg.fire * 60));
   }
   // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)
   if (cfg.pin !== undefined) {
@@ -122,15 +147,54 @@ window.fpShot = async (cfg) => {
     const n = Math.round(cfg.cycle * (weapon === 'sniper' ? 0.95 : 0.55) * 60);
     for (let i = 0; i < n; i++) rig.update(dt, info);
   }
-  cam.fov = ads ? (isSniper ? 22 : adsFovForSight(cfg.piggy && SIGHTS[sight]?.piggyback ? SIGHTS[sight].piggyback : sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
-  cam.updateProjectionMatrix();
   renderer.autoClear = true;
   renderer.render(world, cam);
   rig.render(renderer);
   if (cfg.pin !== undefined) rig.cooking = false;
   const pk = rig.activePack;
-  return { scopeOverlay, fov: cam.fov, vmFov: rig.camera.fov, pos: rig.pivot.position.toArray().map((x) => +x.toFixed(4)), pack: pk ? { clip: pk.state.clip, t: +pk.state.time.toFixed(3), speed: +pk.state.speed.toFixed(3) } : null };
+  const marks = cfg.marker ? drawMarks(cfg, shot) : null;
+  return { marks, casingDelay: shot?.casingDelay ?? null, dropAt: rig.casingDropProgress?.(weapon) ?? null, scopeOverlay, fov: cam.fov, vmFov: rig.camera.fov, pos: rig.pivot.position.toArray().map((x) => +x.toFixed(4)), pack: pk ? { clip: pk.state.clip, t: +pk.state.time.toFixed(3), speed: +pk.state.speed.toFixed(3) } : null };
 };
+// Marcas 2D: punto magenta = boca proyectada ahora (debe caer en la boca visible del arma o en la tapa del silenciador);
+// línea amarilla = trazadora con tracerVisualStart desde la boca del disparo hasta un impacto a cfg.dist m en la cruz
+// (cfg.endX/endY: desvío del impacto en m, como la dispersión); línea fucsia fina (cfg.compare) = la de antes (de la boca
+// al impacto); cruz cian = centro de la pantalla
+function drawMarks(cfg, shot) {
+  rig.scene.updateMatrixWorld(true);
+  cam.updateMatrixWorld();
+  const toPx = (p) => { const v = p.clone().project(cam); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; };
+  const eye = cam.position.clone();
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+  const right = new THREE.Vector3().crossVectors(fwd, up);
+  const end = eye.clone().addScaledVector(fwd, cfg.dist ?? 25).addScaledVector(right, cfg.endX || 0).addScaledVector(up, cfg.endY || 0);
+  const now = rig.getMuzzleWorld(new THREE.Vector3(), cam);
+  const src = shot || (now ? { muzzle: now, ads: rig.adsBlend } : null);
+  const res = { center: [W / 2, H / 2] };
+  ovg.lineWidth = 2;
+  if (src) {
+    const start = tracerVisualStart(eye, fwd, up, src.muzzle, end, src.ads, new THREE.Vector3());
+    if (cfg.compare) {
+      ovg.strokeStyle = '#ff2bd6'; ovg.lineWidth = 1; ovg.beginPath(); ovg.moveTo(...toPx(src.muzzle)); ovg.lineTo(...toPx(end)); ovg.stroke(); ovg.lineWidth = 2;
+    }
+    if (start) {
+      ovg.strokeStyle = '#ffe600'; ovg.beginPath(); ovg.moveTo(...toPx(start)); ovg.lineTo(...toPx(end)); ovg.stroke();
+      res.start = toPx(start).map((x) => +x.toFixed(1));
+    }
+    res.shotMuzzle = toPx(src.muzzle).map((x) => +x.toFixed(1));
+    res.ads = +src.ads.toFixed(3);
+  }
+  if (now) {
+    const [x, y] = toPx(now);
+    ovg.strokeStyle = '#ff00ff'; ovg.beginPath(); ovg.arc(x, y, 4, 0, Math.PI * 2); ovg.stroke();
+    res.muzzle = [+x.toFixed(1), +y.toFixed(1)];
+    res.depth = +now.clone().sub(eye).dot(fwd).toFixed(3);
+  }
+  ovg.strokeStyle = '#00e5ff'; ovg.lineWidth = 1;
+  ovg.beginPath(); ovg.moveTo(W / 2 - 8, H / 2); ovg.lineTo(W / 2 + 8, H / 2); ovg.moveTo(W / 2, H / 2 - 8); ovg.lineTo(W / 2, H / 2 + 8); ovg.stroke();
+  res.end = toPx(end).map((x) => +x.toFixed(1));
+  return res;
+}
 // Rendimiento: ms por fotograma (update del arma + mundo + viewmodel, con glFinish vía readPixels) durante `frames`
 // fotogramas, tras `warm` de calentamiento. Con SwiftShader (CPU) mide el coste relativo, no los FPS de una GPU real.
 window.perfShot = async (cfg) => {
@@ -289,8 +353,16 @@ window.tpShot = async (cfg) => {
   for (let i = 0; i < steps; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
   cam.fov = cfg.fov ?? 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(cfg.lookX ?? 0, cfg.lookY ?? h * 0.9, -3); cam.updateProjectionMatrix();
+  if (cfg.fire) tp.triggerFireEffect?.(false);
   renderer.autoClear = true; renderer.render(world, cam);
-  return {};
+  if (!cfg.marker) return {};
+  // Boca del arma del avatar (origen de la trazadora de los demás y del humo): punto magenta
+  tp.root.updateMatrixWorld(true); cam.updateMatrixWorld();
+  const m = tp.getMuzzleWorldPosition(new THREE.Vector3(0, -100, 0), new THREE.Vector3());
+  const v = m.clone().project(cam);
+  const x = ((v.x + 1) / 2) * W, y = ((1 - v.y) / 2) * H;
+  ovg.strokeStyle = '#ff00ff'; ovg.lineWidth = 2; ovg.beginPath(); ovg.arc(x, y, 4, 0, Math.PI * 2); ovg.stroke();
+  return { muzzle: [+x.toFixed(1), +y.toFixed(1)] };
 };
 // Vista lateral/superior del viewmodel completo (brazos + arma) para revisar agarres y la línea de mira
 const sideCam = new THREE.PerspectiveCamera(35, W / H, 0.01, 10);

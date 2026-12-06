@@ -210,6 +210,7 @@ function levelTripodModel(spec) {
   });
   const tip = model.userData.muzzleTip;
   if (tip) tip.position.applyMatrix4(level);
+  model.userData.boreTip?.position.applyMatrix4(level); // boca real (cocoraAssets `bore`), nivelada igual
   return model;
 }
 

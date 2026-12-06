@@ -84,6 +84,15 @@ export function packEquip(s, slot, clips) {
 }
 
 /**
+ * Velocidad del clip `fire`: 1, o acelerado para acabar en `cycleSec` si trae el cerrojo o el bombeo.
+ * @param {Record<string, number>} clips
+ * @param {number} [cycleSec]
+ */
+export function packFireSpeed(clips, cycleSec = 0) {
+  return cycleSec > 0 ? Math.max(1, (clips.fire || 0) / cycleSec) : 1;
+}
+
+/**
  * Un disparo. Devuelve false si el pack no trae clip de disparo (el retroceso y el cerrojo los hace el código).
  * @param {PackState} s
  * @param {Record<string, number>} clips
@@ -94,7 +103,7 @@ export function packFire(s, clips, cycleSec = 0) {
   if (s.clip === 'draw' && s.time < clips.draw * PACK_DRAW_LOCK) return false;
   s.reloading = false;
   s.phases = null;
-  play(s, 'fire', cycleSec > 0 ? Math.max(1, clips.fire / cycleSec) : 1, false, PACK_FADE.fire);
+  play(s, 'fire', packFireSpeed(clips, cycleSec), false, PACK_FADE.fire);
   return true;
 }
 

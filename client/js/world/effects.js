@@ -23,10 +23,17 @@ export const effectMethods = {
     slot.z = z;
   },
 
-  _acquireTracer(ox, oy, oz, ex, ey, ez, hitPlayer) {
+  _acquireTracer(ox, oy, oz, ex, ey, ez, hitPlayer, pinCamera = null, pinLocal = null) {
     const slot = this.tracerPool[this.tracerCursor];
     this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
     slot.active = true;
+    // Inicio pegado a la cámara (trazadora propia en primera persona): world.update lo recoloca cada fotograma
+    slot.pin = pinCamera && pinLocal ? pinCamera : null;
+    if (slot.pin) {
+      slot.lx = pinLocal.x;
+      slot.ly = pinLocal.y;
+      slot.lz = pinLocal.z;
+    }
     slot.ttl = 0.08;
     slot.maxTtl = 0.08;
     // Mismos colores de antes (#fde047 al impactar a un jugador, #bae6fd si no), en espacio lineal
@@ -140,14 +147,22 @@ export const effectMethods = {
     }
   },
 
-  spawnShotFX(origin, endPoint, hitPlayer = false, extraEnds = null) {
+  /**
+   * @param {{x:number,y:number,z:number}} origin inicio de la trazadora
+   * @param {{x:number,y:number,z:number}|null} endPoint impacto
+   * @param {boolean} [hitPlayer]
+   * @param {{x:number,y:number,z:number}[]|null} [extraEnds] perdigones
+   * @param {import('three').Camera|null} [pinCamera] cámara a la que queda pegado el inicio mientras dura (con pinLocal)
+   * @param {{x:number,y:number,z:number}|null} [pinLocal] el inicio en coordenadas de esa cámara
+   */
+  spawnShotFX(origin, endPoint, hitPlayer = false, extraEnds = null, pinCamera = null, pinLocal = null) {
     if (endPoint) {
-      this._acquireTracer(origin.x, origin.y, origin.z, endPoint.x, endPoint.y, endPoint.z, hitPlayer);
+      this._acquireTracer(origin.x, origin.y, origin.z, endPoint.x, endPoint.y, endPoint.z, hitPlayer, pinCamera, pinLocal);
     }
     if (extraEnds && extraEnds.length > 0) {
       for (let i = 0; i < extraEnds.length; i++) {
         const ep = extraEnds[i];
-        if (ep) this._acquireTracer(origin.x, origin.y, origin.z, ep.x, ep.y, ep.z, hitPlayer);
+        if (ep) this._acquireTracer(origin.x, origin.y, origin.z, ep.x, ep.y, ep.z, hitPlayer, pinCamera, pinLocal);
       }
     }
 

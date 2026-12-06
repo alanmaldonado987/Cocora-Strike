@@ -38,6 +38,7 @@ import {
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
 import { planReload } from '/shared/reloadPlan.js';
+import { matchShotVisual } from './muzzleProject.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
@@ -52,6 +53,23 @@ const _fireEye = new THREE.Vector3();
 const _fireTmp = new THREE.Vector3();
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
+const _fxQuat = new THREE.Quaternion();
+/**
+ * Disparos propios en primera persona a la espera del eco del servidor: boca, cámara y apuntado del instante del
+ * disparo (t < 0 = libre). main.js los usa para el inicio de la trazadora (muzzleProject.tracerVisualStart).
+ */
+const _shotVisuals = Array.from({ length: 8 }, () => ({
+  t: -1,
+  weapon: '',
+  ox: 0,
+  oy: 0,
+  oz: 0,
+  muzzle: new THREE.Vector3(),
+  forward: new THREE.Vector3(),
+  up: new THREE.Vector3(),
+  ads: 0
+}));
+let _shotVisualCursor = 0;
 
 const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   origin: { x: 0, y: 0, z: 0 },
@@ -265,7 +283,9 @@ export const weaponMethods = {
       this.casingDropPending = 0;
       return;
     }
-    if (this.reloadProgressNow() < 0.36) return;
+    // Con el pack del revólver, cuando su extractor los empuja (packCasing.js); si no, a ~1/3 de la recarga
+    const packAt = this.viewMode === 'first' ? this.fpRig.casingDropProgress?.('revolver') : null;
+    if (this.reloadProgressNow() < (packAt ?? 0.36)) return;
     const count = this.casingDropPending;
     this.casingDropPending = 0;
     if (!this.onCasingDrop || count <= 0) return;
@@ -478,20 +498,25 @@ export const weaponMethods = {
     this.avatar?.triggerFireEffect(suppressed);
     this.fpRig.triggerFire(this.equipped, suppressed);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
+      let casingDelay = null;
       if (this.viewMode === 'first') {
         // La boca real del arma del viewmodel (reproyectada al mundo); si no se puede, el desfase fijo de antes
-        if (!this.getFirstPersonMuzzle(_fxMuzzle)) {
+        if (this.getFirstPersonMuzzle(_fxMuzzle)) {
+          this.rememberShotVisual(_fireShotOrigin, _fxMuzzle, _fireCamDir);
+        } else {
           _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
           this.camera.getWorldPosition(_fxMuzzle);
           _fxMuzzle.addScaledVector(_fireCamDir, 0.8).addScaledVector(_fxRight, 0.13);
           _fxMuzzle.y -= 0.13;
         }
+        // Vaina al ritmo del pack en mano (bombeo, cerrojo, vaina animada por el propio pack)
+        casingDelay = this.fpRig.casingDelay?.(this.equipped) ?? null;
       } else if (this.avatar?.getMuzzleWorldPosition) {
-        this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fxMuzzle);
+        this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fxMuzzle, true);
       } else {
         _fxMuzzle.copy(_fireShotOrigin);
       }
-      this.onShotFx({ weapon: this.equipped, muzzle: _fxMuzzle, forward: _fireCamDir });
+      this.onShotFx({ weapon: this.equipped, muzzle: _fxMuzzle, forward: _fireCamDir, casingDelay });
     }
 
     const slot = _shotPayloadPool[_shotPayloadCursor];
@@ -724,6 +749,38 @@ export const weaponMethods = {
     this.audio?.playSelect?.();
     this.onSuppressorChange?.(this.suppressorOn, false);
     return true;
+  },
+
+  /**
+   * Guarda la boca, la cámara y el apuntado del disparo propio en primera persona hasta que llegue su eco del servidor.
+   * @param {THREE.Vector3} origin origen que se manda (el ojo)
+   * @param {THREE.Vector3} muzzle boca proyectada al mundo
+   * @param {THREE.Vector3} forward dirección de la cámara
+   */
+  rememberShotVisual(origin, muzzle, forward) {
+    const s = _shotVisuals[_shotVisualCursor];
+    _shotVisualCursor = (_shotVisualCursor + 1) % _shotVisuals.length;
+    s.t = performance.now();
+    s.weapon = this.equipped;
+    s.ox = origin.x;
+    s.oy = origin.y;
+    s.oz = origin.z;
+    s.muzzle.copy(muzzle);
+    s.forward.copy(forward);
+    s.up.set(0, 1, 0).applyQuaternion(this.camera.getWorldQuaternion(_fxQuat));
+    s.ads = this.fpRig.adsBlend || 0;
+  },
+
+  /**
+   * El disparo propio guardado que corresponde a un eco del servidor (y lo libera), o null.
+   * @param {{x:number,y:number,z:number}} origin
+   * @param {string} weapon
+   */
+  takeShotVisual(origin, weapon) {
+    const i = matchShotVisual(_shotVisuals, origin, weapon, performance.now());
+    if (i < 0) return null;
+    _shotVisuals[i].t = -1;
+    return _shotVisuals[i];
   },
 
   /** Boca del arma de primera persona en el mundo (fogonazo y origen visual de la trazadora); false si no se ve. */

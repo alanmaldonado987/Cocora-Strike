@@ -1371,7 +1371,8 @@ export function createSoldierAvatar(
     footIK: footSt,
     /** Grafo de animación (depuración y pruebas): nodo actual, estados y máquina de Animouse. */
     animGraph: graph,
-    getMuzzleWorldPosition(fallbackOut, targetOut = muzzleWorldOut) {
+    /** visual: la boca donde se ve el fogonazo (avatarPerf.readMuzzleWorldPosition); sin él, el origen del disparo. */
+    getMuzzleWorldPosition(fallbackOut, targetOut = muzzleWorldOut, visual = false) {
       // Ametralladora emplazada: la boca del cañón del arma del trípode
       for (const g of deployProps.values()) {
         if (g?.visible && g.userData.muzzleTip) {
@@ -1379,7 +1380,7 @@ export function createSoldierAvatar(
           return g.userData.muzzleTip.getWorldPosition(targetOut);
         }
       }
-      return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut);
+      return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut, visual);
     },
     /** Misma firma que el animador procedural (ver ./animation.js), incluyendo airControl opcional sin asignar memoria. */
     /** Plan de la recarga en curso (táctica, en vacío, cartucho a cartucho...; shared/reloadPlan.js) o null. */

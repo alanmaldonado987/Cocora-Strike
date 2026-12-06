@@ -19,6 +19,7 @@ import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
+import { packCasingDelay, packCasingDropProgress } from './packCasing.js';
 import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
 import { hasFpPack, loadFpPack } from './fpPackRig.js';
 import { meleeFor } from './fpMelee.js';
@@ -954,6 +955,31 @@ export class FirstPersonWeaponRig {
     }
     this.camera.worldToLocal(_fpMuzzle);
     return projectViewmodelPoint(_fpMuzzle, this.camera, worldCamera, Math.max(0.3, -_fpMuzzle.z), out);
+  }
+
+  /**
+   * Demora (s) de la vaina de un disparo con el pack en mano (al bombear, al echar atrás el cerrojo, tras la vaina que
+   * anima el propio pack); null sin pack o sin instante medido (world/gunFx.js usa la de siempre). packCasing.js
+   * @param {string} weaponId
+   * @returns {number | null}
+   */
+  casingDelay(weaponId) {
+    const pack = this.activePack?.slot === weaponId ? this.activePack : null;
+    if (!pack) return null;
+    const cycle = pack.view?.cycleFire ? (WEAPONS[weaponId]?.fireRateMs || 0) / 1000 : 0;
+    return packCasingDelay(weaponId, pack.clips, cycle);
+  }
+
+  /**
+   * Progreso de la recarga en curso (0..1) en que el pack expulsa los casquillos (revólver: el extractor de
+   * `reload_open`); null sin pack o si la recarga no va por fases.
+   * @param {string} weaponId
+   * @returns {number | null}
+   */
+  casingDropProgress(weaponId) {
+    const pack = this.activePack?.slot === weaponId ? this.activePack : null;
+    if (!pack?.state?.reloading) return null;
+    return packCasingDropProgress(weaponId, pack.state.phases, pack.clips);
   }
 
   /**

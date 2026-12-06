@@ -6,7 +6,8 @@
 //   trabajos = [{ name, kind:'fp'|'tp'|'perf', weapon, sight, ads, sprint, reload, ... }]
 //   con pack animado (fpPackRig.js): pack:false (el viewmodel de siempre), drawT (s tras equipar), burst (tiros previos),
 //   fire (s tras el último tiro), reload + mag (progreso y balas al empezar: táctica o en vacío); arma blanca: skin
-//   (apariencia de fists), attack (índice del golpe de su pack para `fire`)
+//   (apariencia de fists), attack (índice del golpe de su pack para `fire`); marker (boca proyectada, trazadora y cruz;
+//   dist/endX/endY = impacto, compare = la trazadora de antes), fx (vainas y humo del mundo, world/gunFx.js)
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -38,7 +39,8 @@ await page.goto(`http://localhost:${PORT}/__fp.html`);
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
 for (const j of jobs) {
   const fn = j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : j.kind === 'model' ? 'modelShot' : j.kind === 'hand' ? 'handShot' : j.kind === 'glove' ? 'gloveShot' : j.kind === 'vehicle' ? 'vehicleShot' : j.kind === 'perf' ? 'perfShot' : j.kind === 'packpose' ? 'packPoseShot' : j.kind === 'armspose' ? 'armsPoseShot' : j.kind === 'profile' ? 'profileShot' : j.kind === 'eval' ? 'evalShot' : 'fpShot';
-  const res = await page.evaluate(([f, cfg]) => window[f](cfg), [fn, j]);
+  // La capa de marcas (#ov) se limpia antes de cada captura; fpShot/tpShot con marker la vuelven a pintar
+  const res = await page.evaluate(([f, cfg]) => { const ov = document.getElementById('ov'); ov?.getContext('2d').clearRect(0, 0, ov.width, ov.height); return window[f](cfg); }, [fn, j]);
   await page.screenshot({ path: path.join(out, `${j.name}.png`) });
   console.log(j.name, JSON.stringify(res));
 }

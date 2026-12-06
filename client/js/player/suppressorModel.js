@@ -107,7 +107,7 @@ function suppressorScale(weaponId) {
 export function measureBoreFront(weapon) {
   weapon.updateMatrixWorld(true);
   _inv.copy(weapon.matrixWorld).invert();
-  const skip = [weapon.userData.muzzleTip, weapon.userData.propMount].filter(Boolean);
+  const skip = [weapon.userData.muzzleTip, weapon.userData.boreTip, weapon.userData.propMount].filter(Boolean);
   const under = (o) => {
     for (let p = o; p && p !== weapon; p = p.parent) if (skip.includes(p) || p.userData.isOptic || p.name === 'suppressor') return true;
     return false;

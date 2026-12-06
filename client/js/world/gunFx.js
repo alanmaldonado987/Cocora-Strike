@@ -24,11 +24,11 @@ const CASINGS = {
   smg: { r: 0.0048, l: 0.019 },
   assault_rifle: { r: 0.0052, l: 0.045 },
   rifle: { r: 0.0058, l: 0.039 },
-  // Cerrojo: la vaina sale al accionarlo, no al disparar
+  // Cerrojo: la vaina sale al accionarlo, no al disparar (en primera persona con el pack manda su clip: casingDelay)
   sniper: { r: 0.0068, l: 0.064, delay: 0.42 },
   lmg_m60: { r: 0.0058, l: 0.051 },
   hmg_m2: { r: 0.0095, l: 0.099 },
-  // Corredera: el cartucho sale al bombear
+  // Corredera: el cartucho sale al bombear (ídem)
   shotgun: { shell: true, r: 0.0105, l: 0.068, delay: 0.27 },
   // Revólver: no expulsa al disparar; los seis casquillos caen juntos al abrir el tambor (emitDrop)
   revolver: { r: 0.0048, l: 0.029, noEject: true }
@@ -179,9 +179,12 @@ export function createGunFx(scene, getMap, getViewer) {
 
   /**
    * Un disparo: humo en la boca del cañón y una vaina expulsada hacia la derecha.
-   * @param {{ weapon: string, muzzle: {x:number,y:number,z:number}, forward: {x:number,y:number,z:number} }} shot
+   * casingDelay: demora (s) de la vaina según el pack de primera persona en mano (client/js/player/packCasing.js:
+   * al bombear, al echar atrás el cerrojo, tras la vaina que anima el propio pack); null/undefined = la del arma.
+   * @param {{ weapon: string, muzzle: {x:number,y:number,z:number}, forward: {x:number,y:number,z:number},
+   *   casingDelay?: number | null }} shot
    */
-  function emitShot({ weapon, muzzle, forward }) {
+  function emitShot({ weapon, muzzle, forward, casingDelay = null }) {
     if (!muzzle || !forward) return;
     const viewer = getViewer();
     if (viewer && Math.hypot(muzzle.x - viewer.x, muzzle.y - viewer.y, muzzle.z - viewer.z) > MAX_FX_DISTANCE) return;
@@ -204,9 +207,10 @@ export function createGunFx(scene, getMap, getViewer) {
     // Vaina: sale de la ventana de expulsión (un poco atrás de la boca), hacia la derecha y arriba
     const cfg = CASINGS[weapon];
     if (!cfg || cfg.noEject) return;
-    if (cfg.delay) {
+    const delay = casingDelay ?? cfg.delay ?? 0;
+    if (delay > 0) {
       // Cerrojo o corredera: sale un momento después, al accionarlos
-      pending.push({ t: cfg.delay, cfg, muzzle: { x: muzzle.x, y: muzzle.y, z: muzzle.z }, f: { x: fx, y: fy, z: fz }, r: { x: rx, z: rz }, weapon });
+      pending.push({ t: delay, cfg, muzzle: { x: muzzle.x, y: muzzle.y, z: muzzle.z }, f: { x: fx, y: fy, z: fz }, r: { x: rx, z: rz }, weapon });
       return;
     }
     ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz);

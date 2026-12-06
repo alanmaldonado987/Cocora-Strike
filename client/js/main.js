@@ -173,6 +173,8 @@ bootMark('mundo');
 setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
 
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
+// Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
+localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
 
 const gpuWarmUp = createGpuWarmUp({
   renderer,
@@ -591,8 +593,9 @@ const net = new NetworkManager(scene, {
       }
       if (me.unlockedWeapons) {
         applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
-        // Pack animado de primera persona del arma recogida: se descarga ya (una vez), antes de equiparla
-        localPlayer.fpRig?.prefetchPacks?.(me.unlockedWeapons);
+        // Packs animados de primera persona: se descarga el del arma recogida (antes de equiparla) y se libera el de
+        // la que ya no se tiene
+        localPlayer.fpRig?.syncPacks?.(me.unlockedWeapons);
       }
       if (me.throwables) localPlayer.throwables = me.throwables;
       localPlayer.isReviving = Boolean(me.reviving);
@@ -1686,6 +1689,7 @@ function applyQualityLive(preset) {
   renderer.shadowMap.autoUpdate = shadowEvery <= 1;
   renderer.shadowMap.needsUpdate = true;
   world.applyQualityPreset(preset);
+  localPlayer.fpRig.setLowDetail(Boolean(preset.lowDetail));
   // Solo se quitan luces (añadir obligaría a crear luces nuevas; al recargar se recupera el número completo)
   world.applyPointLightBudget(preset.pointLights ?? 6);
   if (upscaler) {
@@ -1833,6 +1837,7 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
       const next = rememberAutoDowngrade(quality.id);
       renderer.shadowMap.enabled = false;
       world.applyQualityPreset({ ...quality, lowDetail: true, shadowMapSize: 0 });
+      localPlayer.fpRig.setLowDetail(true);
       hud.showToast(next
         ? `⚙️ FPS bajos: sombras y pasto cercano apagados. La próxima vez arranca en calidad «${next}».`
         : '⚙️ FPS bajos: sombras y pasto cercano apagados para esta partida (puedes bajar la calidad en Ajustes).');

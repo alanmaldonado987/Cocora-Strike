@@ -21,6 +21,11 @@ export const FP_GLOSS = 0.7;
 export const FP_MIN_DIELECTRIC_ROUGHNESS = 0.38;
 /** Cuánto refleja el mapa de entorno. */
 export const FP_ENV_INTENSITY = 1;
+/**
+ * Metal máximo en calidad baja (sin mapa de entorno): sin nada que reflejar, el metal 1 se ve negro; así conserva el
+ * color y el brillo de la luz principal.
+ */
+export const FP_LOW_METALNESS = 0.55;
 /** Parte difusa del entorno (0..1): la escena del arma ya tiene su luz hemisférica. */
 export const FP_ENV_DIFFUSE = 0.35;
 /** Reflejo del entorno en lo NO metálico (0..1): el cielo velaba de gris la madera; su brillo lo da la luz principal. */
@@ -160,13 +165,55 @@ export function patchFirstPersonShader(shader) {
 }
 const patchKey = () => 'fp_weapon_v1';
 
+/** Todos los materiales de primera persona vivos (para cambiar la calidad en caliente). */
+const _all = new Set();
+let _lowDetail = false;
+
 function finish(mat) {
-  mat.envMap = environment();
   mat.envMapIntensity = FP_ENV_INTENSITY;
   mat.onBeforeCompile = patchFirstPersonShader;
   mat.customProgramCacheKey = patchKey; // todos comparten programa (misma función)
   markSharedCocoraResource(mat);
+  _all.add(mat);
   return mat;
+}
+
+/**
+ * Entorno y metal según la calidad: alta = mapa de entorno y el metal del modelo; baja = sin mapa de entorno (ni su
+ * muestreo en el shader: es lo más caro del arma en mano en una gráfica integrada) y metal como mucho FP_LOW_METALNESS.
+ * Se llama al crear el material (después de su retoque fpLook) y al cambiar la calidad.
+ * @param {THREE.MeshStandardMaterial} m
+ */
+function applyDetail(m) {
+  m.userData.fpMetal ??= m.metalness;
+  m.envMap = _lowDetail ? null : environment();
+  m.metalness = _lowDetail ? Math.min(m.userData.fpMetal, FP_LOW_METALNESS) : m.userData.fpMetal;
+  m.needsUpdate = true;
+  return m;
+}
+
+/**
+ * Calidad baja del arma en mano (preset lowDetail): quita el mapa de entorno a todos los materiales de primera persona
+ * (los que ya existen y los que se creen). Devuelve true si cambió (los shaders hay que recompilarlos).
+ * @param {boolean} on
+ */
+export function setFirstPersonLowDetail(on) {
+  const v = Boolean(on);
+  if (v === _lowDetail) return false;
+  _lowDetail = v;
+  for (const m of _all) applyDetail(m);
+  return true;
+}
+
+/** ¿Arma en mano en calidad baja? */
+export const isFirstPersonLowDetail = () => _lowDetail;
+
+/**
+ * Olvida un material de primera persona que se va a liberar (rig de un pack descargado).
+ * @param {THREE.Material} m
+ */
+export function releaseFirstPersonMaterial(m) {
+  _all.delete(m);
 }
 
 /** ¿El material de origen trae datos PBR (relieve, metal o rugosidad)? Los que no, siguen toon (granadas, machete). */
@@ -199,7 +246,7 @@ export function fpMaterialFromSource(src) {
   if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
   for (const t of [m.normalMap, m.roughnessMap, m.aoMap]) if (t) t.anisotropy = 4;
   m.name = `fp_${src.name || 'arma'}`;
-  return finish(m);
+  return applyDetail(finish(m));
 }
 
 /** material PBR original (o MeshStandardMaterial de una mira/silenciador) -> material de primera persona */
@@ -234,7 +281,7 @@ export function firstPersonMaterial(mat, accessory = false) {
       const m = finish(mat.clone());
       applyFpLook(m, mat.userData.fpLook);
       m.name = `fp_${mat.name}`;
-      return m;
+      return applyDetail(m);
     });
   }
   return null;

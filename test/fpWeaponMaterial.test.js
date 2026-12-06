@@ -147,3 +147,32 @@ test('shader: los tres retoques encuentran su sitio en el shader estándar de th
   assert.ok(s.indexOf('roughnessFactor = mix(') > s.indexOf('#include <metalnessmap_fragment>'));
   assert.ok(s.indexOf('roughnessFactor = mix(') < s.indexOf('#include <lights_physical_fragment>'));
 });
+
+test('calidad baja: sin mapa de entorno y con el metal limitado (todas las armas en mano, también las que se creen después)', () => {
+  const src = (metalness) => new THREE.MeshStandardMaterial({ metalness, roughness: 0.4, normalMap: new THREE.Texture() });
+  const before = fp.fpMaterialFromSource(src(1));
+  const dielectric = fp.fpMaterialFromSource(src(0.2));
+  assert.ok(before.envMap, 'alta: con entorno');
+  assert.equal(before.metalness, 1);
+  assert.equal(fp.setFirstPersonLowDetail(true), true);
+  assert.equal(fp.setFirstPersonLowDetail(true), false, 'sin cambio no recompila');
+  assert.equal(before.envMap, null, 'baja: sin entorno (sin USE_ENVMAP ni su muestreo)');
+  assert.equal(before.metalness, fp.FP_LOW_METALNESS, 'el metal 1 sin nada que reflejar se vería negro');
+  assert.equal(dielectric.metalness, 0.2, 'lo no metálico no cambia');
+  const later = fp.fpMaterialFromSource(src(0.9));
+  assert.equal(later.envMap, null, 'los nuevos nacen en calidad baja');
+  assert.equal(later.metalness, fp.FP_LOW_METALNESS);
+  // El retoque del shader sigue encontrando su sitio sin mapa de entorno
+  const shader = { fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+  fp.patchFirstPersonShader(shader);
+  assert.ok(shader.fragmentShader.includes('iblIrradiance *='));
+  // Vuelta a alta: entorno y metal originales
+  assert.equal(fp.setFirstPersonLowDetail(false), true);
+  assert.ok(before.envMap && later.envMap);
+  assert.equal(before.metalness, 1);
+  assert.equal(later.metalness, 0.9);
+  fp.releaseFirstPersonMaterial(later);
+  fp.setFirstPersonLowDetail(true);
+  assert.ok(later.envMap, 'un material liberado ya no se toca');
+  fp.setFirstPersonLowDetail(false);
+});

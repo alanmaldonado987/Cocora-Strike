@@ -17,11 +17,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { SIGHTS } from '/shared/sights.js';
-import { fpMaterialFromSource, applyFirstPersonMaterials } from './fpWeaponMaterial.js';
+import { fpMaterialFromSource, applyFirstPersonMaterials, releaseFirstPersonMaterial } from './fpWeaponMaterial.js';
 import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
 import { createSuppressorModel } from './suppressorModel.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { EYE_RELIEF } from './weaponAnchors.js';
+import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep } from './fpPackState.js';
 
 const BASE = '/assets/models/fp/';
@@ -33,6 +34,8 @@ const BASE = '/assets/models/fp/';
  *  - hip / hipRot: desplazamiento (m, espacio de la cámara) y giro [cabeceo, guiñada, alabeo] del rig en cadera
  *    respecto al encuadre del animador (al apuntar se deshacen).
  *  - grip: hueso de la mano derecha; el pivote del balanceo y del retroceso es su posición en reposo.
+ *  - adsLift: cuánto sube el ojo sobre el alza medida al apuntar con el hierro (m): el AKM se midió en el fondo de la
+ *    ranura y con la línea ranura→cima el poste quedaba tapado; 3 mm lo dejan asomar con la cima en el centro.
  *  - recoil: escala del retroceso por código (el M4 ya trae el golpe del arma en su clip `fire`).
  *  - mount: dónde apoya la óptica si el arma no tiene riel (AKM): sobre la tapa del cajón, medido en el GLB con la
  *    malla AK en reposo (alza = 0; `along` hacia la boca, `height` hacia arriba, m). La tapa queda ~1 cm por debajo del
@@ -67,6 +70,7 @@ export const PACK_VIEW = Object.freeze({
     sprint: Object.freeze([-0.02, -0.02, 0.02, -0.04, 0.3, 0.38]),
     arms: Object.freeze(['Arms']),
     recoil: 1,
+    adsLift: 0.003,
     looks: Object.freeze({ AK_mat: Object.freeze({ tone: 0.5, env: 0.6 }) }),
     mount: Object.freeze({ along: -0.15, height: 0.002 }),
     bolt: Object.freeze({ travel: 0.085, dur: 0.09 })
@@ -80,10 +84,15 @@ let _meta = null;
 let _loader = null;
 /** packs.json (una vez). */
 function loadMeta() {
-  _meta ??= fetch(`${BASE}packs.json`).then((r) => {
-    if (!r.ok) throw new Error(`packs.json: HTTP ${r.status}`);
-    return r.json();
-  });
+  _meta ??= fetch(`${BASE}packs.json`)
+    .then((r) => {
+      if (!r.ok) throw new Error(`packs.json: HTTP ${r.status}`);
+      return r.json();
+    })
+    .catch((err) => {
+      _meta = null; // el siguiente intento lo vuelve a pedir
+      throw err;
+    });
   return _meta;
 }
 
@@ -122,6 +131,7 @@ function armMaterial(src) {
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const IDENTITY_Q = new THREE.Quaternion();
 const vec = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -151,8 +161,11 @@ export class FpPackRig {
     // tienen la caja de la pose de reposo y el sacar empieza fuera de cuadro
     const arms = new Set(this.view.arms || []);
     const mats = new Map();
+    /** Mallas propias del GLB (las que dispose() libera; fogonazo, mira y silenciador comparten recursos). */
+    this.ownMeshes = [];
     this.scene.traverse((o) => {
       if (!o.isMesh) return;
+      this.ownMeshes.push(o);
       o.frustumCulled = false;
       o.castShadow = false;
       o.receiveShadow = false;
@@ -268,6 +281,7 @@ export class FpPackRig {
     const ob = m?.obj;
     const relief = ob ? ob.userData.relief : EYE_RELIEF[this.slot] ?? 0.17;
     const eye = new THREE.Vector3();
+    const look = new THREE.Vector3().copy(this.fwd);
     let piggy = 0;
     if (ob) {
       // Centro óptico en el rig (reposo): el montaje más lo que la mira queda por encima de su base. De las medidas y no
@@ -276,12 +290,16 @@ export class FpPackRig {
       eye.addScaledVector(this.fwd, -((ob.userData.rear || 0) + relief));
       piggy = ob.userData.piggyY || 0;
     } else {
-      eye.copy(this.rear).addScaledVector(this.fwd, -relief);
+      // Hierro: el ojo un poco por encima del fondo de la ranura, mirando a la cima del poste (fpPackSight.js)
+      const line = ironSightLine(this.meta.sight.rear, this.meta.sight.front, this.up.toArray(), this.view.adsLift || 0, relief);
+      eye.fromArray(line.eye);
+      look.fromArray(line.dir);
     }
-    // Base del arma -> cámara: atrás = -fwd, arriba = up (sin ladeo), derecha = arriba × atrás
-    const back = _v2.copy(this.fwd).negate();
-    _v.crossVectors(this.up, back);
-    _m.makeBasis(_v, this.up, back);
+    // Base del arma -> cámara: atrás = -mirada, arriba = up sin ladeo (ortogonal a la mirada), derecha = arriba × atrás
+    const back = _v2.copy(look).negate();
+    const up = _v3.copy(this.up).addScaledVector(back, -this.up.dot(back)).normalize();
+    _v.crossVectors(up, back);
+    _m.makeBasis(_v, up, back);
     this.adsQuat.setFromRotationMatrix(_m).invert();
     // Pivote del viewmodel en apuntado: Q·grip + t, con t = -Q·ojo
     this.adsPos.copy(this.grip).sub(eye).applyQuaternion(this.adsQuat);
@@ -402,6 +420,39 @@ export class FpPackRig {
         b.node.position.copy(b.rest).addScaledVector(b.delta, k);
       }
     }
+  }
+
+  /**
+   * Libera el rig (el arma ya no se tiene): acciones del mixer, geometrías, materiales, texturas y esqueletos del GLB.
+   * La mira y el silenciador montados comparten geometría y material con los demás: solo se quitan.
+   */
+  dispose() {
+    this.root.removeFromParent();
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.scene);
+    if (this.sightMount) {
+      this.sightMount.obj.removeFromParent();
+      disposeOpticModel(this.sightMount.obj);
+      this.sightMount = null;
+    }
+    this.suppressor?.removeFromParent();
+    this.suppressor = null;
+    const textures = new Set();
+    for (const o of this.ownMeshes) {
+      o.geometry?.dispose();
+      if (o.isSkinnedMesh) o.skeleton?.dispose();
+    }
+    for (const m of this.materials) {
+      for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t) textures.add(t);
+      releaseFirstPersonMaterial(m);
+      m.dispose();
+    }
+    for (const t of textures) t.dispose();
+    this.ownMeshes.length = 0;
+    this.actions.clear();
+    this.altActions.clear();
+    this._cur = null;
+    this._prev = null;
   }
 
   /** Acción del clip; si ya es la que suena (reinicio del mismo clip), la segunda copia para fundir entre las dos. */

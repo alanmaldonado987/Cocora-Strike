@@ -17,7 +17,9 @@ import {
   PACK_DRAW_MAX_S,
   PACK_DRAW_LOCK
 } from '../client/js/player/fpPackState.js';
+import { ironSightLine } from '../client/js/player/fpPackSight.js';
 import { planReload } from '../shared/reloadPlan.js';
+import fs from 'node:fs';
 import { WEAPONS } from '../shared/config.js';
 
 /** Duraciones (s) de los clips de cada pack (las de client/assets/models/fp/packs.json). */
@@ -197,4 +199,35 @@ test('el paso no crea objetos ni pierde el estado con dt raros', () => {
   const e = createPackState();
   packStep(e, M4, 1 / 60);
   assert.equal(e.clip, null);
+});
+
+test('mira de hierro del pack: el ojo sube `lift` sobre el alza y mira a la cima del poste (AKM)', () => {
+  const ak = JSON.parse(fs.readFileSync(new URL('../client/assets/models/fp/packs.json', import.meta.url), 'utf8')).slots.rifle;
+  const { rear, front } = ak.sight;
+  const up = ak.weapon.up;
+  const ul = Math.hypot(...up);
+  const u = up.map((x) => x / ul);
+  const relief = 0.18;
+  // Sin subir: la línea medida (fondo de la ranura -> cima del poste)
+  const flat = ironSightLine(rear, front, u, 0, relief);
+  const d0 = front.map((x, k) => x - rear[k]);
+  const l0 = Math.hypot(...d0);
+  for (let k = 0; k < 3; k++) assert.ok(near(flat.dir[k], d0[k] / l0, 1e-12));
+  for (let k = 0; k < 3; k++) assert.ok(near(flat.eye[k], rear[k] - flat.dir[k] * relief, 1e-12));
+  // Subiendo 3 mm: el ojo está 3 mm por encima del alza (a lo largo de `up`) y la mirada pasa por la cima del poste
+  const lift = 0.003;
+  const l = ironSightLine(rear, front, u, lift, relief);
+  assert.ok(near(Math.hypot(...l.dir), 1, 1e-12));
+  const toFront = front.map((x, k) => x - l.eye[k]);
+  const along = toFront.reduce((s, x, k) => s + x * l.dir[k], 0);
+  const miss = Math.hypot(...toFront.map((x, k) => x - l.dir[k] * along));
+  assert.ok(miss < 1e-9, `la cima del poste en el centro (${miss})`);
+  // El fondo de la ranura queda por debajo de la línea: ~lift en el alza (el poste asoma por la ranura)
+  const toRear = rear.map((x, k) => x - l.eye[k]);
+  const a2 = toRear.reduce((s, x, k) => s + x * l.dir[k], 0);
+  const below = toRear.map((x, k) => x - l.dir[k] * a2).reduce((s, x, k) => s + x * u[k], 0);
+  assert.ok(below < -0.002 && below > -0.0035, `fondo de la ranura bajo la línea: ${below}`);
+  // El ojo queda a `relief` del alza elevada
+  const rl = rear.map((x, k) => x + u[k] * lift);
+  assert.ok(near(Math.hypot(...rl.map((x, k) => x - l.eye[k])), relief, 1e-12));
 });

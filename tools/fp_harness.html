@@ -54,6 +54,8 @@ const info = { visible: true, state: 'ground', aimingZoom: false, sprinting: fal
 window.fpShot = async (cfg) => {
   const { weapon = 'fists', sight = 'iron', ads = false, sprint = false, moving = false, reload = -1, steps = 90, fov = 78 } = cfg;
   if (tp) { world.remove(tp.root); tp = null; }
+  // lowDetail: arma en mano en calidad baja (sin mapa de entorno)
+  rig.setLowDetail(!!cfg.lowDetail);
   if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [weapon]: cfg.skin });
   rig.setWeapon(weapon, true);
   // Pack animado de la ranura (fpPackRig.js): se espera a que cargue y se equipa de nuevo (clip limpio); pack:false =

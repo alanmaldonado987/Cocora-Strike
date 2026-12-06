@@ -19,7 +19,7 @@ import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
-import { applyFirstPersonMaterials } from './fpWeaponMaterial.js';
+import { applyFirstPersonMaterials, setFirstPersonLowDetail } from './fpWeaponMaterial.js';
 import { hasFpPack, loadFpPack } from './fpPackRig.js';
 import { WEAPONS } from '/shared/config.js';
 
@@ -92,6 +92,9 @@ const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 const FP_FOV = 60;
 /** Rig de pack que se acaba de cargar con su ranura en la mano: el arma actual baja hasta aquí y sube la del pack. */
 const PACK_SWAP_AT = 0.06;
+/** Reintento de un pack que no cargó (ms): se duplica en cada fallo hasta PACK_RETRY_MAX_MS. */
+const PACK_RETRY_MS = 4000;
+const PACK_RETRY_MAX_MS = 60000;
 const _fpPackHipRot = [0, 0, 0];
 /** Postura de carrera [x, y, z, cabeceo, guiñada, alabeo] a carrera plena (armas del juego; los packs traen la suya). */
 const FP_SPRINT_POSE = Object.freeze([-0.07, -0.04, 0.05, 0, 0.45, 0.22]);
@@ -306,11 +309,19 @@ export class FirstPersonWeaponRig {
   ensurePack(slot) {
     if (!hasFpPack(slot)) return null;
     let entry = this.packs.get(slot);
-    if (entry) return entry;
-    entry = { rig: null, failed: false, ready: null };
+    // Un pack que no cargó se vuelve a pedir (al equipar o recoger) pasado su tiempo de espera, que crece en cada fallo
+    if (entry && !(entry.failed && performance.now() >= entry.retryAt)) return entry;
+    const fails = entry?.fails || 0;
+    entry = { rig: null, failed: false, fails, retryAt: 0, evicted: false, ready: null };
     this.packs.set(slot, entry);
+    const e = entry;
     entry.ready = loadFpPack(slot)
       .then(async (rig) => {
+        // El arma dejó de tenerse mientras cargaba (muerte, partida nueva): se libera sin usarla
+        if (e.evicted) {
+          rig.dispose();
+          return null;
+        }
         rig.root.visible = false;
         this.pivot.add(rig.root);
         // Sin esto el primer fotograma con el rig compilaba sus shaders (con piel) en plena partida
@@ -327,22 +338,58 @@ export class FirstPersonWeaponRig {
         const cur = this.sightMount[slot];
         if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
         if (this.suppressorMount[slot]) rig.setSuppressor(true);
-        entry.rig = rig;
+        if (e.evicted) {
+          rig.dispose();
+          return null;
+        }
+        e.rig = rig;
         if (this.currentWeapon === slot) this.packSwapPending = true;
         return rig;
       })
       .catch((err) => {
-        entry.failed = true;
-        console.warn(`[viewmodel] sin pack de primera persona para ${slot}:`, err?.message || err);
+        e.failed = true;
+        e.fails = fails + 1;
+        e.retryAt = performance.now() + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** fails);
+        console.warn(`[viewmodel] sin pack de primera persona para ${slot} (reintento en ${Math.round((e.retryAt - performance.now()) / 1000)} s):`, err?.message || err);
         return null;
       });
     return entry;
   }
 
-  /** Precarga el pack de cada ranura desbloqueada (al recoger el arma), sin mostrarlo. */
-  prefetchPacks(unlocked) {
+  /**
+   * Packs según las armas que se tienen (cada instantánea del servidor): se precarga el de cada ranura recogida y se
+   * libera el de las que ya no se tienen (soltada, muerte, partida nueva). El de la mano no se toca.
+   * @param {Record<string, boolean>} unlocked
+   */
+  syncPacks(unlocked) {
     if (!unlocked) return;
     for (const slot in unlocked) if (unlocked[slot] && hasFpPack(slot) && !this.packs.has(slot)) this.ensurePack(slot);
+    for (const [slot, entry] of this.packs) {
+      if (unlocked[slot] || slot === this.currentWeapon) continue;
+      this.releasePack(slot, entry);
+    }
+  }
+
+  /** Libera el pack de una ranura (si aún carga, se libera al llegar). */
+  releasePack(slot, entry = this.packs.get(slot)) {
+    if (!entry) return;
+    this.packs.delete(slot);
+    entry.evicted = true;
+    if (!entry.rig) return;
+    if (this.activePack === entry.rig) this.showPack(null);
+    entry.rig.dispose();
+    entry.rig = null;
+  }
+
+  /**
+   * Calidad baja (preset lowDetail): el arma en mano sin mapa de entorno (fpWeaponMaterial.js). Al cambiar se
+   * recompilan ya los shaders de la escena del arma (si no, el primer fotograma con cada arma se trabaría).
+   * @param {boolean} on
+   */
+  setLowDetail(on) {
+    if (!setFirstPersonLowDetail(on)) return;
+    const r = this._renderer;
+    if (r?.compileAsync) r.compileAsync(this.scene, this.camera).catch(() => {});
   }
 
   /** Promesa que se resuelve con el rig del pack de la ranura (o null si no tiene o no cargó). Para el arnés. */

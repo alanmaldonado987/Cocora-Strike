@@ -345,14 +345,16 @@ export class GameRoom {
         const itemType = p.healingItem;
         p.healingUntil = 0;
         p.healingItem = null;
+        // Práctica (campo de entrenamiento): las curas no se gastan, como la munición y los explosivos
+        const keepItems = this.practice && !p.isBot;
         if (itemType === 'bandage' && p.bandages > 0 && p.hp < p.maxHp) {
-          p.bandages -= 1;
+          if (!keepItems) p.bandages -= 1;
           p.hp = Math.min(p.maxHp, p.hp + LOOT_TYPES.bandage.heal);
           if (!p.isBot) {
             this.io.to(p.id).emit(S2C.PLAYER_HEALED, { hp: p.hp, medkits: p.medkits, bandages: p.bandages, itemType: 'bandage' });
           }
         } else if (itemType === 'medkit' && p.medkits > 0 && p.hp < p.maxHp) {
-          p.medkits -= 1;
+          if (!keepItems) p.medkits -= 1;
           p.hp = Math.min(p.maxHp, p.hp + LOOT_TYPES.medkit.heal);
           if (!p.isBot) {
             this.io.to(p.id).emit(S2C.PLAYER_HEALED, { hp: p.hp, medkits: p.medkits, bandages: p.bandages, itemType: 'medkit' });

@@ -4,7 +4,8 @@
 // materiales PBR a MeshToonMaterial (look cel-shaded del juego) y entrega copias normalizadas en metros.
 //
 // Las geometrías, texturas y materiales de cada plantilla se COMPARTEN entre copias (no se liberan al destruir
-// una copia): ver isSharedCocoraResource.
+// una copia): ver isSharedCocoraResource. De las armas (weapons/) se guarda además su material PBR original
+// (pbrSourceOf): el arma en primera persona lo usa con brillo y relieve (client/js/player/fpWeaponMaterial.js).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -90,6 +91,8 @@ export const ERA_WEAPON_MODEL = Object.freeze({
 const _templates = new Map(); // key -> { scene, length, axis }
 const _sharedResources = new Set();
 let _toonGradient = null;
+/** material toon -> material PBR del que salió (fuera de userData: Material.clone copia userData con JSON) */
+const _pbrSource = new WeakMap();
 let _loader = null;
 
 function toonGradient() {
@@ -104,7 +107,7 @@ function toonGradient() {
   return _toonGradient;
 }
 
-/** Convierte el material PBR de glTF a toon (comparte la textura de color). */
+/** Convierte el material PBR de glTF a toon (comparte la textura de color; el original queda en pbrSourceOf). */
 export function toToonMaterial(src) {
   const mat = new THREE.MeshToonMaterial({
     color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
@@ -119,7 +122,18 @@ export function toToonMaterial(src) {
     mat.map.anisotropy = 4;
   }
   mat.name = src.name;
+  // Sin mapas propios el original no retiene nada (los de relieve/metal solo los guardan las armas: loadCocoraGltf)
+  if (!(src.normalMap || src.roughnessMap || src.metalnessMap || src.aoMap)) _pbrSource.set(mat, src);
   return mat;
+}
+
+/**
+ * Material PBR original de un material toon (el del GLB, con relieve y metal/rugosidad si los trae), o null.
+ * @param {THREE.Material} mat
+ * @returns {any}
+ */
+export function pbrSourceOf(mat) {
+  return _pbrSource.get(mat) ?? null;
 }
 
 function loader() {
@@ -158,11 +172,15 @@ function toArchitecturalStructureMaterial(src) {
 export async function loadCocoraGltf(url) {
   const gltf = await loader().loadAsync(BASE + url);
   const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
+  const isWeapon = url.startsWith('weapons/');
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
-    o.material = isStructure ? toArchitecturalStructureMaterial(o.material) : toToonMaterial(o.material);
+    const src = o.material;
+    o.material = isStructure ? toArchitecturalStructureMaterial(src) : toToonMaterial(src);
+    // Las armas guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa)
+    if (isWeapon) _pbrSource.set(o.material, src);
     _sharedResources.add(o.geometry);
     _sharedResources.add(o.material);
     if (o.material.map) _sharedResources.add(o.material.map);

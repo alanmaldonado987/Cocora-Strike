@@ -19,6 +19,7 @@ import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
+import { applyFirstPersonMaterials } from './fpWeaponMaterial.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -287,6 +288,7 @@ export class FirstPersonWeaponRig {
     const holder = new THREE.Group();
     // Arma con la apariencia elegida por el jugador (la misma que ven los demás en tercera persona)
     const weapon = createWeaponVariantMesh(weaponId, variantId);
+    applyFirstPersonMaterials(weapon); // PBR con brillo solo en la mano (fpWeaponMaterial.js)
     weapon.rotation.y = Math.PI;
     holder.add(weapon);
     const normalized = Boolean(weapon.userData.isNormalizedModel);
@@ -605,7 +607,7 @@ export class FirstPersonWeaponRig {
     if (mesh.userData.boreFront === undefined) mesh.userData.boreFront = measureBoreFront(mesh);
     const front = mesh.userData.boreFront;
     if (!front) return;
-    const obj = createSuppressorModel(weaponId);
+    const obj = applyFirstPersonMaterials(createSuppressorModel(weaponId), true);
     // A tamaño real aunque el arma esté escalada
     mesh.updateWorldMatrix(true, false);
     const k = 1 / (mesh.getWorldScale(_fpV).x || 1);
@@ -633,7 +635,7 @@ export class FirstPersonWeaponRig {
     if (!a) return;
     if (sightId !== 'iron') {
       const spec = SIGHTS[sightId];
-      const obj = createMountedOptic(spec) || buildOptic(spec);
+      const obj = applyFirstPersonMaterials(createMountedOptic(spec) || buildOptic(spec), true);
       // A tamaño real aunque el arma esté escalada: las medidas de la mira pasan al espacio del arma
       mesh.updateWorldMatrix(true, false);
       const k = 1 / (mesh.getWorldScale(_fpV).x || 1);

@@ -12,12 +12,36 @@
 //   - --grey-tex media,contraste pasa las texturas de color a GRIS NEUTRO con esa media (0-255, sRGB) y el contraste
 //     multiplicado por ese factor: el material del cliente pone el color (p. ej. las miras CC0 de fc-weapons traen un
 //     camuflaje gris muy marcado que el juego tiñe de aluminio negro anodizado y deja como una variación sutil);
+//   - --pbr <px>[,<pxMetal>] conserva además el relieve (normal, a <px>) y el metal/rugosidad (a <pxMetal>, por defecto
+//     <px>; con la oclusión si va en la misma imagen, como en fc-weapons) en JPEG 4:4:4 de calidad --pbr-quality (85),
+//     y los factores de metal/rugosidad de cada material: el arma en primera persona usa material PBR con brillo
+//     (client/js/player/fpWeaponMaterial.js); la tercera persona y el suelo siguen con solo el color (toon). Sin --pbr,
+//     como antes: solo color, metal 0 y rugosidad 1. El color y la malla salen idénticos con o sin --pbr;
+//     con texturas sueltas (pack 3dmodelscc0) --normal img.png (verde DirectX si el nombre dice "DirectX" o con
+//     --normal-dx: se invierte a la convención de glTF) y --metal-rough metal.png,rough.png (se empaquetan en una
+//     imagen: G = rugosidad, B = metal), asignadas a los materiales de --base-color;
 //   - malla simplificada solo si pasa de --max-tris triángulos (meshoptimizer), y comprimida con meshopt.
 // La escala, el giro y el agarre se fijan en el catálogo del cliente (COCORA_MODELS en client/js/world/cocoraAssets.js).
 //
 // Uso: node tools/import_cc0_weapon.mjs <entrada.glb> <salida.glb> [--base-color img.png] [--tex 1024]
 //        [--max-tris 9000] [--move magazine=0,0.05,0] [--drop nodo1,nodo2] [--material-tex Material=img.png]
 //        [--split punto_de_mira=barrel:-1,0.05,-0.37,1,1,-0.31] [--grey-tex 200,0.35]
+//        [--pbr 512,256] [--pbr-quality 85] [--normal img.png] [--normal-dx] [--metal-rough metal.png,rough.png]
+//
+// Arsenal actual (2026-12-05; P = carpeta del pack 3dmodelscc0 "Guns&Explosives", G = sus FBX pasados a GLB,
+// F = fc-weapons/models; M4A1_Normal.png es DirectX aunque el nombre no lo diga: medido contra su mapa de altura):
+//   ak47     G/AK-47.glb --base-color P/AK-47/AK47_Base_Color.png --split rear_sight=ak_47:-1,0.021,0.025,1,1,0.115
+//            --split front_post=ak_47:-1,0.005,-0.296,1,1,-0.264 --pbr 1024,512 --normal P/AK-47/AK47_Normal_DirectX.png
+//            --metal-rough P/AK-47/AK47_Metallic.png,P/AK-47/AK47_Roughness.png
+//   m4a1     G/M4A1.glb --base-color P/M4A1/M4A1_Base_Color.png --split front_post=barrel:-1,0.056,-0.37,1,1,-0.315
+//            --pbr 1024,512 --normal P/M4A1/M4A1_Normal.png --normal-dx --metal-rough (M4A1_Metallic, M4A1_Roughness)
+//   makarov  G/Pistol_MK.glb --base-color P/Pistol_MK/Makarov_Base_Color.png --move magazine=0,0,-0.082
+//            --pbr 1024,512 --normal P/Pistol_MK/Makarov_Normal.png --metal-rough (Makarov_Metallic, Makarov_Roughness)
+//   shotgun_870  G/Shotgun.glb --base-color P/Shotgun/Shotgun_Base_Color.png --pbr 1024,512
+//            --normal P/Shotgun/Shotgun_Normal_DirectX.png --metal-rough (Shotgun_Metallic, Shotgun_Roughness)
+//   mp5 F/smg.glb --max-tris 8000 --pbr 256 · revolver_357 F/revolver.glb --max-tris 6000 --pbr 512,256
+//   awm F/marksman.glb --max-tris 9000 --drop aw_part_marksman_v2_part_{scope,glass,rubber,steel,black} --pbr 512,256
+//   m249 F/lmg.glb --max-tris 8000 --pbr 512,256 · rpg7 F/rocket_launcher_alt.glb --max-tris 6000 --pbr 512,256
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -44,6 +68,38 @@ function toJpeg(image, size, grey = null) {
   return new Uint8Array(execFileSync(process.execPath, ['-e', code], { input: Buffer.from(image), maxBuffer: 128 << 20 }));
 }
 
+/**
+ * Mapa de datos (relieve o metal/rugosidad) -> JPEG 4:4:4 de lado máximo `size` (sin submuestreo de color: cada canal
+ * es un dato distinto). `flipGreen` invierte el verde (relieve DirectX -> convención de glTF). Proceso aparte, como toJpeg.
+ */
+function toDataJpeg(image, size, flipGreen = false) {
+  const flip = flipGreen
+    ? `const r=await sharp(b).removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true});const p=r.data;` +
+      `for(let i=1;i<p.length;i+=r.info.channels)p[i]=255-p[i];` +
+      `b=await sharp(p,{raw:{width:r.info.width,height:r.info.height,channels:r.info.channels}}).png().toBuffer();`
+    : '';
+  const code = `const sharp=require('sharp');const c=[];process.stdin.on('data',d=>c.push(d)).on('end',async()=>{let b=Buffer.concat(c);${flip}` +
+    `process.stdout.write(await sharp(b).removeAlpha().resize(${size},${size},{fit:'inside'}).jpeg({quality:${PBR_Q},chromaSubsampling:'4:4:4'}).toBuffer())})`;
+  return new Uint8Array(execFileSync(process.execPath, ['-e', code], { input: Buffer.from(image), maxBuffer: 128 << 20 }));
+}
+
+/**
+ * Metal y rugosidad sueltos (grises) -> una imagen de glTF (R = 255 sin oclusión, G = rugosidad, B = metal), en JPEG.
+ * El metal se EROSIONA 2 px (mínimo en una ventana de 5x5): el relleno entre islas del UV de este pack es "metal" y, a
+ * menos resolución que el color, se colaba en los bordes de la madera (vetas rosadas de metal teñido de madera).
+ */
+function packMetalRough(metalPath, roughPath, size) {
+  const code = `const sharp=require('sharp');(async()=>{const g=(f)=>sharp(f).resize(${size},${size},{fit:'inside'}).toColourspace('b-w').raw().toBuffer({resolveWithObject:true});` +
+    `const [m,r]=await Promise.all([g(${JSON.stringify(metalPath)}),g(${JSON.stringify(roughPath)})]);const w=m.info.width,h=m.info.height,n=w*h;` +
+    `if(r.info.width!==w||r.info.height!==h)throw new Error('metal y rugosidad de distinto tamaño');` +
+    `const M=new Uint8Array(n),T=new Uint8Array(n);for(let k=0;k<n;k++)M[k]=m.data[k*m.info.channels];` +
+    `const E=2;for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=255;for(let d=-E;d<=E;d++){const xx=Math.min(w-1,Math.max(0,x+d));v=Math.min(v,M[y*w+xx])}T[y*w+x]=v}` +
+    `for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=255;for(let d=-E;d<=E;d++){const yy=Math.min(h-1,Math.max(0,y+d));v=Math.min(v,T[yy*w+x])}M[y*w+x]=v}` +
+    `const o=Buffer.alloc(n*3);for(let k=0;k<n;k++){o[k*3]=255;o[k*3+1]=r.data[k*r.info.channels];o[k*3+2]=M[k]}` +
+    `process.stdout.write(await sharp(o,{raw:{width:m.info.width,height:m.info.height,channels:3}}).jpeg({quality:${PBR_Q},chromaSubsampling:'4:4:4'}).toBuffer())})()`;
+  return new Uint8Array(execFileSync(process.execPath, ['-e', code], { maxBuffer: 128 << 20 }));
+}
+
 const args = process.argv.slice(2);
 const [input, output] = args.filter((a, i) => !a.startsWith('--') && !(args[i - 1] || '').startsWith('--'));
 const opt = (name, def) => {
@@ -59,6 +115,12 @@ const TEX = Number(opt('tex', 1024));
 const MAX_TRIS = Number(opt('max-tris', 9000));
 const GREY = opt('grey-tex', null)?.split(',').map(Number) ?? null;
 if (GREY && (GREY.length !== 2 || GREY.some(Number.isNaN))) throw new Error('--grey-tex: formato media,contraste (p. ej. 200,0.35)');
+const [PBR = 0, PBR_MR = PBR] = (opt('pbr', '') || '').split(',').filter(Boolean).map(Number);
+const PBR_Q = Number(opt('pbr-quality', 85)); // calidad JPEG de los mapas de datos
+const NORMAL = opt('normal', null);
+const METAL_ROUGH = opt('metal-rough', null)?.split(',') ?? null;
+if ((NORMAL || METAL_ROUGH) && !PBR) throw new Error('--normal y --metal-rough necesitan --pbr <px>');
+if (METAL_ROUGH && METAL_ROUGH.length !== 2) throw new Error('--metal-rough: formato metal.png,rugosidad.png');
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO()
@@ -148,19 +210,38 @@ for (const spec of optAll('material-tex')) {
   const jpg = toJpeg(fs.readFileSync(file), TEX, GREY);
   perMaterial.set(name.toLowerCase(), doc.createTexture(name).setImage(jpg).setMimeType('image/jpeg'));
 }
+// --pbr con texturas sueltas: relieve y metal/rugosidad de los materiales de --base-color
+const sharedNormal = NORMAL
+  ? doc.createTexture('normal').setImage(toDataJpeg(fs.readFileSync(NORMAL), PBR, args.includes('--normal-dx') || /directx/i.test(NORMAL))).setMimeType('image/jpeg')
+  : null;
+const sharedMR = METAL_ROUGH
+  ? doc.createTexture('metal_rough').setImage(packMetalRough(METAL_ROUGH[0], METAL_ROUGH[1], PBR_MR)).setMimeType('image/jpeg')
+  : null;
 for (const m of root.listMaterials()) {
   const own = perMaterial.get((m.getName() || '').toLowerCase());
   if (own) m.setBaseColorTexture(own).setBaseColorFactor([1, 1, 1, 1]);
-  else if (shared) m.setBaseColorTexture(shared).setBaseColorFactor([1, 1, 1, 1]);
-  m.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null);
-  m.setMetallicFactor(0).setRoughnessFactor(1).setEmissiveFactor([0, 0, 0]);
+  else if (shared) {
+    m.setBaseColorTexture(shared).setBaseColorFactor([1, 1, 1, 1]);
+    if (sharedNormal) m.setNormalTexture(sharedNormal);
+    if (sharedMR) m.setMetallicRoughnessTexture(sharedMR).setOcclusionTexture(null).setMetallicFactor(1).setRoughnessFactor(1);
+  }
+  m.setEmissiveTexture(null).setEmissiveFactor([0, 0, 0]);
+  if (!PBR) {
+    m.setNormalTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null);
+    m.setMetallicFactor(0).setRoughnessFactor(1);
+  } else if (m.getOcclusionTexture() !== m.getMetallicRoughnessTexture()) {
+    m.setOcclusionTexture(null); // oclusión solo si viene gratis en la imagen de metal/rugosidad (canal R)
+  }
 }
+// Papel de cada textura que queda en uso: color (a TEX, opcionalmente gris), relieve o metal/rugosidad (a PBR)
+const normalTex = new Set(root.listMaterials().map((m) => m.getNormalTexture()).filter(Boolean));
+const dataTex = new Set(root.listMaterials().flatMap((m) => [m.getMetallicRoughnessTexture(), m.getOcclusionTexture()]).filter(Boolean));
 for (const t of root.listTextures()) {
-  if (t === shared || [...perMaterial.values()].includes(t)) continue;
+  if (t === shared || t === sharedNormal || t === sharedMR || [...perMaterial.values()].includes(t)) continue;
   const img = t.getImage();
   if (!img) continue;
-  const jpg = toJpeg(img, TEX, GREY);
-  t.setImage(jpg).setMimeType('image/jpeg').setURI('');
+  const data = !PBR ? null : normalTex.has(t) ? PBR : dataTex.has(t) ? PBR_MR : null;
+  t.setImage(data ? toDataJpeg(img, data) : toJpeg(img, TEX, GREY)).setMimeType('image/jpeg').setURI('');
 }
 
 const countTris = () =>

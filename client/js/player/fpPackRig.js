@@ -1,0 +1,461 @@
+// client/js/player/fpPackRig.js
+// Rig de primera persona de un pack animado (brazos + arma del pack, CC-BY 4.0; ver client/assets/models/CREDITOS.md):
+// carga diferida del GLB de la ranura (client/assets/models/fp/<ranura>.glb, tools/import_fp_pack.mjs), materiales de
+// primera persona, un AnimationMixer manejado por la máquina de estados pura (fpPackState.js), boca, riel y línea de
+// mira medidos en packs.json y la pose de apuntado que centra esa línea de mira.
+//
+// Espacio del rig (packs.json): metros, +Y arriba, la cámara del animador en el origen mirando a -Z. El viewmodel
+// (viewmodel.js) cuelga `root` de su pivote: en cadera el rig queda como lo encuadró el animador (más el ajuste de
+// PACK_VIEW) y al apuntar gira y se desplaza para que el ojo quede sobre la línea de mira (alza y punto de mira, o el eje
+// de la óptica montada en el riel). Balanceo, retroceso, carrera, etc. siguen siendo los del pivote, que gira alrededor
+// de la mano derecha (empuñadura) del rig.
+//
+// Las piezas que siguen al arma animada (boca con su fogonazo, silenciador, montaje de la óptica) son hijas del hueso
+// del arma: se colocan una vez en la pose de reposo (= idle) con Object3D.attach y después el mixer las lleva.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { SIGHTS } from '/shared/sights.js';
+import { fpMaterialFromSource, applyFirstPersonMaterials } from './fpWeaponMaterial.js';
+import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
+import { createSuppressorModel } from './suppressorModel.js';
+import { disposeOpticModel, opticParts } from './opticModels.js';
+import { EYE_RELIEF } from './weaponAnchors.js';
+import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep } from './fpPackState.js';
+
+const BASE = '/assets/models/fp/';
+
+/**
+ * Encuadre y ajustes de juego por ranura (lo que no sale del importador):
+ *  - fov: campo de visión vertical (°) de la cámara del viewmodel con este rig. El del animador (packs.json) da las
+ *    proporciones de brazos y arma que él vio; ver la decisión en el informe de la tarea 2.
+ *  - hip / hipRot: desplazamiento (m, espacio de la cámara) y giro [cabeceo, guiñada, alabeo] del rig en cadera
+ *    respecto al encuadre del animador (al apuntar se deshacen).
+ *  - grip: hueso de la mano derecha; el pivote del balanceo y del retroceso es su posición en reposo.
+ *  - recoil: escala del retroceso por código (el M4 ya trae el golpe del arma en su clip `fire`).
+ *  - mount: dónde apoya la óptica si el arma no tiene riel (AKM): sobre la tapa del cajón, medido en el GLB con la
+ *    malla AK en reposo (alza = 0; `along` hacia la boca, `height` hacia arriba, m). La tapa queda ~1 cm por debajo del
+ *    fondo de la ranura del alza entre 5 y 26 cm detrás de ella; la base va 1.2 cm por encima (montaje lateral).
+ *  - bolt: disparo por código (packs sin clip `fire`): recorrido del cerrojo (m) y duración del ciclo (s).
+ *  - sprint: postura a carrera plena [x, y, z, cabeceo, guiñada, alabeo] (m, rad) alrededor de la mano derecha. La
+ *    del juego (arma cruzada, 0.45 rad de guiñada) ponía el alza del M4 en el centro de la pantalla: su mano está a 2 cm
+ *    del plano de la cámara y el alza a 15 cm, así que cualquier traslado o alabeo hacia la izquierda la cruza; el M4
+ *    baja y se ladea a la derecha solo girando.
+ *  - arms: materiales de los brazos (sin mapa de entorno: ver el constructor).
+ *  - looks: retoque por material del pack en mano (`tone` multiplica el color, `env` el reflejo del entorno). El AKM
+ *    trae metal 1 en casi todo el cuerpo (del FBX) y con el entorno del arma en mano se veía cromado: se oscurece a
+ *    pavonado.
+ */
+export const PACK_VIEW = Object.freeze({
+  assault_rifle: Object.freeze({
+    fov: 58.7,
+    hip: [0, 0, 0],
+    hipRot: [0, 0, 0],
+    grip: 'RightHand_05',
+    sprint: Object.freeze([0, 0, 0, -0.2, -0.05, -0.16]),
+    arms: Object.freeze(['Hand_D', 'Glove_D']),
+    recoil: 0.45,
+    mount: null,
+    bolt: null
+  }),
+  rifle: Object.freeze({
+    fov: 39.4,
+    hip: [0, 0, 0],
+    hipRot: [0, 0, 0],
+    grip: 'R_Hand',
+    sprint: Object.freeze([-0.02, -0.02, 0.02, -0.04, 0.3, 0.38]),
+    arms: Object.freeze(['Arms']),
+    recoil: 1,
+    looks: Object.freeze({ AK_mat: Object.freeze({ tone: 0.5, env: 0.6 }) }),
+    mount: Object.freeze({ along: -0.15, height: 0.002 }),
+    bolt: Object.freeze({ travel: 0.085, dur: 0.09 })
+  })
+});
+
+/** ¿La ranura tiene pack de primera persona? */
+export const hasFpPack = (slot) => Object.prototype.hasOwnProperty.call(PACK_VIEW, slot);
+
+let _meta = null;
+let _loader = null;
+/** packs.json (una vez). */
+function loadMeta() {
+  _meta ??= fetch(`${BASE}packs.json`).then((r) => {
+    if (!r.ok) throw new Error(`packs.json: HTTP ${r.status}`);
+    return r.json();
+  });
+  return _meta;
+}
+
+/**
+ * Carga el pack de la ranura y construye su rig (sin añadirlo a ninguna escena).
+ * @param {string} slot
+ * @returns {Promise<FpPackRig>}
+ */
+export async function loadFpPack(slot) {
+  const meta = (await loadMeta()).slots?.[slot];
+  if (!meta || !hasFpPack(slot)) throw new Error(`sin pack de primera persona para ${slot}`);
+  _loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const gltf = await _loader.loadAsync(`${BASE}${meta.file}`);
+  return new FpPackRig(slot, meta, gltf);
+}
+
+/**
+ * Material de los brazos del pack: PBR con sus mapas y las luces de la escena del arma, sin mapa de entorno.
+ * @param {THREE.MeshStandardMaterial} src
+ */
+function armMaterial(src) {
+  const m = new THREE.MeshStandardMaterial({
+    color: src.color.clone(),
+    map: src.map || null,
+    normalMap: src.normalMap || null,
+    roughnessMap: src.roughnessMap || null,
+    metalnessMap: src.metalnessMap || null,
+    metalness: src.metalness ?? 0,
+    roughness: src.roughness ?? 1
+  });
+  if (src.normalScale) m.normalScale.copy(src.normalScale);
+  if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+  m.name = `fp_arms_${src.name || 'pack'}`;
+  return m;
+}
+
+const _v = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const IDENTITY_Q = new THREE.Quaternion();
+const vec = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+export class FpPackRig {
+  /**
+   * @param {string} slot
+   * @param {any} meta entrada de packs.json
+   * @param {{ scene: THREE.Group, animations: THREE.AnimationClip[] }} gltf
+   */
+  constructor(slot, meta, gltf) {
+    this.slot = slot;
+    this.meta = meta;
+    this.view = PACK_VIEW[slot];
+    this.fov = this.view.fov || meta.camera?.fovDeg || 60;
+    /** @type {Record<string, number>} duraciones de los clips de juego */
+    this.clips = { ...meta.clips };
+    this.root = new THREE.Group();
+    this.root.name = `fp_pack_${slot}`;
+    this.root.visible = false;
+    this.scene = gltf.scene;
+    this.root.add(this.scene);
+
+    // Materiales: el arma con el de primera persona (PBR con el entorno del arma en mano); los brazos PBR sin entorno (en
+    // tela y piel el reflejo no se nota y era la mitad del coste de píxeles del rig). Todo a una cara: el M4 venía a
+    // doble cara y eso duplicaba el coste de dibujo sin cambiar la imagen. Sin recorte por frustum: las mallas con piel
+    // tienen la caja de la pose de reposo y el sacar empieza fuera de cuadro
+    const arms = new Set(this.view.arms || []);
+    const mats = new Map();
+    this.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      o.castShadow = false;
+      o.receiveShadow = false;
+      const src = o.material;
+      if (!src || Array.isArray(src) || !src.isMeshStandardMaterial) return;
+      let m = mats.get(src);
+      if (!m) {
+        m = arms.has(src.name) ? armMaterial(src) : fpMaterialFromSource(src);
+        m.side = THREE.FrontSide;
+        const look = this.view.looks?.[src.name];
+        if (look?.tone !== undefined) m.color.multiplyScalar(look.tone);
+        if (look?.env !== undefined) m.envMapIntensity *= look.env;
+        mats.set(src, m);
+      }
+      o.material = m;
+    });
+    this.materials = [...mats.values()];
+
+    this.mixer = new THREE.AnimationMixer(this.scene);
+    /** @type {Map<string, THREE.AnimationAction>} */
+    this.actions = new Map();
+    /** @type {Map<string, THREE.AnimationAction>} segunda acción del mismo clip (reinicio con fundido) */
+    this.altActions = new Map();
+    for (const clip of gltf.animations) if (this.clips[clip.name] > 0) this.actions.set(clip.name, this.mixer.clipAction(clip));
+    this.state = createPackState();
+    this._serial = -1;
+    this._cur = null;
+    this._prev = null;
+    this._fadeT = 0;
+    this._fadeDur = 0;
+    this._wasReloading = false;
+
+    // ---- Medidas en reposo (= idle) en el espacio del rig ----
+    this.scene.updateMatrixWorld(true);
+    const weapon = this.scene.getObjectByName(meta.weapon.node);
+    this.weaponNode = weapon;
+    const rear = vec(meta.sight.rear);
+    const front = vec(meta.sight.front);
+    /** Hacia la boca y hacia arriba del arma (ortonormales). */
+    this.fwd = front.clone().sub(rear).normalize();
+    this.up = vec(meta.weapon.up || [0, 1, 0]);
+    this.up.addScaledVector(this.fwd, -this.up.dot(this.fwd)).normalize();
+    this.rear = rear;
+
+    // Pivote del balanceo y del retroceso: la mano derecha en reposo
+    const gripBone = this.scene.getObjectByName(this.view.grip);
+    this.grip = gripBone ? gripBone.getWorldPosition(new THREE.Vector3()) : rear.clone().add(_v.set(0, -0.08, 0.1));
+    this.hipPos = this.grip.clone().add(vec(this.view.hip));
+    this.hipRot = this.view.hipRot;
+
+    // Boca (fogonazo y silenciador): +Z hacia fuera del cañón
+    this.muzzle = this.anchorAt(vec(meta.muzzle), 'fp_pack_muzzle');
+    this.flash = createMuzzleFlash(muzzleFlashScale(slot));
+    this.muzzle.add(this.flash);
+    // Montaje de ópticas: riel medido o, sin riel, el de PACK_VIEW sobre el cajón
+    let mountPoint = null;
+    if (meta.rail) mountPoint = vec(meta.rail.from).lerp(vec(meta.rail.to), 0.5);
+    else if (this.view.mount) mountPoint = rear.clone().addScaledVector(this.fwd, this.view.mount.along).addScaledVector(this.up, this.view.mount.height);
+    this.mountPoint = mountPoint;
+    this.mountAnchor = mountPoint ? this.anchorAt(mountPoint, 'fp_pack_mount') : null;
+
+    /** Mira montada (como sightMount de viewmodel.js) y silenciador. */
+    this.sightMount = null;
+    this.suppressor = null;
+
+    // Apuntado: giro y posición del rig que dejan el ojo sobre la línea de mira
+    this.adsQuat = new THREE.Quaternion();
+    this.adsPos = new THREE.Vector3();
+    this.adsPosAlt = null;
+    this.adsNear = 0.01;
+    this.computeAds();
+
+    // Disparo por código (sin clip `fire`): el cerrojo atrás y adelante
+    this.boltT = 0;
+    this.bolt = null;
+    const boltName = meta.parts?.bolt;
+    if (!(this.clips.fire > 0) && this.view.bolt && boltName) {
+      const b = this.scene.getObjectByName(boltName);
+      if (b?.parent) {
+        // Recorrido en el espacio del padre del cerrojo: 1 m del rig hacia atrás (culata) pasado a ese espacio
+        b.getWorldPosition(_v);
+        _v2.copy(_v).addScaledVector(this.fwd, -this.view.bolt.travel);
+        b.parent.worldToLocal(_v);
+        b.parent.worldToLocal(_v2);
+        this.bolt = { node: b, rest: b.position.clone(), delta: _v2.sub(_v).clone(), dur: this.view.bolt.dur };
+      }
+    }
+  }
+
+  /**
+   * Objeto hijo del hueso del arma en `p` (espacio del rig, reposo) con +Z hacia la boca y +Y hacia arriba del arma, a
+   * escala 1 en el rig: sigue al arma animada sin cálculo por fotograma.
+   */
+  anchorAt(p, name) {
+    const a = new THREE.Object3D();
+    a.name = name;
+    _v.crossVectors(this.up, this.fwd); // +X = arriba × adelante (la izquierda del tirador, como en las armas del juego)
+    _m.makeBasis(_v, this.up, this.fwd);
+    a.quaternion.setFromRotationMatrix(_m);
+    a.position.copy(p);
+    this.scene.add(a);
+    a.updateMatrixWorld(true);
+    (this.weaponNode || this.scene).attach(a);
+    return a;
+  }
+
+  /**
+   * Pose de apuntado: giro que lleva la línea de mira a -Z con el arma derecha (sin ladeo) y traslación que deja el ojo
+   * en el origen. Iron: ojo a EYE_RELIEF detrás del alza. Óptica: sobre su eje, a su distancia de ojo detrás de ella.
+   */
+  computeAds() {
+    const m = this.sightMount;
+    const ob = m?.obj;
+    const relief = ob ? ob.userData.relief : EYE_RELIEF[this.slot] ?? 0.17;
+    const eye = new THREE.Vector3();
+    let piggy = 0;
+    if (ob) {
+      // Centro óptico en el rig (reposo): el montaje más lo que la mira queda por encima de su base. De las medidas y no
+      // de la matriz de la mira: se puede montar con un clip a medias (el arma animada)
+      eye.copy(this.mountPoint).addScaledVector(this.up, ob.userData.below || 0);
+      eye.addScaledVector(this.fwd, -((ob.userData.rear || 0) + relief));
+      piggy = ob.userData.piggyY || 0;
+    } else {
+      eye.copy(this.rear).addScaledVector(this.fwd, -relief);
+    }
+    // Base del arma -> cámara: atrás = -fwd, arriba = up (sin ladeo), derecha = arriba × atrás
+    const back = _v2.copy(this.fwd).negate();
+    _v.crossVectors(this.up, back);
+    _m.makeBasis(_v, this.up, back);
+    this.adsQuat.setFromRotationMatrix(_m).invert();
+    // Pivote del viewmodel en apuntado: Q·grip + t, con t = -Q·ojo
+    this.adsPos.copy(this.grip).sub(eye).applyQuaternion(this.adsQuat);
+    if (piggy) {
+      this.adsPosAlt ??= new THREE.Vector3();
+      this.adsPosAlt.copy(this.grip).sub(eye).addScaledVector(this.up, -piggy).applyQuaternion(this.adsQuat);
+    } else {
+      this.adsPosAlt = null;
+    }
+    // Plano cercano al apuntar: un poco antes de la mira (lo que queda entre el ojo y ella no tapa la vista)
+    this.adsNear = Math.max(0.01, Math.min(0.2, relief - 0.035));
+  }
+
+  /**
+   * Monta (o quita) la óptica en el riel del arma del pack. Solo cambia al cambiar de mira.
+   * @param {string} sightId
+   * @param {(spec: any) => THREE.Object3D | null} makeOptic modelo de la mira (viewmodel.js) con materiales de primera persona
+   */
+  setSight(sightId, makeOptic) {
+    const cur = this.sightMount;
+    if ((cur?.id ?? 'iron') === sightId) return false;
+    if (cur) {
+      cur.obj.removeFromParent();
+      disposeOpticModel(cur.obj);
+      this.sightMount = null;
+    }
+    const spec = SIGHTS[sightId];
+    if (sightId !== 'iron' && spec && this.mountAnchor) {
+      const obj = makeOptic(spec);
+      if (obj) {
+        obj.userData.relief = spec.eyeReliefM || 0.14;
+        obj.position.set(0, obj.userData.below || 0, 0);
+        this.mountAnchor.add(obj);
+        this.sightMount = { id: sightId, obj, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
+      }
+    }
+    this.computeAds();
+    return true;
+  }
+
+  /** Enrosca (o quita) el silenciador en la boca del arma del pack. */
+  setSuppressor(on) {
+    if (Boolean(this.suppressor) === Boolean(on)) return;
+    if (this.suppressor) {
+      this.suppressor.removeFromParent();
+      this.suppressor = null;
+      return;
+    }
+    const obj = applyFirstPersonMaterials(createSuppressorModel(this.slot), true);
+    obj.position.set(0, 0, -0.01); // enroscado 1 cm sobre la boca
+    this.muzzle.add(obj);
+    this.suppressor = obj;
+  }
+
+  /** Punto de salida (fogonazo / trazadora) en el mundo: la boca o la tapa del silenciador. */
+  getMuzzleWorld(out) {
+    if (this.suppressor) {
+      out.set(0, 0, this.suppressor.userData.capZ || 0);
+      return this.suppressor.localToWorld(out);
+    }
+    return this.muzzle.getWorldPosition(out);
+  }
+
+  /** Equipar (o volver a) la ranura: el clip arranca limpio. */
+  equip() {
+    packEquip(this.state, this.slot, this.clips);
+    this._wasReloading = false;
+    this.boltT = 0;
+    if (this.bolt) this.bolt.node.position.copy(this.bolt.rest);
+    this.flash.visible = false;
+  }
+
+  /** Un disparo: el clip `fire` o, si el pack no lo trae, el cerrojo por código. */
+  fire() {
+    if (!packFire(this.state, this.clips) && this.bolt) this.boltT = 1e-4;
+  }
+
+  /**
+   * Giro y posición del rig dentro del pivote del viewmodel: en cadera identidad (el pivote está en la empuñadura) y
+   * al apuntar la pose que centra la línea de mira.
+   * @param {number} adsBlend 0..1
+   */
+  pose(adsBlend) {
+    const r = this.root;
+    if (adsBlend > 1e-4) r.quaternion.slerpQuaternions(IDENTITY_Q, this.adsQuat, adsBlend);
+    else r.quaternion.identity();
+    r.position.copy(this.grip).applyQuaternion(r.quaternion).negate();
+  }
+
+  /**
+   * Un fotograma: eventos de recarga (flancos de `reloading`), avance del clip y del cerrojo, y el mixer.
+   * @param {number} dt
+   * @param {boolean} reloading
+   * @param {number} reloadProgress 0..1
+   * @param {{ kind: string, durationMs: number } | null} plan
+   * @param {number} fallbackReloadMs duración si no llega el plan
+   */
+  update(dt, reloading, reloadProgress, plan, fallbackReloadMs = 1500) {
+    const s = this.state;
+    if (reloading && !this._wasReloading) {
+      packReload(s, this.clips, plan || { kind: 'tactical', durationMs: fallbackReloadMs });
+    } else if (!reloading && this._wasReloading) {
+      packReloadEnd(s, this.clips);
+    }
+    this._wasReloading = reloading;
+    packStep(s, this.clips, dt, reloading ? reloadProgress : -1);
+    this.applyState(dt);
+    // Cerrojo por código: atrás rápido y vuelta (sin pista del clip que lo pise)
+    const b = this.bolt;
+    if (b && this.boltT > 0) {
+      this.boltT += dt / b.dur;
+      const t = this.boltT;
+      if (t >= 1) {
+        this.boltT = 0;
+        b.node.position.copy(b.rest);
+      } else {
+        const k = t < 0.3 ? t / 0.3 : 1 - (t - 0.3) / 0.7;
+        b.node.position.copy(b.rest).addScaledVector(b.delta, k);
+      }
+    }
+  }
+
+  /** Acción del clip; si ya es la que suena (reinicio del mismo clip), la segunda copia para fundir entre las dos. */
+  actionFor(name) {
+    let a = this.actions.get(name) || this.actions.get('idle') || null;
+    if (a && a === this._cur) {
+      let alt = this.altActions.get(name);
+      if (!alt) {
+        alt = this.mixer.clipAction(a.getClip().clone());
+        this.altActions.set(name, alt);
+      }
+      a = alt;
+    }
+    return a;
+  }
+
+  /** Lleva el estado (clip, instante, fundido) al mixer. El tiempo lo manda el estado: el mixer avanza 0. */
+  applyState(dt) {
+    const s = this.state;
+    if (s.serial !== this._serial && s.clip) {
+      this._serial = s.serial;
+      const next = this.actionFor(s.clip);
+      if (!next) return;
+      if (s.fade > 0 && this._cur) {
+        if (this._prev && this._prev !== next) this._prev.stop();
+        this._prev = this._cur;
+        this._fadeT = 0;
+        this._fadeDur = s.fade;
+      } else {
+        // Corte (equipar): nada del clip anterior se queda a medias
+        if (this._prev && this._prev !== next) this._prev.stop();
+        if (this._cur && this._cur !== next) this._cur.stop();
+        this._prev = null;
+      }
+      this._cur = next;
+      next.enabled = true;
+      if (!next.isRunning()) next.play();
+    }
+    const cur = this._cur;
+    if (!cur) return;
+    cur.time = Math.min(s.time, cur.getClip().duration);
+    const prev = this._prev;
+    if (prev) {
+      this._fadeT += dt > 0 ? dt : 0;
+      const f = Math.min(1, this._fadeT / Math.max(1e-4, this._fadeDur));
+      cur.setEffectiveWeight(f);
+      prev.setEffectiveWeight(1 - f);
+      if (f >= 1) {
+        prev.stop();
+        this._prev = null;
+      }
+    } else {
+      cur.setEffectiveWeight(1);
+    }
+    this.mixer.update(0);
+  }
+}

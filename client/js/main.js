@@ -591,6 +591,8 @@ const net = new NetworkManager(scene, {
       }
       if (me.unlockedWeapons) {
         applyUnlockedWeapons(localPlayer.weapons, me.unlockedWeapons);
+        // Pack animado de primera persona del arma recogida: se descarga ya (una vez), antes de equiparla
+        localPlayer.fpRig?.prefetchPacks?.(me.unlockedWeapons);
       }
       if (me.throwables) localPlayer.throwables = me.throwables;
       localPlayer.isReviving = Boolean(me.reviving);

@@ -20,6 +20,8 @@ import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
 import { applyFirstPersonMaterials } from './fpWeaponMaterial.js';
+import { hasFpPack, loadFpPack } from './fpPackRig.js';
+import { WEAPONS } from '/shared/config.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -86,6 +88,13 @@ const FP_LEFT_REST = new THREE.Vector3(-0.3, -0.5, -0.2);
 const _fpPinW = new THREE.Vector3();
 const _fpPinOff = new THREE.Vector3();
 const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
+/** Campo de visión vertical (°) de la cámara del arma; los packs animados traen el suyo (fpPackRig.js). */
+const FP_FOV = 60;
+/** Rig de pack que se acaba de cargar con su ranura en la mano: el arma actual baja hasta aquí y sube la del pack. */
+const PACK_SWAP_AT = 0.06;
+const _fpPackHipRot = [0, 0, 0];
+/** Postura de carrera [x, y, z, cabeceo, guiñada, alabeo] a carrera plena (armas del juego; los packs traen la suya). */
+const FP_SPRINT_POSE = Object.freeze([-0.07, -0.04, 0.05, 0, 0.45, 0.22]);
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
 // distancia de la mira a la cámara en ADS
@@ -219,7 +228,7 @@ export class FirstPersonWeaponRig {
   constructor() {
     this.scene = new THREE.Scene();
     // Cámara propia del arma con plano cercano mínimo (1 cm) y lejano corto: el arma nunca se recorta al acercarse a la vista
-    this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, FP_NEAR, 6);
+    this.camera = new THREE.PerspectiveCamera(FP_FOV, window.innerWidth / window.innerHeight, FP_NEAR, 6);
 
     this.scene.add(new THREE.HemisphereLight('#eef8ff', '#3a5a40', 1.05));
     const keyLight = new THREE.DirectionalLight('#fff5db', 1.45);
@@ -281,7 +290,98 @@ export class FirstPersonWeaponRig {
     this.recoilPitch = 0;
     this.meleeProgress = 0;
     this.flashTimer = 0;
+    // Packs animados de primera persona (brazos + arma, fpPackRig.js): ranura -> { rig, failed }; se cargan la primera
+    // vez que se equipa (o se recoge) el arma. activePack = el rig que se dibuja en lugar de brazos + arma de la ranura
+    this.packs = new Map();
+    this.activePack = null;
+    this.packSwapPending = false;
     this.setWeapon('fists', true);
+  }
+
+  /**
+   * Empieza a cargar el pack de la ranura (una vez). Mientras carga se ve el viewmodel de siempre; al estar listo (y
+   * con sus shaders compilados) update() lo cambia sin salto: el arma actual baja y sube la del pack.
+   * @param {string} slot
+   */
+  ensurePack(slot) {
+    if (!hasFpPack(slot)) return null;
+    let entry = this.packs.get(slot);
+    if (entry) return entry;
+    entry = { rig: null, failed: false, ready: null };
+    this.packs.set(slot, entry);
+    entry.ready = loadFpPack(slot)
+      .then(async (rig) => {
+        rig.root.visible = false;
+        this.pivot.add(rig.root);
+        // Sin esto el primer fotograma con el rig compilaba sus shaders (con piel) en plena partida
+        const r = this._renderer;
+        if (r?.compileAsync) {
+          try {
+            await r.compileAsync(rig.root, this.camera, this.scene);
+            for (const m of rig.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) if (t) r.initTexture(t);
+          } catch (err) {
+            console.warn('[viewmodel] no se pudo precompilar el pack', slot, err?.message || err);
+          }
+        }
+        // Las miras y el silenciador elegidos para esa ranura antes de que llegara el pack
+        const cur = this.sightMount[slot];
+        if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
+        if (this.suppressorMount[slot]) rig.setSuppressor(true);
+        entry.rig = rig;
+        if (this.currentWeapon === slot) this.packSwapPending = true;
+        return rig;
+      })
+      .catch((err) => {
+        entry.failed = true;
+        console.warn(`[viewmodel] sin pack de primera persona para ${slot}:`, err?.message || err);
+        return null;
+      });
+    return entry;
+  }
+
+  /** Precarga el pack de cada ranura desbloqueada (al recoger el arma), sin mostrarlo. */
+  prefetchPacks(unlocked) {
+    if (!unlocked) return;
+    for (const slot in unlocked) if (unlocked[slot] && hasFpPack(slot) && !this.packs.has(slot)) this.ensurePack(slot);
+  }
+
+  /** Promesa que se resuelve con el rig del pack de la ranura (o null si no tiene o no cargó). Para el arnés. */
+  whenPackReady(slot) {
+    return this.ensurePack(slot)?.ready ?? Promise.resolve(null);
+  }
+
+  /**
+   * Muestra el rig del pack (o ninguno) en lugar de brazos + arma de la ranura actual: el clip arranca limpio y la
+   * cámara del arma toma el campo de visión del rig.
+   * @param {import('./fpPackRig.js').FpPackRig | null} rig
+   */
+  showPack(rig) {
+    const prev = this.activePack;
+    if (prev && prev !== rig) {
+      prev.root.visible = false;
+      prev.flash.visible = false;
+      // El arma de la ranura vuelve a verse si sigue en la mano (pack quitado sin cambiar de arma)
+      const old = this.models[prev.slot];
+      if (old) old.visible = prev.slot === this.currentWeapon;
+    }
+    this.activePack = rig;
+    this.packSwapPending = false;
+    if (rig) {
+      rig.root.visible = true;
+      rig.equip();
+      const holder = this.models[rig.slot];
+      if (holder) holder.visible = false;
+    }
+    const fov = rig ? rig.fov : FP_FOV;
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Modelo de la mira con materiales de primera persona (el mismo que se monta en las armas del juego). */
+  makeOptic(spec) {
+    return applyFirstPersonMaterials(createMountedOptic(spec) || buildOptic(spec), true);
   }
 
   buildArmedRig(weaponId, variantId) {
@@ -357,6 +457,9 @@ export class FirstPersonWeaponRig {
     this._reloadS.vel = 0;
     if (this.propMag) this.propMag.visible = false;
     this.currentWeapon = applyActiveWeaponVisibility(this.models, this.modelKeys, this.currentWeapon, key);
+    // Pack animado de la ranura: si ya cargó se ve en lugar de brazos + arma; si no, se pide y mientras tanto el de siempre
+    const entry = this.ensurePack(key);
+    this.showPack(entry?.rig || null);
   }
 
   addMouseSway(dx, dy) {
@@ -387,14 +490,18 @@ export class FirstPersonWeaponRig {
         : weaponId === 'assault_rifle'
         ? 0.042
         : 0.05;
-    const cyc = FP_CYCLE[weaponId];
+    // Pack animado: su clip de disparo (o el cerrojo por código) y el retroceso por código escalado (el M4 ya trae el golpe)
+    const pack = this.activePack?.slot === weaponId ? this.activePack : null;
+    if (pack) pack.fire();
+    const recoilK = pack ? pack.view.recoil : 1;
+    const cyc = pack ? null : FP_CYCLE[weaponId];
     if (cyc) {
       this.cycleT = 1e-4;
       this.cycleKind = cyc.kind;
       this.cycleDur = cyc.dur;
     }
-    this.recoilZ = Math.min(0.12, this.recoilZ + recoilScale);
-    this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1);
+    this.recoilZ = Math.min(0.12, this.recoilZ + recoilScale * recoilK);
+    this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1 * recoilK);
     this.flashTimer = suppressed ? 0 : 0.035; // uno o dos fotogramas, como un fogonazo real
     this.flashJitter = 0.75 + Math.random() * 0.5;
   }
@@ -577,6 +684,14 @@ export class FirstPersonWeaponRig {
    * @returns {THREE.Vector3|null} null si no hay arma de fuego a la vista
    */
   getMuzzleWorld(out, worldCamera) {
+    const pack = this.activePack;
+    if (pack) {
+      // Boca (o tapa del silenciador) del arma del pack, que sigue al clip
+      if (!this.pivot.visible) return null;
+      pack.getMuzzleWorld(_fpMuzzle);
+      this.camera.worldToLocal(_fpMuzzle);
+      return projectViewmodelPoint(_fpMuzzle, this.camera, worldCamera, Math.max(0.3, -_fpMuzzle.z), out);
+    }
     const mesh = this.models[this.currentWeapon]?.userData.weaponMesh;
     if (!mesh || this.currentWeapon === 'fists' || !this.pivot.visible) return null;
     const sup = this.suppressorMount[this.currentWeapon];
@@ -614,6 +729,7 @@ export class FirstPersonWeaponRig {
 
   /** Enrosca (o quita) el silenciador en la boca del cañón del arma indicada: solo cambia al cambiar de estado. */
   setSuppressor(weaponId, on) {
+    this.packs.get(weaponId)?.rig?.setSuppressor(on); // el pack de la ranura lleva el suyo (solo cambia si cambió)
     const cur = this.suppressorMount[weaponId];
     if (Boolean(cur) === Boolean(on)) return;
     if (cur) {
@@ -638,6 +754,8 @@ export class FirstPersonWeaponRig {
 
   /** Monta (o quita) el modelo de la mira en el arma indicada: solo cambia al cambiar de mira. */
   setSight(weaponId, sightId) {
+    // El pack de la ranura monta la suya en su riel (solo cambia si cambió)
+    this.packs.get(weaponId)?.rig?.setSight(sightId, (spec) => this.makeOptic(spec));
     const cur = this.sightMount[weaponId];
     if ((cur?.id ?? 'iron') === sightId) return;
     const holder = this.models[weaponId];
@@ -704,6 +822,8 @@ export class FirstPersonWeaponRig {
     this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {
       this.flashLight.intensity = 0;
+      // Pack recién cargado con el arma fuera de la vista (tercera persona, mira con máscara): se cambia ya, sin que se note
+      if (this.packSwapPending && !this.activePack) this.showPack(this.packs.get(this.currentWeapon)?.rig || null);
       // Al volver a verse (p. ej. apuntar desde tercera persona) el arma sube a la mira desde la cadera, siempre igual
       this._adsS.value = 0;
       this._adsS.vel = 0;
@@ -711,10 +831,24 @@ export class FirstPersonWeaponRig {
     }
 
     const holder = this.models[this.currentWeapon];
-    if (holder) {
+    // Pack recién cargado con su ranura en la mano: cuando no se apunta ni se recarga, el arma actual baja (resorte de
+    // equipar hacia 0) y abajo se cambia por el rig del pack, que sube con su clip de sacar (o con el del código)
+    const swapEntry = this.packSwapPending && !this.activePack ? this.packs.get(this.currentWeapon) : null;
+    if (this.packSwapPending && !swapEntry?.rig) this.packSwapPending = false;
+    const swapping = Boolean(swapEntry?.rig) && !info.reloading && !info.aimingZoom;
+    if (swapping && this.equipBlend <= PACK_SWAP_AT) {
+      this.showPack(swapEntry.rig);
+      this._equipS.value = 0;
+      this._equipS.vel = 0;
+    }
+    const pack = this.activePack;
+    if (pack) {
+      if (holder?.visible) holder.visible = false;
+    } else if (holder) {
       this.ensureAnchors(this.currentWeapon);
       this.solveClearance(holder, this.currentWeapon);
     }
+    const mountNow = pack ? pack.sightMount : this.sightMount[this.currentWeapon];
 
     const isThrowable = this.currentWeapon === 'throwable';
     const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && !isThrowable && !info.reloading;
@@ -723,25 +857,25 @@ export class FirstPersonWeaponRig {
     // Transiciones con resortes críticamente amortiguados: cambian de velocidad con suavidad, sin saltos ni rebote
     // Tiempo de apuntado: el del arma más el extra de la mira (con un resorte crítico, ~95 % en 4.74/ω segundos)
     const adsOmegaBase = FP_ADS_OMEGA[this.currentWeapon] ?? FP_OMEGA.ads;
-    const adsAdd = this.sightMount[this.currentWeapon]?.adsAddMs || 0;
+    const adsAdd = mountNow?.adsAddMs || 0;
     const adsOmega = adsAdd > 0 ? 4.74 / (4.74 / adsOmegaBase + adsAdd / 1000) : adsOmegaBase;
     this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, adsOmega, dt)));
     // Al apuntar, lo que queda entre el ojo y la mira (culata, cajón) no se dibuja
-    const nearAds = this.models[this.currentWeapon]?.userData.adsNear ?? FP_NEAR;
+    const nearAds = (pack ? pack.adsNear : this.models[this.currentWeapon]?.userData.adsNear) ?? FP_NEAR;
     const nearNow = FP_NEAR + (nearAds - FP_NEAR) * this.adsBlend * this.adsBlend;
     if (Math.abs(this.camera.near - nearNow) > 1e-4) {
       this.camera.near = nearNow;
       this.camera.updateProjectionMatrix();
     }
     // Óptica abierta (1.5x/2x): con el ojo en el ocular solo queda el aro de goma alrededor de la imagen ampliada
-    const hide = this.sightMount[this.currentWeapon]?.adsHide;
+    const hide = mountNow?.adsHide;
     if (hide) {
       const show = this.adsBlend < 0.92;
       if (hide[0] && hide[0].visible !== show) for (let i = 0; i < hide.length; i++) hide[i].visible = show;
     }
     this.sprintBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._sprintS, canSprint ? 1 : 0, FP_OMEGA.sprint, dt)));
     this.slideBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._slideS, info.isSliding ? 1 : 0, FP_OMEGA.slide, dt)));
-    this.equipBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._equipS, 1, FP_OMEGA.equip, dt)));
+    this.equipBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._equipS, swapping ? 0 : 1, FP_OMEGA.equip, dt)));
     this.reloadBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._reloadS, info.reloading && this.currentWeapon !== 'fists' ? 1 : 0, FP_OMEGA.reload, dt)));
 
     const freq = info.moving && info.onGround && !info.isSliding ? (info.sprinting ? 12.5 : 8.5) : 1.9;
@@ -772,28 +906,50 @@ export class FirstPersonWeaponRig {
       _fpAdsPos.set(0.085, -0.178, -0.34);
     }
     // Giro de cadera (sin apuntar): se deshace al apuntar para que la mira quede centrada
-    const hr = hipRotation(this.currentWeapon, this.adsBlend, _fpHipRot);
-
-    const customHip = holder?.userData.hipPos;
-    if (customHip) _fpHipPos.copy(customHip);
-    const eraAds = holder?.userData.adsPos;
-    if (eraAds) _fpAdsPos.copy(eraAds);
+    let hr = hipRotation(this.currentWeapon, this.adsBlend, _fpHipRot);
+    // Pack animado: el pivote es la mano derecha del rig; en cadera el encuadre del animador (más el ajuste de
+    // PACK_VIEW) y al apuntar la pose que centra su línea de mira (fpPackRig.computeAds)
+    const ud = pack ? null : holder?.userData;
+    let adsAlt = ud?.adsPosAlt || null;
+    if (pack) {
+      _fpHipPos.copy(pack.hipPos);
+      _fpAdsPos.copy(pack.adsPos);
+      adsAlt = pack.adsPosAlt;
+      const k = 1 - this.adsBlend;
+      for (let i = 0; i < 3; i++) _fpPackHipRot[i] = pack.hipRot[i] * k;
+      hr = _fpPackHipRot;
+    } else {
+      if (ud?.hipPos) _fpHipPos.copy(ud.hipPos);
+      if (ud?.adsPos) _fpAdsPos.copy(ud.adsPos);
+    }
     // Mira doble: el arma baja (el ojo sube) del eje de la óptica al del micro punto rojo con un resorte
-    const pigTarget = this.piggyOn && holder?.userData.adsPosAlt ? 1 : 0;
+    const pigTarget = this.piggyOn && adsAlt ? 1 : 0;
     this.piggyBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._pigS, pigTarget, FP_OMEGA.ads ?? 18, dt)));
-    if (this.piggyBlend > 1e-3 && holder?.userData.adsPosAlt) _fpAdsPos.lerp(holder.userData.adsPosAlt, this.piggyBlend);
+    if (this.piggyBlend > 1e-3 && adsAlt) _fpAdsPos.lerp(adsAlt, this.piggyBlend);
     // Despeje de la culata respecto a la cámara (ver solveClearance)
-    _fpHipPos.z -= holder?.userData.zShiftHip || 0;
-    _fpAdsPos.z -= holder?.userData.zShiftAds || 0;
+    _fpHipPos.z -= ud?.zShiftHip || 0;
+    _fpAdsPos.z -= ud?.zShiftAds || 0;
     _fpPos.copy(_fpHipPos).lerp(_fpAdsPos, this.adsBlend);
     const swayK = 1 - this.adsBlend * 0.7; // al apuntar el vaivén del ratón se reduce ~70 %
-    _fpPos.x += bobX + this.swayX * swayK - this.sprintBlend * 0.07;
-    _fpPos.y += bobY + this.swayY * swayK - this.sprintBlend * 0.04 - (1 - this.equipBlend) * 0.22 - (info.isHealing ? 0.18 : 0);
-    _fpPos.z += this.recoilZ + this.sprintBlend * 0.05;
+    // Carrera: la del pack gira alrededor de su mano derecha, mucho más cerca de la cámara (fpPackRig.PACK_VIEW.sprint)
+    const sp = pack?.view.sprint || FP_SPRINT_POSE;
+    const sb = this.sprintBlend;
+    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0];
+    // Al sacar el arma sube desde abajo; el pack con clip de sacar ya lo trae (el AKM lo hace aquí, girando la boca)
+    const codeDraw = !pack || pack.state.codeDraw;
+    const unequip = 1 - this.equipBlend;
+    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - (info.isHealing ? 0.18 : 0);
+    _fpPos.z += this.recoilZ + sb * sp[2];
 
-    let rotX = hr[0] + this.recoilPitch + this.swayY * 1.4 - (info.isHealing ? 0.35 : 0);
-    let rotY = hr[1] + this.sprintBlend * 0.45 + this.swayX * 1.5;
-    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + this.sprintBlend * 0.22 - this.swayX * 1.6;
+    let rotX = hr[0] + this.recoilPitch + this.swayY * 1.4 + sb * sp[3] - (info.isHealing ? 0.35 : 0);
+    let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5;
+    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6;
+    if (pack && codeDraw && unequip > 1e-3) {
+      // Sacar por código (pack sin clip de sacar): sube con la boca abajo y ladeado, y se endereza al llegar
+      const u = unequip * unequip;
+      rotX -= u * 0.55;
+      rotZ += u * 0.35;
+    }
 
     if (this.meleeProgress > 0) {
       this.meleeProgress += dt * 3.2;
@@ -852,14 +1008,14 @@ export class FirstPersonWeaponRig {
       }
     }
 
-    const wMesh = holder?.userData.weaponMesh;
+    // Con el pack animado la recarga, el cerrojo y las manos los trae su clip: el arma de la ranura no se usa
+    const wMesh = pack ? null : holder?.userData.weaponMesh;
     let reloadHand = null;
     const prop = this.reloadBlend > 0.001 && wMesh ? this.getPropMag() : this.propMag;
     if (wMesh) {
       wMesh.visible = !grenadeHidden && !info.isHealing;
       const slide = wMesh.userData.slideGroup;
       const mag = wMesh.userData.magGroup;
-      const flash = wMesh.userData.muzzleFlash;
       const fg = wMesh.userData.forendGripPos;
       const blend = this.reloadBlend;
       if (this.currentWeapon !== 'fists' && blend > 0.001) {
@@ -926,7 +1082,11 @@ export class FirstPersonWeaponRig {
           rotX += 0.03 * env;
         }
       }
+    }
 
+    // Fogonazo: en la boca del arma de la ranura o en la del arma del pack
+    const flash = pack ? pack.flash : wMesh?.userData.muzzleFlash;
+    if (pack || wMesh) {
       if (this.flashTimer > 0) {
         this.flashTimer -= dt;
         if (flash) {
@@ -946,6 +1106,12 @@ export class FirstPersonWeaponRig {
 
     this.pivot.position.copy(_fpPos);
     this.pivot.rotation.set(rotX, rotY, rotZ);
+    if (pack) {
+      // Vendándose el arma del pack baja fuera de la vista (las manos de la venda son las del soldado)
+      pack.root.visible = !info.isHealing;
+      pack.pose(this.adsBlend);
+      pack.update(dt, Boolean(info.reloading), Math.min(1, Math.max(0, info.reloadProgress || 0)), info.reloadPlan || null, WEAPONS[pack.slot]?.reloadMs);
+    }
     this.solveArms(wMesh, reloadHand, info, grenadeHidden);
   }
 
@@ -1223,6 +1389,11 @@ export class FirstPersonWeaponRig {
       return;
     }
     if (this.healProps) this.healProps.visible = false;
+    // Con el pack animado los brazos son los suyos
+    if (this.activePack) {
+      arms.root.visible = false;
+      return;
+    }
     arms.root.visible = this.pivot.visible && !grenadeHidden;
     if (!arms.root.visible || !wMesh) return;
     this.camera.updateMatrixWorld(true);
@@ -1296,6 +1467,7 @@ export class FirstPersonWeaponRig {
   }
 
   render(renderer) {
+    this._renderer = renderer; // para precompilar los packs al cargarlos (ensurePack)
     // Conduciendo el arma no está (pivot oculto) pero las manos sí, en el volante
     if (!this.pivot.visible && !this._driveArmsShown) return;
     const prevAutoClear = renderer.autoClear;

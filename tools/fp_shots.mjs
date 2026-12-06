@@ -3,7 +3,9 @@
 // Capturas rápidas del viewmodel (y del avatar en tercera persona) con el arnés tools/fp_harness.html: no hace falta
 // entrar en partida (el arma se actualiza con pasos de 1/60 s fijos, así los resortes quedan asentados).
 // Uso: node tools/fp_shots.mjs <carpeta> <trabajos.json | JSON en línea>
-//   trabajos = [{ name, kind:'fp'|'tp', weapon, sight, ads, sprint, reload, ... }]
+//   trabajos = [{ name, kind:'fp'|'tp'|'perf', weapon, sight, ads, sprint, reload, ... }]
+//   con pack animado (fpPackRig.js): pack:false (el viewmodel de siempre), drawT (s tras equipar), burst (tiros previos),
+//   fire (s tras el último tiro), reload + mag (progreso y balas al empezar: táctica o en vacío)
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -34,7 +36,7 @@ await page.route(`http://localhost:${PORT}/__fp.html`, (r) => r.fulfill({ conten
 await page.goto(`http://localhost:${PORT}/__fp.html`);
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
 for (const j of jobs) {
-  const fn = j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : j.kind === 'model' ? 'modelShot' : j.kind === 'hand' ? 'handShot' : j.kind === 'glove' ? 'gloveShot' : j.kind === 'vehicle' ? 'vehicleShot' : 'fpShot';
+  const fn = j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : j.kind === 'model' ? 'modelShot' : j.kind === 'hand' ? 'handShot' : j.kind === 'glove' ? 'gloveShot' : j.kind === 'vehicle' ? 'vehicleShot' : j.kind === 'perf' ? 'perfShot' : 'fpShot';
   const res = await page.evaluate(([f, cfg]) => window[f](cfg), [fn, j]);
   await page.screenshot({ path: path.join(out, `${j.name}.png`) });
   console.log(j.name, JSON.stringify(res));

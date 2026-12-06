@@ -56,6 +56,10 @@ window.fpShot = async (cfg) => {
   if (tp) { world.remove(tp.root); tp = null; }
   if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [weapon]: cfg.skin });
   rig.setWeapon(weapon, true);
+  // Pack animado de la ranura (fpPackRig.js): se espera a que cargue y se equipa de nuevo (clip limpio); pack:false =
+  // el viewmodel de siempre (para comparar)
+  const packRig = cfg.pack === false ? null : await rig.whenPackReady(weapon);
+  rig.showPack(packRig);
   rig.setSight(weapon, sight);
   const s = SIGHTS[sight] || SIGHTS.iron;
   const isSniper = weapon === 'sniper';
@@ -67,12 +71,23 @@ window.fpShot = async (cfg) => {
   const mag0 = cfg.mag ?? 0;
   info.reloadPlan = reload >= 0 && cfg.mag !== undefined ? planReload(weapon, mag0, cfg.need ?? (WEAPONS[weapon]?.magSize || 0) - mag0) : null;
   info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
-  rig.equipBlend = 1; rig._equipS.value = 1;
+  // drawT: el arma acaba de equiparse (resorte de sacar desde 0)
+  rig.equipBlend = cfg.drawT !== undefined ? 0 : 1; rig._equipS.value = rig.equipBlend; rig._equipS.vel = 0;
   // Mira doble: apuntar por el micro punto rojo de encima (piggy)
   rig.piggyOn = !!cfg.piggy; rig._pigS.value = cfg.piggy ? 1 : 0; rig._pigS.vel = 0;
   rig.setSuppressor(weapon, !!cfg.sup);
   const dt = 1 / 60;
-  for (let i = 0; i < steps; i++) rig.update(dt, info);
+  for (let i = 0; i < (cfg.drawT !== undefined ? Math.round(cfg.drawT * 60) : steps); i++) rig.update(dt, info);
+  // Disparos: burst = tiros previos a la cadencia del arma; fire = segundos después del último tiro
+  const gap = Math.max(1, Math.round(((WEAPONS[weapon]?.fireRateMs || 100) / 1000) * 60));
+  for (let k = 0; k < (cfg.burst || 0); k++) {
+    rig.triggerFire(weapon, !!cfg.sup);
+    for (let i = 0; i < gap; i++) rig.update(dt, info);
+  }
+  if (cfg.fire !== undefined) {
+    rig.triggerFire(weapon, !!cfg.sup);
+    for (let i = 0; i < Math.round(cfg.fire * 60); i++) rig.update(dt, info);
+  }
   // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)
   if (cfg.pin !== undefined) {
     rig.restorePin(); rig.cooking = false; rig.update(dt, info); rig.cooking = true;
@@ -91,7 +106,57 @@ window.fpShot = async (cfg) => {
   renderer.render(world, cam);
   rig.render(renderer);
   if (cfg.pin !== undefined) rig.cooking = false;
-  return { scopeOverlay, fov: cam.fov, pos: rig.pivot.position.toArray() };
+  const pk = rig.activePack;
+  return { scopeOverlay, fov: cam.fov, vmFov: rig.camera.fov, pos: rig.pivot.position.toArray().map((x) => +x.toFixed(4)), pack: pk ? { clip: pk.state.clip, t: +pk.state.time.toFixed(3), speed: +pk.state.speed.toFixed(3) } : null };
+};
+// Rendimiento: ms por fotograma (update del arma + mundo + viewmodel, con glFinish vía readPixels) durante `frames`
+// fotogramas, tras `warm` de calentamiento. Con SwiftShader (CPU) mide el coste relativo, no los FPS de una GPU real.
+window.perfShot = async (cfg) => {
+  const { frames = 240, warm = 30 } = cfg;
+  await window.fpShot({ ...cfg, steps: 30 });
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  const dt = 1 / 60;
+  let upd = 0;
+  const frame = () => {
+    const u0 = performance.now();
+    rig.update(dt, info);
+    upd += performance.now() - u0;
+    renderer.autoClear = true;
+    // vmOnly: solo el viewmodel (sin el mundo) para aislar su coste
+    if (cfg.vmOnly) renderer.clear();
+    else renderer.render(world, cam);
+    rig.render(renderer);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  };
+  for (let i = 0; i < warm; i++) frame();
+  upd = 0;
+  const info0 = { calls: 0, triangles: 0 };
+  const t0 = performance.now();
+  for (let i = 0; i < frames; i++) {
+    if (cfg.auto && i % 6 === 0) rig.triggerFire(cfg.weapon);
+    frame();
+  }
+  const ms = (performance.now() - t0) / frames;
+  // Lo que dibuja solo el viewmodel en un fotograma
+  renderer.info.autoReset = false;
+  renderer.info.reset();
+  rig.render(renderer);
+  info0.calls = renderer.info.render.calls;
+  info0.triangles = renderer.info.render.triangles;
+  renderer.info.autoReset = true;
+  // Fracción de la pantalla que cubre el viewmodel (coste de píxeles)
+  const prevColor = renderer.getClearColor(new THREE.Color());
+  const prevAlpha = renderer.getClearAlpha();
+  renderer.setClearColor(0x000000, 0);
+  renderer.clear();
+  rig.render(renderer);
+  const all = new Uint8Array(W * H * 4);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, all);
+  let covered = 0;
+  for (let i = 3; i < all.length; i += 4) if (all[i] > 0) covered++;
+  renderer.setClearColor(prevColor, prevAlpha);
+  return { coverage: +(covered / (W * H)).toFixed(3), msPerFrame: +ms.toFixed(2), updateMs: +(upd / frames).toFixed(3), fps: +(1000 / ms).toFixed(1), vmCalls: info0.calls, vmTriangles: info0.triangles, pack: rig.activePack?.slot ?? null };
 };
 // Primer plano de una mano de los brazos de primera persona (después de un fpShot con el arma): cámara a `dist` m de la
 // muñeca en la dirección `dir` (ejes de la cámara del arma: +X derecha, +Y arriba, +Z hacia atrás)

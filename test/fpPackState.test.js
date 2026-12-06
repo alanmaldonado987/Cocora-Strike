@@ -1,0 +1,200 @@
+// test/fpPackState.test.js
+// Máquina de estados de los packs de primera persona (client/js/player/fpPackState.js): traduce los eventos de juego
+// (equipar, disparar, recargar, cambiar de arma) a qué clip del pack suena, en qué instante y a qué velocidad. Lógica
+// pura: el rig (fpPackRig.js) la aplica al AnimationMixer.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createPackState,
+  packEquip,
+  packFire,
+  packReload,
+  packReloadEnd,
+  packStep,
+  reloadClipFor,
+  PACK_FADE,
+  PACK_DRAW_MAX_S,
+  PACK_DRAW_LOCK
+} from '../client/js/player/fpPackState.js';
+import { planReload } from '../shared/reloadPlan.js';
+import { WEAPONS } from '../shared/config.js';
+
+/** Duraciones (s) de los clips de cada pack (las de client/assets/models/fp/packs.json). */
+const M4 = { draw: 1.033, idle: 1, fire: 0.8, reload: 3.633, reload_empty: 3.767, holster: 0.567 };
+const AKM = { idle: 1, reload: 4.333 };
+const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
+
+/** Avanza `sec` segundos en pasos de 1/60 s. */
+function run(s, clips, sec, progress = -1) {
+  const n = Math.round(sec * 60);
+  for (let i = 0; i < n; i++) packStep(s, clips, 1 / 60, progress);
+  return s;
+}
+
+test('equipar: sacar (draw) una vez desde el principio y después quieto en bucle', () => {
+  const s = createPackState();
+  packEquip(s, 'assault_rifle', M4);
+  assert.equal(s.slot, 'assault_rifle');
+  assert.equal(s.clip, 'draw');
+  assert.equal(s.time, 0);
+  assert.equal(s.loop, false);
+  assert.equal(s.fade, 0, 'al equipar se corta sin fundido');
+  assert.equal(s.codeDraw, false);
+  // El sacar del M4 (1.033 s) se acelera a PACK_DRAW_MAX_S
+  assert.ok(near(s.speed, M4.draw / PACK_DRAW_MAX_S));
+  run(s, M4, 0.3);
+  assert.equal(s.clip, 'draw');
+  assert.ok(near(s.time, 0.3 * s.speed, 1e-6));
+  run(s, M4, PACK_DRAW_MAX_S - 0.3 + 0.05);
+  assert.equal(s.clip, 'idle');
+  assert.equal(s.loop, true);
+  assert.ok(s.fade > 0, 'de sacar a quieto con fundido corto');
+  // El quieto se repite sin salir nunca
+  run(s, M4, 5);
+  assert.equal(s.clip, 'idle');
+  assert.ok(s.time >= 0 && s.time < M4.idle);
+});
+
+test('equipar un pack sin clip de sacar (AKM): quieto desde el principio y el sacar lo hace el código', () => {
+  const s = createPackState();
+  packEquip(s, 'rifle', AKM);
+  assert.equal(s.clip, 'idle');
+  assert.equal(s.loop, true);
+  assert.equal(s.codeDraw, true);
+});
+
+test('disparar: el clip fire arranca de 0 en cada tiro (fuego automático sin tartamudeo) y vuelve a quieto', () => {
+  const s = createPackState();
+  packEquip(s, 'assault_rifle', M4);
+  run(s, M4, 1.2);
+  assert.equal(packFire(s, M4), true);
+  assert.equal(s.clip, 'fire');
+  assert.equal(s.time, 0);
+  assert.equal(s.fade, PACK_FADE.fire);
+  // Ráfaga a 600 disparos/min (M4: un tiro cada 100 ms): cada tiro reinicia el clip y cambia el número de serie
+  // (el rig alterna dos acciones del mismo clip con un fundido muy corto: nunca salta de golpe)
+  let serial = s.serial;
+  for (let k = 0; k < 10; k++) {
+    run(s, M4, WEAPONS.assault_rifle.fireRateMs / 1000);
+    assert.equal(s.clip, 'fire');
+    assert.ok(s.time > 0.09 && s.time < 0.11, `tiempo ${s.time}`);
+    packFire(s, M4);
+    assert.equal(s.time, 0);
+    assert.equal(s.serial, serial + 1);
+    serial = s.serial;
+  }
+  run(s, M4, 1);
+  assert.equal(s.clip, 'idle');
+});
+
+test('disparar en la primera mitad del sacar no lo corta; después sí', () => {
+  const s = createPackState();
+  packEquip(s, 'assault_rifle', M4);
+  run(s, M4, 0.1);
+  const serial = s.serial;
+  assert.equal(packFire(s, M4), false);
+  assert.equal(s.clip, 'draw');
+  assert.equal(s.serial, serial);
+  run(s, M4, PACK_DRAW_MAX_S * PACK_DRAW_LOCK);
+  assert.equal(packFire(s, M4), true);
+  assert.equal(s.clip, 'fire');
+});
+
+test('disparar con un pack sin clip de disparo (AKM): no cambia de clip (retroceso por código)', () => {
+  const s = createPackState();
+  packEquip(s, 'rifle', AKM);
+  const serial = s.serial;
+  assert.equal(packFire(s, AKM), false);
+  assert.equal(s.clip, 'idle');
+  assert.equal(s.serial, serial);
+});
+
+test('recarga táctica o en vacío según el plan, con la velocidad = duración del clip / reloadMs', () => {
+  for (const [slot, clips] of [['assault_rifle', M4], ['rifle', AKM]]) {
+    const tactical = planReload(slot, 12, 18);
+    const empty = planReload(slot, 0, 30);
+    assert.equal(tactical.kind, 'tactical');
+    assert.equal(empty.kind, 'empty');
+    assert.equal(tactical.durationMs, WEAPONS[slot].reloadMs, 'la táctica dura lo del servidor');
+    for (const plan of [tactical, empty]) {
+      const s = createPackState();
+      packEquip(s, slot, clips);
+      run(s, clips, 1.5);
+      packReload(s, clips, plan);
+      const clip = reloadClipFor(plan, clips);
+      // El M4 trae recarga en vacío (empieza con el cerrojo atrás); el AKM usa su única recarga para las dos
+      assert.equal(clip, plan.kind === 'empty' && clips.reload_empty ? 'reload_empty' : 'reload');
+      assert.equal(s.clip, clip);
+      assert.equal(s.time, 0);
+      assert.equal(s.reloading, true);
+      assert.ok(near(s.speed, clips[clip] / (plan.durationMs / 1000)), `${slot}/${plan.kind}: velocidad ${s.speed}`);
+      assert.equal(s.fade, PACK_FADE.reload);
+      // Sin progreso del juego avanza con la velocidad: el clip entero dura exactamente lo de la recarga
+      run(s, clips, (plan.durationMs / 1000) * 0.5);
+      assert.ok(near(s.time / clips[clip], 0.5, 0.02), `${slot}/${plan.kind}: a mitad ${s.time / clips[clip]}`);
+      // Con el progreso del juego (0..1) el clip queda pegado a él
+      packStep(s, clips, 1 / 60, 0.75);
+      assert.ok(near(s.time, 0.75 * clips[clip], 1e-9));
+      // Al terminar la recarga el clip ya está al final y pasa a quieto
+      packStep(s, clips, 1 / 60, 1);
+      packReloadEnd(s, clips);
+      assert.equal(s.clip, 'idle');
+      assert.equal(s.reloading, false);
+    }
+  }
+});
+
+test('recarga cortada a medias (p. ej. escopeta que dispara o el servidor la cancela): vuelve a quieto con fundido', () => {
+  const s = createPackState();
+  packEquip(s, 'assault_rifle', M4);
+  run(s, M4, 1.5);
+  packReload(s, M4, planReload('assault_rifle', 5, 25));
+  run(s, M4, 0.4, 0.3);
+  packReloadEnd(s, M4);
+  assert.equal(s.clip, 'idle');
+  assert.equal(s.fade, PACK_FADE.cancel);
+  assert.equal(s.reloading, false);
+  // Sin recarga en curso no hace nada
+  const serial = s.serial;
+  packReloadEnd(s, M4);
+  assert.equal(s.serial, serial);
+});
+
+test('cambiar de arma corta cualquier clip: el nuevo arranca limpio desde 0 sin fundido', () => {
+  for (const cut of ['reload', 'fire', 'draw']) {
+    const s = createPackState();
+    packEquip(s, 'assault_rifle', M4);
+    if (cut !== 'draw') run(s, M4, 1.2);
+    if (cut === 'reload') packReload(s, M4, planReload('assault_rifle', 0, 30));
+    if (cut === 'fire') packFire(s, M4);
+    run(s, M4, 0.3, cut === 'reload' ? 0.2 : -1);
+    const serial = s.serial;
+    packEquip(s, 'rifle', AKM);
+    assert.equal(s.slot, 'rifle');
+    assert.equal(s.clip, 'idle');
+    assert.equal(s.time, 0);
+    assert.equal(s.fade, 0, `${cut}: sin fundido desde el clip anterior`);
+    assert.equal(s.reloading, false);
+    assert.ok(s.serial > serial);
+    // Y de vuelta al M4: sacar desde el principio
+    packEquip(s, 'assault_rifle', M4);
+    assert.equal(s.clip, 'draw');
+    assert.equal(s.time, 0);
+    assert.equal(s.fade, 0);
+  }
+});
+
+test('el paso no crea objetos ni pierde el estado con dt raros', () => {
+  const s = createPackState();
+  packEquip(s, 'assault_rifle', M4);
+  packStep(s, M4, 0);
+  packStep(s, M4, Number.NaN);
+  packStep(s, M4, -1);
+  assert.equal(s.clip, 'draw');
+  assert.ok(Number.isFinite(s.time) && s.time >= 0);
+  // Sin pack equipado no hace nada
+  const e = createPackState();
+  packStep(e, M4, 1 / 60);
+  assert.equal(e.clip, null);
+});

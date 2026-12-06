@@ -57,10 +57,10 @@ const WEAPON_SVG_PATHS = {
   throwable: 'M52 12 L66 12 L66 8 L72 8 L76 12 L80 14 L72 16 C82 20 82 34 66 36 L54 36 C38 34 38 20 52 16 Z'
 };
 
-/** Nombre del arma en mano: los explosivos muestran el tipo concreto (granada de humo, molotov…). */
+/** Nombre del arma en mano: los explosivos y las armas blancas muestran la variante concreta (molotov, cuchillo táctico…). */
 function equippedWeaponName(wKey, localPlayer) {
-  if (wKey === 'throwable') {
-    const v = getWeaponVariant('throwable', localPlayer.weaponSkins?.throwable);
+  if (wKey === 'throwable' || wKey === 'fists') {
+    const v = getWeaponVariant(wKey, localPlayer.weaponSkins?.[wKey]);
     if (v) return v.label.replace(/\s*\((v2|época)\)$/i, '');
   }
   return (WEAPONS[wKey] || WEAPONS.fists).name;
@@ -377,7 +377,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const wKey = (WEAPONS[owner.equipped] ? owner.equipped : null) || 'fists';
     const wSpec = WEAPONS[wKey] || WEAPONS.fists;
     const wState = localPlayer.weapons[wKey];
-    const nameKey = (spec ? `${spec.id}|` : '') + (wKey === 'throwable' ? `throwable|${owner.weaponSkins?.throwable}` : wKey);
+    const nameKey = (spec ? `${spec.id}|` : '') + (wKey === 'throwable' || wKey === 'fists' ? `${wKey}|${owner.weaponSkins?.[wKey]}` : wKey);
     if (hudCache.weaponKey !== nameKey) {
       hudCache.weaponKey = nameKey;
       setTextIfChanged(hudCache, 'weaponName', ui.weaponName, equippedWeaponName(wKey, owner).toUpperCase());

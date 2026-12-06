@@ -321,6 +321,7 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       }
       await yieldNow();
     }
+    localPlayer.fpRig?.addWarmUpAttachments?.(); // miras y silenciador GLB (ya precargados) para el primer arma con mira
     compileOn(localPlayer.fpRig?.scene, localPlayer.fpRig?.camera, null, localPlayer.fpRig?.scene);
     for (const extra of extraScenes ? extraScenes() : []) compileOn(extra.scene, extra.camera, null, extra.scene);
 

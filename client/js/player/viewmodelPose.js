@@ -11,12 +11,12 @@
 
 export const FP_HIP_POSE = {
   // Armas largas (escopeta, fusiles): culata fuera por la esquina inferior derecha
-  long: { pos: [0.27, -0.2, -0.22], rot: [0, 0.18, -0.08] },
+  long: { pos: [0.2, -0.19, -0.25], rot: [0, 0.13, -0.06] },
   // Subfusil: más corto, un poco más lejos para que no llene media pantalla
-  smg: { pos: [0.25, -0.2, -0.26], rot: [0, 0.18, -0.08] },
+  smg: { pos: [0.2, -0.19, -0.28], rot: [0, 0.12, -0.06] },
   // Francotirador y ametralladora: la telescópica y el asa sobresalen por arriba; más bajos y a la derecha
-  sniper: { pos: [0.29, -0.26, -0.26], rot: [0, 0.2, -0.1] },
-  lmg_m60: { pos: [0.31, -0.28, -0.28], rot: [-0.02, 0.2, -0.12] },
+  sniper: { pos: [0.22, -0.24, -0.27], rot: [0, 0.12, -0.08] },
+  lmg_m60: { pos: [0.24, -0.26, -0.29], rot: [-0.02, 0.12, -0.1] },
   // Pistola y revólver: a medio brazo (las dos manos en la empuñadura, codos abajo), la boca hacia la mira
   pistol: { pos: [0.18, -0.2, -0.5], rot: [-0.03, 0.18, 0] },
   // RPG-7 y Javelin: a la derecha y bajos (el Javelin, con su unidad de mira, más aún) para no tapar el centro

@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { pbrSourceOf, markSharedCocoraResource } from '../world/cocoraAssets.js';
 
-/** Ajuste del color del arma en mano (1 = sin cambio): un poco más de saturación y de contraste. */
+/** Ajuste del color del arma en mano (1 = sin cambio): un poco más de saturación y de contraste (curva de potencia alrededor del gris medio, que conserva el detalle de las sombras). */
 export const FP_COLOR_GRADE = Object.freeze({ saturation: 1.15, contrast: 1.1 });
 /** Rugosidad de las partes METÁLICAS respecto a la del modelo (< 1 = más brillo, como metal aceitado). */
 export const FP_GLOSS = 0.7;
@@ -30,6 +30,8 @@ export const FP_ENV_DIELECTRIC = 0.3;
  * mapa de entorno el negro anodizado se veía como una mancha); con el entorno ya se leen sus piezas y se oscurece.
  */
 export const FP_ACCESSORY_TONE = 0.55;
+/** Solo se oscurecen los cuerpos de las miras y del silenciador GLB; los materiales por código ya traen su color. */
+const isToned = (mat) => mat.name.startsWith('optic_') || mat.name === 'suppressor_glb';
 
 /** Tamaño del mapa de entorno equirectangular (el PMREM del renderer lo difumina: no hace falta más). */
 const ENV_W = 128;
@@ -123,7 +125,7 @@ const SHADER_PATCHES = [
 {
   float fpLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   diffuseColor.rgb = max(mix(vec3(fpLuma), diffuseColor.rgb, ${f3(FP_COLOR_GRADE.saturation)}), 0.0);
-  diffuseColor.rgb = max((diffuseColor.rgb - 0.18) * ${f3(FP_COLOR_GRADE.contrast)} + 0.18, 0.0);
+  diffuseColor.rgb = 0.18 * pow(max(diffuseColor.rgb, vec3(0.0)) / 0.18, vec3(${f3(FP_COLOR_GRADE.contrast)}));
 }`
   ],
   [
@@ -221,7 +223,7 @@ export function firstPersonMaterial(mat, accessory = false) {
   if (accessory && mat.type === 'MeshStandardMaterial' && !mat.transparent) {
     return cached(mat, () => {
       const m = finish(mat.clone());
-      m.color.multiplyScalar(FP_ACCESSORY_TONE);
+      if (isToned(mat)) m.color.multiplyScalar(FP_ACCESSORY_TONE);
       m.name = `fp_${mat.name}`;
       return m;
     });

@@ -593,6 +593,25 @@ export class FirstPersonWeaponRig {
     return projectViewmodelPoint(_fpMuzzle, this.camera, worldCamera, Math.max(0.3, -_fpMuzzle.z), out);
   }
 
+  /**
+   * Compila de antemano los materiales de las miras y del silenciador GLB (mapa, entorno y clave fp_weapon_v1, y el
+   * caucho a doble cara): sin esto el primer arma con mira recogida colgaba el juego al compilar sus shaders. Los objetos
+   * ocultos también se compilan (ver warmUpGpu en core/quality.js). Se llama con los GLB ya cargados; una sola vez.
+   */
+  addWarmUpAttachments() {
+    if (this._warmGroup) return;
+    const group = new THREE.Group();
+    group.visible = false;
+    for (const id of ['red_dot', 'x1_5']) {
+      const spec = SIGHTS[id];
+      const optic = createMountedOptic(spec) || buildOptic(spec);
+      if (optic) group.add(applyFirstPersonMaterials(optic, true));
+    }
+    group.add(applyFirstPersonMaterials(createSuppressorModel('rifle'), true));
+    this._warmGroup = group;
+    this.scene.add(group);
+  }
+
   /** Enrosca (o quita) el silenciador en la boca del cañón del arma indicada: solo cambia al cambiar de estado. */
   setSuppressor(weaponId, on) {
     const cur = this.suppressorMount[weaponId];

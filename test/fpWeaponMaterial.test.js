@@ -102,11 +102,18 @@ test('primera persona: miras y silenciador con entorno; retícula y vidrios inta
   fp.applyFirstPersonMaterials(optic, true);
   assert.notEqual(bodyMesh.material, body);
   assert.ok(bodyMesh.material.envMap);
-  assert.ok(bodyMesh.material.color.r < body.color.r, 'más oscuro que el compartido con el suelo');
+  assert.equal(bodyMesh.material.color.r, body.color.r, 'un material por código conserva su color');
   assert.equal(body.envMap, null, 'el material compartido con el suelo no se toca');
   assert.equal(glass.material, glassMat);
   assert.equal(tinted.material, tint);
   assert.equal(reticle.material, reticleMat);
+  // El cuerpo anodizado del GLB (optic_*) y el del silenciador (suppressor_glb) sí se oscurecen
+  for (const name of ['optic_x', 'suppressor_glb']) {
+    const glb = new THREE.MeshStandardMaterial({ color: '#6e757e', name });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), glb);
+    fp.applyFirstPersonMaterials(mesh, true);
+    assert.ok(mesh.material.color.r < glb.color.r, `${name} más oscuro que el compartido con el suelo`);
+  }
   // Sin `accessory` (cuerpo de un arma procedural) un MeshStandardMaterial no se convierte
   const other = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
   const before = other.material;

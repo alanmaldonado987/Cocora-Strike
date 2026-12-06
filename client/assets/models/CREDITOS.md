@@ -27,8 +27,8 @@ su machete cafetero procedural.
 ## Arsenal de armas (`weapons/`)
 
 El arsenal actual no viene del repositorio CocoraStrike: son packs CC0 reimportados con
-`tools/import_cc0_weapon.mjs`. Cambios comunes a todos: solo la textura de color (JPEG a 1024 px, 512 px en las
-piezas pequeñas), compresión meshopt, piezas con nombre (cargador, cerrojo, corredera…) conservadas como nodos
+`tools/import_cc0_weapon.mjs`. Cambios comunes a todos: textura de color (JPEG a 1024 px, 512 px en las
+piezas pequeñas; las armas de fuego conservan además relieve y metal/rugosidad, ver abajo), compresión meshopt, piezas con nombre (cargador, cerrojo, corredera…) conservadas como nodos
 separados, y los nodos sobrantes (miras o vidrios propios del modelo) descartados o partidos del cuerpo con
 `--drop` / `--split`. La escala, el giro y el agarre se fijan en el catálogo del cliente. Las 9 armas de fuego
 conservan además el relieve y el metal/rugosidad del pack (`--pbr`, 256-1024 px) para el arma en primera persona.
@@ -55,5 +55,5 @@ conservan además el relieve y el metal/rugosidad del pack (`--pbr`, 256-1024 px
 (https://sketchfab.com/3d-models/mp5-submachine-gun-a73b61932a0e4eecb5db5c63c158aa24), con licencia
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Obtenido a través de
 [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons), que lo separó en cuerpo, cerrojo y cargador.
-Cambios: reimportado con `tools/import_cc0_weapon.mjs` (solo textura de color a 1024 px en JPEG, compresión meshopt,
+Cambios: reimportado con `tools/import_cc0_weapon.mjs` (textura de color a 1024 px en JPEG más normales y metal/rugosidad a 256 px, compresión meshopt,
 piezas separadas conservadas, nodos sobrantes descartados).

@@ -1,6 +1,7 @@
 // tools/import_cc0_weapon.mjs
 // Arma de un pack CC0 (GLB, o FBX ya pasado a GLB con FBX2glTF) -> GLB ligero para client/assets/models/weapons:
-//   - solo la textura de color, a --tex px en JPEG (el juego es cel-shaded: sin normales, metal ni rugosidad);
+//   - la textura de color a --tex px en JPEG (el juego es cel-shaded: por defecto sin normales, metal ni rugosidad;
+//     con --pbr se conservan, ver más abajo);
 //     --base-color <png> la asigna a todos los materiales (los FBX del pack 3dmodelscc0 traen las texturas sueltas);
 //   - las piezas con nombre (cargador, cerrojo, corredera, gatillo…) se CONSERVAN como nodos separados, en minúsculas,
 //     para que la recarga pueda moverlas; nada se fusiona;

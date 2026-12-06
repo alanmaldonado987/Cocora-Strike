@@ -182,6 +182,18 @@ export const PACK_VIEW = Object.freeze({
     recoil: 0,
     mount: null,
     bolt: null
+  }),
+  // Cuchillo de combate (el otro pack de cuchillo de DJMaesen: bayoneta de 55 cm, antebrazos remangados)
+  fists_combate: Object.freeze({
+    fov: 55,
+    hip: [0.06, -0.06, 0],
+    hipRot: [0, 0, 0],
+    grip: 'R_wrist_025',
+    sprint: Object.freeze([0, 0, 0, -0.1, 0.15, 0.15]),
+    arms: Object.freeze(['arms']),
+    recoil: 0,
+    mount: null,
+    bolt: null
   })
 });
 
@@ -385,6 +397,11 @@ export class FpPackRig {
     this.hipPos = this.grip.clone().add(vec(this.view.hip));
     this.hipRot = this.view.hipRot;
     this.bladeScale = this.weaponNode ? this.weaponNode.getWorldScale(_v).x : 1;
+    /** Mallas del arma del propio pack (el cuchillo del autor): se ocultan cuando se cuelga otro modelo (setMelee). */
+    this.packWeapon = [];
+    this.weaponNode?.traverse((o) => {
+      if (o.isMesh) this.packWeapon.push(o);
+    });
     this.muzzle = null;
     this.flash = null;
     this.mountPoint = null;
@@ -417,10 +434,10 @@ export class FpPackRig {
 
   /**
    * Arma blanca en la mano: su entrada de fpMelee.js (golpes) y su modelo (con materiales de primera persona), colgado del
-   * hueso del arma del pack con la guarda, la punta y el filo de la hoja medida (fpMelee.meleeAttachMatrix). El anterior
-   * se quita y se entrega a `release`. Solo cambia al cambiar de arma blanca.
+   * hueso del arma del pack con la guarda, la punta y el filo de la hoja medida (fpMelee.meleeAttachMatrix); sin modelo,
+   * el arma del propio pack. El anterior se quita y se entrega a `release`. Solo cambia al cambiar de arma blanca.
    * @param {import('./fpMelee.js').MeleeEntry} entry
-   * @param {THREE.Object3D} model
+   * @param {THREE.Object3D | null} model
    * @param {(obj: THREE.Object3D) => void} [release]
    */
   setMelee(entry, model, release) {
@@ -429,6 +446,8 @@ export class FpPackRig {
     this.meleeEntry = entry;
     this.meleeIndex = -1;
     this.meleeTilt = this._tiltHolder ? entry.tilt || 0 : 0;
+    // Sin modelo propio, el arma del pack (su cuchillo)
+    for (let i = 0; i < this.packWeapon.length; i++) this.packWeapon[i].visible = !model;
     if (!model) return;
     _m.fromArray(meleeAttachMatrix(entry.model, this.melee.blade.local, this.bladeScale));
     _m.decompose(model.position, model.quaternion, model.scale);

@@ -72,7 +72,7 @@
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, weld, simplify, meshopt, metalRough, resample, joinPrimitives, transformPrimitive } from '@gltf-transform/functions';
+import { dedup, prune, weld, simplify, meshopt, metalRough, resample, joinPrimitives, transformPrimitive, cloneDocument } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -522,6 +522,60 @@ function measureBlade(root, cfg, weaponNode, name) {
   return { axis, edge, pommel: at(a0), grip: at((a0 + guardA) / 2), guard: at(guardA), tip: at(a1) };
 }
 
+/**
+ * Modelo suelto del arma blanca del pack ("melee.export": tercera persona, botín y armería, catálogo de
+ * client/js/world/cocoraAssets.js): solo su malla, sin brazos ni animaciones, en metros, con la hoja hacia +Z, el filo
+ * hacia -Y (como el machete cafetero) y el origen en el centro del mango; texturas a "tex" px. Devuelve el largo y la
+ * fracción del largo (desde el pomo) donde va la mano, para su entrada del catálogo (size, grip).
+ */
+async function exportMeleeModel(doc, cfg, blade, weaponNode, name) {
+  const ex = cfg.melee.export;
+  const out = cloneDocument(doc);
+  const oroot = out.getRoot();
+  const W = weaponNode.getWorldMatrix();
+  const s = M.decomposeUniform(W).s; // metros del rig por unidad local del nodo del arma
+  const A = blade.axis, E = blade.edge, X = M.cross(A, E);
+  // Local del nodo del arma -> modelo: filas [A×E; -E; A] sobre (p - mango), en metros
+  const R = [X[0], X[1], X[2], -E[0], -E[1], -E[2], A[0], A[1], A[2]];
+  const g = blade.grip;
+  const F = [
+    s * R[0], s * R[3], s * R[6], 0,
+    s * R[1], s * R[4], s * R[7], 0,
+    s * R[2], s * R[5], s * R[8], 0,
+    -s * (R[0] * g[0] + R[1] * g[1] + R[2] * g[2]), -s * (R[3] * g[0] + R[4] * g[1] + R[5] * g[2]), -s * (R[6] * g[0] + R[7] * g[1] + R[8] * g[2]), 1,
+  ];
+  const toLocal = M.invert(W);
+  const scene = oroot.listScenes()[0];
+  const keep = [];
+  for (const n of cfg.weapon.meshes ?? []) {
+    const src = doc.getRoot().listNodes().find((x) => x.getName() === n);
+    const node = oroot.listNodes().find((x) => x.getName() === n);
+    const m = M.mul(F, M.mul(toLocal, src.getWorldMatrix()));
+    const d = M.decomposeUniform(m);
+    const copy = out.createNode(`${ex.name ?? name}_${n}`).setMesh(node.getMesh()).setTranslation(d.t).setRotation(d.q).setScale([d.s, d.s, d.s]);
+    keep.push(copy);
+  }
+  for (const n of scene.listChildren()) disposeTree(n);
+  for (const sc of oroot.listScenes().slice(1)) sc.dispose();
+  for (const a of oroot.listAnimations()) a.dispose();
+  for (const sk of oroot.listSkins()) sk.dispose();
+  for (const k of keep) scene.addChild(k);
+  await out.transform(prune());
+  for (const t of oroot.listTextures()) {
+    const isColor = oroot.listMaterials().some((m) => m.getBaseColorTexture() === t);
+    t.setImage(toJpeg(t.getImage(), isColor ? ex.tex ?? 512 : Math.min(256, ex.tex ?? 512), !isColor)).setMimeType('image/jpeg').setURI('');
+  }
+  oroot.getAsset().generator = 'Cocora-Strike tools/import_fp_pack.mjs';
+  await out.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+  const file = path.join(REPO, 'client/assets/models', ex.file);
+  await io.write(file, out);
+  const along = (p) => M.dot(p, A);
+  const length = (along(blade.tip) - along(blade.pommel)) * s;
+  const grip = (along(blade.grip) - along(blade.pommel)) / (along(blade.tip) - along(blade.pommel));
+  console.log(`  ${ex.file}: ${(fs.statSync(file).size / 1024).toFixed(0)} KB, largo ${length.toFixed(3)} m, mano a ${grip.toFixed(3)} del largo (cocoraAssets: size, grip)`);
+  return { file: ex.file, length: round(length, 3), grip: round(grip, 3) };
+}
+
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO()
   .registerExtensions(ALL_EXTENSIONS)
@@ -879,6 +933,7 @@ for (const slot of slots.length ? slots.filter((s) => s !== 'arms') : Object.key
     const W = weaponNode.getWorldMatrix();
     const rigOf = (p) => round(M.apply(W, p));
     const lenRig = Math.hypot(...[0, 1, 2].map((c) => M.apply(W, blade.tip)[c] - M.apply(W, blade.pommel)[c]));
+    const exported = cfg.melee.export ? await exportMeleeModel(doc, cfg, blade, weaponNode, slot) : null;
     if (cfg.melee.dropMesh) for (const n of cfg.weapon.meshes ?? []) disposeTree(byName(n));
     root.getAsset().generator = 'Cocora-Strike tools/import_fp_pack.mjs';
     root.getAsset().extras = { title: meta.title, author: meta.author, license: meta.license, source: meta.source };
@@ -897,6 +952,8 @@ for (const slot of slots.length ? slots.filter((s) => s !== 'arms') : Object.key
       clips: Object.fromEntries(GAME_CLIPS.filter((g) => clipData.has(g)).map((g) => [g, round(clipData.get(g).duration, 3)])),
       camera: cameraMeta(),
       melee: {
+        model: exported,
+        meshes: cfg.melee.dropMesh ? [] : cfg.weapon.meshes ?? [],
         impacts: Object.fromEntries(Object.entries(cfg.clips).filter(([, s]) => s.impact !== undefined).map(([g, s]) => [g, s.impact])),
         blade: {
           node: cfg.weapon.node,

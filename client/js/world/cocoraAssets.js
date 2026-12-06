@@ -49,6 +49,10 @@ export const COCORA_MODELS = Object.freeze({
   m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3 },
   mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
+  // Cuchillos de los packs de primera persona de DJMaesen (tools/import_fp_pack.mjs "melee.export"): hoja hacia +Z,
+  // filo abajo; `size` = largo y `grip` = centro del mango medidos por el importador
+  knife_tactical: { url: 'weapons/knife_tactical.glb', size: 0.344, grip: 0.206 },
+  knife_combat: { url: 'weapons/knife_combat.glb', size: 0.549, grip: 0.156 },
   // Explosivos lanzables (tecla 9)
   grenade_frag: { url: 'weapons/grenade_frag.glb', size: 0.1 },
   flashbang: { url: 'weapons/flashbang.glb', size: 0.13 },

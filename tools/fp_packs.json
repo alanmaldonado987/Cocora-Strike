@@ -6,7 +6,7 @@
     "clips.<juego>.from = clip con nombre del pack; sin start/end se recorta a la UNIÓN de los tramos activos de sus pistas (primer y último fotograma con cambio). Un pack con todo en una sola línea de tiempo (DJMaesen) necesita start/end explícitos (s) por clip.",
     "Ventanas de mira y riel: [desde, hasta] m por detrás de la boca, en metros del rig ANTES del ajuste de sightRadius (usar --profile).",
     "Packs de DJMaesen (pistol, revolver, shotgun, smg, sniper): sin cámara (brazos para Unity colgados de la cámara del juego), camera.position = encuadre en cadera elegido con capturas (unidades del mundo del pack, mirando a +Z); una sola línea de tiempo: \"tramos\" documenta cómo se midieron los cortes (movimiento de piezas y muñecas, ver tools/import_fp_pack.mjs --info y el informe de la tarea 3); \"segments\" junta tramos con la costura en la pose quieta; \"mute\" deja nodos quietos en un clip.",
-    "Arma blanca (fists): pack de cuchillo de DJMaesen (knife1_animated.glb, \"knife Animated\"); \"melee\" mide la hoja del cuchillo en el espacio de su nodo (eje hacia la punta y lado del filo) y quita su malla; en el juego se cuelga el modelo del arma blanca elegida (client/js/player/fpMelee.js). De los dos packs de cuchillo del autor se usa este para el machete: sus brazos (malla de 7436 vértices, mangas y guantes negros, mismo esqueleto) son los del subfusil, el revólver y arms.glb, así todas las armas se ven con los mismos brazos; el otro (knife_animated.glb, bayoneta de 55 cm) trae antebrazos de piel con la manga remangada y otras proporciones. Los dos traen la misma estructura (respiración, cuatro golpes, bajar y subir). Capturas: armas-cc0-analisis/fp_task5/raw/strip_a.png y strip_b.png.",
+    "Arma blanca (fists): pack de cuchillo de DJMaesen (knife1_animated.glb, \"knife Animated\"); \"melee\" mide la hoja del cuchillo en el espacio de su nodo (eje hacia la punta y lado del filo); \"dropMesh\" quitaría su malla (aquí se conserva: es el Cuchillo táctico) y \"export\" escribe el cuchillo suelto en weapons/ (tercera persona, botín, armería). En el juego cada arma blanca (client/js/player/fpMelee.js) usa un pack: el machete cafetero se cuelga de la mano de este (su cuchillo se oculta), el Cuchillo táctico es el suyo y el Cuchillo de combate el del otro pack (fists_combate). De los dos packs de cuchillo del autor se usa este para el machete: sus brazos (malla de 7436 vértices, mangas y guantes negros, mismo esqueleto) son los del subfusil, el revólver y arms.glb, así todas las armas se ven con los mismos brazos; el otro (knife_animated.glb, bayoneta de 55 cm) trae antebrazos de piel con la manga remangada y otras proporciones. Los dos traen la misma estructura (respiración, cuatro golpes, bajar y subir). Capturas: armas-cc0-analisis/fp_task5/raw/strip_a.png y strip_b.png.",
     "Escopeta: de las dos de DJMaesen (shotgun_animated.glb, 2024, y shotgun_animated (1).glb, 2019) se usa la (1): su disparo + bombeo dura 0.87 s (cadencia del juego 0.78 s: x1.1) frente a 1.40 s con un levantón de 24° en cada bombeo (x1.8) de la otra, sus guantes negros casan con los de pistola, revólver y subfusil, y las dos traen la misma estructura (un cartucho en bucle de 1.067 s, bajar, sacar bombeando). Capturas: armas-cc0-analisis/fp_task3_packs/shotgun_choice/_shotguns.png."
   ],
   "srcRoot": "~/Downloads",
@@ -374,7 +374,38 @@
       },
       "idle": { "from": "anims", "at": "start", "duration": 1 },
       "materials": {},
-      "melee": { "blade": { "axis": "+Y", "edge": "+Z" }, "dropMesh": true },
+      "melee": { "blade": { "axis": "+Y", "edge": "+Z" }, "dropMesh": false, "export": { "file": "weapons/knife_tactical.glb", "tex": 512 } },
+      "weapon": { "node": "knife", "meshes": ["knife_knife_0"] },
+      "parts": {}
+    },
+    "fists_combate": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/knife-animated-e5db6b73878f4123baa48cea6d9af84c",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (.glb) guardado como \"animacioens brazos armas/knife_animated.glb\" (CC BY 4.0, DJMaesen)."
+      },
+      "source": "animacioens brazos armas/knife_animated.glb",
+      "root": "Object_4",
+      "metresPerUnit": 0.01,
+      "camera": {
+        "node": null,
+        "position": [0, 12, -58],
+        "forward": "+Z",
+        "hFovDeg": 85.6,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: los hombros están en z -61 (brazos más largos que los del otro cuchillo); encuadre en cadera elegido con capturas"
+      },
+      "tramos": "Línea de tiempo única \"allanims\" (4.5 s, 30 fps), medida con la posición y el giro del cuchillo (bayoneta de 55 cm), la velocidad de su punta y las muñecas (armas-cc0-analisis/fp_task5/raw: strip_a, probe_a): 0-1.33 respiración en la guardia (en 1.33-1.37 quieto); 1.37-2.00 prepara arriba a la izquierda (1.37-1.50) y corta en diagonal hacia abajo a la derecha (punta a 18 m/s en 1.53-1.57, golpe en 1.55 = 0.183 s del clip), se queda y vuelve; 2.03-2.67 prepara arriba a la derecha (2.07-2.13) y corta hacia la izquierda (15.6 m/s en 2.17-2.20, golpe en 2.18 = 0.15 s); 2.70-3.33 voltea a agarre invertido y apuñala hacia abajo (2.87-2.90, golpe en 2.89 = 0.19 s), lo mantiene y lo vuelve a voltear; 3.37-4.03 estocada rápida al frente (20 m/s en 3.40-3.47, golpe en 3.45 = 0.083 s) con el cuchillo escondido tras el puño, lo mantiene, lo voltea y vuelve; 4.03-4.23 baja fuera de cuadro; 4.23-4.50 sube a la guardia.",
+      "drop": ["L_arm_Pole", "R_arm_Pole"],
+      "clips": {
+        "draw": { "from": "allanims", "start": 4.233, "end": 4.5 },
+        "holster": { "from": "allanims", "start": 4.033, "end": 4.233 },
+        "slash": { "from": "allanims", "start": 1.367, "end": 2.0, "impact": 0.183 },
+        "slash2": { "from": "allanims", "start": 2.033, "end": 2.667, "impact": 0.15 },
+        "stab": { "from": "allanims", "start": 2.7, "end": 3.333, "impact": 0.19 },
+        "jab": { "from": "allanims", "start": 3.367, "end": 4.033, "impact": 0.083 }
+      },
+      "idle": { "from": "allanims", "at": "start", "duration": 1 },
+      "materials": {},
+      "melee": { "blade": { "axis": "+Y", "edge": "-X" }, "dropMesh": false, "export": { "file": "weapons/knife_combat.glb", "tex": 512 } },
       "weapon": { "node": "knife", "meshes": ["knife_knife_0"] },
       "parts": {}
     }

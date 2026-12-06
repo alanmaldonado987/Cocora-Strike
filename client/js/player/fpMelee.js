@@ -15,7 +15,8 @@
 //        tools/import_fp_pack.mjs y "melee" en tools/fp_packs.json, con su PACK_VIEW en fpPackRig.js);
 //      - model: marco del modelo en su propio espacio (m): `guard` = punto de la guarda (donde acaba el mango),
 //        `forward` = hacia la punta, `edge` = hacia el filo. Se lleva sobre la hoja medida del pack (guarda sobre guarda,
-//        punta y filo como los del arma del pack);
+//        punta y filo como los del arma del pack). null = el arma del propio pack (sus mallas, packs.json
+//        melee.meshes: el cuchillo que animó el autor), que se oculta cuando se cuelga otro modelo;
 //      - attacks: sus golpes (nombres de clip del pack) en el orden en que se alternan.
 
 /** Instante (s desde el clic) en que la hoja golpea en pantalla: el golpe por código de siempre lo pintaba a 0.07-0.16 s. */
@@ -25,7 +26,7 @@ export const MELEE_MAX_SPEED = 1.6;
 
 /**
  * @typedef {{ guard: number[], forward: number[], edge: number[] }} MeleeModelFrame
- * @typedef {{ pack: string, model: MeleeModelFrame, attacks: readonly string[], tilt?: number }} MeleeEntry
+ * @typedef {{ pack: string, model: MeleeModelFrame | null, attacks: readonly string[], tilt?: number }} MeleeEntry
  * tilt: giro de la muñeca (rad) alrededor del filo, con la mano y el arma juntas (fpPackRig.applyMeleeTilt): positivo
  * levanta la punta en la guardia. Para un arma más larga que la del pack, que en la guardia cruzaría la pantalla.
  */
@@ -45,6 +46,19 @@ export const FP_MELEE = Object.freeze({
     model: Object.freeze({ guard: Object.freeze([0, 0, 0.095]), forward: Object.freeze([0, 0, 1]), edge: Object.freeze([-0.42, -0.9, 0]) }),
     attacks: Object.freeze(['slash', 'slash2']),
     tilt: 0.55
+  }),
+  // Cuchillo táctico: el del mismo pack, en su mano y con sus cuatro golpes (dos tajos, puñalada y estocada con la hoja
+  // invertida, uno al azar distinto del anterior)
+  'glb:knife_tactical': Object.freeze({
+    pack: 'fists',
+    model: null,
+    attacks: Object.freeze(['slash', 'slash2', 'stab', 'jab'])
+  }),
+  // Cuchillo de combate (bayoneta de 55 cm): el otro pack de cuchillo de DJMaesen, con sus brazos y sus cuatro golpes
+  'glb:knife_combat': Object.freeze({
+    pack: 'fists_combate',
+    model: null,
+    attacks: Object.freeze(['slash', 'slash2', 'stab', 'jab'])
   })
 });
 

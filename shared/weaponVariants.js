@@ -16,7 +16,13 @@
 /** @type {Readonly<Record<string, readonly WeaponVariant[]>>} */
 export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly WeaponVariant[]>} */ ({
   // Una sola versión por arma (modelos de packs CC0, tools/import_cc0_weapon.mjs; catálogo en cocoraAssets.js)
-  fists: Object.freeze([{ id: 'cafetero', label: 'Machete cafetero', source: 'cafetero' }]),
+  // Armas blancas: el machete (por defecto) y los dos cuchillos de los packs de primera persona de DJMaesen (su modelo
+  // suelto en weapons/, tools/import_fp_pack.mjs "melee.export"; en la mano, su pack: client/js/player/fpMelee.js)
+  fists: Object.freeze([
+    { id: 'cafetero', label: 'Machete cafetero', source: 'cafetero' },
+    { id: 'glb:knife_tactical', label: 'Cuchillo táctico', source: 'glb', ref: 'knife_tactical' },
+    { id: 'glb:knife_combat', label: 'Cuchillo de combate', source: 'glb', ref: 'knife_combat' }
+  ]),
   pistol: Object.freeze([{ id: 'glb:makarov', label: 'Pistola Makarov PM', source: 'glb', ref: 'makarov' }]),
   revolver: Object.freeze([{ id: 'glb:revolver_357', label: 'Revólver .357 Magnum', source: 'glb', ref: 'revolver_357' }]),
   shotgun: Object.freeze([{ id: 'glb:shotgun_870', label: 'Escopeta de corredera 870', source: 'glb', ref: 'shotgun_870' }]),

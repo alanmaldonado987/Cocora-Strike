@@ -661,12 +661,17 @@ export class FirstPersonWeaponRig {
 
   /**
    * Arma blanca elegida en la mano del pack: su entrada de fpMelee.js y su modelo (la misma apariencia que ven los
-   * demás) con materiales de primera persona; el anterior se libera como las armas de la ranura.
+   * demás) con materiales de primera persona, o el arma del propio pack; el anterior se libera como las armas de la ranura.
    * @param {import('./fpPackRig.js').FpPackRig} rig
    */
   attachMelee(rig) {
     const entry = meleeFor(this.skins.fists);
     if (!entry) return;
+    // El cuchillo del propio pack (fpMelee: model null) ya está en su mano
+    if (!entry.model) {
+      rig.setMelee(entry, null);
+      return;
+    }
     const model = createWeaponVariantMesh('fists', this.skins.fists);
     applyFirstPersonMaterials(model);
     rig.setMelee(entry, model, (m) => disposeWeaponMesh(m, isSharedArmasV1Geometry));

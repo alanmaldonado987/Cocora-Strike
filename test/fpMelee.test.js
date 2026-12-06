@@ -13,14 +13,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { FP_MELEE, meleeFor, nextAttack, attackSpeed, meleeAttachMatrix, MELEE_IMPACT_S, MELEE_MAX_SPEED } from '../client/js/player/fpMelee.js';
 import { createPackState, packEquip, packAttack, packStep, PACK_FADE, PACK_DRAW_MAX_S } from '../client/js/player/fpPackState.js';
 import { WEAPONS } from '../shared/config.js';
-import { WEAPON_VARIANTS } from '../shared/weaponVariants.js';
+import { WEAPON_VARIANTS, DEFAULT_WEAPON_SKINS } from '../shared/weaponVariants.js';
 
 const FP_DIR = new URL('../client/assets/models/fp/', import.meta.url);
 const packs = JSON.parse(fs.readFileSync(new URL('packs.json', FP_DIR), 'utf8'));
 /** Marco del machete cafetero (weaponVariants.createCafeteroMachete): mango en +Z, guarda en 0.095, punta en ~0.57. */
 const MACHETE_TIP_Z = 0.57;
 /** Muñeca derecha de cada pack de arma blanca (PACK_VIEW[pack].grip de fpPackRig.js, que no se carga en Node). */
-const WRIST = { fists: 'R_wrist_027' };
+const WRIST = { fists: 'R_wrist_027', fists_combate: 'R_wrist_025' };
 
 async function loadPack(file) {
   const buf = fs.readFileSync(new URL(file, FP_DIR));
@@ -34,9 +34,17 @@ function run(s, clips, sec) {
   return s;
 }
 
-test('el machete cafetero (única arma blanca de la ranura fists) tiene pack con brazos y golpes', () => {
+test('cada arma blanca de la ranura fists (machete y los dos cuchillos) tiene pack con brazos y golpes', () => {
   const ids = WEAPON_VARIANTS.fists.map((v) => v.id);
-  assert.ok(ids.includes('cafetero'));
+  assert.deepEqual(ids, ['cafetero', 'glb:knife_tactical', 'glb:knife_combat']);
+  assert.equal(DEFAULT_WEAPON_SKINS.fists, 'cafetero', 'el machete sigue siendo el de salida');
+  for (const v of WEAPON_VARIANTS.fists) {
+    assert.ok(meleeFor(v.id), `${v.id}: sin entrada en FP_MELEE`);
+    // Los cuchillos: su modelo suelto (tercera persona, botín, armería) exportado del pack
+    if (v.source === 'glb') assert.ok(fs.existsSync(new URL(`../client/assets/models/weapons/${v.ref}.glb`, import.meta.url)), `${v.id}: falta weapons/${v.ref}.glb`);
+  }
+  assert.equal(packs.slots['fists'].melee.model.file, 'weapons/knife_tactical.glb');
+  assert.equal(packs.slots['fists_combate'].melee.model.file, 'weapons/knife_combat.glb');
   const e = meleeFor('cafetero');
   assert.ok(e, 'sin entrada en FP_MELEE');
   assert.equal(meleeFor('no-existe'), null);
@@ -129,8 +137,17 @@ test('el modelo del arma blanca se cuelga del hueso del arma del pack: guarda, p
     gltf.scene.updateMatrixWorld(true);
     const node = gltf.scene.getObjectByName(blade.node);
     assert.ok(node, `${id}: falta el nodo ${blade.node}`);
-    // La malla del cuchillo del pack ya no viene (se cambia por el modelo del arma elegida)
-    assert.ok(!node.children.some((c) => c.isMesh), `${id}: el cuchillo del pack sigue en el GLB`);
+    if (!entry.model) {
+      // El cuchillo del propio pack: sus mallas vienen en el GLB colgadas del nodo del arma
+      assert.ok(pack.melee.meshes.length > 0, `${id}: el pack no conserva su arma (melee.meshes)`);
+      for (const n of pack.melee.meshes) {
+        const m = gltf.scene.getObjectByName(n);
+        let under = false;
+        for (let p = m; p; p = p.parent) if (p === node) under = true;
+        assert.ok(m?.isMesh && under, `${id}: falta la malla ${n} bajo ${blade.node}`);
+      }
+      continue;
+    }
     const scale = node.getWorldScale(new THREE.Vector3()).x;
     const attach = new THREE.Matrix4().fromArray(meleeAttachMatrix(entry.model, blade.local, scale));
     const world = node.matrixWorld.clone().multiply(attach);
@@ -208,11 +225,16 @@ test('la hoja no pasa por la cámara en la guardia, al sacar ni en los golpes (c
     const wrist = gltf.scene.getObjectByName(WRIST[entry.pack]);
     gltf.scene.updateMatrixWorld(true);
     const scale = node.getWorldScale(new THREE.Vector3()).x;
-    const attach = new THREE.Matrix4().fromArray(meleeAttachMatrix(entry.model, blade.local, scale));
-    // Pomo y punta del modelo: 15 cm detrás de la guarda y su largo de hoja delante (el del machete)
-    const f = new THREE.Vector3(...entry.model.forward).normalize();
-    const g = new THREE.Vector3(...entry.model.guard);
-    const ends = [g.clone().addScaledVector(f, -0.15), g.clone().addScaledVector(f, MACHETE_TIP_Z - 0.095)];
+    // Pomo y punta: del modelo colgado (15 cm detrás de la guarda y el largo de hoja del machete delante) o, con el
+    // arma del propio pack, los medidos en su nodo
+    let attach = new THREE.Matrix4();
+    let ends = [new THREE.Vector3(...blade.local.pommel), new THREE.Vector3(...blade.local.tip)];
+    if (entry.model) {
+      attach = new THREE.Matrix4().fromArray(meleeAttachMatrix(entry.model, blade.local, scale));
+      const f = new THREE.Vector3(...entry.model.forward).normalize();
+      const g = new THREE.Vector3(...entry.model.guard);
+      ends = [g.clone().addScaledVector(f, -0.15), g.clone().addScaledVector(f, MACHETE_TIP_Z - 0.095)];
+    }
     const mixer = new THREE.AnimationMixer(gltf.scene);
     const seg = new THREE.Line3();
     const cp = new THREE.Vector3();

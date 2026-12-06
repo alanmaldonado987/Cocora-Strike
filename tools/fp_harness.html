@@ -93,7 +93,15 @@ window.fpShot = async (cfg) => {
     for (let i = 0; i < gap; i++) rig.update(dt, info);
   }
   if (cfg.fire !== undefined) {
+    // attack: índice del golpe del arma blanca con pack (fpMelee.js) para este disparo (con 3+ golpes se eligen al azar)
+    const pk = rig.activePack;
+    const rnd = Math.random;
+    if (cfg.attack !== undefined && pk?.meleeEntry) {
+      pk.meleeIndex = cfg.attack - 1;
+      Math.random = () => 0;
+    }
     rig.triggerFire(weapon, !!cfg.sup);
+    Math.random = rnd;
     for (let i = 0; i < Math.round(cfg.fire * 60); i++) rig.update(dt, info);
   }
   // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)

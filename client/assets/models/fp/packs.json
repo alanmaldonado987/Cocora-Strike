@@ -142,8 +142,8 @@
       "license": "CC-BY-4.0",
       "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
       "url": "https://sketchfab.com/3d-models/knife-animated-f3140db917cc43389c14b5b2536c1dc8",
-      "bytes": 489608,
-      "triangles": 13700,
+      "bytes": 740348,
+      "triangles": 16546,
       "scale": 0.01,
       "clips": {
         "draw": 0.366,
@@ -163,6 +163,12 @@
         "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: root_01 (de donde cuelgan los dos brazos, el punto de la cámara de Unity) está en (0, 9.6, -40.5); encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
       },
       "melee": {
+        "model": {
+          "file": "weapons/knife_tactical.glb",
+          "length": 0.344,
+          "grip": 0.206
+        },
+        "meshes": ["knife_knife_0"],
         "impacts": {
           "slash": 0.117,
           "slash2": 0.117,
@@ -184,6 +190,70 @@
             "grip": [0.1709, -0.0451, -0.6049],
             "guard": [0.1056, -0.0205, -0.5918],
             "tip": [-0.0803, 0.0495, -0.5545]
+          }
+        }
+      },
+      "weapon": {
+        "node": "knife"
+      },
+      "parts": {}
+    },
+    "fists_combate": {
+      "file": "fists_combate.glb",
+      "title": "knife animated",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/knife-animated-e5db6b73878f4123baa48cea6d9af84c",
+      "bytes": 798000,
+      "triangles": 11452,
+      "scale": 0.01,
+      "clips": {
+        "draw": 0.267,
+        "idle": 1,
+        "holster": 0.2,
+        "slash": 0.633,
+        "slash2": 0.634,
+        "stab": 0.633,
+        "jab": 0.666
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: los hombros están en z -61 (brazos más largos que los del otro cuchillo); encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "melee": {
+        "model": {
+          "file": "weapons/knife_combat.glb",
+          "length": 0.549,
+          "grip": 0.156
+        },
+        "meshes": ["knife_knife_0"],
+        "impacts": {
+          "slash": 0.183,
+          "slash2": 0.15,
+          "stab": 0.19,
+          "jab": 0.083
+        },
+        "blade": {
+          "node": "knife",
+          "length": 0.549,
+          "local": {
+            "axis": [0, 1, 0],
+            "edge": [-1, 0, 0],
+            "pommel": [-0.90686, -11.0532, 0],
+            "grip": [-0.90686, -2.47174, 0],
+            "guard": [-0.90686, 6.10971, 0],
+            "tip": [-0.90686, 43.86812, 0]
+          },
+          "rig": {
+            "grip": [0.2066, -0.1632, -0.5703],
+            "guard": [0.1348, -0.1162, -0.5726],
+            "tip": [-0.181, 0.0904, -0.5827]
           }
         }
       },

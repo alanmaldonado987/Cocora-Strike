@@ -5,7 +5,8 @@
 // Uso: node tools/fp_shots.mjs <carpeta> <trabajos.json | JSON en línea>
 //   trabajos = [{ name, kind:'fp'|'tp'|'perf', weapon, sight, ads, sprint, reload, ... }]
 //   con pack animado (fpPackRig.js): pack:false (el viewmodel de siempre), drawT (s tras equipar), burst (tiros previos),
-//   fire (s tras el último tiro), reload + mag (progreso y balas al empezar: táctica o en vacío)
+//   fire (s tras el último tiro), reload + mag (progreso y balas al empezar: táctica o en vacío); arma blanca: skin
+//   (apariencia de fists), attack (índice del golpe de su pack para `fire`)
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';

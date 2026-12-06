@@ -204,6 +204,12 @@ gpuWarmUp.warmUpGpu().then(() => {
   loadingUi.set(88, 'Subiendo el mapa a la tarjeta gráfica…');
   boot.programsAtShaders = renderer.info.programs?.map((p) => p.name || p.type || '?') ?? [];
   gpuWarmUp.queueMapWarmUp();
+  // Primera persona: brazos del pack y arma blanca listos, y los bytes de los demás packs, en segundo plano antes de la
+  // primera partida (así nunca asoma el viewmodel de siempre mientras carga uno; viewmodel.preloadPacks)
+  localPlayer.fpRig.preloadPacks(renderer).then((bytes) => {
+    boot.fpPackBytes = bytes;
+    bootMark('packs');
+  });
 });
 
 // Tamaño del lienzo: con la ventana y también con el contenedor (si la página arrancó oculta o minimizada, el

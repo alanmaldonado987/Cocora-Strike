@@ -8,6 +8,9 @@
 //   fire (s tras el último tiro), reload + mag (progreso y balas al empezar: táctica o en vacío); arma blanca: skin
 //   (apariencia de fists), attack (índice del golpe de su pack para `fire`); marker (boca proyectada, trazadora y cruz;
 //   dist/endX/endY = impacto, compare = la trazadora de antes), fx (vainas y humo del mundo, world/gunFx.js)
+//   kind:'equip' (equipSeq): equipar en tiempo real con la carga de verdad (caché fría en cada ejecución); guarda los
+//   fotogramas como <name>_NN.jpg y el registro por fotograma en <name>.json. FP_BASELINE=HEAD sirve los módulos de
+//   primera persona de ese commit (para comparar con el comportamiento anterior).
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -35,12 +38,27 @@ const page = await browser.newPage({ viewport: { width: W, height: H } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(m.type().toUpperCase(), m.text()); });
 await page.route(`http://localhost:${PORT}/__fp.html`, (r) => r.fulfill({ contentType: 'text/html', body: harness }));
+if (process.env.FP_BASELINE) {
+  const { execFileSync } = await import('node:child_process');
+  for (const f of ['viewmodel', 'fpPackRig', 'fpArms', 'fpPackState']) {
+    const body = execFileSync('git', ['show', `${process.env.FP_BASELINE}:client/js/player/${f}.js`], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    await page.route(`http://localhost:${PORT}/js/player/${f}.js`, (r) => r.fulfill({ contentType: 'text/javascript', body }));
+  }
+}
 await page.goto(`http://localhost:${PORT}/__fp.html`);
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
 for (const j of jobs) {
-  const fn = j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : j.kind === 'model' ? 'modelShot' : j.kind === 'hand' ? 'handShot' : j.kind === 'glove' ? 'gloveShot' : j.kind === 'vehicle' ? 'vehicleShot' : j.kind === 'perf' ? 'perfShot' : j.kind === 'packpose' ? 'packPoseShot' : j.kind === 'armspose' ? 'armsPoseShot' : j.kind === 'profile' ? 'profileShot' : j.kind === 'eval' ? 'evalShot' : 'fpShot';
+  const fn = j.kind === 'equip' ? 'equipSeq' : j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : j.kind === 'model' ? 'modelShot' : j.kind === 'hand' ? 'handShot' : j.kind === 'glove' ? 'gloveShot' : j.kind === 'vehicle' ? 'vehicleShot' : j.kind === 'perf' ? 'perfShot' : j.kind === 'packpose' ? 'packPoseShot' : j.kind === 'armspose' ? 'armsPoseShot' : j.kind === 'profile' ? 'profileShot' : j.kind === 'eval' ? 'evalShot' : 'fpShot';
   // La capa de marcas (#ov) se limpia antes de cada captura; fpShot/tpShot con marker la vuelven a pintar
   const res = await page.evaluate(([f, cfg]) => { const ov = document.getElementById('ov'); ov?.getContext('2d').clearRect(0, 0, ov.width, ov.height); return window[f](cfg); }, [fn, j]);
+  if (res?.jpegs) {
+    res.jpegs.forEach((d, i) => fs.writeFileSync(path.join(out, `${j.name}_${String(i).padStart(2, '0')}.jpg`), Buffer.from(d.split(',')[1], 'base64')));
+    delete res.jpegs;
+    fs.writeFileSync(path.join(out, `${j.name}.json`), JSON.stringify(res, null, 1));
+    const { log, ...head } = res;
+    console.log(j.name, JSON.stringify(head));
+    continue;
+  }
   await page.screenshot({ path: path.join(out, `${j.name}.png`) });
   console.log(j.name, JSON.stringify(res));
 }

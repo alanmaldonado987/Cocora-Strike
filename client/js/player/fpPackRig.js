@@ -1,6 +1,7 @@
 // client/js/player/fpPackRig.js
 // Rig de primera persona de un pack animado (brazos + arma del pack, CC-BY 4.0; ver client/assets/models/CREDITOS.md):
-// carga diferida del GLB de la ranura (client/assets/models/fp/<ranura>.glb, tools/import_fp_pack.mjs), materiales de
+// GLB de la ranura (client/assets/models/fp/<ranura>.glb, tools/import_fp_pack.mjs; bytes precargados en el lobby y
+// guardados, prefetchFpFiles; el rig se construye al tener el arma, viewmodel.ensurePack), materiales de
 // primera persona, un AnimationMixer manejado por la máquina de estados pura (fpPackState.js), boca, riel y línea de
 // mira medidos en packs.json y la pose de apuntado que centra esa línea de mira.
 //
@@ -217,6 +218,64 @@ export function loadMeta() {
 }
 
 /**
+ * Bytes de cada GLB de primera persona (archivo -> promesa): se piden una sola vez (la precarga del lobby o el primer
+ * uso, lo que llegue antes) y se guardan; un rig liberado (arma soltada, partida nueva) se vuelve a construir de aquí sin
+ * volver a descargarlo. Todos juntos ~9 MB (packs.json: bytes).
+ * @type {Map<string, Promise<ArrayBuffer>>}
+ */
+const _bytes = new Map();
+
+/** @param {string} file archivo de client/assets/models/fp/ */
+function fpBytes(file) {
+  let p = _bytes.get(file);
+  if (!p) {
+    p = fetch(`${BASE}${file}`).then((r) => {
+      if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
+      return r.arrayBuffer();
+    });
+    _bytes.set(file, p);
+    p.catch(() => {
+      if (_bytes.get(file) === p) _bytes.delete(file); // el siguiente intento lo vuelve a pedir
+    });
+  }
+  return p;
+}
+
+/**
+ * GLB de primera persona ya interpretado (escena y clips nuevos en cada llamada; los bytes, de la caché).
+ * @param {string} file
+ */
+export async function loadFpGltf(file) {
+  const data = await fpBytes(file);
+  _loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  return _loader.parseAsync(data, BASE);
+}
+
+/**
+ * Precarga en segundo plano los bytes de todos los GLB de primera persona de packs.json (brazos y packs; `first`
+ * delante), uno tras otro: no compite con lo que pida la partida y no toca la GPU. Un archivo que falla no corta los
+ * demás (su pack lo volverá a pedir al usarse).
+ * @param {string[]} [first] claves de packs.json que van primero
+ * @returns {Promise<number>} bytes precargados
+ */
+export async function prefetchFpFiles(first = []) {
+  const meta = await loadMeta();
+  const files = new Set();
+  for (const key of first) if (meta.slots?.[key]) files.add(meta.slots[key].file);
+  if (meta.arms?.file) files.add(meta.arms.file);
+  for (const key in meta.slots) files.add(meta.slots[key].file);
+  let total = 0;
+  for (const file of files) {
+    try {
+      total += (await fpBytes(file)).byteLength;
+    } catch (err) {
+      console.warn('[fpPackRig] no se pudo precargar', file, err?.message || err);
+    }
+  }
+  return total;
+}
+
+/**
  * Carga el pack de la ranura y construye su rig (sin añadirlo a ninguna escena).
  * @param {string} slot
  * @returns {Promise<FpPackRig>}
@@ -224,9 +283,7 @@ export function loadMeta() {
 export async function loadFpPack(slot) {
   const meta = (await loadMeta()).slots?.[slot];
   if (!meta || !hasFpPack(slot)) throw new Error(`sin pack de primera persona para ${slot}`);
-  _loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await _loader.loadAsync(`${BASE}${meta.file}`);
-  return new FpPackRig(slot, meta, gltf);
+  return new FpPackRig(slot, meta, await loadFpGltf(meta.file));
 }
 
 /**

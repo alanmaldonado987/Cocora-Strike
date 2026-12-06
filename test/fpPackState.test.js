@@ -17,7 +17,10 @@ import {
   PACK_FADE,
   PACK_PHASE_MAX_SPEED,
   PACK_DRAW_MAX_S,
-  PACK_DRAW_LOCK
+  PACK_DRAW_LOCK,
+  fpViewFor,
+  fpDrawnView,
+  FP_WAIT_MAX_S
 } from '../client/js/player/fpPackState.js';
 import { ironSightLine } from '../client/js/player/fpPackSight.js';
 import { planReload } from '../shared/reloadPlan.js';
@@ -350,4 +353,38 @@ test('mira de hierro del pack: el ojo sube `lift` sobre el alza y mira a la cima
   // El ojo queda a `relief` del alza elevada
   const rl = rear.map((x, k) => x + u[k] * lift);
   assert.ok(near(Math.hypot(...rl.map((x, k) => x - l.eye[k])), relief, 1e-12));
+});
+
+test('vista en mano: con el pack o los brazos del pack cargando no se ve el viewmodel de siempre (nada hasta que llegan)', () => {
+  // Ranura con pack propio (armas de fuego, arma blanca elegida)
+  assert.equal(fpViewFor(true, 'ready', false, 'loading'), 'pack');
+  assert.equal(fpViewFor(true, 'loading', false, 'ready'), 'wait', 'cargando: nada (ni brazos del soldado ni el arma de siempre)');
+  assert.equal(fpViewFor(true, 'failed', false, 'ready'), 'legacy', 'solo si el pack falla: el de siempre');
+  // Ranura con los brazos del pack sosteniendo nuestra arma (pesadas, explosivos) y al curarse
+  assert.equal(fpViewFor(false, 'loading', true, 'ready'), 'arms');
+  assert.equal(fpViewFor(false, 'loading', true, 'loading'), 'wait');
+  assert.equal(fpViewFor(false, 'loading', true, 'failed'), 'legacy');
+  // Sin pack ni brazos del pack (ninguna ranura hoy): el de siempre
+  assert.equal(fpViewFor(false, 'ready', false, 'ready'), 'legacy');
+  // Una carga que no llega nunca (sin red) no deja la mano vacía para siempre: pasado FP_WAIT_MAX_S, el de siempre
+  assert.equal(fpViewFor(true, 'loading', false, 'ready', FP_WAIT_MAX_S - 0.01), 'wait');
+  assert.equal(fpViewFor(true, 'loading', false, 'ready', FP_WAIT_MAX_S + 0.01), 'legacy');
+  assert.equal(fpViewFor(false, 'loading', true, 'loading', FP_WAIT_MAX_S + 0.01), 'legacy');
+  assert.equal(fpViewFor(true, 'ready', false, 'loading', FP_WAIT_MAX_S + 1), 'pack', 'listo: el pack aunque se esperara');
+});
+
+test('vista dibujada: el pack que llega con nada en pantalla aparece ya; con el de siempre en pantalla, este baja antes', () => {
+  // Desde nada (cargando) o al equipar: el pack en el acto (su clip de sacar lo sube)
+  assert.equal(fpDrawnView('pack', 'wait', false, false), 'pack');
+  assert.equal(fpDrawnView('pack', 'pack', false, false), 'pack');
+  assert.equal(fpDrawnView('pack', 'arms', false, true), 'pack');
+  // El de siempre en pantalla (el pack falló y cargó al reintentar, o tardó más de FP_WAIT_MAX_S): baja y después cambia
+  assert.equal(fpDrawnView('pack', 'legacy', false, false), 'swap');
+  assert.equal(fpDrawnView('pack', 'swap', false, false), 'swap');
+  assert.equal(fpDrawnView('pack', 'swap', true, false), 'pack');
+  // Apuntando o recargando no se cambia (el de siempre se queda arriba)
+  assert.equal(fpDrawnView('pack', 'legacy', false, true), 'legacy');
+  assert.equal(fpDrawnView('pack', 'swap', true, true), 'legacy');
+  // Lo demás se dibuja tal cual
+  for (const v of ['wait', 'arms', 'legacy']) assert.equal(fpDrawnView(v, 'legacy', true, false), v);
 });

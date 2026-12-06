@@ -18,6 +18,8 @@
 // - Cambiar de arma: el clip nuevo arranca en 0 sin fundido (nada de manos congeladas a medias del anterior).
 // - Golpe de arma blanca (packs "melee", fpMelee.js): el clip del golpe desde 0 a la velocidad que deja el impacto en el
 //   golpe del juego; corta el sacar y el golpe anterior con un fundido corto (PACK_FADE.melee) y al acabar, quieto.
+// - Qué se dibuja en mano (fpViewFor, fpDrawnView): el pack, los brazos del pack con nuestra arma, nada mientras cargan
+//   o el viewmodel de siempre solo si la carga falla.
 
 /** Fundidos (s) de cada transición: el rig mezcla el clip anterior con el nuevo durante ese tiempo. */
 export const PACK_FADE = Object.freeze({ fire: 0.04, reload: 0.12, idle: 0.15, cancel: 0.18, phase: 0.05, melee: 0.06 });
@@ -272,4 +274,47 @@ function phaseStep(s, clips, p) {
   }
   s.time = Math.min(1, Math.max(0, (s.progress - ph.from) / len)) * (clips[ph.clip] || 0);
   return s;
+}
+
+/**
+ * Espera máxima (s) del pack o de los brazos del pack de la ranura en mano antes de mostrar el viewmodel de siempre: una
+ * carga que no llega (sin red) no deja la mano vacía para siempre. Con la precarga del lobby nunca se llega aquí.
+ */
+export const FP_WAIT_MAX_S = 4;
+
+/**
+ * Qué toca dibujar en primera persona con la ranura en mano (viewmodel.js, cada fotograma; sin asignaciones):
+ *  - 'pack': el rig del pack (brazos + arma del pack, fpPackRig.js);
+ *  - 'arms': los brazos del pack con nuestra arma (fpArms.js: pesadas, explosivos; también al curarse);
+ *  - 'wait': nada, el pack o los brazos aún cargan (el de siempre nunca asoma antes);
+ *  - 'legacy': el viewmodel de siempre (brazos del soldado + arma), solo si la carga falló (o no llega en
+ *    FP_WAIT_MAX_S) o la ranura no tiene ni pack ni brazos del pack.
+ * @param {boolean} hasPack la ranura (o el arma blanca elegida) tiene pack propio
+ * @param {'ready' | 'loading' | 'failed'} pack estado de la carga de ese pack
+ * @param {boolean} usesArms la ranura se sostiene con los brazos del pack (o se está curando)
+ * @param {'ready' | 'loading' | 'failed'} arms estado de la carga de los brazos del pack
+ * @param {number} [waitedS] tiempo que lleva esperando esa carga con la ranura en mano (s)
+ * @returns {'pack' | 'arms' | 'wait' | 'legacy'}
+ */
+export function fpViewFor(hasPack, pack, usesArms, arms, waitedS = 0) {
+  const st = hasPack ? pack : usesArms ? arms : null;
+  if (st === 'ready') return hasPack ? 'pack' : 'arms';
+  if (st === 'loading' && waitedS <= FP_WAIT_MAX_S) return 'wait';
+  return 'legacy';
+}
+
+/**
+ * Lo que se dibuja este fotograma: lo que toca (fpViewFor) salvo el cambio al pack con el viewmodel de siempre en
+ * pantalla (cargó al reintentar tras un fallo o pasado FP_WAIT_MAX_S): el de siempre baja ('swap', resorte de sacar a
+ * 0) y, ya abajo, sale el pack; apuntando o recargando no se cambia ('legacy'). Desde nada o desde otra arma, ya.
+ * @param {'pack' | 'arms' | 'wait' | 'legacy'} want
+ * @param {'pack' | 'arms' | 'wait' | 'legacy' | 'swap'} prev lo dibujado el fotograma anterior
+ * @param {boolean} lowered el arma de siempre ya está abajo (fuera de cuadro)
+ * @param {boolean} busy apuntando o recargando
+ * @returns {'pack' | 'arms' | 'wait' | 'legacy' | 'swap'}
+ */
+export function fpDrawnView(want, prev, lowered, busy) {
+  if (want !== 'pack' || (prev !== 'legacy' && prev !== 'swap')) return want;
+  if (busy) return 'legacy';
+  return lowered && prev === 'swap' ? 'pack' : 'swap';
 }

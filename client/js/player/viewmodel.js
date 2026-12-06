@@ -21,7 +21,8 @@ import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
 import { packCasingDelay, packCasingDropProgress } from './packCasing.js';
 import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
-import { hasFpPack, loadFpPack } from './fpPackRig.js';
+import { hasFpPack, loadFpPack, prefetchFpFiles } from './fpPackRig.js';
+import { fpViewFor, fpDrawnView } from './fpPackState.js';
 import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
@@ -103,8 +104,11 @@ const _fpPinOff = new THREE.Vector3();
 const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 /** Campo de visión vertical (°) de la cámara del arma; los packs animados traen el suyo (fpPackRig.js). */
 const FP_FOV = 60;
-/** Rig de pack que se acaba de cargar con su ranura en la mano: el arma actual baja hasta aquí y sube la del pack. */
+/** Pack que llega con el viewmodel de siempre en pantalla (tras un fallo): este baja hasta aquí y sube el del pack. */
 const PACK_SWAP_AT = 0.06;
+/** Cede el hilo hasta un momento libre entre fotogramas (precarga de packs). */
+const nextIdle = () =>
+  new Promise((resolve) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 500 }) : setTimeout(resolve, 30)));
 /** Reintento de un pack que no cargó (ms): se duplica en cada fallo hasta PACK_RETRY_MAX_MS. */
 const PACK_RETRY_MS = 4000;
 const PACK_RETRY_MAX_MS = 60000;
@@ -350,13 +354,18 @@ export class FirstPersonWeaponRig {
     this.recoilPitch = 0;
     this.meleeProgress = 0;
     this.flashTimer = 0;
-    // Packs animados de primera persona (brazos + arma, fpPackRig.js): ranura -> { rig, failed }; se cargan la primera
-    // vez que se equipa (o se recoge) el arma. activePack = el rig que se dibuja en lugar de brazos + arma de la ranura
+    // Packs animados de primera persona (brazos + arma, fpPackRig.js): clave -> { rig, failed }; el rig se construye al
+    // recoger (o equipar) el arma, el del arma blanca ya en la precarga (preloadPacks). activePack = el rig que se dibuja
+    // en lugar de brazos + arma de la ranura
     this.packs = new Map();
     this.activePack = null;
-    this.packSwapPending = false;
-    // Brazos del pack (sin arma) para las ranuras sin pack propio (fpArms.js): se cargan la primera vez que hacen falta;
-    // mientras, los del soldado. _packArmsMode = los brazos del pack sostienen el arma de la ranura en este fotograma
+    // Lo que se dibujó en mano el último fotograma (fpPackState.fpDrawnView: 'pack', 'arms', 'wait' = nada mientras
+    // carga, 'legacy' = el de siempre si falló, 'swap' = el de siempre bajando) y cuánto lleva la ranura sin su rig (s)
+    this._fpView = 'wait';
+    this._waitS = 0;
+    this._preload = null;
+    // Brazos del pack (sin arma) para las ranuras sin pack propio y al curarse (fpArms.js): precargados en el lobby (o la
+    // primera vez que hacen falta). _packArmsMode = los brazos del pack sostienen el arma de la ranura en este fotograma
     this.packArms = null;
     this._packArmsReady = null;
     this._packArmsFails = 0;
@@ -450,8 +459,9 @@ export class FirstPersonWeaponRig {
   }
 
   /**
-   * Empieza a cargar el pack de la ranura (una vez). Mientras carga se ve el viewmodel de siempre; al estar listo (y
-   * con sus shaders compilados) update() lo cambia sin salto: el arma actual baja y sube la del pack.
+   * Empieza a cargar el pack de la ranura (una vez; los bytes, de la precarga). Mientras carga no se ve nada en la mano
+   * (fpPackState.fpViewFor) y al estar listo (con sus shaders compilados) update() lo saca con su clip de sacar; el
+   * viewmodel de siempre solo si la carga falla.
    * @param {string} slot
    */
   ensurePack(slot) {
@@ -493,7 +503,6 @@ export class FirstPersonWeaponRig {
           return null;
         }
         e.rig = rig;
-        if (this.currentWeapon === slot && this.packKeyOf(slot) === key) this.packSwapPending = true;
         return rig;
       })
       .catch((err) => {
@@ -504,6 +513,60 @@ export class FirstPersonWeaponRig {
         return null;
       });
     return entry;
+  }
+
+  /**
+   * Estado de la carga del pack `key` (fpPackState.fpViewFor): un pack que ya falló una vez cuenta como fallido también
+   * mientras se reintenta (se ve el de siempre hasta que llegue).
+   * @param {string | null} key
+   * @returns {'ready' | 'loading' | 'failed'}
+   */
+  packStatus(key) {
+    const e = key ? this.packs.get(key) : null;
+    if (e?.rig) return 'ready';
+    return e && (e.failed || e.fails > 0) ? 'failed' : 'loading';
+  }
+
+  /** Estado de la carga de los brazos del pack (como packStatus). @returns {'ready' | 'loading' | 'failed'} */
+  armsStatus() {
+    if (this.packArms) return 'ready';
+    return this._packArmsFails > 0 ? 'failed' : 'loading';
+  }
+
+  /** Rig del pack de la ranura en mano, si ya cargó. */
+  currentRig() {
+    return this.packs.get(this.packKeyOf(this.currentWeapon))?.rig || null;
+  }
+
+  /** ¿Se dibuja el arma de la ranura (con los brazos del pack o los del soldado) según lo último dibujado? */
+  holderShown() {
+    const v = this._fpView;
+    return v === 'arms' || v === 'legacy' || v === 'swap';
+  }
+
+  /**
+   * Precarga en segundo plano (main.js, ya en el lobby, antes de la primera partida): los brazos del pack (explosivos,
+   * pesadas, curarse) y el pack del arma blanca elegida (todos empiezan con ella) construidos y con sus shaders
+   * compilados; después los bytes de los demás packs (fpPackRig.prefetchFpFiles), uno tras otro y cediendo el hilo entre
+   * cada paso. Los rigs de las armas de fuego se construyen desde memoria al recogerlas (syncPacks) y se liberan al
+   * soltarlas; los bytes se quedan. Una sola vez.
+   * @param {THREE.WebGLRenderer} [renderer] para precompilar (si no, el del primer render)
+   * @returns {Promise<number>} bytes de los GLB precargados
+   */
+  preloadPacks(renderer) {
+    if (renderer) this._renderer = renderer;
+    this._preload ??= (async () => {
+      await this.ensurePackArms();
+      await nextIdle();
+      const melee = this.packKeyOf('fists');
+      if (melee) await this.ensurePack('fists')?.ready;
+      await nextIdle();
+      return prefetchFpFiles(melee ? [melee] : []);
+    })().catch((err) => {
+      console.warn('[viewmodel] precarga de packs incompleta:', err?.message || err);
+      return 0;
+    });
+    return this._preload;
   }
 
   /**
@@ -564,12 +627,9 @@ export class FirstPersonWeaponRig {
     if (prev && prev !== rig) {
       prev.root.visible = false;
       if (prev.flash) prev.flash.visible = false;
-      // El arma de la ranura vuelve a verse si sigue en la mano (pack quitado sin cambiar de arma)
-      const old = this.models[prev.slot];
-      if (old) old.visible = prev.slot === this.currentWeapon;
+      // El arma de la ranura (pack quitado sin cambiar de arma) la vuelve a mostrar update() si toca (fpViewFor)
     }
     this.activePack = rig;
-    this.packSwapPending = false;
     if (rig) {
       rig.root.visible = true;
       rig.equip();
@@ -634,7 +694,7 @@ export class FirstPersonWeaponRig {
       disposeWeaponMesh(old.userData.weaponMesh, isSharedArmasV1Geometry);
       old.removeFromParent();
       const fresh = this.buildArmedRig(k, skins?.[k]);
-      fresh.visible = k === this.currentWeapon;
+      fresh.visible = k === this.currentWeapon && !this.activePack && this.holderShown();
       this.models[k] = fresh;
       this.pivot.add(fresh);
     }
@@ -644,8 +704,8 @@ export class FirstPersonWeaponRig {
   }
 
   /**
-   * Otra arma blanca en la ranura fists: con el mismo pack se cambia el modelo en la mano; con otro (o ninguno) se quita
-   * el anterior y, si está en la mano, se pide el nuevo (mientras carga, el machete por código).
+   * Otra arma blanca en la ranura fists: con el mismo pack se cambia el modelo en la mano; con otro se quita el anterior
+   * y se pide el nuevo (ya precargado si está en la mano o desde la precarga: siempre se tiene; mientras carga, nada).
    */
   onMeleeSkinChange() {
     const key = this.packKeyOf('fists');
@@ -657,7 +717,7 @@ export class FirstPersonWeaponRig {
         this.releasePack(k, entry);
       }
     }
-    if (this.currentWeapon === 'fists' && !this.activePack) this.ensurePack('fists');
+    if (this._preload || this.currentWeapon === 'fists') this.ensurePack('fists');
   }
 
   /**
@@ -702,10 +762,15 @@ export class FirstPersonWeaponRig {
     this._reloadS.vel = 0;
     if (this.propMag) this.propMag.visible = false;
     this.currentWeapon = applyActiveWeaponVisibility(this.models, this.modelKeys, this.currentWeapon, key);
-    // Pack animado de la ranura: si ya cargó se ve en lugar de brazos + arma; si no, se pide y mientras tanto el de siempre
+    // Pack animado de la ranura: si ya cargó se ve en lugar de brazos + arma; si no, se pide y mientras tanto nada (ni el
+    // arma ni los brazos de siempre: fpViewFor); lo mismo con los brazos del pack de las armas sin pack propio
     const entry = this.ensurePack(key);
     this.showPack(entry?.rig || null);
     if (usesPackArms(key)) this.ensurePackArms();
+    const packKey = this.packKeyOf(key);
+    this._waitS = 0;
+    this._fpView = this.activePack ? 'pack' : fpViewFor(Boolean(packKey), this.packStatus(packKey), usesPackArms(key), this.armsStatus());
+    this.models[key].visible = this.holderShown();
   }
 
   addMouseSway(dx, dy) {
@@ -942,7 +1007,7 @@ export class FirstPersonWeaponRig {
       return projectViewmodelPoint(_fpMuzzle, this.camera, worldCamera, Math.max(0.3, -_fpMuzzle.z), out);
     }
     const mesh = this.models[this.currentWeapon]?.userData.weaponMesh;
-    if (!mesh || this.currentWeapon === 'fists' || !this.pivot.visible) return null;
+    if (!mesh || this.currentWeapon === 'fists' || !this.pivot.visible || this._fpView === 'wait') return null;
     const sup = this.suppressorMount[this.currentWeapon];
     if (sup) {
       // Tapa frontal del silenciador (userData.capZ del modelo, escalado por su largo)
@@ -1100,8 +1165,14 @@ export class FirstPersonWeaponRig {
     this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {
       this.flashLight.intensity = 0;
-      // Pack recién cargado con el arma fuera de la vista (tercera persona, mira con máscara): se cambia ya, sin que se note
-      if (this.packSwapPending && !this.activePack) this.showPack(this.packs.get(this.packKeyOf(this.currentWeapon))?.rig || null);
+      // Pack ya cargado con el arma fuera de la vista (tercera persona, mira con máscara): se cambia ya, sin que se note
+      if (!this.activePack) {
+        const rig = this.currentRig();
+        if (rig) {
+          this.showPack(rig);
+          this._fpView = 'pack';
+        }
+      }
       // Al volver a verse (p. ej. apuntar desde tercera persona) el arma sube a la mira desde la cadera, siempre igual
       this._adsS.value = 0;
       this._adsS.vel = 0;
@@ -1112,27 +1183,42 @@ export class FirstPersonWeaponRig {
     // El arma de salida (el machete, equipado sin setWeapon) pide su pack la primera vez que se ve en primera persona
     const curKey = this.packKeyOf(this.currentWeapon);
     if (curKey && !this.packs.has(curKey)) this.ensurePack(this.currentWeapon);
-    // Pack recién cargado con su ranura en la mano: cuando no se apunta ni se recarga, el arma actual baja (resorte de
-    // equipar hacia 0) y abajo se cambia por el rig del pack, que sube con su clip de sacar (o con el del código)
-    const swapEntry = this.packSwapPending && !this.activePack ? this.packs.get(this.packKeyOf(this.currentWeapon)) : null;
-    if (this.packSwapPending && !swapEntry?.rig) this.packSwapPending = false;
-    const swapping = Boolean(swapEntry?.rig) && !info.reloading && !info.aimingZoom;
-    if (swapping && this.equipBlend <= PACK_SWAP_AT) {
-      this.showPack(swapEntry.rig);
+    // Brazos del pack con el arma de la ranura (armas sin pack propio, fpArms.js); curándose también los del pack
+    const armsSlot = usesPackArms(this.currentWeapon);
+    if ((armsSlot || info.isHealing) && !this.packArms && !this._packArmsReady && performance.now() >= this._packArmsRetryAt) this.ensurePackArms();
+    // Qué se dibuja (fpPackState.js): el pack, los brazos del pack con nuestra arma, nada mientras cargan o el de siempre
+    // si fallaron. El pack que llega con nada en pantalla sale ya (con su clip de sacar, o el resorte desde abajo); con
+    // el de siempre en pantalla (tras un fallo) este baja antes, sin apuntar ni recargar
+    const want = fpViewFor(Boolean(curKey), this.packStatus(curKey), armsSlot, this.armsStatus(), this._waitS);
+    const busy = Boolean(info.reloading || info.aimingZoom);
+    const drawn = want === 'pack' && this.activePack ? 'pack' : fpDrawnView(want, this._fpView, this.equipBlend <= PACK_SWAP_AT, busy);
+    if (drawn === 'pack' && !this.activePack) {
+      this.showPack(this.currentRig());
+      this._equipS.value = 0;
+      this._equipS.vel = 0;
+    } else if (drawn !== 'pack' && this.activePack) {
+      this.showPack(null); // pack liberado con la ranura en la mano (otra arma blanca)
+    }
+    // Lo que sube desde nada (brazos del pack ya cargados, o el de siempre si la carga falló) sube desde abajo
+    if (this._fpView === 'wait' && (drawn === 'arms' || drawn === 'legacy')) {
       this._equipS.value = 0;
       this._equipS.vel = 0;
     }
+    this._waitS = drawn === 'pack' || drawn === 'arms' ? 0 : this._waitS + dt;
+    this._fpView = drawn;
     const pack = this.activePack;
-    if (pack) {
-      if (holder?.visible) holder.visible = false;
-    } else if (holder) {
-      this.ensureAnchors(this.currentWeapon);
-      this.solveClearance(holder, this.currentWeapon);
+    const shown = drawn === 'arms' || drawn === 'legacy' || drawn === 'swap';
+    if (holder) {
+      if (holder.visible !== shown) holder.visible = shown;
+      if (shown) {
+        this.ensureAnchors(this.currentWeapon);
+        this.solveClearance(holder, this.currentWeapon);
+      }
     }
-    // Brazos del pack con el arma de la ranura (armas sin pack propio, fpArms.js); curándose también los del pack
-    if (info.isHealing && !this.packArms && !this._packArmsReady && performance.now() >= this._packArmsRetryAt) this.ensurePackArms();
+    // Nada en la mano: sin golpe por código a medias cuando llegue el pack
+    if (drawn === 'wait') this.meleeProgress = 0;
     this._rocketLoaded = info.magAmmo == null || info.magAmmo > 0;
-    const packArms = !pack && this.packArms && usesPackArms(this.currentWeapon) && holder?.userData.weaponMesh ? this.packArms : null;
+    const packArms = drawn === 'arms' && holder?.userData.weaponMesh ? this.packArms : null;
     this._packArmsMode = packArms;
     const mountNow = pack ? pack.sightMount : this.sightMount[this.currentWeapon];
 
@@ -1161,7 +1247,7 @@ export class FirstPersonWeaponRig {
     }
     this.sprintBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._sprintS, canSprint ? 1 : 0, FP_OMEGA.sprint, dt)));
     this.slideBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._slideS, info.isSliding ? 1 : 0, FP_OMEGA.slide, dt)));
-    this.equipBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._equipS, swapping ? 0 : 1, FP_OMEGA.equip, dt)));
+    this.equipBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._equipS, drawn === 'swap' ? 0 : 1, FP_OMEGA.equip, dt)));
     this.reloadBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._reloadS, info.reloading && this.currentWeapon !== 'fists' ? 1 : 0, FP_OMEGA.reload, dt)));
 
     const freq = info.moving && info.onGround && !info.isSliding ? (info.sprinting ? 12.5 : 8.5) : 1.9;
@@ -1277,7 +1363,7 @@ export class FirstPersonWeaponRig {
     // LA DERECHA y arriba (nunca por el centro), la granada sale de la mano y el brazo baja antes de volver a subir
     let grenadeHidden = false;
     this.pinHand = null;
-    if (isThrowable) this.updatePinPull(dt, holder?.userData.weaponMesh);
+    if (isThrowable) this.updatePinPull(dt, shown ? holder?.userData.weaponMesh : null);
     if (isThrowable) {
       if (this.cooking && this.throwT === 0) {
         // Mientras se quita el seguro la granada sube y se acerca al centro (la mano de apoyo llega a la anilla)
@@ -1319,8 +1405,9 @@ export class FirstPersonWeaponRig {
       this.lightT = -1;
     }
 
-    // Con el pack animado la recarga, el cerrojo y las manos los trae su clip: el arma de la ranura no se usa
-    const wMesh = pack ? null : holder?.userData.weaponMesh;
+    // Con el pack animado la recarga, el cerrojo y las manos los trae su clip: el arma de la ranura no se usa (ni sin nada
+    // en la mano)
+    const wMesh = shown ? holder?.userData.weaponMesh : null;
     let reloadHand = null;
     const prop = this.reloadBlend > 0.001 && wMesh ? this.getPropMag() : this.propMag;
     if (wMesh) {
@@ -1407,7 +1494,7 @@ export class FirstPersonWeaponRig {
       }
     }
 
-    // RPG-7 con los brazos del soldado (aún sin los del pack): el cohete montado también solo si queda uno (o desde que
+    // RPG-7 con los brazos del soldado (si los del pack no cargaron): el cohete montado también solo si queda uno (o desde que
     // la recarga lo mete); con los del pack lo lleva sampleArmsReload
     if (wMesh && !packArms && this.currentWeapon === 'rocket_launcher') {
       const rk = this.rocketParts(wMesh);
@@ -1435,6 +1522,8 @@ export class FirstPersonWeaponRig {
         if (flash) flash.visible = false;
         this.flashLight.intensity = 0;
       }
+    } else {
+      this.flashLight.intensity = 0;
     }
 
     if (packArms && !isThrowable) _fpPackRoot.add(_fpPos); // con el arma: se trasladan con ella (también al apuntar)
@@ -1720,17 +1809,28 @@ export class FirstPersonWeaponRig {
     const pa = this.packArms;
     if (info.isHealing || this.currentWeapon !== 'throwable' || !this._packArmsMode) this.hideFlames();
     if (info.isHealing && this.pivot.visible) {
-      // Con los brazos del pack ya cargados, se cura con ellos (las mismas manos que las armas)
-      if (pa) {
+      // Con los brazos del pack (las mismas manos que las armas); mientras cargan, nada; los del soldado si fallaron
+      const heal = fpViewFor(false, 'loading', true, this.armsStatus());
+      if (heal === 'arms') {
         if (arms) arms.root.visible = false;
         this.solvePackHeal(info);
-      } else if (arms) {
+      } else if (heal === 'legacy' && arms) {
         this.solveHealArms(info);
+      } else {
+        if (arms) arms.root.visible = false;
+        if (this.healProps) this.healProps.visible = false;
+        this.hideMedkit();
       }
       return;
     }
     if (this.healProps) this.healProps.visible = false;
     this.hideMedkit();
+    // Nada en la mano mientras carga el pack o los brazos del pack (fpViewFor): ni los brazos del soldado
+    if (this._fpView === 'wait') {
+      if (arms) arms.root.visible = false;
+      if (pa) pa.root.visible = false;
+      return;
+    }
     if (this._packArmsMode) {
       if (arms) arms.root.visible = false;
       this.solvePackArms(wMesh, reloadHand, info, grenadeHidden);

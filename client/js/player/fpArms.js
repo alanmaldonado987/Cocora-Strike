@@ -4,7 +4,8 @@
 // tatuco cargados, explosivos lanzables y curarse. Así todas las armas se ven con las mismas manos (guantes negros y
 // dedos completos) que las de los packs.
 //
-// Se cargan una vez (la primera vez que hacen falta) y se manejan por código desde viewmodel.js:
+// Se cargan una vez (en la precarga del lobby, viewmodel.preloadPacks, o la primera vez que hacen falta) y se manejan
+// por código desde viewmodel.js:
 //  - Pose de reposo = el quieto del subfusil del pack (mano derecha en la empuñadura, izquierda en el cargador), en el
 //    espacio del rig (metros, la cámara del animador en el origen mirando a -Z). packs.json "arms.weapon" trae el marco
 //    del arma quitada: de ahí sale cómo agarra cada mano (giro de la muñeca respecto al arma y centro del puño).
@@ -21,12 +22,8 @@
 // setHandWorldQuat, setTint.
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { FINGER_BONES, GRIP_POSES, gripPoseName, stepPose } from './fpGripPoses.js';
-import { armMaterial, loadMeta } from './fpPackRig.js';
-
-const BASE = '/assets/models/fp/';
+import { armMaterial, loadMeta, loadFpGltf } from './fpPackRig.js';
 
 /**
  * Armas nuestras con los brazos del pack (medidas en el espacio del arma: +Z hacia la boca, +Y arriba, m):
@@ -59,15 +56,12 @@ export const PACK_ARMS_VIEW = Object.freeze({
 export const usesPackArms = (slot) => Object.prototype.hasOwnProperty.call(PACK_ARMS_VIEW, slot);
 
 let _loading = null;
-let _loader = null;
-/** Brazos del pack (una sola vez; si falla, el siguiente intento los vuelve a pedir). */
+/** Brazos del pack (una sola vez; si falla, el siguiente intento los vuelve a pedir; bytes de la caché de fpPackRig.js). */
 export function loadFpArms() {
   _loading ??= (async () => {
     const meta = (await loadMeta()).arms;
     if (!meta) throw new Error('packs.json sin brazos (arms)');
-    _loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await _loader.loadAsync(`${BASE}${meta.file}`);
-    return new FpArms(meta, gltf);
+    return new FpArms(meta, await loadFpGltf(meta.file));
   })().catch((err) => {
     _loading = null;
     throw err;

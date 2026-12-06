@@ -967,7 +967,7 @@ export class FirstPersonWeaponRig {
     const pack = this.activePack?.slot === weaponId ? this.activePack : null;
     if (!pack) return null;
     const cycle = pack.view?.cycleFire ? (WEAPONS[weaponId]?.fireRateMs || 0) / 1000 : 0;
-    return packCasingDelay(weaponId, pack.clips, cycle);
+    return packCasingDelay(weaponId, pack.clips, cycle, pack.firePlayed !== false);
   }
 
   /**

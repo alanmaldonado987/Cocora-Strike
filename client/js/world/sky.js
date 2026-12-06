@@ -256,7 +256,7 @@ export const skyMethods = {
     this.tracerPosAttr = tracerPosAttr;
     this.tracerColAttr = tracerColAttr;
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
-      this.tracerPool.push({ active: false, index: i, r: 1, g: 1, b: 1, ttl: 0, maxTtl: 0.08, pin: null, lx: 0, ly: 0, lz: 0 });
+      this.tracerPool.push({ active: false, index: i, r: 1, g: 1, b: 1, ttl: 0, maxTtl: 0.08, pinned: false, lx: 0, ly: 0, lz: 0 });
     }
   },
 
@@ -314,7 +314,7 @@ export const skyMethods = {
   /** Apaga una trazadora (alfa 0 y longitud 0). */
   clearTracer(t) {
     t.active = false;
-    t.pin = null;
+    t.pinned = false;
     const a = t.index * 2;
     this.tracerPosAttr.setXYZ(a, 0, -1000, 0);
     this.tracerPosAttr.setXYZ(a + 1, 0, -1000, 0);

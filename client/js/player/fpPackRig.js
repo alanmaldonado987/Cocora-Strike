@@ -608,7 +608,9 @@ export class FpPackRig {
   /** Un disparo: el clip `fire` o, si el pack no lo trae, el cerrojo por código. */
   fire() {
     const cycle = this.view.cycleFire ? (WEAPONS[this.slot]?.fireRateMs || 0) / 1000 : 0;
-    if (!packFire(this.state, this.clips, cycle) && this.bolt) this.boltT = 1e-4;
+    /** El clip `fire` arrancó con este disparo (si no, p. ej. aún sacando el arma, no hay vaina: packCasing.js). */
+    this.firePlayed = packFire(this.state, this.clips, cycle);
+    if (!this.firePlayed && this.bolt) this.boltT = 1e-4;
   }
 
   /**

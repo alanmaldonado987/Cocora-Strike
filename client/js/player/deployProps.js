@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { markSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
 import { AMMO_POUCH } from './deployHands.js';
+import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
 
 /**
  * Armas emplazadas, construidas en código: el tubo se inclina con el mismo ángulo con el que el servidor lanza la
@@ -190,6 +191,7 @@ export function createMortarRound(kind = 'mortar') {
  */
 const _tripodGeoCache = new Map();
 const _tv = new THREE.Vector3();
+const _levelQ = new THREE.Quaternion();
 
 function levelTripodModel(spec) {
   const model = createCocoraModel(spec.model);
@@ -210,7 +212,12 @@ function levelTripodModel(spec) {
   });
   const tip = model.userData.muzzleTip;
   if (tip) tip.position.applyMatrix4(level);
-  model.userData.boreTip?.position.applyMatrix4(level); // boca real (cocoraAssets `bore`), nivelada igual
+  const bore = model.userData.boreTip;
+  if (bore) {
+    // Boca real (cocoraAssets `bore`), nivelada igual: posición y dirección del cañón
+    bore.position.applyMatrix4(level);
+    bore.quaternion.premultiply(_levelQ.setFromRotationMatrix(level));
+  }
   return model;
 }
 
@@ -283,6 +290,15 @@ function createTripodProp(weaponId, spec) {
   group.position.set(spec.gripAt.x, 0, spec.gripAt.z);
   group.userData.cradle = cradle;
   group.userData.muzzleTip = model.userData.muzzleTip || null;
+  // Boca real del cañón (si no coincide con muzzleTip, que sigue siendo el origen del disparo) y su fogonazo: el arma de
+  // la mano se oculta al emplazarla, así que el trípode lleva el suyo (soldierAvatar.triggerFireEffect)
+  group.userData.boreTip = model.userData.boreTip || null;
+  const flashAt = group.userData.boreTip || group.userData.muzzleTip;
+  if (flashAt) {
+    const flash = createMuzzleFlash(muzzleFlashScale(weaponId));
+    flashAt.add(flash);
+    group.userData.muzzleFlash = flash;
+  }
   const gripR = model.position.clone();
   group.userData.grips = [gripR, gripR.clone().add(new THREE.Vector3(spec.leftHand.x, spec.leftHand.y, spec.leftHand.z))];
   group.userData.mouth = new THREE.Vector3();

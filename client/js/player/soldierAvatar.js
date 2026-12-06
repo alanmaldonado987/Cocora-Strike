@@ -1301,7 +1301,9 @@ export function createSoldierAvatar(
         st.deployDropT = 0;
         return;
       }
-      const fl = weapons[st.activeWeapon]?.userData?.muzzleFlash;
+      let fl = weapons[st.activeWeapon]?.userData?.muzzleFlash;
+      // Ametralladora emplazada: el fogonazo del arma del trípode (la de la mano está oculta)
+      for (const g of deployProps.values()) if (g?.visible && g.userData.muzzleFlash) fl = g.userData.muzzleFlash;
       if (fl && st.activeWeapon !== 'fists' && !suppressed) {
         fl.userData.baseScale ??= fl.scale.x;
         fl.scale.setScalar(fl.userData.baseScale * (0.8 + Math.random() * 0.45));
@@ -1377,7 +1379,7 @@ export function createSoldierAvatar(
       for (const g of deployProps.values()) {
         if (g?.visible && g.userData.muzzleTip) {
           root.updateMatrixWorld(true);
-          return g.userData.muzzleTip.getWorldPosition(targetOut);
+          return ((visual && g.userData.boreTip) || g.userData.muzzleTip).getWorldPosition(targetOut);
         }
       }
       return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut, visual);

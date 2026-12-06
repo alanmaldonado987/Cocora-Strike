@@ -47,9 +47,10 @@ export const COCORA_MODELS = Object.freeze({
   // M249: la boca real (centro del último centímetro del cañón) 7 cm por encima de muzzleTip
   m249: { url: 'weapons/m249.glb', size: 1.04, yaw: Math.PI, grip: 0.25, hand: [0.02, 0], bore: [0.12, 0.775] },
   rpg7: { url: 'weapons/rpg7.glb', size: 0.95, yaw: Math.PI, grip: 0.44, hand: [-0.03, 0] },
-  // M2: el cañón sube 26° sobre su trípode. `bore` = [y, z] de la boca real medida en el modelo: ahí va el fogonazo
-  // (muzzleTip, a media altura de la caja, queda 37 cm por debajo del cañón; lo siguen usando las poses y el disparo)
-  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3, bore: [0.445, 1.115] },
+  // M2: el cañón sube 26° sobre su trípode. `bore` = [y, z, cabeceo°] de la boca real medida en el modelo y hacia
+  // dónde apunta el cañón: ahí va el fogonazo (muzzleTip, a media altura de la caja, queda 37 cm por debajo del cañón;
+  // lo siguen usando las poses y el disparo)
+  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3, bore: [0.445, 1.115, 26] },
   mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
   // Cuchillos de los packs de primera persona de DJMaesen (tools/import_fp_pack.mjs "melee.export"): hoja hacia +Z,
@@ -266,6 +267,7 @@ export function createCocoraModel(key) {
     if (bore) {
       const b = new THREE.Object3D();
       b.position.set(0, bore[0], bore[1]);
+      b.rotation.x = -THREE.MathUtils.degToRad(bore[2] || 0); // +Z del fogonazo a lo largo del cañón
       root.add(b);
       root.userData.boreTip = b;
     }

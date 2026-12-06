@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PACK_EJECT, packCasingDelay, packCasingDropProgress, packFireSpeed } from '../client/js/player/packCasing.js';
+import { PACK_EJECT, PACK_NO_CASING, packCasingDelay, packCasingDropProgress, packFireSpeed } from '../client/js/player/packCasing.js';
 import { packFire, packEquip, createPackState, reloadPhases } from '../client/js/player/fpPackState.js';
 import { planReload } from '../shared/reloadPlan.js';
 import { WEAPONS } from '../shared/config.js';
@@ -63,4 +63,12 @@ test('revólver: los casquillos caen con el extractor de reload_open, no a 0.36 
   }
   assert.equal(packCasingDropProgress('revolver', null, REVOLVER), null, 'sin fases (sin pack)');
   assert.equal(packCasingDropProgress('pistol', [], PISTOL), null);
+});
+
+test('vainas: si el pack no llegó a reproducir el disparo (aún sacando el arma), sin vaina (-1)', () => {
+  assert.equal(packCasingDelay('shotgun', SHOTGUN, 0.78, false), PACK_NO_CASING);
+  assert.equal(packCasingDelay('pistol', PISTOL, 0, false), PACK_NO_CASING);
+  assert.ok(PACK_NO_CASING < 0);
+  // Ranura sin instante medido: lo de siempre aunque no haya clip
+  assert.equal(packCasingDelay('smg', { fire: 0.233 }, 0, false), null);
 });

@@ -38,7 +38,7 @@ import {
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
 import { planReload } from '/shared/reloadPlan.js';
-import { matchShotVisual } from './muzzleProject.js';
+import { claimShotVisual } from './muzzleProject.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
@@ -54,9 +54,12 @@ const _fireTmp = new THREE.Vector3();
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
 const _fxQuat = new THREE.Quaternion();
+/** Efectos de un disparo propio (onShotFx): un solo objeto reutilizado. */
+const _fxShot = { weapon: '', muzzle: _fxMuzzle, forward: _fireCamDir, casingDelay: /** @type {number | null} */ (null), view: /** @type {THREE.Camera | null} */ (null) };
 /**
  * Disparos propios en primera persona a la espera del eco del servidor: boca, cámara y apuntado del instante del
  * disparo (t < 0 = libre). main.js los usa para el inicio de la trazadora (muzzleProject.tracerVisualStart).
+ * eye: posición de la cámara (con el balanceo y el resorte de agacharse; el origen que se manda no los lleva).
  */
 const _shotVisuals = Array.from({ length: 8 }, () => ({
   t: -1,
@@ -64,6 +67,7 @@ const _shotVisuals = Array.from({ length: 8 }, () => ({
   ox: 0,
   oy: 0,
   oz: 0,
+  eye: new THREE.Vector3(),
   muzzle: new THREE.Vector3(),
   forward: new THREE.Vector3(),
   up: new THREE.Vector3(),
@@ -516,7 +520,11 @@ export const weaponMethods = {
       } else {
         _fxMuzzle.copy(_fireShotOrigin);
       }
-      this.onShotFx({ weapon: this.equipped, muzzle: _fxMuzzle, forward: _fireCamDir, casingDelay });
+      // view: en primera persona la vaina demorada sale de la ventana de expulsión de ese momento (sigue a la cámara)
+      _fxShot.weapon = this.equipped;
+      _fxShot.casingDelay = casingDelay;
+      _fxShot.view = this.viewMode === 'first' ? this.camera : null;
+      this.onShotFx(_fxShot);
     }
 
     const slot = _shotPayloadPool[_shotPayloadCursor];
@@ -765,6 +773,7 @@ export const weaponMethods = {
     s.ox = origin.x;
     s.oy = origin.y;
     s.oz = origin.z;
+    this.camera.getWorldPosition(s.eye);
     s.muzzle.copy(muzzle);
     s.forward.copy(forward);
     s.up.set(0, 1, 0).applyQuaternion(this.camera.getWorldQuaternion(_fxQuat));
@@ -772,15 +781,15 @@ export const weaponMethods = {
   },
 
   /**
-   * El disparo propio guardado que corresponde a un eco del servidor (y lo libera), o null.
+   * El disparo propio guardado que corresponde a un eco del servidor (lo libera, y descarta los más viejos sin eco), o
+   * null. El objeto devuelto vale hasta el siguiente disparo.
    * @param {{x:number,y:number,z:number}} origin
+   * @param {{x:number,y:number,z:number}} end impacto del eco
    * @param {string} weapon
    */
-  takeShotVisual(origin, weapon) {
-    const i = matchShotVisual(_shotVisuals, origin, weapon, performance.now());
-    if (i < 0) return null;
-    _shotVisuals[i].t = -1;
-    return _shotVisuals[i];
+  takeShotVisual(origin, end, weapon) {
+    const i = claimShotVisual(_shotVisuals, origin, end, weapon, performance.now());
+    return i < 0 ? null : _shotVisuals[i];
   },
 
   /** Boca del arma de primera persona en el mundo (fogonazo y origen visual de la trazadora); false si no se ve. */

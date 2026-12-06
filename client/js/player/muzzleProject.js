@@ -45,12 +45,12 @@ export function projectViewmodelPoint(pointInVmCamera, vmCamera, worldCamera, de
  * Cómo se ve la trazadora propia en primera persona (tracerVisualStart):
  *  - adsKeepDrop: fracción de la caída de la boca bajo la línea de mira que conserva al apuntar del todo (0 = sale del
  *    ojo y se vería como un punto; 0.5 = una raya corta, ~10 px a 960x540, que sube recta a la cruz desde debajo).
- *  - skipHip / skipAds: metros del tramo boca→impacto que no se dibujan (en cadera / apuntando): el fogonazo ya tapa
- *    los primeros centímetros y, al apuntar, la raya arranca justo bajo la cruz y no sobre el arma. (El inicio además
- *    queda pegado a la cámara mientras dura la trazadora, toViewLocal: al moverse no se ladea.)
+ *  - skipHip / skipAds: metros del tramo boca→impacto que no se dibujan (en cadera / apuntando): en cadera solo lo que
+ *    tapa el fogonazo (la raya sale de la boca); al apuntar, la raya arranca justo bajo la cruz y no sobre el arma. (El
+ *    inicio además sigue cada fotograma a la cámara y a la boca, pinnedTracerStart: al moverse no se ladea.)
  *  - skipMaxFrac: tope del salto como fracción del tramo (disparos cortos contra una pared cercana).
  */
-export const TRACER_VIEW = Object.freeze({ adsKeepDrop: 0.5, skipHip: 0.3, skipAds: 0.6, skipMaxFrac: 0.35 });
+export const TRACER_VIEW = Object.freeze({ adsKeepDrop: 0.5, skipHip: 0.1, skipAds: 0.6, skipMaxFrac: 0.35 });
 
 /**
  * Inicio visible de la trazadora propia en primera persona. En cadera sale de la boca (proyectada) y converge al
@@ -121,26 +121,47 @@ export function tracerVisualStart(eye, forward, up, muzzle, end, adsBlend, out, 
 export const SHOT_VISUAL_MAX_AGE_MS = 1500;
 
 /**
- * Disparo propio guardado al disparar (boca, cámara y apuntado de ese instante) que corresponde a un eco del servidor:
- * mismo arma, mismo origen (el ojo que se mandó; a menos de 5 cm) y reciente. Entre varios, el más viejo (los ecos llegan
- * en orden). Así la trazadora sale de donde estaba la boca al disparar, no de donde quedó tras el retroceso y la latencia.
- * @param {{ t: number, weapon: string, ox: number, oy: number, oz: number }[]} slots t < 0 = libre
+ * Reclama el disparo propio guardado al disparar (boca, cámara y apuntado de ese instante) que corresponde a un eco
+ * del servidor: mismo arma, mismo origen (el ojo que se mandó; a menos de 5 cm) y reciente; entre varios, el que
+ * apuntaba hacia el impacto (el retroceso cambia la mira de un tiro al siguiente; empate: el más viejo, los ecos llegan en
+ * orden). Lo libera y descarta los más viejos del mismo arma que siguen sin eco (el servidor no los aceptó): así un tiro
+ * rechazado no desplaza el emparejamiento de los siguientes.
+ * @param {{ t: number, weapon: string, ox: number, oy: number, oz: number, forward: {x:number,y:number,z:number} }[]} slots
+ *   t < 0 = libre
  * @param {{x:number,y:number,z:number}} origin origen del eco
+ * @param {{x:number,y:number,z:number}} end impacto del eco
  * @param {string} weapon
  * @param {number} nowMs
  * @returns {number} índice, o -1 si ninguno
  */
-export function matchShotVisual(slots, origin, weapon, nowMs) {
+export function claimShotVisual(slots, origin, end, weapon, nowMs) {
+  let dx = end.x - origin.x;
+  let dy = end.y - origin.y;
+  let dz = end.z - origin.z;
+  const dl = Math.hypot(dx, dy, dz);
+  if (dl > 1e-6) {
+    dx /= dl;
+    dy /= dl;
+    dz /= dl;
+  }
   let best = -1;
+  let bestDot = -Infinity;
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
     if (s.t < 0 || s.weapon !== weapon || nowMs - s.t > SHOT_VISUAL_MAX_AGE_MS) continue;
-    const dx = s.ox - origin.x;
-    const dy = s.oy - origin.y;
-    const dz = s.oz - origin.z;
-    if (dx * dx + dy * dy + dz * dz > 0.05 * 0.05) continue;
-    if (best < 0 || s.t < slots[best].t) best = i;
+    const ox = s.ox - origin.x;
+    const oy = s.oy - origin.y;
+    const oz = s.oz - origin.z;
+    if (ox * ox + oy * oy + oz * oz > 0.05 * 0.05) continue;
+    const dot = dl > 1e-6 ? s.forward.x * dx + s.forward.y * dy + s.forward.z * dz : 1;
+    if (best < 0 || dot > bestDot + 1e-4 || (Math.abs(dot - bestDot) <= 1e-4 && s.t < slots[best].t)) {
+      best = i;
+      bestDot = dot;
+    }
   }
+  if (best < 0) return -1;
+  const t = slots[best].t;
+  for (let i = 0; i < slots.length; i++) if (slots[i].t >= 0 && slots[i].weapon === weapon && slots[i].t <= t) slots[i].t = -1;
   return best;
 }
 
@@ -173,4 +194,50 @@ export function toViewLocal(eye, forward, up, p, out) {
   out.y = dx * ux + dy * uy + dz * uz;
   out.z = -(dx * forward.x + dy * forward.y + dz * forward.z);
   return out;
+}
+
+/**
+ * Inverso de toViewLocal: punto en coordenadas de la cámara (ojo y ejes) llevado al mundo.
+ * @param {{x:number,y:number,z:number}} eye
+ * @param {{x:number,y:number,z:number}} forward unitaria
+ * @param {{x:number,y:number,z:number}} up unitaria
+ * @param {{x:number,y:number,z:number}} local
+ * @param {{x:number,y:number,z:number}} out
+ */
+export function fromViewLocal(eye, forward, up, local, out) {
+  let rx = forward.y * up.z - forward.z * up.y;
+  let ry = forward.z * up.x - forward.x * up.z;
+  let rz = forward.x * up.y - forward.y * up.x;
+  const rl = Math.hypot(rx, ry, rz) || 1;
+  rx /= rl;
+  ry /= rl;
+  rz /= rl;
+  const ux = ry * forward.z - rz * forward.y;
+  const uy = rz * forward.x - rx * forward.z;
+  const uz = rx * forward.y - ry * forward.x;
+  const lx = local.x;
+  const ly = local.y;
+  const lz = local.z;
+  out.x = eye.x + rx * lx + ux * ly - forward.x * lz;
+  out.y = eye.y + ry * lx + uy * ly - forward.y * lz;
+  out.z = eye.z + rz * lx + uz * ly - forward.z * lz;
+  return out;
+}
+
+/**
+ * Inicio de la trazadora propia en un fotograma, con la cámara ya movida en ese fotograma: desde la boca de ahora
+ * (sigue al arma con el clip de disparo y el retroceso; tracerVisualStart con el apuntado de ahora) o, si no se ve el
+ * arma, desde el punto guardado en coordenadas de la cámara (`local`, toViewLocal). El impacto queda fijo en el mundo.
+ * @param {{x:number,y:number,z:number}} eye ojo de este fotograma
+ * @param {{x:number,y:number,z:number}} forward
+ * @param {{x:number,y:number,z:number}} up
+ * @param {{x:number,y:number,z:number}|null} liveMuzzle boca proyectada de este fotograma (null si no se ve)
+ * @param {{x:number,y:number,z:number}} end impacto
+ * @param {number} adsBlend
+ * @param {{x:number,y:number,z:number}} local inicio guardado en coordenadas de la cámara
+ * @param {{x:number,y:number,z:number}} out
+ */
+export function pinnedTracerStart(eye, forward, up, liveMuzzle, end, adsBlend, local, out) {
+  if (liveMuzzle && tracerVisualStart(eye, forward, up, liveMuzzle, end, adsBlend, out)) return out;
+  return fromViewLocal(eye, forward, up, local, out);
 }

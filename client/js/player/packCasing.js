@@ -23,16 +23,21 @@ export const PACK_EJECT = Object.freeze({
   revolver: Object.freeze({ clip: 'reload_open', at: 0.62 })
 });
 
+/** Demora especial: el pack no reprodujo el disparo (aún sacando el arma), así que no expulsa vaina. */
+export const PACK_NO_CASING = -1;
+
 /**
  * Demora (s) de la vaina de un disparo con el pack de la ranura, o null si no hay instante medido (la de siempre).
  * @param {string} slot
  * @param {Record<string, number> | null | undefined} clips duraciones (s) de los clips del pack
  * @param {number} cycleSec el clip `fire` trae el cerrojo o el bombeo y acaba en este tiempo (0 si no: velocidad 1)
+ * @param {boolean} [played] el clip `fire` arrancó con este disparo (fpPackState.packFire); si no, PACK_NO_CASING
  * @returns {number | null}
  */
-export function packCasingDelay(slot, clips, cycleSec) {
+export function packCasingDelay(slot, clips, cycleSec, played = true) {
   const e = PACK_EJECT[slot];
   if (!e || e.clip !== 'fire' || !clips || !((clips.fire || 0) > 0)) return null;
+  if (!played) return PACK_NO_CASING;
   return Math.min(e.at, clips.fire) / packFireSpeed(clips, cycleSec);
 }
 

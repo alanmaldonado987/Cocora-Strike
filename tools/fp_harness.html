@@ -22,7 +22,7 @@ import { planReload } from '/shared/reloadPlan.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
-import { tracerVisualStart } from '/js/player/muzzleProject.js';
+import { tracerVisualStart, toViewLocal, pinnedTracerStart } from '/js/player/muzzleProject.js';
 import { createGunFx } from '/js/world/gunFx.js';
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
 
@@ -56,7 +56,7 @@ const gunFx = createGunFx(world, () => ({ getFloorBelowY: () => 0 }), () => cam.
 const rig = new FirstPersonWeaponRig();
 rig.setAspect(W / H);
 rig.setWeapon('fists', true);
-window.rig = rig; window.THREE = THREE;
+window.rig = rig; window.THREE = THREE; window.world = world; window.cam = cam; window.renderer = renderer;
 let tp = null;
 
 const info = { visible: true, state: 'ground', aimingZoom: false, sprinting: false, isSliding: false, isHealing: false, moving: false, onGround: true, reloading: false, reloadProgress: 0 };
@@ -95,6 +95,7 @@ window.fpShot = async (cfg) => {
   rig.setSuppressor(weapon, !!cfg.sup);
   // Cámara del juego antes de avanzar (la boca proyectada al disparar usa su FOV)
   cam.fov = ads ? (isSniper ? 22 : adsFovForSight(cfg.piggy && SIGHTS[sight]?.piggyback ? SIGHTS[sight].piggyback : sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
+  cam.position.set(0, 1.62, 0);
   cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   ovg.clearRect(0, 0, W, H);
   gunFx.clear();
@@ -105,10 +106,13 @@ window.fpShot = async (cfg) => {
     rig.scene.updateMatrixWorld(true);
     const m = rig.getMuzzleWorld(new THREE.Vector3(), cam);
     if (!m) return;
-    shot = { muzzle: m, ads: rig.adsBlend, casingDelay: rig.casingDelay(weapon) };
-    if (cfg.fx) gunFx.emitShot({ weapon, muzzle: m, forward: cam.getWorldDirection(new THREE.Vector3()), casingDelay: shot.casingDelay });
+    const fwd = cam.getWorldDirection(new THREE.Vector3());
+    shot = { muzzle: m, ads: rig.adsBlend, casingDelay: rig.casingDelay(weapon), eye: cam.position.clone(), fwd, up: new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion) };
+    if (cfg.fx) gunFx.emitShot({ weapon, muzzle: m, forward: fwd, casingDelay: shot.casingDelay, view: cam });
   };
-  const step = (n) => { for (let i = 0; i < n; i++) { rig.update(dt, info); gunFx.update(dt); } };
+  // moveX / moveZ: la cámara se desplaza (m/s) mientras avanza tras el disparo (correr de lado / adelante): la vaina
+  // demorada y la trazadora deben seguir al arma
+  const step = (n) => { for (let i = 0; i < n; i++) { if (cfg.moveX || cfg.moveZ) { cam.position.x += (cfg.moveX || 0) * dt; cam.position.z += (cfg.moveZ || 0) * dt; cam.updateMatrixWorld(); } rig.update(dt, info); gunFx.update(dt); } };
   const dt = 1 / 60;
   for (let i = 0; i < (cfg.drawT !== undefined ? Math.round(cfg.drawT * 60) : steps); i++) rig.update(dt, info);
   // Disparos: burst = tiros previos a la cadencia del arma; fire = segundos después del último tiro
@@ -156,9 +160,10 @@ window.fpShot = async (cfg) => {
   return { marks, casingDelay: shot?.casingDelay ?? null, dropAt: rig.casingDropProgress?.(weapon) ?? null, scopeOverlay, fov: cam.fov, vmFov: rig.camera.fov, pos: rig.pivot.position.toArray().map((x) => +x.toFixed(4)), pack: pk ? { clip: pk.state.clip, t: +pk.state.time.toFixed(3), speed: +pk.state.speed.toFixed(3) } : null };
 };
 // Marcas 2D: punto magenta = boca proyectada ahora (debe caer en la boca visible del arma o en la tapa del silenciador);
-// línea amarilla = trazadora con tracerVisualStart desde la boca del disparo hasta un impacto a cfg.dist m en la cruz
-// (cfg.endX/endY: desvío del impacto en m, como la dispersión); línea fucsia fina (cfg.compare) = la de antes (de la boca
-// al impacto); cruz cian = centro de la pantalla
+// línea amarilla = trazadora como en el juego en este fotograma (pinnedTracerStart: la boca de ahora, o el inicio del
+// disparo guardado respecto a la cámara) hasta un impacto a cfg.dist m de la cruz del disparo (cfg.endX/endY: desvío en
+// m, como la dispersión); línea fucsia fina (cfg.compare) = la de antes (fija en el mundo, de la boca del disparo al
+// impacto); cruz cian = centro de la pantalla
 function drawMarks(cfg, shot) {
   rig.scene.updateMatrixWorld(true);
   cam.updateMatrixWorld();
@@ -166,14 +171,16 @@ function drawMarks(cfg, shot) {
   const eye = cam.position.clone();
   const fwd = cam.getWorldDirection(new THREE.Vector3());
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
-  const right = new THREE.Vector3().crossVectors(fwd, up);
-  const end = eye.clone().addScaledVector(fwd, cfg.dist ?? 25).addScaledVector(right, cfg.endX || 0).addScaledVector(up, cfg.endY || 0);
   const now = rig.getMuzzleWorld(new THREE.Vector3(), cam);
-  const src = shot || (now ? { muzzle: now, ads: rig.adsBlend } : null);
+  const src = shot || (now ? { muzzle: now, ads: rig.adsBlend, eye, fwd, up } : null);
+  // Impacto fijo en el mundo, medido desde la cámara del disparo
+  const right0 = src ? new THREE.Vector3().crossVectors(src.fwd, src.up) : new THREE.Vector3();
+  const end = src ? src.eye.clone().addScaledVector(src.fwd, cfg.dist ?? 25).addScaledVector(right0, cfg.endX || 0).addScaledVector(src.up, cfg.endY || 0) : eye.clone();
   const res = { center: [W / 2, H / 2] };
   ovg.lineWidth = 2;
   if (src) {
-    const start = tracerVisualStart(eye, fwd, up, src.muzzle, end, src.ads, new THREE.Vector3());
+    const local = toViewLocal(src.eye, src.fwd, src.up, tracerVisualStart(src.eye, src.fwd, src.up, src.muzzle, end, src.ads, new THREE.Vector3()) || src.muzzle, new THREE.Vector3());
+    const start = cfg.pinOff ? tracerVisualStart(src.eye, src.fwd, src.up, src.muzzle, end, src.ads, new THREE.Vector3()) : pinnedTracerStart(eye, fwd, up, now, end, rig.adsBlend, local, new THREE.Vector3());
     if (cfg.compare) {
       ovg.strokeStyle = '#ff2bd6'; ovg.lineWidth = 1; ovg.beginPath(); ovg.moveTo(...toPx(src.muzzle)); ovg.lineTo(...toPx(end)); ovg.stroke(); ovg.lineWidth = 2;
     }

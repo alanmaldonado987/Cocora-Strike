@@ -21,8 +21,9 @@ import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
 import { packCasingDelay, packCasingDropProgress } from './packCasing.js';
 import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
-import { hasFpPack, loadFpPack, prefetchFpFiles } from './fpPackRig.js';
+import { hasFpPack, prefetchFpFiles, FpPackRig, fpPackMeta, loadFpBytes, parseFpGltf, loadMeta } from './fpPackRig.js';
 import { fpViewFor, fpDrawnView } from './fpPackState.js';
+import { BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, buildPriority, pickBuild, canStartBuild, keepPack, spareToEvict, retryDue } from './fpPackQueue.js';
 import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
@@ -30,6 +31,7 @@ import {
   throwStyle, needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
 } from './fpArmsClips.js';
 import { WEAPONS, EXPLOSIVES } from '/shared/config.js';
+import { ensureBoundsTree } from '../world/raycastAccel.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -40,6 +42,13 @@ const _fpTarget = new THREE.Vector3();
 const _fpQuat = new THREE.Quaternion();
 const _fpZero = new THREE.Vector3(0, -0.05, 0.3);
 const _fpBox = new THREE.Box3();
+// Dibujo de calentamiento (warmDraw): viewport y tijera guardados; mapas de los materiales que se calientan sin texturas
+const _fpViewport = new THREE.Vector4();
+const _fpScissor = new THREE.Vector4();
+const FP_MAP_KEYS = Object.freeze(['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']);
+/** Capa de render del dibujo de calentamiento: solo lo que se calienta y las luces de la escena del arma. */
+const FP_WARM_LAYER = 31;
+let _fpBlankTex = null;
 const _fpHandTmp = { x: 0, y: 0, z: 0 };
 const _fpQ2 = new THREE.Quaternion();
 const _fpQ3 = new THREE.Quaternion();
@@ -106,9 +115,26 @@ const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 const FP_FOV = 60;
 /** Pack que llega con el viewmodel de siempre en pantalla (tras un fallo): este baja hasta aquí y sube el del pack. */
 const PACK_SWAP_AT = 0.06;
-/** Cede el hilo hasta un momento libre entre fotogramas (precarga de packs). */
+/** Cede el hilo hasta un momento libre entre fotogramas (construcciones de fondo y precarga de packs). */
 const nextIdle = () =>
-  new Promise((resolve) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 500 }) : setTimeout(resolve, 30)));
+  new Promise((resolve) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => resolve(), { timeout: 300 }) : setTimeout(resolve, 30)));
+/**
+ * Cede el hilo hasta justo después del siguiente fotograma (construcción del rig del arma en mano: un tramo por
+ * fotograma, lo antes posible); si no hay fotogramas (pestaña oculta), a los 100 ms.
+ */
+const afterFrame = () =>
+  new Promise((resolve) => {
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      setTimeout(resolve, 0);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+    setTimeout(go, 100);
+  });
+/** Tramo de una construcción de fondo: como mucho uno por fotograma, y en un momento libre tras él. */
+const idleAfterFrame = () => afterFrame().then(nextIdle);
 /** Reintento de un pack que no cargó (ms): se duplica en cada fallo hasta PACK_RETRY_MAX_MS. */
 const PACK_RETRY_MS = 4000;
 const PACK_RETRY_MAX_MS = 60000;
@@ -360,10 +386,20 @@ export class FirstPersonWeaponRig {
     this.packs = new Map();
     this.activePack = null;
     // Lo que se dibujó en mano el último fotograma (fpPackState.fpDrawnView: 'pack', 'arms', 'wait' = nada mientras
-    // carga, 'legacy' = el de siempre si falló, 'swap' = el de siempre bajando) y cuánto lleva la ranura sin su rig (s)
+    // carga, 'legacy' = el de siempre si falló, 'swap' = el de siempre bajando)
     this._fpView = 'wait';
-    this._waitS = 0;
     this._preload = null;
+    this._preloadFails = 0;
+    // Cola de construcción de rigs (fpPackQueue.js): en espera, en curso (como mucho una de fondo y la del arma en mano),
+    // armas que se tienen (última instantánea), repuestos (lista reutilizada), materiales que guardan los programas de
+    // la GPU de los packs aún sin rig (warmPrograms) y tiempos de cada construcción (buildLog, para medir)
+    this._buildQueue = [];
+    this._building = new Set();
+    this._unlocked = null;
+    this._spareList = [];
+    this._programKeep = [];
+    this.buildLog = [];
+    this._prioOf = (e) => this.buildPrioOf(e);
     // Brazos del pack (sin arma) para las ranuras sin pack propio y al curarse (fpArms.js): precargados en el lobby (o la
     // primera vez que hacen falta). _packArmsMode = los brazos del pack sostienen el arma de la ranura en este fotograma
     this.packArms = null;
@@ -399,16 +435,10 @@ export class FirstPersonWeaponRig {
       .then(async (arms) => {
         arms.root.visible = false;
         this.camera.add(arms.root);
-        const r = this._renderer;
-        if (r?.compileAsync) {
-          try {
-            await r.compileAsync(arms.root, this.camera, this.scene);
-            for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) if (t) r.initTexture(t);
-          } catch (err) {
-            console.warn('[viewmodel] no se pudieron precompilar los brazos del pack', err?.message || err);
-          }
-        }
         arms.setLowDetail(isFirstPersonLowDetail());
+        const tex = new Set();
+        for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) if (t) tex.add(t);
+        await this.warmRig(arms.root, [...tex], afterFrame, null, null);
         this.packArms = arms;
         return arms;
       })
@@ -459,60 +489,360 @@ export class FirstPersonWeaponRig {
   }
 
   /**
-   * Empieza a cargar el pack de la ranura (una vez; los bytes, de la precarga). Mientras carga no se ve nada en la mano
-   * (fpPackState.fpViewFor) y al estar listo (con sus shaders compilados) update() lo saca con su clip de sacar; el
-   * viewmodel de siempre solo si la carga falla.
+   * Pide el rig del pack de la ranura (una vez; los bytes, de la precarga): entra en la cola de construcción
+   * (fpPackQueue.js: el arma en mano primero, después las del inventario de la más nueva a la más vieja, después los
+   * repuestos). Mientras tanto no se ve nada en la mano (fpPackState.fpViewFor) y al estar listo update() lo saca con su
+   * clip de sacar; el viewmodel de siempre solo si la carga falla. Un pack fallido se vuelve a pedir pasada su espera.
    * @param {string} slot
+   * @param {boolean} [spare] repuesto: arma del suelo cerca que aún no se tiene (prewarmPack)
    */
-  ensurePack(slot) {
+  ensurePack(slot, spare = false) {
     const key = this.packKeyOf(slot);
     if (!key) return null;
-    let entry = this.packs.get(key);
-    // Un pack que no cargó se vuelve a pedir (al equipar o recoger) pasado su tiempo de espera, que crece en cada fallo
-    if (entry && !(entry.failed && performance.now() >= entry.retryAt)) return entry;
-    const fails = entry?.fails || 0;
-    entry = { slot, rig: null, failed: false, fails, retryAt: 0, evicted: false, ready: null };
-    this.packs.set(key, entry);
-    const e = entry;
-    entry.ready = loadFpPack(key)
-      .then(async (rig) => {
-        // El arma dejó de tenerse mientras cargaba (muerte, partida nueva): se libera sin usarla
-        if (e.evicted) {
-          rig.dispose();
-          return null;
-        }
+    const now = performance.now();
+    const entry = this.packs.get(key);
+    if (entry && !retryDue(entry, now)) {
+      if (spare && entry.spareUntil > 0) entry.spareUntil = now + FP_SPARE_KEEP_MS;
+      return entry;
+    }
+    // Liberado mientras se construía o esperaba (soltada y recogida otra vez): se recupera esa construcción, sin otra
+    // en paralelo
+    if (!entry) {
+      const old = this.findEvictedBuild(key);
+      if (old) {
+        old.evicted = false;
+        old.spareUntil = spare ? now + FP_SPARE_KEEP_MS : 0;
+        this.packs.set(key, old);
+        this.pumpBuilds();
+        return old;
+      }
+    }
+    const e = { key, slot, rig: null, failed: false, fails: entry?.fails || 0, retryAt: 0, evicted: false, ready: null, done: null, at: now, spareUntil: spare ? now + FP_SPARE_KEEP_MS : 0, timing: null };
+    e.ready = new Promise((resolve) => {
+      e.done = resolve;
+    });
+    this.packs.set(key, e);
+    this._buildQueue.push(e);
+    this.pumpBuilds();
+    return e;
+  }
+
+  /** Construcción liberada (en curso o en espera) del pack `key`, para recuperarla. */
+  findEvictedBuild(key) {
+    for (const b of this._building) if (b.key === key && b.evicted) return b;
+    for (const b of this._buildQueue) if (b.key === key && b.evicted) return b;
+    return null;
+  }
+
+  /** Prioridad de construcción de una entrada (fpPackQueue.buildPriority). */
+  buildPrioOf(e) {
+    return buildPriority(e.key === this.packKeyOf(this.currentWeapon), e.slot === 'fists' || Boolean(this._unlocked?.[e.slot]));
+  }
+
+  /**
+   * Arranca las construcciones que tocan (fpPackQueue.pickBuild / canStartBuild): una a la vez; la del arma en mano no
+   * espera a una de fondo. Las liberadas que esperaban se descartan.
+   */
+  pumpBuilds() {
+    const q = this._buildQueue;
+    for (let i = q.length - 1; i >= 0; i--) {
+      if (!q[i].evicted) continue;
+      q[i].done(null);
+      q.splice(i, 1);
+    }
+    for (;;) {
+      const i = pickBuild(q, this._prioOf);
+      if (i < 0) return;
+      let urgent = false;
+      for (const b of this._building) if (this.buildPrioOf(b) === BUILD_PRIO.CURRENT) urgent = true;
+      if (!canStartBuild(this.buildPrioOf(q[i]), this._building.size, urgent)) return;
+      const e = q.splice(i, 1)[0];
+      this._building.add(e);
+      this.buildPack(e).finally(() => {
+        this._building.delete(e);
+        this.pumpBuilds();
+      });
+    }
+  }
+
+  /**
+   * Espera entre dos tramos de una construcción: la del arma en mano, al siguiente fotograma; una de fondo, a un momento
+   * libre, y parada mientras se construye la del arma en mano.
+   */
+  async buildSlice(e) {
+    for (;;) {
+      if (this.buildPrioOf(e) === BUILD_PRIO.CURRENT) return afterFrame();
+      let urgent = null;
+      for (const b of this._building) if (b !== e && this.buildPrioOf(b) === BUILD_PRIO.CURRENT) urgent = b;
+      if (!urgent) return idleAfterFrame();
+      await urgent.ready;
+    }
+  }
+
+  /**
+   * Compila los programas de `root` y sube sus texturas a la GPU en tramos (una textura por tramo, `slice` entre ellos),
+   * así el primer fotograma con el rig no compila ni sube nada y ningún tramo traba el juego. T: marcas de tiempo (ms).
+   * @param {THREE.Object3D} root
+   * @param {THREE.Texture[]} textures
+   * @param {() => Promise<void>} slice
+   * @param {{ compile: number, upload: number, maxSliceMs: number } | null} T
+   * @param {(() => boolean) | null} cancelled
+   */
+  async warmRig(root, textures, slice, T, cancelled) {
+    const r = this._renderer;
+    if (!r?.compileAsync) return;
+    await slice();
+    let t0 = performance.now();
+    try {
+      const p = r.compileAsync(root, this.camera, this.scene);
+      if (T) T.maxSliceMs = Math.max(T.maxSliceMs, performance.now() - t0);
+      await p;
+    } catch (err) {
+      console.warn('[viewmodel] no se pudo precompilar', root.name, err?.message || err);
+    }
+    if (T) T.compile = Math.round(performance.now() - t0);
+    t0 = performance.now();
+    for (const t of textures) {
+      await slice();
+      if (cancelled?.()) return;
+      const s = performance.now();
+      r.initTexture(t);
+      if (T) T.maxSliceMs = Math.max(T.maxSliceMs, performance.now() - s);
+    }
+    if (T) T.upload = Math.round(performance.now() - t0);
+    // Primer dibujo (búferes, textura de huesos y lo que el controlador de la GPU deja para el primer uso: con la Iris Xe
+    // eran 30-250 ms en el primer fotograma con el rig) en un tramo propio, no en un fotograma a la vista
+    await slice();
+    if (cancelled?.()) return;
+    const d = this.warmDraw(root);
+    if (T) {
+      T.draw = Math.round(d);
+      T.maxSliceMs = Math.max(T.maxSliceMs, d);
+    }
+  }
+
+  /**
+   * Dibuja `root` (oculto) una vez en un píxel del lienzo con la escena y la cámara del arma (los mismos programas que
+   * al verse): el coste del primer dibujo queda fuera de los fotogramas a la vista. El fotograma siguiente borra el lienzo.
+   * @param {THREE.Object3D} root
+   * @returns {number} ms
+   */
+  warmDraw(root) {
+    const r = this._renderer;
+    if (!r?.render || r.getRenderTarget?.()) return 0;
+    const t0 = performance.now();
+    const vis = root.visible;
+    const pivotVis = this.pivot.visible;
+    const autoClear = r.autoClear;
+    const scissorTest = r.getScissorTest();
+    r.getViewport(_fpViewport);
+    r.getScissor(_fpScissor);
+    root.visible = true;
+    this.pivot.visible = true;
+    // Solo `root` (y las luces, para los mismos programas) en la capa del calentamiento: el resto de la escena del arma
+    // (arma de la ranura, brazos del soldado) no se dibuja
+    const camMask = this.camera.layers.mask;
+    const lights = [];
+    this.scene.traverse((o) => {
+      if (o.isLight) lights.push(o);
+    });
+    root.traverse((o) => o.layers.enable(FP_WARM_LAYER));
+    for (const l of lights) l.layers.enable(FP_WARM_LAYER);
+    this.camera.layers.set(FP_WARM_LAYER);
+    try {
+      r.autoClear = false;
+      r.setViewport(0, 0, 1, 1);
+      r.setScissor(0, 0, 1, 1);
+      r.setScissorTest(true);
+      r.render(this.scene, this.camera);
+    } catch (err) {
+      console.warn('[viewmodel] dibujo de calentamiento fallido', err?.message || err);
+    } finally {
+      this.camera.layers.mask = camMask;
+      root.traverse((o) => o.layers.disable(FP_WARM_LAYER));
+      for (const l of lights) l.layers.disable(FP_WARM_LAYER);
+      r.setScissorTest(scissorTest);
+      r.setScissor(_fpScissor);
+      r.setViewport(_fpViewport);
+      r.autoClear = autoClear;
+      root.visible = vis;
+      this.pivot.visible = pivotVis;
+    }
+    return performance.now() - t0;
+  }
+
+  /**
+   * Construye el rig de una entrada de la cola en tramos: bytes (caché o red), interpretar el GLB, el rig, compilar y una
+   * textura por tramo (warmRig); las miras, el silenciador y el arma blanca elegidos se cuelgan antes de compilar. Anota
+   * los tiempos en `e.timing` y en buildLog (bytes, parse, compile, upload, total, el tramo más largo y los programas
+   * nuevos de la GPU).
+   */
+  async buildPack(e) {
+    const t0 = performance.now();
+    const r = this._renderer;
+    const programs0 = r?.info?.programs?.length ?? 0;
+    const T = { key: e.key, prio: this.buildPrioOf(e), start: Math.round(t0), bytes: 0, parse: 0, rig: 0, compile: 0, upload: 0, draw: 0, total: 0, maxSliceMs: 0, programsNew: 0 };
+    let rig = null;
+    try {
+      const meta = await fpPackMeta(e.key);
+      const data = await loadFpBytes(meta.file);
+      T.bytes = Math.round(performance.now() - t0);
+      await this.buildSlice(e);
+      if (e.evicted) return;
+      const t = performance.now();
+      const gltf = await parseFpGltf(data);
+      T.parse = Math.round(performance.now() - t);
+      await this.buildSlice(e);
+      if (e.evicted) return;
+      const s = performance.now();
+      rig = new FpPackRig(e.key, meta, gltf);
+      T.rig = Math.round(performance.now() - s);
+      T.maxSliceMs = Math.max(T.maxSliceMs, T.rig);
+      rig.root.visible = false;
+      this.pivot.add(rig.root);
+      // Las miras y el silenciador elegidos para esa ranura antes de que llegara el pack; el arma blanca elegida
+      if (rig.melee) this.attachMelee(rig);
+      const cur = this.sightMount[e.slot];
+      if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
+      if (this.suppressorMount[e.slot]) rig.setSuppressor(true);
+      await this.warmRig(rig.root, rig.textures(), () => this.buildSlice(e), T, () => e.evicted);
+      if (e.evicted) return;
+      e.rig = rig;
+      rig = null;
+      T.total = Math.round(performance.now() - t0);
+      T.maxSliceMs = Math.round(T.maxSliceMs * 10) / 10;
+      T.programsNew = (r?.info?.programs?.length ?? 0) - programs0;
+      e.timing = T;
+      this.buildLog.push(T);
+      if (this.buildLog.length > 40) this.buildLog.shift();
+    } catch (err) {
+      e.failed = true;
+      e.retryAt = performance.now() + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** e.fails);
+      e.fails++;
+      console.warn(`[viewmodel] sin pack de primera persona para ${e.key} (reintento en ${Math.round((e.retryAt - performance.now()) / 1000)} s):`, err?.message || err);
+    } finally {
+      // Liberado mientras se construía (muerte, partida nueva, arma soltada): se descarta sin usarlo
+      rig?.dispose();
+      e.done(e.rig);
+    }
+  }
+
+  /**
+   * Arma del suelo cerca que no se tiene (main.js, unas veces por segundo): su rig se construye de fondo como repuesto,
+   * así al recogerla (también si el servidor la equipa sola) sale ya. Como mucho FP_SPARE_MAX a la vez (se libera el que
+   * caduca antes); cada uno caduca FP_SPARE_KEEP_MS después de la última vez que estuvo cerca (syncPacks lo libera).
+   * @param {string} slot tipo del botín (la ranura)
+   */
+  prewarmPack(slot) {
+    const key = this.packKeyOf(slot);
+    if (!key || slot === 'fists' || this._unlocked?.[slot]) return;
+    const now = performance.now();
+    const e = this.packs.get(key);
+    if (e) {
+      if (e.spareUntil > 0) e.spareUntil = now + FP_SPARE_KEEP_MS;
+      return;
+    }
+    const spares = this._spareList;
+    spares.length = 0;
+    for (const x of this.packs.values()) if (x.spareUntil > 0 && x.slot !== this.currentWeapon) spares.push(x);
+    const k = spareToEvict(spares, FP_SPARE_MAX);
+    if (k >= 0) this.releasePack(spares[k].key, spares[k]);
+    spares.length = 0;
+    this.ensurePack(slot, true);
+  }
+
+  /**
+   * Nuestras armas que sostienen los brazos del pack (pesadas, explosivo; fpArms.usesPackArms) listas en la precarga, de
+   * fondo y una por tramo: las medidas que se hacían al verlas por primera vez (agarres y miras, measureWeapon; cajas de
+   * sus geometrías; dónde cuelgan los brazos del pack), programas compilados y un primer dibujo (warmDraw). Con la Iris
+   * Xe el primer fotograma con la M249 en la mano tardaba ~0.5 s y con la M2 más de 1 s.
+   */
+  async warmHolders() {
+    const r = this._renderer;
+    if (!r?.compileAsync) return;
+    for (const slot of this.modelKeys) {
+      if (!usesPackArms(slot)) continue;
+      const holder = this.models[slot];
+      if (!holder || holder.userData.warmed) continue;
+      await idleAfterFrame();
+      try {
+        this.ensureAnchors(slot);
+        holder.traverse((o) => {
+          if (o.geometry && !o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        });
+        if (this.packArms && holder.userData.weaponMesh) this.packArmsAnchor(holder, slot);
+        await idleAfterFrame();
+        const vis = holder.visible;
+        holder.visible = true;
+        const p = r.compileAsync(holder, this.camera, this.scene);
+        holder.visible = vis;
+        await p;
+        await idleAfterFrame();
+        this.warmDraw(holder);
+        holder.userData.warmed = true;
+      } catch (err) {
+        console.warn('[viewmodel] no se pudo precalentar', slot, err?.message || err);
+      }
+    }
+    // Utilería de curarse y del mechero (se crea al primer uso): sus materiales compilados y dibujados una vez
+    if (this._propsWarmed) return;
+    this._propsWarmed = true;
+    await idleAfterFrame();
+    const props = new THREE.Group();
+    for (const m of [_healMat, _kitMat.red, _kitMat.white, _lighterMat, _flameMat.outer, _flameMat.inner]) props.add(new THREE.Mesh(_kitGeo, m));
+    props.visible = false;
+    this.camera.add(props);
+    try {
+      await r.compileAsync(props, this.camera, this.scene);
+      await idleAfterFrame();
+      this.warmDraw(props);
+    } catch (err) {
+      console.warn('[viewmodel] no se pudo precalentar la utilería', err?.message || err);
+    }
+    props.removeFromParent();
+  }
+
+  /**
+   * Programas de la GPU de los packs que aún no tienen rig (en la precarga del lobby, de fondo y sin construcciones en
+   * curso): cada uno se interpreta, se compila sin subir texturas y se libera conservando sus materiales (fpPackRig
+   * dispose(true)); el rig de verdad, al recoger el arma, reutiliza esos programas en vez de compilarlos.
+   */
+  async warmPrograms() {
+    const r = this._renderer;
+    if (!r?.compileAsync) return;
+    const meta = await loadMeta();
+    for (const key in meta.slots) {
+      if (!hasFpPack(key) || this.packs.has(key)) continue; // con rig (o construyéndose): sus programas ya están
+      while (this._building.size || this._buildQueue.length) await nextIdle();
+      try {
+        const m = meta.slots[key];
+        const data = await loadFpBytes(m.file);
+        await nextIdle();
+        const gltf = await parseFpGltf(data);
+        await nextIdle();
+        const rig = new FpPackRig(key, m, gltf);
         rig.root.visible = false;
         this.pivot.add(rig.root);
-        // Sin esto el primer fotograma con el rig compilaba sus shaders (con piel) en plena partida
-        const r = this._renderer;
-        if (r?.compileAsync) {
-          try {
-            await r.compileAsync(rig.root, this.camera, this.scene);
-            for (const m of rig.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) if (t) r.initTexture(t);
-          } catch (err) {
-            console.warn('[viewmodel] no se pudo precompilar el pack', slot, err?.message || err);
-          }
+        await nextIdle();
+        await r.compileAsync(rig.root, this.camera, this.scene);
+        await nextIdle();
+        // Primer dibujo con texturas de 1 píxel (los mismos programas; nada que subir): lo que el controlador de la GPU
+        // prepara en el primer dibujo de cada malla (formatos de vértices del pack) queda hecho para el rig de verdad
+        const textures = rig.textures();
+        _fpBlankTex ??= new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+        _fpBlankTex.needsUpdate = true;
+        for (const mat of rig.materials) for (const k of FP_MAP_KEYS) if (mat[k]) mat[k] = _fpBlankTex;
+        this.warmDraw(rig.root);
+        for (const mat of rig.dispose(true)) this._programKeep.push(mat);
+        for (const t of textures) {
+          t.image?.close?.();
+          t.dispose();
         }
-        // Las miras y el silenciador elegidos para esa ranura antes de que llegara el pack; el arma blanca elegida
-        if (rig.melee) this.attachMelee(rig);
-        const cur = this.sightMount[slot];
-        if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
-        if (this.suppressorMount[slot]) rig.setSuppressor(true);
-        if (e.evicted) {
-          rig.dispose();
-          return null;
-        }
-        e.rig = rig;
-        return rig;
-      })
-      .catch((err) => {
-        e.failed = true;
-        e.fails = fails + 1;
-        e.retryAt = performance.now() + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** fails);
-        console.warn(`[viewmodel] sin pack de primera persona para ${key} (reintento en ${Math.round((e.retryAt - performance.now()) / 1000)} s):`, err?.message || err);
-        return null;
-      });
-    return entry;
+      } catch (err) {
+        console.warn('[viewmodel] no se pudieron precalentar los programas de', key, err?.message || err);
+      }
+      await nextIdle();
+    }
   }
 
   /**
@@ -557,36 +887,52 @@ export class FirstPersonWeaponRig {
     if (renderer) this._renderer = renderer;
     this._preload ??= (async () => {
       await this.ensurePackArms();
+      await this.warmHolders();
       await nextIdle();
       const melee = this.packKeyOf('fists');
       if (melee) await this.ensurePack('fists')?.ready;
       await nextIdle();
-      return prefetchFpFiles(melee ? [melee] : []);
+      const bytes = await prefetchFpFiles(melee ? [melee] : []);
+      await this.warmPrograms();
+      this._preloadFails = 0;
+      return bytes;
     })().catch((err) => {
-      console.warn('[viewmodel] precarga de packs incompleta:', err?.message || err);
+      // packs.json no llegó: se reintenta con espera creciente (lo ya construido se conserva)
+      this._preloadFails++;
+      const wait = Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** (this._preloadFails - 1));
+      console.warn(`[viewmodel] precarga de packs incompleta (reintento en ${Math.round(wait / 1000)} s):`, err?.message || err);
+      setTimeout(() => {
+        this._preload = null;
+        this.preloadPacks();
+      }, wait);
       return 0;
     });
     return this._preload;
   }
 
   /**
-   * Packs según las armas que se tienen (cada instantánea del servidor): se precarga el de cada ranura recogida y se
-   * libera el de las que ya no se tienen (soltada, muerte, partida nueva). El de la mano no se toca.
+   * Packs según las armas que se tienen (cada instantánea del servidor): se pide el de cada ranura recogida (a la cola,
+   * la más nueva antes) y se guardan los de todas las que se tienen (a ellas se cambiará); se libera el de las que ya no
+   * se tienen (soltada, muerte, partida nueva) y los repuestos caducados (fpPackQueue.keepPack). El de la mano no se toca.
    * @param {Record<string, boolean>} unlocked
    */
   syncPacks(unlocked) {
     if (!unlocked) return;
+    this._unlocked = unlocked;
     for (const slot in unlocked) {
       if (!unlocked[slot]) continue;
       const key = this.packKeyOf(slot);
       if (key && !this.packs.has(key)) this.ensurePack(slot);
     }
+    const now = performance.now();
     for (const [key, entry] of this.packs) {
       // El arma blanca (fists) siempre se tiene; sí se libera el pack de una que ya no es la elegida (otra apariencia)
-      const owned = entry.slot === 'fists' || unlocked[entry.slot] || entry.slot === this.currentWeapon;
-      if (owned && this.packKeyOf(entry.slot) === key) continue;
+      const owned = entry.slot === 'fists' || Boolean(unlocked[entry.slot]);
+      if (owned) entry.spareUntil = 0; // un repuesto recogido pasa a ser del inventario
+      if (keepPack(owned, entry.slot === this.currentWeapon, entry.spareUntil, now) && this.packKeyOf(entry.slot) === key) continue;
       this.releasePack(key, entry);
     }
+    this.pumpBuilds();
   }
 
   /** Libera el pack `key` de packs.json (si aún carga, se libera al llegar). */
@@ -767,8 +1113,8 @@ export class FirstPersonWeaponRig {
     const entry = this.ensurePack(key);
     this.showPack(entry?.rig || null);
     if (usesPackArms(key)) this.ensurePackArms();
+    this.pumpBuilds(); // el del arma en mano (quizá ya en la cola) va primero
     const packKey = this.packKeyOf(key);
-    this._waitS = 0;
     this._fpView = this.activePack ? 'pack' : fpViewFor(Boolean(packKey), this.packStatus(packKey), usesPackArms(key), this.armsStatus());
     this.models[key].visible = this.holderShown();
   }
@@ -932,7 +1278,19 @@ export class FirstPersonWeaponRig {
     const ud = holder?.userData;
     if (!ud || ud.anchorsDone || !ud.weaponMesh || weaponId === 'fists' || weaponId === 'throwable') return ud?.anchors || null;
     ud.anchorsDone = true;
-    ud.anchors = measureWeapon(ud.weaponMesh, weaponId);
+    // measureWeapon lanza rayos contra todos los triángulos del modelo (M2 .50: ~1 s con la Iris Xe): con un árbol de
+    // cajas temporal (three-mesh-bvh, raycastAccel.js) da lo mismo en milisegundos; los árboles creados aquí se liberan
+    const trees = [];
+    ud.weaponMesh.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes.position || o.geometry.boundsTree) return;
+      ensureBoundsTree(o.geometry);
+      trees.push(o.geometry);
+    });
+    try {
+      ud.anchors = measureWeapon(ud.weaponMesh, weaponId);
+    } finally {
+      for (const g of trees) g.disposeBoundsTree?.();
+    }
     this.applyAds(weaponId);
     return ud.anchors;
   }
@@ -1182,14 +1540,15 @@ export class FirstPersonWeaponRig {
     const holder = this.models[this.currentWeapon];
     // El arma de salida (el machete, equipado sin setWeapon) pide su pack la primera vez que se ve en primera persona
     const curKey = this.packKeyOf(this.currentWeapon);
-    if (curKey && !this.packs.has(curKey)) this.ensurePack(this.currentWeapon);
+    // (y un pack fallido se vuelve a pedir pasada su espera también con la ranura en la mano)
+    if (curKey && retryDue(this.packs.get(curKey), performance.now())) this.ensurePack(this.currentWeapon);
     // Brazos del pack con el arma de la ranura (armas sin pack propio, fpArms.js); curándose también los del pack
     const armsSlot = usesPackArms(this.currentWeapon);
     if ((armsSlot || info.isHealing) && !this.packArms && !this._packArmsReady && performance.now() >= this._packArmsRetryAt) this.ensurePackArms();
     // Qué se dibuja (fpPackState.js): el pack, los brazos del pack con nuestra arma, nada mientras cargan o el de siempre
     // si fallaron. El pack que llega con nada en pantalla sale ya (con su clip de sacar, o el resorte desde abajo); con
     // el de siempre en pantalla (tras un fallo) este baja antes, sin apuntar ni recargar
-    const want = fpViewFor(Boolean(curKey), this.packStatus(curKey), armsSlot, this.armsStatus(), this._waitS);
+    const want = fpViewFor(Boolean(curKey), this.packStatus(curKey), armsSlot, this.armsStatus());
     const busy = Boolean(info.reloading || info.aimingZoom);
     const drawn = want === 'pack' && this.activePack ? 'pack' : fpDrawnView(want, this._fpView, this.equipBlend <= PACK_SWAP_AT, busy);
     if (drawn === 'pack' && !this.activePack) {
@@ -1204,7 +1563,6 @@ export class FirstPersonWeaponRig {
       this._equipS.value = 0;
       this._equipS.vel = 0;
     }
-    this._waitS = drawn === 'pack' || drawn === 'arms' ? 0 : this._waitS + dt;
     this._fpView = drawn;
     const pack = this.activePack;
     const shown = drawn === 'arms' || drawn === 'legacy' || drawn === 'swap';

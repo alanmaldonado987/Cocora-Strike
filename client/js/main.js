@@ -1561,6 +1561,26 @@ lobby.bindControls({
 lobby.autoJoin(loadNickname());
 
 let minimapAccum = 0;
+// Primera persona: rig de las armas del suelo más cercanas (dos como mucho, a menos de FP_PREWARM_RADIUS m) construido de
+// fondo antes de recogerlas (viewmodel.prewarmPack): al recoger una (el servidor la equipa sola si se lleva el machete)
+// sale ya, sin mano vacía. Cuatro veces por segundo; sin asignaciones (forEach con la función de módulo)
+const FP_PREWARM_RADIUS = 12;
+const fpPrewarm = { accum: 0, x: 0, z: 0, a: null, ad: Infinity, b: null, bd: Infinity };
+function fpPrewarmVisit(item) {
+  const s = fpPrewarm;
+  if (localPlayer.weapons?.[item.type]?.unlocked || !localPlayer.fpRig.packKeyOf(item.type)) return;
+  const d = (item.x - s.x) * (item.x - s.x) + (item.z - s.z) * (item.z - s.z);
+  if (d > FP_PREWARM_RADIUS * FP_PREWARM_RADIUS) return;
+  if (d < s.ad) {
+    s.b = s.a;
+    s.bd = s.ad;
+    s.a = item.type;
+    s.ad = d;
+  } else if (d < s.bd && item.type !== s.a) {
+    s.b = item.type;
+    s.bd = d;
+  }
+}
 
 // Ambiente de partida (bosque, río, motor del avión) y explosiones de los cañones del AC-130
 const AIRBORNE_STATES = new Set([PLAYER_STATE.SKYDIVING, PLAYER_STATE.PARACHUTING]);
@@ -1793,6 +1813,18 @@ function renderFrame(dt, elapsed) {
   hud.update(dt);
   teamHud.update();
   updateGameAudio(dt);
+
+  fpPrewarm.accum += dt;
+  if (fpPrewarm.accum >= 0.25 && localPlayer.active && localPlayer.alive && localPlayer.state === PLAYER_STATE.GROUND) {
+    fpPrewarm.accum = 0;
+    fpPrewarm.x = localPlayer.x;
+    fpPrewarm.z = localPlayer.z;
+    fpPrewarm.a = fpPrewarm.b = null;
+    fpPrewarm.ad = fpPrewarm.bd = Infinity;
+    world.lootItemsData.forEach(fpPrewarmVisit);
+    if (fpPrewarm.a) localPlayer.fpRig.prewarmPack(fpPrewarm.a);
+    if (fpPrewarm.b && fpPrewarm.b !== fpPrewarm.a) localPlayer.fpRig.prewarmPack(fpPrewarm.b);
+  }
 
   minimapAccum += dt;
   if (minimapAccum >= 0.05 && localPlayer.active) {

@@ -485,17 +485,42 @@ window.armsPoseShot = async (cfg) => {
 // from = arma en mano antes; weapon se equipa en t = 0 y se avanza ms milisegundos con requestAnimationFrame. Cada
 // fotograma anota qué se ve (old = el viewmodel de siempre: brazos del soldado o el arma de la ranura sin los brazos del
 // pack); hasta maxFrames fotogramas se guardan en JPEG (frames) para fp_shots.mjs. reload / ads: recargar o apuntar
-// desde el primer fotograma; heal: curarse (bandage).
+// desde el primer fotograma; heal: curarse (bandage). owned: armas del inventario (syncPacks, como al aparecer en
+// la práctica); prewarm: arma del suelo cerca antes de recogerla (prewarmPack, se espera a su rig). Devuelve también la
+// GPU (UNMASKED_RENDERER), cuánto se estuvo con la mano vacía (waitMs), el fotograma más largo (maxFrameMs), los
+// programas nuevos de la GPU y los tiempos de cada rig construido (buildLog).
 window.equipSeq = async (cfg) => {
   const { weapon = 'pistol', from = 'fists', ms = 2500, maxFrames = 40 } = cfg;
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const log0 = rig.buildLog?.length ?? 0;
   legacyMode({});
-  let preloadMs = null, preloadBytes = null;
+  let preloadMs = null, preloadBytes = null, preloadMaxFrameMs = null;
   if (cfg.preload) {
+    // Mientras precarga (el lobby) se sigue dibujando el mundo: el fotograma más largo es el tirón que se vería
     const t0 = performance.now();
+    let on = true, prev = t0, worst = 0;
+    const lobby = () => { if (!on) return; const n = performance.now(); worst = Math.max(worst, n - prev); prev = n; renderer.autoClear = true; renderer.render(world, cam); requestAnimationFrame(lobby); };
+    requestAnimationFrame(lobby);
     preloadBytes = await rig.preloadPacks?.(renderer);
+    on = false;
     preloadMs = Math.round(performance.now() - t0);
+    preloadMaxFrameMs = Math.round(worst);
   }
   if (cfg.from !== undefined) rig.setWeapon(from, true);
+  if (cfg.prewarm) {
+    rig.prewarmPack(cfg.prewarm);
+    await rig.packs.get(rig.packKeyOf(cfg.prewarm))?.ready;
+  }
+  if (cfg.owned) rig.syncPacks(Object.fromEntries(cfg.owned.map((s) => [s, true])));
+  // El mundo del arnés ya dibujado (sus programas y su primer dibujo no cuentan en la medida)
+  renderer.autoClear = true;
+  renderer.render(world, cam);
+  await new Promise((r) => requestAnimationFrame(() => r()));
+  const programs0 = renderer.info.programs?.length ?? 0;
+  let maxFrameMs = 0;
+  let waitMs = null;
   Object.assign(info, { aimingZoom: !!cfg.ads, sprinting: false, moving: false, reloading: cfg.reload !== undefined, reloadProgress: 0, reloadPlan: null, isHealing: !!cfg.heal, healProgress: 0, healItem: 'bandage', magAmmo: null });
   cam.fov = 78; cam.position.set(0, 1.62, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   const holder = () => rig.models[rig.currentWeapon];
@@ -508,6 +533,7 @@ window.equipSeq = async (cfg) => {
   await new Promise((done) => {
     const tick = () => {
       const now = performance.now();
+      if (log.length) maxFrameMs = Math.max(maxFrameMs, now - last);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       const t = now - t0;
@@ -523,6 +549,7 @@ window.equipSeq = async (cfg) => {
       const weaponOn = pv && Boolean(holder()?.visible) && !rig.activePack;
       const old = soldier || (weaponOn && !packArmsOn);
       if (old) oldFrames++;
+      if (waitMs === null && rig._fpView !== 'wait') waitMs = Math.round(t);
       const pk = rig.activePack;
       log.push({ t: Math.round(t), view: rig._fpView ?? null, old, soldier, weapon: weaponOn, packArms: packArmsOn, pack: pk && pk.root.visible ? pk.key + ':' + pk.state.clip + '@' + pk.state.time.toFixed(2) : null, equip: +rig.equipBlend.toFixed(2) });
       if (frames.length < maxFrames) frames.push(renderer.domElement.toDataURL('image/jpeg', 0.7));
@@ -531,7 +558,7 @@ window.equipSeq = async (cfg) => {
     requestAnimationFrame(tick);
   });
   const firstPack = log.find((f) => f.pack || f.packArms);
-  return { weapon, preloadMs, preloadBytes, frames: log.length, oldFrames, firstRigAtMs: firstPack ? firstPack.t : null, log, jpegs: frames };
+  return { gpu, startAbs: Math.round(t0), weapon, preloadMs, preloadBytes, preloadMaxFrameMs, frames: log.length, oldFrames, firstRigAtMs: firstPack ? firstPack.t : null, waitMs, maxFrameMs: Math.round(maxFrameMs), programsNew: (renderer.info.programs?.length ?? 0) - programs0, builds: rig.buildLog?.slice(log0) ?? null, log, jpegs: frames };
 };
 window.profileShot = async (cfg) => { rig.setWeapon(cfg.weapon, true); if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [cfg.weapon]: cfg.skin }); return window.profile(cfg.weapon, cfg.bins || 20); };
 // Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable

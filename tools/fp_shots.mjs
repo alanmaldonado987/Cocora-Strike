@@ -11,6 +11,7 @@
 //   kind:'equip' (equipSeq): equipar en tiempo real con la carga de verdad (caché fría en cada ejecución); guarda los
 //   fotogramas como <name>_NN.jpg y el registro por fotograma en <name>.json. FP_BASELINE=HEAD sirve los módulos de
 //   primera persona de ese commit (para comparar con el comportamiento anterior).
+//   FP_GPU=1: Chrome con la GPU de la máquina (ANGLE D3D11) en vez de SwiftShader; FP_HEADED=1 con ventana.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -33,7 +34,9 @@ if (!(await health())) {
   for (let i = 0; i < 80 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 const harness = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'fp_harness.html'), 'utf8');
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--ignore-gpu-blocklist'] });
+const gpuArgs = ['--use-angle=d3d11', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--mute-audio'];
+const cpuArgs = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--ignore-gpu-blocklist'];
+const browser = await chromium.launch({ channel: 'chrome', headless: !process.env.FP_HEADED, args: process.env.FP_GPU ? gpuArgs : cpuArgs });
 const page = await browser.newPage({ viewport: { width: W, height: H } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(m.type().toUpperCase(), m.text()); });
@@ -47,8 +50,13 @@ if (process.env.FP_BASELINE) {
 }
 await page.goto(`http://localhost:${PORT}/__fp.html`);
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
+/** Función del arnés de cada clase de trabajo (sin clase: fpShot). */
+const JOB_FN = {
+  equip: 'equipSeq', tp: 'tpShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
+  perf: 'perfShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
+};
 for (const j of jobs) {
-  const fn = j.kind === 'equip' ? 'equipSeq' : j.kind === 'tp' ? 'tpShot' : j.kind === 'side' ? 'sideShot' : j.kind === 'model' ? 'modelShot' : j.kind === 'hand' ? 'handShot' : j.kind === 'glove' ? 'gloveShot' : j.kind === 'vehicle' ? 'vehicleShot' : j.kind === 'perf' ? 'perfShot' : j.kind === 'packpose' ? 'packPoseShot' : j.kind === 'armspose' ? 'armsPoseShot' : j.kind === 'profile' ? 'profileShot' : j.kind === 'eval' ? 'evalShot' : 'fpShot';
+  const fn = JOB_FN[j.kind] || 'fpShot';
   // La capa de marcas (#ov) se limpia antes de cada captura; fpShot/tpShot con marker la vuelven a pintar
   const res = await page.evaluate(([f, cfg]) => { const ov = document.getElementById('ov'); ov?.getContext('2d').clearRect(0, 0, ov.width, ov.height); return window[f](cfg); }, [fn, j]);
   if (res?.jpegs) {

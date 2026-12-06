@@ -19,8 +19,7 @@ import {
   PACK_DRAW_MAX_S,
   PACK_DRAW_LOCK,
   fpViewFor,
-  fpDrawnView,
-  FP_WAIT_MAX_S
+  fpDrawnView
 } from '../client/js/player/fpPackState.js';
 import { ironSightLine } from '../client/js/player/fpPackSight.js';
 import { planReload } from '../shared/reloadPlan.js';
@@ -366,11 +365,11 @@ test('vista en mano: con el pack o los brazos del pack cargando no se ve el view
   assert.equal(fpViewFor(false, 'loading', true, 'failed'), 'legacy');
   // Sin pack ni brazos del pack (ninguna ranura hoy): el de siempre
   assert.equal(fpViewFor(false, 'ready', false, 'ready'), 'legacy');
-  // Una carga que no llega nunca (sin red) no deja la mano vacía para siempre: pasado FP_WAIT_MAX_S, el de siempre
-  assert.equal(fpViewFor(true, 'loading', false, 'ready', FP_WAIT_MAX_S - 0.01), 'wait');
-  assert.equal(fpViewFor(true, 'loading', false, 'ready', FP_WAIT_MAX_S + 0.01), 'legacy');
-  assert.equal(fpViewFor(false, 'loading', true, 'loading', FP_WAIT_MAX_S + 0.01), 'legacy');
-  assert.equal(fpViewFor(true, 'ready', false, 'loading', FP_WAIT_MAX_S + 1), 'pack', 'listo: el pack aunque se esperara');
+  // Sin reloj: una carga lenta (la caché fría tarda varios segundos, la práctica construye 7 rigs al aparecer) sigue en
+  // nada; el de siempre solo con un fallo de verdad (la red atascada es un fallo: fetch con tiempo límite, fpPackRig.js)
+  assert.equal(fpViewFor.length, 4, 'sin parámetro de tiempo de espera');
+  assert.equal(fpViewFor(true, 'loading', false, 'ready', 60), 'wait');
+  assert.equal(fpViewFor(false, 'loading', true, 'loading', 60), 'wait');
 });
 
 test('vista dibujada: el pack que llega con nada en pantalla aparece ya; con el de siempre en pantalla, este baja antes', () => {
@@ -378,13 +377,15 @@ test('vista dibujada: el pack que llega con nada en pantalla aparece ya; con el 
   assert.equal(fpDrawnView('pack', 'wait', false, false), 'pack');
   assert.equal(fpDrawnView('pack', 'pack', false, false), 'pack');
   assert.equal(fpDrawnView('pack', 'arms', false, true), 'pack');
-  // El de siempre en pantalla (el pack falló y cargó al reintentar, o tardó más de FP_WAIT_MAX_S): baja y después cambia
+  // El de siempre en pantalla (el pack falló y cargó al reintentar): baja y después cambia
   assert.equal(fpDrawnView('pack', 'legacy', false, false), 'swap');
   assert.equal(fpDrawnView('pack', 'swap', false, false), 'swap');
   assert.equal(fpDrawnView('pack', 'swap', true, false), 'pack');
-  // Apuntando o recargando no se cambia (el de siempre se queda arriba)
+  // Apuntando o recargando no empieza el cambio (el de siempre se queda arriba)...
   assert.equal(fpDrawnView('pack', 'legacy', false, true), 'legacy');
-  assert.equal(fpDrawnView('pack', 'swap', true, true), 'legacy');
+  // ...pero uno ya empezado no rebota a arriba al apuntar: sigue bajando y cambia abajo
+  assert.equal(fpDrawnView('pack', 'swap', false, true), 'swap');
+  assert.equal(fpDrawnView('pack', 'swap', true, true), 'pack');
   // Lo demás se dibuja tal cual
   for (const v of ['wait', 'arms', 'legacy']) assert.equal(fpDrawnView(v, 'legacy', true, false), v);
 });

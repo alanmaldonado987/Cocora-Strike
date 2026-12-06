@@ -201,11 +201,19 @@ export const PACK_VIEW = Object.freeze({
 /** ¿La ranura tiene pack de primera persona? */
 export const hasFpPack = (slot) => Object.prototype.hasOwnProperty.call(PACK_VIEW, slot);
 
+/**
+ * Tiempo límite (ms) de cada descarga de primera persona: una red atascada cuenta como fallo (se ve el viewmodel de
+ * siempre y se reintenta después, fpPackState.fpViewFor) en vez de dejar la mano vacía sin fin.
+ */
+export const FP_FETCH_TIMEOUT_MS = 12000;
+const fetchTimed = (url) =>
+  fetch(url, typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(FP_FETCH_TIMEOUT_MS) } : undefined);
+
 let _meta = null;
 let _loader = null;
 /** packs.json (una vez; también lo usan los brazos sin arma, fpArms.js). */
 export function loadMeta() {
-  _meta ??= fetch(`${BASE}packs.json`)
+  _meta ??= fetchTimed(`${BASE}packs.json`)
     .then((r) => {
       if (!r.ok) throw new Error(`packs.json: HTTP ${r.status}`);
       return r.json();
@@ -225,11 +233,15 @@ export function loadMeta() {
  */
 const _bytes = new Map();
 
-/** @param {string} file archivo de client/assets/models/fp/ */
-function fpBytes(file) {
+/**
+ * Bytes de un GLB de primera persona (de la caché o descargándolo una vez, con tiempo límite).
+ * @param {string} file archivo de client/assets/models/fp/
+ * @returns {Promise<ArrayBuffer>}
+ */
+export function loadFpBytes(file) {
   let p = _bytes.get(file);
   if (!p) {
-    p = fetch(`${BASE}${file}`).then((r) => {
+    p = fetchTimed(`${BASE}${file}`).then((r) => {
       if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
       return r.arrayBuffer();
     });
@@ -242,13 +254,31 @@ function fpBytes(file) {
 }
 
 /**
- * GLB de primera persona ya interpretado (escena y clips nuevos en cada llamada; los bytes, de la caché).
+ * Interpreta los bytes de un GLB de primera persona (escena y clips nuevos en cada llamada; las imágenes se decodifican
+ * fuera del hilo principal, ImageBitmapLoader de GLTFLoader).
+ * @param {ArrayBuffer} data
+ */
+export function parseFpGltf(data) {
+  _loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  return _loader.parseAsync(data, BASE);
+}
+
+/**
+ * GLB de primera persona ya interpretado (los bytes, de la caché).
  * @param {string} file
  */
 export async function loadFpGltf(file) {
-  const data = await fpBytes(file);
-  _loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  return _loader.parseAsync(data, BASE);
+  return parseFpGltf(await loadFpBytes(file));
+}
+
+/**
+ * Entrada de packs.json del pack `key` (lanza si no tiene).
+ * @param {string} key
+ */
+export async function fpPackMeta(key) {
+  const meta = (await loadMeta()).slots?.[key];
+  if (!meta || !hasFpPack(key)) throw new Error(`sin pack de primera persona para ${key}`);
+  return meta;
 }
 
 /**
@@ -267,7 +297,7 @@ export async function prefetchFpFiles(first = []) {
   let total = 0;
   for (const file of files) {
     try {
-      total += (await fpBytes(file)).byteLength;
+      total += (await loadFpBytes(file)).byteLength;
     } catch (err) {
       console.warn('[fpPackRig] no se pudo precargar', file, err?.message || err);
     }
@@ -275,16 +305,6 @@ export async function prefetchFpFiles(first = []) {
   return total;
 }
 
-/**
- * Carga el pack de la ranura y construye su rig (sin añadirlo a ninguna escena).
- * @param {string} slot
- * @returns {Promise<FpPackRig>}
- */
-export async function loadFpPack(slot) {
-  const meta = (await loadMeta()).slots?.[slot];
-  if (!meta || !hasFpPack(slot)) throw new Error(`sin pack de primera persona para ${slot}`);
-  return new FpPackRig(slot, meta, await loadFpGltf(meta.file));
-}
 
 /**
  * Material de los brazos del pack: PBR con sus mapas y las luces de la escena del arma, sin mapa de entorno.
@@ -715,11 +735,22 @@ export class FpPackRig {
     }
   }
 
+  /** Texturas propias de los materiales del rig (las que se suben a la GPU). @returns {THREE.Texture[]} */
+  textures() {
+    const out = new Set();
+    for (const m of this.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t) out.add(t);
+    return [...out];
+  }
+
   /**
    * Libera el rig (el arma ya no se tiene): acciones del mixer, geometrías, materiales, texturas y esqueletos del GLB.
    * La mira y el silenciador montados comparten geometría y material con los demás: solo se quitan.
+   * keepMaterials (precalentar programas, viewmodel.warmPrograms): los materiales no se liberan (sus programas de la GPU
+   * siguen en la caché del renderer para el rig de verdad, que los comparte) y se devuelven; sus texturas, sí (y la
+   * imagen decodificada se cierra). El rig ya no se puede dibujar.
+   * @returns {THREE.Material[]} los materiales conservados
    */
-  dispose() {
+  dispose(keepMaterials = false) {
     this.root.removeFromParent();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.scene);
@@ -739,14 +770,18 @@ export class FpPackRig {
     for (const m of this.materials) {
       for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t) textures.add(t);
       releaseFirstPersonMaterial(m);
-      m.dispose();
+      if (!keepMaterials) m.dispose();
     }
-    for (const t of textures) t.dispose();
+    for (const t of textures) {
+      if (keepMaterials) t.image?.close?.();
+      t.dispose();
+    }
     this.ownMeshes.length = 0;
     this.actions.clear();
     this.altActions.clear();
     this._cur = null;
     this._prev = null;
+    return keepMaterials ? this.materials : [];
   }
 
   /** Acción del clip; si ya es la que suena (reinicio del mismo clip), la segunda copia para fundir entre las dos. */

@@ -55,7 +55,7 @@ await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 
 /** Función del arnés de cada clase de trabajo (sin clase: fpShot). */
 const JOB_FN = {
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
-  perf: 'perfShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
+  perf: 'perfShot', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {
   const fn = JOB_FN[j.kind] || 'fpShot';

@@ -20,6 +20,13 @@ const ctx = new Proxy({}, { get: (t, k) => (k === 'createLinearGradient' || k ==
 globalThis.document ??= /** @type {any} */ ({ createElement: () => ({ width: 64, height: 64, style: {}, getContext: () => ctx }), body: { appendChild: noop } });
 
 const { FpPackRig } = await import('../client/js/player/fpPackRig.js');
+// En Node no hay imágenes: las máscaras de la ropa de los brazos (fpArmsOutfit) "cargan" texturas vacías
+const { setOutfitTextureLoader } = await import('../client/js/player/fpArmsOutfit.js');
+setOutfitTextureLoader((url, onLoad) => {
+  const t = new THREE.Texture();
+  queueMicrotask(() => onLoad(t));
+  return t;
+});
 const { OPTIC_SEATS } = await import('../client/js/player/opticMount.js');
 const { createOpticModel } = await import('../client/js/player/opticModels.js');
 const { adsRecoil, adsNearPlane } = await import('../client/js/player/adsView.js');

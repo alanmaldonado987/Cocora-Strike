@@ -32,6 +32,7 @@ import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
 import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMount.js';
+import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
 
 const BASE = '/assets/models/fp/';
 
@@ -292,6 +293,7 @@ export async function fpPackMeta(key) {
  * @returns {Promise<number>} bytes precargados
  */
 export async function prefetchFpFiles(first = []) {
+  preloadArmsOutfitMasks(); // máscaras de la ropa de los brazos (fpArmsOutfit.js)
   const meta = await loadMeta();
   const files = new Set();
   for (const key of first) if (meta.slots?.[key]) files.add(meta.slots[key].file);
@@ -310,10 +312,12 @@ export async function prefetchFpFiles(first = []) {
 
 
 /**
- * Material de los brazos del pack: PBR con sus mapas y las luces de la escena del arma, sin mapa de entorno.
+ * Material de los brazos del pack: PBR con sus mapas y las luces de la escena del arma, sin mapa de entorno; con la
+ * ropa del personaje elegido (fpArmsOutfit.js, tarea 15).
  * @param {THREE.MeshStandardMaterial} src
+ * @param {string} [pack] clave del pack (ranura, o 'arms' para arms.glb): sin ella, los brazos del pack tal cual
  */
-export function armMaterial(src) {
+export function armMaterial(src, pack) {
   const m = new THREE.MeshStandardMaterial({
     color: src.color.clone(),
     map: src.map || null,
@@ -326,7 +330,7 @@ export function armMaterial(src) {
   if (src.normalScale) m.normalScale.copy(src.normalScale);
   if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
   m.name = `fp_arms_${src.name || 'pack'}`;
-  return m;
+  return pack ? armsOutfitMaterial(m, pack, src.name) : m;
 }
 
 const _v = new THREE.Vector3();
@@ -375,7 +379,7 @@ export class FpPackRig {
       if (!src || Array.isArray(src) || !src.isMeshStandardMaterial) return;
       let m = mats.get(src);
       if (!m) {
-        m = arms.has(src.name) ? armMaterial(src) : fpMaterialFromSource(src);
+        m = arms.has(src.name) ? armMaterial(src, key) : fpMaterialFromSource(src);
         m.side = THREE.FrontSide;
         const look = this.view.looks?.[src.name];
         if (look?.tone !== undefined) m.color.multiplyScalar(look.tone);
@@ -810,6 +814,19 @@ export class FpPackRig {
   textures() {
     const out = new Set();
     for (const m of this.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t) out.add(t);
+    return [...out];
+  }
+
+  /**
+   * Lo que se sube a la GPU al construir el rig (viewmodel.warmRig): sus texturas y la máscara de la ropa de los brazos
+   * (fpArmsOutfit.js; compartida entre rigs: no es del rig ni se libera con él). @returns {THREE.Texture[]}
+   */
+  uploadTextures() {
+    const out = new Set(this.textures());
+    for (const m of this.materials) {
+      const t = outfitMaskOf(m);
+      if (t) out.add(t);
+    }
     return [...out];
   }
 

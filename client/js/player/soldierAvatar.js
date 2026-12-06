@@ -22,6 +22,7 @@ import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound } from './deployProps.js';
 import { FLINCH_SEC, sampleDeployHands } from './deployHands.js';
 import { attachFingerHands } from './handModel.js';
+import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resolveCharacterId } from './characterModels.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
@@ -97,27 +98,11 @@ export function setSoldierGroundSampler(fn) {
 let _template = null; // { scene, clips: Map<string, AnimationClip>, aimPose: Map<string, Quaternion>, scale, offsetY }
 let _loading = null;
 /**
- * Cuerpos alternativos del Ejército (Meshy, mismo esqueleto de 24 huesos que soldier.glb): reutilizan los clips y la
- * pose de apuntado del soldado base; cada jugador recibe uno según su colorIdx. Si ninguno carga, se usa el base.
+ * Cuerpos alternativos (characterModels.js: uniformes del Ejército de Meshy y personajes con el esqueleto de 24 huesos
+ * de soldier.glb): reutilizan los clips y la pose de apuntado del soldado base; cada jugador recibe uno según el
+ * personaje elegido o, con 'auto', su colorIdx. El que no carga cae al base.
  */
-const SOLDIER_VARIANT_FILES = [
-  'characters/soldier_selva.glb',
-  'characters/soldier_oficial.glb',
-  'characters/soldier_montana.glb',
-  // Personajes de CocoraStrikeUnity con el esqueleto del soldado (tools/build_character_variants.mjs)
-  'characters/character_paisa.glb',
-  'characters/character_guerrillero.glb',
-  // Personaje hecho con Meshy a partir de una foto (tools/build_meshy_character.mjs)
-  'characters/character_alan.glb',
-  'characters/character_daniel.glb',
-  'characters/character_luis.glb',
-  'characters/character_garra.glb',
-  'characters/character_bollo.glb'
-];
-/** Personaje del selector de la sala (shared/loadout.js) -> índice en SOLDIER_VARIANT_FILES; 'base' es el soldado base. */
-const CHARACTER_VARIANT_INDEX = Object.freeze({ selva: 0, oficial: 1, montana: 2, paisa: 3, guerrillero: 4, Abelardo: 5, Petro: 6, Uribe: 7, garra: 8, bollo: 9 });
-/** Con 'auto' solo se reparten uniformes del Ejército (como antes de existir el selector). */
-const AUTO_VARIANT_COUNT = 3;
+const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
 let _variants = [];
 
@@ -139,12 +124,16 @@ function buildBodyTemplate(scene, sourceClips, baseRest) {
  * con 'auto', una variante fija por colorIdx (mismo índice = mismo uniforme en todos los clientes).
  */
 export function soldierTemplateFor(colorIdx, character = 'auto') {
-  if (character === 'base') return _template;
-  const chosen = CHARACTER_VARIANT_INDEX[character];
-  if (chosen !== undefined) return _variants[chosen] || _template;
-  const available = _variants.slice(0, AUTO_VARIANT_COUNT).filter(Boolean);
-  if (available.length === 0) return _template;
-  return available[Math.abs(Math.trunc(Number(colorIdx) || 0)) % available.length];
+  const id = resolveCharacterId(character, colorIdx, _variants.map(Boolean));
+  return id === 'base' ? _template : _variants[CHARACTER_VARIANT_INDEX[id]];
+}
+
+/**
+ * Personaje cuyo cuerpo lleva el jugador (el de soldierTemplateFor: si su variante no cargó, 'base'); antes de cargar,
+ * el que le tocará con todas cargadas. Para que la ropa de los brazos de primera persona (fpArmsOutfit.js) sea la misma.
+ */
+export function soldierCharacterId(colorIdx, character = 'auto') {
+  return resolveCharacterId(character, colorIdx, _template ? _variants.map(Boolean) : null);
 }
 
 /**
@@ -176,7 +165,7 @@ export function preloadSoldierModel() {
   _loading ??= (async () => {
     try {
       const [base, moves, combat, weaponAnims] = await Promise.all([
-        loadCocoraGltf('characters/soldier.glb'),
+        loadCocoraGltf(BASE_CHARACTER_FILE),
         loadCocoraGltf('characters/soldier_moves.anim.glb'),
         loadCocoraGltf('characters/soldier_combat.anim.glb'),
         // Machete, lanzamientos, mina, arrodillarse y cargar armas pesadas (opcional: sin él quedan los de respaldo)

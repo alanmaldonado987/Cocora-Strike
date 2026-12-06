@@ -4,6 +4,7 @@
 // - Parkour Vaulting (W+Espacio), Looteo automático + contextual [E] y HUD exacto de referencia a 60 FPS.
 
 import * as THREE from 'three';
+import { muzzleBeforeImpact } from './player/muzzleProject.js';
 import {
   DEFAULT_MAP_SEED,
   SWIM_CONFIG,
@@ -271,6 +272,7 @@ const gunFx = createGunFx(scene, () => currentMap, () => localPlayer);
 world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
 const _remoteMuzzle = new THREE.Vector3();
 const _selfMuzzle = new THREE.Vector3();
+const _selfFwd = new THREE.Vector3();
 const _remoteFwd = new THREE.Vector3();
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   addLightAnchor: world.addLightAnchor.bind(world),
@@ -688,7 +690,9 @@ const net = new NetworkManager(scene, {
     // La trazadora propia en primera persona sale de la boca real del arma (el impacto sigue yendo del ojo a la cruz)
     let tracerOrigin = data.origin;
     if (data.shooterId === net.selfId && data.weapon === localPlayer.equipped && localPlayer.getFirstPersonMuzzle(_selfMuzzle)) {
-      tracerOrigin = _selfMuzzle;
+      // Con la pared pegada al ojo la boca queda detrás del impacto: se conserva el origen del servidor
+      localPlayer.camera.getWorldDirection(_selfFwd);
+      if (!data.endPoint || muzzleBeforeImpact(data.origin, _selfFwd, _selfMuzzle, data.endPoint)) tracerOrigin = _selfMuzzle;
     }
     world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds);
     // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien

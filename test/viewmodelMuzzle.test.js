@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { projectViewmodelPoint } from '../client/js/player/muzzleProject.js';
+import { muzzleBeforeImpact, projectViewmodelPoint } from '../client/js/player/muzzleProject.js';
 
 function cams() {
   const vm = new THREE.PerspectiveCamera(60, 16 / 9, 0.01, 6);
@@ -38,4 +38,13 @@ test('boca: un punto abajo a la derecha sigue abajo a la derecha tras proyectar'
 test('boca: detrás de la cámara del arma no hay proyección', () => {
   const { vm, world } = cams();
   assert.equal(projectViewmodelPoint({ x: 0, y: 0, z: 0.5 }, vm, world, 1, new THREE.Vector3()), null);
+});
+
+test('trazadora: pared pegada al ojo (impacto antes que la boca) conserva el origen; impacto lejano usa la boca', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const fwd = { x: 0, y: 0, z: -1 };
+  const muzzle = { x: 0.1, y: 1.5, z: -0.6 };
+  assert.equal(muzzleBeforeImpact(eye, fwd, muzzle, { x: 0, y: 1.6, z: -0.4 }), false);
+  assert.equal(muzzleBeforeImpact(eye, fwd, muzzle, { x: 0, y: 1.6, z: -0.62 }), false, 'dentro de la holgura');
+  assert.equal(muzzleBeforeImpact(eye, fwd, muzzle, { x: 0, y: 1.6, z: -20 }), true);
 });

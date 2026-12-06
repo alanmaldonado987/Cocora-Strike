@@ -19,7 +19,34 @@ Generados con `bash tools/build_cocora_models.sh "<CocoraStrike>/Assets/Resource
 |---|---|
 | `characters/` | `soldier.glb` (esqueleto de 24 huesos, 7 clips), `soldier_moves.anim.glb` y `soldier_combat.anim.glb` (solo clips) |
 | `loot/` | `ammo_box`, `medkit`, `bandage` |
-| `weapons/` | `pistol_9mm`, `revolver_38`, `shotgun`, `smg`, `akm`, `fal`, `sniper_338` |
+| `weapons/` | solo `m2_50cal`, `mortar_60mm` y `tatuco` siguen siendo de este origen (el resto del arsenal, abajo) |
 
 El machete del repo (`machete.glb`) no se usa: es un hacha con el mango perpendicular a la hoja. El juego mantiene
 su machete cafetero procedural.
+
+## Arsenal de armas (`weapons/`)
+
+El arsenal actual no viene del repositorio CocoraStrike: son packs CC0 reimportados con
+`tools/import_cc0_weapon.mjs`. Cambios comunes a todos: solo la textura de color (JPEG a 1024 px, 512 px en las
+piezas pequeñas), compresión meshopt, piezas con nombre (cargador, cerrojo, corredera…) conservadas como nodos
+separados, y los nodos sobrantes (miras o vidrios propios del modelo) descartados o partidos del cuerpo con
+`--drop` / `--split`. La escala, el giro y el agarre se fijan en el catálogo del cliente.
+
+| Archivo | Fuente | Autor | Licencia | Cambios |
+|---|---|---|---|---|
+| `ak47`, `m4a1`, `makarov`, `shotgun_870` | [Free CC0 Guns & Explosives Pack](https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack) | 3dmodelscc0 | CC0 | Reimportados; según el arma, mira de hierro separada con `--split` |
+| `grenade_frag`, `flashbang`, `smoke_m18`, `molotov`, `pipe_bomb`, `c4`, `claymore` | [Free CC0 Guns & Explosives Pack](https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack) | 3dmodelscc0 | CC0 | Reimportados |
+| `mp5` | "MP5 submachine gun" ([Sketchfab](https://sketchfab.com/3d-models/mp5-submachine-gun-a73b61932a0e4eecb5db5c63c158aa24)), vía [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons) | **Rotuma** | **CC BY 4.0** | fc-weapons lo separó en cuerpo, cerrojo y cargador; reimportado |
+| `revolver_357`, `awm` (francotirador), `m249` (ametralladora ligera) | [3D Low Poly Guns Pack](https://polyyai.itch.io/3d-low-poly-guns-pack) y [Pack 2](https://polyyai.itch.io/3d-low-poly-guns-pack-2) de Polyy, vía [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons) | Polyy | CC0 | Polyy indica que los generó con su herramienta; reimportados. La AWM no trae telescópica: la de cazador se monta en el cliente |
+| `rpg7` (lanzacohetes alternativo) | [Guns Asset Pack](https://styloo.itch.io/guns-asset-pack), vía [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons) | Styloo | CC0 | Reimportado |
+| `javelin` | Generado con Meshy para este proyecto | — | según plan de Meshy | Ver el estado de la licencia de Meshy arriba |
+| `m2_50cal`, `mortar_60mm`, `tatuco` | CocoraStrike (daycoder-dc), generados con Meshy | daycoder-dc | sin licencia declarada | Ver el estado de la licencia arriba |
+
+## Atribución obligatoria (CC BY 4.0)
+
+"MP5 submachine gun" por **Rotuma**, publicado en Sketchfab
+(https://sketchfab.com/3d-models/mp5-submachine-gun-a73b61932a0e4eecb5db5c63c158aa24), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Obtenido a través de
+[zees-games/fc-weapons](https://github.com/zees-games/fc-weapons), que lo separó en cuerpo, cerrojo y cargador.
+Cambios: reimportado con `tools/import_cc0_weapon.mjs` (solo textura de color a 1024 px en JPEG, compresión meshopt,
+piezas separadas conservadas, nodos sobrantes descartados).

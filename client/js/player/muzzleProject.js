@@ -9,6 +9,20 @@ import * as THREE from 'three';
 const _p = new THREE.Vector3();
 
 /**
+ * ¿La boca proyectada queda delante del punto de impacto? Con una pared pegada al ojo la boca (a 0.3-1 m del ojo)
+ * quedaría detrás del impacto y la trazadora correría hacia atrás: en ese caso se conserva el origen del servidor.
+ * @param {{x:number,y:number,z:number}} eye ojo (origen del disparo)
+ * @param {{x:number,y:number,z:number}} forward dirección de la cámara (unitaria)
+ * @param {{x:number,y:number,z:number}} muzzle boca ya proyectada al mundo
+ * @param {{x:number,y:number,z:number}} end punto de impacto
+ * @param {number} [margin] holgura mínima (m) entre la boca y el impacto
+ */
+export function muzzleBeforeImpact(eye, forward, muzzle, end, margin = 0.05) {
+  const along = (p) => (p.x - eye.x) * forward.x + (p.y - eye.y) * forward.y + (p.z - eye.z) * forward.z;
+  return along(end) >= along(muzzle) + margin;
+}
+
+/**
  * @param {{x:number,y:number,z:number}} pointInVmCamera punto en el espacio de la cámara del arma (-Z = delante)
  * @param {THREE.PerspectiveCamera} vmCamera cámara del arma (fov vertical en grados y aspect)
  * @param {THREE.PerspectiveCamera} worldCamera cámara del juego (con matrixWorld al día)

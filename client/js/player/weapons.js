@@ -772,7 +772,7 @@ export const weaponMethods = {
 
   /** ¿El francotirador en mano trae la telescópica de cazador 3-9x de fábrica (marca factoryScope de su variante)? */
   hasHunterScope() {
-    const id = this.weaponSkins?.sniper;
+    const id = this.weaponSkins?.sniper ?? DEFAULT_WEAPON_SKINS.sniper;
     return getWeaponVariant('sniper', id)?.factoryScope === 'hunter_scope';
   },
 

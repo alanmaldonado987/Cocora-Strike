@@ -2,6 +2,7 @@
 // AWM: el GLB no trae telescópica propia (la de cazador de fábrica se monta en weaponVariants.js).
 
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -10,7 +11,7 @@ import { MeshoptDecoder } from 'meshoptimizer';
 test('AWM: el GLB no trae mira propia', async () => {
   await MeshoptDecoder.ready;
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
-  const doc = await io.read(new URL('../client/assets/models/weapons/awm.glb', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const doc = await io.read(fileURLToPath(new URL('../client/assets/models/weapons/awm.glb', import.meta.url)));
   const names = doc.getRoot().listNodes().map((n) => (n.getName() || '').toLowerCase());
   assert.ok(names.includes('geometry_0'), 'conserva el cuerpo del arma');
   for (const n of names) assert.ok(!/scope|glass/.test(n), `el GLB trae la pieza de mira "${n}"`);

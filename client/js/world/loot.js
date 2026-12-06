@@ -11,7 +11,7 @@ import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVar
 import { measureWeapon } from '../player/weaponAnchors.js';
 import { setIronSightsFolded } from '../player/ironSights.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
-import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
 import { keyHint } from '../core/settings.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
@@ -343,10 +343,9 @@ export const lootMethods = {
       const isWeapon = Object.hasOwn(WEAPON_VARIANTS, lootSlot(item.type));
       let eraModel;
       if (isWeapon) {
-        // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla
-        eraModel = item.variant
-          ? createWeaponVariantMesh(lootSlot(item.type), item.variant)
-          : createCocoraModel(ERA_WEAPON_MODEL[item.type]);
+        // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla.
+        // Sin variante (botín de animales, p. ej.) se usa la de fábrica, con su telescópica montada
+        eraModel = createWeaponVariantMesh(lootSlot(item.type), item.variant);
       } else if (sightIdFromLootType(item.type) || item.type === 'suppressor' || item.type === 'armor') {
         eraModel = null; // las miras, el silenciador y el chaleco usan la forma procedural de abajo
       } else {
@@ -361,7 +360,7 @@ export const lootMethods = {
           if (eraModel.userData.muzzleFlash) eraModel.userData.muzzleFlash.removeFromParent();
         }
         // Material con brillo compartido por modelo y tipo (pulsa en updateSharedLootPulse, una vez por fotograma)
-        const litKey = item.variant || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
+        const litKey = (isWeapon && (item.variant || DEFAULT_WEAPON_SKINS[lootSlot(item.type)])) || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
         eraModel.traverse((child) => {
           if (!child.isMesh || !child.material?.emissive) return;
           child.material = this._lootLitMaterial(litKey, item.type, child.material, accentColor);

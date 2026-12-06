@@ -9,13 +9,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SRC = process.argv[2];
 if (!SRC || !fs.existsSync(path.join(SRC, 'Prepared Master Sheet.csv'))) {
   console.error('Uso: node tools/build_weapon_sounds.mjs "<carpeta Prepared SFX Library>"');
   process.exit(1);
 }
-const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'client', 'assets', 'sounds');
 const RATE = 32000;
 
@@ -41,7 +42,7 @@ function readWav(file) {
   while (off + 8 <= b.length) {
     const id = b.toString('ascii', off, off + 4);
     const size = b.readUInt32LE(off + 4);
-    if (id === 'fmt ') fmt = { format: b.readUInt16LE(off + 8), channels: b.readUInt16LE(off + 10), rate: b.readUInt32LE(off + 12), bits: b.readUInt16LE(off + 22) };
+    if (id === 'fmt ') fmt = { format: b.readUInt16LE(off + 8), channels: b.readUInt16LE(off + 10), rate: b.readUInt32LE(off + 12), bits: b.readUInt16LE(off + 22), subFormat: size >= 26 ? b.readUInt16LE(off + 32) : 0 };
     if (id === 'data') data = b.subarray(off + 8, off + 8 + size);
     off += 8 + size + (size & 1);
   }
@@ -49,7 +50,8 @@ function readWav(file) {
   const bytes = fmt.bits / 8;
   const frames = Math.floor(data.length / (bytes * fmt.channels));
   const x = new Float32Array(frames);
-  const isFloat = fmt.format === 3 || (fmt.format === 0xfffe && fmt.bits === 32 && false);
+  // WAVE_FORMAT_EXTENSIBLE (0xFFFE): el formato real son los 2 primeros bytes del GUID del subformato (3 = coma flotante)
+  const isFloat = (fmt.format === 0xfffe ? fmt.subFormat : fmt.format) === 3 && fmt.bits === 32;
   for (let i = 0; i < frames; i++) {
     let s = 0;
     for (let c = 0; c < fmt.channels; c++) {

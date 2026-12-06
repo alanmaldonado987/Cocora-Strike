@@ -104,3 +104,26 @@ agarre copiadas de los packs), clips por código para lo que no tiene pack; Test
 - [ ] Pack de cuchillo de DJMaesen (elegir el mejor de los 2) con sus ataques; el arma del pack se cambia por nuestro machete
   cafetero (y los cuchillos nuevos cuando entren), agarre medido; capturas.
 - [ ] Commit `feat(primera-persona): machete con brazos y golpes animados`.
+
+## Pedidos añadidos por el usuario (2026-12-05), después de las tareas 1-5
+
+### Task 6: Disparo exacto en todas las armas
+- Fogonazo y trazadora desde la boca real de cada arma (packs y no packs, con y sin silenciador); al apuntar con mira
+  la trazadora debe verse recta hacia la cruz (convergencia desde la boca al punto de impacto, sin desvío lateral
+  visible); el rayo de impacto sigue saliendo del ojo.
+
+### Task 7: Armas completas
+- Revisar pieza por pieza que cada arma se dibuje completa en primera y tercera persona y en el suelo; caso reportado:
+  ametralladora de 100 balas (M249) a la que le falta una parte de arriba (cajón / tapa del cargador). Revisar
+  `hideWithOptic`, `--drop`, `--split` y recortes.
+
+### Task 8: Lanzacohetes RPG-7 con cohete visible
+- El cohete se ve en la boca; al disparar sale (el proyectil del mundo parte de ahí) y el tubo queda vacío; la recarga
+  mete un cohete nuevo por delante (animación de manos + pieza del cohete).
+
+### Task 9: Nitidez en todas las calidades gráficas
+- Texturas de armas, miras y brazos nítidas en los presets de calidad (mínima, baja, media, alta): mipmaps, anisotropía,
+  resolución interna y escalado no deben emborronar el arma en primera persona.
+
+### Task 10 (al final): Tercera persona
+- Cada personaje sostiene bien cada arma visto desde la cámara libre (agarre, mano de apoyo, pose).

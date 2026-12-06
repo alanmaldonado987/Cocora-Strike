@@ -15,6 +15,8 @@ import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
+import { adsRecoil, adsNearPlane } from './adsView.js';
+import { opticSeat, createOpticMount } from './opticMount.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
@@ -36,6 +38,9 @@ import { ensureBoundsTree } from '../world/raycastAccel.js';
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
 const _fpHipRot = [0, 0, 0];
+/** Retroceso aplicado este fotograma [z, cabeceo] (adsView.adsRecoil) y punto de la mira en la cámara (plano cercano). */
+const _fpKick = [0, 0];
+const _fpNearV = new THREE.Vector3();
 const _fpAdsPos = new THREE.Vector3();
 const _fpPos = new THREE.Vector3();
 const _fpTarget = new THREE.Vector3();
@@ -1312,16 +1317,17 @@ export class FirstPersonWeaponRig {
     let sightDist = relief;
     if (mount) {
       const ob = mount.obj;
-      eyeY = a.sightTop + (ob.userData.belowLocal ?? ob.userData.below);
+      // Asiento (opticMount.js): base sobre el riel o la montura y adelanto de las miras largas
+      eyeY = a.sightTop + (mount.liftLocal ?? 0) + (ob.userData.belowLocal ?? ob.userData.below);
       sightDist = ob.userData.reliefLocal ?? relief;
-      eyeZ = a.mountZ - (ob.userData.rearLocal ?? ob.userData.rear) - sightDist;
+      eyeZ = a.mountZ + (mount.alongLocal ?? 0) - (ob.userData.rearLocal ?? ob.userData.rear) - sightDist;
     }
     // La culata o el cajón nunca por encima del ojo en el tramo entre el ojo y la mira. Con la línea de mira conocida
     // (ironSights.js) no se adelanta el ojo: lo que quede entre el ojo y el alza (la culata) se recorta (adsNear)
     let guard = a.fixedLine ? 99 : 0;
     while (guard++ < 12) {
       let worst = -Infinity;
-      const limit = (mount ? a.mountZ - (mount.obj.userData.rearLocal ?? mount.obj.userData.rear) : a.rearSightZ) - 0.005;
+      const limit = (mount ? a.mountZ + (mount.alongLocal ?? 0) - (mount.obj.userData.rearLocal ?? mount.obj.userData.rear) : a.rearSightZ) - 0.005;
       for (let z = eyeZ; z < limit; z += 0.01) {
         const t = a.topAt(z);
         if (Number.isFinite(t) && t > worst) worst = t;
@@ -1346,6 +1352,14 @@ export class FirstPersonWeaponRig {
     // tapan la vista, como en los shooters modernos). Con ópticas de poca distancia de ojo queda casi en 1 cm.
     const s = mesh.scale.x || 1;
     ud.adsNear = Math.max(FP_NEAR, Math.min(0.2, sightDist * s - 0.035));
+    // Punto de la mira a sightDist delante del ojo: el plano cercano retrocede lo que se acerca al ojo (render)
+    if (!ud.sightRef) {
+      ud.sightRef = new THREE.Object3D();
+      ud.sightRef.name = 'fp_sight_ref';
+      mesh.add(ud.sightRef);
+    }
+    ud.sightRef.position.set(a.sightX, eyeY, eyeZ + sightDist);
+    ud.adsRelief = sightDist * s;
   }
 
   /**
@@ -1459,6 +1473,7 @@ export class FirstPersonWeaponRig {
     const mesh = holder?.userData.weaponMesh;
     if (cur) {
       cur.obj.removeFromParent();
+      cur.mount?.removeFromParent();
       disposeOpticModel(cur.obj);
       delete this.sightMount[weaponId];
     }
@@ -1481,9 +1496,21 @@ export class FirstPersonWeaponRig {
       const handgun = weaponId === 'pistol' || weaponId === 'revolver';
       obj.userData.reliefLocal = Math.max(spec.eyeReliefM || 0.14, handgun ? EYE_RELIEF[weaponId] : 0) * k;
       if (obj.userData.piggyY) obj.userData.piggyYLocal = obj.userData.piggyY * k;
-      obj.position.set(a.sightX, a.sightTop + obj.userData.belowLocal, a.mountZ);
+      // Asiento de la variante (opticMount.js: la M249 con su riel en la tapa de alimentación); sin asiento, en el
+      // centro del riel medido como siempre
+      const seat = opticSeat(this.skins[weaponId], obj.userData.rear);
+      const liftLocal = seat.lift * k;
+      const alongLocal = seat.along * k;
+      obj.position.set(a.sightX, a.sightTop + liftLocal + obj.userData.belowLocal, a.mountZ + alongLocal);
       mesh.add(obj);
-      this.sightMount[weaponId] = { id: sightId, obj, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
+      let mount = seat.mount ? createOpticMount(seat.mount) : null;
+      if (mount) {
+        mount = applyFirstPersonMaterials(mount, true);
+        mount.scale.setScalar(k);
+        mount.position.set(a.sightX, a.sightTop, a.mountZ);
+        mesh.add(mount);
+      }
+      this.sightMount[weaponId] = { id: sightId, obj, mount, liftLocal, alongLocal, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
     }
     // Miras abatibles: plegadas con óptica, levantadas sin ella
     setIronSightsFolded(mesh, sightId !== 'iron');
@@ -1590,13 +1617,12 @@ export class FirstPersonWeaponRig {
     const adsAdd = mountNow?.adsAddMs || 0;
     const adsOmega = adsAdd > 0 ? 4.74 / (4.74 / adsOmegaBase + adsAdd / 1000) : adsOmegaBase;
     this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, adsOmega, dt)));
-    // Al apuntar, lo que queda entre el ojo y la mira (culata, cajón) no se dibuja
-    const nearAds = (pack ? pack.adsNear : this.models[this.currentWeapon]?.userData.adsNear) ?? FP_NEAR;
-    const nearNow = FP_NEAR + (nearAds - FP_NEAR) * this.adsBlend * this.adsBlend;
-    if (Math.abs(this.camera.near - nearNow) > 1e-4) {
-      this.camera.near = nearNow;
-      this.camera.updateProjectionMatrix();
-    }
+    // Al apuntar, lo que queda entre el ojo y la mira (culata, cajón) no se dibuja: plano cercano de la mira, que
+    // retrocede con el arma al disparar (se fija en render, con el arma ya colocada: adsView.adsNearPlane)
+    const wud = pack ? null : this.models[this.currentWeapon]?.userData;
+    this._nearAds = (pack ? pack.adsNear : wud?.adsNear) ?? FP_NEAR;
+    this._nearRef = (pack ? pack.sightRef : wud?.sightRef) || null;
+    this._nearRelief = (pack ? pack.adsRelief : wud?.adsRelief) ?? 0;
     // Óptica abierta (1.5x/2x): con el ojo en el ocular solo queda el aro de goma alrededor de la imagen ampliada
     const hide = mountNow?.adsHide;
     if (hide) {
@@ -1685,9 +1711,11 @@ export class FirstPersonWeaponRig {
     const codeDraw = !pack || pack.state.codeDraw;
     const unequip = 1 - this.equipBlend;
     _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - (info.isHealing ? 0.18 : 0);
-    _fpPos.z += this.recoilZ + sb * sp[2];
+    // Retroceso: apuntando, más corto hacia atrás y con tope (la mira no se mete en el ojo, adsView.adsRecoil)
+    adsRecoil(this.recoilZ, this.recoilPitch, this.adsBlend, _fpKick);
+    _fpPos.z += _fpKick[0] + sb * sp[2];
 
-    let rotX = hr[0] + this.recoilPitch + this.swayY * 1.4 + sb * sp[3] - (info.isHealing ? 0.35 : 0);
+    let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - (info.isHealing ? 0.35 : 0);
     let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5;
     let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6;
     if (pack && codeDraw && unequip > 1e-3) {
@@ -2696,10 +2724,32 @@ export class FirstPersonWeaponRig {
     gauze.quaternion.copy(_fpQuat).multiply(_fpQ2);
   }
 
+  /**
+   * Plano cercano de la cámara del arma (adsView.adsNearPlane): el de cadera, el de la mira al apuntar y, si el retroceso
+   * o el clip de disparo acercan el arma al ojo, retrocede lo mismo (sin cortar la mira ni dejar ver el interior del
+   * arma). La distancia del punto de la mira se mide con el arma ya colocada (solo apuntando; recalcula la cadena de
+   * matrices de ese punto, sin asignar).
+   */
+  updateNearPlane() {
+    const b = this.adsBlend;
+    const ref = this._nearRef;
+    let depth = this._nearRelief;
+    if (ref && b > 1e-3 && ref.parent) {
+      ref.getWorldPosition(_fpNearV).applyMatrix4(this.camera.matrixWorldInverse);
+      depth = -_fpNearV.z;
+    }
+    const near = adsNearPlane(FP_NEAR, this._nearAds ?? FP_NEAR, b, this._nearRelief, depth);
+    if (Math.abs(this.camera.near - near) > 1e-4) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   render(renderer) {
     this._renderer = renderer; // para precompilar los packs al cargarlos (ensurePack)
     // Conduciendo el arma no está (pivot oculto) pero las manos sí, en el volante
     if (!this.pivot.visible && !this._driveArmsShown) return;
+    this.updateNearPlane();
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
     renderer.clearDepth();

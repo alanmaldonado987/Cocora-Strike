@@ -84,8 +84,14 @@ function mats(makeMat) {
 }
 
 const _railGeo = new Map();
-/** Riel Picatinny de `len` m: base en T y dientes con ranuras de 5.23 mm cada 10 mm; la parte de arriba en y = 0. */
-function railGeometry(len) {
+/** Alto del riel Picatinny (dientes + base), m. */
+export const RAIL_HEIGHT = TOOTH_H + RAIL_BASE_H;
+
+/**
+ * Riel Picatinny de `len` m: base en T y dientes con ranuras de 5.23 mm cada 10 mm; la parte de arriba en y = 0.
+ * Compartido por largo (no se libera); también lo usan las monturas de las miras (opticMount.js).
+ */
+export function railGeometry(len) {
   const key = Math.round(len * 1000);
   if (_railGeo.has(key)) return _railGeo.get(key);
   const parts = [];

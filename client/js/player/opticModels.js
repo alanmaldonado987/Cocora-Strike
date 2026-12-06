@@ -32,6 +32,8 @@ const MAT = {
   lens: new THREE.MeshStandardMaterial({ color: '#0e2730', roughness: 0.06, metalness: 0.9, emissive: '#07323b', emissiveIntensity: 0.4 }),
   lensAmber: new THREE.MeshStandardMaterial({ color: '#3a2a0a', roughness: 0.08, metalness: 0.85, emissive: '#3b2606', emissiveIntensity: 0.35 }),
   lensNv: new THREE.MeshBasicMaterial({ color: '#2fd56f' }),
+  // Ocular de la nocturna: la pantalla de fósforo vista desde atrás, verde apagado
+  lensNvEye: new THREE.MeshBasicMaterial({ color: '#12422a' }),
   irLens: new THREE.MeshStandardMaterial({ color: '#3a0d0d', roughness: 0.15, metalness: 0.6, emissive: '#ff2a1a', emissiveIntensity: 0.25 }),
   fiber: new THREE.MeshBasicMaterial({ color: '#58ff6a' }),
   glassViolet: new THREE.MeshBasicMaterial({ color: '#9b8cff', transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }),
@@ -246,22 +248,33 @@ const BUILDERS = {
     return { below, rear: L / 2 + 0.006, front: L / 2, piggy };
   },
 
-  /** Nocturna 3x: tubo grueso (~35 mm) con iluminador IR al lado, ocular de goma grande y lente de fósforo verde. */
+  /**
+   * Nocturna/térmica 3x compacta (~15 cm, como las de hoy): cuerpo de caja con el objetivo redondo delante, ocular de
+   * goma corto (a dos caras y con su lente verde al fondo: de cerca no se ve hueco ni cortado), botonera arriba e
+   * iluminador IR pequeño a la derecha. La anterior (tubo de 20 cm con el ocular acampanado 3 cm detrás) tapaba media
+   * pantalla en cadera y su goma, de una cara, se veía cortada desde atrás.
+   */
   night(g) {
     const below = 0.042;
-    const L = 0.17;
-    put(g, latheZ([[-L / 2, 0.019], [-L / 2 + 0.03, 0.0195], [L / 2 - 0.03, 0.0195], [L / 2 - 0.02, 0.022], [L / 2, 0.022]], 26), MAT.bodyDark);
-    put(g, latheZ([[-L / 2 - 0.03, 0.022], [-L / 2 - 0.012, 0.0215], [-L / 2, 0.019]], 24), MAT.rubber);
-    put(g, disc(0.019), MAT.lensNv, 0, 0, L / 2 + 0.0005);
-    // Iluminador IR a la derecha, con su soporte
-    put(g, cylZ(0.0085, 0.07, 16), MAT.bodyDark, -0.03, 0.004, 0.035);
-    put(g, roundedBox(0.012, 0.01, 0.03, 0.002), MAT.bodyDark, -0.021, 0.004, 0.035);
-    put(g, disc(0.007), MAT.irLens, -0.03, 0.004, 0.0705);
-    // Caja de pilas debajo y botonera
-    put(g, roundedBox(0.03, 0.016, 0.07, 0.004), MAT.bodyDark, 0, -0.027, -0.01);
-    put(g, roundedBox(0.008, 0.006, 0.012, 0.002), MAT.rubber, 0.02, 0.006, -0.03);
-    railClamp(g, below, 0.075, { width: 0.03 });
-    return { below, rear: L / 2 + 0.03, front: L / 2 };
+    // Cuerpo (electrónica y pilas): de z -0.055 a 0.045, su fondo a 2.6 cm bajo el eje
+    put(g, roundedBox(0.04, 0.044, 0.1, 0.008), MAT.bodyDark, 0, -0.004, -0.005);
+    // Objetivo redondo y su lente de fósforo
+    put(g, latheZ([[0.04, 0.019], [0.06, 0.0205], [0.072, 0.021]], 24), MAT.bodyDark);
+    put(g, disc(0.0175), MAT.lensNv, 0, 0, 0.0722);
+    // Ocular de goma corto, casi recto, y la lente del ocular (brillo verde de la pantalla) al fondo
+    put(g, latheZ([[-0.08, 0.0172], [-0.072, 0.0168], [-0.053, 0.016]], 22), MAT.rubberIn);
+    put(g, disc(0.0135), MAT.lensNvEye, 0, 0, -0.066).rotation.y = Math.PI;
+    // Botonera arriba
+    put(g, roundedBox(0.012, 0.004, 0.02, 0.0015), MAT.rubber, 0.006, 0.019, -0.022);
+    put(g, cylY(0.004, 0.004, 12), MAT.metal, -0.009, 0.019, -0.03);
+    // Iluminador IR pequeño a la derecha con su soporte
+    put(g, cylZ(0.0065, 0.045, 14), MAT.bodyDark, -0.029, 0.006, 0.03);
+    put(g, roundedBox(0.01, 0.008, 0.024, 0.002), MAT.bodyDark, -0.022, 0.006, 0.03);
+    put(g, disc(0.0055), MAT.irLens, -0.029, 0.006, 0.0528);
+    // Base hasta la abrazadera
+    put(g, roundedBox(0.026, 0.009, 0.06, 0.003), MAT.bodyDark, 0, -below + 0.0125, -0.005);
+    railClamp(g, below, 0.07, { width: 0.03 });
+    return { below, rear: 0.08, front: 0.072 };
   },
 
   /** Cazador 3-9x40: tubo de 30 mm, campana de 40 mm, torretas, anillo de aumentos estriado y anillos altos. */

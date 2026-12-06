@@ -47,6 +47,28 @@ test('miras: cada silueta es distinta (largo, ancho y alto)', () => {
   assert.ok(L.red_dot < L.holo && L.holo < L.x4 && L.x4 < L.hunter_scope);
 });
 
+test('nocturna: a escala real (compacta, ~15 cm) y el ocular de goma se ve entero desde atrás (sin hueco ni recorte)', () => {
+  const o = createOpticModel(SIGHTS.night);
+  const b = box(o);
+  const len = b.max.z - b.min.z;
+  // Antes 20 cm con el ocular acampanado 3 cm detrás: en cadera tapaba media pantalla del M4 y se veía cortado
+  assert.ok(len > 0.13 && len < 0.165, `largo ${len.toFixed(3)}`);
+  assert.ok(b.max.y - b.min.y < 0.075, `alto ${(b.max.y - b.min.y).toFixed(3)}`);
+  assert.ok(o.userData.rear < 0.09, `sobresale ${o.userData.rear.toFixed(3)} hacia atrás`);
+  // Ocular: goma a dos caras (por dentro también) que no se abre más que el tubo, y una lente al fondo
+  const meshes = [];
+  o.traverse((m) => m.isMesh && meshes.push(m));
+  const rearMeshes = meshes.filter((m) => new THREE.Box3().setFromObject(m).min.z < -o.userData.rear + 0.005);
+  assert.ok(rearMeshes.length, 'ocular');
+  for (const m of rearMeshes) {
+    assert.equal(m.material.side, THREE.DoubleSide, `ocular a dos caras (${m.material.name || m.material.type})`);
+    const mb = new THREE.Box3().setFromObject(m);
+    assert.ok(mb.max.y - mb.min.y < 0.045, 'el ocular no se acampana más que el tubo');
+  }
+  const lens = meshes.find((m) => m.geometry.type === 'CircleGeometry' && m.position.z < 0);
+  assert.ok(lens && lens.position.z > -o.userData.rear, 'lente del ocular dentro de la goma');
+});
+
 test('miras: retícula al infinito en las de 1x y en las abiertas; las abiertas ocultan el cuerpo al apuntar', () => {
   for (const id of ['red_dot', 'reflex', 'holo', 'x1_5', 'x2']) assert.ok(opticParts(createOpticModel(SIGHTS[id]))?.glass, id);
   for (const id of ['x2_5', 'x3', 'x4', 'night', 'hunter_scope']) assert.equal(opticParts(createOpticModel(SIGHTS[id]))?.glass, null, id);

@@ -560,6 +560,72 @@ window.equipSeq = async (cfg) => {
   const firstPack = log.find((f) => f.pack || f.packArms);
   return { gpu, startAbs: Math.round(t0), weapon, preloadMs, preloadBytes, preloadMaxFrameMs, frames: log.length, oldFrames, firstRigAtMs: firstPack ? firstPack.t : null, waitMs, maxFrameMs: Math.round(maxFrameMs), programsNew: (renderer.info.programs?.length ?? 0) - programs0, builds: rig.buildLog?.slice(log0) ?? null, log, jpegs: frames };
 };
+// Mira montada en el arma en mano (pack o nuestro modelo) y la cámara de inspección (vista lateral 3/4 hacia la mira)
+const inspectCam = new THREE.PerspectiveCamera(32, W / H, 0.005, 10);
+const mountedOptic = () => {
+  const pk = rig.activePack;
+  return pk ? pk.sightMount?.obj || null : rig.sightMount[rig.currentWeapon]?.obj || null;
+};
+/** Punto al que mira la inspección: la mira montada, el montaje del pack o el alza. */
+const inspectTarget = (out) => {
+  const ob = mountedOptic();
+  if (ob) return ob.getWorldPosition(out);
+  const pk = rig.activePack;
+  if (pk?.mountAnchor) return pk.mountAnchor.getWorldPosition(out);
+  if (pk?.rear) return pk.scene.localToWorld(out.copy(pk.rear));
+  const w = rig.models[rig.currentWeapon]?.userData.weaponMesh;
+  const l = w?.userData.ironLine;
+  return l ? w.localToWorld(out.set(l.x ?? 0, l.ry, l.rz)) : rig.pivot.getWorldPosition(out);
+};
+// inspect: tras fpShot (en cadera), vista de lado 3/4 desde la izquierda hacia la mira (dir/dist en ejes de la cámara
+// del arma: +X derecha, +Y arriba, +Z hacia atrás); fondo gris para ver el contorno y si la mira apoya en el riel
+window.inspectShot = async (cfg) => {
+  const res = await window.fpShot({ ...cfg, ads: false });
+  const { dir = [-1, 0.32, 0.2], dist = 0.42, fov = 32, look = [0, 0, 0] } = cfg;
+  rig.scene.updateMatrixWorld(true);
+  const cq = rig.camera.getWorldQuaternion(new THREE.Quaternion());
+  const p = inspectTarget(new THREE.Vector3()).add(new THREE.Vector3(...look).applyQuaternion(cq));
+  inspectCam.fov = fov; inspectCam.updateProjectionMatrix();
+  inspectCam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize().applyQuaternion(cq), dist);
+  inspectCam.up.set(0, 1, 0).applyQuaternion(cq); inspectCam.lookAt(p);
+  const bg = rig.scene.background; rig.scene.background = new THREE.Color('#9aa7b4');
+  renderer.autoClear = true; renderer.render(rig.scene, inspectCam);
+  rig.scene.background = bg;
+  return { ...res, gap: window.opticGap() };
+};
+// Hueco entre la base de la mira montada y el arma de debajo (m): rayos hacia abajo (−Y de la mira) desde 3 cm sobre la
+// base, en una rejilla de su huella; gap = distancia de la base a la superficie (negativo = hundida; null = nada debajo).
+// Solo cuenta el arma (no los brazos ni la propia mira)
+window.opticGap = () => {
+  const ob = mountedOptic();
+  if (!ob) return null;
+  rig.scene.updateMatrixWorld(true);
+  const pk = rig.activePack;
+  const arms = new Set(pk?.view.arms || []);
+  const targets = [];
+  const opticMeshes = new Set();
+  ob.traverse((o) => { if (o.isMesh) opticMeshes.add(o); });
+  const root = pk ? pk.scene : rig.models[rig.currentWeapon];
+  root.traverse((o) => {
+    if (!o.isMesh || opticMeshes.has(o) || !o.visible) return;
+    const mn = o.material?.name || '';
+    if (pk && [...arms].some((a) => mn === 'fp_arms_' + a)) return;
+    if (o.isSkinnedMesh) o.computeBoundingSphere();
+    targets.push(o);
+  });
+  const below = ob.userData.below || 0;
+  const down = new THREE.Vector3(0, -1, 0).transformDirection(ob.matrixWorld);
+  const ray = new THREE.Raycaster();
+  const hits = [];
+  for (const x of [-0.006, 0, 0.006]) for (const z of [-0.02, 0, 0.02]) {
+    const o = ob.localToWorld(new THREE.Vector3(x, -below + 0.03 / (ob.getWorldScale(new THREE.Vector3()).x || 1), z));
+    ray.set(o, down); ray.near = 0; ray.far = 0.2;
+    const h = ray.intersectObjects(targets, false)[0];
+    hits.push(h ? +(h.distance - 0.03).toFixed(4) : null);
+  }
+  const ok = hits.filter((h) => h !== null);
+  return { min: ok.length ? Math.min(...ok) : null, max: ok.length ? Math.max(...ok) : null, hits };
+};
 window.profileShot = async (cfg) => { rig.setWeapon(cfg.weapon, true); if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [cfg.weapon]: cfg.skin }); return window.profile(cfg.weapon, cfg.bins || 20); };
 // Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable
 window.evalShot = async (cfg) => (0, eval)(cfg.code);

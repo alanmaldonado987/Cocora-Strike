@@ -31,6 +31,7 @@ import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
+import { OPTIC_SEATS, opticSeat, createOpticMount } from './opticMount.js';
 
 const BASE = '/assets/models/fp/';
 
@@ -55,7 +56,9 @@ const BASE = '/assets/models/fp/';
  *  - recoil: escala del retroceso por código (el M4 ya trae el golpe del arma en su clip `fire`).
  *  - mount: dónde apoya la óptica si el arma no tiene riel (AKM): sobre la tapa del cajón, medido en el GLB con la
  *    malla AK en reposo (alza = 0; `along` hacia la boca, `height` hacia arriba, m). La tapa queda ~1 cm por debajo del
- *    fondo de la ranura del alza entre 5 y 26 cm detrás de ella; la base va 1.2 cm por encima (montaje lateral).
+ *    fondo de la ranura del alza entre 5 y 26 cm detrás de ella; la base va 1.2 cm por encima, sobre el riel de la
+ *    montura lateral (opticMount.js), que es lo que se ve. Dónde apoya cada mira (adelanto de las largas, altura de la
+ *    base, montura y alza plegada) lo dice opticMount.OPTIC_SEATS.
  *  - bolt: disparo por código (packs sin clip `fire`): recorrido del cerrojo (m) y duración del ciclo (s).
  *  - sprint: postura a carrera plena [x, y, z, cabeceo, guiñada, alabeo] (m, rad) alrededor de la mano derecha. La
  *    del juego (arma cruzada, 0.45 rad de guiñada) ponía el alza del M4 en el centro de la pantalla: su mano está a 2 cm
@@ -434,7 +437,19 @@ export class FpPackRig {
     if (meta.rail) mountPoint = vec(meta.rail.from).lerp(vec(meta.rail.to), 0.5);
     else if (this.view.mount) mountPoint = rear.clone().addScaledVector(this.fwd, this.view.mount.along).addScaledVector(this.up, this.view.mount.height);
     this.mountPoint = mountPoint;
-    this.mountAnchor = mountPoint ? this.anchorAt(mountPoint, 'fp_pack_mount') : null;
+    // La mira cuelga del nodo del asiento (opticMount.js: la corredera de la pistola) o del hueso del arma
+    const seat = OPTIC_SEATS[key];
+    const seatNode = seat?.node ? this.scene.getObjectByName(seat.node) : null;
+    this.mountAnchor = mountPoint ? this.anchorAt(mountPoint, 'fp_pack_mount', seatNode) : null;
+    /** Montura de la mira (armas sin riel, opticMount.js) y alza plegada con óptica (foldIron). */
+    this.opticMount = null;
+    this.ironFold = null;
+    // Punto de la mira (alza o extremo trasero de la óptica) que sigue al arma: el plano cercano al apuntar retrocede lo
+    // que este punto se acerca al ojo (adsView.adsNearPlane, viewmodel.render)
+    this.sightRef = new THREE.Object3D();
+    this.sightRef.name = 'fp_pack_sight_ref';
+    this.anchorAt(rear, 'fp_pack_sight').add(this.sightRef);
+    this.adsRelief = 0.17;
 
     /** Mira montada (como sightMount de viewmodel.js) y silenciador. */
     this.sightMount = null;
@@ -483,6 +498,10 @@ export class FpPackRig {
     this.flash = null;
     this.mountPoint = null;
     this.mountAnchor = null;
+    this.opticMount = null;
+    this.ironFold = null;
+    this.sightRef = null;
+    this.adsRelief = 0;
     this.sightMount = null;
     this.suppressor = null;
     this.adsQuat = new THREE.Quaternion();
@@ -567,7 +586,7 @@ export class FpPackRig {
    * Objeto hijo del hueso del arma en `p` (espacio del rig, reposo) con +Z hacia la boca y +Y hacia arriba del arma, a
    * escala 1 en el rig: sigue al arma animada sin cálculo por fotograma.
    */
-  anchorAt(p, name) {
+  anchorAt(p, name, parent = null) {
     const a = new THREE.Object3D();
     a.name = name;
     _v.crossVectors(this.up, this.fwd); // +X = arriba × adelante (la izquierda del tirador, como en las armas del juego)
@@ -576,7 +595,7 @@ export class FpPackRig {
     a.position.copy(p);
     this.scene.add(a);
     a.updateMatrixWorld(true);
-    (this.weaponNode || this.scene).attach(a);
+    (parent || this.weaponNode || this.scene).attach(a);
     return a;
   }
 
@@ -592,10 +611,12 @@ export class FpPackRig {
     const look = new THREE.Vector3().copy(this.fwd);
     let piggy = 0;
     if (ob) {
-      // Centro óptico en el rig (reposo): el montaje más lo que la mira queda por encima de su base. De las medidas y no
-      // de la matriz de la mira: se puede montar con un clip a medias (el arma animada)
-      eye.copy(this.mountPoint).addScaledVector(this.up, ob.userData.below || 0);
-      eye.addScaledVector(this.fwd, -((ob.userData.rear || 0) + relief));
+      // Centro óptico en el rig (reposo): el montaje más el asiento (opticMount.js: base sobre el riel o la montura y
+      // adelanto de las largas) más lo que la mira queda por encima de su base. De las medidas y no de la matriz de la
+      // mira: se puede montar con un clip a medias (el arma animada)
+      const seat = m.seat;
+      eye.copy(this.mountPoint).addScaledVector(this.up, seat.lift + (ob.userData.below || 0));
+      eye.addScaledVector(this.fwd, seat.along - ((ob.userData.rear || 0) + relief));
       piggy = ob.userData.piggyY || 0;
     } else {
       // Hierro: el ojo un poco por encima del fondo de la ranura, mirando a la cima del poste (fpPackSight.js)
@@ -619,6 +640,11 @@ export class FpPackRig {
     }
     // Plano cercano al apuntar: un poco antes de la mira (lo que queda entre el ojo y ella no tapa la vista)
     this.adsNear = this.view.adsNear ?? Math.max(0.01, Math.min(0.2, relief - 0.035));
+    // Punto de la mira a `relief` delante del ojo, en el espacio de su ancla (alza: +X izquierda, +Y arriba, +Z boca)
+    this.adsRelief = relief;
+    _v.copy(eye).addScaledVector(look, relief).sub(this.rear);
+    _v2.crossVectors(this.up, this.fwd);
+    this.sightRef.position.set(_v.dot(_v2), _v.dot(this.up), _v.dot(this.fwd));
   }
 
   /**
@@ -639,13 +665,53 @@ export class FpPackRig {
       const obj = makeOptic(spec);
       if (obj) {
         obj.userData.relief = spec.eyeReliefM || 0.14;
-        obj.position.set(0, obj.userData.below || 0, 0);
+        // Asiento (opticMount.js): sobre el riel o la montura, las largas adelantadas para no meterse en la cara
+        const seat = opticSeat(this.key, obj.userData.rear || 0);
+        obj.position.set(0, seat.lift + (obj.userData.below || 0), seat.along);
         this.mountAnchor.add(obj);
-        this.sightMount = { id: sightId, obj, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
+        this.sightMount = { id: sightId, obj, seat, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
       }
     }
+    this.setOpticMount(this.sightMount ? this.sightMount.seat.mount : null);
+    this.foldIron(Boolean(this.sightMount));
     this.computeAds();
     return true;
+  }
+
+  /**
+   * Montura de la mira (arma sin riel): se pone con una óptica y se quita con el hierro. Comparte geometría y material.
+   * @param {string | null} kind clave de opticMount.OPTIC_MOUNTS
+   */
+  setOpticMount(kind) {
+    const cur = this.opticMount;
+    if ((cur?.userData.kind ?? null) === kind) return;
+    cur?.removeFromParent();
+    this.opticMount = null;
+    const m = kind && this.mountAnchor ? createOpticMount(kind) : null;
+    if (!m) return;
+    applyFirstPersonMaterials(m, true);
+    m.userData.kind = kind;
+    this.mountAnchor.add(m);
+    this.opticMount = m;
+  }
+
+  /**
+   * Alza fija del arma del pack plegada (oculta) con una óptica (opticMount.OPTIC_SEATS.foldIron): la primera vez se
+   * hace una copia de la geometría de su malla sin los triángulos del alza (mismos atributos, otro índice) y después solo
+   * se cambia la geometría de la malla.
+   * @param {boolean} folded
+   */
+  foldIron(folded) {
+    const spec = OPTIC_SEATS[this.key]?.foldIron;
+    if (!spec) return;
+    if (!this.ironFold) {
+      if (!folded) return;
+      const mesh = this.scene.getObjectByName(spec.mesh);
+      if (!mesh?.geometry?.index || mesh.geometry.groups.length) return;
+      this.ironFold = { mesh, full: mesh.geometry, folded: trimmedGeometry(mesh, spec.box, this.scene) };
+    }
+    const f = this.ironFold;
+    f.mesh.geometry = folded ? f.folded : f.full;
   }
 
   /** Enrosca (o quita) el silenciador en la boca del arma del pack. */
@@ -762,6 +828,14 @@ export class FpPackRig {
     }
     this.suppressor?.removeFromParent();
     this.suppressor = null;
+    this.opticMount?.removeFromParent();
+    this.opticMount = null;
+    if (this.ironFold) {
+      // La malla vuelve a su geometría (la libera ownMeshes); la copia plegada solo tiene su índice propio
+      this.ironFold.mesh.geometry = this.ironFold.full;
+      this.ironFold.folded.dispose();
+      this.ironFold = null;
+    }
     const textures = new Set();
     for (const o of this.ownMeshes) {
       o.geometry?.dispose();
@@ -863,4 +937,40 @@ export class FpPackRig {
     }
     this._tilted = true;
   }
+}
+
+/**
+ * Copia de la geometría de `mesh` (mismos atributos, un solo material) sin los triángulos de la caja `box`
+ * [x0, y0, z0, x1, y1, z1] del espacio del rig en reposo (`root`): su centro en x y z dentro de la caja y algún vértice
+ * por encima de y0 (sin astillas de la pieza recortada que asomen del lomo).
+ * @param {THREE.Mesh} mesh
+ * @param {number[]} box
+ * @param {THREE.Object3D} root
+ */
+function trimmedGeometry(mesh, box, root) {
+  root.updateMatrixWorld(true);
+  const toRig = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(mesh.matrixWorld);
+  const src = mesh.geometry;
+  const pos = src.attributes.position;
+  const idx = src.index;
+  const keep = [];
+  const a = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  for (let t = 0; t < idx.count; t += 3) {
+    c.set(0, 0, 0);
+    let top = -Infinity;
+    for (let k = 0; k < 3; k++) {
+      c.add(a.fromBufferAttribute(pos, idx.getX(t + k)).applyMatrix4(toRig));
+      top = Math.max(top, a.y);
+    }
+    c.multiplyScalar(1 / 3);
+    const inside = c.x > box[0] && top > box[1] && c.z > box[2] && c.x < box[3] && c.y < box[4] && c.z < box[5];
+    if (!inside) keep.push(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2));
+  }
+  const g = new THREE.BufferGeometry();
+  for (const name in src.attributes) g.setAttribute(name, src.attributes[name]);
+  g.setIndex(keep);
+  g.boundingBox = src.boundingBox;
+  g.boundingSphere = src.boundingSphere;
+  return g;
 }

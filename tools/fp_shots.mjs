@@ -11,6 +11,8 @@
 //   kind:'equip' (equipSeq): equipar en tiempo real con la carga de verdad (caché fría en cada ejecución); guarda los
 //   fotogramas como <name>_NN.jpg y el registro por fotograma en <name>.json. FP_BASELINE=HEAD sirve los módulos de
 //   primera persona de ese commit (para comparar con el comportamiento anterior).
+//   kind:'inspect' (inspectShot): tras fpShot en cadera, vista de lado 3/4 hacia la mira montada (dir, dist, fov, look)
+//   y `gap` = hueco entre la base de la mira y el arma o su montura (opticGap; negativo = hundida).
 //   FP_GPU=1: Chrome con la GPU de la máquina (ANGLE D3D11) en vez de SwiftShader; FP_HEADED=1 con ventana.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -52,7 +54,7 @@ await page.goto(`http://localhost:${PORT}/__fp.html`);
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
 /** Función del arnés de cada clase de trabajo (sin clase: fpShot). */
 const JOB_FN = {
-  equip: 'equipSeq', tp: 'tpShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
+  equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
   perf: 'perfShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {

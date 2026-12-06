@@ -8,7 +8,7 @@ Ojo: los disparos, el vidrio, el paracaídas y `player/` se recortaron después 
 
 | Uso en el juego | Fuente | Autor | Licencia |
 |---|---|---|---|
-| Fusil de asalto, fusil y subfusil (`shots/assault_rifle_*`: toma cercana del AK-47 mezclada con su toma a distancia) | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | The Free Firearm Sound Library | CC0 |
+| Disparos de cada arma (`shots/<arma>_N.wav` cerca y `shots/<arma>_far_N.wav` a media distancia, `tools/build_weapon_sounds.mjs`): pistola = Walther PPQ, revólver = Smith & Wesson 642, escopeta = Benelli Nova, subfusil = Carl Gustav M45, M4A1 = AR-15, AK-47 = AK-47, francotirador = Tikka T3 | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | Ben Jaszczak, Brian Nelson, Kevin Heras y Matthew Nanney | CC0 |
 | Explosiones, retumbos, cortes y golpes (`explosions/`, `melee/`) | [150 Combat Sound Effects](https://opengameart.org/node/181502) | OpenGameArt | CC0 |
 | Explosión sintetizada (`explosions/synthetic_1.flac`) | [Synthesized explosion](https://opengameart.org/content/synthesized-explosion) | OpenGameArt | CC0 |
 | Chapuzones (`water/water_splash-*.flac`) | [6 Short water splashes](https://opengameart.org/content/6-short-water-splashes) | qubodup (de pdsounds.org) | CC0 / dominio público |
@@ -21,8 +21,7 @@ Ojo: los disparos, el vidrio, el paracaídas y `player/` se recortaron después 
 | Puertas, ropa, recogida, pisadas y clics (`doors/`, `cloth/`, `ui/`, `steps/step_sand_*`) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
 | Ventana rota (`glass/glass_break_1.wav`) | [Glass Burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Disparo M60, variante ráfaga (`shots/lmg_m60_2.wav`) | [Shot Beretta M12 9mm](https://bigsoundbank.com/shot-beretta-m12-9-mm-s0437.html) | Joseph Sardin (BigSoundBank) | CC0 |
-| Pistola y revólver (`shots/pistol_1.wav`) y M2 .50, variante seca (`shots/hmg_m2_1.wav`) | [Shot in .357 Magnum](https://bigsoundbank.com/shot-in-357-magnum-9-mm-s0438.html) | Joseph Sardin (BigSoundBank) | CC0 |
-| Escopeta (`shots/shotgun_1.wav`) | [Shot of Winchester Magnum XTR](https://bigsoundbank.com/shot-of-winchester-magnum-xtr-s0397.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| M2 .50, variante seca (`shots/hmg_m2_1.wav`) | [Shot in .357 Magnum](https://bigsoundbank.com/shot-in-357-magnum-9-mm-s0438.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Pitido de aturdimiento (`player/tinnitus.wav`, recorte de 4 s) | [Tinnitus](https://bigsoundbank.com/tinnitus-s1388.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Grito de dolor (`player/hurt_5.wav`) | [Cry of Pain](https://bigsoundbank.com/cry-of-pain-s2361.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Deslizamiento (`player/slide_*.wav`, recortes de pasos en grava) | [Footsteps on gravels #2](https://bigsoundbank.com/footsteps-on-gravels-2-s1117.html) | Joseph Sardin (BigSoundBank) | CC0 |
@@ -30,7 +29,7 @@ Ojo: los disparos, el vidrio, el paracaídas y `player/` se recortaron después 
 | Paracaídas al abrirse (`cloth/parachute_open_1.wav`) | [Flag #3](https://bigsoundbank.com/flag-3-s1789.html) (bandera de nailon sacudida) | Joseph Sardin (BigSoundBank) | CC0 |
 | Paracaídas al cerrarse (`cloth/parachute_close_1.wav`) | [Flag in the Wind #2](https://bigsoundbank.com/flag-in-the-wind-2-s1633.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Caída fuerte (`player/body_fall.wav`) | [Body Fall #1](https://bigsoundbank.com/body-fall-1-s2452.html) | Joseph Sardin (BigSoundBank) | CC0 |
-| Disparo M60, francotirador y M2 .50 (`shots/lmg_m60_1.wav`; `shots/hmg_m2_2.wav` es la misma toma 22 % más grave) | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | **CC-BY 4.0** |
+| Disparo M249 y M2 .50 (`shots/lmg_m60_1.wav`; `shots/hmg_m2_2.wav` es la misma toma 22 % más grave) | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | **CC-BY 4.0** |
 | Quejidos al recibir daño (`player/hurt_1..4.wav`) | [DAMAGE SOUNDS (Male) - Audio Pack](https://opengameart.org/content/damage-sounds-male-audio-pack) | VoiceBosch (SoundBiter SFX) | **CC-BY-SA 4.0** |
 | Madera rota y rebotes de metal (`doors/door_break_*`, `explosives/grenade_bounce_*`) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
 | Madera rota y resorte de la anilla (`doors/door_break_*`, `explosives/grenade_pin_*`) | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |

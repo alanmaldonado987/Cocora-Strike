@@ -55,14 +55,14 @@ await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 
 /** Función del arnés de cada clase de trabajo (sin clase: fpShot). */
 const JOB_FN = {
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
-  throw: 'throwSeq',
+  throw: 'throwSeq', rocket: 'rocketSeq',
   perf: 'perfShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {
   const fn = JOB_FN[j.kind] || 'fpShot';
   // La capa de marcas (#ov) se limpia antes de cada captura; fpShot/tpShot con marker la vuelven a pintar
   const res = await page.evaluate(([f, cfg]) => { const ov = document.getElementById('ov'); ov?.getContext('2d').clearRect(0, 0, ov.width, ov.height); return window[f](cfg); }, [fn, j]);
-  // Secuencias en PNG (throwSeq): [etiqueta, dataURL] → <name>_<etiqueta>.png
+  // Secuencias en PNG (throwSeq, rocketSeq): [etiqueta, dataURL] → <name>_<etiqueta>.png
   if (res?.pngs) {
     for (const [label, d] of res.pngs) fs.writeFileSync(path.join(out, `${j.name}_${label}.png`), Buffer.from(d.split(',')[1], 'base64'));
     res.frames = res.pngs.map(([l]) => l);

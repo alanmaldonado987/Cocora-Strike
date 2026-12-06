@@ -2,7 +2,7 @@
 // Lanzamiento de explosivos en primera persona sobre el viewmodel (métodos mezclados en FirstPersonWeaponRig de
 // viewmodel.js). La pose sale de throwMotion.js; aquí se aplica al pivote del explosivo, al cuerpo (giro y bajada de los
 // brazos del pack), a la mano izquierda (delante apuntando, recogida al lanzar, sosteniendo al colocar), la cuchara que
-// sale volando al soltar y el punto del mundo de donde sale el proyectil.
+// sale volando al soltar y el punto del mundo de donde sale el proyectil (también el cohete del RPG-7).
 // El reloj del gesto lo pone el controlador (grenadeThrow.syncThrowRig → this.throwClock) y el envío al servidor
 // coincide con el fotograma de soltar: releaseThrowNow oculta el explosivo en ese mismo fotograma.
 // Sin asignaciones por fotograma: temporales del módulo y la cuchara creada una vez.
@@ -213,6 +213,15 @@ export const fpThrowMethods = {
     const wm = this.models.throwable?.userData.weaponMesh;
     if (this.currentWeapon !== 'throwable' || !wm || !this.pivot.visible || this._fpView === 'wait') return null;
     return this.viewmodelCenterWorld(wm, out, worldCam);
+  },
+
+  /** Dónde está el cohete montado en la boca del RPG-7, en el mundo (sale de ahí al disparar); null si no hay. */
+  getRocketWorld(out, worldCam) {
+    if (this.currentWeapon !== 'rocket_launcher' || !this.pivot.visible || this._fpView === 'wait') return null;
+    const wm = this.models.rocket_launcher?.userData.weaponMesh;
+    const rk = wm ? this.rocketParts(wm) : null;
+    if (!rk?.part) return null;
+    return this.viewmodelCenterWorld(rk.part, out, worldCam);
   },
 
   /** La cuchara sale de lo alto de la granada hacia arriba a la derecha, girando, y cae. */

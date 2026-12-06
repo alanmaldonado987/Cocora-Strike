@@ -19,7 +19,7 @@ import { preloadAttachmentModels } from '/js/player/attachmentModels.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
 import { WEAPONS, EXPLOSIVES, EXPLOSIVE_GRAVITY } from '/shared/config.js';
 import { throwTraits, planThrow } from '/js/player/throwMotion.js';
-import { createLaunch, predictThrowLaunch, ghostPoint } from '/js/world/localLaunch.js';
+import { createLaunch, predictThrowLaunch, predictRocketLaunch, ghostPoint } from '/js/world/localLaunch.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
@@ -646,6 +646,72 @@ window.throwSeq = async (cfg) => {
   ghost.visible = false;
   rig.throwClock = -1;
   return { plan: Object.fromEntries(Object.entries(plan).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v])), traits: tr, released, log: cfg.log ? log : undefined, pngs };
+};
+// RPG-7 (tarea 8) a pasos fijos de 1/60 s: cargado en cadera o apuntando (ads), disparo (como weapons.js: el cohete del
+// mundo sale del cohete montado de este fotograma, localLaunch.js, y el cargador queda a 0 antes del update) y recarga
+// al progreso de reloadMs. shots: s tras el disparo (PNG <name>_f<ms>); reloadShots: progreso de la recarga (<name>_r<%>).
+// Devuelve el cohete montado en pantalla antes del disparo y el del mundo en el fotograma del disparo.
+let worldRocket = null;
+window.rocketSeq = async (cfg) => {
+  const { ads = false, shots = [], reloadShots = [], pitch = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setLowDetail(false);
+  rig.setWeapon('fists', true);
+  rig.setWeapon('rocket_launcher', true);
+  await rig.ensurePackArms();
+  rig.setSight('rocket_launcher', 'iron');
+  Object.assign(info, { aimingZoom: ads, sprinting: false, moving: false, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, magAmmo: 1 });
+  cam.fov = ads ? adsFovForSight('iron', WEAPONS.rocket_launcher?.adsFov || 56) : 78;
+  cam.position.set(0, 1.62, 0); cam.rotation.set(pitch, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  const dt = 1 / 60;
+  for (let i = 0; i < 90; i++) rig.update(dt, info);
+  if (!worldRocket) {
+    worldRocket = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 8).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#4b5320' }));
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 8).rotateX(Math.PI / 2).translate(0, 0, 0.33), new THREE.MeshLambertMaterial({ color: '#2b2b2b' }));
+    worldRocket.add(body, tip); world.add(worldRocket);
+  }
+  worldRocket.visible = false;
+  const pngs = [];
+  const toPx = (p) => { const v = p.clone().project(cam); return [+(((v.x + 1) / 2) * W).toFixed(1), +(((1 - v.y) / 2) * H).toFixed(1)]; };
+  const shoot = (label) => { renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer); pngs.push([label, renderer.domElement.toDataURL('image/png')]); };
+  shoot('loaded');
+  // Disparo: como executeSinglePostCameraShot (cohete de este fotograma → mundo; cargador a 0; triggerFire)
+  const from = rig.getRocketWorld(new THREE.Vector3(), cam);
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const L = createLaunch();
+  predictRocketLaunch(cam.position, fwd, EXPLOSIVES.rocket, EXPLOSIVE_GRAVITY, L);
+  if (from) { L.fromX = from.x; L.fromY = from.y; L.fromZ = from.z; } else { L.fromX = L.x; L.fromY = L.y; L.fromZ = L.z; }
+  info.magAmmo = 0;
+  rig.triggerFire('rocket_launcher');
+  worldRocket.visible = true;
+  const res = { mountedPx: from ? toPx(from) : null };
+  const nShots = Math.ceil(((shots.length ? Math.max(...shots) : 0) + 0.02) / dt);
+  for (let i = 0; i <= nShots; i++) {
+    const t = i * dt;
+    ghostPoint(L, t, worldRocket.position);
+    { const k = Math.min(1, t / 0.12); worldRocket.scale.setScalar(0.5 + 0.5 * k * k * (3 - 2 * k)); } // como explosivesFx
+    worldRocket.lookAt(worldRocket.position.x + L.vx, worldRocket.position.y + L.vy - L.g * t, worldRocket.position.z + L.vz);
+    if (i === 0) res.ghostPx = toPx(worldRocket.position);
+    if (i > 0) rig.update(dt, info);
+    for (const s of shots) if (Math.abs(s - t) < dt / 2) shoot('f' + Math.round(s * 1000));
+  }
+  worldRocket.visible = false;
+  // Recarga (tubo vacío) al progreso de reloadMs
+  const ms = WEAPONS.rocket_launcher.reloadMs;
+  info.reloading = reloadShots.length > 0;
+  info.aimingZoom = false;
+  let tr = 0;
+  for (const p of [...reloadShots].sort((a, b) => a - b)) {
+    while (tr < p * ms) { tr += dt * 1000; info.reloadProgress = Math.min(1, tr / ms); rig.update(dt, info); }
+    shoot('r' + Math.round(p * 100));
+  }
+  info.reloading = false; info.reloadProgress = 0; info.magAmmo = 1;
+  for (let i = 0; i < 30; i++) rig.update(dt, info);
+  if (reloadShots.length) shoot('done');
+  return { ...res, pngs };
 };
 // Mira montada en el arma en mano (pack o nuestro modelo) y la cámara de inspección (vista lateral 3/4 hacia la mira)
 const inspectCam = new THREE.PerspectiveCamera(32, W / H, 0.005, 10);

@@ -14,7 +14,7 @@
 import { PLAYER_STATE, EXPLOSIVES, WEAPONS, THROWABLE_WEAPON_ID, EXPLOSIVE_GRAVITY } from '/shared/mapData.js';
 import { canCookExplosive } from '/shared/grenade.js';
 import { throwTraits, planThrow } from './throwMotion.js';
-import { createLaunch, predictThrowLaunch } from '../world/localLaunch.js';
+import { createLaunch, predictThrowLaunch, predictRocketLaunch } from '../world/localLaunch.js';
 
 const _launch = createLaunch();
 const _launchFrom = { x: 0, y: 0, z: 0 };
@@ -142,7 +142,8 @@ export const grenadeThrowMethods = {
   },
 
   /**
-   * Primera persona: el proyectil propio sale del explosivo en la mano en el fotograma del lanzamiento (world/localLaunch.js); slot = lo que se manda al servidor (origen y dirección).
+   * Primera persona: el proyectil propio sale del explosivo en la mano o del cohete del tubo en el fotograma del
+   * lanzamiento (world/localLaunch.js); slot = lo que se manda al servidor (origen y dirección).
    */
   emitLocalLaunch(slot, wSpec) {
     if (this.viewMode !== 'first' || !this.onLocalLaunch || !this.fpRig) return;
@@ -155,6 +156,11 @@ export const grenadeThrowMethods = {
       _launch.type = type;
       this.camera.updateMatrixWorld();
       from = this.fpRig.getThrowReleaseWorld?.(_launchFrom, this.camera) || null;
+    } else if (wSpec.projectile && !wSpec.deploy && !wSpec.lockOn && EXPLOSIVES[wSpec.projectile] && !EXPLOSIVES[wSpec.projectile].lob) {
+      predictRocketLaunch(slot.origin, slot.dir, EXPLOSIVES[wSpec.projectile], EXPLOSIVE_GRAVITY, _launch);
+      _launch.type = wSpec.projectile;
+      this.camera.updateMatrixWorld();
+      from = this.fpRig.getRocketWorld?.(_launchFrom, this.camera) || null;
     } else {
       return;
     }

@@ -13,6 +13,8 @@ import { createWeaponVariantMesh, disposeWeaponMesh } from '../player/weaponVari
 import { markSharedCocoraResource } from './cocoraAssets.js';
 import { createLaunch, ghostPoint, handoffOffset, matchesLaunch, LAUNCH_HANDOFF } from './localLaunch.js';
 
+/** Escala inicial del cohete propio en el fotograma del disparo (como el del tubo del viewmodel; localLaunch.js). */
+const GHOST_SHELL_SCALE0 = 0.5;
 const THROWABLE_IDS = new Set(WEAPON_VARIANTS.throwable.map((v) => v.id));
 const MAX_PUFFS_PER_SMOKE = 16;
 
@@ -162,6 +164,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     mesh.visible = true;
     mesh.rotation.set(0, 0, 0);
     ghostPoint(L, 0, mesh.position);
+    mesh.scale.setScalar(mesh.userData.isShell ? GHOST_SHELL_SCALE0 : 1);
     if (mesh.userData.isShell) mesh.lookAt(mesh.position.x + L.vx, mesh.position.y + L.vy, mesh.position.z + L.vz);
   }
 
@@ -224,6 +227,9 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     ghostPoint(ghost.L, ghost.age, m.position);
     if (m.userData.isShell) {
       const L = ghost.L;
+      // El cohete del tubo se ve más corto que el del mundo (0.66 m): sale a su tamaño y crece mientras converge
+      const k = Math.min(1, ghost.age / LAUNCH_HANDOFF.convergeS);
+      m.scale.setScalar(GHOST_SHELL_SCALE0 + (1 - GHOST_SHELL_SCALE0) * k * k * (3 - 2 * k));
       m.lookAt(m.position.x + L.vx, m.position.y + L.vy - L.g * ghost.age, m.position.z + L.vz);
       ghost.trailAccum += dt;
       if ((ghost.L.type === 'rocket' || ghost.L.type === 'javelin') && ghost.trailAccum > 0.03) {

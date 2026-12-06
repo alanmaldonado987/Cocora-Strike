@@ -30,11 +30,12 @@ import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
   sampleBoxReload, createBoxSample, sampleRocketReload, sampleTubeReload, createRocketSample,
-  needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
+  needsLighter, sampleLight, createLightSample, stepLightTime
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
 import { THROW_TIMING } from './throwMotion.js';
+import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { ensureBoundsTree } from '../world/raycastAccel.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
@@ -1605,6 +1606,7 @@ export class FirstPersonWeaponRig {
     // Nada en la mano: sin golpe por código a medias cuando llegue el pack
     if (drawn === 'wait') this.meleeProgress = 0;
     this._rocketLoaded = info.magAmmo == null || info.magAmmo > 0;
+    this._rocketMag = info.magAmmo; // cohete del RPG-7: rocketLoad.rocketShown
     const packArms = drawn === 'arms' && holder?.userData.weaponMesh ? this.packArms : null;
     this._packArmsMode = packArms;
     const mountNow = pack ? pack.sightMount : this.sightMount[this.currentWeapon];
@@ -1871,7 +1873,7 @@ export class FirstPersonWeaponRig {
       const rk = this.rocketParts(wMesh);
       if (rk) {
         rk.prop.visible = false;
-        rk.part.visible = this._rocketLoaded || (Boolean(info.reloading) && (info.reloadProgress || 0) >= ROCKET_RELOAD.insert);
+        rk.part.visible = rocketShown(info.magAmmo, info.reloading ? info.reloadProgress || 0 : -1, (this._rocketShown ??= createRocketShown())).mounted;
       }
     }
 
@@ -2395,16 +2397,17 @@ export class FirstPersonWeaponRig {
       const rk = this.rocketParts(wMesh);
       if (p < 0) {
         if (rk) {
-          rk.part.visible = this._rocketLoaded;
+          rk.part.visible = rocketShown(this._rocketMag, -1, (this._rocketShown ??= createRocketShown())).mounted;
           rk.prop.visible = false;
         }
         return null;
       }
       const s = sampleRocketReload(p, support, rk ? rk.grip : support, this.rocketSample);
       if (rk) {
-        // Cohete montado solo desde que entra; en la mano, el asentado desplazado con la mano
-        rk.part.visible = s.rocket === 'mounted';
-        rk.prop.visible = s.rocket === 'hand';
+        // Cohete montado solo desde que entra; en la mano, el asentado desplazado con la mano (rocketLoad.js)
+        const shown = rocketShown(this._rocketMag, p, (this._rocketShown ??= createRocketShown()));
+        rk.part.visible = shown.mounted;
+        rk.prop.visible = shown.hand;
         if (rk.prop.visible) {
           const h = s.hand;
           _fpV.set(h.x - (rk.grip.x + 0.02), h.y - (rk.grip.y - 0.035), h.z - rk.grip.z);

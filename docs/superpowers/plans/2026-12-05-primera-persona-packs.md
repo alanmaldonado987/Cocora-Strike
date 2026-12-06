@@ -127,3 +127,26 @@ agarre copiadas de los packs), clips por código para lo que no tiene pack; Test
 
 ### Task 10 (al final): Tercera persona
 - Cada personaje sostiene bien cada arma visto desde la cámara libre (agarre, mano de apoyo, pose).
+
+## Pedidos tras la primera prueba del usuario (2026-12-06)
+
+El usuario probó tareas 1-5: "lo probado se ve muy muy bien". Encontró:
+
+### Task 11: Nada de animaciones viejas
+- A veces se ve primero el viewmodel viejo (brazos del cuerpo) antes que el pack: precargar en segundo plano los packs
+  y `arms.glb` al empezar la partida (o antes) y no mostrar el viewmodel viejo de una ranura con pack; quitar código y
+  assets viejos que ya no se usan (sin romper el respaldo si un pack falla).
+
+### Task 12: Miras en todas las armas
+- Mira nocturna/térmica (`night`) cortada o enorme en M4, AK y otras: revisar cada mira compatible en cada arma
+  (cadera, de lado, apuntando).
+- Miras flotando en armas sin riel (AK de pack, otras): añadir un riel/montura real (riel lateral o tapa con riel) para
+  que la óptica quede acoplada.
+- Al apuntar con mira de hierro y disparar (fusiles, pesadas, subfusiles) desaparecen texturas o se ve el interior del
+  arma: plano cercano / retroceso en ADS.
+
+### Task 13: Lanzamiento de granada moderno
+- Lanzar con un movimiento de mano y brazo realista (preparar, impulso, soltar y seguir), como en los shooters modernos.
+
+(Task 7 ya incluye: la M249 de 100 balas con caja que se quita y se vuelve a poner en la recarga.)
+Orden acordado: 6 → 11 → 12 → 7 → 13 → 8 → 9 → 10.

@@ -150,3 +150,13 @@ El usuario probó tareas 1-5: "lo probado se ve muy muy bien". Encontró:
 
 (Task 7 ya incluye: la M249 de 100 balas con caja que se quita y se vuelve a poner en la recarga.)
 Orden acordado: 6 → 11 → 12 → 7 → 13 → 8 → 9 → 10.
+
+### Task 14: Pulido, limpieza y optimización (al final)
+- Velocidad de cada animación por arma (ni lenta ni acelerada; recargas escaladas al servidor, recarga táctica del
+  francotirador lenta, golpes recortados del cuchillo) — ajustar tiempos o elegir tramos.
+- Texturas y render nítidos y coherentes en todas las armas y brazos.
+- Limpieza: retirar código y assets viejos sin uso (generadores v1/v2 y armasMelee si nada los usa, animaciones
+  procedurales sustituidas por packs, tests de ids muertos), sin romper respaldos.
+- Optimización: medir carga inicial y FPS; recortar lo que sobre.
+- Resumen final para el usuario.
+Orden: 6 → 11 → 12 → 7 → 13 → 8 → 9 → 14 → 10.

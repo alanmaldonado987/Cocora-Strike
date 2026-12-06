@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sampleBoxReload, createBoxSample, BOX_RELOAD, sampleRocketReload, sampleTubeReload, createRocketSample, ROCKET_RELOAD,
-  sampleThrow, createThrowSample, throwStyle, needsLighter, sampleLight, createLightSample, LIGHT_DUR
+  sampleThrow, createThrowSample, throwStyle, needsLighter, sampleLight, createLightSample, LIGHT_DUR, stepLightTime,
+  LIGHT_QUICK_S
 } from '../client/js/player/fpArmsClips.js';
 import { EXPLOSIVES } from '../shared/config.js';
 
@@ -121,4 +122,45 @@ test('encender: el mechero sube y baja, la chispa prende y la llama queda hasta 
   const end = sampleLight(LIGHT_DUR, out);
   assert.ok(end.reach < 1e-9 && end.flame > 0.99, 'al acabar el mechero baja y la llama queda');
   assert.ok(sampleLight(LIGHT_DUR * 0.45, out).reach > 0.9, 'el mechero llega al trapo');
+});
+
+/** Recorre stepLightTime a 60 Hz: `phases` = [[segundos, { preparing, throwing, released }], ...]. */
+function runLight(phases, needs = true) {
+  let t = -1;
+  const trace = [];
+  for (const [sec, st] of phases) {
+    for (let i = 0; i < Math.round(sec * 60); i++) {
+      t = stepLightTime(t, 1 / 60, { needs, ...st });
+      trace.push({ t, ...st });
+    }
+  }
+  return trace;
+}
+const PREP = { preparing: true, throwing: false, released: false };
+const WIND = { preparing: false, throwing: true, released: false };
+const GONE = { preparing: false, throwing: true, released: true };
+const IDLE = { preparing: false, throwing: false, released: false };
+
+test('encender: encendido mientras se prepara, sigue encendido al lanzar hasta soltar y se apaga al acabar', () => {
+  const trace = runLight([[1, PREP], [0.21, WIND], [0.21, GONE], [0.1, IDLE]]);
+  const prep = trace.filter((s) => s.preparing);
+  assert.ok(sampleLight(prep[prep.length - 1].t, createLightSample()).flame > 0.99, 'prendido al preparar');
+  // Al soltar el botón (empieza el lanzamiento) la llama no se apaga: el tiempo no vuelve atrás ni a -1
+  for (const s of trace.filter((x) => x.throwing)) assert.ok(s.t >= LIGHT_DUR - 1e-9, `apagado al lanzar: ${s.t}`);
+  assert.equal(trace[trace.length - 1].t, -1, 'el siguiente sale apagado');
+});
+
+test('encender: un clic rápido enciende comprimido antes de soltar', () => {
+  const trace = runLight([[0.1, PREP], [0.21, WIND], [0.21, GONE]]);
+  const wind = trace.filter((s) => s.throwing && !s.released);
+  const last = wind[wind.length - 1];
+  assert.ok(last.t >= LIGHT_DUR - 1e-9, `sin encender al soltar: ${last.t}`);
+  assert.ok(sampleLight(last.t, createLightSample()).flame > 0.99);
+  // El gesto comprimido cabe en LIGHT_QUICK_S (antes de la mitad del lanzamiento, ~0.21 s)
+  const first = wind.findIndex((s) => s.t >= LIGHT_DUR - 1e-9);
+  assert.ok((first + 1) / 60 <= LIGHT_QUICK_S + 1 / 60 + 1e-9, `tarda ${(first + 1) / 60} s`);
+  // Sin mechero (granadas) nunca se enciende
+  for (const s of runLight([[0.5, PREP], [0.3, WIND]], false)) assert.equal(s.t, -1);
+  // Cancelado (deja de preparar sin lanzar): apagado
+  assert.equal(runLight([[0.5, PREP], [0.05, IDLE]]).pop().t, -1);
 });

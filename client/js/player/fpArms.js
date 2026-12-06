@@ -33,24 +33,26 @@ const BASE = '/assets/models/fp/';
  *  - grip: centro de la empuñadura donde cierra la mano derecha (vista lateral del modelo, fp_task4/modelos).
  *  - support: donde apoya la mano izquierda (centro de su puño) y `left` su agarre; `leftTurn` = giro extra de esa
  *    muñeca [x, y, z] (rad, ejes del arma) sobre el del pack (la izquierda del pack sostiene el cargador del subfusil).
- *  - right: agarre de la derecha. weaponRot: giro del arma en la mano [x, y, z] (rad) respecto a la del pack.
+ *  - right: agarre de la derecha y `rightTurn` el giro extra de su muñeca (mortero y tatuco: tubo cruzado). weaponRot: giro del arma en la mano [x, y, z] (rad) respecto a la del pack.
  *  - hip: ajuste del encuadre en cadera [x, y, z] (m, espacio de la cámara) sobre el del pack; hipRot [cabeceo,
  *    guiñada, alabeo] (se deshace al apuntar).
  */
 export const PACK_ARMS_VIEW = Object.freeze({
   // M249: empuñadura de pistola y guardamanos bajo el cañón, delante de la caja de cinta
-  lmg_m60: Object.freeze({ grip: [0, -0.035, 0.005], support: [0, 0.05, 0.4], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, -0.01, -0.04], hipRot: [0, 0, 0] }),
+  lmg_m60: Object.freeze({ grip: [0, -0.035, 0.005], support: [0, 0.05, 0.4], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, -0.01, -0.04], hipRot: [0, 0, 0] }),
   // M2 .50 cargada (solo dispara emplazada, en tercera persona)
-  hmg_m2: Object.freeze({ grip: [0, -0.1, 0.09], support: [0, -0.02, 0.5], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0.09, -0.07, 0.05], hipRot: [-0.39, 0.15, -0.1] }),
+  hmg_m2: Object.freeze({ grip: [0, -0.1, 0.09], support: [0, -0.02, 0.5], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0.05, 0.0, -0.06], hipRot: [-0.39, 0.15, -0.1] }),
   // RPG-7: empuñadura trasera y delantera vertical; al hombro
-  rocket_launcher: Object.freeze({ grip: [0, -0.055, 0.0], support: [0, -0.06, 0.18], right: 'rifle', left: 'tube', leftTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.03, 0.07, 0.0], hipRot: [0, 0, 0] }),
+  rocket_launcher: Object.freeze({ grip: [0, -0.055, 0.0], support: [0, -0.06, 0.18], right: 'rifle', left: 'tube', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.03, 0.07, 0.0], hipRot: [0, 0, 0] }),
   // Javelin: asa bajo el tubo y la izquierda bajo el tubo delante
-  javelin: Object.freeze({ grip: [0, -0.12, -0.04], support: [0, -0.07, 0.22], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, -0.03, -0.06], hipRot: [0, 0, 0] }),
+  javelin: Object.freeze({ grip: [0, -0.12, -0.04], support: [0, -0.075, 0.32], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.04, -0.04, -0.3], hipRot: [0, 0, 0] }),
   // Mortero y tatuco cargados (se emplazan en tercera persona): sostenidos por el tubo
-  mortar_60mm: Object.freeze({ grip: [0.06, 0.0, 0.0], support: [-0.06, 0.0, 0.08], right: 'pistol', left: 'handguard', leftTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] }),
-  tatuco: Object.freeze({ grip: [0.06, 0.0, 0.0], support: [-0.06, 0.0, 0.08], right: 'pistol', left: 'handguard', leftTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] }),
+  // (el tubo va a lo largo del eje X del modelo, cruzado delante: una mano en cada extremo, lejos del soporte del
+  // centro, rodeándolo por debajo; centros del tubo medidos con rayos, armas-cc0-analisis/fp_task4/fix1/modelos)
+  mortar_60mm: Object.freeze({ grip: [-0.2, 0.12, 0.01], support: [0.2, 0.06, 0.01], right: 'handguard', left: 'handguard', leftTurn: [0, 0, -Math.PI / 2], rightTurn: [0, 0, Math.PI / 2], weaponRot: [0, 0, 0], hip: [0, -0.02, 0], hipRot: [0, 0, 0] }),
+  tatuco: Object.freeze({ grip: [-0.22, 0.21, 0.04], support: [0.22, 0.095, 0.04], right: 'handguard', left: 'handguard', leftTurn: [0, 0, -Math.PI / 2], rightTurn: [0, 0, Math.PI / 2], weaponRot: [0, 0, 0], hip: [0, -0.06, 0], hipRot: [0, 0, 0] }),
   // Explosivos: en el puño derecho por su centro
-  throwable: Object.freeze({ grip: [0, 0.05, 0], support: null, right: 'grenade', left: 'relaxed', leftTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] })
+  throwable: Object.freeze({ grip: [0, 0.05, 0], support: null, right: 'grenade', left: 'relaxed', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] })
 });
 
 /** ¿La ranura usa los brazos del pack con nuestra arma? */
@@ -118,6 +120,7 @@ export class FpArms {
       o.material = m;
     });
     this.materials = [...mats.values()];
+    this.lowDetail = false;
 
     const get = (n) => {
       const b = this.scene.getObjectByName(n);
@@ -180,10 +183,6 @@ export class FpArms {
       return (b.children.find((c) => c.isBone) || b).getWorldPosition(new THREE.Vector3());
     };
     this.pinchL = this.leftHand.worldToLocal(tip('L_point3').add(tip('L_thumb3')).multiplyScalar(0.5));
-    /** Eje del puño izquierdo hacia el pulgar (espacio del hueso): lo que sostiene en el puño (mechero) va a lo largo. */
-    this.thumbAxisL = this.leftHand.worldToLocal(tip('L_thumb2')).sub(this.palmL);
-    const al = get('L_middle1').position.clone().normalize();
-    this.thumbAxisL.addScaledVector(al, -this.thumbAxisL.dot(al)).normalize();
 
     // Dedos: agarre actual (suavizado) y objetivo
     this.pose.R.set(GRIP_POSES.rifle.R);
@@ -216,6 +215,12 @@ export class FpArms {
     const palm = tip.sub(m1.position);
     palm.addScaledVector(along, -palm.dot(along)).normalize();
     return { along, palm };
+  }
+
+  /** Hacia dónde mira la palma de una mano en el mundo (unitario). @param {'Left' | 'Right'} side */
+  palmDir(side, out) {
+    const hand = side === 'Right' ? this.rightHand : this.leftHand;
+    return out.copy(this._axes[side].palm).applyQuaternion(hand.getWorldQuaternion(_q)).normalize();
   }
 
   /** Ejes de una mano (copias). @param {'Left' | 'Right'} side */
@@ -277,6 +282,25 @@ export class FpArms {
     hand.quaternion.copy(_q.multiply(worldQuat));
   }
 
+  /**
+   * Calidad baja (preset lowDetail, como fpWeaponMaterial.setFirstPersonLowDetail): los brazos sin mapas de relieve ni
+   * de metal/rugosidad (solo el color), menos muestreo de texturas por píxel.
+   * @param {boolean} on
+   */
+  setLowDetail(on) {
+    const v = Boolean(on);
+    if (v === this.lowDetail) return;
+    this.lowDetail = v;
+    for (const m of this.materials) {
+      m.userData.fullMaps ??= { normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap };
+      const full = m.userData.fullMaps;
+      m.normalMap = v ? null : full.normalMap;
+      m.roughnessMap = v ? null : full.roughnessMap;
+      m.metalnessMap = v ? null : full.metalnessMap;
+      m.needsUpdate = true;
+    }
+  }
+
   /** Los guantes del pack no cambian con el color de la camiseta. */
   setTint() {}
 
@@ -296,9 +320,12 @@ export class FpArms {
 
 }
 
-/** Giro de muñeca de la mano izquierda para un arma: el del pack con el giro extra `turn` [x, y, z] (ejes del arma). */
-export function leftHandRelFor(arms, turn, out) {
-  out.copy(arms.leftHandRel);
+/**
+ * Giro de muñeca de una mano para un arma: el del pack con el giro extra `turn` [x, y, z] (ejes del arma).
+ * @param {'R' | 'L'} side
+ */
+export function handRelFor(arms, side, turn, out) {
+  out.copy(side === 'R' ? arms.rightHandRel : arms.leftHandRel);
   if (turn && (turn[0] || turn[1] || turn[2])) out.premultiply(_q2.setFromEuler(_e.set(turn[0], turn[1], turn[2])));
   return out;
 }

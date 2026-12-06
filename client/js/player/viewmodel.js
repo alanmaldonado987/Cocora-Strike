@@ -19,12 +19,12 @@ import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
-import { applyFirstPersonMaterials, setFirstPersonLowDetail } from './fpWeaponMaterial.js';
+import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
 import { hasFpPack, loadFpPack } from './fpPackRig.js';
-import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, leftHandRelFor } from './fpArms.js';
+import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
   sampleBoxReload, createBoxSample, sampleRocketReload, sampleTubeReload, createRocketSample, sampleThrow, createThrowSample,
-  throwStyle, needsLighter, sampleLight, createLightSample
+  throwStyle, needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
 } from './fpArmsClips.js';
 import { WEAPONS, EXPLOSIVES } from '/shared/config.js';
 
@@ -47,6 +47,7 @@ const _fpV3 = new THREE.Vector3();
 const _fpM1 = new THREE.Matrix4();
 const _fpEuler = new THREE.Euler();
 const _fpSupport = new THREE.Vector3();
+const _fpLightState = { needs: false, preparing: false, throwing: false, released: false };
 /** Brazos del pack: dónde cuelgan en la cámara en este fotograma y su giro (ver update y solvePackArms). */
 const _fpPackRoot = new THREE.Vector3();
 const _fpPackRootQ = new THREE.Quaternion();
@@ -130,19 +131,29 @@ const DRIVE_BAR = Object.freeze({ r: 0.27, y: -0.34, z: -0.5, turn: 0.5 });
 const HEAL_WRAP_CENTER = new THREE.Vector3(-0.09, -0.2, -0.46);
 const HEAL_WRAP_RADIUS = 0.06;
 const HEAL_WRAP_TURNS_PER_SEC = 1.7;
-// Con los brazos del pack (solvePackHeal): los brazos cuelgan de la cámara un poco por delante de su encuadre de
-// cadera, la mano izquierda va delante (vendas) o algo más baja y al centro con el estuche (botiquín)
-const PACK_HEAL_ROOT = new THREE.Vector3(0, 0.1, -0.05);
-const PACK_HEAL_LEFT = new THREE.Vector3(0.0, -0.12, -0.4);
-const PACK_KIT_LEFT = new THREE.Vector3(-0.05, -0.17, -0.38);
-const PACK_KIT_ROOT = new THREE.Vector3(0, -0.02, -0.05);
-/** Mano derecha con el botiquín cuando no está en el estuche ni en el brazo (abajo a la derecha, cámara). */
-const PACK_KIT_RIGHT = new THREE.Vector3(0.13, -0.22, -0.33);
-const PACK_WRAP_RADIUS = 0.055;
-/** Polos de los codos al curarse (espacio de la cámara): el izquierdo a la izquierda, el derecho abajo a la derecha. */
-const PACK_HEAL_POLE_L = new THREE.Vector3(-0.5, -0.1, -0.3);
-const PACK_HEAL_POLE_R = new THREE.Vector3(0.4, -0.55, -0.15);
-const PACK_KIT_POLE_L = new THREE.Vector3(-0.3, -0.6, -0.25);
+// Con los brazos del pack (solvePackHeal), abajo y fuera del centro: los brazos cuelgan de la cámara más abajo y más
+// adelante que en cadera (el hombro derecho del pack queda detrás y por encima de la cámara: los antebrazos llegarían
+// desde arriba y taparían la vista); vendas = antebrazo izquierdo abajo a la izquierda (codo abajo y fuera) y la derecha da vueltas
+// alrededor de la venda; botiquín = estuche sobre la palma izquierda abajo al centro y la derecha va y viene desde
+// abajo a la derecha. Espacio de la cámara (m).
+const PACK_HEAL_ROOT = new THREE.Vector3(0, -0.12, -0.12);
+const PACK_HEAL_LEFT = new THREE.Vector3(-0.05, -0.19, -0.42);
+const PACK_HEAL_POLE_L = new THREE.Vector3(-0.45, -0.5, -0.3);
+const PACK_HEAL_POLE_R = new THREE.Vector3(0.45, -0.6, -0.15);
+const PACK_KIT_ROOT = new THREE.Vector3(0, -0.14, -0.12);
+const PACK_KIT_LEFT = new THREE.Vector3(-0.05, -0.22, -0.4);
+const PACK_KIT_POLE_L = new THREE.Vector3(-0.35, -0.65, -0.25);
+const PACK_KIT_RIGHT = new THREE.Vector3(0.09, -0.27, -0.36);
+/** Venda: radio de la venda (más que la manga), de las vueltas de la mano y a qué distancia del eje va el rollo. */
+const PACK_WRAP = Object.freeze({ radius: 0.056, hand: 0.11, roll: 0.08 });
+/**
+ * Mechero (encender el molotov o la bomba de tubo): su punta respecto a lo alto del trapo o la mecha (m, cámara), medio
+ * alto del cuerpo, cuánto por debajo del centro lo pinzan los dedos y polo del codo (abajo: el antebrazo no cruza).
+ */
+const LIGHTER_AT = Object.freeze({ x: -0.012, y: -0.008, z: 0.006 });
+const LIGHTER_HALF = 0.025;
+const LIGHTER_PINCH = 0.012;
+const LIGHTER_ELBOW_POLE = new THREE.Vector3(0.05, -0.8, -0.2);
 /** Mano izquierda de los brazos del pack con un explosivo: abajo, fuera de la vista (espacio de la cámara). */
 const FP_LEFT_REST_PACK = new THREE.Vector3(-0.2, -0.75, -0.05);
 const _kitGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -160,12 +171,15 @@ const _flameMat = {
 const _lighterMat = new THREE.MeshStandardMaterial({ color: '#1e40af', roughness: 0.45, metalness: 0.1 });
 // Caja de cinta de la M249 (recarga con los brazos del pack): bolsa de lona verde oliva
 const _boxMat = new THREE.MeshStandardMaterial({ color: '#4b5320', roughness: 0.85, metalness: 0 });
-const _yAxis = new THREE.Vector3(0, 1, 0);
 const _healMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.9, metalness: 0 });
 const _healGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1);
 const _healA = new THREE.Vector3();
 const _healB = new THREE.Vector3();
 const _healUp = new THREE.Vector3(0, 1, 0);
+const _healC = new THREE.Vector3();
+const _healU = new THREE.Vector3();
+const _healW = new THREE.Vector3();
+const _healRad = new THREE.Vector3();
 
 // Geometría y materiales COMPARTIDOS de la utilería (cargador de recarga) y de las miras montadas en el arma
 const _propGeo = {
@@ -383,6 +397,7 @@ export class FirstPersonWeaponRig {
             console.warn('[viewmodel] no se pudieron precompilar los brazos del pack', err?.message || err);
           }
         }
+        arms.setLowDetail(isFirstPersonLowDetail());
         this.packArms = arms;
         return arms;
       })
@@ -507,6 +522,7 @@ export class FirstPersonWeaponRig {
    * @param {boolean} on
    */
   setLowDetail(on) {
+    this.packArms?.setLowDetail(on);
     if (!setFirstPersonLowDetail(on)) return;
     const r = this._renderer;
     if (r?.compileAsync) r.compileAsync(this.scene, this.camera).catch(() => {});
@@ -590,6 +606,10 @@ export class FirstPersonWeaponRig {
       const old = this.models[k];
       this.setSight(k, 'iron'); // la mira es compartida: se quita antes de liberar el arma
       this.setSuppressor(k, false);
+      // Utilería de geometría compartida colgada del arma (cargador y caja de recarga): fuera antes de liberarla
+      const om = old.userData.weaponMesh;
+      for (const p of [this.propMag, this.boxProp]) if (p && p.parent === om) p.removeFromParent();
+      if (om?.userData.rocket) om.userData.rocket.prop.removeFromParent();
       disposeWeaponMesh(old.userData.weaponMesh, isSharedArmasV1Geometry);
       old.removeFromParent();
       const fresh = this.buildArmedRig(k, skins?.[k]);
@@ -742,6 +762,7 @@ export class FirstPersonWeaponRig {
   /** Devuelve el pasador a su granada (la siguiente que se saca lo lleva puesto). */
   restorePin() {
     const obj = this.pinObj;
+    this.lightT = -1; // el siguiente explosivo sale apagado
     this.pinT = 0;
     this.pinFall = null;
     if (!obj?.userData.home) return;
@@ -1021,7 +1042,7 @@ export class FirstPersonWeaponRig {
       this.solveClearance(holder, this.currentWeapon);
     }
     // Brazos del pack con el arma de la ranura (armas sin pack propio, fpArms.js); curándose también los del pack
-    if (info.isHealing) this.ensurePackArms();
+    if (info.isHealing && !this.packArms && !this._packArmsReady && performance.now() >= this._packArmsRetryAt) this.ensurePackArms();
     this._rocketLoaded = info.magAmmo == null || info.magAmmo > 0;
     const packArms = !pack && this.packArms && usesPackArms(this.currentWeapon) && holder?.userData.weaponMesh ? this.packArms : null;
     this._packArmsMode = packArms;
@@ -1199,8 +1220,13 @@ export class FirstPersonWeaponRig {
           grenadeHidden = th.released; // el explosivo ya salió de la mano
         }
       }
-      // Molotov y bomba de tubo: al prepararlos se encienden con el mechero (brazos del pack)
-      this.lightT = this.cooking && needsLighter(this.skins.throwable) ? (this.lightT >= 0 ? this.lightT + dt : 0) : -1;
+      // Molotov y bomba de tubo: al prepararlos se encienden con el mechero (brazos del pack) y siguen encendidos hasta
+      // salir de la mano; un clic rápido los enciende comprimido al empezar el lanzamiento (fpArmsClips.stepLightTime)
+      _fpLightState.needs = needsLighter(this.skins.throwable);
+      _fpLightState.preparing = Boolean(this.cooking) && this.throwT === 0;
+      _fpLightState.throwing = this.throwT > 0;
+      _fpLightState.released = grenadeHidden;
+      this.lightT = stepLightTime(this.lightT, dt, _fpLightState);
     } else {
       this.lightT = -1;
     }
@@ -1290,6 +1316,16 @@ export class FirstPersonWeaponRig {
           }
           rotX += 0.03 * env;
         }
+      }
+    }
+
+    // RPG-7 con los brazos del soldado (aún sin los del pack): el cohete montado también solo si queda uno (o desde que
+    // la recarga lo mete); con los del pack lo lleva sampleArmsReload
+    if (wMesh && !packArms && this.currentWeapon === 'rocket_launcher') {
+      const rk = this.rocketParts(wMesh);
+      if (rk) {
+        rk.prop.visible = false;
+        rk.part.visible = this._rocketLoaded || (Boolean(info.reloading) && (info.reloadProgress || 0) >= ROCKET_RELOAD.insert);
       }
     }
 
@@ -1716,7 +1752,7 @@ export class FirstPersonWeaponRig {
     // Mano derecha a la empuñadura (o al explosivo): el centro de su puño en ella, la muñeca como la del pack
     // respecto al arma. Sin giros del arma sobre la cadera coincide con el reposo (el IK no cambia nada)
     wMesh.localToWorld(_fpV.set(cfg.grip[0], cfg.grip[1], cfg.grip[2]));
-    _fpQ2.copy(wMesh.getWorldQuaternion(_fpQuat)).multiply(arms.rightHandRel);
+    _fpQ2.copy(wMesh.getWorldQuaternion(_fpQuat)).multiply(handRelFor(arms, 'R', cfg.rightTurn, _fpQ3));
     arms.wristFor('R', _fpV, _fpQ2, _fpTarget);
     this.extendReach('Right', arms.rightHand, _fpTarget, arms);
     solveTwoBoneIK(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpTarget, 1);
@@ -1725,6 +1761,7 @@ export class FirstPersonWeaponRig {
       // La izquierda: abajo, a la anilla (quitar el seguro: la pinza del índice y el pulgar sobre ella y tirón a la
       // izquierda) o con el mechero bajo el trapo o la mecha (encender)
       let k = 0;
+      let lighting = false;
       this.camera.getWorldQuaternion(_fpQ3);
       left = 'relaxed';
       if (this.pinT > 0 && this.pinRingCam) {
@@ -1735,20 +1772,27 @@ export class FirstPersonWeaponRig {
         arms.orientHand('Left', _fpV.set(0.85, 0.35, -0.4), _fpV2.set(0.1, -0.6, 0.8), _fpQ3, _fpQ2);
         left = t > 0.3 ? 'pin' : 'open';
       } else if (this.lightT >= 0 && !grenadeHidden) {
+        // Mechero de pie entre el índice y el pulgar, su llama tocando el trapo por la izquierda; la mano llega desde
+        // abajo (codo abajo: el antebrazo no cruza la vista)
         const ls = sampleLight(this.lightT, this.lightSample);
         k = ls.reach;
-        this.ragPoint(wMesh, _fpPinW).add(_fpV.set(-0.03, -0.05, 0.02));
-        arms.orientHand('Left', _fpV.set(0.5, 0.6, -0.6), _fpV2.set(0.6, -0.2, 0.75), _fpQ3, _fpQ2);
-        left = 'lighter';
+        this.ragPoint(wMesh, _fpPinW).add(_fpV.set(LIGHTER_AT.x, LIGHTER_AT.y - LIGHTER_HALF - LIGHTER_PINCH, LIGHTER_AT.z));
+        arms.orientHand('Left', _fpV.set(0.3, 1, -0.3), _fpV2.set(1, -0.1, 0.2), _fpQ3, _fpQ2);
+        left = 'pin';
+        lighting = true;
       }
       this.camera.localToWorld(_fpTarget.copy(FP_LEFT_REST_PACK));
       if (k > 0) {
         this.camera.localToWorld(_fpPinW);
-        arms.wristFor('L', _fpPinW, _fpQ2, _fpPinOff, left === 'lighter' ? arms.palmL : arms.pinchL);
+        arms.wristFor('L', _fpPinW, _fpQ2, _fpPinOff, arms.pinchL);
         _fpTarget.lerp(_fpPinOff, k);
       }
       this.extendReach('Left', arms.leftHand, _fpTarget, arms);
       solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
+      if (lighting) {
+        this.camera.localToWorld(_fpV.copy(LIGHTER_ELBOW_POLE));
+        swingElbowToPole(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpV, k);
+      }
       if (k > 0.05) arms.setHandWorldQuat(arms.leftHand, _fpQ2);
       this.updateFlameProps(arms, wMesh, k, grenadeHidden);
       if (grenadeHidden) right = 'open';
@@ -1759,7 +1803,7 @@ export class FirstPersonWeaponRig {
       if (reloadHand) _fpV.set(reloadHand.x, reloadHand.y, reloadHand.z);
       else _fpV.set(s[0], s[1], s[2]);
       wMesh.localToWorld(_fpV);
-      _fpQ3.copy(wq).multiply(leftHandRelFor(arms, cfg.leftTurn, _fpQ2));
+      _fpQ3.copy(wq).multiply(handRelFor(arms, 'L', cfg.leftTurn, _fpQ2));
       arms.wristFor('L', _fpV, _fpQ3, _fpTarget);
       this.extendReach('Left', arms.leftHand, _fpTarget, arms);
       solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
@@ -1921,11 +1965,11 @@ export class FirstPersonWeaponRig {
     }
     lighter.visible = Boolean(arms) && lit && k > 0.02;
     if (lighter.visible) {
-      arms.leftHand.localToWorld(lighter.position.copy(arms.palmL));
+      // De pie, sujeto por la parte de abajo entre el índice y el pulgar (asoma por encima de los dedos)
+      arms.leftHand.localToWorld(lighter.position.copy(arms.pinchL));
       this.camera.worldToLocal(lighter.position);
-      arms.leftHand.getWorldQuaternion(_fpQ2);
-      this.camera.getWorldQuaternion(_fpQuat).invert();
-      lighter.quaternion.copy(_fpQuat).multiply(_fpQ2).multiply(_fpQ3.setFromUnitVectors(_yAxis, arms.thumbAxisL));
+      lighter.position.y += LIGHTER_PINCH;
+      lighter.quaternion.identity();
       lighter.userData.spark.visible = ls.spark || (k > 0.6 && ls.flame < 0.99);
     }
   }
@@ -1954,8 +1998,8 @@ export class FirstPersonWeaponRig {
     // Codo a la izquierda: el antebrazo cruza la vista (si no, sale de abajo y tapa la mano derecha)
     this.camera.localToWorld(_fpV.copy(medkit ? PACK_KIT_POLE_L : PACK_HEAL_POLE_L));
     swingElbowToPole(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpV, 1);
-    if (medkit) arms.orientHand('Left', _fpV.set(0.55, 0.1, -1), _fpV2.set(0.2, 1, 0), _fpQ3, _fpQ2); // palma arriba con el estuche
-    else arms.orientHand('Left', _fpV.set(1, 0.05, -0.35), _fpV2.set(0, -1, 0), _fpQ3, _fpQ2);
+    if (medkit) arms.orientHand('Left', _fpV.set(0.45, 0.05, -1), _fpV2.set(0.1, 1, 0.1), _fpQ3, _fpQ2); // palma arriba con el estuche
+    else arms.orientHand('Left', _fpV.set(1, 0.1, -0.5), _fpV2.set(0, -1, 0), _fpQ3, _fpQ2);
     arms.setHandWorldQuat(arms.leftHand, _fpQ2);
     arms.root.updateMatrixWorld(true);
     // Antebrazo izquierdo (codo -> muñeca) en el espacio de la cámara
@@ -1971,26 +2015,34 @@ export class FirstPersonWeaponRig {
       const take = smoothStep(0.05, 0.3, cyc) * (1 - smoothStep(0.38, 0.55, cyc));
       const toArm = smoothStep(0.45, 0.65, cyc) * (1 - smoothStep(0.85, 1, cyc));
       const press = Math.sin(smoothStep(0.62, 0.85, cyc) * Math.PI) * 0.012;
-      arms.leftHand.localToWorld(_fpV.copy(arms.palmL));
-      this.camera.worldToLocal(_fpV).add(_fpV2.set(0.02, 0.06, 0.01)); // sobre el estuche
-      _fpPinW.copy(_healB).add(_fpV2.set(0.05, 0.035 - press, 0.01)); // sobre la muñeca izquierda
+      this.kitPoint(arms, _fpV).add(_fpV2.set(0.03, 0.06, 0.01)); // sobre el estuche
+      _fpPinW.copy(_healB).lerp(_healA, 0.25).add(_fpV2.set(0.03, 0.05 - press, 0.02)); // sobre el antebrazo izquierdo
       _fpTarget.copy(PACK_KIT_RIGHT).lerp(_fpV, take).lerp(_fpPinW, toArm);
       this.camera.localToWorld(_fpTarget);
       arms.wristFor('R', _fpTarget, this.orientPackRight(arms, toArm, _fpQ2), _fpPinOff);
       this.extendReach('Right', arms.rightHand, _fpPinOff, arms);
       solveTwoBoneIK(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpPinOff, 1);
+      // Codo abajo a la derecha: el antebrazo derecho llega desde abajo y no tapa media pantalla
+      this.camera.localToWorld(_fpV.copy(PACK_HEAL_POLE_R));
+      swingElbowToPole(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpV, 1);
       arms.setHandWorldQuat(arms.rightHand, _fpQ2);
       rightGrip = toArm > 0.5 ? 'open' : 'pinch';
       this.updateMedkitProp(arms, Math.max(take, toArm));
       if (this.healProps) this.healProps.visible = false;
     } else {
-      // Vueltas de la mano derecha alrededor del antebrazo, a un tercio desde la muñeca
+      // Vueltas de la mano derecha alrededor de la venda (en el antebrazo, junto a la muñeca), por fuera de ella: en
+      // el plano perpendicular al antebrazo, empezando por arriba y por delante
       const ang = (performance.now() / 1000) * Math.PI * 2 * HEAL_WRAP_TURNS_PER_SEC;
-      _fpPinW.copy(_healB).lerp(_healA, 0.3 + 0.25 * progress);
-      _fpTarget.set(_fpPinW.x - 0.02, _fpPinW.y + Math.sin(ang) * PACK_WRAP_RADIUS, _fpPinW.z + Math.cos(ang) * PACK_WRAP_RADIUS);
+      this.wrapFrame(progress);
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      _healRad.copy(_healU).multiplyScalar(ca).addScaledVector(_healW, sa);
+      _fpTarget.copy(_healC).addScaledVector(_healRad, PACK_WRAP.hand);
       this.camera.localToWorld(_fpTarget);
-      // Dedos hacia la izquierda, palma hacia el antebrazo según la vuelta
-      arms.orientHand('Right', _fpV.set(-1, 0, -0.2), _fpV2.set(0, -Math.sin(ang), -Math.cos(ang)), _fpQ3, _fpQ2);
+      // Dedos a lo largo de la vuelta, palma hacia la venda
+      _fpV.copy(_healW).multiplyScalar(ca).addScaledVector(_healU, -sa);
+      _fpV2.copy(_healRad).negate();
+      arms.orientHand('Right', _fpV, _fpV2, _fpQ3, _fpQ2);
       arms.wristFor('R', _fpTarget, _fpQ2, _fpPinOff);
       this.extendReach('Right', arms.rightHand, _fpPinOff, arms);
       solveTwoBoneIK(b.get('RightArm'), b.get('RightForeArm'), arms.rightHand, _fpPinOff, 1);
@@ -2000,7 +2052,26 @@ export class FirstPersonWeaponRig {
       this.hideMedkit();
       this.updateBandageProps(arms, progress);
     }
-    arms.setGrip(rightGrip, medkit ? 'mag' : 'open', this._dt);
+    arms.setGrip(rightGrip, 'open', this._dt);
+  }
+
+  /**
+   * Marco de la venda en la cámara (después del IK de la izquierda; _healA = codo, _healB = muñeca, _fpV3 = hacia el
+   * codo): centro de la venda _healC (crece desde la muñeca con el progreso) y dos ejes perpendiculares al antebrazo,
+   * _healU (lo más hacia arriba posible) y _healW.
+   */
+  wrapFrame(progress) {
+    const len = _healA.distanceTo(_healB);
+    _healC.copy(_healB).addScaledVector(_fpV3, len * (0.12 + 0.12 * progress));
+    _healU.set(0, 1, 0).addScaledVector(_fpV3, -_fpV3.y).normalize();
+    _healW.crossVectors(_fpV3, _healU).normalize();
+  }
+
+  /** Punto de la cámara donde se apoya el estuche del botiquín: sobre la palma izquierda (abierta, hacia arriba). */
+  kitPoint(arms, out) {
+    arms.leftHand.localToWorld(out.copy(arms.palmL));
+    out.addScaledVector(arms.palmDir('Left', _fpV2), 0.045);
+    return this.camera.worldToLocal(out);
   }
 
   /** Mano derecha con la gasa del botiquín: dedos hacia delante (sobre el estuche) o hacia la izquierda (apretando). */
@@ -2023,18 +2094,17 @@ export class FirstPersonWeaponRig {
     }
     this.healProps.visible = true;
     const { wrap, roll } = this.healProps.userData;
+    // La venda: desde junto a la muñeca hacia el codo, más larga con el progreso, más ancha que la manga
     const len = _healA.distanceTo(_healB);
-    const cover = len * (0.2 + 0.5 * progress);
-    wrap.position.copy(_healB).addScaledVector(_fpV3, cover / 2 + len * 0.04);
+    const cover = len * (0.12 + 0.24 * progress);
+    wrap.position.copy(_healB).addScaledVector(_fpV3, len * 0.06 + cover / 2);
     wrap.quaternion.setFromUnitVectors(_healUp, _fpV3);
-    wrap.scale.set(0.043, cover, 0.043);
-    // El rollo, en el centro del puño derecho
-    arms.rightHand.localToWorld(_healA.copy(arms.palmR));
-    this.camera.worldToLocal(_healA);
-    roll.position.copy(_healA);
+    wrap.scale.set(PACK_WRAP.radius, cover, PACK_WRAP.radius);
+    // El rollo, entre la mano y la venda (por fuera de ella, a la vista), con su eje a lo largo del antebrazo
+    roll.position.copy(_healC).addScaledVector(_healRad, PACK_WRAP.roll);
     roll.quaternion.setFromUnitVectors(_healUp, _fpV3);
-    const r = 0.024 * (1 - 0.5 * progress);
-    roll.scale.set(r, 0.045, r);
+    const r = 0.022 * (1 - 0.4 * progress);
+    roll.scale.set(r, 0.05, r);
   }
 
   /** Oculta el estuche del botiquín y su gasa (cuelgan de la cámara por separado). */
@@ -2064,16 +2134,16 @@ export class FirstPersonWeaponRig {
     }
     const g = this.medkitProp;
     g.visible = true;
-    // El estuche sobre la palma izquierda (centro del puño, un poco por encima)
-    arms.leftHand.localToWorld(_healA.copy(arms.palmL));
-    this.camera.worldToLocal(_healA);
-    g.position.copy(_healA).add(_fpV.set(0, 0.03, 0));
+    // El estuche sobre la palma izquierda abierta (por encima de los dedos)
+    this.kitPoint(arms, g.position);
     arms.leftHand.getWorldQuaternion(_fpQ2);
     this.camera.getWorldQuaternion(_fpQuat).invert();
     g.quaternion.copy(_fpQuat).multiply(_fpQ2);
     const gauze = g.userData.gauze;
     gauze.visible = toArm > 0.08;
+    // La gasa entre el pulgar y el índice (delante del puño)
     arms.rightHand.localToWorld(_healA.copy(arms.palmR));
+    _healA.addScaledVector(arms.palmDir('Right', _fpV2), 0.03);
     this.camera.worldToLocal(_healA);
     gauze.position.copy(_healA);
     arms.rightHand.getWorldQuaternion(_fpQ2);

@@ -257,6 +257,31 @@ export function sampleThrow(t, style, out) {
 
 /** Duración del gesto de encender (s). */
 export const LIGHT_DUR = 0.7;
+/**
+ * Encender comprimido al lanzar sin haberlo encendido antes (clic y soltar rápido): el gesto entero en este tiempo (s),
+ * dentro del arranque del lanzamiento (antes de soltar, a la mitad de ~0.42 s).
+ */
+export const LIGHT_QUICK_S = 0.16;
+
+/**
+ * Tiempo del gesto de encender (s, -1 = apagado) en el fotograma siguiente. Encendido = enganchado: sigue hasta que
+ * el explosivo sale de la mano y el lanzamiento acaba (entonces se apaga para el siguiente).
+ * - preparando (cocinar: mantener G o el clic): avanza a velocidad 1;
+ * - lanzando sin haber acabado de encender: avanza comprimido (LIGHT_QUICK_S) para que la llama prenda antes de soltar;
+ * - lanzado: se queda (la llama la oculta el viewmodel porque ya no está en la mano);
+ * - sin preparar ni lanzar (cancelado, otra arma, terminó el lanzamiento): -1.
+ * @param {number} t tiempo actual (-1 = apagado)
+ * @param {number} dt
+ * @param {{ needs: boolean, preparing: boolean, throwing: boolean, released: boolean }} s
+ */
+export function stepLightTime(t, dt, s) {
+  if (!s.needs || (!s.preparing && !s.throwing)) return -1;
+  const step = dt > 0 ? dt : 0;
+  const cur = t >= 0 ? t : 0;
+  if (s.throwing && !s.released && cur < LIGHT_DUR) return Math.min(LIGHT_DUR, cur + (step * LIGHT_DUR) / LIGHT_QUICK_S);
+  if (s.throwing) return cur;
+  return t >= 0 ? t + step : 0;
+}
 
 /**
  * @typedef {{ reach: number, spark: boolean, flame: number }} LightSample

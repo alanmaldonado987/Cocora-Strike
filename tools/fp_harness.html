@@ -77,6 +77,8 @@ window.fpShot = async (cfg) => {
   const mag0 = cfg.mag ?? 0;
   info.reloadPlan = reload >= 0 && cfg.mag !== undefined ? planReload(weapon, mag0, cfg.need ?? (WEAPONS[weapon]?.magSize || 0) - mag0) : null;
   info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0; info.healItem = cfg.healItem || 'bandage';
+  // Balas en el cargador (RPG-7: 0 = tubo vacío); sin dar, como cargado
+  info.magAmmo = cfg.magAmmo ?? null;
   // drawT: el arma acaba de equiparse (resorte de sacar desde 0)
   rig.equipBlend = cfg.drawT !== undefined ? 0 : 1; rig._equipS.value = rig.equipBlend; rig._equipS.vel = 0;
   // Mira doble: apuntar por el micro punto rojo de encima (piggy)

@@ -3,12 +3,15 @@
 //   - proyectiles en vuelo (granadas, cargas, minas, cohetes y morteros) interpolados entre ticks del servidor;
 //   - estallido: destello, bola de fuego, onda de polvo y esquirlas; destello blanco de la aturdidora;
 //   - áreas: nube de humo que tapa la vista (también desde dentro) y fuego del molotov.
+//   - proyectil propio en primera persona (launchLocal, localLaunch.js): sale de la mano o del cohete del tubo en el
+//     fotograma del lanzamiento y se entrega al del servidor cuando este empieza a moverse en pantalla.
 // Geometrías y materiales base compartidos; cada efecto clona solo el material cuya opacidad anima.
 
 import * as THREE from 'three';
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh, disposeWeaponMesh } from '../player/weaponVariants.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
+import { createLaunch, ghostPoint, handoffOffset, matchesLaunch, LAUNCH_HANDOFF } from './localLaunch.js';
 
 const THROWABLE_IDS = new Set(WEAPON_VARIANTS.throwable.map((v) => v.id));
 const MAX_PUFFS_PER_SMOKE = 16;
@@ -70,8 +73,13 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   root.name = 'explosivesFx';
   scene.add(root);
 
-  /** id -> { mesh, type, a: {t,x,y,z}, b: {t,x,y,z}, spin } */
+  /** id -> { mesh, type, a: {t,x,y,z}, b: {t,x,y,z}, spin, handoff? } */
   const projectiles = new Map();
+  // Proyectil propio (primera persona): un fantasma por lanzamiento hasta que llega el del servidor. Una malla por tipo,
+  // creada la primera vez y reutilizada
+  const ghost = { L: createLaunch(), age: 0, mesh: null, meshes: new Map(), spin: 9, trailAccum: 0 };
+  const _ghostPos = new THREE.Vector3();
+  const _handOff = { x: 0, y: 0, z: 0 };
   /** efectos con vida: { group, age, life, update(e, dt) } */
   const effects = [];
   /** id del área -> efecto (para no duplicarla) */
@@ -132,6 +140,36 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   }
 
   // ---------------------------------------------------------------- proyectiles
+  /**
+   * Lanzamiento propio en primera persona (grenadeThrow.emitLocalLaunch): el fantasma sale de src.from en este
+   * fotograma por la trayectoria que calculará el servidor.
+   * @param {import('./localLaunch.js').Launch} src
+   */
+  function launchLocal(src) {
+    const L = ghost.L;
+    for (const k of ['type', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'g', 'fromX', 'fromY', 'fromZ']) L[k] = src[k];
+    L.active = true;
+    ghost.age = 0;
+    ghost.trailAccum = 0;
+    let mesh = ghost.meshes.get(src.type);
+    if (!mesh) {
+      mesh = createProjectileMesh(src.type);
+      ghost.meshes.set(src.type, mesh);
+      root.add(mesh);
+    }
+    if (ghost.mesh && ghost.mesh !== mesh) ghost.mesh.visible = false;
+    ghost.mesh = mesh;
+    mesh.visible = true;
+    mesh.rotation.set(0, 0, 0);
+    ghostPoint(L, 0, mesh.position);
+    if (mesh.userData.isShell) mesh.lookAt(mesh.position.x + L.vx, mesh.position.y + L.vy, mesh.position.z + L.vz);
+  }
+
+  function hideGhost() {
+    ghost.L.active = false;
+    if (ghost.mesh) ghost.mesh.visible = false;
+  }
+
   function syncProjectiles(list, t) {
     const seen = new Set();
     const time = Number.isFinite(t) ? t : performance.now();
@@ -142,8 +180,14 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         const mesh = createProjectileMesh(type);
         mesh.position.set(x, y, z);
         root.add(mesh);
-        p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0 };
+        p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0, handoff: null };
         projectiles.set(id, p);
+        // El propio lanzado en primera persona: se ve el fantasma hasta que este empiece a moverse en pantalla
+        if (ghost.L.active && ghost.mesh?.visible && matchesLaunch(ghost.L, type, x, y, z, ghost.age)) {
+          ghost.L.active = false;
+          p.handoff = { wait: true, t: 0, x: 0, y: 0, z: 0 };
+          mesh.visible = false;
+        }
       } else {
         p.a = p.b;
         p.b = { t: time, x, y, z };
@@ -161,21 +205,72 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
 
   function removeProjectile(id, p = projectiles.get(id)) {
     if (!p) return;
+    if (p.handoff?.wait) hideGhost();
     disposeWeaponMesh(p.mesh);
     projectiles.delete(id);
   }
 
   const _dir = new THREE.Vector3();
+  /** Fantasma del proyectil propio: por su trayectoria, girando (lanzables) o con estela (cohete). */
+  function updateGhost(dt) {
+    const m = ghost.mesh;
+    if (!m?.visible) return;
+    ghost.age += dt;
+    // Sin emparejar a tiempo (el servidor no lo aceptó): fuera
+    if (ghost.age > (ghost.L.active ? LAUNCH_HANDOFF.matchS : LAUNCH_HANDOFF.matchS * 2)) {
+      hideGhost();
+      return;
+    }
+    ghostPoint(ghost.L, ghost.age, m.position);
+    if (m.userData.isShell) {
+      const L = ghost.L;
+      m.lookAt(m.position.x + L.vx, m.position.y + L.vy - L.g * ghost.age, m.position.z + L.vz);
+      ghost.trailAccum += dt;
+      if ((ghost.L.type === 'rocket' || ghost.L.type === 'javelin') && ghost.trailAccum > 0.03) {
+        ghost.trailAccum = 0;
+        spawnPuff(m.position.x, m.position.y, m.position.z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
+      }
+    } else {
+      m.rotation.x += dt * ghost.spin;
+      m.rotation.z += dt * ghost.spin * 0.6;
+    }
+  }
+
   function updateProjectiles(dt, renderTime) {
+    updateGhost(dt);
     for (const p of projectiles.values()) {
       const span = p.b.t - p.a.t;
       let k = 1;
       if (span > 0 && Number.isFinite(renderTime)) k = Math.max(0, Math.min(1.3, (renderTime - p.a.t) / span));
-      const x = p.a.x + (p.b.x - p.a.x) * k;
-      const y = p.a.y + (p.b.y - p.a.y) * k;
-      const z = p.a.z + (p.b.z - p.a.z) * k;
+      let x = p.a.x + (p.b.x - p.a.x) * k;
+      let y = p.a.y + (p.b.y - p.a.y) * k;
+      let z = p.a.z + (p.b.z - p.a.z) * k;
       _dir.set(p.b.x - p.a.x, p.b.y - p.a.y, p.b.z - p.a.z);
       const moving = _dir.lengthSq() > 1e-4;
+      const h = p.handoff;
+      if (h) {
+        if (h.wait) {
+          // Entrega cuando el del servidor ya avanza en pantalla (o si el fantasma se quitó): desde el fantasma
+          if (ghost.mesh?.visible && !(span > 0 && k > 0)) continue;
+          h.wait = false;
+          if (ghost.mesh?.visible) {
+            _ghostPos.copy(ghost.mesh.position);
+            h.x = _ghostPos.x - x;
+            h.y = _ghostPos.y - y;
+            h.z = _ghostPos.z - z;
+            p.mesh.rotation.copy(ghost.mesh.rotation);
+          }
+          hideGhost();
+          p.mesh.visible = true;
+        } else {
+          h.t += dt;
+        }
+        handoffOffset(h, h.t, _handOff);
+        x += _handOff.x;
+        y += _handOff.y;
+        z += _handOff.z;
+        if (h.t > LAUNCH_HANDOFF.blendS) p.handoff = null;
+      }
       p.mesh.position.set(x, y, z);
       if (p.mesh.userData.isShell) {
         if (moving) p.mesh.lookAt(x + _dir.x, y + _dir.y, z + _dir.z);
@@ -207,6 +302,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
 
   function explode(data) {
     removeProjectile(data.id);
+    // El propio estalló antes de llegar a verse (contra una pared cercana): fuera el fantasma
+    if (ghost.mesh?.visible && ghost.mesh.position.distanceTo(_ghostPos.set(data.x, data.y, data.z)) < 6) hideGhost();
     const { x, y, z } = data;
     const r = data.r || 5;
     if (data.kind === 'smoke') {
@@ -443,6 +540,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
 
   function reset() {
     burning.clear();
+    hideGhost();
     for (const [id, p] of projectiles) removeProjectile(id, p);
     for (const e of effects) disposeEffect(e);
     effects.length = 0;
@@ -465,5 +563,5 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     return best;
   }
 
-  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning };
+  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning, launchLocal };
 }

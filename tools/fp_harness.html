@@ -17,7 +17,9 @@ import { preloadWeaponVariantSources, createWeaponVariantMesh } from '/js/player
 import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { preloadAttachmentModels } from '/js/player/attachmentModels.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
-import { WEAPONS } from '/shared/config.js';
+import { WEAPONS, EXPLOSIVES, EXPLOSIVE_GRAVITY } from '/shared/config.js';
+import { throwTraits, planThrow } from '/js/player/throwMotion.js';
+import { createLaunch, predictThrowLaunch, ghostPoint } from '/js/world/localLaunch.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
@@ -146,11 +148,15 @@ window.fpShot = async (cfg) => {
     const n = Math.round(cfg.pin * 0.42 * 60) + (cfg.pinExtra || 0);
     for (let i = 0; i < n; i++) rig.update(dt, info);
   }
-  // Lanzar el explosivo: avanzar hasta la fracción `throwAt` del gesto (~0.42 s)
+  // Lanzar el explosivo (clic rápido, throwMotion.planThrow): avanzar hasta la fracción `throwAt` del gesto entero
+  // (para secuencias con mantener y el fantasma del mundo: throwSeq)
   if (cfg.throwAt !== undefined) {
     rig.cooking = false;
-    rig.triggerFire(weapon);
-    for (let i = 0; i < Math.round((cfg.throwAt / 2.4) * 60); i++) rig.update(dt, info);
+    const plan = planThrow(throwTraits(rig.skins.throwable, EXPLOSIVES[rig.skins.throwable]), 0);
+    rig.beginThrow(plan);
+    const n = Math.round(cfg.throwAt * plan.endS * 60);
+    for (let i = 0; i <= n; i++) { rig.throwClock = i / 60; rig.update(dt, info); if (!rig._throwReleased && i / 60 >= plan.releaseS) rig.releaseThrowNow(); }
+    rig.throwClock = -1;
   }
   // Acción tras el disparo (bombeo / cerrojo): disparar y avanzar hasta la fracción `cycle` del ciclo
   if (cfg.cycle !== undefined) {
@@ -559,6 +565,87 @@ window.equipSeq = async (cfg) => {
   });
   const firstPack = log.find((f) => f.pack || f.packArms);
   return { gpu, startAbs: Math.round(t0), weapon, preloadMs, preloadBytes, preloadMaxFrameMs, frames: log.length, oldFrames, firstRigAtMs: firstPack ? firstPack.t : null, waitMs, maxFrameMs: Math.round(maxFrameMs), programsNew: (renderer.info.programs?.length ?? 0) - programs0, builds: rig.buildLog?.slice(log0) ?? null, log, jpegs: frames };
+};
+// Lanzamiento de un explosivo como en partida (grenadeThrow.js + fpThrow.js) a pasos fijos de 1/60 s: mantener hold s
+// (rig.cooking), soltar (beginThrow con throwMotion.planThrow) y avanzar el reloj del gesto; en el fotograma de soltar
+// (releaseThrowNow) sale en el mundo un fantasma del explosivo desde la mano (localLaunch.js, como explosivesFx).
+// holdShots / shots: instantes (s) de mantener / desde soltar que se capturan (PNG <name>_h<ms> / <name>_t<ms>).
+// Devuelve el plan, la mano en pantalla en el último fotograma con el explosivo en la mano y el fantasma en el de soltar.
+// pitch: cabeceo de la cámara (rad).
+const ghostMeshes = new Map();
+window.throwSeq = async (cfg) => {
+  const { skin = 'v2:granada-fragmentacion', hold = 0, holdShots = [], shots = [], pitch = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setLowDetail(false);
+  rig.setWeaponSkins({ ...rig.skins, throwable: skin });
+  rig.setWeapon('fists', true);
+  rig.setWeapon('throwable', true);
+  await rig.ensurePackArms();
+  Object.assign(info, { aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, magAmmo: null });
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.rotation.set(pitch, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  rig.restorePin(); rig.cooking = false; rig.throwClock = -1; rig.resetThrow();
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  for (const m of ghostMeshes.values()) m.visible = false;
+  let ghost = ghostMeshes.get(skin);
+  if (!ghost) { ghost = createWeaponVariantMesh('throwable', skin); ghostMeshes.set(skin, ghost); world.add(ghost); }
+  ghost.visible = false;
+  const pngs = [];
+  const toPx = (p) => { const v = p.clone().project(cam); return [+(((v.x + 1) / 2) * W).toFixed(1), +(((1 - v.y) / 2) * H).toFixed(1)]; };
+  // Registro por captura (espacio de la cámara del arma): hombro y mano derechos e izquierdos y el pivote del explosivo
+  const log = [];
+  const camLocal = (o) => { if (!o) return null; const v = o.getWorldPosition(new THREE.Vector3()); rig.camera.worldToLocal(v); return v.toArray().map((x) => +x.toFixed(3)); };
+  const shoot = (label) => {
+    renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer); pngs.push([label, renderer.domElement.toDataURL('image/png')]);
+    const b = rig.packArms?.bones;
+    log.push({ label, pivot: rig.pivot.position.toArray().map((x) => +x.toFixed(3)), shR: camLocal(b?.get('RightArm')), handR: camLocal(b?.get('RightHand')), shL: camLocal(b?.get('LeftArm')), handL: camLocal(b?.get('LeftHand')) });
+  };
+  const want = (list, t0, t1) => list.filter((s) => s >= t0 - 1e-6 && s < t1 - 1e-6);
+  // Mantener
+  rig.cooking = hold > 0;
+  const nHold = Math.round(hold * 60);
+  for (let i = 0; i <= nHold; i++) {
+    for (const s of want(holdShots, i * dt, (i + 1) * dt)) shoot('h' + Math.round(s * 1000));
+    if (i < nHold) rig.update(dt, info);
+  }
+  // Soltar
+  rig.cooking = false;
+  const tr = throwTraits(skin, EXPLOSIVES[skin]);
+  const plan = planThrow(tr, hold);
+  rig.beginThrow(plan);
+  const L = createLaunch();
+  let released = null, lastHand = null, age = 0;
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const nEnd = Math.ceil((plan.endS + 0.25) / dt);
+  for (let i = 0; i <= nEnd; i++) {
+    const clock = i * dt;
+    rig.throwClock = clock <= plan.endS + 1e-9 ? clock : -1;
+    rig.update(dt, info);
+    if (!released && clock >= plan.releaseS - 1e-9) {
+      // Como grenadeThrow.flushPendingThrow → emitLocalLaunch: el fantasma sale del explosivo de este fotograma
+      const from = rig.getThrowReleaseWorld(new THREE.Vector3(), cam);
+      predictThrowLaunch(cam.position, fwd, EXPLOSIVES[skin], 0, 0, EXPLOSIVE_GRAVITY, L);
+      if (from) { L.fromX = from.x; L.fromY = from.y; L.fromZ = from.z; } else { L.fromX = L.x; L.fromY = L.y; L.fromZ = L.z; }
+      rig.releaseThrowNow(true);
+      released = { clock: +clock.toFixed(4), hand: from ? toPx(from) : null, lastHand };
+      ghost.visible = true; age = 0;
+    } else if (!released) {
+      const h = rig.getThrowReleaseWorld(new THREE.Vector3(), cam);
+      lastHand = h ? toPx(h) : null;
+    }
+    if (released) {
+      ghostPoint(L, age, ghost.position);
+      ghost.rotation.x += dt * 9; ghost.rotation.z += dt * 5;
+      if (age === 0) released.ghost = toPx(ghost.position);
+      age += dt;
+    }
+    for (const s of want(shots, clock, clock + dt)) shoot('t' + Math.round(s * 1000));
+  }
+  ghost.visible = false;
+  rig.throwClock = -1;
+  return { plan: Object.fromEntries(Object.entries(plan).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v])), traits: tr, released, log: cfg.log ? log : undefined, pngs };
 };
 // Mira montada en el arma en mano (pack o nuestro modelo) y la cámara de inspección (vista lateral 3/4 hacia la mira)
 const inspectCam = new THREE.PerspectiveCamera(32, W / H, 0.005, 10);

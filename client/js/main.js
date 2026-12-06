@@ -1366,6 +1366,8 @@ localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
+// Primera persona: la granada o el cohete propios salen de la mano / del tubo en el fotograma del lanzamiento
+localPlayer.onLocalLaunch = (launch) => explosivesFx.launchLocal(launch);
 // Espectador: jugadores vivos que se ven en el mapa (no los que siguen dentro del avión)
 localPlayer.getSpectateTargets = () => {
   const out = [];

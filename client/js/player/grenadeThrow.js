@@ -6,9 +6,18 @@
 // - Con el explosivo ya en mano, el clic izquierdo hace lo mismo: mantener cocina, soltar lanza.
 // Si se mantiene más que la mecha, se suelta solo y explota en la mano: el servidor recibe el tiempo cocinado (cookMs)
 // con el lanzamiento y adelanta la espoleta lo mismo. Métodos mezclados en LocalPlayerController.
+// Al soltar el botón empieza el gesto de lanzar (throwMotion.js: lo que falte de preparar, impulso y latigazo) y el
+// lanzamiento se manda en el fotograma en que la mano suelta (plan.releaseS), con el cocinado de ese instante; el
+// viewmodel lee el reloj del gesto (fpRig.throwClock) y en primera persona el proyectil del mundo sale de la mano
+// (emitLocalLaunch → world/localLaunch.js). Con G se vuelve al arma de antes al acabar de seguir el lanzamiento.
 
-import { PLAYER_STATE, EXPLOSIVES, WEAPONS, THROWABLE_WEAPON_ID } from '/shared/mapData.js';
+import { PLAYER_STATE, EXPLOSIVES, WEAPONS, THROWABLE_WEAPON_ID, EXPLOSIVE_GRAVITY } from '/shared/mapData.js';
 import { canCookExplosive } from '/shared/grenade.js';
+import { throwTraits, planThrow } from './throwMotion.js';
+import { createLaunch, predictThrowLaunch } from '../world/localLaunch.js';
+
+const _launch = createLaunch();
+const _launchFrom = { x: 0, y: 0, z: 0 };
 
 export const grenadeThrowMethods = {
   /** ¿Lleva algún explosivo lanzable? */
@@ -34,6 +43,9 @@ export const grenadeThrowMethods = {
    */
   startGrenadeCook(source = 'key', now = performance.now()) {
     if (this.grenadeCookStart != null || !this.canUseThrowable() || !this.hasThrowables()) return false;
+    // El brazo aún no soltó el anterior; ya soltado (siguiendo o bajando), se prepara el siguiente
+    if (this.throwPending && !this.throwPending.sent) return false;
+    if (this.throwPending) this.endThrowGesture();
     if (this.equipped !== THROWABLE_WEAPON_ID) {
       if (source !== 'key') return false;
       this.grenadeReturnWeapon = this.equipped;
@@ -51,16 +63,106 @@ export const grenadeThrowMethods = {
     return true;
   },
 
-  /** Suelta (G arriba, clic arriba o mecha agotada): lanza con el tiempo cocinado. */
+  /**
+   * Suelta (G arriba, clic arriba o mecha agotada): empieza el gesto de lanzar; el lanzamiento sale en su fotograma de
+   * soltar (updateGrenadeCook) o en el acto si la mecha se agotó.
+   */
   releaseGrenade(source = null, now = performance.now()) {
     if (this.grenadeCookStart == null) return false;
     if (source && source !== this.grenadeCookSource) return false;
     const fuse = this.grenadeCookFuseMs || 0;
-    const cookMs = fuse > 0 ? Math.min(fuse, Math.max(0, now - this.grenadeCookStart)) : 0;
+    const cookStart = this.grenadeCookStart;
     this.grenadeCookStart = null;
+    const skin = this.weaponSkins?.[THROWABLE_WEAPON_ID];
+    const heldS = Math.max(0, now - cookStart) / 1000;
+    const plan = planThrow(throwTraits(skin, EXPLOSIVES[skin]), heldS, fuse > 0 && now - cookStart >= fuse);
+    this.throwPending = { plan, beganAt: now, cookStart, fuse, sent: false };
+    this.throwClockNow = 0;
+    this.fpRig?.beginThrow?.(plan);
+    if (plan.releaseS <= 0) return this.flushPendingThrow(now);
+    return true;
+  },
+
+  /**
+   * Manda ya el lanzamiento pendiente (fotograma de soltar, mecha agotada o cambio de arma antes de soltar: el disparo
+   * llega al servidor antes que el cambio). Devuelve si salió.
+   */
+  flushPendingThrow(now = performance.now()) {
+    const t = this.throwPending;
+    if (!t || t.sent) return false;
+    t.sent = true;
+    const cookMs = t.fuse > 0 ? Math.min(t.fuse, Math.max(0, now - t.cookStart)) : 0;
     const thrown = this.canUseThrowable() && this.equipped === THROWABLE_WEAPON_ID && this.throwHeldExplosive(cookMs);
-    this.returnFromThrowable();
+    if (thrown) {
+      this.fpRig?.releaseThrowNow?.();
+    } else {
+      this.endThrowGesture(true);
+      this.returnFromThrowable();
+    }
     return thrown;
+  },
+
+  /** Reloj del gesto para el viewmodel (antes de su update; s desde que se soltó el botón, -1 = sin lanzar). */
+  syncThrowRig(now = performance.now()) {
+    const t = this.throwPending;
+    this.throwClockNow = t ? Math.max(0, now - t.beganAt) / 1000 : -1;
+    if (this.fpRig) {
+      this.fpRig.throwClock = this.throwClockNow;
+      this.fpRig.throwNone = !this.hasThrowables(); // sin ninguno: la mano queda vacía tras lanzar el último
+    }
+  },
+
+  /** Fin del gesto (acabado, cancelado o se prepara el siguiente). */
+  endThrowGesture(cancel = false) {
+    this.throwPending = null;
+    this.throwClockNow = -1;
+    if (this.fpRig) {
+      this.fpRig.throwClock = -1;
+      if (cancel) this.fpRig.cancelThrow?.();
+      else this.fpRig.endThrow?.(); // ya, no al siguiente update: el que se prepara ahora quita su anilla
+    }
+  },
+
+  /** Gesto de lanzar en curso: soltar en su fotograma, volver al arma de antes tras seguir y acabar. */
+  updateThrowGesture(now) {
+    const t = this.throwPending;
+    if (!t) return;
+    if (!t.sent && (!this.alive || this.state !== PLAYER_STATE.GROUND || this.equipped !== THROWABLE_WEAPON_ID)) {
+      // Muerto, en el agua o fuera del suelo antes de soltar: no sale (como antes al cancelar el cocinado)
+      this.endThrowGesture(true);
+      this.grenadeReturnWeapon = null;
+      return;
+    }
+    // El reloj del fotograma (el mismo que vio el viewmodel); si este fotograma no se sincronizó, el real con margen
+    const real = Math.max(0, now - t.beganAt) / 1000;
+    const clock = this.throwClockNow >= 0 ? Math.max(this.throwClockNow, real - 0.05) : real;
+    if (!t.sent && clock >= t.plan.releaseS) this.flushPendingThrow(now);
+    if (t.sent && this.grenadeReturnWeapon && clock >= t.plan.returnS) this.returnFromThrowable();
+    if (this.throwPending === t && clock >= t.plan.endS) this.endThrowGesture();
+  },
+
+  /**
+   * Primera persona: el proyectil propio sale del explosivo en la mano en el fotograma del lanzamiento (world/localLaunch.js); slot = lo que se manda al servidor (origen y dirección).
+   */
+  emitLocalLaunch(slot, wSpec) {
+    if (this.viewMode !== 'first' || !this.onLocalLaunch || !this.fpRig) return;
+    let from = null;
+    if (wSpec.throwable) {
+      const type = this.weaponSkins?.[THROWABLE_WEAPON_ID];
+      const cfg = EXPLOSIVES[type];
+      if (!cfg) return;
+      predictThrowLaunch(slot.origin, slot.dir, cfg, this.vx, this.vz, EXPLOSIVE_GRAVITY, _launch);
+      _launch.type = type;
+      this.camera.updateMatrixWorld();
+      from = this.fpRig.getThrowReleaseWorld?.(_launchFrom, this.camera) || null;
+    } else {
+      return;
+    }
+    _launch.fromX = from ? from.x : _launch.x;
+    _launch.fromY = from ? from.y : _launch.y;
+    _launch.fromZ = from ? from.z : _launch.z;
+    _launch.active = true;
+    this.onLocalLaunch(_launch);
   },
 
   /** Lanza el explosivo en mano por el mismo camino que un disparo (el servidor lo recibe como PLAYER_SHOOT). */
@@ -90,8 +192,12 @@ export const grenadeThrowMethods = {
     else if (!this.mouseDownLeft) this.releaseGrenade('mouse', now);
   },
 
-  /** Cada fotograma: si se cocina más que la mecha se suelta solo (explota en la mano); al morir se cancela. */
+  /**
+   * Cada fotograma (tras el viewmodel): el gesto de lanzar en curso; si se cocina más que la mecha se suelta solo
+   * (explota en la mano); al morir se cancela.
+   */
   updateGrenadeCook(now = performance.now()) {
+    this.updateThrowGesture(now);
     if (this.grenadeCookStart == null) return;
     if (!this.alive || this.state !== PLAYER_STATE.GROUND || this.equipped !== THROWABLE_WEAPON_ID) {
       this.grenadeCookStart = null;

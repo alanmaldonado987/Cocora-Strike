@@ -62,6 +62,10 @@ window.fpShot = async (cfg) => {
   // el viewmodel de siempre (para comparar)
   const packRig = cfg.pack === false ? null : await rig.whenPackReady(weapon);
   rig.showPack(packRig);
+  // Brazos del pack para las armas sin pack propio y al curarse (fpArms.js); packArms:false = los del soldado (comparar)
+  if (rig._noPackArms) { rig.packArms = rig._noPackArms; rig._noPackArms = null; }
+  await rig.ensurePackArms();
+  if (cfg.packArms === false && rig.packArms) { rig._noPackArms = rig.packArms; rig.packArms.root.visible = false; rig.packArms = null; }
   rig.setSight(weapon, sight);
   const s = SIGHTS[sight] || SIGHTS.iron;
   const isSniper = weapon === 'sniper';
@@ -72,7 +76,7 @@ window.fpShot = async (cfg) => {
   // Plan de recarga (táctica / vacía / cartuchos): mag = balas al empezar
   const mag0 = cfg.mag ?? 0;
   info.reloadPlan = reload >= 0 && cfg.mag !== undefined ? planReload(weapon, mag0, cfg.need ?? (WEAPONS[weapon]?.magSize || 0) - mag0) : null;
-  info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
+  info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0; info.healItem = cfg.healItem || 'bandage';
   // drawT: el arma acaba de equiparse (resorte de sacar desde 0)
   rig.equipBlend = cfg.drawT !== undefined ? 0 : 1; rig._equipS.value = rig.equipBlend; rig._equipS.vel = 0;
   // Mira doble: apuntar por el micro punto rojo de encima (piggy)
@@ -95,6 +99,12 @@ window.fpShot = async (cfg) => {
     rig.restorePin(); rig.cooking = false; rig.update(dt, info); rig.cooking = true;
     const n = Math.round(cfg.pin * 0.42 * 60) + (cfg.pinExtra || 0);
     for (let i = 0; i < n; i++) rig.update(dt, info);
+  }
+  // Lanzar el explosivo: avanzar hasta la fracción `throwAt` del gesto (~0.42 s)
+  if (cfg.throwAt !== undefined) {
+    rig.cooking = false;
+    rig.triggerFire(weapon);
+    for (let i = 0; i < Math.round((cfg.throwAt / 2.4) * 60); i++) rig.update(dt, info);
   }
   // Acción tras el disparo (bombeo / cerrojo): disparar y avanzar hasta la fracción `cycle` del ciclo
   if (cfg.cycle !== undefined) {
@@ -178,6 +188,29 @@ window.handShot = async (cfg) => {
   renderer.render(rig.scene, handCam);
   rig.scene.background = bg;
   return { p: p.toArray() };
+};
+// Pose de un pack animado en un instante de uno de sus clips, de cerca (para elegir las poses de dedos de
+// fpGripPoses.js): bone = hueso al que mira la cámara; dir = de dónde mira (ejes de la cámara del arma)
+window.packPoseShot = async (cfg) => {
+  const { weapon = 'smg', clip = 'idle', t = 0, bone = 'L_wrist', dir = [0, -0.3, 1], dist = 0.3 } = cfg;
+  rig.setWeapon(weapon, true);
+  const pk = await rig.whenPackReady(weapon);
+  rig.showPack(pk);
+  info.aimingZoom = false; info.reloading = false; info.isHealing = false;
+  for (let i = 0; i < 5; i++) rig.update(1 / 60, info);
+  pk.mixer.stopAllAction();
+  const a = pk.actions.get(clip);
+  a.reset().play(); a.setEffectiveWeight(1); a.time = t; pk.mixer.update(0);
+  rig.scene.updateMatrixWorld(true);
+  let b = null; pk.scene.traverse((o) => { if (!b && o.name.replace(/_\d+$/, '') === bone) b = o; });
+  const p = b.getWorldPosition(new THREE.Vector3());
+  const cq = rig.camera.getWorldQuaternion(new THREE.Quaternion());
+  handCam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize().applyQuaternion(cq), dist);
+  handCam.up.set(0, 1, 0).applyQuaternion(cq); handCam.lookAt(p);
+  const bg = rig.scene.background; rig.scene.background = new THREE.Color('#9aa7b4');
+  renderer.render(rig.scene, handCam);
+  rig.scene.background = bg;
+  return { clip, t };
 };
 // Mano suelta (brazos de primera persona en una escena aparte) con un agarre: vista en el marco de la mano
 // (dir: x de lado, y hacia los dedos, z hacia la palma)
@@ -337,5 +370,22 @@ window.modelShot = async (cfg) => {
   modelScene.remove(m);
   return { box: [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z].map((x) => +x.toFixed(3)) };
 };
+// Brazos del pack (fpArms.js) solos con un agarre en cada mano, de cerca (dir: de dónde mira, espacio del rig)
+window.armsPoseShot = async (cfg) => {
+  const { right = 'rifle', left = 'rifle', side = 'R', dir = [0.6, 0.3, 1], dist = 0.3 } = cfg;
+  const arms = await rig.ensurePackArms();
+  const parent = arms.root.parent; const vis = arms.root.visible;
+  gloveScene.add(arms.root); arms.root.position.set(0, 0, 0); arms.root.quaternion.identity(); arms.root.visible = true;
+  arms.resetPose(); arms.setGrip(right, left, 0);
+  gloveScene.updateMatrixWorld(true);
+  const p = (side === 'R' ? arms.rightHand : arms.leftHand).localToWorld((side === 'R' ? arms.palmR : arms.palmL).clone());
+  handCam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize(), dist); handCam.up.set(0, 1, 0); handCam.lookAt(p);
+  renderer.render(gloveScene, handCam);
+  parent?.add(arms.root); arms.root.visible = vis;
+  return { p: p.toArray().map((x) => +x.toFixed(3)) };
+};
+window.profileShot = async (cfg) => { rig.setWeapon(cfg.weapon, true); if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [cfg.weapon]: cfg.skin }); return window.profile(cfg.weapon, cfg.bins || 20); };
+// Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable
+window.evalShot = async (cfg) => (0, eval)(cfg.code);
 window.ready = true;
 </script></body></html>

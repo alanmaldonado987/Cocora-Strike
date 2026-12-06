@@ -749,11 +749,14 @@ export class LocalPlayerController {
       isSliding: this.isSliding,
       isHealing: this.isHealing,
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
+      healItem: this.healItemType,
       moving: movingHoriz,
       onGround: this.onGround,
       reloading: this.reloading,
       reloadProgress,
-      reloadPlan: this.reloading ? this.reloadPlan : null
+      reloadPlan: this.reloading ? this.reloadPlan : null,
+      // Balas en el cargador del arma en mano (el cohete del RPG-7 se ve montado solo si queda uno)
+      magAmmo: this.weapons?.[this.equipped]?.mag ?? null
     });
   }
 }

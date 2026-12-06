@@ -171,8 +171,8 @@ export const hasFpPack = (slot) => Object.prototype.hasOwnProperty.call(PACK_VIE
 
 let _meta = null;
 let _loader = null;
-/** packs.json (una vez). */
-function loadMeta() {
+/** packs.json (una vez; también lo usan los brazos sin arma, fpArms.js). */
+export function loadMeta() {
   _meta ??= fetch(`${BASE}packs.json`)
     .then((r) => {
       if (!r.ok) throw new Error(`packs.json: HTTP ${r.status}`);
@@ -202,7 +202,7 @@ export async function loadFpPack(slot) {
  * Material de los brazos del pack: PBR con sus mapas y las luces de la escena del arma, sin mapa de entorno.
  * @param {THREE.MeshStandardMaterial} src
  */
-function armMaterial(src) {
+export function armMaterial(src) {
   const m = new THREE.MeshStandardMaterial({
     color: src.color.clone(),
     map: src.map || null,

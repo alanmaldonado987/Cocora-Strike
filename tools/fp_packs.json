@@ -1,138 +1,156 @@
 {
-  "assault_rifle": {
-    "source": "C:/Users/P1000/Downloads/armas-cc0-analisis/m4_pack/m4_pack.glb",
-    "root": "Object_4",
-    "metresPerUnit": 1,
-    "camera": {
-      "node": "FPS_Camera_j_01",
-      "forward": "-Z",
-      "hFovDeg": 90,
-      "note": "FBX: distancia focal 18 mm, película 36x24 mm, 960x540"
-    },
-    "drop": ["FPS_Camera", "Object_6", "Hand"],
-    "clips": {
-      "draw": {
-        "from": "Draw"
+  "notas": [
+    "Configuración de tools/import_fp_pack.mjs (ver la cabecera de la herramienta para cada campo).",
+    "Rutas de los packs relativas a srcRoot (\"~\" = carpeta del usuario); se cambia con --src <dir> o FP_PACKS_SRC. Ver \"download\" de cada pack para obtener los archivos.",
+    "FBX2glTF: --fbx2gltf <exe> o FBX2GLTF; si no, el paquete npm \"fbx2gltf\" del repo o el de fbx2gltfPackage (relativo a srcRoot).",
+    "clips.<juego>.from = clip con nombre del pack; sin start/end se recorta a la UNIÓN de los tramos activos de sus pistas (primer y último fotograma con cambio). Un pack con todo en una sola línea de tiempo (DJMaesen) necesita start/end explícitos (s) por clip.",
+    "Ventanas de mira y riel: [desde, hasta] m por detrás de la boca, en metros del rig ANTES del ajuste de sightRadius (usar --profile)."
+  ],
+  "srcRoot": "~/Downloads",
+  "fbx2gltfPackage": "armas-cc0-analisis/_tools/node_modules/fbx2gltf",
+  "packs": {
+    "assault_rifle": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (zip); su scene.glb (con el .bin y texturas incrustados) guardado como armas-cc0-analisis/m4_pack/m4_pack.glb. El zip FBX original (m4-fps-weapon-animations-pack-v1.zip) es la misma obra CC BY 4.0 y no se usa."
       },
-      "fire": {
-        "from": "Fire"
+      "source": "armas-cc0-analisis/m4_pack/m4_pack.glb",
+      "root": "Object_4",
+      "metresPerUnit": 1,
+      "camera": {
+        "node": "FPS_Camera_j_01",
+        "forward": "-Z",
+        "hFovDeg": 90,
+        "note": "FBX: distancia focal 18 mm, película 36x24 mm, 960x540"
       },
-      "reload": {
-        "from": "Reload"
+      "drop": ["FPS_Camera", "Object_6", "Hand"],
+      "clips": {
+        "draw": {
+          "from": "Draw"
+        },
+        "fire": {
+          "from": "Fire"
+        },
+        "reload": {
+          "from": "Reload"
+        },
+        "reload_empty": {
+          "from": "Reload_Empty"
+        },
+        "holster": {
+          "from": "Holster"
+        }
       },
-      "reload_empty": {
-        "from": "Reload_Empty"
+      "idle": {
+        "from": "Fire",
+        "at": "start",
+        "duration": 1
       },
-      "holster": {
-        "from": "Holster"
-      }
-    },
-    "idle": {
-      "from": "Fire",
-      "at": "start",
-      "duration": 1
-    },
-    "materials": {
-      "M4_D": {
-        "metallic": 0.35,
-        "roughness": 0.55
+      "materials": {
+        "M4_D": {
+          "metallic": 0.35,
+          "roughness": 0.55
+        },
+        "Bullet5_56x45mm_D": {
+          "metallic": 0.85,
+          "roughness": 0.35,
+          "tex": 256
+        }
       },
-      "Bullet5_56x45mm_D": {
-        "metallic": 0.85,
-        "roughness": 0.35,
-        "tex": 256
-      }
-    },
-    "weapon": {
-      "node": "Main_j_049",
-      "meshes": ["Main_M4_D_0"]
-    },
-    "parts": {
-      "magazine": "Mag1_j_050",
-      "magazineSpare": "Mag2_j_051",
-      "bolt": "Bolt_j_052",
-      "boltCatch": "BoltCatch_j_053",
-      "trigger": "Trigger_j_054"
-    },
-    "sight": {
-      "rear": {
-        "window": [0.5, 0.6],
-        "mode": "aperture"
+      "weapon": {
+        "node": "Main_j_049",
+        "meshes": ["Main_M4_D_0"]
       },
-      "front": {
-        "window": [0.1, 0.2],
-        "mode": "top"
-      }
-    },
-    "rail": {
-      "window": [0.41, 0.54]
-    },
-    "sightRadius": 0.368
-  },
-  "rifle": {
-    "source": "C:/Users/P1000/Downloads/armas-cc0-analisis/akm_pack/fbx/source/AK_fps_animation.fbx",
-    "fbx2gltf": "C:/Users/P1000/Downloads/armas-cc0-analisis/_tools/node_modules/fbx2gltf/bin/Windows_NT/FBX2glTF.exe",
-    "metaFrom": "C:/Users/P1000/Downloads/animacioens brazos armas/akm_reload_animation.glb",
-    "textureDir": "C:/Users/P1000/Downloads/armas-cc0-analisis/akm_pack/fbx/textures",
-    "textures": {
-      "AK_mat": {
-        "baseColor": "AK_tex_AK_mat_BaseColor.png",
-        "normal": "AK_tex_AK_mat_Normal.png",
-        "metallic": "AK_tex_AK_mat_Metallic.png",
-        "roughness": "AK_tex_AK_mat_Roughness.png"
+      "parts": {
+        "magazine": "Mag1_j_050",
+        "magazineSpare": "Mag2_j_051",
+        "bolt": "Bolt_j_052",
+        "boltCatch": "BoltCatch_j_053",
+        "trigger": "Trigger_j_054"
       },
-      "Arms": {
-        "baseColor": "armBaseColor.png",
-        "normal": "armNormal.png",
-        "roughness": "armRoughness.png"
-      }
-    },
-    "rename": {
-      "mag1": "armature",
-      "mag1_2": "mag1",
-      "Camera_2": "camera_bone"
-    },
-    "root": "RootNode",
-    "metresPerUnit": 0.03125,
-    "sightRadius": 0.378,
-    "camera": {
-      "node": null,
-      "forward": "-Z",
-      "note": "FBX: distancia focal 28.25 mm, película 36x24 mm, 1920x1080"
-    },
-    "drop": ["Circle", "Cube", "Sphere", "Parallax"],
-    "clips": {
-      "reload": {
-        "from": "mag1|Reload"
-      }
-    },
-    "idle": {
-      "from": "mag1|Reload",
-      "at": "start",
-      "duration": 1
-    },
-    "materials": {},
-    "weapon": {
-      "node": "weapon",
-      "joints": ["weapon"]
-    },
-    "parts": {
-      "magazine": "mag1",
-      "magazineSpare": "mag2",
-      "bolt": "bolt",
-      "magRelease": "mag_button",
-      "trigger": null
-    },
-    "sight": {
-      "rear": {
-        "window": [0.5, 0.6],
-        "mode": "top"
+      "sight": {
+        "rear": {
+          "window": [0.5, 0.6],
+          "mode": "aperture"
+        },
+        "front": {
+          "window": [0.1, 0.2],
+          "mode": "top"
+        }
       },
-      "front": {
-        "window": [0.05, 0.12],
-        "mode": "top"
-      }
+      "rail": {
+        "window": [0.41, 0.54]
+      },
+      "sightRadius": 0.368
     },
-    "rail": null
+    "rifle": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8",
+        "formato": "Sketchfab \"Download 3D Model\": formato original (akm-reload-animation.zip: source/AK_fps_animation.fbx + textures/*.png) descomprimido en armas-cc0-analisis/akm_pack/fbx/, y glTF (akm_reload_animation.glb, solo para los créditos de asset.extras) en \"animacioens brazos armas/\". Ambos son la misma obra CC BY 4.0 de Vlasov Daniil; se usa el FBX porque en el glTF de Sketchfab la piel de los brazos sale rota en three.js."
+      },
+      "source": "armas-cc0-analisis/akm_pack/fbx/source/AK_fps_animation.fbx",
+      "metaFrom": "animacioens brazos armas/akm_reload_animation.glb",
+      "textureDir": "armas-cc0-analisis/akm_pack/fbx/textures",
+      "textures": {
+        "AK_mat": {
+          "baseColor": "AK_tex_AK_mat_BaseColor.png",
+          "normal": "AK_tex_AK_mat_Normal.png",
+          "metallic": "AK_tex_AK_mat_Metallic.png",
+          "roughness": "AK_tex_AK_mat_Roughness.png"
+        },
+        "Arms": {
+          "baseColor": "armBaseColor.png",
+          "normal": "armNormal.png",
+          "roughness": "armRoughness.png"
+        }
+      },
+      "rename": {
+        "mag1": "armature",
+        "mag1_2": "mag1",
+        "Camera_2": "camera_bone"
+      },
+      "root": "RootNode",
+      "metresPerUnit": 0.03125,
+      "sightRadius": 0.378,
+      "camera": {
+        "node": null,
+        "forward": "-Z",
+        "note": "FBX: distancia focal 28.25 mm, película 36x24 mm, 1920x1080"
+      },
+      "drop": ["Circle", "Cube", "Sphere", "Parallax"],
+      "clips": {
+        "reload": {
+          "from": "mag1|Reload"
+        }
+      },
+      "idle": {
+        "from": "mag1|Reload",
+        "at": "start",
+        "duration": 1
+      },
+      "materials": {},
+      "weapon": {
+        "node": "weapon",
+        "joints": ["weapon"]
+      },
+      "parts": {
+        "magazine": "mag1",
+        "magazineSpare": "mag2",
+        "bolt": "bolt",
+        "magRelease": "mag_button",
+        "trigger": null
+      },
+      "sight": {
+        "rear": {
+          "window": [0.5, 0.6],
+          "mode": "top"
+        },
+        "front": {
+          "window": [0.05, 0.12],
+          "mode": "top"
+        }
+      },
+      "rail": null
+    }
   }
 }

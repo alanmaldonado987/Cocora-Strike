@@ -4,17 +4,20 @@
 // La configuración de cada pack está en tools/fp_packs.json (fuente, escala, cámara, recortes de clip, piezas, miras).
 //
 // Qué hace, por pack:
-//   1. Lee el pack: un GLB (Sketchfab) o un FBX ("source" .fbx: se convierte con FBX2glTF, ruta en "fbx2gltf"; el
+//   1. Lee el pack: un GLB (Sketchfab) o un FBX ("source" .fbx: se convierte con FBX2glTF, ver "Fuentes" abajo; el
 //      GLB de Sketchfab del AKM trae la piel de los brazos rota en three.js y el FBX original no). Créditos: los
 //      asset.extras del propio GLB o de "metaFrom" (el GLB de Sketchfab). Nombres de nodo seguros para three.js y
 //      únicos; "rename" los aclara. Si trae KHR_materials_pbrSpecularGlossiness lo pasa a metal/rugosidad
 //      (metalRough()); "textures" asigna texturas sueltas del pack (en "textureDir") por material, y "materials"
 //      corrige factores (el M4 trae especular 0: sin esto quedaría de plástico mate) y el lado de su color ("tex").
-//   2. Clips de juego (draw, fire, reload, reload_empty, holster, inspect): cada uno sale de un clip del pack
-//      ("from") recortado a su tramo activo (el primer y el último fotograma en que algo se mueve; los packs de
-//      Sketchfab traen todos los clips en una sola línea de tiempo y three.js los alargaría desde 0) o a
-//      "start"/"end" si se dan, con el tiempo desplazado a 0. Todos los clips animan las mismas pistas (las que no
-//      traía su clip, quietas en la pose de reposo del pack): al cambiar de clip no quedan huesos a medias.
+//   2. Clips de juego (draw, fire, reload, reload_empty, holster, inspect): cada uno sale de UN clip con nombre del
+//      pack ("from"), recortado a la UNIÓN de los tramos activos de sus pistas (por pista, del primer al último
+//      fotograma en que cambia; el M4 trae sus clips con nombre pero con tiempos de una línea de tiempo común de
+//      10 s y three.js los alargaría desde 0) o a "start"/"end" (s) si se dan, con el tiempo desplazado a 0. Un pack
+//      con todas las animaciones en un solo clip (los de DJMaesen) necesita "start"/"end" explícitos por clip: la
+//      unión de tramos activos de ese clip único sería la línea de tiempo entera. Todos los clips animan las mismas
+//      pistas (las que no traía su clip, quietas en la pose de reposo del pack): al cambiar de clip no quedan huesos
+//      a medias.
 //      "idle" es la pose de un instante de un clip ("at": segundos, "start" o "end") quieta durante "duration" s
 //      (el balanceo lo pone el cliente). Esa pose queda además como pose de reposo del GLB.
 //   3. Espacio del rig: un solo nodo raíz "fp_rig" (el nodo "root" de la configuración, con todo lo que cuelga) cuya
@@ -35,7 +38,12 @@
 //      "aperture" = centro del agujero del alza (M4). "rail" (opcional, misma ventana) da la línea superior del riel
 //      para montar ópticas. Todo también en el espacio del nodo del arma ("weapon.node"), para seguirla al animarse.
 //
-// Uso: node tools/import_fp_pack.mjs [ranura ...] [--info] [--profile]
+// Fuentes: tools/fp_packs.json → "packs".<ranura>.source/metaFrom/textureDir son relativas a la carpeta de los packs
+// (srcRoot, por defecto ~/Downloads; --src <dir> o FP_PACKS_SRC la cambian). "download" de cada pack dice de dónde
+// bajarlo (Sketchfab, CC BY 4.0) y cómo dejarlo en esa carpeta. FBX2glTF (solo packs FBX): --fbx2gltf <exe> o
+// FBX2GLTF; si no, el paquete npm "fbx2gltf" (en el repo o en fbx2gltfPackage, relativo a srcRoot).
+//
+// Uso: node tools/import_fp_pack.mjs [ranura ...] [--info] [--profile] [--src <dir>] [--fbx2gltf <exe>]
 //   --info     solo analiza: clips del pack con su tramo activo y nodos (no escribe nada)
 //   --profile  imprime además el perfil del arma por su plano central (tramos tapados por cm desde la boca) para
 //              elegir las ventanas de alza, punto de mira y riel
@@ -49,11 +57,13 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import * as M from './lib/fpPackMath.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CONFIG = JSON.parse(fs.readFileSync(path.join(REPO, 'tools/fp_packs.json'), 'utf8'));
+const CONFIG_FILE = JSON.parse(fs.readFileSync(path.join(REPO, 'tools/fp_packs.json'), 'utf8'));
+const CONFIG = CONFIG_FILE.packs;
 const OUT_DIR = path.join(REPO, 'client/assets/models/fp');
 const PACKS_JSON = path.join(OUT_DIR, 'packs.json');
 const TEX = 1024; // textura de color
@@ -64,7 +74,28 @@ const GAME_CLIPS = ['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster',
 const args = process.argv.slice(2);
 const INFO = args.includes('--info');
 const PROFILE = args.includes('--profile');
-const slots = args.filter((a) => !a.startsWith('--'));
+const optValue = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const slots = args.filter((a, i) => !a.startsWith('--') && !['--src', '--fbx2gltf'].includes(args[i - 1]));
+/** Carpeta de los packs descargados: --src, FP_PACKS_SRC o srcRoot de la configuración ("~" = carpeta del usuario). */
+const SRC_ROOT = (optValue('--src') ?? process.env.FP_PACKS_SRC ?? CONFIG_FILE.srcRoot ?? '~/Downloads').replace(/^~(?=$|[/\\])/, os.homedir());
+const src = (p) => (p == null ? p : path.isAbsolute(p) ? p : path.join(SRC_ROOT, p));
+
+/**
+ * Ejecutable de FBX2glTF: --fbx2gltf o FBX2GLTF; si no, el del paquete npm "fbx2gltf" (instalado en el repo o en
+ * fbx2gltfPackage, relativo a la carpeta de los packs), en bin/<sistema>/FBX2glTF[.exe].
+ */
+function findFbx2gltf() {
+  const direct = optValue('--fbx2gltf') ?? process.env.FBX2GLTF;
+  if (direct) return direct;
+  const dirs = [];
+  try { dirs.push(path.dirname(createRequire(path.join(REPO, 'package.json')).resolve('fbx2gltf/package.json'))); } catch { /* no instalado en el repo */ }
+  if (CONFIG_FILE.fbx2gltfPackage) dirs.push(src(CONFIG_FILE.fbx2gltfPackage));
+  for (const d of dirs) {
+    const exe = path.join(d, 'bin', os.type(), `FBX2glTF${os.type() === 'Windows_NT' ? '.exe' : ''}`);
+    if (fs.existsSync(exe)) return exe;
+  }
+  throw new Error('FBX2glTF no encontrado: npm i -D fbx2gltf, o --fbx2gltf <exe> / FBX2GLTF');
+}
 for (const s of slots) if (!CONFIG[s]) throw new Error(`ranura desconocida: ${s} (ver tools/fp_packs.json)`);
 
 /** Imagen -> JPEG de lado máximo `size` en un proceso aparte; `data`: mapa de datos (4:4:4, sin submuestreo). */
@@ -77,7 +108,7 @@ function toJpeg(image, size, data) {
 
 /** JSON legible: objetos con sangría de 2 y listas de valores sueltos en una línea ([x, y, z]). */
 function pretty(v, ind = '') {
-  if (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object')) return `[${v.map((x) => JSON.stringify(x)).join(', ')}]`;
+  if (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object') && JSON.stringify(v).length <= 100) return `[${v.map((x) => JSON.stringify(x)).join(', ')}]`;
   if (v && typeof v === 'object') {
     const arr = Array.isArray(v);
     const items = arr ? v.map((x) => pretty(x, `${ind}  `)) : Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${pretty(x, `${ind}  `)}`);
@@ -93,11 +124,11 @@ function glbJson(file) {
   return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
 }
 
-/** FBX del pack -> GLB temporal con FBX2glTF ("fbx2gltf": ruta del ejecutable); devuelve su ruta. */
+/** FBX del pack -> GLB temporal con FBX2glTF (ver findFbx2gltf); devuelve su ruta. */
 function fbxToGlb(cfg, slot) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `fp_pack_${slot}_`));
   const out = path.join(dir, 'pack');
-  execFileSync(cfg.fbx2gltf, ['-b', '--pbr-metallic-roughness', '--anim-framerate', 'bake30', '-i', cfg.source, '-o', out], { stdio: 'pipe' });
+  execFileSync(findFbx2gltf(), ['-b', '--pbr-metallic-roughness', '--anim-framerate', 'bake30', '-i', src(cfg.source), '-o', out], { stdio: 'pipe' });
   return `${out}.glb`;
 }
 
@@ -346,19 +377,24 @@ const io = new NodeIO()
 
 const packs = fs.existsSync(PACKS_JSON) ? JSON.parse(fs.readFileSync(PACKS_JSON, 'utf8')) : {};
 packs.space = 'rig: metros, +Y arriba; la cámara del animador en el origen mirando a -Z; pose de reposo del GLB = idle';
+packs.notes = {
+  pose: 'muzzle, sight, rail y weapon.forward/up se midieron en la pose idle (= reposo del GLB, antes de reproducir clips); para seguir el arma mientras se anima, usar weapon.local (espacio del nodo weapon.node) con su matriz de mundo',
+  scale: 'scale = escala uniforme del nodo raíz fp_rig = metros del rig por unidad interna del pack (la de sus huesos y mallas: metresPerUnit x envoltorios de Sketchfab quitados x ajuste a tamaño real por sightRadius); ya aplicada en el GLB, informativa',
+  camera: 'camera.position/quaternion = pose de la cámara del animador en el rig (identidad por construcción); fovDeg = vertical a 16:9 desde hFovDeg',
+};
 packs.slots ??= {};
 
 for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
   const cfg = CONFIG[slot];
-  console.log(`\n== ${slot} <- ${cfg.source}`);
+  console.log(`\n== ${slot} <- ${src(cfg.source)}`);
   const fbx = cfg.source.toLowerCase().endsWith('.fbx');
-  const sourceGlb = fbx ? fbxToGlb(cfg, slot) : cfg.source;
+  const sourceGlb = fbx ? fbxToGlb(cfg, slot) : src(cfg.source);
   const doc = await io.read(sourceGlb);
   if (fbx) fs.rmSync(path.dirname(sourceGlb), { recursive: true, force: true });
   const root = doc.getRoot();
   // Créditos: los del GLB de Sketchfab ("metaFrom", su asset.extras) o los del propio pack
-  const meta = (cfg.metaFrom ? glbJson(cfg.metaFrom).asset?.extras : root.getAsset().extras) ?? {};
-  const sourceBytes = fs.statSync(cfg.metaFrom ?? cfg.source).size;
+  const meta = (cfg.metaFrom ? glbJson(src(cfg.metaFrom)).asset?.extras : root.getAsset().extras) ?? {};
+  const sourceBytes = fs.statSync(src(cfg.metaFrom ?? cfg.source)).size;
   sanitizeNames(root);
   const byName = (n) => {
     const node = root.listNodes().find((x) => x.getName() === n);
@@ -500,7 +536,7 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
   for (const [matName, t] of Object.entries(cfg.textures ?? {})) {
     const m = root.listMaterials().find((x) => x.getName() === matName);
     if (!m) throw new Error(`${slot}: no existe el material "${matName}"`);
-    const file = (k) => path.join(cfg.textureDir ?? '', t[k]);
+    const file = (k) => src(path.join(cfg.textureDir ?? '', t[k]));
     const png = (bytes, name) => doc.createTexture(name).setImage(new Uint8Array(bytes)).setMimeType('image/png');
     if (t.baseColor) m.setBaseColorTexture(png(fs.readFileSync(file('baseColor')), `${matName}_color`)).setBaseColorFactor([1, 1, 1, 1]);
     if (t.normal) m.setNormalTexture(png(fs.readFileSync(file('normal')), `${matName}_normal`)).setNormalScale(1);
@@ -573,7 +609,7 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
     url: meta.source,
     bytes,
     triangles: Math.round(countTris(root)),
-    scale: round(local.s * k, 6),
+    scale: Number((local.s * k).toPrecision(7)),
     clips: Object.fromEntries(GAME_CLIPS.filter((g) => clipData.has(g)).map((g) => [g, round(clipData.get(g).duration, 3)])),
     camera: {
       node: cameraNodeKept,
@@ -600,7 +636,7 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
 }
 
 if (!INFO) {
-  const ordered = { space: packs.space, slots: Object.fromEntries(Object.keys(packs.slots).sort().map((k) => [k, packs.slots[k]])) };
+  const ordered = { space: packs.space, notes: packs.notes, slots: Object.fromEntries(Object.keys(packs.slots).sort().map((k) => [k, packs.slots[k]])) };
   fs.writeFileSync(PACKS_JSON, `${pretty(ordered)}\n`);
   console.log(`\n${path.relative(REPO, PACKS_JSON)} escrito`);
 }

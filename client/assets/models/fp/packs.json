@@ -1,5 +1,10 @@
 {
   "space": "rig: metros, +Y arriba; la cámara del animador en el origen mirando a -Z; pose de reposo del GLB = idle",
+  "notes": {
+    "pose": "muzzle, sight, rail y weapon.forward/up se midieron en la pose idle (= reposo del GLB, antes de reproducir clips); para seguir el arma mientras se anima, usar weapon.local (espacio del nodo weapon.node) con su matriz de mundo",
+    "scale": "scale = escala uniforme del nodo raíz fp_rig = metros del rig por unidad interna del pack (la de sus huesos y mallas: metresPerUnit x envoltorios de Sketchfab quitados x ajuste a tamaño real por sightRadius); ya aplicada en el GLB, informativa",
+    "camera": "camera.position/quaternion = pose de la cámara del animador en el rig (identidad por construcción); fovDeg = vertical a 16:9 desde hFovDeg"
+  },
   "slots": {
     "assault_rifle": {
       "file": "assault_rifle.glb",
@@ -11,7 +16,7 @@
       "url": "https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef",
       "bytes": 1149528,
       "triangles": 14138,
-      "scale": 0.009089,
+      "scale": 0.009088721,
       "clips": {
         "draw": 1.033,
         "idle": 1,
@@ -70,7 +75,7 @@
       "url": "https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8",
       "bytes": 1028156,
       "triangles": 20429,
-      "scale": 0.027612,
+      "scale": 0.02761159,
       "clips": {
         "idle": 1,
         "reload": 4.333

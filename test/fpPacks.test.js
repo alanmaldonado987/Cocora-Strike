@@ -29,6 +29,29 @@ async function loadPack(file) {
 
 const isVec = (v, n = 3) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
 
+/** JSON y bloque binario de un GLB. */
+function readGlb(file) {
+  const b = fs.readFileSync(new URL(file, FP_DIR));
+  const jsonLen = b.readUInt32LE(12);
+  const json = JSON.parse(b.subarray(20, 20 + jsonLen).toString('utf8'));
+  const binStart = 20 + jsonLen;
+  return { json, bin: b.subarray(binStart + 8, binStart + 8 + b.readUInt32LE(binStart)) };
+}
+
+/** Ancho y alto de una imagen JPEG o PNG. */
+function imageSize(buf) {
+  if (buf[0] === 0x89 && buf[1] === 0x50) return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+  for (let i = 2; i < buf.length;) {
+    if (buf[i] !== 0xff) { i++; continue; }
+    const marker = buf[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3) return [buf.readUInt16BE(i + 7), buf.readUInt16BE(i + 5)];
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  throw new Error('imagen sin tamaño');
+}
+
+const near = (a, b, tol) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= tol;
+
 test('packs.json: trae las ranuras de esta fase', () => {
   for (const slot of REQUIRED) assert.ok(packs.slots?.[slot], `falta la ranura ${slot}`);
 });
@@ -75,6 +98,49 @@ for (const [slot, pack] of Object.entries(packs.slots ?? {})) {
     assert.ok(d > 0.3 && d < 0.8, `${slot}: alza a punto de mira ${d.toFixed(3)} m`);
     // También en el espacio del nodo del arma, para seguirla mientras se anima
     for (const k of ['muzzle', 'rear', 'front']) assert.ok(isVec(pack.weapon.local?.[k]), `${slot}: weapon.local.${k}`);
+  });
+
+  test(`${slot}: las medidas de packs.json corresponden al GLB (pose de reposo = idle)`, async () => {
+    // weapon.local llevado al rig con la matriz de mundo del nodo del arma en el GLB cargado: si packs.json quedara
+    // viejo frente al GLB (otra escala, otra pose), no coincidiría
+    const gltf = await loadPack(pack.file);
+    gltf.scene.updateMatrixWorld(true);
+    const weapon = gltf.scene.getObjectByName(pack.weapon.node);
+    const toRig = (v) => weapon.localToWorld(new THREE.Vector3(...v)).toArray();
+    const L = pack.weapon.local;
+    const pairs = [['muzzle', L.muzzle, pack.muzzle], ['rear', L.rear, pack.sight.rear], ['front', L.front, pack.sight.front]];
+    if (pack.rail) pairs.push(['rail.from', L.rail.from, pack.rail.from], ['rail.to', L.rail.to, pack.rail.to]);
+    for (const [name, local, rig] of pairs) {
+      const got = toRig(local);
+      assert.ok(near(got, rig, 0.0015), `${slot}: ${name} del GLB ${got.map((x) => x.toFixed(4))} vs packs.json ${rig}`);
+    }
+    // La escala anotada es la del nodo raíz del rig
+    const rigRoot = gltf.scene.getObjectByName('fp_rig');
+    assert.ok(Math.abs(rigRoot.scale.x - pack.scale) <= 1e-5 * pack.scale, `${slot}: escala ${rigRoot.scale.x} vs ${pack.scale}`);
+  });
+
+  test(`${slot}: texturas (color ≤ 1024 px, relieve y metal/rugosidad ≤ 512 px) y compresión meshopt`, () => {
+    const { json, bin } = readGlb(pack.file);
+    assert.ok(json.extensionsUsed?.includes('EXT_meshopt_compression'), `${slot}: sin EXT_meshopt_compression`);
+    const limit = new Map(); // índice de imagen -> lado máximo permitido
+    const use = (info, px) => {
+      if (!info) return;
+      const img = json.textures[info.index].source;
+      limit.set(img, Math.min(px, limit.get(img) ?? Infinity));
+    };
+    for (const m of json.materials ?? []) {
+      use(m.pbrMetallicRoughness?.baseColorTexture, 1024);
+      use(m.pbrMetallicRoughness?.metallicRoughnessTexture, 512);
+      use(m.normalTexture, 512);
+      use(m.occlusionTexture, 512);
+      use(m.emissiveTexture, 512);
+    }
+    assert.ok(limit.size > 0, `${slot}: sin texturas`);
+    for (const [img, px] of limit) {
+      const view = json.bufferViews[json.images[img].bufferView];
+      const [w, h] = imageSize(bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength));
+      assert.ok(Math.max(w, h) <= px, `${slot}: imagen ${img} de ${w}x${h} (máx. ${px})`);
+    }
   });
 }
 

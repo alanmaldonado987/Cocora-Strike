@@ -58,10 +58,14 @@ en metros con la cámara del animador en el origen y el arma a tamaño real (por
 mira), texturas en JPEG a 1024 px (color) y 512 px (relieve, metal/rugosidad), compresión meshopt y nodos que no se ven
 en primera persona descartados.
 
+Fuentes (no se suben al repo; dónde dejarlas: `tools/fp_packs.json`, campo `download` de cada pack, relativas a
+`~/Downloads` o a `--src`/`FP_PACKS_SRC`): botón "Download 3D Model" de cada página de Sketchfab. Las descargas en
+glTF y en formato original (FBX + texturas) son la misma obra con la misma licencia CC BY 4.0.
+
 | Archivo | Fuente | Autor | Licencia | Cambios |
 |---|---|---|---|---|
-| `assault_rifle.glb` (M4A1) | "M4 - FPS Weapon Animations Pack (v.1)" ([Sketchfab](https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef)) | [BarcodeGames](https://sketchfab.com/barcodegames) | **CC BY 4.0** | Del GLB de Sketchfab: materiales especular/brillo pasados a metal/rugosidad (con metal y rugosidad del arma corregidos: el pack trae especular 0), 5 clips cortados de una sola línea de tiempo (Draw, Fire, Reload, Reload_Empty, Holster), `idle` = primer fotograma de Fire |
-| `rifle.glb` (AK-47) | "AKM reload animation" ([Sketchfab](https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8)) | [Vlasov Daniil](https://sketchfab.com/dan741vlasov) | **CC BY 4.0** | Del FBX original del pack con sus texturas (en el GLB de Sketchfab la piel de los brazos sale rota en three.js); solo trae la recarga: `idle` = su primer fotograma; sacar y disparo los completa el cliente |
+| `assault_rifle.glb` (M4A1) | "M4 - FPS Weapon Animations Pack (v.1)" ([Sketchfab](https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef)) | [BarcodeGames](https://sketchfab.com/barcodegames) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF): materiales especular/brillo pasados a metal/rugosidad (con metal y rugosidad del arma corregidos: el pack trae especular 0), 5 clips cortados de una sola línea de tiempo (Draw, Fire, Reload, Reload_Empty, Holster), `idle` = primer fotograma de Fire |
+| `rifle.glb` (AK-47) | "AKM reload animation" ([Sketchfab](https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8)) | [Vlasov Daniil](https://sketchfab.com/dan741vlasov) | **CC BY 4.0** | Del FBX original del pack con sus texturas (descarga "formato original" de Sketchfab, `akm-reload-animation.zip`: misma obra CC BY 4.0; en el GLB de Sketchfab la piel de los brazos sale rota en three.js); solo trae la recarga: `idle` = su primer fotograma; sacar y disparo los completa el cliente |
 
 ## Atribución obligatoria (CC BY 4.0)
 
@@ -78,5 +82,6 @@ Sketchfab (https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662f
 
 "AKM reload animation" por **Vlasov Daniil** (https://sketchfab.com/dan741vlasov), publicado en Sketchfab
 (https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8), con licencia
-[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido desde su FBX con
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido desde su FBX (descarga
+"formato original" de la misma página, misma licencia) con
 `tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/rifle.glb`.

@@ -160,3 +160,18 @@ Orden acordado: 6 → 11 → 12 → 7 → 13 → 8 → 9 → 10.
 - Optimización: medir carga inicial y FPS; recortar lo que sobre.
 - Resumen final para el usuario.
 Orden: 6 → 11 → 12 → 7 → 13 → 8 → 9 → 14 → 10.
+
+## Pedido del usuario (2026-12-06, al retomar)
+
+### Task 15: Brazos con la ropa de cada personaje
+- Los brazos de primera persona (de los packs y `arms.glb`) se quedan iguales: misma malla, manos, dedos y animaciones.
+  Solo cambia lo que se ve: manga, guante y color de piel según el personaje elegido (`shared/loadout.js`
+  `CHARACTER_OPTIONS`: soldado regular, selva, oficial, alta montaña, campesino paisa, guerrillero, Abelardo, Petro,
+  Uribe, La garra, Bollo de yuca; 'auto' según el color del jugador).
+- Por cada personaje mirar su modelo (`client/assets/models/characters/*.glb`): tela y patrón de la manga (camuflaje
+  militar, saco, camisa, camiseta, uniforme a cuadros), si lleva guantes o no, y tono de piel.
+- Técnica: máscara por pack (manga / guante / piel) hecha una vez en la importación + recoloreado en el material de
+  primera persona con el patrón y colores del personaje (sin texturas nuevas por pack y personaje, sin coste por
+  fotograma). Meshy solo si un traje no se logra bien así.
+- Solo primera persona del jugador local; tercera persona y los demás jugadores no cambian.
+Orden: 12 → 7 → 13 → 8 → 9 → 15 → 14 (la 10 queda pendiente de confirmar con el usuario).

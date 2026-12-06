@@ -53,29 +53,35 @@ export function registerSuppressorGltf(scene) {
   scene.updateMatrixWorld(true);
   const rot = new THREE.Matrix4().makeRotationY(Math.PI);
   const m = new THREE.Matrix4();
-  /** @type {Map<THREE.Material, any[]>} */
-  const byMat = new Map();
-  const body = new THREE.MeshStandardMaterial({ color: '#676d75', roughness: 0.46, metalness: 0.35 });
-  body.name = 'suppressor_glb';
+  // Piezas con textura (el cuerpo) y sin ella (negro del ánima); el material se crea solo si el GLB sirve
+  /** @type {any[]} */
+  const bodyParts = [];
+  /** @type {any[]} */
+  const boreParts = [];
+  /** @type {THREE.Texture | null} */
+  let map = null;
   let capZ = -Infinity;
   scene.traverse((o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     const src = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (src?.map && !body.map) {
-      body.map = src.map;
-      body.map.colorSpace = THREE.SRGBColorSpace;
-      body.map.anisotropy = 4;
-    }
-    const mat = src?.map ? body : resources().bore;
+    if (src?.map) map ??= src.map;
     const part = bakeGeometry(o.geometry, m.multiplyMatrices(rot, o.matrixWorld));
     for (let i = 2; i < part.P.length; i += 3) capZ = Math.max(capZ, part.P[i]);
-    if (!byMat.has(mat)) byMat.set(mat, []);
-    byMat.get(mat).push(part);
+    (src?.map ? bodyParts : boreParts).push(part);
   });
-  if (!byMat.size || !Number.isFinite(capZ)) return false;
+  if (!bodyParts.length || !Number.isFinite(capZ)) return false;
+  const body = new THREE.MeshStandardMaterial({ color: '#676d75', roughness: 0.46, metalness: 0.35, map });
+  body.name = 'suppressor_glb';
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    markSharedCocoraResource(map);
+  }
   markSharedCocoraResource(body);
-  if (body.map) markSharedCocoraResource(body.map);
-  _glb = { meshes: [...byMat].map(([mat, parts]) => [markSharedCocoraResource(mergeBaked(parts)), mat]), capZ };
+  /** @type {[THREE.BufferGeometry, THREE.Material][]} */
+  const meshes = [[markSharedCocoraResource(mergeBaked(bodyParts)), body]];
+  if (boreParts.length) meshes.push([markSharedCocoraResource(mergeBaked(boreParts)), resources().bore]);
+  _glb = { meshes, capZ };
   return true;
 }
 

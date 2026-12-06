@@ -114,6 +114,33 @@ export function mountLootAttachments(model, slot, modelKey, item) {
   }
 }
 
+/** Las miras y el silenciador sueltos se ven a este múltiplo de su tamaño real (una mira de 6 cm no se encuentra). */
+const LOOT_ATTACHMENT_SCALE = 2.2;
+
+/**
+ * Mira o silenciador suelto en el suelo: la misma pieza que se monta en el arma (GLB CC0 si cargó, si no la de código),
+ * agrandada para que se vea. La mira sin retícula (su vidrio depende del ojo de quien apunta). null = respaldo procedural.
+ * @param {string} type tipo de botín (sight_<id> | suppressor)
+ */
+export function createLootAttachmentModel(type) {
+  const sightId = sightIdFromLootType(type);
+  /** @type {THREE.Object3D | null} */
+  let obj = null;
+  if (sightId && SIGHTS[sightId]) {
+    obj = createMountedOptic(SIGHTS[sightId]);
+    obj?.traverse((o) => {
+      if (o.userData?.isReticle) o.visible = false;
+    });
+  } else if (type === 'suppressor') {
+    obj = createSuppressorModel('assault_rifle');
+  }
+  if (!obj) return null;
+  const holder = new THREE.Group();
+  obj.scale.multiplyScalar(LOOT_ATTACHMENT_SCALE);
+  holder.add(obj);
+  return holder;
+}
+
 // Representación procedural anterior (respaldo si un GLB no cargó)
 function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, firearmIds) {
   if (firearmIds.has(type)) {
@@ -346,8 +373,11 @@ export const lootMethods = {
         // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla.
         // Sin variante (botín de animales, p. ej.) se usa la de fábrica, con su telescópica montada
         eraModel = createWeaponVariantMesh(lootSlot(item.type), item.variant);
-      } else if (sightIdFromLootType(item.type) || item.type === 'suppressor' || item.type === 'armor') {
-        eraModel = null; // las miras, el silenciador y el chaleco usan la forma procedural de abajo
+      } else if (sightIdFromLootType(item.type) || item.type === 'suppressor') {
+        // Miras y silenciador sueltos: la misma pieza que se monta en el arma
+        eraModel = createLootAttachmentModel(item.type);
+      } else if (item.type === 'armor') {
+        eraModel = null; // el chaleco usa la forma procedural de abajo
       } else {
         eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
       }

@@ -31,12 +31,13 @@ import fs from 'node:fs';
  * Con `grey` = [media, contraste] la pasa a gris neutro (ver --grey-tex).
  */
 function toJpeg(image, size, grey = null) {
+  // Luminancia de cada píxel (1 canal si la imagen ya es gris, 3 si es color; sin alfa) -> gris de 3 canales
   const toGrey = grey
-    ? `const r=await sharp(b).removeAlpha().raw().toBuffer({resolveWithObject:true});const p=r.data;const n=p.length/3;` +
-      `let m=0;for(let i=0;i<p.length;i+=3)m+=0.2126*p[i]+0.7152*p[i+1]+0.0722*p[i+2];m/=n;` +
-      `for(let i=0;i<p.length;i+=3){const l=0.2126*p[i]+0.7152*p[i+1]+0.0722*p[i+2];` +
-      `p[i]=p[i+1]=p[i+2]=Math.max(0,Math.min(255,Math.round(${grey[0]}+(l-m)*${grey[1]})))}` +
-      `b=await sharp(p,{raw:{width:r.info.width,height:r.info.height,channels:3}}).png().toBuffer();`
+    ? `const r=await sharp(b).removeAlpha().raw().toBuffer({resolveWithObject:true});const p=r.data;const ch=r.info.channels;` +
+      `const n=p.length/ch;const L=new Float32Array(n);let m=0;` +
+      `for(let k=0;k<n;k++){const i=k*ch;L[k]=ch>=3?0.2126*p[i]+0.7152*p[i+1]+0.0722*p[i+2]:p[i];m+=L[k]}m/=n;` +
+      `const o=Buffer.alloc(n*3);for(let k=0;k<n;k++)o[k*3]=o[k*3+1]=o[k*3+2]=Math.max(0,Math.min(255,Math.round(${grey[0]}+(L[k]-m)*${grey[1]})));` +
+      `b=await sharp(o,{raw:{width:r.info.width,height:r.info.height,channels:3}}).png().toBuffer();`
     : '';
   const code = `const sharp=require('sharp');const c=[];process.stdin.on('data',d=>c.push(d)).on('end',async()=>{let b=Buffer.concat(c);${toGrey}` +
     `process.stdout.write(await sharp(b).resize(${size},${size},{fit:'inside'}).jpeg({quality:84}).toBuffer())})`;

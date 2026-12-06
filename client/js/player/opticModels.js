@@ -331,15 +331,16 @@ const _templates = new Map();
 // ---------- miras GLB (CC0) ----------
 /**
  * Miras con modelo GLB. Los GLB vienen con el origen en la base del riel, la boca hacia -Z y en metros; `scale` las
- * achica (la 2.5x es la misma prismática que la 3x, algo menor), `glass` = material del vidrio, `piggy` = micro punto
- * rojo encima (mira doble de la 4x).
+ * achica (número, o [x, y, z] en ejes del GLB): la 2.5x es la misma prismática que la 3x algo menor, y la 4x de combate
+ * es la telescópica 6x (278 mm) acortada a ~17 cm, como una 4x32 tipo ACOG (~15 cm), con el tubo apenas más fino.
+ * `glass` = material del vidrio, `piggy` = micro punto rojo encima (mira doble de la 4x).
  */
 export const OPTIC_GLB = Object.freeze({
   red_dot: { file: 'red_dot', glass: 'glassViolet', round: true },
   holo: { file: 'holo', glass: 'glassClear', eyeBox: 0.03 },
   x2_5: { file: 'prism_3x', glass: 'lens', scale: 0.9 },
   x3: { file: 'prism_3x', glass: 'lens' },
-  x4: { file: 'scope_6x', glass: 'lens', piggy: true }
+  x4: { file: 'scope_6x', glass: 'lens', piggy: true, scale: [0.9, 0.9, 0.62] }
 });
 
 /** Archivos GLB de las miras (client/assets/models/attachments/<archivo>.glb). */
@@ -408,6 +409,17 @@ export function bakeGeometry(geo, matrix) {
   return { P, N, U, I };
 }
 
+/** Normales de una pieza horneada que no las trae (solo de esa pieza). */
+function partNormals(p) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p.P, 3));
+  g.setIndex(new THREE.BufferAttribute(p.I, 1));
+  g.computeVertexNormals();
+  const n = /** @type {Float32Array} */ (g.attributes.normal.array);
+  g.dispose();
+  return n;
+}
+
 /** Une piezas horneadas (bakeGeometry) en una sola geometría indexada. */
 export function mergeBaked(parts) {
   let nv = 0;
@@ -423,11 +435,9 @@ export function mergeBaked(parts) {
   const I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let vo = 0;
   let io = 0;
-  let needNormals = false;
   for (const p of parts) {
     P.set(p.P, vo * 3);
-    if (p.N) N.set(p.N, vo * 3);
-    else needNormals = true;
+    N.set(p.N || partNormals(p), vo * 3);
     if (U && p.U) U.set(p.U, vo * 2);
     for (let i = 0; i < p.I.length; i++) I[io + i] = p.I[i] + vo;
     vo += p.P.length / 3;
@@ -438,7 +448,6 @@ export function mergeBaked(parts) {
   g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
   if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
   g.setIndex(new THREE.BufferAttribute(I, 1));
-  if (needNormals) g.computeVertexNormals();
   g.computeBoundingBox();
   g.computeBoundingSphere();
   return g;
@@ -474,13 +483,15 @@ function glbMaterial(src, file, glassKey) {
  * de la malla. Pura (sin cargar nada): la usan attachmentModels.js y las pruebas.
  * @param {string} sightId
  * @param {THREE.Object3D} scene escena del GLB (sin tocar: no se modifica)
+ * @param {{ file: string, glass: string, scale?: number | number[], round?: boolean, eyeBox?: number, piggy?: boolean }} [spec]
+ *   entrada de OPTIC_GLB (por defecto la de `sightId`; las pruebas pasan otras escalas)
+ * @returns {{ group: THREE.Group, info: any } | null} null si el GLB no trae vidrio (o no hay dónde montar el piggy)
  */
-export function buildGlbOpticTemplate(sightId, scene) {
-  const spec = OPTIC_GLB[sightId];
+export function buildGlbOpticTemplate(sightId, scene, spec = OPTIC_GLB[sightId]) {
   if (!spec) return null;
   scene.updateMatrixWorld(true);
-  const s = spec.scale || 1;
-  const pre = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().makeScale(s, s, s));
+  const s = Array.isArray(spec.scale) ? spec.scale : [spec.scale || 1, spec.scale || 1, spec.scale || 1];
+  const pre = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().makeScale(s[0], s[1], s[2]));
   /** @type {Map<THREE.Material, any[]>} */
   const byMat = new Map();
   const glassParts = [];
@@ -522,19 +533,30 @@ export function buildGlbOpticTemplate(sightId, scene) {
     if (spec.eyeBox) info.eyeBox = spec.eyeBox;
   }
   if (spec.piggy) {
-    // Micro punto rojo sobre el tubo, detrás de la torreta de elevación, con un asiento que abraza el tubo
+    // Micro punto rojo sobre el tubo, detrás de la torreta de elevación, con un asiento que abraza el tubo. Las ventanas
+    // de búsqueda son fracciones del largo medido (de atrás hacia delante), así valen con cualquier escala: el tramo
+    // liso del tubo entre el ocular y la torreta (20-35 %) y la torreta (35-65 %, antes de la campana del objetivo)
+    const len = info.rear + info.front;
+    const at = (k) => -info.rear + len * k;
+    const [z0, z1, z2] = [at(0.2), at(0.35), at(0.65)];
     let top = -Infinity;
+    for (const p of all) {
+      for (let i = 0; i < p.P.length; i += 3) {
+        const z = p.P[i + 2];
+        if (Math.abs(p.P[i]) < 0.004 && z > z0 && z < z1 && p.P[i + 1] > top) top = p.P[i + 1];
+      }
+    }
+    // Sin tubo donde apoyarlo: sin plantilla GLB (queda la de código, con su micro punto rojo)
+    if (!Number.isFinite(top) || top <= 0) return null;
     let zTurret = Infinity;
     for (const p of all) {
       for (let i = 0; i < p.P.length; i += 3) {
-        const x = p.P[i];
-        const y = p.P[i + 1];
         const z = p.P[i + 2];
-        if (Math.abs(x) < 0.004 && z > -0.07 && z < -0.03 && y > top) top = y;
-        if (Math.abs(x) < 0.004 && y > 0.02 && z > -0.03 && z < zTurret) zTurret = z;
+        if (Math.abs(p.P[i]) < 0.004 && z >= z1 && z < z2 && p.P[i + 1] > top + 0.002 && z < zTurret) zTurret = z;
       }
     }
-    const zDot = Math.min(zTurret, 0) - 0.024;
+    // El micro punto rojo (placa de 30 mm, de z-0.015 a z+0.015) termina ~7 mm antes de la torreta, sin salirse del tubo
+    const zDot = Math.max(z0 + 0.015, (Number.isFinite(zTurret) ? zTurret : z1) - 0.022);
     const tmp = new THREE.Group();
     put(tmp, roundedBox(0.02, 0.008, 0.03, 0.002), MAT.bodyDark, 0, top - 0.002, zDot);
     info.piggy = microDot(tmp, top + 0.002, zDot);

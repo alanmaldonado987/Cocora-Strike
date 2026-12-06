@@ -117,10 +117,14 @@ test('miras GLB: medidas del contrato tomadas del modelo, retícula en el eje y 
       assert.equal(parts.glass, null, `${id}: cerrada (se ve con la máscara)`);
     }
     if (id === 'x4') {
+      // 4x de combate (tipo ACOG, ~15 cm): la telescópica 6x de 278 mm acortada a 16-18 cm, sin alejar el ojo
+      assert.ok(b.max.z - b.min.z > 0.16 && b.max.z - b.min.z < 0.18, `x4: largo ${(b.max.z - b.min.z).toFixed(3)}`);
+      assert.ok(rear < 0.09, `x4: rear ${rear.toFixed(3)} (la de código: 0.081)`);
       // Mira doble: micro punto rojo encima con su retícula
       assert.ok(o.userData.piggyY > 0.02 && o.userData.piggyY < 0.06, `x4: piggyY ${o.userData.piggyY}`);
       assert.ok(parts.glass2?.userData.isReticle, 'x4: retícula del micro punto rojo');
       assert.ok(Math.abs(parts.glass2.position.y - o.userData.piggyY) < 1e-6, 'x4: retícula del micro punto rojo en su eje');
+      assert.ok(Math.abs(parts.glass2.position.z) < front, 'x4: micro punto rojo sobre el cuerpo');
     }
   }
   // Siluetas distintas y en el orden de tamaño de siempre
@@ -135,6 +139,24 @@ test('miras GLB: medidas del contrato tomadas del modelo, retícula en el eje y 
   assert.ok(dims.red_dot[2] < dims.holo[2] && dims.holo[2] < dims.x4[2] && dims.x4[2] < hunter.max.z - hunter.min.z);
   // Las demás siguen con su modelo por código
   for (const id of ['reflex', 'x1_5', 'x2', 'night', 'hunter_scope']) assert.ok(!optics.createOpticModel(SIGHTS[id]).userData.fromGlb, id);
+});
+
+test('miras GLB: el micro punto rojo de la 4x se coloca sobre el tubo con cualquier escala (o no hay plantilla GLB)', async () => {
+  const optics = await import('../client/js/player/opticModels.js');
+  const scope = await loadAttachment('scope_6x');
+  for (const scale of [1, [0.9, 0.9, 0.62], [0.8, 0.8, 0.5], [1.1, 1.1, 0.75]]) {
+    const t = optics.buildGlbOpticTemplate('x4', scope, { ...optics.OPTIC_GLB.x4, scale });
+    assert.ok(t, `escala ${scale}`);
+    const { piggy, rear, front } = t.info;
+    const [w, h, y, z] = piggy.glass;
+    for (const v of [piggy.y, w, h, y, z]) assert.ok(Number.isFinite(v), `escala ${scale}: posición del micro punto rojo finita`);
+    // Sobre el tubo (por encima del eje y dentro del largo), entre el ocular y la torreta
+    assert.ok(piggy.y > 0.015 && piggy.y < 0.07, `escala ${scale}: piggyY ${piggy.y}`);
+    assert.ok(z > -rear && z < front * 0.3, `escala ${scale}: z ${z.toFixed(3)} entre -${rear.toFixed(3)} y la torreta`);
+  }
+  // Un GLB sin tubo donde apoyarlo no da plantilla (queda la de código, con su micro punto rojo)
+  const t = optics.buildGlbOpticTemplate('x4', await loadAttachment('red_dot'), { ...optics.OPTIC_GLB.x4, glass: 'glassViolet' });
+  assert.ok(t === null || [t.info.piggy.y, ...t.info.piggy.glass].every(Number.isFinite), 'sin NaN');
 });
 
 test('silenciador GLB: hacia +Z desde el collar, tapa en userData.capZ y una sola malla', async () => {

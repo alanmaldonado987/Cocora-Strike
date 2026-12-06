@@ -18,7 +18,7 @@ import { preloadAttachmentModels } from '/js/player/attachmentModels.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
 import { WEAPONS } from '/shared/config.js';
 import { planReload } from '/shared/reloadPlan.js';
-import { mountLootAttachments } from '/js/world/loot.js';
+import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
@@ -238,7 +238,8 @@ modelScene.add(new THREE.HemisphereLight('#ffffff', '#556655', 2.0));
 const msun = new THREE.DirectionalLight('#ffffff', 1.8); msun.position.set(-2, 3, 1); modelScene.add(msun);
 window.modelShot = async (cfg) => {
   const { weapon = 'assault_rifle', skin, view = 'side', zoom = 1 } = cfg;
-  const m = createWeaponVariantMesh(weapon, skin);
+  // loose: mira o silenciador suelto en el suelo (tipo de botín: sight_<id> | suppressor)
+  const m = cfg.loose ? createLootAttachmentModel(cfg.loose) : createWeaponVariantMesh(weapon, skin);
   // Accesorios montados como en el botín del suelo (lootSight / lootSup)
   if (cfg.lootSight || cfg.lootSup) mountLootAttachments(m, weapon, skin || weapon, { sight: cfg.lootSight, suppressor: !!cfg.lootSup });
   modelScene.add(m);

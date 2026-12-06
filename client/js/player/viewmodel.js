@@ -580,7 +580,7 @@ export class FirstPersonWeaponRig {
     const sup = this.suppressorMount[this.currentWeapon];
     if (sup) {
       // Tapa frontal del silenciador (userData.capZ del modelo, escalado por su largo)
-      _fpMuzzle.set(0, 0, sup.userData.capZ ?? 0.18);
+      _fpMuzzle.set(0, 0, sup.userData.capZ);
       sup.localToWorld(_fpMuzzle);
     } else {
       const src = mesh.userData.muzzleFlash || mesh.userData.muzzleTip;

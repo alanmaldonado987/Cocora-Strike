@@ -54,7 +54,9 @@
 // bajarlo (Sketchfab, CC BY 4.0) y cómo dejarlo en esa carpeta. FBX2glTF (solo packs FBX): --fbx2gltf <exe> o
 // FBX2GLTF; si no, el paquete npm "fbx2gltf" (en el repo o en fbx2gltfPackage, relativo a srcRoot).
 //
-// Uso: node tools/import_fp_pack.mjs [ranura ...] [--info] [--profile] [--src <dir>] [--fbx2gltf <exe>]
+// Uso: node tools/import_fp_pack.mjs [ranura ... | arms] [--info] [--profile] [--src <dir>] [--fbx2gltf <exe>]
+//   arms       los brazos sin arma de las armas sin pack propio ("arms" de fp_packs.json, ver importArms); sin ranuras
+//              se importan todos los packs y los brazos
 //   --info     solo analiza: clips del pack con su tramo activo y nodos (no escribe nada)
 //   --spans [expr]  con --info: tramos en que se mueve cada pista (nodos cuyo nombre case con la expresión regular),
 //              para cortar los packs de una sola línea de tiempo (piezas del arma, muñecas: ver "tramos" en fp_packs.json)
@@ -117,7 +119,7 @@ function findFbx2gltf() {
   }
   throw new Error('FBX2glTF no encontrado: npm i -D fbx2gltf, o --fbx2gltf <exe> / FBX2GLTF');
 }
-for (const s of slots) if (!CONFIG[s]) throw new Error(`ranura desconocida: ${s} (ver tools/fp_packs.json)`);
+for (const s of slots) if (!CONFIG[s] && s !== 'arms') throw new Error(`ranura desconocida: ${s} (ver tools/fp_packs.json)`);
 
 /** Imagen -> JPEG de lado máximo `size` en un proceso aparte; `data`: mapa de datos (4:4:4, sin submuestreo). */
 function toJpeg(image, size, data) {
@@ -487,7 +489,104 @@ packs.notes = {
 };
 packs.slots ??= {};
 
-for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
+/**
+ * Brazos sin arma ("arms" de tools/fp_packs.json -> client/assets/models/fp/arms.glb y packs.json "arms"): la pose
+ * quieta de su pack como reposo, el mismo espacio del rig (cámara en el origen mirando a -Z, metros), el arma y los
+ * polos fuera, huesos sin el sufijo numérico de Sketchfab y sin animaciones (las mueve el código: IK de fpArms.js y poses
+ * de dedos de fpGripPoses.js). Se anota el marco del arma quitada en reposo (origen y giro en el rig, +Z hacia la boca,
+ * +Y arriba): con él se mide cómo la sostiene cada mano.
+ */
+async function importArms(cfg) {
+  console.log(`\n== arms <- ${src(cfg.source)}`);
+  const doc = await io.read(src(cfg.source));
+  const root = doc.getRoot();
+  const meta = root.getAsset().extras ?? {};
+  sanitizeNames(root);
+  const byName = (n) => {
+    const node = root.listNodes().find((x) => x.getName() === n);
+    if (!node) throw new Error(`arms: no existe el nodo "${n}"`);
+    return node;
+  };
+  // Pose quieta = reposo
+  const anim = root.listAnimations().find((a) => a.getName() === cfg.idle.from);
+  if (!anim) throw new Error(`arms: el pack no trae el clip "${cfg.idle.from}"`);
+  const tracks = tracksOf(anim);
+  const range = clipSpan(tracks).range;
+  const at = cfg.idle.at === 'start' ? range[0] : cfg.idle.at === 'end' ? range[1] : Number(cfg.idle.at);
+  for (const tr of tracks) {
+    const v = M.sampleTrack(tr.times, tr.values, tr.size, at, tr.path === 'rotation');
+    if (tr.path === 'translation') tr.node.setTranslation(v);
+    else if (tr.path === 'rotation') tr.node.setRotation(M.norm(v));
+    else tr.node.setScale(v);
+  }
+  for (const a of root.listAnimations()) a.dispose();
+  // Espacio del rig (como en los packs sin cámara): la cámara elegida en el origen mirando a -Z, en metros
+  const fix = FORWARD_FIX[cfg.camera.forward ?? '-Z'];
+  const qInv = [-fix[0], -fix[1], -fix[2], fix[3]];
+  const S = cfg.metresPerUnit;
+  const rp = M.apply(M.quatToMat(qInv), cfg.camera.position);
+  const N = M.compose([-S * rp[0], -S * rp[1], -S * rp[2]], qInv, S);
+  const rigRoot = byName(cfg.root);
+  const local = M.decomposeUniform(M.mul(N, rigRoot.getWorldMatrix()));
+  rigRoot.getParentNode()?.removeChild(rigRoot);
+  const scene = root.listScenes()[0];
+  for (const n of scene.listChildren()) if (n !== rigRoot) disposeTree(n);
+  for (const s of root.listScenes().slice(1)) s.dispose();
+  scene.addChild(rigRoot);
+  rigRoot.setName('fp_rig').setTranslation(local.t).setRotation(local.q).setScale([local.s, local.s, local.s]);
+  // Marco del arma en reposo (antes de quitarla)
+  const w = M.decomposeUniform(byName(cfg.weapon).getWorldMatrix());
+  for (const n of cfg.drop ?? []) disposeTree(byName(n));
+  // Huesos sin sufijo numérico (R_wrist_026 -> R_wrist), únicos
+  const seen = new Set();
+  for (const n of root.listNodes()) {
+    const base = n.getName().replace(/_\d+$/, '');
+    if (base !== n.getName() && !seen.has(base) && !root.listNodes().some((x) => x !== n && x.getName() === base)) n.setName(base);
+    seen.add(n.getName());
+  }
+  // Texturas (color 1024, datos 512) y geometría
+  if (root.listExtensionsUsed().some((e) => e.extensionName === 'KHR_materials_pbrSpecularGlossiness')) await doc.transform(metalRough());
+  const texSize = new Map();
+  for (const m of root.listMaterials()) {
+    m.setEmissiveTexture(null).setEmissiveFactor([0, 0, 0]);
+    if (m.getOcclusionTexture() !== m.getMetallicRoughnessTexture()) m.setOcclusionTexture(null);
+    if (m.getBaseColorTexture()) texSize.set(m.getBaseColorTexture(), [TEX, false]);
+    for (const t of [m.getNormalTexture(), m.getMetallicRoughnessTexture()]) if (t) texSize.set(t, [DATA_TEX, true]);
+  }
+  await doc.transform(prune());
+  for (const t of root.listTextures()) {
+    const [size, data] = texSize.get(t) ?? [TEX, false];
+    t.setImage(toJpeg(t.getImage(), size, data)).setMimeType('image/jpeg').setURI('');
+  }
+  await doc.transform(prune(), dedup(), weld());
+  root.getAsset().generator = 'Cocora-Strike tools/import_fp_pack.mjs';
+  root.getAsset().extras = { title: meta.title, author: meta.author, license: meta.license, source: meta.source };
+  await doc.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+  const file = 'arms.glb';
+  await io.write(path.join(OUT_DIR, file), doc);
+  const bytes = fs.statSync(path.join(OUT_DIR, file)).size;
+  const bones = root.listSkins().flatMap((s) => s.listJoints().map((j) => j.getName()));
+  packs.arms = {
+    file,
+    title: meta.title,
+    author: (meta.author ?? '').replace(/\s*\(.*\)\s*$/, ''),
+    authorUrl: /\((https?:[^)]+)\)/.exec(meta.author ?? '')?.[1] ?? null,
+    license: (meta.license ?? '').replace(/\s*\(.*\)\s*$/, ''),
+    licenseUrl: /\((https?:[^)]+)\)/.exec(meta.license ?? '')?.[1] ?? null,
+    url: meta.source,
+    bytes,
+    triangles: Math.round(countTris(root)),
+    scale: Number(local.s.toPrecision(7)),
+    pose: `${cfg.idle.from} en ${at.toFixed(3)} s (quieto del subfusil)`,
+    weapon: { node: cfg.weapon, position: round(w.t), quaternion: round(w.q, 6) },
+    bones,
+  };
+  console.log(`  ${file}: ${(bytes / 1048576).toFixed(2)} MB, ${packs.arms.triangles} tri, ${bones.length} huesos; arma en ${round(w.t)}`);
+}
+
+if ((slots.includes('arms') || !slots.length) && !INFO) await importArms(CONFIG_FILE.arms);
+
+for (const slot of slots.length ? slots.filter((s) => s !== 'arms') : Object.keys(CONFIG)) {
   const cfg = CONFIG[slot];
   console.log(`\n== ${slot} <- ${src(cfg.source)}`);
   const fbx = cfg.source.toLowerCase().endsWith('.fbx');
@@ -776,7 +875,7 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
 }
 
 if (!INFO) {
-  const ordered = { space: packs.space, notes: packs.notes, slots: Object.fromEntries(Object.keys(packs.slots).sort().map((k) => [k, packs.slots[k]])) };
+  const ordered = { space: packs.space, notes: packs.notes, arms: packs.arms, slots: Object.fromEntries(Object.keys(packs.slots).sort().map((k) => [k, packs.slots[k]])) };
   fs.writeFileSync(PACKS_JSON, `${pretty(ordered)}\n`);
   console.log(`\n${path.relative(REPO, PACKS_JSON)} escrito`);
 }

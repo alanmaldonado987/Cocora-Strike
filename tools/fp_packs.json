@@ -10,6 +10,17 @@
   ],
   "srcRoot": "~/Downloads",
   "fbx2gltfPackage": "armas-cc0-analisis/_tools/node_modules/fbx2gltf",
+  "arms": {
+    "nota": "Brazos del pack sin arma (client/assets/models/fp/arms.glb) para las armas sin pack propio (fpArms.js): los del subfusil de DJMaesen. Su esqueleto y su malla de brazos (7436 vértices, guantes negros) son idénticos a los del revólver (mismas proporciones: brazo 31.8, antebrazo 32.1, mano 12.1 cm), así las poses de dedos del revólver y del subfusil se copian tal cual (fpGripPoses.js); la pistola, la escopeta y el francotirador traen brazos con otras proporciones. Pose de reposo = el quieto del subfusil (mano derecha en la empuñadura, izquierda en el guardamanos); el arma del pack se quita y su marco (smg45 en reposo, +Z hacia la boca, +Y arriba) queda en packs.json (arms.weapon) para medir cómo agarra cada mano. Huesos sin el sufijo numérico de Sketchfab (R_wrist_026 -> R_wrist).",
+    "download": "el mismo GLB del subfusil (packs.smg.download)",
+    "source": "animacioens brazos armas/fps_animated_smg.glb",
+    "root": "Object_4",
+    "metresPerUnit": 0.01,
+    "camera": { "node": null, "position": [8, 27, -12], "forward": "+Z", "hFovDeg": 85.6, "note": "el encuadre en cadera del subfusil (packs.smg.camera)" },
+    "idle": { "from": "allanims", "at": "start" },
+    "weapon": "smg45",
+    "drop": ["smg45", "L_arm_Pole", "R_arm_Pole"]
+  },
   "packs": {
     "assault_rifle": {
       "download": {

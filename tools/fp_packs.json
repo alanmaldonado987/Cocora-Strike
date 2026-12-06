@@ -4,7 +4,9 @@
     "Rutas de los packs relativas a srcRoot (\"~\" = carpeta del usuario); se cambia con --src <dir> o FP_PACKS_SRC. Ver \"download\" de cada pack para obtener los archivos.",
     "FBX2glTF: --fbx2gltf <exe> o FBX2GLTF; si no, el paquete npm \"fbx2gltf\" del repo o el de fbx2gltfPackage (relativo a srcRoot).",
     "clips.<juego>.from = clip con nombre del pack; sin start/end se recorta a la UNIÓN de los tramos activos de sus pistas (primer y último fotograma con cambio). Un pack con todo en una sola línea de tiempo (DJMaesen) necesita start/end explícitos (s) por clip.",
-    "Ventanas de mira y riel: [desde, hasta] m por detrás de la boca, en metros del rig ANTES del ajuste de sightRadius (usar --profile)."
+    "Ventanas de mira y riel: [desde, hasta] m por detrás de la boca, en metros del rig ANTES del ajuste de sightRadius (usar --profile).",
+    "Packs de DJMaesen (pistol, revolver, shotgun, smg, sniper): sin cámara (brazos para Unity colgados de la cámara del juego), camera.position = encuadre en cadera elegido con capturas (unidades del mundo del pack, mirando a +Z); una sola línea de tiempo: \"tramos\" documenta cómo se midieron los cortes (movimiento de piezas y muñecas, ver tools/import_fp_pack.mjs --info y el informe de la tarea 3); \"segments\" junta tramos con la costura en la pose quieta; \"mute\" deja nodos quietos en un clip.",
+    "Escopeta: de las dos de DJMaesen (shotgun_animated.glb, 2024, y shotgun_animated (1).glb, 2019) se usa la (1): su disparo + bombeo dura 0.87 s (cadencia del juego 0.78 s: x1.1) frente a 1.40 s con un levantón de 24° en cada bombeo (x1.8) de la otra, sus guantes negros casan con los de pistola, revólver y subfusil, y las dos traen la misma estructura (un cartucho en bucle de 1.067 s, bajar, sacar bombeando). Capturas: armas-cc0-analisis/fp_task3_packs/shotgun_choice/_shotguns.png."
   ],
   "srcRoot": "~/Downloads",
   "fbx2gltfPackage": "armas-cc0-analisis/_tools/node_modules/fbx2gltf",
@@ -149,6 +151,187 @@
           "window": [0.05, 0.12],
           "mode": "top"
         }
+      },
+      "rail": null
+    },
+    "pistol": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/animated-pistol-bd896167e7ca44f19597d3afe6a8d83f",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (.glb) guardado como \"animacioens brazos armas/animated_pistol.glb\" (CC BY 4.0, DJMaesen)."
+      },
+      "source": "animacioens brazos armas/animated_pistol.glb",
+      "root": "RootNode",
+      "metresPerUnit": 1,
+      "sightRadius": 0.166,
+      "camera": {
+        "node": null,
+        "position": [0.06, 0.2, -0.04],
+        "forward": "+Z",
+        "hFovDeg": 85.6,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara (brazos para Unity colgados de la cámara del juego): encuadre en cadera elegido con capturas, 6 cm a la izquierda y 7 cm por encima de la corredera, 16 cm por detrás de la pistola"
+      },
+      "tramos": "Línea de tiempo única \"allanimations\" (8.8 s, 30 fps), medida con el movimiento de corredera, cargador, tope, martillo, raíz y brazos: 0-0.40 disparo (corredera 0.03-0.23, casquillo 0.13-0.27); 0.40-2.77 recarga en vacío con suelta del tope (la corredera se va atrás en 0.63 y vuelve en 1.93, cargador 0.63-1.63); 2.77-3.17 último disparo (la corredera queda atrás); 3.17-5.87 recarga en vacío con golpe de corredera de la mano izquierda (cargador 3.43-4.20, corredera adelante 5.03-5.10); 5.87-6.20 baja; 6.20-7.80 sube y comprueba la recámara; 7.80-8.80 respiración en quieto.",
+      "joinStatic": true,
+      "drop": [],
+      "clips": {
+        "draw": { "from": "allanimations", "start": 6.2, "end": 7.8 },
+        "fire": { "from": "allanimations", "start": 0, "end": 0.4 },
+        "reload": { "from": "allanimations", "start": 0.4, "end": 2.767, "mute": ["slide", "stopper"] },
+        "reload_empty": { "from": "allanimations", "start": 3.167, "end": 5.867 },
+        "holster": { "from": "allanimations", "start": 5.867, "end": 6.2 }
+      },
+      "idle": { "from": "allanimations", "at": "start", "duration": 1 },
+      "materials": {},
+      "weapon": { "node": "pistol", "meshes": ["base_beretta_0", "slide_beretta_0"] },
+      "parts": { "magazine": "mag", "slide": "slide", "slideStop": "stopper", "hammer": "hammer", "trigger": "trigger" },
+      "sight": {
+        "rear": { "window": [0.18, 0.21], "mode": "top" },
+        "front": { "window": [0.0, 0.03], "mode": "top" }
+      },
+      "rail": null
+    },
+    "revolver": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/revolver-animated-a34b6d0ddc774744bc3567d6afc0878f",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (.glb) guardado como \"animacioens brazos armas/revolver_animated.glb\" (CC BY 4.0, DJMaesen)."
+      },
+      "source": "animacioens brazos armas/revolver_animated.glb",
+      "root": "Object_4",
+      "metresPerUnit": 0.01,
+      "camera": {
+        "node": null,
+        "position": [7, 17, -30],
+        "forward": "+Z",
+        "hFovDeg": 85.6,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas"
+      },
+      "tramos": "Línea de tiempo única \"allanims\" (10.67 s, 30 fps), medida con tambor, expulsor, balas 1-6, martillo y muñecas: 0-0.47 disparo; 0.47-1.67 abre el tambor (suelta 0.83-1.00) y expulsa (expulsor 1.00-1.50), la mano va a por la primera bala; 1.67-6.27 seis cargas de una bala cada 0.767 s (bala k entra en 1.67 + 0.767 (k-1)), cada una de mano lejos a mano lejos; 6.27-7.40 cierra el tambor (6.70-6.83) y vuelve; 7.40-7.80 baja; 7.80-9.00 sube con giro del tambor; 9.00-9.90 respiración; 9.90-10.67 giro rápido (no se usa).",
+      "joinStatic": true,
+      "drop": ["L_arm_Pole", "R_arm_Pole"],
+      "clips": {
+        "draw": { "from": "allanims", "start": 7.8, "end": 9.0 },
+        "fire": { "from": "allanims", "start": 0, "end": 0.467 },
+        "reload": { "from": "allanims", "start": 0.467, "end": 7.4 },
+        "reload_open": { "from": "allanims", "start": 0.467, "end": 1.667 },
+        "reload_insert": { "from": "allanims", "start": 1.667, "end": 2.433 },
+        "reload_close": { "from": "allanims", "start": 6.267, "end": 7.4 },
+        "holster": { "from": "allanims", "start": 7.4, "end": 7.8 }
+      },
+      "idle": { "from": "allanims", "at": "start", "duration": 1 },
+      "materials": {},
+      "weapon": { "node": "revolver", "meshes": ["base_revolver_0"] },
+      "parts": { "cylinder": "cylinder", "ejector": "ejector", "release": "release", "hammer": "hammer", "trigger": "trigger", "round": "bullet1" },
+      "sight": {
+        "rear": { "window": [0.26, 0.3], "mode": "top" },
+        "front": { "window": [0.0, 0.03], "mode": "top" }
+      },
+      "rail": null
+    },
+    "shotgun": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/shotgun-animated-c3d3cf425869463a84d650c15e3af0d2",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (.glb) guardado como \"animacioens brazos armas/shotgun_animated (1).glb\" (CC BY 4.0, DJMaesen)."
+      },
+      "source": "animacioens brazos armas/shotgun_animated (1).glb",
+      "root": "Object_4",
+      "metresPerUnit": 0.01,
+      "camera": {
+        "node": null,
+        "position": [7, 14, -25],
+        "forward": "+Z",
+        "hFovDeg": 85.6,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas"
+      },
+      "tramos": "Línea de tiempo única \"allanims\" (4.67 s, 30 fps), medida con corredera (pump), cartucho (slug), tapa del cargador (lid) y muñeca izquierda: 0-0.40 disparo, 0.43-0.83 bombeo (quieto en 0.40-0.43 y 0.83-0.87); 0.87-1.13 gira el arma 24° y la mano va a por un cartucho; 1.13-2.20 un cartucho (entra 1.17-1.57; en 1.13 y 2.20 la misma pose: bucle sin costura); 2.20-2.40 vuelve a quieto; 2.40-2.73 baja; 2.73-3.43 sube bombeando; 3.43-4.67 dedos y giro rápido (no se usa).",
+      "joinStatic": true,
+      "drop": ["L_arm_Pole", "R_arm_Pole"],
+      "clips": {
+        "draw": { "from": "allanims", "start": 2.733, "end": 3.433 },
+        "fire": { "from": "allanims", "start": 0, "end": 0.867 },
+        "reload": { "from": "allanims", "start": 0.867, "end": 2.4 },
+        "reload_start": { "from": "allanims", "start": 0.867, "end": 1.133 },
+        "reload_insert": { "from": "allanims", "start": 1.133, "end": 2.2 },
+        "reload_end": { "from": "allanims", "start": 2.2, "end": 2.4 },
+        "reload_pump": { "from": "allanims", "segments": [[2.2, 2.4], [0.433, 0.867]] },
+        "holster": { "from": "allanims", "start": 2.4, "end": 2.733 }
+      },
+      "idle": { "from": "allanims", "at": "start", "duration": 1 },
+      "materials": {},
+      "weapon": { "node": "shotgun", "meshes": ["base_shotgun_0"] },
+      "parts": { "pump": "pump", "shell": "slug", "loadingGate": "lid", "trigger": "trigger" },
+      "sight": {
+        "rear": { "window": [0.58, 0.61], "mode": "top" },
+        "front": { "window": [0.0, 0.03], "mode": "top" }
+      },
+      "rail": null
+    },
+    "smg": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/fps-animated-smg-ea3dad7478624495a5a46f40127b0579",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (.glb) guardado como \"animacioens brazos armas/fps_animated_smg.glb\" (CC BY 4.0, DJMaesen)."
+      },
+      "source": "animacioens brazos armas/fps_animated_smg.glb",
+      "root": "Object_4",
+      "metresPerUnit": 0.01,
+      "camera": {
+        "node": null,
+        "position": [8, 27, -12],
+        "forward": "+Z",
+        "hFovDeg": 85.6,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas"
+      },
+      "tramos": "Línea de tiempo única \"allanims\" (7.8 s, 30 fps), medida con portacerrojo (carrier), cerrojo, cargador (clip) y muñeca izquierda: 0-0.23 disparo; 0.27-2.70 recarga en vacío (cargador 0.67-1.33, la mano izquierda tira del cerrojo 1.83-2.20); 2.70-4.30 recarga táctica (cargador 3.10-3.77); 4.30-4.67 baja; 4.67-5.90 sube y suelta el cerrojo (5.10-5.20); 5.90-7.10 quieto y respiración; 7.10-7.80 giro rápido (no se usa).",
+      "joinStatic": true,
+      "drop": ["L_arm_Pole", "R_arm_Pole"],
+      "clips": {
+        "draw": { "from": "allanims", "start": 4.667, "end": 5.9 },
+        "fire": { "from": "allanims", "start": 0, "end": 0.233 },
+        "reload": { "from": "allanims", "start": 2.7, "end": 4.3 },
+        "reload_empty": { "from": "allanims", "start": 0.267, "end": 2.7 },
+        "holster": { "from": "allanims", "start": 4.3, "end": 4.667 }
+      },
+      "idle": { "from": "allanims", "at": "start", "duration": 1 },
+      "materials": {},
+      "weapon": { "node": "smg45", "meshes": ["base_smg45_0"] },
+      "parts": { "magazine": "clip", "bolt": "bolt", "carrier": "carrier", "trigger": "trigger" },
+      "sight": {
+        "rear": { "window": [0.45, 0.55], "mode": "top" },
+        "front": { "window": [0.05, 0.065], "mode": "top", "skip": 1 }
+      },
+      "rail": { "window": [0.12, 0.36] }
+    },
+    "sniper": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/sniper-animated-04f3b1160fb84c159030bec4e21b3780",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (.glb) guardado como \"animacioens brazos armas/sniper_animated.glb\" (CC BY 4.0, DJMaesen)."
+      },
+      "source": "animacioens brazos armas/sniper_animated.glb",
+      "root": "Object_4",
+      "metresPerUnit": 0.01,
+      "camera": {
+        "node": null,
+        "position": [7, 20, -25],
+        "forward": "+Z",
+        "hFovDeg": 85.6,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas"
+      },
+      "tramos": "Línea de tiempo única \"allanims\" (6.83 s, 30 fps), medida con cerrojo, bala, cargador y muñecas: 0-0.33 disparo (retroceso), 0.37-2.00 cerrojo (sube 0.77, atrás 0.97, adelante 1.33, baja 1.53) y vuelta a quieto; 2.00-3.50 cambio de cargador (2.30-2.97) de quieto a quieto; 3.50-3.80 baja; 3.80-5.50 sube y comprueba el cerrojo (4.23-5.10); 5.50-6.20 respiración; 6.20-6.83 giro rápido (no se usa). La recarga en vacío junta el cambio de cargador con el cerrojo del disparo (costura en la pose quieta, 3.50 = 0.37).",
+      "joinStatic": true,
+      "drop": ["L_arm_Pole", "R_arm_Pole"],
+      "clips": {
+        "draw": { "from": "allanims", "start": 3.8, "end": 5.5 },
+        "fire": { "from": "allanims", "start": 0, "end": 2.0 },
+        "reload": { "from": "allanims", "start": 2.0, "end": 3.5 },
+        "reload_empty": { "from": "allanims", "segments": [[2.0, 3.5], [0.367, 2.0]] },
+        "holster": { "from": "allanims", "start": 3.5, "end": 3.8 }
+      },
+      "idle": { "from": "allanims", "at": "start", "duration": 1 },
+      "materials": {},
+      "weapon": { "node": "sniper", "meshes": ["base_sniper_0", "scope_sniper_0"] },
+      "parts": { "magazine": "mag", "bolt": "bolt", "round": "bullet", "trigger": "trigger", "scope": "scope" },
+      "sight": {
+        "rear": { "window": [0.96, 1.01], "mode": "tube" },
+        "front": { "window": [0.78, 0.84], "mode": "tube" }
       },
       "rail": null
     }

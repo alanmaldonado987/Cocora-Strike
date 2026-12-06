@@ -13,9 +13,19 @@ import { sliceTrack, sampleTrack, activeSpan, principalAxes, compose, decomposeU
 
 const FP_DIR = new URL('../client/assets/models/fp/', import.meta.url);
 const MAX_BYTES = 3 * 1024 * 1024;
-const GAME_CLIPS = new Set(['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster', 'inspect']);
-/** Ranuras que esta fase importa (las demás llegan con la tarea 3). */
-const REQUIRED = ['assault_rifle', 'rifle'];
+/** Clips de juego (y las fases de las recargas cartucho a cartucho y de revólver, ver fpPackState.reloadPhases). */
+const GAME_CLIPS = new Set(['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster', 'inspect',
+  'reload_start', 'reload_insert', 'reload_end', 'reload_pump', 'reload_open', 'reload_close']);
+/** Ranuras con pack: las 7 armas de fuego principales. */
+const REQUIRED = ['assault_rifle', 'rifle', 'pistol', 'revolver', 'shotgun', 'smg', 'sniper'];
+
+/**
+ * Distancia alza -> punto de mira (m) por ranura: pistola y revólver cortos; en el francotirador es el tramo medido del
+ * eje del tubo de su mira telescópica; el resto, fusiles y escopetas.
+ */
+const SIGHT_RADIUS = { pistol: [0.12, 0.3], revolver: [0.15, 0.35], sniper: [0.1, 0.45] };
+/** Fases que necesita cada recarga por fases (si el pack trae reload_insert). */
+const PHASES = { shotgun: ['reload_start', 'reload_insert', 'reload_end', 'reload_pump'], revolver: ['reload_open', 'reload_insert', 'reload_close'] };
 
 const packs = JSON.parse(fs.readFileSync(new URL('packs.json', FP_DIR), 'utf8'));
 
@@ -73,6 +83,10 @@ for (const [slot, pack] of Object.entries(packs.slots ?? {})) {
       assert.ok(clip.duration > 0, `${slot}/${name}: duración 0`);
       assert.ok(Math.abs(clip.duration - duration) < 0.02, `${slot}/${name}: ${clip.duration} s en el GLB, ${duration} s en packs.json`);
     }
+    // Recarga por fases (escopeta, revólver): con el clip de un cartucho, todas las fases de su recarga
+    if (pack.clips.reload_insert > 0) {
+      for (const name of PHASES[slot] ?? []) assert.ok(pack.clips[name] > 0, `${slot}: recarga por fases sin ${name}`);
+    }
     // Las piezas del arma que la recarga mueve existen con ese nombre
     for (const [part, name] of Object.entries(pack.parts ?? {})) {
       if (name) assert.ok(gltf.scene.getObjectByName(name), `${slot}: falta el nodo ${name} (${part})`);
@@ -93,9 +107,10 @@ for (const [slot, pack] of Object.entries(packs.slots ?? {})) {
     const [rear, front, muzzle] = [pack.sight.rear, pack.sight.front, pack.muzzle];
     assert.ok(rear[2] < 0 && front[2] < rear[2] && muzzle[2] <= front[2] + 0.01, `${slot}: orden en z ${rear[2]} ${front[2]} ${muzzle[2]}`);
     assert.ok(muzzle[0] > 0 && muzzle[1] < 0, `${slot}: la boca debería quedar abajo a la derecha (${muzzle})`);
-    // Línea de mira de un fusil: 0.3-0.8 m entre alza y punto de mira, y casi paralela al arma
+    // Línea de mira: 0.3-0.8 m entre alza y punto de mira en un fusil (SIGHT_RADIUS para las demás)
     const d = Math.hypot(front[0] - rear[0], front[1] - rear[1], front[2] - rear[2]);
-    assert.ok(d > 0.3 && d < 0.8, `${slot}: alza a punto de mira ${d.toFixed(3)} m`);
+    const [dMin, dMax] = SIGHT_RADIUS[slot] ?? [0.3, 0.8];
+    assert.ok(d > dMin && d < dMax, `${slot}: alza a punto de mira ${d.toFixed(3)} m`);
     // También en el espacio del nodo del arma, para seguirla mientras se anima
     for (const k of ['muzzle', 'rear', 'front']) assert.ok(isVec(pack.weapon.local?.[k]), `${slot}: weapon.local.${k}`);
   });

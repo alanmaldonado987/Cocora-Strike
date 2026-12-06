@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { SIGHTS } from '/shared/sights.js';
+import { WEAPONS } from '/shared/config.js';
 import { fpMaterialFromSource, applyFirstPersonMaterials, releaseFirstPersonMaterial } from './fpWeaponMaterial.js';
 import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
 import { createSuppressorModel } from './suppressorModel.js';
@@ -35,7 +36,16 @@ const BASE = '/assets/models/fp/';
  *    respecto al encuadre del animador (al apuntar se deshacen).
  *  - grip: hueso de la mano derecha; el pivote del balanceo y del retroceso es su posición en reposo.
  *  - adsLift: cuánto sube el ojo sobre el alza medida al apuntar con el hierro (m): el AKM se midió en el fondo de la
- *    ranura y con la línea ranura→cima el poste quedaba tapado; 3 mm lo dejan asomar con la cima en el centro.
+ *    ranura y con la línea ranura→cima el poste quedaba tapado; 3 mm lo dejan asomar con la cima en el centro. La
+ *    escopeta no tiene alza (el "alza" es el lomo del cajón): 1.2 cm por encima se mira por encima del cajón al punto.
+ *  - adsRelief: distancia del ojo al alza con el hierro (m) si no es la de EYE_RELIEF de la ranura: la pistola y el
+ *    revólver del pack a 50 cm dejaban ver el corte de las mangas (los brazos acaban detrás de la cámara del pack) y en la
+ *    escopeta el "alza" es el lomo del cajón, con la mano derecha detrás: el ojo va sobre la culata.
+ *  - opticRelief: distancia mínima del ojo a una óptica montada (m): la pistola y el revólver apuntan a medio brazo
+ *    también con punto rojo o réflex (de 1x, sin distancia de ojo fija), como las armas de siempre.
+ *  - adsNear: plano cercano al apuntar (m) si no es el de siempre (relief - 3.5 cm, tope 20 cm): ese plano cortaba
+ *    los guantes y las mangas (pistola, revólver), la garganta de la culata (escopeta) y el cajón (subfusil) y se veía
+ *    su interior (materiales a una cara); con 5 cm se ven enteros por debajo de la línea de mira.
  *  - recoil: escala del retroceso por código (el M4 ya trae el golpe del arma en su clip `fire`).
  *  - mount: dónde apoya la óptica si el arma no tiene riel (AKM): sobre la tapa del cajón, medido en el GLB con la
  *    malla AK en reposo (alza = 0; `along` hacia la boca, `height` hacia arriba, m). La tapa queda ~1 cm por debajo del
@@ -46,6 +56,10 @@ const BASE = '/assets/models/fp/';
  *    del plano de la cámara y el alza a 15 cm, así que cualquier traslado o alabeo hacia la izquierda la cruza; el M4
  *    baja y se ladea a la derecha solo girando.
  *  - arms: materiales de los brazos (sin mapa de entorno: ver el constructor).
+ *  - cycleFire: el clip `fire` trae el bombeo o el cerrojo (escopeta, francotirador): se acelera para acabar antes del
+ *    siguiente tiro (cadencia de WEAPONS), fpPackState.packFire.
+ *  - Packs de DJMaesen (pistola, revólver, escopeta, subfusil, francotirador): sin cámara en el pack, el encuadre en
+ *    cadera es el de `camera.position` en tools/fp_packs.json (elegido con capturas) y el FOV de aquí.
  *  - looks: retoque por material del pack en mano (`tone` multiplica el color, `env` el reflejo del entorno). El AKM
  *    trae metal 1 en casi todo el cuerpo (del FBX) y con el entorno del arma en mano se veía cromado: se oscurece a
  *    pavonado.
@@ -74,6 +88,81 @@ export const PACK_VIEW = Object.freeze({
     looks: Object.freeze({ AK_mat: Object.freeze({ tone: 0.5, env: 0.6 }) }),
     mount: Object.freeze({ along: -0.15, height: 0.002 }),
     bolt: Object.freeze({ travel: 0.085, dur: 0.09 })
+  }),
+  // Pistola (Beretta de DJMaesen): óptica sobre la corredera, justo delante del alza
+  pistol: Object.freeze({
+    fov: 55,
+    hip: [0.01, 0.025, 0.01],
+    hipRot: [0, 0, 0],
+    grip: 'R_wrist_028',
+    sprint: Object.freeze([0, 0, 0, -0.1, 0.12, -0.1]),
+    arms: Object.freeze(['arms']),
+    adsRelief: 0.3,
+    adsNear: 0.05,
+    opticRelief: 0.3,
+    recoil: 0.25,
+    mount: Object.freeze({ along: 0.035, height: -0.003 }),
+    bolt: null
+  }),
+  // Revólver: óptica sobre la banda del cañón, 12 cm delante del alza
+  revolver: Object.freeze({
+    fov: 55,
+    hip: [0.01, 0.015, 0.015],
+    hipRot: [0, 0, 0],
+    grip: 'R_wrist_026',
+    sprint: Object.freeze([0, 0, 0, -0.1, 0.12, -0.1]),
+    arms: Object.freeze(['arms']),
+    adsRelief: 0.3,
+    adsNear: 0.05,
+    opticRelief: 0.3,
+    recoil: 0.3,
+    mount: Object.freeze({ along: 0.12, height: -0.005 }),
+    bolt: null
+  }),
+  // Escopeta: el clip de disparo trae el bombeo; óptica sobre el cajón
+  shotgun: Object.freeze({
+    fov: 55,
+    hip: [0.02, 0, 0],
+    hipRot: [0, 0, 0],
+    grip: 'R_wrist_025',
+    sprint: Object.freeze([0, 0, 0, -0.08, 0.18, 0.22]),
+    arms: Object.freeze(['arms']),
+    adsRelief: 0.34,
+    adsNear: 0.05,
+    adsLift: 0.012,
+    recoil: 0.5,
+    cycleFire: true,
+    mount: Object.freeze({ along: 0, height: 0 }),
+    bolt: null
+  }),
+  // Subfusil: riel medido sobre el cajón
+  smg: Object.freeze({
+    fov: 55,
+    hip: [0.015, 0.01, 0],
+    hipRot: [0, 0, 0],
+    grip: 'R_wrist_026',
+    sprint: Object.freeze([0, 0, 0, -0.08, 0.18, 0.22]),
+    arms: Object.freeze(['arms']),
+    adsRelief: 0.18,
+    adsNear: 0.05,
+    recoil: 0.7,
+    mount: null,
+    bolt: null
+  }),
+  // Francotirador: el clip de disparo trae el cerrojo. Su mira de fábrica es la del pack: sin montaje (la nocturna solo
+  // cambia la imagen) y al apuntar manda la máscara de la mira del juego (weapons.getScopeInfo, el viewmodel se oculta);
+  // la pose de apuntado centra el eje del tubo de la mira del pack para el instante antes de la máscara
+  sniper: Object.freeze({
+    fov: 55,
+    hip: [0.02, 0, 0],
+    hipRot: [0, 0, 0],
+    grip: 'R_wrist_027',
+    sprint: Object.freeze([0, 0, 0, -0.08, 0.18, 0.22]),
+    arms: Object.freeze(['arms']),
+    recoil: 0.5,
+    cycleFire: true,
+    mount: null,
+    bolt: null
   })
 });
 
@@ -279,7 +368,7 @@ export class FpPackRig {
   computeAds() {
     const m = this.sightMount;
     const ob = m?.obj;
-    const relief = ob ? ob.userData.relief : EYE_RELIEF[this.slot] ?? 0.17;
+    const relief = ob ? Math.max(ob.userData.relief, this.view.opticRelief ?? 0) : this.view.adsRelief ?? EYE_RELIEF[this.slot] ?? 0.17;
     const eye = new THREE.Vector3();
     const look = new THREE.Vector3().copy(this.fwd);
     let piggy = 0;
@@ -310,7 +399,7 @@ export class FpPackRig {
       this.adsPosAlt = null;
     }
     // Plano cercano al apuntar: un poco antes de la mira (lo que queda entre el ojo y ella no tapa la vista)
-    this.adsNear = Math.max(0.01, Math.min(0.2, relief - 0.035));
+    this.adsNear = this.view.adsNear ?? Math.max(0.01, Math.min(0.2, relief - 0.035));
   }
 
   /**
@@ -374,7 +463,8 @@ export class FpPackRig {
 
   /** Un disparo: el clip `fire` o, si el pack no lo trae, el cerrojo por código. */
   fire() {
-    if (!packFire(this.state, this.clips) && this.bolt) this.boltT = 1e-4;
+    const cycle = this.view.cycleFire ? (WEAPONS[this.slot]?.fireRateMs || 0) / 1000 : 0;
+    if (!packFire(this.state, this.clips, cycle) && this.bolt) this.boltT = 1e-4;
   }
 
   /**

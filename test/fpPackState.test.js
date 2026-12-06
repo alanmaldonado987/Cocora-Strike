@@ -13,7 +13,9 @@ import {
   packReloadEnd,
   packStep,
   reloadClipFor,
+  reloadPhases,
   PACK_FADE,
+  PACK_PHASE_MAX_SPEED,
   PACK_DRAW_MAX_S,
   PACK_DRAW_LOCK
 } from '../client/js/player/fpPackState.js';
@@ -25,6 +27,10 @@ import { WEAPONS } from '../shared/config.js';
 /** Duraciones (s) de los clips de cada pack (las de client/assets/models/fp/packs.json). */
 const M4 = { draw: 1.033, idle: 1, fire: 0.8, reload: 3.633, reload_empty: 3.767, holster: 0.567 };
 const AKM = { idle: 1, reload: 4.333 };
+/** Escopeta y revólver de DJMaesen: recarga por fases (preparar / abrir, un cartucho en bucle, final / bombeo / cerrar). */
+const SHOTGUN = { draw: 0.7, idle: 1, fire: 0.867, reload: 1.533, reload_start: 0.266, reload_insert: 1.067, reload_end: 0.2, reload_pump: 0.634, holster: 0.333 };
+const REVOLVER = { draw: 1.2, idle: 1, fire: 0.467, reload: 6.933, reload_open: 1.2, reload_insert: 0.766, reload_close: 1.133, holster: 0.4 };
+const SNIPER = { draw: 1.7, idle: 1, fire: 2, reload: 1.5, reload_empty: 3.133, holster: 0.3 };
 const near = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
 
 /** Avanza `sec` segundos en pasos de 1/60 s. */
@@ -199,6 +205,120 @@ test('el paso no crea objetos ni pierde el estado con dt raros', () => {
   const e = createPackState();
   packStep(e, M4, 1 / 60);
   assert.equal(e.clip, null);
+});
+
+test('disparo con cerrojo o bombeo dentro del clip: se acelera para acabar antes del siguiente tiro', () => {
+  const s = createPackState();
+  packEquip(s, 'sniper', SNIPER);
+  run(s, SNIPER, 2);
+  const cycle = WEAPONS.sniper.fireRateMs / 1000;
+  assert.equal(packFire(s, SNIPER, cycle), true);
+  assert.ok(near(s.speed, SNIPER.fire / cycle), `velocidad ${s.speed}`);
+  run(s, SNIPER, cycle - 0.02);
+  assert.equal(s.clip, 'fire', 'aún en el cerrojo');
+  run(s, SNIPER, 0.05);
+  assert.equal(s.clip, 'idle', 'el cerrojo acabó antes del siguiente tiro');
+  // Un clip más corto que el ciclo no se frena; sin ciclo, velocidad 1 (fuego automático)
+  packFire(s, SHOTGUN, 1.5);
+  assert.equal(s.speed, 1);
+  packFire(s, M4);
+  assert.equal(s.speed, 1);
+});
+
+/** Fase (clip e índice) en la que está el estado tras un paso con el progreso `p` de la recarga. */
+function phaseAt(s, clips, p) {
+  packStep(s, clips, 1 / 60, p);
+  return { clip: s.clip, time: s.time, serial: s.serial, phase: s.phase };
+}
+
+test('escopeta cartucho a cartucho: preparar, un clip de cartucho por cartucho (cada uno desde 0) y bombeo si estaba vacía', () => {
+  for (const [mag, need] of [[0, 4], [3, 3], [5, 1]]) {
+    const plan = planReload('shotgun', mag, need);
+    const phases = reloadPhases(plan, SHOTGUN);
+    assert.ok(phases, 'con reload_insert la recarga va por fases');
+    // Fases contiguas de 0 a 1, en los tramos del plan del servidor
+    assert.equal(phases.length, plan.shells + 2);
+    assert.equal(phases[0].clip, 'reload_start');
+    assert.equal(phases[0].from, 0);
+    assert.ok(near(phases[0].to, plan.startFrac, 1e-12));
+    for (let i = 0; i < plan.shells; i++) {
+      const ph = phases[i + 1];
+      assert.equal(ph.clip, 'reload_insert');
+      // El cartucho del servidor entra dentro de su fase
+      assert.ok(plan.inserts[i].at > ph.from && plan.inserts[i].at < ph.to, `cartucho ${i}`);
+    }
+    const last = phases[phases.length - 1];
+    assert.equal(last.clip, plan.pump ? 'reload_pump' : 'reload_end');
+    assert.ok(near(last.from, plan.endFrac, 1e-12));
+    assert.equal(last.to, 1);
+    for (let i = 1; i < phases.length; i++) assert.equal(phases[i].from, phases[i - 1].to);
+
+    const s = createPackState();
+    packEquip(s, 'shotgun', SHOTGUN);
+    run(s, SHOTGUN, 1.5);
+    assert.equal(packReload(s, SHOTGUN, plan), true);
+    assert.equal(s.clip, 'reload_start');
+    const seen = new Set();
+    for (let i = 0; i < plan.shells; i++) {
+      const ph = phases[i + 1];
+      const mid = phaseAt(s, SHOTGUN, (ph.from + ph.to) / 2);
+      assert.equal(mid.clip, 'reload_insert');
+      assert.ok(near(mid.time, SHOTGUN.reload_insert / 2, 1e-9), `a mitad del cartucho ${i}: ${mid.time}`);
+      assert.ok(!seen.has(mid.serial), 'cada cartucho arranca su propio clip (el rig funde entre dos acciones)');
+      seen.add(mid.serial);
+    }
+    const end = phaseAt(s, SHOTGUN, (last.from + 1) / 2);
+    assert.equal(end.clip, plan.pump ? 'reload_pump' : 'reload_end');
+    packStep(s, SHOTGUN, 1 / 60, 1);
+    packReloadEnd(s, SHOTGUN);
+    assert.equal(s.clip, 'idle');
+    assert.equal(s.fade, PACK_FADE.idle, 'terminada: fundido normal');
+  }
+  // Sin clip de cartucho (los packs de cargador) no hay fases: el clip de recarga entero
+  assert.equal(reloadPhases(planReload('shotgun', 0, 4), M4), null);
+  assert.equal(reloadPhases(planReload('assault_rifle', 0, 30), M4), null);
+});
+
+test('escopeta: disparar a media recarga la corta (el gatillo la interrumpe) y vuelve a quieto con fundido', () => {
+  const plan = planReload('shotgun', 1, 5);
+  const s = createPackState();
+  packEquip(s, 'shotgun', SHOTGUN);
+  run(s, SHOTGUN, 1.5);
+  packReload(s, SHOTGUN, plan);
+  phaseAt(s, SHOTGUN, 0.5);
+  packReloadEnd(s, SHOTGUN);
+  assert.equal(s.clip, 'idle');
+  assert.equal(s.fade, PACK_FADE.cancel);
+  assert.equal(packFire(s, SHOTGUN, WEAPONS.shotgun.fireRateMs / 1000), true);
+  assert.equal(s.clip, 'fire');
+});
+
+test('revólver: abrir y expulsar, una carga por bala (las que caben sin pasar de PACK_PHASE_MAX_SPEED) y cerrar', () => {
+  for (const need of [6, 3, 1]) {
+    const plan = planReload('revolver', 6 - need, need);
+    assert.equal(plan.kind, 'revolver');
+    const phases = reloadPhases(plan, REVOLVER);
+    assert.ok(phases);
+    assert.equal(phases[0].clip, 'reload_open');
+    assert.equal(phases[phases.length - 1].clip, 'reload_close');
+    const inserts = phases.filter((p) => p.clip === 'reload_insert').length;
+    assert.ok(inserts >= 1 && inserts <= need, `${need} balas: ${inserts} cargas`);
+    // Todas las fases a la misma velocidad (proporcionales a sus clips) y nunca más rápido que el tope
+    const sec = plan.durationMs / 1000;
+    const speeds = phases.map((p) => REVOLVER[p.clip] / ((p.to - p.from) * sec));
+    for (const v of speeds) assert.ok(near(v, speeds[0], 1e-9));
+    assert.ok(speeds[0] <= PACK_PHASE_MAX_SPEED + 1e-9, `velocidad ${speeds[0]}`);
+    // Con una carga más se pasaría del tope (o ya se cargan todas)
+    const natural = REVOLVER.reload_open + REVOLVER.reload_close + (inserts + 1) * REVOLVER.reload_insert;
+    assert.ok(inserts === need || natural / sec > PACK_PHASE_MAX_SPEED);
+    assert.equal(phases[0].from, 0);
+    assert.equal(phases[phases.length - 1].to, 1);
+    for (let i = 1; i < phases.length; i++) assert.equal(phases[i].from, phases[i - 1].to);
+    // La munición del servidor (0.62) entra con el tambor abierto: después de abrir y antes de cerrar
+    assert.ok(plan.inserts[0].at > phases[0].to && plan.inserts[0].at < phases[phases.length - 1].from);
+  }
+  // Una sola bala: abrir, una carga, cerrar
+  assert.equal(reloadPhases(planReload('revolver', 5, 1), REVOLVER).length, 3);
 });
 
 test('mira de hierro del pack: el ojo sube `lift` sobre el alza y mira a la cima del poste (AKM)', () => {

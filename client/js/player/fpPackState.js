@@ -8,27 +8,42 @@
 // - Disparar: `fire` desde 0 en cada tiro (si el pack lo trae); en la primera mitad del sacar no lo corta (el arma aún
 //   sube: el retroceso es solo el del código). `serial` cambia en cada arranque: el rig alterna dos
 //   acciones del mismo clip con un fundido muy corto, así el fuego automático no salta de golpe a la pose de reposo.
+// - Disparar con el cerrojo o el bombeo dentro del clip (francotirador, escopeta): se acelera para acabar antes del
+//   siguiente tiro (cadencia del arma); el fuego automático reinicia el clip a velocidad 1.
 // - Recargar: `reload` o `reload_empty` según el plan (shared/reloadPlan.js) con velocidad = duración del clip /
 //   duración del plan (la del servidor manda); con el progreso del juego el instante queda pegado a él.
+// - Recarga por fases (escopeta cartucho a cartucho y revólver, si el pack trae `reload_insert`): cada tramo del plan
+//   suena con su clip (preparar, un `reload_insert` desde 0 por cartucho, final o bombeo; abrir, cargas, cerrar) en
+//   lugar de estirar un solo clip por toda la recarga. Ver reloadPhases.
 // - Cambiar de arma: el clip nuevo arranca en 0 sin fundido (nada de manos congeladas a medias del anterior).
 
 /** Fundidos (s) de cada transición: el rig mezcla el clip anterior con el nuevo durante ese tiempo. */
-export const PACK_FADE = Object.freeze({ fire: 0.04, reload: 0.12, idle: 0.15, cancel: 0.18 });
+export const PACK_FADE = Object.freeze({ fire: 0.04, reload: 0.12, idle: 0.15, cancel: 0.18, phase: 0.05 });
 /** Duración máxima del clip de sacar (s): uno más largo se acelera. */
 export const PACK_DRAW_MAX_S = 0.75;
 /** Fracción del sacar antes de la cual un disparo no lo corta. */
 export const PACK_DRAW_LOCK = 0.5;
+/**
+ * Velocidad máxima de las fases del revólver: abrir + N cargas + cerrar se reproducen a la misma velocidad en la duración
+ * del servidor; se muestran tantas cargas (hasta las balas que entran) como quepan sin pasar de esta velocidad.
+ */
+export const PACK_PHASE_MAX_SPEED = 3;
 
 /**
+ * @typedef {{ clip: string, from: number, to: number }} PackPhase tramo [from, to) de la recarga (fracción del plan)
  * @typedef {{ slot: string | null, clip: string | null, time: number, speed: number, loop: boolean, serial: number,
- *   fade: number, reloading: boolean, codeDraw: boolean }} PackState
+ *   fade: number, reloading: boolean, codeDraw: boolean, phases: PackPhase[] | null, phase: number, progress: number,
+ *   planSec: number }} PackState
  * clip: nombre del clip de juego; time: instante dentro del clip (s); serial: cambia con cada arranque de clip;
- * fade: fundido del último arranque (0 = corte); codeDraw: el pack no trae `draw` (el sacar lo hace el código).
+ * fade: fundido del último arranque (0 = corte); codeDraw: el pack no trae `draw` (el sacar lo hace el código);
+ * phases/phase: recarga por fases en curso y la fase que suena; progress: progreso 0..1 de la recarga; planSec: su
+ * duración (s).
  */
 
 /** @returns {PackState} */
 export function createPackState() {
-  return { slot: null, clip: null, time: 0, speed: 1, loop: true, serial: 0, fade: 0, reloading: false, codeDraw: false };
+  return { slot: null, clip: null, time: 0, speed: 1, loop: true, serial: 0, fade: 0, reloading: false, codeDraw: false,
+    phases: null, phase: -1, progress: 0, planSec: 1 };
 }
 
 /**
@@ -59,6 +74,7 @@ const has = (clips, name) => (clips[name] || 0) > 0;
 export function packEquip(s, slot, clips) {
   s.slot = slot;
   s.reloading = false;
+  s.phases = null;
   s.codeDraw = !has(clips, 'draw');
   if (s.codeDraw) play(s, 'idle', 1, true, 0);
   else play(s, 'draw', Math.max(1, clips.draw / PACK_DRAW_MAX_S), false, 0);
@@ -69,12 +85,14 @@ export function packEquip(s, slot, clips) {
  * Un disparo. Devuelve false si el pack no trae clip de disparo (el retroceso y el cerrojo los hace el código).
  * @param {PackState} s
  * @param {Record<string, number>} clips
+ * @param {number} [cycleSec] el clip trae el cerrojo o el bombeo: debe acabar en este tiempo (la cadencia del arma)
  */
-export function packFire(s, clips) {
+export function packFire(s, clips, cycleSec = 0) {
   if (s.clip === null || !has(clips, 'fire')) return false;
   if (s.clip === 'draw' && s.time < clips.draw * PACK_DRAW_LOCK) return false;
   s.reloading = false;
-  play(s, 'fire', 1, false, PACK_FADE.fire);
+  s.phases = null;
+  play(s, 'fire', cycleSec > 0 ? Math.max(1, clips.fire / cycleSec) : 1, false, PACK_FADE.fire);
   return true;
 }
 
@@ -88,15 +106,81 @@ export function reloadClipFor(plan, clips) {
 }
 
 /**
+ * Fases de una recarga cartucho a cartucho (plan 'shells') o de revólver (plan 'revolver') si el pack trae
+ * `reload_insert`; null si no (se usa el clip de recarga entero). Se calcula una vez al empezar la recarga.
+ * - Escopeta: los tramos del plan del servidor (preparación, un ciclo por cartucho, final): `reload_start`, un
+ *   `reload_insert` por cartucho y `reload_pump` si estaba vacía (si no, `reload_end`). Cada fase a su velocidad.
+ * - Revólver: `reload_open` (abrir y expulsar), N `reload_insert` y `reload_close` a una sola velocidad, repartidas
+ *   según la duración de sus clips; N = las balas que entran, como mucho las que caben sin pasar de
+ *   PACK_PHASE_MAX_SPEED (mínimo 1).
+ * Las fases sin clip en el pack suenan con `idle`.
+ * @param {{ kind: string, durationMs: number, shells?: number, pump?: boolean, startFrac?: number, endFrac?: number,
+ *   inserts?: { at: number, rounds: number }[] } | null} plan
+ * @param {Record<string, number>} clips
+ * @returns {PackPhase[] | null}
+ */
+export function reloadPhases(plan, clips) {
+  if (!plan || !has(clips, 'reload_insert')) return null;
+  const or = (name) => (has(clips, name) ? name : 'idle');
+  if (plan.kind === 'shells') {
+    const n = Math.max(1, plan.shells || 1);
+    const a = plan.startFrac || 0;
+    const b = plan.endFrac ?? 1;
+    const out = [{ clip: or('reload_start'), from: 0, to: a }];
+    for (let i = 0; i < n; i++) out.push({ clip: 'reload_insert', from: a + ((b - a) * i) / n, to: i === n - 1 ? b : a + ((b - a) * (i + 1)) / n });
+    out.push({ clip: plan.pump && has(clips, 'reload_pump') ? 'reload_pump' : or('reload_end'), from: b, to: 1 });
+    return out.filter((p) => p.to > p.from);
+  }
+  if (plan.kind === 'revolver') {
+    const rounds = (plan.inserts || []).reduce((sum, x) => sum + (x.rounds || 0), 0);
+    const sec = Math.max(0.05, (plan.durationMs || 0) / 1000);
+    const open = clips.reload_open || 0;
+    const close = clips.reload_close || 0;
+    const ins = clips.reload_insert;
+    const fit = Math.floor((PACK_PHASE_MAX_SPEED * sec - open - close) / ins + 1e-9);
+    const n = Math.max(1, Math.min(Math.max(1, rounds), fit));
+    const total = open + close + n * ins;
+    const out = [];
+    let t = 0;
+    const add = (clip, dur) => {
+      if (!(dur > 0)) return;
+      out.push({ clip, from: t / total, to: (t + dur) / total });
+      t += dur;
+    };
+    add('reload_open', open);
+    for (let i = 0; i < n; i++) add('reload_insert', ins);
+    add('reload_close', close);
+    out[out.length - 1].to = 1;
+    return out;
+  }
+  return null;
+}
+
+/**
  * Empieza una recarga con la duración del plan.
  * @param {PackState} s
  * @param {Record<string, number>} clips
  * @param {{ kind: string, durationMs: number }} plan
  */
 export function packReload(s, clips, plan) {
-  const name = reloadClipFor(plan, clips);
-  if (s.clip === null || !has(clips, name)) return false;
+  if (s.clip === null) return false;
   const sec = Math.max(0.05, (plan?.durationMs || 0) / 1000);
+  const phases = reloadPhases(plan, clips);
+  if (phases) {
+    s.phases = phases;
+    s.phase = 0;
+    s.progress = 0;
+    s.planSec = sec;
+    const p = phases[0];
+    play(s, p.clip, (clips[p.clip] || 0) / Math.max(1e-3, (p.to - p.from) * sec), false, PACK_FADE.reload);
+    s.reloading = true;
+    return true;
+  }
+  const name = reloadClipFor(plan, clips);
+  if (!has(clips, name)) return false;
+  s.phases = null;
+  s.progress = 0;
+  s.planSec = sec;
   play(s, name, clips[name] / sec, false, PACK_FADE.reload);
   s.reloading = true;
   return true;
@@ -110,7 +194,8 @@ export function packReload(s, clips, plan) {
 export function packReloadEnd(s, clips) {
   if (!s.reloading) return s;
   s.reloading = false;
-  const done = s.clip !== null && s.time >= (clips[s.clip] || 0) - 1e-3;
+  const done = s.phases ? s.progress >= 1 - 1e-3 : s.clip !== null && s.time >= (clips[s.clip] || 0) - 1e-3;
+  s.phases = null;
   play(s, 'idle', 1, true, done ? PACK_FADE.idle : PACK_FADE.cancel);
   return s;
 }
@@ -125,8 +210,9 @@ export function packReloadEnd(s, clips) {
  */
 export function packStep(s, clips, dt, reloadProgress = -1) {
   if (s.clip === null) return s;
-  const dur = clips[s.clip] || 0;
   const step = dt > 0 ? dt : 0; // NaN y negativos no avanzan
+  if (s.reloading && s.phases) return phaseStep(s, clips, reloadProgress >= 0 ? reloadProgress : s.progress + step / s.planSec);
+  const dur = clips[s.clip] || 0;
   if (s.reloading && reloadProgress >= 0) s.time = Math.min(1, reloadProgress) * dur;
   else s.time += step * s.speed;
   if (s.loop) {
@@ -136,5 +222,27 @@ export function packStep(s, clips, dt, reloadProgress = -1) {
   } else if (s.time > dur) {
     s.time = dur; // recarga sin progreso del juego: queda al final hasta packReloadEnd
   }
+  return s;
+}
+
+/**
+ * Recarga por fases: la fase que toca al progreso `p` y el instante dentro de su clip. Al pasar a otra fase (también
+ * de un cartucho al siguiente, el mismo clip) arranca con un fundido corto.
+ * @param {PackState} s
+ * @param {Record<string, number>} clips
+ * @param {number} p progreso 0..1 de la recarga
+ */
+function phaseStep(s, clips, p) {
+  const phases = /** @type {PackPhase[]} */ (s.phases);
+  s.progress = Math.min(1, Math.max(s.progress, p > 0 ? p : 0));
+  let i = s.phase;
+  while (i < phases.length - 1 && s.progress >= phases[i].to) i++;
+  const ph = phases[i];
+  const len = Math.max(1e-6, ph.to - ph.from);
+  if (i !== s.phase) {
+    s.phase = i;
+    play(s, ph.clip, (clips[ph.clip] || 0) / Math.max(1e-3, len * s.planSec), false, PACK_FADE.phase);
+  }
+  s.time = Math.min(1, Math.max(0, (s.progress - ph.from) / len)) * (clips[ph.clip] || 0);
   return s;
 }

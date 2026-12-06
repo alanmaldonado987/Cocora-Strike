@@ -54,7 +54,8 @@ conservan además el relieve y el metal/rugosidad del pack (`--pbr`, 256-1024 px
 Packs de Sketchfab con brazos y arma animados por su autor, convertidos con `tools/import_fp_pack.mjs` (configuración
 en `tools/fp_packs.json`; cámara, boca, línea de mira y riel medidos en `fp/packs.json`). Cambios comunes: clips cortados
 a su tramo y renombrados (`draw`, `idle`, `fire`, `reload`…), pose quieta (`idle`) sacada de un fotograma del pack, rig
-en metros con la cámara del animador en el origen y el arma a tamaño real (por la distancia entre alza y punto de
+en metros con la cámara del animador (o la elegida, si el pack no la trae) en el
+origen y el arma a tamaño real (por la distancia entre alza y punto de
 mira), texturas en JPEG a 1024 px (color) y 512 px (relieve, metal/rugosidad), compresión meshopt y nodos que no se ven
 en primera persona descartados.
 
@@ -66,6 +67,11 @@ glTF y en formato original (FBX + texturas) son la misma obra con la misma licen
 |---|---|---|---|---|
 | `assault_rifle.glb` (M4A1) | "M4 - FPS Weapon Animations Pack (v.1)" ([Sketchfab](https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef)) | [BarcodeGames](https://sketchfab.com/barcodegames) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF): materiales especular/brillo pasados a metal/rugosidad (con metal y rugosidad del arma corregidos: el pack trae especular 0), 5 clips cortados de una sola línea de tiempo (Draw, Fire, Reload, Reload_Empty, Holster), `idle` = primer fotograma de Fire |
 | `rifle.glb` (AK-47) | "AKM reload animation" ([Sketchfab](https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8)) | [Vlasov Daniil](https://sketchfab.com/dan741vlasov) | **CC BY 4.0** | Del FBX original del pack con sus texturas (descarga "formato original" de Sketchfab, `akm-reload-animation.zip`: misma obra CC BY 4.0; en el GLB de Sketchfab la piel de los brazos sale rota en three.js); solo trae la recarga: `idle` = su primer fotograma; sacar y disparo los completa el cliente |
+| `pistol.glb` (Beretta) | "animated pistol" ([Sketchfab](https://sketchfab.com/3d-models/animated-pistol-bd896167e7ca44f19597d3afe6a8d83f)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF); todo en una sola línea de tiempo: clips cortados por tramos medidos con el movimiento de las piezas y los brazos (ver `tramos` en `tools/fp_packs.json`); el pack no trae cámara (brazos para Unity): encuadre en cadera elegido con capturas; escalada a tamaño real; la recarga táctica es la del tope con la corredera quieta (el pack solo trae recargas en vacío) |
+| `revolver.glb` | "revolver animated" ([Sketchfab](https://sketchfab.com/3d-models/revolver-animated-a34b6d0ddc774744bc3567d6afc0878f)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF); todo en una sola línea de tiempo: clips cortados por tramos medidos con el movimiento de las piezas y los brazos (ver `tramos` en `tools/fp_packs.json`); el pack no trae cámara (brazos para Unity): encuadre en cadera elegido con capturas; recarga por fases (abrir, una bala, cerrar) |
+| `shotgun.glb` (de corredera) | "shotgun animated" ([Sketchfab](https://sketchfab.com/3d-models/shotgun-animated-c3d3cf425869463a84d650c15e3af0d2)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF); todo en una sola línea de tiempo: clips cortados por tramos medidos con el movimiento de las piezas y los brazos (ver `tramos` en `tools/fp_packs.json`); el pack no trae cámara (brazos para Unity): encuadre en cadera elegido con capturas; recarga cartucho a cartucho (preparar, un cartucho, final, bombeo). De las dos escopetas del autor se usa esta (la otra, [shotgun-animated-eb711e05…](https://sketchfab.com/3d-models/shotgun-animated-eb711e053b47404b9feb5370c0afba85), no se sube) |
+| `smg.glb` | "fps animated smg" ([Sketchfab](https://sketchfab.com/3d-models/fps-animated-smg-ea3dad7478624495a5a46f40127b0579)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF); todo en una sola línea de tiempo: clips cortados por tramos medidos con el movimiento de las piezas y los brazos (ver `tramos` en `tools/fp_packs.json`); el pack no trae cámara (brazos para Unity): encuadre en cadera elegido con capturas |
+| `sniper.glb` (cerrojo con telescópica) | "sniper animated" ([Sketchfab](https://sketchfab.com/3d-models/sniper-animated-04f3b1160fb84c159030bec4e21b3780)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF); todo en una sola línea de tiempo: clips cortados por tramos medidos con el movimiento de las piezas y los brazos (ver `tramos` en `tools/fp_packs.json`); el pack no trae cámara (brazos para Unity): encuadre en cadera elegido con capturas; la recarga en vacío junta el cambio de cargador con el cerrojo del disparo |
 
 ## Atribución obligatoria (CC BY 4.0)
 
@@ -85,3 +91,28 @@ Sketchfab (https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662f
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido desde su FBX (descarga
 "formato original" de la misma página, misma licencia) con
 `tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/rifle.glb`.
+
+"animated pistol" por **DJMaesen** (https://sketchfab.com/bumstrum), publicado en Sketchfab
+(https://sketchfab.com/3d-models/animated-pistol-bd896167e7ca44f19597d3afe6a8d83f), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido con
+`tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/pistol.glb`.
+
+"revolver animated" por **DJMaesen** (https://sketchfab.com/bumstrum), publicado en Sketchfab
+(https://sketchfab.com/3d-models/revolver-animated-a34b6d0ddc774744bc3567d6afc0878f), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido con
+`tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/revolver.glb`.
+
+"shotgun animated" por **DJMaesen** (https://sketchfab.com/bumstrum), publicado en Sketchfab
+(https://sketchfab.com/3d-models/shotgun-animated-c3d3cf425869463a84d650c15e3af0d2), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido con
+`tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/shotgun.glb`.
+
+"fps animated smg" por **DJMaesen** (https://sketchfab.com/bumstrum), publicado en Sketchfab
+(https://sketchfab.com/3d-models/fps-animated-smg-ea3dad7478624495a5a46f40127b0579), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido con
+`tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/smg.glb`.
+
+"sniper animated" por **DJMaesen** (https://sketchfab.com/bumstrum), publicado en Sketchfab
+(https://sketchfab.com/3d-models/sniper-animated-04f3b1160fb84c159030bec4e21b3780), con licencia
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: convertido con
+`tools/import_fp_pack.mjs` (ver "Primera persona" arriba) → `fp/sniper.glb`.

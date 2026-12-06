@@ -17,16 +17,25 @@
 //      con todas las animaciones en un solo clip (los de DJMaesen) necesita "start"/"end" explícitos por clip: la
 //      unión de tramos activos de ese clip único sería la línea de tiempo entera. Todos los clips animan las mismas
 //      pistas (las que no traía su clip, quietas en la pose de reposo del pack): al cambiar de clip no quedan huesos
-//      a medias.
+//      a medias. "segments": [[inicio, fin], ...] (s) en lugar de start/end junta varios tramos del mismo clip uno
+//      tras otro (p. ej. la recarga en vacío del francotirador = cambio de cargador + el cerrojo del clip de disparo:
+//      elegir costuras en la misma pose, la pose quieta). "mute": [nodos] deja esos nodos quietos en la pose quieta
+//      durante el clip (p. ej. la corredera de la pistola en la recarga táctica: el pack solo trae recargas en vacío).
 //      "idle" es la pose de un instante de un clip ("at": segundos, "start" o "end") quieta durante "duration" s
 //      (el balanceo lo pone el cliente). Esa pose queda además como pose de reposo del GLB.
 //   3. Espacio del rig: un solo nodo raíz "fp_rig" (el nodo "root" de la configuración, con todo lo que cuelga) cuya
 //      transformación deja la cámara del animador ("camera.node", o el nodo con cámara de glTF; "forward": eje local
 //      hacia el que mira, -Z como en three.js o +X como las cámaras FBX) en el ORIGEN mirando a -Z con +Y arriba, en
-//      metros ("metresPerUnit" = metros por unidad del mundo del pack). Con "sightRadius" (m, el del arma de verdad)
+//      metros ("metresPerUnit" = metros por unidad del mundo del pack). Un pack sin cámara (los de DJMaesen: brazos
+//      para Unity, colgados de la cámara del juego) la da con "camera.position" (unidades del mundo del pack) y
+//      "forward" (eje del mundo hacia el que mira, +Z en esos packs): es el encuadre en cadera que se elige.
+//      Con "sightRadius" (m, el del arma de verdad)
 //      el rig entero se escala además desde la cámara hasta que alza y punto de mira estén a esa distancia: el
 //      encuadre no cambia y el arma queda a tamaño real (las ópticas del juego se modelan en metros). Lo que no
 //      cuelga de "root" (envoltorios de Sketchfab, cámara, vacíos) se descarta, y también los nodos de "drop".
+//      "joinStatic": las mallas rígidas que no se mueven respecto a su antecesor animado más cercano (balas dentro del
+//      cargador, la recámara junto al armazón, la mira de fábrica) se juntan por material en una sola malla colgada de
+//      ese antecesor, después de medir: menos llamadas de dibujo (pistola 13 -> 8, francotirador 9 -> 7, subfusil 7 -> 6).
 //   4. Texturas a JPEG (proceso aparte: dos versiones de sharp no conviven en el mismo proceso): color a 1024 px,
 //      relieve y metal/rugosidad a 512 px (4:4:4); sin oclusión ni emisión. Malla simplificada solo si pasa de 30 000
 //      triángulos; pistas de animación sin fotogramas redundantes (resample) y todo comprimido con meshopt.
@@ -34,8 +43,10 @@
 //      malla con piel cuyo hueso principal está en "weapon.joints"): ejes del arma (componentes principales ajustados
 //      al eje del modelado más cercano), la boca (centro del último 4 mm del cañón) y la línea de mira, mirando a lo
 //      largo del cañón por su plano central dentro de "window" = [desde, hasta] m por detrás de la boca (en metros
-//      antes del ajuste de "sightRadius"): "top" = lo más alto (punto de mira, fondo de la ranura del alza del AKM),
-//      "aperture" = centro del agujero del alza (M4). "rail" (opcional, misma ventana) da la línea superior del riel
+//      antes del ajuste de "sightRadius"): "top" = lo más alto (punto de mira, fondo de la ranura del alza del AKM;
+//      con "skip": n, el tramo n+1 desde arriba: el poste bajo el túnel del subfusil),
+//      "aperture" = centro del agujero del alza (M4), "tube" = centro del primer hueco de más de 1 cm bajo la pared de
+//      arriba (el eje del tubo de una mira telescópica). "rail" (opcional, misma ventana) da la línea superior del riel
 //      para montar ópticas. Todo también en el espacio del nodo del arma ("weapon.node"), para seguirla al animarse.
 //
 // Fuentes: tools/fp_packs.json → "packs".<ranura>.source/metaFrom/textureDir son relativas a la carpeta de los packs
@@ -45,13 +56,15 @@
 //
 // Uso: node tools/import_fp_pack.mjs [ranura ...] [--info] [--profile] [--src <dir>] [--fbx2gltf <exe>]
 //   --info     solo analiza: clips del pack con su tramo activo y nodos (no escribe nada)
+//   --spans [expr]  con --info: tramos en que se mueve cada pista (nodos cuyo nombre case con la expresión regular),
+//              para cortar los packs de una sola línea de tiempo (piezas del arma, muñecas: ver "tramos" en fp_packs.json)
 //   --profile  imprime además el perfil del arma por su plano central (tramos tapados por cm desde la boca) para
 //              elegir las ventanas de alza, punto de mira y riel
 // Capturas de verificación: visor fp_pack_view.html (carpeta _tools del análisis de armas, fuera del repo).
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune, weld, simplify, meshopt, metalRough, resample } from '@gltf-transform/functions';
+import { dedup, prune, weld, simplify, meshopt, metalRough, resample, joinPrimitives, transformPrimitive } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -69,13 +82,21 @@ const PACKS_JSON = path.join(OUT_DIR, 'packs.json');
 const TEX = 1024; // textura de color
 const DATA_TEX = 512; // relieve y metal/rugosidad
 const MAX_TRIS = 30000;
-const GAME_CLIPS = ['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster', 'inspect'];
+/**
+ * Clips de juego. Además de los de siempre, las recargas por fases (escopeta y revólver, ver fpPackState.js):
+ * reload_start (preparar: girar el arma y abrir), reload_insert (un cartucho, en bucle), reload_end (volver sin
+ * bombear), reload_pump (volver bombeando: escopeta vacía), reload_open (revólver: abrir el tambor y expulsar) y
+ * reload_close (cerrar el tambor y volver).
+ */
+const GAME_CLIPS = ['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster', 'inspect',
+  'reload_start', 'reload_insert', 'reload_end', 'reload_pump', 'reload_open', 'reload_close'];
 
 const args = process.argv.slice(2);
 const INFO = args.includes('--info');
 const PROFILE = args.includes('--profile');
 const optValue = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
-const slots = args.filter((a, i) => !a.startsWith('--') && !['--src', '--fbx2gltf'].includes(args[i - 1]));
+const SPANS = args.includes('--spans') ? new RegExp(args[args.indexOf('--spans') + 1]?.startsWith('--') ? '.' : args[args.indexOf('--spans') + 1] ?? '.') : null;
+const slots = args.filter((a, i) => !a.startsWith('--') && !['--src', '--fbx2gltf', '--spans'].includes(args[i - 1]));
 /** Carpeta de los packs descargados: --src, FP_PACKS_SRC o srcRoot de la configuración ("~" = carpeta del usuario). */
 const SRC_ROOT = (optValue('--src') ?? process.env.FP_PACKS_SRC ?? CONFIG_FILE.srcRoot ?? '~/Downloads').replace(/^~(?=$|[/\\])/, os.homedir());
 const src = (p) => (p == null ? p : path.isAbsolute(p) ? p : path.join(SRC_ROOT, p));
@@ -189,7 +210,77 @@ function clipSpan(tracks) {
   return { range: [t0, t1], span: lo <= hi ? [lo, hi] : [t0, t1] };
 }
 
+/**
+ * Tramos en que una pista se mueve: fotogramas seguidos con cambio (> eps por componente); dos tramos separados por
+ * menos de `gap` s se unen. Para cortar las líneas de tiempo únicas (--info --spans).
+ */
+function movingSpans(times, values, size, eps = 1e-4, gap = 0.05) {
+  const spans = [];
+  let cur = null;
+  for (let i = 1; i < times.length; i++) {
+    let d = 0;
+    for (let c = 0; c < size; c++) d = Math.max(d, Math.abs(values[i * size + c] - values[(i - 1) * size + c]));
+    if (d > eps) {
+      if (cur && times[i - 1] - cur[1] <= gap) cur[1] = times[i];
+      else { if (cur) spans.push(cur); cur = [times[i - 1], times[i]]; }
+    }
+  }
+  if (cur) spans.push(cur);
+  return spans;
+}
+
 const restOf = (node, p) => (p === 'translation' ? node.getTranslation() : p === 'rotation' ? node.getRotation() : node.getScale());
+
+/**
+ * Junta por material las mallas rígidas que no se mueven respecto a su antecesor animado más cercano (o la raíz del rig)
+ * en una malla nueva colgada de él; los nodos se quedan (las piezas se buscan por nombre), sin malla. Devuelve cuántas
+ * llamadas de dibujo se ahorran.
+ */
+function joinStaticMeshes(doc, rigRoot) {
+  const animated = new Set();
+  for (const a of doc.getRoot().listAnimations()) for (const ch of a.listChannels()) animated.add(ch.getTargetNode());
+  const groups = new Map(); // antecesor -> clave (material + atributos) -> [{ node, mesh, prim }]
+  const visit = (node, anchor) => {
+    const a = animated.has(node) ? node : anchor;
+    const mesh = node.getMesh();
+    if (mesh && !node.getSkin()) {
+      for (const prim of mesh.listPrimitives()) {
+        const key = [prim.getMaterial()?.getName() ?? '', prim.getMode(), !!prim.getIndices(), ...prim.listSemantics().sort()].join('|');
+        if (!groups.has(a)) groups.set(a, new Map());
+        const g = groups.get(a);
+        if (!g.has(key)) g.set(key, { material: prim.getMaterial(), items: [] });
+        g.get(key).items.push({ node, mesh, prim });
+      }
+    }
+    for (const c of node.listChildren()) visit(c, a);
+  };
+  visit(rigRoot, rigRoot);
+  let saved = 0;
+  for (const [anchor, byKey] of groups) {
+    const inv = M.invert(anchor.getWorldMatrix());
+    for (const { material, items } of byKey.values()) {
+      if (items.length < 2) continue;
+      const prims = items.map(({ node, prim }) => {
+        // Copia con sus propios accesores (dedup pudo compartirlos con mallas que no se juntan)
+        const p = prim.clone();
+        for (const sem of p.listSemantics()) p.setAttribute(sem, p.getAttribute(sem).clone());
+        if (p.getIndices()) p.setIndices(p.getIndices().clone());
+        transformPrimitive(p, M.mul(inv, node.getWorldMatrix()));
+        return p;
+      });
+      const joined = joinPrimitives(prims);
+      for (const p of prims) p.dispose();
+      const name = `${anchor.getName()}_${material?.getName() ?? 'mat'}_fijas`;
+      anchor.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(joined)));
+      for (const { node, mesh, prim } of items) {
+        mesh.removePrimitive(prim);
+        if (!mesh.listPrimitives().length && node.getMesh() === mesh) node.setMesh(null);
+      }
+      saved += items.length - 1;
+    }
+  }
+  return saved;
+}
 
 /** Rotación de corrección para que el eje "forward" local de la cámara quede como -Z. */
 const FORWARD_FIX = {
@@ -340,7 +431,19 @@ function measureWeapon({ pts, tris, axes }, cfg, name) {
     const { merged, f } = coverAt(loc, tris, fmax, d0, d1, mr);
     if (!merged.length) throw new Error(`${name}: ${label} sin geometría en la línea central (${spec.window})`);
     const mode = spec.mode ?? 'top';
-    if (mode === 'top') return toRig(f, merged[0][1], mr);
+    if (mode === 'top') {
+      // "skip": tramos de arriba que no son la mira (p. ej. el túnel que protege el poste del subfusil)
+      const k = spec.skip ?? 0;
+      if (k >= merged.length) throw new Error(`${name}: ${label}: skip ${k} con ${merged.length} tramos`);
+      return toRig(f, merged[k][1], mr);
+    }
+    if (mode === 'tube') {
+      // Tubo hueco (mira telescópica): el centro del primer hueco de más de 1 cm bajo la pared de arriba
+      for (let i = 0; i + 1 < merged.length; i++) {
+        if (merged[i][0] - merged[i + 1][1] >= 0.01) return toRig(f, (merged[i][0] + merged[i + 1][1]) / 2, mr);
+      }
+      throw new Error(`${name}: ${label} sin tubo hueco (${JSON.stringify(merged.slice(0, 4))})`);
+    }
     if (mode === 'aperture') {
       for (let i = 0; i + 1 < merged.length; i++) {
         const gap = merged[i][0] - merged[i + 1][1];
@@ -417,6 +520,16 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
   if (INFO) {
     console.log('  nodos:', root.listNodes().map((n) => n.getName() + (n.getCamera() ? ' (cámara)' : '')).join(', '));
     console.log('  nodos con malla:', root.listNodes().filter((n) => n.getMesh()).map((n) => `${n.getName()}${n.getSkin() ? ' (piel)' : ''}`).join(', '));
+    if (SPANS) {
+      for (const [n, tracks] of sourceTracks) {
+        console.log(`  tramos en movimiento de "${n}" (s):`);
+        for (const tr of tracks) {
+          if (!SPANS.test(tr.node.getName())) continue;
+          const spans = movingSpans(tr.times, tr.values, tr.size);
+          console.log(`    ${tr.node.getName().padEnd(18)} ${tr.path.padEnd(11)} ${spans.map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`).join(' ')}`);
+        }
+      }
+    }
     continue;
   }
 
@@ -427,7 +540,9 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
     const tracks = sourceTracks.get(spec.from);
     if (!tracks) throw new Error(`${slot}: el pack no trae el clip "${spec.from}"`);
     const { span } = clipSpan(tracks);
-    plan.push({ game, tracks, start: spec.start ?? span[0], end: spec.end ?? span[1] });
+    const segs = spec.segments ?? [[spec.start ?? span[0], spec.end ?? span[1]]];
+    if (!segs.length || segs.some(([a, b]) => !(b > a))) throw new Error(`${slot}/${game}: tramos inválidos ${JSON.stringify(segs)}`);
+    plan.push({ game, tracks, segs, mute: new Set(spec.mute ?? []) });
   }
   const idleTracks = sourceTracks.get(cfg.idle.from);
   if (!idleTracks) throw new Error(`${slot}: el pack no trae el clip "${cfg.idle.from}" (idle)`);
@@ -445,15 +560,35 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
   // Datos de cada clip de juego (antes de tocar la jerarquía)
   const clipData = new Map();
   for (const p of plan) {
+    for (const n of p.mute) byName(n);
     const byKey = new Map(p.tracks.map((tr) => [keyOf(tr), tr]));
+    const duration = p.segs.reduce((s, [a, b]) => s + b - a, 0);
     const data = new Map();
     for (const [key, t] of targets) {
       const tr = byKey.get(key);
-      data.set(key, tr
-        ? M.sliceTrack(tr.times, tr.values, tr.size, p.start, p.end, t.path === 'rotation')
-        : { times: Float32Array.from([0, p.end - p.start]), values: Float32Array.from([...t.rest, ...t.rest]) });
+      if (p.mute.has(t.node.getName())) {
+        const v = idleValue(key);
+        data.set(key, { times: Float32Array.from([0, duration]), values: Float32Array.from([...v, ...v]) });
+      } else if (!tr) {
+        data.set(key, { times: Float32Array.from([0, duration]), values: Float32Array.from([...t.rest, ...t.rest]) });
+      } else {
+        // Tramos uno tras otro; el primer fotograma de cada tramo siguiente se omite (cae en el mismo instante que el
+        // último del anterior: la costura se elige en la misma pose)
+        const T = [], V = [];
+        let off = 0;
+        for (const [k, [a, b]] of p.segs.entries()) {
+          const s = M.sliceTrack(tr.times, tr.values, tr.size, a, b, t.path === 'rotation');
+          for (let i = k ? 1 : 0; i < s.times.length; i++) {
+            T.push(s.times[i] + off);
+            for (let c = 0; c < tr.size; c++) V.push(s.values[i * tr.size + c]);
+          }
+          off += b - a;
+        }
+        data.set(key, { times: Float32Array.from(T), values: Float32Array.from(V) });
+      }
     }
-    clipData.set(p.game, { data, duration: p.end - p.start, from: `${cfg.clips[p.game].from} ${p.start.toFixed(3)}-${p.end.toFixed(3)} s` });
+    const segText = p.segs.map(([a, b]) => `${a.toFixed(3)}-${b.toFixed(3)}`).join(' + ');
+    clipData.set(p.game, { data, duration, from: `${cfg.clips[p.game].from} ${segText} s${p.mute.size ? ` (quietos: ${[...p.mute].join(', ')})` : ''}` });
   }
   {
     const data = new Map();
@@ -474,12 +609,14 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
   }
 
   // --- Espacio del rig: cámara en el origen mirando a -Z, en metros ---
-  const camNode = cfg.camera.node ? byName(cfg.camera.node) : root.listNodes().find((n) => n.getCamera());
-  if (!camNode) throw new Error(`${slot}: el pack no trae cámara (camera.node)`);
-  const camObj = camNode.getCamera();
+  const camPos = cfg.camera.position ?? null;
+  const camNode = cfg.camera.node ? byName(cfg.camera.node) : camPos ? null : root.listNodes().find((n) => n.getCamera());
+  if (!camNode && !camPos) throw new Error(`${slot}: el pack no trae cámara (camera.node o camera.position)`);
+  const camObj = camNode?.getCamera() ?? null;
   const hFov = cfg.camera.hFovDeg ?? (camObj?.getType() === 'perspective'
     ? (2 * Math.atan(Math.tan(camObj.getYFov() / 2) * (camObj.getAspectRatio() ?? 16 / 9)) * 180) / Math.PI : null);
-  const cam = M.decomposeUniform(camNode.getWorldMatrix());
+  // Sin nodo: la cámara elegida en el mundo del pack, sin giro (el eje "forward" del mundo pasa a -Z)
+  const cam = camNode ? M.decomposeUniform(camNode.getWorldMatrix()) : { t: camPos, q: [0, 0, 0, 1], s: 1 };
   const fix = FORWARD_FIX[cfg.camera.forward ?? '-Z'];
   if (!fix) throw new Error(`${slot}: camera.forward debe ser uno de ${Object.keys(FORWARD_FIX)}`);
   const qF = M.quatMul(cam.q, fix);
@@ -499,8 +636,8 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
   if (camObj) disposeTree(camNode); // la cámara de glTF del pack no se usa: su pose queda en packs.json
   // La cámara solo se conserva si colgaba del rig (p. ej. el hueso FPS_Camera_j_01); si no, se fue con lo demás
   let cameraNodeKept = null;
-  for (let p = camNode; !camNode.isDisposed() && p; p = p.getParentNode()) if (p === rigRoot) cameraNodeKept = camNode.getName();
-  console.log(`  rig: escala ${local.s.toFixed(5)}, cámara del pack en ${round(cam.t.map((x) => x * S), 4)} m (${camNode.getName()}, mira a ${cfg.camera.forward ?? '-Z'})`);
+  for (let p = camNode; camNode && !camNode.isDisposed() && p; p = p.getParentNode()) if (p === rigRoot) cameraNodeKept = camNode.getName();
+  console.log(`  rig: escala ${local.s.toFixed(5)}, cámara del pack en ${round(cam.t.map((x) => x * S), 4)} m (${camNode?.getName() ?? 'elegida'}, mira a ${cfg.camera.forward ?? '-Z'})`);
 
   // --- Clips nuevos (las pistas quietas en la pose de reposo en todos los clips se omiten) ---
   const buffer = root.listBuffers()[0];
@@ -586,6 +723,9 @@ for (const slot of slots.length ? slots : Object.keys(CONFIG)) {
   if (meas.rail) meas.rail = { from: scaled(meas.rail.from), to: scaled(meas.rail.to) };
   meas.length *= k;
   console.log(`  alza a punto de mira ${radius.toFixed(4)} m${cfg.sightRadius ? ` -> ${cfg.sightRadius} m (escala x${k.toFixed(4)})` : ''}`);
+
+  // --- Menos llamadas de dibujo (después de medir: las mallas por nombre ya no hacen falta) ---
+  if (cfg.joinStatic) console.log(`  mallas fijas juntadas: ${joinStaticMeshes(doc, rigRoot)} llamadas de dibujo menos`);
 
   // --- Escritura ---
   root.getAsset().generator = 'Cocora-Strike tools/import_fp_pack.mjs';

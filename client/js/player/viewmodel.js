@@ -21,6 +21,7 @@ import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
 import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
 import { hasFpPack, loadFpPack } from './fpPackRig.js';
+import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
   sampleBoxReload, createBoxSample, sampleRocketReload, sampleTubeReload, createRocketSample, sampleThrow, createThrowSample,
@@ -437,20 +438,32 @@ export class FirstPersonWeaponRig {
   }
 
   /**
+   * Pack de la ranura (clave de packs.json / PACK_VIEW): la propia ranura en las armas de fuego; en la ranura fists, el
+   * del arma blanca elegida (fpMelee.meleeFor; null = el machete por código con los brazos del soldado).
+   * @param {string} slot
+   * @returns {string | null}
+   */
+  packKeyOf(slot) {
+    const key = slot === 'fists' ? meleeFor(this.skins.fists)?.pack ?? null : slot;
+    return key && hasFpPack(key) ? key : null;
+  }
+
+  /**
    * Empieza a cargar el pack de la ranura (una vez). Mientras carga se ve el viewmodel de siempre; al estar listo (y
    * con sus shaders compilados) update() lo cambia sin salto: el arma actual baja y sube la del pack.
    * @param {string} slot
    */
   ensurePack(slot) {
-    if (!hasFpPack(slot)) return null;
-    let entry = this.packs.get(slot);
+    const key = this.packKeyOf(slot);
+    if (!key) return null;
+    let entry = this.packs.get(key);
     // Un pack que no cargó se vuelve a pedir (al equipar o recoger) pasado su tiempo de espera, que crece en cada fallo
     if (entry && !(entry.failed && performance.now() >= entry.retryAt)) return entry;
     const fails = entry?.fails || 0;
-    entry = { rig: null, failed: false, fails, retryAt: 0, evicted: false, ready: null };
-    this.packs.set(slot, entry);
+    entry = { slot, rig: null, failed: false, fails, retryAt: 0, evicted: false, ready: null };
+    this.packs.set(key, entry);
     const e = entry;
-    entry.ready = loadFpPack(slot)
+    entry.ready = loadFpPack(key)
       .then(async (rig) => {
         // El arma dejó de tenerse mientras cargaba (muerte, partida nueva): se libera sin usarla
         if (e.evicted) {
@@ -469,7 +482,8 @@ export class FirstPersonWeaponRig {
             console.warn('[viewmodel] no se pudo precompilar el pack', slot, err?.message || err);
           }
         }
-        // Las miras y el silenciador elegidos para esa ranura antes de que llegara el pack
+        // Las miras y el silenciador elegidos para esa ranura antes de que llegara el pack; el arma blanca elegida
+        if (rig.melee) this.attachMelee(rig);
         const cur = this.sightMount[slot];
         if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
         if (this.suppressorMount[slot]) rig.setSuppressor(true);
@@ -478,14 +492,14 @@ export class FirstPersonWeaponRig {
           return null;
         }
         e.rig = rig;
-        if (this.currentWeapon === slot) this.packSwapPending = true;
+        if (this.currentWeapon === slot && this.packKeyOf(slot) === key) this.packSwapPending = true;
         return rig;
       })
       .catch((err) => {
         e.failed = true;
         e.fails = fails + 1;
         e.retryAt = performance.now() + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** fails);
-        console.warn(`[viewmodel] sin pack de primera persona para ${slot} (reintento en ${Math.round((e.retryAt - performance.now()) / 1000)} s):`, err?.message || err);
+        console.warn(`[viewmodel] sin pack de primera persona para ${key} (reintento en ${Math.round((e.retryAt - performance.now()) / 1000)} s):`, err?.message || err);
         return null;
       });
     return entry;
@@ -498,17 +512,23 @@ export class FirstPersonWeaponRig {
    */
   syncPacks(unlocked) {
     if (!unlocked) return;
-    for (const slot in unlocked) if (unlocked[slot] && hasFpPack(slot) && !this.packs.has(slot)) this.ensurePack(slot);
-    for (const [slot, entry] of this.packs) {
-      if (unlocked[slot] || slot === this.currentWeapon) continue;
-      this.releasePack(slot, entry);
+    for (const slot in unlocked) {
+      if (!unlocked[slot]) continue;
+      const key = this.packKeyOf(slot);
+      if (key && !this.packs.has(key)) this.ensurePack(slot);
+    }
+    for (const [key, entry] of this.packs) {
+      // El arma blanca (fists) siempre se tiene; sí se libera el pack de una que ya no es la elegida (otra apariencia)
+      const owned = entry.slot === 'fists' || unlocked[entry.slot] || entry.slot === this.currentWeapon;
+      if (owned && this.packKeyOf(entry.slot) === key) continue;
+      this.releasePack(key, entry);
     }
   }
 
-  /** Libera el pack de una ranura (si aún carga, se libera al llegar). */
-  releasePack(slot, entry = this.packs.get(slot)) {
+  /** Libera el pack `key` de packs.json (si aún carga, se libera al llegar). */
+  releasePack(key, entry = this.packs.get(key)) {
     if (!entry) return;
-    this.packs.delete(slot);
+    this.packs.delete(key);
     entry.evicted = true;
     if (!entry.rig) return;
     if (this.activePack === entry.rig) this.showPack(null);
@@ -542,7 +562,7 @@ export class FirstPersonWeaponRig {
     const prev = this.activePack;
     if (prev && prev !== rig) {
       prev.root.visible = false;
-      prev.flash.visible = false;
+      if (prev.flash) prev.flash.visible = false;
       // El arma de la ranura vuelve a verse si sigue en la mano (pack quitado sin cambiar de arma)
       const old = this.models[prev.slot];
       if (old) old.visible = prev.slot === this.currentWeapon;
@@ -617,7 +637,39 @@ export class FirstPersonWeaponRig {
       this.models[k] = fresh;
       this.pivot.add(fresh);
     }
+    const meleeBefore = this.skins.fists;
     this.skins = { ...DEFAULT_WEAPON_SKINS, ...(skins || {}) };
+    if (this.skins.fists !== meleeBefore) this.onMeleeSkinChange();
+  }
+
+  /**
+   * Otra arma blanca en la ranura fists: con el mismo pack se cambia el modelo en la mano; con otro (o ninguno) se quita
+   * el anterior y, si está en la mano, se pide el nuevo (mientras carga, el machete por código).
+   */
+  onMeleeSkinChange() {
+    const key = this.packKeyOf('fists');
+    for (const [k, entry] of this.packs) {
+      if (entry.slot !== 'fists') continue;
+      if (k === key) {
+        if (entry.rig) this.attachMelee(entry.rig);
+      } else {
+        this.releasePack(k, entry);
+      }
+    }
+    if (this.currentWeapon === 'fists' && !this.activePack) this.ensurePack('fists');
+  }
+
+  /**
+   * Arma blanca elegida en la mano del pack: su entrada de fpMelee.js y su modelo (la misma apariencia que ven los
+   * demás) con materiales de primera persona; el anterior se libera como las armas de la ranura.
+   * @param {import('./fpPackRig.js').FpPackRig} rig
+   */
+  attachMelee(rig) {
+    const entry = meleeFor(this.skins.fists);
+    if (!entry) return;
+    const model = createWeaponVariantMesh('fists', this.skins.fists);
+    applyFirstPersonMaterials(model);
+    rig.setMelee(entry, model, (m) => disposeWeaponMesh(m, isSharedArmasV1Geometry));
   }
 
   setShirtColor(hex) {
@@ -662,6 +714,8 @@ export class FirstPersonWeaponRig {
       return;
     }
     if (weaponId === 'fists') {
+      // Pack del arma blanca: el siguiente golpe es un clip del pack (fpMelee.js); si no, el golpe por código
+      if (this.activePack?.slot === 'fists' && this.activePack.attack()) return;
       this.meleeProgress = 0.001;
       // Siguiente golpe distinto al anterior (tajo, revés, estocada)
       const n = MELEE_SWINGS.length;
@@ -876,7 +930,7 @@ export class FirstPersonWeaponRig {
     const pack = this.activePack;
     if (pack) {
       // Boca (o tapa del silenciador) del arma del pack, que sigue al clip
-      if (!this.pivot.visible) return null;
+      if (!this.pivot.visible || !pack.muzzle) return null;
       pack.getMuzzleWorld(_fpMuzzle);
       this.camera.worldToLocal(_fpMuzzle);
       return projectViewmodelPoint(_fpMuzzle, this.camera, worldCamera, Math.max(0.3, -_fpMuzzle.z), out);
@@ -1016,7 +1070,7 @@ export class FirstPersonWeaponRig {
     if (!this.pivot.visible) {
       this.flashLight.intensity = 0;
       // Pack recién cargado con el arma fuera de la vista (tercera persona, mira con máscara): se cambia ya, sin que se note
-      if (this.packSwapPending && !this.activePack) this.showPack(this.packs.get(this.currentWeapon)?.rig || null);
+      if (this.packSwapPending && !this.activePack) this.showPack(this.packs.get(this.packKeyOf(this.currentWeapon))?.rig || null);
       // Al volver a verse (p. ej. apuntar desde tercera persona) el arma sube a la mira desde la cadera, siempre igual
       this._adsS.value = 0;
       this._adsS.vel = 0;
@@ -1024,9 +1078,12 @@ export class FirstPersonWeaponRig {
     }
 
     const holder = this.models[this.currentWeapon];
+    // El arma de salida (el machete, equipado sin setWeapon) pide su pack la primera vez que se ve en primera persona
+    const curKey = this.packKeyOf(this.currentWeapon);
+    if (curKey && !this.packs.has(curKey)) this.ensurePack(this.currentWeapon);
     // Pack recién cargado con su ranura en la mano: cuando no se apunta ni se recarga, el arma actual baja (resorte de
     // equipar hacia 0) y abajo se cambia por el rig del pack, que sube con su clip de sacar (o con el del código)
-    const swapEntry = this.packSwapPending && !this.activePack ? this.packs.get(this.currentWeapon) : null;
+    const swapEntry = this.packSwapPending && !this.activePack ? this.packs.get(this.packKeyOf(this.currentWeapon)) : null;
     if (this.packSwapPending && !swapEntry?.rig) this.packSwapPending = false;
     const swapping = Boolean(swapEntry?.rig) && !info.reloading && !info.aimingZoom;
     if (swapping && this.equipBlend <= PACK_SWAP_AT) {

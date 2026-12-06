@@ -6,6 +6,7 @@
     "clips.<juego>.from = clip con nombre del pack; sin start/end se recorta a la UNIÓN de los tramos activos de sus pistas (primer y último fotograma con cambio). Un pack con todo en una sola línea de tiempo (DJMaesen) necesita start/end explícitos (s) por clip.",
     "Ventanas de mira y riel: [desde, hasta] m por detrás de la boca, en metros del rig ANTES del ajuste de sightRadius (usar --profile).",
     "Packs de DJMaesen (pistol, revolver, shotgun, smg, sniper): sin cámara (brazos para Unity colgados de la cámara del juego), camera.position = encuadre en cadera elegido con capturas (unidades del mundo del pack, mirando a +Z); una sola línea de tiempo: \"tramos\" documenta cómo se midieron los cortes (movimiento de piezas y muñecas, ver tools/import_fp_pack.mjs --info y el informe de la tarea 3); \"segments\" junta tramos con la costura en la pose quieta; \"mute\" deja nodos quietos en un clip.",
+    "Arma blanca (fists): pack de cuchillo de DJMaesen (knife1_animated.glb, \"knife Animated\"); \"melee\" mide la hoja del cuchillo en el espacio de su nodo (eje hacia la punta y lado del filo) y quita su malla; en el juego se cuelga el modelo del arma blanca elegida (client/js/player/fpMelee.js). De los dos packs de cuchillo del autor se usa este para el machete: sus brazos (malla de 7436 vértices, mangas y guantes negros, mismo esqueleto) son los del subfusil, el revólver y arms.glb, así todas las armas se ven con los mismos brazos; el otro (knife_animated.glb, bayoneta de 55 cm) trae antebrazos de piel con la manga remangada y otras proporciones. Los dos traen la misma estructura (respiración, cuatro golpes, bajar y subir). Capturas: armas-cc0-analisis/fp_task5/raw/strip_a.png y strip_b.png.",
     "Escopeta: de las dos de DJMaesen (shotgun_animated.glb, 2024, y shotgun_animated (1).glb, 2019) se usa la (1): su disparo + bombeo dura 0.87 s (cadencia del juego 0.78 s: x1.1) frente a 1.40 s con un levantón de 24° en cada bombeo (x1.8) de la otra, sus guantes negros casan con los de pistola, revólver y subfusil, y las dos traen la misma estructura (un cartucho en bucle de 1.067 s, bajar, sacar bombeando). Capturas: armas-cc0-analisis/fp_task3_packs/shotgun_choice/_shotguns.png."
   ],
   "srcRoot": "~/Downloads",
@@ -345,6 +346,37 @@
         "front": { "window": [0.78, 0.84], "mode": "tube" }
       },
       "rail": null
+    },
+    "fists": {
+      "download": {
+        "url": "https://sketchfab.com/3d-models/knife-animated-f3140db917cc43389c14b5b2536c1dc8",
+        "formato": "Sketchfab \"Download 3D Model\" -> glTF (.glb) guardado como \"animacioens brazos armas/knife1_animated.glb\" (CC BY 4.0, DJMaesen)."
+      },
+      "source": "animacioens brazos armas/knife1_animated.glb",
+      "root": "Object_4",
+      "metresPerUnit": 0.01,
+      "camera": {
+        "node": null,
+        "position": [0, 10, -40],
+        "forward": "+Z",
+        "hFovDeg": 85.6,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: root_01 (de donde cuelgan los dos brazos, el punto de la cámara de Unity) está en (0, 9.6, -40.5); encuadre en cadera elegido con capturas"
+      },
+      "tramos": "Línea de tiempo única \"anims\" (4.83 s, 30 fps), medida con la posición y el giro del cuchillo, la velocidad de su punta y las muñecas (armas-cc0-analisis/fp_task5/raw: strip_b, atk1, atk2, atk34): 0-1.33 respiración en la guardia (cuchillo al frente arriba a la izquierda, filo hacia delante; en 1.33-1.37 quieto); 1.37-2.00 revés: prepara a la izquierda junto a la cara (1.37-1.43) y corta hacia la derecha y al frente (punta a 15 m/s en 1.47-1.50, golpe en 1.48 = 0.117 s del clip), se queda a la derecha y vuelve a la guardia; 2.03-2.67 tajo en diagonal: sube arriba a la derecha (2.07-2.10, fuera de cuadro) y baja hacia la izquierda (17 m/s en 2.13-2.17, golpe en 2.15 = 0.117 s), se queda abajo a la izquierda y vuelve; 2.70-3.40 voltea el cuchillo a agarre invertido y apuñala hacia abajo (2.73-2.87, golpe ~0.15 s), lo mantiene y lo vuelve a voltear; 3.43-4.13 con la hoja invertida en el puño, golpe al frente (3.47-3.60, golpe ~0.15 s), lo mantiene y vuelve; 4.13-4.47 baja fuera de cuadro; 4.47-4.83 sube a la guardia (= t 0). impact = instante del golpe en el clip (fpMelee.attackSpeed).",
+      "drop": ["L_arm_Pole", "R_arm_Pole"],
+      "clips": {
+        "draw": { "from": "anims", "start": 4.467, "end": 4.833 },
+        "holster": { "from": "anims", "start": 4.133, "end": 4.467 },
+        "slash": { "from": "anims", "start": 1.367, "end": 2.0, "impact": 0.117 },
+        "slash2": { "from": "anims", "start": 2.033, "end": 2.667, "impact": 0.117 },
+        "stab": { "from": "anims", "start": 2.7, "end": 3.4, "impact": 0.15 },
+        "jab": { "from": "anims", "start": 3.433, "end": 4.133, "impact": 0.15 }
+      },
+      "idle": { "from": "anims", "at": "start", "duration": 1 },
+      "materials": {},
+      "melee": { "blade": { "axis": "+Y", "edge": "+Z" }, "dropMesh": true },
+      "weapon": { "node": "knife", "meshes": ["knife_knife_0"] },
+      "parts": {}
     }
   }
 }

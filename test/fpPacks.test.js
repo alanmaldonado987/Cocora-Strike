@@ -2,6 +2,7 @@
 // Packs de primera persona (brazos + arma animados, tools/import_fp_pack.mjs): cada ranura de
 // client/assets/models/fp/packs.json trae su GLB ligero con los clips de juego, la pose de la cámara del animador y
 // la boca y la línea de mira del arma del pack medidas en el espacio del rig (metros, cámara en el origen mirando a -Z).
+// Los packs de arma blanca ("melee", ranura fists) traen en su lugar la hoja medida y el instante del golpe de cada clip.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,11 +14,15 @@ import { sliceTrack, sampleTrack, activeSpan, principalAxes, compose, decomposeU
 
 const FP_DIR = new URL('../client/assets/models/fp/', import.meta.url);
 const MAX_BYTES = 3 * 1024 * 1024;
-/** Clips de juego (y las fases de las recargas cartucho a cartucho y de revólver, ver fpPackState.reloadPhases). */
+/**
+ * Clips de juego (y las fases de las recargas cartucho a cartucho y de revólver, ver fpPackState.reloadPhases; y los
+ * golpes de arma blanca, fpMelee.js).
+ */
 const GAME_CLIPS = new Set(['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster', 'inspect',
-  'reload_start', 'reload_insert', 'reload_end', 'reload_pump', 'reload_open', 'reload_close']);
-/** Ranuras con pack: las 7 armas de fuego principales. */
-const REQUIRED = ['assault_rifle', 'rifle', 'pistol', 'revolver', 'shotgun', 'smg', 'sniper'];
+  'reload_start', 'reload_insert', 'reload_end', 'reload_pump', 'reload_open', 'reload_close',
+  'slash', 'slash2', 'stab', 'jab']);
+/** Ranuras con pack: las 7 armas de fuego principales y el arma blanca (machete). */
+const REQUIRED = ['assault_rifle', 'rifle', 'pistol', 'revolver', 'shotgun', 'smg', 'sniper', 'fists'];
 
 /**
  * Distancia alza -> punto de mira (m) por ranura: pistola y revólver cortos; en el francotirador es el tramo medido del
@@ -74,8 +79,15 @@ for (const [slot, pack] of Object.entries(packs.slots ?? {})) {
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
     const listed = Object.entries(pack.clips ?? {});
     assert.ok(listed.length > 0, 'sin clips');
-    // Quieto y recarga siempre (el AKM solo trae recarga: sacar y disparo se completan por código en el cliente)
-    for (const name of ['idle', 'reload']) assert.ok(pack.clips[name] > 0, `${slot}: falta el clip ${name}`);
+    // Quieto y recarga siempre (el AKM solo trae recarga: sacar y disparo se completan por código en el cliente); las
+    // armas blancas, quieto, sacar y al menos un golpe con su instante de impacto dentro del clip
+    const required = pack.melee ? ['idle', 'draw'] : ['idle', 'reload'];
+    for (const name of required) assert.ok(pack.clips[name] > 0, `${slot}: falta el clip ${name}`);
+    if (pack.melee) {
+      const hits = Object.entries(pack.melee.impacts ?? {});
+      assert.ok(hits.length > 0, `${slot}: sin golpes`);
+      for (const [name, t] of hits) assert.ok(t > 0 && t < pack.clips[name], `${slot}/${name}: impacto ${t} fuera del clip`);
+    }
     for (const [name, duration] of listed) {
       assert.ok(GAME_CLIPS.has(name), `${slot}: clip ${name} no es un nombre de juego`);
       const clip = clips.get(name);
@@ -101,6 +113,16 @@ for (const [slot, pack] of Object.entries(packs.slots ?? {})) {
     let hasNode = false;
     if (cam.node) hasNode = !!(await loadPack(pack.file)).scene.getObjectByName(cam.node);
     assert.ok(hasPose || hasNode, `${slot}: sin pose ni nodo de cámara`);
+    if (pack.melee) {
+      // Arma blanca: la hoja delante de la cámara, de la guarda hacia la punta (35 cm a 1.2 m) y su eje y filo unitarios
+      const { rig, local, length } = pack.melee.blade;
+      for (const k of ['grip', 'guard', 'tip']) assert.ok(isVec(rig[k]) && rig[k][2] < 0, `${slot}: hoja ${k} ${rig[k]}`);
+      for (const k of ['pommel', 'grip', 'guard', 'tip', 'axis', 'edge']) assert.ok(isVec(local[k]), `${slot}: melee.blade.local.${k}`);
+      assert.ok(length > 0.15 && length < 1.2, `${slot}: hoja de ${length} m`);
+      assert.ok(Math.abs(Math.hypot(...local.axis) - 1) < 1e-6 && Math.abs(Math.hypot(...local.edge) - 1) < 1e-6);
+      assert.ok(Math.abs(local.axis.reduce((s, x, k) => s + x * local.edge[k], 0)) < 1e-6, `${slot}: eje y filo no perpendiculares`);
+      return;
+    }
     assert.ok(isVec(pack.muzzle), `${slot}: boca`);
     assert.ok(isVec(pack.sight?.rear) && isVec(pack.sight?.front), `${slot}: línea de mira`);
     // Delante de la cámara (que mira a -Z), en orden alza -> punto de mira -> boca, abajo y a la derecha en reposo
@@ -123,7 +145,10 @@ for (const [slot, pack] of Object.entries(packs.slots ?? {})) {
     const weapon = gltf.scene.getObjectByName(pack.weapon.node);
     const toRig = (v) => weapon.localToWorld(new THREE.Vector3(...v)).toArray();
     const L = pack.weapon.local;
-    const pairs = [['muzzle', L.muzzle, pack.muzzle], ['rear', L.rear, pack.sight.rear], ['front', L.front, pack.sight.front]];
+    const B = pack.melee?.blade;
+    const pairs = B
+      ? [['hoja.grip', B.local.grip, B.rig.grip], ['hoja.guard', B.local.guard, B.rig.guard], ['hoja.tip', B.local.tip, B.rig.tip]]
+      : [['muzzle', L.muzzle, pack.muzzle], ['rear', L.rear, pack.sight.rear], ['front', L.front, pack.sight.front]];
     if (pack.rail) pairs.push(['rail.from', L.rail.from, pack.rail.from], ['rail.to', L.rail.to, pack.rail.to]);
     for (const [name, local, rig] of pairs) {
       const got = toRig(local);

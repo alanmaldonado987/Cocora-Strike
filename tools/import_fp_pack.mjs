@@ -48,6 +48,12 @@
 //      "aperture" = centro del agujero del alza (M4), "tube" = centro del primer hueco de más de 1 cm bajo la pared de
 //      arriba (el eje del tubo de una mira telescópica). "rail" (opcional, misma ventana) da la línea superior del riel
 //      para montar ópticas. Todo también en el espacio del nodo del arma ("weapon.node"), para seguirla al animarse.
+//   6. Armas blancas ("melee": el pack de cuchillo de la ranura fists): sin boca ni miras. Se mide la hoja en el espacio
+//      del nodo del arma (measureBlade: pomo, centro del mango, guarda y punta sobre el eje "melee.blade.axis", con el
+//      filo hacia "melee.blade.edge") y, con "melee.dropMesh", la malla del cuchillo del pack se quita después de medir:
+//      en el juego se cuelga de ese nodo el modelo del arma blanca elegida (fpMelee.js), con su guarda en la guarda medida.
+//      "impact" de cada clip de ataque = instante (s del clip) en que la hoja golpea (la punta a su máxima velocidad):
+//      el cliente acelera el clip para que caiga en el golpe del juego (fpMelee.attackSpeed).
 //
 // Fuentes: tools/fp_packs.json → "packs".<ranura>.source/metaFrom/textureDir son relativas a la carpeta de los packs
 // (srcRoot, por defecto ~/Downloads; --src <dir> o FP_PACKS_SRC la cambian). "download" de cada pack dice de dónde
@@ -88,10 +94,13 @@ const MAX_TRIS = 30000;
  * Clips de juego. Además de los de siempre, las recargas por fases (escopeta y revólver, ver fpPackState.js):
  * reload_start (preparar: girar el arma y abrir), reload_insert (un cartucho, en bucle), reload_end (volver sin
  * bombear), reload_pump (volver bombeando: escopeta vacía), reload_open (revólver: abrir el tambor y expulsar) y
- * reload_close (cerrar el tambor y volver).
+ * reload_close (cerrar el tambor y volver). Armas blancas (fpMelee.js): slash (revés: prepara a la izquierda y corta
+ * hacia la derecha), slash2 (tajo en diagonal de arriba a la derecha hacia abajo a la izquierda), stab (puñalada con la
+ * hoja invertida) y jab (golpe al frente con la hoja invertida en el puño).
  */
 const GAME_CLIPS = ['draw', 'idle', 'fire', 'reload', 'reload_empty', 'holster', 'inspect',
-  'reload_start', 'reload_insert', 'reload_end', 'reload_pump', 'reload_open', 'reload_close'];
+  'reload_start', 'reload_insert', 'reload_end', 'reload_pump', 'reload_open', 'reload_close',
+  'slash', 'slash2', 'stab', 'jab'];
 
 const args = process.argv.slice(2);
 const INFO = args.includes('--info');
@@ -475,6 +484,44 @@ function measureWeapon({ pts, tris, axes }, cfg, name) {
   return out;
 }
 
+/** Ejes locales con nombre ("+Y", "-Z", ...) de la configuración. */
+const AXIS = { '+X': [1, 0, 0], '-X': [-1, 0, 0], '+Y': [0, 1, 0], '-Y': [0, -1, 0], '+Z': [0, 0, 1], '-Z': [0, 0, -1] };
+
+/**
+ * Hoja de un arma blanca del pack en el espacio del nodo del arma: con el eje de la hoja (hacia la punta) y el lado del
+ * filo de "melee.blade" (ejes locales), el pomo (lo más atrás), la punta (lo más adelante), la guarda (el tramo más ancho
+ * hacia el filo y el lomo: la cruz) y el centro del mango (entre pomo y guarda, en el centro de su sección).
+ * @returns {{ axis: number[], edge: number[], pommel: number[], grip: number[], guard: number[], tip: number[] }}
+ */
+function measureBlade(root, cfg, weaponNode, name) {
+  const { pts } = weaponGeometry(root, cfg.weapon);
+  const toLocal = M.invert(weaponNode.getWorldMatrix());
+  const axis = AXIS[cfg.melee.blade.axis];
+  const edge = AXIS[cfg.melee.blade.edge];
+  if (!axis || !edge || M.dot(axis, edge) !== 0) throw new Error(`${name}: melee.blade.axis/edge deben ser ejes distintos (${Object.keys(AXIS)})`);
+  const side = M.cross(axis, edge);
+  const loc = pts.map((p) => { const l = M.apply(toLocal, p); return [M.dot(l, axis), M.dot(l, edge), M.dot(l, side)]; });
+  let a0 = Infinity, a1 = -Infinity;
+  for (const p of loc) { a0 = Math.min(a0, p[0]); a1 = Math.max(a1, p[0]); }
+  // Secciones de 1/40 del largo: la más ancha (filo + lomo) es la guarda
+  const N = 40, step = (a1 - a0) / N;
+  const bins = Array.from({ length: N }, () => ({ e0: Infinity, e1: -Infinity, s0: Infinity, s1: -Infinity }));
+  for (const p of loc) {
+    const b = bins[Math.min(N - 1, Math.floor((p[0] - a0) / step))];
+    b.e0 = Math.min(b.e0, p[1]); b.e1 = Math.max(b.e1, p[1]); b.s0 = Math.min(b.s0, p[2]); b.s1 = Math.max(b.s1, p[2]);
+  }
+  let g = 0;
+  for (let i = 1; i < N; i++) if (bins[i].e1 - bins[i].e0 > bins[g].e1 - bins[g].e0) g = i;
+  if (g < 2 || g > N - 4) throw new Error(`${name}: guarda no encontrada (tramo ${g} de ${N})`);
+  // Centro de la sección del mango (los tramos entre el pomo y la guarda)
+  let ce = 0, cs = 0, n = 0;
+  for (let i = 0; i < g; i++) { if (bins[i].e1 < bins[i].e0) continue; ce += (bins[i].e0 + bins[i].e1) / 2; cs += (bins[i].s0 + bins[i].s1) / 2; n++; }
+  ce /= n; cs /= n;
+  const at = (a) => [0, 1, 2].map((k) => a * axis[k] + ce * edge[k] + cs * side[k]);
+  const guardA = a0 + (g + 0.5) * step;
+  return { axis, edge, pommel: at(a0), grip: at((a0 + guardA) / 2), guard: at(guardA), tip: at(a1) };
+}
+
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO()
   .registerExtensions(ALL_EXTENSIONS)
@@ -641,6 +688,8 @@ for (const slot of slots.length ? slots.filter((s) => s !== 'arms') : Object.key
     const { span } = clipSpan(tracks);
     const segs = spec.segments ?? [[spec.start ?? span[0], spec.end ?? span[1]]];
     if (!segs.length || segs.some(([a, b]) => !(b > a))) throw new Error(`${slot}/${game}: tramos inválidos ${JSON.stringify(segs)}`);
+    const len = segs.reduce((s, [a, b]) => s + b - a, 0);
+    if (spec.impact !== undefined && !(spec.impact > 0 && spec.impact < len)) throw new Error(`${slot}/${game}: impact ${spec.impact} fuera del clip (${len.toFixed(3)} s)`);
     plan.push({ game, tracks, segs, mute: new Set(spec.mute ?? []) });
   }
   const idleTracks = sourceTracks.get(cfg.idle.from);
@@ -806,6 +855,63 @@ for (const slot of slots.length ? slots.filter((s) => s !== 'arms') : Object.key
 
   // --- Medidas (pose quieta, espacio del rig) ---
   const weaponNode = byName(cfg.weapon.node);
+  const authorName = (meta.author ?? '').replace(/\s*\(.*\)\s*$/, '');
+  const authorUrl = /\((https?:[^)]+)\)/.exec(meta.author ?? '')?.[1] ?? null;
+  const credits = () => ({
+    title: meta.title,
+    author: authorName,
+    authorUrl,
+    license: (meta.license ?? '').replace(/\s*\(.*\)\s*$/, ''),
+    licenseUrl: /\((https?:[^)]+)\)/.exec(meta.license ?? '')?.[1] ?? null,
+    url: meta.source,
+  });
+  const cameraMeta = () => ({
+    node: cameraNodeKept,
+    position: [0, 0, 0],
+    quaternion: [0, 0, 0, 1],
+    hFovDeg: hFov && round(hFov, 1),
+    fovDeg: hFov ? round((2 * Math.atan(Math.tan((hFov * Math.PI) / 360) * (9 / 16)) * 180) / Math.PI, 1) : null,
+    note: `${cfg.camera.note ?? ''}; fovDeg = vertical a 16:9`.replace(/^; /, ''),
+  });
+  if (cfg.melee) {
+    // Arma blanca: la hoja en el espacio del nodo del arma (y en el rig, en reposo); sin boca, miras ni escala a tamaño real
+    const blade = measureBlade(root, cfg, weaponNode, slot);
+    const W = weaponNode.getWorldMatrix();
+    const rigOf = (p) => round(M.apply(W, p));
+    const lenRig = Math.hypot(...[0, 1, 2].map((c) => M.apply(W, blade.tip)[c] - M.apply(W, blade.pommel)[c]));
+    if (cfg.melee.dropMesh) for (const n of cfg.weapon.meshes ?? []) disposeTree(byName(n));
+    root.getAsset().generator = 'Cocora-Strike tools/import_fp_pack.mjs';
+    root.getAsset().extras = { title: meta.title, author: meta.author, license: meta.license, source: meta.source };
+    await doc.transform(prune(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    const outFile = `${slot}.glb`;
+    await io.write(path.join(OUT_DIR, outFile), doc);
+    const bytes = fs.statSync(path.join(OUT_DIR, outFile)).size;
+    const loc7 = (p) => round(p, 5);
+    packs.slots[slot] = {
+      file: outFile,
+      ...credits(),
+      bytes,
+      triangles: Math.round(countTris(root)),
+      scale: Number(local.s.toPrecision(7)),
+      clips: Object.fromEntries(GAME_CLIPS.filter((g) => clipData.has(g)).map((g) => [g, round(clipData.get(g).duration, 3)])),
+      camera: cameraMeta(),
+      melee: {
+        impacts: Object.fromEntries(Object.entries(cfg.clips).filter(([, s]) => s.impact !== undefined).map(([g, s]) => [g, s.impact])),
+        blade: {
+          node: cfg.weapon.node,
+          length: round(lenRig, 3),
+          local: { axis: blade.axis, edge: blade.edge, pommel: loc7(blade.pommel), grip: loc7(blade.grip), guard: loc7(blade.guard), tip: loc7(blade.tip) },
+          rig: { grip: rigOf(blade.grip), guard: rigOf(blade.guard), tip: rigOf(blade.tip) },
+        },
+      },
+      weapon: { node: cfg.weapon.node },
+      parts: cfg.parts ?? {},
+    };
+    console.log(`  ${outFile}: ${(sourceBytes / 1048576).toFixed(1)} MB -> ${(bytes / 1048576).toFixed(2)} MB, ${Math.round(before)} -> ${Math.round(countTris(root))} tri`);
+    console.log(`  hoja del pack ${lenRig.toFixed(3)} m · guarda ${rigOf(blade.guard)} · punta ${rigOf(blade.tip)}${cfg.melee.dropMesh ? ' (malla quitada)' : ''}`);
+    continue;
+  }
   const meas = measureWeapon(weaponGeometry(root, cfg.weapon), cfg, slot);
   const toLocal = M.invert(weaponNode.getWorldMatrix());
   // 7 cifras significativas: el espacio del hueso puede tener escala ~80 (AKM) y 4 decimales serían 8 mm
@@ -836,28 +942,14 @@ for (const slot of slots.length ? slots.filter((s) => s !== 'arms') : Object.key
   const bytes = fs.statSync(path.join(OUT_DIR, outFile)).size;
 
   for (const p of Object.values(cfg.parts)) if (p) byName(p);
-  const authorName = (meta.author ?? '').replace(/\s*\(.*\)\s*$/, '');
-  const authorUrl = /\((https?:[^)]+)\)/.exec(meta.author ?? '')?.[1] ?? null;
   packs.slots[slot] = {
     file: outFile,
-    title: meta.title,
-    author: authorName,
-    authorUrl,
-    license: (meta.license ?? '').replace(/\s*\(.*\)\s*$/, ''),
-    licenseUrl: /\((https?:[^)]+)\)/.exec(meta.license ?? '')?.[1] ?? null,
-    url: meta.source,
+    ...credits(),
     bytes,
     triangles: Math.round(countTris(root)),
     scale: Number((local.s * k).toPrecision(7)),
     clips: Object.fromEntries(GAME_CLIPS.filter((g) => clipData.has(g)).map((g) => [g, round(clipData.get(g).duration, 3)])),
-    camera: {
-      node: cameraNodeKept,
-      position: [0, 0, 0],
-      quaternion: [0, 0, 0, 1],
-      hFovDeg: hFov && round(hFov, 1),
-      fovDeg: hFov ? round((2 * Math.atan(Math.tan((hFov * Math.PI) / 360) * (9 / 16)) * 180) / Math.PI, 1) : null,
-      note: `${cfg.camera.note ?? ''}; fovDeg = vertical a 16:9`.replace(/^; /, ''),
-    },
+    camera: cameraMeta(),
     muzzle: round(meas.muzzle),
     sight: { rear: round(meas.rear), front: round(meas.front) },
     rail: meas.rail && { from: round(meas.rail.from), to: round(meas.rail.to) },

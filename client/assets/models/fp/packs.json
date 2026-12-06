@@ -134,6 +134,64 @@
         "trigger": "Trigger_j_054"
       }
     },
+    "fists": {
+      "file": "fists.glb",
+      "title": "knife Animated",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/knife-animated-f3140db917cc43389c14b5b2536c1dc8",
+      "bytes": 489608,
+      "triangles": 13700,
+      "scale": 0.01,
+      "clips": {
+        "draw": 0.366,
+        "idle": 1,
+        "holster": 0.334,
+        "slash": 0.633,
+        "slash2": 0.634,
+        "stab": 0.7,
+        "jab": 0.7
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: root_01 (de donde cuelgan los dos brazos, el punto de la cámara de Unity) está en (0, 9.6, -40.5); encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "melee": {
+        "impacts": {
+          "slash": 0.117,
+          "slash2": 0.117,
+          "stab": 0.15,
+          "jab": 0.15
+        },
+        "blade": {
+          "node": "knife",
+          "length": 0.344,
+          "local": {
+            "axis": [0, 1, 0],
+            "edge": [0, 0, 1],
+            "pommel": [0, -7.43159, -0.00891],
+            "grip": [0, -0.33316, -0.00891],
+            "guard": [0, 6.76527, -0.00891],
+            "tip": [0, 26.98503, -0.00891]
+          },
+          "rig": {
+            "grip": [0.1709, -0.0451, -0.6049],
+            "guard": [0.1056, -0.0205, -0.5918],
+            "tip": [-0.0803, 0.0495, -0.5545]
+          }
+        }
+      },
+      "weapon": {
+        "node": "knife"
+      },
+      "parts": {}
+    },
     "pistol": {
       "file": "pistol.glb",
       "title": "animated pistol",

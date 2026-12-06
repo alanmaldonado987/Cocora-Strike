@@ -427,13 +427,15 @@ export function disposeWeaponMesh(mesh, isSharedGeometry = () => false) {
   });
 }
 
-// Machete cafetero procedural (~0.52 m), el arma blanca original del juego
+// Machete cafetero procedural (~0.52 m), el arma blanca original del juego. El metal y la rugosidad de la hoja y la
+// guarda solo los usa el material de primera persona (fpWeaponMaterial.js: acero y latón con el reflejo del entorno en
+// la mano); en tercera persona, en el suelo y en la armería el toon solo toma el color
 let _cafetero = null;
 function createCafeteroMachete() {
   if (!_cafetero) {
     const walnut = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#5b3a1e' }));
-    const brass = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#c9a227' }));
-    const steel = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#cfd6dc' }));
+    const brass = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#c9a227', metalness: 0.85, roughness: 0.4 }));
+    const steel = toToonMaterial(new THREE.MeshStandardMaterial({ color: '#cfd6dc', metalness: 0.75, roughness: 0.32 }));
     const parts = [];
     const grip = new THREE.CylinderGeometry(0.018, 0.022, 0.14, 10);
     grip.rotateX(Math.PI / 2);

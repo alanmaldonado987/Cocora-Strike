@@ -12,6 +12,10 @@
 //
 // Las piezas que siguen al arma animada (boca con su fogonazo, silenciador, montaje de la óptica) son hijas del hueso
 // del arma: se colocan una vez en la pose de reposo (= idle) con Object3D.attach y después el mixer las lleva.
+//
+// Packs de arma blanca (packs.json "melee", la ranura fists): sin boca, miras ni apuntado. El modelo del arma blanca
+// elegida (el machete cafetero; fpMelee.js dice cuál y con qué golpes) se cuelga del hueso del arma del pack con su
+// guarda en la guarda medida (setMelee) y cada golpe es un clip del pack (attack).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -24,7 +28,8 @@ import { createSuppressorModel } from './suppressorModel.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
-import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep } from './fpPackState.js';
+import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
+import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
 
 const BASE = '/assets/models/fp/';
 
@@ -63,6 +68,8 @@ const BASE = '/assets/models/fp/';
  *  - looks: retoque por material del pack en mano (`tone` multiplica el color, `env` el reflejo del entorno). El AKM
  *    trae metal 1 en casi todo el cuerpo (del FBX) y con el entorno del arma en mano se veía cromado: se oscurece a
  *    pavonado.
+ *  - Armas blancas (fists): sin apuntado, retoque, montaje ni cerrojo; `hip`/`hipRot` encuadran el arma blanca larga
+ *    (el machete mide 0.62 m, el cuchillo del pack 0.34 m) y la carrera la lleva abajo a la derecha.
  */
 export const PACK_VIEW = Object.freeze({
   assault_rifle: Object.freeze({
@@ -163,6 +170,18 @@ export const PACK_VIEW = Object.freeze({
     cycleFire: true,
     mount: null,
     bolt: null
+  }),
+  // Arma blanca (brazos y golpes del cuchillo de DJMaesen con el machete cafetero en la mano, fpMelee.js)
+  fists: Object.freeze({
+    fov: 55,
+    hip: [0.1, -0.07, 0],
+    hipRot: [0, 0, 0],
+    grip: 'R_wrist_027',
+    sprint: Object.freeze([0, 0, 0, -0.1, 0.15, 0.15]),
+    arms: Object.freeze(['arms']),
+    recoil: 0,
+    mount: null,
+    bolt: null
   })
 });
 
@@ -227,19 +246,21 @@ const vec = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
 export class FpPackRig {
   /**
-   * @param {string} slot
+   * @param {string} key clave del pack en packs.json y PACK_VIEW (la ranura en las armas de fuego)
    * @param {any} meta entrada de packs.json
    * @param {{ scene: THREE.Group, animations: THREE.AnimationClip[] }} gltf
    */
-  constructor(slot, meta, gltf) {
-    this.slot = slot;
+  constructor(key, meta, gltf) {
+    this.key = key;
+    /** Ranura del juego que sostiene: la del pack, o fists en un pack de arma blanca (varios pueden servirla). */
+    this.slot = meta.melee ? 'fists' : key;
     this.meta = meta;
-    this.view = PACK_VIEW[slot];
+    this.view = PACK_VIEW[key];
     this.fov = this.view.fov || meta.camera?.fovDeg || 60;
     /** @type {Record<string, number>} duraciones de los clips de juego */
     this.clips = { ...meta.clips };
     this.root = new THREE.Group();
-    this.root.name = `fp_pack_${slot}`;
+    this.root.name = `fp_pack_${key}`;
     this.root.visible = false;
     this.scene = gltf.scene;
     this.root.add(this.scene);
@@ -291,6 +312,16 @@ export class FpPackRig {
     this.scene.updateMatrixWorld(true);
     const weapon = this.scene.getObjectByName(meta.weapon.node);
     this.weaponNode = weapon;
+    /** Arma blanca (packs.json melee): golpes y modelo en la mano en lugar de boca, miras y apuntado. */
+    this.melee = meta.melee || null;
+    this.meleeEntry = null;
+    this.meleeModel = null;
+    this._meleeRelease = null;
+    this.meleeIndex = -1;
+    if (this.melee) {
+      this.initMelee();
+      return;
+    }
     const rear = vec(meta.sight.rear);
     const front = vec(meta.sight.front);
     /** Hacia la boca y hacia arriba del arma (ortonormales). */
@@ -307,7 +338,7 @@ export class FpPackRig {
 
     // Boca (fogonazo y silenciador): +Z hacia fuera del cañón
     this.muzzle = this.anchorAt(vec(meta.muzzle), 'fp_pack_muzzle');
-    this.flash = createMuzzleFlash(muzzleFlashScale(slot));
+    this.flash = createMuzzleFlash(muzzleFlashScale(this.slot));
     this.muzzle.add(this.flash);
     // Montaje de ópticas: riel medido o, sin riel, el de PACK_VIEW sobre el cajón
     let mountPoint = null;
@@ -342,6 +373,98 @@ export class FpPackRig {
         this.bolt = { node: b, rest: b.position.clone(), delta: _v2.sub(_v).clone(), dur: this.view.bolt.dur };
       }
     }
+  }
+
+  /**
+   * Arma blanca: sin boca, fogonazo, montaje, apuntado ni cerrojo. El pivote es la mano derecha en reposo, como en las
+   * armas de fuego; la escala de mundo del hueso del arma (el modelo del arma blanca está en metros) se anota aquí.
+   */
+  initMelee() {
+    const gripBone = this.scene.getObjectByName(this.view.grip);
+    this.grip = gripBone ? gripBone.getWorldPosition(new THREE.Vector3()) : vec(this.melee.blade.rig.grip);
+    this.hipPos = this.grip.clone().add(vec(this.view.hip));
+    this.hipRot = this.view.hipRot;
+    this.bladeScale = this.weaponNode ? this.weaponNode.getWorldScale(_v).x : 1;
+    this.muzzle = null;
+    this.flash = null;
+    this.mountPoint = null;
+    this.mountAnchor = null;
+    this.sightMount = null;
+    this.suppressor = null;
+    this.adsQuat = new THREE.Quaternion();
+    this.adsPos = this.grip.clone();
+    this.adsPosAlt = null;
+    this.adsNear = 0.01;
+    this.boltT = 0;
+    this.bolt = null;
+    // Giro de la muñeca del arma blanca (setMelee): la mano derecha y el nodo del que cuelga el arma giran juntos
+    // alrededor del filo, en la articulación de la muñeca (los dos nodos coinciden en el pack: mismo origen y giro)
+    this.meleeTilt = 0;
+    this._tiltHolder = this.weaponNode?.parent && this.weaponNode.parent !== this.scene ? this.weaponNode.parent : null;
+    this._tiltWrist = gripBone && gripBone !== this._tiltHolder ? gripBone : null;
+    this._tiltEdge = vec(this.melee.blade.local.edge);
+    this._tiltQ = new THREE.Quaternion();
+    this._tiltBaseH = new THREE.Quaternion();
+    this._tiltBaseW = new THREE.Quaternion();
+    this._tilted = false;
+    if (this._tiltHolder && this._tiltWrist) {
+      const qa = this._tiltHolder.getWorldQuaternion(new THREE.Quaternion());
+      const qb = this._tiltWrist.getWorldQuaternion(new THREE.Quaternion());
+      const far = this._tiltHolder.getWorldPosition(_v).distanceTo(this._tiltWrist.getWorldPosition(_v2)) > 0.005;
+      if (qa.angleTo(qb) > 0.02 || far) this._tiltHolder = null; // otro pack: la muñeca no es el nodo del arma
+    }
+  }
+
+  /**
+   * Arma blanca en la mano: su entrada de fpMelee.js (golpes) y su modelo (con materiales de primera persona), colgado del
+   * hueso del arma del pack con la guarda, la punta y el filo de la hoja medida (fpMelee.meleeAttachMatrix). El anterior
+   * se quita y se entrega a `release`. Solo cambia al cambiar de arma blanca.
+   * @param {import('./fpMelee.js').MeleeEntry} entry
+   * @param {THREE.Object3D} model
+   * @param {(obj: THREE.Object3D) => void} [release]
+   */
+  setMelee(entry, model, release) {
+    if (!this.melee || !this.weaponNode) return;
+    this.clearMeleeModel();
+    this.meleeEntry = entry;
+    this.meleeIndex = -1;
+    this.meleeTilt = this._tiltHolder ? entry.tilt || 0 : 0;
+    if (!model) return;
+    _m.fromArray(meleeAttachMatrix(entry.model, this.melee.blade.local, this.bladeScale));
+    _m.decompose(model.position, model.quaternion, model.scale);
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = false;
+      o.receiveShadow = false;
+    });
+    this.weaponNode.add(model);
+    this.meleeModel = model;
+    this._meleeRelease = release || null;
+  }
+
+  /** Quita el modelo del arma blanca de la mano (y lo entrega a quien lo creó para liberarlo). */
+  clearMeleeModel() {
+    const m = this.meleeModel;
+    if (!m) return;
+    m.removeFromParent();
+    this._meleeRelease?.(m);
+    this.meleeModel = null;
+    this._meleeRelease = null;
+  }
+
+  /**
+   * Un golpe del arma blanca: el siguiente de su lista (fpMelee.nextAttack, alternados) a la velocidad que deja el
+   * impacto medido en el golpe del juego (fpMelee.attackSpeed). Devuelve false si no hay golpe (sin entrada o sin clip).
+   * @param {number} [rnd] 0..1
+   */
+  attack(rnd = Math.random()) {
+    const list = this.meleeEntry?.attacks;
+    if (!list?.length) return false;
+    const i = nextAttack(list.length, this.meleeIndex, rnd);
+    const clip = list[i];
+    if (!packAttack(this.state, this.clips, clip, attackSpeed(this.melee.impacts?.[clip]))) return false;
+    this.meleeIndex = i;
+    return true;
   }
 
   /**
@@ -443,8 +566,9 @@ export class FpPackRig {
     this.suppressor = obj;
   }
 
-  /** Punto de salida (fogonazo / trazadora) en el mundo: la boca o la tapa del silenciador. */
+  /** Punto de salida (fogonazo / trazadora) en el mundo: la boca o la tapa del silenciador (null en un arma blanca). */
   getMuzzleWorld(out) {
+    if (!this.muzzle) return null;
     if (this.suppressor) {
       out.set(0, 0, this.suppressor.userData.capZ || 0);
       return this.suppressor.localToWorld(out);
@@ -457,8 +581,9 @@ export class FpPackRig {
     packEquip(this.state, this.slot, this.clips);
     this._wasReloading = false;
     this.boltT = 0;
+    this.meleeIndex = -1;
     if (this.bolt) this.bolt.node.position.copy(this.bolt.rest);
-    this.flash.visible = false;
+    if (this.flash) this.flash.visible = false;
   }
 
   /** Un disparo: el clip `fire` o, si el pack no lo trae, el cerrojo por código. */
@@ -520,6 +645,7 @@ export class FpPackRig {
     this.root.removeFromParent();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.scene);
+    this.clearMeleeModel();
     if (this.sightMount) {
       this.sightMount.obj.removeFromParent();
       disposeOpticModel(this.sightMount.obj);
@@ -597,6 +723,31 @@ export class FpPackRig {
     } else {
       cur.setEffectiveWeight(1);
     }
+    // El mixer solo escribe en un nodo cuando su valor del clip cambia: el giro de la muñeca del fotograma anterior se
+    // deshace antes (vuelve el valor del clip) para que no se acumule
+    if (this._tilted) {
+      this._tiltHolder.quaternion.copy(this._tiltBaseH);
+      this._tiltWrist?.quaternion.copy(this._tiltBaseW);
+      this._tilted = false;
+    }
     this.mixer.update(0);
+    if (this.meleeTilt) this.applyMeleeTilt();
+  }
+
+  /**
+   * Muñeca del arma blanca (fpMelee FP_MELEE[...].tilt): después del clip, la mano derecha y el nodo del que cuelga el
+   * arma giran `meleeTilt` rad alrededor del filo (eje en el espacio de cada nodo: el del nodo del arma, que se mueve
+   * con él en los volteos del cuchillo), sin asignaciones.
+   */
+  applyMeleeTilt() {
+    _v.copy(this._tiltEdge).applyQuaternion(this.weaponNode.quaternion).normalize();
+    this._tiltQ.setFromAxisAngle(_v, this.meleeTilt);
+    this._tiltBaseH.copy(this._tiltHolder.quaternion);
+    this._tiltHolder.quaternion.multiply(this._tiltQ);
+    if (this._tiltWrist) {
+      this._tiltBaseW.copy(this._tiltWrist.quaternion);
+      this._tiltWrist.quaternion.multiply(this._tiltQ);
+    }
+    this._tilted = true;
   }
 }

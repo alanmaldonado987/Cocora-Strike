@@ -16,9 +16,11 @@
 //   suena con su clip (preparar, un `reload_insert` desde 0 por cartucho, final o bombeo; abrir, cargas, cerrar) en
 //   lugar de estirar un solo clip por toda la recarga. Ver reloadPhases.
 // - Cambiar de arma: el clip nuevo arranca en 0 sin fundido (nada de manos congeladas a medias del anterior).
+// - Golpe de arma blanca (packs "melee", fpMelee.js): el clip del golpe desde 0 a la velocidad que deja el impacto en el
+//   golpe del juego; corta el sacar y el golpe anterior con un fundido corto (PACK_FADE.melee) y al acabar, quieto.
 
 /** Fundidos (s) de cada transición: el rig mezcla el clip anterior con el nuevo durante ese tiempo. */
-export const PACK_FADE = Object.freeze({ fire: 0.04, reload: 0.12, idle: 0.15, cancel: 0.18, phase: 0.05 });
+export const PACK_FADE = Object.freeze({ fire: 0.04, reload: 0.12, idle: 0.15, cancel: 0.18, phase: 0.05, melee: 0.06 });
 /** Duración máxima del clip de sacar (s): uno más largo se acelera. */
 export const PACK_DRAW_MAX_S = 0.75;
 /** Fracción del sacar antes de la cual un disparo no lo corta. */
@@ -93,6 +95,22 @@ export function packFire(s, clips, cycleSec = 0) {
   s.reloading = false;
   s.phases = null;
   play(s, 'fire', cycleSec > 0 ? Math.max(1, clips.fire / cycleSec) : 1, false, PACK_FADE.fire);
+  return true;
+}
+
+/**
+ * Un golpe de arma blanca: el clip `clip` desde 0 a `speed` (fpMelee.attackSpeed). Corta lo que suene (también el sacar:
+ * el juego deja golpear a los 80 ms de cambiar de arma) con un fundido corto. Devuelve false si el pack no lo trae.
+ * @param {PackState} s
+ * @param {Record<string, number>} clips
+ * @param {string} clip
+ * @param {number} [speed]
+ */
+export function packAttack(s, clips, clip, speed = 1) {
+  if (s.clip === null || !has(clips, clip)) return false;
+  s.reloading = false;
+  s.phases = null;
+  play(s, clip, speed > 0 ? speed : 1, false, PACK_FADE.melee);
   return true;
 }
 

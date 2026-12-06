@@ -21,6 +21,7 @@ import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
 import { packCasingDelay, packCasingDropProgress } from './packCasing.js';
 import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
+import { outfitMaskOf } from './fpArmsOutfit.js';
 import { hasFpPack, prefetchFpFiles, FpPackRig, fpPackMeta, loadFpBytes, parseFpGltf, loadMeta } from './fpPackRig.js';
 import { fpViewFor, fpDrawnView } from './fpPackState.js';
 import { BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, buildPriority, pickBuild, canStartBuild, keepPack, spareToEvict, retryDue } from './fpPackQueue.js';
@@ -437,7 +438,7 @@ export class FirstPersonWeaponRig {
         this.camera.add(arms.root);
         arms.setLowDetail(isFirstPersonLowDetail());
         const tex = new Set();
-        for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) if (t) tex.add(t);
+        for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, outfitMaskOf(m)]) if (t) tex.add(t);
         await this.warmRig(arms.root, [...tex], afterFrame, null, null);
         this.packArms = arms;
         return arms;
@@ -705,7 +706,7 @@ export class FirstPersonWeaponRig {
       const cur = this.sightMount[e.slot];
       if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
       if (this.suppressorMount[e.slot]) rig.setSuppressor(true);
-      await this.warmRig(rig.root, rig.textures(), () => this.buildSlice(e), T, () => e.evicted);
+      await this.warmRig(rig.root, rig.uploadTextures(), () => this.buildSlice(e), T, () => e.evicted);
       if (e.evicted) return;
       e.rig = rig;
       rig = null;

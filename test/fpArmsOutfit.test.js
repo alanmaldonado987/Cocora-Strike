@@ -12,6 +12,7 @@ import { register } from 'node:module';
 import * as THREE from 'three';
 import sharp from 'sharp';
 import { CHARACTER_OPTIONS } from '../shared/loadout.js';
+import { CHARACTER_VARIANTS, AUTO_VARIANT_COUNT, characterFile, resolveCharacterId } from '../client/js/player/characterModels.js';
 import {
   boneClass, skinScore, wristDistance, WRIST_RANGE_M as TOOL_WRIST_RANGE, rasterizeUV, dilate, localMean, largestSquare, medianColor, toHex
 } from '../tools/lib/fpOutfitMask.mjs';
@@ -40,18 +41,23 @@ test('ropa: cada personaje de la sala tiene la suya (tela, guantes, piel) y su m
   for (const id of ids) {
     const o = OUTFITS[id];
     assert.match(o.skin, HEX, `${id}: piel`);
-    assert.ok(o.gloves === null || HEX.test(o.gloves), `${id}: guantes`);
+    assert.ok(o.gloves === null || (HEX.test(o.gloves.color) && typeof o.gloves.fabric === 'boolean'), `${id}: guantes`);
+    assert.equal(o.sleeve.tint.length, 3, `${id}: tinte`);
+    assert.ok(o.bands.length <= 2, `${id}: dos franjas como mucho`);
     assert.match(o.sleeve.color, HEX, `${id}: color de la manga`);
     assert.ok(o.sleeve.metres > 0.03 && o.sleeve.metres < 0.5, `${id}: tamaño de la muestra`);
     assert.ok(o.sleeve.start >= 0, `${id}: inicio de la manga`);
     assert.ok(fs.existsSync(new URL(o.sleeve.swatch, OUT_DIR)), `${id}: ${o.sleeve.swatch}`);
-    if (o.band) {
-      assert.match(o.band.color, HEX);
-      assert.ok(o.band.to > o.band.from, `${id}: franja`);
+    for (const b of o.bands) {
+      assert.match(b.color, HEX);
+      assert.ok(b.to > b.from, `${id}: franja`);
     }
   }
   // Los militares de guantes (soldado regular y alta montaña) y los que van a mano limpia
   assert.ok(OUTFITS.base.gloves && OUTFITS.montana.gloves);
+  // Los guantes de alta montaña son de su camuflaje (tercera persona), los del soldado regular negros lisos
+  assert.equal(OUTFITS.montana.gloves.fabric, true);
+  assert.equal(OUTFITS.base.gloves.fabric, false);
   for (const id of ['selva', 'oficial', 'paisa', 'guerrillero', 'Abelardo', 'Petro', 'Uribe', 'garra', 'bollo']) assert.equal(OUTFITS[id].gloves, null, id);
   // La garra va en camiseta: antebrazos al aire
   assert.ok(OUTFITS.garra.sleeve.start >= WRIST_RANGE_HALF());
@@ -66,10 +72,25 @@ test("ropa: 'auto' es el uniforme del Ejército según el color (como el cuerpo 
   assert.equal(resolveOutfitCharacter('auto', 2.7), AUTO_CHARACTERS[2]);
   assert.equal(resolveOutfitCharacter('noexiste', 1), AUTO_CHARACTERS[1]);
   for (const id of Object.keys(OUTFITS)) assert.equal(resolveOutfitCharacter(id, 5), id);
-  // Mismo reparto que soldierAvatar.soldierTemplateFor (CHARACTER_VARIANT_INDEX 0..2 = selva, oficial, montana)
-  const src = fs.readFileSync(new URL('../client/js/player/soldierAvatar.js', import.meta.url), 'utf8');
-  assert.match(src, /CHARACTER_VARIANT_INDEX = Object\.freeze\(\{ selva: 0, oficial: 1, montana: 2,/);
-  assert.match(src, /const AUTO_VARIANT_COUNT = 3;/);
+  // Variantes que no cargaron: como el cuerpo en tercera persona (la elegida cae al soldado base; 'auto' reparte
+  // entre las que sí)
+  const loaded = [true, false, true, true, true, true, true, true, false, true];
+  assert.equal(resolveOutfitCharacter('garra', 0, loaded), 'base');
+  assert.equal(resolveOutfitCharacter('paisa', 0, loaded), 'paisa');
+  assert.equal(resolveOutfitCharacter('auto', 1, loaded), 'montana');
+  assert.equal(resolveOutfitCharacter('auto', 1, [false, false, false]), 'base');
+});
+
+test('personajes: el cuerpo en tercera persona y la ropa de los brazos usan el mismo reparto', async () => {
+  // Mismo modelo por personaje (characterModels.js) en el cuerpo y en la herramienta de la ropa
+  for (const id of Object.keys(OUTFITS)) assert.ok(characterFile(id), id);
+  assert.deepEqual(CHARACTER_VARIANTS.slice(0, AUTO_VARIANT_COUNT).map((v) => v.id), [...AUTO_CHARACTERS]);
+  for (const v of CHARACTER_VARIANTS) assert.ok(fs.existsSync(new URL(`../client/assets/models/${v.file}`, import.meta.url)), v.file);
+  // soldierAvatar resuelve con la misma función: antes de cargar, el que le tocará con todas las variantes
+  const { soldierCharacterId } = await import('../client/js/player/soldierAvatar.js');
+  for (let i = 0; i < 6; i++) {
+    for (const c of ['auto', 'base', 'garra', 'Uribe', 'noexiste']) assert.equal(soldierCharacterId(i, c), resolveCharacterId(c, i), `${c} ${i}`);
+  }
 });
 
 test('máscaras: cada material de brazos de los packs tiene la suya, igual al manifiesto de la herramienta', async () => {
@@ -166,7 +187,7 @@ test('material: uno por material del pack, con los uniformes del personaje compa
   assert.equal(armsOutfitMaterial(new THREE.MeshStandardMaterial(), 'smg', 'arms').userData.fpOutfit, undefined, 'sin mapa de color');
   for (const m of [a, b, c]) {
     assert.equal(m.onBeforeCompile, patchOutfitShader);
-    assert.equal(m.customProgramCacheKey(), 'fp_arms_outfit_v1');
+    assert.equal(m.customProgramCacheKey(), 'fp_arms_outfit_v2');
   }
   // smg y arms.glb comparten atlas y malla: la misma textura de máscara
   assert.equal(a.userData.fpOutfit.fpoMask.value, b.userData.fpOutfit.fpoMask.value);
@@ -181,9 +202,11 @@ test('material: uno por material del pack, con los uniformes del personaje compa
   const sa = shaderOf(a), sc = shaderOf(c);
   assert.match(sa.fragmentShader, /uniform sampler2D fpoMask;/);
   assert.match(sa.fragmentShader, /fpoOn \* fpoEnabled > 0\.5/);
+  // La luz del original se mide sin el color del material (la herramienta mide la textura sola)
+  assert.match(sa.fragmentShader, /diffuseColor\.rgb \/ max\(diffuse, vec3\(0\.001\)\)/);
   assert.match(sa.fragmentShader, /#include <map_fragment>\s*\nfloat fpoFlat = 0\.0;\nif \(fpoOn/);
   assert.match(sa.fragmentShader, /#include <normal_fragment_maps>\s*\nnormal = normalize\(mix\(normal, nonPerturbedNormal, fpoFlat\)\);/);
-  for (const k of ['fpoEnabled', 'fpoFabric', 'fpoSkin', 'fpoGlove', 'fpoSleeveStart', 'fpoBand', 'fpoBandColor', 'fpoSwatchM', 'fpoFabricTint']) {
+  for (const k of ['fpoEnabled', 'fpoFabric', 'fpoSkin', 'fpoGlove', 'fpoGloveFabric', 'fpoSleeveStart', 'fpoBand', 'fpoBandColor', 'fpoBand2Color', 'fpoSwatchM', 'fpoFabricTint']) {
     assert.equal(sa.uniforms[k], sc.uniforms[k], k);
   }
   assert.notEqual(sa.uniforms.fpoMask, sc.uniforms.fpoMask);
@@ -202,9 +225,29 @@ test('material: uno por material del pack, con los uniformes del personaje compa
   assert.ok(!skin.equals(garraSkin), 'otra piel');
   assert.equal(sa.uniforms.fpoGlove.value.w, 1, 'montaña lleva guantes');
   assert.equal(sa.uniforms.fpoSleeveStart.value, 0);
-  assert.equal(a.customProgramCacheKey(), 'fp_arms_outfit_v1');
+  assert.equal(a.customProgramCacheKey(), 'fp_arms_outfit_v2');
   setArmsOutfit('Uribe', 0);
-  assert.deepEqual(sa.uniforms.fpoBand.value.toArray(), [OUTFITS.Uribe.band.from, OUTFITS.Uribe.band.to]);
+  const NEVER = 1;
+  assert.deepEqual(sa.uniforms.fpoBand.value.toArray(), [OUTFITS.Uribe.bands[0].from, OUTFITS.Uribe.bands[0].to, NEVER, NEVER]);
+  // Abelardo: puño francés y galón (dos franjas) y su azul cobalto más claro y más azul que el índigo de Petro
+  setArmsOutfit('Abelardo', 0);
+  const [c1, c2] = OUTFITS.Abelardo.bands;
+  assert.deepEqual(sa.uniforms.fpoBand.value.toArray(), [c1.from, c1.to, c2.from, c2.to]);
+  const lum = (o) => {
+    const c = new THREE.Color(o.sleeve.color);
+    return 0.2126 * c.r * o.sleeve.tint[0] + 0.7152 * c.g * o.sleeve.tint[1] + 0.0722 * c.b * o.sleeve.tint[2];
+  };
+  assert.ok(lum(OUTFITS.Abelardo) > 1.6 * lum(OUTFITS.Petro), 'Abelardo más claro que Petro');
+  assert.ok(OUTFITS.Abelardo.sleeve.tint[2] > OUTFITS.Abelardo.sleeve.tint[0], 'Abelardo más azul');
+  // Montaña: guante de la tela de la manga, oscurecida canal a canal hasta el color del guante
+  setArmsOutfit('montana', 0);
+  const gf = sa.uniforms.fpoGloveFabric.value;
+  assert.equal(gf.w, 1);
+  const sleeve = new THREE.Color(OUTFITS.montana.sleeve.color), glove = new THREE.Color(OUTFITS.montana.gloves.color);
+  assert.ok(Math.abs(sleeve.g * gf.y - glove.g) < 1e-6);
+  setArmsOutfit('base', 0);
+  assert.equal(sa.uniforms.fpoGloveFabric.value.w, 0, 'guante liso');
+  setArmsOutfit('Uribe', 0);
   assert.ok(sa.uniforms.fpoSleeveStart.value > 0);
   // La muestra de tela de cada personaje se pide una vez
   const fabricLoads = () => loads.filter((u) => u.endsWith('.jpg')).length;
@@ -218,6 +261,19 @@ test('material: uno por material del pack, con los uniformes del personaje compa
   // Sin personaje: brazos del pack tal cual
   assert.equal(setArmsOutfit(null), null);
   assert.equal(sa.uniforms.fpoEnabled.value, 0);
-  // Al liberar el rig el material deja de recibir la máscara
+  // Lista de espera de la máscara acotada: los materiales creados después de cargar nacen encendidos y no se apuntan
+  const late = armMaterial(packArms(), 'smg');
+  assert.equal(late.userData.fpOutfit.fpoOn.value, 1);
+  assert.equal(outfit.outfitMaskOf(late), a.userData.fpOutfit.fpoMask.value);
+  assert.equal(outfit.outfitMaskOf(plain), null);
   a.dispose();
+});
+
+test('máscara en la subida de texturas del rig (no en su primer dibujo) y sin liberarla con el rig', async () => {
+  const { FpPackRig } = await import('../client/js/player/fpPackRig.js');
+  const rig = Object.create(FpPackRig.prototype);
+  const m = armMaterial(packArms(), 'pistol');
+  rig.materials = [m];
+  assert.ok(rig.uploadTextures().includes(outfit.outfitMaskOf(m)));
+  assert.ok(!rig.textures().includes(outfit.outfitMaskOf(m)), 'textures() = las propias del rig (las que se liberan)');
 });

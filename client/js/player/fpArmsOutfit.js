@@ -20,13 +20,14 @@
 //    sin guantes, como el guante de los demás packs.
 
 import * as THREE from 'three';
+import { CHARACTER_VARIANTS, AUTO_VARIANT_COUNT, resolveCharacterId } from './characterModels.js';
 
 /** Carpeta de máscaras y muestras de tela. */
 export const OUTFIT_BASE = '/assets/models/fp/outfit/';
 /** Distancia a la muñeca en el canal R: R = 0.5 + d / WRIST_RANGE_M (tools/lib/fpOutfitMask.mjs). */
 export const WRIST_RANGE_M = 0.4;
-/** Con 'auto' cada jugador lleva uno de estos uniformes según su color (como soldierAvatar.soldierTemplateFor). */
-export const AUTO_CHARACTERS = Object.freeze(['selva', 'oficial', 'montana']);
+/** Con 'auto' cada jugador lleva uno de estos uniformes según su color (los mismos que su cuerpo: characterModels.js). */
+export const AUTO_CHARACTERS = Object.freeze(CHARACTER_VARIANTS.slice(0, AUTO_VARIANT_COUNT).map((v) => v.id));
 
 /**
  * Máscara y densidad de UV por metro (en el antebrazo) de cada material de brazos: `<pack>/<material del GLB>`.
@@ -51,52 +52,102 @@ export const PACK_MASKS = Object.freeze({
 const NEVER = 1;
 
 /**
- * Ropa de cada personaje (mirada en su modelo, client/assets/models/characters/*.glb: tools/build_fp_outfits.mjs
- * characters mide los colores medianos, cuánto es piel y corta la muestra; puños, muñequeras y guantes, de capturas en
- * tercera persona, armas-cc0-analisis/fp_task15/referencia):
- *  - sleeve: tela de la manga. swatch = muestra de su atlas (outfit/<id>.jpg) y `metres` = cuánto mide de lado esa
- *    muestra en el cuerpo; color = su color mediano (mientras carga la muestra); start = distancia a la muñeca (m)
- *    donde empieza la manga (0 = llega a la muñeca; NEVER = brazos al aire); tone = ajuste de la luz de la muestra.
- *  - band: franja entre dos distancias a la muñeca (m) con un color (puño de la camisa bajo el saco, muñequera) o null.
- *  - gloves: color del guante o null (manos al aire: donde el pack tenía guante va la piel).
+ * Ropa de cada personaje (mirada en su modelo, characterModels.js: tools/build_fp_outfits.mjs characters mide los
+ * colores medianos, cuánto es piel y corta la muestra; puños, muñequeras y guantes, de capturas en tercera persona,
+ * armas-cc0-analisis/fp_task15/referencia). Distancias en metros desde la muñeca (+ hacia el codo):
+ *  - sleeve: tela de la manga. swatch = muestra de su atlas (outfit/<id>.jpg) y metres = cuánto mide de lado esa muestra
+ *    en el cuerpo; color = su color mediano (mientras carga la muestra); start = donde empieza la manga (0 = llega a la
+ *    muñeca; NEVER = brazos al aire); tint = multiplicador [r, g, b] lineal de la muestra (1 = como en el modelo).
+ *  - bands: hasta dos franjas { from, to, color } (puño de la camisa bajo el saco, muñequera, galón del saco cruzado),
+ *    la segunda por encima de la primera.
+ *  - gloves: null (manos al aire: donde el pack tenía guante va la piel) o { color, fabric }: fabric = el guante es la
+ *    tela de la manga oscurecida hasta ese color (camuflado), si no, liso de ese color.
  *  - skin: tono de piel (mediana de los texels de piel de manos y cara del modelo).
  * Colores en sRGB ('#rrggbb').
  */
+const outfit = (o) => Object.freeze({
+  sleeve: Object.freeze({ tint: Object.freeze([1, 1, 1]), ...o.sleeve }),
+  bands: Object.freeze((o.bands || []).map((b) => Object.freeze(b))),
+  gloves: o.gloves ? Object.freeze(o.gloves) : null,
+  skin: o.skin
+});
 export const OUTFITS = Object.freeze({
   // Soldado regular: camuflaje del Ejército de manchas finas verde grisáceo, guantes tácticos negros
-  base: Object.freeze({ sleeve: Object.freeze({ swatch: 'base.jpg', metres: 0.114, color: '#4e4b39', start: 0, tone: 1 }), band: null, gloves: '#16171a', skin: '#b1826c' }),
+  base: outfit({
+    sleeve: { swatch: 'base.jpg', metres: 0.114, color: '#4e4b39', start: 0 },
+    gloves: { color: '#16171a', fabric: false },
+    skin: '#b1826c'
+  }),
   // Fuerzas de selva: camuflaje pixelado/manchas verde y café, manos al aire
-  selva: Object.freeze({ sleeve: Object.freeze({ swatch: 'selva.jpg', metres: 0.115, color: '#545536', start: 0, tone: 1 }), band: null, gloves: null, skin: '#9e6c4f' }),
+  selva: outfit({
+    sleeve: { swatch: 'selva.jpg', metres: 0.115, color: '#545536', start: 0 },
+    skin: '#9e6c4f'
+  }),
   // Oficial: camuflaje de manchas grandes verde, café y arena, manos al aire
-  oficial: Object.freeze({ sleeve: Object.freeze({ swatch: 'oficial.jpg', metres: 0.103, color: '#504e30', start: 0, tone: 1 }), band: null, gloves: null, skin: '#b47f64' }),
-  // Alta montaña: camuflaje de manchas difusas verde claro, guantes oliva oscuro
-  montana: Object.freeze({ sleeve: Object.freeze({ swatch: 'montana.jpg', metres: 0.131, color: '#525338', start: 0, tone: 1 }), band: null, gloves: '#3e3c30', skin: '#b78364' }),
+  oficial: outfit({
+    sleeve: { swatch: 'oficial.jpg', metres: 0.103, color: '#504e30', start: 0 },
+    skin: '#b47f64'
+  }),
+  // Alta montaña: camuflaje de manchas difusas verde claro; guantes oliva oscuro con el mismo camuflaje (tercera persona)
+  montana: outfit({
+    sleeve: { swatch: 'montana.jpg', metres: 0.131, color: '#525338', start: 0 },
+    gloves: { color: '#3e3c30', fabric: true },
+    skin: '#b78364'
+  }),
   // Campesino paisa: camisa verde petróleo de manga larga bajo la ruana, manos al aire
-  paisa: Object.freeze({ sleeve: Object.freeze({ swatch: 'paisa.jpg', metres: 0.086, color: '#143633', start: 0, tone: 1 }), band: null, gloves: null, skin: '#bc886e' }),
+  paisa: outfit({
+    sleeve: { swatch: 'paisa.jpg', metres: 0.086, color: '#143633', start: 0 },
+    skin: '#bc886e'
+  }),
   // Guerrillero: camisa verde oliva lisa, muñequera negra, piel morena, manos al aire
-  guerrillero: Object.freeze({ sleeve: Object.freeze({ swatch: 'guerrillero.jpg', metres: 0.196, color: '#454232', start: 0.03, tone: 1 }), band: Object.freeze({ from: 0, to: 0.03, color: '#1b1816' }), gloves: null, skin: '#724333' }),
-  // Abelardo: saco cruzado azul marino con el puño blanco de la camisa, manos al aire
-  Abelardo: Object.freeze({ sleeve: Object.freeze({ swatch: 'Abelardo.jpg', metres: 0.098, color: '#0c1c37', start: 0.012, tone: 1 }), band: Object.freeze({ from: -0.004, to: 0.012, color: '#e6e3dc' }), gloves: null, skin: '#c58974' }),
-  // Petro: traje azul de medianoche, puño blanco fino, manos al aire
-  Petro: Object.freeze({ sleeve: Object.freeze({ swatch: 'Petro.jpg', metres: 0.138, color: '#121529', start: 0.008, tone: 1 }), band: Object.freeze({ from: -0.004, to: 0.008, color: '#dcdad4' }), gloves: null, skin: '#a66b4c' }),
+  guerrillero: outfit({
+    sleeve: { swatch: 'guerrillero.jpg', metres: 0.196, color: '#454232', start: 0.03 },
+    bands: [{ from: 0, to: 0.03, color: '#1b1816' }],
+    skin: '#724333'
+  }),
+  // Abelardo: saco cruzado azul cobalto (más claro y azul que el de Petro en tercera persona), puño francés blanco ancho
+  // y el galón dorado de los botones del saco cruzado sobre la bocamanga, manos al aire
+  Abelardo: outfit({
+    sleeve: { swatch: 'Abelardo.jpg', metres: 0.098, color: '#0c1c37', start: 0.02, tint: [1.25, 1.45, 1.95] },
+    bands: [{ from: -0.004, to: 0.02, color: '#ecebe6' }, { from: 0.034, to: 0.041, color: '#b8954a' }],
+    skin: '#c58974'
+  }),
+  // Petro: traje índigo casi negro, puño blanco fino, manos al aire
+  Petro: outfit({
+    sleeve: { swatch: 'Petro.jpg', metres: 0.138, color: '#121529', start: 0.007, tint: [0.8, 0.8, 0.8] },
+    bands: [{ from: -0.004, to: 0.007, color: '#d6d4ce' }],
+    skin: '#a66b4c'
+  }),
   // Uribe: traje gris carbón con el puño azul claro de la camisa, manos al aire
-  Uribe: Object.freeze({ sleeve: Object.freeze({ swatch: 'Uribe.jpg', metres: 0.119, color: '#2a2b2f', start: 0.012, tone: 1 }), band: Object.freeze({ from: -0.004, to: 0.012, color: '#a9c1de' }), gloves: null, skin: '#c67a5b' }),
+  Uribe: outfit({
+    sleeve: { swatch: 'Uribe.jpg', metres: 0.119, color: '#2a2b2f', start: 0.012 },
+    bands: [{ from: -0.004, to: 0.012, color: '#a9c1de' }],
+    skin: '#c67a5b'
+  }),
   // La garra: camiseta fucsia de manga corta (no llega al antebrazo): brazos flacos al aire, piel trigueña
-  garra: Object.freeze({ sleeve: Object.freeze({ swatch: 'garra.jpg', metres: 0.088, color: '#e8139c', start: NEVER, tone: 1 }), band: null, gloves: null, skin: '#b27c5f' }),
+  garra: outfit({
+    sleeve: { swatch: 'garra.jpg', metres: 0.088, color: '#e8139c', start: NEVER },
+    skin: '#b27c5f'
+  }),
   // Bollo de yuca: camisa blanca del uniforme remangada bajo el codo, muñequera beige, piel morena oscura (la de sus
   // manos: la mediana de piel de la cabeza la aclara)
-  bollo: Object.freeze({ sleeve: Object.freeze({ swatch: 'bollo.jpg', metres: 0.09, color: '#f2eee9', start: 0.17, tone: 1 }), band: Object.freeze({ from: 0.012, to: 0.042, color: '#cdb38a' }), gloves: null, skin: '#7d5c4f' })
+  bollo: outfit({
+    sleeve: { swatch: 'bollo.jpg', metres: 0.09, color: '#f2eee9', start: 0.17 },
+    bands: [{ from: 0.012, to: 0.042, color: '#cdb38a' }],
+    skin: '#7d5c4f'
+  })
 });
 
 /**
- * Personaje cuya ropa lleva la primera persona: el elegido, o con 'auto' (o uno desconocido) el uniforme del Ejército
- * que le toca por su color (mismo reparto que soldierAvatar.soldierTemplateFor con las tres variantes cargadas).
+ * Personaje cuya ropa lleva la primera persona: el de su cuerpo en tercera persona (characterModels.resolveCharacterId:
+ * el elegido, o con 'auto' el uniforme del Ejército que le toca por su color). `loaded` = variantes cargadas
+ * (soldierAvatar.soldierCharacterId ya lo resuelve con las de verdad).
  * @param {string} character id de shared/loadout.js
  * @param {number} colorIdx color del jugador en la sala
+ * @param {ArrayLike<boolean> | null} [loaded]
  */
-export function resolveOutfitCharacter(character, colorIdx = 0) {
-  if (character !== 'auto' && Object.prototype.hasOwnProperty.call(OUTFITS, character)) return character;
-  return AUTO_CHARACTERS[Math.abs(Math.trunc(Number(colorIdx) || 0)) % AUTO_CHARACTERS.length];
+export function resolveOutfitCharacter(character, colorIdx = 0, loaded = null) {
+  return resolveCharacterId(character, colorIdx, loaded);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -118,7 +169,10 @@ const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 WHITE.needsUpdate = true;
 WHITE.name = 'fp_outfit_white';
 
-/** archivo -> { texture, ready, mats: Set<uniforms del material> } */
+/**
+ * archivo -> { texture, ready, users }. users = uniformes de los materiales creados ANTES de que cargara (se encienden al
+ * cargar y la lista se vacía; los creados después nacen encendidos): no crece con los rigs que se construyen y liberan.
+ */
 const _masks = new Map();
 function maskTexture(file) {
   let e = _masks.get(file);
@@ -129,12 +183,18 @@ function maskTexture(file) {
   e.texture = _load(OUTFIT_BASE + file, () => {
     entry.ready = true;
     for (const u of entry.users) u.fpoOn.value = 1;
+    entry.users.clear();
   });
   // Datos (no color): sin conversión de espacio de color; UV de glTF (sin voltear, como el atlas del pack)
   e.texture.colorSpace = THREE.NoColorSpace;
   e.texture.flipY = false;
   e.texture.name = `fp_outfit_${file}`;
   return e;
+}
+
+/** Empieza a cargar las máscaras de todos los packs (con la precarga de los GLB en la sala, fpPackRig.prefetchFpFiles). */
+export function preloadArmsOutfitMasks() {
+  for (const spec of Object.values(PACK_MASKS)) maskTexture(spec.mask);
 }
 
 /** id -> textura de su muestra de tela */
@@ -150,10 +210,15 @@ const SHARED = {
   fpoFabricTint: { value: new THREE.Color(1, 1, 1) },
   fpoSwatchM: { value: 0.12 },
   fpoSkin: { value: new THREE.Color() },
+  // rgb = color del guante, a = lleva guantes
   fpoGlove: { value: new THREE.Vector4(0, 0, 0, 0) },
+  // rgb = multiplicador de la tela para el guante camuflado, a = 1 si el guante es de la tela
+  fpoGloveFabric: { value: new THREE.Vector4(1, 1, 1, 0) },
   fpoSleeveStart: { value: 0 },
-  fpoBand: { value: new THREE.Vector2(1, 1) },
-  fpoBandColor: { value: new THREE.Color() }
+  // Dos franjas: (desde, hasta) m desde la muñeca
+  fpoBand: { value: new THREE.Vector4(NEVER, NEVER, NEVER, NEVER) },
+  fpoBandColor: { value: new THREE.Color() },
+  fpoBand2Color: { value: new THREE.Color() }
 };
 
 const f3 = (x) => x.toFixed(3);
@@ -167,24 +232,33 @@ uniform float fpoSwatchM;
 uniform vec3 fpoFabricTint;
 uniform vec3 fpoSkin;
 uniform vec4 fpoGlove;
+uniform vec4 fpoGloveFabric;
 uniform float fpoSleeveStart;
-uniform vec2 fpoBand;
+uniform vec4 fpoBand;
 uniform vec3 fpoBandColor;
+uniform vec3 fpoBand2Color;
+float fpoBandW(float d, float a, float b) {
+  return smoothstep(a - 0.003, a + 0.003, d) * (1.0 - smoothstep(b - 0.003, b + 0.003, d));
+}
 `;
-// Después de leer el color del pack (lineal): el del personaje con el detalle del original
+// Después de leer el color del pack (lineal): el del personaje con el detalle del original. La luz del original se mide
+// en la textura sola (sin el color del material, p. ej. 0.49 en la mano del M4), igual que tools/build_fp_outfits.mjs.
 const OUTFIT_FRAGMENT = `#include <map_fragment>
 float fpoFlat = 0.0;
 if (fpoOn * fpoEnabled > 0.5) {
   vec3 fpoM = texture2D(fpoMask, vMapUv).rgb;
   float fpoD = (fpoM.r - 0.5) * ${f3(WRIST_RANGE_M)};
-  float fpoL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float fpoL = dot(diffuseColor.rgb / max(diffuse, vec3(0.001)), vec3(0.2126, 0.7152, 0.0722));
   float fpoDetail = clamp(fpoL / max(fpoM.b * fpoM.b, 0.002), 0.45, 1.7);
   vec3 fpoFab = texture2D(fpoFabric, vMapUv / max(fpoDensity * fpoSwatchM, 0.001)).rgb * fpoFabricTint;
   float fpoSl = smoothstep(fpoSleeveStart - 0.004, fpoSleeveStart + 0.004, fpoD);
-  float fpoBd = smoothstep(fpoBand.x - 0.003, fpoBand.x + 0.003, fpoD) * (1.0 - smoothstep(fpoBand.y - 0.003, fpoBand.y + 0.003, fpoD));
-  float fpoGl = fpoM.g * fpoGlove.a;
-  vec3 fpoCol = mix(mix(fpoSkin, fpoGlove.rgb, fpoGl), fpoBandColor, fpoBd);
+  float fpoBd = fpoBandW(fpoD, fpoBand.x, fpoBand.y);
+  float fpoBd2 = fpoBandW(fpoD, fpoBand.z, fpoBand.w);
+  vec3 fpoGloveCol = mix(fpoGlove.rgb, fpoFab * fpoGloveFabric.rgb, fpoGloveFabric.a);
+  vec3 fpoCol = mix(fpoSkin, fpoGloveCol, fpoM.g * fpoGlove.a);
+  fpoCol = mix(fpoCol, fpoBandColor, fpoBd);
   fpoCol = mix(fpoCol, fpoFab, fpoSl);
+  fpoCol = mix(fpoCol, fpoBand2Color, fpoBd2);
   // Piel pintada sobre guante o tela del pack: menos de su detalle y de su relieve (las costuras del guante y las
   // arrugas de la manga no son de una mano ni de un brazo)
   float fpoBareCloth = fpoM.g * (1.0 - fpoGlove.a) * (1.0 - fpoSl) * (1.0 - fpoBd);
@@ -208,7 +282,7 @@ export function patchOutfitShader(shader) {
     .replace('#include <map_fragment>', OUTFIT_FRAGMENT)
     .replace('#include <normal_fragment_maps>', OUTFIT_NORMAL);
 }
-const outfitKey = () => 'fp_arms_outfit_v1';
+const outfitKey = () => 'fp_arms_outfit_v2';
 
 /**
  * Pone la ropa del personaje en un material de brazos de un pack (una vez, al crearlo: fpPackRig.armMaterial). Sin
@@ -223,13 +297,23 @@ export function armsOutfitMaterial(m, pack, name) {
   if (!spec || !m.map) return m;
   const mask = maskTexture(spec.mask);
   const u = { fpoMask: { value: mask.texture }, fpoOn: { value: mask.ready ? 1 : 0 }, fpoDensity: { value: spec.density } };
-  mask.users.add(u);
+  if (!mask.ready) {
+    mask.users.add(u);
+    m.addEventListener('dispose', () => mask.users.delete(u));
+  }
   m.userData.fpOutfit = u;
   m.onBeforeCompile = patchOutfitShader;
   m.customProgramCacheKey = outfitKey;
-  m.addEventListener('dispose', () => mask.users.delete(u));
   return m;
 }
+
+/**
+ * Máscara de la ropa de un material de brazos (o null): para subirla a la GPU con las demás texturas del rig mientras
+ * se construye (FpPackRig.textures, viewmodel.ensurePackArms) y no en su primer dibujo. Compartida: no se libera con el
+ * rig.
+ * @param {THREE.Material} m
+ */
+export const outfitMaskOf = (m) => m.userData?.fpOutfit?.fpoMask.value ?? null;
 
 /** Texturas pedidas que aún no cargaron (máscaras y muestras de tela): para que el arnés espere. */
 export function armsOutfitPending() {
@@ -243,10 +327,14 @@ let _current = null;
 /** Personaje cuya ropa llevan los brazos (resuelto), o null si aún no se eligió (brazos del pack tal cual). */
 export const currentArmsOutfit = () => _current;
 
+const _c = new THREE.Color();
+const _c2 = new THREE.Color();
+
 /**
- * Ropa de los brazos de primera persona: la del personaje elegido (al aparecer, controller.spawnAvatar). Solo cambia
- * uniformes compartidos (sin recompilar); la muestra de tela se carga la primera vez (mientras, su color mediano).
- * Empieza también a cargar las máscaras de todos los packs (pesan poco y así ya están al recoger cada arma).
+ * Ropa de los brazos de primera persona: la del personaje elegido (al aparecer, controller.spawnAvatar, con el
+ * personaje que lleva su cuerpo: soldierAvatar.soldierCharacterId). Solo cambia uniformes compartidos (sin
+ * recompilar); la muestra de tela se carga la primera vez (mientras, su color mediano). Empieza también a cargar las
+ * máscaras de todos los packs (si la precarga de la sala no lo hizo ya).
  * @param {string | null} character id de shared/loadout.js ('auto' = según el color; null = los brazos del pack tal cual)
  * @param {number} colorIdx
  * @returns {string | null} el personaje resuelto
@@ -263,27 +351,37 @@ export function setArmsOutfit(character, colorIdx = 0) {
   _current = id;
   SHARED.fpoEnabled.value = 1;
   SHARED.fpoSkin.value.set(o.skin);
-  if (o.gloves) SHARED.fpoGlove.value.set(...new THREE.Color(o.gloves).toArray(), 1);
-  else SHARED.fpoGlove.value.set(0, 0, 0, 0);
+  if (o.gloves) {
+    _c.set(o.gloves.color);
+    SHARED.fpoGlove.value.set(_c.r, _c.g, _c.b, 1);
+    // Guante camuflado: la tela de la manga por (color del guante / color mediano de la manga), canal a canal (lineal)
+    _c2.set(o.sleeve.color);
+    if (o.gloves.fabric) SHARED.fpoGloveFabric.value.set(_c.r / Math.max(_c2.r, 1e-3), _c.g / Math.max(_c2.g, 1e-3), _c.b / Math.max(_c2.b, 1e-3), 1);
+    else SHARED.fpoGloveFabric.value.set(1, 1, 1, 0);
+  } else {
+    SHARED.fpoGlove.value.set(0, 0, 0, 0);
+    SHARED.fpoGloveFabric.value.set(1, 1, 1, 0);
+  }
   SHARED.fpoSleeveStart.value = o.sleeve.start;
   SHARED.fpoSwatchM.value = o.sleeve.metres;
-  if (o.band) {
-    SHARED.fpoBand.value.set(o.band.from, o.band.to);
-    SHARED.fpoBandColor.value.set(o.band.color);
-  } else {
-    SHARED.fpoBand.value.set(NEVER, NEVER);
-  }
-  // Tela: su muestra si ya cargó; si no, blanco teñido de su color mediano hasta que cargue
+  const [b1, b2] = o.bands;
+  SHARED.fpoBand.value.set(b1?.from ?? NEVER, b1?.to ?? NEVER, b2?.from ?? NEVER, b2?.to ?? NEVER);
+  if (b1) SHARED.fpoBandColor.value.set(b1.color);
+  if (b2) SHARED.fpoBand2Color.value.set(b2.color);
+  // Tela: su muestra si ya cargó (por su tinte); si no, blanco teñido de su color mediano hasta que cargue
   const fabric = _fabrics.get(id);
   const applyFabric = (tex) => {
     if (_current !== id) return;
     SHARED.fpoFabric.value = tex;
-    SHARED.fpoFabricTint.value.setScalar(o.sleeve.tone ?? 1);
+    SHARED.fpoFabricTint.value.setRGB(...o.sleeve.tint);
   };
   if (fabric?.userData.ready) applyFabric(fabric);
   else {
     SHARED.fpoFabric.value = WHITE;
     SHARED.fpoFabricTint.value.set(o.sleeve.color);
+    SHARED.fpoFabricTint.value.r *= o.sleeve.tint[0];
+    SHARED.fpoFabricTint.value.g *= o.sleeve.tint[1];
+    SHARED.fpoFabricTint.value.b *= o.sleeve.tint[2];
     if (!fabric) {
       const tex = _load(OUTFIT_BASE + o.sleeve.swatch, (t) => {
         t.userData.ready = true;
@@ -296,6 +394,6 @@ export function setArmsOutfit(character, colorIdx = 0) {
       _fabrics.set(id, tex);
     }
   }
-  for (const spec of Object.values(PACK_MASKS)) maskTexture(spec.mask);
+  preloadArmsOutfitMasks();
   return id;
 }

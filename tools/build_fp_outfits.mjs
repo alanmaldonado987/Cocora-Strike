@@ -1,22 +1,29 @@
 // tools/build_fp_outfits.mjs
 // Ropa de cada personaje en los brazos de primera persona (client/js/player/fpArmsOutfit.js). Dos partes:
 //
-// 1. masks: máscara de zonas de cada material de brazos de los packs (client/assets/models/fp/<pack>.glb), una vez:
+// 1. masks: máscara de cada material de brazos de los packs (client/assets/models/fp/<pack>.glb), una vez:
 //    PNG RGB de 256 px en el espacio UV del atlas del pack, en client/assets/models/fp/outfit/:
-//      R = manga (texels de brazo, codo y antebrazo),
-//      G = guante (texels de muñeca, palma y dedos que NO son de color piel),
-//      piel = 1 - R - G (texels de la mano de color piel: dedos al aire de los guantes sin dedos, la mano del M4),
-//      B = raíz de la luz media local (lineal) del color original en su zona de color (piel / no piel), para que el
-//          shader saque el detalle (arrugas, costuras, nudillos) como luz del texel / luz media y lo aplique al color
-//          nuevo.
-//    Cómo se hace: cada triángulo de la malla con piel se rasteriza en el espacio UV con el peso de sus vértices en huesos
-//    de mano (fpOutfitMask.boneClass: muñeca, palma y dedos; el resto del brazo es manga) interpolado; la piel se
-//    separa por color (fpOutfitMask.skinScore) solo dentro de la mano: en el antebrazo todo es manga (los packs con el
-//    antebrazo al aire o la manga remangada quedan con la manga del personaje; si el personaje va en camiseta, el
-//    shader pone ahí su piel). Los texels sin malla se rellenan con los vecinos (relleno de 8 px). Las máscaras
-//    iguales (mismo atlas y misma malla: subfusil, revólver y arms.glb) se escriben una vez.
-//    Además manifest.json: por material, la máscara, la densidad de UV por metro de la manga (para que el patrón de la
-//    tela tenga el mismo tamaño en todos los packs) y si el material es un guante entero (Glove_D del M4).
+//      R = 0.5 + d / 0.4, d = distancia a la muñeca a lo largo del brazo en metros (fpOutfitMask.wristDistance:
+//          positiva hacia el codo sobre el eje muñeca -> codo, negativa hacia los dedos sobre el eje muñeca -> nudillos,
+//          mezcladas por el peso del vértice en huesos de mano; satura a ±0.2 m). El shader decide con ella dónde va la
+//          manga, el puño o la muñequera y la mano, según el personaje.
+//      G = el color original NO es piel (fpOutfitMask.skinScore, y además oscuro = no piel: el cuero café de los
+//          guantes del francotirador): donde no hay manga, guante si el personaje lleva guantes, si no piel.
+//      B = raíz de la luz media local (lineal, caja de 25 px) del color original de la TEXTURA (sin el factor de color
+//          del material: el shader también lo quita) en su zona de color (piel / no piel). El shader saca el detalle
+//          (arrugas, costuras, nudillos) como luz del texel / B² y lo aplica al color nuevo. Comprobación: la mediana de
+//          luz / B² sobre la malla, con la máscara ya reducida a 256 px y ampliada como la lee la GPU, debe ser ~1
+//          (la herramienta se detiene si no; el shader recorta el detalle a 0.45..1.7 y escondería el error).
+//    Cómo se hace: la posición de cada vértice en la pose de enlace (= el quieto del pack: articulaciones x matriz
+//    inversa de enlace, metros) y la muñeca de su lado (el hueso de mano cuyo padre no es de mano) dan d; cada triángulo
+//    se rasteriza en el espacio UV con d interpolado (baricéntricas). Los texels sin malla se rellenan con los vecinos
+//    (relleno de 8 px). Por material: skinOnly = toda la textura es piel (la mano del M4, su guante es otro material),
+//    glove = todo guante (Glove_D del M4). Dos materiales con la misma máscara resultante (mismo atlas, misma malla y la
+//    misma pose de reposo: subfusil y arms.glb) comparten archivo; el revólver tiene la misma malla pero otro quieto,
+//    así que su máscara es otra.
+//    Además manifest.json (= PACK_MASKS de fpArmsOutfit.js, lo comprueba la prueba): por material, la máscara, la
+//    densidad de UV por metro del antebrazo (para que el patrón de la tela tenga el mismo tamaño en todos los packs) y
+//    si el material es un guante entero.
 //
 // 2. characters: por personaje (client/assets/models/characters/*.glb), los texels de su antebrazo, brazo y mano
 //    (mismo rasterizado con los huesos LeftForeArm, LeftArm, LeftHand...), con su color mediano, cuánto es piel y la
@@ -35,11 +42,12 @@ import * as THREE from 'three';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { CHARACTER_VARIANTS, characterFile } from '../client/js/player/characterModels.js';
 import { boneClass, wristDistance, WRIST_RANGE_M, skinScore, rasterizeUV, dilate, localMean, largestSquare, srgbToLinear, luminance, medianColor, toHex } from './lib/fpOutfitMask.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const FP_DIR = path.join(REPO, 'client/assets/models/fp');
-const CHAR_DIR = path.join(REPO, 'client/assets/models/characters');
+const MODELS_DIR = path.join(REPO, 'client/assets/models');
 const OUT_DIR = path.join(FP_DIR, 'outfit');
 
 /** Materiales de brazos de cada pack (los de PACK_VIEW.arms en fpPackRig.js y el de arms.glb). glove = guante entero; skinOnly = textura solo de piel (la mano del M4, con su guante aparte). */
@@ -57,20 +65,8 @@ const PACK_MATERIALS = [
   { pack: 'sniper', material: 'arms' }
 ];
 
-/** Personaje de shared/loadout.js -> modelo (como soldierAvatar.js: SOLDIER_VARIANT_FILES / CHARACTER_VARIANT_INDEX). */
-const CHARACTER_FILES = {
-  base: 'soldier.glb',
-  selva: 'soldier_selva.glb',
-  oficial: 'soldier_oficial.glb',
-  montana: 'soldier_montana.glb',
-  paisa: 'character_paisa.glb',
-  guerrillero: 'character_guerrillero.glb',
-  Abelardo: 'character_alan.glb',
-  Petro: 'character_daniel.glb',
-  Uribe: 'character_luis.glb',
-  garra: 'character_garra.glb',
-  bollo: 'character_bollo.glb'
-};
+/** Personaje de shared/loadout.js -> modelo (el mismo reparto que el cuerpo en tercera persona: characterModels.js). */
+const CHARACTER_FILES = Object.fromEntries(['base', ...CHARACTER_VARIANTS.map((v) => v.id)].map((id) => [id, characterFile(id)]));
 /**
  * Recorte de la muestra forzado (px del atlas de 1024: x, y, lado) cuando el automático cae en una mala isla:
  *  - base: el cuadrado automático (73 px) alcanza una costura en diagonal; 58 px de la misma esquina, sin ella.
@@ -221,6 +217,26 @@ const smooth = (e0, e1, x) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * Lo que verá el shader: la máscara de 256 px ampliada a la textura (bilineal, como la GPU) y luz del texel / B² sobre
+ * la malla. La mediana debe ser ~1 (el detalle es relativo a la luz media); si no, la luz de la herramienta y la del
+ * shader no se miden igual (espacio de color, factor del material) y el recorte del shader lo escondería.
+ */
+async function checkDetail(png, W, H, lum, covered, label) {
+  const up = await sharp(png).resize(W, H, { kernel: 'linear' }).raw().toBuffer();
+  const ch = up.length / (W * H);
+  const ratios = [];
+  for (let i = 0; i < W * H; i += 7) {
+    if (!covered[i]) continue;
+    const m = (up[i * ch + 2] / 255) ** 2;
+    if (m > 0.002) ratios.push(lum[i] / m);
+  }
+  ratios.sort((a, b) => a - b);
+  const median = ratios[Math.floor(ratios.length / 2)] ?? 0;
+  if (!(median > 0.85 && median < 1.15)) throw new Error(`${label}: luz / B² mediana ${median.toFixed(3)} (debe ser ~1)`);
+  return median;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // 1. Máscaras de los packs
 // ---------------------------------------------------------------------------------------------------------------
@@ -237,17 +253,17 @@ async function buildMasks() {
     if (!mat) throw new Error(`${spec.pack}.glb sin material ${spec.material}`);
     const tex = await decode(mat.getBaseColorTexture());
     const { W, H, data } = tex;
-    const factor = mat.getBaseColorFactor();
     const prims = skinnedPrims(doc, spec.material, { hand: isHand });
     if (!prims.length) throw new Error(`${spec.pack}/${spec.material}: sin malla con piel`);
     const dist = new Float32Array(W * H);
     const cover = new Uint8Array(W * H);
     for (const pr of prims) rasterizeUV(W, H, pr.uv, pr.idx, pr.dist, dist, cover);
-    // Piel por color (con el factor de color del material: el M4 trae 0.49) y luz lineal de cada texel
+    // Piel por color y luz lineal de cada texel, de la textura sola (sin el factor de color del material, p. ej. 0.49 de
+    // la mano del M4: el shader divide el color por ese factor antes de medir la luz)
     const skin = new Float32Array(W * H);
     const lum = new Float32Array(W * H);
     for (let i = 0; i < W * H; i++) {
-      const r = data[i * 3] * factor[0], g = data[i * 3 + 1] * factor[1], b = data[i * 3 + 2] * factor[2];
+      const r = data[i * 3], g = data[i * 3 + 1], b = data[i * 3 + 2];
       // La piel de los packs es clara: el cuero café de los guantes del francotirador (72, 54, 34 a 92, 70, 46) tiene
       // tono de piel pero es oscuro
       skin[i] = skinScore(r, g, b) * smooth(100, 130, Math.max(r, g, b));
@@ -278,6 +294,7 @@ async function buildMasks() {
       rgb[i * 3 + 2] = Math.round(255 * Math.min(1, mean[i]));
     }
     const png = await sharp(rgb, { raw: { width: W, height: H, channels: 3 } }).resize(MASK_SIZE, MASK_SIZE, { kernel: 'linear' }).png({ compressionLevel: 9 }).toBuffer();
+    const detailMedian = await checkDetail(png, W, H, lum, covered, `${spec.pack}/${spec.material}`);
     const hash = crypto.createHash('sha1').update(png).digest('hex').slice(0, 10);
     let file = written.get(hash);
     if (!file) {
@@ -296,7 +313,7 @@ async function buildMasks() {
       dMax = Math.max(dMax, dist[i]);
     }
     manifest.materials[`${spec.pack}/${spec.material}`] = { mask: file, density: Number(density.toFixed(3)), ...(spec.glove ? { glove: true } : {}) };
-    console.log(`${spec.pack}/${spec.material}: ${file} mano ${(100 * nHand / nC).toFixed(0)}% (piel ${(100 * nHandSkin / Math.max(1, nHand)).toFixed(0)}%) antebrazo ${(100 * nFore / nC).toFixed(0)}% d máx ${dMax.toFixed(2)} m densidad ${density.toFixed(2)} UV/m`);
+    console.log(`${spec.pack}/${spec.material}: ${file} mano ${(100 * nHand / nC).toFixed(0)}% (piel ${(100 * nHandSkin / Math.max(1, nHand)).toFixed(0)}%) antebrazo ${(100 * nFore / nC).toFixed(0)}% d máx ${dMax.toFixed(2)} m densidad ${density.toFixed(2)} UV/m luz/B² mediana ${detailMedian.toFixed(3)}`);
     if (DEBUG) {
       // Mano (d < 0) roja si es tela/guante, amarilla si es piel; antebrazo en franjas de 2 cm (azul / cian); sobre la luz original
       const dbg = Buffer.alloc(W * H * 3);
@@ -326,7 +343,7 @@ async function buildCharacters() {
   };
   const rows = [];
   for (const [id, file] of Object.entries(CHARACTER_FILES)) {
-    const doc = await io.read(path.join(CHAR_DIR, file));
+    const doc = await io.read(path.join(MODELS_DIR, file));
     const mat = doc.getRoot().listMaterials().find((m) => m.getBaseColorTexture());
     const tex = await decode(mat.getBaseColorTexture());
     const { W, H, data } = tex;

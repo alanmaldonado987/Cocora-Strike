@@ -31,7 +31,7 @@ import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
-import { armsOutfitMaterial } from './fpArmsOutfit.js';
+import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
 
 const BASE = '/assets/models/fp/';
 
@@ -290,6 +290,7 @@ export async function fpPackMeta(key) {
  * @returns {Promise<number>} bytes precargados
  */
 export async function prefetchFpFiles(first = []) {
+  preloadArmsOutfitMasks(); // máscaras de la ropa de los brazos (fpArmsOutfit.js)
   const meta = await loadMeta();
   const files = new Set();
   for (const key of first) if (meta.slots?.[key]) files.add(meta.slots[key].file);
@@ -742,6 +743,19 @@ export class FpPackRig {
   textures() {
     const out = new Set();
     for (const m of this.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t) out.add(t);
+    return [...out];
+  }
+
+  /**
+   * Lo que se sube a la GPU al construir el rig (viewmodel.warmRig): sus texturas y la máscara de la ropa de los brazos
+   * (fpArmsOutfit.js; compartida entre rigs: no es del rig ni se libera con él). @returns {THREE.Texture[]}
+   */
+  uploadTextures() {
+    const out = new Set(this.textures());
+    for (const m of this.materials) {
+      const t = outfitMaskOf(m);
+      if (t) out.add(t);
+    }
     return [...out];
   }
 

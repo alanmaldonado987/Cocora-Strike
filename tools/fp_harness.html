@@ -29,12 +29,28 @@ import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets
 import { tracerVisualStart, toViewLocal, pinnedTracerStart } from '/js/player/muzzleProject.js';
 import { createGunFx } from '/js/world/gunFx.js';
 import { setArmsOutfit, armsOutfitPending } from '/js/player/fpArmsOutfit.js';
+import { QUALITY_PRESETS, createRenderer, budgetedPreset } from '/js/core/quality.js';
+import { SceneUpscaler } from '/js/core/upscaler.js';
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
 
 const W = innerWidth, H = innerHeight;
-const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-renderer.setSize(W, H);
-document.body.appendChild(renderer.domElement);
+// ?calidad=minima|baja|media|alta: el lienzo, la resolución interna (reescalado) y el detalle del arma como en el juego
+// (main.js: createRenderer + SceneUpscaler con el preset acotado al presupuesto de píxeles); sin ella, el lienzo simple
+const QUALITY = QUALITY_PRESETS[new URLSearchParams(location.search).get('calidad')] || null;
+let renderer, upscaler = null;
+if (QUALITY) {
+  // aa=0|1: antialias del lienzo distinto del preset (para medir su coste)
+  const aa = new URLSearchParams(location.search).get('aa');
+  renderer = await createRenderer(document.body, aa === null ? QUALITY : { ...QUALITY, antialias: aa === '1' });
+  upscaler = new SceneUpscaler(renderer, { scale: budgetedPreset(QUALITY, W, H, devicePixelRatio || 1).renderScaleMax, samples: QUALITY.msaaSamples });
+} else {
+  renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.setSize(W, H);
+  document.body.appendChild(renderer.domElement);
+}
+/** El mundo como en el juego (con reescalado si hay calidad). */
+const drawWorld = () => (upscaler ? upscaler.render(world, cam) : renderer.render(world, cam));
+window.upscaler = upscaler; window.QUALITY = QUALITY;
 await Promise.all([preloadCocoraModels(), preloadSoldierModel(), preloadAttachmentModels()]);
 
 // Mundo mínimo: cielo, suelo y unos blancos para ver el zoom y la línea de mira
@@ -78,7 +94,7 @@ window.fpShot = async (cfg) => {
   // character / colorIdx: ropa de los brazos (fpArmsOutfit.js; 'none' = los del pack tal cual, sin dar = la que haya)
   if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
   // lowDetail: arma en mano en calidad baja (sin mapa de entorno)
-  rig.setLowDetail(!!cfg.lowDetail);
+  rig.setLowDetail(!!(cfg.lowDetail ?? QUALITY?.lowDetail));
   if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [weapon]: cfg.skin });
   rig.setWeapon(weapon, true);
   // Pack animado de la ranura (fpPackRig.js): se espera a que cargue y se equipa de nuevo (clip limpio); pack:false =
@@ -173,7 +189,7 @@ window.fpShot = async (cfg) => {
   // hace la copia plegada del alza del M4 en ese momento
   if (cfg.sightLate) { rig.setSight(weapon, cfg.sightLate); rig.update(dt, info); }
   renderer.autoClear = true;
-  renderer.render(world, cam);
+  drawWorld();
   rig.render(renderer);
   if (cfg.pin !== undefined) rig.cooking = false;
   const pk = rig.activePack;
@@ -239,7 +255,7 @@ window.perfShot = async (cfg) => {
     renderer.autoClear = true;
     // vmOnly: solo el viewmodel (sin el mundo) para aislar su coste
     if (cfg.vmOnly) renderer.clear();
-    else renderer.render(world, cam);
+    else drawWorld();
     rig.render(renderer);
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   };
@@ -265,12 +281,44 @@ window.perfShot = async (cfg) => {
   renderer.setClearColor(0x000000, 0);
   renderer.clear();
   rig.render(renderer);
-  const all = new Uint8Array(W * H * 4);
-  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, all);
+  const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const all = new Uint8Array(buf.x * buf.y * 4);
+  gl.readPixels(0, 0, buf.x, buf.y, gl.RGBA, gl.UNSIGNED_BYTE, all);
   let covered = 0;
   for (let i = 3; i < all.length; i += 4) if (all[i] > 0) covered++;
   renderer.setClearColor(prevColor, prevAlpha);
-  return { coverage: +(covered / (W * H)).toFixed(3), msPerFrame: +ms.toFixed(2), updateMs: +(upd / frames).toFixed(3), fps: +(1000 / ms).toFixed(1), vmCalls: info0.calls, vmTriangles: info0.triangles, pack: rig.activePack?.slot ?? null };
+  return { coverage: +(covered / (buf.x * buf.y)).toFixed(3), msPerFrame: +ms.toFixed(2), updateMs: +(upd / frames).toFixed(3), fps: +(1000 / ms).toFixed(1), vmCalls: info0.calls, vmTriangles: info0.triangles, pack: rig.activePack?.slot ?? null };
+};
+// Tarea 9: A/B en el mismo proceso (el portátil varía mucho entre pasadas): `variants` = [{ name, code }] (código que
+// deja el renderer/arma en esa variante); `rounds` vueltas alternando, cada una con `warm` fotogramas de calentamiento
+// (subidas y compilaciones fuera de la medida) y `frames` medidos (mundo con reescalado + viewmodel + glFinish).
+// Devuelve la mediana de ms por fotograma de cada variante.
+window.perfAB = async (cfg) => {
+  const { variants, rounds = 8, frames = 150, warm = 30 } = cfg;
+  await window.fpShot({ ...cfg, steps: 30 });
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  const dt = 1 / 60;
+  const frame = () => {
+    rig.update(dt, info);
+    renderer.autoClear = true;
+    drawWorld();
+    rig.render(renderer);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  };
+  const res = Object.fromEntries(variants.map((v) => [v.name, []]));
+  for (let r = 0; r < rounds; r++) {
+    for (const v of variants) {
+      (0, eval)(v.code);
+      for (let i = 0; i < warm; i++) frame();
+      await new Promise((ok) => setTimeout(ok, 0));
+      const t0 = performance.now();
+      for (let i = 0; i < frames; i++) frame();
+      res[v.name].push((performance.now() - t0) / frames);
+    }
+  }
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return +s[s.length >> 1].toFixed(3); };
+  return Object.fromEntries(Object.entries(res).map(([k, a]) => [k, { median: med(a), min: +Math.min(...a).toFixed(3) }]));
 };
 // Tarea 15: cambiar la ropa de los brazos (fpArmsOutfit.js) personaje por personaje con el arma en mano: tiempo del
 // cambio y del fotograma siguiente, y programas de la GPU nuevos (deben ser 0: solo cambian uniformes)

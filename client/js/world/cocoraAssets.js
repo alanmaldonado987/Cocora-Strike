@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { sharpenTexture } from '../core/textureSharpness.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 
 const BASE = '/assets/models/';
@@ -187,8 +188,12 @@ export async function loadCocoraGltf(url) {
     o.receiveShadow = true;
     const src = o.material;
     o.material = isStructure ? toArchitecturalStructureMaterial(src) : toToonMaterial(src);
-    // Las armas guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa)
-    if (isWeapon) _pbrSource.set(o.material, src);
+    // Las armas guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su color lo
+    // comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)
+    if (isWeapon) {
+      _pbrSource.set(o.material, src);
+      sharpenTexture(o.material.map);
+    }
     _sharedResources.add(o.geometry);
     _sharedResources.add(o.material);
     if (o.material.map) _sharedResources.add(o.material.map);

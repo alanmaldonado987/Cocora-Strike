@@ -114,7 +114,6 @@ export class FpArms {
       o.material = m;
     });
     this.materials = [...mats.values()];
-    this.lowDetail = false;
 
     const get = (n) => {
       const b = this.scene.getObjectByName(n);
@@ -274,25 +273,6 @@ export class FpArms {
     if (!hand?.parent) return;
     hand.parent.getWorldQuaternion(_q).invert();
     hand.quaternion.copy(_q.multiply(worldQuat));
-  }
-
-  /**
-   * Calidad baja (preset lowDetail, como fpWeaponMaterial.setFirstPersonLowDetail): los brazos sin mapas de relieve ni
-   * de metal/rugosidad (solo el color), menos muestreo de texturas por píxel.
-   * @param {boolean} on
-   */
-  setLowDetail(on) {
-    const v = Boolean(on);
-    if (v === this.lowDetail) return;
-    this.lowDetail = v;
-    for (const m of this.materials) {
-      m.userData.fullMaps ??= { normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap };
-      const full = m.userData.fullMaps;
-      m.normalMap = v ? null : full.normalMap;
-      m.roughnessMap = v ? null : full.roughnessMap;
-      m.metalnessMap = v ? null : full.metalnessMap;
-      m.needsUpdate = true;
-    }
   }
 
   /** Los guantes del pack no cambian con el color de la camiseta. */

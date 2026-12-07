@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { pbrSourceOf, markSharedCocoraResource } from '../world/cocoraAssets.js';
+import { sharpenTexture } from '../core/textureSharpness.js';
 
 /** Ajuste del color del arma en mano (1 = sin cambio): un poco más de saturación y de contraste (curva de potencia alrededor del gris medio, que conserva el detalle de las sombras). */
 export const FP_COLOR_GRADE = Object.freeze({ saturation: 1.15, contrast: 1.1 });
@@ -21,11 +22,6 @@ export const FP_GLOSS = 0.7;
 export const FP_MIN_DIELECTRIC_ROUGHNESS = 0.38;
 /** Cuánto refleja el mapa de entorno. */
 export const FP_ENV_INTENSITY = 1;
-/**
- * Metal máximo en calidad baja (sin mapa de entorno): sin nada que reflejar, el metal 1 se ve negro; así conserva el
- * color y el brillo de la luz principal.
- */
-export const FP_LOW_METALNESS = 0.55;
 /** Parte difusa del entorno (0..1): la escena del arma ya tiene su luz hemisférica. */
 export const FP_ENV_DIFFUSE = 0.35;
 /** Reflejo del entorno en lo NO metálico (0..1): el cielo velaba de gris la madera; su brillo lo da la luz principal. */
@@ -106,6 +102,87 @@ export function fpEnvironmentPixels(w = ENV_W, h = ENV_H) {
   return out;
 }
 
+// Cielo calculado (calidad baja, tarea 9): el mismo cielo y las mismas cajas de luz del mapa de entorno, evaluados en el
+// shader en la dirección del reflejo, sin muestrear ninguna textura. Antes, en baja/mínima el arma iba sin entorno: el
+// metal se veía casi negro y plano (el relieve y la textura apenas se leían) y distinto de media/alta. Con rugosidad el
+// cielo se difumina hacia un degradado suave y el borde de cada caja se abre conservando su energía (como el PMREM).
+
+/** Cajas de luz listas para el shader: dirección unitaria, color × intensidad, tamaño (coseno) y ancho del borde. */
+const BOXES = SOFTBOXES.map(([d, c, k, size]) => {
+  const l = Math.hypot(d[0], d[1], d[2]);
+  return { d: d.map((v) => v / l), ck: c.map((v) => v * k), size, edge: (1 - size) * 0.35 };
+});
+/** Cielo muy difuminado (luz difusa y reflejos rugosos): del suelo al cénit, cada extremo mezclado con el horizonte. */
+const SOFT_UP = ZENITH.map((v, k) => (v + HORIZON[k]) / 2);
+const SOFT_DOWN = GROUND.map((v, k) => (v + HORIZON[k]) / 2);
+/** Cuánto se abre (en coseno) el borde de una caja de luz con rugosidad 1. */
+const SKY_BLUR = 0.6;
+/** Números del cielo calculado (los mismos en el shader y en fpSkyRadiance; las pruebas lo comprueban). */
+export const FP_SKY_CONSTANTS = Object.freeze([ZENITH, HORIZON, GROUND, SOFT_UP, SOFT_DOWN, ...BOXES.map((b) => [b.d, b.ck, [b.size, b.edge]])]);
+
+/**
+ * Aporte de una caja de luz para un coseno `dot` con su eje: rampa centrada en el borde de la caja; con `blur` se abre
+ * por los dos lados y, si ya no cabe bajo el coseno 1, baja de altura para conservar la energía (integral sobre la esfera).
+ */
+function boxLight(b, dot, blur) {
+  const c0 = b.size + 0.5 * b.edge;
+  const h = 0.5 * b.edge + blur;
+  const a = 1 - c0;
+  const k = h > a ? (4 * a * h) / ((a + h) * (a + h)) : 1;
+  return k * Math.min(1, Math.max(0, (dot - c0 + h) / (2 * h)));
+}
+
+/**
+ * Cielo calculado en la dirección `dir` (unitaria, espacio de la escena del arma) con rugosidad `roughness`: lo mismo
+ * que hace el shader en calidad baja. Con rugosidad 0 es exactamente fpEnvironmentPixels.
+ * @param {number[]} dir
+ * @param {number} roughness
+ * @param {number[]} [out]
+ * @param {boolean} [boxes] false = solo el cielo, sin cajas de luz
+ * @returns {number[]} RGB lineal
+ */
+export function fpSkyRadiance(dir, roughness, out = [0, 0, 0], boxes = true) {
+  const y = dir[1];
+  const r2 = roughness * roughness;
+  const t = y >= 0 ? Math.pow(y, 0.6) : Math.min(1, -y * 6);
+  const far = y >= 0 ? ZENITH : GROUND;
+  const s = 0.5 + 0.5 * y;
+  for (let k = 0; k < 3; k++) {
+    const sharp = HORIZON[k] + (far[k] - HORIZON[k]) * t;
+    const soft = SOFT_DOWN[k] + (SOFT_UP[k] - SOFT_DOWN[k]) * s;
+    out[k] = sharp + (soft - sharp) * r2;
+  }
+  if (!boxes) return out;
+  const blur = SKY_BLUR * r2;
+  for (const b of BOXES) {
+    const e = boxLight(b, dir[0] * b.d[0] + dir[1] * b.d[1] + dir[2] * b.d[2], blur);
+    for (let k = 0; k < 3; k++) out[k] += b.ck[k] * e;
+  }
+  return out;
+}
+
+const f5 = (x) => x.toFixed(5);
+const v3 = (a) => `vec3(${a.map(f5).join(', ')})`;
+/** Funciones del cielo calculado (nivel de archivo del shader). */
+const SKY_GLSL = `
+uniform float fpEnvIntensity; // envMapIntensity del material (three solo lo sube con mapa de entorno)
+vec3 fpSkySoft(float y) { return mix(${v3(SOFT_DOWN)}, ${v3(SOFT_UP)}, 0.5 + 0.5 * y); }
+float fpBox(float d, float size, float edge, float blur) {
+  float c0 = size + 0.5 * edge;
+  float h = 0.5 * edge + blur;
+  float a = 1.0 - c0;
+  float k = h > a ? 4.0 * a * h / ((a + h) * (a + h)) : 1.0;
+  return k * clamp((d - c0 + h) / (2.0 * h), 0.0, 1.0);
+}
+vec3 fpSkyRadiance(vec3 dir, float roughness) {
+  float r2 = roughness * roughness;
+  vec3 sharp = dir.y >= 0.0 ? mix(${v3(HORIZON)}, ${v3(ZENITH)}, pow(dir.y, 0.6)) : mix(${v3(HORIZON)}, ${v3(GROUND)}, min(1.0, -dir.y * 6.0));
+  vec3 c = mix(sharp, fpSkySoft(dir.y), r2);
+  float blur = ${f5(SKY_BLUR)} * r2;
+${BOXES.map((b) => `  c += ${v3(b.ck)} * fpBox(dot(dir, ${v3(b.d)}), ${f5(b.size)}, ${f5(b.edge)}, blur);`).join('\n')}
+  return c;
+}`;
+
 let _env = null;
 /** Mapa de entorno compartido (se crea una vez; el renderer lo pasa a PMREM la primera vez que lo usa). */
 function environment() {
@@ -130,9 +207,12 @@ const f3 = (x) => x.toFixed(3);
  * Retoques del shader estándar (por inclusión de three, en orden):
  *  - color: saturación y contraste del albedo tras leer la textura;
  *  - rugosidad: lo METÁLICO se vuelve más liso (aceite); madera y polímero, como mínimo satinados;
- *  - entorno: su luz difusa se atenúa (la hemisférica de la escena ya ilumina) y sus reflejos son sobre todo del metal.
+ *  - entorno: su luz difusa se atenúa (la hemisférica de la escena ya ilumina) y sus reflejos son sobre todo del metal;
+ *  - sin mapa de entorno (calidad baja): el cielo calculado (fpSkyRadiance) en su lugar, con los mismos ajustes.
  */
 const SHADER_PATCHES = [
+  ['#include <envmap_physical_pars_fragment>', `#include <envmap_physical_pars_fragment>
+${SKY_GLSL}`],
   [
     '#include <map_fragment>',
     `#include <map_fragment>
@@ -150,6 +230,14 @@ roughnessFactor = mix(max(roughnessFactor, ${f3(FP_MIN_DIELECTRIC_ROUGHNESS)}), 
   [
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
+#ifndef USE_ENVMAP
+{
+  // Mismas direcciones que el entorno de three (getIBLRadiance), en el espacio de la escena del arma
+  vec3 fpR = normalize(mix(reflect(-geometryViewDir, geometryNormal), geometryNormal, pow4(material.roughness)));
+  iblIrradiance += PI * fpEnvIntensity * fpSkySoft(inverseTransformDirection(geometryNormal, viewMatrix).y);
+  radiance += fpEnvIntensity * fpSkyRadiance(inverseTransformDirection(fpR, viewMatrix), material.roughness);
+}
+#endif
 iblIrradiance *= ${f3(FP_ENV_DIFFUSE)};
 radiance *= mix(${f3(FP_ENV_DIELECTRIC)}, 1.0, metalnessFactor);`
   ]
@@ -163,7 +251,7 @@ radiance *= mix(${f3(FP_ENV_DIELECTRIC)}, 1.0, metalnessFactor);`
 export function patchFirstPersonShader(shader) {
   for (const [anchor, code] of SHADER_PATCHES) shader.fragmentShader = shader.fragmentShader.replace(anchor, code);
 }
-const patchKey = () => 'fp_weapon_v1';
+const patchKey = () => 'fp_weapon_v2';
 
 /** Todos los materiales de primera persona vivos (para cambiar la calidad en caliente). */
 const _all = new Set();
@@ -171,23 +259,27 @@ let _lowDetail = false;
 
 function finish(mat) {
   mat.envMapIntensity = FP_ENV_INTENSITY;
-  mat.onBeforeCompile = patchFirstPersonShader;
-  mat.customProgramCacheKey = patchKey; // todos comparten programa (misma función)
+  // El cielo calculado (calidad baja) usa la intensidad de entorno del material (fpLook de miras, looks de los packs):
+  // three no sube envMapIntensity sin mapa de entorno, así que va en un uniforme propio que la lee al dibujar
+  const envIntensity = { get value() { return mat.envMapIntensity; } };
+  mat.onBeforeCompile = (shader) => {
+    patchFirstPersonShader(shader);
+    shader.uniforms.fpEnvIntensity = envIntensity;
+  };
+  mat.customProgramCacheKey = patchKey; // todos comparten programa (misma clave, aunque cada uno tenga su función)
   markSharedCocoraResource(mat);
   _all.add(mat);
   return mat;
 }
 
 /**
- * Entorno y metal según la calidad: alta = mapa de entorno y el metal del modelo; baja = sin mapa de entorno (ni su
- * muestreo en el shader: es lo más caro del arma en mano en una gráfica integrada) y metal como mucho FP_LOW_METALNESS.
+ * Entorno según la calidad: alta = mapa de entorno; baja = sin mapa de entorno (sin USE_ENVMAP ni su muestreo de
+ * textura) y, en su lugar, el cielo calculado en el shader (SKY_GLSL): el mismo aspecto con el metal del modelo.
  * Se llama al crear el material (después de su retoque fpLook) y al cambiar la calidad.
  * @param {THREE.MeshStandardMaterial} m
  */
 function applyDetail(m) {
-  m.userData.fpMetal ??= m.metalness;
   m.envMap = _lowDetail ? null : environment();
-  m.metalness = _lowDetail ? Math.min(m.userData.fpMetal, FP_LOW_METALNESS) : m.userData.fpMetal;
   m.needsUpdate = true;
   return m;
 }
@@ -244,7 +336,8 @@ export function fpMaterialFromSource(src) {
   });
   if (src.normalScale) m.normalScale.copy(src.normalScale);
   if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [m.normalMap, m.roughnessMap, m.aoMap]) if (t) t.anisotropy = 4;
+  // Filtrado anisótropo en todos los mapas (también el color): las caras del arma se ven de canto
+  for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) sharpenTexture(t);
   m.name = `fp_${src.name || 'arma'}`;
   return applyDetail(finish(m));
 }

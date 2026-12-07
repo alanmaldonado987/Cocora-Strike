@@ -17,7 +17,9 @@ export const GRIP_POSES = Object.freeze({
   // Mano de apoyo bajo el guardamanos
   forend: Object.freeze({ f1: 1.0, f2: 1.1, thumb: 0.45 }),
   // Granada o botiquín en la palma
-  cup: Object.freeze({ f1: 0.95, f2: 1.05, thumb: 0.8 })
+  cup: Object.freeze({ f1: 0.95, f2: 1.05, thumb: 0.8 }),
+  // Puño en el manubrio con el índice estirado hacia la maneta del freno (conduciendo moto o bici)
+  lever: Object.freeze({ f1: 1.45, f2: 1.55, thumb: 0.95, index: 0.3 })
 });
 
 const _xAxis = new THREE.Vector3(1, 0, 0);

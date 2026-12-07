@@ -59,6 +59,7 @@ await page.goto(`http://localhost:${PORT}/__fp.html${process.env.FP_CALIDAD ? `?
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
 /** Función del arnés de cada clase de trabajo (sin clase: fpShot). */
 const JOB_FN = {
+  drive: 'driveShot', driveperf: 'drivePerf',
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
   throw: 'throwSeq', rocket: 'rocketSeq',
   perf: 'perfShot', ab: 'perfAB', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'

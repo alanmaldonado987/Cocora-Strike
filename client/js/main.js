@@ -1927,10 +1927,11 @@ function renderFrame(dt, elapsed) {
   );
   damageIndicator.update(localPlayer.x, localPlayer.z, audioLookDir.x, audioLookDir.z, performance.now());
   net.sendPlayerState(localPlayer);
+  // Los vehículos antes que los jugadores remotos: los conductores agarran el volante o el manubrio de este fotograma
+  vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
   airdropFx.update(performance.now());
-  vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   gunFx.update(dt);
   refreshOwnTracers();
   hud.update(dt);

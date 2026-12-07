@@ -4,14 +4,14 @@
 // carcasa de uno destruido se queda 20 s ennegrecida. El vehículo que conduce el jugador local se dibuja con su
 // predicción (setPredicted), no con el snapshot (que llega con retraso).
 import * as THREE from 'three';
-import { createVehicleModel } from './vehicleModels.js';
+import { createVehicleModel, applyVehicleControls } from './vehicleModels.js';
+import { createControls, controlTargetsFromInput, controlTargetsFromState, stepControls } from './vehicleControls.js';
 import { VEHICLE_TYPES, ROTOR_BYTE } from '../../../shared/vehicles.js';
 import { PLAYER_STATE } from '../../../shared/config.js';
 
 /** Segundos que la carcasa de un vehículo destruido sigue en la escena. */
 export const CARCASS_SEC = 20;
 const MAX_STATES = 8;
-const STEERING_WHEEL_RATIO = 3;
 const TICK_MS = 50;
 const STALE_GAP_MS = 200;
 const NUM_FIELDS = ['x', 'y', 'z', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'rotor'];
@@ -54,6 +54,8 @@ export function createVehicleView(scene) {
   /** @type {Map<string, any>} */
   const entries = new Map();
   const _s = {};
+  // Objetivo de los mandos (vehicleControls.js), reutilizado
+  const _target = createControls();
   const burnt = new THREE.MeshStandardMaterial({ color: '#1b1a18', roughness: 1 });
 
   function sampleEntry(e, renderTime, out) {
@@ -89,8 +91,15 @@ export function createVehicleView(scene) {
       if (parts.tailRotor) parts.tailRotor.rotation.x += r * TAIL_ROTOR_RAD_S * dt;
       if (parts.rotorBlur) parts.rotorBlur.visible = r > 0.7;
     }
-    // Volante: unas tres veces el ángulo de las ruedas (positivo = horario visto por el conductor)
-    if (parts.steeringWheel) parts.steeringWheel.rotation.z = s.steer * STEERING_WHEEL_RATIO;
+    // Mandos (tarea 16): las teclas del conductor local; en los demás, lo que hace el vehículo (aceleración, cabeceo,
+    // alabeo, velocidad vertical). Volante (tres veces el giro de las ruedas), puño del gas, manetas, cíclico, colectivo
+    if (dt > 0) {
+      if (e.driverInput) controlTargetsFromInput(e.type, e.driverInput, s.speed, _target);
+      else controlTargetsFromState(e.type, s, e.prevSpeed, dt, _target);
+      stepControls(e.controls, _target, dt);
+      e.prevSpeed = s.speed;
+    }
+    applyVehicleControls(parts, e.controls, s.steer);
   }
 
   return {
@@ -106,7 +115,9 @@ export function createVehicleView(scene) {
         if (!e) {
           const root = createVehicleModel(v.type);
           group.add(root);
-          e = { id: v.id, type: v.type, root, states: [], predicted: null, destroyedFor: 0, burnt: false };
+          e = { id: v.id, type: v.type, root, states: [], predicted: null, destroyedFor: 0, burnt: false, controls: createControls(), driverInput: null, prevSpeed: NaN };
+          // Los mandos también en el modelo: el soldado que conduce los lee (dedos a la maneta al frenar)
+          root.userData.controls = e.controls;
           entries.set(v.id, e);
         }
         // El rotor viaja en un byte: aquí se guarda 0..1, como en la predicción del piloto
@@ -123,7 +134,12 @@ export function createVehicleView(scene) {
     },
     /** El jugador local conduce `id`: se dibuja con este estado (o null para volver al snapshot). */
     setPredicted(id, state) {
-      for (const e of entries.values()) if (e.id !== id) e.predicted = null;
+      for (const e of entries.values()) {
+        if (e.id !== id) {
+          e.predicted = null;
+          e.driverInput = null;
+        }
+      }
       const e = entries.get(id);
       if (e) {
         e.predicted = state;
@@ -131,8 +147,18 @@ export function createVehicleView(scene) {
         if (state) {
           apply(e, state, 0);
           e.root.updateMatrixWorld(true);
-        }
+        } else e.driverInput = null;
       }
+    },
+    /**
+     * Teclas del conductor local (vehicleDriving.vehicleInputFromKeys) para los mandos de su vehículo en este fotograma;
+     * se olvidan al dejar de conducir (setPredicted con null o con otro vehículo).
+     * @param {string} id
+     * @param {{ moveX: number, moveZ: number, buttons: number } | null} input
+     */
+    setDriverInput(id, input) {
+      const e = entries.get(id);
+      if (e) e.driverInput = input;
     },
     /**
      * @param {number} dt

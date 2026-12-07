@@ -45,7 +45,8 @@
 //      largo del cañón por su plano central dentro de "window" = [desde, hasta] m por detrás de la boca (en metros
 //      antes del ajuste de "sightRadius"): "top" = lo más alto (punto de mira, fondo de la ranura del alza del AKM;
 //      con "skip": n, el tramo n+1 desde arriba: el poste bajo el túnel del subfusil),
-//      "aperture" = centro del agujero del alza (M4), "tube" = centro del primer hueco de más de 1 cm bajo la pared de
+//      "aperture" = centro del agujero del alza (M4; con "skip": n, el hueco n+1: el aro de la escopeta, cuyo hueco de
+//      arriba es el grosor del aro), "tube" = centro del primer hueco de más de 1 cm bajo la pared de
 //      arriba (el eje del tubo de una mira telescópica). "rail" (opcional, misma ventana) da la línea superior del riel
 //      para montar ópticas. Todo también en el espacio del nodo del arma ("weapon.node"), para seguirla al animarse.
 //   6. Armas blancas ("melee": el pack de cuchillo de la ranura fists): sin boca ni miras. Se mide la hoja en el espacio
@@ -456,9 +457,11 @@ function measureWeapon({ pts, tris, axes }, cfg, name) {
       throw new Error(`${name}: ${label} sin tubo hueco (${JSON.stringify(merged.slice(0, 4))})`);
     }
     if (mode === 'aperture') {
+      // "skip": huecos de 1-10 mm de arriba que no son el agujero (el grosor del aro entre sus dos caras)
+      let skip = spec.skip ?? 0;
       for (let i = 0; i + 1 < merged.length; i++) {
         const gap = merged[i][0] - merged[i + 1][1];
-        if (gap >= 0.001 && gap <= 0.01) return toRig(f, (merged[i][0] + merged[i + 1][1]) / 2, mr);
+        if (gap >= 0.001 && gap <= 0.01 && skip-- <= 0) return toRig(f, (merged[i][0] + merged[i + 1][1]) / 2, mr);
       }
       throw new Error(`${name}: ${label} sin agujero de 1-10 mm (${JSON.stringify(merged.slice(0, 4))})`);
     }

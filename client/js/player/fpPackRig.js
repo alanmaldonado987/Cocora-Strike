@@ -45,11 +45,10 @@ const BASE = '/assets/models/fp/';
  *    respecto al encuadre del animador (al apuntar se deshacen).
  *  - grip: hueso de la mano derecha; el pivote del balanceo y del retroceso es su posición en reposo.
  *  - adsLift: cuánto sube el ojo sobre el alza medida al apuntar con el hierro (m): el AKM se midió en el fondo de la
- *    ranura y con la línea ranura→cima el poste quedaba tapado; 3 mm lo dejan asomar con la cima en el centro. La
- *    escopeta no tiene alza (el "alza" es el lomo del cajón): 1.2 cm por encima se mira por encima del cajón al punto.
+ *    ranura y con la línea ranura→cima el poste quedaba tapado; 3 mm lo dejan asomar con la cima en el centro.
  *  - adsRelief: distancia del ojo al alza con el hierro (m) si no es la de EYE_RELIEF de la ranura: la pistola y el
- *    revólver del pack a 50 cm dejaban ver el corte de las mangas (los brazos acaban detrás de la cámara del pack) y en la
- *    escopeta el "alza" es el lomo del cajón, con la mano derecha detrás: el ojo va sobre la culata.
+ *    revólver del pack a 50 cm dejaban ver el corte de las mangas (los brazos acaban detrás de la cámara del pack); la
+ *    escopeta se apunta por el agujero de su aro (ghost ring, medido "aperture"), cerca del ojo como un aro de verdad.
  *  - opticRelief: distancia mínima del ojo a una óptica montada (m): la pistola y el revólver apuntan a medio brazo
  *    también con punto rojo o réflex (de 1x, sin distancia de ojo fija), como las armas de siempre.
  *  - adsNear: plano cercano al apuntar (m) si no es el de siempre (relief - 3.5 cm, tope 20 cm): ese plano cortaba
@@ -137,7 +136,8 @@ export const PACK_VIEW = Object.freeze({
     mount: Object.freeze({ along: 0.12, height: -0.005 }),
     bolt: null
   }),
-  // Escopeta: el clip de disparo trae el bombeo; óptica sobre el cajón
+  // Escopeta: el clip de disparo trae el bombeo; óptica sobre el cajón, 24 cm por delante del aro (donde iba antes de medir
+  // el alza en el aro: mismo sitio)
   shotgun: Object.freeze({
     fov: 55,
     hip: [0.02, 0, 0],
@@ -145,12 +145,11 @@ export const PACK_VIEW = Object.freeze({
     grip: 'R_wrist_025',
     sprint: Object.freeze([0, 0, 0, -0.08, 0.18, 0.22]),
     arms: Object.freeze(['arms']),
-    adsRelief: 0.34,
+    adsRelief: 0.11,
     adsNear: 0.05,
-    adsLift: 0.012,
     recoil: 0.5,
     cycleFire: true,
-    mount: Object.freeze({ along: 0, height: 0 }),
+    mount: Object.freeze({ along: 0.242, height: -0.0017 }),
     bolt: null
   }),
   // Subfusil: riel medido sobre el cajón

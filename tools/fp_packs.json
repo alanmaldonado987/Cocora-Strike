@@ -272,7 +272,7 @@
       "weapon": { "node": "shotgun", "meshes": ["base_shotgun_0"] },
       "parts": { "pump": "pump", "shell": "slug", "loadingGate": "lid", "trigger": "trigger" },
       "sight": {
-        "rear": { "window": [0.58, 0.61], "mode": "top" },
+        "rear": { "window": [0.83, 0.84], "mode": "aperture", "skip": 1, "nota": "el aro (ghost ring) al final del cajón: agujero de 5 mm entre 3.05 y 3.57 cm sobre la boca; el primer hueco (3.62-3.83) es el grosor del aro" },
         "front": { "window": [0.0, 0.03], "mode": "top" }
       },
       "rail": null

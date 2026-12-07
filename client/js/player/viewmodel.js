@@ -2642,7 +2642,7 @@ export class FirstPersonWeaponRig {
       const take = smoothStep(0.05, 0.3, cyc) * (1 - smoothStep(0.38, 0.55, cyc));
       const toArm = smoothStep(0.45, 0.65, cyc) * (1 - smoothStep(0.85, 1, cyc));
       const press = Math.sin(smoothStep(0.62, 0.85, cyc) * Math.PI) * 0.012;
-      this.kitPoint(arms, _fpV).add(_fpV2.set(0.03, 0.06, 0.01)); // sobre el estuche
+      this.kitPoint(arms, _fpV).add(_fpV2.set(0.05, 0.03, 0)); // sobre el estuche, por su lado derecho
       _fpPinW.copy(_healB).lerp(_healA, 0.25).add(_fpV2.set(0.03, 0.05 - press, 0.02)); // sobre el antebrazo izquierdo
       _fpTarget.copy(PACK_KIT_RIGHT).lerp(_fpV, take).lerp(_fpPinW, toArm);
       this.camera.localToWorld(_fpTarget);
@@ -2701,9 +2701,13 @@ export class FirstPersonWeaponRig {
     return this.camera.worldToLocal(out);
   }
 
-  /** Mano derecha con la gasa del botiquín: dedos hacia delante (sobre el estuche) o hacia la izquierda (apretando). */
+  /**
+   * Mano derecha con la gasa del botiquín: la coge del estuche por el lado derecho (dedos hacia la izquierda y abajo: la
+   * muñeca queda al lado del estuche, a su distancia; con los dedos hacia delante la mano y el antebrazo quedaban entre
+   * la cámara y el estuche, enormes) y aprieta con los dedos hacia la izquierda.
+   */
   orientPackRight(arms, toArm, out) {
-    _fpV.set(-0.2 - 0.7 * toArm, -0.35 - 0.4 * toArm, -1 + 0.6 * toArm);
+    _fpV.set(-0.9, -0.3 - 0.45 * toArm, -0.35 - 0.05 * toArm);
     _fpV2.set(-0.3, -1, 0.1);
     return arms.orientHand('Right', _fpV, _fpV2, _fpQ3, out);
   }

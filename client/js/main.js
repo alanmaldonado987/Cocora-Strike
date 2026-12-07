@@ -860,7 +860,8 @@ const net = new NetworkManager(scene, {
     let tracerOrigin = data.origin;
     let pinLocal = null;
     const isSelfShot = data.shooterId === net.selfId;
-    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first') {
+    // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
+    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
       const shot = localPlayer.takeShotVisual(data.origin, data.endPoint, data.weapon);
       if (shot) {
         _selfEye.copy(shot.eye);

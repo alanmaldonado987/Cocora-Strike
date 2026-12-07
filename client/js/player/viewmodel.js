@@ -37,6 +37,7 @@ import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
 import { setClaymoreLegs } from '../world/explosiveModels.js';
 import { fpDriveMethods } from './fpDrive.js';
+import { fpMountMethods } from './fpMount.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
@@ -1540,6 +1541,15 @@ export class FirstPersonWeaponRig {
 
   update(dt, info) {
     this._dt = dt;
+    // M2 emplazada (tarea 18, fpMount.js): el arma es la del mundo en su trípode; solo los brazos, en sus empuñaduras
+    if (info.visible && info.mount) {
+      this.pivot.visible = false;
+      this.flashLight.intensity = 0;
+      this.hideFlames();
+      this.hideMedkit();
+      if (!this.solvePackMount(dt, info)) this.hideDrive();
+      return;
+    }
     // Conduciendo: sin arma, las dos manos en el volante, el manubrio o los mandos del helicóptero (fpDrive.js, brazos
     // del pack con la ropa del personaje); los del soldado solo si arms.glb no cargó
     if (info.visible && info.driving) {
@@ -2829,3 +2839,5 @@ export const viewmodelMethods = {
 Object.assign(FirstPersonWeaponRig.prototype, fpThrowMethods);
 // Manos en los mandos de los vehículos (fpDrive.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpDriveMethods);
+// Manos en las empuñaduras de la M2 emplazada (fpMount.js)
+Object.assign(FirstPersonWeaponRig.prototype, fpMountMethods);

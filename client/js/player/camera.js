@@ -21,6 +21,7 @@ import {
 import { getSettings } from '../core/settings.js';
 import { vehicleCameraFor, SEATED_EYE_HEIGHT } from './vehicleDriving.js';
 import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
+import { M2_MOUNT } from './m2Mount.js';
 
 const _eyeOff = { back: 0, down: 0 };
 
@@ -29,6 +30,7 @@ const _camRightVec = new THREE.Vector3();
 const _camBackDir = new THREE.Vector3();
 const _camPivot = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
+const _mountSight = new THREE.Vector3();
 const _camPos = new THREE.Vector3();
 export const _planeAnchor = new THREE.Vector3();
 
@@ -208,6 +210,8 @@ export const cameraMethods = {
     if ((this.viewMode === 'first' || sniperAds) && this.alive) {
       let targetFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov + sprintFovDelta;
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
+      // M2: por el alza (y mientras se monta: el clic derecho la planta, no hace zoom en la mano)
+      else if (this.isMountFp?.() || (this.aimingZoom && wSpec.deploy === 'tripod')) targetFov = M2_MOUNT.fov;
       else if (this.aimingZoom && this.equipped !== 'fists') targetFov = this.getAdsFov(wSpec);
       const newFirstFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
       if (Math.abs(newFirstFov - this.camera.fov) > 0.005) {
@@ -248,6 +252,20 @@ export const cameraMethods = {
         camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down,
         camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back
       );
+      // M2 emplazada (tarea 18, m2Mount.js): el ojo va del de siempre al de detrás del alza (lo mueve la cuna al apuntar)
+      // y cada disparo sacude un poco la cámara; al salir vuelve desde el último punto del alza, sin saltos
+      if (this.isMountFp?.()) {
+        this._mountEye ??= new THREE.Vector3();
+        if (this.avatar?.getMountSight?.(_mountSight)) this._mountEye.copy(_mountSight);
+        else if (!this._mountEyeSet) this._mountEye.copy(this.camera.position);
+        this._mountEyeSet = true;
+        const sk = (this.m2MountShake || 0) * M2_MOUNT.shakeM;
+        _mountSight.copy(this._mountEye);
+        if (sk > 0) _mountSight.set(_mountSight.x + (Math.random() - 0.5) * 2 * sk, _mountSight.y + (Math.random() - 0.5) * 2 * sk, _mountSight.z + (Math.random() - 0.5) * 2 * sk);
+        this.camera.position.lerp(_mountSight, this.m2Mount.eased);
+      } else {
+        this._mountEyeSet = false;
+      }
       _camTarget.copy(this.camera.position).addScaledVector(_camLookDir, 35);
       this.camera.lookAt(_camTarget);
       this.smoothCamPos.copy(this.camera.position);

@@ -71,7 +71,7 @@ const _noControls = Object.freeze({ throttle: 0, brake: 0, cyclicX: 0, cyclicZ: 
  * medio. Una vez por rig.
  * @param {import('./fpArms.js').FpArms} arms
  */
-function measureDriveRest(arms) {
+export function measureDriveRest(arms) {
   arms.resetPose();
   arms.root.updateMatrixWorld(true);
   const r = arms.root.worldToLocal(arms.bones.get('RightArm').getWorldPosition(new THREE.Vector3()));

@@ -24,6 +24,7 @@ import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, 
 import { lobElevationDeg } from '/shared/heavyFlight.js';
 import { sampleRocketReload, sampleTubeReload, createRocketSample } from './fpArmsClips.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
+import { clampMountPitch } from './m2Mount.js';
 import { FLINCH_SEC, sampleDeployHands, sampleTripodReload } from './deployHands.js';
 import { attachFingerHands, releaseFingerHands } from './handModel.js';
 import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resolveCharacterId } from './characterModels.js';
@@ -700,6 +701,8 @@ export function createSoldierAvatar(
     deployElevDeg: null,
     // Sacudida de la M2 en su trípode al disparar (1 al disparar, se apaga sola) y hacia qué lado
     tripodKick: 0,
+    // M2 emplazada en primera persona (m2Mount.js): el cuerpo no se dibuja, solo el arma en su trípode
+    mountView: false,
     tripodKickSide: 1,
     deployLoaded: true,
     aimBlend: 0,
@@ -1257,7 +1260,7 @@ export function createSoldierAvatar(
       const rest = cradle.userData.rest || (cradle.userData.rest = cradle.position.clone());
       cradle.position.copy(rest);
       cradle.position.z -= 0.03 * st.tripodKick;
-      cradle.rotation.x = -Math.max(-0.3, Math.min(0.35, st.pitch)) - 0.035 * st.tripodKick;
+      cradle.rotation.x = -clampMountPitch(st.pitch) - 0.035 * st.tripodKick;
       cradle.rotation.z = 0.012 * st.tripodKick * st.tripodKickSide;
       // El clip de arrodillarse acaba encorvado: tronco erguido y la cabeza a la altura del alza
       rotateBoneWorld(bones.get('Spine02'), _lateral, -0.3 * hbT);
@@ -1278,6 +1281,12 @@ export function createSoldierAvatar(
           if (belt.visible) belt.position.copy(gripL);
         }
       } else if (belt) belt.visible = false;
+      // Los agarres que siguen las manos de primera persona (m2Mount / fpMount.js): los mismos puntos
+      const hands = prop.userData.hands;
+      if (hands) {
+        hands.right.position.copy(gripR);
+        hands.left.position.copy(gripL);
+      }
       solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, cradle.localToWorld(_target.copy(gripR)), hbT);
       if (tpl.rightHandRel) slerpBoneToWorldQuat(rightHand, _qb.copy(_qa).multiply(tpl.rightHandRel), hbT);
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, cradle.localToWorld(_target.copy(gripL)), hbT);
@@ -1557,7 +1566,8 @@ export function createSoldierAvatar(
       }
       if (fl && st.activeWeapon !== 'fists' && !suppressed) {
         fl.userData.baseScale ??= fl.scale.x;
-        fl.scale.setScalar(fl.userData.baseScale * (0.8 + Math.random() * 0.45));
+        // Mirando por el alza de la M2 el fogonazo es más pequeño: no tapa el blanco
+        fl.scale.setScalar(fl.userData.baseScale * (0.8 + Math.random() * 0.45) * (st.mountView ? 0.5 : 1));
         fl.rotation.z = Math.random() * Math.PI * 2;
         fl.visible = true;
         st.flashUntil = performance.now() + 45;
@@ -1585,6 +1595,29 @@ export function createSoldierAvatar(
     /** Mortero o tatuco emplazado: ¿tiene granada para cargar? (sin ella, manos en reposo). */
     setDeployLoaded(loaded) {
       st.deployLoaded = Boolean(loaded);
+    },
+    /** M2 emplazada en primera persona: el cuerpo (y lo que lleva) no se dibuja; el arma en su trípode, sí. */
+    setMountView(on) {
+      on = Boolean(on);
+      if (st.mountView === on) return;
+      st.mountView = on;
+      body.visible = !on;
+    },
+    /** Arma en su trípode plantada y visible (M2), o null. */
+    getTripodProp() {
+      for (const g of deployProps.values()) if (g?.visible && g.userData.cradle && st.deployBlend > 0.5) return g;
+      return null;
+    },
+    /**
+     * Ojo del artillero tras el alza de la M2 emplazada, en el mundo (la cámara de primera persona). false si no está.
+     * @param {THREE.Vector3} out
+     */
+    getMountSight(out) {
+      const g = this.getTripodProp();
+      if (!g?.userData.sightEye) return false;
+      g.updateWorldMatrix(true, true);
+      g.userData.cradle.localToWorld(out.copy(g.userData.sightEye));
+      return true;
     },
     /** Elevación del tubo del mortero emplazado (grados, de la tabla de tiro del punto apuntado); null = por la mirada. */
     setDeployElevation(deg) {

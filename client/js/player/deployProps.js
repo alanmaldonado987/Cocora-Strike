@@ -27,7 +27,14 @@ export const DEPLOY_PROPS = Object.freeze({
     gripAt: { x: 0.12, z: 0.72 },
     headAt: { x: 0, y: -0.08, z: 0.4 },
     leftHand: { x: 0.03, y: -0.04, z: -0.28 },
-    legs: { legTopY: -0.16, legZ: [0.25, 0.62], spread: 0.42, forward: 0.22 }
+    legs: { legTopY: -0.16, legZ: [0.25, 0.62], spread: 0.42, forward: 0.22 },
+    // Tarea 18 (M2 en primera persona), en el espacio de la cuna (+Z cañón, +X izquierda del tirador): el GLB trae
+    // culata de fusil y no las empuñaduras de pala de la M2 de verdad; la culata se recorta en una placa trasera en
+    // stockCutZ y detrás van las dos empuñaduras de pala con el gatillo de mariposa entre ellas. sightEye: el ojo
+    // del artillero detrás del alza (la línea de mira va del alza, encima del cajón, al guion de la boca)
+    stockCutZ: -0.5,
+    spades: { x: 0.085, y: 0.0, z: -0.575, len: 0.12 },
+    sightEye: { x: 0, y: 0.16, z: -0.9 }
   }
 });
 
@@ -264,6 +271,7 @@ export function createMortarRound(kind = 'mortar') {
  * hombro del artillero arrodillado. La geometría deformada se calcula una vez por arma y se comparte.
  */
 const _tripodGeoCache = new Map();
+const _spadeBasis = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
 const _tv = new THREE.Vector3();
 const _levelQ = new THREE.Quaternion();
 
@@ -332,6 +340,8 @@ function deformTripodGeometry(mesh, level, spec) {
     const p = pts[i];
     const leg = isLeg(p) ? legs[p.x >= 0 ? 1 : -1] : null;
     p.applyMatrix4(level);
+    // Culata recortada en una placa trasera (detrás van las empuñaduras de pala)
+    if (!leg && spec.stockCutZ !== undefined && p.z < spec.stockCutZ - spec.headAt.z) p.z = spec.stockCutZ - spec.headAt.z;
     if (leg) {
       const t = Math.max(0, Math.min(1, _tv.copy(p).sub(leg.top).dot(leg.seg) / leg.len2));
       p.addScaledVector(leg.shift, t);
@@ -379,8 +389,39 @@ function createTripodProp(weaponId, spec) {
     flashAt.add(flash);
     group.userData.muzzleFlash = flash;
   }
-  const gripR = model.position.clone();
-  group.userData.grips = [gripR, gripR.clone().add(new THREE.Vector3(spec.leftHand.x, spec.leftHand.y, spec.leftHand.z))];
+  // Empuñaduras de pala y gatillo de mariposa (tarea 18): las manos de las dos vistas van a ellas. hands.right/left son
+  // los agarres (marco como en los vehículos: +Z, el eje del puño, hacia arriba por el pulgar sobre la mariposa; +Y, los
+  // nudillos, hacia delante); la recarga los mueve (soldierAvatar). sightEye: el ojo del artillero tras el alza
+  const sp = spec.spades;
+  const steel = mat('m2Spade', 0x2b2d2f, 0.55, 0.6);
+  const spadeGeo = geo('m2SpadeGrip', () => new THREE.CylinderGeometry(0.017, 0.017, sp.len, 10));
+  const armGeo = geo('m2SpadeArm', () => new THREE.BoxGeometry(0.02, 0.018, 0.08));
+  const grips = [];
+  const hands = {};
+  for (const sx of [-1, 1]) {
+    const h = new THREE.Mesh(spadeGeo, steel);
+    h.position.set(sx * sp.x, sp.y, sp.z);
+    cradle.add(h);
+    for (const dy of [-1, 1]) {
+      const a = new THREE.Mesh(armGeo, steel);
+      a.position.set(sx * sp.x, sp.y + dy * sp.len * 0.45, sp.z + 0.04);
+      cradle.add(a);
+    }
+    grips.push(new THREE.Vector3(sx * sp.x, sp.y, sp.z));
+    const anchor = new THREE.Object3D();
+    anchor.name = sx < 0 ? 'm2_grip_R' : 'm2_grip_L';
+    anchor.position.set(sx * sp.x, sp.y, sp.z);
+    // Marco del agarre: y = nudillos (+Z de la cuna), z = pulgar (+Y), x = y × z = (-1, 0, 0)
+    anchor.quaternion.setFromRotationMatrix(_spadeBasis);
+    cradle.add(anchor);
+    hands[sx < 0 ? 'right' : 'left'] = anchor;
+  }
+  const butterfly = new THREE.Mesh(geo('m2Butterfly', () => new THREE.BoxGeometry(sp.x * 1.6, 0.028, 0.012)), steel);
+  butterfly.position.set(0, sp.y + sp.len * 0.3, sp.z + 0.02);
+  cradle.add(butterfly);
+  group.userData.grips = grips;
+  group.userData.hands = hands;
+  group.userData.sightEye = new THREE.Vector3(spec.sightEye.x, spec.sightEye.y, spec.sightEye.z);
   group.userData.mouth = new THREE.Vector3();
   group.userData.axis = new THREE.Vector3(0, 0, 1);
   group.traverse((o) => {

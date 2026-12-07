@@ -424,7 +424,8 @@ export class FirstPersonWeaponRig {
     this.lightSample = createLightSample();
     this.lightT = -1;
     this.reloadGrip = null;
-    this._rocketLoaded = true;
+    this._rocketMag = null; // cohetes en el tubo del RPG-7 (info.magAmmo; rocketLoad.rocketShown)
+    this._rocketShown = createRocketShown();
     this.boxProp = null;
     this.boxVel = 0;
     this.boxFall = 0;
@@ -1605,8 +1606,7 @@ export class FirstPersonWeaponRig {
     }
     // Nada en la mano: sin golpe por código a medias cuando llegue el pack
     if (drawn === 'wait') this.meleeProgress = 0;
-    this._rocketLoaded = info.magAmmo == null || info.magAmmo > 0;
-    this._rocketMag = info.magAmmo; // cohete del RPG-7: rocketLoad.rocketShown
+    this._rocketMag = info.magAmmo;
     const packArms = drawn === 'arms' && holder?.userData.weaponMesh ? this.packArms : null;
     this._packArmsMode = packArms;
     const mountNow = pack ? pack.sightMount : this.sightMount[this.currentWeapon];
@@ -1873,7 +1873,9 @@ export class FirstPersonWeaponRig {
       const rk = this.rocketParts(wMesh);
       if (rk) {
         rk.prop.visible = false;
-        rk.part.visible = rocketShown(info.magAmmo, info.reloading ? info.reloadProgress || 0 : -1, (this._rocketShown ??= createRocketShown())).mounted;
+        // Fase de la recarga del RPG-7 (fpArmsClips): solo para saber si ya entró (estos brazos no llevan el de la mano)
+        const ph = info.reloading ? sampleRocketReload(info.reloadProgress || 0, _fpZero, rk.grip, this.rocketSample).rocket : null;
+        rk.part.visible = rocketShown(info.magAmmo, ph, this._rocketShown).mounted;
       }
     }
 
@@ -2397,7 +2399,7 @@ export class FirstPersonWeaponRig {
       const rk = this.rocketParts(wMesh);
       if (p < 0) {
         if (rk) {
-          rk.part.visible = rocketShown(this._rocketMag, -1, (this._rocketShown ??= createRocketShown())).mounted;
+          rk.part.visible = rocketShown(this._rocketMag, null, this._rocketShown).mounted;
           rk.prop.visible = false;
         }
         return null;
@@ -2405,7 +2407,7 @@ export class FirstPersonWeaponRig {
       const s = sampleRocketReload(p, support, rk ? rk.grip : support, this.rocketSample);
       if (rk) {
         // Cohete montado solo desde que entra; en la mano, el asentado desplazado con la mano (rocketLoad.js)
-        const shown = rocketShown(this._rocketMag, p, (this._rocketShown ??= createRocketShown()));
+        const shown = rocketShown(this._rocketMag, s.rocket, this._rocketShown);
         rk.part.visible = shown.mounted;
         rk.prop.visible = shown.hand;
         if (rk.prop.visible) {

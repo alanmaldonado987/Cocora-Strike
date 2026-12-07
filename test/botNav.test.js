@@ -52,7 +52,7 @@ test('bots: avanza de esquina en esquina y no recalcula sin presupuesto', () => 
   assert.equal(nextNavWaypoint({}, bot, goal, 0, null, 0, budget()), null, 'sin malla: sigue recto');
 });
 
-test('bots: la geometría de navegación incluye terreno, edificios y cajas, sin puertas ni ventanas', () => {
+test('bots: la geometría de navegación incluye terreno, fincas y cajas, sin puertas ni ventanas', () => {
   const geo = buildNavGeometry(map);
   assert.ok(geo.stats.terrainTris > 100000);
   assert.ok(geo.stats.boxes > 100);
@@ -62,10 +62,10 @@ test('bots: la geometría de navegación incluye terreno, edificios y cajas, sin
   assert.ok(maxIdx < geo.positions.length / 3, 'índices dentro del arreglo de vértices');
   const doors = map.colliders.allColliders.filter((c) => c.tag === 'door' || c.tag === 'window').length;
   const solid = map.colliders.allColliders.length - doors;
-  const stairs = map.buildings.reduce((a, b) => a + b.stairs.length, 0);
-  assert.ok(stairs > 0);
-  assert.ok(geo.stats.boxes <= solid + stairs * 2, 'puertas y ventanas fuera (+2 barandas por escalera)');
-  assert.ok(geo.stats.floorsAndStairs >= stairs, 'pisos y escaleras de los edificios incluidos');
+  // Sin edificios del pueblo no hay escaleras ni pisos extra: las fincas destructibles entran como cajas
+  assert.ok(geo.stats.boxes <= solid, 'puertas y ventanas fuera');
+  const fincaBoxes = map.colliders.allColliders.filter((c) => c.tag === 'house_chunk').length;
+  assert.ok(fincaBoxes > 0 && geo.stats.boxes >= fincaBoxes, 'las fincas destructibles incluidas');
 });
 
 test('bots: una escalera de 34° entre dos pisos es transitable (no la descarta el filtro de cornisas)', () => {

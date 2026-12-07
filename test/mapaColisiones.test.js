@@ -9,10 +9,17 @@ import {
   STORM_STATE,
   SpatialExclusionGrid,
   SpatialCollisionIndex,
+  SIM_DT,
+  WATER_LEVEL,
+  createPlayerKinematicState,
   createRNG,
-  generateCocoraMap
+  generateCocoraMap,
+  stepPlayer
 } from '../shared/mapData.js';
 import { addOrientedBox } from '../shared/map/orientedBox.js';
+import { findFincaWall } from './helpers/mapSpots.js';
+import { BRIDGE_CROSSINGS } from '../shared/map/bridges.js';
+import { getWaterChannelAt } from '../shared/math.js';
 import { GameRoom } from '../server/gameRoom.js';
 
 const map = generateCocoraMap(DEFAULT_MAP_SEED);
@@ -38,43 +45,52 @@ test('SpatialExclusionGrid: un registro grande (puente) se encuentra desde cualq
   assert.equal(grid.canPlace(110, 100, 1), true);
 });
 
-test('puentes: la rampa no tiene peldaños y ninguna losa de rampa sobresale de la pendiente', () => {
+test('puentes: la tierra donde empieza el tablero está a su altura (sin escalón ni rampa) y el tablero va sobre el agua', () => {
+  assert.equal(map.bridges.length, BRIDGE_CROSSINGS.length);
   for (const br of map.bridges) {
-    for (const sign of [-1, 1]) {
-      const ground = sign < 0 ? br.leftGround : br.rightGround;
-      let prev = null;
-      let maxJump = 0;
-      // Desde el pie de la rampa hasta el tablero, de 5 cm en 5 cm, a la altura del pie del jugador
-      for (let t = 0; t <= br.rampLen; t += 0.05) {
-        const x = br.x + sign * (br.totalHalf - t);
-        const expected = ground + (br.deckY - ground) * (t / br.rampLen);
-        const y = map.getFloorBelowY(x, expected + 0.2, br.z);
-        // 0.07: getFloorBelowY admite una holgura lateral de 12 cm sobre la losa vecina (pendiente hasta ~0.3)
-        assert.ok(y <= expected + 0.07, `la rampa sobresale ${y - expected} m en t=${t}`);
-        if (prev !== null) maxJump = Math.max(maxJump, Math.abs(y - prev));
-        prev = y;
+    for (const s of [-1, 1]) {
+      // En el extremo del tablero y 3 m afuera, el suelo está a la altura del tablero
+      for (const d of [0, 3]) {
+        const g = map.getTerrainHeightAt(br.x + s * (br.totalHalf + d), br.z);
+        assert.ok(Math.abs(g - br.deckY) < 0.15, `${br.key}: suelo a ${(g - br.deckY).toFixed(2)} m del tablero a ${d} m del extremo`);
       }
-      assert.ok(maxJump < 0.06, `salto máximo entre muestras de 5 cm: ${maxJump}`);
+    }
+    // Bajo el centro hay agua y el tablero va por encima
+    assert.ok(map.getTerrainHeightAt(br.x, br.z) < WATER_LEVEL, `${br.key}: sin agua bajo el puente`);
+    const mid = map.getGroundHeightAt(br.x, br.z, br.deckY + 1);
+    assert.ok(mid > WATER_LEVEL + 1, `${br.key}: tablero a ${(mid - WATER_LEVEL).toFixed(2)} m del agua`);
+  }
+});
+
+test('puentes: se cruzan caminando de una orilla a la otra, sin caer al agua', () => {
+  for (const br of map.bridges) {
+    for (const dir of [1, -1]) {
+      const x0 = br.x - dir * (br.totalHalf + 6);
+      const s = createPlayerKinematicState({ x: x0, y: map.getGroundHeightAt(x0, br.z, 999) + 0.05, z: br.z, onGround: true, yaw: 0 });
+      let minY = Infinity;
+      for (let i = 0; i < 60 * 14 && (s.x - br.x) * dir < br.totalHalf + 4; i++) {
+        stepPlayer(s, { moveX: dir, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 }, SIM_DT, map);
+        if (Math.abs(s.x - br.x) < br.totalHalf - 1) minY = Math.min(minY, s.y);
+      }
+      assert.ok((s.x - br.x) * dir >= br.totalHalf + 2, `${br.key}: no llegó al otro lado (x ${(s.x - br.x).toFixed(1)})`);
+      assert.ok(Math.abs(s.z - br.z) < 0.5, `${br.key}: se desvió ${(s.z - br.z).toFixed(2)} m`);
+      assert.ok(minY > WATER_LEVEL + 1, `${br.key}: bajó a ${(minY - WATER_LEVEL).toFixed(2)} m del agua`);
     }
   }
 });
 
-test('puentes: los pretiles solo miden lo que se ve sobre el tablero (sin muros hasta el lecho)', () => {
-  for (const br of map.bridges) {
-    const rails = map.colliders.allColliders.filter(
-      (c) => c.tag === 'railing' && Math.abs((c.minX + c.maxX) / 2 - br.x) < br.totalHalf + 1 && Math.abs((c.minZ + c.maxZ) / 2 - br.z) < br.widthHalf + 1
-    );
-    assert.ok(rails.length >= 2);
-    for (const c of rails) {
-      assert.ok(c.maxY - c.minY < 1.6, `pretil de ${c.maxY - c.minY} m de alto`);
-      // El pretil no puede quedar fuera del ancho del puente
-      assert.ok(c.minZ >= br.z - br.widthHalf - 0.05 && c.maxZ <= br.z + br.widthHalf + 0.05);
+test('puentes: en el cruce angosto el río se estrecha para que el puente calce de orilla a orilla', () => {
+  BRIDGE_CROSSINGS.forEach((c, i) => {
+    const br = map.bridges[i];
+    const water = (z) => getWaterChannelAt(z).halfWidth * 2;
+    if (c.mode === 'angosto') {
+      assert.ok(water(c.z) < br.totalHalf * 2 - 1, `${br.key}: agua de ${water(c.z).toFixed(1)} m bajo un puente de ${(br.totalHalf * 2).toFixed(1)} m`);
+      assert.ok(water(c.z + 40) > water(c.z) + 6, 'lejos del puente el río recupera su ancho');
+    } else {
+      // Con terraplenes el río no se toca: es la tierra la que entra en el cauce
+      assert.ok(water(c.z) > br.totalHalf * 2 - 3, `${br.key}: el río se angostó en un cruce con terraplenes`);
     }
-    // El tramo plano arranca justo bajo el tablero
-    const flat = rails.filter((c) => Math.abs(c.minX - (br.x - br.spanFlatHalf)) < 1e-6);
-    assert.ok(flat.length >= 2);
-    for (const c of flat) assert.ok(Math.abs(c.minY - (br.deckY - 0.1)) < 1e-6);
-  }
+  });
 });
 
 test('cuevas: el techo de roca sigue el rectángulo girado por el yaw de la cueva', () => {
@@ -135,20 +151,22 @@ test('terreno: el suelo de cada edificio queda a la cota de su piso (ninguna niv
   }
 });
 
-test('botín: los puntos con tipo preferido que reciben botín lo conservan', () => {
+test('botín: un regalo en un punto con tipo preferido trae ese tipo (y los regalos traen de 2 a 4 objetos)', () => {
   const room = createRoom();
   room.spawnInitialLoot(createRNG(1234));
-  const items = [...room.loot.values()];
+  const gifts = [...room.loot.values()];
+  assert.ok(gifts.length > 40 && gifts.every((g) => g.type === 'gift' && !g.opened), 'todo el botín va en regalos');
+  assert.ok(gifts.every((g) => g.contents.length >= 1 && g.contents.length <= 4));
   const preferred = room.map.lootSpawns.filter((sp) => sp.preferredType);
   assert.ok(preferred.length > 5);
   let filled = 0;
   for (const sp of preferred) {
-    const it = items.find((i) => Math.abs(i.x - sp.x) < 0.01 && Math.abs(i.z - sp.z) < 0.01 && Math.abs(i.y - sp.y) < 0.01);
-    if (!it) continue; // cada partida deja vacía una parte de los puntos fijos
+    const g = gifts.find((i) => Math.abs(i.x - sp.x) < 0.01 && Math.abs(i.z - sp.z) < 0.01 && Math.abs(i.y - sp.y) < 0.01);
+    if (!g) continue; // cada partida deja vacía una parte de los puntos fijos (o el regalo quedó en otro objeto)
     filled++;
-    assert.equal(it.type, sp.preferredType, `punto (${sp.x.toFixed(1)}, ${sp.z.toFixed(1)})`);
+    assert.equal(g.contents[0].type, sp.preferredType, `punto (${sp.x.toFixed(1)}, ${sp.z.toFixed(1)})`);
   }
-  assert.ok(filled > 0, 'algún punto preferido recibe botín');
+  assert.ok(filled > 0, 'algún punto preferido recibe un regalo');
 });
 
 test('botín: no se recoge a mano a través de paredes y LOOT_PICKED no filtra el inventario a los demás', () => {
@@ -160,17 +178,35 @@ test('botín: no se recoge a mano a través de paredes y LOOT_PICKED no filtra e
   room.players.set('A', a);
   room.players.set('B', b);
 
-  // Una pared sólida de casa: jugador a un lado y botín al otro, a menos de 3.6 m
-  const wall = map.colliders.allColliders.find((c) => c.tag === 'wall' && c.maxY - c.minY > 3 && c.maxX - c.minX > 4 && c.maxZ - c.minZ < 0.4);
-  assert.ok(wall, 'hay una pared larga');
+  // Un muro de una finca: jugador a un lado y botín al otro, a menos de 3.6 m
+  const wall = findFincaWall(map, 'z');
+  assert.ok(wall, 'hay un muro de finca');
   const wx = (wall.minX + wall.maxX) / 2;
   const wz = (wall.minZ + wall.maxZ) / 2;
-  const y = wall.minY;
-  Object.assign(a, { alive: true, state: 'ground', x: wx, z: wz - 1.4, y, onGround: true });
-  const behind = { id: 'loot_x', type: 'ammo', x: wx, z: wz + 1.4, y };
+  // Suelo a cada lado del muro: la losa de la finca (si la hay) o el terreno
+  const floorAt = (z) => {
+    let y = map.getFloorBelowY(wx, wall.minY + 0.6, z);
+    for (const c of map.colliders.queryNear(wx, z, 0.5)) {
+      if (c.tag === 'house_chunk' && c.maxY - c.minY <= 0.95 && c.maxY <= wall.minY + 1.0 && c.minX <= wx && c.maxX >= wx && c.minZ <= z && c.maxZ >= z) y = Math.max(y, c.maxY);
+    }
+    return y;
+  };
+  // Del lado del muro donde el botín a 2,4 m se ve (afuera o adentro, según la finca)
+  let side = 0;
+  let front = null;
+  for (const s of [-1, 1]) {
+    Object.assign(a, { alive: true, state: 'ground', x: wx, z: wz + s * 1.4, y: floorAt(wz + s * 1.4), onGround: true });
+    const f = { id: 'loot_y', type: 'ammo', x: wx, z: wz + s * 2.4, y: floorAt(wz + s * 2.4) };
+    if (room.canPlayerReachLoot(a, f, true)) {
+      side = s;
+      front = f;
+      break;
+    }
+  }
+  assert.ok(side, 'del mismo lado sí');
+  Object.assign(a, { z: wz + side * 1.4, y: floorAt(wz + side * 1.4) });
+  const behind = { id: 'loot_x', type: 'ammo', x: wx, z: wz - side * 1.4, y: a.y };
   assert.equal(room.canPlayerReachLoot(a, behind, true), false, 'a través de la pared no');
-  // Mismo lado de la pared
-  const front = { id: 'loot_y', type: 'ammo', x: wx, z: wz - 2.4, y };
   assert.equal(room.canPlayerReachLoot(a, front, true), true, 'del mismo lado sí');
 
   room.loot.set('loot_y', front);

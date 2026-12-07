@@ -87,7 +87,7 @@ const SFX_CATEGORY_METHODS = {
   explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
   player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
     'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playSwimStroke', 'playDrowning', 'playSplash'],
-  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal'],
+  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal'],
   ui: ['playHitmarker', 'playPickup', 'playVictory']
 };
 
@@ -1201,6 +1201,30 @@ export class SoundEngine {
       osc.start(when);
       osc.stop(when + 0.12);
     }
+  }
+
+  /** Regalo abierto: papel que se rasga y un arpegio de campanitas (mayor, hacia arriba). */
+  playGiftOpen(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted || distance > 60) return;
+    const atten = Math.max(0.05, 1 - distance / 60);
+    const now = this.ctx.currentTime;
+    this.playFilteredNoise(0.18, 3200, 1400, 0.22 * atten, { when: now, distance, sourcePos, filterType: 'bandpass', q: 0.8 });
+    const notes = [1046.5, 1318.5, 1568, 2093];
+    notes.forEach((freq, idx) => {
+      const when = now + 0.12 + idx * 0.07;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, when);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(0.14 * atten, when + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, when + 0.5);
+      osc.connect(g);
+      this._connectSpatialTarget(g, sourcePos);
+      this._acquireVoiceSlot(osc, g, when, when + 0.52, distance);
+      osc.start(when);
+      osc.stop(when + 0.52);
+    });
   }
 
   playSlide(distance = 0, sourcePos = null) {

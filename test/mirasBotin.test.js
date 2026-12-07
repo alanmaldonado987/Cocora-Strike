@@ -2,6 +2,7 @@
 // accesorios que da el servidor llegan al cliente al empezar (antes Equipos con «Arsenal completo» no mostraba miras)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { lootContents } from './helpers/lootContents.js';
 import { GameRoom } from '../server/gameRoom.js';
 import { pickWeaponSight } from '../server/room/loot.js';
 import { compatibleSights, ATTACHABLE_SIGHT_IDS } from '../shared/sights.js';
@@ -18,7 +19,7 @@ function room() {
 test('botín: muchas más miras por partida (sueltas y montadas en armas) y todas las del catálogo', () => {
   const r = room();
   r.spawnInitialLoot();
-  const items = [...r.loot.values()];
+  const items = lootContents(r);
   const loose = items.filter((it) => it.type.startsWith('sight_'));
   const mounted = items.filter((it) => it.sight);
   assert.ok(loose.length >= 30, `miras sueltas: ${loose.length}`);

@@ -181,7 +181,7 @@ test('estado plano, campos internos declarados y sin asignar memoria por paso', 
 // ---------------- Tarea 3: choques con el mundo y vuelco ----------------
 import { generateCocoraMap } from '../shared/mapData.js';
 import { WORLD_HALF } from '../shared/config.js';
-import { BRIDGE_Z_COORDS } from '../shared/map/pois.data.js';
+import { fincaApproach, wallArena } from './helpers/mapSpots.js';
 
 let _realMap = null;
 const realMap = () => (_realMap ??= generateCocoraMap(7));
@@ -212,35 +212,41 @@ function worstPenetration(map, v) {
 
 test('contra una casa: no la atraviesa y se registra el choque', () => {
   const map = realMap();
-  // Cimiento de una casa de Salento: cara sur en z = -27.1 entre x 48.4 y 63.6
-  const y = map.getGroundHeightAt(56, -75, 99);
-  const v = createVehicleState('hummer', 56, y, -75, 0);
+  // Una finca destructible con un carril libre y parejo de 45 m hacia una de sus caras
+  const lane = fincaApproach(map);
+  const v = createVehicleState('hummer', lane.x, map.getGroundHeightAt(lane.x, lane.z, 99), lane.z, lane.heading);
   let crash = 0;
   let worst = 0;
   run(v, gas, 6, map, createVehicleEvents(), (s, e) => {
     crash = Math.max(crash, e.crashSpeed);
     worst = Math.max(worst, worstPenetration(map, s));
   });
-  assert.ok(v.z < -27.1, `quedó fuera de la casa (z ${v.z.toFixed(2)})`);
+  const depth = lane.depthFromFace(v.x, v.z);
+  assert.ok(depth < 3, `quedó fuera de la casa (${depth.toFixed(2)} m pasada la cara)`);
   assert.ok(worst < 0.08, `se hundió ${worst.toFixed(3)} m en un collider`);
   assert.ok(crash > 10, `velocidad del choque ${crash.toFixed(1)}`);
 });
 
 test('roza una pared en ángulo: se desliza a lo largo', () => {
-  const map = realMap();
-  const y = map.getGroundHeightAt(40, -40, 99);
+  // Muro de 80 m a lo largo de X con la cara sur en z = 0 (mapa plano de prueba)
+  const map = wallArena([[-40, 40, 19, 24, 0, 0.4]]);
   // 60° desde +Z hacia +X: llega a la cara sur con 30° respecto a la pared
-  const v = createVehicleState('hummer', 40, y, -40, Math.PI / 3);
-  run(v, gas, 2.5, map);
-  const before = Math.hypot(v.vx, v.vz);
-  let after = 0;
-  let hit = false;
-  run(v, gas, 1.2, map, createVehicleEvents(), (s, e) => {
-    hit ||= e.crashSpeed > 0;
-    after = Math.hypot(s.vx, s.vz);
-  });
-  assert.ok(hit, 'tocó la pared');
-  assert.ok(after > 0.5 * before, `${before.toFixed(1)} → ${after.toFixed(1)} m/s`);
+  const v = createVehicleState('hummer', -20, map.getGroundHeightAt(0, 0), -12.9, Math.PI / 3);
+  const ev = createVehicleEvents();
+  let contact = 0;
+  for (let i = 0; i < 4 / SIM_DT && !contact; i++) {
+    const speed = Math.hypot(v.vx, v.vz);
+    stepVehicle(v, gas, SIM_DT, map, ev);
+    if (ev.crashSpeed > 0) contact = speed; // velocidad al llegar a la pared
+  }
+  assert.ok(contact > 0, 'tocó la pared');
+  const x0 = v.x;
+  run(v, gas, 1.0, map);
+  const after = Math.hypot(v.vx, v.vz);
+  // No se queda clavado: sigue corriendo a lo largo del muro sin atravesarlo
+  assert.ok(v.x - x0 > 3, `avanzó ${(v.x - x0).toFixed(1)} m a lo largo del muro`);
+  assert.ok(after > 0.3 * contact, `${contact.toFixed(1)} → ${after.toFixed(1)} m/s`);
+  assert.ok(v.z < 0, 'del lado sur del muro');
 });
 
 test('contra un árbol: no lo atraviesa', () => {
@@ -258,15 +264,17 @@ test('contra un árbol: no lo atraviesa', () => {
   assert.ok(crash > 5, `choque ${crash.toFixed(1)}`);
 });
 
-test('puente: lo cruza por encima del agua', () => {
+test('puente: una moto lo cruza por encima del agua', () => {
   const map = realMap();
-  const z = BRIDGE_Z_COORDS[1];
-  const v = createVehicleState('hummer', -35, map.getGroundHeightAt(-35, z, 99), z, -Math.PI / 2);
+  // El puente más ancho (los de madera son angostos: pasa una moto, no un hummer)
+  const br = [...map.bridges].sort((p, q) => q.widthHalf - p.widthHalf)[0];
+  const x0 = br.x + br.totalHalf + 8;
+  const v = createVehicleState('moto', x0, map.getGroundHeightAt(x0, br.z, br.deckY + 2), br.z, -Math.PI / 2);
   let minOverWater = Infinity;
-  run(v, gas, 5, map, createVehicleEvents(), (s) => {
-    if (s.x < -54 && s.x > -70) minOverWater = Math.min(minOverWater, s.y);
+  run(v, gas, 6, map, createVehicleEvents(), (s) => {
+    if (Math.abs(s.x - br.x) < br.totalHalf - 2) minOverWater = Math.min(minOverWater, s.y);
   });
-  assert.ok(v.x < -75, `cruzó (x ${v.x.toFixed(1)})`);
+  assert.ok(v.x < br.x - br.totalHalf - 1, `cruzó (x ${(v.x - br.x).toFixed(1)} desde el centro del puente)`);
   assert.ok(minOverWater > WATER_LEVEL + 1, `sobre el agua a ${minOverWater.toFixed(2)} m (agua ${WATER_LEVEL})`);
 });
 

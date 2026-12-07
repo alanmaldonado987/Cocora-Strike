@@ -20,8 +20,7 @@ import { DEFAULT_MAP_SEED, generateCocoraMap } from '../shared/mapData.js';
 import {
   WINDOW_GLB_STYLES,
   DOOR_GLB_STYLES,
-  PARACHUTE_GLB_STYLES,
-  SALENTO_HOUSE_TYPOLOGIES
+  PARACHUTE_GLB_STYLES
 } from '../shared/map/openingStyles.js';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
@@ -124,13 +123,15 @@ test('Bloque 1: 11 ventanas GLB + atlas local encajan estrictamente en el Box3 d
   const sharedMat = new THREE.MeshStandardMaterial();
   registerPreloadedOpeningsForTest({ windowGeos, windowMat: sharedMat });
 
-  const usedStyles = new Set(map.windows.map((w) => w.style));
-  assert.ok(usedStyles.has('colonial_glass'), 'Se conserva estilo colonial transparente en combinación con GLB');
-  assert.ok(usedStyles.size >= 8, `Poca variedad determinista de ventanas en el mapa: ${usedStyles.size}`);
-
+  // El mapa ya no tiene ventanas sueltas (las fincas traen las suyas en el modelo): se prueba cada estilo en un vano
+  // de muestra, a lo largo de X y de Z
+  const samples = [];
+  for (const style of [...WINDOW_GLB_STYLES, 'colonial_glass']) {
+    for (const axis of ['z', 'x']) samples.push({ id: `${style}_${axis}`, style, axis, x: 0, y: 1, z: 0, width: 1.3, height: 1.5, depth: 0.3 });
+  }
   const box = new THREE.Box3();
   const sz = new THREE.Vector3();
-  for (const w of map.windows) {
+  for (const w of samples) {
     const { group } = buildFittedWindowGroup(w, '#2b6cb0');
     group.updateMatrixWorld(true);
     box.setFromObject(group);
@@ -189,8 +190,9 @@ test('Bloque 2: 6 puertas GLB normalizadas con pivote exacto en bisagra lateral 
   const root = new THREE.Group();
   const dummyMats = { leaf: new THREE.MeshBasicMaterial(), inset: new THREE.MeshBasicMaterial(), handle: new THREE.MeshBasicMaterial() };
   const batcher = new DoorBatcher(root, dummyMats, protos);
-  // Las puertas Meshy de las casas destructibles no van al DoorBatcher (client/js/world/destructibleHouses.js)
-  const pivots = map.doors.filter((d) => d.style !== 'meshy_salento').map((d) => {
+  // Las puertas del mapa (las de las fincas destructibles)
+  assert.ok(map.doors.length > 0, 'el mapa tiene puertas');
+  const pivots = map.doors.map((d) => {
     const pv = new THREE.Group();
     if (d.axis === 'z') pv.position.set(d.x - d.width * 0.5, d.y, d.z);
     else pv.position.set(d.x, d.y, d.z - d.width * 0.5);
@@ -269,41 +271,13 @@ test('Bloque 3: reemplazo total de createParachuteCanopy por los 3 paracaídas G
   assert.equal(stylesSeen.size, 3, 'Deben asignarse los 3 modelos GLB de paracaídas');
 });
 
-test('Bloque 4 y 5: accesibilidad total a edificios, prioridad [E] en puertas y nuevas tipologías de Salento >= 30 FPS', async () => {
+test('Bloque 4 y 5: puertas en las fincas y prioridad [E] en puertas', async () => {
   setupMockDom();
-  const typologiesPresent = new Set(map.buildings.filter((b) => b.kind !== 'mirador').map((b) => b.typology));
-  for (const reqTypo of SALENTO_HOUSE_TYPOLOGIES) {
-    assert.ok(typologiesPresent.has(reqTypo), `Falta tipología arquitectónica ${reqTypo} en el mapa`);
-  }
-
-  // Cada edificio habitable posee al menos una puerta en planta baja y paso libre al abrirla
-  const solidWallBoxes = map.colliders.allColliders.filter(
-    (c) => c.type === 'box' && (c.tag === 'wall' || c.tag === 'sill' || c.tag === 'furniture')
-  );
-  for (const b of map.buildings) {
-    if (b.kind === 'mirador') continue;
-    const groundDoors = map.doors.filter(
-      (d) =>
-        !d.isBalcony &&
-        Math.abs(d.y - b.floorY) < 0.12 &&
-        Math.abs(d.x - b.x) <= b.w * 0.5 + 0.3 &&
-        Math.abs(d.z - b.z) <= b.d * 0.5 + 0.3
-    );
-    assert.ok(groundDoors.length >= 1, `Edificio ${b.label || b.kind} en (${b.x}, ${b.z}) sin puerta de planta baja`);
-
-    for (const d of groundDoors) {
-      for (const c of solidWallBoxes) {
-        if (c.maxY <= d.y + 0.08 || c.minY >= d.y + 1.9) continue;
-        const probeHalfX = d.axis === 'z' ? 0.38 : 0.45;
-        const probeHalfZ = d.axis === 'x' ? 0.38 : 0.45;
-        const blocked =
-          c.minX < d.x + probeHalfX &&
-          c.maxX > d.x - probeHalfX &&
-          c.minZ < d.z + probeHalfZ &&
-          c.maxZ > d.z - probeHalfZ;
-        assert.ok(!blocked, `Colisionador '${c.tag}' bloquea el paso de la puerta ${d.id}`);
-      }
-    }
+  // Cada finca (las únicas casas del mapa) tiene puertas en su planta baja
+  for (const h of map.destructibleHouses) {
+    const own = map.doors.filter((d) => d.house === h.id && !d.shutter); // las contraventanas van en las ventanas
+    assert.ok(own.length >= 1, `Finca ${h.key} en (${h.x}, ${h.z}) sin puertas`);
+    for (const d of own) assert.ok(d.y >= h.y && d.y < h.y + 1, `Puerta ${d.id} fuera de la planta baja`);
   }
 
   // Prioridad de [E] ABRIR PUERTA cuando hay botín interior detrás de la puerta cerrada

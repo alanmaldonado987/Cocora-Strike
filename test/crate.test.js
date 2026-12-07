@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDeathCrateContents, takeFromCrate, crateEntryLabel, CRATE_CARRY_LIMITS } from '../shared/crate.js';
 import { createWeaponInventory } from '../shared/weapons.js';
+import { findOpenField } from './helpers/mapSpots.js';
 
 function player(over = {}) {
   return { weapons: createWeaponInventory(), reserveAmmo: 0, medkits: 0, bandages: 0, throwables: {}, weaponSkins: {}, equipped: 'fists', ...over };
@@ -79,8 +80,10 @@ test('servidor: al morir suelta una caja con todo y el otro jugador la saquea', 
   r.startGame({});
   const a = r.players.get('a');
   const b = r.players.get('b');
-  for (const p of [a, b]) Object.assign(p, { state: 'ground', x: 0, z: 0, y: r.map.getFloorBelowY(0, 200, 0) });
-  b.x = 1;
+  // En campo abierto (el centro del mapa es el cráter con el helicóptero estrellado)
+  const open = findOpenField(r.map, { len: 4, halfW: 3 });
+  for (const p of [a, b]) Object.assign(p, { state: 'ground', x: open.x, z: open.z, y: r.map.getFloorBelowY(open.x, 200, open.z) });
+  b.x = open.x + 1;
   a.weapons.smg.unlocked = true;
   a.weapons.smg.mag = 20;
   Object.assign(a, { reserveAmmo: 60, medkits: 1, bandages: 0, throwables: {} });

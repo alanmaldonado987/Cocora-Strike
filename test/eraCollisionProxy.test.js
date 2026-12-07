@@ -14,8 +14,9 @@ import {
   stepPlayer,
   hasCapsuleClearance
 } from '../shared/mapData.js';
-import { ERA_STRUCTURE_MODELS, eraStructureSize } from '../shared/map/eraStructures.js';
+import { ERA_PROXY_PARTS, ERA_STRUCTURE_MODELS, eraStructureSize } from '../shared/map/eraStructures.js';
 import { ERA_COLLISION_PROXY } from '../shared/map/eraCollisionProxy.data.js';
+import { PUENTES_3D } from '../shared/map/puentes3d.data.js';
 
 const map = generateCocoraMap(DEFAULT_MAP_SEED);
 const SPRINT = PLAYER_INPUT_BUTTONS.SPRINT;
@@ -33,6 +34,7 @@ test('eraCollisionProxy: los datos coinciden con los GLB actuales (si no: npm ru
 test('eraCollisionProxy: cada proxy ocupa la caja del modelo (lado mayor = size)', () => {
   const { cell, yStep } = ERA_COLLISION_PROXY;
   for (const [key, { boxes }] of Object.entries(ERA_COLLISION_PROXY.models)) {
+    if (key in ERA_PROXY_PARTS) continue; // proxy de solo algunas piezas (árbol de Navidad: escaleras y plataformas)
     let minX = Infinity, maxX = -Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (let i = 0; i < boxes.length; i += 6) {
       minX = Math.min(minX, boxes[i] * cell);
@@ -81,6 +83,8 @@ function startAround(e, angle, dist) {
 test('eraCollisionProxy: corriendo contra cada edificación desde 12 lados no se la atraviesa ni se queda dentro', () => {
   let runs = 0;
   for (const e of map.eraStructures) {
+    // Los puentes se cruzan a propósito (de un extremo al otro): su recorrido lo prueba test/mapaColisiones.test.js
+    if (PUENTES_3D[e.key]) continue;
     for (let k = 0; k < 12; k++) {
       const start = startAround(e, (k / 12) * Math.PI * 2, Math.max(e.w, e.d) * 0.5 + 3);
       if (Math.abs(start.y - e.y) > 1.5) continue; // ladera: no es un recorrido limpio

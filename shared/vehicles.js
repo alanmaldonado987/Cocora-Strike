@@ -235,7 +235,7 @@ export const VEHICLE_TYPES = Object.freeze({
  * @type {ReadonlyArray<{ type: string, x: number, z: number, heading: number }>}
  */
 export const VEHICLE_SPAWNS = Object.freeze([
-  { type: 'hummer', x: 88, z: 10, heading: Math.PI / 2 }, // Salento
+  { type: 'hummer', x: 95, z: 4, heading: Math.PI }, // Salento (borde de la plaza del árbol de Navidad)
   { type: 'hummer', x: 53, z: -189, heading: Math.PI }, // Puesto Vigía Norte
   { type: 'hummer', x: 78, z: 187, heading: 0 }, // Fortín del Sur
   { type: 'moto', x: 185, z: 28, heading: -Math.PI / 2 }, // Caserío La Quebrada
@@ -247,8 +247,8 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'bicycle', x: -128, z: -18, heading: Math.PI / 2 }, // Mirador del Cocora
   { type: 'bicycle', x: -84, z: 58, heading: 0 }, // Bodega del Río
   { type: 'bicycle', x: 140, z: 122, heading: Math.PI }, // Ruinas Andinas
-  { type: 'bicycle', x: 36, z: 40, heading: Math.PI }, // Salento (salida al puente)
-  { type: 'bicycle', x: -58, z: -188, heading: -Math.PI / 2 }, // puente del extremo norte
+  { type: 'bicycle', x: 56, z: -35, heading: Math.PI / 2 }, // Salento (borde de la plaza del árbol de Navidad)
+  { type: 'bicycle', x: -50, z: -64, heading: -Math.PI / 2 }, // entrada este del puente de los terraplenes (z = -64)
   { type: 'helicopter', x: 38, z: -174, heading: Math.PI }, // helipuerto del Puesto Vigía Norte
   { type: 'helicopter', x: 101, z: 173, heading: 0 } // helipuerto del Fortín del Sur
 ]);

@@ -39,6 +39,9 @@ const TAG_SURFACE = Object.freeze({
   era_structure: FOOTSTEP.METAL
 });
 
+/** Edificaciones de época que son de madera (clave del modelo): suenan a tablas, no a chapa. */
+const WOOD_ERA_KEY = /^(arbol_navidad|puente_)/;
+
 /** Superficie del terreno -> material. */
 const TERRAIN_SURFACE = Object.freeze({
   [SURFACE.GRASS_VALLEY]: FOOTSTEP.GRASS,
@@ -85,6 +88,8 @@ export function classifyFootstepSurface(map, x, y, z) {
   }
   if (best) {
     const tag = String(best.tag || '');
+    // Edificaciones de madera (el árbol de Navidad: plataforma, peldaños, paseo; y los puentes)
+    if (tag === 'era_structure' && WOOD_ERA_KEY.test(String(best.meta?.key || ''))) return FOOTSTEP.WOOD;
     return TAG_SURFACE[tag] ?? (tag.startsWith('heli') ? FOOTSTEP.METAL : FOOTSTEP.STONE);
   }
 

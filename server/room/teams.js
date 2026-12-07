@@ -266,6 +266,8 @@ export const teamsMethods = {
     this.storm = this.createTeamZone();
     this.stormDamageAccum = 0;
     this.resetExplosives();
+    this.resetDrones();
+    this.resetBridges();
     // Vehículos enteros y en sus puntos en cada ronda (quien iba sentado se baja antes de volver a su base)
     this.resetVehicles();
     this.loot.clear();
@@ -330,7 +332,13 @@ export const teamsMethods = {
   filterTeamLoot() {
     const mode = this.teamMatch.config.weapons;
     if (mode === 'loot' || mode === 'all') return;
-    for (const [id, item] of this.loot.entries()) if (isWeaponLoot(item.type)) this.loot.delete(id);
+    for (const [id, item] of this.loot.entries()) {
+      if (item.type === 'gift') {
+        // Regalos: sin las armas de adentro (y fuera si no les queda nada)
+        item.contents = (item.contents || []).filter((e) => !isWeaponLoot(e.type));
+        if (!item.contents.length && !item.opened) this.loot.delete(id);
+      } else if (isWeaponLoot(item.type)) this.loot.delete(id);
+    }
   },
 
   /** Deja al jugador listo para la ronda en su puesto de salida. */
@@ -412,6 +420,7 @@ export const teamsMethods = {
     p.bandages = 1;
     p.armor = 0;
     p.attachments = {}; // «Arsenal completo» los da todos (givePracticeArsenal); el cliente los recibe en GAME_STARTED
+    p.fullArsenal = false;
     if (mode === 'all') {
       this.givePracticeArsenal(p);
       p.reserveAmmo = 360;

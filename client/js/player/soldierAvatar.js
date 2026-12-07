@@ -1503,6 +1503,55 @@ function crewMaterial(role, source) {
 }
 
 /**
+ * Militar caído (decorado: los que iban en el helicóptero estrellado). El mismo modelo que la tripulación del avión,
+ * quieto en el último fotograma de la animación de muerte (tendido en el suelo). Sin colisión ni lógica.
+ * @param {number} [variant] 0 o 1: cambia un poco el tono del uniforme
+ * @returns {THREE.Group | null} null si el modelo del soldado aún no cargó
+ */
+export function createFallenSoldier(variant = 0) {
+  const tpl = _template;
+  if (!tpl) return null;
+  const root = new THREE.Group();
+  root.name = 'fallen_soldier';
+  const body = cloneSkinned(tpl.scene);
+  body.scale.setScalar(tpl.scale);
+  body.position.y = tpl.offsetY;
+  root.add(body);
+  const role = variant % 2 ? 'pilot' : 'gunner';
+  body.traverse((o) => {
+    if (o.isMesh) {
+      o.material = crewMaterial(role, o.material);
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false; // la caja de la malla con piel no sigue la pose
+    }
+  });
+  const dead = tpl.clips.get(SOLDIER_CLIPS.dead);
+  if (dead) {
+    const mixer = new THREE.AnimationMixer(body);
+    const action = mixer.clipAction(dead);
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.play();
+    mixer.update(dead.duration);
+    // Liberar el mezclador devuelve el esqueleto a su pose original: se guarda la pose final y se vuelve a poner
+    const pose = [];
+    body.traverse((o) => {
+      if (o.isBone || o === body) pose.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]);
+    });
+    mixer.stopAllAction();
+    mixer.uncacheRoot(body);
+    for (const [o, p, q, sc] of pose) {
+      o.position.copy(p);
+      o.quaternion.copy(q);
+      o.scale.copy(sc);
+    }
+  }
+  root.updateWorldMatrix(true, true);
+  return root;
+}
+
+/**
  * @param {'pilot'|'gunner'} role
  * @returns {null | { root: THREE.Group, role: string, poseSeated: (seat: object) => void, poseGunner: (g: object) => void }}
  */

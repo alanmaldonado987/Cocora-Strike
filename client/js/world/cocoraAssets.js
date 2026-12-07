@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
+import { REGALOS } from '/shared/regalos.data.js';
 
 const BASE = '/assets/models/';
 
@@ -27,6 +28,17 @@ export const COCORA_MODELS = Object.freeze({
   bandage: { url: 'loot/bandage.glb', size: 0.26 },
   // Caja militar (Meshy, tools/import_meshy_prop.mjs): la suelta quien muere y la trae el avión de suministros
   military_crate: { url: 'loot/military_crate.glb', size: 0.95 },
+  // Regalos del evento de Navidad (npm run regalos): cerrado y abierto (desarmado), cada uno a su tamaño real
+  ...Object.fromEntries(
+    Object.entries(REGALOS).flatMap(([key, r]) => [
+      [key, { url: r.cerrado.glb, size: Math.max(...r.cerrado.dims) }],
+      [`${key}_abierto`, { url: r.abierto.glb, size: Math.max(...r.abierto.dims) }]
+    ])
+  ),
+  // Drones del evento de Navidad (npm run drones, shared/drones.js): el Atlas de punta a punta de las hélices y el
+  // Halcón a su envergadura real; las hélices, misiles y bombas vienen como piezas sueltas ("<grupo>__<pieza>")
+  dron_atlas: { url: 'vehicles/dron_atlas.glb', size: 1.3 },
+  dron_halcon: { url: 'vehicles/dron_halcon.glb', size: 20.2 },
   // Avión de suministros (C-130, la misma célula del AC-130): 40 m de envergadura
   c130: { url: 'vehicles/ac130_transport.glb', size: 40 },
   // Lanzamisiles Javelin (Meshy): la boca en -X del modelo; el agarre a media longitud, bajo la unidad de mira
@@ -42,16 +54,13 @@ export const COCORA_MODELS = Object.freeze({
   galil: { url: 'weapons/galil.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.36, hand: [-0.033, -0.04] },
   m4_carbine: { url: 'weapons/m4_carbine.glb', size: 0.86, yaw: Math.PI / 2, grip: 0.36, hand: [-0.037, -0.012] },
   combat_knife: { url: 'weapons/combat_knife.glb', size: 0.32, yaw: Math.PI / 2, grip: 0.15 },
-  // Armas pesadas (tecla 8) y explosivos lanzables (tecla 9)
+  // Armas pesadas (tecla 3, con las de dos manos) y explosivos lanzables (tecla 4)
   m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2, grip: 0.4, hand: [-0.03, -0.225] },
   m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3 },
   mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
   grenade: { url: 'weapons/grenade.glb', size: 0.12 },
   landmine: { url: 'weapons/landmine.glb', size: 0.3 },
-  // Puerta tallada y ventana con postigos (Meshy) de las casas destructibles de Salento
-  salento_door: { url: 'destructible/salento_door.glb', size: 2.3 },
-  salento_window: { url: 'destructible/salento_window.glb', size: 1.9 },
   // Fauna (lado mayor en metros: largo del oso y del chigüiro, envergadura del cóndor)
   fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
   fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
@@ -129,6 +138,8 @@ function toArchitecturalStructureMaterial(src) {
     map.anisotropy = 8;
   }
   if (src.normalMap) src.normalMap.anisotropy = 4;
+  // Brillo propio (las luces del árbol de Navidad): se conserva si el modelo lo trae de color (no negro ni blanco)
+  const ownGlow = src.emissive && src.emissive.getHex() !== 0 && src.emissive.getHex() !== 0xffffff;
   const mat = new THREE.MeshStandardMaterial({
     color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
     map,
@@ -137,8 +148,9 @@ function toArchitecturalStructureMaterial(src) {
     roughnessMap: src.roughnessMap || null,
     roughness: Math.min(0.92, Math.max(0.62, src.roughness ?? 0.82)),
     metalness: Math.min(0.25, src.metalness ?? 0.04),
-    emissive: new THREE.Color(0x1a130c),
-    emissiveIntensity: 0.08,
+    emissive: ownGlow ? src.emissive.clone() : new THREE.Color(0x1a130c),
+    emissiveMap: ownGlow ? src.emissiveMap || null : null,
+    emissiveIntensity: ownGlow ? Math.max(1, src.emissiveIntensity ?? 1) : 0.08,
     side: src.side ?? THREE.FrontSide,
     transparent: src.transparent,
     // Vidrios translúcidos y pintura por vértice de las fincas horneadas (tools/bake_casas_3d.mjs)

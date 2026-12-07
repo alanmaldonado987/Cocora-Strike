@@ -20,18 +20,23 @@ const _doorSph = new THREE.Sphere(new THREE.Vector3(), 2.35);
 export function doorPartLayout(d) {
   const w = d.width;
   const h = d.height;
-  const halfW = w * 0.5;
+  // hingeMax: la bisagra está en el borde mayor y la hoja se extiende hacia el menor (hoja derecha de una contraventana)
+  const sg = d.hingeMax ? -1 : 1;
+  const halfW = w * 0.5 * sg;
+  const handleAlong = (w - 0.20) * sg;
+  // La manija a 1,05 m en una puerta; en una hoja baja (contraventana), a media altura
+  const handleY = Math.min(1.05, h * 0.5);
   if (d.axis === 'z') {
     return {
       leaf: { size: [w, h, 0.11], pos: [halfW, h * 0.5, 0] },
       inset: { size: [w * 0.72, h * 0.36, 0.14], pos: [halfW, h * 0.70, 0] },
-      handle: { pos: [w - 0.20, 1.05, 0.08] }
+      handle: { pos: [handleAlong, handleY, 0.08] }
     };
   }
   return {
     leaf: { size: [0.11, h, w], pos: [0, h * 0.5, halfW] },
     inset: { size: [0.14, h * 0.36, w * 0.72], pos: [0, h * 0.70, halfW] },
-    handle: { pos: [0.08, 1.05, w - 0.20] }
+    handle: { pos: [0.08, handleY, handleAlong] }
   };
 }
 

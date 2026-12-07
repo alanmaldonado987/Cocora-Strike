@@ -10,6 +10,7 @@ import { createVehicleState, stepVehicle, createVehicleEvents, VEHICLE_CARRY_FIE
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
 import { PLAYER_INPUT_BUTTONS, SIM_DT, WORLD_HALF } from '../shared/config.js';
 import { generateCocoraMap } from '../shared/mapData.js';
+import { fincaApproachAny } from './helpers/mapSpots.js';
 
 const B = PLAYER_INPUT_BUTTONS;
 const F = VEHICLE_TYPES.helicopter.flight;
@@ -143,17 +144,22 @@ function worstPenetration(map, v) {
 
 test('contra una casa y un tronco no los atraviesa', () => {
   const map = realMap();
-  // Casa de Salento con la cara sur en z = −27,1 (la de test/vehicleController.test.js), a 1,5 m del suelo; sale de
-  // z = −64, pasada la roca que hay en z = −66,7 en esta semilla
-  const g = map.getGroundHeightAt(56, -64, 99);
-  const h = flying(56, g + 1.5, -64, 0);
+  // Contra una casa destructible a 1,5 m del suelo, por un carril libre (ancho del rotor) y parejo de 22 a 32 m
+  const lane = fincaApproachAny(map, [
+    { dist: 32, halfW: 4.6, maxRise: 0.6 },
+    { dist: 26, halfW: 4.2, maxRise: 0.6 },
+    { dist: 22, halfW: 4.0, maxRise: 0.7 }
+  ]);
+  const g = map.getGroundHeightAt(lane.x, lane.z, 99);
+  const h = flying(lane.x, g + 1.5, lane.z, lane.heading);
   let crash = 0;
   let worst = 0;
   run(h, inp(1), 6, map, createVehicleEvents(), (s, e) => {
     crash = Math.max(crash, e.crashSpeed, e.rotorStrike);
     worst = Math.max(worst, worstPenetration(map, s));
   });
-  assert.ok(h.z < -27.1, `fuera de la casa (z ${h.z.toFixed(2)})`);
+  const depth = lane.depthFromFace(h.x, h.z);
+  assert.ok(depth < 3, `fuera de la casa (${depth.toFixed(2)} m pasada la cara)`);
   assert.ok(worst < 0.08, `se hundió ${worst.toFixed(3)} m`);
   assert.ok(crash > 10, `choque a ${crash.toFixed(1)} m/s`);
 

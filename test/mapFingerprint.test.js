@@ -7,7 +7,8 @@
 // Regenerada en la Fase 6B al añadir las edificaciones de época (shared/map/eraStructures.js), y otra vez al incluir
 // los interiores de los edificios y las colisiones de rocas, troncos y árboles a la medida de los modelos de Unity;
 // y al añadir las casas de Salento destructibles por fragmentos (shared/map/destructibleHouses.js), y las fincas
-// destructibles de "Modelos 3D/Elementos 3D/Casas 3D" (tools/bake_casas_3d.mjs).
+// destructibles de "Modelos 3D/Elementos 3D/Casas 3D" (tools/bake_casas_3d.mjs); y al dejar esas fincas como las
+// únicas casas (sin el pueblo hecho por código, la casa de Salento ni las casas en ruinas).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

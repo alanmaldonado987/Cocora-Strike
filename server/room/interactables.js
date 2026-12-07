@@ -5,7 +5,6 @@
 import { BOT_AI_CONFIG, GAME_PHASE, PLAYER_STATE } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
 import {
-  DH_BULLET_DAMAGE_MULT,
   distanceToCell,
   findUnsupportedCells,
   markCellsDestroyed
@@ -32,7 +31,8 @@ export const interactablesMethods = {
       const doorId = col.meta?.doorId;
       if (!doorId) continue;
       const door = this.doorsById.get(doorId);
-      if (!door || door.destroyed || door.isOpen) continue;
+      // Las contraventanas no son paso: los bots no las abren al caminar
+      if (!door || door.destroyed || door.isOpen || door.shutter) continue;
       if (Math.hypot(door.x - entity.x, door.z - entity.z) < horizRadius && Math.abs(door.y - entity.y) < vertLimit) {
         door.isOpen = true;
         if (door.collider) door.collider.enabled = false;
@@ -102,26 +102,23 @@ export const interactablesMethods = {
     }
   },
 
-  /**
-   * Disparo que pega en un fragmento de casa (colisionador 'house_chunk'): le resta una parte del daño del arma.
-   * @param {{ house: number, cell: number }} meta
-   * @param {number} damage daño del proyectil (ya con multiplicadores y caída por distancia)
-   * @param {{ x: number, y: number, z: number }} point punto de impacto
-   */
-  damageHouseCellByShot(meta, damage, point) {
-    const h = this.map.destructibleHouses?.[meta?.house];
-    const cell = h?.cells.get(meta.cell);
-    if (!cell || cell.destroyed) return;
-    cell.hp -= Math.max(1, Math.round(damage * DH_BULLET_DAMAGE_MULT));
-    if (cell.hp <= 0) this.breakHouseCells(h, [cell.c], point.x, point.y, point.z);
-  },
-
   /** Destruye fragmentos, derrumba los que quedan sin apoyo y avisa a todos. */
   breakHouseCells(h, broken, x, y, z) {
     if (!broken.length) return;
     markCellsDestroyed(h, broken);
     const fallen = findUnsupportedCells(h);
     markCellsDestroyed(h, fallen);
+    // Lo que estaba en esos fragmentos (vidrios, puertas y contraventanas) se cae con ellos
+    const gone = [...broken, ...fallen].map((c) => h.cells.get(c)).filter(Boolean);
+    const inGone = (px, py, pz) => gone.some((cell) => distanceToCell(cell, px, py, pz) < 0.3);
+    for (const id of h.windowIds || []) {
+      const win = this.windowsById.get(id);
+      if (win && !win.broken && inGone(win.x, win.y + win.height * 0.5, win.z)) this.shatterWindow(win);
+    }
+    for (const id of h.doorIds || []) {
+      const door = this.doorsById.get(id);
+      if (door && !door.destroyed && inGone(door.x, door.y + door.height * 0.5, door.z)) this.damageDoor(door, door.hp);
+    }
     this.io.emit(S2C.HOUSE_CHUNKS_DESTROYED, {
       house: h.id,
       cells: broken,

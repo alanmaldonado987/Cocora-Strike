@@ -213,6 +213,12 @@ export class GroundCover {
     if (h <= WATER_LEVEL + 0.4) return -Infinity;
     // Algo sólido encima del terreno (piso de una casa, muro, roca, puente): no crece pasto
     if (map.getFloorBelowY(x, h + 2.5, z) > h + 0.08) return -Infinity;
+    // Cualquier caja de colisión a la altura del pasto (losas gruesas de las casas, cimientos, muros): tampoco; si no,
+    // las matas atraviesan el piso
+    for (const c of map.colliders.queryNear(x, z, 0.6)) {
+      if (c.type !== 'box' || c.enabled === false || c.maxY <= h + 0.05 || c.minY >= h + 0.9) continue;
+      if (x >= c.minX - 0.25 && x <= c.maxX + 0.25 && z >= c.minZ - 0.25 && z <= c.maxZ + 0.25) return -Infinity;
+    }
     return h;
   }
 
@@ -306,7 +312,7 @@ export class GroundCover {
   // Llamar una vez por fotograma con la posición del jugador (pies)
   /** Radio de dibujo del pasto (m): VISIBLE_RADIUS con todo el detalle; menos si el detalle dinámico baja. */
   setVisibleRadius(r) {
-    this.visibleRadius = Math.max(TILE_SIZE, Math.min(VISIBLE_RADIUS, r));
+    this.visibleRadius = Math.max(TILE_SIZE, Math.min(VISIBLE_RADIUS, this.radiusCap ?? Infinity, r));
   }
 
   update(viewer) {

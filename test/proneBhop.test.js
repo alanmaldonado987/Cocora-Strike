@@ -11,12 +11,14 @@ import {
   createPlayerKinematicState,
   stepPlayer
 } from '../shared/mapData.js';
+import { findOpenField } from './helpers/mapSpots.js';
 import { PREDICTION_CARRY_FIELDS, capturePredictionCarry, resimulateFromServer } from '../shared/physics/reconcile.js';
 
 const map = generateCocoraMap(DEFAULT_MAP_SEED);
-// Punto despejado y llano junto a la plaza de Salento (verificado con hasCapsuleClearance)
-const PLAZA_X = 52;
-const PLAZA_Z = 8;
+// Campo abierto, parejo y sin obstáculos hacia +Z (en el centro de la plaza de Salento está el árbol de Navidad)
+const OPEN = findOpenField(map, { len: 14, halfW: 3, near: { x: 56, z: 4 } });
+const PLAZA_X = OPEN.x;
+const PLAZA_Z = OPEN.z;
 const PLAZA_Y = map.getFloorBelowY(PLAZA_X, 40, PLAZA_Z);
 
 function standing() {

@@ -58,11 +58,12 @@ const _ev = createVehicleEvents();
 /** Práctica: un vehículo de cada tipo junto a la plaza de Salento. */
 // Mirando hacia la plaza (−X): detrás quedan las casas del costado este
 const PRACTICE_EXTRA = [
-  { type: 'hummer', dx: 14, dz: -6, heading: -Math.PI / 2 },
-  { type: 'moto', dx: 14, dz: 2, heading: -Math.PI / 2 },
-  { type: 'bicycle', dx: 14, dz: 7, heading: -Math.PI / 2 },
-  // Helicóptero en el claro al oeste de la plaza (despejado en cualquier semilla: test/helicopter.test.js)
-  { type: 'helicopter', dx: -8, dz: 8, heading: 0 }
+  // Al borde de la plaza de Salento: en el centro está el árbol de Navidad gigante (ramas y raíces hasta ~36 m)
+  { type: 'hummer', dx: -6, dz: 39, heading: -Math.PI / 2 },
+  { type: 'moto', dx: 2, dz: 39, heading: -Math.PI / 2 },
+  { type: 'bicycle', dx: 7, dz: 39, heading: -Math.PI / 2 },
+  // Helicóptero en el claro al suroeste de la plaza (despejado en cualquier semilla: test/helicopter.test.js)
+  { type: 'helicopter', dx: -34, dz: -34, heading: 0 }
 ];
 
 /** Distancia horizontal del punto (x, z) a la carrocería (círculos del cuerpo) del vehículo. */

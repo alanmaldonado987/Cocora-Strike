@@ -73,6 +73,9 @@ export function sanitizeLockTarget(room, shooter, payload, wSpec) {
   // También un vehículo (el helicóptero, sobre todo): el misil lo persigue
   const veh = !locked && typeof payload.lockId === 'string' ? room.vehicles?.get(payload.lockId) : null;
   if (veh && !veh.destroyedAt && veh.id !== shooter.vehicleId && Math.hypot(veh.x - t.x, veh.y - t.y, veh.z - t.z) < 8) out.lockId = veh.id;
+  // Un dron en el aire (no uno propio): el Javelin lo persigue y lo derriba (server/room/drones.js)
+  const drone = !out.lockId && typeof payload.lockId === 'string' ? room.drones?.get(payload.lockId) : null;
+  if (drone && drone.owner !== shooter.id && Math.hypot(drone.x - t.x, drone.y - t.y, drone.z - t.z) < 14) out.lockId = drone.id;
   return out;
 }
 
@@ -215,6 +218,7 @@ export const combatMethods = {
     const playerDamageMap = new Map();
     const animalDamageMap = new Map();
     const vehicleDamageMap = new Map();
+    const droneDamageMap = new Map();
     const tracerEnds = [];
     let anyEntityHit = false;
 
@@ -243,6 +247,7 @@ export const combatMethods = {
       let hitTarget = null;
       let hitAnimal = null;
       let hitVehicle = null;
+      let hitDrone = null;
       let isHeadshot = false;
       let travelled = 0;
 
@@ -287,6 +292,17 @@ export const combatMethods = {
           }
         }
 
+        // Drones en el aire (server/room/drones.js): esferas
+        let segDrone = null;
+        const droneHit = this.rayHitsDrone?.(_segOrigin, _segDir, bestDist, shooter.id);
+        if (droneHit) {
+          bestDist = droneHit.dist;
+          segEnd = droneHit.point;
+          segDrone = droneHit.drone;
+          segVehicle = null;
+          segWindow = -1;
+        }
+
         for (const target of this.players.values()) {
           if (target.id === shooter.id || !target.alive || target.state === PLAYER_STATE.PLANE || target.spectating) continue;
           // Dentro de una cabina solo se le alcanza por su ventana (abajo)
@@ -301,6 +317,7 @@ export const combatMethods = {
             segHead = hit.isHeadshot;
             segVehicle = null;
             segWindow = -1;
+            segDrone = null;
           }
         }
 
@@ -325,6 +342,7 @@ export const combatMethods = {
             segHead = false;
             segVehicle = null;
             segWindow = -1;
+            segDrone = null;
           }
         }
 
@@ -340,11 +358,12 @@ export const combatMethods = {
         }
 
         endPoint = segEnd;
-        if (segWorld.hit || segTarget || segAnimal || segVehicle || segWindow >= 0) {
+        if (segWorld.hit || segTarget || segAnimal || segVehicle || segDrone || segWindow >= 0) {
           worldHit = segWorld;
           hitTarget = segTarget;
           hitAnimal = segAnimal;
           hitVehicle = segVehicle;
+          hitDrone = segDrone;
           isHeadshot = segHead;
           travelled += bestDist;
           break;
@@ -364,6 +383,9 @@ export const combatMethods = {
         prev.isHeadshot = prev.isHeadshot || isHeadshot;
         prev.hitPoint = endPoint;
         playerDamageMap.set(hitTarget, prev);
+      } else if (hitDrone) {
+        anyEntityHit = true;
+        droneDamageMap.set(hitDrone, (droneDamageMap.get(hitDrone) || 0) + wSpec.damage * damageMult * falloff);
       } else if (hitVehicle) {
         anyEntityHit = true;
         const prev = vehicleDamageMap.get(hitVehicle) || 0;
@@ -386,10 +408,9 @@ export const combatMethods = {
           if (win && !win.broken) {
             this.shatterWindow(win);
           }
-        } else if (worldHit.collider.tag === 'house_chunk') {
-          // Casas destructibles: cada impacto le quita vida al fragmento; al llegar a 0 se rompe (y lo que cuelgue)
-          this.damageHouseCellByShot(worldHit.collider.meta, wSpec.damage * damageMult * falloff, endPoint);
         }
+        // Muros de las casas destructibles ('house_chunk'): las balas solo dejan agujeros (los dibuja el cliente); a la
+        // estructura solo la destruyen las explosiones (damageHousesByBlast)
       }
     }
 
@@ -419,6 +440,7 @@ export const combatMethods = {
     }
 
     for (const [veh, dmg] of vehicleDamageMap.entries()) this.damageVehicle(veh, dmg, shooter.id, 'bullet');
+    for (const [drone, dmg] of droneDamageMap.entries()) this.damageDrone(drone, dmg, shooter.id);
 
     if (wSpec.magSize > 0 && wState.mag === 0 && shooter.reserveAmmo > 0) {
       this.startReloadForPlayer(shooter);
@@ -548,6 +570,8 @@ export const combatMethods = {
       // Matar a un compañero (con fuego aliado) no cuenta como baja
       if (attacker && attacker.id && attacker.id !== victim.id && this.players.has(attacker.id) && !isAlly(attacker, victim)) {
         attacker.kills += 1;
+        // Bono por baja (modo TEST): el Halcón MQ-X (shared/drones.js)
+        this.onDroneKillBonus?.(attacker);
       }
 
       // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada

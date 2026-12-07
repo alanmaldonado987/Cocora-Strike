@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { lootContents } from './helpers/lootContents.js';
 import { ARMOR_MAX, absorbWithArmor, isBulletSource } from '../shared/armor.js';
 import { LOOT_TYPES } from '../shared/config.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
@@ -73,7 +74,7 @@ test('blindaje: el chaleco del suelo lo sube a 100 y protege el cuerpo en partid
 
 test('blindaje: hay chalecos repartidos por el mapa y viaja en el snapshot', () => {
   const { room, b } = playingRoom();
-  const vests = [...room.loot.values()].filter((it) => it.type === 'armor');
+  const vests = lootContents(room).filter((it) => it.type === 'armor');
   assert.ok(vests.length >= 25, `muchos chalecos en el mapa (${vests.length})`);
   b.armor = 55;
   assert.equal(room.serializePlayers().b.armor, 55);
@@ -81,12 +82,12 @@ test('blindaje: hay chalecos repartidos por el mapa y viaja en el snapshot', () 
 
 test('botín: cambia de sitio entre partidas (no sale de la semilla del mapa)', () => {
   const { room } = playingRoom();
-  const where = () => new Set([...room.loot.values()].map((it) => `${it.type}@${it.x.toFixed(1)},${it.z.toFixed(1)}`));
+  const where = () => new Set(lootContents(room).map((it) => `${it.type}|${it.variant}@${it.x.toFixed(1)},${it.z.toFixed(1)}`));
   room.spawnInitialLoot();
   const first = where();
   room.spawnInitialLoot();
   const second = where();
   const same = [...first].filter((k) => second.has(k)).length;
   assert.ok(same < first.size * 0.5, `la mayoría del botín cambia (${same} de ${first.size} repetidos)`);
-  assert.ok(first.size > 200, `sigue habiendo mucho botín (${first.size})`);
+  assert.ok(lootContents(room).length > 200, `sigue habiendo mucho botín (${lootContents(room).length} objetos)`);
 });

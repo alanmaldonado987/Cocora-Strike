@@ -126,6 +126,7 @@ def master_sheet():
 
 
 def build_weapons(manifest):
+    """OBSOLETO (no se llama): los disparos los genera tools/build_weapon_sounds.mjs."""
     desc = master_sheet()
     for weapon, folders in WEAPONS.items():
         near, far = [], []
@@ -200,10 +201,19 @@ def build_water_and_ambience(manifest):
 
 def main():
     if os.path.isdir(OUT):
-        for sub in ('shots', 'explosions', 'melee', 'water', 'ambient', 'plane'):
+        # shots/ NO: los disparos los genera tools/build_weapon_sounds.mjs (FLAC 48 kHz, ver CREDITOS.md)
+        for sub in ('explosions', 'melee', 'water', 'ambient', 'plane'):
             shutil.rmtree(os.path.join(OUT, sub), ignore_errors=True)
     manifest = {'samples': {}}
-    build_weapons(manifest)
+    # Se conservan las entradas shot_* y sus ganancias de mezcla del manifiesto actual (build_weapons quedó obsoleto:
+    # escribía disparos viejos a 32 kHz promediando los dos micrófonos; ya no se llama)
+    manifest_path = os.path.join(OUT, 'manifest.json')
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, encoding='utf-8') as fh:
+            prev = json.load(fh)
+        manifest['samples'].update({k: v for k, v in prev.get('samples', {}).items() if k.startswith('shot_')})
+        if prev.get('gains'):
+            manifest['gains'] = prev['gains']
     build_combat(manifest)
     build_water_and_ambience(manifest)
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as fh:

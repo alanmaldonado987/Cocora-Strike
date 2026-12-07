@@ -8,6 +8,10 @@
 
 import { sampleBankMethods } from './sampleBank.js';
 import { SUPPRESSED_MAX_HEAR } from '../../../shared/suppressor.js';
+import {
+  chooseShotSample, compressorMakeupGain, buildRoomImpulse, shouldChokeTail, WEAPON_BUS_COMPRESSOR, MASTER_LIMITER,
+  SHOT_VOLUME, SHOT_BUS_GAIN, SHOT_PITCH_JITTER, OWN_ROOM_SEND, TAIL_CHOKE_TAU_S
+} from './shotMix.js';
 
 /** Volumen de la música del lobby (en partida queda en 0). */
 const MUSIC_VOLUME = 0.3;
@@ -165,7 +169,8 @@ export class SoundEngine {
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : 0.75 * this.vol.master;
-    this.masterGain.connect(this.ctx.destination);
+    // Limitador suave al final: nada pasa de ~-1 dBFS aunque coincidan explosiones y ráfagas
+    this.masterGain.connect(this._dynamics(MASTER_LIMITER, this.ctx.destination));
 
     this.sfxGain = this.ctx.createGain();
     this.sfxGain.gain.value = 0.85 * this.vol.sfx;
@@ -176,6 +181,11 @@ export class SoundEngine {
       g.connect(this._sfxOut());
       this.catGains[c] = g;
     }
+    // Bus de disparos: compresor (une los tiros y contiene ráfagas y tiroteos) y la ganancia que recupera el nivel,
+    // hacia el bus de armas (su volumen del menú). Recargas y selección no pasan por él.
+    this._shotBus = this.ctx.createGain();
+    this._shotComp = this._dynamics(WEAPON_BUS_COMPRESSOR, this.catGains.weapons, SHOT_BUS_GAIN);
+    this._shotBus.connect(this._shotComp);
 
     this.musicGain = this.ctx.createGain();
     this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME * this.vol.music : 0;
@@ -197,6 +207,67 @@ export class SoundEngine {
     if (this.musicWanted) this.startAmbientMusic();
     // Las muestras grabadas cargan en segundo plano; mientras tanto suena el sintetizador
     this.loadSampleBank().catch(() => {});
+  }
+
+  /**
+   * DynamicsCompressorNode -> ganancia 1/makeup -> destino. Devuelve la entrada (o el destino, sin soporte). El nodo
+   * sube por su cuenta todo lo que pasa por él (makeup de la especificación): la ganancia detrás lo deshace para que
+   * solo actúe sobre los picos.
+   */
+  _dynamics(settings, destination, postGain = 1) {
+    if (typeof this.ctx.createDynamicsCompressor !== 'function') {
+      // Sin compresor: al menos la ganancia de después (el nivel de los disparos no cambia)
+      if (postGain === 1) return destination;
+      const g = this.ctx.createGain();
+      g.gain.value = postGain;
+      g.connect(destination);
+      return g;
+    }
+    const comp = this.ctx.createDynamicsCompressor();
+    comp.threshold.value = settings.threshold;
+    comp.knee.value = settings.knee;
+    comp.ratio.value = settings.ratio;
+    comp.attack.value = settings.attack;
+    comp.release.value = settings.release;
+    const trim = this.ctx.createGain();
+    trim.gain.value = postGain / compressorMakeupGain(settings);
+    comp.connect(trim);
+    trim.connect(destination);
+    comp._trim = trim; // para medir la mezcla sin compresor (tools/sound/compare_weapon_sounds.mjs)
+    return comp;
+  }
+
+  /**
+   * Bus del disparo propio (primera persona): la toma es mono; una sala corta estéreo compartida (un solo
+   * ConvolverNode para todos los disparos) le da amplitud y cuerpo sin el peine de mezclar retardos. Se crea al primer
+   * disparo propio.
+   */
+  _ownShotBus() {
+    if (this._ownBus) return this._ownBus;
+    const bus = this.ctx.createGain();
+    const out = this._shotBus || this.catGains.weapons || this.sfxGain;
+    bus.connect(out);
+    if (typeof this.ctx.createConvolver === 'function') {
+      try {
+        const rate = this.ctx.sampleRate || 48000;
+        const [l, r] = buildRoomImpulse(rate, 0.4, 7);
+        const ir = this.ctx.createBuffer(2, l.length, rate);
+        ir.getChannelData(0).set(l);
+        ir.getChannelData(1).set(r);
+        const room = this.ctx.createConvolver();
+        room.normalize = false;
+        room.buffer = ir;
+        const send = this.ctx.createGain();
+        send.gain.value = OWN_ROOM_SEND;
+        bus.connect(room);
+        room.connect(send);
+        send.connect(out);
+      } catch {
+        // sin sala: el disparo propio suena seco, en mono
+      }
+    }
+    this._ownBus = bus;
+    return bus;
   }
 
   /**
@@ -458,7 +529,7 @@ export class SoundEngine {
    */
   /** Bus de salida del efecto en curso: el de su categoría (volumen propio) o el general de efectos. */
   _sfxOut() {
-    return (this._cat && this.catGains[this._cat]) || this.sfxGain;
+    return this._busOverride || (this._cat && this.catGains[this._cat]) || this.sfxGain;
   }
 
   _connectSpatialTarget(node, sourcePos = null) {
@@ -505,10 +576,14 @@ export class SoundEngine {
 
   // ==================== EFECTOS DE COMBATE Y AMBIENTE ====================
 
-  playShot(weaponId = 'pistol', distance = 0, sourcePos = null, suppressed = false) {
+  /**
+   * Disparo de un arma. El propio (el llamador pasa distancia 0 y sin posición) suena con su toma de primera persona.
+   * @param {boolean} [own] disparo del jugador local; por defecto se deduce de distancia 0 sin posición
+   */
+  playShot(weaponId = 'pistol', distance = 0, sourcePos = null, suppressed = false, own = distance === 0 && !sourcePos) {
     if (!this.ctx || this.muted) return;
     if (suppressed && weaponId !== 'fists' && !LAUNCHER_IDS.has(weaponId)) {
-      this._playSuppressedShot(weaponId, distance, distance > 0.25 ? sourcePos : null);
+      this._playSuppressedShot(weaponId, distance, distance > 0.25 ? sourcePos : null, own);
       return;
     }
     const maxHear = weaponId === 'sniper' ? 380 : 220;
@@ -516,10 +591,10 @@ export class SoundEngine {
     const atten = Math.max(0.04, 1 - distance / maxHear);
     const now = this.ctx.currentTime;
     // Ligera variación orgánica de tono (+/-4%) para evitar timbre idéntico en ráfagas automáticas
-    const pitchJitter = 0.96 + Math.random() * 0.08;
+    const pitchJitter = 1 - SHOT_PITCH_JITTER + Math.random() * SHOT_PITCH_JITTER * 2;
     const spatialPos = distance > 0.25 ? sourcePos : null;
 
-    if (this._playShotSample(weaponId, distance, spatialPos, maxHear)) return;
+    if (this._playShotSample(weaponId, distance, spatialPos, maxHear, own)) return;
     if (LAUNCHER_IDS.has(weaponId)) {
       this._playLauncher(weaponId, distance, spatialPos);
       return;
@@ -919,40 +994,97 @@ export class SoundEngine {
     this.playFilteredNoise(0.9, 1800, 120, 0.6 * atten, { distance, sourcePos: pos });
   }
 
-  /** Disparo con muestra grabada (toma cercana o lejana). Devuelve false si no hay muestra y se sintetiza. */
-  _playShotSample(weaponId, distance, sourcePos, maxHear) {
+  /**
+   * Disparo con muestra grabada: propia (primera persona, por la sala estéreo), cercana o lejana según la distancia
+   * (ver chooseShotSample). Devuelve false si no hay muestra y se sintetiza.
+   */
+  _playShotSample(weaponId, distance, sourcePos, maxHear, own = false) {
     if (!this.samples) return false;
     if (weaponId === 'fists') {
       return this.playSample('melee_swing', { volume: 0.5, distance, maxHear: 40, sourcePos, jitter: 0.1 });
     }
     // Los lanzadores van por _playLauncher
     if (LAUNCHER_IDS.has(weaponId)) return false;
-    const near = `shot_${weaponId}`;
-    const far = `${near}_far`;
-    const useFar = distance > 45 && this.hasSample(far);
-    const ok = this.playSample(useFar ? far : near, {
-      volume: weaponId === 'sniper' || weaponId === 'shotgun' ? 1.0 : 0.85,
-      distance,
-      maxHear,
-      sourcePos,
-      jitter: 0.04
-    });
+    const pick = chooseShotSample(weaponId, { distance, own, maxHear }, (n) => this.hasSample(n));
+    if (!pick) return false;
+    return this._playShotPick(weaponId, pick, distance, sourcePos, maxHear);
+  }
+
+  /**
+   * Reproduce la muestra elegida por el bus de disparos y, en ráfaga, apaga la cola del disparo anterior del mismo
+   * tirador; solo si el nuevo de verdad suena (si el pool lleno lo deja mudo, la cola anterior sigue entera).
+   */
+  _playShotPick(weaponId, pick, distance, sourcePos, maxHear) {
+    this._lastSampleVoice = null;
+    this._busOverride = this._shotBus || null;
+    let ok;
+    try {
+      ok = this.playSample(pick.name, {
+        volume: SHOT_VOLUME,
+        distance,
+        maxHear,
+        sourcePos,
+        pitch: pick.pitch,
+        jitter: pick.jitter,
+        lowpass: pick.lowpass,
+        output: pick.own ? this._ownShotBus() : null
+      });
+    } finally {
+      this._busOverride = null;
+    }
+    const v = this._lastSampleVoice;
+    if (v && !v.ended) {
+      this._chokeShotTail(weaponId, pick.own, sourcePos, v);
+      v.shotWeapon = weaponId;
+      v.shotOwn = pick.own;
+      v.shotX = sourcePos ? sourcePos.x : NaN;
+      v.shotZ = sourcePos ? sourcePos.z : NaN;
+    }
     return ok;
   }
 
   /**
-   * Disparo con silenciador: la misma toma del arma, baja, más aguda y sin agudos (un "pfft" sordo) y el chasquido
-   * del cerrojo; se oye a SUPPRESSED_MAX_HEAR metros como mucho.
+   * Ráfagas: la cola (1-2 s) de cada disparo se apilaba con las siguientes y llenaba el pool de voces. El disparo
+   * nuevo funde en ~90 ms la del anterior del mismo arma y tirador; el último de la ráfaga conserva la suya entera.
    */
-  _playSuppressedShot(weaponId, distance, sourcePos) {
+  _chokeShotTail(weaponId, own, sourcePos, except = null) {
+    const now = this.ctx.currentTime;
+    const x = sourcePos ? sourcePos.x : NaN;
+    const z = sourcePos ? sourcePos.z : NaN;
+    for (const v of this.activeVoices) {
+      if (v === except || !shouldChokeTail(v, weaponId, own, x, z, now)) continue;
+      v.choked = true;
+      const g = v.gainNode?.gain;
+      if (g) {
+        g.cancelScheduledValues?.(now);
+        g.setValueAtTime(g.value, now);
+        g.setTargetAtTime(0, now + 0.015, TAIL_CHOKE_TAU_S);
+      }
+      const end = now + 0.015 + TAIL_CHOKE_TAU_S * 7;
+      try {
+        v.source?.stop(end);
+      } catch {
+        // ya detenida
+      }
+      v.endTime = Math.min(v.endTime, end);
+    }
+  }
+
+  /**
+   * Disparo con silenciador: muestras _sup / _sup_far hechas para eso (cuerpo apagado sin cambiar el tono, mecanismo
+   * y, en las supersónicas, el chasquido de la bala), con el tono natural ±2 % y solo el filtro normal de distancia.
+   * Se oye a SUPPRESSED_MAX_HEAR metros como mucho.
+   */
+  _playSuppressedShot(weaponId, distance, sourcePos, own = false) {
     const maxHear = weaponId === 'sniper' ? SUPPRESSED_MAX_HEAR * 1.3 : SUPPRESSED_MAX_HEAR;
     if (distance > maxHear) return;
+    const pick = this.samples && chooseShotSample(weaponId, { distance, own, suppressed: true, maxHear }, (n) => this.hasSample(n));
+    if (pick && this._playShotPick(weaponId, pick, distance, sourcePos, maxHear)) return;
+    // Sin muestras (aún cargando): soplido sordo y clic del cerrojo sintetizados
     const atten = Math.max(0.05, 1 - distance / maxHear);
-    const jitter = 0.96 + Math.random() * 0.08;
+    const jitter = 0.98 + Math.random() * 0.04;
     const opts = { distance, sourcePos };
-    const sampled = this.samples && this.playSample(`shot_${weaponId}`, { volume: 0.26, pitch: 1.22, lowpass: 1500, distance, maxHear, sourcePos, jitter: 0.05 });
-    if (!sampled) this.playFilteredNoise(0.1, 1100 * jitter, 380, 0.34 * atten, { ...opts, playbackRate: jitter });
-    // Cerrojo / corredera: clic metálico corto, lo que más se oye de cerca
+    this.playFilteredNoise(0.1, 1100 * jitter, 380, 0.34 * atten, { ...opts, playbackRate: jitter });
     if (distance < 25) this.playFilteredNoise(0.035, 4200 * jitter, 2600, 0.1 * atten, opts);
   }
 

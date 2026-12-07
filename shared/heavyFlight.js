@@ -11,6 +11,9 @@
 //   parábola que ve el artillero (deployAim.js) y el tubo del arma emplazada (deployProps.js).
 // @ts-check
 
+import { raycastVoxels } from './physics/raycast.js';
+import { EXPLOSIVE_GRAVITY } from './config.js';
+
 /**
  * Perfil del motor por tipo de proyectil (m/s, s, m/s²). ejectSpeed: salida del tubo; igniteS: cuándo enciende el
  * motor; accel: aceleración del motor hasta maxSpeed (crucero).
@@ -136,4 +139,46 @@ export function stepFlight(pr, dt, out) {
   out.z = pr.vz * dt;
   pr.vy -= pr.gravity * dt;
   return out;
+}
+
+const _clrDir = { x: 0, y: 0, z: 0 };
+const _clrFrom = { x: 0, y: 0, z: 0 };
+/**
+ * ¿Están despejados los primeros metros de la parábola (hasta que la espoleta se arma, armM)? Si algo los corta (un
+ * techo, una palma, la boca metida en algo), la granada sería fallida: el artillero ve "sin espacio" y no dispara
+ * (deployAim.js). Tramos de 0,03 s desde la misma boca; sin asignaciones (el rayo devuelve su resultado).
+ * @param {any} map
+ * @param {{x:number,y:number,z:number}} from boca
+ * @param {{x:number,y:number,z:number}} v velocidad de salida
+ * @param {number} armM
+ * @param {number} [gravity]
+ */
+export function lobArmClear(map, from, v, armM, gravity = EXPLOSIVE_GRAVITY) {
+  let px = from.x;
+  let py = from.y;
+  let pz = from.z;
+  const dir = _clrDir;
+  const o = _clrFrom;
+  for (let i = 1; i <= 200; i++) {
+    const t = i * 0.03;
+    const nx = from.x + v.x * t;
+    const ny = from.y + v.y * t - 0.5 * gravity * t * t;
+    const nz = from.z + v.z * t;
+    const len = Math.hypot(nx - px, ny - py, nz - pz);
+    if (len > 1e-6) {
+      dir.x = (nx - px) / len;
+      dir.y = (ny - py) / len;
+      dir.z = (nz - pz) / len;
+      o.x = px;
+      o.y = py;
+      o.z = pz;
+      const h = raycastVoxels(map, o, dir, len);
+      if (h.hit && h.dist <= len) return false;
+    }
+    if (Math.hypot(nx - from.x, ny - from.y, nz - from.z) >= armM) return true;
+    px = nx;
+    py = ny;
+    pz = nz;
+  }
+  return true;
 }

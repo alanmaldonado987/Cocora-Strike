@@ -20,6 +20,7 @@ import {
   HEAVY_WEAPON_IDS,
   FIREARM_SLOTS,
   PLAYER_STATE,
+  ARMING_CONFIG,
   raycastVoxels,
   hasLineOfSight
 } from '../../shared/mapData.js';
@@ -49,6 +50,13 @@ const _move = { x: 0, y: 0, z: 0 };
 
 // El tiro parabólico vive en shared/ballistics.js (el cliente dibuja la misma curva); se reexporta por compatibilidad
 export { solveLobVelocity };
+
+/** Espoleta con seguro (ARMING_CONFIG): se arma a armM m del punto de salida. */
+function armFuze(pr) {
+  const a = pr && ARMING_CONFIG[pr.type];
+  if (a) Object.assign(pr, { armM: a.armM, armX: pr.x, armY: pr.y, armZ: pr.z });
+  return pr;
+}
 
 /** Distancia de un punto a la hoja de una puerta (rectángulo vertical de ancho width y alto height). */
 function distanceToDoor(door, x, y, z) {
@@ -258,6 +266,7 @@ export const explosivesMethods = {
         // Cumbre: apexHeight sobre el más alto de los dos, menos en tiros cortos (que no salga del cuadro)
         apexY: Math.max(sy, aim.y) + Math.min(cfg.apexHeight || 40, 10 + horiz * 0.45)
       });
+      armFuze(pr);
       return;
     }
     if (cfg.lob) {
@@ -275,13 +284,14 @@ export const explosivesMethods = {
       };
       // Tiro de ángulo alto: más vertical cuanto más cerca (la tabla de tiro de shared/heavyFlight.js)
       const v = solveLobVelocity({ x: sx, y: sy, z: sz }, tgt, lobElevationDeg(type, dist, wSpec) ?? cfg.launchAngleDeg);
-      this.spawnProjectile(type, p, sx, sy, sz, v.x, v.y, v.z, now);
+      armFuze(this.spawnProjectile(type, p, sx, sy, sz, v.x, v.y, v.z, now));
     } else {
       // Cohete: sale con la carga de lanzamiento y a unos metros enciende el motor (shared/heavyFlight.js)
       const motor = ROCKET_FLIGHT[type] || null;
       const s = motor ? motor.ejectSpeed : cfg.speed || 50;
       const pr = this.spawnProjectile(type, p, sx, sy, sz, dir.x * s, dir.y * s, dir.z * s, now, cfg.gravity ?? EXPLOSIVE_GRAVITY);
       if (motor) Object.assign(pr, { motor, dx: dir.x, dy: dir.y, dz: dir.z });
+      armFuze(pr);
     }
   },
 
@@ -407,7 +417,7 @@ export const explosivesMethods = {
             pr.x = vh.point.x - _dir.x * 0.05;
             pr.y = vh.point.y - _dir.y * 0.05;
             pr.z = vh.point.z - _dir.z * 0.05;
-            this.detonate(pr, now);
+            this.impactDetonate(pr, now);
             return;
           }
         }
@@ -421,7 +431,7 @@ export const explosivesMethods = {
           pr.x = hit.point.x;
           pr.y = hit.point.y;
           pr.z = hit.point.z;
-          this.detonate(pr, now);
+          this.impactDetonate(pr, now);
           return;
         }
       }
@@ -456,7 +466,7 @@ export const explosivesMethods = {
       onGround = Math.abs(floor - hit.point.y) < 0.4 || _dir.y < -0.6;
     }
     if (pr.impact) {
-      this.detonate(pr, now);
+      this.impactDetonate(pr, now);
       return;
     }
     if (pr.kind === 'mine' || !pr.bounce) {
@@ -485,6 +495,20 @@ export const explosivesMethods = {
       pr.vx = -pr.vx * 0.35;
       pr.vz = -pr.vz * 0.35;
     }
+  },
+
+  /**
+   * Choque de un proyectil de impacto: estalla si su espoleta ya está armada; las de las armas pesadas (ARMING_CONFIG) se
+   * arman a unos metros de la boca y, si chocan antes, son fallidas: se quitan sin estallar ni dañar y los clientes ven
+   * un golpe seco (EXPLOSION con kind 'dud').
+   */
+  impactDetonate(pr, now) {
+    if (pr.armM && Math.hypot(pr.x - pr.armX, pr.y - pr.armY, pr.z - pr.armZ) < pr.armM) {
+      this.projectiles.delete(pr.id);
+      this.io.emit(S2C.EXPLOSION, { id: pr.id, type: pr.type, kind: 'dud', x: quantize(pr.x, 2), y: quantize(pr.y, 2), z: quantize(pr.z, 2), r: 0 });
+      return;
+    }
+    this.detonate(pr, now);
   },
 
   detonate(pr, now) {

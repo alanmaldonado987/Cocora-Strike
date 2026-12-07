@@ -733,7 +733,7 @@ export class LocalPlayerController {
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
         // Tubo del mortero a la elevación del punto apuntado (la tabla de tiro con la que sale la granada)
-        this.avatar.setDeployElevation?.(this.deployAim?.valid ? this.deployAim.elevationDeg : null);
+        this.avatar.setDeployElevation?.(this.deployAim?.valid || this.deployAim?.noClearance ? this.deployAim.elevationDeg : null);
         this.avatar.setReloadPlan?.(this.reloading ? this.reloadPlan : null);
         this._airControl.vy =
           this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING

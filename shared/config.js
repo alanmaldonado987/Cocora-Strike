@@ -64,6 +64,19 @@ export const DEPLOY_CONFIG = Object.freeze({
   serverSetupFraction: 0.6
 });
 
+/**
+ * Espoleta con seguro de las armas pesadas (tarea 18): la granada, la pipeta, el cohete o el misil no se arma hasta haber
+ * recorrido armM metros desde la boca (en línea recta). Si choca antes (un techo, una palma, un muñeco pegado a la boca)
+ * es fallida: se quita sin estallar ni dañar (como el PG-7, que se arma a 2,5-5 m). El Javelin se arma después de su
+ * lanzamiento suave (~4 m) y antes de su alcance mínimo de fijado.
+ */
+export const ARMING_CONFIG = Object.freeze({
+  mortar: Object.freeze({ armM: 4.5 }),
+  tatuco: Object.freeze({ armM: 4 }),
+  rocket: Object.freeze({ armM: 5 }),
+  javelin: Object.freeze({ armM: 8 })
+});
+
 /** Fase de la sala de juego en el servidor. */
 export const GAME_PHASE = Object.freeze({
   LOBBY: 'lobby',

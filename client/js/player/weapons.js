@@ -715,7 +715,14 @@ export const weaponMethods = {
       this.tryReload();
       return;
     }
-    if (!this.deployAim?.valid) return;
+    if (!this.deployAim?.valid) {
+      // Algo encima de la boca: la granada chocaría antes de armarse (fallida); no se suelta
+      if (this.deployAim?.noClearance && now - (this.lastDeployHintAt || 0) > DEPLOY_HINT_MS) {
+        this.lastDeployHintAt = now;
+        this.onDeployHint?.('Sin espacio encima de la boca: emplázalo a cielo abierto');
+      }
+      return;
+    }
     this.deployDrop = { at: now + DEPLOY_CONFIG.dropSec * 1000, target: this.deployAim.target.clone() };
     this.deployNextShotAt = now + Math.max(wSpec.fireRateMs || 0, DEPLOY_CONFIG.dropSec * 1000 + 200);
     if (this.isHealing) this.cancelClientHeal(true);

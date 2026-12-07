@@ -704,7 +704,12 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     if (data.kind === 'smoke') {
       spawnPuff(x, y + 0.2, z, 0.3, 1.6, baseMats.smoke, 0.8, 0.8);
       return;
+    }    // Granada fallida (chocó antes de armarse la espoleta, tarea 18): solo un golpe de polvo pequeño
+    if (data.kind === 'dud') {
+      spawnPuff(x, y + 0.05, z, 0.08, 0.45, baseMats.smoke, 0.5, 0.6, 0.3);
+      return;
     }
+
     if (data.kind === 'stun') {
       // Destello blanco cegador y un anillo en el suelo
       const flash = new THREE.Mesh(sphereGeo, baseMats.core.clone());

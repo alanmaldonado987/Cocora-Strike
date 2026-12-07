@@ -5,9 +5,9 @@
 // Sin asignaciones por fotograma: buffers y vectores reutilizados.
 
 import * as THREE from 'three';
-import { raycastVoxels, EXPLOSIVES } from '/shared/mapData.js';
+import { raycastVoxels, EXPLOSIVES, ARMING_CONFIG } from '/shared/mapData.js';
 import { solveLobVelocity, lobPointAt, clampLobTarget } from '/shared/ballistics.js';
-import { lobElevationDeg } from '/shared/heavyFlight.js';
+import { lobElevationDeg, lobArmClear } from '/shared/heavyFlight.js';
 
 const MAX_POINTS = 320;
 const STEP_SEC = 0.045;
@@ -16,6 +16,8 @@ const MAX_FLIGHT_SEC = 14;
 const BLOCKED_M = 3;
 const COLOR_OK = 0xfde68a;
 const COLOR_BLOCKED = 0xf97316;
+/** Sin espacio sobre la boca (la granada chocaría antes de armarse): no se dispara. */
+const COLOR_NO_ROOM = 0xef4444;
 
 const _camHit = new THREE.Vector3();
 const _p0 = { x: 0, y: 0, z: 0 };
@@ -58,6 +60,8 @@ export class DeployAimPreview {
     this.impact = new THREE.Vector3();
     this.valid = false;
     this.blocked = false;
+    /** Algo corta los primeros metros de la parábola (antes de que se arme la espoleta): no se puede disparar */
+    this.noClearance = false;
     this.dist = 0;
     /** Elevación del tubo (grados) para este punto: la tabla de tiro (shared/heavyFlight.js) */
     this.elevationDeg = 60;
@@ -67,6 +71,7 @@ export class DeployAimPreview {
   hide() {
     this.group.visible = false;
     this.valid = false;
+    this.noClearance = false;
     if (this.label) this.label.style.display = 'none';
   }
 
@@ -74,6 +79,7 @@ export class DeployAimPreview {
   showLabel(text) {
     this.group.visible = false;
     this.valid = false;
+    this.noClearance = false;
     if (!this.label) return;
     this.label.textContent = text;
     this.label.style.display = 'block';
@@ -140,10 +146,13 @@ export class DeployAimPreview {
     lineDist.needsUpdate = true;
     this.line.geometry.setDrawRange(0, n);
     this.blocked = !landed || this.impact.distanceTo(this.target) > BLOCKED_M;
-    this.valid = true;
+    // Los primeros metros, hasta que se arma la espoleta (ARMING_CONFIG), despejados: si no, la granada sería fallida
+    const arm = ARMING_CONFIG[wSpec.projectile];
+    this.noClearance = Boolean(arm) && !lobArmClear(map, from, this._v, arm.armM);
+    this.valid = !this.noClearance;
 
     // 3) Círculo de la explosión en el punto de impacto
-    const color = this.blocked ? COLOR_BLOCKED : COLOR_OK;
+    const color = this.noClearance ? COLOR_NO_ROOM : this.blocked ? COLOR_BLOCKED : COLOR_OK;
     this.lineMat.color.setHex(color);
     this.ringMat.color.setHex(color);
     this.discMat.color.setHex(color);
@@ -155,7 +164,7 @@ export class DeployAimPreview {
 
     if (this.label) {
       const name = wSpec.name || 'Mortero';
-      const warn = this.blocked ? ' · ⚠ trayectoria obstruida' : c.clamped ? (c.dist >= wSpec.range ? ' · alcance máximo' : ' · alcance mínimo') : '';
+      const warn = this.noClearance ? ' · ⛔ sin espacio: algo encima de la boca' : this.blocked ? ' · ⚠ trayectoria obstruida' : c.clamped ? (c.dist >= wSpec.range ? ' · alcance máximo' : ' · alcance mínimo') : '';
       this.label.textContent = `${name}: ${Math.round(c.dist)} m · granadas ${ammo}${warn} · clic izquierdo: disparar · suelta el derecho: recoger`;
       this.label.style.display = 'block';
     }

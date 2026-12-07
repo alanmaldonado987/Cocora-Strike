@@ -299,7 +299,7 @@ export const weaponMethods = {
     this.reloadWeapon = this.equipped;
     // Revólver: los casquillos gastados caen juntos al abrir el tambor y expulsarlos
     this.casingDropPending = plan.kind === 'revolver' ? wSpec.magSize - wState.mag : 0;
-    this.audio.playReload(this.equipped);
+    this.audio.playReload(this.equipped, plan);
     this.onReloadRequest?.();
   },
 
@@ -446,7 +446,7 @@ export const weaponMethods = {
       const left = this.throwables?.[type] || 0;
       if (left <= 0) return false;
       this.throwables = { ...this.throwables, [type]: left - 1 };
-      this.audio?.playThrow?.({ pin: !(this.grenadeCookFuseMs > 0) }); // el seguro ya sonó al cocinar
+      this.audio?.playThrow?.({ pin: !(this.grenadeCookFuseMs > 0), type }); // el seguro ya sonó al cocinar
     } else if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
         this.tryReload();

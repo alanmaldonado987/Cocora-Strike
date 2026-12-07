@@ -206,16 +206,25 @@ def main():
             shutil.rmtree(os.path.join(OUT, sub), ignore_errors=True)
     manifest = {'samples': {}}
     # Se conservan las entradas shot_* y sus ganancias de mezcla del manifiesto actual (build_weapons quedó obsoleto:
-    # escribía disparos viejos a 32 kHz promediando los dos micrófonos; ya no se llama)
+    # escribía disparos viejos a 32 kHz promediando los dos micrófonos; ya no se llama) y los efectos de sfx/ con sus
+    # alias (tools/build_sfx.mjs: mandan sobre las tomas viejas que escribe build_combat)
     manifest_path = os.path.join(OUT, 'manifest.json')
+    prev = {}
+    keep = {}
     if os.path.isfile(manifest_path):
         with open(manifest_path, encoding='utf-8') as fh:
             prev = json.load(fh)
-        manifest['samples'].update({k: v for k, v in prev.get('samples', {}).items() if k.startswith('shot_')})
+        keep = {k: v for k, v in prev.get('samples', {}).items() if k.startswith('shot_') or any(f.startswith('sfx/') for f in v)}
+        manifest['samples'].update(keep)
         if prev.get('gains'):
             manifest['gains'] = prev['gains']
     build_combat(manifest)
     build_water_and_ambience(manifest)
+    manifest['samples'].update(keep)
+    for alias in prev.get('aliases', {}):
+        manifest['samples'].pop(alias, None)
+    if prev.get('aliases'):
+        manifest['aliases'] = prev['aliases']
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as fh:
         json.dump(manifest, fh, indent=1, ensure_ascii=False)
     total = 0

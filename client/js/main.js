@@ -895,11 +895,17 @@ const net = new NetworkManager(scene, {
       gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer));
       if (Array.isArray(data.extraEnds)) for (const end of data.extraEnds) gunFx.emitImpact(end, data.origin, false);
     }
-    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan
-    if (data.weapon !== 'fists' && data.endPoint && !data.hitPlayer) decals.addBulletHole(data.origin, data.endPoint);
+    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan. Y su sonido
+    // según el material (o carne si dio en alguien), y el chasquido de la bala si pasó cerca del oyente
+    const hole = data.weapon !== 'fists' && data.endPoint && !data.hitPlayer ? decals.addBulletHole(data.origin, data.endPoint) : null;
+    if (data.endPoint && (hole || data.hitPlayer)) audio.playBulletImpact?.(data.weapon, data.endPoint, data.hitPlayer ? { flesh: true } : hole);
     if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {
-      for (const end of data.extraEnds) decals.addBulletHole(data.origin, end);
+      for (const end of data.extraEnds) {
+        const h = decals.addBulletHole(data.origin, end);
+        if (h) audio.playBulletImpact?.(data.weapon, end, h);
+      }
     }
+    if (data.shooterId !== net.selfId && data.endPoint) audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint);
 
     const dist = Math.hypot(
       data.origin.x - localPlayer.x,
@@ -1090,7 +1096,8 @@ const net = new NetworkManager(scene, {
     const entry = net.remotePlayers.get(data.playerId);
     entry?.avatar?.triggerDetonator?.();
     const pos = entry?.avatar?.root.position;
-    if (pos && Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z) < 12) audio.playGrenadePin?.();
+    const d = pos ? Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z) : Infinity;
+    if (d < 25) audio.playDetonatorClick?.(d, pos);
   },
 
   onStunned(data) {
@@ -1114,7 +1121,7 @@ const net = new NetworkManager(scene, {
   onHealStarted(data) {
     if (!data || data.playerId === net.selfId) {
       localPlayer.beginClientHeal(data?.itemType || 'medkit', data?.durationMs || 2000);
-      audio.playBandagingStart();
+      audio.playBandagingStart(data?.itemType || 'medkit', data?.durationMs || 2000);
     }
   },
 

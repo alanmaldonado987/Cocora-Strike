@@ -1,30 +1,14 @@
 {
  "samples": {
-  "explosion": [
-   "explosions/explosion_1.wav",
-   "explosions/explosion_2.wav",
-   "explosions/explosion_3.wav",
-   "explosions/explosion_4.wav",
-   "explosions/explosion_5.wav",
-   "explosions/synthetic_1.flac"
-  ],
-  "explosion_far": [
-   "explosions/rumble_1.wav",
-   "explosions/rumble_2.wav"
-  ],
-  "blast_small": [
-   "explosions/blast_1.wav",
-   "explosions/blast_2.wav",
-   "explosions/blast_3.wav"
-  ],
   "melee_swing": [
-   "melee/slice_1.wav",
-   "melee/slice_2.wav"
+   "sfx/melee/melee_swing_1.flac",
+   "sfx/melee/melee_swing_2.flac",
+   "sfx/melee/melee_swing_3.flac"
   ],
   "melee_hit": [
-   "melee/hit_1.wav",
-   "melee/hit_2.wav",
-   "melee/hit_3.wav"
+   "sfx/melee/melee_hit_1.flac",
+   "sfx/melee/melee_hit_2.flac",
+   "sfx/melee/melee_hit_3.flac"
   ],
   "splash": [
    "water/water_splash-01.flac",
@@ -51,46 +35,46 @@
    "plane/prop_loop.flac"
   ],
   "step_grass": [
-   "steps/step_grass_1.wav",
-   "steps/step_grass_2.wav",
-   "steps/step_grass_3.wav",
-   "steps/step_grass_4.wav",
-   "steps/step_grass_5.wav",
-   "steps/step_grass_6.wav",
-   "steps/step_grass_7.wav",
-   "steps/step_grass_8.wav"
+   "sfx/steps/step_grass_1.flac",
+   "sfx/steps/step_grass_2.flac",
+   "sfx/steps/step_grass_3.flac",
+   "sfx/steps/step_grass_4.flac",
+   "sfx/steps/step_grass_5.flac",
+   "sfx/steps/step_grass_6.flac",
+   "sfx/steps/step_grass_7.flac",
+   "sfx/steps/step_grass_8.flac"
   ],
   "step_stone": [
-   "steps/step_stone_1.wav",
-   "steps/step_stone_2.wav",
-   "steps/step_stone_3.wav",
-   "steps/step_stone_4.wav",
-   "steps/step_stone_5.wav",
-   "steps/step_stone_6.wav",
-   "steps/step_stone_7.wav"
+   "sfx/steps/step_stone_1.flac",
+   "sfx/steps/step_stone_2.flac",
+   "sfx/steps/step_stone_3.flac",
+   "sfx/steps/step_stone_4.flac",
+   "sfx/steps/step_stone_5.flac",
+   "sfx/steps/step_stone_6.flac",
+   "sfx/steps/step_stone_7.flac"
   ],
   "step_wood": [
-   "steps/step_wood_1.wav",
-   "steps/step_wood_2.wav",
-   "steps/step_wood_3.wav",
-   "steps/step_wood_4.wav",
-   "steps/step_wood_5.wav",
-   "steps/step_wood_6.wav",
-   "steps/step_wood_7.wav"
+   "sfx/steps/step_wood_1.flac",
+   "sfx/steps/step_wood_2.flac",
+   "sfx/steps/step_wood_3.flac",
+   "sfx/steps/step_wood_4.flac",
+   "sfx/steps/step_wood_5.flac",
+   "sfx/steps/step_wood_6.flac",
+   "sfx/steps/step_wood_7.flac"
   ],
   "step_sand": [
-   "steps/step_sand_1.wav",
-   "steps/step_sand_2.wav",
-   "steps/step_sand_3.wav",
-   "steps/step_sand_4.wav",
-   "steps/step_sand_5.wav",
-   "steps/step_sand_6.wav",
-   "steps/step_sand_7.wav"
+   "sfx/steps/step_sand_1.flac",
+   "sfx/steps/step_sand_2.flac",
+   "sfx/steps/step_sand_3.flac",
+   "sfx/steps/step_sand_4.flac",
+   "sfx/steps/step_sand_5.flac",
+   "sfx/steps/step_sand_6.flac",
+   "sfx/steps/step_sand_7.flac"
   ],
   "step_water": [
-   "steps/step_water_1.wav",
-   "steps/step_water_2.wav",
-   "steps/step_water_3.wav"
+   "sfx/steps/step_water_1.flac",
+   "sfx/steps/step_water_2.flac",
+   "sfx/steps/step_water_3.flac"
   ],
   "door_open": [
    "doors/door_open_1.wav",
@@ -119,18 +103,6 @@
   "glass_break": [
    "glass/glass_break_1.wav"
   ],
-  "reload_pistol": [
-   "reload/reload_pistol_1.wav"
-  ],
-  "reload_rifle": [
-   "reload/reload_rifle_1.wav"
-  ],
-  "reload_smg": [
-   "reload/reload_smg_1.wav"
-  ],
-  "reload_shotgun": [
-   "reload/reload_shotgun_1.wav"
-  ],
   "weapon_select": [
    "ui/weapon_select_1.wav",
    "ui/weapon_select_2.wav"
@@ -141,22 +113,12 @@
    "ui/pickup_3.wav",
    "ui/pickup_4.wav"
   ],
-  "cloth": [
-   "cloth/cloth_1.wav",
-   "cloth/cloth_2.wav",
-   "cloth/cloth_3.wav",
-   "cloth/cloth_4.wav"
-  ],
   "parachute_open": [
    "cloth/parachute_open_1.wav"
   ],
   "throw_whoosh": [
    "explosives/throw_whoosh_1.wav",
    "explosives/throw_whoosh_2.wav"
-  ],
-  "grenade_pin": [
-   "explosives/grenade_pin_1.wav",
-   "explosives/grenade_pin_2.wav"
   ],
   "grenade_bounce": [
    "explosives/grenade_bounce_1.wav",
@@ -166,9 +128,6 @@
   ],
   "smoke_hiss": [
    "explosives/smoke_hiss_1.wav"
-  ],
-  "rocket_launch": [
-   "explosives/rocket_launch_1.wav"
   ],
   "fire_burst": [
    "explosives/fire_burst_1.wav"
@@ -353,6 +312,311 @@
   ],
   "shot_hmg_m2_far": [
    "shots/hmg_m2_far_1.flac"
+  ],
+  "exp_grenade": [
+   "sfx/explosions/exp_grenade_1.flac",
+   "sfx/explosions/exp_grenade_2.flac",
+   "sfx/explosions/exp_grenade_3.flac"
+  ],
+  "exp_heavy": [
+   "sfx/explosions/exp_heavy_1.flac",
+   "sfx/explosions/exp_heavy_2.flac"
+  ],
+  "exp_rocket": [
+   "sfx/explosions/exp_rocket_1.flac",
+   "sfx/explosions/exp_rocket_2.flac"
+  ],
+  "exp_mortar": [
+   "sfx/explosions/exp_mortar_1.flac",
+   "sfx/explosions/exp_mortar_2.flac"
+  ],
+  "exp_claymore": [
+   "sfx/explosions/exp_claymore_1.flac",
+   "sfx/explosions/exp_claymore_2.flac"
+  ],
+  "exp_stun": [
+   "sfx/explosions/exp_stun_1.flac",
+   "sfx/explosions/exp_stun_2.flac"
+  ],
+  "exp_far": [
+   "sfx/explosions/exp_far_1.flac",
+   "sfx/explosions/exp_far_2.flac",
+   "sfx/explosions/exp_far_3.flac"
+  ],
+  "exp_echo": [
+   "sfx/explosions/exp_echo_1.flac",
+   "sfx/explosions/exp_echo_2.flac"
+  ],
+  "exp_metal": [
+   "sfx/explosions/exp_metal_1.flac",
+   "sfx/explosions/exp_metal_2.flac"
+  ],
+  "launch_rocket": [
+   "sfx/launch/launch_rocket_1.flac"
+  ],
+  "launch_javelin": [
+   "sfx/launch/launch_javelin_1.flac"
+  ],
+  "launch_mortar": [
+   "sfx/launch/launch_mortar_1.flac",
+   "sfx/launch/launch_mortar_2.flac"
+  ],
+  "pin_pull": [
+   "sfx/explosives/pin_pull_1.flac",
+   "sfx/explosives/pin_pull_2.flac"
+  ],
+  "spoon_release": [
+   "sfx/explosives/spoon_release_1.flac",
+   "sfx/explosives/spoon_release_2.flac"
+  ],
+  "detonator_click": [
+   "sfx/explosives/detonator_click_1.flac",
+   "sfx/explosives/detonator_click_2.flac"
+  ],
+  "imp_dirt": [
+   "sfx/impacts/imp_dirt_1.flac",
+   "sfx/impacts/imp_dirt_2.flac",
+   "sfx/impacts/imp_dirt_3.flac"
+  ],
+  "imp_stone": [
+   "sfx/impacts/imp_stone_1.flac",
+   "sfx/impacts/imp_stone_2.flac",
+   "sfx/impacts/imp_stone_3.flac"
+  ],
+  "imp_wood": [
+   "sfx/impacts/imp_wood_1.flac",
+   "sfx/impacts/imp_wood_2.flac",
+   "sfx/impacts/imp_wood_3.flac"
+  ],
+  "imp_metal": [
+   "sfx/impacts/imp_metal_1.flac",
+   "sfx/impacts/imp_metal_2.flac",
+   "sfx/impacts/imp_metal_3.flac"
+  ],
+  "imp_water": [
+   "sfx/impacts/imp_water_1.flac",
+   "sfx/impacts/imp_water_2.flac"
+  ],
+  "imp_glass": [
+   "sfx/impacts/imp_glass_1.flac",
+   "sfx/impacts/imp_glass_2.flac"
+  ],
+  "imp_flesh": [
+   "sfx/impacts/imp_flesh_1.flac",
+   "sfx/impacts/imp_flesh_2.flac",
+   "sfx/impacts/imp_flesh_3.flac"
+  ],
+  "ricochet": [
+   "sfx/impacts/ricochet_1.flac",
+   "sfx/impacts/ricochet_2.flac",
+   "sfx/impacts/ricochet_3.flac"
+  ],
+  "flyby_crack": [
+   "sfx/impacts/flyby_crack_1.flac",
+   "sfx/impacts/flyby_crack_2.flac"
+  ],
+  "flyby_whiz": [
+   "sfx/impacts/flyby_whiz_1.flac",
+   "sfx/impacts/flyby_whiz_2.flac"
+  ],
+  "casing_small": [
+   "sfx/casings/casing_small_1.flac",
+   "sfx/casings/casing_small_2.flac",
+   "sfx/casings/casing_small_3.flac"
+  ],
+  "casing_small_soft": [
+   "sfx/casings/casing_small_soft_1.flac",
+   "sfx/casings/casing_small_soft_2.flac"
+  ],
+  "casing_rifle": [
+   "sfx/casings/casing_rifle_1.flac",
+   "sfx/casings/casing_rifle_2.flac",
+   "sfx/casings/casing_rifle_3.flac"
+  ],
+  "casing_rifle_soft": [
+   "sfx/casings/casing_rifle_soft_1.flac",
+   "sfx/casings/casing_rifle_soft_2.flac"
+  ],
+  "casing_heavy": [
+   "sfx/casings/casing_heavy_1.flac",
+   "sfx/casings/casing_heavy_2.flac"
+  ],
+  "casing_heavy_soft": [
+   "sfx/casings/casing_heavy_soft_1.flac"
+  ],
+  "casing_shell": [
+   "sfx/casings/casing_shell_1.flac",
+   "sfx/casings/casing_shell_2.flac"
+  ],
+  "casing_shell_soft": [
+   "sfx/casings/casing_shell_soft_1.flac"
+  ],
+  "mech_shotgun_pump": [
+   "sfx/reload/mech_shotgun_pump_1.flac"
+  ],
+  "mech_sniper_bolt": [
+   "sfx/reload/mech_sniper_bolt_1.flac"
+  ],
+  "dry_fire": [
+   "sfx/reload/dry_fire_1.flac"
+  ],
+  "rl_pistol_magout": [
+   "sfx/reload/rl_pistol_magout_1.flac"
+  ],
+  "rl_pistol_magin": [
+   "sfx/reload/rl_pistol_magin_1.flac"
+  ],
+  "rl_pistol_slide": [
+   "sfx/reload/rl_pistol_slide_1.flac"
+  ],
+  "rl_smg_magout": [
+   "sfx/reload/rl_smg_magout_1.flac"
+  ],
+  "rl_smg_magin": [
+   "sfx/reload/rl_smg_magin_1.flac"
+  ],
+  "rl_smg_bolt": [
+   "sfx/reload/rl_smg_bolt_1.flac"
+  ],
+  "rl_ar_magout": [
+   "sfx/reload/rl_ar_magout_1.flac"
+  ],
+  "rl_ar_magin": [
+   "sfx/reload/rl_ar_magin_1.flac"
+  ],
+  "rl_ar_charge": [
+   "sfx/reload/rl_ar_charge_1.flac"
+  ],
+  "rl_ak_magout": [
+   "sfx/reload/rl_ak_magout_1.flac"
+  ],
+  "rl_ak_magin": [
+   "sfx/reload/rl_ak_magin_1.flac"
+  ],
+  "rl_ak_charge": [
+   "sfx/reload/rl_ak_charge_1.flac"
+  ],
+  "rl_sniper_magout": [
+   "sfx/reload/rl_sniper_magout_1.flac"
+  ],
+  "rl_sniper_magin": [
+   "sfx/reload/rl_sniper_magin_1.flac"
+  ],
+  "rl_lmg_open": [
+   "sfx/reload/rl_lmg_open_1.flac"
+  ],
+  "rl_lmg_boxout": [
+   "sfx/reload/rl_lmg_boxout_1.flac"
+  ],
+  "rl_lmg_boxin": [
+   "sfx/reload/rl_lmg_boxin_1.flac"
+  ],
+  "rl_lmg_close": [
+   "sfx/reload/rl_lmg_close_1.flac"
+  ],
+  "rl_lmg_charge": [
+   "sfx/reload/rl_lmg_charge_1.flac"
+  ],
+  "rl_hmg_charge": [
+   "sfx/reload/rl_hmg_charge_1.flac"
+  ],
+  "rl_shell_insert": [
+   "sfx/reload/rl_shell_insert_1.flac",
+   "sfx/reload/rl_shell_insert_2.flac"
+  ],
+  "rl_revolver_open": [
+   "sfx/reload/rl_revolver_open_1.flac"
+  ],
+  "rl_revolver_eject": [
+   "sfx/reload/rl_revolver_eject_1.flac"
+  ],
+  "rl_revolver_load": [
+   "sfx/reload/rl_revolver_load_1.flac"
+  ],
+  "rl_revolver_close": [
+   "sfx/reload/rl_revolver_close_1.flac"
+  ],
+  "rl_tube_unlock": [
+   "sfx/reload/rl_tube_unlock_1.flac"
+  ],
+  "rl_tube_load": [
+   "sfx/reload/rl_tube_load_1.flac"
+  ],
+  "rl_tube_lock": [
+   "sfx/reload/rl_tube_lock_1.flac"
+  ],
+  "rl_mortar_round": [
+   "sfx/reload/rl_mortar_round_1.flac"
+  ],
+  "melee_hit_wood": [
+   "sfx/melee/melee_hit_wood_1.flac",
+   "sfx/melee/melee_hit_wood_2.flac"
+  ],
+  "melee_hit_metal": [
+   "sfx/melee/melee_hit_metal_1.flac",
+   "sfx/melee/melee_hit_metal_2.flac"
+  ],
+  "veh_hummer_low": [
+   "sfx/vehicles/veh_hummer_low_1.flac"
+  ],
+  "veh_hummer_high": [
+   "sfx/vehicles/veh_hummer_high_1.flac"
+  ],
+  "veh_moto_low": [
+   "sfx/vehicles/veh_moto_low_1.flac"
+  ],
+  "veh_moto_high": [
+   "sfx/vehicles/veh_moto_high_1.flac"
+  ],
+  "veh_heli_rotor": [
+   "sfx/vehicles/veh_heli_rotor_1.flac"
+  ],
+  "veh_heli_turbine": [
+   "sfx/vehicles/veh_heli_turbine_1.flac"
+  ],
+  "veh_skid": [
+   "sfx/vehicles/veh_skid_1.flac",
+   "sfx/vehicles/veh_skid_2.flac",
+   "sfx/vehicles/veh_skid_3.flac"
+  ],
+  "veh_brake": [
+   "sfx/vehicles/veh_brake_1.flac",
+   "sfx/vehicles/veh_brake_2.flac"
+  ],
+  "veh_crash": [
+   "sfx/vehicles/veh_crash_1.flac",
+   "sfx/vehicles/veh_crash_2.flac",
+   "sfx/vehicles/veh_crash_3.flac"
+  ],
+  "step_metal": [
+   "sfx/steps/step_metal_1.flac",
+   "sfx/steps/step_metal_2.flac",
+   "sfx/steps/step_metal_3.flac",
+   "sfx/steps/step_metal_4.flac",
+   "sfx/steps/step_metal_5.flac"
+  ],
+  "heal_cloth": [
+   "sfx/heal/heal_cloth_1.flac",
+   "sfx/heal/heal_cloth_2.flac",
+   "sfx/heal/heal_cloth_3.flac",
+   "sfx/heal/heal_cloth_4.flac"
+  ],
+  "heal_tape": [
+   "sfx/heal/heal_tape_1.flac",
+   "sfx/heal/heal_tape_2.flac"
+  ],
+  "heal_zip": [
+   "sfx/heal/heal_zip_1.flac"
+  ],
+  "heal_inject": [
+   "sfx/heal/heal_inject_1.flac"
+  ],
+  "ui_hit": [
+   "sfx/ui/ui_hit_1.flac",
+   "sfx/ui/ui_hit_2.flac"
+  ],
+  "ui_headshot": [
+   "sfx/ui/ui_headshot_1.flac"
   ]
  },
  "gains": {
@@ -391,6 +655,72 @@
   "shot_lmg_m60_own": 1.7,
   "shot_hmg_m2": 0.7,
   "shot_hmg_m2_own": 0.1,
-  "shot_hmg_m2_far": 1.3
+  "shot_hmg_m2_far": 1.3,
+  "exp_grenade": 2.3,
+  "exp_heavy": 1.5,
+  "exp_rocket": 1.3,
+  "exp_mortar": 1.3,
+  "exp_claymore": 1,
+  "exp_stun": 2,
+  "exp_far": 0.1,
+  "launch_rocket": 1,
+  "launch_javelin": 0.6,
+  "launch_mortar": 0.9,
+  "pin_pull": 0.3,
+  "detonator_click": 3.1,
+  "imp_dirt": 3.5,
+  "imp_stone": 3,
+  "imp_wood": 2.8,
+  "imp_water": 0.2,
+  "imp_flesh": 3,
+  "flyby_crack": 3.6,
+  "casing_heavy_soft": 0.3,
+  "dry_fire": 3.2,
+  "rl_pistol_magout": 1.1,
+  "rl_pistol_magin": 0.5,
+  "rl_pistol_slide": 0.1,
+  "rl_smg_magout": 2.3,
+  "rl_smg_magin": 0.9,
+  "rl_ar_magout": 2.1,
+  "rl_ar_magin": 1.8,
+  "rl_ar_charge": 3.9,
+  "rl_ak_magout": 2.5,
+  "rl_ak_magin": 2.3,
+  "rl_ak_charge": 3.8,
+  "rl_sniper_magout": 1.7,
+  "rl_sniper_magin": 1.1,
+  "rl_lmg_open": 3.8,
+  "rl_lmg_boxout": 0.2,
+  "rl_lmg_boxin": 0.6,
+  "rl_lmg_close": 4.4,
+  "rl_lmg_charge": 3.8,
+  "rl_hmg_charge": 3.3,
+  "rl_shell_insert": 3.7,
+  "rl_revolver_open": 1.9,
+  "rl_revolver_load": 1.6,
+  "rl_revolver_close": 3.1,
+  "rl_tube_unlock": 2.9,
+  "rl_tube_load": 2.8,
+  "rl_tube_lock": 4.4,
+  "melee_hit": 3.1,
+  "melee_hit_wood": 3.3,
+  "veh_moto_low": 0.2,
+  "veh_skid": 0.1,
+  "veh_crash": 1.2,
+  "step_grass": 2.1,
+  "step_stone": 3.7,
+  "step_wood": 3.6,
+  "step_sand": 1.8,
+  "heal_inject": 1.7,
+  "ui_hit": 2,
+  "ui_headshot": 3.4
+ },
+ "aliases": {
+  "explosion": "exp_grenade",
+  "explosion_far": "exp_far",
+  "blast_small": "launch_mortar",
+  "rocket_launch": "launch_rocket",
+  "grenade_pin": "pin_pull",
+  "cloth": "heal_cloth"
  }
 }

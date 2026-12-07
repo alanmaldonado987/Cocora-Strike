@@ -222,6 +222,9 @@ function createWildlifeModel(species) {
   };
 }
 
+/** ms de creación de modelos de fauna por sincronización (el primero siempre entra). */
+export const WILDLIFE_CREATE_BUDGET_MS = 6;
+
 export const wildlifeMethods = {
   syncWildlife(list = [], serverTime) {
     const hasTime = Number.isFinite(serverTime);
@@ -236,9 +239,15 @@ export const wildlifeMethods = {
       }
     }
 
+    // Modelos nuevos con presupuesto por llamada (la primera de la partida traía toda la fauna: ~0.15 s en un fotograma en
+    // la Iris Xe); los que no caben se crean en las instantáneas siguientes (20 por segundo), con sus datos de entonces
+    const createStart = performance.now();
+    let created = 0;
     for (const data of list) {
       let entry = this.wildlifeEntries.get(data.id);
       if (!entry) {
+        if (created > 0 && performance.now() - createStart > WILDLIFE_CREATE_BUDGET_MS) continue;
+        created++;
         const model = createWildlifeModel(data.species);
         model.root.position.set(data.x, data.y, data.z);
         model.root.rotation.set(0, data.yaw, 0);

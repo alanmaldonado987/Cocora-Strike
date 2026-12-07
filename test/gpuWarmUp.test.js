@@ -109,3 +109,105 @@ test('queueMapWarmUp: los grupos de calentamiento (avatares de muestra, explosio
   assert.equal(hidden.visible, false, 'después, oculto otra vez');
   assert.equal(warm.remaining(), 0);
 });
+
+test('grupos de calentamiento: dibujados una vez para este destino, no se vuelven a encolar al empezar cada partida', () => {
+  const r = fakeRenderer();
+  const scene = new THREE.Scene();
+  const group = new THREE.Group();
+  group.visible = false;
+  group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  scene.add(group);
+  const empty = new THREE.Group();
+  const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [] };
+  let target = null;
+  const warm = createGpuWarmUp({ renderer: r, scene, camera: new THREE.PerspectiveCamera(), localPlayer: {}, world, getSceneTarget: () => target, warmGroups: () => [group] });
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 1);
+  warm.beginWarmBatch();
+  warm.endWarmBatch();
+  // Otra partida con el mismo destino (lienzo o textura del reescalado) y las mismas sombras: nada que dibujar
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 0, 'ya dibujado para este destino');
+  // Cambia el destino (otra variante de cada programa): se vuelve a dibujar
+  target = new THREE.WebGLRenderTarget(4, 4);
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 1, 'otro destino, otra variante');
+  // Marcado a mano (dibujado aparte, drawIsolated): tampoco
+  warm.beginWarmBatch();
+  warm.endWarmBatch();
+  r.shadowMap.enabled = false;
+  warm.markWarmed(group);
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 0);
+});
+
+test('drawIsolated: dibuja solo el objeto (con las luces), en 1 píxel del destino real, sin tocar el mapa de sombras', () => {
+  const calls = [];
+  let target = null;
+  const vp = new THREE.Vector4(0, 0, 100, 50);
+  const r = {
+    ...fakeRenderer(),
+    shadowMap: { enabled: true, autoUpdate: true, needsUpdate: true },
+    autoClear: true,
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => { target = t; },
+    getViewport: (v) => v.copy(vp),
+    setViewport: (x, y, w, h) => { if (x?.isVector4) vp.copy(x); else vp.set(x, y, w, h); },
+    getScissor: (v) => v.set(0, 0, 100, 50),
+    setScissor: () => {},
+    getScissorTest: () => false,
+    setScissorTest: () => {},
+    render(sc, cam) {
+      const drawn = [];
+      sc.traverseVisible((o) => { if (o.isMesh && o.layers.test(cam.layers)) drawn.push(o); });
+      calls.push({ drawn, target, vp: vp.toArray(), shadows: this.shadowMap.autoUpdate || this.shadowMap.needsUpdate, autoClear: this.autoClear });
+    }
+  };
+  const scene = new THREE.Scene();
+  const sun = new THREE.DirectionalLight();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  const holder = new THREE.Group(); // grupo oculto de los avatares de muestra
+  holder.visible = false;
+  const avatar = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  const other = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  avatar.add(body);
+  holder.add(avatar, other);
+  scene.add(sun, wall, holder);
+  const sceneTarget = new THREE.WebGLRenderTarget(8, 8);
+  const camera = new THREE.PerspectiveCamera();
+  const empty = new THREE.Group();
+  const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [] };
+  const warm = createGpuWarmUp({ renderer: r, scene, camera, localPlayer: {}, world, getSceneTarget: () => sceneTarget });
+  const mask = camera.layers.mask;
+  warm.drawIsolated(avatar);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].drawn, [body], 'solo el objeto');
+  assert.equal(calls[0].target, sceneTarget, 'hacia el destino de la escena (misma variante que en partida)');
+  assert.deepEqual(calls[0].vp.slice(2), [1, 1]);
+  assert.equal(calls[0].shadows, false, 'sin rehacer el mapa de sombras con solo este objeto');
+  assert.equal(calls[0].autoClear, false);
+  // Todo restaurado
+  assert.equal(camera.layers.mask, mask);
+  assert.equal(holder.visible, false, 'el grupo oculto sigue oculto');
+  assert.equal(avatar.visible, true);
+  assert.ok(!body.layers.isEnabled(31) && !sun.layers.isEnabled(31));
+  assert.equal(target, null);
+  assert.deepEqual(vp.toArray(), [0, 0, 100, 50]);
+  assert.ok(r.shadowMap.autoUpdate && r.shadowMap.needsUpdate && r.autoClear);
+});
+
+test('queueMapWarmUp: las aeronaves (y sus pilotos) se dibujan pieza a pieza una vez por destino', () => {
+  const r = fakeRenderer();
+  const scene = new THREE.Scene();
+  const plane = new THREE.Group();
+  plane.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()), new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+  scene.add(plane);
+  const empty = new THREE.Group();
+  const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [], aircraftRigs: { ac130: { group: plane } } };
+  const warm = createGpuWarmUp({ renderer: r, scene, camera: new THREE.PerspectiveCamera(), localPlayer: {}, world });
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 2);
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 0, 'la siguiente partida, con el mismo destino, ya no');
+});

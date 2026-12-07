@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { readRenderBackend } from './renderBackend.js';
 import { yieldToMain } from './yieldToMain.js';
+import { nextFrame } from './slicedWork.js';
 import { detectAutoQuality, QUALITY_ORDER } from './autoQuality.js';
 
 /** Tope de pixelRatio: por encima de 1.5 el coste de fill-rate no compensa la nitidez. */
@@ -246,11 +247,18 @@ export function shadowDepthMaterialFor(object, material, shared) {
   return d;
 }
 
+/** ¿Lo dibuja three (malla, línea, puntos, sprite)? */
+const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
+/** Capa de render de los dibujos aislados de calentamiento (drawIsolated). */
+const WARM_DRAW_LAYER = 31;
+const _warmViewport = new THREE.Vector4();
+const _warmScissor = new THREE.Vector4();
 /** Hijos por unidad de compilación del precalentado y objetos a partir de los que un grupo se abre en unidades. */
 const WARM_UNIT = 12;
 const WARM_UNIT_OBJECTS = 150;
-/** Tramo máximo (ms) de compilación antes de ceder el hilo. */
+/** Tramo máximo (ms) de compilación antes de ceder el hilo (con la pantalla de carga / por fotograma en juego). */
 const WARM_SLICE_MS = 8;
+const WARM_FRAME_SLICE_MS = 10;
 
 /**
  * @param {object} deps
@@ -290,7 +298,10 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
    */
   async function warmUpGpu() {
     const pending = [];
-    const yieldNow = yieldToMain;
+    // Con la pantalla de carga (modo rápido) se cede solo a la cola de tareas; en la sala o al empezar la partida, hasta el
+    // fotograma siguiente (con yieldToMain varios tramos de 8 ms caían en el mismo fotograma: 0.2-0.6 s, tarea 14b)
+    // (se mira en cada tramo: setFast puede llegar después de llamar)
+    const yieldNow = () => (warmFast ? yieldToMain() : nextFrame());
     // La variante de cada programa depende del destino (canvas sRGB o textura lineal) y de la niebla de la
     // escena: se compila con el destino real y con la escena completa como referencia (luces, niebla).
     const compileOn = (object, cam, target, refScene) => {
@@ -312,7 +323,6 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     // dos niveles más y sus hijos van de a WARM_UNIT. Con unidades enteras de 40 hijos (p. ej. todo el botín o la
     // fauna) un solo tramo pasaba de 200 ms al empezar la partida en la Iris Xe (tarea 14b)
     const units = [];
-    const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
     const heavy = (o) => {
       if (o.children.length > 40) return true;
       let n = 0;
@@ -340,7 +350,9 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       }
       if (chunk.length) units.push(chunk);
     };
-    for (const child of scene.children) addUnits(child, 0);
+    // Los grupos de calentamiento ya dibujados para este destino no se recorren otra vez (sus programas siguen vivos)
+    const warmed = new Set((warmGroups ? warmGroups() : []).filter((g) => g && isWarmed(g)));
+    for (const child of scene.children) if (!warmed.has(child)) addUnits(child, 0);
     const sceneTarget = getSceneTarget ? getSceneTarget() : null;
     const withShadows = renderer.isWebGLRenderer && renderer.shadowMap?.enabled;
     // Referencia para compile: la escena de verdad (niebla, entorno; heredados) pero que solo "contiene" sus luces. three
@@ -393,7 +405,7 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
         for (const [o, m] of bare) o.material = m;
       }
       // Se cede cuando el tramo pasa de WARM_SLICE_MS (unidades pequeñas seguidas van en el mismo tramo)
-      if (performance.now() - sliceStart > WARM_SLICE_MS) {
+      if (performance.now() - sliceStart > (warmFast ? WARM_SLICE_MS : WARM_FRAME_SLICE_MS)) {
         await yieldNow();
         sliceStart = performance.now();
       }
@@ -410,7 +422,16 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     shadowTarget?.dispose();
   }
 
-  const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
+  /**
+   * Variante de los programas que importa para los grupos de calentamiento: el destino de la escena (lienzo sRGB o
+   * textura lineal del reescalado) y las sombras. Un grupo dibujado para esta variante no se vuelve a dibujar.
+   */
+  const variantKey = () => `${getSceneTarget?.() ? 'rt' : 'cv'}|${renderer.shadowMap?.enabled ? 's' : '-'}`;
+  const isWarmed = (group) => group.userData.warmKey === variantKey();
+  /** El grupo ya está dibujado para la variante de ahora (al dibujarlo en la cola o aparte, drawIsolated). */
+  function markWarmed(group) {
+    group.userData.warmKey = variantKey();
+  }
 
   function queueMapWarmUp() {
     warmQueue = [];
@@ -436,8 +457,22 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     // el primer dibujo de cada programa aún enlazaba ~100 ms en la Iris Xe (y sube sus texturas). Dentro del grupo todo
     // queda visible y sin recorte por cámara (el grupo sigue oculto): al encenderlo un fotograma se dibuja todo. Con una
     // entrada por malla el grupo entero se dibujaba en cada fotograma de la cola y la carga tardaba ~4 s más.
+    // Aeronaves (AC-130 y CH-47 con sus pilotos): cada pieza, una vez por destino. Se ven por primera vez al subir al avión
+    // y sus programas (metal estándar, profundidad de los pilotos con piel) se enlazaban en ese fotograma (tarea 14b)
+    for (const rig of Object.values(world.aircraftRigs || {})) {
+      const g = rig?.group;
+      if (!g || isWarmed(g)) continue;
+      g.traverse((o) => {
+        if (isDrawable(o)) warmQueue.push(o);
+      });
+      markWarmed(g);
+    }
+    // Solo la primera vez para cada destino: al empezar cada partida el grupo entero (22 avatares con sus armas, ~1000
+    // llamadas de dibujo) se dibujaba otra vez en el primer fotograma del avión, sin falta (markWarmed)
     for (const group of warmGroups ? warmGroups() : []) {
-      if (!group) continue;
+      if (!group || isWarmed(group)) continue;
+      group.userData.isWarmGroup = true;
+      group.visible = false; // oculto siempre: solo se enciende el fotograma en que se dibuja
       for (const child of group.children) {
         child.traverse((o) => {
           o.visible = true;
@@ -469,6 +504,77 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       }
       warmBatch.push(o, o.frustumCulled);
       o.frustumCulled = false;
+      if (o.userData.isWarmGroup) markWarmed(o);
+    }
+  }
+
+  /** Luces de la escena (para varios drawIsolated seguidos sin recorrerla cada vez). */
+  function sceneLights() {
+    const lights = [];
+    scene.traverse((o) => {
+      if (o.isLight) lights.push(o);
+    });
+    return lights;
+  }
+
+  /**
+   * Dibuja `object` solo (con las luces de la escena, misma niebla) en un píxel del destino real de la escena, ahora:
+   * enlaza sus programas y sube sus texturas fuera de la partida (p. ej. los avatares de muestra en la sala, uno por
+   * momento libre). Sin rehacer el mapa de sombras (con solo este objeto quedaría vacío); todo se restaura.
+   * @param {THREE.Object3D} object
+   * @param {THREE.Light[]} [lights] luces de la escena (sceneLights; sin dar, se buscan recorriendo la escena)
+   */
+  function drawIsolated(object, lights = sceneLights()) {
+    if (!renderer.render) return;
+    const target = getSceneTarget ? getSceneTarget() : null;
+    const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+    const vis = object.visible;
+    const mask = camera.layers.mask;
+    // Encendido el objeto y sus padres ocultos (p. ej. el grupo de los avatares de muestra) solo durante el dibujo
+    const forced = [];
+    for (let a = object.parent; a && !a.isScene; a = a.parent) {
+      if (!a.visible) {
+        a.visible = true;
+        forced.push(a);
+      }
+    }
+    const autoClear = renderer.autoClear;
+    const scissorTest = renderer.getScissorTest?.();
+    const sm = renderer.shadowMap;
+    const smAuto = sm?.autoUpdate;
+    const smNeeds = sm?.needsUpdate;
+    renderer.getViewport?.(_warmViewport);
+    renderer.getScissor?.(_warmScissor);
+    object.visible = true;
+    object.traverse((o) => o.layers.enable(WARM_DRAW_LAYER));
+    for (const l of lights) l.layers.enable(WARM_DRAW_LAYER);
+    camera.layers.set(WARM_DRAW_LAYER);
+    try {
+      if (sm) {
+        sm.autoUpdate = false;
+        sm.needsUpdate = false;
+      }
+      renderer.setRenderTarget?.(target);
+      renderer.autoClear = false;
+      renderer.setViewport?.(0, 0, 1, 1);
+      renderer.setScissor?.(0, 0, 1, 1);
+      renderer.setScissorTest?.(true);
+      renderer.render(scene, camera);
+    } finally {
+      camera.layers.mask = mask;
+      object.traverse((o) => o.layers.disable(WARM_DRAW_LAYER));
+      for (const l of lights) l.layers.disable(WARM_DRAW_LAYER);
+      object.visible = vis;
+      for (const a of forced) a.visible = false;
+      renderer.setScissorTest?.(Boolean(scissorTest));
+      renderer.setScissor?.(_warmScissor);
+      renderer.setViewport?.(_warmViewport);
+      renderer.setRenderTarget?.(prevTarget);
+      renderer.autoClear = autoClear;
+      if (sm) {
+        sm.autoUpdate = smAuto;
+        sm.needsUpdate = smNeeds;
+      }
     }
   }
 
@@ -490,6 +596,9 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
   return {
     warmUpGpu,
     queueMapWarmUp,
+    markWarmed,
+    drawIsolated,
+    sceneLights,
     beginWarmBatch,
     adaptWarmRate,
     endWarmBatch,

@@ -75,12 +75,12 @@ import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
-import { createExplosivesFx } from './world/explosivesFx.js';
+import { createExplosivesFx, createExplosivesWarmGroup } from './world/explosivesFx.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
-import { createAvatarWarmGroup } from './player/avatarWarmUp.js';
+import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, idleSlice } from './player/avatarWarmUp.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -176,7 +176,11 @@ const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
 localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
 
-/** Grupos ocultos que la cola de calentamiento dibuja una vez (avatares de muestra, materiales de las explosiones). */
+/**
+ * Grupos ocultos que solo están para precalentar la GPU (core/quality.js warmGroups): materiales de las explosiones y un
+ * vehículo de cada tipo (en la escena antes del primer warmUpGpu, que los compila; la cola de calentamiento los dibuja
+ * una vez con la pantalla de carga) y los avatares de muestra (dibujados aparte ya en la sala, warmAvatarsInLobby).
+ */
 const warmGroupList = [];
 const gpuWarmUp = createGpuWarmUp({
   renderer,
@@ -187,7 +191,6 @@ const gpuWarmUp = createGpuWarmUp({
   // Con el reescalado la escena se dibuja en una textura (otra variante de cada shader que en el canvas)
   getSceneTarget: () => (upscaler && upscaler.scale < 0.999 ? upscaler.target : null),
   extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }] : []),
-  // Avatares de muestra (abajo): también se dibujan una vez con el mapa (programas de verdad y texturas en la GPU)
   warmGroups: () => warmGroupList
 });
 
@@ -202,13 +205,79 @@ if (new URLSearchParams(window.location.search).has('debug')) {
 // responde mientras tanto.
 let gpuReady = false;
 loadingUi.set(80, 'Compilando shaders…');
-// Avatares de muestra ocultos (player/avatarWarmUp.js): sus programas se compilan aquí y en cada precalentado de partida,
-// no al ver por primera vez a un jugador (avión, muñecos de práctica)
-const avatarWarmStart = performance.now();
-const avatarWarm = createAvatarWarmGroup();
-scene.add(avatarWarm);
-warmGroupList.push(avatarWarm);
-boot.avatarWarmMs = Math.round(performance.now() - avatarWarmStart);
+// Materiales de las explosiones y un vehículo de cada tipo (vidrio toon transparente, rotores...), ocultos: en la escena
+// ya para este primer precalentado (su lista de trabajo sale de scene.children al llamarlo)
+{
+  const explosivesWarm = createExplosivesWarmGroup();
+  scene.add(explosivesWarm);
+  warmGroupList.push(explosivesWarm);
+  configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  const vehicleWarm = new THREE.Group();
+  vehicleWarm.name = 'vehicleWarmUp';
+  vehicleWarm.visible = false;
+  vehicleWarm.matrixWorldAutoUpdate = false;
+  vehicleWarm.position.set(0, -4000, 0);
+  vehicleWarm.scale.setScalar(1e-3);
+  for (const type of Object.keys(VEHICLE_TYPES)) vehicleWarm.add(createVehicleModel(type));
+  vehicleWarm.updateMatrixWorld(true);
+  scene.add(vehicleWarm);
+  warmGroupList.push(vehicleWarm);
+}
+
+/**
+ * Al empezar (o entrar a mitad de) una partida: con el botín ya creado (syncLootSliced, por tramos), precalentar la GPU
+ * con la escena completa y dibujarla. Una partida nueva antes de acabar deja a medias el botín de la anterior.
+ * @param {Promise<boolean>} lootSync
+ */
+function startMatchWarmUp(lootSync) {
+  const match = ++matchWarmToken;
+  lootSync.then(() => {
+    if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
+    gpuWarmUp.warmUpGpu().then(() => {
+      if (match === matchWarmToken) gpuReady = true;
+    });
+    gpuWarmUp.queueMapWarmUp();
+  });
+}
+let matchWarmToken = 0;
+
+/**
+ * Avatares de muestra (player/avatarWarmUp.js), ya en la sala y en momentos libres: uno de cada personaje como rival y
+ * como local, creados de uno en uno y dibujados aparte en un píxel (gpuWarmUp.drawIsolated): sus programas quedan
+ * enlazados y sus texturas en la GPU antes de la partida (al subir al avión y al aterrizar eran tirones de 0.5-1.7 s)
+ * sin alargar la pantalla de carga. Si la partida empieza antes de acabar, la cola de calentamiento dibuja el grupo.
+ */
+async function warmAvatarsInLobby() {
+  const t0 = performance.now();
+  const group = createAvatarWarmGroup();
+  scene.add(group);
+  warmGroupList.push(group);
+  // Cada pieza aparte, varias por momento libre mientras quepan en ~8 ms: el primer dibujo de un programa nuevo cuesta
+  // ~100-250 ms en la Iris Xe (uno por tramo como mucho); los que ya existen, casi nada
+  // Solo en la sala: si empieza la partida antes de acabar, se deja (la cola de calentamiento dibuja el grupo entero al
+  // empezar, una vez) y no se enlazan programas en mitad del juego
+  const inLobby = () => !ui.lobbyScreen.classList.contains('hidden');
+  const lights = gpuWarmUp.sceneLights();
+  for (const [id, local] of avatarWarmSpecs()) {
+    await idleSlice();
+    if (!inLobby() || group.userData.warmKey) return;
+    const root = addWarmAvatar(group, id, local);
+    const parts = [];
+    root.traverse((o) => {
+      if (o.isMesh || o.isSprite) parts.push(o);
+    });
+    for (let i = 0; i < parts.length; ) {
+      await idleSlice();
+      if (!inLobby() || group.userData.warmKey) return;
+      const s0 = performance.now();
+      while (i < parts.length && performance.now() - s0 < 8) gpuWarmUp.drawIsolated(parts[i++], lights);
+    }
+  }
+  gpuWarmUp.markWarmed(group);
+  boot.avatarWarmMs = Math.round(performance.now() - t0);
+  bootMark('avatares');
+}
+
 gpuWarmUp.warmUpGpu().then(() => {
   gpuReady = true;
   bootMark('shaders');
@@ -220,6 +289,7 @@ gpuWarmUp.warmUpGpu().then(() => {
   localPlayer.fpRig.preloadPacks(renderer).then((bytes) => {
     boot.fpPackBytes = bytes;
     bootMark('packs');
+    if (renderer.isWebGLRenderer) warmAvatarsInLobby().catch((err) => console.warn('[gpu] avatares de muestra:', err?.message || err));
   });
 });
 
@@ -325,25 +395,10 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   }
 });
-warmGroupList.push(explosivesFx.warmGroup);
 // Paquete de suministros: C-130 y caja en paracaídas; al tocar suelo, humo verde que se ve desde lejos
 let airdropSmokeId = 0;
-// Vehículos de tierra (modelos por código con los materiales del juego)
-configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
-// Un vehículo de cada tipo, oculto como los avatares de muestra: su vidrio (toon transparente), rotores... se compilan y
-// dibujan con la pantalla de carga y no la primera vez que uno entra en vista (~190 ms en la Iris Xe, tarea 14b)
-{
-  const vehicleWarm = new THREE.Group();
-  vehicleWarm.name = 'vehicleWarmUp';
-  vehicleWarm.visible = false;
-  vehicleWarm.matrixWorldAutoUpdate = false;
-  vehicleWarm.position.set(0, -4000, 0);
-  vehicleWarm.scale.setScalar(1e-3);
-  for (const type of Object.keys(VEHICLE_TYPES)) vehicleWarm.add(createVehicleModel(type));
-  vehicleWarm.updateMatrixWorld(true);
-  scene.add(vehicleWarm);
-  warmGroupList.push(vehicleWarm);
-}
+// Vehículos de tierra (modelos por código con los materiales del juego; configureVehicleModels va arriba, antes del
+// primer precalentado, con un vehículo de cada tipo oculto)
 const vehicleView = createVehicleView(scene);
 world.vehicleView = vehicleView;
 localPlayer.vehicleView = vehicleView;
@@ -463,7 +518,8 @@ const net = new NetworkManager(scene, {
       currentMap = world.buildFromSeed(data.seed);
       minimap.bake(currentMap);
     }
-    world.syncLoot(data.loot || []);
+    // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
+    const lootSync = world.syncLootSliced(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncHouseDamage(data.houseDamage || []);
@@ -573,8 +629,7 @@ const net = new NetworkManager(scene, {
     ui.killfeed.innerHTML = '';
     requestRawPointerLock(renderer.domElement);
     gpuReady = false;
-    gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
-    gpuWarmUp.queueMapWarmUp();
+    startMatchWarmUp(lootSync);
   },
 
   onJoinedMidgame(data) {
@@ -584,7 +639,7 @@ const net = new NetworkManager(scene, {
       currentMap = world.buildFromSeed(data.seed);
       minimap.bake(currentMap);
     }
-    world.syncLoot(data.loot || []);
+    const lootSync = world.syncLootSliced(data.loot || []);
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncHouseDamage(data.houseDamage || []);
@@ -614,8 +669,7 @@ const net = new NetworkManager(scene, {
         : 'Partida en curso: modo espectador hasta la siguiente ronda'
     );
     gpuReady = false;
-    gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
-    gpuWarmUp.queueMapWarmUp();
+    startMatchWarmUp(lootSync);
   },
 
   onWorldTick(snapshot) {

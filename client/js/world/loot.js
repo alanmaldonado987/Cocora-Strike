@@ -15,6 +15,7 @@ import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
 import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
+import { runSliced } from '../core/slicedWork.js';
 import { keyHint } from '../core/settings.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 
@@ -329,13 +330,53 @@ export const lootMethods = {
   },
 
   syncLoot(items) {
+    this._clearLoot();
+    this.addLootItems(items);
+  },
+
+  /** Quita todo el botín (y deja a medias una sincronización por tramos en curso). */
+  _clearLoot() {
+    this._lootSyncToken = (this._lootSyncToken || 0) + 1;
+    this._lootPending = null;
     for (const obj of this.lootMeshes.values()) {
       this.lootGroup.remove(obj);
       this.disposeObjectTree(obj);
     }
     this.lootMeshes.clear();
     this.lootItemsData.clear();
-    this.addLootItems(items);
+  },
+
+  /**
+   * Como syncLoot, pero los modelos se crean en tramos de ~6 ms (core/slicedWork.js): al empezar la partida crear todo el
+   * botín (cientos de modelos, armas con mira montada) en un fotograma congelaba ~0.6 s el clic de práctica en la Iris Xe.
+   * Los datos (lootItemsData: recoger, cajas, minimapa) quedan completos ya; solo los modelos llegan en los fotogramas
+   * siguientes (main.js no dibuja la escena hasta tenerlos, gpuReady). Lo recogido mientras tanto no se crea
+   * (removeLootItem); otra sincronización la deja a medias. Al terminar, el estado es el mismo que con syncLoot.
+   * @param {any[]} items
+   * @returns {Promise<boolean>} true si se crearon todos (false = la reemplazó otra)
+   */
+  syncLootSliced(items) {
+    this._clearLoot();
+    const token = this._lootSyncToken;
+    const pending = new Set();
+    for (const item of items) {
+      this.lootItemsData.set(item.id, item);
+      pending.add(item.id);
+    }
+    this._lootPending = pending;
+    const one = [null];
+    return runSliced(
+      items,
+      (item) => {
+        pending.delete(item.id);
+        one[0] = item;
+        this.addLootItems(one);
+      },
+      { cancelled: () => token !== this._lootSyncToken, skip: (item) => !pending.has(item.id) }
+    ).then((ok) => {
+      if (ok) this._lootPending = null;
+      return ok;
+    });
   },
 
   addLootItems(items) {
@@ -435,6 +476,7 @@ export const lootMethods = {
   },
 
   removeLootItem(lootId) {
+    this._lootPending?.delete(lootId); // aún sin modelo (syncLootSliced): ya no se crea
     const obj = this.lootMeshes.get(lootId);
     if (obj) {
       this.lootGroup.remove(obj);

@@ -56,6 +56,31 @@ const shellGeo = new THREE.CapsuleGeometry(0.05, 0.18, 3, 8);
 shellGeo.rotateX(Math.PI / 2);
 for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo]) markSharedCocoraResource(g);
 
+/**
+ * Una malla oculta por material de las explosiones, el humo y el cohete (grupo diminuto y bajo el suelo), para añadirla
+ * a la escena ANTES del primer precalentado (core/quality.js: warmUpGpu la compila y la cola de calentamiento, warmGroups,
+ * la dibuja una vez): así la primera explosión no enlaza sus programas en ese fotograma (~40-90 ms cada uno en la
+ * Iris Xe, tarea 14b).
+ * @returns {THREE.Group}
+ */
+export function createExplosivesWarmGroup() {
+  const warm = new THREE.Group();
+  warm.name = 'explosivesFxWarm';
+  warm.visible = false;
+  warm.position.set(0, -4000, 0);
+  warm.scale.setScalar(1e-3);
+  // Cada material con la geometría con la que se usa de verdad: con ANGLE (D3D11) el primer dibujo con otra geometría
+  // aún costaba ~165 ms (humo del RPG con la malla de calentamiento en caja, medido)
+  const geoOf = {
+    fireball: sphereGeo, core: sphereGeo, dust: ringGeo, smoke: puffGeo, darkSmoke: puffGeo, shard: shardGeo, flame: flameGeo,
+    flameCore: flameGeo, scorch: scorchGeo, rocketBody: rocketBodyGeo, rocketTip: rocketTipGeo, trail: puffGeo
+  };
+  for (const [k, m] of Object.entries(baseMats)) warm.add(new THREE.Mesh(geoOf[k] || shardGeo, m));
+  warm.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
+  warm.updateMatrixWorld(true);
+  return warm;
+}
+
 function createProjectileMesh(type) {
   if (THROWABLE_IDS.has(type)) return createWeaponVariantMesh('throwable', type);
   const g = new THREE.Group();
@@ -76,16 +101,6 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
-  // Una malla oculta por material: el precalentado de la GPU (core/quality.js: warmUpGpu compila también lo oculto y la
-  // cola de dibujos de calentamiento, warmGroups, lo dibuja una vez, diminuto y bajo el suelo) prepara sus programas, así
-  // la primera explosión, humo o cohete no los enlaza en ese fotograma (~40-90 ms cada uno en la Iris Xe, tarea 14b)
-  const warm = new THREE.Group();
-  warm.name = 'explosivesFxWarm';
-  warm.visible = false;
-  warm.position.set(0, -4000, 0);
-  warm.scale.setScalar(1e-3);
-  for (const m of Object.values(baseMats)) warm.add(new THREE.Mesh(shardGeo, m));
-  root.add(warm);
 
   /** id -> { mesh, type, a: {t,x,y,z}, b: {t,x,y,z}, spin, handoff? } */
   const projectiles = new Map();
@@ -607,5 +622,5 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     return best;
   }
 
-  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning, launchLocal, warmGroup: warm };
+  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning, launchLocal };
 }

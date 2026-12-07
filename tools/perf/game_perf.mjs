@@ -9,7 +9,7 @@
 // hasta aparecer (avión) y llegar al suelo; fotogramas de la sala mientras precarga los packs; y p50/p95/p99/máximo
 // del tiempo entre fotogramas (requestAnimationFrame) en cada escenario de la práctica. Con ?resfija (sin resolución
 // dinámica ni bajada automática de calidad) para comparar antes/después con la misma carga de píxeles.
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test'; // (dependencia del repo; playwright a secas solo viene con ella)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -97,6 +97,17 @@ async function runOnce(rep) {
         const progs = r.info.programs || [];
         for (const p of progs) wrapProgram(p);
         progs.push = function (...ps) { for (const p of ps) wrapProgram(p); return Array.prototype.push.apply(this, ps); };
+        // Dibujos lentos (> 12 ms: primer uso de un programa, subida de texturas) con el objeto y sus padres
+        const rbd = r.renderBufferDirect;
+        r.renderBufferDirect = function (cam, sc, geo, mat, obj, grp) {
+          const a = performance.now(); const v = rbd.call(this, cam, sc, geo, mat, obj, grp); const ms = performance.now() - a;
+          if (ms > 12) {
+            const path = [];
+            for (let o = obj; o && path.length < 6; o = o.parent) path.push(o.name || o.type);
+            fr.slow.push(['dibujo', `${mat?.type}${mat?.name ? `(${mat.name})` : ''} ${mat?.transparent ? 'transp ' : ''}${obj?.isSkinnedMesh ? 'piel ' : ''}${path.join('<')}`, Math.round(a), Math.round(ms)]);
+          }
+          return v;
+        };
         const gl = r.getContext();
         for (const fn of ['texImage2D', 'texSubImage2D', 'texImage3D', 'texSubImage3D', 'compressedTexSubImage2D', 'generateMipmap']) {
           const o = gl[fn];
@@ -148,14 +159,18 @@ async function runOnce(rep) {
   const lobbyMs = Date.now() - tOpen;
   // Precarga de los packs en la sala (viewmodel.preloadPacks): hasta que termina
   await page.waitForFunction(() => window.__boot?.marks?.packs, null, { timeout: 180000 }).catch(() => {});
+  // ...y los avatares de muestra que se dibujan en la sala (main.js warmAvatarsInLobby): como alguien que mira la sala
+  // unos segundos antes de jugar
+  await page.waitForFunction(() => window.__boot?.marks?.avatares, null, { timeout: 60000 }).catch(() => {});
   await page.waitForTimeout(1500);
   const boot = await page.evaluate(() => ({ marks: window.__boot.marks, fpPackBytes: window.__boot.fpPackBytes, avatarWarmMs: window.__boot.avatarWarmMs }));
+  const lobbyEnd = await page.evaluate(() => performance.now());
   const qualityId = await page.evaluate(() => (localStorage.getItem('cocora.calidad') || 'auto'));
   const lobbyFrames = await page.evaluate(([a, b]) => {
     const fr = window.__fr; const d = [];
     for (let i = 1; i < fr.n; i++) if (fr.ts[i] >= a && fr.ts[i] <= b) d.push(fr.ts[i] - fr.ts[i - 1]);
     return { deltas: d, long: fr.long.filter(([s]) => s >= a && s <= b) };
-  }, [boot.marks.cargaLista ?? 0, (boot.marks.packs ?? boot.marks.cargaLista) + 1000]);
+  }, [boot.marks.cargaLista ?? 0, lobbyEnd]);
 
   // Práctica: clic (se reintenta: el primero puede llegar antes de ser anfitrión)
   const tClick = Date.now();

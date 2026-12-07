@@ -16,7 +16,7 @@ import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
 import { adsRecoil, adsNearPlane } from './adsView.js';
-import { opticSeat, createOpticMount } from './opticMount.js';
+import { opticSeat, seatBase, createOpticMount } from './opticMount.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
@@ -1511,7 +1511,8 @@ export class FirstPersonWeaponRig {
       if (mount) {
         mount = applyFirstPersonMaterials(mount, true);
         mount.scale.setScalar(k);
-        mount.position.set(a.sightX, a.sightTop, a.mountZ);
+        // Con base (opticMount: AK-47 y escopeta 870 de nuestros modelos), la montura sube sobre el lomo real del arma
+        mount.position.set(a.sightX, a.sightTop + seatBase(this.skins[weaponId]) * k, a.mountZ);
         mesh.add(mount);
       }
       this.sightMount[weaponId] = { id: sightId, obj, mount, liftLocal, alongLocal, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };

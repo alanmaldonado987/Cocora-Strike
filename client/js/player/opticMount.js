@@ -16,6 +16,8 @@
 //  - mount: montura que se pone con una mira (OPTIC_MOUNTS) o null si el arma ya trae riel.
 //  - node: nodo del pack del que cuelga la mira (la pistola: la corredera, que retrocede al disparar).
 //  - foldIron: el arma pliega (oculta) su alza fija con una óptica (M4 del pack: el alza va fundida en su malla).
+//  - base: altura de la montura sobre el punto de montaje medido (nuestros modelos, IRON_LINES.rail: donde el lomo real
+//    del arma bajo la abrazadera queda por encima del riel medido; seatBase). La mira sube lo mismo (opticSeat.lift).
 //
 // Monturas (OPTIC_MOUNTS): geometría por código, una malla por montura (una draw call), pocas decenas de cajas y un riel
 // Picatinny real (ironSights.railGeometry), con el lomo del riel a la altura del asiento y la base metida unos
@@ -111,7 +113,7 @@ export const OPTIC_MOUNTS = Object.freeze({
 
 /**
  * Asientos por pack (ranura) o variante de nuestro modelo. Sin entrada: en el centro del riel medido, como siempre.
- * @type {Readonly<Record<string, Readonly<{ lift: number, back: number, at?: number, mount: string | null, rail?: { z0: number, z1: number, top: number }, node?: string, foldIron?: { mesh: string, box: readonly number[], margin: number } }>>>}
+ * @type {Readonly<Record<string, Readonly<{ lift: number, base?: number, back: number, at?: number, mount: string | null, rail?: { z0: number, z1: number, top: number }, node?: string, foldIron?: { mesh: string, box: readonly number[], margin: number } }>>>}
  */
 export const OPTIC_SEATS = Object.freeze({
   // M4 (pack): riel del cajón superior (12 cm, packs.json rail; delante el guardamanos es 1.5 cm más alto). Su lomo tiene
@@ -136,20 +138,37 @@ export const OPTIC_SEATS = Object.freeze({
   revolver: Object.freeze({ lift: OPTIC_MOUNTS.revolver_rail.rail.top, back: 0.04, mount: 'revolver_rail' }),
   pistol: Object.freeze({ lift: OPTIC_MOUNTS.slide_plate.rail.top, back: 0.04, mount: 'slide_plate', node: 'slide' }),
   // M249 (nuestro modelo): el alza (aro y base) se oculta con óptica (IRON_LINES.hideWithOptic)
-  'glb:m249': Object.freeze({ lift: OPTIC_MOUNTS.feed_rail.rail.top, back: 0.07, mount: 'feed_rail' })
+  'glb:m249': Object.freeze({ lift: OPTIC_MOUNTS.feed_rail.rail.top, back: 0.07, mount: 'feed_rail' }),
+  // Nuestros modelos en el suelo (loot.js) y en mano si el pack no cargó (tarea 7; medidos con rayos en el arnés):
+  // AK-47: la tapa del cajón sube hasta 1 cm por encima del riel medido (0.112) bajo la abrazadera (la mira se hundía
+  // detrás y flotaba delante): la montura lateral del AKM, con su riel 1.05 cm más arriba; su placa queda a 1.5 mm del
+  // costado izquierdo del cajón (±2 cm, como el del pack)
+  'glb:ak47': Object.freeze({ lift: OPTIC_MOUNTS.ak_side.rail.top, base: 0.0105, back: 0.07, mount: 'ak_side' }),
+  // Escopeta 870: el lomo del cajón está 4.7 mm sobre el riel medido (0.105: la mira se hundía); riel atornillado como
+  // la del pack, con la mira 5 cm por detrás del punto de montaje (sobre el cajón)
+  'glb:shotgun_870': Object.freeze({ lift: OPTIC_MOUNTS.shotgun_rail.rail.top, base: 0.0047, back: 0.2, at: -0.05, mount: 'shotgun_rail' })
 });
 
 const NO_SEAT = Object.freeze({ lift: 0, back: Infinity, mount: null });
 
 /**
- * Asiento de una mira: adelanto (along, m hacia la boca desde el punto de montaje), altura de su base (lift) y montura.
+ * Altura de la montura (y de todo el asiento) sobre el punto de montaje medido (OPTIC_SEATS.base; 0 si no hay).
+ * @param {string} key ranura del pack o variante de nuestro modelo
+ */
+export function seatBase(key) {
+  return OPTIC_SEATS[key]?.base ?? 0;
+}
+
+/**
+ * Asiento de una mira: adelanto (along, m hacia la boca desde el punto de montaje), altura de su base (lift, con la
+ * base del asiento) y montura.
  * @param {string} key ranura del pack o variante de nuestro modelo
  * @param {number} rear cuánto sobresale la mira hacia atrás desde su centro (userData.rear de opticModels.js)
  * @returns {{ along: number, lift: number, mount: string | null }}
  */
 export function opticSeat(key, rear) {
   const s = OPTIC_SEATS[key] || NO_SEAT;
-  return { along: Math.max(s.at ?? 0, rear - s.back), lift: s.lift, mount: s.mount };
+  return { along: Math.max(s.at ?? 0, rear - s.back), lift: s.lift + (s.base ?? 0), mount: s.mount };
 }
 
 // ---------- geometría (una vez por montura, compartida) ----------

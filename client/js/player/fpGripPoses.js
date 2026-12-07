@@ -109,7 +109,15 @@ export const POSE_RECIPES = Object.freeze({
   // Rollo de venda en la mano que da las vueltas
   roll: { R: [['pistol'], ['pistol', 1, 'point', 'middle'], ['flat', 0.35]], L: [['mag'], ['flat', 0.2]] },
   // Puño (volante, manubrio): la empuñadura de pistola con el índice cerrado como el medio
-  fist: { R: [['pistol'], ['pistol', 1, 'point', 'middle']], L: [['pistol'], ['pistol', 1, 'point', 'middle']] }
+  fist: { R: [['pistol'], ['pistol', 1, 'point', 'middle']], L: [['pistol'], ['pistol', 1, 'point', 'middle']] },
+  // Mandos de los vehículos (tarea 16): el mismo puño en las dos manos (la izquierda, la derecha reflejada: la izquierda
+  // del revólver sujeta la otra mano, no un mango) sobre el aro, los puños y las palancas
+  grip: { R: [['pistol'], ['pistol', 1, 'point', 'middle']], L: [['pistol@R'], ['pistol@R', 1, 'point', 'middle']] },
+  // Maneta de freno: el puño con índice y medio a medio abrir, apoyados en la maneta por delante
+  lever: {
+    R: [['pistol'], ['pistol', 1, 'point', 'middle'], ['flat', 0.6, 'point'], ['flat', 0.6, 'middle']],
+    L: [['pistol@R'], ['pistol@R', 1, 'point', 'middle'], ['flat@R', 0.6, 'point'], ['flat@R', 0.6, 'middle']]
+  }
 });
 
 /** Nombres de agarre de viewmodel.js (brazos del soldado, handGrip.GRIP_POSES) -> agarre de los brazos del pack. */
@@ -149,8 +157,23 @@ export function slerpAt(out, a, b, i, t) {
   return out;
 }
 
-/** Pose medida como Float32Array (16 cuaterniones). */
+/**
+ * Pose medida como Float32Array (16 cuaterniones). 'pose@R' / 'pose@L' = la de la otra mano reflejada: los huesos de las
+ * dos manos de este esqueleto son simétricos (en la pose de unión el giro de cada hueso de la izquierda es el de la
+ * derecha con y, z cambiados de signo), así una mano copia el agarre que solo se midió en la otra.
+ */
 function sourceArray(name, side) {
+  const at = name.indexOf('@');
+  if (at >= 0) {
+    const from = name.slice(at + 1);
+    if (from !== 'R' && from !== 'L') throw new Error(`fpGripPoses: espejo desconocido ${name}`);
+    const out = sourceArray(name.slice(0, at), from);
+    for (let i = 0; i < out.length; i += 4) {
+      out[i + 1] = -out[i + 1];
+      out[i + 2] = -out[i + 2];
+    }
+    return out;
+  }
   const src = SOURCE_POSES[name]?.[side];
   if (!src) throw new Error(`fpGripPoses: sin pose medida ${name}/${side}`);
   return Float32Array.from(src.flat());

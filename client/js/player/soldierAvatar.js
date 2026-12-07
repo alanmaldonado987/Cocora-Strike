@@ -15,7 +15,8 @@ import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVis
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
-import { solveTwoBoneIK, rotateBoneWorld } from './boneIK.js';
+import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole } from './boneIK.js';
+import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
@@ -53,6 +54,25 @@ const ANKLE_H = 0.157;
 const TOE_H = 0.05;
 /** Pantorrilla algo adelantada respecto a la vertical (rad): rodilla a ~93-97° con este banco. */
 const SHIN_FWD = 0.1;
+/** Inclinación del tronco hacia los mandos al conducir (rad sobre la del asiento): moto y bici, hacia el manubrio. */
+const DRIVE_LEAN = Object.freeze({ wheel: 0.05, bar: 0.4, heli: 0.08 });
+/**
+ * Asiento del conductor (m desde sus pies, que van a SEATED_FEET_BELOW_SEAT bajo el asiento; ver applySeatedPose). Moto
+ * y bici: cara de arriba del sillín del modelo (world/vehicleModels.js) y sin respaldo, la cadera justo sobre el punto
+ * del asiento (con el banco de tropa quedaba 17 cm detrás y no llegaba al manubrio).
+ */
+const DRIVER_SEATS = Object.freeze({
+  moto: Object.freeze({ seatTopY: 0.58, backZ: BACK_FROM_HIP - BACK_GAP }),
+  bicycle: Object.freeze({ seatTopY: 0.52, backZ: BACK_FROM_HIP - BACK_GAP - 0.05 }),
+  // Hummer y helicóptero: el conductor, 8 cm delante del respaldo (al borde del cojín, como se conduce)
+  hummer: Object.freeze({ seatTopY: TROOP_SEAT.seatTopY, backZ: TROOP_SEAT.backZ + 0.08 }),
+  helicopter: Object.freeze({ seatTopY: TROOP_SEAT.seatTopY, backZ: TROOP_SEAT.backZ + 0.08 })
+});
+/** Lo más que se adelanta además el tronco si las manos aún no llegan a los mandos (rad). */
+const DRIVE_LEAN_MAX = 0.6;
+const _drvWrist = [new THREE.Vector3(), new THREE.Vector3()];
+const _drvHandQ = [new THREE.Quaternion(), new THREE.Quaternion()];
+const _drvFingers = { right: 'grip', left: 'grip' };
 const LEG_SIDES = [
   { sign: 1, upLeg: 'LeftUpLeg', leg: 'LeftLeg', foot: 'LeftFoot', toe: 'LeftToeBase', arm: 'LeftArm', fore: 'LeftForeArm', hand: 'LeftHand' },
   { sign: -1, upLeg: 'RightUpLeg', leg: 'RightLeg', foot: 'RightFoot', toe: 'RightToeBase', arm: 'RightArm', fore: 'RightForeArm', hand: 'RightHand' }
@@ -682,6 +702,16 @@ export function createSoldierAvatar(
     state: PLAYER_STATE.GROUND,
     pitch: 0,
     lookYawOffset: 0,
+    // Conductor (tarea 16): qué agarra ('wheel' | 'bar' | 'heli') y los puntos de agarre del modelo del vehículo
+    driveKind: null,
+    driveGrips: null,
+    seatGeom: null,
+    // Va a los mandos ahora (setVehicleSeat) y mezcla de las manos hacia ellos (al bajar se sueltan con la misma rapidez
+    // con que se levanta; mientras, se conservan el último agarre y el último asiento: sin saltos)
+    driveActive: false,
+    driveFade: 0,
+    driveType: null,
+    driveControls: null,
     lookYawSmooth: 0,
     sitBlend: 0,
     rampBlend: 0,
@@ -811,7 +841,7 @@ export function createSoldierAvatar(
     _upVec.set(0, 1, 0).applyQuaternion(root.getWorldQuaternion(_qb));
 
     // 1) Sentado en el banco de la bodega: cadera sobre la lona, espalda al respaldo, botas en el piso
-    applySeatedPose(seatRig, st.sitBlend, TROOP_SEAT);
+    applySeatedPose(seatRig, st.sitBlend, st.seatGeom || TROOP_SEAT);
 
     // 1a-pre) Enderezar pelvis y hombros en el aire: el clip Idle deja la cadera girada ~45° de lado, lo que al
     //         inclinarse en caída libre provocaba alabeo permanente y volteretas laterales (boca arriba).
@@ -1034,6 +1064,92 @@ export function createSoldierAvatar(
       applyHandGrip(handRigR, GRIP_POSES[grips.right], dt);
       applyHandGrip(handRigL, GRIP_POSES[grips.left], dt);
     }
+
+    // 8) Conductor: manos en los mandos del vehículo (lo último: nada las mueve después)
+    const onControls = st.driveActive && st.state === PLAYER_STATE.VEHICLE;
+    st.driveFade += ((onControls ? 1 : 0) - st.driveFade) * k;
+    if (st.driveKind && st.driveFade > 0.01) applyDriveHands(dt, st.driveFade);
+    else if (!st.driveActive) {
+      st.driveKind = null;
+      st.driveGrips = null;
+      st.driveControls = null;
+    }
+    // El asiento propio (sillín, borde del cojín) hasta que se termina de levantar
+    if (!st.driveActive && st.sitBlend < 0.01) st.seatGeom = null;
+  }
+
+  /**
+   * Conductor (tarea 16): en la moto y la bici el tronco se inclina hacia el manubrio; cada mano, con el centro de su puño
+   * (tpl.fistR / fistL, medido en reposo) en el punto de agarre del modelo y girada con su marco (vehicleModels.gripFrame:
+   * el mismo convenio que el puño del soldado), codos hacia fuera y abajo, dedos cerrados. Los agarres son nodos del
+   * vehículo tal como se dibuja: siguen al volante, al puño del gas y al cíclico también en los jugadores remotos.
+   */
+  function applyDriveHands(dt, w) {
+    // Dónde va cada muñeca y cómo gira la mano (no depende del cuerpo)
+    for (let i = 0; i < 2; i++) {
+      const grip = i === 0 ? st.driveGrips.left : st.driveGrips.right;
+      const fist = i === 0 ? tpl.fistL : tpl.fistR;
+      const hand = bones.get(LEG_SIDES[i].hand);
+      // El vehículo se movió en este fotograma después de su último dibujo: su matriz al día antes de leer el agarre
+      grip.updateWorldMatrix(true, false);
+      grip.getWorldPosition(_drvWrist[i]);
+      grip.getWorldQuaternion(_drvHandQ[i]);
+      if (fist && hand) {
+        _drvHandQ[i].multiply(_qb.copy(fist.quat).invert());
+        _drvWrist[i].sub(_pB.copy(fist.pos).multiplyScalar(hand.getWorldScale(_vA).x).applyQuaternion(_drvHandQ[i]));
+      }
+    }
+    // Tronco: la inclinación del vehículo (hacia el manubrio en moto y bici), hombros de frente a los mandos (el clip
+    // quieto deja uno atrás) y, si aún no llegan, un poco más adelante. Se inclina desde la cintura (Spine02: en este
+    // esqueleto la columna va Hips → Spine02 → Spine01 → Spine → hombros), no solo los hombros
+    const spine = bones.get('Spine02') || bones.get('Spine01');
+    const upL = bones.get('LeftArm');
+    const upR = bones.get('RightArm');
+    const lean = DRIVE_LEAN[st.driveKind] || 0;
+    if (lean) rotateBoneWorld(spine, _lateral, lean * w);
+    if (upL && upR) {
+      root.worldToLocal(upL.getWorldPosition(_pA));
+      root.worldToLocal(upR.getWorldPosition(_pB));
+      const yawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+      rotateBoneWorld(bones.get('Spine01'), _upVec, yawErr * 0.6 * w);
+      rotateBoneWorld(bones.get('Spine'), _upVec, yawErr * 0.4 * w);
+      // Hasta tres pasadas: adelantar el tronco también baja los hombros (lejos, con la animación a saltos, ninguna)
+      let extra = 0;
+      for (let pass = 0; pass < (st.animStride > 1 ? 0 : 3) && spine; pass++) {
+        let excess = 0;
+        for (let i = 0; i < 2; i++) {
+          const s = LEG_SIDES[i];
+          const up = i === 0 ? upL : upR;
+          const fore = bones.get(s.fore);
+          const hand = bones.get(s.hand);
+          if (!fore || !hand) continue;
+          const reach = up.getWorldPosition(_pA).distanceTo(fore.getWorldPosition(_pB)) + _pB.distanceTo(hand.getWorldPosition(_pC));
+          excess = Math.max(excess, _pA.distanceTo(_drvWrist[i]) - reach * 0.97);
+        }
+        if (excess <= 0) break;
+        const torso = spine.getWorldPosition(_pA).distanceTo(upL.getWorldPosition(_pB));
+        const a = Math.min(DRIVE_LEAN_MAX - extra, Math.asin(Math.min(1, excess / Math.max(0.2, torso))));
+        if (a <= 0) break;
+        extra += a;
+        rotateBoneWorld(spine, _lateral, a * w);
+      }
+    }
+    for (let i = 0; i < LEG_SIDES.length; i++) {
+      const side = LEG_SIDES[i];
+      const hand = bones.get(side.hand);
+      const arm = bones.get(side.arm);
+      const fore = bones.get(side.fore);
+      if (!hand || !arm || !fore) continue;
+      solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
+      arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
+      swingElbowToPole(arm, fore, hand, _pC, w);
+      if (tpl.fistL && tpl.fistR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
+    }
+    // Dedos: puños cerrados; frenando en moto la derecha a la maneta (en la bici las dos), como en primera persona
+    if (st.driveControls) handGrips(st.driveKind, st.driveControls, _drvFingers, st.driveType);
+    else _drvFingers.right = _drvFingers.left = 'grip';
+    applyHandGrip(handRigR, GRIP_POSES[_drvFingers.right === 'lever' ? 'lever' : 'fist'], dt);
+    applyHandGrip(handRigL, GRIP_POSES[_drvFingers.left === 'lever' ? 'lever' : 'fist'], dt);
   }
 
   /** Arrodillado junto al mortero o el tatuco (el clip de arrodillarse pone las piernas; aquí, arma y manos). */
@@ -1268,6 +1384,26 @@ export function createSoldierAvatar(
     setWeapon(weaponId) {
       st.activeWeapon = applyActiveWeaponVisibility(weapons, weaponKeys, st.activeWeapon, weaponId);
     },
+    /**
+     * Asiento en un vehículo (tarea 16): el conductor lleva las manos a los mandos del modelo (volante, manubrio, cíclico
+     * y colectivo) y guarda el arma; los pasajeros, como siempre. null (o sin agarres) al bajar.
+     * @param {THREE.Object3D | null} vehicleRoot modelo del vehículo (world/vehicleModels.js)
+     * @param {string} [type]
+     * @param {number} [seat]
+     */
+    setVehicleSeat(vehicleRoot, type, seat) {
+      const kind = vehicleRoot ? driveKindFor(type, seat) : null;
+      const grips = kind ? vehicleRoot.userData.parts?.grips : null;
+      const ok = Boolean(grips?.left && grips.right);
+      st.driveActive = ok;
+      // Al bajar se conservan el último agarre y el asiento mientras las manos se sueltan (applyProceduralPose)
+      if (!ok) return;
+      st.driveKind = kind;
+      st.driveGrips = grips;
+      st.driveType = type;
+      st.driveControls = vehicleRoot.userData.controls || null;
+      st.seatGeom = DRIVER_SEATS[type] || null;
+    },
     /** Desfase horizontal de mirada (rad) respecto al rumbo base del avatar (usado sentado en la bodega del avión). */
     setLookYawOffset(offsetRad = 0) {
       st.lookYawOffset = Number.isFinite(offsetRad) ? offsetRad : 0;
@@ -1412,7 +1548,9 @@ export function createSoldierAvatar(
       const healing = Boolean(isHealing && state === PLAYER_STATE.GROUND && !isSliding);
       const inFreefallOrChute = state === PLAYER_STATE.SKYDIVING || state === PLAYER_STATE.PARACHUTING;
       healProp.visible = healing;
-      weaponMount.visible = !healing && !inFreefallOrChute && !st.hideWeaponInAds && st.lastAlpha > 0.25;
+      // Conduciendo, las manos van en los mandos: el arma, guardada
+      const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
+      weaponMount.visible = !healing && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE) st.lookYawOffset = 0;
 

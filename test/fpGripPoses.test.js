@@ -214,3 +214,33 @@ test('agarres: la mano que suelta el explosivo (release) queda más abierta que 
   assert.ok(GRIP_POSES.release, 'existe');
   assert.ok(far(GRIP_POSES.release.R) > far(GRIP_POSES.open.R) * 1.25, `${far(GRIP_POSES.release.R)} vs ${far(GRIP_POSES.open.R)}`);
 });
+
+// ---- Tarea 16: puños de los vehículos (volante, manubrio, palancas) ----
+test('espejo: la mano derecha reflejada (x, −y, −z, w) es la izquierda (pose de unión, mismo giro salvo signo)', () => {
+  const m = composePose([['flat@R']], 'L');
+  const l = composePose([['flat']], 'L');
+  for (let i = 0; i < FINGER_BONES.length; i++) {
+    const d = Math.abs(m[i * 4] * l[i * 4] + m[i * 4 + 1] * l[i * 4 + 1] + m[i * 4 + 2] * l[i * 4 + 2] + m[i * 4 + 3] * l[i * 4 + 3]);
+    assert.ok(d > 0.9999, `${FINGER_BONES[i]}: ${d}`);
+  }
+  assert.throws(() => composePose([['flat@X']], 'L'), /espejo/);
+});
+
+test('agarres de los vehículos: puño igual en las dos manos (espejo) y la maneta con índice y medio abiertos', () => {
+  for (const name of ['grip', 'lever']) assert.ok(GRIP_POSES[name], name);
+  // El puño de la izquierda es el de la derecha reflejado: mismos ángulos de cierre en cada falange
+  const ang = (q, i) => 2 * Math.acos(Math.min(1, Math.abs(q[i * 4 + 3])));
+  for (let i = 0; i < FINGER_BONES.length; i++) {
+    assert.ok(Math.abs(ang(GRIP_POSES.grip.R, i) - ang(GRIP_POSES.grip.L, i)) < 1e-4, FINGER_BONES[i]);
+  }
+  // Maneta: índice y medio más abiertos que en el puño (hacia la mano estirada); anular y meñique igual de cerrados
+  const flat = composePose([['flat']], 'R');
+  const toFlat = (pose, i) => {
+    const o = i * 4;
+    return Math.abs(pose[o] * flat[o] + pose[o + 1] * flat[o + 1] + pose[o + 2] * flat[o + 2] + pose[o + 3] * flat[o + 3]);
+  };
+  for (const f of ['point', 'middle']) {
+    for (const i of FINGER_GROUPS[f]) assert.ok(toFlat(GRIP_POSES.lever.R, i) > toFlat(GRIP_POSES.grip.R, i) + 1e-3, `${f} ${i}`);
+  }
+  for (const i of [...FINGER_GROUPS.ring, ...FINGER_GROUPS.pink]) assert.deepEqual([...GRIP_POSES.lever.R.subarray(i * 4, i * 4 + 4)], [...GRIP_POSES.grip.R.subarray(i * 4, i * 4 + 4)]);
+});

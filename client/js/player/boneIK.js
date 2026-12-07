@@ -3,6 +3,7 @@
 // - solveTwoBoneIK: brazo/pierna de dos huesos que lleva el extremo (mano/pie) a un punto del mundo.
 // - rotateBoneWorld: gira un hueso alrededor de un eje expresado en el MUNDO (útil para sentarse o inclinarse
 //   sin conocer los ejes locales de cada rig).
+// - extendReach: adelanta el hombro (fuera de cámara) lo que le falta al brazo estirado para llegar.
 
 import * as THREE from 'three';
 
@@ -22,6 +23,37 @@ const _qLower = new THREE.Quaternion();
 const _qInv = new THREE.Quaternion();
 const _qRot = new THREE.Quaternion();
 const _qParent = new THREE.Quaternion();
+const _rA = new THREE.Vector3();
+const _rB = new THREE.Vector3();
+const _rC = new THREE.Vector3();
+const _rS = new THREE.Vector3();
+
+/**
+ * Si la mano no llega a `target` con el brazo estirado, el grupo del hombro (`<prefix>Shoulder`, fuera de cámara) se
+ * adelanta hacia el objetivo lo que falte, como mucho `maxReach` (m).
+ * @param {Map<string, THREE.Object3D>} bones con '<prefix>Shoulder', '<prefix>Arm' y '<prefix>ForeArm'
+ * @param {string} prefix 'Left' | 'Right'
+ * @param {THREE.Object3D} hand
+ * @param {THREE.Vector3} target en el mundo
+ * @param {number} maxReach
+ */
+export function extendReach(bones, prefix, hand, target, maxReach) {
+  const shoulder = bones.get(prefix + 'Shoulder');
+  const upper = bones.get(prefix + 'Arm');
+  const lower = bones.get(prefix + 'ForeArm');
+  if (!shoulder?.parent || !upper || !lower) return;
+  upper.getWorldPosition(_rA);
+  lower.getWorldPosition(_rB);
+  hand.getWorldPosition(_rC);
+  const reach = (_rA.distanceTo(_rB) + _rB.distanceTo(_rC)) * 0.97;
+  const excess = Math.min(maxReach, _rA.distanceTo(target) - reach);
+  if (excess <= 0) return;
+  shoulder.getWorldPosition(_rS);
+  _rS.addScaledVector(_rB.subVectors(target, _rA).normalize(), excess);
+  shoulder.parent.worldToLocal(_rS);
+  shoulder.position.copy(_rS);
+  shoulder.updateMatrixWorld(true);
+}
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 

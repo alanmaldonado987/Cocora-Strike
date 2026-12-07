@@ -76,6 +76,9 @@ const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _e = new THREE.Euler();
+const _qId = new THREE.Quaternion();
+const _gx = new THREE.Vector3();
+const _gy = new THREE.Vector3();
 const SIDES = Object.freeze({ Right: 'R', Left: 'L' });
 /** Dedos que rodean lo que sostiene cada mano en el quieto del pack (centro del puño: entre nudillos y puntas). */
 const WRAP = Object.freeze({ R: ['middle', 'ring', 'pink'], L: ['point', 'middle', 'ring'] });
@@ -164,6 +167,14 @@ export class FpArms {
     this.gripInWeapon = this.gripRig.clone().sub(this.weaponPos).applyQuaternion(wqInv);
     this._axes = { Right: this.measureAxes('R'), Left: this.measureAxes('L') };
     this._invBasis = {};
+    /** Lado del pulgar respecto a nudillos × palma (+1 / −1) en cada mano: para los marcos de agarre de los vehículos. */
+    this.thumbSign = {};
+    for (const [side, p] of Object.entries(SIDES)) {
+      const hand = p === 'R' ? this.rightHand : this.leftHand;
+      const a = this._axes[side];
+      const t = hand.worldToLocal(get(`${p}_thumb1`).getWorldPosition(new THREE.Vector3()));
+      this.thumbSign[side] = t.dot(new THREE.Vector3().crossVectors(a.along, a.palm)) >= 0 ? 1 : -1;
+    }
 
     // Pinza de la izquierda (anilla del seguro, mechero): entre las puntas del índice y el pulgar con el agarre 'pin',
     // en el espacio del hueso de la mano
@@ -176,6 +187,10 @@ export class FpArms {
       return (b.children.find((c) => c.isBone) || b).getWorldPosition(new THREE.Vector3());
     };
     this.pinchL = this.leftHand.worldToLocal(tip('L_point3').add(tip('L_thumb3')).multiplyScalar(0.5));
+
+    // Manga: el corte deshilachado sobre el codo se cierra y se alarga hasta el hombro (al conducir el brazo se ve
+    // entero; con las armas queda fuera de la vista como siempre)
+    this.sleeves = extendSleeves(this.scene, get);
 
     // Dedos: agarre actual (suavizado) y objetivo
     this.pose.R.set(GRIP_POSES.rifle.R);
@@ -240,6 +255,20 @@ export class FpArms {
     return out.setFromRotationMatrix(_m).premultiply(frameQuat);
   }
 
+  /**
+   * Giro de la mano sobre un marco de agarre de un vehículo (world/vehicleModels.js gripFrame: +Z = eje de lo agarrado
+   * hacia el pulgar, +Y = hacia donde apuntan los nudillos), los dos en el mismo espacio.
+   * @param {'Left' | 'Right'} side
+   * @param {THREE.Quaternion} gripQuat
+   * @param {THREE.Quaternion} out
+   */
+  handFromGrip(side, gripQuat, out) {
+    _gy.set(0, 1, 0).applyQuaternion(gripQuat);
+    // Nudillos × palma apunta al pulgar (thumbSign): la palma es −thumbSign·X del marco
+    _gx.set(-this.thumbSign[side], 0, 0).applyQuaternion(gripQuat);
+    return this.orientHand(side, _gy, _gx, _qId, out);
+  }
+
   /** Vuelve todos los huesos (y los hombros) al reposo. */
   resetPose() {
     for (const [b, q] of this.rest) b.quaternion.copy(q);
@@ -292,6 +321,118 @@ export class FpArms {
     return out.copy(anchorWorld).sub(_v2.copy(local).multiplyScalar(sc).applyQuaternion(handQuat));
   }
 
+}
+
+/** Percentil `f` (0..1) de una lista ya ordenada. */
+const pct = (sorted, f) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(f * (sorted.length - 1))))];
+
+/**
+ * arms.glb (el subfusil de DJMaesen) acaba sobre el codo en un borde deshilachado: picos de manga hasta 2 cm más anchos
+ * entre 8 y 12 cm bajo el hombro. Al conducir el brazo entero entra en la vista, así que:
+ *  1) los vértices de ese borde (solo los del hueso del brazo) se llevan al anillo limpio del percentil 10 a lo largo del
+ *     brazo y al radio de la manga (en el espacio del hueso: no depende de la pose);
+ *  2) un tubo acabado en cúpula (hijo del hueso del brazo, con el material de los brazos: la ropa de cada personaje) sigue la manga
+ *     desde ese anillo hasta pasado el hombro. Sus UV son las de la manga reflejada en el anillo (tela continua).
+ * Una vez por rig; devuelve los tubos.
+ * @param {THREE.Object3D} scene
+ * @param {(name: string) => THREE.Object3D} get
+ */
+function extendSleeves(scene, get) {
+  /** @type {any} */
+  let mesh = null;
+  scene.traverse((o) => {
+    if (o.isSkinnedMesh && !mesh) mesh = o;
+  });
+  if (!mesh) return [];
+  const g = mesh.geometry;
+  const pos = g.attributes.position;
+  const si = g.attributes.skinIndex;
+  const sw = g.attributes.skinWeight;
+  const uv = g.attributes.uv;
+  const bones = mesh.skeleton.bones;
+  const out = [];
+  const v = new THREE.Vector3();
+  for (const p of ['R', 'L']) {
+    const arm = get(`${p}_arm`);
+    const ai = bones.indexOf(arm);
+    if (ai < 0 || !uv) continue;
+    const axis = get(`${p}_elbow`).position.clone().normalize();
+    // Base perpendicular al brazo (para el ángulo alrededor de él)
+    const u = new THREE.Vector3(1, 0, 0);
+    if (Math.abs(u.dot(axis)) > 0.9) u.set(0, 1, 0);
+    u.addScaledVector(axis, -u.dot(axis)).normalize();
+    const w = new THREE.Vector3().crossVectors(axis, u);
+    const toArm = new THREE.Matrix4().multiplyMatrices(mesh.skeleton.boneInverses[ai], mesh.bindMatrix);
+    const fromArm = toArm.clone().invert();
+    const list = [];
+    for (let i = 0; i < pos.count; i++) {
+      let wa = 0;
+      for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === ai) wa += sw.getComponent(i, k);
+      if (wa < 0.99) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(toArm);
+      const t = v.dot(axis);
+      const x = v.dot(u);
+      const y = v.dot(w);
+      list.push({ i, t, r: Math.hypot(x, y), a: Math.atan2(y, x) });
+    }
+    if (list.length < 30) continue;
+    const ts = list.map((e) => e.t).sort((a, b) => a - b);
+    const tCut = pct(ts, 0.1);
+    const band = list.filter((e) => e.t >= tCut && e.t <= tCut + 6).map((e) => e.r).sort((a, b) => a - b);
+    const rMed = pct(band, 0.5);
+    // 1) Borde limpio: lo que asoma antes del anillo, al anillo; los picos anchos cerca de él, al radio de la manga
+    for (const e of list) {
+      if (e.t >= tCut + 4) continue;
+      const t = Math.max(e.t, tCut);
+      const r = Math.min(e.r, rMed * (e.t < tCut ? 1 : 1.06));
+      if (t === e.t && r === e.r) continue;
+      v.copy(axis).multiplyScalar(t).addScaledVector(u, Math.cos(e.a) * r).addScaledVector(w, Math.sin(e.a) * r).applyMatrix4(fromArm);
+      pos.setXYZ(e.i, v.x, v.y, v.z);
+      e.t = t;
+      e.r = r;
+    }
+    pos.needsUpdate = true;
+    // 2) Tubo desde el anillo (algo dentro de la manga) hasta el hombro, un poco más fino hacia él, y acabado en una
+    //    cúpula (el hombro redondeado: se ve así al mirar muy a un lado, no un corte ni una tapa plana)
+    const t1 = tCut + 2;
+    const r0 = rMed * 0.9;
+    const profile = [];
+    const DOME = 6;
+    for (let k = DOME; k >= 1; k--) {
+      const f = (k / DOME) * (Math.PI / 2);
+      profile.push(new THREE.Vector2(Math.max(0.01, r0 * Math.cos(f)), -r0 * 0.8 * Math.sin(f)));
+    }
+    profile.push(new THREE.Vector2(r0, 0), new THREE.Vector2((r0 + rMed * 0.98) / 2, t1 / 2), new THREE.Vector2(rMed * 0.98, t1));
+    const tube = new THREE.LatheGeometry(profile, 18);
+    tube.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis));
+    const tp = tube.attributes.position;
+    const tuv = tube.attributes.uv;
+    for (let j = 0; j < tp.count; j++) {
+      v.fromBufferAttribute(tp, j);
+      const a = Math.atan2(v.dot(w), v.dot(u));
+      // Reflejo en el anillo: la tela de la manga justo debajo del corte
+      const tm = Math.min(ts[ts.length - 1], 2 * tCut - Math.min(v.dot(axis), tCut));
+      let best = list[0];
+      let bd = Infinity;
+      for (const e of list) {
+        let da = Math.abs(e.a - a);
+        if (da > Math.PI) da = 2 * Math.PI - da;
+        const d = (da * rMed) ** 2 + (e.t - tm) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      }
+      tuv.setXY(j, uv.getX(best.i), uv.getY(best.i));
+    }
+    const sleeve = new THREE.Mesh(tube, mesh.material);
+    sleeve.name = `${p}_sleeve_ext`;
+    sleeve.castShadow = false;
+    sleeve.receiveShadow = false;
+    arm.add(sleeve);
+    out.push(sleeve);
+  }
+  return out;
 }
 
 /**

@@ -11,7 +11,7 @@ import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';
 import { createFirstPersonArms } from './soldierAvatar.js';
-import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
+import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
@@ -35,6 +35,7 @@ import {
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
+import { fpDriveMethods } from './fpDrive.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
@@ -72,12 +73,7 @@ const _fpLightState = { needs: false, preparing: false, throwing: false, release
 /** Brazos del pack: dónde cuelgan en la cámara en este fotograma y su giro (ver update y solvePackArms). */
 const _fpPackRoot = new THREE.Vector3();
 const _fpPackRootQ = new THREE.Quaternion();
-// Alcance del brazo (hombro que se adelanta si el arma queda lejos)
-const _reachA = new THREE.Vector3();
-const _reachB = new THREE.Vector3();
-const _reachC = new THREE.Vector3();
-const _reachS = new THREE.Vector3();
-/** Lo que puede adelantarse un hombro (m de mundo): la clavícula no se ve en primera persona. */
+/** Lo que puede adelantarse un hombro (m de mundo; boneIK.extendReach): la clavícula no se ve en primera persona. */
 const MAX_SHOULDER_REACH = 0.25;
 // Golpes de machete/cuchillo: se alternan para que no sea siempre el mismo. Cada uno: [preparación, impacto] con
 // [x, y, z, rotX, rotY, rotZ] relativos a la pose de cadera (x nunca pasa del centro de la pantalla).
@@ -420,6 +416,10 @@ export class FirstPersonWeaponRig {
     this._packArmsFails = 0;
     this._packArmsRetryAt = 0;
     this._packArmsMode = null;
+    // Conduciendo (fpDrive.js): brazos en los mandos, su subida al montarse (0..1) y las piezas solo de profundidad
+    this._driveArmsShown = false;
+    this._driveBlend = 0;
+    this._driveOcc = null;
     this._dt = 0;
     // Clips por código de los brazos del pack (fpArmsClips.js): muestras reutilizadas, encender (s desde que se
     // empieza a cocinar un molotov o una bomba de tubo; -1 = no) y el cohete del RPG-7 montado (info.magAmmo)
@@ -1530,20 +1530,21 @@ export class FirstPersonWeaponRig {
 
   update(dt, info) {
     this._dt = dt;
-    // Conduciendo: sin arma, las dos manos en el volante o el manubrio
+    // Conduciendo: sin arma, las dos manos en el volante, el manubrio o los mandos del helicóptero (fpDrive.js, brazos
+    // del pack con la ropa del personaje); los del soldado solo si arms.glb no cargó
     if (info.visible && info.driving) {
       this.pivot.visible = false;
       this.flashLight.intensity = 0;
-      if (this.packArms) this.packArms.root.visible = false;
       this.hideFlames();
       this.hideMedkit();
-      this.solveDriveArms(info);
+      if (!this.solvePackDrive(dt, info)) {
+        this.hideDrive();
+        this.solveDriveArms(info);
+      }
       return;
     }
-    if (this._driveArmsShown) {
-      this._driveArmsShown = false;
-      if (this.arms) this.arms.root.visible = false;
-    }
+    // Al bajar: fuera los brazos de los mandos y el arma sube desde abajo
+    if (this._driveArmsShown) this.endDrive(this.activePack ? this.activePack.fov : FP_FOV);
     // Tras la máscara de una óptica el arma no se dibuja (el overlay ya la tapa); punto rojo/holográfica/hierro la muestran
     this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {
@@ -2007,27 +2008,14 @@ export class FirstPersonWeaponRig {
    * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
    */
   extendReach(prefix, hand, target, arms = this.arms) {
-    const b = arms.bones;
-    const shoulder = b.get(prefix + 'Shoulder');
-    const upper = b.get(prefix + 'Arm');
-    const lower = b.get(prefix + 'ForeArm');
-    if (!shoulder?.parent || !upper || !lower) return;
-    upper.getWorldPosition(_reachA);
-    lower.getWorldPosition(_reachB);
-    hand.getWorldPosition(_reachC);
-    const reach = (_reachA.distanceTo(_reachB) + _reachB.distanceTo(_reachC)) * 0.97;
-    const excess = Math.min(MAX_SHOULDER_REACH, _reachA.distanceTo(target) - reach);
-    if (excess <= 0) return;
-    shoulder.getWorldPosition(_reachS);
-    _reachS.addScaledVector(_reachB.subVectors(target, _reachA).normalize(), excess);
-    shoulder.parent.worldToLocal(_reachS);
-    shoulder.position.copy(_reachS);
-    shoulder.updateMatrixWorld(true);
+    extendReach(arms.bones, prefix, hand, target, MAX_SHOULDER_REACH);
   }
 
+
   /**
-   * Manos al volante (Hummer: a las 9 y a las 3, el volante gira con la dirección) o al manubrio (moto y bicicleta:
-   * los puños giran alrededor del eje de la dirección). info.driving = tipo de vehículo; info.steer −1..1 (+ derecha).
+   * Respaldo con los brazos del soldado si arms.glb no cargó (lo normal es fpDrive.solvePackDrive): manos al volante
+   * (Hummer: a las 9 y a las 3, el volante gira con la dirección) o al manubrio (moto y bicicleta: los puños giran
+   * alrededor del eje de la dirección). info.driving = tipo de vehículo; info.steer −1..1 (+ derecha).
    */
   solveDriveArms(info) {
     const arms = this.arms;
@@ -2815,3 +2803,5 @@ export const viewmodelMethods = {
 
 // Lanzamiento de explosivos en primera persona (fpThrow.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpThrowMethods);
+// Manos en los mandos de los vehículos (fpDrive.js)
+Object.assign(FirstPersonWeaponRig.prototype, fpDriveMethods);

@@ -5,6 +5,7 @@
 // Uso: PORT=3106 node tools/perf/game_perf.mjs <salida.json> [calidad: auto|minima|baja|media|alta] [repeticiones]
 //   El servidor se arranca solo si PORT no responde. SHOT_W/SHOT_H: ventana (por defecto 1366×768, DPR 1).
 //   GAME_PERF_HEADED=1: con ventana. GAME_PERF_PROFILE=1: perfil de CPU y funciones de cada fotograma > 100 ms.
+//   GAME_PERF_QUERY: más parámetros de la URL (p. ej. warmsincompilar).
 // Mide: bytes por categoría (JS, armas GLB, packs de primera persona, texturas, sonidos...), tiempo hasta la sala y
 // hasta aparecer (avión) y llegar al suelo; fotogramas de la sala mientras precarga los packs; y p50/p95/p99/máximo
 // del tiempo entre fotogramas (requestAnimationFrame) en cada escenario de la práctica. Con ?resfija (sin resolución
@@ -147,7 +148,7 @@ async function runOnce(rep) {
 
   const tOpen = Date.now();
   const q = calidad === 'auto' ? 'calidad=auto' : `calidad=${calidad}`;
-  await page.goto(`http://localhost:${PORT}/?debug&resfija&${q}`);
+  await page.goto(`http://localhost:${PORT}/?debug&resfija&${q}${process.env.GAME_PERF_QUERY ? `&${process.env.GAME_PERF_QUERY}` : ''}`);
   const gpu = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -159,10 +160,26 @@ async function runOnce(rep) {
   const lobbyMs = Date.now() - tOpen;
   // Precarga de los packs en la sala (viewmodel.preloadPacks): hasta que termina
   await page.waitForFunction(() => window.__boot?.marks?.packs, null, { timeout: 180000 }).catch(() => {});
-  // ...y los avatares de muestra que se dibujan en la sala (main.js warmAvatarsInLobby): como alguien que mira la sala
-  // unos segundos antes de jugar
-  await page.waitForFunction(() => window.__boot?.marks?.avatares, null, { timeout: 60000 }).catch(() => {});
+  // Sala: 8 s moviendo el ratón y pulsando teclas (el calentamiento de avatares espera) y después quieta hasta que acaba
+  // (main.js startAvatarWarm): el peor fotograma del menú en cada tramo
+  const lobbyFramesIn = (a, b) => page.evaluate(([x, y]) => {
+    const fr = window.__fr; const d = [];
+    for (let i = 1; i < fr.n; i++) if (fr.ts[i] >= x && fr.ts[i] <= y) d.push(fr.ts[i] - fr.ts[i - 1]);
+    return d;
+  }, [a, b]);
+  const iA = await page.evaluate(() => performance.now());
+  for (let k = 0; k < 160; k++) {
+    await page.mouse.move(300 + ((k * 37) % 700), 200 + ((k * 23) % 400));
+    if (k % 8 === 0) await page.keyboard.press('Shift');
+    await page.waitForTimeout(50);
+  }
+  const iB = await page.evaluate(() => performance.now());
+  await page.waitForFunction(() => window.__boot?.marks?.avatares, null, { timeout: 120000 }).catch(() => {});
+  const iC = await page.evaluate(() => performance.now());
   await page.waitForTimeout(1500);
+  const lobbyInteract = stats(await lobbyFramesIn(iA, iB));
+  const lobbyIdle = stats(await lobbyFramesIn(iB, iC));
+  const avatarWarm = await page.evaluate(() => window.__boot.avatarWarm);
   const boot = await page.evaluate(() => ({ marks: window.__boot.marks, fpPackBytes: window.__boot.fpPackBytes, avatarWarmMs: window.__boot.avatarWarmMs }));
   const lobbyEnd = await page.evaluate(() => performance.now());
   const qualityId = await page.evaluate(() => (localStorage.getItem('cocora.calidad') || 'auto'));
@@ -338,6 +355,7 @@ async function runOnce(rep) {
     rep, calidad, qualityId, gpu, viewport: `${W}x${H}`,
     load: { lobbyMs, spawnMs, groundMs, totalBytes: total, byCat, bigFiles, boot },
     lobbyPreload: { ...stats(lobbyFrames.deltas), long: lobbyFrames.long },
+    lobbyInteract, lobbyIdle, avatarWarm,
     practiceBurst: stats(burst), burstWorst: burst.filter((d) => d > 50).map((d) => +d.toFixed(0)),
     scenarios, programs, buildLog, hitches, slow: longFrames.slow, progs: longFrames.progs, marks: { spawn: Math.round(tSpawnPerf), ground: Math.round(tGroundPerf), built: Math.round(tBuiltPerf) }, errors
   };

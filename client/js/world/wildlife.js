@@ -240,7 +240,8 @@ export const wildlifeMethods = {
     }
 
     // Modelos nuevos con presupuesto por llamada (la primera de la partida traía toda la fauna: ~0.15 s en un fotograma en
-    // la Iris Xe); los que no caben se crean en las instantáneas siguientes (20 por segundo), con sus datos de entonces
+    // la Iris Xe); los que no caben se crean en las sincronizaciones siguientes (la fauna llega cada WILDLIFE_EVERY_TICKS = 4
+    // instantáneas, ~5 por segundo, y solo la cercana a algún humano), con sus datos de entonces
     const createStart = performance.now();
     let created = 0;
     for (const data of list) {

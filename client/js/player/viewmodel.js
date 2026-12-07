@@ -22,7 +22,7 @@ import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
 import { packCasingDelay, packCasingDropProgress } from './packCasing.js';
-import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
+import { applyFirstPersonMaterials, setFirstPersonLowDetail } from './fpWeaponMaterial.js';
 import { outfitMaskOf } from './fpArmsOutfit.js';
 import { hasFpPack, prefetchFpFiles, FpPackRig, fpPackMeta, loadFpBytes, parseFpGltf, loadMeta } from './fpPackRig.js';
 import { fpViewFor, fpDrawnView } from './fpPackState.js';
@@ -448,7 +448,6 @@ export class FirstPersonWeaponRig {
       .then(async (arms) => {
         arms.root.visible = false;
         this.camera.add(arms.root);
-        arms.setLowDetail(isFirstPersonLowDetail());
         const tex = new Set();
         for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, outfitMaskOf(m)]) if (t) tex.add(t);
         await this.warmRig(arms.root, [...tex], afterFrame, null, null);
@@ -960,12 +959,12 @@ export class FirstPersonWeaponRig {
   }
 
   /**
-   * Calidad baja (preset lowDetail): el arma en mano sin mapa de entorno (fpWeaponMaterial.js). Al cambiar se
-   * recompilan ya los shaders de la escena del arma (si no, el primer fotograma con cada arma se trabaría).
+   * Calidad baja (preset lowDetail): el arma en mano sin mapa de entorno, con el cielo calculado (fpWeaponMaterial.js);
+   * los brazos no cambian (tarea 9). Al cambiar se recompilan ya los shaders de la escena del arma (si no, el primer
+   * fotograma con cada arma se trabaría).
    * @param {boolean} on
    */
   setLowDetail(on) {
-    this.packArms?.setLowDetail(on);
     if (!setFirstPersonLowDetail(on)) return;
     const r = this._renderer;
     if (r?.compileAsync) r.compileAsync(this.scene, this.camera).catch(() => {});

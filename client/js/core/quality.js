@@ -31,7 +31,7 @@ export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1
 export function budgetedPreset(preset, cssW, cssH, dpr) {
   const budget = (PIXEL_BUDGET_MP[/** @type {keyof typeof PIXEL_BUDGET_MP} */ (preset.id)] ?? 1.9) * 1e6;
   const css = Math.max(1, cssW * cssH);
-  const canvasRatio = Math.min(dpr || 1, preset.maxPixelRatio);
+  const canvasRatio = canvasPixelRatioFor(preset, dpr);
   // Con reescalado: píxeles internos = css · ratio² · escala²
   const scaleCap = Math.sqrt(budget / (css * canvasRatio * canvasRatio));
   const renderScaleMax = Math.max(0.3, Math.min(preset.renderScaleMax, scaleCap));
@@ -47,6 +47,35 @@ export function budgetedPreset(preset, cssW, cssH, dpr) {
     maxPixelRatio,
     minPixelRatio: Math.max(0.35, Math.min(maxPixelRatio, preset.minPixelRatio * fr))
   };
+}
+
+/**
+ * pixelRatio del lienzo con reescalado (WebGLRenderer): el arma en primera persona y la salida del reescalado se dibujan
+ * a esta resolución; la escala interna del mundo (renderScale*, budgetedPreset) es relativa a ella. Pura.
+ * @param {{ maxPixelRatio: number }} preset
+ * @param {number} dpr devicePixelRatio
+ */
+export function canvasPixelRatioFor(preset, dpr) {
+  return Math.min(dpr || 1, preset.maxPixelRatio);
+}
+
+/**
+ * Lienzo y escala interna de un preset para la ventana actual (al arrancar, al redimensionar y al cambiar la calidad en
+ * partida: así el lienzo nunca se queda con el pixelRatio de la calidad anterior). Con reescalado: pixelRatio del lienzo
+ * (canvasPixelRatioFor) y escala interna acotada al presupuesto; sin él (WebGPU): el pixelRatio es la resolución interna.
+ * Pura: la usan las pruebas.
+ * @param {{ id: string, maxPixelRatio: number, minPixelRatio: number, renderScaleMax: number, renderScaleMin: number }} preset
+ * @param {number} cssW
+ * @param {number} cssH
+ * @param {number} dpr
+ * @param {boolean} upscaled hay reescalado (WebGLRenderer)
+ * @returns {{ pixelRatio: number, renderScale: number }}
+ */
+export function liveCanvasSettings(preset, cssW, cssH, dpr, upscaled) {
+  const fitted = budgetedPreset(preset, cssW, cssH, dpr);
+  return upscaled
+    ? { pixelRatio: canvasPixelRatioFor(preset, dpr), renderScale: fitted.renderScaleMax }
+    : { pixelRatio: Math.min(dpr || 1, fitted.maxPixelRatio), renderScale: 1 };
 }
 
 /**
@@ -161,7 +190,7 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
   // Sin reescalado (WebGPU) el pixelRatio del lienzo es la resolución interna: se acota a su presupuesto de píxeles
   const dpr = window.devicePixelRatio || 1;
   const fitted = renderer.isWebGLRenderer || !('renderScaleMax' in preset) ? preset : budgetedPreset(/** @type {any} */ (preset), window.innerWidth, window.innerHeight, dpr);
-  renderer.setPixelRatio(Math.min(dpr, fitted.maxPixelRatio));
+  renderer.setPixelRatio(canvasPixelRatioFor(fitted, dpr));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Sin mapa de sombras en "mínima": se ahorra la pasada de profundidad de toda la escena

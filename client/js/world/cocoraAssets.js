@@ -9,8 +9,8 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { sharpenTexture } from '../core/textureSharpness.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { sharpenTexture } from '../core/textureSharpness.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 
 const BASE = '/assets/models/';

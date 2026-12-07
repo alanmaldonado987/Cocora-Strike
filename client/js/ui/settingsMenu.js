@@ -153,7 +153,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     qualityNote.textContent =
       saved === 'auto'
         ? `Automática: este equipo usa «${QUALITY_LABEL[active]}». Si en partida no llega, baja un escalón sola.`
-        : 'Baja / Mínima: menos resolución, sombras y vegetación. Úsalas si el juego va a tirones.';
+        : 'Baja / Mínima: menos resolución, sombras y vegetación, y bordes sin suavizar. Mínima además cambia nitidez por velocidad: el arma en mano se ve algo más borrosa. Úsalas si el juego va a tirones.';
     const backend = readSavedRenderBackend();
     webglBox.checked = backend === 'webgl';
     webglNote.textContent =

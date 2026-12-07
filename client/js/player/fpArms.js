@@ -114,7 +114,6 @@ export class FpArms {
       o.material = m;
     });
     this.materials = [...mats.values()];
-    this.lowDetail = false;
 
     const get = (n) => {
       const b = this.scene.getObjectByName(n);
@@ -274,16 +273,6 @@ export class FpArms {
     if (!hand?.parent) return;
     hand.parent.getWorldQuaternion(_q).invert();
     hand.quaternion.copy(_q.multiply(worldQuat));
-  }
-
-  /**
-   * Calidad baja (preset lowDetail): los brazos conservan sus mapas (tarea 9). Antes se quitaban el relieve y el
-   * metal/rugosidad, pero sin ese mapa quedaba el metalnessFactor 1 del glTF y el guante y la manga se veían negros, y
-   * distintos de los brazos de los otros packs (que nunca los quitaban). Medido en la Iris Xe: +0.06 ms con los mapas.
-   * @param {boolean} on
-   */
-  setLowDetail(on) {
-    this.lowDetail = Boolean(on);
   }
 
   /** Los guantes del pack no cambian con el color de la camiseta. */

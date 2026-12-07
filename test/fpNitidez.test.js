@@ -8,13 +8,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import fs from 'node:fs';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const fp = await import('../client/js/player/fpWeaponMaterial.js');
 const { FP_TEXTURE_ANISOTROPY, sharpenTexture } = await import('../client/js/core/textureSharpness.js');
 const { armMaterial } = await import('../client/js/player/fpPackRig.js');
 const { glbFinishMaterial } = await import('../client/js/player/opticModels.js');
+const { QUALITY_PRESETS, budgetedPreset, canvasPixelRatioFor, liveCanvasSettings } = await import('../client/js/core/quality.js');
+const { setOutfitTextureLoader } = await import('../client/js/player/fpArmsOutfit.js');
+// En Node no hay imágenes: las máscaras de la ropa de los brazos son texturas vacías
+setOutfitTextureLoader(() => new THREE.Texture());
 
 const tex = (anisotropy = 1) => Object.assign(new THREE.Texture(), { anisotropy });
 
@@ -41,16 +48,57 @@ test('anisotropía: arma en mano (packs y arsenal), brazos del pack y miras/sile
   assert.equal(optic.normalMap.anisotropy, FP_TEXTURE_ANISOTROPY);
 });
 
-test('calidad baja: los brazos del pack (arms.glb) conservan sus mapas, como los brazos de los demás packs', async () => {
-  // Antes, sin el mapa de metal/rugosidad quedaba el metalnessFactor 1 del glTF: guante y manga negros en baja/mínima
-  // (M249, explosivos, subfusil...), y distintos de los brazos del M4 o del AK, que nunca los perdían
+/** GLB de primera persona con GLTFLoader (en Node las imágenes se cambian por texturas vacías). */
+async function loadFpGlb(file) {
+  const buf = fs.readFileSync(new URL(`../client/assets/models/fp/${file}`, import.meta.url));
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(() => ({ name: 'node_textures', loadTexture: () => Promise.resolve(new THREE.Texture()) }));
+  return loader.parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+}
+
+test('calidad baja: los brazos de arms.glb (M249, explosivos, subfusil...) se dibujan igual que en alta', async () => {
+  // Antes la calidad baja les quitaba el mapa de metal/rugosidad y quedaba el metalnessFactor 1 del glTF: guante y
+  // manga negros en baja/mínima, y distintos de los brazos del M4 o del AK (que nunca los perdían)
   const { FpArms } = await import('../client/js/player/fpArms.js');
-  const mr = tex();
-  const m = armMaterial(new THREE.MeshStandardMaterial({ map: tex(), normalMap: tex(), roughnessMap: mr, metalnessMap: mr, metalness: 1, roughness: 1 }));
-  const arms = { lowDetail: false, materials: [m] };
-  FpArms.prototype.setLowDetail.call(arms, true);
-  assert.equal(arms.lowDetail, true);
-  assert.ok(m.normalMap && m.roughnessMap === mr && m.metalnessMap === mr, 'mismos mapas en todas las calidades');
+  const { FirstPersonWeaponRig } = await import('../client/js/player/viewmodel.js');
+  const meta = JSON.parse(fs.readFileSync(new URL('../client/assets/models/fp/packs.json', import.meta.url), 'utf8')).arms;
+  const arms = new FpArms(meta, await loadFpGlb(meta.file));
+  const KEYS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'envMap', 'metalness', 'roughness'];
+  const snap = () => arms.materials.map((m) => KEYS.map((k) => m[k]));
+  const high = snap();
+  assert.ok(arms.materials.length > 0);
+  // El interruptor de calidad del arma en mano (main.js: fpRig.setLowDetail) con estos brazos puestos
+  FirstPersonWeaponRig.prototype.setLowDetail.call({ packArms: arms, _renderer: null }, true);
+  try {
+    assert.deepEqual(snap(), high, 'mismos mapas y metal en todas las calidades');
+    for (const m of arms.materials) {
+      // Metal sin su mapa (sin entorno que reflejar) = negro
+      assert.ok(m.metalness < 0.5 || m.metalnessMap, `${m.name}: metal ${m.metalness} sin mapa de metal`);
+    }
+  } finally {
+    FirstPersonWeaponRig.prototype.setLowDetail.call({ packArms: arms, _renderer: null }, false);
+  }
+});
+
+test('lienzo: el pixelRatio sigue a la calidad también al cambiarla en partida (con reescalado)', () => {
+  const at = (id, dpr, w = 1366, h = 657) => liveCanvasSettings(QUALITY_PRESETS[id], w, h, dpr, true);
+  // El caso del fallo: la partida arrancó en mínima (lienzo 0.85) y se cambia a baja/media/alta en Ajustes
+  assert.equal(at('minima', 1).pixelRatio, 0.85);
+  for (const id of ['baja', 'media', 'alta']) assert.equal(at(id, 1).pixelRatio, 1, `${id} a DPR 1: nativo`);
+  assert.equal(at('alta', 2).pixelRatio, 1.5);
+  assert.equal(at('media', 2).pixelRatio, 1.25);
+  // Mismo lienzo que createRenderer (WebGL) y la escala del mundo del presupuesto de píxeles medida sobre ese lienzo
+  for (const id of Object.keys(QUALITY_PRESETS)) {
+    for (const [w, h, dpr] of [[1366, 657, 1], [1920, 1080, 1.25], [2560, 1440, 2]]) {
+      const s = liveCanvasSettings(QUALITY_PRESETS[id], w, h, dpr, true);
+      assert.equal(s.pixelRatio, canvasPixelRatioFor(QUALITY_PRESETS[id], dpr));
+      assert.equal(s.renderScale, budgetedPreset(QUALITY_PRESETS[id], w, h, dpr).renderScaleMax);
+    }
+  }
+  // Sin reescalado (WebGPU) el pixelRatio es la resolución interna: la del presupuesto
+  const g = liveCanvasSettings(QUALITY_PRESETS.alta, 2560, 1440, 2, false);
+  assert.equal(g.pixelRatio, Math.min(2, budgetedPreset(QUALITY_PRESETS.alta, 2560, 1440, 2).maxPixelRatio));
+  assert.equal(g.renderScale, 1);
 });
 
 /** Dirección del píxel (i, j) del mapa de entorno equirectangular (como fpEnvironmentPixels). */

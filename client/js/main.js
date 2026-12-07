@@ -21,7 +21,7 @@ import { SoundEngine } from './audio/audio.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { createResolutionScaler } from './core/resolution.js';
 import { createDetailScaler, msaaSamplesFor } from './core/detailScaler.js';
@@ -1746,14 +1746,18 @@ let resolutionFloor = floorOf(quality);
 const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
 let perfDegraded = false;
 // Ventana redimensionada o pasada a otro monitor: límites nuevos con el presupuesto de píxeles (y escala dentro de ellos)
+/** Lienzo y escala interna del preset para la ventana actual (core/quality.js: liveCanvasSettings). */
+const canvasFor = (preset) => liveCanvasSettings(preset, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, Boolean(upscaler));
 onViewportResized = () => {
+  const c = canvasFor(quality);
+  // Con reescalado el lienzo sigue al preset y al monitor (DPR) aunque la escala interna esté fijada (?resfija, ?escala)
+  if (upscaler) renderer.setPixelRatio(c.pixelRatio);
   if (fixedResolution) return;
-  const fitted = fitToScreen(quality);
   resolutionScaler = makeResolutionScaler(quality);
   resolutionLimits = limitsOf(quality);
   resolutionFloor = floorOf(quality);
-  if (upscaler) upscaler.setScale(fitted.renderScaleMax);
-  else renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, fitted.maxPixelRatio));
+  if (upscaler) upscaler.setScale(c.renderScale);
+  else renderer.setPixelRatio(c.pixelRatio);
 };
 
 /**
@@ -1773,11 +1777,15 @@ function applyQualityLive(preset) {
   localPlayer.fpRig.setLowDetail(Boolean(preset.lowDetail));
   // Solo se quitan luces (añadir obligaría a crear luces nuevas; al recargar se recupera el número completo)
   world.applyPointLightBudget(preset.pointLights ?? 6);
+  const c = canvasFor(preset);
   if (upscaler) {
     upscaler.setSamples(preset.msaaSamples ?? 0);
-    if (!fixedResolution) upscaler.setScale(fitToScreen(preset).renderScaleMax);
+    // El lienzo (arma en primera persona y salida del reescalado) con el pixelRatio del preset nuevo: si no, una partida
+    // que arrancó en mínima (0.85) se quedaba con el arma borrosa al subir de calidad en Ajustes
+    renderer.setPixelRatio(c.pixelRatio);
+    if (!fixedResolution) upscaler.setScale(c.renderScale);
   } else if (!fixedResolution) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, fitToScreen(preset).maxPixelRatio));
+    renderer.setPixelRatio(c.pixelRatio);
   }
   resolutionScaler = makeResolutionScaler(preset);
   resolutionFloor = floorOf(preset);

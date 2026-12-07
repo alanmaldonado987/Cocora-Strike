@@ -22,8 +22,11 @@ export const ROCKET_FLIGHT = Object.freeze({
   rocket: Object.freeze({ ejectSpeed: 30, igniteS: 0.1, accel: 160, maxSpeed: 72 })
 });
 
-/** Javelin: salida suave por delante del tubo (rad sobre la mira), caída sin motor y encendido a ejectS. */
-export const JAVELIN_LAUNCH = Object.freeze({ ejectSpeed: 13, ejectPitch: 0.1, ejectS: 0.38, ejectGravity: 9.81 });
+/**
+ * Javelin: salida suave por delante del tubo, algo por encima de la mira (ejectPitch rad: el tubo se apunta un poco
+ * arriba y así el misil sin motor no toca el suelo de delante en una cuesta), caída sin motor y encendido a ejectS.
+ */
+export const JAVELIN_LAUNCH = Object.freeze({ ejectSpeed: 13, ejectPitch: 0.25, ejectS: 0.32, ejectGravity: 9.81 });
 
 /** Mortero y tatuco: elevación del tubo (grados) en el alcance mínimo (maxDeg) y en el máximo (minDeg). */
 export const LOB_ELEVATION = Object.freeze({

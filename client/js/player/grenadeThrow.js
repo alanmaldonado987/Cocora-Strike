@@ -57,6 +57,7 @@ export const grenadeThrowMethods = {
     this.lastDetonateAt = now;
     this.detonatePending = false;
     this.fpRig?.pressDetonator?.();
+    this.avatar?.triggerDetonator?.(); // en tercera persona (y para quien mire al propio avatar)
     this.audio?.playGrenadePin?.(); // clic de la palanca (la tarea 19 pondrá el suyo)
     this.onDetonateRequest?.();
     return true;
@@ -264,9 +265,10 @@ export const grenadeThrowMethods = {
     this.pendingCookMs = cookMs;
     const ok = this.executeSinglePostCameraShot(this.currentMap, WEAPONS[THROWABLE_WEAPON_ID], wState);
     this.pendingCookMs = 0;
-    // Tercera persona: agacharse a colocar (Claymore, C4) o lanzar
+    // Tercera persona: agacharse a colocar (Claymore, C4 apretado contra la superficie) o lanzar (también el C4 lanzado)
     const cfg = EXPLOSIVES[this.weaponSkins?.throwable];
-    if (ok) this.avatar?.triggerThrow?.(cfg?.place ? 'mine' : cfg?.kind);
+    const placed = cfg?.place === 'claymore' || this.throwPending?.plan.style === 'press';
+    if (ok) this.avatar?.triggerThrow?.(placed ? 'mine' : cfg?.kind);
     return ok;
   },
 

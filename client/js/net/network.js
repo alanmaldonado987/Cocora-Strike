@@ -188,9 +188,8 @@ export class NetworkManager {
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
       if (shooterEntry) {
-        // Explosivo lanzado: gesto por encima del hombro (o agacharse a plantar la mina); el resto, efecto de disparo
-        if (data.weapon === 'throwable') shooterEntry.avatar.triggerThrow?.(EXPLOSIVES[shooterEntry.weaponSkins?.throwable]?.kind);
-        else shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed));
+        // (los explosivos no llegan como disparo: su gesto va por PLAYER_THREW)
+        if (data.weapon !== 'throwable') shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed));
       }
       this.callbacks.onShotFired?.(data);
     });
@@ -266,14 +265,14 @@ export class NetworkManager {
       this.callbacks.onStunned?.(data);
     });
 
-    // Alguien lanzó o colocó un explosivo (tarea 17): su avatar hace el gesto (agacharse a colocar la Claymore o el C4)
+    // Alguien lanzó o colocó un explosivo (tarea 17): su avatar se agacha a colocar (Claymore, C4 apretado) o lanza
     s.on(S2C.PLAYER_THREW, (data) => {
       const e = this.remotePlayers.get(data?.playerId);
       const cfg = EXPLOSIVES[data?.type];
-      if (e && cfg) e.avatar.triggerThrow?.(cfg.place ? 'mine' : cfg.kind);
+      if (e && cfg) e.avatar.triggerThrow?.(data.placed ? 'mine' : cfg.kind);
     });
 
-    // Alguien pulsó su detonador de C4 (tarea 17): clic y gesto
+    // Alguien pulsó su detonador de C4 (tarea 17): su avatar lo saca y lo pulsa (main.js onExplosiveDetonator)
     s.on(S2C.EXPLOSIVE_DETONATOR, (data) => {
       this.callbacks.onExplosiveDetonator?.(data);
     });

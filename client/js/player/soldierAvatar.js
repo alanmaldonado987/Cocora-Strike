@@ -25,6 +25,8 @@ import { FLINCH_SEC, sampleDeployHands } from './deployHands.js';
 import { attachFingerHands, releaseFingerHands } from './handModel.js';
 import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resolveCharacterId } from './characterModels.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
+import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonatorGesture.js';
+import { createDetonatorModel, setDetonatorState } from '../world/explosiveModels.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -684,6 +686,7 @@ export function createSoldierAvatar(
   for (const [clipName, clip] of tpl.clips) actions.set(clipName, mixer.clipAction(clip));
   const graph = createSoldierAnimGraph(mixer, tpl.clips);
   const st = {
+    detT: -1, // gesto del detonador (s desde que empezó; -1 = sin gesto)
     oneShot: null,
     oneShotLeft: 0,
     punchFlip: false,
@@ -1049,6 +1052,9 @@ export function createSoldierAvatar(
     // 6) Arma emplazada: plantada delante, manos sacando la granada, llevándola a la boca y soltándola
     applyDeployHands(deployWeapon);
 
+    // 6b) Detonador del C4 (tarea 17): la derecha sube delante del pecho con él, quita el seguro y aprieta
+    applyDetonatorGesture();
+
     // 7) Dedos cerrados sobre lo que sostiene cada mano
     if (handRigR || handRigL) {
       const deployKind = deployWeapon && st.deployBlend > 0.5 ? WEAPONS[deployWeapon].deploy : null;
@@ -1246,6 +1252,40 @@ export function createSoldierAvatar(
       const L = sign > 0;
       solveTwoBoneIK(bones.get(L ? 'LeftArm' : 'RightArm'), bones.get(L ? 'LeftForeArm' : 'RightForeArm'), L ? leftHand : rightHand, _target, blend);
     }
+  }
+
+  // Detonador en la mano (el de primera persona, algo mayor para que se lea de lejos) en lugar del arma mientras dura
+  // el gesto (detonatorGesture.js); el brazo derecho va por IK delante del pecho, un poco por debajo del hombro
+  let detMesh = null;
+  const detSample = createDetonatorGestureSample();
+  function applyDetonatorGesture() {
+    const g = sampleDetonatorGesture(st.detT, detSample);
+    if (g.done) {
+      if (detMesh?.visible) {
+        detMesh.visible = false;
+        const w = weapons[st.activeWeapon];
+        if (w) w.visible = true;
+      }
+      return;
+    }
+    if (!detMesh) {
+      detMesh = createDetonatorModel();
+      detMesh.scale.setScalar(1.35);
+      detMesh.rotation.set(-1.1, 0, 0);
+      detMesh.position.set(0, 0.03, 0.02);
+      weaponMount.add(detMesh);
+    }
+    detMesh.visible = g.blend > 0.2;
+    const w = weapons[st.activeWeapon];
+    if (w) w.visible = !detMesh.visible;
+    setDetonatorState(detMesh, g.safety, g.press);
+    const shoulder = bones.get('RightArm');
+    if (!shoulder || !rightHand) return;
+    root.worldToLocal(shoulder.getWorldPosition(_target));
+    // Delante del pecho a la altura del hombro (bien a la vista), algo hacia el centro; al apretar baja un poco
+    _target.set(_target.x * 0.55, _target.y - 0.06 - 0.02 * g.press, _target.z + 0.4);
+    root.localToWorld(_target);
+    solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, g.blend);
   }
 
   // Controlador aerodinámico de vuelo + orientación direccional de piernas en tierra
@@ -1466,6 +1506,10 @@ export function createSoldierAvatar(
      * Gesto de lanzar un explosivo por encima del hombro, o de agacharse a plantarlo (minas).
      * @param {string} [kind] tipo de explosivo (EXPLOSIVES[...].kind)
      */
+    /** Saca el detonador del C4 y lo pulsa (EXPLOSIVE_DETONATOR; también el propio en tercera persona). */
+    triggerDetonator() {
+      st.detT = 0;
+    },
     triggerThrow(kind = 'frag') {
       if (kind === 'mine' && actions.has(SOLDIER_CLIPS.placeMine)) playOneShot(SOLDIER_CLIPS.placeMine, 1.5);
       else if (actions.has(SOLDIER_CLIPS.throwOverhand)) playOneShot(SOLDIER_CLIPS.throwOverhand, 0.95);
@@ -1583,6 +1627,7 @@ export function createSoldierAvatar(
         const stepDt = st.animDt;
         st.animTick = 0;
         st.animDt = 0;
+        if (st.detT >= 0) st.detT += stepDt;
         if (st.oneShot) {
           st.oneShotLeft -= stepDt;
           if (st.oneShotLeft <= 0) {

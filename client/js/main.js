@@ -1046,10 +1046,12 @@ const net = new NetworkManager(scene, {
     explosivesFx.setBurning(data.playerId, data.ms, () => (entry.alive && entry.avatar.root.visible ? entry.avatar.root.position : null));
   },
 
-  // Alguien pulsó su detonador de C4: el clic se oye cerca (el propio ya sonó al pulsar)
+  // Alguien pulsó su detonador de C4: su avatar lo saca y lo pulsa, y el clic se oye cerca (el propio ya sonó y su
+  // gesto empezó al pulsar: grenadeThrow.pressDetonator)
   onExplosiveDetonator(data) {
     if (data.playerId === net.selfId) return;
     const entry = net.remotePlayers.get(data.playerId);
+    entry?.avatar?.triggerDetonator?.();
     const pos = entry?.avatar?.root.position;
     if (pos && Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z) < 12) audio.playGrenadePin?.();
   },

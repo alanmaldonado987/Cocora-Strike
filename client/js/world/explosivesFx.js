@@ -317,6 +317,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   function createPlacedEntry(u) {
     const mine = u.type === CLAYMORE_TYPE;
     const mesh = mine ? createClaymoreModel() : createWeaponVariantMesh('throwable', u.type);
+    // Marca: el vehículo quemado no le cambia el material (world/vehicles.js) aunque vaya colgado de él
+    mesh.userData.placedExplosive = true;
     const e = { mesh, type: u.type, owner: u.owner, vehicleId: u.vehicleId, mine, sensor: null, armed: false, grow: 0, len: 0, attached: false, sig: '' };
     if (mine) {
       setClaymoreLegs(mesh, 1);

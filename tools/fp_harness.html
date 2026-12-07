@@ -471,7 +471,12 @@ window.tpShot = async (cfg) => {
   if (cfg.skin) tp.setWeaponSkins({ ...DEFAULT_WEAPON_SKINS, [weapon]: cfg.skin });
   tp.setWeapon(weapon);
   const dt = 1 / 60;
-  for (let i = 0; i < steps; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
+  // det: s del gesto del detonador en la captura (tarea 17: triggerDetonator)
+  const detAt = cfg.det !== undefined ? Math.max(0, steps - Math.round(cfg.det * 60)) : -1;
+  for (let i = 0; i < steps; i++) {
+    if (i === detAt) tp.triggerDetonator?.();
+    tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
+  }
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
   cam.fov = cfg.fov ?? 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(cfg.lookX ?? 0, cfg.lookY ?? h * 0.9, -3); cam.updateProjectionMatrix();
   if (cfg.fire) tp.triggerFireEffect?.(false);

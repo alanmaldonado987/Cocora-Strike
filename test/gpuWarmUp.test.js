@@ -100,12 +100,12 @@ test('queueMapWarmUp: los grupos de calentamiento (avatares de muestra, explosio
   const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [] };
   const warm = createGpuWarmUp({ renderer: r, scene, camera: new THREE.PerspectiveCamera(), localPlayer: {}, world, warmGroups: () => [hidden, null] });
   warm.queueMapWarmUp();
-  assert.equal(warm.remaining(), 2, 'todo lo dibujable del grupo, también lo oculto');
+  assert.equal(warm.remaining(), 1, 'el grupo entero, una entrada (se dibuja en un solo fotograma)');
+  assert.ok(chute.visible && body.frustumCulled === false && chute.frustumCulled === false, 'dentro, todo visible y sin recorte');
+  assert.equal(hidden.visible, false, 'el grupo sigue oculto');
   warm.beginWarmBatch();
-  assert.ok(hidden.visible && body.visible && chute.visible, 'visibles durante el fotograma de calentamiento');
-  assert.equal(body.frustumCulled, false);
+  assert.ok(hidden.visible && body.visible && chute.visible, 'visible durante el fotograma de calentamiento');
   warm.endWarmBatch();
-  assert.ok(!hidden.visible && body.visible && !chute.visible, 'después, como estaban');
-  assert.equal(body.frustumCulled, true);
+  assert.equal(hidden.visible, false, 'después, oculto otra vez');
   assert.equal(warm.remaining(), 0);
 });

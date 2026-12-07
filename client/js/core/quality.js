@@ -431,13 +431,20 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       warmQueue.push(t.hi);
       if (t.lo) warmQueue.push(t.lo);
     }
-    // Grupos ocultos que solo están para esto (avatares de muestra, player/avatarWarmUp.js): todo lo dibujable, lo
-    // primero que sale de la cola. Con ANGLE (D3D11) compilar no basta: el primer dibujo de cada programa aún
-    // enlazaba ~100 ms en la Iris Xe (y sube sus texturas); así ocurre con la pantalla de carga o al empezar
+    // Grupos ocultos que solo están para esto (avatares de muestra, player/avatarWarmUp.js): el grupo entero, lo primero
+    // que sale de la cola, en UN fotograma (con la pantalla de carga o al empezar). Con ANGLE (D3D11) compilar no basta:
+    // el primer dibujo de cada programa aún enlazaba ~100 ms en la Iris Xe (y sube sus texturas). Dentro del grupo todo
+    // queda visible y sin recorte por cámara (el grupo sigue oculto): al encenderlo un fotograma se dibuja todo. Con una
+    // entrada por malla el grupo entero se dibujaba en cada fotograma de la cola y la carga tardaba ~4 s más.
     for (const group of warmGroups ? warmGroups() : []) {
-      group?.traverse((o) => {
-        if (isDrawable(o)) warmQueue.push(o);
-      });
+      if (!group) continue;
+      for (const child of group.children) {
+        child.traverse((o) => {
+          o.visible = true;
+          if (isDrawable(o)) o.frustumCulled = false;
+        });
+      }
+      warmQueue.push(group);
     }
   }
 

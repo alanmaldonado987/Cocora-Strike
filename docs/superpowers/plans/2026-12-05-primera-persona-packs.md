@@ -207,3 +207,12 @@ Orden: tras 14b.
 - Revisar emplazar/desplegar, apuntar, cargar, disparar y recargar de cada una con manos y física creíbles (peso,
   retroceso, trayectoria, cohete/proyectil visible), en primera y tercera persona; arreglar lo que esté raro.
 Orden: tras 14b y 16 → 17 → 18 → revisión final de la rama → resumen al usuario.
+
+### Task 19: Sonido real de todo el juego (fase 2)
+- Disparos de cada arma con las grabaciones reales de Sonniss GDC 2016 (cuando el usuario las descargue en
+  `Downloads/sonidos-sonniss-gdc2016`; solo recortes procesados al repo).
+- Revisar y mejorar con la misma cadena (canal único, remuestreo con filtro, niveles medidos, mezcla) todo lo demás:
+  explosiones (granada, C4, Claymore, cohete, mortero), detonador y anilla, recargas y mecánica de cada arma, casquillos,
+  impactos de bala por material, cuchillo y machete, vehículos (motor, frenos, derrape), helicóptero y avión, pasos,
+  curarse, interfaz; lo más real y con fuerza posible sin tapar los sonidos que importan para jugar.
+Orden: después de la 18 (o antes si llegan las descargas de Sonniss).

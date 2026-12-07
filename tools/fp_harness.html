@@ -26,7 +26,7 @@ import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
-import { tracerVisualStart, toViewLocal, pinnedTracerStart } from '/js/player/muzzleProject.js';
+import { tracerVisualStart, toViewLocal, pinnedTracerStart, muzzleSmokeOrigin } from '/js/player/muzzleProject.js';
 import { createGunFx } from '/js/world/gunFx.js';
 import { setArmsOutfit, armsOutfitPending } from '/js/player/fpArmsOutfit.js';
 import { QUALITY_PRESETS, createRenderer, budgetedPreset } from '/js/core/quality.js';
@@ -138,7 +138,19 @@ window.fpShot = async (cfg) => {
     if (!m) return;
     const fwd = cam.getWorldDirection(new THREE.Vector3());
     shot = { muzzle: m, ads: rig.adsBlend, casingDelay: rig.casingDelay(weapon), eye: cam.position.clone(), fwd, up: new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion) };
-    if (cfg.fx) gunFx.emitShot({ weapon, muzzle: m, forward: fwd, casingDelay: shot.casingDelay, view: cam });
+    // Humo como en weapons.js: apuntando, centrado bajo la cruz y más tenue con aumentos (muzzleSmokeOrigin). masked: la
+    // mira con máscara no dibuja el arma (sin boca); smokeOld: como antes (en la boca, o con máscara el desfase fijo a la
+    // derecha y abajo), para comparar
+    const smoke = new THREE.Vector3();
+    let smokeScale = 1;
+    if (cfg.smokeOld) {
+      if (cfg.masked) smoke.copy(cam.position).addScaledVector(fwd, 0.8).addScaledVector(new THREE.Vector3().crossVectors(fwd, cam.up).normalize(), 0.13).add(new THREE.Vector3(0, -0.13, 0));
+      else smoke.copy(m);
+    } else {
+      const zoom = ads ? Math.max(1, Math.tan((fov * Math.PI) / 360) / Math.tan((cam.fov * Math.PI) / 360)) : 1;
+      smokeScale = muzzleSmokeOrigin(shot.eye, fwd, shot.up, cfg.masked ? null : m, cfg.masked ? 1 : rig.adsBlend, zoom, smoke);
+    }
+    if (cfg.fx) gunFx.emitShot({ weapon, muzzle: m, forward: fwd, casingDelay: shot.casingDelay, view: cam, smoke, smokeScale });
   };
   // moveX / moveZ: la cámara se desplaza (m/s) mientras avanza tras el disparo (correr de lado / adelante): la vaina
   // demorada y la trazadora deben seguir al arma
@@ -190,7 +202,11 @@ window.fpShot = async (cfg) => {
   if (cfg.sightLate) { rig.setSight(weapon, cfg.sightLate); rig.update(dt, info); }
   renderer.autoClear = true;
   drawWorld();
+  // masked: la mira con máscara no dibuja el arma (como en el juego, tarea 12)
+  const pivotShown = rig.pivot.visible;
+  if (cfg.masked) rig.pivot.visible = false;
   rig.render(renderer);
+  rig.pivot.visible = pivotShown;
   if (cfg.pin !== undefined) rig.cooking = false;
   const pk = rig.activePack;
   const marks = cfg.marker ? drawMarks(cfg, shot) : null;

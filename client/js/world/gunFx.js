@@ -187,10 +187,13 @@ export function createGunFx(scene, getMap, getViewer) {
    * negativa (PACK_NO_CASING) = sin vaina (el pack no reprodujo el disparo).
    * view: cámara de primera persona del tirador: la vaina demorada sale de donde esté el arma al expulsarla (la boca y
    * la dirección se guardan respecto a la cámara), no de donde estaba al disparar.
+   * smoke / smokeScale: dónde nace el humo y su tamaño (primera persona apuntando: centrado bajo la cruz y más tenue,
+   * muzzleProject.muzzleSmokeOrigin); sin dar, en la boca y entero.
    * @param {{ weapon: string, muzzle: {x:number,y:number,z:number}, forward: {x:number,y:number,z:number},
-   *   casingDelay?: number | null, view?: THREE.Camera | null }} shot
+   *   casingDelay?: number | null, view?: THREE.Camera | null, smoke?: {x:number,y:number,z:number} | null,
+   *   smokeScale?: number }} shot
    */
-  function emitShot({ weapon, muzzle, forward, casingDelay = null, view = null }) {
+  function emitShot({ weapon, muzzle, forward, casingDelay = null, view = null, smoke = null, smokeScale = 1 }) {
     if (!muzzle || !forward) return;
     const viewer = getViewer();
     if (viewer && Math.hypot(muzzle.x - viewer.x, muzzle.y - viewer.y, muzzle.z - viewer.z) > MAX_FX_DISTANCE) return;
@@ -204,10 +207,11 @@ export function createGunFx(scene, getMap, getViewer) {
     const rz = fx / rl;
 
     // Humo: un soplo rápido hacia delante y volutas que suben despacio
-    const amount = SMOKE[weapon] ?? 0.7;
+    const amount = (SMOKE[weapon] ?? 0.7) * (smokeScale > 0 ? smokeScale : 1);
+    const s = smoke || muzzle;
     if (amount > 0) {
-      spawnSmoke(muzzle.x + fx * 0.05, muzzle.y + fy * 0.05, muzzle.z + fz * 0.05, fx * 1.6, fy * 1.6 + 0.25, fz * 1.6, 0.05 * amount, 0.32 * amount, 0.55, 0.5);
-      spawnSmoke(muzzle.x, muzzle.y, muzzle.z, fx * 0.25 + (Math.random() - 0.5) * 0.15, 0.45, fz * 0.25, 0.04 * amount, 0.42 * amount, 1.3 + Math.random() * 0.5, 0.32);
+      spawnSmoke(s.x + fx * 0.05, s.y + fy * 0.05, s.z + fz * 0.05, fx * 1.6, fy * 1.6 + 0.25, fz * 1.6, 0.05 * amount, 0.32 * amount, 0.55, 0.5);
+      spawnSmoke(s.x, s.y, s.z, fx * 0.25 + (Math.random() - 0.5) * 0.15, 0.45, fz * 0.25, 0.04 * amount, 0.42 * amount, 1.3 + Math.random() * 0.5, 0.32);
     }
 
     // Vaina: sale de la ventana de expulsión (un poco atrás de la boca), hacia la derecha y arriba

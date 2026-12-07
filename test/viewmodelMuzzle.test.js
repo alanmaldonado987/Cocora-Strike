@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { muzzleBeforeImpact, projectViewmodelPoint, tracerVisualStart, TRACER_VIEW, claimShotVisual, SHOT_VISUAL_MAX_AGE_MS, toViewLocal, pinnedTracerStart } from '../client/js/player/muzzleProject.js';
+import { muzzleBeforeImpact, projectViewmodelPoint, tracerVisualStart, TRACER_VIEW, claimShotVisual, SHOT_VISUAL_MAX_AGE_MS, toViewLocal, pinnedTracerStart, muzzleSmokeOrigin, MUZZLE_SMOKE_VIEW } from '../client/js/player/muzzleProject.js';
 
 function cams() {
   const vm = new THREE.PerspectiveCamera(60, 16 / 9, 0.01, 6);
@@ -181,4 +181,56 @@ test('trazadora: el inicio pasa a coordenadas de la cámara del disparo (queda p
   cam.updateMatrixWorld(true);
   const w = cam.localToWorld(new THREE.Vector3(out.x, out.y, out.z));
   assert.ok(w.distanceTo(new THREE.Vector3(p.x, p.y, p.z)) < 1e-9, w.toArray().join());
+});
+
+test('humo de la boca: en cadera sale de la boca proyectada, entero', () => {
+  const eye = new THREE.Vector3(1, 1.6, 2);
+  const fwd = new THREE.Vector3(0, 0, -1);
+  const up = new THREE.Vector3(0, 1, 0);
+  const muzzle = new THREE.Vector3(1.18, 1.42, 1.4);
+  const out = new THREE.Vector3();
+  const scale = muzzleSmokeOrigin(eye, fwd, up, muzzle, 0, 1, out);
+  assert.equal(scale, 1);
+  assert.ok(out.distanceTo(muzzle) < 1e-9);
+});
+
+test('humo de la boca: apuntando (cualquier mira) va centrado bajo la cruz, a la profundidad de la boca y más tenue', () => {
+  const eye = new THREE.Vector3(1, 1.6, 2);
+  const fwd = new THREE.Vector3(0, 0, -1);
+  const up = new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(fwd, up);
+  // Boca un poco a la derecha y bajo la línea de mira (el arma ladeada o el sway): el humo salía de lado en la mira
+  const muzzle = new THREE.Vector3(1.05, 1.54, 1.45);
+  const out = new THREE.Vector3();
+  for (const mag of [1, 1.25, 3, 4, 9]) {
+    const scale = muzzleSmokeOrigin(eye, fwd, up, muzzle, 1, mag, out);
+    const d = out.clone().sub(eye);
+    assert.ok(Math.abs(d.dot(right)) < 1e-9, `mag ${mag}: sin desvío lateral`);
+    assert.ok(Math.abs(d.dot(fwd) - muzzle.clone().sub(eye).dot(fwd)) < 1e-9, 'a la profundidad de la boca');
+    const drop = muzzle.clone().sub(eye).dot(up);
+    assert.ok(Math.abs(d.dot(up) - drop * MUZZLE_SMOKE_VIEW.keepDrop) < 1e-9, 'bajo la cruz, con parte de la caída');
+    assert.ok(d.dot(up) < 0, 'por debajo de la cruz');
+    assert.ok(Math.abs(scale - MUZZLE_SMOKE_VIEW.adsScale / mag) < 1e-9, `mag ${mag}: x${scale}`);
+  }
+  // A medio apuntar: entre la boca y el punto centrado, sin saltos
+  muzzleSmokeOrigin(eye, fwd, up, muzzle, 0.5, 1, out);
+  const mid = out.clone();
+  const full = muzzleSmokeOrigin(eye, fwd, up, muzzle, 1, 1, new THREE.Vector3());
+  assert.ok(full < 1);
+  assert.ok(Math.abs(mid.clone().sub(eye).dot(right) - 0.5 * muzzle.clone().sub(eye).dot(right)) < 1e-9, 'la mitad del desvío');
+});
+
+test('humo de la boca: con la mira tapada (sin arma dibujada, sin boca) va centrado bajo la cruz a la distancia de siempre', () => {
+  const eye = new THREE.Vector3(0, 1.6, 0);
+  const fwd = new THREE.Vector3(1, 0, 0);
+  const up = new THREE.Vector3(0, 1, 0);
+  const out = new THREE.Vector3();
+  const scale = muzzleSmokeOrigin(eye, fwd, up, null, 1, 4, out);
+  const d = out.clone().sub(eye);
+  assert.ok(Math.abs(d.dot(fwd) - MUZZLE_SMOKE_VIEW.depth) < 1e-9);
+  assert.ok(Math.abs(d.dot(up) + MUZZLE_SMOKE_VIEW.drop * MUZZLE_SMOKE_VIEW.keepDrop) < 1e-9);
+  assert.ok(Math.abs(d.z) < 1e-9, 'centrado');
+  assert.ok(Math.abs(scale - MUZZLE_SMOKE_VIEW.adsScale / 4) < 1e-9);
+  // Sin boca y en cadera (el arma aún carga): el mismo punto centrado, entero
+  assert.equal(muzzleSmokeOrigin(eye, fwd, up, null, 0, 1, out), 1);
 });

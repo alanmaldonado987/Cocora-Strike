@@ -42,6 +42,60 @@ export function projectViewmodelPoint(pointInVmCamera, vmCamera, worldCamera, de
 }
 
 /**
+ * Humo de la boca propio en primera persona (world/gunFx.js, muzzleSmokeOrigin):
+ *  - keepDrop: fracción de la caída de la boca bajo la línea de mira que conserva al apuntar (como la trazadora).
+ *  - depth / drop: boca supuesta (m delante del ojo y bajo la línea de mira) cuando no hay boca dibujada (mira con
+ *    máscara: x4, nocturna, cazador... no dibujan el arma, tarea 12).
+ *  - adsScale: tamaño del humo apuntando del todo, dividido por los aumentos de la mira (en una mira de x4 el soplo a
+ *    medio metro del ojo llenaba el círculo): un soplo tenue que sube desde debajo de la cruz.
+ */
+export const MUZZLE_SMOKE_VIEW = Object.freeze({ keepDrop: 0.5, depth: 0.65, drop: 0.06, adsScale: 0.6 });
+
+/**
+ * Dónde nace el humo de un disparo propio en primera persona y a qué tamaño. En cadera, en la boca proyectada (la que se
+ * ve). Al apuntar (adsBlend → 1) se lleva a la línea del cañón vista desde el ojo: sin desvío lateral, a la profundidad
+ * de la boca y con parte de su caída (justo bajo la cruz, con cualquier mira), y más tenue cuanto más aumentos. Sin boca
+ * (mira con máscara, el arma no se dibuja) el mismo punto centrado a la distancia de MUZZLE_SMOKE_VIEW. Antes, sin boca
+ * se usaba un desfase fijo a la derecha y abajo: en las miras con máscara el humo salía a un lado del círculo.
+ * @param {{x:number,y:number,z:number}} eye ojo
+ * @param {{x:number,y:number,z:number}} forward dirección de la cámara (unitaria)
+ * @param {{x:number,y:number,z:number}} up arriba de la cámara (unitaria)
+ * @param {{x:number,y:number,z:number} | null} muzzle boca ya proyectada al mundo (null = no se dibuja el arma)
+ * @param {number} adsBlend 0 (cadera) .. 1 (apuntando)
+ * @param {number} magnification aumentos de la mira (1 = hierro, punto rojo)
+ * @param {{x:number,y:number,z:number}} out resultado
+ * @param {typeof MUZZLE_SMOKE_VIEW} [view]
+ * @returns {number} factor de tamaño del humo (1 = el de siempre)
+ */
+export function muzzleSmokeOrigin(eye, forward, up, muzzle, adsBlend, magnification, out, view = MUZZLE_SMOKE_VIEW) {
+  const a = Math.min(1, Math.max(0, adsBlend || 0));
+  let depth = view.depth;
+  let drop = -view.drop;
+  if (muzzle) {
+    const mx = muzzle.x - eye.x;
+    const my = muzzle.y - eye.y;
+    const mz = muzzle.z - eye.z;
+    depth = mx * forward.x + my * forward.y + mz * forward.z;
+    drop = mx * up.x + my * up.y + mz * up.z;
+  }
+  const k = drop * view.keepDrop;
+  const cx = eye.x + forward.x * depth + up.x * k;
+  const cy = eye.y + forward.y * depth + up.y * k;
+  const cz = eye.z + forward.z * depth + up.z * k;
+  if (muzzle) {
+    out.x = muzzle.x + (cx - muzzle.x) * a;
+    out.y = muzzle.y + (cy - muzzle.y) * a;
+    out.z = muzzle.z + (cz - muzzle.z) * a;
+  } else {
+    out.x = cx;
+    out.y = cy;
+    out.z = cz;
+  }
+  const ads = view.adsScale / Math.max(1, magnification || 1);
+  return 1 + (ads - 1) * a;
+}
+
+/**
  * Cómo se ve la trazadora propia en primera persona (tracerVisualStart):
  *  - adsKeepDrop: fracción de la caída de la boca bajo la línea de mira que conserva al apuntar del todo (0 = sale del
  *    ojo y se vería como un punto; 0.5 = una raya corta, ~10 px a 960x540, que sube recta a la cruz desde debajo).

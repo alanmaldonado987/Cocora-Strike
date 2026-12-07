@@ -21,8 +21,10 @@ import {
   hasLineOfSight,
   PLAYER_STATE,
   MOVE_MODE,
-  DEPLOY_CONFIG
+  DEPLOY_CONFIG,
+  CAMERA_FEEL_CONFIG
 } from '/shared/mapData.js';
+import { getSettings } from '../core/settings.js';
 import { DeployAimPreview } from './deployAim.js';
 import { createJavelinLock, findLockCandidate, stepJavelinLock } from '/shared/javelinLock.js';
 import {
@@ -38,7 +40,7 @@ import {
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
 import { planReload } from '/shared/reloadPlan.js';
-import { claimShotVisual } from './muzzleProject.js';
+import { claimShotVisual, muzzleSmokeOrigin } from './muzzleProject.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
@@ -54,8 +56,22 @@ const _fireTmp = new THREE.Vector3();
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
 const _fxQuat = new THREE.Quaternion();
-/** Efectos de un disparo propio (onShotFx): un solo objeto reutilizado. */
-const _fxShot = { weapon: '', muzzle: _fxMuzzle, forward: _fireCamDir, casingDelay: /** @type {number | null} */ (null), view: /** @type {THREE.Camera | null} */ (null) };
+const _fxSmoke = new THREE.Vector3();
+const _fxEye = new THREE.Vector3();
+const _fxUp = new THREE.Vector3();
+/**
+ * Efectos de un disparo propio (onShotFx): un solo objeto reutilizado. smoke / smokeScale: dónde nace el humo y su tamaño
+ * en primera persona (muzzleProject.muzzleSmokeOrigin: al apuntar, centrado bajo la cruz); null = en la boca, entero.
+ */
+const _fxShot = {
+  weapon: '',
+  muzzle: _fxMuzzle,
+  forward: _fireCamDir,
+  casingDelay: /** @type {number | null} */ (null),
+  view: /** @type {THREE.Camera | null} */ (null),
+  smoke: /** @type {THREE.Vector3 | null} */ (null),
+  smokeScale: 1
+};
 /**
  * Disparos propios en primera persona a la espera del eco del servidor: boca, cámara y apuntado del instante del
  * disparo (t < 0 = libre). main.js los usa para el inicio de la trazadora (muzzleProject.tracerVisualStart).
@@ -506,9 +522,22 @@ export const weaponMethods = {
     this.fpRig.triggerFire(this.equipped, suppressed);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
       let casingDelay = null;
+      _fxShot.smoke = null;
+      _fxShot.smokeScale = 1;
       if (this.viewMode === 'first') {
         // La boca real del arma del viewmodel (reproyectada al mundo); si no se puede, el desfase fijo de antes
-        if (this.getFirstPersonMuzzle(_fxMuzzle)) {
+        const seen = this.getFirstPersonMuzzle(_fxMuzzle);
+        // Humo: en cadera de la boca; apuntando, centrado bajo la cruz con cualquier mira (también las de máscara, que
+        // no dibujan el arma: antes salía del desfase fijo, a un lado del círculo) y más tenue con aumentos
+        this.camera.getWorldPosition(_fxEye);
+        _fxUp.set(0, 1, 0).applyQuaternion(this.camera.getWorldQuaternion(_fxQuat));
+        // Aumentos de ahora: el campo de visión de cadera frente al de la cámara (miras, zoom del francotirador)
+        const hipFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov;
+        const mag = Math.max(1, Math.tan((hipFov * Math.PI) / 360) / Math.tan((this.camera.fov * Math.PI) / 360));
+        const ads = seen ? this.fpRig.adsBlend || 0 : Math.max(this.fpRig.adsBlend || 0, this.aimingZoom ? 1 : 0);
+        _fxShot.smokeScale = muzzleSmokeOrigin(_fxEye, _fireCamDir, _fxUp, seen ? _fxMuzzle : null, ads, this.aimingZoom ? mag : 1, _fxSmoke);
+        _fxShot.smoke = _fxSmoke;
+        if (seen) {
           this.rememberShotVisual(_fireShotOrigin, _fxMuzzle, _fireCamDir);
         } else {
           _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();

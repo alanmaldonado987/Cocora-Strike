@@ -9,15 +9,18 @@
 //   - C4: se pega donde se pone (a placeReach m del ojo: suelo, pared, vehículo) o donde choca al lanzarlo suave, plano
 //     contra la superficie; pegado a un vehículo se mueve con él. Sin mecha: lo detona su dueño con el detonador
 //     (handleDetonate, todas sus cargas con un retardo de radio). Muerto el dueño, sigue puesto ORPHAN_C4_MS (nadie más
-//     lo detona) y se retira; si el dueño sale de la partida, se retira en el acto. Los bots no tienen detonador: su C4
-//     estalla solo botFuseMs después de lanzarlo.
+//     lo detona) y se retira; si el dueño sale de la partida, se retira en el acto. El detonador solo funciona con el C4 en mano
+//     (DETONATOR_MIN_EQUIP_MS tras sacarlo: subirlo y quitar el seguro). Los bots lo pulsan solos botFuseMs después
+//     de lanzarlo (mismo camino y mismo aviso que los jugadores; muerto el bot, su carga queda huérfana).
+//   - La ranura de lanzables no se cierra mientras el jugador tenga alguna carga, pegada o aún en vuelo
+//     (remoteChargesOf): con el último C4 lanzado, el detonador sigue a mano.
 //   - Límite de colocados por jugador (plantedLimit): al pasarse se retira el más viejo. Cadena: otra explosión cerca
 //     los hace estallar (applyBlast adelanta su espoleta, como con los demás).
 // Los clientes los reciben en la lista `placed` del world_tick (packPlaced; el códec solo la reenvía al cambiar).
 
 import { EXPLOSIVES, PLAYER_STATE, THROWABLE_WEAPON_ID, hasLineOfSight, getWaterDepthAt } from '../../shared/mapData.js';
 import { castGrenadeRay } from '../../shared/grenade.js';
-import { worldToVehicleLocal, vehicleLocalToWorld } from '../../shared/vehicles.js';
+import { worldToVehicleLocal, vehicleLocalToWorld, VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { isAlly } from '../../shared/teamMode.js';
 import {
   plantSpot,
@@ -27,6 +30,9 @@ import {
   packPlaced,
   ORPHAN_C4_MS,
   SENSOR_MAX_SLOPE,
+  DETONATOR_MIN_EQUIP_MS,
+  SENSOR_BODY_RADIUS,
+  segSegDist2,
   DETONATOR_DELAY_MS,
   DETONATOR_STAGGER_MS
 } from '../../shared/placedExplosives.js';
@@ -34,6 +40,8 @@ import { S2C } from '../../shared/protocol.js';
 import { rayHitsVehicle } from './vehicles.js';
 /** Un salto mayor que esto entre dos ticks es un teletransporte (aparecer, revivir): no barre el sensor. */
 const SENSOR_SWEEP_MAX = 3;
+/** Lo mismo para los vehículos (van más rápido: hasta ~120 km/h entre dos ticks). */
+const SENSOR_SWEEP_MAX_VEH = 7;
 /** El C4 queda separado de la superficie (m) lo justo para no hundirse en ella. */
 const STICK_OFFSET = 0.03;
 
@@ -49,6 +57,14 @@ export const placedExplosivesMethods = {
     if (!this.projectiles) return out;
     for (const pr of this.projectiles.values()) if (pr.placed && pr.owner === ownerId && pr.type === type) out.push(pr);
     return out;
+  },
+
+  /** Cargas remotas (C4) de un jugador de un tipo, pegadas o aún en vuelo: mientras quede alguna, su detonador sirve. */
+  remoteChargesOf(ownerId, type) {
+    let n = 0;
+    if (!this.projectiles) return n;
+    for (const pr of this.projectiles.values()) if (pr.owner === ownerId && pr.type === type && (pr.stuck || pr.sticky)) n++;
+    return n;
   },
 
   /** Al colocar uno nuevo: si se pasa del tope, se retiran los más viejos (sin explotar). */
@@ -192,6 +208,13 @@ export const placedExplosivesMethods = {
       pr.lnz = _ln.z;
     }
     if (pr.owner) this.enforcePlantedLimit(pr.owner, pr.type);
+    // Si la ranura se llegó a cerrar (p. ej. un cliente antiguo), con una carga pegada vuelve a abrirse con el C4
+    const o = pr.owner ? this.players.get(pr.owner) : null;
+    const slot = o?.weapons?.[THROWABLE_WEAPON_ID];
+    if (slot && !slot.unlocked && o.alive) {
+      slot.unlocked = true;
+      o.weaponSkins = { ...o.weaponSkins, [THROWABLE_WEAPON_ID]: pr.type };
+    }
     return pr;
   },
 
@@ -252,6 +275,11 @@ export const placedExplosivesMethods = {
     }
     if (pr.remote && pr.fuseAt === Infinity && pr.owner) {
       const owner = this.players.get(pr.owner);
+      // Bot: pulsa su detonador cuando toca (si sigue vivo; si no, la carga queda huérfana como la de cualquiera)
+      if (owner && pr.botDetonateAt && now >= pr.botDetonateAt && owner.alive) {
+        this.detonateChargesOf(owner, now);
+        return;
+      }
       if (!owner) {
         this.projectiles.delete(pr.id); // salió de la partida: nadie la puede detonar ya
         return;
@@ -286,6 +314,48 @@ export const placedExplosivesMethods = {
       const height = this.getParticipantHeight ? this.getParticipantHeight(t) : 1.8;
       if (sensorCrossed(s, x0, z0, t.x, t.z, Math.min(y0, t.y), height)) return true;
     }
+    // Vehículos con algún enemigo dentro: sus círculos de carrocería barridos contra la línea
+    if (this.vehicles) {
+      for (const veh of this.vehicles.values()) {
+        if (veh.destroyedAt || !this.vehicleCarriesEnemy(veh, pr.owner, owner)) continue;
+        if (this.vehicleCrossesSensor(veh, s)) return true;
+      }
+    }
+    return false;
+  },
+
+  /** ¿Va dentro alguien que no sea el dueño ni de su equipo? */
+  vehicleCarriesEnemy(veh, ownerId, owner) {
+    for (const id of veh.occupants || []) {
+      if (!id || id === ownerId) continue;
+      const t = this.players.get(id);
+      if (t && t.alive && !(owner && isAlly(owner, t))) return true;
+    }
+    return false;
+  },
+
+  /** Los círculos de la carrocería, del tick anterior a este, contra la línea del sensor (s: sensorEnd). */
+  vehicleCrossesSensor(veh, s) {
+    const type = VEHICLE_TYPES[veh.type];
+    if (!type) return false;
+    const last = this._sensorPrevVeh?.get(veh.id);
+    const moved = last && Math.hypot(last.x - veh.x, last.z - veh.z) <= SENSOR_SWEEP_MAX_VEH;
+    const fx = Math.sin(veh.heading || 0);
+    const fz = Math.cos(veh.heading || 0);
+    const ux = s.bx - s.ax;
+    const uz = s.bz - s.az;
+    const l2 = ux * ux + uz * uz;
+    const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((veh.x - s.ax) * ux + (veh.z - s.az) * uz) / l2)) : 0;
+    const y = s.ay + (s.by - s.ay) * t;
+    if (y < veh.y - 0.3 || y > veh.y + (type.height || 2)) return false;
+    for (const c of type.bodyCircles || []) {
+      const x1 = veh.x + fx * c.z;
+      const z1 = veh.z + fz * c.z;
+      const x0 = moved ? last.x + fx * c.z : x1;
+      const z0 = moved ? last.z + fz * c.z : z1;
+      const r = c.r + SENSOR_BODY_RADIUS * 0.5;
+      if (segSegDist2(x0, z0, x1, z1, s.ax, s.az, s.bx, s.bz) <= r * r) return true;
+    }
     return false;
   },
 
@@ -304,19 +374,39 @@ export const placedExplosivesMethods = {
       e.z = t.z;
     }
     if (prev.size > this.players.size) for (const id of prev.keys()) if (!this.players.has(id)) prev.delete(id);
+    if (!this.vehicles) return;
+    this._sensorPrevVeh ??= new Map();
+    const pv = this._sensorPrevVeh;
+    for (const veh of this.vehicles.values()) {
+      let e = pv.get(veh.id);
+      if (!e) {
+        e = { x: 0, z: 0 };
+        pv.set(veh.id, e);
+      }
+      e.x = veh.x;
+      e.z = veh.z;
+    }
   },
 
   /**
    * El jugador pulsa el detonador: todas sus cargas C4 estallan (retardo de radio, una tras otra). Devuelve si había
-   * alguna. Solo el dueño, vivo.
+   * alguna. Solo el dueño, vivo y con el C4 en mano desde hace DETONATOR_MIN_EQUIP_MS (subirlo y quitar el seguro).
    */
   handleDetonate(socketId, now = Date.now()) {
     const p = this.players.get(socketId);
     if (!p || !p.alive || p.spectating || !this.projectiles) return false;
+    if (p.equipped !== THROWABLE_WEAPON_ID || !EXPLOSIVES[p.weaponSkins?.[THROWABLE_WEAPON_ID]]?.remote) return false;
+    if (now - (p.equippedAt || 0) < DETONATOR_MIN_EQUIP_MS) return false;
+    return this.detonateChargesOf(p, now);
+  },
+
+  /** Todas las cargas pegadas de p estallan con el retardo de radio; aviso del detonador a todos. */
+  detonateChargesOf(p, now) {
     let i = 0;
     for (const pr of this.projectiles.values()) {
       if (!pr.remote || !pr.stuck || pr.owner !== p.id || pr.fuseAt !== Infinity) continue;
       pr.fuseAt = now + DETONATOR_DELAY_MS + i * DETONATOR_STAGGER_MS;
+      pr.botDetonateAt = 0;
       i++;
     }
     if (i === 0) return false;
@@ -330,7 +420,7 @@ export const placedExplosivesMethods = {
     if (!p || p.weaponSkins?.[THROWABLE_WEAPON_ID] === undefined) return;
     const type = p.weaponSkins[THROWABLE_WEAPON_ID];
     if (!EXPLOSIVES[type]?.remote || (p.throwables?.[type] || 0) > 0) return;
-    if (this.plantedOf(p.id, type).length > 0) return;
+    if (this.remoteChargesOf(p.id, type) > 0) return; // queda alguna (pegada o en vuelo): el detonador sigue
     this.selectNextThrowable(p);
   },
 

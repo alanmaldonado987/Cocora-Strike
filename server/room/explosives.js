@@ -64,6 +64,9 @@ export const explosivesMethods = {
     this.areaEffects = [];
     this.nextProjectileId = 1;
     this.nextAreaId = 1;
+    // Posiciones del tick anterior para el sensor de la Claymore (placedExplosives.js)
+    this._sensorPrev = null;
+    this._sensorPrevVeh = null;
   },
 
   spawnProjectile(type, owner, x, y, z, vx, vy, vz, now, gravity = EXPLOSIVE_GRAVITY) {
@@ -109,7 +112,7 @@ export const explosivesMethods = {
       if (!this.plantClaymore(p, aim, now, type)) return false;
       p.throwables = { ...p.throwables, [type]: count - 1 };
       this.afterThrowableUsed(p, type, cfg);
-      this.io.emit(S2C.PLAYER_THREW, { playerId: p.id, type });
+      this.io.emit(S2C.PLAYER_THREW, { playerId: p.id, type, placed: true });
       return true;
     }
     p.throwables = { ...p.throwables, [type]: count - 1 };
@@ -130,9 +133,10 @@ export const explosivesMethods = {
     // C4: pegado donde se pone o lanzado suave (se pega donde choca); los bots no tienen detonador (estalla solo)
     if (cfg.place === 'c4') {
       const pr = this.placeOrThrowCharge(p, origin, dir, now, type, target, { x: v.x + (p.vx || 0) * 0.5, y: v.y, z: v.z + (p.vz || 0) * 0.5 });
-      if (p.isBot) pr.fuseAt = now + (cfg.botFuseMs || 2500);
+      // Los bots pulsan su detonador solos al rato (placedExplosives.updatePlaced → detonateChargesOf)
+      if (p.isBot) pr.botDetonateAt = now + (cfg.botFuseMs || 2500);
       this.afterThrowableUsed(p, type, cfg);
-      this.io.emit(S2C.PLAYER_THREW, { playerId: p.id, type });
+      this.io.emit(S2C.PLAYER_THREW, { playerId: p.id, type, placed: Boolean(pr.stuck) });
       return true;
     }
     const sx = origin.x + dir.x * 0.45;
@@ -147,7 +151,7 @@ export const explosivesMethods = {
 
     this.afterThrowableUsed(p, type, cfg);
     // Los demás ven el gesto (antes no les llegaba nada: el lanzamiento no es un disparo)
-    this.io.emit(S2C.PLAYER_THREW, { playerId: p.id, type });
+    this.io.emit(S2C.PLAYER_THREW, { playerId: p.id, type, placed: false });
     return true;
   },
 
@@ -158,7 +162,8 @@ export const explosivesMethods = {
   afterThrowableUsed(p, type, cfg) {
     // En la práctica los explosivos no se acaban: el que se lanza vuelve a la mochila
     if (this.practice && !p.isBot) p.throwables = { ...p.throwables, [type]: cfg.maxCarry };
-    if (p.throwables[type] <= 0 && !(cfg.remote && this.plantedOf(p.id, type).length > 0)) this.selectNextThrowable(p);
+    // (las que aún vuelan cuentan: al pegarse se detonan con esta misma ranura)
+    if (p.throwables[type] <= 0 && !(cfg.remote && this.remoteChargesOf(p.id, type) > 0)) this.selectNextThrowable(p);
   },
 
   /**
@@ -213,7 +218,7 @@ export const explosivesMethods = {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
     if (!THROWABLE_TYPES.includes(type)) return;
-    const detonator = EXPLOSIVES[type]?.remote && this.plantedOf(p.id, type).length > 0;
+    const detonator = EXPLOSIVES[type]?.remote && this.remoteChargesOf(p.id, type) > 0;
     if ((p.throwables?.[type] || 0) <= 0 && !detonator) return;
     p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: type };
   },
@@ -298,7 +303,7 @@ export const explosivesMethods = {
     }
     // El sensor de la Claymore barre el cuerpo desde la posición del tick anterior
     if (claymores) this.rememberSensorPositions();
-    else if (this._sensorPrev) this._sensorPrev = null;
+    else if (this._sensorPrev || this._sensorPrevVeh) this._sensorPrev = this._sensorPrevVeh = null;
     this.updateAreaEffects(dt, now);
   },
 

@@ -21,12 +21,14 @@ export const PLANT_FALLBACK = 0.3;
 const PLANT_MAX_STEP = 0.6;
 const PLANT_MAX_SLOPE = 0.3;
 /** Práctica: tope de colocados por jugador (no se acaban, pero tantos a la vez solo pesan). */
-export const PRACTICE_PLANTED_CAP = 8;
+export const PRACTICE_PLANTED_CAP = 20;
 /** C4 de un jugador muerto: sigue puesto (nadie más lo puede detonar) y desaparece pasado este tiempo. */
 export const ORPHAN_C4_MS = 180_000;
 /** Retardo de radio del detonador (ms) a la primera carga y entre cargas. */
 export const DETONATOR_DELAY_MS = 120;
 export const DETONATOR_STAGGER_MS = 110;
+/** El detonador se pulsa con el C4 en mano al menos este tiempo (subirlo y quitar el seguro: fpThrow.stepDetonator). */
+export const DETONATOR_MIN_EQUIP_MS = 250;
 
 /**
  * Dónde se planta la Claymore: en el suelo delante (yaw del jugador), probando PLANT_TRIES. probe trae el mapa en

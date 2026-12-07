@@ -89,9 +89,12 @@ export const S2C = Object.freeze({
   AREA_EFFECT: 'area_effect',
   STUNNED: 'stunned',
   PLAYER_BURNING: 'player_burning',
-  /** Alguien lanzó o colocó un explosivo: { playerId, type } (gesto en tercera persona: lanzar o agacharse a colocar). */
+  /**
+   * Alguien lanzó o colocó un explosivo: { playerId, type, placed } (gesto en tercera persona: agacharse a colocar si
+   * placed, si no lanzar).
+   */
   PLAYER_THREW: 'player_threw',
-  /** Alguien pulsó su detonador de C4: { playerId } (clic y gesto en tercera persona). */
+  /** Alguien pulsó su detonador de C4: { playerId } (su avatar saca el detonador y lo pulsa; se oye el clic cerca). */
   EXPLOSIVE_DETONATOR: 'explosive_detonator',
   RETURNED_TO_LOBBY: 'returned_to_lobby',
   KICKED: 'kicked',

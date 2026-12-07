@@ -14,9 +14,10 @@ import {
   packPlaced,
   unpackPlaced,
   ORPHAN_C4_MS,
-  PRACTICE_PLANTED_CAP
+  PRACTICE_PLANTED_CAP,
+  DETONATOR_MIN_EQUIP_MS
 } from '../shared/placedExplosives.js';
-import { C2S } from '../shared/protocol.js';
+import { C2S, S2C } from '../shared/protocol.js';
 import { sanitizers, RATE_LIMITS } from '../server/validation.js';
 
 const CLAYMORE = 'glb:landmine';
@@ -92,6 +93,9 @@ function run(room, from, ms) {
 function giveC4(room, p, n = 3) {
   room.givePracticeThrowables(p, C4);
   p.throwables = { ...p.throwables, [C4]: n };
+  // El C4 en mano desde hace rato (el detonador exige tenerlo en mano: handleDetonate)
+  p.equipped = THROWABLE_WEAPON_ID;
+  p.equippedAt = 0;
 }
 function giveClaymore(room, p, n = 2) {
   room.givePracticeThrowables(p, CLAYMORE);
@@ -571,6 +575,215 @@ test('red: el detonador se valida (sin datos) y tiene límite de mensajes', () =
   assert.deepEqual(sanitizers[C2S.PLAYER_DETONATE]({}), {});
   assert.deepEqual(sanitizers[C2S.PLAYER_DETONATE](undefined), {});
   assert.ok(RATE_LIMITS[C2S.PLAYER_DETONATE] > 0 && RATE_LIMITS[C2S.PLAYER_DETONATE] <= 6);
+});
+
+// ------------------------------------------------------------------ revisión (bucle 1)
+
+test('C4: el último, lanzado al aire, se pega y se puede detonar (la ranura no se cierra mientras vuela)', () => {
+  const { room, p, events } = makeRoom({ bots: 0 });
+  try {
+    const c = findFlat(room);
+    placeAt(p, room, c.x, c.z);
+    p.yaw = Math.PI / 2;
+    giveC4(room, p, 1);
+    const now = Date.now();
+    room.throwExplosive(p, eye(p), { x: 1, y: 0, z: 0 }, now);
+    assert.equal(p.throwables[C4], 0);
+    assert.equal(p.weapons[THROWABLE_WEAPON_ID].unlocked, true, 'en vuelo: la ranura sigue (será el detonador)');
+    assert.equal(p.equipped, THROWABLE_WEAPON_ID);
+    assert.equal(p.weaponSkins[THROWABLE_WEAPON_ID], C4);
+    run(room, now, 3000);
+    assert.equal(placedOf(room, C4).length, 1, 'se pegó');
+    room.handleSelectThrowable('p1', C4);
+    room.handleSwitchWeapon('p1', THROWABLE_WEAPON_ID);
+    p.equippedAt = 0;
+    assert.equal(room.handleDetonate('p1'), true, 'se detona');
+    run(room, Date.now(), 600);
+    assert.equal(placedOf(room, C4).length, 0);
+    assert.ok(events.some((e) => e.ev === S2C.EXPLOSION && e.payload.type === C4));
+    assert.equal(p.weapons[THROWABLE_WEAPON_ID].unlocked, false, 'sin cargas ni C4: la ranura se guarda');
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});
+
+test('C4: detonar las pegadas mientras otra vuela no cierra la ranura; la que vuela se detona después', () => {
+  const { room, p } = makeRoom({ bots: 0 });
+  try {
+    const c = findFlat(room);
+    placeAt(p, room, c.x, c.z);
+    p.yaw = Math.PI / 2;
+    giveC4(room, p, 2);
+    const now = Date.now();
+    room.throwExplosive(p, eye(p), DOWN, now); // pegada a los pies
+    // La última, lejos y hacia atrás (fuera del alcance de la cadena), aún en vuelo al detonar
+    placeAt(p, room, c.x - 4, c.z);
+    p.yaw = -Math.PI / 2;
+    room.throwExplosive(p, eye(p), { x: -1, y: 0, z: 0 }, now + 10);
+    assert.equal(placedOf(room, C4).length, 1);
+    assert.equal(room.handleDetonate('p1', now + 20), true);
+    run(room, now + 20, 300); // estalla la pegada (y la que vuela cae y se pega)
+    assert.equal(p.weapons[THROWABLE_WEAPON_ID].unlocked, true, 'queda una: la ranura sigue');
+    run(room, now + 400, 2500);
+    p.hp = 100;
+    const left = placedOf(room, C4);
+    assert.equal(left.length, 1, 'la que volaba quedó pegada');
+    assert.equal(room.handleDetonate('p1', now + 3000), true);
+    run(room, now + 3000, 500);
+    assert.equal(placedOf(room, C4).length, 0);
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});
+
+test('C4: el detonador exige el C4 en mano (con un fusil, otro lanzable o recién sacado, no)', () => {
+  const { room, p } = makeRoom({ bots: 0 });
+  try {
+    const c = findFlat(room);
+    placeAt(p, room, c.x, c.z);
+    giveC4(room, p, 2);
+    const now = Date.now();
+    room.throwExplosive(p, eye(p), DOWN, now);
+    p.weapons.assault_rifle.unlocked = true;
+    p.equipped = 'assault_rifle';
+    assert.equal(room.handleDetonate('p1', now + 2000), false, 'con el fusil');
+    p.equipped = THROWABLE_WEAPON_ID;
+    p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: 'v2:granada-humo' };
+    assert.equal(room.handleDetonate('p1', now + 2000), false, 'con la de humo en mano');
+    p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: C4 };
+    room.handleSwitchWeapon('p1', 'assault_rifle');
+    room.handleSwitchWeapon('p1', THROWABLE_WEAPON_ID);
+    assert.equal(room.handleDetonate('p1', p.equippedAt + 50), false, 'recién sacado (el seguro aún puesto)');
+    assert.equal(room.handleDetonate('p1', p.equippedAt + DETONATOR_MIN_EQUIP_MS + 10), true);
+    assert.equal(placedOf(room, C4).length, 1, 'aún sin estallar (retardo de radio)');
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});
+
+test('bots: su C4 lo detona el bot con el mismo camino (evento del detonador); muerto antes, queda huérfano', () => {
+  const { room, events } = makeRoom({ bots: 1 });
+  try {
+    const bot = stillBot(room);
+    const c = findFlat(room);
+    placeAt(bot, room, c.x, c.z);
+    bot.weapons[THROWABLE_WEAPON_ID].unlocked = true;
+    bot.throwables = { [C4]: 2 };
+    bot.weaponSkins = { ...bot.weaponSkins, [THROWABLE_WEAPON_ID]: C4 };
+    const now = Date.now();
+    room.throwExplosive(bot, eye(bot), { x: 0, y: 1, z: 0 }, now, { x: c.x + 6, y: bot.y, z: c.z });
+    run(room, now, (EXPLOSIVES[C4].botFuseMs || 0) + 1200);
+    assert.equal([...room.projectiles.values()].filter((q) => q.type === C4).length, 0, 'estalló');
+    assert.ok(events.some((e) => e.ev === S2C.EXPLOSIVE_DETONATOR && e.payload.playerId === bot.id), 'el bot pulsó su detonador');
+    // Muerto antes de detonar: su carga queda (regla de huérfanos)
+    const t2 = now + 10000;
+    room.throwExplosive(bot, eye(bot), { x: 0, y: 1, z: 0 }, t2, { x: c.x + 6, y: bot.y, z: c.z });
+    run(room, t2, 1200);
+    bot.alive = false;
+    run(room, t2 + 1250, (EXPLOSIVES[C4].botFuseMs || 0) + 500);
+    assert.equal(placedOf(room, C4, bot.id).length, 1, 'sigue puesta');
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});
+
+test('Claymore: un vehículo con un enemigo dentro que cruza el sensor la hace estallar (con solo el dueño, no)', () => {
+  const { room, p } = makeRoom({ bots: 1 });
+  try {
+    const bot = stillBot(room);
+    const veh = [...room.vehicles.values()].find((v) => v.type === 'hummer') || [...room.vehicles.values()][0];
+    const c = findFlat(room);
+    placeAt(p, room, c.x, c.z);
+    p.yaw = Math.PI / 2;
+    giveClaymore(room, p, 2);
+    const now = Date.now();
+    room.throwExplosive(p, eye(p), { x: 1, y: 0, z: 0 }, now);
+    const [m] = placedOf(room, CLAYMORE);
+    let t = run(room, now, 1700);
+    const vy = room.map.getTerrainHeightAt(m.x + 2, c.z);
+    const at = (z) => Object.assign(veh, { x: m.x + 2, z, y: vy, heading: 0, pitch: 0, roll: 0, destroyedAt: 0 });
+    // Solo el dueño dentro: pasa sin que estalle
+    veh.occupants = veh.occupants.map(() => null);
+    veh.occupants[0] = p.id;
+    at(c.z + 2.5);
+    room.updateExplosives(0.05, (t += 50));
+    at(c.z - 2.5);
+    room.updateExplosives(0.05, (t += 50));
+    assert.ok(room.projectiles.has(m.id), 'el dueño conduce sin activarla');
+    veh.occupants[0] = null;
+    veh.occupants[1] = bot.id;
+    at(c.z + 2.5);
+    room.updateExplosives(0.05, (t += 50));
+    at(c.z - 2.5);
+    room.updateExplosives(0.05, (t += 50));
+    assert.equal(room.projectiles.has(m.id), false, 'con un enemigo dentro estalla');
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});
+
+test('red: player_threw dice si se colocó o se lanzó (gesto de los demás)', () => {
+  const { room, p, events } = makeRoom({ bots: 0 });
+  try {
+    const c = findFlat(room);
+    placeAt(p, room, c.x, c.z);
+    p.yaw = Math.PI / 2;
+    giveC4(room, p, 3);
+    giveClaymore(room, p, 1);
+    const now = Date.now();
+    room.throwExplosive(p, eye(p), DOWN, now);
+    room.givePracticeThrowables(p, C4);
+    room.throwExplosive(p, eye(p), { x: 1, y: 0, z: 0 }, now + 10);
+    const threw = events.filter((e) => e.ev === S2C.PLAYER_THREW).map((e) => e.payload);
+    assert.deepEqual(threw.map((t) => t.placed), [true, false]);
+    p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: CLAYMORE };
+    p.throwables[CLAYMORE] = 1;
+    room.throwExplosive(p, eye(p), { x: 1, y: 0, z: 0 }, now + 20);
+    assert.equal(events.filter((e) => e.ev === S2C.PLAYER_THREW).pop().payload.placed, true);
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});
+
+test('sala: resetExplosives olvida las posiciones del sensor; práctica con tope 20 por tipo', () => {
+  const { room } = makeRoom({ bots: 0 });
+  try {
+    room._sensorPrev = new Map([['x', { x: 0, y: 0, z: 0 }]]);
+    room.resetExplosives();
+    assert.ok(!room._sensorPrev);
+    assert.equal(PRACTICE_PLANTED_CAP, 20);
+  } finally {
+    clearInterval(room.tickInterval);
+  }
+});
+
+test('red: quien entra a mitad de partida recibe un C4 pegado a un vehículo', () => {
+  const { room, p, events } = makeRoom({ bots: 0 });
+  try {
+    const veh = [...room.vehicles.values()].find((v) => v.type === 'hummer') || [...room.vehicles.values()][0];
+    const c = findFlat(room);
+    Object.assign(veh, { x: c.x + 2.4, z: c.z, y: room.map.getTerrainHeightAt(c.x + 2.4, c.z), heading: 0, pitch: 0, roll: 0 });
+    placeAt(p, room, c.x, c.z);
+    giveC4(room, p, 1);
+    const to = { x: veh.x - p.x, y: veh.y + 0.9 - (p.y + 1.6), z: veh.z - p.z };
+    const len = Math.hypot(to.x, to.y, to.z);
+    room.throwExplosive(p, eye(p), { x: to.x / len, y: to.y / len, z: to.z / len }, Date.now());
+    assert.equal(placedOf(room, C4)[0]?.vehicleId, veh.id);
+    // Varios ticks (sin cambios: ya no se reenvía) y entra alguien
+    for (let i = 0; i < 3; i++) room.tick();
+    room.addHumanPlayer({ id: 'p9', emit() {} }, 'Tarde');
+    events.length = 0;
+    room.tick();
+    const tick = events.find((e) => e.ev === S2C.WORLD_TICK);
+    assert.ok(tick, 'hubo world_tick');
+    const got = new WorldTickDecoder().decode(tick.payload).placed;
+    assert.ok(got, 'trae la lista de colocados');
+    const u = unpackPlaced(got.find((a) => a[1] === C4));
+    assert.equal(u.vehicleId, veh.id);
+    assert.ok(Math.abs(u.lx) > 0.3 || Math.abs(u.lz) > 0.3, 'en ejes del vehículo');
+  } finally {
+    clearInterval(room.tickInterval);
+  }
 });
 
 test('códec: los colocados viajan solo al cambiar y en el fotograma clave; uno nuevo los recibe', () => {

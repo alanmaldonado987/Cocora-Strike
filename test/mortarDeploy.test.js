@@ -182,6 +182,7 @@ test('M2 emplazada: la recarga abre la tapa, pone la cinta, cierra y monta; las 
   const zs = atLever.filter((r) => r.x < minX + 1e-9).map((r) => r.z);
   pulled = Math.max(...zs) - Math.min(...zs);
   assert.ok(worst < 0.01, `salto de ${worst.toFixed(4)} m`);
+  // cover queda reservado (la tapa no es pieza aparte en el modelo): se comprueba la fase, no se dibuja
   assert.ok(maxCover > 0.95, 'la tapa se abre del todo');
   assert.ok(beltSeen, 'se ve la cinta nueva');
   assert.ok(pulled > 0.08, `la palanca de montar va atrás (${pulled.toFixed(3)} m)`);

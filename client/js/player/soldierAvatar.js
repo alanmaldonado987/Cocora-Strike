@@ -1267,11 +1267,17 @@ export function createSoldierAvatar(
       cradle.getWorldQuaternion(_qa);
       let [gripR, gripL] = prop.userData.grips;
       // Recarga: la izquierda abre la tapa y mete la cinta; la derecha monta con la palanca (deployHands.js)
+      const belt = prop.userData.belt;
       if (st.reloadP >= 0) {
         sampleTripodReload(st.reloadP, gripR, gripL, tripodReload);
         gripR = tripodReload.right;
         gripL = tripodReload.left;
-      }
+        // La cinta nueva cuelga de la izquierda mientras la sube a la bandeja
+        if (belt) {
+          belt.visible = tripodReload.belt;
+          if (belt.visible) belt.position.copy(gripL);
+        }
+      } else if (belt) belt.visible = false;
       solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, cradle.localToWorld(_target.copy(gripR)), hbT);
       if (tpl.rightHandRel) slerpBoneToWorldQuat(rightHand, _qb.copy(_qa).multiply(tpl.rightHandRel), hbT);
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, cradle.localToWorld(_target.copy(gripL)), hbT);
@@ -1284,7 +1290,8 @@ export function createSoldierAvatar(
     const wSpec = WEAPONS[weaponId];
     let el = st.deployElevDeg;
     if (el == null) {
-      const down = Math.min(1.2, Math.max(0.02, -st.pitch));
+      // (mirando al horizonte o al cielo, el alcance máximo, como deployAim; antes se quedaba en ~106 m)
+      const down = Math.min(1.2, Math.max(0.004, -st.pitch));
       el = lobElevationDeg(wSpec.projectile, 2.2 / Math.tan(down) - 4, wSpec);
     }
     // Mientras se planta, el tubo pasa de tumbado (llevado) a la elevación de tiro

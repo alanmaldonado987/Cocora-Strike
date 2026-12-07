@@ -363,6 +363,12 @@ function createTripodProp(weaponId, spec) {
   group.add(cradle);
   group.position.set(spec.gripAt.x, 0, spec.gripAt.z);
   group.userData.cradle = cradle;
+  // Cinta nueva de la recarga (tarea 18): tira de cartuchos que cuelga de la mano izquierda (deployHands.sampleTripodReload)
+  const belt = new THREE.Mesh(geo('m2Belt', () => new THREE.BoxGeometry(0.05, 0.3, 0.018).translate(0, -0.13, 0)), mat('m2Belt', 0xb08d3c, 0.45, 0.7));
+  belt.name = 'm2_reload_belt';
+  belt.visible = false;
+  cradle.add(belt);
+  group.userData.belt = belt;
   group.userData.muzzleTip = model.userData.muzzleTip || null;
   // Boca real del cañón (si no coincide con muzzleTip, que sigue siendo el origen del disparo) y su fogonazo: el arma de
   // la mano se oculta al emplazarla, así que el trípode lleva el suyo (soldierAvatar.triggerFireEffect)

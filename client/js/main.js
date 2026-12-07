@@ -404,7 +404,7 @@ function emitHeavyLaunchFx(data) {
   const entry = self ? null : net.remotePlayers.get(data.shooterId);
   const avatar = self ? localPlayer.avatar : entry?.avatar;
   if (wSpec.deploy === 'mortar') {
-    if (avatar?.triggerDeployBlast?.(_blastPos, _blastDir)) explosivesFx.launchBlast(wSpec.projectile === 'tatuco' ? 'tatuco' : 'mortar', _blastPos, _blastDir);
+    if (avatar?.triggerDeployBlast?.(_blastPos, _blastDir)) explosivesFx.launchBlast(wSpec.projectile === 'tatuco' ? 'tatuco' : 'mortar', _blastPos, _blastDir, blastDistance(_blastPos));
     return;
   }
   if (wSpec.projectile !== 'rocket' && wSpec.projectile !== 'javelin') return;
@@ -412,14 +412,20 @@ function emitHeavyLaunchFx(data) {
   const pitch = self ? localPlayer.pitch : entry?.pitch || 0;
   if (self) localPlayer.camera.getWorldDirection(_blastDir);
   else _blastDir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-  // Cola del tubo: al hombro derecho, medio metro por detrás de los ojos
+  // Cola del tubo: al hombro derecho, medio metro por detrás; a la altura del origen del disparo (los ojos o la boca del
+  // tubo al hombro, validado por el servidor): vale de pie, agachado o cuerpo a tierra
   const px = self ? localPlayer.x : avatar?.root.position.x ?? data.origin.x;
-  const py = self ? localPlayer.y : avatar?.root.position.y ?? data.origin.y - 1.5;
   const pz = self ? localPlayer.z : avatar?.root.position.z ?? data.origin.z;
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
-  _blastPos.set(px - cy * 0.18, py + 1.5, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
-  explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir);
+  _blastPos.set(px - cy * 0.18, data.origin.y - 0.05, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
+  explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
+}
+
+/** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
+function blastDistance(p) {
+  const c = localPlayer.camera.position;
+  return Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
 }
 /** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
 const C4_TYPE = 'v2:bomba-mochila';

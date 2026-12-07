@@ -94,7 +94,23 @@ export const TRIPOD_RELOAD = Object.freeze({ coverOpen: 0.18, beltIn: 0.5, cover
 const _tA = { x: 0, y: 0, z: 0 };
 const _tB = { x: 0, y: 0, z: 0 };
 const _tC = { x: 0, y: 0, z: 0 };
+const _beltFrom = { x: 0, y: 0, z: 0 };
+const _beltTo = { x: 0, y: 0, z: 0 };
+const _lever = { x: 0, y: 0, z: 0 };
 const between = (a, b, p) => smooth((p - a) / (b - a));
+/** Tapa del cajón (abierta k 0..1), relativa a la empuñadura derecha, en o. */
+const coverAt = (gripR, k, o) => {
+  o.x = gripR.x + 0.02;
+  o.y = gripR.y + 0.13 + 0.09 * k;
+  o.z = gripR.z + 0.2 - 0.05 * k;
+  return o;
+};
+const set3 = (o, x, y, z) => {
+  o.x = x;
+  o.y = y;
+  o.z = z;
+  return o;
+};
 
 /**
  * Manos de la M2 emplazada durante la recarga, en el marco de la cuna (+Z hacia la boca, +Y arriba, +X a la izquierda
@@ -103,40 +119,35 @@ const between = (a, b, p) => smooth((p - a) / (b - a));
  * @param {{x:number,y:number,z:number}} gripR empuñadura derecha
  * @param {{x:number,y:number,z:number}} gripL empuñadura izquierda
  * @param {{ right: {x:number,y:number,z:number}, left: {x:number,y:number,z:number}, cover: number, belt: boolean }} out
- *   cover: tapa abierta 0..1; belt: la cinta nueva se ve en la mano / entrando
+ *   belt: la cinta nueva se ve en la mano (la dibuja soldierAvatar); cover: cuánto está abierta la tapa 0..1 (reservado:
+ *   la tapa del cajón no es pieza aparte en el GLB de la M2; lo cuentan la mano que sube y el golpe al cerrar)
  */
 export function sampleTripodReload(p, gripR, gripL, out) {
   const R = TRIPOD_RELOAD;
   // Tapa encima del cajón, delante de las empuñaduras; la cinta entra por la izquierda; palanca a la derecha
-  const coverAt = (k, o) => {
-    o.x = gripR.x + 0.02;
-    o.y = gripR.y + 0.13 + 0.09 * k;
-    o.z = gripR.z + 0.2 - 0.05 * k;
-    return o;
-  };
-  const beltFrom = { x: gripR.x + 0.32, y: gripR.y - 0.12, z: gripR.z + 0.22 };
-  const beltTo = { x: gripR.x + 0.1, y: gripR.y + 0.1, z: gripR.z + 0.22 };
-  const lever = { x: gripR.x - 0.13, y: gripR.y + 0.06, z: gripR.z + 0.14 };
+  const beltFrom = set3(_beltFrom, gripR.x + 0.32, gripR.y - 0.12, gripR.z + 0.22);
+  const beltTo = set3(_beltTo, gripR.x + 0.1, gripR.y + 0.1, gripR.z + 0.22);
+  const lever = set3(_lever, gripR.x - 0.13, gripR.y + 0.06, gripR.z + 0.14);
   out.belt = false;
   // Tapa: se abre al subir la mano y se cierra de golpe
   out.cover = p <= 0 || p >= 1 ? 0 : between(R.coverOpen - 0.08, R.coverOpen, p) * (1 - between(R.coverClose - 0.03, R.coverClose, p));
   // Izquierda
-  if (p < R.coverOpen - 0.08) lerp3(out.left, gripL, coverAt(0, _tA), between(0.02, R.coverOpen - 0.08, p));
-  else if (p < R.coverOpen) lerp3(out.left, coverAt(0, _tA), coverAt(1, _tB), between(R.coverOpen - 0.08, R.coverOpen, p));
+  if (p < R.coverOpen - 0.08) lerp3(out.left, gripL, coverAt(gripR, 0, _tA), between(0.02, R.coverOpen - 0.08, p));
+  else if (p < R.coverOpen) lerp3(out.left, coverAt(gripR, 0, _tA), coverAt(gripR, 1, _tB), between(R.coverOpen - 0.08, R.coverOpen, p));
   else if (p < R.beltIn) {
     // Baja por la cinta a la caja de munición y la sube hasta la bandeja
     const k = (p - R.coverOpen) / (R.beltIn - R.coverOpen);
-    if (k < 0.4) lerp3(out.left, coverAt(1, _tA), beltFrom, smooth(k / 0.4));
+    if (k < 0.4) lerp3(out.left, coverAt(gripR, 1, _tA), beltFrom, smooth(k / 0.4));
     else lerp3(out.left, beltFrom, beltTo, smooth((k - 0.4) / 0.6));
     out.belt = k > 0.3;
   } else if (p < R.coverClose) {
-    lerp3(out.left, beltTo, coverAt(1, _tA), between(R.beltIn, R.coverClose - 0.03, p));
-    lerp3(_tB, out.left, coverAt(0, _tC), between(R.coverClose - 0.03, R.coverClose, p));
+    lerp3(out.left, beltTo, coverAt(gripR, 1, _tA), between(R.beltIn, R.coverClose - 0.03, p));
+    lerp3(_tB, out.left, coverAt(gripR, 0, _tC), between(R.coverClose - 0.03, R.coverClose, p));
     out.left.x = _tB.x;
     out.left.y = _tB.y;
     out.left.z = _tB.z;
     out.belt = p < R.beltIn + 0.04;
-  } else lerp3(out.left, coverAt(0, _tA), gripL, between(R.coverClose, R.leftBack, p));
+  } else lerp3(out.left, coverAt(gripR, 0, _tA), gripL, between(R.coverClose, R.leftBack, p));
   // Derecha: quieta en su empuñadura hasta montar
   if (p < R.charge || p >= 1) lerp3(out.right, gripR, gripR, 0);
   else {

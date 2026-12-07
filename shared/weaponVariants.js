@@ -4,14 +4,13 @@
 // que todos vean la apariencia que eligió cada uno). Las variantes NO cambian la balística: solo el modelo.
 //
 // Fuentes ("source"):
-//   - v1:    generadores procedurales de "Modelos 3D/Armas v1" (armasV1.js; el aspecto original del juego)
-//   - v2:    generadores procedurales de "Modelos 3D/Armas v2" (idéntico a "Armas v3"), portados a armasV2/
-//   - glb:   modelos de época del repo CocoraStrike optimizados en client/assets/models/weapons
-//   - melee: armas blancas de "Modelos 3D/Armas V1_cuerpo_acuerpo", portadas a armasMelee/
+//   - glb:   modelos de los packs CC0 optimizados en client/assets/models/weapons (catálogo en cocoraAssets.js); si un
+//            GLB no carga, el cliente usa el arma procedural v1 de siempre ("Modelos 3D/armasV1.js")
 //   - cafetero: machete cafetero procedural del juego
+// Los ids que empiezan por "v2:" (explosivos) son históricos: ya son GLB.
 // @ts-check
 
-/** @typedef {{ id: string, label: string, source: 'v1' | 'v2' | 'glb' | 'melee' | 'cafetero', ref?: string, size?: number, factoryScope?: string }} WeaponVariant  (factoryScope: id de la mira de fábrica que trae el arma, p. ej. 'hunter_scope') */
+/** @typedef {{ id: string, label: string, source: 'glb' | 'cafetero', ref?: string, size?: number, factoryScope?: string }} WeaponVariant  (factoryScope: id de la mira de fábrica que trae el arma, p. ej. 'hunter_scope') */
 
 /** @type {Readonly<Record<string, readonly WeaponVariant[]>>} */
 export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly WeaponVariant[]>} */ ({

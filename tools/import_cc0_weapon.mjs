@@ -18,9 +18,11 @@
 //     GLB) con un material del modelo sin textura: tapa huecos del modelo (la M249 de fc-weapons tiene el cajón hueco y
 //     abierto por los dos lados sobre la caja de cinta: se veía el suelo a través del arma). Si <nombre> es un nodo con
 //     malla del modelo, la placa se suma a su primitiva del mismo material (sin draw call nueva);
-//   - --fix-normals: las normales de cada triángulo hacia su cara visible (la del orden de sus vértices). Algunos packs
-//     (fc-weapons: piezas aw_part_* de la M249 y del RPG-7) traen piezas con las normales al revés: con material de una
-//     cara se ven negras, como un hueco (la tapa de la M249 parecía no estar);
+//   - --fix-winding: las piezas cerradas (componentes conexas sin bordes abiertos) con el orden de los vértices hacia
+//     dentro (volumen con signo negativo) se dan la vuelta: se invierte el orden de sus triángulos y se conservan sus
+//     normales (las que no coincidan con el orden nuevo se invierten). Algunos packs (fc-weapons: piezas aw_part_* de la
+//     M249 y del RPG-7) traen piezas del revés: con material de una cara se ven las caras de dentro (la tapa de la M249
+//     parecía un hueco; la campana del RPG-7, hueca y plateada). Las piezas abiertas no se tocan;
 //   - --grey-tex media,contraste pasa las texturas de color a GRIS NEUTRO con esa media (0-255, sRGB) y el contraste
 //     multiplicado por ese factor: el material del cliente pone el color (p. ej. las miras CC0 de fc-weapons traen un
 //     camuflaje gris muy marcado que el juego tiñe de aluminio negro anodizado y deja como una variación sutil);
@@ -67,7 +69,7 @@
 //            --normal P/Shotgun/Shotgun_Normal_DirectX.png --metal-rough (Shotgun_Metallic, Shotgun_Roughness)
 //   mp5 F/smg.glb --max-tris 8000 --pbr 256 · revolver_357 F/revolver.glb --max-tris 6000 --pbr 512,256
 //   awm F/marksman.glb --max-tris 9000 --drop aw_part_marksman_v2_part_{scope,glass,rubber,steel,black} --pbr 512,256
-//   m249 F/lmg.glb --max-tris 8000 --pbr 512,256 --fix-normals --split-parts box=geometry_0:-0.2,-0.13,-0.3,0.2,0.1,-0.15
+//   m249 F/lmg.glb --max-tris 8000 --pbr 512,256 --fix-winding --split-parts box=geometry_0:-0.2,-0.13,-0.3,0.2,0.1,-0.15
 //            --split-parts cover=aw_part_lmg_part_steel:-0.05,0.235,-0.29,0.05,0.25,-0.14
 //            --rename aw_part_lmg_part_brass=belt --rename aw_part_lmg_part_steel=belt_links
 //            --add-box aw_part_lmg_part_blued=part_blued:0.039,0.095,-0.288,0.043,0.172,-0.152
@@ -75,9 +77,9 @@
 //            (caja de cinta, tapa de alimentación y cinta como piezas sueltas: la recarga las mueve, viewmodel.js; pared
 //            interior del cajón sobre la caja y bloque delante de ella: por las ventanas de los dos lados se veía a
 //            través del arma, test/weaponParts.test.js)
-//   rpg7 F/rocket_launcher_alt.glb --max-tris 6000 --pbr 512,256 --fix-normals
+//   rpg7 F/rocket_launcher_alt.glb --max-tris 6000 --pbr 512,256 --fix-winding
 //            --open-muzzle rocketlaunchervariant:-0.345,-0.427,0,-0.017,0.036,0.031,0.05,-0.30,-0.32
-//            (normales al revés de la campana trasera y boca abierta sin el bulbo cerrado: el tubo vacío se ve vacío)
+//            (campana trasera del revés y boca abierta sin el bulbo cerrado: el tubo vacío se ve vacío)
 // Accesorios (A = fc-weapons/attachments, a client/assets/models/attachments; común a todos: --tex 512 --grey-tex 200,0.35
 // --pbr 512 --pbr-quality 80 --normal-only --join --meshopt high; el metal/rugosidad y la oclusión de este pack van a
 // manchas por isla del UV: el acabado lo pone el cliente, GLB_FINISH en client/js/player/opticModels.js):
@@ -443,47 +445,106 @@ for (const spec of optAll('split-parts')) {
   (src.getParentNode() ?? doc.getRoot().listScenes()[0]).addChild(node);
 }
 
-// --fix-normals: la normal de cada vértice hacia la cara visible de sus triángulos (orden de los vértices, teniendo en
-// cuenta si el nodo refleja: determinante negativo). Los triángulos al revés se desindexan aparte; weld los vuelve a unir
-if (args.includes('--fix-normals')) {
-  let fixed = 0;
+// --fix-winding: piezas cerradas del revés (volumen con signo negativo respecto a su centroide, en el espacio del GLB y
+// teniendo en cuenta si el nodo refleja) dadas la vuelta: orden de los vértices invertido y normales conservadas (las que
+// no coincidan con el orden nuevo, invertidas). Los triángulos se desindexan; weld los vuelve a unir
+if (args.includes('--fix-winding')) {
+  let fixedParts = 0;
+  let fixedTris = 0;
   for (const n of root.listNodes()) {
     const mesh = n.getMesh();
     if (!mesh) continue;
     const W = n.getWorldMatrix();
+    const tw = (v) => [0, 1, 2].map((k) => W[k] * v[0] + W[4 + k] * v[1] + W[8 + k] * v[2] + W[12 + k]);
     const det = W[0] * (W[5] * W[10] - W[6] * W[9]) - W[4] * (W[1] * W[10] - W[2] * W[9]) + W[8] * (W[1] * W[6] - W[2] * W[5]);
-    const sign = det < 0 ? -1 : 1;
     for (const prim of mesh.listPrimitives()) {
       const pos = prim.getAttribute('POSITION');
+      if (!pos || prim.getMode() !== 4) continue;
       const nor = prim.getAttribute('NORMAL');
-      if (!pos || !nor || prim.getMode() !== 4) continue;
       const idx = prim.getIndices();
       const triCount = (idx ? idx.getCount() : pos.getCount()) / 3;
       const vi = (t, k) => (idx ? idx.getScalar(t * 3 + k) : t * 3 + k);
-      const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], na = [0, 0, 0], nb = [0, 0, 0], nc = [0, 0, 0];
-      const flip = new Uint8Array(triCount);
-      let any = 0;
+      // Vértices en el espacio del GLB, soldados por posición (0.1 mm), y componentes conexas
+      const v = [0, 0, 0];
+      const world = [];
+      const keyOf = new Map();
+      const id = new Int32Array(pos.getCount());
+      for (let i = 0; i < pos.getCount(); i++) {
+        pos.getElement(i, v);
+        const w = tw(v);
+        world.push(w);
+        const key = w.map((x) => Math.round(x * 1e4)).join(',');
+        if (!keyOf.has(key)) keyOf.set(key, keyOf.size);
+        id[i] = keyOf.get(key);
+      }
+      const parent = Int32Array.from({ length: keyOf.size }, (_, i) => i);
+      const find = (x) => {
+        while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+        return x;
+      };
       for (let t = 0; t < triCount; t++) {
-        pos.getElement(vi(t, 0), a); pos.getElement(vi(t, 1), b); pos.getElement(vi(t, 2), c);
-        nor.getElement(vi(t, 0), na); nor.getElement(vi(t, 1), nb); nor.getElement(vi(t, 2), nc);
-        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const q = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        const g = [u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]];
-        const d = g[0] * (na[0] + nb[0] + nc[0]) + g[1] * (na[1] + nb[1] + nc[1]) + g[2] * (na[2] + nb[2] + nc[2]);
-        if (d * sign < 0) { flip[t] = 1; any++; }
+        const r = find(id[vi(t, 0)]);
+        parent[find(id[vi(t, 1)])] = r;
+        parent[find(id[vi(t, 2)])] = r;
+      }
+      const comps = new Map();
+      for (let t = 0; t < triCount; t++) {
+        const r = find(id[vi(t, 0)]);
+        if (!comps.has(r)) comps.set(r, []);
+        comps.get(r).push(t);
+      }
+      const reverse = new Uint8Array(triCount);
+      let any = 0;
+      for (const tris of comps.values()) {
+        // Cerrada: cada arista en dos triángulos
+        const edges = new Map();
+        const c = [0, 0, 0];
+        for (const t of tris) {
+          for (let k = 0; k < 3; k++) {
+            const e = [id[vi(t, k)], id[vi(t, (k + 1) % 3)]].sort((x, y) => x - y).join('_');
+            edges.set(e, (edges.get(e) || 0) + 1);
+            for (let j = 0; j < 3; j++) c[j] += world[vi(t, k)][j] / (tris.length * 3);
+          }
+        }
+        if (![...edges.values()].every((x) => x === 2)) continue;
+        let vol = 0;
+        for (const t of tris) {
+          const [p, q, r] = [0, 1, 2].map((k) => world[vi(t, k)].map((x, j) => x - c[j]));
+          vol += p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0]);
+        }
+        if (vol >= 0) continue;
+        for (const t of tris) reverse[t] = 1;
+        any += tris.length;
+        fixedParts++;
       }
       if (!any) continue;
-      fixed += any;
-      // Sin índice: cada triángulo con sus vértices, y la normal de los volteados al revés
+      fixedTris += any;
+      // Normal de cada triángulo dado la vuelta frente a su orden nuevo (en el espacio de la malla; si el nodo refleja,
+      // determinante negativo, la cara visible es la contraria)
+      const flipN = new Uint8Array(triCount);
+      if (nor) {
+        const a3 = [0, 0, 0], b3 = [0, 0, 0], c3 = [0, 0, 0], na = [0, 0, 0], nb = [0, 0, 0], nc = [0, 0, 0];
+        for (let t = 0; t < triCount; t++) {
+          if (!reverse[t]) continue;
+          // Orden nuevo: 0, 2, 1
+          pos.getElement(vi(t, 0), a3); pos.getElement(vi(t, 2), b3); pos.getElement(vi(t, 1), c3);
+          nor.getElement(vi(t, 0), na); nor.getElement(vi(t, 1), nb); nor.getElement(vi(t, 2), nc);
+          const u = [b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2]];
+          const q = [c3[0] - a3[0], c3[1] - a3[1], c3[2] - a3[2]];
+          const g = [u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]];
+          if ((g[0] * (na[0] + nb[0] + nc[0]) + g[1] * (na[1] + nb[1] + nc[1]) + g[2] * (na[2] + nb[2] + nc[2])) * det < 0) flipN[t] = 1;
+        }
+      }
       for (const sem of prim.listSemantics()) {
         const acc = prim.getAttribute(sem);
         const size = acc.getElementSize();
         const out = new (acc.getArray().constructor)(triCount * 3 * size);
         const e = new Array(size);
         for (let t = 0; t < triCount; t++) {
+          const order = reverse[t] ? [0, 2, 1] : [0, 1, 2];
           for (let k = 0; k < 3; k++) {
-            acc.getElement(vi(t, k), e);
-            if (sem === 'NORMAL' && flip[t]) for (let j = 0; j < 3; j++) e[j] = -e[j];
+            acc.getElement(vi(t, order[k]), e);
+            if (sem === 'NORMAL' && flipN[t]) for (let j = 0; j < 3; j++) e[j] = -e[j];
             out.set(e, (t * 3 + k) * size);
           }
         }
@@ -492,7 +553,7 @@ if (args.includes('--fix-normals')) {
       prim.setIndices(null);
     }
   }
-  console.log(`--fix-normals: ${fixed} triángulos con la normal hacia su cara visible`);
+  console.log(`--fix-winding: ${fixedParts} piezas cerradas del revés dadas la vuelta (${fixedTris} triángulos)`);
 }
 
 // --add-box: placa con un material del modelo (ver la cabecera)

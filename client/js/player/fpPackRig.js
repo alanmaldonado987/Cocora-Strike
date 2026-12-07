@@ -25,11 +25,13 @@ import { SIGHTS } from '/shared/sights.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpMaterialFromSource, applyFirstPersonMaterials, releaseFirstPersonMaterial } from './fpWeaponMaterial.js';
 import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
+import { dampClipKick } from './fpClipKick.js';
+import { fetchBytesIdle } from './fpFetch.js';
 import { createSuppressorModel } from './suppressorModel.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
-import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
+import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack, packAim } from './fpPackState.js';
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
 import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMount.js';
 import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
@@ -45,17 +47,19 @@ const BASE = '/assets/models/fp/';
  *    respecto al encuadre del animador (al apuntar se deshacen).
  *  - grip: hueso de la mano derecha; el pivote del balanceo y del retroceso es su posición en reposo.
  *  - adsLift: cuánto sube el ojo sobre el alza medida al apuntar con el hierro (m): el AKM se midió en el fondo de la
- *    ranura y con la línea ranura→cima el poste quedaba tapado; 3 mm lo dejan asomar con la cima en el centro. La
- *    escopeta no tiene alza (el "alza" es el lomo del cajón): 1.2 cm por encima se mira por encima del cajón al punto.
+ *    ranura y con la línea ranura→cima el poste quedaba tapado; 3 mm lo dejan asomar con la cima en el centro.
  *  - adsRelief: distancia del ojo al alza con el hierro (m) si no es la de EYE_RELIEF de la ranura: la pistola y el
- *    revólver del pack a 50 cm dejaban ver el corte de las mangas (los brazos acaban detrás de la cámara del pack) y en la
- *    escopeta el "alza" es el lomo del cajón, con la mano derecha detrás: el ojo va sobre la culata.
+ *    revólver del pack a 50 cm dejaban ver el corte de las mangas (los brazos acaban detrás de la cámara del pack); la
+ *    escopeta se apunta por el agujero de su aro (ghost ring, medido "aperture"), cerca del ojo como un aro de verdad.
  *  - opticRelief: distancia mínima del ojo a una óptica montada (m): la pistola y el revólver apuntan a medio brazo
  *    también con punto rojo o réflex (de 1x, sin distancia de ojo fija), como las armas de siempre.
  *  - adsNear: plano cercano al apuntar (m) si no es el de siempre (relief - 3.5 cm, tope 20 cm): ese plano cortaba
  *    los guantes y las mangas (pistola, revólver), la garganta de la culata (escopeta) y el cajón (subfusil) y se veía
  *    su interior (materiales a una cara); con 5 cm se ven enteros por debajo de la línea de mira.
  *  - recoil: escala del retroceso por código (el M4 ya trae el golpe del arma en su clip `fire`).
+ *  - kick: fracción del golpe del clip `fire` en brazos y arma que se conserva (fpClipKick.js; las piezas del arma
+ *    hacen su recorrido entero): la pistola y el revólver de DJMaesen acercaban el arma a la cámara / la hacían saltar
+ *    ~9 cm, muy fuerte con nuestra cámara (informe de la tarea 14a).
  *  - mount: dónde apoya la óptica si el arma no tiene riel (AKM): sobre la tapa del cajón, medido en el GLB con la
  *    malla AK en reposo (alza = 0; `along` hacia la boca, `height` hacia arriba, m). La tapa queda ~1 cm por debajo del
  *    fondo de la ranura del alza entre 5 y 26 cm detrás de ella; la base va 1.2 cm por encima, sobre el riel de la
@@ -114,6 +118,7 @@ export const PACK_VIEW = Object.freeze({
     adsNear: 0.05,
     opticRelief: 0.3,
     recoil: 0.25,
+    kick: 0.5,
     mount: Object.freeze({ along: 0.035, height: -0.003 }),
     bolt: null
   }),
@@ -129,10 +134,12 @@ export const PACK_VIEW = Object.freeze({
     adsNear: 0.05,
     opticRelief: 0.3,
     recoil: 0.3,
+    kick: 0.5,
     mount: Object.freeze({ along: 0.12, height: -0.005 }),
     bolt: null
   }),
-  // Escopeta: el clip de disparo trae el bombeo; óptica sobre el cajón
+  // Escopeta: el clip de disparo trae el bombeo; óptica sobre el cajón, 24 cm por delante del aro (donde iba antes de medir
+  // el alza en el aro: mismo sitio)
   shotgun: Object.freeze({
     fov: 55,
     hip: [0.02, 0, 0],
@@ -140,12 +147,11 @@ export const PACK_VIEW = Object.freeze({
     grip: 'R_wrist_025',
     sprint: Object.freeze([0, 0, 0, -0.08, 0.18, 0.22]),
     arms: Object.freeze(['arms']),
-    adsRelief: 0.34,
+    adsRelief: 0.11,
     adsNear: 0.05,
-    adsLift: 0.012,
     recoil: 0.5,
     cycleFire: true,
-    mount: Object.freeze({ along: 0, height: 0 }),
+    mount: Object.freeze({ along: 0.242, height: -0.0017 }),
     bolt: null
   }),
   // Subfusil: riel medido sobre el cajón
@@ -206,23 +212,15 @@ export const PACK_VIEW = Object.freeze({
 /** ¿La ranura tiene pack de primera persona? */
 export const hasFpPack = (slot) => Object.prototype.hasOwnProperty.call(PACK_VIEW, slot);
 
-/**
- * Tiempo límite (ms) de cada descarga de primera persona: una red atascada cuenta como fallo (se ve el viewmodel de
- * siempre y se reintenta después, fpPackState.fpViewFor) en vez de dejar la mano vacía sin fin.
- */
-export const FP_FETCH_TIMEOUT_MS = 12000;
-const fetchTimed = (url) =>
-  fetch(url, typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(FP_FETCH_TIMEOUT_MS) } : undefined);
+// Descargas con tiempo límite de inactividad (fpFetch.js): una red atascada cuenta como fallo (se ve el viewmodel de
+// siempre y se reintenta después, fpPackState.fpViewFor) en vez de dejar la mano vacía sin fin; una lenta que avanza, no.
 
 let _meta = null;
 let _loader = null;
 /** packs.json (una vez; también lo usan los brazos sin arma, fpArms.js). */
 export function loadMeta() {
-  _meta ??= fetchTimed(`${BASE}packs.json`)
-    .then((r) => {
-      if (!r.ok) throw new Error(`packs.json: HTTP ${r.status}`);
-      return r.json();
-    })
+  _meta ??= fetchBytesIdle(`${BASE}packs.json`)
+    .then((buf) => JSON.parse(new TextDecoder().decode(buf)))
     .catch((err) => {
       _meta = null; // el siguiente intento lo vuelve a pedir
       throw err;
@@ -239,17 +237,14 @@ export function loadMeta() {
 const _bytes = new Map();
 
 /**
- * Bytes de un GLB de primera persona (de la caché o descargándolo una vez, con tiempo límite).
+ * Bytes de un GLB de primera persona (de la caché o descargándolo una vez, con tiempo límite de inactividad).
  * @param {string} file archivo de client/assets/models/fp/
  * @returns {Promise<ArrayBuffer>}
  */
 export function loadFpBytes(file) {
   let p = _bytes.get(file);
   if (!p) {
-    p = fetchTimed(`${BASE}${file}`).then((r) => {
-      if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
-      return r.arrayBuffer();
-    });
+    p = fetchBytesIdle(`${BASE}${file}`);
     _bytes.set(file, p);
     p.catch(() => {
       if (_bytes.get(file) === p) _bytes.delete(file); // el siguiente intento lo vuelve a pedir
@@ -398,6 +393,11 @@ export class FpPackRig {
     this.actions = new Map();
     /** @type {Map<string, THREE.AnimationAction>} segunda acción del mismo clip (reinicio con fundido) */
     this.altActions = new Map();
+    // Golpe del disparo más suave (PACK_VIEW.kick): con la escena aún en su pose de reposo
+    if (this.view.kick !== undefined) {
+      const fire = gltf.animations.find((c) => c.name === 'fire');
+      if (fire) dampClipKick(fire, this.scene, this.scene.getObjectByName(meta.weapon?.node), this.view.kick);
+    }
     for (const clip of gltf.animations) if (this.clips[clip.name] > 0) this.actions.set(clip.name, this.mixer.clipAction(clip));
     this.state = createPackState();
     this._serial = -1;
@@ -770,10 +770,12 @@ export class FpPackRig {
 
   /**
    * Giro y posición del rig dentro del pivote del viewmodel: en cadera identidad (el pivote está en la empuñadura) y
-   * al apuntar la pose que centra la línea de mira.
+   * al apuntar la pose que centra la línea de mira. Apuntar con el arma ya subida corta lo que quede del sacar
+   * (fpPackState.packAim: la comprobación de la recámara movería el arma delante de la mira).
    * @param {number} adsBlend 0..1
    */
   pose(adsBlend) {
+    if (adsBlend > 0.05) packAim(this.state, this.clips);
     const r = this.root;
     if (adsBlend > 1e-4) r.quaternion.slerpQuaternions(IDENTITY_Q, this.adsQuat, adsBlend);
     else r.quaternion.identity();

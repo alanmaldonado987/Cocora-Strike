@@ -30,8 +30,8 @@ import { BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, buildPriority, pickBuild, c
 import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
-  sampleBoxReload, createBoxSample, boxReloadPhases, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample,
-  needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
+  sampleBoxReload, createBoxSample, boxReloadPhases, settleBoxSample, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample,
+  needsLighter, sampleLight, createLightSample, stepLightTime
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
@@ -1803,7 +1803,7 @@ export class FirstPersonWeaponRig {
         // Brazos del pack: la mano izquierda parte de su apoyo medido; M249, RPG-7 y Javelin con su recarga propia
         const pv = packArms ? PACK_ARMS_VIEW[this.currentWeapon] : null;
         const base = pv?.support ? _fpSupport.set(pv.support[0], pv.support[1], pv.support[2]) : fg;
-        const own = pv ? this.sampleArmsReload(this.currentWeapon, p, base, wMesh, dt) : null;
+        const own = pv ? this.sampleArmsReload(this.currentWeapon, p, base, wMesh, dt, Boolean(info.reloading)) : null;
         const rs = own || sampleReloadMotion(this.currentWeapon, p, base || _fpZero, wMesh.userData.muzzleTip?.position, this.reloadSample, this.lastReloadPlan);
         rotZ += rs.tiltZ * blend;
         rotX += rs.tiltX * blend;
@@ -2387,10 +2387,10 @@ export class FirstPersonWeaponRig {
   /**
    * Recarga propia de la M249 (caja de cinta), el RPG-7 (cohete por la boca) y el Javelin (tubo) con los brazos del
    * pack (fpArmsClips.js), al progreso p de la recarga del servidor; con p < 0 (sin recargar) solo deja las piezas en su
-   * sitio. Devuelve la muestra (mano izquierda en el espacio del arma, giros, agarre) o null: las demás armas siguen con
-   * reloadMotion.js.
+   * sitio. reloading = false: la recarga acabó o se cortó y se está saliendo de ella (mezcla this.reloadBlend). Devuelve
+   * la muestra (mano izquierda en el espacio del arma, giros, agarre) o null: las demás armas siguen con reloadMotion.js.
    */
-  sampleArmsReload(slot, p, support, wMesh, dt) {
+  sampleArmsReload(slot, p, support, wMesh, dt, reloading = true) {
     if (slot === 'lmg_m60') {
       // M249 (tarea 7): caja, cinta y tapa de verdad (piezas del GLB) con las fases del plan (táctica o en vacío)
       const parts = this.m249Parts(wMesh);
@@ -2401,6 +2401,8 @@ export class FirstPersonWeaponRig {
       const plan = this.lastReloadPlan;
       const reloadMs = WEAPONS.lmg_m60.reloadMs;
       const s = sampleBoxReload(p, support, this.boxSample, boxReloadPhases(plan?.kind || 'tactical', plan?.durationMs || reloadMs, reloadMs));
+      // Cortada con la caja fuera (o acabada): la caja vuelve a su sitio y la tapa se cierra con la mezcla de salida
+      if (!reloading) settleBoxSample(s, this.reloadBlend);
       if (parts) this.updateBoxParts(s, parts, dt);
       return s;
     }
@@ -2489,7 +2491,10 @@ export class FirstPersonWeaponRig {
     const fall = holder.clone();
     fall.visible = false;
     wMesh.add(fall);
-    ud.m249Parts = { holder, hinge, fall };
+    // Gravedad de la caja que cae en unidades del arma (el arma en mano está escalada): 9.8 m/s² a escala
+    wMesh.updateWorldMatrix(true, false);
+    const gravity = 9.8 / (wMesh.getWorldScale(_fpV).x || 1);
+    ud.m249Parts = { holder, hinge, fall, gravity };
     return ud.m249Parts;
   }
 
@@ -2498,7 +2503,7 @@ export class FirstPersonWeaponRig {
    * recargar: todo en su sitio). Sin asignaciones.
    */
   updateBoxParts(s, parts, dt) {
-    const { holder, hinge, fall } = parts;
+    const { holder, hinge, fall, gravity } = parts;
     const gx = BOX_POINTS.box.x, gy = BOX_POINTS.box.y, gz = BOX_POINTS.box.z;
     if (!s || s.box === 'seated') {
       holder.position.set(gx, gy, gz);
@@ -2521,7 +2526,7 @@ export class FirstPersonWeaponRig {
         this.boxFall = holder.position.y;
         fall.visible = true;
       }
-      this.boxVel += 9.8 * dt;
+      this.boxVel += gravity * dt;
       this.boxFall -= this.boxVel * dt;
       fall.position.y = this.boxFall;
     } else if (fall.visible) {
@@ -2637,7 +2642,7 @@ export class FirstPersonWeaponRig {
       const take = smoothStep(0.05, 0.3, cyc) * (1 - smoothStep(0.38, 0.55, cyc));
       const toArm = smoothStep(0.45, 0.65, cyc) * (1 - smoothStep(0.85, 1, cyc));
       const press = Math.sin(smoothStep(0.62, 0.85, cyc) * Math.PI) * 0.012;
-      this.kitPoint(arms, _fpV).add(_fpV2.set(0.03, 0.06, 0.01)); // sobre el estuche
+      this.kitPoint(arms, _fpV).add(_fpV2.set(0.05, 0.03, 0)); // sobre el estuche, por su lado derecho
       _fpPinW.copy(_healB).lerp(_healA, 0.25).add(_fpV2.set(0.03, 0.05 - press, 0.02)); // sobre el antebrazo izquierdo
       _fpTarget.copy(PACK_KIT_RIGHT).lerp(_fpV, take).lerp(_fpPinW, toArm);
       this.camera.localToWorld(_fpTarget);
@@ -2696,9 +2701,13 @@ export class FirstPersonWeaponRig {
     return this.camera.worldToLocal(out);
   }
 
-  /** Mano derecha con la gasa del botiquín: dedos hacia delante (sobre el estuche) o hacia la izquierda (apretando). */
+  /**
+   * Mano derecha con la gasa del botiquín: la coge del estuche por el lado derecho (dedos hacia la izquierda y abajo: la
+   * muñeca queda al lado del estuche, a su distancia; con los dedos hacia delante la mano y el antebrazo quedaban entre
+   * la cámara y el estuche, enormes) y aprieta con los dedos hacia la izquierda.
+   */
   orientPackRight(arms, toArm, out) {
-    _fpV.set(-0.2 - 0.7 * toArm, -0.35 - 0.4 * toArm, -1 + 0.6 * toArm);
+    _fpV.set(-0.9, -0.3 - 0.45 * toArm, -0.35 - 0.05 * toArm);
     _fpV2.set(-0.3, -1, 0.1);
     return arms.orientHand('Right', _fpV, _fpV2, _fpQ3, out);
   }

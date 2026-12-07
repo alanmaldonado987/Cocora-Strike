@@ -2,7 +2,7 @@
   "notas": [
     "Configuración de tools/import_fp_pack.mjs (ver la cabecera de la herramienta para cada campo).",
     "Rutas de los packs relativas a srcRoot (\"~\" = carpeta del usuario); se cambia con --src <dir> o FP_PACKS_SRC. Ver \"download\" de cada pack para obtener los archivos.",
-    "FBX2glTF: --fbx2gltf <exe> o FBX2GLTF; si no, el paquete npm \"fbx2gltf\" del repo o el de fbx2gltfPackage (relativo a srcRoot).",
+    "FBX2glTF: --fbx2gltf <exe> o FBX2GLTF; si no, el paquete npm \"fbx2gltf\" del repo (devDependencies: npm install) o, de respaldo, el de fbx2gltfPackage (relativo a srcRoot).",
     "clips.<juego>.from = clip con nombre del pack; sin start/end se recorta a la UNIÓN de los tramos activos de sus pistas (primer y último fotograma con cambio). Un pack con todo en una sola línea de tiempo (DJMaesen) necesita start/end explícitos (s) por clip.",
     "Ventanas de mira y riel: [desde, hasta] m por detrás de la boca, en metros del rig ANTES del ajuste de sightRadius (usar --profile).",
     "Packs de DJMaesen (pistol, revolver, shotgun, smg, sniper): sin cámara (brazos para Unity colgados de la cámara del juego), camera.position = encuadre en cadera elegido con capturas (unidades del mundo del pack, mirando a +Z); una sola línea de tiempo: \"tramos\" documenta cómo se midieron los cortes (movimiento de piezas y muñecas, ver tools/import_fp_pack.mjs --info y el informe de la tarea 3); \"segments\" junta tramos con la costura en la pose quieta; \"mute\" deja nodos quietos en un clip.",
@@ -272,7 +272,7 @@
       "weapon": { "node": "shotgun", "meshes": ["base_shotgun_0"] },
       "parts": { "pump": "pump", "shell": "slug", "loadingGate": "lid", "trigger": "trigger" },
       "sight": {
-        "rear": { "window": [0.58, 0.61], "mode": "top" },
+        "rear": { "window": [0.83, 0.84], "mode": "aperture", "skip": 1, "nota": "el aro (ghost ring) al final del cajón: agujero de 5 mm entre 3.05 y 3.57 cm sobre la boca; el primer hueco (3.62-3.83) es el grosor del aro" },
         "front": { "window": [0.0, 0.03], "mode": "top" }
       },
       "rail": null

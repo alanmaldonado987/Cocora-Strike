@@ -26,9 +26,9 @@ const REQUIRED = ['assault_rifle', 'rifle', 'pistol', 'revolver', 'shotgun', 'sm
 
 /**
  * Distancia alza -> punto de mira (m) por ranura: pistola y revólver cortos; en el francotirador es el tramo medido del
- * eje del tubo de su mira telescópica; el resto, fusiles y escopetas.
+ * eje del tubo de su mira telescópica; en la escopeta, del aro (al final del cajón) al punto de la boca; el resto, fusiles.
  */
-const SIGHT_RADIUS = { pistol: [0.12, 0.3], revolver: [0.15, 0.35], sniper: [0.1, 0.45] };
+const SIGHT_RADIUS = { pistol: [0.12, 0.3], revolver: [0.15, 0.35], sniper: [0.1, 0.45], shotgun: [0.5, 0.9] };
 /** Fases que necesita cada recarga por fases (si el pack trae reload_insert). */
 const PHASES = { shotgun: ['reload_start', 'reload_insert', 'reload_end', 'reload_pump'], revolver: ['reload_open', 'reload_insert', 'reload_close'] };
 

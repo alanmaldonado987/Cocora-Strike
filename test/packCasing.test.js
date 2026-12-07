@@ -51,7 +51,7 @@ test('vainas: sin pack o en una ranura sin instante medido, null (la demora de s
 test('revólver: los casquillos caen con el extractor de reload_open, no a 0.36 de la recarga', () => {
   for (const mag of [0, 3, 5]) {
     const plan = planReload('revolver', mag, 6 - mag);
-    const phases = reloadPhases(plan, REVOLVER);
+    const phases = reloadPhases(plan, REVOLVER, 'revolver');
     const p = packCasingDropProgress('revolver', phases, REVOLVER);
     const open = phases[0];
     assert.equal(open.clip, 'reload_open');

@@ -91,13 +91,17 @@ export const COVER_OPEN_RAD = 0.7;
  * y -0.182..0.031, z 0.156..0.287; tapa y 0.169..0.176, z 0.149..0.277 con la bisagra delante).
  */
 export const BOX_POINTS = Object.freeze({
-  cover: P(0.02, 0.2, 0.165), // pinza en el borde de atrás de la tapa
-  coverUp: P(0.025, 0.28, 0.185), // el borde de atrás con la tapa abierta (~40°)
+  // Pinza en la esquina izquierda del borde de atrás de la tapa, con la mano por el costado (más baja y a la izquierda:
+  // encima del cajón el antebrazo tapaba el centro de arriba de la pantalla)
+  cover: P(0.068, 0.168, 0.168),
+  coverUp: P(0.072, 0.235, 0.19), // la misma esquina con la tapa abierta (~40°)
   box: P(0.2, -0.07, 0.222), // palma contra el costado izquierdo de la caja, a media altura
   drop: P(0.31, -0.44, 0.17), // la caja vieja, abajo y fuera (se suelta y cae)
   newBox: P(0.33, -0.46, 0.25), // la nueva, de la cartuchera
   belt: P(0.035, 0.19, 0.225), // la cinta en la bandeja (bajo la tapa abierta)
-  charge: P(-0.075, 0.115, 0.36) // manija de carga, a la derecha del cajón delante de la caja (recarga en vacío)
+  // Manija de carga (recarga en vacío): arriba a la derecha del cajón, delante de la caja; la mano la coge por encima
+  // del cajón (el arma ladeada la deja ver) y tira hacia atrás
+  charge: P(-0.035, 0.165, 0.36)
 });
 /** Recorrido de la manija hacia atrás (m). */
 const CHARGE_PULL = 0.1;
@@ -192,7 +196,9 @@ export function sampleBoxReload(p, support, out, R = BOX_RELOAD) {
   // El arma sube, se acerca al centro y se ladea a la derecha (se ven la tapa y el lado de la caja); golpes al meter la
   // caja, al cerrar la tapa y al soltar la manija
   const env = smooth(0, R.toCover, p) * (1 - smooth(end, 1, p));
-  out.tiltZ = -env * 0.38;
+  // Al tirar de la manija el arma se ladea un poco más (se ve la mano sobre el cajón)
+  const chEnv = R.toCharge === undefined ? 0 : smooth(R.close, /** @type {number} */ (R.toCharge), p) * (1 - smooth(/** @type {number} */ (R.chargeBack), 1, p));
+  out.tiltZ = -env * 0.38 - chEnv * 0.16;
   out.tiltX = env * 0.2;
   out.drop = -env * 0.07;
   out.shiftX = -env * 0.06;
@@ -202,6 +208,27 @@ export function sampleBoxReload(p, support, out, R = BOX_RELOAD) {
     out.jolt += Math.sin(smooth(rel - 0.03, rel, p) * Math.PI) * 0.012;
   }
   return out;
+}
+
+/**
+ * Recarga de la M249 que se corta (o acaba) mientras la mezcla de salida va de 1 a 0: la caja vuelve a su sitio desde
+ * la mano (si la vieja ya había caído, aparece en la mano y entra con ella), la tapa se cierra y la vieja deja de caer;
+ * con la mezcla en 0 todo queda como sin recargar (sin saltos al terminar la mezcla). Escribe en la muestra.
+ * @param {BoxSample} s muestra del progreso donde se cortó
+ * @param {number} blend mezcla de la recarga (1 = recargando, 0 = nada)
+ * @returns {BoxSample}
+ */
+export function settleBoxSample(s, blend) {
+  if (blend >= 1) return s;
+  const k = Math.max(0, blend);
+  s.cover *= k;
+  s.prop = 0;
+  if (s.box === 'seated') return s;
+  const B = BOX_POINTS.box;
+  set3(s.boxOffset, (s.hand.x - B.x) * k, (s.hand.y - B.y) * k, (s.hand.z - B.z) * k);
+  s.boxRoll *= k;
+  s.box = k > 0 ? 'hand' : 'seated';
+  return s;
 }
 
 /** Fases de la recarga del RPG-7 (fracción). */

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  sampleBoxReload, createBoxSample, boxReloadPhases, BOX_RELOAD, BOX_RELOAD_MS, BOX_POINTS, COVER_OPEN_RAD
+  sampleBoxReload, createBoxSample, boxReloadPhases, BOX_RELOAD, BOX_RELOAD_MS, BOX_POINTS, COVER_OPEN_RAD, settleBoxSample
 } from '../client/js/player/fpArmsClips.js';
 import { planReload, MAG_RELOAD_PHASES } from '../shared/reloadPlan.js';
 import { WEAPONS } from '../shared/config.js';
@@ -114,4 +114,35 @@ test('agarres: la mano coge la caja por su costado, la tapa por su borde de atr�
   assert.ok(BOX_POINTS.box.x > 0.18 && BOX_POINTS.box.x < 0.23 && BOX_POINTS.box.y < 0 && BOX_POINTS.box.y > -0.15);
   for (const s of seen) assert.ok(POSE_RECIPES[s.grip] || GAME_GRIPS[s.grip], `agarre desconocido ${s.grip}`);
   assert.ok(seen.some((s) => s.grip === 'boxside'), 'la caja se lleva con la mano abierta por su costado');
+});
+
+test('recarga cortada: la caja y la tapa vuelven a su sitio con la mezcla de salida, sin saltos ni caja que cae', () => {
+  // Cortada en cada momento de la recarga (táctica y vacía): con la mezcla de 1 a 0 la caja vuelve de donde esté (en la
+  // mano o, si la vieja ya cayó, desde abajo con la mano) y la tapa se cierra; en 0 todo en su sitio, como sin recargar
+  for (const plan of Object.values(plans)) {
+    const ph = boxReloadPhases(plan.kind, plan.durationMs, RELOAD_MS);
+    for (let i = 0; i <= 100; i++) {
+      const p = i / 100;
+      let prev = null;
+      // (desde el primer fotograma de la salida: con la mezcla en 1 la recarga sigue y la caja puede no estar en la mano)
+      for (let j = 99; j >= 0; j--) {
+        const blend = j / 100;
+        const s = settleBoxSample(sampleBoxReload(p, support, createBoxSample(), ph), blend);
+        assert.notEqual(s.box, 'gone', `p ${p}: sin caja al cortar`);
+        assert.notEqual(s.prop, 2, 'la vieja no sigue cayendo al cortar');
+        assert.ok(s.cover <= 1 && s.cover >= 0);
+        const o = { ...s.boxOffset, c: s.cover };
+        if (prev) assert.ok(Math.hypot(o.x - prev.x, o.y - prev.y, o.z - prev.z) < 0.012 && Math.abs(o.c - prev.c) < 0.02, `p ${p}: salto al volver`);
+        prev = o;
+        if (blend === 0) {
+          assert.ok(Math.hypot(o.x, o.y, o.z) < 1e-9 && s.cover < 1e-9 && Math.abs(s.boxRoll) < 1e-9, `p ${p}: no vuelve a su sitio`);
+          assert.equal(s.box, 'seated');
+        }
+      }
+    }
+  }
+  // Sin cortar (mezcla 1) la muestra no cambia
+  const s = sampleBoxReload(0.35, support, createBoxSample());
+  const before = JSON.stringify(s);
+  assert.equal(JSON.stringify(settleBoxSample(s, 1)), before);
 });

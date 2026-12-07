@@ -1,7 +1,8 @@
 // test/weaponParts.test.js
 // Armas completas (tarea 7): cada GLB de client/assets/models/weapons trae sus piezas con nombre (las que mueven la
-// recarga, las miras de hierro que se ocultan con óptica…) y ninguna pieza se ve como un hueco por tener las normales
-// al revés (la tapa de alimentación de la M249 y la tobera del RPG-7 venían así del pack fc-weapons).
+// recarga, las miras de hierro que se ocultan con óptica…) y ninguna pieza está del revés: las piezas cerradas con el
+// orden de los vértices hacia fuera (volumen con signo positivo) y las normales del mismo lado (la tapa de alimentación de
+// la M249 y la campana del RPG-7 venían del revés del pack fc-weapons: con material de una cara se veían por dentro).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,34 +47,89 @@ const nodeNames = (doc) =>
   new Set(doc.getRoot().listNodes().filter((n) => n.getMesh() || n.listChildren().length).map((n) => n.getName().toLowerCase()));
 
 /**
- * Fracción del área de una pieza cuyos triángulos tienen la normal contra su cara visible (el orden de sus vértices; con
- * material de una cara esa cara se ve negra o no se ve).
+ * Orientación de una pieza (espacio del GLB): por componente conexa (vértices soldados por posición) si está cerrada
+ * (cada arista en dos triángulos) y su volumen con signo respecto a su centroide (positivo = orden de los vértices hacia
+ * fuera, que es la cara que dibuja un material de una cara), y la fracción del área con la normal contra el orden.
+ * @returns {{ negative: { tris: number, cm3: number }[], closed: number, badNormalArea: number }}
  */
-function invertedArea(node) {
+function orientation(node) {
   const W = node.getWorldMatrix();
   const det = W[0] * (W[5] * W[10] - W[6] * W[9]) - W[4] * (W[1] * W[10] - W[2] * W[9]) + W[8] * (W[1] * W[6] - W[2] * W[5]);
-  let area = 0;
-  let bad = 0;
-  const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], na = [0, 0, 0], nb = [0, 0, 0], nc = [0, 0, 0];
+  const P = [];
+  const N = [];
+  const v = [0, 0, 0];
   for (const p of node.getMesh().listPrimitives()) {
     const pos = p.getAttribute('POSITION');
     const nor = p.getAttribute('NORMAL');
-    if (!nor) continue;
     const idx = p.getIndices();
-    const n = (idx ? idx.getCount() : pos.getCount()) / 3;
-    const vi = (t, k) => (idx ? idx.getScalar(t * 3 + k) : t * 3 + k);
-    for (let t = 0; t < n; t++) {
-      pos.getElement(vi(t, 0), a); pos.getElement(vi(t, 1), b); pos.getElement(vi(t, 2), c);
-      nor.getElement(vi(t, 0), na); nor.getElement(vi(t, 1), nb); nor.getElement(vi(t, 2), nc);
-      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-      const g = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-      const s = Math.hypot(g[0], g[1], g[2]);
-      area += s;
-      if ((g[0] * (na[0] + nb[0] + nc[0]) + g[1] * (na[1] + nb[1] + nc[1]) + g[2] * (na[2] + nb[2] + nc[2])) * det < 0) bad += s;
+    const cnt = idx ? idx.getCount() : pos.getCount();
+    for (let i = 0; i < cnt; i++) {
+      const j = idx ? idx.getScalar(i) : i;
+      pos.getElement(j, v);
+      P.push([0, 1, 2].map((k) => W[k] * v[0] + W[4 + k] * v[1] + W[8 + k] * v[2] + W[12 + k]));
+      if (nor) {
+        nor.getElement(j, v);
+        // Normal al espacio del GLB con la parte lineal (los nodos de estos GLB escalan igual en los tres ejes)
+        N.push([0, 1, 2].map((k) => W[k] * v[0] + W[4 + k] * v[1] + W[8 + k] * v[2]));
+      } else N.push(null);
     }
   }
-  return area > 0 ? bad / area : 0;
+  const ids = new Map();
+  const id = P.map((p) => {
+    const key = p.map((x) => Math.round(x * 1e4)).join(',');
+    if (!ids.has(key)) ids.set(key, ids.size);
+    return ids.get(key);
+  });
+  const parent = Int32Array.from({ length: ids.size }, (_, i) => i);
+  const find = (x) => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+    return x;
+  };
+  const T = P.length / 3;
+  for (let t = 0; t < T; t++) {
+    const r = find(id[t * 3]);
+    parent[find(id[t * 3 + 1])] = r;
+    parent[find(id[t * 3 + 2])] = r;
+  }
+  const comps = new Map();
+  for (let t = 0; t < T; t++) {
+    const r = find(id[t * 3]);
+    if (!comps.has(r)) comps.set(r, []);
+    comps.get(r).push(t);
+  }
+  const out = { negative: [], closed: 0, badNormalArea: 0 };
+  let area = 0;
+  let bad = 0;
+  for (const tris of comps.values()) {
+    const edges = new Map();
+    const c = [0, 0, 0];
+    for (const t of tris) for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) c[j] += P[t * 3 + k][j] / (tris.length * 3);
+    let vol = 0;
+    for (const t of tris) {
+      const [a, b, d] = [0, 1, 2].map((k) => P[t * 3 + k].map((x, j) => x - c[j]));
+      vol += (a[0] * (b[1] * d[2] - b[2] * d[1]) - a[1] * (b[0] * d[2] - b[2] * d[0]) + a[2] * (b[0] * d[1] - b[1] * d[0])) / 6;
+      for (let k = 0; k < 3; k++) {
+        const e = [id[t * 3 + k], id[t * 3 + ((k + 1) % 3)]].sort((x, y) => x - y).join('_');
+        edges.set(e, (edges.get(e) || 0) + 1);
+      }
+      const u = P[t * 3 + 1].map((x, j) => x - P[t * 3][j]);
+      const w = P[t * 3 + 2].map((x, j) => x - P[t * 3][j]);
+      const g = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const s = Math.hypot(g[0], g[1], g[2]);
+      area += s;
+      if (N[t * 3]) {
+        const n = [0, 1, 2].map((j) => N[t * 3][j] + N[t * 3 + 1][j] + N[t * 3 + 2][j]);
+        // Con el nodo reflejado (determinante negativo) la normal transformada queda del otro lado
+        if ((g[0] * n[0] + g[1] * n[1] + g[2] * n[2]) * Math.sign(det || 1) < 0) bad += s;
+      }
+    }
+    if (![...edges.values()].every((x) => x === 2)) continue;
+    out.closed++;
+    // Con el nodo reflejado three.js dibuja la otra cara: cuenta el volumen con el signo del determinante
+    if (vol * Math.sign(det || 1) < 0) out.negative.push({ tris: tris.length, cm3: +(vol * 1e6).toFixed(1) });
+  }
+  out.badNormalArea = area > 0 ? bad / area : 0;
+  return out;
 }
 
 /** Caja (espacio del GLB) de un nodo con malla. */
@@ -105,16 +161,21 @@ test('cada arma del catálogo tiene su GLB y trae sus piezas con nombre', async 
   }
 });
 
-test('ninguna pieza de ningún arma tiene las normales al revés (se vería negra, como un hueco)', async () => {
+test('ninguna pieza de ningún arma está del revés: las cerradas hacia fuera y las normales del lado de su cara', async () => {
+  let closed = 0;
   for (const f of fs.readdirSync(DIR).filter((x) => x.endsWith('.glb'))) {
     const doc = await readGlb(f.replace(/\.glb$/, ''));
     for (const n of doc.getRoot().listNodes()) {
       if (!n.getMesh()) continue;
+      const o = orientation(n);
+      const name = `${f} / ${n.getName() || '(sin nombre)'}`;
+      closed += o.closed;
+      assert.deepEqual(o.negative, [], `${name}: piezas cerradas del revés (volumen negativo)`);
       // Los modelos de Meshy traen ~1-4 % de área con normales suaves cruzadas en aristas finas: tolerado
-      const frac = invertedArea(n);
-      assert.ok(frac <= 0.05, `${f} / ${n.getName() || '(sin nombre)'}: ${(frac * 100).toFixed(0)} % del área con la normal al revés`);
+      assert.ok(o.badNormalArea <= 0.05, `${name}: ${(o.badNormalArea * 100).toFixed(0)} % del área con la normal contra su cara`);
     }
   }
+  assert.ok(closed > 50, 'se comprobaron las piezas cerradas (miras, cinta, tapa, campana del RPG-7…)');
 });
 
 test('M249: la caja de cinta es una pieza entera bajo el cajón, la tapa va encima y el cuerpo ya no trae la caja', async () => {

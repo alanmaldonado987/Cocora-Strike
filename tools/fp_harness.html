@@ -22,6 +22,7 @@ import { throwTraits, planThrow } from '/js/player/throwMotion.js';
 import { createLaunch, predictThrowLaunch, predictRocketLaunch } from '/js/world/localLaunch.js';
 import { createExplosivesFx } from '/js/world/explosivesFx.js';
 import { planReload } from '/shared/reloadPlan.js';
+import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
@@ -401,6 +402,8 @@ window.tpShot = async (cfg) => {
     tp.character = cfg.character || 'auto';
     world.add(tp.root);
   }
+  // skin: apariencia de la ranura (lanzables, armas blancas)
+  if (cfg.skin) tp.setWeaponSkins({ ...DEFAULT_WEAPON_SKINS, [weapon]: cfg.skin });
   tp.setWeapon(weapon);
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);

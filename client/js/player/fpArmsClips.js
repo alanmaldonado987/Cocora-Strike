@@ -293,19 +293,21 @@ export function sampleRocketReload(p, support, seat, out) {
 }
 
 /**
- * Javelin: baja el lanzador, la izquierda va abajo a por el tubo nuevo, lo sube y lo encaja bajo el visor, y vuelve.
+ * Javelin: cambio de tubo. Como el de verdad, la unidad de mira (CLU) se suelta del tubo gastado y se encaja en uno
+ * nuevo: el lanzador baja hasta salir de la vista ladeándose (la izquierda lo lleva por debajo), se queda abajo mientras
+ * se cambia, sube con el tubo nuevo y encaja con un golpe; la izquierda vuelve al apoyo.
  * @param {number} p
  * @param {{ x: number, y: number, z: number }} support
  * @param {RocketSample} out (rocket/along no se usan)
  */
 export function sampleTubeReload(p, support, out) {
   const h = out.hand;
-  set3(_rkDown, support.x + 0.12, support.y - 0.38, support.z - 0.12);
+  set3(_rkDown, support.x + 0.06, support.y - 0.1, support.z - 0.1);
   set3(_rkSeat, support.x + 0.05, support.y - 0.02, support.z - 0.16);
   out.rocket = 'mounted';
   out.along = 0;
   out.grip = 'open';
-  if (p < 0.3) lerp3(h, support, _rkDown, smooth(0.05, 0.3, p));
+  if (p < 0.3) lerp3(h, support, _rkDown, smooth(0.04, 0.3, p));
   else if (p < 0.62) {
     lerp3(h, _rkDown, _rkSeat, smooth(0.36, 0.62, p));
     out.grip = 'mag';
@@ -314,11 +316,13 @@ export function sampleTubeReload(p, support, out) {
     out.grip = 'mag';
   } else lerp3(h, _rkSeat, support, smooth(0.72, 1, p));
   if (p > 0.95 || p < 0.06) out.grip = 'handguard';
+  // Abajo y fuera de la vista de 0.3 a 0.62 (el cambio), arriba al final
+  const down = smooth(0.02, 0.3, p) * (1 - smooth(0.62, 0.9, p));
   const env = smooth(0, 0.12, p) * (1 - smooth(0.8, 1, p));
-  out.tiltZ = env * 0.12;
-  out.tiltX = -env * 0.1;
-  out.drop = env * 0.1;
-  out.jolt = Math.sin(smooth(0.62, 0.68, p) * Math.PI) * 0.016;
+  out.tiltZ = down * 0.35 + env * 0.05;
+  out.tiltX = -down * 0.22;
+  out.drop = down * 0.42;
+  out.jolt = Math.sin(smooth(0.88, 0.94, p) * Math.PI) * 0.02;
   return out;
 }
 

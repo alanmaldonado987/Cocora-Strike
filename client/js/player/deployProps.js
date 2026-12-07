@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { markSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
 import { AMMO_POUCH } from './deployHands.js';
 import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
+import { sharpenTexture, FP_TEXTURE_ANISOTROPY } from '../core/textureSharpness.js';
 
 /**
  * Armas emplazadas, construidas en código: el tubo se inclina con el mismo ángulo con el que el servidor lanza la
@@ -27,7 +28,16 @@ export const DEPLOY_PROPS = Object.freeze({
     gripAt: { x: 0.12, z: 0.72 },
     headAt: { x: 0, y: -0.08, z: 0.4 },
     leftHand: { x: 0.03, y: -0.04, z: -0.28 },
-    legs: { legTopY: -0.16, legZ: [0.25, 0.62], spread: 0.42, forward: 0.22 }
+    legs: { legTopY: -0.16, legZ: [0.25, 0.62], spread: 0.42, forward: 0.22 },
+    // Tarea 18 (M2 en primera persona), en el espacio de la cuna (+Z cañón, +X izquierda del tirador): el GLB trae
+    // culata de fusil y no las empuñaduras de pala de la M2 de verdad; la culata se recorta en una placa trasera en
+    // stockCutZ y detrás van las dos empuñaduras de pala con el gatillo de mariposa entre ellas. sightEye: el ojo
+    // del artillero detrás del alza (la línea de mira va del alza, encima del cajón, al guion de la boca)
+    stockCutZ: -0.5,
+    widen: 1.8,
+    spades: { x: 0.075, y: 0.0, z: -0.575, len: 0.105 },
+    sights: { lineY: 0.2, rearZ: -0.47, rearBaseY: 0.12, frontZ: 0.725, frontBaseY: 0.07 },
+    sightEye: { x: 0, y: 0.2, z: -1.05 }
   }
 });
 
@@ -48,18 +58,23 @@ function geo(key, make) {
   return _geos.get(key);
 }
 
-/** Pata recta de `a` a `b` (cilindro orientado). */
-function leg(a, b, r, material, key) {
-  const len = a.distanceTo(b);
-  const m = new THREE.Mesh(geo(`${key}:${len.toFixed(3)}`, () => new THREE.CylinderGeometry(r, r * 0.9, len, 6)), material);
+const _Y = new THREE.Vector3(0, 1, 0);
+const _legDir = new THREE.Vector3();
+const _collar = new THREE.Vector3();
+
+/** Pata recta de `a` a `b`: cilindro de alto 1 (compartido) escalado a su largo y orientado. */
+function placeLeg(m, a, b) {
+  _legDir.subVectors(b, a);
+  const len = _legDir.length();
   m.position.copy(a).add(b).multiplyScalar(0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  return m;
+  m.quaternion.setFromUnitVectors(_Y, _legDir.multiplyScalar(1 / len));
+  m.scale.set(1, len, 1);
 }
 
 /**
  * Arma emplazada lista para colgar de la raíz del avatar: base apoyada en y = 0, tubo hacia +Z inclinado
- * `elevationDeg`. `userData.mouth` (boca) y `userData.axis` (dirección del tubo) en el espacio del grupo.
+ * `elevationDeg` (se cambia con setDeployElevation: la tabla de tiro de shared/heavyFlight.js). `userData.mouth` (boca)
+ * y `userData.axis` (dirección del tubo) en el espacio del grupo; se actualizan al cambiar la elevación.
  * @param {string} weaponId
  * @param {number} elevationDeg
  */
@@ -68,8 +83,6 @@ export function createDeployProp(weaponId, elevationDeg = 60) {
   if (!spec) return null;
   if (spec.kind === 'tripod') return createTripodProp(weaponId, spec);
   const b = BUILD[spec.kind];
-  const el = (elevationDeg * Math.PI) / 180;
-  const axis = new THREE.Vector3(0, Math.sin(el), Math.cos(el));
   const group = new THREE.Group();
   group.name = `deployed_${weaponId}`;
   const tatuco = spec.kind === 'tatuco';
@@ -86,18 +99,19 @@ export function createDeployProp(weaponId, elevationDeg = 60) {
   base.position.set(0, tatuco ? 0.05 : 0.018, 0);
   group.add(base);
 
-  // Tubo inclinado desde la base
+  // Tubo: gira sobre la rótula de la base (su +Y local a lo largo del tubo, de la culata a la boca)
+  const barrel = new THREE.Group();
+  barrel.position.copy(pivot);
+  group.add(barrel);
   const tube = new THREE.Mesh(geo(`${spec.kind}Tube`, () => new THREE.CylinderGeometry(b.tubeR, b.tubeR * 1.05, b.tubeLen, 16, 1, true).translate(0, b.tubeLen / 2, 0)), tubeMat);
   tube.material.side = THREE.DoubleSide;
-  tube.position.copy(pivot);
-  tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
-  group.add(tube);
+  barrel.add(tube);
   // Refuerzos: brocal en la boca y culata (mortero) o anillos y válvula soldada (pipeta de gas del tatuco)
   const ring = (t, r, h, key, m) => {
     const g = new THREE.Mesh(geo(key, () => new THREE.CylinderGeometry(r, r, h, 16)), m);
-    g.position.copy(pivot).addScaledVector(axis, t);
-    g.quaternion.copy(tube.quaternion);
-    group.add(g);
+    g.position.set(0, t, 0);
+    barrel.add(g);
+    return g;
   };
   if (tatuco) {
     ring(0.2, b.tubeR * 1.08, 0.035, 'tatucoRing', mat('tatucoRust', 0xb4642c, 0.85, 0.3));
@@ -107,24 +121,31 @@ export function createDeployProp(weaponId, elevationDeg = 60) {
     ring(b.tubeLen - 0.015, b.tubeR * 1.35, 0.03, 'mortarMuzzle', darkMat);
     ring(0.03, b.tubeR * 1.5, 0.07, 'mortarBreech', darkMat);
   }
-
-  // Bípode (mortero) o caballete de madera (tatuco): dos patas desde un collar del tubo hasta el suelo, delante
-  const collar = pivot.clone().addScaledVector(axis, b.tubeLen * b.legAt);
-  const footZ = collar.z + b.legForward * 0.35;
-  const legR = tatuco ? 0.022 : 0.012;
-  for (const sx of [-1, 1]) group.add(leg(collar, new THREE.Vector3(sx * b.legSpread, 0.01, footZ), legR, darkMat, `${spec.kind}Leg`));
   ring(b.tubeLen * b.legAt, b.tubeR * 1.4, 0.06, `${spec.kind}Collar`, darkMat);
+  if (!tatuco) {
+    // Mira del mortero al lado del tubo, en el collar del bípode
+    const sight = new THREE.Mesh(geo('mortarSight', () => new THREE.BoxGeometry(0.05, 0.06, 0.08)), darkMat);
+    sight.position.set(-0.07, b.tubeLen * b.legAt + 0.02, 0);
+    barrel.add(sight);
+  }
+
+  // Bípode (mortero) o caballete de madera (tatuco): dos patas del collar del tubo al suelo, delante. Los pies quedan
+  // clavados donde caen con la elevación media de la tabla; al subir o bajar el tubo las patas se alargan (el
+  // mecanismo de elevación) y se inclinan
+  const legR = tatuco ? 0.022 : 0.012;
+  const legGeo = geo(`${spec.kind}LegU`, () => new THREE.CylinderGeometry(legR, legR * 0.9, 1, 6));
+  const midEl = THREE.MathUtils.degToRad(tatuco ? 58 : 64);
+  const footZ = pivot.z + Math.cos(midEl) * b.tubeLen * b.legAt + b.legForward * 0.35;
+  const legs = [-1, 1].map((sx) => {
+    const m = new THREE.Mesh(legGeo, darkMat);
+    group.add(m);
+    return { mesh: m, foot: new THREE.Vector3(sx * b.legSpread, 0.01, footZ) };
+  });
+  let cross = null;
   if (tatuco) {
     // Travesaño del caballete
-    const y = collar.y * 0.45;
-    const cross = new THREE.Mesh(geo('tatucoCross', () => new THREE.BoxGeometry(b.legSpread * 1.5, 0.035, 0.035)), darkMat);
-    cross.position.set(0, y, (collar.z + footZ) / 2);
+    cross = new THREE.Mesh(geo('tatucoCross', () => new THREE.BoxGeometry(b.legSpread * 1.5, 0.035, 0.035)), darkMat);
     group.add(cross);
-  } else {
-    // Mira del mortero al lado del tubo
-    const sight = new THREE.Mesh(geo('mortarSight', () => new THREE.BoxGeometry(0.05, 0.06, 0.08)), darkMat);
-    sight.position.copy(collar).add(new THREE.Vector3(-0.07, 0.02, 0));
-    group.add(sight);
   }
 
   // Caja de granadas en el suelo, donde la mano va a buscar la siguiente
@@ -133,8 +154,18 @@ export function createDeployProp(weaponId, elevationDeg = 60) {
   group.add(crate);
 
   group.position.set(spec.baseAt.x, 0, spec.baseAt.z);
-  group.userData.mouth = pivot.clone().addScaledVector(axis, b.tubeLen);
-  group.userData.axis = axis;
+  Object.assign(group.userData, {
+    barrel,
+    legs,
+    cross,
+    pivot,
+    build: b,
+    elevDeg: NaN,
+    kick: 0,
+    mouth: new THREE.Vector3(),
+    axis: new THREE.Vector3()
+  });
+  setDeployElevation(group, elevationDeg);
   group.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -142,6 +173,59 @@ export function createDeployProp(weaponId, elevationDeg = 60) {
     }
   });
   return group;
+}
+
+/** Golpe del tubo al salir la granada: baja hacia la base y vuelve (s). */
+export const DEPLOY_KICK_SEC = 0.22;
+/** Lo que baja el tubo en el golpe (m). */
+const KICK_M = 0.035;
+
+/**
+ * Eleva el tubo del mortero o del tatuco emplazado (grados sobre el horizonte): tubo, collar y patas; la boca y el eje
+ * de userData se actualizan (los usan las manos del artillero y el origen del disparo). Sin asignaciones; no hace nada
+ * si no cambió.
+ * @param {THREE.Object3D} group de createDeployProp
+ * @param {number} elevationDeg
+ */
+export function setDeployElevation(group, elevationDeg) {
+  const u = group?.userData;
+  if (!u?.barrel || Math.abs(elevationDeg - u.elevDeg) < 0.01) return;
+  u.elevDeg = elevationDeg;
+  const el = THREE.MathUtils.degToRad(elevationDeg);
+  u.axis.set(0, Math.sin(el), Math.cos(el));
+  u.barrel.quaternion.setFromUnitVectors(_Y, u.axis);
+  _collar.copy(u.pivot).addScaledVector(u.axis, u.build.tubeLen * u.build.legAt);
+  for (const leg of u.legs) placeLeg(leg.mesh, _collar, leg.foot);
+  // Travesaño a media pata (al 45 % de la altura del collar)
+  if (u.cross) u.cross.position.set(0, _collar.y * 0.45, _collar.z + (u.legs[0].foot.z - _collar.z) * 0.55);
+  u.mouth.copy(u.pivot).addScaledVector(u.axis, u.build.tubeLen);
+}
+
+/** Sale la granada: el tubo da un golpe hacia la base (stepDeployProp lo anima). */
+export function kickDeployProp(group) {
+  if (group?.userData?.barrel) group.userData.kick = DEPLOY_KICK_SEC;
+}
+
+/**
+ * Anima el golpe del tubo (baja rápido y vuelve despacio). Sin asignaciones.
+ * @param {THREE.Object3D} group
+ * @param {number} dt
+ */
+export function stepDeployProp(group, dt) {
+  const u = group?.userData;
+  if (!u?.barrel) return;
+  if (u.kick <= 0) {
+    if (u.kickShown) {
+      u.kickShown = false;
+      u.barrel.position.copy(u.pivot);
+    }
+    return;
+  }
+  u.kick = Math.max(0, u.kick - dt);
+  const k = 1 - u.kick / DEPLOY_KICK_SEC; // 0 → 1
+  const d = k < 0.15 ? k / 0.15 : (1 - k) / 0.85;
+  u.barrel.position.copy(u.pivot).addScaledVector(u.axis, -KICK_M * d * d);
+  u.kickShown = true;
 }
 
 let _roundGeo = null;
@@ -190,6 +274,7 @@ export function createMortarRound(kind = 'mortar') {
  * hombro del artillero arrodillado. La geometría deformada se calcula una vez por arma y se comparte.
  */
 const _tripodGeoCache = new Map();
+const _spadeBasis = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
 const _tv = new THREE.Vector3();
 const _levelQ = new THREE.Quaternion();
 
@@ -258,6 +343,8 @@ function deformTripodGeometry(mesh, level, spec) {
     const p = pts[i];
     const leg = isLeg(p) ? legs[p.x >= 0 ? 1 : -1] : null;
     p.applyMatrix4(level);
+    // Culata recortada en una placa trasera (detrás van las empuñaduras de pala)
+    if (!leg && spec.stockCutZ !== undefined && p.z < spec.stockCutZ - spec.headAt.z) p.z = spec.stockCutZ - spec.headAt.z;
     if (leg) {
       const t = Math.max(0, Math.min(1, _tv.copy(p).sub(leg.top).dot(leg.seg) / leg.len2));
       p.addScaledVector(leg.shift, t);
@@ -283,12 +370,20 @@ function createTripodProp(weaponId, spec) {
   const cradle = new THREE.Group();
   cradle.add(model);
   model.position.copy(head).negate();
+  // El GLB es estrecho como un fusil (cajón de 6 cm): ensanchado al grosor de una M2 (cajón ~11 cm, camisa del cañón ~5 cm)
+  if (spec.widen) model.scale.x *= spec.widen;
   cradle.position.set(head.x, head.y + spec.gripHeight, head.z);
   const group = new THREE.Group();
   group.name = `deployed_${weaponId}`;
   group.add(cradle);
   group.position.set(spec.gripAt.x, 0, spec.gripAt.z);
   group.userData.cradle = cradle;
+  // Cinta nueva de la recarga (tarea 18): tira de cartuchos que cuelga de la mano izquierda (deployHands.sampleTripodReload)
+  const belt = new THREE.Mesh(geo('m2Belt', () => new THREE.BoxGeometry(0.05, 0.3, 0.018).translate(0, -0.13, 0)), mat('m2Belt', 0xb08d3c, 0.45, 0.7));
+  belt.name = 'm2_reload_belt';
+  belt.visible = false;
+  cradle.add(belt);
+  group.userData.belt = belt;
   group.userData.muzzleTip = model.userData.muzzleTip || null;
   // Boca real del cañón (si no coincide con muzzleTip, que sigue siendo el origen del disparo) y su fogonazo: el arma de
   // la mano se oculta al emplazarla, así que el trípode lleva el suyo (soldierAvatar.triggerFireEffect)
@@ -299,8 +394,83 @@ function createTripodProp(weaponId, spec) {
     flashAt.add(flash);
     group.userData.muzzleFlash = flash;
   }
-  const gripR = model.position.clone();
-  group.userData.grips = [gripR, gripR.clone().add(new THREE.Vector3(spec.leftHand.x, spec.leftHand.y, spec.leftHand.z))];
+  // Empuñaduras de pala y gatillo de mariposa (tarea 18): las manos de las dos vistas van a ellas. hands.right/left son
+  // los agarres (marco como en los vehículos: +Z, el eje del puño, hacia arriba por el pulgar sobre la mariposa; +Y, los
+  // nudillos, hacia delante); la recarga los mueve (soldierAvatar). sightEye: el ojo del artillero tras el alza
+  const sp = spec.spades;
+  // Mismo tono que el cajón (acero pavonado verdoso) y empuñaduras de polímero oscuro con los extremos redondeados
+  const steel = mat('m2Steel', 0x6e7166, 0.5, 0.35);
+  const polymer = mat('m2Polymer', 0x2f2a25, 0.85, 0.05);
+  const plateZ = spec.stockCutZ - 0.004;
+  // Placa trasera fina sobre el corte de la culata
+  const plate = new THREE.Mesh(geo('m2BackPlate', () => new THREE.BoxGeometry(sp.x * 2 + 0.03, 0.12, 0.008)), steel);
+  plate.position.set(0, sp.y + 0.01, plateZ);
+  cradle.add(plate);
+  const handleGeo = geo('m2SpadeHandle', () => new THREE.CapsuleGeometry(0.0155, sp.len - 0.031, 4, 12));
+  const rodGeo = geo('m2SpadeRod', () => new THREE.CylinderGeometry(0.0055, 0.0055, 1, 8).rotateX(Math.PI / 2));
+  const grips = [];
+  const hands = {};
+  const rodLen = plateZ - sp.z;
+  for (const sx of [-1, 1]) {
+    const h = new THREE.Mesh(handleGeo, polymer);
+    h.position.set(sx * sp.x, sp.y, sp.z);
+    cradle.add(h);
+    // Dos varillas finas de la placa a cada empuñadura (arriba y abajo)
+    for (const dy of [-1, 1]) {
+      const r = new THREE.Mesh(rodGeo, steel);
+      r.scale.set(1, 1, rodLen);
+      r.position.set(sx * sp.x, sp.y + dy * (sp.len * 0.5 - 0.006), sp.z + rodLen / 2);
+      cradle.add(r);
+    }
+    grips.push(new THREE.Vector3(sx * sp.x, sp.y, sp.z));
+    const anchor = new THREE.Object3D();
+    anchor.name = sx < 0 ? 'm2_grip_R' : 'm2_grip_L';
+    anchor.position.set(sx * sp.x, sp.y, sp.z);
+    // Marco del agarre: y = nudillos (+Z de la cuna), z = pulgar (+Y), x = y × z = (-1, 0, 0)
+    anchor.quaternion.setFromRotationMatrix(_spadeBasis);
+    cradle.add(anchor);
+    hands[sx < 0 ? 'right' : 'left'] = anchor;
+  }
+  // Gatillo de mariposa: dos aletas en V entre las empuñaduras, al alcance de los pulgares, sobre su eje
+  const wingGeo = geo('m2ButterflyWing', () => new THREE.BoxGeometry(0.034, 0.018, 0.004));
+  for (const sx of [-1, 1]) {
+    const w = new THREE.Mesh(wingGeo, steel);
+    w.position.set(sx * 0.017, sp.y + sp.len * 0.32, sp.z + 0.012);
+    w.rotation.y = sx * 0.35;
+    cradle.add(w);
+  }
+  const pivot = new THREE.Mesh(geo('m2ButterflyPivot', () => new THREE.CylinderGeometry(0.006, 0.006, 0.03, 8)), steel);
+  pivot.position.set(0, sp.y + sp.len * 0.32, sp.z + 0.016);
+  cradle.add(pivot);
+  // Alza de hoja (con su muesca) sobre la parte trasera del cajón y guion alto en la boca: la línea de mira va a
+  // sightLineY y el ojo del artillero (sightEye) está en ella, así muesca y guion quedan en el centro de la mira
+  const sl = spec.sights;
+  const bladeGeo = geo('m2SightBlade', () => new THREE.BoxGeometry(0.0045, 1, 0.004));
+  for (const sx of [-1, 1]) {
+    const blade = new THREE.Mesh(bladeGeo, steel);
+    const h = sl.lineY + 0.012 - sl.rearBaseY;
+    blade.scale.y = h;
+    blade.position.set(sx * 0.0095, sl.rearBaseY + h / 2, sl.rearZ);
+    cradle.add(blade);
+  }
+  const leafBase = new THREE.Mesh(geo('m2SightLeaf', () => new THREE.BoxGeometry(0.025, 1, 0.004)), steel);
+  leafBase.scale.y = sl.lineY - 0.004 - sl.rearBaseY;
+  leafBase.position.set(0, sl.rearBaseY + leafBase.scale.y / 2, sl.rearZ);
+  cradle.add(leafBase);
+  const post = new THREE.Mesh(geo('m2FrontPost', () => new THREE.BoxGeometry(0.005, 1, 0.006)), steel);
+  post.scale.y = sl.lineY - sl.frontBaseY;
+  post.position.set(0, sl.frontBaseY + post.scale.y / 2, sl.frontZ);
+  cradle.add(post);
+  // Texturas del arma nítidas de cerca (se mira por encima del cajón: caras muy de canto)
+  model.traverse((o) => {
+    const m = o.material;
+    if (!o.isMesh || !m?.map || m.map.anisotropy >= FP_TEXTURE_ANISOTROPY) return;
+    sharpenTexture(m.map);
+    m.map.needsUpdate = true;
+  });
+  group.userData.grips = grips;
+  group.userData.hands = hands;
+  group.userData.sightEye = new THREE.Vector3(spec.sightEye.x, spec.sightEye.y, spec.sightEye.z);
   group.userData.mouth = new THREE.Vector3();
   group.userData.axis = new THREE.Vector3(0, 0, 1);
   group.traverse((o) => {

@@ -21,7 +21,8 @@ import {
   stepPlayer,
   MOVE_MODE,
   PLAYER_STATE,
-  WEAPONS
+  WEAPONS,
+  DEPLOY_CONFIG
 } from '/shared/mapData.js';
 import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
@@ -44,6 +45,7 @@ import { soldierCharacterId } from './soldierAvatar.js';
 import { weaponMethods } from './weapons.js';
 import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
+import { createMountState, stepMount, mountWanted, clampMountPitch, M2_MOUNT } from './m2Mount.js';
 
 /** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
 const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60']);
@@ -54,13 +56,13 @@ export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
   /**
-   * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con un arma emplazada (mortero, tatuco,
-   * M2), que siempre se ve desde detrás del hombro del artillero: en primera persona el arma de mano no existe y el
-   * cuerpo arrodillado taparía la cámara.
+   * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con el mortero o el tatuco emplazado, que se
+   * ven desde detrás del hombro del artillero con su parábola. La M2 emplazada se juega en primera persona por su alza
+   * (tarea 18, m2Mount.js).
    * @returns {'first' | 'third'}
    */
   get viewMode() {
-    if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy) return 'third';
+    if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') return 'third';
     if (this.cameraMode === 'third' && this.isTpAimThroughSight()) return 'first';
     return this.cameraMode;
   }
@@ -74,6 +76,51 @@ export class LocalPlayerController {
     if (!this.aimingZoom || !this.alive || this.state !== PLAYER_STATE.GROUND || this.isSwimming) return false;
     if (!TP_ADS_FIRST_WEAPONS.has(this.equipped)) return false;
     return !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy);
+  }
+
+  /** ¿Mirando por el alza de la M2 emplazada (entrando, montada o saliendo)? */
+  isMountFp() {
+    return Boolean(this.m2Mount && this.m2Mount.phase !== 'off');
+  }
+
+  /**
+   * M2 emplazada en primera persona (m2Mount.js): avanza la entrada y salida de la vista por el alza y acota la
+   * elevación a los topes de la cuna mientras se está en ella.
+   */
+  updateM2Mount(dt) {
+    this.m2Mount ??= createMountState();
+    // Objeto reutilizado: sin asignaciones por fotograma
+    const q = (this._mountQuery ??= { alive: false, cameraMode: '', moveMode: '', deploy: undefined, deployTimer: 0, setupSec: DEPLOY_CONFIG.setupSec });
+    q.alive = this.alive;
+    q.cameraMode = this.cameraMode;
+    q.moveMode = this.moveMode;
+    q.deploy = WEAPONS[this.equipped]?.deploy;
+    q.deployTimer = this.deployTimer || 0;
+    const wanted = mountWanted(q) && this.state === PLAYER_STATE.GROUND;
+    stepMount(this.m2Mount, dt, wanted);
+    if (wanted) this.pitch = clampMountPitch(this.pitch);
+    if (this.m2MountShake > 0) this.m2MountShake = Math.max(0, this.m2MountShake - dt * M2_MOUNT.shakeDecay);
+  }
+
+  /** Datos de la vista por el alza para los brazos (fpMount.js): objeto reutilizado, o null. */
+  mountInfo() {
+    const prop = this.isMountFp() ? this.avatar?.getTripodProp?.() : null;
+    if (!prop) return null;
+    const m = (this._mountInfo ??= { prop: null, blend: 0, reloading: false });
+    m.prop = prop;
+    m.blend = this.m2Mount.eased;
+    m.reloading = this.reloading;
+    return m;
+  }
+
+  /** Fuera de la vista por el alza de golpe (muerto, espectando): sin brazos ni cuerpo oculto que queden. */
+  resetM2Mount() {
+    if (!this.m2Mount || this.m2Mount.phase === 'off') return;
+    this.m2Mount.phase = 'off';
+    this.m2Mount.blend = 0;
+    this.m2Mount.eased = 0;
+    this.m2MountShake = 0;
+    this.avatar?.setMountView?.(false);
   }
 
   constructor(scene, camera, domElement, audio) {
@@ -418,6 +465,7 @@ export class LocalPlayerController {
     // Eliminado o espectando: la cámara sigue a otro jugador o vuela libre (ver ./spectator.js)
     if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
       this.fpCanopy.visible = false;
+      this.resetM2Mount();
       this.fpRig.update(dt, { visible: false, state: this.state });
       this.updateSpectator(dt, mapData);
       return;
@@ -426,6 +474,7 @@ export class LocalPlayerController {
     this.releaseSpectatorPov();
 
     stepRecoilSpring(this.recoilState, dt, WEAPON_FEEL_CONFIG);
+    this.updateM2Mount(dt);
 
     let movingHoriz = false;
     let sprinting =
@@ -673,7 +722,10 @@ export class LocalPlayerController {
       // Con el mortero emplazado el clic derecho no es mira: el artillero se ve entero
       const adsAlpha = this.aimingZoom && !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') ? Math.min(camCloseFade, 0.85) : camCloseFade;
       const showLocalBody = this.alive && this.viewMode === 'third' && !sniperAds && adsAlpha > 0.08;
-      this.avatar.root.visible = showLocalBody;
+      // M2 emplazada en primera persona: se ve el arma en su trípode, no el cuerpo
+      const mountShown = !showLocalBody && this.isMountFp();
+      this.avatar.setMountView?.(mountShown);
+      this.avatar.root.visible = showLocalBody || mountShown;
       if (this.alive) {
         // Actualizar siempre posición, rotación, IK y fase de animación aunque esté en 1ra persona o mira telescópica
         if (showLocalBody) {
@@ -694,6 +746,8 @@ export class LocalPlayerController {
         this.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, this.seat);
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
+        // Tubo del mortero a la elevación del punto apuntado (la tabla de tiro con la que sale la granada)
+        this.avatar.setDeployElevation?.(this.deployAim?.valid || this.deployAim?.noClearance ? this.deployAim.elevationDeg : null);
         this.avatar.setReloadPlan?.(this.reloading ? this.reloadPlan : null);
         this._airControl.vy =
           this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING
@@ -711,7 +765,8 @@ export class LocalPlayerController {
           this.renderWalkPhase ?? this.walkPhase,
           this.state,
           this.equipped,
-          this.pitch,
+          // Por el alza de la M2 el arma sube con el retroceso de la vista (la cuna lo sigue)
+          this.isMountFp() ? clampMountPitch(this.pitch + (this.recoilState?.pitch || 0)) : this.pitch,
           revivingPose ? MOVE_MODE.REVIVING : this.moveMode,
           dt,
           this.isSliding,
@@ -752,6 +807,8 @@ export class LocalPlayerController {
       steer: this.vehiclePred?.steer ?? 0,
       driveGrips: this.isDriving() ? this.vehicleView?.get(this.vehicleId)?.root.userData.parts?.grips ?? null : null,
       driveCamera: this.camera,
+      // M2 emplazada en primera persona: los brazos en las empuñaduras del arma del mundo (fpMount.js)
+      mount: this.mountInfo(),
       seatedArmed: this.seatIsArmed(),
       aimingZoom: this.aimingZoom,
       sprinting,

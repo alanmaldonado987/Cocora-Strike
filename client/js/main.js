@@ -13,6 +13,7 @@ import {
   PLAYER_STATE,
   MOVE_MODE,
   GAME_PHASE,
+  WEAPONS,
   initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
@@ -442,6 +443,44 @@ function refreshOwnTracers() {
   world.refreshPinnedTracers(_liveEye, _liveFwd, _liveUp, live, localPlayer.fpRig.adsBlend || 0);
 }
 const _remoteFwd = new THREE.Vector3();
+const _blastPos = new THREE.Vector3();
+const _blastDir = new THREE.Vector3();
+
+/**
+ * Rebufo, gases y fogonazo al disparar un arma pesada (world/explosivesFx.launchBlast; tarea 18), para el propio y los
+ * demás: el RPG-7 y el Javelin desde la cola del tubo al hombro (la dirección de su mirada); el mortero y el tatuco en la
+ * boca del tubo emplazado, que además da el golpe hacia la base.
+ */
+function emitHeavyLaunchFx(data) {
+  const wSpec = WEAPONS[data.weapon];
+  if (!wSpec?.projectile) return;
+  const self = data.shooterId === net.selfId;
+  const entry = self ? null : net.remotePlayers.get(data.shooterId);
+  const avatar = self ? localPlayer.avatar : entry?.avatar;
+  if (wSpec.deploy === 'mortar') {
+    if (avatar?.triggerDeployBlast?.(_blastPos, _blastDir)) explosivesFx.launchBlast(wSpec.projectile === 'tatuco' ? 'tatuco' : 'mortar', _blastPos, _blastDir, blastDistance(_blastPos));
+    return;
+  }
+  if (wSpec.projectile !== 'rocket' && wSpec.projectile !== 'javelin') return;
+  const yaw = self ? localPlayer.yaw : entry?.yaw || 0;
+  const pitch = self ? localPlayer.pitch : entry?.pitch || 0;
+  if (self) localPlayer.camera.getWorldDirection(_blastDir);
+  else _blastDir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  // Cola del tubo: al hombro derecho, medio metro por detrás; a la altura del origen del disparo (los ojos o la boca del
+  // tubo al hombro, validado por el servidor): vale de pie, agachado o cuerpo a tierra
+  const px = self ? localPlayer.x : avatar?.root.position.x ?? data.origin.x;
+  const pz = self ? localPlayer.z : avatar?.root.position.z ?? data.origin.z;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  _blastPos.set(px - cy * 0.18, data.origin.y - 0.05, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
+  explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
+}
+
+/** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
+function blastDistance(p) {
+  const c = localPlayer.camera.position;
+  return Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+}
 /** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
 const C4_TYPE = 'v2:bomba-mochila';
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
@@ -451,6 +490,10 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
+  },
+  // Granada de mortero que cae: silbido cerca de donde va a caer (tarea 18)
+  onIncoming(x, y, z, eta) {
+    audio.playIncomingShell?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z }, eta);
   }
 });
 // Paquete de suministros: C-130 y caja en paracaídas; al tocar suelo, humo verde que se ve desde lejos
@@ -621,6 +664,8 @@ const net = new NetworkManager(scene, {
     localPlayer.active = true;
     localPlayer.alive = true;
     localPlayer.state = PLAYER_STATE.PLANE;
+    // Partida nueva: fuera la vista por el alza de la M2 si quedaba de la anterior (m2Mount.js)
+    localPlayer.resetM2Mount?.();
     localPlayer.hp = me?.hp ?? 100;
     localPlayer.maxHp = me?.maxHp ?? 100;
     localPlayer.breath = SWIM_CONFIG.maxBreath;
@@ -677,6 +722,7 @@ const net = new NetworkManager(scene, {
       localPlayer.yaw = (me.yaw || 0) + Math.PI;
       localPlayer.pitch = -0.05;
       localPlayer.cameraInitializedOnFoot = false;
+      localPlayer.resetM2Mount?.();
     }
 
     resetHudCache(hudCache);
@@ -874,7 +920,8 @@ const net = new NetworkManager(scene, {
     let tracerOrigin = data.origin;
     let pinLocal = null;
     const isSelfShot = data.shooterId === net.selfId;
-    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first') {
+    // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
+    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
       const shot = localPlayer.takeShotVisual(data.origin, data.endPoint, data.weapon);
       if (shot) {
         _selfEye.copy(shot.eye);
@@ -909,6 +956,7 @@ const net = new NetworkManager(scene, {
         }
       }
     }
+    if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
     world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
     // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
     if (data.weapon !== 'fists' && data.endPoint) {
@@ -1031,6 +1079,7 @@ const net = new NetworkManager(scene, {
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.resetSpectator?.();
       localPlayer.resetPredictionBuffers?.();
+      localPlayer.resetM2Mount?.();
       localPlayer.alive = true;
       localPlayer.state = PLAYER_STATE.GROUND;
       localPlayer.onGround = true;
@@ -1080,6 +1129,11 @@ const net = new NetworkManager(scene, {
   onExplosion(data) {
     explosivesFx.explode(data);
     const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
+    // Fallida (la espoleta aún no se había armado): un golpe seco, sin estallido ni sacudida
+    if (data.kind === 'dud') {
+      audio.playGrenadeBounce?.(dist, data);
+      return;
+    }
     if (data.kind === 'smoke') audio.playSmokeGrenade?.(dist, data);
     else if (data.kind === 'fire') audio.playMolotov?.(dist, data);
     else audio.playExplosion(dist, data);

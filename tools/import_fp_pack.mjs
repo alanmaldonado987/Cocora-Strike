@@ -59,7 +59,7 @@
 // Fuentes: tools/fp_packs.json → "packs".<ranura>.source/metaFrom/textureDir son relativas a la carpeta de los packs
 // (srcRoot, por defecto ~/Downloads; --src <dir> o FP_PACKS_SRC la cambian). "download" de cada pack dice de dónde
 // bajarlo (Sketchfab, CC BY 4.0) y cómo dejarlo en esa carpeta. FBX2glTF (solo packs FBX): --fbx2gltf <exe> o
-// FBX2GLTF; si no, el paquete npm "fbx2gltf" (en el repo o en fbx2gltfPackage, relativo a srcRoot).
+// FBX2GLTF; si no, el paquete npm "fbx2gltf" (npm i --no-save fbx2gltf en el repo, o en fbx2gltfPackage, relativo a srcRoot).
 //
 // Uso: node tools/import_fp_pack.mjs [ranura ... | arms] [--info] [--profile] [--src <dir>] [--fbx2gltf <exe>]
 //   arms       los brazos sin arma de las armas sin pack propio ("arms" de fp_packs.json, ver importArms); sin ranuras
@@ -127,7 +127,7 @@ function findFbx2gltf() {
     const exe = path.join(d, 'bin', os.type(), `FBX2glTF${os.type() === 'Windows_NT' ? '.exe' : ''}`);
     if (fs.existsSync(exe)) return exe;
   }
-  throw new Error('FBX2glTF no encontrado: npm i -D fbx2gltf, o --fbx2gltf <exe> / FBX2GLTF');
+  throw new Error('FBX2glTF no encontrado: instálalo sin tocar package.json con "npm i --no-save fbx2gltf" (no va en las dependencias: los jugadores hacen npm install), o pasa --fbx2gltf <exe> / FBX2GLTF');
 }
 for (const s of slots) if (!CONFIG[s] && s !== 'arms') throw new Error(`ranura desconocida: ${s} (ver tools/fp_packs.json)`);
 

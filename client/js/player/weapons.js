@@ -366,6 +366,13 @@ export const weaponMethods = {
     const pressed = this.pendingShotPress;
     this.pendingShotPress = false;
 
+    // Otra arma que no fija: fuera el fijado del Javelin y su retícula (antes quedaba en pantalla con el mortero, que sale
+    // por su rama antes de llegar aquí abajo)
+    if (!wSpec?.lockOn && this.javelinLock) {
+      this.javelinLock = null;
+      this.onJavelinLock?.(null);
+    }
+
     // Mortero y tatuco: se emplazan (clic derecho), se apunta a un punto del terreno y se carga por la boca
     if (wSpec?.deploy === 'mortar') {
       this.updateDeployAim(mapData, wSpec, wState, canShootNow);
@@ -391,9 +398,6 @@ export const weaponMethods = {
         stepFireAccumulator(this.fireCadenceState, dt, false, false, (wSpec.fireRateMs || 200) / 1000, false);
         return;
       }
-    } else if (this.javelinLock) {
-      this.javelinLock = null;
-      this.onJavelinLock?.(null);
     }
 
     if (!canShootNow) {

@@ -47,6 +47,18 @@ export function interpolateVehicle(a, b, f, out) {
 /**
  * @param {THREE.Object3D} scene
  */
+/**
+ * Carcasa negra: todas las mallas del vehículo, salvo lo que lleva colgado y no es suyo (un C4 pegado: explosivesFx
+ * marca userData.placedExplosive; si luego cae al suelo conserva su material y su testigo).
+ * @param {THREE.Object3D} o
+ */
+function burnMeshes(o) {
+  if (o.userData.placedExplosive) return;
+  if (o.isMesh) o.material = _burnt;
+  for (const c of o.children) burnMeshes(c);
+}
+let _burnt = null;
+
 export function createVehicleView(scene) {
   const group = new THREE.Group();
   group.name = 'vehicles';
@@ -56,7 +68,7 @@ export function createVehicleView(scene) {
   const _s = {};
   // Objetivo de los mandos (vehicleControls.js), reutilizado
   const _target = createControls();
-  const burnt = new THREE.MeshStandardMaterial({ color: '#1b1a18', roughness: 1 });
+  _burnt ??= new THREE.MeshStandardMaterial({ color: '#1b1a18', roughness: 1 });
 
   function sampleEntry(e, renderTime, out) {
     const st = e.states;
@@ -175,9 +187,7 @@ export function createVehicleView(scene) {
         if (st[st.length - 1].flags & 4) {
           if (!e.burnt) {
             e.burnt = true;
-            e.root.traverse((o) => {
-              if (o.isMesh) o.material = burnt;
-            });
+            burnMeshes(e.root);
           }
           e.destroyedFor += dt;
           if (e.destroyedFor >= CARCASS_SEC) {

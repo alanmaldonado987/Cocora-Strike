@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
 import { getWeaponVariant, DEFAULT_WEAPON_SKINS, WEAPON_VARIANT_SLOTS } from '/shared/weaponVariants.js';
 import { createCocoraModel, markSharedCocoraResource, isSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
+import { createClaymoreModel } from '../world/explosiveModels.js';
 import { installMuzzleFlash } from './muzzleFlash.js';
 import { createOpticModel } from './opticModels.js';
 import { applyIronSights, GRENADE_PIN_NAME, AWM_SCOPE } from './ironSights.js';
@@ -120,6 +121,8 @@ function mountHunterScope(m, railY = null, z = 0.12) {
 
 function buildVariant(slot, variant) {
   if (variant.source === 'cafetero') return createCafeteroMachete();
+  // Claymore por código (patas que se abren al plantarla: world/explosiveModels.js; el GLB las trae fundidas)
+  if (variant.ref === 'claymore') return finishWeapon(createClaymoreModel(), slot);
   if (variant.source !== 'glb') return null;
   const m = createCocoraModel(variant.ref);
   // Granadas del arsenal CC0: la anilla ya viene como pieza aparte ('pin'); viewmodel.js la quita al prepararla
@@ -136,6 +139,7 @@ function buildVariant(slot, variant) {
 
 /** Vista previa de cualquier modelo del catálogo (incluido el arsenal sin mecánica). */
 export function createArsenalPreviewMesh(variant) {
+  if (variant.ref === 'claymore') return createClaymoreModel();
   return variant.source === 'glb' ? createCocoraModel(variant.ref) : null;
 }
 

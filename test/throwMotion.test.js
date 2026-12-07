@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  throwTraits, THROW_TIMING, planThrow, holdProgress, sampleThrowMotion, createThrowPose, throwReleaseDelayS
+  throwTraits, THROW_TIMING, planThrow, holdProgress, sampleThrowMotion, createThrowPose, throwReleaseDelayS, PLACE_TIMING,
+  pressTraits
 } from '../client/js/player/throwMotion.js';
 import { PIN_PULL_S } from '../client/js/player/throwMotion.js';
 import { LIGHT_DUR, LIGHT_QUICK_S } from '../client/js/player/fpArmsClips.js';
@@ -24,10 +25,12 @@ const T = THROW_TIMING;
 
 const kind = ({ style, prep, spoon }) => ({ style, prep, spoon });
 
-test('rasgos: granadas con anilla y cuchara, molotov y tubo con mechero, C4 y Claymore por debajo (como los lanza el servidor)', () => {
+test('rasgos: granadas con anilla y cuchara, molotov y tubo con mechero, C4 por debajo (o apretado) y la Claymore plantada', () => {
   for (const s of [FRAG, FLASH, SMOKE]) assert.deepEqual(kind(tr(s)), { style: 'overhand', prep: 'pin', spoon: true });
   for (const s of [PIPE, MOLOTOV]) assert.deepEqual(kind(tr(s)), { style: 'overhand', prep: 'light', spoon: false });
-  for (const s of [C4, CLAYMORE]) assert.deepEqual(tr(s), { style: 'underhand', prep: 'none', spoon: false, toss: EXPLOSIVES[s].throwSpeed });
+  assert.deepEqual(tr(C4), { style: 'underhand', prep: 'none', spoon: false, toss: EXPLOSIVES[C4].throwSpeed });
+  assert.equal(pressTraits(tr(C4)).style, 'press');
+  assert.deepEqual(tr(CLAYMORE), { style: 'plant', prep: 'none', spoon: false, toss: 0 });
   assert.deepEqual(kind(throwTraits('desconocido', undefined)), { style: 'overhand', prep: 'none', spoon: false });
 });
 
@@ -61,7 +64,8 @@ test('soltar: con el brazo ya atrás solo queda el latigazo; un clic rápido com
   }
   // Por debajo: bajar el brazo atrás y balancearlo hacia delante
   assert.equal(throwReleaseDelayS(tr(C4), 0), T.underBackS + T.underSwingS);
-  assert.equal(throwReleaseDelayS(tr(CLAYMORE), 5), T.underBackS + T.underSwingS);
+  // Plantar la Claymore: bajarla, abrir las patas y clavarla
+  assert.equal(throwReleaseDelayS(tr(CLAYMORE), 5), PLACE_TIMING.plant.reachS + PLACE_TIMING.plant.pressS);
 });
 
 test('plan: fases en orden, mecha agotada = suelta en el acto', () => {
@@ -108,8 +112,9 @@ test('por encima del hombro: el brazo va atrás y arriba y suelta por delante y 
 
 /** Recorre la mantenida y el lanzamiento con pasos de 1/240 s: sin saltos de posición ni de giro. */
 function sweep(skin, held) {
-  const t = tr(skin);
-  const plan = planThrow(t, held);
+  // 'press': el C4 sostenido como siempre que al soltar se aprieta contra la superficie
+  const t = skin === 'press' ? tr(C4) : tr(skin);
+  const plan = planThrow(skin === 'press' ? pressTraits(t) : t, held);
   const out = createThrowPose();
   let prev = null;
   let worstPos = 0;
@@ -136,7 +141,7 @@ function sweep(skin, held) {
 }
 
 test('sin saltos: posición y giro continuos desde mantener hasta recuperar (clic rápido y mantenido)', () => {
-  for (const skin of [FRAG, SMOKE, MOLOTOV, PIPE, C4, CLAYMORE]) {
+  for (const skin of [FRAG, SMOKE, MOLOTOV, PIPE, C4, CLAYMORE, 'press']) {
     for (const held of [0, 0.15, 0.5, 2]) {
       const { worstPos, worstRot } = sweep(skin, held);
       // Pasos de 1/240 s: un salto sería un corte; el latigazo llega a ~7 m/s y ~20 rad/s (3.5 cm y 0.1 rad por paso)
@@ -169,7 +174,7 @@ test('mano izquierda: apunta delante con el brazo atrás y se recoge al soltar; 
   assert.ok(sampleThrowMotion(c4, 1, cp.releaseS, cp, createThrowPose()).dip < -0.03);
 });
 
-test('por debajo (C4, Claymore): la mano suelta subiendo hacia delante, como la salida del servidor (+0.16), y más fuerte el C4', () => {
+test('por debajo (C4 lanzado): la mano suelta subiendo hacia delante, como la salida del servidor (+0.16)', () => {
   const speedAt = (skin) => {
     const t = tr(skin);
     const plan = planThrow(t, 1);
@@ -188,7 +193,34 @@ test('por debajo (C4, Claymore): la mano suelta subiendo hacia delante, como la 
     assert.ok(b.y > back.y + 0.08 && b.z < back.z - 0.15, `${skin}: balanceo desde abajo y atrás`);
     return sp;
   };
-  assert.ok(speedAt(C4) > speedAt(CLAYMORE) * 1.2);
+  assert.ok(speedAt(C4) > 1);
+});
+
+test('colocar: la Claymore baja con las dos manos, abre las patas antes de clavarla y el cuerpo baja; el C4 se aprieta delante', () => {
+  const t = tr(CLAYMORE);
+  const plan = planThrow(t, 0.5);
+  const P = PLACE_TIMING.plant;
+  assert.ok(Math.abs(plan.releaseS - (P.reachS + P.pressS)) < 1e-9);
+  assert.equal(plan.releaseS, throwReleaseDelayS(t, 0.5));
+  const hold = sampleThrowMotion(t, 0.5, -1, null, createThrowPose());
+  assert.equal(hold.legs, 0, 'en la mano, plegadas');
+  assert.ok(hold.support > 0.9, 'las dos manos');
+  const reach = { ...sampleThrowMotion(t, 0.5, plan.windEndS, plan, createThrowPose()) };
+  const at = { ...sampleThrowMotion(t, 0.5, plan.releaseS - 1e-4, plan, createThrowPose()) };
+  assert.equal(reach.legs, 1, 'abiertas al llegar abajo');
+  assert.ok(reach.y < hold.y - 0.1 && reach.z < hold.z - 0.1, 'abajo y delante');
+  assert.ok(at.y < reach.y, 'se clava apretando');
+  assert.ok(at.dip < -0.04, `de rodillas (${at.dip})`);
+  assert.ok(at.support > 0.9 && at.released === false);
+  const after = sampleThrowMotion(t, 0.5, plan.followEndS, plan, createThrowPose());
+  assert.ok(after.support < 0.1 && after.released, 'suelta y vuelve');
+  // C4 apretado: suelta en reach + press y la mano ya va delante
+  const c4 = pressTraits(tr(C4));
+  const cp = planThrow(c4, 0.5);
+  assert.ok(Math.abs(cp.releaseS - (PLACE_TIMING.press.reachS + PLACE_TIMING.press.pressS)) < 1e-9);
+  const pr = sampleThrowMotion(tr(C4), 0.5, cp.releaseS - 1e-4, cp, createThrowPose());
+  assert.ok(pr.z < -0.2, `delante (${pr.z})`);
+  assert.equal(pr.legs, 0);
 });
 
 test('al acabar: el brazo queda abajo y la siguiente sube (next 0 → 1 tras endS)', () => {

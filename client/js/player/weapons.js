@@ -22,7 +22,8 @@ import {
   PLAYER_STATE,
   MOVE_MODE,
   DEPLOY_CONFIG,
-  CAMERA_FEEL_CONFIG
+  CAMERA_FEEL_CONFIG,
+  EXPLOSIVES
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
 import { DeployAimPreview } from './deployAim.js';
@@ -251,7 +252,10 @@ export const weaponMethods = {
   /** Tecla 9: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
   selectOrCycleThrowable() {
     if (this.throwPending && !this.throwPending.sent) return; // el que se está lanzando es el que sale (grenadeThrow.js)
-    const owned = WEAPON_VARIANTS.throwable.map((v) => v.id).filter((t) => (this.throwables?.[t] || 0) > 0);
+    // El C4 sigue en la lista con cargas puestas aunque no quede ninguno en la mochila (su detonador)
+    const owned = WEAPON_VARIANTS.throwable
+      .map((v) => v.id)
+      .filter((t) => (this.throwables?.[t] || 0) > 0 || (EXPLOSIVES[t]?.remote && (this.plantedCharges || 0) > 0));
     if (owned.length === 0) return;
     const current = this.weaponSkins?.throwable;
     if (this.equipped === 'throwable' || !owned.includes(current)) {

@@ -11,9 +11,13 @@
 //    el proyectil del mundo arranca de ahí);
 //  - seguir (el brazo sigue hacia delante y abajo cruzando, el cuerpo gira, la izquierda se recoge) y recuperar (el brazo
 //    baja fuera de la vista; después sube el siguiente si queda).
-//  - C4 y Claymore (`underhand`): el servidor los lanza (10 y 5 m/s, un poco hacia arriba, caen a unos metros): se
-//    sostienen delante con las dos manos, el brazo baja atrás y se balancea hacia delante soltándolos por debajo,
-//    subiendo en la dirección de esa salida (más fuerte el C4), y la mano abierta sigue hacia arriba.
+//  - C4 lanzado (`underhand`, sin superficie al alcance): el servidor lo lanza suave (8 m/s, un poco hacia arriba) y se
+//    pega donde choca: se sostiene delante con las dos manos, el brazo baja atrás y se balancea hacia delante soltándolo
+//    por debajo, subiendo en la dirección de esa salida, y la mano abierta sigue hacia arriba.
+//  - Colocar (tarea 17, PLACE_TIMING / PLACE_KEYS): `press` = C4 contra la superficie que se mira (a su alcance): la
+//    mano lo lleva delante, lo aprieta plano contra ella (suelta) y vuelve; `plant` = Claymore: las dos manos la bajan
+//    delante (el cuerpo baja: de rodillas), las patas se abren por el camino (pose.legs), se clava apretando (suelta),
+//    las manos se quedan un instante (apuntar y armar) y vuelven.
 // Las poses son desplazamientos del pivote del explosivo (m, espacio de la cámara del arma: +X derecha, +Y arriba, -Z
 // delante) y giros (rad) sobre la cadera, más el giro del cuerpo (twist, guiñada de los brazos) y lo que baja (dip).
 // Curvas: Hermite cúbicas con velocidad nula en los extremos de cada gesto y velocidad máxima al soltar; el giro de la
@@ -55,7 +59,17 @@ const T = THROW_TIMING;
 const PIN_SKINS = new Set(['v2:granada-fragmentacion', 'v2:granada-aturdidora', 'v2:granada-humo']);
 
 /**
- * @typedef {{ style: 'overhand' | 'underhand', prep: 'pin' | 'light' | 'none', spoon: boolean, toss: number }} ThrowTraits
+ * Colocar (s): reachS llevar delante y abajo (las patas de la Claymore se abren entre legsFrom y legsTo); pressS apretar
+ * contra el suelo o la pared hasta soltar; settleS las manos quietas sobre él; backS volver; recoverS bajar.
+ */
+export const PLACE_TIMING = Object.freeze({
+  plant: Object.freeze({ reachS: 0.42, pressS: 0.2, settleS: 0.14, backS: 0.3, recoverS: 0.28, legsFrom: 0.05, legsTo: 0.36 }),
+  press: Object.freeze({ reachS: 0.24, pressS: 0.13, settleS: 0.08, backS: 0.24, recoverS: 0.28, legsFrom: 0, legsTo: 0 })
+});
+const isPlace = (style) => style === 'plant' || style === 'press';
+
+/**
+ * @typedef {{ style: 'overhand' | 'underhand' | 'plant' | 'press', prep: 'pin' | 'light' | 'none', spoon: boolean, toss: number }} ThrowTraits
  * style: por encima del hombro o por debajo; prep: qué hace la izquierda antes (anilla, mechero o nada); spoon: la
  * cuchara sale volando al soltar; toss: velocidad de salida del servidor (m/s, EXPLOSIVES.throwSpeed).
  */
@@ -67,7 +81,9 @@ const PIN_SKINS = new Set(['v2:granada-fragmentacion', 'v2:granada-aturdidora', 
  */
 export function throwTraits(skin, cfg) {
   const toss = cfg?.throwSpeed || 0;
-  if (cfg && (cfg.kind === 'mine' || cfg.bounce === false)) return { style: 'underhand', prep: 'none', spoon: false, toss };
+  // Claymore: se planta (tarea 17); el C4 se lanza por debajo o se aprieta contra la superficie (pressTraits)
+  if (cfg && (cfg.place === 'claymore' || cfg.kind === 'mine')) return { style: 'plant', prep: 'none', spoon: false, toss: 0 };
+  if (cfg && (cfg.place === 'c4' || cfg.bounce === false)) return { style: 'underhand', prep: 'none', spoon: false, toss };
   if (needsLighter(skin)) return { style: 'overhand', prep: 'light', spoon: false, toss };
   if (PIN_SKINS.has(skin)) return { style: 'overhand', prep: 'pin', spoon: true, toss };
   return { style: 'overhand', prep: 'none', spoon: false, toss };
@@ -87,7 +103,7 @@ const prepQuick = (tr) => (tr.prep === 'pin' ? T.quickPinS : tr.prep === 'light'
  * @param {number} heldS
  */
 export function holdProgress(tr, heldS) {
-  if (tr.style === 'underhand') return { prep: 1, cock: 1 };
+  if (tr.style === 'underhand' || isPlace(tr.style)) return { prep: 1, cock: 1 };
   const full = prepFull(tr);
   const h = heldS > 0 ? heldS : 0;
   return { prep: full > 0 ? clamp01(h / full) : 1, cock: clamp01((h - full) / T.cockS) };
@@ -102,13 +118,14 @@ export function holdProgress(tr, heldS) {
  */
 export function throwReleaseDelayS(tr, heldS, burnt = false) {
   if (burnt) return 0;
+  if (isPlace(tr.style)) return PLACE_TIMING[tr.style].reachS + PLACE_TIMING[tr.style].pressS;
   if (tr.style === 'underhand') return T.underBackS + T.underSwingS;
   const { prep, cock } = holdProgress(tr, heldS);
   return (1 - prep) * prepQuick(tr) + (1 - cock) * T.quickCockS + T.windS + T.whipS;
 }
 
 /**
- * @typedef {{ style: 'overhand' | 'underhand', toss: number, heldS: number, readyFrom: number, prepFrom: number,
+ * @typedef {{ style: 'overhand' | 'underhand' | 'plant' | 'press', toss: number, heldS: number, readyFrom: number, prepFrom: number,
  *   cockFrom: number, prepEndS: number, cockEndS: number, windEndS: number, releaseS: number, followEndS: number,
  *   endS: number, returnS: number, burnt: boolean }} ThrowPlan
  * Instantes (s desde que se suelta el botón): prepEndS fin de preparar, cockEndS brazo atrás, windEndS impulso,
@@ -125,13 +142,23 @@ export function throwReleaseDelayS(tr, heldS, burnt = false) {
  */
 export function planThrow(tr, heldS, burnt = false) {
   const h = heldS > 0 ? heldS : 0;
-  const readyFrom = clamp01(h / T.readyS);
+  const readyFrom = tr.style === 'plant' ? 1 : clamp01(h / T.readyS);
   const { prep, cock } = holdProgress(tr, h);
   /** @type {ThrowPlan} */
   const p = {
     style: tr.style, toss: tr.toss || 0, heldS: h, readyFrom, prepFrom: prep, cockFrom: cock, prepEndS: 0, cockEndS: 0, windEndS: 0,
     releaseS: 0, followEndS: 0, endS: 0, returnS: 0, burnt: Boolean(burnt)
   };
+  if (isPlace(tr.style)) {
+    // Colocar: windEndS = llegó delante y abajo; releaseS = apretado (suelta); followEndS = de vuelta
+    const P = PLACE_TIMING[tr.style];
+    p.windEndS = P.reachS;
+    p.releaseS = P.reachS + P.pressS;
+    p.followEndS = p.releaseS + P.settleS + P.backS;
+    p.endS = p.followEndS + P.recoverS;
+    p.returnS = p.followEndS;
+    return p;
+  }
   if (tr.style === 'underhand') {
     p.windEndS = burnt ? 0 : T.underBackS;
     p.releaseS = burnt ? 0 : T.underBackS + T.underSwingS;
@@ -154,14 +181,15 @@ export function planThrow(tr, heldS, burnt = false) {
 
 /**
  * @typedef {{ x: number, y: number, z: number, rx: number, ry: number, rz: number, twist: number, dip: number,
- *   aim: number, tuck: number, support: number, released: boolean, open: boolean, hidden: boolean, done: boolean }} ThrowPose
+ *   aim: number, tuck: number, support: number, legs: number, released: boolean, open: boolean, hidden: boolean,
+ *   done: boolean }} ThrowPose
  * aim: la izquierda delante apuntando (0..1); tuck: la izquierda recogida al pecho al lanzar; support: la izquierda
- * sostiene el explosivo (colocar); released: ya salió de la mano; open: la derecha abierta; hidden: el explosivo no se
+ * sostiene el explosivo (colocar); legs: patas de la Claymore abiertas (0..1); released: ya salió de la mano; open: la derecha abierta; hidden: el explosivo no se
  * dibuja en la mano; done: acabó (sube el siguiente).
  */
 /** @returns {ThrowPose} */
 export const createThrowPose = () => ({
-  x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, twist: 0, dip: 0, aim: 0, tuck: 0, support: 0,
+  x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, twist: 0, dip: 0, aim: 0, tuck: 0, support: 0, legs: 0,
   released: false, open: false, hidden: false, done: false
 });
 
@@ -193,6 +221,27 @@ export const UNDERHAND_KEYS = Object.freeze({
   follow: K([-0.1, 0.03, -0.24], [-0.9, 0.1, 0.05]),
   down: K([-0.04, -0.42, 0.06], [-0.6, 0.1, 0.1])
 });
+/**
+ * Colocar (pivote del explosivo, como las demás): plant = Claymore con las dos manos al centro, abajo delante y clavada;
+ * press = C4 en la derecha, delante, girado con la base hacia la superficie que se mira y apretado contra ella.
+ */
+export const PLACE_KEYS = Object.freeze({
+  plant: Object.freeze({
+    ready: K([-0.09, 0.0, -0.06], [0, 0, 0]),
+    reach: K([-0.1, -0.15, -0.24], [-0.45, 0, 0]),
+    press: K([-0.1, -0.2, -0.26], [-0.5, 0, 0]),
+    back: K([-0.05, -0.2, -0.02], [-0.25, 0, 0]),
+    down: K([-0.04, -0.45, 0.06], [-0.6, 0.1, 0.1])
+  }),
+  press: Object.freeze({
+    ready: K([-0.1, 0.03, -0.02], [-0.3, 0.2, 0.1]),
+    reach: K([-0.12, 0.03, -0.17], [1.05, 0.15, 0.0]),
+    press: K([-0.12, 0.03, -0.23], [1.15, 0.15, 0.0]),
+    back: K([-0.06, -0.12, -0.02], [0.4, 0.1, 0.05]),
+    down: K([-0.04, -0.42, 0.06], [-0.6, 0.1, 0.1])
+  })
+});
+
 /** Fuerza del balanceo por debajo según la salida del servidor (C4 10 m/s → 1.05; Claymore 5 m/s → 0.75). */
 export const underTossK = (toss) => Math.min(1.2, Math.max(0.5, 0.45 + 0.06 * (toss || 10)));
 const _vRel = [0, 0, 0];
@@ -226,9 +275,9 @@ function hermite3(t0, p0, v0, t1, p1, v1, t, out, o) {
 
 /** Pose de mantener (desplazamiento y giro, 6 canales) con el avance de subir (ready), preparar y echar atrás. */
 function holdPose(style, readyU, cock, out) {
-  const keys = style === 'underhand' ? UNDERHAND_KEYS : OVERHAND_KEYS;
+  const keys = style === 'plant' ? PLACE_KEYS.plant : style === 'underhand' || style === 'press' ? UNDERHAND_KEYS : OVERHAND_KEYS;
   const r = smooth(0, 1, readyU);
-  const c = style === 'underhand' ? 0 : smooth(0, 1, cock);
+  const c = style === 'overhand' ? smooth(0, 1, cock) : 0;
   for (let i = 0; i < 3; i++) {
     out[i] = keys.ready.p[i] * r * (1 - c) + OVERHAND_KEYS.cocked.p[i] * c;
     out[i + 3] = keys.ready.r[i] * r * (1 - c) + OVERHAND_KEYS.cocked.r[i] * c;
@@ -255,7 +304,8 @@ function put(out, a) {
  * @param {ThrowPose} out
  */
 export function sampleThrowMotion(tr, heldS, clock, plan, out) {
-  const style = tr.style;
+  // El C4 se sostiene como para lanzarlo y el plan dice si al final se aprieta contra la superficie (press)
+  const style = plan && clock >= 0 ? plan.style : tr.style;
   out.released = false;
   out.open = false;
   out.hidden = false;
@@ -263,10 +313,12 @@ export function sampleThrowMotion(tr, heldS, clock, plan, out) {
   out.dip = 0;
   out.tuck = 0;
   out.support = 0;
+  out.legs = 0;
   if (!(clock >= 0) || !plan) {
     // Mantener (o en reposo)
     const h = heldS > 0 ? heldS : 0;
-    const readyU = clamp01(h / T.readyS);
+    // La Claymore va siempre delante con las dos manos (no sube al mantener)
+    const readyU = style === 'plant' ? 1 : clamp01(h / T.readyS);
     const { cock } = holdProgress(tr, h);
     put(out, holdPose(style, readyU, cock, _hold));
     const c = smooth(0, 1, cock);
@@ -274,9 +326,9 @@ export function sampleThrowMotion(tr, heldS, clock, plan, out) {
       out.x += TALL_COCK[0] * c;
       out.y += TALL_COCK[1] * c;
     }
-    out.twist = style === 'underhand' ? 0 : -0.1 * c;
-    out.aim = style === 'underhand' ? 0 : c;
-    out.support = style === 'underhand' ? smooth(0, 1, readyU) : 0;
+    out.twist = style === 'overhand' ? -0.1 * c : 0;
+    out.aim = style === 'overhand' ? c : 0;
+    out.support = style === 'overhand' ? 0 : smooth(0, 1, readyU);
     return out;
   }
   const c = clock;
@@ -284,6 +336,7 @@ export function sampleThrowMotion(tr, heldS, clock, plan, out) {
   out.open = out.released;
   out.done = c >= plan.endS;
   out.hidden = out.released && !out.done;
+  if (isPlace(style)) return samplePlace(style, plan, c, out);
   if (style === 'underhand') {
     const K0 = holdPose('underhand', plan.readyFrom, 1, _hold);
     const U = UNDERHAND_KEYS;
@@ -352,4 +405,55 @@ export function sampleThrowMotion(tr, heldS, clock, plan, out) {
   out.aim = ck * (1 - smooth(plan.windEndS, plan.releaseS + 0.05, c));
   out.tuck = smooth(plan.windEndS, plan.releaseS, c) * (1 - smooth(plan.followEndS, plan.endS, c));
   return out;
+}
+
+/** Colocar (press: C4 contra la superficie; plant: Claymore clavada). Curvas con velocidad nula en cada pose. */
+function samplePlace(style, plan, c, out) {
+  const P = PLACE_TIMING[style];
+  const KP = PLACE_KEYS[style];
+  // Desde donde estaba al soltar el botón (sostenido: subido readyFrom)
+  const K0 = holdPose(style === 'plant' ? 'plant' : 'underhand', plan.readyFrom, 1, _hold);
+  for (let i = 0; i < 3; i++) {
+    _a[i] = K0[i];
+    _b[i] = K0[i + 3];
+  }
+  const settleEnd = plan.releaseS + P.settleS;
+  if (c < plan.windEndS) {
+    hermite3(0, _a, ZERO3, plan.windEndS, KP.reach.p, ZERO3, c, _hold, 0);
+    hermite3(0, _b, ZERO3, plan.windEndS, KP.reach.r, ZERO3, c, _hold, 3);
+  } else if (c < plan.releaseS) {
+    hermite3(plan.windEndS, KP.reach.p, ZERO3, plan.releaseS, KP.press.p, ZERO3, c, _hold, 0);
+    hermite3(plan.windEndS, KP.reach.r, ZERO3, plan.releaseS, KP.press.r, ZERO3, c, _hold, 3);
+  } else if (c < settleEnd) {
+    for (let i = 0; i < 3; i++) {
+      _hold[i] = KP.press.p[i];
+      _hold[i + 3] = KP.press.r[i];
+    }
+  } else if (c < plan.followEndS) {
+    hermite3(settleEnd, KP.press.p, ZERO3, plan.followEndS, KP.back.p, ZERO3, c, _hold, 0);
+    hermite3(settleEnd, KP.press.r, ZERO3, plan.followEndS, KP.back.r, ZERO3, c, _hold, 3);
+  } else {
+    hermite3(plan.followEndS, KP.back.p, ZERO3, plan.endS, KP.down.p, ZERO3, c, _hold, 0);
+    hermite3(plan.followEndS, KP.back.r, ZERO3, plan.endS, KP.down.r, ZERO3, c, _hold, 3);
+  }
+  put(out, _hold);
+  out.twist = 0;
+  out.aim = 0;
+  const kneel = style === 'plant' ? -0.05 : -0.02;
+  out.dip = kneel * smooth(0, plan.windEndS, c) * (1 - smooth(settleEnd, plan.followEndS, c));
+  // Claymore: las dos manos hasta clavarla; C4: la izquierda lo suelta a medio camino y aprieta la derecha
+  const from = smooth(0, 1, plan.readyFrom);
+  out.support = style === 'plant' ? from * (1 - smooth(plan.releaseS, settleEnd, c)) : from * (1 - smooth(0, plan.windEndS * 0.6, c));
+  out.legs = style === 'plant' ? smooth(P.legsFrom, P.legsTo, c) : 0;
+  return out;
+}
+
+/**
+ * C4 contra una superficie a su alcance (lo decide el controlador al soltar: grenadeThrow.js): los mismos rasgos con el
+ * gesto de apretar.
+ * @param {ThrowTraits} tr
+ * @returns {ThrowTraits}
+ */
+export function pressTraits(tr) {
+  return { style: 'press', prep: tr.prep, spoon: false, toss: 0 };
 }

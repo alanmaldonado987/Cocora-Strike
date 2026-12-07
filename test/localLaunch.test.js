@@ -11,6 +11,7 @@ import {
   createHandoff, startHandoff, stepHandoff, pathAgeOf
 } from '../client/js/world/localLaunch.js';
 import { explosivesMethods } from '../server/room/explosives.js';
+import { placedExplosivesMethods } from '../server/room/placedExplosives.js';
 import { EXPLOSIVES, EXPLOSIVE_GRAVITY } from '../shared/config.js';
 import { WEAPONS } from '../shared/config.js';
 
@@ -22,11 +23,18 @@ const norm = (v) => {
 const dir = norm({ x: 0.3, y: 0.2, z: -1 });
 const close = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
-/** Sala mínima: captura lo que spawnProjectile recibe del servidor. */
+/**
+ * Sala mínima: captura lo que spawnProjectile recibe del servidor. Sin superficie al alcance (stickRay null): el C4 sale
+ * lanzado como los demás.
+ */
 function serverSpawn(method, ...args) {
   let got = null;
   const room = {
     ...explosivesMethods,
+    ...placedExplosivesMethods,
+    stickRay: () => null,
+    plantedOf: () => [],
+    io: { emit() {} },
     practice: false,
     spawnProjectile(type, owner, x, y, z, vx, vy, vz, now, gravity = EXPLOSIVE_GRAVITY) {
       got = { type, x, y, z, vx, vy, vz, gravity };
@@ -40,7 +48,8 @@ function serverSpawn(method, ...args) {
 }
 
 test('granadas: la salida prevista es la misma que la del servidor (posición, velocidad y gravedad)', () => {
-  for (const type of ['v2:granada-fragmentacion', 'v2:molotov', 'v2:bomba-mochila', 'glb:landmine', 'v2:granada-humo']) {
+  // (la Claymore no vuela: se planta; test/placedExplosives.test.js)
+  for (const type of ['v2:granada-fragmentacion', 'v2:molotov', 'v2:bomba-mochila', 'v2:granada-humo']) {
     const p = { weaponSkins: { throwable: type }, throwables: { [type]: 2 }, vx: 1.5, vz: -2 };
     const s = serverSpawn('throwExplosive', p, eye, dir, 1000, null, 0);
     const out = createLaunch();

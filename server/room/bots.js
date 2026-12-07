@@ -130,8 +130,8 @@ export const botsMethods = {
   maybeThrowBotGrenade(bot, enemy, enemyDist, diffCfg, now, inWater) {
     const ai = bot.ai;
     const cooldown = diffCfg.grenadeCooldownMs || 0;
-    const type = bot.weaponSkins?.[THROWABLE_WEAPON_ID];
-    if (cooldown <= 0 || !((bot.throwables?.[type] || 0) > 0) || inWater || !bot.onGround || bot.healingUntil > now) return;
+    // La Claymore no se le tira a nadie (se planta): los bots no la usan (botCanThrow)
+    if (cooldown <= 0 || !this.botCanThrow(bot) || inWater || !bot.onGround || bot.healingUntil > now) return;
     if (now < (ai.nextGrenadeAt || 0) || now < (ai.nextThrowAt || 0)) return;
     let target = null;
     if (enemy && enemyDist >= BOT_GRENADE_MIN_M && enemyDist <= BOT_GRENADE_MAX_M) {
@@ -574,9 +574,8 @@ export const botsMethods = {
         _botTargetProbe.z = nearestEnemy.z;
         const clearShot = hasLineOfSight(this.map, _botShotOrigin, _botTargetProbe, 0.1);
         const enemyFeet = { x: nearestEnemy.x, y: nearestEnemy.y, z: nearestEnemy.z };
-        const throwType = bot.weaponSkins?.throwable;
         const canThrow =
-          (bot.throwables?.[throwType] || 0) > 0 &&
+          this.botCanThrow(bot) &&
           nearestEnemyDist > 9 &&
           nearestEnemyDist < 30 &&
           now >= (ai.nextThrowAt || 0) &&

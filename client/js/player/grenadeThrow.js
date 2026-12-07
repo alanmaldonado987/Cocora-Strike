@@ -10,20 +10,76 @@
 // lanzamiento se manda en el fotograma en que la mano suelta (plan.releaseS), con el cocinado de ese instante; el
 // viewmodel lee el reloj del gesto (fpRig.throwClock) y en primera persona el proyectil del mundo sale de la mano
 // (emitLocalLaunch → world/localLaunch.js). Con G se vuelve al arma de antes al acabar de seguir el lanzamiento.
+// Tarea 17: la Claymore se planta (gesto de colocar, sin proyectil propio: aparece la del servidor) y el C4 se aprieta
+// contra la superficie que se mira si está a su alcance (o se lanza suave y se pega donde choque). Con cargas puestas, el
+// detonador: clic derecho mantenido con el C4 en mano (o en mano sin cargas en la mochila) lo saca, el pulgar quita el
+// seguro y el clic izquierdo lo aprieta (todas las cargas del jugador estallan: onDetonateRequest → PLAYER_DETONATE).
 
 import { PLAYER_STATE, EXPLOSIVES, WEAPONS, THROWABLE_WEAPON_ID, EXPLOSIVE_GRAVITY } from '/shared/mapData.js';
 import { canCookExplosive } from '/shared/grenade.js';
-import { throwTraits, planThrow } from './throwMotion.js';
+import { throwTraits, planThrow, pressTraits } from './throwMotion.js';
 import { createLaunch, predictThrowLaunch, predictRocketLaunch } from '../world/localLaunch.js';
+import { castGrenadeRay } from '/shared/grenade.js';
+import { DETONATOR_MIN_EQUIP_MS } from '/shared/placedExplosives.js';
 
 const _launch = createLaunch();
 const _launchFrom = { x: 0, y: 0, z: 0 };
+const _eye = { x: 0, y: 0, z: 0 };
+const _look = { x: 0, y: 0, z: 0 };
+/** Tiempo mínimo entre dos pulsaciones del detonador (ms). */
+const DETONATE_COOLDOWN_MS = 700;
+/** Margen sobre el mínimo del servidor con el C4 en mano antes de pulsar (relojes y red distintos). */
+const DETONATE_EQUIP_MARGIN_MS = 80;
 
 export const grenadeThrowMethods = {
   /** ¿Lleva algún explosivo lanzable? */
   hasThrowables() {
     for (const n of Object.values(this.throwables || {})) if (n > 0) return true;
     return false;
+  },
+
+  /** ¿Tiene cargas de C4 puestas con el C4 en mano? (main.js pone plantedCharges desde la lista del servidor) */
+  detonatorReady() {
+    const type = this.weaponSkins?.[THROWABLE_WEAPON_ID];
+    return this.equipped === THROWABLE_WEAPON_ID && Boolean(EXPLOSIVES[type]?.remote) && (this.plantedCharges || 0) > 0;
+  },
+
+  /**
+   * ¿El detonador está en la mano? Con cargas puestas: mientras se mantiene el clic derecho, o siempre si no quedan
+   * cargas en la mochila; nunca a medio colocar.
+   */
+  detonatorUp() {
+    if (!this.detonatorReady() || this.grenadeCookStart != null || (this.throwPending && !this.throwPending.sent)) return false;
+    const type = this.weaponSkins?.[THROWABLE_WEAPON_ID];
+    return Boolean(this.aimingZoom) || !((this.throwables?.[type] || 0) > 0);
+  },
+
+  /** Aprieta el detonador (cuando el seguro ya está quitado: fpRig.detonatorArmed). */
+  pressDetonator(now = performance.now()) {
+    if (now - (this.lastDetonateAt || 0) < DETONATE_COOLDOWN_MS) return false;
+    this.lastDetonateAt = now;
+    this.detonatePending = false;
+    this.fpRig?.pressDetonator?.();
+    this.avatar?.triggerDetonator?.(); // en tercera persona (y para quien mire al propio avatar)
+    this.audio?.playGrenadePin?.(); // clic de la palanca (la tarea 19 pondrá el suyo)
+    this.onDetonateRequest?.();
+    return true;
+  },
+
+  /** ¿Hay una superficie a menos de `reach` m en la mira? (el C4 se aprieta contra ella en vez de lanzarse) */
+  surfaceInReach(reach) {
+    const map = this.currentMap;
+    if (!map || !this.camera) return false;
+    this.camera.updateMatrixWorld();
+    const e = this.camera.matrixWorld.elements;
+    _eye.x = e[12];
+    _eye.y = e[13];
+    _eye.z = e[14];
+    _look.x = -e[8];
+    _look.y = -e[9];
+    _look.z = -e[10];
+    const l = Math.hypot(_look.x, _look.y, _look.z) || 1;
+    return Boolean(castGrenadeRay(map, _eye.x, _eye.y, _eye.z, _look.x / l, _look.y / l, _look.z / l, reach));
   },
 
   /** Total de explosivos que lleva (para el HUD). */
@@ -43,6 +99,7 @@ export const grenadeThrowMethods = {
    */
   startGrenadeCook(source = 'key', now = performance.now()) {
     if (this.grenadeCookStart != null || !this.canUseThrowable() || !this.hasThrowables()) return false;
+    if (source === 'mouse' && this.detonatorUp()) return false; // con el detonador en la mano el clic lo aprieta
     // El brazo aún no soltó el anterior: queda en cola y empieza en cuanto sale (updateThrowGesture); ya soltado
     // (siguiendo o bajando), se prepara el siguiente
     if (this.throwPending && !this.throwPending.sent) {
@@ -82,8 +139,12 @@ export const grenadeThrowMethods = {
     const cookStart = this.grenadeCookStart;
     this.grenadeCookStart = null;
     const skin = this.weaponSkins?.[THROWABLE_WEAPON_ID];
+    const cfg = EXPLOSIVES[skin];
     const heldS = Math.max(0, now - cookStart) / 1000;
-    const plan = planThrow(throwTraits(skin, EXPLOSIVES[skin]), heldS, fuse > 0 && now - cookStart >= fuse);
+    let traits = throwTraits(skin, cfg);
+    // C4 con una superficie a su alcance: se aprieta contra ella (el servidor lo pega ahí mismo)
+    if (cfg?.place === 'c4' && this.surfaceInReach(cfg.placeReach || 2)) traits = pressTraits(traits);
+    const plan = planThrow(traits, heldS, fuse > 0 && now - cookStart >= fuse);
     this.throwPending = { plan, beganAt: now, cookStart, fuse, sent: false };
     this.throwClockNow = 0;
     this.fpRig?.beginThrow?.(plan);
@@ -117,7 +178,15 @@ export const grenadeThrowMethods = {
     if (this.fpRig) {
       this.fpRig.throwClock = this.throwClockNow;
       this.fpRig.throwNone = !this.hasThrowables(); // sin ninguno: la mano queda vacía tras lanzar el último
+      this.fpRig.detonatorWanted = this.detonatorUp(); // el detonador sube en lugar del C4 (fpThrow.stepDetonator)
     }
+    // Aviso de los controles del detonador la primera vez que se tiene a mano (cada vez que vuelve a haber cargas)
+    const ready = this.detonatorReady();
+    if (ready && !this.detonatorHinted) {
+      const left = this.throwables?.[this.weaponSkins?.[THROWABLE_WEAPON_ID]] || 0;
+      this.onDeployHint?.(left > 0 ? 'Mantén el clic derecho para sacar el detonador y haz clic para detonar el C4' : 'Haz clic para detonar el C4');
+    }
+    this.detonatorHinted = ready;
   },
 
   /** Fin del gesto (acabado, cancelado o se prepara el siguiente). */
@@ -169,7 +238,8 @@ export const grenadeThrowMethods = {
     if (wSpec.throwable) {
       const type = this.weaponSkins?.[THROWABLE_WEAPON_ID];
       const cfg = EXPLOSIVES[type];
-      if (!cfg) return;
+      // Claymore plantada y C4 apretado: no vuelan (aparece el del servidor donde se puso)
+      if (!cfg || cfg.place === 'claymore' || this.throwPending?.plan.style === 'press') return;
       predictThrowLaunch(slot.origin, slot.dir, cfg, this.vx, this.vz, EXPLOSIVE_GRAVITY, _launch);
       _launch.type = type;
       this.camera.updateMatrixWorld();
@@ -198,7 +268,10 @@ export const grenadeThrowMethods = {
     this.pendingCookMs = cookMs;
     const ok = this.executeSinglePostCameraShot(this.currentMap, WEAPONS[THROWABLE_WEAPON_ID], wState);
     this.pendingCookMs = 0;
-    if (ok) this.avatar?.triggerThrow?.(EXPLOSIVES[this.weaponSkins?.throwable]?.kind);
+    // Tercera persona: agacharse a colocar (Claymore, C4 apretado contra la superficie) o lanzar (también el C4 lanzado)
+    const cfg = EXPLOSIVES[this.weaponSkins?.throwable];
+    const placed = cfg?.place === 'claymore' || this.throwPending?.plan.style === 'press';
+    if (ok) this.avatar?.triggerThrow?.(placed ? 'mine' : cfg?.kind);
     return ok;
   },
 
@@ -212,6 +285,11 @@ export const grenadeThrowMethods = {
 
   /** Clic izquierdo con el explosivo en mano (lo llama processWeaponFireAfterCamera). */
   processThrowableMouse(pressed, now = performance.now()) {
+    // Detonador en la mano: el clic lo aprieta (en cuanto el pulgar haya quitado el seguro: updateGrenadeCook)
+    if (pressed && this.detonatorUp()) {
+      this.detonatePending = true;
+      return;
+    }
     if (pressed) this.startGrenadeCook('mouse', now);
     else if (!this.mouseDownLeft) this.releaseGrenade('mouse', now);
   },
@@ -222,6 +300,18 @@ export const grenadeThrowMethods = {
    */
   updateGrenadeCook(now = performance.now()) {
     this.updateThrowGesture(now);
+    // Cuándo se sacó el arma en mano (el servidor exige el C4 en mano DETONATOR_MIN_EQUIP_MS antes de detonar)
+    if (this.equipped !== this.detEquipSeen) {
+      this.detEquipSeen = this.equipped;
+      this.detEquippedAt = now;
+    }
+    if (this.detonatePending) {
+      // En primera persona espera al pulgar (seguro quitado); en tercera, al mínimo del servidor: un clic recién sacado
+      // queda pendiente y sale en cuanto vale (sin gesto, clic ni espera de recarga para nada)
+      const held = now - this.detEquippedAt >= DETONATOR_MIN_EQUIP_MS + DETONATE_EQUIP_MARGIN_MS;
+      if (!this.detonatorUp()) this.detonatePending = false;
+      else if (held && (this.viewMode !== 'first' || !this.fpRig || this.fpRig.detonatorArmed?.())) this.pressDetonator(now);
+    }
     if (this.grenadeCookStart == null) return;
     if (!this.alive || this.state !== PLAYER_STATE.GROUND || this.equipped !== THROWABLE_WEAPON_ID) {
       this.grenadeCookStart = null;

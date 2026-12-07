@@ -18,7 +18,8 @@ import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { preloadAttachmentModels } from '/js/player/attachmentModels.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
 import { WEAPONS, EXPLOSIVES, EXPLOSIVE_GRAVITY } from '/shared/config.js';
-import { throwTraits, planThrow } from '/js/player/throwMotion.js';
+import { throwTraits, planThrow, pressTraits } from '/js/player/throwMotion.js';
+import { packPlaced } from '/shared/placedExplosives.js';
 import { createLaunch, predictThrowLaunch, predictRocketLaunch } from '/js/world/localLaunch.js';
 import { createExplosivesFx } from '/js/world/explosivesFx.js';
 import { planReload } from '/shared/reloadPlan.js';
@@ -470,7 +471,12 @@ window.tpShot = async (cfg) => {
   if (cfg.skin) tp.setWeaponSkins({ ...DEFAULT_WEAPON_SKINS, [weapon]: cfg.skin });
   tp.setWeapon(weapon);
   const dt = 1 / 60;
-  for (let i = 0; i < steps; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
+  // det: s del gesto del detonador en la captura (tarea 17: triggerDetonator)
+  const detAt = cfg.det !== undefined ? Math.max(0, steps - Math.round(cfg.det * 60)) : -1;
+  for (let i = 0; i < steps; i++) {
+    if (i === detAt) tp.triggerDetonator?.();
+    tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
+  }
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
   cam.fov = cfg.fov ?? 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(cfg.lookX ?? 0, cfg.lookY ?? h * 0.9, -3); cam.updateProjectionMatrix();
   if (cfg.fire) tp.triggerFireEffect?.(false);
@@ -720,7 +726,9 @@ window.throwSeq = async (cfg) => {
   }
   // Soltar
   rig.cooking = false;
-  const tr = throwTraits(skin, EXPLOSIVES[skin]);
+  // press: el C4 apretado contra la superficie que se mira (grenadeThrow.surfaceInReach)
+  const tr0 = throwTraits(skin, EXPLOSIVES[skin]);
+  const tr = cfg.press ? pressTraits(tr0) : tr0;
   const plan = planThrow(tr, hold);
   rig.beginThrow(plan);
   const L = createLaunch();
@@ -738,7 +746,7 @@ window.throwSeq = async (cfg) => {
       if (from) { L.fromX = from.x; L.fromY = from.y; L.fromZ = from.z; } else { L.fromX = L.x; L.fromY = L.y; L.fromZ = L.z; }
       rig.releaseThrowNow();
       L.type = skin;
-      fx.launchLocal(L);
+      if (tr.style !== 'plant' && tr.style !== 'press') fx.launchLocal(L); // colocados: no vuelan
       released = { clock: +clock.toFixed(4), hand: from ? toPx(from) : null, lastHand, ghost: fxGhostPx(toPx) };
     } else if (!released) {
       const h = rig.getThrowReleaseWorld(new THREE.Vector3(), cam);
@@ -751,6 +759,86 @@ window.throwSeq = async (cfg) => {
   fx.reset();
   rig.throwClock = -1;
   return { plan: Object.fromEntries(Object.entries(plan).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v])), traits: tr, released, log: cfg.log ? log : undefined, pngs };
+};
+// Detonador del C4 (tarea 17) a pasos fijos de 1/60 s: sube al empezar (detonatorWanted), el pulgar quita el seguro y
+// en pressAt (s) se aprieta. shots: s desde que se pide (PNG <name>_d<ms>).
+window.detSeq = async (cfg) => {
+  const { shots = [], pressAt = 0.7, pitch = 0, left = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setLowDetail(false);
+  rig.setWeaponSkins({ ...rig.skins, throwable: 'v2:bomba-mochila' });
+  rig.setWeapon('fists', true);
+  rig.setWeapon('throwable', true);
+  await rig.ensurePackArms();
+  Object.assign(info, { aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, magAmmo: null });
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.rotation.set(pitch, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  rig.restorePin(); rig.cooking = false; rig.throwClock = -1; rig.resetThrow();
+  rig.detonatorWanted = false; rig.throwNone = left <= 0 ? false : false;
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  const pngs = [];
+  rig.detonatorWanted = true;
+  let pressed = false;
+  const n = Math.ceil((Math.max(...shots, pressAt) + 0.05) / dt);
+  const states = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i * dt;
+    if (!pressed && t >= pressAt && rig.detonatorArmed()) { rig.pressDetonator(); pressed = +t.toFixed(3); }
+    rig.update(dt, info);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer); pngs.push(['d' + Math.round(s * 1000), renderer.domElement.toDataURL('image/png')]);
+      states.push({ t: +s.toFixed(3), armed: rig.detonatorArmed(), det: rig._det ? { t: +rig._det.t.toFixed(2), safety: +rig._det.safety.toFixed(2), press: +rig._det.press.toFixed(2) } : null });
+    }
+  }
+  rig.detonatorWanted = false;
+  for (let i = 0; i < 40; i++) rig.update(dt, info);
+  return { pressed, states, pngs };
+};
+// Explosivos colocados en el mundo (tarea 17, world/explosivesFx.syncPlaced): Claymore armada con su sensor, C4 en el
+// suelo, en una pared y en un vehículo. view: [x, y, z] cámara y look: [x, y, z]; night: cielo oscuro y poca luz.
+let placedFx = null, placedProps = null;
+window.placedShot = async (cfg) => {
+  const { view = [2.2, 1.4, 2.2], look = [0, 0.2, -1], night = false, fov = 50, steps = 30 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  if (!placedProps) {
+    placedProps = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 0.3), new THREE.MeshStandardMaterial({ color: '#b9a98f' }));
+    wall.position.set(-1.6, 1.2, -1.6);
+    placedProps.add(wall);
+    const veh = createVehicleModel('hummer');
+    veh.position.set(2.2, 0, -2.6);
+    veh.rotation.order = 'YXZ'; veh.rotation.y = 0.4;
+    placedProps.add(veh);
+    placedProps.userData.veh = veh;
+    world.add(placedProps);
+  }
+  placedProps.visible = true;
+  placedFx ??= createExplosivesFx(world, () => ({ getFloorBelowY: () => 0 }), { getVehicleRoot: (id) => (id === 'v1' ? placedProps.userData.veh : null) });
+  placedFx.reset();
+  const list = cfg.list || [
+    packPlaced({ id: 1, type: 'glb:landmine', x: 0, y: 0, z: -1, yaw: Math.PI, mine: true, armedAt: 0, sensorLen: 3.5, owner: 'p1' }, 1),
+    packPlaced({ id: 2, type: 'v2:bomba-mochila', x: 0.9, y: 0.03, z: -0.6, nx: 0, ny: 1, nz: 0, yaw: 0.6, owner: 'p1' }, 1),
+    packPlaced({ id: 3, type: 'v2:bomba-mochila', x: -1.2, y: 1.1, z: -1.42, nx: 0, ny: 0, nz: 1, yaw: 0, owner: 'p1' }, 1),
+    packPlaced({ id: 4, type: 'v2:bomba-mochila', vehicleId: 'v1', lx: 1.13, ly: 0.9, lz: 0.4, lnx: 1, lny: 0, lnz: 0, owner: 'p1' }, 1)
+  ];
+  placedFx.syncPlaced(list);
+  const dt = 1 / 60;
+  for (let i = 0; i < steps; i++) placedFx.update(dt, NaN);
+  const bg = world.background.clone();
+  const lights = [];
+  if (night) {
+    world.background.set('#0b1020');
+    world.traverse((o) => { if (o.isLight) { lights.push([o, o.intensity]); o.intensity *= 0.12; } });
+  }
+  cam.fov = fov; cam.position.set(...view); cam.lookAt(...look); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  renderer.autoClear = true; renderer.render(world, cam);
+  world.background.copy(bg);
+  for (const [o, i] of lights) o.intensity = i;
+  if (cfg.keep) return { kept: true };
+  placedProps.visible = false;
+  placedFx.reset();
+  return {};
 };
 // RPG-7 (tarea 8) a pasos fijos de 1/60 s: cargado en cadera o apuntando (ads), disparo como en partida (el cohete del
 // mundo, el de explosivesFx.launchLocal, sale del cohete montado de este fotograma; el cargador queda a 0 y el viewmodel

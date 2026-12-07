@@ -59,6 +59,7 @@ import { teamsMethods } from './room/teams.js';
 import { vehiclesMethods } from './room/vehicles.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
+import { placedExplosivesMethods } from './room/placedExplosives.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -439,7 +440,9 @@ export class GameRoom {
         dps: this.storm.dps
       },
       aliveCount: this.getAliveCount(),
-      projectiles: this.serializeProjectiles()
+      projectiles: this.serializeProjectiles(),
+      // Claymores plantadas y C4 pegados (el códec solo reenvía la lista al cambiar o en el fotograma clave)
+      placed: this.serializePlaced()
     }));
   }
 
@@ -517,6 +520,7 @@ Object.assign(
   lagCompensationMethods,
   swimmingMethods,
   explosivesMethods,
+  placedExplosivesMethods,
   dummiesMethods,
   teamsMethods,
   vehiclesMethods

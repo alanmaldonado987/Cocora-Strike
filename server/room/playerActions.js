@@ -255,6 +255,7 @@ export const playerActionsMethods = {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
     if (p.weapons[weaponId] && p.weapons[weaponId].unlocked) {
+      if (p.equipped !== weaponId) p.equippedAt = Date.now(); // el detonador exige el C4 en mano un momento
       p.equipped = weaponId;
       p.reloadingUntil = 0;
       p.reloadWeapon = null;

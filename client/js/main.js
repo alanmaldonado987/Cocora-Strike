@@ -425,9 +425,13 @@ function refreshOwnTracers() {
   world.refreshPinnedTracers(_liveEye, _liveFwd, _liveUp, live, localPlayer.fpRig.adsBlend || 0);
 }
 const _remoteFwd = new THREE.Vector3();
+/** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
+const C4_TYPE = 'v2:bomba-mochila';
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   addLightAnchor: world.addLightAnchor.bind(world),
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
+  // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
+  getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   }
@@ -721,6 +725,9 @@ const net = new NetworkManager(scene, {
     lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
     if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId, teamMatch);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
+    // Claymores y C4 colocados (tarea 17); con cargas propias puestas, el C4 en mano ofrece el detonador
+    explosivesFx.syncPlaced(snapshot.placed);
+    localPlayer.plantedCharges = explosivesFx.countPlaced(C4_TYPE, net.selfId);
 
     const me = snapshot.players?.[net.selfId];
     if (me) {
@@ -1074,6 +1081,16 @@ const net = new NetworkManager(scene, {
     const entry = net.remotePlayers.get(data.playerId);
     if (!entry) return;
     explosivesFx.setBurning(data.playerId, data.ms, () => (entry.alive && entry.avatar.root.visible ? entry.avatar.root.position : null));
+  },
+
+  // Alguien pulsó su detonador de C4: su avatar lo saca y lo pulsa, y el clic se oye cerca (el propio ya sonó y su
+  // gesto empezó al pulsar: grenadeThrow.pressDetonator)
+  onExplosiveDetonator(data) {
+    if (data.playerId === net.selfId) return;
+    const entry = net.remotePlayers.get(data.playerId);
+    entry?.avatar?.triggerDetonator?.();
+    const pos = entry?.avatar?.root.position;
+    if (pos && Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z) < 12) audio.playGrenadePin?.();
   },
 
   onStunned(data) {
@@ -1483,6 +1500,7 @@ localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
 localPlayer.onSelectThrowableRequest = (type) => net.selectThrowable(type);
+localPlayer.onDetonateRequest = () => net.detonateCharges();
 // Primera persona: la granada o el cohete propios salen de la mano / del tubo en el fotograma del lanzamiento
 localPlayer.onLocalLaunch = (launch) => explosivesFx.launchLocal(launch);
 // Espectador: jugadores vivos que se ven en el mapa (no los que siguen dentro del avión)

@@ -21,6 +21,7 @@ import { WEAPONS, EXPLOSIVES, EXPLOSIVE_GRAVITY } from '/shared/config.js';
 import { throwTraits, planThrow, pressTraits } from '/js/player/throwMotion.js';
 import { packPlaced } from '/shared/placedExplosives.js';
 import { createLaunch, predictThrowLaunch, predictRocketLaunch } from '/js/world/localLaunch.js';
+import { JAVELIN_LAUNCH } from '/shared/heavyFlight.js';
 import { createExplosivesFx } from '/js/world/explosivesFx.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
@@ -1123,6 +1124,91 @@ window.drivePerf = async (cfg) => {
   return { withArms: a, worldOnly: b, calls: renderer.info.render.calls, type: e.type, gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?' };
 };
 // Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable
+// Armas pesadas en tercera persona (tarea 18) a pasos fijos de 1/60 s: el avatar con el arma, una línea de tiempo de
+// sucesos y capturas. events: [[s, 'mode', 'deployed'|'idle'], [s, 'pitch', rad], [s, 'fire'], [s, 'reload', ms],
+// [s, 'loaded', bool], [s, 'mag', n], [s, 'elev', grados] (tubo del mortero), [s, 'blast'] (sale la granada del mortero:
+// golpe del tubo, fogonazo y humo), [s, 'launch'] (RPG-7 / Javelin: rebufo y el cohete o el misil volando, como los
+// del servidor a 20 Hz)]; shots: [[s, etiqueta, [camX, camY, camZ]?, [mirarX, mirarY, mirarZ]?]] (PNG
+// <name>_<etiqueta>). El avatar está en (0, 0, -3) mirando a -Z girado `yaw`; cámara por defecto: cfg.cam / cfg.at.
+window.heavyTp = async (cfg) => {
+  const { weapon = 'rocket_launcher', events = [], shots = [], yaw = 0, fov = 45 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+  tp.character = cfg.character || 'auto';
+  world.add(tp.root);
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
+  tp.setWeapon(weapon);
+  tp.setDeployLoaded?.((cfg.mag ?? 1) > 0);
+  const dt = 1 / 60;
+  let mode = 'idle', pitch = cfg.pitch ?? -0.05, reload = null;
+  fx ??= createExplosivesFx(world, () => ({ getFloorBelowY: () => 0 }));
+  fx.reset();
+  // Proyectil "del servidor" simulado (Javelin: salida suave y después sube; cohete: la curva del motor)
+  let srv = null;
+  const fwdOf = () => new THREE.Vector3(0, 0, 1).applyQuaternion(tp.root.quaternion);
+  const pngs = [];
+  const log = [];
+  const end = Math.max(0, ...shots.map((s) => s[0]), ...events.map((e) => e[0])) + dt;
+  const n = Math.ceil(end / dt);
+  for (let i = 0; i <= n; i++) {
+    const t = i * dt;
+    for (const e of events) {
+      if (e[0] < t - 1e-6 || e[0] >= t + dt - 1e-6) continue;
+      if (e[1] === 'mode') mode = e[2];
+      else if (e[1] === 'pitch') pitch = e[2];
+      else if (e[1] === 'fire') tp.triggerFireEffect(false);
+      else if (e[1] === 'reload') reload = { t0: t, ms: e[2] };
+      else if (e[1] === 'loaded') tp.setDeployLoaded?.(e[2]);
+      else if (e[1] === 'mag') tp.setDeployLoaded?.(e[2] > 0);
+      else if (e[1] === 'elev') tp.setDeployElevation?.(e[2]);
+      else if (e[1] === 'blast') {
+        const m = new THREE.Vector3(), a = new THREE.Vector3();
+        if (tp.triggerDeployBlast(m, a)) fx.launchBlast(weapon === 'tatuco' ? 'tatuco' : 'mortar', m, a);
+        srv = { type: weapon === 'tatuco' ? 'tatuco' : 'mortar', id: 77, x: m.x, y: m.y, z: m.z, vx: a.x * 24, vy: a.y * 24, vz: a.z * 24, g: 16, t: 0 };
+      } else if (e[1] === 'launch') {
+        const f = fwdOf();
+        const d = f.clone().applyAxisAngle(new THREE.Vector3(-f.z, 0, f.x).normalize(), 0).setY(Math.sin(pitch)).normalize();
+        const rp = tp.root.position;
+        const right = new THREE.Vector3(-Math.cos(tp.root.rotation.y), 0, Math.sin(tp.root.rotation.y));
+        const rear = new THREE.Vector3(rp.x, rp.y + 1.5, rp.z).addScaledVector(right, 0.18).addScaledVector(d, -0.45);
+        const type = weapon === 'javelin' ? 'javelin' : 'rocket';
+        fx.launchBlast(type, rear, d);
+        const o = new THREE.Vector3(rp.x, rp.y + 1.55, rp.z).addScaledVector(d, 0.9);
+        if (type === 'rocket') { const L = createLaunch(); predictRocketLaunch(o.clone().addScaledVector(d, -0.9), d, EXPLOSIVES.rocket, EXPLOSIVE_GRAVITY, L); L.type = 'rocket'; L.fromX = L.x; L.fromY = L.y; L.fromZ = L.z; fx.launchLocal(L); }
+        else { const J = JAVELIN_LAUNCH; srv = { type, id: 78, x: o.x, y: o.y, z: o.z, vx: d.x * J.ejectSpeed, vy: Math.sin(Math.asin(d.y) + J.ejectPitch) * J.ejectSpeed, vz: d.z * J.ejectSpeed, g: J.ejectGravity, t: 0 }; }
+      }
+    }
+    let rp = -1;
+    if (reload) {
+      rp = (t - reload.t0) * 1000 / reload.ms;
+      if (rp >= 1) { reload = null; rp = -1; }
+    }
+    tp.animate(t * 1.2, 'ground', weapon, pitch, mode, dt, false, false, false, 0, rp, null);
+    if (srv) {
+      srv.t += dt;
+      if (srv.type === 'javelin' && srv.t > JAVELIN_LAUNCH.ejectS) { srv.g = 0; const sp = Math.min(44, Math.hypot(srv.vx, srv.vy, srv.vz) + 40 * dt); const k = Math.min(1, 2.2 * dt); const n = new THREE.Vector3(srv.vx, srv.vy, srv.vz).normalize(); n.lerp(new THREE.Vector3(n.x * 0.3, 0.95, n.z * 0.3).normalize(), k).normalize(); srv.vx = n.x * sp; srv.vy = n.y * sp; srv.vz = n.z * sp; }
+      srv.x += srv.vx * dt; srv.y += srv.vy * dt - 0.5 * srv.g * dt * dt; srv.z += srv.vz * dt; srv.vy -= srv.g * dt;
+      if (i % 3 === 0) fx.syncProjectiles([[srv.id, srv.type, srv.x, srv.y, srv.z]], t * 1000);
+    }
+    fx.update(dt, t * 1000 - 100);
+    for (const s of shots) {
+      if (s[0] < t - 1e-6 || s[0] >= t + dt - 1e-6) continue;
+      const c = s[2] || cfg.cam || [2.2, 1.4, -1.2];
+      const a = s[3] || cfg.at || [0, 0.8, -3];
+      cam.fov = s[4] || fov; cam.position.set(...c); cam.up.set(0, 1, 0); cam.lookAt(...a); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+      tp.root.updateMatrixWorld(true);
+      renderer.autoClear = true; renderer.render(world, cam);
+      pngs.push([s[1], renderer.domElement.toDataURL('image/png')]);
+      const m = new THREE.Vector3();
+      const dep = tp.getDeployMuzzleWorldPosition?.(m) ? m.toArray().map((x) => +x.toFixed(3)) : null;
+      log.push({ t: +t.toFixed(3), label: s[1], deployMuzzle: dep, rp: +rp.toFixed(3) });
+    }
+  }
+  // La cámara vuelve a mirar al frente (fpShot solo la coloca)
+  cam.up.set(0, 1, 0); cam.rotation.set(0, 0, 0); cam.fov = 78; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  fx.reset();
+  return { log, pngs };
+};
 window.evalShot = async (cfg) => (0, eval)(cfg.code);
 window.ready = true;
 </script></body></html>

@@ -28,13 +28,14 @@ import { hasFpPack, prefetchFpFiles, FpPackRig, fpPackMeta, loadFpBytes, parseFp
 import { fpViewFor, fpDrawnView } from './fpPackState.js';
 import { BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, buildPriority, pickBuild, canStartBuild, keepPack, spareToEvict, retryDue } from './fpPackQueue.js';
 import { meleeFor } from './fpMelee.js';
-import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
+import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor, throwableView } from './fpArms.js';
 import {
   sampleBoxReload, createBoxSample, boxReloadPhases, settleBoxSample, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample,
   needsLighter, sampleLight, createLightSample, stepLightTime
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
+import { setClaymoreLegs } from '../world/explosiveModels.js';
 import { fpDriveMethods } from './fpDrive.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
@@ -477,7 +478,7 @@ export class FirstPersonWeaponRig {
     const ud = holder.userData;
     if (ud.packArmsAt) return ud.packArmsAt;
     const arms = this.packArms;
-    const cfg = PACK_ARMS_VIEW[slot];
+    const cfg = this.packView(slot);
     const mesh = ud.weaponMesh;
     if (slot === 'throwable') {
       // El explosivo en el puño: el marco del arma del pack con el giro de weaponRot
@@ -487,6 +488,15 @@ export class FirstPersonWeaponRig {
     mesh.updateMatrix();
     ud.packArmsAt = new THREE.Vector3(cfg.grip[0], cfg.grip[1], cfg.grip[2]).applyMatrix4(mesh.matrix).sub(arms.gripRig);
     return ud.packArmsAt;
+  }
+
+  /**
+   * Vista de los brazos del pack de la ranura: la del explosivo en mano según su forma (fpArms.throwableView) o la de la
+   * ranura.
+   * @param {string} slot
+   */
+  packView(slot) {
+    return slot === 'throwable' ? throwableView(this.skins.throwable) : PACK_ARMS_VIEW[slot];
   }
 
   /**
@@ -1639,8 +1649,10 @@ export class FirstPersonWeaponRig {
     const bobX = Math.cos(this.bobTime * 0.5) * 0.014 * bobAmp * (1 - this.adsBlend * 0.8);
     const bobY = Math.abs(Math.sin(this.bobTime * 0.5)) * -0.013 * bobAmp * (1 - this.adsBlend * 0.8);
 
-    this.swayX *= Math.exp(-12 * dt);
-    this.swayY *= Math.exp(-12 * dt);
+    // Explosivo pesado (Claymore, tubo, molotov): el balanceo de la mirada se asienta más despacio (inercia)
+    const swayRate = isThrowable ? 12 / (1 + 0.45 * this.packView('throwable').weight) : 12;
+    this.swayX *= Math.exp(-swayRate * dt);
+    this.swayY *= Math.exp(-swayRate * dt);
     this.recoilZ *= Math.exp(-16 * dt);
     this.recoilPitch *= Math.exp(-14 * dt);
 
@@ -1679,7 +1691,7 @@ export class FirstPersonWeaponRig {
     }
     if (packArms) {
       // Brazos del pack: la postura de cadera de siempre del arma más el ajuste de la ranura
-      const pv = PACK_ARMS_VIEW[this.currentWeapon];
+      const pv = this.packView(this.currentWeapon);
       _fpHipPos.x += pv.hip[0];
       _fpHipPos.y += pv.hip[1];
       _fpHipPos.z += pv.hip[2];
@@ -1753,6 +1765,12 @@ export class FirstPersonWeaponRig {
     if (isThrowable) this.updatePinPull(dt, shown ? holder?.userData.weaponMesh : null);
     if (isThrowable) {
       grenadeHidden = this.stepThrow(dt);
+      // Detonador del C4 (fpThrow.stepDetonator): baja el C4, sube el detonador en la derecha y el pulgar quita el seguro
+      const det = this.stepDetonator(dt, shown ? holder?.userData.weaponMesh : null);
+      if (det.shown) grenadeHidden = false;
+      _fpPos.y -= 0.2 * det.dip;
+      _fpPos.x -= 0.04 * det.up;
+      rotX += 0.25 * det.up;
       const tp = this.throwPose;
       _fpPos.x += tp.x;
       _fpPos.y += tp.y;
@@ -1762,6 +1780,9 @@ export class FirstPersonWeaponRig {
       rotZ += tp.rz;
       if (this.cooking && !this.throwPlan) _fpPos.x += Math.sin(this.bobTime * 3.1) * 0.002; // pulso leve de la mano
       if (packArms) this.applyThrowBody(_fpPackRoot, _fpPackRootQ);
+      // Claymore: las patas se abren al bajarla para clavarla (plegadas en la mano)
+      const tw = shown ? holder?.userData.weaponMesh : null;
+      if (tw?.userData.isClaymore) setClaymoreLegs(tw, tp.legs);
       // Molotov y bomba de tubo: al prepararlos se encienden con el mechero (brazos del pack) y siguen encendidos hasta
       // salir de la mano; un clic rápido los enciende comprimido al empezar el lanzamiento (fpArmsClips.stepLightTime)
       _fpLightState.needs = needsLighter(this.skins.throwable);
@@ -1791,7 +1812,7 @@ export class FirstPersonWeaponRig {
         this.lastReloadP = p;
         if (info.reloading) this.lastReloadPlan = info.reloadPlan || null;
         // Brazos del pack: la mano izquierda parte de su apoyo medido; M249, RPG-7 y Javelin con su recarga propia
-        const pv = packArms ? PACK_ARMS_VIEW[this.currentWeapon] : null;
+        const pv = packArms ? this.packView(this.currentWeapon) : null;
         const base = pv?.support ? _fpSupport.set(pv.support[0], pv.support[1], pv.support[2]) : fg;
         const own = pv ? this.sampleArmsReload(this.currentWeapon, p, base, wMesh, dt, Boolean(info.reloading)) : null;
         const rs = own || sampleReloadMotion(this.currentWeapon, p, base || _fpZero, wMesh.userData.muzzleTip?.position, this.reloadSample, this.lastReloadPlan);
@@ -2283,7 +2304,7 @@ export class FirstPersonWeaponRig {
   solvePackArms(wMesh, reloadHand, info, grenadeHidden) {
     const arms = this.packArms;
     const slot = this.currentWeapon;
-    const cfg = PACK_ARMS_VIEW[slot];
+    const cfg = this.packView(slot);
     arms.root.visible = this.pivot.visible && Boolean(wMesh);
     if (!arms.root.visible) return;
     if (arms.root.parent !== this.camera) this.camera.add(arms.root);
@@ -2344,6 +2365,8 @@ export class FirstPersonWeaponRig {
       if (k <= 0.05 && tw > 0.35) left = 'open';
       this.updateFlameProps(arms, wMesh, k, grenadeHidden);
       if (grenadeHidden) right = 'release'; // dedos estirados al soltar (fpGripPoses)
+      else if (this._detShown) right = 'grip'; // detonador en el puño, el pulgar sobre el seguro
+      else if (this.throwPose?.support > 0.35 && cfg.support) left = cfg.left; // las dos manos (C4, Claymore)
     } else {
       // Apoyo: centro del puño izquierdo en el punto medido (o en el de la recarga), muñeca girada como la del pack
       const wq = wMesh.getWorldQuaternion(_fpQuat);

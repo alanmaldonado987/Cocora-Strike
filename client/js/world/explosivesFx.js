@@ -6,6 +6,10 @@
 //   - proyectil propio en primera persona (launchLocal, localLaunch.js): sale de la mano o del cohete del tubo en el
 //     fotograma del lanzamiento (frenado por la primera pared que cruce) y se entrega en el tiempo al del servidor
 //     cuando este empieza a moverse en pantalla (localLaunch.startHandoff / stepHandoff: siempre avanza).
+//   - explosivos colocados (tarea 17, lista `placed` del world_tick: shared/placedExplosives.packPlaced): la Claymore
+//     plantada con las patas abiertas mirando a su yaw y, armada, su sensor (línea roja fina que crece desde el emisor;
+//     aditiva: se ve más de noche); el C4 plano contra la superficie (su +Y del modelo a la normal) con un testigo que
+//     parpadea, colgado del vehículo dibujado si va pegado a uno (getVehicleRoot).
 // Geometrías y materiales base compartidos; cada efecto clona solo el material cuya opacidad anima.
 
 import * as THREE from 'three';
@@ -14,10 +18,13 @@ import { createWeaponVariantMesh, disposeWeaponMesh } from '../player/weaponVari
 import { markSharedCocoraResource } from './cocoraAssets.js';
 import { createLaunch, ghostPoint, matchesLaunch, LAUNCH_HANDOFF, createHandoff, startHandoff, stepHandoff } from './localLaunch.js';
 import { castGrenadeRay } from '/shared/grenade.js';
+import { unpackPlaced } from '/shared/placedExplosives.js';
+import { createClaymoreModel, setClaymoreLegs, CLAYMORE_EMITTER_Y } from './explosiveModels.js';
 
 /** Escala inicial del cohete propio en el fotograma del disparo (como el del tubo del viewmodel; localLaunch.js). */
 const GHOST_SHELL_SCALE0 = 0.5;
 const THROWABLE_IDS = new Set(WEAPON_VARIANTS.throwable.map((v) => v.id));
+const CLAYMORE_TYPE = 'glb:landmine';
 const MAX_PUFFS_PER_SMOKE = 16;
 
 // Recursos compartidos (se crean una vez)
@@ -55,6 +62,21 @@ rocketTipGeo.translate(0, 0, 0.33);
 const shellGeo = new THREE.CapsuleGeometry(0.05, 0.18, 3, 8);
 shellGeo.rotateX(Math.PI / 2);
 for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo]) markSharedCocoraResource(g);
+
+// Colocados: sensor de la Claymore (caja de 1 m a lo largo de +Z, escalada a su largo) y testigo del C4
+const sensorGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
+const sensorMat = new THREE.MeshBasicMaterial({ color: '#ff2a1f', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending });
+const ledGeo = new THREE.SphereGeometry(0.006, 8, 6);
+const ledMat = new THREE.MeshBasicMaterial({ color: '#ff2a1f', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending });
+for (const r of [sensorGeo, sensorMat, ledGeo, ledMat]) markSharedCocoraResource(r);
+/** Grosor del sensor (m) y lo que tarda en tenderse al armarse (s). */
+const SENSOR_W = 0.006;
+const SENSOR_GROW_S = 0.35;
+/** El sensor del servidor empieza 0.1 m delante del centro de la mina; el dibujado, en la lente (0.02 m). */
+const SENSOR_FROM = 0.02;
+const SENSOR_LEAD = 0.1 - SENSOR_FROM;
+/** El C4 del servidor queda 3 cm fuera de la superficie (no se hunde): el modelo se apoya en ella. */
+const C4_SINK = 0.027;
 
 /**
  * Una malla oculta por material de las explosiones, el humo y el cohete (grupo diminuto y bajo el suelo), para añadirla
@@ -97,7 +119,7 @@ function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null } = {}) {
+export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null } = {}) {
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
@@ -245,6 +267,137 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     projectiles.delete(id);
   }
 
+  // ---------------------------------------------------------------- colocados (Claymore, C4)
+  /** id -> { mesh, type, owner, vehicleId, mine, sensor, armed, grow, len, attached } */
+  const placed = new Map();
+  let lastPlacedList = null;
+  const _seenPlaced = new Set();
+  let ledClock = 0;
+  const _n = new THREE.Vector3();
+  const _f = new THREE.Vector3();
+  const _x = new THREE.Vector3();
+  const _basis = new THREE.Matrix4();
+
+  /** Orienta el C4: el +Y del modelo a la normal y su +Z hacia donde miraba quien lo puso (o hacia arriba en paredes). */
+  function orientCharge(mesh, nx, ny, nz, yaw) {
+    _n.set(nx, ny, nz).normalize();
+    _f.set(Math.sin(yaw), 0, Math.cos(yaw)).addScaledVector(_n, -_f.dot(_n));
+    if (_f.lengthSq() < 0.04) _f.set(0, 1, 0).addScaledVector(_n, -_n.y);
+    if (_f.lengthSq() < 1e-6) _f.set(0, 0, 1);
+    _f.normalize();
+    _x.crossVectors(_n, _f);
+    mesh.quaternion.setFromRotationMatrix(_basis.makeBasis(_x, _n, _f));
+  }
+
+  /** Coloca la malla en su sitio (mundo o vehículo) según la entrada del servidor. */
+  function placeEntry(e, u) {
+    const m = e.mesh;
+    if (u.vehicleId) {
+      const vr = getVehicleRoot?.(u.vehicleId) || null;
+      e.attached = Boolean(vr);
+      if (vr && m.parent !== vr) vr.add(m);
+      else if (!vr && m.parent !== root) root.add(m);
+      m.visible = Boolean(vr);
+      orientCharge(m, u.lnx, u.lny, u.lnz, 0);
+      m.position.set(u.lx - _n.x * C4_SINK, u.ly - _n.y * C4_SINK, u.lz - _n.z * C4_SINK);
+      return;
+    }
+    if (m.parent !== root) root.add(m);
+    e.attached = true;
+    m.visible = true;
+    if (e.mine) {
+      m.rotation.set(0, u.yaw, 0);
+      m.position.set(u.x, u.y, u.z);
+    } else {
+      orientCharge(m, u.nx, u.ny, u.nz, u.yaw);
+      m.position.set(u.x - _n.x * C4_SINK, u.y - _n.y * C4_SINK, u.z - _n.z * C4_SINK);
+    }
+  }
+
+  function createPlacedEntry(u) {
+    const mine = u.type === CLAYMORE_TYPE;
+    const mesh = mine ? createClaymoreModel() : createWeaponVariantMesh('throwable', u.type);
+    const e = { mesh, type: u.type, owner: u.owner, vehicleId: u.vehicleId, mine, sensor: null, armed: false, grow: 0, len: 0, attached: false, sig: '' };
+    if (mine) {
+      setClaymoreLegs(mesh, 1);
+      const sensor = new THREE.Mesh(sensorGeo, sensorMat);
+      sensor.name = 'claymore_sensor';
+      sensor.position.set(0, CLAYMORE_EMITTER_Y, SENSOR_FROM);
+      sensor.visible = false;
+      sensor.frustumCulled = false;
+      mesh.add(sensor);
+      e.sensor = sensor;
+    } else {
+      const led = new THREE.Mesh(ledGeo, ledMat);
+      led.position.set(0.03, 0.075, -0.03);
+      mesh.add(led);
+    }
+    root.add(mesh);
+    return e;
+  }
+
+  /**
+   * Lista de colocados del servidor (la misma referencia mientras no cambie: entonces no hace nada).
+   * @param {any[] | null | undefined} list
+   */
+  function syncPlaced(list) {
+    if (!list || list === lastPlacedList) return;
+    lastPlacedList = list;
+    _seenPlaced.clear();
+    for (const a of list) {
+      const u = unpackPlaced(a);
+      _seenPlaced.add(u.id);
+      let e = placed.get(u.id);
+      if (!e) {
+        e = createPlacedEntry(u);
+        placed.set(u.id, e);
+      }
+      e.vehicleId = u.vehicleId;
+      placeEntry(e, u);
+      if (e.mine) {
+        // Sigue la cuesta: inclinado su pendiente y más largo lo que sube
+        e.len = Math.max(0, u.sensorLen + SENSOR_LEAD) * Math.hypot(1, u.sensorSlope);
+        if (e.sensor) e.sensor.rotation.x = -Math.atan(u.sensorSlope);
+        if (u.armed && !e.armed) e.grow = 0;
+        e.armed = u.armed;
+      }
+    }
+    for (const id of placed.keys()) if (!_seenPlaced.has(id)) removePlaced(id);
+  }
+
+  function removePlaced(id) {
+    const e = placed.get(id);
+    if (!e) return;
+    placed.delete(id);
+    if (e.mine) e.mesh.removeFromParent();
+    else disposeWeaponMesh(e.mesh);
+  }
+
+  /** Sensores que se tienden, testigos que parpadean y cargas que esperan a que se dibuje su vehículo. */
+  function updatePlaced(dt) {
+    if (placed.size === 0) return;
+    ledClock += dt;
+    // Testigo del C4: destello corto cada segundo
+    ledMat.opacity = ledClock % 1 < 0.12 ? 1 : 0.12;
+    for (const e of placed.values()) {
+      if (e.sensor) {
+        if (e.armed && e.len > 0) {
+          e.grow = Math.min(1, e.grow + dt / SENSOR_GROW_S);
+          e.sensor.visible = true;
+          e.sensor.scale.set(SENSOR_W, SENSOR_W, Math.max(1e-3, e.len * e.grow));
+        } else e.sensor.visible = false;
+      }
+      if (!e.attached && e.vehicleId && lastPlacedList) lastPlacedList = null; // se vuelve a colocar en el próximo tick
+    }
+  }
+
+  /** Cuántos colocados de un tipo tiene un jugador (el detonador del C4 se ofrece con alguno). */
+  function countPlaced(type, owner) {
+    let n = 0;
+    for (const e of placed.values()) if (e.type === type && e.owner === owner) n++;
+    return n;
+  }
+
   const _dir = new THREE.Vector3();
   /** Fantasma del proyectil propio: por su trayectoria, girando (lanzables) o con estela (cohete). */
   function updateGhost(dt) {
@@ -360,8 +513,9 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   function explode(data) {
     // El propio estalló: el emparejado, o uno que nunca llegó a verse (contra una pared cercana) junto al fantasma; los
     // de los demás ya se estaban dibujando y no lo tocan
-    const unseen = !projectiles.has(data.id);
+    const unseen = !projectiles.has(data.id) && !placed.has(data.id);
     removeProjectile(data.id);
+    removePlaced(data.id);
     if (ghost.mesh?.visible && (data.id === ghost.matchedId || (unseen && ghost.L.active && ghost.mesh.position.distanceTo(_ghostPos.set(data.x, data.y, data.z)) < 6))) hideGhost();
     const { x, y, z } = data;
     const r = data.r || 5;
@@ -382,10 +536,14 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       return;
     }
     const big = data.kind === 'fire' ? 0.45 : Math.min(1.6, r / 5);
+    // Claymore: la onda y la metralla van hacia delante (cono de su yaw)
+    const aimed = Number.isFinite(data.yaw);
+    const fwdX = aimed ? Math.sin(data.yaw) : 0;
+    const fwdZ = aimed ? Math.cos(data.yaw) : 0;
     // Núcleo y bola de fuego
     const core = new THREE.Mesh(sphereGeo, baseMats.core.clone());
     const ball = new THREE.Mesh(sphereGeo, baseMats.fireball.clone());
-    core.position.set(x, y + 0.5 * big, z);
+    core.position.set(x + fwdX * 0.7, y + 0.5 * big, z + fwdZ * 0.7);
     ball.position.copy(core.position);
     const fireGroup = new THREE.Group();
     fireGroup.add(core, ball);
@@ -420,9 +578,9 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     for (let i = 0; i < 14; i++) {
       const s = new THREE.Mesh(shardGeo, baseMats.shard);
       s.position.set(x, y + 0.3, z);
-      const a = Math.random() * Math.PI * 2;
-      const up = 3 + Math.random() * 7;
-      const out = 5 + Math.random() * 9;
+      const a = aimed ? Math.atan2(fwdZ, fwdX) + (Math.random() - 0.5) * 1.05 : Math.random() * Math.PI * 2;
+      const up = aimed ? 0.5 + Math.random() * 3 : 3 + Math.random() * 7;
+      const out = aimed ? 12 + Math.random() * 10 : 5 + Math.random() * 9;
       vel.push(new THREE.Vector3(Math.cos(a) * out, up, Math.sin(a) * out));
       shards.add(s);
     }
@@ -575,6 +733,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
 
   function update(dt, renderTime) {
     updateProjectiles(dt, renderTime);
+    updatePlaced(dt);
     updateBurning(dt);
     if (blastLightTimer > 0) {
       blastLightTimer -= dt;
@@ -601,6 +760,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     burning.clear();
     hideGhost();
     for (const [id, p] of projectiles) removeProjectile(id, p);
+    for (const id of [...placed.keys()]) removePlaced(id);
+    lastPlacedList = null;
     for (const e of effects) disposeEffect(e);
     effects.length = 0;
     areas.clear();
@@ -622,5 +783,5 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     return best;
   }
 
-  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning, launchLocal };
+  return { syncProjectiles, syncPlaced, countPlaced, explode, addArea, update, reset, fireProximity, setBurning, launchLocal };
 }

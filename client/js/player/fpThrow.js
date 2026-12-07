@@ -11,6 +11,9 @@ import * as THREE from 'three';
 import { EXPLOSIVES } from '/shared/config.js';
 import { throwTraits, sampleThrowMotion, createThrowPose } from './throwMotion.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
+import { throwableView } from './fpArms.js';
+import { createDetonatorModel, setDetonatorState } from '../world/explosiveModels.js';
+import { applyFirstPersonMaterials } from './fpWeaponMaterial.js';
 
 /**
  * Mano izquierda con el explosivo (espacio de la cámara, m): preparada delante abajo (anilla, mechero), delante
@@ -36,6 +39,18 @@ const _box = new THREE.Box3();
 const _spoonGeo = new THREE.BoxGeometry(0.009, 0.062, 0.016);
 const _spoonMat = new THREE.MeshStandardMaterial({ color: '#8b8f86', roughness: 0.45, metalness: 0.7 });
 const SPOON_LIFE_S = 0.8;
+const _sv = new THREE.Vector3();
+/**
+ * Detonador (tarea 17): subir o bajar (s, el C4 baja y sube el detonador a mitad), el pulgar quita el seguro (s) y la
+ * palanca: apretar, sostener y soltar (s). Dónde va en el puño, en el espacio del C4 en la mano (su empuñadura medida,
+ * fpArms.THROWABLE_HOLDS), y su giro.
+ */
+const DET_SWAP_S = 0.3;
+const DET_SAFETY_S = 0.18;
+const DET_PRESS = Object.freeze({ downS: 0.06, holdS: 0.16, upS: 0.3 });
+const DET_AT = new THREE.Vector3(0.05, 0.065, -0.055);
+const DET_ROT = new THREE.Euler(-1.1, 0, 0.15);
+const _detOut = { shown: false, dip: 0, up: 0 };
 
 export const fpThrowMethods = {
   /** Rasgos del explosivo en mano (throwMotion.throwTraits), recalculados solo al cambiar de tipo. */
@@ -162,13 +177,21 @@ export const fpThrowMethods = {
       return 0;
     }
     let w = 0;
-    if (this.throwTraitsNow().style === 'underhand') {
+    if (this.throwTraitsNow().style !== 'overhand') {
+      // Con las dos manos: el puño izquierdo en su sitio del explosivo (fpArms.THROWABLE_HOLDS.support) o, sin él, a la
+      // izquierda de su centro; con el detonador en la derecha, la izquierda baja
+      const hv = throwableView(this.skins.throwable);
       wMesh.updateWorldMatrix(true, false);
-      wMesh.getWorldPosition(_v);
-      this.camera.worldToLocal(_v).add(SUPPORT_OFF);
-      out.lerp(_v, p.support);
-      w = p.support;
-      if (w > 0.01) arms.orientHand('Left', SUPPORT_DIR, SUPPORT_PALM, camQuat, this._throwLeftQ);
+      if (hv.support) wMesh.localToWorld(_v.fromArray(hv.support));
+      else wMesh.getWorldPosition(_v);
+      this.camera.worldToLocal(_v);
+      if (!hv.support) _v.add(SUPPORT_OFF);
+      const sup = p.support * (1 - (this._det?.up || 0));
+      out.lerp(_v, sup);
+      w = sup;
+      if (w > 0.01) {
+        arms.orientHand('Left', hv.leftDir ? _sv.fromArray(hv.leftDir) : SUPPORT_DIR, hv.leftPalm ? _w.fromArray(hv.leftPalm) : SUPPORT_PALM, camQuat, this._throwLeftQ);
+      }
     } else {
       out.lerp(LEFT_READY, this.throwLeftReady || 0);
       out.lerp(LEFT_AIM, p.aim);
@@ -222,6 +245,75 @@ export const fpThrowMethods = {
     const rk = wm ? this.rocketParts(wm) : null;
     if (!rk?.part) return null;
     return this.viewmodelCenterWorld(rk.part, out, worldCam);
+  },
+
+  /**
+   * Detonador del C4 en la mano derecha (el controlador pone this.detonatorWanted: grenadeThrow.detonatorUp). Baja el C4 y
+   * sube el detonador en su lugar (a mitad del gesto), el pulgar abate el seguro y la palanca se aprieta al pulsar
+   * (pressDetonator). Devuelve { shown, dip (0..1, cuánto baja la mano en el cambio), up (0..1, detonador arriba) }.
+   * @param {number} dt
+   * @param {THREE.Object3D | null} wMesh C4 en la mano
+   */
+  stepDetonator(dt, wMesh) {
+    const d = (this._det ??= { t: 0, safety: 0, press: -1, model: null, hidden: false });
+    const want = Boolean(this.detonatorWanted) && this.currentWeapon === 'throwable' && Boolean(wMesh);
+    d.t = Math.min(1, Math.max(0, d.t + (want ? dt : -dt) / DET_SWAP_S));
+    const shown = d.t > 0.5 && Boolean(wMesh);
+    d.safety = want && d.t >= 1 ? Math.min(1, d.safety + dt / DET_SAFETY_S) : Math.max(0, d.safety - dt / 0.12);
+    let press = 0;
+    if (d.press >= 0) {
+      d.press += dt;
+      const P = DET_PRESS;
+      if (d.press < P.downS) press = d.press / P.downS;
+      else if (d.press < P.downS + P.holdS) press = 1;
+      else if (d.press < P.downS + P.holdS + P.upS) press = 1 - (d.press - P.downS - P.holdS) / P.upS;
+      else d.press = -1;
+    }
+    if (shown || d.model) this.placeDetonator(d, shown ? wMesh : null, d.safety, press);
+    const k = Math.min(1, Math.abs(2 * d.t - 1));
+    _detOut.shown = shown;
+    _detOut.dip = d.t > 0 && d.t < 1 ? 1 - k * k : 0;
+    _detOut.up = shown ? d.t : 0;
+    this._detShown = shown;
+    return _detOut;
+  },
+
+  /** Cuelga el detonador del C4 en la mano (o lo quita) y oculta o devuelve las piezas del C4. */
+  placeDetonator(d, wMesh, safety, press) {
+    if (!d.model) {
+      d.model = createDetonatorModel();
+      applyFirstPersonMaterials(d.model);
+      d.model.position.copy(DET_AT);
+      d.model.rotation.copy(DET_ROT);
+    }
+    const m = d.model;
+    if (!wMesh) {
+      if (d.hidden && m.parent) for (const c of m.parent.children) if (c !== m) c.visible = true;
+      d.hidden = false;
+      m.visible = false;
+      return;
+    }
+    if (m.parent !== wMesh) {
+      if (d.hidden && m.parent) for (const c of m.parent.children) if (c !== m) c.visible = true;
+      wMesh.add(m);
+      d.hidden = false;
+    }
+    if (!d.hidden) {
+      for (const c of wMesh.children) if (c !== m) c.visible = false;
+      d.hidden = true;
+    }
+    m.visible = true;
+    setDetonatorState(m, safety, press);
+  },
+
+  /** ¿El seguro ya está quitado? (el controlador aprieta entonces: grenadeThrow.updateGrenadeCook) */
+  detonatorArmed() {
+    return Boolean(this._det && this._det.t >= 1 && this._det.safety >= 0.95);
+  },
+
+  /** Aprieta la palanca (gesto; el envío lo hace el controlador). */
+  pressDetonator() {
+    if (this._det) this._det.press = 0;
   },
 
   /** La cuchara sale de lo alto de la granada hacia arriba a la derecha, girando, y cae. */

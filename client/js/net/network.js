@@ -266,6 +266,18 @@ export class NetworkManager {
       this.callbacks.onStunned?.(data);
     });
 
+    // Alguien lanzó o colocó un explosivo (tarea 17): su avatar hace el gesto (agacharse a colocar la Claymore o el C4)
+    s.on(S2C.PLAYER_THREW, (data) => {
+      const e = this.remotePlayers.get(data?.playerId);
+      const cfg = EXPLOSIVES[data?.type];
+      if (e && cfg) e.avatar.triggerThrow?.(cfg.place ? 'mine' : cfg.kind);
+    });
+
+    // Alguien pulsó su detonador de C4 (tarea 17): clic y gesto
+    s.on(S2C.EXPLOSIVE_DETONATOR, (data) => {
+      this.callbacks.onExplosiveDetonator?.(data);
+    });
+
     s.on(S2C.GAME_OVER, (data) => {
       this.callbacks.onGameOver?.(data);
     });
@@ -767,6 +779,11 @@ export class NetworkManager {
   /** Elige qué explosivo lanzable va en la mano (el servidor comprueba que lo tenga). */
   selectThrowable(type) {
     if (type) this.socket.emit(C2S.PLAYER_SELECT_THROWABLE, { type });
+  }
+
+  /** Detonador del C4: estallan todas las cargas pegadas del jugador (el servidor decide cuáles). */
+  detonateCharges() {
+    this.socket?.emit(C2S.PLAYER_DETONATE, {});
   }
 
   requestReload() {

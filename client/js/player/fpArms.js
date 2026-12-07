@@ -52,6 +52,52 @@ export const PACK_ARMS_VIEW = Object.freeze({
   throwable: Object.freeze({ grip: [0, 0.05, 0], support: null, right: 'grenade', left: 'relaxed', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] })
 });
 
+/**
+ * Cómo se sostiene cada explosivo (tarea 17), sobre PACK_ARMS_VIEW.throwable: según su forma, tamaño y peso. Medidas en
+ * el espacio del modelo (+Y arriba, +Z hacia delante, origen abajo; weaponVariants: frag 10 cm, aturdidora 13, humo
+ * 15, tubo 25 con la mecha, molotov 24, C4 22 × 7 × 11 tumbado, Claymore 22 de ancho):
+ *  - grip / right / rightTurn / weaponRot / hip: como en PACK_ARMS_VIEW (la derecha cierra su puño en grip). Ojo: en el
+ *    marco del arma del pack el +X del modelo queda a la IZQUIERDA de la cámara (el +Z, la cara, hacia delante).
+ *  - support: dónde va el puño izquierdo al sostenerlo con las dos manos (null: la izquierda abajo o en la anilla);
+ *    left: su agarre; leftDir / leftPalm: hacia dónde apuntan sus dedos y su palma (espacio de la cámara).
+ *  - weight (kg aprox.): inercia del balanceo (más pesado, más lento en seguir la mirada y en asentarse).
+ *  - twoHanded: también en reposo con las dos manos (la Claymore va siempre delante, cogida por los bordes).
+ * Granada: palma envolviéndola con la cuchara bajo los dedos (la anilla queda para la izquierda); aturdidora y humo:
+ * cilindro en el puño; tubo: en el puño con la mecha arriba; molotov: por el cuello, el trapo encendido a la vista; C4:
+ * el bloque plano en la palma con los dedos por los lados; Claymore: por los bordes con las dos manos, la cara convexa
+ * («FRONT TOWARD ENEMY») hacia fuera.
+ */
+const HOLD_BASE = Object.freeze({ support: null, left: 'relaxed', leftDir: null, leftPalm: null, weight: 0.4, twoHanded: false });
+export const THROWABLE_HOLDS = Object.freeze({
+  'v2:granada-fragmentacion': Object.freeze({ grip: [0, 0.045, -0.004], right: 'grenade', weight: 0.4 }),
+  'v2:granada-aturdidora': Object.freeze({ grip: [0, 0.058, 0], right: 'grenade', weight: 0.45 }),
+  'v2:granada-humo': Object.freeze({ grip: [0, 0.066, 0], right: 'grenade', weight: 0.55 }),
+  'v2:bomba-tubo': Object.freeze({ grip: [0, 0.085, 0], right: 'fist', weight: 0.9 }),
+  'v2:molotov': Object.freeze({ grip: [0, 0.148, 0], right: 'fist', weaponRot: [0.12, 0, 0], hip: [0, 0.03, 0], weight: 0.8 }),
+  'v2:bomba-mochila': Object.freeze({
+    grip: [0.05, 0.03, -0.055], right: 'boxside', rightTurn: [0, 0, 0.2], hip: [-0.02, 0.02, 0],
+    support: [-0.048, 0.02, 0.0], left: 'boxside', leftDir: [0.35, 0.1, -1], leftPalm: [1, 0.2, 0], weight: 0.6
+  }),
+  'glb:landmine': Object.freeze({
+    grip: [-0.118, 0.11, -0.004], right: 'boxside', rightTurn: [0, 0, 0.25], hip: [0, -0.02, 0],
+    support: [0.118, 0.11, -0.004], left: 'boxside', leftDir: [0.15, 0.25, -1], leftPalm: [1, 0, 0.1], weight: 1.6, twoHanded: true
+  })
+});
+const _holdViews = new Map();
+/**
+ * Vista de los brazos del pack para el explosivo en mano: PACK_ARMS_VIEW.throwable con lo de THROWABLE_HOLDS (una vez
+ * por tipo).
+ * @param {string} skin
+ */
+export function throwableView(skin) {
+  let v = _holdViews.get(skin);
+  if (!v) {
+    v = Object.freeze({ ...PACK_ARMS_VIEW.throwable, ...HOLD_BASE, ...(THROWABLE_HOLDS[skin] || {}) });
+    _holdViews.set(skin, v);
+  }
+  return v;
+}
+
 /** ¿La ranura usa los brazos del pack con nuestra arma? */
 export const usesPackArms = (slot) => Object.prototype.hasOwnProperty.call(PACK_ARMS_VIEW, slot);
 

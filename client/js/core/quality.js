@@ -428,6 +428,8 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
    */
   const variantKey = () => `${getSceneTarget?.() ? 'rt' : 'cv'}|${renderer.shadowMap?.enabled ? 's' : '-'}`;
   const isWarmed = (group) => group.userData.warmKey === variantKey();
+  /** Aeronave → variante para la que ya se dibujaron sus piezas (aparte de userData: es el grupo de verdad). */
+  const aircraftWarmed = new WeakMap();
   /** El grupo ya está dibujado para la variante de ahora (al dibujarlo en la cola o aparte, drawIsolated). */
   function markWarmed(group) {
     group.userData.warmKey = variantKey();
@@ -459,13 +461,15 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     // entrada por malla el grupo entero se dibujaba en cada fotograma de la cola y la carga tardaba ~4 s más.
     // Aeronaves (AC-130 y CH-47 con sus pilotos): cada pieza, una vez por destino. Se ven por primera vez al subir al avión
     // y sus programas (metal estándar, profundidad de los pilotos con piel) se enlazaban en ese fotograma (tarea 14b)
+    // Se dan por calentadas cuando sale de la cola su centinela, encolado antes que sus piezas (la cola sale del final):
+    // si otra cola reemplaza a esta antes de vaciarse, siguen pendientes. Marca aparte (no en el grupo de verdad)
     for (const rig of Object.values(world.aircraftRigs || {})) {
       const g = rig?.group;
-      if (!g || isWarmed(g)) continue;
+      if (!g || aircraftWarmed.get(g) === variantKey()) continue;
+      warmQueue.push({ warmSentinel: g });
       g.traverse((o) => {
         if (isDrawable(o)) warmQueue.push(o);
       });
-      markWarmed(g);
     }
     // Solo la primera vez para cada destino: al empezar cada partida el grupo entero (22 avatares con sus armas, ~1000
     // llamadas de dibujo) se dibujaba otra vez en el primer fotograma del avión, sin falta (markWarmed)
@@ -489,6 +493,10 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     // warmBatch guarda pares [objeto, frustumCulled previo]
     while (warmBatch.length < warmPerFrame * 2 && warmQueue.length > 0) {
       const o = warmQueue.pop();
+      if (o.warmSentinel) {
+        aircraftWarmed.set(o.warmSentinel, variantKey()); // sus piezas ya salieron de la cola (dibujadas)
+        continue;
+      }
       if (!o.parent) continue; // ya no está en la escena
       // Dibujarlo este fotograma aunque esté oculto por distancia (p. ej. botín lejano)
       for (let a = o.parent; a && !a.isScene; a = a.parent) {

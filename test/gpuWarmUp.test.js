@@ -207,7 +207,33 @@ test('queueMapWarmUp: las aeronaves (y sus pilotos) se dibujan pieza a pieza una
   const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [], aircraftRigs: { ac130: { group: plane } } };
   const warm = createGpuWarmUp({ renderer: r, scene, camera: new THREE.PerspectiveCamera(), localPlayer: {}, world });
   warm.queueMapWarmUp();
-  assert.equal(warm.remaining(), 2);
+  assert.equal(warm.remaining(), 3, 'sus dos piezas y la marca de hecho');
+  warm.beginWarmBatch();
+  warm.endWarmBatch();
   warm.queueMapWarmUp();
   assert.equal(warm.remaining(), 0, 'la siguiente partida, con el mismo destino, ya no');
+});
+
+test('aeronaves: se dan por calentadas al dibujarlas, no al encolarlas (una cola nueva antes de vaciarse no las pierde)', () => {
+  const r = fakeRenderer();
+  const scene = new THREE.Scene();
+  const plane = new THREE.Group();
+  for (let i = 0; i < 3; i++) plane.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+  scene.add(plane);
+  const empty = new THREE.Group();
+  const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [], aircraftRigs: { ac130: { group: plane } } };
+  const warm = createGpuWarmUp({ renderer: r, scene, camera: new THREE.PerspectiveCamera(), localPlayer: {}, world });
+  warm.queueMapWarmUp();
+  assert.ok(warm.remaining() >= 3);
+  // Otra cola (mapa nuevo en la sala, o empieza la partida) antes de dibujar nada: las aeronaves siguen pendientes
+  warm.queueMapWarmUp();
+  assert.ok(warm.remaining() >= 3, 'aún sin dibujar: se vuelven a encolar');
+  while (warm.remaining() > 0) {
+    warm.beginWarmBatch();
+    warm.endWarmBatch();
+  }
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 0, 'dibujadas todas: ya no');
+  // El grupo de la aeronave de verdad no lleva marca que haga que warmUpGpu lo salte
+  assert.equal(plane.userData.warmKey, undefined);
 });

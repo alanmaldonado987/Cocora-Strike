@@ -231,6 +231,16 @@ test('humo de la boca: con la mira tapada (sin arma dibujada, sin boca) va centr
   assert.ok(Math.abs(d.dot(up) + MUZZLE_SMOKE_VIEW.drop * MUZZLE_SMOKE_VIEW.keepDrop) < 1e-9);
   assert.ok(Math.abs(d.z) < 1e-9, 'centrado');
   assert.ok(Math.abs(scale - MUZZLE_SMOKE_VIEW.adsScale / 4) < 1e-9);
-  // Sin boca y en cadera (el arma aún carga): el mismo punto centrado, entero
+  // Sin boca y en cadera (el arma aún carga, o sin boca medida): el desfase de siempre (delante, a la derecha y abajo),
+  // entero; a medio apuntar, a medio camino hacia el punto centrado
+  const right = new THREE.Vector3().crossVectors(fwd, up);
   assert.equal(muzzleSmokeOrigin(eye, fwd, up, null, 0, 1, out), 1);
+  const hip = out.clone().sub(eye);
+  assert.ok(Math.abs(hip.dot(fwd) - MUZZLE_SMOKE_VIEW.hipDepth) < 1e-9);
+  assert.ok(Math.abs(hip.dot(right) - MUZZLE_SMOKE_VIEW.hipRight) < 1e-9);
+  assert.ok(Math.abs(hip.dot(up) + MUZZLE_SMOKE_VIEW.hipDrop) < 1e-9);
+  muzzleSmokeOrigin(eye, fwd, up, null, 0.5, 1, out);
+  const centred = new THREE.Vector3();
+  muzzleSmokeOrigin(eye, fwd, up, null, 1, 1, centred);
+  assert.ok(out.distanceTo(hip.clone().add(eye).lerp(centred, 0.5)) < 1e-9);
 });

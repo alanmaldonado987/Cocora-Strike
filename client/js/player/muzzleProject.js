@@ -48,15 +48,18 @@ export function projectViewmodelPoint(pointInVmCamera, vmCamera, worldCamera, de
  *    máscara: x4, nocturna, cazador... no dibujan el arma, tarea 12).
  *  - adsScale: tamaño del humo apuntando del todo, dividido por los aumentos de la mira (en una mira de x4 el soplo a
  *    medio metro del ojo llenaba el círculo): un soplo tenue que sube desde debajo de la cruz.
+ *  - hipDepth / hipRight / hipDrop: sin boca y en cadera (el arma aún carga o no tiene boca medida), el desfase de
+ *    siempre delante, a la derecha y abajo de la cámara; al apuntar se lleva al punto centrado.
  */
-export const MUZZLE_SMOKE_VIEW = Object.freeze({ keepDrop: 0.5, depth: 0.65, drop: 0.06, adsScale: 0.6 });
+export const MUZZLE_SMOKE_VIEW = Object.freeze({ keepDrop: 0.5, depth: 0.65, drop: 0.06, adsScale: 0.6, hipDepth: 0.8, hipRight: 0.13, hipDrop: 0.13 });
 
 /**
  * Dónde nace el humo de un disparo propio en primera persona y a qué tamaño. En cadera, en la boca proyectada (la que se
  * ve). Al apuntar (adsBlend → 1) se lleva a la línea del cañón vista desde el ojo: sin desvío lateral, a la profundidad
  * de la boca y con parte de su caída (justo bajo la cruz, con cualquier mira), y más tenue cuanto más aumentos. Sin boca
- * (mira con máscara, el arma no se dibuja) el mismo punto centrado a la distancia de MUZZLE_SMOKE_VIEW. Antes, sin boca
- * se usaba un desfase fijo a la derecha y abajo: en las miras con máscara el humo salía a un lado del círculo.
+ * (mira con máscara, el arma no se dibuja) el mismo punto centrado a la distancia de MUZZLE_SMOKE_VIEW; sin boca y en
+ * cadera, el desfase fijo de siempre (a la derecha y abajo), que antes se usaba también apuntando: en las miras con
+ * máscara el humo salía a un lado del círculo.
  * @param {{x:number,y:number,z:number}} eye ojo
  * @param {{x:number,y:number,z:number}} forward dirección de la cámara (unitaria)
  * @param {{x:number,y:number,z:number}} up arriba de la cámara (unitaria)
@@ -87,9 +90,16 @@ export function muzzleSmokeOrigin(eye, forward, up, muzzle, adsBlend, magnificat
     out.y = muzzle.y + (cy - muzzle.y) * a;
     out.z = muzzle.z + (cz - muzzle.z) * a;
   } else {
-    out.x = cx;
-    out.y = cy;
-    out.z = cz;
+    // Desfase de cadera: delante, a la derecha (adelante × arriba) y abajo
+    const rx = forward.y * up.z - forward.z * up.y;
+    const ry = forward.z * up.x - forward.x * up.z;
+    const rz = forward.x * up.y - forward.y * up.x;
+    const hx = eye.x + forward.x * view.hipDepth + rx * view.hipRight - up.x * view.hipDrop;
+    const hy = eye.y + forward.y * view.hipDepth + ry * view.hipRight - up.y * view.hipDrop;
+    const hz = eye.z + forward.z * view.hipDepth + rz * view.hipRight - up.z * view.hipDrop;
+    out.x = hx + (cx - hx) * a;
+    out.y = hy + (cy - hy) * a;
+    out.z = hz + (cz - hz) * a;
   }
   const ads = view.adsScale / Math.max(1, magnification || 1);
   return 1 + (ads - 1) * a;

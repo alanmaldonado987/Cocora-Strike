@@ -33,6 +33,12 @@
 //     --normal-dx: se invierte a la convención de glTF) y --metal-rough metal.png,rough.png (se empaquetan en una
 //     imagen: G = rugosidad, B = metal), asignadas a los materiales de --base-color; con --normal-only solo el relieve
 //     (fuera metal/rugosidad y oclusión: el cliente pone los suyos);
+//   - --open-muzzle <nodo>:zIni,zBoca,cx,cy,rTubo,rAnima,rCorte,zBorrar,zFondo abre la boca de un tubo lanzador (espacio del
+//     GLB, eje del tubo a lo largo de Z, la boca hacia zBoca): los vértices más allá de zIni pasan al radio del tubo
+//     (rTubo; los de dentro, r < rCorte, al del ánima rAnima), se quitan las caras interiores (r < rCorte) más allá de
+//     zBorrar que tocan la boca, y se añade el ánima oscura abierta (nodo 'bore': pared interior hasta zFondo y un
+//     fondo). Para el RPG-7: el tubo traía en la boca un bulbo cerrado del tamaño de la cabeza del cohete, que se veía
+//     igual con el tubo vacío;
 //   - --part-material <nombre>=<trozo1>,<trozo2> (repetible): las piezas cuyo nombre de nodo contiene alguno de esos
 //     trozos pasan a una copia de su material llamada <nombre> (mismas texturas). Sirve para que el cliente dé otro
 //     acabado a piezas sueltas (tornillos y tapas de acero, goma del ocular) aunque luego se fundan con --join;
@@ -70,6 +76,8 @@
 //            interior del cajón sobre la caja y bloque delante de ella: por las ventanas de los dos lados se veía a
 //            través del arma, test/weaponParts.test.js)
 //   rpg7 F/rocket_launcher_alt.glb --max-tris 6000 --pbr 512,256 --fix-normals
+//            --open-muzzle rocketlaunchervariant:-0.345,-0.427,0,-0.017,0.036,0.031,0.05,-0.30,-0.32
+//            (normales al revés de la campana trasera y boca abierta sin el bulbo cerrado: el tubo vacío se ve vacío)
 // Accesorios (A = fc-weapons/attachments, a client/assets/models/attachments; común a todos: --tex 512 --grey-tex 200,0.35
 // --pbr 512 --pbr-quality 80 --normal-only --join --meshopt high; el metal/rugosidad y la oclusión de este pack van a
 // manchas por isla del UV: el acabado lo pone el cliente, GLB_FINISH en client/js/player/opticModels.js):
@@ -251,6 +259,119 @@ for (const spec of optAll('split')) {
   const node = doc.createNode(newName.toLowerCase()).setMesh(newMesh)
     .setTranslation(src.getTranslation()).setRotation(src.getRotation()).setScale(src.getScale());
   (src.getParentNode() ?? doc.getRoot().listScenes()[0]).addChild(node);
+}
+
+// --open-muzzle: boca abierta de un tubo lanzador (ver la cabecera)
+for (const spec of optAll('open-muzzle')) {
+  const m = /^([^:]+):(.+)$/.exec(spec);
+  const prm = m ? m[2].split(',').map(Number) : [];
+  if (!m || prm.length !== 9 || prm.some(Number.isNaN)) throw new Error(`--open-muzzle: formato nodo:zIni,zBoca,cx,cy,rTubo,rAnima,rCorte,zBorrar,zFondo (${spec})`);
+  const [zStart, zLip, cx, cy, rOut, rIn, rCut, zDel, zBack] = prm;
+  const src = root.listNodes().find((x) => x.getMesh() && x.getName() === m[1].toLowerCase());
+  if (!src) throw new Error(`--open-muzzle: no existe el nodo con malla "${m[1]}"`);
+  const dirZ = Math.sign(zLip - zStart); // hacia la boca
+  const beyond = (z, z0) => (z - z0) * dirZ > 0;
+  const w = src.getWorldMatrix();
+  const sc = Math.hypot(w[0], w[1], w[2]);
+  // Inversa de la matriz del nodo (giro, escala uniforme y traslación)
+  const toLocal = (p) => {
+    const d = [p[0] - w[12], p[1] - w[13], p[2] - w[14]];
+    return [0, 1, 2].map((i) => (w[i * 4] * d[0] + w[i * 4 + 1] * d[1] + w[i * 4 + 2] * d[2]) / (sc * sc));
+  };
+  const toWorld = (v) => [0, 1, 2].map((i) => w[i] * v[0] + w[4 + i] * v[1] + w[8 + i] * v[2] + w[12 + i]);
+  const dirLocal = (n) => {
+    const l = [0, 1, 2].map((i) => w[i * 4] * n[0] + w[i * 4 + 1] * n[1] + w[i * 4 + 2] * n[2]);
+    const k = Math.hypot(...l) || 1;
+    return l.map((x) => x / k);
+  };
+  let moved = 0;
+  let removed = 0;
+  for (const prim of src.getMesh().listPrimitives()) {
+    const pos = prim.getAttribute('POSITION');
+    const nor = prim.getAttribute('NORMAL');
+    if (pos.getNormalized()) throw new Error('--open-muzzle: posiciones cuantizadas (se espera el GLB de origen)');
+    const n = pos.getCount();
+    const r0 = new Float64Array(n);
+    const z0 = new Float64Array(n);
+    const v = [0, 0, 0];
+    const nv = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      pos.getElement(i, v);
+      const p = toWorld(v);
+      r0[i] = Math.hypot(p[0] - cx, p[1] - cy);
+      z0[i] = p[2];
+      if (!beyond(p[2], zStart)) continue;
+      // Al radio del tubo (o del ánima, los de dentro): la boca queda recta
+      const inner = r0[i] < rCut;
+      const r = inner ? rIn : rOut;
+      const k = r0[i] > 1e-6 ? r / r0[i] : 0;
+      const q = [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k, p[2]];
+      pos.setElement(i, toLocal(q));
+      if (nor) {
+        nor.getElement(i, nv);
+        const wn = toWorld([nv[0], nv[1], nv[2]]).map((x, j) => x - w[12 + j]);
+        const wl = Math.hypot(...wn) || 1;
+        if (Math.abs(wn[2] / wl) < 0.7) {
+          // Paredes: normal radial (hacia fuera en el tubo, hacia dentro en el ánima)
+          const s = inner ? -1 : 1;
+          const rx = (q[0] - cx) / r;
+          const ry = (q[1] - cy) / r;
+          nor.setElement(i, dirLocal([s * rx, s * ry, 0]));
+        }
+      }
+      moved++;
+    }
+    // Fuera las caras interiores de la boca (el cono que la cerraba)
+    const idx = prim.getIndices();
+    const tris = (idx ? idx.getCount() : n) / 3;
+    const vi = (t, k) => (idx ? idx.getScalar(t * 3 + k) : t * 3 + k);
+    const kept = [];
+    for (let t = 0; t < tris; t++) {
+      const a = vi(t, 0), b = vi(t, 1), c = vi(t, 2);
+      const tri = [a, b, c];
+      const inside = tri.every((j) => r0[j] < rCut && beyond(z0[j], zDel)) && tri.some((j) => beyond(z0[j], zStart));
+      if (inside) removed++;
+      else kept.push(a, b, c);
+    }
+    prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(kept)));
+  }
+  // Ánima: pared interior (normales hacia dentro) de la boca a zFondo y un fondo, oscuras, en el espacio del GLB
+  const SEG = 20;
+  const rb = rIn - 0.0008;
+  const P = [];
+  const N = [];
+  const I = [];
+  for (let s = 0; s <= SEG; s++) {
+    const a = (s / SEG) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    for (const z of [zLip, zBack]) {
+      P.push(cx + ca * rb, cy + sa * rb, z);
+      N.push(-ca, -sa, 0);
+    }
+  }
+  for (let s = 0; s < SEG; s++) {
+    const i0 = s * 2, i1 = s * 2 + 1, i2 = s * 2 + 2, i3 = s * 2 + 3;
+    I.push(i0, i2, i1, i1, i2, i3);
+  }
+  const c0 = P.length / 3;
+  P.push(cx, cy, zBack);
+  N.push(0, 0, dirZ);
+  for (let s = 0; s <= SEG; s++) {
+    const a = (s / SEG) * Math.PI * 2;
+    P.push(cx + Math.cos(a) * rb, cy + Math.sin(a) * rb, zBack);
+    N.push(0, 0, dirZ);
+  }
+  for (let s = 0; s < SEG; s++) I.push(c0, c0 + 1 + s, c0 + 2 + s);
+  // Orden de los vértices de acuerdo con las normales (hacia dentro del ánima, el fondo hacia la boca), según el eje
+  if (dirZ < 0) for (let t = 0; t < I.length; t += 3) [I[t + 1], I[t + 2]] = [I[t + 2], I[t + 1]];
+  const boreMat = doc.createMaterial('bore').setBaseColorFactor([0.025, 0.025, 0.025, 1]).setMetallicFactor(0).setRoughnessFactor(1)
+    .setDoubleSided(true); // se ve desde dentro y desde la boca, sea cual sea el giro del catálogo
+  const bp = doc.createPrimitive().setMaterial(boreMat)
+    .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(P)))
+    .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(N)))
+    .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(I)));
+  doc.getRoot().listScenes()[0].addChild(doc.createNode('bore').setMesh(doc.createMesh('bore').addPrimitive(bp)));
+  console.log(`--open-muzzle ${m[1]}: ${moved} vértices al radio del tubo, ${removed} caras interiores fuera, ánima añadida`);
 }
 
 // --split-parts: piezas enteras (componentes conexas) que caben del todo en la caja, a un nodo nuevo (ver la cabecera)

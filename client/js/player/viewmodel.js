@@ -30,10 +30,13 @@ import { BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, buildPriority, pickBuild, c
 import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
-  sampleBoxReload, createBoxSample, boxReloadPhases, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample, sampleThrow, createThrowSample,
-  throwStyle, needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
+  sampleBoxReload, createBoxSample, boxReloadPhases, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample,
+  needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
 } from './fpArmsClips.js';
-import { WEAPONS, EXPLOSIVES } from '/shared/config.js';
+import { WEAPONS } from '/shared/config.js';
+import { fpThrowMethods } from './fpThrow.js';
+import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
+import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { ensureBoundsTree } from '../world/raycastAccel.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
@@ -111,7 +114,7 @@ const FP_CYCLE = { shotgun: { kind: 'pump', dur: 0.55 }, sniper: { kind: 'bolt',
 const _fpCycleHand = new THREE.Vector3();
 const _fpBolt = new THREE.Vector3();
 /** Quitar el seguro (s): la mano de apoyo llega a la anilla, tira y el pasador cae; luego la mano baja. */
-const PIN_PULL_DUR = 0.42;
+const PIN_PULL_DUR = PIN_PULL_S; // throwMotion.js (el plan del lanzamiento cuenta con la misma)
 /** Mano de apoyo en reposo con un explosivo (fuera de la vista, abajo a la izquierda; espacio de la cámara). */
 const FP_LEFT_REST = new THREE.Vector3(-0.3, -0.5, -0.2);
 const _fpPinW = new THREE.Vector3();
@@ -371,7 +374,8 @@ export class FirstPersonWeaponRig {
     this.reloadBlend = 0;
     this.scopeOverlay = false; // lo pone el controlador de armas cuando hay una óptica con máscara
     this.cooking = false; // explosivo con el seguro quitado
-    this.throwT = 0; // progreso 0..1 del gesto de lanzar (0 = sin lanzar)
+    this.throwClock = -1; // reloj del gesto de lanzar (s desde soltar; grenadeThrow.syncThrowRig, fpThrow.js)
+    this.throwPlan = null;
     this.sightMount = {};
     this.suppressorMount = {};
     this.propMag = null;
@@ -419,13 +423,13 @@ export class FirstPersonWeaponRig {
     this._dt = 0;
     // Clips por código de los brazos del pack (fpArmsClips.js): muestras reutilizadas, encender (s desde que se
     // empieza a cocinar un molotov o una bomba de tubo; -1 = no) y el cohete del RPG-7 montado (info.magAmmo)
-    this.throwSample = createThrowSample();
     this.boxSample = createBoxSample();
     this.rocketSample = createRocketSample();
     this.lightSample = createLightSample();
     this.lightT = -1;
     this.reloadGrip = null;
-    this._rocketLoaded = true;
+    this._rocketMag = null; // cohetes en el tubo del RPG-7 (info.magAmmo; rocketLoad.rocketShown)
+    this._rocketShown = createRocketShown();
     // M249 (tarea 7): la caja vieja que cae al soltarla (velocidad, m/s, y altura en el espacio del arma, m)
     this.boxVel = 0;
     this.boxFall = 0;
@@ -1110,7 +1114,7 @@ export class FirstPersonWeaponRig {
       this._equipS.value = 0;
       this._equipS.vel = 0;
     }
-    this.throwT = 0;
+    this.resetThrow();
     this.restorePin();
     this.reloadBlend = 0;
     this._reloadS.value = 0;
@@ -1135,10 +1139,7 @@ export class FirstPersonWeaponRig {
 
   /** @param {string} weaponId @param {boolean} [suppressed] con silenciador no hay fogonazo */
   triggerFire(weaponId, suppressed = false) {
-    if (weaponId === 'throwable') {
-      this.throwT = 0.0001; // gesto de lanzar propio (ver update): por la derecha, nunca tapa el centro
-      return;
-    }
+    if (weaponId === 'throwable') return; // el gesto de lanzar lo llevan beginThrow / releaseThrowNow (fpThrow.js)
     if (weaponId === 'fists') {
       // Pack del arma blanca: el siguiente golpe es un clip del pack (fpMelee.js); si no, el golpe por código
       if (this.activePack?.slot === 'fists' && this.activePack.attack()) return;
@@ -1183,12 +1184,14 @@ export class FirstPersonWeaponRig {
     const cooking = Boolean(this.cooking);
     // Pasador de la granada en mano (si ya salió, el que va en la mano o cayendo)
     const pin = wMesh?.getObjectByName(GRENADE_PIN_NAME) || null;
-    if (cooking && !this._wasCooking && pin && !this.pinFall && this.throwT === 0) {
+    // Al empezar a mantener, o al lanzar con un clic rápido sin haberla quitado (fpThrow.beginThrow)
+    if (((cooking && !this._wasCooking && !(this.throwPlan && this.throwClock >= 0)) || this._pinStartPending) && pin && !this.pinFall && !(this.pinT > 0)) {
       this.pinT = 1e-4;
       this.pinObj = pin;
       pin.userData.home ??= { parent: pin.parent, pos: pin.position.clone(), quat: pin.quaternion.clone() };
     }
     this._wasCooking = cooking;
+    this._pinStartPending = false;
     // Pasador cayendo (en el espacio de la cámara del arma, que es la escena del viewmodel)
     if (this.pinFall) {
       const f = this.pinFall;
@@ -1200,7 +1203,8 @@ export class FirstPersonWeaponRig {
       if (f.t > 0.9) f.obj.visible = false;
     }
     if (!(this.pinT > 0) || !this.pinObj) return;
-    this.pinT += dt / PIN_PULL_DUR;
+    // Lanzando con la anilla a medias: lo que falta, comprimido (throwMotion.planThrow cuenta con ello)
+    this.pinT += dt / (this.throwPlan ? THROW_TIMING.quickPinS : PIN_PULL_DUR);
     const t = this.pinT;
     if (t >= 1) {
       this.pinT = 0;
@@ -1607,7 +1611,7 @@ export class FirstPersonWeaponRig {
     }
     // Nada en la mano: sin golpe por código a medias cuando llegue el pack
     if (drawn === 'wait') this.meleeProgress = 0;
-    this._rocketLoaded = info.magAmmo == null || info.magAmmo > 0;
+    this._rocketMag = info.magAmmo;
     const packArms = drawn === 'arms' && holder?.userData.weaponMesh ? this.packArms : null;
     this._packArmsMode = packArms;
     const mountNow = pack ? pack.sightMount : this.sightMount[this.currentWeapon];
@@ -1750,46 +1754,29 @@ export class FirstPersonWeaponRig {
       }
     }
 
-    // Explosivo: con el seguro quitado se sostiene arriba a la derecha; al lanzar el brazo se echa atrás y avanza HACIA
-    // LA DERECHA y arriba (nunca por el centro), la granada sale de la mano y el brazo baja antes de volver a subir
+    // Explosivo (fpThrow.js / throwMotion.js): mantener sube el explosivo, la izquierda quita la anilla o enciende y el
+    // brazo se echa atrás con la izquierda delante; al soltar, impulso y latigazo, el explosivo sale de la mano en el
+    // fotograma del envío al servidor, el brazo sigue cruzando y baja, y sube el siguiente. Con los brazos del pack el
+    // cuerpo gira con el brazo y baja al colocar (C4, Claymore)
     let grenadeHidden = false;
     this.pinHand = null;
     if (isThrowable) this.updatePinPull(dt, shown ? holder?.userData.weaponMesh : null);
     if (isThrowable) {
-      if (this.cooking && this.throwT === 0) {
-        // Mientras se quita el seguro la granada sube y se acerca al centro (la mano de apoyo llega a la anilla)
-        const lift = this.pinT > 0 ? Math.sin(Math.min(1, this.pinT) * Math.PI) : 0;
-        _fpPos.y += 0.03 + lift * 0.04;
-        _fpPos.x -= lift * 0.02;
-        _fpPos.z += 0.04;
-        rotZ += lift * 0.15;
-        _fpPos.x += Math.sin(this.bobTime * 3.1) * 0.002; // pulso leve de la mano
-      }
-      if (this.throwT > 0) {
-        this.throwT += dt * 2.4; // ~0.42 s en total
-        const t = this.throwT;
-        if (t >= 1) {
-          this.throwT = 0;
-          this._equipS.value = 0; // la siguiente granada sube desde abajo
-          this._equipS.vel = 0;
-          this.restorePin(); // la siguiente lleva su pasador
-        } else {
-          // Por encima del hombro (granadas, molotov) o colocar por delante y abajo (C4, Claymore): fpArmsClips.js
-          const th = sampleThrow(t, throwStyle(EXPLOSIVES[this.skins.throwable]), this.throwSample);
-          _fpPos.x += th.x;
-          _fpPos.y += th.y;
-          _fpPos.z += th.z;
-          rotX += th.rx;
-          rotY += th.ry;
-          rotZ += th.rz;
-          grenadeHidden = th.released; // el explosivo ya salió de la mano
-        }
-      }
+      grenadeHidden = this.stepThrow(dt);
+      const tp = this.throwPose;
+      _fpPos.x += tp.x;
+      _fpPos.y += tp.y;
+      _fpPos.z += tp.z;
+      rotX += tp.rx;
+      rotY += tp.ry;
+      rotZ += tp.rz;
+      if (this.cooking && !this.throwPlan) _fpPos.x += Math.sin(this.bobTime * 3.1) * 0.002; // pulso leve de la mano
+      if (packArms) this.applyThrowBody(_fpPackRoot, _fpPackRootQ);
       // Molotov y bomba de tubo: al prepararlos se encienden con el mechero (brazos del pack) y siguen encendidos hasta
       // salir de la mano; un clic rápido los enciende comprimido al empezar el lanzamiento (fpArmsClips.stepLightTime)
       _fpLightState.needs = needsLighter(this.skins.throwable);
-      _fpLightState.preparing = Boolean(this.cooking) && this.throwT === 0;
-      _fpLightState.throwing = this.throwT > 0;
+      _fpLightState.preparing = Boolean(this.cooking) && !this.throwPlan;
+      _fpLightState.throwing = Boolean(this.throwPlan);
       _fpLightState.released = grenadeHidden;
       this.lightT = stepLightTime(this.lightT, dt, _fpLightState);
     } else {
@@ -1891,7 +1878,9 @@ export class FirstPersonWeaponRig {
       const rk = this.rocketParts(wMesh);
       if (rk) {
         rk.prop.visible = false;
-        rk.part.visible = this._rocketLoaded || (Boolean(info.reloading) && (info.reloadProgress || 0) >= ROCKET_RELOAD.insert);
+        // Fase de la recarga del RPG-7 (fpArmsClips): solo para saber si ya entró (estos brazos no llevan el de la mano)
+        const ph = info.reloading ? sampleRocketReload(info.reloadProgress || 0, _fpZero, rk.grip, this.rocketSample).rocket : null;
+        rk.part.visible = rocketShown(info.magAmmo, ph, this._rocketShown).mounted;
       }
     }
 
@@ -2360,7 +2349,8 @@ export class FirstPersonWeaponRig {
         left = 'pin';
         lighting = true;
       }
-      this.camera.localToWorld(_fpTarget.copy(FP_LEFT_REST_PACK));
+      // Base: reposo, preparada, delante apuntando, recogida o sosteniendo (fpThrow.throwLeftTarget)
+      const tw = this.throwLeftTarget(_fpTarget, FP_LEFT_REST_PACK, wMesh, arms, _fpQ3);
       if (k > 0) {
         this.camera.localToWorld(_fpPinW);
         arms.wristFor('L', _fpPinW, _fpQ2, _fpPinOff, arms.pinchL);
@@ -2373,8 +2363,10 @@ export class FirstPersonWeaponRig {
         swingElbowToPole(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpV, k);
       }
       if (k > 0.05) arms.setHandWorldQuat(arms.leftHand, _fpQ2);
+      else this.orientThrowLeft(arms, tw);
+      if (k <= 0.05 && tw > 0.35) left = 'open';
       this.updateFlameProps(arms, wMesh, k, grenadeHidden);
-      if (grenadeHidden) right = 'open';
+      if (grenadeHidden) right = 'release'; // dedos estirados al soltar (fpGripPoses)
     } else {
       // Apoyo: centro del puño izquierdo en el punto medido (o en el de la recarga), muñeca girada como la del pack
       const wq = wMesh.getWorldQuaternion(_fpQuat);
@@ -2416,16 +2408,17 @@ export class FirstPersonWeaponRig {
       const rk = this.rocketParts(wMesh);
       if (p < 0) {
         if (rk) {
-          rk.part.visible = this._rocketLoaded;
+          rk.part.visible = rocketShown(this._rocketMag, null, this._rocketShown).mounted;
           rk.prop.visible = false;
         }
         return null;
       }
       const s = sampleRocketReload(p, support, rk ? rk.grip : support, this.rocketSample);
       if (rk) {
-        // Cohete montado solo desde que entra; en la mano, el asentado desplazado con la mano
-        rk.part.visible = s.rocket === 'mounted';
-        rk.prop.visible = s.rocket === 'hand';
+        // Cohete montado solo desde que entra; en la mano, el asentado desplazado con la mano (rocketLoad.js)
+        const shown = rocketShown(this._rocketMag, s.rocket, this._rocketShown);
+        rk.part.visible = shown.mounted;
+        rk.prop.visible = shown.hand;
         if (rk.prop.visible) {
           const h = s.hand;
           _fpV.set(h.x - (rk.grip.x + 0.02), h.y - (rk.grip.y - 0.035), h.z - rk.grip.z);
@@ -2821,3 +2814,6 @@ export const viewmodelMethods = {
     }
   }
 };
+
+// Lanzamiento de explosivos en primera persona (fpThrow.js)
+Object.assign(FirstPersonWeaponRig.prototype, fpThrowMethods);

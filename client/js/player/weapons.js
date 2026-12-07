@@ -234,6 +234,7 @@ export const weaponMethods = {
 
   /** Tecla 9: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
   selectOrCycleThrowable() {
+    if (this.throwPending && !this.throwPending.sent) return; // el que se está lanzando es el que sale (grenadeThrow.js)
     const owned = WEAPON_VARIANTS.throwable.map((v) => v.id).filter((t) => (this.throwables?.[t] || 0) > 0);
     if (owned.length === 0) return;
     const current = this.weaponSkins?.throwable;
@@ -250,6 +251,7 @@ export const weaponMethods = {
 
   trySwitchWeapon(weaponId) {
     if (!this.weapons[weaponId]?.unlocked || this.equipped === weaponId) return;
+    this.flushPendingThrow?.(); // un lanzamiento a medio gesto sale antes que el cambio (grenadeThrow.js)
     this.equipped = weaponId;
     this.audio?.playSelect?.();
     this.reloading = false;
@@ -318,6 +320,7 @@ export const weaponMethods = {
     this.fpRig.piggyOn = this.usingPiggyback();
     this.fpRig.setSuppressor?.(this.equipped, this.isSuppressorActive());
     this.fpRig.cooking = this.grenadeCookStart != null;
+    this.syncThrowRig?.(); // reloj del gesto de lanzar (grenadeThrow.js), antes del update del viewmodel
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     if (this.casingDropPending > 0) this.dropRevolverCasings();
@@ -547,6 +550,7 @@ export const weaponMethods = {
     }
     slot.sup = suppressed;
     this.onShootRequest?.(slot);
+    this.emitLocalLaunch?.(slot, wSpec); // primera persona: el proyectil sale de la mano o del cohete (grenadeThrow.js)
     slot.target = undefined;
     slot.lockId = undefined;
     return true;

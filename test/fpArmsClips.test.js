@@ -8,10 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sampleBoxReload, createBoxSample, BOX_RELOAD, sampleRocketReload, sampleTubeReload, createRocketSample, ROCKET_RELOAD,
-  sampleThrow, createThrowSample, throwStyle, needsLighter, sampleLight, createLightSample, LIGHT_DUR, stepLightTime,
+  needsLighter, sampleLight, createLightSample, LIGHT_DUR, stepLightTime,
   LIGHT_QUICK_S
 } from '../client/js/player/fpArmsClips.js';
-import { EXPLOSIVES } from '../shared/config.js';
 
 const support = Object.freeze({ x: 0, y: 0.05, z: 0.4 });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -77,34 +76,9 @@ test('Javelin: baja, trae el tubo nuevo y vuelve al apoyo', () => {
   assert.ok(Math.abs(seen[0].tiltZ) < 1e-12 && Math.abs(seen[1000].tiltZ) < 1e-12);
 });
 
-test('explosivos: C4 y Claymore se colocan, el resto se lanza; molotov y bomba de tubo se encienden', () => {
-  assert.equal(throwStyle(EXPLOSIVES['v2:granada-fragmentacion']), 'overhand');
-  assert.equal(throwStyle(EXPLOSIVES['v2:granada-humo']), 'overhand');
-  assert.equal(throwStyle(EXPLOSIVES['v2:molotov']), 'overhand');
-  assert.equal(throwStyle(EXPLOSIVES['v2:bomba-mochila']), 'place');
-  assert.equal(throwStyle(EXPLOSIVES['glb:landmine']), 'place');
-  assert.equal(throwStyle(undefined), 'overhand');
+test('explosivos: molotov y bomba de tubo se encienden (el gesto de lanzar: test/throwMotion.test.js)', () => {
   assert.ok(needsLighter('v2:molotov') && needsLighter('v2:bomba-tubo'));
   assert.ok(!needsLighter('v2:granada-fragmentacion') && !needsLighter('glb:landmine'));
-});
-
-test('lanzar: por la derecha y sin saltos; el explosivo sale a mitad del gesto', () => {
-  for (const style of ['overhand', 'place']) {
-    const out = createThrowSample();
-    let prev = null;
-    for (let i = 0; i <= 1000; i++) {
-      const s = sampleThrow(i / 1000, style, out);
-      if (style === 'overhand') assert.ok(s.x >= 0, 'nunca cruza al centro');
-      if (prev) assert.ok(Math.hypot(s.x - prev.x, s.y - prev.y, s.z - prev.z) < 0.01 && Math.abs(s.rx - prev.rx) < 0.02, `${style} salta en ${i}`);
-      prev = { ...s };
-      assert.equal(s.released, i / 1000 > 0.5);
-    }
-    const s0 = sampleThrow(0, style, out);
-    assert.ok(Math.abs(s0.x) + Math.abs(s0.y) + Math.abs(s0.z) + Math.abs(s0.rx) < 1e-9, `${style} empieza en cadera`);
-  }
-  // Colocar: la mano baja y va adelante
-  const p = sampleThrow(0.45, 'place', createThrowSample());
-  assert.ok(p.y < -0.15 && p.z < -0.1);
 });
 
 test('encender: el mechero sube y baja, la chispa prende y la llama queda hasta lanzar', () => {

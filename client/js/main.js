@@ -13,6 +13,7 @@ import {
   PLAYER_STATE,
   MOVE_MODE,
   GAME_PHASE,
+  WEAPONS,
   initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
@@ -388,6 +389,38 @@ function refreshOwnTracers() {
   world.refreshPinnedTracers(_liveEye, _liveFwd, _liveUp, live, localPlayer.fpRig.adsBlend || 0);
 }
 const _remoteFwd = new THREE.Vector3();
+const _blastPos = new THREE.Vector3();
+const _blastDir = new THREE.Vector3();
+
+/**
+ * Rebufo, gases y fogonazo al disparar un arma pesada (world/explosivesFx.launchBlast; tarea 18), para el propio y los
+ * demás: el RPG-7 y el Javelin desde la cola del tubo al hombro (la dirección de su mirada); el mortero y el tatuco en la
+ * boca del tubo emplazado, que además da el golpe hacia la base.
+ */
+function emitHeavyLaunchFx(data) {
+  const wSpec = WEAPONS[data.weapon];
+  if (!wSpec?.projectile) return;
+  const self = data.shooterId === net.selfId;
+  const entry = self ? null : net.remotePlayers.get(data.shooterId);
+  const avatar = self ? localPlayer.avatar : entry?.avatar;
+  if (wSpec.deploy === 'mortar') {
+    if (avatar?.triggerDeployBlast?.(_blastPos, _blastDir)) explosivesFx.launchBlast(wSpec.projectile === 'tatuco' ? 'tatuco' : 'mortar', _blastPos, _blastDir);
+    return;
+  }
+  if (wSpec.projectile !== 'rocket' && wSpec.projectile !== 'javelin') return;
+  const yaw = self ? localPlayer.yaw : entry?.yaw || 0;
+  const pitch = self ? localPlayer.pitch : entry?.pitch || 0;
+  if (self) localPlayer.camera.getWorldDirection(_blastDir);
+  else _blastDir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  // Cola del tubo: al hombro derecho, medio metro por detrás de los ojos
+  const px = self ? localPlayer.x : avatar?.root.position.x ?? data.origin.x;
+  const py = self ? localPlayer.y : avatar?.root.position.y ?? data.origin.y - 1.5;
+  const pz = self ? localPlayer.z : avatar?.root.position.z ?? data.origin.z;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  _blastPos.set(px - cy * 0.18, py + 1.5, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
+  explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir);
+}
 /** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
 const C4_TYPE = 'v2:bomba-mochila';
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
@@ -852,6 +885,7 @@ const net = new NetworkManager(scene, {
         }
       }
     }
+    if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
     world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
     // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
     if (data.weapon !== 'fists' && data.endPoint) {

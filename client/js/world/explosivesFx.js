@@ -10,6 +10,10 @@
 //     plantada con las patas abiertas mirando a su yaw y, armada, su sensor (línea roja fina que crece desde el emisor;
 //     aditiva: se ve más de noche); el C4 plano contra la superficie (su +Y del modelo a la normal) con un testigo que
 //     parpadea, colgado del vehículo dibujado si va pegado a uno (getVehicleRoot).
+//   - armas pesadas (tarea 18, shared/heavyFlight.js): el cohete sale sin humo y a los pocos metros enciende el motor
+//     (llama y estela); el Javelin sale despacio sin motor y enciende después; al disparar (launchBlast), el rebufo de
+//     humo y polvo detrás del RPG-7, los gases de expulsión del Javelin por las dos puntas y el fogonazo y la columna de
+//     humo de la boca del mortero y del tatuco.
 // Geometrías y materiales base compartidos; cada efecto clona solo el material cuya opacidad anima.
 
 import * as THREE from 'three';
@@ -20,12 +24,15 @@ import { createLaunch, ghostPoint, matchesLaunch, LAUNCH_HANDOFF, createHandoff,
 import { castGrenadeRay } from '/shared/grenade.js';
 import { unpackPlaced } from '/shared/placedExplosives.js';
 import { createClaymoreModel, setClaymoreLegs, CLAYMORE_EMITTER_Y } from './explosiveModels.js';
+import { ROCKET_FLIGHT, rocketLit, javelinLit } from '/shared/heavyFlight.js';
 
 /** Escala inicial del cohete propio en el fotograma del disparo (como el del tubo del viewmodel; localLaunch.js). */
 const GHOST_SHELL_SCALE0 = 0.5;
 const THROWABLE_IDS = new Set(WEAPON_VARIANTS.throwable.map((v) => v.id));
 const CLAYMORE_TYPE = 'glb:landmine';
 const MAX_PUFFS_PER_SMOKE = 16;
+/** Edad (s) de un proyectil del servidor la primera vez que llega (sale en un tick y se manda al siguiente). */
+const FIRST_SEEN_AGE = 0.05;
 
 // Recursos compartidos (se crean una vez)
 const sphereGeo = new THREE.IcosahedronGeometry(1, 2);
@@ -108,6 +115,18 @@ function createProjectileMesh(type) {
   const g = new THREE.Group();
   if (type === 'rocket' || type === 'javelin') {
     g.add(new THREE.Mesh(rocketBodyGeo, baseMats.rocketBody), new THREE.Mesh(rocketTipGeo, baseMats.rocketTip));
+    // Llama del motor por detrás (apagada hasta que enciende): cono y núcleo aditivos
+    const flame = new THREE.Group();
+    const cone = new THREE.Mesh(flameGeo, baseMats.flameCore);
+    cone.rotation.x = -Math.PI / 2;
+    cone.scale.set(0.16, 0.42, 0.16);
+    const glow = new THREE.Mesh(sphereGeo, baseMats.core);
+    glow.scale.setScalar(0.07);
+    flame.add(cone, glow);
+    flame.position.z = -0.26;
+    flame.visible = false;
+    g.add(flame);
+    g.userData.flame = flame;
   } else {
     g.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
   }
@@ -236,7 +255,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         const mesh = createProjectileMesh(type);
         mesh.position.set(x, y, z);
         root.add(mesh);
-        p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0, handoff: null };
+        p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0, handoff: null, age: FIRST_SEEN_AGE };
         projectiles.set(id, p);
         // El propio lanzado en primera persona: se ve el fantasma hasta que este empiece a moverse en pantalla
         if (ghost.L.active && ghost.mesh?.visible && matchesLaunch(ghost.L, type, x, y, z, ghost.age)) {
@@ -433,8 +452,11 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       const k = Math.min(1, ghost.age / LAUNCH_HANDOFF.convergeS);
       m.scale.setScalar(GHOST_SHELL_SCALE0 + (1 - GHOST_SHELL_SCALE0) * k * k * (3 - 2 * k));
       m.lookAt(m.position.x + L.vx, m.position.y + L.vy - L.g * ghost.age, m.position.z + L.vz);
+      // Motor: llama y estela desde que enciende (sale del tubo sin humo)
+      const lit = motorLit(ghost.L.type, ghost.age);
+      showFlame(m, lit, ghost.age);
       ghost.trailAccum += dt;
-      if ((ghost.L.type === 'rocket' || ghost.L.type === 'javelin') && ghost.trailAccum > 0.03) {
+      if (lit && ghost.trailAccum > 0.03) {
         ghost.trailAccum = 0;
         spawnPuff(m.position.x, m.position.y, m.position.z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
       }
@@ -482,11 +504,16 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         }
       }
       p.mesh.position.set(x, y, z);
+      p.age += dt;
       if (p.mesh.userData.isShell) {
         if (moving) p.mesh.lookAt(x + _dir.x, y + _dir.y, z + _dir.z);
-        // Estela de humo del cohete
+        // Estela de humo y llama del cohete desde que enciende el motor
+        const lit = motorLit(p.type, p.age);
+        if (lit && !p.lit && p.type === 'javelin' && p.mesh.visible) ignitionPuff(x, y, z);
+        p.lit = lit;
+        showFlame(p.mesh, lit && p.mesh.visible, p.age);
         p.trailAccum += dt;
-        if (moving && (p.type === 'rocket' || p.type === 'javelin') && p.trailAccum > 0.03) {
+        if (moving && lit && p.trailAccum > 0.03) {
           p.trailAccum = 0;
           spawnPuff(x, y, z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
         }
@@ -495,6 +522,128 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         p.mesh.rotation.z += dt * p.spin * 0.6;
       }
     }
+  }
+
+  /** ¿Motor encendido a esta edad (s)? Cohete y Javelin (shared/heavyFlight.js); los demás no llevan motor. */
+  function motorLit(type, age) {
+    if (type === 'rocket') return rocketLit(ROCKET_FLIGHT.rocket, age);
+    if (type === 'javelin') return javelinLit(age);
+    return false;
+  }
+
+  /** Llama del motor (parpadea); sin asignaciones. */
+  function showFlame(mesh, on, age) {
+    const f = mesh.userData.flame;
+    if (!f) return;
+    f.visible = on;
+    if (on) f.scale.set(1, 1, 0.75 + 0.5 * Math.abs(Math.sin(age * 57)));
+  }
+
+  /** Encendido del motor de vuelo del Javelin en el aire: un golpe de humo y un destello pequeño. */
+  function ignitionPuff(x, y, z) {
+    spawnPuff(x, y, z, 0.2, 1.1, baseMats.smoke, 0.7, 1.2, 0.2);
+    flash(x, y, z, 0.25, 0.08);
+  }
+
+  /** Destello aditivo breve (núcleo) de radio r. */
+  function flash(x, y, z, r, life) {
+    const m = new THREE.Mesh(sphereGeo, baseMats.core.clone());
+    m.position.set(x, y, z);
+    addEffect(m, life, (e) => {
+      const k = e.age / e.life;
+      m.scale.setScalar(r * (0.6 + 0.8 * k));
+      m.material.opacity = 1 - k;
+    });
+  }
+
+  /**
+   * Bocanada que se desplaza con velocidad (m/s) que se frena (drag 1/s) mientras crece y se desvanece; dt real.
+   */
+  function drift(x, y, z, vx, vy, vz, r0, r1, mat, opacity, life, drag = 2.5) {
+    const m = new THREE.Mesh(puffGeo, mat.clone());
+    m.position.set(x, y, z);
+    m.scale.setScalar(r0);
+    let ux = vx;
+    let uy = vy;
+    let uz = vz;
+    addEffect(m, life, (e, dt) => {
+      const k = e.age / e.life;
+      const f = Math.exp(-drag * dt);
+      ux *= f;
+      uy = uy * f + 0.35 * dt; // el humo caliente sube
+      uz *= f;
+      m.position.x += ux * dt;
+      m.position.y += uy * dt;
+      m.position.z += uz * dt;
+      m.scale.setScalar(r0 + (r1 - r0) * Math.sqrt(k));
+      m.material.opacity = opacity * (1 - k) * (1 - k);
+    });
+  }
+
+  const _bd = new THREE.Vector3();
+  const _bs = new THREE.Vector3();
+  /**
+   * Efectos al disparar un arma pesada (main.js onShotFired), vistos por todos:
+   * - 'rocket' (RPG-7): rebufo detrás del tubo (destello, cono de humo y polvo levantado del suelo) y la bocanada de la
+   *   carga de lanzamiento por delante. pos = cola del tubo, dir = hacia donde sale el cohete.
+   * - 'javelin': lanzamiento suave, solo gases blancos por las dos puntas del tubo (sin llama).
+   * - 'mortar' / 'tatuco': fogonazo en la boca, columna de humo a lo largo del tubo y polvo de la base. pos = boca,
+   *   dir = eje del tubo.
+   * @param {'rocket'|'javelin'|'mortar'|'tatuco'} kind
+   * @param {{x:number,y:number,z:number}} pos
+   * @param {{x:number,y:number,z:number}} dir unitaria
+   */
+  function launchBlast(kind, pos, dir) {
+    _bd.set(dir.x, dir.y, dir.z).normalize();
+    const { x, y, z } = pos;
+    if (kind === 'rocket' || kind === 'javelin') {
+      const rocket = kind === 'rocket';
+      const back = rocket ? 6.5 : 3;
+      if (rocket) {
+        flash(x - _bd.x * 0.3, y - _bd.y * 0.3, z - _bd.z * 0.3, 0.26, 0.07);
+        flashLight(x, y, z, '#ffc27a', 6, 0.18);
+      }
+      // Cono de gases hacia atrás: las primeras rápidas y finas, las últimas lentas y anchas
+      const n = rocket ? 7 : 3;
+      for (let i = 0; i < n; i++) {
+        const k = i / Math.max(1, n - 1);
+        const sp = back * (1 - 0.55 * k) * (0.85 + Math.random() * 0.3);
+        const sx = (Math.random() - 0.5) * (rocket ? 2.4 : 1.2);
+        const sy = (Math.random() - 0.5) * (rocket ? 1.4 : 0.8);
+        drift(x, y, z, -_bd.x * sp + sx, -_bd.y * sp + sy, -_bd.z * sp + (Math.random() - 0.5) * (rocket ? 2.4 : 1.2), 0.12, rocket ? 0.75 + 0.5 * k : 0.45, i % 2 && rocket ? baseMats.darkSmoke : baseMats.smoke, rocket ? 0.5 : 0.4, rocket ? 1.2 + 0.6 * k : 0.9, 2.4);
+      }
+      // Polvo levantado del suelo detrás (si está cerca). Con el material del humo: el del polvo solo se precalienta con
+      // la geometría del anillo y dibujarlo con la de las bocanadas enlazaría otro programa en ese fotograma
+      const gy = groundY(x - _bd.x * 1.5, y, z - _bd.z * 1.5);
+      if (rocket && y - gy < 2.6) {
+        for (let i = 0; i < 3; i++) {
+          _bs.set(x - _bd.x * (1.2 + i), gy + 0.15, z - _bd.z * (1.2 + i));
+          drift(_bs.x, _bs.y, _bs.z, -_bd.x * 1.5 + (Math.random() - 0.5), 0.4, -_bd.z * 1.5 + (Math.random() - 0.5), 0.2, 0.9, baseMats.smoke, 0.4, 1.3, 1.5);
+        }
+      }
+      // Bocanada de la carga de lanzamiento por la boca (el tubo mide ~1 m)
+      const fx = x + _bd.x * 1.05;
+      const fy = y + _bd.y * 1.05;
+      const fz = z + _bd.z * 1.05;
+      drift(fx, fy, fz, _bd.x * 2.5, _bd.y * 2.5, _bd.z * 2.5, 0.08, rocket ? 0.4 : 0.3, baseMats.smoke, 0.45, 0.7, 3);
+      return;
+    }
+    // Mortero y tatuco: fogonazo y humo por la boca, a lo largo del tubo; polvo alrededor de la base
+    const tatuco = kind === 'tatuco';
+    flash(x + _bd.x * 0.12, y + _bd.y * 0.12, z + _bd.z * 0.12, tatuco ? 0.24 : 0.16, 0.05);
+    flashLight(x, y + 0.3, z, '#ffc27a', tatuco ? 5 : 4, 0.15);
+    for (let i = 0; i < 4; i++) {
+      const sp = 7 - i * 1.4;
+      drift(x, y, z, _bd.x * sp + (Math.random() - 0.5) * 0.6, _bd.y * sp, _bd.z * sp + (Math.random() - 0.5) * 0.6, 0.1, tatuco ? 0.85 : 0.6, tatuco ? baseMats.darkSmoke : baseMats.smoke, 0.5, 1.5 + i * 0.3, 2.8);
+    }
+    const gy = groundY(x, y, z) + 0.06;
+    const ring = new THREE.Mesh(ringGeo, baseMats.dust.clone());
+    ring.position.set(x - _bd.x * 0.6, gy, z - _bd.z * 0.6);
+    addEffect(ring, 0.6, (e) => {
+      const k = e.age / e.life;
+      ring.scale.setScalar(0.3 + 1.1 * Math.sqrt(k));
+      ring.material.opacity = 0.45 * (1 - k);
+    });
   }
 
   // ---------------------------------------------------------------- piezas de efectos
@@ -783,5 +932,5 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     return best;
   }
 
-  return { syncProjectiles, syncPlaced, countPlaced, explode, addArea, update, reset, fireProximity, setBurning, launchLocal };
+  return { syncProjectiles, syncPlaced, countPlaced, explode, addArea, update, reset, fireProximity, setBurning, launchLocal, launchBlast };
 }

@@ -20,8 +20,11 @@ import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
-import { DEPLOY_PROPS, createDeployProp, createMortarRound } from './deployProps.js';
-import { FLINCH_SEC, sampleDeployHands } from './deployHands.js';
+import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, kickDeployProp, stepDeployProp } from './deployProps.js';
+import { lobElevationDeg } from '/shared/heavyFlight.js';
+import { sampleRocketReload, sampleTubeReload, createRocketSample } from './fpArmsClips.js';
+import { rocketShown, createRocketShown } from './rocketLoad.js';
+import { FLINCH_SEC, sampleDeployHands, sampleTripodReload } from './deployHands.js';
 import { attachFingerHands, releaseFingerHands } from './handModel.js';
 import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resolveCharacterId } from './characterModels.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
@@ -363,6 +366,7 @@ const _pA = new THREE.Vector3();
 const _pB = new THREE.Vector3();
 const _pC = new THREE.Vector3();
 const _vA = new THREE.Vector3();
+const _fpZeroTp = Object.freeze({ x: 0, y: 0, z: 0 });
 const _vB = new THREE.Vector3();
 const _axis = new THREE.Vector3();
 const _hip = new THREE.Vector3();
@@ -649,6 +653,7 @@ export function createSoldierAvatar(
   const deployProps = new Map();
   const deployRounds = new Map();
   const deployHands = { right: new THREE.Vector3(), left: new THREE.Vector3(), round: new THREE.Vector3(), roundVisible: false, roundIn: 0, flinch: 0 };
+  const tripodReload = { right: new THREE.Vector3(), left: new THREE.Vector3(), cover: 0, belt: false };
   const deployIn = { mouth: new THREE.Vector3(), axis: new THREE.Vector3(), restR: new THREE.Vector3(), restL: new THREE.Vector3(), dropT: -1, reloadP: -1, loaded: true };
   function deployPropFor(id) {
     if (!deployProps.has(id)) {
@@ -691,6 +696,8 @@ export function createSoldierAvatar(
     // boca del tubo (-1: no) y si tiene granada en mano (cargador con munición)
     deployBlend: 0,
     deployDropT: -1,
+    // Elevación del tubo del mortero que apunta el artillero local (grados; null: la de su mirada)
+    deployElevDeg: null,
     deployLoaded: true,
     aimBlend: 0,
     stillTime: 0, // s de pie y quieto (para el giro de mirar alrededor y la respiración)
@@ -746,6 +753,31 @@ export function createSoldierAvatar(
     choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
   };
   const reloadSample = createReloadSample();
+  // RPG-7 y Javelin (tarea 18): recarga propia (el cohete por la boca, el cambio de tubo) con las mismas fases que en
+  // primera persona (fpArmsClips.js), y el cohete del tubo solo si queda uno (rocketLoad.js)
+  const launcherSample = createRocketSample();
+  const rocketShownTp = createRocketShown();
+  /** Cohete del RPG-7 (pieza 'rocketbullet…' del GLB): asiento, punto de agarre y copia para la mano (como rocketParts del viewmodel). */
+  function tpRocketParts(w) {
+    const ud = w.userData;
+    if (ud.tpRocket !== undefined) return ud.tpRocket;
+    let part = null;
+    w.traverse((o) => {
+      if (!part && /^rocketbullet/i.test(o.name)) part = o;
+    });
+    if (!part) return (ud.tpRocket = null);
+    w.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(w.matrixWorld).invert();
+    const seat = new THREE.Matrix4().multiplyMatrices(inv, part.matrixWorld);
+    const box = new THREE.Box3().setFromObject(part).applyMatrix4(inv);
+    const prop = part.clone();
+    prop.matrixAutoUpdate = false;
+    prop.visible = false;
+    w.add(prop);
+    const grip = new THREE.Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.min.z + (box.max.z - box.min.z) * 0.3);
+    ud.tpRocket = { part, seat, prop, grip };
+    return ud.tpRocket;
+  }
   const seatRig = { frame: root, body, bones };
   const footSt = createFootIKState();
   const footPos = [new THREE.Vector3(), new THREE.Vector3()];
@@ -996,6 +1028,13 @@ export function createSoldierAvatar(
         _neckLocal.y + hold.y * Math.cos(p) + hold.z * Math.sin(p),
         _neckLocal.z - hold.y * Math.sin(p) + hold.z * Math.cos(p)
       );
+      // Javelin: al cambiar el tubo el lanzador baja del hombro a la cadera y vuelve a subir (fases de sampleTubeReload)
+      if (st.activeWeapon === 'javelin' && st.reloadP >= 0) {
+        const drop = sampleTubeReload(st.reloadP, _fpZeroTp, launcherSample).drop;
+        _target.y -= drop * 1.3;
+        _target.z += drop * 0.25;
+        _target.x += drop * 0.12;
+      }
       root.localToWorld(_target);
       solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, st.aimBlend);
     }
@@ -1024,10 +1063,38 @@ export function createSoldierAvatar(
     // 4b) Recarga: el arma se inclina y la mano izquierda va al cargador, lo cambia y acciona el cerrojo
     const fg = weapon?.userData?.forendGripPos;
     const reloading = armed && fg && st.reloadP >= 0;
-    if (reloading) {
+    // RPG-7: la izquierda baja a por el cohete, lo trae a la boca y lo mete; el del tubo solo se ve si queda uno
+    const rk = st.activeWeapon === 'rocket_launcher' && weapon ? tpRocketParts(weapon) : null;
+    let rocketPhase = null;
+    if (reloading && st.activeWeapon === 'rocket_launcher') {
+      const rs = sampleRocketReload(st.reloadP, fg, rk ? rk.grip : fg, launcherSample);
+      reloadSample.hand.x = rs.hand.x;
+      reloadSample.hand.y = rs.hand.y;
+      reloadSample.hand.z = rs.hand.z;
+      rocketPhase = rs.rocket;
+      _qPitch.setFromEuler(_euler.set(-rs.tiltX * 0.6, 0, rs.tiltZ * 0.6));
+      weaponMount.quaternion.multiply(_qPitch);
+    } else if (reloading && st.activeWeapon === 'javelin') {
+      const rs = sampleTubeReload(st.reloadP, fg, launcherSample);
+      reloadSample.hand.x = rs.hand.x;
+      reloadSample.hand.y = rs.hand.y;
+      reloadSample.hand.z = rs.hand.z;
+      _qPitch.setFromEuler(_euler.set(rs.drop * 0.5, 0, -rs.tiltZ * 0.4));
+      weaponMount.quaternion.multiply(_qPitch);
+    } else if (reloading) {
       sampleReloadMotion(st.activeWeapon, st.reloadP, fg, weapon.userData.muzzleTip?.position, reloadSample, st.reloadPlan);
       _qPitch.setFromEuler(_euler.set(reloadSample.tiltX, 0, reloadSample.tiltZ));
       weaponMount.quaternion.multiply(_qPitch);
+    }
+    if (rk) {
+      const shown = rocketShown(st.deployLoaded ? 1 : 0, rocketPhase, rocketShownTp);
+      rk.part.visible = shown.mounted;
+      rk.prop.visible = shown.hand;
+      if (shown.hand) {
+        const h = launcherSample.hand;
+        _vA.set(h.x - (rk.grip.x + 0.02), h.y - (rk.grip.y - 0.035), h.z - rk.grip.z);
+        rk.prop.matrix.makeTranslation(_vA.x, _vA.y, _vA.z).multiply(rk.seat);
+      }
     }
 
     // 5) Mano izquierda en el guardamanos (o sujetando la empuñadura en pistolas): la PALMA va al punto de apoyo
@@ -1047,7 +1114,7 @@ export function createSoldierAvatar(
     }
 
     // 6) Arma emplazada: plantada delante, manos sacando la granada, llevándola a la boca y soltándola
-    applyDeployHands(deployWeapon);
+    applyDeployHands(deployWeapon, dt);
 
     // 7) Dedos cerrados sobre lo que sostiene cada mano
     if (handRigR || handRigL) {
@@ -1153,7 +1220,7 @@ export function createSoldierAvatar(
   }
 
   /** Arrodillado junto al mortero o el tatuco (el clip de arrodillarse pone las piernas; aquí, arma y manos). */
-  function applyDeployHands(weaponId) {
+  function applyDeployHands(weaponId, dt) {
     for (const [id, g] of deployProps) if (g && id !== weaponId) g.visible = false;
     if (!weaponId || st.deployBlend <= 0.01) {
       for (const g of deployProps.values()) if (g) g.visible = false;
@@ -1185,13 +1252,30 @@ export function createSoldierAvatar(
       rotateBoneWorld(bones.get('neck'), _lateral, 0.25 * hbT);
       prop.updateMatrixWorld(true);
       cradle.getWorldQuaternion(_qa);
-      const [gripR, gripL] = prop.userData.grips;
+      let [gripR, gripL] = prop.userData.grips;
+      // Recarga: la izquierda abre la tapa y mete la cinta; la derecha monta con la palanca (deployHands.js)
+      if (st.reloadP >= 0) {
+        sampleTripodReload(st.reloadP, gripR, gripL, tripodReload);
+        gripR = tripodReload.right;
+        gripL = tripodReload.left;
+      }
       solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, cradle.localToWorld(_target.copy(gripR)), hbT);
       if (tpl.rightHandRel) slerpBoneToWorldQuat(rightHand, _qb.copy(_qa).multiply(tpl.rightHandRel), hbT);
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, cradle.localToWorld(_target.copy(gripL)), hbT);
       if (tpl.leftHandRel) slerpBoneToWorldQuat(leftHand, _qb.copy(_qa).multiply(tpl.leftHandRel), hbT);
       return;
     }
+
+    // Tubo a la elevación de la tabla de tiro: la del punto que apunta el artillero local (setDeployElevation) o, para
+    // los demás, la que da su mirada (la cámara del mortero mira el punto desde ~2 m de alto y 4 m detrás)
+    const wSpec = WEAPONS[weaponId];
+    let el = st.deployElevDeg;
+    if (el == null) {
+      const down = Math.min(1.2, Math.max(0.02, -st.pitch));
+      el = lobElevationDeg(wSpec.projectile, 2.2 / Math.tan(down) - 4, wSpec);
+    }
+    if (el != null) setDeployElevation(prop, el);
+    stepDeployProp(prop, dt);
 
     // Manos y granada (marco del artillero: la raíz del avatar, metros, +Z al frente)
     deployIn.mouth.copy(prop.position).add(prop.userData.mouth);
@@ -1474,6 +1558,29 @@ export function createSoldierAvatar(
     /** Mortero o tatuco emplazado: ¿tiene granada para cargar? (sin ella, manos en reposo). */
     setDeployLoaded(loaded) {
       st.deployLoaded = Boolean(loaded);
+    },
+    /** Elevación del tubo del mortero emplazado (grados, de la tabla de tiro del punto apuntado); null = por la mirada. */
+    setDeployElevation(deg) {
+      st.deployElevDeg = Number.isFinite(deg) ? deg : null;
+    },
+    /**
+     * Sale la granada del mortero o del tatuco emplazado: el tubo da el golpe hacia la base. Devuelve la boca y el eje
+     * del tubo en el mundo (para el fogonazo y el humo) o false si no está plantado.
+     * @param {THREE.Vector3} mouthOut
+     * @param {THREE.Vector3} axisOut
+     */
+    triggerDeployBlast(mouthOut, axisOut) {
+      for (const g of deployProps.values()) {
+        if (g?.visible && g.userData.barrel) {
+          kickDeployProp(g);
+          root.updateWorldMatrix(true, false);
+          mouthOut.copy(g.position).add(g.userData.mouth);
+          root.localToWorld(mouthOut);
+          axisOut.copy(g.userData.axis).transformDirection(root.matrixWorld);
+          return true;
+        }
+      }
+      return false;
     },
     /**
      * Boca del tubo del arma emplazada en el mundo (origen del disparo del mortero). false si no está plantada.

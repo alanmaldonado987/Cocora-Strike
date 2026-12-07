@@ -1617,7 +1617,8 @@ export class FirstPersonWeaponRig {
     const mountNow = pack ? pack.sightMount : this.sightMount[this.currentWeapon];
 
     const isThrowable = this.currentWeapon === 'throwable';
-    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && !isThrowable && !info.reloading;
+    // Las armas emplazadas (M2, mortero, tatuco) no se apuntan en la mano: el clic derecho las planta (tercera persona)
+    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && !isThrowable && !info.reloading && !WEAPONS[this.currentWeapon]?.deploy;
     const canSprint = info.sprinting && info.moving && info.onGround && !info.isSliding && !canAds && !info.reloading;
 
     // Transiciones con resortes críticamente amortiguados: cambian de velocidad con suavidad, sin saltos ni rebote

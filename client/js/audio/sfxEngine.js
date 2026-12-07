@@ -46,6 +46,9 @@ export const sfxMethods = {
     if (!this.hasSample(prof.near) && !this.hasSample(prof.far)) return false;
     const L = explosionLayers(distance, prof);
     if (!L) return true;
+    // Una capa que hace falta aún no está decodificada (diferida: cohete, mortero, Claymore...): la explosión entera
+    // por el camino de antes, nunca solo la lejana y el eco
+    if ((L.near > 0 && !this.hasSample(prof.near)) || (L.far > 0 && !this.hasSample(prof.far))) return false;
     const now = this.ctx.currentTime;
     const pos = distance > 0.25 && data && Number.isFinite(data.x) ? data : null;
     const vol = SFX_MIX.explosion;

@@ -137,7 +137,19 @@ test('variantes: playSample no repite la anterior y los alias del banco anterior
     await e2.loadSampleBank();
     // Los raros (choque, Claymore...) no se decodifican al arrancar: al empezar la primera partida
     assert.ok(!e2.hasSample('veh_crash') && !e2.hasSample('exp_claymore'), 'diferidos');
+    // En la sala, en ratos libres: un archivo por paso (el siguiente no empieza hasta que acaba el anterior)
+    const w = e2.deferredSamplesWorker();
+    assert.equal(w.done(), false);
+    assert.equal(w.step(), 'sonido');
+    assert.equal(w.step(), null, 'uno a la vez');
+    for (let i = 0; i < 20 && !e2.hasSample('veh_crash'); i++) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    assert.ok(e2.hasSample('veh_crash'), 'el primero ya decodificado');
+    assert.ok(!e2.hasSample('exp_claymore'), 'el segundo aún no');
+    // Al empezar la partida (respaldo, memorizado) se termina lo que falte
     await e2.loadDeferredSamples();
+    assert.ok(w.done());
     await e2.loadDeferredSamples(); // una sola vez
   } finally {
     globalThis.fetch = prevFetch;
@@ -383,4 +395,17 @@ test('aturdidora lejana: un estallido pequeño propio, nunca el "bum" grande de 
   engine.playExplosion(160, { type: 'v2:granada-aturdidora', kind: 'stun', x: 160, y: 0, z: 0 });
   assert.equal(ctx.made.sources.filter((s) => s.buffer?.tag === 'exp_far').length, 0);
   assert.ok(ctx.made.sources.some((s) => s.buffer?.tag === 'exp_stun_far'));
+});
+
+// ==================== Pulido ====================
+
+test('explosión con la toma cercana aún sin decodificar (diferida): suena entera por el camino de antes, no solo lejos y eco', () => {
+  const { engine, ctx } = engineWith(['exp_far', 'exp_echo', 'explosion', 'explosion_far']);
+  engine.playExplosion(20, { type: 'rocket', kind: 'frag', x: 20, y: 0, z: 0 });
+  assert.equal(src(ctx, 'exp_echo').length, 0, 'sin eco suelto');
+  assert.equal(src(ctx, 'exp_far').length, 0, 'sin la lejana sola');
+  assert.equal(src(ctx, 'explosion').length, 1, 'la explosión de siempre (alias de la granada)');
+  // Lejos, la lejana existe: suena el camino nuevo
+  engine.playExplosion(400, { type: 'rocket', kind: 'frag', x: 400, y: 0, z: 0 });
+  assert.equal(src(ctx, 'exp_far').length, 1);
 });

@@ -312,6 +312,23 @@ function startAvatarWarm() {
   runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
     avatarWarmStats.ms = Math.round(performance.now() - t0);
     bootMark('avatares');
+    startDeferredAudio();
+  });
+}
+
+/**
+ * Sonidos raros (sampleBank.js DEFERRED_SAMPLE): tras los avatares, en la sala, un archivo por momento libre y sin
+ * entrada del jugador (como los avatares). Si la partida empieza antes, onGameStarted termina lo que falte.
+ */
+const audioDeferredStats = (boot.audioDeferred = { maxStepMs: 0, steps: 0, maxKind: '', ms: 0 });
+function startDeferredAudio() {
+  const t0 = performance.now();
+  audio.loadSampleBank().then(() => {
+    if (!audio.deferredSamplesWorker) return;
+    runWhenIdle(audio.deferredSamplesWorker(), { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: audioDeferredStats }).then(() => {
+      audioDeferredStats.ms = Math.round(performance.now() - t0);
+      bootMark('sonidos');
+    });
   });
 }
 
@@ -641,7 +658,7 @@ const net = new NetworkManager(scene, {
     localPlayer.isHealing = false;
     localPlayer.reloading = false;
     audio.stopPendingSfx?.(); // explosiones, ecos, curación y recarga de la partida anterior
-    audio.loadDeferredSamples?.(); // los sonidos raros se decodifican al empezar la primera partida, no al arrancar
+    audio.loadDeferredSamples?.(); // respaldo: lo que la sala no alcanzó a decodificar en sus ratos libres
     if (planeState) {
       localPlayer.x = planeState.x;
       localPlayer.y = planeState.y;

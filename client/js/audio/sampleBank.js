@@ -34,7 +34,8 @@ const MID_RATE_HZ = 32000;
 /**
  * Raros (Claymore, aturdidora, cohete, mortero, chatarra, lanzadores, vehículos, recargas de las pesadas, golpes de
  * machete en madera/metal, vidrio, chapa): no se decodifican al arrancar sino al empezar la primera partida
- * (loadDeferredSamples). Medido en Chrome con ANGLE/D3D11 (tools/sound/measure_audio_boot.mjs): decodificar todo el
+ * (loadDeferredSamples) o antes, en la sala, un archivo por rato libre (deferredSamplesWorker con runWhenIdle). Medido
+ * en Chrome con ANGLE/D3D11 (tools/sound/measure_audio_boot.mjs): decodificar todo el
  * banco nuevo de golpe tardaba 0,93 s más que el anterior.
  */
 export const DEFERRED_SAMPLE =
@@ -67,19 +68,75 @@ export const sampleBankMethods = {
   /** Decodifica los raros (DEFERRED_SAMPLE). Se llama al empezar la partida; una sola vez. */
   loadDeferredSamples() {
     if (!this.ctx) return Promise.resolve();
-    this._deferredPromise ??= this.loadSampleBank().then(() => this._decodeSamples(this._deferredSamples || []));
+    this._deferredPromise ??= this.loadSampleBank().then(async () => {
+      if (!this._prepareDeferred()) return;
+      const items = this._deferredQueue.splice(0);
+      for (const it of items) this._decodeDeferredOne(it);
+      await Promise.all([...this._deferredInFlight]);
+    });
     return this._deferredPromise;
   },
 
+  /**
+   * Trabajador para runWhenIdle (client/js/player/avatarWarmUp.js): cada paso empieza a decodificar UN archivo diferido
+   * y no da otro hasta que ese termina; done() cuando no queda ninguno. Antes de que cargue el banco no hace nada.
+   * @returns {{ step: () => string | null, done: () => boolean }}
+   */
+  deferredSamplesWorker() {
+    return {
+      step: () => {
+        if (!this._prepareDeferred() || this._deferredInFlight.size || !this._deferredQueue.length) return null;
+        this._decodeDeferredOne(this._deferredQueue.shift());
+        return 'sonido';
+      },
+      done: () => Boolean(this._deferredQueue && !this._deferredQueue.length && !this._deferredInFlight.size)
+    };
+  },
+
+  /** Cola de archivos diferidos (una vez cargado el banco). false si aún no hay banco. */
+  _prepareDeferred() {
+    if (this._deferredQueue) return true;
+    if (!this._deferredSamples) return false;
+    this._deferredQueue = [];
+    this._deferredInFlight = new Set();
+    this._deferredParts = new Map();
+    for (const [name, files] of this._deferredSamples) {
+      this._deferredParts.set(name, { bufs: new Array(files.length), left: files.length });
+      files.forEach((file, i) => this._deferredQueue.push({ name, file, i }));
+    }
+    return true;
+  },
+
+  _decodeDeferredOne(it) {
+    const p = this._decodeSample(it.file, this._rateOf(it.name)).then((buf) => {
+      const part = this._deferredParts.get(it.name);
+      part.bufs[it.i] = buf;
+      if (--part.left === 0) {
+        const ok = part.bufs.filter(Boolean);
+        if (ok.length) this.samples.set(it.name, ok);
+        this._applyAliases();
+      }
+    }).finally(() => this._deferredInFlight.delete(p));
+    this._deferredInFlight.add(p);
+    return p;
+  },
+
+  _rateOf(name) {
+    return LOW_RATE_SAMPLE.test(name) ? LOW_RATE_HZ : MID_RATE_SAMPLE.test(name) ? MID_RATE_HZ : 0;
+  },
+
   async _decodeSamples(entries) {
-    const rateOf = (name) => (LOW_RATE_SAMPLE.test(name) ? LOW_RATE_HZ : MID_RATE_SAMPLE.test(name) ? MID_RATE_HZ : 0);
     await Promise.all(entries.map(([name, files]) =>
-      Promise.all(files.map((f) => this._decodeSample(f, rateOf(name)))).then((buffers) => {
+      Promise.all(files.map((f) => this._decodeSample(f, this._rateOf(name)))).then((buffers) => {
         const ok = buffers.filter(Boolean);
         if (ok.length) this.samples.set(name, ok);
       })
     ));
-    // Nombres del banco anterior que suenan con las muestras nuevas (mismos búferes: no se decodifica dos veces)
+    this._applyAliases();
+  },
+
+  /** Nombres del banco anterior que suenan con las muestras nuevas (mismos búferes: no se decodifica dos veces). */
+  _applyAliases() {
     for (const [alias, target] of Object.entries(_manifest?.aliases || {})) {
       if (!this.samples.has(alias) && this.samples.has(target)) {
         this.samples.set(alias, this.samples.get(target));

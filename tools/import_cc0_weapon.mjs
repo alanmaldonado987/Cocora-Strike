@@ -10,6 +10,17 @@
 //     los triángulos cuyo centro cae en esa caja (espacio del GLB, antes del giro y la escala del catálogo) a un nodo
 //     nuevo <nuevo> con el mismo material; el resto de <origen> queda intacto. Sirve para separar miras de hierro
 //     fundidas en la malla (alza, punto de mira) y poder ocultarlas al montar una óptica (IRON_LINES.hideWithOptic);
+//   - --split-parts <nuevo>=<origen>:x0,y0,z0,x1,y1,z1 (repetible): como --split, pero saca PIEZAS ENTERAS (componentes
+//     conexas: triángulos unidos por vértices en la misma posición) que caben del todo en la caja; nunca parte una pieza
+//     por la mitad (la caja de cinta de la M249, que se quita en la recarga, o su tapa de alimentación);
+//   - --rename <nodo>=<nuevo> (repetible): cambia el nombre de un nodo (piezas con nombres del pack poco claros);
+//   - --add-box <nombre>=<material>:x0,y0,z0,x1,y1,z1 (repetible): añade una placa (caja de 12 triángulos, espacio del
+//     GLB) con un material del modelo sin textura: tapa huecos del modelo (la M249 de fc-weapons tiene el cajón hueco y
+//     abierto por los dos lados sobre la caja de cinta: se veía el suelo a través del arma). Si <nombre> es un nodo con
+//     malla del modelo, la placa se suma a su primitiva del mismo material (sin draw call nueva);
+//   - --fix-normals: las normales de cada triángulo hacia su cara visible (la del orden de sus vértices). Algunos packs
+//     (fc-weapons: piezas aw_part_* de la M249 y del RPG-7) traen piezas con las normales al revés: con material de una
+//     cara se ven negras, como un hueco (la tapa de la M249 parecía no estar);
 //   - --grey-tex media,contraste pasa las texturas de color a GRIS NEUTRO con esa media (0-255, sRGB) y el contraste
 //     multiplicado por ese factor: el material del cliente pone el color (p. ej. las miras CC0 de fc-weapons traen un
 //     camuflaje gris muy marcado que el juego tiñe de aluminio negro anodizado y deja como una variación sutil);
@@ -50,7 +61,15 @@
 //            --normal P/Shotgun/Shotgun_Normal_DirectX.png --metal-rough (Shotgun_Metallic, Shotgun_Roughness)
 //   mp5 F/smg.glb --max-tris 8000 --pbr 256 · revolver_357 F/revolver.glb --max-tris 6000 --pbr 512,256
 //   awm F/marksman.glb --max-tris 9000 --drop aw_part_marksman_v2_part_{scope,glass,rubber,steel,black} --pbr 512,256
-//   m249 F/lmg.glb --max-tris 8000 --pbr 512,256 · rpg7 F/rocket_launcher_alt.glb --max-tris 6000 --pbr 512,256
+//   m249 F/lmg.glb --max-tris 8000 --pbr 512,256 --fix-normals --split-parts box=geometry_0:-0.2,-0.13,-0.3,0.2,0.1,-0.15
+//            --split-parts cover=aw_part_lmg_part_steel:-0.05,0.235,-0.29,0.05,0.25,-0.14
+//            --rename aw_part_lmg_part_brass=belt --rename aw_part_lmg_part_steel=belt_links
+//            --add-box aw_part_lmg_part_blued=part_blued:0.039,0.095,-0.288,0.043,0.172,-0.152
+//            --add-box aw_part_lmg_part_blued=part_blued:-0.018,0.126,-0.37,0.018,0.17,-0.287
+//            (caja de cinta, tapa de alimentación y cinta como piezas sueltas: la recarga las mueve, viewmodel.js; pared
+//            interior del cajón sobre la caja y bloque delante de ella: por las ventanas de los dos lados se veía a
+//            través del arma, test/weaponParts.test.js)
+//   rpg7 F/rocket_launcher_alt.glb --max-tris 6000 --pbr 512,256 --fix-normals
 // Accesorios (A = fc-weapons/attachments, a client/assets/models/attachments; común a todos: --tex 512 --grey-tex 200,0.35
 // --pbr 512 --pbr-quality 80 --normal-only --join --meshopt high; el metal/rugosidad y la oclusión de este pack van a
 // manchas por isla del UV: el acabado lo pone el cliente, GLB_FINISH en client/js/player/opticModels.js):
@@ -115,6 +134,16 @@ function packMetalRough(metalPath, roughPath, size) {
     `const o=Buffer.alloc(n*3);for(let k=0;k<n;k++){o[k*3]=255;o[k*3+1]=r.data[k*r.info.channels];o[k*3+2]=M[k]}` +
     `process.stdout.write(await sharp(o,{raw:{width:m.info.width,height:m.info.height,channels:3}}).jpeg({quality:${PBR_Q},chromaSubsampling:'4:4:4'}).toBuffer())})()`;
   return new Uint8Array(execFileSync(process.execPath, ['-e', code], { maxBuffer: 128 << 20 }));
+}
+
+/** Inversa de una matriz 4x4 afín por columnas (glTF). */
+function mat4Invert(m) {
+  const [a, b, c, , d, e, f, , g, h, i, , tx, ty, tz] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  const r = [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d].map((x) => x / det);
+  return [r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0,
+    -(r[0] * tx + r[3] * ty + r[6] * tz), -(r[1] * tx + r[4] * ty + r[7] * tz), -(r[2] * tx + r[5] * ty + r[8] * tz), 1];
 }
 
 const args = process.argv.slice(2);
@@ -222,6 +251,191 @@ for (const spec of optAll('split')) {
   const node = doc.createNode(newName.toLowerCase()).setMesh(newMesh)
     .setTranslation(src.getTranslation()).setRotation(src.getRotation()).setScale(src.getScale());
   (src.getParentNode() ?? doc.getRoot().listScenes()[0]).addChild(node);
+}
+
+// --split-parts: piezas enteras (componentes conexas) que caben del todo en la caja, a un nodo nuevo (ver la cabecera)
+for (const spec of optAll('split-parts')) {
+  const m = /^([^=:]+)=([^:]*):(.+)$/.exec(spec);
+  const box = m ? m[3].split(',').map(Number) : [];
+  if (!m || box.length !== 6 || box.some(Number.isNaN)) throw new Error(`--split-parts: formato nuevo=origen:x0,y0,z0,x1,y1,z1 (${spec})`);
+  const [, newName, srcName] = m;
+  const src = root.listNodes().find((x) => x.getMesh() && x.getName() === srcName.toLowerCase());
+  if (!src) throw new Error(`--split-parts: no existe el nodo con malla "${srcName}"`);
+  const w = src.getWorldMatrix();
+  const lo = [0, 1, 2].map((i) => Math.min(box[i], box[i + 3]));
+  const hi = [0, 1, 2].map((i) => Math.max(box[i], box[i + 3]));
+  const newMesh = doc.createMesh(newName.toLowerCase());
+  const v = [0, 0, 0];
+  for (const prim of src.getMesh().listPrimitives()) {
+    const pos = prim.getAttribute('POSITION');
+    const idx = prim.getIndices();
+    const triCount = (idx ? idx.getCount() : pos.getCount()) / 3;
+    const vi = (t, k) => (idx ? idx.getScalar(t * 3 + k) : t * 3 + k);
+    // Vértices soldados por posición (0.1 mm) en el espacio del GLB y unión de los de cada triángulo
+    const n = pos.getCount();
+    const keyOf = new Map();
+    const id = new Int32Array(n);
+    const inBox = [];
+    for (let i = 0; i < n; i++) {
+      pos.getElement(i, v);
+      const x = w[0] * v[0] + w[4] * v[1] + w[8] * v[2] + w[12];
+      const y = w[1] * v[0] + w[5] * v[1] + w[9] * v[2] + w[13];
+      const z = w[2] * v[0] + w[6] * v[1] + w[10] * v[2] + w[14];
+      const key = `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
+      if (!keyOf.has(key)) {
+        keyOf.set(key, keyOf.size);
+        inBox.push(x >= lo[0] && x <= hi[0] && y >= lo[1] && y <= hi[1] && z >= lo[2] && z <= hi[2]);
+      }
+      id[i] = keyOf.get(key);
+    }
+    const parent = Int32Array.from({ length: keyOf.size }, (_, i) => i);
+    const find = (a) => {
+      while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+      return a;
+    };
+    for (let t = 0; t < triCount; t++) {
+      const a = find(id[vi(t, 0)]);
+      parent[find(id[vi(t, 1)])] = a;
+      parent[find(id[vi(t, 2)])] = a;
+    }
+    // Una pieza sale solo si TODOS sus vértices caen en la caja
+    const outside = new Set();
+    for (let k = 0; k < keyOf.size; k++) if (!inBox[k]) outside.add(find(k));
+    const moved = [];
+    const kept = [];
+    for (let t = 0; t < triCount; t++) (outside.has(find(id[vi(t, 0)])) ? kept : moved).push(vi(t, 0), vi(t, 1), vi(t, 2));
+    if (!moved.length) continue;
+    const np = doc.createPrimitive().setMaterial(prim.getMaterial()).setMode(prim.getMode());
+    for (const sem of prim.listSemantics()) {
+      const a = prim.getAttribute(sem);
+      const out = new (a.getArray().constructor)(moved.length * a.getElementSize());
+      const e = new Array(a.getElementSize());
+      moved.forEach((vertex, j) => { a.getElement(vertex, e); out.set(e, j * a.getElementSize()); });
+      np.setAttribute(sem, doc.createAccessor().setType(a.getType()).setArray(out).setNormalized(a.getNormalized()));
+    }
+    newMesh.addPrimitive(np);
+    prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(kept)));
+  }
+  if (!newMesh.listPrimitives().length) throw new Error(`--split-parts: ninguna pieza de "${srcName}" cabe entera en la caja de "${newName}"`);
+  const node = doc.createNode(newName.toLowerCase()).setMesh(newMesh)
+    .setTranslation(src.getTranslation()).setRotation(src.getRotation()).setScale(src.getScale());
+  (src.getParentNode() ?? doc.getRoot().listScenes()[0]).addChild(node);
+}
+
+// --fix-normals: la normal de cada vértice hacia la cara visible de sus triángulos (orden de los vértices, teniendo en
+// cuenta si el nodo refleja: determinante negativo). Los triángulos al revés se desindexan aparte; weld los vuelve a unir
+if (args.includes('--fix-normals')) {
+  let fixed = 0;
+  for (const n of root.listNodes()) {
+    const mesh = n.getMesh();
+    if (!mesh) continue;
+    const W = n.getWorldMatrix();
+    const det = W[0] * (W[5] * W[10] - W[6] * W[9]) - W[4] * (W[1] * W[10] - W[2] * W[9]) + W[8] * (W[1] * W[6] - W[2] * W[5]);
+    const sign = det < 0 ? -1 : 1;
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      const nor = prim.getAttribute('NORMAL');
+      if (!pos || !nor || prim.getMode() !== 4) continue;
+      const idx = prim.getIndices();
+      const triCount = (idx ? idx.getCount() : pos.getCount()) / 3;
+      const vi = (t, k) => (idx ? idx.getScalar(t * 3 + k) : t * 3 + k);
+      const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], na = [0, 0, 0], nb = [0, 0, 0], nc = [0, 0, 0];
+      const flip = new Uint8Array(triCount);
+      let any = 0;
+      for (let t = 0; t < triCount; t++) {
+        pos.getElement(vi(t, 0), a); pos.getElement(vi(t, 1), b); pos.getElement(vi(t, 2), c);
+        nor.getElement(vi(t, 0), na); nor.getElement(vi(t, 1), nb); nor.getElement(vi(t, 2), nc);
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const q = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const g = [u[1] * q[2] - u[2] * q[1], u[2] * q[0] - u[0] * q[2], u[0] * q[1] - u[1] * q[0]];
+        const d = g[0] * (na[0] + nb[0] + nc[0]) + g[1] * (na[1] + nb[1] + nc[1]) + g[2] * (na[2] + nb[2] + nc[2]);
+        if (d * sign < 0) { flip[t] = 1; any++; }
+      }
+      if (!any) continue;
+      fixed += any;
+      // Sin índice: cada triángulo con sus vértices, y la normal de los volteados al revés
+      for (const sem of prim.listSemantics()) {
+        const acc = prim.getAttribute(sem);
+        const size = acc.getElementSize();
+        const out = new (acc.getArray().constructor)(triCount * 3 * size);
+        const e = new Array(size);
+        for (let t = 0; t < triCount; t++) {
+          for (let k = 0; k < 3; k++) {
+            acc.getElement(vi(t, k), e);
+            if (sem === 'NORMAL' && flip[t]) for (let j = 0; j < 3; j++) e[j] = -e[j];
+            out.set(e, (t * 3 + k) * size);
+          }
+        }
+        prim.setAttribute(sem, doc.createAccessor().setType(acc.getType()).setArray(out).setNormalized(acc.getNormalized()));
+      }
+      prim.setIndices(null);
+    }
+  }
+  console.log(`--fix-normals: ${fixed} triángulos con la normal hacia su cara visible`);
+}
+
+// --add-box: placa con un material del modelo (ver la cabecera)
+for (const spec of optAll('add-box')) {
+  const m = /^([^=:]+)=([^:]+):(.+)$/.exec(spec);
+  const b = m ? m[3].split(',').map(Number) : [];
+  if (!m || b.length !== 6 || b.some(Number.isNaN)) throw new Error(`--add-box: formato nombre=material:x0,y0,z0,x1,y1,z1 (${spec})`);
+  const mat = root.listMaterials().find((x) => (x.getName() || '').toLowerCase() === m[2].toLowerCase());
+  if (!mat) throw new Error(`--add-box: no existe el material "${m[2]}"`);
+  const [x0, x1] = [Math.min(b[0], b[3]), Math.max(b[0], b[3])];
+  const [y0, y1] = [Math.min(b[1], b[4]), Math.max(b[1], b[4])];
+  const [z0, z1] = [Math.min(b[2], b[5]), Math.max(b[2], b[5])];
+  // 6 caras con sus 4 esquinas en sentido antihorario visto desde fuera (normal hacia fuera)
+  const faces = [
+    [[1, 0, 0], [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]]],
+    [[-1, 0, 0], [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]]],
+    [[0, 1, 0], [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]]],
+    [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+    [[0, 0, 1], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]],
+    [[0, 0, -1], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]]]
+  ];
+  const P = [], N = [], I = [];
+  for (const [n, q] of faces) {
+    const k = P.length / 3;
+    for (const p of q) { P.push(...p); N.push(...n); }
+    I.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+  const prim = doc.createPrimitive().setMaterial(mat)
+    .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(P)))
+    .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(N)))
+    .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(I)));
+  const name = m[1].trim().toLowerCase();
+  // ¿Nodo existente con una primitiva de ese material y solo posición y normal? La placa se le suma (en su espacio)
+  const host = root.listNodes().find((x) => x.getName() === name && x.getMesh());
+  const hp = host?.getMesh().listPrimitives().find((q) => q.getMaterial() === mat && q.listSemantics().sort().join() === 'NORMAL,POSITION');
+  if (hp) {
+    const inv = mat4Invert(host.getWorldMatrix());
+    const hpos = hp.getAttribute('POSITION'), hnor = hp.getAttribute('NORMAL');
+    const n0 = hpos.getCount();
+    const oldIdx = hp.getIndices() ? Array.from(hp.getIndices().getArray()) : Array.from({ length: n0 }, (_, i) => i);
+    const pos = Array.from(hpos.getArray()), nor = Array.from(hnor.getArray());
+    for (let i = 0; i < P.length; i += 3) {
+      const [x, y, z] = [P[i], P[i + 1], P[i + 2]];
+      pos.push(inv[0] * x + inv[4] * y + inv[8] * z + inv[12], inv[1] * x + inv[5] * y + inv[9] * z + inv[13], inv[2] * x + inv[6] * y + inv[10] * z + inv[14]);
+      const [a, b, c] = [N[i], N[i + 1], N[i + 2]];
+      const nn = [inv[0] * a + inv[4] * b + inv[8] * c, inv[1] * a + inv[5] * b + inv[9] * c, inv[2] * a + inv[6] * b + inv[10] * c];
+      const l = Math.hypot(...nn) || 1;
+      nor.push(nn[0] / l, nn[1] / l, nn[2] / l);
+    }
+    hp.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(pos)));
+    hp.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(nor)));
+    hp.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array([...oldIdx, ...I.map((i) => i + n0)])));
+  } else {
+    doc.getRoot().listScenes()[0].addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
+  }
+}
+
+// --rename nodo=nuevo
+for (const spec of optAll('rename')) {
+  const [from, to] = spec.split('=').map((s) => (s || '').trim().toLowerCase());
+  const n = root.listNodes().find((x) => x.getName() === from);
+  if (!n || !to) throw new Error(`--rename: formato nodo=nuevo y el nodo debe existir (${spec})`);
+  n.setName(to);
+  n.getMesh()?.setName(to);
 }
 
 // --part-material: piezas con nombre a una copia de su material (una copia por material de origen y nombre)

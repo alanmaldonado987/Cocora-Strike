@@ -223,6 +223,8 @@ export const vehicleDrivingMethods = {
         r.heading += wrap(this._vehPrevHeading - this.vehiclePred.heading) * back;
       }
       view?.setPredicted(this.vehicleId, r);
+      // Sus teclas mueven los mandos del modelo (volante, puño del gas, manetas, cíclico, colectivo: tarea 16)
+      view?.setDriverInput?.(this.vehicleId, this._vehInput);
       this.vehicleRenderHeading = r.heading;
       return;
     }

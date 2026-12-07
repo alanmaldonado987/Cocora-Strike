@@ -514,6 +514,9 @@ export class NetworkManager {
           entry.avatar.setLookYawOffset?.(Math.atan2(Math.sin(entry.yaw - vh), Math.cos(entry.yaw - vh)));
         }
       }
+      // Conductor: manos en los mandos del vehículo tal como se dibuja (tarea 16: siguen al volante, al gas, al cíclico)
+      const seatVeh = entry.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(entry.vehicleId) : null;
+      entry.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, entry.seat);
       entry.avatar.setWeapon(entry.equipped);
       updateOverheadPlate(entry.avatar, camera, downedBody ? 'down' : this.relationTo(entry));
 

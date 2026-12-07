@@ -66,3 +66,27 @@ test('vista: un vehículo parado (solo en fotogramas clave) arranca desde donde 
   assert.equal(s2.x, 10);
   assert.equal(view.sample('veh_x', 4000, {}), null);
 });
+
+test('vista: los mandos siguen las teclas del conductor local y, en los demás, lo que hace el vehículo', () => {
+  const view = createVehicleView(new THREE.Scene());
+  // Moto ajena que acelera: el puño del gas gira solo
+  view.applySnapshot([row({ id: 'm', type: 'moto', speed: 4 })], 1000);
+  view.applySnapshot([row({ id: 'm', type: 'moto', speed: 4.9 })], 1100);
+  for (let t = 1000; t <= 1100; t += 10) view.update(0.01, t);
+  const m = view.get('m');
+  assert.ok(m.controls.throttle > 0.3, `gas ${m.controls.throttle.toFixed(2)}`);
+  assert.ok(m.root.userData.parts.controls.throttle.rotation.x < -0.1, 'el puño gira');
+  // Hummer propio: sus teclas mandan (frenar con S yendo hacia delante); al dejar de conducir vuelven al snapshot
+  view.applySnapshot([row({ speed: 8, steer: 0.3 })], 1000);
+  view.setPredicted('veh_1', row({ speed: 8, steer: 0.3 }));
+  for (let i = 0; i < 30; i++) {
+    view.setDriverInput('veh_1', { moveX: 1, moveZ: -1, buttons: 0 });
+    view.update(1 / 60, 1000);
+  }
+  const h = view.get('veh_1');
+  assert.ok(h.controls.brake > 0.9, `freno ${h.controls.brake.toFixed(2)}`);
+  assert.ok(Math.abs(h.root.userData.parts.steeringWheel.rotation.z - 0.9) < 1e-9, 'volante tres veces las ruedas');
+  view.setPredicted(null, null);
+  for (let i = 0; i < 60; i++) view.update(1 / 60, 1000);
+  assert.ok(h.controls.brake < 0.05, 'sin teclas: del estado (parado = nada)');
+});

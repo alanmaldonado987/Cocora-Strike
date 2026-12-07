@@ -35,6 +35,7 @@ import {
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
+import { fpDriveMethods } from './fpDrive.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
@@ -420,6 +421,10 @@ export class FirstPersonWeaponRig {
     this._packArmsFails = 0;
     this._packArmsRetryAt = 0;
     this._packArmsMode = null;
+    // Conduciendo (fpDrive.js): brazos en los mandos, su subida al montarse (0..1) y las piezas solo de profundidad
+    this._driveArmsShown = false;
+    this._driveBlend = 0;
+    this._driveOcc = null;
     this._dt = 0;
     // Clips por código de los brazos del pack (fpArmsClips.js): muestras reutilizadas, encender (s desde que se
     // empieza a cocinar un molotov o una bomba de tubo; -1 = no) y el cohete del RPG-7 montado (info.magAmmo)
@@ -1530,20 +1535,21 @@ export class FirstPersonWeaponRig {
 
   update(dt, info) {
     this._dt = dt;
-    // Conduciendo: sin arma, las dos manos en el volante o el manubrio
+    // Conduciendo: sin arma, las dos manos en el volante, el manubrio o los mandos del helicóptero (fpDrive.js, brazos
+    // del pack con la ropa del personaje); los del soldado solo si arms.glb no cargó
     if (info.visible && info.driving) {
       this.pivot.visible = false;
       this.flashLight.intensity = 0;
-      if (this.packArms) this.packArms.root.visible = false;
       this.hideFlames();
       this.hideMedkit();
-      this.solveDriveArms(info);
+      if (!this.solvePackDrive(dt, info)) {
+        this.hideDrive();
+        this.solveDriveArms(info);
+      }
       return;
     }
-    if (this._driveArmsShown) {
-      this._driveArmsShown = false;
-      if (this.arms) this.arms.root.visible = false;
-    }
+    // Al bajar: fuera los brazos de los mandos y el arma sube desde abajo
+    if (this._driveArmsShown) this.endDrive(this.activePack ? this.activePack.fov : FP_FOV);
     // Tras la máscara de una óptica el arma no se dibuja (el overlay ya la tapa); punto rojo/holográfica/hierro la muestran
     this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {
@@ -2026,8 +2032,9 @@ export class FirstPersonWeaponRig {
   }
 
   /**
-   * Manos al volante (Hummer: a las 9 y a las 3, el volante gira con la dirección) o al manubrio (moto y bicicleta:
-   * los puños giran alrededor del eje de la dirección). info.driving = tipo de vehículo; info.steer −1..1 (+ derecha).
+   * Respaldo con los brazos del soldado si arms.glb no cargó (lo normal es fpDrive.solvePackDrive): manos al volante
+   * (Hummer: a las 9 y a las 3, el volante gira con la dirección) o al manubrio (moto y bicicleta: los puños giran
+   * alrededor del eje de la dirección). info.driving = tipo de vehículo; info.steer −1..1 (+ derecha).
    */
   solveDriveArms(info) {
     const arms = this.arms;
@@ -2815,3 +2822,5 @@ export const viewmodelMethods = {
 
 // Lanzamiento de explosivos en primera persona (fpThrow.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpThrowMethods);
+// Manos en los mandos de los vehículos (fpDrive.js)
+Object.assign(FirstPersonWeaponRig.prototype, fpDriveMethods);

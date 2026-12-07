@@ -20,6 +20,9 @@ import {
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
 import { vehicleCameraFor, SEATED_EYE_HEIGHT } from './vehicleDriving.js';
+import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
+
+const _eyeOff = { back: 0, down: 0 };
 
 const _camLookDir = new THREE.Vector3();
 const _camRightVec = new THREE.Vector3();
@@ -237,10 +240,13 @@ export const cameraMethods = {
         bobY = Math.sin(phase * 2) * CAMERA_FEEL_CONFIG.headBobFirstAmpY * ampScale;
       }
 
+      // Conductor de moto o bici: inclinado sobre el manubrio (vehicleControls.driverEyeOffset), solo la vista
+      driverEyeOffset(this.isDriving?.() ? driveKindFor(this.vehicleView?.get(this.vehicleId)?.type, 0) : null, _eyeOff);
+      const eyeH = this.vehicleRenderHeading ?? 0;
       this.camera.position.set(
-        camX + _camRightVec.x * bobX + shakeX,
-        camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY,
-        camZ + _camRightVec.z * bobX
+        camX + _camRightVec.x * bobX + shakeX - Math.sin(eyeH) * _eyeOff.back,
+        camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down,
+        camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back
       );
       _camTarget.copy(this.camera.position).addScaledVector(_camLookDir, 35);
       this.camera.lookAt(_camTarget);

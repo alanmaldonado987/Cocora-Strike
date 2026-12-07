@@ -882,6 +882,155 @@ window.opticGap = () => {
   return { min: ok.length ? Math.min(...ok) : null, max: ok.length ? Math.max(...ok) : null, hits };
 };
 window.profileShot = async (cfg) => { rig.setWeapon(cfg.weapon, true); if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [cfg.weapon]: cfg.skin }); return window.profile(cfg.weapon, cfg.bins || 20); };
+// Conducir / ir sentado (tarea 16): vehículo de verdad (world/vehicles.js) en el origen con rumbo 0, cámara en los ojos del
+// asiento como en el juego (camera.js: pies + SEATED_EYE_HEIGHT) y el viewmodel con lo que le pasa controller.js.
+//   type, seat, steer (rad de las ruedas), speed, moveX / moveZ / up / down / handbrake (teclas), yaw / pitch (mirada
+//   respecto al asiento), vehPitch / vehRoll / vy (estado del vehículo), weapon (en la mano antes de subir o del pasajero),
+//   phase: 'drive' | 'enter' (t s después de subir) | 'exit' (t s después de bajar), tp: vista de fuera del conductor
+//   (tpCam / tpAt en ejes del vehículo).
+const { createVehicleView } = await import('/js/world/vehicles.js');
+const VEH = await import('/shared/vehicles.js');
+const { seatFacing } = await import('/js/player/vehicleDriving.js');
+const CTRL = await import('/js/world/vehicleControls.js').catch(() => ({}));
+const { PLAYER_INPUT_BUTTONS: BTN } = await import('/shared/config.js');
+let driveView = null;
+let driveTp = null;
+window.driveShot = async (cfg) => {
+  const { type = 'hummer', seat = 0, steer = 0, speed = 0, yaw = 0, pitch = -0.12, steps = 60, phase = 'drive', t = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
+  if (rig._noPackArms) { rig.packArms = rig._noPackArms; rig._noPackArms = null; }
+  await rig.ensurePackArms();
+  if (cfg.packArms === false && rig.packArms) { rig._noPackArms = rig.packArms; rig.packArms.root.visible = false; rig.packArms = null; }
+  const weapon = cfg.weapon || 'assault_rifle';
+  rig.setWeapon(weapon, true);
+  rig.showPack(await rig.whenPackReady(weapon));
+  rig.scopeOverlay = false;
+  if (!driveView) driveView = createVehicleView(world);
+  driveView.clear();
+  const T = VEH.VEHICLE_TYPES[type];
+  const row = { id: 'v1', type, x: 0, y: 0, z: 0, heading: 0, pitch: cfg.vehPitch || 0, roll: cfg.vehRoll || 0, vx: 0, vy: cfg.vy || 0, vz: speed, speed, steer, hp: T.maxHp || 0, occupants: 'me', flags: 9, rotor: T.flight ? 250 : 0 };
+  driveView.applySnapshot([row], 1000);
+  const st = { ...row, rotor: row.rotor / 250 };
+  const input = { moveX: cfg.moveX || 0, moveZ: cfg.moveZ || 0, buttons: (cfg.up || cfg.handbrake ? BTN.JUMP : 0) | (cfg.down ? BTN.CROUCH : 0) };
+  const e = driveView.get('v1');
+  const p = VEH.seatWorldPos(st, T, seat, { x: 0, y: 0, z: 0 });
+  const face = st.heading + seatFacing(type, seat);
+  const dt = 1 / 60;
+  const tick = (inside) => {
+    if (seat === 0) { driveView.setPredicted('v1', st); driveView.setDriverInput?.('v1', input); }
+    driveView.update(dt, 1000);
+    cam.fov = cfg.fov ?? 78;
+    // Ojos como camera.js (moto y bici: inclinado sobre el manubrio)
+    const off = seat === 0 && CTRL.driverEyeOffset ? CTRL.driverEyeOffset(CTRL.driveKindFor(type, 0), { back: 0, down: 0 }) : { back: 0, down: 0 };
+    cam.position.set(p.x - Math.sin(st.heading) * off.back, p.y - VEH.SEATED_FEET_BELOW_SEAT + VEH.SEATED_EYE_HEIGHT - off.down, p.z - Math.cos(st.heading) * off.back);
+    const y = face + yaw;
+    cam.lookAt(cam.position.x + Math.sin(y) * Math.cos(pitch) * 30, cam.position.y + Math.sin(pitch) * 30, cam.position.z + Math.cos(y) * Math.cos(pitch) * 30);
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    Object.assign(info, { visible: true, aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, isHealing: false });
+    info.state = inside ? 'vehicle' : 'ground';
+    info.driving = inside && seat === 0 ? type : null;
+    info.steer = st.steer;
+    info.driveGrips = inside && seat === 0 ? e.root.userData.parts.grips : null;
+    info.driveCamera = cam;
+    info.seatedArmed = inside && seat !== 0 && Boolean(T.seats[seat]?.canShoot);
+    info.vehicle = inside ? e : null;
+    info.vehicleSeat = inside ? seat : -1;
+    rig.update(dt, info);
+  };
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  if (phase === 'enter') {
+    for (let i = 0; i < 40; i++) tick(false);
+    for (let i = 0; i < Math.round(t * 60); i++) tick(true);
+  } else if (phase === 'exit') {
+    for (let i = 0; i < steps; i++) tick(true);
+    for (let i = 0; i < Math.round(t * 60); i++) tick(false);
+  } else {
+    for (let i = 0; i < steps; i++) tick(true);
+  }
+  renderer.autoClear = true;
+  if (cfg.tp) {
+    // Conductor visto desde fuera (avatar del juego sentado, manos a los mandos)
+    if (!driveTp || driveTp.character !== (cfg.character || 'auto')) {
+      if (driveTp) world.remove(driveTp.root);
+      driveTp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+      driveTp.character = cfg.character || 'auto';
+      world.add(driveTp.root);
+    }
+    driveTp.root.visible = true;
+    driveTp.setWeapon(seat === 0 ? 'fists' : weapon);
+    for (let i = 0; i < 40; i++) {
+      if (seat === 0) { driveView.setPredicted('v1', st); driveView.setDriverInput?.('v1', input); }
+      driveView.update(dt, 1000);
+      driveTp.root.position.set(p.x, p.y - VEH.SEATED_FEET_BELOW_SEAT, p.z);
+      driveTp.root.rotation.set(0, face, 0);
+      driveTp.setLookYawOffset?.(yaw);
+      driveTp.setVehicleSeat?.(e.root, type, seat);
+      driveTp.root.updateMatrixWorld(true);
+      driveTp.animate(0, 'vehicle', seat === 0 ? 'fists' : weapon, pitch, 'vehicle', dt, false, false, false, 0, -1, null);
+    }
+    const c = cfg.tpCam || [1.6, 1.9, 1.4];
+    const a = cfg.tpAt || [T.seats[seat].x, T.seats[seat].y + 0.25, T.seats[seat].z + 0.2];
+    cam.fov = cfg.tpFov ?? 45; cam.position.set(c[0], c[1], c[2]); cam.lookAt(a[0], a[1], a[2]); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    drawWorld();
+    // Distancia (cm) de cada muñeca y su hombro al agarre: con el brazo estirado no llega
+    const P = (n) => driveTp.root.getObjectByName(n)?.getWorldPosition(new THREE.Vector3());
+    const g = driveView.get('v1').root.userData.parts.grips;
+    const d = {};
+    for (const [s, k] of [['Left', 'left'], ['Right', 'right']]) {
+      const gp = g[k].getWorldPosition(new THREE.Vector3());
+      d[s] = { wrist: +(P(s + 'Hand').distanceTo(gp) * 100).toFixed(1), shoulder: +(P(s + 'Arm').distanceTo(gp) * 100).toFixed(1) };
+    }
+    driveTp.root.visible = false;
+    return { tp: true, d };
+  }
+  if (driveTp) driveTp.root.visible = false;
+  if (cfg.ext) {
+    // Vista de fuera (revisar agarres): mundo y escena del viewmodel (en el espacio de la cámara del juego) desde la
+    // misma cámara exterior, sin borrar la profundidad entre medias (los brazos se tapan con el mundo)
+    const ext = new THREE.PerspectiveCamera(cfg.ext.fov || 30, W / H, 0.02, 200);
+    ext.position.set(...cfg.ext.pos); ext.lookAt(...cfg.ext.at); ext.updateMatrixWorld();
+    renderer.autoClear = true; renderer.render(world, ext);
+    const vmExt = ext.clone();
+    vmExt.matrixAutoUpdate = false;
+    vmExt.matrix.multiplyMatrices(cam.matrixWorldInverse, ext.matrixWorld);
+    vmExt.updateMatrixWorld(true);
+    renderer.autoClear = false; renderer.render(rig.scene, vmExt); renderer.autoClear = true;
+    return { ext: true };
+  }
+  drawWorld();
+  rig.render(renderer);
+  return { vmFov: rig.camera.fov, view: rig._fpView };
+};
+// Coste del viewmodel conduciendo: ms por fotograma (update + mundo + viewmodel, glFinish con readPixels)
+window.drivePerf = async (cfg) => {
+  await window.driveShot({ ...cfg, steps: 30 });
+  const e = driveView.get('v1');
+  const frames = cfg.frames || 240;
+  const px = new Uint8Array(4);
+  const gl = renderer.getContext();
+  const run = (withVm) => {
+    const t0 = performance.now();
+    let upd = 0;
+    for (let i = 0; i < frames; i++) {
+      info.steer = Math.sin(i / 20) * 0.5;
+      driveView.setPredicted('v1', { ...driveView.latest('v1'), steer: info.steer });
+      driveView.update(1 / 60, 1000);
+      const u0 = performance.now();
+      if (withVm) rig.update(1 / 60, info);
+      upd += performance.now() - u0;
+      renderer.autoClear = true; drawWorld();
+      if (withVm) rig.render(renderer);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+    return { ms: +((performance.now() - t0) / frames).toFixed(2), updateMs: +(upd / frames).toFixed(3) };
+  };
+  run(true);
+  const a = run(true);
+  const b = run(false);
+  return { withArms: a, worldOnly: b, calls: renderer.info.render.calls, type: e.type };
+};
 // Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable
 window.evalShot = async (cfg) => (0, eval)(cfg.code);
 window.ready = true;

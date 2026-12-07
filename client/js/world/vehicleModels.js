@@ -6,11 +6,16 @@
 //   parts.steerPivots — viran sobre +Y con la dirección (rotation.y): ruedas delanteras, horquilla
 //   parts.handlebar   — manubrio de la moto y la bici (el mismo pivote de la horquilla), null en el Hummer
 //   parts.steeringWheel — volante del Hummer (gira sobre su +Z con la dirección), null en moto y bici
-//   parts.grips       — { left, right }: puntos donde el conductor agarra el volante o el manubrio (siguen el giro)
+//   parts.grips       — { left, right }: puntos donde el conductor agarra el volante, el manubrio o los mandos del
+//                       helicóptero (siguen el giro); su marco dice cómo va la mano (gripFrame)
+//   parts.controls    — mandos que se mueven (applyVehicleControls): wheelHands (las manos en el aro), throttle (puño
+//                       del gas), leverR / leverL (manetas), cyclic, collective, pedalL / pedalR
+//   parts.occluders   — mallas que agarran las manos (aro, puños, empuñaduras): tapan los dedos en primera persona
 // Los materiales pasan por `configureVehicleModels({ makeMat, markShared })` (el juego usa sus materiales toon).
 import * as THREE from 'three';
 import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
+import { WHEEL_TURN_RATIO, wheelHandAngle, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 
 export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter']);
 
@@ -75,6 +80,68 @@ function grip(parent, name, x, y, z) {
   g.position.set(x, y, z);
   parent.add(g);
   return g;
+}
+
+/**
+ * Marco de un agarre (el mismo convenio que el puño del soldado, handGrip.measureFistGrip): +Z = eje de lo agarrado
+ * saliendo del puño por el lado del pulgar, +Y = hacia donde apuntan los nudillos (de la muñeca a los dedos). Las manos
+ * de primera y tercera persona se orientan con él (y lo siguen cuando la pieza gira).
+ * @param {THREE.Object3D} node
+ * @param {number[]} knuckles en ejes del padre (se quita lo que tenga del eje del pulgar)
+ * @param {number[]} thumb en ejes del padre
+ */
+function gripFrame(node, knuckles, thumb) {
+  const z = new THREE.Vector3(...thumb).normalize();
+  const y = new THREE.Vector3(...knuckles);
+  y.addScaledVector(z, -y.dot(z)).normalize();
+  const x = new THREE.Vector3().crossVectors(y, z);
+  node.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  return node;
+}
+
+/** Radio del aro del volante del Hummer (m). */
+const WHEEL_RIM_R = 0.17;
+
+/** Pivote con nombre en `parent`, en (x, y, z). */
+function pivotAt(parent, name, x, y, z) {
+  const p = new THREE.Group();
+  p.name = name;
+  p.position.set(x, y, z);
+  parent.add(p);
+  return p;
+}
+
+/**
+ * Puños, manetas y puntos de agarre de un manubrio (moto y bici) en el pivote de la dirección: puño de goma de 11 cm a
+ * cada lado (el derecho, en la moto, en su pivote: gira con el gas), maneta de freno delante de cada puño (en la moto la
+ * izquierda es el embrague) y los agarres en el centro de cada puño, nudillos hacia delante y algo abajo, pulgares hacia
+ * dentro.
+ * @param {THREE.Object3D} pivot
+ * @param {number} halfW media anchura del manubrio (m)
+ * @param {number} y altura del manubrio
+ * @param {number} z
+ * @param {number} r radio del puño
+ * @param {boolean} twist puño derecho del acelerador (moto)
+ * @param {boolean} leftBrake la maneta izquierda es un freno (bici) y no un embrague
+ */
+function handlebarGrips(pivot, halfW, y, z, r, twist, leftBrake) {
+  const black = mat('motoBlack', '#1f1f20');
+  const lever = mat('lever', '#8d9196', { metalness: 0.6, roughness: 0.4 });
+  const len = 0.11;
+  const gx = halfW - len / 2 - 0.01;
+  for (const s of [1, -1]) {
+    const side = s > 0 ? 'L' : 'R';
+    const holder = s < 0 && twist ? pivotAt(pivot, 'throttle', -gx, y, z) : pivotAt(pivot, `gripPivot_${side}`, s * gx, y, z);
+    const sleeve = tube(holder, [-len / 2, 0, 0], [len / 2, 0, 0], r, black, 10);
+    sleeve.userData.handOccluder = true;
+    gripFrame(grip(holder, `grip_${side}`, 0, 0, 0), [0, -0.3, 1], [-s, 0, 0]);
+    // Maneta: pivota en su soporte junto al puño (hacia dentro) y se extiende hacia fuera por delante del puño
+    const perch = s * (gx - len / 2 - 0.012);
+    box(pivot, 0.03, 0.025, 0.035, perch, y, z + 0.02, lever);
+    const lp = pivotAt(pivot, `lever_${side}`, perch, y, z + 0.035);
+    lp.userData.brake = s < 0 || leftBrake;
+    box(lp, len + 0.02, 0.01, 0.016, s * ((len + 0.02) / 2 + 0.005), -0.004, 0.025, lever);
+  }
 }
 
 /**
@@ -161,30 +228,38 @@ function buildHummer() {
   box(root, 1.9, 0.5, 0.06, 0, 1.6, -2.08, glass);
   // Interior: tablero, asientos (cojín a la altura de la cadera del sentado) y volante del conductor
   const seatMat = mat('seat', '#3a3528');
-  box(root, 1.86, 0.2, 0.22, 0, 1.25, 0.76, dark);
+  // Tablero contra el mamparo del parabrisas (fino: el volante queda delante de él, no hundido)
+  box(root, 1.86, 0.2, 0.1, 0, 1.25, 0.83, dark).name = 'dashboard';
   for (const s of t.seats) {
     box(root, 0.5, 0.1, 0.48, s.x, s.y - 0.07, s.z - 0.04, seatMat);
     box(root, 0.5, 0.56, 0.1, s.x, s.y + 0.2, s.z - 0.36, seatMat, -0.12);
   }
   const drv = t.seats[0];
+  // Volante a 41 cm de la cadera y 38 cm sobre ella: desde los ojos del conductor (camera.js) asoma abajo de la vista
   const tilt = new THREE.Group();
-  tilt.position.set(drv.x, drv.y + 0.35, drv.z + 0.42);
+  tilt.position.set(drv.x, drv.y + 0.38, drv.z + 0.41);
   tilt.rotation.x = -0.5; // la parte de arriba hacia el conductor
   root.add(tilt);
-  tube(tilt, [0, 0, 0.12], [0, 0, 0.32], 0.025, dark); // columna hacia el tablero
+  tube(tilt, [0, 0, 0.03], [0, 0, 0.22], 0.025, dark); // columna hacia el tablero
   const sw = new THREE.Group();
   sw.name = 'steerwheel';
   tilt.add(sw);
-  const ringG = new THREE.TorusGeometry(0.17, 0.018, 8, 24);
+  const ringG = new THREE.TorusGeometry(WHEEL_RIM_R, 0.018, 8, 24);
   markShared(ringG);
-  sw.add(new THREE.Mesh(ringG, mat('wheelGrip', '#4b4a43')));
+  const ring = new THREE.Mesh(ringG, mat('wheelGrip', '#4b4a43'));
+  ring.userData.handOccluder = true;
+  sw.add(ring);
   for (const a of [0, Math.PI, -Math.PI / 2]) {
     const sp = box(sw, 0.16, 0.022, 0.02, Math.cos(a) * 0.085, Math.sin(a) * 0.085, 0, dark);
     sp.rotation.z = a;
   }
-  // +X es la izquierda del conductor
-  grip(sw, 'grip_L', 0.17, 0, 0);
-  grip(sw, 'grip_R', -0.17, 0, 0);
+  // Manos a las 9 y a las 3 (+X es la izquierda del conductor): en su propio pivote, que sigue al volante hasta donde
+  // llegan sin cruzar los brazos (vehicleControls.wheelHandAngle). Pulgares arriba por el aro, nudillos hacia delante
+  const hands = new THREE.Group();
+  hands.name = 'wheelHands';
+  tilt.add(hands);
+  gripFrame(grip(hands, 'grip_L', WHEEL_RIM_R, 0, 0), [-0.35, 0, 1], [0, 1, 0]);
+  gripFrame(grip(hands, 'grip_R', -WHEEL_RIM_R, 0, 0), [0.35, 0, 1], [0, 1, 0]);
   // Pasos de rueda
   for (const x of [-0.96, 0.96]) {
     box(root, 0.36, 0.1, 1.15, x, 1.08, 1.65, dark);
@@ -242,10 +317,8 @@ function buildMoto() {
   box(pivot, 0.22, 0.2, 0.08, 0, 1.0, -0.12, white);
   box(pivot, 0.14, 0.1, 0.03, 0, 1.0, -0.08, mat('light', '#efe6c4'));
   tube(pivot, [-t.width / 2 + 0.03, 1.13, -0.22], [t.width / 2 - 0.03, 1.13, -0.22], 0.016, black);
-  for (const x of [-t.width / 2 + 0.06, t.width / 2 - 0.06]) tube(pivot, [x, 1.13, -0.22], [x * 1.04, 1.13, -0.22], 0.028, black);
+  handlebarGrips(pivot, t.width / 2 - 0.03, 1.13, -0.22, 0.018, true, false);
   tube(pivot, [0, 1.02, -0.2], [0, t.height - 0.02, -0.22], 0.02, black);
-  grip(pivot, 'grip_L', t.width / 2 - 0.08, 1.13, -0.22);
-  grip(pivot, 'grip_R', -(t.width / 2 - 0.08), 1.13, -0.22);
   return root;
 }
 
@@ -282,10 +355,8 @@ function buildBicycle() {
   for (const x of [-0.04, 0.04]) tube(pivot, [x, front.r, 0], [x * 0.5, head[1], head[2] - front.z], 0.012, frameMat);
   tube(pivot, [0, head[1], head[2] - front.z], [0, 1.04, head[2] - front.z - 0.05], 0.014, metal);
   tube(pivot, [-t.width / 2, 1.04, head[2] - front.z - 0.07], [t.width / 2, 1.04, head[2] - front.z - 0.07], 0.013, metal);
-  for (const s of [-1, 1]) tube(pivot, [s * (t.width / 2 - 0.1), 1.04, head[2] - front.z - 0.07], [s * t.width / 2, 1.04, head[2] - front.z - 0.07], 0.02, black);
+  handlebarGrips(pivot, t.width / 2, 1.04, head[2] - front.z - 0.07, 0.02, false, true);
   tube(pivot, [0, 1.04, head[2] - front.z - 0.07], [0, t.height - 0.015, head[2] - front.z - 0.07], 0.012, metal);
-  grip(pivot, 'grip_L', t.width / 2 - 0.05, 1.04, head[2] - front.z - 0.07);
-  grip(pivot, 'grip_R', -(t.width / 2 - 0.05), 1.04, head[2] - front.z - 0.07);
   return root;
 }
 
@@ -308,6 +379,8 @@ export function createVehicleModel(type) {
   let mainRotor = null;
   let tailRotor = null;
   let rotorBlur = null;
+  const controls = {};
+  const occluders = [];
   m.traverse((o) => {
     if (o.name === 'mainRotor') mainRotor = o;
     else if (o.name === 'tailRotor') tailRotor = o;
@@ -317,6 +390,8 @@ export function createVehicleModel(type) {
     else if (o.name === 'steerwheel') steeringWheel = o;
     else if (o.name === 'grip_L') grips.left = o;
     else if (o.name === 'grip_R') grips.right = o;
+    else if (CONTROL_NAMES[o.name]) controls[CONTROL_NAMES[o.name]] = o;
+    if (o.isMesh && o.userData.handOccluder) occluders.push(o);
   });
   m.userData.parts = {
     wheels,
@@ -324,10 +399,61 @@ export function createVehicleModel(type) {
     handlebar: type === 'hummer' || type === 'helicopter' ? null : steerPivots[0] || null,
     steeringWheel,
     grips,
+    // Mandos que se mueven (applyVehicleControls) y las piezas que agarran las manos (aro, puños, palancas): el viewmodel
+    // las repite solo en profundidad para que tapen los dedos que pasan por detrás
+    controls,
+    occluders,
     mainRotor,
     tailRotor,
     rotorBlur,
     body: m
   };
   return m;
+}
+
+/** Nombre del nodo → clave en parts.controls. */
+const CONTROL_NAMES = Object.freeze({
+  wheelHands: 'wheelHands',
+  throttle: 'throttle',
+  lever_R: 'leverR',
+  lever_L: 'leverL',
+  cyclic: 'cyclic',
+  collective: 'collective',
+  pedal_L: 'pedalL',
+  pedal_R: 'pedalR'
+});
+
+const _tilt = { x: 0, z: 0 };
+/** Recorrido de los pedales del helicóptero (m, adelante y atrás). */
+const PEDAL_TRAVEL = 0.04;
+
+/**
+ * Mueve los mandos del modelo según los mandos suavizados (vehicleControls.js) y el giro de las ruedas: volante (y las
+ * manos que lo siguen hasta donde llegan), puño del acelerador, manetas, cíclico, colectivo y pedales.
+ * @param {any} parts userData.parts del modelo
+ * @param {{ throttle: number, brake: number, cyclicX: number, cyclicZ: number, collective: number, pedal: number }} c
+ * @param {number} steer rad de las ruedas (+ derecha)
+ */
+export function applyVehicleControls(parts, c, steer) {
+  const k = parts.controls || {};
+  if (parts.steeringWheel) {
+    const a = (steer || 0) * WHEEL_TURN_RATIO;
+    parts.steeringWheel.rotation.z = a;
+    if (k.wheelHands) k.wheelHands.rotation.z = wheelHandAngle(a);
+  }
+  // Gas: la parte de arriba del puño hacia el piloto (giro negativo sobre +X)
+  if (k.throttle) k.throttle.rotation.x = -throttleTwist(c.throttle);
+  // Manetas: el extremo de fuera hacia el puño
+  if (k.leverR) k.leverR.rotation.y = k.leverR.userData.brake ? -leverPull(c.brake) : 0;
+  if (k.leverL) k.leverL.rotation.y = k.leverL.userData.brake ? leverPull(c.brake) : 0;
+  if (k.cyclic) {
+    cyclicTilt(c.cyclicX, c.cyclicZ, _tilt);
+    k.cyclic.rotation.x = _tilt.x;
+    k.cyclic.rotation.z = _tilt.z;
+  }
+  // Colectivo: pivota atrás; subir = el extremo de delante arriba (giro negativo sobre +X)
+  if (k.collective) k.collective.rotation.x = -collectiveLift(c.collective);
+  // Pedales: a la derecha empuja el derecho
+  if (k.pedalL) k.pedalL.position.z = k.pedalL.userData.z0 + c.pedal * PEDAL_TRAVEL;
+  if (k.pedalR) k.pedalR.position.z = k.pedalR.userData.z0 - c.pedal * PEDAL_TRAVEL;
 }

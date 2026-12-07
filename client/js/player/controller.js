@@ -688,6 +688,9 @@ export class LocalPlayerController {
         if (seatedHeading != null) {
           this.avatar.setLookYawOffset?.(Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading)));
         }
+        // Conduciendo, las manos van a los mandos del vehículo tal como se dibuja (tarea 16)
+        const seatVeh = this.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(this.vehicleId) : null;
+        this.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, this.seat);
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
         this.avatar.setReloadPlan?.(this.reloading ? this.reloadPlan : null);
@@ -742,8 +745,9 @@ export class LocalPlayerController {
     this.fpRig.update(dt, {
       visible: this.alive && this.viewMode === 'first',
       state: this.state,
-      // Conduciendo: sin arma, manos al volante o al manubrio (viewmodel.js)
+      // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
       driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,
+      vehicle: this.isDriving() ? this.vehicleView?.get(this.vehicleId) ?? null : null,
       steer: this.vehiclePred?.steer ?? 0,
       driveGrips: this.isDriving() ? this.vehicleView?.get(this.vehicleId)?.root.userData.parts?.grips ?? null : null,
       driveCamera: this.camera,

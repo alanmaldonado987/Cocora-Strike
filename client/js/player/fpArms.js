@@ -76,6 +76,9 @@ const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _e = new THREE.Euler();
+const _qId = new THREE.Quaternion();
+const _gx = new THREE.Vector3();
+const _gy = new THREE.Vector3();
 const SIDES = Object.freeze({ Right: 'R', Left: 'L' });
 /** Dedos que rodean lo que sostiene cada mano en el quieto del pack (centro del puño: entre nudillos y puntas). */
 const WRAP = Object.freeze({ R: ['middle', 'ring', 'pink'], L: ['point', 'middle', 'ring'] });
@@ -164,6 +167,14 @@ export class FpArms {
     this.gripInWeapon = this.gripRig.clone().sub(this.weaponPos).applyQuaternion(wqInv);
     this._axes = { Right: this.measureAxes('R'), Left: this.measureAxes('L') };
     this._invBasis = {};
+    /** Lado del pulgar respecto a nudillos × palma (+1 / −1) en cada mano: para los marcos de agarre de los vehículos. */
+    this.thumbSign = {};
+    for (const [side, p] of Object.entries(SIDES)) {
+      const hand = p === 'R' ? this.rightHand : this.leftHand;
+      const a = this._axes[side];
+      const t = hand.worldToLocal(get(`${p}_thumb1`).getWorldPosition(new THREE.Vector3()));
+      this.thumbSign[side] = t.dot(new THREE.Vector3().crossVectors(a.along, a.palm)) >= 0 ? 1 : -1;
+    }
 
     // Pinza de la izquierda (anilla del seguro, mechero): entre las puntas del índice y el pulgar con el agarre 'pin',
     // en el espacio del hueso de la mano
@@ -238,6 +249,20 @@ export class FpArms {
     _v3.crossVectors(_v, _v2);
     _m.makeBasis(_v, _v2, _v3).multiply(inv);
     return out.setFromRotationMatrix(_m).premultiply(frameQuat);
+  }
+
+  /**
+   * Giro de la mano sobre un marco de agarre de un vehículo (world/vehicleModels.js gripFrame: +Z = eje de lo agarrado
+   * hacia el pulgar, +Y = hacia donde apuntan los nudillos), los dos en el mismo espacio.
+   * @param {'Left' | 'Right'} side
+   * @param {THREE.Quaternion} gripQuat
+   * @param {THREE.Quaternion} out
+   */
+  handFromGrip(side, gripQuat, out) {
+    _gy.set(0, 1, 0).applyQuaternion(gripQuat);
+    // Nudillos × palma apunta al pulgar (thumbSign): la palma es −thumbSign·X del marco
+    _gx.set(-this.thumbSign[side], 0, 0).applyQuaternion(gripQuat);
+    return this.orientHand(side, _gy, _gx, _qId, out);
   }
 
   /** Vuelve todos los huesos (y los hombros) al reposo. */

@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  predictThrowLaunch, predictRocketLaunch, createLaunch, ghostPoint, pathPoint, handoffOffset, matchesLaunch, LAUNCH_HANDOFF
+  predictThrowLaunch, predictRocketLaunch, createLaunch, ghostPoint, pathPoint, matchesLaunch, LAUNCH_HANDOFF,
+  createHandoff, startHandoff, stepHandoff, pathAgeOf
 } from '../client/js/world/localLaunch.js';
 import { explosivesMethods } from '../server/room/explosives.js';
 import { EXPLOSIVES, EXPLOSIVE_GRAVITY } from '../shared/config.js';
@@ -82,15 +83,66 @@ test('fantasma: sale exactamente de la mano y en CONVERGE_S ya va por la trayect
   assert.ok(worst < 0.12, `salto de ${worst}`);
 });
 
-test('entrega al proyectil del servidor: el desfase empieza entero y se va a cero en BLEND_S', () => {
-  const off0 = { x: 1, y: -0.5, z: 2 };
-  const o = { x: 0, y: 0, z: 0 };
-  handoffOffset(off0, 0, o);
-  assert.deepEqual(o, off0);
-  handoffOffset(off0, LAUNCH_HANDOFF.blendS, o);
-  assert.ok(Math.hypot(o.x, o.y, o.z) < 1e-12);
-  handoffOffset(off0, LAUNCH_HANDOFF.blendS / 2, o);
-  assert.ok(o.x > 0 && o.x < 1);
+test('entrega en el tiempo: con retardo de interpolación de 0.08, 0.1 y 0.25 s nunca se frena en seco ni va atrás', () => {
+  const dt = 1 / 60;
+  for (const lag of [0.08, 0.1, 0.25]) {
+    const L = createLaunch();
+    predictThrowLaunch(eye, dir, EXPLOSIVES['v2:granada-fragmentacion'], 0, 0, EXPLOSIVE_GRAVITY, L);
+    L.fromX = eye.x + 0.2;
+    L.fromY = eye.y - 0.15;
+    L.fromZ = eye.z - 0.3;
+    const fwd = norm({ x: L.vx, y: 0, z: L.vz });
+    const nominal = Math.hypot(L.vx, L.vz) * dt;
+    // El del servidor se dibuja `lag` s más joven por la misma trayectoria (más un pequeño desvío de su física)
+    const rendered = (a, out) => {
+      pathPoint(L, Math.max(0, a - lag), out);
+      out.x += 0.05;
+      out.y += 0.02;
+      return out;
+    };
+    const h = createHandoff();
+    const shown = { x: 0, y: 0, z: 0 };
+    const r = { x: 0, y: 0, z: 0 };
+    let prev = null;
+    let handed = false;
+    let active = false;
+    let minStep = Infinity;
+    let maxStep = 0;
+    for (let a = 0; a <= 1.2; a += dt) {
+      rendered(a, r);
+      if (!handed && a >= lag + dt) {
+        // Fotograma de la entrega: sigue donde estaba el fantasma
+        ghostPoint(L, a, shown);
+        startHandoff(L, a, shown, r.x, r.y, r.z, h);
+        handed = true;
+        active = true;
+      } else if (handed) {
+        active = active && stepHandoff(L, h, dt, r.x, r.y, r.z, shown);
+        if (!active) Object.assign(shown, r);
+      } else {
+        ghostPoint(L, a, shown);
+      }
+      if (prev) {
+        const along = (shown.x - prev.x) * fwd.x + (shown.z - prev.z) * fwd.z;
+        if (a > LAUNCH_HANDOFF.convergeS + dt) minStep = Math.min(minStep, along);
+        maxStep = Math.max(maxStep, Math.hypot(shown.x - prev.x, shown.y - prev.y, shown.z - prev.z));
+      }
+      prev = { ...shown };
+    }
+    assert.equal(active, false, 'acaba la entrega');
+    assert.ok(minStep > 0.4 * nominal, `lag ${lag}: avance mínimo ${(minStep / dt).toFixed(1)} m/s de ${(nominal / dt).toFixed(1)}`);
+    assert.ok(maxStep < 1.6 * nominal, `lag ${lag}: salto de ${maxStep.toFixed(2)} m`);
+  }
+});
+
+test('edad sobre la trayectoria: el punto de t segundos se reconoce como t', () => {
+  const L = createLaunch();
+  predictThrowLaunch(eye, dir, EXPLOSIVES['v2:molotov'], 0, 0, EXPLOSIVE_GRAVITY, L);
+  const p = { x: 0, y: 0, z: 0 };
+  for (const t of [0, 0.05, 0.2, 0.37]) {
+    pathPoint(L, t, p);
+    assert.ok(Math.abs(pathAgeOf(L, p.x, p.y, p.z, 0.6) - t) < 2e-3, `${t}`);
+  }
 });
 
 test('emparejar: el proyectil nuevo del mismo tipo cerca de la trayectoria y a tiempo; otro tipo, lejos o tarde no', () => {

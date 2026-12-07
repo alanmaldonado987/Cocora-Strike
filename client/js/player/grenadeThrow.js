@@ -43,8 +43,12 @@ export const grenadeThrowMethods = {
    */
   startGrenadeCook(source = 'key', now = performance.now()) {
     if (this.grenadeCookStart != null || !this.canUseThrowable() || !this.hasThrowables()) return false;
-    // El brazo aún no soltó el anterior; ya soltado (siguiendo o bajando), se prepara el siguiente
-    if (this.throwPending && !this.throwPending.sent) return false;
+    // El brazo aún no soltó el anterior: queda en cola y empieza en cuanto sale (updateThrowGesture); ya soltado
+    // (siguiendo o bajando), se prepara el siguiente
+    if (this.throwPending && !this.throwPending.sent) {
+      this.throwQueued = { source, released: false };
+      return false;
+    }
     if (this.throwPending) this.endThrowGesture();
     if (this.equipped !== THROWABLE_WEAPON_ID) {
       if (source !== 'key') return false;
@@ -68,7 +72,11 @@ export const grenadeThrowMethods = {
    * soltar (updateGrenadeCook) o en el acto si la mecha se agotó.
    */
   releaseGrenade(source = null, now = performance.now()) {
-    if (this.grenadeCookStart == null) return false;
+    if (this.grenadeCookStart == null) {
+      // Soltado el que estaba en cola antes de empezar: saldrá como un clic rápido
+      if (this.throwQueued && (!source || source === this.throwQueued.source)) this.throwQueued.released = true;
+      return false;
+    }
     if (source && source !== this.grenadeCookSource) return false;
     const fuse = this.grenadeCookFuseMs || 0;
     const cookStart = this.grenadeCookStart;
@@ -115,6 +123,7 @@ export const grenadeThrowMethods = {
   /** Fin del gesto (acabado, cancelado o se prepara el siguiente). */
   endThrowGesture(cancel = false) {
     this.throwPending = null;
+    if (cancel) this.throwQueued = null;
     this.throwClockNow = -1;
     if (this.fpRig) {
       this.fpRig.throwClock = -1;
@@ -136,7 +145,16 @@ export const grenadeThrowMethods = {
     // El reloj del fotograma (el mismo que vio el viewmodel); si este fotograma no se sincronizó, el real con margen
     const real = Math.max(0, now - t.beganAt) / 1000;
     const clock = this.throwClockNow >= 0 ? Math.max(this.throwClockNow, real - 0.05) : real;
-    if (!t.sent && clock >= t.plan.releaseS) this.flushPendingThrow(now);
+    // La mecha se agota antes del fotograma de soltar: sale ya (explota en la mano, como mantenida de más)
+    const burnt = t.fuse > 0 && now - t.cookStart >= t.fuse;
+    if (!t.sent && (clock >= t.plan.releaseS || burnt)) {
+      this.flushPendingThrow(now);
+      // Lo que se pulsó durante la ventana: empieza ahora (y si ya se soltó, sale como un clic rápido)
+      const q = this.throwQueued;
+      this.throwQueued = null;
+      if (q && this.startGrenadeCook(q.source, now) && q.released) this.releaseGrenade(q.source, now);
+      if (this.throwPending !== t) return;
+    }
     if (t.sent && this.grenadeReturnWeapon && clock >= t.plan.returnS) this.returnFromThrowable();
     if (this.throwPending === t && clock >= t.plan.endS) this.endThrowGesture();
   },
@@ -216,6 +234,9 @@ export const grenadeThrowMethods = {
 
   /** Mecha restante (ms) mientras se cocina, o -1 (sin cocinar o explosivo sin mecha). */
   grenadeCookLeftMs(now = performance.now()) {
+    // Soltado pero aún en la mano (gesto de lanzar): la mecha sigue ardiendo hasta que sale
+    const t = this.throwPending;
+    if (this.grenadeCookStart == null && t && !t.sent && t.fuse > 0) return Math.max(0, t.fuse - (now - t.cookStart));
     if (this.grenadeCookStart == null || !(this.grenadeCookFuseMs > 0)) return -1;
     return Math.max(0, this.grenadeCookFuseMs - (now - this.grenadeCookStart));
   }

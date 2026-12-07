@@ -3,6 +3,9 @@
 // se manda al servidor en el fotograma en que la mano suelta (throwMotion.planThrow().releaseS), con el tiempo cocinado
 // de ese instante; con G se vuelve al arma de antes al acabar de seguir; la mecha agotada suelta en el acto; morir
 // antes de soltar no lanza; cambiar de arma antes de soltar lo lanza primero (el disparo llega antes que el cambio).
+// Durante la ventana sin soltar: cambiar de explosivo (9) no hace nada, otro clic o G queda en cola y sale después, la
+// mecha que se agota lo suelta ya y el aviso de mecha del HUD sigue contando. trySwitchWeapon y selectOrCycleThrowable
+// son los de verdad (weapons.js).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +15,7 @@ register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const { grenadeThrowMethods } = await import('../client/js/player/grenadeThrow.js');
 const { planThrow, throwTraits } = await import('../client/js/player/throwMotion.js');
 const { PLAYER_STATE, EXPLOSIVES } = await import('../shared/mapData.js');
+const { weaponMethods } = await import('../client/js/player/weapons.js');
 
 const FRAG = 'v2:granada-fragmentacion';
 
@@ -21,14 +25,14 @@ function makePlayer(skin = FRAG) {
   rig.beginThrow = (plan) => rig.calls.push(['begin', plan]);
   rig.releaseThrowNow = () => rig.calls.push(['release']);
   rig.cancelThrow = () => rig.calls.push(['cancel']);
-  const p = Object.assign(Object.create(grenadeThrowMethods), {
+  const p = Object.assign(Object.create(Object.assign({}, weaponMethods, grenadeThrowMethods)), {
     active: true,
     alive: true,
     state: PLAYER_STATE.GROUND,
     isSwimming: false,
     currentMap: {},
     equipped: 'throwable',
-    throwables: { [skin]: 3 },
+    throwables: { [skin]: 3, 'v2:granada-humo': 2 },
     weaponSkins: { throwable: skin },
     weapons: { throwable: { unlocked: true }, rifle: { unlocked: true } },
     fpRig: rig,
@@ -36,12 +40,10 @@ function makePlayer(skin = FRAG) {
     grenadeCookStart: null,
     grenadeReturnWeapon: null,
     endSlide() {},
-    selectOrCycleThrowable() {
-      this.equipped = 'throwable';
-    },
-    trySwitchWeapon(w) {
-      this.flushPendingThrow?.();
-      this.equipped = w;
+    fireCadenceState: { burstActive: false, cooldownSec: 0 },
+    setEquippedWeaponVisual() {},
+    setWeaponSkins(s) {
+      this.weaponSkins = s;
     },
     executeSinglePostCameraShot() {
       sent.push({ cookMs: this.pendingCookMs, at: this._nowForTest });
@@ -123,11 +125,51 @@ test('morir antes de soltar no lanza; cambiar de arma antes de soltar lo lanza p
   assert.equal(b.p.equipped, 'rifle');
 });
 
-test('no se prepara otro mientras el brazo aún no soltó; tras soltar, sí', () => {
+test('no se prepara otro mientras el brazo aún no soltó: queda en cola (mantenido) y empieza al soltar; tras soltar, sí', () => {
   const { p } = makePlayer();
   p.startGrenadeCook('mouse', 0);
   p.releaseGrenade('mouse', 500);
   assert.equal(p.startGrenadeCook('mouse', 520), false);
+  assert.equal(p.grenadeCookStart, null);
   frame(p, 2000);
-  assert.equal(p.startGrenadeCook('mouse', 2010), true);
+  assert.equal(p.grenadeCookStart, 2000, 'el clic aún mantenido empieza a preparar al salir el anterior');
+  p.releaseGrenade('mouse', 2100);
+  frame(p, 3000);
+  assert.equal(p.startGrenadeCook('mouse', 3010), true);
+});
+
+test('ventana sin soltar: cambiar de explosivo (9) no hace nada; después de soltar, sí', () => {
+  const { p } = makePlayer();
+  p.startGrenadeCook('mouse', 0);
+  p.releaseGrenade('mouse', 100);
+  p.selectOrCycleThrowable();
+  assert.equal(p.weaponSkins.throwable, FRAG, 'el que se anima es el que sale');
+  frame(p, 1000);
+  p.selectOrCycleThrowable();
+  assert.notEqual(p.weaponSkins.throwable, FRAG);
+});
+
+test('ventana sin soltar: otro clic queda en cola y sale después (clic rápido), sin perderse', () => {
+  const { p, sent } = makePlayer();
+  p.startGrenadeCook('mouse', 0);
+  p.releaseGrenade('mouse', 500);
+  assert.equal(p.startGrenadeCook('mouse', 520), false);
+  p.releaseGrenade('mouse', 540);
+  frame(p, 700);
+  assert.equal(sent.length, 1);
+  assert.ok(p.throwPending && !p.throwPending.sent, 'el de la cola ya va');
+  frame(p, 1200);
+  assert.equal(sent.length, 2);
+});
+
+test('ventana sin soltar: si la mecha se agota sale ya (explota en la mano) y el HUD sigue contando hasta entonces', () => {
+  const { p, sent } = makePlayer();
+  const fuse = EXPLOSIVES[FRAG].fuseMs;
+  p.startGrenadeCook('mouse', 0);
+  p.releaseGrenade('mouse', fuse - 50);
+  assert.ok(Math.abs(p.grenadeCookLeftMs(fuse - 20) - 20) < 1e-9, 'el aviso de mecha no desaparece al soltar');
+  frame(p, fuse + 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].cookMs, fuse);
+  assert.equal(p.grenadeCookLeftMs(fuse + 2), -1);
 });

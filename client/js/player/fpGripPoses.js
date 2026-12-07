@@ -83,6 +83,8 @@ export const POSE_RECIPES = Object.freeze({
   // Suelta: a medio camino entre el agarre y la mano estirada
   relaxed: { R: [['rifle'], ['flat', 0.55]], L: [['rifle'], ['flat', 0.55]] },
   open: { R: [['flat'], ['rifle', 0.12]], L: [['flat'], ['rifle', 0.12]] },
+  // Mano que suelta el explosivo: la abierta pasada de largo lejos del puño (dedos estirados)
+  release: { R: [['flat'], ['rifle', -0.35]], L: [['flat'], ['rifle', -0.35]] },
   // Empuñadura de fusil / ametralladora / lanzacohetes (índice en el gatillo)
   rifle: { R: [['rifle']], L: [['rifle']] },
   // Empuñadura de pistola (sin índice suelto)

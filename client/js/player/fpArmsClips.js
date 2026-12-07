@@ -11,7 +11,7 @@
 //  - RPG-7 (sampleRocketReload): la izquierda deja la empuñadura delantera, baja a por el cohete, lo trae a la boca y lo
 //    mete por delante; el cohete montado se ve solo desde que entra (rocket: 'none' | 'hand' | 'mounted').
 //  - Javelin (sampleTubeReload): baja el lanzador, la izquierda trae el tubo nuevo por debajo y lo encaja.
-//  - Lanzar (sampleThrow): por encima del hombro (granadas, molotov) o colocar por delante y abajo (C4, Claymore).
+//  - Lanzar: throwMotion.js (gesto completo) y fpThrow.js; aquí solo el encendido del molotov y la bomba de tubo.
 //  - Encender (sampleLight): el mechero de la izquierda sube a la mecha o al trapo, chispa y llama, y baja.
 
 const smooth = (a, b, x) => {
@@ -196,63 +196,9 @@ export function sampleTubeReload(p, support, out) {
   return out;
 }
 
-/**
- * Cómo se suelta cada explosivo: 'place' (C4, mina Claymore: se dejan por delante y abajo) u 'overhand' (granadas,
- * bombas de tubo, molotov).
- * @param {{ kind?: string, bounce?: boolean } | undefined} cfg EXPLOSIVES[skin]
- */
-export function throwStyle(cfg) {
-  return cfg && (cfg.kind === 'mine' || cfg.bounce === false) ? 'place' : 'overhand';
-}
-
 /** ¿Se enciende antes de lanzar? (mecha o trapo: molotov y bomba de tubo). */
 export function needsLighter(skin) {
   return skin === 'v2:molotov' || skin === 'v2:bomba-tubo';
-}
-
-/**
- * @typedef {{ x: number, y: number, z: number, rx: number, ry: number, rz: number, released: boolean, down: boolean }} ThrowSample
- * Desplazamiento del pivote del arma (m, espacio de la cámara) y giro (rad) respecto a la cadera; released = el
- * explosivo ya salió de la mano; down = el brazo bajó (la siguiente sube desde abajo).
- */
-/** @returns {ThrowSample} */
-export const createThrowSample = () => ({ x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, released: false, down: false });
-
-/**
- * Gesto de lanzar en el instante t (0..1 del gesto).
- * - overhand: brazo atrás y abajo, por encima del hombro HACIA LA DERECHA y arriba (nunca por el centro), suelta y baja.
- * - place: la mano baja por delante, deja el explosivo en el suelo (se abre) y vuelve.
- * @param {number} t
- * @param {'overhand' | 'place'} style
- * @param {ThrowSample} out
- */
-export function sampleThrow(t, style, out) {
-  if (style === 'place') {
-    const reach = smooth(0, 0.45, t);
-    const back = smooth(0.62, 1, t);
-    const k = reach * (1 - back);
-    out.x = -0.04 * k;
-    out.y = -0.2 * k - 0.25 * back;
-    out.z = -0.16 * k;
-    out.rx = -0.75 * k;
-    out.ry = 0.1 * k;
-    out.rz = 0.15 * k;
-    out.released = t > 0.5;
-    out.down = back > 0.5;
-    return out;
-  }
-  const wind = smooth(0, 0.3, t); // brazo atrás y abajo
-  const fling = smooth(0.3, 0.55, t); // lanzamiento
-  const drop = smooth(0.55, 0.9, t); // el brazo baja fuera de la vista
-  out.x = wind * 0.05 + fling * 0.04;
-  out.y = wind * -0.04 + fling * 0.1 - drop * 0.3;
-  out.z = wind * 0.09 - fling * 0.22;
-  out.rx = wind * 0.5 - fling * 1.1;
-  out.ry = wind * 0.1 + fling * 0.15;
-  out.rz = 0;
-  out.released = t > 0.5;
-  out.down = drop > 0.5;
-  return out;
 }
 
 /** Duración del gesto de encender (s). */

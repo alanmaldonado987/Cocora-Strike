@@ -4,14 +4,16 @@
 //   - estallido: destello, bola de fuego, onda de polvo y esquirlas; destello blanco de la aturdidora;
 //   - áreas: nube de humo que tapa la vista (también desde dentro) y fuego del molotov.
 //   - proyectil propio en primera persona (launchLocal, localLaunch.js): sale de la mano o del cohete del tubo en el
-//     fotograma del lanzamiento y se entrega al del servidor cuando este empieza a moverse en pantalla.
+//     fotograma del lanzamiento (frenado por la primera pared que cruce) y se entrega en el tiempo al del servidor
+//     cuando este empieza a moverse en pantalla (localLaunch.startHandoff / stepHandoff: siempre avanza).
 // Geometrías y materiales base compartidos; cada efecto clona solo el material cuya opacidad anima.
 
 import * as THREE from 'three';
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh, disposeWeaponMesh } from '../player/weaponVariants.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
-import { createLaunch, ghostPoint, handoffOffset, matchesLaunch, LAUNCH_HANDOFF } from './localLaunch.js';
+import { createLaunch, ghostPoint, matchesLaunch, LAUNCH_HANDOFF, createHandoff, startHandoff, stepHandoff } from './localLaunch.js';
+import { castGrenadeRay } from '/shared/grenade.js';
 
 /** Escala inicial del cohete propio en el fotograma del disparo (como el del tubo del viewmodel; localLaunch.js). */
 const GHOST_SHELL_SCALE0 = 0.5;
@@ -79,9 +81,11 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   const projectiles = new Map();
   // Proyectil propio (primera persona): un fantasma por lanzamiento hasta que llega el del servidor. Una malla por tipo,
   // creada la primera vez y reutilizada
-  const ghost = { L: createLaunch(), age: 0, mesh: null, meshes: new Map(), spin: 9, trailAccum: 0 };
+  // matchedId: el del servidor que se le emparejó; stopped: chocó con una pared (se queda ahí hasta la entrega)
+  const ghost = { L: createLaunch(), age: 0, mesh: null, meshes: new Map(), spin: 9, trailAccum: 0, matchedId: null, stopped: false };
   const _ghostPos = new THREE.Vector3();
-  const _handOff = { x: 0, y: 0, z: 0 };
+  const _ghostPrev = new THREE.Vector3();
+  const _handShown = { x: 0, y: 0, z: 0 };
   /** efectos con vida: { group, age, life, update(e, dt) } */
   const effects = [];
   /** id del área -> efecto (para no duplicarla) */
@@ -153,6 +157,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     L.active = true;
     ghost.age = 0;
     ghost.trailAccum = 0;
+    ghost.matchedId = null;
+    ghost.stopped = false;
     let mesh = ghost.meshes.get(src.type);
     if (!mesh) {
       mesh = createProjectileMesh(src.type);
@@ -188,7 +194,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         // El propio lanzado en primera persona: se ve el fantasma hasta que este empiece a moverse en pantalla
         if (ghost.L.active && ghost.mesh?.visible && matchesLaunch(ghost.L, type, x, y, z, ghost.age)) {
           ghost.L.active = false;
-          p.handoff = { wait: true, t: 0, x: 0, y: 0, z: 0 };
+          ghost.matchedId = id;
+          p.handoff = { wait: true, h: createHandoff() };
           mesh.visible = false;
         }
       } else {
@@ -224,7 +231,24 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       hideGhost();
       return;
     }
+    if (ghost.stopped) return;
+    _ghostPrev.copy(m.position);
     ghostPoint(ghost.L, ghost.age, m.position);
+    // Una pared entre el fotograma anterior y este (un rayo por fotograma, con la física del mapa): se queda en ella
+    const map = getMap();
+    if (map?.physics?.raycastNormal) {
+      _dir.subVectors(m.position, _ghostPrev);
+      const len = _dir.length();
+      if (len > 1e-4) {
+        _dir.multiplyScalar(1 / len);
+        const hit = castGrenadeRay(map, _ghostPrev.x, _ghostPrev.y, _ghostPrev.z, _dir.x, _dir.y, _dir.z, len);
+        if (hit) {
+          m.position.copy(_ghostPrev).addScaledVector(_dir, Math.max(0, hit.t - 0.08));
+          ghost.stopped = true;
+          return;
+        }
+      }
+    }
     if (m.userData.isShell) {
       const L = ghost.L;
       // El cohete del tubo se ve más corto que el del mundo (0.66 m): sale a su tamaño y crece mientras converge
@@ -253,29 +277,31 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       let z = p.a.z + (p.b.z - p.a.z) * k;
       _dir.set(p.b.x - p.a.x, p.b.y - p.a.y, p.b.z - p.a.z);
       const moving = _dir.lengthSq() > 1e-4;
-      const h = p.handoff;
-      if (h) {
-        if (h.wait) {
-          // Entrega cuando el del servidor ya avanza en pantalla (o si el fantasma se quitó): desde el fantasma
+      const ho = p.handoff;
+      if (ho) {
+        if (ho.wait) {
+          // Entrega cuando el del servidor ya avanza en pantalla (o si el fantasma se quitó): desde donde está el
+          // fantasma, adelantado en el tiempo (el del servidor va más joven por la misma trayectoria)
           if (ghost.mesh?.visible && !(span > 0 && k > 0)) continue;
-          h.wait = false;
-          if (ghost.mesh?.visible) {
-            _ghostPos.copy(ghost.mesh.position);
-            h.x = _ghostPos.x - x;
-            h.y = _ghostPos.y - y;
-            h.z = _ghostPos.z - z;
+          ho.wait = false;
+          if (ghost.mesh?.visible && !ghost.stopped) {
+            startHandoff(ghost.L, ghost.age, ghost.mesh.position, x, y, z, ho.h);
             p.mesh.rotation.copy(ghost.mesh.rotation);
+            x = ghost.mesh.position.x;
+            y = ghost.mesh.position.y;
+            z = ghost.mesh.position.z;
+          } else {
+            p.handoff = null;
           }
           hideGhost();
           p.mesh.visible = true;
+        } else if (stepHandoff(ghost.L, ho.h, dt, x, y, z, _handShown)) {
+          x = _handShown.x;
+          y = _handShown.y;
+          z = _handShown.z;
         } else {
-          h.t += dt;
+          p.handoff = null;
         }
-        handoffOffset(h, h.t, _handOff);
-        x += _handOff.x;
-        y += _handOff.y;
-        z += _handOff.z;
-        if (h.t > LAUNCH_HANDOFF.blendS) p.handoff = null;
       }
       p.mesh.position.set(x, y, z);
       if (p.mesh.userData.isShell) {
@@ -307,9 +333,11 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   }
 
   function explode(data) {
+    // El propio estalló: el emparejado, o uno que nunca llegó a verse (contra una pared cercana) junto al fantasma; los
+    // de los demás ya se estaban dibujando y no lo tocan
+    const unseen = !projectiles.has(data.id);
     removeProjectile(data.id);
-    // El propio estalló antes de llegar a verse (contra una pared cercana): fuera el fantasma
-    if (ghost.mesh?.visible && ghost.mesh.position.distanceTo(_ghostPos.set(data.x, data.y, data.z)) < 6) hideGhost();
+    if (ghost.mesh?.visible && (data.id === ghost.matchedId || (unseen && ghost.L.active && ghost.mesh.position.distanceTo(_ghostPos.set(data.x, data.y, data.z)) < 6))) hideGhost();
     const { x, y, z } = data;
     const r = data.r || 5;
     if (data.kind === 'smoke') {

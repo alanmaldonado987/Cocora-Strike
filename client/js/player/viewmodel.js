@@ -30,11 +30,11 @@ import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
   sampleBoxReload, createBoxSample, sampleRocketReload, sampleTubeReload, createRocketSample,
-  needsLighter, sampleLight, createLightSample, stepLightTime
+  needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
-import { THROW_TIMING } from './throwMotion.js';
+import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { ensureBoundsTree } from '../world/raycastAccel.js';
 
@@ -113,7 +113,7 @@ const FP_CYCLE = { shotgun: { kind: 'pump', dur: 0.55 }, sniper: { kind: 'bolt',
 const _fpCycleHand = new THREE.Vector3();
 const _fpBolt = new THREE.Vector3();
 /** Quitar el seguro (s): la mano de apoyo llega a la anilla, tira y el pasador cae; luego la mano baja. */
-const PIN_PULL_DUR = 0.42;
+const PIN_PULL_DUR = PIN_PULL_S; // throwMotion.js (el plan del lanzamiento cuenta con la misma)
 /** Mano de apoyo en reposo con un explosivo (fuera de la vista, abajo a la izquierda; espacio de la cámara). */
 const FP_LEFT_REST = new THREE.Vector3(-0.3, -0.5, -0.2);
 const _fpPinW = new THREE.Vector3();
@@ -2359,7 +2359,7 @@ export class FirstPersonWeaponRig {
       else this.orientThrowLeft(arms, tw);
       if (k <= 0.05 && tw > 0.35) left = 'open';
       this.updateFlameProps(arms, wMesh, k, grenadeHidden);
-      if (grenadeHidden) right = 'open';
+      if (grenadeHidden) right = 'release'; // dedos estirados al soltar (fpGripPoses)
     } else {
       // Apoyo: centro del puño izquierdo en el punto medido (o en el de la recarga), muñeca girada como la del pack
       const wq = wMesh.getWorldQuaternion(_fpQuat);

@@ -5,12 +5,16 @@
 //  - en el fotograma en que la mano suelta (o el cohete sale del tubo) se calcula la salida que va a usar el servidor
 //    (misma fórmula que server/room/explosives.js throwExplosive / launchHeavyProjectile: no cambia ninguna regla);
 //  - un "fantasma" arranca de la mano (o del cohete del tubo) y en convergeS se pone sobre esa trayectoria;
-//  - cuando llega el proyectil del servidor (mismo tipo, cerca de la trayectoria y a tiempo) se le entrega: el fantasma
-//    se oculta y el del servidor se dibuja con el desfase de ese instante, que se va a cero en blendS.
+//  - cuando llega el proyectil del servidor (mismo tipo, cerca de la trayectoria y a tiempo) se le entrega EN EL TIEMPO:
+//    el del servidor se dibuja con retardo (interpolación + latencia), es decir más joven por la misma trayectoria; se
+//    dibuja adelantado por la trayectoria prevista esa diferencia de edad (lead) y el adelanto se va a cero despacio
+//    (como mucho a la mitad del ritmo del reloj): el proyectil siempre avanza, sin frenazos ni marcha atrás. Lo que la
+//    física del servidor se separe de la prevista (rozamiento, velocidad del jugador) se funde a la vez.
 // Sin rebotes ni rozamiento (el fantasma vive menos de un segundo; el desfase final los absorbe).
 
 /**
- * convergeS: el fantasma pasa de la mano a la trayectoria del servidor; blendS: el desfase de la entrega se va a cero;
+ * convergeS: el fantasma pasa de la mano a la trayectoria del servidor; blendS: duración mínima de la entrega (con más
+ * adelanto dura 3 veces el adelanto, así el reloj mostrado nunca va a menos de la mitad del ritmo);
  * matchS: tiempo máximo para emparejar (después el fantasma se quita); tolM: distancia máxima a la trayectoria.
  */
 export const LAUNCH_HANDOFF = Object.freeze({ convergeS: 0.12, blendS: 0.22, matchS: 1.2, tolM: 1.6 });
@@ -89,13 +93,97 @@ export function ghostPoint(L, t, out) {
   return out;
 }
 
-/** Desfase que queda t segundos después de la entrega (off0 = fantasma - servidor en ese instante). */
-export function handoffOffset(off0, t, out) {
-  const k = 1 - smooth01(t / LAUNCH_HANDOFF.blendS);
-  out.x = off0.x * k;
-  out.y = off0.y * k;
-  out.z = off0.z * k;
+/**
+ * @typedef {{ s0: number, lead0: number, T: number, t: number, x: number, y: number, z: number }} Handoff
+ * s0: edad (s) sobre la trayectoria del dibujado del servidor al entregar; lead0: cuánto más viejo era el fantasma;
+ * T: duración; t: tiempo desde la entrega; x, y, z: desvío residual (fantasma - servidor adelantado) que se funde.
+ */
+/** @returns {Handoff} */
+export const createHandoff = () => ({ s0: 0, lead0: 0, T: 0, t: 0, x: 0, y: 0, z: 0 });
+
+const _a = { x: 0, y: 0, z: 0 };
+const _b = { x: 0, y: 0, z: 0 };
+/** Desplazamiento por la trayectoria de la edad s a la s + lead, en out. */
+function leadDelta(L, s, lead, out) {
+  pathPoint(L, s + lead, _a);
+  pathPoint(L, s, _b);
+  out.x = _a.x - _b.x;
+  out.y = _a.y - _b.y;
+  out.z = _a.z - _b.z;
   return out;
+}
+
+/**
+ * Edad (s, en [0, maxT]) del punto de la trayectoria más cercano a (x, y, z): muestreo y refinado por tercios.
+ * @param {Launch} L
+ */
+export function pathAgeOf(L, x, y, z, maxT) {
+  const d2 = (t) => {
+    pathPoint(L, t, _a);
+    return (_a.x - x) ** 2 + (_a.y - y) ** 2 + (_a.z - z) ** 2;
+  };
+  const n = 24;
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i <= n; i++) {
+    const d = d2((maxT * i) / n);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  let lo = (maxT * Math.max(0, best - 1)) / n;
+  let hi = (maxT * Math.min(n, best + 1)) / n;
+  for (let k = 0; k < 30; k++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    if (d2(m1) < d2(m2)) hi = m2;
+    else lo = m1;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Fotograma de la entrega: el del servidor se dibuja en (rx, ry, rz) con el fantasma (ghostAge s) en ghostPos.
+ * @param {Launch} L
+ * @param {number} ghostAge
+ * @param {{x:number,y:number,z:number}} ghostPos dónde se vio el fantasma este fotograma (se sigue desde ahí)
+ * @param {Handoff} h
+ */
+export function startHandoff(L, ghostAge, ghostPos, rx, ry, rz, h) {
+  h.s0 = pathAgeOf(L, rx, ry, rz, Math.max(ghostAge, 0.05));
+  h.lead0 = Math.max(0, ghostAge - h.s0);
+  h.T = Math.max(LAUNCH_HANDOFF.blendS, 3 * h.lead0);
+  h.t = 0;
+  leadDelta(L, h.s0, h.lead0, _b);
+  h.x = ghostPos.x - (rx + _b.x);
+  h.y = ghostPos.y - (ry + _b.y);
+  h.z = ghostPos.z - (rz + _b.z);
+  return h;
+}
+
+/**
+ * Siguiente fotograma de la entrega: el del servidor (rx, ry, rz, ya interpolado) adelantado por la trayectoria lo que
+ * quede de adelanto, más lo que quede del desvío. Devuelve false al acabar (desde entonces, el del servidor tal cual).
+ * @param {Launch} L
+ * @param {Handoff} h
+ * @param {number} dt
+ * @param {{x:number,y:number,z:number}} out
+ */
+export function stepHandoff(L, h, dt, rx, ry, rz, out) {
+  h.t += dt;
+  if (h.t >= h.T) {
+    out.x = rx;
+    out.y = ry;
+    out.z = rz;
+    return false;
+  }
+  const k = 1 - smooth01(h.t / h.T);
+  leadDelta(L, h.s0 + h.t, h.lead0 * k, out);
+  out.x += rx + h.x * k;
+  out.y += ry + h.y * k;
+  out.z += rz + h.z * k;
+  return true;
 }
 
 const _p = { x: 0, y: 0, z: 0 };

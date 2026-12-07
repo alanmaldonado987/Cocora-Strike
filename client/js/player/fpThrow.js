@@ -162,7 +162,7 @@ export const fpThrowMethods = {
       return 0;
     }
     let w = 0;
-    if (this.throwTraitsNow().style === 'place') {
+    if (this.throwTraitsNow().style === 'underhand') {
       wMesh.updateWorldMatrix(true, false);
       wMesh.getWorldPosition(_v);
       this.camera.worldToLocal(_v).add(SUPPORT_OFF);

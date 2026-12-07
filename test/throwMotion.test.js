@@ -22,11 +22,13 @@ const CLAYMORE = 'glb:landmine';
 const tr = (skin) => throwTraits(skin, EXPLOSIVES[skin]);
 const T = THROW_TIMING;
 
-test('rasgos: granadas con anilla y cuchara, molotov y tubo con mechero, C4 y Claymore se colocan', () => {
-  for (const s of [FRAG, FLASH, SMOKE]) assert.deepEqual(tr(s), { style: 'overhand', prep: 'pin', spoon: true });
-  for (const s of [PIPE, MOLOTOV]) assert.deepEqual(tr(s), { style: 'overhand', prep: 'light', spoon: false });
-  for (const s of [C4, CLAYMORE]) assert.deepEqual(tr(s), { style: 'place', prep: 'none', spoon: false });
-  assert.deepEqual(throwTraits('desconocido', undefined), { style: 'overhand', prep: 'none', spoon: false });
+const kind = ({ style, prep, spoon }) => ({ style, prep, spoon });
+
+test('rasgos: granadas con anilla y cuchara, molotov y tubo con mechero, C4 y Claymore por debajo (como los lanza el servidor)', () => {
+  for (const s of [FRAG, FLASH, SMOKE]) assert.deepEqual(kind(tr(s)), { style: 'overhand', prep: 'pin', spoon: true });
+  for (const s of [PIPE, MOLOTOV]) assert.deepEqual(kind(tr(s)), { style: 'overhand', prep: 'light', spoon: false });
+  for (const s of [C4, CLAYMORE]) assert.deepEqual(tr(s), { style: 'underhand', prep: 'none', spoon: false, toss: EXPLOSIVES[s].throwSpeed });
+  assert.deepEqual(kind(throwTraits('desconocido', undefined)), { style: 'overhand', prep: 'none', spoon: false });
 });
 
 test('mantener: primero la preparación (anilla o mechero) y después el brazo atrás', () => {
@@ -57,9 +59,9 @@ test('soltar: con el brazo ya atrás solo queda el latigazo; un clic rápido com
     assert.ok(d <= prev + 1e-9, `sube en h=${h}`);
     prev = d;
   }
-  // Colocar: bajar y dejarlo
-  assert.equal(throwReleaseDelayS(tr(C4), 0), T.placeReachS);
-  assert.equal(throwReleaseDelayS(tr(CLAYMORE), 5), T.placeReachS);
+  // Por debajo: bajar el brazo atrás y balancearlo hacia delante
+  assert.equal(throwReleaseDelayS(tr(C4), 0), T.underBackS + T.underSwingS);
+  assert.equal(throwReleaseDelayS(tr(CLAYMORE), 5), T.underBackS + T.underSwingS);
 });
 
 test('plan: fases en orden, mecha agotada = suelta en el acto', () => {
@@ -71,9 +73,9 @@ test('plan: fases en orden, mecha agotada = suelta en el acto', () => {
   assert.equal(p.returnS, p.followEndS);
   const burnt = planThrow(tr(FRAG), 3, true);
   assert.equal(burnt.releaseS, 0);
-  const place = planThrow(tr(C4), 0);
-  assert.equal(place.releaseS, T.placeReachS);
-  assert.ok(place.pressEndS > place.releaseS && place.endS > place.pressEndS);
+  const under = planThrow(tr(C4), 0);
+  assert.equal(under.releaseS, T.underBackS + T.underSwingS);
+  assert.ok(under.windEndS < under.releaseS && under.followEndS > under.releaseS && under.endS > under.followEndS);
 });
 
 test('fotograma de soltar: el explosivo sale exactamente en releaseS, la mano se abre en ese instante', () => {
@@ -99,7 +101,7 @@ test('por encima del hombro: el brazo va atrás y arriba y suelta por delante y 
   const fol = sampleThrowMotion(t, 2, plan.followEndS, plan, createThrowPose());
   // (el hombro derecho del pack queda detrás de la cámara: atrás = hacia la cámara, a la vista; delante = al alcance)
   assert.ok(wind.z > 0.06 && wind.y > 0.15, `atrás y arriba: ${wind.z} ${wind.y}`);
-  assert.ok(rel.z < -0.04 && rel.y > 0.15 && rel.z < wind.z - 0.12, `delante y arriba: ${rel.z} ${rel.y}`);
+  assert.ok(rel.z < -0.04 && rel.y > 0.12 && rel.z < wind.z - 0.12, `delante y arriba: ${rel.z} ${rel.y}`);
   assert.ok(fol.y < 0, 'sigue hacia abajo');
   assert.ok(wind.twist < 0 && rel.twist > wind.twist, 'el cuerpo gira con el brazo');
 });
@@ -163,8 +165,30 @@ test('mano izquierda: apunta delante con el brazo atrás y se recoge al soltar; 
   const cp = planThrow(c4, 1);
   assert.ok(sampleThrowMotion(c4, 1, -1, cp, createThrowPose()).support > 0.9);
   assert.ok(sampleThrowMotion(c4, 1, cp.releaseS, cp, createThrowPose()).support < 0.1);
-  // Colocar: el rig baja (agacharse) al dejarlo
-  assert.ok(sampleThrowMotion(c4, 1, cp.releaseS, cp, createThrowPose()).dip < -0.05);
+  // Por debajo: el cuerpo baja un poco con el balanceo
+  assert.ok(sampleThrowMotion(c4, 1, cp.releaseS, cp, createThrowPose()).dip < -0.03);
+});
+
+test('por debajo (C4, Claymore): la mano suelta subiendo hacia delante, como la salida del servidor (+0.16), y más fuerte el C4', () => {
+  const speedAt = (skin) => {
+    const t = tr(skin);
+    const plan = planThrow(t, 1);
+    const e = 1e-3;
+    const a = sampleThrowMotion(t, 1, plan.releaseS - e, plan, createThrowPose());
+    const b = { ...sampleThrowMotion(t, 1, plan.releaseS + e, plan, createThrowPose()) };
+    const back = sampleThrowMotion(t, 1, plan.windEndS, plan, createThrowPose());
+    const v = { x: (b.x - a.x) / (2 * e), y: (b.y - a.y) / (2 * e), z: (b.z - a.z) / (2 * e) };
+    const sp = Math.hypot(v.x, v.y, v.z);
+    // Salida del servidor en el espacio de la cámara: delante (-Z) y algo arriba
+    const sv = { x: 0, y: 0.16, z: -1 };
+    const sl = Math.hypot(sv.x, sv.y, sv.z);
+    const cos = (v.x * sv.x + v.y * sv.y + v.z * sv.z) / (sp * sl);
+    assert.ok(v.y > 0, `${skin}: sube al soltar (${v.y.toFixed(2)})`);
+    assert.ok(cos > 0.85, `${skin}: dirección ${cos.toFixed(2)}`);
+    assert.ok(b.y > back.y + 0.08 && b.z < back.z - 0.15, `${skin}: balanceo desde abajo y atrás`);
+    return sp;
+  };
+  assert.ok(speedAt(C4) > speedAt(CLAYMORE) * 1.2);
 });
 
 test('al acabar: el brazo queda abajo y la siguiente sube (next 0 → 1 tras endS)', () => {

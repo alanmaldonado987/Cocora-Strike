@@ -234,6 +234,7 @@ export const weaponMethods = {
 
   /** Tecla 9: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
   selectOrCycleThrowable() {
+    if (this.throwPending && !this.throwPending.sent) return; // el que se está lanzando es el que sale (grenadeThrow.js)
     const owned = WEAPON_VARIANTS.throwable.map((v) => v.id).filter((t) => (this.throwables?.[t] || 0) > 0);
     if (owned.length === 0) return;
     const current = this.weaponSkins?.throwable;

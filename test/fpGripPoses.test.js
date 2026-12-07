@@ -199,3 +199,18 @@ test('composePose: una capa de un dedo solo cambia ese dedo; stepPose llega al o
   slerpAt(a, a, b, 0, 0.5);
   assert.ok(Math.abs(2 * Math.acos(Math.abs(a[3])) - Math.PI / 4) < 1e-6);
 });
+
+test('agarres: la mano que suelta el explosivo (release) queda más abierta que la abierta de siempre', () => {
+  // Distancia angular total de los dedos a la empuñadura cerrada (rifle): más lejos = más abierta
+  const far = (q) => {
+    const r = GRIP_POSES.rifle.R;
+    let sum = 0;
+    for (let i = 0; i < FINGER_BONES.length; i++) {
+      const d = Math.abs(q[i * 4] * r[i * 4] + q[i * 4 + 1] * r[i * 4 + 1] + q[i * 4 + 2] * r[i * 4 + 2] + q[i * 4 + 3] * r[i * 4 + 3]);
+      sum += 2 * Math.acos(Math.min(1, d));
+    }
+    return sum;
+  };
+  assert.ok(GRIP_POSES.release, 'existe');
+  assert.ok(far(GRIP_POSES.release.R) > far(GRIP_POSES.open.R) * 1.25, `${far(GRIP_POSES.release.R)} vs ${far(GRIP_POSES.open.R)}`);
+});

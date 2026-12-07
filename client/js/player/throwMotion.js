@@ -11,7 +11,9 @@
 //    el proyectil del mundo arranca de ahí);
 //  - seguir (el brazo sigue hacia delante y abajo cruzando, el cuerpo gira, la izquierda se recoge) y recuperar (el brazo
 //    baja fuera de la vista; después sube el siguiente si queda).
-//  - C4 y Claymore (`place`): bajar agachándose con las dos manos, dejarlo por delante con un empujón, apretar y volver.
+//  - C4 y Claymore (`underhand`): el servidor los lanza (10 y 5 m/s, un poco hacia arriba, caen a unos metros): se
+//    sostienen delante con las dos manos, el brazo baja atrás y se balancea hacia delante soltándolos por debajo,
+//    subiendo en la dirección de esa salida (más fuerte el C4), y la mano abierta sigue hacia arriba.
 // Las poses son desplazamientos del pivote del explosivo (m, espacio de la cámara del arma: +X derecha, +Y arriba, -Z
 // delante) y giros (rad) sobre la cadera, más el giro del cuerpo (twist, guiñada de los brazos) y lo que baja (dip).
 // Curvas: Hermite cúbicas con velocidad nula en los extremos de cada gesto y velocidad máxima al soltar; el giro de la
@@ -29,7 +31,8 @@ export const PIN_PULL_S = 0.42;
  * - quickPinS / quickCockS: lo que faltaba de la anilla y del brazo atrás, comprimido al soltar (el encendido usa
  *   fpArmsClips.LIGHT_QUICK_S, el mismo de stepLightTime).
  * - windS: impulso (un poco más atrás); whipS: latigazo hasta soltar; followS: seguir; recoverS: bajar.
- * - placeReachS: agacharse y dejarlo (C4, Claymore); placePressS: apretar; placeBackS: volver.
+ * - underBackS: por debajo, el brazo baja atrás; underSwingS: balanceo hasta soltar (C4, Claymore); underFollowS: la
+ *   mano sigue hacia arriba.
  * - rotLagS: la muñeca llega a su giro de soltar este tiempo después de la mano.
  */
 export const THROW_TIMING = Object.freeze({
@@ -41,9 +44,9 @@ export const THROW_TIMING = Object.freeze({
   whipS: 0.07,
   followS: 0.2,
   recoverS: 0.3,
-  placeReachS: 0.34,
-  placePressS: 0.2,
-  placeBackS: 0.32,
+  underBackS: 0.16,
+  underSwingS: 0.12,
+  underFollowS: 0.18,
   rotLagS: 0.025
 });
 const T = THROW_TIMING;
@@ -52,9 +55,9 @@ const T = THROW_TIMING;
 const PIN_SKINS = new Set(['v2:granada-fragmentacion', 'v2:granada-aturdidora', 'v2:granada-humo']);
 
 /**
- * @typedef {{ style: 'overhand' | 'place', prep: 'pin' | 'light' | 'none', spoon: boolean }} ThrowTraits
- * style: por encima del hombro o colocar; prep: qué hace la izquierda antes (anilla, mechero o nada); spoon: la cuchara
- * sale volando al soltar.
+ * @typedef {{ style: 'overhand' | 'underhand', prep: 'pin' | 'light' | 'none', spoon: boolean, toss: number }} ThrowTraits
+ * style: por encima del hombro o por debajo; prep: qué hace la izquierda antes (anilla, mechero o nada); spoon: la
+ * cuchara sale volando al soltar; toss: velocidad de salida del servidor (m/s, EXPLOSIVES.throwSpeed).
  */
 
 /**
@@ -63,10 +66,11 @@ const PIN_SKINS = new Set(['v2:granada-fragmentacion', 'v2:granada-aturdidora', 
  * @returns {ThrowTraits}
  */
 export function throwTraits(skin, cfg) {
-  if (cfg && (cfg.kind === 'mine' || cfg.bounce === false)) return { style: 'place', prep: 'none', spoon: false };
-  if (needsLighter(skin)) return { style: 'overhand', prep: 'light', spoon: false };
-  if (PIN_SKINS.has(skin)) return { style: 'overhand', prep: 'pin', spoon: true };
-  return { style: 'overhand', prep: 'none', spoon: false };
+  const toss = cfg?.throwSpeed || 0;
+  if (cfg && (cfg.kind === 'mine' || cfg.bounce === false)) return { style: 'underhand', prep: 'none', spoon: false, toss };
+  if (needsLighter(skin)) return { style: 'overhand', prep: 'light', spoon: false, toss };
+  if (PIN_SKINS.has(skin)) return { style: 'overhand', prep: 'pin', spoon: true, toss };
+  return { style: 'overhand', prep: 'none', spoon: false, toss };
 }
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -83,7 +87,7 @@ const prepQuick = (tr) => (tr.prep === 'pin' ? T.quickPinS : tr.prep === 'light'
  * @param {number} heldS
  */
 export function holdProgress(tr, heldS) {
-  if (tr.style === 'place') return { prep: 1, cock: 1 };
+  if (tr.style === 'underhand') return { prep: 1, cock: 1 };
   const full = prepFull(tr);
   const h = heldS > 0 ? heldS : 0;
   return { prep: full > 0 ? clamp01(h / full) : 1, cock: clamp01((h - full) / T.cockS) };
@@ -98,17 +102,17 @@ export function holdProgress(tr, heldS) {
  */
 export function throwReleaseDelayS(tr, heldS, burnt = false) {
   if (burnt) return 0;
-  if (tr.style === 'place') return T.placeReachS;
+  if (tr.style === 'underhand') return T.underBackS + T.underSwingS;
   const { prep, cock } = holdProgress(tr, heldS);
   return (1 - prep) * prepQuick(tr) + (1 - cock) * T.quickCockS + T.windS + T.whipS;
 }
 
 /**
- * @typedef {{ style: 'overhand' | 'place', heldS: number, readyFrom: number, prepFrom: number, cockFrom: number,
- *   prepEndS: number, cockEndS: number, windEndS: number, releaseS: number, followEndS: number, pressEndS: number,
+ * @typedef {{ style: 'overhand' | 'underhand', toss: number, heldS: number, readyFrom: number, prepFrom: number,
+ *   cockFrom: number, prepEndS: number, cockEndS: number, windEndS: number, releaseS: number, followEndS: number,
  *   endS: number, returnS: number, burnt: boolean }} ThrowPlan
  * Instantes (s desde que se suelta el botón): prepEndS fin de preparar, cockEndS brazo atrás, windEndS impulso,
- * releaseS soltar, followEndS fin de seguir (pressEndS al colocar), endS fin (sube el siguiente); returnS: con G se
+ * (por debajo: brazo abajo atrás), releaseS soltar, followEndS fin de seguir, endS fin (sube el siguiente); returnS: con G se
  * vuelve al arma de antes.
  */
 
@@ -125,14 +129,15 @@ export function planThrow(tr, heldS, burnt = false) {
   const { prep, cock } = holdProgress(tr, h);
   /** @type {ThrowPlan} */
   const p = {
-    style: tr.style, heldS: h, readyFrom, prepFrom: prep, cockFrom: cock, prepEndS: 0, cockEndS: 0, windEndS: 0,
-    releaseS: 0, followEndS: 0, pressEndS: 0, endS: 0, returnS: 0, burnt: Boolean(burnt)
+    style: tr.style, toss: tr.toss || 0, heldS: h, readyFrom, prepFrom: prep, cockFrom: cock, prepEndS: 0, cockEndS: 0, windEndS: 0,
+    releaseS: 0, followEndS: 0, endS: 0, returnS: 0, burnt: Boolean(burnt)
   };
-  if (tr.style === 'place') {
-    p.releaseS = burnt ? 0 : T.placeReachS;
-    p.pressEndS = p.followEndS = p.releaseS + T.placePressS;
-    p.endS = p.pressEndS + T.placeBackS;
-    p.returnS = p.pressEndS;
+  if (tr.style === 'underhand') {
+    p.windEndS = burnt ? 0 : T.underBackS;
+    p.releaseS = burnt ? 0 : T.underBackS + T.underSwingS;
+    p.followEndS = p.releaseS + T.underFollowS;
+    p.endS = p.followEndS + T.recoverS;
+    p.returnS = p.followEndS;
     return p;
   }
   if (!burnt) {
@@ -169,22 +174,34 @@ export const OVERHAND_KEYS = Object.freeze({
   ready: K([-0.03, 0.06, 0.04], [0.05, 0, 0.12]),
   // Arriba a la derecha, a la vista (el hombro derecho del pack queda detrás de la cámara: la mano no puede ir más atrás
   // sin salir de la pantalla) y más atrás en el impulso
-  cocked: K([-0.02, 0.2, 0.04], [0.5, -0.25, -0.3]),
-  wind: K([0.02, 0.22, 0.08], [0.75, -0.3, -0.35]),
+  cocked: K([-0.04, 0.15, 0.03], [0.45, -0.25, -0.3]),
+  wind: K([-0.01, 0.18, 0.08], [0.7, -0.3, -0.35]),
   // Suelta delante y arriba, al alcance del brazo (sin estirar el hombro), y sigue cruzando hacia abajo a la izquierda
-  release: K([-0.05, 0.23, -0.06], [-0.35, 0.1, 0.05], [-1.2, -0.5, -2.4], [-11, 2.5, 3]),
-  follow: K([-0.18, -0.08, -0.02], [-1.1, 0.3, 0.6]),
+  release: K([-0.06, 0.15, -0.07], [-0.35, 0.1, 0.05], [-1.1, -1.4, -1.9], [-11, 2.5, 3]),
+  follow: K([-0.15, -0.21, 0.01], [-1.1, 0.3, 0.6]),
   down: K([-0.08, -0.4, 0.1], [-0.8, 0.2, 0.3])
 });
-/** Colocar (C4, Claymore): delante abajo con las dos manos, bajar agachándose y dejarlo con un empujón, apretar, volver. */
-export const PLACE_KEYS = Object.freeze({
+/**
+ * Por debajo (C4, Claymore): delante abajo con las dos manos, el brazo baja atrás, se balancea hacia delante y suelta
+ * subiendo (release.v: dirección de la salida del servidor, +0.16 sobre la mira; se escala con underTossK) y la mano
+ * abierta sigue arriba.
+ */
+export const UNDERHAND_KEYS = Object.freeze({
   ready: K([-0.1, 0.03, -0.02], [-0.3, 0.2, 0.1]),
-  // Abajo delante, aún a la vista (al borde inferior), con un empujón hacia delante; después la mano abierta asienta
-  reach: K([-0.14, -0.07, -0.14], [-0.85, 0.15, 0.05], [0, -0.2, -0.8], [-0.6, 0, 0]),
-  press: K([-0.14, -0.1, -0.16], [-0.95, 0.15, 0.05]),
-  back: K([-0.04, -0.42, 0.06], [-0.6, 0.1, 0.1])
+  back: K([-0.03, -0.2, 0.08], [0.35, 0.15, 0.1]),
+  release: K([-0.1, -0.07, -0.2], [-0.35, 0.1, 0.05], [0, 1, -2.6], [-5, 0, 0]),
+  follow: K([-0.1, 0.03, -0.24], [-0.9, 0.1, 0.05]),
+  down: K([-0.04, -0.42, 0.06], [-0.6, 0.1, 0.1])
 });
+/** Fuerza del balanceo por debajo según la salida del servidor (C4 10 m/s → 1.05; Claymore 5 m/s → 0.75). */
+export const underTossK = (toss) => Math.min(1.2, Math.max(0.5, 0.45 + 0.06 * (toss || 10)));
+const _vRel = [0, 0, 0];
 const ZERO3 = Object.freeze([0, 0, 0]);
+/**
+ * Botella y tubo (con mechero) son más altos que una granada: con el brazo atrás se bajan esto (m, x e y) para que el
+ * trapo o la mecha encendidos sigan a la vista; se deshace en el latigazo.
+ */
+const TALL_COCK = Object.freeze([-0.025, -0.065]);
 
 const _a = [0, 0, 0];
 const _b = [0, 0, 0];
@@ -209,9 +226,9 @@ function hermite3(t0, p0, v0, t1, p1, v1, t, out, o) {
 
 /** Pose de mantener (desplazamiento y giro, 6 canales) con el avance de subir (ready), preparar y echar atrás. */
 function holdPose(style, readyU, cock, out) {
-  const keys = style === 'place' ? PLACE_KEYS : OVERHAND_KEYS;
+  const keys = style === 'underhand' ? UNDERHAND_KEYS : OVERHAND_KEYS;
   const r = smooth(0, 1, readyU);
-  const c = style === 'place' ? 0 : smooth(0, 1, cock);
+  const c = style === 'underhand' ? 0 : smooth(0, 1, cock);
   for (let i = 0; i < 3; i++) {
     out[i] = keys.ready.p[i] * r * (1 - c) + OVERHAND_KEYS.cocked.p[i] * c;
     out[i + 3] = keys.ready.r[i] * r * (1 - c) + OVERHAND_KEYS.cocked.r[i] * c;
@@ -253,9 +270,13 @@ export function sampleThrowMotion(tr, heldS, clock, plan, out) {
     const { cock } = holdProgress(tr, h);
     put(out, holdPose(style, readyU, cock, _hold));
     const c = smooth(0, 1, cock);
-    out.twist = style === 'place' ? 0 : -0.1 * c;
-    out.aim = style === 'place' ? 0 : c;
-    out.support = style === 'place' ? smooth(0, 1, readyU) : 0;
+    if (tr.prep === 'light') {
+      out.x += TALL_COCK[0] * c;
+      out.y += TALL_COCK[1] * c;
+    }
+    out.twist = style === 'underhand' ? 0 : -0.1 * c;
+    out.aim = style === 'underhand' ? 0 : c;
+    out.support = style === 'underhand' ? smooth(0, 1, readyU) : 0;
     return out;
   }
   const c = clock;
@@ -263,28 +284,33 @@ export function sampleThrowMotion(tr, heldS, clock, plan, out) {
   out.open = out.released;
   out.done = c >= plan.endS;
   out.hidden = out.released && !out.done;
-  if (style === 'place') {
-    const K0 = holdPose('place', plan.readyFrom, 1, _hold);
-    const P = PLACE_KEYS;
-    if (c < plan.releaseS) {
+  if (style === 'underhand') {
+    const K0 = holdPose('underhand', plan.readyFrom, 1, _hold);
+    const U = UNDERHAND_KEYS;
+    const k = underTossK(plan.toss);
+    for (let i = 0; i < 3; i++) _vRel[i] = U.release.v[i] * k;
+    if (c < plan.windEndS) {
       for (let i = 0; i < 3; i++) {
         _a[i] = K0[i];
         _b[i] = K0[i + 3];
       }
-      hermite3(0, _a, ZERO3, plan.releaseS, P.reach.p, P.reach.v, c, _hold, 0);
-      hermite3(0, _b, ZERO3, plan.releaseS, P.reach.r, P.reach.w, c, _hold, 3);
-    } else if (c < plan.pressEndS) {
-      hermite3(plan.releaseS, P.reach.p, P.reach.v, plan.pressEndS, P.press.p, ZERO3, c, _hold, 0);
-      hermite3(plan.releaseS, P.reach.r, P.reach.w, plan.pressEndS, P.press.r, ZERO3, c, _hold, 3);
+      hermite3(0, _a, ZERO3, plan.windEndS, U.back.p, ZERO3, c, _hold, 0);
+      hermite3(0, _b, ZERO3, plan.windEndS, U.back.r, ZERO3, c, _hold, 3);
+    } else if (c < plan.releaseS) {
+      hermite3(plan.windEndS, U.back.p, ZERO3, plan.releaseS, U.release.p, _vRel, c, _hold, 0);
+      hermite3(plan.windEndS, U.back.r, ZERO3, plan.releaseS, U.release.r, U.release.w, c, _hold, 3);
+    } else if (c < plan.followEndS) {
+      hermite3(plan.releaseS, U.release.p, _vRel, plan.followEndS, U.follow.p, ZERO3, c, _hold, 0);
+      hermite3(plan.releaseS, U.release.r, U.release.w, plan.followEndS, U.follow.r, ZERO3, c, _hold, 3);
     } else {
-      hermite3(plan.pressEndS, P.press.p, ZERO3, plan.endS, P.back.p, ZERO3, c, _hold, 0);
-      hermite3(plan.pressEndS, P.press.r, ZERO3, plan.endS, P.back.r, ZERO3, c, _hold, 3);
+      hermite3(plan.followEndS, U.follow.p, ZERO3, plan.endS, U.down.p, ZERO3, c, _hold, 0);
+      hermite3(plan.followEndS, U.follow.r, ZERO3, plan.endS, U.down.r, ZERO3, c, _hold, 3);
     }
     put(out, _hold);
     out.twist = 0;
     out.aim = 0;
-    out.dip = -0.12 * smooth(0, plan.releaseS, c) * (1 - smooth(plan.pressEndS, plan.endS, c));
-    out.support = smooth(0, 1, plan.readyFrom) * (1 - smooth(0, plan.releaseS * 0.7, c));
+    out.dip = -0.05 * smooth(0, plan.windEndS, c) * (1 - smooth(plan.followEndS, plan.endS, c));
+    out.support = smooth(0, 1, plan.readyFrom) * (1 - smooth(0, Math.max(1e-3, plan.windEndS) * 0.8, c));
     return out;
   }
   const O = OVERHAND_KEYS;
@@ -312,6 +338,11 @@ export function sampleThrowMotion(tr, heldS, clock, plan, out) {
     put(out, _hold);
   }
   const ck = smooth(0, 1, cockNow);
+  if (tr.prep === 'light') {
+    const tall = ck * (1 - smooth(plan.windEndS, plan.releaseS, c));
+    out.x += TALL_COCK[0] * tall;
+    out.y += TALL_COCK[1] * tall;
+  }
   // Cuerpo: gira a la derecha con el brazo atrás y a la izquierda con el latigazo; baja un poco al seguir
   const swing = smooth(plan.windEndS, plan.followEndS - 0.05, c);
   const back = -0.1 * ck - 0.04 * smooth(plan.cockEndS, plan.windEndS, c);

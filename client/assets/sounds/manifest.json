@@ -189,14 +189,6 @@
   "amb_fire": [
    "ambient/fire_loop.flac"
   ],
-  "shot_lmg_m60": [
-   "shots/lmg_m60_1.wav",
-   "shots/lmg_m60_2.wav"
-  ],
-  "shot_hmg_m2": [
-   "shots/hmg_m2_1.wav",
-   "shots/hmg_m2_2.wav"
-  ],
   "stun_ring": [
    "player/tinnitus.wav"
   ],
@@ -223,65 +215,171 @@
   ],
   "shot_pistol": [
    "shots/pistol_1.wav",
-   "shots/pistol_2.wav",
-   "shots/pistol_3.wav"
+   "shots/pistol_2.wav"
+  ],
+  "shot_pistol_own": [
+   "shots/pistol_own_1.wav",
+   "shots/pistol_own_2.wav"
+  ],
+  "shot_pistol_far": [
+   "shots/pistol_far_1.wav"
+  ],
+  "shot_pistol_sup": [
+   "shots/pistol_sup_1.wav"
+  ],
+  "shot_pistol_sup_far": [
+   "shots/pistol_sup_far_1.wav"
   ],
   "shot_revolver": [
    "shots/revolver_1.wav",
    "shots/revolver_2.wav"
   ],
+  "shot_revolver_own": [
+   "shots/revolver_own_1.wav",
+   "shots/revolver_own_2.wav"
+  ],
+  "shot_revolver_far": [
+   "shots/revolver_far_1.wav"
+  ],
   "shot_shotgun": [
    "shots/shotgun_1.wav",
    "shots/shotgun_2.wav"
+  ],
+  "shot_shotgun_own": [
+   "shots/shotgun_own_1.wav",
+   "shots/shotgun_own_2.wav"
+  ],
+  "shot_shotgun_far": [
+   "shots/shotgun_far_1.wav"
   ],
   "shot_smg": [
    "shots/smg_1.wav",
    "shots/smg_2.wav",
    "shots/smg_3.wav"
   ],
+  "shot_smg_own": [
+   "shots/smg_own_1.wav",
+   "shots/smg_own_2.wav"
+  ],
   "shot_smg_far": [
    "shots/smg_far_1.wav",
    "shots/smg_far_2.wav"
   ],
+  "shot_smg_sup": [
+   "shots/smg_sup_1.wav",
+   "shots/smg_sup_2.wav"
+  ],
+  "shot_smg_sup_far": [
+   "shots/smg_sup_far_1.wav"
+  ],
   "shot_assault_rifle": [
    "shots/assault_rifle_1.wav",
-   "shots/assault_rifle_2.wav"
+   "shots/assault_rifle_2.wav",
+   "shots/assault_rifle_3.wav"
+  ],
+  "shot_assault_rifle_own": [
+   "shots/assault_rifle_own_1.wav",
+   "shots/assault_rifle_own_2.wav"
   ],
   "shot_assault_rifle_far": [
    "shots/assault_rifle_far_1.wav",
    "shots/assault_rifle_far_2.wav"
   ],
+  "shot_assault_rifle_sup": [
+   "shots/assault_rifle_sup_1.wav",
+   "shots/assault_rifle_sup_2.wav"
+  ],
+  "shot_assault_rifle_sup_far": [
+   "shots/assault_rifle_sup_far_1.wav"
+  ],
   "shot_rifle": [
    "shots/rifle_1.wav",
    "shots/rifle_2.wav",
-   "shots/rifle_3.wav",
-   "shots/rifle_4.wav"
+   "shots/rifle_3.wav"
+  ],
+  "shot_rifle_own": [
+   "shots/rifle_own_1.wav",
+   "shots/rifle_own_2.wav"
   ],
   "shot_rifle_far": [
    "shots/rifle_far_1.wav",
    "shots/rifle_far_2.wav"
   ],
+  "shot_rifle_sup": [
+   "shots/rifle_sup_1.wav",
+   "shots/rifle_sup_2.wav"
+  ],
+  "shot_rifle_sup_far": [
+   "shots/rifle_sup_far_1.wav"
+  ],
   "shot_sniper": [
    "shots/sniper_1.wav",
-   "shots/sniper_2.wav",
-   "shots/sniper_3.wav",
-   "shots/sniper_4.wav"
+   "shots/sniper_2.wav"
   ],
-  "shot_pistol_far": [
-   "shots/pistol_far_1.wav",
-   "shots/pistol_far_2.wav"
-  ],
-  "shot_revolver_far": [
-   "shots/revolver_far_1.wav",
-   "shots/revolver_far_2.wav"
-  ],
-  "shot_shotgun_far": [
-   "shots/shotgun_far_1.wav",
-   "shots/shotgun_far_2.wav"
+  "shot_sniper_own": [
+   "shots/sniper_own_1.wav",
+   "shots/sniper_own_2.wav"
   ],
   "shot_sniper_far": [
-   "shots/sniper_far_1.wav",
-   "shots/sniper_far_2.wav"
+   "shots/sniper_far_1.wav"
+  ],
+  "shot_sniper_sup": [
+   "shots/sniper_sup_1.wav"
+  ],
+  "shot_sniper_sup_far": [
+   "shots/sniper_sup_far_1.wav"
+  ],
+  "shot_lmg_m60": [
+   "shots/lmg_m60_1.wav",
+   "shots/lmg_m60_2.wav",
+   "shots/lmg_m60_3.wav"
+  ],
+  "shot_lmg_m60_own": [
+   "shots/lmg_m60_own_1.wav",
+   "shots/lmg_m60_own_2.wav"
+  ],
+  "shot_lmg_m60_far": [
+   "shots/lmg_m60_far_1.wav",
+   "shots/lmg_m60_far_2.wav"
+  ],
+  "shot_hmg_m2": [
+   "shots/hmg_m2_1.wav",
+   "shots/hmg_m2_2.wav",
+   "shots/hmg_m2_3.wav"
+  ],
+  "shot_hmg_m2_own": [
+   "shots/hmg_m2_own_1.wav",
+   "shots/hmg_m2_own_2.wav"
+  ],
+  "shot_hmg_m2_far": [
+   "shots/hmg_m2_far_1.wav"
   ]
+ },
+ "gains": {
+  "shot_pistol": 1.5,
+  "shot_pistol_own": 3,
+  "shot_revolver": 1.5,
+  "shot_revolver_own": 3.5,
+  "shot_revolver_far": 2,
+  "shot_shotgun": 2.5,
+  "shot_shotgun_own": 4,
+  "shot_shotgun_far": 1,
+  "shot_smg": 1.5,
+  "shot_smg_own": 3.5,
+  "shot_assault_rifle": 2.5,
+  "shot_assault_rifle_own": 4,
+  "shot_assault_rifle_far": 1,
+  "shot_rifle": 1.5,
+  "shot_rifle_own": 3,
+  "shot_rifle_far": 3.5,
+  "shot_sniper": 2,
+  "shot_sniper_own": 3.5,
+  "shot_sniper_far": 0.5,
+  "shot_lmg_m60": 1,
+  "shot_lmg_m60_own": 2,
+  "shot_lmg_m60_far": 0.5,
+  "shot_hmg_m2": 1.5,
+  "shot_hmg_m2_own": 1.5,
+  "shot_hmg_m2_far": 1
  }
 }

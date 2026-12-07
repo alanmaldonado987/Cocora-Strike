@@ -17,8 +17,10 @@ let _manifest = null;
  * Bucles largos de ambiente y motor: se decodifican a 24 kHz en vez de la frecuencia del contexto (48 kHz). Son
  * sonidos de fondo sin agudos importantes y ocupan casi la mitad de la memoria del banco (el bosque, 45 s en
  * estéreo, pasaba de 17 MB); así el banco decodificado baja de ~48 a ~36 MB sin tocar armas ni impactos.
+ * Lo mismo los disparos lejanos (_far, _sup_far): suenan desde 60 m (30 m silenciados), donde el aire y el filtro
+ * de distancia ya se comieron lo de encima de 12 kHz.
  */
-export const LOW_RATE_SAMPLE = /^(amb_|plane_engine$)/;
+export const LOW_RATE_SAMPLE = /^(amb_|plane_engine$|shot_\w+_far$)/;
 const LOW_RATE_HZ = 24000;
 
 export const sampleBankMethods = {
@@ -39,6 +41,8 @@ export const sampleBankMethods = {
       console.warn('[audio] sin manifiesto de sonidos grabados:', err?.message || err);
       return;
     }
+    // Ganancia de mezcla por muestra (dB): lo que a un disparo no le cupo bajo el techo de pico del archivo
+    this.sampleGains = new Map(Object.entries(_manifest.gains || {}).map(([name, db]) => [name, 10 ** (Number(db) / 20)]));
     const jobs = [];
     for (const [name, files] of Object.entries(_manifest.samples || {})) {
       jobs.push(
@@ -75,11 +79,14 @@ export const sampleBankMethods = {
 
   /**
    * Reproduce una variante de una muestra con atenuación por distancia y paneo estéreo.
+   * lowpass: corte en Hz (0 = sin filtro); sin darlo, el filtro por distancia de siempre (desde 20 m).
+   * output: nodo de destino propio (p. ej. la sala del disparo en primera persona) en vez del bus con paneo.
+   * La voz creada queda en this._lastSampleVoice (los disparos la marcan para cortar colas en ráfaga).
    * @returns {boolean} false si la muestra no está disponible (el llamador usa el sonido sintetizado)
    */
   playSample(
     name,
-    { volume = 1, distance = 0, maxHear = 120, sourcePos = null, pitch = 1, jitter = 0.05, when = 0, lowpass = 0, priority = null } = {}
+    { volume = 1, distance = 0, maxHear = 120, sourcePos = null, pitch = 1, jitter = 0.05, when = 0, lowpass = null, priority = null, output = null } = {}
   ) {
     const list = this.samples?.get(name);
     if (!this.ctx || this.muted || !list) return false;
@@ -92,9 +99,9 @@ export const sampleBankMethods = {
     const gain = this.ctx.createGain();
     // Atenuación suave (cuadrática) y algo de pérdida de agudos con la distancia, como en el sonido real
     const atten = Math.max(0.03, 1 - distance / maxHear);
-    gain.gain.value = volume * atten * atten;
+    gain.gain.value = volume * (this.sampleGains?.get(name) ?? 1) * atten * atten;
     let tail = gain;
-    const cutoff = lowpass || (distance > 20 ? Math.max(900, 16000 * (1 - distance / maxHear)) : 0);
+    const cutoff = lowpass ?? (distance > 20 ? Math.max(900, 16000 * (1 - distance / maxHear)) : 0);
     src.connect(gain);
     if (cutoff) {
       const f = this.ctx.createBiquadFilter();
@@ -103,9 +110,10 @@ export const sampleBankMethods = {
       gain.connect(f);
       tail = f;
     }
-    this._connectSpatialTarget(tail, distance > 0.25 ? sourcePos : null);
+    if (output) tail.connect(output);
+    else this._connectSpatialTarget(tail, distance > 0.25 ? sourcePos : null);
     const dur = src.buffer.duration / src.playbackRate.value;
-    this._acquireVoiceSlot(src, gain, t, t + dur, distance, priority);
+    this._lastSampleVoice = this._acquireVoiceSlot(src, gain, t, t + dur, distance, priority);
     src.start(t);
     return true;
   },

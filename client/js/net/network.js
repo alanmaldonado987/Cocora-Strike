@@ -28,6 +28,8 @@ const _lodFrustum = new Frustum();
 const _lodProjView = new Matrix4();
 const _lodSphere = new Sphere(undefined, 1.3);
 const _plateWorldPos = new Vector3();
+/** ms de creación de avatares por instantánea (el primero siempre entra): ~2-4 avatares; el resto, en las siguientes. */
+export const AVATAR_CREATE_BUDGET_MS = 10;
 
 // Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
 // Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
@@ -306,11 +308,17 @@ export class NetworkManager {
       }
     }
 
+    // Avatares nuevos de una vez (28 muñecos de práctica al aterrizar, toda la sala al empezar): con un presupuesto por
+    // instantánea; los que no caben se crean con las siguientes (20 por segundo) en vez de congelar un fotograma
+    const createStart = performance.now();
+    let created = 0;
     for (const [id, pData] of Object.entries(playersObj)) {
       if (id === this.selfId) continue;
 
       let entry = this.remotePlayers.get(id);
       if (!entry) {
+        if (created > 0 && performance.now() - createStart > AVATAR_CREATE_BUDGET_MS) continue;
+        created++;
         // Cada rival/aliado se ve con el personaje, paracaídas y apariencia de armas que eligió (viaja en el snapshot)
         const avatar = createVoxelAvatar(
           pData.name,

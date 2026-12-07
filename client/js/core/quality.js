@@ -246,13 +246,21 @@ export function shadowDepthMaterialFor(object, material, shared) {
   return d;
 }
 
+/** Hijos por unidad de compilación del precalentado y objetos a partir de los que un grupo se abre en unidades. */
+const WARM_UNIT = 12;
+const WARM_UNIT_OBJECTS = 150;
+/** Tramo máximo (ms) de compilación antes de ceder el hilo. */
+const WARM_SLICE_MS = 8;
+
 /**
  * @param {object} deps
  * @param {() => THREE.WebGLRenderTarget | null} [deps.getSceneTarget] dónde se dibuja la escena (textura del
  *   reescalado o null = canvas): cambia la variante de cada shader, así que hay que compilar para ese destino
  * @param {() => Array<{ scene: THREE.Scene, camera: THREE.Camera }>} [deps.extraScenes] otras escenas al canvas
+ * @param {() => Array<THREE.Object3D | null | undefined>} [deps.warmGroups] grupos ocultos que la cola de calentamiento
+ *   dibuja una vez entera (queueMapWarmUp)
  */
-export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, getSceneTarget, extraScenes }) {
+export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, getSceneTarget, extraScenes, warmGroups }) {
   // Prepara la GPU antes de que algo se vea, para que no se congele el juego la primera vez que se
   // dibuja algo (al saltar del avión se congelaba ~0.8-1 s y al abrir el paracaídas ~0.2 s):
   //  1) warmUpGpu(): compila los shaders de todos los objetos, también de los ocultos (paracaídas,
@@ -300,22 +308,58 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       }
     };
 
-    // Unidades de trabajo: cada hijo de la escena, y los grupos grandes de a 40 objetos
+    // Unidades de trabajo: cada hijo de la escena; los grupos (sin material propio) con muchos objetos se abren hasta
+    // dos niveles más y sus hijos van de a WARM_UNIT. Con unidades enteras de 40 hijos (p. ej. todo el botín o la
+    // fauna) un solo tramo pasaba de 200 ms al empezar la partida en la Iris Xe (tarea 14b)
     const units = [];
-    for (const child of scene.children) {
-      if (child.children.length > 40) {
-        for (let i = 0; i < child.children.length; i += 40) units.push(child.children.slice(i, i + 40));
-      } else {
-        units.push([child]);
+    const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
+    const heavy = (o) => {
+      if (o.children.length > 40) return true;
+      let n = 0;
+      o.traverse(() => {
+        n++;
+      });
+      return n > WARM_UNIT_OBJECTS;
+    };
+    const addUnits = (obj, depth) => {
+      if (isDrawable(obj) || depth >= 3 || obj.children.length === 0 || !heavy(obj)) {
+        units.push([obj]);
+        return;
       }
-    }
+      let chunk = [];
+      for (const c of obj.children) {
+        if (!isDrawable(c) && c.children.length > 0 && heavy(c)) {
+          addUnits(c, depth + 1);
+          continue;
+        }
+        chunk.push(c);
+        if (chunk.length >= WARM_UNIT) {
+          units.push(chunk);
+          chunk = [];
+        }
+      }
+      if (chunk.length) units.push(chunk);
+    };
+    for (const child of scene.children) addUnits(child, 0);
     const sceneTarget = getSceneTarget ? getSceneTarget() : null;
     const withShadows = renderer.isWebGLRenderer && renderer.shadowMap?.enabled;
+    // Referencia para compile: la escena de verdad (niebla, entorno; heredados) pero que solo "contiene" sus luces. three
+    // recorre entera la escena de referencia en cada compile para juntar las luces: con cientos de unidades eran
+    // fotogramas de 0.2-0.3 s al empezar la partida (tarea 14b). Mismas luces = mismos programas.
+    const sceneLights = [];
+    scene.traverseVisible((o) => {
+      if (o.isLight) sceneLights.push(o);
+    });
+    const lightsRef = Object.create(scene);
+    lightsRef.traverseVisible = (fn) => {
+      for (let i = 0; i < sceneLights.length; i++) fn(sceneLights[i]);
+    };
     const shared = new Map();
     const shadowTarget = withShadows ? new THREE.WebGLRenderTarget(1, 1) : null;
+    let sliceStart = performance.now();
 
     for (const unit of units) {
-      for (const object of unit) compileOn(object, camera, sceneTarget, scene);
+      for (const object of unit) compileOn(object, camera, sceneTarget, lightsRef);
       // Programas de la pasada de sombras (compile de three no los prepara): por un instante cada objeto que
       // proyecta sombra lleva su material de profundidad, sin niebla y hacia una textura, como en esa pasada.
       if (withShadows) {
@@ -340,7 +384,7 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
           const fog = scene.fog;
           scene.fog = null;
           try {
-            for (const object of unit) compileOn(object, camera, shadowTarget, scene);
+            for (const object of unit) compileOn(object, camera, shadowTarget, lightsRef);
           } finally {
             scene.fog = fog;
             for (const [o, m] of swapped) o.material = m;
@@ -348,7 +392,11 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
         }
         for (const [o, m] of bare) o.material = m;
       }
-      await yieldNow();
+      // Se cede cuando el tramo pasa de WARM_SLICE_MS (unidades pequeñas seguidas van en el mismo tramo)
+      if (performance.now() - sliceStart > WARM_SLICE_MS) {
+        await yieldNow();
+        sliceStart = performance.now();
+      }
     }
     localPlayer.fpRig?.addWarmUpAttachments?.(); // miras y silenciador GLB (ya precargados) para el primer arma con mira
     compileOn(localPlayer.fpRig?.scene, localPlayer.fpRig?.camera, null, localPlayer.fpRig?.scene);
@@ -382,6 +430,14 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     for (const t of world.foliageTiles || []) {
       warmQueue.push(t.hi);
       if (t.lo) warmQueue.push(t.lo);
+    }
+    // Grupos ocultos que solo están para esto (avatares de muestra, player/avatarWarmUp.js): todo lo dibujable, lo
+    // primero que sale de la cola. Con ANGLE (D3D11) compilar no basta: el primer dibujo de cada programa aún
+    // enlazaba ~100 ms en la Iris Xe (y sube sus texturas); así ocurre con la pantalla de carga o al empezar
+    for (const group of warmGroups ? warmGroups() : []) {
+      group?.traverse((o) => {
+        if (isDrawable(o)) warmQueue.push(o);
+      });
     }
   }
 

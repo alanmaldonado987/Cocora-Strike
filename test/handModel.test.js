@@ -77,3 +77,24 @@ test('agarre: los dedos se cierran hacia la palma y el índice queda más suelto
   const mid = g.Right.fingers[1].bones[0].quaternion;
   assert.ok(idx.angleTo(g.Right.fingers[0].rest) < mid.angleTo(g.Right.fingers[1].rest), 'índice más suelto');
 });
+
+test('manos de cinco dedos: la geometría se arma una vez por medida de mano y la comparten los avatares iguales', () => {
+  const a = fakeBody();
+  const b = fakeBody();
+  const ga = attachFingerHands(a.bones, a.body);
+  const gb = attachFingerHands(b.bones, b.body);
+  // Mismo cuerpo (mismas medidas): la misma geometría (crear 28 muñecos de práctica armaba 28 veces ~30 cápsulas)
+  assert.equal(ga.mesh.geometry, gb.mesh.geometry);
+  assert.equal(ga.shared, true);
+  // ...pero cada uno con sus huesos, su esqueleto y su material (opacidad y destello por avatar)
+  assert.notEqual(ga.mesh.skeleton, gb.mesh.skeleton);
+  assert.notEqual(ga.material, gb.material);
+  assert.equal(gb.mesh.skeleton.bones.length, ga.mesh.skeleton.bones.length);
+  for (let i = 0; i < ga.mesh.skeleton.bones.length; i++) assert.equal(gb.mesh.skeleton.bones[i].name, ga.mesh.skeleton.bones[i].name);
+  // Otra mano (más grande): otra geometría
+  const c = fakeBody();
+  for (const side of ['Right', 'Left']) c.bones.get(`${side}HandFingers1`).position.set(0, 0.13, 0);
+  const gc = attachFingerHands(c.bones, c.body);
+  assert.notEqual(gc.mesh.geometry, ga.mesh.geometry);
+  assert.ok(gc.mesh.geometry.attributes.position.count === ga.mesh.geometry.attributes.position.count);
+});

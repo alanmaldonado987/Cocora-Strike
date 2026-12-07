@@ -50,7 +50,8 @@ import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
-import { configureVehicleModels } from './world/vehicleModels.js';
+import { configureVehicleModels, createVehicleModel } from './world/vehicleModels.js';
+import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
@@ -79,6 +80,7 @@ import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
+import { createAvatarWarmGroup } from './player/avatarWarmUp.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -174,6 +176,8 @@ const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
 localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
 
+/** Grupos ocultos que la cola de calentamiento dibuja una vez (avatares de muestra, materiales de las explosiones). */
+const warmGroupList = [];
 const gpuWarmUp = createGpuWarmUp({
   renderer,
   scene,
@@ -182,7 +186,9 @@ const gpuWarmUp = createGpuWarmUp({
   world,
   // Con el reescalado la escena se dibuja en una textura (otra variante de cada shader que en el canvas)
   getSceneTarget: () => (upscaler && upscaler.scale < 0.999 ? upscaler.target : null),
-  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }] : [])
+  extraScenes: () => (upscaler ? [{ scene: upscaler.quadScene, camera: upscaler.quadCamera }] : []),
+  // Avatares de muestra (abajo): también se dibujan una vez con el mapa (programas de verdad y texturas en la GPU)
+  warmGroups: () => warmGroupList
 });
 
 // Modo depuración (?debug en la URL): expone objetos internos para medir rendimiento desde la consola.
@@ -196,6 +202,13 @@ if (new URLSearchParams(window.location.search).has('debug')) {
 // responde mientras tanto.
 let gpuReady = false;
 loadingUi.set(80, 'Compilando shaders…');
+// Avatares de muestra ocultos (player/avatarWarmUp.js): sus programas se compilan aquí y en cada precalentado de partida,
+// no al ver por primera vez a un jugador (avión, muñecos de práctica)
+const avatarWarmStart = performance.now();
+const avatarWarm = createAvatarWarmGroup();
+scene.add(avatarWarm);
+warmGroupList.push(avatarWarm);
+boot.avatarWarmMs = Math.round(performance.now() - avatarWarmStart);
 gpuWarmUp.warmUpGpu().then(() => {
   gpuReady = true;
   bootMark('shaders');
@@ -312,10 +325,25 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   }
 });
+warmGroupList.push(explosivesFx.warmGroup);
 // Paquete de suministros: C-130 y caja en paracaídas; al tocar suelo, humo verde que se ve desde lejos
 let airdropSmokeId = 0;
 // Vehículos de tierra (modelos por código con los materiales del juego)
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+// Un vehículo de cada tipo, oculto como los avatares de muestra: su vidrio (toon transparente), rotores... se compilan y
+// dibujan con la pantalla de carga y no la primera vez que uno entra en vista (~190 ms en la Iris Xe, tarea 14b)
+{
+  const vehicleWarm = new THREE.Group();
+  vehicleWarm.name = 'vehicleWarmUp';
+  vehicleWarm.visible = false;
+  vehicleWarm.matrixWorldAutoUpdate = false;
+  vehicleWarm.position.set(0, -4000, 0);
+  vehicleWarm.scale.setScalar(1e-3);
+  for (const type of Object.keys(VEHICLE_TYPES)) vehicleWarm.add(createVehicleModel(type));
+  vehicleWarm.updateMatrixWorld(true);
+  scene.add(vehicleWarm);
+  warmGroupList.push(vehicleWarm);
+}
 const vehicleView = createVehicleView(scene);
 world.vehicleView = vehicleView;
 localPlayer.vehicleView = vehicleView;

@@ -9,6 +9,7 @@ import { createDetailedWeaponMesh } from '../player/weapons.js';
 import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
 import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVariants.js';
 import { measureWeapon } from '../player/weaponAnchors.js';
+import { withTempBoundsTrees } from './raycastAccel.js';
 import { setIronSightsFolded } from '../player/ironSights.js';
 import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
@@ -90,7 +91,9 @@ export function mountLootAttachments(model, slot, modelKey, item) {
   const spec = item.sight ? SIGHTS[item.sight] : null;
   // El francotirador trae su óptica de fábrica: la nocturna solo se nombra
   if (spec && slot !== 'sniper') {
-    if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, measureWeapon(model, slot));
+    // Con árboles de cajas temporales (raycastAccel.js): con rayos contra cada triángulo, las armas con mira del suelo
+    // congelaban 3-5 s el principio de la partida en la Iris Xe (medido, tarea 14b)
+    if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, withTempBoundsTrees(model, () => measureWeapon(model, slot)));
     const a = _lootAnchors.get(modelKey);
     const obj = a ? createMountedOptic(spec) : null;
     if (obj) {

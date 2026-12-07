@@ -102,6 +102,20 @@ export function createLobbyShowcase({ container, isVisible }) {
   let raf = 0;
   let acc = 0;
   let lastT = 0;
+  // Programas de la GPU de lo que entra en escena (personaje, compañeros): se compilan en paralelo antes de dibujarlo.
+  // Este lienzo tiene su propio contexto WebGL, así que nada se precalentó; el primer dibujo compilaba en el acto
+  // (~0.3-0.6 s congelada la sala en la Iris Xe, tarea 14b). Mientras tanto el lienzo conserva el último fotograma.
+  let ready = true;
+  let compileToken = 0;
+  function prepare() {
+    if (!renderer.compileAsync) return;
+    ready = false;
+    const token = ++compileToken;
+    const done = () => {
+      if (token === compileToken) ready = true;
+    };
+    renderer.compileAsync(scene, camera).then(done, done);
+  }
 
   function resize() {
     const w = container.clientWidth || 1;
@@ -154,6 +168,7 @@ export function createLobbyShowcase({ container, isVisible }) {
     av.setWeapon(info.weapon || 'fists');
     group.add(av.root);
     scene.add(group);
+    prepare();
     const tag = document.createElement('div');
     tag.className = 'lb-tag';
     tag.innerHTML = tagHtml(info.name, info.level, false, info.host);
@@ -182,6 +197,7 @@ export function createLobbyShowcase({ container, isVisible }) {
     avatar = createVoxelAvatar('', 0, true, current.skins, current.character || 'auto');
     avatar.setWeapon(current.weapon);
     turntable.add(avatar.root);
+    prepare();
     // Unos pasos de animación para que arranque ya en su pose (sin un fotograma en pose T)
     for (let i = 0; i < 40; i++) stepAnimation(0.05);
   }
@@ -193,7 +209,7 @@ export function createLobbyShowcase({ container, isVisible }) {
 
   function frame(t) {
     raf = requestAnimationFrame(frame);
-    if (!isVisible() || document.hidden) {
+    if (!ready || !isVisible() || document.hidden) {
       lastT = t;
       return;
     }

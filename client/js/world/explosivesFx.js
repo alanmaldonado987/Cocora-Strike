@@ -76,6 +76,16 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
+  // Una malla oculta por material: el precalentado de la GPU (core/quality.js: warmUpGpu compila también lo oculto y la
+  // cola de dibujos de calentamiento, warmGroups, lo dibuja una vez, diminuto y bajo el suelo) prepara sus programas, así
+  // la primera explosión, humo o cohete no los enlaza en ese fotograma (~40-90 ms cada uno en la Iris Xe, tarea 14b)
+  const warm = new THREE.Group();
+  warm.name = 'explosivesFxWarm';
+  warm.visible = false;
+  warm.position.set(0, -4000, 0);
+  warm.scale.setScalar(1e-3);
+  for (const m of Object.values(baseMats)) warm.add(new THREE.Mesh(shardGeo, m));
+  root.add(warm);
 
   /** id -> { mesh, type, a: {t,x,y,z}, b: {t,x,y,z}, spin, handoff? } */
   const projectiles = new Map();
@@ -597,5 +607,5 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     return best;
   }
 
-  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning, launchLocal };
+  return { syncProjectiles, explode, addArea, update, reset, fireProximity, setBurning, launchLocal, warmGroup: warm };
 }

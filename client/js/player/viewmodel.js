@@ -37,7 +37,7 @@ import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
-import { ensureBoundsTree } from '../world/raycastAccel.js';
+import { withTempBoundsTrees } from '../world/raycastAccel.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -1292,17 +1292,7 @@ export class FirstPersonWeaponRig {
     ud.anchorsDone = true;
     // measureWeapon lanza rayos contra todos los triángulos del modelo (M2 .50: ~1 s con la Iris Xe): con un árbol de
     // cajas temporal (three-mesh-bvh, raycastAccel.js) da lo mismo en milisegundos; los árboles creados aquí se liberan
-    const trees = [];
-    ud.weaponMesh.traverse((o) => {
-      if (!o.isMesh || !o.geometry?.attributes.position || o.geometry.boundsTree) return;
-      ensureBoundsTree(o.geometry);
-      trees.push(o.geometry);
-    });
-    try {
-      ud.anchors = measureWeapon(ud.weaponMesh, weaponId);
-    } finally {
-      for (const g of trees) g.disposeBoundsTree?.();
-    }
+    ud.anchors = withTempBoundsTrees(ud.weaponMesh, () => measureWeapon(ud.weaponMesh, weaponId));
     this.applyAds(weaponId);
     return ud.anchors;
   }

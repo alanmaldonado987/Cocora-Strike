@@ -97,6 +97,15 @@ function skinOf(container, bone) {
   return found;
 }
 
+/**
+ * Geometrías de manos ya armadas, por firma (medidas de cada pieza y su matriz respecto al cuerpo en la pose de enlace):
+ * los avatares del mismo personaje dan la misma firma y comparten la geometría (28 muñecos de práctica a la vez armaban
+ * ~30 cápsulas cada uno: ~1 s en la Iris Xe). Acotada: un puñado de personajes x primera/tercera persona.
+ * @type {Map<string, THREE.BufferGeometry>}
+ */
+const _handGeoCache = new Map();
+const HAND_GEO_CACHE_MAX = 48;
+
 /** Falange: cápsula de radio r a lo largo de +Y, de 0 a len (las tapas cubren la articulación). */
 function phalanx(r, len) {
   const g = new THREE.CapsuleGeometry(r, Math.max(1e-4, len - r * 0.6), 2, 7);
@@ -110,7 +119,8 @@ function phalanx(r, len) {
  * Cuelga manos de cinco dedos de los huesos de mano y oculta la manopla original.
  * @param {Map<string, THREE.Bone>} bones huesos del cuerpo (pose de enlace: recién clonado)
  * @param {THREE.Object3D} container nodo del cuerpo del que cuelga la malla (sus matrices deben estar al día)
- * @returns {{ mesh: THREE.SkinnedMesh, material: THREE.Material, Right: FingerHand | null, Left: FingerHand | null } | null}
+ * @returns {{ mesh: THREE.SkinnedMesh, material: THREE.Material, Right: FingerHand | null, Left: FingerHand | null,
+ *   shared?: boolean } | null} shared: la geometría es de la caché (compartida entre avatares; no liberarla)
  */
 export function attachFingerHands(bones, container) {
   container.updateMatrixWorld(true);
@@ -145,7 +155,7 @@ export function attachFingerHands(bones, container) {
     /** @type {FingerHand} */
     const rig = { fingers: [], thumb: null };
     const addSeg = (bone, r, len) => {
-      parts.push({ bone, geo: phalanx(r, len) });
+      parts.push({ bone, r, len, knuckle: false });
     };
     for (const f of FINGERS) {
       const b0 = new THREE.Bone();
@@ -173,11 +183,7 @@ export function attachFingerHands(bones, container) {
     knuckle.position.copy(f1.position).addScaledVector(along, -0.04 * L);
     knuckle.quaternion.copy(frameQ).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
     hand.add(knuckle);
-    {
-      const g = new THREE.CapsuleGeometry(0.095 * L, 0.5 * L, 2, 8);
-      g.scale(1, 1, 0.8);
-      parts.push({ bone: knuckle, geo: g });
-    }
+    parts.push({ bone: knuckle, r: 0.095 * L, len: 0.5 * L, knuckle: true });
     if (thumbBone) {
       const t0 = new THREE.Bone();
       t0.name = `${side}Glove_thumb1`;
@@ -202,26 +208,49 @@ export function attachFingerHands(bones, container) {
   // Geometría en el espacio del contenedor (la pose de ahora es la de enlace), cada falange pegada a su hueso
   const toLocal = new THREE.Matrix4().copy(container.matrixWorld).invert();
   const m = new THREE.Matrix4();
-  const geos = [];
-  for (const { bone, geo } of parts) {
-    let bi = skinBones.indexOf(bone);
-    if (bi < 0) bi = skinBones.push(bone) - 1;
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    g.deleteAttribute('uv');
-    g.applyMatrix4(m.multiplyMatrices(toLocal, bone.matrixWorld));
-    const n = g.attributes.position.count;
-    const si = new Uint16Array(n * 4);
-    const sw = new Float32Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      si[i * 4] = bi;
-      sw[i * 4] = 1;
-    }
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    geos.push(g);
+  /** @type {number[]} */
+  const boneOf = [];
+  let sig = '';
+  for (const p of parts) {
+    let bi = skinBones.indexOf(p.bone);
+    if (bi < 0) bi = skinBones.push(p.bone) - 1;
+    boneOf.push(bi);
+    p.m = new THREE.Matrix4().multiplyMatrices(toLocal, p.bone.matrixWorld);
+    sig += `${p.knuckle ? 'k' : 'f'}${bi}:${p.r.toFixed(5)},${p.len.toFixed(5)}`;
+    for (const e of p.m.elements) sig += `,${e.toFixed(5)}`;
+    sig += ';';
   }
-  const geo = mergeGeometries(geos, false);
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+  let geo = _handGeoCache.get(sig);
+  if (!geo) {
+    const geos = [];
+    parts.forEach((p, k) => {
+      let g;
+      if (p.knuckle) {
+        g = new THREE.CapsuleGeometry(p.r, p.len, 2, 8);
+        g.scale(1, 1, 0.8);
+      } else {
+        g = phalanx(p.r, p.len);
+      }
+      if (g.index) g = g.toNonIndexed();
+      g.deleteAttribute('uv');
+      g.applyMatrix4(m.copy(p.m));
+      const n = g.attributes.position.count;
+      const si = new Uint16Array(n * 4);
+      const sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        si[i * 4] = boneOf[k];
+        sw[i * 4] = 1;
+      }
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      geos.push(g);
+    });
+    geo = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+    if (_handGeoCache.size >= HAND_GEO_CACHE_MAX) _handGeoCache.delete(_handGeoCache.keys().next().value);
+    _handGeoCache.set(sig, geo);
+  }
   const material = gloveMaterial(handColor);
   const mesh = new THREE.SkinnedMesh(geo, material);
   mesh.name = 'gloveHands';
@@ -232,6 +261,7 @@ export function attachFingerHands(bones, container) {
   mesh.bind(new THREE.Skeleton(skinBones), mesh.matrixWorld);
   out.mesh = mesh;
   out.material = material;
+  out.shared = true; // geometría compartida (caché por firma): quien libere el avatar no debe liberarla
   return out;
 }
 

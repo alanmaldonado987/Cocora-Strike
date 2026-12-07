@@ -39,7 +39,8 @@ test('warmUpGpu: escena hacia la textura del reescalado, sombras sin niebla con 
   roof.castShadow = true;
   const trim = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
   house.add(roof, trim);
-  scene.add(wall, leaf, glass, big, house);
+  const sun = new THREE.DirectionalLight();
+  scene.add(wall, leaf, glass, big, house, sun);
   const sceneTarget = new THREE.WebGLRenderTarget(4, 4);
   const quad = new THREE.Scene();
   const warm = createGpuWarmUp({
@@ -53,7 +54,11 @@ test('warmUpGpu: escena hacia la textura del reescalado, sombras sin niebla con 
   const main = r.calls.filter((c) => c.target === sceneTarget);
   const compiled = new Set(main.map((c) => c.object));
   for (const o of [wall, leaf, glass, ...big.children]) assert.ok(compiled.has(o), 'cada objeto se compila hacia la textura');
-  assert.ok(main.every((c) => c.refScene === scene && c.fog), 'con la escena completa como referencia (niebla)');
+  assert.ok(main.every((c) => Object.getPrototypeOf(c.refScene) === scene && c.fog === scene.fog), 'con la escena como referencia (niebla)');
+  // ...pero sin recorrerla entera en cada compile: la referencia solo da sus luces
+  const seen = [];
+  main[0].refScene.traverseVisible((o) => seen.push(o));
+  assert.deepEqual(seen, [sun], 'la referencia solo enumera las luces de la escena');
   assert.ok(!compiled.has(big), 'los grupos grandes se reparten en partes');
 
   const shadow = r.calls.filter((c) => c.target && c.target !== sceneTarget);
@@ -79,4 +84,28 @@ test('shadowDepthMaterialFor: lado opuesto como la pasada de sombras y variantes
   assert.equal(a, b);
   assert.equal(a.side, THREE.BackSide);
   assert.equal(shadowDepthMaterialFor(o, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), shared).side, THREE.DoubleSide);
+});
+
+test('queueMapWarmUp: los grupos de calentamiento (avatares de muestra, explosiones) se dibujan una vez aunque estén ocultos', () => {
+  const r = fakeRenderer();
+  const scene = new THREE.Scene();
+  const hidden = new THREE.Group();
+  hidden.visible = false;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  const chute = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  chute.visible = false;
+  hidden.add(body, chute);
+  scene.add(hidden);
+  const empty = new THREE.Group();
+  const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [] };
+  const warm = createGpuWarmUp({ renderer: r, scene, camera: new THREE.PerspectiveCamera(), localPlayer: {}, world, warmGroups: () => [hidden, null] });
+  warm.queueMapWarmUp();
+  assert.equal(warm.remaining(), 2, 'todo lo dibujable del grupo, también lo oculto');
+  warm.beginWarmBatch();
+  assert.ok(hidden.visible && body.visible && chute.visible, 'visibles durante el fotograma de calentamiento');
+  assert.equal(body.frustumCulled, false);
+  warm.endWarmBatch();
+  assert.ok(!hidden.visible && body.visible && !chute.visible, 'después, como estaban');
+  assert.equal(body.frustumCulled, true);
+  assert.equal(warm.remaining(), 0);
 });

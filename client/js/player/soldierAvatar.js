@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES } from '/shared/mapData.js';
-import { loadCocoraGltf, isSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
+import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
@@ -583,6 +583,8 @@ export function createSoldierAvatar(
   // Manos de cinco dedos (guantes) en lugar de la manopla, con el mismo agarre que en primera persona
   const gloves = attachFingerHands(bones, body);
   if (gloves) {
+    // Geometría compartida entre los avatares del mismo personaje (handModel.js): no se libera con el avatar
+    if (gloves.shared) markSharedCocoraResource(gloves.mesh.geometry);
     gloves.material.color.multiply(tint);
     mats.push(gloves.material);
   }
@@ -1763,6 +1765,7 @@ export function createFirstPersonArms(opts = {}) {
   // Las mismas manos de cinco dedos que en tercera persona (la malla con piel se dibuja en la escena del arma)
   const gloves = attachFingerHands(bones, body);
   if (gloves) {
+    if (gloves.shared) markSharedCocoraResource(gloves.mesh.geometry);
     if (fingersR) fingersR.five = gloves.Right;
     if (fingersL) fingersL.five = gloves.Left;
   }

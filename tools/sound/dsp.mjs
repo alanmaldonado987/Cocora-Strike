@@ -529,3 +529,294 @@ export function powerSpectrum(x, rate, size = 8192) {
   for (let k = 0; k < size / 2; k++) power[k] = re[k] * re[k] + im[k] * im[k];
   return { power, binHz: rate / size };
 }
+
+// ==================== FLAC ====================
+// Codificador FLAC propio (sin dependencias): 16 bits, bloques de 4096, predictores FIXED de orden 0-4 y residuo
+// Rice con particiones; sin MD5 (cero = desconocido, lo admite la norma). Los navegadores ya decodifican FLAC (el banco
+// trae .flac desde antes). El decodificador cubre lo que escribe este codificador (pruebas y herramientas).
+
+const CRC8 = new Uint8Array(256);
+const CRC16 = new Uint16Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = c & 0x80 ? ((c << 1) ^ 0x07) & 0xff : (c << 1) & 0xff;
+  CRC8[i] = c;
+  let d = i << 8;
+  for (let k = 0; k < 8; k++) d = d & 0x8000 ? ((d << 1) ^ 0x8005) & 0xffff : (d << 1) & 0xffff;
+  CRC16[i] = d;
+}
+const crc8 = (bytes, a, b) => { let c = 0; for (let i = a; i < b; i++) c = CRC8[c ^ bytes[i]]; return c; };
+const crc16 = (bytes, a, b) => { let c = 0; for (let i = a; i < b; i++) c = ((c << 8) & 0xffff) ^ CRC16[(c >> 8) ^ bytes[i]]; return c; };
+
+class BitWriter {
+  constructor(size = 1 << 16) { this.buf = new Uint8Array(size); this.pos = 0; this.acc = 0; this.n = 0; }
+  _grow() { const b = new Uint8Array(this.buf.length * 2); b.set(this.buf); this.buf = b; }
+  write(value, bits) {
+    // bits <= 32; value sin signo
+    for (let i = bits - 1; i >= 0; i--) {
+      this.acc = (this.acc << 1) | (Math.floor(value / 2 ** i) & 1);
+      if (++this.n === 8) {
+        if (this.pos >= this.buf.length) this._grow();
+        this.buf[this.pos++] = this.acc;
+        this.acc = 0;
+        this.n = 0;
+      }
+    }
+  }
+  writeSigned(v, bits) { this.write(v < 0 ? v + 2 ** bits : v, bits); }
+  unary(q) { // q ceros y un uno
+    while (q >= 24) { this.write(0, 24); q -= 24; }
+    this.write(1, q + 1);
+  }
+  align() { if (this.n) this.write(0, 8 - this.n); }
+  bytes() { return this.buf.subarray(0, this.pos); }
+}
+
+const zigzag = (v) => (v >= 0 ? 2 * v : -2 * v - 1);
+const FIXED = [
+  (x, i) => x[i],
+  (x, i) => x[i] - x[i - 1],
+  (x, i) => x[i] - 2 * x[i - 1] + x[i - 2],
+  (x, i) => x[i] - 3 * x[i - 1] + 3 * x[i - 2] - x[i - 3],
+  (x, i) => x[i] - 4 * x[i - 1] + 6 * x[i - 2] - 4 * x[i - 3] + x[i - 4]
+];
+
+/** Mejor parámetro Rice (y sus bits) para un tramo de valores ya plegados. */
+function bestRice(u, a, b) {
+  let sum = 0;
+  for (let i = a; i < b; i++) sum += u[i];
+  const n = b - a;
+  const mean = n ? sum / n : 0;
+  let k0 = mean > 1 ? Math.floor(Math.log2(mean)) : 0;
+  let best = { k: 0, bits: Infinity };
+  for (let k = Math.max(0, k0 - 1); k <= Math.min(30, k0 + 1); k++) {
+    let bits = n * (k + 1);
+    for (let i = a; i < b; i++) bits += Math.floor(u[i] / 2 ** k);
+    if (bits < best.bits) best = { k, bits };
+  }
+  return best;
+}
+
+/** Plan de residuo (orden de partición y parámetros) de menor tamaño. */
+function planResidual(u, blockSize, order) {
+  let best = null;
+  for (let p = 0; p <= 8; p++) {
+    if (blockSize % (1 << p) || (blockSize >> p) <= order) break;
+    const part = blockSize >> p;
+    const ks = [];
+    let bits = 0;
+    for (let j = 0; j < 1 << p; j++) {
+      const a = j === 0 ? 0 : j * part - order;
+      const b = (j + 1) * part - order;
+      const r = bestRice(u, a, b);
+      ks.push(r.k);
+      bits += r.bits;
+    }
+    const method = ks.some((k) => k >= 15) ? 1 : 0;
+    bits += 6 + ks.length * (method ? 5 : 4);
+    if (!best || bits < best.bits) best = { p, ks, bits, method };
+  }
+  return best;
+}
+
+function writeSubframe(w, x, blockSize) {
+  let constant = true;
+  for (let i = 1; i < blockSize; i++) if (x[i] !== x[0]) { constant = false; break; }
+  if (constant) {
+    w.write(0, 8); // CONSTANT
+    w.writeSigned(x[0], 16);
+    return;
+  }
+  let best = null;
+  for (let order = 0; order <= 4 && order < blockSize; order++) {
+    const u = new Float64Array(blockSize - order);
+    for (let i = order; i < blockSize; i++) u[i - order] = zigzag(FIXED[order](x, i));
+    const plan = planResidual(u, blockSize, order);
+    if (!plan) continue;
+    const bits = order * 16 + plan.bits;
+    if (!best || bits < best.bits) best = { order, u, plan, bits };
+  }
+  if (!best || best.bits >= blockSize * 16) {
+    w.write(0b00000010, 8); // VERBATIM
+    for (let i = 0; i < blockSize; i++) w.writeSigned(x[i], 16);
+    return;
+  }
+  const { order, u, plan } = best;
+  w.write((0b001000 | order) << 1, 8); // FIXED de orden `order`, sin bits desperdiciados
+  for (let i = 0; i < order; i++) w.writeSigned(x[i], 16);
+  w.write(plan.method, 2);
+  w.write(plan.p, 4);
+  const part = blockSize >> plan.p;
+  for (let j = 0; j < 1 << plan.p; j++) {
+    const k = plan.ks[j];
+    w.write(k, plan.method ? 5 : 4);
+    const a = j === 0 ? 0 : j * part - order;
+    const b = (j + 1) * part - order;
+    for (let i = a; i < b; i++) {
+      w.unary(Math.floor(u[i] / 2 ** k));
+      if (k) w.write(u[i] % 2 ** k, k);
+    }
+  }
+}
+
+function writeUtf8Number(w, v) {
+  if (v < 0x80) return w.write(v, 8);
+  const bytes = [];
+  let n = v;
+  let len = v < 0x800 ? 2 : v < 0x10000 ? 3 : v < 0x200000 ? 4 : 5;
+  for (let i = 1; i < len; i++) { bytes.unshift(0x80 | (n & 0x3f)); n >>>= 6; }
+  bytes.unshift(((0xff00 >> len) & 0xff) | n);
+  for (const b of bytes) w.write(b, 8);
+}
+
+/**
+ * Canales en coma flotante -> FLAC 16 bits (cuantización redondeada; con `ditherSeed`, dither TPDF de 1 LSB).
+ * @param {Float32Array[]} channels
+ */
+export function encodeFlac16(channels, rate, { blockSize = 4096, ditherSeed = 0 } = {}) {
+  const nc = channels.length;
+  const n = channels[0].length;
+  const r = ditherSeed ? rng(ditherSeed) : null;
+  const ints = channels.map((c) => {
+    const y = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const d = r ? r() - r() : 0;
+      y[i] = Math.max(-32768, Math.min(32767, Math.round(c[i] * 32768 + d)));
+    }
+    return y;
+  });
+  const w = new BitWriter(Math.max(1 << 16, n * nc * 2));
+  w.write(0x664c6143, 32); // "fLaC"
+  w.write(1, 1); // último bloque de metadatos
+  w.write(0, 7); // STREAMINFO
+  w.write(34, 24);
+  w.write(blockSize, 16);
+  w.write(blockSize, 16);
+  w.write(0, 24);
+  w.write(0, 24);
+  w.write(rate, 20);
+  w.write(nc - 1, 3);
+  w.write(15, 5);
+  w.write(Math.floor(n / 2 ** 32), 4);
+  w.write(n % 2 ** 32, 32);
+  for (let i = 0; i < 4; i++) w.write(0, 32); // MD5 desconocido
+  const rateCode = { 8000: 4, 16000: 5, 22050: 6, 24000: 7, 32000: 8, 44100: 9, 48000: 10, 96000: 11 }[rate] ?? 0;
+  for (let f = 0, start = 0; start < n; f++, start += blockSize) {
+    const bs = Math.min(blockSize, n - start);
+    const frameStart = w.pos;
+    w.write(0xfff8, 16); // sincronía + tamaño de bloque fijo
+    w.write(0b0111, 4); // tamaño de bloque: 16 bits al final de la cabecera
+    w.write(rateCode, 4);
+    w.write(nc - 1, 4); // canales independientes
+    w.write(0b100, 3); // 16 bits
+    w.write(0, 1);
+    writeUtf8Number(w, f);
+    w.write(bs - 1, 16);
+    w.write(crc8(w.buf, frameStart, w.pos), 8);
+    for (const x of ints) writeSubframe(w, x.subarray(start, start + bs), bs);
+    w.align();
+    w.write(crc16(w.buf, frameStart, w.pos), 16);
+  }
+  return Buffer.from(w.bytes());
+}
+
+class BitReader {
+  constructor(b, pos = 0) { this.b = b; this.pos = pos; this.bit = 0; }
+  read(bits) {
+    let v = 0;
+    for (let i = 0; i < bits; i++) {
+      v = v * 2 + ((this.b[this.pos] >> (7 - this.bit)) & 1);
+      if (++this.bit === 8) { this.bit = 0; this.pos++; }
+    }
+    return v;
+  }
+  readSigned(bits) { const v = this.read(bits); return v >= 2 ** (bits - 1) ? v - 2 ** bits : v; }
+  unary() { let q = 0; while (this.read(1) === 0) q++; return q; }
+  align() { if (this.bit) { this.bit = 0; this.pos++; } }
+}
+
+/** FLAC (lo que escribe encodeFlac16: CONSTANT, VERBATIM, FIXED; comprueba los CRC) -> { channels, rate, bits }. */
+export function decodeFlac(b) {
+  if (b.toString('ascii', 0, 4) !== 'fLaC') throw new Error('no es FLAC');
+  let pos = 4, info = null;
+  for (let last = false; !last;) {
+    last = (b[pos] & 0x80) !== 0;
+    const type = b[pos] & 0x7f;
+    const len = b.readUIntBE(pos + 1, 3);
+    if (type === 0) {
+      const r = new BitReader(b, pos + 4);
+      r.read(16); r.read(16); r.read(24); r.read(24);
+      info = { rate: r.read(20), nc: r.read(3) + 1, bits: r.read(5) + 1, total: r.read(36) };
+    }
+    pos += 4 + len;
+  }
+  if (!info || info.bits !== 16) throw new Error('FLAC sin STREAMINFO de 16 bits');
+  const channels = Array.from({ length: info.nc }, () => new Float32Array(info.total));
+  let out = 0;
+  while (out < info.total && pos < b.length) {
+    const r = new BitReader(b, pos);
+    if (r.read(15) !== 0x7ffc) throw new Error('sincronía FLAC perdida');
+    r.read(1);
+    const bsCode = r.read(4);
+    r.read(4); // frecuencia (la de STREAMINFO)
+    const chanCode = r.read(4);
+    r.read(4);
+    // número de trama en UTF-8
+    let first = r.read(8), extra = 0;
+    while (first & (0x80 >> extra)) extra++;
+    for (let i = 1; i < extra; i++) r.read(8);
+    let bs;
+    if (bsCode === 0b0110) bs = r.read(8) + 1;
+    else if (bsCode === 0b0111) bs = r.read(16) + 1;
+    else if (bsCode >= 8) bs = 256 << (bsCode - 8);
+    else if (bsCode === 1) bs = 192;
+    else bs = 576 << (bsCode - 2);
+    if (crc8(b, pos, r.pos) !== r.read(8)) throw new Error('CRC-8 de cabecera FLAC');
+    if (chanCode + 1 !== info.nc) throw new Error('canales FLAC no soportados');
+    for (let c = 0; c < info.nc; c++) {
+      r.read(1);
+      const type = r.read(6);
+      if (r.read(1)) throw new Error('bits desperdiciados no soportados');
+      const x = new Int32Array(bs);
+      if (type === 0) x.fill(r.readSigned(16));
+      else if (type === 1) for (let i = 0; i < bs; i++) x[i] = r.readSigned(16);
+      else if ((type & 0b111000) === 0b001000) {
+        const order = type & 7;
+        for (let i = 0; i < order; i++) x[i] = r.readSigned(16);
+        const method = r.read(2);
+        const p = r.read(4);
+        const part = bs >> p;
+        let i = order;
+        for (let j = 0; j < 1 << p; j++) {
+          const k = r.read(method ? 5 : 4);
+          const cnt = j === 0 ? part - order : part;
+          if (k === (method ? 31 : 15)) {
+            const nb = r.read(5);
+            for (let t = 0; t < cnt; t++) x[i++] = nb ? r.readSigned(nb) : 0;
+            continue;
+          }
+          for (let t = 0; t < cnt; t++) {
+            const u = r.unary() * 2 ** k + (k ? r.read(k) : 0);
+            x[i++] = u % 2 ? -(u + 1) / 2 : u / 2;
+          }
+        }
+        for (let t = order; t < bs; t++) {
+          const e = x[t];
+          x[t] = order === 0 ? e : order === 1 ? e + x[t - 1] : order === 2 ? e + 2 * x[t - 1] - x[t - 2]
+            : order === 3 ? e + 3 * x[t - 1] - 3 * x[t - 2] + x[t - 3] : e + 4 * x[t - 1] - 6 * x[t - 2] + 4 * x[t - 3] - x[t - 4];
+        }
+      } else throw new Error(`subtrama FLAC ${type} no soportada`);
+      for (let i = 0; i < bs; i++) channels[c][out + i] = x[i] / 32768;
+    }
+    r.align();
+    if (crc16(b, pos, r.pos) !== r.read(16)) throw new Error('CRC-16 de trama FLAC');
+    pos = r.pos;
+    out += bs;
+  }
+  return { channels, rate: info.rate, bits: 16 };
+}
+
+/** WAV o FLAC según la firma. */
+export function decodeAudioFile(b) {
+  return b.toString('ascii', 0, 4) === 'fLaC' ? decodeFlac(b) : decodeWav(b);
+}

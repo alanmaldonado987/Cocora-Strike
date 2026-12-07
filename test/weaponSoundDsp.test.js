@@ -143,3 +143,36 @@ test('biquad paso bajo: -3 dB en la frecuencia de corte', () => {
   const y = biquad(x, rate, 'lowpass', 2000);
   assert.ok(Math.abs(gainToDb(rms(y, 4000) / rms(x, 4000)) + 3.01) < 0.1);
 });
+
+test('FLAC: ida y vuelta exacta (mono y estéreo, bloque final corto) y bastante más pequeño que WAV', async () => {
+  const { encodeFlac16, decodeAudioFile } = await import('../tools/sound/dsp.mjs');
+  const r = rng(4);
+  const n = 48000 + 1234; // no múltiplo de 4096
+  const a = Float32Array.from({ length: n }, (_, i) => 0.6 * Math.sin((2 * Math.PI * 220 * i) / 48000) * Math.exp(-i / 20000) + 0.01 * (r() - 0.5));
+  const b = Float32Array.from({ length: n }, (_, i) => (i < 100 ? 0 : 0.3 * Math.sin((2 * Math.PI * 3000 * i) / 48000)));
+  const q = (x) => Float32Array.from(x, (v) => Math.max(-32768, Math.min(32767, Math.round(v * 32768))) / 32768);
+  for (const chans of [[a], [a, b]]) {
+    const flac = encodeFlac16(chans, 48000);
+    assert.equal(flac.toString('ascii', 0, 4), 'fLaC');
+    const dec = decodeAudioFile(flac);
+    assert.equal(dec.rate, 48000);
+    assert.equal(dec.channels.length, chans.length);
+    chans.forEach((c, k) => {
+      const want = q(c);
+      assert.equal(dec.channels[k].length, n);
+      for (let i = 0; i < n; i++) if (dec.channels[k][i] !== want[i]) assert.fail(`canal ${k} muestra ${i}: ${dec.channels[k][i]} != ${want[i]}`);
+    });
+    assert.ok(flac.length < 0.75 * encodeWav16(chans, 48000).length, `FLAC ${flac.length} B`);
+  }
+  // 24 kHz, silencio y saturación también
+  const loud = Float32Array.from({ length: 5000 }, (_, i) => (i % 7 < 3 ? 0.99999 : -1));
+  const z = new Float32Array(3000);
+  for (const [x, rate] of [[loud, 24000], [z, 48000]]) {
+    const dec = decodeAudioFile(encodeFlac16([x], rate));
+    assert.equal(dec.rate, rate);
+    const want = q(x);
+    for (let i = 0; i < x.length; i++) assert.equal(dec.channels[0][i], want[i]);
+  }
+  // decodeAudioFile también lee WAV
+  assert.equal(decodeAudioFile(encodeWav16([a], 48000)).channels[0].length, n);
+});

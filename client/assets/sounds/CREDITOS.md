@@ -5,11 +5,11 @@ Sonidos grabados del juego, recortados y convertidos con `tools/build_sounds.py`
 Las fuentes originales están en `Modelos 3D/Sonidos (descargas)/` (fuera de git).
 Ojo: el vidrio, el paracaídas y `player/` se recortaron después a mano con ffmpeg; volver a correr
 `tools/build_sounds.py` los pisaría con las tomas antiguas. Los disparos (`shots/`) los genera solo
-`tools/build_weapon_sounds.mjs` (48 kHz).
+`tools/build_weapon_sounds.mjs` (FLAC; `tools/build_sounds.py` ya no los toca y conserva sus entradas del manifiesto).
 
 | Uso en el juego | Fuente | Autor | Licencia |
 |---|---|---|---|
-| Disparos de cada arma (`shots/<arma>_N.wav` cerca, `_own_N` primera persona, `_far_N` lejos, `_sup_N` / `_sup_far_N` con silenciador; mono 48 kHz, `tools/build_weapon_sounds.mjs` con la tabla `tools/sound/weaponSources.mjs`): pistola = Walther PPQ, revólver = Smith & Wesson 642, escopeta = Benelli Nova, subfusil = Carl Gustav M45, M4A1 = AR-15, AK-47 = AK-47, francotirador = Tikka T3 y Mosin Nagant, M249 = AR-15 (más grave), M2 .50 = Mosin Nagant (más grave). Un solo micrófono por toma, cola de las tomas a media distancia, EQ, capa grave y retumbo sintéticos, mecanismo y silbido del silenciador sintéticos | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | Ben Jaszczak, Brian Nelson, Kevin Heras y Matthew Nanney | CC0 |
+| Disparos de cada arma (`shots/<arma>_N.flac` cerca, `_own_N` primera persona, `_far_N` lejos, `_sup_N` / `_sup_far_N` con silenciador; FLAC mono 48 kHz, las lejanas 24 kHz, `tools/build_weapon_sounds.mjs` con la tabla `tools/sound/weaponSources.mjs`): pistola = Walther PPQ, revólver = Smith & Wesson 642, escopeta = Benelli Nova, subfusil = Carl Gustav M45, M4A1 = AR-15, AK-47 = AK-47, francotirador = Tikka T3 y Mosin Nagant, M249 = AR-15 (más grave), M2 .50 = Mosin Nagant (más grave). Un solo micrófono por toma, cola de las tomas a media distancia, EQ, capa grave y retumbo sintéticos, mecanismo y silbido del silenciador sintéticos | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | Ben Jaszczak, Brian Nelson, Kevin Heras y Matthew Nanney | CC0 |
 | Explosiones, retumbos, cortes y golpes (`explosions/`, `melee/`) | [150 Combat Sound Effects](https://opengameart.org/node/181502) | OpenGameArt | CC0 |
 | Explosión sintetizada (`explosions/synthetic_1.flac`) | [Synthesized explosion](https://opengameart.org/content/synthesized-explosion) | OpenGameArt | CC0 |
 | Chapuzones (`water/water_splash-*.flac`) | [6 Short water splashes](https://opengameart.org/content/6-short-water-splashes) | qubodup (de pdsounds.org) | CC0 / dominio público |
@@ -28,7 +28,7 @@ Ojo: el vidrio, el paracaídas y `player/` se recortaron después a mano con ffm
 | Paracaídas al abrirse (`cloth/parachute_open_1.wav`) | [Flag #3](https://bigsoundbank.com/flag-3-s1789.html) (bandera de nailon sacudida) | Joseph Sardin (BigSoundBank) | CC0 |
 | Paracaídas al cerrarse (`cloth/parachute_close_1.wav`) | [Flag in the Wind #2](https://bigsoundbank.com/flag-in-the-wind-2-s1633.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Caída fuerte (`player/body_fall.wav`) | [Body Fall #1](https://bigsoundbank.com/body-fall-1-s2452.html) | Joseph Sardin (BigSoundBank) | CC0 |
-| Disparo M249 y M2 .50 (`shots/lmg_m60_1.wav` y `lmg_m60_own_1.wav`; `shots/hmg_m2_2.wav` y `hmg_m2_own_2.wav` son la misma toma 20 % más grave; original en `armas-cc0-analisis/sonidos/legado/`, fuera de git) | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | **CC-BY 4.0** |
+| Disparo M249 y M2 .50 (`shots/lmg_m60_1.flac` y `lmg_m60_own_1.flac`; `shots/hmg_m2_2.flac` y `hmg_m2_own_2.flac` son la misma toma 20 % más grave; original en `armas-cc0-analisis/sonidos/legado/`, fuera de git) | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | **CC-BY 4.0** |
 | Quejidos al recibir daño (`player/hurt_1..4.wav`) | [DAMAGE SOUNDS (Male) - Audio Pack](https://opengameart.org/content/damage-sounds-male-audio-pack) | VoiceBosch (SoundBiter SFX) | **CC-BY-SA 4.0** |
 | Madera rota y rebotes de metal (`doors/door_break_*`, `explosives/grenade_bounce_*`) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
 | Madera rota y resorte de la anilla (`doors/door_break_*`, `explosives/grenade_pin_*`) | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |
@@ -54,7 +54,7 @@ de contenido; en el juego se le aplican volumen, filtro y tono en tiempo real.
 "Light Machine Gun" por **KuraiWolf**, publicado en OpenGameArt.org
 (https://opengameart.org/content/light-machine-gun), con licencia
 [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Cambios: recortado, pasado a
-mono 48 kHz, ecualizado, con cola y retumbo añadidos y normalizado; `hmg_m2_2.wav` y `hmg_m2_own_2.wav` además
+mono 48 kHz (FLAC), ecualizado, con cola y retumbo añadidos y normalizado; `hmg_m2_2.flac` y `hmg_m2_own_2.flac` además
 bajados de tono un 20 %.
 
 ## Atribución obligatoria (CC-BY-SA 4.0)

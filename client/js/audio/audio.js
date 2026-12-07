@@ -10,7 +10,7 @@ import { sampleBankMethods } from './sampleBank.js';
 import { SUPPRESSED_MAX_HEAR } from '../../../shared/suppressor.js';
 import {
   chooseShotSample, compressorMakeupGain, buildRoomImpulse, shouldChokeTail, WEAPON_BUS_COMPRESSOR, MASTER_LIMITER,
-  SHOT_VOLUME, OWN_ROOM_SEND, TAIL_CHOKE_TAU_S
+  SHOT_VOLUME, SHOT_BUS_GAIN, SHOT_PITCH_JITTER, OWN_ROOM_SEND, TAIL_CHOKE_TAU_S
 } from './shotMix.js';
 
 /** Volumen de la música del lobby (en partida queda en 0). */
@@ -178,10 +178,14 @@ export class SoundEngine {
     for (const c of SFX_CATEGORIES) {
       const g = this.ctx.createGain();
       g.gain.value = this.vol[c] ?? 1;
-      // Armas: compresor de bus (une los disparos y contiene las ráfagas); el resto directo
-      g.connect(c === 'weapons' ? this._dynamics(WEAPON_BUS_COMPRESSOR, this._sfxOut()) : this._sfxOut());
+      g.connect(this._sfxOut());
       this.catGains[c] = g;
     }
+    // Bus de disparos: compresor (une los tiros y contiene ráfagas y tiroteos) y la ganancia que recupera el nivel,
+    // hacia el bus de armas (su volumen del menú). Recargas y selección no pasan por él.
+    this._shotBus = this.ctx.createGain();
+    this._shotComp = this._dynamics(WEAPON_BUS_COMPRESSOR, this.catGains.weapons, SHOT_BUS_GAIN);
+    this._shotBus.connect(this._shotComp);
 
     this.musicGain = this.ctx.createGain();
     this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME * this.vol.music : 0;
@@ -210,8 +214,15 @@ export class SoundEngine {
    * sube por su cuenta todo lo que pasa por él (makeup de la especificación): la ganancia detrás lo deshace para que
    * solo actúe sobre los picos.
    */
-  _dynamics(settings, destination) {
-    if (typeof this.ctx.createDynamicsCompressor !== 'function') return destination;
+  _dynamics(settings, destination, postGain = 1) {
+    if (typeof this.ctx.createDynamicsCompressor !== 'function') {
+      // Sin compresor: al menos la ganancia de después (el nivel de los disparos no cambia)
+      if (postGain === 1) return destination;
+      const g = this.ctx.createGain();
+      g.gain.value = postGain;
+      g.connect(destination);
+      return g;
+    }
     const comp = this.ctx.createDynamicsCompressor();
     comp.threshold.value = settings.threshold;
     comp.knee.value = settings.knee;
@@ -219,9 +230,10 @@ export class SoundEngine {
     comp.attack.value = settings.attack;
     comp.release.value = settings.release;
     const trim = this.ctx.createGain();
-    trim.gain.value = 1 / compressorMakeupGain(settings);
+    trim.gain.value = postGain / compressorMakeupGain(settings);
     comp.connect(trim);
     trim.connect(destination);
+    comp._trim = trim; // para medir la mezcla sin compresor (tools/sound/compare_weapon_sounds.mjs)
     return comp;
   }
 
@@ -233,7 +245,7 @@ export class SoundEngine {
   _ownShotBus() {
     if (this._ownBus) return this._ownBus;
     const bus = this.ctx.createGain();
-    const out = this.catGains.weapons || this.sfxGain;
+    const out = this._shotBus || this.catGains.weapons || this.sfxGain;
     bus.connect(out);
     if (typeof this.ctx.createConvolver === 'function') {
       try {
@@ -517,7 +529,7 @@ export class SoundEngine {
    */
   /** Bus de salida del efecto en curso: el de su categoría (volumen propio) o el general de efectos. */
   _sfxOut() {
-    return (this._cat && this.catGains[this._cat]) || this.sfxGain;
+    return this._busOverride || (this._cat && this.catGains[this._cat]) || this.sfxGain;
   }
 
   _connectSpatialTarget(node, sourcePos = null) {
@@ -579,7 +591,7 @@ export class SoundEngine {
     const atten = Math.max(0.04, 1 - distance / maxHear);
     const now = this.ctx.currentTime;
     // Ligera variación orgánica de tono (+/-4%) para evitar timbre idéntico en ráfagas automáticas
-    const pitchJitter = 0.96 + Math.random() * 0.08;
+    const pitchJitter = 1 - SHOT_PITCH_JITTER + Math.random() * SHOT_PITCH_JITTER * 2;
     const spatialPos = distance > 0.25 ? sourcePos : null;
 
     if (this._playShotSample(weaponId, distance, spatialPos, maxHear, own)) return;
@@ -998,22 +1010,31 @@ export class SoundEngine {
     return this._playShotPick(weaponId, pick, distance, sourcePos, maxHear);
   }
 
-  /** Reproduce la muestra elegida y, en ráfaga, apaga la cola del disparo anterior del mismo tirador. */
+  /**
+   * Reproduce la muestra elegida por el bus de disparos y, en ráfaga, apaga la cola del disparo anterior del mismo
+   * tirador; solo si el nuevo de verdad suena (si el pool lleno lo deja mudo, la cola anterior sigue entera).
+   */
   _playShotPick(weaponId, pick, distance, sourcePos, maxHear) {
-    this._chokeShotTail(weaponId, pick.own, sourcePos);
     this._lastSampleVoice = null;
-    const ok = this.playSample(pick.name, {
-      volume: SHOT_VOLUME,
-      distance,
-      maxHear,
-      sourcePos,
-      pitch: pick.pitch,
-      jitter: pick.jitter,
-      lowpass: pick.lowpass,
-      output: pick.own ? this._ownShotBus() : null
-    });
+    this._busOverride = this._shotBus || null;
+    let ok;
+    try {
+      ok = this.playSample(pick.name, {
+        volume: SHOT_VOLUME,
+        distance,
+        maxHear,
+        sourcePos,
+        pitch: pick.pitch,
+        jitter: pick.jitter,
+        lowpass: pick.lowpass,
+        output: pick.own ? this._ownShotBus() : null
+      });
+    } finally {
+      this._busOverride = null;
+    }
     const v = this._lastSampleVoice;
-    if (v) {
+    if (v && !v.ended) {
+      this._chokeShotTail(weaponId, pick.own, sourcePos, v);
       v.shotWeapon = weaponId;
       v.shotOwn = pick.own;
       v.shotX = sourcePos ? sourcePos.x : NaN;
@@ -1026,12 +1047,12 @@ export class SoundEngine {
    * Ráfagas: la cola (1-2 s) de cada disparo se apilaba con las siguientes y llenaba el pool de voces. El disparo
    * nuevo funde en ~90 ms la del anterior del mismo arma y tirador; el último de la ráfaga conserva la suya entera.
    */
-  _chokeShotTail(weaponId, own, sourcePos) {
+  _chokeShotTail(weaponId, own, sourcePos, except = null) {
     const now = this.ctx.currentTime;
     const x = sourcePos ? sourcePos.x : NaN;
     const z = sourcePos ? sourcePos.z : NaN;
     for (const v of this.activeVoices) {
-      if (!shouldChokeTail(v, weaponId, own, x, z, now)) continue;
+      if (v === except || !shouldChokeTail(v, weaponId, own, x, z, now)) continue;
       v.choked = true;
       const g = v.gainNode?.gain;
       if (g) {

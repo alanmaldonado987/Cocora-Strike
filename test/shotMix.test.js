@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import {
   chooseShotSample, distanceLowpassHz, compressorCurveDb, compressorMakeupGain, buildRoomImpulse, shouldChokeTail,
   WEAPON_BUS_COMPRESSOR, MASTER_LIMITER, SHOT_PITCH_JITTER, SUPPRESSED_PITCH_JITTER, FAR_SAMPLE_M, SUPPRESSED_FAR_M,
-  DISTANCE_LOWPASS_START_M
+  DISTANCE_LOWPASS_START_M, SHOT_VOLUME, SHOT_BUS_GAIN
 } from '../client/js/audio/shotMix.js';
-import { SoundEngine } from '../client/js/audio/audio.js';
+import { SoundEngine, VOICE_PRIORITY } from '../client/js/audio/audio.js';
+import fs from 'node:fs';
 
 const ALL = (name) => true;
 
@@ -60,13 +61,13 @@ test('filtro de distancia: nada hasta 40 m, luego baja monótono hasta 1 kHz', (
 
 test('compresor: curva lineal bajo el umbral, 1/ratio arriba, y compensación que hay que deshacer', () => {
   const c = WEAPON_BUS_COMPRESSOR;
-  assert.equal(c.threshold, -10);
+  assert.equal(c.threshold, -6);
   assert.equal(c.ratio, 4);
   assert.ok(Math.abs(compressorCurveDb(-30, c) - -30) < 1e-6);
-  const y1 = compressorCurveDb(-2, c), y2 = compressorCurveDb(2, c);
+  const y1 = compressorCurveDb(2, c), y2 = compressorCurveDb(6, c);
   assert.ok(Math.abs((y2 - y1) / 4 - 1 / c.ratio) < 0.01, 'pendiente 1/4 sobre la rodilla');
   const mk = compressorMakeupGain(c);
-  assert.ok(mk > 1.2 && mk < 2.5, `makeup ${mk}`);
+  assert.ok(mk > 1.1 && mk < 2.5, `makeup ${mk}`);
   const lim = compressorMakeupGain(MASTER_LIMITER);
   assert.ok(lim > 1 && lim < 1.4, `makeup del limitador ${lim}`);
 });
@@ -152,20 +153,36 @@ function engineWith(names) {
 
 const lastSource = (ctx) => ctx.made.sources[ctx.made.sources.length - 1];
 
-test('motor: compresor en el bus de armas y limitador suave al final, con su compensación deshecha', () => {
-  const { engine, ctx } = engineWith([]);
-  const bus = ctx.made.compressors.find((c) => engine.catGains.weapons.out === c);
+test('nivel de entrada: el disparo suelto más fuerte entra al compresor en el umbral o por debajo (no lo aplasta)', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../client/assets/sounds/manifest.json', import.meta.url), 'utf8'));
+  // Archivos a -1 dBTP como mucho; cada perspectiva a la distancia más corta a la que suena (lejos desde 60 m,
+  // silenciado lejano desde 30 m, con la atenuación del motor; la menor: francotirador, que se oye más lejos)
+  const atten = (d, maxHear) => 40 * Math.log10(1 - d / maxHear);
+  const minDist = (k) => (k.endsWith('_sup_far') ? atten(SUPPRESSED_FAR_M, 70 * 1.3) : k.endsWith('_far') ? atten(FAR_SAMPLE_M, 380) : 0);
+  const hottestDb = Math.max(...Object.keys(manifest.samples).filter((k) => k.startsWith('shot_'))
+    .map((k) => -1 + 20 * Math.log10(SHOT_VOLUME) + (manifest.gains?.[k] || 0) + minDist(k)));
+  assert.ok(hottestDb <= WEAPON_BUS_COMPRESSOR.threshold + 0.5, `entra a ${hottestDb.toFixed(1)} dBFS`);
+  assert.ok(WEAPON_BUS_COMPRESSOR.attack >= 0.005 && WEAPON_BUS_COMPRESSOR.attack <= 0.01, 'ataque que deja pasar el transitorio');
+  assert.ok(SHOT_BUS_GAIN > 1, 'el nivel se recupera después del compresor');
+});
+
+test('motor: compresor en el bus de disparos (no en recargas) y limitador suave al final, con su compensación deshecha', () => {
+  const { engine, ctx } = engineWith(['shot_rifle']);
+  const bus = ctx.made.compressors.find((c) => engine._shotBus.out === c);
   const master = ctx.made.compressors.find((c) => engine.masterGain.out === c);
   assert.ok(bus && master, 'dos compresores');
+  assert.equal(engine.catGains.weapons.out, engine.sfxGain, 'recargas y selección no pasan por el compresor');
+  assert.equal(bus.out.out, engine.catGains.weapons, 'tras el compresor, al bus de armas (volumen del menú)');
+  engine.playShot('rifle', 25, { x: 25, y: 0, z: 0 });
+  assert.equal(lastSource(ctx).out.out.out, engine._shotBus, 'el disparo ajeno (con paneo) entra al bus de disparos');
   assert.equal(bus.threshold.value, WEAPON_BUS_COMPRESSOR.threshold);
   assert.equal(bus.knee.value, WEAPON_BUS_COMPRESSOR.knee);
   assert.equal(bus.ratio.value, WEAPON_BUS_COMPRESSOR.ratio);
   assert.equal(bus.attack.value, WEAPON_BUS_COMPRESSOR.attack);
   assert.equal(bus.release.value, WEAPON_BUS_COMPRESSOR.release);
   assert.equal(master.ratio.value, MASTER_LIMITER.ratio);
-  // El bus de armas entra al compresor; la salida pasa por una ganancia 1/makeup
-  assert.equal(engine.catGains.weapons.out, bus);
-  assert.ok(Math.abs(bus.out.gain.value - 1 / compressorMakeupGain(WEAPON_BUS_COMPRESSOR)) < 1e-9);
+  // Salida del compresor: ganancia 1/makeup por la recuperación de nivel
+  assert.ok(Math.abs(bus.out.gain.value - SHOT_BUS_GAIN / compressorMakeupGain(WEAPON_BUS_COMPRESSOR)) < 1e-9);
   assert.equal(engine.masterGain.out, master);
   assert.equal(master.out.out, ctx.destination);
 });
@@ -223,4 +240,24 @@ test('motor: la ganancia del manifiesto (lo que no cupo bajo el techo de pico) s
   engine.playShot('pistol', 10, { x: 10, y: 0, z: 0 });
   const g0 = ctx.made.gains[ctx.made.gains.length - 1].gain.value;
   assert.ok(Math.abs(20 * Math.log10(g / g0) - 3) < 0.01);
+});
+
+test('motor: si el disparo nuevo no entra al pool (todas las voces importan más), la cola anterior sigue entera', () => {
+  const { engine, ctx } = engineWith(['shot_smg', 'shot_smg_far']);
+  const pos = { x: 59, y: 0, z: 0 };
+  engine.playShot('smg', 59, pos);
+  const prev = engine.activeVoices[engine.activeVoices.length - 1];
+  for (let i = engine.activeVoices.length; i < 24; i++) {
+    engine.activeVoices.push({ gainNode: { gain: { value: 1 } }, startTime: 1, endTime: 9, distance: 1, priority: VOICE_PRIORITY.NORMAL });
+  }
+  ctx.currentTime = 1.07;
+  engine.playShot('smg', 61, { x: 61, y: 0, z: 0 }); // ya lejos (prioridad FAR): no roba a nadie
+  assert.equal(prev.choked, undefined, 'no se cortó');
+  assert.equal(prev.gainNode.gain.calls.length, 0);
+});
+
+test('motor: el sintetizador de respaldo también varía el tono como mucho 1,8 %', () => {
+  const { engine, ctx } = engineWith([]);
+  for (let i = 0; i < 20; i++) engine.playShot('smg', 5, { x: 5, y: 0, z: 0 });
+  for (const s of ctx.made.sources) assert.ok(Math.abs(s.playbackRate.value - 1) <= SHOT_PITCH_JITTER + 1e-9, `tono ${s.playbackRate.value}`);
 });

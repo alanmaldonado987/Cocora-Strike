@@ -21,14 +21,21 @@ export const DISTANCE_LOWPASS_START_M = 40;
 export const FAR_SAMPLE_M = 60;
 /** Con silenciador, desde aquí suena la variante lejana (casi solo el chasquido de la bala o un golpe sordo). */
 export const SUPPRESSED_FAR_M = 30;
-/** Volumen base de los disparos grabados (los archivos van a -1 dBTP; el compresor del bus de armas los iguala). */
-export const SHOT_VOLUME = 1.25;
+/**
+ * Volumen de cada disparo al entrar al bus de disparos: los archivos van a -1 dBTP y, con la ganancia de mezcla más
+ * alta del manifiesto, el disparo suelto más fuerte entra en el umbral del compresor o por debajo (el compresor solo
+ * actúa cuando se suman ráfagas y tiroteos; no aplasta cada tiro). El nivel se recupera después con SHOT_BUS_GAIN.
+ */
+export const SHOT_VOLUME = 0.4;
+/** Ganancia tras el compresor del bus de disparos (recupera lo que bajó SHOT_VOLUME; el limitador general vigila). */
+export const SHOT_BUS_GAIN = 10 ** (9 / 20);
 
 /** Nivel de la sala corta del disparo propio respecto al sonido directo (la respuesta tiene energía unitaria). */
 export const OWN_ROOM_SEND = 0.32;
 
-/** Compresor del bus de armas: une los disparos y evita que una ráfaga sature. */
-export const WEAPON_BUS_COMPRESSOR = Object.freeze({ threshold: -10, knee: 6, ratio: 4, attack: 0.002, release: 0.12 });
+/** Compresor del bus de disparos: une los disparos y evita que las ráfagas y tiroteos saturen (ataque lento: el
+ * transitorio del tiro pasa entero). Solo los disparos pasan por él (no recargas ni selección). */
+export const WEAPON_BUS_COMPRESSOR = Object.freeze({ threshold: -6, knee: 6, ratio: 4, attack: 0.006, release: 0.12 });
 /** Limitador suave al final de la mezcla (nada pasa de ~-1 dBFS aunque coincidan explosiones y ráfagas). */
 export const MASTER_LIMITER = Object.freeze({ threshold: -2, knee: 2, ratio: 20, attack: 0.002, release: 0.15 });
 

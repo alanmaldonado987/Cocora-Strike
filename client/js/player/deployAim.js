@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { raycastVoxels, EXPLOSIVES } from '/shared/mapData.js';
 import { solveLobVelocity, lobPointAt, clampLobTarget } from '/shared/ballistics.js';
+import { lobElevationDeg } from '/shared/heavyFlight.js';
 
 const MAX_POINTS = 320;
 const STEP_SEC = 0.045;
@@ -58,6 +59,8 @@ export class DeployAimPreview {
     this.valid = false;
     this.blocked = false;
     this.dist = 0;
+    /** Elevación del tubo (grados) para este punto: la tabla de tiro (shared/heavyFlight.js) */
+    this.elevationDeg = 60;
     this._v = { x: 0, y: 0, z: 0 };
   }
 
@@ -100,8 +103,9 @@ export class DeployAimPreview {
     this.target.set(c.x, ty, c.z);
     this.dist = c.dist;
 
-    // 2) La parábola del servidor, cortada en el primer obstáculo
-    const v = solveLobVelocity(from, this.target, cfg.launchAngleDeg || 60);
+    // 2) La parábola del servidor (ángulo alto de la tabla de tiro), cortada en el primer obstáculo
+    this.elevationDeg = lobElevationDeg(wSpec.projectile, c.dist, wSpec) ?? (cfg.launchAngleDeg || 60);
+    const v = solveLobVelocity(from, this.target, this.elevationDeg);
     this._v.x = v.x; this._v.y = v.y; this._v.z = v.z;
     const pos = this.line.geometry.attributes.position;
     const lineDist = this.line.geometry.attributes.lineDistance;

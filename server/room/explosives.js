@@ -28,6 +28,7 @@ import { WEAPONS } from '../../shared/config.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade } from '../../shared/grenade.js';
 import { solveLobVelocity } from '../../shared/ballistics.js';
+import { ROCKET_FLIGHT, JAVELIN_LAUNCH, lobElevationDeg, stepFlight } from '../../shared/heavyFlight.js';
 import { ATTACHABLE_SIGHT_IDS } from '../../shared/sights.js';
 import { VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { rayHitsVehicle } from './vehicles.js';
@@ -44,6 +45,7 @@ export const PRACTICE_RESERVE_AMMO = 999;
 export const PRACTICE_OWN_RESERVE = 99;
 
 const _dir = { x: 0, y: 0, z: 0 };
+const _move = { x: 0, y: 0, z: 0 };
 
 // El tiro parabólico vive en shared/ballistics.js (el cliente dibuja la misma curva); se reexporta por compatibilidad
 export { solveLobVelocity };
@@ -236,13 +238,17 @@ export const explosivesMethods = {
         const hit = raycastVoxels(this.map, origin, dir, wSpec.range);
         aim = hit.hit ? hit.point : { x: origin.x + dir.x * wSpec.range, y: origin.y + dir.y * wSpec.range, z: origin.z + dir.z * wSpec.range };
       }
-      const s = (cfg.speed || 40) * 0.55;
-      const len = Math.hypot(dir.x, Math.max(0, dir.y) + 1.1, dir.z) || 1;
-      const pr = this.spawnProjectile(type, p, sx, sy, sz, (dir.x / len) * s, ((Math.max(0, dir.y) + 1.1) / len) * s, (dir.z / len) * s, now, 0);
+      // Lanzamiento suave (shared/heavyFlight.js): sale despacio por delante del tubo, algo hacia arriba, y cae sin motor
+      // hasta que enciende el de vuelo (steerGuided)
+      const J = JAVELIN_LAUNCH;
+      const h = Math.hypot(dir.x, dir.z) || 1;
+      const el = Math.asin(Math.max(-1, Math.min(1, dir.y))) + J.ejectPitch;
+      const ch = Math.cos(el) * J.ejectSpeed;
+      const pr = this.spawnProjectile(type, p, sx, sy, sz, (dir.x / h) * ch, Math.sin(el) * J.ejectSpeed, (dir.z / h) * ch, now, J.ejectGravity);
       const horiz = Math.hypot(aim.x - sx, aim.z - sz);
       Object.assign(pr, {
         guided: true,
-        guideStage: 'climb',
+        guideStage: 'eject',
         tx: aim.x,
         ty: aim.y,
         tz: aim.z,
@@ -267,11 +273,15 @@ export const explosivesMethods = {
         y: aim.y,
         z: aim.z + (Math.random() - 0.5) * 2 * spread * dist
       };
-      const v = solveLobVelocity({ x: sx, y: sy, z: sz }, tgt, cfg.launchAngleDeg);
+      // Tiro de ángulo alto: más vertical cuanto más cerca (la tabla de tiro de shared/heavyFlight.js)
+      const v = solveLobVelocity({ x: sx, y: sy, z: sz }, tgt, lobElevationDeg(type, dist, wSpec) ?? cfg.launchAngleDeg);
       this.spawnProjectile(type, p, sx, sy, sz, v.x, v.y, v.z, now);
     } else {
-      const s = cfg.speed || 50;
-      this.spawnProjectile(type, p, sx, sy, sz, dir.x * s, dir.y * s, dir.z * s, now, cfg.gravity ?? EXPLOSIVE_GRAVITY);
+      // Cohete: sale con la carga de lanzamiento y a unos metros enciende el motor (shared/heavyFlight.js)
+      const motor = ROCKET_FLIGHT[type] || null;
+      const s = motor ? motor.ejectSpeed : cfg.speed || 50;
+      const pr = this.spawnProjectile(type, p, sx, sy, sz, dir.x * s, dir.y * s, dir.z * s, now, cfg.gravity ?? EXPLOSIVE_GRAVITY);
+      if (motor) Object.assign(pr, { motor, dx: dir.x, dy: dir.y, dz: dir.z });
     }
   },
 
@@ -309,6 +319,12 @@ export const explosivesMethods = {
    */
   steerGuided(pr, dt) {
     const cfg = EXPLOSIVES[pr.type];
+    if (pr.guideStage === 'eject') {
+      // Sin motor: cae; al encender, sin gravedad y guiado
+      if ((pr.flightT || 0) < JAVELIN_LAUNCH.ejectS - 1e-9) return;
+      pr.guideStage = 'climb';
+      pr.gravity = 0;
+    }
     if (pr.lockId) {
       const t = this.players.get(pr.lockId);
       const v = t ? null : this.vehicles?.get(pr.lockId);
@@ -367,11 +383,12 @@ export const explosivesMethods = {
       if (pr.y < -40) this.projectiles.delete(pr.id);
       return;
     }
-    // Parábola exacta (no Euler): el punto de impacto no depende del paso y coincide con la curva que dibuja el cliente
-    const mx = pr.vx * dt;
-    const my = pr.vy * dt - 0.5 * pr.gravity * dt * dt;
-    const mz = pr.vz * dt;
-    pr.vy -= pr.gravity * dt;
+    // Parábola exacta (no Euler) o la curva del motor del cohete: el punto de impacto no depende del paso y coincide con
+    // la curva que dibuja el cliente (shared/heavyFlight.js)
+    stepFlight(pr, dt, _move);
+    const mx = _move.x;
+    const my = _move.y;
+    const mz = _move.z;
     const len = Math.hypot(mx, my, mz);
     if (len < 1e-5) return;
     _dir.x = mx / len;

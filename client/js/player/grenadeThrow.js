@@ -241,7 +241,7 @@ export const grenadeThrowMethods = {
       this.camera.updateMatrixWorld();
       from = this.fpRig.getThrowReleaseWorld?.(_launchFrom, this.camera) || null;
     } else if (wSpec.projectile && !wSpec.deploy && !wSpec.lockOn && EXPLOSIVES[wSpec.projectile] && !EXPLOSIVES[wSpec.projectile].lob) {
-      predictRocketLaunch(slot.origin, slot.dir, EXPLOSIVES[wSpec.projectile], EXPLOSIVE_GRAVITY, _launch);
+      predictRocketLaunch(slot.origin, slot.dir, EXPLOSIVES[wSpec.projectile], EXPLOSIVE_GRAVITY, _launch, wSpec.projectile);
       _launch.type = wSpec.projectile;
       this.camera.updateMatrixWorld();
       from = this.fpRig.getRocketWorld?.(_launchFrom, this.camera) || null;

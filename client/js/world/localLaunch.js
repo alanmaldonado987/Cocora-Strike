@@ -11,6 +11,10 @@
 //    (como mucho a la mitad del ritmo del reloj): el proyectil siempre avanza, sin frenazos ni marcha atrás. Lo que la
 //    física del servidor se separe de la prevista (rozamiento, velocidad del jugador) se funde a la vez.
 // Sin rebotes ni rozamiento (el fantasma vive menos de un segundo; el desfase final los absorbe).
+// El cohete del RPG-7 no va en parábola: sale lento y enciende el motor (shared/heavyFlight.js, la misma curva que vuela
+// el servidor).
+
+import { ROCKET_FLIGHT, rocketDistanceAt } from '../../../shared/heavyFlight.js';
 
 /**
  * convergeS: el fantasma pasa de la mano a la trayectoria del servidor; blendS: duración mínima de la entrega (con más
@@ -21,11 +25,13 @@ export const LAUNCH_HANDOFF = Object.freeze({ convergeS: 0.12, blendS: 0.22, mat
 
 /**
  * @typedef {{ active: boolean, type: string, x: number, y: number, z: number, vx: number, vy: number, vz: number,
- *   g: number, fromX: number, fromY: number, fromZ: number }} Launch
- * x..vz, g: salida que usará el servidor (m, m/s, m/s²); from: de dónde se ve salir (mano o cohete del tubo).
+ *   g: number, fromX: number, fromY: number, fromZ: number, motor: import('../../../shared/heavyFlight.js').RocketProfile | null,
+ *   dx: number, dy: number, dz: number }} Launch
+ * x..vz, g: salida que usará el servidor (m, m/s, m/s²); from: de dónde se ve salir (mano o cohete del tubo); motor y
+ * d: perfil del motor del cohete y su dirección (null: parábola).
  */
 /** @returns {Launch} */
-export const createLaunch = () => ({ active: false, type: '', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, fromX: 0, fromY: 0, fromZ: 0 });
+export const createLaunch = () => ({ active: false, type: '', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, fromX: 0, fromY: 0, fromZ: 0, motor: null, dx: 0, dy: 0, dz: 0 });
 
 /**
  * Salida de un lanzable como en server/room/explosives.js throwExplosive (sin blanco: tiro de jugador).
@@ -47,19 +53,23 @@ export function predictThrowLaunch(origin, dir, cfg, pvx, pvz, gravity, out) {
   out.vy = ((dir.y + 0.16) / len) * s;
   out.vz = (dir.z / len) * s + (pvz || 0) * 0.5;
   out.g = gravity;
+  out.motor = null;
   return out;
 }
 
 /**
- * Salida del cohete como en launchHeavyProjectile (sin emplazar ni guiar: 0.9 m por delante del ojo, recto).
+ * Salida del cohete como en launchHeavyProjectile (sin emplazar ni guiar: 0.9 m por delante del ojo, recto, con la
+ * carga de lanzamiento y el motor de ROCKET_FLIGHT[tipo]).
  * @param {{x:number,y:number,z:number}} origin
  * @param {{x:number,y:number,z:number}} dir
  * @param {{ speed?: number, gravity?: number }} cfg EXPLOSIVES.rocket
  * @param {number} defaultGravity EXPLOSIVE_GRAVITY
  * @param {Launch} out
+ * @param {string} [type] proyectil (EXPLOSIVES[...]): el perfil de su motor
  */
-export function predictRocketLaunch(origin, dir, cfg, defaultGravity, out) {
-  const s = cfg.speed || 50;
+export function predictRocketLaunch(origin, dir, cfg, defaultGravity, out, type = 'rocket') {
+  const motor = ROCKET_FLIGHT[type] || null;
+  const s = motor ? motor.ejectSpeed : cfg.speed || 50;
   out.x = origin.x + dir.x * 0.9;
   out.y = origin.y + dir.y * 0.9;
   out.z = origin.z + dir.z * 0.9;
@@ -67,11 +77,22 @@ export function predictRocketLaunch(origin, dir, cfg, defaultGravity, out) {
   out.vy = dir.y * s;
   out.vz = dir.z * s;
   out.g = cfg.gravity ?? defaultGravity;
+  out.motor = motor;
+  out.dx = dir.x;
+  out.dy = dir.y;
+  out.dz = dir.z;
   return out;
 }
 
 /** Punto de la trayectoria del servidor t segundos después de salir. */
 export function pathPoint(L, t, out) {
+  if (L.motor) {
+    const d = rocketDistanceAt(L.motor, t);
+    out.x = L.x + L.dx * d;
+    out.y = L.y + L.dy * d - 0.5 * L.g * t * t;
+    out.z = L.z + L.dz * d;
+    return out;
+  }
   out.x = L.x + L.vx * t;
   out.y = L.y + L.vy * t - 0.5 * L.g * t * t;
   out.z = L.z + L.vz * t;

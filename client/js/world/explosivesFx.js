@@ -200,7 +200,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
    */
   function launchLocal(src) {
     const L = ghost.L;
-    for (const k of ['type', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'g', 'fromX', 'fromY', 'fromZ']) L[k] = src[k];
+    for (const k of ['type', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'g', 'fromX', 'fromY', 'fromZ', 'motor', 'dx', 'dy', 'dz']) L[k] = src[k];
     L.active = true;
     ghost.age = 0;
     ghost.trailAccum = 0;

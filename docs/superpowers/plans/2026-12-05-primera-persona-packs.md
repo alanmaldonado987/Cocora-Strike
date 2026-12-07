@@ -175,3 +175,16 @@ Orden: 6 → 11 → 12 → 7 → 13 → 8 → 9 → 14 → 10.
   fotograma). Meshy solo si un traje no se logra bien así.
 - Solo primera persona del jugador local; tercera persona y los demás jugadores no cambian.
 Orden: 12 → 7 → 13 → 8 → 9 → 15 → 14. La Task 10 (tercera persona) se guarda en el plan pero NO se hace ahora: el usuario avisa cuándo.
+
+## Pedido del usuario (2026-12-07)
+
+### Task 16: Manos y brazos en los vehículos
+- Hoy las manos en los vehículos se ven mal y se bugean. Que agarren bien e interactúen con cada vehículo:
+  Hummer (volante a las 9 y 3, gira con la dirección, sin atravesarlo), moto (manubrio, giro del acelerador con la
+  derecha al acelerar, maneta de freno/embrague), bicicleta (manubrio y frenos), helicóptero (palanca cíclica con la
+  derecha, colectivo con la izquierda, se mueven con los mandos) y pasajero de transporte (manos quietas y naturales).
+- Puntos de agarre medidos en cada modelo (`client/js/world/vehicleModels.js`: grips, steeringWheel, handlebar; añadir
+  los que falten, p. ej. cíclico y colectivo del helicóptero), con los brazos del pack (`arms.glb` y la ropa del
+  personaje) en primera persona y poses de dedos de `fpGripPoses.js`; revisar también la tercera persona del conductor.
+- Sin asignaciones por fotograma; capturas por vehículo (quieto, girando, acelerando).
+Orden: tras 14b.

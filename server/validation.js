@@ -169,6 +169,8 @@ export const sanitizers = {
   [C2S.SET_LOADOUT]: (p) =>
     isObject(p) ? { loadout: sanitizeLoadout(p), level: finite(p.level) ? clamp(Math.round(p.level), 1, 999) : 1 } : null,
   // Tipo de explosivo lanzable a poner en mano (solo los que existen en el catálogo)
+  // Detonador del C4: sin datos (el servidor sabe qué cargas son del jugador)
+  [C2S.PLAYER_DETONATE]: () => ({}),
   [C2S.PLAYER_SELECT_THROWABLE]: (p) =>
     isObject(p) && typeof p.type === 'string' && Object.hasOwn(EXPLOSIVES, p.type) ? { type: p.type } : null,
 
@@ -251,6 +253,7 @@ export const RATE_LIMITS = {
   [C2S.SET_WEAPON_SKINS]: 4,
   [C2S.SET_LOADOUT]: 6,
   [C2S.PLAYER_SELECT_THROWABLE]: 10,
+  [C2S.PLAYER_DETONATE]: 4,
   [C2S.PLAYER_JUMP]: 6,
   [C2S.PLAYER_RELOAD]: 6,
   [C2S.PLAYER_SWITCH_WEAPON]: 12,

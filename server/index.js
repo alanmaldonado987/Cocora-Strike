@@ -155,6 +155,7 @@ io.on('connection', (socket) => {
   on(C2S.SET_WEAPON_SKINS, ({ skins }) => room.setWeaponSkins(socket.id, skins));
   on(C2S.SET_LOADOUT, ({ loadout, level }) => room.setLoadout(socket.id, loadout, level));
   on(C2S.PLAYER_SELECT_THROWABLE, ({ type }) => room.handleSelectThrowable(socket.id, type));
+  on(C2S.PLAYER_DETONATE, () => room.handleDetonate(socket.id));
   on(C2S.PLAYER_JUMP, () => room.handlePlayerJump(socket.id));
   on(C2S.PLAYER_INPUT, (data) => room.handlePlayerInput(socket.id, data));
   on(C2S.PLAYER_SLIDE, (data) => room.handlePlayerSlide(socket.id, data));

@@ -78,11 +78,12 @@ function distanceToBody(veh, x, z) {
 /**
  * Rayo contra la carrocería del vehículo (cajas de su tipo, orientadas con rumbo, cabeceo y alabeo).
  * window: asiento cuya ventana atravesó (lados, parabrisas o luneta de la cabina acristalada), o −1 (carrocería/techo).
+ * face: eje de la cara de entrada (0 x, 1 y, 2 z, en ejes del vehículo) y faceSign su sentido (normal hacia fuera).
  * @param {{ type: string, x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
  * @param {{ x: number, y: number, z: number }} origin
  * @param {{ x: number, y: number, z: number }} dir unitaria
  * @param {number} maxDist
- * @returns {{ dist: number, point: { x: number, y: number, z: number }, window: number } | null}
+ * @returns {{ dist: number, point: { x: number, y: number, z: number }, window: number, face: number, faceSign: number } | null}
  */
 export function rayHitsVehicle(veh, origin, dir, maxDist) {
   const t = VEHICLE_TYPES[veh.type];
@@ -124,7 +125,9 @@ export function rayHitsVehicle(veh, origin, dir, maxDist) {
     best = {
       dist: tmin,
       point: { x: origin.x + dir.x * tmin, y: origin.y + dir.y * tmin, z: origin.z + dir.z * tmin },
-      window
+      window,
+      face,
+      faceSign: d[face] > 0 ? -1 : 1 // la cara de entrada mira contra el rayo
     };
   }
   return best;

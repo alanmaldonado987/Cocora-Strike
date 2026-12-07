@@ -18,6 +18,7 @@
 // draw calls por mira). Hasta que cargan, y en las demás miras, se usa el modelo por código.
 import * as THREE from 'three';
 import { createReticleGlass } from './reticleMaterial.js';
+import { sharpenTexture } from '../core/textureSharpness.js';
 
 // ---------- materiales compartidos ----------
 const MAT = {
@@ -398,9 +399,9 @@ export function glbFinishMaterial(kind, src, key) {
   const map = src?.map || null;
   if (map) {
     map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
+    sharpenTexture(map); // en la mano se ven de canto (la del suelo comparte la textura)
   }
-  if (src?.normalMap) src.normalMap.anisotropy = 4;
+  sharpenTexture(src?.normalMap);
   m = new THREE.MeshStandardMaterial({
     color: f.color,
     map,

@@ -21,6 +21,7 @@
 
 import * as THREE from 'three';
 import { CHARACTER_VARIANTS, AUTO_VARIANT_COUNT, resolveCharacterId } from './characterModels.js';
+import { sharpenTexture } from '../core/textureSharpness.js';
 
 /** Carpeta de máscaras y muestras de tela. */
 export const OUTFIT_BASE = '/assets/models/fp/outfit/';
@@ -188,6 +189,7 @@ function maskTexture(file) {
   // Datos (no color): sin conversión de espacio de color; UV de glTF (sin voltear, como el atlas del pack)
   e.texture.colorSpace = THREE.NoColorSpace;
   e.texture.flipY = false;
+  sharpenTexture(e.texture); // la máscara se lee sobre el antebrazo de canto, como el color del pack
   e.texture.name = `fp_outfit_${file}`;
   return e;
 }
@@ -389,7 +391,7 @@ export function setArmsOutfit(character, colorIdx = 0) {
       });
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;
-      tex.anisotropy = 4;
+      sharpenTexture(tex);
       tex.name = `fp_outfit_${id}`;
       _fabrics.set(id, tex);
     }

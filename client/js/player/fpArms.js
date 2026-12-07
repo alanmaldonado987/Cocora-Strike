@@ -277,22 +277,13 @@ export class FpArms {
   }
 
   /**
-   * Calidad baja (preset lowDetail, como fpWeaponMaterial.setFirstPersonLowDetail): los brazos sin mapas de relieve ni
-   * de metal/rugosidad (solo el color), menos muestreo de texturas por píxel.
+   * Calidad baja (preset lowDetail): los brazos conservan sus mapas (tarea 9). Antes se quitaban el relieve y el
+   * metal/rugosidad, pero sin ese mapa quedaba el metalnessFactor 1 del glTF y el guante y la manga se veían negros, y
+   * distintos de los brazos de los otros packs (que nunca los quitaban). Medido en la Iris Xe: +0.06 ms con los mapas.
    * @param {boolean} on
    */
   setLowDetail(on) {
-    const v = Boolean(on);
-    if (v === this.lowDetail) return;
-    this.lowDetail = v;
-    for (const m of this.materials) {
-      m.userData.fullMaps ??= { normalMap: m.normalMap, roughnessMap: m.roughnessMap, metalnessMap: m.metalnessMap };
-      const full = m.userData.fullMaps;
-      m.normalMap = v ? null : full.normalMap;
-      m.roughnessMap = v ? null : full.roughnessMap;
-      m.metalnessMap = v ? null : full.metalnessMap;
-      m.needsUpdate = true;
-    }
+    this.lowDetail = Boolean(on);
   }
 
   /** Los guantes del pack no cambian con el color de la camiseta. */

@@ -1428,7 +1428,7 @@ export class FirstPersonWeaponRig {
   }
 
   /**
-   * Compila de antemano los materiales de las miras y del silenciador GLB (mapa, entorno y clave fp_weapon_v1, y el
+   * Compila de antemano los materiales de las miras y del silenciador GLB (mapa, entorno y clave fp_weapon_v2, y el
    * caucho a doble cara): sin esto el primer arma con mira recogida colgaba el juego al compilar sus shaders. Los objetos
    * ocultos también se compilan (ver warmUpGpu en core/quality.js). Se llama con los GLB ya cargados; una sola vez.
    */

@@ -33,6 +33,7 @@ import { createPackState, packEquip, packFire, packReload, packReloadEnd, packSt
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
 import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMount.js';
 import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
+import { sharpenTexture } from '../core/textureSharpness.js';
 
 const BASE = '/assets/models/fp/';
 
@@ -329,6 +330,8 @@ export function armMaterial(src, pack) {
   });
   if (src.normalScale) m.normalScale.copy(src.normalScale);
   if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+  // Filtrado anisótropo (tarea 9): el antebrazo y el dorso de la mano se ven de canto
+  for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) sharpenTexture(t);
   m.name = `fp_arms_${src.name || 'pack'}`;
   return pack ? armsOutfitMaterial(m, pack, src.name) : m;
 }

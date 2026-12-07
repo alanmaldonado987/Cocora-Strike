@@ -430,6 +430,10 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
+  },
+  // Granada de mortero que cae: silbido cerca de donde va a caer (tarea 18)
+  onIncoming(x, y, z, eta) {
+    audio.playIncomingShell?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z }, eta);
   }
 });
 // Paquete de suministros: C-130 y caja en paracaídas; al tocar suelo, humo verde que se ve desde lejos

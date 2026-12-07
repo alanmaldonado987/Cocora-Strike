@@ -48,7 +48,8 @@ export const PACK_ARMS_VIEW = Object.freeze({
   // (el tubo va a lo largo del eje X del modelo, cruzado delante: una mano en cada extremo, lejos del soporte del
   // centro, rodeándolo por debajo; centros del tubo medidos con rayos, armas-cc0-analisis/fp_task4/fix1/modelos)
   mortar_60mm: Object.freeze({ grip: [-0.2, 0.12, 0.01], support: [0.2, 0.06, 0.01], right: 'handguard', left: 'handguard', leftTurn: [0, 0, -Math.PI / 2], rightTurn: [0, 0, Math.PI / 2], weaponRot: [0, 0, 0], hip: [0, -0.02, 0], hipRot: [0, 0, 0] }),
-  tatuco: Object.freeze({ grip: [-0.22, 0.21, 0.04], support: [0.22, 0.095, 0.04], right: 'handguard', left: 'handguard', leftTurn: [0, 0, -Math.PI / 2], rightTurn: [0, 0, Math.PI / 2], weaponRot: [0, 0, 0], hip: [0, -0.06, 0], hipRot: [0, 0, 0] }),
+  // (tatuco: más bajo y algo más lejos, tarea 18: el tubo de 9 cm tapaba media pantalla)
+  tatuco: Object.freeze({ grip: [-0.22, 0.21, 0.04], support: [0.22, 0.095, 0.04], right: 'handguard', left: 'handguard', leftTurn: [0, 0, -Math.PI / 2], rightTurn: [0, 0, Math.PI / 2], weaponRot: [0, 0, 0], hip: [0.02, -0.13, -0.05], hipRot: [0.05, 0, 0] }),
   // Explosivos: en el puño derecho por su centro
   throwable: Object.freeze({ grip: [0, 0.05, 0], support: null, right: 'grenade', left: 'relaxed', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] })
 });

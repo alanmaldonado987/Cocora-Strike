@@ -698,6 +698,9 @@ export function createSoldierAvatar(
     deployDropT: -1,
     // Elevación del tubo del mortero que apunta el artillero local (grados; null: la de su mirada)
     deployElevDeg: null,
+    // Sacudida de la M2 en su trípode al disparar (1 al disparar, se apaga sola) y hacia qué lado
+    tripodKick: 0,
+    tripodKickSide: 1,
     deployLoaded: true,
     aimBlend: 0,
     stillTime: 0, // s de pie y quieto (para el giro de mirar alrededor y la respiración)
@@ -1240,12 +1243,22 @@ export function createSoldierAvatar(
       const g = _groundSampler(_pA.x, _pA.z, root.position.y + 0.8);
       if (Number.isFinite(g)) prop.position.y = Math.max(-0.35, Math.min(0.35, g - root.position.y));
     }
+    // Se baja hasta el suelo (desde la mitad del montaje): no aparece de golpe plantada
+    const setT = Math.min(1, Math.max(0, (st.deployBlend - 0.5) / 0.3));
+    const setK = setT * setT * (3 - 2 * setT);
+    prop.position.y += (1 - setK) * 0.32;
 
     // Ametralladora en su trípode: el cañón sigue la mirada y las manos van a las empuñaduras
     if (prop.userData.cradle) {
       const hbT = Math.min(1, Math.max(0, (st.deployBlend - 0.45) / 0.55));
       const cradle = prop.userData.cradle;
-      cradle.rotation.x = -Math.max(-0.3, Math.min(0.35, st.pitch));
+      // Cada disparo de la .50 sacude el arma en su cuna: golpe atrás y un cabeceo que el trípode devuelve rápido
+      st.tripodKick *= Math.exp(-dt * 22);
+      const rest = cradle.userData.rest || (cradle.userData.rest = cradle.position.clone());
+      cradle.position.copy(rest);
+      cradle.position.z -= 0.03 * st.tripodKick;
+      cradle.rotation.x = -Math.max(-0.3, Math.min(0.35, st.pitch)) - 0.035 * st.tripodKick;
+      cradle.rotation.z = 0.012 * st.tripodKick * st.tripodKickSide;
       // El clip de arrodillarse acaba encorvado: tronco erguido y la cabeza a la altura del alza
       rotateBoneWorld(bones.get('Spine02'), _lateral, -0.3 * hbT);
       rotateBoneWorld(bones.get('Spine01'), _lateral, -0.2 * hbT);
@@ -1274,7 +1287,8 @@ export function createSoldierAvatar(
       const down = Math.min(1.2, Math.max(0.02, -st.pitch));
       el = lobElevationDeg(wSpec.projectile, 2.2 / Math.tan(down) - 4, wSpec);
     }
-    if (el != null) setDeployElevation(prop, el);
+    // Mientras se planta, el tubo pasa de tumbado (llevado) a la elevación de tiro
+    if (el != null) setDeployElevation(prop, 28 + (el - 28) * setK);
     stepDeployProp(prop, dt);
 
     // Manos y granada (marco del artillero: la raíz del avatar, metros, +Z al frente)
@@ -1527,7 +1541,13 @@ export function createSoldierAvatar(
       }
       let fl = weapons[st.activeWeapon]?.userData?.muzzleFlash;
       // Ametralladora emplazada: el fogonazo del arma del trípode (la de la mano está oculta)
-      for (const g of deployProps.values()) if (g?.visible && g.userData.muzzleFlash) fl = g.userData.muzzleFlash;
+      for (const g of deployProps.values()) {
+        if (g?.visible && g.userData.muzzleFlash) {
+          fl = g.userData.muzzleFlash;
+          st.tripodKick = 1;
+          st.tripodKickSide = Math.random() < 0.5 ? -1 : 1;
+        }
+      }
       if (fl && st.activeWeapon !== 'fists' && !suppressed) {
         fl.userData.baseScale ??= fl.scale.x;
         fl.scale.setScalar(fl.userData.baseScale * (0.8 + Math.random() * 0.45));

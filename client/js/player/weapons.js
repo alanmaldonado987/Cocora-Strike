@@ -957,6 +957,15 @@ export const weaponMethods = {
         info.color = '#f8fafc';
         info.label = 'ÓPTICA DEL LANZACOHETES';
         info.zoomLabel = '2.5x';
+      } else if (this.equipped === 'javelin') {
+        // Javelin (tarea 18): se apunta mirando por la unidad de mando (CLU), con su vista térmica verde; antes se veía
+        // la caja negra del CLU tapando media pantalla. Las esquinas del fijado van encima (ui/javelinHud.js)
+        info.mode = 'scope';
+        info.reticle = 'box';
+        info.color = '#d1fae5';
+        info.nv = true;
+        info.label = 'UNIDAD DE MANDO JAVELIN';
+        info.zoomLabel = '4x';
       } else if (s.piggyback && this.piggybackOn && this.viewMode === 'first') {
         // Mira doble apuntando por el micro punto rojo de encima: punto en su vidrio, sin máscara
         const p = SIGHTS[s.piggyback];

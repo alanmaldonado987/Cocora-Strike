@@ -1244,6 +1244,22 @@ export class SoundEngine {
     this.playFilteredNoise(1.6, 700, 260, 0.5 * atten, { distance, sourcePos: pos });
   }
 
+  /**
+   * Silbido de la granada de mortero (o la pipeta del tatuco) que cae (tarea 18): tono que baja y crece durante los
+   * `seconds` que le quedan, más el soplido del aire; se oye cerca del punto de caída.
+   * @param {number} distance m del oyente al punto donde va a caer
+   * @param {{x:number,y:number,z:number}} sourcePos punto de caída
+   * @param {number} seconds lo que le falta para caer
+   */
+  playIncomingShell(distance, sourcePos, seconds) {
+    if (!this.ctx || this.muted) return;
+    const atten = Math.max(0, 1 - distance / 140);
+    if (atten <= 0.02) return;
+    const dur = Math.max(0.4, Math.min(2.2, seconds));
+    this._playPunchOsc('sine', 1650, 620, dur, 0.09 * atten, { attack: dur * 0.75, distance, sourcePos });
+    this.playFilteredNoise(dur, 2600, 900, 0.07 * atten, { attack: dur * 0.8, distance, sourcePos, q: 3 });
+  }
+
   /** Pitidos del fijado del Javelin: 'seek' mientras fija, 'locked' fijado, 'denied' disparo sin fijar. */
   playLockTone(kind) {
     if (!this.ctx || this.muted) return;

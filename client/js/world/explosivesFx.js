@@ -25,6 +25,7 @@ import { castGrenadeRay } from '/shared/grenade.js';
 import { unpackPlaced } from '/shared/placedExplosives.js';
 import { createClaymoreModel, setClaymoreLegs, CLAYMORE_EMITTER_Y } from './explosiveModels.js';
 import { ROCKET_FLIGHT, rocketLit, javelinLit } from '/shared/heavyFlight.js';
+import { EXPLOSIVE_GRAVITY } from '/shared/config.js';
 
 /** Escala inicial del cohete propio en el fotograma del disparo (como el del tubo del viewmodel; localLaunch.js). */
 const GHOST_SHELL_SCALE0 = 0.5;
@@ -138,7 +139,7 @@ function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null } = {}) {
+export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null, onIncoming = null } = {}) {
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
@@ -521,7 +522,28 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         p.mesh.rotation.x += dt * p.spin;
         p.mesh.rotation.z += dt * p.spin * 0.6;
       }
+      if (onIncoming && !p.whistled && (p.type === 'mortar' || p.type === 'tatuco') && span > 0) warnIncoming(p, x, y, z, span);
     }
+  }
+
+  /**
+   * Granada de mortero o pipeta que ya cae: cuando le queda poco para el suelo, avisa una vez (onIncoming: el silbido)
+   * con el punto donde va a caer y lo que le falta. Parábola con la velocidad de los dos últimos ticks.
+   */
+  function warnIncoming(p, x, y, z, span) {
+    const s = span / 1000;
+    const vy = (p.b.y - p.a.y) / s;
+    if (vy > -3) return;
+    const g = EXPLOSIVE_GRAVITY; // la granada de mortero no lleva otra
+    const h = y - groundY(x, y, z);
+    if (h <= 0) return;
+    // y + vy t - g t² / 2 = suelo
+    const eta = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
+    if (eta > 1.8) return;
+    p.whistled = true;
+    const vx = (p.b.x - p.a.x) / s;
+    const vz = (p.b.z - p.a.z) / s;
+    onIncoming(x + vx * eta, y - h, z + vz * eta, eta);
   }
 
   /** ¿Motor encendido a esta edad (s)? Cohete y Javelin (shared/heavyFlight.js); los demás no llevan motor. */

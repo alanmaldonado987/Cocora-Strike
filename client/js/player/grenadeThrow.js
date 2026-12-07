@@ -1,5 +1,5 @@
 // client/js/player/grenadeThrow.js
-// Explosivos lanzables del jugador local (la ranura de la tecla 9), con atajo y cocinado:
+// Explosivos lanzables del jugador local (la ranura de la tecla 4), con atajo y cocinado:
 // - [G] mantener: saca el explosivo en mano (desde cualquier arma) y, si es de mecha (granadas, bombas de tubo y
 //   caseras), quita el seguro y empieza a contar ("cocinar"). Al soltar se lanza hacia la mira y se vuelve al arma
 //   que se tenía.

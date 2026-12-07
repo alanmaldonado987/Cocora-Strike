@@ -14,7 +14,7 @@ import {
   raycastVoxelsLegacy,
   hasLineOfSight
 } from '../shared/mapData.js';
-import { ERA_STRUCTURE_MODELS, eraStructureSize } from '../shared/map/eraStructures.js';
+import { ERA_PROXY_PARTS, ERA_STRUCTURE_MODELS, eraStructureSize } from '../shared/map/eraStructures.js';
 
 let map;
 before(async () => {
@@ -53,12 +53,15 @@ test('rapierWorld: cajas y cilindros dan la misma distancia y el mismo colisiona
     const cy = (c.minY + c.maxY) / 2;
     const a = r() * Math.PI * 2;
     const o = { x: cx + Math.cos(a) * 6, y: cy + (r() - 0.5), z: cz + Math.sin(a) * 6 };
+    // Un rayo que nace dentro de una caja (un muro o una losa gruesa) lo cuenta Rapier en 0 y el legado no: fuera
+    const inside = map.colliders.queryNear(o.x, o.z, 2).some((k) => k.enabled !== false && k.type === 'box' && o.x > k.minX && o.x < k.maxX && o.y > k.minY && o.y < k.maxY && o.z > k.minZ && o.z < k.maxZ);
+    if (inside) continue;
     const len = Math.hypot(cx - o.x, cy - o.y, cz - o.z);
     const d = { x: (cx - o.x) / len, y: (cy - o.y) / len, z: (cz - o.z) / len };
     const legacy = raycastVoxelsLegacy(map, o, d, 12);
     const rapier = raycastVoxels(map, o, d, 12);
     // Solo impactos de colisionadores en ambos (el terreno legado se aproxima por pasos de 0.45 m)
-    if (!legacy.collider || !rapier.collider || legacy.collider.tag === 'era_structure') continue;
+    if (!legacy.collider || !rapier.collider || legacy.collider.tag === 'era_structure' || rapier.collider.tag === 'era_structure') continue;
     assert.ok(Math.abs(rapier.dist - legacy.dist) < 0.005, `dist ${rapier.dist} vs ${legacy.dist}`);
     // Mismo objeto (puertas y ventanas dependen de él), salvo empates exactos entre colisionadores pegados
     if (rapier.collider === legacy.collider) sameObject++;
@@ -92,6 +95,8 @@ test('rapierWorld: las edificaciones GLB tienen la medida de su caja y dejan pas
   for (const key of Object.keys(ERA_STRUCTURE_MODELS)) {
     const mesh = getEraCollisionMesh(key);
     assert.ok(mesh && mesh.indices.length > 0, `malla de ${key}`);
+    // El árbol de Navidad: sus cables y adornos finos no entran a la malla simplificada (su colisión sale de algunas piezas)
+    if (key in ERA_PROXY_PARTS) continue;
     const { w, h, d } = eraStructureSize(key);
     const ex = mesh.max[0] - mesh.min[0];
     const ey = mesh.max[1] - mesh.min[1];

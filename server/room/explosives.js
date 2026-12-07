@@ -24,6 +24,7 @@ import {
   raycastVoxels,
   hasLineOfSight
 } from '../../shared/mapData.js';
+import { DRONE_TYPES } from '../../shared/drones.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPONS } from '../../shared/config.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
@@ -35,6 +36,8 @@ import { VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { rayHitsVehicle } from './vehicles.js';
 import { claymoreDamageFactor } from '../../shared/placedExplosives.js';
 
+/** Impacto directo de un misil fijado contra un dron: daño × esto (el Atlas cae de uno, el Halcón de dos). */
+const JAVELIN_DRONE_MULT = 3;
 const MAX_PROJECTILE_LIFE_MS = 20_000;
 const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
 const OWNER_GRACE_MS = 250; // un cohete no choca con quien lo dispara al salir
@@ -178,9 +181,11 @@ export const explosivesMethods = {
 
   /**
    * Partida libre (para probar): todas las armas desbloqueadas con el cargador lleno, munición de sobra, todos los
-   * explosivos y algo de curación. Se elige con 1–7, 8 (pesadas, repetir para cambiar) y 9 (explosivos).
+   * explosivos y algo de curación. Se elige con 1 (machete), 2 y 3 (una y dos manos: repetir para cambiar) y 4 (bombas).
    */
   givePracticeArsenal(p) {
+    // Todo el arsenal a la vez: sin la regla de un arma por grupo (shared/weaponGroups.js)
+    p.fullArsenal = true;
     for (const [id, spec] of Object.entries(WEAPONS)) {
       const slot = p.weapons?.[id];
       if (!slot || id === 'fists' || id === THROWABLE_WEAPON_ID) continue;
@@ -223,7 +228,7 @@ export const explosivesMethods = {
     }
   },
 
-  /** El jugador elige otro tipo de lanzable (tecla 9 repetida). */
+  /** El jugador elige otro tipo de lanzable (tecla 4 repetida). */
   handleSelectThrowable(socketId, type) {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
@@ -317,6 +322,17 @@ export const explosivesMethods = {
         continue;
       }
       if (pr.guided) this.steerGuided(pr, dt);
+      // Misil fijado a un dron: explota al alcanzarlo (impacto directo: daño extra, ver JAVELIN_DRONE_MULT)
+      const drone = pr.lockId ? this.drones?.get(pr.lockId) : null;
+      if (drone && Math.hypot(drone.x - pr.x, drone.y - pr.y, drone.z - pr.z) <= DRONE_TYPES[drone.type].radius + 1.5) {
+        const cfgD = EXPLOSIVES[pr.type];
+        this.damageDrone(drone, (cfgD?.damage || 100) * JAVELIN_DRONE_MULT, pr.owner);
+        pr.x = drone.x;
+        pr.y = drone.y;
+        pr.z = drone.z;
+        this.detonate(pr, now);
+        continue;
+      }
       if (pr.sticky) this.stepStickyCharge(pr, dt, now);
       else if (!pr.resting) this.stepProjectile(pr, dt, now);
       if (this.projectiles.has(pr.id) && now >= pr.fuseAt) this.detonate(pr, now);
@@ -343,7 +359,15 @@ export const explosivesMethods = {
     if (pr.lockId) {
       const t = this.players.get(pr.lockId);
       const v = t ? null : this.vehicles?.get(pr.lockId);
-      if (t && t.alive) {
+      const drone = t || v ? null : this.drones?.get(pr.lockId);
+      if (drone) {
+        // Dron: lo persigue directo (sin la subida del ataque desde arriba) hacia donde va a estar
+        pr.guideStage = 'dive';
+        const lead = Math.hypot(drone.x - pr.x, drone.y - pr.y, drone.z - pr.z) / (cfg?.speed || 44);
+        pr.tx = drone.x + (drone.vx || 0) * lead;
+        pr.ty = drone.y + (drone.vy || 0) * lead;
+        pr.tz = drone.z + (drone.vz || 0) * lead;
+      } else if (t && t.alive) {
         pr.tx = t.x;
         pr.ty = t.y + 0.9;
         pr.tz = t.z;
@@ -594,8 +618,12 @@ export const explosivesMethods = {
       if (win.broken) continue;
       if (Math.hypot(win.x - x, win.y + win.height * 0.5 - y, win.z - z) <= r * 1.3) this.shatterWindow(win);
     }
-    // Casas destructibles: la onda arranca fragmentos de muro y techo (la Claymore, de metralla, mucho menos)
-    this.damageHousesByBlast(x, y, z, yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 });
+    // Casas destructibles, puentes y drones (server/room/drones.js, server/room/bridges.js): la onda arranca fragmentos
+    // de muro, techo y tablones (la Claymore, de metralla dirigida, mucho menos a las estructuras)
+    const structCfg = yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 };
+    this.damageHousesByBlast(x, y, z, structCfg);
+    this.damageBridgesByBlast?.(x, y, z, structCfg);
+    this.blastDrones?.(x, y, z, cfg, owner);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {
       if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);

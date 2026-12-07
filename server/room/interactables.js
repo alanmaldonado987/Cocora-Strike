@@ -4,7 +4,11 @@
 
 import { BOT_AI_CONFIG, GAME_PHASE, PLAYER_STATE } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
-import { distanceToCell, findUnsupportedCells, markCellsDestroyed } from '../../shared/map/destructibleHouses.js';
+import {
+  distanceToCell,
+  findUnsupportedCells,
+  markCellsDestroyed
+} from '../../shared/map/destructibleHouses.js';
 
 const _doorSpatialQueryBuf = [];
 
@@ -27,7 +31,8 @@ export const interactablesMethods = {
       const doorId = col.meta?.doorId;
       if (!doorId) continue;
       const door = this.doorsById.get(doorId);
-      if (!door || door.destroyed || door.isOpen) continue;
+      // Las contraventanas no son paso: los bots no las abren al caminar
+      if (!door || door.destroyed || door.isOpen || door.shutter) continue;
       if (Math.hypot(door.x - entity.x, door.z - entity.z) < horizRadius && Math.abs(door.y - entity.y) < vertLimit) {
         door.isOpen = true;
         if (door.collider) door.collider.enabled = false;
@@ -84,7 +89,7 @@ export const interactablesMethods = {
   damageHousesByBlast(x, y, z, cfg) {
     const reach = cfg.radius * 0.5;
     for (const h of this.map.destructibleHouses || []) {
-      if (Math.hypot(h.x - x, h.z - z) > reach + 11) continue;
+      if (Math.hypot(h.x - x, h.z - z) > reach + 12) continue;
       const broken = [];
       for (const cell of h.cells.values()) {
         if (cell.destroyed) continue;
@@ -93,19 +98,35 @@ export const interactablesMethods = {
         cell.hp -= Math.round(cfg.damage * 1.5 * (1 - 0.85 * (d / reach)));
         if (cell.hp <= 0) broken.push(cell.c);
       }
-      if (!broken.length) continue;
-      markCellsDestroyed(h, broken);
-      const fallen = findUnsupportedCells(h);
-      markCellsDestroyed(h, fallen);
-      this.io.emit(S2C.HOUSE_CHUNKS_DESTROYED, {
-        house: h.id,
-        cells: broken,
-        fallen,
-        x: Math.round(x * 100) / 100,
-        y: Math.round(y * 100) / 100,
-        z: Math.round(z * 100) / 100
-      });
+      this.breakHouseCells(h, broken, x, y, z);
     }
+  },
+
+  /** Destruye fragmentos, derrumba los que quedan sin apoyo y avisa a todos. */
+  breakHouseCells(h, broken, x, y, z) {
+    if (!broken.length) return;
+    markCellsDestroyed(h, broken);
+    const fallen = findUnsupportedCells(h);
+    markCellsDestroyed(h, fallen);
+    // Lo que estaba en esos fragmentos (vidrios, puertas y contraventanas) se cae con ellos
+    const gone = [...broken, ...fallen].map((c) => h.cells.get(c)).filter(Boolean);
+    const inGone = (px, py, pz) => gone.some((cell) => distanceToCell(cell, px, py, pz) < 0.3);
+    for (const id of h.windowIds || []) {
+      const win = this.windowsById.get(id);
+      if (win && !win.broken && inGone(win.x, win.y + win.height * 0.5, win.z)) this.shatterWindow(win);
+    }
+    for (const id of h.doorIds || []) {
+      const door = this.doorsById.get(id);
+      if (door && !door.destroyed && inGone(door.x, door.y + door.height * 0.5, door.z)) this.damageDoor(door, door.hp);
+    }
+    this.io.emit(S2C.HOUSE_CHUNKS_DESTROYED, {
+      house: h.id,
+      cells: broken,
+      fallen,
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      z: Math.round(z * 100) / 100
+    });
   },
 
   serializeBrokenWindows() {

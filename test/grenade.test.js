@@ -85,16 +85,21 @@ test('granada: misma entrada => misma trayectoria (paso fijo)', () => {
   assert.deepEqual(a, b);
 });
 
-/** Pared (caja delgada a lo largo de Z) con suelo parejo a ambos lados y más de 2.5 m de alto sobre él. */
+/** Muro de una finca (caja delgada a lo largo de Z) con suelo parejo a ambos lados y alto sobre él. */
 function findWall() {
   const wall = map.colliders.allColliders.find((c) => {
-    if (c.type !== 'box' || c.tag === 'door' || c.tag === 'window') return false;
+    if (c.type !== 'box' || c.tag !== 'house_chunk') return false;
     const t = c.maxX - c.minX;
-    if (!(t > 0.12 && t < 1.2 && c.maxZ - c.minZ > 3)) return false;
+    if (!(t > 0.12 && t < 0.6 && c.maxZ - c.minZ > 1.4)) return false;
     const zc = (c.minZ + c.maxZ) / 2;
     const g1 = map.getTerrainHeightAt(c.minX - 3, zc);
     const g2 = map.getTerrainHeightAt(c.maxX + 1, zc);
-    return Math.abs(g1 - g2) < 1 && c.maxY - Math.max(g1, g2) > 2.5 && c.minY < Math.min(g1, g2) + 0.3;
+    // Nada más (porche, columnas, baranda) en la trayectoria del lanzamiento, entre el lanzador y el muro
+    const base = Math.max(g1, g2);
+    const clear = map.colliders.queryNear(c.minX - 1.5, zc, 3).every(
+      (k) => k === c || k.type !== 'box' || k.maxX <= c.minX - 3.2 || k.minX >= c.minX - 0.01 || k.maxZ < zc - 0.2 || k.minZ > zc + 0.2 || k.maxY < base + 0.7 || k.minY > base + 1.9
+    );
+    return clear && Math.abs(g1 - g2) < 1 && c.maxY - base > 1.7 && c.minY < Math.min(g1, g2) + 0.9;
   });
   assert.ok(wall, 'hay una pared en el mapa');
   const z = (wall.minZ + wall.maxZ) / 2;

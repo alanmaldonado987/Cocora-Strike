@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
-import { LOOT_TYPES } from '/shared/mapData.js';
+import { LOOT_TYPES, WEAPONS } from '/shared/mapData.js';
+import { weaponHeldInGroup } from '/shared/weaponGroups.js';
 import { SIGHTS, sightIdFromLootType } from '/shared/sights.js';
 import { createDetailedWeaponMesh } from '../player/weapons.js';
 import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
@@ -18,6 +19,7 @@ import { _yAxis } from './common.js';
 import { runSliced } from '../core/slicedWork.js';
 import { keyHint } from '../core/settings.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
+import { REGALOS } from '/shared/regalos.data.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -29,11 +31,40 @@ function lootPhase(type) {
   return h / 1000;
 }
 
+/** Modelos de regalo, en el mismo orden que el servidor (item.model es el índice). */
+const GIFT_KEYS = Object.keys(REGALOS);
+/** Salto de los objetos al abrir un regalo: duración (s) y altura máxima (m). */
+const GIFT_HOP_TIME = 0.6;
+const GIFT_HOP_HEIGHT = 1.3;
+
+/** Brillo suave en el suelo bajo cada objeto: diámetro (m). Resalta el objeto sin taparlo (va por debajo). */
+const LOOT_GLOW_SIZE = 1.7;
+let _glowTex = null;
+function lootGlowTexture() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grd.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(0.6, 'rgba(255,255,255,0.18)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  _glowTex = new THREE.CanvasTexture(c);
+  _glowTex.colorSpace = THREE.SRGBColorSpace;
+  markSharedCocoraResource(_glowTex);
+  return _glowTex;
+}
+
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
-const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', crate: 'military_crate' };
+const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', crate: 'military_crate', drone_atlas: 'dron_atlas', drone_halcon: 'dron_halcon' };
+/** Drones en el suelo: a escala de juguete para que se vean como objeto (el Halcón mide 20 m de envergadura). */
+const LOOT_MODEL_SCALE = { drone_atlas: 0.75, drone_halcon: 0.09 };
 
 // Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
-const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable', 'crate']);
+const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable', 'crate', 'drone_atlas', 'drone_halcon']);
 const BEAM_HEIGHT = 9;
 let _beamGeo = null;
 const _beamMats = new Map();
@@ -68,6 +99,7 @@ function lootWeaponScale(type) {
 /** Nombre del objeto concreto: el de su variante (p. ej. «Granada de humo M18») o el del tipo de botín. */
 export function lootItemLabel(item) {
   if (item.type === 'crate') return item.ownerName ? `caja de ${item.ownerName}` : item.airdrop ? 'paquete de suministros' : 'caja militar';
+  if (item.type === 'gift') return 'regalo';
   const variant = item.variant ? getWeaponVariant(lootSlot(item.type), item.variant) : null;
   const base = variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
   // Arma con accesorios montados: "Carabina M4 + Mira 3x + silenciador"
@@ -283,7 +315,10 @@ export const lootMethods = {
     if (!this._lootSharedState) {
       const ringGeo = new THREE.RingGeometry(0.28, 0.46, 18);
       this.sharedGeometries.add(ringGeo);
-      this._lootSharedState = { ringGeo, rings: new Map(), lit: new Map() };
+      const glowGeo = new THREE.PlaneGeometry(LOOT_GLOW_SIZE, LOOT_GLOW_SIZE);
+      glowGeo.rotateX(-Math.PI / 2);
+      this.sharedGeometries.add(glowGeo);
+      this._lootSharedState = { ringGeo, glowGeo, rings: new Map(), glows: new Map(), lit: new Map(), hops: new Map() };
     }
     return this._lootSharedState;
   },
@@ -302,6 +337,27 @@ export const lootMethods = {
       this.sharedMaterials.add(mat);
       entry = { mat, phase: lootPhase(type) };
       st.rings.set(type, entry);
+    }
+    return entry.mat;
+  },
+
+  /** Brillo suave del suelo (aditivo, sin escribir profundidad) compartido por tipo de botín. */
+  _lootGlowMaterial(type, color) {
+    const st = this._lootShared();
+    let entry = st.glows.get(type);
+    if (!entry) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: lootGlowTexture(),
+        color,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false
+      });
+      this.sharedMaterials.add(mat);
+      entry = { mat, phase: lootPhase(type) };
+      st.glows.set(type, entry);
     }
     return entry.mat;
   },
@@ -327,6 +383,8 @@ export const lootMethods = {
     if (!st) return;
     for (const e of st.lit.values()) e.mat.emissiveIntensity = 0.20 + Math.sin(timeSec * 3.6 + e.phase) * 0.10;
     for (const e of st.rings.values()) e.mat.opacity = 0.28 + Math.sin(timeSec * 3.6 + e.phase) * 0.16;
+    for (const e of st.glows.values()) e.mat.opacity = 0.42 + Math.sin(timeSec * 2.4 + e.phase) * 0.14;
+    this._updateLootHops();
   },
 
   syncLoot(items) {
@@ -401,6 +459,12 @@ export const lootMethods = {
 
       const root = new THREE.Group();
       root.position.set(item.x, item.y, item.z);
+      if (item.type === 'gift') {
+        this._buildGift(root, item);
+        this.lootGroup.add(root);
+        this.lootMeshes.set(item.id, root);
+        continue;
+      }
 
       // Halo brillante suave en el suelo para identificar el objeto claramente (geometría y material compartidos)
       const ringMat = this._lootRingMaterial(item.type, spec.color);
@@ -415,10 +479,16 @@ export const lootMethods = {
         slopeHolder.quaternion.setFromUnitVectors(_yAxis, slopeNorm);
       }
       slopeHolder.add(glowRing);
+      // Brillo suave alrededor, por debajo del objeto (no lo tapa)
+      const glow = new THREE.Mesh(this._lootShared().glowGeo, this._lootGlowMaterial(item.type, spec.color));
+      glow.position.y = 0.02;
+      glow.renderOrder = 1;
+      glow.raycast = () => {};
+      slopeHolder.add(glow);
       root.add(slopeHolder);
       if (SPECIAL_LOOT.has(item.type)) {
         // Rojo para las armas pesadas, naranja para los explosivos, verde para las cajas militares
-        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : item.type === 'crate' ? '#a3e635' : '#ef4444'));
+        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : item.type === 'crate' ? '#a3e635' : item.type.startsWith('drone_') ? '#38bdf8' : '#ef4444'));
       }
 
       const realShape = new THREE.Group();
@@ -455,6 +525,7 @@ export const lootMethods = {
           if (!child.isMesh || !child.material?.emissive) return;
           child.material = this._lootLitMaterial(litKey, item.type, child.material, accentColor);
         });
+        if (LOOT_MODEL_SCALE[item.type]) eraModel.scale.multiplyScalar(LOOT_MODEL_SCALE[item.type]);
         realShape.add(eraModel);
       } else {
         addProceduralLootShape(item.type, realShape, highlightMeshes, accentColor, firearmIds);
@@ -473,6 +544,65 @@ export const lootMethods = {
 
       this.lootGroup.add(root);
       this.lootMeshes.set(item.id, root);
+      // Sale de un regalo que se acaba de abrir: salta desde el regalo hasta su sitio
+      const gift = item.fromGift ? this.lootItemsData.get(item.fromGift) : null;
+      if (gift) {
+        this._lootShared().hops.set(item.id, { root, from: new THREE.Vector3(gift.x, gift.y + 0.6, gift.z), to: root.position.clone(), t0: performance.now() });
+        root.position.set(gift.x, gift.y + 0.6, gift.z);
+      }
+    }
+  },
+
+  /** Regalo: cerrado (armado) o abierto (las piezas desarmadas en el piso), con un brillo dorado suave. */
+  _buildGift(root, item) {
+    const key = GIFT_KEYS[item.model % Math.max(1, GIFT_KEYS.length)] || GIFT_KEYS[0];
+    root.userData.giftKey = key;
+    const holder = new THREE.Group();
+    holder.rotation.y = item.rotY || 0;
+    const model = key ? createCocoraModel(item.opened ? `${key}_abierto` : key) : null;
+    if (model) holder.add(model);
+    else {
+      // Respaldo si el modelo no cargó: una caja roja con cinta dorada
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.6 }));
+      box.position.y = 0.4;
+      holder.add(box);
+    }
+    if (!item.opened) {
+      const glow = new THREE.Mesh(this._lootShared().glowGeo, this._lootGlowMaterial('gift', LOOT_TYPES.gift.color));
+      glow.scale.setScalar(1.3);
+      glow.position.y = 0.02;
+      glow.renderOrder = 1;
+      glow.raycast = () => {};
+      holder.add(glow);
+    }
+    root.add(holder);
+    root.userData.giftHolder = holder;
+  },
+
+  /** Un regalo se abrió: pasa al modelo desarmado (sus objetos llegan aparte y saltan desde aquí). */
+  openGiftVisual(lootId) {
+    const item = this.lootItemsData.get(lootId);
+    const root = this.lootMeshes.get(lootId);
+    if (!item || !root) return;
+    item.opened = true;
+    const old = root.userData.giftHolder;
+    if (old) {
+      root.remove(old);
+      this.disposeObjectTree(old);
+    }
+    this._buildGift(root, item);
+  },
+
+  /** Salto de los objetos que salen de un regalo (parábola de GIFT_HOP_TIME s). */
+  _updateLootHops() {
+    const hops = this._lootSharedState?.hops;
+    if (!hops?.size) return;
+    const now = performance.now();
+    for (const [id, h] of hops) {
+      const t = Math.min(1, (now - h.t0) / (GIFT_HOP_TIME * 1000));
+      h.root.position.lerpVectors(h.from, h.to, t);
+      h.root.position.y += Math.sin(t * Math.PI) * GIFT_HOP_HEIGHT;
+      if (t >= 1 || !h.root.parent) hops.delete(id);
     }
   },
 
@@ -500,6 +630,7 @@ export const lootMethods = {
     let bestLootItem = null;
 
     for (const item of this.lootItemsData.values()) {
+      if (item.type === 'gift' && item.opened) continue; // regalo abierto: solo decorado
       const dx = item.x - px;
       const dz = item.z - pz;
       const horiz = Math.hypot(dx, dz);
@@ -562,7 +693,10 @@ export const lootMethods = {
     if (bestLootItem) {
       out.kind = 'loot';
       out.id = bestLootItem.id;
-      out.promptText = `${interactTag} ${bestLootItem.type === 'crate' ? 'ABRIR' : 'RECOGER'} ${lootItemLabel(bestLootItem).toUpperCase()}`;
+      // Arma de un grupo que ya se lleva (shared/weaponGroups.js): se cambia, la que se lleva cae al suelo
+      const held = this.lootHolder ? weaponHeldInGroup(this.lootHolder, bestLootItem.type) : null;
+      const verb = bestLootItem.type === 'crate' || bestLootItem.type === 'gift' ? 'ABRIR' : held ? `CAMBIAR ${(WEAPONS[held]?.name || held).toUpperCase()} POR` : 'RECOGER';
+      out.promptText = `${interactTag} ${verb} ${lootItemLabel(bestLootItem).toUpperCase()}`;
       return out;
     }
 

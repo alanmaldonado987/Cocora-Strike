@@ -18,10 +18,12 @@ import {
   hasLineOfSight,
   getJumpHeightFactor
 } from '../shared/mapData.js';
+import { CASAS_3D } from '../shared/map/casas3d.data.js';
+import { findOpenField } from './helpers/mapSpots.js';
 
 // Huella del mapa por defecto. Si cambia, el cliente y el servidor podrían
 // dejar de generar el mismo mundo: actualizarla solo si el cambio es intencional.
-const DEFAULT_MAP_FINGERPRINT = '7678410a8179a817d20e3eed5109e216937fcca9590970db1154fe8ffdccdb21'; // + casas de Salento destructibles (Meshy) + colisiones y mapa de mejoras
+const DEFAULT_MAP_FINGERPRINT = '3219cd70eb556d8030357ab4668ae558d5cd7961ffada46ce6ee276bdd476a59'; // fincas destructibles de Casas 3D, los 2 puentes de madera y el árbol de Navidad de "Evento Navidad/Arbol" en la plaza de Salento
 
 function fingerprint(map) {
   const h = createHash('sha256');
@@ -71,11 +73,14 @@ test('generateCocoraMap: el mapa por defecto no cambió', () => {
 });
 
 test('generateCocoraMap: contenido esperado', () => {
-  assert.equal(map.bridges.length, 4);
+  assert.equal(map.bridges.length, 2);
   assert.equal(map.caves.length, 3);
-  assert.ok(map.buildings.length >= 25);
+  // Sin pueblo hecho por código: las únicas casas son las fincas destructibles, con sus puertas
+  assert.equal(map.buildings.length, 0);
+  assert.ok(map.destructibleHouses.length >= 5);
+  assert.ok(map.destructibleHouses.every((h) => CASAS_3D[h.key]), 'solo casas de "Casas 3D"');
   assert.ok(map.lootSpawns.length > 0);
-  assert.ok(map.doors.length > 0 && map.windows.length > 0);
+  assert.ok(map.doors.length > 0 && map.doors.every((d) => d.house != null));
 });
 
 test('alturas del terreno son finitas en todo el mundo', () => {
@@ -88,8 +93,10 @@ test('alturas del terreno son finitas en todo el mundo', () => {
 });
 
 test('raycastVoxels hacia abajo choca con el suelo', () => {
-  const ground = map.getTerrainHeightAt(0, 0);
-  const hit = raycastVoxels(map, { x: 0, y: 150, z: 0 }, { x: 0, y: -1, z: 0 }, 400);
+  // En campo abierto (en el centro del mapa está el helicóptero estrellado)
+  const { x, z } = findOpenField(map, { len: 2, halfW: 2 });
+  const ground = map.getTerrainHeightAt(x, z);
+  const hit = raycastVoxels(map, { x, y: 150, z }, { x: 0, y: -1, z: 0 }, 400);
   assert.equal(hit.hit, true);
   assert.ok(Math.abs(hit.point.y - ground) < 0.5);
 });
@@ -117,7 +124,7 @@ test('todas las armas de los slots existen con datos válidos', () => {
   }
 });
 
-test('puentes de piedra despejados >= 1.2m sobre WATER_LEVEL, laguna nadable y rocas con 3 ejes/color', () => {
+test('puentes despejados >= 1.2m sobre WATER_LEVEL, laguna nadable y rocas con 3 ejes/color', () => {
   for (const br of map.bridges) {
     assert.ok(br.deckY >= WATER_LEVEL + 1.2, `puente bajo en z=${br.z}: deckY=${br.deckY}`);
     assert.ok(br.leftGround > WATER_LEVEL && br.rightGround > WATER_LEVEL, 'estribos secos sobre el nivel del río');

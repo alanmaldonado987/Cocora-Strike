@@ -123,9 +123,12 @@ function readAccessor(gltf, bin, index, decoded) {
  * Extrae todos los triángulos de la escena de un GLB, en coordenadas de la escena (con las transformaciones de los
  * nodos aplicadas). `min`/`max` reproducen Box3.setFromObject(scene) de three (no precisa).
  * @param {ArrayBuffer | Uint8Array} data
+ * @param {((name: string, group: string) => boolean) | null} [include] si se da, solo los triángulos de los nodos cuyo
+ *   nombre (o el de un ancestro) lo cumple; `group`: el grupo del modelo original (extras.grupo, ver bake_casas_3d.mjs).
+ *   `min`/`max` siguen siendo los de la escena entera (para normalizar igual que el modelo)
  * @returns {TriangleMesh}
  */
-export function readGlbTriangles(data) {
+export function readGlbTriangles(data, include = null) {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (dv.getUint32(0, true) !== GLB_MAGIC) throw new Error('glbMesh: no es un archivo GLB');
@@ -149,8 +152,9 @@ export function readGlbTriangles(data) {
   const max = [-Infinity, -Infinity, -Infinity];
   const tmp = [0, 0, 0];
 
-  const visit = (nodeIndex, parent) => {
+  const visit = (nodeIndex, parent, inherited) => {
     const node = gltf.nodes[nodeIndex];
+    const taken = inherited || !include || include(node.name || '', node.extras?.grupo || '');
     const local = node.matrix ? node.matrix.slice() : composeTRS(node.translation, node.rotation, node.scale);
     const world = mul(parent, local);
     if (node.mesh !== undefined) {
@@ -174,6 +178,7 @@ export function readGlbTriangles(data) {
             if (tmp[c] > max[c]) max[c] = tmp[c];
           }
         }
+        if (!taken) continue;
         const baseVertex = positions.length / 3;
         for (let i = 0; i < pos.count; i++) {
           apply(world, pos.array[i * 3], pos.array[i * 3 + 1], pos.array[i * 3 + 2], tmp, 0);
@@ -187,12 +192,12 @@ export function readGlbTriangles(data) {
         }
       }
     }
-    for (const child of node.children || []) visit(child, world);
+    for (const child of node.children || []) visit(child, world, taken);
   };
 
   const identity = composeTRS();
   const scene = gltf.scenes[gltf.scene ?? 0];
-  for (const n of scene.nodes) visit(n, identity);
+  for (const n of scene.nodes) visit(n, identity, false);
   return { positions: new Float32Array(positions), indices: new Uint32Array(indices), min, max };
 }
 

@@ -44,7 +44,12 @@ export const C2S = Object.freeze({
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',
   SET_TEAM_CONFIG: 'set_team_config',
-  TEAM_REVIVE: 'team_revive'
+  TEAM_REVIVE: 'team_revive',
+  // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
+  // disparo del Halcón { weapon, dir }
+  DRONE_USE: 'drone_use',
+  DRONE_INPUT: 'drone_input',
+  DRONE_FIRE: 'drone_fire'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -61,6 +66,12 @@ export const S2C = Object.freeze({
   LOOT_PICKED: 'loot_picked',
   LOOT_SPAWNED: 'loot_spawned',
   CRATE_TAKEN: 'crate_taken', // contenido nuevo de una caja (y el inventario de quien tomó)
+  GIFT_OPENED: 'gift_opened', // un regalo se abrió (queda desarmado); sus objetos llegan en loot_spawned
+  DRONES: 'drones', // drones en el aire (cada tick mientras haya): posición, vida y armas
+  DRONE_ITEMS: 'drone_items', // drones guardados del jugador, cuál tiene en el aire y si lo controla (+ aviso)
+  DRONE_DESTROYED: 'drone_destroyed', // un dron cayó (derribado, estrellado, sin dueño o se retiró)
+  DRONE_FIRED: 'drone_fired', // el Halcón lanzó un arma hacia el punto del láser
+  BRIDGE_DAMAGED: 'bridge_damaged', // cayeron tramos de un puente { bridge, sections, x, y, z } (server/room/bridges.js)
   AIRDROP_INBOUND: 'airdrop_inbound', // avión de suministros en camino: ruta, altura y tiempos (server/room/airdrops.js)
   AIRDROP_LANDED: 'airdrop_landed', // el paquete tocó suelo: ya es una caja de botín
   WEAPON_DROPPED: 'weapon_dropped',

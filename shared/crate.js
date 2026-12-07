@@ -11,6 +11,7 @@
 
 import { WEAPONS, WEAPON_SLOTS, EXPLOSIVES, LOOT_TYPES, THROWABLE_WEAPON_ID } from './config.js';
 import { getWeaponVariant } from './weaponVariants.js';
+import { weaponHeldInGroup } from './weaponGroups.js';
 
 /** Topes de lo que se puede cargar (los mismos que el botín suelto). */
 export const CRATE_CARRY_LIMITS = Object.freeze({ medkit: 3, bandage: 5 });
@@ -85,12 +86,29 @@ export function applyCrateEntry(p, entry, swap = false) {
       const spec = WEAPONS[entry.type];
       const slot = p.weapons?.[entry.type];
       if (!spec || !slot) return { taken: false, rest: entry };
+      // Un arma por grupo (shared/weaponGroups.js): si ya lleva otra de una mano o de dos manos, solo se cambia si la
+      // eligió en el panel (la suya queda en la caja); al tomar todo, esa arma se queda en la caja
+      const held = !slot.unlocked ? weaponHeldInGroup(p, entry.type) : null;
+      let mineInGroup = null;
+      if (held) {
+        if (!swap) return { taken: false, rest: entry };
+        const hs = p.weapons[held];
+        /** @type {{ kind: string, type: string, mag: number, reserve: number, variant?: string }} */
+        const mine = { kind: 'weapon', type: held, mag: Math.max(0, hs.mag | 0), reserve: WEAPONS[held]?.ownReserve ? Math.max(0, hs.reserve | 0) : 0 };
+        if (p.weaponSkins?.[held]) mine.variant = p.weaponSkins[held];
+        mineInGroup = mine;
+        hs.unlocked = false;
+        hs.mag = 0;
+        if (WEAPONS[held]?.ownReserve) hs.reserve = 0;
+        if (p.equipped === held) p.equipped = 'fists';
+      }
       if (!slot.unlocked) {
         slot.unlocked = true;
         slot.mag = Math.min(spec.magSize ?? entry.mag, entry.mag || 0);
         if (spec.ownReserve) slot.reserve = (slot.reserve || 0) + (entry.reserve || 0);
         if (entry.variant) p.weaponSkins = { ...p.weaponSkins, [entry.type]: entry.variant };
         if (p.equipped === 'fists') p.equipped = entry.type;
+        if (mineInGroup) return { taken: true, rest: mineInGroup };
       } else if (swap && entry.variant && entry.variant !== p.weaponSkins?.[entry.type]) {
         // Cambio de arma: la suya (con su cargador) queda en la caja y se lleva la de la caja
         const mine = { kind: 'weapon', type: entry.type, variant: p.weaponSkins?.[entry.type] || null, mag: slot.mag || 0, reserve: 0 };

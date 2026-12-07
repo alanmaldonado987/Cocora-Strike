@@ -26,10 +26,10 @@ export const WHEEL_TURN_RATIO = 3;
 /**
  * Hasta dónde siguen las manos al aro (rad desde las 9 y las 3). A tope el volante gira ~100°: con las manos pegadas
  * los brazos se cruzaban; pasado WHEEL_HAND_KNEE el aro empieza a resbalar bajo las manos (como al girar de verdad sin
- * cruzarlas) y nunca pasan de WHEEL_HAND_LIMIT.
+ * cruzarlas) y la que sube nunca pasa de WHEEL_HAND_LIMIT (~54°, a las 11 / la 1: su brazo no tapa el centro de la vista).
  */
-export const WHEEL_HAND_LIMIT = 1.25;
-export const WHEEL_HAND_KNEE = 0.8;
+export const WHEEL_HAND_LIMIT = 0.95;
+export const WHEEL_HAND_KNEE = 0.65;
 
 /**
  * Ángulo de las manos en el aro para un giro del volante: pegadas hasta WHEEL_HAND_KNEE y después acercándose al
@@ -41,6 +41,35 @@ export function wheelHandAngle(wheelAngle, limit = WHEEL_HAND_LIMIT, knee = WHEE
   if (a <= knee) return wheelAngle;
   const room = limit - knee;
   return Math.sign(wheelAngle) * (knee + room * Math.tanh((a - knee) / room));
+}
+
+/**
+ * La mano que baja por el aro llega menos (rad): la parte de abajo del aro queda más lejos del hombro y con el brazo de
+ * arms.glb no llegaba (mano abierta, brazo estirado). Se queda cerca de las 3 / las 9 y el aro resbala bajo ella.
+ */
+export const WHEEL_HAND_FALL = 0.6;
+const WHEEL_HAND_FALL_KNEE = 0.4;
+
+/**
+ * Ángulo de cada mano en el aro (+ = horario visto por el conductor, como el volante): la que sube lo acompaña hasta
+ * WHEEL_HAND_LIMIT y la que baja hasta WHEEL_HAND_FALL. A la derecha (+) sube la izquierda; a la izquierda, la derecha.
+ * @param {number} wheelAngle
+ * @param {{ left: number, right: number }} out
+ */
+export function wheelHandAngles(wheelAngle, out) {
+  const rise = wheelHandAngle(wheelAngle);
+  const fall = wheelHandAngle(wheelAngle, WHEEL_HAND_FALL, WHEEL_HAND_FALL_KNEE);
+  out.left = wheelAngle >= 0 ? rise : fall;
+  out.right = wheelAngle >= 0 ? fall : rise;
+  return out;
+}
+
+/**
+ * ¿Va alguien en el asiento 0? (ocupantes del snapshot: ids por asiento unidos con ',', '' = vacío)
+ * @param {string | undefined} occupants
+ */
+export function hasDriver(occupants) {
+  return typeof occupants === 'string' && occupants.length > 0 && occupants.charCodeAt(0) !== 44;
 }
 
 /** Mandos (0..1 o −1..1) suavizados de un vehículo. */
@@ -105,6 +134,8 @@ export function controlTargetsFromState(type, s, prevSpeed, dt, out) {
   out.pedal = 0;
   const t = VEHICLE_TYPES[type];
   if (!t) return out;
+  // Sin nadie a los mandos no se mueven (un vehículo que rueda solo o un helicóptero que cae sin piloto)
+  if (s.occupants !== undefined && !hasDriver(s.occupants)) return out;
   if (t.flight) {
     const f = t.flight;
     out.cyclicX = clamp1(-(s.pitch || 0) / f.maxTilt);
@@ -219,13 +250,13 @@ export function driveReach(b) {
 
 /**
  * Ojos del conductor en primera persona (m, sobre los del asiento): en moto y bici va inclinado sobre el manubrio, la
- * vista algo más atrás y abajo para que el manubrio y las manos asomen abajo al mirar al frente (con 78° de campo
+ * vista algo más abajo (y 10 cm atrás, lo mínimo con que la bici aún enseña el manubrio) para que el manubrio y las manos asomen abajo al mirar al frente (con 78° de campo
  * vertical quedaban justo fuera). El resto, sin cambios. Solo la cámara del cliente: el servidor no cambia.
  * @param {'wheel' | 'bar' | 'heli' | null} kind
  * @param {{ back: number, down: number }} out
  */
 export function driverEyeOffset(kind, out) {
-  out.back = kind === 'bar' ? 0.15 : 0;
-  out.down = kind === 'bar' ? 0.1 : 0;
+  out.back = kind === 'bar' ? 0.1 : 0;
+  out.down = kind === 'bar' ? 0.15 : 0;
   return out;
 }

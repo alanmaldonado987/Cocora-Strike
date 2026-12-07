@@ -8,14 +8,14 @@
 //   parts.steeringWheel — volante del Hummer (gira sobre su +Z con la dirección), null en moto y bici
 //   parts.grips       — { left, right }: puntos donde el conductor agarra el volante, el manubrio o los mandos del
 //                       helicóptero (siguen el giro); su marco dice cómo va la mano (gripFrame)
-//   parts.controls    — mandos que se mueven (applyVehicleControls): wheelHands (las manos en el aro), throttle (puño
+//   parts.controls    — mandos que se mueven (applyVehicleControls): wheelHandL / wheelHandR (las manos en el aro), throttle (puño
 //                       del gas), leverR / leverL (manetas), cyclic, collective, pedalL / pedalR
 //   parts.occluders   — mallas que agarran las manos (aro, puños, empuñaduras): tapan los dedos en primera persona
 // Los materiales pasan por `configureVehicleModels({ makeMat, markShared })` (el juego usa sus materiales toon).
 import * as THREE from 'three';
 import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
-import { WHEEL_TURN_RATIO, wheelHandAngle, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
+import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 
 export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter']);
 
@@ -238,9 +238,11 @@ function buildHummer() {
   // Volante a 41 cm de la cadera y 38 cm sobre ella: desde los ojos del conductor (camera.js) asoma abajo de la vista
   const tilt = new THREE.Group();
   tilt.position.set(drv.x, drv.y + 0.38, drv.z + 0.41);
-  tilt.rotation.x = -0.5; // la parte de arriba hacia el conductor
+  // Como en un coche: la cara del volante mira al pecho del conductor (arriba del aro hacia el parabrisas, abajo hacia
+  // él) y la columna baja desde el centro hacia el tablero
+  tilt.rotation.x = 0.5;
   root.add(tilt);
-  tube(tilt, [0, 0, 0.03], [0, 0, 0.22], 0.025, dark); // columna hacia el tablero
+  tube(tilt, [0, 0, 0.03], [0, 0, 0.22], 0.025, dark); // columna hacia el tablero, bajo el centro
   const sw = new THREE.Group();
   sw.name = 'steerwheel';
   tilt.add(sw);
@@ -253,13 +255,13 @@ function buildHummer() {
     const sp = box(sw, 0.16, 0.022, 0.02, Math.cos(a) * 0.085, Math.sin(a) * 0.085, 0, dark);
     sp.rotation.z = a;
   }
-  // Manos a las 9 y a las 3 (+X es la izquierda del conductor): en su propio pivote, que sigue al volante hasta donde
-  // llegan sin cruzar los brazos (vehicleControls.wheelHandAngle). Pulgares arriba por el aro, nudillos hacia delante
-  const hands = new THREE.Group();
-  hands.name = 'wheelHands';
-  tilt.add(hands);
-  gripFrame(grip(hands, 'grip_L', WHEEL_RIM_R, 0, 0), [-0.35, 0, 1], [0, 1, 0]);
-  gripFrame(grip(hands, 'grip_R', -WHEEL_RIM_R, 0, 0), [0.35, 0, 1], [0, 1, 0]);
+  // Manos a las 9 y a las 3 (+X es la izquierda del conductor): cada una en su pivote, que sigue al volante hasta donde
+  // llega (vehicleControls.wheelHandAngles: la que sube acompaña más que la que baja). Pulgares por el aro, nudillos
+  // atravesando el aro hacia delante
+  for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+    const hand = pivotAt(tilt, `wheelHand_${side}`, 0, 0, 0);
+    gripFrame(grip(hand, `grip_${side}`, s * WHEEL_RIM_R, 0, 0), [-s * 0.35, 0, 1], [0, 1, 0]);
+  }
   // Pasos de rueda
   for (const x of [-0.96, 0.96]) {
     box(root, 0.36, 0.1, 1.15, x, 1.08, 1.65, dark);
@@ -413,7 +415,8 @@ export function createVehicleModel(type) {
 
 /** Nombre del nodo → clave en parts.controls. */
 const CONTROL_NAMES = Object.freeze({
-  wheelHands: 'wheelHands',
+  wheelHand_L: 'wheelHandL',
+  wheelHand_R: 'wheelHandR',
   throttle: 'throttle',
   lever_R: 'leverR',
   lever_L: 'leverL',
@@ -424,6 +427,7 @@ const CONTROL_NAMES = Object.freeze({
 });
 
 const _tilt = { x: 0, z: 0 };
+const _hands = { left: 0, right: 0 };
 /** Recorrido de los pedales del helicóptero (m, adelante y atrás). */
 const PEDAL_TRAVEL = 0.04;
 
@@ -439,7 +443,9 @@ export function applyVehicleControls(parts, c, steer) {
   if (parts.steeringWheel) {
     const a = (steer || 0) * WHEEL_TURN_RATIO;
     parts.steeringWheel.rotation.z = a;
-    if (k.wheelHands) k.wheelHands.rotation.z = wheelHandAngle(a);
+    wheelHandAngles(a, _hands);
+    if (k.wheelHandL) k.wheelHandL.rotation.z = _hands.left;
+    if (k.wheelHandR) k.wheelHandR.rotation.z = _hands.right;
   }
   // Gas: la parte de arriba del puño hacia el piloto (giro negativo sobre +X)
   if (k.throttle) k.throttle.rotation.x = -throttleTwist(c.throttle);

@@ -116,6 +116,8 @@ export function createVehicleView(scene) {
           const root = createVehicleModel(v.type);
           group.add(root);
           e = { id: v.id, type: v.type, root, states: [], predicted: null, destroyedFor: 0, burnt: false, controls: createControls(), driverInput: null, prevSpeed: NaN };
+          // Los mandos también en el modelo: el soldado que conduce los lee (dedos a la maneta al frenar)
+          root.userData.controls = e.controls;
           entries.set(v.id, e);
         }
         // El rotor viaja en un byte: aquí se guarda 0..1, como en la predicción del piloto

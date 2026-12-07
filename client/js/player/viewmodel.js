@@ -11,7 +11,7 @@ import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';
 import { createFirstPersonArms } from './soldierAvatar.js';
-import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
+import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
@@ -73,12 +73,7 @@ const _fpLightState = { needs: false, preparing: false, throwing: false, release
 /** Brazos del pack: dónde cuelgan en la cámara en este fotograma y su giro (ver update y solvePackArms). */
 const _fpPackRoot = new THREE.Vector3();
 const _fpPackRootQ = new THREE.Quaternion();
-// Alcance del brazo (hombro que se adelanta si el arma queda lejos)
-const _reachA = new THREE.Vector3();
-const _reachB = new THREE.Vector3();
-const _reachC = new THREE.Vector3();
-const _reachS = new THREE.Vector3();
-/** Lo que puede adelantarse un hombro (m de mundo): la clavícula no se ve en primera persona. */
+/** Lo que puede adelantarse un hombro (m de mundo; boneIK.extendReach): la clavícula no se ve en primera persona. */
 const MAX_SHOULDER_REACH = 0.25;
 // Golpes de machete/cuchillo: se alternan para que no sea siempre el mismo. Cada uno: [preparación, impacto] con
 // [x, y, z, rotX, rotY, rotZ] relativos a la pose de cadera (x nunca pasa del centro de la pantalla).
@@ -2013,23 +2008,9 @@ export class FirstPersonWeaponRig {
    * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
    */
   extendReach(prefix, hand, target, arms = this.arms) {
-    const b = arms.bones;
-    const shoulder = b.get(prefix + 'Shoulder');
-    const upper = b.get(prefix + 'Arm');
-    const lower = b.get(prefix + 'ForeArm');
-    if (!shoulder?.parent || !upper || !lower) return;
-    upper.getWorldPosition(_reachA);
-    lower.getWorldPosition(_reachB);
-    hand.getWorldPosition(_reachC);
-    const reach = (_reachA.distanceTo(_reachB) + _reachB.distanceTo(_reachC)) * 0.97;
-    const excess = Math.min(MAX_SHOULDER_REACH, _reachA.distanceTo(target) - reach);
-    if (excess <= 0) return;
-    shoulder.getWorldPosition(_reachS);
-    _reachS.addScaledVector(_reachB.subVectors(target, _reachA).normalize(), excess);
-    shoulder.parent.worldToLocal(_reachS);
-    shoulder.position.copy(_reachS);
-    shoulder.updateMatrixWorld(true);
+    extendReach(arms.bones, prefix, hand, target, MAX_SHOULDER_REACH);
   }
+
 
   /**
    * Respaldo con los brazos del soldado si arms.glb no cargó (lo normal es fpDrive.solvePackDrive): manos al volante

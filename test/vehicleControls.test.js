@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import {
   driveKindFor,
   wheelHandAngle,
+  wheelHandAngles,
   WHEEL_HAND_LIMIT,
+  WHEEL_HAND_FALL,
+  hasDriver,
   WHEEL_TURN_RATIO,
   createControls,
   controlTargetsFromInput,
@@ -63,6 +66,44 @@ test('volante: las manos siguen el aro y, pasado el límite, se deslizan (no cru
     assert.ok(v > prev);
     prev = v;
   }
+});
+
+test('volante a tope: la mano que sube acompaña el aro hasta arriba; la que baja se queda cerca de las 3 / las 9', () => {
+  const full = VEHICLE_TYPES.hummer.steerMax * WHEEL_TURN_RATIO;
+  const o = { left: 0, right: 0 };
+  // A la derecha (horario): la izquierda sube, la derecha baja (ángulo de cada mano, + = horario)
+  wheelHandAngles(full, o);
+  assert.ok(o.left > 0.8 && o.left < WHEEL_HAND_LIMIT, `izquierda sube a ${o.left.toFixed(2)}`);
+  assert.ok(o.right > 0.3 && o.right < WHEEL_HAND_FALL, `derecha baja solo a ${o.right.toFixed(2)}`);
+  // Simétrico a la izquierda
+  const r = { left: 0, right: 0 };
+  wheelHandAngles(-full, r);
+  assert.ok(near(r.left, -o.right) && near(r.right, -o.left));
+  // Giros pequeños: las dos pegadas al aro
+  wheelHandAngles(0.3, o);
+  assert.ok(near(o.left, 0.3) && near(o.right, 0.3));
+  wheelHandAngles(0, o);
+  assert.deepEqual(o, { left: 0, right: 0 });
+});
+
+test('conductor: hay alguien en el asiento 0 (ocupantes del snapshot)', () => {
+  assert.equal(hasDriver('p1'), true);
+  assert.equal(hasDriver('p1,,p3'), true);
+  assert.equal(hasDriver(',p2'), false);
+  assert.equal(hasDriver(''), false);
+  assert.equal(hasDriver(undefined), false);
+});
+
+test('los demás sin conductor: los mandos quietos aunque el vehículo se mueva (rueda cuesta abajo, cae sin piloto)', () => {
+  const o = {};
+  controlTargetsFromState('moto', { speed: 10, occupants: ',p2' }, 9, 0.1, o);
+  assert.equal(o.throttle, 0);
+  const f = VEHICLE_TYPES.helicopter.flight;
+  controlTargetsFromState('helicopter', { speed: 10, pitch: -f.maxTilt, roll: 0, vy: -10, occupants: '' }, 10, 0.1, o);
+  assert.deepEqual([o.cyclicX, o.collective], [0, 0]);
+  // Con conductor (o sin el campo, como en las pruebas de antes) sí
+  controlTargetsFromState('moto', { speed: 10, occupants: 'p1' }, 9, 0.1, o);
+  assert.ok(o.throttle > 0);
 });
 
 test('teclas del conductor: acelerar, frenar (tecla contraria o freno de mano) y marcha atrás', () => {
@@ -192,4 +233,12 @@ test('ojos del conductor de moto y bici: inclinado sobre el manubrio, que asoma 
     // Cámara del juego con su cabeceo de marcha (−0.12) y medio campo vertical de 39°: el manubrio dentro con margen
     assert.ok(below - 0.12 < (39 * Math.PI) / 180 - 0.05, `${type}: manubrio a ${((below * 180) / Math.PI).toFixed(1)}° bajo el horizonte`);
   }
+});
+
+test('tercera persona: el soldado tiene la mano de la maneta (puño con el índice suelto) para frenar', async () => {
+  const { GRIP_POSES } = await import('../client/js/player/handGrip.js');
+  const { lever, fist } = GRIP_POSES;
+  assert.ok(lever, 'pose lever');
+  assert.deepEqual([lever.f1, lever.f2, lever.thumb], [fist.f1, fist.f2, fist.thumb], 'el resto del puño, cerrado');
+  assert.ok(lever.index < 0.5, 'índice (y su par) estirado hacia la maneta');
 });

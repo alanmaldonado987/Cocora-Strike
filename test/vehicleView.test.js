@@ -69,13 +69,15 @@ test('vista: un vehículo parado (solo en fotogramas clave) arranca desde donde 
 
 test('vista: los mandos siguen las teclas del conductor local y, en los demás, lo que hace el vehículo', () => {
   const view = createVehicleView(new THREE.Scene());
-  // Moto ajena que acelera: el puño del gas gira solo
-  view.applySnapshot([row({ id: 'm', type: 'moto', speed: 4 })], 1000);
-  view.applySnapshot([row({ id: 'm', type: 'moto', speed: 4.9 })], 1100);
+  // Moto ajena que acelera con su piloto: el puño del gas gira solo; la que rueda sin nadie, no
+  view.applySnapshot([row({ id: 'm', type: 'moto', speed: 4, occupants: 'p1' }), row({ id: 'n', type: 'moto', speed: 4 })], 1000);
+  view.applySnapshot([row({ id: 'm', type: 'moto', speed: 4.9, occupants: 'p1' }), row({ id: 'n', type: 'moto', speed: 4.9 })], 1100);
   for (let t = 1000; t <= 1100; t += 10) view.update(0.01, t);
   const m = view.get('m');
   assert.ok(m.controls.throttle > 0.3, `gas ${m.controls.throttle.toFixed(2)}`);
   assert.ok(m.root.userData.parts.controls.throttle.rotation.x < -0.1, 'el puño gira');
+  assert.equal(view.get('n').controls.throttle, 0, 'sin piloto el puño no gira');
+  assert.equal(m.root.userData.controls, m.controls, 'el modelo lleva sus mandos (el soldado los lee para los dedos)');
   // Hummer propio: sus teclas mandan (frenar con S yendo hacia delante); al dejar de conducir vuelven al snapshot
   view.applySnapshot([row({ speed: 8, steer: 0.3 })], 1000);
   view.setPredicted('veh_1', row({ speed: 8, steer: 0.3 }));

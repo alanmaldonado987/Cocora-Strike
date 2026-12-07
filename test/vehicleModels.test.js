@@ -108,14 +108,14 @@ test('vista: el rotor gira con su régimen (byte del snapshot)', async () => {
 
 // ---- Tarea 16: mandos que se mueven y puntos de agarre sobre la geometría de verdad ----
 import { applyVehicleControls } from '../client/js/world/vehicleModels.js';
-import { createControls, wheelHandAngle, WHEEL_TURN_RATIO, throttleTwist, CYCLIC_TILT } from '../client/js/world/vehicleControls.js';
+import { createControls, wheelHandAngles, WHEEL_TURN_RATIO, throttleTwist, CYCLIC_TILT } from '../client/js/world/vehicleControls.js';
 
 const wpos = (o) => o.getWorldPosition(new THREE.Vector3());
 /** Ejes del marco de agarre (+Z = eje de lo agarrado hacia el pulgar, +Y = hacia donde apuntan los nudillos). */
 const axis = (o, x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
 
 test('mandos: cada conductor tiene sus piezas móviles', () => {
-  const need = { hummer: ['wheelHands'], moto: ['throttle', 'leverR', 'leverL'], bicycle: ['leverR', 'leverL'], helicopter: ['cyclic', 'collective', 'pedalL', 'pedalR'] };
+  const need = { hummer: ['wheelHandL', 'wheelHandR'], moto: ['throttle', 'leverR', 'leverL'], bicycle: ['leverR', 'leverL'], helicopter: ['cyclic', 'collective', 'pedalL', 'pedalR'] };
   for (const [type, keys] of Object.entries(need)) {
     const { controls } = createVehicleModel(type).userData.parts;
     for (const k of keys) assert.ok(controls?.[k]?.isObject3D, `${type}: ${k}`);
@@ -163,9 +163,25 @@ test('Hummer: el volante no se hunde en el tablero y las manos se deslizan a top
   applyVehicleControls(m.userData.parts, c, 0.6);
   m.updateMatrixWorld(true);
   assert.ok(Math.abs(steeringWheel.rotation.z - 0.6 * WHEEL_TURN_RATIO) < 1e-9, 'el volante gira tres veces las ruedas');
-  assert.ok(Math.abs(controls.wheelHands.rotation.z - wheelHandAngle(0.6 * WHEEL_TURN_RATIO)) < 1e-9, 'las manos, lo que siguen');
+  const h = wheelHandAngles(0.6 * WHEEL_TURN_RATIO, { left: 0, right: 0 });
+  assert.ok(Math.abs(controls.wheelHandL.rotation.z - h.left) < 1e-9 && Math.abs(controls.wheelHandR.rotation.z - h.right) < 1e-9, 'las manos, lo que siguen');
   const l1 = wpos(grips.left);
   assert.ok(l1.y > l0.y + 0.1, 'girando a la derecha la mano izquierda sube por el aro');
+});
+
+test('Hummer: volante como en un coche (abajo del aro hacia el conductor, columna bajo el centro)', () => {
+  const m = createVehicleModel('hummer');
+  const { steeringWheel } = m.userData.parts;
+  m.updateMatrixWorld(true);
+  const ring = steeringWheel.children.find((o) => o.userData.handOccluder);
+  const top = ring.localToWorld(new THREE.Vector3(0, 0.17, 0));
+  const bottom = ring.localToWorld(new THREE.Vector3(0, -0.17, 0));
+  const hub = steeringWheel.getWorldPosition(new THREE.Vector3());
+  assert.ok(bottom.z < top.z - 0.1, `abajo (z ${bottom.z.toFixed(2)}) más cerca del conductor que arriba (z ${top.z.toFixed(2)})`);
+  const column = steeringWheel.parent.children.find((o) => o.isMesh);
+  column.geometry.computeBoundingBox();
+  const cb = column.geometry.boundingBox.clone().applyMatrix4(column.matrixWorld);
+  assert.ok(cb.getCenter(new THREE.Vector3()).y < hub.y - 0.03, 'la columna baja desde el centro');
 });
 
 test('moto: el puño derecho gira con el gas y la maneta baja al frenar', () => {

@@ -16,7 +16,7 @@ import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole } from './boneIK.js';
-import { driveKindFor } from '../world/vehicleControls.js';
+import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
@@ -72,6 +72,7 @@ const DRIVER_SEATS = Object.freeze({
 const DRIVE_LEAN_MAX = 0.6;
 const _drvWrist = [new THREE.Vector3(), new THREE.Vector3()];
 const _drvHandQ = [new THREE.Quaternion(), new THREE.Quaternion()];
+const _drvFingers = { right: 'grip', left: 'grip' };
 const LEG_SIDES = [
   { sign: 1, upLeg: 'LeftUpLeg', leg: 'LeftLeg', foot: 'LeftFoot', toe: 'LeftToeBase', arm: 'LeftArm', fore: 'LeftForeArm', hand: 'LeftHand' },
   { sign: -1, upLeg: 'RightUpLeg', leg: 'RightLeg', foot: 'RightFoot', toe: 'RightToeBase', arm: 'RightArm', fore: 'RightForeArm', hand: 'RightHand' }
@@ -705,6 +706,12 @@ export function createSoldierAvatar(
     driveKind: null,
     driveGrips: null,
     seatGeom: null,
+    // Va a los mandos ahora (setVehicleSeat) y mezcla de las manos hacia ellos (al bajar se sueltan con la misma rapidez
+    // con que se levanta; mientras, se conservan el último agarre y el último asiento: sin saltos)
+    driveActive: false,
+    driveFade: 0,
+    driveType: null,
+    driveControls: null,
     lookYawSmooth: 0,
     sitBlend: 0,
     rampBlend: 0,
@@ -1059,7 +1066,16 @@ export function createSoldierAvatar(
     }
 
     // 8) Conductor: manos en los mandos del vehículo (lo último: nada las mueve después)
-    if (st.driveKind && st.state === PLAYER_STATE.VEHICLE && st.sitBlend > 0.01) applyDriveHands(dt);
+    const onControls = st.driveActive && st.state === PLAYER_STATE.VEHICLE;
+    st.driveFade += ((onControls ? 1 : 0) - st.driveFade) * k;
+    if (st.driveKind && st.driveFade > 0.01) applyDriveHands(dt, st.driveFade);
+    else if (!st.driveActive) {
+      st.driveKind = null;
+      st.driveGrips = null;
+      st.driveControls = null;
+    }
+    // El asiento propio (sillín, borde del cojín) hasta que se termina de levantar
+    if (!st.driveActive && st.sitBlend < 0.01) st.seatGeom = null;
   }
 
   /**
@@ -1068,8 +1084,7 @@ export function createSoldierAvatar(
    * el mismo convenio que el puño del soldado), codos hacia fuera y abajo, dedos cerrados. Los agarres son nodos del
    * vehículo tal como se dibuja: siguen al volante, al puño del gas y al cíclico también en los jugadores remotos.
    */
-  function applyDriveHands(dt) {
-    const w = st.sitBlend;
+  function applyDriveHands(dt, w) {
     // Dónde va cada muñeca y cómo gira la mano (no depende del cuerpo)
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? st.driveGrips.left : st.driveGrips.right;
@@ -1098,9 +1113,9 @@ export function createSoldierAvatar(
       const yawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
       rotateBoneWorld(bones.get('Spine01'), _upVec, yawErr * 0.6 * w);
       rotateBoneWorld(bones.get('Spine'), _upVec, yawErr * 0.4 * w);
-      // Hasta tres pasadas: adelantar el tronco también baja los hombros
+      // Hasta tres pasadas: adelantar el tronco también baja los hombros (lejos, con la animación a saltos, ninguna)
       let extra = 0;
-      for (let pass = 0; pass < 3 && spine; pass++) {
+      for (let pass = 0; pass < (st.animStride > 1 ? 0 : 3) && spine; pass++) {
         let excess = 0;
         for (let i = 0; i < 2; i++) {
           const s = LEG_SIDES[i];
@@ -1130,8 +1145,11 @@ export function createSoldierAvatar(
       swingElbowToPole(arm, fore, hand, _pC, w);
       if (tpl.fistL && tpl.fistR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
     }
-    applyHandGrip(handRigR, GRIP_POSES.fist, dt);
-    applyHandGrip(handRigL, GRIP_POSES.fist, dt);
+    // Dedos: puños cerrados; frenando en moto la derecha a la maneta (en la bici las dos), como en primera persona
+    if (st.driveControls) handGrips(st.driveKind, st.driveControls, _drvFingers, st.driveType);
+    else _drvFingers.right = _drvFingers.left = 'grip';
+    applyHandGrip(handRigR, GRIP_POSES[_drvFingers.right === 'lever' ? 'lever' : 'fist'], dt);
+    applyHandGrip(handRigL, GRIP_POSES[_drvFingers.left === 'lever' ? 'lever' : 'fist'], dt);
   }
 
   /** Arrodillado junto al mortero o el tatuco (el clip de arrodillarse pone las piernas; aquí, arma y manos). */
@@ -1376,9 +1394,14 @@ export function createSoldierAvatar(
       const kind = vehicleRoot ? driveKindFor(type, seat) : null;
       const grips = kind ? vehicleRoot.userData.parts?.grips : null;
       const ok = Boolean(grips?.left && grips.right);
-      st.driveKind = ok ? kind : null;
-      st.driveGrips = ok ? grips : null;
-      st.seatGeom = ok ? DRIVER_SEATS[type] || null : null;
+      st.driveActive = ok;
+      // Al bajar se conservan el último agarre y el asiento mientras las manos se sueltan (applyProceduralPose)
+      if (!ok) return;
+      st.driveKind = kind;
+      st.driveGrips = grips;
+      st.driveType = type;
+      st.driveControls = vehicleRoot.userData.controls || null;
+      st.seatGeom = DRIVER_SEATS[type] || null;
     },
     /** Desfase horizontal de mirada (rad) respecto al rumbo base del avatar (usado sentado en la bodega del avión). */
     setLookYawOffset(offsetRad = 0) {
@@ -1525,7 +1548,7 @@ export function createSoldierAvatar(
       const inFreefallOrChute = state === PLAYER_STATE.SKYDIVING || state === PLAYER_STATE.PARACHUTING;
       healProp.visible = healing;
       // Conduciendo, las manos van en los mandos: el arma, guardada
-      const driving = Boolean(st.driveKind) && state === PLAYER_STATE.VEHICLE;
+      const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
       weaponMount.visible = !healing && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE) st.lookYawOffset = 0;

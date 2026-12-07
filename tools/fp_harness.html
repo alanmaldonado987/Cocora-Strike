@@ -970,6 +970,13 @@ window.driveShot = async (cfg) => {
       driveTp.root.updateMatrixWorld(true);
       driveTp.animate(0, 'vehicle', seat === 0 ? 'fists' : weapon, pitch, 'vehicle', dt, false, false, false, 0, -1, null);
     }
+    // tpExit: s tras bajar (de pie en el mismo sitio): las manos sueltan el volante sin saltos
+    for (let i = 0; i < Math.round((cfg.tpExit ?? -1) * 60); i++) {
+      driveView.update(dt, 1000);
+      driveTp.setVehicleSeat?.(null);
+      driveTp.root.updateMatrixWorld(true);
+      driveTp.animate(0, 'ground', 'fists', pitch, 'idle', dt, false, false, false, 0, -1, null);
+    }
     const c = cfg.tpCam || [1.6, 1.9, 1.4];
     const a = cfg.tpAt || [T.seats[seat].x, T.seats[seat].y + 0.25, T.seats[seat].z + 0.2];
     cam.fov = cfg.tpFov ?? 45; cam.position.set(c[0], c[1], c[2]); cam.lookAt(a[0], a[1], a[2]); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
@@ -1029,7 +1036,8 @@ window.drivePerf = async (cfg) => {
   run(true);
   const a = run(true);
   const b = run(false);
-  return { withArms: a, worldOnly: b, calls: renderer.info.render.calls, type: e.type };
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  return { withArms: a, worldOnly: b, calls: renderer.info.render.calls, type: e.type, gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?' };
 };
 // Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable
 window.evalShot = async (cfg) => (0, eval)(cfg.code);

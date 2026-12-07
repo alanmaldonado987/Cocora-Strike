@@ -118,8 +118,9 @@ export function buildLittleBird() {
   grip(cyc, 'grip_R', 0, 0.45, 0, [0.3, 0, 1], [0, 1, 0]);
   // Colectivo a la izquierda del asiento: pivota atrás (collective) y sube por delante; la izquierda en la empuñadura
   // del extremo (pulgar hacia la punta, nudillos hacia fuera y abajo)
-  const lever = [0, 0.17, 0.34];
-  const col = pivot(root, 'collective', p.x + 0.3, p.y - 0.12, p.z - 0.05);
+  // (empuñadura junto a la rodilla izquierda: mirando un poco hacia abajo, ~25°, se ven las dos manos en los mandos)
+  const lever = [0, 0.24, 0.34];
+  const col = pivot(root, 'collective', p.x + 0.25, p.y - 0.12, p.z + 0.1);
   strut(col, [0, 0, 0], lever, 0.016, M.titanium);
   const at = (f) => lever.map((v) => v * f);
   strut(col, at(0.68), lever, 0.021, dark).userData.handOccluder = true;

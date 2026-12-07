@@ -17,7 +17,7 @@
 // Sin asignaciones por fotograma: temporales del módulo y las mallas de profundidad creadas una vez.
 
 import * as THREE from 'three';
-import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
+import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
 import { driveKindFor, handGrips, stepDriveBlend, driveReach } from '../world/vehicleControls.js';
 
 /**
@@ -30,6 +30,13 @@ export const DRIVE_SHOULDER = Object.freeze({ Right: Object.freeze([0.19, -0.3, 
  * trozo de brazo cortado sobre el codo: con los codos abajo el corte queda fuera de la vista también al mirar a los lados.
  */
 export const DRIVE_ELBOW_POLE = Object.freeze({ Right: Object.freeze([0.3, -1, 0.2]), Left: Object.freeze([-0.3, -1, 0.2]) });
+/** Lo que puede adelantarse un hombro si la mano no llega (m; el mismo margen que con las armas). */
+const DRIVE_MAX_REACH = 0.25;
+/**
+ * Moto y bici: los hombros giran con el manubrio esta fracción del giro (el piloto se mete en la curva): el brazo de
+ * fuera se estira menos y el corte de la manga no entra en la vista.
+ */
+const BAR_BODY_TURN = 0.6;
 /** Al montarse las manos suben desde aquí (m, abajo y hacia el pecho desde el agarre, marco del cuerpo). */
 const ENTER_DROP = 0.35;
 const ENTER_BACK = 0.12;
@@ -38,7 +45,9 @@ const _camQ = new THREE.Quaternion();
 const _rootQ = new THREE.Quaternion();
 const _bodyQ = new THREE.Quaternion();
 const _mid = new THREE.Vector3();
-const _flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const _Y = new THREE.Vector3(0, 1, 0);
+const _flip = new THREE.Quaternion().setFromAxisAngle(_Y, Math.PI);
+const _turn = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _gp = new THREE.Vector3();
 const _gq = new THREE.Quaternion();
@@ -51,7 +60,11 @@ const _b = new THREE.Vector3();
 const _grips = { right: 'grip', left: 'grip' };
 /** Solo profundidad: la pieza del mundo se ve, los dedos de detrás no. */
 const OCCLUDER_MAT = new THREE.MeshBasicMaterial({ colorWrite: false });
-const SIDES = Object.freeze([['Left', 'L', 'left'], ['Right', 'R', 'right']]);
+/** Lado de cada mano: nombre de los huesos, de fpArms y del agarre del modelo. */
+const SIDE = Object.freeze(['Left', 'Right']);
+const SIDE_P = Object.freeze(['L', 'R']);
+const SIDE_KEY = Object.freeze(['left', 'right']);
+const _noControls = Object.freeze({ throttle: 0, brake: 0, cyclicX: 0, cyclicZ: 0, collective: 0, pedal: 0 });
 
 /**
  * Hombros de reposo del rig de brazos (su marco): el giro que lleva su línea (de izquierdo a derecho) a +X y su punto
@@ -104,6 +117,8 @@ export const fpDriveMethods = {
     // Marco del cuerpo sentado (el vehículo; el rig mira a −Z) en el espacio de la cámara (= escena del viewmodel)
     cam.getWorldQuaternion(_camQ).invert();
     veh.root.getWorldQuaternion(_bodyQ);
+    // (moto y bici: los hombros acompañan al manubrio; + derecha = giro negativo sobre +Y del vehículo)
+    if (kind === 'bar') _bodyQ.multiply(_turn.setFromAxisAngle(_Y, -(info.steer || 0) * BAR_BODY_TURN));
     _bodyQ.premultiply(_camQ).multiply(_flip);
     if (arms.root.parent !== this.camera) this.camera.add(arms.root);
     arms.root.visible = true;
@@ -120,8 +135,8 @@ export const fpDriveMethods = {
     arms.root.updateMatrixWorld(true);
     const b = arms.bones;
     // Lo que falta (la anchura de hombros), en cada grupo de hombro: un par de centímetros
-    for (let i = 0; i < SIDES.length; i++) {
-      const side = SIDES[i][0];
+    for (let i = 0; i < 2; i++) {
+      const side = SIDE[i];
       const sh = b.get(side + 'Shoulder');
       _a.fromArray(DRIVE_SHOULDER[side]).applyQuaternion(_bodyQ);
       b.get(side + 'Arm').getWorldPosition(_b);
@@ -130,19 +145,19 @@ export const fpDriveMethods = {
       sh.position.add(_a.sub(_b));
     }
     arms.root.updateMatrixWorld(true);
-    for (let i = 0; i < SIDES.length; i++) {
-      const [side, p, key] = SIDES[i];
-      const hand = side === 'Left' ? arms.leftHand : arms.rightHand;
+    for (let i = 0; i < 2; i++) {
+      const side = SIDE[i];
+      const hand = i === 0 ? arms.leftHand : arms.rightHand;
       // Agarre del modelo en el espacio de la cámara: posición y marco (sigue al volante, al puño del gas, al cíclico)
-      _m.multiplyMatrices(cam.matrixWorldInverse, parts.grips[key].matrixWorld).decompose(_gp, _gq, _gs);
+      _m.multiplyMatrices(cam.matrixWorldInverse, parts.grips[SIDE_KEY[i]].matrixWorld).decompose(_gp, _gq, _gs);
       arms.handFromGrip(side, _gq, _hq);
-      arms.wristFor(p, _gp, _hq, _wrist);
+      arms.wristFor(SIDE_P[i], _gp, _hq, _wrist);
       if (reach < 1) {
         // Al montarse: desde abajo y hacia el pecho
         _low.copy(_wrist).add(_a.set(0, -ENTER_DROP, ENTER_BACK).applyQuaternion(_bodyQ));
         _wrist.lerpVectors(_low, _wrist, reach);
       }
-      this.extendReach(side, hand, _wrist, arms);
+      extendReach(b, side, hand, _wrist, DRIVE_MAX_REACH);
       solveTwoBoneIK(b.get(side + 'Arm'), b.get(side + 'ForeArm'), hand, _wrist, 1);
       _a.fromArray(DRIVE_ELBOW_POLE[side]).applyQuaternion(_bodyQ);
       swingElbowToPole(b.get(side + 'Arm'), b.get(side + 'ForeArm'), hand, _a, 1);
@@ -202,5 +217,3 @@ export const fpDriveMethods = {
     this.equipBlend = 0;
   }
 };
-
-const _noControls = Object.freeze({ throttle: 0, brake: 0, cyclicX: 0, cyclicZ: 0, collective: 0, pedal: 0 });

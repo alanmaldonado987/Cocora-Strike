@@ -249,8 +249,6 @@ export function shadowDepthMaterialFor(object, material, shared) {
 
 /** ¿Lo dibuja three (malla, línea, puntos, sprite)? */
 const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
-/** Capa de render de los dibujos aislados de calentamiento (drawIsolated). */
-const WARM_DRAW_LAYER = 31;
 const _warmViewport = new THREE.Vector4();
 const _warmScissor = new THREE.Vector4();
 /** Hijos por unidad de compilación del precalentado y objetos a partir de los que un grupo se abre en unidades. */
@@ -519,33 +517,76 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
   /** Luces de la escena (para varios drawIsolated seguidos sin recorrerla cada vez). */
   function sceneLights() {
     const lights = [];
-    scene.traverse((o) => {
+    scene.traverseVisible((o) => {
       if (o.isLight) lights.push(o);
     });
     return lights;
   }
 
   /**
-   * Dibuja `object` solo (con las luces de la escena, misma niebla) en un píxel del destino real de la escena, ahora:
-   * enlaza sus programas y sube sus texturas fuera de la partida (p. ej. los avatares de muestra en la sala, uno por
-   * momento libre). Sin rehacer el mapa de sombras (con solo este objeto quedaría vacío); todo se restaura.
-   * @param {THREE.Object3D} object
-   * @param {THREE.Light[]} [lights] luces de la escena (sceneLights; sin dar, se buscan recorriendo la escena)
+   * Escena mínima de los dibujos aislados: copias de las luces de la escena (mismos tipos, sombras y cantidades: mismos
+   * programas) y su niebla y entorno, más la copia de la pieza. Recorrer el mapa entero por cada pieza (actualizar
+   * matrices, recorte por cámara) costaba más que la pieza.
+   * @param {THREE.Object3D[]} lights
    */
-  function drawIsolated(object, lights = sceneLights()) {
+  function isoSceneWith(lights) {
+    const iso = new THREE.Scene();
+    iso.fog = scene.fog;
+    iso.environment = scene.environment;
+    iso.environmentRotation?.copy?.(scene.environmentRotation);
+    for (const l of lights) {
+      const c = l.clone(false);
+      c.castShadow = l.castShadow;
+      c.matrixAutoUpdate = false;
+      c.matrixWorld.copy(l.matrixWorld);
+      iso.add(c);
+    }
+    return iso;
+  }
+
+  /**
+   * Copia de una pieza para la escena mínima: misma geometría y material, en su sitio (con piel: atada al mismo
+   * esqueleto, ya colocado), sin recorte por cámara. null si no se dibuja.
+   * @param {THREE.Object3D} part
+   */
+  function proxyOf(part) {
+    const o = /** @type {any} */ (part);
+    let p = null;
+    if (o.isSkinnedMesh) {
+      p = new THREE.SkinnedMesh(o.geometry, o.material);
+      p.bind(o.skeleton, o.bindMatrix);
+      p.bindMode = o.bindMode;
+    } else if (o.isMesh) p = new THREE.Mesh(o.geometry, o.material);
+    else if (o.isSprite) p = new THREE.Sprite(o.material);
+    else if (o.isLine || o.isPoints) p = o.clone(false);
+    if (!p) return null;
+    p.matrixAutoUpdate = false;
+    p.matrixWorldAutoUpdate = false;
+    p.matrix.copy(o.matrixWorld);
+    p.matrixWorld.copy(o.matrixWorld);
+    p.frustumCulled = false;
+    p.castShadow = o.castShadow;
+    p.receiveShadow = o.receiveShadow;
+    p.renderOrder = o.renderOrder;
+    return p;
+  }
+
+  /**
+   * Dibuja una pieza (malla, malla con piel, sprite) sola, ahora, en un píxel del destino real de la escena: una copia
+   * suya en una escena mínima con las mismas luces y niebla (mismos programas que en partida), sin rehacer el mapa de
+   * sombras y con todo restaurado. Enlaza sus programas y sube sus texturas fuera de la partida (avatares de muestra en
+   * la sala, una pieza por momento libre: player/avatarWarmUp.js).
+   * @param {THREE.Object3D} part
+   * @param {THREE.Object3D[]} [lights] luces de la escena (sceneLights)
+   */
+  function drawIsolated(part, lights = sceneLights()) {
     if (!renderer.render) return;
+    const proxy = proxyOf(part);
+    if (!proxy) return;
+    const iso = isoSceneWith(lights);
+    iso.add(proxy);
     const target = getSceneTarget ? getSceneTarget() : null;
     const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
-    const vis = object.visible;
-    const mask = camera.layers.mask;
-    // Encendido el objeto y sus padres ocultos (p. ej. el grupo de los avatares de muestra) solo durante el dibujo
-    const forced = [];
-    for (let a = object.parent; a && !a.isScene; a = a.parent) {
-      if (!a.visible) {
-        a.visible = true;
-        forced.push(a);
-      }
-    }
     const autoClear = renderer.autoClear;
     const scissorTest = renderer.getScissorTest?.();
     const sm = renderer.shadowMap;
@@ -553,10 +594,6 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     const smNeeds = sm?.needsUpdate;
     renderer.getViewport?.(_warmViewport);
     renderer.getScissor?.(_warmScissor);
-    object.visible = true;
-    object.traverse((o) => o.layers.enable(WARM_DRAW_LAYER));
-    for (const l of lights) l.layers.enable(WARM_DRAW_LAYER);
-    camera.layers.set(WARM_DRAW_LAYER);
     try {
       if (sm) {
         sm.autoUpdate = false;
@@ -567,13 +604,8 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       renderer.setViewport?.(0, 0, 1, 1);
       renderer.setScissor?.(0, 0, 1, 1);
       renderer.setScissorTest?.(true);
-      renderer.render(scene, camera);
+      renderer.render(iso, camera);
     } finally {
-      camera.layers.mask = mask;
-      object.traverse((o) => o.layers.disable(WARM_DRAW_LAYER));
-      for (const l of lights) l.layers.disable(WARM_DRAW_LAYER);
-      object.visible = vis;
-      for (const a of forced) a.visible = false;
       renderer.setScissorTest?.(Boolean(scissorTest));
       renderer.setScissor?.(_warmScissor);
       renderer.setViewport?.(_warmViewport);
@@ -583,6 +615,27 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
         sm.autoUpdate = smAuto;
         sm.needsUpdate = smNeeds;
       }
+    }
+  }
+
+  /**
+   * Compila en paralelo (compileAsync) los programas de una pieza para el destino real, sin dibujar: con
+   * KHR_parallel_shader_compile el enlace sigue en el controlador y el dibujo posterior (drawIsolated) espera menos.
+   * @param {THREE.Object3D} part
+   * @param {THREE.Object3D[]} [lights]
+   * @returns {Promise<unknown>}
+   */
+  function compileIsolated(part, lights = sceneLights()) {
+    if (!renderer.compileAsync) return Promise.resolve();
+    const proxy = proxyOf(part);
+    if (!proxy) return Promise.resolve();
+    const iso = isoSceneWith(lights);
+    const prev = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+    renderer.setRenderTarget?.(getSceneTarget ? getSceneTarget() : null);
+    try {
+      return renderer.compileAsync(proxy, camera, iso);
+    } finally {
+      renderer.setRenderTarget?.(prev);
     }
   }
 
@@ -606,6 +659,7 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     queueMapWarmUp,
     markWarmed,
     drawIsolated,
+    compileIsolated,
     sceneLights,
     beginWarmBatch,
     adaptWarmRate,

@@ -141,7 +141,7 @@ test('grupos de calentamiento: dibujados una vez para este destino, no se vuelve
   assert.equal(warm.remaining(), 0);
 });
 
-test('drawIsolated: dibuja solo el objeto (con las luces), en 1 píxel del destino real, sin tocar el mapa de sombras', () => {
+test('drawIsolated: dibuja una copia de la pieza en una escena mínima (sus luces, la niebla), en 1 píxel del destino real', () => {
   const calls = [];
   let target = null;
   const vp = new THREE.Vector4(0, 0, 100, 50);
@@ -158,43 +158,64 @@ test('drawIsolated: dibuja solo el objeto (con las luces), en 1 píxel del desti
     getScissorTest: () => false,
     setScissorTest: () => {},
     render(sc, cam) {
-      const drawn = [];
-      sc.traverseVisible((o) => { if (o.isMesh && o.layers.test(cam.layers)) drawn.push(o); });
-      calls.push({ drawn, target, vp: vp.toArray(), shadows: this.shadowMap.autoUpdate || this.shadowMap.needsUpdate, autoClear: this.autoClear });
+      const all = [];
+      sc.traverse((o) => { if (o !== sc) all.push(o); });
+      calls.push({ sc, all, target, vp: vp.toArray(), shadows: this.shadowMap.autoUpdate || this.shadowMap.needsUpdate, autoClear: this.autoClear, cam });
     }
   };
   const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0xffffff, 0.01);
   const sun = new THREE.DirectionalLight();
+  sun.castShadow = true;
+  const hemi = new THREE.HemisphereLight();
   const wall = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  const holder = new THREE.Group(); // grupo oculto de los avatares de muestra
-  holder.visible = false;
-  const avatar = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  const other = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  avatar.add(body);
-  holder.add(avatar, other);
-  scene.add(sun, wall, holder);
+  scene.add(sun, hemi, wall);
+  // La pieza: fuera de la escena (avatares de muestra sueltos), con su posición de mundo
+  const holder = new THREE.Group();
+  holder.position.set(0, -4000, 0);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshToonMaterial());
+  holder.add(body);
+  holder.updateMatrixWorld(true);
   const sceneTarget = new THREE.WebGLRenderTarget(8, 8);
   const camera = new THREE.PerspectiveCamera();
   const empty = new THREE.Group();
   const world = { lootGroup: empty, wildlifeGroup: empty, terrainGroup: empty, structuresGroup: empty, foliageTiles: [] };
   const warm = createGpuWarmUp({ renderer: r, scene, camera, localPlayer: {}, world, getSceneTarget: () => sceneTarget });
-  const mask = camera.layers.mask;
-  warm.drawIsolated(avatar);
+  const lights = warm.sceneLights();
+  assert.deepEqual(lights, [sun, hemi]);
+  warm.drawIsolated(body, lights);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].drawn, [body], 'solo el objeto');
-  assert.equal(calls[0].target, sceneTarget, 'hacia el destino de la escena (misma variante que en partida)');
-  assert.deepEqual(calls[0].vp.slice(2), [1, 1]);
-  assert.equal(calls[0].shadows, false, 'sin rehacer el mapa de sombras con solo este objeto');
-  assert.equal(calls[0].autoClear, false);
-  // Todo restaurado
-  assert.equal(camera.layers.mask, mask);
-  assert.equal(holder.visible, false, 'el grupo oculto sigue oculto');
-  assert.equal(avatar.visible, true);
-  assert.ok(!body.layers.isEnabled(31) && !sun.layers.isEnabled(31));
+  const c = calls[0];
+  assert.notEqual(c.sc, scene, 'no la escena entera (recorrer todo el mapa por pieza)');
+  assert.equal(c.sc.fog, scene.fog, 'misma niebla: mismo programa');
+  const meshes = c.all.filter((o) => o.isMesh);
+  assert.equal(meshes.length, 1);
+  assert.equal(meshes[0].material, body.material, 'la misma geometría y material');
+  assert.equal(meshes[0].geometry, body.geometry);
+  assert.ok(meshes[0].matrixWorld.equals(body.matrixWorld), 'en su sitio');
+  assert.deepEqual(c.all.filter((o) => o.isLight).map((l) => l.type).sort(), ['DirectionalLight', 'HemisphereLight'], 'las mismas luces');
+  assert.equal(c.all.find((o) => o.isDirectionalLight).castShadow, true);
+  assert.equal(c.target, sceneTarget, 'hacia el destino de la escena (misma variante que en partida)');
+  assert.deepEqual(c.vp.slice(2), [1, 1]);
+  assert.equal(c.shadows, false, 'sin rehacer el mapa de sombras');
+  assert.equal(c.autoClear, false);
+  // Todo restaurado; la pieza y las luces de verdad, en su sitio
+  assert.equal(body.parent, holder);
+  assert.equal(sun.parent, scene);
   assert.equal(target, null);
   assert.deepEqual(vp.toArray(), [0, 0, 100, 50]);
   assert.ok(r.shadowMap.autoUpdate && r.shadowMap.needsUpdate && r.autoClear);
+  // Con piel: una copia con piel atada al mismo esqueleto
+  const bone = new THREE.Bone();
+  const skinGeo = new THREE.BoxGeometry();
+  skinGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(skinGeo.attributes.position.count * 4), 4));
+  skinGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(skinGeo.attributes.position.count * 4).fill(0.25), 4));
+  const skinned = new THREE.SkinnedMesh(skinGeo, new THREE.MeshToonMaterial());
+  skinned.add(bone);
+  skinned.bind(new THREE.Skeleton([bone]));
+  warm.drawIsolated(skinned, lights);
+  const sk = calls[1].all.find((o) => o.isMesh);
+  assert.ok(sk.isSkinnedMesh && sk.skeleton === skinned.skeleton);
 });
 
 test('queueMapWarmUp: las aeronaves (y sus pilotos) se dibujan pieza a pieza una vez por destino', () => {

@@ -80,7 +80,9 @@ import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
 import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
-import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, idleSlice } from './player/avatarWarmUp.js';
+import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
+import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
+import { nextFrame } from './core/slicedWork.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -179,7 +181,7 @@ localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
 /**
  * Grupos ocultos que solo están para precalentar la GPU (core/quality.js warmGroups): materiales de las explosiones y un
  * vehículo de cada tipo (en la escena antes del primer warmUpGpu, que los compila; la cola de calentamiento los dibuja
- * una vez con la pantalla de carga) y los avatares de muestra (dibujados aparte ya en la sala, warmAvatarsInLobby).
+ * una vez con la pantalla de carga). Los avatares de muestra van aparte (startAvatarWarm), fuera de la escena.
  */
 const warmGroupList = [];
 const gpuWarmUp = createGpuWarmUp({
@@ -231,51 +233,84 @@ loadingUi.set(80, 'Compilando shaders…');
  */
 function startMatchWarmUp(lootSync) {
   const match = ++matchWarmToken;
-  lootSync.then(() => {
+  lootSync.then(async () => {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
-    gpuWarmUp.warmUpGpu().then(() => {
+    // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar
+    if (avatarWarmer && !avatarWarmer.done()) await avatarWarmer.finish(nextFrame);
+    if (match !== matchWarmToken) return;
+    gpuWarmUp.warmUpGpu().then(async () => {
+      if (match !== matchWarmToken) return;
+      // ?previsualizar: antes del primer fotograma visible, la vista de verdad (la cámara ya en el avión) en un trocito del
+      // destino, para pagar ahí las subidas y el mapa de sombras del primer dibujo del mundo. Medido (tarea 14b, fix 2):
+      // sin beneficio claro frente al ruido del portátil, así que va apagado
+      if (urlParams.has('previsualizar')) {
+        await nextFrame();
+        if (match !== matchWarmToken) return;
+        prerenderView();
+        await nextFrame();
+      }
       if (match === matchWarmToken) gpuReady = true;
     });
     gpuWarmUp.queueMapWarmUp();
   });
 }
+
+const _prerenderViewport = new THREE.Vector4();
+/**
+ * Dibuja la escena desde la cámara de ahora en 64×36 píxeles de su destino (la textura del reescalado; con el lienzo a
+ * escala 1 no se hace: se vería un instante) con el mapa de sombras: sube lo que vaya a verse en el primer fotograma.
+ * Solo con ?previsualizar (experimento: sin beneficio claro medido).
+ */
+function prerenderView() {
+  const target = upscaler && upscaler.scale < 0.999 ? upscaler.target : null;
+  if (!target || !renderer.isWebGLRenderer) return;
+  const prev = renderer.getRenderTarget();
+  renderer.getViewport(_prerenderViewport);
+  const scissorTest = renderer.getScissorTest();
+  try {
+    renderer.setRenderTarget(target);
+    renderer.setViewport(0, 0, 64, 36);
+    renderer.setScissor(0, 0, 64, 36);
+    renderer.setScissorTest(true);
+    if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+  } catch (err) {
+    console.warn('[gpu] vista previa:', err?.message || err);
+  } finally {
+    renderer.setScissorTest(scissorTest);
+    renderer.setViewport(_prerenderViewport);
+    renderer.setRenderTarget(prev);
+  }
+}
 let matchWarmToken = 0;
 
 /**
- * Avatares de muestra (player/avatarWarmUp.js), ya en la sala y en momentos libres: uno de cada personaje como rival y
- * como local, creados de uno en uno y dibujados aparte en un píxel (gpuWarmUp.drawIsolated): sus programas quedan
- * enlazados y sus texturas en la GPU antes de la partida (al subir al avión y al aterrizar eran tirones de 0.5-1.7 s)
- * sin alargar la pantalla de carga. Si la partida empieza antes de acabar, la cola de calentamiento dibuja el grupo.
+ * Avatares de muestra (player/avatarWarmUp.js + avatarWarmPlan.js): en la sala, tras la precarga de packs, un paso por
+ * momento libre y sin entrada del jugador (crear un avatar, subir una textura o dibujar una pieza con un programa nuevo
+ * en una escena mínima). Sus programas quedan enlazados y sus texturas en la GPU antes de la partida (al subir al avión
+ * y al aterrizar eran tirones de 0.5-1.7 s) sin alargar la pantalla de carga ni trabar el menú. Si la partida empieza
+ * antes de acabar, startMatchWarmUp hace lo que falte en la transición (la escena aún no se dibuja).
+ * ?warmsincompilar: sin compileAsync previo de cada pieza (para comparar).
  */
-async function warmAvatarsInLobby() {
+const avatarWarmGroup = createAvatarWarmGroup(); // fuera de la escena: no lo recorren ni warmUpGpu ni la cola
+const avatarWarmStats = (boot.avatarWarm = { maxStepMs: 0, steps: 0, maxKind: '', ms: 0 });
+let avatarWarmer = null;
+function startAvatarWarm() {
+  if (avatarWarmer || !renderer.isWebGLRenderer) return;
   const t0 = performance.now();
-  const group = createAvatarWarmGroup();
-  scene.add(group);
-  warmGroupList.push(group);
-  // Cada pieza aparte, varias por momento libre mientras quepan en ~8 ms: el primer dibujo de un programa nuevo cuesta
-  // ~100-250 ms en la Iris Xe (uno por tramo como mucho); los que ya existen, casi nada
-  // Solo en la sala: si empieza la partida antes de acabar, se deja (la cola de calentamiento dibuja el grupo entero al
-  // empezar, una vez) y no se enlazan programas en mitad del juego
-  const inLobby = () => !ui.lobbyScreen.classList.contains('hidden');
   const lights = gpuWarmUp.sceneLights();
-  for (const [id, local] of avatarWarmSpecs()) {
-    await idleSlice();
-    if (!inLobby() || group.userData.warmKey) return;
-    const root = addWarmAvatar(group, id, local);
-    const parts = [];
-    root.traverse((o) => {
-      if (o.isMesh || o.isSprite) parts.push(o);
-    });
-    for (let i = 0; i < parts.length; ) {
-      await idleSlice();
-      if (!inLobby() || group.userData.warmKey) return;
-      const s0 = performance.now();
-      while (i < parts.length && performance.now() - s0 < 8) gpuWarmUp.drawIsolated(parts[i++], lights);
-    }
-  }
-  gpuWarmUp.markWarmed(group);
-  boot.avatarWarmMs = Math.round(performance.now() - t0);
-  bootMark('avatares');
+  const withCompile = !urlParams.has('warmsincompilar');
+  avatarWarmer = createAvatarWarmWorker({
+    specs: avatarWarmSpecs(),
+    createAvatar: (id, local) => addWarmAvatar(avatarWarmGroup, id, local),
+    compilePart: withCompile ? (part) => gpuWarmUp.compileIsolated(part, lights).catch(() => {}) : null,
+    drawPart: (part) => gpuWarmUp.drawIsolated(part, lights),
+    uploadTexture: (tex) => renderer.initTexture(tex)
+  });
+  runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
+    avatarWarmStats.ms = Math.round(performance.now() - t0);
+    bootMark('avatares');
+  });
 }
 
 gpuWarmUp.warmUpGpu().then(() => {
@@ -289,7 +324,7 @@ gpuWarmUp.warmUpGpu().then(() => {
   localPlayer.fpRig.preloadPacks(renderer).then((bytes) => {
     boot.fpPackBytes = bytes;
     bootMark('packs');
-    if (renderer.isWebGLRenderer) warmAvatarsInLobby().catch((err) => console.warn('[gpu] avatares de muestra:', err?.message || err));
+    startAvatarWarm();
   });
 });
 

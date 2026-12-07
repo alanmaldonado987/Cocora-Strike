@@ -216,3 +216,15 @@ Orden: tras 14b y 16 → 17 → 18 → revisión final de la rama → resumen al
   impactos de bala por material, cuchillo y machete, vehículos (motor, frenos, derrape), helicóptero y avión, pasos,
   curarse, interfaz; lo más real y con fuerza posible sin tapar los sonidos que importan para jugar.
 Orden: después de la 18 (o antes si llegan las descargas de Sonniss).
+
+### Task 20: Curarse con animación real (vendas y botiquín)
+- Primera y tercera persona: sacar el objeto (vendas o botiquín) con la mano, abrirlo, y curarse de verdad: la venda se
+  enrolla alrededor del antebrazo (o del sitio herido) y queda puesta; el botiquín se abre, se saca lo de dentro
+  (gasa/jeringa/compresa) y se aplica; al terminar se guarda y vuelve el arma. Dedos bien colocados sobre el objeto, sin
+  atravesar, sin temblores ni saltos, con la ropa de cada personaje (tarea 15), a cualquier ángulo de cámara, agachado y
+  tumbado. Se cancela limpio si se interrumpe. Sonidos sincronizados con la animación (tarea 19A). Los demás lo ven.
+
+### Revisión final de agarres (pedido del usuario)
+- Antes del resumen final: revisar con capturas cómo agarran las manos cada arma, explosivo, arma blanca, arma pesada
+  (M2 montada en primera persona incluida), vehículo y objeto, en primera y tercera persona, a varios ángulos y en
+  movimiento; corregir lo que se vea raro.

@@ -235,7 +235,9 @@ function startMatchWarmUp(lootSync) {
   const match = ++matchWarmToken;
   lootSync.then(async () => {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
-    // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar
+    // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar. Si se pulsó
+    // Jugar antes de que acabara la precarga de packs, el calentador aún no existe: se crea aquí y se termina igual
+    if (!avatarWarmer) startAvatarWarm();
     if (avatarWarmer && !avatarWarmer.done()) await avatarWarmer.finish(nextFrame);
     if (match !== matchWarmToken) return;
     gpuWarmUp.warmUpGpu().then(async () => {

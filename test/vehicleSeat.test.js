@@ -8,8 +8,9 @@ import { stepPlayer, createPlayerKinematicState } from '../shared/physics/player
 import { createVehicleState } from '../shared/physics/vehicleController.js';
 import { capturePredictionCarry, resimulateFromServer } from '../shared/physics/reconcile.js';
 import { VEHICLE_TYPES, seatWorldPos, findExitPosition, SEATED_FEET_BELOW_SEAT } from '../shared/vehicles.js';
-import { PLAYER_STATE, PLAYER_INPUT_BUTTONS, SIM_DT, PLAYER_RADIUS, PLAYER_HEIGHT, generateCocoraMap } from '../shared/mapData.js';
+import { PLAYER_STATE, PLAYER_INPUT_BUTTONS, SIM_DT, PLAYER_RADIUS, PLAYER_HEIGHT } from '../shared/mapData.js';
 import { resolveSlidingHorizontal } from '../shared/physics/collision.js';
+import { wallArena } from './helpers/mapSpots.js';
 
 const flat = {
   getGroundHeightAt: () => 20,
@@ -64,10 +65,10 @@ test('dentro no salta, no se agacha ni se tira al suelo', () => {
 });
 
 test('bajar con el lado bloqueado: sale por otro lado, nunca dentro de un obstáculo', () => {
-  const map = generateCocoraMap(7);
-  // Hummer mirando a -X con su izquierda (lado del conductor) pegada a la cara sur de una casa de Salento (z −27.1)
-  const z = -27.1 - 1.25;
-  const veh = createVehicleState('hummer', 56, map.getGroundHeightAt(56, z, 99), z, -Math.PI / 2);
+  // Hummer mirando a -X con su izquierda (lado del conductor) pegada a la cara sur de un muro (z = 0)
+  const map = wallArena([[-30, 30, 19, 24, 0, 0.4]]);
+  const z = -1.25;
+  const veh = createVehicleState('hummer', 0, map.getGroundHeightAt(0, z), z, -Math.PI / 2);
   const out = { x: 0, y: 0, z: 0 };
   const onGround = findExitPosition(map, veh, VEHICLE_TYPES.hummer, 0, out);
   assert.equal(onGround, true);

@@ -46,6 +46,45 @@ Para usar un puerto distinto (por ejemplo `8080`):
 
 ---
 
+## Agregar casas nuevas al mapa
+
+Hay un script que carga en el mapa todas las casas de `Modelos 3D/Elementos 3D/Casas 3D`:
+
+1. Copia la casa nueva en su propia carpeta dentro de `Modelos 3D/Elementos 3D/Casas 3D` (un proyecto con código
+   Three.js como los que ya están, o un archivo `.glb`).
+2. Ejecuta:
+   ```bash
+   npm run casas
+   ```
+3. Reinicia el servidor. La casa aparece en el mapa, destructible, con puertas y botín.
+
+Para ver qué casas detecta sin cambiar nada: `npm run casas:ver`. Requisitos del modelo y opciones (tamaño, puertas,
+cómo dejar una carpeta fuera): [docs/CASAS_3D.md](docs/CASAS_3D.md).
+
+Los puentes funcionan igual, con la carpeta `Modelos 3D/Elementos 3D/Puentes` y el script:
+```bash
+npm run puentes
+```
+Se colocan en los cruces del río (`shared/map/bridges.js`) con el tablero a ras de la tierra por donde se sube.
+
+El decorado de eventos (el árbol de Navidad gigante de la plaza de Salento) sale de `Modelos 3D/Elementos 3D/Evento Navidad`:
+```bash
+npm run eventos
+```
+El árbol mide 100 m, se sube por sus dos escaleras en espiral hasta la copa y, al acercarse, suenan villancicos
+(sintetizados en el juego, sin archivos de audio).
+
+Drones (evento de Navidad): el **Atlas X1** (J) se vuela a distancia, marca enemigos en el minimapa y explota si se
+estrella rápido contra una casa o un personaje; el **Halcón MQ-X** (K) da vueltas sobre la zona y lanza con láser sus
+4 misiles, 2 bombas GBU-12 y 2 termobáricas BT-500. Salen de 3 regalos del árbol de Navidad (dos en la copa y uno a
+media escalera) y, en modo TEST, cada baja da el Halcón. Sus modelos (`Evento Navidad/Dron UV`) se hornean con
+`npm run drones`.
+
+Todo el botín del mapa va dentro de regalos que se abren con E (los objetos caen alrededor). Sus modelos salen de
+`Modelos 3D/Elementos 3D/Evento Navidad/Regalos` con `npm run regalos`. Detalles en [docs/CASAS_3D.md](docs/CASAS_3D.md).
+
+---
+
 ## Cómo Jugar en Red Local (Wi-Fi / LAN) con Amigos
 
 El servidor escucha automáticamente en **`0.0.0.0`** (todas las interfaces de red) y detecta tu dirección IPv4 local al arrancar:

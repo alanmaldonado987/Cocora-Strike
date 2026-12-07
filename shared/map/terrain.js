@@ -95,7 +95,7 @@ export function* buildTerrainSteps(seed) {
 
   const coffeeTerraceZones = COFFEE_TERRACE_ZONES.map((z) => ({ ...z }));
 
-  // 4 Puentes sobre el Río Quindío y 2 vados amplios
+  // Puentes sobre el Río Quindío (shared/map/bridges.js) y 2 vados amplios
   const bridgeZCoords = [...BRIDGE_Z_COORDS];
   const fordZCoords = [...FORD_Z_COORDS];
   const riverCrossings = [];

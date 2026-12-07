@@ -19,6 +19,10 @@ import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { ARMOR_MAX } from '../../shared/armor.js';
 import { takeFromCrate } from '../../shared/crate.js';
 import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType, compatibleSights } from '../../shared/sights.js';
+import { REGALOS } from '../../shared/regalos.data.js';
+import { weaponHeldInGroup } from '../../shared/weaponGroups.js';
+import { DRONE_LOOT_TYPES, DRONE_TYPES } from '../../shared/drones.js';
+import { ERA_COLLISION_PROXY } from '../../shared/map/eraCollisionProxy.data.js';
 import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE, canSuppress } from '../../shared/suppressor.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
@@ -94,6 +98,20 @@ const ARMOR_CATALOG_COPIES = 30;
 const LOOT_SPOT_USE = 0.65;
 /** Sitios al azar del valle que se llenan siempre, además de los que dejan libres los puntos fijos vacíos. */
 const LOOT_FIELD_SPOTS = 65;
+/**
+ * Puntos fijos de botín que se esperan en el mapa. Si el mapa trae menos (hoy casi todo el pueblo se quitó y solo
+ * quedan las fincas), los que faltan se reparten por el campo para que la partida tenga el mismo botín.
+ */
+const LOOT_EXPECTED_SPOTS = 170;
+
+/** Objetos por regalo (al azar entre los dos). */
+const GIFT_MIN = 2;
+const GIFT_MAX = 4;
+/** Distancia (m) del centro del regalo a la que caen sus objetos al abrirlo: fuera de sus piezas desarmadas. */
+const GIFT_SCATTER_MIN = 2.1;
+const GIFT_SCATTER_MAX = 2.9;
+/** Modelos de regalo (shared/regalos.data.js, npm run regalos): `model` del objeto es el índice en esta lista. */
+const GIFT_MODELS = Object.keys(REGALOS);
 
 /** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
 const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
@@ -107,6 +125,13 @@ export const lootMethods = {
   spawnInitialLoot(rng = Math.random) {
     this.loot.clear();
     this.nextLootId = 1;
+    // Todo el botín del mapa va dentro de regalos (evento de Navidad): primero se arma la lista de objetos con su sitio y
+    // al final se reparte en regalos de GIFT_MIN a GIFT_MAX objetos
+    /** @type {Array<{ type: string, x: number, y: number, z: number, onFlatStructure: boolean, variant: string | null, sight?: string, suppressor?: boolean }>} */
+    const entries = [];
+    const place = (type, x, y, z, onFlatStructure, variant) => {
+      entries.push({ type, x, y, z, onFlatStructure: Boolean(onFlatStructure), variant: variant || null });
+    };
 
     const pick = (list) => list[Math.floor(rng() * list.length)];
     const randomLootType = () => {
@@ -165,19 +190,20 @@ export const lootMethods = {
         continue;
       }
       const forced = takeCatalog(sp.preferredType);
-      this.createLootItem(sp.preferredType, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), forced ? forced.variant : randomVariant(sp.preferredType));
+      place(sp.preferredType, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), forced ? forced.variant : randomVariant(sp.preferredType));
     }
     // Los demás puntos reparten el resto del catálogo y, agotado, botín al azar
     plain.forEach((sp) => {
       const forced = pendingCatalog.shift();
       const type = forced ? forced.type : randomLootType();
       const variant = forced ? forced.variant : randomVariant(type);
-      this.createLootItem(type, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), variant);
+      place(type, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), variant);
     });
     const pending = pendingCatalog;
 
     // Puntos sueltos por el valle; si aún queda catálogo (armas o miras) se siguen buscando sitios hasta colocarlo todo
-    const fieldSpots = LOOT_FIELD_SPOTS + skippedSpots;
+    const missingSpots = Math.max(0, LOOT_EXPECTED_SPOTS - allSpawns.length);
+    const fieldSpots = LOOT_FIELD_SPOTS + skippedSpots + missingSpots;
     let placedInField = 0;
     for (let i = 0; (placedInField < fieldSpots || pending.length > 0) && i < 1500; i++) {
       const wx = (rng() - 0.5) * 520;
@@ -192,15 +218,73 @@ export const lootMethods = {
       placedInField++;
       const forced = pending.shift();
       const type = forced ? forced.type : randomLootType();
-      this.createLootItem(type, safe.x, safe.y, safe.z, safe.onFlatStructure, forced ? forced.variant : randomVariant(type));
+      place(type, safe.x, safe.y, safe.z, safe.onFlatStructure, forced ? forced.variant : randomVariant(type));
     }
 
     // 2) Accesorios montados en las armas del suelo (al azar en cada partida)
-    for (const item of this.loot.values()) {
+    for (const item of entries) {
       const compat = compatibleSights(item.type);
       const chance = compat.length === 1 && compat[0] === 'night' ? SNIPER_NIGHT_CHANCE : WEAPON_SIGHT_CHANCE;
       if (compat.length && rng() < chance) item.sight = pickWeaponSight(item.type, rng());
       if (canSuppress(item.type) && rng() < WEAPON_SUPPRESSOR_CHANCE) item.suppressor = true;
+    }
+
+    // 3) Los objetos, en regalos: cada regalo va en el sitio de su primer objeto y lleva los siguientes
+    for (let i = 0; i < entries.length; ) {
+      const n = GIFT_MIN + Math.floor(rng() * (GIFT_MAX - GIFT_MIN + 1));
+      const group = entries.slice(i, i + n);
+      i += n;
+      const at = group[0];
+      this.createGiftItem(group, at.x, at.y, at.z, at.onFlatStructure, rng);
+    }
+    // 4) Regalos del árbol de Navidad con los drones: dos en la copa y uno a media escalera
+    this.spawnTreeGifts(rng);
+  },
+
+  /**
+   * Tres regalos más en el árbol de Navidad (map.christmasTree): en la plataforma de la copa el Halcón MQ-X y un Atlas
+   * X1, y a media altura de una escalera otro Atlas. Sus objetos caen cerca (no se salen de la copa ni del peldaño).
+   */
+  spawnTreeGifts(rng = Math.random) {
+    const T = this.map.christmasTree;
+    const era = (this.map.eraStructures || []).find((e) => e.key === 'arbol_navidad');
+    const treads = /** @type {any} */ (ERA_COLLISION_PROXY.models).arbol_navidad?.treads;
+    if (!T || !era || !treads) return;
+    let deckTop = -Infinity;
+    for (let i = 5; i < treads.length; i += 6) deckTop = Math.max(deckTop, era.y + treads[i]);
+    // Copa: sitios libres sobre la plataforma (piso a la altura del tablero y nada sólido a la altura del pecho)
+    const free = (x, z, y) => {
+      if (Math.abs(this.map.getFloorBelowY(x, y + 1, z) - y) > 0.4) return false;
+      return !this.map.colliders.queryNear(x, z, 1.2).some(
+        (c) => c.type === 'box' && !c.walkableTop && c.maxX > x - 0.8 && c.minX < x + 0.8 && c.maxZ > z - 0.8 && c.minZ < z + 0.8 && c.minY < y + 1.2 && c.maxY > y + 0.3
+      );
+    };
+    const top = [];
+    for (let r = 6; r <= 10 && top.length < 2; r += 1) {
+      for (let k = 0; k < 16 && top.length < 2; k++) {
+        const a = (k / 16) * Math.PI * 2 + 0.3;
+        const x = T.x + Math.cos(a) * r;
+        const z = T.z + Math.sin(a) * r;
+        if (free(x, z, deckTop) && top.every((t) => Math.hypot(t.x - x, t.z - z) > 6)) top.push({ x, z });
+      }
+    }
+    const contents = [[{ type: 'drone_halcon' }], [{ type: 'drone_atlas' }]];
+    top.forEach((t, i) => {
+      const g = this.createGiftItem(contents[i], t.x, deckTop + 0.02, t.z, true, rng);
+      g.scatter = 1.2;
+      g.treeGift = true;
+    });
+    // Media escalera: el peldaño más cerca de la mitad del árbol
+    const midY = T.y + T.height * 0.5;
+    let best = null;
+    for (let i = 0; i < treads.length; i += 6) {
+      const y = era.y + treads[i + 5];
+      if (!best || Math.abs(y - midY) < Math.abs(best.y - midY)) best = { x: era.x + treads[i], z: era.z + treads[i + 1], y };
+    }
+    if (best) {
+      const g = this.createGiftItem([{ type: 'drone_atlas' }], best.x, best.y + 0.02, best.z, true, rng);
+      g.scatter = 0.6;
+      g.treeGift = true;
     }
   },
 
@@ -219,6 +303,60 @@ export const lootMethods = {
     if (type === THROWABLE_WEAPON_ID) item.count = 1;
     this.loot.set(id, item);
     return item;
+  },
+
+  /**
+   * Regalo cerrado en el suelo con `contents` (objetos de botín sin id: type, variant, sight, suppressor). Se abre con
+   * openGift. `model`: cuál de los regalos se dibuja; `rotY`: giro.
+   */
+  createGiftItem(contents, x, y, z, onFlatStructure = false, rng = Math.random) {
+    const item = this.createLootItem('gift', x, y, z, onFlatStructure);
+    item.contents = contents.map((e) => {
+      const c = { type: e.type };
+      if (e.variant) c.variant = e.variant;
+      if (e.sight) c.sight = e.sight;
+      if (e.suppressor) c.suppressor = true;
+      return c;
+    });
+    item.model = GIFT_MODELS.length ? Math.floor(rng() * GIFT_MODELS.length) : 0;
+    item.rotY = quantize(rng() * Math.PI * 2, 2);
+    item.opened = false;
+    return item;
+  },
+
+  /**
+   * Abre un regalo: queda desarmado en el suelo (ya no se puede usar) y sus objetos saltan alrededor, cada uno a
+   * GIFT_SCATTER_MIN..MAX m y sin atravesar paredes, para recogerlos uno por uno.
+   */
+  openGift(p, item) {
+    if (item.type !== 'gift' || item.opened) return false;
+    item.opened = true;
+    const contents = item.contents || [];
+    item.contents = [];
+    const n = contents.length;
+    const start = Math.random() * Math.PI * 2;
+    const items = [];
+    contents.forEach((e, k) => {
+      const a = start + (k / Math.max(1, n)) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      // Los del árbol dejan sus objetos cerca (en la copa o en el peldaño)
+      let r = item.scatter ?? GIFT_SCATTER_MIN + Math.random() * (GIFT_SCATTER_MAX - GIFT_SCATTER_MIN);
+      let spot = null;
+      // Si hay una pared en medio (regalo dentro de una casa), más cerca
+      for (let tries = 0; tries < 3 && !spot; tries++, r *= 0.6) {
+        const s = this.map.findSafeLootPlacement(item.x + Math.cos(a) * r, item.y, item.z + Math.sin(a) * r);
+        if (hasLineOfSight(this.map, { x: item.x, y: item.y + 0.5, z: item.z }, { x: s.x, y: s.y + 0.3, z: s.z }, 0.2)) spot = s;
+      }
+      spot ??= this.map.findSafeLootPlacement(item.x + Math.cos(a) * 0.6, item.y, item.z + Math.sin(a) * 0.6);
+      const it = this.createLootItem(e.type, spot.x, spot.y, spot.z, spot.onFlatStructure, e.variant || null);
+      if (e.sight) it.sight = e.sight;
+      if (e.suppressor) it.suppressor = true;
+      // De qué regalo sale (el cliente lo hace saltar desde ahí)
+      it.fromGift = item.id;
+      items.push(it);
+    });
+    this.io.emit(S2C.GIFT_OPENED, { lootId: item.id, playerId: p?.id ?? null });
+    if (items.length) this.io.emit(S2C.LOOT_SPAWNED, { items });
+    return true;
   },
 
   spawnDroppedLootList(types, cx, cy, cz) {
@@ -289,6 +427,7 @@ export const lootMethods = {
   },
 
   canPlayerReachLoot(p, item, manual = false) {
+    if (item.type === 'gift' && item.opened) return false;
     const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
     const pickupR = manual ? 3.6 : (spec.pickupRadius || 1.7);
     const horiz = Math.hypot(item.x - p.x, item.z - p.z);
@@ -314,7 +453,7 @@ export const lootMethods = {
     if (!item) return;
 
     if (this.canPlayerReachLoot(p, item, true)) {
-      this.applyLootToPlayer(p, item);
+      this.applyLootToPlayer(p, item, true);
     }
   },
 
@@ -326,7 +465,15 @@ export const lootMethods = {
   handleDropWeapon(socketId) {
     const p = this.players.get(socketId);
     if (!p || !p.alive || p.state !== PLAYER_STATE.GROUND) return null;
-    const type = p.equipped;
+    return this.dropWeaponSlot(p, p.equipped);
+  },
+
+  /**
+   * Deja en el suelo el arma `type` del jugador (con la munición que tenía) y le quita esa ranura. Si era la de la
+   * mano, pasa a la mejor que le quede. Lo usan «soltar arma» y el cambio de arma al recoger otra del mismo grupo.
+   * @returns {object|null} el objeto de botín creado
+   */
+  dropWeaponSlot(p, type) {
     const wSpec = WEAPONS[type];
     const slot = p.weapons?.[type];
     if (!wSpec || !slot?.unlocked || type === 'fists' || type === THROWABLE_WEAPON_ID) return null;
@@ -347,8 +494,10 @@ export const lootMethods = {
       p.reloadingUntil = 0;
       p.reloadWeapon = null;
     }
-    const best = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS].reverse().find((w) => p.weapons[w]?.unlocked);
-    p.equipped = best || 'fists';
+    if (p.equipped === type) {
+      const best = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS].reverse().find((w) => p.weapons[w]?.unlocked);
+      p.equipped = best || 'fists';
+    }
 
     this.io.emit(S2C.LOOT_SPAWNED, { items: [item] });
     if (!p.isBot) {
@@ -363,9 +512,22 @@ export const lootMethods = {
     return item;
   },
 
-  applyLootToPlayer(p, item) {
+  /**
+   * @param {boolean} [manual] recogido a mano (E): un arma de un grupo ocupado (una mano / dos manos) cambia la que
+   *   se llevaba, que cae al suelo. Al pasar por encima (manual = false) no se cambia.
+   */
+  applyLootToPlayer(p, item, manual = false) {
     // Caja: los bots la vacían de una pasada (los jugadores la abren desde el panel)
     if (item.type === 'crate') return this.takeFromCrateItem(p, item, 'all');
+    // Regalo: se abre (sus objetos caen alrededor); uno ya abierto es solo decorado
+    if (item.type === 'gift') return this.openGift(p, item);
+    // Dron (shared/drones.js): uno de cada tipo guardado; los bots no los usan
+    const droneType = DRONE_LOOT_TYPES[item.type];
+    if (droneType) {
+      if (p.isBot) return false;
+      const key = droneType === 'atlas' ? 'J' : 'K';
+      if (!this.grantDroneItem(p, droneType, `🎁 ¡${DRONE_TYPES[droneType].name}! Pulsa ${key} para activarlo`)) return false;
+    }
     const wSpec = WEAPONS[item.type];
     if (item.type === 'melee') {
       // Arma blanca: cambia la apariencia del machete (misma arma)
@@ -383,6 +545,13 @@ export const lootMethods = {
       const sel = p.weaponSkins?.[THROWABLE_WEAPON_ID];
       if (!((p.throwables[sel] || 0) > 0)) p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: type };
     } else if (wSpec && item.type !== 'fists') {
+      // Un arma por grupo (shared/weaponGroups.js): la de una mano o la de dos manos que ya lleva cae al suelo
+      const held = weaponHeldInGroup(p, item.type);
+      if (held) {
+        if (!manual) return false;
+        this.dropWeaponSlot(p, held);
+        p.equipped = item.type;
+      }
       const slotState = p.weapons[item.type];
       const wasUnlocked = slotState.unlocked;
       slotState.unlocked = true;

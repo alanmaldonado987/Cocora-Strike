@@ -10,22 +10,26 @@ import {
   WORLD_HALF
 } from '../config.js';
 import {
-  createRNG,
   getRiverCenterWorldX,
   smoothstep
 } from '../math.js';
 import { addOrientedBox } from './orientedBox.js';
-import { placeEraStructures } from './eraStructures.js';
+import { ERA_STRUCTURE_MODELS, eraStructureSize, placeEraStructures } from './eraStructures.js';
+import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
 import { placeDestructibleHouses } from './destructibleHouses.js';
-import {
-  pickBuildingWindowStyles,
-  pickBuildingDoorStyles,
-  pickBuildingTypology
-} from './openingStyles.js';
+import { BRIDGE_CROSSINGS, BRIDGE_LAND_OVERLAP, BRIDGE_SECTIONS, bridgeForCrossing, bridgeSectionOfX } from './bridges.js';
+
+/** Radio (m) de la plaza del árbol de Navidad que queda libre (sus ramas y raíces llegan a ~36 m del tronco). */
+export const CHRISTMAS_PLAZA_RADIUS = 43;
+/** Raíces del árbol: pendiente (m por m) de la tierra que sube a buscarlas y alto máximo (m) del montículo. */
+const ROOT_MOUND_SLOPE = 0.4;
+const ROOT_MOUND_MAX = 1.5;
+/** Cuánto (m) quedan enterradas las raíces: la tierra sube por encima de su parte de abajo. */
+const ROOT_BURY = 0.35;
 
 /**
- * Cuevas, puentes, arquitectura multinivel (pueblo de Salento, fincas, puestos), casas destruidas, ruinas,
- * monumento COCORA, helicóptero estrellado y cráter.
+ * Cuevas, puentes, plaza de Salento, pilas de troncos, ruinas andinas, monumento COCORA, helicóptero estrellado,
+ * cráter, edificaciones de época y las fincas destructibles (las únicas casas del mapa).
  * @param {object} ctx estado de buildTerrain
  * @returns {object} datos nuevos usados por las secciones siguientes
  */
@@ -48,37 +52,22 @@ export function buildStructures(ctx) {
 export function* buildStructuresSteps(ctx) {
   const {
     addLootSpawn,
-    bodegaRio,
     bridges,
-    bridgeZCoords,
-    buildings,
-    caserioEste,
     caves,
     colliders,
-    doors,
     exclusion,
-    fincaOcaso,
-    fincaPalma,
     getTerrainHeightAt,
     heightGrid,
-    interiorItems,
     levelRectPlatform,
     logPiles,
     lumberCamp,
-    mirador,
     mountainRuins,
-    puestoNorte,
-    puestoSur,
-    ruinedHouses,
     ruins,
     salento,
-    seed,
     surfaceGrid,
     surfaceHeights,
-    V,
-    windows
+    V
   } = ctx;
-  const openingRng = createRNG(((seed || 202699) ^ 0x51a7e170) >>> 0);
 
   yield;
   // ==================== 2. CUEVAS ROCOSAS EXPLORABLES EN LAS MONTAÑAS ====================
@@ -190,908 +179,202 @@ export function* buildStructuresSteps(ctx) {
   }
 
   yield;
-  // ==================== 3. PUENTES ELEVADOS CON RAMPAS SUAVES SOBRE LAS ORILLAS REALES ====================
-  for (const bz of bridgeZCoords) {
+  // ==================== 3. PUENTES DE MADERA SOBRE EL RÍO (shared/map/bridges.js) ====================
+  // Cada puente es un modelo de "Modelos 3D/Elementos 3D/Puentes" (colocación fija de eraStructures: modelo, cajas
+  // de colisión y malla exacta para las balas). La tierra donde empieza el tablero queda a su misma altura:
+  // terraplenes desde las orillas (modo 'terraplen') o el cauce angostado en shared/math.js (modo 'angosto').
+  ctx.fixedEraStructures = [];
+  BRIDGE_CROSSINGS.forEach((crossing, i) => {
+    const b = bridgeForCrossing(i);
+    if (!b) return;
+    const bz = crossing.z;
     const cx = getRiverCenterWorldX(bz);
-    const spanFlatHalf = 17.5; // Tablero horizontal amplio sobre todo el cauce
-    const rampLen = 7.5;       // Rampas suaves de 7.5m en cada extremo
-    const totalHalf = spanFlatHalf + rampLen; // 25.0m (fuera del talud del río de 19.5m)
-    const widthHalf = 3.1;
-
-    // Medir altura real de ambas orillas y nivelar estribos de acceso para conexión 100% limpia sin escalones
-    const rawLeft = Math.max(WATER_LEVEL + 1.2, getTerrainHeightAt(cx - totalHalf, bz));
-    const rawRight = Math.max(WATER_LEVEL + 1.2, getTerrainHeightAt(cx + totalHalf, bz));
-    levelRectPlatform(cx - totalHalf - 1.5, bz, 3.0, widthHalf + 1.2, rawLeft, 3.8, false, SURFACE.DIRT_TRAIL);
-    levelRectPlatform(cx + totalHalf + 1.5, bz, 3.0, widthHalf + 1.2, rawRight, 3.8, false, SURFACE.DIRT_TRAIL);
-
-    const leftGround = getTerrainHeightAt(cx - totalHalf, bz);
-    const rightGround = getTerrainHeightAt(cx + totalHalf, bz);
-    // Fórmula exacta: máximo entre ambas orillas + 1.2m (nunca debajo del terreno ni del agua)
-    const deckY = Math.max(WATER_LEVEL + 2.4, Math.max(leftGround, rightGround) + 1.2);
-
-    exclusion.register(cx, bz, totalHalf + 4.5);
+    const { half, endY, width, step, profile } = b.spec.deck;
+    const widthHalf = width * 0.5;
+    // Altura del tablero en sus extremos = altura de la tierra por donde se sube
+    let deckY;
+    if (crossing.mode === 'terraplen') {
+      // A la altura de las orillas (tierra a 6 m de cada extremo), sin bajar a menos de 2,4 m sobre el agua
+      const banks = (getTerrainHeightAt(cx - half - 6, bz) + getTerrainHeightAt(cx + half + 6, bz)) * 0.5;
+      deckY = Math.min(WATER_LEVEL + 6.5, Math.max(WATER_LEVEL + 2.4, banks));
+    } else {
+      // Cauce angosto: tablero bajo, a 1,6 m del agua, como el de un puente de vereda
+      deckY = WATER_LEVEL + 1.6;
+    }
+    shapeBridgeLand(cx, bz, half, widthHalf, deckY);
+    const modelY = deckY - endY;
+    // bridge: índice en `bridges` (sus cajas de colisión se parten en tramos destructibles, shared/map/bridges.js)
+    ctx.fixedEraStructures.push({ key: b.key, x: cx, y: Number(modelY.toFixed(3)), z: bz, rotY: 0, bridge: bridges.length });
+    exclusion.register(cx, bz, half + 6);
     bridges.push({
       x: cx,
       z: bz,
+      key: b.key,
+      mode: crossing.mode,
       deckY,
-      spanHalf: totalHalf,
-      spanFlatHalf,
-      rampLen,
-      totalHalf,
+      modelY,
+      profile,
+      profileStep: step,
+      spanHalf: half,
+      spanFlatHalf: half,
+      rampLen: 0,
+      totalHalf: half,
       widthHalf,
-      leftGround,
-      rightGround
+      leftGround: deckY,
+      rightGround: deckY,
+      // Tramos destructibles: a lo largo de todo el modelo (eraStructureSize: X sin girar)
+      sectionLen: eraStructureSize(b.key).w,
+      broken: new Array(BRIDGE_SECTIONS).fill(false)
     });
+  });
 
-    // Colisionadores alineados con el Puente de Piedra reparado: tablero, rampas finas, pretiles que siguen el modelo y pilares
-    colliders.addBox(cx - spanFlatHalf, cx + spanFlatHalf, deckY - 0.36, deckY, bz - widthHalf, bz + widthHalf, true, 'bridge');
-    // Rampas: la altura exacta la da evaluateBridgeHeight (pendiente continua, sin escalones). Las losas finas solo
-    // aportan la etiqueta de material (pasos de madera) y su cara superior queda SIEMPRE por debajo de la rampa
-    // (cota del borde bajo de cada tramo), de modo que nunca crean un peldaño ni frenan al jugador.
-    const rampSlats = 12;
-    const rampY = (ground, t) => ground + (deckY - ground) * t;
-    for (let s = 0; s < rampSlats; s++) {
-      const t0 = s / rampSlats;
-      const t1 = (s + 1) / rampSlats;
-      const lyTop = rampY(leftGround, t0);
-      const ryTop = rampY(rightGround, t0);
-      colliders.addBox(cx - totalHalf + rampLen * t0, cx - totalHalf + rampLen * t1, lyTop - 0.45, lyTop, bz - widthHalf, bz + widthHalf, true, 'bridge_ramp');
-      colliders.addBox(cx + totalHalf - rampLen * t1, cx + totalHalf - rampLen * t0, ryTop - 0.45, ryTop, bz - widthHalf, bz + widthHalf, true, 'bridge_ramp');
-    }
-    // Pretiles de piedra: misma posición y grosor que el modelo (0.30 m a widthHalf - 0.16) y solo tan altos como la
-    // parte visible sobre el tablero / la rampa (antes bajaban macizos hasta el lecho y eran muros invisibles).
-    const railInner = widthHalf - 0.31;
-    const railOuter = widthHalf - 0.01;
-    const railSlices = 6;
-    for (const side of [-1, 1]) {
-      const zA = side < 0 ? bz - railOuter : bz + railInner;
-      const zB = side < 0 ? bz - railInner : bz + railOuter;
-      colliders.addBox(cx - spanFlatHalf, cx + spanFlatHalf, deckY - 0.1, deckY + 0.96, zA, zB, false, 'railing');
-      for (let s = 0; s < railSlices; s++) {
-        const t0 = s / railSlices;
-        const t1 = (s + 1) / railSlices;
-        // Rampa izquierda (t crece hacia el centro) y derecha (espejo)
-        const lyA = rampY(leftGround, t0);
-        const lyB = rampY(leftGround, t1);
-        colliders.addBox(cx - totalHalf + rampLen * t0, cx - totalHalf + rampLen * t1, lyA - 0.1, lyB + 0.96, zA, zB, false, 'railing');
-        const ryA = rampY(rightGround, t0);
-        const ryB = rampY(rightGround, t1);
-        colliders.addBox(cx + totalHalf - rampLen * t1, cx + totalHalf - rampLen * t0, ryA - 0.1, ryB + 0.96, zA, zB, false, 'railing');
+  /**
+   * Tierra a los dos lados de un puente: arriba plana a la altura del tablero desde BRIDGE_LAND_OVERLAP m bajo cada
+   * extremo hasta 4 m afuera, con frente empinado hacia el agua, taludes 1:1,5 a los lados y 10 m de transición hasta el
+   * terreno natural. Escribe la rejilla de alturas (también dentro del cauce: los terraplenes entran en el río).
+   */
+  function shapeBridgeLand(cx, bz, half, widthHalf, deckY) {
+    const inner = half - BRIDGE_LAND_OVERLAP;
+    const outer = half + 4;
+    const ramp = 10;
+    const topHalfZ = widthHalf + 1.6;
+    const reachZ = topHalfZ + 9;
+    const vz0 = Math.max(0, Math.floor((bz - reachZ + WORLD_HALF) / CELL_SIZE));
+    const vz1 = Math.min(GRID_SIZE, Math.ceil((bz + reachZ + WORLD_HALF) / CELL_SIZE));
+    const vx0 = Math.max(0, Math.floor((cx - outer - ramp + WORLD_HALF) / CELL_SIZE));
+    const vx1 = Math.min(GRID_SIZE, Math.ceil((cx + outer + ramp + WORLD_HALF) / CELL_SIZE));
+    for (let vz = vz0; vz <= vz1; vz++) {
+      const wz = vz * CELL_SIZE - WORLD_HALF;
+      const dz = Math.abs(wz - bz);
+      for (let vx = vx0; vx <= vx1; vx++) {
+        const wx = vx * CELL_SIZE - WORLD_HALF;
+        const dx = Math.abs(wx - cx);
+        // Bajo el centro del puente queda el agua
+        if (dx < inner - 8) continue;
+        const idx = vz * V + vx;
+        const natural = heightGrid[idx];
+        // Cuerpo del terraplén: plano arriba, frente empinado hacia el agua (estribo) y taludes a los lados
+        const dropX = Math.max(0, inner - dx) / 0.6;
+        const dropZ = Math.max(0, dz - topHalfZ) / 1.5;
+        const body = deckY - dropX - dropZ;
+        let h;
+        if (dx <= outer) {
+          // Sobre el camino del puente la tierra queda justo a la altura del tablero (se rellena o se rebaja)
+          h = dz <= topHalfZ && dx >= inner ? deckY : Math.max(natural, body);
+        } else {
+          // Transición al terreno natural a lo largo del camino
+          const t = Math.min(1, (dx - outer) / ramp);
+          const s = t * t * (3 - 2 * t);
+          const path = deckY + (natural - deckY) * s;
+          h = dz <= topHalfZ ? path : Math.max(natural, Math.min(path, body + (natural - deckY) * s));
+        }
+        if (Math.abs(h - natural) < 1e-6) continue;
+        heightGrid[idx] = h;
+        if (h > natural || dz <= topHalfZ) surfaceGrid[idx] = SURFACE.DIRT_TRAIL;
       }
     }
-    // Pilares y estribos macizos bajo los arcos del puente (evitan atravesar la mampostería desde el río)
-    for (const pierOffX of [-16.8, -5.6, 5.6, 16.8]) {
-      const bedH = getTerrainHeightAt(cx + pierOffX, bz) - 0.6;
-      colliders.addBox(cx + pierOffX - 1.45, cx + pierOffX + 1.45, bedH, deckY - 0.34, bz - widthHalf, bz + widthHalf, false, 'bridge_pier');
-    }
-
-    addLootSpawn(cx, deckY + 0.02, bz, 'ammo', true);
-    addLootSpawn(cx + 4.5, deckY + 0.02, bz - 1.0, 'bandage', true);
   }
 
+  /** Altura por donde se camina en un puente (su perfil de tablero) o null fuera de los puentes. */
   function evaluateBridgeHeight(wx, wz) {
     for (let i = 0; i < bridges.length; i++) {
       const br = bridges[i];
       if (Math.abs(wz - br.z) > br.widthHalf || Math.abs(wx - br.x) > br.totalHalf) continue;
-      if (wx < br.x - br.spanFlatHalf) {
-        const t = Math.max(0, Math.min(1, (wx - (br.x - br.totalHalf)) / br.rampLen));
-        return br.leftGround + (br.deckY - br.leftGround) * t;
-      }
-      if (wx > br.x + br.spanFlatHalf) {
-        const t = Math.max(0, Math.min(1, ((br.x + br.totalHalf) - wx) / br.rampLen));
-        return br.rightGround + (br.deckY - br.rightGround) * t;
-      }
-      return br.deckY;
+      // Tramo caído: ahí no hay tablero
+      if (br.broken?.[bridgeSectionOfX(br.x, br.sectionLen, wx)]) continue;
+      const f = (wx - br.x + br.totalHalf) / br.profileStep;
+      const k = Math.max(0, Math.min(br.profile.length - 1, Math.floor(f)));
+      const k2 = Math.min(br.profile.length - 1, k + 1);
+      const t = Math.max(0, Math.min(1, f - k));
+      return br.modelY + br.profile[k] + (br.profile[k2] - br.profile[k]) * t;
     }
     return null;
   }
 
+  /**
+   * Raíces del árbol de Navidad fundidas con el suelo: donde una raíz baja cerca del piso, la tierra sube y la deja
+   * medio enterrada (ROOT_BURY m por encima de su parte de abajo, con laderas de pendiente ROOT_MOUND_SLOPE), y al pie
+   * del tronco hay un ensanche suave. Así las raíces salen de la tierra en vez de quedar apoyadas encima. No se toca el
+   * piso donde arrancan las escaleras (el primer peldaño queda a ras). Bajo las raíces el piso es de tierra.
+   */
+  function growRootMounds(tx, treeY, tz, plazaY) {
+    const proxy = /** @type {any} */ (ERA_COLLISION_PROXY.models).arbol_navidad;
+    const roots = proxy?.roots;
+    if (!roots) return;
+    const reach = ROOT_MOUND_MAX / ROOT_MOUND_SLOPE + 1;
+    // Arranque de las escaleras: peldaños a menos de 1,5 m del piso
+    const lowTreads = [];
+    for (let i = 0; i < (proxy.treads?.length || 0); i += 6) {
+      if (treeY + proxy.treads[i + 5] - plazaY < 1.5) lowTreads.push([tx + proxy.treads[i], tz + proxy.treads[i + 1]]);
+    }
+    let maxR = 0;
+    for (let i = 0; i < roots.length; i += 3) maxR = Math.max(maxR, Math.hypot(roots[i], roots[i + 1]));
+    const R = maxR + reach;
+    const vx0 = Math.max(0, Math.floor((tx - R + WORLD_HALF) / CELL_SIZE));
+    const vx1 = Math.min(GRID_SIZE, Math.ceil((tx + R + WORLD_HALF) / CELL_SIZE));
+    const vz0 = Math.max(0, Math.floor((tz - R + WORLD_HALF) / CELL_SIZE));
+    const vz1 = Math.min(GRID_SIZE, Math.ceil((tz + R + WORLD_HALF) / CELL_SIZE));
+    for (let vz = vz0; vz <= vz1; vz++) {
+      const wz = vz * CELL_SIZE - WORLD_HALF;
+      for (let vx = vx0; vx <= vx1; vx++) {
+        const wx = vx * CELL_SIZE - WORLD_HALF;
+        const r = Math.hypot(wx - tx, wz - tz);
+        if (r > R) continue;
+        if (lowTreads.some(([sx, sz]) => Math.hypot(wx - sx, wz - sz) < 3)) continue;
+        let target = -Infinity;
+        let nearRoot = false;
+        for (let i = 0; i < roots.length; i += 3) {
+          const d = Math.hypot(wx - (tx + roots[i]), wz - (tz + roots[i + 1]));
+          if (d > reach) continue;
+          if (d < 1.5) nearRoot = true;
+          target = Math.max(target, treeY + roots[i + 2] + ROOT_BURY - d * ROOT_MOUND_SLOPE);
+        }
+        // Ensanche al pie del tronco
+        const flare = plazaY + 1.2 * smoothstep(Math.max(0, Math.min(1, 1 - (r - 4) / 8)));
+        target = Math.min(plazaY + ROOT_MOUND_MAX, Math.max(target, flare));
+        const idx = vz * (GRID_SIZE + 1) + vx;
+        if (target > heightGrid[idx]) heightGrid[idx] = target;
+        if (nearRoot || r < 11) surfaceGrid[idx] = SURFACE.DIRT_TRAIL;
+      }
+    }
+  }
+
   yield;
   // ==================== 4. ARQUITECTURA MULTINIVEL (1, 2 Y 3 PISOS) CON TERRAZAS Y CIMIENTOS ====================
-  // Nivelar la Plaza Central de Salento tomando la cota alta natural de su explanada (cero hundimiento)
+  // Plaza Central de Salento con el árbol de Navidad gigante (100 m, "Modelos 3D/Elementos 3D/Evento Navidad/Arbol",
+  // npm run eventos): se nivela una explanada amplia a la cota alta natural (cero hundimiento) y el árbol va en el
+  // centro como colocación fija de eraStructures (modelo, colisión de sus escaleras, plataformas y follaje, y malla
+  // exacta para las balas). Sus ramas y raíces llegan a ~36 m del tronco.
   let salentoPlazaH = WATER_LEVEL + 4.5;
-  for (let dz = -12; dz <= 12; dz += 4) {
-    for (let dx = -12; dx <= 12; dx += 4) {
+  for (let dz = -36; dz <= 36; dz += 4) {
+    for (let dx = -36; dx <= 36; dx += 4) {
+      if (dx * dx + dz * dz > 36 * 36) continue;
       salentoPlazaH = Math.max(salentoPlazaH, getTerrainHeightAt(salento.x + dx, salento.z + dz));
     }
   }
-  levelRectPlatform(salento.x, salento.z, 14, 14, salentoPlazaH, 8.0, false, SURFACE.TOWN_COBBLESTONE);
-  exclusion.register(salento.x, salento.z, 13.5);
-  colliders.addCylinder(salento.x, salento.z, 2.5, salentoPlazaH, salentoPlazaH + 1.9, 'fountain');
-  addLootSpawn(salento.x - 5.2, salentoPlazaH + 0.02, salento.z - 5.0, 'smg', true);
-  addLootSpawn(salento.x + 5.2, salentoPlazaH + 0.02, salento.z + 5.0, 'medkit', true);
-
-  function addMultilevelBuilding(cfg) {
-    const {
-      x,
-      z,
-      w,
-      d,
-      floors = 1,
-      hasAzotea = false,
-      wallColor = '#f8f5ee',
-      zocaloColor = '#2563eb',
-      doorSide = 'south',
-      hasBalcony = true,
-      hasTower = false,
-      kind = 'house',
-      label = '',
-      lootHint = null,
-      typology: requestedTypology
-    } = cfg;
-
-    // 1. Muestrear altura máxima y mínima natural en el área de cimentación (footprint)
-    let maxFootprintH = WATER_LEVEL + 1.5;
-    let minNaturalH = Infinity;
-    for (let sz = z - d * 0.5 - 2.0; sz <= z + d * 0.5 + 2.0; sz += 1.8) {
-      for (let sx = x - w * 0.5 - 2.0; sx <= x + w * 0.5 + 2.0; sx += 1.8) {
-        const th = getTerrainHeightAt(sx, sz);
-        if (Math.abs(sx - x) <= w * 0.5 + 1.0 && Math.abs(sz - z) <= d * 0.5 + 1.0) {
-          if (th > maxFootprintH) maxFootprintH = th;
-        }
-        if (th < minNaturalH) minNaturalH = th;
-      }
-    }
-
-    // 2. Nivelar plataforma plana (terrace) a maxFootprintH para que las puertas queden a ras del suelo exterior y jamás en un hueco
-    const surfType = kind === 'lumber' ? SURFACE.LUMBER_EARTH : SURFACE.TOWN_COBBLESTONE;
-    levelRectPlatform(x, z, w * 0.5 + 2.0, d * 0.5 + 2.0, maxFootprintH, 5.2, false, surfType);
-
-    // Re-muestrear borde exterior para garantizar que el cimiento sólido de piedra baje hasta la ladera más inclinada
-    for (let sz = z - d * 0.5 - 3.5; sz <= z + d * 0.5 + 3.5; sz += 2.5) {
-      for (let sx = x - w * 0.5 - 3.5; sx <= x + w * 0.5 + 3.5; sx += 2.5) {
-        minNaturalH = Math.min(minNaturalH, getTerrainHeightAt(sx, sz));
-      }
-    }
-
-    const floorY = Number((maxFootprintH + 0.04).toFixed(3)); // Puertas exactamente a ras de la terraza exterior (+4cm)
-    const minGroundY = Math.min(minNaturalH, maxFootprintH) - 1.8;
-    const floorH = 3.60; // 3.60m por nivel
-    const wallThick = 0.28;
-    const doorHalfW = 0.88; // 1.76m de ancho libre
-    const doorH = 2.44;     // Puertas amplias de ~2.4m
-
-    exclusion.register(x, z, Math.hypot(w, d) * 0.62 + 3.2);
-
-    // Cimiento / Zócalo sólido de piedra hasta el terreno inclinado
-    colliders.addBox(x - w * 0.5 - 0.35, x + w * 0.5 + 0.35, minGroundY, floorY, z - d * 0.5 - 0.35, z + d * 0.5 + 0.35, true, 'foundation');
-
-    if (kind === 'mirador') {
-      for (const [px, pz] of [[-4.2, -4.2], [4.2, -4.2], [-4.2, 4.2], [4.2, 4.2]]) {
-        colliders.addCylinder(x + px, z + pz, 0.28, floorY, floorY + floorH, 'pillar');
-      }
-      colliders.addBox(x - 5.4, x + 5.4, floorY + floorH, floorY + floorH + 1.2, z - 5.4, z + 5.4, true, 'roof');
-      addLootSpawn(x, floorY + 0.03, z, lootHint || 'sniper', true);
-      addLootSpawn(x + 2.2, floorY + 0.03, z - 2.0, 'bandage', true);
-      buildings.push({
-        x, z, w, d, floors: 1, hasAzotea: false, floorY, minGroundY, wallH: floorH, floorH,
-        wallColor, zocaloColor, kind: 'mirador', walkableSlabs: [{ minX: x - w * 0.5, maxX: x + w * 0.5, minZ: z - d * 0.5, maxZ: z + d * 0.5, y: floorY }],
-        stairs: [], balconies: []
-      });
-      return;
-    }
-
-    const walkableSlabs = [
-      { minX: x - w * 0.5 - 0.35, maxX: x + w * 0.5 + 0.35, minZ: z - d * 0.5 - 0.35, maxZ: z + d * 0.5 + 0.35, y: floorY }
-    ];
-    const stairs = [];
-    const balconies = [];
-    const porchSteps = [];
-    const winStyles = pickBuildingWindowStyles(kind, openingRng);
-    const doorStyles = pickBuildingDoorStyles(kind, openingRng);
-    const typology = pickBuildingTypology(
-      { kind, floors, hasBalcony, hasAzotea, hasTower, typology: requestedTypology },
-      openingRng
-    );
-    const westBalcony = typology === 'esquinera_balcon_L' && floors === 2 && hasBalcony && !hasAzotea && !hasTower;
-    const westGroundDoor = floors === 1 && (doorSide === 'west' || typology === 'fonda_esquina');
-    let frontPorch = null;
-    let bldWinSeq = 0;
-
-    // Escalinata exterior de piedra cuando el terreno alrededor de una puerta baja respecto a floorY
-    const addDoorwayPorchSteps = (axis, wallCoord, centerSpan, outSign) => {
-      let minOutY = floorY;
-      for (const dist of [1.6, 2.4, 3.3, 4.1]) {
-        const sx = axis === 'z' ? centerSpan : wallCoord + outSign * dist;
-        const sz = axis === 'z' ? wallCoord + outSign * dist : centerSpan;
-        minOutY = Math.min(minOutY, getTerrainHeightAt(sx, sz));
-      }
-      const totalDrop = floorY - minOutY;
-      if (totalDrop <= 0.24) return;
-      const stepCount = Math.min(6, Math.max(1, Math.ceil(totalDrop / 0.26)));
-      const treadDepth = 0.56;
-      const halfStepW = 1.24;
-      for (let s = 0; s < stepCount; s++) {
-        const topY = Number((floorY - ((s + 1) / (stepCount + 1)) * totalDrop).toFixed(3));
-        const d0 = 0.35 + s * treadDepth;
-        const d1 = d0 + treadDepth + 0.04;
-        let x0, x1, z0, z1;
-        if (axis === 'z') {
-          x0 = centerSpan - halfStepW;
-          x1 = centerSpan + halfStepW;
-          z0 = outSign > 0 ? wallCoord + d0 : wallCoord - d1;
-          z1 = outSign > 0 ? wallCoord + d1 : wallCoord - d0;
-        } else {
-          z0 = centerSpan - halfStepW;
-          z1 = centerSpan + halfStepW;
-          x0 = outSign > 0 ? wallCoord + d0 : wallCoord - d1;
-          x1 = outSign > 0 ? wallCoord + d1 : wallCoord - d0;
-        }
-        colliders.addBox(x0, x1, minGroundY, topY, z0, z1, true, 'porch_step');
-        walkableSlabs.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, y: topY });
-        porchSteps.push({ minX: x0, maxX: x1, minY: Math.min(minOutY - 0.35, topY - 0.45), maxY: topY, minZ: z0, maxZ: z1 });
-      }
-    };
-
-    // Helper para muros perimetrales de cada piso (con puertas interactivas/destructibles y ventanas de cristal/GLB rompibles)
-    const addLevelWall = (axis, fixedCoord, spanMin, spanMax, yBase, hasDoorOpening, isExteriorGround = false, isBalconyDoor = false) => {
-      const mid = (spanMin + spanMax) * 0.5;
-      if (!hasDoorOpening) {
-        const winHalfW = Math.min(1.18, (spanMax - spanMin) * 0.22);
-        const winOpenW = Number((winHalfW * 2).toFixed(3));
-        const winH = 1.44;
-        const winId = `win_${windows.length + 1}`;
-        const isGroundLevel = Math.abs(yBase - floorY) < 0.08;
-        // Combinar determinísticamente ventanas coloniales transparentes (en PB para ver el interior) con las 11 GLB
-        const winRoll = openingRng();
-        const style =
-          isGroundLevel && winRoll < 0.42
-            ? 'colonial_glass'
-            : bldWinSeq++ % 3 === 2
-              ? winStyles.secondary
-              : winStyles.primary;
-        let winCol = null;
-        if (axis === 'z') {
-          const rotY = fixedCoord > z ? 0 : Math.PI;
-          colliders.addBox(spanMin, mid - winHalfW, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
-          colliders.addBox(mid + winHalfW, spanMax, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
-          colliders.addBox(mid - winHalfW, mid + winHalfW, yBase, yBase + 0.94, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'sill', { windowId: winId });
-          colliders.addBox(mid - winHalfW, mid + winHalfW, yBase + 2.38, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'lintel');
-          winCol = colliders.addBox(mid - winHalfW + 0.04, mid + winHalfW - 0.04, yBase + 0.94, yBase + 2.38, fixedCoord - 0.05, fixedCoord + 0.05, false, 'window', { windowId: winId });
-          windows.push({
-            id: winId,
-            x: mid,
-            y: yBase + 0.94,
-            z: fixedCoord,
-            axis: 'z',
-            rotY,
-            width: winOpenW,
-            height: winH,
-            depth: 0.22,
-            style,
-            broken: false,
-            collider: winCol
-          });
-        } else {
-          const rotY = fixedCoord > x ? Math.PI * 0.5 : -Math.PI * 0.5;
-          colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, spanMin, mid - winHalfW, false, 'wall');
-          colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, mid + winHalfW, spanMax, false, 'wall');
-          colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + 0.94, mid - winHalfW, mid + winHalfW, false, 'sill', { windowId: winId });
-          colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase + 2.38, yBase + floorH, mid - winHalfW, mid + winHalfW, false, 'lintel');
-          winCol = colliders.addBox(fixedCoord - 0.05, fixedCoord + 0.05, yBase + 0.94, yBase + 2.38, mid - winHalfW + 0.04, mid + winHalfW - 0.04, false, 'window', { windowId: winId });
-          windows.push({
-            id: winId,
-            x: fixedCoord,
-            y: yBase + 0.94,
-            z: mid,
-            axis: 'x',
-            rotY,
-            width: winOpenW,
-            height: winH,
-            depth: 0.22,
-            style,
-            broken: false,
-            collider: winCol
-          });
-        }
-        return;
-      }
-
-      const spawnDoor = isExteriorGround || isBalconyDoor;
-      const chosenDoorStyle = isBalconyDoor ? doorStyles.balcony : doorStyles.ground;
-      if (axis === 'z') {
-        const outSign = fixedCoord > z ? 1 : -1;
-        colliders.addBox(spanMin, mid - doorHalfW, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
-        colliders.addBox(mid + doorHalfW, spanMax, yBase, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'wall');
-        colliders.addBox(mid - doorHalfW, mid + doorHalfW, yBase + doorH, yBase + floorH, fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, false, 'lintel');
-        if (spawnDoor) {
-          const doorId = `door_${doors.length + 1}`;
-          const doorCol = colliders.addBox(
-            mid - doorHalfW + 0.04,
-            mid + doorHalfW - 0.04,
-            yBase,
-            yBase + doorH - 0.04,
-            fixedCoord - 0.09,
-            fixedCoord + 0.09,
-            false,
-            'door',
-            { doorId }
-          );
-          doors.push({
-            id: doorId,
-            x: mid,
-            y: yBase,
-            z: fixedCoord,
-            axis: 'z',
-            width: doorHalfW * 2 - 0.08,
-            height: doorH - 0.04,
-            depth: 0.13,
-            outwardSign: outSign,
-            // Puertas de balcón abren hacia adentro para no barrer al jugador fuera de la baranda
-            swingSign: isBalconyDoor ? outSign : -outSign,
-            style: chosenDoorStyle,
-            isBalcony: isBalconyDoor,
-            isOpen: false,
-            hp: 90,
-            maxHp: 90,
-            destroyed: false,
-            collider: doorCol
-          });
-          if (isExteriorGround) addDoorwayPorchSteps('z', fixedCoord, mid, outSign);
-        }
-      } else {
-        const outSign = fixedCoord > x ? 1 : -1;
-        colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, spanMin, mid - doorHalfW, false, 'wall');
-        colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase, yBase + floorH, mid + doorHalfW, spanMax, false, 'wall');
-        colliders.addBox(fixedCoord - wallThick / 2, fixedCoord + wallThick / 2, yBase + doorH, yBase + floorH, mid - doorHalfW, mid + doorHalfW, false, 'lintel');
-        if (spawnDoor) {
-          const doorId = `door_${doors.length + 1}`;
-          const doorCol = colliders.addBox(
-            fixedCoord - 0.09,
-            fixedCoord + 0.09,
-            yBase,
-            yBase + doorH - 0.04,
-            mid - doorHalfW + 0.04,
-            mid + doorHalfW - 0.04,
-            false,
-            'door',
-            { doorId }
-          );
-          doors.push({
-            id: doorId,
-            x: fixedCoord,
-            y: yBase,
-            z: mid,
-            axis: 'x',
-            width: doorHalfW * 2 - 0.08,
-            height: doorH - 0.04,
-            depth: 0.13,
-            outwardSign: outSign,
-            swingSign: isBalconyDoor ? -outSign : outSign * -1,
-            style: chosenDoorStyle,
-            isBalcony: isBalconyDoor,
-            isOpen: false,
-            hp: 90,
-            maxHp: 90,
-            destroyed: false,
-            collider: doorCol
-          });
-          if (isExteriorGround) addDoorwayPorchSteps('x', fixedCoord, mid, outSign);
-        }
-      }
-    };
-
-    // Helper para registrar una losa superior dividida alrededor del hueco de escalera (cero golpe de cabeza al subir)
-    const addUpperSlabWithCutout = (slabY, hole) => {
-      const slabThick = 0.22;
-      const bx0 = x - w * 0.5;
-      const bx1 = x + w * 0.5;
-      const bz0 = z - d * 0.5;
-      const bz1 = z + d * 0.5;
-
-      const addSlabPiece = (x0, x1, z0, z1) => {
-        if (x1 - x0 <= 0.08 || z1 - z0 <= 0.08) return;
-        colliders.addBox(x0, x1, slabY - slabThick, slabY, z0, z1, true, 'upper_floor');
-        walkableSlabs.push({ minX: x0, maxX: x1, minZ: z0, maxZ: z1, y: slabY });
-      };
-
-      if (!hole) {
-        addSlabPiece(bx0, bx1, bz0, bz1);
-        return;
-      }
-      addSlabPiece(bx0, hole.minX, bz0, bz1);
-      addSlabPiece(hole.maxX, bx1, bz0, bz1);
-      addSlabPiece(hole.minX, hole.maxX, bz0, hole.minZ);
-      addSlabPiece(hole.minX, hole.maxX, hole.maxZ, bz1);
-    };
-
-    const totalClimbLevels = floors - 1 + (hasAzotea ? 1 : 0);
-    const stairRunHalf = Math.min(2.7, d * 0.5 - 2.05); // Deja >= 2.05m de descanso libre en ambos extremos
-    const stairWidth = 1.86;
-
-    // Construir escaleras interiores alternando Este / Oeste para edificios de 2 y 3 niveles + azoteas
-    for (let lv = 0; lv < totalClimbLevels; lv++) {
-      const y0 = Number((floorY + lv * floorH).toFixed(3));
-      const y1 = Number((y0 + floorH).toFixed(3));
-      const eastSide = lv % 2 === 0;
-      const sMinX = eastSide ? x + w * 0.5 - 0.36 - stairWidth : x - w * 0.5 + 0.36;
-      const sMaxX = sMinX + stairWidth;
-      // Tramos pares suben de Norte (-Z) a Sur (+Z); impares suben de Sur (+Z) a Norte (-Z)
-      const zStart = eastSide ? z - stairRunHalf : z + stairRunHalf;
-      const zEnd = eastSide ? z + stairRunHalf : z - stairRunHalf;
-      const holeMinZ = Math.min(zStart, zEnd) - 0.08;
-      const holeMaxZ = Math.max(zStart, zEnd) + 0.08;
-
-      const stairObj = {
-        level: lv,
-        eastSide,
-        minX: sMinX,
-        maxX: sMaxX,
-        minZ: Math.min(zStart, zEnd),
-        maxZ: Math.max(zStart, zEnd),
-        zStart,
-        zEnd,
-        y0,
-        y1,
-        hole: { minX: sMinX - 0.05, maxX: sMaxX + 0.05, minZ: holeMinZ, maxZ: holeMaxZ }
-      };
-      stairs.push(stairObj);
-
-      // Añadir losa del nivel superior con hueco limpio justo encima de esta escalera
-      addUpperSlabWithCutout(y1, stairObj.hole);
-
-      // Barandilla interior protectora junto al hueco de escalera en el piso superior y guía lateral al subir
-      const railX = eastSide ? sMinX - 0.08 : sMaxX + 0.08;
-      colliders.addBox(railX - 0.06, railX + 0.06, y1, y1 + 0.96, holeMinZ + 0.35, holeMaxZ - 0.35, false, 'stair_rail');
-      colliders.addBox(railX - 0.05, railX + 0.05, y0 + 0.45, y1, holeMinZ + 0.75, holeMaxZ - 0.75, false, 'stair_guard');
-    }
-
-    // Construir muros y balcones por cada piso habitable (0 .. floors-1)
-    const balconyFrontSouth = doorSide !== 'north';
-    for (let f = 0; f < floors; f++) {
-      const yBase = floorY + f * floorH;
-      const isGround = f === 0;
-
-      // En pisos superiores con balcón, abrir puerta hacia el balcón exterior estilo Salento (frontal y lateral en L)
-      const southHasDoor = isGround
-        ? doorSide === 'south' || doorSide === 'both'
-        : hasBalcony && balconyFrontSouth;
-      const northHasDoor = isGround
-        ? doorSide === 'north' || doorSide === 'both'
-        : hasBalcony && !balconyFrontSouth;
-      const westHasDoor = isGround ? westGroundDoor : f === 1 && westBalcony;
-      const eastHasDoor = isGround && floors === 1 && doorSide === 'east';
-
-      // Porche cubierto de zócalo alto frente a la entrada principal (columnas despejan >= 2.9 m el vano central)
-      if (isGround && typology === 'porche_zocalo_alto' && (southHasDoor || northHasDoor)) {
-        const porchSouth = southHasDoor || doorSide !== 'north';
-        const pDepth = 1.72;
-        const pHalfW = Math.min(w * 0.42, 4.8);
-        const pMinZ = porchSouth ? z + d * 0.5 : z - d * 0.5 - pDepth;
-        const pMaxZ = porchSouth ? z + d * 0.5 + pDepth : z - d * 0.5;
-        colliders.addBox(x - pHalfW, x + pHalfW, minGroundY, floorY, pMinZ, pMaxZ, true, 'porch');
-        walkableSlabs.push({ minX: x - pHalfW, maxX: x + pHalfW, minZ: pMinZ, maxZ: pMaxZ, y: floorY });
-        const outerColZ = porchSouth ? pMaxZ - 0.16 : pMinZ + 0.16;
-        const colOffsets = [-pHalfW + 0.18, -1.48, 1.48, pHalfW - 0.18].filter(
-          (v, idx, arr) => idx === 0 || Math.abs(v - arr[idx - 1]) > 0.45
-        );
-        for (const cxOff of colOffsets) {
-          colliders.addCylinder(x + cxOff, outerColZ, 0.14, floorY, floorY + 2.82, 'pillar');
-        }
-        frontPorch = {
-          minX: x - pHalfW,
-          maxX: x + pHalfW,
-          minZ: pMinZ,
-          maxZ: pMaxZ,
-          y: floorY,
-          south: porchSouth,
-          colOffsets
-        };
-        addDoorwayPorchSteps('z', porchSouth ? pMaxZ - 0.35 : pMinZ + 0.35, x, porchSouth ? 1 : -1);
-      }
-
-      addLevelWall('z', z + d * 0.5, x - w * 0.5, x + w * 0.5, yBase, southHasDoor, isGround && southHasDoor, !isGround && southHasDoor);
-      addLevelWall('z', z - d * 0.5, x - w * 0.5, x + w * 0.5, yBase, northHasDoor, isGround && northHasDoor, !isGround && northHasDoor);
-      addLevelWall('x', x - w * 0.5, z - d * 0.5, z + d * 0.5, yBase, westHasDoor, isGround && westHasDoor, !isGround && westHasDoor);
-      addLevelWall('x', x + w * 0.5, z - d * 0.5, z + d * 0.5, yBase, eastHasDoor, isGround && eastHasDoor, !isGround && eastHasDoor);
-
-      // Balcón transitable de madera en pisos superiores (f >= 1), con variante esquinera corrida en L
-      if (f >= 1 && hasBalcony) {
-        const bDepth = 1.65;
-        const bHalfW = f === 1 && westBalcony ? w * 0.46 : w * 0.36;
-        const bMinX = f === 1 && westBalcony ? x - w * 0.5 - bDepth : x - bHalfW;
-        const bMaxX = x + bHalfW;
-        const bMinZ = balconyFrontSouth ? z + d * 0.5 : z - d * 0.5 - bDepth;
-        const bMaxZ = balconyFrontSouth ? z + d * 0.5 + bDepth : z - d * 0.5;
-        colliders.addBox(bMinX, bMaxX, yBase - 0.18, yBase, bMinZ, bMaxZ, true, 'balcony');
-        walkableSlabs.push({ minX: bMinX, maxX: bMaxX, minZ: bMinZ, maxZ: bMaxZ, y: yBase });
-
-        const outerZ = balconyFrontSouth ? bMaxZ : bMinZ;
-        colliders.addBox(bMinX, bMaxX, yBase, yBase + 0.98, outerZ - 0.08, outerZ + 0.08, false, 'balcony_rail');
-        balconies.push({ minX: bMinX, maxX: bMaxX, minZ: bMinZ, maxZ: bMaxZ, y: yBase, south: balconyFrontSouth, axis: 'z', openWestEnd: f === 1 && westBalcony });
-
-        if (f === 1 && westBalcony) {
-          const wMinX = x - w * 0.5 - bDepth;
-          const wMaxX = x - w * 0.5;
-          const wMinZ = balconyFrontSouth ? z - d * 0.42 : bMaxZ;
-          const wMaxZ = balconyFrontSouth ? bMinZ : z + d * 0.42;
-          colliders.addBox(wMinX, wMaxX, yBase - 0.18, yBase, wMinZ, wMaxZ, true, 'balcony');
-          walkableSlabs.push({ minX: wMinX, maxX: wMaxX, minZ: wMinZ, maxZ: wMaxZ, y: yBase });
-          colliders.addBox(wMinX - 0.08, wMinX + 0.08, yBase, yBase + 0.98, wMinZ, wMaxZ, false, 'balcony_rail');
-          balconies.push({ minX: wMinX, maxX: wMaxX, minZ: wMinZ, maxZ: wMaxZ, y: yBase, west: true, axis: 'x', south: balconyFrontSouth });
-        }
-
-        addLootSpawn(x + bHalfW * 0.45, yBase + 0.03, (bMinZ + bMaxZ) * 0.5, f >= 2 ? 'sniper' : 'rifle', true);
-      }
-
-      // Mobiliario interior estilo Valle de Cocora / Salento (mesas macizas, sillas rústicas, alacenas con vajilla,
-      // mostradores, bancas, camas con ruana, tapetes tejidos, cuadros, canastos cafeteros y lámparas cálidas)
-      // con validación estricta de paso libre en puertas, pasillos (>= 1.65 m) y escaleras.
-      const inMinX = x - w * 0.5 + 0.34;
-      const inMaxX = x + w * 0.5 - 0.34;
-      const inMinZ = z - d * 0.5 + 0.34;
-      const inMaxZ = z + d * 0.5 - 0.34;
-      /** @type {Array<{ minX: number, maxX: number, minZ: number, maxZ: number }>} */
-      const placedFloorBoxes = [];
-
-      const overlaps2D = (ax0, ax1, az0, az1, bx0, bx1, bz0, bz1, pad = 0) =>
-        ax0 < bx1 + pad && ax1 > bx0 - pad && az0 < bz1 + pad && az1 > bz0 - pad;
-
-      const canPlaceInteriorBox = (bx0, bx1, bz0, bz1, padFurniture = 0.22) => {
-        if (bx0 < inMinX || bx1 > inMaxX || bz0 < inMinZ || bz1 > inMaxZ) return false;
-        // Zona despejada frente a puertas de planta baja y puertas de balcón (1.95 m de fondo x 2.30 m de ancho)
-        if (southHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x - 1.18, x + 1.18, z + d * 0.5 - 2.05, z + d * 0.5 + 0.2)) {
-          return false;
-        }
-        if (northHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x - 1.18, x + 1.18, z - d * 0.5 - 0.2, z - d * 0.5 + 2.05)) {
-          return false;
-        }
-        if (westHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x - w * 0.5 - 0.2, x - w * 0.5 + 2.05, z - 1.18, z + 1.18)) {
-          return false;
-        }
-        if (eastHasDoor && overlaps2D(bx0, bx1, bz0, bz1, x + w * 0.5 - 2.05, x + w * 0.5 + 0.2, z - 1.18, z + 1.18)) {
-          return false;
-        }
-        // Hueco completo de escaleras que salen o llegan a este piso + descansos amplios (2.15 m)
-        for (const st of stairs) {
-          if (st.level !== f && st.level !== f - 1) continue;
-          if (
-            overlaps2D(
-              bx0,
-              bx1,
-              bz0,
-              bz1,
-              st.hole.minX - 0.45,
-              st.hole.maxX + 0.45,
-              st.hole.minZ - 2.05,
-              st.hole.maxZ + 2.05
-            )
-          ) {
-            return false;
-          }
-        }
-        for (const prev of placedFloorBoxes) {
-          if (overlaps2D(bx0, bx1, bz0, bz1, prev.minX, prev.maxX, prev.minZ, prev.maxZ, padFurniture)) {
-            return false;
-          }
-        }
-        return true;
-      };
-
-      const registerPiece = (list, px, pz, hx, hz, height, rotY, walkableTop = true, pad = 0.22) => {
-        const bx0 = px - hx;
-        const bx1 = px + hx;
-        const bz0 = pz - hz;
-        const bz1 = pz + hz;
-        if (!canPlaceInteriorBox(bx0, bx1, bz0, bz1, pad)) return false;
-        colliders.addBox(bx0, bx1, yBase, yBase + height, bz0, bz1, walkableTop, 'furniture');
-        placedFloorBoxes.push({ minX: bx0, maxX: bx1, minZ: bz0, maxZ: bz1 });
-        list.push({ x: px, y: yBase, z: pz, rotY, scale: 1.0 });
-        return true;
-      };
-
-      if (kind === 'school') {
-        // Escuela Rural: tablero verde al frente + filas de pupitres con pasillo central amplio + aula/biblioteca P2
-        if (f === 0) {
-          registerPiece(interiorItems.schoolChalkboards, x - 1.2, z - d * 0.5 + 0.82, 0.92, 0.34, 1.85, 0, false);
-          for (const rowZ of [z - 1.25, z + 1.05]) {
-            registerPiece(interiorItems.schoolDesks, x - 2.45, rowZ, 0.62, 0.44, 0.78, 0, true, 0.24);
-            registerPiece(interiorItems.schoolDesks, x + 0.15, rowZ, 0.62, 0.44, 0.78, 0, true, 0.24);
-          }
-          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z + d * 0.24, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
-          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.76, z: z - d * 0.2, rotY: Math.PI * 0.5, scale: 1.0 });
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
-          addLootSpawn(x - 2.45, yBase + 0.79, z - 1.25, lootHint || 'smg', true);
-          addLootSpawn(x + 0.15, yBase + 0.03, z + 1.8, 'medkit', true);
-        } else {
-          interiorItems.rugs.push({ x: x - 1.2, y: yBase, z, rotY: 0, scale: 1.0 });
-          registerPiece(interiorItems.schoolChalkboards, x - 1.2, z - d * 0.5 + 0.82, 0.92, 0.34, 1.85, 0, false);
-          registerPiece(interiorItems.schoolDesks, x - 2.35, z - 0.6, 0.62, 0.44, 0.78, 0, true);
-          registerPiece(interiorItems.schoolDesks, x - 2.35, z + 1.4, 0.62, 0.44, 0.78, 0, true);
-          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z + 0.4, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
-          addLootSpawn(x - 1.0, yBase + 0.03, z + 0.9, lootHint || 'rifle', true);
-          addLootSpawn(x - 2.35, yBase + 0.79, z - 0.6, 'ammo', true);
-        }
-      } else if (kind === 'restaurant' || kind === 'cafe') {
-        // Restaurante / Fonda Paisa / Café del Cocora: barra cafetera + mesas con vajilla + sofá colonial en salón
-        if (f === 0) {
-          interiorItems.rugs.push({ x: x - 1.4, y: yBase, z: z - 0.4, rotY: 0, scale: 1.05 });
-          registerPiece(interiorItems.cafeBars, x - w * 0.5 + 0.85, z + d * 0.22, 0.44, 1.08, 1.08, Math.PI * 0.5, true);
-          const rt1 = registerPiece(interiorItems.restaurantTables, x - 1.95, z - 1.45, 0.76, 0.50, 0.82, 0, true);
-          if (rt1) {
-            registerPiece(interiorItems.chairs, x - 2.95, z - 1.45, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.06);
-            registerPiece(interiorItems.chairs, x - 0.95, z - 1.45, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.06);
-          }
-          if (kind === 'cafe') {
-            registerPiece(interiorItems.colonialSofas, x + 0.45, z - d * 0.5 + 1.05, 0.95, 0.46, 0.82, 0, true);
-          } else {
-            registerPiece(interiorItems.restaurantTables, x + 0.35, z - 1.45, 0.76, 0.50, 0.82, 0, true);
-          }
-          registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z - d * 0.5 + 0.92, 0.36, 0.32, 0.52, 0.3, true);
-          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.74, z: z - d * 0.22, rotY: Math.PI * 0.5, scale: 1.0 });
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
-          addLootSpawn(x - 1.95, rt1 ? yBase + 0.83 : yBase + 0.03, z - 1.45, lootHint || 'shotgun', true);
-          addLootSpawn(x + 0.6, yBase + 0.03, z + 0.9, 'medkit', true);
-        } else {
-          interiorItems.rugs.push({ x: x - 1.0, y: yBase, z: z - 0.2, rotY: 0, scale: 1.0 });
-          registerPiece(interiorItems.restaurantTables, x - 1.85, z - 0.85, 0.76, 0.50, 0.82, 0, true);
-          registerPiece(interiorItems.colonialSofas, x - w * 0.5 + 0.95, z + 1.35, 0.46, 0.95, 0.82, Math.PI * 0.5, true);
-          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.70, z: z - 1.2, rotY: Math.PI * 0.5, scale: 1.0 });
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
-          addLootSpawn(x - 1.0, yBase + 0.03, z + 0.9, lootHint || 'rifle', true);
-          addLootSpawn(x - 1.85, yBase + 0.83, z - 0.85, 'ammo', true);
-        }
-      } else if (kind === 'shop') {
-        // Tienda / Abarrotes Salento: estanterías con sacos/frascos + mostrador + canastos
-        if (f === 0) {
-          registerPiece(interiorItems.cafeBars, x - 1.85, z - 1.2, 1.08, 0.44, 1.08, 0, true);
-          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z + d * 0.20, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
-          registerPiece(interiorItems.shopShelves, x - w * 0.5 + 0.68, z - d * 0.20, 0.34, 0.78, 1.85, Math.PI * 0.5, false);
-          registerPiece(interiorItems.baskets, x + 1.2, z - d * 0.5 + 0.95, 0.36, 0.32, 0.52, 0.5, true);
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
-          addLootSpawn(x - 1.85, yBase + 1.09, z - 1.2, lootHint || 'shotgun', true);
-          addLootSpawn(x + 0.9, yBase + 0.03, z + 0.9, 'ammo', true);
-        } else {
-          interiorItems.rugs.push({ x: x - 1.0, y: yBase, z: z + 0.2, rotY: 0, scale: 0.95 });
-          registerPiece(interiorItems.beds, x - 1.9, z - d * 0.5 + 1.52, 0.68, 1.01, 0.62, 0, true);
-          registerPiece(interiorItems.colonialSofas, x - w * 0.5 + 0.95, z + 1.4, 0.46, 0.95, 0.82, Math.PI * 0.5, true);
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
-          addLootSpawn(x, yBase + 0.03, z + 0.9, lootHint || 'smg', true);
-        }
-      } else if (kind === 'church') {
-        // Iglesia Nuestra Señora del Carmen: nave central despejada + bancas laterales + altar + coro en piso 2
-        if (f === 0) {
-          interiorItems.rugs.push({ x, y: yBase, z: z - 0.4, rotY: Math.PI * 0.5, scale: 1.25 });
-          for (const rowZ of [z - 1.6, z + 0.6, z + 2.8]) {
-            registerPiece(interiorItems.benches, x - 2.55, rowZ, 0.96, 0.28, 0.54, 0, true, 0.25);
-            registerPiece(interiorItems.benches, x + 2.55, rowZ, 0.96, 0.28, 0.54, 0, true, 0.25);
-          }
-          // Altar mayor sólido en cabecera Norte
-          const altarZ = z - d * 0.5 + 1.55;
-          if (canPlaceInteriorBox(x - 1.15, x + 1.15, altarZ - 0.5, altarZ + 0.5, 0.2)) {
-            colliders.addBox(x - 1.15, x + 1.15, yBase, yBase + 1.08, altarZ - 0.5, altarZ + 0.5, true, 'furniture');
-            placedFloorBoxes.push({ minX: x - 1.15, maxX: x + 1.15, minZ: altarZ - 0.5, maxZ: altarZ + 0.5 });
-          }
-          registerPiece(interiorItems.cabinets, x - w * 0.5 + 0.68, z - 3.6, 0.34, 0.74, 1.9, Math.PI * 0.5, false);
-          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.82, z: z - 1.2, rotY: Math.PI * 0.5, scale: 1.05 });
-          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.82, z: z + 2.0, rotY: Math.PI * 0.5, scale: 1.05 });
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z: z - 1.8, isBright: true });
-          interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z: z + 2.2, isBright: false });
-          addLootSpawn(x, yBase + 1.09, altarZ, lootHint || 'sniper', true);
-          addLootSpawn(x - 1.2, yBase + 0.03, z + 1.2, 'medkit', true);
-        } else {
-          interiorItems.rugs.push({ x: x - 1.5, y: yBase, z: z + 0.4, rotY: 0, scale: 1.0 });
-          registerPiece(interiorItems.benches, x - 1.8, z - 1.4, 0.96, 0.28, 0.54, 0, true);
-          registerPiece(interiorItems.benches, x - 1.8, z + 1.6, 0.96, 0.28, 0.54, Math.PI, true);
-          registerPiece(interiorItems.cabinets, x - w * 0.5 + 0.68, z, 0.34, 0.74, 1.9, Math.PI * 0.5, false);
-          interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.72, z: z - 2.0, rotY: Math.PI * 0.5, scale: 1.0 });
-          interiorItems.lamps.push({ x: x - 1.2, y: yBase + floorH - 0.22, z, isBright: false });
-          addLootSpawn(x - 1.5, yBase + 0.03, z + 0.2, 'sniper', true);
-          addLootSpawn(x - 2.4, yBase + 0.03, z - 2.4, 'ammo', true);
-        }
-      } else if (kind === 'mirador') {
-        // Kiosco Mirador del Cocora: mesa rústica, sillas, banca panorámica y canasto cafetero
-        interiorItems.rugs.push({ x, y: yBase, z, rotY: 0, scale: 0.95 });
-        const hasMiradorTable = registerPiece(interiorItems.tables, x - 1.35, z - 0.85, 0.74, 0.47, 0.80, 0, true);
-        if (hasMiradorTable) {
-          registerPiece(interiorItems.chairs, x - 2.35, z - 0.85, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.06);
-          registerPiece(interiorItems.chairs, x - 0.35, z - 0.85, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.06);
-        }
-        registerPiece(interiorItems.benches, x + 1.85, z + 1.55, 0.96, 0.28, 0.54, Math.PI, true);
-        registerPiece(interiorItems.baskets, x - 2.6, z + 2.1, 0.36, 0.32, 0.52, 0.4, true);
-        interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: true });
-        addLootSpawn(x - 1.35, yBase + 0.81, z - 0.85, lootHint || 'sniper', true);
-        addLootSpawn(x + 1.2, yBase + 0.03, z - 1.1, 'ammo', true);
-      } else if (f === 0) {
-        // Planta Baja (1, 2 y 3 pisos): Sala-comedor cafetera, alacena con vajilla, mostrador/alcoba según tipología
-        const tableX = x - Math.min(2.15, w * 0.21);
-        const tableZ = z - Math.min(1.15, d * 0.12);
-        const tableTopY = floorY + 0.80;
-        interiorItems.rugs.push({ x: tableX, y: floorY, z: tableZ, rotY: 0, scale: 1.0 });
-
-        const placedTable = registerPiece(interiorItems.tables, tableX, tableZ, 0.74, 0.47, 0.80, 0, true);
-        if (placedTable) {
-          registerPiece(interiorItems.chairs, tableX - 1.02, tableZ, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.05);
-          registerPiece(interiorItems.chairs, tableX + 1.02, tableZ, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.05);
-          registerPiece(interiorItems.chairs, tableX, tableZ - 0.76, 0.24, 0.24, 0.50, 0, true, 0.05);
-        }
-
-        // Alacena cafetera con vajilla y frascos adosada al muro Oeste interior
-        const cabX = x - w * 0.5 + 0.66;
-        const cabZ = z + d * 0.23;
-        registerPiece(interiorItems.cabinets, cabX, cabZ, 0.33, 0.74, 1.90, Math.PI * 0.5, false);
-
-        if (floors === 1) {
-          // En casas de 1 piso: rincón de alcoba tradicional en el costado Este (sin escalera) + canasto cafetero
-          const bedX = x + w * 0.5 - 1.12;
-          const bedZ = z - d * 0.5 + 1.52;
-          registerPiece(interiorItems.beds, bedX, bedZ, 0.68, 1.01, 0.62, 0, true);
-          registerPiece(interiorItems.benches, x + w * 0.5 - 0.72, z + d * 0.22, 0.28, 0.96, 0.54, -Math.PI * 0.5, true);
-          registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z - d * 0.5 + 0.88, 0.36, 0.32, 0.52, 0.5, true);
-          interiorItems.paintings.push({ x: x + w * 0.5 - 0.18, y: floorY + 1.74, z: z + 0.2, rotY: -Math.PI * 0.5, scale: 1.0 });
-        } else {
-          // En casonas comerciales, fincas y Gran Hotel de 2-3 pisos: sofá colonial o mostrador cafetero + canasto
-          if (kind === 'hotel') {
-            registerPiece(interiorItems.cafeBars, x - Math.min(2.35, w * 0.22), z + d * 0.5 - 1.55, 1.08, 0.44, 1.08, Math.PI, true);
-            registerPiece(interiorItems.colonialSofas, x + 0.65, z - d * 0.5 + 1.15, 0.95, 0.46, 0.82, 0, true);
-          } else {
-            const counterX = x - Math.min(2.35, w * 0.22);
-            const counterZ = z + d * 0.5 - 1.55;
-            if (!registerPiece(interiorItems.colonialSofas, counterX, counterZ, 0.95, 0.46, 0.82, Math.PI, true)) {
-              registerPiece(interiorItems.counters, x - w * 0.5 + 0.72, z - d * 0.24, 0.34, 1.04, 1.02, Math.PI * 0.5, true);
-            }
-          }
-          registerPiece(interiorItems.baskets, x - w * 0.5 + 0.78, z + d * 0.5 - 0.92, 0.36, 0.32, 0.52, 0.35, true);
-        }
-
-        // Cuadros del Valle de Cocora en muros interiores y lámpara colgante cálida
-        interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: floorY + 1.74, z: z - d * 0.22, rotY: Math.PI * 0.5, scale: 1.0 });
-        if (!northHasDoor) {
-          interiorItems.paintings.push({ x: x - 1.55, y: floorY + 1.74, z: z - d * 0.5 + 0.18, rotY: 0, scale: 0.95 });
-        }
-        interiorItems.lamps.push({ x, y: floorY + floorH - 0.22, z, isBright: buildings.length < 8 });
-
-        addLootSpawn(placedTable ? tableX : x - 1.1, placedTable ? tableTopY : floorY + 0.03, placedTable ? tableZ : z - 0.8, lootHint, true);
-        addLootSpawn(x + 0.85, floorY + 0.03, z + 0.95, null, true);
-      } else if (floors === 3 && f === 1) {
-        // Segundo piso de edificios de 3 niveles (Gran Hotel / Alcaldía / Puesto Norte): salón social central despejado
-        interiorItems.rugs.push({ x, y: yBase, z: z - 0.2, rotY: Math.PI * 0.5, scale: 1.05 });
-        const salonTable = registerPiece(interiorItems.tables, x, z - 0.55, 0.74, 0.47, 0.80, 0, true);
-        if (salonTable) {
-          registerPiece(interiorItems.chairs, x - 1.0, z - 0.55, 0.24, 0.24, 0.50, Math.PI * 0.5, true, 0.05);
-          registerPiece(interiorItems.chairs, x + 1.0, z - 0.55, 0.24, 0.24, 0.50, -Math.PI * 0.5, true, 0.05);
-        }
-        registerPiece(interiorItems.benches, x, z + d * 0.5 - 1.15, 0.96, 0.28, 0.54, Math.PI, true);
-        if (!northHasDoor) {
-          interiorItems.paintings.push({ x, y: yBase + 1.72, z: z - d * 0.5 + 0.18, rotY: 0, scale: 1.05 });
-        }
-        interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
-
-        addLootSpawn(x, salonTable ? yBase + 0.81 : yBase + 0.03, z - 0.55, lootHint || 'rifle', true);
-        addLootSpawn(x - 0.9, yBase + 0.03, z + 1.2, 'ammo', true);
-      } else {
-        // Pisos superiores de habitación cafetera (2do piso de casonas/fincas y 3er piso del Hotel):
-        // se ubica automáticamente en el costado libre de escaleras dejando paso limpio al balcón
-        const preferWest = f % 2 === 1 && totalClimbLevels === 1;
-        const bedCandX = preferWest ? x - w * 0.5 + 1.25 : x;
-        const bedZ = z - d * 0.5 + 1.52;
-        if (!registerPiece(interiorItems.beds, bedCandX, bedZ, 0.68, 1.01, 0.62, 0, true)) {
-          registerPiece(interiorItems.beds, x + 0.15, bedZ, 0.68, 1.01, 0.62, 0, true);
-        }
-        interiorItems.rugs.push({ x: preferWest ? bedCandX + 1.05 : x, y: yBase, z: z + 0.25, rotY: 0, scale: 0.92 });
-        registerPiece(interiorItems.cabinets, x - w * 0.5 + 0.66, z + 0.95, 0.33, 0.74, 1.90, Math.PI * 0.5, false);
-        registerPiece(interiorItems.chairs, x - 1.25, z + 1.35, 0.24, 0.24, 0.50, 0.45, true);
-        registerPiece(interiorItems.baskets, x - w * 0.5 + 0.76, z - d * 0.5 + 0.88, 0.36, 0.32, 0.52, 0.2, true);
-
-        if (!northHasDoor) {
-          interiorItems.paintings.push({ x: x + 0.6, y: yBase + 1.68, z: z - d * 0.5 + 0.18, rotY: 0, scale: 1.0 });
-        }
-        interiorItems.paintings.push({ x: x - w * 0.5 + 0.18, y: yBase + 1.68, z: z - 0.6, rotY: Math.PI * 0.5, scale: 0.95 });
-        interiorItems.lamps.push({ x, y: yBase + floorH - 0.22, z, isBright: false });
-
-        const upperTier = f === 2 ? 'sniper' : lootHint || 'rifle';
-        addLootSpawn(x, yBase + 0.03, z + 0.95, upperTier, true);
-        addLootSpawn(x - 0.95, yBase + 0.03, z + 1.55, f === 2 ? 'medkit' : 'ammo', true);
-      }
-    }
-
-    const topWallY = floorY + floors * floorH;
-    if (hasAzotea) {
-      // Azotea táctica explorable con parapetos bajos de cobertura (1.02m) y aberturas para disparar
-      const pH = 1.02;
-      colliders.addBox(x - w * 0.5, x - 1.1, topWallY, topWallY + pH, z + d * 0.5 - 0.2, z + d * 0.5 + 0.1, false, 'parapet');
-      colliders.addBox(x + 1.1, x + w * 0.5, topWallY, topWallY + pH, z + d * 0.5 - 0.2, z + d * 0.5 + 0.1, false, 'parapet');
-      colliders.addBox(x - w * 0.5, x - 1.1, topWallY, topWallY + pH, z - d * 0.5 - 0.1, z - d * 0.5 + 0.2, false, 'parapet');
-      colliders.addBox(x + 1.1, x + w * 0.5, topWallY, topWallY + pH, z - d * 0.5 - 0.1, z - d * 0.5 + 0.2, false, 'parapet');
-      colliders.addBox(x - w * 0.5 - 0.1, x - w * 0.5 + 0.2, topWallY, topWallY + pH, z - d * 0.5, z + d * 0.5, false, 'parapet');
-      colliders.addBox(x + w * 0.5 - 0.2, x + w * 0.5 + 0.1, topWallY, topWallY + pH, z - d * 0.5, z + d * 0.5, false, 'parapet');
-
-      addLootSpawn(x, topWallY + 0.03, z - 1.2, 'sniper', true);
-      addLootSpawn(x - 1.5, topWallY + 0.03, z + 1.5, 'medkit', true);
-    } else {
-      // Techo tradicional inclinado a dos aguas con aleros
-      colliders.addBox(x - w * 0.5 - 0.7, x + w * 0.5 + 0.7, topWallY, topWallY + 1.45, z - d * 0.5 - 0.7, z + d * 0.5 + 0.7, true, 'roof');
-    }
-
-    buildings.push({
-      x,
-      z,
-      w,
-      d,
-      floors,
-      hasAzotea,
-      floorY,
-      minGroundY,
-      wallH: floorH * floors,
-      floorH,
-      doorH,
-      wallColor,
-      zocaloColor,
-      doorSide,
-      hasBalcony,
-      hasTower,
-      kind,
-      label,
-      furniture:
-        kind === 'church' || kind === 'mirador'
-          ? null
-          : { tableX: x - 1.2, tableZ: z - 0.8, crateX: x - w * 0.5 + 0.9, crateZ: z - d * 0.5 + 0.9 },
-      typology,
-      westBalcony,
-      westGroundDoor,
-      frontPorch,
-      windowStyle: winStyles.primary,
-      doorStyle: doorStyles.ground,
-      balconyDoorStyle: doorStyles.balcony,
-      walkableSlabs,
-      porchSteps,
-      stairs,
-      balconies
-    });
+  levelRectPlatform(salento.x, salento.z, 40, 40, salentoPlazaH, 10.0, false, SURFACE.TOWN_COBBLESTONE);
+  exclusion.register(salento.x, salento.z, CHRISTMAS_PLAZA_RADIUS);
+  let christmasTree = null;
+  if ('arbol_navidad' in ERA_STRUCTURE_MODELS) {
+    const m = /** @type {any} */ (ERA_STRUCTURE_MODELS).arbol_navidad;
+    const k = m.size / Math.max(...m.dims);
+    const size = eraStructureSize('arbol_navidad');
+    // El piso del modelo (donde arrancan el tronco y las escaleras) queda a ras de la plaza; el follaje que cae más
+    // abajo queda enterrado
+    const groundOffset = (m.ground ?? 0) * k;
+    christmasTree = { x: salento.x, y: Number(salentoPlazaH.toFixed(3)), z: salento.z, height: Number((size.h - groundOffset).toFixed(2)) };
+    const treeY = Number((salentoPlazaH - groundOffset).toFixed(3));
+    (ctx.fixedEraStructures ||= []).push({ key: 'arbol_navidad', x: salento.x, y: treeY, z: salento.z, rotY: 0 });
+    growRootMounds(salento.x, treeY, salento.z, salentoPlazaH);
   }
+  // Botín al borde de la plaza (fuera de las ramas y raíces del árbol)
+  addLootSpawn(salento.x - 40, salentoPlazaH + 0.02, salento.z - 6, 'smg', true);
+  addLootSpawn(salento.x + 40, salentoPlazaH + 0.02, salento.z + 6, 'medkit', true);
 
+  // Los edificios del pueblo hechos por código (casas, fincas, iglesia, tiendas, puestos, mirador...) y las casas
+  // en ruinas se quitaron: las únicas casas del mapa son las fincas destructibles (destructibleHouses.js).
   yield;
-  // --- PUEBLO CENTRAL AMPLIADO DE SALENTO (13 Edificios 100 % accesibles e identificados por rol) ---
-  // Gran Hotel / Alcaldía Colonial de 3 Pisos frente a la plaza
-  addMultilevelBuilding({ x: salento.x, z: salento.z - 25, w: 14.5, d: 11.5, floors: 3, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, kind: 'hotel', label: 'GRAN HOTEL', lootHint: 'rifle' });
-  // Iglesia Nuestra Señora del Carmen (2 Niveles + Torre Campanario, acceso doble norte/sur)
-  addMultilevelBuilding({ x: salento.x + 25, z: salento.z, w: 13.0, d: 15.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#eab308', doorSide: 'both', hasBalcony: true, hasTower: true, kind: 'church', label: 'IGLESIA', lootHint: 'sniper' });
-  // Fonda / Restaurante, Escuela Rural, Café del Cocora y Tienda alrededor de la plaza (acceso frontal y posterior)
-  addMultilevelBuilding({ x: salento.x, z: salento.z + 25, w: 13.5, d: 11.0, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'both', hasBalcony: true, kind: 'restaurant', label: 'RESTAURANTE', lootHint: 'shotgun' });
-  addMultilevelBuilding({ x: salento.x - 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'both', hasBalcony: true, kind: 'school', label: 'ESCUELA RURAL', lootHint: 'smg' });
-  addMultilevelBuilding({ x: salento.x + 19, z: salento.z - 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#9333ea', doorSide: 'both', hasBalcony: true, kind: 'cafe', label: 'CAFE COCORA', lootHint: 'pistol' });
-  addMultilevelBuilding({ x: salento.x - 19, z: salento.z + 23, w: 12.0, d: 10.5, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#f59e0b', doorSide: 'both', hasBalcony: true, kind: 'shop', label: 'TIENDA', lootHint: 'shotgun' });
-  // Casas Coloniales y locales en las calles exteriores de Salento
-  addMultilevelBuilding({ x: salento.x + 19, z: salento.z + 23, w: 10.5, d: 9.5, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false, kind: 'cafe', label: 'FONDA PAISA', lootHint: 'smg' });
-  addMultilevelBuilding({ x: salento.x - 25, z: salento.z, w: 11.5, d: 10.5, floors: 2, hasAzotea: true, wallColor: '#f1f5f9', zocaloColor: '#0284c7', doorSide: 'both', hasBalcony: true, kind: 'restaurant', label: 'RESTAURANTE', lootHint: 'rifle' });
-  addMultilevelBuilding({ x: salento.x - 38, z: salento.z - 18, w: 10.0, d: 9.0, floors: 1, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false, kind: 'house', label: 'CASA' });
-  addMultilevelBuilding({ x: salento.x - 38, z: salento.z + 18, w: 10.0, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#ea580c', doorSide: 'north', hasBalcony: false, kind: 'shop', label: 'TIENDA' });
-  addMultilevelBuilding({ x: salento.x + 42, z: salento.z - 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'south', hasBalcony: false, kind: 'house', label: 'CASA' });
-  addMultilevelBuilding({ x: salento.x + 42, z: salento.z + 18, w: 10.5, d: 9.2, floors: 1, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: false, kind: 'house', label: 'CASA' });
-  addMultilevelBuilding({ x: salento.x, z: salento.z - 46, w: 12.0, d: 10.2, floors: 2, wallColor: '#f8f5ee', zocaloColor: '#059669', doorSide: 'both', hasBalcony: true, kind: 'house', label: 'POSADA', typology: 'esquinera_balcon_L', lootHint: 'smg' });
-  // Nuevas casas tradicionales estilo Salento / Cocora (porche con columnas, altillo de dos aguas y fonda esquinera)
-  addMultilevelBuilding({ x: salento.x - 22, z: salento.z + 45, w: 11.4, d: 9.8, floors: 2, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'north', hasBalcony: true, kind: 'house', label: 'CASA BALCON', typology: 'esquinera_balcon_L', lootHint: 'rifle' });
-  addMultilevelBuilding({ x: salento.x + 22, z: salento.z + 45, w: 11.0, d: 9.6, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#16a34a', doorSide: 'north', hasBalcony: false, kind: 'house', label: 'CASA PORCHE', typology: 'porche_zocalo_alto', lootHint: 'shotgun' });
-
-  yield;
-  // --- FINCAS CAFETERAS MULTINIVEL + BENEFICIADEROS ---
-  addMultilevelBuilding({ x: fincaOcaso.x, z: fincaOcaso.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#dc2626', doorSide: 'both', hasBalcony: true, kind: 'finca', label: 'FINCA OCASO', lootHint: 'rifle' });
-  addMultilevelBuilding({ x: fincaOcaso.x + 19, z: fincaOcaso.z - 6, w: 10.0, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#92400e', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'BENEFICIADERO', lootHint: 'shotgun' });
-
-  addMultilevelBuilding({ x: fincaPalma.x, z: fincaPalma.z, w: 13.5, d: 11.0, floors: 2, wallColor: '#fefce8', zocaloColor: '#16a34a', doorSide: 'both', hasBalcony: true, kind: 'finca', label: 'FINCA PALMA', lootHint: 'shotgun' });
-  addMultilevelBuilding({ x: fincaPalma.x - 19, z: fincaPalma.z + 6, w: 10.2, d: 9.0, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'house', label: 'CASA FINCA', lootHint: 'smg' });
-
-  yield;
-  // --- BODEGA DEL RÍO (2 Niveles + Azotea transitable con cobertura) ---
-  addMultilevelBuilding({ x: bodegaRio.x, z: bodegaRio.z, w: 14.5, d: 11.5, floors: 2, hasAzotea: true, wallColor: '#e2e8f0', zocaloColor: '#475569', doorSide: 'both', hasBalcony: false, kind: 'warehouse', label: 'BODEGA RIO', lootHint: 'shotgun' });
-  addMultilevelBuilding({ x: bodegaRio.x - 18, z: bodegaRio.z - 10, w: 9.8, d: 8.6, floors: 1, wallColor: '#d6b38c', zocaloColor: '#784b26', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'DESPACHO', lootHint: 'pistol' });
-
-  yield;
-  // --- PUESTOS DE AVANZADA DE 2 Y 3 NIVELES CON AZOTEA (acceso norte y sur) ---
-  addMultilevelBuilding({ x: puestoNorte.x, z: puestoNorte.z, w: 12.2, d: 11.0, floors: 3, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#334155', doorSide: 'both', hasBalcony: true, kind: 'outpost', label: 'PUESTO NORTE', lootHint: 'sniper' });
-  addMultilevelBuilding({ x: puestoSur.x, z: puestoSur.z, w: 12.5, d: 11.0, floors: 2, hasAzotea: true, wallColor: '#cbd5e1', zocaloColor: '#475569', doorSide: 'both', hasBalcony: true, kind: 'outpost', label: 'FORTIN SUR', lootHint: 'rifle' });
-
-  yield;
-  // --- CASERÍO LA QUEBRADA (Este del mapa) ---
-  addMultilevelBuilding({ x: caserioEste.x, z: caserioEste.z, w: 12.2, d: 10.5, floors: 2, wallColor: '#fefce8', zocaloColor: '#ea580c', doorSide: 'both', hasBalcony: true, kind: 'school', label: 'ESCUELA', lootHint: 'rifle' });
-  addMultilevelBuilding({ x: caserioEste.x - 16, z: caserioEste.z - 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#16a34a', doorSide: 'south', hasBalcony: false, kind: 'shop', label: 'TIENDA', lootHint: 'smg' });
-  addMultilevelBuilding({ x: caserioEste.x + 15, z: caserioEste.z + 15, w: 9.8, d: 8.8, floors: 1, wallColor: '#f8f5ee', zocaloColor: '#2563eb', doorSide: 'north', hasBalcony: false, kind: 'restaurant', label: 'FONDA', typology: 'fonda_esquina', lootHint: 'pistol' });
-  addMultilevelBuilding({ x: caserioEste.x + 16, z: caserioEste.z - 15, w: 10.4, d: 9.2, floors: 1, wallColor: '#fefce8', zocaloColor: '#d97706', doorSide: 'south', hasBalcony: false, kind: 'house', label: 'CASA ALTILLO', typology: 'altillo_dos_aguas', lootHint: 'medkit' });
-
-  yield;
-  // --- CAMPAMENTO MADERERO + MIRADOR ---
-  addMultilevelBuilding({ x: lumberCamp.x, z: lumberCamp.z, w: 12.5, d: 10.5, floors: 2, wallColor: '#d6b38c', zocaloColor: '#784b26', doorSide: 'both', hasBalcony: true, kind: 'lumber', lootHint: 'shotgun' });
+  // --- CAMPAMENTO MADERERO: pilas de troncos ---
   for (const [ox, oz, rot] of [[-15, 9, 0.2], [15, -8, -0.4], [-11, -14, 0.9]]) {
     const lx = lumberCamp.x + ox;
     const lz = lumberCamp.z + oz;
@@ -1105,48 +388,8 @@ export function* buildStructuresSteps(ctx) {
     addLootSpawn(lx, flatLy + 1.56, lz, ox < 0 ? 'smg' : 'ammo', true);
   }
 
-  addMultilevelBuilding({ x: mirador.x, z: mirador.z, w: 9.6, d: 9.6, floors: 1, wallColor: '#9c6639', zocaloColor: '#f59e0b', kind: 'mirador', lootHint: 'sniper' });
-
   yield;
-  // ==================== 5. CASAS DESTRUIDAS Y RUINAS EN CAMPO ABIERTO ====================
-  const ruinedSpecs = [
-    { x: -12, z: -118, w: 10.2, d: 8.8, loot: 'shotgun' },
-    { x: 124, z: -78, w: 9.8, d: 8.6, loot: 'rifle' },
-    { x: -118, z: -22, w: 10.4, d: 9.0, loot: 'smg' },
-    { x: -95, z: 125, w: 9.6, d: 8.4, loot: 'medkit' },
-    { x: 138, z: 72, w: 10.2, d: 8.8, loot: 'shotgun' },
-    { x: -15, z: 138, w: 10.0, d: 8.6, loot: 'rifle' }
-  ];
-
-  // Cada ruina es el modelo de CocoraStrikeUnity (structures/ruined_house.glb) con su colisión de cajas
-  // (eraStructures.js, colocación fija); aquí se nivela la parcela, se pone el cimiento y el botín.
-  ctx.fixedEraStructures = [];
-  for (let ri = 0; ri < ruinedSpecs.length; ri++) {
-    const rs = ruinedSpecs[ri];
-    let maxH = WATER_LEVEL + 1.8;
-    let minH = Infinity;
-    for (let sz = rs.z - rs.d * 0.5 - 1.5; sz <= rs.z + rs.d * 0.5 + 1.5; sz += 2.0) {
-      for (let sx = rs.x - rs.w * 0.5 - 1.5; sx <= rs.x + rs.w * 0.5 + 1.5; sx += 2.0) {
-        const th = getTerrainHeightAt(sx, sz);
-        maxH = Math.max(maxH, th);
-        minH = Math.min(minH, th);
-      }
-    }
-    levelRectPlatform(rs.x, rs.z, rs.w * 0.5 + 1.5, rs.d * 0.5 + 1.5, maxH, 4.5, false, SURFACE.RUINS_STONE);
-    const floorY = maxH + 0.04;
-    const minGroundY = Math.min(minH, maxH) - 1.6;
-    exclusion.register(rs.x, rs.z, Math.hypot(rs.w, rs.d) * 0.65 + 2.5);
-
-    colliders.addBox(rs.x - rs.w * 0.5 - 0.3, rs.x + rs.w * 0.5 + 0.3, minGroundY, floorY, rs.z - rs.d * 0.5 - 0.3, rs.z + rs.d * 0.5 + 0.3, true, 'ruin_floor');
-    // Cuartos de vuelta distintos para que no se vean todas iguales
-    ctx.fixedEraStructures.push({ key: 'ruined_house', x: rs.x, y: floorY, z: rs.z, rotY: (ri % 4) * (Math.PI / 2) });
-
-    addLootSpawn(rs.x - 1.2, floorY + 0.03, rs.z + 0.5, rs.loot, true);
-    addLootSpawn(rs.x + 1.6, floorY + 0.03, rs.z - 1.15, 'ammo', true);
-
-    ruinedHouses.push({ x: rs.x, z: rs.z, w: rs.w, d: rs.d, floorY, minGroundY, glb: true });
-  }
-
+  // ==================== 5. RUINAS EN CAMPO ABIERTO ====================
   // Ruinas Andinas Precolombinas niveladas sobre terraza de piedra
   {
     const rx = mountainRuins.x;
@@ -1209,25 +452,92 @@ export function* buildStructuresSteps(ctx) {
   addLootSpawn(cocoraMonument.x - 5.2, cocoraMonument.y + 0.04, cocoraMonument.z + 3.4, 'medkit', true);
   addLootSpawn(cocoraMonument.x + 5.2, cocoraMonument.y + 0.04, cocoraMonument.z + 3.4, 'ammo', true);
 
-  // 2. Helicóptero de Ataque AH-64D Apache Siniestrado en Llamas (fuselaje blindado + botalón partido + fragmentos)
-  let heliGroundH = WATER_LEVEL + 2.5;
-  for (let dz = -7; dz <= 7; dz += 3.5) {
-    for (let dx = -10; dx <= 8; dx += 3.5) {
-      heliGroundH = Math.max(heliGroundH, getTerrainHeightAt(5 + dx, -32 + dz));
+  // 3. Cráter Profundo de Explosión en el centro del mapa, donde cayó el Apache (trinchera natural con borde quemado)
+  const craterX = 2.0;
+  const craterZ = 2.0;
+  const craterBaseRimY = Math.max(WATER_LEVEL + 3.6, getTerrainHeightAt(craterX, craterZ));
+  const craterOuterR = 11.2;
+  const craterInnerR = 7.4;
+  const craterDepth = 2.65;
+  {
+    const vx0 = Math.max(0, Math.floor((craterX - craterOuterR - 3 + WORLD_HALF) / CELL_SIZE));
+    const vx1 = Math.min(GRID_SIZE, Math.ceil((craterX + craterOuterR + 3 + WORLD_HALF) / CELL_SIZE));
+    const vz0 = Math.max(0, Math.floor((craterZ - craterOuterR - 3 + WORLD_HALF) / CELL_SIZE));
+    const vz1 = Math.min(GRID_SIZE, Math.ceil((craterZ + craterOuterR + 3 + WORLD_HALF) / CELL_SIZE));
+    for (let vz = vz0; vz <= vz1; vz++) {
+      const wz = (vz - GRID_SIZE / 2) * CELL_SIZE;
+      for (let vx = vx0; vx <= vx1; vx++) {
+        const wx = (vx - GRID_SIZE / 2) * CELL_SIZE;
+        const dc = Math.hypot(wx - craterX, wz - craterZ);
+        if (dc > craterOuterR + 2.5) continue;
+        const idx = vz * V + vx;
+        if (dc <= craterInnerR) {
+          const bowl = Math.cos((dc / craterInnerR) * Math.PI * 0.5);
+          heightGrid[idx] = Math.max(WATER_LEVEL + 0.55, craterBaseRimY - bowl * craterDepth);
+          surfaceGrid[idx] = SURFACE.SCORCHED_EARTH;
+        } else if (dc <= craterOuterR) {
+          const rimT = (dc - craterInnerR) / (craterOuterR - craterInnerR);
+          const berm = Math.sin(rimT * Math.PI) * 0.92;
+          heightGrid[idx] = craterBaseRimY * 0.65 + heightGrid[idx] * 0.35 + berm;
+          surfaceGrid[idx] = SURFACE.SCORCHED_EARTH;
+        }
+      }
     }
   }
-  levelRectPlatform(5, -32, 11.5, 8.0, heliGroundH, 5.0, false, SURFACE.SCORCHED_EARTH);
+  exclusion.register(craterX, craterZ, craterOuterR + 2.0);
+  const craterBottomY = getTerrainHeightAt(craterX, craterZ);
+  const blastCrater = {
+    x: craterX,
+    y: Number(craterBottomY.toFixed(3)),
+    rimY: Number(craterBaseRimY.toFixed(3)),
+    z: craterZ,
+    radius: craterOuterR
+  };
+  // El botín del cráter va con el helicóptero (abajo): en el fondo ahora está el fuselaje
+  // 2. Helicóptero de Ataque AH-64D Apache Siniestrado en Llamas (fuselaje blindado + botalón partido + fragmentos), en
+  // el cráter del centro del mapa: el fuselaje en el fondo (aplanado) y el botalón de cola arrancado sobre el borde
+  const heliFloorR = 6.2;
+  const heliFloorY = craterBaseRimY - craterDepth + 0.15;
+  {
+    const vx0 = Math.max(0, Math.floor((craterX - heliFloorR - 2 + WORLD_HALF) / CELL_SIZE));
+    const vx1 = Math.min(GRID_SIZE, Math.ceil((craterX + heliFloorR + 2 + WORLD_HALF) / CELL_SIZE));
+    const vz0 = Math.max(0, Math.floor((craterZ - heliFloorR - 2 + WORLD_HALF) / CELL_SIZE));
+    const vz1 = Math.min(GRID_SIZE, Math.ceil((craterZ + heliFloorR + 2 + WORLD_HALF) / CELL_SIZE));
+    for (let vz = vz0; vz <= vz1; vz++) {
+      for (let vx = vx0; vx <= vx1; vx++) {
+        const wx = (vx - GRID_SIZE / 2) * CELL_SIZE;
+        const wz = (vz - GRID_SIZE / 2) * CELL_SIZE;
+        const dc = Math.hypot(wx - craterX, wz - craterZ);
+        if (dc > heliFloorR + 2) continue;
+        const idx = vz * V + vx;
+        const t = Math.max(0, Math.min(1, (dc - heliFloorR) / 2));
+        heightGrid[idx] = heliFloorY + (Math.max(heightGrid[idx], heliFloorY) - heliFloorY) * t * t * (3 - 2 * t);
+      }
+    }
+  }
+  const heliYaw = 0.52;
+  const tailX = craterX - 9.6;
+  const tailZ = craterZ + 4.3;
   const helicopterWreck = {
     modelId: 'ah64d',
-    x: 8.2,
-    y: Number(heliGroundH.toFixed(3)),
-    z: -33.5,
-    yaw: 0.52,
-    tailX: -1.4,
-    tailY: Number(heliGroundH.toFixed(3)),
-    tailZ: -29.2,
+    x: craterX,
+    y: Number(heliFloorY.toFixed(3)),
+    z: craterZ,
+    yaw: heliYaw,
+    tailX,
+    tailY: Number(getTerrainHeightAt(tailX, tailZ).toFixed(3)),
+    tailZ,
     tailYaw: 1.18,
-    atmosphereRadius: 45.0
+    atmosphereRadius: 45.0,
+    // Dos militares caídos a un costado del fuselaje (iban dentro): [lateral, adelante] respecto al helicóptero y rumbo
+    fallen: [
+      [-4.0, 2.5, 2.3],
+      [-4.5, -1.5, -0.9]
+    ].map(([ox, oz, yaw]) => {
+      const x = craterX + ox * Math.cos(heliYaw) + oz * Math.sin(heliYaw);
+      const z = craterZ - ox * Math.sin(heliYaw) + oz * Math.cos(heliYaw);
+      return { x: Number(x.toFixed(3)), y: Number(getTerrainHeightAt(x, z).toFixed(3)), z: Number(z.toFixed(3)), yaw };
+    })
   };
   exclusion.register(helicopterWreck.x, helicopterWreck.z, 9.5);
   exclusion.register(helicopterWreck.tailX, helicopterWreck.tailZ, 6.5);
@@ -1306,49 +616,6 @@ export function* buildStructuresSteps(ctx) {
   addLootSpawn(helicopterWreck.x - 2.4, helicopterWreck.y + 0.05, helicopterWreck.z - 2.2, 'medkit', true);
   addLootSpawn(helicopterWreck.tailX + 1.2, helicopterWreck.tailY + 0.05, helicopterWreck.tailZ + 1.5, 'ammo', true);
 
-  // 3. Cráter Profundo de Explosión frente al pueblo de Salento (trinchera natural con borde quemado y rocas)
-  const craterX = 2.0;
-  const craterZ = 2.0;
-  const craterBaseRimY = Math.max(WATER_LEVEL + 3.6, getTerrainHeightAt(craterX, craterZ));
-  const craterOuterR = 11.2;
-  const craterInnerR = 7.4;
-  const craterDepth = 2.65;
-  {
-    const vx0 = Math.max(0, Math.floor((craterX - craterOuterR - 3 + WORLD_HALF) / CELL_SIZE));
-    const vx1 = Math.min(GRID_SIZE, Math.ceil((craterX + craterOuterR + 3 + WORLD_HALF) / CELL_SIZE));
-    const vz0 = Math.max(0, Math.floor((craterZ - craterOuterR - 3 + WORLD_HALF) / CELL_SIZE));
-    const vz1 = Math.min(GRID_SIZE, Math.ceil((craterZ + craterOuterR + 3 + WORLD_HALF) / CELL_SIZE));
-    for (let vz = vz0; vz <= vz1; vz++) {
-      const wz = (vz - GRID_SIZE / 2) * CELL_SIZE;
-      for (let vx = vx0; vx <= vx1; vx++) {
-        const wx = (vx - GRID_SIZE / 2) * CELL_SIZE;
-        const dc = Math.hypot(wx - craterX, wz - craterZ);
-        if (dc > craterOuterR + 2.5) continue;
-        const idx = vz * V + vx;
-        if (dc <= craterInnerR) {
-          const bowl = Math.cos((dc / craterInnerR) * Math.PI * 0.5);
-          heightGrid[idx] = Math.max(WATER_LEVEL + 0.55, craterBaseRimY - bowl * craterDepth);
-          surfaceGrid[idx] = SURFACE.SCORCHED_EARTH;
-        } else if (dc <= craterOuterR) {
-          const rimT = (dc - craterInnerR) / (craterOuterR - craterInnerR);
-          const berm = Math.sin(rimT * Math.PI) * 0.92;
-          heightGrid[idx] = craterBaseRimY * 0.65 + heightGrid[idx] * 0.35 + berm;
-          surfaceGrid[idx] = SURFACE.SCORCHED_EARTH;
-        }
-      }
-    }
-  }
-  exclusion.register(craterX, craterZ, craterOuterR + 2.0);
-  const craterBottomY = getTerrainHeightAt(craterX, craterZ);
-  const blastCrater = {
-    x: craterX,
-    y: Number(craterBottomY.toFixed(3)),
-    rimY: Number(craterBaseRimY.toFixed(3)),
-    z: craterZ,
-    radius: craterOuterR
-  };
-  addLootSpawn(craterX - 0.8, craterBottomY + 0.05, craterZ + 0.6, 'shotgun', false);
-  addLootSpawn(craterX + 1.2, craterBottomY + 0.05, craterZ - 0.8, 'bandage', false);
 
   // Edificaciones de época (GLB del repo CocoraStrike) alrededor de los POIs, con colisión de caja
   const eraStructures = placeEraStructures(ctx);
@@ -1377,6 +644,7 @@ export function* buildStructuresSteps(ctx) {
     evaluateBridgeHeight,
     cocoraMonument,
     helicopterWreck,
+    christmasTree,
     craterX,
     craterZ,
     craterInnerR,

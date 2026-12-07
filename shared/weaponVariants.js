@@ -75,14 +75,14 @@ export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly 
     { id: 'v2:francotirador-338', label: 'Francotirador .338 detallado (v2)', source: 'v2', ref: 'francotirador-338' },
     { id: 'v1', label: 'Francotirador clásico (v1)', source: 'v1' }
   ]),
-  // Armas pesadas (tecla 8): un modelo cada una
+  // Armas pesadas (tecla 3, con las de dos manos): un modelo cada una
   lmg_m60: Object.freeze([{ id: 'glb:m60', label: 'Ametralladora M60 (época)', source: 'glb', ref: 'm60' }]),
   hmg_m2: Object.freeze([{ id: 'glb:m2_50cal', label: 'Ametralladora M2 .50 (época)', source: 'glb', ref: 'm2_50cal' }]),
   rocket_launcher: Object.freeze([{ id: 'v2:lanzacohetes', label: 'Lanzacohetes HEAT 66 mm (v2)', source: 'v2', ref: 'lanzacohetes', size: 0.95 }]),
   javelin: Object.freeze([{ id: 'glb:javelin', label: 'Lanzamisiles Javelin (Meshy)', source: 'glb', ref: 'javelin', size: 1.2 }]),
   mortar_60mm: Object.freeze([{ id: 'glb:mortar_60mm', label: 'Mortero 60 mm (época)', source: 'glb', ref: 'mortar_60mm' }]),
   tatuco: Object.freeze([{ id: 'glb:tatuco', label: 'Tatuco (época)', source: 'glb', ref: 'tatuco' }]),
-  // Explosivos lanzables (tecla 9): el tipo en mano es la variante elegida; su comportamiento está en
+  // Explosivos lanzables (tecla 4): el tipo en mano es la variante elegida; su comportamiento está en
   // EXPLOSIVES (shared/config.js) con el mismo id
   throwable: Object.freeze([
     { id: 'v2:granada-fragmentacion', label: 'Granada de fragmentación M67 (v2)', source: 'v2', ref: 'granada-fragmentacion', size: 0.12 },

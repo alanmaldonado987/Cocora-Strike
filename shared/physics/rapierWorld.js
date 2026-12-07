@@ -13,6 +13,7 @@
 
 import { GRID_SIZE, CELL_SIZE } from '../config.js';
 import { ERA_STRUCTURE_MODELS } from '../map/eraStructures.js';
+import { BRIDGE_SECTIONS, bridgeSectionOfX } from '../map/bridges.js';
 import { readGlbTriangles, normalizeLikeCocoraTemplate, simplifyForCollision, ensureGlbDecoder } from './glbMesh.js';
 
 /** Tamaño de celda (m) para simplificar las mallas de colisión de las edificaciones GLB. */
@@ -164,6 +165,33 @@ export function attachPhysicsWorld(map) {
     const mesh = eraMeshes.get(e.key);
     if (!mesh) continue;
     const half = e.rotY * 0.5;
+    // Puentes: una malla por tramo destructible (shared/map/bridges.js); al caer un tramo se apaga la suya
+    if (e.bridge !== undefined) {
+      const bySection = Array.from({ length: BRIDGE_SECTIONS }, () => []);
+      const P = mesh.positions;
+      const I = mesh.indices;
+      for (let t = 0; t < I.length; t += 3) {
+        const cx = (P[I[t] * 3] + P[I[t + 1] * 3] + P[I[t + 2] * 3]) / 3;
+        bySection[bridgeSectionOfX(0, e.w, cx)].push(I[t], I[t + 1], I[t + 2]);
+      }
+      const entries = [];
+      bySection.forEach((idx, k) => {
+        if (!idx.length) {
+          entries.push(null);
+          return;
+        }
+        const c = world.createCollider(
+          R.ColliderDesc.trimesh(mesh.positions, new Uint32Array(idx)).setTranslation(e.x, e.y, e.z).setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) })
+        );
+        const entry = { type: 'mesh', tag: 'era_structure', enabled: true, meta: { era: i, key: e.key, bridge: e.bridge, section: k } };
+        original.set(c.handle, entry);
+        entries.push(entry);
+      });
+      (map.bridgeRapier ??= new Map()).set(e.bridge, entries);
+      meshedEras.add(i);
+      triangles += mesh.indices.length / 3;
+      continue;
+    }
     const desc = R.ColliderDesc.trimesh(mesh.positions, mesh.indices)
       .setTranslation(e.x, e.y, e.z)
       .setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });

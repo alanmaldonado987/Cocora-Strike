@@ -1,25 +1,23 @@
 // client/js/world/destructibleHouses.js
-// Casas de Salento destructibles (modelo Meshy) en el cliente:
-// - La malla de la casa se recorta en los huecos de puerta/ventanas y se parte por la cuadrícula de fragmentos de
-//   shared/map/destructibleHouses.js. Cada casa es UNA malla (una llamada de dibujo) con los triángulos ordenados
-//   por fragmento: destruir un fragmento colapsa solo su rango de vértices.
+// Fincas destructibles en el cliente (las de "Modelos 3D/Elementos 3D/Casas 3D", horneadas con tools/bake_casas_3d.mjs):
+// - La malla de la casa se parte por la cuadrícula de fragmentos de su tipo (shared/map/destructibleHouses.js). Cada
+//   casa es UNA malla con un grupo por material y, dentro de cada grupo, los triángulos ordenados por fragmento:
+//   destruir un fragmento colapsa solo sus rangos de vértices.
 // - Lo destruido sale volando como trozos de la propia malla (con su textura) más cascotes de revoque y teja, cae
 //   con física sencilla, se acuesta en el piso y se QUEDA ahí: al asentarse se funde en la malla de escombros de
 //   la casa para no sumar llamadas de dibujo.
-// - La puerta tallada y las ventanas con postigos son los modelos Meshy: la puerta gira en su bisagra y, al
-//   derribarla, cae entera al piso; la ventana rota se parte en pedazos que también quedan en el suelo.
+// - Las puertas y las contraventanas son puertas normales del mapa (structures.js las dibuja con el DoorBatcher); los
+//   vidrios de las ventanas se dibujan aquí, todos juntos, y cada uno se oculta por su lado al romperse.
 // Mixin de VoxelWorld (usa `this` como el mundo).
 
 import * as THREE from 'three';
 import { createCocoraModel } from './cocoraAssets.js';
 import {
-  DH_GRID,
-  DH_OPENINGS,
-  MESHY_OPENING_STYLE,
+  HOUSE_GLASS_STYLE,
   dhCellCoords,
+  dhTypeOf,
   fractureTriangles,
-  markCellsDestroyed,
-  quarterOf
+  markCellsDestroyed
 } from '/shared/map/destructibleHouses.js';
 
 const GRAVITY = 22;
@@ -27,77 +25,138 @@ const GRAVITY = 22;
 const MAX_ACTIVE = 160;
 /** Tamaño de los sub-trozos en que se rompe un fragmento (m). */
 const PIECE = 1.0;
-const DOOR_HEIGHT_SCALE = 2.0 / 2.3; // modelo de 2,3 m de alto en un hueco de 2,0 m
-const WINDOW_SCALE = 1.3 / 1.9; // modelo de 1,9 m de ancho en un hueco de 1,3 m
 
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 
-let _template = null; // { material, pos, nrm, uv, ranges: Map<cell, [start, count]> }
+/**
+ * Plantillas fracturadas por tipo de casa:
+ * { materials, pos, nrm, uv, col|null, groups: [start, count, mat][], ranges: Map<cell, [start, count, mat][]> }
+ */
+const _templates = new Map();
 let _rubbleGeo = null;
+let _glassMat = null;
 let _rubbleMats = null;
 
-/** Recorta y fractura una sola vez la malla del modelo (coordenadas locales normalizadas). */
-function fractureTemplate() {
-  if (_template) return _template;
-  const model = createCocoraModel('era_salento_destructible');
+/** Recorta y fractura una sola vez la malla del modelo de un tipo de casa (coordenadas locales normalizadas). */
+function fractureTemplate(type) {
+  if (_templates.has(type.key)) return _templates.get(type.key);
+  const model = createCocoraModel(`era_${type.key}`);
   if (!model) return null;
   model.updateMatrixWorld(true);
-  /** @type {Map<number, number[][]>} */
-  const byCell = new Map();
-  let material = null;
+  /** @type {THREE.Material[]} */
+  const materials = [];
+  const matIndex = new Map();
+  /** @type {Map<number, Map<number, number[][]>>} material -> celda -> vértices */
+  const byMat = new Map();
+  let hasColor = false;
   const normalMat = new THREE.Matrix3();
+  const n = new THREE.Vector3();
   model.traverse((o) => {
     if (!o.isMesh) return;
-    material ??= Array.isArray(o.material) ? o.material[0] : o.material;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
     const P = g.attributes.position;
     const N = g.attributes.normal;
     const U = g.attributes.uv;
+    const C = g.attributes.color;
     normalMat.getNormalMatrix(o.matrixWorld);
-    const tris = [];
-    const n = new THREE.Vector3();
-    for (let i = 0; i < P.count; i += 3) {
-      const tri = [];
-      for (let k = 0; k < 3; k++) {
-        _v.fromBufferAttribute(P, i + k).applyMatrix4(o.matrixWorld);
-        if (N) n.fromBufferAttribute(N, i + k).applyMatrix3(normalMat).normalize();
-        else n.set(0, 1, 0);
-        tri.push([_v.x, _v.y, _v.z, n.x, n.y, n.z, U ? U.getX(i + k) : 0, U ? U.getY(i + k) : 0]);
+    // Material de cada triángulo (grupos de la geometría o el único material)
+    const groups = g.groups.length ? g.groups : [{ start: 0, count: P.count, materialIndex: 0 }];
+    for (const grp of groups) {
+      const src = mats[grp.materialIndex ?? 0] || mats[0];
+      if (!src) continue;
+      // El cargador hace un material por malla: se juntan los iguales (un grupo = una llamada de dibujo)
+      const sig = [
+        src.name,
+        src.map?.uuid,
+        src.normalMap?.uuid,
+        src.roughnessMap?.uuid,
+        src.color?.getHexString(),
+        src.transparent,
+        src.opacity,
+        src.vertexColors
+      ].join('|');
+      let mi = matIndex.get(sig);
+      if (mi === undefined) {
+        mi = materials.length;
+        matIndex.set(sig, mi);
+        // Por dentro de los huecos se ve el revés de los muros: material a doble cara
+        const mat = src.clone();
+        mat.side = THREE.DoubleSide;
+        mat.shadowSide = THREE.FrontSide;
+        materials.push(mat);
       }
-      tris.push(tri);
+      const useColor = Boolean(C && src.vertexColors);
+      if (useColor) hasColor = true;
+      const tris = [];
+      for (let i = grp.start; i + 2 < grp.start + grp.count && i + 2 < P.count; i += 3) {
+        const tri = [];
+        for (let k = 0; k < 3; k++) {
+          _v.fromBufferAttribute(P, i + k).applyMatrix4(o.matrixWorld);
+          if (N) n.fromBufferAttribute(N, i + k).applyMatrix3(normalMat).normalize();
+          else n.set(0, 1, 0);
+          tri.push([
+            _v.x, _v.y, _v.z, n.x, n.y, n.z,
+            U ? U.getX(i + k) : 0, U ? U.getY(i + k) : 0,
+            useColor ? C.getX(i + k) : 1, useColor ? C.getY(i + k) : 1, useColor ? C.getZ(i + k) : 1
+          ]);
+        }
+        tris.push(tri);
+      }
+      let cells = byMat.get(mi);
+      if (!cells) byMat.set(mi, (cells = new Map()));
+      fractureTriangles(
+        tris,
+        (cell, a, b, c) => {
+          let list = cells.get(cell);
+          if (!list) cells.set(cell, (list = []));
+          list.push(a, b, c);
+        },
+        type
+      );
     }
     if (g !== o.geometry) g.dispose();
-    fractureTriangles(tris, (cell, a, b, c) => {
-      let list = byCell.get(cell);
-      if (!list) byCell.set(cell, (list = []));
-      list.push(a, b, c);
-    });
   });
-  if (!material) return null;
+  if (!materials.length) return null;
   let count = 0;
-  for (const l of byCell.values()) count += l.length;
+  for (const cells of byMat.values()) for (const l of cells.values()) count += l.length;
   const pos = new Float32Array(count * 3);
   const nrm = new Float32Array(count * 3);
   const uv = new Float32Array(count * 2);
+  const col = hasColor ? new Float32Array(count * 3) : null;
   const ranges = new Map();
+  const groups = [];
   let at = 0;
-  for (const [cell, list] of [...byCell.entries()].sort((a, b) => a[0] - b[0])) {
-    ranges.set(cell, [at, list.length]);
-    for (const v of list) {
-      pos.set([v[0], v[1], v[2]], at * 3);
-      nrm.set([v[3], v[4], v[5]], at * 3);
-      uv.set([v[6], v[7]], at * 2);
-      at++;
+  for (const mi of [...byMat.keys()].sort((a, b) => a - b)) {
+    const groupStart = at;
+    for (const [cell, list] of [...byMat.get(mi).entries()].sort((a, b) => a[0] - b[0])) {
+      let r = ranges.get(cell);
+      if (!r) ranges.set(cell, (r = []));
+      r.push([at, list.length, mi]);
+      for (const v of list) {
+        pos[at * 3] = v[0];
+        pos[at * 3 + 1] = v[1];
+        pos[at * 3 + 2] = v[2];
+        nrm[at * 3] = v[3];
+        nrm[at * 3 + 1] = v[4];
+        nrm[at * 3 + 2] = v[5];
+        uv[at * 2] = v[6];
+        uv[at * 2 + 1] = v[7];
+        if (col) {
+          col[at * 3] = v[8];
+          col[at * 3 + 1] = v[9];
+          col[at * 3 + 2] = v[10];
+        }
+        at++;
+      }
     }
+    groups.push([groupStart, at - groupStart, mi]);
   }
-  // Por dentro de los huecos se ve el revés de los muros: material a doble cara
-  const mat = material.clone();
-  mat.side = THREE.DoubleSide;
-  mat.shadowSide = THREE.FrontSide;
-  _template = { material: mat, pos, nrm, uv, ranges };
-  return _template;
+  const tpl = { materials, pos, nrm, uv, col, groups, ranges };
+  _templates.set(type.key, tpl);
+  return tpl;
 }
 
 /**
@@ -162,6 +221,7 @@ function sliceGeometry(tpl, tris) {
   const pos = new Float32Array(n * 3);
   const nrm = new Float32Array(n * 3);
   const uv = new Float32Array(n * 2);
+  const col = tpl.col ? new Float32Array(n * 3) : null;
   let k = 0;
   const c = new THREE.Vector3();
   for (const t of tris) {
@@ -175,6 +235,7 @@ function sliceGeometry(tpl, tris) {
       c.z += pos[k * 3 + 2];
       nrm.set(tpl.nrm.subarray(v * 3, v * 3 + 3), k * 3);
       uv.set(tpl.uv.subarray(v * 2, v * 2 + 2), k * 2);
+      if (col) col.set(tpl.col.subarray(v * 3, v * 3 + 3), k * 3);
       k++;
     }
   }
@@ -188,49 +249,10 @@ function sliceGeometry(tpl, tris) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.computeBoundingBox();
   g.computeBoundingSphere();
   return { geometry: g, center: c };
-}
-
-/** Parte un objeto (modelo de puerta/ventana) en trozos por una rejilla de `cell` m según el centroide. */
-function splitObject(obj, cell) {
-  obj.updateMatrixWorld(true);
-  const out = [];
-  obj.traverse((o) => {
-    if (!o.isMesh) return;
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    g.applyMatrix4(o.matrixWorld);
-    const P = g.attributes.position;
-    const buckets = new Map();
-    for (let i = 0; i < P.count; i += 3) {
-      const cx = (P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3;
-      const cy = (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3;
-      const cz = (P.getZ(i) + P.getZ(i + 1) + P.getZ(i + 2)) / 3;
-      const key = `${Math.floor(cx / cell)}:${Math.floor(cy / cell)}:${Math.floor(cz / cell)}`;
-      let b = buckets.get(key);
-      if (!b) buckets.set(key, (b = []));
-      b.push(i);
-    }
-    for (const idx of buckets.values()) {
-      const piece = new THREE.BufferGeometry();
-      for (const name of Object.keys(g.attributes)) {
-        const a = g.attributes[name];
-        const arr = new Float32Array(idx.length * 3 * a.itemSize);
-        let k = 0;
-        for (const i of idx) for (let j = 0; j < 3; j++) for (let c = 0; c < a.itemSize; c++) arr[k++] = a.getComponent(i + j, c);
-        piece.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
-      }
-      piece.computeBoundingBox();
-      const center = piece.boundingBox.getCenter(new THREE.Vector3());
-      piece.translate(-center.x, -center.y, -center.z);
-      piece.computeBoundingBox();
-      piece.computeBoundingSphere();
-      out.push({ geometry: piece, center, material: o.material });
-    }
-    g.dispose();
-  });
-  return out;
 }
 
 export const destructibleHouseMethods = {
@@ -238,9 +260,7 @@ export const destructibleHouseMethods = {
   buildDestructibleHouses(map) {
     this.dhHouses = [];
     this.dhPieces = [];
-    this.dhWindows = new Map();
-    const tpl = fractureTemplate();
-    if (!tpl || !(map.destructibleHouses || []).length) return;
+    if (!(map.destructibleHouses || []).length) return;
     rubbleAssets();
     const castShadow = this.qualityPreset?.id !== 'baja';
     this.dhGroup = new THREE.Group();
@@ -248,13 +268,20 @@ export const destructibleHouseMethods = {
     this.structuresGroup.add(this.dhGroup);
 
     for (const h of map.destructibleHouses) {
+      const tpl = fractureTemplate(dhTypeOf(h));
+      if (!tpl) {
+        this.dhHouses.push(null);
+        continue;
+      }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(tpl.pos.slice(), 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(tpl.nrm.slice(), 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(tpl.uv.slice(), 2));
+      geo.setAttribute('normal', new THREE.BufferAttribute(tpl.nrm, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(tpl.uv, 2));
+      if (tpl.col) geo.setAttribute('color', new THREE.BufferAttribute(tpl.col, 3));
+      for (const [start, count, mi] of tpl.groups) geo.addGroup(start, count, mi);
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, tpl.material);
+      const mesh = new THREE.Mesh(geo, tpl.materials);
       mesh.position.set(h.x, h.y, h.z);
       mesh.rotation.y = h.rotY;
       mesh.castShadow = castShadow;
@@ -263,103 +290,60 @@ export const destructibleHouseMethods = {
       mesh.updateMatrix();
       mesh.matrixAutoUpdate = false;
       this.dhGroup.add(mesh);
-      // Escombros asentados: trozos con textura de la casa y cascotes de color
-      const rubble = { textured: [], blocks: [], texturedMesh: null, blockMeshes: [], dirty: false };
-      this.dhHouses.push({ data: h, mesh, rubble, hidden: new Set() });
+      // Escombros asentados: trozos con textura de la casa (por material) y cascotes de color
+      const rubble = { textured: [], blocks: [], texturedMeshes: [], blockMeshes: [], dirty: false };
+      this.dhHouses.push({ data: h, tpl, mesh, rubble, hidden: new Set() });
     }
+    this.buildHouseGlass(map);
+  },
 
-    // Puertas: modelo Meshy en una bisagra (doorVisuals: el mundo anima el giro y el [E] la encuentra)
-    for (const d of map.doors || []) {
-      if (d.style !== MESHY_OPENING_STYLE) continue;
-      const h = map.destructibleHouses[d.house];
-      const model = createCocoraModel('salento_door');
-      if (!h || !model) continue;
-      const o = DH_OPENINGS.find((op) => op.kind === 'door');
-      const q = quarterOf(h.rotY);
-      // Bisagra en el borde izquierdo (x local mínima) del hueco
-      const hingeLocal = new THREE.Vector3(o.x - o.w * 0.5, o.y, o.z + 0.04).applyAxisAngle(_up, h.rotY);
-      const pivot = new THREE.Group();
-      pivot.position.set(h.x + hingeLocal.x, h.y + hingeLocal.y, h.z + hingeLocal.z);
-      const orient = new THREE.Group();
-      orient.rotation.y = h.rotY;
-      model.scale.setScalar(DOOR_HEIGHT_SCALE);
-      model.position.set(o.w * 0.5, 0, 0);
-      orient.add(model);
-      pivot.add(orient);
-      model.traverse((m) => {
-        if (m.isMesh) {
-          m.castShadow = castShadow;
-          m.receiveShadow = true;
+  /**
+   * Vidrios de las ventanas de las casas: todos en un InstancedMesh (una llamada de dibujo). Cada uno se registra en
+   * windowVisuals con un `glassMesh` cuyo `visible` oculta solo esa instancia (structures.js lo usa al romperse).
+   */
+  buildHouseGlass(map) {
+    const list = (map.windows || []).filter((w) => w.style === HOUSE_GLASS_STYLE);
+    if (!list.length) return;
+    _glassMat ??= new THREE.MeshStandardMaterial({
+      color: '#cfe6ee',
+      roughness: 0.06,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), _glassMat, list.length);
+    inst.name = 'houseGlass';
+    inst.renderOrder = 2;
+    inst.userData.keepSeparate = true;
+    const m = new THREE.Matrix4();
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const matrices = list.map((w) =>
+      m
+        .compose(
+          new THREE.Vector3(w.x, w.y + w.height * 0.5, w.z),
+          new THREE.Quaternion(),
+          w.axis === 'z' ? new THREE.Vector3(w.width, w.height, 0.02) : new THREE.Vector3(0.02, w.height, w.width)
+        )
+        .clone()
+    );
+    list.forEach((w, i) => {
+      inst.setMatrixAt(i, w.broken ? zero : matrices[i]);
+      const glassMesh = {
+        get visible() {
+          return !w.broken;
+        },
+        set visible(v) {
+          inst.setMatrixAt(i, v ? matrices[i] : zero);
+          inst.instanceMatrix.needsUpdate = true;
         }
-      });
-      this.dhGroup.add(pivot);
-      // Abre hacia adentro: el borde libre (local +x) gira hacia -z local
-      const swing = 1.42;
-      this.doorVisuals.set(d.id, {
-        data: d,
-        pivot,
-        batchIndex: -1,
-        curAngle: 0,
-        targetAngle: 0,
-        meshy: { model, swing, quarter: q, house: h }
-      });
-      if (d.destroyed) pivot.visible = false;
-    }
-
-    // Ventanas con postigos
-    for (const w of map.windows || []) {
-      if (w.style !== MESHY_OPENING_STYLE) continue;
-      const model = createCocoraModel('salento_window');
-      if (!model) continue;
-      model.scale.setScalar(WINDOW_SCALE);
-      model.position.set(w.x, w.y, w.z);
-      model.rotation.y = w.rotY;
-      model.traverse((m) => {
-        if (m.isMesh) {
-          m.castShadow = castShadow;
-          m.receiveShadow = true;
-        }
-      });
-      this.dhGroup.add(model);
-      this.dhWindows.set(w.id, { data: w, model });
-      this.windowVisuals.set(w.id, { data: w, meshy: true });
-      if (w.broken) model.visible = false;
-    }
-  },
-
-  /** ¿Es una puerta/ventana de estas casas? (structures.js las deja pasar aquí) */
-  isMeshyOpening(entry) {
-    return Boolean(entry?.meshy);
-  },
-
-  /** Puerta Meshy derribada: la hoja entera sale de la bisagra y cae acostada al piso. */
-  knockDownMeshyDoor(entry, animate) {
-    const { model } = entry.meshy;
-    entry.pivot.updateMatrixWorld(true);
-    const parts = splitObject(model, 1e6); // un solo trozo: la hoja completa
-    entry.pivot.visible = false;
-    const d = entry.data;
-    const out = new THREE.Vector3(d.axis === 'x' ? d.outwardSign : 0, 0, d.axis === 'z' ? d.outwardSign : 0);
-    for (const p of parts) {
-      this.spawnDebrisPiece(p.geometry, p.material, p.center, out.clone().multiplyScalar(-3.2).add(new THREE.Vector3(0, 1.5, 0)), animate, null, false);
-    }
-  },
-
-  /** Ventana Meshy rota: el marco y los postigos se parten y caen. */
-  breakMeshyWindow(id, animate) {
-    const w = this.dhWindows?.get(id);
-    if (!w || !w.model.visible) return;
-    const parts = splitObject(w.model, 0.5);
-    w.model.visible = false;
-    const d = w.data;
-    const out = new THREE.Vector3(Math.sin(d.rotY), 0, Math.cos(d.rotY));
-    for (const p of parts) {
-      const vel = out.clone().multiplyScalar(1.5 + Math.random() * 2.5);
-      vel.x += (Math.random() - 0.5) * 2;
-      vel.y = 1 + Math.random() * 2.5;
-      vel.z += (Math.random() - 0.5) * 2;
-      this.spawnDebrisPiece(p.geometry, p.material, p.center, vel, animate, null, false);
-    }
+      };
+      this.windowVisuals.set(w.id, { data: w, glassMesh });
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    this.dhGroup.add(inst);
   },
 
   /**
@@ -371,8 +355,8 @@ export const destructibleHouseMethods = {
     const entry = this.dhHouses?.[payload.house];
     if (!entry) return;
     const h = entry.data;
+    const tpl = entry.tpl;
     const blast = new THREE.Vector3(payload.x ?? h.x, payload.y ?? h.y + 1, payload.z ?? h.z);
-    const tpl = _template;
     const pos = entry.mesh.geometry.attributes.position;
     const fallen = new Set(payload.fallen || []);
     const all = [...payload.cells, ...(payload.fallen || [])];
@@ -382,12 +366,9 @@ export const destructibleHouseMethods = {
     for (const c of all) {
       if (entry.hidden.has(c)) continue;
       entry.hidden.add(c);
-      const range = tpl.ranges.get(c);
-      if (!range) continue;
-      const [start, count] = range;
-      pos.array.fill(0, start * 3, (start + count) * 3);
+      for (const [start, count] of tpl.ranges.get(c) || []) pos.array.fill(0, start * 3, (start + count) * 3);
       changed = true;
-      this.spawnCellDebris(entry, c, start, count, blast, fallen.has(c), animate);
+      this.spawnCellDebris(entry, c, blast, fallen.has(c), animate);
     }
     if (changed) {
       pos.needsUpdate = true;
@@ -399,42 +380,41 @@ export const destructibleHouseMethods = {
     for (const [house, cells] of list) this.applyHouseChunks({ house, cells }, false);
   },
 
-  /** Trozos de la malla de un fragmento (sub-rejilla de ~1 m) + cascotes, lanzados lejos de la explosión. */
-  spawnCellDebris(entry, cell, start, count, blast, fell, animate) {
-    const tpl = _template;
-    const buckets = new Map();
-    for (let t = start; t < start + count; t += 3) {
-      const cx = (tpl.pos[t * 3] + tpl.pos[t * 3 + 3] + tpl.pos[t * 3 + 6]) / 3;
-      const cy = (tpl.pos[t * 3 + 1] + tpl.pos[t * 3 + 4] + tpl.pos[t * 3 + 7]) / 3;
-      const cz = (tpl.pos[t * 3 + 2] + tpl.pos[t * 3 + 5] + tpl.pos[t * 3 + 8]) / 3;
-      const key = `${Math.floor(cx / PIECE)}:${Math.floor(cy / PIECE)}:${Math.floor(cz / PIECE)}`;
-      let b = buckets.get(key);
-      if (!b) buckets.set(key, (b = []));
-      b.push(t);
-    }
+  /** Trozos de la malla de un fragmento (sub-rejilla de ~1 m, por material) + cascotes, lanzados lejos del golpe. */
+  spawnCellDebris(entry, cell, blast, fell, animate) {
+    const tpl = entry.tpl;
     const world = entry.mesh.matrixWorld;
-    for (const tris of buckets.values()) {
-      const { geometry, center } = sliceGeometry(tpl, tris);
-      // La pieza vive en coordenadas de mundo: girar la geometría con la casa
-      geometry.rotateY(entry.data.rotY);
-      const wc = center.clone().applyMatrix4(world);
-      this.spawnDebrisPiece(geometry, tpl.material, wc, this.debrisVelocity(wc, blast, fell), animate, entry, true);
+    for (const [start, count, mi] of tpl.ranges.get(cell) || []) {
+      const buckets = new Map();
+      for (let t = start; t < start + count; t += 3) {
+        const cx = (tpl.pos[t * 3] + tpl.pos[t * 3 + 3] + tpl.pos[t * 3 + 6]) / 3;
+        const cy = (tpl.pos[t * 3 + 1] + tpl.pos[t * 3 + 4] + tpl.pos[t * 3 + 7]) / 3;
+        const cz = (tpl.pos[t * 3 + 2] + tpl.pos[t * 3 + 5] + tpl.pos[t * 3 + 8]) / 3;
+        const key = `${Math.floor(cx / PIECE)}:${Math.floor(cy / PIECE)}:${Math.floor(cz / PIECE)}`;
+        let b = buckets.get(key);
+        if (!b) buckets.set(key, (b = []));
+        b.push(t);
+      }
+      for (const tris of buckets.values()) {
+        const { geometry, center } = sliceGeometry(tpl, tris);
+        // La pieza vive en coordenadas de mundo: girar la geometría con la casa
+        geometry.rotateY(entry.data.rotY);
+        const wc = center.clone().applyMatrix4(world);
+        this.spawnDebrisPiece(geometry, tpl.materials[mi], wc, this.debrisVelocity(wc, blast, fell), animate, entry, true);
+      }
     }
     // Cascotes: revoque, teja (fila de arriba) y madera
-    const [, iy] = dhCellCoords(cell);
-    const cellCenter = new THREE.Vector3(
-      DH_GRID.x0 + (dhCellCoords(cell)[0] + 0.5) * DH_GRID.sx,
-      DH_GRID.y0 + (iy + 0.5) * DH_GRID.sy,
-      DH_GRID.z0 + (dhCellCoords(cell)[2] + 0.5) * DH_GRID.sz
-    ).applyMatrix4(world);
+    const g = dhTypeOf(entry.data).grid;
+    const [ix, iy, iz] = dhCellCoords(cell, g);
+    const cellCenter = new THREE.Vector3(g.x0 + (ix + 0.5) * g.sx, g.y0 + (iy + 0.5) * g.sy, g.z0 + (iz + 0.5) * g.sz).applyMatrix4(world);
     const n = 3 + Math.floor(Math.random() * 3);
     for (let i = 0; i < n; i++) {
-      const mat = iy >= DH_GRID.ny - 1 && Math.random() < 0.6 ? _rubbleMats[1] : Math.random() < 0.8 ? _rubbleMats[0] : _rubbleMats[2];
-      const g = _rubbleGeo.clone();
-      g.scale(0.18 + Math.random() * 0.35, 0.12 + Math.random() * 0.22, 0.18 + Math.random() * 0.35);
-      g.computeBoundingBox();
+      const mat = iy >= g.ny - 1 && Math.random() < 0.6 ? _rubbleMats[1] : Math.random() < 0.8 ? _rubbleMats[0] : _rubbleMats[2];
+      const geo = _rubbleGeo.clone();
+      geo.scale(0.18 + Math.random() * 0.35, 0.12 + Math.random() * 0.22, 0.18 + Math.random() * 0.35);
+      geo.computeBoundingBox();
       const p = cellCenter.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4));
-      this.spawnDebrisPiece(g, mat, p, this.debrisVelocity(p, blast, fell), animate, entry, false);
+      this.spawnDebrisPiece(geo, mat, p, this.debrisVelocity(p, blast, fell), animate, entry, false);
     }
   },
 
@@ -573,7 +553,7 @@ export const destructibleHouseMethods = {
       if (this.dhRubbleTimer > 0.4) {
         this.dhRubbleTimer = 0;
         this.dhRubbleDirty = false;
-        for (const e of this.dhHouses) if (e.rubble.dirty) this.rebuildRubble(e);
+        for (const e of this.dhHouses) if (e?.rubble.dirty) this.rebuildRubble(e);
       }
     }
   },
@@ -639,8 +619,13 @@ export const destructibleHouseMethods = {
         }
       }
     };
-    r.texturedMesh = merge(r.textured, _template.material, r.texturedMesh);
-    retire(r.textured);
+    const mats = entry.tpl.materials;
+    for (let i = 0; i < mats.length; i++) {
+      const list = r.textured.filter((m) => m.material === mats[i]);
+      if (!list.length && !r.texturedMeshes[i]) continue;
+      r.texturedMeshes[i] = merge(list, mats[i], r.texturedMeshes[i]);
+      retire(list);
+    }
     for (let i = 0; i < _rubbleMats.length; i++) {
       const list = r.blocks.filter((m) => m.material === _rubbleMats[i]);
       r.blockMeshes[i] = merge(list, _rubbleMats[i], r.blockMeshes[i]);

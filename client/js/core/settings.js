@@ -28,7 +28,9 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'sight', code: 'KeyT', label: 'Cambiar mira' },
   { id: 'suppressor', code: 'KeyU', label: 'Poner / quitar silenciador' },
   { id: 'zoom', code: 'KeyZ', label: 'Zoom del francotirador' },
-  { id: 'mute', code: 'KeyM', label: 'Silenciar' }
+  { id: 'mute', code: 'KeyM', label: 'Silenciar' },
+  { id: 'droneAtlas', code: 'KeyJ', label: 'Dron Atlas X1 (lanzar / cámara)' },
+  { id: 'droneHalcon', code: 'KeyK', label: 'Halcón MQ-X (lanzar / cámara)' }
 ]);
 
 export const DEFAULT_SETTINGS = Object.freeze({

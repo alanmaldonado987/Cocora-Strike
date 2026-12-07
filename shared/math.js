@@ -9,6 +9,7 @@ import {
   LAGOON_CONFIG,
   ANIMATION_FEEL_CONFIG
 } from './config.js';
+import { pinchRiverHalfWidth } from './map/bridges.js';
 
 /**
  * Generador pseudoaleatorio determinista (mulberry32) a partir de una semilla entera.
@@ -366,7 +367,8 @@ export function getWaterChannelAt(wz) {
   const baseHalfW = 10.4 + Math.sin(wz * 0.024) * 0.65;
 
   if (wz <= LAGOON_CONFIG.mouthStartZ) {
-    return { centerX, halfWidth: baseHalfW, lagoonFactor: 0, active: true };
+    // Donde un puente lo pide (shared/map/bridges.js, modo 'angosto'), el cauce se estrecha
+    return { centerX, halfWidth: pinchRiverHalfWidth(wz, baseHalfW), lagoonFactor: 0, active: true };
   }
 
   if (wz >= LAGOON_CONFIG.endZ + 6.0) {

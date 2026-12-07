@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { _yAxis, isVisibleInScene } from './common.js';
 
+/** Radio (m) del pasto cercano en calidad baja: menos bloques y llamadas de dibujo, pero el suelo no queda pelado. */
+const LOW_DETAIL_GRASS_RADIUS = 30;
+
 // Luces puntuales: número FIJO en la escena (evita recompilar shaders cuando una luz
 // aparece/desaparece) y solo se encienden las que pueden iluminar algo visible.
 export const MAX_ACTIVE_POINT_LIGHTS = 6;
@@ -72,8 +75,12 @@ export const lightMethods = {
     this.qualityPreset = preset;
     this.applyShadowQuality(preset.shadowMapSize);
     const isLow = Boolean(preset.lowDetail);
+    // El pasto cercano no se apaga en calidad baja (el suelo quedaba pelado al empezar la partida si el equipo iba
+    // justo): solo se acorta su radio
     if (this.groundCover?.group) {
-      this.groundCover.group.visible = !isLow;
+      this.groundCover.group.visible = true;
+      this.groundCover.radiusCap = isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity;
+      this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
     }
     if (this.structuresGroup) {
       this.structuresGroup.traverse((o) => {
@@ -123,8 +130,8 @@ export const lightMethods = {
       this.sunLight.position.copy(_sunSnapped).add(SUN_OFFSET);
     }
 
-    // Pasto y flores: generar/mostrar los bloques cercanos al jugador (desactivado en calidad baja para ahorrar draw calls)
-    if (viewerPos && this.groundCover && !this.qualityPreset?.lowDetail) this.groundCover.update(viewerPos);
+    // Pasto y flores: generar/mostrar los bloques cercanos al jugador (en calidad baja, con menos radio)
+    if (viewerPos && this.groundCover) this.groundCover.update(viewerPos);
     // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
     // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja

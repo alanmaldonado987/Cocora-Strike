@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { lootContents } from './helpers/lootContents.js';
 import { WEAPONS, EXPLOSIVES, HEAVY_WEAPON_IDS, THROWABLE_WEAPON_ID, getWaterDepthAt } from '../shared/mapData.js';
 import { WEAPON_VARIANTS } from '../shared/weaponVariants.js';
 import { WorldTickEncoder, WorldTickDecoder } from '../shared/snapshotCodec.js';
@@ -73,7 +74,7 @@ test('arsenal: cada variante de cada ranura aparece al menos una vez como botín
     // Cada variante al menos una vez (las pesadas y los explosivos, con varias copias)
     assert.equal(new Set(entries.map((e) => `${e.type}|${e.variant}`)).size, total);
     assert.ok(entries.filter((e) => e.type === 'throwable').length >= 3 * WEAPON_VARIANTS.throwable.length);
-    const onMap = new Set(room.loot ? [...room.loot.values()].map((it) => `${it.type}|${it.variant}`) : []);
+    const onMap = new Set(room.loot ? lootContents(room).map((it) => `${it.type}|${it.variant}`) : []);
     for (const e of entries) {
       assert.ok(onMap.has(`${e.type}|${e.variant}`), `no aparece en el mapa: ${e.type} ${e.variant}`);
     }
@@ -101,10 +102,12 @@ test('arsenal: recoger una variante pone su apariencia y un arma blanca cambia l
 test('arsenal: las armas pesadas se recogen con munición propia y se recargan de ella', () => {
   const { room, p } = makeRoom(0);
   try {
-    for (const id of HEAVY_WEAPON_IDS) {
-      assert.equal(room.applyLootToPlayer(p, room.createLootItem(id, p.x, p.y, p.z, false)), true, id);
+    // Una sola arma de dos manos / pesada a la vez (shared/weaponGroups.js): cada una, recogida a mano, cambia la anterior
+    for (const id of [...HEAVY_WEAPON_IDS, 'rocket_launcher']) {
+      assert.equal(room.applyLootToPlayer(p, room.createLootItem(id, p.x, p.y, p.z, false), true), true, id);
       assert.equal(p.weapons[id].unlocked, true, id);
       assert.ok(p.weapons[id].mag > 0, `${id} sin cargador`);
+      assert.equal(HEAVY_WEAPON_IDS.filter((w) => p.weapons[w].unlocked).length, 1, `${id}: una pesada a la vez`);
     }
     const rl = p.weapons.rocket_launcher;
     const reserveBefore = rl.reserve;

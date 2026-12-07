@@ -3,7 +3,7 @@
 // de partida (Esc) y, al elegir una, se equipa al instante con ese modelo.
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 
-/** Ranuras en el orden de las teclas (1–7, 8 pesadas, 9 explosivos, machete). */
+/** Ranuras del arsenal de práctica (en partida: 1 machete, 2 una mano, 3 dos manos / pesadas, 4 bombas). */
 const SLOTS = [
   ['pistol', '1 · Pistola'],
   ['revolver', '2 · Revólver'],

@@ -1,61 +1,103 @@
 // shared/map/destructibleHouses.js
-// Casas de Salento destructibles (modelo Meshy structures/salento_destructible.glb). La casa se divide en una
-// cuadrícula de fragmentos (DH_GRID): cada fragmento tiene sus cajas de colisión (el proxy voxelizado del GLB
-// partido por la cuadrícula) y el cliente corta la malla por los mismos planos. Una explosión destruye los
-// fragmentos cercanos y los que quedan colgando sin apoyo hasta el suelo se caen también.
-// La puerta tallada y las ventanas con postigos (también de Meshy) son puertas/ventanas normales del mapa
-// (map.doors / map.windows, estilo 'meshy_salento'): se abren, se derriban y se rompen con la lógica de siempre.
+// Casas destructibles por fragmentos: las fincas de "Modelos 3D/Elementos 3D/Casas 3D" horneadas con
+// tools/bake_casas_3d.mjs (finca_destructible, finca_modular_v1, finca_modular_v2), las únicas casas del mapa.
+// Cada casa se divide en una cuadrícula de fragmentos (la `grid` de su tipo): cada fragmento tiene sus cajas de
+// colisión (el proxy voxelizado del GLB partido por la cuadrícula) y el cliente corta la malla por los mismos
+// planos. Solo las explosiones destruyen fragmentos (las balas dejan agujeros); los que llegan a 0 se destruyen y
+// los que quedan colgando sin apoyo hasta el suelo se caen también. En los vanos de las hojas de puerta quitadas del
+// modelo se ponen puertas normales del mapa (map.doors); en los de las ventanas, un vidrio que se rompe solo
+// (map.windows) y dos contraventanas que se abren con E (puertas pequeñas). Puertas, vidrios y contraventanas sí
+// se rompen a tiros, cada uno por su lado.
 // Cliente y servidor ejecutan este mismo código con la misma semilla.
 // @ts-check
 
 import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
 import { placeCollisionProxy } from '../physics/collisionProxy.js';
 import { WATER_LEVEL } from '../config.js';
+import { CASAS_3D } from './casas3d.data.js';
 
-export const DESTRUCTIBLE_HOUSE_KEY = 'salento_destructible';
-/** Lado mayor del modelo en metros (mismo valor que ERA_STRUCTURE_MODELS.salento_destructible.size). */
-export const DESTRUCTIBLE_HOUSE_SIZE = 12;
-/** Estilo de puertas y ventanas Meshy de estas casas (structures.js no las dibuja: las dibuja destructibleHouses). */
-export const MESHY_OPENING_STYLE = 'meshy_salento';
-
-/** Cuadrícula de fragmentos en coordenadas del modelo sin girar (base en y = 0, centrado en XZ). */
-export const DH_GRID = Object.freeze({ x0: -6, y0: 0, z0: -5.85, sx: 2.0, sy: 1.95, sz: 1.95, nx: 6, ny: 4, nz: 6 });
 export const DH_CELL_HP = 100;
+/** Estilo de los vidrios de las ventanas de las casas (los dibuja client/js/world/destructibleHouses.js). */
+export const HOUSE_GLASS_STYLE = 'house_glass';
+/** Estilo de las contraventanas: puertas pequeñas del mapa (se abren con E y se rompen a tiros). */
+export const SHUTTER_STYLE = 'house_shutter';
+/** Vida de una contraventana (unos pocos tiros). */
+export const SHUTTER_HP = 40;
+/** Distancia (m) de las contraventanas por fuera del vidrio. */
+const SHUTTER_OFFSET = 0.2;
 
 /**
- * Huecos de la fachada (+Z del modelo). x, y: esquina inferior central; w, h: tamaño del hueco; z: plano de la
- * fachada. La malla de la casa se recorta ahí y se coloca el modelo Meshy de la puerta o la ventana.
+ * POIs donde se levantan casas destructibles (una por entrada; un POI puede repetirse). Los tipos de casa de
+ * casas3d.data.js se reparten en rueda: si hay más tipos que entradas, se sigue dando la vuelta a los POIs para que
+ * todas las casas de la carpeta salgan en el mapa.
  */
-export const DH_OPENINGS = Object.freeze([
-  { kind: 'door', x: -1.97, y: 0.33, w: 1.52, h: 2.0, z: 4.41 },
-  { kind: 'window', x: -3.85, y: 1.0, w: 1.3, h: 0.9, z: 4.41 },
-  { kind: 'window', x: 0.45, y: 1.0, w: 1.3, h: 0.9, z: 4.41 },
-  { kind: 'window', x: 3.75, y: 1.0, w: 1.3, h: 0.9, z: 4.16 }
-]);
+const HOUSE_POIS = ['salento', 'salento', 'fincaOcaso', 'caserioEste', 'fincaPalma', 'bodegaRio', 'puestoNorte', 'puestoSur', 'lumberCamp'];
 
-/** POIs junto a los que se levanta una casa destructible (uno por entrada). */
-const PLAN = ['salento', 'salento', 'fincaPalma', 'bodegaRio'];
+/** Botín de cada casa: tipos preferidos de sus puntos (null: el sorteo de botín decide). */
+const HOUSE_LOOT = [null, null, 'ammo'];
+
+/**
+ * Cuadrícula de fragmentos de ~2 m que cubre un modelo de tamaño dims (base en y = 0, centrado en XZ).
+ * @param {number[]} dims
+ */
+function gridFor(dims) {
+  const [w, h, d] = dims;
+  const nx = Math.max(2, Math.round(w / 2));
+  const ny = Math.max(2, Math.round(h / 2));
+  const nz = Math.max(2, Math.round(d / 2));
+  const r = (v) => Number(v.toFixed(4));
+  return Object.freeze({ x0: r(-w / 2 - 0.05), y0: 0, z0: r(-d / 2 - 0.05), sx: r((w + 0.1) / nx), sy: r((h + 0.05) / ny), sz: r((d + 0.1) / nz), nx, ny, nz });
+}
+
+
+/**
+ * Tipos de casa destructible. size: lado mayor (m, igual que ERA_STRUCTURE_MODELS); dims: tamaño del modelo;
+ * grid: cuadrícula de fragmentos; doors: hojas de puerta quitadas del modelo [x0, y0, z0, x1, y1, z1] donde se
+ * ponen puertas del juego; floorY: altura del piso (la base de las puertas).
+ */
+export const DH_TYPES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(CASAS_3D).map(([key, c]) => [
+      key,
+      Object.freeze({
+        key,
+        size: Math.max(...c.dims),
+        dims: c.dims,
+        grid: gridFor(c.dims),
+        doors: c.doors,
+        windows: c.windows || [],
+        doorStyle: 'door_wood_panel',
+        // Altura del piso: la base de sus puertas (sin puertas, el suelo)
+        floorY: c.doors.length ? Math.min(...c.doors.map((d) => d[1])) : 0
+      })
+    ])
+  )
+);
+
+/** Tipo de una casa (por su clave). */
+export function dhTypeOf(h) {
+  return DH_TYPES[h?.key];
+}
 
 /** @param {number} ix @param {number} iy @param {number} iz */
-export function dhCellIndex(ix, iy, iz) {
-  return (iy * DH_GRID.nz + iz) * DH_GRID.nx + ix;
+export function dhCellIndex(ix, iy, iz, g) {
+  return (iy * g.nz + iz) * g.nx + ix;
 }
 
 /** @param {number} c @returns {[number, number, number]} */
-export function dhCellCoords(c) {
-  const ix = c % DH_GRID.nx;
-  const rest = (c - ix) / DH_GRID.nx;
-  const iz = rest % DH_GRID.nz;
-  return [ix, (rest - iz) / DH_GRID.nz, iz];
+export function dhCellCoords(c, g) {
+  const ix = c % g.nx;
+  const rest = (c - ix) / g.nx;
+  const iz = rest % g.nz;
+  return [ix, (rest - iz) / g.nz, iz];
 }
 
 /** Celda (sin acotar) que contiene un punto local. */
-export function dhCellOf(x, y, z) {
-  const g = DH_GRID;
+export function dhCellOf(x, y, z, g) {
   const ix = Math.min(g.nx - 1, Math.max(0, Math.floor((x - g.x0) / g.sx)));
   const iy = Math.min(g.ny - 1, Math.max(0, Math.floor((y - g.y0) / g.sy)));
   const iz = Math.min(g.nz - 1, Math.max(0, Math.floor((z - g.z0) / g.sz)));
-  return dhCellIndex(ix, iy, iz);
+  return dhCellIndex(ix, iy, iz, g);
 }
 
 /** Cuartos de vuelta (0..3) de un giro rotY. */
@@ -81,32 +123,8 @@ function boxToWorld(h, b) {
   return [Math.min(a.x, c.x), Math.max(a.x, c.x), a.y, c.y, Math.min(a.z, c.z), Math.max(a.z, c.z)];
 }
 
-/** Volumen local que se abre en la colisión para cada hueco (atraviesa el muro). */
-export function openingCarveBox(o) {
-  const y0 = o.kind === 'door' ? 0.3 : o.y;
-  return [o.x - o.w * 0.5, o.x + o.w * 0.5, y0, o.y + o.h, o.z - 0.7, o.z + 0.7];
-}
-
-/** Resta la caja c de b; emite los trozos restantes. */
-function subtract(b, c, emit) {
-  if (c[1] <= b[0] || c[0] >= b[1] || c[3] <= b[2] || c[2] >= b[3] || c[5] <= b[4] || c[4] >= b[5]) {
-    emit(b);
-    return;
-  }
-  const y0 = b[2];
-  const y1 = b[3];
-  let [x0, x1, , , z0, z1] = b;
-  if (c[0] > x0) { emit([x0, c[0], y0, y1, z0, z1]); x0 = c[0]; }
-  if (c[1] < x1) { emit([c[1], x1, y0, y1, z0, z1]); x1 = c[1]; }
-  if (c[4] > z0) { emit([x0, x1, y0, y1, z0, c[4]]); z0 = c[4]; }
-  if (c[5] < z1) { emit([x0, x1, y0, y1, c[5], z1]); z1 = c[5]; }
-  if (c[2] > y0) emit([x0, x1, y0, c[2], z0, z1]);
-  if (c[3] < y1) emit([x0, x1, c[3], y1, z0, z1]);
-}
-
 /** Parte una caja local por los planos de la cuadrícula: devuelve [celda, caja] por trozo. */
-function splitBoxByGrid(b) {
-  const g = DH_GRID;
+function splitBoxByGrid(b, g) {
   /** @type {Array<[number, number[]]>} */
   const out = [];
   const range = (lo, hi, o, s, n) => {
@@ -126,7 +144,7 @@ function splitBoxByGrid(b) {
       for (let ix = ax; ix <= bx; ix++) {
         const x0 = ix === ax ? b[0] : g.x0 + ix * g.sx;
         const x1 = ix === bx ? b[1] : g.x0 + (ix + 1) * g.sx;
-        if (x1 - x0 > 1e-4 && y1 - y0 > 1e-4 && z1 - z0 > 1e-4) out.push([dhCellIndex(ix, iy, iz), [x0, x1, y0, y1, z0, z1]]);
+        if (x1 - x0 > 1e-4 && y1 - y0 > 1e-4 && z1 - z0 > 1e-4) out.push([dhCellIndex(ix, iy, iz, g), [x0, x1, y0, y1, z0, z1]]);
       }
     }
   }
@@ -135,27 +153,30 @@ function splitBoxByGrid(b) {
 
 /**
  * Levanta las casas destructibles junto a sus POIs: nivela la parcela, registra las cajas de colisión por
- * fragmento y añade la puerta y las ventanas Meshy a ctx.doors / ctx.windows.
+ * fragmento, añade sus puertas a ctx.doors, sus vidrios a ctx.windows (con contraventanas en ctx.doors) y su botín.
  * @param {any} ctx contexto de buildStructures
  */
 export function placeDestructibleHouses(ctx) {
-  const { colliders, exclusion, levelRectPlatform, getTerrainHeightAt, doors, windows } = ctx;
-  const proxy = ERA_COLLISION_PROXY.models[DESTRUCTIBLE_HOUSE_KEY];
+  const { colliders, exclusion, levelRectPlatform, getTerrainHeightAt, doors, windows, addLootSpawn } = ctx;
   /** @type {any[]} */
   const houses = [];
-  if (!proxy) return houses;
   let seed = ((ctx.seed ?? 1) * 2246822519 + 97) >>> 0;
   const rng = () => {
     seed = (1664525 * seed + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  const halfW = DESTRUCTIBLE_HOUSE_SIZE * 0.5;
-  const halfD = 11.7 * 0.5;
-  const carves = DH_OPENINGS.map(openingCarveBox);
 
-  for (const poiKey of PLAN) {
+  const types = Object.keys(DH_TYPES).sort();
+  const plan = types.length
+    ? Array.from({ length: Math.max(HOUSE_POIS.length, types.length) }, (_, i) => [HOUSE_POIS[i % HOUSE_POIS.length], types[i % types.length]])
+    : [];
+  for (const [poiKey, typeKey] of plan) {
+    const type = DH_TYPES[typeKey];
+    const proxy = ERA_COLLISION_PROXY.models[typeKey];
     const poi = ctx[poiKey];
-    if (!poi) continue;
+    if (!poi || !type || !proxy) continue;
+    const halfW = type.dims[0] * 0.5;
+    const halfD = type.dims[2] * 0.5;
     const quarter = Math.floor(rng() * 4);
     const rotY = quarter * (Math.PI / 2);
     const halfX = quarter % 2 === 0 ? halfW : halfD;
@@ -164,7 +185,7 @@ export function placeDestructibleHouses(ctx) {
     const startAng = rng() * Math.PI * 2;
     let spot = null;
     for (let ring = 0; ring < 6 && !spot; ring++) {
-      const r = poi.radius * 0.7 + reach + ring * 6;
+      const r = poi.radius * 0.35 + reach + ring * 6;
       for (let k = 0; k < 16 && !spot; k++) {
         const a = startAng + (k / 16) * Math.PI * 2;
         const x = poi.x + Math.cos(a) * r;
@@ -187,7 +208,7 @@ export function placeDestructibleHouses(ctx) {
 
     const h = {
       id: houses.length,
-      key: DESTRUCTIBLE_HOUSE_KEY,
+      key: typeKey,
       x: Number(spot.x.toFixed(3)),
       y: Number(spot.y.toFixed(3)),
       z: Number(spot.z.toFixed(3)),
@@ -198,94 +219,284 @@ export function placeDestructibleHouses(ctx) {
       windowIds: /** @type {string[]} */ ([])
     };
 
-    // Cajas del proxy en metros locales, sin los huecos, partidas por fragmento
+    // Cajas del proxy en metros locales, sin los vanos de las puertas y partidas por fragmento
+    const carves = [...mergeDoorLeaves(type.doors).map(doorwayCarve), ...type.windows.map(windowCarve)];
     placeCollisionProxy(ERA_COLLISION_PROXY, proxy.boxes, { x: 0, y: 0, z: 0, rotY: 0 }, (x0, x1, y0, y1, z0, z1) => {
       let pieces = [[x0, x1, y0, y1, z0, z1]];
-      for (const c of carves) {
+      for (const cv of carves) {
         const next = [];
-        for (const b of pieces) subtract(b, c, (p) => next.push(p));
+        for (const b of pieces) subtractBox(b, cv, (piece) => next.push(piece));
         pieces = next;
       }
-      for (const b of pieces) {
-        for (const [c, sub] of splitBoxByGrid(b)) {
-          let cell = h.cells.get(c);
-          if (!cell) {
-            cell = { c, hp: DH_CELL_HP, destroyed: false, colliders: [], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-            h.cells.set(c, cell);
-          }
-          const w = boxToWorld(h, sub);
-          const walkable = w[3] - w[2] <= 0.6;
-          cell.colliders.push(colliders.addBox(w[0], w[1], w[2], w[3], w[4], w[5], walkable, 'house_chunk', { house: h.id, cell: c }, true));
-          cell.min[0] = Math.min(cell.min[0], w[0]);
-          cell.max[0] = Math.max(cell.max[0], w[1]);
-          cell.min[1] = Math.min(cell.min[1], w[2]);
-          cell.max[1] = Math.max(cell.max[1], w[3]);
-          cell.min[2] = Math.min(cell.min[2], w[4]);
-          cell.max[2] = Math.max(cell.max[2], w[5]);
+      for (const [c, sub] of pieces.flatMap((b) => splitBoxByGrid(b, type.grid))) {
+        let cell = h.cells.get(c);
+        if (!cell) {
+          cell = { c, hp: DH_CELL_HP, destroyed: false, colliders: [], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+          h.cells.set(c, cell);
         }
+        const w = boxToWorld(h, sub);
+        const walkable = w[3] - w[2] <= 0.6;
+        cell.colliders.push(colliders.addBox(w[0], w[1], w[2], w[3], w[4], w[5], walkable, 'house_chunk', { house: h.id, cell: c }, true));
+        cell.min[0] = Math.min(cell.min[0], w[0]);
+        cell.max[0] = Math.max(cell.max[0], w[1]);
+        cell.min[1] = Math.min(cell.min[1], w[2]);
+        cell.max[1] = Math.max(cell.max[1], w[3]);
+        cell.min[2] = Math.min(cell.min[2], w[4]);
+        cell.max[2] = Math.max(cell.max[2], w[5]);
       }
     });
 
-    // Puerta y ventanas Meshy en los huecos de la fachada
     const q = quarterOf(rotY);
-    const axis = q % 2 === 0 ? 'z' : 'x';
-    const outSign = q === 0 || q === 1 ? 1 : -1;
-    for (const o of DH_OPENINGS) {
-      const p = dhLocalToWorld(h, o.x, o.y, o.z);
-      const span = o.w * 0.5 - 0.04;
-      const thin = o.kind === 'door' ? 0.09 : 0.05;
+    // Puertas del juego (se abren con E y se derriban a tiros) en los vanos de las hojas quitadas del modelo
+    for (const d of mergeDoorLeaves(type.doors)) {
+      const [x0, y0, z0, x1, y1, z1] = d;
+      const spansX = x1 - x0 >= z1 - z0; // la hoja corre a lo largo de x local (plano de la puerta normal a z)
+      const cx = (x0 + x1) * 0.5;
+      const cz = (z0 + z1) * 0.5;
+      const p = dhLocalToWorld(h, cx, y0, cz);
+      const worldAxis = spansX === (q % 2 === 0) ? 'z' : 'x';
+      // Hacia afuera: alejándose del centro de la casa por la normal de la hoja
+      const n = spansX ? dhLocalToWorld(h, 0, 0, Math.sign(cz) || 1) : dhLocalToWorld(h, Math.sign(cx) || 1, 0, 0);
+      const out = worldAxis === 'z' ? Math.sign(n.z - h.z) || 1 : Math.sign(n.x - h.x) || 1;
+      const width = Math.max(x1 - x0, z1 - z0);
+      const height = y1 - y0;
+      const span = width * 0.5 - 0.02;
+      const thin = 0.08;
       const colBox =
-        axis === 'z'
-          ? [p.x - span, p.x + span, p.y, p.y + o.h - 0.04, p.z - thin, p.z + thin]
-          : [p.x - thin, p.x + thin, p.y, p.y + o.h - 0.04, p.z - span, p.z + span];
-      if (o.kind === 'door') {
+        worldAxis === 'z'
+          ? [p.x - span, p.x + span, p.y, p.y + height, p.z - thin, p.z + thin]
+          : [p.x - thin, p.x + thin, p.y, p.y + height, p.z - span, p.z + span];
+      const doorId = `door_${doors.length + 1}`;
+      const col = colliders.addBox(colBox[0], colBox[1], colBox[2], colBox[3], colBox[4], colBox[5], false, 'door', { doorId });
+      doors.push({
+        id: doorId,
+        x: Number(p.x.toFixed(3)),
+        y: Number(p.y.toFixed(3)),
+        z: Number(p.z.toFixed(3)),
+        axis: worldAxis,
+        width: Number(width.toFixed(3)),
+        height: Number(height.toFixed(3)),
+        depth: 0.13,
+        outwardSign: out,
+        swingSign: -out,
+        style: type.doorStyle,
+        house: h.id,
+        isBalcony: false,
+        isOpen: false,
+        hp: 90,
+        maxHp: 90,
+        destroyed: false,
+        collider: col
+      });
+      h.doorIds.push(doorId);
+    }
+    // Ventanas: un vidrio que se rompe solo (map.windows) y, si la ventana tenía contraventanas, dos hojas por fuera
+    // que se abren con E y se rompen a tiros (map.doors, estilo SHUTTER_STYLE)
+    for (const w of type.windows) {
+      const [x0, y0, z0, x1, y1, z1, shutters] = w;
+      const spansX = x1 - x0 >= z1 - z0;
+      const cx = (x0 + x1) * 0.5;
+      const cz = (z0 + z1) * 0.5;
+      const width = Math.max(x1 - x0, z1 - z0);
+      const height = y1 - y0;
+      const worldAxis = spansX === (q % 2 === 0) ? 'z' : 'x';
+      const n = spansX ? dhLocalToWorld(h, 0, 0, Math.sign(cz) || 1) : dhLocalToWorld(h, Math.sign(cx) || 1, 0, 0);
+      const out = worldAxis === 'z' ? Math.sign(n.z - h.z) || 1 : Math.sign(n.x - h.x) || 1;
+      const p = dhLocalToWorld(h, cx, y0, cz);
+      const box = (px, pz, span, thin) =>
+        worldAxis === 'z'
+          ? [px - span, px + span, p.y, p.y + height, pz - thin, pz + thin]
+          : [px - thin, px + thin, p.y, p.y + height, pz - span, pz + span];
+      const winId = `win_${windows.length + 1}`;
+      const gb = box(p.x, p.z, width * 0.5, 0.04);
+      const col = colliders.addBox(gb[0], gb[1], gb[2], gb[3], gb[4], gb[5], false, 'window', { windowId: winId });
+      windows.push({
+        id: winId,
+        x: Number(p.x.toFixed(3)),
+        y: Number(p.y.toFixed(3)),
+        z: Number(p.z.toFixed(3)),
+        axis: worldAxis,
+        width: Number(width.toFixed(3)),
+        height: Number(height.toFixed(3)),
+        depth: 0.04,
+        style: HOUSE_GLASS_STYLE,
+        house: h.id,
+        broken: false,
+        collider: col
+      });
+      h.windowIds.push(winId);
+      if (!shutters) continue;
+      // Hojas por fuera del vidrio, colgadas de los lados del vano: la de un lado gira en su borde menor y la del otro
+      // en el mayor (hingeMax); las dos abren hacia afuera
+      const off = SHUTTER_OFFSET * out;
+      const sx = worldAxis === 'x' ? p.x + off : p.x;
+      const sz = worldAxis === 'z' ? p.z + off : p.z;
+      const leaves = width >= 0.8 ? 2 : 1;
+      const leafW = width / leaves;
+      for (let k = 0; k < leaves; k++) {
+        const along = -width * 0.5 + leafW * (k + 0.5);
+        const lx = worldAxis === 'z' ? sx + along : sx;
+        const lz = worldAxis === 'x' ? sz + along : sz;
+        const hingeMax = leaves === 2 && k === 1;
+        const lb = box(lx, lz, leafW * 0.5 - 0.01, 0.04);
         const doorId = `door_${doors.length + 1}`;
-        const col = colliders.addBox(colBox[0], colBox[1], colBox[2], colBox[3], colBox[4], colBox[5], false, 'door', { doorId });
+        const dcol = colliders.addBox(lb[0], lb[1], lb[2], lb[3], lb[4], lb[5], false, 'door', { doorId });
         doors.push({
           id: doorId,
-          x: p.x,
-          y: p.y,
-          z: p.z,
-          axis,
-          width: o.w - 0.08,
-          height: o.h - 0.04,
-          depth: 0.2,
-          outwardSign: outSign,
-          swingSign: -outSign,
-          style: MESHY_OPENING_STYLE,
+          x: Number(lx.toFixed(3)),
+          y: Number(p.y.toFixed(3)),
+          z: Number(lz.toFixed(3)),
+          axis: worldAxis,
+          width: Number((leafW - 0.02).toFixed(3)),
+          height: Number(height.toFixed(3)),
+          depth: 0.06,
+          outwardSign: out,
+          // Hacia afuera: depende del eje y del lado de la bisagra (rotation.y positiva lleva +x hacia -z y +z hacia +x)
+          swingSign: worldAxis === 'z' ? (hingeMax ? out : -out) : hingeMax ? -out : out,
+          hingeMax,
+          style: SHUTTER_STYLE,
+          shutter: true,
+          window: winId,
           house: h.id,
           isBalcony: false,
           isOpen: false,
-          hp: 120,
-          maxHp: 120,
+          hp: SHUTTER_HP,
+          maxHp: SHUTTER_HP,
           destroyed: false,
-          collider: col
+          collider: dcol
         });
         h.doorIds.push(doorId);
-      } else {
-        const winId = `win_${windows.length + 1}`;
-        const col = colliders.addBox(colBox[0], colBox[1], colBox[2], colBox[3], colBox[4], colBox[5], false, 'window', { windowId: winId });
-        windows.push({
-          id: winId,
-          x: p.x,
-          y: p.y,
-          z: p.z,
-          axis,
-          rotY,
-          width: o.w,
-          height: o.h,
-          depth: 0.3,
-          style: MESHY_OPENING_STYLE,
-          house: h.id,
-          broken: false,
-          collider: col
-        });
-        h.windowIds.push(winId);
       }
     }
+
+    // Botín dentro de la casa: sitios con piso y techo, sin muebles ni muros encima, bien repartidos
+    findLootSpots(h, type, colliders).forEach((p, i) => addLootSpawn(p.x, p.y + 0.02, p.z, HOUSE_LOOT[i] ?? null, true));
     houses.push(h);
   }
   return houses;
+}
+
+/**
+ * Hasta HOUSE_LOOT.length puntos de botín dentro de una casa (planta baja): sobre el piso de su colisión, con techo
+ * encima, sin nada en 1,8 m de alto alrededor y separados entre sí. Determinista (recorre una rejilla fija).
+ */
+function findLootSpots(h, type, colliders) {
+  const base = h.y + type.floorY;
+  const [w, , d] = type.dims;
+  const cands = [];
+  for (let lz = -d / 2 + 0.8; lz <= d / 2 - 0.8; lz += 0.5) {
+    for (let lx = -w / 2 + 0.8; lx <= w / 2 - 0.8; lx += 0.5) {
+      const p = dhLocalToWorld(h, lx, 0, lz);
+      const near = colliders.queryNear(p.x, p.z, 1.2);
+      let floor = -Infinity;
+      for (const c of near) {
+        // Piso: una losa de la casa (hasta ~0,95 m de grueso) cuya cara de arriba está a la altura del piso
+        if (c.meta?.house !== h.id || c.maxY - c.minY > 0.95 || c.maxY > base + 0.5 || c.maxY < base - 0.8) continue;
+        if (c.minX <= p.x && c.maxX >= p.x && c.minZ <= p.z && c.maxZ >= p.z) floor = Math.max(floor, c.maxY);
+      }
+      if (!Number.isFinite(floor)) continue;
+      let blocked = false;
+      let roofed = false;
+      for (const c of near) {
+        if (c.enabled === false) continue;
+        const minX = c.minX ?? c.x - c.r;
+        const maxX = c.maxX ?? c.x + c.r;
+        const minZ = c.minZ ?? c.z - c.r;
+        const maxZ = c.maxZ ?? c.z + c.r;
+        if (maxX < p.x - 0.4 || minX > p.x + 0.4 || maxZ < p.z - 0.4 || minZ > p.z + 0.4) continue;
+        if (c.maxY > floor + 0.05 && c.minY < floor + 1.8) blocked = true;
+        else if (c.meta?.house === h.id && c.minY >= floor + 1.8 && c.minY < floor + 6) roofed = true;
+      }
+      if (!blocked && roofed) cands.push({ x: p.x, y: floor, z: p.z, r: Math.hypot(lx, lz) });
+    }
+  }
+  const out = [];
+  cands.sort((a, b) => a.r - b.r);
+  if (cands.length) out.push(cands[0]);
+  // Separados 2 m (menos en casas chicas); si no caben todos, se acepta 1 m
+  let minSep = Math.min(2.0, Math.max(w, d) / 4);
+  while (out.length < HOUSE_LOOT.length) {
+    let best = null;
+    let bestD = minSep;
+    for (const c of cands) {
+      const dmin = Math.min(...out.map((o) => Math.hypot(o.x - c.x, o.z - c.z)));
+      if (dmin > bestD) {
+        bestD = dmin;
+        best = c;
+      }
+    }
+    if (!best) {
+      if (minSep <= 1) break;
+      minSep = 1;
+      continue;
+    }
+    out.push(best);
+  }
+  return out;
+}
+
+/**
+ * Volumen que se abre en la colisión en el vano de una puerta [x0, y0, z0, x1, y1, z1] (coordenadas del modelo): la
+ * hoja con 5 cm de más a los lados, 15 cm más arriba y medio metro a cada lado del muro. Así el redondeo del proxy
+ * (celdas de 25 cm) no deja el paso más angosto que la puerta.
+ * @returns {number[]} caja [x0, x1, y0, y1, z0, z1]
+ */
+function doorwayCarve(d) {
+  const [x0, y0, z0, x1, y1, z1] = d;
+  const spansX = x1 - x0 >= z1 - z0;
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+  return spansX
+    ? [x0 - 0.05, x1 + 0.05, y0 + 0.02, y1 + 0.15, cz - 0.5, cz + 0.5]
+    : [cx - 0.5, cx + 0.5, y0 + 0.02, y1 + 0.15, z0 - 0.05, z1 + 0.05];
+}
+
+/** Resta la caja c de la caja b ([x0, x1, y0, y1, z0, z1]) y emite los trozos que quedan. */
+function subtractBox(b, c, emit) {
+  if (c[1] <= b[0] || c[0] >= b[1] || c[3] <= b[2] || c[2] >= b[3] || c[5] <= b[4] || c[4] >= b[5]) {
+    emit(b);
+    return;
+  }
+  const [, , y0, y1] = b;
+  let [x0, x1, , , z0, z1] = b;
+  if (c[0] > x0) { emit([x0, c[0], y0, y1, z0, z1]); x0 = c[0]; }
+  if (c[1] < x1) { emit([c[1], x1, y0, y1, z0, z1]); x1 = c[1]; }
+  if (c[4] > z0) { emit([x0, x1, y0, y1, z0, c[4]]); z0 = c[4]; }
+  if (c[5] < z1) { emit([x0, x1, y0, y1, c[5], z1]); z1 = c[5]; }
+  if (c[2] > y0) emit([x0, x1, y0, c[2], z0, z1]);
+  if (c[3] < y1) emit([x0, x1, c[3], y1, z0, z1]);
+}
+
+/** Volumen que se abre en la colisión en el vano de una ventana [x0, y0, z0, x1, y1, z1, …]. */
+function windowCarve(w) {
+  const [x0, y0, z0, x1, y1, z1] = w;
+  const spansX = x1 - x0 >= z1 - z0;
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+  return spansX
+    ? [x0 - 0.04, x1 + 0.04, y0, y1, cz - 0.45, cz + 0.45]
+    : [cx - 0.45, cx + 0.45, y0, y1, z0 - 0.04, z1 + 0.04];
+}
+
+/** Junta hojas de puerta vecinas del mismo vano (puertas dobles) en una sola caja. */
+function mergeDoorLeaves(list) {
+  /** @type {number[][]} */
+  const out = [];
+  for (const d of list) {
+    const m = out.find(
+      (o) =>
+        Math.abs(o[1] - d[1]) < 0.05 &&
+        Math.abs(o[4] - d[4]) < 0.05 &&
+        // misma franja delgada y tocándose por el lado largo
+        ((Math.abs(o[2] - d[2]) < 0.06 && Math.abs(o[5] - d[5]) < 0.06 && Math.min(Math.abs(o[3] - d[0]), Math.abs(d[3] - o[0])) < 0.05) ||
+          (Math.abs(o[0] - d[0]) < 0.06 && Math.abs(o[3] - d[3]) < 0.06 && Math.min(Math.abs(o[5] - d[2]), Math.abs(d[5] - o[2])) < 0.05))
+    );
+    if (m) {
+      for (let i = 0; i < 3; i++) m[i] = Math.min(m[i], d[i]);
+      for (let i = 3; i < 6; i++) m[i] = Math.max(m[i], d[i]);
+    } else out.push([...d]);
+  }
+  return out;
 }
 
 /** Distancia de un punto a la caja de mundo de un fragmento. */
@@ -303,24 +514,25 @@ export function distanceToCell(cell, x, y, z) {
  * @returns {number[]} celdas que se derrumban (aún no marcadas)
  */
 export function findUnsupportedCells(h) {
+  const g = dhTypeOf(h).grid;
   const reached = new Set();
   const stack = [];
   for (const cell of h.cells.values()) {
     if (cell.destroyed) continue;
-    if (dhCellCoords(cell.c)[1] === 0) {
+    if (dhCellCoords(cell.c, g)[1] === 0) {
       reached.add(cell.c);
       stack.push(cell.c);
     }
   }
   while (stack.length) {
     const c = /** @type {number} */ (stack.pop());
-    const [ix, iy, iz] = dhCellCoords(c);
+    const [ix, iy, iz] = dhCellCoords(c, g);
     for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
       const nx = ix + dx;
       const ny = iy + dy;
       const nz = iz + dz;
-      if (nx < 0 || ny < 0 || nz < 0 || nx >= DH_GRID.nx || ny >= DH_GRID.ny || nz >= DH_GRID.nz) continue;
-      const n = dhCellIndex(nx, ny, nz);
+      if (nx < 0 || ny < 0 || nz < 0 || nx >= g.nx || ny >= g.ny || nz >= g.nz) continue;
+      const n = dhCellIndex(nx, ny, nz, g);
       if (reached.has(n)) continue;
       const cell = h.cells.get(n);
       if (!cell || cell.destroyed) continue;
@@ -375,58 +587,15 @@ function fan(poly, emit) {
 }
 
 /**
- * Quita de un triángulo el rectángulo de un hueco en la fachada (plano z = o.z) y emite lo que queda.
- * Los triángulos de detalle dentro del hueco (marco pintado, relieve de la puerta) se descartan.
- * @returns {boolean} true si el triángulo se procesó (emitido recortado o descartado)
- */
-function carveOpening(tri, o, emit) {
-  const x0 = o.x - o.w * 0.5;
-  const x1 = o.x + o.w * 0.5;
-  const y0 = o.kind === 'door' ? 0.3 : o.y;
-  const y1 = o.y + o.h;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const v of tri) {
-    minX = Math.min(minX, v[0]); maxX = Math.max(maxX, v[0]);
-    minY = Math.min(minY, v[1]); maxY = Math.max(maxY, v[1]);
-    minZ = Math.min(minZ, v[2]); maxZ = Math.max(maxZ, v[2]);
-  }
-  if (maxX <= x0 || minX >= x1 || maxY <= y0 || minY >= y1) return false;
-  if (minZ > o.z + 0.4 || maxZ < o.z - 0.4) return false;
-  const inPlane = maxZ - minZ < 0.06 && Math.abs((minZ + maxZ) * 0.5 - o.z) < 0.12;
-  if (!inPlane) {
-    const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3;
-    const cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
-    if (cx > x0 && cx < x1 && cy > y0 && cy < y1) return true; // detalle dentro del hueco: fuera
-    return false;
-  }
-  const emitPoly = (p) => p && fan(p, emit);
-  emitPoly(clipPolygon(tri, 0, x0, -1));
-  emitPoly(clipPolygon(tri, 0, x1, 1));
-  const mid = clipPolygon(tri, 0, x0, 1);
-  const mid2 = mid && clipPolygon(mid, 0, x1, -1);
-  if (mid2) {
-    emitPoly(clipPolygon(mid2, 1, y0, -1));
-    emitPoly(clipPolygon(mid2, 1, y1, 1));
-  }
-  return true;
-}
-
-/**
- * Recorta los huecos y parte los triángulos (coordenadas locales del modelo) por la cuadrícula.
+ * Parte los triángulos (coordenadas locales del modelo) por la cuadrícula de fragmentos de su tipo de casa.
  * @param {number[][][]} tris triángulos de vértices [x, y, z, ...]
  * @param {(cell: number, a: number[], b: number[], c: number[]) => void} emit
+ * @param {any} type tipo de casa (DH_TYPES)
  */
-export function fractureTriangles(tris, emit) {
-  const g = DH_GRID;
+export function fractureTriangles(tris, emit, type) {
+  const g = type.grid;
   /** @type {number[][][]} */
-  let list = tris;
-  for (const o of DH_OPENINGS) {
-    const next = [];
-    for (const t of list) {
-      if (!carveOpening(t, o, (a, b, c) => next.push([a, b, c]))) next.push(t);
-    }
-    list = next;
-  }
+  const list = tris;
   const axes = [
     [0, g.x0, g.sx, g.nx],
     [1, g.y0, g.sy, g.ny],
@@ -456,7 +625,7 @@ export function fractureTriangles(tris, emit) {
     for (const p of polys) {
       let cx = 0, cy = 0, cz = 0;
       for (const v of p) { cx += v[0]; cy += v[1]; cz += v[2]; }
-      const cell = dhCellOf(cx / p.length, cy / p.length, cz / p.length);
+      const cell = dhCellOf(cx / p.length, cy / p.length, cz / p.length, g);
       fan(p, (a, b, c) => emit(cell, a, b, c));
     }
   }

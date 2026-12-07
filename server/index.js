@@ -196,6 +196,10 @@ io.on('connection', (socket) => {
   on(C2S.VEHICLE_EXIT, () => room.handleVehicleExit(socket.id));
   on(C2S.VEHICLE_SEAT, () => room.handleVehicleSeat(socket.id));
   on(C2S.VEHICLE_FLIP, ({ vehicleId }) => room.handleVehicleFlip(socket.id, vehicleId));
+  // Drones (server/room/drones.js): J/K, mando y disparo del Halcón
+  on(C2S.DRONE_USE, ({ type }) => room.handleDroneUse(socket.id, type));
+  on(C2S.DRONE_INPUT, (data) => room.handleDroneInput(socket.id, data));
+  on(C2S.DRONE_FIRE, (data) => room.handleDroneFire(socket.id, data));
 
   socket.on('disconnect', (reason) => {
     // Corte de red (no cierre voluntario): se espera un poco por si vuelve con el mismo id

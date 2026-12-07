@@ -14,7 +14,6 @@ import {
   buildColonialRoofTilesGeo,
   buildColonialGablesGeo,
   buildColonialRailingGeo,
-  buildCleanStoneBridge,
   buildExternalCocoraSignGroup
 } from '/Modelos%203D/cocoraModels.js';
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
@@ -24,13 +23,14 @@ import { createCocoraModel } from './cocoraAssets.js';
 import { buildFittedWindowGroup, getLoadedDoorPrototypes } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
-import { MESHY_OPENING_STYLE } from '/shared/map/destructibleHouses.js';
 import {
   consolidationKey,
   getConsolidatedMaterial,
   consolidatedAttributeNames,
   bakeMaterialAttributes
 } from './materialConsolidation.js';
+import { HOUSE_GLASS_STYLE } from '/shared/map/destructibleHouses.js';
+import { createFallenSoldier, isSoldierModelReady } from '../player/soldierAvatar.js';
 
 /**
  * Funde las mallas de un grupo por material, en coordenadas del propio grupo (para piezas que se animan juntas,
@@ -94,6 +94,27 @@ export const structureMethods = {
       this.structuresGroup,
       this.addLightAnchor.bind(this)
     );
+    // Los militares caídos del mapa anterior (comparten geometría con los avatares: se quitan sin liberar)
+    for (const s of this.fallenSoldiers || []) s.removeFromParent();
+    this.fallenSoldiers = null;
+  },
+
+  /**
+   * Militares caídos junto al helicóptero estrellado (map.helicopterWreck.fallen). Se ponen cuando el modelo del
+   * soldado ya cargó; hasta entonces el mundo lo vuelve a intentar en cada fotograma.
+   */
+  placeFallenSoldiers(wreck) {
+    if (!isSoldierModelReady()) return;
+    this.fallenSoldiers = wreck.fallen.map((f, i) => {
+      const s = createFallenSoldier(i);
+      if (!s) return null;
+      s.position.set(f.x, f.y, f.z);
+      s.rotation.y = f.yaw;
+      s.updateMatrixWorld(true);
+      // En la escena, no en structuresGroup: comparte geometría y esqueleto con los avatares y no se libera con el mapa
+      this.scene.add(s);
+      return s;
+    }).filter(Boolean);
   },
 
   /** Igual que buildRealisticStructuresAndPOIsSteps, de corrido. */
@@ -126,34 +147,11 @@ export const structureMethods = {
     this.buildCocoraMonument(map.cocoraMonument, stoneMat);
     this.buildCrashedHelicopter(map.helicopterWreck);
 
-    // Fuente circular en Plaza de Salento
-    const plazaY = map.getTerrainHeightAt ? map.getTerrainHeightAt(56, 4) : map.getGroundHeightAt(56, 4);
-    const fountain = new THREE.Group();
-    fountain.position.set(56, plazaY, 4);
-    const basin = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.7, 0.72, 16), stoneMat);
-    basin.position.y = 0.36;
-    basin.castShadow = true;
-    basin.receiveShadow = true;
-    const fWater = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.15, 2.15, 0.08, 16),
-      new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.12, metalness: 0.35 })
-    );
-    fWater.position.y = 0.70;
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.55, 1.8, 12), stoneMat);
-    pedestal.position.y = 0.90;
-    pedestal.castShadow = true;
-    fountain.add(basin, fWater, pedestal);
-    this.structuresGroup.add(fountain);
+    // La Plaza de Salento tiene el árbol de Navidad gigante (map.christmasTree): se dibuja con las edificaciones de
+    // época (addEraStructures) y lo anima updateChristmasTree
 
-    // 4 Puentes de Piedra Reparados ("Modelos 3D/": sin wireframe/contornos negros sucios ni bloques desfasados)
-    yield;
-    for (const br of map.bridges) {
-      const cleanBridge = buildCleanStoneBridge(br, map);
-      cleanBridge.traverse((o) => {
-        if (o.isMesh && o.material) this.sharedMaterials.add(o.material);
-      });
-      this.structuresGroup.add(cleanBridge);
-    }
+    // Los puentes son modelos de "Modelos 3D/Elementos 3D/Puentes": se dibujan con las edificaciones de época
+    // (map.eraStructures, addEraStructures)
 
     // Cuevas Rocosas Explorables
     const caveRockGeo = perturbGeometry(new THREE.DodecahedronGeometry(1.0, 1), 0.22, 141);
@@ -838,9 +836,9 @@ export const structureMethods = {
     );
     yield;
     for (const d of map.doors || []) {
-      if (d.style === MESHY_OPENING_STYLE) continue; // casas destructibles: destructibleHouses.js
       const pivot = new THREE.Group();
-      const halfW = d.width * 0.5;
+      // La bisagra va en el borde menor de la hoja (o en el mayor si hingeMax: la hoja derecha de una contraventana)
+      const halfW = d.width * 0.5 * (d.hingeMax ? -1 : 1);
       if (d.axis === 'z') {
         pivot.position.set(d.x - halfW, d.y, d.z);
       } else {
@@ -864,7 +862,7 @@ export const structureMethods = {
     let winIdx = 0;
     this.windowBatcher = new WindowBatcher(this.structuresGroup);
     for (const w of map.windows || []) {
-      if (w.style === MESHY_OPENING_STYLE) continue;
+      if (w.style === HOUSE_GLASS_STYLE) continue; // vidrios de las casas: destructibleHouses.js
       const frameHex = shutterPalette[winIdx % shutterPalette.length];
       winIdx++;
       const { group: wg } = buildFittedWindowGroup(w, frameHex, this.sharedMaterials);
@@ -873,7 +871,7 @@ export const structureMethods = {
     }
     this.windowBatcher.build();
     for (const w of map.windows || []) {
-      if (w.broken) this.windowBatcher.setVisible(w.id, false);
+      if (w.broken && w.style !== HOUSE_GLASS_STYLE) this.windowBatcher.setVisible(w.id, false);
     }
 
     yield;
@@ -907,6 +905,9 @@ export const structureMethods = {
       model.updateMatrixWorld(true);
       this.structuresGroup.add(model);
       this.eraModels.push(model);
+      if (e.key === 'arbol_navidad') this.setupChristmasTree(model, map.christmasTree);
+      // Puentes destructibles: el modelo se parte en sus tramos (client/js/world/bridges.js)
+      if (e.bridge !== undefined) this.setupBridgeSections(model, e.bridge);
     }
   },
 
@@ -1098,16 +1099,6 @@ export const structureMethods = {
     d.destroyed = Boolean(payload.destroyed);
     if (d.collider) d.collider.enabled = !d.isOpen && !d.destroyed;
 
-    if (entry.meshy) {
-      if (d.destroyed) {
-        if (justDestroyed) this.knockDownMeshyDoor(entry, spawnDebris);
-        if (justDestroyed && spawnDebris) this.spawnDoorBreakFX(d.x, d.y + 1.1, d.z);
-      } else {
-        entry.pivot.visible = true;
-        entry.targetAngle = d.isOpen ? entry.meshy.swing : 0;
-      }
-      return;
-    }
     if (d.destroyed) {
       this.doorBatcher?.setVisible(entry.batchIndex, false);
       if (justDestroyed && spawnDebris) {
@@ -1125,11 +1116,8 @@ export const structureMethods = {
       const isBrk = set.has(id);
       entry.data.broken = isBrk;
       if (entry.data.collider) entry.data.collider.enabled = !isBrk;
-      if (entry.meshy) {
-        if (isBrk) this.breakMeshyWindow(id, false);
-        continue;
-      }
-      this.windowBatcher?.setVisible(id, !isBrk);
+      if (entry.glassMesh) entry.glassMesh.visible = !isBrk;
+      else this.windowBatcher?.setVisible(id, !isBrk);
     }
   },
 
@@ -1139,7 +1127,7 @@ export const structureMethods = {
     if (!entry) return;
     entry.data.broken = true;
     if (entry.data.collider) entry.data.collider.enabled = false;
-    if (entry.meshy) this.breakMeshyWindow(payload.windowId, spawnFX);
+    if (entry.glassMesh) entry.glassMesh.visible = false;
     else this.windowBatcher?.setVisible(payload.windowId, false);
     if (spawnFX) {
       this.spawnWindowShatterFX(

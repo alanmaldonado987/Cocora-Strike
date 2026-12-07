@@ -159,6 +159,18 @@ export class NetworkManager {
       this.callbacks.onCrateTaken?.(data);
     });
 
+    s.on(S2C.GIFT_OPENED, (data) => {
+      this.callbacks.onGiftOpened?.(data);
+    });
+
+    // Drones (server/room/drones.js)
+    s.on(S2C.DRONES, (data) => this.callbacks.onDrones?.(data));
+    s.on(S2C.DRONE_ITEMS, (data) => this.callbacks.onDroneItems?.(data));
+    s.on(S2C.DRONE_DESTROYED, (data) => this.callbacks.onDroneDestroyed?.(data));
+    s.on(S2C.DRONE_FIRED, (data) => this.callbacks.onDroneFired?.(data));
+    // Puentes (server/room/bridges.js): cayeron tramos
+    s.on(S2C.BRIDGE_DAMAGED, (data) => this.callbacks.onBridgeDamaged?.(data));
+
     s.on(S2C.AIRDROP_INBOUND, (data) => {
       this.callbacks.onAirdropInbound?.(data);
     });
@@ -804,6 +816,21 @@ export class NetworkManager {
 
   vehicleSeat() {
     this.socket.emit(C2S.VEHICLE_SEAT);
+  }
+
+  /** J / K: despliega el dron guardado o entra / sale de su cámara. */
+  droneUse(type) {
+    this.socket.emit(C2S.DRONE_USE, { type });
+  }
+
+  /** Mando del dron que se controla (20 por segundo). */
+  droneInput(input) {
+    this.socket.emit(C2S.DRONE_INPUT, input);
+  }
+
+  /** Disparo del Halcón hacia donde apunta su cámara. */
+  droneFire(weapon, dir) {
+    this.socket.emit(C2S.DRONE_FIRE, { weapon, dir });
   }
 
   vehicleFlip(vehicleId) {

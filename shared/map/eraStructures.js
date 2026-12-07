@@ -9,7 +9,48 @@
 
 import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
 import { placeCollisionProxy } from '../physics/collisionProxy.js';
+import { addOrientedBox } from './orientedBox.js';
+import { CASAS_3D } from './casas3d.data.js';
+import { PUENTES_3D } from './puentes3d.data.js';
+import { bridgeSectionCuts } from './bridges.js';
+import { EVENTOS_3D } from './eventos3d.data.js';
 
+/** Alto final (m, del piso a la punta) de los modelos de evento: el árbol de Navidad mide 100 m. */
+export const EVENT_HEIGHTS = Object.freeze({ arbol_navidad: 100 });
+
+/**
+ * Modelos cuya colisión para moverse sale solo de algunas piezas (tools/build_collision_proxy.mjs), por nombre de nodo:
+ * - solid: pisos que se vuelven cajas (plataformas, escalones de llegada), siempre enteros;
+ * - ringRails: baranda circular (la de la copa): una pared delgada continua a su radio donde el modelo la tiene;
+ * - rails: barandales y columnas que se vuelven cajas, menos las que quedan sobre un peldaño a la altura de la cabeza;
+ * - treads: escaleras: cada peldaño (sus caras de pisar) se vuelve una caja orientada, y por fuera lleva baranda;
+ * - cylinders: piezas que se vuelven una pila de cilindros por dentro de su silueta (follaje y tronco), sin tapar las
+ *   escaleras;
+ * - props: adornos sólidos (cajas), elegidos por el grupo del modelo al que pertenecen;
+ * - roots: raíces: celdas de 1 m donde su parte de abajo queda cerca del piso del modelo (`roots` del proxy). El árbol entero daba ~186 000 cajas por las agujas, las luces y los adornos.
+ */
+export const ERA_PROXY_PARTS = Object.freeze({
+  arbol_navidad: {
+    solid: /^(Escalones_llegada_copa|Plataforma_copa|Plataforma_estrella|Anillo_paseo_copa|Borde_plataforma_copa|Borde_anillo_copa|Tablones_plataforma)/,
+    // Barandales, la columna de la cima y el paseo alrededor de la copa (anillo, sus bordes y los tablones): cajas,
+    // salvo encima de los peldaños a la altura de la cabeza (por ahí suben las escaleras)
+    rails: /^Tronco_cima/,
+    // Baranda de la copa (barras delgadas que la colisión por cubos atrapaba a medias): una pared delgada continua a su
+    // radio, tramo a tramo, donde el modelo tiene baranda
+    ringRails: /^Barandal_copa$/,
+    // Adornos de la copa que no se atraviesan: Papá Noel, los regalos, el letrero, la corona, los bastones, las bancas y
+    // las mesas (por grupo del modelo: sus piezas tienen otros nombres)
+    props: /^(Papa_Noel|Regalo_\d|Letrero_|Corona_copa|Lazo_corona|Baston_caramelo|Banco_\d|Mesa_\d)/,
+    // Peldaños de las escaleras en espiral: una caja orientada por peldaño, con baranda por fuera
+    treads: /^Escalera_raiz/,
+    cylinders: /^(Nucleo_Follaje|Tronco_central)/,
+    // Raíces: dónde bajan cerca del piso (shared/map/buildings.js levanta ahí la tierra para que salgan de ella)
+    roots: /^Raices$/
+  }
+});
+
+/** Grosor máximo (m) de una caja de los modelos de ERA_PROXY_PARTS (plataformas) para pisarla. */
+const PARTS_WALKABLE_THICKNESS = 1.2;
 /** Grosor máximo (m) de una caja del proxy para tratarla como superficie transitable (piso, porche, techo). */
 const PROXY_WALKABLE_THICKNESS = 0.6;
 
@@ -39,8 +80,18 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
   hacienda_courtyard: { dims: [12.0, 4.378, 6.917], size: 12.0 },
   terracotta_cottages: { dims: [13.5, 4.331, 5.884], size: 13.5 },
   colonial_park: { dims: [12.838, 2.157, 13.0], size: 13.0 },
-  // Casa de Salento destructible (Meshy): no se coloca aquí sino en destructibleHouses.js, por fragmentos
-  salento_destructible: { dims: [12.0, 7.671, 11.692], size: 12.0 },
+  // Casas de "Modelos 3D/Elementos 3D/Casas 3D" (npm run casas): no se colocan aquí sino en destructibleHouses.js,
+  // destructibles por fragmentos. Se registran solas desde shared/map/casas3d.data.js.
+  ...Object.fromEntries(Object.entries(CASAS_3D).map(([key, c]) => [key, { dims: c.dims, size: Math.max(...c.dims) }])),
+  // Puentes de "Modelos 3D/Elementos 3D/Puentes" (npm run puentes): los coloca shared/map/buildings.js en los cruces
+  ...Object.fromEntries(Object.entries(PUENTES_3D).map(([key, c]) => [key, { dims: c.dims, size: Math.max(...c.dims) }])),
+  // Decorado de eventos de "Modelos 3D/Elementos 3D/Evento Navidad" (npm run eventos): los coloca buildings.js
+  ...Object.fromEntries(Object.entries(EVENTOS_3D).map(([key, c]) => {
+    // Alto pedido del piso a la punta (el modelo puede tener raíces o follaje por debajo del piso: `ground`)
+    const h = /** @type {Record<string, number>} */ (EVENT_HEIGHTS)[key];
+    const above = c.dims[1] - (c.ground ?? 0);
+    return [key, { dims: c.dims, size: Math.max(...c.dims) * (h ? h / above : 1), ground: c.ground ?? 0 }];
+  })),
   // Modelos de CocoraStrikeUnity (tools/import_unity_assets.mjs)
   ruined_house: { dims: [0.95, 0.55, 0.94], size: 10 },
   uh1h_wreck: { dims: [0.96, 0.28, 0.19], size: 14 },
@@ -90,7 +141,10 @@ export function subtractBox(b, c, emit) {
 
 /** Coloca el proxy de un modelo con sus huecos. */
 function placeProxyWithCarves(key, proxy, placement, emitBox) {
-  const carves = (ERA_COLLISION_CARVES[key] || []).map((c) => carveToWorld(c, placement));
+  // Huecos fijos (ERA_COLLISION_CARVES) y los que calcula el horneado de la colisión (huecos de escalera del árbol)
+  const fromProxy = [];
+  for (let i = 0; i + 5 < (proxy.carves?.length || 0); i += 6) fromProxy.push(proxy.carves.slice(i, i + 6));
+  const carves = [...(ERA_COLLISION_CARVES[key] || []), ...fromProxy].map((c) => carveToWorld(c, placement));
   placeCollisionProxy(ERA_COLLISION_PROXY, proxy.boxes, placement, (x0, x1, y0, y1, z0, z1) => {
     let pieces = [[x0, x1, y0, y1, z0, z1]];
     for (const c of carves) {
@@ -100,6 +154,60 @@ function placeProxyWithCarves(key, proxy, placement, emitBox) {
     }
     for (const b of pieces) emitBox(b[0], b[1], b[2], b[3], b[4], b[5]);
   });
+}
+
+/**
+ * Cilindros del proxy (follaje y tronco de ERA_PROXY_PARTS): [cx, cz, y0, y1, r, ...] en el espacio del modelo, girados por
+ * cuartos de vuelta como las cajas.
+ * @param {{ cylinders?: number[] }} proxy
+ * @param {{ x: number, y: number, z: number, rotY: number }} p
+ * @param {(x: number, z: number, r: number, y0: number, y1: number) => void} emit
+ */
+function placeProxyCylinders(proxy, p, emit) {
+  const c = proxy.cylinders;
+  if (!c) return;
+  const q = ((Math.round(p.rotY / (Math.PI / 2)) % 4) + 4) % 4;
+  for (let i = 0; i < c.length; i += 5) {
+    const lx = c[i];
+    const lz = c[i + 1];
+    const x = q === 0 ? lx : q === 1 ? lz : q === 2 ? -lx : -lz;
+    const z = q === 0 ? lz : q === 1 ? -lx : q === 2 ? -lz : lx;
+    emit(p.x + x, p.z + z, c[i + 4], p.y + c[i + 2], p.y + c[i + 3]);
+  }
+}
+
+/** Alto (m) de la baranda de las escaleras del proxy y su grosor. */
+const TREAD_RAIL_H = 1.1;
+const TREAD_RAIL_HALF = 0.08;
+
+/**
+ * Peldaños del proxy (escaleras de ERA_PROXY_PARTS): [cx, cz, yaw, hx, hz, yTop, ...] en el espacio del modelo (el eje
+ * local X es radial, hacia afuera). Emite la tabla del peldaño (transitable) y la baranda en su borde exterior.
+ * @param {{ treads?: number[] }} proxy
+ * @param {{ x: number, y: number, z: number, rotY: number }} p
+ * @param {(x: number, z: number, yaw: number, hx: number, hz: number, y0: number, y1: number, walkable: boolean) => void} emit
+ */
+function placeProxyTreads(proxy, p, emit) {
+  const t = proxy.treads;
+  if (!t) return;
+  const q = ((Math.round(p.rotY / (Math.PI / 2)) % 4) + 4) % 4;
+  const rot = (lx, lz) => [q === 0 ? lx : q === 1 ? lz : q === 2 ? -lx : -lz, q === 0 ? lz : q === 1 ? -lx : q === 2 ? -lz : lx];
+  // El primer metro de las escaleras va sin baranda: se sube por el costado desde el piso
+  let lowest = Infinity;
+  for (let i = 5; i < t.length; i += 6) lowest = Math.min(lowest, t[i]);
+  for (let i = 0; i < t.length; i += 6) {
+    const [x, z] = rot(t[i], t[i + 1]);
+    const yaw = t[i + 2] + q * (Math.PI / 2);
+    const hx = t[i + 3];
+    const hz = t[i + 4];
+    const top = p.y + t[i + 5];
+    emit(p.x + x, p.z + z, yaw, hx, hz, top - 0.3, top, true);
+    if (t[i + 5] < lowest + 1) continue;
+    // Baranda: en el borde exterior del peldaño (el eje local X apunta a (cos yaw, -sin yaw))
+    const ox = Math.cos(yaw) * (hx + TREAD_RAIL_HALF);
+    const oz = -Math.sin(yaw) * (hx + TREAD_RAIL_HALF);
+    emit(p.x + x + ox, p.z + z + oz, yaw, TREAD_RAIL_HALF, hz, top, top + TREAD_RAIL_H, false);
+  }
 }
 
 /**
@@ -161,11 +269,42 @@ export function placeEraStructures(ctx) {
     const meta = { era: out.length, key: f.key };
     const proxy = ERA_COLLISION_PROXY.models[f.key];
     if (proxy) {
+      // Modelos de ERA_PROXY_PARTS (árbol de Navidad): solo trae pisos y barandas, así que sus losas de hasta
+      // PARTS_WALKABLE_THICKNESS m (la plataforma de la copa: 0,6 m) también se pisan
+      const walkMax = f.key in ERA_PROXY_PARTS ? PARTS_WALKABLE_THICKNESS : PROXY_WALKABLE_THICKNESS;
+      // Puentes: cada caja se corta en los bordes de los tramos destructibles y lleva su tramo en meta
+      const cuts = f.bridge !== undefined ? bridgeSectionCuts(f.x, w) : null;
       placeProxyWithCarves(f.key, proxy, { x: f.x, y: f.y, z: f.z, rotY: f.rotY }, (x0, x1, y0, y1, z0, z1) => {
-        colliders.addBox(x0, x1, y0, y1, z0, z1, y1 - y0 <= PROXY_WALKABLE_THICKNESS, 'era_structure', meta, true);
+        const walk = y1 - y0 <= walkMax;
+        if (!cuts) {
+          colliders.addBox(x0, x1, y0, y1, z0, z1, walk, 'era_structure', meta, true);
+          return;
+        }
+        for (let k = 0; k < cuts.length - 1; k++) {
+          const a = Math.max(x0, k === 0 ? -Infinity : cuts[k]);
+          const b = Math.min(x1, k === cuts.length - 2 ? Infinity : cuts[k + 1]);
+          if (b - a < 1e-6) continue;
+          colliders.addBox(a, b, y0, y1, z0, z1, walk, 'era_structure', { ...meta, bridge: f.bridge, section: k }, true);
+        }
       });
+      placeProxyCylinders(proxy, f, (x, z, r, y0, y1) => colliders.addCylinder(x, z, r, y0, y1, 'era_structure', meta));
+      placeProxyTreads(proxy, f, (x, z, yaw, hx, hz, y0, y1, walkable) => {
+        for (const c of addOrientedBox(colliders, x, z, hx, hz, yaw, y0, y1, walkable, 'era_structure')) c.meta = meta;
+      });
+      // Baranda de la copa: [cx, cz, yaw, hx, hz, y0, y1, ...] (ver ERA_PROXY_PARTS.ringRails)
+      const walls = proxy.walls || [];
+      for (let i = 0; i + 6 < walls.length; i += 7) {
+        const q = ((Math.round(f.rotY / (Math.PI / 2)) % 4) + 4) % 4;
+        const lx = walls[i];
+        const lz = walls[i + 1];
+        const x = q === 0 ? lx : q === 1 ? lz : q === 2 ? -lx : -lz;
+        const z = q === 0 ? lz : q === 1 ? -lx : q === 2 ? -lz : lx;
+        for (const c of addOrientedBox(colliders, f.x + x, f.z + z, walls[i + 3], walls[i + 4], walls[i + 2] + q * (Math.PI / 2), f.y + walls[i + 5], f.y + walls[i + 6], false, 'era_structure')) c.meta = meta;
+      }
     }
-    out.push({ key: f.key, x: f.x, y: f.y, z: f.z, rotY: f.rotY, w, h, d });
+    const placed = { key: f.key, x: f.x, y: f.y, z: f.z, rotY: f.rotY, w, h, d };
+    if (f.bridge !== undefined) placed.bridge = f.bridge;
+    out.push(placed);
   }
   for (const [poiKey, keys] of PLAN) {
     const poi = ctx[poiKey];

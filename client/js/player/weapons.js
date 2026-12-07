@@ -10,7 +10,6 @@ import { createWeaponVariantMesh } from './weaponVariants.js';
 import {
   WEAPONS,
   WEAPON_SLOTS,
-  HEAVY_WEAPON_IDS,
   WEAPON_FEEL_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
@@ -24,6 +23,7 @@ import {
   DEPLOY_CONFIG
 } from '/shared/mapData.js';
 import { DeployAimPreview } from './deployAim.js';
+import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { createJavelinLock, findLockCandidate, stepJavelinLock } from '/shared/javelinLock.js';
 import {
   SIGHTS,
@@ -198,19 +198,25 @@ export const weaponMethods = {
   },
 
   /** Tecla 8: pasa a la siguiente arma pesada que se tenga (ametralladoras, lanzacohetes, morteros). */
-  cycleHeavyWeapon() {
-    const owned = HEAVY_WEAPON_IDS.filter((w) => this.weapons[w]?.unlocked);
+  /**
+   * Teclas 2 (una mano) y 3 (dos manos / pesada): saca el arma de ese grupo. Normalmente se lleva una sola; con todo
+   * el arsenal (práctica, «Arsenal completo») pulsar otra vez pasa a la siguiente del grupo.
+   * @param {'oneHand' | 'twoHand'} group
+   */
+  cycleWeaponGroup(group) {
+    const ids = group === 'oneHand' ? ONE_HAND_WEAPON_IDS : TWO_HAND_WEAPON_IDS;
+    const owned = ids.filter((w) => this.weapons[w]?.unlocked);
     if (owned.length === 0) return;
     const idx = owned.indexOf(this.equipped);
     const next = owned[(idx + 1) % owned.length];
     this.trySwitchWeapon(next);
-    // Las pesadas comparten la tecla 8: se avisa cuál va y que hay más
     if (owned.length > 1) {
-      this.onDeployHint?.(`🔁 ${WEAPONS[next]?.name || next} (${owned.indexOf(next) + 1}/${owned.length}) · pulsa 8 otra vez para la siguiente pesada`);
+      const key = group === 'oneHand' ? 2 : 3;
+      this.onDeployHint?.(`🔁 ${WEAPONS[next]?.name || next} (${owned.indexOf(next) + 1}/${owned.length}) · pulsa ${key} otra vez para la siguiente`);
     }
   },
 
-  /** Tecla 9: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
+  /** Tecla 4: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
   selectOrCycleThrowable() {
     const owned = WEAPON_VARIANTS.throwable.map((v) => v.id).filter((t) => (this.throwables?.[t] || 0) > 0);
     if (owned.length === 0) return;

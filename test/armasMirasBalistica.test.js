@@ -34,6 +34,7 @@ import { computeRecoilKick, applyRecoilShot, RECOIL_BURST_RESET_SEC } from '../s
 import { GameRoom } from '../server/gameRoom.js';
 import { sightCatalogEntries, pickSightLootType } from '../server/room/loot.js';
 import { RETICLE_SVG } from '../client/js/ui/reticles.js';
+import { findOpenField } from './helpers/mapSpots.js';
 
 const FIREARMS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2'];
 
@@ -160,9 +161,8 @@ test('servidor: la caída de daño por distancia reduce el daño de un disparo r
   const shooter = room.createFreshParticipant('a', 'A');
   const near = room.createFreshParticipant('b', 'B');
   const far = room.createFreshParticipant('c', 'C');
-  // Campo abierto al norte, dos blancos a distinta distancia en líneas distintas
-  const sx = 100;
-  const sz = -150;
+  // Campo abierto al norte (sin muros ni árboles en los primeros 10 m), dos blancos a distinta distancia
+  const { x: sx, z: sz } = findOpenField(room.map, { len: 10, halfW: 4 });
   const sy = room.map.getTerrainHeightAt(sx, sz);
   Object.assign(shooter, { alive: true, state: 'ground', x: sx, y: sy, z: sz, equipped: 'smg' });
   shooter.weapons.smg.unlocked = true;

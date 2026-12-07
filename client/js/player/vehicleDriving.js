@@ -162,8 +162,11 @@ export const vehicleDrivingMethods = {
   syncVehicleFromServer(me, vehRow) {
     if (me.state === PLAYER_STATE.VEHICLE && me.vehicleId) {
       const changed = this.vehicleId !== me.vehicleId || this.seat !== me.seat;
+      const boarding = !this.vehicleId;
       this.vehicleId = me.vehicleId;
       this.seat = me.seat ?? 0;
+      // Subir a un asiento sin arma: la recarga que sonaba se corta
+      if (boarding && !this.seatIsArmed?.()) this.audio?.cancelReload?.();
       if (this.seat !== 0) this.vehiclePred = null;
       else if (vehRow && (changed || !this.vehiclePred)) {
         this.vehiclePred = vehicleStateFromRow(vehRow, createVehicleState(vehRow.type, vehRow.x, vehRow.y, vehRow.z, vehRow.heading));

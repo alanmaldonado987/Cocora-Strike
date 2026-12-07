@@ -285,6 +285,7 @@ export class LocalPlayerController {
     if (this.medkits <= 0 && this.bandages <= 0) return;
     this.endSlide();
     this.reloading = false;
+    this.audio?.cancelReload?.();
     this.onHealRequest?.(preferredType);
   }
 

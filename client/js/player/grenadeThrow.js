@@ -61,7 +61,7 @@ export const grenadeThrowMethods = {
     this.detonatePending = false;
     this.fpRig?.pressDetonator?.();
     this.avatar?.triggerDetonator?.(); // en tercera persona (y para quien mire al propio avatar)
-    this.audio?.playGrenadePin?.(); // clic de la palanca (la tarea 19 pondrá el suyo)
+    this.audio?.playDetonatorClick?.(); // la palanca del detonador
     this.onDetonateRequest?.();
     return true;
   },

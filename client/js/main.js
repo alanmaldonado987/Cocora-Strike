@@ -1064,12 +1064,12 @@ const net = new NetworkManager(scene, {
 
   onExplosion(data) {
     explosivesFx.explode(data);
-    const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);    // Fallida (la espoleta aún no se había armado): un golpe seco, sin estallido ni sacudida
+    const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
+    // Fallida (la espoleta aún no se había armado): un golpe seco, sin estallido ni sacudida
     if (data.kind === 'dud') {
       audio.playGrenadeBounce?.(dist, data);
       return;
     }
-
     if (data.kind === 'smoke') audio.playSmokeGrenade?.(dist, data);
     else if (data.kind === 'fire') audio.playMolotov?.(dist, data);
     else audio.playExplosion(dist, data);

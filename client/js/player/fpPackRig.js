@@ -25,11 +25,12 @@ import { SIGHTS } from '/shared/sights.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpMaterialFromSource, applyFirstPersonMaterials, releaseFirstPersonMaterial } from './fpWeaponMaterial.js';
 import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
+import { dampClipKick } from './fpClipKick.js';
 import { createSuppressorModel } from './suppressorModel.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
-import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack } from './fpPackState.js';
+import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack, packAim } from './fpPackState.js';
 import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
 import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMount.js';
 import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
@@ -55,6 +56,9 @@ const BASE = '/assets/models/fp/';
  *    los guantes y las mangas (pistola, revólver), la garganta de la culata (escopeta) y el cajón (subfusil) y se veía
  *    su interior (materiales a una cara); con 5 cm se ven enteros por debajo de la línea de mira.
  *  - recoil: escala del retroceso por código (el M4 ya trae el golpe del arma en su clip `fire`).
+ *  - kick: fracción del golpe del clip `fire` en brazos y arma que se conserva (fpClipKick.js; las piezas del arma
+ *    hacen su recorrido entero): la pistola y el revólver de DJMaesen acercaban el arma a la cámara / la hacían saltar
+ *    ~9 cm, muy fuerte con nuestra cámara (informe de la tarea 14a).
  *  - mount: dónde apoya la óptica si el arma no tiene riel (AKM): sobre la tapa del cajón, medido en el GLB con la
  *    malla AK en reposo (alza = 0; `along` hacia la boca, `height` hacia arriba, m). La tapa queda ~1 cm por debajo del
  *    fondo de la ranura del alza entre 5 y 26 cm detrás de ella; la base va 1.2 cm por encima, sobre el riel de la
@@ -113,6 +117,7 @@ export const PACK_VIEW = Object.freeze({
     adsNear: 0.05,
     opticRelief: 0.3,
     recoil: 0.25,
+    kick: 0.5,
     mount: Object.freeze({ along: 0.035, height: -0.003 }),
     bolt: null
   }),
@@ -128,6 +133,7 @@ export const PACK_VIEW = Object.freeze({
     adsNear: 0.05,
     opticRelief: 0.3,
     recoil: 0.3,
+    kick: 0.5,
     mount: Object.freeze({ along: 0.12, height: -0.005 }),
     bolt: null
   }),
@@ -395,6 +401,11 @@ export class FpPackRig {
     this.actions = new Map();
     /** @type {Map<string, THREE.AnimationAction>} segunda acción del mismo clip (reinicio con fundido) */
     this.altActions = new Map();
+    // Golpe del disparo más suave (PACK_VIEW.kick): con la escena aún en su pose de reposo
+    if (this.view.kick !== undefined) {
+      const fire = gltf.animations.find((c) => c.name === 'fire');
+      if (fire) dampClipKick(fire, this.scene, this.scene.getObjectByName(meta.weapon?.node), this.view.kick);
+    }
     for (const clip of gltf.animations) if (this.clips[clip.name] > 0) this.actions.set(clip.name, this.mixer.clipAction(clip));
     this.state = createPackState();
     this._serial = -1;
@@ -767,10 +778,12 @@ export class FpPackRig {
 
   /**
    * Giro y posición del rig dentro del pivote del viewmodel: en cadera identidad (el pivote está en la empuñadura) y
-   * al apuntar la pose que centra la línea de mira.
+   * al apuntar la pose que centra la línea de mira. Apuntar con el arma ya subida corta lo que quede del sacar
+   * (fpPackState.packAim: la comprobación de la recámara movería el arma delante de la mira).
    * @param {number} adsBlend 0..1
    */
   pose(adsBlend) {
+    if (adsBlend > 0.05) packAim(this.state, this.clips);
     const r = this.root;
     if (adsBlend > 1e-4) r.quaternion.slerpQuaternions(IDENTITY_Q, this.adsQuat, adsBlend);
     else r.quaternion.identity();

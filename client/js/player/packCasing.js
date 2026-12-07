@@ -45,7 +45,8 @@ export function packCasingDelay(slot, clips, cycleSec, played = true) {
  * Progreso de la recarga (0..1) en que caen los casquillos (revólver): el instante del extractor dentro de la fase del
  * clip que los expulsa; null si la recarga no va por fases o la ranura no tiene ese instante.
  * @param {string} slot
- * @param {{ clip: string, from: number, to: number }[] | null | undefined} phases fases de la recarga (fpPackState)
+ * @param {{ clip: string, from: number, to: number, t0?: number, t1?: number }[] | null | undefined} phases fases de la
+ *   recarga (fpPackState; [t0, t1] = tramo del clip que suena en la fase, por defecto el clip entero)
  * @param {Record<string, number> | null | undefined} clips
  * @returns {number | null}
  */
@@ -55,5 +56,7 @@ export function packCasingDropProgress(slot, phases, clips) {
   const ph = phases.find((p) => p.clip === e.clip);
   const dur = clips[e.clip] || 0;
   if (!ph || !(dur > 0)) return null;
-  return ph.from + (ph.to - ph.from) * Math.min(1, e.at / dur);
+  const t0 = ph.t0 ?? 0;
+  const t1 = ph.t1 ?? dur;
+  return ph.from + (ph.to - ph.from) * Math.min(1, Math.max(0, (e.at - t0) / Math.max(1e-6, t1 - t0)));
 }

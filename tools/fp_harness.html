@@ -1209,6 +1209,47 @@ window.heavyTp = async (cfg) => {
   fx.reset();
   return { log, pngs };
 };
+// M2 emplazada en primera persona (tarea 18, fpMount.js): el avatar con la M2 en su trípode (cuerpo oculto), la cámara en
+// el ojo tras el alza mirando por la cuna y los brazos del pack en las empuñaduras de pala. pitch (rad), reload (0..1,
+// -1 = no), fire (s tras un disparo), blend (entrada 0..1), side: además una vista de lado del artillero y sus brazos
+window.mountFp = async (cfg) => {
+  const { pitch = 0, reload = -1, blend = 1, fov = 50 } = cfg;
+  if (!tp || tp.character !== 'auto') { if (tp) world.remove(tp.root); tp = createVoxelAvatar('T', 0, false, null, 'auto'); tp.character = 'auto'; world.add(tp.root); }
+  tp.root.position.set(0, 0, -3); tp.root.rotation.set(0, Math.PI + (cfg.yaw || 0), 0);
+  tp.setWeapon('hmg_m2');
+  tp.setDeployLoaded(true);
+  tp.setMountView(true);
+  const dt = 1 / 60;
+  for (let i = 0; i < 150; i++) tp.animate(i * 0.02, 'ground', 'hmg_m2', pitch, 'deployed', dt, false, false, false, 0, reload, null);
+  if (cfg.fire !== undefined) { tp.triggerFireEffect(false); for (let i = 0; i < Math.round(cfg.fire * 60); i++) tp.animate(i * 0.02, 'ground', 'hmg_m2', pitch, 'deployed', dt, false, false, false, 0, reload, null); }
+  tp.root.updateMatrixWorld(true);
+  const prop = tp.getTripodProp();
+  const eye = new THREE.Vector3();
+  if (!prop || !tp.getMountSight(eye)) return { error: 'sin trípode' };
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(prop.userData.cradle.getWorldQuaternion(new THREE.Quaternion()));
+  cam.fov = fov; cam.up.set(0, 1, 0); cam.position.copy(eye); cam.lookAt(eye.clone().add(fwd)); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  await rig.ensurePackArms();
+  rig.setWeapon('hmg_m2', true);
+  const info2 = { visible: true, state: 'ground', mount: { prop, blend, reloading: reload >= 0 }, driveCamera: cam, aimingZoom: true };
+  for (let i = 0; i < 30; i++) rig.update(dt, info2);
+  const pngs = [];
+  renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer);
+  pngs.push(['fp', renderer.domElement.toDataURL('image/png')]);
+  if (cfg.side) {
+    // De lado (el cuerpo oculto, solo el arma; los brazos del viewmodel van en la cámara: se dibujan en su sitio del mundo
+    // pasando la escena del viewmodel con la cámara del juego como padre)
+    tp.setMountView(false);
+    for (let i = 0; i < 2; i++) tp.animate(i * 0.02, 'ground', 'hmg_m2', pitch, 'deployed', dt, false, false, false, 0, reload, null);
+    const side = new THREE.PerspectiveCamera(40, W / H, 0.05, 100);
+    side.position.copy(eye).add(new THREE.Vector3(1.8, 0.3, 0.6)); side.lookAt(eye.clone().addScaledVector(fwd, 0.4)); side.updateMatrixWorld();
+    renderer.autoClear = true; renderer.render(world, side);
+    pngs.push(['tp', renderer.domElement.toDataURL('image/png')]);
+    tp.setMountView(true);
+  }
+  // La cámara vuelve a mirar al frente
+  cam.up.set(0, 1, 0); cam.rotation.set(0, 0, 0); cam.fov = 78; cam.position.set(0, 1.62, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  return { eye: eye.toArray().map((x) => +x.toFixed(3)), fwd: fwd.toArray().map((x) => +x.toFixed(3)), pngs };
+};
 window.evalShot = async (cfg) => (0, eval)(cfg.code);
 window.ready = true;
 </script></body></html>

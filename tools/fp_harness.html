@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { FirstPersonWeaponRig } from '/js/player/viewmodel.js';
 import { preloadSoldierModel, createFirstPersonArms } from '/js/player/soldierAvatar.js';
 import { createVoxelAvatar } from '/js/player/avatar.js';
-import { preloadWeaponVariantSources, createWeaponVariantMesh } from '/js/player/weaponVariants.js';
+import { createWeaponVariantMesh } from '/js/player/weaponVariants.js';
 import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { preloadAttachmentModels } from '/js/player/attachmentModels.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
@@ -35,7 +35,7 @@ const W = innerWidth, H = innerHeight;
 const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
 renderer.setSize(W, H);
 document.body.appendChild(renderer.domElement);
-await Promise.all([preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources(), preloadAttachmentModels()]);
+await Promise.all([preloadCocoraModels(), preloadSoldierModel(), preloadAttachmentModels()]);
 
 // Mundo mínimo: cielo, suelo y unos blancos para ver el zoom y la línea de mira
 const world = new THREE.Scene();

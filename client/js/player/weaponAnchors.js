@@ -48,7 +48,7 @@ export function measureWeapon(root, slot) {
   const box = new THREE.Box3();
   const tmp = new THREE.Box3();
   root.traverse((o) => {
-    if (!o.isMesh || !o.visible || o.userData.isOptic || o.userData.isKit) return;
+    if (!o.isMesh || !o.visible || o.userData.isOptic) return;
     if (skip.some((s) => under(o, s))) return;
     meshes.push(o);
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();

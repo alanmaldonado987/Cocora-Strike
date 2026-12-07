@@ -61,7 +61,6 @@ import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
 import { SIGHTS } from '/shared/sights.js';
-import { preloadWeaponVariantSources, warmWeaponVariantTemplates } from './player/weaponVariants.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
@@ -149,7 +148,6 @@ const preloadJobs = [
   preloadOpeningsAssets(),
   preloadParachuteModels(),
   preloadSoldierModel(),
-  preloadWeaponVariantSources(),
   preloadTerrainTextures(),
   preloadGroundCoverTextures(),
   physicsReady
@@ -1474,8 +1472,6 @@ localPlayer.onCameraModeChanged = (mode) => {
 
 // Armería: apariencia de armas elegida por el jugador (guardada en el navegador y sincronizada por red)
 localPlayer.setWeaponSkins(loadSavedWeaponSkins());
-// Precalentar en segundo plano las armas procedurales (bots y rivales pueden usar cualquier apariencia)
-warmWeaponVariantTemplates(Object.values(localPlayer.weaponSkins));
 // Lobby principal: menú (modos, paneles, perfil) y el personaje elegido en 3D en el centro
 const mainMenu = createMainMenu({ ui, audio });
 // Modo Equipos: panel de la sala (bandos y opciones) e interfaz en partida (marcador, aliados, revivir)

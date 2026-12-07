@@ -31,7 +31,7 @@ import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
   sampleBoxReload, createBoxSample, boxReloadPhases, settleBoxSample, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample,
-  needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
+  needsLighter, sampleLight, createLightSample, stepLightTime
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
 import { fpThrowMethods } from './fpThrow.js';

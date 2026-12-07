@@ -27,6 +27,7 @@ import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleMod
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
 import { tracerVisualStart, toViewLocal, pinnedTracerStart } from '/js/player/muzzleProject.js';
 import { createGunFx } from '/js/world/gunFx.js';
+import { setArmsOutfit, armsOutfitPending } from '/js/player/fpArmsOutfit.js';
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
 
 const W = innerWidth, H = innerHeight;
@@ -73,6 +74,8 @@ window.fpShot = async (cfg) => {
   const { weapon = 'fists', sight = 'iron', ads = false, sprint = false, moving = false, reload = -1, steps = 90, fov = 78 } = cfg;
   if (tp) { world.remove(tp.root); tp = null; }
   legacyMode(cfg);
+  // character / colorIdx: ropa de los brazos (fpArmsOutfit.js; 'none' = los del pack tal cual, sin dar = la que haya)
+  if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
   // lowDetail: arma en mano en calidad baja (sin mapa de entorno)
   rig.setLowDetail(!!cfg.lowDetail);
   if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [weapon]: cfg.skin });
@@ -165,6 +168,9 @@ window.fpShot = async (cfg) => {
     const n = Math.round(cfg.cycle * (weapon === 'sniper' ? 0.95 : 0.55) * 60);
     for (let i = 0; i < n; i++) rig.update(dt, info);
   }
+  // sightLate: la mira se monta ahora, con el clip a medias (recarga, disparo): la primera óptica del pack en la página
+  // hace la copia plegada del alza del M4 en ese momento
+  if (cfg.sightLate) { rig.setSight(weapon, cfg.sightLate); rig.update(dt, info); }
   renderer.autoClear = true;
   renderer.render(world, cam);
   rig.render(renderer);
@@ -264,6 +270,29 @@ window.perfShot = async (cfg) => {
   for (let i = 3; i < all.length; i += 4) if (all[i] > 0) covered++;
   renderer.setClearColor(prevColor, prevAlpha);
   return { coverage: +(covered / (W * H)).toFixed(3), msPerFrame: +ms.toFixed(2), updateMs: +(upd / frames).toFixed(3), fps: +(1000 / ms).toFixed(1), vmCalls: info0.calls, vmTriangles: info0.triangles, pack: rig.activePack?.slot ?? null };
+};
+// Tarea 15: cambiar la ropa de los brazos (fpArmsOutfit.js) personaje por personaje con el arma en mano: tiempo del
+// cambio y del fotograma siguiente, y programas de la GPU nuevos (deben ser 0: solo cambian uniformes)
+window.outfitSwitchShot = async (cfg) => {
+  await window.fpShot({ ...cfg, steps: 30 });
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const px = new Uint8Array(4);
+  const frame = () => { rig.update(1 / 60, info); renderer.autoClear = true; renderer.clear(); rig.render(renderer); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+  for (let i = 0; i < 10; i++) frame();
+  const programs0 = renderer.info.programs?.length ?? 0;
+  const out = [];
+  for (const c of cfg.characters || []) {
+    const t0 = performance.now();
+    setArmsOutfit(c, 0);
+    const tSet = performance.now() - t0;
+    for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 20));
+    const t1 = performance.now();
+    frame();
+    out.push({ c, setMs: +tSet.toFixed(3), frameMs: +(performance.now() - t1).toFixed(2) });
+  }
+  return { gpu, programs: programs0, programsNew: (renderer.info.programs?.length ?? 0) - programs0, out };
 };
 // Primer plano de una mano de los brazos de primera persona (después de un fpShot con el arma): cámara a `dist` m de la
 // muñeca en la dirección `dir` (ejes de la cámara del arma: +X derecha, +Y arriba, +Z hacia atrás)
@@ -365,8 +394,11 @@ window.vehicleShot = async (cfg) => {
 // Tercera persona: avatar con arma delante de la cámara
 window.tpShot = async (cfg) => {
   const { weapon = 'assault_rifle', yaw = 0.6, dist = 2.6, h = 1.2, aim = true, steps = 40, move = 0, crouch = false, mode = 'idle', speed = 0, side = 0 } = cfg;
+  // character: personaje de shared/loadout.js (tarea 15: referencia de la ropa de los brazos)
+  if (tp && tp.character !== (cfg.character || 'auto')) { world.remove(tp.root); tp = null; }
   if (!tp) {
-    tp = createVoxelAvatar('T', 0, false, null, 'auto');
+    tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+    tp.character = cfg.character || 'auto';
     world.add(tp.root);
   }
   tp.setWeapon(weapon);

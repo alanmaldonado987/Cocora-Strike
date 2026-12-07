@@ -16,20 +16,21 @@ import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
 import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
 import { adsRecoil, adsNearPlane } from './adsView.js';
-import { opticSeat, createOpticMount } from './opticMount.js';
+import { opticSeat, seatBase, createOpticMount } from './opticMount.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
 import { projectViewmodelPoint } from './muzzleProject.js';
 import { packCasingDelay, packCasingDropProgress } from './packCasing.js';
 import { applyFirstPersonMaterials, setFirstPersonLowDetail, isFirstPersonLowDetail } from './fpWeaponMaterial.js';
+import { outfitMaskOf } from './fpArmsOutfit.js';
 import { hasFpPack, prefetchFpFiles, FpPackRig, fpPackMeta, loadFpBytes, parseFpGltf, loadMeta } from './fpPackRig.js';
 import { fpViewFor, fpDrawnView } from './fpPackState.js';
 import { BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, buildPriority, pickBuild, canStartBuild, keepPack, spareToEvict, retryDue } from './fpPackQueue.js';
 import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor } from './fpArms.js';
 import {
-  sampleBoxReload, createBoxSample, sampleRocketReload, sampleTubeReload, createRocketSample,
+  sampleBoxReload, createBoxSample, boxReloadPhases, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample,
   needsLighter, sampleLight, createLightSample, stepLightTime, ROCKET_RELOAD
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
@@ -209,8 +210,6 @@ const _flameMat = {
   inner: new THREE.MeshBasicMaterial({ color: '#ffc04a', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
 };
 const _lighterMat = new THREE.MeshStandardMaterial({ color: '#1e40af', roughness: 0.45, metalness: 0.1 });
-// Caja de cinta de la M249 (recarga con los brazos del pack): bolsa de lona verde oliva
-const _boxMat = new THREE.MeshStandardMaterial({ color: '#4b5320', roughness: 0.85, metalness: 0 });
 const _healMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.9, metalness: 0 });
 const _healGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1);
 const _healA = new THREE.Vector3();
@@ -387,6 +386,11 @@ export class FirstPersonWeaponRig {
     this.bobTime = 0;
     this.recoilZ = 0;
     this.recoilPitch = 0;
+    // Plano cercano al apuntar (updateNearPlane): el de la mira, el punto de la mira que sigue al arma y su distancia al
+    // ojo en reposo apuntando (los pone update; render puede llegar antes)
+    this._nearAds = FP_NEAR;
+    this._nearRef = null;
+    this._nearRelief = 0;
     this.meleeProgress = 0;
     this.flashTimer = 0;
     // Packs animados de primera persona (brazos + arma, fpPackRig.js): clave -> { rig, failed }; el rig se construye al
@@ -426,7 +430,7 @@ export class FirstPersonWeaponRig {
     this.reloadGrip = null;
     this._rocketMag = null; // cohetes en el tubo del RPG-7 (info.magAmmo; rocketLoad.rocketShown)
     this._rocketShown = createRocketShown();
-    this.boxProp = null;
+    // M249 (tarea 7): la caja vieja que cae al soltarla (velocidad, m/s, y altura en el espacio del arma, m)
     this.boxVel = 0;
     this.boxFall = 0;
     this.setWeapon('fists', true);
@@ -446,7 +450,7 @@ export class FirstPersonWeaponRig {
         this.camera.add(arms.root);
         arms.setLowDetail(isFirstPersonLowDetail());
         const tex = new Set();
-        for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) if (t) tex.add(t);
+        for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, outfitMaskOf(m)]) if (t) tex.add(t);
         await this.warmRig(arms.root, [...tex], afterFrame, null, null);
         this.packArms = arms;
         return arms;
@@ -714,7 +718,7 @@ export class FirstPersonWeaponRig {
       const cur = this.sightMount[e.slot];
       if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
       if (this.suppressorMount[e.slot]) rig.setSuppressor(true);
-      await this.warmRig(rig.root, rig.textures(), () => this.buildSlice(e), T, () => e.evicted);
+      await this.warmRig(rig.root, rig.uploadTextures(), () => this.buildSlice(e), T, () => e.evicted);
       if (e.evicted) return;
       e.rig = rig;
       rig = null;
@@ -1044,7 +1048,7 @@ export class FirstPersonWeaponRig {
       this.setSuppressor(k, false);
       // Utilería de geometría compartida colgada del arma (cargador y caja de recarga): fuera antes de liberarla
       const om = old.userData.weaponMesh;
-      for (const p of [this.propMag, this.boxProp]) if (p && p.parent === om) p.removeFromParent();
+      if (this.propMag?.parent === om) this.propMag.removeFromParent();
       if (om?.userData.rocket) om.userData.rocket.prop.removeFromParent();
       disposeWeaponMesh(old.userData.weaponMesh, isSharedArmasV1Geometry);
       old.removeFromParent();
@@ -1511,7 +1515,8 @@ export class FirstPersonWeaponRig {
       if (mount) {
         mount = applyFirstPersonMaterials(mount, true);
         mount.scale.setScalar(k);
-        mount.position.set(a.sightX, a.sightTop, a.mountZ);
+        // Con base (opticMount: AK-47 y escopeta 870 de nuestros modelos), la montura sube sobre el lomo real del arma
+        mount.position.set(a.sightX, a.sightTop + seatBase(this.skins[weaponId]) * k, a.mountZ);
         mesh.add(mount);
       }
       this.sightMount[weaponId] = { id: sightId, obj, mount, liftLocal, alongLocal, adsAddMs: spec.adsTimeAddMs || 0, adsHide: opticParts(obj)?.adsHide || null };
@@ -2387,12 +2392,16 @@ export class FirstPersonWeaponRig {
    */
   sampleArmsReload(slot, p, support, wMesh, dt) {
     if (slot === 'lmg_m60') {
+      // M249 (tarea 7): caja, cinta y tapa de verdad (piezas del GLB) con las fases del plan (táctica o en vacío)
+      const parts = this.m249Parts(wMesh);
       if (p < 0) {
-        if (this.boxProp) this.boxProp.visible = false;
+        if (parts) this.updateBoxParts(null, parts, dt);
         return null;
       }
-      const s = sampleBoxReload(p, support, this.boxSample);
-      this.updateBoxProp(s, wMesh, dt);
+      const plan = this.lastReloadPlan;
+      const reloadMs = WEAPONS.lmg_m60.reloadMs;
+      const s = sampleBoxReload(p, support, this.boxSample, boxReloadPhases(plan?.kind || 'tactical', plan?.durationMs || reloadMs, reloadMs));
+      if (parts) this.updateBoxParts(s, parts, dt);
       return s;
     }
     if (slot === 'rocket_launcher') {
@@ -2448,31 +2457,77 @@ export class FirstPersonWeaponRig {
     return ud.rocket;
   }
 
-  /** Caja de cinta de la M249 en la mano izquierda durante la recarga (la vieja cae al soltarla). */
-  updateBoxProp(s, wMesh, dt) {
-    if (!this.boxProp) {
-      this.boxProp = new THREE.Mesh(_kitGeo, _boxMat);
-      this.boxProp.scale.set(0.07, 0.15, 0.12);
+  /**
+   * M249 (tarea 7): piezas sueltas del GLB que mueve la recarga (una vez por arma, en userData). La caja con su cinta
+   * cuelga de un grupo con el origen en el agarre de la mano (BOX_POINTS.box, espacio del arma) y la tapa de otro en su
+   * bisagra (borde delantero de arriba); `fall` = copia de la caja con su cinta (misma geometría y material) para la
+   * vieja que cae mientras la mano coge la nueva. null si el modelo no trae las piezas.
+   */
+  m249Parts(wMesh) {
+    const ud = wMesh.userData;
+    if (ud.m249Parts !== undefined) return ud.m249Parts;
+    const box = wMesh.getObjectByName('box');
+    const cover = wMesh.getObjectByName('cover');
+    if (!box || !cover) return (ud.m249Parts = null);
+    wMesh.updateMatrixWorld(true);
+    const holder = new THREE.Group();
+    holder.position.set(BOX_POINTS.box.x, BOX_POINTS.box.y, BOX_POINTS.box.z);
+    wMesh.add(holder);
+    holder.updateMatrixWorld(true);
+    for (const name of ['box', 'belt', 'belt_links']) {
+      const o = wMesh.getObjectByName(name);
+      if (o) holder.attach(o);
     }
-    const box = this.boxProp;
-    if (!s.prop) {
-      box.visible = false;
-      this.boxVel = 0;
-      this.boxFall = 0;
-      return;
+    // Bisagra de la tapa: su borde de arriba hacia la boca (+Z), medido en el espacio del arma
+    const inv = _fpM1.copy(wMesh.matrixWorld).invert();
+    const cb = new THREE.Box3().setFromObject(cover).applyMatrix4(inv);
+    const hinge = new THREE.Group();
+    hinge.position.set((cb.min.x + cb.max.x) / 2, cb.max.y, cb.max.z);
+    wMesh.add(hinge);
+    hinge.updateMatrixWorld(true);
+    hinge.attach(cover);
+    const fall = holder.clone();
+    fall.visible = false;
+    wMesh.add(fall);
+    ud.m249Parts = { holder, hinge, fall };
+    return ud.m249Parts;
+  }
+
+  /**
+   * Coloca la caja (en su sitio o en la mano), la vieja que cae y la tapa según la muestra de la recarga (null = sin
+   * recargar: todo en su sitio). Sin asignaciones.
+   */
+  updateBoxParts(s, parts, dt) {
+    const { holder, hinge, fall } = parts;
+    const gx = BOX_POINTS.box.x, gy = BOX_POINTS.box.y, gz = BOX_POINTS.box.z;
+    if (!s || s.box === 'seated') {
+      holder.position.set(gx, gy, gz);
+      holder.rotation.z = 0;
+      holder.visible = true;
+    } else if (s.box === 'hand') {
+      holder.position.set(gx + s.boxOffset.x, gy + s.boxOffset.y, gz + s.boxOffset.z);
+      holder.rotation.z = s.boxRoll;
+      holder.visible = true;
+    } else {
+      holder.visible = false;
     }
-    if (box.parent !== wMesh) wMesh.add(box);
-    box.visible = true;
-    if (s.prop === 2) {
+    // La vieja: sale de donde la soltó la mano (el grupo de la caja guarda el último fotograma en la mano) y cae;
+    // desaparece al coger la nueva
+    if (s && s.prop === 2) {
+      if (!fall.visible) {
+        fall.position.copy(holder.position);
+        fall.rotation.copy(holder.rotation);
+        this.boxVel = 0;
+        this.boxFall = holder.position.y;
+        fall.visible = true;
+      }
       this.boxVel += 9.8 * dt;
       this.boxFall -= this.boxVel * dt;
-    } else {
-      this.boxVel = 0;
-      this.boxFall = 0;
+      fall.position.y = this.boxFall;
+    } else if (fall.visible) {
+      fall.visible = false;
     }
-    // En la palma (la mano la coge por el lado izquierdo del arma)
-    const h = s.hand;
-    box.position.set(h.x - 0.045, h.y - 0.02 + this.boxFall, h.z);
+    hinge.rotation.x = s ? s.cover * COVER_OPEN_RAD : 0;
   }
 
   /** Oculta el mechero y las llamas (otra arma, curándose, conduciendo). */
@@ -2731,7 +2786,7 @@ export class FirstPersonWeaponRig {
       ref.getWorldPosition(_fpNearV).applyMatrix4(this.camera.matrixWorldInverse);
       depth = -_fpNearV.z;
     }
-    const near = adsNearPlane(FP_NEAR, this._nearAds ?? FP_NEAR, b, this._nearRelief, depth);
+    const near = adsNearPlane(FP_NEAR, this._nearAds, b, this._nearRelief, depth);
     if (Math.abs(this.camera.near - near) > 1e-4) {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();

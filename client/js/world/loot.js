@@ -10,6 +10,7 @@ import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from '.
 import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVariants.js';
 import { measureWeapon } from '../player/weaponAnchors.js';
 import { setIronSightsFolded } from '../player/ironSights.js';
+import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
 import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
@@ -97,8 +98,22 @@ export function mountLootAttachments(model, slot, modelKey, item) {
         if (o.userData?.isReticle) o.visible = false;
       });
       obj.scale.setScalar(k);
-      obj.position.set(a.sightX, a.sightTop + (obj.userData.below || 0) * k, a.mountZ);
+      // Asiento como en mano (opticMount.js, tarea 7): la M249 sobre el riel de su asa y el AK-47 y la escopeta con su
+      // montura, sin hundirse ni flotar sobre el lomo real del arma; el resto, en el riel medido como siempre
+      // (los asientos van por variante de nuestro modelo: sin variante, la de la ranura; nunca los de los packs)
+      const seatKey = String(modelKey).startsWith('glb:') ? modelKey : DEFAULT_WEAPON_SKINS[slot] || '';
+      const seat = opticSeat(seatKey, obj.userData.rear || 0);
+      obj.position.set(a.sightX, a.sightTop + (seat.lift + (obj.userData.below || 0)) * k, a.mountZ + seat.along * k);
       model.add(obj);
+      const mount = seat.mount ? createOpticMount(seat.mount) : null;
+      if (mount) {
+        // Geometría y material compartidos por todas las monturas: que no se liberen con el arma del suelo
+        markSharedCocoraResource(mount.geometry);
+        markSharedCocoraResource(mount.material);
+        mount.scale.setScalar(k);
+        mount.position.set(a.sightX, a.sightTop + seatBase(seatKey) * k, a.mountZ);
+        model.add(mount);
+      }
       setIronSightsFolded(model, true);
     }
   }

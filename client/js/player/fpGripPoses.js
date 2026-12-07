@@ -97,6 +97,9 @@ export const POSE_RECIPES = Object.freeze({
   grenade: { R: [['pistol'], ['pistol', 1, 'point', 'middle'], ['flat', 0.2]], L: [['mag']] },
   // Caja (cargador de la M249, cohete, botiquín) en la mano
   mag: { L: [['mag']], R: [['pistol'], ['flat', 0.2]] },
+  // Caja grande por su costado (la de cinta de la M249, 34 cm de ancho): palma plana contra ella y los dedos a medio
+  // cerrar por su borde de abajo
+  boxside: { L: [['flat'], ['mag', 0.45]], R: [['flat'], ['mag', 0.45]] },
   // Pinza: anilla del seguro, cerrojo, tapa
   pinch: { L: [['pinch']], R: [['pinch']] },
   // Índice y pulgar sobre una pieza fina (anilla de la granada, bala)

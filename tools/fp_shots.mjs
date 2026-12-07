@@ -56,7 +56,7 @@ await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 
 const JOB_FN = {
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
   throw: 'throwSeq', rocket: 'rocketSeq',
-  perf: 'perfShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
+  perf: 'perfShot', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {
   const fn = JOB_FN[j.kind] || 'fpShot';

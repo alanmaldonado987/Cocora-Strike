@@ -6,8 +6,9 @@
 //
 // Puntos de la mano izquierda en el espacio del arma (+Z hacia la boca, +Y arriba, +X a la izquierda del tirador, m) y
 // con smoothstep entre fases (sin saltos).
-//  - M249 (sampleBoxReload): ladear el arma, abrir la tapa, caja vieja abajo y fuera, caja nueva arriba y dentro, cinta
-//    en la bandeja, cerrar la tapa de un golpe y volver al guardamanos.
+//  - M249 (sampleBoxReload, tarea 7: con su caja, cinta y tapa de verdad): ladear el arma, abrir la tapa, caja vieja abajo
+//    y fuera, caja nueva arriba y dentro, cinta en la bandeja, cerrar la tapa de un golpe, en vacío tirar de la manija y
+//    volver al guardamanos.
 //  - RPG-7 (sampleRocketReload): la izquierda deja la empuñadura delantera, baja a por el cohete, lo trae a la boca y lo
 //    mete por delante; el cohete montado se ve solo desde que entra (rocket: 'none' | 'hand' | 'mounted').
 //  - Javelin (sampleTubeReload): baja el lanzador, la izquierda trae el tubo nuevo por debajo y lo encaja.
@@ -27,81 +28,179 @@ const set3 = (o, x, y, z) => {
 const lerp3 = (out, a, b, t) => set3(out, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
 const P = (x, y, z) => Object.freeze({ x, y, z });
 
-/** Fases de la recarga de la M249 (fracción de la recarga del servidor). */
-export const BOX_RELOAD = Object.freeze({
-  toCover: 0.1, open: 0.18, toBox: 0.3, out: 0.42, pick: 0.52, in: 0.64, belt: 0.73, toClose: 0.79, close: 0.85
+// ---- M249 (tarea 7): caja de cinta, cinta y tapa de alimentación de verdad (piezas del GLB: box, belt, cover) ----
+
+/**
+ * Momento de cada fase de la recarga de la M249 en ms para una recarga del servidor de `base` ms
+ * (WEAPONS.lmg_m60.reloadMs): mano a la tapa, tapa arriba, mano a la caja, caja vieja fuera, coger la nueva, nueva
+ * dentro, cinta en la bandeja, mano a la tapa, tapa cerrada. Lo mismo en la táctica y en vacío; la vacía además tira
+ * de la manija después (boxReloadPhases). Con otra reloadMs todo se escala.
+ */
+export const BOX_RELOAD_MS = Object.freeze({
+  base: 4200, toCover: 420, open: 756, toBox: 1260, out: 1764, pick: 2184, in: 2688, belt: 3066, toClose: 3318, close: 3570
 });
-/** Puntos de la M249 (medidos en la vista lateral del modelo, armas-cc0-analisis/fp_task4/modelos/lmg.png). */
-const BOX = Object.freeze({
-  cover: P(0.02, 0.2, 0.2), // sobre la tapa de alimentación
-  coverUp: P(0.03, 0.28, 0.15), // tapa levantada
-  box: P(0.06, -0.08, 0.22), // la caja, por su lado izquierdo
-  drop: P(0.16, -0.42, 0.14), // la caja vieja, abajo y fuera
-  newBox: P(0.18, -0.44, 0.24), // la nueva, de la cartuchera
-  belt: P(0.03, 0.17, 0.24) // la cinta en la bandeja
+const BOX_PHASE_KEYS = Object.freeze(['toCover', 'open', 'toBox', 'out', 'pick', 'in', 'belt', 'toClose', 'close']);
+/**
+ * Manija en la recarga en vacío, en fracción del tramo que queda tras cerrar la tapa: la mano llega, tira hasta atrás
+ * (cuando el plan suelta el cerrojo, MAG_RELOAD_PHASES.empty.charge), la suelta y vuelve al guardamanos.
+ */
+const BOX_CHARGE = Object.freeze({ toCharge: 0.25, charge: 0.467, chargeBack: 0.58 });
+
+/**
+ * @typedef {{ toCover: number, open: number, toBox: number, out: number, pick: number, in: number, belt: number,
+ *   toClose: number, close: number, toCharge?: number, charge?: number, chargeBack?: number }} BoxPhases
+ */
+/**
+ * Fases (fracción de la recarga) de la M249 para una recarga de `durationMs` de la clase del plan (shared/reloadPlan.js:
+ * 'tactical' o 'empty'; cualquier otra, como la táctica). Se calculan una vez por plan (sin asignar por fotograma).
+ * @param {string} kind
+ * @param {number} durationMs duración de esta recarga (plan.durationMs)
+ * @param {number} reloadMs recarga táctica del arma (WEAPONS.lmg_m60.reloadMs): escala los ms de BOX_RELOAD_MS
+ * @returns {Readonly<BoxPhases>}
+ */
+export function boxReloadPhases(kind, durationMs, reloadMs) {
+  const empty = kind === 'empty';
+  const c = empty ? _boxPhaseCache.empty : _boxPhaseCache.tactical;
+  if (c.table && c.duration === durationMs && c.reload === reloadMs) return c.table;
+  const k = reloadMs / BOX_RELOAD_MS.base;
+  const dur = Math.max(durationMs, BOX_RELOAD_MS.close * k + 1);
+  /** @type {BoxPhases} */
+  const t = /** @type {any} */ ({});
+  for (const key of BOX_PHASE_KEYS) t[key] = (BOX_RELOAD_MS[key] * k) / dur;
+  if (empty) {
+    const rest = 1 - t.close;
+    t.toCharge = t.close + rest * BOX_CHARGE.toCharge;
+    t.charge = t.close + rest * BOX_CHARGE.charge;
+    t.chargeBack = t.close + rest * BOX_CHARGE.chargeBack;
+  }
+  c.table = Object.freeze(t);
+  c.duration = durationMs;
+  c.reload = reloadMs;
+  return c.table;
+}
+const _boxPhaseCache = { tactical: { table: null, duration: 0, reload: 0 }, empty: { table: null, duration: 0, reload: 0 } };
+
+/** Fases de la recarga táctica de la M249 con la recarga de siempre (4.2 s): fracción de la recarga del servidor. */
+export const BOX_RELOAD = boxReloadPhases('tactical', BOX_RELOAD_MS.base, BOX_RELOAD_MS.base);
+
+/** Lo que abre la tapa de alimentación (rad, gira por su borde delantero): el asa del modelo pasa 5 cm por encima. */
+export const COVER_OPEN_RAD = 0.7;
+
+/**
+ * Puntos de la mano izquierda en la M249 (espacio del arma, m; medidos sobre el GLB con el arnés: caja x ±0.169,
+ * y -0.182..0.031, z 0.156..0.287; tapa y 0.169..0.176, z 0.149..0.277 con la bisagra delante).
+ */
+export const BOX_POINTS = Object.freeze({
+  cover: P(0.02, 0.2, 0.165), // pinza en el borde de atrás de la tapa
+  coverUp: P(0.025, 0.28, 0.185), // el borde de atrás con la tapa abierta (~40°)
+  box: P(0.2, -0.07, 0.222), // palma contra el costado izquierdo de la caja, a media altura
+  drop: P(0.31, -0.44, 0.17), // la caja vieja, abajo y fuera (se suelta y cae)
+  newBox: P(0.33, -0.46, 0.25), // la nueva, de la cartuchera
+  belt: P(0.035, 0.19, 0.225), // la cinta en la bandeja (bajo la tapa abierta)
+  charge: P(-0.075, 0.115, 0.36) // manija de carga, a la derecha del cajón delante de la caja (recarga en vacío)
 });
+/** Recorrido de la manija hacia atrás (m). */
+const CHARGE_PULL = 0.1;
 
 /**
  * @typedef {{ hand: { x: number, y: number, z: number }, grip: string, tiltZ: number, tiltX: number, drop: number,
- *   shiftX: number, jolt: number, prop: number, cover: number }} BoxSample
+ *   shiftX: number, jolt: number, prop: number, cover: number, box: 'seated' | 'hand' | 'gone',
+ *   boxOffset: { x: number, y: number, z: number }, boxRoll: number, charge: number }} BoxSample
  * prop: 0 sin caja en la mano, 1 la vieja en la mano, 2 la vieja cayendo, 3 la nueva en la mano; drop < 0 sube el arma;
  * shiftX: desplazamiento lateral del arma (m, espacio de la cámara).
+ * Piezas del GLB (viewmodel.js m249Parts): box = dónde está la caja de verdad (con su cinta): 'seated' en su sitio,
+ * 'hand' en la mano (boxOffset = cuánto se aparta de su sitio, en el espacio del arma; boxRoll = giro sobre Z), 'gone'
+ * sin caja (la vieja cae: una copia). cover = tapa abierta 0..1 (× COVER_OPEN_RAD). charge = manija atrás 0..1.
  */
 /** @returns {BoxSample} */
-export const createBoxSample = () => ({ hand: { x: 0, y: 0, z: 0 }, grip: 'handguard', tiltZ: 0, tiltX: 0, drop: 0, shiftX: 0, jolt: 0, prop: 0, cover: 0 });
+export const createBoxSample = () => ({
+  hand: { x: 0, y: 0, z: 0 }, grip: 'handguard', tiltZ: 0, tiltX: 0, drop: 0, shiftX: 0, jolt: 0, prop: 0, cover: 0,
+  box: 'seated', boxOffset: { x: 0, y: 0, z: 0 }, boxRoll: 0, charge: 0
+});
 
 /**
- * Recarga de la M249 (caja de cinta).
+ * Recarga de la M249 (caja de cinta) con las fases del plan (boxReloadPhases; sin dar, la táctica de 4.2 s).
  * @param {number} p progreso 0..1
  * @param {{ x: number, y: number, z: number }} support apoyo de la mano izquierda (guardamanos)
  * @param {BoxSample} out
+ * @param {Readonly<BoxPhases>} [R]
  */
-export function sampleBoxReload(p, support, out) {
-  const R = BOX_RELOAD;
+export function sampleBoxReload(p, support, out, R = BOX_RELOAD) {
+  const B = BOX_POINTS;
   const h = out.hand;
+  const end = R.chargeBack ?? R.close; // desde aquí vuelve al guardamanos
   out.grip = 'open';
   out.prop = 0;
+  out.charge = 0;
   if (p < R.toCover) {
-    lerp3(h, support, BOX.cover, smooth(0, R.toCover, p));
+    lerp3(h, support, B.cover, smooth(0, R.toCover, p));
     out.grip = p < R.toCover * 0.5 ? 'handguard' : 'open';
   } else if (p < R.open) {
-    lerp3(h, BOX.cover, BOX.coverUp, smooth(R.toCover, R.open, p));
+    lerp3(h, B.cover, B.coverUp, smooth(R.toCover, R.open, p));
     out.grip = 'pinch';
   } else if (p < R.toBox) {
-    lerp3(h, BOX.coverUp, BOX.box, smooth(R.open, R.toBox, p));
+    lerp3(h, B.coverUp, B.box, smooth(R.open, R.toBox, p));
+    out.grip = p < R.open + (R.toBox - R.open) * 0.7 ? 'open' : 'boxside';
   } else if (p < R.out) {
-    lerp3(h, BOX.box, BOX.drop, smooth(R.toBox, R.out, p));
-    out.grip = 'mag';
+    lerp3(h, B.box, B.drop, smooth(R.toBox, R.out, p));
+    out.grip = 'boxside';
     out.prop = 1;
   } else if (p < R.pick) {
-    lerp3(h, BOX.drop, BOX.newBox, smooth(R.out, R.pick, p));
+    lerp3(h, B.drop, B.newBox, smooth(R.out, R.pick, p));
     out.prop = p < R.out + (R.pick - R.out) * 0.6 ? 2 : 3;
-    out.grip = out.prop === 3 ? 'mag' : 'open';
+    out.grip = out.prop === 3 ? 'boxside' : 'open';
   } else if (p < R.in) {
-    lerp3(h, BOX.newBox, BOX.box, smooth(R.pick, R.in, p));
-    out.grip = 'mag';
+    lerp3(h, B.newBox, B.box, smooth(R.pick, R.in, p));
+    out.grip = 'boxside';
     out.prop = 3;
   } else if (p < R.belt) {
-    lerp3(h, BOX.box, BOX.belt, smooth(R.in, R.belt, p));
+    lerp3(h, B.box, B.belt, smooth(R.in, R.belt, p));
     out.grip = 'pin';
   } else if (p < R.toClose) {
-    lerp3(h, BOX.belt, BOX.coverUp, smooth(R.belt, R.toClose, p));
+    lerp3(h, B.belt, B.coverUp, smooth(R.belt, R.toClose, p));
   } else if (p < R.close) {
-    lerp3(h, BOX.coverUp, BOX.cover, smooth(R.toClose, R.close, p));
+    lerp3(h, B.coverUp, B.cover, smooth(R.toClose, R.close, p));
+  } else if (R.toCharge !== undefined && p < /** @type {number} */ (R.chargeBack)) {
+    // Recarga en vacío: la mano pasa por debajo del cajón a la manija (derecha), tira hasta atrás y la suelta
+    const toC = /** @type {number} */ (R.toCharge), ch = /** @type {number} */ (R.charge), back = /** @type {number} */ (R.chargeBack);
+    if (p < toC) {
+      lerp3(h, B.cover, B.charge, smooth(R.close, toC, p));
+      out.grip = 'open';
+    } else {
+      out.charge = smooth(toC, ch, p) * (1 - smooth(ch + (back - ch) * 0.35, back, p));
+      set3(h, B.charge.x, B.charge.y, B.charge.z - CHARGE_PULL * out.charge);
+      out.grip = 'pinch';
+    }
   } else {
-    lerp3(h, BOX.cover, support, smooth(R.close, 1, p));
-    out.grip = p > 0.95 ? 'handguard' : 'open';
+    lerp3(h, R.toCharge !== undefined ? B.charge : B.cover, support, smooth(end, 1, p));
+    out.grip = p > end + (1 - end) * 0.67 ? 'handguard' : 'open';
   }
   // Tapa: abierta desde que la mano la levanta hasta que la cierra
   out.cover = smooth(R.toCover, R.open, p) * (1 - smooth(R.toClose, R.close, p));
+  // Caja de verdad: en su sitio, en la mano (se aparta de su sitio lo que la mano de su agarre) o fuera (la vieja cae)
+  const bo = out.boxOffset;
+  if (out.prop === 1 || out.prop === 3) {
+    out.box = 'hand';
+    set3(bo, h.x - B.box.x, h.y - B.box.y, h.z - B.box.z);
+    // Se inclina hacia fuera al bajar (la mano la saca por el costado)
+    out.boxRoll = -0.5 * Math.min(1, Math.max(0, -bo.y / 0.3)) * Math.min(1, Math.max(0, bo.x / 0.1));
+  } else {
+    out.box = out.prop === 2 ? 'gone' : 'seated';
+    set3(bo, 0, 0, 0);
+    out.boxRoll = 0;
+  }
   // El arma sube, se acerca al centro y se ladea a la derecha (se ven la tapa y el lado de la caja); golpes al meter la
-  // caja y al cerrar la tapa
-  const env = smooth(0, R.toCover, p) * (1 - smooth(R.close, 1, p));
+  // caja, al cerrar la tapa y al soltar la manija
+  const env = smooth(0, R.toCover, p) * (1 - smooth(end, 1, p));
   out.tiltZ = -env * 0.38;
   out.tiltX = env * 0.2;
   out.drop = -env * 0.07;
   out.shiftX = -env * 0.06;
   out.jolt = Math.sin(smooth(R.in - 0.04, R.in, p) * Math.PI) * 0.014 + Math.sin(smooth(R.close - 0.04, R.close, p) * Math.PI) * 0.018;
+  if (R.charge !== undefined) {
+    const rel = /** @type {number} */ (R.charge) + (/** @type {number} */ (R.chargeBack) - /** @type {number} */ (R.charge)) * 0.6;
+    out.jolt += Math.sin(smooth(rel - 0.03, rel, p) * Math.PI) * 0.012;
+  }
   return out;
 }
 

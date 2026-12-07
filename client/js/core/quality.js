@@ -258,7 +258,7 @@ const WARM_UNIT = 12;
 const WARM_UNIT_OBJECTS = 150;
 /** Tramo máximo (ms) de compilación antes de ceder el hilo (con la pantalla de carga / por fotograma en juego). */
 const WARM_SLICE_MS = 8;
-const WARM_FRAME_SLICE_MS = 10;
+const WARM_FRAME_SLICE_MS = 24;
 
 /**
  * @param {object} deps

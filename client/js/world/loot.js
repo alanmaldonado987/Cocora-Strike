@@ -347,8 +347,9 @@ export const lootMethods = {
   },
 
   /**
-   * Como syncLoot, pero los modelos se crean en tramos de ~6 ms (core/slicedWork.js): al empezar la partida crear todo el
-   * botín (cientos de modelos, armas con mira montada) en un fotograma congelaba ~0.6 s el clic de práctica en la Iris Xe.
+   * Como syncLoot, pero los modelos se crean en tramos de ~16 ms por fotograma (core/slicedWork.js): al empezar la partida
+   * crear todo el botín (cientos de modelos, armas con mira montada) en un fotograma congelaba ~0.6 s el clic de práctica en la
+   * Iris Xe.
    * Los datos (lootItemsData: recoger, cajas, minimapa) quedan completos ya; solo los modelos llegan en los fotogramas
    * siguientes (main.js no dibuja la escena hasta tenerlos, gpuReady). Lo recogido mientras tanto no se crea
    * (removeLootItem); otra sincronización la deja a medias. Al terminar, el estado es el mismo que con syncLoot.
@@ -372,7 +373,7 @@ export const lootMethods = {
         one[0] = item;
         this.addLootItems(one);
       },
-      { cancelled: () => token !== this._lootSyncToken, skip: (item) => !pending.has(item.id) }
+      { budgetMs: 16, cancelled: () => token !== this._lootSyncToken, skip: (item) => !pending.has(item.id) }
     ).then((ok) => {
       if (ok) this._lootPending = null;
       return ok;

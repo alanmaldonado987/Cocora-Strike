@@ -30,6 +30,9 @@ test('perfil de explosión por tipo: cada explosivo del juego tiene el suyo y lo
   assert.equal(explosionProfile({ type: 'tatuco', kind: 'frag' }).id, 'tatuco');
   assert.equal(explosionProfile({ type: 'v2:granada-aturdidora', kind: 'stun' }).id, 'stun');
   assert.equal(explosionProfile({ type: 'vehicle', kind: 'frag' }).id, 'vehicle');
+  // Armas del Halcón (main): el misil suena a cohete aunque su radio sea de granada; las bombas, a carga grande
+  assert.equal(explosionProfile({ type: 'uav_missile', kind: 'frag', r: 6.5 }).id, 'rocket');
+  assert.equal(explosionProfile({ type: 'uav_bt500', kind: 'frag', r: 16 }).id, 'heavy');
   // Sin tipo (cañón del avión): por radio; sin nada, la de granada
   assert.equal(explosionProfile({ x: 1, z: 2, r: 9 }).id, 'heavy');
   assert.equal(explosionProfile(null).id, 'grenade');

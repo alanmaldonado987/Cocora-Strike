@@ -583,8 +583,10 @@ export const lootMethods = {
   openGiftVisual(lootId) {
     const item = this.lootItemsData.get(lootId);
     const root = this.lootMeshes.get(lootId);
-    if (!item || !root) return;
+    if (!item) return;
+    // Con el botín creándose por tramos (syncLootSliced) el modelo puede no estar aún: se creará ya abierto
     item.opened = true;
+    if (!root) return;
     const old = root.userData.giftHolder;
     if (old) {
       root.remove(old);

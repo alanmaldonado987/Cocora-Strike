@@ -58,6 +58,10 @@ const TYPE_PROFILE = Object.freeze({
   javelin: 'javelin',
   mortar: 'mortar',
   tatuco: 'tatuco',
+  // Armas del Halcón MQ-X (shared/drones.js): el misil como un cohete, las dos bombas como las cargas grandes
+  uav_missile: 'rocket',
+  uav_gbu12: 'heavy',
+  uav_bt500: 'heavy',
   vehicle: 'vehicle'
 });
 

@@ -181,10 +181,10 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     updateWeaponSlotIfChanged(hudCache, `slot_${weaponKey}`, el, unlocked, active);
   }
 
-  /** Nombre corto de cada arma en la barra de ranuras. */
+  /** Nombre corto de cada arma en la barra de ranuras (el modelo que se ve en la mano: shared/weaponVariants.js). */
   const SLOT_SHORT = {
-    pistol: '9mm', revolver: '.357', shotgun: '12G', smg: 'MP-9', assault_rifle: 'M4-T', rifle: 'AK-M', sniper: '.338',
-    lmg_m60: 'M60', hmg_m2: 'M2 .50', rocket_launcher: 'HEAT', javelin: 'Javelin', mortar_60mm: 'Mortero', tatuco: 'Tatuco'
+    pistol: 'Makarov', revolver: '.357', shotgun: '870', smg: 'MP5', assault_rifle: 'M4A1', rifle: 'AK-47', sniper: 'AWM',
+    lmg_m60: 'M249', hmg_m2: 'M2 .50', rocket_launcher: 'RPG-7', javelin: 'Javelin', mortar_60mm: 'Mortero', tatuco: 'Tatuco'
   };
   const GROUP_EMPTY = { oneHand: '1 mano', twoHand: '2 manos' };
 

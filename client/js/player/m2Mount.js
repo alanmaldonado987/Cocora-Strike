@@ -21,7 +21,7 @@ export const M2_MOUNT = Object.freeze({
   enterSec: 0.35,
   leaveSec: 0.25,
   /** Campo de visión por el alza (grados): las manos en las palas abajo y el guion en el centro. */
-  fov: 60,
+  fov: 50,
   /** Sacudida de la cámara por disparo (m) y cómo se apaga (1/s). */
   shakeM: 0.006,
   shakeDecay: 24

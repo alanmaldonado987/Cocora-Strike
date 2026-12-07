@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { markSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
 import { AMMO_POUCH } from './deployHands.js';
 import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
+import { sharpenTexture, FP_TEXTURE_ANISOTROPY } from '../core/textureSharpness.js';
 
 /**
  * Armas emplazadas, construidas en código: el tubo se inclina con el mismo ángulo con el que el servidor lanza la
@@ -33,8 +34,10 @@ export const DEPLOY_PROPS = Object.freeze({
     // stockCutZ y detrás van las dos empuñaduras de pala con el gatillo de mariposa entre ellas. sightEye: el ojo
     // del artillero detrás del alza (la línea de mira va del alza, encima del cajón, al guion de la boca)
     stockCutZ: -0.5,
-    spades: { x: 0.085, y: 0.0, z: -0.575, len: 0.12 },
-    sightEye: { x: 0, y: 0.16, z: -0.9 }
+    widen: 1.8,
+    spades: { x: 0.075, y: 0.0, z: -0.575, len: 0.105 },
+    sights: { lineY: 0.2, rearZ: -0.47, rearBaseY: 0.12, frontZ: 0.725, frontBaseY: 0.07 },
+    sightEye: { x: 0, y: 0.2, z: -1.05 }
   }
 });
 
@@ -367,6 +370,8 @@ function createTripodProp(weaponId, spec) {
   const cradle = new THREE.Group();
   cradle.add(model);
   model.position.copy(head).negate();
+  // El GLB es estrecho como un fusil (cajón de 6 cm): ensanchado al grosor de una M2 (cajón ~11 cm, camisa del cañón ~5 cm)
+  if (spec.widen) model.scale.x *= spec.widen;
   cradle.position.set(head.x, head.y + spec.gripHeight, head.z);
   const group = new THREE.Group();
   group.name = `deployed_${weaponId}`;
@@ -393,19 +398,29 @@ function createTripodProp(weaponId, spec) {
   // los agarres (marco como en los vehículos: +Z, el eje del puño, hacia arriba por el pulgar sobre la mariposa; +Y, los
   // nudillos, hacia delante); la recarga los mueve (soldierAvatar). sightEye: el ojo del artillero tras el alza
   const sp = spec.spades;
-  const steel = mat('m2Spade', 0x2b2d2f, 0.55, 0.6);
-  const spadeGeo = geo('m2SpadeGrip', () => new THREE.CylinderGeometry(0.017, 0.017, sp.len, 10));
-  const armGeo = geo('m2SpadeArm', () => new THREE.BoxGeometry(0.02, 0.018, 0.08));
+  // Mismo tono que el cajón (acero pavonado verdoso) y empuñaduras de polímero oscuro con los extremos redondeados
+  const steel = mat('m2Steel', 0x6e7166, 0.5, 0.35);
+  const polymer = mat('m2Polymer', 0x2f2a25, 0.85, 0.05);
+  const plateZ = spec.stockCutZ - 0.004;
+  // Placa trasera fina sobre el corte de la culata
+  const plate = new THREE.Mesh(geo('m2BackPlate', () => new THREE.BoxGeometry(sp.x * 2 + 0.03, 0.12, 0.008)), steel);
+  plate.position.set(0, sp.y + 0.01, plateZ);
+  cradle.add(plate);
+  const handleGeo = geo('m2SpadeHandle', () => new THREE.CapsuleGeometry(0.0155, sp.len - 0.031, 4, 12));
+  const rodGeo = geo('m2SpadeRod', () => new THREE.CylinderGeometry(0.0055, 0.0055, 1, 8).rotateX(Math.PI / 2));
   const grips = [];
   const hands = {};
+  const rodLen = plateZ - sp.z;
   for (const sx of [-1, 1]) {
-    const h = new THREE.Mesh(spadeGeo, steel);
+    const h = new THREE.Mesh(handleGeo, polymer);
     h.position.set(sx * sp.x, sp.y, sp.z);
     cradle.add(h);
+    // Dos varillas finas de la placa a cada empuñadura (arriba y abajo)
     for (const dy of [-1, 1]) {
-      const a = new THREE.Mesh(armGeo, steel);
-      a.position.set(sx * sp.x, sp.y + dy * sp.len * 0.45, sp.z + 0.04);
-      cradle.add(a);
+      const r = new THREE.Mesh(rodGeo, steel);
+      r.scale.set(1, 1, rodLen);
+      r.position.set(sx * sp.x, sp.y + dy * (sp.len * 0.5 - 0.006), sp.z + rodLen / 2);
+      cradle.add(r);
     }
     grips.push(new THREE.Vector3(sx * sp.x, sp.y, sp.z));
     const anchor = new THREE.Object3D();
@@ -416,9 +431,43 @@ function createTripodProp(weaponId, spec) {
     cradle.add(anchor);
     hands[sx < 0 ? 'right' : 'left'] = anchor;
   }
-  const butterfly = new THREE.Mesh(geo('m2Butterfly', () => new THREE.BoxGeometry(sp.x * 1.6, 0.028, 0.012)), steel);
-  butterfly.position.set(0, sp.y + sp.len * 0.3, sp.z + 0.02);
-  cradle.add(butterfly);
+  // Gatillo de mariposa: dos aletas en V entre las empuñaduras, al alcance de los pulgares, sobre su eje
+  const wingGeo = geo('m2ButterflyWing', () => new THREE.BoxGeometry(0.034, 0.018, 0.004));
+  for (const sx of [-1, 1]) {
+    const w = new THREE.Mesh(wingGeo, steel);
+    w.position.set(sx * 0.017, sp.y + sp.len * 0.32, sp.z + 0.012);
+    w.rotation.y = sx * 0.35;
+    cradle.add(w);
+  }
+  const pivot = new THREE.Mesh(geo('m2ButterflyPivot', () => new THREE.CylinderGeometry(0.006, 0.006, 0.03, 8)), steel);
+  pivot.position.set(0, sp.y + sp.len * 0.32, sp.z + 0.016);
+  cradle.add(pivot);
+  // Alza de hoja (con su muesca) sobre la parte trasera del cajón y guion alto en la boca: la línea de mira va a
+  // sightLineY y el ojo del artillero (sightEye) está en ella, así muesca y guion quedan en el centro de la mira
+  const sl = spec.sights;
+  const bladeGeo = geo('m2SightBlade', () => new THREE.BoxGeometry(0.0045, 1, 0.004));
+  for (const sx of [-1, 1]) {
+    const blade = new THREE.Mesh(bladeGeo, steel);
+    const h = sl.lineY + 0.012 - sl.rearBaseY;
+    blade.scale.y = h;
+    blade.position.set(sx * 0.0095, sl.rearBaseY + h / 2, sl.rearZ);
+    cradle.add(blade);
+  }
+  const leafBase = new THREE.Mesh(geo('m2SightLeaf', () => new THREE.BoxGeometry(0.025, 1, 0.004)), steel);
+  leafBase.scale.y = sl.lineY - 0.004 - sl.rearBaseY;
+  leafBase.position.set(0, sl.rearBaseY + leafBase.scale.y / 2, sl.rearZ);
+  cradle.add(leafBase);
+  const post = new THREE.Mesh(geo('m2FrontPost', () => new THREE.BoxGeometry(0.005, 1, 0.006)), steel);
+  post.scale.y = sl.lineY - sl.frontBaseY;
+  post.position.set(0, sl.frontBaseY + post.scale.y / 2, sl.frontZ);
+  cradle.add(post);
+  // Texturas del arma nítidas de cerca (se mira por encima del cajón: caras muy de canto)
+  model.traverse((o) => {
+    const m = o.material;
+    if (!o.isMesh || !m?.map || m.map.anisotropy >= FP_TEXTURE_ANISOTROPY) return;
+    sharpenTexture(m.map);
+    m.map.needsUpdate = true;
+  });
   group.userData.grips = grips;
   group.userData.hands = hands;
   group.userData.sightEye = new THREE.Vector3(spec.sightEye.x, spec.sightEye.y, spec.sightEye.z);

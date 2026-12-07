@@ -15,7 +15,15 @@
     "perf:drawcalls": "node tools/perf/drawcalls.mjs",
     "build:collision": "node tools/build_collision_proxy.mjs",
     "import:unity": "node tools/import_unity_assets.mjs",
-    "import:elementos": "node tools/import_elementos_3d.mjs"
+    "import:elementos": "node tools/import_elementos_3d.mjs",
+    "casas": "node tools/bake_casas_3d.mjs",
+    "casas:ver": "node tools/bake_casas_3d.mjs --dump",
+    "puentes": "node tools/bake_casas_3d.mjs --puentes",
+    "puentes:ver": "node tools/bake_casas_3d.mjs --puentes --dump",
+    "eventos": "node tools/bake_casas_3d.mjs --eventos",
+    "eventos:ver": "node tools/bake_casas_3d.mjs --eventos --dump",
+    "regalos": "node tools/bake_regalos.mjs",
+    "drones": "node tools/bake_drones.mjs"
   },
   "engines": {
     "node": ">=18"

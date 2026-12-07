@@ -64,6 +64,19 @@ export const DEPLOY_CONFIG = Object.freeze({
   serverSetupFraction: 0.6
 });
 
+/**
+ * Espoleta con seguro de las armas pesadas (tarea 18): la granada, la pipeta, el cohete o el misil no se arma hasta haber
+ * recorrido armM metros desde la boca (en línea recta). Si choca antes (un techo, una palma, un muñeco pegado a la boca)
+ * es fallida: se quita sin estallar ni dañar (como el PG-7, que se arma a 2,5-5 m). El Javelin se arma después de su
+ * lanzamiento suave (~4 m) y antes de su alcance mínimo de fijado.
+ */
+export const ARMING_CONFIG = Object.freeze({
+  mortar: Object.freeze({ armM: 4.5 }),
+  tatuco: Object.freeze({ armM: 4 }),
+  rocket: Object.freeze({ armM: 5 }),
+  javelin: Object.freeze({ armM: 8 })
+});
+
 /** Fase de la sala de juego en el servidor. */
 export const GAME_PHASE = Object.freeze({
   LOBBY: 'lobby',
@@ -155,8 +168,8 @@ export const BLOCK = {
   WATER: 5
 };
 
-// Arsenal táctico completo: 7 armas de fuego (teclas 1-7), 6 armas pesadas (tecla 8, cicla entre las que se
-// llevan), la ranura de explosivos lanzables (tecla 9, cicla el tipo) y el machete de respaldo inicial (tecla 0).
+// Arsenal táctico: 7 armas de fuego, 6 armas pesadas, la ranura de explosivos lanzables y el machete de respaldo inicial.
+// El personaje lleva una de cada grupo (shared/weaponGroups.js): tecla 1 machete, 2 una mano, 3 dos manos / pesada, 4 bombas.
 export const FIREARM_SLOTS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
 export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'];
 export const THROWABLE_WEAPON_ID = 'throwable';
@@ -307,7 +320,7 @@ export const WEAPONS = {
     auto: false
   },
 
-  // ---- Armas pesadas (tecla 8). Las ametralladoras disparan como las demás; las de `projectile` lanzan un
+  // ---- Armas pesadas (tecla 3, con las de dos manos). Las ametralladoras disparan como las demás; las de `projectile` lanzan un
   // proyectil que explota (ver EXPLOSIVES). `ownReserve`: su munición no sale de la reserva común sino de la propia.
   lmg_m60: {
     id: 'lmg_m60',
@@ -435,7 +448,7 @@ export const WEAPONS = {
     auto: false
   },
 
-  // ---- Explosivos lanzables (tecla 9). Una sola ranura: el tipo en mano es la "apariencia" elegida de la ranura
+  // ---- Explosivos lanzables (tecla 4). Una sola ranura: el tipo en mano es la "apariencia" elegida de la ranura
   // (weaponSkins.throwable) y la cantidad de cada tipo vive en el inventario `throwables` del jugador.
   throwable: {
     id: 'throwable',
@@ -535,18 +548,25 @@ export const BLAST_ENV_CONFIG = {
   fireDoorDps: 22
 }; // m/s²: algo menos que el salto (22) para que el arco se lea bien
 export const EXPLOSIVES = {
-  'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },  'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
+  'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },
+  'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
   'v2:granada-humo': { kind: 'smoke', fuseMs: 1500, radius: 7.5, damage: 0, durationMs: 16000, throwSpeed: 18, maxCarry: 3, bounce: true },
   'v2:bomba-tubo': { kind: 'frag', fuseMs: 5000, radius: 7.5, damage: 125, throwSpeed: 15, maxCarry: 2, bounce: true },
   // C4 (tarea 17): se pega donde se pone (a placeReach m del ojo) o donde cae al lanzarlo suave, y no tiene mecha: lo
   // detona su dueño con el detonador (server/room/placedExplosives.js). maxPlanted: cuántos pegados a la vez; botFuseMs:
   // los bots no llevan detonador y el suyo estalla solo ese tiempo después de lanzarlo
-  'v2:bomba-mochila': { kind: 'frag', place: 'c4', remote: true, radius: 9, damage: 165, throwSpeed: 8, placeReach: 2.3, maxCarry: 2, maxPlanted: 3, bounce: false, botFuseMs: 2500 },  'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
+  'v2:bomba-mochila': { kind: 'frag', place: 'c4', remote: true, radius: 9, damage: 165, throwSpeed: 8, placeReach: 2.3, maxCarry: 2, maxPlanted: 3, bounce: false, botFuseMs: 2500 },
+  'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
   // Claymore M18A1 (tarea 17): se planta (no se lanza) en el suelo delante del jugador mirando hacia donde mira; armada
   // (armMs) tiende un sensor de sensorLen m desde su emisor (sensorHeight m sobre el suelo) y estalla cuando un
   // enemigo lo cruza. Daño dirigido: cono de coneDeg hacia delante hasta radius y un rebufo de backDamage a backRadius
   'glb:landmine': { kind: 'mine', place: 'claymore', fuseMs: 0, radius: 6, damage: 135, coneDeg: 60, backRadius: 1.5, backDamage: 40, armMs: 1500, sensorLen: 3.5, sensorHeight: 0.17, maxCarry: 2, maxPlanted: 2 },
   rocket: { kind: 'frag', fuseMs: 6000, radius: 5.5, damage: 130, speed: 58, gravity: 1.5, impact: true },
+  // Armas del Halcón MQ-X (shared/drones.js): guiadas por láser hasta el punto marcado (picada del Javelin)
+  uav_missile: { kind: 'frag', fuseMs: 15000, radius: 6.5, damage: 150, speed: 85, impact: true, guided: true },
+  uav_gbu12: { kind: 'frag', fuseMs: 15000, radius: 9.5, damage: 210, speed: 55, impact: true, guided: true },
+  // BT-500 «Trueno» (termobárica): arrasa el área (radio 16 m) y rompe todo lo que alcanza la onda
+  uav_bt500: { kind: 'frag', fuseMs: 15000, radius: 16, damage: 260, speed: 45, impact: true, guided: true },
   // Misil del Javelin: guiado en ataque desde arriba (sube apexHeight sobre el blanco y cae en picada)
   javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, speed: 44, impact: true, guided: true, apexHeight: 42 },
   mortar: { kind: 'frag', fuseMs: 12000, radius: 7, damage: 115, impact: true, lob: true, launchAngleDeg: 62 },
@@ -577,6 +597,12 @@ export const LOOT_TYPES = {
   armor: { id: 'armor', label: 'Blindaje (100 %)', color: '#9ca3af', pickupRadius: 1.8, autoPickup: true },
   // Caja militar con inventario (shared/crate.js): se abre con E y se saquea desde un panel
   crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false },
+  // Regalo (evento de Navidad): trae varios objetos del botín; se abre con E y caen dispersos alrededor (ver
+  // server/room/loot.js openGift). Los bots lo abren al llegar.
+  gift: { id: 'gift', label: 'Regalo', color: '#fbbf24', pickupRadius: 2.2, autoPickup: false },
+  // Drones (shared/drones.js): salen de los regalos del árbol de Navidad; se activan con J (Atlas) y K (Halcón)
+  drone_atlas: { id: 'drone_atlas', label: 'Dron Atlas X1', color: '#38bdf8', pickupRadius: 2.0, autoPickup: false },
+  drone_halcon: { id: 'drone_halcon', label: 'Halcón MQ-X (mando)', color: '#f43f5e', pickupRadius: 2.0, autoPickup: false },
   // Miras (accesorios): sight_red_dot, sight_holo, sight_x2_5, sight_x3, sight_x4, sight_night (ver shared/sights.js)
   ...sightLootTypes(),
   // Silenciador (accesorio, ver shared/suppressor.js)

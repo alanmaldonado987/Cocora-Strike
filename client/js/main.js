@@ -13,11 +13,13 @@ import {
   PLAYER_STATE,
   MOVE_MODE,
   GAME_PHASE,
+  WEAPONS,
   initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { SoundEngine } from './audio/audio.js';
+import { ChristmasMusic } from './audio/christmasMusic.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
@@ -76,6 +78,7 @@ import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup } from './world/explosivesFx.js';
+import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
@@ -115,6 +118,8 @@ const upscaler = renderer.isWebGLRenderer
   : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
+// Villancicos alrededor del árbol de Navidad gigante de la Plaza de Salento (map.christmasTree)
+const christmasMusic = new ChristmasMusic(audio);
 // La música del lobby se intenta encender ya al cargar (y el tema se descarga mientras tanto). Si el navegador lo
 // permite (p. ej. Chrome en una dirección donde ya se jugó a menudo, o con la reproducción automática permitida)
 // suena enseguida; si no, el audio queda en pausa y arranca con el primer clic, toque o tecla en CUALQUIER parte.
@@ -177,6 +182,8 @@ setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, re
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
 localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
+// El botín consulta qué armas lleva el jugador (para el aviso «CAMBIAR … POR …»)
+world.lootHolder = localPlayer;
 
 /**
  * Grupos ocultos que solo están para precalentar la GPU (core/quality.js warmGroups): materiales de las explosiones y un
@@ -312,6 +319,23 @@ function startAvatarWarm() {
   runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
     avatarWarmStats.ms = Math.round(performance.now() - t0);
     bootMark('avatares');
+    startDeferredAudio();
+  });
+}
+
+/**
+ * Sonidos raros (sampleBank.js DEFERRED_SAMPLE): tras los avatares, en la sala, un archivo por momento libre y sin
+ * entrada del jugador (como los avatares). Si la partida empieza antes, onGameStarted termina lo que falte.
+ */
+const audioDeferredStats = (boot.audioDeferred = { maxStepMs: 0, steps: 0, maxKind: '', ms: 0 });
+function startDeferredAudio() {
+  const t0 = performance.now();
+  audio.loadSampleBank().then(() => {
+    if (!audio.deferredSamplesWorker) return;
+    runWhenIdle(audio.deferredSamplesWorker(), { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: audioDeferredStats }).then(() => {
+      audioDeferredStats.ms = Math.round(performance.now() - t0);
+      bootMark('sonidos');
+    });
   });
 }
 
@@ -425,6 +449,44 @@ function refreshOwnTracers() {
   world.refreshPinnedTracers(_liveEye, _liveFwd, _liveUp, live, localPlayer.fpRig.adsBlend || 0);
 }
 const _remoteFwd = new THREE.Vector3();
+const _blastPos = new THREE.Vector3();
+const _blastDir = new THREE.Vector3();
+
+/**
+ * Rebufo, gases y fogonazo al disparar un arma pesada (world/explosivesFx.launchBlast; tarea 18), para el propio y los
+ * demás: el RPG-7 y el Javelin desde la cola del tubo al hombro (la dirección de su mirada); el mortero y el tatuco en la
+ * boca del tubo emplazado, que además da el golpe hacia la base.
+ */
+function emitHeavyLaunchFx(data) {
+  const wSpec = WEAPONS[data.weapon];
+  if (!wSpec?.projectile) return;
+  const self = data.shooterId === net.selfId;
+  const entry = self ? null : net.remotePlayers.get(data.shooterId);
+  const avatar = self ? localPlayer.avatar : entry?.avatar;
+  if (wSpec.deploy === 'mortar') {
+    if (avatar?.triggerDeployBlast?.(_blastPos, _blastDir)) explosivesFx.launchBlast(wSpec.projectile === 'tatuco' ? 'tatuco' : 'mortar', _blastPos, _blastDir, blastDistance(_blastPos));
+    return;
+  }
+  if (wSpec.projectile !== 'rocket' && wSpec.projectile !== 'javelin') return;
+  const yaw = self ? localPlayer.yaw : entry?.yaw || 0;
+  const pitch = self ? localPlayer.pitch : entry?.pitch || 0;
+  if (self) localPlayer.camera.getWorldDirection(_blastDir);
+  else _blastDir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+  // Cola del tubo: al hombro derecho, medio metro por detrás; a la altura del origen del disparo (los ojos o la boca del
+  // tubo al hombro, validado por el servidor): vale de pie, agachado o cuerpo a tierra
+  const px = self ? localPlayer.x : avatar?.root.position.x ?? data.origin.x;
+  const pz = self ? localPlayer.z : avatar?.root.position.z ?? data.origin.z;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  _blastPos.set(px - cy * 0.18, data.origin.y - 0.05, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
+  explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
+}
+
+/** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
+function blastDistance(p) {
+  const c = localPlayer.camera.position;
+  return Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+}
 /** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
 const C4_TYPE = 'v2:bomba-mochila';
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
@@ -434,6 +496,10 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
+  },
+  // Granada de mortero que cae: silbido cerca de donde va a caer (tarea 18)
+  onIncoming(x, y, z, eta) {
+    audio.playIncomingShell?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z }, eta);
   }
 });
 // Paquete de suministros: C-130 y caja en paracaídas; al tocar suelo, humo verde que se ve desde lejos
@@ -544,6 +610,8 @@ const net = new NetworkManager(scene, {
   },
 
   onGameStarted(data) {
+    droneControl.reset();
+    world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
@@ -564,6 +632,7 @@ const net = new NetworkManager(scene, {
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncHouseDamage(data.houseDamage || []);
+    world.syncBridgeDamage(data.bridgeDamage || []);
     world.syncWildlife(data.wildlife || []);
     planeState = data.plane;
     stormState = data.storm;
@@ -572,6 +641,8 @@ const net = new NetworkManager(scene, {
     const me = data.players?.[net.selfId];
     // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
     teamMatch = data.teams || null;
+    // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)
+    localPlayer.fullArsenal = practiceMatch || teamMatch?.config.weapons === 'all';
     releaseRevive();
     if (teamMatch) {
       teamHud.start(teamMatch);
@@ -604,6 +675,8 @@ const net = new NetworkManager(scene, {
     localPlayer.active = true;
     localPlayer.alive = true;
     localPlayer.state = PLAYER_STATE.PLANE;
+    // Partida nueva: fuera la vista por el alza de la M2 si quedaba de la anterior (m2Mount.js)
+    localPlayer.resetM2Mount?.();
     localPlayer.hp = me?.hp ?? 100;
     localPlayer.maxHp = me?.maxHp ?? 100;
     localPlayer.breath = SWIM_CONFIG.maxBreath;
@@ -640,6 +713,8 @@ const net = new NetworkManager(scene, {
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
     localPlayer.reloading = false;
+    audio.stopPendingSfx?.(); // explosiones, ecos, curación y recarga de la partida anterior
+    audio.loadDeferredSamples?.(); // respaldo: lo que la sala no alcanzó a decodificar en sus ratos libres
     if (planeState) {
       localPlayer.x = planeState.x;
       localPlayer.y = planeState.y;
@@ -658,6 +733,7 @@ const net = new NetworkManager(scene, {
       localPlayer.yaw = (me.yaw || 0) + Math.PI;
       localPlayer.pitch = -0.05;
       localPlayer.cameraInitializedOnFoot = false;
+      localPlayer.resetM2Mount?.();
     }
 
     resetHudCache(hudCache);
@@ -684,12 +760,15 @@ const net = new NetworkManager(scene, {
     world.syncDoors(data.doors || []);
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncHouseDamage(data.houseDamage || []);
+    world.syncBridgeDamage(data.bridgeDamage || []);
     world.syncWildlife(data.wildlife || []);
     planeState = data.plane;
     stormState = data.storm;
     world.resetPlaneTracking(planeState);
 
     teamMatch = data.teams || null;
+    // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)
+    localPlayer.fullArsenal = practiceMatch || teamMatch?.config.weapons === 'all';
     if (teamMatch) {
       teamHud.start(teamMatch);
       hud.setTeamMode(teamHudMode(teamMatch));
@@ -788,6 +867,13 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  /** Cayeron tramos de un puente: se esconden, sus tablones caen al río y se oye el derrumbe. */
+  onBridgeDamaged(data) {
+    world.applyBridgeDamage(data, true);
+    const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
+    audio.playDoorBreak(dist, data);
+  },
+
   onHouseChunksDestroyed(data) {
     world.applyHouseChunks(data, true);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
@@ -835,9 +921,48 @@ const net = new NetworkManager(scene, {
     if (data.items) world.addLootItems(data.items);
   },
 
+  /** Se abrió un regalo: queda desarmado y sus objetos (en loot_spawned) saltan alrededor. */
+  /** Drones en el aire (cada tick mientras haya). */
+  onDrones(data) {
+    world.syncDrones(data.drones);
+  },
+
+  /** Drones guardados / en el aire del jugador y si controla uno (con su aviso). */
+  onDroneItems(data) {
+    droneControl.onItems(data);
+  },
+
+  onDroneDestroyed(data) {
+    droneControl.onDestroyed(data);
+    world.removeDrone(data.droneId);
+    // Derribado: estalla en el aire (el choque del Atlas ya manda su propia explosión)
+    if (data.reason === 'shot') this.onExplosion({ id: `drone_down_${data.droneId}`, type: 'drone', kind: 'frag', x: data.x, y: data.y, z: data.z, r: 3 });
+  },
+
+  /** El Halcón lanzó un arma: zumbido del lanzamiento cerca del dron. */
+  onDroneFired(data) {
+    const v = world.getDroneView(data.droneId);
+    if (v) {
+      const d = camera.position.distanceTo(v.root.position);
+      audio.playExplosion?.(Math.max(40, d), v.root.position);
+    }
+  },
+
+  onGiftOpened(data) {
+    const item = world.lootItemsData.get(data.lootId);
+    world.openGiftVisual(data.lootId);
+    invalidateHudSensors(hudSensorState);
+    if (item) {
+      const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);
+      audio.playGiftOpen?.(d, item);
+    }
+    if (data.playerId === net.selfId) hud.showToast('🎁 ¡Regalo abierto! Recoge lo que salió');
+  },
+
   /** Soltaste el arma en la mano: queda en el suelo y la mano pasa a la siguiente que tengas. */
   onWeaponDropped(data) {
     localPlayer.reloading = false;
+    audio.cancelReload?.();
     localPlayer.equipped = data.equipped;
     localPlayer.weapons = data.weapons;
     localPlayer.reserveAmmo = data.reserveAmmo;
@@ -854,7 +979,8 @@ const net = new NetworkManager(scene, {
     let tracerOrigin = data.origin;
     let pinLocal = null;
     const isSelfShot = data.shooterId === net.selfId;
-    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first') {
+    // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
+    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
       const shot = localPlayer.takeShotVisual(data.origin, data.endPoint, data.weapon);
       if (shot) {
         _selfEye.copy(shot.eye);
@@ -889,17 +1015,24 @@ const net = new NetworkManager(scene, {
         }
       }
     }
+    if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
     world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
     // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
     if (data.weapon !== 'fists' && data.endPoint) {
       gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer));
       if (Array.isArray(data.extraEnds)) for (const end of data.extraEnds) gunFx.emitImpact(end, data.origin, false);
     }
-    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan
-    if (data.weapon !== 'fists' && data.endPoint && !data.hitPlayer) decals.addBulletHole(data.origin, data.endPoint);
+    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan. Y su sonido
+    // según el material (o carne si dio en alguien), y el chasquido de la bala si pasó cerca del oyente
+    const hole = data.weapon !== 'fists' && data.endPoint && !data.hitPlayer ? decals.addBulletHole(data.origin, data.endPoint) : null;
+    if (data.endPoint && (hole || data.hitPlayer)) audio.playBulletImpact?.(data.weapon, data.endPoint, data.hitPlayer ? { flesh: true } : hole);
     if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {
-      for (const end of data.extraEnds) decals.addBulletHole(data.origin, end);
+      for (const end of data.extraEnds) {
+        const h = decals.addBulletHole(data.origin, end);
+        if (h) audio.playBulletImpact?.(data.weapon, end, h);
+      }
     }
+    if (data.shooterId !== net.selfId && data.endPoint) audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint);
 
     const dist = Math.hypot(
       data.origin.x - localPlayer.x,
@@ -1005,6 +1138,7 @@ const net = new NetworkManager(scene, {
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.resetSpectator?.();
       localPlayer.resetPredictionBuffers?.();
+      localPlayer.resetM2Mount?.();
       localPlayer.alive = true;
       localPlayer.state = PLAYER_STATE.GROUND;
       localPlayer.onGround = true;
@@ -1029,6 +1163,7 @@ const net = new NetworkManager(scene, {
     killfeed.add(data.killerName, data.victimName, data.reason);
     if (data.victimId === net.selfId) {
       localPlayer.alive = false;
+      audio.cancelReload?.();
       localPlayer.endSlide();
       localPlayer.isVaulting = false;
       localPlayer.cancelClientHeal(false);
@@ -1053,6 +1188,11 @@ const net = new NetworkManager(scene, {
   onExplosion(data) {
     explosivesFx.explode(data);
     const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
+    // Fallida (la espoleta aún no se había armado): un golpe seco, sin estallido ni sacudida
+    if (data.kind === 'dud') {
+      audio.playGrenadeBounce?.(dist, data);
+      return;
+    }
     if (data.kind === 'smoke') audio.playSmokeGrenade?.(dist, data);
     else if (data.kind === 'fire') audio.playMolotov?.(dist, data);
     else audio.playExplosion(dist, data);
@@ -1090,7 +1230,8 @@ const net = new NetworkManager(scene, {
     const entry = net.remotePlayers.get(data.playerId);
     entry?.avatar?.triggerDetonator?.();
     const pos = entry?.avatar?.root.position;
-    if (pos && Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z) < 12) audio.playGrenadePin?.();
+    const d = pos ? Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z) : Infinity;
+    if (d < 25) audio.playDetonatorClick?.(d, pos);
   },
 
   onStunned(data) {
@@ -1114,7 +1255,7 @@ const net = new NetworkManager(scene, {
   onHealStarted(data) {
     if (!data || data.playerId === net.selfId) {
       localPlayer.beginClientHeal(data?.itemType || 'medkit', data?.durationMs || 2000);
-      audio.playBandagingStart();
+      audio.playBandagingStart(data?.itemType || 'medkit', data?.durationMs || 2000);
     }
   },
 
@@ -1195,6 +1336,7 @@ const net = new NetworkManager(scene, {
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
     audio.stopAmbience?.();
+    audio.stopPendingSfx?.();
     document.exitPointerLock?.();
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
@@ -1460,6 +1602,8 @@ window.addEventListener('blur', releaseRevive);
 
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
+  droneControl.reset();
+  world.syncDrones([]);
   leftMatch = true;
   releaseRevive();
   teamHud.hide();
@@ -1471,6 +1615,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   gameMenu.close();
   document.exitPointerLock?.();
   audio.stopAmbience?.();
+  audio.stopPendingSfx?.();
   audio.setMusicEnabled(true);
   explosivesFx.reset();
   airdropFx.reset();
@@ -1527,7 +1672,7 @@ localPlayer.getSpectateTargets = () => {
   return out;
 };
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
-localPlayer.onGrenadePin = () => audio.playGrenadePin();
+localPlayer.onGrenadePin = () => audio.playGrenadePin(localPlayer.weaponSkins?.throwable);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
 localPlayer.onDeployHint = (msg) => hud.showToast(msg);
@@ -1546,6 +1691,12 @@ localPlayer.getLockCandidates = () => {
     const p = v.root.position;
     out.push({ id: v.id, x: p.x, y: p.y + 0.3, z: p.z });
   });
+  // Drones en el aire (no los propios): el Javelin los fija y los derriba (findLockCandidate mira 1 m sobre `y`)
+  for (const d of world.dronesById?.values() || []) {
+    if (!d.state || d.state.owner === net.selfId) continue;
+    const p = d.root.position;
+    out.push({ id: d.id, x: p.x, y: p.y - 1, z: p.z });
+  }
   return out;
 };
 localPlayer.onSightChange = (weaponId, sightId, picked) => {
@@ -1562,6 +1713,11 @@ localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);
 localPlayer.onSpawnWaterRipples = (x, z, moving, intensity) => world.spawnWaterRipples(x, z, moving, intensity);
 localPlayer.onBreakWindowRequest = (windowId) => net.requestBreakWindow(windowId);
+// Drones (shared/drones.js): J / K, control remoto, cámara y panel (player/droneControl.js)
+const droneControl = new DroneControl({ net, camera, localPlayer, world, hud, audio });
+localPlayer.droneControl = droneControl;
+world.droneSpotted = droneControl.spotted;
+
 localPlayer.onInteractRequest = () => {
   const currentInteractable = hud.getInteractable();
   if (!currentInteractable) return;
@@ -1748,7 +1904,7 @@ function updateVehicleAudio(dt, inGame) {
     if (e.type === 'helicopter') {
       // Rotor: el sonido sigue al régimen; cerca del suelo levanta polvo (u ondas en el agua)
       const rotor = mine ? s.rotor || 0 : (vehicleView.sample(e.id, net.serverClock.renderTime(performance.now()), _heliAudio)?.rotor ?? 0);
-      if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos);
+      if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos, dt);
       st.dust = (st.dust || 0) - dt;
       if (rotor > 0.6 && st.dust <= 0 && currentMap) {
         st.dust = 0.12;
@@ -1781,7 +1937,7 @@ function updateVehicleAudio(dt, inGame) {
       const load = mine
         ? (keys.KeyW || keys.KeyS || keys.ArrowUp || keys.ArrowDown ? 1 : 0.15) * ((s.boostT || 0) > 0 ? 1.3 : 1)
         : Math.abs(speed) - Math.abs(st.speed) > 0.15 ? 1 : 0.3;
-      audio.updateVehicleEngine?.(e.id, e.type, speed, Math.min(1, load), pos);
+      audio.updateVehicleEngine?.(e.id, e.type, speed, Math.min(1, load), pos, dt);
     }
     // Derrape: la velocidad lateral (la que no va en el sentido del vehículo) chirría
     const slip = Math.sqrt(Math.max(0, (s.vx || 0) ** 2 + (s.vz || 0) ** 2 - speed * speed));
@@ -1801,6 +1957,7 @@ function updateVehicleAudio(dt, inGame) {
 function updateGameAudio(dt) {
   const inGame = localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY;
   updateVehicleAudio(dt, inGame);
+  christmasMusic.update(inGame, world.mapData?.christmasTree);
   // Cañonazos: mientras el avión dispara, un impacto cada ~0,6 s en su punto de mira
   if (inGame && world.aircraftFiring && planeState?.active !== false) {
     cannonClock -= dt;
@@ -1938,6 +2095,7 @@ function renderFrame(dt, elapsed) {
   world.update(dt, elapsed, planeState, stormState, localPlayer);
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList());
   localPlayer.updateGrenadeCook();
+  droneControl.update(dt);
   camera.getWorldDirection(audioLookDir);
   audio.updateListener(
     camera.position.x,
@@ -1995,7 +2153,7 @@ function renderFrame(dt, elapsed) {
   }
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
-  localPlayer.renderViewmodel(renderer);
+  if (!droneControl.isControlling()) localPlayer.renderViewmodel(renderer);
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
     boot.marks.primerFotogramaFin = Math.round(performance.now());
@@ -2079,8 +2237,8 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
       world.applyQualityPreset({ ...quality, lowDetail: true, shadowMapSize: 0 });
       localPlayer.fpRig.setLowDetail(true);
       hud.showToast(next
-        ? `⚙️ FPS bajos: sombras y pasto cercano apagados. La próxima vez arranca en calidad «${next}».`
-        : '⚙️ FPS bajos: sombras y pasto cercano apagados para esta partida (puedes bajar la calidad en Ajustes).');
+        ? `⚙️ FPS bajos: sombras apagadas y pasto cercano reducido. La próxima vez arranca en calidad «${next}».`
+        : '⚙️ FPS bajos: sombras apagadas y pasto cercano reducido para esta partida (puedes bajar la calidad en Ajustes).');
     }
   }
   lastFrameAt = now;
@@ -2090,6 +2248,7 @@ if (window.__cocoro) {
   // Permite avanzar fotogramas a mano desde la consola aunque la pestaña esté en segundo plano
   window.__cocoro.renderFrame = frameLoop.step;
   window.__cocoro.audio = audio;
+  window.__cocoro.christmasMusic = christmasMusic;
   window.__cocoro.upscaler = upscaler;
   window.__cocoro.net = net;
   window.__cocoro.lobbyShowcase = lobbyShowcase;

@@ -6,36 +6,40 @@ Las fuentes originales están en `Modelos 3D/Sonidos (descargas)/` (fuera de git
 Ojo: el vidrio, el paracaídas y `player/` se recortaron después a mano con ffmpeg; volver a correr
 `tools/build_sounds.py` los pisaría con las tomas antiguas. Los disparos (`shots/`) los genera solo
 `tools/build_weapon_sounds.mjs` (FLAC; `tools/build_sounds.py` ya no los toca y conserva sus entradas del manifiesto).
+El resto de efectos (explosiones, impactos, vainas, recargas, arma blanca, vehículos, pasos, curación, interfaz) los
+genera `tools/build_sfx.mjs` en `sfx/` (FLAC mono 48 kHz; 24 kHz los lejanos, ecos y motores) con la tabla
+`tools/sound/sfxSources.mjs`: grabaciones de esta lista (las del banco anterior se leen de git, commit 74c720a) más
+capas sintetizadas por el propio proyecto (`tools/sound/sfxSynth.mjs`: onda expansiva, modos de metal y latón, granos,
+colas, motores, rotor). Las fuentes nuevas de `sfx/` son todas CC0: no hay atribución nueva.
 
 | Uso en el juego | Fuente | Autor | Licencia |
 |---|---|---|---|
-| Disparos de cada arma (`shots/<arma>_N.flac` cerca, `_own_N` primera persona, `_far_N` lejos, `_sup_N` / `_sup_far_N` con silenciador; FLAC mono 48 kHz, las lejanas 24 kHz, `tools/build_weapon_sounds.mjs` con la tabla `tools/sound/weaponSources.mjs`): pistola = Walther PPQ, revólver = Smith & Wesson 642, escopeta = Benelli Nova, subfusil = Carl Gustav M45, M4A1 = AR-15, AK-47 = AK-47, francotirador = Tikka T3 y Mosin Nagant, M249 = AR-15 (más grave), M2 .50 = Mosin Nagant (más grave). Un solo micrófono por toma, cola de las tomas a media distancia, EQ, capa grave y retumbo sintéticos, mecanismo y silbido del silenciador sintéticos | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | Ben Jaszczak, Brian Nelson, Kevin Heras y Matthew Nanney | CC0 |
-| Explosiones, retumbos, cortes y golpes (`explosions/`, `melee/`) | [150 Combat Sound Effects](https://opengameart.org/node/181502) | OpenGameArt | CC0 |
-| Explosión sintetizada (`explosions/synthetic_1.flac`) | [Synthesized explosion](https://opengameart.org/content/synthesized-explosion) | OpenGameArt | CC0 |
+| Disparos de cada arma (`shots/<arma>_N.flac` cerca, `_own_N` primera persona, `_far_N` lejos, `_sup_N` / `_sup_far_N` con silenciador; FLAC mono 48 kHz, las lejanas 24 kHz, `tools/build_weapon_sounds.mjs` con la tabla `tools/sound/weaponSources.mjs`): pistola = Walther PPQ, revólver = Smith & Wesson 642, escopeta = Benelli Nova, subfusil = Carl Gustav M45, M4A1 = AR-15, AK-47 = AK-47, francotirador = Tikka T3 y Mosin Nagant, M249 = AR-15 (más grave), M2 .50 = Mosin Nagant (más grave). Un solo micrófono por toma, cola de las tomas a media distancia, EQ, capa grave y retumbo sintéticos, mecanismo y silbido del silenciador sintéticos ; también el golpe y la cola real del valle de las explosiones, lanzadores, aturdidora y pasada de bala (`sfx/explosions/`, `sfx/launch/`, `sfx/impacts/flyby_*`) | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) | Ben Jaszczak, Brian Nelson, Kevin Heras y Matthew Nanney | CC0 |
+| Cuerpo de las explosiones (`sfx/explosions/`, con su compresión deshecha), cortes y golpes del arma blanca (`sfx/melee/`), golpe en carne (`sfx/impacts/imp_flesh_*`) | [150 Combat Sound Effects](https://opengameart.org/node/181502) | OpenGameArt | CC0 |
 | Chapuzones (`water/water_splash-*.flac`) | [6 Short water splashes](https://opengameart.org/content/6-short-water-splashes) | qubodup (de pdsounds.org) | CC0 / dominio público |
 | Salpicaduras y ahogo (`water/splash*.wav`, `water/drowning.wav`) | [Water Splash and sand footsteps](https://opengameart.org/content/water-splash-and-sand-footsteps) | OpenGameArt | CC0 |
 | Ambiente de río (`ambient/river_loop.wav`, recorte de 24 s en bucle) | [Park ambiences](https://opengameart.org/content/park-ambiences) | OpenGameArt | CC0 |
 | Ambiente de bosque (`ambient/forest_loop.mp3`) | [Forest Ambience](https://opengameart.org/content/forest-ambience) | OpenGameArt | CC0 |
-| Pasos en pasto y piedra (`steps/step_grass_*`, `steps/step_stone_*`) | [Fantozzi's Footsteps (Grass/Sand & Stone)](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi (subido por qubodup) | CC0 |
-| Pasos en madera, piedra, hojas, grava y barro (`steps/`) | [Different steps on wood, stone, leaves, gravel and mud](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds | CC0 |
+| Pasos en pasto y piedra (`sfx/steps/step_grass_*`, `sfx/steps/step_stone_*`; la bota de los pasos en chapa `step_metal_*`; impactos en tierra y piedra) | [Fantozzi's Footsteps (Grass/Sand & Stone)](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi (subido por qubodup) | CC0 |
+| Pasos en madera, piedra, hojas, grava y barro (`sfx/steps/`) | [Different steps on wood, stone, leaves, gravel and mud](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds | CC0 |
 | Puertas que abren y cierran (`doors/door_open_*`, `doors/door_close_*`) | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |
-| Puertas, ropa, recogida, pisadas y clics (`doors/`, `cloth/`, `ui/`, `steps/step_sand_*`) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
-| Ventana rota (`glass/glass_break_1.wav`) | [Glass Burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Puertas, ropa, recogida, pisadas y clics (`doors/`, `ui/`, ropa y curación `sfx/heal/heal_cloth_*`, `sfx/steps/step_sand_*`, clic del detonador) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
+| Ventana rota (`glass/glass_break_1.wav`; vidrio de los impactos `sfx/impacts/imp_glass_*`, del choque y de la chatarra del vehículo) | [Glass Burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Pitido de aturdimiento (`player/tinnitus.wav`, recorte de 4 s) | [Tinnitus](https://bigsoundbank.com/tinnitus-s1388.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Grito de dolor (`player/hurt_5.wav`) | [Cry of Pain](https://bigsoundbank.com/cry-of-pain-s2361.html) | Joseph Sardin (BigSoundBank) | CC0 |
-| Deslizamiento (`player/slide_*.wav`, recortes de pasos en grava) | [Footsteps on gravels #2](https://bigsoundbank.com/footsteps-on-gravels-2-s1117.html) | Joseph Sardin (BigSoundBank) | CC0 |
+| Deslizamiento (`player/slide_*.wav`, recortes de pasos en grava; derrape y frenada en tierra `sfx/vehicles/veh_skid_*`, `veh_brake_*`) | [Footsteps on gravels #2](https://bigsoundbank.com/footsteps-on-gravels-2-s1117.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Salto (`player/jump_*.wav`) | [Jumping on dirt road](https://bigsoundbank.com/jumping-on-dirt-road-1-s1837.html), [Jumping on Grass](https://bigsoundbank.com/jumping-on-grass-1-s1839.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Paracaídas al abrirse (`cloth/parachute_open_1.wav`) | [Flag #3](https://bigsoundbank.com/flag-3-s1789.html) (bandera de nailon sacudida) | Joseph Sardin (BigSoundBank) | CC0 |
 | Paracaídas al cerrarse (`cloth/parachute_close_1.wav`) | [Flag in the Wind #2](https://bigsoundbank.com/flag-in-the-wind-2-s1633.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Caída fuerte (`player/body_fall.wav`) | [Body Fall #1](https://bigsoundbank.com/body-fall-1-s2452.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Disparo M249 y M2 .50 (`shots/lmg_m60_1.flac` y `lmg_m60_own_1.flac`; `shots/hmg_m2_2.flac` y `hmg_m2_own_2.flac` son la misma toma 20 % más grave; original en `armas-cc0-analisis/sonidos/legado/`, fuera de git) | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | **CC-BY 4.0** |
 | Quejidos al recibir daño (`player/hurt_1..4.wav`) | [DAMAGE SOUNDS (Male) - Audio Pack](https://opengameart.org/content/damage-sounds-male-audio-pack) | VoiceBosch (SoundBiter SFX) | **CC-BY-SA 4.0** |
-| Madera rota y rebotes de metal (`doors/door_break_*`, `explosives/grenade_bounce_*`) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
-| Madera rota y resorte de la anilla (`doors/door_break_*`, `explosives/grenade_pin_*`) | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |
-| Pasos mojados y en madera, aire, siseo de humo (`steps/`, `explosives/`) | [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2) | rubberduck | CC0 |
-| Recarga de pistola (`reload/reload_pistol_1.wav`) | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol | CC0 |
-| Recarga de fusil, subfusil y bombeo de escopeta (`reload/`) | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) | SpringySpringo | CC0 |
-| Lanzacohetes (`explosives/rocket_launch_1.wav`) | [Missile sound](https://opengameart.org/content/missile-sound) | OpenGameArt | CC0 |
+| Madera rota y rebotes de metal (`doors/door_break_*`, `explosives/grenade_bounce_*`; impactos en madera y metal, choque y chatarra en `sfx/`) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
+| Madera rota y resorte de la anilla (`doors/door_break_*`, anilla de la granada `sfx/explosives/pin_pull_*`) | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |
+| Pasos mojados y en madera, aire, siseo de humo (`sfx/steps/`, impactos en agua, `explosives/`) | [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2) | rubberduck | CC0 |
+| Recarga de pistola (piezas de la recarga de pistola `sfx/reload/rl_pistol_*`) | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol | CC0 |
+| Recarga de fusil, subfusil y bombeo de escopeta (piezas de las recargas y bombeo `sfx/reload/`) | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) | SpringySpringo | CC0 |
+| Lanzacohetes (motor del cohete en `sfx/launch/launch_rocket_1.flac` y `launch_javelin_1.flac`) | [Missile sound](https://opengameart.org/content/missile-sound) | OpenGameArt | CC0 |
 | Fuego del molotov y crepitar en bucle (`explosives/fire_burst_1.wav`, `ambient/fire_loop.flac`) | [Fire Crackling](https://opengameart.org/content/fire-crackling) | AntumDeluge | CC0 |
 | Viento de caída libre (`ambient/wind_loop.flac`) | [wind whoosh loop](https://opengameart.org/content/wind-whoosh-loop) | SketchMan3 | CC0 |
 | Rugidos de oso y jaguar (`animals/`) | [80 CC0 creature SFX](https://opengameart.org/content/80-cc0-creature-sfx) | rubberduck | CC0 |

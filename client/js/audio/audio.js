@@ -7,6 +7,8 @@
 // - Sonidos grabados (armas, explosiones, agua, ambiente y avión) desde sampleBank.js; el sintetizador queda de respaldo
 
 import { sampleBankMethods } from './sampleBank.js';
+import { sfxMethods } from './sfxEngine.js';
+import { SFX_MIX, NO_PIN_EXPLOSIVES } from './sfxRegistry.js';
 import { SUPPRESSED_MAX_HEAR } from '../../../shared/suppressor.js';
 import {
   chooseShotSample, compressorMakeupGain, buildRoomImpulse, shouldChokeTail, WEAPON_BUS_COMPRESSOR, MASTER_LIMITER,
@@ -87,34 +89,18 @@ const HELI_HEAR_M = 260;
 
 export const SFX_CATEGORIES = Object.freeze(['weapons', 'explosions', 'player', 'world', 'ui']);
 const SFX_CATEGORY_METHODS = {
-  weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin'],
+  weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin', 'playDetonatorClick', 'playBulletImpact', 'playBulletFlyby'],
   explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
   player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
     'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playSwimStroke', 'playDrowning', 'playSplash'],
-  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal'],
+  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal'],
   ui: ['playHitmarker', 'playPickup', 'playVictory']
 };
 
 // Lanzadores: sonido propio (cohete / explosión pequeña); las ametralladoras ya tienen grabación propia
 const LAUNCHER_IDS = new Set(['rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco']);
-// Superficies con pisada grabada (el metal sigue sintetizado: no hay toma limpia de chapa)
-const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water']);
-// Recarga grabada por arma (pistola: cargador + corredera; escopeta: bombeo; largas: cargador de fusil)
-const RELOAD_SAMPLE = {
-  pistol: 'reload_pistol',
-  revolver: 'reload_pistol',
-  smg: 'reload_smg',
-  shotgun: 'reload_shotgun',
-  assault_rifle: 'reload_rifle',
-  rifle: 'reload_rifle',
-  sniper: 'reload_rifle',
-  lmg_m60: 'reload_rifle',
-  hmg_m2: 'reload_rifle',
-  rocket_launcher: 'reload_rifle',
-  javelin: 'reload_rifle',
-  mortar_60mm: 'reload_rifle',
-  tatuco: 'reload_rifle'
-};
+// Superficies con pisada grabada (la chapa: bota real sobre piedra + lámina sintetizada, tools/sound/sfxSources.mjs)
+const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water', 'metal']);
 
 export class SoundEngine {
   constructor(config = DEFAULT_AUDIO_CFG) {
@@ -186,6 +172,8 @@ export class SoundEngine {
     this._shotBus = this.ctx.createGain();
     this._shotComp = this._dynamics(WEAPON_BUS_COMPRESSOR, this.catGains.weapons, SHOT_BUS_GAIN);
     this._shotBus.connect(this._shotComp);
+    // Bus de explosiones con su compresor suave (sfxEngine.js)
+    this._initSfxBuses();
 
     this.musicGain = this.ctx.createGain();
     this.musicGain.gain.value = this.musicWanted ? MUSIC_VOLUME * this.vol.music : 0;
@@ -582,6 +570,8 @@ export class SoundEngine {
    */
   playShot(weaponId = 'pistol', distance = 0, sourcePos = null, suppressed = false, own = distance === 0 && !sourcePos) {
     if (!this.ctx || this.muted) return;
+    // Propio: corta la recarga en curso, vaina al suelo y bombeo/cerrojo (sfxEngine.js)
+    if (own && weaponId !== 'fists') this._sfxOwnShot(weaponId);
     if (suppressed && weaponId !== 'fists' && !LAUNCHER_IDS.has(weaponId)) {
       this._playSuppressedShot(weaponId, distance, distance > 0.25 ? sourcePos : null, own);
       return;
@@ -802,9 +792,12 @@ export class SoundEngine {
   }
 
   // Sonido rítmico de vendaje / botiquín programado en AudioContext.currentTime (cancelable sin setTimeout)
-  playBandagingStart() {
+  playBandagingStart(itemType = 'medkit', durationMs = 2000) {
     this.stopBandaging();
     if (!this.ctx || this.muted) return;
+    this.cancelReload(); // curarse deja el arma: la recarga se corta
+    // Venda (tela y cinta) o botiquín (cremallera, tela, cinta, inyector) en secuencia (sfxEngine.js)
+    if (this._sfxHeal(itemType, durationMs)) return;
 
     const now = this.ctx.currentTime;
     if (this.hasSample('cloth')) {
@@ -859,10 +852,11 @@ export class SoundEngine {
     const v = (isSprinting ? 1.35 : 1) * (0.85 + Math.random() * 0.15);
     const bright = isSprinting ? 1.12 : 1;
     const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
+    this._groundSurface = mat; // las vainas del disparo propio caen sobre lo que se pisa
 
     // Pisada grabada según el material
-    const stepSample = mat === 'metal' ? null : `step_${STEP_SURFACES.has(mat) ? mat : 'grass'}`;
-    if (stepSample && this.playSample(stepSample, { volume: (isSprinting ? 0.5 : 0.34) * v, pitch: isSprinting ? 1.06 : 1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
+    const stepSample = `step_${STEP_SURFACES.has(mat) ? mat : 'grass'}`;
+    if (this.playSample(stepSample, { volume: (isSprinting ? SFX_MIX.stepSprint : SFX_MIX.stepWalk) * v, pitch: isSprinting ? 1.06 : 1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
       return;
     }
 
@@ -984,6 +978,8 @@ export class SoundEngine {
    */
   playExplosion(distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted) return;
+    // Por tipo (sourcePos es el evento del servidor: type, kind, r), con retardo, eco y bus propio (sfxEngine.js)
+    if (this._sfxExplosion(distance, sourcePos)) return;
     const pos = distance > 0.25 ? sourcePos : null;
     const far = distance > 140;
     if (this.playSample(far && this.hasSample('explosion_far') ? 'explosion_far' : 'explosion', {
@@ -1090,6 +1086,7 @@ export class SoundEngine {
 
   /** Disparo de lanzacohetes o mortero: golpe grave y soplido de gases. */
   _playLauncher(weaponId, distance, sourcePos) {
+    if (this._sfxLaunch(weaponId, distance, sourcePos)) return;
     const rocket = weaponId === 'rocket_launcher' || weaponId === 'javelin';
     if (this.playSample(rocket ? 'rocket_launch' : 'blast_small', { volume: rocket ? 0.9 : 0.75, pitch: rocket ? 1 : 0.8, distance, maxHear: 300, sourcePos, jitter: 0.05 })) {
       return;
@@ -1112,8 +1109,10 @@ export class SoundEngine {
    * @param {number} load 0..1 (acelerador / turbo)
    * @param {{ x: number, y: number, z: number }} pos
    */
-  updateVehicleEngine(id, type, speed, load, pos) {
+  updateVehicleEngine(id, type, speed, load, pos, dt = null) {
     if (!this.ctx || !this.sfxGain) return;
+    // Bucles de motor grabados (sintetizados por pulsos de escape) con frenadas; sin ellos, los osciladores de antes
+    if (this._sfxEngine(id, type, speed, load, pos, dt)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const dist = Math.hypot(pos.x - this.listenerX, (pos.y || 0) - this.listenerY, pos.z - this.listenerZ);
@@ -1184,6 +1183,7 @@ export class SoundEngine {
 
   /** Apaga los motores que no se actualizaron hace `maxAgeSec` (lejos, apagados, destruidos o fuera de la partida). */
   pruneVehicleEngines(maxAgeSec = 0.25) {
+    this._sfxPruneEngines(maxAgeSec);
     if (!this.ctx || !this.vehicleVoices) return;
     const now = this.ctx.currentTime;
     for (const [id, v] of this.vehicleVoices) {
@@ -1199,9 +1199,10 @@ export class SoundEngine {
   /** Choque de un vehículo: golpe grave, chapa y cristales según la fuerza (m/s perdidos). */
   playVehicleCrash(strength = 8, distance = 0, sourcePos = null) {
     if (!this.ctx || this.muted) return;
+    const pos = distance > 0.25 ? sourcePos : null;
+    if (this._sfxCrash(strength, distance, pos)) return;
     const k = Math.min(1, strength / 20);
     const atten = Math.max(0.05, 1 - distance / 160);
-    const pos = distance > 0.25 ? sourcePos : null;
     this._playPunchOsc('sine', 70 + 30 * k, 28, 0.35 + 0.2 * k, (0.35 + 0.45 * k) * atten, { distance, sourcePos: pos });
     this.playFilteredNoise(0.45 + 0.3 * k, 2600, 300, (0.3 + 0.35 * k) * atten, { distance, sourcePos: pos, q: 0.8 });
     this.playFilteredNoise(0.25, 5200, 3600, 0.12 * k * atten, { distance, sourcePos: pos, q: 6 });
@@ -1212,6 +1213,7 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     const atten = Math.max(0.05, 1 - distance / 120);
     const pos = distance > 0.25 ? sourcePos : null;
+    if (this._sfxSkid(intensity, distance, pos)) return;
     this.playFilteredNoise(0.38, 2100 * this._vary(0.08), 1500, 0.16 * Math.min(1, intensity) * atten, { distance, sourcePos: pos, q: 9, attack: 0.03 });
   }
 
@@ -1244,6 +1246,22 @@ export class SoundEngine {
     this.playFilteredNoise(1.6, 700, 260, 0.5 * atten, { distance, sourcePos: pos });
   }
 
+  /**
+   * Silbido de la granada de mortero (o la pipeta del tatuco) que cae (tarea 18): tono que baja y crece durante los
+   * `seconds` que le quedan, más el soplido del aire; se oye cerca del punto de caída.
+   * @param {number} distance m del oyente al punto donde va a caer
+   * @param {{x:number,y:number,z:number}} sourcePos punto de caída
+   * @param {number} seconds lo que le falta para caer
+   */
+  playIncomingShell(distance, sourcePos, seconds) {
+    if (!this.ctx || this.muted) return;
+    const atten = Math.max(0, 1 - distance / 140);
+    if (atten <= 0.02) return;
+    const dur = Math.max(0.4, Math.min(2.2, seconds));
+    this._playPunchOsc('sine', 1650, 620, dur, 0.09 * atten, { attack: dur * 0.75, distance, sourcePos });
+    this.playFilteredNoise(dur, 2600, 900, 0.07 * atten, { attack: dur * 0.8, distance, sourcePos, q: 3 });
+  }
+
   /** Pitidos del fijado del Javelin: 'seek' mientras fija, 'locked' fijado, 'denied' disparo sin fijar. */
   playLockTone(kind) {
     if (!this.ctx || this.muted) return;
@@ -1254,10 +1272,11 @@ export class SoundEngine {
 
   /** Lanzar un explosivo: anilla/seguro y silbido del brazo. */
   /** Lanzamiento: seguro (si no se quitó ya al cocinar) y silbido del brazo. */
-  playThrow({ pin = true } = {}) {
+  playThrow({ pin = true, type = null } = {}) {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
-    if (pin) this.playGrenadePin();
+    // C4, Claymore, molotov y bomba de tubo no tienen anilla
+    if (pin && !NO_PIN_EXPLOSIVES.includes(type)) this.playGrenadePin(type);
     if (!this.playSample('throw_whoosh', { volume: 0.5, when: t + 0.12, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
       this.playFilteredNoise(0.2, 900, 2400, 0.18, { when: t + 0.12 });
     }
@@ -1296,9 +1315,9 @@ export class SoundEngine {
   }
 
   /** Seguro de la granada al quitarlo (clic metálico corto). */
-  playGrenadePin() {
+  playGrenadePin(type = null) {
     if (!this.ctx || this.muted) return;
-    if (this.playSample('grenade_pin', { volume: 0.4, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return;
+    if (this._sfxPin(type)) return; // anilla y cuchara (sfxEngine.js); nada en C4, Claymore, molotov y bomba de tubo
     this._playPunchOsc('square', 2600, 1700, 0.045, 0.1, null);
     this._playPunchOsc('triangle', 900, 1400, 0.06, 0.08, { when: this.ctx.currentTime + 0.05 });
   }
@@ -1333,6 +1352,30 @@ export class SoundEngine {
       osc.start(when);
       osc.stop(when + 0.12);
     }
+  }
+
+  /** Regalo abierto: papel que se rasga y un arpegio de campanitas (mayor, hacia arriba). */
+  playGiftOpen(distance = 0, sourcePos = null) {
+    if (!this.ctx || this.muted || distance > 60) return;
+    const atten = Math.max(0.05, 1 - distance / 60);
+    const now = this.ctx.currentTime;
+    this.playFilteredNoise(0.18, 3200, 1400, 0.22 * atten, { when: now, distance, sourcePos, filterType: 'bandpass', q: 0.8 });
+    const notes = [1046.5, 1318.5, 1568, 2093];
+    notes.forEach((freq, idx) => {
+      const when = now + 0.12 + idx * 0.07;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, when);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(0.14 * atten, when + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, when + 0.5);
+      osc.connect(g);
+      this._connectSpatialTarget(g, sourcePos);
+      this._acquireVoiceSlot(osc, g, when, when + 0.52, distance);
+      osc.start(when);
+      osc.stop(when + 0.52);
+    });
   }
 
   playSlide(distance = 0, sourcePos = null) {
@@ -1407,6 +1450,7 @@ export class SoundEngine {
 
   playHitmarker(isHeadshot = false) {
     if (!this.ctx || this.muted) return;
+    if (this.playSample(isHeadshot ? 'ui_headshot' : 'ui_hit', { volume: SFX_MIX.ui, jitter: 0.02, priority: VOICE_PRIORITY.LOCAL })) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -1448,18 +1492,16 @@ export class SoundEngine {
   }
 
   /**
-   * Recarga: con weaponId, la toma grabada de esa arma (al empezar); sin él, el clic de cierre (al terminar).
+   * Recarga: con weaponId, sus piezas en los momentos del plan (shared/reloadPlan.js; sin plan, uno táctico); sin él,
+   * el fin de la recarga (si la secuencia ya sonó no se repite el clic de cierre).
    * @param {string|null} [weaponId]
+   * @param {object|null} [plan]
    */
-  playReload(weaponId = null) {
+  playReload(weaponId = null, plan = null) {
     if (!this.ctx || this.muted) return;
-    if (weaponId) {
-      const name = RELOAD_SAMPLE[weaponId];
-      const heavy = weaponId === 'mortar_60mm' || weaponId === 'tatuco';
-      if (name && this.playSample(name, { volume: 0.6, pitch: heavy ? 0.8 : 1, jitter: 0.03, priority: VOICE_PRIORITY.LOCAL })) return;
-    } else if (this.playSample('weapon_select', { volume: 0.35, pitch: 1.1, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) {
-      return;
-    }
+    // Piezas grabadas por fases (sfxEngine.js); sin ellas, el clic de cierre grabado o sintetizado
+    if (this._sfxReload(weaponId, plan)) return;
+    if (!weaponId && this.playSample('weapon_select', { volume: 0.35, pitch: 1.1, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < RELOAD_OFFSETS.length; i++) {
       const when = now + RELOAD_OFFSETS[i];
@@ -1498,8 +1540,8 @@ export class SoundEngine {
   }
 }
 
-// Banco de sonidos grabados (playSample, bucles de ambiente y motor del avión)
-Object.assign(SoundEngine.prototype, sampleBankMethods);
+// Banco de sonidos grabados (playSample, bucles de ambiente y motor del avión) y efectos de todo lo que no es disparo
+Object.assign(SoundEngine.prototype, sampleBankMethods, sfxMethods);
 
 // Cada efecto suena por el bus de su categoría (volumen configurable en Ajustes → Audio). Un efecto llamado desde
 // otro (p. ej. el vidrio del molotov) conserva la categoría del de fuera.

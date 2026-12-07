@@ -54,6 +54,7 @@ export const lobbyMethods = {
         doors: this.serializeDoors(),
         brokenWindows: this.serializeBrokenWindows(),
       houseDamage: this.serializeHouseDamage(),
+      bridgeDamage: this.serializeBridgeDamage(),
         wildlife: this.serializeWildlife(),
         storm: this.storm,
         plane: this.plane,
@@ -331,6 +332,8 @@ export const lobbyMethods = {
 
     this.storm = this.createInitialStorm(rng);
     this.resetExplosives();
+    this.resetDrones();
+    this.resetBridges();
     this.resetAirdrops();
     this.resetVehicles();
     this.spawnInitialLoot(); // botín al azar en cada partida (no sale de la semilla del mapa)
@@ -390,6 +393,7 @@ export const lobbyMethods = {
       doors: this.serializeDoors(),
       brokenWindows: this.serializeBrokenWindows(),
       houseDamage: this.serializeHouseDamage(),
+      bridgeDamage: this.serializeBridgeDamage(),
       wildlife: this.serializeWildlife(),
       players: this.serializePlayers(),
       botDifficulty: this.botDifficulty,

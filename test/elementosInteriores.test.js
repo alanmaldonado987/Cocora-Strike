@@ -1,7 +1,7 @@
 // test/elementosInteriores.test.js
-// Regresión de integración de "Elementos 3D/" (13 modelos locales con pivote Y=0 y colisiones),
-// interiores arquitectónicos del Valle de Cocora / Salento (1, 2 y 3 pisos con puertas/escaleras despejadas)
-// y presupuesto de draw calls (< 300 en Baja, < 600 en Alta) sin fugas en dispose().
+// Regresión de integración de "Elementos 3D/" (13 modelos locales con pivote Y=0 y colisiones) y presupuesto de
+// draw calls (< 300 en Baja, < 600 en Alta) sin fugas en dispose(). Los interiores de los edificios del pueblo se
+// quitaron con el pueblo: las únicas casas del mapa son las fincas destructibles.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,51 +76,8 @@ test('Elementos 3D: parque, ruinas, bancos, caminos, escalinatas y farolas queda
     assert.ok(Array.isArray(map.props[propKey]) && map.props[propKey].length > 0, `lista vacía: props.${propKey}`);
   }
   const tags = new Set(map.colliders.allColliders.map((c) => c.tag));
-  for (const tag of ['bench', 'streetlight', 'stone_steps', 'furniture']) {
+  for (const tag of ['bench', 'streetlight', 'stone_steps']) {
     assert.ok(tags.has(tag), `falta colisionador '${tag}'`);
-  }
-});
-
-test('Interiores Cocora: mobiliario rico (escuela, restaurante, café, tienda, hotel) y puertas/escaleras despejadas', () => {
-  const it = map.interiorItems;
-  for (const k of [
-    'beds', 'tables', 'chairs', 'cabinets', 'benches', 'rugs', 'paintings', 'baskets', 'lamps',
-    'schoolDesks', 'schoolChalkboards', 'restaurantTables', 'cafeBars', 'shopShelves', 'colonialSofas'
-  ]) {
-    assert.ok(Array.isArray(it[k]) && it[k].length > 0, `interiorItems.${k} debe tener elementos`);
-  }
-  const kinds = new Set(map.buildings.map((b) => b.kind));
-  for (const req of ['school', 'restaurant', 'cafe', 'shop', 'hotel', 'church', 'finca', 'house']) {
-    assert.ok(kinds.has(req), `falta edificio identificado con kind='${req}'`);
-  }
-
-  const furnitureCols = map.colliders.allColliders.filter((c) => c.tag === 'furniture' && c.type === 'box');
-  assert.ok(furnitureCols.length >= 60, `pocas colisiones de muebles: ${furnitureCols.length}`);
-
-  // Ningún mueble bloquea el vano de una puerta
-  for (const d of map.doors) {
-    const padX = d.axis === 'z' ? d.width * 0.5 : 0.75;
-    const padZ = d.axis === 'x' ? d.width * 0.5 : 0.75;
-    for (const c of furnitureCols) {
-      if (c.maxY <= d.y + 0.05 || c.minY >= d.y + d.height) continue;
-      const hit = c.minX < d.x + padX && c.maxX > d.x - padX && c.minZ < d.z + padZ && c.maxZ > d.z - padZ;
-      assert.ok(!hit, `mueble invade puerta ${d.id} en (${d.x.toFixed(1)}, ${d.z.toFixed(1)})`);
-    }
-  }
-
-  // Ningún mueble invade el hueco de ninguna escalera interior
-  for (const b of map.buildings) {
-    for (const st of b.stairs || []) {
-      for (const c of furnitureCols) {
-        if (c.maxY <= st.y0 + 0.02 || c.minY >= st.y1 + 1.8) continue;
-        const hit =
-          c.minX < st.hole.maxX &&
-          c.maxX > st.hole.minX &&
-          c.minZ < st.hole.maxZ &&
-          c.maxZ > st.hole.minZ;
-        assert.ok(!hit, `mueble invade escalera en edificio (${b.x.toFixed(1)}, ${b.z.toFixed(1)})`);
-      }
-    }
   }
 });
 
@@ -170,7 +127,8 @@ test('Presupuesto de renderizado: < 300 draw calls en Baja, < 600 en Alta y cero
     const frustum = new THREE.Frustum();
     const pv = new THREE.Matrix4();
     const sph = new THREE.Sphere();
-    const b = m.buildings[0];
+    // Junto a una finca destructible (las únicas casas del mapa)
+    const b = m.destructibleHouses[0];
 
     let maxCalls = 0;
     for (const [vx, vz, agl, lx, lz, pitch] of [

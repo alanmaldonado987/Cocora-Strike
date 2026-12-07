@@ -14,6 +14,10 @@ import { aircraftMethods } from './aircraft.js';
 import { _tmpEuler, _tmpQuatB } from './common.js';
 import { effectMethods } from './effects.js';
 import { destructibleHouseMethods } from './destructibleHouses.js';
+import { horizonLandscapeMethods } from './horizonLandscape.js';
+import { christmasTreeMethods } from './christmasTree.js';
+import { droneMethods } from './drones.js';
+import { bridgeMethods } from './bridges.js';
 import { foliageMethods } from './foliage.js';
 import { lightMethods } from './lights.js';
 import { LOOT_VISIBLE_DISTANCE, lootMethods } from './loot.js';
@@ -248,6 +252,7 @@ export class VoxelWorld {
       phase('fisica', () => attachPhysicsWorld(this.mapData)),
       phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
+      phase('paisaje', () => this.buildHorizonLandscape(this.mapData)),
       phase('estructuras', () => this.buildRealisticStructuresAndPOIsSteps(this.mapData)),
       phase('vegetacion', () => this.buildInstancedEnvironment(this.mapData)),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
@@ -270,9 +275,14 @@ export class VoxelWorld {
     // El sol (frustum de sombras) y las luces puntuales se actualizan en updateRenderBudget(),
     // que main.js llama justo antes de renderizar, ya con la cámara del fotograma.
 
+    this.updateChristmasTree(dt, timeSec, viewerPos);
+    this.updateDrones(dt);
+
     // Humo denso ascendente, llamas vivas, chispas recicladas por Object Pool y rotor del AH-64D Apache siniestrado
     if (this.mapData && this.mapData.helicopterWreck) {
       const hw = this.mapData.helicopterWreck;
+      // Los militares caídos junto al fuselaje: en cuanto el modelo del soldado esté cargado
+      if (!this.fallenSoldiers && hw.fallen?.length) this.placeFallenSoldiers(hw);
       if (this.heliAnimState?.update) {
         this.heliAnimState.update(dt, timeSec);
       }
@@ -472,5 +482,9 @@ mixMethods(
   wildlifeMethods,
   effectMethods,
   destructibleHouseMethods,
+  horizonLandscapeMethods,
+  christmasTreeMethods,
+  droneMethods,
+  bridgeMethods,
   visibilityMethods
 );

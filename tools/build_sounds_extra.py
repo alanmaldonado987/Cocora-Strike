@@ -141,6 +141,12 @@ def main():
     manifest_path = os.path.join(OUT, 'manifest.json')
     with open(manifest_path, encoding='utf-8') as fh:
         manifest = json.load(fh)
+    # Los efectos de sfx/ (tools/build_sfx.mjs) mandan: se conservan sus entradas y sus alias, y no vuelven los nombres
+    # retirados (reload_*, grenade_pin, cloth, rocket_launch...: ahora son piezas o alias de sfx/). Después de correr
+    # este script hay que correr `node tools/build_sfx.mjs`.
+    keep_sfx = {k: v for k, v in manifest['samples'].items() if any(f.startswith('sfx/') for f in v)}
+    aliases = manifest.get('aliases', {})
+    retired = set(aliases) | {'reload_pistol', 'reload_rifle', 'reload_smg', 'reload_shotgun'}
     for sub in ('steps', 'doors', 'glass', 'reload', 'ui', 'cloth', 'explosives', 'animals'):
         shutil.rmtree(os.path.join(OUT, sub), ignore_errors=True)
 
@@ -155,13 +161,16 @@ def main():
         x = normalize(seamless_loop(decode(src), seconds, xf), -3)
         manifest['samples'][name] = [write_flac(out, x)]
 
+    manifest['samples'].update(keep_sfx)
+    for name in retired:
+        manifest['samples'].pop(name, None)
     with open(manifest_path, 'w', encoding='utf-8') as fh:
         json.dump(manifest, fh, indent=1, ensure_ascii=False)
     total = 0
     for dp, _, fs in os.walk(OUT):
         total += sum(os.path.getsize(os.path.join(dp, f)) for f in fs)
     for k in list(ONE_SHOTS) + list(LOOPS):
-        print(f'{k:16s} {len(manifest["samples"][k])} archivo(s)')
+        print(f'{k:16s} {len(manifest["samples"].get(k, []))} archivo(s)')
     print(f'TOTAL sonidos {total / 1048576:.2f} MB')
 
 

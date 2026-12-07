@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
+import { REGALOS } from '/shared/regalos.data.js';
 
 const BASE = '/assets/models/';
 
@@ -29,6 +30,17 @@ export const COCORA_MODELS = Object.freeze({
   bandage: { url: 'loot/bandage.glb', size: 0.26 },
   // Caja militar (Meshy, tools/import_meshy_prop.mjs): la suelta quien muere y la trae el avión de suministros
   military_crate: { url: 'loot/military_crate.glb', size: 0.95 },
+  // Regalos del evento de Navidad (npm run regalos): cerrado y abierto (desarmado), cada uno a su tamaño real
+  ...Object.fromEntries(
+    Object.entries(REGALOS).flatMap(([key, r]) => [
+      [key, { url: r.cerrado.glb, size: Math.max(...r.cerrado.dims) }],
+      [`${key}_abierto`, { url: r.abierto.glb, size: Math.max(...r.abierto.dims) }]
+    ])
+  ),
+  // Drones del evento de Navidad (npm run drones, shared/drones.js): el Atlas de punta a punta de las hélices y el
+  // Halcón a su envergadura real; las hélices, misiles y bombas vienen como piezas sueltas ("<grupo>__<pieza>")
+  dron_atlas: { url: 'vehicles/dron_atlas.glb', size: 1.3 },
+  dron_halcon: { url: 'vehicles/dron_halcon.glb', size: 20.2 },
   // Avión de suministros (C-130, la misma célula del AC-130): 40 m de envergadura
   c130: { url: 'vehicles/ac130_transport.glb', size: 40 },
   // Lanzamisiles Javelin (Meshy): la boca en -X del modelo; el agarre a media longitud, bajo la unidad de mira
@@ -44,7 +56,7 @@ export const COCORA_MODELS = Object.freeze({
   m4a1: { url: 'weapons/m4a1.glb', size: 0.84, yaw: Math.PI, grip: 0.25, hand: [0.005, 0] },
   ak47: { url: 'weapons/ak47.glb', size: 0.88, yaw: Math.PI, grip: 0.27, hand: [-0.01, 0] },
   awm: { url: 'weapons/awm.glb', size: 1.2, yaw: Math.PI, grip: 0.21, hand: [-0.02, 0] },
-  // Armas pesadas (tecla 8)
+  // Armas pesadas (tecla 3, con las de dos manos)
   // M249: la boca real (centro del último centímetro del cañón) 7 cm por encima de muzzleTip
   m249: { url: 'weapons/m249.glb', size: 1.04, yaw: Math.PI, grip: 0.25, hand: [0.02, 0], bore: [0.12, 0.775] },
   rpg7: { url: 'weapons/rpg7.glb', size: 0.95, yaw: Math.PI, grip: 0.44, hand: [-0.03, 0] },
@@ -58,7 +70,7 @@ export const COCORA_MODELS = Object.freeze({
   // filo abajo; `size` = largo y `grip` = centro del mango medidos por el importador
   knife_tactical: { url: 'weapons/knife_tactical.glb', size: 0.344, grip: 0.206 },
   knife_combat: { url: 'weapons/knife_combat.glb', size: 0.549, grip: 0.156 },
-  // Explosivos lanzables (tecla 9)
+  // Explosivos lanzables (tecla 4)
   grenade_frag: { url: 'weapons/grenade_frag.glb', size: 0.1 },
   flashbang: { url: 'weapons/flashbang.glb', size: 0.13 },
   smoke_m18: { url: 'weapons/smoke_m18.glb', size: 0.15 },
@@ -66,9 +78,6 @@ export const COCORA_MODELS = Object.freeze({
   pipe_bomb: { url: 'weapons/pipe_bomb.glb', size: 0.25 },
   c4: { url: 'weapons/c4.glb', size: 0.22 },
   claymore: { url: 'weapons/claymore.glb', size: 0.24 },
-  // Puerta tallada y ventana con postigos (Meshy) de las casas destructibles de Salento
-  salento_door: { url: 'destructible/salento_door.glb', size: 2.3 },
-  salento_window: { url: 'destructible/salento_window.glb', size: 1.9 },
   // Fauna (lado mayor en metros: largo del oso y del chigüiro, envergadura del cóndor)
   fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
   fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
@@ -159,6 +168,8 @@ function toArchitecturalStructureMaterial(src) {
     map.anisotropy = 8;
   }
   if (src.normalMap) src.normalMap.anisotropy = 4;
+  // Brillo propio (las luces del árbol de Navidad): se conserva si el modelo lo trae de color (no negro ni blanco)
+  const ownGlow = src.emissive && src.emissive.getHex() !== 0 && src.emissive.getHex() !== 0xffffff;
   const mat = new THREE.MeshStandardMaterial({
     color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
     map,
@@ -167,10 +178,14 @@ function toArchitecturalStructureMaterial(src) {
     roughnessMap: src.roughnessMap || null,
     roughness: Math.min(0.92, Math.max(0.62, src.roughness ?? 0.82)),
     metalness: Math.min(0.25, src.metalness ?? 0.04),
-    emissive: new THREE.Color(0x1a130c),
-    emissiveIntensity: 0.08,
+    emissive: ownGlow ? src.emissive.clone() : new THREE.Color(0x1a130c),
+    emissiveMap: ownGlow ? src.emissiveMap || null : null,
+    emissiveIntensity: ownGlow ? Math.max(1, src.emissiveIntensity ?? 1) : 0.08,
     side: src.side ?? THREE.FrontSide,
     transparent: src.transparent,
+    // Vidrios translúcidos y pintura por vértice de las fincas horneadas (tools/bake_casas_3d.mjs)
+    opacity: src.opacity ?? 1,
+    vertexColors: Boolean(src.vertexColors),
     alphaTest: src.alphaTest || 0
   });
   mat.name = src.name;

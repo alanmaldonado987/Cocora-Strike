@@ -60,6 +60,8 @@ import { vehiclesMethods } from './room/vehicles.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
+import { dronesMethods } from './room/drones.js';
+import { bridgesMethods } from './room/bridges.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -373,7 +375,7 @@ export class GameRoom {
           // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
           if (item.droppedBy === p.id) continue;
           const shouldAuto =
-            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate');
+            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate' && item.type !== 'gift');
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
             this.applyLootToPlayer(p, item);
           }
@@ -411,6 +413,7 @@ export class GameRoom {
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
+    this.updateDrones(TICK_DT, now);
 
     const tickTime = this.tickTimeMs(now);
     this.recordPositionHistory(tickTime);
@@ -521,6 +524,8 @@ Object.assign(
   swimmingMethods,
   explosivesMethods,
   placedExplosivesMethods,
+  dronesMethods,
+  bridgesMethods,
   dummiesMethods,
   teamsMethods,
   vehiclesMethods

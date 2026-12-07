@@ -39,6 +39,7 @@ import { setClaymoreLegs } from '../world/explosiveModels.js';
 import { fpDriveMethods } from './fpDrive.js';
 import { fpHealMethods } from './fpHeal.js';
 import { healMaterials } from './healProps.js';
+import { fpMountMethods } from './fpMount.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
@@ -1513,6 +1514,15 @@ export class FirstPersonWeaponRig {
     this._dt = dt;
     // Curarse (fpHeal.js): fase de la venda o del botiquín, el arma baja (healLower) y luego las manos (healHide)
     this.stepHeal(dt, info);
+    // M2 emplazada (tarea 18, fpMount.js): el arma es la del mundo en su trípode; solo los brazos, en sus empuñaduras
+    if (info.visible && info.mount) {
+      this.pivot.visible = false;
+      this.flashLight.intensity = 0;
+      this.hideFlames();
+      this.hideMedkit();
+      if (!this.solvePackMount(dt, info)) this.hideDrive();
+      return;
+    }
     // Conduciendo: sin arma, las dos manos en el volante, el manubrio o los mandos del helicóptero (fpDrive.js, brazos
     // del pack con la ropa del personaje); los del soldado solo si arms.glb no cargó
     if (info.visible && info.driving) {
@@ -1590,7 +1600,8 @@ export class FirstPersonWeaponRig {
     const mountNow = pack ? pack.sightMount : this.sightMount[this.currentWeapon];
 
     const isThrowable = this.currentWeapon === 'throwable';
-    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && !isThrowable && !info.reloading;
+    // Las armas emplazadas (M2, mortero, tatuco) no se apuntan en la mano: el clic derecho las planta (tercera persona)
+    const canAds = info.aimingZoom && this.currentWeapon !== 'fists' && !isThrowable && !info.reloading && !WEAPONS[this.currentWeapon]?.deploy;
     const canSprint = info.sprinting && info.moving && info.onGround && !info.isSliding && !canAds && !info.reloading;
 
     // Transiciones con resortes críticamente amortiguados: cambian de velocidad con suavidad, sin saltos ni rebote
@@ -2554,3 +2565,5 @@ Object.assign(FirstPersonWeaponRig.prototype, fpThrowMethods);
 Object.assign(FirstPersonWeaponRig.prototype, fpDriveMethods);
 // Curarse: venda y botiquín (fpHeal.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpHealMethods);
+// Manos en las empuñaduras de la M2 emplazada (fpMount.js)
+Object.assign(FirstPersonWeaponRig.prototype, fpMountMethods);

@@ -29,14 +29,14 @@ export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly 
   assault_rifle: Object.freeze([{ id: 'glb:m4a1', label: 'Carabina M4A1', source: 'glb', ref: 'm4a1' }]),
   rifle: Object.freeze([{ id: 'glb:ak47', label: 'Fusil AK-47', source: 'glb', ref: 'ak47' }]),
   sniper: Object.freeze([{ id: 'glb:awm', label: 'Francotirador AWM .338', source: 'glb', ref: 'awm', factoryScope: 'hunter_scope' }]),
-  // Armas pesadas (tecla 8): un modelo cada una
+  // Armas pesadas (tecla 3, con las de dos manos): un modelo cada una
   lmg_m60: Object.freeze([{ id: 'glb:m249', label: 'Ametralladora M249', source: 'glb', ref: 'm249' }]),
   hmg_m2: Object.freeze([{ id: 'glb:m2_50cal', label: 'Ametralladora M2 .50', source: 'glb', ref: 'm2_50cal' }]),
   rocket_launcher: Object.freeze([{ id: 'glb:rpg7', label: 'Lanzacohetes RPG-7', source: 'glb', ref: 'rpg7', size: 0.95 }]),
   javelin: Object.freeze([{ id: 'glb:javelin', label: 'Lanzamisiles Javelin', source: 'glb', ref: 'javelin', size: 1.2 }]),
   mortar_60mm: Object.freeze([{ id: 'glb:mortar_60mm', label: 'Mortero 60 mm', source: 'glb', ref: 'mortar_60mm' }]),
   tatuco: Object.freeze([{ id: 'glb:tatuco', label: 'Tatuco', source: 'glb', ref: 'tatuco' }]),
-  // Explosivos lanzables (tecla 9): el tipo en mano es la variante elegida; su comportamiento está en
+  // Explosivos lanzables (tecla 4): el tipo en mano es la variante elegida; su comportamiento está en
   // EXPLOSIVES (shared/config.js) con el mismo id (los ids conservan su nombre histórico)
   throwable: Object.freeze([
     { id: 'v2:granada-fragmentacion', label: 'Granada de fragmentación', source: 'glb', ref: 'grenade_frag', size: 0.1 },

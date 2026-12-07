@@ -37,6 +37,8 @@ export const inputMethods = {
       // Teclas reasignadas en Ajustes: se traduce a la tecla de fábrica de la acción (null = sin función)
       const code = mapKey(e.code);
       if (!code) return;
+      // Drones (player/droneControl.js): J / K, y todas las teclas mientras se controla uno
+      if (this.active && this.alive && this.droneControl?.onKeyDown(code, e)) return;
       this.keys[code] = true;
 
       if (!this.active) return;
@@ -85,16 +87,11 @@ export const inputMethods = {
       if (code === 'KeyT' && !e.repeat) this.cycleSight();
       if (code === 'KeyU' && !e.repeat) this.toggleSuppressor();
       if (code === 'KeyZ' && !e.repeat) this.toggleScopeZoom(); // X es cuerpo a tierra
-      if (code === 'Digit1') this.trySwitchWeapon('pistol');
-      if (code === 'Digit2') this.trySwitchWeapon('revolver');
-      if (code === 'Digit3') this.trySwitchWeapon('shotgun');
-      if (code === 'Digit4') this.trySwitchWeapon('smg');
-      if (code === 'Digit5') this.trySwitchWeapon('assault_rifle');
-      if (code === 'Digit6') this.trySwitchWeapon('rifle');
-      if (code === 'Digit7') this.trySwitchWeapon('sniper');
-      if (code === 'Digit8') this.cycleHeavyWeapon();
-      if (code === 'Digit9') this.selectOrCycleThrowable();
-      if (code === 'Backquote' || code === 'Digit0') this.trySwitchWeapon('fists');
+      // Ranuras del personaje (shared/weaponGroups.js): 1 cuerpo a cuerpo, 2 una mano, 3 dos manos / pesada, 4 bombas
+      if (code === 'Digit1' || code === 'Backquote' || code === 'Digit0') this.trySwitchWeapon('fists');
+      if (code === 'Digit2') this.cycleWeaponGroup('oneHand');
+      if (code === 'Digit3') this.cycleWeaponGroup('twoHand');
+      if (code === 'Digit4') this.selectOrCycleThrowable();
 
       if (code === 'KeyE') this.onInteractRequest?.();
       if (code === 'KeyH') this.tryRequestHeal('medkit');
@@ -107,6 +104,7 @@ export const inputMethods = {
       const code = mapKey(e.code);
       if (!code) return;
       this.keys[code] = false;
+      if (this.droneControl?.onKeyUp(code)) return;
       if (code === 'KeyG') this.releaseGrenade?.('key');
     });
 
@@ -114,6 +112,7 @@ export const inputMethods = {
       'wheel',
       (e) => {
         if (!this.active || !this.alive || this.state !== PLAYER_STATE.GROUND) return;
+        if (this.droneControl?.onWheel(e.deltaY)) return;
         // Con el francotirador apuntando la rueda cambia el nivel de zoom en vez de cambiar de arma
         // y con una mira doble (4x + micro punto rojo) alterna entre las dos
         if (this.aimingZoom && this.toggleScopeZoom(e.deltaY)) return;
@@ -137,6 +136,7 @@ export const inputMethods = {
         return;
       }
 
+      if (this.droneControl?.onMouseDown(e.button)) return;
       if (e.button === 0) {
         this.mouseDownLeft = true;
         this.pendingShotPress = true;
@@ -173,6 +173,7 @@ export const inputMethods = {
 
     document.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked || !this.active) return;
+      if (this.droneControl?.onMouseMove(e.movementX, e.movementY)) return;
       const prefs = getSettings();
       // Apuntando, la sensibilidad sigue la relación de tangentes del FOV (como CoD/PUBG): con un 4x el ratón mueve la
       // vista lo mismo EN PANTALLA que sin zoom, sin sentirse "resbaloso"; más el multiplicador de apuntado de Ajustes

@@ -20,19 +20,24 @@ import {
   HEAVY_WEAPON_IDS,
   FIREARM_SLOTS,
   PLAYER_STATE,
+  ARMING_CONFIG,
   raycastVoxels,
   hasLineOfSight
 } from '../../shared/mapData.js';
+import { DRONE_TYPES } from '../../shared/drones.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPONS } from '../../shared/config.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { GRENADE_CONFIG, canCookExplosive, fuseLeftAfterCook, stepGrenade } from '../../shared/grenade.js';
 import { solveLobVelocity } from '../../shared/ballistics.js';
+import { ROCKET_FLIGHT, JAVELIN_LAUNCH, lobElevationDeg, stepFlight } from '../../shared/heavyFlight.js';
 import { ATTACHABLE_SIGHT_IDS } from '../../shared/sights.js';
 import { VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { rayHitsVehicle } from './vehicles.js';
 import { claymoreDamageFactor } from '../../shared/placedExplosives.js';
 
+/** Impacto directo de un misil fijado contra un dron: daño × esto (el Atlas cae de uno, el Halcón de dos). */
+const JAVELIN_DRONE_MULT = 3;
 const MAX_PROJECTILE_LIFE_MS = 20_000;
 const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
 const OWNER_GRACE_MS = 250; // un cohete no choca con quien lo dispara al salir
@@ -44,9 +49,22 @@ export const PRACTICE_RESERVE_AMMO = 999;
 export const PRACTICE_OWN_RESERVE = 99;
 
 const _dir = { x: 0, y: 0, z: 0 };
+const _move = { x: 0, y: 0, z: 0 };
 
 // El tiro parabólico vive en shared/ballistics.js (el cliente dibuja la misma curva); se reexporta por compatibilidad
 export { solveLobVelocity };
+
+/** Espoleta con seguro (ARMING_CONFIG): se arma a armM m del punto de salida. */
+function armFuze(pr) {
+  const a = pr && ARMING_CONFIG[pr.type];
+  if (a) Object.assign(pr, { armM: a.armM, armX: pr.x, armY: pr.y, armZ: pr.z });
+  return pr;
+}
+
+/** ¿La espoleta ya se armó? (sin seguro, siempre) */
+function fuzeArmed(pr) {
+  return !pr.armM || Math.hypot(pr.x - pr.armX, pr.y - pr.armY, pr.z - pr.armZ) >= pr.armM;
+}
 
 /** Distancia de un punto a la hoja de una puerta (rectángulo vertical de ancho width y alto height). */
 function distanceToDoor(door, x, y, z) {
@@ -168,9 +186,11 @@ export const explosivesMethods = {
 
   /**
    * Partida libre (para probar): todas las armas desbloqueadas con el cargador lleno, munición de sobra, todos los
-   * explosivos y algo de curación. Se elige con 1–7, 8 (pesadas, repetir para cambiar) y 9 (explosivos).
+   * explosivos y algo de curación. Se elige con 1 (machete), 2 y 3 (una y dos manos: repetir para cambiar) y 4 (bombas).
    */
   givePracticeArsenal(p) {
+    // Todo el arsenal a la vez: sin la regla de un arma por grupo (shared/weaponGroups.js)
+    p.fullArsenal = true;
     for (const [id, spec] of Object.entries(WEAPONS)) {
       const slot = p.weapons?.[id];
       if (!slot || id === 'fists' || id === THROWABLE_WEAPON_ID) continue;
@@ -213,7 +233,7 @@ export const explosivesMethods = {
     }
   },
 
-  /** El jugador elige otro tipo de lanzable (tecla 9 repetida). */
+  /** El jugador elige otro tipo de lanzable (tecla 4 repetida). */
   handleSelectThrowable(socketId, type) {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
@@ -241,13 +261,17 @@ export const explosivesMethods = {
         const hit = raycastVoxels(this.map, origin, dir, wSpec.range);
         aim = hit.hit ? hit.point : { x: origin.x + dir.x * wSpec.range, y: origin.y + dir.y * wSpec.range, z: origin.z + dir.z * wSpec.range };
       }
-      const s = (cfg.speed || 40) * 0.55;
-      const len = Math.hypot(dir.x, Math.max(0, dir.y) + 1.1, dir.z) || 1;
-      const pr = this.spawnProjectile(type, p, sx, sy, sz, (dir.x / len) * s, ((Math.max(0, dir.y) + 1.1) / len) * s, (dir.z / len) * s, now, 0);
+      // Lanzamiento suave (shared/heavyFlight.js): sale despacio por delante del tubo, algo hacia arriba, y cae sin motor
+      // hasta que enciende el de vuelo (steerGuided)
+      const J = JAVELIN_LAUNCH;
+      const h = Math.hypot(dir.x, dir.z) || 1;
+      const el = Math.asin(Math.max(-1, Math.min(1, dir.y))) + J.ejectPitch;
+      const ch = Math.cos(el) * J.ejectSpeed;
+      const pr = this.spawnProjectile(type, p, sx, sy, sz, (dir.x / h) * ch, Math.sin(el) * J.ejectSpeed, (dir.z / h) * ch, now, J.ejectGravity);
       const horiz = Math.hypot(aim.x - sx, aim.z - sz);
       Object.assign(pr, {
         guided: true,
-        guideStage: 'climb',
+        guideStage: 'eject',
         tx: aim.x,
         ty: aim.y,
         tz: aim.z,
@@ -257,6 +281,7 @@ export const explosivesMethods = {
         // Cumbre: apexHeight sobre el más alto de los dos, menos en tiros cortos (que no salga del cuadro)
         apexY: Math.max(sy, aim.y) + Math.min(cfg.apexHeight || 40, 10 + horiz * 0.45)
       });
+      armFuze(pr);
       return;
     }
     if (cfg.lob) {
@@ -272,11 +297,16 @@ export const explosivesMethods = {
         y: aim.y,
         z: aim.z + (Math.random() - 0.5) * 2 * spread * dist
       };
-      const v = solveLobVelocity({ x: sx, y: sy, z: sz }, tgt, cfg.launchAngleDeg);
-      this.spawnProjectile(type, p, sx, sy, sz, v.x, v.y, v.z, now);
+      // Tiro de ángulo alto: más vertical cuanto más cerca (la tabla de tiro de shared/heavyFlight.js)
+      const v = solveLobVelocity({ x: sx, y: sy, z: sz }, tgt, lobElevationDeg(type, dist, wSpec) ?? cfg.launchAngleDeg);
+      armFuze(this.spawnProjectile(type, p, sx, sy, sz, v.x, v.y, v.z, now));
     } else {
-      const s = cfg.speed || 50;
-      this.spawnProjectile(type, p, sx, sy, sz, dir.x * s, dir.y * s, dir.z * s, now, cfg.gravity ?? EXPLOSIVE_GRAVITY);
+      // Cohete: sale con la carga de lanzamiento y a unos metros enciende el motor (shared/heavyFlight.js)
+      const motor = ROCKET_FLIGHT[type] || null;
+      const s = motor ? motor.ejectSpeed : cfg.speed || 50;
+      const pr = this.spawnProjectile(type, p, sx, sy, sz, dir.x * s, dir.y * s, dir.z * s, now, cfg.gravity ?? EXPLOSIVE_GRAVITY);
+      if (motor) Object.assign(pr, { motor, dx: dir.x, dy: dir.y, dz: dir.z });
+      armFuze(pr);
     }
   },
 
@@ -297,6 +327,22 @@ export const explosivesMethods = {
         continue;
       }
       if (pr.guided) this.steerGuided(pr, dt);
+      // Misil fijado a un dron: explota al alcanzarlo (impacto directo: daño extra, ver JAVELIN_DRONE_MULT)
+      const drone = pr.lockId ? this.drones?.get(pr.lockId) : null;
+      if (drone && Math.hypot(drone.x - pr.x, drone.y - pr.y, drone.z - pr.z) <= DRONE_TYPES[drone.type].radius + 1.5) {
+        // Antes de armarse la espoleta (ARMING_CONFIG) es un tiro fallido: golpe seco, sin daño (impactDetonate)
+        if (!fuzeArmed(pr)) {
+          this.impactDetonate(pr, now);
+          continue;
+        }
+        const cfgD = EXPLOSIVES[pr.type];
+        this.damageDrone(drone, (cfgD?.damage || 100) * JAVELIN_DRONE_MULT, pr.owner);
+        pr.x = drone.x;
+        pr.y = drone.y;
+        pr.z = drone.z;
+        this.detonate(pr, now);
+        continue;
+      }
       if (pr.sticky) this.stepStickyCharge(pr, dt, now);
       else if (!pr.resting) this.stepProjectile(pr, dt, now);
       if (this.projectiles.has(pr.id) && now >= pr.fuseAt) this.detonate(pr, now);
@@ -314,10 +360,24 @@ export const explosivesMethods = {
    */
   steerGuided(pr, dt) {
     const cfg = EXPLOSIVES[pr.type];
+    if (pr.guideStage === 'eject') {
+      // Sin motor: cae; al encender, sin gravedad y guiado
+      if ((pr.flightT || 0) < JAVELIN_LAUNCH.ejectS - 1e-9) return;
+      pr.guideStage = 'climb';
+      pr.gravity = 0;
+    }
     if (pr.lockId) {
       const t = this.players.get(pr.lockId);
       const v = t ? null : this.vehicles?.get(pr.lockId);
-      if (t && t.alive) {
+      const drone = t || v ? null : this.drones?.get(pr.lockId);
+      if (drone) {
+        // Dron: lo persigue directo (sin la subida del ataque desde arriba) hacia donde va a estar
+        pr.guideStage = 'dive';
+        const lead = Math.hypot(drone.x - pr.x, drone.y - pr.y, drone.z - pr.z) / (cfg?.speed || 44);
+        pr.tx = drone.x + (drone.vx || 0) * lead;
+        pr.ty = drone.y + (drone.vy || 0) * lead;
+        pr.tz = drone.z + (drone.vz || 0) * lead;
+      } else if (t && t.alive) {
         pr.tx = t.x;
         pr.ty = t.y + 0.9;
         pr.tz = t.z;
@@ -372,11 +432,12 @@ export const explosivesMethods = {
       if (pr.y < -40) this.projectiles.delete(pr.id);
       return;
     }
-    // Parábola exacta (no Euler): el punto de impacto no depende del paso y coincide con la curva que dibuja el cliente
-    const mx = pr.vx * dt;
-    const my = pr.vy * dt - 0.5 * pr.gravity * dt * dt;
-    const mz = pr.vz * dt;
-    pr.vy -= pr.gravity * dt;
+    // Parábola exacta (no Euler) o la curva del motor del cohete: el punto de impacto no depende del paso y coincide con
+    // la curva que dibuja el cliente (shared/heavyFlight.js)
+    stepFlight(pr, dt, _move);
+    const mx = _move.x;
+    const my = _move.y;
+    const mz = _move.z;
     const len = Math.hypot(mx, my, mz);
     if (len < 1e-5) return;
     _dir.x = mx / len;
@@ -395,7 +456,7 @@ export const explosivesMethods = {
             pr.x = vh.point.x - _dir.x * 0.05;
             pr.y = vh.point.y - _dir.y * 0.05;
             pr.z = vh.point.z - _dir.z * 0.05;
-            this.detonate(pr, now);
+            this.impactDetonate(pr, now);
             return;
           }
         }
@@ -409,7 +470,7 @@ export const explosivesMethods = {
           pr.x = hit.point.x;
           pr.y = hit.point.y;
           pr.z = hit.point.z;
-          this.detonate(pr, now);
+          this.impactDetonate(pr, now);
           return;
         }
       }
@@ -444,7 +505,7 @@ export const explosivesMethods = {
       onGround = Math.abs(floor - hit.point.y) < 0.4 || _dir.y < -0.6;
     }
     if (pr.impact) {
-      this.detonate(pr, now);
+      this.impactDetonate(pr, now);
       return;
     }
     if (pr.kind === 'mine' || !pr.bounce) {
@@ -473,6 +534,20 @@ export const explosivesMethods = {
       pr.vx = -pr.vx * 0.35;
       pr.vz = -pr.vz * 0.35;
     }
+  },
+
+  /**
+   * Choque de un proyectil de impacto: estalla si su espoleta ya está armada; las de las armas pesadas (ARMING_CONFIG) se
+   * arman a unos metros de la boca y, si chocan antes, son fallidas: se quitan sin estallar ni dañar y los clientes ven
+   * un golpe seco (EXPLOSION con kind 'dud').
+   */
+  impactDetonate(pr, now) {
+    if (!fuzeArmed(pr)) {
+      this.projectiles.delete(pr.id);
+      this.io.emit(S2C.EXPLOSION, { id: pr.id, type: pr.type, kind: 'dud', x: quantize(pr.x, 2), y: quantize(pr.y, 2), z: quantize(pr.z, 2), r: 0 });
+      return;
+    }
+    this.detonate(pr, now);
   },
 
   detonate(pr, now) {
@@ -553,12 +628,18 @@ export const explosivesMethods = {
       if (win.broken) continue;
       if (Math.hypot(win.x - x, win.y + win.height * 0.5 - y, win.z - z) <= r * 1.3) this.shatterWindow(win);
     }
-    // Casas destructibles: la onda arranca fragmentos de muro y techo (la Claymore, de metralla, mucho menos)
-    this.damageHousesByBlast(x, y, z, yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 });
+    // Casas destructibles, puentes y drones (server/room/drones.js, server/room/bridges.js): la onda arranca fragmentos
+    // de muro, techo y tablones (la Claymore, de metralla dirigida, mucho menos a las estructuras)
+    const structCfg = yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 };
+    this.damageHousesByBlast(x, y, z, structCfg);
+    this.damageBridgesByBlast?.(x, y, z, structCfg);
+    this.blastDrones?.(x, y, z, cfg, owner);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {
       if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);
     }
+    // C4 pegado a un muro, tablón o puerta que esta onda tumbó: cae al piso de abajo (placedExplosives.js)
+    this.dropUnsupportedCharges?.();
   },
 
   applyStun(x, y, z, cfg, now) {

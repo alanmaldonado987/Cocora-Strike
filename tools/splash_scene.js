@@ -1,7 +1,8 @@
 // tools/splash_scene.js
 /* global window, document */
 // Compone y captura el arte de la pantalla de carga (client/assets/ui/splash.jpg) con los modelos reales del juego.
-// Escena de acción al anochecer frente al monumento COCORA: los personajes nuevos (La garra, Petro, Uribe y Abelardo)
+// Escena de acción al anochecer frente al monumento COCORA, con el árbol de Navidad gigante iluminado detrás: los
+// personajes nuevos (La garra, Petro, Uribe y Abelardo)
 // cargan hacia la cámara entre fogatas, humo y chispas, y un soldado de espaldas en primer plano les dispara.
 // Lo sirve tools/capture_splash.mjs; desde la consola de http://localhost:3002/?debug (cuando el juego ya cargó):
 //   await import('/__splash-scene.js').then((m) => m.captureSplash())
@@ -17,8 +18,11 @@ const CAST = [
 ];
 // Soldado de espaldas en primer plano (a la derecha), disparando hacia el grupo
 const SHOOTER = { character: 'oficial', weapon: 'assault_rifle', dx: 2.05, dz: 7.6 };
+// Árbol de Navidad gigante (el de la plaza de Salento) detrás del monumento, con sus luces encendidas y la estrella
+// brillando contra el cielo: dx, dz (m desde el monumento), escala (1 = los 100 m del juego) y giro
+const TREE = { dx: -8.5, dz: -62, scale: 0.47, rotY: 0.6 };
 // Fogatas: [dx, dz, tamaño]
-const FIRES = [[-5.6, 4.4, 1.3], [-2.9, 1.4, 1.0], [5.4, 4.0, 1.2], [1.1, 1.0, 0.8], [6.4, 1.2, 0.9], [-6.9, 1.6, 1.0]];
+const FIRES =[[-5.6, 4.4, 1.3], [-2.9, 1.4, 1.0], [5.4, 4.0, 1.2], [1.1, 1.0, 0.8], [6.4, 1.2, 0.9], [-6.9, 1.6, 1.0]];
 
 /** Textura radial (suave) para fuego, humo y chispas. */
 function radialTexture(THREE, stops) {
@@ -40,9 +44,10 @@ function rng(seed) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-export async function captureSplash({ width = 1920, height = 1080, quality = 0.88, preview = false } = {}) {
+export async function captureSplash({ width = 1920, height = 1080, quality = 0.88, preview = false, tree: treeOpt = TREE } = {}) {
   const { THREE, renderer, scene, world, localPlayer } = window.__cocoro;
   const { createVoxelAvatar } = await import('/js/player/avatar.js');
+  const { createCocoraModel } = await import('/js/world/cocoraAssets.js');
   const { MOVE_MODE } = await import('/shared/config.js');
   const map = world.mapData;
   const mon = map.cocoraMonument;
@@ -91,6 +96,45 @@ export async function captureSplash({ width = 1920, height = 1080, quality = 0.8
       a.animate(f * 0.05, 'ground', weapon, pitch, MODES[mode], 0.05, false, false, false, SPEED[mode], -1);
     });
     shooter.animate(0, 'ground', SHOOTER.weapon, 0.02, MOVE_MODE.IDLE, 0.05, false, false, false, 0, -1);
+  }
+
+  // --- Árbol de Navidad detrás del monumento (sin la niebla del atardecer: sus luces se ven de lejos) ---
+  const xmas = treeOpt && createCocoraModel('era_arbol_navidad');
+  if (xmas) {
+    const x = cx + treeOpt.dx;
+    const z = mon.z + treeOpt.dz;
+    xmas.position.set(x, ground(x, z), z);
+    xmas.scale.multiplyScalar(treeOpt.scale);
+    xmas.rotation.y = treeOpt.rotY ?? 0;
+    xmas.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const own = mats.map((m) => {
+        const c = m.clone();
+        c.fog = false;
+        // Las luces de colores, más intensas que en el juego (es de noche)
+        if (/Luz_navidad/.test(m.name)) c.emissiveIntensity = Math.max(2.2, m.emissiveIntensity * 1.6);
+        return c;
+      });
+      o.material = Array.isArray(o.material) ? own : own[0];
+    });
+    addToScene(xmas);
+    xmas.updateMatrixWorld(true);
+    // Resplandor de la estrella de la cúspide
+    let star = null;
+    xmas.traverse((o) => {
+      if (!star && /^Estrella_principal/.test(o.name)) star = o;
+    });
+    if (star) {
+      const p = star.getWorldPosition(new THREE.Vector3());
+      const glowTex = radialTexture(THREE, [[0, 'rgba(255,255,235,1)'], [0.2, 'rgba(255,225,140,0.85)'], [0.55, 'rgba(255,180,60,0.3)'], [1, 'rgba(255,150,40,0)']]);
+      const glow = addToScene(new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+      glow.position.copy(p);
+      glow.scale.setScalar(9 * treeOpt.scale * 2);
+    }
+    // Un poco de luz cálida sobre el follaje (las luces del árbol)
+    const tl = addToScene(new THREE.PointLight('#ffd08a', 60, 60 * treeOpt.scale * 2, 1.2));
+    tl.position.set(x, ground(x, z) + 40 * treeOpt.scale, z + 25 * treeOpt.scale);
   }
 
   // --- Fuego, humo y chispas ---
@@ -142,16 +186,22 @@ export async function captureSplash({ width = 1920, height = 1080, quality = 0.8
   scene.traverse((o) => {
     if (o.isDirectionalLight) {
       remember(o, ['intensity', 'color']);
-      o.intensity *= 0.42;
+      // Valores fijos (no proporcionales): la hora del día del lobby cambia y la portada debe salir siempre igual
+      o.intensity = 0.62;
       o.color.set('#ff9b5c');
     } else if (o.isHemisphereLight) {
       remember(o, ['intensity', 'color', 'groundColor']);
-      o.intensity *= 0.42;
+      o.intensity = 0.41;
       o.color.set('#8a6a8c');
       o.groundColor.set('#3a2418');
     }
   });
   remember(scene, ['background']);
+  // El paisaje lejano del horizonte (client/js/world/horizonLandscape.js) se dibujaría encima del cielo del atardecer
+  if (world.horizonLandscape) {
+    remember(world.horizonLandscape, ['visible']);
+    world.horizonLandscape.visible = false;
+  }
   scene.background = new THREE.Color('#2b1a24');
   // Cielo de atardecer en llamas: cúpula con degradado delante de la del juego (que es de día)
   {

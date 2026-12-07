@@ -242,6 +242,24 @@ export const sanitizers = {
     return windowId === null ? null : { windowId };
   },
 
+  // Drones (server/room/drones.js)
+  [C2S.DRONE_USE]: (p) => {
+    const type = isObject(p) ? p.type : null;
+    return type === 'atlas' || type === 'halcon' ? { type } : null;
+  },
+  [C2S.DRONE_INPUT]: (p) => {
+    if (!isObject(p)) return null;
+    const n = (v, lim) => (finite(v) ? clamp(v, -lim, lim) : 0);
+    return { mx: n(p.mx, 1), mz: n(p.mz, 1), up: n(p.up, 1), yaw: n(p.yaw, 1000), pitch: n(p.pitch, 2) };
+  },
+  [C2S.DRONE_FIRE]: (p) => {
+    if (!isObject(p) || !isObject(p.dir)) return null;
+    const weapon = ['missile', 'gbu', 'bt500'].includes(p.weapon) ? p.weapon : null;
+    const { x, y, z } = p.dir;
+    if (!weapon || !finite(x) || !finite(y) || !finite(z)) return null;
+    return { weapon, dir: { x: clamp(x, -1, 1), y: clamp(y, -1, 1), z: clamp(z, -1, 1) } };
+  },
+
 };
 
 // Mensajes por segundo permitidos (ráfaga = rate * burstSeconds).
@@ -269,6 +287,9 @@ export const RATE_LIMITS = {
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,
   [C2S.PLAYER_BREAK_WINDOW]: 10,
+  [C2S.DRONE_USE]: 6,
+  [C2S.DRONE_INPUT]: 40,
+  [C2S.DRONE_FIRE]: 8,
   [C2S.JOIN_LOBBY]: 3,
   [C2S.CONFIGURE_BOTS]: 6,
   [C2S.ADD_BOT]: 6,

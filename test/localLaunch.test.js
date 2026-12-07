@@ -8,12 +8,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   predictThrowLaunch, predictRocketLaunch, createLaunch, ghostPoint, pathPoint, matchesLaunch, LAUNCH_HANDOFF,
-  createHandoff, startHandoff, stepHandoff, pathAgeOf
+  createHandoff, startHandoff, stepHandoff, pathAgeOf, renderedAge, FIRST_SEEN_AGE
 } from '../client/js/world/localLaunch.js';
 import { explosivesMethods } from '../server/room/explosives.js';
 import { placedExplosivesMethods } from '../server/room/placedExplosives.js';
 import { EXPLOSIVES, EXPLOSIVE_GRAVITY } from '../shared/config.js';
 import { WEAPONS } from '../shared/config.js';
+import { stepFlight, ROCKET_FLIGHT, rocketLit, javelinLit, JAVELIN_LAUNCH } from '../shared/heavyFlight.js';
 
 const eye = Object.freeze({ x: 3, y: 2.6, z: -4 });
 const norm = (v) => {
@@ -37,8 +38,8 @@ function serverSpawn(method, ...args) {
     io: { emit() {} },
     practice: false,
     spawnProjectile(type, owner, x, y, z, vx, vy, vz, now, gravity = EXPLOSIVE_GRAVITY) {
-      got = { type, x, y, z, vx, vy, vz, gravity };
-      return { id: 1, fuseAt: Infinity };
+      got = { type, x, y, z, vx, vy, vz, gravity, id: 1, fuseAt: Infinity };
+      return got;
     },
     selectNextThrowable() {},
     detonate() {}
@@ -65,6 +66,20 @@ test('cohete del RPG-7: la salida prevista es la del servidor (0.9 m por delante
   predictRocketLaunch(eye, dir, EXPLOSIVES[WEAPONS.rocket_launcher.projectile], EXPLOSIVE_GRAVITY, out);
   for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) assert.ok(close(out[k], s[k]), `${k}: ${out[k]} vs ${s[k]}`);
   assert.equal(out.g, s.gravity);
+  assert.equal(out.motor, ROCKET_FLIGHT.rocket, 'con el motor del cohete');
+  // La trayectoria prevista es la que vuela el servidor (sale lento, enciende y acelera)
+  const p = { x: 0, y: 0, z: 0 };
+  const m = { x: 0, y: 0, z: 0 };
+  let t = 0;
+  for (let i = 0; i < 70; i++) {
+    stepFlight(s, 1 / 50, m);
+    s.x += m.x;
+    s.y += m.y;
+    s.z += m.z;
+    t += 1 / 50;
+    pathPoint(out, t, p);
+    assert.ok(Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z) < 1e-6, `t=${t.toFixed(2)}`);
+  }
 });
 
 test('fantasma: sale exactamente de la mano y en CONVERGE_S ya va por la trayectoria del servidor, sin saltos', () => {
@@ -167,4 +182,21 @@ test('emparejar: el proyectil nuevo del mismo tipo cerca de la trayectoria y a t
   assert.equal(matchesLaunch(L, 'rocket', s.x, s.y, s.z, LAUNCH_HANDOFF.matchS + 0.01), false);
   L.active = false;
   assert.equal(matchesLaunch(L, 'rocket', s.x, s.y, s.z, 0.2), false);
+});
+
+test('edad del proyectil del servidor: la del instante dibujado (con el retardo), no la de cuando llegó', () => {
+  // Primer tick con el cohete en t = 1000 ms del servidor: ya tenía FIRST_SEEN_AGE. Se dibuja 100 ms por detrás
+  const first = 1000;
+  const delay = 100;
+  const P = ROCKET_FLIGHT.rocket;
+  // Al llegar (reloj de dibujo 900) todavía no ha salido en pantalla: sin llama
+  assert.ok(renderedAge(first, first - delay) < 0);
+  assert.equal(rocketLit(P, renderedAge(first, first - delay + 60)), false, 'a 60 ms de llegar aún no enciende');
+  // Enciende cuando el dibujado llega a la edad de encendido, no un retardo antes
+  const litAt = first + (P.igniteS - FIRST_SEEN_AGE) * 1000;
+  assert.equal(rocketLit(P, renderedAge(first, litAt - 1)), false);
+  assert.equal(rocketLit(P, renderedAge(first, litAt + 1)), true);
+  const jav = first + (JAVELIN_LAUNCH.ejectS - FIRST_SEEN_AGE) * 1000;
+  assert.equal(javelinLit(renderedAge(first, jav - 1)), false);
+  assert.equal(javelinLit(renderedAge(first, jav + 1)), true);
 });

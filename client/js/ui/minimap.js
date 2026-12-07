@@ -167,6 +167,33 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
       }
     }
 
+    // Drones (shared/drones.js): enemigos que vio el Atlas (rojo, parpadean) y los drones en el aire
+    if (world.droneSpotted?.size) {
+      const a = 0.6 + 0.4 * Math.sin(elapsedSec * 10);
+      minimapCtx.fillStyle = `rgba(239, 68, 68, ${a})`;
+      minimapCtx.strokeStyle = '#450a0a';
+      minimapCtx.lineWidth = 1.2;
+      for (const s of world.droneSpotted.values()) {
+        minimapCtx.beginPath();
+        minimapCtx.arc(toMapCoord(s.x), toMapCoord(s.z), 3.6, 0, Math.PI * 2);
+        minimapCtx.fill();
+        minimapCtx.stroke();
+      }
+    }
+    if (world.dronesById?.size) {
+      for (const d of world.dronesById.values()) {
+        minimapCtx.fillStyle = d.type === 'halcon' ? '#f43f5e' : '#38bdf8';
+        const x = toMapCoord(d.root.position.x);
+        const z = toMapCoord(d.root.position.z);
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(x, z - 4);
+        minimapCtx.lineTo(x + 3.5, z + 3);
+        minimapCtx.lineTo(x - 3.5, z + 3);
+        minimapCtx.closePath();
+        minimapCtx.fill();
+      }
+    }
+
     if (localPlayer.active && localPlayer.alive) {
       const mx = toMapCoord(localPlayer.x);
       const mz = toMapCoord(localPlayer.z);

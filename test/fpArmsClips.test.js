@@ -72,8 +72,13 @@ test('Javelin: baja, trae el tubo nuevo y vuelve al apoyo', () => {
   const out = createRocketSample();
   const seen = sweep((p) => sampleTubeReload(p, support, out), 0.02);
   assert.ok(dist(seen[0].hand, support) < 1e-9 && dist(seen[1000].hand, support) < 1e-9);
-  assert.ok(seen[500].drop > 0.05);
+  // Cambio de tubo (tarea 18): el lanzador baja hasta salir de la vista (se suelta el tubo gastado y se encaja la
+  // unidad de mira en el nuevo) y vuelve a subir; no se queda a medias
+  assert.ok(seen[500].drop > 0.3, `baja ${seen[500].drop}`);
+  assert.ok(seen[150].drop > 0.1 && seen[150].drop < seen[500].drop, 'baja poco a poco');
+  assert.ok(seen[900].drop < seen[500].drop * 0.5, 'sube al final');
   assert.ok(Math.abs(seen[0].tiltZ) < 1e-12 && Math.abs(seen[1000].tiltZ) < 1e-12);
+  assert.ok(Math.abs(seen[0].drop) < 1e-12 && Math.abs(seen[1000].drop) < 1e-12);
 });
 
 test('explosivos: molotov y bomba de tubo se encienden (el gesto de lanzar: test/throwMotion.test.js)', () => {

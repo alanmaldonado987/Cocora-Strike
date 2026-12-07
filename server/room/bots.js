@@ -335,10 +335,16 @@ export const botsMethods = {
       let bestDist = 85;
       for (const item of this.loot.values()) {
         if (Math.abs(item.y - bot.y) > 4.0) continue; // Priorizar suministros accesibles en su nivel actual
-        // Caja militar: cuenta lo que lleva dentro (y solo se va a por ella si le sirve, para no quedarse rondando
-        // una caja con lo que ya no puede cargar)
-        const isCrate = item.type === 'crate';
-        const has = (pred) => (isCrate ? item.contents.some(pred) : pred({ kind: item.type, type: item.type }));
+        if (item.type === 'gift' && item.opened) continue; // regalo ya abierto: solo decorado
+        // Caja militar o regalo: cuenta lo que lleva dentro (y solo se va a por ella si le sirve, para no quedarse
+        // rondando una caja con lo que ya no puede cargar)
+        const isCrate = item.type === 'crate' || item.type === 'gift';
+        const has = (pred) =>
+          item.type === 'crate'
+            ? item.contents.some(pred)
+            : item.type === 'gift'
+            ? item.contents.some((e) => pred({ kind: e.type, type: e.type }))
+            : pred({ kind: item.type, type: item.type });
         const isGun = has((e) => BOT_GUN_TYPES.has(e.type));
         const wantsWeapon = bot.equipped === 'fists' && isGun;
         const wantsHeal =
@@ -364,9 +370,12 @@ export const botsMethods = {
       let bestDist = 45;
       for (const item of this.loot.values()) {
         if (Math.abs(item.y - bot.y) > 4.0) continue;
-        const wants =
-          (item.type === THROWABLE_WEAPON_ID && !hasThrowables) ||
-          (HEAVY_WEAPON_IDS.includes(item.type) && !bot.weapons[item.type]?.unlocked);
+        if (item.type === 'gift' && item.opened) continue;
+        // En un regalo cuenta lo que trae dentro
+        const types = item.type === 'gift' ? item.contents.map((e) => e.type) : [item.type];
+        const wants = types.some(
+          (t) => (t === THROWABLE_WEAPON_ID && !hasThrowables) || (HEAVY_WEAPON_IDS.includes(t) && !bot.weapons[t]?.unlocked)
+        );
         if (!wants) continue;
         const d = Math.hypot(item.x - bot.x, item.z - bot.z);
         if (d < bestDist) {

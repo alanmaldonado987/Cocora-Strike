@@ -1,5 +1,5 @@
 // client/js/player/grenadeThrow.js
-// Explosivos lanzables del jugador local (la ranura de la tecla 9), con atajo y cocinado:
+// Explosivos lanzables del jugador local (la ranura de la tecla 4), con atajo y cocinado:
 // - [G] mantener: saca el explosivo en mano (desde cualquier arma) y, si es de mecha (granadas, bombas de tubo y
 //   caseras), quita el seguro y empieza a contar ("cocinar"). Al soltar se lanza hacia la mira y se vuelve al arma
 //   que se tenía.
@@ -61,7 +61,7 @@ export const grenadeThrowMethods = {
     this.detonatePending = false;
     this.fpRig?.pressDetonator?.();
     this.avatar?.triggerDetonator?.(); // en tercera persona (y para quien mire al propio avatar)
-    this.audio?.playGrenadePin?.(); // clic de la palanca (la tarea 19 pondrá el suyo)
+    this.audio?.playDetonatorClick?.(); // la palanca del detonador
     this.onDetonateRequest?.();
     return true;
   },
@@ -245,7 +245,7 @@ export const grenadeThrowMethods = {
       this.camera.updateMatrixWorld();
       from = this.fpRig.getThrowReleaseWorld?.(_launchFrom, this.camera) || null;
     } else if (wSpec.projectile && !wSpec.deploy && !wSpec.lockOn && EXPLOSIVES[wSpec.projectile] && !EXPLOSIVES[wSpec.projectile].lob) {
-      predictRocketLaunch(slot.origin, slot.dir, EXPLOSIVES[wSpec.projectile], EXPLOSIVE_GRAVITY, _launch);
+      predictRocketLaunch(slot.origin, slot.dir, EXPLOSIVES[wSpec.projectile], EXPLOSIVE_GRAVITY, _launch, wSpec.projectile);
       _launch.type = wSpec.projectile;
       this.camera.updateMatrixWorld();
       from = this.fpRig.getRocketWorld?.(_launchFrom, this.camera) || null;

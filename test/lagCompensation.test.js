@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { GameRoom } from '../server/gameRoom.js';
 import { positionAt, resolveRewindTime, MAX_REWIND_MS } from '../server/room/lagCompensation.js';
 import { sanitizers } from '../server/validation.js';
+import { findOpenField } from './helpers/mapSpots.js';
 
 test('positionAt interpola el historial y usa la posición actual si no hay datos', () => {
   const e = { x: 10, y: 0, z: 0, posHistory: [{ t: 0, x: 0, y: 0, z: 0 }, { t: 100, x: 10, y: 0, z: 0 }] };
@@ -32,8 +33,8 @@ test('un disparo acierta donde el tirador vio al objetivo, no donde está ahora'
   room.phase = 'playing';
   const shooter = room.createFreshParticipant('a', 'A');
   const target = room.createFreshParticipant('b', 'B');
-  // Campo abierto (sin muros entre tirador y objetivo)
-  const sx = 100, sz = -150;
+  // Campo abierto (sin muros ni árboles entre tirador y objetivo)
+  const { x: sx, z: sz } = findOpenField(room.map, { len: 10, halfW: 4 });
   const sy = room.map.getTerrainHeightAt(sx, sz);
   const ty = room.map.getTerrainHeightAt(sx + 0.5, sz + 8);
   Object.assign(shooter, { alive: true, state: 'ground', x: sx, y: sy, z: sz, equipped: 'pistol' });

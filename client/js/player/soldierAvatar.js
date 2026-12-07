@@ -26,7 +26,7 @@ import { attachFingerHands, releaseFingerHands } from './handModel.js';
 import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resolveCharacterId } from './characterModels.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonatorGesture.js';
-import { createDetonatorModel, setDetonatorState } from '../world/explosiveModels.js';
+import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -687,6 +687,8 @@ export function createSoldierAvatar(
   const graph = createSoldierAnimGraph(mixer, tpl.clips);
   const st = {
     detT: -1, // gesto del detonador (s desde que empezó; -1 = sin gesto)
+    detHidKey: null, // arma oculta mientras se ve el detonador y su visibilidad de antes
+    detHidVis: true,
     oneShot: null,
     oneShotLeft: 0,
     punchFlip: false,
@@ -1258,14 +1260,28 @@ export function createSoldierAvatar(
   // el gesto (detonatorGesture.js); el brazo derecho va por IK delante del pecho, un poco por debajo del hombro
   let detMesh = null;
   const detSample = createDetonatorGestureSample();
+  /**
+   * Oculta el arma `key` mientras se ve el detonador (null = ninguna) y devuelve la que se ocultaba a como estaba antes
+   * del gesto (si ya no es la de la mano, oculta: setWeapon la cambió entre medias).
+   */
+  function hideWeaponForDetonator(key) {
+    if (st.detHidKey === key) return;
+    const prev = st.detHidKey ? weapons[st.detHidKey] : null;
+    if (prev) prev.visible = st.detHidKey === st.activeWeapon ? st.detHidVis : false;
+    st.detHidKey = key;
+    const w = key ? weapons[key] : null;
+    if (w) {
+      st.detHidVis = w.visible;
+      w.visible = false;
+    }
+  }
   function applyDetonatorGesture() {
+    // Muerto, en un vehículo o fuera del suelo: el gesto se corta
+    if (st.detT >= 0 && (st.state !== PLAYER_STATE.GROUND || st.choice?.clip === SOLDIER_CLIPS.dead)) st.detT = -1;
     const g = sampleDetonatorGesture(st.detT, detSample);
     if (g.done) {
-      if (detMesh?.visible) {
-        detMesh.visible = false;
-        const w = weapons[st.activeWeapon];
-        if (w) w.visible = true;
-      }
+      if (detMesh?.visible) detMesh.visible = false;
+      hideWeaponForDetonator(null);
       return;
     }
     if (!detMesh) {
@@ -1276,8 +1292,7 @@ export function createSoldierAvatar(
       weaponMount.add(detMesh);
     }
     detMesh.visible = g.blend > 0.2;
-    const w = weapons[st.activeWeapon];
-    if (w) w.visible = !detMesh.visible;
+    hideWeaponForDetonator(detMesh.visible ? st.activeWeapon : null);
     setDetonatorState(detMesh, g.safety, g.press);
     const shoulder = bones.get('RightArm');
     if (!shoulder || !rightHand) return;
@@ -1404,6 +1419,8 @@ export function createSoldierAvatar(
       mixer.stopAllAction();
       mixer.uncacheRoot(body);
       releaseFingerHands(gloves); // geometría de las manos compartida (handModel.js): se suelta, no se libera aquí
+      // Detonador: geometría y materiales de la plantilla compartidos; el testigo es propio de la copia
+      if (detMesh) disposeExplosiveModel(detMesh);
       deps.disposeParachute?.(parachute);
       parachute.removeFromParent();
       root.traverse((child) => {
@@ -1432,6 +1449,7 @@ export function createSoldierAvatar(
      * @param {number} [seat]
      */
     setVehicleSeat(vehicleRoot, type, seat) {
+      if (vehicleRoot) st.detT = -1; // al subir se guarda el detonador
       const kind = vehicleRoot ? driveKindFor(type, seat) : null;
       const grips = kind ? vehicleRoot.userData.parts?.grips : null;
       const ok = Boolean(grips?.left && grips.right);
@@ -1502,14 +1520,14 @@ export function createSoldierAvatar(
         }
       }
     },
-    /**
-     * Gesto de lanzar un explosivo por encima del hombro, o de agacharse a plantarlo (minas).
-     * @param {string} [kind] tipo de explosivo (EXPLOSIVES[...].kind)
-     */
     /** Saca el detonador del C4 y lo pulsa (EXPLOSIVE_DETONATOR; también el propio en tercera persona). */
     triggerDetonator() {
       st.detT = 0;
     },
+    /**
+     * Gesto de lanzar un explosivo por encima del hombro, o de agacharse a plantarlo (minas).
+     * @param {string} [kind] tipo de explosivo (EXPLOSIVES[...].kind)
+     */
     triggerThrow(kind = 'frag') {
       if (kind === 'mine' && actions.has(SOLDIER_CLIPS.placeMine)) playOneShot(SOLDIER_CLIPS.placeMine, 1.5);
       else if (actions.has(SOLDIER_CLIPS.throwOverhand)) playOneShot(SOLDIER_CLIPS.throwOverhand, 0.95);

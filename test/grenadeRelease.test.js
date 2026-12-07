@@ -173,3 +173,29 @@ test('ventana sin soltar: si la mecha se agota sale ya (explota en la mano) y el
   assert.equal(sent[0].cookMs, fuse);
   assert.equal(p.grenadeCookLeftMs(fuse + 2), -1);
 });
+
+test('detonador en tercera persona: un clic recién sacado el C4 espera al mínimo del servidor (sin gesto ni clic antes)', async () => {
+  const { DETONATOR_MIN_EQUIP_MS } = await import('../shared/placedExplosives.js');
+  const C4 = 'v2:bomba-mochila';
+  const { p } = makePlayer(C4);
+  const presses = [];
+  Object.assign(p, {
+    viewMode: 'third',
+    throwables: { [C4]: 0 },
+    plantedCharges: 1,
+    onDetonateRequest: () => presses.push(p._nowForTest),
+    avatar: { triggerDetonator: () => presses.push('gesto') }
+  });
+  p.equipped = 'rifle';
+  frame(p, 0);
+  p.equipped = 'throwable'; // saca el C4 (sin cargas en la mochila: el detonador sale solo)
+  frame(p, 1000);
+  assert.equal(p.detonatorUp(), true);
+  p.processThrowableMouse(true, 1050);
+  frame(p, 1100);
+  frame(p, 1000 + DETONATOR_MIN_EQUIP_MS - 10);
+  assert.deepEqual(presses, [], 'aún no: el servidor lo rechazaría');
+  frame(p, 1000 + DETONATOR_MIN_EQUIP_MS + 100);
+  assert.equal(presses.filter((x) => x !== 'gesto').length, 1, 'sale en cuanto vale');
+  assert.ok(presses.includes('gesto'));
+});

@@ -386,6 +386,8 @@ export const placedExplosivesMethods = {
       e.x = veh.x;
       e.z = veh.z;
     }
+    // Los que ya no están (destruidos y retirados, nueva ronda)
+    if (pv.size > this.vehicles.size) for (const id of pv.keys()) if (!this.vehicles.has(id)) pv.delete(id);
   },
 
   /**

@@ -20,6 +20,7 @@ import { canCookExplosive } from '/shared/grenade.js';
 import { throwTraits, planThrow, pressTraits } from './throwMotion.js';
 import { createLaunch, predictThrowLaunch, predictRocketLaunch } from '../world/localLaunch.js';
 import { castGrenadeRay } from '/shared/grenade.js';
+import { DETONATOR_MIN_EQUIP_MS } from '/shared/placedExplosives.js';
 
 const _launch = createLaunch();
 const _launchFrom = { x: 0, y: 0, z: 0 };
@@ -27,6 +28,8 @@ const _eye = { x: 0, y: 0, z: 0 };
 const _look = { x: 0, y: 0, z: 0 };
 /** Tiempo mínimo entre dos pulsaciones del detonador (ms). */
 const DETONATE_COOLDOWN_MS = 700;
+/** Margen sobre el mínimo del servidor con el C4 en mano antes de pulsar (relojes y red distintos). */
+const DETONATE_EQUIP_MARGIN_MS = 80;
 
 export const grenadeThrowMethods = {
   /** ¿Lleva algún explosivo lanzable? */
@@ -297,10 +300,17 @@ export const grenadeThrowMethods = {
    */
   updateGrenadeCook(now = performance.now()) {
     this.updateThrowGesture(now);
+    // Cuándo se sacó el arma en mano (el servidor exige el C4 en mano DETONATOR_MIN_EQUIP_MS antes de detonar)
+    if (this.equipped !== this.detEquipSeen) {
+      this.detEquipSeen = this.equipped;
+      this.detEquippedAt = now;
+    }
     if (this.detonatePending) {
-      // En tercera persona no hay seguro que esperar a la vista
+      // En primera persona espera al pulgar (seguro quitado); en tercera, al mínimo del servidor: un clic recién sacado
+      // queda pendiente y sale en cuanto vale (sin gesto, clic ni espera de recarga para nada)
+      const held = now - this.detEquippedAt >= DETONATOR_MIN_EQUIP_MS + DETONATE_EQUIP_MARGIN_MS;
       if (!this.detonatorUp()) this.detonatePending = false;
-      else if (this.viewMode !== 'first' || !this.fpRig || this.fpRig.detonatorArmed?.()) this.pressDetonator(now);
+      else if (held && (this.viewMode !== 'first' || !this.fpRig || this.fpRig.detonatorArmed?.())) this.pressDetonator(now);
     }
     if (this.grenadeCookStart == null) return;
     if (!this.alive || this.state !== PLAYER_STATE.GROUND || this.equipped !== THROWABLE_WEAPON_ID) {

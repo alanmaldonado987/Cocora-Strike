@@ -188,3 +188,22 @@ Orden: 12 → 7 → 13 → 8 → 9 → 15 → 14. La Task 10 (tercera persona) s
   personaje) en primera persona y poses de dedos de `fpGripPoses.js`; revisar también la tercera persona del conductor.
 - Sin asignaciones por fotograma; capturas por vehículo (quieto, girando, acelerando).
 Orden: tras 14b.
+
+## Pedidos del usuario (2026-12-07, después de jugar)
+
+### Task 17: Explosivos reales (agarre, Claymore y C4)
+- Cada lanzable se sostiene según su forma, tamaño y peso (granada, aturdidora, humo, bomba de tubo, molotov, C4,
+  Claymore): dedos y muñeca bien colocados, sin temblores ni saltos, en primera y tercera persona.
+- Claymore como la real: se planta (no se lanza) en el suelo delante del jugador, sobre sus dos patas, mirando hacia
+  donde mira el jugador; tras armarse muestra un sensor (línea de láser fina o cable trampa) hacia delante; explota
+  cuando un enemigo cruza la línea (no el dueño ni su equipo) y el daño va sobre todo hacia delante (cono). Animación:
+  agacharse, abrir las patas, clavarla, apuntarla y armarla. Cambia reglas del servidor (pedido explícito del usuario).
+- C4 real: se pega a la superficie donde se pone o se lanza (suelo, pared, vehículo si es posible) y no explota sola:
+  el jugador saca el detonador (interruptor en la mano), levanta el seguro y pulsa para explotar sus cargas. Animación de
+  colocar, sacar el detonador y pulsar. Cambia reglas del servidor (pedido explícito del usuario).
+- Los demás ven lo mismo (red), práctica ilimitada; pruebas del servidor.
+
+### Task 18: Armas pesadas reales (mortero, tatuco, RPG-7, Javelin, M2)
+- Revisar emplazar/desplegar, apuntar, cargar, disparar y recargar de cada una con manos y física creíbles (peso,
+  retroceso, trayectoria, cohete/proyectil visible), en primera y tercera persona; arreglar lo que esté raro.
+Orden: tras 14b y 16 → 17 → 18 → revisión final de la rama → resumen al usuario.

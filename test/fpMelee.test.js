@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { FP_MELEE, meleeFor, nextAttack, attackSpeed, meleeAttachMatrix, MELEE_IMPACT_S, MELEE_MAX_SPEED } from '../client/js/player/fpMelee.js';
+import { FP_MELEE, meleeFor, nextAttack, attackSpeed, attackTiming, meleeAttachMatrix, MELEE_IMPACT_S, MELEE_MAX_SPEED, MELEE_FOLLOW_S, MELEE_RECOVER_MAX_SPEED } from '../client/js/player/fpMelee.js';
 import { createPackState, packEquip, packAttack, packStep, PACK_FADE, PACK_DRAW_MAX_S } from '../client/js/player/fpPackState.js';
 import { WEAPONS } from '../shared/config.js';
 import { WEAPON_VARIANTS, DEFAULT_WEAPON_SKINS } from '../shared/weaponVariants.js';
@@ -265,4 +265,50 @@ test('la hoja no pasa por la cámara en la guardia, al sacar ni en los golpes (c
       assert.ok(min > 0.15, `${id}/${name}: la hoja pasa a ${min.toFixed(3)} m del ojo`);
     }
   }
+});
+
+test('golpes seguidos a la cadencia del juego: el golpe entero (con su vuelta a la guardia) cabe antes del siguiente clic', () => {
+  const fire = WEAPONS.fists.fireRateMs / 1000;
+  for (const [id, entry] of Object.entries(FP_MELEE)) {
+    const pack = packs.slots[entry.pack];
+    for (const a of entry.attacks) {
+      const impact = pack.melee.impacts[a];
+      const dur = pack.clips[a];
+      const t = attackTiming(impact, dur, fire);
+      // El tajo en sí, como antes: golpea a MELEE_IMPACT_S y sigue a esa velocidad hasta MELEE_FOLLOW_S después
+      assert.equal(t.speed, attackSpeed(impact));
+      assert.ok(Math.abs(t.from - Math.min(dur, impact + MELEE_FOLLOW_S)) < 1e-9);
+      // Solo la vuelta (desde `from`) se acelera, lo justo para acabar antes del siguiente clic, y nunca más lenta
+      assert.ok(t.speed2 >= t.speed && t.speed2 <= MELEE_RECOVER_MAX_SPEED, `${id}/${a}: vuelta x${t.speed2.toFixed(2)}`);
+      const ends = t.from / t.speed + (dur - t.from) / t.speed2;
+      assert.ok(ends <= fire + 1e-9, `${id}/${a}: acaba a ${ends.toFixed(3)} s (cadencia ${fire} s)`);
+      // Con la máquina de estados: al llegar el siguiente clic ya está en quieto (o en el último fotograma)
+      const s = createPackState();
+      packEquip(s, 'fists', pack.clips);
+      run(s, pack.clips, 1);
+      packAttack(s, pack.clips, a, t.speed, t.from, t.speed2);
+      run(s, pack.clips, fire);
+      assert.ok(s.clip === 'idle' || s.time >= dur - 1 / 60, `${id}/${a}: ${s.clip} ${s.time.toFixed(3)} de ${dur}`);
+    }
+  }
+  // Sin cadencia (o con tiempo de sobra), la vuelta va a la misma velocidad que el tajo
+  const loose = attackTiming(0.117, 0.633, 5);
+  assert.equal(loose.speed2, loose.speed);
+});
+
+test('packAttack con vuelta acelerada: hasta `from` a speed y desde ahí a speed2, sin perder tiempo en el cambio', () => {
+  const clips = { idle: 1, slash: 0.6 };
+  const s = createPackState();
+  packEquip(s, 'fists', clips);
+  packAttack(s, clips, 'slash', 1, 0.2, 2);
+  packStep(s, clips, 0.1);
+  assert.ok(Math.abs(s.time - 0.1) < 1e-9);
+  packStep(s, clips, 0.15); // 0.1 s hasta `from` a x1 y 0.05 s más a x2
+  assert.ok(Math.abs(s.time - 0.3) < 1e-9, `t ${s.time}`);
+  packStep(s, clips, 0.1);
+  assert.ok(Math.abs(s.time - 0.5) < 1e-9);
+  // Un clip nuevo (cualquiera) vuelve a una sola velocidad
+  packAttack(s, clips, 'slash', 1.5);
+  packStep(s, clips, 0.2);
+  assert.ok(Math.abs(s.time - 0.3) < 1e-9);
 });

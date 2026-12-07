@@ -32,7 +32,7 @@ import { disposeOpticModel, opticParts } from './opticModels.js';
 import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack, packAim } from './fpPackState.js';
-import { nextAttack, attackSpeed, meleeAttachMatrix } from './fpMelee.js';
+import { nextAttack, attackTiming, meleeAttachMatrix } from './fpMelee.js';
 import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMount.js';
 import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
@@ -582,7 +582,7 @@ export class FpPackRig {
 
   /**
    * Un golpe del arma blanca: el siguiente de su lista (fpMelee.nextAttack, alternados) a la velocidad que deja el
-   * impacto medido en el golpe del juego (fpMelee.attackSpeed). Devuelve false si no hay golpe (sin entrada o sin clip).
+   * impacto medido en el golpe del juego y con la vuelta a la guardia dentro de la cadencia (fpMelee.attackTiming). Devuelve false si no hay golpe (sin entrada o sin clip).
    * @param {number} [rnd] 0..1
    */
   attack(rnd = Math.random()) {
@@ -590,7 +590,9 @@ export class FpPackRig {
     if (!list?.length) return false;
     const i = nextAttack(list.length, this.meleeIndex, rnd);
     const clip = list[i];
-    if (!packAttack(this.state, this.clips, clip, attackSpeed(this.melee.impacts?.[clip]))) return false;
+    // El tajo a su velocidad y la vuelta a la guardia lo justo para acabar antes del siguiente golpe (cadencia del juego)
+    const t = attackTiming(this.melee.impacts?.[clip], this.clips[clip] || 0, (WEAPONS.fists?.fireRateMs || 420) / 1000);
+    if (!packAttack(this.state, this.clips, clip, t.speed, t.from, t.speed2)) return false;
     this.meleeIndex = i;
     return true;
   }

@@ -53,11 +53,14 @@ test('revólver: los casquillos caen con el extractor de reload_open, no a 0.36 
     const plan = planReload('revolver', mag, 6 - mag);
     const phases = reloadPhases(plan, REVOLVER, 'revolver');
     const p = packCasingDropProgress('revolver', phases, REVOLVER);
-    const open = phases[0];
-    assert.equal(open.clip, 'reload_open');
-    // Extractor entre 0.54 y 0.75 s del clip de abrir (1.2 s)
-    const lo = open.from + (open.to - open.from) * (0.54 / 1.2);
-    const hi = open.from + (open.to - open.from) * (0.75 / 1.2);
+    assert.equal(phases[0].clip, 'reload_open');
+    // Extractor entre 0.54 y 0.75 s del clip de abrir (1.2 s), en el tramo de abrir que los contiene (el clip de abrir
+    // puede ir en varios tramos, sin sus esperas quietas: PACK_TIMING.revolver.open)
+    const open = phases.find((ph) => ph.clip === 'reload_open' && ph.t0 <= 0.54 && ph.t1 >= 0.75);
+    assert.ok(open, 'un tramo de abrir con el extractor');
+    const at = (t) => open.from + (open.to - open.from) * ((t - open.t0) / (open.t1 - open.t0));
+    const lo = at(0.54);
+    const hi = at(0.75);
     assert.ok(p > lo && p < hi, `mag ${mag}: ${p} fuera de [${lo}, ${hi}]`);
     assert.ok(p < 0.36);
   }

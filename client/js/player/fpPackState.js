@@ -47,25 +47,35 @@ export const PACK_MIN_SPEED = 0.8;
 /**
  * Tramos de los clips por ranura (s del clip, medidos con el movimiento de muñecas y arma respecto a la pose quieta en
  * tools/fp_harness.html; informe de la tarea 14a):
- *  - reload.<tactical|empty>: [clip, desde, hasta] que suenan uno tras otro en la recarga de cargador, en vez del clip
- *    entero. M4: quieto hasta 0.25 s y desde 2.75 / 3.2 s. AKM: un solo clip para las dos; la táctica salta de 2.35 s
- *    (cargador metido) a 3.37 s (la misma pose, a 3 cm) sin tirar de la manija (2.4-3.35 s), y acaba en 3.8 s. Pistola:
- *    desde 1.7 / 2.5 s solo se asienta (<4 cm).
+ *  - reload.<tactical|empty>: [clip, desde, hasta, ancla?] que suenan uno tras otro en la recarga de cargador, en vez del
+ *    clip entero. M4: quieto hasta 0.25 s y desde 2.75 / 3.2 s. AKM: un solo clip para las dos; la táctica salta de
+ *    2.35 s (cargador metido) a 3.37 s (la misma pose, a 3 cm) sin tirar de la manija (2.4-3.35 s), y acaba en 3.8 s.
+ *    Pistola: desde 1.7 / 2.5 s solo se asienta (<4 cm). Ancla 'magIn': el tramo acaba con el cargador metido y se
+ *    alinea con el instante en que el servidor suma las balas (plan.inserts[0].at): los tramos de antes y los de después
+ *    van cada uno a su velocidad (sin ancla, todos a la misma), así el contador no cambia antes de verse el cargador.
  *  - insert (escopeta): tramo de `reload_insert` por cartucho; desde 0.8 s la mano solo espera lejos (0.27 s quieta).
  *  - inserts (revólver): la carga k es [at + k·step, at + (k+1)·step] de `clip` (el clip entero), la bala k en su
- *    recámara: `reload_insert` solo trae la primera (repetida, siempre en la misma recámara).
+ *    recámara: `reload_insert` solo trae la primera (repetida, siempre en la misma recámara). `skip`: esperas quietas
+ *    dentro de cada carga (s desde su inicio: la bala apoyada en la recámara y la mano parada antes de volver, < 0.5 cm
+ *    por fotograma) que no suenan. open / close: tramos de `reload_open` / `reload_close` sin sus esperas quietas (abrir:
+ *    0.3-0.37 s y el último fotograma; cerrar: el primero). Con eso la recarga completa (6 balas, 1680 ms) muestra dos
+ *    cargas a x1.98 (antes x2.30, tarea 14b); `maxSpeed`: tope de las cargas que se muestran (más cargas = más rápido).
  */
 export const PACK_TIMING = Object.freeze({
   assault_rifle: Object.freeze({ reload: Object.freeze({ tactical: Object.freeze([Object.freeze(['reload', 0.25, 2.75])]), empty: Object.freeze([Object.freeze(['reload_empty', 0.25, 3.2])]) }) }),
   rifle: Object.freeze({
     reload: Object.freeze({
-      tactical: Object.freeze([Object.freeze(['reload', 0.05, 2.35]), Object.freeze(['reload', 3.37, 3.8])]),
-      empty: Object.freeze([Object.freeze(['reload', 0.05, 3.8])])
+      tactical: Object.freeze([Object.freeze(['reload', 0.05, 2.35, 'magIn']), Object.freeze(['reload', 3.37, 3.8])]),
+      empty: Object.freeze([Object.freeze(['reload', 0.05, 2.35, 'magIn']), Object.freeze(['reload', 2.35, 3.8])])
     })
   }),
   pistol: Object.freeze({ reload: Object.freeze({ tactical: Object.freeze([Object.freeze(['reload', 0, 1.7])]), empty: Object.freeze([Object.freeze(['reload_empty', 0, 2.5])]) }) }),
   shotgun: Object.freeze({ insert: Object.freeze([0, 0.8]) }),
-  revolver: Object.freeze({ inserts: Object.freeze({ clip: 'reload', at: 1.2, step: 0.7667, count: 6 }) })
+  revolver: Object.freeze({
+    open: Object.freeze([Object.freeze([0, 0.3]), Object.freeze([0.3667, 1.1667])]),
+    close: Object.freeze([Object.freeze([0.0333, 1.133])]),
+    inserts: Object.freeze({ clip: 'reload', at: 1.2, step: 0.7667, count: 6, maxSpeed: 2.0, skip: Object.freeze([Object.freeze([0.2333, 0.3333]), Object.freeze([0.4667, 0.5667])]) })
+  })
 });
 
 /**
@@ -73,17 +83,17 @@ export const PACK_TIMING = Object.freeze({
  *   recarga (fracción del plan) que reproduce [t0, t1] (s) de su clip
  * @typedef {{ slot: string | null, clip: string | null, time: number, speed: number, loop: boolean, serial: number,
  *   fade: number, reloading: boolean, codeDraw: boolean, phases: PackPhase[] | null, phase: number, progress: number,
- *   planSec: number }} PackState
+ *   planSec: number, speedAt: number, speed2: number }} PackState
  * clip: nombre del clip de juego; time: instante dentro del clip (s); serial: cambia con cada arranque de clip;
  * fade: fundido del último arranque (0 = corte); codeDraw: el pack no trae `draw` (el sacar lo hace el código);
  * phases/phase: recarga por fases en curso y la fase que suena; progress: progreso 0..1 de la recarga; planSec: su
- * duración (s).
+ * duración (s); speedAt/speed2: desde ese instante del clip suena a speed2 (vuelta a la guardia de un golpe, packAttack).
  */
 
 /** @returns {PackState} */
 export function createPackState() {
   return { slot: null, clip: null, time: 0, speed: 1, loop: true, serial: 0, fade: 0, reloading: false, codeDraw: false,
-    phases: null, phase: -1, progress: 0, planSec: 1 };
+    phases: null, phase: -1, progress: 0, planSec: 1, speedAt: Infinity, speed2: 1 };
 }
 
 /**
@@ -97,6 +107,8 @@ function play(s, clip, speed, loop, fade) {
   s.clip = clip;
   s.time = 0;
   s.speed = speed;
+  s.speedAt = Infinity;
+  s.speed2 = speed;
   s.loop = loop;
   s.fade = fade;
   s.serial++;
@@ -161,18 +173,25 @@ export function packFire(s, clips, cycleSec = 0) {
 }
 
 /**
- * Un golpe de arma blanca: el clip `clip` desde 0 a `speed` (fpMelee.attackSpeed). Corta lo que suene (también el sacar:
+ * Un golpe de arma blanca: el clip `clip` desde 0 a `speed` y, desde el instante `from` del clip, a `speed2`
+ * (fpMelee.attackTiming: la vuelta a la guardia acaba antes del siguiente golpe). Corta lo que suene (también el sacar:
  * el juego deja golpear a los 80 ms de cambiar de arma) con un fundido corto. Devuelve false si el pack no lo trae.
  * @param {PackState} s
  * @param {Record<string, number>} clips
  * @param {string} clip
  * @param {number} [speed]
+ * @param {number} [from] s del clip desde los que suena a speed2 (Infinity = todo a speed)
+ * @param {number} [speed2]
  */
-export function packAttack(s, clips, clip, speed = 1) {
+export function packAttack(s, clips, clip, speed = 1, from = Infinity, speed2 = speed) {
   if (s.clip === null || !has(clips, clip)) return false;
   s.reloading = false;
   s.phases = null;
   play(s, clip, speed > 0 ? speed : 1, false, PACK_FADE.melee);
+  if (from >= 0 && speed2 > 0) {
+    s.speedAt = from;
+    s.speed2 = speed2;
+  }
   return true;
 }
 
@@ -209,7 +228,8 @@ export function reloadPhases(plan, clips, slot = null) {
   if (!has(clips, 'reload_insert')) {
     const wins = timing?.reload?.[plan.kind];
     if (!wins || !wins.every((/** @type {any[]} */ w) => has(clips, w[0]))) return null;
-    return spread(wins.map((/** @type {any[]} */ w) => ({ clip: w[0], from: 0, to: 0, t0: w[1], t1: w[2] })));
+    const seat = wins.findIndex((/** @type {any[]} */ w) => w[3] === 'magIn');
+    return spread(wins.map((/** @type {any[]} */ w) => ({ clip: w[0], from: 0, to: 0, t0: w[1], t1: w[2] })), seat, plan.inserts?.[0]?.at);
   }
   const or = (name) => (has(clips, name) ? name : 'idle');
   if (plan.kind === 'shells') {
@@ -227,38 +247,82 @@ export function reloadPhases(plan, clips, slot = null) {
   if (plan.kind === 'revolver') {
     const rounds = (plan.inserts || []).reduce((sum, x) => sum + (x.rounds || 0), 0);
     const sec = Math.max(0.05, (plan.durationMs || 0) / 1000);
-    const open = dur('reload_open');
-    const close = dur('reload_close');
+    const openWins = has(clips, 'reload_open') ? timing?.open || [[0, dur('reload_open')]] : [];
+    const closeWins = has(clips, 'reload_close') ? timing?.close || [[0, dur('reload_close')]] : [];
     const win = timing?.inserts && has(clips, timing.inserts.clip) ? timing.inserts : null;
-    const ins = win ? win.step : dur('reload_insert');
-    const fit = Math.floor((PACK_PHASE_MAX_SPEED * sec - open - close) / ins + 1e-9);
+    // Tramos de una carga (desde su inicio): la carga entera sin sus esperas quietas
+    const insWins = win ? keepWindows(win.step, win.skip) : [[0, dur('reload_insert')]];
+    const span = (/** @type {number[][]} */ ws) => ws.reduce((sum, w) => sum + w[1] - w[0], 0);
+    const maxSpeed = Math.min(PACK_PHASE_MAX_SPEED, win?.maxSpeed ?? PACK_PHASE_MAX_SPEED);
+    const fit = Math.floor((maxSpeed * sec - span(openWins) - span(closeWins)) / span(insWins) + 1e-9);
     const n = Math.max(1, Math.min(Math.max(1, rounds), fit, win ? win.count : Infinity));
     /** @type {PackPhase[]} */
     const out = [];
-    if (open > 0) out.push({ clip: 'reload_open', from: 0, to: 0, t0: 0, t1: open });
+    for (const w of openWins) out.push({ clip: 'reload_open', from: 0, to: 0, t0: w[0], t1: w[1] });
     for (let i = 0; i < n; i++) {
-      out.push(win ? { clip: win.clip, from: 0, to: 0, t0: win.at + i * ins, t1: win.at + (i + 1) * ins } : { clip: 'reload_insert', from: 0, to: 0, t0: 0, t1: ins });
+      for (const w of insWins) {
+        out.push(win ? { clip: win.clip, from: 0, to: 0, t0: win.at + i * win.step + w[0], t1: win.at + i * win.step + w[1] } : { clip: 'reload_insert', from: 0, to: 0, t0: w[0], t1: w[1] });
+      }
     }
-    if (close > 0) out.push({ clip: 'reload_close', from: 0, to: 0, t0: 0, t1: close });
-    return spread(out);
+    for (const w of closeWins) out.push({ clip: 'reload_close', from: 0, to: 0, t0: w[0], t1: w[1] });
+    spread(out);
+    // La munición del servidor entra con el tambor abierto: si la última carga acabaría antes (una sola bala, sin las
+    // esperas quietas), se alarga hasta ese instante y cerrar va algo más rápido
+    const at = plan.inserts?.[0]?.at;
+    const last = out.length - 1 - closeWins.length;
+    if (closeWins.length && last >= 0 && at > 0 && out[last].to < at) spread(out, last, at);
+    return out;
   }
   return null;
 }
 
 /**
- * Reparte las fases por la recarga según la duración de sus tramos (todas a la misma velocidad): from/to en fracción.
- * @param {PackPhase[]} out
+ * Tramos [desde, hasta] de [0, len] sin los huecos `skip` (ordenados y dentro de [0, len]).
+ * @param {number} len
+ * @param {readonly (readonly number[])[] | undefined} skip
+ * @returns {number[][]}
  */
-function spread(out) {
-  const total = out.reduce((sum, p) => sum + (p.t1 - p.t0), 0) || 1;
-  let t = 0;
-  for (const p of out) {
-    p.from = t / total;
-    t += p.t1 - p.t0;
-    p.to = t / total;
+function keepWindows(len, skip) {
+  const out = [];
+  let a = 0;
+  for (const [x, y] of skip || []) {
+    if (x > a) out.push([a, x]);
+    a = Math.max(a, y);
   }
-  out[out.length - 1].to = 1;
+  if (len > a) out.push([a, len]);
   return out;
+}
+
+/**
+ * Reparte las fases por la recarga según la duración de sus tramos (todas a la misma velocidad): from/to en fracción.
+ * Con ancla (`anchor` = índice de una fase que no es la última, `at` en (0, 1)): esa fase acaba en `at`; las fases
+ * hasta ella se reparten en [0, at] y las siguientes en [at, 1], cada parte a su velocidad.
+ * @param {PackPhase[]} out
+ * @param {number} [anchor]
+ * @param {number} [at]
+ */
+function spread(out, anchor = -1, at = NaN) {
+  if (anchor >= 0 && anchor < out.length - 1 && at > 0 && at < 1) {
+    place(out, 0, anchor + 1, 0, at);
+    place(out, anchor + 1, out.length, at, 1);
+  } else {
+    place(out, 0, out.length, 0, 1);
+  }
+  return out;
+}
+
+/** Fases [i0, i1) repartidas por su duración en [a, b] de la recarga. */
+function place(/** @type {PackPhase[]} */ out, /** @type {number} */ i0, /** @type {number} */ i1, /** @type {number} */ a, /** @type {number} */ b) {
+  let total = 0;
+  for (let i = i0; i < i1; i++) total += out[i].t1 - out[i].t0;
+  let t = 0;
+  for (let i = i0; i < i1; i++) {
+    const p = out[i];
+    p.from = a + ((b - a) * t) / (total || 1);
+    t += p.t1 - p.t0;
+    p.to = a + ((b - a) * t) / (total || 1);
+  }
+  out[i1 - 1].to = b;
 }
 
 /**
@@ -328,7 +392,12 @@ export function packStep(s, clips, dt, reloadProgress = -1) {
   if (s.reloading && s.phases) return phaseStep(s, clips, reloadProgress >= 0 ? reloadProgress : s.progress + step / s.planSec);
   const dur = clips[s.clip] || 0;
   if (s.reloading && reloadProgress >= 0) s.time = Math.min(dur, Math.min(1, reloadProgress) * s.planSec * s.speed);
-  else s.time += step * s.speed;
+  else if (s.time >= s.speedAt) s.time += step * s.speed2;
+  else {
+    // Golpe de arma blanca: a speed hasta speedAt y el resto del paso a speed2 (vuelta a la guardia, packAttack)
+    const t = s.time + step * s.speed;
+    s.time = t > s.speedAt ? s.speedAt + ((t - s.speedAt) / s.speed) * s.speed2 : t;
+  }
   if (s.loop) {
     if (dur > 0 && s.time >= dur) s.time %= dur;
   } else if (s.time >= dur && !s.reloading) {

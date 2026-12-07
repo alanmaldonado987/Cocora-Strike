@@ -53,8 +53,9 @@ export function packCasingDelay(slot, clips, cycleSec, played = true) {
 export function packCasingDropProgress(slot, phases, clips) {
   const e = PACK_EJECT[slot];
   if (!e || e.clip === 'fire' || !phases || !clips) return null;
-  const ph = phases.find((p) => p.clip === e.clip);
   const dur = clips[e.clip] || 0;
+  // El tramo del clip que contiene el instante del extractor (el clip puede sonar en varios tramos, sin sus esperas)
+  const ph = phases.find((p) => p.clip === e.clip && e.at >= (p.t0 ?? 0) && e.at <= (p.t1 ?? dur)) || phases.find((p) => p.clip === e.clip);
   if (!ph || !(dur > 0)) return null;
   const t0 = ph.t0 ?? 0;
   const t1 = ph.t1 ?? dur;

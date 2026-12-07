@@ -176,12 +176,13 @@ test('recarga táctica o en vacío según el plan: el tramo del clip con movimie
       const clip = reloadClipFor(plan, clips);
       const total = wins.reduce((a, w) => a + w[2] - w[1], 0);
       const sec = plan.durationMs / 1000;
+      const anchored = wins.some((w) => w[3] === 'magIn');
       for (const [i, ph] of phases.entries()) {
         assert.equal(ph.clip, clip);
         assert.equal(ph.t0, wins[i][1]);
         assert.equal(ph.t1, wins[i][2]);
-        // La misma velocidad en todos los tramos
-        assert.ok(near((ph.t1 - ph.t0) / ((ph.to - ph.from) * sec), total / sec, 1e-9));
+        // Sin ancla: la misma velocidad en todos los tramos (con ancla, ver la prueba del AKM)
+        if (!anchored) assert.ok(near((ph.t1 - ph.t0) / ((ph.to - ph.from) * sec), total / sec, 1e-9));
       }
       const s = createPackState();
       packEquip(s, slot, clips);
@@ -189,7 +190,7 @@ test('recarga táctica o en vacío según el plan: el tramo del clip con movimie
       assert.equal(packReload(s, clips, plan), true);
       assert.equal(s.clip, clip);
       assert.ok(near(s.time, wins[0][1]), 'arranca donde empieza a moverse');
-      assert.ok(near(s.speed, total / sec, 1e-9));
+      if (!anchored) assert.ok(near(s.speed, total / sec, 1e-9));
       packStep(s, clips, 1 / 60, 1);
       assert.ok(near(s.time, wins[wins.length - 1][2], 1e-9), 'acaba donde vuelve a quieto');
       packReloadEnd(s, clips);
@@ -200,7 +201,36 @@ test('recarga táctica o en vacío según el plan: el tramo del clip con movimie
   const akTac = PACK_TIMING.rifle.reload.tactical;
   assert.equal(akTac.length, 2);
   assert.ok(akTac[0][2] < akTac[1][1]);
-  assert.equal(PACK_TIMING.rifle.reload.empty.length, 1);
+});
+
+test('AKM: el cargador se ve metido justo cuando el servidor suma las balas (magIn del plan), en táctica y en vacío', () => {
+  for (const mag of [5, 0]) {
+    const plan = planReload('rifle', mag, 30 - mag);
+    const at = plan.inserts[0].at;
+    const wins = PACK_TIMING.rifle.reload[plan.kind];
+    const seatIdx = wins.findIndex((w) => w[3] === 'magIn');
+    assert.ok(seatIdx >= 0 && seatIdx < wins.length - 1, `${plan.kind}: tramo que acaba con el cargador metido`);
+    const seat = wins[seatIdx][2];
+    const phases = reloadPhases(plan, AKM, 'rifle');
+    assert.ok(near(phases[seatIdx].to, at, 1e-9), `${plan.kind}: el tramo del cargador acaba en magIn (${phases[seatIdx].to} vs ${at})`);
+    assert.equal(phases[0].from, 0);
+    assert.equal(phases[phases.length - 1].to, 1);
+    for (let i = 1; i < phases.length; i++) assert.equal(phases[i].from, phases[i - 1].to);
+    // Con el progreso del juego en magIn, el clip está en el cargador metido; un poco antes, aún no
+    const s = createPackState();
+    packEquip(s, 'rifle', AKM);
+    packReload(s, AKM, plan);
+    packStep(s, AKM, 1 / 60, at - 0.05);
+    assert.ok(s.time < seat - 0.05, `${plan.kind}: antes de magIn aún no está metido (${s.time})`);
+    packStep(s, AKM, 1 / 60, at - 1e-6); // en magIn justo empieza el tramo siguiente (la táctica salta a la vuelta)
+    assert.ok(near(s.time, seat, 1e-4), `${plan.kind}: en magIn, cargador metido (${s.time} vs ${seat})`);
+    // Velocidades dentro de los topes
+    const sec = plan.durationMs / 1000;
+    for (const p of phases) {
+      const v = (p.t1 - p.t0) / ((p.to - p.from) * sec);
+      assert.ok(v <= PACK_PHASE_MAX_SPEED + 1e-9, `${plan.kind} x${v.toFixed(2)}`);
+    }
+  }
 });
 
 test('recarga más larga que su clip (francotirador táctica 1.5 s en 2.25 s): a PACK_MIN_SPEED y quieto al final', () => {
@@ -422,30 +452,53 @@ test('revólver: abrir y expulsar, una carga por bala en su recámara (las que c
     assert.ok(phases);
     assert.equal(phases[0].clip, 'reload_open');
     assert.equal(phases[phases.length - 1].clip, 'reload_close');
-    const loads = phases.slice(1, -1);
-    const inserts = loads.length;
+    const loads = phases.filter((p) => p.clip === ins.clip);
+    // Cada carga es la bala siguiente del clip entero (bala k en la recámara k), no la primera repetida, sin sus dos
+    // esperas quietas (PACK_TIMING.revolver.inserts.skip): tramos dentro de [at + k·step, at + (k+1)·step]
+    const byLoad = new Map();
+    for (const p of loads) {
+      const k = Math.floor((p.t0 - ins.at) / ins.step + 1e-9);
+      assert.ok(p.t0 >= ins.at + k * ins.step - 1e-9 && p.t1 <= ins.at + (k + 1) * ins.step + 1e-9, `tramo ${p.t0}-${p.t1} fuera de la carga ${k}`);
+      byLoad.set(k, (byLoad.get(k) || 0) + (p.t1 - p.t0));
+    }
+    const inserts = byLoad.size;
+    assert.deepEqual([...byLoad.keys()], [...Array(inserts).keys()], 'cargas 0, 1, ... seguidas');
     assert.ok(inserts >= 1 && inserts <= need, `${need} balas: ${inserts} cargas`);
-    // Cada carga es la bala siguiente del clip entero (bala k en la recámara k), no la primera repetida
-    loads.forEach((p, k) => {
-      assert.equal(p.clip, ins.clip);
-      assert.ok(near(p.t0, ins.at + k * ins.step, 1e-9) && near(p.t1, ins.at + (k + 1) * ins.step, 1e-9), `carga ${k}: ${p.t0}-${p.t1}`);
-    });
+    const skipped = (ins.skip || []).reduce((a, [x, y]) => a + y - x, 0);
+    for (const len of byLoad.values()) assert.ok(near(len, ins.step - skipped, 1e-9), `carga de ${len} s`);
     // Todas las fases a la misma velocidad (proporcionales a sus tramos) y nunca más rápido que el tope
     const sec = plan.durationMs / 1000;
     const speeds = phases.map((p) => (p.t1 - p.t0) / ((p.to - p.from) * sec));
-    for (const v of speeds) assert.ok(near(v, speeds[0], 1e-9));
-    assert.ok(speeds[0] <= PACK_PHASE_MAX_SPEED + 1e-9, `velocidad ${speeds[0]}`);
+    // Abrir y cargar a una velocidad y cerrar a la misma (o algo más rápido si la última carga se alargó hasta que entra la
+    // munición del servidor, una sola bala)
+    const nClose = phases.filter((p) => p.clip === 'reload_close').length;
+    for (const v of speeds.slice(0, -nClose)) assert.ok(near(v, speeds[0], 1e-9));
+    for (const v of speeds.slice(-nClose)) assert.ok(near(v, speeds.at(-1), 1e-9) && v >= speeds[0] - 1e-9);
+    for (const v of speeds) assert.ok(v <= PACK_PHASE_MAX_SPEED + 1e-9, `velocidad ${v}`);
     // Con una carga más se pasaría del tope (o ya se cargan todas)
-    const natural = REVOLVER.reload_open + REVOLVER.reload_close + (inserts + 1) * ins.step;
-    assert.ok(inserts === need || natural / sec > PACK_PHASE_MAX_SPEED);
+    const span = (wins) => wins.reduce((a, [x, y]) => a + y - x, 0);
+    const natural = span(PACK_TIMING.revolver.open) + span(PACK_TIMING.revolver.close) + (inserts + 1) * (ins.step - skipped);
+    assert.ok(inserts === need || natural / sec > (ins.maxSpeed ?? PACK_PHASE_MAX_SPEED));
+    assert.ok(inserts === 1 || speeds[0] <= (ins.maxSpeed ?? PACK_PHASE_MAX_SPEED) + 1e-9);
+    // Recarga completa (6 balas, 1680 ms): dos cargas a ~x2 como mucho (sin las esperas quietas; antes x2.30)
+    if (need === 6) {
+      assert.equal(inserts, 2);
+      assert.ok(speeds[0] <= 2.0 + 1e-9, `recarga completa a x${speeds[0].toFixed(2)}`);
+    }
     assert.equal(phases[0].from, 0);
     assert.equal(phases[phases.length - 1].to, 1);
     for (let i = 1; i < phases.length; i++) assert.equal(phases[i].from, phases[i - 1].to);
     // La munición del servidor (0.62) entra con el tambor abierto: después de abrir y antes de cerrar
-    assert.ok(plan.inserts[0].at > phases[0].to && plan.inserts[0].at < phases[phases.length - 1].from);
+    const opened = phases.filter((p) => p.clip === 'reload_open').at(-1).to;
+    const closing = phases.find((p) => p.clip === 'reload_close').from;
+    assert.ok(plan.inserts[0].at > opened && plan.inserts[0].at <= closing + 1e-9);
   }
   // Una sola bala: abrir, una carga, cerrar
-  assert.equal(reloadPhases(planReload('revolver', 5, 1), REVOLVER, 'revolver').length, 3);
+  const one = reloadPhases(planReload('revolver', 5, 1), REVOLVER, 'revolver');
+  assert.equal(new Set(one.filter((p) => p.clip === ins.clip).map((p) => Math.floor((p.t0 - ins.at) / ins.step + 1e-9))).size, 1);
+  // Los tramos de abrir y cerrar (sin sus esperas quietas) caben en sus clips y abrir acaba en la pose de la carga
+  for (const [a, b] of PACK_TIMING.revolver.open) assert.ok(a >= 0 && b > a && b <= REVOLVER.reload_open + 1e-9);
+  for (const [a, b] of PACK_TIMING.revolver.close) assert.ok(a >= 0 && b > a && b <= REVOLVER.reload_close + 1e-9);
   // Sin los tramos de la ranura (otro pack con reload_insert): el clip de carga repetido
   const generic = reloadPhases(planReload('revolver', 5, 1), REVOLVER);
   assert.equal(generic[1].clip, 'reload_insert');

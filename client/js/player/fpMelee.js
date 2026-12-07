@@ -23,6 +23,13 @@
 export const MELEE_IMPACT_S = 0.11;
 /** Velocidad máxima de un clip de golpe (uno con el impacto muy tarde se acelera hasta aquí y golpea algo después). */
 export const MELEE_MAX_SPEED = 1.6;
+/**
+ * El tajo sigue a su velocidad hasta este tiempo de clip después del impacto (medido en los packs de DJMaesen: la hoja
+ * corre hasta ~0.05 s tras el golpe y después se queda a la vista y vuelve a la guardia).
+ */
+export const MELEE_FOLLOW_S = 0.05;
+/** Velocidad máxima de esa vuelta a la guardia. */
+export const MELEE_RECOVER_MAX_SPEED = 2.4;
 
 /**
  * @typedef {{ guard: number[], forward: number[], edge: number[] }} MeleeModelFrame
@@ -93,6 +100,24 @@ export function nextAttack(n, prev, rnd) {
 export function attackSpeed(impact) {
   if (!(impact > 0)) return 1;
   return Math.min(MELEE_MAX_SPEED, Math.max(1, impact / MELEE_IMPACT_S));
+}
+
+/**
+ * Tiempos de un golpe: el tajo a `speed` (attackSpeed) hasta `from` (impacto + MELEE_FOLLOW_S, s del clip) y la vuelta a
+ * la guardia a `speed2`, lo justo para que el clip acabe antes de que se pueda dar el siguiente golpe (`cadenceSec`,
+ * WEAPONS.fists.fireRateMs): a la cadencia del juego (0.42 s) los clips de 0.63-0.7 s se cortaban a media vuelta, con
+ * el cuchillo aún lejos de la guardia. Si la vuelta ya cabe, a la misma velocidad que el tajo.
+ * @param {number} impact instante del golpe en el clip (s)
+ * @param {number} dur duración del clip (s)
+ * @param {number} cadenceSec tiempo mínimo entre golpes (s)
+ * @returns {{ speed: number, from: number, speed2: number }}
+ */
+export function attackTiming(impact, dur, cadenceSec) {
+  const speed = attackSpeed(impact);
+  const from = Math.min(dur, (impact > 0 ? impact : 0) + MELEE_FOLLOW_S);
+  const left = cadenceSec - from / speed;
+  const need = left > 1e-3 ? (dur - from) / left : Infinity;
+  return { speed, from, speed2: Math.min(MELEE_RECOVER_MAX_SPEED, Math.max(speed, need)) };
 }
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

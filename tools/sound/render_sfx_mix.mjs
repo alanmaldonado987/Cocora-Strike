@@ -216,6 +216,7 @@ const SCENES = [
   explosionScene('mortero a 30 m', 30, 'mortar', 'frag', 7),
   explosionScene('tatuco a 30 m', 30, 'tatuco', 'frag', 6),
   explosionScene('aturdidora a 10 m', 10, 'v2:granada-aturdidora', 'stun', 10, 3),
+  explosionScene('aturdidora a 160 m', 160, 'v2:granada-aturdidora', 'stun', 10, 3),
   explosionScene('vehículo a 20 m', 20, 'vehicle', 'frag', 6.5),
   // Lanzadores (propios)
   { name: 'RPG propio', secs: 3, events: [ev(0, 'updateListener', L0), ev(0.05, 'playShot', ['rocket_launcher', 0, null], 2)] },

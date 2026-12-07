@@ -101,22 +101,6 @@ const SFX_CATEGORY_METHODS = {
 const LAUNCHER_IDS = new Set(['rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco']);
 // Superficies con pisada grabada (la chapa: bota real sobre piedra + lámina sintetizada, tools/sound/sfxSources.mjs)
 const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water', 'metal']);
-// Recarga grabada por arma (pistola: cargador + corredera; escopeta: bombeo; largas: cargador de fusil)
-const RELOAD_SAMPLE = {
-  pistol: 'reload_pistol',
-  revolver: 'reload_pistol',
-  smg: 'reload_smg',
-  shotgun: 'reload_shotgun',
-  assault_rifle: 'reload_rifle',
-  rifle: 'reload_rifle',
-  sniper: 'reload_rifle',
-  lmg_m60: 'reload_rifle',
-  hmg_m2: 'reload_rifle',
-  rocket_launcher: 'reload_rifle',
-  javelin: 'reload_rifle',
-  mortar_60mm: 'reload_rifle',
-  tatuco: 'reload_rifle'
-};
 
 export class SoundEngine {
   constructor(config = DEFAULT_AUDIO_CFG) {
@@ -811,6 +795,7 @@ export class SoundEngine {
   playBandagingStart(itemType = 'medkit', durationMs = 2000) {
     this.stopBandaging();
     if (!this.ctx || this.muted) return;
+    this.cancelReload(); // curarse deja el arma: la recarga se corta
     // Venda (tela y cinta) o botiquín (cremallera, tela, cinta, inyector) en secuencia (sfxEngine.js)
     if (this._sfxHeal(itemType, durationMs)) return;
 
@@ -947,7 +932,6 @@ export class SoundEngine {
   /** Cambio de arma: doble clic mecánico (selector y encaje), sin tono musical. */
   playSelect() {
     if (!this.ctx || this.muted) return;
-    this._sfxCancelReload(); // cambiar de arma corta la recarga que sonaba
     if (this.playSample('weapon_select', { volume: 0.45, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) return;
     const t = this.ctx.currentTime;
     const p = this._vary(0.05);
@@ -1125,10 +1109,10 @@ export class SoundEngine {
    * @param {number} load 0..1 (acelerador / turbo)
    * @param {{ x: number, y: number, z: number }} pos
    */
-  updateVehicleEngine(id, type, speed, load, pos) {
+  updateVehicleEngine(id, type, speed, load, pos, dt = null) {
     if (!this.ctx || !this.sfxGain) return;
     // Bucles de motor grabados (sintetizados por pulsos de escape) con frenadas; sin ellos, los osciladores de antes
-    if (this._sfxEngine(id, type, speed, load, pos)) return;
+    if (this._sfxEngine(id, type, speed, load, pos, dt)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const dist = Math.hypot(pos.x - this.listenerX, (pos.y || 0) - this.listenerY, pos.z - this.listenerZ);
@@ -1276,7 +1260,7 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     const t = this.ctx.currentTime;
     // C4, Claymore, molotov y bomba de tubo no tienen anilla
-    if (pin && !NO_PIN_EXPLOSIVES.includes(type)) this.playGrenadePin();
+    if (pin && !NO_PIN_EXPLOSIVES.includes(type)) this.playGrenadePin(type);
     if (!this.playSample('throw_whoosh', { volume: 0.5, when: t + 0.12, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
       this.playFilteredNoise(0.2, 900, 2400, 0.18, { when: t + 0.12 });
     }
@@ -1315,9 +1299,9 @@ export class SoundEngine {
   }
 
   /** Seguro de la granada al quitarlo (clic metálico corto). */
-  playGrenadePin() {
+  playGrenadePin(type = null) {
     if (!this.ctx || this.muted) return;
-    if (this._sfxPin()) return; // anilla y cuchara (sfxEngine.js)
+    if (this._sfxPin(type)) return; // anilla y cuchara (sfxEngine.js); nada en C4, Claymore, molotov y bomba de tubo
     this._playPunchOsc('square', 2600, 1700, 0.045, 0.1, null);
     this._playPunchOsc('triangle', 900, 1400, 0.06, 0.08, { when: this.ctx.currentTime + 0.05 });
   }
@@ -1475,14 +1459,9 @@ export class SoundEngine {
    */
   playReload(weaponId = null, plan = null) {
     if (!this.ctx || this.muted) return;
+    // Piezas grabadas por fases (sfxEngine.js); sin ellas, el clic de cierre grabado o sintetizado
     if (this._sfxReload(weaponId, plan)) return;
-    if (weaponId) {
-      const name = RELOAD_SAMPLE[weaponId];
-      const heavy = weaponId === 'mortar_60mm' || weaponId === 'tatuco';
-      if (name && this.playSample(name, { volume: 0.6, pitch: heavy ? 0.8 : 1, jitter: 0.03, priority: VOICE_PRIORITY.LOCAL })) return;
-    } else if (this.playSample('weapon_select', { volume: 0.35, pitch: 1.1, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) {
-      return;
-    }
+    if (!weaponId && this.playSample('weapon_select', { volume: 0.35, pitch: 1.1, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < RELOAD_OFFSETS.length; i++) {
       const when = now + RELOAD_OFFSETS[i];

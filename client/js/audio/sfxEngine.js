@@ -13,7 +13,8 @@ import { VOICE_PRIORITY, computeStereoPan } from './audio.js';
 import {
   explosionProfile, explosionLayers, distanceGainDb, impactMaterial, impactSample, IMPACT_HEAR_M, IMPACT_CURVE,
   RICOCHET_CHANCE, FLYBY_M, flybySample, closestApproach, casingSample, casingDelaySec, CASING_PITCH, mechanismAfterShot,
-  reloadEvents, ENGINE_LOOPS, engineLoopMix, brakeTrigger, healEvents, EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SFX_MIX
+  reloadEvents, ENGINE_LOOPS, engineLoopMix, newEngineMix, brakeTrigger, BRAKE_SMOOTH_TAU, healEvents, EXPLOSION_BUS_COMPRESSOR,
+  EXPLOSION_BUS_GAIN, SFX_MIX, NO_PIN_EXPLOSIVES
 } from './sfxRegistry.js';
 import { planReload } from '../../../shared/reloadPlan.js';
 
@@ -50,14 +51,15 @@ export const sfxMethods = {
     const vol = SFX_MIX.explosion;
     const common = { distance, maxHear: prof.maxHear + 1, sourcePos: pos, pitch: prof.pitch, jitter: 0.03 };
     this._busOverride = this._expBus || null;
+    const track = () => this._trackPending(this._lastSampleVoice);
     try {
       if (L.near > 0) {
-        this._sfx(prof.near, { ...common, volume: vol * L.near, when: now + L.delay, lowpass: L.nearLowpass });
-        if (prof.extra) this._sfx(prof.extra, { ...common, volume: vol * L.near * 0.8, when: now + L.delay + 0.06, lowpass: L.nearLowpass });
+        if (this._sfx(prof.near, { ...common, volume: vol * L.near, when: now + L.delay, lowpass: L.nearLowpass })) track();
+        if (prof.extra && this._sfx(prof.extra, { ...common, volume: vol * L.near * 0.8, when: now + L.delay + 0.06, lowpass: L.nearLowpass })) track();
       }
-      if (L.far > 0) this._sfx(prof.far, { ...common, volume: vol * L.far, when: now + L.delay, lowpass: L.farLowpass });
+      if (L.far > 0 && this._sfx(prof.far, { ...common, volume: vol * L.far, when: now + L.delay, lowpass: L.farLowpass })) track();
       // Eco del valle: llega de las laderas (sin dirección clara) y oscuro
-      this._sfx(prof.echo, { ...common, sourcePos: null, volume: vol * L.echo.gain, when: now + L.echo.delay, lowpass: L.echo.lowpass, priority: VOICE_PRIORITY.FAR });
+      if (this._sfx(prof.echo, { ...common, sourcePos: null, volume: vol * L.echo.gain, when: now + L.echo.delay, lowpass: L.echo.lowpass, priority: VOICE_PRIORITY.FAR })) track();
     } finally {
       this._busOverride = null;
     }
@@ -111,9 +113,13 @@ export const sfxMethods = {
 
   // ==================== DISPARO PROPIO: VAINA, MECANISMO, RECARGA ====================
 
+  /**
+   * Disparo propio (lo dispara el eco del servidor, que llega un RTT después): vaina y mecanismo. NO corta la recarga:
+   * cuando llega el eco puede haber empezado ya una recarga nueva (mortero, recarga automática al vaciar); la corta el
+   * juego con cancelReload() donde deja de recargar (client/js/player/weapons.js).
+   */
   _sfxOwnShot(weaponId) {
     if (!this.samples) return;
-    this._sfxCancelReload();
     const now = this.ctx.currentTime;
     const mech = mechanismAfterShot(weaponId);
     if (mech) this._sfx(mech.name, { volume: SFX_MIX.mech, when: now + mech.delay, jitter: 0.02, priority: VOICE_PRIORITY.LOCAL });
@@ -145,7 +151,36 @@ export const sfxMethods = {
     return true;
   },
 
-  /** Corta la recarga en curso (disparo que la interrumpe, cambio de arma). */
+  /**
+   * Corta la recarga en curso: el juego la llama donde deja de recargar (cambio de arma, escopeta que dispara, curarse,
+   * soltar el arma, morir, subir a un vehículo, empezar partida).
+   */
+  cancelReload() {
+    if (this.ctx) this._sfxCancelReload();
+  },
+
+  /** Voz agendada a futuro (explosión retardada, eco): se guarda para pararla al salir o empezar partida. */
+  _trackPending(v) {
+    if (!v || v.ended) return;
+    const list = (this._pendingVoices ??= []);
+    const now = this.ctx.currentTime;
+    // Fuera las que ya terminaron (lista corta: unas pocas explosiones a la vez)
+    let w = 0;
+    for (let i = 0; i < list.length; i++) if (!list[i].ended && list[i].endTime > now) list[w++] = list[i];
+    list.length = w;
+    list.push(v);
+  },
+
+  /** Salir de la partida o empezar otra: calla explosiones y ecos pendientes, curación y recarga. */
+  stopPendingSfx() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const v of this._pendingVoices || []) this._silenceVoice(v, now);
+    if (this._pendingVoices) this._pendingVoices.length = 0;
+    this._sfxCancelReload();
+    this.stopBandaging();
+  },
+
   _sfxCancelReload() {
     const list = this._reloadVoices;
     if (!list || !list.length) return;
@@ -157,8 +192,9 @@ export const sfxMethods = {
 
   // ==================== EXPLOSIVOS ====================
 
-  /** Anilla fuera y, enseguida, la cuchara que salta. */
-  _sfxPin() {
+  /** Anilla fuera y, enseguida, la cuchara que salta (true también si el explosivo no tiene anilla: no suena nada). */
+  _sfxPin(type = null) {
+    if (type && NO_PIN_EXPLOSIVES.includes(type)) return true;
     if (!this.samples) return false;
     const name = this.hasSample('pin_pull') ? 'pin_pull' : 'grenade_pin';
     if (!this.playSample(name, { volume: SFX_MIX.pin, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) return false;
@@ -175,8 +211,11 @@ export const sfxMethods = {
 
   // ==================== VEHÍCULOS ====================
 
-  /** Motor en bucle (ver ENGINE_LOOPS). Devuelve false si no hay bucles para ese tipo. */
-  _sfxEngine(id, type, speed, load, pos) {
+  /**
+   * Motor en bucle (ver ENGINE_LOOPS). dt: paso del fotograma del juego (s); sin él, el del reloj de audio. Devuelve
+   * false si no hay bucles para ese tipo.
+   */
+  _sfxEngine(id, type, speed, load, pos, dt = null) {
     const cfg = ENGINE_LOOPS[type];
     if (!this.samples || !cfg || !this.hasSample(cfg.names.low) || !this.hasSample(cfg.names.high)) return false;
     const ctx = this.ctx;
@@ -213,11 +252,11 @@ export const sfxMethods = {
         pan.connect(bus);
       } else out.connect(bus);
       for (const l of [low, high]) l.s.start(now, Math.random() * (l.s.buffer.duration || 0));
-      v = { low, high, filter, out, pan, seen: now, lastSpeed: speed, lastT: now, brakeAt: 0 };
+      v = { low, high, filter, out, pan, seen: now, lastT: now, brakeAt: 0, mix: newEngineMix(), smooth: Math.abs(speed || 0), prevSmooth: Math.abs(speed || 0) };
       this._engineLoops.set(id, v);
     }
     v.seen = now;
-    const m = engineLoopMix(type, speed, load);
+    const m = engineLoopMix(type, speed, load, v.mix);
     v.low.s.playbackRate.setTargetAtTime(m.low.rate, now, 0.06);
     v.high.s.playbackRate.setTargetAtTime(m.high.rate, now, 0.06);
     v.low.g.gain.setTargetAtTime(m.low.gain * v.low.trim, now, 0.08);
@@ -227,15 +266,20 @@ export const sfxMethods = {
     if (v.pan) {
       v.pan.pan.setTargetAtTime(computeStereoPan(this.listenerX, this.listenerZ, this.listenerYaw, pos.x, pos.z, this.cfg.spatialNearRefDist, this.cfg.maxPanAbs), now, 0.05);
     }
-    // Frenazo: chirrido y arrastre de las llantas (no en el helicóptero)
-    const dt = now - v.lastT;
-    if (type !== 'helicopter' && dt > 0) {
-      if (now >= v.brakeAt && brakeTrigger(v.lastSpeed, speed, dt)) {
+    // Frenazo: chirrido y arrastre de las llantas (no en el helicóptero), sobre la velocidad suavizada (la de los
+    // remotos llega a escalones con cada snapshot) y con el paso del fotograma del juego
+    const step = dt > 0 ? dt : now - v.lastT;
+    v.lastT = now;
+    // Un choque (caída brusca de un fotograma) no es una frenada
+    if (Math.abs(v.lastSpeed ?? speed) - Math.abs(speed || 0) >= 5) v.brakeAt = now + 0.9;
+    v.lastSpeed = speed;
+    if (type !== 'helicopter' && step > 0) {
+      v.prevSmooth = v.smooth;
+      v.smooth += (Math.abs(speed || 0) - v.smooth) * Math.min(1, step / BRAKE_SMOOTH_TAU);
+      if (now >= v.brakeAt && brakeTrigger(v.prevSmooth, v.smooth, step)) {
         v.brakeAt = now + 0.9;
         this.playSample('veh_brake', { volume: SFX_MIX.brake * near, distance: dist, maxHear: cfg.hearM, sourcePos: pos, jitter: 0.05 });
       }
-      v.lastSpeed = speed;
-      v.lastT = now;
     }
     return true;
   },

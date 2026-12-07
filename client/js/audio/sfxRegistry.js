@@ -26,7 +26,7 @@ const EXPLOSION_XFADE_M = Object.freeze([70, 170]);
 const ECHO = Object.freeze({ db: -13, curve: { ref: 12, k: 0.35 }, lowpass: 900, delay: 0.45, perMeter: 1 / 450, maxExtra: 1.1 });
 
 const P = (id, near, gainDb, extra = {}) => Object.freeze({
-  id, near, far: 'exp_far', echo: 'exp_echo', gainDb, pitch: 1, maxHear: 700, curve: EXPLOSION_CURVE, extra: null, ...extra
+  id, near, far: 'exp_far', echo: 'exp_echo', echoDb: ECHO.db, gainDb, pitch: 1, maxHear: 700, curve: EXPLOSION_CURVE, extra: null, ...extra
 });
 /**
  * Perfiles de explosión: muestra cercana, lejana, eco, nivel relativo a la granada (dB), tono y capa extra (chatarra
@@ -43,7 +43,8 @@ export const EXPLOSION_PROFILES = Object.freeze({
   tatuco: P('tatuco', 'exp_mortar', 0, { pitch: 1.07 }),
   vehicle: P('vehicle', 'exp_heavy', 3.5, { pitch: 0.92, extra: 'exp_metal' }),
   heavy: P('heavy', 'exp_heavy', 2.5),
-  stun: P('stun', 'exp_stun', -1, { maxHear: 350 })
+  // La aturdidora es una carga pequeña: de lejos un estallido seco y corto, nunca el "bum" grave de las demás
+  stun: P('stun', 'exp_stun', -1, { maxHear: 350, far: 'exp_stun_far', echoDb: -24 })
 });
 
 /** Tipo de explosivo (shared/config.js EXPLOSIVES, o 'vehicle') -> perfil. */
@@ -95,7 +96,7 @@ export function explosionLayers(distance, profile) {
   const [x0, x1] = EXPLOSION_XFADE_M;
   const x = Math.min(1, Math.max(0, (d - x0) / (x1 - x0)));
   const delay = Math.min(MAX_DELAY_S, d / SPEED_OF_SOUND);
-  const echoDb = profile.gainDb + ECHO.db + distanceGainDb(d, ECHO.curve);
+  const echoDb = profile.gainDb + profile.echoDb + distanceGainDb(d, ECHO.curve);
   return {
     delay,
     near: x >= 1 ? 0 : level * Math.cos((x * Math.PI) / 2),
@@ -272,18 +273,22 @@ export const ENGINE_LOOPS = Object.freeze({
  * @param {'hummer' | 'moto' | 'helicopter'} type
  * @param {number} speed m/s (con signo)
  * @param {number} load 0..1 acelerador (helicóptero: régimen del rotor)
+ * @param {ReturnType<typeof newEngineMix> | null} [out] se escribe aquí (el motor pasa uno por vehículo: sin objetos
+ *   nuevos por fotograma); sin él, uno nuevo
  */
-export function engineLoopMix(type, speed, load) {
+export function engineLoopMix(type, speed, load, out = null) {
   const cfg = ENGINE_LOOPS[type] || ENGINE_LOOPS.hummer;
   const l = Math.min(1, Math.max(0, load || 0));
+  const m = out || newEngineMix();
   if (type === 'helicopter') {
-    return {
-      rpm: l,
-      low: { rate: 0.45 + 0.55 * l, gain: 0.85 },
-      high: { rate: 0.6 + 0.4 * l, gain: 0.53 },
-      level: cfg.volume * (0.25 + 0.75 * l),
-      cutoff: cfg.cutoff[0] + (cfg.cutoff[1] - cfg.cutoff[0]) * l
-    };
+    m.rpm = l;
+    m.low.rate = 0.45 + 0.55 * l;
+    m.low.gain = 0.85;
+    m.high.rate = 0.6 + 0.4 * l;
+    m.high.gain = 0.53;
+    m.level = cfg.volume * (0.25 + 0.75 * l);
+    m.cutoff = cfg.cutoff[0] + (cfg.cutoff[1] - cfg.cutoff[0]) * l;
+    return m;
   }
   const s = Math.abs(speed || 0);
   const gear = Math.min(cfg.gears - 1, Math.floor(s / cfg.gearSpan));
@@ -291,14 +296,24 @@ export function engineLoopMix(type, speed, load) {
   const frac = Math.min(1, (gear === 0 ? 0.75 * inGear : 0.4 + 0.5 * inGear) + 0.08 * l);
   const rpm = cfg.idleRpm + (cfg.maxRpm - cfg.idleRpm) * frac;
   const x = Math.min(1, Math.max(0, (rpm - cfg.xfade[0]) / (cfg.xfade[1] - cfg.xfade[0])));
-  return {
-    rpm,
-    low: { rate: rpm / cfg.lowRpm, gain: Math.cos((x * Math.PI) / 2) },
-    high: { rate: rpm / cfg.highRpm, gain: Math.sin((x * Math.PI) / 2) },
-    level: cfg.volume * (0.55 + 0.3 * l + 0.15 * Math.min(1, s / 10)),
-    cutoff: cfg.cutoff[0] + (cfg.cutoff[1] - cfg.cutoff[0]) * (0.35 + 0.65 * l)
-  };
+  m.rpm = rpm;
+  m.low.rate = rpm / cfg.lowRpm;
+  m.low.gain = Math.cos((x * Math.PI) / 2);
+  m.high.rate = rpm / cfg.highRpm;
+  m.high.gain = Math.sin((x * Math.PI) / 2);
+  m.level = cfg.volume * (0.55 + 0.3 * l + 0.15 * Math.min(1, s / 10));
+  m.cutoff = cfg.cutoff[0] + (cfg.cutoff[1] - cfg.cutoff[0]) * (0.35 + 0.65 * l);
+  return m;
 }
+
+/** Objeto de salida de engineLoopMix (uno por vehículo, reutilizado cada fotograma). */
+export const newEngineMix = () => ({ rpm: 0, low: { rate: 1, gain: 0 }, high: { rate: 1, gain: 0 }, level: 0, cutoff: 0 });
+
+/**
+ * Velocidad suavizada para detectar frenadas (constante de tiempo, s): la de los vehículos remotos llega a escalones
+ * con cada snapshot y, derivada fotograma a fotograma, parecía un frenazo cada pocos fotogramas.
+ */
+export const BRAKE_SMOOTH_TAU = 0.12;
 
 /** Frenada fuerte (chirrido + arrastre): deceleración de 9 a 100 m/s² con algo de velocidad (más es un choque). */
 export function brakeTrigger(prevSpeed, speed, dt) {
@@ -351,7 +366,8 @@ export function pickVariant(count, last, rnd = Math.random) {
 /** Todos los nombres de muestra de este registro (tools/build_sfx.mjs debe generarlos; lo comprueba la prueba). */
 export const SFX_SAMPLES = Object.freeze([
   // Explosiones
-  'exp_grenade', 'exp_heavy', 'exp_rocket', 'exp_mortar', 'exp_claymore', 'exp_stun', 'exp_far', 'exp_echo', 'exp_metal',
+  'exp_grenade', 'exp_heavy', 'exp_rocket', 'exp_mortar', 'exp_claymore', 'exp_stun', 'exp_stun_far', 'exp_far', 'exp_echo',
+  'exp_metal',
   // Lanzadores
   'launch_rocket', 'launch_javelin', 'launch_mortar',
   // Explosivos: anilla, cuchara, detonador

@@ -617,6 +617,10 @@
   ],
   "ui_headshot": [
    "sfx/ui/ui_headshot_1.flac"
+  ],
+  "exp_stun_far": [
+   "sfx/explosions/exp_stun_far_1.flac",
+   "sfx/explosions/exp_stun_far_2.flac"
   ]
  },
  "gains": {

@@ -640,6 +640,8 @@ const net = new NetworkManager(scene, {
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
     localPlayer.reloading = false;
+    audio.stopPendingSfx?.(); // explosiones, ecos, curación y recarga de la partida anterior
+    audio.loadDeferredSamples?.(); // los sonidos raros se decodifican al empezar la primera partida, no al arrancar
     if (planeState) {
       localPlayer.x = planeState.x;
       localPlayer.y = planeState.y;
@@ -838,6 +840,7 @@ const net = new NetworkManager(scene, {
   /** Soltaste el arma en la mano: queda en el suelo y la mano pasa a la siguiente que tengas. */
   onWeaponDropped(data) {
     localPlayer.reloading = false;
+    audio.cancelReload?.();
     localPlayer.equipped = data.equipped;
     localPlayer.weapons = data.weapons;
     localPlayer.reserveAmmo = data.reserveAmmo;
@@ -1035,6 +1038,7 @@ const net = new NetworkManager(scene, {
     killfeed.add(data.killerName, data.victimName, data.reason);
     if (data.victimId === net.selfId) {
       localPlayer.alive = false;
+      audio.cancelReload?.();
       localPlayer.endSlide();
       localPlayer.isVaulting = false;
       localPlayer.cancelClientHeal(false);
@@ -1202,6 +1206,7 @@ const net = new NetworkManager(scene, {
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
     audio.stopAmbience?.();
+    audio.stopPendingSfx?.();
     document.exitPointerLock?.();
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
@@ -1478,6 +1483,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   gameMenu.close();
   document.exitPointerLock?.();
   audio.stopAmbience?.();
+  audio.stopPendingSfx?.();
   audio.setMusicEnabled(true);
   explosivesFx.reset();
   airdropFx.reset();
@@ -1534,7 +1540,7 @@ localPlayer.getSpectateTargets = () => {
   return out;
 };
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
-localPlayer.onGrenadePin = () => audio.playGrenadePin();
+localPlayer.onGrenadePin = () => audio.playGrenadePin(localPlayer.weaponSkins?.throwable);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
 localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
 localPlayer.onDeployHint = (msg) => hud.showToast(msg);
@@ -1755,7 +1761,7 @@ function updateVehicleAudio(dt, inGame) {
     if (e.type === 'helicopter') {
       // Rotor: el sonido sigue al régimen; cerca del suelo levanta polvo (u ondas en el agua)
       const rotor = mine ? s.rotor || 0 : (vehicleView.sample(e.id, net.serverClock.renderTime(performance.now()), _heliAudio)?.rotor ?? 0);
-      if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos);
+      if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos, dt);
       st.dust = (st.dust || 0) - dt;
       if (rotor > 0.6 && st.dust <= 0 && currentMap) {
         st.dust = 0.12;
@@ -1788,7 +1794,7 @@ function updateVehicleAudio(dt, inGame) {
       const load = mine
         ? (keys.KeyW || keys.KeyS || keys.ArrowUp || keys.ArrowDown ? 1 : 0.15) * ((s.boostT || 0) > 0 ? 1.3 : 1)
         : Math.abs(speed) - Math.abs(st.speed) > 0.15 ? 1 : 0.3;
-      audio.updateVehicleEngine?.(e.id, e.type, speed, Math.min(1, load), pos);
+      audio.updateVehicleEngine?.(e.id, e.type, speed, Math.min(1, load), pos, dt);
     }
     // Derrape: la velocidad lateral (la que no va en el sentido del vehículo) chirría
     const slip = Math.sqrt(Math.max(0, (s.vx || 0) ** 2 + (s.vz || 0) ** 2 - speed * speed));

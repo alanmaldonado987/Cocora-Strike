@@ -205,6 +205,13 @@ export const SFX_SOUNDS = {
       { synth: 'burst', sec: 0.6, seed: 150 + v, hp: 900, attack: 0.001, tau: 0.07, db: -9 },
       ...valleyTail(v, { pitch: 0.7, db: -15, len: 1.4, rtLow: 1.4, rtMid: 1, rtHigh: 0.5, lp: 4000 })
     ] },
+  exp_stun_far: { group: 'explosions', variants: 2, len: 1.3, target: -17,
+    // Aturdidora lejos: estallido seco y pequeño (el aire ya se comió el agudo) con una cola corta, sin "bum" grave
+    layers: (v, r) => [
+      { synth: 'friedlander', ms: 1.3 * rr(r, 0.9, 1.1), ground: 0.7, groundMs: 1.6, db: 0, lp: 2600, hp: 90 },
+      { synth: 'thump', f0: 150, f1: 90, sweep: 0.015, tau: 0.035, sec: 0.25, db: -8 },
+      ...valleyTail(v + 1, { pitch: 0.75, db: -17, len: 1.1, rtLow: 1, rtMid: 0.8, rtHigh: 0.35, lp: 2500 })
+    ] },
   exp_far: { group: 'explosions', variants: 3, len: 4.5, target: -15, rate: 24000, layers: farExplosion },
   exp_echo: { group: 'explosions', variants: 2, len: 4.2, target: -17, rate: 24000, layers: valleyEcho },
   exp_metal: { group: 'explosions', variants: 2, len: 2.6, target: -17,

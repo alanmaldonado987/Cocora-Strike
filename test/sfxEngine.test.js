@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { SoundEngine } from '../client/js/audio/audio.js';
 import { compressorMakeupGain } from '../client/js/audio/shotMix.js';
 import {
-  EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SPEED_OF_SOUND, casingDelaySec, reloadEvents
+  EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SPEED_OF_SOUND, casingDelaySec, reloadEvents, engineLoopMix
 } from '../client/js/audio/sfxRegistry.js';
 import { planReload } from '../shared/reloadPlan.js';
 
@@ -121,7 +121,12 @@ test('variantes: playSample no repite la anterior y los alias del banco anterior
   const e2 = new SoundEngine();
   e2.musicWanted = false;
   const prevFetch = globalThis.fetch;
-  const manifest = { samples: { exp_grenade: ['sfx/explosions/exp_grenade_1.flac'] }, aliases: { explosion: 'exp_grenade' } };
+  // (el manifiesto se cachea en el módulo: una sola carga por proceso de prueba)
+  const manifest = {
+    samples: { exp_grenade: ['sfx/explosions/exp_grenade_1.flac'], veh_crash: ['sfx/vehicles/veh_crash_1.flac'], exp_claymore: ['sfx/explosions/exp_claymore_1.flac'] },
+    gains: { exp_grenade: 2 },
+    aliases: { explosion: 'exp_grenade' }
+  };
   globalThis.fetch = async (url) => ({
     ok: true,
     json: async () => manifest,
@@ -130,11 +135,17 @@ test('variantes: playSample no repite la anterior y los alias del banco anterior
   try {
     e2.init(ctx2);
     await e2.loadSampleBank();
+    // Los raros (choque, Claymore...) no se decodifican al arrancar: al empezar la primera partida
+    assert.ok(!e2.hasSample('veh_crash') && !e2.hasSample('exp_claymore'), 'diferidos');
+    await e2.loadDeferredSamples();
+    await e2.loadDeferredSamples(); // una sola vez
   } finally {
     globalThis.fetch = prevFetch;
   }
+  assert.ok(e2.hasSample('veh_crash') && e2.hasSample('exp_claymore'), 'cargados al empezar la partida');
   assert.ok(e2.hasSample('explosion'), 'alias cargado');
   assert.equal(e2.samples.get('explosion'), e2.samples.get('exp_grenade'), 'mismos búferes: no se decodifica dos veces');
+  assert.ok(Math.abs(e2.sampleGains.get('explosion') - 10 ** (2 / 20)) < 1e-9, 'el alias lleva la ganancia de su destino');
 });
 
 test('impactos de bala por material, rebote y alcance; el machete usa sus golpes', () => {
@@ -206,10 +217,13 @@ test('recarga por fases: cada pieza en su momento; disparar o cambiar de arma co
   const n = ctx.made.sources.length;
   engine.playReload();
   assert.equal(ctx.made.sources.length, n);
-  // Disparar (escopeta que corta la recarga) o cambiar de arma: lo que aún no sonó se para
+  // El juego corta la recarga (cambio de arma, escopeta que dispara, curarse, morir...): lo que aún no sonó se para.
+  // Un clic de interfaz (mira, zoom, silenciador) NO la corta
   engine.playReload('assault_rifle', plan);
   const pending = ctx.made.sources.slice(n);
   engine.playSelect();
+  for (const s of pending) assert.equal(s.stoppedAt, undefined, 'el clic de la mira no corta la recarga');
+  engine.cancelReload();
   for (const s of pending) assert.ok(s.stoppedAt !== undefined && s.stoppedAt <= Math.max(1.02, s.startedAt), 'cortada');
   // Sin plan (otro llamador): plan táctico por defecto
   engine.playReload('assault_rifle');
@@ -230,11 +244,12 @@ test('motores en bucle: dos fuentes por vehículo, ningún nodo nuevo por fotogr
   }
   assert.equal(ctx.made.sources.length + ctx.made.gains.length + ctx.made.filters.length, created, 'sin asignaciones por fotograma');
   assert.ok(loops[0].playbackRate.value > 1, 'el régimen sube el tono');
-  // Frenazo fuerte: chirrido una vez
-  ctx.currentTime += 1 / 60;
-  engine.updateVehicleEngine('h1', 'hummer', 10.5, 0, pos);
-  ctx.currentTime += 1 / 60;
-  engine.updateVehicleEngine('h1', 'hummer', 10.1, 0, pos);
+  // Frenazo fuerte (20 m/s² sostenidos): chirrido una vez
+  for (let i = 0, v = 10.8; i < 20; i++) {
+    v -= 20 / 60;
+    ctx.currentTime += 1 / 60;
+    engine.updateVehicleEngine('h1', 'hummer', v, 0, pos, 1 / 60);
+  }
   assert.equal(src(ctx, 'veh_brake').length, 1);
   // Helicóptero: rotor y turbina
   engine.updateVehicleEngine('x1', 'helicopter', 0, 0.8, { x: 0, y: 30, z: 40 });
@@ -279,4 +294,93 @@ test('explosivos: anilla y cuchara de la granada, detonador propio (no la anilla
   assert.equal(src(ctx, 'pin_pull').length, 1, 'el C4 y la Claymore no tienen anilla');
   engine.playThrow({ pin: true, type: 'v2:granada-fragmentacion' });
   assert.equal(src(ctx, 'pin_pull').length, 2);
+});
+
+// ==================== Revisión 1 ====================
+
+test('latencia: el eco del servidor de un disparo anterior NO corta la recarga que empezó después', () => {
+  const { engine, ctx } = engineWith(['shot_mortar_60mm_own', 'rl_mortar_round', 'rl_tube_load', 'launch_mortar', 'shot_assault_rifle_own', 'rl_ar_magout', 'rl_ar_magin', 'rl_ar_charge']);
+  // Mortero: el cliente dispara y enseguida empieza la recarga; el eco del disparo llega 80 ms después
+  engine.playReload('mortar_60mm', planReload('mortar_60mm', 0, 1));
+  const reload = ctx.made.sources.filter((s) => /^rl_/.test(s.buffer?.tag));
+  assert.ok(reload.length >= 2);
+  ctx.currentTime += 0.08;
+  engine.playShot('mortar_60mm', 0, null);
+  for (const s of reload) assert.equal(s.stoppedAt, undefined, 'el eco no la corta');
+  // Automática que se queda sin balas: recarga automática y luego los ecos de la ráfaga
+  engine.playReload('assault_rifle', planReload('assault_rifle', 0, 30));
+  const ar = ctx.made.sources.filter((s) => /^rl_ar_/.test(s.buffer?.tag));
+  ctx.currentTime += 0.05;
+  engine.playShot('assault_rifle', 0, null);
+  ctx.currentTime += 0.05;
+  engine.playShot('assault_rifle', 0, null);
+  for (const s of ar) assert.equal(s.stoppedAt, undefined);
+});
+
+test('cancelReload público; curarse corta la recarga; stopPendingSfx para explosiones, ecos, curación y recarga pendientes', () => {
+  const { engine, ctx } = engineWith(['rl_ar_magout', 'rl_ar_magin', 'rl_ar_charge', 'heal_cloth', 'heal_tape', 'heal_zip', 'heal_inject', 'exp_grenade', 'exp_far', 'exp_echo']);
+  engine.playReload('assault_rifle', planReload('assault_rifle', 0, 30));
+  const rl = ctx.made.sources.filter((s) => /^rl_/.test(s.buffer?.tag));
+  engine.playBandagingStart('medkit', 2000);
+  for (const s of rl) assert.ok(s.stoppedAt !== undefined, 'curarse corta la recarga');
+  const heal = ctx.made.sources.filter((s) => /^heal_/.test(s.buffer?.tag));
+  engine.playExplosion(300, { type: 'v2:granada-fragmentacion', x: 300, y: 0, z: 0 });
+  const boom = ctx.made.sources.filter((s) => /^exp_/.test(s.buffer?.tag));
+  assert.ok(boom.length >= 2 && boom.every((s) => s.startedAt > 1.5), 'pendientes (retardo del sonido)');
+  engine.playReload('assault_rifle', planReload('assault_rifle', 0, 30));
+  const rl2 = ctx.made.sources.filter((s) => /^rl_/.test(s.buffer?.tag)).slice(rl.length);
+  engine.stopPendingSfx();
+  for (const s of [...heal, ...boom, ...rl2]) assert.ok(s.stoppedAt !== undefined, s.buffer.tag);
+});
+
+test('motores: engineLoopMix escribe en el objeto que se le pasa (sin objetos nuevos por fotograma)', () => {
+  const out = { rpm: 0, low: { rate: 1, gain: 0 }, high: { rate: 1, gain: 0 }, level: 0, cutoff: 0 };
+  const a = engineLoopMix('hummer', 5, 1, out);
+  const lowRef = out.low, highRef = out.high;
+  const b = engineLoopMix('moto', 9, 0.4, out);
+  const c = engineLoopMix('helicopter', 0, 0.7, out);
+  assert.ok(a === out && b === out && c === out);
+  assert.ok(out.low === lowRef && out.high === highRef, 'mismos objetos internos');
+  assert.ok(Math.abs(c.low.rate - (0.45 + 0.55 * 0.7)) < 1e-9);
+  // Sin objeto de salida sigue funcionando (pruebas y llamadas sueltas)
+  assert.ok(engineLoopMix('hummer', 0, 0).rpm > 0);
+});
+
+test('frenada con el dt del juego: la velocidad a saltos de un vehículo remoto no chirría; un frenazo de verdad sí', () => {
+  const { engine, ctx } = engineWith(['veh_hummer_low', 'veh_hummer_high', 'veh_brake']);
+  engine.updateListener(0, 0, 0, 0);
+  const pos = { x: 10, y: 0, z: 0 };
+  const dt = 1 / 60;
+  // Remoto que decelera suave (4 m/s²) con la velocidad del snapshot a escalones cada 3 fotogramas
+  let v = 14;
+  for (let i = 0; i < 120; i++) {
+    if (i % 3 === 0) v -= 4 * dt * 3;
+    ctx.currentTime += dt;
+    engine.updateVehicleEngine('r1', 'hummer', v, 0.3, pos, dt);
+  }
+  assert.equal(ctx.made.sources.filter((s) => s.buffer?.tag === 'veh_brake').length, 0);
+  // Frenazo de verdad: 20 m/s² sostenidos (también a escalones)
+  v = 16;
+  for (let i = 0; i < 40; i++) {
+    if (i % 3 === 0) v = Math.max(0, v - 20 * dt * 3);
+    ctx.currentTime += dt;
+    engine.updateVehicleEngine('r2', 'hummer', v, 0, pos, dt);
+  }
+  assert.equal(ctx.made.sources.filter((s) => s.buffer?.tag === 'veh_brake').length, 1);
+});
+
+test('bomba de tubo y C4 al cocinar: sin anilla ni cuchara; la granada sí', () => {
+  const { engine, ctx } = engineWith(['pin_pull', 'spoon_release']);
+  engine.playGrenadePin('v2:bomba-tubo');
+  engine.playGrenadePin('v2:bomba-mochila');
+  assert.equal(ctx.made.sources.length, 0);
+  engine.playGrenadePin('v2:granada-fragmentacion');
+  assert.equal(ctx.made.sources.filter((s) => s.buffer?.tag === 'pin_pull').length, 1);
+});
+
+test('aturdidora lejana: un estallido pequeño propio, nunca el "bum" grande de las demás', () => {
+  const { engine, ctx } = engineWith(['exp_stun', 'exp_stun_far', 'exp_far', 'exp_echo']);
+  engine.playExplosion(160, { type: 'v2:granada-aturdidora', kind: 'stun', x: 160, y: 0, z: 0 });
+  assert.equal(ctx.made.sources.filter((s) => s.buffer?.tag === 'exp_far').length, 0);
+  assert.ok(ctx.made.sources.some((s) => s.buffer?.tag === 'exp_stun_far'));
 });

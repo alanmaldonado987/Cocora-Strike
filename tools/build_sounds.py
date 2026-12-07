@@ -225,6 +225,9 @@ def main():
         manifest['samples'].pop(alias, None)
     if prev.get('aliases'):
         manifest['aliases'] = prev['aliases']
+    # Retirados (ahora piezas o alias de sfx/): no vuelven. Después de este script, `node tools/build_sfx.mjs`.
+    for name in ('reload_pistol', 'reload_rifle', 'reload_smg', 'reload_shotgun'):
+        manifest['samples'].pop(name, None)
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as fh:
         json.dump(manifest, fh, indent=1, ensure_ascii=False)
     total = 0

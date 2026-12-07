@@ -31,6 +31,14 @@ const LOW_RATE_HZ = 24000;
  */
 export const MID_RATE_SAMPLE = /^(exp_|launch_|veh_(skid|brake|crash)$)/;
 const MID_RATE_HZ = 32000;
+/**
+ * Raros (Claymore, aturdidora, cohete, mortero, chatarra, lanzadores, vehículos, recargas de las pesadas, golpes de
+ * machete en madera/metal, vidrio, chapa): no se decodifican al arrancar sino al empezar la primera partida
+ * (loadDeferredSamples). Medido en Chrome con ANGLE/D3D11 (tools/sound/measure_audio_boot.mjs): decodificar todo el
+ * banco nuevo de golpe tardaba 0,93 s más que el anterior.
+ */
+export const DEFERRED_SAMPLE =
+  /^(exp_(claymore|stun|stun_far|metal|rocket|mortar)$|launch_|veh_|rl_(lmg|hmg|tube|mortar|revolver|sniper)_|melee_hit_(metal|wood)$|imp_glass$|step_metal$|mech_sniper_bolt$)/;
 
 export const sampleBankMethods = {
   /** Carga el manifiesto y todas las muestras en paralelo (no bloquea si algo falla). */
@@ -52,19 +60,31 @@ export const sampleBankMethods = {
     }
     // Ganancia de mezcla por muestra (dB): lo que a un disparo no le cupo bajo el techo de pico del archivo
     this.sampleGains = new Map(Object.entries(_manifest.gains || {}).map(([name, db]) => [name, 10 ** (Number(db) / 20)]));
-    const jobs = [];
-    for (const [name, files] of Object.entries(_manifest.samples || {})) {
-      jobs.push(
-        Promise.all(files.map((f) => this._decodeSample(f, LOW_RATE_SAMPLE.test(name) ? LOW_RATE_HZ : MID_RATE_SAMPLE.test(name) ? MID_RATE_HZ : 0))).then((buffers) => {
-          const ok = buffers.filter(Boolean);
-          if (ok.length) this.samples.set(name, ok);
-        })
-      );
-    }
-    await Promise.all(jobs);
+    this._deferredSamples = Object.entries(_manifest.samples || {}).filter(([name]) => DEFERRED_SAMPLE.test(name));
+    await this._decodeSamples(Object.entries(_manifest.samples || {}).filter(([name]) => !DEFERRED_SAMPLE.test(name)));
+  },
+
+  /** Decodifica los raros (DEFERRED_SAMPLE). Se llama al empezar la partida; una sola vez. */
+  loadDeferredSamples() {
+    if (!this.ctx) return Promise.resolve();
+    this._deferredPromise ??= this.loadSampleBank().then(() => this._decodeSamples(this._deferredSamples || []));
+    return this._deferredPromise;
+  },
+
+  async _decodeSamples(entries) {
+    const rateOf = (name) => (LOW_RATE_SAMPLE.test(name) ? LOW_RATE_HZ : MID_RATE_SAMPLE.test(name) ? MID_RATE_HZ : 0);
+    await Promise.all(entries.map(([name, files]) =>
+      Promise.all(files.map((f) => this._decodeSample(f, rateOf(name)))).then((buffers) => {
+        const ok = buffers.filter(Boolean);
+        if (ok.length) this.samples.set(name, ok);
+      })
+    ));
     // Nombres del banco anterior que suenan con las muestras nuevas (mismos búferes: no se decodifica dos veces)
-    for (const [alias, target] of Object.entries(_manifest.aliases || {})) {
-      if (!this.samples.has(alias) && this.samples.has(target)) this.samples.set(alias, this.samples.get(target));
+    for (const [alias, target] of Object.entries(_manifest?.aliases || {})) {
+      if (!this.samples.has(alias) && this.samples.has(target)) {
+        this.samples.set(alias, this.samples.get(target));
+        if (this.sampleGains.has(target)) this.sampleGains.set(alias, this.sampleGains.get(target));
+      }
     }
   },
 

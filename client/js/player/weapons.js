@@ -275,6 +275,7 @@ export const weaponMethods = {
     this.equipped = weaponId;
     this.audio?.playSelect?.();
     this.reloading = false;
+    this.audio?.cancelReload?.(); // la recarga que sonaba se corta con el cambio
     this.fireCadenceState.burstActive = false;
     this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec, 0.08);
     this.setEquippedWeaponVisual(weaponId, false);
@@ -354,6 +355,7 @@ export const weaponMethods = {
       (wState?.mag || 0) > 0
     ) {
       this.reloading = false;
+      this.audio?.cancelReload?.();
     }
     const canShootNow =
       this.alive &&

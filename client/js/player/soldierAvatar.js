@@ -703,6 +703,8 @@ export function createSoldierAvatar(
     tripodKick: 0,
     // M2 emplazada en primera persona (m2Mount.js): el cuerpo no se dibuja, solo el arma en su trípode
     mountView: false,
+    // Trípode plantado de este fotograma (applyDeployHands), para la cámara y los brazos sin buscarlo cada vez
+    tripodProp: null,
     tripodKickSide: 1,
     deployLoaded: true,
     aimBlend: 0,
@@ -1227,6 +1229,7 @@ export function createSoldierAvatar(
 
   /** Arrodillado junto al mortero o el tatuco (el clip de arrodillarse pone las piernas; aquí, arma y manos). */
   function applyDeployHands(weaponId, dt) {
+    st.tripodProp = null;
     for (const [id, g] of deployProps) if (g && id !== weaponId) g.visible = false;
     if (!weaponId || st.deployBlend <= 0.01) {
       for (const g of deployProps.values()) if (g) g.visible = false;
@@ -1253,6 +1256,7 @@ export function createSoldierAvatar(
 
     // Ametralladora en su trípode: el cañón sigue la mirada y las manos van a las empuñaduras
     if (prop.userData.cradle) {
+      if (planted) st.tripodProp = prop;
       const hbT = Math.min(1, Math.max(0, (st.deployBlend - 0.45) / 0.55));
       const cradle = prop.userData.cradle;
       // Cada disparo de la .50 sacude el arma en su cuna: golpe atrás y un cabeceo que el trípode devuelve rápido
@@ -1605,8 +1609,7 @@ export function createSoldierAvatar(
     },
     /** Arma en su trípode plantada y visible (M2), o null. */
     getTripodProp() {
-      for (const g of deployProps.values()) if (g?.visible && g.userData.cradle && st.deployBlend > 0.5) return g;
-      return null;
+      return st.tripodProp;
     },
     /**
      * Ojo del artillero tras el alza de la M2 emplazada, en el mundo (la cámara de primera persona). false si no está.

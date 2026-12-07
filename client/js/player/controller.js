@@ -89,23 +89,36 @@ export class LocalPlayerController {
    */
   updateM2Mount(dt) {
     this.m2Mount ??= createMountState();
-    const wanted = mountWanted({
-      alive: this.alive,
-      cameraMode: this.cameraMode,
-      moveMode: this.moveMode,
-      deploy: WEAPONS[this.equipped]?.deploy,
-      deployTimer: this.deployTimer || 0,
-      setupSec: DEPLOY_CONFIG.setupSec
-    }) && this.state === PLAYER_STATE.GROUND;
+    // Objeto reutilizado: sin asignaciones por fotograma
+    const q = (this._mountQuery ??= { alive: false, cameraMode: '', moveMode: '', deploy: undefined, deployTimer: 0, setupSec: DEPLOY_CONFIG.setupSec });
+    q.alive = this.alive;
+    q.cameraMode = this.cameraMode;
+    q.moveMode = this.moveMode;
+    q.deploy = WEAPONS[this.equipped]?.deploy;
+    q.deployTimer = this.deployTimer || 0;
+    const wanted = mountWanted(q) && this.state === PLAYER_STATE.GROUND;
     stepMount(this.m2Mount, dt, wanted);
     if (wanted) this.pitch = clampMountPitch(this.pitch);
     if (this.m2MountShake > 0) this.m2MountShake = Math.max(0, this.m2MountShake - dt * M2_MOUNT.shakeDecay);
   }
 
+  /** Datos de la vista por el alza para los brazos (fpMount.js): objeto reutilizado, o null. */
+  mountInfo() {
+    const prop = this.isMountFp() ? this.avatar?.getTripodProp?.() : null;
+    if (!prop) return null;
+    const m = (this._mountInfo ??= { prop: null, blend: 0, reloading: false });
+    m.prop = prop;
+    m.blend = this.m2Mount.eased;
+    m.reloading = this.reloading;
+    return m;
+  }
+
   /** Fuera de la vista por el alza de golpe (muerto, espectando): sin brazos ni cuerpo oculto que queden. */
   resetM2Mount() {
     if (!this.m2Mount || this.m2Mount.phase === 'off') return;
-    this.m2Mount = createMountState();
+    this.m2Mount.phase = 'off';
+    this.m2Mount.blend = 0;
+    this.m2Mount.eased = 0;
     this.m2MountShake = 0;
     this.avatar?.setMountView?.(false);
   }
@@ -794,9 +807,7 @@ export class LocalPlayerController {
       driveGrips: this.isDriving() ? this.vehicleView?.get(this.vehicleId)?.root.userData.parts?.grips ?? null : null,
       driveCamera: this.camera,
       // M2 emplazada en primera persona: los brazos en las empuñaduras del arma del mundo (fpMount.js)
-      mount: this.isMountFp() && this.avatar?.getTripodProp?.()
-        ? { prop: this.avatar.getTripodProp(), blend: this.m2Mount.eased, reloading: this.reloading }
-        : null,
+      mount: this.mountInfo(),
       seatedArmed: this.seatIsArmed(),
       aimingZoom: this.aimingZoom,
       sprinting,

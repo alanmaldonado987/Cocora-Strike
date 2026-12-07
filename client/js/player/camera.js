@@ -21,7 +21,7 @@ import {
 import { getSettings } from '../core/settings.js';
 import { vehicleCameraFor, SEATED_EYE_HEIGHT } from './vehicleDriving.js';
 import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
-import { M2_MOUNT } from './m2Mount.js';
+import { M2_MOUNT, clampMountPitch } from './m2Mount.js';
 
 const _eyeOff = { back: 0, down: 0 };
 
@@ -137,7 +137,9 @@ export const cameraMethods = {
     }
 
     const viewYaw = this.yaw + (this.recoilState?.yaw || 0);
-    const viewPitch = Math.max(-1.42, Math.min(1.32, this.pitch + (this.recoilState?.pitch || 0)));
+    // Por el alza de la M2 la vista (y con ella el disparo) no pasa de los topes de la cuna, ni con el retroceso
+    const rawPitch = this.pitch + (this.recoilState?.pitch || 0);
+    const viewPitch = this.m2Mount?.phase === 'mounted' ? clampMountPitch(rawPitch) : Math.max(-1.42, Math.min(1.32, rawPitch));
     const cosP = Math.cos(viewPitch);
     _camLookDir.set(Math.sin(viewYaw) * cosP, Math.sin(viewPitch), Math.cos(viewYaw) * cosP).normalize();
     _camRightVec.set(-Math.cos(viewYaw), 0, Math.sin(viewYaw));

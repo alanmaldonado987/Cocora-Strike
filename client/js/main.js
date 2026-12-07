@@ -610,6 +610,8 @@ const net = new NetworkManager(scene, {
     localPlayer.active = true;
     localPlayer.alive = true;
     localPlayer.state = PLAYER_STATE.PLANE;
+    // Partida nueva: fuera la vista por el alza de la M2 si quedaba de la anterior (m2Mount.js)
+    localPlayer.resetM2Mount?.();
     localPlayer.hp = me?.hp ?? 100;
     localPlayer.maxHp = me?.maxHp ?? 100;
     localPlayer.breath = SWIM_CONFIG.maxBreath;
@@ -664,6 +666,7 @@ const net = new NetworkManager(scene, {
       localPlayer.yaw = (me.yaw || 0) + Math.PI;
       localPlayer.pitch = -0.05;
       localPlayer.cameraInitializedOnFoot = false;
+      localPlayer.resetM2Mount?.();
     }
 
     resetHudCache(hudCache);
@@ -1013,6 +1016,7 @@ const net = new NetworkManager(scene, {
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.resetSpectator?.();
       localPlayer.resetPredictionBuffers?.();
+      localPlayer.resetM2Mount?.();
       localPlayer.alive = true;
       localPlayer.state = PLAYER_STATE.GROUND;
       localPlayer.onGround = true;

@@ -21,6 +21,7 @@ const _t = new THREE.Quaternion();
 export function dampClipKick(clip, root, weaponNode, kick) {
   if (!(kick >= 0 && kick < 1)) return clip;
   for (const track of clip.tracks) {
+    if (!isPoseTrack(track)) continue;
     const { nodeName, propertyName } = THREE.PropertyBinding.parseTrackName(track.name);
     const node = root.getObjectByName(nodeName);
     if (!node || isPart(node, weaponNode)) continue;
@@ -41,6 +42,18 @@ export function dampClipKick(clip, root, weaponNode, kick) {
     }
   }
   return clip;
+}
+
+/**
+ * ¿Los valores de la pista son poses (interpolación lineal o por pasos)? Las CUBICSPLINE de glTF guardan 3 valores por
+ * clave (tangentes de entrada y salida y el vértice) y las suaves/Bézier de three dependen de sus tangentes: acercarlas
+ * al reposo como poses deformaría la curva, así que se dejan como vienen (los packs de DJMaesen son lineales).
+ * @param {THREE.KeyframeTrack} track
+ */
+function isPoseTrack(track) {
+  if (/** @type {any} */ (track.createInterpolant)?.isInterpolantFactoryMethodGLTFCubicSpline) return false;
+  const mode = track.getInterpolation();
+  return mode === THREE.InterpolateLinear || mode === THREE.InterpolateDiscrete;
 }
 
 /** ¿El nodo cuelga del arma (sin ser el arma)? */

@@ -33,7 +33,11 @@ export async function fetchBytesIdle(url, idleMs = FP_FETCH_IDLE_MS, fetchFn = g
   try {
     const res = await fetchFn(url, ctrl ? { signal: ctrl.signal } : undefined);
     if (stalled) throw stallError();
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    if (!res.ok) {
+      // Sin leer el cuerpo de la página de error: se cancela para que no siga bajando ni retenga la conexión
+      res.body?.cancel?.().catch(() => {});
+      throw new Error(`${url}: HTTP ${res.status}`);
+    }
     reader = res.body?.getReader?.() ?? null;
     // Sin cuerpo legible por trozos (navegadores viejos): el tiempo cuenta desde las cabeceras hasta el final
     if (!reader) {

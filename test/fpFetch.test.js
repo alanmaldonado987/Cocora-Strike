@@ -7,20 +7,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchBytesIdle, FP_FETCH_IDLE_MS } from '../client/js/player/fpFetch.js';
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
 /**
  * fetch de prueba: las cabeceras a los `headMs` y después un trozo de `chunk` bytes cada `everyMs` (`count` trozos; con
  * `stallAfter` se queda callada tras ese número de trozos). Respeta la señal de aborto como el fetch de verdad.
  */
 function fakeFetch({ headMs = 0, everyMs = 10, count = 5, chunk = 4, stallAfter = Infinity, status = 200 } = {}) {
-  const calls = { aborted: false };
+  const calls = { aborted: false, cancelled: false };
   const fn = (url, init) => new Promise((resolve, reject) => {
     const signal = init?.signal;
-    const onAbort = () => { calls.aborted = true; reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); };
+    let head = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
+    // Como el fetch de verdad: abortar antes de las cabeceras no deja nada pendiente
+    const onAbort = () => { calls.aborted = true; clearTimeout(head); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); };
     if (signal?.aborted) return onAbort();
     signal?.addEventListener('abort', onAbort, { once: true });
-    setTimeout(() => {
+    head = setTimeout(() => {
       if (signal?.aborted) return;
       signal?.removeEventListener('abort', onAbort);
       let sent = 0;
@@ -37,7 +37,7 @@ function fakeFetch({ headMs = 0, everyMs = 10, count = 5, chunk = 4, stallAfter 
           };
           timer = setTimeout(tick, everyMs);
         },
-        cancel() { clearTimeout(timer); }
+        cancel() { calls.cancelled = true; clearTimeout(timer); }
       });
       resolve({ ok: status >= 200 && status < 300, status, body, arrayBuffer: async () => new ArrayBuffer(0) });
     }, headMs);
@@ -70,11 +70,23 @@ test('servidor que no contesta: se corta a los idleMs sin cabeceras', async () =
   assert.equal(calls.aborted, true);
 });
 
-test('error HTTP: falla con el código; sin cuerpo legible, el arrayBuffer de la respuesta', async () => {
-  const { fn } = fakeFetch({ status: 404 });
+/** Temporizadores vivos del proceso (setTimeout sin disparar ni cancelar). */
+const liveTimers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+
+test('error HTTP: falla con el código y cancela el cuerpo (no se queda descargando); sin cuerpo legible, el arrayBuffer', async () => {
+  const before = liveTimers();
+  const { fn, calls } = fakeFetch({ status: 404, everyMs: 5, count: 1000 });
   await assert.rejects(fetchBytesIdle('/x.glb', 50, fn), /HTTP 404/);
+  assert.equal(calls.cancelled, true, 'el cuerpo del 404 se cancela');
   const plain = async () => ({ ok: true, status: 200, body: null, arrayBuffer: async () => new Uint8Array([7, 8]).buffer });
   assert.deepEqual([...new Uint8Array(await fetchBytesIdle('/y.json', 50, plain))], [7, 8]);
-  await wait(60); // ningún temporizador suelto después de acabar
+  assert.equal(liveTimers(), before, 'ningún temporizador suelto después de acabar');
   assert.ok(FP_FETCH_IDLE_MS >= 5000, 'en el juego, segundos de margen');
+});
+
+test('abortada antes de las cabeceras: no queda ningún temporizador vivo (ni el de inactividad ni el del servidor)', async () => {
+  const before = liveTimers();
+  const { fn } = fakeFetch({ headMs: 60000 });
+  await assert.rejects(fetchBytesIdle('/x.glb', 30, fn), /sin datos/);
+  assert.equal(liveTimers(), before);
 });

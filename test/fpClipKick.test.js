@@ -65,3 +65,20 @@ test('golpe del disparo: kick 1 (o sin dato) deja el clip tal cual; pistas de no
   assert.deepEqual([...clip.tracks[1].values], values.map(Math.fround));
   assert.notDeepEqual([...clip.tracks[0].values], values.map(Math.fround));
 });
+
+test('golpe del disparo: solo pistas lineales o por pasos; las de curva (CUBICSPLINE de glTF, suave) quedan intactas', () => {
+  const { root, gun } = rig();
+  // glTF CUBICSPLINE: 3 valores por clave (tangente de entrada, vértice, tangente de salida); amortiguar las
+  // tangentes como si fueran posiciones las rompería
+  const cubic = new THREE.VectorKeyframeTrack('R_wrist.position', [0, 0.1], [0, 0, 0, 0.1, -0.2, -0.3, 0, 0, 0, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0]);
+  const factory = function InterpolantFactoryMethodGLTFCubicSpline() {};
+  factory.isInterpolantFactoryMethodGLTFCubicSpline = true;
+  cubic.createInterpolant = factory;
+  const smooth = new THREE.VectorKeyframeTrack('R_wrist.position', [0, 0.1], [0.1, -0.2, -0.3, 0.3, 0.3, 0.3], THREE.InterpolateSmooth);
+  const step = new THREE.VectorKeyframeTrack('R_wrist.position', [0, 0.1], [0.1, -0.2, -0.3, 0.3, 0.3, 0.3], THREE.InterpolateDiscrete);
+  const before = [cubic, smooth].map((t) => [...t.values]);
+  dampClipKick(new THREE.AnimationClip('fire', 0.1, [cubic, smooth, step]), root, gun, 0.5);
+  assert.deepEqual([...cubic.values], before[0]);
+  assert.deepEqual([...smooth.values], before[1]);
+  assert.notDeepEqual([...step.values], [0.1, -0.2, -0.3, 0.3, 0.3, 0.3].map(Math.fround), 'por pasos: valores de pose, se amortiguan');
+});

@@ -407,6 +407,8 @@ export class NetworkManager {
       // Modo Equipos: bando y si está reviviendo a un compañero (campos fríos del snapshot)
       entry.team = pData.team || null;
       entry.reviving = Boolean(pData.reviving);
+      // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
+      if (pData.healingItem) entry.avatar?.setHealItem?.(pData.healingItem);
 
       if (!hasTime) entry.buffer.clear();
       entry.buffer.push(t, pData.x, pData.y, pData.z, pData.yaw || 0, pData);

@@ -706,6 +706,7 @@ export class LocalPlayerController {
           (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
         // Modo Equipos: reviviendo a un aliado (lo confirma el servidor) se ve de rodillas con el botiquín
         const revivingPose = Boolean(this.isReviving && this.state === PLAYER_STATE.GROUND);
+        if (this.isHealing) this.avatar.setHealItem?.(this.healItemType); // venda o botiquín (tpHeal.js)
         this.avatar.animate(
           this.renderWalkPhase ?? this.walkPhase,
           this.state,
@@ -758,6 +759,8 @@ export class LocalPlayerController {
       isHealing: this.isHealing,
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
       healItem: this.healItemType,
+      healDurationMs: this.healDuration,
+      alive: this.alive,
       moving: movingHoriz,
       onGround: this.onGround,
       reloading: this.reloading,

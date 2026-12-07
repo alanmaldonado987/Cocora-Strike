@@ -26,6 +26,7 @@ import { WEAPONS } from '/shared/config.js';
 import { fpMaterialFromSource, applyFirstPersonMaterials, releaseFirstPersonMaterial } from './fpWeaponMaterial.js';
 import { createMuzzleFlash, muzzleFlashScale } from './muzzleFlash.js';
 import { dampClipKick } from './fpClipKick.js';
+import { fetchBytesIdle } from './fpFetch.js';
 import { createSuppressorModel } from './suppressorModel.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { EYE_RELIEF } from './weaponAnchors.js';
@@ -210,23 +211,15 @@ export const PACK_VIEW = Object.freeze({
 /** ¿La ranura tiene pack de primera persona? */
 export const hasFpPack = (slot) => Object.prototype.hasOwnProperty.call(PACK_VIEW, slot);
 
-/**
- * Tiempo límite (ms) de cada descarga de primera persona: una red atascada cuenta como fallo (se ve el viewmodel de
- * siempre y se reintenta después, fpPackState.fpViewFor) en vez de dejar la mano vacía sin fin.
- */
-export const FP_FETCH_TIMEOUT_MS = 12000;
-const fetchTimed = (url) =>
-  fetch(url, typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(FP_FETCH_TIMEOUT_MS) } : undefined);
+// Descargas con tiempo límite de inactividad (fpFetch.js): una red atascada cuenta como fallo (se ve el viewmodel de
+// siempre y se reintenta después, fpPackState.fpViewFor) en vez de dejar la mano vacía sin fin; una lenta que avanza, no.
 
 let _meta = null;
 let _loader = null;
 /** packs.json (una vez; también lo usan los brazos sin arma, fpArms.js). */
 export function loadMeta() {
-  _meta ??= fetchTimed(`${BASE}packs.json`)
-    .then((r) => {
-      if (!r.ok) throw new Error(`packs.json: HTTP ${r.status}`);
-      return r.json();
-    })
+  _meta ??= fetchBytesIdle(`${BASE}packs.json`)
+    .then((buf) => JSON.parse(new TextDecoder().decode(buf)))
     .catch((err) => {
       _meta = null; // el siguiente intento lo vuelve a pedir
       throw err;
@@ -243,17 +236,14 @@ export function loadMeta() {
 const _bytes = new Map();
 
 /**
- * Bytes de un GLB de primera persona (de la caché o descargándolo una vez, con tiempo límite).
+ * Bytes de un GLB de primera persona (de la caché o descargándolo una vez, con tiempo límite de inactividad).
  * @param {string} file archivo de client/assets/models/fp/
  * @returns {Promise<ArrayBuffer>}
  */
 export function loadFpBytes(file) {
   let p = _bytes.get(file);
   if (!p) {
-    p = fetchTimed(`${BASE}${file}`).then((r) => {
-      if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
-      return r.arrayBuffer();
-    });
+    p = fetchBytesIdle(`${BASE}${file}`);
     _bytes.set(file, p);
     p.catch(() => {
       if (_bytes.get(file) === p) _bytes.delete(file); // el siguiente intento lo vuelve a pedir

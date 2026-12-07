@@ -129,8 +129,9 @@ export function soldierTemplateFor(colorIdx, character = 'auto') {
 }
 
 /**
- * Personaje cuyo cuerpo lleva el jugador (el de soldierTemplateFor: si su variante no cargó, 'base'); antes de cargar,
- * el que le tocará con todas cargadas. Para que la ropa de los brazos de primera persona (fpArmsOutfit.js) sea la misma.
+ * Personaje cuyo cuerpo lleva el jugador (el de soldierTemplateFor: si su variante no cargó, 'base'); antes de cargar
+ * (el soldado y sus variantes se publican juntos, preloadSoldierModel), el que le tocará con todas cargadas. Para que
+ * la ropa de los brazos de primera persona (fpArmsOutfit.js) sea la misma.
  */
 export function soldierCharacterId(colorIdx, character = 'auto') {
   return resolveCharacterId(character, colorIdx, _template ? _variants.map(Boolean) : null);
@@ -179,14 +180,25 @@ export function preloadSoldierModel() {
         clips.set(c.name, pinRootMotion(c));
       }
       const baseRest = readRestPose(base.scene);
-      _template = buildBodyTemplate(base.scene, clips, baseRest);
+      const baseTpl = buildBodyTemplate(base.scene, clips, baseRest);
       // Variantes opcionales: una que falle no impide jugar con las demás (o con el soldado base)
       const loaded = await Promise.all(SOLDIER_VARIANT_FILES.map((f) => loadCocoraGltf(f).catch((err) => {
         console.warn(`[soldierAvatar] variante no disponible (${f}):`, err?.message || err);
         return null;
       })));
       // Se conserva la posición de cada archivo (null si no cargó) para que el personaje elegido sea el mismo cuerpo
-      _variants = loaded.map((g) => (g ? buildBodyTemplate(g.scene, clips, baseRest) : null));
+      _variants = loaded.map((g, i) => {
+        if (!g) return null;
+        try {
+          return buildBodyTemplate(g.scene, clips, baseRest);
+        } catch (err) {
+          console.warn(`[soldierAvatar] variante no válida (${SOLDIER_VARIANT_FILES[i]}):`, err?.message || err);
+          return null;
+        }
+      });
+      // El base se publica con las variantes ya resueltas: entre medias soldierCharacterId (la ropa de los brazos de
+      // primera persona) habría resuelto 'base' con las variantes aún sin cargar, distinto del cuerpo que acaba llevando
+      _template = baseTpl;
       return true;
     } catch (err) {
       console.warn('[soldierAvatar] no se pudo cargar el soldado:', err?.message || err);

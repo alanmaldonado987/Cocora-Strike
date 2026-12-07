@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh, disposeWeaponMesh } from '../player/weaponVariants.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
-import { createLaunch, ghostPoint, matchesLaunch, LAUNCH_HANDOFF, createHandoff, startHandoff, stepHandoff } from './localLaunch.js';
+import { createLaunch, ghostPoint, matchesLaunch, LAUNCH_HANDOFF, createHandoff, startHandoff, stepHandoff, renderedAge, FIRST_SEEN_AGE } from './localLaunch.js';
 import { castGrenadeRay } from '/shared/grenade.js';
 import { unpackPlaced } from '/shared/placedExplosives.js';
 import { createClaymoreModel, setClaymoreLegs, CLAYMORE_EMITTER_Y } from './explosiveModels.js';
@@ -32,8 +32,9 @@ const GHOST_SHELL_SCALE0 = 0.5;
 const THROWABLE_IDS = new Set(WEAPON_VARIANTS.throwable.map((v) => v.id));
 const CLAYMORE_TYPE = 'glb:landmine';
 const MAX_PUFFS_PER_SMOKE = 16;
-/** Edad (s) de un proyectil del servidor la primera vez que llega (sale en un tick y se manda al siguiente). */
-const FIRST_SEEN_AGE = 0.05;
+/** Efectos al disparar un arma pesada (launchBlast): más lejos de BLAST_FAR_M solo el destello; de BLAST_CULL_M, nada. */
+const BLAST_FAR_M = 90;
+const BLAST_CULL_M = 260;
 
 // Recursos compartidos (se crean una vez)
 const sphereGeo = new THREE.IcosahedronGeometry(1, 2);
@@ -256,7 +257,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         const mesh = createProjectileMesh(type);
         mesh.position.set(x, y, z);
         root.add(mesh);
-        p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0, handoff: null, age: FIRST_SEEN_AGE };
+        p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0, handoff: null, age: FIRST_SEEN_AGE, bornT: time, lit: false };
         projectiles.set(id, p);
         // El propio lanzado en primera persona: se ve el fantasma hasta que este empiece a moverse en pantalla
         if (ghost.L.active && ghost.mesh?.visible && matchesLaunch(ghost.L, type, x, y, z, ghost.age)) {
@@ -487,6 +488,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
           ho.wait = false;
           if (ghost.mesh?.visible && !ghost.stopped) {
             startHandoff(ghost.L, ghost.age, ghost.mesh.position, x, y, z, ho.h);
+            // El motor sigue como en el fantasma (el del servidor se dibuja más joven: no se apaga la llama)
+            p.lit = motorLit(ghost.L.type, ghost.age);
             p.mesh.rotation.copy(ghost.mesh.rotation);
             x = ghost.mesh.position.x;
             y = ghost.mesh.position.y;
@@ -505,11 +508,12 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         }
       }
       p.mesh.position.set(x, y, z);
-      p.age += dt;
+      // Edad en el instante dibujado (con el retardo de interpolación), no la de cuando llegó
+      p.age = Number.isFinite(renderTime) ? renderedAge(p.bornT, renderTime) : p.age + dt;
       if (p.mesh.userData.isShell) {
         if (moving) p.mesh.lookAt(x + _dir.x, y + _dir.y, z + _dir.z);
         // Estela de humo y llama del cohete desde que enciende el motor
-        const lit = motorLit(p.type, p.age);
+        const lit = p.lit || motorLit(p.type, p.age);
         if (lit && !p.lit && p.type === 'javelin' && p.mesh.visible) ignitionPuff(x, y, z);
         p.lit = lit;
         showFlame(p.mesh, lit && p.mesh.visible, p.age);
@@ -614,10 +618,17 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
    * @param {'rocket'|'javelin'|'mortar'|'tatuco'} kind
    * @param {{x:number,y:number,z:number}} pos
    * @param {{x:number,y:number,z:number}} dir unitaria
+   * @param {number} [dist] m de la cámara: más allá de BLAST_FAR_M solo el destello; más allá de BLAST_CULL_M, nada
    */
-  function launchBlast(kind, pos, dir) {
+  function launchBlast(kind, pos, dir, dist = 0) {
+    if (dist > BLAST_CULL_M) return;
     _bd.set(dir.x, dir.y, dir.z).normalize();
     const { x, y, z } = pos;
+    if (dist > BLAST_FAR_M) {
+      // Lejos: solo un destello (el humo y el polvo no se distinguen a esa distancia y costaban ~11 mallas y una luz)
+      if (kind !== 'javelin') flash(x, y, z, kind === 'rocket' ? 0.6 : 0.45, 0.08);
+      return;
+    }
     if (kind === 'rocket' || kind === 'javelin') {
       const rocket = kind === 'rocket';
       const back = rocket ? 6.5 : 3;

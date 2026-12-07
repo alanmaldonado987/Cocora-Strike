@@ -84,6 +84,19 @@ export function predictRocketLaunch(origin, dir, cfg, defaultGravity, out, type 
   return out;
 }
 
+/** Edad (s) de un proyectil del servidor la primera vez que llega (sale en un tick y se manda al siguiente). */
+export const FIRST_SEEN_AGE = 0.05;
+
+/**
+ * Edad (s) del proyectil del servidor en el instante que se dibuja: los del servidor se dibujan con retardo
+ * (renderTime, reloj del servidor en ms), así que la llama y la estela encienden cuando el dibujado llega a esa edad.
+ * @param {number} firstT hora del servidor (ms) del primer tick que lo trajo
+ * @param {number} renderT hora del servidor (ms) que se dibuja
+ */
+export function renderedAge(firstT, renderT) {
+  return FIRST_SEEN_AGE + (renderT - firstT) / 1000;
+}
+
 /** Punto de la trayectoria del servidor t segundos después de salir. */
 export function pathPoint(L, t, out) {
   if (L.motor) {

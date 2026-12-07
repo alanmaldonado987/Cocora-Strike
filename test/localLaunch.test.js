@@ -8,13 +8,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   predictThrowLaunch, predictRocketLaunch, createLaunch, ghostPoint, pathPoint, matchesLaunch, LAUNCH_HANDOFF,
-  createHandoff, startHandoff, stepHandoff, pathAgeOf
+  createHandoff, startHandoff, stepHandoff, pathAgeOf, renderedAge, FIRST_SEEN_AGE
 } from '../client/js/world/localLaunch.js';
 import { explosivesMethods } from '../server/room/explosives.js';
 import { placedExplosivesMethods } from '../server/room/placedExplosives.js';
 import { EXPLOSIVES, EXPLOSIVE_GRAVITY } from '../shared/config.js';
 import { WEAPONS } from '../shared/config.js';
-import { stepFlight, ROCKET_FLIGHT } from '../shared/heavyFlight.js';
+import { stepFlight, ROCKET_FLIGHT, rocketLit, javelinLit, JAVELIN_LAUNCH } from '../shared/heavyFlight.js';
 
 const eye = Object.freeze({ x: 3, y: 2.6, z: -4 });
 const norm = (v) => {
@@ -182,4 +182,21 @@ test('emparejar: el proyectil nuevo del mismo tipo cerca de la trayectoria y a t
   assert.equal(matchesLaunch(L, 'rocket', s.x, s.y, s.z, LAUNCH_HANDOFF.matchS + 0.01), false);
   L.active = false;
   assert.equal(matchesLaunch(L, 'rocket', s.x, s.y, s.z, 0.2), false);
+});
+
+test('edad del proyectil del servidor: la del instante dibujado (con el retardo), no la de cuando llegó', () => {
+  // Primer tick con el cohete en t = 1000 ms del servidor: ya tenía FIRST_SEEN_AGE. Se dibuja 100 ms por detrás
+  const first = 1000;
+  const delay = 100;
+  const P = ROCKET_FLIGHT.rocket;
+  // Al llegar (reloj de dibujo 900) todavía no ha salido en pantalla: sin llama
+  assert.ok(renderedAge(first, first - delay) < 0);
+  assert.equal(rocketLit(P, renderedAge(first, first - delay + 60)), false, 'a 60 ms de llegar aún no enciende');
+  // Enciende cuando el dibujado llega a la edad de encendido, no un retardo antes
+  const litAt = first + (P.igniteS - FIRST_SEEN_AGE) * 1000;
+  assert.equal(rocketLit(P, renderedAge(first, litAt - 1)), false);
+  assert.equal(rocketLit(P, renderedAge(first, litAt + 1)), true);
+  const jav = first + (JAVELIN_LAUNCH.ejectS - FIRST_SEEN_AGE) * 1000;
+  assert.equal(javelinLit(renderedAge(first, jav - 1)), false);
+  assert.equal(javelinLit(renderedAge(first, jav + 1)), true);
 });

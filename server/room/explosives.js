@@ -61,6 +61,11 @@ function armFuze(pr) {
   return pr;
 }
 
+/** ¿La espoleta ya se armó? (sin seguro, siempre) */
+function fuzeArmed(pr) {
+  return !pr.armM || Math.hypot(pr.x - pr.armX, pr.y - pr.armY, pr.z - pr.armZ) >= pr.armM;
+}
+
 /** Distancia de un punto a la hoja de una puerta (rectángulo vertical de ancho width y alto height). */
 function distanceToDoor(door, x, y, z) {
   const half = (door.width || 1.6) / 2;
@@ -325,6 +330,11 @@ export const explosivesMethods = {
       // Misil fijado a un dron: explota al alcanzarlo (impacto directo: daño extra, ver JAVELIN_DRONE_MULT)
       const drone = pr.lockId ? this.drones?.get(pr.lockId) : null;
       if (drone && Math.hypot(drone.x - pr.x, drone.y - pr.y, drone.z - pr.z) <= DRONE_TYPES[drone.type].radius + 1.5) {
+        // Antes de armarse la espoleta (ARMING_CONFIG) es un tiro fallido: golpe seco, sin daño (impactDetonate)
+        if (!fuzeArmed(pr)) {
+          this.impactDetonate(pr, now);
+          continue;
+        }
         const cfgD = EXPLOSIVES[pr.type];
         this.damageDrone(drone, (cfgD?.damage || 100) * JAVELIN_DRONE_MULT, pr.owner);
         pr.x = drone.x;
@@ -532,7 +542,7 @@ export const explosivesMethods = {
    * un golpe seco (EXPLOSION con kind 'dud').
    */
   impactDetonate(pr, now) {
-    if (pr.armM && Math.hypot(pr.x - pr.armX, pr.y - pr.armY, pr.z - pr.armZ) < pr.armM) {
+    if (!fuzeArmed(pr)) {
       this.projectiles.delete(pr.id);
       this.io.emit(S2C.EXPLOSION, { id: pr.id, type: pr.type, kind: 'dud', x: quantize(pr.x, 2), y: quantize(pr.y, 2), z: quantize(pr.z, 2), r: 0 });
       return;
@@ -628,6 +638,8 @@ export const explosivesMethods = {
     for (const other of [...this.projectiles.values()]) {
       if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);
     }
+    // C4 pegado a un muro, tablón o puerta que esta onda tumbó: cae al piso de abajo (placedExplosives.js)
+    this.dropUnsupportedCharges?.();
   },
 
   applyStun(x, y, z, cfg, now) {

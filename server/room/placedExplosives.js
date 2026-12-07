@@ -402,6 +402,33 @@ export const placedExplosivesMethods = {
     return this.detonateChargesOf(p, now);
   },
 
+  /**
+   * Tras una explosión (applyBlast): el C4 pegado a un fragmento de finca, un tramo de puente o una puerta que ya no
+   * está, y la Claymore plantada sobre un piso que cayó, bajan al piso de abajo (como el C4 de un vehículo destruido) y
+   * siguen esperando su detonador o su sensor. Los que la misma onda ya encendió (cadena) no se mueven.
+   */
+  dropUnsupportedCharges() {
+    if (!this.projectiles?.size) return;
+    for (const pr of this.projectiles.values()) {
+      if (!pr.placed || !(pr.stuck || pr.mine) || pr.vehicleId || pr.fuseAt !== Infinity) continue;
+      // ¿Sigue habiendo superficie detrás? Rayo corto desde la carga hacia donde estaba apoyada
+      const lift = 0.05;
+      const reach = lift + STICK_OFFSET + 0.15;
+      if (castGrenadeRay(this.map, pr.x + pr.nx * lift, pr.y + pr.ny * lift, pr.z + pr.nz * lift, -pr.nx, -pr.ny, -pr.nz, reach)) continue;
+      const floor = this.map.getFloorBelowY(pr.x, pr.y + 0.1, pr.z);
+      if (!Number.isFinite(floor) || floor < -40) {
+        this.projectiles.delete(pr.id);
+        if (pr.remote) this.afterChargeGone(pr.owner);
+        continue;
+      }
+      pr.y = floor + (pr.mine ? 0 : STICK_OFFSET);
+      pr.nx = 0;
+      pr.ny = 1;
+      pr.nz = 0;
+      if (pr.mine) pr.sensorLen = this.claymoreSensorLength(pr, EXPLOSIVES[pr.type]);
+    }
+  },
+
   /** Todas las cargas pegadas de p estallan con el retardo de radio; aviso del detonador a todos. */
   detonateChargesOf(p, now) {
     let i = 0;

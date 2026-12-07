@@ -104,7 +104,33 @@ function skinOf(container, bone) {
  * @type {Map<string, THREE.BufferGeometry>}
  */
 const _handGeoCache = new Map();
-const HAND_GEO_CACHE_MAX = 48;
+export const HAND_GEO_CACHE_MAX = 48;
+
+/**
+ * Una geometría de la caché deja de usarla un avatar (releaseFingerHands) o sale de la caché: se libera (en todos los
+ * contextos WebGL a la vez, por su evento dispose) cuando ya está fuera de la caché y ningún avatar la usa.
+ * @param {THREE.BufferGeometry} geo
+ */
+function maybeDisposeHandGeo(geo) {
+  const ud = geo.userData;
+  if (ud.handEvicted && !(ud.handUsers > 0) && !ud.handDisposed) {
+    ud.handDisposed = true;
+    geo.dispose();
+  }
+}
+
+/**
+ * El avatar que llevaba estas manos se libera (soldierAvatar.dispose): la geometría compartida se suelta y, si ya salió
+ * de la caché y nadie más la usa, se libera.
+ * @param {{ mesh: THREE.SkinnedMesh, shared?: boolean } | null | undefined} hands resultado de attachFingerHands
+ */
+export function releaseFingerHands(hands) {
+  const geo = hands?.shared ? hands.mesh?.geometry : null;
+  if (!geo || hands._released) return;
+  hands._released = true;
+  geo.userData.handUsers = Math.max(0, (geo.userData.handUsers || 0) - 1);
+  maybeDisposeHandGeo(geo);
+}
 
 /** Falange: cápsula de radio r a lo largo de +Y, de 0 a len (las tapas cubren la articulación). */
 function phalanx(r, len) {
@@ -248,9 +274,16 @@ export function attachFingerHands(bones, container) {
     geo = mergeGeometries(geos, false);
     for (const g of geos) g.dispose();
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
-    if (_handGeoCache.size >= HAND_GEO_CACHE_MAX) _handGeoCache.delete(_handGeoCache.keys().next().value);
+    if (_handGeoCache.size >= HAND_GEO_CACHE_MAX) {
+      const oldKey = _handGeoCache.keys().next().value;
+      const old = _handGeoCache.get(oldKey);
+      _handGeoCache.delete(oldKey);
+      old.userData.handEvicted = true;
+      maybeDisposeHandGeo(old);
+    }
     _handGeoCache.set(sig, geo);
   }
+  geo.userData.handUsers = (geo.userData.handUsers || 0) + 1;
   const material = gloveMaterial(handColor);
   const mesh = new THREE.SkinnedMesh(geo, material);
   mesh.name = 'gloveHands';

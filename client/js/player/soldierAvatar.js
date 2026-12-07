@@ -21,7 +21,7 @@ import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound } from './deployProps.js';
 import { FLINCH_SEC, sampleDeployHands } from './deployHands.js';
-import { attachFingerHands } from './handModel.js';
+import { attachFingerHands, releaseFingerHands } from './handModel.js';
 import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resolveCharacterId } from './characterModels.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 
@@ -1247,6 +1247,7 @@ export function createSoldierAvatar(
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(body);
+      releaseFingerHands(gloves); // geometría de las manos compartida (handModel.js): se suelta, no se libera aquí
       deps.disposeParachute?.(parachute);
       parachute.removeFromParent();
       root.traverse((child) => {

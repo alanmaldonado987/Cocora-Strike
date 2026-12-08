@@ -55,6 +55,34 @@ export function extendReach(bones, prefix, hand, target, maxReach) {
   shoulder.updateMatrixWorld(true);
 }
 
+/**
+ * Baja el grupo del hombro (`<prefix>Shoulder`) a lo largo del −Y de `view` lo justo para que la articulación del
+ * hombro (`<prefix>Arm`), si queda delante de `view`, esté como mucho a `maxY + slope·z` m en su espacio (z < 0: más
+ * lejos, más abajo, como el borde inferior de la vista): con el puño alto (molotov por el cuello, mortero) el hombro del
+ * rig y la cúpula de su manga entraban delante de la cámara. Devuelve lo que bajó.
+ * @param {Map<string, THREE.Object3D>} bones con '<prefix>Shoulder' y '<prefix>Arm'
+ * @param {string} prefix 'Left' | 'Right'
+ * @param {THREE.Object3D} view cámara (sin escala)
+ * @param {number} maxY
+ * @param {number} [slope] tangente del medio campo vertical de la vista (0: altura fija)
+ */
+export function keepShoulderBelow(bones, prefix, view, maxY, slope = 0) {
+  const shoulder = bones.get(prefix + 'Shoulder');
+  const upper = bones.get(prefix + 'Arm');
+  if (!shoulder?.parent || !upper) return 0;
+  view.worldToLocal(upper.getWorldPosition(_rA));
+  if (_rA.z >= 0) return 0;
+  const drop = _rA.y - (maxY + slope * _rA.z);
+  if (drop <= 0) return 0;
+  shoulder.getWorldPosition(_rS);
+  _rB.set(0, 1, 0).transformDirection(view.matrixWorld);
+  _rS.addScaledVector(_rB, -drop);
+  shoulder.parent.worldToLocal(_rS);
+  shoulder.position.copy(_rS);
+  shoulder.updateMatrixWorld(true);
+  return drop;
+}
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /**

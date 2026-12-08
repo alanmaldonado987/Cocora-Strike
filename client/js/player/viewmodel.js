@@ -2512,10 +2512,6 @@ export class FirstPersonWeaponRig {
     }
   }
 
-  /** Punto de la cámara donde se apoya el estuche del botiquín: sobre la palma izquierda (abierta, hacia arriba). */
-  /** Venda (sobre el antebrazo izquierdo, crece con el progreso) y rollo en la mano derecha, con los brazos del pack. */
-  /** Oculta el estuche del botiquín y su gasa (cuelgan de la cámara por separado). */
-  /** Estuche del botiquín en la mano izquierda y gasa en la derecha (mientras va del estuche al brazo). */
   /**
    * Plano cercano de la cámara del arma (adsView.adsNearPlane): el de cadera, el de la mira al apuntar y, si el retroceso
    * o el clip de disparo acercan el arma al ojo, retrocede lo mismo (sin cortar la mira ni dejar ver el interior del

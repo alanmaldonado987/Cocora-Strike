@@ -397,6 +397,8 @@ export class NetworkManager {
         entry.avatar.setHealth(entry.hp, entry.maxHp);
         entry.equipped = pData.equipped;
         entry.mag = pData.mag;
+        // Muere o reaparece: sin la venda de antes
+        if (Boolean(pData.alive) !== Boolean(entry.alive)) entry.avatar.clearBandage?.();
         entry.alive = pData.alive;
         // Recarga: el progreso se estima desde que empezó (el servidor solo envía si está recargando)
         if (pData.reloading && !entry.reloading) {

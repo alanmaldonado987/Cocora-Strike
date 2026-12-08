@@ -276,6 +276,15 @@ export const fpHealMethods = {
     if (this.packArms && !this._healProps) this._healProps = buildHealProps(this.packArms, this.camera);
   },
 
+  /** Quita la venda puesta (partida nueva, muerte, reaparecer). */
+  clearBandage() {
+    const hp = this._healProps;
+    if (!hp) return;
+    hp.keepLeft = 0;
+    setWrapAmount(hp.wrap, 0);
+    hp.tapeEnd.visible = false;
+  },
+
   /** Compatibilidad (viewmodel y fpDrive lo llaman al conducir): oculta los objetos de curarse. */
   hideMedkit() {
     this.hideHealProps();

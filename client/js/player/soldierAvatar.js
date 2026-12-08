@@ -1653,6 +1653,10 @@ export function createSoldierAvatar(
     setHealItem(item) {
       heal.setItem(item);
     },
+    /** Quita la venda puesta (partida nueva, reaparecer; al morir se quita sola). */
+    clearBandage() {
+      heal.clearBandage();
+    },
     /** Crea ya la venda, el rollo, el estuche y el inyector (avatares de muestra: avatarWarmUp.js). */
     prepareHeal() {
       heal.prepare();

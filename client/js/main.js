@@ -713,6 +713,9 @@ const net = new NetworkManager(scene, {
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
+    // Partida nueva: sin la venda de la anterior (primera y tercera persona)
+    localPlayer.fpRig?.clearBandage?.();
+    localPlayer.avatar?.clearBandage?.();
     localPlayer.reloading = false;
     audio.stopPendingSfx?.(); // explosiones, ecos, curación y recarga de la partida anterior
     audio.loadDeferredSamples?.(); // respaldo: lo que la sala no alcanzó a decodificar en sus ratos libres
@@ -1168,6 +1171,8 @@ const net = new NetworkManager(scene, {
       localPlayer.endSlide();
       localPlayer.isVaulting = false;
       localPlayer.cancelClientHeal(false);
+      localPlayer.fpRig?.clearBandage?.();
+      localPlayer.avatar?.clearBandage?.();
       localPlayer.isCrouching = false;
       localPlayer.isProne = false;
       localPlayer.state = PLAYER_STATE.DEAD;

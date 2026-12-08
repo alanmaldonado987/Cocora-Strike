@@ -30,8 +30,8 @@ import {
  * adelante y menos abajo (los antebrazos sobre el suelo delante de la cara).
  */
 const TP_POSE = Object.freeze({
-  stand: Object.freeze({ left: { bandage: [0.06, -0.2, 0.36], medkit: [-0.02, -0.27, 0.32] }, poleL: [-0.55, -0.5, 0.05], pocket: [0.2, -0.5, 0.08], pocketL: [-0.2, -0.5, 0.08], poleR: [0.55, -0.5, -0.1] }),
-  prone: Object.freeze({ left: { bandage: [0.04, -0.06, 0.42], medkit: [-0.02, -0.1, 0.4] }, poleL: [-0.6, -0.2, 0.1], pocket: [0.22, -0.1, 0.1], pocketL: [-0.22, -0.1, 0.1], poleR: [0.6, -0.2, -0.05] })
+  stand: Object.freeze({ left: { bandage: [0.06, -0.2, 0.36], medkit: [-0.02, -0.27, 0.32] }, poleL: [-0.55, -0.5, 0.05], pocket: [0.2, -0.5, 0.08], lowL: [-0.26, -0.42, 0.24], poleR: [0.55, -0.5, -0.1] }),
+  prone: Object.freeze({ left: { bandage: [0.04, -0.06, 0.42], medkit: [-0.02, -0.1, 0.4] }, poleL: [-0.6, -0.2, 0.1], pocket: [0.22, -0.1, 0.1], lowL: [-0.26, -0.06, 0.3], poleR: [0.6, -0.2, -0.05] })
 });
 /** Tramo de la venda en el antebrazo (fracción desde el codo) y cuánto va el rollo por delante (rad). */
 const WRAP_SPAN = Object.freeze([0.82, 0.42]);
@@ -121,8 +121,12 @@ export function createTpHeal(o) {
   let wrapAngleSet = false;
   /** @type {any} */
   let p = null;
-  let restQL = null;
-  let restQR = null;
+  /** Peso del IK al empezar la salida (la salida lo baja desde ahí). */
+  let wLast = 0;
+  // Giro de reposo de cada mano respecto a su antebrazo: el de la pose de unión (no el del clip de este fotograma)
+  const restOf = (b) => (o.bindPose?.find((e) => e[0] === b)?.[1] || b?.quaternion || new THREE.Quaternion()).clone();
+  const restQL = restOf(handL);
+  const restQR = restOf(handR);
   const axisL = handL ? handL.position.clone().normalize() : new THREE.Vector3(0, 1, 0);
   const axisR = handR ? handR.position.clone().normalize() : new THREE.Vector3(0, 1, 0);
   // Palma de cada mano en el marco del puño (handGrip.measureFistGrip: +Y a las puntas, +Z el eje hacia el pulgar)
@@ -136,13 +140,18 @@ export function createTpHeal(o) {
 
   /** Objetos al primer uso: venda en el antebrazo, rollo e inyector en la derecha, estuche en la izquierda. */
   function build() {
+    // La malla con piel con más vértices del antebrazo (el cuerpo, no los guantes ni el equipo)
     let skin = null;
+    let best = 0;
     o.body.traverse((m) => {
-      if (!skin && m.isSkinnedMesh && m.skeleton.bones.includes(foreL)) skin = m;
+      if (!m.isSkinnedMesh || !m.skeleton.bones.includes(foreL)) return;
+      const n = limbPointsFromSkin(m, foreL, 0.5).length;
+      if (n > best) {
+        best = n;
+        skin = m;
+      }
     });
     if (!skin) return null;
-    restQL = handL.quaternion.clone();
-    restQR = handR.quaternion.clone();
     root.updateMatrixWorld(true);
     const rs = root.getWorldScale(_sc).x;
     const w = wrapFor(skin, foreL, handL, rs);
@@ -225,7 +234,7 @@ export function createTpHeal(o) {
     solveTwoBoneIK(arm, fore, hand, _t, w);
     swingElbowToPole(arm, fore, hand, pole, w);
     root.updateMatrixWorld(true);
-    if (w > 0.999) twistToForearm(fore, side === 'Left' ? restQL : restQR, side === 'Left' ? axisL : axisR, q, 0.6);
+    if (w > 0.01) twistToForearm(fore, side === 'Left' ? restQL : restQR, side === 'Left' ? axisL : axisR, q, 0.6 * w);
     hand.parent.getWorldQuaternion(_q2).invert().multiply(q);
     hand.quaternion.slerp(_q2, w);
     hand.updateMatrixWorld(true);
@@ -263,13 +272,9 @@ export function createTpHeal(o) {
         keepLeft = 0;
         setBandage(false);
       }
-      if (ev === 'complete' || ev === 'cancel') {
-        if (ev === 'complete' && st.item === 'bandage') {
-          keepLeft = BANDAGE_KEEP_S;
-          setBandage(true);
-        } else if (keepLeft <= 0) setBandage(false);
-        if (ev === 'complete') st.mode = 'idle';
-        hideProps();
+      if (ev === 'complete' && st.item === 'bandage') {
+        keepLeft = BANDAGE_KEEP_S;
+        setBandage(true);
       }
       if (ev === 'end') {
         hideProps();
@@ -287,6 +292,10 @@ export function createTpHeal(o) {
     hidesWeapon() {
       return (st.mode === 'active' && smp.lower > 0.6) || st.mode === 'exit';
     },
+    /** Muestra actual de la historia (pruebas y arnés). */
+    sample() {
+      return smp;
+    },
     /** Curándose (sin pose de apuntar). */
     busy() {
       return st.mode !== 'idle';
@@ -294,6 +303,14 @@ export function createTpHeal(o) {
     /** Crea ya los objetos (calentamiento de los avatares de muestra: sin tirones en la primera curación). */
     prepare() {
       if (ok) p ??= build();
+    },
+    /** Reanimando a un compañero (de rodillas): el estuche cerrado en la mano izquierda (el de curarse). */
+    setRevive(on) {
+      if (!ok || (!on && !p)) return;
+      p ??= build();
+      if (!p || st.mode !== 'idle') return;
+      p.kit.visible = on;
+      if (on) setMedkitState(p.kit, 0, false);
     },
     /** Quita la venda (muerte, reaparecer). */
     clearBandage() {
@@ -311,8 +328,12 @@ export function createTpHeal(o) {
       p ??= build();
       if (!p) return null;
       const exitK = st.mode === 'exit' ? smooth(st.exitT / HEAL_EXIT_S) : 0;
-      // Peso del IK: entra mientras se guarda el arma y sale al cancelar
-      const w = (st.mode === 'exit' ? 1 - exitK : smooth(smp.lower)) * (1 - exitK);
+      // Peso del IK: entra mientras se guarda el arma; al terminar o cancelar sale desde donde estaba (sin saltos)
+      if (st.mode === 'active') wLast = smooth(smp.lower);
+      const w = st.mode === 'active' ? wLast : wLast * (1 - exitK);
+      // La izquierda sube desde la pose del clip y vuelve a ella (nunca pasa por la cadera); la derecha, igual al guardar
+      const wL = w * (1 - (1 - smp.armsIn) ** 2);
+      const wR = w * (smp.phase === 'stow' ? smp.armsIn : 1);
       const pose = prone ? TP_POSE.prone : TP_POSE.stand;
       // Marco del pecho: hombros, el lado derecho del avatar, la vertical del mundo y el frente
       armL.getWorldPosition(_a);
@@ -324,9 +345,10 @@ export function createTpHeal(o) {
       _rz.crossVectors(_ry, _rx).negate(); // adelante
       if (_rz.dot(_c.set(0, 0, 1).applyQuaternion(root.getWorldQuaternion(_q))) < 0) _rz.negate();
       // Izquierda: sube a su sitio con la cara interna del antebrazo hacia arriba
-      chest(pose.left[st.item], _p0);
-      chest(pose.pocketL, _p1);
-      _hand.lerpVectors(_p1, _p0, smp.armsIn);
+      // (sube por delante y por fuera de la cadera, no a través de ella)
+      chest(pose.lowL, _p1);
+      chest(pose.left[st.item], _hand);
+      _hand.lerpVectors(_p1, _hand, smooth(smp.armsIn));
       // Dedos de la izquierda: hacia la derecha y adelante (venda) o adelante (botiquín); palma de abajo a arriba
       _a.copy(_rz).multiplyScalar(st.item === 'bandage' ? 0.6 : 1).addScaledVector(_rx, st.item === 'bandage' ? 0.8 : 0.35);
       _b.copy(_ry).negate();
@@ -335,12 +357,12 @@ export function createTpHeal(o) {
       handQuat('Left', _a, _b, _qT);
       _qL.slerp(_qT, st.item === 'medkit' ? Math.max(0.6, smp.twist) : smp.twist);
       chest(pose.poleL, _p2);
-      placeHand('Left', _hand, _qL, w, _p2, null);
+      placeHand('Left', _hand, _qL, wL, _p2, null);
       chest(pose.poleR, _p2);
       grips.left = st.item === 'medkit' ? 'cup' : 'relaxed';
       grips.right = 'cup';
-      if (st.item === 'bandage') bandageRight(pose, w, _p2);
-      else medkitRight(pose, w, _p2, grips);
+      if (st.item === 'bandage') bandageRight(pose, wR, _p2);
+      else medkitRight(pose, wR, wL, _p2, grips);
       return grips;
     },
     dispose() {
@@ -358,8 +380,9 @@ export function createTpHeal(o) {
     p.kit.visible = false;
     p.injector.visible = false;
     // Antes de enrollar: la venda empieza y acaba en la cara de arriba del antebrazo (luego se queda así)
+    // (arriba y algo adelante: con el brazo aún colgando «arriba» caería a lo largo del antebrazo)
     if (!wrapAngleSet || smp.phase === 'take' || smp.phase === 'holster') {
-      _b.copy(_UP).applyQuaternion(foreL.getWorldQuaternion(_q).invert());
+      _b.copy(_UP).addScaledVector(_rz, 0.6).applyQuaternion(foreL.getWorldQuaternion(_q).invert());
       _b.addScaledVector(axisL, -_b.dot(axisL));
       const pr = p.profile;
       p.group.quaternion.setFromAxisAngle(axisL, Math.atan2(_b.dot(_c.fromArray(pr.v)), _b.dot(_d.fromArray(pr.u))));
@@ -378,10 +401,16 @@ export function createTpHeal(o) {
     _b.copy(_rad).negate();
     _a.crossVectors(_b, _c.copy(_ax).negate()); // puntas = palma × pulgar
     handQuat('Right', _a, _b, _qR);
-    if (smp.phase === 'take' || smp.phase === 'holster' || smp.phase === 'stow') {
+    if (smp.phase === 'take' || smp.phase === 'holster') {
       chest(pose.pocket, _p2);
       _hand.lerp(_p2, 1 - smp.armsIn);
-    } else if (smp.phase === 'tape') {
+      // En el bolsillo, la mano con los dedos abajo y la palma hacia el cuerpo; gira a la del rollo al subir
+      _a.copy(_ry).negate().addScaledVector(_rz, 0.3);
+      _b.copy(_rx).negate();
+      handQuat('Right', _a, _b, _qT);
+      _qR.slerp(_qT, 1 - smp.armsIn);
+    } else if (smp.phase === 'tape' || smp.phase === 'stow') {
+      // Cortar: el rollo se aparta; apretar el extremo; al guardar sigue apartado (sin saltos al cambiar de fase)
       _hand.addScaledVector(_rad, 0.06 * smp.tear * (1 - smp.press));
       wrapPoint(1, _p0, _p1);
       _b.subVectors(_p0, _p1).normalize();
@@ -391,13 +420,13 @@ export function createTpHeal(o) {
     // El puño queda ROLL_PALM detrás del rollo (hacia la palma)
     _hand.addScaledVector(_rad, ROLL_PALM);
     placeHand('Right', _hand, _qR, w, pole, null);
-    p.roll.visible = smp.roll > 0 && w > 0.5;
+    p.roll.visible = smp.roll > 0 && w > 0.25;
     setRollAmount(p.roll, smp.wound);
     const wound = smp.phase === 'wrap' || smp.phase === 'tape' || smp.phase === 'stow' ? smp.wound : 0;
     setWrapAmount(p.wrap, Math.max(wound, keepLeft > 0 ? 1 : 0));
     p.tapeEnd.visible = smp.tear > 0.95 || keepLeft > 0;
     const tailOn = (smp.phase === 'wrap' && smp.wound > 0.01) || (smp.phase === 'tape' && smp.tear < 0.6);
-    p.tail.visible = tailOn && w > 0.5;
+    p.tail.visible = tailOn && w > 0.25;
     if (p.tail.visible) {
       wrapPoint(smp.wound, _p0, _p1);
       p.roll.getWorldPosition(_a);
@@ -411,13 +440,13 @@ export function createTpHeal(o) {
   }
 
   /** Botiquín: la derecha abre la tapa, saca el inyector, lo clava en el antebrazo, lo devuelve y cierra. */
-  function medkitRight(pose, w, pole, grips) {
+  function medkitRight(pose, w, wL, pole, grips) {
     p.roll.visible = false;
     p.tail.visible = false;
     setWrapAmount(p.wrap, keepLeft > 0 ? 1 : 0);
     p.tapeEnd.visible = keepLeft > 0;
     const kit = p.kit;
-    kit.visible = smp.kit > 0 && w > 0.3;
+    kit.visible = smp.kit > 0 && wL > 0.3;
     const inHand = smp.injector > 0;
     setMedkitState(kit, smp.lid, !inHand);
     kit.updateMatrixWorld(true);
@@ -463,11 +492,10 @@ export function createTpHeal(o) {
     } else {
       medkitTabPoint(kit, kit.matrixWorld, _a).addScaledVector(_ky, 0.012);
       _hand.lerpVectors(_p1, _a, ph === 'close' ? smooth((u - 0.5) / 0.2) : 1);
-      if (ph === 'stow') _hand.lerp(chest(pose.pocket, _b), 1 - smp.armsIn);
     }
     placeHand('Right', _hand, _qR, w, pole, null);
     grips.right = inHand ? 'fist' : ph === 'grab' && u < 0.3 ? 'relaxed' : 'cup';
-    p.injector.visible = inHand && w > 0.5;
+    p.injector.visible = inHand && w > 0.25;
     if (inHand) setInjectorState(p.injector, smp.plunger);
   }
 }

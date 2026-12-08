@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, HEAL_CONFIG } from '/shared/mapData.js';
-import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, createCocoraModel, toToonMaterial } from '../world/cocoraAssets.js';
+import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
@@ -632,7 +632,6 @@ export function createSoldierAvatar(
   // hueso para que el arma y el botiquín midan sus metros reales
   root.updateMatrixWorld(true);
   const handScale = rightHand ? rightHand.getWorldScale(new THREE.Vector3()).x : 1;
-  const leftScale = leftHand ? leftHand.getWorldScale(new THREE.Vector3()).x : 1;
   weaponMount.scale.setScalar(1 / handScale);
   weaponMount.quaternion.copy(tpl.mountQuat);
   weaponMount.position.copy(tpl.mountPos);
@@ -646,13 +645,10 @@ export function createSoldierAvatar(
     weaponMount.add(weapons[k]);
   }
 
-  // Botiquín en la mano izquierda mientras reanima a un compañero (de rodillas)
-  const healProp = createCocoraModel('medkit') || new THREE.Group();
-  healProp.scale.multiplyScalar(0.7 / leftScale);
-  healProp.visible = false;
-  (leftHand || root).add(healProp);
+  // Reanimando a un compañero (de rodillas): el mismo estuche de curarse, cerrado, en la mano izquierda
+  let reviveKit = false;
   // Curarse (tarea 20, tpHeal.js): guardar el arma, vendarse el antebrazo o abrir el botiquín y pincharse, con IK
-  const heal = createTpHeal({ root, body, bones, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
   const _healGrips = { right: 'cup', left: 'relaxed' };
 
   // Mortero / tatuco emplazado: el arma plantada en el suelo (una por arma, creada al primer uso), la granada que se
@@ -1147,7 +1143,7 @@ export function createSoldierAvatar(
         weaponVisible: weaponMount.visible,
         armed,
         leftOnForend: armed && Boolean(fg) && !reloading,
-        healing: healProp.visible,
+        healing: reviveKit,
         deployed: deployKind,
         holdingRound: deployHands.roundVisible
       });
@@ -1562,7 +1558,7 @@ export function createSoldierAvatar(
       for (const m of mats) m.dispose();
     },
     setOpacity(alpha = 1.0, hideWeapon = false) {
-      applyAvatarOpacity(st, mats, weaponMount, healProp.visible || heal.hidesWeapon(), alpha, hideWeapon);
+      applyAvatarOpacity(st, mats, weaponMount, reviveKit || heal.hidesWeapon(), alpha, hideWeapon);
     },
     setWeapon(weaponId) {
       st.activeWeapon = applyActiveWeaponVisibility(weapons, weaponKeys, st.activeWeapon, weaponId);
@@ -1797,11 +1793,14 @@ export function createSoldierAvatar(
       const inFreefallOrChute = state === PLAYER_STATE.SKYDIVING || state === PLAYER_STATE.PARACHUTING;
       // Reanimando (de rodillas) el botiquín en la mano; curándose, la historia de tpHeal.js
       const reviving = moveMode === MOVE_MODE.REVIVING;
-      healProp.visible = healing && reviving;
+      if (reviveKit !== (healing && reviving)) {
+        reviveKit = healing && reviving;
+        heal.setRevive(reviveKit);
+      }
       heal.step(dt, healing && !reviving, st.choice?.clip === SOLDIER_CLIPS.dead, (HEAL_CONFIG.durationMs || 2000) / 1000);
       // Conduciendo, las manos van en los mandos: el arma, guardada
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
-      weaponMount.visible = !healProp.visible && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;
+      weaponMount.visible = !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE) st.lookYawOffset = 0;
 

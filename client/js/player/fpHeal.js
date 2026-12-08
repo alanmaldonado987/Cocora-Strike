@@ -63,6 +63,9 @@ const INJECT_AT = 0.74;
 const TWIST_K = Object.freeze({ Left: 0.8, Right: 0.6 });
 /** Bajada de los brazos al cancelar (m). */
 const EXIT_DROP = 0.34;
+/** Nombres de los huesos de cada lado (sin cadenas nuevas por fotograma). */
+const SHOULDER_BONES = Object.freeze(['LeftShoulder', 'RightShoulder']);
+const ARM_BONES = Object.freeze(['LeftArm', 'RightArm']);
 /** Avisos de sonido (reutilizado). */
 const _cues = [];
 
@@ -309,10 +312,9 @@ export const fpHealMethods = {
     this.camera.updateMatrixWorld(true);
     arms.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
-      const side = i === 0 ? 'Left' : 'Right';
-      const sh = arms.bones.get(side + 'Shoulder');
+      const sh = arms.bones.get(SHOULDER_BONES[i]);
       this.camera.localToWorld(_a.set((i === 0 ? -1 : 1) * HEAL_SHOULDER[0] + bx, HEAL_SHOULDER[1] + by, HEAL_SHOULDER[2]));
-      arms.bones.get(side + 'Arm').getWorldPosition(_b);
+      arms.bones.get(ARM_BONES[i]).getWorldPosition(_b);
       sh.parent.worldToLocal(_a);
       sh.parent.worldToLocal(_b);
       sh.position.add(_a.sub(_b));

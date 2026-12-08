@@ -58,6 +58,8 @@ function makeSoldier() {
 }
 
 const DUR = 2;
+/** Desde que empieza a guardar (sin el apretón del esparadrapo, rápido a propósito). */
+const STOW_FROM = Math.max(...Object.values(HEAL_PHASES).map((ph) => ph.find((p) => p.name === 'stow').from)) + 0.02;
 const grips = { right: 'relaxed', left: 'relaxed' };
 const run = (heal, sec, healing) => {
   let out = null;
@@ -94,7 +96,7 @@ test('tercera persona, venda: guarda el arma, la derecha da las vueltas junto al
   // Izquierda delante del pecho (no colgando)
   assert.ok(w.z > 0.15, `antebrazo izquierdo delante (${w.z.toFixed(2)})`);
   run(heal, DUR, true); // hasta el final
-  run(heal, 0.1, false);
+  run(heal, 0.25, false); // la salida (también al terminar: las manos vuelven suaves)
   assert.equal(heal.busy(), false);
   assert.equal(heal.hidesWeapon(), false);
   assert.equal(heal.apply(false, grips), null, 'sin curarse no toca los brazos');
@@ -132,4 +134,59 @@ test('tercera persona, cancelar la venda a medias: al acabar la salida no queda 
   assert.equal(heal.busy(), false);
   assert.equal(wm.userData.amount, 0, 'sin venda a medias');
   assert.equal(s.root.getObjectByName('heal_tape_end').visible, false);
+});
+
+/** Como el mezclador del avatar: cada fotograma parte de la pose del clip (aquí, la de reposo). */
+function runFromRest(s, heal, sec, healing, onFrame) {
+  const rest = [...s.bones.values()].map((b) => [b, b.quaternion.clone(), b.position.clone()]);
+  for (let i = 0; i < Math.round(sec * 60); i++) {
+    for (const [b, q, p] of rest) {
+      b.quaternion.copy(q);
+      b.position.copy(p);
+    }
+    s.root.updateMatrixWorld(true);
+    heal.step(1 / 60, healing, false, DUR);
+    heal.apply(false, grips);
+    s.root.updateMatrixWorld(true);
+    onFrame?.();
+  }
+}
+
+test('tercera persona: al terminar, las manos vuelven a la pose del clip sin saltos y la izquierda nunca entra en el cuerpo', () => {
+  for (const item of ['bandage', 'medkit']) {
+    const s = makeSoldier();
+    const heal = createTpHeal(s);
+    heal.setItem(item);
+    const prevL = new THREE.Vector3();
+    const prevR = new THREE.Vector3();
+    const l = new THREE.Vector3();
+    const r = new THREE.Vector3();
+    let first = true;
+    let maxJump = 0;
+    let frameN = 0;
+    let endJump = 0;
+    let lastJump = 0;
+    let inside = 0;
+    const check = () => {
+      s.bones.get('LeftHand').getWorldPosition(l);
+      s.bones.get('RightHand').getWorldPosition(r);
+      frameN++;
+      const jump = first ? 0 : Math.max(l.distanceTo(prevL), r.distanceTo(prevR));
+      maxJump = Math.max(maxJump, jump);
+      // Al acabar (guardar, terminar, volver a la pose del clip): sin tirones (la velocidad no cambia de golpe)
+      if (frameN > STOW_FROM * DUR * 60) endJump = Math.max(endJump, Math.abs(jump - lastJump));
+      lastJump = jump;
+      first = false;
+      prevL.copy(l);
+      prevR.copy(r);
+      // Tronco de prueba: entre caderas (y 0.9) y hombros (1.4), 17 cm a cada lado, hasta 12 cm por delante
+      if (Math.abs(l.x) < 0.17 && l.z < 0.12 && l.z > -0.15 && l.y > 0.9 && l.y < 1.4) inside++;
+    };
+    runFromRest(s, heal, DUR, true, check);
+    runFromRest(s, heal, 0.5, false, check);
+    assert.ok(maxJump < 0.08, `${item}: salto máximo de una mano por fotograma ${maxJump.toFixed(3)} m`);
+    assert.ok(endJump < 0.025, `${item}: al terminar, tirón de ${endJump.toFixed(3)} m por fotograma`);
+    assert.equal(inside, 0, `${item}: la mano izquierda dentro del cuerpo en ${inside} fotogramas`);
+    if (item === 'bandage') assert.equal(s.root.getObjectByName('heal_wrap').userData.amount, 1, 'la venda sigue puesta');
+  }
 });

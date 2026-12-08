@@ -73,6 +73,12 @@ function rampInverse(y) {
   return (lo + hi) / 2;
 }
 
+/** Avance (0..1) de la fase `name` en la fracción f (sin asignaciones). */
+function phaseProgress(phases, name, f) {
+  for (let i = 0; i < phases.length; i++) if (phases[i].name === name) return clamp01((f - phases[i].from) / (phases[i].to - phases[i].from));
+  return 0;
+}
+
 /** @param {any} item @returns {'bandage' | 'medkit'} */
 export const healItemOf = (item) => (item === 'bandage' ? 'bandage' : 'medkit');
 
@@ -139,25 +145,21 @@ export function sampleHeal(item, t, durS, out) {
   out.inject = 0;
   out.plunger = 0;
   out.back = 0;
-  const at = (name) => {
-    for (let i = 0; i < phases.length; i++) if (phases[i].name === name) return clamp01((f - phases[i].from) / (phases[i].to - phases[i].from));
-    return 0;
-  };
   if (it === 'bandage') {
-    const tape = at('tape');
-    out.wound = ramp(at('wrap'));
+    const tape = phaseProgress(phases, 'tape', f);
+    out.wound = ramp(phaseProgress(phases, 'wrap', f));
     out.angle = out.wound * BANDAGE_TURNS * Math.PI * 2;
     out.roll = f >= take.from && tape < 0.4 ? 1 : 0;
     out.tear = smooth(tape / 0.5);
     out.press = tape > 0.5 ? Math.sin(Math.PI * clamp01((tape - 0.5) / 0.5)) ** 2 : 0;
     return out;
   }
-  const close = at('close');
-  const inject = at('inject');
+  const close = phaseProgress(phases, 'close', f);
+  const inject = phaseProgress(phases, 'inject', f);
   out.kit = f >= take.from ? 1 : 0;
-  out.lid = smooth(at('open')) * (1 - smooth((close - 0.45) / 0.55));
-  out.grab = smooth(at('grab'));
-  const grab = at('grab');
+  out.lid = smooth(phaseProgress(phases, 'open', f)) * (1 - smooth((close - 0.45) / 0.55));
+  out.grab = smooth(phaseProgress(phases, 'grab', f));
+  const grab = phaseProgress(phases, 'grab', f);
   out.injector = grab >= 0.45 && close < 0.5 ? 1 : 0;
   out.inject = smooth(inject / 0.3) * (1 - smooth((inject - 0.72) / 0.28));
   out.plunger = smooth((inject - 0.38) / 0.22);

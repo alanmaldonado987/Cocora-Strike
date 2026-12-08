@@ -420,7 +420,10 @@ export class NetworkManager {
       entry.team = pData.team || null;
       entry.reviving = Boolean(pData.reviving);
       // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
-      if (pData.healingItem) entry.avatar?.setHealItem?.(pData.healingItem);
+      if (pData.healingItem) {
+        entry.healingItem = pData.healingItem;
+        entry.avatar?.setHealItem?.(pData.healingItem);
+      }
 
       if (!hasTime) entry.buffer.clear();
       entry.buffer.push(t, pData.x, pData.y, pData.z, pData.yaw || 0, pData);
@@ -436,6 +439,8 @@ export class NetworkManager {
     entry.isSliding = Boolean(data.isSliding);
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
+    // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
+    if (Boolean(data.isHealing) !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, Boolean(data.isHealing));
     entry.isHealing = Boolean(data.isHealing);
     entry.state = data.state;
     entry.vehicleId = data.vehicleId ?? null;

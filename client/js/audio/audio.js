@@ -92,7 +92,7 @@ const SFX_CATEGORY_METHODS = {
   weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin', 'playDetonatorClick', 'playBulletImpact', 'playBulletFlyby'],
   explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
   player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
-    'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playSwimStroke', 'playDrowning', 'playSplash'],
+    'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playHealAt', 'playSwimStroke', 'playDrowning', 'playSplash'],
   world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal'],
   ui: ['playHitmarker', 'playPickup', 'playVictory']
 };

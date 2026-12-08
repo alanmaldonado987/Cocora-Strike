@@ -11,6 +11,8 @@ import { compressorMakeupGain } from '../client/js/audio/shotMix.js';
 import {
   EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SPEED_OF_SOUND, casingDelaySec, reloadEvents, engineLoopMix
 } from '../client/js/audio/sfxRegistry.js';
+import { healCues } from '../client/js/player/healTimeline.js';
+import { HEAL_HEAR_M } from '../client/js/audio/sfxRegistry.js';
 import { planReload } from '../shared/reloadPlan.js';
 
 function mockCtx() {
@@ -275,8 +277,12 @@ test('motores en bucle: dos fuentes por vehículo, ningún nodo nuevo por fotogr
 test('curación: venda y botiquín suenan en secuencia y se cortan al cancelar; marca de impacto y pisada en chapa grabadas', () => {
   const { engine, ctx } = engineWith(['heal_cloth', 'heal_tape', 'heal_zip', 'heal_inject', 'ui_hit', 'ui_headshot', 'step_metal']);
   engine.playBandagingStart('medkit', 2000);
-  assert.equal(src(ctx, 'heal_zip').length, 1);
+  // La secuencia de la animación (healTimeline.healCues): cremallera al abrir y al cerrar, el inyector al clavarlo
+  assert.equal(src(ctx, 'heal_zip').length, 2);
   assert.equal(src(ctx, 'heal_inject').length, 1);
+  const cue = (ev) => healCues('medkit', 2000).find((c) => c.event === ev).t;
+  assert.ok(Math.abs(src(ctx, 'heal_inject')[0].startedAt - (1 + cue('inject'))) < 1e-6, 'el inyector suena al clavarlo');
+  assert.ok(Math.abs(src(ctx, 'heal_zip')[0].startedAt - (1 + cue('open'))) < 1e-6, 'la cremallera al abrir la tapa');
   const pending = src(ctx, 'heal_inject');
   engine.stopBandaging();
   assert.ok(pending[0].stoppedAt !== undefined);
@@ -289,6 +295,21 @@ test('curación: venda y botiquín suenan en secuencia y se cortan al cancelar; 
   engine.playFootstep('metal', false);
   assert.equal(src(ctx, 'step_metal').length, 1);
   assert.ok(tags(ctx).length > 0);
+});
+
+test('curación de otro jugador: suena desde su posición si está cerca, se corta si deja de curarse y lejos no suena', () => {
+  const { engine, ctx } = engineWith(['heal_cloth', 'heal_tape', 'heal_zip', 'heal_inject']);
+  const pos = { x: 5, y: 0, z: 0 };
+  engine.playHealAt('p2', 'bandage', 2000, 5, pos);
+  const band = ctx.made.sources.filter((x) => /^heal_/.test(x.buffer?.tag));
+  assert.equal(band.length, healCues('bandage', 2000).length, 'toda la secuencia de la venda');
+  const tear = healCues('bandage', 2000).find((c) => c.event === 'tear').t;
+  assert.ok(src(ctx, 'heal_tape').some((x) => Math.abs(x.startedAt - (1 + tear)) < 1e-6), 'la cinta al cortar');
+  engine.playHealAt('p2', null);
+  assert.ok(band.every((x) => x.stoppedAt !== undefined), 'cancelada: se calla');
+  const before = ctx.made.sources.length;
+  engine.playHealAt('p3', 'medkit', 2000, HEAL_HEAR_M + 5, pos);
+  assert.equal(ctx.made.sources.length, before, 'lejos no suena');
 });
 
 test('explosivos: anilla y cuchara de la granada, detonador propio (no la anilla) y nada de anilla en C4/Claymore', () => {

@@ -14,6 +14,7 @@ import {
   MOVE_MODE,
   GAME_PHASE,
   WEAPONS,
+  HEAL_CONFIG,
   initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
@@ -1257,6 +1258,17 @@ const net = new NetworkManager(scene, {
       localPlayer.beginClientHeal(data?.itemType || 'medkit', data?.durationMs || 2000);
       audio.playBandagingStart(data?.itemType || 'medkit', data?.durationMs || 2000);
     }
+  },
+
+  // Otro jugador empieza o deja de curarse (a la vez que su animación): su venda o botiquín suena desde donde está
+  onRemoteHeal(entry, on) {
+    const p = entry?.avatar?.root?.position;
+    if (!on || !p) {
+      audio.playHealAt?.(entry?.id, null);
+      return;
+    }
+    const d = Math.hypot(p.x - localPlayer.x, p.y - localPlayer.y, p.z - localPlayer.z);
+    audio.playHealAt?.(entry.id, entry.healingItem || 'medkit', HEAL_CONFIG.durationMs || 2000, d, { x: p.x, y: p.y, z: p.z });
   },
 
   onHealCancelled() {

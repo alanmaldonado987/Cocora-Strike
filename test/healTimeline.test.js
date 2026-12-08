@@ -183,3 +183,14 @@ test('pistas de poses: pasa por cada clave y entre ellas se suaviza (llega y sal
   sampleKeys(keys, 2, o);
   assert.equal(o.x, 1);
 });
+
+test('terminada aunque el último fotograma llegue tarde (fps bajos): cuenta el tiempo de ese fotograma', () => {
+  const s = createHealState();
+  stepHealState(s, true, 'bandage', 0, DUR, 1 / 60);
+  stepHealState(s, true, 'bandage', 0.8, DUR, 0.4); // fotograma lento (capturas, pestaña ocupada)
+  assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 0.4), 'complete', 'pasaron 2 s: curada');
+  const c = createHealState();
+  stepHealState(c, true, 'bandage', 0, DUR, 1 / 60);
+  stepHealState(c, true, 'bandage', 0.5, DUR, 1 / 60);
+  assert.equal(stepHealState(c, false, 'bandage', 0, DUR, 1 / 60), 'cancel', 'a medias: cancelada');
+});

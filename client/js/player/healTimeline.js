@@ -266,7 +266,8 @@ export function stepHealState(s, healing, item, progress, durS, dt) {
   if (s.mode === 'active') {
     s.mode = 'exit';
     s.exitT = 0;
-    s.completed = s.lastF >= HEAL_COMPLETE_AT;
+    // (con el tiempo de este fotograma: a pocos fps el último visto curándose puede quedar bastante antes del final)
+    s.completed = s.lastF + dt / Math.max(1e-3, s.dur) >= HEAL_COMPLETE_AT;
     return s.completed ? 'complete' : 'cancel';
   }
   if (s.mode === 'exit') {

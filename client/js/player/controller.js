@@ -818,6 +818,8 @@ export class LocalPlayerController {
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
       healItem: this.healItemType,
       healDurationMs: this.healDuration,
+      // El servidor curó (PLAYER_HEALED): terminada aunque el reloj de aquí empezara tarde (fpHeal.js)
+      healDone: this.healDoneFrame === true,
       alive: this.alive,
       moving: movingHoriz,
       onGround: this.onGround,
@@ -827,6 +829,7 @@ export class LocalPlayerController {
       // Balas en el cargador del arma en mano (el cohete del RPG-7 se ve montado solo si queda uno)
       magAmmo: this.weapons?.[this.equipped]?.mag ?? null
     });
+    this.healDoneFrame = false;
   }
 }
 

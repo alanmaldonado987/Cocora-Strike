@@ -1281,6 +1281,7 @@ const net = new NetworkManager(scene, {
   },
 
   onPlayerHealed(data) {
+    localPlayer.healDoneFrame = true; // la animación la da por terminada (venda puesta)
     localPlayer.isHealing = false;
     audio.stopBandaging();
     localPlayer.hp = data.hp;

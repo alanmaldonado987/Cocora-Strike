@@ -242,8 +242,9 @@ export const createHealState = () => ({ mode: 'idle', item: 'medkit', t: 0, dur:
  * @param {number} progress
  * @param {number} durS
  * @param {number} dt
+ * @param {boolean} [done] el servidor la dio por terminada (curó): terminada aunque el reloj de aquí vaya atrasado
  */
-export function stepHealState(s, healing, item, progress, durS, dt) {
+export function stepHealState(s, healing, item, progress, durS, dt, done = false) {
   let ev = null;
   if (healing) {
     if (s.mode !== 'active') {
@@ -267,7 +268,7 @@ export function stepHealState(s, healing, item, progress, durS, dt) {
     s.mode = 'exit';
     s.exitT = 0;
     // (con el tiempo de este fotograma: a pocos fps el último visto curándose puede quedar bastante antes del final)
-    s.completed = s.lastF + dt / Math.max(1e-3, s.dur) >= HEAL_COMPLETE_AT;
+    s.completed = done || s.lastF + dt / Math.max(1e-3, s.dur) >= HEAL_COMPLETE_AT;
     return s.completed ? 'complete' : 'cancel';
   }
   if (s.mode === 'exit') {

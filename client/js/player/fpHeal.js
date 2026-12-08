@@ -272,7 +272,7 @@ export const fpHealMethods = {
     const blocked = Boolean(info.driving) || Boolean(info.mount) || !info.visible;
     const healing = Boolean(info.isHealing) && !blocked;
     const prevT = s.mode === 'active' ? s.t : 0;
-    const ev = stepHealState(s, healing, info.healItem, healing ? info.healProgress ?? -1 : 0, dur, dt);
+    const ev = stepHealState(s, healing, info.healItem, healing ? info.healProgress ?? -1 : 0, dur, dt, Boolean(info.healDone));
     // Una venda nueva sustituye a la que hubiera (se ve enrollarse desde cero)
     if (s.mode === 'active' && s.item === 'bandage' && this._healProps?.keepLeft > 0) {
       const hp0 = this._healProps;

@@ -292,3 +292,11 @@ test('sin brazos del pack (arms.glb no cargó): al menos se ve el objeto, y al t
   frame(rig, idle());
   assert.equal(g.visible, false);
 });
+
+test('curada según el servidor aunque el reloj del cliente vaya atrasado: la venda queda puesta', () => {
+  const rig = fakeRig();
+  for (let t = 0; t < 1.5; t += 1 / 60) frame(rig, healing('bandage', t));
+  frame(rig, idle({ healDone: true }));
+  assert.equal(rig._healProps.wrap.userData.amount, 1);
+  assert.ok(rig._healProps.keepLeft > 0);
+});

@@ -194,3 +194,10 @@ test('terminada aunque el último fotograma llegue tarde (fps bajos): cuenta el 
   stepHealState(c, true, 'bandage', 0.5, DUR, 1 / 60);
   assert.equal(stepHealState(c, false, 'bandage', 0, DUR, 1 / 60), 'cancel', 'a medias: cancelada');
 });
+
+test('el servidor dice que terminó (done): terminada aunque el reloj del cliente vaya atrasado', () => {
+  const s = createHealState();
+  stepHealState(s, true, 'bandage', 0, DUR, 1 / 60);
+  stepHealState(s, true, 'bandage', 0.7, DUR, 1 / 60); // empezó tarde en el cliente
+  assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 1 / 60, true), 'complete');
+});

@@ -373,6 +373,7 @@ export const fpHealMethods = {
 
   /** Oculta los objetos en las manos (rollo, trozo suelto, estuche, inyector); la venda puesta no. */
   hideHealProps() {
+    if (this._healFallback) this._healFallback.visible = false;
     const hp = this._healProps;
     if (!hp) return;
     hp.roll.visible = false;
@@ -412,8 +413,11 @@ export const fpHealMethods = {
     if (!arms || this.armsStatus() === 'failed') {
       if (arms) arms.root.visible = false;
       this.hideHealProps();
+      // Sin brazos del pack (arms.glb no cargó): al menos el objeto, que sube, se usa y baja
+      if (this.armsStatus() === 'failed') this.solveHealFallback();
       return;
     }
+    if (this._healFallback) this._healFallback.visible = false;
     if (!this._healProps || this._healProps.arms !== arms) this._healProps = buildHealProps(arms, this.camera);
     const hp = this._healProps;
     const st = this._healSt;
@@ -449,6 +453,35 @@ export const fpHealMethods = {
     this.solveHealLeft(arms, hp, item, smp);
     if (item === 'bandage') this.solveBandage(arms, hp, smp);
     else this.solveMedkit(arms, hp, smp);
+  },
+
+  /** Respaldo sin brazos: el rollo (gira y adelgaza) o el estuche (se abre y se cierra) delante, abajo. */
+  solveHealFallback() {
+    let g = this._healFallback;
+    if (!g) {
+      const mats = healMaterials('fp');
+      g = this._healFallback = new THREE.Group();
+      g.name = 'heal_fallback';
+      g.userData.roll = createRollModel(mats);
+      g.userData.kit = createMedkitModel(mats);
+      g.add(g.userData.roll, g.userData.kit);
+      this.camera.add(g);
+    }
+    const st = this._healSt;
+    const smp = this._healSmp;
+    const out = st.mode === 'exit' ? smooth(st.exitT / HEAL_EXIT_S) : 0;
+    g.visible = true;
+    g.position.set(0.02, -0.42 + 0.24 * smp.armsIn - 0.3 * out, -0.42);
+    const band = st.item === 'bandage';
+    g.userData.roll.visible = band;
+    g.userData.kit.visible = !band;
+    if (band) {
+      g.userData.roll.rotation.set(0, 0, Math.PI / 2 + smp.angle);
+      setRollAmount(g.userData.roll, smp.wound);
+    } else {
+      g.userData.kit.rotation.set(0.5, 0, 0);
+      setMedkitState(g.userData.kit, smp.lid, smp.injector <= 0);
+    }
   },
 
   /** Brazo izquierdo: sube desde abajo y gira la cara interna del antebrazo hacia la cámara. */

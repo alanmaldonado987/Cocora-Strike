@@ -280,3 +280,15 @@ function setWrapAmountFor(w) {
   w.wrap.visible = true;
   w.tapeEnd.visible = true;
 }
+
+test('sin brazos del pack (arms.glb no cargó): al menos se ve el objeto, y al terminar desaparece', () => {
+  const rig = fakeRig();
+  rig.packArms = null;
+  rig.armsStatus = () => 'failed';
+  for (let t = 0; t < 1; t += 1 / 60) frame(rig, healing('medkit', t));
+  const g = rig.camera.getObjectByName('heal_fallback');
+  assert.ok(g?.visible && g.userData.kit.visible, 'el estuche a la vista');
+  for (let t = 1; t < DUR; t += 1 / 60) frame(rig, healing('medkit', t));
+  frame(rig, idle());
+  assert.equal(g.visible, false);
+});

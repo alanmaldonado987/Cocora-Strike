@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import {
   measureLimbProfile, profileRadius, limbPointsFromSkin, buildWrapGeometry, wrapIndexCount, createWrapMesh, setWrapAmount,
   healMaterials, createRollModel, setRollAmount, createMedkitModel, setMedkitState, createInjectorModel, setInjectorState,
-  placeStrip, BANDAGE_DIMS
+  placeStrip, BANDAGE_DIMS, medkitTabPoint
 } from '../client/js/player/healProps.js';
 
 /** Antebrazo de prueba: elipse (rx 4 cm, rz 3 cm) a lo largo de +Y de 0 a 25 cm, un poco cónico. */
@@ -130,10 +130,16 @@ test('botiquín: la tapa gira en su bisagra, dentro el inyector solo abierto; in
   const kit = createMedkitModel(mats);
   setMedkitState(kit, 0, true);
   const { hinge, slot } = kit.userData.parts;
-  assert.ok(Math.abs(hinge.rotation.x) < 1e-12, 'cerrada');
+  assert.ok(Math.abs(hinge.rotation.z) < 1e-12, 'cerrada');
   assert.equal(slot.visible, false, 'cerrado no se dibuja lo de dentro');
   setMedkitState(kit, 1, true);
-  assert.ok(hinge.rotation.x < -1.5, 'abierta hacia atrás');
+  assert.ok(hinge.rotation.z > 1.5, 'abierta hacia la izquierda');
+  // La lengüeta (canto derecho) sube y pasa a la izquierda al abrir
+  const tab0 = medkitTabPoint(kit, new THREE.Matrix4(), new THREE.Vector3());
+  setMedkitState(kit, 0, true);
+  const tabC = medkitTabPoint(kit, new THREE.Matrix4(), new THREE.Vector3());
+  setMedkitState(kit, 1, true);
+  assert.ok(tabC.x > 0.05 && tab0.x < tabC.x && tab0.y > tabC.y + 0.05, 'lengüeta a la derecha cerrada, arriba y a la izquierda abierta');
   assert.equal(slot.visible, true);
   setMedkitState(kit, 1, false);
   assert.equal(slot.visible, false, 'el inyector está en la mano');

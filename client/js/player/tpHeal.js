@@ -451,15 +451,16 @@ export function createTpHeal(o) {
     setMedkitState(kit, smp.lid, !inHand);
     kit.updateMatrixWorld(true);
     const K = KIT_DIMS;
-    _p0.set(K.w * 0.3, K.h + 0.06, K.d * 0.5).applyMatrix4(kit.matrixWorld); // encima
-    _p1.set(0.005, K.h + 0.004, -0.012).applyMatrix4(kit.matrixWorld); // en la goma
-    _p2.set(0.01, K.h + 0.1, 0.01).applyMatrix4(kit.matrixWorld); // levantado
+    // Por el lado derecho del estuche (la tapa se abre hacia la izquierda), como en primera persona
+    _p0.set(K.w / 2 + 0.07, K.h + 0.025, 0.01).applyMatrix4(kit.matrixWorld); // llegar
+    _p1.set(-0.012, K.h + 0.004, 0).applyMatrix4(kit.matrixWorld); // en la goma
+    _p2.set(K.w / 2 + 0.03, K.h + 0.09, 0.01).applyMatrix4(kit.matrixWorld); // levantado
     // Ejes del estuche en el mundo
     _kx.set(1, 0, 0).transformDirection(kit.matrixWorld);
     _ky.set(0, 1, 0).transformDirection(kit.matrixWorld);
     // Puño sobre el inyector (palma abajo, pulgar a lo largo del estuche)
     _a.copy(_ky).negate();
-    _b.crossVectors(_a, _c.copy(_kx).negate());
+    _b.crossVectors(_a, _c.set(0, 0, 1).transformDirection(kit.matrixWorld)); // pulgar a lo largo del inyector (+Z)
     handQuat('Right', _b, _a, _qR);
     const ph = smp.phase;
     const u = smp.phaseT;
@@ -467,9 +468,9 @@ export function createTpHeal(o) {
       chest(pose.pocket, _hand);
       _hand.lerp(_p0, smp.armsIn);
     } else if (ph === 'open') {
-      _hand.lerpVectors(_p0, medkitTabPoint(kit, kit.matrixWorld, _a), smooth(u / 0.3));
+      _hand.lerpVectors(_p0, medkitTabPoint(kit, kit.matrixWorld, _a, Math.min(smp.lid, 0.55)), smooth(u / 0.3));
     } else if (ph === 'grab') {
-      _hand.lerpVectors(medkitTabPoint(kit, kit.matrixWorld, _a), _p1, smooth(u / 0.45)).lerp(_p2, smooth((u - 0.45) / 0.55));
+      _hand.lerpVectors(medkitTabPoint(kit, kit.matrixWorld, _a, 0.55), _p1, smooth(u / 0.45)).lerp(_p2, smooth((u - 0.45) / 0.55));
     } else if (ph === 'inject') {
       // En la cara de arriba del antebrazo izquierdo, el pulgar hacia fuera
       foreL.getWorldPosition(_a);
@@ -490,7 +491,7 @@ export function createTpHeal(o) {
     } else if (ph === 'close' && u < 0.5) {
       _hand.lerpVectors(_p2, _p1, smooth(u / 0.45));
     } else {
-      medkitTabPoint(kit, kit.matrixWorld, _a).addScaledVector(_ky, 0.012);
+      medkitTabPoint(kit, kit.matrixWorld, _a, Math.min(smp.lid, 0.55)).addScaledVector(_ky, 0.012);
       _hand.lerpVectors(_p1, _a, ph === 'close' ? smooth((u - 0.5) / 0.2) : 1);
     }
     placeHand('Right', _hand, _qR, w, pole, null);

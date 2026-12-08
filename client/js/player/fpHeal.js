@@ -36,13 +36,13 @@ import {
  */
 const HEAL_SHOULDER = Object.freeze([0.18, -0.27, 0.06]);
 /** Muñeca izquierda (cámara, m): fuera de la vista abajo a la izquierda y donde se cura. */
-const LEFT_LOW = Object.freeze([-0.2, -0.62, -0.28]);
-const LEFT_AT = Object.freeze({ bandage: [0.1, -0.13, -0.44], medkit: [0.02, -0.235, -0.45] });
+const LEFT_LOW = Object.freeze({ bandage: [-0.2, -0.62, -0.28], medkit: [-0.15, -0.36, -0.42] });
+const LEFT_AT = Object.freeze({ bandage: [0.1, -0.13, -0.44], medkit: [-0.17, -0.08, -0.46] });
 /** Polos de los codos (cámara): el izquierdo fuera y abajo (el antebrazo cruza la vista), el derecho abajo a la derecha. */
-const POLE_L = Object.freeze({ bandage: [-0.75, -0.25, -0.2], medkit: [-0.7, -0.45, -0.15] });
+const POLE_L = Object.freeze({ bandage: [-0.75, -0.25, -0.2], medkit: [-0.75, -0.4, -0.15] });
 const POLE_R = Object.freeze([0.5, -0.65, -0.1]);
 /** Bolsillo del chaleco (cámara, m): de donde sale y adonde vuelve la mano derecha, fuera de la vista. */
-const POCKET = Object.freeze([0.2, -0.6, -0.2]);
+const POCKET = Object.freeze({ bandage: [0.17, -0.38, -0.34], medkit: [0.24, -0.34, -0.34] });
 /**
  * Antebrazo izquierdo: dedos hacia la derecha y adelante; palma abajo (al subir) y luego girada hacia arriba y hacia la
  * cámara (cara interna a la vista) con twist. Botiquín: palma arriba con el estuche.
@@ -58,7 +58,7 @@ const ROLL_IN_HAND = Object.freeze({ palm: 0.024, along: 0.018 });
 const ROLL_LEAD = 0.85;
 const ROLL_CLEAR = 0.006;
 /** Dónde se clava el inyector (fracción del antebrazo desde el codo: cerca del estuche, a la vista). */
-const INJECT_AT = 0.74;
+const INJECT_AT = 0.66;
 /** Reparto del giro de la muñeca en el antebrazo (0..1). */
 const TWIST_K = Object.freeze({ Left: 0.8, Right: 0.6 });
 /** Bajada de los brazos al cancelar (m). */
@@ -99,6 +99,7 @@ const _ft2 = new THREE.Vector3();
 const _ft3 = new THREE.Vector3();
 const _qPinch = new THREE.Quaternion();
 const _qSlot = new THREE.Quaternion();
+const _qLift = new THREE.Quaternion();
 const _ip0 = new THREE.Vector3();
 const _ip1 = new THREE.Vector3();
 const _ipA = new THREE.Vector3();
@@ -339,7 +340,7 @@ export const fpHealMethods = {
   /** Brazo izquierdo: sube desde abajo y gira la cara interna del antebrazo hacia la cámara. */
   solveHealLeft(arms, hp, item, smp) {
     const b = arms.bones;
-    setArr(_a, LEFT_LOW).lerp(setArr(_b, LEFT_AT[item]), smp.armsIn);
+    setArr(_a, LEFT_LOW[item]).lerp(setArr(_b, LEFT_AT[item]), smp.armsIn);
     this.camera.localToWorld(_a);
     extendReach(b, 'Left', arms.leftHand, _a, 0.25);
     solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _a, 1);
@@ -426,7 +427,7 @@ export const fpHealMethods = {
     this.fistQuat(arms, _e.copy(_axis).negate(), _c.copy(_rad).negate(), _qc);
     // Sacar el rollo del bolsillo (take) y volver a él (stow); cortar: se aparta; apretar el extremo
     if (smp.phase === 'take' || smp.phase === 'holster' || smp.phase === 'stow') {
-      setArr(_a, POCKET);
+      setArr(_a, POCKET.bandage);
       _hand.lerpVectors(_a, _hand, smp.armsIn);
       this.fistQuat(arms, _e.copy(_axis).negate(), _d.set(-0.6, 0.2, -0.4).normalize(), _qd);
       _qc.slerp(_qd, 1 - smp.armsIn);
@@ -510,45 +511,50 @@ export const fpHealMethods = {
     setMedkitState(kit, smp.lid, !inHand);
     kit.updateMatrix();
     const K = KIT_DIMS;
-    // Puntos del estuche: encima por delante a la derecha (llegar), inyector en su goma y levantado
-    _p0.set(K.w * 0.3, K.h + 0.05, K.d * 0.55).applyMatrix4(kit.matrix);
-    _p1.set(0.005, K.h + 0.004, -0.012).applyMatrix4(kit.matrix);
-    _p2.set(0.01, K.h + 0.1, 0.01).applyMatrix4(kit.matrix);
-    // Giros de la mano: pinzar la tapa y coger el inyector con la palma abajo y el pulgar a la izquierda (a lo largo del
-    // estuche: la aguja hacia el meñique, a la derecha); clavarlo con el pulgar hacia fuera del antebrazo
-    // (la tapa, con la mano de lado: el pulgar hacia el fondo y la palma hacia la izquierda y abajo, sin tapar el estuche)
-    this.fistQuat(arms, _ft2.copy(_kz).negate().addScaledVector(_kx, -0.3), _ft3.copy(_kx).negate().addScaledVector(_ky, -0.8), _qPinch);
-    this.fistQuat(arms, _ft2.copy(_kx).negate(), _ft3.copy(_ky).negate(), _qSlot);
+    // La derecha trabaja siempre por el lado derecho del estuche (la tapa se abre hacia la izquierda): llegar, la
+    // lengüeta (la sigue hasta media apertura y la suelta), el inyector en su goma (a lo largo, la aguja al fondo) y
+    // levantado a la derecha
+    _p0.set(K.w / 2 + 0.07, K.h + 0.025, 0.01).applyMatrix4(kit.matrix);
+    _p1.set(-0.012, K.h + 0.004, 0).applyMatrix4(kit.matrix);
+    _p2.set(K.w / 2 + 0.03, K.h + 0.09, 0.01).applyMatrix4(kit.matrix);
+    // Giros: la mano llega de lado por la derecha, los dedos hacia la izquierda, la palma abajo y el pulgar hacia la
+    // cámara (el antebrazo queda a la derecha y abajo, no encima del estuche; la aguja hacia el meñique, al fondo); al
+    // clavarlo, el pulgar hacia fuera del antebrazo
+    this.fistQuat(arms, _ft2.copy(_kz), _ft3.copy(_ky).multiplyScalar(-1).addScaledVector(_kx, -0.25), _qPinch);
+    this.fistQuat(arms, _ft2.copy(_kz), _ft3.copy(_ky).negate(), _qSlot);
+    // Levantado: el inyector se inclina (pulgar arriba y hacia la cámara, la palma de frente): se ve de lado, no de punta
+    this.fistQuat(arms, _ft2.copy(_ky).multiplyScalar(0.8).addScaledVector(_kz, 0.6), _ft3.set(0.25, -0.1, 1), _qLift);
     const ph = smp.phase;
     const u = smp.phaseT;
     let grip = 'pinch';
     if (ph === 'holster' || ph === 'take') {
-      _hand.lerpVectors(setArr(_a, POCKET), _p0, smp.armsIn);
+      _hand.lerpVectors(setArr(_a, POCKET.medkit), _p0, smp.armsIn);
       _qc.copy(_qPinch);
       grip = 'relaxed';
     } else if (ph === 'open') {
-      _hand.lerpVectors(_p0, medkitTabPoint(kit, kit.matrix, _a), smooth(u / 0.3));
+      _hand.lerpVectors(_p0, medkitTabPoint(kit, kit.matrix, _a, Math.min(smp.lid, 0.55)), smooth(u / 0.3));
       _qc.copy(_qPinch);
+      if (smp.lid > 0.6) grip = 'open';
     } else if (ph === 'grab') {
-      _hand.lerpVectors(medkitTabPoint(kit, kit.matrix, _a), _p1, smooth(u / 0.45)).lerp(_p2, smooth((u - 0.45) / 0.55));
-      _qc.copy(_qPinch).slerp(_qSlot, smooth(u / 0.45));
+      _hand.lerpVectors(medkitTabPoint(kit, kit.matrix, _a, 0.55), _p1, smooth(u / 0.45)).lerp(_p2, smooth((u - 0.45) / 0.55));
+      _qc.copy(_qPinch).slerp(_qSlot, smooth(u / 0.45)).slerp(_qLift, smooth((u - 0.45) / 0.55));
       grip = u < 0.3 ? 'open' : 'fist';
     } else if (ph === 'inject') {
       this.injectPoint(arms, hp, _a, _b);
       _hand.lerpVectors(_p2, _a, smp.inject);
-      this.fistQuat(arms, _b, _ft3.set(-0.75, -0.15, -0.65), _qd);
-      _qc.copy(_qSlot).slerp(_qd, smp.inject);
+      this.fistQuat(arms, _b, _ft3.set(0.25, -0.1, 1), _qd); // la palma hacia la cámara: los dedos a la izquierda, la muñeca a la derecha
+      _qc.copy(_qLift).slerp(_qd, smp.inject);
       grip = 'fist';
     } else if (ph === 'close' && u < 0.5) {
       _hand.lerpVectors(_p2, _p1, smooth(u / 0.45));
-      _qc.copy(_qSlot);
+      _qc.copy(_qLift).slerp(_qSlot, smooth(u / 0.45));
       grip = 'fist';
     } else {
-      // Cerrar la tapa empujándola por la lengüeta, y abajo al bolsillo
-      medkitTabPoint(kit, kit.matrix, _a).addScaledVector(_ky, 0.012);
+      // Cerrar: espera la tapa por su lengüeta a media apertura y la baja; luego abajo al bolsillo
+      medkitTabPoint(kit, kit.matrix, _a, Math.min(smp.lid, 0.55)).addScaledVector(_ky, 0.01);
       _hand.lerpVectors(_p1, _a, ph === 'close' ? smooth((u - 0.5) / 0.2) : 1);
-      if (ph === 'stow') _hand.lerp(setArr(_b, POCKET), 1 - smp.armsIn);
-      _qc.copy(_qSlot);
+      if (ph === 'stow') _hand.lerp(setArr(_b, POCKET.medkit), 1 - smp.armsIn);
+      _qc.copy(_qPinch);
       grip = 'open';
     }
     this.placeRight(arms, hp, _hand, _qc);

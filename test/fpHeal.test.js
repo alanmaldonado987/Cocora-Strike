@@ -140,7 +140,7 @@ test('botiquín: el estuche en la palma, la tapa se abre, el inyector sale en la
   const hp = rig._healProps;
   assert.ok(hp.kit.visible);
   frame(rig, healing('medkit', ph.grab.from * DUR + 0.01));
-  assert.ok(hp.kit.userData.parts.hinge.rotation.x < -1.5, 'tapa abierta');
+  assert.ok(hp.kit.userData.parts.hinge.rotation.z > 1.5, 'tapa abierta');
   frame(rig, healing('medkit', (ph.inject.from + (ph.inject.to - ph.inject.from) * 0.6) * DUR));
   assert.ok(hp.injector.visible, 'inyector en la mano');
   assert.equal(hp.kit.userData.parts.slot.visible, false, 'ya no está en su goma');
@@ -155,7 +155,7 @@ test('botiquín: el estuche en la palma, la tapa se abre, el inyector sale en la
   assert.ok(dist < 0.1, `punta junto al antebrazo (${dist.toFixed(3)} m del eje)`);
   frame(rig, healing('medkit', ph.close.to * DUR));
   assert.equal(hp.injector.visible, false, 'devuelto');
-  assert.ok(Math.abs(hp.kit.userData.parts.hinge.rotation.x) < 0.05, 'tapa cerrada');
+  assert.ok(Math.abs(hp.kit.userData.parts.hinge.rotation.z) < 0.05, 'tapa cerrada');
 });
 
 test('avisos de sonido: cada uno una vez y en orden mientras se cura', () => {
@@ -209,4 +209,32 @@ test('una venda nueva sustituye a la puesta (se ve enrollarse desde cero); el bo
   const wrap = phase('bandage', 'wrap');
   for (let t = 0; t < (wrap.from + 0.05) * DUR; t += 1 / 60) frame(rig, healing('bandage', t));
   assert.ok(hp.wrap.userData.amount < 0.3, `empieza de cero (${hp.wrap.userData.amount})`);
+});
+
+test('botiquín legible: estuche, tapa, inyector y pinchazo a la vista; al abrir, sacar y cerrar el antebrazo derecho no tapa el estuche', () => {
+  const rig = fakeRig();
+  rig.camera.aspect = 16 / 9;
+  rig.camera.updateProjectionMatrix();
+  const ph = Object.fromEntries(HEAL_PHASES.medkit.map((p) => [p.name, p]));
+  const ndc = (v) => v.clone().applyMatrix4(rig.camera.projectionMatrix);
+  const inView = (v, m = 0.92) => { const p = ndc(v); return Math.abs(p.x) < m && Math.abs(p.y) < m; };
+  let covered = 0;
+  let n = 0;
+  for (let t = ph.open.from * DUR; t < ph.close.to * DUR; t += 1 / 60) {
+    frame(rig, healing('medkit', t));
+    const hp = rig._healProps;
+    const kit = ndc(hp.kit.position);
+    assert.ok(inView(hp.kit.position, 0.8), `estuche a la vista en ${t.toFixed(2)} s (${kit.x.toFixed(2)}, ${kit.y.toFixed(2)})`);
+    // El antebrazo derecho (codo → muñeca, en pantalla) no pasa por encima del estuche
+    const wr = ndc(rig.camera.worldToLocal(arms.rightHand.getWorldPosition(new THREE.Vector3())));
+    const el = ndc(rig.camera.worldToLocal(arms.bones.get('RightForeArm').getWorldPosition(new THREE.Vector3())));
+    const seg = new THREE.Line3(new THREE.Vector3(el.x, el.y, 0), new THREE.Vector3(wr.x, wr.y, 0));
+    const near = seg.closestPointToPoint(new THREE.Vector3(kit.x, kit.y, 0), true, new THREE.Vector3());
+    if (rig._healSmp.phase === 'inject' && rig._healSmp.inject > 0.9) assert.ok(inView(hp.injector.position), `pinchazo a la vista en ${t.toFixed(2)} s`);
+    // (al pincharse la mano va al antebrazo, bajo el estuche: ahí lo que cuenta es ver el pinchazo)
+    if (rig._healSmp.phase === 'inject') continue;
+    n++;
+    if (Math.hypot(near.x - kit.x, (near.y - kit.y) * 9 / 16) < 0.12) covered++;
+  }
+  assert.ok(covered / n < 0.15, `la derecha cruza por delante del estuche en ${covered} de ${n} fotogramas`);
 });

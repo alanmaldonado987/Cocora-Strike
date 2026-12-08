@@ -458,8 +458,9 @@ export function createStripPiece(mats, name, tape = false) {
 }
 
 /**
- * Botiquín (estuche de tela): cuerpo, tapa en bisagra (el canto de atrás, −Z), cruz, cremallera, interior y un inyector
- * dentro. Origen en el centro de la base; +Y arriba, +Z hacia delante (la tapa se abre hacia atrás).
+ * Botiquín (estuche de tela): cuerpo, tapa en bisagra (el canto izquierdo, −X), cruz, cremallera, interior y un inyector
+ * dentro (a lo largo, la aguja hacia −Z). Origen en el centro de la base; +Y arriba, +Z hacia delante. La tapa se abre
+ * hacia la izquierda tirando de su lengüeta del canto derecho: la mano derecha la abre desde su lado sin tapar el estuche.
  * @param {ReturnType<typeof healMaterials>} mats
  */
 export function createMedkitModel(mats) {
@@ -483,32 +484,32 @@ export function createMedkitModel(mats) {
     zip.add(t);
   }
   zip.position.y = K.h - 0.001;
-  // Asa de tela delante
+  // Lengüeta de tela en el canto derecho
   const tab = mesh(G.box, mats.kitDark, 'kit_tab');
-  tab.scale.set(0.03, 0.012, 0.006);
-  tab.position.set(0, K.h - 0.006, K.d / 2 + 0.003);
-  // Tapa: bisagra en el canto de atrás de arriba
+  tab.scale.set(0.006, 0.012, 0.03);
+  tab.position.set(K.w / 2 + 0.003, K.h - 0.006, 0);
+  // Tapa: bisagra en el canto izquierdo de arriba
   const hinge = new THREE.Group();
   hinge.name = 'kit_hinge';
-  hinge.position.set(0, K.h, -K.d / 2);
+  hinge.position.set(-K.w / 2, K.h, 0);
   const lid = mesh(G.kitLid, mats.kit, 'kit_lid');
-  lid.position.set(0, K.lid / 2, K.d / 2);
+  lid.position.set(K.w / 2, K.lid / 2, 0);
   const crossA = mesh(G.box, mats.cross, 'kit_cross');
   crossA.scale.set(0.044, 0.002, 0.014);
-  crossA.position.set(0, K.lid + 0.0005, K.d / 2);
+  crossA.position.set(K.w / 2, K.lid + 0.0005, 0);
   const crossB = mesh(G.box, mats.cross, 'kit_cross');
   crossB.scale.set(0.014, 0.002, 0.044);
   crossB.position.copy(crossA.position);
   // Por dentro de la tapa (se ve abierta): forro oscuro con una goma
   const liner = mesh(G.box, mats.kitDark, 'kit_liner');
   liner.scale.set(K.w - 0.012, 0.002, K.d - 0.012);
-  liner.position.set(0, -0.0005, K.d / 2);
+  liner.position.set(K.w / 2, -0.0005, 0);
   hinge.add(lid, crossA, crossB, liner);
   // Inyector en su goma dentro del estuche (se ve con la tapa abierta mientras no está en la mano)
   const slot = createInjectorModel(mats);
   slot.name = 'kit_slot_injector';
-  slot.rotation.z = Math.PI / 2;
-  slot.position.set(0.005, K.h - 0.004, -0.012);
+  slot.rotation.x = -Math.PI / 2; // a lo largo, la aguja hacia el fondo
+  slot.position.set(-0.012, K.h - 0.004, 0);
   g.add(body, inner, zip, tab, hinge, slot);
   g.userData.parts = { hinge, slot, inner };
   return g;
@@ -523,22 +524,24 @@ export function createMedkitModel(mats) {
 export function setMedkitState(kit, lid, injectorInside) {
   const p = kit.userData.parts;
   const l = lid < 0 ? 0 : lid > 1 ? 1 : lid;
-  p.hinge.rotation.x = -LID_OPEN_RAD * l;
+  p.hinge.rotation.z = LID_OPEN_RAD * l;
   // Dentro solo se ve con la tapa algo abierta (cerrada no se dibuja: menos piezas)
   p.slot.visible = injectorInside && l > 0.05;
   p.inner.visible = l > 0.05;
 }
 
-const _X = new THREE.Vector3(1, 0, 0);
+const _Z = new THREE.Vector3(0, 0, 1);
 /**
- * Lengüeta de la tapa (su canto de delante) con `matrix` del estuche (la de la cámara o la del mundo): sigue a la tapa.
+ * Lengüeta de la tapa (su canto derecho) con `matrix` del estuche (la de la cámara o la del mundo): sigue a la tapa.
  * @param {THREE.Object3D} kit
  * @param {THREE.Matrix4} matrix
  * @param {THREE.Vector3} out
+ * @param {number} [lid] tapa abierta (0..1) para la que se quiere el punto; sin dar, la de ahora
  */
-export function medkitTabPoint(kit, matrix, out) {
+export function medkitTabPoint(kit, matrix, out, lid) {
   const h = kit.userData.parts.hinge;
-  return out.set(0, KIT_DIMS.lid + 0.006, KIT_DIMS.d + 0.006).applyAxisAngle(_X, h.rotation.x).add(h.position).applyMatrix4(matrix);
+  const a = lid === undefined ? h.rotation.z : LID_OPEN_RAD * lid;
+  return out.set(KIT_DIMS.w + 0.006, KIT_DIMS.lid + 0.006, 0).applyAxisAngle(_Z, a).add(h.position).applyMatrix4(matrix);
 }
 
 /**

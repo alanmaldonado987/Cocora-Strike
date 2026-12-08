@@ -157,7 +157,8 @@ export function sampleHeal(item, t, durS, out) {
   const close = phaseProgress(phases, 'close', f);
   const inject = phaseProgress(phases, 'inject', f);
   out.kit = f >= take.from ? 1 : 0;
-  out.lid = smooth(phaseProgress(phases, 'open', f)) * (1 - smooth((close - 0.45) / 0.55));
+  // (la mano llega primero a la lengüeta: la tapa empieza a abrirse pasado un 30 % de la fase)
+  out.lid = smooth((phaseProgress(phases, 'open', f) - 0.3) / 0.7) * (1 - smooth((close - 0.45) / 0.55));
   out.grab = smooth(phaseProgress(phases, 'grab', f));
   const grab = phaseProgress(phases, 'grab', f);
   out.injector = grab >= 0.45 && close < 0.5 ? 1 : 0;

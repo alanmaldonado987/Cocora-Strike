@@ -164,7 +164,12 @@ export function measureWeapon(root, slot) {
   const support = handgun
     ? { x: 0.03, y: gripY, z: gripZ, style: 'side' }
     : { x: 0, y: sb - 0.018, z: szz, style: 'under' };
-  const out = { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
+  // Hasta dónde puede retroceder el apoyo (armas largas, tercera persona: el brazo estirado no llega) sin salir de la
+  // panza plana del guardamanos: el cargador o la bomba colgante cortan el tramo (con media palma de margen)
+  let backI = si;
+  if (!handgun && Number.isFinite(bot[si])) while (backI > 0 && Number.isFinite(bot[backI - 1]) && Math.abs(bot[backI - 1] - bot[si]) <= 0.03) backI--;
+  const supportBackZ = Math.min(szz, zAt(backI) + 0.04);
+  const out = { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, supportBackZ, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
   // Miras de hierro y riel conocidos (ironSights.js): mandan sobre lo medido con rayos
   const iron = root.userData.ironLine;
   if (iron) {

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { keepShoulderBelow } from '../client/js/player/boneIK.js';
+import { keepShoulderBelow, slideToReach } from '../client/js/player/boneIK.js';
 
 /** Cámara girada y movida, un padre común (el rig) y el grupo del hombro con el brazo colgando de él. */
 function rig(armCam) {
@@ -61,4 +61,37 @@ test('keepShoulderBelow: con pendiente, el límite baja con la distancia (borde 
 test('keepShoulderBelow: sin huesos no hace nada', () => {
   const { cam } = rig([0, 0, -0.1]);
   assert.equal(keepShoulderBelow(new Map(), 'Left', cam, -0.12), 0);
+});
+
+// Mano de apoyo en tercera persona (soldierAvatar): con el brazo estirado no llegaba al guardamanos de las armas largas
+// (escopeta, M4, AK, AWM, M249: la muñeca se quedaba 6-20 cm corta, flotando bajo el arma); se desliza hacia atrás por el
+// eje del cañón hasta donde llega el brazo, sobre el arma.
+test('slideToReach: sin tocar si el brazo llega', () => {
+  const out = new THREE.Vector3();
+  const t = slideToReach(new THREE.Vector3(0, 0, 0.4), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 0.47, 0.2, out);
+  assert.equal(t, 0);
+  assert.deepEqual(out.toArray(), [0, 0, 0.4]);
+});
+
+test('slideToReach: atrás por el eje hasta el alcance justo', () => {
+  const out = new THREE.Vector3();
+  const sh = new THREE.Vector3(-0.15, 0.1, 0);
+  const axis = new THREE.Vector3(0.1, 0, 1).normalize();
+  const t = slideToReach(new THREE.Vector3(0, 0, 0.6), sh, axis, 0.47, 0.3, out);
+  assert.ok(t < 0 && t > -0.3, `t ${t}`);
+  assert.ok(Math.abs(out.distanceTo(sh) - 0.47) < 1e-6, `dist ${out.distanceTo(sh)}`);
+  // sobre el eje
+  const d = out.clone().sub(new THREE.Vector3(0, 0, 0.6));
+  assert.ok(d.clone().cross(axis).length() < 1e-9);
+});
+
+test('slideToReach: como mucho maxBack, y sin alcance posible al punto más cercano del eje', () => {
+  const out = new THREE.Vector3();
+  const t = slideToReach(new THREE.Vector3(0, 0, 1.2), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 0.47, 0.2, out);
+  assert.ok(Math.abs(t + 0.2) < 1e-9);
+  assert.ok(Math.abs(out.z - 1.0) < 1e-9);
+  // El eje pasa a 0.6 m del hombro: no llega nunca; va al punto más cercano (sin pasar de maxBack)
+  const t2 = slideToReach(new THREE.Vector3(0.6, 0, 0.3), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 0.47, 1, out);
+  assert.ok(Math.abs(t2 + 0.3) < 1e-9, `t2 ${t2}`);
+  assert.ok(Math.abs(out.z) < 1e-9);
 });

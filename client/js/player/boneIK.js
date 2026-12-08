@@ -83,6 +83,32 @@ export function keepShoulderBelow(bones, prefix, view, maxY, slope = 0) {
   return drop;
 }
 
+/**
+ * Punto de apoyo al alcance del brazo: si `target` queda a más de `reach` del hombro, lo desliza hacia atrás por `axis`
+ * (unitario; el cañón del arma) lo justo para que llegue, como mucho `maxBack` (m); si ningún punto del eje llega, al
+ * más cercano al hombro (con el mismo tope). Así la mano se queda sobre el arma en vez de flotar donde el brazo estirado
+ * se queda corto. Devuelve el desplazamiento por el eje (≤ 0).
+ * @param {THREE.Vector3} target
+ * @param {THREE.Vector3} shoulder
+ * @param {THREE.Vector3} axis
+ * @param {number} reach
+ * @param {number} maxBack
+ * @param {THREE.Vector3} out
+ */
+export function slideToReach(target, shoulder, axis, reach, maxBack, out) {
+  out.copy(target);
+  _rS.subVectors(target, shoulder);
+  const d2 = _rS.lengthSq();
+  if (d2 <= reach * reach) return 0;
+  const b = _rS.dot(axis);
+  const disc = b * b - d2 + reach * reach;
+  // Raíz mayor (la menos atrás) de |P + axis·t| = reach; sin raíces, el punto más cercano del eje (t = −b)
+  let t = disc >= 0 ? -b + Math.sqrt(disc) : -b;
+  t = clamp(t, -maxBack, 0);
+  out.addScaledVector(axis, t);
+  return t;
+}
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /**

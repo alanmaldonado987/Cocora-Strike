@@ -15,7 +15,9 @@ import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVis
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
-import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole } from './boneIK.js';
+import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, slideToReach } from './boneIK.js';
+import { measureWeapon } from './weaponAnchors.js';
+import { withTempBoundsTrees } from '../world/raycastAccel.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
@@ -378,6 +380,44 @@ const _ankle = new THREE.Vector3();
 const _toe = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _side = new THREE.Vector3();
+const _supShoulder = new THREE.Vector3();
+const _supElbow = new THREE.Vector3();
+const _supAxis = new THREE.Vector3();
+const _supOut = new THREE.Vector3();
+/**
+ * Mano de apoyo de las armas largas (paso 5 de animate): fracción del brazo estirado que se usa para llegar y hasta dónde
+ * puede retroceder el apoyo por el cañón (su z en el arma no baja de SUPPORT_MIN_Z m ni de SUPPORT_MIN_FRAC del medido:
+ * delante del cargador).
+ */
+const SUPPORT_REACH = 0.97;
+/** Centro de la palma bajo la panza del guardamanos (m; el mismo margen que el apoyo medido de weaponAnchors). */
+const SUPPORT_PALM_BELOW = 0.018;
+/** Armas cuyo apoyo de tercera persona se mide en su geometría (las demás siguen con forendGripPos). */
+const TP_MEASURED_SUPPORT = new Set(['smg', 'shotgun', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60']);
+/** Apoyo medido por geometría (ranura + primera malla: los clones del mismo modelo comparten la medida). */
+const _tpSupport = new Map();
+/**
+ * Apoyo de la mano izquierda en tercera persona, medido una vez con rayos (weaponAnchors.measureWeapon): punto bajo la
+ * panza del guardamanos, hasta dónde puede retroceder (backZ) y la panza a cada z. null si no se pudo medir.
+ * @param {THREE.Object3D} weapon
+ * @param {string} slot
+ */
+function tpSupportOf(weapon, slot) {
+  let s = weapon.userData.tpSupport;
+  if (s !== undefined) return s;
+  let key = null;
+  weapon.traverse((o) => {
+    if (!key && o.isMesh) key = `${slot}|${o.geometry.uuid}`;
+  });
+  s = key ? _tpSupport.get(key) : null;
+  if (key && s === undefined) {
+    const a = withTempBoundsTrees(weapon, () => measureWeapon(weapon, slot));
+    s = a && a.support.style === 'under' ? { y: a.support.y, z: a.support.z, backZ: a.supportBackZ, botAt: a.botAt } : null;
+    if (s) _tpSupport.set(key, s); // (sin medida: solo esta instancia queda sin apoyo medido)
+  }
+  weapon.userData.tpSupport = s ?? null;
+  return weapon.userData.tpSupport;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Poses procedurales compartidas por el jugador y la tripulación de las aeronaves (misma calibración).
@@ -1115,12 +1155,34 @@ export function createSoldierAvatar(
     //    la muñeca caía en el guardamanos y la mano colgaba suelta por debajo
     if (armed && fg && leftHand) {
       weapon.updateWorldMatrix(true, false);
-      _target.copy(reloading ? reloadSample.hand : fg);
-      weapon.localToWorld(_target);
       const orientLeft = !reloading && tpl.leftHandRel;
+      // Armas largas: apoyo medido en la panza real del guardamanos (weaponAnchors; el forendGripPos genérico quedaba
+      // ~5 cm por debajo: la mano flotaba bajo el arma, también en los jugadores remotos)
+      const sup = orientLeft && TP_MEASURED_SUPPORT.has(st.activeWeapon) ? tpSupportOf(weapon, st.activeWeapon) : null;
+      if (sup) _target.set(0, sup.y, sup.z);
+      else _target.copy(reloading ? reloadSample.hand : fg);
+      weapon.localToWorld(_target);
+      _pA.set(0, 0, 0);
       if (orientLeft) {
         weapon.getWorldQuaternion(_qb).multiply(tpl.leftHandRel);
         if (tpl.palmL) _target.sub(_pA.copy(tpl.palmL).multiplyScalar(leftHand.getWorldScale(_vA).x).applyQuaternion(_qb));
+      }
+      // Con el brazo estirado la muñeca no llegaba (M4, AK, AWM, M249, escopeta: 6-20 cm corta): el apoyo retrocede por
+      // el cañón hasta donde llega el brazo, sin salir de la panza del guardamanos (sup.backZ: delante del cargador)
+      if (sup) {
+        bones.get('LeftArm').getWorldPosition(_supShoulder);
+        bones.get('LeftForeArm').getWorldPosition(_supElbow);
+        leftHand.getWorldPosition(_supOut);
+        const reach = (_supShoulder.distanceTo(_supElbow) + _supElbow.distanceTo(_supOut)) * SUPPORT_REACH;
+        _supAxis.set(0, 0, 1).transformDirection(weapon.matrixWorld);
+        const sc = weapon.getWorldScale(_vA).z;
+        const t = slideToReach(_target, _supShoulder, _supAxis, reach, Math.max(0, sup.z - sup.backZ) * sc, _supOut);
+        if (t < 0) {
+          const z = sup.z + t / sc;
+          const b = sup.botAt(z);
+          _target.set(0, Number.isFinite(b) ? b - SUPPORT_PALM_BELOW : sup.y, z);
+          weapon.localToWorld(_target).sub(_pA);
+        }
       }
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _target, st.aimBlend);
       if (orientLeft) slerpBoneToWorldQuat(leftHand, _qb, st.aimBlend);

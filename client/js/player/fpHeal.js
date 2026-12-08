@@ -112,6 +112,88 @@ const smooth = (x) => {
 };
 const setArr = (v, a) => v.set(a[0], a[1], a[2]);
 
+/** Antebrazo izquierdo (la articulación del codo) y su mano en los rigs de los packs (cada autor los nombra a su modo). */
+const FORE_RE = /^(L_elbow|LeftForeArm|L_Forearm)/;
+const HAND_RE = /^(L_wrist|LeftHand|L_Hand)/;
+/** Huesos que mueven la manga del antebrazo (el rifle reparte el antebrazo en huesos de giro). */
+const SLEEVE_RE = /^(L_elbow|LeftForeArm|L_Forearm|L_Foretwist)/;
+/** Venda puesta de cada rig de pack (null: sin antebrazo usable). */
+const _rigWraps = new WeakMap();
+
+/**
+ * La venda puesta en el antebrazo izquierdo de un rig con su propio brazo (los packs de cada arma): el hueso de la manga
+ * con más vértices (en el rifle, el de giro junto a la muñeca), la recta codo → muñeca en su espacio, el perfil medido y
+ * la misma tira que en los brazos del pack, terminada y con su esparadrapo. null si no hay antebrazo usable; undefined si
+ * aún no se puede medir (el rig sin pose).
+ * @param {THREE.Object3D} root raíz del rig (en la escena del arma)
+ * @param {THREE.Camera} camera
+ */
+export function buildRigBandage(root, camera) {
+  let elbow = null;
+  root.traverse((o) => {
+    if (!elbow && o.isBone && FORE_RE.test(o.name)) elbow = o;
+  });
+  const hand = elbow?.children.find((c) => c.isBone && HAND_RE.test(c.name));
+  if (!elbow || !hand) return null;
+  // El hueso de la manga con más vértices y su malla
+  let bone = null;
+  let skin = null;
+  let pts = null;
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    for (const b of o.skeleton.bones) {
+      if (!SLEEVE_RE.test(b.name)) continue;
+      const p = limbPointsFromSkin(o, b, 0.5);
+      if (!pts || p.length > pts.length) {
+        pts = p;
+        bone = b;
+        skin = o;
+      }
+    }
+  });
+  if (!bone || !skin || pts.length / 3 < 60) return null;
+  // Con el rig aún sin pose (matrices nulas o no válidas: recién cargado o guardado) no se mide: se reintenta luego
+  root.updateWorldMatrix(true, true);
+  if (!(Math.abs(bone.matrixWorld.determinant()) > 1e-12)) return undefined;
+  const o0 = bone.worldToLocal(elbow.getWorldPosition(new THREE.Vector3()));
+  const w0 = bone.worldToLocal(hand.getWorldPosition(new THREE.Vector3()));
+  const len = o0.distanceTo(w0);
+  if (!Number.isFinite(len)) return undefined;
+  if (len < 1e-6) return null;
+  const axis = w0.clone().sub(o0).normalize();
+  for (let i = 0; i < pts.length; i += 3) {
+    pts[i] -= o0.x;
+    pts[i + 1] -= o0.y;
+    pts[i + 2] -= o0.z;
+  }
+  const unitsPerM = camera.getWorldScale(new THREE.Vector3()).x / bone.getWorldScale(new THREE.Vector3()).x;
+  const profile = measureLimbProfile(pts, axis.toArray(), 0, len, { q: 0.95 });
+  const geo = buildWrapGeometry(profile, { tStart: len * WRAP_SPAN[0], tEnd: len * WRAP_SPAN[1], turns: BANDAGE_TURNS, scale: unitsPerM });
+  // Materiales propios (el rig los libera con los suyos al descargarse)
+  const mats = healMaterials('fp');
+  const group = new THREE.Group();
+  group.name = 'heal_wrap_group';
+  group.position.copy(o0);
+  const wrap = createWrapMesh(geo, mats.gauze.clone());
+  setWrapAmount(wrap, 0);
+  const tapeEnd = createStripPiece(mats, 'heal_tape_end', true);
+  tapeEnd.material = mats.tape.clone();
+  const end = geo.userData.end;
+  _a.copy(end.pos).addScaledVector(end.tangent, -0.012 * unitsPerM);
+  _b.copy(end.pos).addScaledVector(end.tangent, 0.026 * unitsPerM);
+  placeStrip(tapeEnd, _a, _b, geo.userData.axis, 0.028 * unitsPerM, 0.0012 * unitsPerM);
+  tapeEnd.position.addScaledVector(end.normal, 0.0012 * unitsPerM);
+  tapeEnd.visible = false;
+  group.add(wrap, tapeEnd);
+  bone.add(group);
+  // El extremo hacia arriba y hacia la cámara en la pose de ahora
+  camera.getWorldQuaternion(_qa);
+  _b.set(0, 1, 0.5).applyQuaternion(_qa).applyQuaternion(bone.getWorldQuaternion(_qd).invert());
+  _b.addScaledVector(axis, -_b.dot(axis));
+  group.quaternion.setFromAxisAngle(axis, Math.atan2(_b.dot(_c.fromArray(profile.v)), _b.dot(_d.fromArray(profile.u))));
+  return { bone, group, wrap, tapeEnd, on: false };
+}
+
 /** Medidas de la venda, el estuche y el inyector sobre un rig de brazos del pack (una vez por rig). */
 function buildHealProps(arms, camera) {
   const mats = healMaterials('fp');
@@ -187,7 +269,7 @@ export const fpHealMethods = {
     this._healSmp ??= createHealSample();
     const dur = Math.max(0.2, (info.healDurationMs || HEAL_CONFIG.durationMs || 2000) / 1000);
     // Conduciendo o sin vista (muerto, tercera persona): se corta en el acto, sin salida
-    const blocked = Boolean(info.driving) || !info.visible;
+    const blocked = Boolean(info.driving) || Boolean(info.mount) || !info.visible;
     const healing = Boolean(info.isHealing) && !blocked;
     const prevT = s.mode === 'active' ? s.t : 0;
     const ev = stepHealState(s, healing, info.healItem, healing ? info.healProgress ?? -1 : 0, dur, dt);
@@ -226,6 +308,37 @@ export const fpHealMethods = {
         setWrapAmount(hp.wrap, 0);
         hp.tapeEnd.visible = false;
       }
+    }
+    // Venda que se está poniendo: la del arma que se sacará después, preparada ya (el pack está guardado)
+    if (ev === 'start' && s.item === 'bandage') this.packBandageFor(this.activePack);
+    this.syncPackBandage();
+  },
+
+  /** Venda puesta del rig de un pack (creada la primera vez; null si su brazo no sirve). */
+  packBandageFor(rig) {
+    if (!rig?.root || _rigWraps.has(rig)) return (rig && _rigWraps.get(rig)) || null;
+    const w = buildRigBandage(rig.root, this.camera);
+    if (w === undefined) return null;
+    _rigWraps.set(rig, w);
+    if (w) (this._packWraps ??= []).push(w);
+    return w;
+  },
+
+  /**
+   * La venda puesta también en el brazo del pack del arma en la mano (los packs traen su propio brazo): mientras dure,
+   * en el que se vea; al quitarse, en todos.
+   */
+  syncPackBandage() {
+    const on = (this._healProps?.keepLeft ?? 0) > 0;
+    if (on) this.packBandageFor(this.activePack);
+    const list = this._packWraps;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const w = list[i];
+      if (w.on === on) continue;
+      w.on = on;
+      setWrapAmount(w.wrap, on ? 1 : 0);
+      w.tapeEnd.visible = on;
     }
   },
 
@@ -284,6 +397,7 @@ export const fpHealMethods = {
     hp.keepLeft = 0;
     setWrapAmount(hp.wrap, 0);
     hp.tapeEnd.visible = false;
+    this.syncPackBandage();
   },
 
   /** Compatibilidad (viewmodel y fpDrive lo llaman al conducir): oculta los objetos de curarse. */

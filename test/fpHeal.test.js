@@ -238,3 +238,45 @@ test('botiquín legible: estuche, tapa, inyector y pinchazo a la vista; al abrir
   }
   assert.ok(covered / n < 0.15, `la derecha cruza por delante del estuche en ${covered} de ${n} fotogramas`);
 });
+
+test('venda puesta en el brazo propio de cada pack de arma: se encuentra el antebrazo y la tira lo rodea', async () => {
+  const { buildRigBandage } = await import('../client/js/player/fpHeal.js');
+  const files = fs.readdirSync(FP_DIR).filter((f) => f.endsWith('.glb') && f !== 'arms.glb');
+  const sinBrazo = [];
+  for (const f of files) {
+    const buf = fs.readFileSync(new URL(f, FP_DIR));
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    loader.register(() => ({ name: 'node_textures', loadTexture: () => Promise.resolve(new THREE.Texture()) }));
+    const gltf = await loader.parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+    const camera = new THREE.PerspectiveCamera();
+    const root = new THREE.Group();
+    root.add(gltf.scene);
+    camera.add(root);
+    camera.updateMatrixWorld(true);
+    const w = buildRigBandage(root, camera);
+    if (!w) {
+      sinBrazo.push(f);
+      continue;
+    }
+    setWrapAmountFor(w);
+    assert.ok(w.wrap.visible && w.tapeEnd.visible, f);
+    // El centro de la tira, cerca de la recta del antebrazo (a menos de un tercio de su largo)
+    root.updateMatrixWorld(true);
+    const lead = w.wrap.geometry.userData.lead(0.5, new THREE.Vector3()).applyMatrix4(w.wrap.matrixWorld);
+    let elbow = null;
+    root.traverse((o) => { if (!elbow && o.isBone && /^(L_elbow|LeftForeArm|L_Forearm)/.test(o.name)) elbow = o; });
+    const hand = elbow.children.find((c) => c.isBone && /^(L_wrist|LeftHand|L_Hand)/.test(c.name));
+    const e = elbow.getWorldPosition(new THREE.Vector3());
+    const h = hand.getWorldPosition(new THREE.Vector3());
+    const len = e.distanceTo(h);
+    const d = new THREE.Line3(e, h).closestPointToPoint(lead, true, new THREE.Vector3()).distanceTo(lead);
+    assert.ok(d < len / 3, `${f}: venda a ${(d / len).toFixed(2)} del antebrazo`);
+  }
+  assert.deepEqual(sinBrazo, [], 'packs sin antebrazo usable');
+});
+
+function setWrapAmountFor(w) {
+  w.wrap.userData.amount = 1;
+  w.wrap.visible = true;
+  w.tapeEnd.visible = true;
+}

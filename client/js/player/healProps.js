@@ -62,11 +62,12 @@ export function measureLimbProfile(points, axis, t0, t1, opts = {}) {
     p.set(points[k], points[k + 1], points[k + 2]);
     const t = p.dot(ax);
     const fi = ((t - t0) / (t1 - t0)) * nT;
-    if (fi < -0.5 || fi > nT - 0.5) continue;
+    if (!(fi >= -0.5 && fi <= nT - 0.5)) continue; // (también los puntos no válidos)
     const i = Math.min(nT - 1, Math.max(0, Math.round(fi - 0.5 + 1e-9)));
     const x = p.dot(u);
     const y = p.dot(v);
     const j = ((Math.round(((Math.atan2(y, x) + Math.PI) / (Math.PI * 2)) * nA) % nA) + nA) % nA;
+    if (!(j >= 0 && j < nA)) continue;
     cells[i * nA + j].push(Math.hypot(x, y));
   }
   const q = opts.q ?? 0.85;

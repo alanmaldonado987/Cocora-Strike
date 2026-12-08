@@ -114,6 +114,9 @@ export function createTpHeal(o) {
   const armL = bones.get('LeftArm');
   const armR = bones.get('RightArm');
   const ok = Boolean(handR && handL && foreL && foreR && armL && armR && fistR && fistL);
+  /** Cuerpo sin dedos (sin puños medidos): sin IK, el objeto en la mano izquierda (como antes) y el arma guardada. */
+  const simple = !ok && Boolean(handL);
+  let simpleProp = null;
   const st = createHealState();
   const smp = createHealSample();
   let item = 'medkit';
@@ -264,7 +267,7 @@ export function createTpHeal(o) {
      * @param {number} durS
      */
     step(dt, healing, dead, durS) {
-      const ev = stepHealState(st, healing && ok, item, -1, durS, dt);
+      const ev = stepHealState(st, healing && (ok || simple), item, -1, durS, dt);
       if (ev === 'start') wrapAngleSet = false;
       if (st.mode === 'active') sampleHeal(st.item, st.t, st.dur, smp);
       // Una venda nueva sustituye a la que hubiera
@@ -306,7 +309,16 @@ export function createTpHeal(o) {
     },
     /** Reanimando a un compañero (de rodillas): el estuche cerrado en la mano izquierda (el de curarse). */
     setRevive(on) {
-      if (!ok || (!on && !p)) return;
+      if (!ok) {
+        if (!simple || (!on && !simpleProp)) return;
+        const g = ensureSimple();
+        g.visible = on;
+        g.userData.kit.visible = true;
+        g.userData.roll.visible = false;
+        setMedkitState(g.userData.kit, 0, false);
+        return;
+      }
+      if (!on && !p) return;
       p ??= build();
       if (!p || st.mode !== 'idle') return;
       p.kit.visible = on;
@@ -324,7 +336,14 @@ export function createTpHeal(o) {
      * @param {{ right: string, left: string }} grips
      */
     apply(prone, grips) {
-      if (st.mode === 'idle' || !ok) return null;
+      if (st.mode === 'idle') {
+        if (simpleProp) simpleProp.visible = false;
+        return null;
+      }
+      if (!ok) {
+        if (simple) applySimple();
+        return null;
+      }
       p ??= build();
       if (!p) return null;
       const exitK = st.mode === 'exit' ? smooth(st.exitT / HEAL_EXIT_S) : 0;
@@ -366,6 +385,7 @@ export function createTpHeal(o) {
       return grips;
     },
     dispose() {
+      simpleProp?.removeFromParent();
       if (!p) return;
       p.group.removeFromParent();
       p.tail.removeFromParent();
@@ -374,6 +394,30 @@ export function createTpHeal(o) {
       p.kit.removeFromParent();
     }
   };
+
+  /** Sin dedos: el rollo o el estuche (abriéndose) en la mano izquierda mientras dura, sin IK. */
+  function ensureSimple() {
+    if (!simpleProp) {
+      const mats = healMaterials('tp', o.makeMat, o.markShared);
+      simpleProp = new THREE.Group();
+      simpleProp.name = 'heal_simple';
+      const sL = root.getWorldScale(_sc).x / handL.getWorldScale(_sc).x;
+      simpleProp.scale.setScalar(sL);
+      simpleProp.userData.kit = createMedkitModel(mats);
+      simpleProp.userData.roll = createRollModel(mats);
+      simpleProp.add(simpleProp.userData.kit, simpleProp.userData.roll);
+      handL.add(simpleProp);
+    }
+    return simpleProp;
+  }
+  function applySimple() {
+    ensureSimple();
+    simpleProp.visible = st.mode === 'active' && smp.lower > 0.6 && smp.armsIn > 0.1;
+    simpleProp.userData.kit.visible = st.item === 'medkit';
+    simpleProp.userData.roll.visible = st.item === 'bandage';
+    if (st.item === 'medkit') setMedkitState(simpleProp.userData.kit, smp.lid, smp.injector <= 0);
+    else setRollAmount(simpleProp.userData.roll, smp.wound);
+  }
 
   /** Venda: la derecha da las vueltas con el rollo; la tira crece; se corta y se aprieta. */
   function bandageRight(pose, w, pole) {

@@ -190,3 +190,16 @@ test('tercera persona: al terminar, las manos vuelven a la pose del clip sin sal
     if (item === 'bandage') assert.equal(s.root.getObjectByName('heal_wrap').userData.amount, 1, 'la venda sigue puesta');
   }
 });
+
+test('cuerpo sin dedos: sin IK, pero el arma se guarda y el objeto se ve en la mano izquierda', () => {
+  const s = makeSoldier();
+  const heal = createTpHeal({ ...s, fistR: null, fistL: null });
+  heal.setItem('medkit');
+  run(heal, 0.6, true);
+  assert.equal(heal.hidesWeapon(), true);
+  const g = s.root.getObjectByName('heal_simple');
+  assert.ok(g?.visible && g.userData.kit.visible, 'el estuche en la mano');
+  run(heal, DUR, true);
+  run(heal, 0.3, false);
+  assert.equal(g.visible, false);
+});

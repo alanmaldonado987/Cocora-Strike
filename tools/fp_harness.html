@@ -212,6 +212,7 @@ window.fpShot = async (cfg) => {
     rig.camera.add(sideCam); rig.camera.updateMatrixWorld(true);
     renderer.autoClear = true; renderer.setClearColor('#cfd8e3'); renderer.render(rig.scene, sideCam);
     rig.camera.remove(sideCam);
+    if (cfg.pin !== undefined) rig.cooking = false; // (como sin view: la siguiente captura no empieza cocinando)
     return { view: cfg.view, pack: rig.activePack ? rig.activePack.state.clip : null };
   }
   renderer.autoClear = true;

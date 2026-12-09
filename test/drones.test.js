@@ -6,11 +6,14 @@ import { GameRoom } from '../server/gameRoom.js';
 import { S2C } from '../shared/protocol.js';
 import { DRONE_TYPES, HALCON_WEAPONS } from '../shared/drones.js';
 import { findOpenField } from './helpers/mapSpots.js';
+import { DEFAULT_MAP_SEED } from '../shared/mapData.js';
 
 function playing() {
   const events = [];
   const io = { emit: (ev, data) => events.push({ ev, data }), to: () => ({ emit: (ev, data) => events.push({ ev, data, private: true }) }) };
   const r = new GameRoom(io);
+  // Mapa fijo: cada partida sortea semilla y en algunas una casa se interpone en el tiro del test
+  r.nextSeed = DEFAULT_MAP_SEED;
   r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
   r.startGame({ autoFillBots: false, botCount: 0 });
   clearInterval(r.tickInterval);
@@ -181,4 +184,32 @@ test('drones: el Javelin fija un dron ajeno y lo derriba (el Atlas de un misil, 
   assert.ok(r.drones.has(halcon.id) && halcon.hp < DRONE_TYPES.halcon.hp * 0.5, `el primer misil lo deja tocado (${Math.round(halcon.hp)})`);
   fire(halcon);
   assert.equal(r.drones.has(halcon.id), false, 'el segundo lo derriba');
+});
+
+test('drones: la Claymore los trata como a los jugadores (cono delante y rebufo cerca), no con la onda entera', async () => {
+  const { EXPLOSIVES } = await import('../shared/mapData.js');
+  const { r, p } = playing();
+  const cfg = EXPLOSIVES['glb:landmine'];
+  const x = p.x;
+  const y = p.y + 0.2;
+  const z = p.z;
+  const atlas = (id, dx, dz) => ({ id, type: 'atlas', owner: 'otro', x: x + dx, y: y + 0.5, z: z + dz, vx: 0, vy: 0, vz: 0, hp: DRONE_TYPES.atlas.hp });
+  // Claymore mirando a +Z (yaw 0): uno delante a 2 m, uno detrás y otro a un lado a 4 m (fuera del rebufo de 1,5 m)
+  const front = atlas('d_front', 0, 2);
+  const back = atlas('d_back', 0, -4);
+  const side = atlas('d_side', 4, 0);
+  r.drones = new Map([front, back, side].map((d) => [d.id, d]));
+  r.applyBlast(x, y, z, cfg, null, Date.now(), 0);
+  assert.equal(r.drones.has(front.id), false, 'el de delante cae');
+  assert.equal(back.hp, DRONE_TYPES.atlas.hp, 'el de detrás no recibe nada');
+  assert.equal(side.hp, DRONE_TYPES.atlas.hp, 'el del lado no recibe nada');
+  // La misma carga sin dirección (como antes) sí le llegaba al del lado
+  r.applyBlast(x, y, z, cfg, null, Date.now());
+  assert.ok(side.hp < DRONE_TYPES.atlas.hp, 'sin cono, la onda le llega');
+  // Pegado a la Claymore por detrás: el rebufo
+  const close = atlas('d_close', 0, -0.9);
+  close.y = y;
+  r.drones = new Map([[close.id, close]]);
+  r.applyBlast(x, y, z, cfg, null, Date.now(), 0);
+  assert.ok(close.hp < DRONE_TYPES.atlas.hp && r.drones.has(close.id), `el rebufo lo toca sin tumbarlo (${Math.round(close.hp)})`);
 });

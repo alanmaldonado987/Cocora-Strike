@@ -616,6 +616,8 @@ export const explosivesMethods = {
       const k = fall(a.x - x, a.z - z, d, r);
       if (k > 0) this.damageWildlife(a, Math.max(1, Math.round(cfg.damage * k)), owner, { x: a.x, y: a.y + 0.6, z: a.z });
     }
+    // Lo que esta onda tumba (puertas, vidrios, fragmentos de finca, puentes): cajas para dropUnsupportedCharges
+    const gone = [];
     // Puertas: se mide al punto más cercano de la hoja (no a su centro) y la madera cede fácil ante la onda
     const doorReach = r * BLAST_ENV_CONFIG.doorRadiusMult;
     for (const door of this.map.doors || []) {
@@ -623,23 +625,28 @@ export const explosivesMethods = {
       const d = distanceToDoor(door, x, y, z);
       if (d > doorReach) continue;
       this.damageDoor(door, Math.round(cfg.damage * BLAST_ENV_CONFIG.doorDamageMult * (1 - 0.5 * (d / doorReach))));
+      if (door.destroyed && door.collider) gone.push(door.collider);
     }
     for (const win of this.map.windows || []) {
       if (win.broken) continue;
-      if (Math.hypot(win.x - x, win.y + win.height * 0.5 - y, win.z - z) <= r * 1.3) this.shatterWindow(win);
+      if (Math.hypot(win.x - x, win.y + win.height * 0.5 - y, win.z - z) <= r * 1.3) {
+        this.shatterWindow(win);
+        if (win.collider) gone.push(win.collider);
+      }
     }
     // Casas destructibles, puentes y drones (server/room/drones.js, server/room/bridges.js): la onda arranca fragmentos
     // de muro, techo y tablones (la Claymore, de metralla dirigida, mucho menos a las estructuras)
     const structCfg = yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 };
-    this.damageHousesByBlast(x, y, z, structCfg);
-    this.damageBridgesByBlast?.(x, y, z, structCfg);
-    this.blastDrones?.(x, y, z, cfg, owner);
+    for (const box of this.damageHousesByBlast(x, y, z, structCfg) || []) gone.push(box);
+    for (const box of this.damageBridgesByBlast?.(x, y, z, structCfg) || []) gone.push(box);
+    this.blastDrones?.(x, y, z, cfg, owner, yaw);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {
       if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);
     }
-    // C4 pegado a un muro, tablón o puerta que esta onda tumbó: cae al piso de abajo (placedExplosives.js)
-    this.dropUnsupportedCharges?.();
+    // C4 pegado a un muro, tablón o puerta que esta onda tumbó: cae al piso de abajo (placedExplosives.js). Solo se
+    // miran las cargas junto a lo que cayó; si no cayó nada, ninguna
+    if (gone.length) this.dropUnsupportedCharges?.(gone);
   },
 
   applyStun(x, y, z, cfg, now) {

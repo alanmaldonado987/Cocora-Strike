@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { GameRoom } from '../server/gameRoom.js';
 import { S2C } from '../shared/protocol.js';
-import { initPhysicsEngine, attachPhysicsWorld, ARMING_CONFIG } from '../shared/mapData.js';
+import { initPhysicsEngine, attachPhysicsWorld, ARMING_CONFIG, DEFAULT_MAP_SEED } from '../shared/mapData.js';
 import { bridgeSectionCuts } from '../shared/map/bridges.js';
 import { DRONE_TYPES } from '../shared/drones.js';
 
@@ -23,6 +23,8 @@ function room() {
   const io = { emit: (ev, data) => events.push({ ev, data }), to: () => ({ emit() {} }) };
   const r = new GameRoom(io);
   r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
+  // Mapa fijo: la partida elige una semilla al azar entre 900 y los muros, puentes y fincas cambian con ella
+  r.nextSeed = DEFAULT_MAP_SEED;
   r.startGame({ autoFillBots: false, botCount: 0 });
   clearInterval(r.tickInterval);
   attachPhysicsWorld(r.map);
@@ -61,7 +63,7 @@ test('C4 pegado al tablero de un puente: si cae el tramo (onda que no lo alcanza
 test('C4 pegado a un muro de finca: al romperse ese fragmento cae al suelo; en otro muro entero no se mueve', () => {
   const { r, p } = room();
   // Muro exterior de una finca: caja delgada en X, alta, con terreno al lado de +X
-  // (el mapa de la partida cambia de semilla: se busca un muro con la cara de fuera despejada)
+  // (se busca un muro con la cara de fuera despejada; la búsqueda sirve también con otras semillas)
   const walls = r.map.colliders.allColliders.filter(
     (c) => c.tag === 'house_chunk' && c.maxZ - c.minZ > 1 && c.maxX - c.minX < 0.6 && c.maxY - c.minY > 1.5 && c.minY < r.map.getTerrainHeightAt(c.maxX + 1, (c.minZ + c.maxZ) / 2) + 1
   );
@@ -69,7 +71,11 @@ test('C4 pegado a un muro de finca: al romperse ese fragmento cae al suelo; en o
   let pr = null;
   for (const c of walls) {
     const zc = (c.minZ + c.maxZ) / 2;
-    const yc = Math.min(c.maxY - 0.3, c.minY + 1.2);
+    // Por encima del suelo de fuera: el muro baja más que el terreno en cuesta, y a 1,2 m de su base la carga podía
+    // quedar enterrada (al caer "subía" al terreno: semillas 202703 y 202744)
+    const ground = r.map.getTerrainHeightAt(c.maxX + 0.05, zc);
+    const yc = Math.min(c.maxY - 0.3, Math.max(c.minY + 1.2, ground + 0.6));
+    if (yc < ground + 0.4 || r.map.getFloorBelowY(c.maxX + 0.05, yc + 0.1, zc) > yc - 0.3) continue;
     const hit = r.stickRay({ x: c.maxX + 1.5, y: yc, z: zc }, { x: -1, y: 0, z: 0 }, 3);
     if (!hit || Math.abs(hit.x - c.maxX) > 0.05 || hit.n.x < 0.9) continue;
     wall = c;
@@ -83,8 +89,15 @@ test('C4 pegado a un muro de finca: al romperse ese fragmento cae al suelo; en o
   r.dropUnsupportedCharges();
   assert.equal(pr.nx > 0.9 && pr.x === x0, true, 'sigue pegada');
   const y0 = pr.y;
-  r.breakHouseCells(h, [wall.meta.cell], pr.x, pr.y, pr.z);
-  r.dropUnsupportedCharges();
+  const gone = r.breakHouseCells(h, [wall.meta.cell], pr.x, pr.y, pr.z);
+  assert.ok(gone.some((b) => b.min && b === h.cells.get(wall.meta.cell)), 'devuelve el fragmento que cayó');
+  // Solo se miran las cargas junto a lo que cayó: con la lista vacía, con algo lejano o tras una onda lejana que no
+  // tumba nada, la carga no se revisa (aunque su muro ya no esté)
+  r.dropUnsupportedCharges([]);
+  r.dropUnsupportedCharges([{ min: [pr.x + 30, pr.y - 1, pr.z - 1], max: [pr.x + 32, pr.y + 1, pr.z + 1] }]);
+  r.applyBlast(pr.x + 400, pr.y, pr.z + 400, { kind: 'frag', radius: 3, damage: 50 }, null, Date.now());
+  assert.ok(pr.nx > 0.9 && pr.x === x0 && pr.y === y0, 'sin revisar');
+  r.dropUnsupportedCharges(gone);
   assert.ok(r.projectiles.has(pr.id));
   assert.deepEqual([pr.nx, pr.ny, pr.nz], [0, 1, 0], 'quedó en el suelo');
   assert.ok(pr.y < y0, 'bajó');
@@ -127,4 +140,40 @@ test('mortero contra una finca: fallido (sin armar) no la toca; armado le arranc
   r.impactDetonate(live, Date.now());
   assert.ok(hpSum() < hp0, 'armado sí');
   assert.ok(cell.destroyed, 'el fragmento del impacto cae');
+});
+
+test('C4 pegado a una puerta: al abrirla cae al piso; en una puerta cerrada no se mueve', () => {
+  const { r, p } = room();
+  let door = null;
+  let pr = null;
+  for (const d of r.map.doors || []) {
+    const c = d.collider;
+    if (!c || d.shutter || d.destroyed) continue;
+    const thinX = c.maxX - c.minX < c.maxZ - c.minZ;
+    const yc = c.minY + 1.1;
+    if (yc > c.maxY - 0.2) continue;
+    const cx = (c.minX + c.maxX) / 2;
+    const cz = (c.minZ + c.maxZ) / 2;
+    const from = thinX ? { x: c.maxX + 1.2, y: yc, z: cz } : { x: cx, y: yc, z: c.maxZ + 1.2 };
+    const dir = thinX ? { x: -1, y: 0, z: 0 } : { x: 0, y: 0, z: -1 };
+    const hit = r.stickRay(from, dir, 2);
+    if (!hit) continue;
+    if (thinX ? Math.abs(hit.x - c.maxX) > 0.05 : Math.abs(hit.z - c.maxZ) > 0.05) continue;
+    const floor = r.map.getFloorBelowY(hit.x, hit.y - 0.3, hit.z);
+    if (!Number.isFinite(floor) || floor > hit.y - 0.5) continue;
+    door = d;
+    pr = stickC4(r, p, from, dir, 2);
+    break;
+  }
+  assert.ok(door && pr, 'puerta con una cara despejada');
+  Object.assign(p, { x: door.x, y: door.y, z: door.z, state: 'ground', alive: true });
+  const y0 = pr.y;
+  // Una explosión lejana que tumba otra cosa no la mueve
+  r.dropUnsupportedCharges([{ minX: door.x + 50, maxX: door.x + 51, minY: 0, maxY: 1, minZ: door.z, maxZ: door.z + 1 }]);
+  assert.equal(pr.y, y0, 'sigue pegada a la puerta cerrada');
+  r.handleInteractDoor('p1', door.id);
+  assert.equal(door.isOpen, true, 'se abrió');
+  assert.ok(r.projectiles.has(pr.id));
+  assert.deepEqual([pr.nx, pr.ny, pr.nz], [0, 1, 0], 'quedó en el suelo');
+  assert.ok(pr.y < y0, 'bajó');
 });

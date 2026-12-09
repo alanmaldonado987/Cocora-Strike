@@ -44,6 +44,8 @@ export const EXPLOSION_PROFILES = Object.freeze({
   tatuco: P('tatuco', 'exp_mortar', 0, { pitch: 1.07 }),
   vehicle: P('vehicle', 'exp_heavy', 3.5, { pitch: 0.92, extra: 'exp_metal' }),
   heavy: P('heavy', 'exp_heavy', 2.5),
+  // Dron pequeño (Atlas) derribado o estrellado: un estallido de granada algo más agudo con chatarra encima
+  drone: P('drone', 'exp_grenade', 0.5, { pitch: 1.08, extra: 'exp_metal' }),
   // La aturdidora es una carga pequeña: de lejos un estallido seco y corto, nunca el "bum" grave de las demás
   stun: P('stun', 'exp_stun', -1, { maxHear: 350, far: 'exp_stun_far', echoDb: -24 })
 });
@@ -63,8 +65,20 @@ const TYPE_PROFILE = Object.freeze({
   uav_missile: 'rocket',
   uav_gbu12: 'heavy',
   uav_bt500: 'heavy',
-  vehicle: 'vehicle'
+  vehicle: 'vehicle',
+  // Drones que caen (droneDownType): el Atlas con su perfil; el Halcón, grande y con combustible, como un vehículo
+  drone: 'drone',
+  drone_halcon: 'vehicle'
 });
+
+/**
+ * Tipo del evento de explosión de un dron que cae (main.js onDroneDestroyed): 'drone' (el Atlas; el servidor manda el
+ * mismo tipo cuando se estrella) o 'drone_halcon'.
+ * @param {string | undefined} droneType 'atlas' o 'halcon' (shared/drones.js)
+ */
+export function droneDownType(droneType) {
+  return droneType === 'halcon' ? 'drone_halcon' : 'drone';
+}
 
 /**
  * Perfil de una explosión a partir del evento del servidor ({ type, kind, r }). Sin tipo (cañón del avión): por radio.

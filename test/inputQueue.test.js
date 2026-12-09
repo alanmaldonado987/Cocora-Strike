@@ -82,8 +82,7 @@ test('tick programado: un error dentro del tick no detiene la sala', () => {
   const realError = console.error;
   console.error = () => {};
   try {
-    room._tickLastAt = performance.now() - 120;
-    room._tickAccMs = 0;
+    room._tickNextAt = performance.now() - 120; // tres ticks debidos
     assert.doesNotThrow(() => room.runScheduledTicks());
     assert.ok(calls >= 2, `se intentaron los ticks pendientes (${calls})`);
   } finally {

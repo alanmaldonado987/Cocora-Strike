@@ -8,6 +8,7 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs/promises';
 import { fileURLToPath } from 'url';
+import { monitorEventLoopDelay } from 'perf_hooks';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
 import { RateLimiter, sanitizers } from './validation.js';
@@ -102,16 +103,30 @@ app.get('/api/next-seed', (_req, res) => {
   res.json({ seed: room.nextSeed });
 });
 
-app.get('/health', (_req, res) => {
+// Retraso del bucle de eventos (GC, disco, CPU que se lleva el navegador en el mismo portátil): /health?perf
+const loopDelay = monitorEventLoopDelay({ resolution: 10 });
+loopDelay.enable();
+
+app.get('/health', (req, res) => {
   const lanList = getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`);
-  res.json({
+  const body = {
     status: 'ok',
     phase: room.phase,
     players: room.players.size,
     botDifficulty: room.botDifficulty,
     lanUrls: lanList,
     buildId: BUILD_ID
-  });
+  };
+  // ?perf: duración y retraso del tick (últimos 60 s) y retraso del bucle de eventos (desde el último ?perf=reset)
+  if (req.query.perf !== undefined) {
+    const ms = (ns) => +(ns / 1e6).toFixed(2);
+    body.perf = {
+      tick: room.tickStats.snapshot(),
+      eventLoopMs: { p50: ms(loopDelay.percentile(50)), p95: ms(loopDelay.percentile(95)), max: ms(loopDelay.max) }
+    };
+    if (req.query.perf === 'reset') loopDelay.reset();
+  }
+  res.json(body);
 });
 
 io.on('connection', (socket) => {

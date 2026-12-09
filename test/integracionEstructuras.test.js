@@ -63,7 +63,7 @@ test('C4 pegado al tablero de un puente: si cae el tramo (onda que no lo alcanza
 test('C4 pegado a un muro de finca: al romperse ese fragmento cae al suelo; en otro muro entero no se mueve', () => {
   const { r, p } = room();
   // Muro exterior de una finca: caja delgada en X, alta, con terreno al lado de +X
-  // (se busca un muro con la cara de fuera despejada, en cualquier semilla)
+  // (se busca un muro con la cara de fuera despejada; la búsqueda sirve también con otras semillas)
   const walls = r.map.colliders.allColliders.filter(
     (c) => c.tag === 'house_chunk' && c.maxZ - c.minZ > 1 && c.maxX - c.minX < 0.6 && c.maxY - c.minY > 1.5 && c.minY < r.map.getTerrainHeightAt(c.maxX + 1, (c.minZ + c.maxZ) / 2) + 1
   );
@@ -140,4 +140,40 @@ test('mortero contra una finca: fallido (sin armar) no la toca; armado le arranc
   r.impactDetonate(live, Date.now());
   assert.ok(hpSum() < hp0, 'armado sí');
   assert.ok(cell.destroyed, 'el fragmento del impacto cae');
+});
+
+test('C4 pegado a una puerta: al abrirla cae al piso; en una puerta cerrada no se mueve', () => {
+  const { r, p } = room();
+  let door = null;
+  let pr = null;
+  for (const d of r.map.doors || []) {
+    const c = d.collider;
+    if (!c || d.shutter || d.destroyed) continue;
+    const thinX = c.maxX - c.minX < c.maxZ - c.minZ;
+    const yc = c.minY + 1.1;
+    if (yc > c.maxY - 0.2) continue;
+    const cx = (c.minX + c.maxX) / 2;
+    const cz = (c.minZ + c.maxZ) / 2;
+    const from = thinX ? { x: c.maxX + 1.2, y: yc, z: cz } : { x: cx, y: yc, z: c.maxZ + 1.2 };
+    const dir = thinX ? { x: -1, y: 0, z: 0 } : { x: 0, y: 0, z: -1 };
+    const hit = r.stickRay(from, dir, 2);
+    if (!hit) continue;
+    if (thinX ? Math.abs(hit.x - c.maxX) > 0.05 : Math.abs(hit.z - c.maxZ) > 0.05) continue;
+    const floor = r.map.getFloorBelowY(hit.x, hit.y - 0.3, hit.z);
+    if (!Number.isFinite(floor) || floor > hit.y - 0.5) continue;
+    door = d;
+    pr = stickC4(r, p, from, dir, 2);
+    break;
+  }
+  assert.ok(door && pr, 'puerta con una cara despejada');
+  Object.assign(p, { x: door.x, y: door.y, z: door.z, state: 'ground', alive: true });
+  const y0 = pr.y;
+  // Una explosión lejana que tumba otra cosa no la mueve
+  r.dropUnsupportedCharges([{ minX: door.x + 50, maxX: door.x + 51, minY: 0, maxY: 1, minZ: door.z, maxZ: door.z + 1 }]);
+  assert.equal(pr.y, y0, 'sigue pegada a la puerta cerrada');
+  r.handleInteractDoor('p1', door.id);
+  assert.equal(door.isOpen, true, 'se abrió');
+  assert.ok(r.projectiles.has(pr.id));
+  assert.deepEqual([pr.nx, pr.ny, pr.nz], [0, 1, 0], 'quedó en el suelo');
+  assert.ok(pr.y < y0, 'bajó');
 });

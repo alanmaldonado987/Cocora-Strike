@@ -35,7 +35,10 @@ export const interactablesMethods = {
       if (!door || door.destroyed || door.isOpen || door.shutter) continue;
       if (Math.hypot(door.x - entity.x, door.z - entity.z) < horizRadius && Math.abs(door.y - entity.y) < vertLimit) {
         door.isOpen = true;
-        if (door.collider) door.collider.enabled = false;
+        if (door.collider) {
+          door.collider.enabled = false;
+          this.dropUnsupportedCharges?.([door.collider]);
+        }
         opened++;
         this.io.emit(S2C.DOOR_STATE_CHANGED, {
           doorId: door.id,
@@ -158,6 +161,8 @@ export const interactablesMethods = {
 
     door.isOpen = !door.isOpen;
     if (door.collider) door.collider.enabled = !door.isOpen;
+    // Un C4 o una Claymore pegados a la hoja se quedan sin apoyo al abrirla: caen al piso
+    if (door.isOpen && door.collider) this.dropUnsupportedCharges?.([door.collider]);
     this.io.emit(S2C.DOOR_STATE_CHANGED, {
       doorId: door.id,
       isOpen: door.isOpen,

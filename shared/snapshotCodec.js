@@ -48,10 +48,10 @@ export const PLAYER_HOT_FIELDS = Object.freeze([
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
   'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
-  'vehicleId', 'seat', 'armor', 'emote', 'healEnd'
+  'vehicleId', 'seat', 'armor', 'emote', 'drone', 'healEnd'
 ]);
 const PLAYER_BOOL_FIELDS = new Set([
-  'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot'
+  'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot', 'drone'
 ]);
 
 /**

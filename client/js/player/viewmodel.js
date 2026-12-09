@@ -42,6 +42,7 @@ import { fpDriveMethods } from './fpDrive.js';
 import { fpHealMethods } from './fpHeal.js';
 import { healMaterials } from './healProps.js';
 import { fpMountMethods } from './fpMount.js';
+import { fpInteractMethods } from './fpInteract.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
@@ -404,6 +405,9 @@ export class FirstPersonWeaponRig {
     // Curarse (fpHeal.js): sin valor hasta la primera curación la posición del arma salía NaN y no se dibujaba
     this.healLower = 0;
     this.healHide = false;
+    // Gestos de la tecla E y de los drones (fpInteract.js): el arma baja (interactLower) y se ven las manos (interactHide)
+    this.interactLower = 0;
+    this.interactHide = false;
     this._driveOcc = null;
     this._dt = 0;
     // Clips por código de los brazos del pack (fpArmsClips.js): muestras reutilizadas, encender (s desde que se
@@ -809,6 +813,20 @@ export class FirstPersonWeaponRig {
       console.warn('[viewmodel] no se pudo precalentar la utilería', err?.message || err);
     }
     props.removeFromParent();
+    // El mando del dron y el Atlas pequeño de los gestos (fpInteract.js): compilados y dibujados una vez
+    for (const o of this.prepareInteractProps()) {
+      try {
+        await idleAfterFrame();
+        const vis = o.visible;
+        o.visible = true;
+        const p = r.compileAsync(o, this.camera, this.scene);
+        o.visible = vis;
+        await p;
+        this.warmDraw(o);
+      } catch (err) {
+        console.warn('[viewmodel] no se pudo precalentar la utilería de los gestos', err?.message || err);
+      }
+    }
   }
 
   /**
@@ -1127,6 +1145,7 @@ export class FirstPersonWeaponRig {
       this._equipS.vel = 0;
     }
     this.resetThrow();
+    this.weaponChangedInteract(); // (coger algo que cambia el arma: el gesto sigue; si no, se corta)
     this.restorePin();
     this.reloadBlend = 0;
     this._reloadS.value = 0;
@@ -1151,6 +1170,7 @@ export class FirstPersonWeaponRig {
 
   /** @param {string} weaponId @param {boolean} [suppressed] con silenciador no hay fogonazo */
   triggerFire(weaponId, suppressed = false) {
+    this.interruptInteract(); // disparar corta el gesto de la tecla E: el arma sube ya (fpInteract.js)
     if (weaponId === 'throwable') return; // el gesto de lanzar lo llevan beginThrow / releaseThrowNow (fpThrow.js)
     if (weaponId === 'fists') {
       // Pack del arma blanca: el siguiente golpe es un clip del pack (fpMelee.js); si no, el golpe por código
@@ -1545,6 +1565,8 @@ export class FirstPersonWeaponRig {
     this._dt = dt;
     // Curarse (fpHeal.js): fase de la venda o del botiquín, el arma baja (healLower) y luego las manos (healHide)
     this.stepHeal(dt, info);
+    // Gestos de la tecla E y de los drones (fpInteract.js): puerta, recoger, regalo, enderezar, ventana, mando del dron
+    this.stepInteract(dt, info);
     // M2 emplazada (tarea 18, fpMount.js): el arma es la del mundo en su trípode; solo los brazos, en sus empuñaduras
     if (info.visible && info.mount) {
       this.pivot.visible = false;
@@ -1603,7 +1625,7 @@ export class FirstPersonWeaponRig {
     if (curKey && retryDue(this.packs.get(curKey), performance.now())) this.ensurePack(this.currentWeapon);
     // Brazos del pack con el arma de la ranura (armas sin pack propio, fpArms.js); curándose también los del pack
     const armsSlot = usesPackArms(this.currentWeapon);
-    if ((armsSlot || info.isHealing) && !this.packArms && !this._packArmsReady && performance.now() >= this._packArmsRetryAt) this.ensurePackArms();
+    if ((armsSlot || info.isHealing || this.interactHide) && !this.packArms && !this._packArmsReady && performance.now() >= this._packArmsRetryAt) this.ensurePackArms();
     // Qué se dibuja (fpPackState.js): el pack, los brazos del pack con nuestra arma, nada mientras cargan o el de siempre
     // si fallaron. El pack que llega con nada en pantalla sale ya (con su clip de sacar, o el resorte desde abajo); con
     // el de siempre en pantalla (tras un fallo) este baja antes, sin apuntar ni recargar
@@ -1747,15 +1769,25 @@ export class FirstPersonWeaponRig {
     // Al sacar el arma sube desde abajo; el pack con clip de sacar ya lo trae (el AKM lo hace aquí, girando la boca)
     const codeDraw = !pack || pack.state.codeDraw;
     const unequip = 1 - this.equipBlend;
-    // Curarse (fpHeal.js): el arma baja y se inclina fuera de la vista antes de sacar la venda o el botiquín
-    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - this.healLower * 0.3 + rp[1];
+    // Curarse (fpHeal.js) o un gesto de la tecla E o del dron (fpInteract.js): el arma baja y se inclina fuera de la vista
+    // antes de que salgan las manos
+    const lowerK = this.healLower > this.interactLower ? this.healLower : this.interactLower;
+    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - lowerK * 0.3 + rp[1];
     // Retroceso: apuntando, más corto hacia atrás y con tope (la mira no se mete en el ojo, adsView.adsRecoil)
     adsRecoil(this.recoilZ, this.recoilPitch, this.adsBlend, _fpKick);
     _fpPos.z += _fpKick[0] + sb * sp[2] + rp[2];
 
-    let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - this.healLower * 0.6;
+    let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - lowerK * 0.6;
     let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5 + rp[4];
     let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + rp[5];
+    // Soltar el arma (Y, fpInteract.js): la mano la deja ir abajo y afuera, girando
+    const fling = this.interactFling || 0;
+    if (fling > 1e-4) {
+      _fpPos.x += 0.08 * fling;
+      _fpPos.y -= 0.06 * fling;
+      rotZ -= 0.75 * fling;
+      rotY -= 0.25 * fling;
+    }
     rotX += rp[3];
     if (pack && codeDraw && unequip > 1e-3) {
       // Sacar por código (pack sin clip de sacar): sube con la boca abajo y ladeado, y se endereza al llegar
@@ -1828,7 +1860,7 @@ export class FirstPersonWeaponRig {
     let reloadHand = null;
     const prop = this.reloadBlend > 0.001 && wMesh ? this.getPropMag() : this.propMag;
     if (wMesh) {
-      wMesh.visible = !grenadeHidden && !this.healHide;
+      wMesh.visible = !grenadeHidden && !this.healHide && !this.interactHide;
       const slide = wMesh.userData.slideGroup;
       const mag = wMesh.userData.magGroup;
       const fg = wMesh.userData.forendGripPos;
@@ -1950,7 +1982,7 @@ export class FirstPersonWeaponRig {
     this.pivot.rotation.set(rotX, rotY, rotZ);
     if (pack) {
       // Curándose el arma del pack baja fuera de la vista y luego se oculta (las manos de curarse: fpHeal.js)
-      pack.root.visible = !this.healHide;
+      pack.root.visible = !this.healHide && !this.interactHide;
       pack.pose(this.adsBlend);
       pack.update(dt, Boolean(info.reloading), Math.min(1, Math.max(0, info.reloadProgress || 0)), info.reloadPlan || null, WEAPONS[pack.slot]?.reloadMs);
     }
@@ -2164,13 +2196,18 @@ export class FirstPersonWeaponRig {
   solveArms(wMesh, reloadHand, info, grenadeHidden = false) {
     const arms = this.arms;
     const pa = this.packArms;
-    if (this.healHide || this.currentWeapon !== 'throwable' || !this._packArmsMode) this.hideFlames();
+    if (this.healHide || this.interactHide || this.currentWeapon !== 'throwable' || !this._packArmsMode) this.hideFlames();
     if (this.healHide && this.pivot.visible) {
       // Con los brazos del pack (las mismas manos que las armas; fpHeal.js); mientras cargan o si fallaron, nada
       this.solveHealView(info);
       return;
     }
     this.hideHealProps();
+    if (this.interactHide && this.pivot.visible) {
+      // Gesto de la tecla E o del dron (fpInteract.js): las manos del pack (o las del soldado si fallaron)
+      this.solveInteractView(info);
+      return;
+    }
     // Nada en la mano mientras carga el pack o los brazos del pack (fpViewFor): ni los brazos del soldado
     if (this._fpView === 'wait') {
       if (arms) arms.root.visible = false;
@@ -2604,6 +2641,28 @@ export class FirstPersonWeaponRig {
 }
 
 export const viewmodelMethods = {
+  /**
+   * Gesto de las manos en primera persona (fpInteract.js): puerta, recoger, regalo, caja militar, enderezar un vehículo,
+   * ventana o el mando del dron. Devuelve cuánto dura (o cuándo pasa la vista al dron), 0 si no se ve.
+   * @param {string} kind
+   * @param {{ x: number, y: number, z: number, push?: boolean } | null} [target]
+   */
+  playInteractGesture(kind, target = null) {
+    // El cuerpo también (tercera persona, tpInteract.js: la izquierda hacia la puerta o el objeto)
+    if (this.alive) this.avatar?.playInteract?.(kind);
+    const first = this.viewMode === 'first';
+    const fp = this.alive && first && !this.isSwimming ? this.fpRig.playInteract(kind, target) : 0;
+    // En tercera persona (sin gesto de primera) sus sonidos igual, programados a su tiempo; en primera, solo los del
+    // gesto (si se rechazó o se corta, no suena)
+    if (!first && this.alive) this.audio?.playInteractCues?.(kind, target?.push !== false);
+    return fp;
+  },
+
+  /** Se soltó E al enderezar un vehículo (o ya está derecho). */
+  releaseInteractGesture(kind) {
+    this.fpRig.releaseInteractHold(kind);
+  },
+
   renderViewmodel(renderer) {
     // Nadando el arma va guardada: no se dibuja en primera persona
     if (this.viewMode === 'first' && this.state !== PLAYER_STATE.PLANE && !this.isSwimming) {
@@ -2620,3 +2679,5 @@ Object.assign(FirstPersonWeaponRig.prototype, fpDriveMethods);
 Object.assign(FirstPersonWeaponRig.prototype, fpHealMethods);
 // Manos en las empuñaduras de la M2 emplazada (fpMount.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpMountMethods);
+// Gestos de la tecla E (puertas, recoger, regalos, caja militar, enderezar, ventanas) y del mando del dron (fpInteract.js)
+Object.assign(FirstPersonWeaponRig.prototype, fpInteractMethods);

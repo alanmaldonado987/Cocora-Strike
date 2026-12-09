@@ -265,6 +265,9 @@ export class NetworkManager {
     s.on(S2C.VEHICLE_DESTROYED, (data) => {
       this.callbacks.onVehicleDestroyed?.(data);
     });
+    s.on(S2C.VEHICLE_FLIP_PUSH, (data) => {
+      this.callbacks.onVehicleFlipPush?.(data);
+    });
     s.on(S2C.EXPLOSION, (data) => {
       this.callbacks.onExplosion?.(data);
     });
@@ -426,6 +429,8 @@ export class NetworkManager {
         // Gesto (baile): "id#n" o '' (campo frío: llega al cambiar). Con el avatar oculto (sin animar) se guarda y se
         // da al volver a verse (showAvatar)
         applyRemoteEmote(entry, pData.emote);
+        // Maneja un dron: el mando en las manos (campo frío)
+        entry.avatar.setDroneControl?.(Boolean(pData.drone));
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
           entry.weaponSkins = pData.weaponSkins;

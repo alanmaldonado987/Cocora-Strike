@@ -165,6 +165,8 @@ export const interactablesMethods = {
     if (door.isOpen && door.collider) this.dropUnsupportedCharges?.([door.collider]);
     this.io.emit(S2C.DOOR_STATE_CHANGED, {
       doorId: door.id,
+      // Quién la movió (lo pone el servidor; los demás ven su mano en la puerta)
+      playerId: p.id,
       isOpen: door.isOpen,
       hp: door.hp,
       destroyed: false,

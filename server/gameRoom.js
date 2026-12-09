@@ -510,6 +510,8 @@ export class GameRoom {
         parachute: p.loadout?.parachute || 'auto',
         vehicleId: p.vehicleId || null,
         seat: p.vehicleId ? p.seat : -1,
+        // Maneja un dron (server/room/drones.js): su cuerpo sostiene el mando (client tpInteract.js)
+        drone: Boolean(p.droneControl),
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons),

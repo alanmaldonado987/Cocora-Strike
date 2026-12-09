@@ -658,6 +658,8 @@ export class LocalPlayerController {
           if (ev.vaultStarted) {
             this.audio.playVault?.();
             if (ev.vaultBreakWindowId) {
+              // Saltar por la ventana la rompe: el antebrazo por delante de la cara (primera persona, fpInteract.js)
+              this.playInteractGesture('window');
               this.onBreakWindowRequest?.(ev.vaultBreakWindowId);
             }
           }
@@ -788,6 +790,8 @@ export class LocalPlayerController {
         // Modo Equipos: reviviendo a un aliado (lo confirma el servidor) se ve de rodillas con el botiquín
         const revivingPose = Boolean(this.isReviving && this.state === PLAYER_STATE.GROUND);
         if (this.isHealing) this.avatar.setHealItem?.(this.healItemType); // venda o botiquín (tpHeal.js)
+        // Manejando un dron el cuerpo sostiene el mando (tpInteract.js; lo ven los demás por el snapshot)
+        this.avatar.setDroneControl?.(Boolean(this.droneControl?.isControlling?.()));
         // El servidor curó (PLAYER_HEALED): también en tercera persona la curación cuenta como terminada
         if (this.healDoneFrame) this.avatar.setHealDone?.(true);
         this.avatar.animate(
@@ -842,6 +846,8 @@ export class LocalPlayerController {
       aimingZoom: this.aimingZoom,
       sprinting,
       isSliding: this.isSliding,
+      // Agachado o cuerpo a tierra: recoger no baja más la vista (fpInteract.js)
+      crouching: Boolean(this.isCrouching || this.isProne),
       isHealing: this.isHealing,
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
       healItem: this.healItemType,

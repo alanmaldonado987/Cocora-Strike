@@ -93,6 +93,8 @@ export const S2C = Object.freeze({
   AMMO_UPDATE: 'ammo_update',
   /** Vehículo destruido: explosión en (x, y, z); killerId = quien lo destruyó. */
   VEHICLE_DESTROYED: 'vehicle_destroyed',
+  /** Alguien empuja un vehículo volcado (cada aviso aceptado de mantener E): { vehicleId, playerId, done }. */
+  VEHICLE_FLIP_PUSH: 'vehicle_flip_push',
   HEAL_STARTED: 'heal_started',
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',

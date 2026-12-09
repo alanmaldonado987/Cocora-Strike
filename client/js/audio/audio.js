@@ -8,7 +8,8 @@
 
 import { sampleBankMethods } from './sampleBank.js';
 import { sfxMethods } from './sfxEngine.js';
-import { SFX_MIX, NO_PIN_EXPLOSIVES } from './sfxRegistry.js';
+import { SFX_MIX, NO_PIN_EXPLOSIVES, INTERACT_SOUNDS, INTERACT_HEAR_M } from './sfxRegistry.js';
+import { interactCues } from '../player/interactTimeline.js';
 import { SUPPRESSED_MAX_HEAR } from '../../../shared/suppressor.js';
 import {
   chooseShotSample, compressorMakeupGain, buildRoomImpulse, shouldChokeTail, WEAPON_BUS_COMPRESSOR, MASTER_LIMITER,
@@ -93,7 +94,8 @@ const SFX_CATEGORY_METHODS = {
   explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
   player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
     'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playHealAt', 'playSwimStroke', 'playDrowning', 'playSplash'],
-  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal'],
+  world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal',
+    'playInteractSound', 'playInteractCues'],
   ui: ['playHitmarker', 'playPickup', 'playVictory']
 };
 
@@ -1352,6 +1354,46 @@ export class SoundEngine {
       osc.start(when);
       osc.stop(when + 0.12);
     }
+  }
+
+  /**
+   * Un sonido de los gestos de las manos (sfxRegistry.INTERACT_SOUNDS): el propio (distance 0) o el de otro jugador
+   * cerca. Sin la muestra, un roce de ruido filtrado.
+   * @param {string} name
+   * @param {number} [distance]
+   * @param {{ x: number, y: number, z: number } | null} [sourcePos]
+   * @param {number} [delay] s desde ahora
+   */
+  playInteractSound(name, distance = 0, sourcePos = null, delay = 0) {
+    const layers = INTERACT_SOUNDS[name];
+    if (!layers || !this.ctx || this.muted || distance > INTERACT_HEAR_M) return false;
+    const now = this.ctx.currentTime + Math.max(0, delay);
+    const local = distance <= 0.25;
+    for (const l of layers) {
+      const when = now + l.delay;
+      if (l.beep) {
+        this._playPunchOsc('sine', l.beep, l.beep, l.dur, l.gain * (local ? 1 : Math.max(0.05, 1 - distance / INTERACT_HEAR_M)), { when, distance, sourcePos: local ? null : sourcePos, priority: local ? VOICE_PRIORITY.LOCAL : null });
+        continue;
+      }
+      const ok = this.playSample(l.sample, { volume: l.gain, pitch: l.pitch, distance, maxHear: INTERACT_HEAR_M, sourcePos: local ? null : sourcePos, when, jitter: 0.06, priority: local ? VOICE_PRIORITY.LOCAL : null });
+      if (!ok) this.playFilteredNoise(0.08, 2200 * l.pitch, 900 * l.pitch, 0.12 * l.gain, { when, distance, sourcePos: local ? null : sourcePos });
+    }
+    return true;
+  }
+
+  /**
+   * Los sonidos de un gesto entero, programados a su tiempo (tercera persona propia y los demás jugadores; la primera
+   * persona los da fotograma a fotograma desde la animación: fpInteract onInteractCue).
+   * @param {string} kind
+   * @param {boolean} [push] puertas: empujar o tirar
+   * @param {number} [distance]
+   * @param {{ x: number, y: number, z: number } | null} [sourcePos]
+   */
+  playInteractCues(kind, push = true, distance = 0, sourcePos = null) {
+    if (kind === 'flip') return this.playInteractSound('shove', distance, sourcePos);
+    const list = interactCues(kind, push);
+    for (let i = 0; i < list.length; i++) this.playInteractSound(list[i].name, distance, sourcePos, list[i].t);
+    return list.length > 0;
   }
 
   /** Regalo abierto: papel que se rasga y un arpegio de campanitas (mayor, hacia arriba). */

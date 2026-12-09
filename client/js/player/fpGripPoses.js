@@ -113,6 +113,12 @@ export const POSE_RECIPES = Object.freeze({
   // Mandos de los vehículos (tarea 16): el mismo puño en las dos manos (la izquierda, la derecha reflejada: la izquierda
   // del revólver sujeta la otra mano, no un mango) sobre el aro, los puños y las palancas
   grip: { R: [['pistol'], ['pistol', 1, 'point', 'middle']], L: [['pistol@R'], ['pistol@R', 1, 'point', 'middle']] },
+  // Mando del dron (fpInteract.js): los dedos rodean la empuñadura (el puño de los mandos) y el pulgar casi estirado
+  // sobre la palanca
+  thumbs: {
+    R: [['pistol'], ['pistol', 1, 'point', 'middle'], ['flat', 0.8, 'thumb']],
+    L: [['pistol@R'], ['pistol@R', 1, 'point', 'middle'], ['flat@R', 0.8, 'thumb']]
+  },
   // Maneta de freno: el puño con índice y medio a medio abrir, apoyados en la maneta por delante
   lever: {
     R: [['pistol'], ['pistol', 1, 'point', 'middle'], ['flat', 0.6, 'point'], ['flat', 0.6, 'middle']],

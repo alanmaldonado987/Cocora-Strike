@@ -584,7 +584,10 @@ export const vehiclesMethods = {
     veh.flipBy = p.id;
     veh.flipLastAt = now;
     veh.flipT += FLIP_MSG_SEC;
-    if (veh.flipT + 1e-6 < VEHICLE_FLIP_HOLD_SEC) return false;
+    const done = veh.flipT + 1e-6 >= VEHICLE_FLIP_HOLD_SEC;
+    // Quién empuja (los demás ven sus manos en el vehículo y oyen el golpe)
+    this.io?.emit(S2C.VEHICLE_FLIP_PUSH, { vehicleId: veh.id, playerId: p.id, done });
+    if (!done) return false;
     veh.flipped = false;
     veh.flipT = 0;
     veh.roll = 0;

@@ -90,6 +90,8 @@ import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAv
 import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
+import { doorGrip, interactSendAt } from './player/interactTimeline.js';
+import { requestDrop } from './player/dropRequest.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -718,8 +720,10 @@ const net = new NetworkManager(scene, {
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
-    // Partida nueva: sin la venda de la anterior (primera y tercera persona)
+    // Partida nueva: sin la venda de la anterior (primera y tercera persona) ni un gesto de las manos a medias (el mando
+    // y el Atlas se quedan: ya se compilaron en la precarga)
     localPlayer.fpRig?.clearBandage?.();
+    localPlayer.fpRig?.resetInteract?.();
     localPlayer.avatar?.clearBandage?.();
     localPlayer.reloading = false;
     audio.stopPendingSfx?.(); // explosiones, ecos, curación y recarga de la partida anterior
@@ -870,6 +874,8 @@ const net = new NetworkManager(scene, {
 
   onDoorStateChanged(data) {
     world.applyDoorState(data, true);
+    // Otro jugador la movió (el servidor dice quién): su mano en la puerta y el golpe o el pestillo
+    remoteGesture(data.playerId, 'door');
     invalidateHudSensors(hudSensorState);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
     if (data.destroyed) {
@@ -900,6 +906,8 @@ const net = new NetworkManager(scene, {
 
   onLootPicked(data) {
     world.removeLootItem(data.lootId);
+    // Otro jugador lo cogió con E (no al pasar por encima): su mano izquierda se estira hacia el objeto (tpInteract.js)
+    if (data.manual) remoteGesture(data.playerId, 'loot');
     invalidateHudSensors(hudSensorState);
     if (data.playerId === net.selfId) {
       applyLootedInventory(data);
@@ -912,6 +920,13 @@ const net = new NetworkManager(scene, {
 
   // Alguien tomó algo de una caja militar: contenido nuevo (o la caja desaparece si quedó vacía)
   onCrateTaken(data) {
+    // Otro jugador saca algo de la caja: sus manos y la tapa, solo al empezar a saquearla (no con cada objeto)
+    if (data.playerId && data.playerId !== net.selfId) {
+      const last = lastCrateBy.get(data.playerId);
+      const now = performance.now();
+      if (!last || last.lootId !== data.lootId || now - last.t > CRATE_GESTURE_AGAIN_MS) remoteGesture(data.playerId, 'crate');
+      lastCrateBy.set(data.playerId, { lootId: data.lootId, t: now });
+    }
     const item = world.lootItemsData.get(data.lootId);
     if (item) item.contents = data.contents;
     if (!data.contents.length) world.removeLootItem(data.lootId);
@@ -963,6 +978,7 @@ const net = new NetworkManager(scene, {
   onGiftOpened(data) {
     const item = world.lootItemsData.get(data.lootId);
     world.openGiftVisual(data.lootId);
+    remoteGesture(data.playerId, 'gift');
     invalidateHudSensors(hudSensorState);
     if (item) {
       const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);
@@ -1180,6 +1196,7 @@ const net = new NetworkManager(scene, {
       localPlayer.isVaulting = false;
       localPlayer.cancelClientHeal(false);
       localPlayer.fpRig?.clearBandage?.();
+      localPlayer.fpRig?.resetInteract?.();
       localPlayer.avatar?.clearBandage?.();
       localPlayer.isCrouching = false;
       localPlayer.isProne = false;
@@ -1192,6 +1209,11 @@ const net = new NetworkManager(scene, {
     } else if (data.killerId === net.selfId) {
       hud.showToast(data.teamKill ? `⚠️ Eliminaste a tu compañero ${data.victimName}` : `🔥 ¡Eliminaste a ${data.victimName}!`);
     }
+  },
+
+  /** Alguien empuja un vehículo volcado: sus manos en él y un golpe por empujón (cada aviso llega cada 0,25 s). */
+  onVehicleFlipPush(data) {
+    remoteGesture(data.playerId, 'flip');
   },
 
   // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
@@ -1292,6 +1314,9 @@ const net = new NetworkManager(scene, {
   // Otro jugador sale de la partida: se calla su curación
   onRemoteGone(entry) {
     audio.endHealAt?.(entry?.id, false);
+    // Y lo que se recordaba de sus gestos (golpes al empujar, caja que saqueaba)
+    lastShoveAt.delete(entry?.id);
+    lastCrateBy.delete(entry?.id);
   },
 
   onHealCancelled() {
@@ -1607,12 +1632,21 @@ window.addEventListener('keydown', (e) => {
   if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen()) return;
   if (document.activeElement?.tagName === 'INPUT') return;
   if (localPlayer.state !== PLAYER_STATE.GROUND) return;
+  if (droneControl.isControlling()) return; // manejando un dron las teclas son del dron
   const eq = localPlayer.equipped;
   if (!eq || eq === 'fists' || eq === 'throwable') {
     hud.showToast('No tienes un arma para soltar');
     return;
   }
-  net.dropWeapon();
+  // Primera persona: la mano deja ir el arma abajo y afuera (fpInteract 'drop') y el aviso sale cuando ya está fuera, si
+  // el gesto no se cortó (disparar, apuntar...: el arma vuelve y no se suelta); al cambiar el servidor de arma sube la
+  // siguiente con su resorte de sacar
+  requestDrop({
+    play: () => playGesture('drop'),
+    sendAt: interactSendAt('drop'),
+    stillDropping: () => localPlayer.alive && localPlayer.equipped === eq && localPlayer.fpRig.interactActive('drop'),
+    send: () => net.dropWeapon()
+  });
 });
 
 // Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
@@ -1773,24 +1807,84 @@ const droneControl = new DroneControl({ net, camera, localPlayer, world, hud, au
 localPlayer.droneControl = droneControl;
 world.droneSpotted = droneControl.spotted;
 
+/** Último golpe de empujar un vehículo de cada jugador (ms): uno por empujón, no por cada aviso. */
+const lastShoveAt = new Map();
+/** Última caja que saqueaba cada jugador ({ lootId, t }): el gesto al empezar, no con cada objeto. */
+const lastCrateBy = new Map();
+const CRATE_GESTURE_AGAIN_MS = 4000;
+/**
+ * Gesto de otro jugador cuando el servidor dice quién fue (puerta, recoger con E, regalo, caja militar, enderezar): su
+ * mano en tercera persona (tpInteract.js) y el sonido del gesto si está cerca. El propio ya lo hizo al pulsar E.
+ */
+function remoteGesture(playerId, kind) {
+  if (!playerId || playerId === net.selfId) return;
+  const entry = net.remotePlayers.get(playerId);
+  const avatar = entry?.avatar;
+  if (!avatar || !entry.alive) return;
+  avatar.playInteract?.(kind);
+  const p = avatar.root.position;
+  const d = camera.position.distanceTo(p);
+  if (kind === 'flip') {
+    const now = performance.now();
+    if (now - (lastShoveAt.get(playerId) ?? 0) < 450) return;
+    lastShoveAt.set(playerId, now);
+  }
+  audio.playInteractCues?.(kind, true, d, p);
+}
+
+/** Lo que tocan las manos en primera persona (player/fpInteract.js): un punto del mundo y, en las puertas, empujar o tirar. */
+const gestureTarget = { x: 0, y: 0, z: 0, push: true };
+/** Punto del mundo de un objeto del suelo a la altura `up` (m) sobre su base, para el gesto de las manos. */
+function gestureAt(item, up) {
+  gestureTarget.x = item.x;
+  gestureTarget.y = item.y + up;
+  gestureTarget.z = item.z;
+  gestureTarget.push = true;
+  return gestureTarget;
+}
+
+/**
+ * Gesto de las manos (primera persona, fpInteract.js; tercera, tpInteract.js) sin poder romper nunca lo que lo pidió:
+ * la petición al servidor ya salió antes. Devuelve lo que dure en primera persona (0 si no se jugó).
+ */
+function playGesture(kind, target = null) {
+  try {
+    return localPlayer.playInteractGesture(kind, target);
+  } catch (err) {
+    console.warn('[manos] gesto', kind, err?.message || err);
+    return 0;
+  }
+}
+
+// Sonidos de los gestos de primera persona, cada uno en su momento de la animación (fpInteract.js)
+localPlayer.fpRig.onInteractCue = (name) => audio.playInteractSound(name);
+
 localPlayer.onInteractRequest = () => {
   const currentInteractable = hud.getInteractable();
   if (!currentInteractable) return;
   const lootItem = currentInteractable.kind === 'loot' ? world.lootItemsData.get(currentInteractable.id) : null;
   if (lootItem?.type === 'crate') {
-    // Caja militar: abre el panel de saqueo y suelta el ratón para poder hacer clic
+    // Caja militar: abre el panel de saqueo y suelta el ratón para poder hacer clic (las manos levantan la tapa)
     cratePanel.open(lootItem);
     document.exitPointerLock?.();
+    playGesture('crate', gestureAt(lootItem, 0.45));
   } else if (currentInteractable.kind === 'loot') {
     net.requestPickup(currentInteractable.id);
+    // Regalo: las dos manos lo abren; lo demás, la izquierda baja y lo coge
+    if (lootItem) playGesture(lootItem.type === 'gift' ? 'gift' : 'loot', gestureAt(lootItem, lootItem.type === 'gift' ? 0.25 : 0.08));
   } else if (currentInteractable.kind === 'door') {
     net.requestInteractDoor(currentInteractable.id);
+    // La izquierda a la manija: empuja o tira según hacia dónde gira la hoja
+    const door = world.doorVisuals?.get(currentInteractable.id);
+    playGesture('door', door ? doorGrip(door.data, door.curAngle, localPlayer.x, localPlayer.z, gestureTarget) : null);
   } else if (currentInteractable.kind === 'vehicle') {
     localPlayer.interruptEmote(); // subirse corta el baile (el servidor también)
     net.vehicleEnter(currentInteractable.id);
   } else if (currentInteractable.kind === 'vehicle_flip') {
     localPlayer.interruptEmote(); // empujar el vehículo volcado, también
     startVehicleFlipHold(currentInteractable.id);
+    const veh = vehicleView.get(currentInteractable.id);
+    playGesture('flip', veh ? gestureAt(veh.root.position, 0.4) : null);
   }
 };
 
@@ -1799,14 +1893,18 @@ let vehicleFlipTimer = null;
 function startVehicleFlipHold(vehicleId) {
   if (vehicleFlipTimer) return;
   net.vehicleFlip(vehicleId);
+  let pushes = 0;
   vehicleFlipTimer = setInterval(() => {
     const it = hud.getInteractable();
     if (!localPlayer.keys.KeyE || !localPlayer.alive || it?.kind !== 'vehicle_flip' || it.id !== vehicleId) {
       clearInterval(vehicleFlipTimer);
       vehicleFlipTimer = null;
+      localPlayer.releaseInteractGesture('flip'); // las manos se apartan y vuelve el arma
       return;
     }
     net.vehicleFlip(vehicleId);
+    // En tercera persona (sin el gesto de primera, que suena solo) un golpe por empujón (cada dos avisos)
+    if (localPlayer.viewMode !== 'first' && ++pushes % 2 === 0) audio.playInteractSound?.('shove');
   }, 250);
 }
 localPlayer.onCameraModeChanged = (mode) => {
@@ -2216,7 +2314,7 @@ function renderFrame(dt, elapsed) {
   }
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
-  if (!droneControl.isControlling()) localPlayer.renderViewmodel(renderer);
+  if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
     boot.marks.primerFotogramaFin = Math.round(performance.now());

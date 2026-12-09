@@ -5,7 +5,7 @@
 // Moverse, saltar, disparar, agacharse o dejar el suelo cortan el gesto (el servidor también lo corta).
 
 import { PLAYER_STATE, MOVE_MODE } from '/shared/mapData.js';
-import { EMOTES, getEmote, emoteBlocker } from '/shared/emotes.js';
+import { EMOTES, getEmote, emoteBlocker, emoteServerVerdict } from '/shared/emotes.js';
 
 /** Teclas de movimiento que cortan el gesto. */
 const MOVE_KEYS = Object.freeze(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC', 'KeyX', 'ControlLeft']);
@@ -110,8 +110,36 @@ export const emoteMethods = {
     this.emoteValue = `${def.id}#L${this.emoteSeq}`;
     this.emoteEndsAt = def.loop ? Infinity : performance.now() + def.seconds * 1000;
     this.emoteYaw = this.yaw;
+    // Hasta que el snapshot del servidor traiga un gesto nuevo (distinto del que tenía al pedirlo) no está confirmado
+    // (syncEmoteFromServer)
+    this.emoteSentAt = performance.now();
+    this.emoteConfirmed = false;
+    this.emoteServerBase = this.lastServerEmote || '';
     this.onEmoteRequest?.(def.id);
     return true;
+  },
+
+  /**
+   * Cada snapshot: el gesto del jugador local según el servidor ("id#n" o ''). Si el servidor no lo empezó en
+   * EMOTE_CONFIRM_MS (lo rechazó: su estado iba por detrás o algo lo impedía) o lo cortó después (un golpe, por
+   * ejemplo), el cliente lo corta igual que al moverse (y vuelve a sacar el arma en primera persona): así nunca se
+   * baila solo sin que los demás lo vean.
+   * @param {unknown} value
+   * @param {number} [now]
+   */
+  syncEmoteFromServer(value, now = performance.now()) {
+    const v = typeof value === 'string' ? value : '';
+    this.lastServerEmote = v;
+    if (!this.emoteId) return;
+    const verdict = emoteServerVerdict(
+      { confirmed: Boolean(this.emoteConfirmed), base: this.emoteServerBase || '', sentAt: this.emoteSentAt ?? now },
+      v,
+      now
+    );
+    if (verdict === 'confirm') this.emoteConfirmed = true;
+    // Rechazado: se avisa igualmente (por si el servidor lo empezara tarde) y el arma vuelve como al moverse
+    else if (verdict === 'reject') this.stopEmote(true, true);
+    else if (verdict === 'cut') this.stopEmote(false, true);
   },
 
   /**

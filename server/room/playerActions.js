@@ -26,7 +26,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
-import { getEmote, EMOTE_CANCEL_SPEED, emoteBlocker } from '../../shared/emotes.js';
+import { getEmote, EMOTE_CANCEL_SPEED, EMOTE_START_GRACE_MS, emoteBlocker } from '../../shared/emotes.js';
 import { planReload } from '../../shared/reloadPlan.js';
 import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
@@ -180,27 +180,52 @@ export const playerActionsMethods = {
     if (!emote || p.isBot) return;
     // En la sala de espera se baila junto a los demás (lo ven todos en la vitrina del lobby)
     const inLobby = this.phase === GAME_PHASE.LOBBY;
-    // En partida, la misma regla que el cliente (shared/emotes.js emoteBlocker): ni curándose, ni reanimando, ni
-    // recargando, ni con el arma emplazada... se rechaza (la curación no se corta por empezar un baile)
-    if (!inLobby && (this.phase !== GAME_PHASE.PLAYING || this.emoteBlockerOf(p, Date.now()))) return;
-    p.emoteSeq = ((p.emoteSeq || 0) + 1) % 1000;
-    p.emote = `${emote.id}#${p.emoteSeq}`;
-    p.emoteUntil = emote.loop ? Infinity : Date.now() + emote.seconds * 1000;
+    const now = Date.now();
+    if (!inLobby) {
+      if (this.phase !== GAME_PHASE.PLAYING) return;
+      // En partida, la misma regla que el cliente (shared/emotes.js emoteBlocker): ni curándose, ni reanimando, ni
+      // recargando, ni con el arma emplazada... (la curación no se corta por empezar un baile). El cliente ya lo
+      // comprobó con su estado, que va por delante: si aquí aún lo impide algo (soltó agacharse hace un tick, la
+      // recarga acaba de terminar), se espera EMOTE_START_GRACE_MS antes de rechazarlo (updateEmote)
+      if (this.emoteBlockerOf(p, now)) {
+        p.emotePending = { id: emote.id, until: now + EMOTE_START_GRACE_MS };
+        return;
+      }
+    }
+    this.beginEmote(p, emote, now);
     if (inLobby) this.broadcastLobbyState();
   },
 
-  /** Corta el gesto en curso (moverse, disparar, recibir daño, morir, dejar el suelo). */
+  /** Empieza el gesto `emote` (definición de shared/emotes.js) en el servidor. */
+  beginEmote(p, emote, now) {
+    p.emotePending = null;
+    p.emoteSeq = ((p.emoteSeq || 0) + 1) % 1000;
+    p.emote = `${emote.id}#${p.emoteSeq}`;
+    p.emoteUntil = emote.loop ? Infinity : now + emote.seconds * 1000;
+  },
+
+  /** Corta el gesto en curso (moverse, disparar, recibir daño, morir, dejar el suelo) y el que estaba en espera. */
   stopEmote(p) {
     const had = Boolean(p.emote);
     p.emote = '';
     p.emoteUntil = 0;
+    p.emotePending = null;
     if (had && this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
   },
 
-  /** Cada tick: el gesto termina solo (los que no se repiten) o se corta si el jugador ya no puede hacerlo. */
+  /**
+   * Cada tick: el gesto en espera empieza si ya se puede (o se descarta al pasar su plazo: el cliente lo corta al no
+   * verlo en el snapshot), y el gesto en curso termina solo (los que no se repiten) o se corta si el jugador ya no
+   * puede hacerlo.
+   */
   updateEmote(p, now) {
-    if (!p.emote) return;
     const moving = Math.hypot(p.vx || 0, p.vz || 0) > EMOTE_CANCEL_SPEED;
+    const pending = p.emotePending;
+    if (pending) {
+      if (now > pending.until || moving) p.emotePending = null;
+      else if (!this.emoteBlockerOf(p, now)) this.beginEmote(p, getEmote(pending.id), now);
+    }
+    if (!p.emote) return;
     if (now >= p.emoteUntil || moving || this.emoteBlockerOf(p, now)) this.stopEmote(p);
   },
 

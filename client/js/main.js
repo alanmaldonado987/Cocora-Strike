@@ -840,6 +840,8 @@ const net = new NetworkManager(scene, {
       if (me.throwables) localPlayer.throwables = me.throwables;
       localPlayer.isReviving = Boolean(me.reviving);
       localPlayer.reviveTargetId = reviveTargetIdOf(me.reviving);
+      // Gesto (baile): si el servidor no lo empezó o lo cortó, el local también se corta (player/emotes.js)
+      localPlayer.syncEmoteFromServer?.(me.emote);
       if (me.weaponSkins) applyServerSkins(me.weaponSkins);
       const noThrowablesLeft = !Object.values(localPlayer.throwables || {}).some((n) => n > 0);
       if (localPlayer.equipped === 'throwable' && noThrowablesLeft && me.equipped !== 'throwable') {

@@ -41,6 +41,40 @@ export function parseEmoteField(value) {
 export const EMOTE_CANCEL_SPEED = 1.2;
 
 /**
+ * El estado del servidor va un tick o el ping por detrás del cliente (acaba de soltar agacharse, de acabar el
+ * deslizamiento, la recarga o la curación): un gesto pedido mientras algo lo impide se guarda este tiempo (ms) y
+ * empieza en cuanto se pueda, en vez de rechazarse en silencio.
+ */
+export const EMOTE_START_GRACE_MS = 200;
+
+/**
+ * Tiempo (ms) que el cliente espera a ver su gesto en el snapshot del servidor. Si no aparece, el servidor lo rechazó
+ * y el cliente lo corta (si no, bailaría solo: los demás no lo ven). Cubre la espera de EMOTE_START_GRACE_MS, un tick
+ * y el ping de una LAN.
+ */
+export const EMOTE_CONFIRM_MS = 400;
+
+/**
+ * Qué hacer con el gesto local al llegar un snapshot (player/emotes.js syncEmoteFromServer):
+ * - 'confirm': el servidor ya lo tiene (un valor "id#n" distinto del que tenía al pedirlo: el de antes puede seguir
+ *   llegando en snapshots que ya iban de camino);
+ * - 'reject': sin confirmar y pasado EMOTE_CONFIRM_MS desde que se pidió (el servidor lo rechazó);
+ * - 'cut': confirmado y el servidor ya no lo tiene (lo cortó: un golpe, empujado...);
+ * - null: nada que hacer.
+ * @param {{ confirmed: boolean, base: string, sentAt: number }} local
+ * @param {string} value gesto del jugador local en el snapshot ('' si ninguno)
+ * @param {number} now ms, en el mismo reloj que sentAt
+ * @returns {'confirm' | 'reject' | 'cut' | null}
+ */
+export function emoteServerVerdict(local, value, now) {
+  if (!local.confirmed) {
+    if (value && value !== local.base) return 'confirm';
+    return now - local.sentAt >= EMOTE_CONFIRM_MS ? 'reject' : null;
+  }
+  return value ? null : 'cut';
+}
+
+/**
  * Lo que impide empezar un gesto o lo corta si ya está en curso, con la misma regla en el cliente (player/emotes.js) y
  * en el servidor (server/room/playerActions.js): como moverse o disparar, curarse, reanimar, recargar, el arma
  * emplazada (mortero, tatuco, M2), lanzar o poner un explosivo y manejar un dron cortan el baile y no dejan empezarlo.

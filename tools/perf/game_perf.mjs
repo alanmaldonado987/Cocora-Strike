@@ -16,6 +16,7 @@
 //   GAME_PERF_CLASSIC=0: sin los 11 escenarios clásicos. GAME_PERF_NEW=0: sin los nuevos (cámara fija en el árbol, un
 //   puente, regalos, drones, humo de granada, de espaldas a los muñecos). GAME_PERF_BOTS=0: sin la partida con 8 bots.
 //   GAME_PERF_SHOTS=<carpeta>: capturas de cada escenario de cámara fija (prefijo GAME_PERF_SHOT_TAG).
+//   GAME_PERF_DYNAMIC=1: sin ?resfija, con el gobernador de fotograma (cada escenario guarda sus escalones en gov).
 import { chromium } from '@playwright/test'; // (dependencia del repo; playwright a secas solo viene con ella)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -395,7 +396,8 @@ async function runOnce(rep) {
 
   const tOpen = Date.now();
   const q = calidad === 'auto' ? 'calidad=auto' : `calidad=${calidad}`;
-  await page.goto(`http://localhost:${PORT}/?debug&resfija&${q}${process.env.GAME_PERF_QUERY ? `&${process.env.GAME_PERF_QUERY}` : ''}`);
+  // GAME_PERF_DYNAMIC=1: sin ?resfija (con el gobernador de fotograma, para validarlo)
+  await page.goto(`http://localhost:${PORT}/?debug&${process.env.GAME_PERF_DYNAMIC ? '' : 'resfija&'}${q}${process.env.GAME_PERF_QUERY ? `&${process.env.GAME_PERF_QUERY}` : ''}`);
   const gpu = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -489,12 +491,13 @@ async function runOnce(rep) {
       return {
         d, at, cpu, calls, tris, shadow, long: fr.long.filter(([s]) => s >= x && s <= y),
         heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
-        geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? null
+        geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? null,
+        gov: window.__cocoro.governor ? { gpu: window.__cocoro.governor.level.gpu, cpu: window.__cocoro.governor.level.cpu, targetMs: +window.__cocoro.governor.targetMs.toFixed(1), scale: window.__cocoro.upscaler?.scale } : null
       };
     }, [a, b]);
     const worst = r.d.map((v, i) => [v, r.at[i]]).filter(([v]) => v > 50).map(([v, t]) => [+v.toFixed(0), +(t - a).toFixed(0)]);
     scenarios.push({
-      name, ...stats(r.d), ...frameWork(r), heapMB: r.heapMB, geometries: r.geometries, textures: r.textures, programs: r.programs,
+      name, ...stats(r.d), ...frameWork(r), heapMB: r.heapMB, geometries: r.geometries, textures: r.textures, programs: r.programs, gov: r.gov,
       worst, long: r.long.map(([s, dur]) => [Math.round(s - a), dur])
     });
     console.log(`  ${name}: ${JSON.stringify(scenarios.at(-1))}`);

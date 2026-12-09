@@ -24,6 +24,7 @@ import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
 import { hideRemoteAvatar, showRemoteAvatar, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
 import { syncReviveTarget } from '../player/reviveTarget.js';
+import { initialSocketOptions, createTransportFallback, createArrivalStats } from './socketTransport.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -53,7 +54,11 @@ export class NetworkManager {
   constructor(scene, callbacks = {}) {
     this.scene = scene;
     this.callbacks = callbacks;
-    this.socket = window.io();
+    // WebSocket directo (sin sondeo HTTP previo); sondeo solo si WebSocket no conecta (socketTransport.js)
+    this.socket = window.io(initialSocketOptions());
+    this.transportFallback = createTransportFallback(this.socket.io.opts);
+    /** Intervalo entre instantáneas recibidas (?perf, mediciones). */
+    this.snapshotArrivals = createArrivalStats();
     this.selfId = null;
     /** Jugador local como compañero que otro reanima: () => { avatar, alive } (main.js) o null. */
     this.localReviveTarget = null;
@@ -90,6 +95,16 @@ export class NetworkManager {
         if (this.lastJoinName !== undefined && !this.kicked) this.socket.emit(C2S.JOIN_LOBBY, { name: this.lastJoinName });
       }
       this.callbacks.onConnectionChange?.({ connected: true });
+    });
+
+    s.on('connect_error', () => {
+      if (this.transportFallback.onConnectError()) console.warn('[net] WebSocket no conecta: se prueba con sondeo HTTP');
+    });
+    s.on('connect', () => {
+      const engine = s.io.engine;
+      this.transportFallback.onTransport(engine?.transport?.name);
+      engine?.once?.('upgrade', (t) => this.transportFallback.onTransport(t?.name));
+      this.snapshotArrivals.reset();
     });
 
     s.on(S2C.NETWORK_INFO, (data) => {
@@ -133,6 +148,7 @@ export class NetworkManager {
 
     s.on(S2C.WORLD_TICK, (raw) => {
       // Mensaje compacto -> snapshot completo de siempre (ver shared/snapshotCodec.js)
+      this.snapshotArrivals.record(performance.now());
       const snapshot = this.tickDecoder.decode(raw);
       this.lastWorldTick = snapshot;
       this.serverClock.observe(snapshot.t, performance.now());
@@ -728,6 +744,11 @@ export class NetworkManager {
         }
       }
     }
+  }
+
+  /** Transporte actual de Socket.IO ('websocket' o 'polling'), o null sin conexión (?perf). */
+  get transportName() {
+    return this.socket?.io?.engine?.transport?.name ?? null;
   }
 
   // Reutiliza buffer preasignado (cero arrays u objetos nuevos en cada frame de animate)

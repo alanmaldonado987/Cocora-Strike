@@ -8,11 +8,19 @@
 
 const REFRESH_MS = 500;
 
+/** Transporte de Socket.IO e intervalo entre instantáneas recibidas (p50/p95/máx, ms). */
+function netLine(net) {
+  if (!net) return '';
+  const st = net.snapshotArrivals?.stats();
+  const gaps = st ? ` · instantáneas p50 ${st.p50.toFixed(0)} p95 ${st.p95.toFixed(0)} máx ${st.max.toFixed(0)} ms` : '';
+  return `\nred ${net.transportName ?? '-'}${gaps}`;
+}
+
 /**
- * @param {{ renderer: any, world: any }} deps
+ * @param {{ renderer: any, world: any, net?: any }} deps
  * @returns {{ afterMainRender: () => void, tick: (now: number) => void } | null} null si ?perf no está activo
  */
-export function createPerfOverlay({ renderer, world }) {
+export function createPerfOverlay({ renderer, world, net = null }) {
   if (!new URLSearchParams(window.location.search).has('perf')) return null;
 
   const el = document.createElement('pre');
@@ -56,7 +64,8 @@ export function createPerfOverlay({ renderer, world }) {
         `draw calls ${calls} (máx ${maxCalls}) · ${(triangles / 1000).toFixed(0)}k tri\n` +
         `geo ${mem.geometries} · tex ${mem.textures} · shaders ${renderer.info.programs?.length ?? mem.programs ?? '?'} · ${renderer.userData?.backend ?? ''}\n` +
         `pixelRatio ${renderer.getPixelRatio().toFixed(2)} · escala interna ${renderer.userData?.renderScale?.toFixed(2) ?? '1.00'} · vegetación ${tiles}` +
-        ` · detalle ${(world.detailScale ?? 1).toFixed(2)}`;
+        ` · detalle ${(world.detailScale ?? 1).toFixed(2)}` +
+        netLine(net);
       windowStart = now;
       frames = 0;
       worst = 0;

@@ -48,8 +48,11 @@ const server = http.createServer(app);
 // socket y los paquetes perdidos; mientras tanto el jugador sigue en la sala (ver 'disconnect' más abajo).
 // perMessageDeflate apagado: los world_tick ya van comprimidos en binario y deflate solo añadía latencia y CPU.
 const RECONNECT_GRACE_MS = 15000;
+// Transportes: el cliente entra directo por WebSocket (client/js/net/socketTransport.js); el sondeo HTTP queda solo como
+// respaldo para una red que no deje pasar WebSocket (con sondeo las instantáneas llegaban a ráfagas).
 const io = new Server(server, {
   cors: { origin: '*' },
+  transports: ['websocket', 'polling'],
   perMessageDeflate: false,
   connectionStateRecovery: { maxDisconnectionDuration: RECONNECT_GRACE_MS, skipMiddlewares: true }
 });

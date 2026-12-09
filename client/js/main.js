@@ -2174,7 +2174,7 @@ const fpsMeter = createFpsMeter({
 });
 
 // Medición (?perf) y resolución dinámica entre los límites del preset de calidad
-const perfOverlay = createPerfOverlay({ renderer, world });
+const perfOverlay = createPerfOverlay({ renderer, world, net });
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
 const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
 // Todos los límites usan el preset acotado al presupuesto de píxeles de la ventana (fitToScreen)

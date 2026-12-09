@@ -59,6 +59,7 @@ export const grenadeThrowMethods = {
     if (now - (this.lastDetonateAt || 0) < DETONATE_COOLDOWN_MS) return false;
     this.lastDetonateAt = now;
     this.detonatePending = false;
+    this.interruptEmote?.(); // el detonador corta el baile (el servidor también)
     this.fpRig?.pressDetonator?.();
     this.avatar?.triggerDetonator?.(); // en tercera persona (y para quien mire al propio avatar)
     this.audio?.playDetonatorClick?.(); // la palanca del detonador
@@ -100,6 +101,7 @@ export const grenadeThrowMethods = {
   startGrenadeCook(source = 'key', now = performance.now()) {
     if (this.grenadeCookStart != null || !this.canUseThrowable() || !this.hasThrowables()) return false;
     if (source === 'mouse' && this.detonatorUp()) return false; // con el detonador en la mano el clic lo aprieta
+    this.interruptEmote?.(); // sacar un explosivo corta el baile (player/emotes.js)
     // El brazo aún no soltó el anterior: queda en cola y empieza en cuanto sale (updateThrowGesture); ya soltado
     // (siguiendo o bajando), se prepara el siguiente
     if (this.throwPending && !this.throwPending.sent) {

@@ -299,6 +299,7 @@ export const weaponMethods = {
 
     // Mismo plan que el servidor (táctica o en vacío, revólver, cartucho a cartucho): duración y coreografía
     const plan = planReload(this.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
+    this.interruptEmote?.(); // recargar corta el baile (player/emotes.js; el servidor también)
     this.reloading = true;
     this.fireCadenceState.burstActive = false;
     this.reloadStart = performance.now();

@@ -338,6 +338,7 @@ export class LocalPlayerController {
     if (!this.alive || this.state !== PLAYER_STATE.GROUND || !this.onGround || this.hp >= (this.maxHp || 100) || this.isHealing) return;
     if (this.isSwimming) return; // no se puede vendar nadando
     if (this.medkits <= 0 && this.bandages <= 0) return;
+    this.interruptEmote?.(); // curarse corta el baile (player/emotes.js; el servidor también)
     this.endSlide();
     this.reloading = false;
     this.audio?.cancelReload?.();

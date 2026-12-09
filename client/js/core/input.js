@@ -123,6 +123,7 @@ export const inputMethods = {
       (e) => {
         if (!this.active || !this.alive || this.state !== PLAYER_STATE.GROUND) return;
         if (this.droneControl?.onWheel(e.deltaY)) return;
+        if (this.emoteMenuOpen) return; // con el menú de gestos abierto la rueda no cambia de arma
         // Con el francotirador apuntando la rueda cambia el nivel de zoom en vez de cambiar de arma
         // y con una mira doble (4x + micro punto rojo) alterna entre las dos
         if (this.aimingZoom && this.toggleScopeZoom(e.deltaY)) return;

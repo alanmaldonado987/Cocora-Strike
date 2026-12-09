@@ -1103,6 +1103,21 @@ export class FirstPersonWeaponRig {
     this.camera.updateProjectionMatrix();
   }
 
+  /**
+   * Vuelve a sacar el arma que ya estaba en la mano (al terminar un baile visto en tercera persona, player/emotes.js):
+   * el pack con su clip de sacar y lo demás subiendo desde abajo con el resorte del equipar, nunca de golpe. Sin
+   * recarga ni lanzamiento en curso (esos traen su propia animación y no se cortan).
+   */
+  redrawWeapon() {
+    if (this.throwPlan || this.reloadBlend > 0.05) return;
+    this.equipBlend = 0;
+    this._equipS.value = 0;
+    this._equipS.vel = 0;
+    this._adsS.value = 0;
+    this._adsS.vel = 0;
+    this.activePack?.equip();
+  }
+
   setWeapon(weaponId, instant = false) {
     const key = this.models[weaponId] ? weaponId : 'fists';
     if (this.currentWeapon === key) return;

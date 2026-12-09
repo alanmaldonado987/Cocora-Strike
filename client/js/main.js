@@ -1629,6 +1629,7 @@ window.addEventListener('keydown', (e) => {
   const target = teamHud.nearestRevivable();
   if (!target) return;
   revivingTargetId = target.id;
+  localPlayer.interruptEmote(); // reanimar corta el baile (el servidor también)
   net.teamRevive(target.id, true);
 });
 window.addEventListener('keyup', (e) => {
@@ -1687,7 +1688,7 @@ function isLobbyOnScreen() {
 const openLobbyEmotes = () => emoteWheel.openPicker((id) => net.sendEmote(id));
 document.getElementById('lb-open-emotes')?.addEventListener('click', openLobbyEmotes);
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyN' || e.repeat || localPlayer.active || !isLobbyOnScreen()) return;
+  if (mapKey(e.code) !== 'KeyN' || e.repeat || localPlayer.active || !isLobbyOnScreen()) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   openLobbyEmotes();
@@ -1783,8 +1784,10 @@ localPlayer.onInteractRequest = () => {
   } else if (currentInteractable.kind === 'door') {
     net.requestInteractDoor(currentInteractable.id);
   } else if (currentInteractable.kind === 'vehicle') {
+    localPlayer.interruptEmote(); // subirse corta el baile (el servidor también)
     net.vehicleEnter(currentInteractable.id);
   } else if (currentInteractable.kind === 'vehicle_flip') {
+    localPlayer.interruptEmote(); // empujar el vehículo volcado, también
     startVehicleFlipHold(currentInteractable.id);
   }
 };

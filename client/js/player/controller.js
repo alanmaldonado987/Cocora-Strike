@@ -843,6 +843,9 @@ export class LocalPlayerController {
       // M2 emplazada en primera persona: los brazos en las empuñaduras del arma del mundo (fpMount.js)
       mount: this.mountInfo(),
       seatedArmed: this.seatIsArmed(),
+      // Vigilante de la primera persona (viewmodel.watchView): con la vista en el dron o nadando no se dibuja a propósito
+      drone: Boolean(this.droneControl?.viewOnDrone?.()),
+      swimming: this.isSwimming,
       aimingZoom: this.aimingZoom,
       sprinting,
       isSliding: this.isSliding,

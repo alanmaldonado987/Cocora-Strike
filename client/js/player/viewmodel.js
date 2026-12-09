@@ -65,6 +65,12 @@ const _fpBox = new THREE.Box3();
 // Dibujo de calentamiento (warmDraw): viewport y tijera guardados; mapas de los materiales que se calientan sin texturas
 const _fpViewport = new THREE.Vector4();
 const _fpScissor = new THREE.Vector4();
+/** ¿Los 16 números de la matriz son finitos? (vigilante de la primera persona; sin asignaciones) */
+const finiteMatrix = (m) => {
+  const e = m.elements;
+  for (let i = 0; i < 16; i++) if (!Number.isFinite(e[i])) return false;
+  return true;
+};
 /** Tamaño del lienzo (aspecto de la cámara del arma si nació sin él, ensureAspect). */
 const _fpCanvasSize = new THREE.Vector2();
 const FP_MAP_KEYS = Object.freeze(['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']);
@@ -404,8 +410,18 @@ export class FirstPersonWeaponRig {
     this.buildPhaseMaxMs = FP_BUILD_PHASE_MAX_MS;
     this.buildTotalMaxMs = FP_BUILD_TOTAL_MAX_MS;
     this._buildCheckAt = 0;
-    // Packs cuyos programas de la GPU no enlazaron (verifyLink): no se vuelven a construir, se ve el arma de siempre
+    // Packs rotos en esta máquina (sus programas de la GPU no enlazaron, verifyLink, o listos sin nada a la vista,
+    // watchView): no se vuelven a construir, se ve el arma de siempre
     this._linkFailed = new Set();
+    // Vigilante de la primera persona (watchView): desde cuándo se ve mal (-1 = bien), próxima mirada, motivos ya avisados
+    this.vmWatchMs = 1000;
+    this._vmBadSince = -1;
+    this._vmCheckAt = 0;
+    this._vmWarned = new Set();
+    this._vmMeshes = 0;
+    this._vmCount = (o) => {
+      if (o.isMesh && o.layers.test(this.camera.layers)) this._vmMeshes++;
+    };
     // Brazos del pack (sin arma) para las ranuras sin pack propio y al curarse (fpArms.js): precargados en el lobby (o la
     // primera vez que hacen falta). _packArmsMode = los brazos del pack sostienen el arma de la ranura en este fotograma
     this.packArms = null;
@@ -980,6 +996,112 @@ export class FirstPersonWeaponRig {
   armsStatus() {
     if (this.packArms) return 'ready';
     return this._packArmsFails > 0 ? 'failed' : 'loading';
+  }
+
+  /**
+   * Vigilante de la primera persona (cada fotograma, tras stepView; sin asignaciones): vivo, en primera persona, de pie
+   * o sentado armado, sin conducir, ni la M2, ni el dron, ni nadar, ni mira con máscara, ni manos de curarse o de un
+   * gesto, y aun así nada a la vista (o un NaN) más de vmWatchMs: se avisa una vez por motivo y se recupera
+   * (recoverView). Mira cuatro veces por segundo.
+   * @param {Record<string, any>} info
+   * @param {number} now
+   */
+  watchView(info, now) {
+    const expected = info.visible && !info.driving && !info.mount && !info.drone && !info.swimming && !this._driveArmsShown &&
+      (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay && !this.healHide && !this.interactHide;
+    if (!expected) {
+      this._vmBadSince = -1;
+      return;
+    }
+    if (now < this._vmCheckAt) return;
+    this._vmCheckAt = now + 250;
+    const why = this.viewProblem();
+    if (!why) {
+      this._vmBadSince = -1;
+      return;
+    }
+    if (this._vmBadSince < 0) this._vmBadSince = now;
+    else if (now - this._vmBadSince >= this.vmWatchMs) this.recoverView(why);
+  }
+
+  /** Qué falla en la primera persona que debería verse (watchView), o null. Textos fijos: sin asignaciones. */
+  viewProblem() {
+    const cam = this.camera;
+    if (!(cam.aspect > 0 && cam.aspect < Infinity) || !finiteMatrix(cam.projectionMatrix)) return 'cámara del arma con NaN';
+    if ((cam.layers.mask & 1) === 0) return 'capas de la cámara del arma';
+    if (!this.pivot.visible) return 'pivote oculto';
+    if (!finiteMatrix(this.pivot.matrixWorld)) return 'NaN en el arma';
+    if (this._fpView === 'wait') return this._waitMs > this.waitFallbackMs ? 'mano vacía esperando una carga' : null;
+    // Explosivo lanzado o sin ninguno: la mano queda vacía a propósito
+    if (this.currentWeapon === 'throwable' && (this.throwPlan || this.throwNone)) return null;
+    this._vmMeshes = 0;
+    cam.traverseVisible(this._vmCount);
+    return this._vmMeshes ? null : 'nada a la vista';
+  }
+
+  /**
+   * Recupera la primera persona (watchView): banderas de curarse y de los gestos, capas y aspecto de la cámara, resortes
+   * si hay NaN, el arma de siempre (un pack listo que no dibuja nada se da por roto) y los brazos del soldado si faltan.
+   * @param {string} why
+   */
+  recoverView(why) {
+    this._vmBadSince = -1;
+    if (!this._vmWarned.has(why)) {
+      this._vmWarned.add(why);
+      console.warn(`[viewmodel] vigilante: ${why} con la primera persona a la vista más de ${this.vmWatchMs / 1000} s; se recupera`, this.viewSummary());
+    }
+    this.healHide = false;
+    this.healLower = 0;
+    this.resetInteract?.();
+    const cam = this.camera;
+    cam.layers.set(0);
+    if (!(cam.aspect > 0 && cam.aspect < Infinity)) cam.aspect = 16 / 9;
+    if (this._renderer) {
+      cam.aspect = NaN;
+      this.ensureAspect(this._renderer);
+      if (!(cam.aspect > 0)) cam.aspect = 16 / 9;
+    }
+    if (!(cam.fov > 0 && cam.fov < 180)) cam.fov = this.activePack ? this.activePack.fov : FP_FOV;
+    if (!(cam.near > 0)) cam.near = FP_NEAR;
+    cam.updateProjectionMatrix();
+    if (!finiteMatrix(this.pivot.matrixWorld)) {
+      for (const sp of [this._adsS, this._sprintS, this._slideS, this._reloadS]) sp.value = sp.vel = 0;
+      this._equipS.value = 1;
+      this._equipS.vel = 0;
+      this.swayX = this.swayY = this.recoilZ = this.recoilPitch = this.bobTime = 0;
+      this.pivot.position.set(0, 0, 0);
+      this.pivot.rotation.set(0, 0, 0);
+      this.pivot.updateMatrixWorld(true);
+    }
+    // El arma de siempre: un pack listo que no dibuja nada está roto aquí; si se esperaba una carga, ya no se espera
+    const key = this.packKeyOf(this.currentWeapon);
+    if (this._fpView === 'pack' && key && why === 'nada a la vista') {
+      this._linkFailed.add(key);
+      const e = this.packs.get(key);
+      if (e) this.releasePack(key, e);
+      else if (this.activePack) this.showPack(null);
+    }
+    this._waitMs = Math.max(this._waitMs, this.waitFallbackMs);
+    if (!this.arms) {
+      this.arms = createFirstPersonArms();
+      if (this.arms) this.camera.add(this.arms.root);
+    }
+  }
+
+  /** Estado resumido de la primera persona (avisos del vigilante y diagnóstico). */
+  viewSummary() {
+    const key = this.packKeyOf(this.currentWeapon);
+    return {
+      arma: this.currentWeapon,
+      pack: key,
+      estado: key ? this.packStatus(key) : null,
+      vista: this._fpView,
+      pivote: this.pivot.visible,
+      aspecto: this.camera.aspect,
+      capas: this.camera.layers.mask,
+      construyendo: [...this._building].map((b) => `${b.key}:${b.phase}`),
+      cola: this._buildQueue.map((b) => b.key)
+    };
   }
 
   /** ¿La mano lleva vacía (esperando un pack o los brazos del pack) más de waitFallbackMs? (fpPackState.fpViewFor) */
@@ -1683,6 +1805,7 @@ export class FirstPersonWeaponRig {
   update(dt, info) {
     try {
       this.stepView(dt, info);
+      this.watchView(info, performance.now());
     } catch (err) {
       const errors = (this._updateErrors ??= new Set());
       const msg = String(err?.message || err);

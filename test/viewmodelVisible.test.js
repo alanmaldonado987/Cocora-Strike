@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { FirstPersonWeaponRig, fakeRenderer, frame, sleep, until } from './helpers/fpRigHarness.js';
+import { FirstPersonWeaponRig, fakeRenderer, frame, readyRig, sleep, until } from './helpers/fpRigHarness.js';
 
 const mainSrc = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
 
@@ -122,4 +122,79 @@ test('programas enlazados: el pack se queda y se comprueba una sola vez', async 
   assert.equal(rig.activePack?.linkChecked, true);
   assert.equal(rig.packStatus('pistol'), 'ready');
   assert.equal(frame(rig).view, 'pack');
+});
+
+/** Fotogramas durante `ms` (tiempo real: el vigilante mira el reloj) con `over` en el info. */
+async function frames(rig, ms, over = {}) {
+  const end = performance.now() + ms;
+  let f;
+  while (performance.now() < end) {
+    f = frame(rig, over, 0.05);
+    await sleep(40);
+  }
+  return f;
+}
+async function withWarns(fn) {
+  const warns = [];
+  const warn = console.warn;
+  console.warn = (...a) => warns.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '));
+  try {
+    await fn(warns);
+  } finally {
+    console.warn = warn;
+  }
+  return warns;
+}
+
+test('vigilante de la vista: capas de la cámara del arma rotas -> aviso (una vez) y se recuperan', async () => {
+  const rig = await readyRig({ compileMs: 5 });
+  const warns = await withWarns(async () => {
+    rig.camera.layers.set(5); // como si algo la hubiera dejado en otra capa
+    await frames(rig, 1600);
+    rig.camera.layers.set(5);
+    await frames(rig, 1600);
+  });
+  assert.equal(rig.camera.layers.mask, 1, 'capa 0 de nuevo');
+  assert.equal(warns.filter((w) => /vigilante: capas/.test(w)).length, 1, warns.join('\n'));
+  assert.ok(frame(rig).meshes > 0);
+});
+
+test('vigilante de la vista: un pack listo que no dibuja nada -> el arma de siempre', async () => {
+  const rig = await readyRig({ compileMs: 5 });
+  rig.syncPacks({ sniper: true });
+  rig.setWeapon('sniper');
+  assert.ok(await until(() => { frame(rig); return rig.activePack?.key === 'sniper'; }, 6000));
+  rig.activePack.root.traverse((o) => {
+    if (o.isMesh) o.visible = false; // listo pero invisible (p. ej. una GPU que no lo dibuja)
+  });
+  const warns = await withWarns(() => frames(rig, 1800));
+  assert.ok(warns.some((w) => /vigilante: nada a la vista/.test(w)), warns.join('\n'));
+  const f = await frames(rig, 300);
+  assert.equal(f.view, 'legacy');
+  assert.ok(f.meshes > 0, 'el arma de siempre a la vista');
+  assert.equal(rig.packStatus('sniper'), 'failed');
+});
+
+test('vigilante de la vista: NaN en el arma -> resortes a cero y se ve otra vez', async () => {
+  const rig = await readyRig({ compileMs: 5 });
+  const warns = await withWarns(async () => {
+    rig.recoilZ = NaN;
+    rig.recoilPitch = NaN;
+    await frames(rig, 1600);
+  });
+  assert.ok(warns.some((w) => /vigilante: NaN en el arma/.test(w)), warns.join('\n'));
+  frame(rig);
+  assert.ok(rig.pivot.matrixWorld.elements.every(Number.isFinite));
+  assert.ok(frame(rig).meshes > 0);
+});
+
+test('vigilante de la vista: con la vista en el dron, nadando, conduciendo o en tercera persona no actúa', async () => {
+  const rig = await readyRig({ compileMs: 5 });
+  for (const over of [{ drone: true }, { swimming: true }, { driving: null, visible: false }, { mount: null, visible: false }]) {
+    rig.camera.layers.set(5);
+    const warns = await withWarns(() => frames(rig, 1400, over));
+    assert.equal(rig.camera.layers.mask, 1 << 5, `${JSON.stringify(over)}: no toca nada`);
+    assert.deepEqual(warns, []);
+  }
+  rig.camera.layers.set(0);
 });

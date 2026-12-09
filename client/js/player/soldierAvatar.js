@@ -15,7 +15,7 @@ import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVis
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
-import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole } from './boneIK.js';
+import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, warmTpSupport } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
@@ -89,6 +89,12 @@ const LEG_SIDES = [
  * Relativo al cuello para que siga al cuerpo al agacharse, saltar o deslizarse.
  */
 const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
+/**
+ * Armas largas que se llevan más cerca del cuerpo (y algo más altas, la culata en el hueco del hombro) para que la
+ * izquierda llegue a su apoyo de verdad: la bomba de la escopeta y el guardamanos de la M249 quedan más adelante que en
+ * el resto (con RIFLE_HOLD la mano se quedaba en el cajón o en la caja de munición).
+ */
+const RIFLE_HOLD_BY_WEAPON = { shotgun: { x: -0.13, y: -0.15, z: 0.26 }, lmg_m60: { x: -0.13, y: -0.15, z: 0.27 } };
 const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
 // Lanzacohetes al hombro: el tubo descansa sobre el hombro derecho, a la altura del cuello y al lado de la cabeza
 const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };
@@ -407,6 +413,8 @@ const _supWrist = new THREE.Vector3();
  */
 const RELOAD_HAND_BLEND = 0.1;
 const RELOAD_HAND_OUT = 6;
+/** Lo que puede girar la clavícula izquierda para que la mano llegue al guardamanos (rad; boneIK.protractToReach). */
+const SUPPORT_PROTRACT = 0.3;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Poses procedurales compartidas por el jugador y la tripulación de las aeronaves (misma calibración).
@@ -1061,7 +1069,7 @@ export function createSoldierAvatar(
     if (armed) {
       // 3) Mano derecha al hombro (armas largas) o con los brazos extendidos (pistolas), girando con el pitch
       const m2 = st.activeWeapon === 'hmg_m2';
-      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' || st.activeWeapon === 'javelin' ? ROCKET_HOLD : m2 ? M2_CARRY_HOLD : RIFLE_HOLD;
+      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' || st.activeWeapon === 'javelin' ? ROCKET_HOLD : m2 ? M2_CARRY_HOLD : RIFLE_HOLD_BY_WEAPON[st.activeWeapon] || RIFLE_HOLD;
       const p = m2 ? st.pitch * M2_CARRY_PITCH : st.pitch;
       const neck = bones.get('neck');
       if (neck) root.worldToLocal(neck.getWorldPosition(_neckLocal));
@@ -1174,6 +1182,10 @@ export function createSoldierAvatar(
         const upper = bones.get('LeftArm');
         const lower = bones.get('LeftForeArm');
         let reach = 0;
+        // El hombro de apoyo se adelanta (gira la clavícula) hacia el punto medido antes de retrocederlo: la mano queda
+        // más adelante en el guardamanos, y en la bomba de la escopeta
+        tpSupportTarget(sup, weapon, _pA, null, 0, _target);
+        protractToReach(bones, 'Left', leftHand, _target, SUPPORT_PROTRACT * st.aimBlend * (1 - rw), SUPPORT_REACH);
         if (upper && lower) {
           upper.getWorldPosition(_supShoulder);
           lower.getWorldPosition(_supElbow);

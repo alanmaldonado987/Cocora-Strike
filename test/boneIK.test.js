@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { keepShoulderBelow, slideToReach } from '../client/js/player/boneIK.js';
+import { keepShoulderBelow, slideToReach, protractToReach } from '../client/js/player/boneIK.js';
 
 /** Cámara girada y movida, un padre común (el rig) y el grupo del hombro con el brazo colgando de él. */
 function rig(armCam) {
@@ -104,4 +104,52 @@ test('slideToReach: como mucho maxBack, y sin alcance posible al punto más cerc
   const t2 = slideToReach(new THREE.Vector3(0.6, 0, 0.3), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), 0.47, 1, out);
   assert.ok(Math.abs(t2 + 0.3) < 1e-9, `t2 ${t2}`);
   assert.ok(Math.abs(out.z) < 1e-9);
+});
+
+// Tercera persona (soldierAvatar): el hombro de apoyo se adelanta girando la clavícula para que la mano llegue al
+// guardamanos o a la bomba de la escopeta.
+function armChain() {
+  const root = new THREE.Group();
+  root.rotation.set(0.1, 0.5, 0);
+  root.position.set(1, 1.4, -2);
+  const clav = new THREE.Group();
+  clav.position.set(0.05, 0, 0);
+  root.add(clav);
+  const upper = new THREE.Group();
+  upper.position.set(0.15, 0, -0.03); // la clavícula mide ~15 cm hacia fuera
+  clav.add(upper);
+  const lower = new THREE.Group();
+  lower.position.set(0, -0.26, 0);
+  upper.add(lower);
+  const hand = new THREE.Group();
+  hand.position.set(0, -0.21, 0);
+  lower.add(hand);
+  root.updateMatrixWorld(true);
+  return { root, clav, upper, hand, bones: new Map([['LeftShoulder', clav], ['LeftArm', upper], ['LeftForeArm', lower]]) };
+}
+
+test('protractToReach: gira la clavícula hacia el objetivo hasta que el brazo llega, sin estirarla', () => {
+  const { root, clav, upper, hand, bones } = armChain();
+  const sh0 = upper.getWorldPosition(new THREE.Vector3());
+  const reach = 0.47 * 0.97;
+  const target = root.localToWorld(new THREE.Vector3(0.12, -0.15, 0.42)); // delante, a unos 0.47 m del hombro
+  assert.ok(sh0.distanceTo(target) > reach);
+  const len0 = upper.getWorldPosition(new THREE.Vector3()).distanceTo(clav.getWorldPosition(new THREE.Vector3()));
+  const a = protractToReach(bones, 'Left', hand, target, 0.6);
+  root.updateMatrixWorld(true);
+  const sh1 = upper.getWorldPosition(new THREE.Vector3());
+  assert.ok(a > 0 && a <= 0.6, `ángulo ${a}`);
+  assert.ok(sh1.distanceTo(target) < sh0.distanceTo(target) - 0.02, 'el hombro se acerca');
+  assert.ok(Math.abs(sh1.distanceTo(target) - reach) < 0.01, `llega casi justo: ${sh1.distanceTo(target)} vs ${reach}`);
+  assert.ok(Math.abs(sh1.distanceTo(clav.getWorldPosition(new THREE.Vector3())) - len0) < 1e-6, 'la clavícula no se estira');
+});
+
+test('protractToReach: como mucho maxAngle, y nada si ya llega o faltan huesos', () => {
+  const c = armChain();
+  const far = c.root.localToWorld(new THREE.Vector3(0.05, -0.1, 0.9));
+  assert.ok(Math.abs(protractToReach(c.bones, 'Left', c.hand, far, 0.3) - 0.3) < 1e-9);
+  const c2 = armChain();
+  const near = c2.root.localToWorld(new THREE.Vector3(0.2, -0.2, 0.2));
+  assert.equal(protractToReach(c2.bones, 'Left', c2.hand, near, 0.3), 0);
+  assert.equal(protractToReach(new Map(), 'Left', c2.hand, far, 0.3), 0);
 });

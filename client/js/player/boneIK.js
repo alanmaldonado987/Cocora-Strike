@@ -114,6 +114,51 @@ export function slideToReach(target, shoulder, axis, reach, maxBack, out) {
   return t;
 }
 
+const _pAxis = new THREE.Vector3();
+/**
+ * Si la mano no llega a `target` con el brazo estirado (`frac` de su largo), gira la clavícula (`<prefix>Shoulder`)
+ * sobre su raíz para acercarle la articulación del hombro lo que falte, como mucho `maxAngle` rad: adelantar el hombro
+ * de apoyo, como al encarar un arma largo. A diferencia de extendReach (primera persona: el hombro no se ve) no estira
+ * nada: la clavícula solo gira. Devuelve el ángulo girado.
+ * @param {Map<string, THREE.Object3D>} bones con '<prefix>Shoulder', '<prefix>Arm' y '<prefix>ForeArm'
+ * @param {string} prefix 'Left' | 'Right'
+ * @param {THREE.Object3D} hand
+ * @param {THREE.Vector3} target en el mundo
+ * @param {number} maxAngle
+ * @param {number} [frac]
+ */
+export function protractToReach(bones, prefix, hand, target, maxAngle, frac = 0.97) {
+  const clav = bones.get(prefix + 'Shoulder');
+  const upper = bones.get(prefix + 'Arm');
+  const lower = bones.get(prefix + 'ForeArm');
+  if (!clav || !upper || !lower || maxAngle <= 0) return 0;
+  upper.getWorldPosition(_rA);
+  lower.getWorldPosition(_rB);
+  hand.getWorldPosition(_rC);
+  const reach = (_rA.distanceTo(_rB) + _rB.distanceTo(_rC)) * frac;
+  let total = 0;
+  // Pasos de Newton (la distancia baja ~ r·sen(φ) por radián; φ: clavícula vs hombro → objetivo): con 3 basta
+  for (let i = 0; i < 3 && total < maxAngle; i++) {
+    upper.getWorldPosition(_rA);
+    const excess = _rA.distanceTo(target) - reach;
+    if (excess <= 1e-4) break;
+    clav.getWorldPosition(_rS);
+    _rB.subVectors(_rA, _rS); // clavícula
+    _rC.subVectors(target, _rA); // hombro → objetivo
+    const r = _rB.length();
+    _pAxis.crossVectors(_rB, _rC);
+    const cross = _pAxis.length();
+    if (r < 1e-4 || cross < 1e-9) break;
+    _pAxis.multiplyScalar(1 / cross);
+    const sinPhi = cross / (r * _rC.length());
+    const angle = Math.min(maxAngle - total, excess / (r * Math.max(0.25, sinPhi)));
+    rotateBoneWorld(clav, _pAxis, angle);
+    clav.updateMatrixWorld(true);
+    total += angle;
+  }
+  return total;
+}
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /**

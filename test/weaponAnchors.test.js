@@ -39,3 +39,20 @@ test('measureWeapon: mide también un arma en otra capa (avatar visto desde sus 
   assert.ok(Math.abs(a.botAt(a.support.z) + 0.02) < 0.004, `la del guardamanos: ${a.botAt(a.support.z)}`);
   assert.equal(a.bot.length, Math.ceil((a.frontZ - a.rearZ) / a.step));
 });
+
+test('measureWeapon: en la escopeta el apoyo no retrocede de la bomba al tubo del cargador ni al cajón', () => {
+  const g = new THREE.Group();
+  const add = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial()); m.position.set(x, y, z); g.add(m); };
+  add(0.05, 0.1, 0.3, 0, 0.01, 0.05); // cajón z [-0.1, 0.2], panza -0.04
+  add(0.025, 0.025, 0.42, 0, -0.0175, 0.41); // tubo del cargador z [0.2, 0.62], panza -0.03
+  add(0.045, 0.045, 0.2, 0, -0.0195, 0.4); // bomba z [0.3, 0.5], panza -0.042
+  add(0.02, 0.02, 0.66, 0, 0.02, 0.33); // cañón
+  const tip = new THREE.Object3D();
+  tip.position.set(0, 0.02, 0.66);
+  g.add(tip);
+  g.userData.muzzleTip = tip;
+  const a = measureWeapon(g, 'shotgun');
+  assert.ok(a.support.z > 0.3 && a.support.z < 0.5, `apoyo en la bomba: ${a.support.z}`);
+  assert.ok(a.supportBackZ >= 0.3 && a.supportBackZ <= 0.34, `retrocede solo hasta el final de la bomba: ${a.supportBackZ}`);
+  for (let z = a.supportBackZ; z <= a.support.z; z += 0.01) assert.ok(Math.abs(a.botAt(z) + 0.042) < 0.003, `panza de la bomba en ${z}: ${a.botAt(z)}`);
+});

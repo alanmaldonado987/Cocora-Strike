@@ -26,7 +26,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
-import { getEmote, EMOTE_CANCEL_SPEED } from '../../shared/emotes.js';
+import { getEmote, EMOTE_CANCEL_SPEED, emoteBlocker } from '../../shared/emotes.js';
 import { planReload } from '../../shared/reloadPlan.js';
 import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
@@ -180,7 +180,9 @@ export const playerActionsMethods = {
     if (!emote || p.isBot) return;
     // En la sala de espera se baila junto a los demás (lo ven todos en la vitrina del lobby)
     const inLobby = this.phase === GAME_PHASE.LOBBY;
-    if (!inLobby && (this.phase !== GAME_PHASE.PLAYING || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming)) return;
+    // En partida, la misma regla que el cliente (shared/emotes.js emoteBlocker): ni curándose, ni reanimando, ni
+    // recargando, ni con el arma emplazada... se rechaza (la curación no se corta por empezar un baile)
+    if (!inLobby && (this.phase !== GAME_PHASE.PLAYING || this.emoteBlockerOf(p, Date.now()))) return;
     p.emoteSeq = ((p.emoteSeq || 0) + 1) % 1000;
     p.emote = `${emote.id}#${p.emoteSeq}`;
     p.emoteUntil = emote.loop ? Infinity : Date.now() + emote.seconds * 1000;
@@ -199,7 +201,24 @@ export const playerActionsMethods = {
   updateEmote(p, now) {
     if (!p.emote) return;
     const moving = Math.hypot(p.vx || 0, p.vz || 0) > EMOTE_CANCEL_SPEED;
-    if (now >= p.emoteUntil || moving || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming) this.stopEmote(p);
+    if (now >= p.emoteUntil || moving || this.emoteBlockerOf(p, now)) this.stopEmote(p);
+  },
+
+  /** Motivo por el que `p` no puede bailar ahora (shared/emotes.js emoteBlocker) o null. */
+  emoteBlockerOf(p, now = Date.now()) {
+    return emoteBlocker({
+      alive: p.alive,
+      ground: p.state === PLAYER_STATE.GROUND,
+      swimming: p.isSwimming,
+      sliding: p.isSliding,
+      crouching: p.isCrouching,
+      prone: p.isProne,
+      healing: p.healingUntil > now,
+      reloading: p.reloadingUntil > now,
+      reviving: Boolean(p.reviving),
+      deployed: p.moveMode === MOVE_MODE.DEPLOYED,
+      drone: Boolean(p.droneControl)
+    });
   },
 
   handlePlayerInput(socketId, data) {
@@ -317,6 +336,7 @@ export const playerActionsMethods = {
     // Táctica o en vacío, revólver o cartucho a cartucho (shared/reloadPlan.js): cuánto dura y cuándo entra la munición
     const now = Date.now();
     const plan = planReload(p.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
+    if (p.emote) this.stopEmote(p); // recargar corta el baile (como disparar)
     p.reloadingUntil = now + plan.durationMs;
     p.reloadWeapon = p.equipped;
     p.reloadKind = plan.kind;
@@ -417,6 +437,7 @@ export const playerActionsMethods = {
     }
     if (!chosen) return;
 
+    if (p.emote) this.stopEmote(p); // curarse corta el baile (como disparar)
     p.isSliding = false;
     p.reloadingUntil = 0;
     p.reloadWeapon = null;

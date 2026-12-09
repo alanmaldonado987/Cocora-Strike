@@ -22,6 +22,7 @@ export const EMOTES = Object.freeze([
   Object.freeze({ id: 'raya', label: 'Meterse una raya', icon: '❄️', clip: 'emote_raya', loop: false, seconds: 5.9, prop: null })
 ]);
 
+/** @type {Map<string, (typeof EMOTES)[number]>} */
 const BY_ID = new Map(EMOTES.map((e) => [e.id, e]));
 
 /** @param {unknown} id */
@@ -38,3 +39,30 @@ export function parseEmoteField(value) {
 
 /** Velocidad horizontal (m/s) a partir de la cual el gesto se corta (moverse lo cancela). */
 export const EMOTE_CANCEL_SPEED = 1.2;
+
+/**
+ * Lo que impide empezar un gesto o lo corta si ya está en curso, con la misma regla en el cliente (player/emotes.js) y
+ * en el servidor (server/room/playerActions.js): como moverse o disparar, curarse, reanimar, recargar, el arma
+ * emplazada (mortero, tatuco, M2), lanzar o poner un explosivo y manejar un dron cortan el baile y no dejan empezarlo.
+ * Devuelve el motivo o null si se puede bailar.
+ * @param {{ alive?: boolean, ground?: boolean, swimming?: boolean, sliding?: boolean, crouching?: boolean,
+ *   prone?: boolean, healing?: boolean, reloading?: boolean, reviving?: boolean, deployed?: boolean,
+ *   mounted?: boolean, throwing?: boolean, drone?: boolean }} s
+ * @returns {string | null}
+ */
+export function emoteBlocker(s) {
+  if (!s.alive) return 'dead';
+  if (!s.ground) return 'air';
+  if (s.swimming) return 'swim';
+  if (s.sliding) return 'slide';
+  if (s.crouching) return 'crouch';
+  if (s.prone) return 'prone';
+  if (s.healing) return 'heal';
+  if (s.reviving) return 'revive';
+  if (s.reloading) return 'reload';
+  if (s.deployed) return 'deployed';
+  if (s.mounted) return 'mount';
+  if (s.throwing) return 'throw';
+  if (s.drone) return 'drone';
+  return null;
+}

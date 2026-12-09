@@ -413,6 +413,7 @@ export const placedExplosivesMethods = {
     if (!p || !p.alive || p.spectating || !this.projectiles) return false;
     if (p.equipped !== THROWABLE_WEAPON_ID || !EXPLOSIVES[p.weaponSkins?.[THROWABLE_WEAPON_ID]]?.remote) return false;
     if (now - (p.equippedAt || 0) < DETONATOR_MIN_EQUIP_MS) return false;
+    if (p.emote) this.stopEmote?.(p); // apretar el detonador corta el baile (como disparar)
     return this.detonateChargesOf(p, now);
   },
 

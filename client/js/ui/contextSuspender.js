@@ -9,8 +9,6 @@
 
 /** Reintentos de restoreContext (uno por fotograma) antes de rendirse. */
 export const MAX_RESTORE_TRIES = 60;
-/** Espera máxima a una compilación en curso antes de soltar el contexto igualmente (ms). */
-export const MAX_COMPILE_WAIT_MS = 3000;
 
 /**
  * @param {{
@@ -19,11 +17,10 @@ export const MAX_COMPILE_WAIT_MS = 3000;
  *   restore: () => void,
  *   pendingCompile: () => Promise<unknown> | null,
  *   nextFrame: (fn: () => void) => void,
- *   wait?: (ms: number) => Promise<void>,
  *   onResumed: () => void
  * }} deps  onResumed: el contexto ya está (recuperado o nunca se perdió): compilar y volver a dibujar
  */
-export function createContextSuspender({ isLost, lose, restore, pendingCompile, nextFrame, wait = null, onResumed }) {
+export function createContextSuspender({ isLost, lose, restore, pendingCompile, nextFrame, onResumed }) {
   let suspended = false;
   let lossRequested = false; // lose() pedido y aún sin evento webglcontextlost
   let lostEventSeen = false;
@@ -62,8 +59,9 @@ export function createContextSuspender({ isLost, lose, restore, pendingCompile, 
         loseNow();
         return;
       }
-      const timeout = wait ? wait(MAX_COMPILE_WAIT_MS) : null;
-      Promise.race(timeout ? [p, timeout] : [p]).then(loseNow, loseNow);
+      // Sin tope de espera: soltarlo a media compilación dejaría a three sondeando cada 10 ms toda la partida. La
+      // compilación en paralelo acaba siempre (o falla); mientras tanto el contexto sigue vivo, nada más.
+      p.then(loseNow, loseNow);
     },
     resume() {
       if (!suspended) return;

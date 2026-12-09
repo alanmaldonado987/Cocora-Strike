@@ -283,7 +283,6 @@ export function createLobbyShowcase({ container, isVisible }) {
     restore: () => renderer.forceContextRestore(),
     pendingCompile: () => compiling,
     nextFrame: (fn) => requestAnimationFrame(fn),
-    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     // Contexto de vuelta (o nunca se soltó): three vuelve a subir todo al dibujar; antes se compilan los programas
     onResumed: () => {
       resize();
@@ -392,6 +391,7 @@ export function createLobbyShowcase({ container, isVisible }) {
     suspend() {
       if (ctx.suspended) return;
       cancelAnimationFrame(raf);
+      compileToken++; // una compilación que acabe estando suspendido no marca la escena como lista
       ready = false;
       ctx.suspend();
     },

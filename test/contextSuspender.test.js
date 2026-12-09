@@ -137,3 +137,16 @@ test('una pérdida de verdad (no pedida) se recupera sola cuando el navegador la
   s.onContextRestored();
   assert.equal(st.resumed, 1);
 });
+
+test('una compilación larga (más de 3 s) no hace soltar el contexto a medias: se espera lo que haga falta', async () => {
+  const { s, st, flush } = fakeCanvas();
+  let finish;
+  st.compile = new Promise((r) => (finish = r));
+  s.suspend();
+  await new Promise((r) => setTimeout(r, 50));
+  await flush();
+  assert.equal(st.loses, 0, 'sin tope de espera: three no queda sondeando con el contexto perdido');
+  finish();
+  await flush();
+  assert.equal(st.loses, 1);
+});

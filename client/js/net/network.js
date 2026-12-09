@@ -22,7 +22,7 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
-import { remoteHealDone, healEndVerdict } from '../player/healTimeline.js';
+import { hideRemoteAvatar, showRemoteAvatar, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn } from './remoteAvatarState.js';
 import { reviveTargetIdOf, syncReviveTarget } from '../player/reviveTarget.js';
 
 const _sample = createSampleOut();
@@ -407,13 +407,7 @@ export class NetworkManager {
         entry.bandages = pData.bandages ?? entry.bandages;
         // Resultado de su última curación ("done#n" | "cancel#n", campo frío): si llega "curó" después de haberla dado
         // por cortada (isHealing cayó un tick antes de curar), se corrige en el avatar mientras sale de la curación
-        if (pData.healEnd !== undefined && pData.healEnd !== entry.healEnd) {
-          entry.healEnd = pData.healEnd;
-          if (entry.healVerdict === false && healEndVerdict(entry.healEnd, entry.healEndBase) === true) {
-            entry.healVerdict = true;
-            entry.avatar?.setHealDone?.(true);
-          }
-        }
+        noteRemoteHealEnd(entry, pData.healEnd);
         // Muere o reaparece: sin la venda de antes
         if (Boolean(pData.alive) !== Boolean(entry.alive)) entry.avatar.clearBandage?.();
         entry.alive = pData.alive;
@@ -431,8 +425,7 @@ export class NetworkManager {
         entry.reloading = Boolean(pData.reloading);
         // Gesto (baile): "id#n" o '' (campo frío: llega al cambiar). Con el avatar oculto (sin animar) se guarda y se
         // da al volver a verse (showAvatar)
-        entry.emote = pData.emote || '';
-        if (!entry.avatarSuspended) entry.avatar.setEmote?.(entry.emote);
+        applyRemoteEmote(entry, pData.emote);
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
           entry.weaponSkins = pData.weaponSkins;
@@ -465,24 +458,11 @@ export class NetworkManager {
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
     // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
-    const healing = Boolean(data.isHealing);
-    let healDone = false;
-    if (healing) {
-      // Vida y curas del último instante dibujado curándose
-      entry.healHp = data.hp ?? entry.healHp;
-      entry.healItems = (data.medkits ?? 0) + (data.bandages ?? 0);
-      entry.healEndBase = data.healEnd ?? entry.healEndBase;
-      entry.healVerdict = null;
-    } else if (entry.isHealing) {
-      // Deja de curarse: ¿curó o la cortó? Lo dice lo último recibido (llega antes de lo que se dibuja, ya con la vida
-      // subida o el objeto gastado aunque el servidor quite isHealing un tick antes de curar). Mismo aviso que el
-      // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó)
-      healDone = remoteHealDone(entry);
-      entry.healVerdict = healDone;
-      entry.avatar?.setHealDone?.(healDone);
-    }
-    if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing, healDone);
-    entry.isHealing = healing;
+    // Curándose: vida, curas y healEnd del último instante dibujado así. Al dejar de curarse, ¿curó o la cortó? Lo dice
+    // healEnd del servidor o, sin él, lo último recibido (llega antes de lo que se dibuja). Mismo aviso que el
+    // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó). remoteAvatarState.js
+    const heal = applyRemoteHealDrawn(entry, data);
+    if (heal.changed) this.callbacks.onRemoteHeal?.(entry, heal.healing, heal.healDone);
     entry.state = data.state;
     entry.vehicleId = data.vehicleId ?? null;
     entry.seat = data.seat ?? -1;
@@ -493,18 +473,12 @@ export class NetworkManager {
    * peso del clip) se quita ya (soldierAvatar.suspend) en vez de quedarse quieto hasta volver a animarlo.
    */
   hideAvatar(entry) {
-    entry.avatar.root.visible = false;
-    if (entry.avatarSuspended) return;
-    entry.avatarSuspended = true;
-    entry.avatar.suspend?.();
+    hideRemoteAvatar(entry);
   }
 
   /** Vuelve a mostrar el avatar; si estaba oculto, con el gesto que diga el servidor ahora. */
   showAvatar(entry) {
-    entry.avatar.root.visible = true;
-    if (!entry.avatarSuspended) return;
-    entry.avatarSuspended = false;
-    entry.avatar.setEmote?.(entry.emote || '');
+    showRemoteAvatar(entry);
   }
 
   updateInterpolation(dt, worldInstance = null, planeState = null, mapData = null, camera = null) {

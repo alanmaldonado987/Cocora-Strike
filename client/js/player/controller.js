@@ -47,6 +47,7 @@ import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
 import { createMountState, stepMount, mountWanted, clampMountPitch, M2_MOUNT } from './m2Mount.js';
 import { emoteMethods } from './emotes.js';
+import { suspendAvatar } from '../net/remoteAvatarState.js';
 
 /** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
 const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60']);
@@ -460,9 +461,7 @@ export class LocalPlayerController {
    * porro, peso del clip) se quita ya (soldierAvatar.suspend). Al volver a animarse, setEmote vuelve a dar el gesto.
    */
   suspendAvatarFx() {
-    if (!this.avatar || this.avatarSuspended) return;
-    this.avatarSuspended = true;
-    this.avatar.suspend?.();
+    suspendAvatar(this);
   }
 
   update(dt, mapData, planeState, worldInstance = null, remoteEntities = []) {

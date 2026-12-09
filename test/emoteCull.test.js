@@ -49,16 +49,48 @@ test('soldierAvatar.suspend: humo, porro, clip y peso del gesto fuera ya; key ol
   assert.match(src, /const emoteHides = Boolean\(emoteSt\.action\) \|\| st\.emoteBlend > EMOTE_WEAPON_BACK_AT;/);
 });
 
-test('network: ocultar un remoto lo suspende una vez; al volver a verse se da el gesto guardado del servidor', () => {
-  const src = read('net/network.js');
-  assert.match(src, /hideAvatar\(entry\) \{\n\s*entry\.avatar\.root\.visible = false;\n\s*if \(entry\.avatarSuspended\) return;\n\s*entry\.avatarSuspended = true;\n\s*entry\.avatar\.suspend\?\.\(\);/);
-  assert.match(src, /showAvatar\(entry\) \{\n\s*entry\.avatar\.root\.visible = true;\n\s*if \(!entry\.avatarSuspended\) return;\n\s*entry\.avatarSuspended = false;\n\s*entry\.avatar\.setEmote\?\.\(entry\.emote \|\| ''\);/);
-  assert.match(src, /entry\.emote = pData\.emote \|\| '';\n\s*if \(!entry\.avatarSuspended\) entry\.avatar\.setEmote\?\.\(entry\.emote\);/);
-  // En updateInterpolation ya no se oculta ni se muestra a mano
-  const upd = src.slice(src.indexOf('  updateInterpolation('));
+/** Avatar falso: cuenta suspend y setEmote. */
+function fakeAvatar() {
+  const calls = [];
+  return { calls, root: { visible: true }, suspend: () => calls.push('suspend'), setEmote: (v) => calls.push(`emote:${v}`) };
+}
+
+test('remoteAvatarState: ocultar suspende una vez; oculto, el gesto se guarda; al volver se da el del servidor', async () => {
+  const { hideRemoteAvatar, showRemoteAvatar, applyRemoteEmote, suspendAvatar } = await import('../client/js/net/remoteAvatarState.js');
+  const entry = { avatar: fakeAvatar() };
+  applyRemoteEmote(entry, 'porro#2');
+  assert.deepEqual(entry.avatar.calls, ['emote:porro#2'], 'visible: se da al momento');
+  hideRemoteAvatar(entry);
+  hideRemoteAvatar(entry);
+  assert.equal(entry.avatar.root.visible, false);
+  assert.deepEqual(entry.avatar.calls, ['emote:porro#2', 'suspend'], 'una sola vez');
+  applyRemoteEmote(entry, '');
+  applyRemoteEmote(entry, 'salsa#3');
+  assert.equal(entry.avatar.calls.length, 2, 'oculto: no se anima');
+  showRemoteAvatar(entry);
+  assert.equal(entry.avatar.root.visible, true);
+  assert.deepEqual(entry.avatar.calls.slice(2), ['emote:salsa#3'], 'al volver, el gesto de ahora');
+  showRemoteAvatar(entry);
+  assert.equal(entry.avatar.calls.length, 3);
+  // El jugador local (controller.suspendAvatarFx) usa la misma función
+  const local = { avatar: fakeAvatar() };
+  assert.equal(suspendAvatar(local), true);
+  assert.equal(suspendAvatar(local), false);
+  local.avatarSuspended = false;
+  assert.equal(suspendAvatar(local), true);
+  assert.deepEqual(local.avatar.calls, ['suspend', 'suspend']);
+  assert.equal(suspendAvatar({}), false, 'sin avatar, nada');
+});
+
+test('network y controller usan remoteAvatarState al ocultar, mostrar y morir', () => {
+  const net = read('net/network.js');
+  assert.match(net, /hideAvatar\(entry\) \{\n\s*hideRemoteAvatar\(entry\);/);
+  assert.match(net, /showAvatar\(entry\) \{\n\s*showRemoteAvatar\(entry\);/);
+  assert.match(net, /applyRemoteEmote\(entry, pData\.emote\);/);
+  const upd = net.slice(net.indexOf('  updateInterpolation('));
   assert.doesNotMatch(upd.slice(0, upd.indexOf('\n  }\n')), /entry\.avatar\.root\.visible = (true|false)/);
-  // Jugador local: muerto o fuera de la partida, también
   const ctl = read('player/controller.js');
+  assert.match(ctl, /suspendAvatarFx\(\) \{\n\s*suspendAvatar\(this\);/);
   assert.match(ctl, /if \(!this\.active\) \{\n\s*if \(this\.avatar\) this\.avatar\.root\.visible = false;\n\s*this\.suspendAvatarFx\(\);/);
   assert.match(ctl, /if \(!this\.alive\) this\.suspendAvatarFx\(\);\n\s*else this\.avatarSuspended = false;/);
 });

@@ -134,9 +134,34 @@ test('códec: healEnd es un campo frío y llega al cambiar (y se conserva entre 
   });
 });
 
-test('network.js: guarda el healEnd de cuando se curaba y el último recibido; un "curó" tardío corrige el avatar', () => {
+test('remoteAvatarState: lo dibujado curándose guarda el healEnd de entonces; al acabar decide healEnd; un "curó" tardío corrige', async () => {
+  const { applyRemoteHealDrawn, noteRemoteHealEnd } = await import('../client/js/net/remoteAvatarState.js');
+  const told = [];
+  const entry = { avatar: { setHealDone: (d) => told.push(d) }, healEnd: 'done#1' };
+  // Curándose (lo dibujado) con el resultado anterior
+  let r = applyRemoteHealDrawn(entry, { isHealing: true, hp: 40, medkits: 1, bandages: 2, healEnd: 'done#1' });
+  assert.deepEqual(r, { healing: true, healDone: false, changed: true });
+  // Lo último recibido: la cortó soltando una venda a la vez (las curas bajan por otra causa)
+  entry.hp = 40;
+  entry.medkits = 1;
+  entry.bandages = 1;
+  noteRemoteHealEnd(entry, 'cancel#2');
+  r = applyRemoteHealDrawn(entry, { isHealing: false });
+  assert.equal(r.healDone, false, 'manda healEnd: cortada');
+  assert.deepEqual(told, [false]);
+  // Otra: isHealing cae antes de que llegue el resultado (vida y curas sin cambiar todavía) => cortada; llega "curó"
+  applyRemoteHealDrawn(entry, { isHealing: true, hp: 40, medkits: 1, bandages: 1, healEnd: 'cancel#2' });
+  r = applyRemoteHealDrawn(entry, { isHealing: false });
+  assert.equal(r.healDone, false);
+  noteRemoteHealEnd(entry, 'done#3');
+  assert.equal(entry.healVerdict, true);
+  assert.deepEqual(told, [false, false, true], 'se corrige el avatar');
+  noteRemoteHealEnd(entry, 'done#3');
+  assert.equal(told.length, 3, 'el mismo valor no repite');
+});
+
+test('network.js usa remoteAvatarState para la curación de los demás', () => {
   const src = fs.readFileSync(new URL('../client/js/net/network.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(src, /entry\.healEndBase = data\.healEnd \?\? entry\.healEndBase;/);
-  assert.match(src, /healDone = remoteHealDone\(entry\);\n\s*entry\.healVerdict = healDone;/);
-  assert.match(src, /entry\.healEnd = pData\.healEnd;\n\s*if \(entry\.healVerdict === false && healEndVerdict\(entry\.healEnd, entry\.healEndBase\) === true\) \{\n\s*entry\.healVerdict = true;\n\s*entry\.avatar\?\.setHealDone\?\.\(true\);/);
+  assert.match(src, /noteRemoteHealEnd\(entry, pData\.healEnd\);/);
+  assert.match(src, /const heal = applyRemoteHealDrawn\(entry, data\);\n\s*if \(heal\.changed\) this\.callbacks\.onRemoteHeal\?\.\(entry, heal\.healing, heal\.healDone\);/);
 });

@@ -28,8 +28,8 @@ import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
-import { createResolutionScaler } from './core/resolution.js';
-import { createDetailScaler, msaaSamplesFor } from './core/detailScaler.js';
+import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
+import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { createFrameLoop } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
@@ -2168,39 +2168,41 @@ const fpsMeter = createFpsMeter({
   }
 });
 
-// Medición (?perf) y resolución dinámica entre los límites del preset de calidad
+// Medición (?perf) y gobernador de fotograma entre los límites del preset de calidad
 const perfOverlay = createPerfOverlay({ renderer, world });
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
 const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
-// Todos los límites usan el preset acotado al presupuesto de píxeles de la ventana (fitToScreen)
-const makeResolutionScaler = (preset, q = fitToScreen(preset)) => fixedResolution
-  ? null
-  : upscaler
-    ? createResolutionScaler({ min: q.renderScaleMin, max: q.renderScaleMax })
-    : createResolutionScaler({
-      min: q.minPixelRatio,
-      max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio)
-    });
-let resolutionScaler = makeResolutionScaler(quality);
-// Detalle dinámico: si con la resolución al mínimo aún faltan fotogramas, se acorta el pasto, la vegetación pequeña
-// y las sombras de soldados lejanos (core/detailScaler.js); ?resfija también lo desactiva
-const detailScaler = resolutionScaler ? createDetailScaler() : null;
-const limitsOf = (preset, q = fitToScreen(preset)) => upscaler
-  ? { min: q.renderScaleMin, max: q.renderScaleMax, now: () => upscaler.scale }
-  : { min: q.minPixelRatio, max: Math.min(window.devicePixelRatio || 1, q.maxPixelRatio), now: () => renderer.getPixelRatio() };
-let resolutionLimits = limitsOf(quality);
+// Límites de la escala interna (o del pixelRatio sin reescalado) del preset acotado al presupuesto de píxeles de la
+// ventana (fitToScreen). El máximo puede quedar por debajo del mínimo nominal en pantallas DPR 1
+const limitsOf = (preset, q = fitToScreen(preset)) => {
+  const max = upscaler ? q.renderScaleMax : Math.min(window.devicePixelRatio || 1, q.maxPixelRatio);
+  const min = Math.min(upscaler ? q.renderScaleMin : q.minPixelRatio, max);
+  return { min, max, detailLevels: DETAIL_LEVELS };
+};
+let governorLimits = limitsOf(quality);
+/**
+ * Gobernador de fotograma (core/frameGovernor.js): sustituye a la resolución y al detalle dinámicos (solo tenían
+ * palancas de GPU) y al alivio del vigilante. Con la p75 del fotograma y su tiempo de CPU decide si falta CPU o GPU y
+ * baja la palanca que sirve: GPU = escala interna y detalle (MSAA, pasto, sombras lejanas de soldados); CPU =
+ * core/perfRelief.js. Nada de eso recompila shaders. ?resfija o «Ajuste automático del rendimiento» apagado lo quitan.
+ * @param {(typeof QUALITY_PRESETS)[keyof typeof QUALITY_PRESETS]} preset
+ */
+const makeGovernor = (preset) => {
+  governorLimits = limitsOf(preset);
+  return fixedResolution || !getSettings().autoPerf
+    ? null
+    : createFrameGovernor({ gpuMax: gpuLevelCount(governorLimits), cpuMax: PERF_RELIEF_MAX, capFps: getSettings().fpsCap });
+};
+let governor = makeGovernor(quality);
 let lastFrameAt = null;
 let shadowEvery = Math.max(1, quality.shadowEvery || 1);
 let shadowFrame = 0;
 renderer.shadowMap.autoUpdate = shadowEvery <= 1;
-// Mínimo real de la resolución dinámica (el máximo puede quedar por debajo del mínimo nominal en pantallas DPR 1)
-const floorOf = (preset, q = fitToScreen(preset)) => upscaler
-  ? Math.min(q.renderScaleMin, q.renderScaleMax)
-  : Math.min(q.minPixelRatio, Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
-let resolutionFloor = floorOf(quality);
-// Vigilante de FPS: si en partida no llega ni con la resolución al mínimo, se alivia ya sin recompilar shaders
-// (core/perfRelief.js: sombra más espaciada y pequeña, pasto, botín y animación lejana) y, con calidad automática, el
-// próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta)
+// Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
+let fpsCapMs = 0;
+let capDt = 0;
+// Vigilante de FPS: si en partida no llega ni con todas las palancas del gobernador bajadas, con calidad automática el
+// próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta: al arrancar no congela)
 const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
 let perfDegraded = false;
 let perfReliefLevel = 0;
@@ -2218,6 +2220,27 @@ function applyPerfRelief(level) {
   renderer.shadowMap.needsUpdate = true;
   world.applyPerfRelief(s);
 }
+/** Aplica los escalones del gobernador (sin él, la calidad completa): escala interna, detalle y alivio de CPU. */
+function applyGovernorLevels() {
+  const { scale, detail } = gpuLeversFor(governor ? governor.level.gpu : 0, governorLimits);
+  if (!fixedResolution) {
+    if (upscaler) upscaler.setScale(scale);
+    else renderer.setPixelRatio(scale);
+  }
+  world.setDetailScale(detail);
+  upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples ?? 0));
+  const cpu = governor ? governor.level.cpu : 0;
+  if (cpu !== perfReliefLevel) applyPerfRelief(cpu);
+}
+// Ajustes: tope de FPS y gobernador encendido o apagado (al momento)
+onSettingsChange((st) => {
+  fpsCapMs = st.fpsCap > 0 ? 1000 / st.fpsCap : 0;
+  governor?.setCap(st.fpsCap);
+  if (Boolean(governor) !== (st.autoPerf && !fixedResolution)) {
+    governor = makeGovernor(quality);
+    applyGovernorLevels();
+  }
+});
 // Ventana redimensionada o pasada a otro monitor: límites nuevos con el presupuesto de píxeles (y escala dentro de ellos)
 /** Lienzo y escala interna del preset para la ventana actual (core/quality.js: liveCanvasSettings). */
 const canvasFor = (preset) => liveCanvasSettings(preset, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, Boolean(upscaler));
@@ -2226,11 +2249,8 @@ onViewportResized = () => {
   // Con reescalado el lienzo sigue al preset y al monitor (DPR) aunque la escala interna esté fijada (?resfija, ?escala)
   if (upscaler) renderer.setPixelRatio(c.pixelRatio);
   if (fixedResolution) return;
-  resolutionScaler = makeResolutionScaler(quality);
-  resolutionLimits = limitsOf(quality);
-  resolutionFloor = floorOf(quality);
-  if (upscaler) upscaler.setScale(c.renderScale);
-  else renderer.setPixelRatio(c.pixelRatio);
+  governor = makeGovernor(quality);
+  applyGovernorLevels();
 };
 
 /**
@@ -2260,12 +2280,10 @@ function applyQualityLive(preset) {
   } else if (!fixedResolution) {
     renderer.setPixelRatio(c.pixelRatio);
   }
-  resolutionScaler = makeResolutionScaler(preset);
-  resolutionFloor = floorOf(preset);
-  resolutionLimits = limitsOf(preset);
+  governor = makeGovernor(preset);
   perfGuard?.reset();
   perfDegraded = false;
-  if (perfReliefLevel) applyPerfRelief(0);
+  applyGovernorLevels();
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
@@ -2395,35 +2413,31 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
     lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
     return;
   }
-  renderFrame(dt, elapsed);
-  perfOverlay?.tick(now);
-  // Resolución dinámica con el tiempo REAL del fotograma (el dt del bucle está acotado); ?resfija la desactiva
-  if (resolutionScaler && lastFrameAt !== null) {
-    const next = resolutionScaler.sample(now - lastFrameAt, now);
-    if (next !== null) {
-      if (upscaler) upscaler.setScale(next);
-      else renderer.setPixelRatio(next);
-    }
-    const res = resolutionLimits.now();
-    const detail = detailScaler?.sample(now - lastFrameAt, now, {
-      resolutionAtMin: res <= resolutionLimits.min + 0.001,
-      resolutionAtMax: res >= resolutionLimits.max - 0.001
-    });
-    if (detail != null) {
-      world.setDetailScale(detail);
-      upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples));
-    }
+  // Tope de FPS (Ajustes): ritmo estable saltando fotogramas de requestAnimationFrame; el tiempo de los saltados se
+  // suma al siguiente (la simulación no se frena)
+  let frameDt = dt;
+  if (fpsCapMs > 0) {
+    capDt += dt;
+    if (lastFrameAt !== null && now - lastFrameAt < fpsCapMs - 2) return;
+    frameDt = Math.min(capDt, 0.1);
+    capDt = 0;
   }
-  if (perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {
-    const atMin = !resolutionScaler || resolutionScaler.ratio <= resolutionFloor + 1e-3;
-    if (perfGuard.sample(now - lastFrameAt, now, atMin)) {
+  const cpuStart = performance.now();
+  renderFrame(frameDt, elapsed);
+  const cpuMs = performance.now() - cpuStart;
+  perfOverlay?.tick(now);
+  // Gobernador con el tiempo REAL del fotograma (el dt del bucle está acotado) y el de CPU de renderFrame
+  if (governor && lastFrameAt !== null && localPlayer.active && governor.sample(now - lastFrameAt, cpuMs, now)) {
+    applyGovernorLevels();
+  }
+  if (governor && perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {
+    if (perfGuard.sample(now - lastFrameAt, now, governor.saturated)) {
       perfDegraded = true;
+      // Ya está todo aliviado sin recompilar (el gobernador): solo se recuerda un escalón menos para el próximo arranque
       const next = rememberAutoDowngrade(quality.id);
-      // Sin apagar sombras ni cambiar materiales en caliente: eso recompilaba todos los shaders (congelón de 0.5-3 s)
-      applyPerfRelief(PERF_RELIEF_MAX);
       hud.showToast(next
-        ? `⚙️ FPS bajos: sombras, pasto y detalle lejano reducidos. La próxima vez arranca en calidad «${next}».`
-        : '⚙️ FPS bajos: sombras, pasto y detalle lejano reducidos para esta partida (puedes bajar la calidad en Ajustes).');
+        ? `⚙️ FPS bajos aun con el detalle reducido. La próxima vez arranca en calidad «${next}».`
+        : '⚙️ FPS bajos aun con el detalle reducido (puedes bajar la calidad en Ajustes).');
     }
   }
   lastFrameAt = now;
@@ -2441,6 +2455,8 @@ if (window.__cocoro) {
   window.__cocoro.gunFx = gunFx;
   window.__cocoro.vehicleView = vehicleView;
   window.__cocoro.explosivesFx = explosivesFx;
+  // Gobernador de fotograma (depuración y tools/perf): escalones de GPU y CPU y objetivo
+  Object.defineProperty(window.__cocoro, 'governor', { get: () => governor, configurable: true });
 }
 
 frameLoop.start();

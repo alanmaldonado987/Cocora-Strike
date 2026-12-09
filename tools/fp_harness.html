@@ -492,6 +492,8 @@ window.tpShot = async (cfg) => {
     if (i === detAt) tp.triggerDetonator?.();
     // interact: { kind, at }: gesto de la tecla E (tpInteract.js) que lleva `at` s en la captura
     if (cfg.interact && i === Math.max(0, steps - Math.round(cfg.interact.at * 60))) tp.playInteract?.(cfg.interact.kind);
+    // drone: maneja un dron (el mando en las manos, tpInteract.js)
+    if (i === 0) tp.setDroneControl?.(!!cfg.drone);
     // healing: botiquín en la mano (curarse o reanimar: mode 'reviving' + healing, como controller.js)
     tp.animate(i * 0.1, cfg.state || 'ground', weapon, cfg.pitch ?? -0.05, mode, dt, false, crouch, !!cfg.healing, speed, cfg.reload ?? -1, null);
   }

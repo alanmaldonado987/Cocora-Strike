@@ -439,6 +439,8 @@ export const teamsMethods = {
       p.ai.nextDecisionAt = 0;
       p.ai.reviveNearId = null;
       p.ai.reviveNearSince = 0;
+      p.ai.reviveHoldSince = 0;
+      p.ai.reviveHoldId = null;
     }
   },
 
@@ -649,6 +651,11 @@ export const teamsMethods = {
         if (water || arrived) {
           // Quieto sin poder revivir (nadando, o el cuerpo muy por debajo de la orilla): tras BOT_REVIVE_GIVE_UP_MS lo
           // deja un rato (BOT_REVIVE_SKIP_MS) y sigue con lo demás
+          // La espera es por cuerpo: una vieja (otro cuerpo, ya revivido o de otra ronda) no cuenta
+          if (ai.reviveHoldId !== body.id) {
+            ai.reviveHoldId = body.id;
+            ai.reviveHoldSince = 0;
+          }
           ai.reviveHoldSince ||= now;
           if (now - ai.reviveHoldSince < BOT_REVIVE_GIVE_UP_MS) return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
           ai.reviveSkipId = body.id;

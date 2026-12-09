@@ -37,6 +37,7 @@ import {
   DETONATOR_STAGGER_MS
 } from '../../shared/placedExplosives.js';
 import { S2C } from '../../shared/protocol.js';
+import { distanceToCell } from '../../shared/map/destructibleHouses.js';
 import { rayHitsVehicle } from './vehicles.js';
 /** Un salto mayor que esto entre dos ticks es un teletransporte (aparecer, revivir): no barre el sensor. */
 const SENSOR_SWEEP_MAX = 3;
@@ -44,6 +45,19 @@ const SENSOR_SWEEP_MAX = 3;
 const SENSOR_SWEEP_MAX_VEH = 7;
 /** El C4 queda separado de la superficie (m) lo justo para no hundirse en ella. */
 const STICK_OFFSET = 0.03;
+/** Una carga a menos de esto (m) de algo que cayó pudo estar apoyada en ello (el rayo de apoyo mide ~0,23 m). */
+const SUPPORT_MARGIN = 0.6;
+
+/** ¿(x, y, z) está a SUPPORT_MARGIN de alguna caja de `gone` ({ min, max } o caja de colisión { minX, maxX, ... })? */
+function nearGone(gone, x, y, z) {
+  for (const b of gone) {
+    const d = b.min
+      ? distanceToCell(b, x, y, z)
+      : Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minY - y, 0, y - b.maxY), Math.max(b.minZ - z, 0, z - b.maxZ));
+    if (d <= SUPPORT_MARGIN) return true;
+  }
+  return false;
+}
 
 const _sensor = { ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0 };
 const _lv = { x: 0, y: 0, z: 0 };
@@ -406,11 +420,14 @@ export const placedExplosivesMethods = {
    * Tras una explosión (applyBlast): el C4 pegado a un fragmento de finca, un tramo de puente o una puerta que ya no
    * está, y la Claymore plantada sobre un piso que cayó, bajan al piso de abajo (como el C4 de un vehículo destruido) y
    * siguen esperando su detonador o su sensor. Los que la misma onda ya encendió (cadena) no se mueven.
+   * @param {any[] | null} [gone] lo que cayó con esa onda: cajas { min, max } (fragmentos, puentes) o cajas de colisión
+   *   { minX, maxX, ... } (puertas, vidrios). Solo se revisan las cargas a SUPPORT_MARGIN de alguna; sin lista, todas.
    */
-  dropUnsupportedCharges() {
-    if (!this.projectiles?.size) return;
+  dropUnsupportedCharges(gone = null) {
+    if (!this.projectiles?.size || gone?.length === 0) return;
     for (const pr of this.projectiles.values()) {
       if (!pr.placed || !(pr.stuck || pr.mine) || pr.vehicleId || pr.fuseAt !== Infinity) continue;
+      if (gone && !nearGone(gone, pr.x, pr.y, pr.z)) continue;
       // ¿Sigue habiendo superficie detrás? Rayo corto desde la carga hacia donde estaba apoyada
       const lift = 0.05;
       const reach = lift + STICK_OFFSET + 0.15;

@@ -83,8 +83,15 @@ test('C4 pegado a un muro de finca: al romperse ese fragmento cae al suelo; en o
   r.dropUnsupportedCharges();
   assert.equal(pr.nx > 0.9 && pr.x === x0, true, 'sigue pegada');
   const y0 = pr.y;
-  r.breakHouseCells(h, [wall.meta.cell], pr.x, pr.y, pr.z);
-  r.dropUnsupportedCharges();
+  const gone = r.breakHouseCells(h, [wall.meta.cell], pr.x, pr.y, pr.z);
+  assert.ok(gone.some((b) => b.min && b === h.cells.get(wall.meta.cell)), 'devuelve el fragmento que cayó');
+  // Solo se miran las cargas junto a lo que cayó: con la lista vacía, con algo lejano o tras una onda lejana que no
+  // tumba nada, la carga no se revisa (aunque su muro ya no esté)
+  r.dropUnsupportedCharges([]);
+  r.dropUnsupportedCharges([{ min: [pr.x + 30, pr.y - 1, pr.z - 1], max: [pr.x + 32, pr.y + 1, pr.z + 1] }]);
+  r.applyBlast(pr.x + 400, pr.y, pr.z + 400, { kind: 'frag', radius: 3, damage: 50 }, null, Date.now());
+  assert.ok(pr.nx > 0.9 && pr.x === x0 && pr.y === y0, 'sin revisar');
+  r.dropUnsupportedCharges(gone);
   assert.ok(r.projectiles.has(pr.id));
   assert.deepEqual([pr.nx, pr.ny, pr.nz], [0, 1, 0], 'quedó en el suelo');
   assert.ok(pr.y < y0, 'bajó');

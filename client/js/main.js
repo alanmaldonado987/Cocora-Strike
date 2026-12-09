@@ -1626,6 +1626,8 @@ setInterval(() => {
   const far = !item || Math.hypot(item.x - localPlayer.x, item.z - localPlayer.z) > 3.6 || Math.abs(item.y - localPlayer.y) > 2.2;
   if (far || !localPlayer.alive || !inGameView()) cratePanel.close();
 }, 250);
+/** Soltar el arma con el aviso ya programado (dropRequest.js): no se programa otro. */
+const dropGuard = { pending: false };
 // Soltar el arma en la mano (Y por defecto, se cambia en Ajustes → Controles): queda en el suelo para un aliado
 window.addEventListener('keydown', (e) => {
   if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive) return;
@@ -1641,11 +1643,13 @@ window.addEventListener('keydown', (e) => {
   // Primera persona: la mano deja ir el arma abajo y afuera (fpInteract 'drop') y el aviso sale cuando ya está fuera, si
   // el gesto no se cortó (disparar, apuntar...: el arma vuelve y no se suelta); al cambiar el servidor de arma sube la
   // siguiente con su resorte de sacar
+  // (dropGuard: Y dos veces seguidas no programa dos avisos)
   requestDrop({
     play: () => playGesture('drop'),
     sendAt: interactSendAt('drop'),
     stillDropping: () => localPlayer.alive && localPlayer.equipped === eq && localPlayer.fpRig.interactActive('drop'),
-    send: () => net.dropWeapon()
+    send: () => net.dropWeapon(),
+    guard: dropGuard
   });
 });
 

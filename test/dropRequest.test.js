@@ -46,3 +46,26 @@ test('sin gesto (tercera persona) o si el gesto falla: el aviso en el acto', () 
     assert.equal(h.timers.length, 0);
   }
 });
+
+test('Y dos veces seguidas: con un aviso programado la segunda no programa otro (no se sueltan dos armas)', () => {
+  const sent = [];
+  const timers = [];
+  const guard = { pending: false };
+  const opts = { play: () => 0.62, sendAt: 0.16, stillDropping: () => true, send: () => sent.push(1), schedule: (fn, t) => timers.push({ fn, t }), guard };
+  assert.equal(requestDrop(opts), 160);
+  assert.equal(requestDrop(opts), -1, 'la segunda pulsación, ignorada');
+  assert.equal(timers.length, 1);
+  timers[0].fn();
+  assert.equal(sent.length, 1, 'un solo aviso');
+  assert.equal(guard.pending, false);
+  // Después, otra pulsación sí
+  assert.equal(requestDrop(opts), 160);
+  timers[1].fn();
+  assert.equal(sent.length, 2);
+  // Aunque el gesto se corte, la guarda se libera
+  const g2 = { pending: false };
+  const t2 = [];
+  requestDrop({ ...opts, guard: g2, stillDropping: () => false, schedule: (fn) => t2.push(fn) });
+  t2[0]();
+  assert.equal(g2.pending, false);
+});

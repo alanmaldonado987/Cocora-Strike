@@ -1747,18 +1747,22 @@ export class FirstPersonWeaponRig {
     // Carrera: la del pack gira alrededor de su mano derecha, mucho más cerca de la cámara (fpPackRig.PACK_VIEW.sprint)
     const sp = pack?.view.sprint || FP_SPRINT_POSE;
     const sb = this.sprintBlend;
-    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0];
+    // Recarga: el pack que la trae baja de la vista (AKM) se sube y se gira para que manos y cargador sigan a la vista
+    const rv = pack?.view.reload || null;
+    const rb = rv ? this.reloadBlend : 0;
+    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0] + (rb && rb * rv[0]);
     // Al sacar el arma sube desde abajo; el pack con clip de sacar ya lo trae (el AKM lo hace aquí, girando la boca)
     const codeDraw = !pack || pack.state.codeDraw;
     const unequip = 1 - this.equipBlend;
-    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - (info.isHealing ? 0.18 : 0);
+    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - (info.isHealing ? 0.18 : 0) + (rb && rb * rv[1]);
     // Retroceso: apuntando, más corto hacia atrás y con tope (la mira no se mete en el ojo, adsView.adsRecoil)
     adsRecoil(this.recoilZ, this.recoilPitch, this.adsBlend, _fpKick);
-    _fpPos.z += _fpKick[0] + sb * sp[2];
+    _fpPos.z += _fpKick[0] + sb * sp[2] + (rb && rb * rv[2]);
 
     let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - (info.isHealing ? 0.35 : 0);
-    let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5;
-    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6;
+    let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5 + (rb && rb * rv[4]);
+    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + (rb && rb * rv[5]);
+    if (rb) rotX += rb * rv[3];
     if (pack && codeDraw && unequip > 1e-3) {
       // Sacar por código (pack sin clip de sacar): sube con la boca abajo y ladeado, y se endereza al llegar
       const u = unequip * unequip;

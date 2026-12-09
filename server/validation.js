@@ -91,6 +91,13 @@ export const sanitizers = {
   [C2S.KICK_PLAYER]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
   [C2S.TRANSFER_HOST]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
 
+  // Gesto (baile): id corto de shared/emotes.js (el manejador comprueba que exista) o null para cortarlo
+  [C2S.PLAYER_EMOTE]: (p) => {
+    if (!isObject(p)) return null;
+    if (p.id === null) return { id: null };
+    return typeof p.id === 'string' && p.id.length > 0 && p.id.length <= 24 ? { id: p.id } : null;
+  },
+
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
     return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, ...botConfig(p) };
@@ -300,6 +307,7 @@ export const RATE_LIMITS = {
   [C2S.KICK_PLAYER]: 3,
   [C2S.TRANSFER_HOST]: 3,
   [C2S.PRACTICE_DUMMIES_HERE]: 2,
+  [C2S.PLAYER_EMOTE]: 4,
   [C2S.SET_TEAM]: 6,
   [C2S.MOVE_TEAM]: 8,
   [C2S.SET_TEAM_CONFIG]: 8,

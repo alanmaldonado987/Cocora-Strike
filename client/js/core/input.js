@@ -51,6 +51,16 @@ export const inputMethods = {
       if (code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
 
+      // Gestos (bailes): N abre el menú; con él abierto, 1..5 eligen y N / Escape lo cierran
+      if (this.emoteMenuOpen && this.emoteMenuKey(code)) {
+        this.keys[code] = false;
+        return;
+      }
+      if (code === 'KeyN' && !e.repeat && this.state === PLAYER_STATE.GROUND) {
+        this.toggleEmoteMenu();
+        return;
+      }
+
       // En un vehículo: E baja y B cambia de asiento (W/S/A/D, Espacio y Shift los lee la conducción)
       if (this.state === PLAYER_STATE.VEHICLE) {
         const action = vehicleKeyAction(code);
@@ -137,6 +147,11 @@ export const inputMethods = {
       }
 
       if (this.droneControl?.onMouseDown(e.button)) return;
+      if (this.emoteMenuOpen) {
+        if (e.button === 0) this.emoteMenuClick();
+        else this.toggleEmoteMenu(false);
+        return;
+      }
       if (e.button === 0) {
         this.mouseDownLeft = true;
         this.pendingShotPress = true;
@@ -174,6 +189,11 @@ export const inputMethods = {
     document.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked || !this.active) return;
       if (this.droneControl?.onMouseMove(e.movementX, e.movementY)) return;
+      // Menú de gestos abierto: el ratón elige el sector y la vista no gira
+      if (this.emoteMenuOpen) {
+        this.emoteWheelMove(e.movementX, e.movementY);
+        return;
+      }
       const prefs = getSettings();
       // Apuntando, la sensibilidad sigue la relación de tangentes del FOV (como CoD/PUBG): con un 4x el ratón mueve la
       // vista lo mismo EN PANTALLA que sin zoom, sin sentirse "resbaloso"; más el multiplicador de apuntado de Ajustes

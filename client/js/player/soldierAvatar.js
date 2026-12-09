@@ -22,6 +22,8 @@ import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
+import { parseEmoteField } from '/shared/emotes.js';
+import { createSmokeFx } from './smokeFx.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, kickDeployProp, stepDeployProp } from './deployProps.js';
 import { lobElevationDeg } from '/shared/heavyFlight.js';
 import { sampleRocketReload, sampleTubeReload, createRocketSample } from './fpArmsClips.js';
@@ -203,12 +205,14 @@ const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
 let _variants = [];
 
 /** Escala, apoyo en el piso y montaje del arma de un cuerpo con piel (plantilla compartida o variante). */
-function buildBodyTemplate(scene, sourceClips, baseRest) {
+function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null) {
   scene.rotation.y = SOLDIER_YAW;
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene, true);
   const scale = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
   const clips = retargetClipsToBody(sourceClips, scene, baseRest);
+  // Gestos (bailes): vienen de otro rig de Meshy, con su propio reposo
+  if (emotes) for (const [name, clip] of retargetClipsToBody(emotes.clips, scene, emotes.rest)) clips.set(name, clip);
   // Guardia de apuntado de ESTE cuerpo (primer fotograma del clip de rifle ya adaptado a sus huesos)
   const aimPose = extractPose(clips.get(SOLDIER_CLIPS.aim), AIM_BONES);
   return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, ...calibrateHandMount(scene, aimPose, scale) };
@@ -261,7 +265,7 @@ export function createSoldierPortraitModel(character) {
 export function preloadSoldierModel() {
   _loading ??= (async () => {
     try {
-      const [base, moves, combat, weaponAnims] = await Promise.all([
+      const [base, moves, combat, weaponAnims, emoteAnims] = await Promise.all([
         loadCocoraGltf(BASE_CHARACTER_FILE),
         loadCocoraGltf('characters/soldier_moves.anim.glb'),
         loadCocoraGltf('characters/soldier_combat.anim.glb'),
@@ -269,6 +273,11 @@ export function preloadSoldierModel() {
         loadCocoraGltf('characters/soldier_weapons.anim.glb').catch((err) => {
           console.warn('[soldierAvatar] clips de armas no disponibles:', err?.message || err);
           return { animations: [] };
+        }),
+        // Gestos (bailes; shared/emotes.js). Opcional: sin él no hay bailes
+        loadCocoraGltf('characters/emotes.anim.glb').catch((err) => {
+          console.warn('[soldierAvatar] gestos no disponibles:', err?.message || err);
+          return null;
         })
       ]);
       const clips = new Map();
@@ -276,7 +285,11 @@ export function preloadSoldierModel() {
         clips.set(c.name, pinRootMotion(c));
       }
       const baseRest = readRestPose(base.scene);
-      const baseTpl = buildBodyTemplate(base.scene, clips, baseRest);
+      // Los gestos traen su esqueleto como nodos sueltos (sin piel): son huesos los que se llaman como los del soldado
+      const emotes = emoteAnims?.animations.length
+        ? { clips: new Map(emoteAnims.animations.map((c) => [c.name, c])), rest: readRestPose(emoteAnims.scene, (o) => baseRest.quats.has(o.name)) }
+        : null;
+      const baseTpl = buildBodyTemplate(base.scene, clips, baseRest, emotes);
       // Variantes opcionales: una que falle no impide jugar con las demás (o con el soldado base)
       const loaded = await Promise.all(SOLDIER_VARIANT_FILES.map((f) => loadCocoraGltf(f).catch((err) => {
         console.warn(`[soldierAvatar] variante no disponible (${f}):`, err?.message || err);
@@ -286,7 +299,7 @@ export function preloadSoldierModel() {
       _variants = loaded.map((g, i) => {
         if (!g) return null;
         try {
-          return buildBodyTemplate(g.scene, clips, baseRest);
+          return buildBodyTemplate(g.scene, clips, baseRest, emotes);
         } catch (err) {
           console.warn(`[soldierAvatar] variante no válida (${SOLDIER_VARIANT_FILES[i]}):`, err?.message || err);
           return null;
@@ -392,6 +405,36 @@ function slerpBoneToWorldQuat(bone, worldQuat, t) {
 
 export function isSoldierModelReady() {
   return _template !== null;
+}
+
+const _smokeEmber = new THREE.Vector3();
+const _smokeMouth = new THREE.Vector3();
+const _smokeFwd = new THREE.Vector3();
+const _smokeDir = new THREE.Vector3();
+
+/** Peso del gesto frente a la locomoción (el mixer promedia: 30 frente a ~1 deja el baile casi puro). */
+const EMOTE_WEIGHT = 30;
+/** Segundos de transición al empezar y al cortar un gesto. */
+const EMOTE_FADE_S = 0.25;
+
+/** Porro (gesto «Echarse un porro»): papel blanco con la punta encendida, ~8 cm. */
+function createCigarProp() {
+  const g = new THREE.Group();
+  g.name = 'cigarProp';
+  const paper = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0045, 0.006, 0.075, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.9 })
+  );
+  paper.rotation.x = Math.PI / 2;
+  const ember = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0065, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0xff3300, emissiveIntensity: 2.2 })
+  );
+  ember.position.z = 0.04;
+  ember.name = 'ember';
+  g.add(paper, ember);
+  g.userData.ember = ember;
+  return g;
 }
 
 // Los clips "inplace" aún pueden desplazar la cadera en X/Z: se fija en su posición inicial para que el avatar
@@ -724,6 +767,15 @@ export function createSoldierAvatar(
   // Curarse (tarea 20, tpHeal.js): guardar el arma, vendarse el antebrazo o abrir el botiquín y pincharse, con IK
   const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
   const _healGrips = { right: 'cup', left: 'relaxed' };
+  // Porro en la mano derecha durante ese gesto
+  const cigarProp = createCigarProp();
+  cigarProp.scale.setScalar(1 / handScale);
+  cigarProp.position.copy(tpl.fistR ? tpl.fistR.pos : tpl.mountPos);
+  cigarProp.visible = false;
+  (rightHand || root).add(cigarProp);
+  // Humo del porro (hilo de la punta y bocanadas al exhalar); se crea al primer uso
+  let smoke = null;
+  const mouthBone = bones.get('headfront') || bones.get('Head') || null;
 
   // Mortero / tatuco emplazado: el arma plantada en el suelo (una por arma, creada al primer uso), la granada que se
   // carga por la boca y la coreografía de las manos (deployProps.js)
@@ -765,12 +817,15 @@ export function createSoldierAvatar(
   const actions = new Map();
   for (const [clipName, clip] of tpl.clips) actions.set(clipName, mixer.clipAction(clip));
   const graph = createSoldierAnimGraph(mixer, tpl.clips);
+  // Gesto en curso (baile): valor de red "id#n", su acción en el mixer y lo que le queda si no se repite
+  const emoteSt = { key: '', def: null, action: null, left: 0 };
   const st = {
     detT: -1, // gesto del detonador (s desde que empezó; -1 = sin gesto)
     detHidKey: null, // arma oculta mientras se ve el detonador y su visibilidad de antes
     detHidVis: true,
     oneShot: null,
     oneShotLeft: 0,
+    emoteBlend: 0,
     punchFlip: false,
     // Arma emplazada: 0..1 del montaje (arrodillarse y plantar el arma), tiempo desde que soltó la granada en la
     // boca del tubo (-1: no) y si tiene granada en mano (cargador con munición)
@@ -940,8 +995,10 @@ export function createSoldierAvatar(
     st.clock += dt;
     // Mientras dura un golpe, lanzamiento o plantar una mina, los brazos son del clip (sin pose de apuntado)
     // (la M2 llevada no se corre "en guardia" como un fusil, con el cañón al cielo: sigue en brazos también corriendo)
+    // Bailando (gesto), el clip manda en los brazos: ni guardia ni M2 en brazos
     const m2Run = st.activeWeapon === 'hmg_m2' && st.choice.clip === SOLDIER_CLIPS.run && st.state === PLAYER_STATE.GROUND;
-    st.aimBlend += ((st.oneShot ? 0 : m2Run ? 1 : st.choice.aim) - st.aimBlend) * k;
+    st.emoteBlend += ((emoteSt.action ? 1 : 0) - st.emoteBlend) * Math.min(1, dt * 6);
+    st.aimBlend += ((st.oneShot || emoteSt.action ? 0 : m2Run ? 1 : st.choice.aim) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido
@@ -1073,7 +1130,8 @@ export function createSoldierAvatar(
 
     // 2) Libre movimiento de torso, cuello y cabeza con la mirada (arriba/abajo y giro horizontal)
     const isDead = st.choice.clip === SOLDIER_CLIPS.dead;
-    const lookWeight = isDead ? 0 : Math.max(0, 1 - st.flyBlend);
+    // Bailando, el clip manda en torso y cabeza (la mirada de la cámara no los dobla)
+    const lookWeight = isDead ? 0 : Math.max(0, 1 - st.flyBlend) * (1 - st.emoteBlend);
     if (lookWeight > 0.01) {
       const clampedPitch = Math.max(-1.35, Math.min(1.25, st.pitch));
       // Con o sin arma: toda la columna superior y la cabeza acompañan cuando miras hacia arriba o hacia abajo
@@ -1788,6 +1846,8 @@ export function createSoldierAvatar(
         }
       });
       for (const m of mats) m.dispose();
+      cigarProp.traverse((o) => o.material?.dispose());
+      smoke?.dispose();
     },
     setOpacity(alpha = 1.0, hideWeapon = false) {
       applyAvatarOpacity(st, mats, weaponMount, reviveKit || heal.hidesWeapon(), alpha, hideWeapon);
@@ -2039,6 +2099,36 @@ export function createSoldierAvatar(
       return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut, visual);
     },
     /** Misma firma que el animador procedural (ver ./animation.js), incluyendo airControl opcional sin asignar memoria. */
+    /**
+     * Gesto (baile) del jugador: valor de red "id#n" de shared/emotes.js o '' para ninguno. Un valor nuevo lo
+     * empieza desde el principio (repetir el mismo gesto cambia n).
+     */
+    setEmote(value) {
+      value = typeof value === 'string' ? value : '';
+      if (value === emoteSt.key) return;
+      emoteSt.key = value;
+      if (emoteSt.action) emoteSt.action.fadeOut(EMOTE_FADE_S);
+      emoteSt.action = null;
+      emoteSt.def = parseEmoteField(value);
+      const action = emoteSt.def ? actions.get(emoteSt.def.clip) : null;
+      if (!action) {
+        emoteSt.def = null;
+        return;
+      }
+      action.reset();
+      action.setLoop(emoteSt.def.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+      action.clampWhenFinished = true;
+      action.timeScale = 1;
+      // Domina sobre la locomoción del grafo (los pesos del mixer se promedian)
+      action.setEffectiveWeight(EMOTE_WEIGHT);
+      action.fadeIn(EMOTE_FADE_S).play();
+      emoteSt.action = action;
+      emoteSt.left = emoteSt.def.loop ? Infinity : emoteSt.def.seconds;
+    },
+    /** Id del gesto que se está viendo (o null). */
+    get emoteId() {
+      return emoteSt.action ? emoteSt.def.id : null;
+    },
     /** Plan de la recarga en curso (táctica, en vacío, cartucho a cartucho...; shared/reloadPlan.js) o null. */
     setReloadPlan(plan) {
       st.reloadPlan = plan || null;
@@ -2069,9 +2159,44 @@ export function createSoldierAvatar(
         heal.setRevive(reviveKit);
       }
       heal.step(dt, healing && !reviving, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
-      // Conduciendo, las manos van en los mandos: el arma, guardada
+      // Conduciendo, las manos van en los mandos: el arma, guardada. Bailando (gesto), también: las manos son del clip
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
-      weaponMount.visible = !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;
+      weaponMount.visible =
+        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteSt.action;
+      // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
+      const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
+      // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)
+      const emoteT = smoking ? emoteSt.def.seconds - emoteSt.left : 0;
+      cigarProp.visible = smoking && emoteT >= (emoteSt.def.propFrom ?? 0);
+      const lit = cigarProp.visible && emoteT >= (emoteSt.def.litFrom ?? 0);
+      cigarProp.userData.ember.visible = lit;
+      if (smoking || smoke?.puffs) {
+        smoke ??= createSmokeFx();
+        root.updateMatrixWorld(true);
+        if (lit) cigarProp.userData.ember.getWorldPosition(_smokeEmber);
+        if (mouthBone) mouthBone.getWorldPosition(_smokeMouth);
+        root.getWorldDirection(_smokeFwd);
+        _smokeFwd.y = 0;
+        _smokeFwd.normalize();
+        // Boca: un poco por debajo y por delante del hueso frontal de la cabeza
+        _smokeMouth.y -= 0.07;
+        _smokeMouth.addScaledVector(_smokeFwd, 0.05);
+        // Bocanada en los tramos de exhalar del clip (con la cabeza atrás sale más hacia arriba)
+        let exhale = 0;
+        for (const [from, to] of (smoking && emoteSt.def.exhales) || []) {
+          if (emoteT >= from && emoteT <= to) exhale = Math.min(1, (to - emoteT) / (to - from) + 0.3);
+        }
+        _smokeDir.copy(_smokeFwd).multiplyScalar(0.75);
+        _smokeDir.y = 0.65;
+        smoke.update(dt, {
+          parent: root.parent,
+          lit,
+          exhale,
+          ember: lit ? _smokeEmber : null,
+          mouth: mouthBone ? _smokeMouth : null,
+          dir: _smokeDir
+        });
+      }
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE) st.lookYawOffset = 0;
 
@@ -2105,6 +2230,13 @@ export function createSoldierAvatar(
         st.animTick = 0;
         st.animDt = 0;
         if (st.detT >= 0) st.detT += stepDt;
+        if (emoteSt.action && emoteSt.left !== Infinity) {
+          emoteSt.left -= stepDt;
+          if (emoteSt.left <= 0) {
+            emoteSt.action.fadeOut(EMOTE_FADE_S);
+            emoteSt.action = null;
+          }
+        }
         if (st.oneShot) {
           st.oneShotLeft -= stepDt;
           if (st.oneShotLeft <= 0) {

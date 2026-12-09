@@ -9,18 +9,20 @@ import * as THREE from 'three';
  * Pose de reposo de un cuerpo con piel: orientación de cada hueso respecto a la raíz del modelo y altura de Hips
  * (unidades de la armadura). Se toma al cargar, antes de animar.
  * @param {THREE.Object3D} scene
+ * @param {(o: THREE.Object3D) => boolean} [isJoint] qué nodos son huesos (por defecto los THREE.Bone; un archivo solo
+ *   de animaciones, sin piel, trae los huesos como nodos sueltos)
  * @returns {{ quats: Map<string, THREE.Quaternion>, parents: Map<string, string|null>, hipsY: number }}
  */
-export function readRestPose(scene) {
+export function readRestPose(scene, isJoint = (o) => o.isBone) {
   scene.updateMatrixWorld(true);
   const rootInv = scene.getWorldQuaternion(new THREE.Quaternion()).invert();
   const quats = new Map();
   const parents = new Map();
   let hipsY = 0;
   scene.traverse((o) => {
-    if (!o.isBone) return;
+    if (!isJoint(o)) return;
     quats.set(o.name, rootInv.clone().multiply(o.getWorldQuaternion(new THREE.Quaternion())));
-    parents.set(o.name, o.parent?.isBone ? o.parent.name : null);
+    parents.set(o.name, o.parent && isJoint(o.parent) ? o.parent.name : null);
     if (o.name === 'Hips') hipsY = o.position.y;
   });
   return { quats, parents, hipsY };

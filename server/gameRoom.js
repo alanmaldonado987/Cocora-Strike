@@ -391,6 +391,7 @@ export class GameRoom {
       } else {
         // Movimiento de los humanos a ritmo fijo: 3 pasos de 1/60 s por tick (ver handlePlayerInput)
         this.runQueuedInputSteps(p);
+        this.updateEmote(p, now);
         if (p.alive && p.state === PLAYER_STATE.GROUND) {
           applyEntitySeparation(p, allParticipants, PLAYER_RADIUS, TICK_DT, this.map);
         }
@@ -462,6 +463,7 @@ export class GameRoom {
         name: p.name,
         isBot: p.isBot,
         isDummy: p.isDummy || undefined,
+        emote: p.emote || '',
         colorIdx: p.colorIdx,
         seatIndex: p.seatIndex || 0,
         cabinProgress: quantize(p.cabinProgress || 0, 3),

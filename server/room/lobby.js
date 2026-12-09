@@ -266,7 +266,8 @@ export const lobbyMethods = {
       spectating: p.spectating,
       team: p.teamPref || null, // bando elegido para el modo Equipos
       // Para verse en la sala: arma inicial, apariencia de armas y nivel (los bots no se muestran)
-      ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1 })
+      // Gesto (baile) en la sala: "id#n" o '' (shared/emotes.js)
+      ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1, emote: p.emote || '' })
     }));
     const botCount = list.filter((p) => p.isBot).length;
     this.io.emit(S2C.LOBBY_STATE, {
@@ -284,6 +285,11 @@ export const lobbyMethods = {
 
   startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, teams = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
+    // Los bailes de la sala no siguen en la partida
+    for (const p of this.players.values()) {
+      p.emote = '';
+      p.emoteUntil = 0;
+    }
     // Modo Equipos: rondas en tierra, sin avión ni tormenta (server/room/teams.js)
     if (teams) {
       this.startTeamMatch();
@@ -501,6 +507,8 @@ export const lobbyMethods = {
     this.lobbyCountdown = null;
 
     for (const [id, p] of this.players.entries()) {
+      p.emote = ''; // un baile de la partida no sigue en la sala
+      p.emoteUntil = 0;
       if (removeBots && p.isBot) {
         this.players.delete(id);
         continue;

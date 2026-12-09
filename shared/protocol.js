@@ -35,6 +35,7 @@ export const C2S = Object.freeze({
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
+  PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo }
   // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
   VEHICLE_ENTER: 'vehicle_enter',
   VEHICLE_EXIT: 'vehicle_exit',

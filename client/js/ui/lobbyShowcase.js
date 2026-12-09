@@ -84,6 +84,7 @@ export function createLobbyShowcase({ container, isVisible }) {
   let avatar = null;
   let current = { character: null, weapon: 'fists', skins: null };
   let selfLabel = { name: '', level: 1, host: false };
+  let selfEmote = ''; // baile del propio personaje ("id#n" o '')
   /** @type {Map<string, { info: any, avatar: any, group: THREE.Group, tag: HTMLElement, slot: number }>} */
   const mates = new Map();
   const tagLayer = document.createElement('div');
@@ -175,6 +176,7 @@ export function createLobbyShowcase({ container, isVisible }) {
     tagLayer.appendChild(tag);
     const m = { info, avatar: av, group, tag, slot, phase: Math.random() * 10 };
     for (let i = 0; i < 40; i++) animateMate(m, 0.05);
+    av.setEmote?.(info.emote || '');
     return m;
   }
 
@@ -200,6 +202,7 @@ export function createLobbyShowcase({ container, isVisible }) {
     prepare();
     // Unos pasos de animación para que arranque ya en su pose (sin un fotograma en pose T)
     for (let i = 0; i < 40; i++) stepAnimation(0.05);
+    avatar.setEmote?.(selfEmote);
   }
 
   function stepAnimation(dt) {
@@ -282,6 +285,11 @@ export function createLobbyShowcase({ container, isVisible }) {
         avatar.setWeapon(current.weapon);
       }
     },
+    /** Baile del propio personaje: valor "id#n" de shared/emotes.js o '' (lo reparte el servidor a toda la sala). */
+    setSelfEmote(value) {
+      selfEmote = typeof value === 'string' ? value : '';
+      avatar?.setEmote?.(selfEmote);
+    },
     /** Nombre, nivel y si es el anfitrión (etiqueta sobre el personaje del centro). */
     setSelf({ name, level, host }) {
       selfLabel = { name: name ?? selfLabel.name, level: level ?? selfLabel.level, host: host ?? selfLabel.host };
@@ -319,6 +327,7 @@ export function createLobbyShowcase({ container, isVisible }) {
               m.group.rotation.y = baseYawFor(info.weapon) - Math.sign(MATE_SLOTS[m.slot].x) * 0.35;
             }
             m.info = info;
+            m.avatar.setEmote?.(info.emote || '');
             m.tag.innerHTML = tagHtml(info.name, info.level, false, info.host);
           }
           continue;
@@ -342,6 +351,10 @@ export function createLobbyShowcase({ container, isVisible }) {
     },
     stop() {
       cancelAnimationFrame(raf);
+    },
+    /** Depuración: el avatar del propio personaje (o null). */
+    get selfAvatar() {
+      return avatar;
     },
     /** Depuración: fija el giro del personaje. */
     setYaw(v) {

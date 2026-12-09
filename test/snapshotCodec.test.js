@@ -36,6 +36,7 @@ function fullPlayer(id, overrides = {}) {
     vehicleId: null,
     seat: -1,
     armor: 40,
+    emote: 'salsa#1',
     ...overrides
   };
 }

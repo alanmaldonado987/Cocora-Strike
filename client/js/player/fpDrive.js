@@ -18,7 +18,7 @@
 
 import * as THREE from 'three';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
-import { driveKindFor, handGrips, stepDriveBlend, driveReach, stepDriveExit } from '../world/vehicleControls.js';
+import { driveKindFor, handGrips, stepDriveBlend, driveReach, stepDriveExit, driveBlendAfterExit } from '../world/vehicleControls.js';
 
 /**
  * Articulación del hombro de cada brazo en el marco del rig de brazos (los ojos en el origen, x a la derecha, y arriba,
@@ -106,7 +106,10 @@ export const fpDriveMethods = {
     }
     if (this.arms) this.arms.root.visible = false;
     this.hideHealProps?.();
-    this._driveExit = -1; // (de vuelta a los mandos a media salida)
+    // De vuelta a los mandos a media salida: las manos suben desde donde iban, no saltan al volante
+    const back = driveBlendAfterExit(this._driveExit ?? -1);
+    if (back !== null) this._driveBlend = back;
+    this._driveExit = -1;
     if (!this._driveArmsShown) {
       this._driveArmsShown = true;
       this._driveBlend = 0;

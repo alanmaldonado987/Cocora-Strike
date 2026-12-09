@@ -256,6 +256,17 @@ export function stepDriveExit(e, dt) {
   return Math.min(1, Math.max(0, e) + Math.max(0, dt) / DRIVE_EXIT_S);
 }
 
+/**
+ * Volver a los mandos a media salida (subir otra vez antes de DRIVE_EXIT_S): la mezcla de subir arranca donde iban las
+ * manos al bajar (driveReach es simétrica: las manos están a la misma altura), sin saltar a los mandos. Sin salida en
+ * curso (exit < 0), null: la mezcla sigue como estaba.
+ * @param {number} exit progreso de la salida (stepDriveExit) o −1
+ * @returns {number | null}
+ */
+export function driveBlendAfterExit(exit) {
+  return exit >= 0 ? 1 - Math.min(1, exit) : null;
+}
+
 /** Curva de la mezcla (sale y llega suave). @param {number} b */
 export function driveReach(b) {
   const t = clamp01(b);

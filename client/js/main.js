@@ -27,6 +27,7 @@ import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
+import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { createResolutionScaler } from './core/resolution.js';
 import { createDetailScaler, msaaSamplesFor } from './core/detailScaler.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
@@ -2194,10 +2195,26 @@ const floorOf = (preset, q = fitToScreen(preset)) => upscaler
   ? Math.min(q.renderScaleMin, q.renderScaleMax)
   : Math.min(q.minPixelRatio, Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
 let resolutionFloor = floorOf(quality);
-// Vigilante de FPS: si en partida no llega ni con la resolución al mínimo, se alivia ya (sin sombras ni pasto
-// cercano) y, con calidad automática, el próximo arranque usa un escalón menos
+// Vigilante de FPS: si en partida no llega ni con la resolución al mínimo, se alivia ya sin recompilar shaders
+// (core/perfRelief.js: sombra más espaciada y pequeña, pasto, botín y animación lejana) y, con calidad automática, el
+// próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta)
 const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
 let perfDegraded = false;
+let perfReliefLevel = 0;
+/**
+ * Escalón de alivio de rendimiento (core/perfRelief.js). Nunca toca renderer.shadowMap.enabled, sunLight.castShadow,
+ * el número de luces ni los materiales: nada que cambie la clave de programa de three (recompilar congelaba 0.5-3 s).
+ * @param {number} level
+ */
+function applyPerfRelief(level) {
+  const s = reliefSettings(level, quality);
+  perfReliefLevel = s.level;
+  shadowEvery = s.shadowEvery;
+  shadowFrame = 0;
+  renderer.shadowMap.autoUpdate = shadowEvery <= 1;
+  renderer.shadowMap.needsUpdate = true;
+  world.applyPerfRelief(s);
+}
 // Ventana redimensionada o pasada a otro monitor: límites nuevos con el presupuesto de píxeles (y escala dentro de ellos)
 /** Lienzo y escala interna del preset para la ventana actual (core/quality.js: liveCanvasSettings). */
 const canvasFor = (preset) => liveCanvasSettings(preset, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, Boolean(upscaler));
@@ -2245,6 +2262,7 @@ function applyQualityLive(preset) {
   resolutionLimits = limitsOf(preset);
   perfGuard?.reset();
   perfDegraded = false;
+  if (perfReliefLevel) applyPerfRelief(0);
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
@@ -2398,12 +2416,11 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
     if (perfGuard.sample(now - lastFrameAt, now, atMin)) {
       perfDegraded = true;
       const next = rememberAutoDowngrade(quality.id);
-      renderer.shadowMap.enabled = false;
-      world.applyQualityPreset({ ...quality, lowDetail: true, shadowMapSize: 0 });
-      localPlayer.fpRig.setLowDetail(true);
+      // Sin apagar sombras ni cambiar materiales en caliente: eso recompilaba todos los shaders (congelón de 0.5-3 s)
+      applyPerfRelief(PERF_RELIEF_MAX);
       hud.showToast(next
-        ? `⚙️ FPS bajos: sombras apagadas y pasto cercano reducido. La próxima vez arranca en calidad «${next}».`
-        : '⚙️ FPS bajos: sombras apagadas y pasto cercano reducido para esta partida (puedes bajar la calidad en Ajustes).');
+        ? `⚙️ FPS bajos: sombras, pasto y detalle lejano reducidos. La próxima vez arranca en calidad «${next}».`
+        : '⚙️ FPS bajos: sombras, pasto y detalle lejano reducidos para esta partida (puedes bajar la calidad en Ajustes).');
     }
   }
   lastFrameAt = now;

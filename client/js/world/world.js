@@ -407,7 +407,8 @@ export class VoxelWorld {
     // Botín: más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles, así que no se dibuja
     // (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
     this.updateSharedLootPulse(timeSec);
-    const lootMaxD2 = LOOT_VISIBLE_DISTANCE * LOOT_VISIBLE_DISTANCE;
+    const lootMaxD = this.lootVisibleDistance ?? LOOT_VISIBLE_DISTANCE; // menos con el alivio (core/perfRelief.js)
+    const lootMaxD2 = lootMaxD * lootMaxD;
     for (const obj of this.lootMeshes.values()) {
       if (viewerPos) {
         const dx = obj.position.x - viewerPos.x;

@@ -645,9 +645,10 @@ export class NetworkManager {
           _lodSphere.center.set(p.x, p.y + 0.9, p.z);
           const e = camera.matrixWorld.elements;
           const dist = Math.hypot(p.x - e[12], p.y + 0.9 - e[13], p.z - e[14]);
-          stride = animationStride(dist, _lodFrustum.intersectsSphere(_lodSphere), lodZoom);
-          // Con el detalle dinámico bajo (core/detailScaler.js) las sombras de soldados llegan menos lejos
-          const shadowReach = 0.4 + 0.6 * (worldInstance?.detailScale ?? 1);
+          // Con el alivio de rendimiento (core/perfRelief.js) los escalones del detalle de animación llegan antes
+          stride = animationStride(dist / (worldInstance?.animLodScale ?? 1), _lodFrustum.intersectsSphere(_lodSphere), lodZoom);
+          // Con el detalle dinámico bajo (core/detailScaler.js) o con alivio las sombras de soldados llegan menos lejos
+          const shadowReach = (0.4 + 0.6 * (worldInstance?.detailScale ?? 1)) * (worldInstance?.avatarShadowScale ?? 1);
           entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows));
         }
         entry.avatar.setAnimationStride(stride);

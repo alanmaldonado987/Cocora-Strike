@@ -22,13 +22,13 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
-import { hideRemoteAvatar, showRemoteAvatar, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
+import { hideRemoteAvatar, showRemoteAvatar, cullRemoteAvatar, AVATAR_CULL_RADIUS, AVATAR_CULL_RADIUS_CHUTE, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
 import { syncReviveTarget } from '../player/reviveTarget.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
 const _lodProjView = new Matrix4();
-const _lodSphere = new Sphere(undefined, 1.3);
+const _lodSphere = new Sphere(undefined, AVATAR_CULL_RADIUS);
 const _plateWorldPos = new Vector3();
 /** ms de creación de avatares por instantánea (el primero siempre entra): ~2-4 avatares; el resto, en las siguientes. */
 export const AVATAR_CREATE_BUDGET_MS = 10;
@@ -499,7 +499,8 @@ export class NetworkManager {
     this.lastRenderTime = renderTime; // se envía con cada disparo (compensación de latencia)
 
     // Desacoplamiento Simulación vs Renderizado: interpola posiciones y fases de animación de TODOS los
-    // jugadores remotos y bots en cada fotograma sin ningún filtro de cámara o frustum (el GPU aplica frustumCulled).
+    // jugadores remotos y bots en cada fotograma. Los que quedan fuera de cámara no se dibujan (cullRemoteAvatar: la
+    // malla con piel lleva frustumCulled = false porque su caja no sigue la pose) y se animan a saltos (animLod.js).
     for (const entry of this.remotePlayers.values()) {
       const hasSample = entry.buffer.sample(renderTime, _sample);
       if (hasSample) this.applySampledPose(entry, _sample.data);
@@ -642,14 +643,18 @@ export class NetworkManager {
         let stride = 1;
         if (camera) {
           const p = entry.avatar.root.position;
-          _lodSphere.center.set(p.x, p.y + 0.9, p.z);
+          const chute = entry.state === PLAYER_STATE.PARACHUTING;
+          _lodSphere.center.set(p.x, p.y + (chute ? 3 : 0.9), p.z);
+          _lodSphere.radius = chute ? AVATAR_CULL_RADIUS_CHUTE : AVATAR_CULL_RADIUS;
           const e = camera.matrixWorld.elements;
           const dist = Math.hypot(p.x - e[12], p.y + 0.9 - e[13], p.z - e[14]);
           // Con el alivio de rendimiento (core/perfRelief.js) los escalones del detalle de animación llegan antes
-          stride = animationStride(dist / (worldInstance?.animLodScale ?? 1), _lodFrustum.intersectsSphere(_lodSphere), lodZoom);
+          const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
+          stride = animationStride(dist / (worldInstance?.animLodScale ?? 1), onScreen, lodZoom);
           // Con el detalle dinámico bajo (core/detailScaler.js) o con alivio las sombras de soldados llegan menos lejos
           const shadowReach = (0.4 + 0.6 * (worldInstance?.detailScale ?? 1)) * (worldInstance?.avatarShadowScale ?? 1);
           entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows));
+          cullRemoteAvatar(entry, onScreen, entry.avatar.castsShadows);
         }
         entry.avatar.setAnimationStride(stride);
       }

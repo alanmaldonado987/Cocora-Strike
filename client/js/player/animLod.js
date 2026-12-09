@@ -9,6 +9,12 @@
 export const ANIM_LOD_DISTANCES = Object.freeze([28, 60, 120]);
 /** Fotogramas entre actualizaciones de un soldado fuera de cámara. */
 export const ANIM_LOD_HIDDEN_STRIDE = 8;
+/**
+ * Fuera de cámara y lejos (más de ANIM_LOD_HIDDEN_FAR_DISTANCE m): aún menos (no se dibuja ni proyecta sombra; solo se
+ * mantiene la pose al día para que no salte al volver a cámara, donde el paso baja en el mismo fotograma).
+ */
+export const ANIM_LOD_HIDDEN_FAR_STRIDE = 16;
+export const ANIM_LOD_HIDDEN_FAR_DISTANCE = 40;
 /** FOV vertical (grados) de referencia: el de la cámara sin mira. */
 export const ANIM_LOD_BASE_FOV = 72;
 
@@ -21,7 +27,7 @@ export function fovZoomScale(fovDeg, baseFovDeg = ANIM_LOD_BASE_FOV) {
 
 /** Cada cuántos fotogramas se actualiza la animación de un soldado. */
 export function animationStride(distance, inView, zoomScale = 1) {
-  if (!inView) return ANIM_LOD_HIDDEN_STRIDE;
+  if (!inView) return distance > ANIM_LOD_HIDDEN_FAR_DISTANCE ? ANIM_LOD_HIDDEN_FAR_STRIDE : ANIM_LOD_HIDDEN_STRIDE;
   const d = distance * zoomScale;
   if (!(d > ANIM_LOD_DISTANCES[0])) return 1;
   if (d <= ANIM_LOD_DISTANCES[1]) return 2;

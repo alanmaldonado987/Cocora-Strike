@@ -21,16 +21,37 @@ export function suspendAvatar(holder) {
 
 /** Oculta el avatar de un remoto (y lo suspende). @param {any} entry */
 export function hideRemoteAvatar(entry) {
+  entry.avatarShown = false;
   entry.avatar.root.visible = false;
   suspendAvatar(entry);
 }
 
 /** Lo vuelve a mostrar; si estaba suspendido, con el gesto que diga el servidor ahora. @param {any} entry */
 export function showRemoteAvatar(entry) {
+  entry.avatarShown = true;
   entry.avatar.root.visible = true;
   if (!entry.avatarSuspended) return;
   entry.avatarSuspended = false;
   entry.avatar.setEmote?.(entry.emote || '');
+}
+
+/** Radio (m) de la esfera con la que se recorta un soldado por el encuadre: cuerpo con el arma más larga en la mano. */
+export const AVATAR_CULL_RADIUS = 2.5;
+/** Con el paracaídas abierto: la vela queda unos metros por encima. */
+export const AVATAR_CULL_RADIUS_CHUTE = 7;
+
+/**
+ * Recorte por encuadre de un remoto ya mostrado (showRemoteAvatar): no se dibuja si queda fuera de cámara y no proyecta
+ * sombra (su sombra puede caer en pantalla aunque él no esté). Sus matrices siguen al día (se recorre igual la escena:
+ * la boca del arma, el fuego y las trazadoras salen de donde está) y se sigue animando a saltos (animLod.js), así que al
+ * volver a cámara no salta. La lógica (avatarShown: muerto, en la sala...) es aparte de este recorte.
+ * @param {any} entry
+ * @param {boolean} onScreen su esfera toca el encuadre
+ * @param {boolean} castsShadow proyecta sombra ahora (cerca: animLod.avatarCastsShadow)
+ */
+export function cullRemoteAvatar(entry, onScreen, castsShadow) {
+  entry.avatarOnScreen = onScreen;
+  entry.avatar.root.visible = entry.avatarShown !== false && (onScreen || castsShadow);
 }
 
 /**

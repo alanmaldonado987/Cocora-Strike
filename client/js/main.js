@@ -1257,7 +1257,7 @@ const net = new NetworkManager(scene, {
     }
     const entry = net.remotePlayers.get(data.playerId);
     if (!entry) return;
-    explosivesFx.setBurning(data.playerId, data.ms, () => (entry.alive && entry.avatar.root.visible ? entry.avatar.root.position : null));
+    explosivesFx.setBurning(data.playerId, data.ms, () => (entry.alive && entry.avatarShown !== false ? entry.avatar.root.position : null));
   },
 
   // Alguien pulsó su detonador de C4: su avatar lo saca y lo pulsa, y el clic se oye cerca (el propio ya sonó y su

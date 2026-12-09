@@ -333,3 +333,42 @@ test('curada al final (ya guardando): el arma sale en el acto, como siempre', ()
   assert.equal(rig.activePack.equips, 1);
   assert.equal(rig._healProps.wrap.userData.amount, 1);
 });
+
+test('venda de los packs: sin pose no se vuelve a medir cada fotograma, y al descargar el rig se libera', async () => {
+  const f = fs.readdirSync(FP_DIR).filter((n) => n.endsWith('.glb') && n !== 'arms.glb').sort()[0];
+  const buf = fs.readFileSync(new URL(f, FP_DIR));
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(() => ({ name: 'node_textures', loadTexture: () => Promise.resolve(new THREE.Texture()) }));
+  const gltf = await loader.parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+  const vm = fakeRig();
+  const root = new THREE.Group();
+  root.add(gltf.scene);
+  vm.camera.add(root);
+  const rig = { root };
+  const realNow = performance.now;
+  let now = 1000;
+  performance.now = () => now;
+  try {
+    // Sin pose (matrices nulas): no hay venda y no se reintenta hasta pasado un rato
+    root.scale.setScalar(0);
+    assert.equal(vm.packBandageFor(rig), null);
+    root.scale.setScalar(1);
+    now += 16;
+    assert.equal(vm.packBandageFor(rig), null, 'el fotograma siguiente no se vuelve a medir');
+    now += 600;
+    const w = vm.packBandageFor(rig);
+    assert.ok(w, 'pasado el rato, ya con pose, se mide');
+    assert.equal(vm.packBandageFor(rig), w, 'y se reutiliza');
+    assert.ok(vm._packWraps.includes(w));
+    // Al descargar el rig: la geometría y los dos materiales clonados se liberan y la entrada desaparece
+    const freed = [];
+    for (const x of [w.wrap.geometry, w.wrap.material, w.tapeEnd.material]) x.addEventListener('dispose', () => freed.push(x));
+    vm.releasePackBandage(rig);
+    assert.equal(freed.length, 3);
+    assert.equal(w.group.parent, null);
+    assert.equal(vm._packWraps.includes(w), false);
+    vm.syncPackBandage(); // sin errores con la lista ya sin ella
+  } finally {
+    performance.now = realNow;
+  }
+});

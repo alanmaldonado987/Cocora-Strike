@@ -936,6 +936,7 @@ export class FirstPersonWeaponRig {
     entry.evicted = true;
     if (!entry.rig) return;
     if (this.activePack === entry.rig) this.showPack(null);
+    this.releasePackBandage(entry.rig); // su venda puesta (fpHeal.js)
     entry.rig.dispose();
     entry.rig = null;
   }

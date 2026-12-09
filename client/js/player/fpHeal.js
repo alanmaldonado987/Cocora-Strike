@@ -121,6 +121,9 @@ const HAND_RE = /^(L_wrist|LeftHand|L_Hand)/;
 const SLEEVE_RE = /^(L_elbow|LeftForeArm|L_Forearm|L_Foretwist)/;
 /** Venda puesta de cada rig de pack (null: sin antebrazo usable). */
 const _rigWraps = new WeakMap();
+/** Rigs aún sin pose para medir su venda: cuándo volver a probar (performance.now, ms). */
+const _rigRetryAt = new WeakMap();
+const RIG_BANDAGE_RETRY_MS = 500;
 
 /**
  * La venda puesta en el antebrazo izquierdo de un rig con su propio brazo (los packs de cada arma): el hueso de la manga
@@ -171,7 +174,7 @@ export function buildRigBandage(root, camera) {
   const unitsPerM = camera.getWorldScale(new THREE.Vector3()).x / bone.getWorldScale(new THREE.Vector3()).x;
   const profile = measureLimbProfile(pts, axis.toArray(), 0, len, { q: 0.95 });
   const geo = buildWrapGeometry(profile, { tStart: len * WRAP_SPAN[0], tEnd: len * WRAP_SPAN[1], turns: BANDAGE_TURNS, scale: unitsPerM });
-  // Materiales propios (el rig los libera con los suyos al descargarse)
+  // Materiales propios (se liberan con la geometría al descargarse el rig: releasePackBandage)
   const mats = healMaterials('fp');
   const group = new THREE.Group();
   group.name = 'heal_wrap_group';
@@ -320,14 +323,41 @@ export const fpHealMethods = {
     this.syncPackBandage();
   },
 
-  /** Venda puesta del rig de un pack (creada la primera vez; null si su brazo no sirve). */
+  /**
+   * Venda puesta del rig de un pack (creada la primera vez; null si su brazo no sirve). Si aún no se puede medir (el
+   * rig sin pose) se vuelve a probar pasado RIG_BANDAGE_RETRY_MS, no en cada fotograma.
+   */
   packBandageFor(rig) {
     if (!rig?.root || _rigWraps.has(rig)) return (rig && _rigWraps.get(rig)) || null;
+    const now = performance.now();
+    if (now < (_rigRetryAt.get(rig) ?? 0)) return null;
     const w = buildRigBandage(rig.root, this.camera);
-    if (w === undefined) return null;
+    if (w === undefined) {
+      _rigRetryAt.set(rig, now + RIG_BANDAGE_RETRY_MS);
+      return null;
+    }
+    _rigRetryAt.delete(rig);
     _rigWraps.set(rig, w);
     if (w) (this._packWraps ??= []).push(w);
     return w;
+  },
+
+  /**
+   * El rig de un pack se descarga (viewmodel.releasePack, antes de rig.dispose): fuera su venda (la geometría medida en
+   * su brazo y sus dos materiales clonados; la tira del esparadrapo es compartida) y su entrada.
+   */
+  releasePackBandage(rig) {
+    _rigRetryAt.delete(rig);
+    const w = _rigWraps.get(rig);
+    _rigWraps.delete(rig);
+    if (!w) return;
+    w.group.removeFromParent();
+    w.wrap.geometry.dispose();
+    w.wrap.material.dispose();
+    w.tapeEnd.material.dispose();
+    const list = this._packWraps;
+    const i = list ? list.indexOf(w) : -1;
+    if (i >= 0) list.splice(i, 1);
   },
 
   /**

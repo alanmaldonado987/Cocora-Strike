@@ -15,9 +15,8 @@ import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVis
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
-import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, slideToReach } from './boneIK.js';
-import { measureWeapon } from './weaponAnchors.js';
-import { withTempBoundsTrees } from '../world/raycastAccel.js';
+import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole } from './boneIK.js';
+import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, warmTpSupport } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
@@ -382,42 +381,14 @@ const _up = new THREE.Vector3();
 const _side = new THREE.Vector3();
 const _supShoulder = new THREE.Vector3();
 const _supElbow = new THREE.Vector3();
-const _supAxis = new THREE.Vector3();
-const _supOut = new THREE.Vector3();
+const _supWrist = new THREE.Vector3();
 /**
- * Mano de apoyo de las armas largas (paso 5 de animate): fracción del brazo estirado que se usa para llegar y hasta dónde
- * puede retroceder el apoyo por el cañón (su z en el arma no baja de SUPPORT_MIN_Z m ni de SUPPORT_MIN_FRAC del medido:
- * delante del cargador).
+ * Mezcla de la mano izquierda entre su apoyo de reposo y la coreografía de la recarga (paso 5 de animate): entra en el
+ * primer RELOAD_HAND_BLEND del progreso y sale en el último (el apoyo medido no coincide con el forendGripPos del que
+ * parte la coreografía: la mano saltaba al empezar y al acabar). Si la recarga se corta, sale en 1/RELOAD_HAND_OUT s.
  */
-const SUPPORT_REACH = 0.97;
-/** Centro de la palma bajo la panza del guardamanos (m; el mismo margen que el apoyo medido de weaponAnchors). */
-const SUPPORT_PALM_BELOW = 0.018;
-/** Armas cuyo apoyo de tercera persona se mide en su geometría (las demás siguen con forendGripPos). */
-const TP_MEASURED_SUPPORT = new Set(['smg', 'shotgun', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60']);
-/** Apoyo medido por geometría (ranura + primera malla: los clones del mismo modelo comparten la medida). */
-const _tpSupport = new Map();
-/**
- * Apoyo de la mano izquierda en tercera persona, medido una vez con rayos (weaponAnchors.measureWeapon): punto bajo la
- * panza del guardamanos, hasta dónde puede retroceder (backZ) y la panza a cada z. null si no se pudo medir.
- * @param {THREE.Object3D} weapon
- * @param {string} slot
- */
-function tpSupportOf(weapon, slot) {
-  let s = weapon.userData.tpSupport;
-  if (s !== undefined) return s;
-  let key = null;
-  weapon.traverse((o) => {
-    if (!key && o.isMesh) key = `${slot}|${o.geometry.uuid}`;
-  });
-  s = key ? _tpSupport.get(key) : null;
-  if (key && s === undefined) {
-    const a = withTempBoundsTrees(weapon, () => measureWeapon(weapon, slot));
-    s = a && a.support.style === 'under' ? { y: a.support.y, z: a.support.z, backZ: a.supportBackZ, botAt: a.botAt } : null;
-    if (s) _tpSupport.set(key, s); // (sin medida: solo esta instancia queda sin apoyo medido)
-  }
-  weapon.userData.tpSupport = s ?? null;
-  return weapon.userData.tpSupport;
-}
+const RELOAD_HAND_BLEND = 0.1;
+const RELOAD_HAND_OUT = 6;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Poses procedurales compartidas por el jugador y la tripulación de las aeronaves (misma calibración).
@@ -798,6 +769,7 @@ export function createSoldierAvatar(
     aeroInput: { state: PLAYER_STATE.GROUND, pitch: 0, vy: 0, moveFwd: 0, moveSide: 0, yawRate: 0 },
     clock: Math.random() * 10,
     reloadP: -1,
+    reloadHandMix: 0, // mano izquierda: 0 = en su apoyo, 1 = la de la coreografía de la recarga (paso 5 de animate)
     // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
     // animTick arranca desfasado para que los soldados lejanos no se actualicen todos en el mismo fotograma
     animStride: 1,
@@ -1153,39 +1125,41 @@ export function createSoldierAvatar(
     // 5) Mano izquierda en el guardamanos (o sujetando la empuñadura en pistolas): la PALMA va al punto de apoyo
     //    (la muñeca queda detrás según la orientación de la guardia) y la mano se orienta respecto al arma; sin esto
     //    la muñeca caía en el guardamanos y la mano colgaba suelta por debajo
+    // Recarga: cuánto manda la coreografía (0 = la mano en su apoyo de reposo)
+    if (reloading) {
+      const p = st.reloadP;
+      st.reloadHandMix = THREE.MathUtils.smoothstep(p, 0, RELOAD_HAND_BLEND) * (1 - THREE.MathUtils.smoothstep(p, 1 - RELOAD_HAND_BLEND, 1));
+    } else st.reloadHandMix = Math.max(0, st.reloadHandMix - dt * RELOAD_HAND_OUT);
     if (armed && fg && leftHand) {
       weapon.updateWorldMatrix(true, false);
-      const orientLeft = !reloading && tpl.leftHandRel;
-      // Armas largas: apoyo medido en la panza real del guardamanos (weaponAnchors; el forendGripPos genérico quedaba
-      // ~5 cm por debajo: la mano flotaba bajo el arma, también en los jugadores remotos)
-      const sup = orientLeft && TP_MEASURED_SUPPORT.has(st.activeWeapon) ? tpSupportOf(weapon, st.activeWeapon) : null;
-      if (sup) _target.set(0, sup.y, sup.z);
-      else _target.copy(reloading ? reloadSample.hand : fg);
-      weapon.localToWorld(_target);
+      const rw = st.reloadHandMix;
+      const orientLeft = rw < 1 && tpl.leftHandRel;
       _pA.set(0, 0, 0);
       if (orientLeft) {
         weapon.getWorldQuaternion(_qb).multiply(tpl.leftHandRel);
-        if (tpl.palmL) _target.sub(_pA.copy(tpl.palmL).multiplyScalar(leftHand.getWorldScale(_vA).x).applyQuaternion(_qb));
+        if (tpl.palmL) _pA.copy(tpl.palmL).multiplyScalar(leftHand.getWorldScale(_vA).x).applyQuaternion(_qb);
       }
-      // Con el brazo estirado la muñeca no llegaba (M4, AK, AWM, M249, escopeta: 6-20 cm corta): el apoyo retrocede por
-      // el cañón hasta donde llega el brazo, sin salir de la panza del guardamanos (sup.backZ: delante del cargador)
+      // Armas largas: apoyo medido en la panza real del guardamanos (tpSupport.js; el forendGripPos genérico quedaba
+      // ~5 cm por debajo: la mano flotaba bajo el arma, también en los jugadores remotos). Con el brazo estirado la
+      // muñeca no llegaba (M4, AK, AWM, M249, escopeta: 6-20 cm corta): el apoyo retrocede por el cañón hasta donde
+      // llega el brazo, sin salir de la panza del guardamanos
+      const sup = orientLeft && TP_MEASURED_SUPPORT.has(st.activeWeapon) ? tpSupportOf(weapon, st.activeWeapon) : null;
       if (sup) {
-        bones.get('LeftArm').getWorldPosition(_supShoulder);
-        bones.get('LeftForeArm').getWorldPosition(_supElbow);
-        leftHand.getWorldPosition(_supOut);
-        const reach = (_supShoulder.distanceTo(_supElbow) + _supElbow.distanceTo(_supOut)) * SUPPORT_REACH;
-        _supAxis.set(0, 0, 1).transformDirection(weapon.matrixWorld);
-        const sc = weapon.getWorldScale(_vA).z;
-        const t = slideToReach(_target, _supShoulder, _supAxis, reach, Math.max(0, sup.z - sup.backZ) * sc, _supOut);
-        if (t < 0) {
-          const z = sup.z + t / sc;
-          const b = sup.botAt(z);
-          _target.set(0, Number.isFinite(b) ? b - SUPPORT_PALM_BELOW : sup.y, z);
-          weapon.localToWorld(_target).sub(_pA);
+        const upper = bones.get('LeftArm');
+        const lower = bones.get('LeftForeArm');
+        let reach = 0;
+        if (upper && lower) {
+          upper.getWorldPosition(_supShoulder);
+          lower.getWorldPosition(_supElbow);
+          leftHand.getWorldPosition(_supWrist);
+          reach = (_supShoulder.distanceTo(_supElbow) + _supElbow.distanceTo(_supWrist)) * SUPPORT_REACH;
         }
-      }
+        tpSupportTarget(sup, weapon, _pA, upper && lower ? _supShoulder : null, reach, _target);
+      } else weapon.localToWorld(_target.copy(fg)).sub(_pA);
+      // Recarga: de ese apoyo a la mano de la coreografía y de vuelta, sin saltos
+      if (rw > 0) _target.lerp(weapon.localToWorld(_vB.copy(reloadSample.hand)), rw);
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _target, st.aimBlend);
-      if (orientLeft) slerpBoneToWorldQuat(leftHand, _qb, st.aimBlend);
+      if (orientLeft) slerpBoneToWorldQuat(leftHand, _qb, st.aimBlend * (1 - rw));
     }
 
     // 6) Arma emplazada: plantada delante, manos sacando la granada, llevándola a la boca y soltándola
@@ -1620,6 +1594,10 @@ export function createSoldierAvatar(
     },
     setWeapon(weaponId) {
       st.activeWeapon = applyActiveWeaponVisibility(weapons, weaponKeys, st.activeWeapon, weaponId);
+    },
+    /** Mide ya el apoyo de las armas largas (tpSupport.js): calentamiento en la sala, avatarWarmUp.js. */
+    warmSupport() {
+      warmTpSupport(weapons);
     },
     /**
      * Asiento en un vehículo (tarea 16): el conductor lleva las manos a los mandos del modelo (volante, manubrio, cíclico

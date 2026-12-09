@@ -1,0 +1,119 @@
+// client/js/player/tpSupport.js
+// Mano de apoyo de las armas largas en tercera persona (soldierAvatar.js, paso 5 de animate; también lo que ven los
+// demás): punto bajo la panza real del guardamanos medido una vez por modelo en su geometría
+// (weaponAnchors.measureWeapon) y, si el brazo estirado no llega, el mismo punto retrocedido por el cañón sin salir de
+// la panza plana (boneIK.slideToReach). La medida se guarda como datos sueltos (la panza muestreada copiada, no el
+// arma ni su avatar) en una caché por ranura y malla: los clones del mismo modelo la comparten.
+import * as THREE from 'three';
+import { measureWeapon } from './weaponAnchors.js';
+import { slideToReach } from './boneIK.js';
+import { withTempBoundsTrees } from '../world/raycastAccel.js';
+
+/** Armas cuyo apoyo de tercera persona se mide en su geometría (las demás siguen con forendGripPos). */
+export const TP_MEASURED_SUPPORT = new Set(['smg', 'shotgun', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60']);
+/** Fracción del brazo estirado que se usa para llegar al apoyo. */
+export const SUPPORT_REACH = 0.97;
+/** Centro de la palma bajo la panza del guardamanos (m; el mismo margen que el apoyo medido de weaponAnchors). */
+export const SUPPORT_PALM_BELOW = 0.018;
+
+/**
+ * @typedef {{ y: number, z: number, backZ: number, rearZ: number, step: number, bot: Float32Array }} TpSupport
+ *   y, z: punto de apoyo (espacio del arma); backZ: hasta dónde puede retroceder; bot: panza a cada paso desde rearZ
+ */
+
+/** @type {Map<string, TpSupport>} */
+const cache = new Map();
+/** Lo de cada arma (también null: sin medida). Fuera de userData, que clone() copia por JSON. @type {WeakMap<THREE.Object3D, TpSupport | null>} */
+const perWeapon = new WeakMap();
+
+/**
+ * Clave de la caché: ranura + geometría de la primera malla (los clones del mismo modelo la comparten). null sin mallas.
+ * @param {THREE.Object3D} weapon
+ * @param {string} slot
+ */
+export function tpSupportKey(weapon, slot) {
+  let key = null;
+  weapon.traverse((o) => {
+    if (!key && /** @type {any} */ (o).isMesh) key = `${slot}|${/** @type {any} */ (o).geometry.uuid}`;
+  });
+  return key;
+}
+
+/**
+ * ¿Hay medida guardada para esta clave? (pruebas)
+ * @param {string} key
+ */
+export function tpSupportCached(key) {
+  return cache.has(key);
+}
+
+/**
+ * Panza del guardamanos a la altura z (espacio del arma; NaN donde no hay arma).
+ * @param {TpSupport} s
+ * @param {number} z
+ */
+export function supportBotAt(s, z) {
+  const n = s.bot.length;
+  const i = Math.max(0, Math.min(n - 1, Math.round((z - s.rearZ) / s.step - 0.5)));
+  return s.bot[i];
+}
+
+/**
+ * Apoyo medido del arma (o null si no se pudo medir: sin mallas, o sin panza bajo el punto). Se mide una vez por
+ * modelo; una medida mala no se guarda en la caché (solo esta instancia queda sin apoyo medido).
+ * @param {THREE.Object3D} weapon
+ * @param {string} slot
+ * @returns {TpSupport | null}
+ */
+export function tpSupportOf(weapon, slot) {
+  const own = perWeapon.get(weapon);
+  if (own !== undefined) return own;
+  const key = tpSupportKey(weapon, slot);
+  let s = key ? cache.get(key) : undefined;
+  if (key && s === undefined) {
+    const a = withTempBoundsTrees(weapon, () => measureWeapon(weapon, slot));
+    const ok = a && a.support.style === 'under' && Number.isFinite(a.botAt(a.support.z));
+    s = ok ? { y: a.support.y, z: a.support.z, backZ: a.supportBackZ, rearZ: a.rearZ, step: a.step, bot: Float32Array.from(a.bot) } : undefined;
+    if (s) cache.set(key, s);
+  }
+  perWeapon.set(weapon, s ?? null);
+  return s ?? null;
+}
+
+/**
+ * Mide de antemano las armas largas de un avatar (calentamiento en la sala, avatarWarmUp.js): así el primer dibujo con
+ * una de ellas en la mano no se para a lanzar rayos.
+ * @param {Record<string, THREE.Object3D>} weapons
+ */
+export function warmTpSupport(weapons) {
+  for (const slot of TP_MEASURED_SUPPORT) if (weapons[slot]) tpSupportOf(weapons[slot], slot);
+}
+
+const _axis = new THREE.Vector3();
+const _scale = new THREE.Vector3();
+const _slid = new THREE.Vector3();
+
+/**
+ * Muñeca izquierda en el mundo para el apoyo `sup`: el punto medido menos `palm` (muñeca → centro de la palma, en el
+ * mundo) y, si queda a más de `reach` de `shoulder`, retrocedido por el cañón hasta donde llega el brazo (como mucho
+ * hasta sup.backZ, delante del cargador o de la bomba), a la altura de la panza en ese punto. `weapon` con su
+ * matrixWorld al día y escala uniforme. Sin `shoulder` no se retrocede. Devuelve lo que retrocedió (m del arma, ≤ 0).
+ * @param {TpSupport} sup
+ * @param {THREE.Object3D} weapon
+ * @param {THREE.Vector3} palm
+ * @param {THREE.Vector3 | null} shoulder
+ * @param {number} reach
+ * @param {THREE.Vector3} out
+ */
+export function tpSupportTarget(sup, weapon, palm, shoulder, reach, out) {
+  weapon.localToWorld(out.set(0, sup.y, sup.z)).sub(palm);
+  if (!shoulder) return 0;
+  _axis.set(0, 0, 1).transformDirection(weapon.matrixWorld);
+  const sc = weapon.getWorldScale(_scale).z;
+  const t = slideToReach(out, shoulder, _axis, reach, Math.max(0, sup.z - sup.backZ) * sc, _slid);
+  if (t >= 0) return 0;
+  const z = sup.z + t / sc;
+  const b = supportBotAt(sup, z);
+  weapon.localToWorld(out.set(0, Number.isFinite(b) ? b - SUPPORT_PALM_BELOW : sup.y, z)).sub(palm);
+  return t / sc;
+}

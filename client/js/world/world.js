@@ -339,16 +339,24 @@ export class VoxelWorld {
       }
     }
 
-    // Actualizar matrices del InstancedMesh único de nubes sin crear objetos
-    for (let i = 0; i < this.cloudClusters.length; i++) {
-      const c = this.cloudClusters[i];
-      c.x += dt * c.speedX;
-      c.z += dt * c.speedZ;
-      if (c.x > 380) c.x = -380;
-      if (c.z > 380) c.z = -380;
-      if (c.z < -380) c.z = 380;
+    // Actualizar matrices del InstancedMesh único de nubes sin crear objetos. Avanzan 2-4 m/s a cientos de metros: desde
+    // el suelo basta con rehacer sus ~530 matrices (34 KB subidos) cada 3 fotogramas con el tiempo acumulado; en el
+    // avión, que pasa entre ellas, en cada fotograma
+    this._cloudDt = (this._cloudDt ?? 0) + dt;
+    this._cloudFrame = ((this._cloudFrame ?? 0) + 1) % 3;
+    if (this._cloudFrame === 0 || planeState?.active) {
+      const cdt = this._cloudDt;
+      this._cloudDt = 0;
+      for (let i = 0; i < this.cloudClusters.length; i++) {
+        const c = this.cloudClusters[i];
+        c.x += cdt * c.speedX;
+        c.z += cdt * c.speedZ;
+        if (c.x > 380) c.x = -380;
+        if (c.z > 380) c.z = -380;
+        if (c.z < -380) c.z = 380;
+      }
+      this.updateCloudInstancedMatrices();
     }
-    this.updateCloudInstancedMatrices();
 
     if (planeState && planeState.active) {
       this.planeMesh.visible = true;

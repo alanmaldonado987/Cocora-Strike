@@ -817,7 +817,9 @@ const net = new NetworkManager(scene, {
       world.syncWildlife(snapshot.wildlife, snapshot.t);
     }
     if (snapshot.vehicles) vehicleView.applySnapshot(snapshot.vehicles, snapshot.t);
-    ui.aliveCount.textContent = String(snapshot.aliveCount ?? 0);
+    // Solo si cambió: cada escritura del DOM (20 por segundo) invalidaba el estilo del HUD aunque fuera el mismo número
+    const alive = String(snapshot.aliveCount ?? 0);
+    if (ui.aliveCount.textContent !== alive) ui.aliveCount.textContent = alive;
     lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
     if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId, teamMatch);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);

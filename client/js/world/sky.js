@@ -350,6 +350,9 @@ export const skyMethods = {
       side: THREE.DoubleSide,
       depthWrite: false
     });
+    // Transparente de doble cara: three lo dibujaba en dos pases (caras de atrás y de delante) a pantalla casi completa
+    // cerca del borde de la zona; con color plano un pase basta (no cambia el programa)
+    mat.forceSinglePass = true;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = 110;
     mesh.visible = false;

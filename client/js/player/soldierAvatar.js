@@ -36,6 +36,7 @@ import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGri
 import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonatorGesture.js';
 import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
 import { createTpHeal } from './tpHeal.js';
+import { emoteLayerTarget, emoteAllowsLayer, stepEmoteBlend } from './emoteLayers.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -997,12 +998,15 @@ export function createSoldierAvatar(
     // (la M2 llevada no se corre "en guardia" como un fusil, con el cañón al cielo: sigue en brazos también corriendo)
     // Bailando (gesto), el clip manda en los brazos: ni guardia ni M2 en brazos
     const m2Run = st.activeWeapon === 'hmg_m2' && st.choice.clip === SOLDIER_CLIPS.run && st.state === PLAYER_STATE.GROUND;
-    st.emoteBlend += ((emoteSt.action ? 1 : 0) - st.emoteBlend) * Math.min(1, dt * 6);
-    st.aimBlend += ((st.oneShot || emoteSt.action ? 0 : m2Run ? 1 : st.choice.aim) - st.aimBlend) * k;
+    // (emoteLayers.js: guardia, apoyo medido de la izquierda, M2 en brazos y mano de la recarga cuelgan de aimBlend)
+    const emoteOn = Boolean(emoteSt.action);
+    st.emoteBlend = stepEmoteBlend(st.emoteBlend, emoteOn, dt);
+    st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : m2Run ? 1 : st.choice.aim, emoteOn) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido
-    const deployWeapon = st.choice.deployed && WEAPONS[st.activeWeapon]?.deploy && DEPLOY_PROPS[st.activeWeapon] ? st.activeWeapon : null;
+    const deployWeapon =
+      st.choice.deployed && WEAPONS[st.activeWeapon]?.deploy && DEPLOY_PROPS[st.activeWeapon] && emoteAllowsLayer('deploy', emoteOn) ? st.activeWeapon : null;
     st.deployBlend = deployWeapon ? Math.min(1, st.deployBlend + dt / DEPLOY_CONFIG.setupSec) : Math.max(0, st.deployBlend - dt * 3);
     if (st.deployDropT >= 0) {
       st.deployDropT += dt;
@@ -1317,6 +1321,7 @@ export function createSoldierAvatar(
     applyDeployHands(deployWeapon, dt);
 
     // 6b) Detonador del C4 (tarea 17): la derecha sube delante del pecho con él, quita el seguro y aprieta
+    if (!emoteAllowsLayer('detonator', emoteOn)) st.detT = -1; // bailando no hay detonador en la mano
     applyDetonatorGesture();
 
     // 6c) Reanimar: las manos en el pecho del compañero
@@ -1337,13 +1342,14 @@ export function createSoldierAvatar(
         deployed: deployKind,
         holdingRound: deployHands.roundVisible
       });
-      applyHandGrip(handRigR, GRIP_POSES[grips.right], dt);
+      // Porro del gesto en la derecha: dedos medio cerrados sobre él (el clip no trae dedos)
+      applyHandGrip(handRigR, GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
       applyHandGrip(handRigL, GRIP_POSES[grips.left], dt);
     }
 
     // 8) Conductor: manos en los mandos del vehículo (lo último: nada las mueve después)
     const onControls = st.driveActive && st.state === PLAYER_STATE.VEHICLE;
-    st.driveFade += ((onControls ? 1 : 0) - st.driveFade) * k;
+    st.driveFade += (emoteLayerTarget('drive', onControls ? 1 : 0, emoteOn) - st.driveFade) * k;
     if (st.driveKind && st.driveFade > 0.01) applyDriveHands(dt, st.driveFade);
     else if (!st.driveActive) {
       st.driveKind = null;
@@ -1602,7 +1608,7 @@ export function createSoldierAvatar(
    * @param {number} dt
    */
   function applyReviveHands(dt) {
-    st.reviveBlend += ((st.reviving && st.reviveAt ? 1 : 0) - st.reviveBlend) * Math.min(1, dt * 6);
+    st.reviveBlend += (emoteLayerTarget('revive', st.reviving && st.reviveAt ? 1 : 0, Boolean(emoteSt.action)) - st.reviveBlend) * Math.min(1, dt * 6);
     if (st.reviveBlend < 0.01 || !st.reviveAt) {
       st.reviveT = 0;
       st.reviveReach = 0;
@@ -1680,7 +1686,7 @@ export function createSoldierAvatar(
 
   /** Giro del cuerpo (rad, sobre la raíz) para quedar de cara al pecho del compañero que se reanima, o 0. */
   function reviveYawGoal() {
-    if (!st.reviving || !st.reviveAt) return 0;
+    if (!st.reviving || !st.reviveAt || !emoteAllowsLayer('reviveTurn', Boolean(emoteSt.action))) return 0;
     root.updateWorldMatrix(true, false);
     root.worldToLocal(_reviveGoal.copy(st.reviveAt));
     return reviveYawFor(_reviveGoal.x, _reviveGoal.z, REVIVE_HIP_SIDE);
@@ -2154,11 +2160,13 @@ export function createSoldierAvatar(
       const inFreefallOrChute = state === PLAYER_STATE.SKYDIVING || state === PLAYER_STATE.PARACHUTING;
       // Reanimando (de rodillas) el botiquín en la mano; curándose, la historia de tpHeal.js
       const reviving = moveMode === MOVE_MODE.REVIVING;
-      if (reviveKit !== (healing && reviving)) {
-        reviveKit = healing && reviving;
+      // Bailando no hay curación ni reanimación en las manos (emoteLayers.js; el gesto no se deja empezar con ellas)
+      const healAllowed = emoteAllowsLayer('heal', Boolean(emoteSt.action));
+      if (reviveKit !== (healing && reviving && healAllowed)) {
+        reviveKit = healing && reviving && healAllowed;
         heal.setRevive(reviveKit);
       }
-      heal.step(dt, healing && !reviving, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
+      heal.step(dt, healing && !reviving && healAllowed, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
       // Conduciendo, las manos van en los mandos: el arma, guardada. Bailando (gesto), también: las manos son del clip
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
       weaponMount.visible =

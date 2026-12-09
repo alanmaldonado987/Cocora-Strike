@@ -639,7 +639,7 @@ export const explosivesMethods = {
     const structCfg = yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 };
     for (const box of this.damageHousesByBlast(x, y, z, structCfg) || []) gone.push(box);
     for (const box of this.damageBridgesByBlast?.(x, y, z, structCfg) || []) gone.push(box);
-    this.blastDrones?.(x, y, z, cfg, owner);
+    this.blastDrones?.(x, y, z, cfg, owner, yaw);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {
       if (Math.hypot(other.x - x, other.y - y, other.z - z) <= r * 0.6) other.fuseAt = Math.min(other.fuseAt, now + 120);

@@ -105,9 +105,12 @@ const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
 /**
  * Armas largas que se llevan más cerca del cuerpo (y algo más altas, la culata en el hueco del hombro) para que la
  * izquierda llegue a su apoyo de verdad: la bomba de la escopeta y el guardamanos de la M249 quedan más adelante que en
- * el resto (con RIFLE_HOLD la mano se quedaba en el cajón o en la caja de munición).
+ * el resto (con RIFLE_HOLD la mano se quedaba en el cajón o en la caja de munición). La escopeta va 6 cm más pegada que
+ * la M249: su bomba queda ~10 cm más adelante que en una 870 de verdad y con 0.26 los dedos solo llegaban a su borde
+ * trasero con el brazo estirado del todo (mirando arriba, ni a eso); con 0.20 quedan sobre la bomba (medido en el arnés:
+ * dedos de z 0.344-0.364 a 0.387-0.408 del arma; la bomba va de 0.355 a 0.513) y la culata sigue en el hombro.
  */
-const RIFLE_HOLD_BY_WEAPON = { shotgun: { x: -0.13, y: -0.15, z: 0.26 }, lmg_m60: { x: -0.13, y: -0.15, z: 0.27 } };
+const RIFLE_HOLD_BY_WEAPON = { shotgun: { x: -0.13, y: -0.15, z: 0.2 }, lmg_m60: { x: -0.13, y: -0.15, z: 0.27 } };
 const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
 // Lanzacohetes al hombro: el tubo descansa sobre el hombro derecho, a la altura del cuello y al lado de la cabeza
 const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };

@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { GameRoom } from '../server/gameRoom.js';
 import { BOT_REVIVE_START_M, REVIVE_RANGE } from '../server/room/teams.js';
+import { WATER_LEVEL } from '../shared/config.js';
+import { isSwimmingAt } from '../shared/mapData.js';
 
 const read = (rel) => fs.readFileSync(new URL(`../client/js/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -50,7 +52,8 @@ test('bots: van hasta BOT_REVIVE_START_M del cuerpo (frenando al llegar) y solo 
     ally.x = h.deathPos.x + 1.95;
     let g = room.botTeamGoal(ally);
     assert.equal(g.kind, 'revive');
-    assert.ok(g.speed > 0 && g.speed < 3, `frena al llegar (${g.speed})`);
+    // (frena en el último tramo de su ruta: bots.js con arrive)
+    assert.ok(g.speed > 7 && g.arrive && g.arrive.speed < 3 && g.arrive.within >= 2 && Math.abs(g.arrive.dist - 1.95) < 0.01, JSON.stringify(g));
     assert.equal(ally.reviving ?? null, null);
     // Lejos, a la carrera
     ally.x = h.deathPos.x + 8;
@@ -107,3 +110,58 @@ test('soldierAvatar: solo se acerca el cuerpo de rodillas (la raíz no se mueve)
   const fn = /function stepReviveShift\(dt\) \{[\s\S]*?\n {2}\}\n/.exec(src)[0];
   assert.doesNotMatch(fn, /root\.position/);
 });
+
+/** Orilla de agua de nadar: un punto en tierra (sin nadar) y otro en el agua a `gap` m hacia el agua. */
+function bankOf(map, gap) {
+  for (let z = -300; z <= 300; z += 7) {
+    for (let x = -400; x <= 400; x += 0.5) {
+      const y = map.getGroundHeightAt(x, z, 60);
+      if (!Number.isFinite(y) || isSwimmingAt(map, x, y, z)) continue;
+      for (const dir of [1, -1]) {
+        const wx = x + dir * gap;
+        const wy = Math.min(map.getGroundHeightAt(wx, z, 60), WATER_LEVEL - 1);
+        // El agua empieza ya en el paso siguiente (a menos de medio metro)
+        const sx = x + dir * 0.3;
+        if (isSwimmingAt(map, wx, wy, z) && isSwimmingAt(map, sx, Math.min(map.getGroundHeightAt(sx, z, 60), WATER_LEVEL - 1), z)) {
+          return { land: { x, y, z }, water: { x: wx, y: wy, z } };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+test('bots: con el cuerpo en agua de nadar o el paso siguiente en ella, reviven desde la orilla; lejos, ese cuerpo no se busca', () => {
+  withFakeClock(() => {
+    const { room, h, ally } = roomWithDownedAlly();
+    const bank = bankOf(room.map, 1.5);
+    assert.ok(bank, 'hay una orilla en el mapa');
+    h.deathPos = { ...bank.water };
+    Object.assign(ally, { x: bank.land.x, y: bank.land.y, z: bank.land.z, isSwimming: false, onGround: true });
+    assert.ok(room.reviveStepSwims(ally, h.deathPos, 2.4));
+    const g = room.botTeamGoal(ally);
+    assert.equal(g.kind, 'revive');
+    assert.equal(g.speed, 0, 'no da el paso al agua');
+    assert.deepEqual(g.goal, { x: ally.x, z: ally.z });
+    assert.equal(ally.reviving?.targetId, 'h', 'revive desde donde está (a 1.5 m)');
+    // Lejos (a 6 m, el agua en medio): no va a nado hacia él
+    room.cancelRevive(ally);
+    const dx = bank.water.x - bank.land.x;
+    ally.x = bank.water.x - Math.sign(dx) * 0.5;
+    ally.y = room.map.getGroundHeightAt(ally.x, ally.z, 60);
+    h.deathPos = { x: bank.water.x + Math.sign(dx) * 6, y: bank.water.y, z: bank.water.z };
+    if (isSwimmingAt(room.map, h.deathPos.x, h.deathPos.y, h.deathPos.z) || room.reviveStepSwims(ally, h.deathPos, 7.2)) {
+      const far = room.botTeamGoal(ally);
+      assert.notEqual(far?.kind, 'revive', 'ese cuerpo no se busca a nado');
+    }
+  });
+});
+
+test('bots.js: frena solo en el último tramo de la ruta; un enemigo o una ronda nueva reinician la espera junto al cuerpo', () => {
+  const bots = fs.readFileSync(new URL('../server/room/bots.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(bots, /if \(reviveArrive && \(!waypoint \|\| waypoint === desiredGoal\) && reviveArrive\.dist <= reviveArrive\.within\) \{\n\s*moveSpeed = Math\.min\(moveSpeed, reviveArrive\.speed\);/);
+  assert.match(bots, /\} else if \(nearestEnemy\) \{\n\s*if \(bot\.reviving\) this\.cancelRevive\(bot\);[\s\S]*?ai\.reviveNearId = null;\n\s*ai\.reviveNearSince = 0;/);
+  const teams = fs.readFileSync(new URL('../server/room/teams.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(teams, /p\.ai\.nextDecisionAt = 0;\n\s*p\.ai\.reviveNearId = null;\n\s*p\.ai\.reviveNearSince = 0;/);
+});
+

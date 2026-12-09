@@ -432,14 +432,21 @@ export const botsMethods = {
 
     // Modo Equipos sin enemigos a la vista: revivir a un compañero caído (antes que buscar botín) o, si no tiene
     // otra cosa que hacer, ir a buscar al otro bando
+    let reviveArrive = null;
     if (!nearestEnemy && this.teamMatch && !outsideSafe) {
       const teamGoal = this.botTeamGoal(bot);
       if (teamGoal && (teamGoal.kind === 'revive' || !desiredGoal)) {
         desiredGoal = teamGoal.goal;
         moveSpeed = teamGoal.speed;
+        reviveArrive = teamGoal.arrive || null;
       }
-    } else if (bot.reviving && nearestEnemy) {
-      this.cancelRevive(bot);
+    } else if (nearestEnemy) {
+      if (bot.reviving) this.cancelRevive(bot);
+      // Un enemigo interrumpe el acercamiento: al volver, la espera de "atascado junto al cuerpo" empieza de cero
+      if (ai.reviveNearId) {
+        ai.reviveNearId = null;
+        ai.reviveNearSince = 0;
+      }
     }
 
     if (!desiredGoal) {
@@ -475,6 +482,11 @@ export const botsMethods = {
       ? nextNavWaypoint(ai, bot, desiredGoal, now, nav, this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z), this.navBudget())
       : null;
     const steerGoal = waypoint || desiredGoal;
+    // Revivir: frena al llegar al cuerpo solo en el último tramo de la ruta (no por la distancia en línea recta a través
+    // de una pared)
+    if (reviveArrive && (!waypoint || waypoint === desiredGoal) && reviveArrive.dist <= reviveArrive.within) {
+      moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
+    }
     // Frena al llegar a una esquina de la ruta (giro) para no pasarse ni cortar por el borde de una escalera
     if (waypoint && waypoint !== desiredGoal && Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z) < NAV_CORNER_SLOW_M) {
       moveSpeed = Math.min(moveSpeed, NAV_CORNER_SPEED);

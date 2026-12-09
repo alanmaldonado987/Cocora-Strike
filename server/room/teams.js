@@ -37,6 +37,7 @@ import {
 } from '../../shared/teamMode.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { PRACTICE_OWN_RESERVE } from './explosives.js';
+import { TICK_DT } from './constants.js';
 
 /** Pausa entre rondas (marcador en pantalla) y antes de la pantalla final. */
 export const ROUND_INTERMISSION_MS = 5000;
@@ -46,11 +47,15 @@ export const PLANE_LANDING_SEC = 20;
 export const REVIVE_RANGE = 2.6;
 /**
  * Un bot empieza a revivir a esta distancia (m) del cuerpo del aliado: el pecho del caído queda a ~0.25 m de su raíz,
- * así que la mano de quien reanima llega sin moverse (soldierAvatar applyReviveHands). Al acercarse frena a
- * BOT_REVIVE_SLOW_M, y si no logra acercarse más (un obstáculo) empieza tras BOT_REVIVE_STUCK_MS dentro de 0.75·REVIVE_RANGE.
+ * así que la mano de quien reanima llega sin moverse (soldierAvatar applyReviveHands). En el último tramo de su ruta y a
+ * menos de BOT_REVIVE_SLOW_M frena a BOT_REVIVE_ARRIVE_SPEED (bots.js), y si no logra acercarse más (un obstáculo)
+ * empieza tras BOT_REVIVE_STUCK_MS dentro de 0.75·REVIVE_RANGE. Nunca se mete en agua de nadar para revivir: cerca, si el
+ * cuerpo o su próximo paso están en ella, empieza desde donde está; lejos, ese cuerpo no se busca.
  */
 export const BOT_REVIVE_START_M = 0.9;
-const BOT_REVIVE_SLOW_M = 2.5;
+export const BOT_REVIVE_SLOW_M = 2.5;
+export const BOT_REVIVE_ARRIVE_SPEED = 2.4;
+const BOT_REVIVE_RUN_SPEED = 7.2;
 const BOT_REVIVE_STUCK_MS = 1500;
 /** ¿Este botín es un arma (o explosivo)? */
 export function isWeaponLoot(type) {
@@ -414,6 +419,8 @@ export const teamsMethods = {
       p.ai.evadeUntil = 0;
       p.ai.slideUntil = 0;
       p.ai.nextDecisionAt = 0;
+      p.ai.reviveNearId = null;
+      p.ai.reviveNearSince = 0;
     }
   },
 
@@ -583,6 +590,8 @@ export const teamsMethods = {
         for (const o of this.players.values()) if (o.reviving?.targetId === p.id) taken = true;
         if (taken) continue;
         const d = Math.hypot(p.deathPos.x - bot.x, p.deathPos.z - bot.z);
+        // Lejos y con el siguiente paso en agua de nadar: no se llega sin nadar (y nadando no se revive)
+        if (d > REVIVE_RANGE * 0.75 && this.reviveStepSwims(bot, p.deathPos, BOT_REVIVE_RUN_SPEED)) continue;
         if (d < bodyDist) {
           bodyDist = d;
           body = p;
@@ -602,13 +611,20 @@ export const teamsMethods = {
           ai.reviveNearSince = Date.now();
         }
         const stuck = near && Date.now() - ai.reviveNearSince >= BOT_REVIVE_STUCK_MS;
-        if ((bodyDist <= BOT_REVIVE_START_M || stuck) && this.startRevive(bot, body)) {
+        // Cerca y con el cuerpo o el próximo paso en agua de nadar: desde donde está (no se mete en el agua)
+        const water = near && bodyDist > BOT_REVIVE_START_M && this.reviveStepSwims(bot, body.deathPos, BOT_REVIVE_ARRIVE_SPEED);
+        if ((bodyDist <= BOT_REVIVE_START_M || stuck || water) && this.startRevive(bot, body)) {
           ai.reviveNearId = null;
           return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
         }
-        // Al llegar, despacio (no se pasa del cuerpo en un tick)
-        const speed = bodyDist <= BOT_REVIVE_SLOW_M ? 2.4 : 7.2;
-        return { kind: 'revive', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, body.deathPos.x, body.deathPos.z), speed };
+        if (water) return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
+        // Al llegar (último tramo de la ruta, bots.js), despacio: no se pasa del cuerpo en un tick
+        return {
+          kind: 'revive',
+          goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, body.deathPos.x, body.deathPos.z),
+          speed: BOT_REVIVE_RUN_SPEED,
+          arrive: { dist: bodyDist, within: BOT_REVIVE_SLOW_M, speed: BOT_REVIVE_ARRIVE_SPEED }
+        };
       }
     }
     let enemy = null;
@@ -632,6 +648,23 @@ export const teamsMethods = {
     const gx = enemy.x + (-dz / len) * ai.flankOffset * k;
     const gz = enemy.z + (dx / len) * ai.flankOffset * k;
     return { kind: 'hunt', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, gx, gz), speed: 6.6 };
+  },
+
+  /**
+   * ¿El cuerpo en `deathPos` o el próximo paso del bot hacia él (a `speed` m/s durante un tick) están en agua de nadar?
+   * @param {any} bot
+   * @param {{ x: number, y: number, z: number }} deathPos
+   * @param {number} speed
+   */
+  reviveStepSwims(bot, deathPos, speed) {
+    if (isSwimmingAt(this.map, deathPos.x, deathPos.y, deathPos.z)) return true;
+    const dx = deathPos.x - bot.x;
+    const dz = deathPos.z - bot.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const step = Math.min(d, speed * TICK_DT);
+    const nx = bot.x + (dx / d) * step;
+    const nz = bot.z + (dz / d) * step;
+    return isSwimmingAt(this.map, nx, this.map.getGroundHeightAt(nx, nz, bot.y), nz);
   },
 
   // ---------------------------------------------------------------- Revivir aliados

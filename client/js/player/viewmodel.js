@@ -28,7 +28,10 @@ import { applyFirstPersonMaterials, setFirstPersonLowDetail } from './fpWeaponMa
 import { outfitMaskOf } from './fpArmsOutfit.js';
 import { hasFpPack, prefetchFpFiles, FpPackRig, fpPackMeta, loadFpBytes, parseFpGltf, loadMeta } from './fpPackRig.js';
 import { fpViewFor, fpDrawnView } from './fpPackState.js';
-import { BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, buildPriority, pickBuild, canStartBuild, keepPack, spareToEvict, retryDue } from './fpPackQueue.js';
+import {
+  BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, FP_BUILD_PHASE_MAX_MS, FP_BUILD_TOTAL_MAX_MS, buildPriority, pickBuild, canStartBuild, keepPack,
+  spareToEvict, retryDue, buildStuck
+} from './fpPackQueue.js';
 import { meleeFor } from './fpMelee.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor, throwableView } from './fpArms.js';
 import {
@@ -391,12 +394,18 @@ export class FirstPersonWeaponRig {
     this._programKeep = [];
     this.buildLog = [];
     this._prioOf = (e) => this.buildPrioOf(e);
+    // Vigilante de construcciones atascadas (checkStuckBuilds, dos veces por segundo desde update)
+    this.buildPhaseMaxMs = FP_BUILD_PHASE_MAX_MS;
+    this.buildTotalMaxMs = FP_BUILD_TOTAL_MAX_MS;
+    this._buildCheckAt = 0;
     // Brazos del pack (sin arma) para las ranuras sin pack propio y al curarse (fpArms.js): precargados en el lobby (o la
     // primera vez que hacen falta). _packArmsMode = los brazos del pack sostienen el arma de la ranura en este fotograma
     this.packArms = null;
     this._packArmsReady = null;
     this._packArmsFails = 0;
     this._packArmsRetryAt = 0;
+    this._packArmsStartAt = 0;
+    this._packArmsToken = 0; // cambia si el vigilante da por fallido un intento (lo que llegue de él se ignora)
     this._packArmsMode = null;
     // Conduciendo (fpDrive.js): brazos en los mandos, su subida al montarse (0..1) y las piezas solo de profundidad
     this._driveArmsShown = false;
@@ -433,26 +442,33 @@ export class FirstPersonWeaponRig {
     if (this.packArms) return Promise.resolve(this.packArms);
     if (this._packArmsReady) return this._packArmsReady;
     if (performance.now() < this._packArmsRetryAt) return Promise.resolve(null);
-    this._packArmsReady = loadFpArms()
+    const token = ++this._packArmsToken;
+    this._packArmsStartAt = performance.now();
+    const current = () => token === this._packArmsToken;
+    const p = loadFpArms()
       .then(async (arms) => {
+        if (!current()) return null;
         arms.root.visible = false;
         this.camera.add(arms.root);
         const tex = new Set();
         for (const m of arms.materials) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, outfitMaskOf(m)]) if (t) tex.add(t);
         await this.warmRig(arms.root, [...tex], afterFrame, null, null);
+        if (!current()) return null; // el vigilante ya los dio por fallidos (checkStuckBuilds)
         this.packArms = arms;
         return arms;
       })
       .catch((err) => {
+        if (!current()) return null;
         this._packArmsFails++;
         this._packArmsRetryAt = performance.now() + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** (this._packArmsFails - 1));
         console.warn('[viewmodel] sin brazos del pack (se reintenta):', err?.message || err);
         return null;
       })
       .finally(() => {
-        this._packArmsReady = null;
+        if (current()) this._packArmsReady = null;
       });
-    return this._packArmsReady;
+    this._packArmsReady = p;
+    return p;
   }
 
   /**
@@ -527,7 +543,8 @@ export class FirstPersonWeaponRig {
         return old;
       }
     }
-    const e = { key, slot, rig: null, failed: false, fails: entry?.fails || 0, retryAt: 0, evicted: false, ready: null, done: null, at: now, spareUntil: spare ? now + FP_SPARE_KEEP_MS : 0, timing: null };
+    // startAt / phase / phaseAt: vigilante de construcciones atascadas (checkStuckBuilds); abandoned = se dio por fallida
+    const e = { key, slot, rig: null, failed: false, fails: entry?.fails || 0, retryAt: 0, evicted: false, abandoned: false, ready: null, done: null, at: now, spareUntil: spare ? now + FP_SPARE_KEEP_MS : 0, timing: null, startAt: 0, phase: 'cola', phaseAt: 0 };
     e.ready = new Promise((resolve) => {
       e.done = resolve;
     });
@@ -568,6 +585,8 @@ export class FirstPersonWeaponRig {
       if (!canStartBuild(this.buildPrioOf(q[i]), this._building.size, urgent)) return;
       const e = q.splice(i, 1)[0];
       this._building.add(e);
+      e.startAt = performance.now();
+      this.markBuild(e, 'datos');
       this.buildPack(e).finally(() => {
         this._building.delete(e);
         this.pumpBuilds();
@@ -588,8 +607,59 @@ export class FirstPersonWeaponRig {
       let urgent = false;
       for (const b of this._building) if (b !== e && this.buildPrioOf(b) === BUILD_PRIO.CURRENT) urgent = true;
       if (!urgent) return idleAfterFrame();
+      // Lo que está parada no cuenta para el vigilante (la del arma en mano puede tardar en bajar)
+      const t = performance.now();
       await idleAfterFrame();
+      const paused = performance.now() - t;
+      e.startAt += paused;
+      e.phaseAt += paused;
     }
+  }
+
+  /** Fase de una construcción (vigilante y diagnóstico): datos, bytes, interpretar, rig, compilar, texturas, dibujo. */
+  markBuild(e, phase) {
+    e.phase = phase;
+    e.phaseAt = performance.now();
+  }
+
+  /**
+   * Vigilante (update, dos veces por segundo): una construcción que lleva más de buildPhaseMaxMs en la misma fase o más de
+   * buildTotalMaxMs en total se da por fallida (abandonBuild); los brazos del pack, igual pasado buildTotalMaxMs.
+   * @param {number} now
+   */
+  checkStuckBuilds(now) {
+    for (const b of this._building) {
+      const why = buildStuck(b.startAt, b.phaseAt, now, this.buildPhaseMaxMs, this.buildTotalMaxMs);
+      if (why) this.abandonBuild(b, why, now);
+    }
+    if (this._packArmsReady && now - this._packArmsStartAt > this.buildTotalMaxMs) {
+      this._packArmsToken++; // lo que llegue de este intento se ignora
+      this._packArmsReady = null;
+      this._packArmsFails++;
+      this._packArmsRetryAt = now + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** (this._packArmsFails - 1));
+      console.warn(`[viewmodel] brazos del pack atascados (${Math.round((now - this._packArmsStartAt) / 1000)} s): se dan por fallidos y se ven los de siempre (reintento en ${Math.round((this._packArmsRetryAt - now) / 1000)} s)`);
+    }
+  }
+
+  /**
+   * Una construcción atascada cuenta como fallida: sale de la cola (su hueco queda libre), su pack pasa a 'failed' (se ve
+   * el arma de siempre, fpViewFor) y se reintenta con la espera creciente de siempre. Si después llega a acabar, se tira.
+   * @param {any} e
+   * @param {'fase' | 'total'} why
+   * @param {number} now
+   */
+  abandonBuild(e, why, now) {
+    e.abandoned = true;
+    this._building.delete(e);
+    if (!e.evicted) {
+      e.failed = true;
+      e.retryAt = now + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** e.fails);
+      e.fails++;
+    }
+    const s = Math.round((now - (why === 'fase' ? e.phaseAt : e.startAt)) / 1000);
+    console.warn(`[viewmodel] construcción del pack ${e.key} atascada (${why === 'fase' ? `${s} s en la fase ${e.phase}` : `${s} s en total`}): se da por fallida y se ve el arma de siempre (reintento en ${Math.round((e.retryAt - now) / 1000)} s)`);
+    e.done(null);
+    this.pumpBuilds();
   }
 
   /**
@@ -600,11 +670,13 @@ export class FirstPersonWeaponRig {
    * @param {() => Promise<void>} slice
    * @param {{ compile: number, upload: number, maxSliceMs: number } | null} T
    * @param {(() => boolean) | null} cancelled
+   * @param {((phase: string) => void) | null} [phase] fase en curso (vigilante: compilar, texturas, dibujo)
    */
-  async warmRig(root, textures, slice, T, cancelled) {
+  async warmRig(root, textures, slice, T, cancelled, phase = null) {
     const r = this._renderer;
     if (!r?.compileAsync) return;
     await slice();
+    phase?.('compilar');
     let t0 = performance.now();
     try {
       const p = r.compileAsync(root, this.camera, this.scene);
@@ -614,6 +686,7 @@ export class FirstPersonWeaponRig {
       console.warn('[viewmodel] no se pudo precompilar', root.name, err?.message || err);
     }
     if (T) T.compile = Math.round(performance.now() - t0);
+    phase?.('texturas');
     t0 = performance.now();
     for (const t of textures) {
       await slice();
@@ -625,6 +698,7 @@ export class FirstPersonWeaponRig {
     if (T) T.upload = Math.round(performance.now() - t0);
     // Primer dibujo (búferes, textura de huesos y lo que el controlador de la GPU deja para el primer uso: con la Iris Xe
     // eran 30-250 ms en el primer fotograma con el rig) en un tramo propio, no en un fotograma a la vista
+    phase?.('dibujo');
     await slice();
     if (cancelled?.()) return;
     const d = this.warmDraw(root);
@@ -696,17 +770,22 @@ export class FirstPersonWeaponRig {
     const programs0 = r?.info?.programs?.length ?? 0;
     const T = { key: e.key, prio: this.buildPrioOf(e), start: Math.round(t0), bytes: 0, parse: 0, rig: 0, compile: 0, upload: 0, draw: 0, total: 0, maxSliceMs: 0, programsNew: 0 };
     let rig = null;
+    // Liberada (muerte, partida nueva, arma soltada) o dada por atascada (checkStuckBuilds): lo que quede se tira
+    const gone = () => e.evicted || e.abandoned;
     try {
       const meta = await fpPackMeta(e.key);
+      this.markBuild(e, 'bytes');
       const data = await loadFpBytes(meta.file);
       T.bytes = Math.round(performance.now() - t0);
       await this.buildSlice(e);
-      if (e.evicted) return;
+      if (gone()) return;
+      this.markBuild(e, 'interpretar');
       const t = performance.now();
       const gltf = await parseFpGltf(data);
       T.parse = Math.round(performance.now() - t);
       await this.buildSlice(e);
-      if (e.evicted) return;
+      if (gone()) return;
+      this.markBuild(e, 'rig');
       const s = performance.now();
       rig = new FpPackRig(e.key, meta, gltf);
       T.rig = Math.round(performance.now() - s);
@@ -718,8 +797,8 @@ export class FirstPersonWeaponRig {
       const cur = this.sightMount[e.slot];
       if (cur) rig.setSight(cur.id, (spec) => this.makeOptic(spec));
       if (this.suppressorMount[e.slot]) rig.setSuppressor(true);
-      await this.warmRig(rig.root, rig.uploadTextures(), () => this.buildSlice(e), T, () => e.evicted);
-      if (e.evicted) return;
+      await this.warmRig(rig.root, rig.uploadTextures(), () => this.buildSlice(e), T, gone, (phase) => this.markBuild(e, phase));
+      if (gone()) return;
       e.rig = rig;
       rig = null;
       T.total = Math.round(performance.now() - t0);
@@ -729,6 +808,7 @@ export class FirstPersonWeaponRig {
       this.buildLog.push(T);
       if (this.buildLog.length > 40) this.buildLog.shift();
     } catch (err) {
+      if (e.abandoned) return; // ya contada como fallida
       e.failed = true;
       e.retryAt = performance.now() + Math.min(PACK_RETRY_MAX_MS, PACK_RETRY_MS * 2 ** e.fails);
       e.fails++;
@@ -1566,6 +1646,12 @@ export class FirstPersonWeaponRig {
 
   update(dt, info) {
     this._dt = dt;
+    // Vigilante de la cola de packs (dos veces por segundo): nada atascado deja la mano vacía ni la cola parada
+    const nowMs = performance.now();
+    if (nowMs >= this._buildCheckAt) {
+      this._buildCheckAt = nowMs + 500;
+      this.checkStuckBuilds(nowMs);
+    }
     // Curarse (fpHeal.js): fase de la venda o del botiquín, el arma baja (healLower) y luego las manos (healHide)
     this.stepHeal(dt, info);
     // Gestos de la tecla E y de los drones (fpInteract.js): puerta, recoger, regalo, enderezar, ventana, mando del dron

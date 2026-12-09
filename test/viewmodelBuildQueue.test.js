@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FirstPersonWeaponRig, fetchPlan, readyRig, frame, sleep, until } from './helpers/fpRigHarness.js';
+import { FirstPersonWeaponRig, fetchPlan, fakeRenderer, readyRig, frame, sleep, until } from './helpers/fpRigHarness.js';
 
 const entry = (slot) => {
   const e = { key: slot, slot, ready: null, done: null };
@@ -102,6 +102,52 @@ test('tras morir y en la ronda siguiente las armas nuevas se construyen y se ven
       assert.ok(frame(rig).meshes > 0, `${w} a la vista`);
     }
   } finally {
+    delete fetchPlan['assault_rifle.glb'];
+  }
+});
+
+test('vigilante: una construcción que no avanza se da por fallida, se ve el arma de siempre y la cola sigue', async () => {
+  const rig = await readyRig();
+  rig._renderer = fakeRenderer({ compileMs: Infinity }); // la compilación del subfusil no acaba nunca
+  rig.buildPhaseMaxMs = 600;
+  const warns = [];
+  const warn = console.warn;
+  console.warn = (...a) => warns.push(a.join(' '));
+  try {
+    rig.syncPacks({ smg: true });
+    rig.setWeapon('smg');
+    assert.ok(await until(() => { frame(rig); return rig.packStatus('smg') === 'failed'; }, 5000), rig.packStatus('smg'));
+    assert.equal(rig._building.size, 0, 'su hueco queda libre');
+    assert.ok(warns.some((w) => /construcción del pack smg atascada .*fase compilar/.test(w)), warns.join('\n'));
+    for (let i = 0; i < 4; i++) frame(rig);
+    const f = frame(rig);
+    assert.equal(f.view, 'legacy', 'el arma de siempre mientras se reintenta');
+    assert.ok(f.meshes > 0);
+    // La cola no se queda parada: con la GPU bien, lo siguiente se construye
+    rig._renderer = fakeRenderer({ compileMs: 50 });
+    rig.syncPacks({ smg: true, pistol: true });
+    rig.setWeapon('pistol');
+    assert.ok(await until(() => { frame(rig); return rig.packStatus('pistol') === 'ready'; }, 6000));
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('vigilante: lo parado por la del arma en mano no cuenta (la de fondo no se da por atascada)', async () => {
+  const rig = await readyRig({ compileMs: 150 });
+  rig.buildPhaseMaxMs = 900;
+  fetchPlan['assault_rifle.glb'] = 3000; // la del AK (en la mano) se queda bajando más que el límite de fase
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    rig.syncPacks({ smg: true }); // de fondo
+    await sleep(30);
+    rig.syncPacks({ smg: true, assault_rifle: true });
+    rig.setWeapon('assault_rifle');
+    await until(() => { frame(rig); return rig.packStatus('smg') !== 'loading'; }, 8000);
+    assert.equal(rig.packStatus('smg'), 'ready', 'la de fondo, parada mientras tanto, acaba bien');
+  } finally {
+    console.warn = warn;
     delete fetchPlan['assault_rifle.glb'];
   }
 });

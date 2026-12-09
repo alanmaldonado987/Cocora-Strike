@@ -81,7 +81,7 @@ export const fpFileBytes = (name) => fs.readFileSync(`${ROOT}client/assets/model
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Renderer falso para warmRig / warmDraw / render: compileAsync tarda `compileMs`; programas enlazados salvo que
+ * Renderer falso para warmRig / warmDraw / render: compileAsync tarda `compileMs` (Infinity = no acaba); programas enlazados salvo que
  * `linked` diga lo contrario (getProgramParameter LINK_STATUS).
  * @param {{ compileMs?: number, linked?: (material: any) => boolean }} [opts]
  */
@@ -93,7 +93,8 @@ export function fakeRenderer({ compileMs = 250, linked = () => true } = {}) {
     isWebGLRenderer: true,
     autoClear: true,
     renders: 0,
-    compileAsync: () => new Promise((r) => setTimeout(r, compileMs)),
+    // Infinity: la compilación no acaba nunca (un cuelgue de la GPU o del controlador)
+    compileAsync: () => new Promise((r) => Number.isFinite(compileMs) && setTimeout(r, compileMs)),
     initTexture() {},
     render() {
       this.renders++;

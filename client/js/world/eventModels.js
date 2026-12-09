@@ -5,6 +5,8 @@
 //   - Árbol de la plaza (235 mallas, ~140 mil triángulos, 100 m de alto): fundido por material, la estrella aparte (gira)
 //     y las luces con sus materiales (titilan por material, christmasTree.js). Más allá de TREE_LOD_DISTANCE m, una versión
 //     simplificada (structures/arbol_navidad_lod.glb, npm run lods:evento) con los mismos materiales.
+//   - Puentes de madera (118-158 mallas; el v1 con un material por pieza): materiales repetidos unidos y fundidos por
+//     material; bridges.js parte después cada malla en sus tramos destructibles.
 
 import * as THREE from 'three';
 import { createCocoraModel, loadCocoraGltf, markSharedCocoraResource } from './cocoraAssets.js';
@@ -108,13 +110,23 @@ function buildTreeTemplate() {
   return lod;
 }
 
+function buildMergedEraTemplate(key) {
+  const model = createCocoraModel(`era_${key}`);
+  if (!model) return null;
+  dedupeMaterials(model);
+  // Todas las piezas directamente bajo la raíz (también las únicas de su material): bridges.js las parte por tramos
+  mergeByMaterial(model, { minMeshes: 1 });
+  return model;
+}
+
 /**
- * Edificación de época lista para colocar (shared/map/eraStructures.js). El árbol sale fundido; el resto, como siempre
- * (createCocoraModel).
+ * Edificación de época lista para colocar (shared/map/eraStructures.js). El árbol y los puentes de madera salen
+ * fundidos; el resto, como siempre (createCocoraModel).
  * @param {string} key
  * @returns {THREE.Object3D | null}
  */
 export function createEraModel(key) {
   if (key === 'arbol_navidad') return cloneTemplate(key, buildTreeTemplate);
+  if (key.startsWith('puente_madera')) return cloneTemplate(key, () => buildMergedEraTemplate(key));
   return createCocoraModel(`era_${key}`);
 }

@@ -28,6 +28,7 @@ import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { inputMethods } from '../core/input.js';
+import { addSimTime } from '../core/loop.js';
 import { spectatorMethods } from './spectator.js';
 import { mixMethods } from '../core/mixin.js';
 import { predictionMethods } from '../net/prediction.js';
@@ -464,7 +465,11 @@ export class LocalPlayerController {
     suspendAvatar(this);
   }
 
-  update(dt, mapData, planeState, worldInstance = null, remoteEntities = []) {
+  /**
+   * @param {number} dt fotograma acotado (efectos, animación, cámara)
+   * @param {number} [simDt] tiempo real del fotograma para la simulación local (loop.js frameDeltas); por defecto dt
+   */
+  update(dt, mapData, planeState, worldInstance = null, remoteEntities = [], simDt = dt) {
     this.currentMap = mapData;
     this.lastPlaneState = planeState;
     this.lastWorldInstance = worldInstance;
@@ -527,7 +532,8 @@ export class LocalPlayerController {
 
       if (this.state === PLAYER_STATE.PLANE && planeState && worldInstance) {
         if (this.isCabinDisembarking) {
-          this.cabinDisembarkTimer += dt;
+          // Tiempo real (simDt): el salto desde la rampa lo cronometra también el servidor
+          this.cabinDisembarkTimer += simDt;
           if (this.cabinDisembarkTimer >= this.cabinDisembarkDuration) {
             this.completeLocalRampJump(planeState, worldInstance);
           }
@@ -574,7 +580,8 @@ export class LocalPlayerController {
         }
       } else {
         this.ensureAvatarInWorldScene();
-        this.simAccum = Math.min(0.12, this.simAccum + dt);
+        // Tiempo real del fotograma (simDt, hasta 0.25 s): por debajo de 20 FPS el jugador no va en cámara lenta (loop.js)
+        this.simAccum = addSimTime(this.simAccum, simDt, SIM_DT);
         // En un vehículo W/S/A/D son acelerador y dirección (vehicleDriving.js), no una dirección del mundo
         const inVehicle = this.state === PLAYER_STATE.VEHICLE;
         if (inVehicle) this.updateVehicleCameraAlign(dt);
@@ -720,7 +727,8 @@ export class LocalPlayerController {
         movingHoriz = Math.hypot(this.vx, this.vz) > 0.25 || this.isSliding || this.isVaulting;
       }
 
-      const reconDecay = Math.exp(-20 * dt);
+      // Con el tiempo real: a pocos FPS la corrección de la reconciliación se desvanece al mismo ritmo que la física
+      const reconDecay = Math.exp(-20 * simDt);
       this.reconcileOffsetX *= reconDecay;
       this.reconcileOffsetY *= reconDecay;
       this.reconcileOffsetZ *= reconDecay;

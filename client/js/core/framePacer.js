@@ -48,3 +48,40 @@ export function createFramePacer() {
     }
   };
 }
+
+/**
+ * Tiempo de los fotogramas con el tope de FPS: los rAF saltados suman su tiempo al siguiente dibujado, el de dibujo
+ * (dt, acotado a 0.1 s) y el de la simulación (simDt, core/loop.js, acotado a `maxSimDt`): con el tope puesto y pocos
+ * FPS la simulación avanza el tiempo real (sin cámara lenta).
+ * @param {{ due: (now: number, capMs: number) => boolean }} pacer
+ * @param {number} maxSimDt MAX_SIM_FRAME_DT de core/loop.js
+ */
+export function createCappedClock(pacer, maxSimDt) {
+  let dtAcc = 0;
+  let simAcc = 0;
+  const out = { dt: 0, simDt: 0 };
+  return {
+    /**
+     * @param {number} now marca del rAF (ms)
+     * @param {number} dt @param {number} simDt los de este rAF
+     * @param {number} capMs tope (0 = sin tope)
+     * @param {boolean} [force] dibujar sí o sí (primer fotograma tras un menú)
+     * @returns {{ dt: number, simDt: number } | null} null = este rAF no se dibuja
+     */
+    step(now, dt, simDt, capMs, force = false) {
+      if (!(capMs > 0)) {
+        dtAcc = simAcc = 0;
+        out.dt = dt;
+        out.simDt = simDt;
+        return out;
+      }
+      dtAcc += dt;
+      simAcc += simDt;
+      if (!pacer.due(now, capMs) && !force) return null;
+      out.dt = Math.min(dtAcc, 0.1);
+      out.simDt = Math.min(simAcc, maxSimDt);
+      dtAcc = simAcc = 0;
+      return out;
+    }
+  };
+}

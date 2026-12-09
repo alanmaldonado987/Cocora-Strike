@@ -24,6 +24,7 @@ import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
 import { hideRemoteAvatar, showRemoteAvatar, cullRemoteAvatar, AVATAR_CULL_RADIUS, AVATAR_CULL_RADIUS_CHUTE, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
 import { syncReviveTarget } from '../player/reviveTarget.js';
+import { initialSocketOptions, createTransportFallback, createArrivalStats } from './socketTransport.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -32,6 +33,8 @@ const _lodSphere = new Sphere(undefined, AVATAR_CULL_RADIUS);
 const _plateWorldPos = new Vector3();
 /** ms de creación de avatares por instantánea (el primero siempre entra): ~2-4 avatares; el resto, en las siguientes. */
 export const AVATAR_CREATE_BUDGET_MS = 10;
+/** Paquetes de entrada como máximo por envío (12 pasos cada uno): 3 cubren de sobra un fotograma de 0.25 s. */
+export const MAX_INPUT_PACKETS_PER_SEND = 3;
 
 // Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
 // Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
@@ -53,7 +56,11 @@ export class NetworkManager {
   constructor(scene, callbacks = {}) {
     this.scene = scene;
     this.callbacks = callbacks;
-    this.socket = window.io();
+    // WebSocket directo (sin sondeo HTTP previo); sondeo solo si WebSocket no conecta (socketTransport.js)
+    this.socket = window.io(initialSocketOptions());
+    this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
+    /** Intervalo entre instantáneas recibidas (?perf, mediciones). */
+    this.snapshotArrivals = createArrivalStats();
     this.selfId = null;
     /** Jugador local como compañero que otro reanima: () => { avatar, alive } (main.js) o null. */
     this.localReviveTarget = null;
@@ -90,6 +97,16 @@ export class NetworkManager {
         if (this.lastJoinName !== undefined && !this.kicked) this.socket.emit(C2S.JOIN_LOBBY, { name: this.lastJoinName });
       }
       this.callbacks.onConnectionChange?.({ connected: true });
+    });
+
+    s.on('connect_error', () => {
+      if (this.transportFallback.onConnectError()) console.warn('[net] WebSocket no conecta: se prueba con sondeo HTTP');
+    });
+    s.on('connect', () => {
+      const engine = s.io.engine;
+      this.transportFallback.onTransport(engine?.transport?.name);
+      engine?.once?.('upgrade', (t) => this.transportFallback.onTransport(t?.name));
+      this.snapshotArrivals.reset();
     });
 
     s.on(S2C.NETWORK_INFO, (data) => {
@@ -133,6 +150,7 @@ export class NetworkManager {
 
     s.on(S2C.WORLD_TICK, (raw) => {
       // Mensaje compacto -> snapshot completo de siempre (ver shared/snapshotCodec.js)
+      this.snapshotArrivals.record(performance.now());
       const snapshot = this.tickDecoder.decode(raw);
       this.lastWorldTick = snapshot;
       this.serverClock.observe(snapshot.t, performance.now());
@@ -736,6 +754,11 @@ export class NetworkManager {
     }
   }
 
+  /** Transporte actual de Socket.IO ('websocket' o 'polling'), o null sin conexión (?perf). */
+  get transportName() {
+    return this.socket?.io?.engine?.transport?.name ?? null;
+  }
+
   // Reutiliza buffer preasignado (cero arrays u objetos nuevos en cada frame de animate)
   getRemoteEntityList() {
     this._remoteEntityBuffer.length = 0;
@@ -780,15 +803,20 @@ export class NetworkManager {
 
     if (!localPlayer.active || !localPlayer.alive) return;
 
-    const steps = localPlayer.flushPendingNetworkSteps?.();
-    if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
+    // Un fotograma lento (hasta 0.25 s = 15 pasos, core/loop.js) deja más pasos de los 12 que caben en un paquete
+    // (server/validation.js): se mandan en varios, hasta MAX_INPUT_PACKETS_PER_SEND, para que no se acumulen
+    for (let i = 0; i < MAX_INPUT_PACKETS_PER_SEND; i++) {
+      const steps = localPlayer.flushPendingNetworkSteps?.();
+      if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
 
-    this.socket.emit(C2S.PLAYER_INPUT, {
-      // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
-      yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
-      pitch: Math.round(localPlayer.pitch * 10000) / 10000,
-      steps: steps && steps.length > 0 ? steps : undefined
-    });
+      this.socket.emit(C2S.PLAYER_INPUT, {
+        // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
+        yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
+        pitch: Math.round(localPlayer.pitch * 10000) / 10000,
+        steps: steps && steps.length > 0 ? steps : undefined
+      });
+      if (!steps || !localPlayer.pendingNetSteps?.length) return;
+    }
   }
 
   sendSlideState(active) {

@@ -24,6 +24,7 @@ import {
 } from '../shared/mapData.js';
 import { createWeaponInventory, serializeUnlockedWeapons } from '../shared/weapons.js';
 import { TICK_RATE, TICK_DT } from './room/constants.js';
+import { dueTicks, delayUntil, createTickStats } from './room/tickScheduler.js';
 
 const TICK_MS = 1000 / TICK_RATE;
 const TICK_EARLY_TOLERANCE_MS = 4;
@@ -108,42 +109,63 @@ export class GameRoom {
     this.matchStartTime = 0;
     this.stormDamageAccum = 0;
 
-    // Programador del tick con acumulador sobre performance.now(): setInterval se retrasa unos ms en cada
-    // vuelta y, sin compensar, el servidor simulaba menos tiempo del real (deriva) o daba dos ticks seguidos.
-    this._tickAccMs = 0;
-    this._tickLastAt = performance.now();
+    // Programador del tick con hora fija por tick (server/room/tickScheduler.js): cada tick tiene su hora (inicio +
+    // n·TICK_MS) y el temporizador se arma hasta la del siguiente. Con setInterval el retraso de cada vuelta se sumaba y
+    // tocaba dar dos ticks (dos instantáneas) seguidos cada pocas vueltas. tickInterval es el temporizador vigente
+    // (clearInterval(room.tickInterval) lo para, como antes).
+    this._tickNextAt = performance.now() + TICK_MS;
     this._tickClockMs = Date.now();
     this._tickErrorLoggedAt = 0;
-    this.tickInterval = setInterval(() => this.runScheduledTicks(), TICK_MS);
+    this._emitWorldTick = true;
+    this.tickStats = createTickStats();
+    this._onTickTimer = () => {
+      try {
+        this.runScheduledTicks();
+      } catch (err) {
+        // Un error fuera de tick() (programador, estadísticas) no puede salir del temporizador: tumbaría el proceso
+        this.logTickError(err);
+      } finally {
+        // Pase lo que pase en la vuelta, el siguiente tick queda armado (la sala no se congela)
+        this.tickInterval = setTimeout(this._onTickTimer, delayUntil(performance.now(), this._tickNextAt));
+      }
+    };
+    this.tickInterval = setTimeout(this._onTickTimer, TICK_MS);
   }
 
   /**
-   * Ejecuta los ticks que tocan según el tiempo real transcurrido (máx. MAX_CATCHUP_TICKS seguidos tras un
-   * bloqueo del proceso). Un error en un tick ya no tumba el servidor ni deja la sala congelada: se registra
-   * (como mucho una vez cada 5 s) y la partida sigue en el tick siguiente.
+   * Ejecuta los ticks que tocan a esta hora (máx. MAX_CATCHUP_TICKS seguidos tras un bloqueo del proceso; más es una
+   * pausa larga y se retoma desde ahora). Si tocan varios, solo el último manda instantánea (las demás saldrían juntas,
+   * a ráfaga). Un error en un tick ya no tumba el servidor ni deja la sala congelada: se registra (como mucho una vez
+   * cada 5 s) y la partida sigue en el tick siguiente.
    */
   runScheduledTicks() {
     const t = performance.now();
-    this._tickAccMs += t - this._tickLastAt;
-    this._tickLastAt = t;
-    if (this._tickAccMs > TICK_MS * MAX_CATCHUP_TICKS) {
-      // Pausa larga (GC, disco, depurador): no recuperar en avalancha, retomar desde ahora
-      this._tickAccMs = TICK_MS;
-      this._tickClockMs = Date.now() - TICK_MS;
-    }
-    // Tolerancia de unos ms: setInterval a veces dispara un pelo antes y no debe saltarse el tick
-    while (this._tickAccMs >= TICK_MS - TICK_EARLY_TOLERANCE_MS) {
-      this._tickAccMs -= TICK_MS;
+    const due = dueTicks(t, this._tickNextAt, TICK_MS, TICK_EARLY_TOLERANCE_MS, MAX_CATCHUP_TICKS);
+    if (due.resync) this._tickClockMs = Date.now() - TICK_MS; // pausa larga (GC, disco, depurador): sin avalancha
+    const late = t - (due.resync ? t : this._tickNextAt);
+    this._tickNextAt = due.nextAt;
+    if (due.ticks > 0) this.tickStats.noteCatchup(due.ticks, due.resync);
+    for (let i = 0; i < due.ticks; i++) {
       this._tickClockMs += TICK_MS;
+      this._emitWorldTick = i === due.ticks - 1;
+      const start = performance.now();
       try {
         this.tick();
       } catch (err) {
-        const nowWall = Date.now();
-        if (nowWall - this._tickErrorLoggedAt > 5000) {
-          this._tickErrorLoggedAt = nowWall;
-          console.error('[GameRoom] error en tick (la partida continúa):', err);
-        }
+        this.logTickError(err);
+      } finally {
+        this._emitWorldTick = true;
       }
+      if (i === 0) this.tickStats.record(performance.now() - start, Math.max(0, late));
+    }
+  }
+
+  /** Registra un error del tick (como mucho uno cada 5 s): la partida sigue en el tick siguiente. */
+  logTickError(err) {
+    const nowWall = Date.now();
+    if (nowWall - this._tickErrorLoggedAt > 5000) {
+      this._tickErrorLoggedAt = nowWall;
+      console.error('[GameRoom] error en tick (la partida continúa):', err);
     }
   }
 
@@ -233,6 +255,7 @@ export class GameRoom {
       // Pasos de entrada pendientes y crédito de simulación (ver runQueuedInputSteps en room/playerActions.js)
       inputQueue: [],
       stepCredit: 0,
+      stepBank: 0,
       lastAlertedById: null,
       alertedUntil: 0,
       equipped: 'fists',
@@ -433,6 +456,8 @@ export class GameRoom {
       if (!p.isBot) interest.push(p);
     }
 
+    // Ticks de recuperación tras un atasco: solo el último manda instantánea (runScheduledTicks)
+    if (!this._emitWorldTick) return;
     this.io.emit(S2C.WORLD_TICK, this.tickEncoder.encode({
       t: tickTime, // hora del tick (ms, pasos regulares de 50 ms): el cliente interpola las entidades remotas con ella
       interest,

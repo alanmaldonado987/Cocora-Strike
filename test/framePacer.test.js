@@ -32,3 +32,31 @@ test('tras un tirón se vuelve a sincronizar sin dibujar de golpe los atrasados'
   for (let i = 0; i < 4; i++) if (pacer.due((t += 1000 / 60), cap)) burst++;
   assert.ok(burst <= 2, `${burst} dibujos seguidos tras el tirón`);
 });
+
+test('con el tope puesto la simulación avanza el tiempo real, también a pocos FPS (sin cámara lenta)', async () => {
+  const { createCappedClock } = await import('../client/js/core/framePacer.js');
+  const { frameDeltas, MAX_SIM_FRAME_DT } = await import('../client/js/core/loop.js');
+  // rAF cada `every` ms (60 Hz o un equipo a 12 FPS) con tope de 30 y de 45
+  for (const [every, cap] of [[1000 / 60, 30], [1000 / 60, 45], [83, 30], [140, 45]]) {
+    const clock = createCappedClock(createFramePacer(), MAX_SIM_FRAME_DT);
+    let t = 0;
+    let sim = 0;
+    let drawnDt = 0;
+    for (let i = 0; i < 600; i++) {
+      const d = frameDeltas(every / 1000);
+      t += every;
+      const step = clock.step(t, d.dt, d.simDt, 1000 / cap, i === 0);
+      if (step) { sim += step.simDt; drawnDt += step.dt; }
+    }
+    const real = (600 * every) / 1000;
+    assert.ok(Math.abs(sim - real) < 0.3, `rAF cada ${every.toFixed(1)} ms, tope ${cap}: simulado ${sim.toFixed(2)} s de ${real.toFixed(2)} s`);
+    assert.ok(drawnDt > 0);
+  }
+});
+
+test('main.js: el tope usa el reloj con los dos tiempos y renderFrame recibe el de la simulación', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
+  assert.match(src, /cappedClock\.step\(now, dt, simDt, fpsCapMs/);
+  assert.match(src, /renderFrame\(frameDt, elapsed, frameSimDt\)/);
+});

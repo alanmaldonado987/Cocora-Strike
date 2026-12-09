@@ -390,6 +390,10 @@ export class SoundEngine {
     });
   }
 
+  /**
+   * Para el tema y suelta su audio decodificado: 123 s en estéreo float32 son unas 47 MB que en partida no suenan
+   * (auditoría A6). Al volver a la sala se vuelve a pedir (sale de la caché HTTP) y a decodificar fuera del hilo principal.
+   */
   stopAmbientMusic() {
     this._musicToken = (this._musicToken || 0) + 1;
     if (this._musicSrc) {
@@ -399,6 +403,7 @@ export class SoundEngine {
       this._musicSrc.disconnect();
       this._musicSrc = null;
     }
+    this._musicBufferPromise = null;
   }
 
   // ==================== GESTOR DE VOCES (TOPE 24) Y ESPACIALIZACIÓN ====================

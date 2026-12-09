@@ -138,15 +138,45 @@ test('música del lobby: el tema suena en bucle, se detiene al entrar a la parti
 
   engine.stopAmbientMusic();
   assert.equal(started[0].stopped, true);
+  // En partida no se guarda el tema decodificado (~47 MB): se suelta al pararlo
+  assert.equal(engine._musicBufferPromise, null);
 
-  // Si la partida empieza mientras el tema aún carga, no debe sonar después
-  engine.musicWanted = true;
-  engine.startAmbientMusic();
-  engine.musicWanted = false;
-  engine.stopAmbientMusic();
-  await engine._musicBufferPromise;
-  await null;
-  assert.equal(started.length, 1);
+  // Al volver a la sala se vuelve a pedir y a decodificar (la descarga sale de la caché HTTP)
+  const realFetch = globalThis.fetch;
+  const fetched = [];
+  let release = null;
+  globalThis.fetch = async (url) => {
+    fetched.push(url);
+    await new Promise((r) => (release = r));
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+  };
+  const decoded = { duration: 123 };
+  mockCtx.decodeAudioData = async () => decoded;
+  try {
+    // Si la partida empieza mientras el tema aún carga, no debe sonar después (y no se guarda lo decodificado)
+    engine.musicWanted = true;
+    engine.startAmbientMusic();
+    const pending = engine._musicBufferPromise;
+    engine.musicWanted = false;
+    engine.stopAmbientMusic();
+    release();
+    await pending;
+    await null;
+    assert.equal(started.length, 1);
+    assert.equal(engine._musicBufferPromise, null);
+
+    engine.musicWanted = true;
+    engine.startAmbientMusic();
+    release();
+    await engine._musicBufferPromise;
+    await null;
+    assert.equal(fetched.length, 2, 'cada vuelta a la sala vuelve a pedir el tema');
+    assert.equal(started.length, 2);
+    assert.equal(started[1].buffer, decoded);
+    assert.equal(started[1].loop, true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
   engine.dispose();
   if (!hadLocation) delete globalThis.location;
 });

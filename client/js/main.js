@@ -870,6 +870,8 @@ const net = new NetworkManager(scene, {
 
   onDoorStateChanged(data) {
     world.applyDoorState(data, true);
+    // Otro jugador la movió (el servidor dice quién): su mano en la puerta y el golpe o el pestillo
+    remoteGesture(data.playerId, 'door');
     invalidateHudSensors(hudSensorState);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
     if (data.destroyed) {
@@ -900,8 +902,8 @@ const net = new NetworkManager(scene, {
 
   onLootPicked(data) {
     world.removeLootItem(data.lootId);
-    // Otro jugador recogió: su mano izquierda se estira hacia el objeto (tpInteract.js)
-    if (data.playerId && data.playerId !== net.selfId) net.remotePlayers.get(data.playerId)?.avatar?.playInteract?.('loot');
+    // Otro jugador lo cogió con E (no al pasar por encima): su mano izquierda se estira hacia el objeto (tpInteract.js)
+    if (data.manual) remoteGesture(data.playerId, 'loot');
     invalidateHudSensors(hudSensorState);
     if (data.playerId === net.selfId) {
       applyLootedInventory(data);
@@ -914,6 +916,7 @@ const net = new NetworkManager(scene, {
 
   // Alguien tomó algo de una caja militar: contenido nuevo (o la caja desaparece si quedó vacía)
   onCrateTaken(data) {
+    remoteGesture(data.playerId, 'crate');
     const item = world.lootItemsData.get(data.lootId);
     if (item) item.contents = data.contents;
     if (!data.contents.length) world.removeLootItem(data.lootId);
@@ -965,7 +968,7 @@ const net = new NetworkManager(scene, {
   onGiftOpened(data) {
     const item = world.lootItemsData.get(data.lootId);
     world.openGiftVisual(data.lootId);
-    if (data.playerId && data.playerId !== net.selfId) net.remotePlayers.get(data.playerId)?.avatar?.playInteract?.('gift');
+    remoteGesture(data.playerId, 'gift');
     invalidateHudSensors(hudSensorState);
     if (item) {
       const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);
@@ -1199,6 +1202,11 @@ const net = new NetworkManager(scene, {
   },
 
   // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
+  /** Alguien empuja un vehículo volcado: sus manos en él y un golpe por empujón (cada aviso llega cada 0,25 s). */
+  onVehicleFlipPush(data) {
+    remoteGesture(data.playerId, 'flip');
+  },
+
   onVehicleDestroyed(data) {
     this.onExplosion({ ...data, id: `boom_${data.id}`, kind: 'frag', type: 'vehicle' });
   },
@@ -1784,6 +1792,28 @@ const droneControl = new DroneControl({ net, camera, localPlayer, world, hud, au
 localPlayer.droneControl = droneControl;
 world.droneSpotted = droneControl.spotted;
 
+/** Último golpe de empujar un vehículo de cada jugador (ms): uno por empujón, no por cada aviso. */
+const lastShoveAt = new Map();
+/**
+ * Gesto de otro jugador cuando el servidor dice quién fue (puerta, recoger con E, regalo, caja militar, enderezar): su
+ * mano en tercera persona (tpInteract.js) y el sonido del gesto si está cerca. El propio ya lo hizo al pulsar E.
+ */
+function remoteGesture(playerId, kind) {
+  if (!playerId || playerId === net.selfId) return;
+  const entry = net.remotePlayers.get(playerId);
+  const avatar = entry?.avatar;
+  if (!avatar || !entry.alive) return;
+  avatar.playInteract?.(kind);
+  const p = avatar.root.position;
+  const d = camera.position.distanceTo(p);
+  if (kind === 'flip') {
+    const now = performance.now();
+    if (now - (lastShoveAt.get(playerId) ?? 0) < 450) return;
+    lastShoveAt.set(playerId, now);
+  }
+  audio.playInteractCues?.(kind, true, d, p);
+}
+
 /** Lo que tocan las manos en primera persona (player/fpInteract.js): un punto del mundo y, en las puertas, empujar o tirar. */
 const gestureTarget = { x: 0, y: 0, z: 0, push: true };
 /** Punto del mundo de un objeto del suelo a la altura `up` (m) sobre su base, para el gesto de las manos. */
@@ -1807,6 +1837,9 @@ function playGesture(kind, target = null) {
     return 0;
   }
 }
+
+// Sonidos de los gestos de primera persona, cada uno en su momento de la animación (fpInteract.js)
+localPlayer.fpRig.onInteractCue = (name) => audio.playInteractSound(name);
 
 localPlayer.onInteractRequest = () => {
   const currentInteractable = hud.getInteractable();

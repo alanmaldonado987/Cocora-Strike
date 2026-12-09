@@ -2650,8 +2650,10 @@ export const viewmodelMethods = {
   playInteractGesture(kind, target = null) {
     // El cuerpo también (tercera persona, tpInteract.js: la izquierda hacia la puerta o el objeto)
     if (this.alive) this.avatar?.playInteract?.(kind);
-    if (!this.alive || this.viewMode !== 'first' || this.isSwimming) return 0;
-    return this.fpRig.playInteract(kind, target);
+    const fp = this.alive && this.viewMode === 'first' && !this.isSwimming ? this.fpRig.playInteract(kind, target) : 0;
+    // Sin gesto de primera persona (tercera persona), sus sonidos igual, programados a su tiempo
+    if (!fp && this.alive) this.audio?.playInteractCues?.(kind, target?.push !== false);
+    return fp;
   },
 
   /** Se soltó E al enderezar un vehículo (o ya está derecho). */

@@ -108,9 +108,13 @@ export function createLobbyShowcase({ container, isVisible }) {
   // (~0.3-0.6 s congelada la sala en la Iris Xe, tarea 14b). Mientras tanto el lienzo conserva el último fotograma.
   let ready = true;
   let compileToken = 0;
+  // En partida el contexto se suelta (suspend): sus texturas, búferes, programas y el framebuffer con MSAA no se
+  // comparten con el renderizador principal y solo ocupaban memoria (auditoría A7). Al volver a la sala se recupera.
+  let suspended = false;
   function prepare() {
     if (!renderer.compileAsync) return;
     ready = false;
+    if (suspended || renderer.getContext().isContextLost()) return; // se compila al recuperar el contexto
     const token = ++compileToken;
     const done = () => {
       if (token === compileToken) ready = true;
@@ -266,6 +270,21 @@ export function createLobbyShowcase({ container, isVisible }) {
   window.addEventListener('resize', resize);
   resize();
 
+  // Contexto recuperado (resume, o el navegador lo devolvió tras perderlo): three vuelve a subir todo al dibujar; aquí se
+  // compilan antes los programas y vuelve el bucle
+  canvas.addEventListener('webglcontextrestored', () => {
+    if (suspended) return;
+    resize();
+    prepare();
+    startLoop();
+  });
+
+  function startLoop() {
+    cancelAnimationFrame(raf);
+    lastT = 0;
+    raf = requestAnimationFrame(frame);
+  }
+
   return {
     /**
      * @param {{ character?: string, weapon?: string, skins?: Record<string, string> }} next
@@ -345,12 +364,36 @@ export function createLobbyShowcase({ container, isVisible }) {
       frameCamera();
     },
     start() {
-      cancelAnimationFrame(raf);
-      lastT = 0;
-      raf = requestAnimationFrame(frame);
+      startLoop();
     },
     stop() {
       cancelAnimationFrame(raf);
+    },
+    /**
+     * Al empezar la partida: para el bucle y suelta el contexto WebGL con todo lo subido a él (los personajes siguen
+     * armados en memoria; sus geometrías y texturas son las compartidas con el juego).
+     */
+    suspend() {
+      if (suspended) return;
+      suspended = true;
+      cancelAnimationFrame(raf);
+      compileToken++;
+      ready = false;
+      renderer.forceContextLoss();
+    },
+    /** Al volver a la sala: recupera el contexto (asíncrono: webglcontextrestored compila y vuelve a dibujar). */
+    resume() {
+      if (!suspended) return;
+      suspended = false;
+      if (renderer.getContext().isContextLost()) renderer.forceContextRestore();
+      else {
+        prepare();
+        startLoop();
+      }
+    },
+    /** Depuración: ¿el contexto está suelto? */
+    get suspended() {
+      return suspended;
     },
     /** Depuración: el avatar del propio personaje (o null). */
     get selfAvatar() {

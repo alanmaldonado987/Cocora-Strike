@@ -626,6 +626,7 @@ const net = new NetworkManager(scene, {
     droneControl.reset();
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
+    lobbyShowcase.suspend(); // su contexto WebGL no hace falta hasta volver a la sala
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
     localPlayer.resetSights();
@@ -769,6 +770,7 @@ const net = new NetworkManager(scene, {
 
   onJoinedMidgame(data) {
     audio.setMusicEnabled(false);
+    lobbyShowcase.suspend();
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);
@@ -1401,6 +1403,7 @@ const net = new NetworkManager(scene, {
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
+    lobbyShowcase.resume();
     audio.stopAmbience?.();
     audio.stopPendingSfx?.();
     document.exitPointerLock?.();
@@ -1699,6 +1702,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   audio.stopAmbience?.();
   audio.stopPendingSfx?.();
   audio.setMusicEnabled(true);
+  lobbyShowcase.resume();
   explosivesFx.reset();
   airdropFx.reset();
   localPlayer.active = false;

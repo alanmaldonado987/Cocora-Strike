@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { raycastVoxels } from '/shared/mapData.js';
+import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 
 const BULLET_CAPACITY = 500;
 const SCORCH_CAPACITY = 90;
@@ -161,10 +162,11 @@ function createDecalBatch(scene, material, capacity) {
  * Raycast con la normal de la superficie. Con el mundo Rapier del mapa es exacto; sin él, la normal sale de la cara
  * de la caja tocada o de la pendiente del terreno. Devuelve null si no toca nada o si toca una puerta.
  */
-function raycastSurface(map, origin, dir, maxDist) {
+function raycastSurface(map, origin, dir, maxDist, info = null) {
   const hit = raycastVoxels(map, origin, dir, maxDist);
   if (!hit.hit || hit.dist >= maxDist) return null;
   const col = hit.collider;
+  if (info) info.collider = col || null; // qué se tocó (para el sonido del impacto)
   if (col && (col.tag === 'door' || col.meta?.doorId)) return null;
   const point = { x: origin.x + dir.x * hit.dist, y: origin.y + dir.y * hit.dist, z: origin.z + dir.z * hit.dist };
   const physics = map.physics;
@@ -214,22 +216,39 @@ export function createDecals(scene, getMap, getViewer) {
     return !v || Math.hypot(p.x - v.x, p.y - v.y, p.z - v.z) < MAX_DECAL_DISTANCE;
   }
 
-  /** Marca de un disparo de `origin` a `end` si el rayo termina contra una superficie (no contra un jugador). */
+  const _hit = { collider: null };
+  /**
+   * Qué tocó la bala, para el sonido del impacto (client/js/audio/sfxRegistry.js impactMaterial): la etiqueta del
+   * colisionador o, en el terreno, su material de pisada (pasto, piedra, arena, agua...).
+   */
+  function hitInfo(map, col, p) {
+    if (col) return { tag: col.meta?.doorId ? 'door' : col.tag || 'solid' };
+    return { terrain: classifyFootstepSurface(map, p.x, p.y, p.z) };
+  }
+
+  /**
+   * Marca de un disparo de `origin` a `end` si el rayo termina contra una superficie (no contra un jugador). Devuelve
+   * qué tocó (hitInfo) o null.
+   */
   function addBulletHole(origin, end) {
     const map = getMap();
-    if (!map || !origin || !end || !nearViewer(end)) return;
+    if (!map || !origin || !end || !nearViewer(end)) return null;
     const dx = end.x - origin.x;
     const dy = end.y - origin.y;
     const dz = end.z - origin.z;
     const len = Math.hypot(dx, dy, dz);
-    if (len < 0.5) return;
+    if (len < 0.5) return null;
     _dir.x = dx / len;
     _dir.y = dy / len;
     _dir.z = dz / len;
-    const s = raycastSurface(map, origin, _dir, len + 0.4);
+    _hit.collider = null;
+    const s = raycastSurface(map, origin, _dir, len + 0.4, _hit);
+    // Puertas: sin marca, pero suenan a madera
+    if (!s) return _hit.collider ? hitInfo(map, _hit.collider, end) : null;
     // Si la superficie está bastante antes del final, la bala terminó en otra cosa (un jugador, un animal)
-    if (!s || s.dist < len - 0.6) return;
+    if (s.dist < len - 0.6) return null;
     bullets.add(s.point, s.normal, 0.11 + Math.random() * 0.05);
+    return hitInfo(map, _hit.collider, s.point);
   }
 
   /** Quemado de una explosión: en el suelo bajo ella y en las paredes que tenga cerca. */

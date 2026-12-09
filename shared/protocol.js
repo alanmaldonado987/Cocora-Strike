@@ -30,6 +30,8 @@ export const C2S = Object.freeze({
   SET_WEAPON_SKINS: 'set_weapon_skins',
   SET_LOADOUT: 'set_loadout',
   PLAYER_SELECT_THROWABLE: 'player_select_throwable',
+  // Detonador del C4 (tarea 17): estallan todas las cargas pegadas del jugador (sin datos)
+  PLAYER_DETONATE: 'player_detonate',
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
@@ -99,6 +101,13 @@ export const S2C = Object.freeze({
   AREA_EFFECT: 'area_effect',
   STUNNED: 'stunned',
   PLAYER_BURNING: 'player_burning',
+  /**
+   * Alguien lanzó o colocó un explosivo: { playerId, type, placed } (gesto en tercera persona: agacharse a colocar si
+   * placed, si no lanzar).
+   */
+  PLAYER_THREW: 'player_threw',
+  /** Alguien pulsó su detonador de C4: { playerId } (su avatar saca el detonador y lo pulsa; se oye el clic cerca). */
+  EXPLOSIVE_DETONATOR: 'explosive_detonator',
   RETURNED_TO_LOBBY: 'returned_to_lobby',
   KICKED: 'kicked',
   // Modo Equipos

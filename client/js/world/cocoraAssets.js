@@ -4,11 +4,13 @@
 // materiales PBR a MeshToonMaterial (look cel-shaded del juego) y entrega copias normalizadas en metros.
 //
 // Las geometrías, texturas y materiales de cada plantilla se COMPARTEN entre copias (no se liberan al destruir
-// una copia): ver isSharedCocoraResource.
+// una copia): ver isSharedCocoraResource. De las armas (weapons/) se guarda además su material PBR original
+// (pbrSourceOf): el arma en primera persona lo usa con brillo y relieve (client/js/player/fpWeaponMaterial.js).
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { sharpenTexture } from '../core/textureSharpness.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 import { REGALOS } from '/shared/regalos.data.js';
 
@@ -43,24 +45,39 @@ export const COCORA_MODELS = Object.freeze({
   c130: { url: 'vehicles/ac130_transport.glb', size: 40 },
   // Lanzamisiles Javelin (Meshy): la boca en -X del modelo; el agarre a media longitud, bajo la unidad de mira
   javelin: { url: 'weapons/javelin.glb', size: 1.2, yaw: Math.PI / 2, grip: 0.5 },
-  // Armas de época (equivalente histórico de cada arma del juego)
-  pistol_9mm: { url: 'weapons/pistol_9mm.glb', size: 0.22, yaw: Math.PI / 2, grip: 0.22 },
-  revolver_38: { url: 'weapons/revolver_38.glb', size: 0.27, yaw: Math.PI / 2, grip: 0.22 },
-  shotgun: { url: 'weapons/shotgun.glb', size: 1.0, yaw: Math.PI / 2, grip: 0.38, hand: [-0.035, -0.056] },
-  smg: { url: 'weapons/smg.glb', size: 0.48, yaw: Math.PI / 2, grip: 0.32, hand: [-0.021, -0.003] },
-  akm: { url: 'weapons/akm.glb', size: 0.88, yaw: Math.PI / 2, grip: 0.36, hand: [0.037, 0.122] },
-  fal: { url: 'weapons/fal.glb', size: 1.08, yaw: Math.PI / 2, grip: 0.36, hand: [-0.022, -0.075] },
-  sniper_338: { url: 'weapons/sniper_338.glb', size: 1.18, yaw: Math.PI / 2, grip: 0.34, hand: [-0.024, -0.048] },
-  galil: { url: 'weapons/galil.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.36, hand: [-0.033, -0.04] },
-  m4_carbine: { url: 'weapons/m4_carbine.glb', size: 0.86, yaw: Math.PI / 2, grip: 0.36, hand: [-0.037, -0.012] },
-  combat_knife: { url: 'weapons/combat_knife.glb', size: 0.32, yaw: Math.PI / 2, grip: 0.15 },
-  // Armas pesadas (tecla 3, con las de dos manos) y explosivos lanzables (tecla 4)
-  m60: { url: 'weapons/m60.glb', size: 1.1, yaw: Math.PI / 2, grip: 0.4, hand: [-0.03, -0.225] },
-  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3 },
+  // Arsenal (una sola versión por arma, packs CC0: tools/import_cc0_weapon.mjs). Todas traen la boca del cañón en
+  // -Z (yaw π) y sus piezas sueltas (cargador, cerrojo, corredera…) como nodos con nombre. Medidas reales en metros;
+  // `grip` y `hand` medidos sobre la silueta lateral de cada modelo (empuñadura de pistola). `hand` = [y, z] del centro
+  // del puño: en la Makarov y el revólver va a media empuñadura (más arriba el puño tapaba la corredera y el alza).
+  makarov: { url: 'weapons/makarov.glb', size: 0.161, yaw: Math.PI, grip: 0.13, hand: [-0.03, 0] },
+  revolver_357: { url: 'weapons/revolver_357.glb', size: 0.27, yaw: Math.PI, grip: 0.2, hand: [-0.02, -0.02] },
+  shotgun_870: { url: 'weapons/shotgun_870.glb', size: 1.05, yaw: Math.PI, grip: 0.3, hand: [0.03, 0] },
+  mp5: { url: 'weapons/mp5.glb', size: 0.68, yaw: Math.PI, grip: 0.39, hand: [0, 0] },
+  m4a1: { url: 'weapons/m4a1.glb', size: 0.84, yaw: Math.PI, grip: 0.25, hand: [0.005, 0] },
+  ak47: { url: 'weapons/ak47.glb', size: 0.88, yaw: Math.PI, grip: 0.27, hand: [-0.01, 0] },
+  awm: { url: 'weapons/awm.glb', size: 1.2, yaw: Math.PI, grip: 0.21, hand: [-0.02, 0] },
+  // Armas pesadas (tecla 3, con las de dos manos)
+  // M249: la boca real (centro del último centímetro del cañón) 7 cm por encima de muzzleTip
+  m249: { url: 'weapons/m249.glb', size: 1.04, yaw: Math.PI, grip: 0.25, hand: [0.02, 0], bore: [0.12, 0.775] },
+  rpg7: { url: 'weapons/rpg7.glb', size: 0.95, yaw: Math.PI, grip: 0.44, hand: [-0.03, 0] },
+  // M2: el cañón sube 26° sobre su trípode. `bore` = [y, z, cabeceo°] de la boca real medida en el modelo y hacia
+  // dónde apunta el cañón: ahí va el fogonazo (muzzleTip, a media altura de la caja, queda 37 cm por debajo del cañón;
+  // lo siguen usando las poses y el disparo)
+  m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3, bore: [0.445, 1.115, 26] },
   mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
   tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
-  grenade: { url: 'weapons/grenade.glb', size: 0.12 },
-  landmine: { url: 'weapons/landmine.glb', size: 0.3 },
+  // Cuchillos de los packs de primera persona de DJMaesen (tools/import_fp_pack.mjs "melee.export"): hoja hacia +Z,
+  // filo abajo; `size` = largo y `grip` = centro del mango medidos por el importador
+  knife_tactical: { url: 'weapons/knife_tactical.glb', size: 0.344, grip: 0.206 },
+  knife_combat: { url: 'weapons/knife_combat.glb', size: 0.549, grip: 0.156 },
+  // Explosivos lanzables (tecla 4)
+  grenade_frag: { url: 'weapons/grenade_frag.glb', size: 0.1 },
+  flashbang: { url: 'weapons/flashbang.glb', size: 0.13 },
+  smoke_m18: { url: 'weapons/smoke_m18.glb', size: 0.15 },
+  molotov: { url: 'weapons/molotov.glb', size: 0.24 },
+  pipe_bomb: { url: 'weapons/pipe_bomb.glb', size: 0.25 },
+  c4: { url: 'weapons/c4.glb', size: 0.22 },
+  claymore: { url: 'weapons/claymore.glb', size: 0.24 },
   // Fauna (lado mayor en metros: largo del oso y del chigüiro, envergadura del cóndor)
   fauna_bear: { url: 'wildlife/bear.glb', size: 1.9 },
   fauna_capybara: { url: 'wildlife/capybara.glb', size: 1.25 },
@@ -80,18 +97,20 @@ export const COCORA_MODELS = Object.freeze({
  * "machete" del repo es un hacha con el mango perpendicular y no se ve bien en la mano.
  */
 export const ERA_WEAPON_MODEL = Object.freeze({
-  pistol: 'pistol_9mm',
-  revolver: 'revolver_38',
-  shotgun: 'shotgun',
-  smg: 'smg',
-  assault_rifle: 'm4_carbine',
-  rifle: 'akm',
-  sniper: 'sniper_338'
+  pistol: 'makarov',
+  revolver: 'revolver_357',
+  shotgun: 'shotgun_870',
+  smg: 'mp5',
+  assault_rifle: 'm4a1',
+  rifle: 'ak47',
+  sniper: 'awm'
 });
 
 const _templates = new Map(); // key -> { scene, length, axis }
 const _sharedResources = new Set();
 let _toonGradient = null;
+/** material toon -> material PBR del que salió (fuera de userData: Material.clone copia userData con JSON) */
+const _pbrSource = new WeakMap();
 let _loader = null;
 
 function toonGradient() {
@@ -106,7 +125,7 @@ function toonGradient() {
   return _toonGradient;
 }
 
-/** Convierte el material PBR de glTF a toon (comparte la textura de color). */
+/** Convierte el material PBR de glTF a toon (comparte la textura de color; el original queda en pbrSourceOf). */
 export function toToonMaterial(src) {
   const mat = new THREE.MeshToonMaterial({
     color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
@@ -121,7 +140,18 @@ export function toToonMaterial(src) {
     mat.map.anisotropy = 4;
   }
   mat.name = src.name;
+  // Sin mapas propios el original no retiene nada (los de relieve/metal solo los guardan las armas: loadCocoraGltf)
+  if (!(src.normalMap || src.roughnessMap || src.metalnessMap || src.aoMap)) _pbrSource.set(mat, src);
   return mat;
+}
+
+/**
+ * Material PBR original de un material toon (el del GLB, con relieve y metal/rugosidad si los trae), o null.
+ * @param {THREE.Material} mat
+ * @returns {any}
+ */
+export function pbrSourceOf(mat) {
+  return _pbrSource.get(mat) ?? null;
 }
 
 function loader() {
@@ -166,11 +196,19 @@ function toArchitecturalStructureMaterial(src) {
 export async function loadCocoraGltf(url) {
   const gltf = await loader().loadAsync(BASE + url);
   const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
+  const isWeapon = url.startsWith('weapons/');
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
-    o.material = isStructure ? toArchitecturalStructureMaterial(o.material) : toToonMaterial(o.material);
+    const src = o.material;
+    o.material = isStructure ? toArchitecturalStructureMaterial(src) : toToonMaterial(src);
+    // Las armas guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su color lo
+    // comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)
+    if (isWeapon) {
+      _pbrSource.set(o.material, src);
+      sharpenTexture(o.material.map);
+    }
     _sharedResources.add(o.geometry);
     _sharedResources.add(o.material);
     if (o.material.map) _sharedResources.add(o.material.map);
@@ -244,6 +282,15 @@ export function createCocoraModel(key) {
     tip.position.set(0, (tpl.box.min.y + tpl.box.max.y) * 0.5 + 0.02, tpl.box.max.z);
     root.add(tip);
     root.userData.muzzleTip = tip;
+    // Boca real del cañón cuando no coincide con muzzleTip (fogonazo: muzzleFlash.installMuzzleFlash)
+    const bore = COCORA_MODELS[key].bore;
+    if (bore) {
+      const b = new THREE.Object3D();
+      b.position.set(0, bore[0], bore[1]);
+      b.rotation.x = -THREE.MathUtils.degToRad(bore[2] || 0); // +Z del fogonazo a lo largo del cañón
+      root.add(b);
+      root.userData.boreTip = b;
+    }
     const hand = COCORA_MODELS[key].hand;
     if (hand) root.userData.gripPos = new THREE.Vector3(0, hand[0], hand[1]);
   }

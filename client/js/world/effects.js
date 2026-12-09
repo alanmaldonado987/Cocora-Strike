@@ -3,6 +3,10 @@
 // polvo de derrape, ondas en el agua, curación y disparos.
 
 import { WATER_LEVEL } from '/shared/mapData.js';
+import { pinnedTracerStart } from '../player/muzzleProject.js';
+
+const _pinEnd = { x: 0, y: 0, z: 0 };
+const _pinStart = { x: 0, y: 0, z: 0 };
 
 export const effectMethods = {
   _acquireParticle(x, y, z, vx, vy, vz, mat, ttl, gravity = 14, scale = 1.0, growRate = 0.0) {
@@ -23,10 +27,17 @@ export const effectMethods = {
     slot.z = z;
   },
 
-  _acquireTracer(ox, oy, oz, ex, ey, ez, hitPlayer) {
+  _acquireTracer(ox, oy, oz, ex, ey, ez, hitPlayer, pinLocal = null) {
     const slot = this.tracerPool[this.tracerCursor];
     this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
     slot.active = true;
+    // Trazadora propia en primera persona: refreshPinnedTracers recoloca su inicio cada fotograma tras mover la cámara
+    slot.pinned = Boolean(pinLocal);
+    if (pinLocal) {
+      slot.lx = pinLocal.x;
+      slot.ly = pinLocal.y;
+      slot.lz = pinLocal.z;
+    }
     slot.ttl = 0.08;
     slot.maxTtl = 0.08;
     // Mismos colores de antes (#fde047 al impactar a un jugador, #bae6fd si no), en espacio lineal
@@ -41,6 +52,42 @@ export const effectMethods = {
     }
     this.writeTracer(slot, ox, oy, oz, ex, ey, ez, 0.88);
     this.tracerLines.visible = true;
+  },
+
+  /** ¿Hay alguna trazadora propia viva con el inicio pegado a la cámara? */
+  anyPinnedTracer() {
+    for (let i = 0; i < this.tracerPool.length; i++) if (this.tracerPool[i].active && this.tracerPool[i].pinned) return true;
+    return false;
+  },
+
+  /**
+   * Recoloca el inicio de las trazadoras propias con la cámara de ESTE fotograma (llamar tras mover la cámara y antes de
+   * dibujar): desde la boca de ahora o, si no se ve el arma, desde el punto guardado respecto a la cámara
+   * (muzzleProject.pinnedTracerStart). El impacto queda fijo. Sin asignaciones.
+   * @param {{x:number,y:number,z:number}} eye
+   * @param {{x:number,y:number,z:number}} forward
+   * @param {{x:number,y:number,z:number}} up
+   * @param {{x:number,y:number,z:number}|null} liveMuzzle
+   * @param {number} adsBlend
+   */
+  refreshPinnedTracers(eye, forward, up, liveMuzzle, adsBlend) {
+    const pos = this.tracerPosAttr;
+    let any = false;
+    for (let i = 0; i < this.tracerPool.length; i++) {
+      const t = this.tracerPool[i];
+      if (!t.active || !t.pinned) continue;
+      const a = t.index * 2;
+      _pinEnd.x = pos.getX(a + 1);
+      _pinEnd.y = pos.getY(a + 1);
+      _pinEnd.z = pos.getZ(a + 1);
+      _pinStart.x = t.lx;
+      _pinStart.y = t.ly;
+      _pinStart.z = t.lz;
+      pinnedTracerStart(eye, forward, up, liveMuzzle, _pinEnd, adsBlend, _pinStart, _pinStart);
+      pos.setXYZ(a, _pinStart.x, _pinStart.y, _pinStart.z);
+      any = true;
+    }
+    if (any) pos.needsUpdate = true;
   },
 
   spawnDoorBreakFX(x, y, z) {
@@ -140,14 +187,22 @@ export const effectMethods = {
     }
   },
 
-  spawnShotFX(origin, endPoint, hitPlayer = false, extraEnds = null) {
+  /**
+   * @param {{x:number,y:number,z:number}} origin inicio de la trazadora
+   * @param {{x:number,y:number,z:number}|null} endPoint impacto
+   * @param {boolean} [hitPlayer]
+   * @param {{x:number,y:number,z:number}[]|null} [extraEnds] perdigones
+   * @param {{x:number,y:number,z:number}|null} [pinLocal] trazadora propia en primera persona: su inicio en coordenadas
+   *   de la cámara del disparo (muzzleProject.toViewLocal); refreshPinnedTracers lo sigue con la cámara y el arma
+   */
+  spawnShotFX(origin, endPoint, hitPlayer = false, extraEnds = null, pinLocal = null) {
     if (endPoint) {
-      this._acquireTracer(origin.x, origin.y, origin.z, endPoint.x, endPoint.y, endPoint.z, hitPlayer);
+      this._acquireTracer(origin.x, origin.y, origin.z, endPoint.x, endPoint.y, endPoint.z, hitPlayer, pinLocal);
     }
     if (extraEnds && extraEnds.length > 0) {
       for (let i = 0; i < extraEnds.length; i++) {
         const ep = extraEnds[i];
-        if (ep) this._acquireTracer(origin.x, origin.y, origin.z, ep.x, ep.y, ep.z, hitPlayer);
+        if (ep) this._acquireTracer(origin.x, origin.y, origin.z, ep.x, ep.y, ep.z, hitPlayer, pinLocal);
       }
     }
 

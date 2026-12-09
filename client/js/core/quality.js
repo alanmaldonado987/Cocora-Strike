@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { readRenderBackend } from './renderBackend.js';
 import { yieldToMain } from './yieldToMain.js';
+import { nextFrame } from './slicedWork.js';
 import { detectAutoQuality, QUALITY_ORDER } from './autoQuality.js';
 
 /** Tope de pixelRatio: por encima de 1.5 el coste de fill-rate no compensa la nitidez. */
@@ -31,7 +32,7 @@ export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1
 export function budgetedPreset(preset, cssW, cssH, dpr) {
   const budget = (PIXEL_BUDGET_MP[/** @type {keyof typeof PIXEL_BUDGET_MP} */ (preset.id)] ?? 1.9) * 1e6;
   const css = Math.max(1, cssW * cssH);
-  const canvasRatio = Math.min(dpr || 1, preset.maxPixelRatio);
+  const canvasRatio = canvasPixelRatioFor(preset, dpr);
   // Con reescalado: píxeles internos = css · ratio² · escala²
   const scaleCap = Math.sqrt(budget / (css * canvasRatio * canvasRatio));
   const renderScaleMax = Math.max(0.3, Math.min(preset.renderScaleMax, scaleCap));
@@ -47,6 +48,35 @@ export function budgetedPreset(preset, cssW, cssH, dpr) {
     maxPixelRatio,
     minPixelRatio: Math.max(0.35, Math.min(maxPixelRatio, preset.minPixelRatio * fr))
   };
+}
+
+/**
+ * pixelRatio del lienzo con reescalado (WebGLRenderer): el arma en primera persona y la salida del reescalado se dibujan
+ * a esta resolución; la escala interna del mundo (renderScale*, budgetedPreset) es relativa a ella. Pura.
+ * @param {{ maxPixelRatio: number }} preset
+ * @param {number} dpr devicePixelRatio
+ */
+export function canvasPixelRatioFor(preset, dpr) {
+  return Math.min(dpr || 1, preset.maxPixelRatio);
+}
+
+/**
+ * Lienzo y escala interna de un preset para la ventana actual (al arrancar, al redimensionar y al cambiar la calidad en
+ * partida: así el lienzo nunca se queda con el pixelRatio de la calidad anterior). Con reescalado: pixelRatio del lienzo
+ * (canvasPixelRatioFor) y escala interna acotada al presupuesto; sin él (WebGPU): el pixelRatio es la resolución interna.
+ * Pura: la usan las pruebas.
+ * @param {{ id: string, maxPixelRatio: number, minPixelRatio: number, renderScaleMax: number, renderScaleMin: number }} preset
+ * @param {number} cssW
+ * @param {number} cssH
+ * @param {number} dpr
+ * @param {boolean} upscaled hay reescalado (WebGLRenderer)
+ * @returns {{ pixelRatio: number, renderScale: number }}
+ */
+export function liveCanvasSettings(preset, cssW, cssH, dpr, upscaled) {
+  const fitted = budgetedPreset(preset, cssW, cssH, dpr);
+  return upscaled
+    ? { pixelRatio: canvasPixelRatioFor(preset, dpr), renderScale: fitted.renderScaleMax }
+    : { pixelRatio: Math.min(dpr || 1, fitted.maxPixelRatio), renderScale: 1 };
 }
 
 /**
@@ -161,7 +191,7 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
   // Sin reescalado (WebGPU) el pixelRatio del lienzo es la resolución interna: se acota a su presupuesto de píxeles
   const dpr = window.devicePixelRatio || 1;
   const fitted = renderer.isWebGLRenderer || !('renderScaleMax' in preset) ? preset : budgetedPreset(/** @type {any} */ (preset), window.innerWidth, window.innerHeight, dpr);
-  renderer.setPixelRatio(Math.min(dpr, fitted.maxPixelRatio));
+  renderer.setPixelRatio(canvasPixelRatioFor(fitted, dpr));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Sin mapa de sombras en "mínima": se ahorra la pasada de profundidad de toda la escena
@@ -217,13 +247,26 @@ export function shadowDepthMaterialFor(object, material, shared) {
   return d;
 }
 
+/** ¿Lo dibuja three (malla, línea, puntos, sprite)? */
+const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
+const _warmViewport = new THREE.Vector4();
+const _warmScissor = new THREE.Vector4();
+/** Hijos por unidad de compilación del precalentado y objetos a partir de los que un grupo se abre en unidades. */
+const WARM_UNIT = 12;
+const WARM_UNIT_OBJECTS = 150;
+/** Tramo máximo (ms) de compilación antes de ceder el hilo (con la pantalla de carga / por fotograma en juego). */
+const WARM_SLICE_MS = 8;
+const WARM_FRAME_SLICE_MS = 24;
+
 /**
  * @param {object} deps
  * @param {() => THREE.WebGLRenderTarget | null} [deps.getSceneTarget] dónde se dibuja la escena (textura del
  *   reescalado o null = canvas): cambia la variante de cada shader, así que hay que compilar para ese destino
  * @param {() => Array<{ scene: THREE.Scene, camera: THREE.Camera }>} [deps.extraScenes] otras escenas al canvas
+ * @param {() => Array<THREE.Object3D | null | undefined>} [deps.warmGroups] grupos ocultos que la cola de calentamiento
+ *   dibuja una vez entera (queueMapWarmUp)
  */
-export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, getSceneTarget, extraScenes }) {
+export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, getSceneTarget, extraScenes, warmGroups }) {
   // Prepara la GPU antes de que algo se vea, para que no se congele el juego la primera vez que se
   // dibuja algo (al saltar del avión se congelaba ~0.8-1 s y al abrir el paracaídas ~0.2 s):
   //  1) warmUpGpu(): compila los shaders de todos los objetos, también de los ocultos (paracaídas,
@@ -253,7 +296,10 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
    */
   async function warmUpGpu() {
     const pending = [];
-    const yieldNow = yieldToMain;
+    // Con la pantalla de carga (modo rápido) se cede solo a la cola de tareas; en la sala o al empezar la partida, hasta el
+    // fotograma siguiente (con yieldToMain varios tramos de 8 ms caían en el mismo fotograma: 0.2-0.6 s, tarea 14b)
+    // (se mira en cada tramo: setFast puede llegar después de llamar)
+    const yieldNow = () => (warmFast ? yieldToMain() : nextFrame());
     // La variante de cada programa depende del destino (canvas sRGB o textura lineal) y de la niebla de la
     // escena: se compila con el destino real y con la escena completa como referencia (luces, niebla).
     const compileOn = (object, cam, target, refScene) => {
@@ -271,22 +317,59 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       }
     };
 
-    // Unidades de trabajo: cada hijo de la escena, y los grupos grandes de a 40 objetos
+    // Unidades de trabajo: cada hijo de la escena; los grupos (sin material propio) con muchos objetos se abren hasta
+    // dos niveles más y sus hijos van de a WARM_UNIT. Con unidades enteras de 40 hijos (p. ej. todo el botín o la
+    // fauna) un solo tramo pasaba de 200 ms al empezar la partida en la Iris Xe (tarea 14b)
     const units = [];
-    for (const child of scene.children) {
-      if (child.children.length > 40) {
-        for (let i = 0; i < child.children.length; i += 40) units.push(child.children.slice(i, i + 40));
-      } else {
-        units.push([child]);
+    const heavy = (o) => {
+      if (o.children.length > 40) return true;
+      let n = 0;
+      o.traverse(() => {
+        n++;
+      });
+      return n > WARM_UNIT_OBJECTS;
+    };
+    const addUnits = (obj, depth) => {
+      if (isDrawable(obj) || depth >= 3 || obj.children.length === 0 || !heavy(obj)) {
+        units.push([obj]);
+        return;
       }
-    }
+      let chunk = [];
+      for (const c of obj.children) {
+        if (!isDrawable(c) && c.children.length > 0 && heavy(c)) {
+          addUnits(c, depth + 1);
+          continue;
+        }
+        chunk.push(c);
+        if (chunk.length >= WARM_UNIT) {
+          units.push(chunk);
+          chunk = [];
+        }
+      }
+      if (chunk.length) units.push(chunk);
+    };
+    // Los grupos de calentamiento ya dibujados para este destino no se recorren otra vez (sus programas siguen vivos)
+    const warmed = new Set((warmGroups ? warmGroups() : []).filter((g) => g && isWarmed(g)));
+    for (const child of scene.children) if (!warmed.has(child)) addUnits(child, 0);
     const sceneTarget = getSceneTarget ? getSceneTarget() : null;
     const withShadows = renderer.isWebGLRenderer && renderer.shadowMap?.enabled;
+    // Referencia para compile: la escena de verdad (niebla, entorno; heredados) pero que solo "contiene" sus luces. three
+    // recorre entera la escena de referencia en cada compile para juntar las luces: con cientos de unidades eran
+    // fotogramas de 0.2-0.3 s al empezar la partida (tarea 14b). Mismas luces = mismos programas.
+    const sceneLights = [];
+    scene.traverseVisible((o) => {
+      if (o.isLight) sceneLights.push(o);
+    });
+    const lightsRef = Object.create(scene);
+    lightsRef.traverseVisible = (fn) => {
+      for (let i = 0; i < sceneLights.length; i++) fn(sceneLights[i]);
+    };
     const shared = new Map();
     const shadowTarget = withShadows ? new THREE.WebGLRenderTarget(1, 1) : null;
+    let sliceStart = performance.now();
 
     for (const unit of units) {
-      for (const object of unit) compileOn(object, camera, sceneTarget, scene);
+      for (const object of unit) compileOn(object, camera, sceneTarget, lightsRef);
       // Programas de la pasada de sombras (compile de three no los prepara): por un instante cada objeto que
       // proyecta sombra lleva su material de profundidad, sin niebla y hacia una textura, como en esa pasada.
       if (withShadows) {
@@ -311,7 +394,7 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
           const fog = scene.fog;
           scene.fog = null;
           try {
-            for (const object of unit) compileOn(object, camera, shadowTarget, scene);
+            for (const object of unit) compileOn(object, camera, shadowTarget, lightsRef);
           } finally {
             scene.fog = fog;
             for (const [o, m] of swapped) o.material = m;
@@ -319,8 +402,13 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
         }
         for (const [o, m] of bare) o.material = m;
       }
-      await yieldNow();
+      // Se cede cuando el tramo pasa de WARM_SLICE_MS (unidades pequeñas seguidas van en el mismo tramo)
+      if (performance.now() - sliceStart > (warmFast ? WARM_SLICE_MS : WARM_FRAME_SLICE_MS)) {
+        await yieldNow();
+        sliceStart = performance.now();
+      }
     }
+    localPlayer.fpRig?.addWarmUpAttachments?.(); // miras y silenciador GLB (ya precargados) para el primer arma con mira
     compileOn(localPlayer.fpRig?.scene, localPlayer.fpRig?.camera, null, localPlayer.fpRig?.scene);
     for (const extra of extraScenes ? extraScenes() : []) compileOn(extra.scene, extra.camera, null, extra.scene);
 
@@ -332,7 +420,18 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     shadowTarget?.dispose();
   }
 
-  const isDrawable = (o) => o.isMesh || o.isLine || o.isPoints || o.isSprite;
+  /**
+   * Variante de los programas que importa para los grupos de calentamiento: el destino de la escena (lienzo sRGB o
+   * textura lineal del reescalado) y las sombras. Un grupo dibujado para esta variante no se vuelve a dibujar.
+   */
+  const variantKey = () => `${getSceneTarget?.() ? 'rt' : 'cv'}|${renderer.shadowMap?.enabled ? 's' : '-'}`;
+  const isWarmed = (group) => group.userData.warmKey === variantKey();
+  /** Aeronave → variante para la que ya se dibujaron sus piezas (aparte de userData: es el grupo de verdad). */
+  const aircraftWarmed = new WeakMap();
+  /** El grupo ya está dibujado para la variante de ahora (al dibujarlo en la cola o aparte, drawIsolated). */
+  function markWarmed(group) {
+    group.userData.warmKey = variantKey();
+  }
 
   function queueMapWarmUp() {
     warmQueue = [];
@@ -353,6 +452,37 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       warmQueue.push(t.hi);
       if (t.lo) warmQueue.push(t.lo);
     }
+    // Grupos ocultos que solo están para esto (avatares de muestra, player/avatarWarmUp.js): el grupo entero, lo primero
+    // que sale de la cola, en UN fotograma (con la pantalla de carga o al empezar). Con ANGLE (D3D11) compilar no basta:
+    // el primer dibujo de cada programa aún enlazaba ~100 ms en la Iris Xe (y sube sus texturas). Dentro del grupo todo
+    // queda visible y sin recorte por cámara (el grupo sigue oculto): al encenderlo un fotograma se dibuja todo. Con una
+    // entrada por malla el grupo entero se dibujaba en cada fotograma de la cola y la carga tardaba ~4 s más.
+    // Aeronaves (AC-130 y CH-47 con sus pilotos): cada pieza, una vez por destino. Se ven por primera vez al subir al avión
+    // y sus programas (metal estándar, profundidad de los pilotos con piel) se enlazaban en ese fotograma (tarea 14b)
+    // Se dan por calentadas cuando sale de la cola su centinela, encolado antes que sus piezas (la cola sale del final):
+    // si otra cola reemplaza a esta antes de vaciarse, siguen pendientes. Marca aparte (no en el grupo de verdad)
+    for (const rig of Object.values(world.aircraftRigs || {})) {
+      const g = rig?.group;
+      if (!g || aircraftWarmed.get(g) === variantKey()) continue;
+      warmQueue.push({ warmSentinel: g });
+      g.traverse((o) => {
+        if (isDrawable(o)) warmQueue.push(o);
+      });
+    }
+    // Solo la primera vez para cada destino: al empezar cada partida el grupo entero (22 avatares con sus armas, ~1000
+    // llamadas de dibujo) se dibujaba otra vez en el primer fotograma del avión, sin falta (markWarmed)
+    for (const group of warmGroups ? warmGroups() : []) {
+      if (!group || isWarmed(group)) continue;
+      group.userData.isWarmGroup = true;
+      group.visible = false; // oculto siempre: solo se enciende el fotograma en que se dibuja
+      for (const child of group.children) {
+        child.traverse((o) => {
+          o.visible = true;
+          if (isDrawable(o)) o.frustumCulled = false;
+        });
+      }
+      warmQueue.push(group);
+    }
   }
 
   function beginWarmBatch() {
@@ -361,6 +491,10 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
     // warmBatch guarda pares [objeto, frustumCulled previo]
     while (warmBatch.length < warmPerFrame * 2 && warmQueue.length > 0) {
       const o = warmQueue.pop();
+      if (o.warmSentinel) {
+        aircraftWarmed.set(o.warmSentinel, variantKey()); // sus piezas ya salieron de la cola (dibujadas)
+        continue;
+      }
       if (!o.parent) continue; // ya no está en la escena
       // Dibujarlo este fotograma aunque esté oculto por distancia (p. ej. botín lejano)
       for (let a = o.parent; a && !a.isScene; a = a.parent) {
@@ -376,6 +510,132 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
       }
       warmBatch.push(o, o.frustumCulled);
       o.frustumCulled = false;
+      if (o.userData.isWarmGroup) markWarmed(o);
+    }
+  }
+
+  /** Luces de la escena (para varios drawIsolated seguidos sin recorrerla cada vez). */
+  function sceneLights() {
+    const lights = [];
+    scene.traverseVisible((o) => {
+      if (o.isLight) lights.push(o);
+    });
+    return lights;
+  }
+
+  /**
+   * Escena mínima de los dibujos aislados: copias de las luces de la escena (mismos tipos, sombras y cantidades: mismos
+   * programas) y su niebla y entorno, más la copia de la pieza. Recorrer el mapa entero por cada pieza (actualizar
+   * matrices, recorte por cámara) costaba más que la pieza.
+   * @param {THREE.Object3D[]} lights
+   */
+  function isoSceneWith(lights) {
+    const iso = new THREE.Scene();
+    iso.fog = scene.fog;
+    iso.environment = scene.environment;
+    iso.environmentRotation?.copy?.(scene.environmentRotation);
+    for (const l of lights) {
+      const c = l.clone(false);
+      c.castShadow = l.castShadow;
+      c.matrixAutoUpdate = false;
+      c.matrixWorld.copy(l.matrixWorld);
+      iso.add(c);
+    }
+    return iso;
+  }
+
+  /**
+   * Copia de una pieza para la escena mínima: misma geometría y material, en su sitio (con piel: atada al mismo
+   * esqueleto, ya colocado), sin recorte por cámara. null si no se dibuja.
+   * @param {THREE.Object3D} part
+   */
+  function proxyOf(part) {
+    const o = /** @type {any} */ (part);
+    let p = null;
+    if (o.isSkinnedMesh) {
+      p = new THREE.SkinnedMesh(o.geometry, o.material);
+      p.bind(o.skeleton, o.bindMatrix);
+      p.bindMode = o.bindMode;
+    } else if (o.isMesh) p = new THREE.Mesh(o.geometry, o.material);
+    else if (o.isSprite) p = new THREE.Sprite(o.material);
+    else if (o.isLine || o.isPoints) p = o.clone(false);
+    if (!p) return null;
+    p.matrixAutoUpdate = false;
+    p.matrixWorldAutoUpdate = false;
+    p.matrix.copy(o.matrixWorld);
+    p.matrixWorld.copy(o.matrixWorld);
+    p.frustumCulled = false;
+    p.castShadow = o.castShadow;
+    p.receiveShadow = o.receiveShadow;
+    p.renderOrder = o.renderOrder;
+    return p;
+  }
+
+  /**
+   * Dibuja una pieza (malla, malla con piel, sprite) sola, ahora, en un píxel del destino real de la escena: una copia
+   * suya en una escena mínima con las mismas luces y niebla (mismos programas que en partida), sin rehacer el mapa de
+   * sombras y con todo restaurado. Enlaza sus programas y sube sus texturas fuera de la partida (avatares de muestra en
+   * la sala, una pieza por momento libre: player/avatarWarmUp.js).
+   * @param {THREE.Object3D} part
+   * @param {THREE.Object3D[]} [lights] luces de la escena (sceneLights)
+   */
+  function drawIsolated(part, lights = sceneLights()) {
+    if (!renderer.render) return;
+    const proxy = proxyOf(part);
+    if (!proxy) return;
+    const iso = isoSceneWith(lights);
+    iso.add(proxy);
+    const target = getSceneTarget ? getSceneTarget() : null;
+    const prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+    const autoClear = renderer.autoClear;
+    const scissorTest = renderer.getScissorTest?.();
+    const sm = renderer.shadowMap;
+    const smAuto = sm?.autoUpdate;
+    const smNeeds = sm?.needsUpdate;
+    renderer.getViewport?.(_warmViewport);
+    renderer.getScissor?.(_warmScissor);
+    try {
+      if (sm) {
+        sm.autoUpdate = false;
+        sm.needsUpdate = false;
+      }
+      renderer.setRenderTarget?.(target);
+      renderer.autoClear = false;
+      renderer.setViewport?.(0, 0, 1, 1);
+      renderer.setScissor?.(0, 0, 1, 1);
+      renderer.setScissorTest?.(true);
+      renderer.render(iso, camera);
+    } finally {
+      renderer.setScissorTest?.(Boolean(scissorTest));
+      renderer.setScissor?.(_warmScissor);
+      renderer.setViewport?.(_warmViewport);
+      renderer.setRenderTarget?.(prevTarget);
+      renderer.autoClear = autoClear;
+      if (sm) {
+        sm.autoUpdate = smAuto;
+        sm.needsUpdate = smNeeds;
+      }
+    }
+  }
+
+  /**
+   * Compila en paralelo (compileAsync) los programas de una pieza para el destino real, sin dibujar: con
+   * KHR_parallel_shader_compile el enlace sigue en el controlador y el dibujo posterior (drawIsolated) espera menos.
+   * @param {THREE.Object3D} part
+   * @param {THREE.Object3D[]} [lights]
+   * @returns {Promise<unknown>}
+   */
+  function compileIsolated(part, lights = sceneLights()) {
+    if (!renderer.compileAsync) return Promise.resolve();
+    const proxy = proxyOf(part);
+    if (!proxy) return Promise.resolve();
+    const iso = isoSceneWith(lights);
+    const prev = renderer.getRenderTarget ? renderer.getRenderTarget() : null;
+    renderer.setRenderTarget?.(getSceneTarget ? getSceneTarget() : null);
+    try {
+      return renderer.compileAsync(proxy, camera, iso);
+    } finally {
+      renderer.setRenderTarget?.(prev);
     }
   }
 
@@ -397,6 +657,10 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
   return {
     warmUpGpu,
     queueMapWarmUp,
+    markWarmed,
+    drawIsolated,
+    compileIsolated,
+    sceneLights,
     beginWarmBatch,
     adaptWarmRate,
     endWarmBatch,

@@ -4,8 +4,8 @@
 // royale): el cuerpo se queda mirando hacia donde miraba al empezar, también para los demás (netYaw).
 // Moverse, saltar, disparar, agacharse o dejar el suelo cortan el gesto (el servidor también lo corta).
 
-import { PLAYER_STATE } from '/shared/mapData.js';
-import { EMOTES, getEmote } from '/shared/emotes.js';
+import { PLAYER_STATE, MOVE_MODE } from '/shared/mapData.js';
+import { EMOTES, getEmote, emoteBlocker } from '/shared/emotes.js';
 
 /** Teclas de movimiento que cortan el gesto. */
 const MOVE_KEYS = Object.freeze(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC', 'KeyX', 'ControlLeft']);
@@ -13,18 +13,37 @@ const MOVE_KEYS = Object.freeze(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'Arr
 const WHEEL_PICK_PX = 40;
 
 export const emoteMethods = {
-  /** Si ahora mismo se puede empezar un gesto. */
+  /**
+   * Si ahora mismo se puede empezar un gesto (y seguirlo: si deja de poder, se corta). La regla es la del servidor
+   * (shared/emotes.js emoteBlocker): curarse, reanimar, recargar, el arma emplazada o la M2 por su alza, preparar o
+   * lanzar un explosivo y manejar un dron no dejan bailar.
+   */
   canEmote() {
-    return Boolean(
-      this.active &&
-        this.alive &&
-        this.state === PLAYER_STATE.GROUND &&
-        !this.isSwimming &&
-        !this.isSliding &&
-        !this.isCrouching &&
-        !this.isHealing &&
-        !this.reloading
-    );
+    if (!this.active) return false;
+    return !emoteBlocker({
+      alive: this.alive,
+      ground: this.state === PLAYER_STATE.GROUND,
+      swimming: this.isSwimming,
+      sliding: this.isSliding,
+      crouching: this.isCrouching,
+      prone: this.isProne,
+      healing: this.isHealing,
+      reloading: this.reloading,
+      reviving: this.isReviving,
+      deployed: this.moveMode === MOVE_MODE.DEPLOYED,
+      mounted: this.isMountFp?.(),
+      throwing: this.grenadeCookStart != null || Boolean(this.throwPending),
+      drone: this.droneControl?.isControlling?.()
+    });
+  },
+
+  /**
+   * Una acción con las manos (recargar, curarse, reanimar, subirse a un vehículo, lanzar o poner un explosivo, el
+   * detonador, el dron) corta el gesto, como disparar; el servidor lo corta también al recibirla. El arma de primera
+   * persona no vuelve a sacarse: la acción trae su propia animación.
+   */
+  interruptEmote() {
+    if (this.emoteId) this.stopEmote(true);
   },
 
   /** Abre o cierra el menú de gestos (lo dibuja ui/emoteWheel.js a través de onEmoteMenuChange). */
@@ -95,11 +114,16 @@ export const emoteMethods = {
     return true;
   },
 
-  /** Corta el gesto; notify=false cuando ya terminó solo (el servidor lo termina por su cuenta). */
-  stopEmote(notify = true) {
+  /**
+   * Corta el gesto; notify=false cuando ya terminó solo (el servidor lo termina por su cuenta). redraw: al volver a la
+   * primera persona el arma se saca de nuevo (sube desde abajo o con el clip de sacar del pack) en vez de aparecer de
+   * golpe; no al cortarlo disparando o apuntando (el arma está lista ya en ese fotograma) ni con otra acción.
+   */
+  stopEmote(notify = true, redraw = false) {
     if (!this.emoteId) return;
     this.emoteId = null;
     this.emoteValue = '';
+    if (redraw && this.viewMode === 'first') this.fpRig?.redrawWeapon?.();
     if (notify) this.onEmoteRequest?.(null);
   },
 
@@ -108,11 +132,17 @@ export const emoteMethods = {
     if (this.emoteMenuOpen && !this.canEmote()) this.toggleEmoteMenu(false);
     if (!this.emoteId) return;
     if (performance.now() >= this.emoteEndsAt) {
-      this.stopEmote(false);
+      this.stopEmote(false, true);
+      return;
+    }
+    // Disparar o apuntar: el arma de primera persona sale ya lista (dispara en este mismo fotograma)
+    if (this.mouseDownLeft || this.pendingShotPress || this.aimingZoom) {
+      this.stopEmote(true);
       return;
     }
     const moving = MOVE_KEYS.some((k) => this.keys[k]);
-    if (moving || this.mouseDownLeft || this.pendingShotPress || this.aimingZoom || !this.canEmote()) this.stopEmote(true);
+    if (moving) this.stopEmote(true, true);
+    else if (!this.canEmote()) this.stopEmote(true);
   },
 
   /** Giro del cuerpo que se envía al servidor: bailando, el del principio del gesto (la cámara orbita sola). */

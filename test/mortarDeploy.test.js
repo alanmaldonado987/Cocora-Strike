@@ -8,7 +8,7 @@ import { stepPlayer, createPlayerKinematicState } from '../shared/physics/player
 import { solveLobVelocity, lobPointAt, clampLobTarget } from '../shared/ballistics.js';
 import { GameRoom } from '../server/gameRoom.js';
 import { sanitizeDeployTarget } from '../server/room/combat.js';
-import { sampleDeployHands, AMMO_POUCH } from '../client/js/player/deployHands.js';
+import { sampleDeployHands, AMMO_POUCH, sampleTripodReload, TRIPOD_RELOAD } from '../client/js/player/deployHands.js';
 
 function makeRoom() {
   const io = { emit() {}, to: () => ({ emit() {} }) };
@@ -153,6 +153,44 @@ test('manos: con granada la sostienen sobre la boca; al soltarla entra al tubo; 
   assert.ok(Math.hypot(reach.right.x - AMMO_POUCH.x, reach.right.y - AMMO_POUCH.y, reach.right.z - AMMO_POUCH.z) < 1e-6, 'mano en la caja');
   const empty = sampleDeployHands({ mouth, axis, restR, restL, dropT: -1, reloadP: -1, loaded: false }, out());
   assert.ok(!empty.roundVisible && empty.right.y === restR.y, 'sin granadas: manos en reposo');
+});
+
+test('M2 emplazada: la recarga abre la tapa, pone la cinta, cierra y monta; las manos vuelven a las empuñaduras', () => {
+  // Marco de la cuna (+Z cañón, +Y arriba, +X izquierda del tirador)
+  const gripR = { x: 0, y: 0.08, z: -0.4 };
+  const gripL = { x: 0.03, y: 0.04, z: -0.68 };
+  const o = { right: { x: 0, y: 0, z: 0 }, left: { x: 0, y: 0, z: 0 }, cover: 0, belt: false };
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  let prevR = null;
+  let prevL = null;
+  let worst = 0;
+  let maxCover = 0;
+  let beltSeen = false;
+  let pulled = 0;
+  const atLever = [];
+  for (let i = 0; i <= 1000; i++) {
+    sampleTripodReload(i / 1000, gripR, gripL, o);
+    if (prevR) worst = Math.max(worst, d(prevR, o.right), d(prevL, o.left));
+    prevR = { ...o.right };
+    prevL = { ...o.left };
+    maxCover = Math.max(maxCover, o.cover);
+    beltSeen ||= o.belt;
+    if (i / 1000 >= TRIPOD_RELOAD.charge) atLever.push({ ...o.right });
+  }
+  // La derecha en la palanca (lo más a su lado del cajón) tira de ella hacia atrás: el recorrido con la mano allí
+  const minX = Math.min(...atLever.map((r) => r.x));
+  const zs = atLever.filter((r) => r.x < minX + 1e-9).map((r) => r.z);
+  pulled = Math.max(...zs) - Math.min(...zs);
+  assert.ok(worst < 0.01, `salto de ${worst.toFixed(4)} m`);
+  // cover queda reservado (la tapa no es pieza aparte en el modelo): se comprueba la fase, no se dibuja
+  assert.ok(maxCover > 0.95, 'la tapa se abre del todo');
+  assert.ok(beltSeen, 'se ve la cinta nueva');
+  assert.ok(pulled > 0.08, `la palanca de montar va atrás (${pulled.toFixed(3)} m)`);
+  for (const p of [0, 1]) {
+    sampleTripodReload(p, gripR, gripL, o);
+    assert.ok(d(o.right, gripR) < 1e-9 && d(o.left, gripL) < 1e-9 && o.cover === 0, `p=${p}: en las empuñaduras y tapa cerrada`);
+  }
+  assert.ok(TRIPOD_RELOAD.coverOpen < TRIPOD_RELOAD.coverClose && TRIPOD_RELOAD.coverClose < TRIPOD_RELOAD.charge);
 });
 
 test('servidor: la M2 .50 solo dispara emplazada en su trípode (tiro directo, sin punto de caída)', () => {

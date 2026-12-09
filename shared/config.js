@@ -64,6 +64,19 @@ export const DEPLOY_CONFIG = Object.freeze({
   serverSetupFraction: 0.6
 });
 
+/**
+ * Espoleta con seguro de las armas pesadas (tarea 18): la granada, la pipeta, el cohete o el misil no se arma hasta haber
+ * recorrido armM metros desde la boca (en línea recta). Si choca antes (un techo, una palma, un muñeco pegado a la boca)
+ * es fallida: se quita sin estallar ni dañar (como el PG-7, que se arma a 2,5-5 m). El Javelin se arma después de su
+ * lanzamiento suave (~4 m) y antes de su alcance mínimo de fijado.
+ */
+export const ARMING_CONFIG = Object.freeze({
+  mortar: Object.freeze({ armM: 4.5 }),
+  tatuco: Object.freeze({ armM: 4 }),
+  rocket: Object.freeze({ armM: 5 }),
+  javelin: Object.freeze({ armM: 8 })
+});
+
 /** Fase de la sala de juego en el servidor. */
 export const GAME_PHASE = Object.freeze({
   LOBBY: 'lobby',
@@ -157,6 +170,7 @@ export const BLOCK = {
 
 // Arsenal táctico: 7 armas de fuego, 6 armas pesadas, la ranura de explosivos lanzables y el machete de respaldo inicial.
 // El personaje lleva una de cada grupo (shared/weaponGroups.js): tecla 1 machete, 2 una mano, 3 dos manos / pesada, 4 bombas.
+// El `slot` de cada arma es esa tecla (la barra del HUD; los bots cambian a la de ranura mayor al recoger).
 export const FIREARM_SLOTS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
 export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'];
 export const THROWABLE_WEAPON_ID = 'throwable';
@@ -165,7 +179,7 @@ export const WEAPON_SLOTS = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS, THROWABLE_WE
 export const WEAPONS = {
   fists: {
     id: 'fists',
-    slot: 0,
+    slot: 1,
     name: 'Machete Cafetero',
     magSize: 0,
     fireRateMs: 420,
@@ -182,8 +196,8 @@ export const WEAPONS = {
   },
   pistol: {
     id: 'pistol',
-    slot: 1,
-    name: 'Pistola Semiautomática 9mm',
+    slot: 2,
+    name: 'Pistola Makarov PM',
     magSize: 15,
     startAmmo: 30,
     fireRateMs: 210,
@@ -201,7 +215,7 @@ export const WEAPONS = {
   revolver: {
     id: 'revolver',
     slot: 2,
-    name: 'Revólver Clásico .357',
+    name: 'Revólver .357 Magnum',
     magSize: 6,
     startAmmo: 18,
     fireRateMs: 430,
@@ -219,7 +233,7 @@ export const WEAPONS = {
   shotgun: {
     id: 'shotgun',
     slot: 3,
-    name: 'Escopeta de Corredera 12G',
+    name: 'Escopeta de Corredera 870',
     magSize: 6,
     startAmmo: 18,
     fireRateMs: 780,
@@ -236,8 +250,8 @@ export const WEAPONS = {
   },
   smg: {
     id: 'smg',
-    slot: 4,
-    name: 'Subfusil Compacto MP-9',
+    slot: 3,
+    name: 'Subfusil HK MP5',
     magSize: 32,
     startAmmo: 64,
     fireRateMs: 75,
@@ -254,8 +268,8 @@ export const WEAPONS = {
   },
   assault_rifle: {
     id: 'assault_rifle',
-    slot: 5,
-    name: 'Rifle de Asalto M4-T',
+    slot: 3,
+    name: 'Carabina M4A1',
     magSize: 30,
     startAmmo: 60,
     fireRateMs: 100,
@@ -272,8 +286,8 @@ export const WEAPONS = {
   },
   rifle: {
     id: 'rifle',
-    slot: 6,
-    name: 'Fusil Clásico AK-M',
+    slot: 3,
+    name: 'Fusil AK-47',
     magSize: 30,
     startAmmo: 60,
     fireRateMs: 135,
@@ -290,8 +304,8 @@ export const WEAPONS = {
   },
   sniper: {
     id: 'sniper',
-    slot: 7,
-    name: 'Rifle de Francotirador .338',
+    slot: 3,
+    name: 'Francotirador AWM .338',
     magSize: 5,
     startAmmo: 15,
     fireRateMs: 1150,
@@ -311,8 +325,8 @@ export const WEAPONS = {
   // proyectil que explota (ver EXPLOSIVES). `ownReserve`: su munición no sale de la reserva común sino de la propia.
   lmg_m60: {
     id: 'lmg_m60',
-    slot: 8,
-    name: 'Ametralladora M60',
+    slot: 3,
+    name: 'Ametralladora M249',
     magSize: 100,
     startAmmo: 100,
     fireRateMs: 92,
@@ -329,7 +343,7 @@ export const WEAPONS = {
   },
   hmg_m2: {
     id: 'hmg_m2',
-    slot: 8,
+    slot: 3,
     name: 'Ametralladora M2 .50',
     deploy: 'tripod', // solo se dispara emplazada sobre su trípode
     magSize: 50,
@@ -348,8 +362,8 @@ export const WEAPONS = {
   },
   rocket_launcher: {
     id: 'rocket_launcher',
-    slot: 8,
-    name: 'Lanzacohetes HEAT 66 mm',
+    slot: 3,
+    name: 'Lanzacohetes RPG-7',
     magSize: 1,
     startAmmo: 3,
     ownReserve: true,
@@ -370,7 +384,7 @@ export const WEAPONS = {
   // (lockOn, client/js/player/javelinLock.js); el misil sube y cae desde arriba sobre el punto o el jugador fijado
   javelin: {
     id: 'javelin',
-    slot: 8,
+    slot: 3,
     name: 'Lanzamisiles Javelin',
     magSize: 1,
     startAmmo: 2,
@@ -392,7 +406,7 @@ export const WEAPONS = {
   },
   mortar_60mm: {
     id: 'mortar_60mm',
-    slot: 8,
+    slot: 3,
     name: 'Mortero 60 mm',
     magSize: 1,
     startAmmo: 4,
@@ -414,7 +428,7 @@ export const WEAPONS = {
   },
   tatuco: {
     id: 'tatuco',
-    slot: 8,
+    slot: 3,
     name: 'Tatuco (mortero artesanal)',
     magSize: 1,
     startAmmo: 3,
@@ -439,7 +453,7 @@ export const WEAPONS = {
   // (weaponSkins.throwable) y la cantidad de cada tipo vive en el inventario `throwables` del jugador.
   throwable: {
     id: 'throwable',
-    slot: 9,
+    slot: 4,
     name: 'Explosivo lanzable',
     magSize: 0,
     throwable: true,
@@ -536,15 +550,18 @@ export const BLAST_ENV_CONFIG = {
 }; // m/s²: algo menos que el salto (22) para que el arco se lea bien
 export const EXPLOSIVES = {
   'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },
-  'glb:grenade': { kind: 'frag', fuseMs: 3200, radius: 6, damage: 100, throwSpeed: 18, maxCarry: 4, bounce: true },
   'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
   'v2:granada-humo': { kind: 'smoke', fuseMs: 1500, radius: 7.5, damage: 0, durationMs: 16000, throwSpeed: 18, maxCarry: 3, bounce: true },
   'v2:bomba-tubo': { kind: 'frag', fuseMs: 5000, radius: 7.5, damage: 125, throwSpeed: 15, maxCarry: 2, bounce: true },
-  'v2:bomba-mochila': { kind: 'frag', fuseMs: 4000, radius: 9, damage: 165, throwSpeed: 10, maxCarry: 2, bounce: false },
-  'v2:casera-tuberia': { kind: 'frag', fuseMs: 3500, radius: 5.5, damage: 90, throwSpeed: 16, maxCarry: 3, bounce: true },
-  'v2:casera-cinta': { kind: 'frag', fuseMs: 3000, radius: 5, damage: 80, throwSpeed: 16, maxCarry: 3, bounce: true },
+  // C4 (tarea 17): se pega donde se pone (a placeReach m del ojo) o donde cae al lanzarlo suave, y no tiene mecha: lo
+  // detona su dueño con el detonador (server/room/placedExplosives.js). maxPlanted: cuántos pegados a la vez; botFuseMs:
+  // los bots no llevan detonador y el suyo estalla solo ese tiempo después de lanzarlo
+  'v2:bomba-mochila': { kind: 'frag', place: 'c4', remote: true, radius: 9, damage: 165, throwSpeed: 8, placeReach: 2.3, maxCarry: 2, maxPlanted: 3, bounce: false, botFuseMs: 2500 },
   'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
-  'glb:landmine': { kind: 'mine', fuseMs: 0, radius: 4.5, damage: 135, throwSpeed: 5, maxCarry: 2, armMs: 1500, triggerRadius: 1.6 },
+  // Claymore M18A1 (tarea 17): se planta (no se lanza) en el suelo delante del jugador mirando hacia donde mira; armada
+  // (armMs) tiende un sensor de sensorLen m desde su emisor (sensorHeight m sobre el suelo) y estalla cuando un
+  // enemigo lo cruza. Daño dirigido: cono de coneDeg hacia delante hasta radius y un rebufo de backDamage a backRadius
+  'glb:landmine': { kind: 'mine', place: 'claymore', fuseMs: 0, radius: 6, damage: 135, coneDeg: 60, backRadius: 1.5, backDamage: 40, armMs: 1500, sensorLen: 3.5, sensorHeight: 0.17, maxCarry: 2, maxPlanted: 2 },
   rocket: { kind: 'frag', fuseMs: 6000, radius: 5.5, damage: 130, speed: 58, gravity: 1.5, impact: true },
   // Armas del Halcón MQ-X (shared/drones.js): guiadas por láser hasta el punto marcado (picada del Javelin)
   uav_missile: { kind: 'frag', fuseMs: 15000, radius: 6.5, damage: 150, speed: 85, impact: true, guided: true },
@@ -662,9 +679,22 @@ export function computeFallDamage(fallDistance, cfg = FALL_DAMAGE_CONFIG) {
 }
 
 export const HEAL_CONFIG = {
-  durationMs: 2000,    // 2.0 segundos canalizados aplicando botiquín o venda
-  moveSpeedMult: 0.45  // Velocidad reducida durante el vendaje
+  durationMs: 2000,    // respaldo (objeto desconocido); cada objeto tiene la suya en durationByItem
+  // Canalizado por objeto (ms): la venda da sus vueltas y el botiquín se abre, se pincha y se cierra sin prisa
+  durationByItem: Object.freeze({ bandage: 3000, medkit: 4000 }),
+  moveSpeedMult: 0.45  // Velocidad reducida durante el vendaje (toda la curación)
 };
+
+/**
+ * Lo que dura curarse con `item` ('bandage' | 'medkit'; ms). El servidor la usa para healingUntil y la envía en
+ * HEAL_STARTED; el cliente, para los avatares de los demás y como respaldo.
+ * @param {string | null | undefined} item
+ * @returns {number}
+ */
+export function healDurationMs(item) {
+  const byItem = /** @type {Record<string, number>} */ (HEAL_CONFIG.durationByItem);
+  return (item && byItem[item]) || HEAL_CONFIG.durationMs || 2000;
+}
 
 export const SLIDE_CONFIG = {
   durationSec: 0.9,

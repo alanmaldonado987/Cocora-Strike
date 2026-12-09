@@ -13,6 +13,7 @@ const SHELL_CAPACITY = 40;
 const SMOKE_POOL = 72;
 const CHIP_CAPACITY = 120;
 const SPARK_POOL = 24;
+const PENDING_POOL = 24; // vainas demoradas (cerrojo, corredera) a la espera
 const CASING_LIFE = 9; // s que una vaina queda en el suelo
 const CASING_FADE = 1.2; // s del final en que se encoge hasta desaparecer
 const MAX_FX_DISTANCE = 90;
@@ -24,11 +25,11 @@ const CASINGS = {
   smg: { r: 0.0048, l: 0.019 },
   assault_rifle: { r: 0.0052, l: 0.045 },
   rifle: { r: 0.0058, l: 0.039 },
-  // Cerrojo: la vaina sale al accionarlo, no al disparar
+  // Cerrojo: la vaina sale al accionarlo, no al disparar (en primera persona con el pack manda su clip: casingDelay)
   sniper: { r: 0.0068, l: 0.064, delay: 0.42 },
   lmg_m60: { r: 0.0058, l: 0.051 },
   hmg_m2: { r: 0.0095, l: 0.099 },
-  // Corredera: el cartucho sale al bombear
+  // Corredera: el cartucho sale al bombear (ídem)
   shotgun: { shell: true, r: 0.0105, l: 0.068, delay: 0.27 },
   // Revólver: no expulsa al disparar; los seis casquillos caen juntos al abrir el tambor (emitDrop)
   revolver: { r: 0.0048, l: 0.029, noEject: true }
@@ -54,6 +55,8 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
+const _pm = new THREE.Vector3();
+const _pf = new THREE.Vector3();
 
 function smokeTexture() {
   const c = document.createElement('canvas');
@@ -179,9 +182,18 @@ export function createGunFx(scene, getMap, getViewer) {
 
   /**
    * Un disparo: humo en la boca del cañón y una vaina expulsada hacia la derecha.
-   * @param {{ weapon: string, muzzle: {x:number,y:number,z:number}, forward: {x:number,y:number,z:number} }} shot
+   * casingDelay: demora (s) de la vaina según el pack de primera persona en mano (client/js/player/packCasing.js:
+   * al bombear, al echar atrás el cerrojo, tras la vaina que anima el propio pack); null/undefined = la del arma;
+   * negativa (PACK_NO_CASING) = sin vaina (el pack no reprodujo el disparo).
+   * view: cámara de primera persona del tirador: la vaina demorada sale de donde esté el arma al expulsarla (la boca y
+   * la dirección se guardan respecto a la cámara), no de donde estaba al disparar.
+   * smoke / smokeScale: dónde nace el humo y su tamaño (primera persona apuntando: centrado bajo la cruz y más tenue,
+   * muzzleProject.muzzleSmokeOrigin); sin dar, en la boca y entero.
+   * @param {{ weapon: string, muzzle: {x:number,y:number,z:number}, forward: {x:number,y:number,z:number},
+   *   casingDelay?: number | null, view?: THREE.Camera | null, smoke?: {x:number,y:number,z:number} | null,
+   *   smokeScale?: number }} shot
    */
-  function emitShot({ weapon, muzzle, forward }) {
+  function emitShot({ weapon, muzzle, forward, casingDelay = null, view = null, smoke = null, smokeScale = 1 }) {
     if (!muzzle || !forward) return;
     const viewer = getViewer();
     if (viewer && Math.hypot(muzzle.x - viewer.x, muzzle.y - viewer.y, muzzle.z - viewer.z) > MAX_FX_DISTANCE) return;
@@ -195,25 +207,60 @@ export function createGunFx(scene, getMap, getViewer) {
     const rz = fx / rl;
 
     // Humo: un soplo rápido hacia delante y volutas que suben despacio
-    const amount = SMOKE[weapon] ?? 0.7;
+    const amount = (SMOKE[weapon] ?? 0.7) * (smokeScale > 0 ? smokeScale : 1);
+    const s = smoke || muzzle;
     if (amount > 0) {
-      spawnSmoke(muzzle.x + fx * 0.05, muzzle.y + fy * 0.05, muzzle.z + fz * 0.05, fx * 1.6, fy * 1.6 + 0.25, fz * 1.6, 0.05 * amount, 0.32 * amount, 0.55, 0.5);
-      spawnSmoke(muzzle.x, muzzle.y, muzzle.z, fx * 0.25 + (Math.random() - 0.5) * 0.15, 0.45, fz * 0.25, 0.04 * amount, 0.42 * amount, 1.3 + Math.random() * 0.5, 0.32);
+      spawnSmoke(s.x + fx * 0.05, s.y + fy * 0.05, s.z + fz * 0.05, fx * 1.6, fy * 1.6 + 0.25, fz * 1.6, 0.05 * amount, 0.32 * amount, 0.55, 0.5);
+      spawnSmoke(s.x, s.y, s.z, fx * 0.25 + (Math.random() - 0.5) * 0.15, 0.45, fz * 0.25, 0.04 * amount, 0.42 * amount, 1.3 + Math.random() * 0.5, 0.32);
     }
 
     // Vaina: sale de la ventana de expulsión (un poco atrás de la boca), hacia la derecha y arriba
     const cfg = CASINGS[weapon];
     if (!cfg || cfg.noEject) return;
-    if (cfg.delay) {
-      // Cerrojo o corredera: sale un momento después, al accionarlos
-      pending.push({ t: cfg.delay, cfg, muzzle: { x: muzzle.x, y: muzzle.y, z: muzzle.z }, f: { x: fx, y: fy, z: fz }, r: { x: rx, z: rz }, weapon });
+    if (casingDelay !== null && casingDelay < 0) return;
+    const delay = casingDelay ?? cfg.delay ?? 0;
+    if (delay > 0) {
+      // Cerrojo o corredera: sale un momento después, al accionarlos (pool fijo; lleno, se recicla el más viejo)
+      const p = pending[pendingNext];
+      pendingNext = (pendingNext + 1) % PENDING_POOL;
+      p.active = true;
+      p.t = delay;
+      p.cfg = cfg;
+      p.weapon = weapon;
+      p.view = view;
+      _pm.set(muzzle.x, muzzle.y, muzzle.z);
+      _pf.set(fx, fy, fz);
+      if (view) {
+        view.updateMatrixWorld();
+        view.worldToLocal(_pm);
+        _pf.transformDirection(view.matrixWorldInverse);
+      }
+      p.mx = _pm.x;
+      p.my = _pm.y;
+      p.mz = _pm.z;
+      p.fx = _pf.x;
+      p.fy = _pf.y;
+      p.fz = _pf.z;
       return;
     }
     ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz);
   }
 
   /** Cerrojos y correderas pendientes (la vaina sale al accionarlos). */
-  const pending = [];
+  const pending = Array.from({ length: PENDING_POOL }, () => ({ active: false, t: 0, cfg: null, weapon: '', view: null, mx: 0, my: 0, mz: 0, fx: 0, fy: 0, fz: 0 }));
+  let pendingNext = 0;
+
+  /** Expulsa una vaina pendiente: con cámara, desde la boca y la dirección de ahora respecto a ella. */
+  function ejectPending(p) {
+    _pm.set(p.mx, p.my, p.mz);
+    _pf.set(p.fx, p.fy, p.fz);
+    if (p.view) {
+      p.view.localToWorld(_pm);
+      _pf.transformDirection(p.view.matrixWorld);
+    }
+    const rl = Math.hypot(_pf.z, _pf.x) || 1;
+    ejectCasing(p.cfg, p.weapon, _pm, _pf.x, _pf.y, _pf.z, -_pf.z / rl, _pf.x / rl);
+  }
 
   function ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz) {
     const back = weapon === 'pistol' ? 0.12 : 0.32;
@@ -339,12 +386,14 @@ export function createGunFx(scene, getMap, getViewer) {
 
   function update(dt) {
     const map = getMap();
-    for (let i = pending.length - 1; i >= 0; i--) {
+    for (let i = 0; i < PENDING_POOL; i++) {
       const it = pending[i];
+      if (!it.active) continue;
       it.t -= dt;
       if (it.t > 0) continue;
-      pending.splice(i, 1);
-      ejectCasing(it.cfg, it.weapon, it.muzzle, it.f.x, it.f.y, it.f.z, it.r.x, it.r.z);
+      it.active = false;
+      ejectPending(it);
+      it.view = null;
     }
     stepCasings(casings, dt, map);
     stepCasings(shells, dt, map);
@@ -384,7 +433,10 @@ export function createGunFx(scene, getMap, getViewer) {
   }
 
   function clear() {
-    pending.length = 0;
+    for (const p of pending) {
+      p.active = false;
+      p.view = null;
+    }
     casings.clear();
     shells.clear();
     chips.clear();

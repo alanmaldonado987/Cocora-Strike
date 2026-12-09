@@ -26,7 +26,7 @@ import { ERA_COLLISION_PROXY } from '../../shared/map/eraCollisionProxy.data.js'
 import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE, canSuppress } from '../../shared/suppressor.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
-const CATALOG_COPIES = { lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, mortar_60mm: 3, tatuco: 3, throwable: 3 };
+const CATALOG_COPIES = { fists: 1, pistol: 3, revolver: 3, shotgun: 3, smg: 3, assault_rifle: 3, rifle: 3, sniper: 2, lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, mortar_60mm: 3, tatuco: 3, throwable: 3 };
 
 /**
  * Todo el catálogo como botín: cada variante de cada ranura (armas blancas, armas de fuego, pesadas y lanzables).

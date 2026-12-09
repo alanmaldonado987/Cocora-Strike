@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { createArmasV1WeaponMesh } from '/Modelos%203D/armasV1.js';
-import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, getWeaponVariant } from '/shared/weaponVariants.js';
 import { createWeaponVariantMesh } from './weaponVariants.js';
 import {
   WEAPONS,
@@ -20,8 +20,11 @@ import {
   hasLineOfSight,
   PLAYER_STATE,
   MOVE_MODE,
-  DEPLOY_CONFIG
+  DEPLOY_CONFIG,
+  CAMERA_FEEL_CONFIG,
+  EXPLOSIVES
 } from '/shared/mapData.js';
+import { getSettings } from '../core/settings.js';
 import { DeployAimPreview } from './deployAim.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { createJavelinLock, findLockCandidate, stepJavelinLock } from '/shared/javelinLock.js';
@@ -38,11 +41,14 @@ import {
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
 import { planReload } from '/shared/reloadPlan.js';
+import { claimShotVisual, muzzleSmokeOrigin } from './muzzleProject.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
 const ROCKET_SCOPE_WEAPON = 'rocket_launcher';
 const ROCKET_SCOPE_SIGHT = 'x2_5';
+/** M2 emplazada por el alza: parte del retroceso de la vista que queda (el trípode se lleva el resto). */
+const MOUNT_RECOIL = 0.35;
 
 const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
@@ -52,6 +58,41 @@ const _fireEye = new THREE.Vector3();
 const _fireTmp = new THREE.Vector3();
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
+const _fxQuat = new THREE.Quaternion();
+const _fxSmoke = new THREE.Vector3();
+const _fxEye = new THREE.Vector3();
+const _fxUp = new THREE.Vector3();
+/**
+ * Efectos de un disparo propio (onShotFx): un solo objeto reutilizado. smoke / smokeScale: dónde nace el humo y su tamaño
+ * en primera persona (muzzleProject.muzzleSmokeOrigin: al apuntar, centrado bajo la cruz); null = en la boca, entero.
+ */
+const _fxShot = {
+  weapon: '',
+  muzzle: _fxMuzzle,
+  forward: _fireCamDir,
+  casingDelay: /** @type {number | null} */ (null),
+  view: /** @type {THREE.Camera | null} */ (null),
+  smoke: /** @type {THREE.Vector3 | null} */ (null),
+  smokeScale: 1
+};
+/**
+ * Disparos propios en primera persona a la espera del eco del servidor: boca, cámara y apuntado del instante del
+ * disparo (t < 0 = libre). main.js los usa para el inicio de la trazadora (muzzleProject.tracerVisualStart).
+ * eye: posición de la cámara (con el balanceo y el resorte de agacharse; el origen que se manda no los lleva).
+ */
+const _shotVisuals = Array.from({ length: 8 }, () => ({
+  t: -1,
+  weapon: '',
+  ox: 0,
+  oy: 0,
+  oz: 0,
+  eye: new THREE.Vector3(),
+  muzzle: new THREE.Vector3(),
+  forward: new THREE.Vector3(),
+  up: new THREE.Vector3(),
+  ads: 0
+}));
+let _shotVisualCursor = 0;
 
 const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   origin: { x: 0, y: 0, z: 0 },
@@ -197,7 +238,6 @@ export const weaponMethods = {
     this.trySwitchWeapon(next);
   },
 
-  /** Tecla 8: pasa a la siguiente arma pesada que se tenga (ametralladoras, lanzacohetes, morteros). */
   /**
    * Teclas 2 (una mano) y 3 (dos manos / pesada): saca el arma de ese grupo. Normalmente se lleva una sola; con todo
    * el arsenal (práctica, «Arsenal completo») pulsar otra vez pasa a la siguiente del grupo.
@@ -218,7 +258,11 @@ export const weaponMethods = {
 
   /** Tecla 4: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
   selectOrCycleThrowable() {
-    const owned = WEAPON_VARIANTS.throwable.map((v) => v.id).filter((t) => (this.throwables?.[t] || 0) > 0);
+    if (this.throwPending && !this.throwPending.sent) return; // el que se está lanzando es el que sale (grenadeThrow.js)
+    // El C4 sigue en la lista con cargas puestas aunque no quede ninguno en la mochila (su detonador)
+    const owned = WEAPON_VARIANTS.throwable
+      .map((v) => v.id)
+      .filter((t) => (this.throwables?.[t] || 0) > 0 || (EXPLOSIVES[t]?.remote && (this.plantedCharges || 0) > 0));
     if (owned.length === 0) return;
     const current = this.weaponSkins?.throwable;
     if (this.equipped === 'throwable' || !owned.includes(current)) {
@@ -234,9 +278,11 @@ export const weaponMethods = {
 
   trySwitchWeapon(weaponId) {
     if (!this.weapons[weaponId]?.unlocked || this.equipped === weaponId) return;
+    this.flushPendingThrow?.(); // un lanzamiento a medio gesto sale antes que el cambio (grenadeThrow.js)
     this.equipped = weaponId;
     this.audio?.playSelect?.();
     this.reloading = false;
+    this.audio?.cancelReload?.(); // la recarga que sonaba se corta con el cambio
     this.fireCadenceState.burstActive = false;
     this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec, 0.08);
     this.setEquippedWeaponVisual(weaponId, false);
@@ -253,6 +299,7 @@ export const weaponMethods = {
 
     // Mismo plan que el servidor (táctica o en vacío, revólver, cartucho a cartucho): duración y coreografía
     const plan = planReload(this.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
+    this.interruptEmote?.(); // recargar corta el baile (player/emotes.js; el servidor también)
     this.reloading = true;
     this.fireCadenceState.burstActive = false;
     this.reloadStart = performance.now();
@@ -261,7 +308,7 @@ export const weaponMethods = {
     this.reloadWeapon = this.equipped;
     // Revólver: los casquillos gastados caen juntos al abrir el tambor y expulsarlos
     this.casingDropPending = plan.kind === 'revolver' ? wSpec.magSize - wState.mag : 0;
-    this.audio.playReload(this.equipped);
+    this.audio.playReload(this.equipped, plan);
     this.onReloadRequest?.();
   },
 
@@ -271,7 +318,9 @@ export const weaponMethods = {
       this.casingDropPending = 0;
       return;
     }
-    if (this.reloadProgressNow() < 0.36) return;
+    // Con el pack del revólver, cuando su extractor los empuja (packCasing.js); si no, a ~1/3 de la recarga
+    const packAt = this.viewMode === 'first' ? this.fpRig.casingDropProgress?.('revolver') : null;
+    if (this.reloadProgressNow() < (packAt ?? 0.36)) return;
     const count = this.casingDropPending;
     this.casingDropPending = 0;
     if (!this.onCasingDrop || count <= 0) return;
@@ -300,6 +349,7 @@ export const weaponMethods = {
     this.fpRig.piggyOn = this.usingPiggyback();
     this.fpRig.setSuppressor?.(this.equipped, this.isSuppressorActive());
     this.fpRig.cooking = this.grenadeCookStart != null;
+    this.syncThrowRig?.(); // reloj del gesto de lanzar (grenadeThrow.js), antes del update del viewmodel
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     if (this.casingDropPending > 0) this.dropRevolverCasings();
@@ -313,6 +363,7 @@ export const weaponMethods = {
       (wState?.mag || 0) > 0
     ) {
       this.reloading = false;
+      this.audio?.cancelReload?.();
     }
     const canShootNow =
       this.alive &&
@@ -324,6 +375,13 @@ export const weaponMethods = {
 
     const pressed = this.pendingShotPress;
     this.pendingShotPress = false;
+
+    // Otra arma que no fija: fuera el fijado del Javelin y su retícula (antes quedaba en pantalla con el mortero, que sale
+    // por su rama antes de llegar aquí abajo)
+    if (!wSpec?.lockOn && this.javelinLock) {
+      this.javelinLock = null;
+      this.onJavelinLock?.(null);
+    }
 
     // Mortero y tatuco: se emplazan (clic derecho), se apunta a un punto del terreno y se carga por la boca
     if (wSpec?.deploy === 'mortar') {
@@ -350,9 +408,6 @@ export const weaponMethods = {
         stepFireAccumulator(this.fireCadenceState, dt, false, false, (wSpec.fireRateMs || 200) / 1000, false);
         return;
       }
-    } else if (this.javelinLock) {
-      this.javelinLock = null;
-      this.onJavelinLock?.(null);
     }
 
     if (!canShootNow) {
@@ -405,7 +460,7 @@ export const weaponMethods = {
       const left = this.throwables?.[type] || 0;
       if (left <= 0) return false;
       this.throwables = { ...this.throwables, [type]: left - 1 };
-      this.audio?.playThrow?.({ pin: !(this.grenadeCookFuseMs > 0) }); // el seguro ya sonó al cocinar
+      this.audio?.playThrow?.({ pin: !(this.grenadeCookFuseMs > 0), type }); // el seguro ya sonó al cocinar
     } else if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
         this.tryReload();
@@ -431,6 +486,9 @@ export const weaponMethods = {
       : PLAYER_EYE_HEIGHT;
     _fireShotOrigin.set(camX, camY + eyeH, camZ);
     _fireAimDir.copy(_fireCamDir);
+    // M2 emplazada por el alza: la bala sale del ojo tras el alza (la cámara), así va adonde marca la mira
+    const mounted = this.isMountFp?.() === true;
+    if (mounted) this.camera.getWorldPosition(_fireShotOrigin);
 
     const sniperAds = this.isSniperScoped();
     if (this.viewMode === 'third' && !sniperAds) {
@@ -471,6 +529,9 @@ export const weaponMethods = {
 
     // Retroceso visual impulsado por resorte con retorno suave (tras emitir el rayo actual)
     // Patrón por arma: patada vertical, deriva lateral, primer disparo, trepada en ráfaga (shared/recoil.js)
+    // (la M2 en su trípode: el trípode se lleva casi todo; la vista tiembla y sube poco)
+    const recoilPitch0 = this.recoilState.targetPitch;
+    const recoilYaw0 = this.recoilState.targetYaw;
     if (wSpec.recoilPattern) {
       applyRecoilShot(this.recoilState, wSpec.recoilPattern, this.aimingZoom, this.isCrouching, Math.random() * 2 - 1);
     } else {
@@ -480,22 +541,58 @@ export const weaponMethods = {
       this.recoilState.targetYaw = Math.max(-0.10, Math.min(0.10, this.recoilState.targetYaw + yawJitter));
     }
 
+    if (mounted) {
+      this.recoilState.targetPitch = recoilPitch0 + (this.recoilState.targetPitch - recoilPitch0) * MOUNT_RECOIL;
+      this.recoilState.targetYaw = recoilYaw0 + (this.recoilState.targetYaw - recoilYaw0) * MOUNT_RECOIL;
+      this.m2MountShake = 1;
+    }
+
     const suppressed = this.isSuppressorActive();
     this.avatar?.triggerFireEffect(suppressed);
     this.fpRig.triggerFire(this.equipped, suppressed);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
-      if (this.viewMode === 'first') {
-        // El arma de primera persona está abajo a la derecha de la vista: la boca, ~0.8 m por delante
-        _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
-        this.camera.getWorldPosition(_fxMuzzle);
-        _fxMuzzle.addScaledVector(_fireCamDir, 0.8).addScaledVector(_fxRight, 0.13);
-        _fxMuzzle.y -= 0.13;
+      let casingDelay = null;
+      _fxShot.smoke = null;
+      _fxShot.smokeScale = 1;
+      if (this.viewMode === 'first' && !mounted) {
+        // La boca real del arma del viewmodel (reproyectada al mundo); si no se puede, el desfase fijo de antes
+        const seen = this.getFirstPersonMuzzle(_fxMuzzle);
+        // Humo: en cadera de la boca; apuntando, centrado bajo la cruz con cualquier mira (también las de máscara, que
+        // no dibujan el arma: antes salía del desfase fijo, a un lado del círculo) y más tenue con aumentos
+        this.camera.getWorldPosition(_fxEye);
+        _fxUp.set(0, 1, 0).applyQuaternion(this.camera.getWorldQuaternion(_fxQuat));
+        // Aumentos de ahora: el campo de visión de cadera frente al de la cámara (miras, zoom del francotirador)
+        const hipFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov;
+        const mag = Math.max(1, Math.tan((hipFov * Math.PI) / 360) / Math.tan((this.camera.fov * Math.PI) / 360));
+        const ads = seen ? this.fpRig.adsBlend || 0 : Math.max(this.fpRig.adsBlend || 0, this.aimingZoom ? 1 : 0);
+        _fxShot.smokeScale = muzzleSmokeOrigin(_fxEye, _fireCamDir, _fxUp, seen ? _fxMuzzle : null, ads, this.aimingZoom ? mag : 1, _fxSmoke);
+        _fxShot.smoke = _fxSmoke;
+        if (seen) {
+          this.rememberShotVisual(_fireShotOrigin, _fxMuzzle, _fireCamDir);
+        } else {
+          _fxRight.crossVectors(_fireCamDir, this.camera.up).normalize();
+          this.camera.getWorldPosition(_fxMuzzle);
+          _fxMuzzle.addScaledVector(_fireCamDir, 0.8).addScaledVector(_fxRight, 0.13);
+          _fxMuzzle.y -= 0.13;
+        }
+        // Vaina al ritmo del pack en mano (bombeo, cerrojo, vaina animada por el propio pack)
+        casingDelay = this.fpRig.casingDelay?.(this.equipped) ?? null;
       } else if (this.avatar?.getMuzzleWorldPosition) {
-        this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fxMuzzle);
+        this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fxMuzzle, true);
+        // Por el alza de la M2: humo más tenue, que no tape el blanco, y sin vaina delante de la mira (la M2 las
+        // expulsa hacia abajo, bajo el cajón: fuera de la vista)
+        if (mounted) {
+          _fxShot.smokeScale = 0.45;
+          casingDelay = -1;
+        }
       } else {
         _fxMuzzle.copy(_fireShotOrigin);
       }
-      this.onShotFx({ weapon: this.equipped, muzzle: _fxMuzzle, forward: _fireCamDir });
+      // view: en primera persona la vaina demorada sale de la ventana de expulsión de ese momento (sigue a la cámara)
+      _fxShot.weapon = this.equipped;
+      _fxShot.casingDelay = casingDelay;
+      _fxShot.view = this.viewMode === 'first' && !mounted ? this.camera : null;
+      this.onShotFx(_fxShot);
     }
 
     const slot = _shotPayloadPool[_shotPayloadCursor];
@@ -518,6 +615,7 @@ export const weaponMethods = {
     }
     slot.sup = suppressed;
     this.onShootRequest?.(slot);
+    this.emitLocalLaunch?.(slot, wSpec); // primera persona: el proyectil sale de la mano o del cohete (grenadeThrow.js)
     slot.target = undefined;
     slot.lockId = undefined;
     return true;
@@ -625,7 +723,14 @@ export const weaponMethods = {
       this.tryReload();
       return;
     }
-    if (!this.deployAim?.valid) return;
+    if (!this.deployAim?.valid) {
+      // Algo encima de la boca: la granada chocaría antes de armarse (fallida); no se suelta
+      if (this.deployAim?.noClearance && now - (this.lastDeployHintAt || 0) > DEPLOY_HINT_MS) {
+        this.lastDeployHintAt = now;
+        this.onDeployHint?.('Sin espacio encima de la boca: emplázalo a cielo abierto');
+      }
+      return;
+    }
     this.deployDrop = { at: now + DEPLOY_CONFIG.dropSec * 1000, target: this.deployAim.target.clone() };
     this.deployNextShotAt = now + Math.max(wSpec.fireRateMs || 0, DEPLOY_CONFIG.dropSec * 1000 + 200);
     if (this.isHealing) this.cancelClientHeal(true);
@@ -730,6 +835,46 @@ export const weaponMethods = {
     return true;
   },
 
+  /**
+   * Guarda la boca, la cámara y el apuntado del disparo propio en primera persona hasta que llegue su eco del servidor.
+   * @param {THREE.Vector3} origin origen que se manda (el ojo)
+   * @param {THREE.Vector3} muzzle boca proyectada al mundo
+   * @param {THREE.Vector3} forward dirección de la cámara
+   */
+  rememberShotVisual(origin, muzzle, forward) {
+    const s = _shotVisuals[_shotVisualCursor];
+    _shotVisualCursor = (_shotVisualCursor + 1) % _shotVisuals.length;
+    s.t = performance.now();
+    s.weapon = this.equipped;
+    s.ox = origin.x;
+    s.oy = origin.y;
+    s.oz = origin.z;
+    this.camera.getWorldPosition(s.eye);
+    s.muzzle.copy(muzzle);
+    s.forward.copy(forward);
+    s.up.set(0, 1, 0).applyQuaternion(this.camera.getWorldQuaternion(_fxQuat));
+    s.ads = this.fpRig.adsBlend || 0;
+  },
+
+  /**
+   * El disparo propio guardado que corresponde a un eco del servidor (lo libera, y descarta los más viejos sin eco), o
+   * null. El objeto devuelto vale hasta el siguiente disparo.
+   * @param {{x:number,y:number,z:number}} origin
+   * @param {{x:number,y:number,z:number}} end impacto del eco
+   * @param {string} weapon
+   */
+  takeShotVisual(origin, end, weapon) {
+    const i = claimShotVisual(_shotVisuals, origin, end, weapon, performance.now());
+    return i < 0 ? null : _shotVisuals[i];
+  },
+
+  /** Boca del arma de primera persona en el mundo (fogonazo y origen visual de la trazadora); false si no se ve. */
+  getFirstPersonMuzzle(out) {
+    if (this.viewMode !== 'first') return false;
+    this.camera.updateMatrixWorld();
+    return Boolean(this.fpRig.getMuzzleWorld?.(out, this.camera));
+  },
+
   /** ¿El arma en mano (u otra) dispara silenciada ahora? */
   isSuppressorActive(weaponId = this.equipped) {
     this.ensureSightState();
@@ -767,9 +912,10 @@ export const weaponMethods = {
     return true;
   },
 
-  /** ¿El francotirador en mano es el clásico (v1), con la telescópica de cazador 3-9x? */
+  /** ¿El francotirador en mano trae la telescópica de cazador 3-9x de fábrica (marca factoryScope de su variante)? */
   hasHunterScope() {
-    return this.weaponSkins?.sniper === 'v1';
+    const id = this.weaponSkins?.sniper ?? DEFAULT_WEAPON_SKINS.sniper;
+    return getWeaponVariant('sniper', id)?.factoryScope === 'hunter_scope';
   },
 
   /** Niveles de zoom de la óptica del francotirador: 8x/16x, o 3x/6x/9x con la de cazador. */
@@ -850,6 +996,15 @@ export const weaponMethods = {
         info.color = '#f8fafc';
         info.label = 'ÓPTICA DEL LANZACOHETES';
         info.zoomLabel = '2.5x';
+      } else if (this.equipped === 'javelin') {
+        // Javelin (tarea 18): se apunta mirando por la unidad de mando (CLU), con su vista térmica verde; antes se veía
+        // la caja negra del CLU tapando media pantalla. Las esquinas del fijado van encima (ui/javelinHud.js)
+        info.mode = 'scope';
+        info.reticle = 'box';
+        info.color = '#d1fae5';
+        info.nv = true;
+        info.label = 'UNIDAD DE MANDO JAVELIN';
+        info.zoomLabel = '4x';
       } else if (s.piggyback && this.piggybackOn && this.viewMode === 'first') {
         // Mira doble apuntando por el micro punto rojo de encima: punto en su vidrio, sin máscara
         const p = SIGHTS[s.piggyback];

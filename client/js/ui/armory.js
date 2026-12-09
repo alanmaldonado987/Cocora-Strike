@@ -11,13 +11,13 @@ import { createWeaponVariantMesh, createArsenalPreviewMesh } from '../player/wea
 const STORAGE_KEY = 'cocora.weaponSkins';
 const TABS = [
   ['fists', 'Machete'],
-  ['pistol', '9 mm'],
+  ['pistol', 'Makarov'],
   ['revolver', '.357'],
-  ['shotgun', '12G'],
-  ['smg', 'MP-9'],
-  ['assault_rifle', 'M4-T'],
-  ['rifle', 'AK-M'],
-  ['sniper', '.338'],
+  ['shotgun', '870'],
+  ['smg', 'MP5'],
+  ['assault_rifle', 'M4A1'],
+  ['rifle', 'AK-47'],
+  ['sniper', 'AWM'],
   ['arsenal', 'Arsenal']
 ];
 
@@ -102,7 +102,7 @@ export function createArmory({ onChange }) {
     for (const v of list) {
       const li = document.createElement('li');
       li.className = 'armory-item' + (v.id === selected ? ' selected' : '');
-      const tag = v.source === 'v2' ? 'v2' : v.source === 'v1' ? 'v1' : v.source === 'glb' ? 'GLB' : v.source === 'melee' ? 'Forja' : 'Clásico';
+      const tag = v.source === 'glb' ? 'GLB' : 'Clásico'; // fuentes: 'glb' o 'cafetero' (shared/weaponVariants.js)
       li.innerHTML = `<span class="armory-name"></span><span class="armory-tag">${tag}</span>`;
       li.querySelector('.armory-name').textContent = v.label;
       li.addEventListener('click', () => select(v));

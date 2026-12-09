@@ -45,7 +45,7 @@ function findFlatSpot(m) {
 test('granada: qué explosivos se cocinan (mecha y rebote) y cuánto queda de mecha', () => {
   assert.ok(canCookExplosive(EXPLOSIVES['v2:granada-fragmentacion']));
   assert.ok(canCookExplosive(EXPLOSIVES['v2:granada-aturdidora']));
-  assert.ok(canCookExplosive(EXPLOSIVES['v2:casera-tuberia']));
+  assert.ok(canCookExplosive(EXPLOSIVES['v2:bomba-tubo']));
   assert.ok(!canCookExplosive(EXPLOSIVES['v2:granada-humo']), 'el humo no');
   assert.ok(!canCookExplosive(EXPLOSIVES['v2:molotov']), 'el molotov estalla al impactar');
   assert.ok(!canCookExplosive(EXPLOSIVES['glb:landmine']), 'la mina no tiene mecha');

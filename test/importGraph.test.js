@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKIP_DIRS = new Set(['node_modules', 'Animación v1', 'Animación v2', 'Armas v1', 'Armas v2', 'Aviones v1', 'e2e']);
+const SKIP_DIRS = new Set(['node_modules', 'Animación v1', 'Animación v2', 'Armas v1', 'Aviones v1', 'e2e']);
 
 function listJsFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

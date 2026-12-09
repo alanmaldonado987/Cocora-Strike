@@ -22,12 +22,16 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
+import { remoteHealDone } from '../player/healTimeline.js';
+import { reviveTargetIdOf, syncReviveTarget } from '../player/reviveTarget.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
 const _lodProjView = new Matrix4();
 const _lodSphere = new Sphere(undefined, 1.3);
 const _plateWorldPos = new Vector3();
+/** ms de creación de avatares por instantánea (el primero siempre entra): ~2-4 avatares; el resto, en las siguientes. */
+export const AVATAR_CREATE_BUDGET_MS = 10;
 
 // Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
 // Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
@@ -51,6 +55,8 @@ export class NetworkManager {
     this.callbacks = callbacks;
     this.socket = window.io();
     this.selfId = null;
+    /** Jugador local como compañero que otro reanima: () => { avatar, alive } (main.js) o null. */
+    this.localReviveTarget = null;
 
     this.remotePlayers = new Map();
     this.serverClock = new ServerClock();
@@ -198,9 +204,8 @@ export class NetworkManager {
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
       if (shooterEntry) {
-        // Explosivo lanzado: gesto por encima del hombro (o agacharse a plantar la mina); el resto, efecto de disparo
-        if (data.weapon === 'throwable') shooterEntry.avatar.triggerThrow?.(EXPLOSIVES[shooterEntry.weaponSkins?.throwable]?.kind);
-        else shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed));
+        // (los explosivos no llegan como disparo: su gesto va por PLAYER_THREW)
+        if (data.weapon !== 'throwable') shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed));
       }
       this.callbacks.onShotFired?.(data);
     });
@@ -276,6 +281,18 @@ export class NetworkManager {
       this.callbacks.onStunned?.(data);
     });
 
+    // Alguien lanzó o colocó un explosivo (tarea 17): su avatar se agacha a colocar (Claymore, C4 apretado) o lanza
+    s.on(S2C.PLAYER_THREW, (data) => {
+      const e = this.remotePlayers.get(data?.playerId);
+      const cfg = EXPLOSIVES[data?.type];
+      if (e && cfg) e.avatar.triggerThrow?.(data.placed ? 'mine' : cfg.kind);
+    });
+
+    // Alguien pulsó su detonador de C4 (tarea 17): su avatar lo saca y lo pulsa (main.js onExplosiveDetonator)
+    s.on(S2C.EXPLOSIVE_DETONATOR, (data) => {
+      this.callbacks.onExplosiveDetonator?.(data);
+    });
+
     s.on(S2C.GAME_OVER, (data) => {
       this.callbacks.onGameOver?.(data);
     });
@@ -312,17 +329,24 @@ export class NetworkManager {
 
     for (const [id, entry] of this.remotePlayers.entries()) {
       if (!activeIds.has(id)) {
+        this.callbacks.onRemoteGone?.(entry); // su sonido de curarse, si sonaba
         entry.avatar.root.removeFromParent();
         entry.avatar.dispose?.();
         this.remotePlayers.delete(id);
       }
     }
 
+    // Avatares nuevos de una vez (28 muñecos de práctica al aterrizar, toda la sala al empezar): con un presupuesto por
+    // instantánea; los que no caben se crean con las siguientes (20 por segundo) en vez de congelar un fotograma
+    const createStart = performance.now();
+    let created = 0;
     for (const [id, pData] of Object.entries(playersObj)) {
       if (id === this.selfId) continue;
 
       let entry = this.remotePlayers.get(id);
       if (!entry) {
+        if (created > 0 && performance.now() - createStart > AVATAR_CREATE_BUDGET_MS) continue;
+        created++;
         // Cada rival/aliado se ve con el personaje, paracaídas y apariencia de armas que eligió (viaja en el snapshot)
         const avatar = createVoxelAvatar(
           pData.name,
@@ -378,6 +402,11 @@ export class NetworkManager {
         entry.avatar.setHealth(entry.hp, entry.maxHp);
         entry.equipped = pData.equipped;
         entry.mag = pData.mag;
+        // Curas que lleva (lo último recibido: va por delante de lo que se dibuja; ver applySampledPose)
+        entry.medkits = pData.medkits ?? entry.medkits;
+        entry.bandages = pData.bandages ?? entry.bandages;
+        // Muere o reaparece: sin la venda de antes
+        if (Boolean(pData.alive) !== Boolean(entry.alive)) entry.avatar.clearBandage?.();
         entry.alive = pData.alive;
         // Recarga: el progreso se estima desde que empezó (el servidor solo envía si está recargando)
         if (pData.reloading && !entry.reloading) {
@@ -402,6 +431,13 @@ export class NetworkManager {
       // Modo Equipos: bando y si está reviviendo a un compañero (campos fríos del snapshot)
       entry.team = pData.team || null;
       entry.reviving = Boolean(pData.reviving);
+      // (a quién: el id del compañero; servidores anteriores solo mandaban si se reanimaba)
+      entry.revivingId = reviveTargetIdOf(pData.reviving);
+      // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
+      if (pData.healingItem) {
+        entry.healingItem = pData.healingItem;
+        entry.avatar?.setHealItem?.(pData.healingItem);
+      }
 
       if (!hasTime) entry.buffer.clear();
       entry.buffer.push(t, pData.x, pData.y, pData.z, pData.yaw || 0, pData);
@@ -417,7 +453,22 @@ export class NetworkManager {
     entry.isSliding = Boolean(data.isSliding);
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
-    entry.isHealing = Boolean(data.isHealing);
+    // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
+    const healing = Boolean(data.isHealing);
+    let healDone = false;
+    if (healing) {
+      // Vida y curas del último instante dibujado curándose
+      entry.healHp = data.hp ?? entry.healHp;
+      entry.healItems = (data.medkits ?? 0) + (data.bandages ?? 0);
+    } else if (entry.isHealing) {
+      // Deja de curarse: ¿curó o la cortó? Lo dice lo último recibido (llega antes de lo que se dibuja, ya con la vida
+      // subida o el objeto gastado aunque el servidor quite isHealing un tick antes de curar). Mismo aviso que el
+      // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó)
+      healDone = remoteHealDone(entry);
+      entry.avatar?.setHealDone?.(healDone);
+    }
+    if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing, healDone);
+    entry.isHealing = healing;
     entry.state = data.state;
     entry.vehicleId = data.vehicleId ?? null;
     entry.seat = data.seat ?? -1;
@@ -520,6 +571,9 @@ export class NetworkManager {
           entry.avatar.setLookYawOffset?.(Math.atan2(Math.sin(entry.yaw - vh), Math.cos(entry.yaw - vh)));
         }
       }
+      // Conductor: manos en los mandos del vehículo tal como se dibuja (tarea 16: siguen al volante, al gas, al cíclico)
+      const seatVeh = entry.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(entry.vehicleId) : null;
+      entry.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, entry.seat);
       entry.avatar.setWeapon(entry.equipped);
       updateOverheadPlate(entry.avatar, camera, downedBody ? 'down' : this.relationTo(entry));
 
@@ -603,6 +657,8 @@ export class NetworkManager {
       }
 
       entry.avatar.setDeployLoaded?.(!(entry.mag <= 0));
+      // Reanimando: las manos al pecho del compañero caído y el cuerpo hacia él (soldierAvatar.setReviveTarget)
+      syncReviveTarget(entry.avatar, revivingPose, revivingPose ? this.reviveTargetEntry(entry.revivingId) : null);
       entry.avatar.animate(
         animPhaseToRender,
         entry.state,
@@ -683,6 +739,17 @@ export class NetworkManager {
       entry.avatar.dispose?.();
     }
     this.remotePlayers.clear();
+  }
+
+  /**
+   * Compañero que se reanima, por id: otro jugador remoto o el propio jugador local (localReviveTarget). null si no está.
+   * @param {string | null} id
+   * @returns {{ avatar?: any, alive?: boolean } | null}
+   */
+  reviveTargetEntry(id) {
+    if (!id) return null;
+    if (id === this.selfId) return this.localReviveTarget?.() ?? null;
+    return this.remotePlayers.get(id) ?? null;
   }
 
   sendPlayerState(localPlayer) {
@@ -776,6 +843,11 @@ export class NetworkManager {
   /** Elige qué explosivo lanzable va en la mano (el servidor comprueba que lo tenga). */
   selectThrowable(type) {
     if (type) this.socket.emit(C2S.PLAYER_SELECT_THROWABLE, { type });
+  }
+
+  /** Detonador del C4: estallan todas las cargas pegadas del jugador (el servidor decide cuáles). */
+  detonateCharges() {
+    this.socket?.emit(C2S.PLAYER_DETONATE, {});
   }
 
   requestReload() {

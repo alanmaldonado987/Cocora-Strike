@@ -1,0 +1,585 @@
+{
+  "space": "rig: metros, +Y arriba; la cámara del animador en el origen mirando a -Z; pose de reposo del GLB = idle",
+  "notes": {
+    "pose": "muzzle, sight, rail y weapon.forward/up se midieron en la pose idle (= reposo del GLB, antes de reproducir clips); para seguir el arma mientras se anima, usar weapon.local (espacio del nodo weapon.node) con su matriz de mundo",
+    "scale": "scale = escala uniforme del nodo raíz fp_rig = metros del rig por unidad interna del pack (la de sus huesos y mallas: metresPerUnit x envoltorios de Sketchfab quitados x ajuste a tamaño real por sightRadius); ya aplicada en el GLB, informativa",
+    "camera": "camera.position/quaternion = pose de la cámara del animador en el rig (identidad por construcción); fovDeg = vertical a 16:9 desde hFovDeg"
+  },
+  "arms": {
+    "file": "arms.glb",
+    "title": "fps animated smg",
+    "author": "DJMaesen",
+    "authorUrl": "https://sketchfab.com/bumstrum",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+    "url": "https://sketchfab.com/3d-models/fps-animated-smg-ea3dad7478624495a5a46f40127b0579",
+    "bytes": 463496,
+    "triangles": 13700,
+    "scale": 0.01,
+    "pose": "allanims en 0.000 s (quieto del subfusil)",
+    "weapon": {
+      "node": "smg45",
+      "position": [0.08, -0.2126, -0.2081],
+      "quaternion": [0, 1, 0, 0]
+    },
+    "bones": [
+      "_rootJoint",
+      "L_arm",
+      "L_elbow",
+      "L_wrist",
+      "L_thumb1",
+      "L_thumb2",
+      "L_thumb3",
+      "Joint_3",
+      "L_point1",
+      "L_point2",
+      "L_point3",
+      "Joint_3_2",
+      "L_middle1",
+      "L_middle2",
+      "L_middle3",
+      "Joint_3_3",
+      "L_palm",
+      "L_ring1",
+      "L_ring2",
+      "L_ring3",
+      "Joint_3_4",
+      "L_pink1",
+      "L_pink2",
+      "L_pink3",
+      "Joint_3_5",
+      "R_arm",
+      "R_elbow",
+      "R_wrist",
+      "R_thumb1",
+      "R_thumb2",
+      "R_thumb3",
+      "Joint_3_6",
+      "R_point1",
+      "R_point2",
+      "R_point3",
+      "Joint_3_7",
+      "R_middle1",
+      "R_middle2",
+      "R_middle3",
+      "Joint_3_8",
+      "R_palm",
+      "R_ring1",
+      "R_ring2",
+      "R_ring3",
+      "Joint_3_9",
+      "R_pink1",
+      "R_pink2",
+      "R_pink3",
+      "Joint_3_10"
+    ]
+  },
+  "slots": {
+    "assault_rifle": {
+      "file": "assault_rifle.glb",
+      "title": "M4 - FPS Weapon Animations Pack (v.1)",
+      "author": "BarcodeGames",
+      "authorUrl": "https://sketchfab.com/barcodegames",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef",
+      "bytes": 1149528,
+      "triangles": 14138,
+      "scale": 0.009088721,
+      "clips": {
+        "draw": 1.033,
+        "idle": 1,
+        "fire": 0.8,
+        "reload": 3.633,
+        "reload_empty": 3.767,
+        "holster": 0.567
+      },
+      "camera": {
+        "node": "FPS_Camera_j_01",
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 90,
+        "fovDeg": 58.7,
+        "note": "FBX: distancia focal 18 mm, película 36x24 mm, 960x540; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.0616, -0.0684, -0.6659],
+      "sight": {
+        "rear": [0.0616, -0.0064, -0.1478],
+        "front": [0.0616, -0.0063, -0.5158]
+      },
+      "rail": {
+        "from": [0.0616, -0.0386, -0.1751],
+        "to": [0.0616, -0.0386, -0.2932]
+      },
+      "weapon": {
+        "node": "Main_j_049",
+        "forward": [0, 0, -1],
+        "up": [0, 1, 0],
+        "length": 0.786,
+        "local": {
+          "muzzle": [0.3437147, 1.799675, 51.39527],
+          "rear": [0.3437147, 8.622459, -5.605753],
+          "front": [0.3437147, 8.628555, 34.88399],
+          "rail": {
+            "from": [0.3437147, 5.079407, -2.604727],
+            "to": [0.3437147, 5.079407, 10.39527]
+          }
+        }
+      },
+      "parts": {
+        "magazine": "Mag1_j_050",
+        "magazineSpare": "Mag2_j_051",
+        "bolt": "Bolt_j_052",
+        "boltCatch": "BoltCatch_j_053",
+        "trigger": "Trigger_j_054"
+      }
+    },
+    "fists": {
+      "file": "fists.glb",
+      "title": "knife Animated",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/knife-animated-f3140db917cc43389c14b5b2536c1dc8",
+      "bytes": 740348,
+      "triangles": 16546,
+      "scale": 0.01,
+      "clips": {
+        "draw": 0.366,
+        "idle": 1,
+        "holster": 0.334,
+        "slash": 0.633,
+        "slash2": 0.634,
+        "stab": 0.7,
+        "jab": 0.7
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: root_01 (de donde cuelgan los dos brazos, el punto de la cámara de Unity) está en (0, 9.6, -40.5); encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "melee": {
+        "model": {
+          "file": "weapons/knife_tactical.glb",
+          "length": 0.344,
+          "grip": 0.206
+        },
+        "meshes": ["knife_knife_0"],
+        "impacts": {
+          "slash": 0.117,
+          "slash2": 0.117,
+          "stab": 0.15,
+          "jab": 0.15
+        },
+        "blade": {
+          "node": "knife",
+          "length": 0.344,
+          "local": {
+            "axis": [0, 1, 0],
+            "edge": [0, 0, 1],
+            "pommel": [0, -7.43159, -0.00891],
+            "grip": [0, -0.33316, -0.00891],
+            "guard": [0, 6.76527, -0.00891],
+            "tip": [0, 26.98503, -0.00891]
+          },
+          "rig": {
+            "grip": [0.1709, -0.0451, -0.6049],
+            "guard": [0.1056, -0.0205, -0.5918],
+            "tip": [-0.0803, 0.0495, -0.5545]
+          }
+        }
+      },
+      "weapon": {
+        "node": "knife"
+      },
+      "parts": {}
+    },
+    "fists_combate": {
+      "file": "fists_combate.glb",
+      "title": "knife animated",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/knife-animated-e5db6b73878f4123baa48cea6d9af84c",
+      "bytes": 798000,
+      "triangles": 11452,
+      "scale": 0.01,
+      "clips": {
+        "draw": 0.267,
+        "idle": 1,
+        "holster": 0.2,
+        "slash": 0.633,
+        "slash2": 0.634,
+        "stab": 0.633,
+        "jab": 0.666
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: los hombros están en z -61 (brazos más largos que los del otro cuchillo); encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "melee": {
+        "model": {
+          "file": "weapons/knife_combat.glb",
+          "length": 0.549,
+          "grip": 0.156
+        },
+        "meshes": ["knife_knife_0"],
+        "impacts": {
+          "slash": 0.183,
+          "slash2": 0.15,
+          "stab": 0.19,
+          "jab": 0.083
+        },
+        "blade": {
+          "node": "knife",
+          "length": 0.549,
+          "local": {
+            "axis": [0, 1, 0],
+            "edge": [-1, 0, 0],
+            "pommel": [-0.90686, -11.0532, 0],
+            "grip": [-0.90686, -2.47174, 0],
+            "guard": [-0.90686, 6.10971, 0],
+            "tip": [-0.90686, 43.86812, 0]
+          },
+          "rig": {
+            "grip": [0.2066, -0.1632, -0.5703],
+            "guard": [0.1348, -0.1162, -0.5726],
+            "tip": [-0.181, 0.0904, -0.5827]
+          }
+        }
+      },
+      "weapon": {
+        "node": "knife"
+      },
+      "parts": {}
+    },
+    "pistol": {
+      "file": "pistol.glb",
+      "title": "animated pistol",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/animated-pistol-bd896167e7ca44f19597d3afe6a8d83f",
+      "bytes": 1176700,
+      "triangles": 21947,
+      "scale": 0.008756121,
+      "clips": {
+        "draw": 1.6,
+        "idle": 1,
+        "fire": 0.4,
+        "reload": 2.367,
+        "reload_empty": 2.7,
+        "holster": 0.333
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara (brazos para Unity colgados de la cámara del juego): encuadre en cadera elegido con capturas, 6 cm a la izquierda y 7 cm por encima de la corredera, 16 cm por detrás de la pistola; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.0525, -0.0806, -0.3593],
+      "sight": {
+        "rear": [0.0525, -0.0602, -0.1841],
+        "front": [0.0525, -0.0581, -0.3501]
+      },
+      "rail": null,
+      "weapon": {
+        "node": "pistol",
+        "forward": [0, 0, -1],
+        "up": [0, 1, 0],
+        "length": 0.217,
+        "local": {
+          "muzzle": [0.000001221895, 6.786648, 20.04341],
+          "rear": [0.000001221895, 9.119787, 0.03107506],
+          "front": [0.000001221895, 9.356981, 18.98776]
+        }
+      },
+      "parts": {
+        "magazine": "mag",
+        "slide": "slide",
+        "slideStop": "stopper",
+        "hammer": "hammer",
+        "trigger": "trigger"
+      }
+    },
+    "revolver": {
+      "file": "revolver.glb",
+      "title": "revolver animated",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/revolver-animated-a34b6d0ddc774744bc3567d6afc0878f",
+      "bytes": 1060500,
+      "triangles": 20416,
+      "scale": 0.01,
+      "clips": {
+        "draw": 1.2,
+        "idle": 1,
+        "fire": 0.467,
+        "reload": 6.933,
+        "holster": 0.4,
+        "reload_insert": 0.766,
+        "reload_open": 1.2,
+        "reload_close": 1.133
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.07, -0.0786, -0.6145],
+      "sight": {
+        "rear": [0.07, -0.0395, -0.3405],
+        "front": [0.07, -0.0349, -0.6087]
+      },
+      "rail": null,
+      "weapon": {
+        "node": "revolver",
+        "forward": [0, 0, -1],
+        "up": [0, 1, 0],
+        "length": 0.381,
+        "local": {
+          "muzzle": [-8.881784e-16, 8.47382, 32.87227],
+          "rear": [-8.881784e-16, 12.38316, 5.471748],
+          "front": [-8.881784e-16, 12.84629, 32.293]
+        }
+      },
+      "parts": {
+        "cylinder": "cylinder",
+        "ejector": "ejector",
+        "release": "release",
+        "hammer": "hammer",
+        "trigger": "trigger",
+        "round": "bullet1"
+      }
+    },
+    "rifle": {
+      "file": "rifle.glb",
+      "title": "AKM reload animation",
+      "author": "Vlasov Daniil",
+      "authorUrl": "https://sketchfab.com/dan741vlasov",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/akm-reload-animation-5e5b027e946c45658eea4342876645f8",
+      "bytes": 1028156,
+      "triangles": 20429,
+      "scale": 0.02761159,
+      "clips": {
+        "idle": 1,
+        "reload": 4.333
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 65,
+        "fovDeg": 39.4,
+        "note": "FBX: distancia focal 28.25 mm, película 36x24 mm, 1920x1080; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.0937, -0.0503, -1.0086],
+      "sight": {
+        "rear": [0.1015, -0.0155, -0.5364],
+        "front": [0.0929, -0.0018, -0.9141]
+      },
+      "rail": null,
+      "weapon": {
+        "node": "weapon",
+        "forward": [-0.0222, 0.0271, -0.9994],
+        "up": [-0.0551, 0.9981, 0.0283],
+        "length": 1.054,
+        "local": {
+          "muzzle": [-0.000006002579, 0.0005830711, 0.008115054],
+          "rear": [-0.000006002579, 0.001000538, 0.002378884],
+          "front": [-0.000006002579, 0.001172202, 0.006966632]
+        }
+      },
+      "parts": {
+        "magazine": "mag1",
+        "magazineSpare": "mag2",
+        "bolt": "bolt",
+        "magRelease": "mag_button",
+        "trigger": null
+      }
+    },
+    "shotgun": {
+      "file": "shotgun.glb",
+      "title": "shotgun animated",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/shotgun-animated-c3d3cf425869463a84d650c15e3af0d2",
+      "bytes": 1063580,
+      "triangles": 16725,
+      "scale": 0.01,
+      "clips": {
+        "draw": 0.7,
+        "idle": 1,
+        "fire": 0.867,
+        "reload": 1.533,
+        "holster": 0.333,
+        "reload_start": 0.266,
+        "reload_insert": 1.067,
+        "reload_end": 0.2,
+        "reload_pump": 0.634
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.07, -0.0935, -1.1458],
+      "sight": {
+        "rear": [0.07, -0.0604, -0.3095],
+        "front": [0.07, -0.0731, -1.1324]
+      },
+      "rail": null,
+      "weapon": {
+        "node": "shotgun",
+        "forward": [0, 0, -1],
+        "up": [0, 1, 0],
+        "length": 1.051,
+        "local": {
+          "muzzle": [-8.881784e-16, 4.689829, 94.63989],
+          "rear": [-8.881784e-16, 8.003509, 11.00584],
+          "front": [-8.881784e-16, 6.725907, 93.29883]
+        }
+      },
+      "parts": {
+        "pump": "pump",
+        "shell": "slug",
+        "loadingGate": "lid",
+        "trigger": "trigger"
+      }
+    },
+    "smg": {
+      "file": "smg.glb",
+      "title": "fps animated smg",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/fps-animated-smg-ea3dad7478624495a5a46f40127b0579",
+      "bytes": 1022464,
+      "triangles": 21422,
+      "scale": 0.01,
+      "clips": {
+        "draw": 1.233,
+        "idle": 1,
+        "fire": 0.233,
+        "reload": 1.6,
+        "reload_empty": 2.433,
+        "holster": 0.367
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.08, -0.1331, -0.6159],
+      "sight": {
+        "rear": [0.08, -0.0716, -0.126],
+        "front": [0.08, -0.0601, -0.5581]
+      },
+      "rail": {
+        "from": [0.08, -0.0852, -0.2559],
+        "to": [0.08, -0.0852, -0.4959]
+      },
+      "weapon": {
+        "node": "smg45",
+        "forward": [0, 0, -1],
+        "up": [0, 1, 0],
+        "length": 0.754,
+        "local": {
+          "muzzle": [8.881784e-16, 7.947431, 40.78828],
+          "rear": [8.881784e-16, 14.09354, -8.206585],
+          "front": [8.881784e-16, 15.24925, 35.00557],
+          "rail": {
+            "from": [8.881784e-16, 12.73861, 4.788279],
+            "to": [8.881784e-16, 12.73861, 28.78828]
+          }
+        }
+      },
+      "parts": {
+        "magazine": "clip",
+        "bolt": "bolt",
+        "carrier": "carrier",
+        "trigger": "trigger"
+      }
+    },
+    "sniper": {
+      "file": "sniper.glb",
+      "title": "sniper animated",
+      "author": "DJMaesen",
+      "authorUrl": "https://sketchfab.com/bumstrum",
+      "license": "CC-BY-4.0",
+      "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+      "url": "https://sketchfab.com/3d-models/sniper-animated-04f3b1160fb84c159030bec4e21b3780",
+      "bytes": 1115988,
+      "triangles": 16902,
+      "scale": 0.01,
+      "clips": {
+        "draw": 1.7,
+        "idle": 1,
+        "fire": 2,
+        "reload": 1.5,
+        "reload_empty": 3.133,
+        "holster": 0.3
+      },
+      "camera": {
+        "node": null,
+        "position": [0, 0, 0],
+        "quaternion": [0, 0, 0, 1],
+        "hFovDeg": 85.6,
+        "fovDeg": 55,
+        "note": "55° en vertical a 16:9 (el de PACK_VIEW); el pack no trae cámara: encuadre en cadera elegido con capturas; fovDeg = vertical a 16:9"
+      },
+      "muzzle": [0.07, -0.1426, -1.3839],
+      "sight": {
+        "rear": [0.07, -0.0883, -0.3894],
+        "front": [0.07, -0.0883, -0.5739]
+      },
+      "rail": null,
+      "weapon": {
+        "node": "sniper",
+        "forward": [0, 0, -1],
+        "up": [0, 1, 0],
+        "length": 1.46,
+        "local": {
+          "muzzle": [0, 5.744781, 113.3892],
+          "rear": [0, 11.16748, 13.94472],
+          "front": [0, 11.16748, 32.38924]
+        }
+      },
+      "parts": {
+        "magazine": "mag",
+        "bolt": "bolt",
+        "round": "bullet",
+        "trigger": "trigger",
+        "scope": "scope"
+      }
+    }
+  }
+}

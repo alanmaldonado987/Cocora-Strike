@@ -10,10 +10,13 @@ import { createDetailedWeaponMesh } from '../player/weapons.js';
 import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
 import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVariants.js';
 import { measureWeapon } from '../player/weaponAnchors.js';
+import { withTempBoundsTrees } from './raycastAccel.js';
 import { setIronSightsFolded } from '../player/ironSights.js';
+import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
-import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
+import { runSliced } from '../core/slicedWork.js';
 import { keyHint } from '../core/settings.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { REGALOS } from '/shared/regalos.data.js';
@@ -121,7 +124,9 @@ export function mountLootAttachments(model, slot, modelKey, item) {
   const spec = item.sight ? SIGHTS[item.sight] : null;
   // El francotirador trae su óptica de fábrica: la nocturna solo se nombra
   if (spec && slot !== 'sniper') {
-    if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, measureWeapon(model, slot));
+    // Con árboles de cajas temporales (raycastAccel.js): con rayos contra cada triángulo, las armas con mira del suelo
+    // congelaban 3-5 s el principio de la partida en la Iris Xe (medido, tarea 14b)
+    if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, withTempBoundsTrees(model, () => measureWeapon(model, slot)));
     const a = _lootAnchors.get(modelKey);
     const obj = a ? createMountedOptic(spec) : null;
     if (obj) {
@@ -129,8 +134,22 @@ export function mountLootAttachments(model, slot, modelKey, item) {
         if (o.userData?.isReticle) o.visible = false;
       });
       obj.scale.setScalar(k);
-      obj.position.set(a.sightX, a.sightTop + (obj.userData.below || 0) * k, a.mountZ);
+      // Asiento como en mano (opticMount.js, tarea 7): la M249 sobre el riel de su asa y el AK-47 y la escopeta con su
+      // montura, sin hundirse ni flotar sobre el lomo real del arma; el resto, en el riel medido como siempre
+      // (los asientos van por variante de nuestro modelo: sin variante, la de la ranura; nunca los de los packs)
+      const seatKey = String(modelKey).startsWith('glb:') ? modelKey : DEFAULT_WEAPON_SKINS[slot] || '';
+      const seat = opticSeat(seatKey, obj.userData.rear || 0);
+      obj.position.set(a.sightX, a.sightTop + (seat.lift + (obj.userData.below || 0)) * k, a.mountZ + seat.along * k);
       model.add(obj);
+      const mount = seat.mount ? createOpticMount(seat.mount) : null;
+      if (mount) {
+        // Geometría y material compartidos por todas las monturas: que no se liberen con el arma del suelo
+        markSharedCocoraResource(mount.geometry);
+        markSharedCocoraResource(mount.material);
+        mount.scale.setScalar(k);
+        mount.position.set(a.sightX, a.sightTop + seatBase(seatKey) * k, a.mountZ);
+        model.add(mount);
+      }
       setIronSightsFolded(model, true);
     }
   }
@@ -144,6 +163,33 @@ export function mountLootAttachments(model, slot, modelKey, item) {
       model.add(sup);
     }
   }
+}
+
+/** Las miras y el silenciador sueltos se ven a este múltiplo de su tamaño real (una mira de 6 cm no se encuentra). */
+const LOOT_ATTACHMENT_SCALE = 2.2;
+
+/**
+ * Mira o silenciador suelto en el suelo: la misma pieza que se monta en el arma (GLB CC0 si cargó, si no la de código),
+ * agrandada para que se vea. La mira sin retícula (su vidrio depende del ojo de quien apunta). null = respaldo procedural.
+ * @param {string} type tipo de botín (sight_<id> | suppressor)
+ */
+export function createLootAttachmentModel(type) {
+  const sightId = sightIdFromLootType(type);
+  /** @type {THREE.Object3D | null} */
+  let obj = null;
+  if (sightId && SIGHTS[sightId]) {
+    obj = createMountedOptic(SIGHTS[sightId]);
+    obj?.traverse((o) => {
+      if (o.userData?.isReticle) o.visible = false;
+    });
+  } else if (type === 'suppressor') {
+    obj = createSuppressorModel('assault_rifle');
+  }
+  if (!obj) return null;
+  const holder = new THREE.Group();
+  obj.scale.multiplyScalar(LOOT_ATTACHMENT_SCALE);
+  holder.add(obj);
+  return holder;
 }
 
 // Representación procedural anterior (respaldo si un GLB no cargó)
@@ -342,13 +388,54 @@ export const lootMethods = {
   },
 
   syncLoot(items) {
+    this._clearLoot();
+    this.addLootItems(items);
+  },
+
+  /** Quita todo el botín (y deja a medias una sincronización por tramos en curso). */
+  _clearLoot() {
+    this._lootSyncToken = (this._lootSyncToken || 0) + 1;
+    this._lootPending = null;
     for (const obj of this.lootMeshes.values()) {
       this.lootGroup.remove(obj);
       this.disposeObjectTree(obj);
     }
     this.lootMeshes.clear();
     this.lootItemsData.clear();
-    this.addLootItems(items);
+  },
+
+  /**
+   * Como syncLoot, pero los modelos se crean en tramos de ~16 ms por fotograma (core/slicedWork.js): al empezar la partida
+   * crear todo el botín (cientos de modelos, armas con mira montada) en un fotograma congelaba ~0.6 s el clic de práctica en la
+   * Iris Xe.
+   * Los datos (lootItemsData: recoger, cajas, minimapa) quedan completos ya; solo los modelos llegan en los fotogramas
+   * siguientes (main.js no dibuja la escena hasta tenerlos, gpuReady). Lo recogido mientras tanto no se crea
+   * (removeLootItem); otra sincronización la deja a medias. Al terminar, el estado es el mismo que con syncLoot.
+   * @param {any[]} items
+   * @returns {Promise<boolean>} true si se crearon todos (false = la reemplazó otra)
+   */
+  syncLootSliced(items) {
+    this._clearLoot();
+    const token = this._lootSyncToken;
+    const pending = new Set();
+    for (const item of items) {
+      this.lootItemsData.set(item.id, item);
+      pending.add(item.id);
+    }
+    this._lootPending = pending;
+    const one = [null];
+    return runSliced(
+      items,
+      (item) => {
+        pending.delete(item.id);
+        one[0] = item;
+        this.addLootItems(one);
+      },
+      { budgetMs: 16, cancelled: () => token !== this._lootSyncToken, skip: (item) => !pending.has(item.id) }
+    ).then((ok) => {
+      if (ok) this._lootPending = null;
+      return ok;
+    });
   },
 
   addLootItems(items) {
@@ -413,12 +500,14 @@ export const lootMethods = {
       const isWeapon = Object.hasOwn(WEAPON_VARIANTS, lootSlot(item.type));
       let eraModel;
       if (isWeapon) {
-        // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla
-        eraModel = item.variant
-          ? createWeaponVariantMesh(lootSlot(item.type), item.variant)
-          : createCocoraModel(ERA_WEAPON_MODEL[item.type]);
-      } else if (sightIdFromLootType(item.type) || item.type === 'suppressor' || item.type === 'armor') {
-        eraModel = null; // las miras, el silenciador y el chaleco usan la forma procedural de abajo
+        // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla.
+        // Sin variante (botín de animales, p. ej.) se usa la de fábrica, con su telescópica montada
+        eraModel = createWeaponVariantMesh(lootSlot(item.type), item.variant);
+      } else if (sightIdFromLootType(item.type) || item.type === 'suppressor') {
+        // Miras y silenciador sueltos: la misma pieza que se monta en el arma
+        eraModel = createLootAttachmentModel(item.type);
+      } else if (item.type === 'armor') {
+        eraModel = null; // el chaleco usa la forma procedural de abajo
       } else {
         eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
       }
@@ -431,7 +520,7 @@ export const lootMethods = {
           if (eraModel.userData.muzzleFlash) eraModel.userData.muzzleFlash.removeFromParent();
         }
         // Material con brillo compartido por modelo y tipo (pulsa en updateSharedLootPulse, una vez por fotograma)
-        const litKey = item.variant || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
+        const litKey = (isWeapon && (item.variant || DEFAULT_WEAPON_SKINS[lootSlot(item.type)])) || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
         eraModel.traverse((child) => {
           if (!child.isMesh || !child.material?.emissive) return;
           child.material = this._lootLitMaterial(litKey, item.type, child.material, accentColor);
@@ -494,8 +583,10 @@ export const lootMethods = {
   openGiftVisual(lootId) {
     const item = this.lootItemsData.get(lootId);
     const root = this.lootMeshes.get(lootId);
-    if (!item || !root) return;
+    if (!item) return;
+    // Con el botín creándose por tramos (syncLootSliced) el modelo puede no estar aún: se creará ya abierto
     item.opened = true;
+    if (!root) return;
     const old = root.userData.giftHolder;
     if (old) {
       root.remove(old);
@@ -518,6 +609,7 @@ export const lootMethods = {
   },
 
   removeLootItem(lootId) {
+    this._lootPending?.delete(lootId); // aún sin modelo (syncLootSliced): ya no se crea
     const obj = this.lootMeshes.get(lootId);
     if (obj) {
       this.lootGroup.remove(obj);

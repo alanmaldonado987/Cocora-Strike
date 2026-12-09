@@ -494,13 +494,15 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Como una mira real: fuera de la lente todo negro, con el borde de la lente difuminado */
-  background: radial-gradient(circle, transparent 31%, rgba(0, 0, 0, 0.55) 33%, #000 35.5%, #000 100%);
+  /* Como una mira real: fuera de la lente todo negro, con el borde de la lente difuminado. El radio es el del aro
+     (.scope-circle, min(34vh, 34vw)) a cualquier proporción de pantalla: antes era un % de la diagonal y en 4:3 o
+     16:10 el negro cortaba la lente por dentro del aro y en una ventana más ancha que 16:9 se veía por fuera de él */
+  background: radial-gradient(circle min(34vh, 34vw), transparent 93%, rgba(0, 0, 0, 0.55) 99%, #000 106.5%);
 }
 
 /* 1.5x / 2x: lente grande, se ve buena parte de alrededor (poco aumento) */
 .sniper-scope.wide {
-  background: radial-gradient(circle, transparent 41%, rgba(0, 0, 0, 0.5) 43%, #000 45.5%, #000 100%);
+  background: radial-gradient(circle min(44vh, 44vw), transparent 95%, rgba(0, 0, 0, 0.5) 99.7%, #000 105.5%);
 }
 .sniper-scope.wide .scope-circle {
   width: min(88vh, 88vw);

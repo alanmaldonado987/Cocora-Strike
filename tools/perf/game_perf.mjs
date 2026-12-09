@@ -431,7 +431,8 @@ async function runOnce(rep) {
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'desconocido';
   });
   await page.fill('#nickname-input', 'Perf').catch(() => {});
-  if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby');
+  // Con poca RAM la pantalla de carga puede tapar el botón más de 30 s: se espera hasta 3 min
+  if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby', { timeout: 180000 });
   await page.waitForFunction(() => { const b = document.getElementById('btn-start-practice'); return b && !b.disabled && window.__boot?.marks?.cargaLista; }, null, { timeout: 180000 });
   const lobbyMs = Date.now() - tOpen;
   // Precarga de los packs en la sala (viewmodel.preloadPacks): hasta que termina

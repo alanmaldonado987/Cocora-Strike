@@ -293,10 +293,43 @@ test('sin brazos del pack (arms.glb no cargó): al menos se ve el objeto, y al t
   assert.equal(g.visible, false);
 });
 
-test('curada según el servidor aunque el reloj del cliente vaya atrasado: la venda queda puesta', () => {
+test('curada según el servidor antes de guardar (reloj atrasado): los brazos bajan sin prisa y la venda queda puesta', () => {
   const rig = fakeRig();
   for (let t = 0; t < 1.5; t += 1 / 60) frame(rig, healing('bandage', t));
   frame(rig, idle({ healDone: true }));
+  // No desaparecen de golpe: siguen a la vista y bajan durante unos 200-300 ms
+  assert.equal(rig.healHide, true, 'los brazos siguen a la vista');
+  assert.equal(rig.activePack.equips, 0, 'el arma aún no');
+  const y0 = rig.packArms.root.position.y;
+  let frames = 1;
+  let prevY = y0;
+  let maxStep = 0;
+  while (rig.healHide && frames < 60) {
+    frame(rig, idle());
+    frames++;
+    if (rig.healHide) {
+      const y = rig.packArms.root.position.y;
+      assert.ok(y <= prevY + 1e-9, 'solo bajan');
+      maxStep = Math.max(maxStep, prevY - y);
+      prevY = y;
+    }
+  }
+  const ms = (frames * 1000) / 60;
+  assert.ok(ms >= 200 && ms <= 320, `bajan en ${ms.toFixed(0)} ms`);
+  assert.ok(y0 - prevY > 0.2, `bajan de verdad (${(y0 - prevY).toFixed(2)} m)`);
+  assert.ok(maxStep < 0.05, `sin saltos (${maxStep.toFixed(3)} m por fotograma)`);
+  assert.equal(rig.activePack.equips, 1, 'luego se saca el arma');
   assert.equal(rig._healProps.wrap.userData.amount, 1);
   assert.ok(rig._healProps.keepLeft > 0);
+  assert.equal(rig._healProps.roll.visible, false);
+});
+
+test('curada al final (ya guardando): el arma sale en el acto, como siempre', () => {
+  const rig = fakeRig();
+  const stow = phase('bandage', 'stow');
+  for (let t = 0; t < (stow.from + 0.05) * DUR; t += 1 / 60) frame(rig, healing('bandage', t));
+  frame(rig, idle({ healDone: true }));
+  assert.equal(rig.healHide, false);
+  assert.equal(rig.activePack.equips, 1);
+  assert.equal(rig._healProps.wrap.userData.amount, 1);
 });

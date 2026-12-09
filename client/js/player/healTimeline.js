@@ -227,10 +227,11 @@ export function cuesBetween(item, t0, t1, durS, out) {
 
 /**
  * @typedef {{ mode: 'idle' | 'active' | 'exit', item: 'bandage' | 'medkit', t: number, dur: number, lastF: number,
- *   exitT: number, completed: boolean }} HealState
+ *   exitT: number, exitS: number, completed: boolean }} HealState
+ * exitS: lo que dura la salida (HEAL_EXIT_S; la primera persona la alarga si el servidor curó antes de guardar).
  */
 /** @returns {HealState} */
-export const createHealState = () => ({ mode: 'idle', item: 'medkit', t: 0, dur: 2, lastF: 0, exitT: 0, completed: false });
+export const createHealState = () => ({ mode: 'idle', item: 'medkit', t: 0, dur: 2, lastF: 0, exitT: 0, exitS: HEAL_EXIT_S, completed: false });
 
 /**
  * Avanza el estado de la curación. healing: si se está curando ahora; progress: 0..1 del controlador (−1 = no se sabe:
@@ -255,6 +256,7 @@ export function stepHealState(s, healing, item, progress, durS, dt, done = null)
       s.item = healItemOf(item);
       s.t = 0;
       s.exitT = 0;
+      s.exitS = HEAL_EXIT_S;
       s.completed = false;
       ev = 'start';
     } else if (!(progress >= 0)) {
@@ -281,7 +283,7 @@ export function stepHealState(s, healing, item, progress, durS, dt, done = null)
       return 'complete';
     }
     s.exitT += dt;
-    if (s.exitT >= HEAL_EXIT_S) {
+    if (s.exitT >= s.exitS) {
       s.mode = 'idle';
       return 'end';
     }

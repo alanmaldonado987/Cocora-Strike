@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
 import { HEAL_CONFIG } from '/shared/config.js';
 import {
-  BANDAGE_TURNS, HEAL_EXIT_S, BANDAGE_KEEP_S, createHealState, stepHealState, createHealSample, sampleHeal, cuesBetween
+  BANDAGE_TURNS, HEAL_PHASES, BANDAGE_KEEP_S, createHealState, stepHealState, createHealSample, sampleHeal, cuesBetween
 } from './healTimeline.js';
 import {
   BANDAGE_DIMS, KIT_DIMS, INJECTOR_DIMS, measureLimbProfile, profileRadius, limbPointsFromSkin, buildWrapGeometry, createWrapMesh,
@@ -63,6 +63,8 @@ const INJECT_AT = 0.66;
 const TWIST_K = Object.freeze({ Left: 0.8, Right: 0.6 });
 /** Bajada de los brazos al cancelar (m). */
 const EXIT_DROP = 0.34;
+/** Salida (s) si el servidor curó antes de que aquí se guardara: los brazos bajan con calma con lo que lleven. */
+const EARLY_DONE_EXIT_S = 0.26;
 /** Nombres de los huesos de cada lado (sin cadenas nuevas por fotograma). */
 const SHOULDER_BONES = Object.freeze(['LeftShoulder', 'RightShoulder']);
 const ARM_BONES = Object.freeze(['LeftArm', 'RightArm']);
@@ -289,15 +291,19 @@ export const fpHealMethods = {
       sampleHeal(s.item, s.t, s.dur, this._healSmp);
       this.healLower = this._healSmp.lower;
       this.healHide = this.healLower >= 0.999;
-    } else if (s.mode === 'exit' && (s.completed || blocked)) {
-      // Curada (los brazos ya bajaron en stow) o cortada sin vista: el arma sale ya
+    } else if (s.mode === 'exit' && (blocked || (s.completed && s.lastF >= HEAL_PHASES[s.item].at(-1).from))) {
+      // Curada con los brazos ya bajando (stow) o cortada sin vista: el arma sale ya
       s.mode = 'idle';
       this.endHeal(s.completed && s.item === 'bandage', !blocked);
     } else if (s.mode === 'exit') {
+      // Cancelada, o curada antes de guardar (el servidor se adelantó al reloj de aquí): los brazos bajan con lo que
+      // lleven y salen de la vista; en el segundo caso, sin prisa (EARLY_DONE_EXIT_S) y la venda queda puesta al final
+      // (si el «curó» llega con la salida de una cancelación ya en marcha, esa sigue igual)
+      if (ev === 'complete' && s.exitT === 0) s.exitS = EARLY_DONE_EXIT_S;
       this.healLower = 1;
       this.healHide = true;
     } else if (ev === 'end') {
-      this.endHeal(false, true);
+      this.endHeal(s.completed && s.item === 'bandage', true);
     }
     // La venda puesta: hasta BANDAGE_KEEP_S o hasta morir
     const hp = this._healProps;
@@ -423,7 +429,7 @@ export const fpHealMethods = {
     const st = this._healSt;
     const smp = this._healSmp;
     const item = st.item;
-    const exitK = st.mode === 'exit' ? smooth(st.exitT / HEAL_EXIT_S) : 0;
+    const exitK = st.mode === 'exit' ? smooth(st.exitT / st.exitS) : 0;
     arms.root.visible = true;
     if (arms.root.parent !== this.camera) this.camera.add(arms.root);
     // Balanceo al andar (más suave que con el arma)
@@ -469,7 +475,7 @@ export const fpHealMethods = {
     }
     const st = this._healSt;
     const smp = this._healSmp;
-    const out = st.mode === 'exit' ? smooth(st.exitT / HEAL_EXIT_S) : 0;
+    const out = st.mode === 'exit' ? smooth(st.exitT / st.exitS) : 0;
     g.visible = true;
     g.position.set(0.02, -0.42 + 0.24 * smp.armsIn - 0.3 * out, -0.42);
     const band = st.item === 'bandage';

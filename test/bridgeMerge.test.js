@@ -22,6 +22,7 @@ function sampleBridge() {
   for (let i = 0; i < 24; i++) {
     const m = wood.clone();
     m.name = `mat_Tablon_${i}`;
+    m.color.offsetHSL(0, 0, (i % 5) * 0.02); // un tono por pieza, como el v1
     const plank = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 1.5), m);
     plank.position.set(-LEN / 4 + 0.25 + i * 0.5, 0, 0);
     scene.add(plank);
@@ -45,7 +46,7 @@ function fakeWorld() {
   const w = Object.assign(Object.create(null), bridgeMethods);
   w.mapData = { bridges: [{ x: 0, sectionLen: LEN, broken: new Array(BRIDGE_SECTIONS).fill(false) }], colliders: { allColliders: [] } };
   w.planks = [];
-  w.spawnDebrisPiece = (geo, mat) => w.planks.push(mat);
+  w.spawnDebrisPiece = (geo, mat, pos) => w.planks.push({ mat, pos: pos.clone() });
   return w;
 }
 
@@ -59,8 +60,8 @@ test('puente fundido: una malla por material y tramo, los mismos triángulos, ca
   const original = sampleBridge();
   const merged = sampleBridge();
   assert.equal(countMeshes(merged), 28);
-  assert.equal(dedupeMaterials(merged), 3);
-  mergeByMaterial(merged, { minMeshes: 1 });
+  assert.ok(dedupeMaterials(merged) > 3, 'los tonos de cada tablón no se unen por copia');
+  mergeByMaterial(merged, { minMeshes: 1, colorToVertex: true });
   assert.equal(countMeshes(merged), 3);
   const wo = fakeWorld();
   const wm = fakeWorld();
@@ -87,7 +88,7 @@ test('puente fundido: una malla por material y tramo, los mismos triángulos, ca
 test('puente fundido: al caer un tramo se esconde entero, caen tablones y al sincronizar vuelve', () => {
   const merged = sampleBridge();
   dedupeMaterials(merged);
-  mergeByMaterial(merged, { minMeshes: 1 });
+  mergeByMaterial(merged, { minMeshes: 1, colorToVertex: true });
   const w = fakeWorld();
   w.setupBridgeSections(merged, 0);
   w.applyBridgeDamage({ bridge: 0, sections: [1], x: 0, y: 0, z: 0 });
@@ -95,7 +96,14 @@ test('puente fundido: al caer un tramo se esconde entero, caen tablones y al sin
     for (const m of w.bridgeSections[0][k]) assert.equal(m.visible, k !== 1, `tramo ${k}`);
   }
   assert.equal(w.mapData.bridges[0].broken[1], true);
-  assert.ok(w.planks.length > 0, 'caen tablones');
+  assert.ok(w.planks.length >= 4, `caen tablones (${w.planks.length})`);
+  for (const { mat, pos } of w.planks) {
+    assert.equal(bridgeSectionOfX(0, LEN, pos.x), 1, `tablón en x=${pos.x.toFixed(2)}, fuera del tramo caído`);
+    assert.equal(mat.vertexColors, false, 'la caja del tablón no tiene color por vértice');
+  }
+  const deck = w.bridgeSections[0][1].find((m) => m.material.vertexColors);
+  assert.ok(deck, 'el tramo lleva el color por vértice');
+  assert.ok(deck.geometry.boundingBox.max.x - deck.geometry.boundingBox.min.x < LEN / 4 + 0.6, 'caja del tramo, no del puente');
   w.syncBridgeDamage([]);
   for (const meshes of w.bridgeSections[0]) for (const m of meshes) assert.equal(m.visible, true);
   w.syncBridgeDamage([[0, [0, 3]]]);

@@ -7,8 +7,49 @@
 import * as THREE from 'three';
 import { BRIDGE_SECTIONS, bridgeSectionOfX, resetBridgeDamage, setBridgeSectionBroken } from '/shared/map/bridges.js';
 
-/** Tablones que caen por cada malla del tramo que se rompe (como mucho). */
-const PLANKS_PER_SECTION = 10;
+/**
+ * Tablones que caen por cada malla del tramo que se rompe (como mucho). Desde que el puente va fundido (una o dos mallas
+ * por material y tramo, eventModels.js) cada malla es el tramo entero: uno por cada 1.5 m² de su planta, como mucho 30
+ * (antes caían hasta 10 por cada pieza grande del modelo).
+ */
+const PLANKS_PER_MESH = 30;
+
+/** Caja de los vértices que usa un índice (la geometría del tramo comparte el búfer de posiciones de todo el puente). */
+export function indexedBounds(pos, idx, out = new THREE.Box3()) {
+  out.makeEmpty();
+  for (let i = 0; i < idx.length; i++) out.expandByPoint(_a.fromBufferAttribute(pos, idx[i]));
+  return out;
+}
+
+/**
+ * Material de los tablones de una malla del puente: el suyo, o si lleva el color en los vértices (piezas fundidas con
+ * colorToVertex) una copia sin color por vértice con el color medio del tramo (la caja no tiene ese atributo: con
+ * vertexColors se vería negra). Comparte la textura (no se copia). Se hace una vez por malla.
+ * @param {THREE.Mesh} mesh
+ */
+export function plankMaterialFor(mesh) {
+  const mat = /** @type {any} */ (mesh.material);
+  if (!mat.vertexColors) return mat;
+  if (mesh.userData.plankMaterial) return mesh.userData.plankMaterial;
+  const col = mesh.geometry.attributes.color;
+  const idx = mesh.geometry.index;
+  const avg = new THREE.Color(0, 0, 0);
+  let n = 0;
+  if (col && idx) {
+    const step = Math.max(1, Math.floor(idx.count / 300));
+    for (let i = 0; i < idx.count; i += step) {
+      const v = idx.getX(i);
+      avg.r += col.getX(v); avg.g += col.getY(v); avg.b += col.getZ(v);
+      n++;
+    }
+  }
+  const m = mat.clone();
+  m.vertexColors = false;
+  if (n) m.color.setRGB(avg.r / n, avg.g / n, avg.b / n);
+  else m.color.set(0xffffff);
+  mesh.userData.plankMaterial = m;
+  return m;
+}
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
@@ -50,8 +91,9 @@ export const bridgeMethods = {
         const sg = new THREE.BufferGeometry();
         for (const name of Object.keys(g.attributes)) sg.setAttribute(name, g.attributes[name]);
         sg.setIndex(idx);
-        sg.computeBoundingSphere();
-        sg.computeBoundingBox();
+        // Caja y esfera solo de los vértices del tramo (los tablones salen de ahí y el recorte por encuadre la usa)
+        sg.boundingBox = indexedBounds(g.attributes.position, idx);
+        sg.boundingSphere = sg.boundingBox.getBoundingSphere(new THREE.Sphere());
         const sm = new THREE.Mesh(sg, mesh.material);
         sm.name = `${mesh.name}_tramo${k}`;
         sm.castShadow = mesh.castShadow;
@@ -89,7 +131,8 @@ export const bridgeMethods = {
     const box = mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
     const size = box.getSize(new THREE.Vector3());
     if (size.x * size.z < 0.3) return;
-    const n = Math.min(PLANKS_PER_SECTION, Math.max(2, Math.round(size.x * size.z / 3)));
+    const n = Math.min(PLANKS_PER_MESH, Math.max(2, Math.round((size.x * size.z) / 1.5)));
+    const material = plankMaterialFor(mesh);
     const geo = new THREE.BoxGeometry(Math.min(2.2, size.x / 2 + 0.2), 0.16, Math.min(0.5, size.z / 3 + 0.1));
     const center = new THREE.Vector3((blast.x ?? box.min.x), (blast.y ?? box.max.y), (blast.z ?? box.min.z));
     for (let i = 0; i < n; i++) {
@@ -103,7 +146,7 @@ export const bridgeMethods = {
       const d = Math.max(0.5, away.length());
       away.divideScalar(d).multiplyScalar(2 + Math.random() * 3);
       const vel = new THREE.Vector3(away.x, 1 + Math.random() * 3, away.z);
-      this.spawnDebrisPiece(geo, mesh.material, p, vel, true, null, true);
+      this.spawnDebrisPiece(geo, material, p, vel, true, null, true);
     }
   },
 

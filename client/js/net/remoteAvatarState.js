@@ -66,10 +66,13 @@ export function noteRemoteHealEnd(entry, healEnd) {
   }
 }
 
+const _heal = { healing: false, healDone: false, changed: false };
+
 /**
  * Lo que se dibuja de un remoto (snapshot interpolado `data`): curándose, guarda vida, curas y healEnd de ese instante;
  * al dejar de curarse decide si curó (remoteHealDone, con lo último recibido) y se lo dice al avatar. Devuelve
- * { healing, healDone, changed } (changed: empieza o deja de curarse en lo que se dibuja).
+ * { healing, healDone, changed } (changed: empieza o deja de curarse en lo que se dibuja). Se llama por jugador y por
+ * fotograma: el resultado es un objeto del módulo que se reutiliza (léelo antes de la siguiente llamada).
  * @param {any} entry
  * @param {any} data
  */
@@ -86,7 +89,9 @@ export function applyRemoteHealDrawn(entry, data) {
     entry.healVerdict = healDone;
     entry.avatar?.setHealDone?.(healDone);
   }
-  const changed = healing !== Boolean(entry.isHealing);
+  _heal.changed = healing !== Boolean(entry.isHealing);
   entry.isHealing = healing;
-  return { healing, healDone, changed };
+  _heal.healing = healing;
+  _heal.healDone = healDone;
+  return _heal;
 }

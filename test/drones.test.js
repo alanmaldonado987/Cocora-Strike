@@ -6,11 +6,14 @@ import { GameRoom } from '../server/gameRoom.js';
 import { S2C } from '../shared/protocol.js';
 import { DRONE_TYPES, HALCON_WEAPONS } from '../shared/drones.js';
 import { findOpenField } from './helpers/mapSpots.js';
+import { DEFAULT_MAP_SEED } from '../shared/mapData.js';
 
 function playing() {
   const events = [];
   const io = { emit: (ev, data) => events.push({ ev, data }), to: () => ({ emit: (ev, data) => events.push({ ev, data, private: true }) }) };
   const r = new GameRoom(io);
+  // Mapa fijo: cada partida sortea semilla y en algunas una casa se interpone en el tiro del test
+  r.nextSeed = DEFAULT_MAP_SEED;
   r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
   r.startGame({ autoFillBots: false, botCount: 0 });
   clearInterval(r.tickInterval);

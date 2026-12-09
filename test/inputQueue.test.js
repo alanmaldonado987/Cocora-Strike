@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameRoom } from '../server/gameRoom.js';
+import { INPUT_QUEUE_MAX } from '../server/room/playerActions.js';
 
 function createRoomWithPlayer() {
   const io = { emit() {}, to() { return io; } };
@@ -49,7 +50,7 @@ test('cola de entradas: un cliente que envía de más no avanza más rápido que
   // Con el speedhack x4 habría recorrido ~11 m. Los pasos sobrantes se descartan (la cola está acotada).
   const moved = p.x - startX;
   assert.ok(moved > 1.5 && moved < 4.2, `recorrió ${moved.toFixed(2)} m en 0,5 s`);
-  assert.ok(p.inputQueue.length <= 30, 'la cola está acotada');
+  assert.ok(p.inputQueue.length <= INPUT_QUEUE_MAX, 'la cola está acotada');
 });
 
 test('cola de entradas: un paquete que llega tarde se recupera sin perder pasos', () => {
@@ -89,4 +90,48 @@ test('tick programado: un error dentro del tick no detiene la sala', () => {
     console.error = realError;
     room.tick = realTick;
   }
+});
+
+test('cola de entradas: a 4 FPS con el Wi-Fi juntando 4 fotogramas (60 pasos) no se pierde ninguno', () => {
+  const { room, p } = createRoomWithPlayer();
+  assert.ok(INPUT_QUEUE_MAX >= 60);
+  // 4 fotogramas de 0.25 s (15 pasos, en paquetes de 12 + 3) que llegan todos juntos tras un hueco de 1 s
+  for (let t = 0; t < 20; t++) room.runQueuedInputSteps(p); // ticks sin datos
+  let seq = 1;
+  for (let f = 0; f < 4; f++) {
+    room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(seq, 12) });
+    room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(seq + 12, 3) });
+    seq += 15;
+  }
+  assert.equal(p.inputQueue.length, 60, 'ningún paso descartado');
+  let ticks = 0;
+  let prev = 0;
+  while ((p.lastProcessedSeq || 0) < 60 && ticks < 40) {
+    room.runQueuedInputSteps(p);
+    const done = p.lastProcessedSeq || 0;
+    assert.ok(done - prev <= 3 * 3 + 1, `como mucho el crédito guardado por tick (${done - prev})`);
+    prev = done;
+    ticks++;
+  }
+  assert.equal(p.lastProcessedSeq, 60, 'se simulan todos (sin rebote)');
+});
+
+test('cola de entradas: enviando al doble durante 5 s no se consumen más de 4 pasos por tick', () => {
+  const { room, p } = createRoomWithPlayer();
+  let seq = 1;
+  let consumed = 0;
+  const TICKS = 100;
+  for (let t = 0; t < TICKS; t++) {
+    room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(seq, 6) }); // 6 pasos por tick = x2
+    seq += 6;
+    const queued = p.inputQueue.length;
+    room.runQueuedInputSteps(p);
+    const n = queued - p.inputQueue.length;
+    assert.ok(n <= 3 + 1 + 9, `tick ${t}: ${n} pasos`);
+    consumed += n;
+  }
+  // 3 por tick de tiempo real más 1 de recuperación con la cola llena (y el crédito inicial)
+  assert.ok(consumed <= TICKS * 4 + 9, `consumidos ${consumed} en ${TICKS} ticks`);
+  assert.ok(consumed >= TICKS * 3, 'al menos el tiempo real');
+  assert.ok(p.inputQueue.length <= INPUT_QUEUE_MAX, 'lo que sobra se descarta (cola acotada)');
 });

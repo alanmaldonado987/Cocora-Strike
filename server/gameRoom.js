@@ -119,8 +119,12 @@ export class GameRoom {
     this._emitWorldTick = true;
     this.tickStats = createTickStats();
     this._onTickTimer = () => {
-      this.runScheduledTicks();
-      this.tickInterval = setTimeout(this._onTickTimer, delayUntil(performance.now(), this._tickNextAt));
+      try {
+        this.runScheduledTicks();
+      } finally {
+        // Pase lo que pase en la vuelta, el siguiente tick queda armado (la sala no se congela)
+        this.tickInterval = setTimeout(this._onTickTimer, delayUntil(performance.now(), this._tickNextAt));
+      }
     };
     this.tickInterval = setTimeout(this._onTickTimer, TICK_MS);
   }

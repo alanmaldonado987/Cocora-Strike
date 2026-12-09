@@ -118,3 +118,16 @@ test('GameRoom: tras un atasco se simulan los ticks debidos pero sale una sola i
   // Llamado a mano (tests) sin armar otro temporizador
   assert.equal(typeof room.tick, 'function');
 });
+
+test('GameRoom: si la vuelta del temporizador falla, el siguiente tick queda armado igual', () => {
+  const io = { emit() {}, to() { return io; } };
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  const first = room.tickInterval;
+  room.runScheduledTicks = () => {
+    throw new Error('fallo fuera del tick');
+  };
+  assert.throws(() => room._onTickTimer());
+  assert.notEqual(room.tickInterval, first, 'temporizador nuevo');
+  clearTimeout(room.tickInterval);
+});

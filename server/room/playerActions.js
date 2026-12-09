@@ -42,8 +42,12 @@ const STEPS_PER_TICK = Math.round(TICK_DT / SIM_DT);
 const STEP_CREDIT_MAX = STEPS_PER_TICK * 3;
 /** Por encima de este margen (~150 ms) se drena un paso extra por tick. */
 const INPUT_QUEUE_CATCHUP = STEPS_PER_TICK * 3;
-/** Tamaño máximo de la cola (~0,5 s de pasos). */
-const INPUT_QUEUE_MAX = 30;
+/**
+ * Tamaño máximo de la cola (~1 s de pasos). A 4-5 FPS el cliente manda 15-16 pasos por fotograma (core/loop.js) y el
+ * Wi-Fi puede juntar varios paquetes: con 30 se tiraban pasos buenos y el jugador rebotaba. El ritmo al que se consumen
+ * no cambia (STEPS_PER_TICK + 1 como mucho), así que enviar de más sigue sin servir para correr más.
+ */
+export const INPUT_QUEUE_MAX = 60;
 
 export const playerActionsMethods = {
   /** Abandonar la partida (menú Esc): el jugador queda eliminado como si hubiera caído y pasa a espectador. */

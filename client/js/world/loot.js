@@ -86,6 +86,25 @@ function createLootBeam(color) {
   return beam;
 }
 
+/** Botín que sí proyecta sombra (grande): la caja militar, los drones y los regalos. El resto mide 10-90 cm y su sombra
+ * casi no se ve, pero cada uno era una llamada más en el pase de sombras. */
+const LOOT_CASTS_SHADOW = new Set(['crate', 'drone_atlas', 'drone_halcon', 'gift']);
+/** Margen (m) para volver a ocultar el botín que se acaba de mostrar (no parpadea en el borde de la distancia). */
+export const LOOT_VISIBLE_HYSTERESIS = 5;
+
+/**
+ * El botín no se mueve: sus matrices se calculan una vez (y al saltar desde un regalo, _updateLootHops) en vez de en
+ * cada fotograma (scene.updateMatrixWorld recorría las de cientos de objetos, también las del botín lejano oculto).
+ * @param {THREE.Object3D} root
+ */
+export function freezeLootMatrices(root) {
+  root.traverse((o) => {
+    o.matrixAutoUpdate = false;
+    o.updateMatrix();
+  });
+  root.updateMatrixWorld(true);
+}
+
 /** Ranura de arma que representa un botín (las armas blancas se equipan en la ranura de puños). */
 const lootSlot = (type) => (type === 'melee' ? 'fists' : type);
 
@@ -387,6 +406,34 @@ export const lootMethods = {
     this._updateLootHops();
   },
 
+  /**
+   * Qué botín se dibuja: el que está a menos de la distancia visible (menos con el alivio, core/perfRelief.js), con
+   * LOOT_VISIBLE_HYSTERESIS m de margen para lo que ya se ve. Se reevalúa cada 0.25 s, al moverse 2 m o al cambiar el
+   * botín, no en cada fotograma. Ocultarlo (visible) no recompila nada y el calentado de la GPU lo sigue encontrando.
+   * @param {number} dt
+   * @param {{ x: number, z: number } | null} viewerPos
+   */
+  updateLootVisibility(dt, viewerPos) {
+    if (!viewerPos) return;
+    const maxD = this.lootVisibleDistance ?? LOOT_VISIBLE_DISTANCE;
+    const st = (this._lootCull ??= { t: 0, x: Infinity, z: Infinity, n: -1, d: -1 });
+    st.t -= dt;
+    const moved = Math.abs(viewerPos.x - st.x) + Math.abs(viewerPos.z - st.z) > 2;
+    if (st.t > 0 && !moved && st.n === this.lootMeshes.size && st.d === maxD) return;
+    st.t = 0.25;
+    st.x = viewerPos.x;
+    st.z = viewerPos.z;
+    st.n = this.lootMeshes.size;
+    st.d = maxD;
+    const inD2 = maxD * maxD;
+    const outD2 = (maxD + LOOT_VISIBLE_HYSTERESIS) ** 2;
+    for (const obj of this.lootMeshes.values()) {
+      const dx = obj.position.x - viewerPos.x;
+      const dz = obj.position.z - viewerPos.z;
+      obj.visible = dx * dx + dz * dz < (obj.visible ? outD2 : inD2);
+    }
+  },
+
   syncLoot(items) {
     this._clearLoot();
     this.addLootItems(items);
@@ -462,6 +509,7 @@ export const lootMethods = {
       if (item.type === 'gift') {
         this._buildGift(root, item);
         this.lootGroup.add(root);
+        freezeLootMatrices(root);
         this.lootMeshes.set(item.id, root);
         continue;
       }
@@ -526,6 +574,11 @@ export const lootMethods = {
           child.material = this._lootLitMaterial(litKey, item.type, child.material, accentColor);
         });
         if (LOOT_MODEL_SCALE[item.type]) eraModel.scale.multiplyScalar(LOOT_MODEL_SCALE[item.type]);
+        if (!LOOT_CASTS_SHADOW.has(item.type)) {
+          eraModel.traverse((child) => {
+            if (child.isMesh) child.castShadow = false;
+          });
+        }
         realShape.add(eraModel);
       } else {
         addProceduralLootShape(item.type, realShape, highlightMeshes, accentColor, firearmIds);
@@ -550,6 +603,7 @@ export const lootMethods = {
         this._lootShared().hops.set(item.id, { root, from: new THREE.Vector3(gift.x, gift.y + 0.6, gift.z), to: root.position.clone(), t0: performance.now() });
         root.position.set(gift.x, gift.y + 0.6, gift.z);
       }
+      freezeLootMatrices(root);
     }
   },
 
@@ -593,6 +647,7 @@ export const lootMethods = {
       this.disposeObjectTree(old);
     }
     this._buildGift(root, item);
+    freezeLootMatrices(root);
   },
 
   /** Salto de los objetos que salen de un regalo (parábola de GIFT_HOP_TIME s). */
@@ -604,6 +659,7 @@ export const lootMethods = {
       const t = Math.min(1, (now - h.t0) / (GIFT_HOP_TIME * 1000));
       h.root.position.lerpVectors(h.from, h.to, t);
       h.root.position.y += Math.sin(t * Math.PI) * GIFT_HOP_HEIGHT;
+      h.root.updateMatrix(); // matrixAutoUpdate = false (freezeLootMatrices)
       if (t >= 1 || !h.root.parent) hops.delete(id);
     }
   },

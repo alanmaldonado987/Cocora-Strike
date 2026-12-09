@@ -20,7 +20,7 @@ import { droneMethods } from './drones.js';
 import { bridgeMethods } from './bridges.js';
 import { foliageMethods } from './foliage.js';
 import { lightMethods } from './lights.js';
-import { LOOT_VISIBLE_DISTANCE, lootMethods } from './loot.js';
+import { lootMethods } from './loot.js';
 import { materialMethods } from './materials.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
@@ -407,15 +407,9 @@ export class VoxelWorld {
     // Botín: más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles, así que no se dibuja
     // (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
     this.updateSharedLootPulse(timeSec);
-    const lootMaxD = this.lootVisibleDistance ?? LOOT_VISIBLE_DISTANCE; // menos con el alivio (core/perfRelief.js)
-    const lootMaxD2 = lootMaxD * lootMaxD;
+    this.updateLootVisibility(dt, viewerPos);
     for (const obj of this.lootMeshes.values()) {
-      if (viewerPos) {
-        const dx = obj.position.x - viewerPos.x;
-        const dz = obj.position.z - viewerPos.z;
-        obj.visible = dx * dx + dz * dz < lootMaxD2;
-        if (!obj.visible) continue;
-      }
+      if (!obj.visible) continue;
       const mats = obj.userData.highlightMats;
       const pulse = 0.20 + Math.sin(timeSec * 3.6 + obj.userData.phase) * 0.10;
       if (mats && mats.length > 0) {

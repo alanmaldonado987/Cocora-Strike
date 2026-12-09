@@ -7,7 +7,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { register } from 'node:module';
-import { parseGlbContainer, gltfImageIndex, gltfImageSource, createTextureReleaser } from '../client/js/world/textureRelease.js';
+import {
+  parseGlbContainer,
+  gltfImageIndex,
+  gltfImageSource,
+  createTextureReleaser,
+  textureUploadKey,
+  placeholderKindOf,
+  RESTORE_PARALLEL
+} from '../client/js/world/textureRelease.js';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const { releasesTextureImages, hasFirstPersonPack, ERA_WEAPON_MODEL, COCORA_MODELS, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } = await import('../client/js/world/cocoraAssets.js');
@@ -16,21 +24,6 @@ const glbBytes = (rel) => {
   const b = fs.readFileSync(new URL(`../client/assets/models/${rel}`, import.meta.url));
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 };
-
-/** Textura falsa con lo que usa el registro: source compartido, needsUpdate y onUpdate (como three). */
-function fakeTexture(source) {
-  return {
-    source,
-    version: 0,
-    onUpdate: null,
-    set needsUpdate(v) {
-      if (v) this.version++;
-    }
-  };
-}
-function fakeBitmap() {
-  return { closed: false, close() { this.closed = true; } };
-}
 
 test('GLB del mundo: cada textura apunta a una imagen embebida que se puede releer (webp/jpeg/png)', () => {
   for (const rel of ['nature/boulder.glb', 'structures/mirador.glb', 'vehicles/ac130_transport.glb']) {
@@ -50,88 +43,273 @@ test('GLB del mundo: cada textura apunta a una imagen embebida que se puede rele
   }
 });
 
-test('la imagen se suelta cuando ya subieron todas las texturas que la comparten (y se cierra el bitmap)', () => {
-  const rel = createTextureReleaser();
+/** Textura falsa con lo que usan three y el registro: Source compartido, muestreo, needsUpdate, clone y dispose. */
+class FakeTexture {
+  constructor(source, name = 'tex') {
+    this.source = source;
+    this.name = name;
+    this.version = 0;
+    this.onUpdate = null;
+    this.disposed = 0;
+    Object.assign(this, { wrapS: 1000, wrapT: 1000, magFilter: 1006, minFilter: 1008, anisotropy: 4, format: 1023, type: 1009, generateMipmaps: true, mipmapsAutoUpdate: true, premultiplyAlpha: false, flipY: false, unpackAlignment: 4, colorSpace: 'srgb', internalFormat: null });
+  }
+  get image() {
+    return this.source.data;
+  }
+  set image(v) {
+    this.source.data = v;
+  }
+  set needsUpdate(v) {
+    if (v) this.version++;
+  }
+  clone() {
+    // Como Texture.copy de three r187: comparte el Source y marca needsUpdate
+    const c = new FakeTexture(this.source, this.name);
+    for (const k of ['wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'colorSpace']) c[k] = this[k];
+    c.needsUpdate = true;
+    return c;
+  }
+  dispose() {
+    this.disposed++;
+  }
+}
+function fakeBitmap(tag = '') {
+  return { tag, closed: false, close() { this.closed = true; } };
+}
+/** Subida como la hace three: lee texture.image (null = avisa y no sube) y llama a onUpdate. */
+function upload(t) {
+  const img = t.image;
+  if (img === null || img === undefined) return 'aviso';
+  t.onUpdate?.(t);
+  return img;
+}
+const PH = { color: { ph: 'color' }, normal: { ph: 'normal' }, emissive: { ph: 'emissive' }, data: { ph: 'data' } };
+/** Registro con descarga y decodificador falsos que se pueden controlar. */
+function makeReleaser({ decodeDelay = null } = {}) {
+  const st = { loads: [], decodes: 0, active: 0, maxActive: 0, reports: [], made: [] };
+  const rel = createTextureReleaser({
+    load: async (url) => {
+      st.loads.push(url);
+      return glbBytes(url);
+    },
+    decode: async (src) => {
+      assert.ok(src.bytes.length > 100);
+      st.decodes++;
+      st.active++;
+      st.maxActive = Math.max(st.maxActive, st.active);
+      if (decodeDelay) await decodeDelay();
+      else await new Promise((r) => setTimeout(r, 2));
+      st.active--;
+      const b = fakeBitmap('nuevo');
+      st.made.push(b);
+      return b;
+    },
+    placeholder: (kind) => PH[kind],
+    report: (m) => st.reports.push(m)
+  });
+  return { rel, st };
+}
+
+test('la imagen se suelta en cuanto subió una textura de cada muestreo (las de igual muestreo comparten la de la GPU)', () => {
+  const { rel } = makeReleaser();
   const bmp = fakeBitmap();
   const source = { data: bmp };
-  const a = fakeTexture(source);
-  const b = fakeTexture(source); // otro muestreo sobre la misma imagen
-  assert.ok(rel.track(a, { url: 'nature/boulder.glb', image: 0 }));
-  assert.ok(rel.track(b, { url: 'nature/boulder.glb', image: 0 }));
-  assert.equal(typeof a.onUpdate, 'function');
+  const a = new FakeTexture(source, 'a');
+  const b = new FakeTexture(source, 'b'); // otro objeto, mismo muestreo: three sube una sola vez y solo dispara a
+  rel.track(a, { url: 'nature/boulder.glb', image: 0 });
+  rel.track(b, { url: 'nature/boulder.glb', image: 0 });
   assert.equal(rel.pendingCount(), 1);
-
-  a.onUpdate(a); // three: subida de la primera
-  assert.equal(source.data, bmp, 'la segunda aún necesita la imagen');
-  assert.equal(bmp.closed, false);
-  b.onUpdate(b);
-  assert.equal(source.data, null, 'three avisa y no sube nada si se vuelve a pedir');
+  upload(a);
+  assert.equal(source.data, null, 'soltada sin esperar un onUpdate de b que three no da');
   assert.equal(bmp.closed, true);
   assert.ok(rel.isReleased(a) && rel.isReleased(b));
-  assert.equal(rel.releasedCount(), 1);
+
+  // Con otro muestreo, three sube las dos: se espera a la segunda
+  const bmp2 = fakeBitmap();
+  const s2 = { data: bmp2 };
+  const c = new FakeTexture(s2, 'c');
+  const d = new FakeTexture(s2, 'd');
+  d.anisotropy = 8;
+  rel.track(c, { url: 'nature/boulder.glb', image: 1 });
+  rel.track(d, { url: 'nature/boulder.glb', image: 1 });
+  upload(c);
+  assert.equal(s2.data, bmp2, 'd aún la necesita');
+  upload(d);
+  assert.equal(s2.data, null);
+  assert.equal(rel.releasedCount(), 2);
   assert.equal(rel.pendingCount(), 0);
-  a.onUpdate(a); // una subida repetida no rompe nada
-  assert.equal(rel.releasedCount(), 1);
 });
 
 test('keepImage: una textura que se va a clonar o a dibujar en otro contexto conserva su imagen', () => {
-  const rel = createTextureReleaser();
+  const { rel } = makeReleaser();
   const bmp = fakeBitmap();
-  const t = fakeTexture({ data: bmp });
+  const t = new FakeTexture({ data: bmp });
   rel.track(t, { url: 'loot/medkit.glb', image: 0 });
   rel.keepImage(t);
   assert.equal(t.onUpdate, null);
+  upload(t);
   assert.equal(t.source.data, bmp);
   assert.equal(bmp.closed, false);
   assert.equal(rel.pendingCount(), 0);
 });
 
-test('contexto WebGL recuperado: las imágenes soltadas se releen del GLB y se vuelven a soltar al subirlas', async () => {
-  const rel = createTextureReleaser();
-  const url = 'nature/boulder.glb';
+test('clonar ANTES de soltar: la imagen se queda (el clon la necesitará) y el clon sube bien', () => {
+  const { rel, st } = makeReleaser();
+  const bmp = fakeBitmap();
+  const t = new FakeTexture({ data: bmp }, 'roca');
+  rel.track(t, { url: 'nature/boulder.glb', image: 0 });
+  const c = t.clone(); // mismo muestreo: aun así three la vuelve a subir (copy marca needsUpdate)
+  assert.equal(c.version, 1);
+  upload(t);
+  assert.equal(upload(c), bmp, 'el clon tiene imagen');
+  assert.equal(bmp.closed, false);
+  assert.equal(st.reports.length, 0);
+});
+
+test('clonar DESPUÉS de soltar: error claro una vez, relleno al momento (sin aviso de three) y se relee del GLB', async () => {
+  const { rel, st } = makeReleaser();
+  const t = new FakeTexture({ data: fakeBitmap() }, 'roca_color');
+  rel.track(t, { url: 'nature/boulder.glb', image: 0, kind: 'color' });
+  upload(t);
+  assert.ok(rel.isReleased(t));
+  const c = t.clone();
+  assert.equal(st.reports.length, 1);
+  assert.match(st.reports[0], /roca_color/);
+  assert.match(st.reports[0], /nature\/boulder\.glb/);
+  assert.equal(upload(c), PH.color, 'color plano un momento, nunca null');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(st.decodes, 1);
+  assert.equal(c.image.tag, 'nuevo');
+  assert.ok(t.disposed >= 1 && c.disposed >= 1, 'se recrea la textura de la GPU a su tamaño');
+  upload(c);
+  upload(t);
+  assert.equal(c.image.tag, 'nuevo', 'ya no se suelta');
+  const c2 = t.clone();
+  upload(c2);
+  assert.equal(st.reports.length, 1, 'un solo error');
+});
+
+test('pedir subir una textura soltada (needsUpdate, otro contexto): relleno al momento, error una vez y relectura', async () => {
+  const { rel, st } = makeReleaser();
+  const t = new FakeTexture({ data: fakeBitmap() }, 'relieve');
+  rel.track(t, { url: 'nature/boulder.glb', image: 1, kind: 'normal' });
+  upload(t);
+  t.needsUpdate = true;
+  assert.equal(upload(t), PH.normal, 'normal plana, no negro');
+  assert.equal(upload(t), PH.normal);
+  assert.equal(st.reports.length, 1);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(t.image.tag, 'nuevo');
+});
+
+test('contexto WebGL recuperado: relleno al momento en todas, relectura 3 a la vez y un GLB leído una vez', async () => {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const { rel, st } = makeReleaser({ decodeDelay: () => gate });
+  const url = 'structures/finca_modular_v2.glb';
   const { json } = parseGlbContainer(glbBytes(url));
   const tex = [];
   for (let ti = 0; ti < json.textures.length; ti++) {
-    const t = fakeTexture({ data: fakeBitmap() });
-    rel.track(t, { url, image: gltfImageIndex(json, ti) });
+    const t = new FakeTexture({ data: fakeBitmap() }, `t${ti}`);
+    rel.track(t, { url, image: gltfImageIndex(json, ti), kind: ti % 2 ? 'normal' : 'color' });
     tex.push(t);
   }
-  for (const t of tex) t.onUpdate(t);
-  assert.ok(tex.every((t) => t.source.data === null));
+  assert.ok(tex.length > RESTORE_PARALLEL);
+  for (const t of tex) upload(t);
+  assert.equal(rel.releasedCount(), tex.length);
 
-  const loads = [];
-  const decoded = [];
-  const n = await rel.restore(
-    async (u) => {
-      loads.push(u);
-      return glbBytes(u);
-    },
-    async (src) => {
-      assert.ok(src.bytes.length > 100);
-      const bmp = fakeBitmap();
-      decoded.push(bmp);
-      return bmp;
-    }
-  );
-  assert.equal(n, tex.length);
-  assert.deepEqual(loads, [url], 'un GLB se lee una sola vez');
+  const done = rel.restoreAll();
+  // Antes de decodificar nada: ninguna sin imagen (three no avisa ni dibuja negro)
+  for (const [i, t] of tex.entries()) assert.equal(t.image, i % 2 ? PH.normal : PH.color);
+  for (const t of tex) assert.equal(upload(t), t.image, 'el relleno se sube y no se suelta');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(st.maxActive, RESTORE_PARALLEL, 'como mucho 3 a la vez');
+  release();
+  assert.equal(await done, tex.length);
+  assert.deepEqual(st.loads, [url], 'el GLB se lee una vez');
+  assert.equal(st.reports.length, 0, 'recuperar el contexto no es un error');
   for (const t of tex) {
-    assert.ok(t.source.data, 'imagen de vuelta');
-    assert.equal(t.version, 1, 'three la vuelve a subir');
-    assert.equal(rel.isReleased(t), false);
-    t.onUpdate(t);
-    assert.equal(t.source.data, null);
+    assert.equal(t.image.tag, 'nuevo');
+    assert.ok(t.disposed >= 1);
+    upload(t);
+    assert.equal(t.source.data, null, 'se vuelve a soltar al subirla');
   }
-  assert.ok(decoded.every((b) => b.closed));
-  // Sin red: no rompe nada, se quedan sin recuperar (negras) y se puede volver a intentar
+  assert.ok(st.made.every((b) => b.closed));
+});
+
+test('restoreAll: las texturas aún sin soltar vuelven a contar sus subidas (las del contexto viejo no valen)', () => {
+  const { rel } = makeReleaser();
+  const source = { data: fakeBitmap() };
+  const a = new FakeTexture(source, 'a');
+  const b = new FakeTexture(source, 'b');
+  b.anisotropy = 8;
+  rel.track(a, { url: 'nature/boulder.glb', image: 0 });
+  rel.track(b, { url: 'nature/boulder.glb', image: 0 });
+  upload(a); // en el contexto viejo
+  rel.restoreAll(); // contexto nuevo: hay que volver a subir a también
+  upload(b);
+  assert.ok(source.data, 'no se suelta solo con b: a aún no subió en el contexto nuevo');
+  upload(a);
+  assert.equal(source.data, null);
+});
+
+test('restoreAll dos veces seguidas: la relectura vieja se ignora y cierra sus imágenes', async () => {
+  const gates = [];
+  const { rel, st } = makeReleaser({ decodeDelay: () => new Promise((r) => gates.push(r)) });
+  const t = new FakeTexture({ data: fakeBitmap() }, 'x');
+  rel.track(t, { url: 'nature/boulder.glb', image: 0 });
+  upload(t);
+  const first = rel.restoreAll();
+  await new Promise((r) => setTimeout(r, 5));
+  const second = rel.restoreAll();
+  await new Promise((r) => setTimeout(r, 5));
+  for (const g of gates.splice(0)) g();
+  const [n1, n2] = await Promise.all([first, second]);
+  assert.equal(n1, 0, 'la primera llegó tarde');
+  assert.equal(n2, 1);
+  assert.equal(st.made.length, 2);
+  assert.equal(st.made[0].closed, true, 'la imagen vieja se cerró');
+  assert.equal(t.image, st.made[1]);
+});
+
+test('sin red al recuperar: no rompe nada, se quedan con el relleno', async () => {
+  const rel = createTextureReleaser({
+    load: async () => {
+      throw new Error('sin red');
+    },
+    decode: async () => fakeBitmap(),
+    placeholder: (kind) => PH[kind],
+    report: () => {}
+  });
+  const t = new FakeTexture({ data: fakeBitmap() });
+  rel.track(t, { url: 'nature/boulder.glb', image: 0 });
+  upload(t);
   const warn = console.warn;
   console.warn = () => {};
   try {
-    assert.equal(await rel.restore(async () => { throw new Error('sin red'); }, async () => null), 0);
+    assert.equal(await rel.restoreAll(), 0);
   } finally {
     console.warn = warn;
   }
-  assert.equal(rel.releasedCount(), tex.length);
+  assert.equal(t.image, PH.color);
+  assert.equal(upload(t), PH.color);
+});
+
+test('el muestreo que separa texturas es el de three r187 (WebGLTextures.getTextureCacheKey)', () => {
+  const src = fs.readFileSync(new URL('../node_modules/three/src/renderers/webgl/WebGLTextures.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('function getTextureCacheKey'), src.indexOf('return array.join();'));
+  const fields = [...body.matchAll(/array\.push\( texture\.(\w+)/g)].map((m) => m[1]);
+  assert.deepEqual(fields, ['wrapS', 'wrapT', 'wrapR', 'magFilter', 'minFilter', 'anisotropy', 'internalFormat', 'format', 'type', 'generateMipmaps', 'mipmapsAutoUpdate', 'premultiplyAlpha', 'flipY', 'unpackAlignment', 'colorSpace'],
+    'si three cambia la clave, actualizar textureUploadKey');
+  const t = new FakeTexture({ data: null });
+  const u = new FakeTexture({ data: null });
+  assert.equal(textureUploadKey(t), textureUploadKey(u));
+  u.colorSpace = '';
+  assert.notEqual(textureUploadKey(t), textureUploadKey(u));
+  assert.equal(placeholderKindOf('map'), 'color');
+  assert.equal(placeholderKindOf('normalMap'), 'normal');
+  assert.equal(placeholderKindOf('emissiveMap'), 'emissive');
+  assert.equal(placeholderKindOf('roughnessMap'), 'data');
 });
 
 test('solo sueltan su imagen los GLB que no dibujan la sala, la armería ni los retratos', () => {
@@ -181,4 +359,26 @@ test('las edificaciones se descargan una sola vez para el dibujo y la física (a
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('con THREE.Texture de verdad: clon registrado, imagen de relleno y version de three al recuperarla', async () => {
+  const THREE = await import('three');
+  const { rel, st } = makeReleaser();
+  const t = new THREE.Texture(fakeBitmap());
+  t.name = 'real';
+  t.needsUpdate = true;
+  rel.track(t, { url: 'nature/boulder.glb', image: 0 });
+  t.onUpdate(t); // three la subió
+  assert.equal(t.source.data, null);
+  const v = t.version;
+  const c = t.clone();
+  assert.ok(c instanceof THREE.Texture);
+  assert.equal(c.source, t.source);
+  assert.equal(c.image, PH.color, 'el clon recibe el relleno al leer la imagen');
+  assert.equal(st.reports.length, 1);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(c.image.tag, 'nuevo');
+  assert.ok(t.version > v, 'three la vuelve a subir');
+  // three r187 sigue leyendo la imagen por su accesor de siempre (Texture.prototype.image)
+  assert.equal(Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'image') !== undefined, true);
 });

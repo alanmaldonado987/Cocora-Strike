@@ -19,7 +19,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 import { REGALOS } from '/shared/regalos.data.js';
-import { createTextureReleaser, gltfImageIndex } from './textureRelease.js';
+import { createTextureReleaser, gltfImageIndex, placeholderKindOf } from './textureRelease.js';
 
 const BASE = '/assets/models/';
 
@@ -141,7 +141,35 @@ export function hasFirstPersonPack(url) {
 }
 
 const _templates = new Map(); // key -> { scene, length, axis }
-const _released = createTextureReleaser();
+/** Imagen de 1×1 por tipo de mapa, mientras se relee una soltada (color neutro, sin brillo, normal plana, blanco). */
+const PLACEHOLDER_RGB = { color: '#c8c8c8', emissive: '#000000', normal: '#8080ff', data: '#ffffff' };
+const _placeholders = new Map();
+function placeholderImage(kind) {
+  let c = _placeholders.get(kind);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const g = c.getContext('2d');
+    if (g) {
+      g.fillStyle = PLACEHOLDER_RGB[kind] || PLACEHOLDER_RGB.color;
+      g.fillRect(0, 0, 1, 1);
+    }
+    _placeholders.set(kind, c);
+  }
+  return c;
+}
+const _released = createTextureReleaser({
+  // Los GLB salen de la caché HTTP
+  load: (url) => fetch(BASE + url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))),
+  async decode(src) {
+    const blob = 'uri' in src
+      ? await fetch(new URL(src.uri, new URL(BASE + src.url, location.href)).href).then((r) => r.blob())
+      : new Blob([src.bytes], { type: src.mimeType });
+    // Mismas opciones que GLTFLoader (ImageBitmapLoader): sin premultiplicar ni convertir el espacio de color
+    return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  },
+  placeholder: placeholderImage
+});
 const _sharedResources = new Set();
 let _toonGradient = null;
 /** material toon -> material PBR del que salió (fuera de userData: Material.clone copia userData con JSON) */
@@ -309,9 +337,12 @@ export async function loadCocoraGltf(url) {
  * @param {string} url
  */
 function releaseUnusedImages(gltf, converted, keepPbr, url) {
-  const used = new Set();
-  for (const mat of converted.values()) for (const slot of MAP_SLOTS) if (mat[slot]?.isTexture) used.add(mat[slot]);
-  const usedSources = new Set([...used].map((t) => t.source));
+  /** textura -> hueco del primer material que la usa (tipo de relleno si hay que releerla) */
+  const used = new Map();
+  for (const mat of converted.values()) {
+    for (const slot of MAP_SLOTS) if (mat[slot]?.isTexture && !used.has(mat[slot])) used.set(mat[slot], slot);
+  }
+  const usedSources = new Set([...used.keys()].map((t) => t.source));
   if (!keepPbr) {
     for (const src of converted.keys()) {
       for (const slot of MAP_SLOTS) {
@@ -326,36 +357,28 @@ function releaseUnusedImages(gltf, converted, keepPbr, url) {
   const json = gltf.parser?.json;
   const assoc = gltf.parser?.associations;
   if (!json || !assoc) return;
-  for (const t of used) {
+  for (const [t, slot] of used) {
     // Solo los ImageBitmap de GLTFLoader (sin createImageBitmap carga HTMLImageElement: Chrome ya los puede descartar)
     if (!(t.source.data instanceof ImageBitmap)) continue;
     const ref = assoc.get(t);
     const image = Number.isInteger(ref?.textures) ? gltfImageIndex(json, ref.textures) : null;
-    if (image !== null) _released.track(t, { url, image });
+    if (image !== null) _released.track(t, { url, image, kind: placeholderKindOf(slot) });
   }
 }
 
 /**
- * Contexto WebGL principal recuperado (webglcontextrestored): vuelve a decodificar las imágenes que se soltaron tras
- * subirlas (los GLB salen de la caché HTTP). Mientras tanto esas texturas se ven negras.
+ * Contexto WebGL principal recuperado (webglcontextrestored): las texturas que soltaron su imagen reciben al momento un
+ * relleno de 1×1 (color plano, sin avisos de three) y se releen de sus GLB, 3 a la vez.
  * @returns {Promise<number>} imágenes recuperadas
  */
 export function restoreReleasedCocoraTextures() {
-  return _released.restore(
-    (url) => fetch(BASE + url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))),
-    async (src) => {
-      const blob = 'uri' in src
-        ? await fetch(new URL(src.uri, new URL(BASE + src.url, location.href)).href).then((r) => r.blob())
-        : new Blob([src.bytes], { type: src.mimeType });
-      // Mismas opciones que GLTFLoader (ImageBitmapLoader): sin premultiplicar ni convertir el espacio de color
-      return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    }
-  );
+  return _released.restoreAll();
 }
 
 /**
- * Una textura de plantilla que se va a clonar con otro muestreo (o a dibujar en otro contexto WebGL) necesita su imagen
- * después de subirla: deja de soltarse. Llamarlo antes de su primera subida.
+ * Una textura de plantilla que se va a clonar (cualquier clon: three lo vuelve a subir aunque el muestreo sea el mismo),
+ * marcar con needsUpdate o dibujar en otro contexto WebGL necesita su imagen después de subirla: deja de soltarse.
+ * Llamarlo antes de su primera subida (si no, textureRelease.js lo detecta, avisa y la relee del GLB).
  * @param {THREE.Texture | null | undefined} texture
  */
 export function keepCocoraTextureImage(texture) {

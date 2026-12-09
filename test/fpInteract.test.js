@@ -397,3 +397,78 @@ test('precarga: el mando y el Atlas se crean ocultos antes de usarlos y el gesto
   assert.equal(rig._intProp, ctrl);
   rig.resetInteract(true);
 });
+
+// ---------------------------------------------------------------- ronda 3
+
+test('con la vista ya en el dron el gesto se aparca: sin vuelta sola ni sonidos al volar; al salir, un solo apagado', () => {
+  const rig = fakeRig();
+  const heard = [];
+  rig.onInteractCue = (n) => heard.push(n);
+  play(rig, 'drone_launch');
+  rig.setInteractHold(true);
+  runTo(rig, interactSwitchAt('drone_launch') + 0.1);
+  rig.parkInteract(); // droneControl: la vista pasó al dron
+  runTo(rig, 3);
+  assert.deepEqual(heard, ['whoosh', 'ctrl_on'], 'nada mientras se vuela');
+  assert.equal(rig.interactBusy(), false);
+  rig.playInteract('drone_return');
+  runTo(rig, 1);
+  assert.deepEqual(heard, ['whoosh', 'ctrl_on', 'ctrl_off'], 'un solo apagado al salir');
+});
+
+test('soltar el arma: interactActive dice si el gesto sigue (disparar lo corta)', () => {
+  const rig = fakeRig();
+  play(rig, 'drop');
+  runTo(rig, 0.05);
+  assert.ok(rig.interactActive('drop'));
+  assert.equal(rig.interactActive('door'), false);
+  rig.interruptInteract();
+  frame(rig);
+  assert.equal(rig.interactActive('drop'), false, 'cortado: no se avisa al servidor');
+});
+
+test('al cortar, la vista que bajó y el arma que se iba vuelven en ~0.1 s, no de golpe', () => {
+  const rig = fakeRig();
+  play(rig, 'drop');
+  runTo(rig, 0.15);
+  const f0 = rig.interactFling;
+  assert.ok(f0 > 0.5);
+  rig.interruptInteract();
+  frame(rig);
+  assert.ok(rig.interactFling > 0 && rig.interactFling < f0, `vuelve poco a poco (${rig.interactFling.toFixed(2)})`);
+  runTo(rig, 0.12);
+  assert.equal(rig.interactFling, 0);
+  const lr = fakeRig();
+  play(lr, 'loot', { x: 0, y: 0.1, z: -0.9 });
+  runTo(lr, 0.33);
+  const d0 = lr.interactDip;
+  assert.ok(d0 > 0.05);
+  lr.interruptInteract();
+  frame(lr);
+  assert.ok(lr.interactDip > 0 && lr.interactDip < d0);
+  runTo(lr, 0.12);
+  assert.equal(lr.interactDip, 0);
+});
+
+test('puerta: el punto se calcula una vez por fotograma', () => {
+  const rig = fakeRig();
+  play(rig, 'door', { x: -0.2, y: 1.05, z: -0.8 });
+  runTo(rig, 0.25);
+  let n = 0;
+  const aim = rig.interactAim;
+  rig.interactAim = function (...a) {
+    n++;
+    return aim.apply(this, a);
+  };
+  frame(rig);
+  assert.equal(n, 1);
+});
+
+test('Atlas de respaldo: si el modelo aún no cargó se queda el cuadricóptero (y se cambia al cargar)', () => {
+  const rig = fakeRig();
+  const [, atlas] = rig.prepareInteractProps();
+  assert.ok(atlas.userData.ownGeometry, 'en Node no hay modelo: respaldo');
+  assert.equal(rig.refreshAtlasMini(), false);
+  assert.equal(rig._intAtlas, atlas);
+  rig.resetInteract(true);
+});

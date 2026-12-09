@@ -58,6 +58,8 @@ const DOOR_PUSH_UP = 0.3;
 const DOOR_REACH_M = 0.85;
 const DOOR_LEAN = 0.14;
 const DOOR_SHORT_DEPTH = 0.46;
+/** Al cortar un gesto, la vista que bajó y el arma que se iba vuelven en este tiempo (s), no de golpe. */
+const EASE_BACK_S = 0.1;
 /** Lo más que espera el gesto del dron con el mando en las manos a que la vista pase (s). */
 const INTERACT_HOLD_MAX_S = 2;
 /** Recoger sin estar agachado: cuánto baja la vista (m). */
@@ -110,6 +112,8 @@ const _q2 = new THREE.Quaternion();
 const _qId = new THREE.Quaternion();
 const _sc = new THREE.Vector3();
 const _off = new THREE.Vector3();
+/** Punto de la puerta de este fotograma (doorLean lo calcula una vez; la postura lo reutiliza). */
+const _doorAim = new THREE.Vector3();
 /** Postura de cada mano en este fotograma (cámara): punto (centro de la palma), dedos, palma y polo del codo. */
 const _pos = [new THREE.Vector3(), new THREE.Vector3()];
 const _dir = [new THREE.Vector3(), new THREE.Vector3()];
@@ -188,6 +192,8 @@ export const fpInteractMethods = {
     }
     tg.push = target?.push !== false;
     if (!this.packArms && this.armsStatus() !== 'failed') this.ensurePackArms();
+    // El Atlas de respaldo (el modelo aún no había cargado en la precarga): el de verdad si ya está
+    if (kind === 'drone_launch' && this._intAtlas?.userData.ownGeometry) this.refreshAtlasMini();
     return spec.switchAt || interactDuration(kind);
   },
 
@@ -240,6 +246,21 @@ export const fpInteractMethods = {
     return Boolean(this._intSt && this._intSt.mode !== 'idle');
   },
 
+  /** ¿Sigue en marcha (sin cortar) el gesto `kind`? (soltar el arma: el aviso al servidor solo si sigue) */
+  interactActive(kind) {
+    const s = this._intSt;
+    return Boolean(s && s.mode === 'active' && s.kind === kind);
+  },
+
+  /**
+   * La vista ya está en el dron (droneControl.js): el gesto se acaba sin más (sin volver solo ni sus sonidos mientras se
+   * vuela); al salir del dron, drone_return empieza con el mando en las manos.
+   */
+  parkInteract() {
+    this._intHold = false;
+    this.resetInteract();
+  },
+
   /**
    * Al empezar cada update: estado del gesto, bajada del arma (interactLower) y si se ven las manos (interactHide).
    * @param {number} dt
@@ -257,8 +278,7 @@ export const fpInteractMethods = {
     if (!s || s.mode === 'idle') {
       this.interactLower = this._intHandover || 0;
       this.interactHide = false;
-      this.interactFling = 0;
-      this.interactDip = 0;
+      this.easeInteractBack(dt, 0, 0);
       this._intInterrupt = false;
       if (this._intShown) this.hideInteractProps();
       return;
@@ -290,10 +310,18 @@ export const fpInteractMethods = {
     }
     this.interactLower = Math.max(smp.lower, this._intHandover || 0);
     this.interactHide = smp.hide;
-    // Soltar el arma: se va abajo y afuera; recoger: la vista baja (sin estar ya agachado: camera.js)
-    this.interactFling = smp.fling;
-    this.interactDip = info.crouching ? 0 : smp.dip * LOOT_DIP_M;
+    // Soltar el arma: se va abajo y afuera; recoger: la vista baja (sin estar ya agachado: camera.js). Al cortar, vuelven
+    // en EASE_BACK_S
+    this.easeInteractBack(dt, smp.fling, info.crouching ? 0 : smp.dip * LOOT_DIP_M);
     if (!smp.hide && this._intShown) this.hideInteractProps();
+  },
+
+  /** La vista y el arma siguen al gesto; si este baja de golpe (cortado), vuelven en EASE_BACK_S. */
+  easeInteractBack(dt, fling, dip) {
+    const f = this.interactFling || 0;
+    const d = this.interactDip || 0;
+    this.interactFling = fling >= f ? fling : Math.max(fling, f - dt / EASE_BACK_S);
+    this.interactDip = dip >= d ? dip : Math.max(dip, d - (dt / EASE_BACK_S) * LOOT_DIP_M);
   },
 
   /** Oculta el mando (los brazos los ocultan o reusan los demás caminos de solveArms). */
@@ -319,6 +347,20 @@ export const fpInteractMethods = {
       this.camera.add(this._intAtlas);
     }
     return [this._intProp, this._intAtlas];
+  },
+
+  /** Cambia el cuadricóptero de respaldo por el Atlas del mundo en cuanto este ha cargado. */
+  refreshAtlasMini() {
+    const fresh = createAtlasMini();
+    if (fresh.userData.ownGeometry) {
+      disposeAtlasMini(fresh);
+      return false;
+    }
+    disposeAtlasMini(this._intAtlas);
+    this._intAtlas = applyFirstPersonMaterials(fresh);
+    this._intAtlas.userData.from = new THREE.Vector3();
+    this.camera.add(this._intAtlas);
+    return true;
   },
 
   /** Libera el mando del dron (se vuelve a crear al usarlo). */
@@ -389,7 +431,7 @@ export const fpInteractMethods = {
    * queda a ~0.8 m y poco si está fuera del alcance (empujón corto).
    */
   doorLean(info) {
-    this.interactAim('door', info, _c, this._intTarget?.push !== false ? DOOR_PUSH_UP : 0);
+    this.interactAim('door', info, _doorAim, this._intTarget?.push !== false ? DOOR_PUSH_UP : 0);
     const d = this._intAimDist;
     if (!(d < Infinity)) return 0;
     if (d > DOOR_REACH_M) return DOOR_LEAN * 0.35;
@@ -519,8 +561,9 @@ export const fpInteractMethods = {
     switch (kind) {
       case 'door': {
         // La izquierda a la manija: empujar con la palma abierta (se acerca y empuja) o agarrarla y tirar hacia el cuerpo
+        // (el punto ya calculado este fotograma en doorLean)
         const push = this._intTarget?.push !== false;
-        this.interactAim('door', info, _c, push ? DOOR_PUSH_UP : 0);
+        _c.copy(_doorAim);
         _n.copy(_c).normalize();
         // (fuera del alcance, un empujón corto en el aire hacia ella; al alcance la palma toca la hoja y la empuja)
         const short = this._intAimDist > DOOR_REACH_M;

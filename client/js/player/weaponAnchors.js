@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 
 const _ray = new THREE.Raycaster();
+// Todas las capas: el avatar del jugador que se mira desde sus ojos (spectator.js) pasa a otra capa y con la 0 sola
+// ningún rayo tocaba el arma (apoyo sin medir)
+_ray.layers.enableAll();
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
@@ -169,7 +172,7 @@ export function measureWeapon(root, slot) {
   let backI = si;
   if (!handgun && Number.isFinite(bot[si])) while (backI > 0 && Number.isFinite(bot[backI - 1]) && Math.abs(bot[backI - 1] - bot[si]) <= 0.03) backI--;
   const supportBackZ = Math.min(szz, zAt(backI) + 0.04);
-  const out = { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, supportBackZ, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
+  const out = { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, supportBackZ, step: STEP, bot, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
   // Miras de hierro y riel conocidos (ironSights.js): mandan sobre lo medido con rayos
   const iron = root.userData.ironLine;
   if (iron) {

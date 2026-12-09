@@ -29,3 +29,13 @@ test('measureWeapon: apoyo bajo el guardamanos y tramo de retroceso sin el carga
   // La panza en todo el tramo es la del guardamanos
   for (let z = a.supportBackZ; z <= a.support.z; z += 0.01) assert.ok(Math.abs(a.botAt(z) + 0.02) < 0.004, `panza en ${z}: ${a.botAt(z)}`);
 });
+
+test('measureWeapon: mide también un arma en otra capa (avatar visto desde sus ojos, spectator.js)', () => {
+  const g = gun();
+  g.traverse((o) => o.layers.set(5));
+  const a = measureWeapon(g, 'assault_rifle');
+  assert.equal(a.support.style, 'under');
+  assert.ok(Number.isFinite(a.botAt(a.support.z)), `panza en el apoyo: ${a.botAt(a.support.z)}`);
+  assert.ok(Math.abs(a.botAt(a.support.z) + 0.02) < 0.004, `la del guardamanos: ${a.botAt(a.support.z)}`);
+  assert.equal(a.bot.length, Math.ceil((a.frontZ - a.rearZ) / a.step));
+});

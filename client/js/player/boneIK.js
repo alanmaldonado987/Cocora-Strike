@@ -59,20 +59,25 @@ export function extendReach(bones, prefix, hand, target, maxReach) {
  * Baja el grupo del hombro (`<prefix>Shoulder`) a lo largo del −Y de `view` lo justo para que la articulación del
  * hombro (`<prefix>Arm`), si queda delante de `view`, esté como mucho a `maxY + slope·z` m en su espacio (z < 0: más
  * lejos, más abajo, como el borde inferior de la vista): con el puño alto (molotov por el cuello, mortero) el hombro del
- * rig y la cúpula de su manga entraban delante de la cámara. Devuelve lo que bajó.
+ * rig y la cúpula de su manga entraban delante de la cámara. Con `fade` > 0 la corrección entra poco a poco cuando el
+ * hombro está detrás de la cámara (de nada a z = fade a toda en z = 0): sin saltos al cruzar el plano de la cámara.
+ * Devuelve lo que bajó.
  * @param {Map<string, THREE.Object3D>} bones con '<prefix>Shoulder' y '<prefix>Arm'
  * @param {string} prefix 'Left' | 'Right'
  * @param {THREE.Object3D} view cámara (sin escala)
  * @param {number} maxY
  * @param {number} [slope] tangente del medio campo vertical de la vista (0: altura fija)
+ * @param {number} [fade] m detrás de la cámara en los que entra la corrección (0: de golpe en z = 0)
  */
-export function keepShoulderBelow(bones, prefix, view, maxY, slope = 0) {
+export function keepShoulderBelow(bones, prefix, view, maxY, slope = 0, fade = 0) {
   const shoulder = bones.get(prefix + 'Shoulder');
   const upper = bones.get(prefix + 'Arm');
   if (!shoulder?.parent || !upper) return 0;
   view.worldToLocal(upper.getWorldPosition(_rA));
-  if (_rA.z >= 0) return 0;
-  const drop = _rA.y - (maxY + slope * _rA.z);
+  const z = _rA.z;
+  if (z >= Math.max(0, fade)) return 0;
+  const u = z <= 0 ? 1 : 1 - z / fade;
+  const drop = (_rA.y - (maxY + slope * Math.min(z, 0))) * u * u * (3 - 2 * u);
   if (drop <= 0) return 0;
   shoulder.getWorldPosition(_rS);
   _rB.set(0, 1, 0).transformDirection(view.matrixWorld);

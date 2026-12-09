@@ -58,6 +58,16 @@ test('keepShoulderBelow: con pendiente, el límite baja con la distancia (borde 
   assert.equal(keepShoulderBelow(far.bones, 'Left', far.cam, -0.1, 0.6), 0);
 });
 
+test('keepShoulderBelow: con fade la corrección entra poco a poco detrás de la cámara, sin salto en z = 0', () => {
+  const dropAt = (z) => { const r = rig([-0.03, 0.02, z]); return keepShoulderBelow(r.bones, 'Left', r.cam, -0.1, 0.6, 0.06); };
+  assert.equal(dropAt(0.06), 0);
+  assert.equal(dropAt(0.08), 0);
+  assert.ok(Math.abs(dropAt(0.03) - 0.06) < 1e-6, `a medio camino, la mitad: ${dropAt(0.03)}`);
+  assert.ok(Math.abs(dropAt(-0.001) - dropAt(0.001)) < 0.002, `continuo en z = 0: ${dropAt(-0.001)} ${dropAt(0.001)}`);
+  assert.ok(Math.abs(dropAt(-0.05) - (0.12 + 0.03)) < 1e-6, `delante, entera: ${dropAt(-0.05)}`);
+  for (let z = 0.06; z > -0.06; z -= 0.005) assert.ok(Math.abs(dropAt(z) - dropAt(z - 0.005)) < 0.02, `salto en ${z}`);
+});
+
 test('keepShoulderBelow: sin huesos no hace nada', () => {
   const { cam } = rig([0, 0, -0.1]);
   assert.equal(keepShoulderBelow(new Map(), 'Left', cam, -0.12), 0);

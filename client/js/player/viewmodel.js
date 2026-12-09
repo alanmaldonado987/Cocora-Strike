@@ -84,6 +84,8 @@ const MAX_SHOULDER_REACH = 0.25;
  */
 const FP_SHOULDER_MAX_Y = -0.1;
 const FP_SHOULDER_SLOPE = 0.6;
+/** La corrección entra con el hombro a menos de esto detrás de la cámara (m): sin saltos al cruzar su plano. */
+const FP_SHOULDER_FADE = 0.06;
 // Golpes de machete/cuchillo: se alternan para que no sea siempre el mismo. Cada uno: [preparación, impacto] con
 // [x, y, z, rotX, rotY, rotZ] relativos a la pose de cadera (x nunca pasa del centro de la pantalla).
 const MELEE_SWINGS = [
@@ -2046,6 +2048,18 @@ export class FirstPersonWeaponRig {
    * Si la mano no llega al punto de agarre con el brazo estirado, se adelanta el hombro (fuera de cámara) lo que falte:
    * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
    */
+  /**
+   * Hombro izquierdo de los brazos del pack: primero fuera de la vista (con el puño alto, molotov por el cuello, mortero y
+   * tatuco por el tubo, quedaba delante de la cámara) y después adelantado lo que le falte al brazo para llegar a
+   * `target`: al revés, bajarlo después podía dejar la mano corta del RPG-7, del Javelin o del C4 a dos manos.
+   * @param {any} arms
+   * @param {THREE.Vector3} target
+   */
+  placeLeftShoulder(arms, target) {
+    keepShoulderBelow(arms.bones, 'Left', this.camera, FP_SHOULDER_MAX_Y, FP_SHOULDER_SLOPE, FP_SHOULDER_FADE);
+    this.extendReach('Left', arms.leftHand, target, arms);
+  }
+
   extendReach(prefix, hand, target, arms = this.arms) {
     extendReach(arms.bones, prefix, hand, target, MAX_SHOULDER_REACH);
   }
@@ -2372,9 +2386,7 @@ export class FirstPersonWeaponRig {
         arms.wristFor('L', _fpPinW, _fpQ2, _fpPinOff, arms.pinchL);
         _fpTarget.lerp(_fpPinOff, k);
       }
-      this.extendReach('Left', arms.leftHand, _fpTarget, arms);
-      // Con el puño alto (molotov por el cuello) el hombro izquierdo quedaba delante de la cámara: fuera de la vista
-      keepShoulderBelow(b, 'Left', this.camera, FP_SHOULDER_MAX_Y, FP_SHOULDER_SLOPE);
+      this.placeLeftShoulder(arms, _fpTarget);
       solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
       if (lighting) {
         this.camera.localToWorld(_fpV.copy(LIGHTER_ELBOW_POLE));
@@ -2396,8 +2408,7 @@ export class FirstPersonWeaponRig {
       wMesh.localToWorld(_fpV);
       _fpQ3.copy(wq).multiply(handRelFor(arms, 'L', cfg.leftTurn, _fpQ2));
       arms.wristFor('L', _fpV, _fpQ3, _fpTarget);
-      this.extendReach('Left', arms.leftHand, _fpTarget, arms);
-      keepShoulderBelow(b, 'Left', this.camera, FP_SHOULDER_MAX_Y, FP_SHOULDER_SLOPE);
+      this.placeLeftShoulder(arms, _fpTarget);
       solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
       arms.setHandWorldQuat(arms.leftHand, _fpQ3);
       if (reloadHand) left = this.reloadGrip || 'mag';

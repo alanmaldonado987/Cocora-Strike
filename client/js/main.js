@@ -1265,15 +1265,21 @@ const net = new NetworkManager(scene, {
     }
   },
 
-  // Otro jugador empieza o deja de curarse (a la vez que su animación): su venda o botiquín suena desde donde está
-  onRemoteHeal(entry, on) {
+  // Otro jugador empieza o deja de curarse (a la vez que su animación): su venda o botiquín suena desde donde está;
+  // al dejarlo, si curó (done) lo que suena acaba solo, si la cortó (o murió) se calla
+  onRemoteHeal(entry, on, done = false) {
     const p = entry?.avatar?.root?.position;
     if (!on || !p) {
-      audio.playHealAt?.(entry?.id, null);
+      audio.endHealAt?.(entry?.id, on ? false : done);
       return;
     }
     const d = Math.hypot(p.x - localPlayer.x, p.y - localPlayer.y, p.z - localPlayer.z);
     audio.playHealAt?.(entry.id, entry.healingItem || 'medkit', HEAL_CONFIG.durationMs || 2000, d, { x: p.x, y: p.y, z: p.z });
+  },
+
+  // Otro jugador sale de la partida: se calla su curación
+  onRemoteGone(entry) {
+    audio.endHealAt?.(entry?.id, false);
   },
 
   onHealCancelled() {

@@ -430,3 +430,29 @@ test('explosión con la toma cercana aún sin decodificar (diferida): suena ente
   engine.playExplosion(400, { type: 'rocket', kind: 'frag', x: 400, y: 0, z: 0 });
   assert.equal(src(ctx, 'exp_far').length, 1);
 });
+
+test('curación de otro: si curó, lo que suena acaba solo (la tela de guardar entera); cancelar, irse o una partida nueva la callan', () => {
+  const { engine, ctx } = engineWith(['heal_cloth', 'heal_tape', 'heal_zip', 'heal_inject']);
+  const pos = { x: 5, y: 0, z: 0 };
+  const heal = () => ctx.made.sources.filter((x) => /^heal_/.test(x.buffer?.tag) && x.stoppedAt === undefined);
+  // Curó: nada se corta y se olvida su entrada
+  engine.playHealAt('p2', 'bandage', 2000, 5, pos);
+  const done = heal();
+  ctx.currentTime += 2;
+  engine.endHealAt('p2', true);
+  assert.ok(done.length > 0 && done.every((x) => x.stoppedAt === undefined), 'curó: suena hasta el final');
+  assert.equal(engine._remoteHeal.has('p2'), false);
+  // Cancelada: se calla
+  engine.playHealAt('p3', 'medkit', 2000, 5, pos);
+  const cancel = heal().filter((x) => !done.includes(x));
+  engine.endHealAt('p3', false);
+  assert.ok(cancel.every((x) => x.stoppedAt !== undefined), 'cancelada: se calla');
+  assert.equal(engine._remoteHeal.has('p3'), false);
+  // Una partida nueva (o salir) calla también las de los demás
+  engine.playHealAt('p4', 'bandage', 2000, 5, pos);
+  const pending = heal().filter((x) => !done.includes(x));
+  engine.stopPendingSfx();
+  assert.ok(pending.length > 0 && pending.every((x) => x.stoppedAt !== undefined), 'stopPendingSfx');
+  assert.equal(engine._remoteHeal.size, 0);
+  engine.endHealAt('nadie', false); // sin entrada: nada
+});

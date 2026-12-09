@@ -326,6 +326,7 @@ export class NetworkManager {
 
     for (const [id, entry] of this.remotePlayers.entries()) {
       if (!activeIds.has(id)) {
+        this.callbacks.onRemoteGone?.(entry); // su sonido de curarse, si sonaba
         entry.avatar.root.removeFromParent();
         entry.avatar.dispose?.();
         this.remotePlayers.delete(id);
@@ -447,6 +448,7 @@ export class NetworkManager {
     entry.isSwimming = Boolean(data.isSwimming);
     // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
     const healing = Boolean(data.isHealing);
+    let healDone = false;
     if (healing) {
       // Vida y curas del último instante dibujado curándose
       entry.healHp = data.hp ?? entry.healHp;
@@ -455,9 +457,10 @@ export class NetworkManager {
       // Deja de curarse: ¿curó o la cortó? Lo dice lo último recibido (llega antes de lo que se dibuja, ya con la vida
       // subida o el objeto gastado aunque el servidor quite isHealing un tick antes de curar). Mismo aviso que el
       // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó)
-      entry.avatar?.setHealDone?.(remoteHealDone(entry));
+      healDone = remoteHealDone(entry);
+      entry.avatar?.setHealDone?.(healDone);
     }
-    if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing);
+    if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing, healDone);
     entry.isHealing = healing;
     entry.state = data.state;
     entry.vehicleId = data.vehicleId ?? null;

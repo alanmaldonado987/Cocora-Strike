@@ -63,3 +63,23 @@ test('disparar, el dron, el detonador, subirse y reanimar miran también el bail
     assert.doesNotMatch(src(f), /if \(\w+\.emote\) this\.stopEmote/, f);
   }
 });
+
+test('modo Equipos: una ronda nueva quita el baile en curso y el pedido en espera', () => {
+  const io = { emit() {}, to() { return io; } };
+  const r = new GameRoom(io);
+  clearInterval(r.tickInterval);
+  r.addHumanPlayer({ id: 'a1', emit() {} }, 'A');
+  r.addHumanPlayer({ id: 'b1', emit() {} }, 'B');
+  r.setPlayerTeam('a1', 'A');
+  r.setPlayerTeam('b1', 'B');
+  r.startGame({ teams: true });
+  const a = r.players.get('a1');
+  const b = r.players.get('b1');
+  a.emote = 'salsa#3';
+  a.emoteUntil = Infinity;
+  pend(b);
+  r.startTeamRound();
+  assert.equal(a.emote, '');
+  assert.equal(a.emoteUntil, 0);
+  assert.equal(b.emotePending, null);
+});

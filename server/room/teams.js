@@ -419,7 +419,11 @@ export const teamsMethods = {
       deathPos: null,
       reviving: null,
       reviveShiftX: 0,
-      reviveShiftZ: 0
+      reviveShiftZ: 0,
+      // Sin baile de la ronda anterior (ni el pedido en espera)
+      emote: '',
+      emoteUntil: 0,
+      emotePending: null
     });
     // Las bajas cuentan para toda la partida (no se reinician entre rondas)
     if (this.teamMatch.round === 1) p.kills = 0;

@@ -44,6 +44,14 @@ export const ROUND_INTERMISSION_MS = 5000;
 export const PLANE_LANDING_SEC = 20;
 /** Distancia máxima (m) al cuerpo del aliado para revivirlo. */
 export const REVIVE_RANGE = 2.6;
+/**
+ * Un bot empieza a revivir a esta distancia (m) del cuerpo del aliado: el pecho del caído queda a ~0.25 m de su raíz,
+ * así que la mano de quien reanima llega sin moverse (soldierAvatar applyReviveHands). Al acercarse frena a
+ * BOT_REVIVE_SLOW_M, y si no logra acercarse más (un obstáculo) empieza tras BOT_REVIVE_STUCK_MS dentro de 0.75·REVIVE_RANGE.
+ */
+export const BOT_REVIVE_START_M = 0.9;
+const BOT_REVIVE_SLOW_M = 2.5;
+const BOT_REVIVE_STUCK_MS = 1500;
 /** ¿Este botín es un arma (o explosivo)? */
 export function isWeaponLoot(type) {
   return Boolean(WEAPONS[type]) || type === THROWABLE_WEAPON_ID || type === 'melee';
@@ -581,10 +589,26 @@ export const teamsMethods = {
         }
       }
       if (body) {
-        if (bodyDist <= REVIVE_RANGE * 0.75 && this.startRevive(bot, body)) {
+        // Se acerca hasta BOT_REVIVE_START_M del cuerpo (la mano llega al pecho; antes empezaba a ~1.95 m y se quedaba
+        // de rodillas sin tocarlo); si algo no le deja acercarse más, empieza igual tras BOT_REVIVE_STUCK_MS cerca
+        const ai = bot.ai || (bot.ai = {});
+        const near = bodyDist <= REVIVE_RANGE * 0.75;
+        if (!near || ai.reviveNearId !== body.id) {
+          ai.reviveNearId = near ? body.id : null;
+          ai.reviveNearSince = Date.now();
+          ai.reviveNearBest = bodyDist;
+        } else if (bodyDist < ai.reviveNearBest - 0.05) {
+          ai.reviveNearBest = bodyDist;
+          ai.reviveNearSince = Date.now();
+        }
+        const stuck = near && Date.now() - ai.reviveNearSince >= BOT_REVIVE_STUCK_MS;
+        if ((bodyDist <= BOT_REVIVE_START_M || stuck) && this.startRevive(bot, body)) {
+          ai.reviveNearId = null;
           return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
         }
-        return { kind: 'revive', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, body.deathPos.x, body.deathPos.z), speed: 7.2 };
+        // Al llegar, despacio (no se pasa del cuerpo en un tick)
+        const speed = bodyDist <= BOT_REVIVE_SLOW_M ? 2.4 : 7.2;
+        return { kind: 'revive', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, body.deathPos.x, body.deathPos.z), speed };
       }
     }
     let enemy = null;

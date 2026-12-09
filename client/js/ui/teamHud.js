@@ -8,8 +8,13 @@ import { TEAMS, isTeamId } from '/shared/teamMode.js';
 import { escapeHtml } from './elements.js';
 import { keyHint } from '../core/settings.js';
 
-/** Distancia (m) a la que se ofrece revivir: un poco menos que la del servidor (2,6 m) por la latencia. */
-export const CLIENT_REVIVE_RANGE = 2.3;
+/**
+ * Distancia (m) a la que se ofrece revivir: menos que la del servidor (2,6 m, que deja margen a la latencia) para que
+ * la mano de quien reanima llegue al pecho del caído (a ~0.25 m de su raíz) con el cuerpo acercado como mucho
+ * REVIVE_SHIFT_MAX (player/reviveTarget.js): llega hasta ~1.87 m de la raíz al pecho (medido en el arnés,
+ * reviveTpSeq). Antes era 2,3 m y desde ahí se quedaba de rodillas sin tocarlo.
+ */
+export const CLIENT_REVIVE_RANGE = 1.6;
 const ALLY_TAG_MAX_DIST = 140;
 
 const _v = new THREE.Vector3();

@@ -16,7 +16,7 @@ import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
-import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
+import { reviveYawFor, reviveLeanAfterLook, reviveShiftFor, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX } from './reviveTarget.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
@@ -151,6 +151,11 @@ const REVIVE_LOOK_DAMP = 0.7;
  */
 const REVIVE_TURN_RATE = 5;
 const REVIVE_HIP_SIDE = 0.21;
+/**
+ * Reanimar desde lejos (reviveTarget.js reviveShiftFor): el cuerpo de rodillas se acerca al caído, solo a la vista, a
+ * este ritmo (por s); al acabar vuelve a su sitio igual.
+ */
+const REVIVE_SHIFT_RATE = 5;
 /** Pecho de un caído (para quien lo reanima): sobre el hueso Spine01 tendido, la superficie del chaleco y la mochila. */
 const REVIVE_CHEST_ABOVE = 0.1;
 const REVIVE_PRESS_HZ = 1.7;
@@ -897,6 +902,8 @@ export function createSoldierAvatar(
     reviveT: 0,
     reviveAt: null, // pecho del compañero en el mundo (setReviveTarget) o null: delante de las rodillas
     reviveYaw: 0, // giro del cuerpo hacia el compañero que se reanima (rad, sobre el de la raíz)
+    reviveShiftX: 0, // cuerpo acercado (solo a la vista) al compañero lejano que se reanima (m, marco del pivote de vuelo)
+    reviveShiftZ: 0,
     reviveReach: 0, // 0..1: la palma llega al pecho del compañero (con 0, de rodillas sin apretar)
     lookTorsoLean: 0, // inclinación hacia delante que ya puso la mirada en este fotograma (rad; tronco y cuello)
     lookHeadLean: 0,
@@ -1024,7 +1031,10 @@ export function createSoldierAvatar(
 
     // Posición vertical limpia (cero oscilación sinusoidal en el tronco durante el descenso)
     body.position.y = bodyBaseY;
-    body.position.z = 0;
+    // Reanimar desde lejos: el cuerpo de rodillas se acerca al compañero (solo a la vista, REVIVE_SHIFT_MAX)
+    stepReviveShift(dt);
+    body.position.x = st.reviveShiftX;
+    body.position.z = st.reviveShiftZ;
     // Reanimar: el cuerpo de rodillas gira, suave, hacia el compañero caído (su pecho delante de la cadera)
     const yawGoal = reviveYawGoal();
     st.reviveYaw += Math.atan2(Math.sin(yawGoal - st.reviveYaw), Math.cos(yawGoal - st.reviveYaw)) * Math.min(1, dt * REVIVE_TURN_RATE);
@@ -1686,12 +1696,39 @@ export function createSoldierAvatar(
     protractToReach(bones, 'Right', rightHand, wrist, REVIVE_PROTRACT);
   }
 
-  /** Giro del cuerpo (rad, sobre la raíz) para quedar de cara al pecho del compañero que se reanima, o 0. */
+  /**
+   * Giro del cuerpo (rad, sobre la raíz) para quedar de cara al pecho del compañero que se reanima, o 0 (desde donde
+   * está el cuerpo: acercado con stepReviveShift).
+   */
   function reviveYawGoal() {
     if (!st.reviving || !st.reviveAt || !emoteAllowsLayer('reviveTurn', Boolean(emoteSt.action))) return 0;
     root.updateWorldMatrix(true, false);
     root.worldToLocal(_reviveGoal.copy(st.reviveAt));
-    return reviveYawFor(_reviveGoal.x, _reviveGoal.z, REVIVE_HIP_SIDE);
+    return reviveYawFor(_reviveGoal.x - st.reviveShiftX, _reviveGoal.z - st.reviveShiftZ, REVIVE_HIP_SIDE);
+  }
+
+  /**
+   * Reanimar desde lejos: acerca (suave) el cuerpo de rodillas hacia el pecho del compañero lo que haga falta para que
+   * la mano llegue, como mucho REVIVE_SHIFT_MAX m; sin reanimar (o bailando), vuelve a la raíz.
+   * @param {number} dt
+   */
+  function stepReviveShift(dt) {
+    let gx = 0;
+    let gz = 0;
+    if (st.reviving && st.reviveAt && emoteAllowsLayer('reviveTurn', Boolean(emoteSt.action))) {
+      root.updateWorldMatrix(true, true);
+      flight.worldToLocal(_reviveGoal.copy(st.reviveAt));
+      const d = Math.hypot(_reviveGoal.x, _reviveGoal.z);
+      const shift = reviveShiftFor(d, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX);
+      if (shift > 0) {
+        gx = (_reviveGoal.x / d) * shift;
+        gz = (_reviveGoal.z / d) * shift;
+      }
+    }
+    const k = Math.min(1, dt * REVIVE_SHIFT_RATE);
+    st.reviveShiftX += (gx - st.reviveShiftX) * k;
+    st.reviveShiftZ += (gz - st.reviveShiftZ) * k;
+    if (Math.abs(st.reviveShiftX) < 1e-4 && Math.abs(st.reviveShiftZ) < 1e-4) st.reviveShiftX = st.reviveShiftZ = 0;
   }
 
   function applyDetonatorGesture() {

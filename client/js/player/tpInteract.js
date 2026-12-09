@@ -27,9 +27,13 @@ export const TP_INTERACT = Object.freeze({
 export const TP_INTERACT_FADE_S = 0.22;
 /** Corriendo más rápido que esto (m/s) no hay gesto de la tecla E (la mano iría hacia el suelo con el cuerpo lanzado). */
 export const TP_INTERACT_MAX_SPEED = 4.2;
-/** Mando del dron: dónde va (espacio del personaje, m), su inclinación (rad) y el ritmo con que sube o baja (1/s). */
-const DRONE_AT = Object.freeze([0, 1.12, 0.32]);
-const DRONE_TILT = 0.95;
+/**
+ * Mando del dron: dónde va (espacio del personaje, m: centrado entre la cintura y el pecho, a un antebrazo del cuerpo),
+ * su inclinación (rad: la pantalla hacia la cara; el mando mira al personaje, girado media vuelta) y el ritmo con que sube
+ * o baja (1/s).
+ */
+const DRONE_AT = Object.freeze([0, 1.02, 0.3]);
+const DRONE_TILT = 0.75;
 const DRONE_RATE = 6;
 /** Postura: de pie, agachado, cuerpo a tierra. */
 export const TP_STANCE = Object.freeze({ stand: 0, crouch: 1, prone: 2 });
@@ -58,6 +62,8 @@ export function createTpInteract({ root, bones, leftHand, rightHand = null }) {
   let t = -1;
   let droneOn = false;
   let droneW = 0;
+  /** El mando se pudo sostener en el último fotograma (no cuerpo a tierra ni bailando). */
+  let droneShown = false;
   /** @type {THREE.Group | null} */
   let ctrl = null;
   return {
@@ -68,10 +74,12 @@ export function createTpInteract({ root, bones, leftHand, rightHand = null }) {
       else t = 0;
       kind = k;
     },
-    /** Morir, subir a un vehículo, partida nueva: fuera. */
+    /** Morir, subir a un vehículo, partida nueva: fuera (también el mando: un cuerpo caído no lo sostiene). */
     cancel() {
       kind = null;
       t = -1;
+      droneOn = false;
+      droneW = 0;
     },
     /** ¿Maneja un dron? (el mando en las manos). */
     setDrone(on) {
@@ -79,7 +87,7 @@ export function createTpInteract({ root, bones, leftHand, rightHand = null }) {
     },
     /** El mando ya está en las manos (el arma se guarda). */
     dronePiloting() {
-      return droneW > 0.5;
+      return droneW > 0.5 && droneShown;
     },
     step(dt) {
       droneW += ((droneOn ? 1 : 0) - droneW) * Math.min(1, dt * DRONE_RATE);
@@ -114,12 +122,14 @@ export function createTpInteract({ root, bones, leftHand, rightHand = null }) {
     /** El mando delante del pecho y cada mano en su empuñadura (con el peso del dron). */
     applyDrone(allowed) {
       const w = allowed ? droneW : 0;
-      if (ctrl) ctrl.visible = w > 0.3;
+      // (sin poder sostenerlo, el arma tampoco se guarda: dronePiloting)
+      droneShown = w > 0.3;
+      if (ctrl) ctrl.visible = droneShown;
       if (w < 0.01) return;
       if (!ctrl) {
         ctrl = createDroneController();
         ctrl.position.set(DRONE_AT[0], DRONE_AT[1], DRONE_AT[2]);
-        ctrl.rotation.set(DRONE_TILT, 0, 0);
+        ctrl.rotation.set(DRONE_TILT, Math.PI, 0, 'YXZ');
         root.add(ctrl);
         ctrl.visible = w > 0.3;
       }

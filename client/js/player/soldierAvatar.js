@@ -1006,7 +1006,8 @@ export function createSoldierAvatar(
     // (emoteLayers.js: guardia, apoyo medido de la izquierda, M2 en brazos y mano de la recarga cuelgan de aimBlend)
     const emoteOn = Boolean(emoteSt.action);
     st.emoteBlend = stepEmoteBlend(st.emoteBlend, emoteOn, dt);
-    st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : m2Run ? 1 : st.choice.aim, emoteOn) - st.aimBlend) * k;
+    // (con el mando del dron en las manos, sin guardia de apuntado: tpInteract.js)
+    st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : m2Run ? 1 : st.choice.aim, emoteOn) * (interact.dronePiloting() ? 0 : 1) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido

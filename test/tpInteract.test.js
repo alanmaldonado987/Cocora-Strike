@@ -145,9 +145,9 @@ test('dron: el mando delante del pecho con las dos manos en sus empuñaduras; al
   const it = createTpInteract({ root: b.root, bones: b.bones, leftHand: b.hand, rightHand: b.right });
   it.setDrone(true);
   for (let i = 0; i < 60; i++) it.step(1 / 60);
-  assert.ok(it.dronePiloting());
   b.reset();
   it.apply(true);
+  assert.ok(it.dronePiloting());
   const ctrl = b.root.getObjectByName('fp_drone_controller');
   assert.ok(ctrl?.visible, 'mando a la vista');
   for (const [hand, g] of [[b.hand, CONTROLLER_GRIPS.L], [b.right, CONTROLLER_GRIPS.R]]) {
@@ -164,4 +164,44 @@ test('dron: el mando delante del pecho con las dos manos en sus empuñaduras; al
   assert.equal(it.dronePiloting(), false);
   it.dispose();
   assert.equal(ctrl.parent, null);
+});
+
+test('dron: cuerpo a tierra no lo sostiene (ni guarda el arma); al morir o cortarse, fuera el mando', () => {
+  const b = fakeBody2();
+  const it = createTpInteract({ root: b.root, bones: b.bones, leftHand: b.hand, rightHand: b.right });
+  it.setDrone(true);
+  for (let i = 0; i < 60; i++) it.step(1 / 60);
+  b.reset();
+  it.apply(true, TP_STANCE.prone);
+  assert.equal(it.dronePiloting(), false, 'tumbado: el arma no se guarda');
+  b.reset();
+  it.apply(true);
+  assert.ok(it.dronePiloting());
+  // Muerte (soldierAvatar: cancel cada fotograma muerto)
+  it.cancel();
+  it.step(1 / 60);
+  b.reset();
+  it.apply(true);
+  assert.equal(it.dronePiloting(), false);
+  assert.equal(b.root.getObjectByName('fp_drone_controller').visible, false, 'el cuerpo caído no lo sostiene');
+  it.dispose();
+});
+
+test('dron: el mando delante del cuerpo y centrado, cada mano en la empuñadura de su lado (sin cruzar los brazos)', () => {
+  const b = fakeBody2();
+  const it = createTpInteract({ root: b.root, bones: b.bones, leftHand: b.hand, rightHand: b.right });
+  it.setDrone(true);
+  for (let i = 0; i < 60; i++) it.step(1 / 60);
+  b.reset();
+  it.apply(true);
+  const ctrl = b.root.getObjectByName('fp_drone_controller');
+  const c = ctrl.getWorldPosition(new THREE.Vector3());
+  assert.ok(Math.abs(c.x) < 0.02 && c.z > 0.2 && c.y > 0.9 && c.y < 1.2, 'centrado, delante, entre la cintura y el pecho');
+  const l = b.hand.getWorldPosition(new THREE.Vector3());
+  const r = b.right.getWorldPosition(new THREE.Vector3());
+  assert.ok(l.x > 0 && r.x < 0, `la izquierda a su lado (+X) y la derecha al suyo (${l.x.toFixed(2)}, ${r.x.toFixed(2)})`);
+  // La pantalla mira a la cara: su +Y del mando sube y va hacia el cuerpo (−Z)
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(ctrl.getWorldQuaternion(new THREE.Quaternion()));
+  assert.ok(up.y > 0.5 && up.z < -0.3, 'inclinado hacia quien lo sostiene');
+  it.dispose();
 });

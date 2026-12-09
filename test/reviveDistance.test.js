@@ -131,37 +131,113 @@ function bankOf(map, gap) {
   return null;
 }
 
-test('bots: con el cuerpo en agua de nadar o el paso siguiente en ella, reviven desde la orilla; lejos, ese cuerpo no se busca', () => {
+test('bots: cuerpo en agua de nadar a ~1 m de la orilla, van al punto de la orilla más cercano y lo reviven desde ahí', () => {
   withFakeClock(() => {
     const { room, h, ally } = roomWithDownedAlly();
-    const bank = bankOf(room.map, 1.5);
+    const bank = bankOf(room.map, 1.0);
     assert.ok(bank, 'hay una orilla en el mapa');
     h.deathPos = { ...bank.water };
-    Object.assign(ally, { x: bank.land.x, y: bank.land.y, z: bank.land.z, isSwimming: false, onGround: true });
-    assert.ok(room.reviveStepSwims(ally, h.deathPos, 2.4));
+    const spot = room.reviveSpotFor(h);
+    assert.ok(spot?.wet, 'punto seco junto al cuerpo en el agua');
+    assert.ok(!isSwimmingAt(room.map, spot.x, spot.y, spot.z));
+    assert.ok(Math.hypot(spot.x - bank.water.x, spot.z - bank.water.z) <= 1.0 + 1e-6, 'el más cercano al cuerpo');
+    // Tierra adentro (6 m), en dirección contraria al agua
+    const dir = Math.sign(bank.water.x - bank.land.x);
+    const ix = bank.land.x - dir * 6;
+    const iy = room.map.getGroundHeightAt(ix, bank.land.z, 60);
+    assert.ok(!isSwimmingAt(room.map, ix, iy, bank.land.z));
+    Object.assign(ally, { x: ix, y: iy, z: bank.land.z, isSwimming: false, onGround: true });
     const g = room.botTeamGoal(ally);
+    assert.equal(g.kind, 'revive', 'no se descarta el cuerpo');
+    assert.ok(g.speed > 0);
+    assert.ok(Math.hypot(g.goal.x - spot.x, g.goal.z - spot.z) < 1e-6, 'va al punto de la orilla, no al cuerpo');
+    // En el punto: revive desde ahí
+    Object.assign(ally, { x: spot.x, y: spot.y, z: spot.z });
+    const g2 = room.botTeamGoal(ally);
+    assert.equal(g2.speed, 0);
+    assert.equal(ally.reviving?.targetId, 'h');
+  });
+});
+
+test('bots: quietos sin poder revivir (p. ej. nadando) dejan ese cuerpo tras ~1 s y no se quedan parados para siempre', () => {
+  withFakeClock((advance) => {
+    const { room, h, ally } = roomWithDownedAlly();
+    const bank = bankOf(room.map, 1.0);
+    h.deathPos = { ...bank.water };
+    const spot = room.reviveSpotFor(h);
+    Object.assign(ally, { x: spot.x, y: spot.y, z: spot.z, isSwimming: true });
+    let g = room.botTeamGoal(ally);
     assert.equal(g.kind, 'revive');
-    assert.equal(g.speed, 0, 'no da el paso al agua');
-    assert.deepEqual(g.goal, { x: ally.x, z: ally.z });
-    assert.equal(ally.reviving?.targetId, 'h', 'revive desde donde está (a 1.5 m)');
-    // Lejos (a 6 m, el agua en medio): no va a nado hacia él
-    room.cancelRevive(ally);
-    const dx = bank.water.x - bank.land.x;
-    ally.x = bank.water.x - Math.sign(dx) * 0.5;
-    ally.y = room.map.getGroundHeightAt(ally.x, ally.z, 60);
-    h.deathPos = { x: bank.water.x + Math.sign(dx) * 6, y: bank.water.y, z: bank.water.z };
-    if (isSwimmingAt(room.map, h.deathPos.x, h.deathPos.y, h.deathPos.z) || room.reviveStepSwims(ally, h.deathPos, 7.2)) {
-      const far = room.botTeamGoal(ally);
-      assert.notEqual(far?.kind, 'revive', 'ese cuerpo no se busca a nado');
+    assert.equal(g.speed, 0, 'quieto un momento');
+    assert.equal(ally.reviving ?? null, null, 'nadando no revive');
+    advance(600);
+    assert.equal(room.botTeamGoal(ally).speed, 0);
+    advance(600);
+    g = room.botTeamGoal(ally);
+    assert.notEqual(g?.kind, 'revive', 'lo deja');
+    advance(3000);
+    ally.isSwimming = false;
+    assert.notEqual(room.botTeamGoal(ally)?.kind, 'revive', 'un rato');
+    advance(6000);
+    assert.equal(room.botTeamGoal(ally)?.kind, 'revive', 'después vuelve a por él');
+  });
+});
+
+test('bots: la decisión de ir a por un cuerpo junto al agua no cambia mientras caminan por la orilla', () => {
+  withFakeClock(() => {
+    const { room, h, ally } = roomWithDownedAlly();
+    const bank = bankOf(room.map, 1.0);
+    h.deathPos = { ...bank.water };
+    const dir = Math.sign(bank.water.x - bank.land.x);
+    const kinds = new Set();
+    // A lo largo de la orilla, a 4-6 m del cuerpo, con el agua delante
+    for (let dz = -4; dz <= 4; dz += 0.5) {
+      const z = bank.land.z + dz;
+      const x = bank.land.x - dir * 3;
+      const y = room.map.getGroundHeightAt(x, z, 60);
+      if (isSwimmingAt(room.map, x, y, z)) continue;
+      Object.assign(ally, { x, y, z, isSwimming: false });
+      kinds.add(room.botTeamGoal(ally)?.kind ?? null);
     }
+    assert.deepEqual([...kinds], ['revive'], 'siempre a por él');
+  });
+});
+
+test('bots: un cuerpo en agua de nadar sin orilla al alcance no se busca (a nado no se revive)', () => {
+  withFakeClock(() => {
+    const { room, h, ally } = roomWithDownedAlly();
+    // Lejos de la orilla: el primer punto de agua (a 3-8 m de tierra) sin tierra seca a 0.75·REVIVE_RANGE
+    let bank = null;
+    for (const gap of [3, 4, 5, 6, 8]) {
+      const b = bankOf(room.map, gap);
+      h.deathPos = b ? { ...b.water } : h.deathPos;
+      if (b && room.reviveSpotFor(h) === null) {
+        bank = b;
+        break;
+      }
+    }
+    assert.ok(bank, 'hay agua ancha sin orilla al alcance');
+    Object.assign(ally, { x: bank.land.x, y: bank.land.y, z: bank.land.z, isSwimming: false });
+    assert.notEqual(room.botTeamGoal(ally)?.kind, 'revive');
   });
 });
 
 test('bots.js: frena solo en el último tramo de la ruta; un enemigo o una ronda nueva reinician la espera junto al cuerpo', () => {
   const bots = fs.readFileSync(new URL('../server/room/bots.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(bots, /if \(reviveArrive && \(!waypoint \|\| waypoint === desiredGoal\) && reviveArrive\.dist <= reviveArrive\.within\) \{\n\s*moveSpeed = Math\.min\(moveSpeed, reviveArrive\.speed\);/);
+  assert.match(bots, /if \(reviveArrive && isFinalNavLeg\(ai, waypoint, desiredGoal\) && reviveArrive\.dist <= reviveArrive\.within\) \{\n\s*moveSpeed = Math\.min\(moveSpeed, reviveArrive\.speed\);/);
   assert.match(bots, /\} else if \(nearestEnemy\) \{\n\s*if \(bot\.reviving\) this\.cancelRevive\(bot\);[\s\S]*?ai\.reviveNearId = null;\n\s*ai\.reviveNearSince = 0;/);
   const teams = fs.readFileSync(new URL('../server/room/teams.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(teams, /p\.ai\.nextDecisionAt = 0;\n\s*p\.ai\.reviveNearId = null;\n\s*p\.ai\.reviveNearSince = 0;/);
 });
 
+
+test('isFinalNavLeg: sin malla o con el objetivo, sí; con la malla, en el último punto de la ruta (antes nunca)', async () => {
+  const { isFinalNavLeg } = await import('../server/room/botNav.js');
+  const goal = { x: 5, z: 5 };
+  assert.equal(isFinalNavLeg({}, null, goal), true, 'sin malla');
+  assert.equal(isFinalNavLeg({}, goal, goal), true);
+  const path = [{ x: 0, z: 0 }, { x: 2, z: 0 }, { x: 5, z: 4.9 }];
+  assert.equal(isFinalNavLeg({ navPath: path, navIdx: 1 }, path[1], goal), false, 'aún hay una esquina');
+  assert.equal(isFinalNavLeg({ navPath: path, navIdx: 2 }, path[2], goal), true, 'último punto de la ruta');
+  assert.equal(isFinalNavLeg({ navPath: [], navIdx: 0 }, { x: 1, z: 1 }, goal), false);
+});

@@ -32,7 +32,7 @@ import {
 } from '../../shared/mapData.js';
 import { normalizeAngle } from './constants.js';
 import { isAlly } from '../../shared/teamMode.js';
-import { nextNavWaypoint, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
+import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 
 // Armas que un bot empuña y dispara: las de fuego y las pesadas (los lanzables se lanzan aparte)
 const BOT_GUN_TYPES = new Set([...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS]);
@@ -484,7 +484,7 @@ export const botsMethods = {
     const steerGoal = waypoint || desiredGoal;
     // Revivir: frena al llegar al cuerpo solo en el último tramo de la ruta (no por la distancia en línea recta a través
     // de una pared)
-    if (reviveArrive && (!waypoint || waypoint === desiredGoal) && reviveArrive.dist <= reviveArrive.within) {
+    if (reviveArrive && isFinalNavLeg(ai, waypoint, desiredGoal) && reviveArrive.dist <= reviveArrive.within) {
       moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
     }
     // Frena al llegar a una esquina de la ruta (giro) para no pasarse ni cortar por el borde de una escalera

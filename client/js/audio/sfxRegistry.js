@@ -361,6 +361,31 @@ export function healEvents(itemType, durationMs = 2000) {
   return healCues(itemType === 'bandage' ? 'bandage' : 'medkit', durationMs);
 }
 
+// ==================== GESTOS DE LAS MANOS ====================
+
+/** Distancia (m) a la que se oyen los gestos de las manos de otro jugador (puerta, recoger, regalo, caja, empujar). */
+export const INTERACT_HEAR_M = 25;
+const IL = (sample, gain, pitch = 1, delay = 0) => Object.freeze({ sample, gain, pitch, delay, beep: 0, dur: 0 });
+const IB = (beep, gain, delay, dur = 0.07) => Object.freeze({ sample: null, gain, pitch: 1, delay, beep, dur });
+/**
+ * Sonidos de los gestos (player/interactTimeline.js INTERACT_CUES; cada uno cae en su momento del gesto), hechos con las
+ * muestras que ya hay: la palma contra la hoja (madera grave), el pestillo de la manija (clic del tubo, agudo), la tela
+ * al coger algo, el papel del regalo (la cinta que se rasga, aguda, con tela), la tapa de madera de la caja (y su
+ * cierre), el golpe contra la chapa al empujar el vehículo, el impulso del Atlas (el silbido del lanzamiento) y el mando
+ * del dron: clic y dos pitidos al encenderlo, clic y uno grave al apagarlo. beep: pitido sintetizado (Hz).
+ */
+export const INTERACT_SOUNDS = Object.freeze({
+  door_push: Object.freeze([IL('imp_wood', 0.32, 0.75)]),
+  door_latch: Object.freeze([IL('rl_tube_unlock', 0.28, 1.3)]),
+  cloth: Object.freeze([IL('heal_cloth', 0.5, 1.05)]),
+  paper: Object.freeze([IL('heal_tape', 0.5, 1.35), IL('heal_cloth', 0.3, 1.2, 0.08)]),
+  crate_lid: Object.freeze([IL('imp_wood', 0.5, 0.6), IL('rl_lmg_open', 0.2, 0.75, 0.06)]),
+  shove: Object.freeze([IL('imp_metal', 0.22, 0.55), IL('heal_cloth', 0.2, 0.9)]),
+  whoosh: Object.freeze([IL('throw_whoosh', 0.45, 1.15)]),
+  ctrl_on: Object.freeze([IL('detonator_click', 0.3, 1.45), IB(1760, 0.05, 0.07), IB(2349, 0.05, 0.15)]),
+  ctrl_off: Object.freeze([IL('detonator_click', 0.28, 1.2), IB(1320, 0.045, 0.05)])
+});
+
 // ==================== VARIANTES ====================
 
 /** Índice de variante al azar que no repite la anterior (con una sola, siempre 0). */

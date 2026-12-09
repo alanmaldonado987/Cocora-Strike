@@ -30,6 +30,7 @@ import { createPerfGuard } from './core/autoQuality.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
+import { createFramePacer } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { createFrameLoop } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
@@ -2203,6 +2204,8 @@ renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
 let fpsCapMs = 0;
 let capDt = 0;
+// Hora límite del tope (core/framePacer.js): la media sale en el tope con cualquier frecuencia de pantalla
+const framePacer = createFramePacer();
 // Vigilante de FPS: si en partida no llega ni con todas las palancas del gobernador bajadas, con calidad automática el
 // próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta: al arrancar no congela)
 const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
@@ -2420,7 +2423,7 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
   let frameDt = dt;
   if (fpsCapMs > 0) {
     capDt += dt;
-    if (lastFrameAt !== null && now - lastFrameAt < fpsCapMs - 2) return;
+    if (lastFrameAt !== null && !framePacer.due(now, fpsCapMs)) return;
     frameDt = Math.min(capDt, 0.1);
     capDt = 0;
   }

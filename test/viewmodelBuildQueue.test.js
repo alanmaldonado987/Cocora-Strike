@@ -1,0 +1,107 @@
+// test/viewmodelBuildQueue.test.js
+// Cola de construcción de los packs de primera persona dentro del viewmodel (client/js/player/viewmodel.js: buildSlice,
+// pumpBuilds, buildPack). Bug de la mano vacía de un amigo (informe bug-fp-vacio): una construcción de fondo esperaba la
+// promesa de la del arma en mano; si el jugador sacaba justo esa arma de fondo, cada una esperaba a la otra y ninguna
+// acababa: las dos armas sin nada en la mano y la cola parada en toda la sesión (también tras morir y en otra ronda).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FirstPersonWeaponRig, fetchPlan, readyRig, frame, sleep, until } from './helpers/fpRigHarness.js';
+
+const entry = (slot) => {
+  const e = { key: slot, slot, ready: null, done: null };
+  e.ready = new Promise((r) => (e.done = r));
+  return e;
+};
+const settles = (p, ms) => Promise.race([p.then(() => true), sleep(ms).then(() => false)]);
+const status = (rig, ...keys) => keys.map((k) => rig.packStatus(k));
+
+test('buildSlice: la de fondo que pasa a ser la del arma en mano no se queda esperando a la otra', async () => {
+  const smg = entry('smg');
+  const ak = entry('assault_rifle');
+  const rig = Object.assign(Object.create(FirstPersonWeaponRig.prototype), {
+    skins: {},
+    currentWeapon: 'assault_rifle',
+    _unlocked: { smg: true, assault_rifle: true },
+    _building: new Set([smg, ak])
+  });
+  const smgSlice = rig.buildSlice(smg); // de fondo: parada mientras se construye la del AK (arma en mano)
+  rig.currentWeapon = 'smg'; // el jugador saca el subfusil
+  const akSlice = rig.buildSlice(ak); // el AK pasa a ser de fondo: parado mientras se construye la del subfusil
+  assert.ok(await settles(smgSlice, 600), 'la del arma en mano sigue construyéndose');
+  smg.done({});
+  rig._building.delete(smg);
+  assert.ok(await settles(akSlice, 600), 'y después la del AK');
+});
+
+test('descarga lenta del arma en mano y cambio a la de fondo: las dos acaban y la cola sigue', async () => {
+  const rig = await readyRig();
+  fetchPlan['assault_rifle.glb'] = 1200;
+  try {
+    rig.syncPacks({ smg: true }); // recogida sin sacarla: construcción de fondo
+    rig.syncPacks({ smg: true, assault_rifle: true });
+    rig.setWeapon('assault_rifle'); // en la mano: se adelanta a la de fondo
+    assert.deepEqual([...rig._building].map((b) => b.key).sort(), ['assault_rifle', 'smg']);
+    await sleep(400);
+    rig.setWeapon('smg'); // antes de que acabe el AK
+    assert.ok(await until(() => status(rig, 'smg', 'assault_rifle').every((s) => s === 'ready'), 10000), `${status(rig, 'smg', 'assault_rifle')}`);
+    assert.equal(rig._building.size, 0);
+    for (let i = 0; i < 4; i++) frame(rig);
+    assert.equal(frame(rig).view, 'pack');
+    assert.ok(frame(rig).meshes > 0, 'manos y arma a la vista');
+    // Lo que se recoge después también se construye
+    rig.syncPacks({ smg: true, assault_rifle: true, pistol: true });
+    rig.setWeapon('pistol');
+    assert.ok(await until(() => rig.packStatus('pistol') === 'ready', 6000));
+  } finally {
+    delete fetchPlan['assault_rifle.glb'];
+  }
+});
+
+test('dos armas en el suelo: se recoge una (se equipa sola), luego la otra y se saca enseguida', async () => {
+  for (const X of [150, 400]) {
+    const rig = await readyRig({ compileMs: 250 });
+    // main.js: armas del suelo cerca -> repuestos de fondo
+    rig.prewarmPack('smg');
+    rig.prewarmPack('shotgun');
+    await sleep(5);
+    rig.syncPacks({ shotgun: true }); // con el arma blanca en la mano el servidor la equipa
+    rig.setWeapon('shotgun');
+    await sleep(X);
+    rig.syncPacks({ shotgun: true, smg: true });
+    rig.setWeapon('smg');
+    assert.ok(await until(() => status(rig, 'smg', 'shotgun').every((s) => s === 'ready'), 10000), `X=${X}: ${status(rig, 'smg', 'shotgun')}`);
+    for (let i = 0; i < 4; i++) frame(rig);
+    assert.ok(frame(rig).meshes > 0, `X=${X}: el subfusil se ve`);
+  }
+});
+
+test('tras morir y en la ronda siguiente las armas nuevas se construyen y se ven', async () => {
+  const rig = await readyRig();
+  fetchPlan['assault_rifle.glb'] = 1200;
+  try {
+    rig.syncPacks({ smg: true });
+    rig.syncPacks({ smg: true, assault_rifle: true });
+    rig.setWeapon('assault_rifle');
+    await sleep(400);
+    rig.setWeapon('smg');
+    await sleep(300);
+    // Muere: sin armas, el arma blanca en la mano (se sigue viendo)
+    rig.setWeapon('fists');
+    rig.syncPacks({});
+    for (let i = 0; i < 3; i++) frame(rig);
+    assert.ok(frame(rig).meshes > 0, 'arma blanca');
+    // Ronda nueva
+    rig.syncPacks({ shotgun: true });
+    rig.setWeapon('shotgun');
+    rig.syncPacks({ shotgun: true, smg: true });
+    assert.ok(await until(() => status(rig, 'shotgun', 'smg').every((s) => s === 'ready'), 10000), `${status(rig, 'shotgun', 'smg')}`);
+    for (const w of ['shotgun', 'smg']) {
+      rig.setWeapon(w);
+      for (let i = 0; i < 4; i++) frame(rig);
+      assert.ok(frame(rig).meshes > 0, `${w} a la vista`);
+    }
+  } finally {
+    delete fetchPlan['assault_rifle.glb'];
+  }
+});

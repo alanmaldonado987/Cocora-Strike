@@ -577,15 +577,18 @@ export class FirstPersonWeaponRig {
 
   /**
    * Espera entre dos tramos de una construcción: la del arma en mano, al siguiente fotograma; una de fondo, a un momento
-   * libre, y parada mientras se construye la del arma en mano.
+   * libre, y parada mientras se construye la del arma en mano. Parada se vuelve a mirar la prioridad en cada tramo (nunca
+   * se espera la promesa de la otra): si esta pasa a ser la del arma en mano (el jugador la saca) mientras la otra pasa a
+   * ser de fondo, cada una esperaba a la otra y las dos se quedaban sin acabar (interbloqueo: mano vacía para siempre y
+   * la cola parada en toda la sesión).
    */
   async buildSlice(e) {
     for (;;) {
       if (this.buildPrioOf(e) === BUILD_PRIO.CURRENT) return afterFrame();
-      let urgent = null;
-      for (const b of this._building) if (b !== e && this.buildPrioOf(b) === BUILD_PRIO.CURRENT) urgent = b;
+      let urgent = false;
+      for (const b of this._building) if (b !== e && this.buildPrioOf(b) === BUILD_PRIO.CURRENT) urgent = true;
       if (!urgent) return idleAfterFrame();
-      await urgent.ready;
+      await idleAfterFrame();
     }
   }
 

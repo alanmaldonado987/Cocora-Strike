@@ -813,6 +813,20 @@ export class FirstPersonWeaponRig {
       console.warn('[viewmodel] no se pudo precalentar la utilería', err?.message || err);
     }
     props.removeFromParent();
+    // El mando del dron y el Atlas pequeño de los gestos (fpInteract.js): compilados y dibujados una vez
+    for (const o of this.prepareInteractProps()) {
+      try {
+        await idleAfterFrame();
+        const vis = o.visible;
+        o.visible = true;
+        const p = r.compileAsync(o, this.camera, this.scene);
+        o.visible = vis;
+        await p;
+        this.warmDraw(o);
+      } catch (err) {
+        console.warn('[viewmodel] no se pudo precalentar la utilería de los gestos', err?.message || err);
+      }
+    }
   }
 
   /**

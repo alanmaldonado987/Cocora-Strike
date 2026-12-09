@@ -22,6 +22,7 @@ import { PLAYER_STATE } from '/shared/mapData.js';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
 import { measureDriveRest } from './fpDrive.js';
 import { GRIP_POSES } from './fpGripPoses.js';
+import { applyFirstPersonMaterials } from './fpWeaponMaterial.js';
 import {
   INTERACT_SPECS, createInteractState, createInteractSample, startInteract, releaseInteract, cancelInteract, stepInteractState,
   interactDuration, forEachInteractCue, INTERACT_FAST_RAISE_S
@@ -303,6 +304,23 @@ export const fpInteractMethods = {
     this._intShown = false;
   },
 
+  /**
+   * Crea ya el mando y el Atlas pequeño (ocultos, colgados de la cámara) con los materiales de primera persona: la
+   * precarga (viewmodel.warmHolders) los compila y dibuja una vez, sin tirón al lanzar el dron. Devuelve los dos.
+   */
+  prepareInteractProps() {
+    if (!this._intProp) {
+      this._intProp = applyFirstPersonMaterials(createDroneController());
+      this.camera.add(this._intProp);
+    }
+    if (!this._intAtlas) {
+      this._intAtlas = applyFirstPersonMaterials(createAtlasMini());
+      this._intAtlas.userData.from = new THREE.Vector3();
+      this.camera.add(this._intAtlas);
+    }
+    return [this._intProp, this._intAtlas];
+  },
+
   /** Libera el mando del dron (se vuelve a crear al usarlo). */
   disposeInteract() {
     disposeDroneController(this._intProp);
@@ -385,11 +403,7 @@ export const fpInteractMethods = {
    */
   placeLaunchDrone(s, smp) {
     let d = this._intAtlas;
-    if (!d) {
-      d = this._intAtlas = createAtlasMini();
-      d.userData.from = new THREE.Vector3();
-      this.camera.add(d);
-    }
+    if (!d) d = this.prepareInteractProps()[1];
     if (d.parent !== this.camera) this.camera.add(d);
     if (smp.held) {
       d.position.addVectors(_pos[0], _pos[1]).multiplyScalar(0.5);
@@ -606,10 +620,7 @@ export const fpInteractMethods = {
   /** Mando del dron en la vista: de abajo a las manos (k = 1 sostenido delante del pecho). */
   placeController(k) {
     let g = this._intProp;
-    if (!g) {
-      g = this._intProp = createDroneController();
-      this.camera.add(g);
-    }
+    if (!g) g = this.prepareInteractProps()[0];
     if (g.parent !== this.camera) this.camera.add(g);
     g.visible = k > 1e-3;
     if (!g.visible) return;

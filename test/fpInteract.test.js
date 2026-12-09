@@ -383,3 +383,17 @@ test('lanzar el dron: espera con el mando en las manos mientras la vista no pase
   // (la vista no pasó: el mando baja solo y suena al apagarlo)
   assert.deepEqual(heard, ['whoosh', 'ctrl_on', 'ctrl_off']);
 });
+
+test('precarga: el mando y el Atlas se crean ocultos antes de usarlos y el gesto usa esos mismos', () => {
+  const rig = fakeRig();
+  const [ctrl, atlas] = rig.prepareInteractProps();
+  assert.ok(ctrl.parent === rig.camera && atlas.parent === rig.camera);
+  assert.equal(ctrl.visible, false);
+  assert.equal(atlas.visible, false);
+  play(rig, 'drone_launch');
+  runTo(rig, 0.3);
+  assert.equal(rig._intAtlas, atlas);
+  runTo(rig, 0.6);
+  assert.equal(rig._intProp, ctrl);
+  rig.resetInteract(true);
+});

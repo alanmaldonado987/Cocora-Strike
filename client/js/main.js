@@ -72,7 +72,7 @@ import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
-import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource } from './world/cocoraAssets.js';
+import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats } from './world/cocoraAssets.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
@@ -113,6 +113,11 @@ let quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
+// Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
+// vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  restoreReleasedCocoraTextures().catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
+});
 bootMark('renderer');
 loadingUi.set(18, 'Cargando modelos, sonidos y texturas…');
 // Resolución interna reducida + reescalado con nitidez (solo WebGLRenderer). ?escala=1 dibuja a resolución nativa.
@@ -2421,6 +2426,7 @@ if (window.__cocoro) {
   window.__cocoro.gunFx = gunFx;
   window.__cocoro.vehicleView = vehicleView;
   window.__cocoro.explosivesFx = explosivesFx;
+  window.__cocoro.textureRelease = cocoraTextureReleaseStats;
 }
 
 frameLoop.start();

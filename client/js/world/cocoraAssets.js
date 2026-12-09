@@ -4,8 +4,14 @@
 // materiales PBR a MeshToonMaterial (look cel-shaded del juego) y entrega copias normalizadas en metros.
 //
 // Las geometrías, texturas y materiales de cada plantilla se COMPARTEN entre copias (no se liberan al destruir
-// una copia): ver isSharedCocoraResource. De las armas (weapons/) se guarda además su material PBR original
-// (pbrSourceOf): el arma en primera persona lo usa con brillo y relieve (client/js/player/fpWeaponMaterial.js).
+// una copia): ver isSharedCocoraResource. De las armas (weapons/) sin pack de primera persona se guarda además su
+// material PBR original (pbrSourceOf): el arma en primera persona lo usa con brillo y relieve
+// (client/js/player/fpWeaponMaterial.js).
+//
+// Memoria (auditoría A5/A8): los mapas que la conversión descarta (relieve, metal/rugosidad, oclusión) se cierran al
+// cargar, y la imagen decodificada de las texturas del mundo (todo menos armas, personajes y paracaídas, que también
+// dibujan el escaparate de la sala, la armería y los retratos con su propio contexto WebGL) se suelta en cuanto three la
+// sube a la GPU (./textureRelease.js). Si el contexto WebGL se pierde, restoreReleasedCocoraTextures() las relee.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -13,6 +19,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 import { REGALOS } from '/shared/regalos.data.js';
+import { createTextureReleaser, gltfImageIndex } from './textureRelease.js';
 
 const BASE = '/assets/models/';
 
@@ -106,7 +113,35 @@ export const ERA_WEAPON_MODEL = Object.freeze({
   sniper: 'awm'
 });
 
+/**
+ * Armas cuyo modelo en primera persona sale de su pack (client/assets/models/fp/packs.json, una ranura por arma de
+ * ERA_WEAPON_MODEL): su copia del GLB solo se ve en tercera persona, en el suelo y en la armería (toon, solo color), así
+ * que no guardan el PBR. Si el pack no carga, el arma de siempre en la mano se ve toon.
+ */
+const FP_PACK_WEAPON_URLS = new Set(Object.values(ERA_WEAPON_MODEL).map((key) => COCORA_MODELS[key].url));
+/** Carpetas cuyos modelos dibujan también los otros contextos WebGL (sala, armería, retratos): su imagen se queda. */
+const SHARED_CONTEXT_PREFIXES = ['weapons/', 'characters/', 'parachutes/'];
+/** Mapas de un material que pueden llevar textura. */
+const MAP_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'lightMap', 'displacementMap', 'specularMap'];
+
+/**
+ * ¿Se suelta la imagen decodificada de las texturas de este GLB tras subirla? (solo lo dibuja el renderizador principal)
+ * @param {string} url ruta bajo /assets/models/
+ */
+export function releasesTextureImages(url) {
+  return !SHARED_CONTEXT_PREFIXES.some((p) => url.startsWith(p));
+}
+
+/**
+ * ¿El arma de este GLB tiene pack de primera persona? (no guarda su PBR)
+ * @param {string} url ruta bajo /assets/models/
+ */
+export function hasFirstPersonPack(url) {
+  return FP_PACK_WEAPON_URLS.has(url);
+}
+
 const _templates = new Map(); // key -> { scene, length, axis }
+const _released = createTextureReleaser();
 const _sharedResources = new Set();
 let _toonGradient = null;
 /** material toon -> material PBR del que salió (fuera de userData: Material.clone copia userData con JSON) */
@@ -197,6 +232,7 @@ export async function loadCocoraGltf(url) {
   const gltf = await loader().loadAsync(BASE + url);
   const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
   const isWeapon = url.startsWith('weapons/');
+  const keepPbr = isWeapon && !hasFirstPersonPack(url);
   // Mallas del mismo GLB con el mismo material (la M2 partida en cuerpo y patas: tools/split_m2_legs.mjs) comparten
   // también el convertido: uno por material de origen, no uno por malla
   const converted = new Map();
@@ -212,19 +248,87 @@ export async function loadCocoraGltf(url) {
     }
     o.material = isStructure ? toArchitecturalStructureMaterial(src) : toToonMaterial(src);
     converted.set(src, o.material);
-    // Las armas guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su color lo
-    // comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)
+    // Las armas sin pack guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su
+    // color lo comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)
     if (isWeapon) {
-      _pbrSource.set(o.material, src);
+      if (keepPbr) _pbrSource.set(o.material, src);
+      else _pbrSource.delete(o.material);
       sharpenTexture(o.material.map);
     }
     _sharedResources.add(o.geometry);
     _sharedResources.add(o.material);
-    if (o.material.map) _sharedResources.add(o.material.map);
-    if (o.material.normalMap) _sharedResources.add(o.material.normalMap);
-    if (o.material.roughnessMap) _sharedResources.add(o.material.roughnessMap);
+    for (const slot of MAP_SLOTS) if (o.material[slot]) _sharedResources.add(o.material[slot]);
   });
+  releaseUnusedImages(gltf, converted, keepPbr, url);
   return gltf;
+}
+
+/**
+ * Memoria tras convertir los materiales de un GLB: cierra las imágenes que ningún material convertido usa (relieve y
+ * metal/rugosidad que el toon descarta; las armas sin pack las guardan para la primera persona) y, si el GLB solo lo
+ * dibuja el renderizador principal, deja las demás para soltarlas en cuanto se suban a la GPU.
+ * @param {any} gltf
+ * @param {Map<any, THREE.Material>} converted material de origen -> convertido
+ * @param {boolean} keepPbr
+ * @param {string} url
+ */
+function releaseUnusedImages(gltf, converted, keepPbr, url) {
+  const used = new Set();
+  for (const mat of converted.values()) for (const slot of MAP_SLOTS) if (mat[slot]?.isTexture) used.add(mat[slot]);
+  const usedSources = new Set([...used].map((t) => t.source));
+  if (!keepPbr) {
+    for (const src of converted.keys()) {
+      for (const slot of MAP_SLOTS) {
+        const t = src[slot];
+        if (!t?.isTexture || usedSources.has(t.source) || !t.source.data) continue;
+        t.source.data.close?.();
+        t.source.data = null;
+      }
+    }
+  }
+  if (!releasesTextureImages(url) || typeof ImageBitmap === 'undefined') return;
+  const json = gltf.parser?.json;
+  const assoc = gltf.parser?.associations;
+  if (!json || !assoc) return;
+  for (const t of used) {
+    // Solo los ImageBitmap de GLTFLoader (sin createImageBitmap carga HTMLImageElement: Chrome ya los puede descartar)
+    if (!(t.source.data instanceof ImageBitmap)) continue;
+    const ref = assoc.get(t);
+    const image = Number.isInteger(ref?.textures) ? gltfImageIndex(json, ref.textures) : null;
+    if (image !== null) _released.track(t, { url, image });
+  }
+}
+
+/**
+ * Contexto WebGL principal recuperado (webglcontextrestored): vuelve a decodificar las imágenes que se soltaron tras
+ * subirlas (los GLB salen de la caché HTTP). Mientras tanto esas texturas se ven negras.
+ * @returns {Promise<number>} imágenes recuperadas
+ */
+export function restoreReleasedCocoraTextures() {
+  return _released.restore(
+    (url) => fetch(BASE + url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))),
+    async (src) => {
+      const blob = 'uri' in src
+        ? await fetch(new URL(src.uri, new URL(BASE + src.url, location.href)).href).then((r) => r.blob())
+        : new Blob([src.bytes], { type: src.mimeType });
+      // Mismas opciones que GLTFLoader (ImageBitmapLoader): sin premultiplicar ni convertir el espacio de color
+      return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    }
+  );
+}
+
+/**
+ * Una textura de plantilla que se va a clonar con otro muestreo (o a dibujar en otro contexto WebGL) necesita su imagen
+ * después de subirla: deja de soltarse. Llamarlo antes de su primera subida.
+ * @param {THREE.Texture | null | undefined} texture
+ */
+export function keepCocoraTextureImage(texture) {
+  if (texture) _released.keepImage(texture);
+}
+
+/** Depuración (?perf, mediciones): imágenes soltadas tras subirlas y las que aún esperan su subida. */
+export function cocoraTextureReleaseStats() {
+  return { released: _released.releasedCount(), pending: _released.pendingCount() };
 }
 
 /** Precarga los modelos estáticos del catálogo (en paralelo). Los que fallen se registran y se omiten. */

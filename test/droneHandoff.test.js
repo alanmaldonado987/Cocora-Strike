@@ -19,26 +19,30 @@ function classes() {
 
 /** DroneControl sin DOM: panel falso, red que anota, jugador que juega el gesto y un dron en (5, 20, 5). */
 function setup({ gestureS = 0.8 } = {}) {
+  const viewReady = { ok: true };
   const dc = Object.create(DroneControl.prototype);
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
   camera.position.set(0, 1.6, 0);
   const gestures = [];
   const sent = [];
+  const fired = [];
+  const holds = [];
   const droneRoot = new THREE.Object3D();
   droneRoot.position.set(5, 20, 5);
   Object.assign(dc, {
-    net: { droneInput: (m) => sent.push(m) },
+    net: { droneInput: (m) => sent.push(m), droneFire: (w, d) => fired.push([w, d]), droneUse() {} },
     camera,
     localPlayer: {
       yaw: 0,
       avatar: null,
       clearActiveInputs() {},
+      fpRig: { setInteractHold: (on) => holds.push(on) },
       playInteractGesture(kind) {
         gestures.push(kind);
         return kind === 'drone_return' ? 0.56 : gestureS;
       }
     },
-    world: { getDroneView: () => ({ root: droneRoot, yaw: 0, state: { type: 'atlas', hp: 50, maxHp: 50 } }) },
+    world: { getDroneView: () => (viewReady.ok ? { root: droneRoot, yaw: 0, state: { type: 'halcon', hp: 50, maxHp: 50, ammo: { missile: 2 } } } : null) },
     hud: { showToast() {} },
     audio: null,
     items: { atlas: 1, halcon: 1 },
@@ -58,23 +62,27 @@ function setup({ gestureS = 0.8 } = {}) {
   });
   dc.updatePanel = () => {};
   dc.updateSpotting = () => {};
-  return { dc, camera, gestures, sent };
+  return { dc, camera, gestures, sent, fired, holds, viewReady };
 }
 
 test('Atlas recién desplegado: se lanza con las manos y la vista pasa al dron al acabar el gesto', () => {
-  const { dc, camera, gestures, sent } = setup();
+  const { dc, camera, gestures, sent, holds } = setup();
   dc.onItems({ items: { atlas: 0, halcon: 1 }, active: { atlas: 'd1' }, control: 'd1' });
   assert.deepEqual(gestures, ['drone_launch']);
   assert.ok(dc.isControlling(), 'las teclas ya van al dron');
   assert.equal(dc.viewOnDrone(), false, 'la vista aún en el personaje');
   assert.ok(dc.ui.root.classList.contains('hidden'), 'panel del dron aún oculto');
+  assert.deepEqual(holds, [true], 'las manos se quedan con el mando hasta que pase la vista');
   for (let i = 0; i < 30; i++) dc.update(1 / 60);
   assert.ok(camera.position.distanceTo(new THREE.Vector3(0, 1.6, 0)) < 1e-6, 'cámara quieta en el personaje');
-  assert.ok(sent.length > 0, 'el dron recibe el mando durante el gesto');
+  assert.equal(sent.length, 0, 'sin mando al dron mientras la vista sigue en el personaje');
   for (let i = 0; i < 25; i++) dc.update(1 / 60);
   assert.ok(dc.viewOnDrone(), 'vista en el dron');
   assert.ok(camera.position.y > 15, 'cámara en el dron');
   assert.equal(dc.ui.root.classList.contains('hidden'), false, 'panel a la vista');
+  assert.deepEqual(holds, [true, false], 'al pasar la vista el gesto sigue');
+  for (let i = 0; i < 5; i++) dc.update(1 / 60);
+  assert.ok(sent.length > 0, 'ya en el dron, el mando le llega');
   // Volver al personaje: el mando baja
   dc.onItems({ items: { atlas: 0, halcon: 1 }, active: { atlas: 'd1' }, control: null });
   assert.deepEqual(gestures, ['drone_launch', 'drone_return']);
@@ -104,4 +112,55 @@ test('tercera persona (sin gesto): la vista pasa en el acto; derribado durante e
   assert.equal(b.dc.handoff, 0);
   assert.equal(b.dc.isControlling(), false);
   assert.equal(b.gestures.at(-1), 'drone_return');
+});
+
+test('durante el gesto el clic no dispara (Halcón), ni el ratón ni las teclas mueven el dron a ciegas', () => {
+  const { dc, fired, sent } = setup({ gestureS: 0.5 });
+  dc.items = { atlas: 0, halcon: 1 };
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { halcon: 'h1' }, control: 'h1' });
+  assert.equal(dc.controlType, 'halcon');
+  const yaw = dc.yaw;
+  const pitch = dc.pitch;
+  assert.equal(dc.onMouseDown(0), true, 'el clic se consume');
+  dc.fire();
+  assert.equal(fired.length, 0, 'sin disparo durante el gesto');
+  assert.equal(dc.onMouseMove(200, 120), true);
+  assert.equal(dc.yaw, yaw);
+  assert.equal(dc.pitch, pitch);
+  assert.equal(dc.onKeyDown('KeyW', { repeat: false }), true);
+  assert.equal(dc.keys.KeyW, undefined, 'la tecla no queda pulsada para el dron');
+  assert.equal(dc.onWheel(-100), true);
+  assert.equal(dc.zoom, 1);
+  for (let i = 0; i < 20; i++) dc.update(1 / 60);
+  assert.equal(sent.length, 0);
+  for (let i = 0; i < 20; i++) dc.update(1 / 60);
+  assert.ok(dc.viewOnDrone());
+  dc.onMouseDown(0);
+  assert.equal(fired.length, 1, 'con la vista en el dron, dispara');
+});
+
+test('de un dron a otro (Halcón → J): sin gesto ni vuelta al personaje', () => {
+  const { dc, gestures } = setup({ gestureS: 0.5 });
+  dc.items = { atlas: 0, halcon: 0 };
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { atlas: 'd1', halcon: 'h1' }, control: 'h1' });
+  for (let i = 0; i < 40; i++) dc.update(1 / 60);
+  assert.ok(dc.viewOnDrone());
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { atlas: 'd1', halcon: 'h1' }, control: 'd1' });
+  assert.deepEqual(gestures, ['drone_link'], 'sin otro gesto');
+  assert.equal(dc.handoff, 0);
+  assert.ok(dc.viewOnDrone(), 'la vista sigue en un dron');
+});
+
+test('el dron aún no se ve al acabar el gesto: la vista espera (con el mando en las manos) y pasa cuando aparece', () => {
+  const { dc, holds, viewReady, camera } = setup({ gestureS: 0.3 });
+  viewReady.ok = false;
+  dc.onItems({ items: { atlas: 0 }, active: { atlas: 'd1' }, control: 'd1' });
+  for (let i = 0; i < 60; i++) dc.update(1 / 60);
+  assert.equal(dc.viewOnDrone(), false);
+  assert.deepEqual(holds, [true], 'el gesto sigue esperando');
+  viewReady.ok = true;
+  dc.update(1 / 60);
+  assert.ok(dc.viewOnDrone());
+  assert.ok(camera.position.y > 15);
+  assert.deepEqual(holds, [true, false]);
 });

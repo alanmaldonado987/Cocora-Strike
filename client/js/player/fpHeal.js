@@ -199,6 +199,16 @@ export function buildRigBandage(root, camera) {
   return { bone, group, wrap, tapeEnd, on: false };
 }
 
+/**
+ * Quita los objetos de curarse de unos brazos que ya no se usan: el rollo, el trozo suelto, el estuche y el inyector
+ * (cuelgan de la cámara; mallas y materiales compartidos de healProps.js) y la venda de su antebrazo (su geometría,
+ * medida en ese brazo, se libera).
+ */
+function disposeHealProps(hp) {
+  for (const o of [hp.roll, hp.tail, hp.kit, hp.injector, hp.wrapGroup]) o.removeFromParent();
+  hp.geo.dispose();
+}
+
 /** Medidas de la venda, el estuche y el inyector sobre un rig de brazos del pack (una vez por rig). */
 function buildHealProps(arms, camera) {
   const mats = healMaterials('fp');
@@ -453,8 +463,24 @@ export const fpHealMethods = {
       if (this.armsStatus() === 'failed') this.solveHealFallback();
       return;
     }
-    if (this._healFallback) this._healFallback.visible = false;
-    if (!this._healProps || this._healProps.arms !== arms) this._healProps = buildHealProps(arms, this.camera);
+    // Con los brazos del pack el respaldo ya no hace falta (sus mallas y materiales son los compartidos de healProps)
+    if (this._healFallback) {
+      this._healFallback.removeFromParent();
+      this._healFallback = null;
+    }
+    if (!this._healProps || this._healProps.arms !== arms) {
+      // Otros brazos (recargados): fuera los objetos de los de antes; la venda puesta sigue en los nuevos
+      const old = this._healProps;
+      this._healProps = buildHealProps(arms, this.camera);
+      if (old) {
+        disposeHealProps(old);
+        if (old.keepLeft > 0) {
+          this._healProps.keepLeft = old.keepLeft;
+          setWrapAmount(this._healProps.wrap, 1);
+          this._healProps.tapeEnd.visible = true;
+        }
+      }
+    }
     const hp = this._healProps;
     const st = this._healSt;
     const smp = this._healSmp;

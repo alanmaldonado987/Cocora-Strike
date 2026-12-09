@@ -372,3 +372,31 @@ test('venda de los packs: sin pose no se vuelve a medir cada fotograma, y al des
     performance.now = realNow;
   }
 });
+
+test('brazos del pack recargados: fuera los objetos de los anteriores (y el respaldo, ya con brazos)', async () => {
+  const rig = fakeRig();
+  // Primero sin brazos (respaldo), luego llegan
+  rig.packArms = null;
+  rig.armsStatus = () => 'failed';
+  for (let t = 0; t < 0.6; t += 1 / 60) frame(rig, healing('bandage', t));
+  assert.ok(rig.camera.getObjectByName('heal_fallback'), 'respaldo a la vista');
+  rig.packArms = arms;
+  rig.armsStatus = () => 'ready';
+  for (let t = 0.6; t < DUR; t += 1 / 60) frame(rig, healing('bandage', t));
+  assert.equal(rig.camera.getObjectByName('heal_fallback'), undefined, 'el respaldo se quita');
+  assert.equal(rig._healFallback, null);
+  frame(rig, idle({ healDone: true }));
+  const old = rig._healProps;
+  let freed = 0;
+  old.geo.addEventListener('dispose', () => freed++);
+  // Otros brazos: en la siguiente curación se reconstruye todo sobre ellos
+  rig.packArms = await loadArms();
+  for (let t = 0; t < 1; t += 1 / 60) frame(rig, healing('medkit', t));
+  assert.notEqual(rig._healProps, old);
+  const count = (name) => rig.camera.children.filter((o) => o.name === name).length;
+  for (const n of ['heal_roll', 'heal_tail', 'heal_medkit', 'heal_injector']) assert.equal(count(n), 1, `un solo ${n} en la cámara`);
+  assert.equal(old.wrapGroup.parent, null, 'la venda de los brazos de antes, fuera');
+  assert.equal(freed, 1, 'su geometría liberada');
+  assert.equal(rig._healProps.wrap.userData.amount, 1, 'la venda puesta sigue en los nuevos');
+  rig.packArms = arms;
+});

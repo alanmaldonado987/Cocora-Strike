@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
@@ -20,7 +21,7 @@ async function loadM2Legs() {
 test('GLB de la M2: cuerpo y dos patas con su bisagra y su pie; mismos vértices que el original y pequeño', async () => {
   await MeshoptDecoder.ready;
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
-  const doc = await io.read(GLB.pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const doc = await io.read(fileURLToPath(GLB));
   const nodes = doc.getRoot().listNodes();
   const names = nodes.map((n) => n.getName()).sort();
   assert.deepEqual(names, ['m2_body', 'm2_leg_zn', 'm2_leg_zp']);
@@ -91,6 +92,9 @@ test('soldierAvatar pliega la M2 llevada y la abre con el montaje; deployProps d
   const dp = read('player/deployProps.js');
   assert.match(dp, /cached = deformTripodGeometries\(meshes, level, spec\);/);
   assert.match(dp, /for \(const \{ pts \} of sets\) \{/);
+  // Un material convertido por material de origen: cuerpo y patas comparten el toon (cocoraAssets.loadCocoraGltf)
+  const assets = fs.readFileSync(new URL('../client/js/world/cocoraAssets.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(assets, /const converted = new Map\(\);[\s\S]*?if \(converted\.has\(src\)\) \{\n\s*o\.material = converted\.get\(src\);[\s\S]*?converted\.set\(src, o\.material\);/);
   // En primera persona y en el suelo, como viene (no se pliega al crear el arma)
   assert.doesNotMatch(read('player/weaponVariants.js'), /setM2LegFold/);
 });

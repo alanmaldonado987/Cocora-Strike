@@ -197,12 +197,21 @@ export async function loadCocoraGltf(url) {
   const gltf = await loader().loadAsync(BASE + url);
   const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
   const isWeapon = url.startsWith('weapons/');
+  // Mallas del mismo GLB con el mismo material (la M2 partida en cuerpo y patas: tools/split_m2_legs.mjs) comparten
+  // también el convertido: uno por material de origen, no uno por malla
+  const converted = new Map();
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
     const src = o.material;
+    if (converted.has(src)) {
+      o.material = converted.get(src);
+      _sharedResources.add(o.geometry);
+      return;
+    }
     o.material = isStructure ? toArchitecturalStructureMaterial(src) : toToonMaterial(src);
+    converted.set(src, o.material);
     // Las armas guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su color lo
     // comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)
     if (isWeapon) {

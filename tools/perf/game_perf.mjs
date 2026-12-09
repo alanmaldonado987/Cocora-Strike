@@ -197,7 +197,20 @@ function structStats() {
     puentes: (w.bridgeSections || []).map((secs) => secs.map((m) => m.length)),
     regalos: [...(w.lootItemsData?.values() || [])].filter((i) => i.type === 'gift').length,
     regalosLotes: w.giftBatcher ? w.giftBatcher.batches.size : null, regalosLlamadas: w.giftBatcher?.drawCalls ?? null,
-    drones: [...(w.dronesById?.values() || [])].map((e) => meshes(e.root))
+    drones: [...(w.dronesById?.values() || [])].map((e) => meshes(e.root)),
+    // Esfera de recorte de la malla con piel de un muñeco frente a su posición (la esfera tiene que envolverlo)
+    esferaSoldado: (() => {
+      const e = [...window.__cocoro.net.remotePlayers.values()].find((x) => x.alive);
+      let sk = null;
+      e?.avatar.root.traverse((o) => { if (o.isSkinnedMesh && !sk) sk = o; });
+      if (!sk) return null;
+      sk.updateMatrixWorld(true);
+      const T = window.__cocoro.THREE;
+      const sph = (sk.boundingSphere || sk.geometry.boundingSphere).clone().applyMatrix4(sk.matrixWorld);
+      const box = new T.Box3().setFromObject(sk, true);
+      const root = e.avatar.root.position;
+      return { culled: sk.frustumCulled, radio: +sph.radius.toFixed(2), centroAlPie: +sph.center.distanceTo(root).toFixed(2), alto: +(box.max.y - box.min.y).toFixed(2), cubre: sph.containsPoint(box.min) && sph.containsPoint(box.max) };
+    })()
   };
 }
 
@@ -236,7 +249,7 @@ async function newScenarios({ page, scenario, set, wait }) {
   await page.evaluate(() => { window.__perfHideAvatars = true; });
   await fixed('de espaldas, muñecos ocultos (referencia)', 'muñecosEspalda', null);
   await page.evaluate(() => { window.__perfHideAvatars = false; });
-  await fixed('mirando a los muñecos', 'muñecosFrente', null);
+  await fixed('mirando a los muñecos', 'muñecosFrente', 'munecos_frente');
   await page.evaluate(() => { window.__perfCam = null; });
   await wait(1500);
   // Dentro del humo de una granada (16 s): se mide después de que crece (2.5 s)

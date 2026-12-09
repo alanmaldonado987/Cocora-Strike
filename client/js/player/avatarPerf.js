@@ -1,6 +1,37 @@
 // client/js/player/avatarPerf.js
 // Operaciones sin allocaciones ni recompilación de shaders en combate para avatares y armas (player.js).
 
+/** Cuánto se agranda la esfera de la pose de reposo para cubrir cualquier pose (brazos abiertos, tumbado, en caída). */
+export const AVATAR_CULL_SPHERE_GROWTH = 1.6;
+
+/**
+ * Recorte por encuadre de la malla con piel de un soldado con una esfera fija y holgada (la de la pose de reposo
+ * agrandada) en vez de frustumCulled = false: la caja de la malla no sigue la animación, pero esta esfera sí cubre
+ * cualquier pose. Así three tampoco la dibuja (ni sube su esqueleto) en el pase principal cuando queda fuera de cámara
+ * aunque siga visible para proyectar su sombra; en el pase de sombras se recorta con la cámara del sol.
+ * @param {any} mesh SkinnedMesh
+ * @param {number} [growth]
+ */
+export function useAvatarCullSphere(mesh, growth = AVATAR_CULL_SPHERE_GROWTH) {
+  // La esfera de la geometría no sirve: la armadura de los modelos de Meshy va escalada (×0.01) y la piel lleva los
+  // vértices a su tamaño real con los huesos. Se mide la malla ya con los huesos (pose de reposo), una vez por geometría
+  // (todos los soldados del mismo personaje la comparten)
+  let base = _skinnedSpheres.get(mesh.geometry);
+  if (!base) {
+    let top = mesh;
+    while (top.parent) top = top.parent;
+    top.updateMatrixWorld(true);
+    mesh.boundingSphere = null;
+    mesh.computeBoundingSphere();
+    base = mesh.boundingSphere.clone();
+    _skinnedSpheres.set(mesh.geometry, base);
+  }
+  mesh.boundingSphere = base.clone();
+  mesh.boundingSphere.radius *= growth;
+  mesh.frustumCulled = true;
+}
+const _skinnedSpheres = new WeakMap();
+
 /**
  * Configura una sola vez al instanciar el avatar si sus materiales admitirán fundido de cámara cercana.
  * Evita alternar m.transparent y m.needsUpdate = true en tiempo real durante el combate.

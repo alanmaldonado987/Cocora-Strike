@@ -71,3 +71,31 @@ test('network.updateInterpolation recorta con la esfera del avatar después de m
   const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
   assert.ok(!/setBurning\([^)]*avatar\.root\.visible/.test(main));
 });
+
+test('malla con piel: esfera fija y holgada para recortarla también cuando sigue visible por su sombra', async () => {
+  const { useAvatarCullSphere, AVATAR_CULL_SPHERE_GROWTH } = await import('../client/js/player/avatarPerf.js');
+  const geo = new THREE.BoxGeometry(0.6, 1.8, 0.3);
+  const n = geo.attributes.position.count;
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4));
+  const bone = new THREE.Bone();
+  const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial());
+  mesh.add(bone);
+  mesh.bind(new THREE.Skeleton([bone]));
+  useAvatarCullSphere(mesh);
+  assert.equal(mesh.frustumCulled, true);
+  geo.computeBoundingSphere();
+  assert.ok(mesh.boundingSphere.radius >= geo.boundingSphere.radius * AVATAR_CULL_SPHERE_GROWTH * 0.99, `radio ${mesh.boundingSphere.radius}`);
+  assert.ok(mesh.boundingSphere.radius > 1.4, 'cubre al soldado tumbado o con los brazos abiertos');
+  // three la usa tal cual para el encuadre: detrás de la cámara no se dibuja
+  const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 500);
+  cam.lookAt(0, 0, -1);
+  cam.updateMatrixWorld();
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  mesh.position.set(0, 0, 10);
+  mesh.updateMatrixWorld(true);
+  assert.equal(frustum.intersectsObject(mesh), false);
+  mesh.position.set(0, 0, -10);
+  mesh.updateMatrixWorld(true);
+  assert.equal(frustum.intersectsObject(mesh), true);
+});

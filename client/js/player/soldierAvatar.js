@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs } from '/shared/mapData.js';
 import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
-import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
+import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
@@ -733,7 +733,9 @@ export function createSoldierAvatar(
       o.material = o.material.clone();
       o.material.color.copy(tint);
       o.material.emissive = new THREE.Color(0x000000);
-      o.frustumCulled = false; // la caja de la malla con piel no sigue la animación
+      // La caja de la malla con piel no sigue la animación: esfera fija y holgada (avatarPerf.useAvatarCullSphere)
+      if (o.isSkinnedMesh) useAvatarCullSphere(o);
+      else o.frustumCulled = false;
       mats.push(o.material);
     }
   });

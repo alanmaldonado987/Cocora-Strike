@@ -99,3 +99,13 @@ test('malla con piel: esfera fija y holgada para recortarla también cuando sigu
   mesh.updateMatrixWorld(true);
   assert.equal(frustum.intersectsObject(mesh), true);
 });
+
+test('nadie decide con root.visible de un remoto (el recorte por encuadre lo cambia): espectar, dron Atlas, fuego', () => {
+  for (const f of ['main.js', 'player/droneControl.js', 'ui/teamHud.js', 'world/explosivesFx.js']) {
+    const src = fs.readFileSync(new URL(`../client/js/${f}`, import.meta.url), 'utf8');
+    assert.ok(!/\be\.avatar\?*\.root\?*\.visible\b|\bentry\.avatar\.root\.visible\b/.test(src), `${f} lee root.visible de un remoto`);
+  }
+  const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
+  const spec = main.slice(main.indexOf('getSpectateTargets'));
+  assert.match(spec.slice(0, 2000), /avatarShown === false/);
+});

@@ -279,7 +279,7 @@ export class DroneControl {
     const fx = Math.sin(v.yaw);
     const fz = Math.cos(v.yaw);
     for (const e of this.net.remotePlayers.values()) {
-      if (!e.alive || !e.avatar?.root?.visible) continue;
+      if (!e.alive || !e.avatar?.root || e.avatarShown === false) continue; // lógico, no el recorte por encuadre
       if (this.net.selfTeam && e.team === this.net.selfTeam) continue;
       const p = e.avatar.root.position;
       const dx = p.x - v.root.position.x;

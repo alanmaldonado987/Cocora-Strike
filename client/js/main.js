@@ -1751,7 +1751,7 @@ localPlayer.onLocalLaunch = (launch) => explosivesFx.launchLocal(launch);
 localPlayer.getSpectateTargets = () => {
   const out = [];
   for (const e of net.remotePlayers.values()) {
-    if (!e.alive || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY || !e.avatar?.root?.visible) continue;
+    if (!e.alive || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY || !e.avatar?.root || e.avatarShown === false) continue; // lógico (no el recorte por encuadre: cullRemoteAvatar)
     out.push({
       id: e.id,
       name: e.name,

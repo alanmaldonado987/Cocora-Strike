@@ -498,7 +498,8 @@ export class GameRoom {
         weaponSkins: p.weaponSkins,
         character: p.loadout?.character || 'auto',
         team: p.team || null,
-        reviving: Boolean(p.reviving),
+        // Modo Equipos: id del compañero que reanima (o null): sus manos van a su pecho (client reviveTarget.js)
+        reviving: p.reviving?.targetId ?? null,
         parachute: p.loadout?.parachute || 'auto',
         vehicleId: p.vehicleId || null,
         seat: p.vehicleId ? p.seat : -1,

@@ -27,7 +27,10 @@ import {
   COLLECTIVE_LIFT,
   handGrips,
   stepDriveBlend,
+  stepDriveExit,
+  driveBlendAfterExit,
   DRIVE_ENTER_S,
+  DRIVE_EXIT_S,
   driveReach,
   driverEyeOffset
 } from '../client/js/world/vehicleControls.js';
@@ -202,7 +205,22 @@ test('dedos: puños cerrados; en la moto la derecha a la maneta al frenar; en la
   assert.deepEqual(handGrips('bar', c, g, 'bicycle'), { right: 'grip', left: 'grip' });
 });
 
-test('subir: las manos suben a los mandos en DRIVE_ENTER_S; al bajar se sueltan de inmediato', () => {
+test('bajar: las manos salen de la vista en DRIVE_EXIT_S (150-250 ms), sin saltos', () => {
+  assert.ok(DRIVE_EXIT_S >= 0.15 && DRIVE_EXIT_S <= 0.25);
+  let e = stepDriveExit(-1, 0);
+  assert.equal(e, 0, 'empieza en 0 (sin salida: -1)');
+  e = stepDriveExit(e, DRIVE_EXIT_S / 2);
+  assert.ok(near(e, 0.5));
+  let prev = driveReach(e);
+  for (let i = 0; i < 30; i++) {
+    e = stepDriveExit(e, 1 / 60);
+    assert.ok(driveReach(e) - prev < 0.15, 'avanza poco a poco');
+    prev = driveReach(e);
+  }
+  assert.equal(e, 1);
+});
+
+test('subir: las manos suben a los mandos en DRIVE_ENTER_S; al bajar la mezcla vuelve a 0', () => {
   let b = 0;
   b = stepDriveBlend(b, DRIVE_ENTER_S / 2, true);
   assert.ok(near(b, 0.5));
@@ -241,4 +259,21 @@ test('tercera persona: el soldado tiene la mano de la maneta (puño con el índi
   assert.ok(lever, 'pose lever');
   assert.deepEqual([lever.f1, lever.f2, lever.thumb], [fist.f1, fist.f2, fist.thumb], 'el resto del puño, cerrado');
   assert.ok(lever.index < 0.5, 'índice (y su par) estirado hacia la maneta');
+});
+
+test('volver a subir a media salida: las manos suben desde donde iban (sin saltar a los mandos)', () => {
+  assert.equal(driveBlendAfterExit(-1), null, 'sin salida en curso, nada');
+  for (const e of [0, 0.2, 0.5, 0.8, 1]) {
+    const b = driveBlendAfterExit(e);
+    // Altura de las manos: al bajar, 1 − driveReach(e) del camino a los mandos; al subir, driveReach(b)
+    assert.ok(Math.abs(driveReach(b) - (1 - driveReach(e))) < 1e-12, `e=${e}`);
+  }
+  // Y de ahí sube como siempre, sin saltos
+  let b = driveBlendAfterExit(0.6);
+  let prev = driveReach(b);
+  for (let i = 0; i < 30; i++) {
+    b = stepDriveBlend(b, 1 / 60, true);
+    assert.ok(driveReach(b) - prev < 0.15);
+    prev = driveReach(b);
+  }
 });

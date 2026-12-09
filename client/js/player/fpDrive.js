@@ -18,7 +18,7 @@
 
 import * as THREE from 'three';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
-import { driveKindFor, handGrips, stepDriveBlend, driveReach } from '../world/vehicleControls.js';
+import { driveKindFor, handGrips, stepDriveBlend, driveReach, stepDriveExit, driveBlendAfterExit } from '../world/vehicleControls.js';
 
 /**
  * Articulación del hombro de cada brazo en el marco del rig de brazos (los ojos en el origen, x a la derecha, y arriba,
@@ -40,6 +40,10 @@ const BAR_BODY_TURN = 0.6;
 /** Al montarse las manos suben desde aquí (m, abajo y hacia el pecho desde el agarre, marco del cuerpo). */
 const ENTER_DROP = 0.35;
 const ENTER_BACK = 0.12;
+/** Al bajar, los brazos se sueltan y bajan esto (m, marco de la cámara: abajo y hacia atrás) hasta salir de la vista. */
+const EXIT_DROP = 0.4;
+const EXIT_BACK = 0.1;
+const _exitFrom = new THREE.Vector3();
 
 const _camQ = new THREE.Quaternion();
 const _rootQ = new THREE.Quaternion();
@@ -102,6 +106,10 @@ export const fpDriveMethods = {
     }
     if (this.arms) this.arms.root.visible = false;
     this.hideHealProps?.();
+    // De vuelta a los mandos a media salida: las manos suben desde donde iban, no saltan al volante
+    const back = driveBlendAfterExit(this._driveExit ?? -1);
+    if (back !== null) this._driveBlend = back;
+    this._driveExit = -1;
     if (!this._driveArmsShown) {
       this._driveArmsShown = true;
       this._driveBlend = 0;
@@ -192,6 +200,36 @@ export const fpDriveMethods = {
     for (let i = n; i < pool.length; i++) pool[i].visible = false;
   },
 
+  /**
+   * Al bajar (primera persona): los brazos del pack sueltan los mandos (dedos abiertos) y bajan fuera de la vista en
+   * DRIVE_EXIT_S, con el campo de visión pasando al del arma; mientras, el arma no se ve. Devuelve false cuando acabó (o
+   * si no hay nada que bajar): entonces endDrive y el arma sube desde abajo.
+   * @param {number} dt
+   * @param {number} fov campo de visión del arma en mano
+   */
+  stepDriveExit(dt, fov) {
+    const arms = this.packArms;
+    if (!arms?.root.visible || arms.root.parent !== this.camera) return false;
+    if (!(this._driveExit >= 0)) {
+      this._driveExit = 0;
+      this._driveExitFov = this.camera.fov;
+      _exitFrom.copy(arms.root.position);
+      if (this._driveOcc) for (const o of this._driveOcc) o.visible = false;
+    }
+    this._driveExit = stepDriveExit(this._driveExit, dt);
+    if (this._driveExit >= 1) return false;
+    const e = driveReach(this._driveExit);
+    arms.root.position.copy(_exitFrom).add(_a.set(0, -EXIT_DROP * e, EXIT_BACK * e));
+    arms.root.updateMatrixWorld(true);
+    arms.setGrip('relaxed', 'relaxed', dt);
+    const f = this._driveExitFov + (fov - this._driveExitFov) * e;
+    if (this.camera.fov !== f) {
+      this.camera.fov = f;
+      this.camera.updateProjectionMatrix();
+    }
+    return true;
+  },
+
   /** Oculta los brazos de conducir (del pack) y las piezas de profundidad. */
   hideDrive() {
     if (this.packArms) this.packArms.root.visible = false;
@@ -208,6 +246,7 @@ export const fpDriveMethods = {
     if (this.arms) this.arms.root.visible = false;
     this._driveArmsShown = false;
     this._driveBlend = 0;
+    this._driveExit = -1;
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

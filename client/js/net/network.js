@@ -23,6 +23,7 @@ import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
 import { remoteHealDone } from '../player/healTimeline.js';
+import { reviveTargetIdOf, syncReviveTarget } from '../player/reviveTarget.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -54,6 +55,8 @@ export class NetworkManager {
     this.callbacks = callbacks;
     this.socket = window.io();
     this.selfId = null;
+    /** Jugador local como compañero que otro reanima: () => { avatar, alive } (main.js) o null. */
+    this.localReviveTarget = null;
 
     this.remotePlayers = new Map();
     this.serverClock = new ServerClock();
@@ -426,6 +429,8 @@ export class NetworkManager {
       // Modo Equipos: bando y si está reviviendo a un compañero (campos fríos del snapshot)
       entry.team = pData.team || null;
       entry.reviving = Boolean(pData.reviving);
+      // (a quién: el id del compañero; servidores anteriores solo mandaban si se reanimaba)
+      entry.revivingId = reviveTargetIdOf(pData.reviving);
       // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
       if (pData.healingItem) {
         entry.healingItem = pData.healingItem;
@@ -650,6 +655,8 @@ export class NetworkManager {
       }
 
       entry.avatar.setDeployLoaded?.(!(entry.mag <= 0));
+      // Reanimando: las manos al pecho del compañero caído y el cuerpo hacia él (soldierAvatar.setReviveTarget)
+      syncReviveTarget(entry.avatar, revivingPose, revivingPose ? this.reviveTargetEntry(entry.revivingId) : null);
       entry.avatar.animate(
         animPhaseToRender,
         entry.state,
@@ -730,6 +737,17 @@ export class NetworkManager {
       entry.avatar.dispose?.();
     }
     this.remotePlayers.clear();
+  }
+
+  /**
+   * Compañero que se reanima, por id: otro jugador remoto o el propio jugador local (localReviveTarget). null si no está.
+   * @param {string | null} id
+   * @returns {{ avatar?: any, alive?: boolean } | null}
+   */
+  reviveTargetEntry(id) {
+    if (!id) return null;
+    if (id === this.selfId) return this.localReviveTarget?.() ?? null;
+    return this.remotePlayers.get(id) ?? null;
   }
 
   sendPlayerState(localPlayer) {

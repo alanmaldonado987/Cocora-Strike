@@ -32,6 +32,7 @@ import { createDetailScaler, msaaSamplesFor } from './core/detailScaler.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
 import { createFrameLoop } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
+import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
 import {
   createHudCache,
   resetHudCache,
@@ -835,6 +836,7 @@ const net = new NetworkManager(scene, {
       }
       if (me.throwables) localPlayer.throwables = me.throwables;
       localPlayer.isReviving = Boolean(me.reviving);
+      localPlayer.reviveTargetId = reviveTargetIdOf(me.reviving);
       if (me.weaponSkins) applyServerSkins(me.weaponSkins);
       const noThrowablesLeft = !Object.values(localPlayer.throwables || {}).some((n) => n > 0);
       if (localPlayer.equipped === 'throwable' && noThrowablesLeft && me.equipped !== 'throwable') {
@@ -1385,6 +1387,8 @@ const net = new NetworkManager(scene, {
 });
 // Vehículos: la red dibuja a los sentados según el vehículo; el jugador local baja/cambia de asiento
 net.vehicleView = vehicleView;
+// Modo Equipos: el jugador local caído, como cuerpo que otro reanima (sus manos van a su pecho)
+net.localReviveTarget = () => ({ avatar: localPlayer.avatar, alive: localPlayer.alive });
 localPlayer.vehicleRenderTime = () => net.serverClock.renderTime(performance.now());
 localPlayer.onVehicleExitRequest = () => net.vehicleExit();
 localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
@@ -2137,6 +2141,12 @@ function renderFrame(dt, elapsed) {
   // Los vehículos antes que los jugadores remotos: los conductores agarran el volante o el manubrio de este fotograma
   vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
+  // Reanimando (tercera persona): las manos al pecho del compañero caído y el cuerpo hacia él (reviveTarget.js)
+  syncReviveTarget(
+    localPlayer.avatar,
+    localPlayer.isReviving && localPlayer.alive && localPlayer.state === PLAYER_STATE.GROUND,
+    localPlayer.isReviving ? net.reviveTargetEntry(localPlayer.reviveTargetId) : null
+  );
   explosivesFx.update(dt, net.serverClock.renderTime(performance.now()));
   airdropFx.update(performance.now());
   gunFx.update(dt);

@@ -202,6 +202,19 @@ window.fpShot = async (cfg) => {
   // sightLate: la mira se monta ahora, con el clip a medias (recarga, disparo): la primera óptica del pack en la página
   // hace la copia plegada del alza del M4 en ese momento
   if (cfg.sightLate) { rig.setSight(weapon, cfg.sightLate); rig.update(dt, info); }
+  // view: el mismo estado visto de fuera (revisar agarres): 'side' (izquierda), 'sideR', 'top' o 'front', a d m del
+  // punto (cx, cy, cz) del espacio de la cámara del viewmodel; fondo gris liso
+  if (cfg.view) {
+    const { d = 1.3, cx = 0, cy = -0.15, cz = -0.35 } = cfg;
+    const pos = { side: [cx - d, cy, cz], sideR: [cx + d, cy, cz], top: [cx, cy + d, cz], front: [cx, cy, cz - d], back: [cx, cy, cz + d] }[cfg.view];
+    sideCam.position.set(...pos); sideCam.up.set(0, cfg.view === 'top' ? 0 : 1, cfg.view === 'top' ? -1 : 0); sideCam.lookAt(cx, cy, cz);
+    sideCam.fov = cfg.sideFov || 35; sideCam.updateProjectionMatrix();
+    rig.camera.add(sideCam); rig.camera.updateMatrixWorld(true);
+    renderer.autoClear = true; renderer.setClearColor('#cfd8e3'); renderer.render(rig.scene, sideCam);
+    rig.camera.remove(sideCam);
+    if (cfg.pin !== undefined) rig.cooking = false; // (como sin view: la siguiente captura no empieza cocinando)
+    return { view: cfg.view, pack: rig.activePack ? rig.activePack.state.clip : null };
+  }
   renderer.autoClear = true;
   drawWorld();
   // masked: la mira con máscara no dibuja el arma (como en el juego, tarea 12)
@@ -471,16 +484,25 @@ window.tpShot = async (cfg) => {
   // skin: apariencia de la ranura (lanzables, armas blancas)
   if (cfg.skin) tp.setWeaponSkins({ ...DEFAULT_WEAPON_SKINS, [weapon]: cfg.skin });
   tp.setWeapon(weapon);
+  window.tpAv = tp; // (inspección con evalShot)
   const dt = 1 / 60;
   // det: s del gesto del detonador en la captura (tarea 17: triggerDetonator)
   const detAt = cfg.det !== undefined ? Math.max(0, steps - Math.round(cfg.det * 60)) : -1;
   for (let i = 0; i < steps; i++) {
     if (i === detAt) tp.triggerDetonator?.();
-    tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
+    // healing: botiquín en la mano (curarse o reanimar: mode 'reviving' + healing, como controller.js)
+    tp.animate(i * 0.1, cfg.state || 'ground', weapon, cfg.pitch ?? -0.05, mode, dt, false, crouch, !!cfg.healing, speed, cfg.reload ?? -1, null);
   }
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
   cam.fov = cfg.fov ?? 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(cfg.lookX ?? 0, cfg.lookY ?? h * 0.9, -3); cam.updateProjectionMatrix();
   if (cfg.fire) tp.triggerFireEffect?.(false);
+  // handCam: de cerca a una mano del avatar (side 'Left'|'Right', dir = de dónde mira en el mundo, dist m, fov)
+  if (cfg.handCam) {
+    const { side = 'Right', dir = [0, 0.3, 1], dist = 0.35, fov: hf = 30 } = cfg.handCam;
+    tp.root.updateMatrixWorld(true);
+    const p = tp.root.getObjectByName(side + 'Hand').getWorldPosition(new THREE.Vector3());
+    cam.fov = hf; cam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize(), dist); cam.up.set(0, 1, 0); cam.lookAt(p); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  }
   renderer.autoClear = true; renderer.render(world, cam);
   if (!cfg.marker) return {};
   // Boca del arma del avatar (origen de la trazadora de los demás y del humo): punto magenta

@@ -11,10 +11,12 @@ import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';
 import { createFirstPersonArms } from './soldierAvatar.js';
-import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
+import { solveTwoBoneIK, swingElbowToPole, extendReach, keepShoulderBelow } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
-import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
+import { hipPose, hipRotation, FP_HIP_POSE, packReloadPose } from './viewmodelPose.js';
+/** Postura de la recarga del pack de este fotograma (viewmodelPose.packReloadPose). */
+const _fpReloadPose = [0, 0, 0, 0, 0, 0];
 import { adsRecoil, adsNearPlane } from './adsView.js';
 import { opticSeat, seatBase, createOpticMount } from './opticMount.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
@@ -79,6 +81,15 @@ const _fpPackRoot = new THREE.Vector3();
 const _fpPackRootQ = new THREE.Quaternion();
 /** Lo que puede adelantarse un hombro (m de mundo; boneIK.extendReach): la clavícula no se ve en primera persona. */
 const MAX_SHOULDER_REACH = 0.25;
+/**
+ * Hombros de los brazos del pack fuera de la vista (boneIK.keepShoulderBelow): si quedan delante de la cámara, como
+ * mucho a −0.10 m − 0.6·distancia (bajo el borde inferior, con margen para la cúpula de la manga). Con el puño alto
+ * (molotov por el cuello, mortero y tatuco cogidos por el tubo) el hombro izquierdo tapaba el centro de la pantalla.
+ */
+const FP_SHOULDER_MAX_Y = -0.1;
+const FP_SHOULDER_SLOPE = 0.6;
+/** La corrección entra con el hombro a menos de esto detrás de la cámara (m): sin saltos al cruzar su plano. */
+const FP_SHOULDER_FADE = 0.06;
 // Golpes de machete/cuchillo: se alternan para que no sea siempre el mismo. Cada uno: [preparación, impacto] con
 // [x, y, z, rotX, rotY, rotZ] relativos a la pose de cadera (x nunca pasa del centro de la pantalla).
 const MELEE_SWINGS = [
@@ -389,6 +400,10 @@ export class FirstPersonWeaponRig {
     // Conduciendo (fpDrive.js): brazos en los mandos, su subida al montarse (0..1) y las piezas solo de profundidad
     this._driveArmsShown = false;
     this._driveBlend = 0;
+    this._driveExit = -1; // salida de las manos al bajar (0..1; fpDrive.stepDriveExit)
+    // Curarse (fpHeal.js): sin valor hasta la primera curación la posición del arma salía NaN y no se dibujaba
+    this.healLower = 0;
+    this.healHide = false;
     this._driveOcc = null;
     this._dt = 0;
     // Clips por código de los brazos del pack (fpArmsClips.js): muestras reutilizadas, encender (s desde que se
@@ -1537,8 +1552,17 @@ export class FirstPersonWeaponRig {
       }
       return;
     }
-    // Al bajar: fuera los brazos de los mandos y el arma sube desde abajo
-    if (this._driveArmsShown) this.endDrive(this.activePack ? this.activePack.fov : FP_FOV);
+    // Al bajar: los brazos sueltan los mandos y bajan fuera de la vista (fpDrive.stepDriveExit) y después el arma sube
+    // desde abajo
+    if (this._driveArmsShown) {
+      const fov = this.activePack ? this.activePack.fov : FP_FOV;
+      if (info.visible && this.stepDriveExit(dt, fov)) {
+        this.pivot.visible = false;
+        this.flashLight.intensity = 0;
+        return;
+      }
+      this.endDrive(fov);
+    }
     // Tras la máscara de una óptica el arma no se dibuja (el overlay ya la tapa); punto rojo/holográfica/hierro la muestran
     this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {
@@ -1702,19 +1726,22 @@ export class FirstPersonWeaponRig {
     // Carrera: la del pack gira alrededor de su mano derecha, mucho más cerca de la cámara (fpPackRig.PACK_VIEW.sprint)
     const sp = pack?.view.sprint || FP_SPRINT_POSE;
     const sb = this.sprintBlend;
-    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0];
+    // Recarga: el pack que la trae baja de la vista (AKM) se sube y se gira para que manos y cargador sigan a la vista
+    const rp = packReloadPose(pack?.view.reload, this.reloadBlend, _fpReloadPose);
+    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0] + rp[0];
     // Al sacar el arma sube desde abajo; el pack con clip de sacar ya lo trae (el AKM lo hace aquí, girando la boca)
     const codeDraw = !pack || pack.state.codeDraw;
     const unequip = 1 - this.equipBlend;
     // Curarse (fpHeal.js): el arma baja y se inclina fuera de la vista antes de sacar la venda o el botiquín
-    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - this.healLower * 0.3;
+    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - this.healLower * 0.3 + rp[1];
     // Retroceso: apuntando, más corto hacia atrás y con tope (la mira no se mete en el ojo, adsView.adsRecoil)
     adsRecoil(this.recoilZ, this.recoilPitch, this.adsBlend, _fpKick);
-    _fpPos.z += _fpKick[0] + sb * sp[2];
+    _fpPos.z += _fpKick[0] + sb * sp[2] + rp[2];
 
     let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - this.healLower * 0.6;
-    let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5;
-    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6;
+    let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5 + rp[4];
+    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + rp[5];
+    rotX += rp[3];
     if (pack && codeDraw && unequip > 1e-3) {
       // Sacar por código (pack sin clip de sacar): sube con la boca abajo y ladeado, y se endereza al llegar
       const u = unequip * unequip;
@@ -2011,6 +2038,20 @@ export class FirstPersonWeaponRig {
   }
 
   /**
+   * Hombro izquierdo de los brazos del pack: primero fuera de la vista (con el puño alto, molotov por el cuello, mortero y
+   * tatuco por el tubo, quedaba delante de la cámara), después adelantado lo que le falte al brazo para llegar a
+   * `target` (bajarlo después podía dejar la mano corta del RPG-7, del Javelin o del C4 a dos manos) y otra vez fuera de
+   * la vista por si al adelantarlo volvió a entrar.
+   * @param {any} arms
+   * @param {THREE.Vector3} target
+   */
+  placeLeftShoulder(arms, target) {
+    keepShoulderBelow(arms.bones, 'Left', this.camera, FP_SHOULDER_MAX_Y, FP_SHOULDER_SLOPE, FP_SHOULDER_FADE);
+    this.extendReach('Left', arms.leftHand, target, arms);
+    keepShoulderBelow(arms.bones, 'Left', this.camera, FP_SHOULDER_MAX_Y, FP_SHOULDER_SLOPE, FP_SHOULDER_FADE);
+  }
+
+  /**
    * Si la mano no llega al punto de agarre con el brazo estirado, se adelanta el hombro (fuera de cámara) lo que falte:
    * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
    */
@@ -2266,7 +2307,7 @@ export class FirstPersonWeaponRig {
         arms.wristFor('L', _fpPinW, _fpQ2, _fpPinOff, arms.pinchL);
         _fpTarget.lerp(_fpPinOff, k);
       }
-      this.extendReach('Left', arms.leftHand, _fpTarget, arms);
+      this.placeLeftShoulder(arms, _fpTarget);
       solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
       if (lighting) {
         this.camera.localToWorld(_fpV.copy(LIGHTER_ELBOW_POLE));
@@ -2288,7 +2329,7 @@ export class FirstPersonWeaponRig {
       wMesh.localToWorld(_fpV);
       _fpQ3.copy(wq).multiply(handRelFor(arms, 'L', cfg.leftTurn, _fpQ2));
       arms.wristFor('L', _fpV, _fpQ3, _fpTarget);
-      this.extendReach('Left', arms.leftHand, _fpTarget, arms);
+      this.placeLeftShoulder(arms, _fpTarget);
       solveTwoBoneIK(b.get('LeftArm'), b.get('LeftForeArm'), arms.leftHand, _fpTarget, 1);
       arms.setHandWorldQuat(arms.leftHand, _fpQ3);
       if (reloadHand) left = this.reloadGrip || 'mag';

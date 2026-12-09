@@ -70,6 +70,9 @@ const BASE = '/assets/models/fp/';
  *    del juego (arma cruzada, 0.45 rad de guiñada) ponía el alza del M4 en el centro de la pantalla: su mano está a 2 cm
  *    del plano de la cámara y el alza a 15 cm, así que cualquier traslado o alabeo hacia la izquierda la cruza; el M4
  *    baja y se ladea a la derecha solo girando.
+ *  - reload: postura durante la recarga [x, y, z, cabeceo, guiñada, alabeo] (m, rad; con la mezcla de la recarga,
+ *    viewmodel.reloadBlend). El AKM la trae de su clip con las manos bajo el borde de la pantalla a media recarga (el
+ *    arma sola unos instantes, con FOV 39.4): se aleja, sube y cabecea para que manos y cargador se vean siempre.
  *  - arms: materiales de los brazos (sin mapa de entorno: ver el constructor).
  *  - cycleFire: el clip `fire` trae el bombeo o el cerrojo (escopeta, francotirador): se acelera para acabar antes del
  *    siguiente tiro (cadencia de WEAPONS), fpPackState.packFire.
@@ -99,6 +102,7 @@ export const PACK_VIEW = Object.freeze({
     hipRot: [0, 0, 0],
     grip: 'R_Hand',
     sprint: Object.freeze([-0.02, -0.02, 0.02, -0.04, 0.3, 0.38]),
+    reload: Object.freeze([-0.05, 0.06, -0.1, 0.15, 0.05, 0.05]),
     arms: Object.freeze(['Arms']),
     recoil: 1,
     adsLift: 0.003,

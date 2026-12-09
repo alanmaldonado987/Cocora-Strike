@@ -232,14 +232,39 @@ export function handGrips(kind, c, out, type) {
 /** Segundos que tardan las manos en llegar a los mandos al subir. */
 export const DRIVE_ENTER_S = 0.35;
 /**
- * Mezcla de las manos hacia los mandos: sube en DRIVE_ENTER_S al subir; al bajar se sueltan ya (el arma sube sola desde
- * abajo con su resorte de sacar).
+ * Al bajar, las manos sueltan los mandos y bajan fuera de la vista en DRIVE_EXIT_S (primera persona, fpDrive.js); después
+ * el arma sube desde abajo con su resorte de sacar.
+ */
+export const DRIVE_EXIT_S = 0.2;
+/**
+ * Mezcla de las manos hacia los mandos: sube en DRIVE_ENTER_S al subir; al bajar vuelve a 0 (la salida la lleva
+ * stepDriveExit).
  * @param {number} b
  * @param {number} dt
  * @param {boolean} on
  */
 export function stepDriveBlend(b, dt, on) {
   return on ? Math.min(1, b + Math.max(0, dt) / DRIVE_ENTER_S) : 0;
+}
+
+/**
+ * Progreso (0..1) de la salida de las manos al bajar del vehículo: 1 = ya fuera de la vista.
+ * @param {number} e
+ * @param {number} dt
+ */
+export function stepDriveExit(e, dt) {
+  return Math.min(1, Math.max(0, e) + Math.max(0, dt) / DRIVE_EXIT_S);
+}
+
+/**
+ * Volver a los mandos a media salida (subir otra vez antes de DRIVE_EXIT_S): la mezcla de subir arranca donde iban las
+ * manos al bajar (driveReach es simétrica: las manos están a la misma altura), sin saltar a los mandos. Sin salida en
+ * curso (exit < 0), null: la mezcla sigue como estaba.
+ * @param {number} exit progreso de la salida (stepDriveExit) o −1
+ * @returns {number | null}
+ */
+export function driveBlendAfterExit(exit) {
+  return exit >= 0 ? 1 - Math.min(1, exit) : null;
 }
 
 /** Curva de la mezcla (sale y llega suave). @param {number} b */

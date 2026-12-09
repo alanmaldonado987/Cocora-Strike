@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 
 const _ray = new THREE.Raycaster();
+// Todas las capas: el avatar del jugador que se mira desde sus ojos (spectator.js) pasa a otra capa y con la 0 sola
+// ningún rayo tocaba el arma (apoyo sin medir)
+_ray.layers.enableAll();
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
@@ -29,6 +32,12 @@ export const EYE_RELIEF = { pistol: 0.5, revolver: 0.5, smg: 0.15, shotgun: 0.17
 const SUPPORT_AT = { smg: 0.5, shotgun: 0.585, assault_rifle: 0.37, rifle: 0.56, sniper: 0.36, lmg_m60: 0.36, hmg_m2: 0.38, rocket_launcher: 0.45 };
 /** Armas cuyo apoyo va justo en SUPPORT_AT (sin buscar el tramo plano de la panza: ahí está la bomba o el cargador). */
 const SUPPORT_EXACT = new Set(['shotgun', 'rifle']);
+/**
+ * Hasta cuánto puede cambiar la panza (m) en el tramo por el que el apoyo retrocede (supportBackZ). La escopeta, menos:
+ * la bomba (panza a 3.6 cm) y el tubo del cargador detrás (a 4-5 cm) casi enrasan, y con 3 cm la mano acababa en el
+ * cajón en vez de en la bomba.
+ */
+const SUPPORT_BACK_TOL = { shotgun: 0.006 };
 const SIGHT_WINDOW = { pistol: [0.02, 0.9], revolver: [0.02, 0.9] };
 
 const under = (o, root) => {
@@ -164,7 +173,13 @@ export function measureWeapon(root, slot) {
   const support = handgun
     ? { x: 0.03, y: gripY, z: gripZ, style: 'side' }
     : { x: 0, y: sb - 0.018, z: szz, style: 'under' };
-  const out = { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
+  // Hasta dónde puede retroceder el apoyo (armas largas, tercera persona: el brazo estirado no llega) sin salir de la
+  // panza plana del guardamanos: el cargador o la bomba colgante cortan el tramo (con media palma de margen)
+  let backI = si;
+  const backTol = SUPPORT_BACK_TOL[slot] ?? 0.03;
+  if (!handgun && Number.isFinite(bot[si])) while (backI > 0 && Number.isFinite(bot[backI - 1]) && Math.abs(bot[backI - 1] - bot[si]) <= backTol) backI--;
+  const supportBackZ = Math.min(szz, zAt(backI) + (SUPPORT_BACK_TOL[slot] ? 0.025 : 0.04));
+  const out = { frontTop, box, rearZ, frontZ, mountZ, rearSightZ, sightTop, lineY, sightX, grip: { x: 0, y: gripY, z: gripZ }, support, supportBackZ, step: STEP, bot, topAt: (z) => top[idxOf(z)], botAt: (z) => bot[idxOf(z)] };
   // Miras de hierro y riel conocidos (ironSights.js): mandan sobre lo medido con rayos
   const iron = root.userData.ironLine;
   if (iron) {

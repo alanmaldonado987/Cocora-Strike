@@ -15,7 +15,9 @@ import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVis
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
-import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole } from './boneIK.js';
+import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
+import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
+import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
@@ -77,6 +79,13 @@ const DRIVER_SEATS = Object.freeze({
 });
 /** Lo más que se adelanta además el tronco si las manos aún no llegan a los mandos (rad). */
 const DRIVE_LEAN_MAX = 0.6;
+/**
+ * Manubrio (moto y bici) girado: los hombros lo siguen esta fracción de su giro y, si aún no llega, la clavícula del lado
+ * de fuera se adelanta hasta DRIVE_PROTRACT rad (boneIK.protractToReach). A tope (±0.55 rad) el puño de fuera queda
+ * ~18 cm más adelante y la mano se quedaba corta.
+ */
+const DRIVE_BAR_FOLLOW = 0.6;
+const DRIVE_PROTRACT = 0.35;
 const _drvWrist = [new THREE.Vector3(), new THREE.Vector3()];
 const _drvHandQ = [new THREE.Quaternion(), new THREE.Quaternion()];
 const _drvFingers = { right: 'grip', left: 'grip' };
@@ -89,9 +98,69 @@ const LEG_SIDES = [
  * Relativo al cuello para que siga al cuerpo al agacharse, saltar o deslizarse.
  */
 const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
+/**
+ * Armas largas que se llevan más cerca del cuerpo (y algo más altas, la culata en el hueco del hombro) para que la
+ * izquierda llegue a su apoyo de verdad: la bomba de la escopeta y el guardamanos de la M249 quedan más adelante que en
+ * el resto (con RIFLE_HOLD la mano se quedaba en el cajón o en la caja de munición).
+ */
+const RIFLE_HOLD_BY_WEAPON = { shotgun: { x: -0.13, y: -0.15, z: 0.26 }, lmg_m60: { x: -0.13, y: -0.15, z: 0.27 } };
 const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
 // Lanzacohetes al hombro: el tubo descansa sobre el hombro derecho, a la altura del cuello y al lado de la cabeza
 const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };
+/**
+ * M2 llevada (solo se dispara emplazada: shared/config.js deploy 'tripod'): en brazos, baja y pegada al cuerpo, sin
+ * seguir del todo la mirada (M2_CARRY_PITCH de ella). El modelo tiene el cañón subido M2_BARREL_UP rad en su propio marco
+ * (está hecho para apoyarse en el suelo con su trípode); llevada se gira para que el cañón quede a nivel y algo más
+ * hacia abajo (M2_CARRY_DOWN), con las patas colgando. La derecha en la empuñadura; la izquierda encima del cajón
+ * (M2_CARRY_LEFT, espacio del arma), la palma hacia abajo, como quien carga el arma en brazos. El giro, la empuñadura y
+ * el apoyo de encima son del modelo GLB (userData.isEraModel); con la M2 procedural de respaldo solo cambia dónde va.
+ */
+const M2_CARRY_HOLD = { x: -0.12, y: -0.27, z: 0.24 };
+const M2_CARRY_PITCH = 0.3;
+const M2_BARREL_UP = 0.395;
+const M2_CARRY_DOWN = 0.12;
+const M2_CARRY_LEFT = new THREE.Vector3(0, 0.15, 0.3);
+/** Centro de la empuñadura de pistola de la M2 (espacio del arma; el modelo no trae gripPos: su origen va encima). */
+const M2_GRIP = new THREE.Vector3(0, -0.09, 0.075);
+const _m2CarryQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), M2_BARREL_UP + M2_CARRY_DOWN);
+/** Mano izquierda encima del arma en vez de debajo: la de debajo girada media vuelta alrededor del cañón. */
+const _qOverTop = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
+const _qNone = new THREE.Quaternion();
+/**
+ * Reanimar (modo Equipos), con el pecho del compañero caído conocido (setReviveTarget, reviveTarget.js) y a su alcance:
+ * de rodillas, girado hacia él e inclinado, la derecha le aprieta el pecho con la palma (REVIVE_PRESS_HZ veces por
+ * segundo, REVIVE_PRESS_M) y la izquierda sigue con el botiquín sobre la rodilla levantada, como en el clip. Sin él, o
+ * si no llega (la muñeca a más de REVIVE_REACH_TOL del punto con todo inclinado), de rodillas sin más: no aprieta el aire.
+ * La inclinación (REVIVE_LEAN) descuenta la que ya da la mirada hacia abajo (la cabeza no se mete en el cuerpo), y si no
+ * llega se inclina más desde la cintura (REVIVE_LEAN_EXTRA) y adelanta el hombro (REVIVE_PROTRACT).
+ */
+const REVIVE_LEAN = 0.55;
+const REVIVE_NECK = 0.15;
+const REVIVE_LEAN_EXTRA = 0.5;
+const REVIVE_PROTRACT = 0.3;
+const REVIVE_REACH_TOL = 0.05;
+/** Cuánto se atenúa la inclinación de la mirada (arriba/abajo) mientras se reanima: la postura la manda la tarea. */
+const REVIVE_LOOK_DAMP = 0.7;
+/**
+ * Con el compañero conocido, el cuerpo de rodillas gira hacia él (rad/s de la mezcla) de modo que su pecho quede
+ * delante de la cadera, que el clip de arrodillarse deja ~27 cm a la izquierda de la raíz (REVIVE_HIP_SIDE, con lo que
+ * la palma queda algo hacia dentro).
+ */
+const REVIVE_TURN_RATE = 5;
+const REVIVE_HIP_SIDE = 0.21;
+/** Pecho de un caído (para quien lo reanima): sobre el hueso Spine01 tendido, la superficie del chaleco y la mochila. */
+const REVIVE_CHEST_ABOVE = 0.1;
+const REVIVE_PRESS_HZ = 1.7;
+const REVIVE_PRESS_M = 0.025;
+/** Palma hacia abajo: la derecha de la empuñadura girada un cuarto de vuelta sobre el frente del avatar. */
+const _qPalmDownR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
+const _reviveTarget = new THREE.Vector3();
+const _reviveLeft = new THREE.Vector3();
+/** Huesos que mueve la pose de reanimar (se guarda la del clip para mezclar). */
+const REVIVE_BONES = Object.freeze(['Spine01', 'Spine02', 'neck', 'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm', 'LeftHand']);
+const _reviveSaved = REVIVE_BONES.map(() => new THREE.Quaternion());
+const _reviveGoal = new THREE.Vector3();
+const _reviveLeftQ = new THREE.Quaternion();
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
@@ -379,6 +448,11 @@ const _ankle = new THREE.Vector3();
 const _toe = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _side = new THREE.Vector3();
+const _supShoulder = new THREE.Vector3();
+const _supElbow = new THREE.Vector3();
+const _supWrist = new THREE.Vector3();
+/** Lo que puede girar la clavícula izquierda para que la mano llegue al guardamanos (rad; boneIK.protractToReach). */
+const SUPPORT_PROTRACT = 0.3;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Poses procedurales compartidas por el jugador y la tripulación de las aeronaves (misma calibración).
@@ -758,6 +832,16 @@ export function createSoldierAvatar(
     aeroInput: { state: PLAYER_STATE.GROUND, pitch: 0, vy: 0, moveFwd: 0, moveSide: 0, yawRate: 0 },
     clock: Math.random() * 10,
     reloadP: -1,
+    reloadHandMix: 0, // mano izquierda: 0 = en su apoyo, 1 = la de la coreografía de la recarga (paso 5 de animate)
+    reloadHandWeapon: null, // arma de esa mezcla
+    reviving: false, // de rodillas reanimando a un compañero (MOVE_MODE.REVIVING)
+    reviveBlend: 0,
+    reviveT: 0,
+    reviveAt: null, // pecho del compañero en el mundo (setReviveTarget) o null: delante de las rodillas
+    reviveYaw: 0, // giro del cuerpo hacia el compañero que se reanima (rad, sobre el de la raíz)
+    reviveReach: 0, // 0..1: la palma llega al pecho del compañero (con 0, de rodillas sin apretar)
+    lookTorsoLean: 0, // inclinación hacia delante que ya puso la mirada en este fotograma (rad; tronco y cuello)
+    lookHeadLean: 0,
     // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
     // animTick arranca desfasado para que los soldados lejanos no se actualicen todos en el mismo fotograma
     animStride: 1,
@@ -855,7 +939,9 @@ export function createSoldierAvatar(
     const k = Math.min(1, dt * 10);
     st.clock += dt;
     // Mientras dura un golpe, lanzamiento o plantar una mina, los brazos son del clip (sin pose de apuntado)
-    st.aimBlend += ((st.oneShot ? 0 : st.choice.aim) - st.aimBlend) * k;
+    // (la M2 llevada no se corre "en guardia" como un fusil, con el cañón al cielo: sigue en brazos también corriendo)
+    const m2Run = st.activeWeapon === 'hmg_m2' && st.choice.clip === SOLDIER_CLIPS.run && st.state === PLAYER_STATE.GROUND;
+    st.aimBlend += ((st.oneShot ? 0 : m2Run ? 1 : st.choice.aim) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido
@@ -876,7 +962,10 @@ export function createSoldierAvatar(
     // Posición vertical limpia (cero oscilación sinusoidal en el tronco durante el descenso)
     body.position.y = bodyBaseY;
     body.position.z = 0;
-    body.rotation.y = st.lowerYaw;
+    // Reanimar: el cuerpo de rodillas gira, suave, hacia el compañero caído (su pecho delante de la cadera)
+    const yawGoal = reviveYawGoal();
+    st.reviveYaw += Math.atan2(Math.sin(yawGoal - st.reviveYaw), Math.cos(yawGoal - st.reviveYaw)) * Math.min(1, dt * REVIVE_TURN_RATE);
+    body.rotation.y = st.lowerYaw + st.reviveYaw;
     root.updateWorldMatrix(true, true);
 
     flight.getWorldQuaternion(_qa);
@@ -992,8 +1081,12 @@ export function createSoldierAvatar(
       const breath = st.choice.node === SOLDIER_NODES.loco && st.stillTime > 0.4
           ? Math.sin(st.breathT * 2.3) * 0.018 * Math.min(1, (st.stillTime - 0.4) / 0.6)
           : 0;
-      const torsoPitch = -clampedPitch * (0.46 + 0.06 * st.aimBlend) * lookWeight * (1 - st.sitBlend * 0.45) + breath;
-      const headPitch = -clampedPitch * (0.48 - 0.08 * st.aimBlend) * lookWeight;
+      // (reanimando, la mirada inclina menos: la postura la pone applyReviveHands)
+      const reviveDamp = 1 - REVIVE_LOOK_DAMP * st.reviveBlend;
+      const torsoPitch = (-clampedPitch * (0.46 + 0.06 * st.aimBlend) * lookWeight * (1 - st.sitBlend * 0.45) + breath) * reviveDamp;
+      const headPitch = -clampedPitch * (0.48 - 0.08 * st.aimBlend) * lookWeight * reviveDamp;
+      st.lookTorsoLean = torsoPitch;
+      st.lookHeadLean = headPitch;
       if (Math.abs(torsoPitch) > 1e-4) {
         rotateBoneWorld(bones.get('Spine02'), _lateral, torsoPitch * 0.24);
         rotateBoneWorld(bones.get('Spine01'), _lateral, torsoPitch * 0.38);
@@ -1030,8 +1123,9 @@ export function createSoldierAvatar(
     const armed = st.aimBlend > 0.01 && st.activeWeapon !== 'fists' && st.flyBlend < 0.2 && st.chuteBlend < 0.2 && st.deployBlend < 0.3;
     if (armed) {
       // 3) Mano derecha al hombro (armas largas) o con los brazos extendidos (pistolas), girando con el pitch
-      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' || st.activeWeapon === 'javelin' ? ROCKET_HOLD : RIFLE_HOLD;
-      const p = st.pitch;
+      const m2 = st.activeWeapon === 'hmg_m2';
+      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' || st.activeWeapon === 'javelin' ? ROCKET_HOLD : m2 ? M2_CARRY_HOLD : RIFLE_HOLD_BY_WEAPON[st.activeWeapon] || RIFLE_HOLD;
+      const p = m2 ? st.pitch * M2_CARRY_PITCH : st.pitch;
       const neck = bones.get('neck');
       if (neck) root.worldToLocal(neck.getWorldPosition(_neckLocal));
       else _neckLocal.set(0, 1.5, 0);
@@ -1063,12 +1157,17 @@ export function createSoldierAvatar(
     // y el arma se corre para que su empuñadura de pistola (userData.gripPos) quede dentro de ese puño
     const gripPos = tpl.fistR && !inFist ? weapon?.userData?.gripPos : null;
     if (weapon) {
+      // (el giro, la empuñadura y el apoyo de encima son los del modelo GLB; la M2 procedural de respaldo, como siempre)
+      const m2 = st.activeWeapon === 'hmg_m2' && Boolean(weapon.userData.isEraModel);
       if (gripPos) weapon.position.copy(gripPos).negate();
+      else if (m2 && tpl.fistR) weapon.position.copy(M2_GRIP).applyQuaternion(_m2CarryQ).negate();
       else weapon.position.set(0, 0, 0);
+      // M2 llevada: cañón a nivel (el modelo lo tiene subido) y algo hacia abajo, girando en la empuñadura
+      weapon.quaternion.copy(m2 ? _m2CarryQ : _qNone);
     }
     if (rightHand && armed && tpl.rightHandRel) {
       root.getWorldQuaternion(_qa);
-      _qPitch.setFromAxisAngle(_xAxis, -st.pitch);
+      _qPitch.setFromAxisAngle(_xAxis, -st.pitch * (st.activeWeapon === 'hmg_m2' ? M2_CARRY_PITCH : 1));
       _qa.multiply(_qPitch).multiply(tpl.rightHandRel);
       slerpBoneToWorldQuat(rightHand, _qa, st.aimBlend);
     }
@@ -1113,17 +1212,47 @@ export function createSoldierAvatar(
     // 5) Mano izquierda en el guardamanos (o sujetando la empuñadura en pistolas): la PALMA va al punto de apoyo
     //    (la muñeca queda detrás según la orientación de la guardia) y la mano se orienta respecto al arma; sin esto
     //    la muñeca caía en el guardamanos y la mano colgaba suelta por debajo
+    // Recarga: cuánto manda la coreografía (0 = la mano en su apoyo de reposo)
+    // (tpSupport.stepReloadHandMix; al cambiar de arma a media recarga no se sale hacia el punto de la anterior)
+    st.reloadHandMix = stepReloadHandMix(st.reloadHandMix, reloading ? st.reloadP : -1, dt, st.reloadHandWeapon === st.activeWeapon);
+    st.reloadHandWeapon = st.activeWeapon;
     if (armed && fg && leftHand) {
       weapon.updateWorldMatrix(true, false);
-      _target.copy(reloading ? reloadSample.hand : fg);
-      weapon.localToWorld(_target);
-      const orientLeft = !reloading && tpl.leftHandRel;
+      const rw = st.reloadHandMix;
+      const orientLeft = rw < 1 && tpl.leftHandRel;
+      _pA.set(0, 0, 0);
+      const m2Top = st.activeWeapon === 'hmg_m2' && Boolean(weapon.userData.isEraModel);
       if (orientLeft) {
-        weapon.getWorldQuaternion(_qb).multiply(tpl.leftHandRel);
-        if (tpl.palmL) _target.sub(_pA.copy(tpl.palmL).multiplyScalar(leftHand.getWorldScale(_vA).x).applyQuaternion(_qb));
+        weapon.getWorldQuaternion(_qb);
+        if (m2Top) _qb.multiply(_qOverTop);
+        _qb.multiply(tpl.leftHandRel);
+        if (tpl.palmL) _pA.copy(tpl.palmL).multiplyScalar(leftHand.getWorldScale(_vA).x).applyQuaternion(_qb);
       }
+      // Armas largas: apoyo medido en la panza real del guardamanos (tpSupport.js; el forendGripPos genérico quedaba
+      // ~5 cm por debajo: la mano flotaba bajo el arma, también en los jugadores remotos). Con el brazo estirado la
+      // muñeca no llegaba (M4, AK, AWM, M249, escopeta: 6-20 cm corta): el apoyo retrocede por el cañón hasta donde
+      // llega el brazo, sin salir de la panza del guardamanos
+      const sup = orientLeft && TP_MEASURED_SUPPORT.has(st.activeWeapon) ? tpSupportOf(weapon, st.activeWeapon) : null;
+      if (sup) {
+        const upper = bones.get('LeftArm');
+        const lower = bones.get('LeftForeArm');
+        let reach = 0;
+        // El hombro de apoyo se adelanta (gira la clavícula) hacia el punto medido antes de retrocederlo: la mano queda
+        // más adelante en el guardamanos, y en la bomba de la escopeta
+        tpSupportTarget(sup, weapon, _pA, null, 0, _target);
+        protractToReach(bones, 'Left', leftHand, _target, SUPPORT_PROTRACT * st.aimBlend * (1 - rw), SUPPORT_REACH);
+        if (upper && lower) {
+          upper.getWorldPosition(_supShoulder);
+          lower.getWorldPosition(_supElbow);
+          leftHand.getWorldPosition(_supWrist);
+          reach = (_supShoulder.distanceTo(_supElbow) + _supElbow.distanceTo(_supWrist)) * SUPPORT_REACH;
+        }
+        tpSupportTarget(sup, weapon, _pA, upper && lower ? _supShoulder : null, reach, _target);
+      } else weapon.localToWorld(_target.copy(m2Top && orientLeft ? M2_CARRY_LEFT : fg)).sub(_pA);
+      // Recarga: de ese apoyo a la mano de la coreografía y de vuelta, sin saltos
+      if (rw > 0) _target.lerp(weapon.localToWorld(_vB.copy(reloadSample.hand)), rw);
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _target, st.aimBlend);
-      if (orientLeft) slerpBoneToWorldQuat(leftHand, _qb, st.aimBlend);
+      if (orientLeft) slerpBoneToWorldQuat(leftHand, _qb, st.aimBlend * (1 - rw));
     }
 
     // 6) Arma emplazada: plantada delante, manos sacando la granada, llevándola a la boca y soltándola
@@ -1132,7 +1261,10 @@ export function createSoldierAvatar(
     // 6b) Detonador del C4 (tarea 17): la derecha sube delante del pecho con él, quita el seguro y aprieta
     applyDetonatorGesture();
 
-    // 6c) Curarse (tpHeal.js): las manos con la venda o el botiquín (de pie, agachado o cuerpo a tierra)
+    // 6c) Reanimar: las manos en el pecho del compañero
+    applyReviveHands(dt);
+
+    // 6d) Curarse (tpHeal.js): las manos con la venda o el botiquín (de pie, agachado o cuerpo a tierra)
     const healGrips = heal.apply(st.choice.node === SOLDIER_NODES.prone, _healGrips);
 
     // 7) Dedos cerrados sobre lo que sostiene cada mano
@@ -1142,7 +1274,7 @@ export function createSoldierAvatar(
         weapon: st.activeWeapon,
         weaponVisible: weaponMount.visible,
         armed,
-        leftOnForend: armed && Boolean(fg) && !reloading,
+        leftOnForend: armed && Boolean(fg) && reloadHandOnForend(st.reloadHandMix), // (con la mano, no de golpe)
         healing: reviveKit,
         deployed: deployKind,
         holdingRound: deployHands.roundVisible
@@ -1196,7 +1328,13 @@ export function createSoldierAvatar(
     if (upL && upR) {
       root.worldToLocal(upL.getWorldPosition(_pA));
       root.worldToLocal(upR.getWorldPosition(_pB));
-      const yawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+      let yawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+      if (st.driveKind === 'bar') {
+        // Con el manubrio girado, los hombros lo siguen (el de fuera hacia delante)
+        root.worldToLocal(_pA.copy(_drvWrist[0]));
+        root.worldToLocal(_pB.copy(_drvWrist[1]));
+        yawErr -= DRIVE_BAR_FOLLOW * Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+      }
       rotateBoneWorld(bones.get('Spine01'), _upVec, yawErr * 0.6 * w);
       rotateBoneWorld(bones.get('Spine'), _upVec, yawErr * 0.4 * w);
       // Hasta tres pasadas: adelantar el tronco también baja los hombros (lejos, con la animación a saltos, ninguna)
@@ -1226,6 +1364,8 @@ export function createSoldierAvatar(
       const arm = bones.get(side.arm);
       const fore = bones.get(side.fore);
       if (!hand || !arm || !fore) continue;
+      // Si aún no llega (manubrio a tope), el hombro se adelanta girando la clavícula
+      if (st.driveKind === 'bar') protractToReach(bones, i === 0 ? 'Left' : 'Right', hand, _drvWrist[i], DRIVE_PROTRACT * w);
       solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
       arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
       swingElbowToPole(arm, fore, hand, _pC, w);
@@ -1396,6 +1536,98 @@ export function createSoldierAvatar(
       w.visible = false;
     }
   }
+
+  /**
+   * Reanimar (6c), con el pecho del compañero conocido y a su alcance: tronco inclinado sobre él, la derecha con la palma
+   * en su pecho apretando a ritmo y la izquierda (con el botiquín) en la rodilla como en el clip. Si no, nada (de
+   * rodillas). Solo brazos, manos y tronco: el estuche lo pone tpHeal.js (setRevive).
+   * @param {number} dt
+   */
+  function applyReviveHands(dt) {
+    st.reviveBlend += ((st.reviving && st.reviveAt ? 1 : 0) - st.reviveBlend) * Math.min(1, dt * 6);
+    if (st.reviveBlend < 0.01 || !st.reviveAt) {
+      st.reviveT = 0;
+      st.reviveReach = 0;
+      return;
+    }
+    st.reviveT += dt;
+    const press = 0.5 - 0.5 * Math.cos(st.reviveT * REVIVE_PRESS_HZ * Math.PI * 2);
+    // Pose entera (peso 1) sobre la del clip guardada; después se mezcla con su peso (llegar o no se decide con ella)
+    for (let i = 0; i < REVIVE_BONES.length; i++) {
+      const bone = bones.get(REVIVE_BONES[i]);
+      if (bone) _reviveSaved[i].copy(bone.quaternion);
+    }
+    // La izquierda (botiquín en la rodilla) se queda donde la deja el clip aunque el tronco se incline
+    if (leftHand) {
+      leftHand.getWorldPosition(_reviveLeft);
+      leftHand.getWorldQuaternion(_reviveLeftQ);
+    }
+    const lean = reviveLeanAfterLook(REVIVE_LEAN, st.lookTorsoLean) + 0.03 * press;
+    rotateBoneWorld(bones.get('Spine01'), _lateral, lean * 0.55);
+    rotateBoneWorld(bones.get('Spine02'), _lateral, lean * 0.45);
+    rotateBoneWorld(bones.get('neck'), _lateral, reviveLeanAfterLook(REVIVE_NECK, st.lookHeadLean));
+    root.worldToLocal(_reviveTarget.copy(st.reviveAt));
+    _reviveTarget.y -= REVIVE_PRESS_M * press;
+    body.getWorldQuaternion(_qa);
+    let gap = Infinity;
+    if (rightHand && tpl.rightHandRel) {
+      _qb.copy(_qa).multiply(_qPalmDownR).multiply(tpl.rightHandRel);
+      root.localToWorld(_target.copy(_reviveTarget));
+      if (tpl.mountPos) _target.sub(_pA.copy(tpl.mountPos).multiplyScalar(rightHand.getWorldScale(_vA).x).applyQuaternion(_qb));
+      // Compañero algo lejos: el tronco se inclina más (desde la cintura) y el hombro se adelanta hasta llegar
+      reachReviveTarget(_target);
+      solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, 1);
+      slerpBoneToWorldQuat(rightHand, _qb, 1);
+      gap = rightHand.getWorldPosition(_pA).distanceTo(_target);
+    }
+    if (leftHand) {
+      solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _reviveLeft, 1);
+      slerpBoneToWorldQuat(leftHand, _reviveLeftQ, 1);
+    }
+    // ¿Llega? Si no, de rodillas sin apretar (sin la mano estirada hacia el aire)
+    st.reviveReach += ((gap <= REVIVE_REACH_TOL ? 1 : 0) - st.reviveReach) * Math.min(1, dt * 4);
+    const w = st.reviveBlend * st.reviveReach;
+    if (w < 0.999) {
+      for (let i = 0; i < REVIVE_BONES.length; i++) {
+        const bone = bones.get(REVIVE_BONES[i]);
+        if (bone) bone.quaternion.copy(_qa.copy(_reviveSaved[i]).slerp(bone.quaternion, w));
+      }
+    }
+  }
+
+  /**
+   * Reanimar: si la muñeca derecha no llega a `wrist` (mundo), el tronco se inclina más desde la cintura (hasta
+   * REVIVE_LEAN_EXTRA rad) y después la clavícula se adelanta (hasta REVIVE_PROTRACT rad).
+   * @param {THREE.Vector3} wrist
+   */
+  function reachReviveTarget(wrist) {
+    const spine = bones.get('Spine02') || bones.get('Spine01');
+    const up = bones.get('RightArm');
+    const fore = bones.get('RightForeArm');
+    if (!spine || !up || !fore || !rightHand) return;
+    const reach = (up.getWorldPosition(_pA).distanceTo(fore.getWorldPosition(_pB)) + _pB.distanceTo(rightHand.getWorldPosition(_pC))) * 0.97;
+    let extra = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      const excess = up.getWorldPosition(_pA).distanceTo(wrist) - reach;
+      if (excess <= 0.005) break;
+      const torso = spine.getWorldPosition(_pB).distanceTo(_pA);
+      const a = Math.min(REVIVE_LEAN_EXTRA - extra, Math.asin(Math.min(1, excess / Math.max(0.2, torso))));
+      if (a <= 0) break;
+      extra += a;
+      rotateBoneWorld(spine, _lateral, a);
+      spine.updateMatrixWorld(true);
+    }
+    protractToReach(bones, 'Right', rightHand, wrist, REVIVE_PROTRACT);
+  }
+
+  /** Giro del cuerpo (rad, sobre la raíz) para quedar de cara al pecho del compañero que se reanima, o 0. */
+  function reviveYawGoal() {
+    if (!st.reviving || !st.reviveAt) return 0;
+    root.updateWorldMatrix(true, false);
+    root.worldToLocal(_reviveGoal.copy(st.reviveAt));
+    return reviveYawFor(_reviveGoal.x, _reviveGoal.z, REVIVE_HIP_SIDE);
+  }
+
   function applyDetonatorGesture() {
     // Muerto, en un vehículo o fuera del suelo: el gesto se corta
     if (st.detT >= 0 && (st.state !== PLAYER_STATE.GROUND || st.choice?.clip === SOLDIER_CLIPS.dead)) st.detT = -1;
@@ -1563,6 +1795,10 @@ export function createSoldierAvatar(
     setWeapon(weaponId) {
       st.activeWeapon = applyActiveWeaponVisibility(weapons, weaponKeys, st.activeWeapon, weaponId);
     },
+    /** Medidas pendientes del apoyo de las armas largas (tpSupport.js), una función por arma: calentamiento en la sala. */
+    supportWarmTasks() {
+      return tpSupportWarmTasks(weapons);
+    },
     /**
      * Asiento en un vehículo (tarea 16): el conductor lleva las manos a los mandos del modelo (volante, manubrio, cíclico
      * y colectivo) y guarda el arma; los pasajeros, como siempre. null (o sin agarres) al bajar.
@@ -1682,6 +1918,32 @@ export function createSoldierAvatar(
     setDeployLoaded(loaded) {
       st.deployLoaded = Boolean(loaded);
     },
+    /**
+     * Reanimando: pecho del compañero caído en el mundo (el cuerpo se gira hacia él y, si llega, la palma le aprieta) o
+     * null (de rodillas sin más). Lo dan network.js y main.js (reviveTarget.syncReviveTarget).
+     * @param {THREE.Vector3 | null} worldPos
+     */
+    setReviveTarget(worldPos) {
+      if (!worldPos) {
+        st.reviveAt = null;
+        return;
+      }
+      st.reviveAt ??= new THREE.Vector3();
+      st.reviveAt.copy(worldPos);
+    },
+    /**
+     * Pecho de este avatar tendido (caído en modo Equipos), donde aprieta quien lo reanima: la superficie sobre el
+     * tronco (out, mundo).
+     * @param {THREE.Vector3} out
+     */
+    getReviveChest(out) {
+      const spine = bones.get('Spine01') || bones.get('Spine');
+      if (spine) spine.updateWorldMatrix(true, false);
+      if (spine) spine.getWorldPosition(out);
+      else root.getWorldPosition(out);
+      out.y += spine ? REVIVE_CHEST_ABOVE : 0.3;
+      return out;
+    },
     /** M2 emplazada en primera persona: el cuerpo (y lo que lleva) no se dibuja; el arma en su trípode, sí. */
     setMountView(on) {
       on = Boolean(on);
@@ -1783,6 +2045,7 @@ export function createSoldierAvatar(
     },
     animate(walkPhase, state, equipped, pitch = 0, moveMode = MOVE_MODE.IDLE, dt = 0.016, isSliding = false, isCrouching = false, isHealing = false, horizSpeed = null, reloadProgress = -1, airControl = null) {
       st.reloadP = reloadProgress;
+      st.reviving = moveMode === MOVE_MODE.REVIVING && state === PLAYER_STATE.GROUND;
       if (st.flashMesh && performance.now() >= st.flashUntil) {
         st.flashMesh.visible = false;
         st.flashMesh = null;

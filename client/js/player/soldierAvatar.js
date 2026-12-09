@@ -20,6 +20,7 @@ import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
 import { parseEmoteField } from '/shared/emotes.js';
+import { createSmokeFx } from './smokeFx.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound } from './deployProps.js';
 import { FLINCH_SEC, sampleDeployHands } from './deployHands.js';
 import { attachFingerHands } from './handModel.js';
@@ -309,6 +310,11 @@ export function isSoldierModelReady() {
   return _template !== null;
 }
 
+const _smokeEmber = new THREE.Vector3();
+const _smokeMouth = new THREE.Vector3();
+const _smokeFwd = new THREE.Vector3();
+const _smokeDir = new THREE.Vector3();
+
 /** Peso del gesto frente a la locomoción (el mixer promedia: 30 frente a ~1 deja el baile casi puro). */
 const EMOTE_WEIGHT = 30;
 /** Segundos de transición al empezar y al cortar un gesto. */
@@ -328,7 +334,9 @@ function createCigarProp() {
     new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0xff3300, emissiveIntensity: 2.2 })
   );
   ember.position.z = 0.04;
+  ember.name = 'ember';
   g.add(paper, ember);
+  g.userData.ember = ember;
   return g;
 }
 
@@ -656,6 +664,9 @@ export function createSoldierAvatar(
   cigarProp.position.copy(tpl.fistR ? tpl.fistR.pos : tpl.mountPos);
   cigarProp.visible = false;
   (rightHand || root).add(cigarProp);
+  // Humo del porro (hilo de la punta y bocanadas al exhalar); se crea al primer uso
+  let smoke = null;
+  const mouthBone = bones.get('headfront') || bones.get('Head') || null;
 
   // Botiquín en la mano izquierda mientras se cura
   const healProp = createCocoraModel('medkit') || new THREE.Group();
@@ -1305,6 +1316,7 @@ export function createSoldierAvatar(
       });
       for (const m of mats) m.dispose();
       cigarProp.traverse((o) => o.material?.dispose());
+      smoke?.dispose();
     },
     setOpacity(alpha = 1.0, hideWeapon = false) {
       applyAvatarOpacity(st, mats, weaponMount, healProp.visible, alpha, hideWeapon);
@@ -1485,7 +1497,40 @@ export function createSoldierAvatar(
       healProp.visible = healing;
       // Bailando, el arma se guarda (las manos son del gesto)
       weaponMount.visible = !healing && !inFreefallOrChute && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteSt.action;
-      cigarProp.visible = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
+      // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
+      const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
+      // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)
+      const emoteT = smoking ? emoteSt.def.seconds - emoteSt.left : 0;
+      cigarProp.visible = smoking && emoteT >= (emoteSt.def.propFrom ?? 0);
+      const lit = cigarProp.visible && emoteT >= (emoteSt.def.litFrom ?? 0);
+      cigarProp.userData.ember.visible = lit;
+      if (smoking || smoke?.puffs) {
+        smoke ??= createSmokeFx();
+        root.updateMatrixWorld(true);
+        if (lit) cigarProp.userData.ember.getWorldPosition(_smokeEmber);
+        if (mouthBone) mouthBone.getWorldPosition(_smokeMouth);
+        root.getWorldDirection(_smokeFwd);
+        _smokeFwd.y = 0;
+        _smokeFwd.normalize();
+        // Boca: un poco por debajo y por delante del hueso frontal de la cabeza
+        _smokeMouth.y -= 0.07;
+        _smokeMouth.addScaledVector(_smokeFwd, 0.05);
+        // Bocanada en los tramos de exhalar del clip (con la cabeza atrás sale más hacia arriba)
+        let exhale = 0;
+        for (const [from, to] of (smoking && emoteSt.def.exhales) || []) {
+          if (emoteT >= from && emoteT <= to) exhale = Math.min(1, (to - emoteT) / (to - from) + 0.3);
+        }
+        _smokeDir.copy(_smokeFwd).multiplyScalar(0.75);
+        _smokeDir.y = 0.65;
+        smoke.update(dt, {
+          parent: root.parent,
+          lit,
+          exhale,
+          ember: lit ? _smokeEmber : null,
+          mouth: mouthBone ? _smokeMouth : null,
+          dir: _smokeDir
+        });
+      }
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE) st.lookYawOffset = 0;
 

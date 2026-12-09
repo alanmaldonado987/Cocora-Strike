@@ -23,7 +23,7 @@ export const EMOTE_ANIM_SOURCES = Object.freeze([
   { file: 'salsa.glb', name: 'emote_salsa', from: 0, to: 7.9, loop: true }, // text-to-motion
   { file: 'vallenato.glb', name: 'emote_vallenato', from: 0, to: 7.9, loop: true }, // text-to-motion
   { file: 'caballito.glb', name: 'emote_caballito', from: 0, to: 10.1, loop: true }, // 74 Gangnam Groove
-  { file: 'fumar.glb', name: 'emote_fumar', from: 0, to: 6.9, loop: false }, // text-to-motion
+  { file: 'fumar2.glb', name: 'emote_fumar', from: 0, to: 9.97, loop: false }, // text-to-motion: sacar, prender, 2 caladas
   { file: 'raya.glb', name: 'emote_raya', from: 0, to: 5.9, loop: false } // text-to-motion
 ]);
 

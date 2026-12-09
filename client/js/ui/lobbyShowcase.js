@@ -336,6 +336,10 @@ export function createLobbyShowcase({ container, isVisible }) {
     stop() {
       cancelAnimationFrame(raf);
     },
+    /** Depuración: el avatar del propio personaje (o null). */
+    get selfAvatar() {
+      return avatar;
+    },
     /** Depuración: fija el giro del personaje. */
     setYaw(v) {
       yaw = v;

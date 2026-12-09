@@ -227,9 +227,45 @@ function toArchitecturalStructureMaterial(src) {
   return mat;
 }
 
+/**
+ * GLB de las edificaciones de época: al arrancar los pide también la física (shared/physics/rapierWorld.js, mallas de
+ * colisión). Se descargan una sola vez para los dos (auditoría C10: unas 7.5 MB repetidas en la carga).
+ */
+const SHARED_BYTES_URLS = new Set(Object.keys(ERA_STRUCTURE_MODELS).map((key) => `structures/${key}.glb`));
+/** @type {Map<string, { promise: Promise<ArrayBuffer>, uses: number }>} */
+const _sharedBytes = new Map();
+
+/** @param {string} url ruta bajo /assets/models/ */
+function fetchModelBytes(url) {
+  return fetch(BASE + url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status} ${url}`))));
+}
+
+/**
+ * Bytes de un GLB del catálogo. Los de las edificaciones se comparten entre el dibujo y la física: la segunda petición
+ * reutiliza la primera descarga y la suelta (nadie más la pide). Ninguno de los dos modifica el ArrayBuffer.
+ * @param {string} url ruta bajo /assets/models/ (p. ej. 'structures/mirador.glb')
+ * @returns {Promise<ArrayBuffer>}
+ */
+export function fetchCocoraModelBytes(url) {
+  if (!SHARED_BYTES_URLS.has(url)) return fetchModelBytes(url);
+  let e = _sharedBytes.get(url);
+  if (!e) {
+    e = { promise: fetchModelBytes(url), uses: 0 };
+    _sharedBytes.set(url, e);
+  }
+  if (++e.uses >= 2) _sharedBytes.delete(url);
+  return e.promise;
+}
+
+/** Fin de la carga: suelta las descargas compartidas que un solo lado usó (p. ej. con ?fisica=legacy). */
+export function releaseSharedCocoraModelBytes() {
+  _sharedBytes.clear();
+}
+
 /** Carga un GLB y adapta sus materiales (PBR nítido en edificaciones `structures/`, toon estilizado en el resto). */
 export async function loadCocoraGltf(url) {
-  const gltf = await loader().loadAsync(BASE + url);
+  const data = await fetchCocoraModelBytes(url);
+  const gltf = await loader().parseAsync(data, BASE + url.slice(0, url.lastIndexOf('/') + 1));
   const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
   const isWeapon = url.startsWith('weapons/');
   const keepPbr = isWeapon && !hasFirstPersonPack(url);

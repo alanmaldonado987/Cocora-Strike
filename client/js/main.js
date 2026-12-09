@@ -72,7 +72,7 @@ import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
-import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats } from './world/cocoraAssets.js';
+import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
@@ -148,10 +148,8 @@ audio.init();
 const physicsReady = new URLSearchParams(window.location.search).get('fisica') === 'legacy'
   ? Promise.resolve()
   : initPhysicsEngine({
-    loadAsset: (rel) => fetch(`/assets/models/${rel}`).then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.arrayBuffer();
-    })
+    // La misma descarga que el dibujo de las edificaciones (cocoraAssets: una sola vez para los dos)
+    loadAsset: (rel) => fetchCocoraModelBytes(rel)
   }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
 const nextSeedPromise = fetch('/api/next-seed')
   .then((r) => (r.ok ? r.json() : null))
@@ -177,6 +175,7 @@ for (const job of preloadJobs) {
   Promise.resolve(job).finally(() => loadingUi.set(18 + (++preloadDone / preloadJobs.length) * 37));
 }
 await Promise.all(preloadJobs);
+releaseSharedCocoraModelBytes();
 bootMark('recursos');
 loadingUi.set(56, 'Generando el valle del Cocora…');
 const world = new VoxelWorld(scene);

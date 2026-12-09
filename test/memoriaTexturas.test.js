@@ -10,7 +10,7 @@ import { register } from 'node:module';
 import { parseGlbContainer, gltfImageIndex, gltfImageSource, createTextureReleaser } from '../client/js/world/textureRelease.js';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
-const { releasesTextureImages, hasFirstPersonPack, ERA_WEAPON_MODEL, COCORA_MODELS } = await import('../client/js/world/cocoraAssets.js');
+const { releasesTextureImages, hasFirstPersonPack, ERA_WEAPON_MODEL, COCORA_MODELS, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } = await import('../client/js/world/cocoraAssets.js');
 
 const glbBytes = (rel) => {
   const b = fs.readFileSync(new URL(`../client/assets/models/${rel}`, import.meta.url));
@@ -151,5 +151,34 @@ test('las armas con pack de primera persona no guardan su PBR; las que no tienen
   }
   for (const key of ['m249', 'rpg7', 'm2_50cal', 'mortar_60mm', 'javelin', 'tatuco', 'knife_tactical', 'knife_combat']) {
     assert.equal(hasFirstPersonPack(COCORA_MODELS[key].url), false, key);
+  }
+});
+
+test('las edificaciones se descargan una sola vez para el dibujo y la física (auditoría C10)', async () => {
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(url);
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) };
+  };
+  try {
+    const url = `structures/${Object.keys(COCORA_MODELS).find((k) => k.startsWith('era_')).slice(4)}.glb`;
+    const a = fetchCocoraModelBytes(url); // dibujo (cocoraAssets)
+    const b = fetchCocoraModelBytes(url); // física (rapierWorld)
+    assert.equal(a, b, 'la misma descarga');
+    assert.equal(await a, await b);
+    assert.equal(asked.length, 1);
+    await fetchCocoraModelBytes(url); // ya la usaron los dos: no se guarda más
+    assert.equal(asked.length, 2);
+    // Otros modelos no se guardan nunca
+    await fetchCocoraModelBytes('loot/medkit.glb');
+    await fetchCocoraModelBytes('loot/medkit.glb');
+    assert.equal(asked.length, 4);
+    // Con un solo lado (?fisica=legacy) la descarga se suelta al terminar la carga
+    const c = fetchCocoraModelBytes(url);
+    releaseSharedCocoraModelBytes();
+    assert.notEqual(fetchCocoraModelBytes(url), c);
+  } finally {
+    globalThis.fetch = real;
   }
 });

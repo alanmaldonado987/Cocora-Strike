@@ -208,7 +208,8 @@ async function newScenarios({ page, scenario, set, wait }) {
     await page.evaluate((p) => { window.__perfCam = p; }, P[key]);
     await wait(2500); // asentarse: streaming de vegetación y pasto, subidas a la GPU
     await scenario(`${name}${P[key].n ? ` (${P[key].n})` : ''}`, async () => {}, 5000);
-    if (shots && shot) await page.screenshot({ path: path.join(shots, `${tag}_${shot}.png`) });
+    // Con poca RAM la captura puede tardar: no tumba la ejecución si falla
+    if (shots && shot) await page.screenshot({ path: path.join(shots, `${tag}_${shot}.png`), timeout: 120000 }).catch((e) => console.log(`  (sin captura ${shot}: ${String(e?.message || e).slice(0, 80)})`));
   };
   await fixed('árbol de cerca (42 m)', 'arbolCerca', 'arbol_cerca');
   await fixed('árbol de lejos (300 m)', 'arbolLejos', 'arbol_lejos');

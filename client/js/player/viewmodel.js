@@ -1671,7 +1671,26 @@ export class FirstPersonWeaponRig {
     return this.propMag;
   }
 
+  /**
+   * Fotograma del arma en primera persona (controller.js). Un error aquí no se lleva el fotograma entero (antes el
+   * mundo dejaba de dibujarse mientras durara: la pantalla congelada): se avisa una vez por mensaje y se sigue.
+   * @param {number} dt
+   * @param {Record<string, any>} info
+   */
   update(dt, info) {
+    try {
+      this.stepView(dt, info);
+    } catch (err) {
+      const errors = (this._updateErrors ??= new Set());
+      const msg = String(err?.message || err);
+      if (!errors.has(msg)) {
+        errors.add(msg);
+        console.warn('[viewmodel] error en el fotograma del arma (se sigue con el resto del fotograma):', err);
+      }
+    }
+  }
+
+  stepView(dt, info) {
     this._dt = dt;
     // Vigilante de la cola de packs (dos veces por segundo): nada atascado deja la mano vacía ni la cola parada
     const nowMs = performance.now();
@@ -2018,8 +2037,10 @@ export class FirstPersonWeaponRig {
         this.reloadGrip = own ? rs.grip : null;
         // Armas procedurales v1 con cargador separado: además se mueve la pieza
         if (mag) {
+          // (la recarga propia de los brazos del pack —M249, RPG-7, Javelin— no trae fases: con su modelo v1 de respaldo,
+          // que sí tiene cargador, la pieza se queda en su sitio; antes era un TypeError en cada fotograma de la recarga)
           const ph = rs.phases;
-          const out = p > ph.toMag && p < ph.magIn ? Math.sin(((p - ph.toMag) / (ph.magIn - ph.toMag)) * Math.PI) : 0;
+          const out = ph && p > ph.toMag && p < ph.magIn ? Math.sin(((p - ph.toMag) / (ph.magIn - ph.toMag)) * Math.PI) : 0;
           if (wMesh.userData.isRevolver) mag.position.x = out * 0.036;
           else mag.position.y = -out * 0.14;
         }

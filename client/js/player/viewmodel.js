@@ -2654,7 +2654,8 @@ export const viewmodelMethods = {
     const fp = this.alive && first && !this.isSwimming ? this.fpRig.playInteract(kind, target) : 0;
     // Sin gesto de primera persona (tercera persona, o en primera nadando: el arma y las manos no se dibujan) sus sonidos
     // igual, programados a su tiempo; con gesto de primera, los suyos (si se corta, no suena)
-    if (fp === 0 && this.alive) this.audio?.playInteractCues?.(kind, target?.push !== false);
+    // (en primera sin nadar y gesto rechazado —manos ocupadas con la granada o el detonador—, silencio)
+    if (fp === 0 && this.alive && (!first || this.isSwimming)) this.audio?.playInteractCues?.(kind, target?.push !== false);
     return fp;
   },
 

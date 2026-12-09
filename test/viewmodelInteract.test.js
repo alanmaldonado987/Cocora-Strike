@@ -84,4 +84,7 @@ test('playInteractGesture: sin gesto de primera persona (tercera, o en primera n
   assert.deepEqual(r.cues, [['door', false]], 'tercera persona');
   r = run({ alive: false });
   assert.deepEqual(r.cues, [], 'muerto, nada');
+  r = run({ fpRig: { playInteract: () => 0 } });
+  assert.equal(r.fp, 0);
+  assert.deepEqual(r.cues, [], 'primera persona con las manos ocupadas (granada, detonador): sin gesto ni sonido');
 });

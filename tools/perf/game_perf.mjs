@@ -232,11 +232,12 @@ async function botsMatch({ page, scenario, wait }) {
   await scenario(`partida con 8 bots (${n} vivos)`, async () => {}, 8000);
 }
 
+let currentBrowser = null;
 async function runOnce(rep) {
-  const browser = await chromium.launch({
+  const browser = (currentBrowser = await chromium.launch({
     channel: 'chrome', headless: !process.env.GAME_PERF_HEADED,
     args: ['--use-angle=d3d11', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required']
-  });
+  }));
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
@@ -630,12 +631,22 @@ async function runOnce(rep) {
 }
 
 const results = [];
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 for (let i = 0; i < reps; i++) {
   console.log(`ejecución ${i + 1}/${reps} (${calidad})`);
-  const r = await runOnce(i);
+  // Con poca RAM libre Chrome puede caerse a media ejecución: se reintenta una vez y el JSON se guarda tras cada una
+  let r = null;
+  for (let attempt = 0; attempt < 2 && !r; attempt++) {
+    try {
+      r = await runOnce(i);
+    } catch (e) {
+      await currentBrowser?.close().catch(() => {});
+      console.log(`  ejecución ${i + 1} falló (intento ${attempt + 1}): ${String(e?.message || e).split(String.fromCharCode(10))[0]}`);
+    }
+  }
+  if (!r) continue;
   console.log(JSON.stringify({ gpu: r.gpu, load: { ...r.load, bigFiles: undefined, boot: r.load.boot.marks }, lobbyPreload: r.lobbyPreload, practiceBurst: r.practiceBurst, burstWorst: r.burstWorst, errors: r.errors }));
   results.push(r);
+  fs.writeFileSync(out, JSON.stringify(results, null, 1));
 }
-fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
-fs.writeFileSync(out, JSON.stringify(results, null, 1));
 server?.kill();

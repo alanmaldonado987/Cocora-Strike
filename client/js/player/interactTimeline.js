@@ -27,20 +27,23 @@ const FLIP_RAISE_S = 0.2;
 
 const W = (a, b) => Object.freeze([a, b]);
 /**
- * Tramos de cada gesto (s desde que empieza). hands: 'L' (la izquierda; la derecha sigue con el arma, abajo) o 'LR'.
- * prop: el mando del dron en las manos; switchAt: cuándo la vista pasa al dron. startIn: empieza con las manos ya
- * arriba (el mando al volver del dron).
+ * Tramos de cada gesto (s desde que empieza). hands: 'L' (la izquierda; la derecha sigue con el arma, abajo), 'LR' o
+ * '' (sin manos del gesto). prop: el mando del dron en las manos; switchAt: cuándo la vista pasa al dron. startIn: empieza
+ * con las manos ya arriba (el mando al volver del dron). dip: la vista baja unos centímetros (recoger, sin estar
+ * agachado). releaseAt: el Atlas sale de las manos (arriba del impulso). fling + sendAt: soltar el arma (Y) — el arma
+ * se va abajo y afuera y en sendAt se avisa al servidor (el arma siguiente sube con su resorte de sacar).
  */
 export const INTERACT_SPECS = Object.freeze({
   door: Object.freeze({ dur: 0.66, hands: 'L', lower: W(0, 0.1), in: W(0.1, 0.24), act: W(0.22, 0.38), act2: null, out: W(0.38, 0.5), raise: W(0.48, 0.66) }),
-  loot: Object.freeze({ dur: 0.7, hands: 'L', lower: W(0, 0.12), in: W(0.12, 0.31), act: W(0.28, 0.37), act2: W(0.36, 0.48), out: W(0.44, 0.54), raise: W(0.52, 0.7) }),
+  loot: Object.freeze({ dur: 0.7, hands: 'L', lower: W(0, 0.12), in: W(0.12, 0.31), act: W(0.28, 0.37), act2: W(0.36, 0.48), out: W(0.44, 0.54), raise: W(0.52, 0.7), dip: Object.freeze([0.08, 0.3, 0.38, 0.58]) }),
   gift: Object.freeze({ dur: 0.84, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.32), act: W(0.29, 0.38), act2: W(0.37, 0.56), out: W(0.56, 0.66), raise: W(0.64, 0.84) }),
   crate: Object.freeze({ dur: 0.84, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.32), act: W(0.29, 0.38), act2: W(0.37, 0.56), out: W(0.56, 0.66), raise: W(0.64, 0.84) }),
   flip: Object.freeze({ hold: true, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.3), act: W(0.12, 0.3), act2: null, out: null, raise: null }),
   window: Object.freeze({ dur: 0.53, hands: 'L', lower: W(0, 0.09), in: W(0.09, 0.18), act: W(0.16, 0.26), act2: null, out: W(0.3, 0.39), raise: W(0.37, 0.53) }),
-  drone_launch: Object.freeze({ dur: 0.95, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.26), act: W(0.26, 0.44), act2: W(0.46, 0.66), prop: W(0.48, 0.66), switchAt: 0.82, out: null, raise: null }),
+  drone_launch: Object.freeze({ dur: 0.95, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.26), act: W(0.26, 0.44), act2: W(0.46, 0.66), prop: W(0.48, 0.66), switchAt: 0.82, releaseAt: 0.4, out: null, raise: null }),
   drone_link: Object.freeze({ dur: 0.62, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.38), act: null, act2: null, prop: W(0.12, 0.38), switchAt: 0.5, out: null, raise: null }),
-  drone_return: Object.freeze({ dur: 0.56, hands: 'LR', startIn: true, lower: null, in: null, act: null, act2: null, prop: null, out: W(0.04, 0.3), raise: W(0.28, 0.56) })
+  drone_return: Object.freeze({ dur: 0.56, hands: 'LR', startIn: true, lower: null, in: null, act: null, act2: null, prop: null, out: W(0.04, 0.3), raise: W(0.28, 0.56) }),
+  drop: Object.freeze({ dur: 0.62, hands: '', lower: W(0, 0.2), in: null, act: null, act2: null, fling: W(0, 0.2), sendAt: 0.16, out: null, raise: W(0.44, 0.62) })
 });
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -53,7 +56,7 @@ const win = (w, t, none = 0) => (w ? smooth((t - w[0]) / (w[1] - w[0])) : none);
 
 /** Muestra reutilizable de un gesto. */
 export function createInteractSample() {
-  return { lower: 0, present: 0, inL: 0, inR: 0, act: 0, act2: 0, prop: 0, shove: 0, hide: false, phase: 'none' };
+  return { lower: 0, present: 0, inL: 0, inR: 0, act: 0, act2: 0, prop: 0, shove: 0, fling: 0, dip: 0, held: false, hide: false, phase: 'none' };
 }
 
 /** Estado reutilizable del gesto en curso (mode: 'idle' | 'active' | 'raise'). */
@@ -79,6 +82,60 @@ export function interactDuration(kind, releaseT = Infinity) {
   return r + FLIP_OUT_S * 0.8 + FLIP_RAISE_S;
 }
 
+/** Cuándo se avisa al servidor (s) en los gestos que lo esperan (soltar el arma), o 0. */
+export function interactSendAt(kind) {
+  return INTERACT_SPECS[kind]?.sendAt ?? 0;
+}
+
+const C = (t, name) => Object.freeze({ t, name });
+const NO_CUES = Object.freeze([]);
+/**
+ * Sonidos de cada gesto (s desde que empieza; nombre de sfxRegistry.INTERACT_SOUNDS), en su momento: la palma contra la
+ * hoja o el pestillo de la manija, la tela al coger algo, el papel del regalo, la tapa de madera de la caja, el impulso
+ * del Atlas y el clic y el pitido del mando al encenderlo o apagarlo. Enderezar suena en cada empujón (forEachInteractCue).
+ */
+export const INTERACT_CUES = Object.freeze({
+  door: Object.freeze([C(0.27, 'door_push')]),
+  door_pull: Object.freeze([C(0.24, 'door_latch')]),
+  loot: Object.freeze([C(0.33, 'cloth')]),
+  gift: Object.freeze([C(0.31, 'cloth'), C(0.4, 'paper')]),
+  crate: Object.freeze([C(0.33, 'crate_lid')]),
+  drone_launch: Object.freeze([C(0.4, 'whoosh'), C(0.64, 'ctrl_on')]),
+  drone_link: Object.freeze([C(0.36, 'ctrl_on')]),
+  drone_return: Object.freeze([C(0.04, 'ctrl_off')]),
+  drop: Object.freeze([C(0.16, 'cloth')])
+});
+
+/** Los sonidos de un gesto (en las puertas, empujar o tirar). */
+export function interactCues(kind, push = true) {
+  return INTERACT_CUES[kind === 'door' && !push ? 'door_pull' : kind] || NO_CUES;
+}
+
+/**
+ * Llama fn(nombre, t) con cada sonido del gesto en (t0, t1]. Enderezar: un golpe en lo más hondo de cada empujón
+ * mientras se mantiene.
+ * @param {string} kind
+ * @param {boolean} push
+ * @param {number} t0
+ * @param {number} t1
+ * @param {number} releaseT
+ * @param {(name: string, t: number) => void} fn
+ */
+export function forEachInteractCue(kind, push, t0, t1, releaseT, fn) {
+  if (kind === 'flip') {
+    const sp = INTERACT_SPECS.flip;
+    const end = holdEnd(sp, releaseT);
+    for (let k = 0; k < 64; k++) {
+      const t = sp.in[1] + (k + 0.5) * FLIP_SHOVE_S;
+      if (t > t1 || t > end) break;
+      if (t > t0) fn('shove', t);
+    }
+    return;
+  }
+  const list = interactCues(kind, push);
+  for (let i = 0; i < list.length; i++) if (list[i].t > t0 && list[i].t <= t1) fn(list[i].name, list[i].t);
+}
+
 /** Cuándo pasa la vista al dron (s), o 0 si el gesto no acaba en el dron. */
 export function interactSwitchAt(kind) {
   return INTERACT_SPECS[kind]?.switchAt ?? 0;
@@ -97,6 +154,9 @@ export function sampleInteract(kind, t, releaseT, out) {
   out.act2 = 0;
   out.prop = 0;
   out.shove = 0;
+  out.fling = 0;
+  out.dip = 0;
+  out.held = false;
   if (!spec) {
     out.lower = 0;
     out.present = 0;
@@ -129,9 +189,13 @@ export function sampleInteract(kind, t, releaseT, out) {
     out.act = win(spec.act, t);
     out.act2 = win(spec.act2, t);
     out.prop = spec.startIn ? 1 - outK : win(spec.prop, t);
+    if (spec.fling) out.fling = win(spec.fling, t) * (spec.raise ? 1 - win(spec.raise, t) : 1);
+    if (spec.dip) out.dip = smooth((t - spec.dip[0]) / (spec.dip[1] - spec.dip[0])) * (1 - smooth((t - spec.dip[2]) / (spec.dip[3] - spec.dip[2])));
+    // Atlas en las manos hasta lo alto del impulso
+    if (spec.releaseAt) out.held = t < spec.releaseAt;
   }
   out.lower = lower;
-  out.inL = inK;
+  out.inL = spec.hands ? inK : 0;
   out.inR = spec.hands === 'LR' ? inK : 0;
   out.present = inK * (1 - outK);
   out.hide = out.present > 1e-3 || lower >= 0.999;

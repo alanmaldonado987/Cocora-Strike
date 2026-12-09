@@ -9,7 +9,8 @@ import { register } from 'node:module';
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const {
   INTERACT_SPECS, INTERACT_FAST_RAISE_S, FLIP_MAX_HOLD_S, FLIP_MIN_HOLD_S, createInteractSample, createInteractState, sampleInteract,
-  startInteract, releaseInteract, cancelInteract, stepInteractState, interactDuration, interactSwitchAt, doorGrip
+  startInteract, releaseInteract, cancelInteract, stepInteractState, interactDuration, interactSwitchAt, doorGrip, interactSendAt,
+  interactCues, forEachInteractCue, INTERACT_CUES, FLIP_SHOVE_S
 } = await import('../client/js/player/interactTimeline.js');
 
 const DT = 1 / 60;
@@ -107,7 +108,7 @@ test('enderezar: empuja a golpes mientras se mantiene E y sale al soltar (con un
 });
 
 test('cortar rápido (disparar, apuntar): las manos se van ya y el arma sube en menos de 0.2 s', () => {
-  for (const kind of TIMED.filter((k) => !INTERACT_SPECS[k].startIn)) {
+  for (const kind of TIMED.filter((k) => !INTERACT_SPECS[k].startIn && INTERACT_SPECS[k].in)) {
     const sp = INTERACT_SPECS[kind];
     const at = sp.in[1] + 0.02;
     const f = run(kind, { cancelAt: at });
@@ -180,4 +181,55 @@ test('puerta: la manija junto al canto sin bisagra, a 1,05 m; empujar desde un l
   const dz = { x: 0, y: 1, z: 0, width: 1.2, height: 2.2, axis: 'x', hingeMax: true, swingSign: -1, isOpen: false };
   doorGrip(dz, 0, 2, 0, o);
   assert.ok(Math.abs(o.x - 0.08) < 1e-6 && Math.abs(o.z + 0.4) < 1e-6 && Math.abs(o.y - 2.05) < 1e-6, `(${o.x}, ${o.y}, ${o.z})`);
+});
+
+test('soltar el arma (Y): el arma se va abajo y afuera sin manos del gesto, el aviso al servidor con ella ya fuera', () => {
+  const f = run('drop');
+  assert.ok(f.every((x) => x.present === 0), 'sin manos del gesto');
+  const send = interactSendAt('drop');
+  assert.ok(send > 0.08 && send < 0.25);
+  const at = f.find((x) => x.t >= send);
+  assert.ok(at.fling > 0.6 && at.lower > 0.6, `fuera al avisar (fling ${at.fling.toFixed(2)}, lower ${at.lower.toFixed(2)})`);
+  // Si el servidor no lo cambia (no pudo soltarlo), el arma vuelve sola
+  assert.equal(f.at(-1).lower, 0);
+  assert.equal(f.at(-1).fling, 0);
+  assert.equal(interactSendAt('door'), 0);
+});
+
+test('recoger: la vista baja y vuelve; el Atlas sale de las manos arriba del impulso', () => {
+  const f = run('loot');
+  const dips = f.map((x) => x.dip);
+  assert.ok(Math.max(...dips) > 0.99, 'baja entera mientras coge');
+  assert.equal(f.at(-1).dip, 0);
+  const sp = INTERACT_SPECS.loot;
+  assert.ok(f.find((x) => Math.abs(x.t - (sp.act[0] + sp.act[1]) / 2) < 0.01).dip > 0.99, 'abajo al agarrar');
+  assert.ok(run('door').every((x) => x.dip === 0), 'la puerta no baja la vista');
+  const l = run('drone_launch', { maxS: 0.9 });
+  const rel = INTERACT_SPECS.drone_launch.releaseAt;
+  assert.ok(l.filter((x) => x.t < rel - 0.01).every((x) => x.held), 'en las manos hasta soltarlo');
+  assert.ok(l.filter((x) => x.t > rel + 0.01).every((x) => !x.held), 'suelto después');
+  const ln = INTERACT_SPECS.drone_launch;
+  const smp = createInteractSample();
+  sampleInteract('drone_launch', rel, Infinity, smp);
+  assert.ok(smp.act > 0.75, `lo suelta arriba del impulso (${smp.act.toFixed(2)})`);
+  assert.ok(rel < ln.prop[0], 'antes de que suba el mando');
+});
+
+test('sonidos: cada uno dentro de su gesto y en su momento; enderezar uno por empujón', () => {
+  for (const [kind, list] of Object.entries(INTERACT_CUES)) {
+    const k = kind === 'door_pull' ? 'door' : kind;
+    const d = interactSwitchAt(k) || interactDuration(k);
+    for (const c of list) assert.ok(c.t >= 0 && c.t < d, `${kind} ${c.name} en ${c.t}`);
+  }
+  assert.equal(interactCues('door', false)[0].name, 'door_latch');
+  assert.equal(interactCues('door', true)[0].name, 'door_push');
+  assert.equal(interactCues('nada').length, 0);
+  // Fotograma a fotograma: cada aviso una sola vez
+  const seen = [];
+  for (let t = 0; t < 1; t += 1 / 60) forEachInteractCue('gift', true, t, t + 1 / 60, Infinity, (n) => seen.push(n));
+  assert.deepEqual(seen, ['cloth', 'paper']);
+  const shoves = [];
+  forEachInteractCue('flip', true, 0, 10, 1.5, (n, t) => shoves.push(t));
+  assert.ok(shoves.length >= 2 && shoves.every((t) => t <= 1.5), 'un golpe por empujón hasta soltar');
+  for (let i = 1; i < shoves.length; i++) assert.ok(Math.abs(shoves[i] - shoves[i - 1] - FLIP_SHOVE_S) < 1e-9);
 });

@@ -1921,10 +1921,9 @@ export function createSoldierAvatar(
     setDeployLoaded(loaded) {
       st.deployLoaded = Boolean(loaded);
     },
-    /** M2 emplazada en primera persona: el cuerpo (y lo que lleva) no se dibuja; el arma en su trípode, sí. */
     /**
-     * Reanimando: pecho del compañero caído en el mundo (las manos van a él si está al alcance) o null (delante de las
-     * rodillas). Lo tiene que dar quien sabe a quién se reanima (red / jugador local).
+     * Reanimando: pecho del compañero caído en el mundo (el cuerpo se gira hacia él y, si llega, la palma le aprieta) o
+     * null (de rodillas sin más). Lo dan network.js y main.js (reviveTarget.syncReviveTarget).
      * @param {THREE.Vector3 | null} worldPos
      */
     setReviveTarget(worldPos) {
@@ -1948,6 +1947,7 @@ export function createSoldierAvatar(
       out.y += spine ? REVIVE_CHEST_ABOVE : 0.3;
       return out;
     },
+    /** M2 emplazada en primera persona: el cuerpo (y lo que lleva) no se dibuja; el arma en su trípode, sí. */
     setMountView(on) {
       on = Boolean(on);
       if (st.mountView === on) return;

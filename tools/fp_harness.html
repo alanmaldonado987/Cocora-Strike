@@ -1313,7 +1313,18 @@ window.emoteTpSeq = async (cfg) => {
   for (let i = 0; i * dt <= end; i++) {
     const t = i * dt;
     if (cfg.endAt !== undefined && Math.abs(t - cfg.endAt) < dt / 2) tp.setEmote('');
-    tp.animate(4, 'ground', weapon, -0.05, 'idle', dt, false, false, false, 0, -1, null);
+    // hideAt/showAt: el avatar deja de animarse (oculto, como network.js con un muerto) y vuelve; suspend:false = como
+    // antes (solo se ocultaba); al volver, el gesto del servidor (reEmote, '' por defecto: el servidor ya lo cortó)
+    if (cfg.hideAt !== undefined && Math.abs(t - cfg.hideAt) < dt / 2) {
+      tp.root.visible = false;
+      if (cfg.suspend !== false) tp.suspend?.();
+      if (cfg.suspend === false) tp.setEmote(cfg.reEmote ?? '');
+    }
+    if (cfg.showAt !== undefined && Math.abs(t - cfg.showAt) < dt / 2) {
+      tp.root.visible = true;
+      tp.setEmote(cfg.reEmote ?? '');
+    }
+    if (tp.root.visible) tp.animate(4, 'ground', weapon, -0.05, 'idle', dt, false, false, false, 0, -1, null);
     for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
       const a = cfg.camYaw ?? 0;
       cam.fov = cfg.fov ?? 40;

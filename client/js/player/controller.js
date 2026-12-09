@@ -455,6 +455,16 @@ export class LocalPlayerController {
     this.cameraInitializedOnFoot = true;
   }
 
+  /**
+   * El avatar local deja de animarse (fuera de la partida o muerto): lo que quedaba de su gesto (humo en el mundo,
+   * porro, peso del clip) se quita ya (soldierAvatar.suspend). Al volver a animarse, setEmote vuelve a dar el gesto.
+   */
+  suspendAvatarFx() {
+    if (!this.avatar || this.avatarSuspended) return;
+    this.avatarSuspended = true;
+    this.avatar.suspend?.();
+  }
+
   update(dt, mapData, planeState, worldInstance = null, remoteEntities = []) {
     this.currentMap = mapData;
     this.lastPlaneState = planeState;
@@ -462,6 +472,7 @@ export class LocalPlayerController {
 
     if (!this.active) {
       if (this.avatar) this.avatar.root.visible = false;
+      this.suspendAvatarFx();
       this.fpCanopy.visible = false;
       this.fpRig.update(dt, { visible: false, state: PLAYER_STATE.LOBBY });
       // Vuelta lenta de fondo para la sala (una vuelta cada ~3,5 min): con poco movimiento basta dibujar pocos fotogramas
@@ -738,6 +749,9 @@ export class LocalPlayerController {
       const mountShown = !showLocalBody && this.isMountFp();
       this.avatar.setMountView?.(mountShown);
       this.avatar.root.visible = showLocalBody || mountShown;
+      // Muerto, el avatar deja de animarse: lo que quedaba del gesto (humo, porro) se quita ya
+      if (!this.alive) this.suspendAvatarFx();
+      else this.avatarSuspended = false;
       if (this.alive) {
         // Actualizar siempre posición, rotación, IK y fase de animación aunque esté en 1ra persona o mira telescópica
         if (showLocalBody) {

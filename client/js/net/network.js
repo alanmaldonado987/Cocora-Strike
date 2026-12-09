@@ -420,8 +420,10 @@ export class NetworkManager {
           entry.avatar.setReloadPlan?.(null);
         }
         entry.reloading = Boolean(pData.reloading);
-        // Gesto (baile): "id#n" o '' (campo frío: llega al cambiar)
-        entry.avatar.setEmote?.(pData.emote || '');
+        // Gesto (baile): "id#n" o '' (campo frío: llega al cambiar). Con el avatar oculto (sin animar) se guarda y se
+        // da al volver a verse (showAvatar)
+        entry.emote = pData.emote || '';
+        if (!entry.avatarSuspended) entry.avatar.setEmote?.(entry.emote);
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
           entry.weaponSkins = pData.weaponSkins;
@@ -474,6 +476,25 @@ export class NetworkManager {
     entry.seat = data.seat ?? -1;
   }
 
+  /**
+   * Oculta el avatar de un jugador remoto, que deja de animarse: lo que quedaba de su gesto (humo en el mundo, porro,
+   * peso del clip) se quita ya (soldierAvatar.suspend) en vez de quedarse quieto hasta volver a animarlo.
+   */
+  hideAvatar(entry) {
+    entry.avatar.root.visible = false;
+    if (entry.avatarSuspended) return;
+    entry.avatarSuspended = true;
+    entry.avatar.suspend?.();
+  }
+
+  /** Vuelve a mostrar el avatar; si estaba oculto, con el gesto que diga el servidor ahora. */
+  showAvatar(entry) {
+    entry.avatar.root.visible = true;
+    if (!entry.avatarSuspended) return;
+    entry.avatarSuspended = false;
+    entry.avatar.setEmote?.(entry.emote || '');
+  }
+
   updateInterpolation(dt, worldInstance = null, planeState = null, mapData = null, camera = null) {
     const renderTime = this.serverClock.renderTime(performance.now());
     // Nivel de detalle de animación: frustum y zoom de la cámara de este fotograma (ver animLod.js)
@@ -494,7 +515,7 @@ export class NetworkManager {
       // Modo Equipos con revivir: el caído queda tendido en el suelo (clip Dead) hasta que lo revivan o acabe la ronda
       const downedBody = !entry.alive && this.showDownedBodies && entry.state === PLAYER_STATE.DEAD && Boolean(entry.team);
       if ((!entry.alive && !downedBody) || entry.state === PLAYER_STATE.LOBBY) {
-        entry.avatar.root.visible = false;
+        this.hideAvatar(entry);
         continue;
       }
 
@@ -513,7 +534,7 @@ export class NetworkManager {
             entry.localCabinProg = 0;
           }
           const localPose = worldInstance.sampleCabinDisembarkLocalPose(entry.seatIndex, entry.localCabinProg);
-          entry.avatar.root.visible = true;
+          this.showAvatar(entry);
           entry.avatar.root.position.set(localPose.x, localPose.y, localPose.z);
           entry.avatar.root.rotation.set(0, localPose.yaw, 0);
           entry.avatar.setWeapon(entry.equipped);
@@ -525,7 +546,7 @@ export class NetworkManager {
           entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, entry.pitch || 0, cabinMode, dt, false, false, false);
           updateOverheadPlate(entry.avatar, camera, this.relationTo(entry));
         } else {
-          entry.avatar.root.visible = false;
+          this.hideAvatar(entry);
         }
         continue;
       }
@@ -560,7 +581,7 @@ export class NetworkManager {
         }
       }
 
-      entry.avatar.root.visible = true;
+      this.showAvatar(entry);
       entry.avatar.root.rotation.set(0, entry.yaw, 0);
       // Sentado en un vehículo: el cuerpo hacia el morro (como se dibuja el vehículo) y la cabeza hacia donde mira
       if (entry.state === PLAYER_STATE.VEHICLE) {

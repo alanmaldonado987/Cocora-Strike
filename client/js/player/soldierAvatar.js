@@ -22,7 +22,7 @@ import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
-import { parseEmoteField } from '/shared/emotes.js';
+import { parseEmoteField, EMOTES } from '/shared/emotes.js';
 import { createSmokeFx } from './smokeFx.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, kickDeployProp, stepDeployProp } from './deployProps.js';
 import { lobElevationDeg } from '/shared/heavyFlight.js';
@@ -2169,6 +2169,23 @@ export function createSoldierAvatar(
       action.fadeIn(EMOTE_FADE_S).play();
       emoteSt.action = action;
       emoteSt.left = emoteSt.def.loop ? Infinity : emoteSt.def.seconds;
+    },
+    /**
+     * El avatar deja de animarse (oculto: muerto sin cuerpo tendido, en la sala, fuera de la bodega del avión): lo que
+     * quedaba del gesto se quita ya, sin fundido. El humo está en el mundo y solo se desvanece al animar (se quedaría
+     * quieto en el aire), y el peso del gesto (emoteBlend) guardaría el arma al volver a verse. Al volver, quien lo
+     * anima vuelve a dar el gesto con setEmote (el del servidor): `key` se olvida para que empiece de nuevo.
+     */
+    suspend() {
+      smoke?.clear();
+      for (const def of EMOTES) actions.get(def.clip)?.stop();
+      emoteSt.action = null;
+      emoteSt.def = null;
+      emoteSt.key = '';
+      emoteSt.left = 0;
+      st.emoteBlend = 0;
+      cigarProp.visible = false;
+      if (cigarProp.userData.ember) cigarProp.userData.ember.visible = false;
     },
     /** Id del gesto que se está viendo (o null). */
     get emoteId() {

@@ -52,6 +52,8 @@ export function createAvatarWarmGroup() {
  */
 export function addWarmAvatar(group, id, local) {
   const avatar = createVoxelAvatar('-', 0, local, null, id, 'auto');
+  // Venda, rollo, estuche e inyector de curarse (tpHeal.js): su venda medida en este cuerpo y sus materiales, ya
+  avatar.prepareHeal?.();
   const root = avatar.root;
   root.traverse((o) => {
     o.visible = true;

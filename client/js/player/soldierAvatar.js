@@ -9,8 +9,8 @@
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES } from '/shared/mapData.js';
-import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, createCocoraModel } from '../world/cocoraAssets.js';
+import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs } from '/shared/mapData.js';
+import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
@@ -31,6 +31,7 @@ import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resol
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonatorGesture.js';
 import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
+import { createTpHeal } from './tpHeal.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -631,7 +632,6 @@ export function createSoldierAvatar(
   // hueso para que el arma y el botiquín midan sus metros reales
   root.updateMatrixWorld(true);
   const handScale = rightHand ? rightHand.getWorldScale(new THREE.Vector3()).x : 1;
-  const leftScale = leftHand ? leftHand.getWorldScale(new THREE.Vector3()).x : 1;
   weaponMount.scale.setScalar(1 / handScale);
   weaponMount.quaternion.copy(tpl.mountQuat);
   weaponMount.position.copy(tpl.mountPos);
@@ -645,11 +645,11 @@ export function createSoldierAvatar(
     weaponMount.add(weapons[k]);
   }
 
-  // Botiquín en la mano izquierda mientras se cura
-  const healProp = createCocoraModel('medkit') || new THREE.Group();
-  healProp.scale.multiplyScalar(0.7 / leftScale);
-  healProp.visible = false;
-  (leftHand || root).add(healProp);
+  // Reanimando a un compañero (de rodillas): el mismo estuche de curarse, cerrado, en la mano izquierda
+  let reviveKit = false;
+  // Curarse (tarea 20, tpHeal.js): guardar el arma, vendarse el antebrazo o abrir el botiquín y pincharse, con IK
+  const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  const _healGrips = { right: 'cup', left: 'relaxed' };
 
   // Mortero / tatuco emplazado: el arma plantada en el suelo (una por arma, creada al primer uso), la granada que se
   // carga por la boca y la coreografía de las manos (deployProps.js)
@@ -1132,15 +1132,18 @@ export function createSoldierAvatar(
     // 6b) Detonador del C4 (tarea 17): la derecha sube delante del pecho con él, quita el seguro y aprieta
     applyDetonatorGesture();
 
+    // 6c) Curarse (tpHeal.js): las manos con la venda o el botiquín (de pie, agachado o cuerpo a tierra)
+    const healGrips = heal.apply(st.choice.node === SOLDIER_NODES.prone, _healGrips);
+
     // 7) Dedos cerrados sobre lo que sostiene cada mano
     if (handRigR || handRigL) {
       const deployKind = deployWeapon && st.deployBlend > 0.5 ? WEAPONS[deployWeapon].deploy : null;
-      const grips = pickGripPoses({
+      const grips = healGrips || pickGripPoses({
         weapon: st.activeWeapon,
         weaponVisible: weaponMount.visible,
         armed,
         leftOnForend: armed && Boolean(fg) && !reloading,
-        healing: healProp.visible,
+        healing: reviveKit,
         deployed: deployKind,
         holdingRound: deployHands.roundVisible
       });
@@ -1537,6 +1540,7 @@ export function createSoldierAvatar(
       mixer.stopAllAction();
       mixer.uncacheRoot(body);
       releaseFingerHands(gloves); // geometría de las manos compartida (handModel.js): se suelta, no se libera aquí
+      heal.dispose(); // venda, rollo, estuche e inyector: geometrías y materiales compartidos (healProps.js)
       // Detonador: geometría y materiales de la plantilla compartidos; el testigo es propio de la copia
       if (detMesh) disposeExplosiveModel(detMesh);
       deps.disposeParachute?.(parachute);
@@ -1554,7 +1558,7 @@ export function createSoldierAvatar(
       for (const m of mats) m.dispose();
     },
     setOpacity(alpha = 1.0, hideWeapon = false) {
-      applyAvatarOpacity(st, mats, weaponMount, healProp.visible, alpha, hideWeapon);
+      applyAvatarOpacity(st, mats, weaponMount, reviveKit || heal.hidesWeapon(), alpha, hideWeapon);
     },
     setWeapon(weaponId) {
       st.activeWeapon = applyActiveWeaponVisibility(weapons, weaponKeys, st.activeWeapon, weaponId);
@@ -1644,6 +1648,22 @@ export function createSoldierAvatar(
           playOneShot(st.punchFlip ? SOLDIER_CLIPS.punchRight : SOLDIER_CLIPS.punchLeft, 0.42);
         }
       }
+    },
+    /** Con qué se cura ('bandage' | 'medkit': healingItem del snapshot o el del jugador local; tpHeal.js). */
+    setHealItem(item) {
+      heal.setItem(item);
+    },
+    /** Al cortarse la curación, lo que dijo el servidor: true curó, false la cortó sin gastar el objeto (tpHeal.js). */
+    setHealDone(done) {
+      heal.setServerDone(done);
+    },
+    /** Quita la venda puesta (partida nueva, reaparecer; al morir se quita sola). */
+    clearBandage() {
+      heal.clearBandage();
+    },
+    /** Crea ya la venda, el rollo, el estuche y el inyector (avatares de muestra: avatarWarmUp.js). */
+    prepareHeal() {
+      heal.prepare();
     },
     /** Saca el detonador del C4 y lo pulsa (EXPLOSIVE_DETONATOR; también el propio en tercera persona). */
     triggerDetonator() {
@@ -1779,10 +1799,16 @@ export function createSoldierAvatar(
       parachute.visible = state === PLAYER_STATE.PARACHUTING;
       const healing = Boolean(isHealing && state === PLAYER_STATE.GROUND && !isSliding);
       const inFreefallOrChute = state === PLAYER_STATE.SKYDIVING || state === PLAYER_STATE.PARACHUTING;
-      healProp.visible = healing;
+      // Reanimando (de rodillas) el botiquín en la mano; curándose, la historia de tpHeal.js
+      const reviving = moveMode === MOVE_MODE.REVIVING;
+      if (reviveKit !== (healing && reviving)) {
+        reviveKit = healing && reviving;
+        heal.setRevive(reviveKit);
+      }
+      heal.step(dt, healing && !reviving, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
       // Conduciendo, las manos van en los mandos: el arma, guardada
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
-      weaponMount.visible = !healing && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;
+      weaponMount.visible = !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE) st.lookYawOffset = 0;
 
@@ -1805,7 +1831,7 @@ export function createSoldierAvatar(
         isSliding,
         isCrouching,
         horizSpeed,
-        armed: Boolean(equipped) && equipped !== 'fists' && equipped !== 'throwable',
+        armed: Boolean(equipped) && equipped !== 'fists' && equipped !== 'throwable' && !heal.busy(),
         idleLook: st.stillTime >= IDLE_LOOK_AFTER_S
       });
       graph.apply(st.choice, st.walkDir);

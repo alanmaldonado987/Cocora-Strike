@@ -15,6 +15,7 @@ import {
   BOT_AI_CONFIG,
   PARACHUTE_CONFIG,
   HEAL_CONFIG,
+  healDurationMs,
   DEPLOY_CONFIG,
   computeFallDamage,
   computeTargetDescentSpeed,
@@ -262,10 +263,10 @@ export const botsMethods = {
       this.openNearbyClosedDoorsForEntity(bot);
       if (bot.hp < 60 && bot.medkits > 0) {
         bot.healingItem = 'medkit';
-        bot.healingUntil = now + (HEAL_CONFIG.durationMs || 2000);
+        bot.healingUntil = now + healDurationMs('medkit');
       } else if (bot.hp < 75 && bot.bandages > 0) {
         bot.healingItem = 'bandage';
-        bot.healingUntil = now + (HEAL_CONFIG.durationMs || 2000);
+        bot.healingUntil = now + healDurationMs('bandage');
       }
     }
 

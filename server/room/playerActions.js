@@ -16,7 +16,7 @@ import {
   WEAPONS,
   PARACHUTE_CONFIG,
   CABIN_DISEMBARK_MS,
-  HEAL_CONFIG,
+  healDurationMs,
   computeFallDamage,
   computeTargetDescentSpeed,
   createStepEvents,
@@ -383,12 +383,12 @@ export const playerActionsMethods = {
     p.reloadingUntil = 0;
     p.reloadWeapon = null;
     p.healingItem = chosen;
-    p.healingUntil = now + (HEAL_CONFIG.durationMs || 2000);
+    p.healingUntil = now + healDurationMs(chosen);
 
     this.io.to(socketId).emit(S2C.HEAL_STARTED, {
       playerId: p.id,
       itemType: chosen,
-      durationMs: HEAL_CONFIG.durationMs || 2000
+      durationMs: healDurationMs(chosen)
     });
   }
 };

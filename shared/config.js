@@ -678,9 +678,22 @@ export function computeFallDamage(fallDistance, cfg = FALL_DAMAGE_CONFIG) {
 }
 
 export const HEAL_CONFIG = {
-  durationMs: 2000,    // 2.0 segundos canalizados aplicando botiquín o venda
-  moveSpeedMult: 0.45  // Velocidad reducida durante el vendaje
+  durationMs: 2000,    // respaldo (objeto desconocido); cada objeto tiene la suya en durationByItem
+  // Canalizado por objeto (ms): la venda da sus vueltas y el botiquín se abre, se pincha y se cierra sin prisa
+  durationByItem: Object.freeze({ bandage: 3000, medkit: 4000 }),
+  moveSpeedMult: 0.45  // Velocidad reducida durante el vendaje (toda la curación)
 };
+
+/**
+ * Lo que dura curarse con `item` ('bandage' | 'medkit'; ms). El servidor la usa para healingUntil y la envía en
+ * HEAL_STARTED; el cliente, para los avatares de los demás y como respaldo.
+ * @param {string | null | undefined} item
+ * @returns {number}
+ */
+export function healDurationMs(item) {
+  const byItem = /** @type {Record<string, number>} */ (HEAL_CONFIG.durationByItem);
+  return (item && byItem[item]) || HEAL_CONFIG.durationMs || 2000;
+}
 
 export const SLIDE_CONFIG = {
   durationSec: 0.9,

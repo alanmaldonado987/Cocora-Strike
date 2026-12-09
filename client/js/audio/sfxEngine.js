@@ -13,7 +13,7 @@ import { VOICE_PRIORITY, computeStereoPan } from './audio.js';
 import {
   explosionProfile, explosionLayers, distanceGainDb, impactMaterial, impactSample, IMPACT_HEAR_M, IMPACT_CURVE,
   RICOCHET_CHANCE, FLYBY_M, flybySample, closestApproach, casingSample, casingDelaySec, CASING_PITCH, mechanismAfterShot,
-  reloadEvents, ENGINE_LOOPS, engineLoopMix, newEngineMix, brakeTrigger, BRAKE_SMOOTH_TAU, healEvents, EXPLOSION_BUS_COMPRESSOR,
+  reloadEvents, ENGINE_LOOPS, engineLoopMix, newEngineMix, brakeTrigger, BRAKE_SMOOTH_TAU, healEvents, HEAL_HEAR_M, EXPLOSION_BUS_COMPRESSOR,
   EXPLOSION_BUS_GAIN, SFX_MIX, NO_PIN_EXPLOSIVES
 } from './sfxRegistry.js';
 import { planReload } from '../../../shared/reloadPlan.js';
@@ -174,7 +174,7 @@ export const sfxMethods = {
     list.push(v);
   },
 
-  /** Salir de la partida o empezar otra: calla explosiones y ecos pendientes, curación y recarga. */
+  /** Salir de la partida o empezar otra: calla explosiones y ecos pendientes, curación (la propia y la de los demás) y recarga. */
   stopPendingSfx() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
@@ -182,6 +182,7 @@ export const sfxMethods = {
     if (this._pendingVoices) this._pendingVoices.length = 0;
     this._sfxCancelReload();
     this.stopBandaging();
+    for (const id of [...(this._remoteHeal?.keys() || [])]) this.endHealAt(id, false);
   },
 
   _sfxCancelReload() {
@@ -320,15 +321,57 @@ export const sfxMethods = {
 
   // ==================== CURACIÓN ====================
 
-  _sfxHeal(itemType, durationMs) {
+  /**
+   * Secuencia de curarse (sfxRegistry.healEvents = la de la animación). Sin `sourcePos`, la propia; con ella, la de
+   * otro jugador a `distance` m (sus voces van a `voices`).
+   */
+  _sfxHeal(itemType, durationMs, distance = 0, sourcePos = null, voices = this.activeBandageVoices) {
     const events = healEvents(itemType === 'bandage' ? 'bandage' : 'medkit', durationMs);
     if (!this.samples || !events.every((e) => this.hasSample(e.name))) return false;
     const now = this.ctx.currentTime;
+    const at = sourcePos ? { distance, maxHear: HEAL_HEAR_M, sourcePos } : { priority: VOICE_PRIORITY.LOCAL };
     for (const e of events) {
       this._lastSampleVoice = null;
-      this.playSample(e.name, { volume: SFX_MIX.heal, when: now + e.t, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL });
-      if (this._lastSampleVoice) this.activeBandageVoices.push(this._lastSampleVoice);
+      this.playSample(e.name, { volume: SFX_MIX.heal, when: now + e.t, jitter: 0.08, ...at });
+      if (this._lastSampleVoice) voices.push(this._lastSampleVoice);
     }
     return true;
+  },
+
+  /**
+   * Otro jugador se cura (o deja de curarse: playHealAt(id, null)) cerca: su secuencia desde su posición, al empezar
+   * su animación (network.js), así suena sincronizada con lo que se ve.
+   * @param {string} id
+   * @param {string | null} itemType
+   * @param {number} [durationMs]
+   * @param {number} [distance]
+   * @param {{ x: number, y: number, z: number }} [sourcePos]
+   */
+  playHealAt(id, itemType, durationMs = 2000, distance = 0, sourcePos = null) {
+    this._remoteHeal ??= new Map();
+    const prev = this._remoteHeal.get(id);
+    if (prev) {
+      const now = this.ctx ? this.ctx.currentTime : 0;
+      for (const v of prev) this._silenceVoice(v, now);
+      this._remoteHeal.delete(id);
+    }
+    if (!itemType || !this.ctx || this.muted || !(distance <= HEAL_HEAR_M)) return;
+    const voices = [];
+    if (this._sfxHeal(itemType, durationMs, distance, sourcePos, voices)) this._remoteHeal.set(id, voices);
+  },
+
+  /**
+   * Otro jugador deja de curarse: si curó (done), lo que ya suena acaba solo (la tela de guardar no se corta); si la
+   * cortó, muere o se va, se calla. En los dos casos se olvida su entrada.
+   * @param {string} id
+   * @param {boolean} [done]
+   */
+  endHealAt(id, done = false) {
+    const prev = this._remoteHeal?.get(id);
+    if (!prev) return;
+    this._remoteHeal.delete(id);
+    if (done) return;
+    const now = this.ctx ? this.ctx.currentTime : 0;
+    for (const v of prev) this._silenceVoice(v, now);
   }
 };

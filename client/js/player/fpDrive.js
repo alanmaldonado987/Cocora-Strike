@@ -101,7 +101,7 @@ export const fpDriveMethods = {
       return true;
     }
     if (this.arms) this.arms.root.visible = false;
-    if (this.healProps) this.healProps.visible = false;
+    this.hideHealProps?.();
     if (!this._driveArmsShown) {
       this._driveArmsShown = true;
       this._driveBlend = 0;

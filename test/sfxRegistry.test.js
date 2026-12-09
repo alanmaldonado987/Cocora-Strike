@@ -10,6 +10,7 @@ import {
   IMPACT_MATERIALS, casingSample, casingDelaySec, reloadEvents, engineLoopMix, ENGINE_LOOPS, pickVariant, healEvents,
   SFX_SAMPLES, mechanismAfterShot, brakeTrigger
 } from '../client/js/audio/sfxRegistry.js';
+import { healCues } from '../client/js/player/healTimeline.js';
 import { planReload } from '../shared/reloadPlan.js';
 import { EXPLOSIVES } from '../shared/config.js';
 
@@ -205,6 +206,11 @@ test('curación: venda y botiquín con su secuencia dentro de la duración', () 
   for (const e of [...b, ...m]) assert.ok(SFX_SAMPLES.includes(e.name) && e.t >= 0);
   assert.ok(b[b.length - 1].t < 3);
   assert.ok(m[m.length - 1].t < 5);
+  // Es la secuencia de la animación (tarea 20): cada sonido en su gesto y escala con la duración
+  assert.deepEqual(healEvents('medkit', 2000).map((e) => [e.t, e.name]), healCues('medkit', 2000).map((c) => [c.t, c.name]));
+  assert.equal(b.find((e) => e.event === 'tear').name, 'heal_tape');
+  assert.equal(m.find((e) => e.event === 'inject').name, 'heal_inject');
+  assert.ok(Math.abs(healEvents('bandage', 4000).find((e) => e.event === 'tear').t - 2 * healEvents('bandage', 2000).find((e) => e.event === 'tear').t) < 1e-9);
 });
 
 test('variantes: nunca repite la anterior si hay más de una y recorre todas', () => {

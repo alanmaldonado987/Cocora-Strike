@@ -116,6 +116,24 @@ const _m2CarryQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0
 /** Mano izquierda encima del arma en vez de debajo: la de debajo girada media vuelta alrededor del cañón. */
 const _qOverTop = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
 const _qNone = new THREE.Quaternion();
+/**
+ * Reanimar (modo Equipos): de rodillas e inclinado sobre el compañero caído, la derecha le aprieta el pecho con la palma
+ * (REVIVE_PRESS_HZ veces por segundo, REVIVE_PRESS_M) y la izquierda sigue con el botiquín sobre la rodilla levantada,
+ * como en el clip (sin meterlo en el cuerpo). Sin el punto real del cuerpo (setReviveTarget; o más allá de
+ * REVIVE_MAX_REACH en horizontal), el tronco de alguien tumbado delante: REVIVE_CHEST desde la cadera del avatar (el clip
+ * de arrodillarse la deja ~27 cm a la izquierda de la raíz), a la altura absoluta REVIVE_CHEST.y (el caído, con chaleco y
+ * mochila: el tronco a ~0.38 m).
+ */
+const REVIVE_CHEST = new THREE.Vector3(-0.06, 0.36, 0.5);
+const REVIVE_LEAN = 0.55;
+const REVIVE_MAX_REACH = 0.85;
+const REVIVE_PRESS_HZ = 1.7;
+const REVIVE_PRESS_M = 0.025;
+/** Palma hacia abajo: la derecha de la empuñadura girada un cuarto de vuelta sobre el frente del avatar. */
+const _qPalmDownR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
+const _reviveTarget = new THREE.Vector3();
+const _reviveLeft = new THREE.Vector3();
+const _reviveLeftQ = new THREE.Quaternion();
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
@@ -796,6 +814,10 @@ export function createSoldierAvatar(
     clock: Math.random() * 10,
     reloadP: -1,
     reloadHandMix: 0, // mano izquierda: 0 = en su apoyo, 1 = la de la coreografía de la recarga (paso 5 de animate)
+    reviving: false, // de rodillas reanimando a un compañero (MOVE_MODE.REVIVING)
+    reviveBlend: 0,
+    reviveT: 0,
+    reviveAt: null, // pecho del compañero en el mundo (setReviveTarget) o null: delante de las rodillas
     // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
     // animTick arranca desfasado para que los soldados lejanos no se actualicen todos en el mismo fotograma
     animStride: 1,
@@ -1206,6 +1228,9 @@ export function createSoldierAvatar(
     // 6b) Detonador del C4 (tarea 17): la derecha sube delante del pecho con él, quita el seguro y aprieta
     applyDetonatorGesture();
 
+    // 6c) Reanimar: las manos en el pecho del compañero
+    applyReviveHands(dt);
+
     // 7) Dedos cerrados sobre lo que sostiene cada mano
     if (handRigR || handRigL) {
       const deployKind = deployWeapon && st.deployBlend > 0.5 ? WEAPONS[deployWeapon].deploy : null;
@@ -1467,6 +1492,53 @@ export function createSoldierAvatar(
       w.visible = false;
     }
   }
+  /**
+   * Reanimar (6c): tronco inclinado sobre el compañero, la derecha con la palma en su pecho apretando a ritmo y la
+   * izquierda (con el botiquín) apoyada a su lado. Solo brazos, manos y tronco: el botiquín lo pone animate (healProp).
+   * @param {number} dt
+   */
+  function applyReviveHands(dt) {
+    st.reviveBlend += ((st.reviving ? 1 : 0) - st.reviveBlend) * Math.min(1, dt * 6);
+    const b = st.reviveBlend;
+    if (b < 0.01) {
+      st.reviveT = 0;
+      return;
+    }
+    st.reviveT += dt;
+    const press = 0.5 - 0.5 * Math.cos(st.reviveT * REVIVE_PRESS_HZ * Math.PI * 2);
+    // La izquierda (botiquín en la rodilla) se queda donde la deja el clip aunque el tronco se incline
+    if (leftHand) {
+      leftHand.getWorldPosition(_reviveLeft);
+      leftHand.getWorldQuaternion(_reviveLeftQ);
+    }
+    rotateBoneWorld(bones.get('Spine01'), _lateral, (REVIVE_LEAN * 0.55 + 0.03 * press) * b);
+    rotateBoneWorld(bones.get('Spine02'), _lateral, REVIVE_LEAN * 0.45 * b);
+    rotateBoneWorld(bones.get('neck'), _lateral, 0.15 * b);
+    // Pecho: el del compañero si se sabe (a su alcance) o delante de las rodillas
+    if (st.reviveAt) root.worldToLocal(_reviveTarget.copy(st.reviveAt));
+    const hips = bones.get('Hips');
+    if (!st.reviveAt || Math.hypot(_reviveTarget.x, _reviveTarget.z) > REVIVE_MAX_REACH) {
+      if (hips) root.worldToLocal(hips.getWorldPosition(_reviveTarget));
+      else _reviveTarget.set(0, 0, 0);
+      _reviveTarget.x += REVIVE_CHEST.x;
+      _reviveTarget.z += REVIVE_CHEST.z;
+      _reviveTarget.y = REVIVE_CHEST.y;
+    }
+    _reviveTarget.y -= REVIVE_PRESS_M * press;
+    root.getWorldQuaternion(_qa);
+    if (rightHand && tpl.rightHandRel) {
+      _qb.copy(_qa).multiply(_qPalmDownR).multiply(tpl.rightHandRel);
+      root.localToWorld(_target.copy(_reviveTarget));
+      if (tpl.mountPos) _target.sub(_pA.copy(tpl.mountPos).multiplyScalar(rightHand.getWorldScale(_vA).x).applyQuaternion(_qb));
+      solveTwoBoneIK(bones.get('RightArm'), bones.get('RightForeArm'), rightHand, _target, b);
+      slerpBoneToWorldQuat(rightHand, _qb, b);
+    }
+    if (leftHand) {
+      solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _reviveLeft, b);
+      slerpBoneToWorldQuat(leftHand, _reviveLeftQ, b);
+    }
+  }
+
   function applyDetonatorGesture() {
     // Muerto, en un vehículo o fuera del suelo: el gesto se corta
     if (st.detT >= 0 && (st.state !== PLAYER_STATE.GROUND || st.choice?.clip === SOLDIER_CLIPS.dead)) st.detT = -1;
@@ -1741,6 +1813,15 @@ export function createSoldierAvatar(
       st.deployLoaded = Boolean(loaded);
     },
     /** M2 emplazada en primera persona: el cuerpo (y lo que lleva) no se dibuja; el arma en su trípode, sí. */
+    /**
+     * Reanimando: pecho del compañero caído en el mundo (las manos van a él si está al alcance) o null (delante de las
+     * rodillas). Lo tiene que dar quien sabe a quién se reanima (red / jugador local).
+     * @param {THREE.Vector3 | null} worldPos
+     */
+    setReviveTarget(worldPos) {
+      if (!worldPos) st.reviveAt = null;
+      else (st.reviveAt || (st.reviveAt = new THREE.Vector3())).copy(worldPos);
+    },
     setMountView(on) {
       on = Boolean(on);
       if (st.mountView === on) return;
@@ -1841,6 +1922,7 @@ export function createSoldierAvatar(
     },
     animate(walkPhase, state, equipped, pitch = 0, moveMode = MOVE_MODE.IDLE, dt = 0.016, isSliding = false, isCrouching = false, isHealing = false, horizSpeed = null, reloadProgress = -1, airControl = null) {
       st.reloadP = reloadProgress;
+      st.reviving = moveMode === MOVE_MODE.REVIVING && state === PLAYER_STATE.GROUND;
       if (st.flashMesh && performance.now() >= st.flashUntil) {
         st.flashMesh.visible = false;
         st.flashMesh = null;

@@ -1,7 +1,8 @@
 // client/js/player/avatarWarmUp.js
 // Avatares de muestra (cada personaje como rival y uno como jugador local) para que sus programas de la GPU estén
 // enlazados y sus texturas subidas antes de la partida: el cuerpo con piel (opaco y, el local, transparente para el
-// fundido de cámara), los guantes de cinco dedos, la placa con el nombre, el paracaídas y las armas en tercera persona.
+// fundido de cámara), los guantes de cinco dedos, la placa con el nombre, el paracaídas y las armas en tercera persona
+// (también la medida del apoyo de la mano izquierda de las armas largas, tpSupport.js).
 // Antes se enlazaban al verse por primera vez: al subir al avión y al aterrizar en práctica (los 28 muñecos), con
 // fotogramas de 0.5-1.7 s en la Iris Xe (tarea 14b).
 // Compilar no basta con ANGLE (D3D11): el primer dibujo de cada programa aún enlazaba 100-250 ms. main.js lo hace en la
@@ -53,6 +54,10 @@ export function createAvatarWarmGroup() {
 export function addWarmAvatar(group, id, local) {
   const avatar = createVoxelAvatar('-', 0, local, null, id, 'auto');
   const root = avatar.root;
+  // Apoyo de la mano izquierda de las armas largas medido ya (tpSupport.js; una vez por modelo, el primer avatar): si
+  // no, se medía con rayos en el primer fotograma con el arma en la mano. Antes de hacer visible todo (las piezas
+  // ocultas del arma no cuentan en la medida)
+  /** @type {any} */ (avatar).warmSupport?.();
   root.traverse((o) => {
     o.visible = true;
   });

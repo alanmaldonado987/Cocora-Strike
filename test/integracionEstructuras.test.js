@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { GameRoom } from '../server/gameRoom.js';
 import { S2C } from '../shared/protocol.js';
-import { initPhysicsEngine, attachPhysicsWorld, ARMING_CONFIG } from '../shared/mapData.js';
+import { initPhysicsEngine, attachPhysicsWorld, ARMING_CONFIG, DEFAULT_MAP_SEED } from '../shared/mapData.js';
 import { bridgeSectionCuts } from '../shared/map/bridges.js';
 import { DRONE_TYPES } from '../shared/drones.js';
 
@@ -23,6 +23,8 @@ function room() {
   const io = { emit: (ev, data) => events.push({ ev, data }), to: () => ({ emit() {} }) };
   const r = new GameRoom(io);
   r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
+  // Mapa fijo: la partida elige una semilla al azar entre 900 y los muros, puentes y fincas cambian con ella
+  r.nextSeed = DEFAULT_MAP_SEED;
   r.startGame({ autoFillBots: false, botCount: 0 });
   clearInterval(r.tickInterval);
   attachPhysicsWorld(r.map);
@@ -61,7 +63,7 @@ test('C4 pegado al tablero de un puente: si cae el tramo (onda que no lo alcanza
 test('C4 pegado a un muro de finca: al romperse ese fragmento cae al suelo; en otro muro entero no se mueve', () => {
   const { r, p } = room();
   // Muro exterior de una finca: caja delgada en X, alta, con terreno al lado de +X
-  // (el mapa de la partida cambia de semilla: se busca un muro con la cara de fuera despejada)
+  // (se busca un muro con la cara de fuera despejada, en cualquier semilla)
   const walls = r.map.colliders.allColliders.filter(
     (c) => c.tag === 'house_chunk' && c.maxZ - c.minZ > 1 && c.maxX - c.minX < 0.6 && c.maxY - c.minY > 1.5 && c.minY < r.map.getTerrainHeightAt(c.maxX + 1, (c.minZ + c.maxZ) / 2) + 1
   );
@@ -69,7 +71,11 @@ test('C4 pegado a un muro de finca: al romperse ese fragmento cae al suelo; en o
   let pr = null;
   for (const c of walls) {
     const zc = (c.minZ + c.maxZ) / 2;
-    const yc = Math.min(c.maxY - 0.3, c.minY + 1.2);
+    // Por encima del suelo de fuera: el muro baja más que el terreno en cuesta, y a 1,2 m de su base la carga podía
+    // quedar enterrada (al caer "subía" al terreno: semillas 202703 y 202744)
+    const ground = r.map.getTerrainHeightAt(c.maxX + 0.05, zc);
+    const yc = Math.min(c.maxY - 0.3, Math.max(c.minY + 1.2, ground + 0.6));
+    if (yc < ground + 0.4 || r.map.getFloorBelowY(c.maxX + 0.05, yc + 0.1, zc) > yc - 0.3) continue;
     const hit = r.stickRay({ x: c.maxX + 1.5, y: yc, z: zc }, { x: -1, y: 0, z: 0 }, 3);
     if (!hit || Math.abs(hit.x - c.maxX) > 0.05 || hit.n.x < 0.9) continue;
     wall = c;

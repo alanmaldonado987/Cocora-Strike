@@ -22,7 +22,7 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
-import { remoteHealDone } from '../player/healTimeline.js';
+import { remoteHealDone, healEndVerdict } from '../player/healTimeline.js';
 import { reviveTargetIdOf, syncReviveTarget } from '../player/reviveTarget.js';
 
 const _sample = createSampleOut();
@@ -405,6 +405,15 @@ export class NetworkManager {
         // Curas que lleva (lo último recibido: va por delante de lo que se dibuja; ver applySampledPose)
         entry.medkits = pData.medkits ?? entry.medkits;
         entry.bandages = pData.bandages ?? entry.bandages;
+        // Resultado de su última curación ("done#n" | "cancel#n", campo frío): si llega "curó" después de haberla dado
+        // por cortada (isHealing cayó un tick antes de curar), se corrige en el avatar mientras sale de la curación
+        if (pData.healEnd !== undefined && pData.healEnd !== entry.healEnd) {
+          entry.healEnd = pData.healEnd;
+          if (entry.healVerdict === false && healEndVerdict(entry.healEnd, entry.healEndBase) === true) {
+            entry.healVerdict = true;
+            entry.avatar?.setHealDone?.(true);
+          }
+        }
         // Muere o reaparece: sin la venda de antes
         if (Boolean(pData.alive) !== Boolean(entry.alive)) entry.avatar.clearBandage?.();
         entry.alive = pData.alive;
@@ -462,11 +471,14 @@ export class NetworkManager {
       // Vida y curas del último instante dibujado curándose
       entry.healHp = data.hp ?? entry.healHp;
       entry.healItems = (data.medkits ?? 0) + (data.bandages ?? 0);
+      entry.healEndBase = data.healEnd ?? entry.healEndBase;
+      entry.healVerdict = null;
     } else if (entry.isHealing) {
       // Deja de curarse: ¿curó o la cortó? Lo dice lo último recibido (llega antes de lo que se dibuja, ya con la vida
       // subida o el objeto gastado aunque el servidor quite isHealing un tick antes de curar). Mismo aviso que el
       // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó)
       healDone = remoteHealDone(entry);
+      entry.healVerdict = healDone;
       entry.avatar?.setHealDone?.(healDone);
     }
     if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing, healDone);

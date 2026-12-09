@@ -292,12 +292,35 @@ export function stepHealState(s, healing, item, progress, durS, dt, done = null)
 }
 
 /**
+ * Resultado de la última curación según el campo frío `healEnd` del servidor ("done#n" curó, "cancel#n" la cortó sin
+ * gastar el objeto; n cambia en cada una) comparado con el que había antes (`base`): true / false si llegó uno nuevo,
+ * null si no (sigue el de antes, vacío o de un servidor anterior).
+ * @param {unknown} value
+ * @param {unknown} base
+ * @returns {boolean | null}
+ */
+export function healEndVerdict(value, base) {
+  if (typeof value !== 'string' || !value || value === base) return null;
+  if (value.startsWith('done#')) return true;
+  if (value.startsWith('cancel#')) return false;
+  return null;
+}
+
+/**
  * Un avatar de otro deja de curarse: ¿curó? Sí si, en lo último recibido del servidor, la vida subió o lleva una cura
  * menos que en el último instante visto curándose (healHp, healItems); si no, la cortó sin gastar el objeto (como el
  * HEAL_CANCELLED del jugador local). En práctica las curas no se gastan, pero la vida sube.
- * @param {{ hp?: number, medkits?: number, bandages?: number, healHp?: number, healItems?: number }} e
+ * healEnd (lo último recibido) y healEndBase (el que había en el último instante visto curándose): el resultado de la
+ * última curación que manda el servidor; si cambió, decide (healEndVerdict).
+ * @param {{ hp?: number, medkits?: number, bandages?: number, healHp?: number, healItems?: number, healEnd?: unknown,
+ *   healEndBase?: unknown }} e
  */
 export function remoteHealDone(e) {
+  // Lo dice el servidor (campo frío healEnd, "done#n" | "cancel#n"): si ya llegó uno nuevo respecto al que había
+  // mientras se curaba, manda él. Sin él (servidores anteriores, o aún no llegó) se deduce de la vida y las curas, que
+  // fallaba si el objeto bajaba por otra causa al cortarla, o si isHealing caía antes de que llegara el cambio
+  const verdict = healEndVerdict(e.healEnd, e.healEndBase);
+  if (verdict !== null) return verdict;
   const items = (e.medkits ?? 0) + (e.bandages ?? 0);
   return (e.hp ?? 0) > (e.healHp ?? Infinity) || items < (e.healItems ?? -Infinity);
 }

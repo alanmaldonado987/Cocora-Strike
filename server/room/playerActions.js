@@ -431,10 +431,23 @@ export const playerActionsMethods = {
     return true;
   },
 
+  /**
+   * Resultado de la curación que acaba (campo frío healEnd del snapshot: "done#n" curó, "cancel#n" se cortó sin gastar
+   * el objeto; n cambia en cada una). Los demás lo usan para la venda de su avatar (client healTimeline.remoteHealDone):
+   * deducirlo de la vida y las curas fallaba si el objeto bajaba por otra causa o isHealing caía antes que el cambio.
+   * @param {any} p
+   * @param {'done' | 'cancel'} result
+   */
+  noteHealEnd(p, result) {
+    p.healEndSeq = ((p.healEndSeq || 0) + 1) % 1000;
+    p.healEnd = `${result}#${p.healEndSeq}`;
+  },
+
   cancelHealForPlayer(p) {
     if (!p || p.healingUntil <= 0) return;
     p.healingUntil = 0;
     p.healingItem = null;
+    this.noteHealEnd(p, 'cancel');
     if (!p.isBot) {
       this.io.to(p.id).emit(S2C.HEAL_CANCELLED, { playerId: p.id });
     }

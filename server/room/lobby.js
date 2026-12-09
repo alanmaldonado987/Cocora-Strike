@@ -376,6 +376,7 @@ export const lobbyMethods = {
       if (this.practice && !p.isBot) this.givePracticeArsenal(p);
       p.healingUntil = 0;
       p.healingItem = null;
+      p.healEnd = '';
       p.reloadingUntil = 0;
       p.reloadWeapon = null;
 

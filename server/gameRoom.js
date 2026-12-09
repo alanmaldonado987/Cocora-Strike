@@ -353,19 +353,22 @@ export class GameRoom {
         if (itemType === 'bandage' && p.bandages > 0 && p.hp < p.maxHp) {
           if (!keepItems) p.bandages -= 1;
           p.hp = Math.min(p.maxHp, p.hp + LOOT_TYPES.bandage.heal);
+          this.noteHealEnd(p, 'done');
           if (!p.isBot) {
             this.io.to(p.id).emit(S2C.PLAYER_HEALED, { hp: p.hp, medkits: p.medkits, bandages: p.bandages, itemType: 'bandage' });
           }
         } else if (itemType === 'medkit' && p.medkits > 0 && p.hp < p.maxHp) {
           if (!keepItems) p.medkits -= 1;
           p.hp = Math.min(p.maxHp, p.hp + LOOT_TYPES.medkit.heal);
+          this.noteHealEnd(p, 'done');
           if (!p.isBot) {
             this.io.to(p.id).emit(S2C.PLAYER_HEALED, { hp: p.hp, medkits: p.medkits, bandages: p.bandages, itemType: 'medkit' });
           }
-        } else if (!p.isBot) {
+        } else {
           // Terminó sin efecto (vida ya llena o sin el objeto): se avisa como cancelada para que el cliente
           // deje de curarse (animación, barra y paso lento) en vez de quedarse esperando
-          this.io.to(p.id).emit(S2C.HEAL_CANCELLED, { playerId: p.id });
+          this.noteHealEnd(p, 'cancel');
+          if (!p.isBot) this.io.to(p.id).emit(S2C.HEAL_CANCELLED, { playerId: p.id });
         }
       }
 
@@ -497,6 +500,8 @@ export class GameRoom {
         breath: Math.round(p.breath ?? SWIM_CONFIG.maxBreath),
         isHealing: p.healingUntil > Date.now(),
         healingItem: p.healingUntil > Date.now() ? p.healingItem : null,
+        // Resultado de la última curación ("done#n" | "cancel#n" | ''): ver playerActions.noteHealEnd
+        healEnd: p.healEnd || '',
         weaponSkins: p.weaponSkins,
         character: p.loadout?.character || 'auto',
         team: p.team || null,

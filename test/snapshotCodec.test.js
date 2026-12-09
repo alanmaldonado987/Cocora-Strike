@@ -37,6 +37,7 @@ function fullPlayer(id, overrides = {}) {
     seat: -1,
     armor: 40,
     emote: 'salsa#1',
+    healEnd: 'done#2',
     ...overrides
   };
 }

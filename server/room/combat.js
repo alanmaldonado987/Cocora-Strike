@@ -564,6 +564,7 @@ export const combatMethods = {
       victim.isSliding = false;
       victim.isCrouching = false;
       victim.isProne = false;
+      if (victim.healingUntil > 0) this.noteHealEnd(victim, 'cancel');
       victim.healingUntil = 0;
       victim.healingItem = null;
       victim.state = PLAYER_STATE.DEAD;

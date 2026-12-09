@@ -900,6 +900,8 @@ const net = new NetworkManager(scene, {
 
   onLootPicked(data) {
     world.removeLootItem(data.lootId);
+    // Otro jugador recogió: su mano izquierda se estira hacia el objeto (tpInteract.js)
+    if (data.playerId && data.playerId !== net.selfId) net.remotePlayers.get(data.playerId)?.avatar?.playInteract?.('loot');
     invalidateHudSensors(hudSensorState);
     if (data.playerId === net.selfId) {
       applyLootedInventory(data);
@@ -963,6 +965,7 @@ const net = new NetworkManager(scene, {
   onGiftOpened(data) {
     const item = world.lootItemsData.get(data.lootId);
     world.openGiftVisual(data.lootId);
+    if (data.playerId && data.playerId !== net.selfId) net.remotePlayers.get(data.playerId)?.avatar?.playInteract?.('gift');
     invalidateHudSensors(hudSensorState);
     if (item) {
       const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);

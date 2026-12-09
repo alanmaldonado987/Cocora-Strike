@@ -2626,6 +2626,8 @@ export const viewmodelMethods = {
    * @param {{ x: number, y: number, z: number, push?: boolean } | null} [target]
    */
   playInteractGesture(kind, target = null) {
+    // El cuerpo también (tercera persona, tpInteract.js: la izquierda hacia la puerta o el objeto)
+    if (this.alive) this.avatar?.playInteract?.(kind);
     if (!this.alive || this.viewMode !== 'first' || this.isSwimming) return 0;
     return this.fpRig.playInteract(kind, target);
   },

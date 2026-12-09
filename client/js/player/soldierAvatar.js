@@ -1354,7 +1354,7 @@ export function createSoldierAvatar(
         holdingRound: deployHands.roundVisible
       });
       // Porro del gesto en la derecha: dedos medio cerrados sobre él (el clip no trae dedos)
-      applyHandGrip(handRigR, GRIP_POSES[cigarProp.visible ? 'cup' : droneHands ? 'fist' : grips.right], dt);
+      applyHandGrip(handRigR, droneHands ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
       applyHandGrip(handRigL, GRIP_POSES[droneHands ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
     }
 
@@ -2194,8 +2194,10 @@ export function createSoldierAvatar(
       // al terminar vuelve cuando los brazos ya salen del baile (emoteBlend), no en la mano aún bailando
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
       const emoteHides = Boolean(emoteSt.action) || st.emoteBlend > EMOTE_WEAPON_BACK_AT;
+      // Con el mando del dron en las manos (tpInteract.js) el arma también va guardada
+      const droneHands = interact.dronePiloting();
       weaponMount.visible =
-        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides && !interact.dronePiloting();
+        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
       // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
       const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
       // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)

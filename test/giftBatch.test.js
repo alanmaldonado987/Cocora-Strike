@@ -123,3 +123,10 @@ test('loot.js: los regalos van al lote; abrir y recoger lo que sale siguen funci
   assert.equal(countOf(w.giftBatcher, 'regalo_1_abierto|0|0'), 0);
   assert.equal(w.lootMeshes.has('x'), true);
 });
+
+test('los regalos lejanos también proyectan sombra (no aparece de golpe a 25 m)', () => {
+  const b = new GiftBatcher(new THREE.Group(), templateOf, glow);
+  b.add('a', 'regalo_1', false, 40, 0, 0, 0);
+  b.update(0.016, { x: 0, z: 0 }, 90);
+  assert.equal(b.batches.get('regalo_1|1|0').castShadow, true);
+});

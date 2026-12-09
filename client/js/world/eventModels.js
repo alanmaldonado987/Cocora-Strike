@@ -115,11 +115,20 @@ function buildTreeTemplate() {
   mergeByMaterial(far, { keep: isTreeStar, colorToVertex: true, keepMaterial: isTreeLight });
   full.removeFromParent();
   far.removeFromParent();
+  // La distancia se mide desde media altura (no desde la base): bajando en paracaídas junto a la estrella, a 100 m de
+  // la base, se ve el completo. El LOD va a esa altura y los dos niveles bajan lo mismo
+  const box = new THREE.Box3().setFromObject(full);
+  const mid = (box.min.y + box.max.y) / 2;
   const lod = new THREE.LOD();
-  lod.name = 'cocora_era_arbol_navidad';
+  lod.position.y = mid;
+  full.position.y -= mid;
+  far.position.y -= mid;
   lod.addLevel(full, 0);
   lod.addLevel(far, TREE_LOD_DISTANCE, 0.06);
-  return lod;
+  const root = new THREE.Group();
+  root.name = 'cocora_era_arbol_navidad';
+  root.add(lod);
+  return root;
 }
 
 function buildMergedEraTemplate(key) {

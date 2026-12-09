@@ -2262,7 +2262,8 @@ onViewportResized = () => {
   // Con reescalado el lienzo sigue al preset y al monitor (DPR) aunque la escala interna esté fijada (?resfija, ?escala)
   if (upscaler) renderer.setPixelRatio(c.pixelRatio);
   if (fixedResolution) return;
-  governor = makeGovernor(quality);
+  // Límites nuevos con los mismos escalones del gobernador (no se pierde lo que ya bajó o subió)
+  governorLimits = limitsOf(quality);
   applyGovernorLevels();
 };
 

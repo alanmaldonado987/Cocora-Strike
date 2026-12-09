@@ -124,7 +124,8 @@ export class GiftBatcher {
     mesh = new THREE.InstancedMesh(part.geometry, part.material, cap);
     mesh.name = `regalos_${id}`;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.castShadow = near; // los lejanos casi no se ven en el mapa de sombras (56 m de semilado)
+    // También los lejanos: la sombra del sol llega a 56 m y sin ella aparecía de golpe al pasar a la versión completa
+    mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.count = 0;

@@ -53,6 +53,8 @@ export function createAvatarWarmGroup() {
  */
 export function addWarmAvatar(group, id, local) {
   const avatar = createVoxelAvatar('-', 0, local, null, id, 'auto');
+  // Venda, rollo, estuche e inyector de curarse (tpHeal.js): su venda medida en este cuerpo y sus materiales, ya
+  avatar.prepareHeal?.();
   const root = avatar.root;
   // Apoyo de la mano izquierda de las armas largas (tpSupport.js; una vez por modelo): si no, se medía con rayos en el
   // primer fotograma con el arma en la mano. Una medida por tramo del calentamiento (avatarWarmPlan: warmTasks), con

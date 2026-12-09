@@ -18,9 +18,14 @@ export const bridgesMethods = {
     for (const br of this.map.bridges || []) br.sectionHp = new Array(BRIDGE_SECTIONS).fill(BRIDGE_SECTION_HP);
   },
 
-  /** Onda expansiva sobre los tramos de los puentes (applyBlast). */
+  /**
+   * Onda expansiva sobre los tramos de los puentes (applyBlast). Devuelve una caja ({ min, max }) por cada puente al
+   * que se le cayó algún tramo, con holgura (todo el puente): el C4 y la Claymore puestos ahí se revisan
+   * (dropUnsupportedCharges).
+   */
   damageBridgesByBlast(x, y, z, cfg) {
     const reach = cfg.radius;
+    const gone = [];
     (this.map.bridges || []).forEach((br, bi) => {
       if (Math.abs(z - br.z) > br.widthHalf + reach || Math.abs(x - br.x) > br.sectionLen / 2 + reach) return;
       if (y < br.deckY - BRIDGE_REACH_Y - reach || y > br.deckY + BRIDGE_REACH_Y + reach) return;
@@ -43,7 +48,12 @@ export const bridgesMethods = {
       // Quien estaba sobre el tramo cae (el piso desapareció): se despierta su física
       for (const p of this.players.values()) if (p.alive && Math.abs(p.z - br.z) <= br.widthHalf + 1) p.onGround = false;
       this.io.emit(S2C.BRIDGE_DAMAGED, { bridge: bi, sections: broken, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, z: Math.round(z * 100) / 100 });
+      // Todo el puente (a lo largo de X) con holgura: vigas y barandas de un tramo pasan del corte, el tablero se arquea
+      const hx = br.sectionLen / 2 + 1;
+      const hz = br.widthHalf + 1;
+      gone.push({ min: [br.x - hx, br.deckY - BRIDGE_REACH_Y - 4, br.z - hz], max: [br.x + hx, br.deckY + BRIDGE_REACH_Y + 6, br.z + hz] });
     });
+    return gone;
   },
 
   /** Tramos caídos de cada puente (para quien entra a la partida): [[puente, [tramos]], ...]. */

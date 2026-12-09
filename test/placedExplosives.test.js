@@ -504,7 +504,7 @@ test('C4: máximo 3 pegados; con el último gastado la ranura sigue (detonador)'
     assert.equal(p.weapons[THROWABLE_WEAPON_ID].unlocked, true, 'la ranura sigue para el detonador');
     assert.equal(p.equipped, THROWABLE_WEAPON_ID);
     assert.equal(p.weaponSkins[THROWABLE_WEAPON_ID], C4);
-    // Se puede volver a elegir el C4 (tecla 9) sin cargas en la mochila mientras haya pegadas
+    // Se puede volver a elegir el C4 (tecla 4) sin cargas en la mochila mientras haya pegadas
     p.weaponSkins = { ...p.weaponSkins, [THROWABLE_WEAPON_ID]: 'v2:granada-humo' };
     room.handleSelectThrowable('p1', C4);
     assert.equal(p.weaponSkins[THROWABLE_WEAPON_ID], C4);

@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 import {
   explosionProfile, explosionLayers, distanceGainDb, airLowpassHz, SPEED_OF_SOUND, impactMaterial, impactSample,
   IMPACT_MATERIALS, casingSample, casingDelaySec, reloadEvents, engineLoopMix, ENGINE_LOOPS, pickVariant, healEvents,
-  SFX_SAMPLES, mechanismAfterShot, brakeTrigger
+  SFX_SAMPLES, mechanismAfterShot, brakeTrigger, droneDownType
 } from '../client/js/audio/sfxRegistry.js';
+import { healCues } from '../client/js/player/healTimeline.js';
 import { planReload } from '../shared/reloadPlan.js';
 import { EXPLOSIVES } from '../shared/config.js';
 
@@ -33,6 +34,18 @@ test('perfil de explosión por tipo: cada explosivo del juego tiene el suyo y lo
   // Armas del Halcón (main): el misil suena a cohete aunque su radio sea de granada; las bombas, a carga grande
   assert.equal(explosionProfile({ type: 'uav_missile', kind: 'frag', r: 6.5 }).id, 'rocket');
   assert.equal(explosionProfile({ type: 'uav_bt500', kind: 'frag', r: 16 }).id, 'heavy');
+  // Drones que caen (a tiros, por el Javelin, por una onda o por su propio misil; el Atlas también al estrellarse): con
+  // chatarra, nunca la granada pelada que les tocaba por su radio de 3 m
+  assert.equal(droneDownType('atlas'), 'drone');
+  assert.equal(droneDownType('halcon'), 'drone_halcon');
+  const atlasDown = explosionProfile({ type: droneDownType('atlas'), kind: 'frag', r: 3 });
+  assert.equal(atlasDown.id, 'drone');
+  assert.equal(atlasDown.extra, 'exp_metal');
+  assert.ok(SFX_SAMPLES.includes(atlasDown.near) && SFX_SAMPLES.includes(atlasDown.extra));
+  assert.equal(explosionProfile({ type: 'drone', kind: 'frag', r: 3.2 }).id, 'drone', 'el choque del Atlas (servidor)');
+  const halconDown = explosionProfile({ type: droneDownType('halcon'), kind: 'frag', r: 3 });
+  assert.equal(halconDown.id, 'vehicle', 'el Halcón, grande y con combustible, como un vehículo');
+  assert.ok(halconDown.gainDb > atlasDown.gainDb);
   // Sin tipo (cañón del avión): por radio; sin nada, la de granada
   assert.equal(explosionProfile({ x: 1, z: 2, r: 9 }).id, 'heavy');
   assert.equal(explosionProfile(null).id, 'grenade');
@@ -205,6 +218,11 @@ test('curación: venda y botiquín con su secuencia dentro de la duración', () 
   for (const e of [...b, ...m]) assert.ok(SFX_SAMPLES.includes(e.name) && e.t >= 0);
   assert.ok(b[b.length - 1].t < 3);
   assert.ok(m[m.length - 1].t < 5);
+  // Es la secuencia de la animación (tarea 20): cada sonido en su gesto y escala con la duración
+  assert.deepEqual(healEvents('medkit', 2000).map((e) => [e.t, e.name]), healCues('medkit', 2000).map((c) => [c.t, c.name]));
+  assert.equal(b.find((e) => e.event === 'tear').name, 'heal_tape');
+  assert.equal(m.find((e) => e.event === 'inject').name, 'heal_inject');
+  assert.ok(Math.abs(healEvents('bandage', 4000).find((e) => e.event === 'tear').t - 2 * healEvents('bandage', 2000).find((e) => e.event === 'tear').t) < 1e-9);
 });
 
 test('variantes: nunca repite la anterior si hay más de una y recorre todas', () => {

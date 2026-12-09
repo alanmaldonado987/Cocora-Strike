@@ -14,12 +14,14 @@ import {
   MOVE_MODE,
   GAME_PHASE,
   WEAPONS,
+  healDurationMs,
   initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
+import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
@@ -712,6 +714,9 @@ const net = new NetworkManager(scene, {
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
+    // Partida nueva: sin la venda de la anterior (primera y tercera persona)
+    localPlayer.fpRig?.clearBandage?.();
+    localPlayer.avatar?.clearBandage?.();
     localPlayer.reloading = false;
     audio.stopPendingSfx?.(); // explosiones, ecos, curación y recarga de la partida anterior
     audio.loadDeferredSamples?.(); // respaldo: lo que la sala no alcanzó a decodificar en sus ratos libres
@@ -935,8 +940,8 @@ const net = new NetworkManager(scene, {
   onDroneDestroyed(data) {
     droneControl.onDestroyed(data);
     world.removeDrone(data.droneId);
-    // Derribado: estalla en el aire (el choque del Atlas ya manda su propia explosión)
-    if (data.reason === 'shot') this.onExplosion({ id: `drone_down_${data.droneId}`, type: 'drone', kind: 'frag', x: data.x, y: data.y, z: data.z, r: 3 });
+    // Derribado: estalla en el aire (el choque del Atlas ya manda su propia explosión); suena según el dron
+    if (data.reason === 'shot') this.onExplosion({ id: `drone_down_${data.droneId}`, type: droneDownType(data.type), kind: 'frag', x: data.x, y: data.y, z: data.z, r: 3 });
   },
 
   /** El Halcón lanzó un arma: zumbido del lanzamiento cerca del dron. */
@@ -1167,6 +1172,8 @@ const net = new NetworkManager(scene, {
       localPlayer.endSlide();
       localPlayer.isVaulting = false;
       localPlayer.cancelClientHeal(false);
+      localPlayer.fpRig?.clearBandage?.();
+      localPlayer.avatar?.clearBandage?.();
       localPlayer.isCrouching = false;
       localPlayer.isProne = false;
       localPlayer.state = PLAYER_STATE.DEAD;
@@ -1254,9 +1261,30 @@ const net = new NetworkManager(scene, {
 
   onHealStarted(data) {
     if (!data || data.playerId === net.selfId) {
-      localPlayer.beginClientHeal(data?.itemType || 'medkit', data?.durationMs || 2000);
-      audio.playBandagingStart(data?.itemType || 'medkit', data?.durationMs || 2000);
+      // Lo que dura la manda el servidor (cada objeto la suya: shared/config.js healDurationMs)
+      const item = data?.itemType || 'medkit';
+      const ms = data?.durationMs || healDurationMs(item);
+      localPlayer.beginClientHeal(item, ms);
+      audio.playBandagingStart(item, ms);
     }
+  },
+
+  // Otro jugador empieza o deja de curarse (a la vez que su animación): su venda o botiquín suena desde donde está;
+  // al dejarlo, si curó (done) lo que suena acaba solo, si la cortó (o murió) se calla
+  onRemoteHeal(entry, on, done = false) {
+    const p = entry?.avatar?.root?.position;
+    if (!on || !p) {
+      audio.endHealAt?.(entry?.id, on ? false : done);
+      return;
+    }
+    const d = Math.hypot(p.x - localPlayer.x, p.y - localPlayer.y, p.z - localPlayer.z);
+    const item = entry.healingItem || 'medkit';
+    audio.playHealAt?.(entry.id, item, healDurationMs(item), d, { x: p.x, y: p.y, z: p.z });
+  },
+
+  // Otro jugador sale de la partida: se calla su curación
+  onRemoteGone(entry) {
+    audio.endHealAt?.(entry?.id, false);
   },
 
   onHealCancelled() {
@@ -1264,6 +1292,7 @@ const net = new NetworkManager(scene, {
   },
 
   onPlayerHealed(data) {
+    localPlayer.healDoneFrame = true; // la animación la da por terminada (venda puesta)
     localPlayer.isHealing = false;
     audio.stopBandaging();
     localPlayer.hp = data.hp;

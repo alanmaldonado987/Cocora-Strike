@@ -22,6 +22,7 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
+import { remoteHealDone } from '../player/healTimeline.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -325,6 +326,7 @@ export class NetworkManager {
 
     for (const [id, entry] of this.remotePlayers.entries()) {
       if (!activeIds.has(id)) {
+        this.callbacks.onRemoteGone?.(entry); // su sonido de curarse, si sonaba
         entry.avatar.root.removeFromParent();
         entry.avatar.dispose?.();
         this.remotePlayers.delete(id);
@@ -397,6 +399,11 @@ export class NetworkManager {
         entry.avatar.setHealth(entry.hp, entry.maxHp);
         entry.equipped = pData.equipped;
         entry.mag = pData.mag;
+        // Curas que lleva (lo último recibido: va por delante de lo que se dibuja; ver applySampledPose)
+        entry.medkits = pData.medkits ?? entry.medkits;
+        entry.bandages = pData.bandages ?? entry.bandages;
+        // Muere o reaparece: sin la venda de antes
+        if (Boolean(pData.alive) !== Boolean(entry.alive)) entry.avatar.clearBandage?.();
         entry.alive = pData.alive;
         // Recarga: el progreso se estima desde que empezó (el servidor solo envía si está recargando)
         if (pData.reloading && !entry.reloading) {
@@ -419,6 +426,11 @@ export class NetworkManager {
       // Modo Equipos: bando y si está reviviendo a un compañero (campos fríos del snapshot)
       entry.team = pData.team || null;
       entry.reviving = Boolean(pData.reviving);
+      // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
+      if (pData.healingItem) {
+        entry.healingItem = pData.healingItem;
+        entry.avatar?.setHealItem?.(pData.healingItem);
+      }
 
       if (!hasTime) entry.buffer.clear();
       entry.buffer.push(t, pData.x, pData.y, pData.z, pData.yaw || 0, pData);
@@ -434,7 +446,22 @@ export class NetworkManager {
     entry.isSliding = Boolean(data.isSliding);
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
-    entry.isHealing = Boolean(data.isHealing);
+    // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
+    const healing = Boolean(data.isHealing);
+    let healDone = false;
+    if (healing) {
+      // Vida y curas del último instante dibujado curándose
+      entry.healHp = data.hp ?? entry.healHp;
+      entry.healItems = (data.medkits ?? 0) + (data.bandages ?? 0);
+    } else if (entry.isHealing) {
+      // Deja de curarse: ¿curó o la cortó? Lo dice lo último recibido (llega antes de lo que se dibuja, ya con la vida
+      // subida o el objeto gastado aunque el servidor quite isHealing un tick antes de curar). Mismo aviso que el
+      // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó)
+      healDone = remoteHealDone(entry);
+      entry.avatar?.setHealDone?.(healDone);
+    }
+    if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing, healDone);
+    entry.isHealing = healing;
     entry.state = data.state;
     entry.vehicleId = data.vehicleId ?? null;
     entry.seat = data.seat ?? -1;

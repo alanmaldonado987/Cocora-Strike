@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import {
-  HEAL_CONFIG,
+  healDurationMs,
   PARACHUTE_CONFIG,
   CABIN_DISEMBARK_MS,
   SIM_DT,
@@ -252,7 +252,7 @@ export class LocalPlayerController {
     this.onGrenadePin = null;
     this.isHealing = false;
     this.healStart = 0;
-    this.healDuration = HEAL_CONFIG.durationMs || 2000;
+    this.healDuration = healDurationMs(null);
     this.healItemType = 'medkit';
     this.healParticleAccum = 0;
     this.shakeTimer = 0;
@@ -336,7 +336,7 @@ export class LocalPlayerController {
     this.onHealRequest?.(preferredType);
   }
 
-  beginClientHeal(itemType = 'medkit', durationMs = 2000) {
+  beginClientHeal(itemType = 'medkit', durationMs = healDurationMs(itemType)) {
     this.isHealing = true;
     this.healItemType = itemType;
     this.healStart = performance.now();
@@ -761,6 +761,9 @@ export class LocalPlayerController {
           (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
         // Modo Equipos: reviviendo a un aliado (lo confirma el servidor) se ve de rodillas con el botiquín
         const revivingPose = Boolean(this.isReviving && this.state === PLAYER_STATE.GROUND);
+        if (this.isHealing) this.avatar.setHealItem?.(this.healItemType); // venda o botiquín (tpHeal.js)
+        // El servidor curó (PLAYER_HEALED): también en tercera persona la curación cuenta como terminada
+        if (this.healDoneFrame) this.avatar.setHealDone?.(true);
         this.avatar.animate(
           this.renderWalkPhase ?? this.walkPhase,
           this.state,
@@ -816,6 +819,10 @@ export class LocalPlayerController {
       isHealing: this.isHealing,
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
       healItem: this.healItemType,
+      healDurationMs: this.healDuration,
+      // El servidor curó (PLAYER_HEALED): terminada aunque el reloj de aquí empezara tarde (fpHeal.js)
+      healDone: this.healDoneFrame === true,
+      alive: this.alive,
       moving: movingHoriz,
       onGround: this.onGround,
       reloading: this.reloading,
@@ -824,6 +831,7 @@ export class LocalPlayerController {
       // Balas en el cargador del arma en mano (el cohete del RPG-7 se ve montado solo si queda uno)
       magAmmo: this.weapons?.[this.equipped]?.mag ?? null
     });
+    this.healDoneFrame = false;
   }
 }
 

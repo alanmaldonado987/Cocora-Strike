@@ -170,6 +170,7 @@ export const BLOCK = {
 
 // Arsenal táctico: 7 armas de fuego, 6 armas pesadas, la ranura de explosivos lanzables y el machete de respaldo inicial.
 // El personaje lleva una de cada grupo (shared/weaponGroups.js): tecla 1 machete, 2 una mano, 3 dos manos / pesada, 4 bombas.
+// El `slot` de cada arma es esa tecla (la barra del HUD; los bots cambian a la de ranura mayor al recoger).
 export const FIREARM_SLOTS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
 export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'];
 export const THROWABLE_WEAPON_ID = 'throwable';
@@ -178,7 +179,7 @@ export const WEAPON_SLOTS = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS, THROWABLE_WE
 export const WEAPONS = {
   fists: {
     id: 'fists',
-    slot: 0,
+    slot: 1,
     name: 'Machete Cafetero',
     magSize: 0,
     fireRateMs: 420,
@@ -195,7 +196,7 @@ export const WEAPONS = {
   },
   pistol: {
     id: 'pistol',
-    slot: 1,
+    slot: 2,
     name: 'Pistola Makarov PM',
     magSize: 15,
     startAmmo: 30,
@@ -249,7 +250,7 @@ export const WEAPONS = {
   },
   smg: {
     id: 'smg',
-    slot: 4,
+    slot: 3,
     name: 'Subfusil HK MP5',
     magSize: 32,
     startAmmo: 64,
@@ -267,7 +268,7 @@ export const WEAPONS = {
   },
   assault_rifle: {
     id: 'assault_rifle',
-    slot: 5,
+    slot: 3,
     name: 'Carabina M4A1',
     magSize: 30,
     startAmmo: 60,
@@ -285,7 +286,7 @@ export const WEAPONS = {
   },
   rifle: {
     id: 'rifle',
-    slot: 6,
+    slot: 3,
     name: 'Fusil AK-47',
     magSize: 30,
     startAmmo: 60,
@@ -303,7 +304,7 @@ export const WEAPONS = {
   },
   sniper: {
     id: 'sniper',
-    slot: 7,
+    slot: 3,
     name: 'Francotirador AWM .338',
     magSize: 5,
     startAmmo: 15,
@@ -324,7 +325,7 @@ export const WEAPONS = {
   // proyectil que explota (ver EXPLOSIVES). `ownReserve`: su munición no sale de la reserva común sino de la propia.
   lmg_m60: {
     id: 'lmg_m60',
-    slot: 8,
+    slot: 3,
     name: 'Ametralladora M249',
     magSize: 100,
     startAmmo: 100,
@@ -342,7 +343,7 @@ export const WEAPONS = {
   },
   hmg_m2: {
     id: 'hmg_m2',
-    slot: 8,
+    slot: 3,
     name: 'Ametralladora M2 .50',
     deploy: 'tripod', // solo se dispara emplazada sobre su trípode
     magSize: 50,
@@ -361,7 +362,7 @@ export const WEAPONS = {
   },
   rocket_launcher: {
     id: 'rocket_launcher',
-    slot: 8,
+    slot: 3,
     name: 'Lanzacohetes RPG-7',
     magSize: 1,
     startAmmo: 3,
@@ -383,7 +384,7 @@ export const WEAPONS = {
   // (lockOn, client/js/player/javelinLock.js); el misil sube y cae desde arriba sobre el punto o el jugador fijado
   javelin: {
     id: 'javelin',
-    slot: 8,
+    slot: 3,
     name: 'Lanzamisiles Javelin',
     magSize: 1,
     startAmmo: 2,
@@ -405,7 +406,7 @@ export const WEAPONS = {
   },
   mortar_60mm: {
     id: 'mortar_60mm',
-    slot: 8,
+    slot: 3,
     name: 'Mortero 60 mm',
     magSize: 1,
     startAmmo: 4,
@@ -427,7 +428,7 @@ export const WEAPONS = {
   },
   tatuco: {
     id: 'tatuco',
-    slot: 8,
+    slot: 3,
     name: 'Tatuco (mortero artesanal)',
     magSize: 1,
     startAmmo: 3,
@@ -452,7 +453,7 @@ export const WEAPONS = {
   // (weaponSkins.throwable) y la cantidad de cada tipo vive en el inventario `throwables` del jugador.
   throwable: {
     id: 'throwable',
-    slot: 9,
+    slot: 4,
     name: 'Explosivo lanzable',
     magSize: 0,
     throwable: true,
@@ -678,9 +679,22 @@ export function computeFallDamage(fallDistance, cfg = FALL_DAMAGE_CONFIG) {
 }
 
 export const HEAL_CONFIG = {
-  durationMs: 2000,    // 2.0 segundos canalizados aplicando botiquín o venda
-  moveSpeedMult: 0.45  // Velocidad reducida durante el vendaje
+  durationMs: 2000,    // respaldo (objeto desconocido); cada objeto tiene la suya en durationByItem
+  // Canalizado por objeto (ms): la venda da sus vueltas y el botiquín se abre, se pincha y se cierra sin prisa
+  durationByItem: Object.freeze({ bandage: 3000, medkit: 4000 }),
+  moveSpeedMult: 0.45  // Velocidad reducida durante el vendaje (toda la curación)
 };
+
+/**
+ * Lo que dura curarse con `item` ('bandage' | 'medkit'; ms). El servidor la usa para healingUntil y la envía en
+ * HEAL_STARTED; el cliente, para los avatares de los demás y como respaldo.
+ * @param {string | null | undefined} item
+ * @returns {number}
+ */
+export function healDurationMs(item) {
+  const byItem = /** @type {Record<string, number>} */ (HEAL_CONFIG.durationByItem);
+  return (item && byItem[item]) || HEAL_CONFIG.durationMs || 2000;
+}
 
 export const SLIDE_CONFIG = {
   durationSec: 0.9,

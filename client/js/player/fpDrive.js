@@ -105,7 +105,7 @@ export const fpDriveMethods = {
       return true;
     }
     if (this.arms) this.arms.root.visible = false;
-    if (this.healProps) this.healProps.visible = false;
+    this.hideHealProps?.();
     this._driveExit = -1; // (de vuelta a los mandos a media salida)
     if (!this._driveArmsShown) {
       this._driveArmsShown = true;

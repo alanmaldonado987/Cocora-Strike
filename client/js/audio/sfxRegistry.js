@@ -10,6 +10,7 @@
 // Los disparos (shot_*) siguen en shotMix.js: la fase B (Sonniss) solo cambia sus fuentes.
 
 import { MAG_RELOAD_PHASES } from '../../../shared/reloadPlan.js';
+import { healCues } from '../player/healTimeline.js';
 
 /** Velocidad del sonido (m/s): una explosión a 340 m se oye un segundo después de verla. */
 export const SPEED_OF_SOUND = 343;
@@ -43,6 +44,8 @@ export const EXPLOSION_PROFILES = Object.freeze({
   tatuco: P('tatuco', 'exp_mortar', 0, { pitch: 1.07 }),
   vehicle: P('vehicle', 'exp_heavy', 3.5, { pitch: 0.92, extra: 'exp_metal' }),
   heavy: P('heavy', 'exp_heavy', 2.5),
+  // Dron pequeño (Atlas) derribado o estrellado: un estallido de granada algo más agudo con chatarra encima
+  drone: P('drone', 'exp_grenade', 0.5, { pitch: 1.08, extra: 'exp_metal' }),
   // La aturdidora es una carga pequeña: de lejos un estallido seco y corto, nunca el "bum" grave de las demás
   stun: P('stun', 'exp_stun', -1, { maxHear: 350, far: 'exp_stun_far', echoDb: -24 })
 });
@@ -62,8 +65,20 @@ const TYPE_PROFILE = Object.freeze({
   uav_missile: 'rocket',
   uav_gbu12: 'heavy',
   uav_bt500: 'heavy',
-  vehicle: 'vehicle'
+  vehicle: 'vehicle',
+  // Drones que caen (droneDownType): el Atlas con su perfil; el Halcón, grande y con combustible, como un vehículo
+  drone: 'drone',
+  drone_halcon: 'vehicle'
 });
+
+/**
+ * Tipo del evento de explosión de un dron que cae (main.js onDroneDestroyed): 'drone' (el Atlas; el servidor manda el
+ * mismo tipo cuando se estrella) o 'drone_halcon'.
+ * @param {string | undefined} droneType 'atlas' o 'halcon' (shared/drones.js)
+ */
+export function droneDownType(droneType) {
+  return droneType === 'halcon' ? 'drone_halcon' : 'drone';
+}
 
 /**
  * Perfil de una explosión a partir del evento del servidor ({ type, kind, r }). Sin tipo (cañón del avión): por radio.
@@ -330,29 +345,20 @@ export function brakeTrigger(prevSpeed, speed, dt) {
 
 // ==================== CURACIÓN ====================
 
+/** Distancia (m) a la que se oye curarse a otro jugador. */
+export const HEAL_HEAR_M = 30;
+
 /**
- * Secuencia de la curación: venda (tela y cinta) o botiquín (cremallera, tela, cinta e inyector).
+ * Secuencia de la curación: la misma historia que la animación (player/healTimeline.js, tarea 20), así cada sonido
+ * cae en su gesto. Venda: tela al guardar el arma y sacar el rollo, una por vuelta, cinta al cortar y al apretar,
+ * tela al guardar. Botiquín: tela, cremallera al abrir, tela al sacar el inyector, el inyector, cremallera al cerrar
+ * y tela. Escala con la duración (HEAL_CONFIG.durationMs).
  * @param {string} itemType 'bandage' | 'medkit'
  * @param {number} durationMs
+ * @returns {{ t: number, name: string, event: string }[]}
  */
 export function healEvents(itemType, durationMs = 2000) {
-  const d = Math.max(0.8, (durationMs || 2000) / 1000);
-  if (itemType === 'bandage') {
-    return [
-      { t: 0, name: 'heal_cloth' },
-      { t: 0.18 * d, name: 'heal_tape' },
-      { t: 0.45 * d, name: 'heal_cloth' },
-      { t: 0.62 * d, name: 'heal_tape' },
-      { t: 0.84 * d, name: 'heal_cloth' }
-    ];
-  }
-  return [
-    { t: 0, name: 'heal_zip' },
-    { t: 0.3 * d, name: 'heal_cloth' },
-    { t: 0.48 * d, name: 'heal_tape' },
-    { t: 0.68 * d, name: 'heal_inject' },
-    { t: 0.85 * d, name: 'heal_cloth' }
-  ];
+  return healCues(itemType === 'bandage' ? 'bandage' : 'medkit', durationMs);
 }
 
 // ==================== VARIANTES ====================

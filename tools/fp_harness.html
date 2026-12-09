@@ -1151,6 +1151,136 @@ window.drivePerf = async (cfg) => {
   return { withArms: a, worldOnly: b, calls: renderer.info.render.calls, type: e.type, gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?' };
 };
 // Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable
+// Curarse (tarea 20) a pasos fijos de 1/60 s: item 'bandage' | 'medkit', dur (s, la del servidor), shots = s desde que
+// empieza (PNG <name>_t<ms>; pasado dur, el arma volviendo), cancelAt (s: se corta ahí), moving, character (ropa de los
+// brazos), view 'fp' | 'side' | 'sideR' | 'top' | 'front' (cámara de revisión alrededor de las manos: d, cx, cy, cz).
+// Devuelve los avisos de sonido que disparó (rig.onHealCue) y el estado en cada captura.
+window.healSeq = async (cfg) => {
+  const { item = 'bandage', weapon = 'assault_rifle', dur = 2, shots = [], view = 'fp', d = 0.9, cx = 0, cy = -0.22, cz = -0.38 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
+  rig.setLowDetail(false);
+  rig.setWeapon('fists', true);
+  rig.setWeapon(weapon, true);
+  const packRig = await rig.whenPackReady(weapon);
+  rig.showPack(packRig);
+  if (rig._noPackArms) { rig.packArms = rig._noPackArms; rig._noPackArms = null; }
+  await rig.ensurePackArms();
+  rig.setSight(weapon, 'iron');
+  rig.scopeOverlay = false;
+  Object.assign(info, { visible: true, aimingZoom: false, sprinting: false, moving: !!cfg.moving, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, healProgress: 0, healItem: item, healDurationMs: dur * 1000, magAmmo: null, alive: true });
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.rotation.set(cfg.pitch || 0, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  const cues = [];
+  rig.onHealCue = (c, it) => cues.push([+(t).toFixed(3), it, c.event, c.name]);
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  const pngs = [];
+  const states = [];
+  const end = Math.max(...shots, dur) + 0.05;
+  let t = 0;
+  let healing = true;
+  const perf = [];
+  const perfHeal = [];
+  const perfIdle = [];
+  for (let i = 0; t <= end; i++) {
+    t = i * dt;
+    if (cfg.cancelAt !== undefined && t >= cfg.cancelAt) healing = false;
+    info.isHealing = healing && t < dur;
+    info.healProgress = info.isHealing ? t / dur : 0;
+    const t0 = performance.now();
+    rig.update(dt, info);
+    perf.push(performance.now() - t0);
+    (info.isHealing ? perfHeal : t > dur + 0.6 ? perfIdle : []).push(performance.now() - t0);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      renderer.autoClear = true;
+      if (view === 'fp') { drawWorld(); rig.render(renderer); }
+      else {
+        if (view === 'side') sideCam.position.set(cx - d, cy, cz);
+        else if (view === 'sideR') sideCam.position.set(cx + d, cy, cz);
+        else if (view === 'top') sideCam.position.set(cx, cy + d, cz);
+        else sideCam.position.set(cx, cy + 0.15, cz + d);
+        sideCam.up.set(0, view === 'top' ? 0 : 1, view === 'top' ? -1 : 0); sideCam.lookAt(cx, cy, cz); sideCam.fov = 40; sideCam.updateProjectionMatrix();
+        rig.camera.add(sideCam); rig.camera.updateMatrixWorld(true);
+        renderer.setClearColor('#cfd8e3'); renderer.render(rig.scene, sideCam);
+        rig.camera.remove(sideCam);
+      }
+      pngs.push(['t' + String(Math.round(s * 1000)).padStart(4, '0'), renderer.domElement.toDataURL('image/png')]);
+      const st = { t: +s.toFixed(3), mode: rig._healSt?.mode, phase: rig._healSmp?.phase, lower: +(rig.healLower || 0).toFixed(2), hide: !!rig.healHide, equip: +rig.equipBlend.toFixed(2) };
+      // dbg: muñecas, rollo / estuche / inyector en la cámara del arma (m)
+      if (cfg.dbg && rig.packArms && rig._healProps) {
+        const pa = rig.packArms, hp = rig._healProps, cl = (o) => rig.camera.worldToLocal(o.getWorldPosition(new THREE.Vector3())).toArray().map((v) => +v.toFixed(3));
+        Object.assign(st, { ls: cl(pa.bones.get('LeftArm')), rs: cl(pa.bones.get('RightArm')), lw: cl(pa.leftHand), le: cl(pa.bones.get('LeftForeArm')), rw: cl(pa.rightHand), re: cl(pa.bones.get('RightForeArm')), roll: hp.roll.visible ? hp.roll.position.toArray().map((v) => +v.toFixed(3)) : null, kit: hp.kit.visible ? hp.kit.position.toArray().map((v) => +v.toFixed(3)) : null, wrap: +hp.wrap.userData.amount.toFixed(2) });
+      }
+      states.push(st);
+    }
+  }
+  perf.sort((a, b) => a - b);
+  rig.onHealCue = null;
+  // sheet: todas las capturas en una hoja (cols columnas, a la mitad de tamaño) con su tiempo
+  if (cfg.sheet) {
+    const cols = cfg.cols || 4, tw = W / 2, th = H / 2, rows = Math.ceil(pngs.length / cols);
+    const cv = document.createElement('canvas'); cv.width = tw * cols; cv.height = th * rows;
+    const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+    for (let k = 0; k < pngs.length; k++) {
+      const img = new Image(); img.src = pngs[k][1]; await img.decode();
+      const x = (k % cols) * tw, y = Math.floor(k / cols) * th;
+      g.drawImage(img, x, y, tw, th);
+      g.fillStyle = '#ff0'; g.font = '16px monospace'; g.fillText(`${pngs[k][0]} ${states[k].phase}`, x + 6, y + 18);
+    }
+    pngs.length = 0; pngs.push(['sheet', cv.toDataURL('image/png')]);
+  }
+  const med = (a) => (a.length ? +a.sort((x, y) => x - y)[a.length >> 1].toFixed(3) : null);
+  return { cues, states, msMedian: +perf[perf.length >> 1].toFixed(3), msP95: +perf[Math.floor(perf.length * 0.95)].toFixed(3), msHealMedian: med(perfHeal), msIdleMedian: med(perfIdle), pngs };
+};
+// Curarse en tercera persona (tarea 20): el avatar con el arma, isHealing durante dur (s) con item; shots = s desde que
+// empieza (hoja si sheet); mode: 'idle' | 'crouch_idle' | 'prone_idle' | 'walk'; yaw / dist / h / lookY: cámara;
+// cancelAt: se corta ahí; pitch: mirada del avatar.
+window.tpHealSeq = async (cfg) => {
+  const { weapon = 'assault_rifle', item = 'bandage', dur = 2, shots = [], mode = 'idle', yaw = 0.6, dist = 2.2, h = 1.3, pitch = -0.05 } = cfg;
+  if (tp && tp.character !== (cfg.character || 'auto')) { world.remove(tp.root); tp = null; }
+  if (!tp) { tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto'); tp.character = cfg.character || 'auto'; world.add(tp.root); }
+  tp.setWeapon(weapon);
+  tp.setHealItem(item);
+  const dt = 1 / 60;
+  const crouch = mode === 'crouch_idle';
+  const speed = mode === 'walk' ? 1.4 : 0;
+  for (let i = 0; i < 40; i++) tp.animate(i * 0.1, 'ground', weapon, pitch, mode, dt, false, crouch, false, speed, -1, null);
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
+  const pngs = [], states = [], tperf = [], tidle = [];
+  const end = Math.max(...shots, dur) + 0.02;
+  let walk = 4;
+  for (let i = 0; i * dt <= end; i++) {
+    const t = i * dt;
+    const healing = t < dur && !(cfg.cancelAt !== undefined && t >= cfg.cancelAt);
+    walk += dt * speed * 1.4;
+    const t0 = performance.now();
+    tp.animate(walk, 'ground', weapon, pitch, mode, dt, false, crouch, healing, speed, -1, null);
+    (healing ? tperf : tidle).push(performance.now() - t0);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      cam.fov = cfg.fov ?? 40;
+      const a = cfg.camYaw ?? 0;
+      cam.position.set(Math.sin(a) * dist, h, -3 + Math.cos(a) * dist); cam.lookAt(0, cfg.lookY ?? h * 0.75, -3); cam.updateProjectionMatrix();
+      renderer.autoClear = true; renderer.setClearColor('#9ec9ee'); renderer.render(world, cam);
+      pngs.push(['t' + String(Math.round(s * 1000)).padStart(4, '0'), renderer.domElement.toDataURL('image/png')]);
+      states.push({ t: +s.toFixed(3), phase: healing ? 'heal' : 'off' });
+    }
+  }
+  if (cfg.sheet) {
+    const cols = cfg.cols || 4, tw = W / 2, th = H / 2, rows = Math.ceil(pngs.length / cols);
+    const cv = document.createElement('canvas'); cv.width = tw * cols; cv.height = th * rows;
+    const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+    for (let k = 0; k < pngs.length; k++) {
+      const img = new Image(); img.src = pngs[k][1]; await img.decode();
+      const x = (k % cols) * tw, y = Math.floor(k / cols) * th;
+      g.drawImage(img, x, y, tw, th);
+      g.fillStyle = '#ff0'; g.font = '16px monospace'; g.fillText(`${pngs[k][0]} ${states[k].phase}`, x + 6, y + 18);
+    }
+    pngs.length = 0; pngs.push(['sheet', cv.toDataURL('image/png')]);
+  }
+  const med = (a) => (a.length ? +[...a].sort((x, y) => x - y)[a.length >> 1].toFixed(3) : null);
+  return { states, msHealMedian: med(tperf), msHealMax: tperf.length ? +Math.max(...tperf).toFixed(2) : null, msIdleMedian: med(tidle), pngs };
+};
 // Armas pesadas en tercera persona (tarea 18) a pasos fijos de 1/60 s: el avatar con el arma, una línea de tiempo de
 // sucesos y capturas. events: [[s, 'mode', 'deployed'|'idle'], [s, 'pitch', rad], [s, 'fire'], [s, 'reload', ms],
 // [s, 'loaded', bool], [s, 'mag', n], [s, 'elev', grados] (tubo del mortero), [s, 'blast'] (sale la granada del mortero:

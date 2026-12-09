@@ -6,6 +6,7 @@
 
 import { PLAYER_STATE, raycastVoxels, EXPLOSIVES } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
+import { claymoreDamageFactor } from '../../shared/placedExplosives.js';
 import {
   DRONE_TYPES,
   DRONE_KILL_BONUS_TEST,
@@ -317,12 +318,16 @@ export const dronesMethods = {
     if (owner) this.sendDroneItems(owner, msg);
   },
 
-  /** Onda expansiva sobre los drones (applyBlast). */
-  blastDrones(x, y, z, cfg, owner) {
+  /**
+   * Onda expansiva sobre los drones (applyBlast). yaw (Claymore): el mismo cono delante y rebufo cerca que a los
+   * jugadores (claymoreDamageFactor); un dron detrás o a un lado, lejos, no recibe nada.
+   */
+  blastDrones(x, y, z, cfg, owner, yaw = null) {
     for (const d of [...(this.drones?.values() || [])]) {
       const dist = Math.max(0, Math.hypot(d.x - x, d.y - y, d.z - z) - DRONE_TYPES[d.type].radius);
       if (dist > cfg.radius) continue;
-      this.damageDrone(d, cfg.damage * (1 - 0.8 * (dist / cfg.radius)), owner ? owner.id : null);
+      const k = yaw === null ? 1 - 0.8 * (dist / cfg.radius) : claymoreDamageFactor(cfg, yaw, d.x - x, d.z - z, dist);
+      if (k > 0) this.damageDrone(d, cfg.damage * k, owner ? owner.id : null);
     }
   },
 

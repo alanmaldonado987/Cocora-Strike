@@ -53,7 +53,7 @@ export const fpMountMethods = {
       return true;
     }
     if (this.arms) this.arms.root.visible = false;
-    if (this.healProps) this.healProps.visible = false;
+    this.hideHealProps?.();
     // Al salir lo recoge endDrive (viewmodel.update): fuera los brazos y el arma de la mano sube desde abajo
     this._driveArmsShown = true;
     const reach = Math.max(0, Math.min(1, info.mount.blend));

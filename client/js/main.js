@@ -74,6 +74,7 @@ import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource } from './world/cocoraAssets.js';
+import { preloadEventLods } from './world/eventModels.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
@@ -157,6 +158,8 @@ const preloadJobs = [
   nextSeedPromise,
   preloadExternalModelAssets(),
   preloadCocoraModels(),
+  // Versiones lejanas del evento de Navidad (árbol de la plaza): sin texturas, usan las del modelo completo
+  preloadEventLods(),
   // Miras y silenciador GLB: antes del primer arma en mano, del botín del suelo y de la armería
   preloadAttachmentModels(),
   preloadUnityNature(),

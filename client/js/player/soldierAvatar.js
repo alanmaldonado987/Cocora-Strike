@@ -112,7 +112,8 @@ const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };
  * seguir del todo la mirada (M2_CARRY_PITCH de ella). El modelo tiene el cañón subido M2_BARREL_UP rad en su propio marco
  * (está hecho para apoyarse en el suelo con su trípode); llevada se gira para que el cañón quede a nivel y algo más
  * hacia abajo (M2_CARRY_DOWN), con las patas colgando. La derecha en la empuñadura; la izquierda encima del cajón
- * (M2_CARRY_LEFT, espacio del arma), la palma hacia abajo, como quien carga el arma en brazos.
+ * (M2_CARRY_LEFT, espacio del arma), la palma hacia abajo, como quien carga el arma en brazos. El giro, la empuñadura y
+ * el apoyo de encima son del modelo GLB (userData.isEraModel); con la M2 procedural de respaldo solo cambia dónde va.
  */
 const M2_CARRY_HOLD = { x: -0.12, y: -0.27, z: 0.24 };
 const M2_CARRY_PITCH = 0.3;
@@ -1154,7 +1155,8 @@ export function createSoldierAvatar(
     // y el arma se corre para que su empuñadura de pistola (userData.gripPos) quede dentro de ese puño
     const gripPos = tpl.fistR && !inFist ? weapon?.userData?.gripPos : null;
     if (weapon) {
-      const m2 = st.activeWeapon === 'hmg_m2';
+      // (el giro, la empuñadura y el apoyo de encima son los del modelo GLB; la M2 procedural de respaldo, como siempre)
+      const m2 = st.activeWeapon === 'hmg_m2' && Boolean(weapon.userData.isEraModel);
       if (gripPos) weapon.position.copy(gripPos).negate();
       else if (m2 && tpl.fistR) weapon.position.copy(M2_GRIP).applyQuaternion(_m2CarryQ).negate();
       else weapon.position.set(0, 0, 0);
@@ -1217,7 +1219,7 @@ export function createSoldierAvatar(
       const rw = st.reloadHandMix;
       const orientLeft = rw < 1 && tpl.leftHandRel;
       _pA.set(0, 0, 0);
-      const m2Top = st.activeWeapon === 'hmg_m2';
+      const m2Top = st.activeWeapon === 'hmg_m2' && Boolean(weapon.userData.isEraModel);
       if (orientLeft) {
         weapon.getWorldQuaternion(_qb);
         if (m2Top) _qb.multiply(_qOverTop);

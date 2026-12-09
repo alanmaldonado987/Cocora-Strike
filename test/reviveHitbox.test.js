@@ -140,3 +140,18 @@ test('servidor: muerto o fuera del suelo, la caja vuelve a la raíz de golpe', (
     assert.equal(a1.reviveShiftX, 0);
   });
 });
+
+test('cliente: si un remoto reanima se toma de lo que se dibuja (interpolado), no de lo último recibido', async () => {
+  const { applyRemoteReviveDrawn } = await import('../client/js/net/remoteAvatarState.js');
+  const entry = {};
+  applyRemoteReviveDrawn(entry, { reviving: 'a2' });
+  assert.deepEqual(entry, { reviving: true, revivingId: 'a2' });
+  applyRemoteReviveDrawn(entry, { reviving: true });
+  assert.deepEqual(entry, { reviving: true, revivingId: null }, 'servidor anterior (booleano)');
+  applyRemoteReviveDrawn(entry, { reviving: null });
+  assert.equal(entry.reviving, false);
+  const net = fs.readFileSync(new URL('../client/js/net/network.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(net, /applySampledPose\(entry, data\) \{\n\s*if \(!data\) return;\n\s*applyRemoteReviveDrawn\(entry, data\);/);
+  assert.match(net, /if \(entry\.reviving === undefined\) applyRemoteReviveDrawn\(entry, pData\);/, 'lo recibido solo la primera vez');
+  assert.doesNotMatch(net, /entry\.reviving = Boolean\(pData\.reviving\)/);
+});

@@ -22,8 +22,8 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
-import { hideRemoteAvatar, showRemoteAvatar, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn } from './remoteAvatarState.js';
-import { reviveTargetIdOf, syncReviveTarget } from '../player/reviveTarget.js';
+import { hideRemoteAvatar, showRemoteAvatar, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
+import { syncReviveTarget } from '../player/reviveTarget.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -432,11 +432,11 @@ export class NetworkManager {
           entry.avatar.setWeaponSkins?.(pData.weaponSkins);
         }
       }
-      // Modo Equipos: bando y si está reviviendo a un compañero (campos fríos del snapshot)
+      // Modo Equipos: bando (campo frío del snapshot). Si está reviviendo a un compañero se toma de lo que se dibuja
+      // (applySampledPose), no de lo último recibido: así empieza y acaba a la vez que su posición dibujada, en el mismo
+      // instante al que el servidor rebobina su caja de impacto acercada (shared/revive.js)
       entry.team = pData.team || null;
-      entry.reviving = Boolean(pData.reviving);
-      // (a quién: el id del compañero; servidores anteriores solo mandaban si se reanimaba)
-      entry.revivingId = reviveTargetIdOf(pData.reviving);
+      if (entry.reviving === undefined) applyRemoteReviveDrawn(entry, pData);
       // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
       if (pData.healingItem) {
         entry.healingItem = pData.healingItem;
@@ -451,6 +451,7 @@ export class NetworkManager {
   // Copia el estado de animación del snapshot interpolado, para que pose y posición coincidan
   applySampledPose(entry, data) {
     if (!data) return;
+    applyRemoteReviveDrawn(entry, data);
     entry.pitch = data.pitch || 0;
     entry.animWalk = data.animWalk || 0;
     entry.moveMode = data.moveMode || MOVE_MODE.IDLE;

@@ -6,6 +6,7 @@
 //   - el resultado de la curación de los demás (healEnd del servidor; healTimeline.remoteHealDone).
 
 import { remoteHealDone, healEndVerdict } from '../player/healTimeline.js';
+import { reviveTargetIdOf } from '../player/reviveTarget.js';
 
 /**
  * El avatar deja de animarse (oculto): lo que quedaba de su gesto se quita ya (soldierAvatar.suspend), una sola vez.
@@ -30,6 +31,18 @@ export function showRemoteAvatar(entry) {
   if (!entry.avatarSuspended) return;
   entry.avatarSuspended = false;
   entry.avatar.setEmote?.(entry.emote || '');
+}
+
+/**
+ * Si reanima y a quién (campo `reviving` del snapshot: el id del compañero, o un booleano de servidores anteriores) según
+ * lo que se dibuja de él (snapshot interpolado), no lo último recibido: la pose de rodillas y el cuerpo acercado
+ * (shared/revive.js) empiezan y acaban a la vez que su posición dibujada, como la caja de impacto rebobinada del servidor.
+ * @param {any} entry
+ * @param {any} data
+ */
+export function applyRemoteReviveDrawn(entry, data) {
+  entry.reviving = Boolean(data.reviving);
+  entry.revivingId = reviveTargetIdOf(data.reviving);
 }
 
 /** Gesto del snapshot ("id#n" o ''): se guarda y, si el avatar se anima, se le da. @param {any} entry @param {unknown} value */

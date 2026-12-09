@@ -2034,21 +2034,23 @@ export class FirstPersonWeaponRig {
   }
 
   /**
-   * Si la mano no llega al punto de agarre con el brazo estirado, se adelanta el hombro (fuera de cámara) lo que falte:
-   * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
-   */
-  /**
    * Hombro izquierdo de los brazos del pack: primero fuera de la vista (con el puño alto, molotov por el cuello, mortero y
-   * tatuco por el tubo, quedaba delante de la cámara) y después adelantado lo que le falte al brazo para llegar a
-   * `target`: al revés, bajarlo después podía dejar la mano corta del RPG-7, del Javelin o del C4 a dos manos.
+   * tatuco por el tubo, quedaba delante de la cámara), después adelantado lo que le falte al brazo para llegar a
+   * `target` (bajarlo después podía dejar la mano corta del RPG-7, del Javelin o del C4 a dos manos) y otra vez fuera de
+   * la vista por si al adelantarlo volvió a entrar.
    * @param {any} arms
    * @param {THREE.Vector3} target
    */
   placeLeftShoulder(arms, target) {
     keepShoulderBelow(arms.bones, 'Left', this.camera, FP_SHOULDER_MAX_Y, FP_SHOULDER_SLOPE, FP_SHOULDER_FADE);
     this.extendReach('Left', arms.leftHand, target, arms);
+    keepShoulderBelow(arms.bones, 'Left', this.camera, FP_SHOULDER_MAX_Y, FP_SHOULDER_SLOPE, FP_SHOULDER_FADE);
   }
 
+  /**
+   * Si la mano no llega al punto de agarre con el brazo estirado, se adelanta el hombro (fuera de cámara) lo que falte:
+   * así la mano de apoyo agarra el guardamanos aunque el arma quede lejos (cadera, carrera, armas largas).
+   */
   extendReach(prefix, hand, target, arms = this.arms) {
     extendReach(arms.bones, prefix, hand, target, MAX_SHOULDER_REACH);
   }

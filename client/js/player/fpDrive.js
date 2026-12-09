@@ -18,7 +18,7 @@
 
 import * as THREE from 'three';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
-import { driveKindFor, handGrips, stepDriveBlend, driveReach, stepDriveExit, driveBlendAfterExit } from '../world/vehicleControls.js';
+import { driveKindFor, handGrips, stepDriveBlend, driveReach, stepDriveExit, driveBlendAfterExit, driveFovOnReturn } from '../world/vehicleControls.js';
 
 /**
  * Articulación del hombro de cada brazo en el marco del rig de brazos (los ojos en el origen, x a la derecha, y arriba,
@@ -108,7 +108,12 @@ export const fpDriveMethods = {
     this.hideHealProps?.();
     // De vuelta a los mandos a media salida: las manos suben desde donde iban, no saltan al volante
     const back = driveBlendAfterExit(this._driveExit ?? -1);
-    if (back !== null) this._driveBlend = back;
+    if (back !== null) {
+      this._driveBlend = back;
+      // y el campo de visión pasa del que llevaba la salida al de conducir mientras suben (driveFovOnReturn)
+      this._driveFovFrom = this.camera.fov;
+      this._driveReach0 = driveReach(back);
+    }
     this._driveExit = -1;
     if (!this._driveArmsShown) {
       this._driveArmsShown = true;
@@ -116,9 +121,12 @@ export const fpDriveMethods = {
     }
     this._driveBlend = stepDriveBlend(this._driveBlend, dt, true);
     const reach = driveReach(this._driveBlend);
-    // Misma proyección que la cámara del juego: lo que está en el mundo cae en pantalla donde se dibuja
-    if (this.camera.fov !== cam.fov) {
-      this.camera.fov = cam.fov;
+    // Misma proyección que la cámara del juego: lo que está en el mundo cae en pantalla donde se dibuja (al volver a
+    // media salida, desde el campo de visión que llevaba, sin saltar)
+    const fov = driveFovOnReturn(this._driveFovFrom ?? null, cam.fov, reach, this._driveReach0 ?? 1);
+    if (reach >= 1) this._driveFovFrom = null;
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
@@ -247,6 +255,7 @@ export const fpDriveMethods = {
     this._driveArmsShown = false;
     this._driveBlend = 0;
     this._driveExit = -1;
+    this._driveFovFrom = null;
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

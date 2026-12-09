@@ -1057,6 +1057,11 @@ window.driveShot = async (cfg) => {
   } else if (phase === 'exit') {
     for (let i = 0; i < steps; i++) tick(true);
     for (let i = 0; i < Math.round(t * 60); i++) tick(false);
+  } else if (phase === 'reenter') {
+    // Bajar t s y volver a subir t2 s (a media salida: las manos y el campo de visión vuelven desde donde iban)
+    for (let i = 0; i < steps; i++) tick(true);
+    for (let i = 0; i < Math.round(t * 60); i++) tick(false);
+    for (let i = 0; i < Math.round((cfg.t2 || 0) * 60); i++) tick(true);
   } else {
     for (let i = 0; i < steps; i++) tick(true);
   }
@@ -1120,6 +1125,17 @@ window.driveShot = async (cfg) => {
   drawWorld();
   rig.render(renderer);
   return { vmFov: rig.camera.fov, view: rig._fpView };
+};
+// Volver a subir a media salida (phase 'reenter'): una captura por cada t2 de shots, con el campo de visión de los brazos
+window.driveReenterSeq = async (cfg) => {
+  const pngs = [], labels = [], fovs = [];
+  for (const t2 of cfg.shots || [0, 1 / 60, 0.05, 0.1, 0.2, 0.4]) {
+    const r = await window.driveShot({ ...cfg, phase: 'reenter', t2 });
+    pngs.push(renderer.domElement.toDataURL('image/png'));
+    fovs.push(+r.vmFov.toFixed(2));
+    labels.push(`${cfg.tag ? cfg.tag + ' ' : ''}baja ${cfg.t}s, sube +${(t2 * 1000).toFixed(0)}ms fov ${r.vmFov.toFixed(1)}`);
+  }
+  return { fovs, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 3, W / 2, H / 2)]] };
 };
 // Coste del viewmodel conduciendo: ms por fotograma (update + mundo + viewmodel, glFinish con readPixels)
 window.drivePerf = async (cfg) => {

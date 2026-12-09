@@ -49,7 +49,7 @@ await page.route((u) => u.pathname === '/__fp.html', (r) => r.fulfill({ contentT
 if (process.env.FP_BASELINE) {
   const { execFileSync } = await import('node:child_process');
   // Módulos de primera persona y los materiales/texturas del arma en mano (tarea 9: nitidez por calidad)
-  const files = ['player/viewmodel', 'player/fpPackRig', 'player/fpArms', 'player/fpPackState', 'player/fpWeaponMaterial', 'player/opticModels', 'player/fpArmsOutfit', 'world/cocoraAssets'];
+  const files = ['player/viewmodel', 'player/fpPackRig', 'player/fpArms', 'player/fpPackState', 'player/fpWeaponMaterial', 'player/opticModels', 'player/fpArmsOutfit', 'world/cocoraAssets', 'player/fpDrive', 'world/vehicleControls'];
   for (const f of files) {
     const body = execFileSync('git', ['show', `${process.env.FP_BASELINE}:client/js/${f}.js`], { encoding: 'utf8', maxBuffer: 1 << 26 });
     await page.route(`http://localhost:${PORT}/js/${f}.js`, (r) => r.fulfill({ contentType: 'text/javascript', body }));
@@ -61,7 +61,7 @@ await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 
 const JOB_FN = {
   drive: 'driveShot', driveperf: 'drivePerf',
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
-  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', revive: 'reviveTpSeq',
+  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', revive: 'reviveTpSeq', reenter: 'driveReenterSeq',
   perf: 'perfShot', ab: 'perfAB', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {

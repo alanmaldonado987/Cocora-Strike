@@ -84,3 +84,16 @@ export function stepReviveShiftToward(cur, goal, dt, grounded = true) {
   if (Math.abs(cur.x) < 1e-4 && Math.abs(cur.z) < 1e-4 && goal.x === 0 && goal.z === 0) cur.x = cur.z = 0;
   return cur;
 }
+
+/**
+ * Dónde está el cuerpo de un jugador para todo lo que le alcanza en el servidor: su raíz, más lo que se acerca al reanimar
+ * desde lejos (p.reviveShiftX/Z: teams.updateReviveShift). Lo usan los disparos (combat.intersectRayPlayer, también
+ * rebobinado), la onda de las explosiones y el fuego (explosives.js) y el choque de un dron (drones.js).
+ * @param {{ x: number, z: number, reviveShiftX?: number, reviveShiftZ?: number }} p
+ * @param {{ x: number, z: number }} out
+ */
+export function bodyXZ(p, out) {
+  out.x = p.x + (p.reviveShiftX || 0);
+  out.z = p.z + (p.reviveShiftZ || 0);
+  return out;
+}

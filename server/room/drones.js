@@ -7,6 +7,9 @@
 import { PLAYER_STATE, raycastVoxels, EXPLOSIVES } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { claymoreDamageFactor } from '../../shared/placedExplosives.js';
+import { bodyXZ } from '../../shared/revive.js';
+
+const _body = { x: 0, z: 0 };
 import {
   DRONE_TYPES,
   DRONE_KILL_BONUS_TEST,
@@ -237,7 +240,9 @@ export const dronesMethods = {
     // Contra un personaje (que no sea su dueño): lo golpea y explota
     for (const t of this.players.values()) {
       if (t.id === d.owner || !t.alive || t.state === PLAYER_STATE.PLANE || t.spectating) continue;
-      if (Math.hypot(t.x - d.x, t.z - d.z) > PLAYER_HIT_RADIUS + spec.radius) continue;
+      // (el cuerpo, acercado si reanima desde lejos: shared/revive.js bodyXZ)
+      bodyXZ(t, _body);
+      if (Math.hypot(_body.x - d.x, _body.z - d.z) > PLAYER_HIT_RADIUS + spec.radius) continue;
       if (d.y < t.y - spec.radius || d.y > t.y + PLAYER_HIT_HEIGHT + spec.radius) continue;
       if (speed >= spec.crashSpeed * 0.6) {
         this.damagePlayer(t, spec.crashPlayerDamage, owner, 'drone', false, { x: d.x, y: d.y, z: d.z });

@@ -155,3 +155,26 @@ test('cliente: si un remoto reanima se toma de lo que se dibuja (interpolado), n
   assert.match(net, /if \(entry\.reviving === undefined\) applyRemoteReviveDrawn\(entry, pData\);/, 'lo recibido solo la primera vez');
   assert.doesNotMatch(net, /entry\.reviving = Boolean\(pData\.reviving\)/);
 });
+
+test('servidor: la onda de una explosión alcanza el cuerpo acercado (no la raíz vacía); fuego y dron usan el mismo cuerpo', () => {
+  withFakeClock(() => {
+    const { room, a1 } = revivingFromAfar(1.8);
+    room.handleTeamRevive('a1', { targetId: 'a2', active: true });
+    for (let i = 0; i < 60; i++) room.updateRevives(Date.now());
+    const sx = a1.reviveShiftX;
+    assert.ok(sx < -0.6);
+    const cfg = { kind: 'frag', radius: 2, damage: 60 };
+    // Centro a 1.8 m del cuerpo acercado hacia fuera (−x) y a 1.8 − sx (> 2) de la raíz
+    const hp0 = a1.hp;
+    const cx = a1.x + sx - 1.8;
+    room.applyBlast(cx, a1.y, a1.z, cfg, null, Date.now());
+    assert.ok(a1.hp < hp0, 'la onda alcanza el cuerpo que se ve');
+    // Al otro lado (+x), a 1.8 m de la raíz y a 1.8 − sx del cuerpo: no
+    const hp1 = a1.hp;
+    room.applyBlast(a1.x + 1.8 + 0.05, a1.y, a1.z, { ...cfg, radius: 1.85 }, null, Date.now());
+    assert.equal(a1.hp, hp1, 'la raíz vacía no cuenta');
+    const src = (rel) => fs.readFileSync(new URL(`../server/room/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    assert.match(src('explosives.js'), /bodyXZ\(t, _body\);\n\s*if \(Math\.hypot\(_body\.x - a\.x, _body\.z - a\.z\) > a\.r/);
+    assert.match(src('drones.js'), /bodyXZ\(t, _body\);\n\s*if \(Math\.hypot\(_body\.x - d\.x, _body\.z - d\.z\) > PLAYER_HIT_RADIUS \+ spec\.radius\)/);
+  });
+});

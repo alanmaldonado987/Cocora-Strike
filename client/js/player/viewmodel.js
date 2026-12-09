@@ -395,6 +395,7 @@ export class FirstPersonWeaponRig {
     // Tiempo (ms) con la mano a la vista y vacía esperando una carga; pasado waitFallbackMs, el de siempre
     this._waitMs = 0;
     this._waitLastAt = -1;
+    this._waitForcedKey = null;
     this.waitFallbackMs = FP_WAIT_FALLBACK_MS;
     this._preload = null;
     this._preloadFails = 0;
@@ -1059,7 +1060,7 @@ export class FirstPersonWeaponRig {
    */
   recoverView(why) {
     this._vmBadSince = -1;
-    if (!this._vmWarned.has(why)) {
+    if (!this._vmWarned.has(why) && this._vmWarned.size < 20) {
       this._vmWarned.add(why);
       console.warn(`[viewmodel] vigilante: ${why} con la primera persona a la vista más de ${this.vmWatchMs / 1000} s; se recupera`, this.viewSummary());
     }
@@ -1094,7 +1095,7 @@ export class FirstPersonWeaponRig {
       if (e) this.releasePack(key, e);
       else if (this.activePack) this.showPack(null);
     }
-    this._waitMs = Math.max(this._waitMs, this.waitFallbackMs);
+    this._waitForcedKey = key ?? (usesPackArms(this.currentWeapon) ? 'arms' : null);
     if (!this.arms) {
       this.arms = createFirstPersonArms();
       if (this.arms) this.camera.add(this.arms.root);
@@ -1119,7 +1120,10 @@ export class FirstPersonWeaponRig {
 
   /** ¿La mano lleva vacía (esperando un pack o los brazos del pack) más de waitFallbackMs? (fpPackState.fpViewFor) */
   handWaitedTooLong() {
-    return this._waitMs >= this.waitFallbackMs;
+    if (this._waitMs >= this.waitFallbackMs) return true;
+    // El vigilante de la vista ya dio por lenta la carga de esta arma (solo esa: otra lenta espera sus 3 s)
+    const k = this._waitForcedKey;
+    return k != null && k === (this.packKeyOf(this.currentWeapon) ?? (usesPackArms(this.currentWeapon) ? 'arms' : null));
   }
 
   /** Rig del pack de la ranura en mano, si ya cargó. */
@@ -1818,15 +1822,24 @@ export class FirstPersonWeaponRig {
   update(dt, info) {
     try {
       this.stepView(dt, info);
+    } catch (err) {
+      this.warnFrameError(err);
+    }
+    // Aparte: si stepView falla en cada fotograma, el vigilante tiene que seguir mirando (y recuperando)
+    try {
       this.watchView(info, performance.now());
     } catch (err) {
-      const errors = (this._updateErrors ??= new Set());
-      const msg = String(err?.message || err);
-      if (!errors.has(msg)) {
-        errors.add(msg);
-        console.warn('[viewmodel] error en el fotograma del arma (se sigue con el resto del fotograma):', err);
-      }
+      this.warnFrameError(err);
     }
+  }
+
+  /** Un aviso por mensaje de error del fotograma del arma (como mucho 20 mensajes distintos). */
+  warnFrameError(err) {
+    const errors = (this._updateErrors ??= new Set());
+    const msg = String(err?.message || err);
+    if (errors.has(msg) || errors.size >= 20) return;
+    errors.add(msg);
+    console.warn('[viewmodel] error en el fotograma del arma (se sigue con el resto del fotograma):', err);
   }
 
   stepView(dt, info) {
@@ -1909,6 +1922,7 @@ export class FirstPersonWeaponRig {
     if (fpViewFor(Boolean(curKey), packSt, armsSlot, armsSt) !== 'wait') {
       this._waitMs = 0;
       this._waitLastAt = -1;
+      this._waitForcedKey = null;
     } else {
       // Solo cuentan los fotogramas con la mano a la vista (un hueco, p. ej. en tercera persona, como mucho 250 ms)
       if (this._waitLastAt >= 0) this._waitMs += Math.min(250, Math.max(0, nowMs - this._waitLastAt));

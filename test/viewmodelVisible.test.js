@@ -198,3 +198,31 @@ test('vigilante de la vista: con la vista en el dron, nadando, conduciendo o en 
   }
   rig.camera.layers.set(0);
 });
+
+test('el vigilante de la vista sigue mirando aunque stepView falle en cada fotograma; avisos con tope', () => {
+  const rig = Object.create(FirstPersonWeaponRig.prototype);
+  let i = 0;
+  let watched = 0;
+  rig.stepView = () => {
+    throw new TypeError(`roto ${i++}`);
+  };
+  rig.watchView = () => watched++;
+  const warns = [];
+  const warn = console.warn;
+  console.warn = (...a) => warns.push(a);
+  try {
+    for (let k = 0; k < 30; k++) rig.update(1 / 60, {});
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(watched, 30);
+  assert.equal(warns.length, 20, 'como mucho 20 mensajes distintos');
+});
+
+test('vigilante de la vista: la mano dada por lenta es la de esa arma; otra que carga después espera sus 3 s', () => {
+  const rig = Object.create(FirstPersonWeaponRig.prototype);
+  Object.assign(rig, { skins: {}, currentWeapon: 'smg', _waitMs: 0, waitFallbackMs: 3000, _waitForcedKey: 'smg' });
+  assert.equal(rig.handWaitedTooLong(), true);
+  rig.currentWeapon = 'pistol';
+  assert.equal(rig.handWaitedTooLong(), false);
+});

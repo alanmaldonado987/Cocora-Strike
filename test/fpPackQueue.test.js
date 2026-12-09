@@ -14,7 +14,10 @@ import {
   canStartBuild,
   keepPack,
   spareToEvict,
-  retryDue
+  retryDue,
+  buildStuck,
+  FP_BUILD_PHASE_MAX_MS,
+  FP_BUILD_TOTAL_MAX_MS
 } from '../client/js/player/fpPackQueue.js';
 
 test('prioridad: el arma en mano antes que las del inventario, y estas antes que las de repuesto', () => {
@@ -72,4 +75,14 @@ test('reintento: un pack fallido se vuelve a pedir pasada su espera, también co
   assert.equal(retryDue({ failed: false, retryAt: 0 }, 99), false, 'cargando o listo: no');
   assert.equal(retryDue({ failed: true, retryAt: 100 }, 99), false);
   assert.equal(retryDue({ failed: true, retryAt: 100 }, 100), true);
+});
+
+test('vigilante: atascada por fase (20 s sin avanzar) o por total (60 s); a tiempo, null', () => {
+  assert.equal(FP_BUILD_PHASE_MAX_MS, 20000);
+  assert.equal(FP_BUILD_TOTAL_MAX_MS, 60000);
+  assert.equal(buildStuck(0, 0, 19000), null);
+  assert.equal(buildStuck(0, 0, 20001), 'fase');
+  assert.equal(buildStuck(0, 50000, 60001), 'total', 'avanza, pero lleva demasiado en total');
+  assert.equal(buildStuck(0, 50000, 59000), null);
+  assert.equal(buildStuck(0, 0, 500, 400, 1000), 'fase', 'límites a medida (pruebas)');
 });

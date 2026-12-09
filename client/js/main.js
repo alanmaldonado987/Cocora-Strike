@@ -95,6 +95,7 @@ import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
 import { doorGrip, interactSendAt } from './player/interactTimeline.js';
 import { requestDrop } from './player/dropRequest.js';
+import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -102,6 +103,8 @@ const urlParams = new URLSearchParams(window.location.search);
 const boot = (window.__boot = { marks: {} });
 const bootMark = (name) => { boot.marks[name] = Math.round(performance.now()); };
 bootMark('modulos');
+// Últimos avisos de la primera persona para el diagnóstico (?diag o F9, ui/fpDiag.js)
+captureFpWarnings();
 // Pantalla de carga (client/index.html): avanza con cada fase real del arranque
 const loadingUi = window.__loading || { set() {}, get: () => 100, done() {} };
 loadingUi.set(14, 'Preparando el motor 3D…');
@@ -375,11 +378,13 @@ function applyViewportSize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (!(w > 0 && h > 0)) return; // oculta: se conserva el tamaño anterior
+  // La cámara del arma siempre (nace con el tamaño de la ventana al crear el jugador, segundos después que el renderer:
+  // minimizada en la carga salía con aspecto NaN y, de vuelta al mismo tamaño, nada la arreglaba)
+  localPlayer.onResize(w / h);
   const size = renderer.getSize(_viewportSize);
   if (size.x === w && size.y === h) return;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  localPlayer.onResize(camera.aspect);
   renderer.setSize(w, h);
   onViewportResized?.();
 }
@@ -1825,6 +1830,8 @@ localPlayer.onBreakWindowRequest = (windowId) => net.requestBreakWindow(windowId
 const droneControl = new DroneControl({ net, camera, localPlayer, world, hud, audio });
 localPlayer.droneControl = droneControl;
 world.droneSpotted = droneControl.spotted;
+// Diagnóstico de la primera persona (?diag o F9; Mayús+F9 copia): para la captura de un jugador sin manos ni arma
+installFpDiag({ renderer, localPlayer, droneControl, getQuality: () => quality?.id });
 
 /** Último golpe de empujar un vehículo de cada jugador (ms): uno por empujón, no por cada aviso. */
 const lastShoveAt = new Map();

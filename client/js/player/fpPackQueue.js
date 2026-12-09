@@ -91,3 +91,25 @@ export function spareToEvict(spares, max) {
 export function retryDue(entry, now) {
   return !entry || (entry.failed && now >= entry.retryAt);
 }
+
+/** Una construcción que pasa este tiempo (ms) en la misma fase sin avanzar se da por atascada (vigilante). */
+export const FP_BUILD_PHASE_MAX_MS = 20000;
+/** ...o este tiempo (ms) en total (sin contar lo que estuvo parada por la del arma en mano). */
+export const FP_BUILD_TOTAL_MAX_MS = 60000;
+
+/**
+ * Vigilante de la cola: por qué una construcción en curso se da por atascada, o null si sigue a tiempo. Una atascada
+ * cuenta como fallida (se ve el arma de siempre y se reintenta) y deja su hueco libre: nada deja la mano vacía ni la cola
+ * parada para siempre.
+ * @param {number} startAt ms en que empezó
+ * @param {number} phaseAt ms en que entró en su fase actual
+ * @param {number} now
+ * @param {number} [phaseMax]
+ * @param {number} [totalMax]
+ * @returns {'fase' | 'total' | null}
+ */
+export function buildStuck(startAt, phaseAt, now, phaseMax = FP_BUILD_PHASE_MAX_MS, totalMax = FP_BUILD_TOTAL_MAX_MS) {
+  if (now - phaseAt > phaseMax) return 'fase';
+  if (now - startAt > totalMax) return 'total';
+  return null;
+}

@@ -847,8 +847,9 @@ export class NetworkManager {
   }
 
   /** Gesto (baile) de shared/emotes.js; null lo corta. */
-  sendEmote(id) {
-    this.socket.emit(C2S.PLAYER_EMOTE, { id: id ?? null });
+  /** Pide un gesto (o lo corta con null); seq: último paso de entrada al pedirlo (shared/emotes.js). */
+  sendEmote(id, seq) {
+    this.socket.emit(C2S.PLAYER_EMOTE, Number.isFinite(seq) && id ? { id, seq } : { id: id ?? null });
   }
 
   /** Anfitrión: ceder el mando de la sala a otro jugador. */

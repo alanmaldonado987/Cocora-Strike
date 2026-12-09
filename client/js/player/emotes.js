@@ -110,33 +110,30 @@ export const emoteMethods = {
     this.emoteValue = `${def.id}#L${this.emoteSeq}`;
     this.emoteEndsAt = def.loop ? Infinity : performance.now() + def.seconds * 1000;
     this.emoteYaw = this.yaw;
-    // Hasta que el snapshot del servidor traiga un gesto nuevo (distinto del que tenía al pedirlo) no está confirmado
-    // (syncEmoteFromServer)
-    this.emoteSentAt = performance.now();
-    this.emoteConfirmed = false;
-    this.emoteServerBase = this.lastServerEmote || '';
-    this.onEmoteRequest?.(def.id);
+    // Hasta que el snapshot del servidor traiga un gesto nuevo (distinto del que tenía al pedirlo) no está confirmado;
+    // con él va el último paso de entrada: el servidor decide con su estado en ese paso (syncEmoteFromServer)
+    const seq = Number.isFinite(this.inputSeq) ? this.inputSeq : null;
+    this.emoteHandshake = { confirmed: false, base: this.lastServerEmote || '', seq, seen: 0, sentAt: performance.now() };
+    this.onEmoteRequest?.(def.id, seq);
     return true;
   },
 
   /**
-   * Cada snapshot: el gesto del jugador local según el servidor ("id#n" o ''). Si el servidor no lo empezó en
-   * EMOTE_CONFIRM_MS (lo rechazó: su estado iba por detrás o algo lo impedía) o lo cortó después (un golpe, por
-   * ejemplo), el cliente lo corta igual que al moverse (y vuelve a sacar el arma en primera persona): así nunca se
-   * baila solo sin que los demás lo vean.
+   * Cada snapshot: el gesto del jugador local según el servidor ("id#n" o '') y su último paso simulado (lastSeq). Si el
+   * servidor ya simuló el paso con que se pidió y no lo empezó (lo impedía algo con su estado en ese paso), o lo cortó
+   * después (un golpe, por ejemplo), el cliente lo corta igual que al moverse (y vuelve a sacar el arma en primera
+   * persona): así nunca se baila solo sin que los demás lo vean (shared/emotes.js emoteServerVerdict).
    * @param {unknown} value
+   * @param {unknown} [lastSeq]
    * @param {number} [now]
    */
-  syncEmoteFromServer(value, now = performance.now()) {
+  syncEmoteFromServer(value, lastSeq, now = performance.now()) {
     const v = typeof value === 'string' ? value : '';
     this.lastServerEmote = v;
     if (!this.emoteId) return;
-    const verdict = emoteServerVerdict(
-      { confirmed: Boolean(this.emoteConfirmed), base: this.emoteServerBase || '', sentAt: this.emoteSentAt ?? now },
-      v,
-      now
-    );
-    if (verdict === 'confirm') this.emoteConfirmed = true;
+    const hs = (this.emoteHandshake ??= { confirmed: false, base: '', seq: null, seen: 0, sentAt: now });
+    const verdict = emoteServerVerdict(hs, v, typeof lastSeq === 'number' ? lastSeq : null, now);
+    if (verdict === 'confirm') hs.confirmed = true;
     // Rechazado: se avisa igualmente (por si el servidor lo empezara tarde) y el arma vuelve como al moverse
     else if (verdict === 'reject') this.stopEmote(true, true);
     else if (verdict === 'cut') this.stopEmote(false, true);

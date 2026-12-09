@@ -841,7 +841,7 @@ const net = new NetworkManager(scene, {
       localPlayer.isReviving = Boolean(me.reviving);
       localPlayer.reviveTargetId = reviveTargetIdOf(me.reviving);
       // Gesto (baile): si el servidor no lo empezó o lo cortó, el local también se corta (player/emotes.js)
-      localPlayer.syncEmoteFromServer?.(me.emote);
+      localPlayer.syncEmoteFromServer?.(me.emote, me.lastSeq);
       if (me.weaponSkins) applyServerSkins(me.weaponSkins);
       const noThrowablesLeft = !Object.values(localPlayer.throwables || {}).some((n) => n > 0);
       if (localPlayer.equipped === 'throwable' && noThrowablesLeft && me.equipped !== 'throwable') {
@@ -1682,7 +1682,7 @@ localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
 // Gestos (bailes): menú con la tecla N y aviso al servidor (player/emotes.js)
 const emoteWheel = createEmoteWheel();
 localPlayer.onEmoteMenuChange = (open, pick) => emoteWheel.update(open, pick);
-localPlayer.onEmoteRequest = (id) => net.sendEmote(id);
+localPlayer.onEmoteRequest = (id, seq) => net.sendEmote(id, seq);
 // En la sala de espera: botón «Bailes» (o N) abre el mismo menú para elegir con clic; todos lo ven en la vitrina
 function isLobbyOnScreen() {
   return !ui.lobbyScreen.classList.contains('hidden');

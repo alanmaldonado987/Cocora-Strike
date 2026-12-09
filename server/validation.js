@@ -95,7 +95,9 @@ export const sanitizers = {
   [C2S.PLAYER_EMOTE]: (p) => {
     if (!isObject(p)) return null;
     if (p.id === null) return { id: null };
-    return typeof p.id === 'string' && p.id.length > 0 && p.id.length <= 24 ? { id: p.id } : null;
+    if (!(typeof p.id === 'string' && p.id.length > 0 && p.id.length <= 24)) return null;
+    // seq: último paso de entrada del cliente al pedirlo (shared/emotes.js); sin él (clientes anteriores), como antes
+    return Number.isSafeInteger(p.seq) && p.seq >= 0 ? { id: p.id, seq: p.seq } : { id: p.id };
   },
 
   [C2S.START_GAME]: (p) => {

@@ -26,7 +26,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
-import { getEmote, EMOTE_CANCEL_SPEED, EMOTE_START_GRACE_MS, emoteBlocker } from '../../shared/emotes.js';
+import { getEmote, EMOTE_CANCEL_SPEED, EMOTE_START_GRACE_MS, EMOTE_PENDING_MAX_MS, emoteBlocker } from '../../shared/emotes.js';
 import { planReload } from '../../shared/reloadPlan.js';
 import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
@@ -167,9 +167,10 @@ export const playerActionsMethods = {
    */
   /**
    * Gesto (baile): de pie en el suelo y vivo; null lo corta. Se guarda como "id#n" para que repetir el mismo gesto
-   * cambie el campo y los demás lo reinicien.
+   * cambie el campo y los demás lo reinicien. `seq`: último paso de entrada del cliente al pedirlo (shared/emotes.js):
+   * hasta simularlo, la petición espera (updateEmote) y entonces se decide una vez con el estado que tenía el cliente.
    */
-  handleEmote(socketId, id) {
+  handleEmote(socketId, id, seq) {
     const p = this.players.get(socketId);
     if (!p) return;
     if (id === null) {
@@ -184,11 +185,15 @@ export const playerActionsMethods = {
     if (!inLobby) {
       if (this.phase !== GAME_PHASE.PLAYING) return;
       // En partida, la misma regla que el cliente (shared/emotes.js emoteBlocker): ni curándose, ni reanimando, ni
-      // recargando, ni con el arma emplazada... (la curación no se corta por empezar un baile). El cliente ya lo
-      // comprobó con su estado, que va por delante: si aquí aún lo impide algo (soltó agacharse hace un tick, la
-      // recarga acaba de terminar), se espera EMOTE_START_GRACE_MS antes de rechazarlo (updateEmote)
+      // recargando, ni con el arma emplazada... (la curación no se corta por empezar un baile). El cliente lo comprobó
+      // con su estado, que va por delante: se decide cuando el servidor haya simulado hasta su paso `seq`
+      if (Number.isFinite(seq) && seq > (p.lastProcessedSeq || 0)) {
+        p.emotePending = { id: emote.id, seq, until: now + EMOTE_PENDING_MAX_MS };
+        return;
+      }
       if (this.emoteBlockerOf(p, now)) {
-        p.emotePending = { id: emote.id, until: now + EMOTE_START_GRACE_MS };
+        // Ya simulado: se decide ahora (rechazado). Clientes sin `seq`: se espera EMOTE_START_GRACE_MS, como antes
+        p.emotePending = Number.isFinite(seq) ? null : { id: emote.id, seq: null, until: now + EMOTE_START_GRACE_MS };
         return;
       }
     }
@@ -214,16 +219,24 @@ export const playerActionsMethods = {
   },
 
   /**
-   * Cada tick: el gesto en espera empieza si ya se puede (o se descarta al pasar su plazo: el cliente lo corta al no
-   * verlo en el snapshot), y el gesto en curso termina solo (los que no se repiten) o se corta si el jugador ya no
-   * puede hacerlo.
+   * Cada tick (tras simular los pasos de entrada): el gesto en espera se decide en cuanto el servidor ha simulado el paso
+   * con que se pidió (una vez: empieza o se descarta; si aún frena de moverse, espera a que pare) y se descarta al pasar
+   * su tope de seguridad; el gesto en curso termina solo (los que no se repiten) o se corta si el jugador ya no puede
+   * hacerlo. El cliente ve la decisión en el snapshot (emoteServerVerdict, con lastSeq).
    */
   updateEmote(p, now) {
     const moving = Math.hypot(p.vx || 0, p.vz || 0) > EMOTE_CANCEL_SPEED;
     const pending = p.emotePending;
     if (pending) {
-      if (now > pending.until || moving) p.emotePending = null;
-      else if (!this.emoteBlockerOf(p, now)) this.beginEmote(p, getEmote(pending.id), now);
+      if (now > pending.until) p.emotePending = null;
+      else if (pending.seq === null) {
+        // Cliente anterior (sin seq): espera corta a que deje de impedirlo algo
+        if (moving) p.emotePending = null;
+        else if (!this.emoteBlockerOf(p, now)) this.beginEmote(p, getEmote(pending.id), now);
+      } else if ((p.lastProcessedSeq || 0) >= pending.seq && !moving) {
+        if (this.emoteBlockerOf(p, now)) p.emotePending = null;
+        else this.beginEmote(p, getEmote(pending.id), now);
+      }
     }
     if (!p.emote) return;
     if (now >= p.emoteUntil || moving || this.emoteBlockerOf(p, now)) this.stopEmote(p);

@@ -91,6 +91,7 @@ import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } fr
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
 import { doorGrip, interactSendAt } from './player/interactTimeline.js';
+import { requestDrop } from './player/dropRequest.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -719,9 +720,10 @@ const net = new NetworkManager(scene, {
     localPlayer.grenadeCookStart = null;
     localPlayer.grenadeReturnWeapon = null;
     localPlayer.isHealing = false;
-    // Partida nueva: sin la venda de la anterior (primera y tercera persona) ni un gesto de las manos a medias
+    // Partida nueva: sin la venda de la anterior (primera y tercera persona) ni un gesto de las manos a medias (el mando
+    // y el Atlas se quedan: ya se compilaron en la precarga)
     localPlayer.fpRig?.clearBandage?.();
-    localPlayer.fpRig?.resetInteract?.(true);
+    localPlayer.fpRig?.resetInteract?.();
     localPlayer.avatar?.clearBandage?.();
     localPlayer.reloading = false;
     audio.stopPendingSfx?.(); // explosiones, ecos, curación y recarga de la partida anterior
@@ -916,7 +918,13 @@ const net = new NetworkManager(scene, {
 
   // Alguien tomó algo de una caja militar: contenido nuevo (o la caja desaparece si quedó vacía)
   onCrateTaken(data) {
-    remoteGesture(data.playerId, 'crate');
+    // Otro jugador saca algo de la caja: sus manos y la tapa, solo al empezar a saquearla (no con cada objeto)
+    if (data.playerId && data.playerId !== net.selfId) {
+      const last = lastCrateBy.get(data.playerId);
+      const now = performance.now();
+      if (!last || last.lootId !== data.lootId || now - last.t > CRATE_GESTURE_AGAIN_MS) remoteGesture(data.playerId, 'crate');
+      lastCrateBy.set(data.playerId, { lootId: data.lootId, t: now });
+    }
     const item = world.lootItemsData.get(data.lootId);
     if (item) item.contents = data.contents;
     if (!data.contents.length) world.removeLootItem(data.lootId);
@@ -1201,12 +1209,12 @@ const net = new NetworkManager(scene, {
     }
   },
 
-  // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
   /** Alguien empuja un vehículo volcado: sus manos en él y un golpe por empujón (cada aviso llega cada 0,25 s). */
   onVehicleFlipPush(data) {
     remoteGesture(data.playerId, 'flip');
   },
 
+  // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
   onVehicleDestroyed(data) {
     this.onExplosion({ ...data, id: `boom_${data.id}`, kind: 'frag', type: 'vehicle' });
   },
@@ -1304,6 +1312,9 @@ const net = new NetworkManager(scene, {
   // Otro jugador sale de la partida: se calla su curación
   onRemoteGone(entry) {
     audio.endHealAt?.(entry?.id, false);
+    // Y lo que se recordaba de sus gestos (golpes al empujar, caja que saqueaba)
+    lastShoveAt.delete(entry?.id);
+    lastCrateBy.delete(entry?.id);
   },
 
   onHealCancelled() {
@@ -1619,19 +1630,21 @@ window.addEventListener('keydown', (e) => {
   if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen()) return;
   if (document.activeElement?.tagName === 'INPUT') return;
   if (localPlayer.state !== PLAYER_STATE.GROUND) return;
+  if (droneControl.isControlling()) return; // manejando un dron las teclas son del dron
   const eq = localPlayer.equipped;
   if (!eq || eq === 'fists' || eq === 'throwable') {
     hud.showToast('No tienes un arma para soltar');
     return;
   }
-  // Primera persona: la mano deja ir el arma abajo y afuera (fpInteract 'drop') y el aviso sale cuando ya está fuera;
-  // al cambiar el servidor de arma sube la siguiente con su resorte de sacar
-  const sendMs = playGesture('drop') > 0 ? interactSendAt('drop') * 1000 : 0;
-  if (sendMs > 0) {
-    setTimeout(() => {
-      if (localPlayer.alive && localPlayer.equipped === eq) net.dropWeapon();
-    }, sendMs);
-  } else net.dropWeapon();
+  // Primera persona: la mano deja ir el arma abajo y afuera (fpInteract 'drop') y el aviso sale cuando ya está fuera, si
+  // el gesto no se cortó (disparar, apuntar...: el arma vuelve y no se suelta); al cambiar el servidor de arma sube la
+  // siguiente con su resorte de sacar
+  requestDrop({
+    play: () => playGesture('drop'),
+    sendAt: interactSendAt('drop'),
+    stillDropping: () => localPlayer.alive && localPlayer.equipped === eq && localPlayer.fpRig.interactActive('drop'),
+    send: () => net.dropWeapon()
+  });
 });
 
 // Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
@@ -1794,6 +1807,9 @@ world.droneSpotted = droneControl.spotted;
 
 /** Último golpe de empujar un vehículo de cada jugador (ms): uno por empujón, no por cada aviso. */
 const lastShoveAt = new Map();
+/** Última caja que saqueaba cada jugador ({ lootId, t }): el gesto al empezar, no con cada objeto. */
+const lastCrateBy = new Map();
+const CRATE_GESTURE_AGAIN_MS = 4000;
 /**
  * Gesto de otro jugador cuando el servidor dice quién fue (puerta, recoger con E, regalo, caja militar, enderezar): su
  * mano en tercera persona (tpInteract.js) y el sonido del gesto si está cerca. El propio ya lo hizo al pulsar E.
@@ -1875,6 +1891,7 @@ let vehicleFlipTimer = null;
 function startVehicleFlipHold(vehicleId) {
   if (vehicleFlipTimer) return;
   net.vehicleFlip(vehicleId);
+  let pushes = 0;
   vehicleFlipTimer = setInterval(() => {
     const it = hud.getInteractable();
     if (!localPlayer.keys.KeyE || !localPlayer.alive || it?.kind !== 'vehicle_flip' || it.id !== vehicleId) {
@@ -1884,6 +1901,8 @@ function startVehicleFlipHold(vehicleId) {
       return;
     }
     net.vehicleFlip(vehicleId);
+    // En tercera persona (sin el gesto de primera, que suena solo) un golpe por empujón (cada dos avisos)
+    if (localPlayer.viewMode !== 'first' && ++pushes % 2 === 0) audio.playInteractSound?.('shove');
   }, 250);
 }
 localPlayer.onCameraModeChanged = (mode) => {

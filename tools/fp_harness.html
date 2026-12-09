@@ -490,6 +490,8 @@ window.tpShot = async (cfg) => {
   const detAt = cfg.det !== undefined ? Math.max(0, steps - Math.round(cfg.det * 60)) : -1;
   for (let i = 0; i < steps; i++) {
     if (i === detAt) tp.triggerDetonator?.();
+    // interact: { kind, at }: gesto de la tecla E (tpInteract.js) que lleva `at` s en la captura
+    if (cfg.interact && i === Math.max(0, steps - Math.round(cfg.interact.at * 60))) tp.playInteract?.(cfg.interact.kind);
     // healing: botiquín en la mano (curarse o reanimar: mode 'reviving' + healing, como controller.js)
     tp.animate(i * 0.1, cfg.state || 'ground', weapon, cfg.pitch ?? -0.05, mode, dt, false, crouch, !!cfg.healing, speed, cfg.reload ?? -1, null);
   }
@@ -1567,7 +1569,7 @@ window.interactSeq = async (cfg) => {
       for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
         renderer.autoClear = true; drawWorld(); rig.render(renderer);
         pngs.push(renderer.domElement.toDataURL('image/png'));
-        const st = { w: weapon, t: +s.toFixed(2), phase: rig._intSmp?.phase ?? 'idle', lower: +(rig.interactLower || 0).toFixed(2), hide: !!rig.interactHide, arms: !!rig.packArms?.root.visible, prop: !!rig._intProp?.visible };
+        const st = { w: weapon, t: +s.toFixed(2), phase: rig._intSmp?.phase ?? 'none', lower: +(rig.interactLower || 0).toFixed(2), hide: !!rig.interactHide, arms: !!rig.packArms?.root.visible, prop: !!rig._intProp?.visible };
         states.push(st);
         labels.push(`${cfg.none ? 'antes' : kind} ${weapon} t=${s.toFixed(2)}s ${cfg.none ? '' : st.phase}`);
       }

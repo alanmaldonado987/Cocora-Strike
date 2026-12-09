@@ -12,7 +12,8 @@ import {
   DEFAULT_LOADOUT,
   sanitizeLoadout,
   randomCharacter,
-  randomParachute
+  randomParachute,
+  isArmyUniform
 } from '../shared/loadout.js';
 import { WorldTickDecoder } from '../shared/snapshotCodec.js';
 
@@ -109,4 +110,11 @@ test('loadout: un bot no puede cambiarse el equipo y fuera de la sala no se reen
   assert.equal(io.events.filter((e) => e.name === 'lobby_state').length, before + 1);
   assert.equal(io.events.findLast((e) => e.name === 'lobby_state').data.players[0].character, 'oficial');
   room.setLoadout('nadie', { character: 'oficial', weapon: 'revolver' });
+});
+
+test('loadout: solo los uniformes del Ejército toman el tinte del color del jugador', () => {
+  for (const c of ['auto', 'base', 'selva', 'oficial', 'montana']) assert.equal(isArmyUniform(c), true, c);
+  for (const c of ['paisa', 'guerrillero', 'Petro', 'garra', 'bollo']) assert.equal(isArmyUniform(c), false, c);
+  assert.equal(isArmyUniform('no-existe'), false);
+  assert.equal(isArmyUniform(undefined), false);
 });

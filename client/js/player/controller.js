@@ -261,6 +261,7 @@ export class LocalPlayerController {
     this.scene.add(this.avatar.root);
 
     const hex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
+    this.fpRig.setCharacter(character, colorIdx);
     this.fpRig.setShirtColor(hex);
     this.setEquippedWeaponVisual(this.equipped, true);
     this.cameraInitializedOnFoot = false;

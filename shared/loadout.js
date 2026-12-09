@@ -61,6 +61,18 @@ export function sanitizeLoadout(raw) {
   return { character, weapon: DEFAULT_LOADOUT.weapon, parachute };
 }
 
+/** Uniformes del Ejército: los únicos cuyos brazos toman el tinte del color del jugador (el resto lleva ropa propia). */
+const ARMY_UNIFORMS = new Set(['auto', 'base', 'selva', 'oficial', 'montana']);
+
+/**
+ * ¿El personaje es un uniforme del Ejército? ('auto' reparte uno de ellos según el color).
+ * @param {unknown} character
+ * @returns {boolean}
+ */
+export function isArmyUniform(character) {
+  return typeof character === 'string' && ARMY_UNIFORMS.has(character);
+}
+
 /** Personaje al azar para los bots (sin 'auto' ni los personajes solo para humanos). */
 export function randomCharacter(rng = Math.random) {
   const pool = CHARACTER_OPTIONS.filter((o) => o.id !== 'auto' && !('bots' in o && o.bots === false));

@@ -1709,15 +1709,17 @@ function armsOnlyGeometry(mesh) {
 }
 
 /**
- * Brazos del soldado para la escena de primera persona. Devuelve null si el modelo no cargó.
+ * Brazos del personaje para la escena de primera persona. Devuelve null si el modelo no cargó.
  * El grupo `root` se cuelga de la cámara del viewmodel: el cuello queda justo detrás y debajo de la cámara.
+ * `opts.template`: plantilla del cuerpo (soldierTemplateFor) cuyos brazos, pose de apuntado y calibración de manos se
+ * usan; sin ella, el soldado base.
  */
 const FP_ARMS_SCALE = 1.12;
 const FP_NECK_Y = -0.26;
 const FP_NECK_Z = -0.06;
 
 export function createFirstPersonArms(opts = {}) {
-  const tpl = _template;
+  const tpl = opts.template ?? _template;
   if (!tpl) return null;
   const body = cloneSkinned(tpl.scene);
   body.scale.setScalar(tpl.scale);
@@ -1765,6 +1767,8 @@ export function createFirstPersonArms(opts = {}) {
   return {
     root,
     bones,
+    /** Plantilla del cuerpo del que salen estos brazos (para saber si hay que rehacerlos al cambiar de personaje). */
+    template: tpl,
     leftHand: bones.get('LeftHand'),
     rightHand: bones.get('RightHand'),
     /** Centro de la palma de cada mano y del puño cerrado (espacio local del hueso) y orientación de cada mano respecto al arma. */
@@ -1854,8 +1858,17 @@ export function createFirstPersonArms(opts = {}) {
       hand.quaternion.copy(_qa.multiply(worldQuat));
     },
     setTint(hex) {
-      const tint = new THREE.Color(0xffffff).lerp(new THREE.Color(hex), 0.22);
+      const tint = hex == null ? new THREE.Color(0xffffff) : new THREE.Color(0xffffff).lerp(new THREE.Color(hex), 0.22);
       for (const m of mats) m.color.copy(tint);
+    },
+    /** Libera lo propio de estos brazos (la geometría de los brazos es compartida y se queda en caché). */
+    dispose() {
+      root.removeFromParent();
+      for (const m of mats) m.dispose();
+      if (gloves?.mesh) {
+        gloves.mesh.geometry.dispose();
+        gloves.material?.dispose();
+      }
     }
   };
 }

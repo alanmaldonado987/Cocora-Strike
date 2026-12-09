@@ -10,7 +10,8 @@ import { isSharedArmasV1Geometry } from '/Modelos%203D/armasV1.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { WEAPON_IDS } from '/shared/weapons.js';
 import { createWeaponVariantMesh, disposeWeaponMesh, createMountedOptic } from './weaponVariants.js';
-import { createFirstPersonArms } from './soldierAvatar.js';
+import { createFirstPersonArms, soldierTemplateFor } from './soldierAvatar.js';
+import { isArmyUniform } from '/shared/loadout.js';
 import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
@@ -237,7 +238,11 @@ export class FirstPersonWeaponRig {
     for (const id of WEAPON_IDS) {
       this.models[id] = this.buildArmedRig(id, this.skins[id]);
     }
-    // Brazos y manos del soldado (los mismos de la tercera persona), colocados sobre el arma por IK
+    // Brazos y manos del personaje elegido (los mismos de la tercera persona), colocados sobre el arma por IK.
+    // Se rehacen con setCharacter al aparecer, y en update si el cuerpo del personaje termina de cargar más tarde
+    this.character = 'auto';
+    this.colorIdx = 0;
+    this.shirtHex = null;
     this.arms = createFirstPersonArms();
     if (this.arms) this.camera.add(this.arms.root);
     this.reloadSample = createReloadSample();
@@ -331,7 +336,29 @@ export class FirstPersonWeaponRig {
   }
 
   setShirtColor(hex) {
-    this.arms?.setTint(hex);
+    this.shirtHex = hex;
+    // Solo los uniformes del Ejército toman el color del jugador; los demás personajes llevan su ropa tal cual
+    this.arms?.setTint(isArmyUniform(this.character) ? hex : null);
+  }
+
+  /** Personaje del jugador local (shared/loadout.js) y su color en la sala: los brazos salen de ese cuerpo. */
+  setCharacter(character, colorIdx = 0) {
+    this.character = typeof character === 'string' ? character : 'auto';
+    this.colorIdx = Number(colorIdx) || 0;
+    this.refreshArms();
+  }
+
+  /** Rehace los brazos si el cuerpo que toca (soldierTemplateFor) no es del que salen los actuales. */
+  refreshArms() {
+    const tpl = soldierTemplateFor(this.colorIdx, this.character);
+    if (!tpl || tpl === this.arms?.template) return;
+    const visible = this.arms?.root.visible ?? false;
+    this.arms?.dispose();
+    this.arms = createFirstPersonArms({ template: tpl });
+    if (!this.arms) return;
+    this.arms.root.visible = visible;
+    this.camera.add(this.arms.root);
+    this.setShirtColor(this.shirtHex);
   }
 
   setAspect(aspect) {
@@ -641,6 +668,8 @@ export class FirstPersonWeaponRig {
   }
 
   update(dt, info) {
+    // El cuerpo del personaje carga después del soldado base: en cuanto está, los brazos pasan a ser los suyos
+    if (this.arms?.template !== soldierTemplateFor(this.colorIdx, this.character)) this.refreshArms();
     // Conduciendo: sin arma, las dos manos en el volante o el manubrio
     if (info.visible && info.driving) {
       this.pivot.visible = false;

@@ -821,8 +821,7 @@ export class NetworkManager {
     this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
   }
 
-  /** Gesto (baile) de shared/emotes.js; null lo corta. */
-  /** Pide un gesto (o lo corta con null); seq: último paso de entrada al pedirlo (shared/emotes.js). */
+  /** Pide un gesto (baile) de shared/emotes.js, o lo corta con null; seq: último paso de entrada al pedirlo. */
   sendEmote(id, seq) {
     this.socket.emit(C2S.PLAYER_EMOTE, Number.isFinite(seq) && id ? { id, seq } : { id: id ?? null });
   }

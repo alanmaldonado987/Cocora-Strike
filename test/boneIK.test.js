@@ -152,4 +152,9 @@ test('protractToReach: como mucho maxAngle, y nada si ya llega o faltan huesos',
   const near = c2.root.localToWorld(new THREE.Vector3(0.2, -0.2, 0.2));
   assert.equal(protractToReach(c2.bones, 'Left', c2.hand, near, 0.3), 0);
   assert.equal(protractToReach(new Map(), 'Left', c2.hand, far, 0.3), 0);
+  // Objetivo con NaN: nada, y la clavícula sin tocar
+  const c3 = armChain();
+  const q0 = c3.clav.quaternion.clone();
+  assert.equal(protractToReach(c3.bones, 'Left', c3.hand, new THREE.Vector3(NaN, 0, 1), 0.3), 0);
+  assert.ok(c3.clav.quaternion.equals(q0));
 });

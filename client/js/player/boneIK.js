@@ -141,7 +141,7 @@ export function protractToReach(bones, prefix, hand, target, maxAngle, frac = 0.
   for (let i = 0; i < 3 && total < maxAngle; i++) {
     upper.getWorldPosition(_rA);
     const excess = _rA.distanceTo(target) - reach;
-    if (excess <= 1e-4) break;
+    if (!(excess > 1e-4)) break; // (también con NaN)
     clav.getWorldPosition(_rS);
     _rB.subVectors(_rA, _rS); // clavícula
     _rC.subVectors(target, _rA); // hombro → objetivo

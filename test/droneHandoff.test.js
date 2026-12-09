@@ -27,6 +27,7 @@ function setup({ gestureS = 0.8 } = {}) {
   const sent = [];
   const fired = [];
   const holds = [];
+  const parks = [];
   const droneRoot = new THREE.Object3D();
   droneRoot.position.set(5, 20, 5);
   Object.assign(dc, {
@@ -36,7 +37,7 @@ function setup({ gestureS = 0.8 } = {}) {
       yaw: 0,
       avatar: null,
       clearActiveInputs() {},
-      fpRig: { setInteractHold: (on) => holds.push(on) },
+      fpRig: { setInteractHold: (on) => holds.push(on), parkInteract: () => parks.push(1) },
       playInteractGesture(kind) {
         gestures.push(kind);
         return kind === 'drone_return' ? 0.56 : gestureS;
@@ -62,11 +63,11 @@ function setup({ gestureS = 0.8 } = {}) {
   });
   dc.updatePanel = () => {};
   dc.updateSpotting = () => {};
-  return { dc, camera, gestures, sent, fired, holds, viewReady };
+  return { dc, camera, gestures, sent, fired, holds, parks, viewReady };
 }
 
 test('Atlas recién desplegado: se lanza con las manos y la vista pasa al dron al acabar el gesto', () => {
-  const { dc, camera, gestures, sent, holds } = setup();
+  const { dc, camera, gestures, sent, holds, parks } = setup();
   dc.onItems({ items: { atlas: 0, halcon: 1 }, active: { atlas: 'd1' }, control: 'd1' });
   assert.deepEqual(gestures, ['drone_launch']);
   assert.ok(dc.isControlling(), 'las teclas ya van al dron');
@@ -80,7 +81,8 @@ test('Atlas recién desplegado: se lanza con las manos y la vista pasa al dron a
   assert.ok(dc.viewOnDrone(), 'vista en el dron');
   assert.ok(camera.position.y > 15, 'cámara en el dron');
   assert.equal(dc.ui.root.classList.contains('hidden'), false, 'panel a la vista');
-  assert.deepEqual(holds, [true, false], 'al pasar la vista el gesto sigue');
+  assert.deepEqual(holds, [true]);
+  assert.equal(parks.length, 1, 'al pasar la vista el gesto se acaba (sin volver solo ni sonar mientras se vuela)');
   for (let i = 0; i < 5; i++) dc.update(1 / 60);
   assert.ok(sent.length > 0, 'ya en el dron, el mando le llega');
   // Volver al personaje: el mando baja
@@ -152,7 +154,7 @@ test('de un dron a otro (Halcón → J): sin gesto ni vuelta al personaje', () =
 });
 
 test('el dron aún no se ve al acabar el gesto: la vista espera (con el mando en las manos) y pasa cuando aparece', () => {
-  const { dc, holds, viewReady, camera } = setup({ gestureS: 0.3 });
+  const { dc, holds, parks, viewReady, camera } = setup({ gestureS: 0.3 });
   viewReady.ok = false;
   dc.onItems({ items: { atlas: 0 }, active: { atlas: 'd1' }, control: 'd1' });
   for (let i = 0; i < 60; i++) dc.update(1 / 60);
@@ -162,5 +164,41 @@ test('el dron aún no se ve al acabar el gesto: la vista espera (con el mando en
   dc.update(1 / 60);
   assert.ok(dc.viewOnDrone());
   assert.ok(camera.position.y > 15);
-  assert.deepEqual(holds, [true, false]);
+  assert.deepEqual(holds, [true]);
+  assert.equal(parks.length, 1);
+});
+
+test('un gesto que falla no deja el control a medias: la vista pasa en el acto y la salida limpia igual', () => {
+  const { dc, camera } = setup();
+  dc.localPlayer.playInteractGesture = () => {
+    throw new Error('roto');
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    dc.onItems({ items: { atlas: 0 }, active: { atlas: 'd1' }, control: 'd1' });
+    assert.equal(dc.handoff, 0);
+    assert.ok(dc.viewOnDrone());
+    dc.update(1 / 60);
+    assert.ok(camera.position.y > 15);
+    dc.onItems({ items: { atlas: 0 }, active: { atlas: 'd1' }, control: null });
+    assert.equal(dc.viewOnDrone(), false);
+    assert.ok(dc.ui.root.classList.contains('hidden'), 'panel oculto al salir');
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('mientras la vista no está en el dron, nada lo maneja (aunque el gesto ya hubiera acabado)', () => {
+  const { dc, fired, viewReady } = setup({ gestureS: 0.2 });
+  viewReady.ok = false;
+  dc.items = { atlas: 0, halcon: 1 };
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { halcon: 'h1' }, control: 'h1' });
+  for (let i = 0; i < 30; i++) dc.update(1 / 60);
+  assert.ok(dc.handoff <= 0 && !dc.viewOnDrone());
+  dc.onMouseDown(0);
+  dc.fire();
+  assert.equal(fired.length, 0);
+  assert.equal(dc.onKeyDown('KeyW', { repeat: false }), true);
+  assert.equal(dc.keys.KeyW, undefined);
 });

@@ -77,6 +77,13 @@ const DRIVER_SEATS = Object.freeze({
 });
 /** Lo más que se adelanta además el tronco si las manos aún no llegan a los mandos (rad). */
 const DRIVE_LEAN_MAX = 0.6;
+/**
+ * Manubrio (moto y bici) girado: los hombros lo siguen esta fracción de su giro y, si aún no llega, la clavícula del lado
+ * de fuera se adelanta hasta DRIVE_PROTRACT rad (boneIK.protractToReach). A tope (±0.55 rad) el puño de fuera queda
+ * ~18 cm más adelante y la mano se quedaba corta.
+ */
+const DRIVE_BAR_FOLLOW = 0.6;
+const DRIVE_PROTRACT = 0.35;
 const _drvWrist = [new THREE.Vector3(), new THREE.Vector3()];
 const _drvHandQ = [new THREE.Quaternion(), new THREE.Quaternion()];
 const _drvFingers = { right: 'grip', left: 'grip' };
@@ -1292,7 +1299,13 @@ export function createSoldierAvatar(
     if (upL && upR) {
       root.worldToLocal(upL.getWorldPosition(_pA));
       root.worldToLocal(upR.getWorldPosition(_pB));
-      const yawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+      let yawErr = Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+      if (st.driveKind === 'bar') {
+        // Con el manubrio girado, los hombros lo siguen (el de fuera hacia delante)
+        root.worldToLocal(_pA.copy(_drvWrist[0]));
+        root.worldToLocal(_pB.copy(_drvWrist[1]));
+        yawErr -= DRIVE_BAR_FOLLOW * Math.atan2(_pA.z - _pB.z, _pA.x - _pB.x);
+      }
       rotateBoneWorld(bones.get('Spine01'), _upVec, yawErr * 0.6 * w);
       rotateBoneWorld(bones.get('Spine'), _upVec, yawErr * 0.4 * w);
       // Hasta tres pasadas: adelantar el tronco también baja los hombros (lejos, con la animación a saltos, ninguna)
@@ -1322,6 +1335,8 @@ export function createSoldierAvatar(
       const arm = bones.get(side.arm);
       const fore = bones.get(side.fore);
       if (!hand || !arm || !fore) continue;
+      // Si aún no llega (manubrio a tope), el hombro se adelanta girando la clavícula
+      if (st.driveKind === 'bar') protractToReach(bones, i === 0 ? 'Left' : 'Right', hand, _drvWrist[i], DRIVE_PROTRACT * w);
       solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
       arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
       swingElbowToPole(arm, fore, hand, _pC, w);

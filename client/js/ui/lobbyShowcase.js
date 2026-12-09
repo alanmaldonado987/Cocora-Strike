@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
 import { PLAYER_STATE, MOVE_MODE } from '/shared/mapData.js';
+import { createContextSuspender } from './contextSuspender.js';
 
 const FRAME_SEC = 1 / 30;
 const IDLE_SPIN = 0.0; // rad/s de giro automático (0: quieto hasta que el jugador lo gire)
@@ -110,16 +111,22 @@ export function createLobbyShowcase({ container, isVisible }) {
   let compileToken = 0;
   // En partida el contexto se suelta (suspend): sus texturas, búferes, programas y el framebuffer con MSAA no se
   // comparten con el renderizador principal y solo ocupaban memoria (auditoría A7). Al volver a la sala se recupera.
-  let suspended = false;
+  // (contextSuspender.js: espera a que acabe una compilación en curso y reintenta la recuperación si hace falta)
+  /** @type {Promise<unknown> | null} */
+  let compiling = null;
   function prepare() {
     if (!renderer.compileAsync) return;
     ready = false;
-    if (suspended || renderer.getContext().isContextLost()) return; // se compila al recuperar el contexto
+    if (ctx.suspended || renderer.getContext().isContextLost()) return; // se compila al recuperar el contexto
     const token = ++compileToken;
     const done = () => {
       if (token === compileToken) ready = true;
     };
-    renderer.compileAsync(scene, camera).then(done, done);
+    const p = renderer.compileAsync(scene, camera).then(done, done);
+    compiling = p;
+    p.then(() => {
+      if (compiling === p) compiling = null;
+    });
   }
 
   function resize() {
@@ -270,14 +277,23 @@ export function createLobbyShowcase({ container, isVisible }) {
   window.addEventListener('resize', resize);
   resize();
 
-  // Contexto recuperado (resume, o el navegador lo devolvió tras perderlo): three vuelve a subir todo al dibujar; aquí se
-  // compilan antes los programas y vuelve el bucle
-  canvas.addEventListener('webglcontextrestored', () => {
-    if (suspended) return;
-    resize();
-    prepare();
-    startLoop();
+  const ctx = createContextSuspender({
+    isLost: () => renderer.getContext().isContextLost(),
+    lose: () => renderer.forceContextLoss(),
+    restore: () => renderer.forceContextRestore(),
+    pendingCompile: () => compiling,
+    nextFrame: (fn) => requestAnimationFrame(fn),
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    // Contexto de vuelta (o nunca se soltó): three vuelve a subir todo al dibujar; antes se compilan los programas
+    onResumed: () => {
+      resize();
+      prepare();
+      startLoop();
+    }
   });
+  // (three escucha antes los mismos eventos: en webglcontextlost hace preventDefault, que permite recuperarlo)
+  canvas.addEventListener('webglcontextlost', () => ctx.onContextLost());
+  canvas.addEventListener('webglcontextrestored', () => ctx.onContextRestored());
 
   function startLoop() {
     cancelAnimationFrame(raf);
@@ -374,26 +390,18 @@ export function createLobbyShowcase({ container, isVisible }) {
      * armados en memoria; sus geometrías y texturas son las compartidas con el juego).
      */
     suspend() {
-      if (suspended) return;
-      suspended = true;
+      if (ctx.suspended) return;
       cancelAnimationFrame(raf);
-      compileToken++;
       ready = false;
-      renderer.forceContextLoss();
+      ctx.suspend();
     },
     /** Al volver a la sala: recupera el contexto (asíncrono: webglcontextrestored compila y vuelve a dibujar). */
     resume() {
-      if (!suspended) return;
-      suspended = false;
-      if (renderer.getContext().isContextLost()) renderer.forceContextRestore();
-      else {
-        prepare();
-        startLoop();
-      }
+      ctx.resume();
     },
     /** Depuración: ¿el contexto está suelto? */
     get suspended() {
-      return suspended;
+      return ctx.suspended;
     },
     /** Depuración: el avatar del propio personaje (o null). */
     get selfAvatar() {

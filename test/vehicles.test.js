@@ -15,7 +15,7 @@ test('tipos: plazas, velocidades y vidas del spec', () => {
   for (const t of [bicycle, moto, hummer]) assert.equal(t.seats.filter((s) => s.driver).length, 1, t.id);
   assert.ok(near(bicycle.maxSpeed, 9, 1) && near(moto.maxSpeed, 24, 1) && near(hummer.maxSpeed, 21, 1));
   assert.deepEqual([bicycle.maxHp, moto.maxHp, hummer.maxHp], [null, 350, 1500]);
-  assert.equal(hummer.bulletMult, 0.4);
+  assert.equal(hummer.bulletMult, 1);
   assert.equal(hummer.explosiveMult, 2.5);
   assert.deepEqual([bicycle.wadeDepth, moto.wadeDepth, hummer.wadeDepth], [0.5, 0.6, 1.0]);
   // El conductor no dispara; en la moto el parrillero sí; en el Hummer los tres pasajeros

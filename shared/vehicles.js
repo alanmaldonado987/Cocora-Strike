@@ -12,7 +12,8 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
 
 /**
  * @typedef {{ x: number, y: number, z: number, driver: boolean, canShoot: boolean, exitSide: number, facing?: number,
- *   pitchMin?: number, pitchMax?: number }} VehicleSeat
+ *   pitchMin?: number, pitchMax?: number, cabin?: boolean }} VehicleSeat
+ *   cabin: asiento dentro de una cabina blindada (no recibe balas salvo mientras dispara por su ventana);
  *   facing: hacia dónde mira el cuerpo sentado respecto al morro (las bancas del helicóptero, hacia fuera);
  *   pitchMin/pitchMax: arco de cabeceo propio al disparar (si no, SEAT_FIRE_ARC).
  * @typedef {{
@@ -115,10 +116,10 @@ export const VEHICLE_TYPES = Object.freeze({
     id: 'hummer',
     name: 'Hummer',
     seats: [
-      { x: 0.45, y: 0.9, z: 0.25, driver: true, canShoot: false, exitSide: 1 },
-      { x: -0.45, y: 0.9, z: 0.25, driver: false, canShoot: true, exitSide: -1 },
-      { x: 0.45, y: 0.9, z: -0.85, driver: false, canShoot: true, exitSide: 1 },
-      { x: -0.45, y: 0.9, z: -0.85, driver: false, canShoot: true, exitSide: -1 }
+      { x: 0.45, y: 0.9, z: 0.25, driver: true, canShoot: false, exitSide: 1, cabin: true },
+      { x: -0.45, y: 0.9, z: 0.25, driver: false, canShoot: true, exitSide: -1, cabin: true },
+      { x: 0.45, y: 0.9, z: -0.85, driver: false, canShoot: true, exitSide: 1, cabin: true },
+      { x: -0.45, y: 0.9, z: -0.85, driver: false, canShoot: true, exitSide: -1, cabin: true }
     ],
     length: 4.7,
     width: 2.2,
@@ -147,7 +148,8 @@ export const VEHICLE_TYPES = Object.freeze({
     maxSlope: 0.55,
     wadeDepth: 1.0,
     maxHp: 1500,
-    bulletMult: 0.4,
+    // ~68 tiros de rifle hasta estallar (docs/superpowers/specs/2026-12-09-vehiculos-colisiones-blindaje-design.md)
+    bulletMult: 1,
     explosiveMult: 2.5,
     boost: { mult: 1.25, sec: 2.5, cooldownSec: 10 },
     mass: 2400,
@@ -164,8 +166,8 @@ export const VEHICLE_TYPES = Object.freeze({
     id: 'helicopter',
     name: 'Helicóptero AH-6',
     seats: [
-      { x: -0.32, y: 0.95, z: 0.55, driver: true, canShoot: false, exitSide: -1 },
-      { x: 0.32, y: 0.95, z: 0.55, driver: false, canShoot: true, exitSide: 1, pitchMin: -1.1, pitchMax: 0.5 },
+      { x: -0.32, y: 0.95, z: 0.55, driver: true, canShoot: false, exitSide: -1, cabin: true },
+      { x: 0.32, y: 0.95, z: 0.55, driver: false, canShoot: true, exitSide: 1, pitchMin: -1.1, pitchMax: 0.5, cabin: true },
       { x: 1.05, y: 0.85, z: -0.25, driver: false, canShoot: true, exitSide: 1, facing: Math.PI / 2, pitchMin: -1.1, pitchMax: 0.5 },
       { x: -1.05, y: 0.85, z: -0.25, driver: false, canShoot: true, exitSide: -1, facing: -Math.PI / 2, pitchMin: -1.1, pitchMax: 0.5 }
     ],
@@ -199,14 +201,16 @@ export const VEHICLE_TYPES = Object.freeze({
     maxSlope: 0.5,
     wadeDepth: 1.2,
     maxHp: 1200,
-    bulletMult: 0.5,
+    // ~55 tiros de rifle hasta estallar
+    bulletMult: 1,
     explosiveMult: 2,
     boost: null,
     mass: 1400,
     suspension: 0.1,
-    // Cabina y botalón de cola (el rotor no recibe tiros); ocupantes expuestos: sin `glass`
+    // Cabina y botalón de cola (el rotor no recibe tiros). Piloto y copiloto van en la cabina (`cabin`); los de las
+    // bancas, expuestos
     hull: [
-      { x: [-0.9, 0.9], y: [0.45, 2.3], z: [-1.1, 1.6] },
+      { x: [-0.9, 0.9], y: [0.45, 2.3], z: [-1.1, 1.6], glass: true },
       { x: [-0.3, 0.3], y: [1.2, 2.0], z: [-4.6, -1.1] }
     ],
     flight: {

@@ -347,15 +347,16 @@ export const combatMethods = {
           }
         }
 
-        // Por una ventana: el tiro es para quien va en ese asiento (si va alguien; si no, se queda en el vidrio)
+        // Por una ventana: el tiro es para quien va en ese asiento si está expuesto (sin cabina, o disparando por
+        // ella); si no hay nadie o la cabina lo protege, el vidrio blindado es del vehículo
         if (segVehicle && segWindow >= 0) {
           const occ = segVehicle.occupants[segWindow];
           const p = occ ? this.players.get(occ) : null;
-          if (p?.alive) {
+          if (p?.alive && !this.isShieldedOccupant?.(p)) {
             segTarget = p;
             segHead = segEnd.y > p.y + 1.05;
+            segVehicle = null;
           }
-          segVehicle = null;
         }
 
         endPoint = segEnd;

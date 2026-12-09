@@ -45,6 +45,8 @@ const BAIL_OUT_HEIGHT = 6;
 export const CRASH_SAFE_SPEED = 6;
 export const CRASH_DAMAGE_PER_MS = 18;
 /** Atropellos: a partir de esta velocidad relativa (m/s) duele, tanto por m/s; medio segundo entre golpes. */
+/** Un pasajero de cabina que dispara por su ventana queda expuesto este tiempo tras su último tiro (ms). */
+export const CABIN_EXPOSED_MS = 1500;
 export const RUNOVER_SAFE_SPEED = 4;
 export const RUNOVER_DAMAGE_PER_MS = 9;
 const RUNOVER_COOLDOWN_MS = 500;
@@ -134,14 +136,20 @@ export function rayHitsVehicle(veh, origin, dir, maxDist) {
   return best;
 }
 
-/** Asiento al que corresponde la ventana atravesada (cara x: lado; cara z: fila delantera o trasera). */
+/**
+ * Asiento al que corresponde la ventana atravesada (cara x: lado; cara z: fila delantera o trasera). Si el tipo tiene
+ * asientos de cabina, solo cuentan esos (las bancas del helicóptero van fuera de la cabina).
+ */
 function windowSeat(type, face, lx, lz, box) {
   let seat = -1;
   let bestD = Infinity;
+  const anyCabin = type.seats.some((s) => s.cabin);
+  const inside = type.seats.filter((s) => !anyCabin || s.cabin);
   const front = lz > (box.z[0] + box.z[1]) / 2;
-  const rowZ = front ? Math.max(...type.seats.map((s) => s.z)) : Math.min(...type.seats.map((s) => s.z));
+  const rowZ = front ? Math.max(...inside.map((s) => s.z)) : Math.min(...inside.map((s) => s.z));
   for (let i = 0; i < type.seats.length; i++) {
     const s = type.seats[i];
+    if (anyCabin && !s.cabin) continue;
     if (Math.sign(s.x) !== Math.sign(lx)) continue;
     const d = face === 0 ? Math.abs(s.z - lz) : Math.abs(s.z - rowZ);
     if (d < bestD) {
@@ -316,6 +324,56 @@ export const vehiclesMethods = {
   },
 
   /**
+   * Choque de un cuerpo (jugador, bot o animal: cilindro de `radius` × `height`) con la carrocería de `veh`. Siempre lo
+   * saca del cuerpo; si el vehículo se le echa encima a más de RUNOVER_SAFE_SPEED, lo lanza hacia el lado de la
+   * trayectoria (y algo hacia arriba) para que no quede arrastrado delante, y devuelve el daño del atropello (0 si no
+   * hay atropello o si el mismo vehículo ya lo golpeó hace menos de RUNOVER_COOLDOWN_MS).
+   * @returns {number}
+   */
+  ramBody(veh, t, e, radius, height, now) {
+    if (e.y > veh.y + t.height || e.y + height < veh.y + 0.1) return 0;
+    if (Math.abs(e.x - veh.x) > t.length && Math.abs(e.z - veh.z) > t.length) return 0;
+    // Círculo del cuerpo más metido en el cuerpo
+    let best = null;
+    let bestPen = 0;
+    for (const c of t.bodyCircles) {
+      circleCenter(veh, c, _ca);
+      const d = Math.hypot(e.x - _ca.x, e.z - _ca.z);
+      const pen = c.r + radius - d;
+      if (pen > bestPen) {
+        bestPen = pen;
+        best = { x: _ca.x, z: _ca.z, r: c.r, d };
+      }
+    }
+    if (!best) return 0;
+    // Fuera del cuerpo, hacia donde estaba (o hacia el lado si quedó en el centro)
+    const nx = best.d > 1e-4 ? (e.x - best.x) / best.d : Math.cos(veh.heading);
+    const nz = best.d > 1e-4 ? (e.z - best.z) / best.d : -Math.sin(veh.heading);
+    e.x = best.x + nx * (best.r + radius + 0.02);
+    e.z = best.z + nz * (best.r + radius + 0.02);
+    // Lo que el vehículo se le echa encima (no lo que corre él contra el vehículo: un vehículo parado no atropella)
+    if (Math.hypot(veh.vx, veh.vz) <= RUNOVER_SAFE_SPEED) return 0;
+    const vRel = Math.max(0, (veh.vx - (e.vx || 0)) * nx + (veh.vz - (e.vz || 0)) * nz);
+    if (vRel <= RUNOVER_SAFE_SPEED) return 0;
+    if (e._runoverBy === veh.id && now < (e._runoverUntil || 0)) return 0;
+    e._runoverBy = veh.id;
+    e._runoverUntil = now + RUNOVER_COOLDOWN_MS;
+    // Lanzado hacia el lado de la trayectoria en que estaba (la izquierda del vehículo si iba justo en el centro),
+    // al borde del círculo: así el vehículo sigue de largo y no lo arrastra pegado al parachoques
+    const lx = Math.cos(veh.heading);
+    const lz = -Math.sin(veh.heading);
+    const side = (e.x - veh.x) * lx + (e.z - veh.z) * lz < -1e-3 ? -1 : 1;
+    e.x = best.x + side * lx * (best.r + radius + 0.05);
+    e.z = best.z + side * lz * (best.r + radius + 0.05);
+    const lateral = Math.max(3, 0.6 * vRel);
+    e.vx = side * lx * lateral + 0.3 * veh.vx;
+    e.vz = side * lz * lateral + 0.3 * veh.vz;
+    e.vy = Math.min(4, vRel * 0.2);
+    e.onGround = false;
+    return Math.round((vRel - RUNOVER_SAFE_SPEED) * RUNOVER_DAMAGE_PER_MS);
+  },
+
+  /**
    * Choques entre vehículos y con los jugadores a pie, cada tick. A pie: se aparta al jugador de la carrocería y,
    * con más de 4 m/s de diferencia, el atropello duele (la baja es del conductor; un aliado del modo Equipos no se
    * hace daño) y lo empuja con el vehículo. Entre vehículos: se separan según su masa, pierden la velocidad con que
@@ -331,41 +389,18 @@ export const vehiclesMethods = {
       const driver = veh.occupants[0] ? this.players.get(veh.occupants[0]) || null : null;
       for (const p of this.players.values()) {
         if (!p.alive || p.spectating || (p.state !== PLAYER_STATE.GROUND && p.state !== PLAYER_STATE.SWIMMING)) continue;
-        if (p.y > veh.y + t.height || p.y + PLAYER_HEIGHT < veh.y + 0.1) continue;
-        if (Math.abs(p.x - veh.x) > t.length && Math.abs(p.z - veh.z) > t.length) continue;
-        // Círculo del cuerpo más metido en el jugador
-        let best = null;
-        let bestPen = 0;
-        for (const c of t.bodyCircles) {
-          circleCenter(veh, c, _ca);
-          const d = Math.hypot(p.x - _ca.x, p.z - _ca.z);
-          const pen = c.r + PLAYER_RADIUS - d;
-          if (pen > bestPen) {
-            bestPen = pen;
-            best = { x: _ca.x, z: _ca.z, r: c.r, d };
-          }
-        }
-        if (!best) continue;
-        // Fuera del cuerpo, hacia donde estaba (o hacia el lado si quedó en el centro)
-        const nx = best.d > 1e-4 ? (p.x - best.x) / best.d : Math.cos(veh.heading);
-        const nz = best.d > 1e-4 ? (p.z - best.z) / best.d : -Math.sin(veh.heading);
-        p.x = best.x + nx * (best.r + PLAYER_RADIUS + 0.02);
-        p.z = best.z + nz * (best.r + PLAYER_RADIUS + 0.02);
-        // Lo que el vehículo se le echa encima (no lo que corre el jugador contra él: un vehículo parado no atropella)
-        if (Math.hypot(veh.vx, veh.vz) <= RUNOVER_SAFE_SPEED) continue;
-        const vRel = Math.max(0, (veh.vx - (p.vx || 0)) * nx + (veh.vz - (p.vz || 0)) * nz);
-        if (vRel <= RUNOVER_SAFE_SPEED) continue;
-        if (p._runoverBy === veh.id && now < (p._runoverUntil || 0)) continue;
-        p._runoverBy = veh.id;
-        p._runoverUntil = now + RUNOVER_COOLDOWN_MS;
-        // Empujón: sale con la velocidad del vehículo (y un poco hacia arriba)
-        p.vx = veh.vx;
-        p.vz = veh.vz;
-        p.vy = Math.min(4, vRel * 0.2);
-        p.onGround = false;
+        const dmg = this.ramBody(veh, t, p, PLAYER_RADIUS, PLAYER_HEIGHT, now);
+        if (dmg <= 0) continue;
         if (this.teamMatch && driver && isAlly(driver, p)) continue;
-        const dmg = Math.round((vRel - RUNOVER_SAFE_SPEED) * RUNOVER_DAMAGE_PER_MS);
         this.damagePlayer(p, dmg, driver && driver.id !== p.id ? driver : null, 'runover', false, null, veh);
+      }
+      // Animales: el mismo choque; la baja es del conductor
+      if (this.wildlife) {
+        for (const a of this.wildlife.values()) {
+          if (!a.alive) continue;
+          const dmg = this.ramBody(veh, t, a, a.radius, a.height, now);
+          if (dmg > 0) this.damageWildlife(a, dmg, driver, { x: a.x, y: a.y + a.height * 0.5, z: a.z });
+        }
       }
     }
 
@@ -424,11 +459,17 @@ export const vehiclesMethods = {
     }
   },
 
-  /** Ocupantes de este vehículo protegidos por la cabina (solo se les alcanza por las ventanas). */
-  isShieldedOccupant(p) {
+  /**
+   * Ocupante protegido por la cabina blindada: va en un asiento `cabin` y no está disparando (su último tiro fue hace
+   * más de CABIN_EXPOSED_MS). El conductor no dispara, así que siempre está protegido. Las balas y la onda de los
+   * explosivos se las lleva el vehículo; los de dentro mueren cuando estalla.
+   */
+  isShieldedOccupant(p, now = Date.now()) {
     if (p.state !== PLAYER_STATE.VEHICLE) return false;
     const veh = this.vehicleOf(p);
-    return Boolean(veh && VEHICLE_TYPES[veh.type].hull.some((b) => b.glass));
+    const seat = veh ? VEHICLE_TYPES[veh.type].seats[p.seat] : null;
+    if (!seat?.cabin) return false;
+    return !(seat.canShoot && now - (p.lastShotAt || 0) < CABIN_EXPOSED_MS);
   },
 
   /** Cada tick: los vehículos sin conductor se simulan solos y todos llevan a sus ocupantes en el asiento. */

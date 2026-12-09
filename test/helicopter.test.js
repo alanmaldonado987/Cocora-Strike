@@ -13,9 +13,11 @@ test('helicóptero: 4 plazas; solo el piloto no dispara; arcos de las bancas', (
   assert.ok(t, 'existe el tipo');
   assert.equal(t.seats.length, 4);
   assert.equal(t.maxHp, 1200);
-  assert.equal(t.bulletMult, 0.5);
+  assert.equal(t.bulletMult, 1);
   assert.equal(t.explosiveMult, 2);
-  assert.ok(t.hull.length >= 2 && t.hull.every((b) => !b.glass), 'sin cabina que proteja');
+  // Cabina blindada (puertas abiertas: ventanas) para piloto y copiloto; las bancas van fuera, expuestas
+  assert.ok(t.hull.length >= 2 && t.hull[0].glass === true, 'cabina con ventanas');
+  assert.deepEqual(t.seats.map((s) => Boolean(s.cabin)), [true, true, false, false]);
   assert.equal(t.flight.maxSpeed, 38);
   assert.equal(t.flight.ceiling, 110);
   // Rumbo 0: la banca izquierda (asiento 2) mira a +X; puede apuntar muy abajo

@@ -32,7 +32,7 @@ export const TP_INTERACT_MAX_SPEED = 4.2;
  * su inclinación (rad: la pantalla hacia la cara; el mando mira al personaje, girado media vuelta) y el ritmo con que sube
  * o baja (1/s).
  */
-const DRONE_AT = Object.freeze([0, 1.02, 0.3]);
+const DRONE_AT = Object.freeze([0, 1.08, 0.32]);
 const DRONE_TILT = 0.75;
 const DRONE_RATE = 6;
 /** Postura: de pie, agachado, cuerpo a tierra. */

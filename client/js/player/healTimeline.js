@@ -3,9 +3,9 @@
 // (fpHeal.js) y en tercera (tpHeal.js). Lógica pura (sin three ni asignaciones por fotograma), probada en
 // test/healTimeline.test.js.
 //
-// La curación dura lo que diga el servidor (HEAL_CONFIG.durationMs, 2 s): las fases son fracciones de esa duración, así
-// la historia se estira si se cambia. Al terminar (o cancelarse) el estado pasa por una salida corta (HEAL_EXIT_S) y el
-// arma vuelve a sacarse (el sacar de siempre del arma).
+// La curación dura lo que diga el servidor (shared/config.js healDurationMs: la venda 3 s, el botiquín 4 s): las fases
+// son fracciones de esa duración, así la historia se estira si se cambia. Al terminar (o cancelarse) el estado pasa
+// por una salida corta (HEAL_EXIT_S) y el arma vuelve a sacarse (el sacar de siempre del arma).
 //  - Venda: el arma baja (holster), la mano derecha saca el rollo del chaleco mientras el antebrazo izquierdo sube con
 //    la cara interna hacia la cámara (take), la derecha da BANDAGE_TURNS vueltas alrededor del antebrazo y la venda se
 //    va enrollando (wrap), se corta el rollo y se aprieta el extremo (tape) y los brazos bajan (stow). La venda queda

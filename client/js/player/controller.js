@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import {
-  HEAL_CONFIG,
+  healDurationMs,
   PARACHUTE_CONFIG,
   CABIN_DISEMBARK_MS,
   SIM_DT,
@@ -252,7 +252,7 @@ export class LocalPlayerController {
     this.onGrenadePin = null;
     this.isHealing = false;
     this.healStart = 0;
-    this.healDuration = HEAL_CONFIG.durationMs || 2000;
+    this.healDuration = healDurationMs(null);
     this.healItemType = 'medkit';
     this.healParticleAccum = 0;
     this.shakeTimer = 0;
@@ -336,7 +336,7 @@ export class LocalPlayerController {
     this.onHealRequest?.(preferredType);
   }
 
-  beginClientHeal(itemType = 'medkit', durationMs = 2000) {
+  beginClientHeal(itemType = 'medkit', durationMs = healDurationMs(itemType)) {
     this.isHealing = true;
     this.healItemType = itemType;
     this.healStart = performance.now();

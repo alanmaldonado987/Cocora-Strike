@@ -14,7 +14,7 @@ import {
   MOVE_MODE,
   GAME_PHASE,
   WEAPONS,
-  HEAL_CONFIG,
+  healDurationMs,
   initPhysicsEngine
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
@@ -1260,8 +1260,11 @@ const net = new NetworkManager(scene, {
 
   onHealStarted(data) {
     if (!data || data.playerId === net.selfId) {
-      localPlayer.beginClientHeal(data?.itemType || 'medkit', data?.durationMs || 2000);
-      audio.playBandagingStart(data?.itemType || 'medkit', data?.durationMs || 2000);
+      // Lo que dura la manda el servidor (cada objeto la suya: shared/config.js healDurationMs)
+      const item = data?.itemType || 'medkit';
+      const ms = data?.durationMs || healDurationMs(item);
+      localPlayer.beginClientHeal(item, ms);
+      audio.playBandagingStart(item, ms);
     }
   },
 
@@ -1274,7 +1277,8 @@ const net = new NetworkManager(scene, {
       return;
     }
     const d = Math.hypot(p.x - localPlayer.x, p.y - localPlayer.y, p.z - localPlayer.z);
-    audio.playHealAt?.(entry.id, entry.healingItem || 'medkit', HEAL_CONFIG.durationMs || 2000, d, { x: p.x, y: p.y, z: p.z });
+    const item = entry.healingItem || 'medkit';
+    audio.playHealAt?.(entry.id, item, healDurationMs(item), d, { x: p.x, y: p.y, z: p.z });
   },
 
   // Otro jugador sale de la partida: se calla su curación

@@ -19,7 +19,7 @@
 
 import * as THREE from 'three';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
-import { HEAL_CONFIG } from '/shared/config.js';
+import { healDurationMs } from '/shared/config.js';
 import {
   BANDAGE_TURNS, HEAL_PHASES, BANDAGE_KEEP_S, createHealState, stepHealState, createHealSample, sampleHeal, cuesBetween
 } from './healTimeline.js';
@@ -282,7 +282,7 @@ export const fpHealMethods = {
   stepHeal(dt, info) {
     const s = (this._healSt ??= createHealState());
     this._healSmp ??= createHealSample();
-    const dur = Math.max(0.2, (info.healDurationMs || HEAL_CONFIG.durationMs || 2000) / 1000);
+    const dur = Math.max(0.2, (info.healDurationMs || healDurationMs(info.healItem)) / 1000);
     // Conduciendo o sin vista (muerto, tercera persona): se corta en el acto, sin salida
     const blocked = Boolean(info.driving) || Boolean(info.mount) || !info.visible;
     const healing = Boolean(info.isHealing) && !blocked;

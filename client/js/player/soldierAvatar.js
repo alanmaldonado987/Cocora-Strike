@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, HEAL_CONFIG } from '/shared/mapData.js';
+import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs } from '/shared/mapData.js';
 import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
@@ -1805,7 +1805,7 @@ export function createSoldierAvatar(
         reviveKit = healing && reviving;
         heal.setRevive(reviveKit);
       }
-      heal.step(dt, healing && !reviving, st.choice?.clip === SOLDIER_CLIPS.dead, (HEAL_CONFIG.durationMs || 2000) / 1000);
+      heal.step(dt, healing && !reviving, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
       // Conduciendo, las manos van en los mandos: el arma, guardada
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
       weaponMount.visible = !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25;

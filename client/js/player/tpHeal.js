@@ -354,6 +354,10 @@ export function createTpHeal(o) {
     setItem(it) {
       if (it === 'bandage' || it === 'medkit') item = it;
     },
+    /** El objeto de ahora (el avatar pide su duración: shared/config.js healDurationMs). */
+    item() {
+      return item;
+    },
     /**
      * Avanza la curación (cada fotograma).
      * @param {number} dt

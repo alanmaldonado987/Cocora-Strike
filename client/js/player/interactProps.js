@@ -1,9 +1,10 @@
 // client/js/player/interactProps.js
 // Mando de los drones en las manos (primera persona, fpInteract.js): radiocontrol de dos palancas con pantalla y antena,
-// procedural y a tamaño real (17 × 10 cm). Marco local: +X a la derecha, +Y la cara de las palancas, +Z hacia quien lo
+// procedural y a tamaño real (17 × 10 cm). También el Atlas pequeño que se lanza con las manos (createAtlasMini). Marco local: +X a la derecha, +Y la cara de las palancas, +Z hacia quien lo
 // sostiene. Cada mando tiene sus geometrías y materiales (se liberan con disposeDroneController).
 
 import * as THREE from 'three';
+import { createCocoraModel } from '../world/cocoraAssets.js';
 
 /**
  * Centro de cada empuñadura (m, marco del mando): donde va el centro de la palma de cada mano; y la punta de cada palanca
@@ -65,6 +66,69 @@ export function createDroneController() {
 export function disposeDroneController(g) {
   if (!g) return;
   g.removeFromParent();
+  const geos = new Set();
+  const mats = new Set();
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    geos.add(o.geometry);
+    mats.add(o.material);
+  });
+  for (const x of geos) x.dispose();
+  for (const x of mats) x.dispose();
+}
+
+/** Ancho del Atlas en las manos (m): el modelo del mundo (1,3 m) a escala, un cuadricóptero de mano. */
+export const ATLAS_MINI_SIZE = 0.38;
+
+/**
+ * Atlas pequeño para lanzarlo con las manos (fpInteract.js): el modelo del mundo (world/cocoraAssets.js 'dron_atlas',
+ * geometría y materiales compartidos: no se liberan) a ATLAS_MINI_SIZE; si no ha cargado, un cuadricóptero sencillo
+ * (cuerpo, cuatro brazos y hélices: geometrías propias, se liberan con disposeAtlasMini).
+ */
+export function createAtlasMini() {
+  const g = new THREE.Group();
+  g.name = 'fp_atlas_mini';
+  const model = createCocoraModel('dron_atlas');
+  if (model) {
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const k = ATLAS_MINI_SIZE / Math.max(1e-3, size.x, size.z);
+    model.scale.multiplyScalar(k);
+    model.position.y -= ((box.min.y + box.max.y) / 2) * k;
+    model.traverse((o) => {
+      if (o.isMesh) {
+        o.frustumCulled = false;
+        o.castShadow = false;
+      }
+    });
+    g.add(model);
+  } else {
+    const dark = new THREE.MeshStandardMaterial({ color: '#2f3338', roughness: 0.55, metalness: 0.2 });
+    const prop = new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.8 });
+    const add = (geo, mat, x, y, z, ry = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.rotation.y = ry;
+      m.frustumCulled = false;
+      g.add(m);
+    };
+    add(new THREE.BoxGeometry(0.11, 0.045, 0.16), dark, 0, 0, 0);
+    const arm = new THREE.BoxGeometry(0.3, 0.018, 0.024);
+    add(arm, dark, 0, 0, 0, Math.PI / 4);
+    add(arm, dark, 0, 0, 0, -Math.PI / 4);
+    const rotor = new THREE.CylinderGeometry(0.07, 0.07, 0.004, 16);
+    for (const [x, z] of [[0.105, 0.105], [-0.105, 0.105], [0.105, -0.105], [-0.105, -0.105]]) add(rotor, prop, x, 0.018, z);
+    g.userData.ownGeometry = true;
+  }
+  g.visible = false;
+  return g;
+}
+
+/** Quita el Atlas de la vista; libera lo propio (el cuadricóptero de respaldo), no lo compartido del modelo del mundo. */
+export function disposeAtlasMini(g) {
+  if (!g) return;
+  g.removeFromParent();
+  if (!g.userData.ownGeometry) return;
   const geos = new Set();
   const mats = new Set();
   g.traverse((o) => {

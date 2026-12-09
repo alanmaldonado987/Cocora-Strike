@@ -121,6 +121,9 @@ export class GameRoom {
     this._onTickTimer = () => {
       try {
         this.runScheduledTicks();
+      } catch (err) {
+        // Un error fuera de tick() (programador, estadísticas) no puede salir del temporizador: tumbaría el proceso
+        this.logTickError(err);
       } finally {
         // Pase lo que pase en la vuelta, el siguiente tick queda armado (la sala no se congela)
         this.tickInterval = setTimeout(this._onTickTimer, delayUntil(performance.now(), this._tickNextAt));
@@ -149,15 +152,20 @@ export class GameRoom {
       try {
         this.tick();
       } catch (err) {
-        const nowWall = Date.now();
-        if (nowWall - this._tickErrorLoggedAt > 5000) {
-          this._tickErrorLoggedAt = nowWall;
-          console.error('[GameRoom] error en tick (la partida continúa):', err);
-        }
+        this.logTickError(err);
       } finally {
         this._emitWorldTick = true;
       }
       if (i === 0) this.tickStats.record(performance.now() - start, Math.max(0, late));
+    }
+  }
+
+  /** Registra un error del tick (como mucho uno cada 5 s): la partida sigue en el tick siguiente. */
+  logTickError(err) {
+    const nowWall = Date.now();
+    if (nowWall - this._tickErrorLoggedAt > 5000) {
+      this._tickErrorLoggedAt = nowWall;
+      console.error('[GameRoom] error en tick (la partida continúa):', err);
     }
   }
 

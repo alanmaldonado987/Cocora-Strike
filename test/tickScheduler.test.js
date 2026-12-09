@@ -119,7 +119,7 @@ test('GameRoom: tras un atasco se simulan los ticks debidos pero sale una sola i
   assert.equal(typeof room.tick, 'function');
 });
 
-test('GameRoom: si la vuelta del temporizador falla, el siguiente tick queda armado igual', () => {
+test('GameRoom: si la vuelta del temporizador falla, se registra, no sale del callback y el siguiente tick queda armado', () => {
   const io = { emit() {}, to() { return io; } };
   const room = new GameRoom(io);
   clearInterval(room.tickInterval);
@@ -127,7 +127,17 @@ test('GameRoom: si la vuelta del temporizador falla, el siguiente tick queda arm
   room.runScheduledTicks = () => {
     throw new Error('fallo fuera del tick');
   };
-  assert.throws(() => room._onTickTimer());
+  const logged = [];
+  const realError = console.error;
+  console.error = (...a) => logged.push(a);
+  try {
+    assert.doesNotThrow(() => room._onTickTimer(), 'un throw en el callback de setTimeout tumbaría Node');
+    clearTimeout(room.tickInterval);
+    room._onTickTimer();
+  } finally {
+    console.error = realError;
+    clearTimeout(room.tickInterval);
+  }
   assert.notEqual(room.tickInterval, first, 'temporizador nuevo');
-  clearTimeout(room.tickInterval);
+  assert.equal(logged.length, 1, 'registrado (uno cada 5 s como mucho)');
 });

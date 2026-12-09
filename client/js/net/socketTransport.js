@@ -11,22 +11,32 @@ export const WEBSOCKET_ONLY = Object.freeze(['websocket']);
 export const POLLING_FALLBACK = Object.freeze(['polling', 'websocket']);
 /** Fallos seguidos por WebSocket antes de probar con sondeo (uno solo puede ser el servidor reiniciándose). */
 export const WEBSOCKET_FAILURES_BEFORE_POLLING = 2;
+/**
+ * Espera de cada intento solo por WebSocket (ms). Socket.IO espera 20 s por defecto: un proxy que se traga la conexión
+ * sin cerrarla tenía al jugador 40 s mirando la pantalla antes de probar el sondeo.
+ */
+export const WEBSOCKET_CONNECT_TIMEOUT_MS = 5000;
+/** Espera de Socket.IO con el sondeo de respaldo (la de siempre). */
+export const POLLING_CONNECT_TIMEOUT_MS = 20000;
 
 /** Opciones de io() para el primer intento. */
 export function initialSocketOptions() {
-  return { transports: [...WEBSOCKET_ONLY], upgrade: false };
+  return { transports: [...WEBSOCKET_ONLY], upgrade: false, timeout: WEBSOCKET_CONNECT_TIMEOUT_MS };
 }
 
 /**
  * Decide el transporte de los reintentos. `opts` es el objeto de opciones del Manager de Socket.IO (socket.io.opts),
- * que lee en cada reconexión.
+ * que lee en cada reconexión; `setTimeoutMs` cambia la espera de conexión del Manager (socket.io.timeout(ms): el
+ * Manager la copia al crearse y no vuelve a leer opts.timeout).
  * @param {{ transports?: string[], upgrade?: boolean }} opts
+ * @param {((ms: number) => void) | null} [setTimeoutMs]
  */
-export function createTransportFallback(opts) {
+export function createTransportFallback(opts, setTimeoutMs = null) {
   let failures = 0;
   const useWebsocketOnly = () => {
     opts.transports = [...WEBSOCKET_ONLY];
     opts.upgrade = false;
+    setTimeoutMs?.(WEBSOCKET_CONNECT_TIMEOUT_MS);
   };
   return {
     /** connect_error. @returns {boolean} si se pasa al sondeo desde ahora */
@@ -35,6 +45,7 @@ export function createTransportFallback(opts) {
       if (failures < WEBSOCKET_FAILURES_BEFORE_POLLING || opts.transports?.[0] === 'polling') return false;
       opts.transports = [...POLLING_FALLBACK];
       opts.upgrade = true;
+      setTimeoutMs?.(POLLING_CONNECT_TIMEOUT_MS);
       return true;
     },
     /** Conectado (o subido a WebSocket) por `transport`: si es WebSocket, los reintentos vuelven a ir directos. */

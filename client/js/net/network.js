@@ -58,7 +58,7 @@ export class NetworkManager {
     this.callbacks = callbacks;
     // WebSocket directo (sin sondeo HTTP previo); sondeo solo si WebSocket no conecta (socketTransport.js)
     this.socket = window.io(initialSocketOptions());
-    this.transportFallback = createTransportFallback(this.socket.io.opts);
+    this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
     /** Intervalo entre instantáneas recibidas (?perf, mediciones). */
     this.snapshotArrivals = createArrivalStats();
     this.selfId = null;

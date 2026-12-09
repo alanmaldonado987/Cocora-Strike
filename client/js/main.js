@@ -90,7 +90,7 @@ import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAv
 import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
-import { doorGrip } from './player/interactTimeline.js';
+import { doorGrip, interactSendAt } from './player/interactTimeline.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -1616,7 +1616,14 @@ window.addEventListener('keydown', (e) => {
     hud.showToast('No tienes un arma para soltar');
     return;
   }
-  net.dropWeapon();
+  // Primera persona: la mano deja ir el arma abajo y afuera (fpInteract 'drop') y el aviso sale cuando ya está fuera;
+  // al cambiar el servidor de arma sube la siguiente con su resorte de sacar
+  const sendMs = playGesture('drop') > 0 ? interactSendAt('drop') * 1000 : 0;
+  if (sendMs > 0) {
+    setTimeout(() => {
+      if (localPlayer.alive && localPlayer.equipped === eq) net.dropWeapon();
+    }, sendMs);
+  } else net.dropWeapon();
 });
 
 // Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
@@ -1788,32 +1795,45 @@ function gestureAt(item, up) {
   return gestureTarget;
 }
 
+/**
+ * Gesto de las manos (primera persona, fpInteract.js; tercera, tpInteract.js) sin poder romper nunca lo que lo pidió:
+ * la petición al servidor ya salió antes. Devuelve lo que dure en primera persona (0 si no se jugó).
+ */
+function playGesture(kind, target = null) {
+  try {
+    return localPlayer.playInteractGesture(kind, target);
+  } catch (err) {
+    console.warn('[manos] gesto', kind, err?.message || err);
+    return 0;
+  }
+}
+
 localPlayer.onInteractRequest = () => {
   const currentInteractable = hud.getInteractable();
   if (!currentInteractable) return;
   const lootItem = currentInteractable.kind === 'loot' ? world.lootItemsData.get(currentInteractable.id) : null;
   if (lootItem?.type === 'crate') {
     // Caja militar: abre el panel de saqueo y suelta el ratón para poder hacer clic (las manos levantan la tapa)
-    localPlayer.playInteractGesture('crate', gestureAt(lootItem, 0.45));
     cratePanel.open(lootItem);
     document.exitPointerLock?.();
+    playGesture('crate', gestureAt(lootItem, 0.45));
   } else if (currentInteractable.kind === 'loot') {
-    // Regalo: las dos manos lo abren; lo demás, la izquierda baja y lo coge
-    if (lootItem) localPlayer.playInteractGesture(lootItem.type === 'gift' ? 'gift' : 'loot', gestureAt(lootItem, lootItem.type === 'gift' ? 0.25 : 0.08));
     net.requestPickup(currentInteractable.id);
+    // Regalo: las dos manos lo abren; lo demás, la izquierda baja y lo coge
+    if (lootItem) playGesture(lootItem.type === 'gift' ? 'gift' : 'loot', gestureAt(lootItem, lootItem.type === 'gift' ? 0.25 : 0.08));
   } else if (currentInteractable.kind === 'door') {
+    net.requestInteractDoor(currentInteractable.id);
     // La izquierda a la manija: empuja o tira según hacia dónde gira la hoja
     const door = world.doorVisuals?.get(currentInteractable.id);
-    localPlayer.playInteractGesture('door', door ? doorGrip(door.data, door.curAngle, localPlayer.x, localPlayer.z, gestureTarget) : null);
-    net.requestInteractDoor(currentInteractable.id);
+    playGesture('door', door ? doorGrip(door.data, door.curAngle, localPlayer.x, localPlayer.z, gestureTarget) : null);
   } else if (currentInteractable.kind === 'vehicle') {
     localPlayer.interruptEmote(); // subirse corta el baile (el servidor también)
     net.vehicleEnter(currentInteractable.id);
   } else if (currentInteractable.kind === 'vehicle_flip') {
     localPlayer.interruptEmote(); // empujar el vehículo volcado, también
-    const veh = vehicleView.get(currentInteractable.id);
-    localPlayer.playInteractGesture('flip', veh ? gestureAt(veh.root.position, 0.4) : null);
     startVehicleFlipHold(currentInteractable.id);
+    const veh = vehicleView.get(currentInteractable.id);
+    playGesture('flip', veh ? gestureAt(veh.root.position, 0.4) : null);
   }
 };
 

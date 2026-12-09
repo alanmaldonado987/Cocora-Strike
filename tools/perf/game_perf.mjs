@@ -16,6 +16,7 @@
 //   GAME_PERF_CLASSIC=0: sin los 11 escenarios clásicos. GAME_PERF_NEW=0: sin los nuevos (cámara fija en el árbol, un
 //   puente, regalos, drones, humo de granada, de espaldas a los muñecos). GAME_PERF_BOTS=0: sin la partida con 8 bots.
 //   GAME_PERF_SHOTS=<carpeta>: capturas de cada escenario de cámara fija (prefijo GAME_PERF_SHOT_TAG).
+//   GAME_PERF_SEED=<n>: el servidor arranca con Math.random fijo (mismo mapa en cada ejecución que lo arranque).
 //   GAME_PERF_DYNAMIC=1: sin ?resfija, con el gobernador de fotograma (cada escenario guarda sus escalones en gov).
 import { chromium } from '@playwright/test'; // (dependencia del repo; playwright a secas solo viene con ella)
 import { spawn } from 'node:child_process';
@@ -34,7 +35,9 @@ let server = null;
 if (!(await health())) {
   const env = { ...process.env, PORT: String(PORT) };
   delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  // GAME_PERF_SEED: Math.random del servidor con semilla fija (tools/perf/seed_random.mjs): mismo mapa y botín
+  const pre = process.env.GAME_PERF_SEED ? ['--import', new URL('./seed_random.mjs', import.meta.url).href] : [];
+  server = spawn(process.execPath, [...pre, 'server/index.js'], { env, stdio: 'ignore' });
   for (let i = 0; i < 120 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 

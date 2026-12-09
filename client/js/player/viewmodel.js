@@ -2652,9 +2652,9 @@ export const viewmodelMethods = {
     if (this.alive) this.avatar?.playInteract?.(kind);
     const first = this.viewMode === 'first';
     const fp = this.alive && first && !this.isSwimming ? this.fpRig.playInteract(kind, target) : 0;
-    // En tercera persona (sin gesto de primera) sus sonidos igual, programados a su tiempo; en primera, solo los del
-    // gesto (si se rechazó o se corta, no suena)
-    if (!first && this.alive) this.audio?.playInteractCues?.(kind, target?.push !== false);
+    // Sin gesto de primera persona (tercera persona, o en primera nadando: el arma y las manos no se dibujan) sus sonidos
+    // igual, programados a su tiempo; con gesto de primera, los suyos (si se corta, no suena)
+    if (fp === 0 && this.alive) this.audio?.playInteractCues?.(kind, target?.push !== false);
     return fp;
   },
 

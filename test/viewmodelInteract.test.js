@@ -60,3 +60,28 @@ test('disparar corta el gesto; cambiar de arma pasa por weaponChangedInteract', 
   assert.equal(cut, 1);
   assert.match(src, /this\.resetThrow\(\);\s*\n\s*this\.weaponChangedInteract\(\);/);
 });
+
+test('playInteractGesture: sin gesto de primera persona (tercera, o en primera nadando) suenan los sonidos del gesto', async () => {
+  const { viewmodelMethods } = await import('../client/js/player/viewmodel.js');
+  const run = (over) => {
+    const cues = [];
+    const pl = {
+      alive: true, viewMode: 'first', isSwimming: false, avatar: null,
+      fpRig: { playInteract: () => 0.8 },
+      audio: { playInteractCues: (kind, push) => cues.push([kind, push]) },
+      ...over
+    };
+    const fp = viewmodelMethods.playInteractGesture.call(pl, 'door', { x: 0, y: 0, z: 0, push: false });
+    return { fp, cues };
+  };
+  let r = run({});
+  assert.equal(r.fp, 0.8);
+  assert.deepEqual(r.cues, [], 'primera persona con gesto: suenan los del gesto (fpInteract)');
+  r = run({ isSwimming: true });
+  assert.equal(r.fp, 0);
+  assert.deepEqual(r.cues, [['door', false]], 'nadando en primera persona: también suena');
+  r = run({ viewMode: 'third' });
+  assert.deepEqual(r.cues, [['door', false]], 'tercera persona');
+  r = run({ alive: false });
+  assert.deepEqual(r.cues, [], 'muerto, nada');
+});

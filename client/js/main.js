@@ -366,11 +366,13 @@ function applyViewportSize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (!(w > 0 && h > 0)) return; // oculta: se conserva el tamaño anterior
+  // La cámara del arma siempre (nace con el tamaño de la ventana al crear el jugador, segundos después que el renderer:
+  // minimizada en la carga salía con aspecto NaN y, de vuelta al mismo tamaño, nada la arreglaba)
+  localPlayer.onResize(w / h);
   const size = renderer.getSize(_viewportSize);
   if (size.x === w && size.y === h) return;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  localPlayer.onResize(camera.aspect);
   renderer.setSize(w, h);
   onViewportResized?.();
 }

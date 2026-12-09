@@ -65,6 +65,8 @@ const _fpBox = new THREE.Box3();
 // Dibujo de calentamiento (warmDraw): viewport y tijera guardados; mapas de los materiales que se calientan sin texturas
 const _fpViewport = new THREE.Vector4();
 const _fpScissor = new THREE.Vector4();
+/** Tamaño del lienzo (aspecto de la cámara del arma si nació sin él, ensureAspect). */
+const _fpCanvasSize = new THREE.Vector2();
 const FP_MAP_KEYS = Object.freeze(['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']);
 /** Capa de render del dibujo de calentamiento: solo lo que se calienta y las luces de la escena del arma. */
 const FP_WARM_LAYER = 31;
@@ -1208,9 +1210,25 @@ export class FirstPersonWeaponRig {
     this.arms?.setTint(hex);
   }
 
+  /** Aspecto de la cámara del arma (main.js en cada cambio de tamaño); uno no válido (0, NaN, infinito) no se aplica. */
   setAspect(aspect) {
+    if (!(aspect > 0 && aspect < Infinity) || this.camera.aspect === aspect) return;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Aspecto válido antes de dibujar: si es 0 o NaN (la cámara nació con la ventana a 0 × 0), el del lienzo.
+   * @param {any} renderer
+   */
+  ensureAspect(renderer) {
+    const a = this.camera.aspect;
+    if (a > 0 && a < Infinity) return;
+    const size = renderer.getSize?.(_fpCanvasSize);
+    if (size && size.x > 0 && size.y > 0) {
+      this.camera.aspect = size.x / size.y;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   /**
@@ -2740,6 +2758,7 @@ export class FirstPersonWeaponRig {
     this._renderer = renderer; // para precompilar los packs al cargarlos (ensurePack)
     // Conduciendo el arma no está (pivot oculto) pero las manos sí, en el volante
     if (!this.pivot.visible && !this._driveArmsShown) return;
+    this.ensureAspect(renderer);
     this.updateNearPlane();
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;

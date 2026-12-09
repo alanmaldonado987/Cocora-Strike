@@ -37,6 +37,7 @@ import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonato
 import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
 import { createTpHeal } from './tpHeal.js';
 import { emoteLayerTarget, emoteAllowsLayer, stepEmoteBlend } from './emoteLayers.js';
+import { createTpInteract, TP_STANCE } from './tpInteract.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -769,6 +770,8 @@ export function createSoldierAvatar(
   let reviveKit = false;
   // Curarse (tarea 20, tpHeal.js): guardar el arma, vendarse el antebrazo o abrir el botiquín y pincharse, con IK
   const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  // Gesto de la tecla E (tpInteract.js): la izquierda se estira hacia la puerta o el objeto y vuelve; y el mando del dron
+  const interact = createTpInteract({ root, bones, leftHand: bones.get('LeftHand'), rightHand: bones.get('RightHand') });
   const _healGrips = { right: 'cup', left: 'relaxed' };
   // Porro en la mano derecha durante ese gesto
   const cigarProp = createCigarProp();
@@ -1003,7 +1006,8 @@ export function createSoldierAvatar(
     // (emoteLayers.js: guardia, apoyo medido de la izquierda, M2 en brazos y mano de la recarga cuelgan de aimBlend)
     const emoteOn = Boolean(emoteSt.action);
     st.emoteBlend = stepEmoteBlend(st.emoteBlend, emoteOn, dt);
-    st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : m2Run ? 1 : st.choice.aim, emoteOn) - st.aimBlend) * k;
+    // (con el mando del dron en las manos, sin guardia de apuntado: tpInteract.js)
+    st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : m2Run ? 1 : st.choice.aim, emoteOn) * (interact.dronePiloting() ? 0 : 1) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido
@@ -1332,6 +1336,12 @@ export function createSoldierAvatar(
     // 6d) Curarse (tpHeal.js): las manos con la venda o el botiquín (de pie, agachado o cuerpo a tierra)
     const healGrips = heal.apply(st.choice.node === SOLDIER_NODES.prone, _healGrips);
 
+    // 6e) Gesto de la tecla E (tpInteract.js): la izquierda hacia la puerta o el objeto a la altura de la postura (no
+    // bailando, curándose, cuerpo a tierra ni corriendo); manejando un dron, el mando en las dos manos
+    const stance = st.choice.node === SOLDIER_NODES.prone ? TP_STANCE.prone : st.choice.node === SOLDIER_NODES.crouch ? TP_STANCE.crouch : TP_STANCE.stand;
+    const interactW = interact.apply(emoteAllowsLayer('interact', emoteOn) && !healGrips && st.state === PLAYER_STATE.GROUND, stance, st.interactSpeed || 0);
+    const droneHands = interact.dronePiloting();
+
     // 7) Dedos cerrados sobre lo que sostiene cada mano
     if (handRigR || handRigL) {
       const deployKind = deployWeapon && st.deployBlend > 0.5 ? WEAPONS[deployWeapon].deploy : null;
@@ -1345,8 +1355,8 @@ export function createSoldierAvatar(
         holdingRound: deployHands.roundVisible
       });
       // Porro del gesto en la derecha: dedos medio cerrados sobre él (el clip no trae dedos)
-      applyHandGrip(handRigR, GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
-      applyHandGrip(handRigL, GRIP_POSES[grips.left], dt);
+      applyHandGrip(handRigR, droneHands ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
+      applyHandGrip(handRigL, GRIP_POSES[droneHands ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
     }
 
     // 8) Conductor: manos en los mandos del vehículo (lo último: nada las mueve después)
@@ -1839,6 +1849,7 @@ export function createSoldierAvatar(
       mixer.uncacheRoot(body);
       releaseFingerHands(gloves); // geometría de las manos compartida (handModel.js): se suelta, no se libera aquí
       heal.dispose(); // venda, rollo, estuche e inyector: geometrías y materiales compartidos (healProps.js)
+      interact.dispose(); // mando del dron (propio de este avatar)
       // Detonador: geometría y materiales de la plantilla compartidos; el testigo es propio de la copia
       if (detMesh) disposeExplosiveModel(detMesh);
       deps.disposeParachute?.(parachute);
@@ -1960,6 +1971,14 @@ export function createSoldierAvatar(
     /** Al cortarse la curación, lo que dijo el servidor: true curó, false la cortó sin gastar el objeto (tpHeal.js). */
     setHealDone(done) {
       heal.setServerDone(done);
+    },
+    /** Gesto de la tecla E en tercera persona (tpInteract.js: 'door' | 'flip' | 'loot' | 'gift' | 'crate'). */
+    playInteract(kind) {
+      interact.play(kind);
+    },
+    /** Maneja un dron (snapshot 'drone', o el propio): el mando en las manos y el arma guardada (tpInteract.js). */
+    setDroneControl(on) {
+      interact.setDrone(on);
     },
     /** Quita la venda puesta (partida nueva, reaparecer; al morir se quita sola). */
     clearBandage() {
@@ -2169,12 +2188,17 @@ export function createSoldierAvatar(
         heal.setRevive(reviveKit);
       }
       heal.step(dt, healing && !reviving && healAllowed, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
+      if (state !== PLAYER_STATE.GROUND || st.choice?.clip === SOLDIER_CLIPS.dead) interact.cancel();
+      interact.step(dt);
+      st.interactSpeed = horizSpeed ?? 0;
       // Conduciendo, las manos van en los mandos: el arma, guardada. Bailando (gesto), también: las manos son del clip, y
       // al terminar vuelve cuando los brazos ya salen del baile (emoteBlend), no en la mano aún bailando
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
       const emoteHides = Boolean(emoteSt.action) || st.emoteBlend > EMOTE_WEAPON_BACK_AT;
+      // Con el mando del dron en las manos (tpInteract.js) el arma también va guardada
+      const droneHands = interact.dronePiloting();
       weaponMount.visible =
-        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
+        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
       // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
       const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
       // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)

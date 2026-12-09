@@ -6,6 +6,9 @@
 //   enemigos que ve. Chocarlo rápido contra una casa o un personaje lo hace explotar.
 // - Halcón: da vueltas solo; el ratón mueve la cámara de la torreta (el centro es el láser), clic dispara, 1/2/3
 //   elige misil / GBU-12 / BT-500 y la rueda hace zoom.
+// En primera persona la vista pasa al dron tras el gesto de las manos (fpInteract.js): lanzar el Atlas recién
+// desplegado (impulso hacia arriba y el mando a las manos) o coger el mando (Halcón, o volver a un dron en el aire);
+// al volver al personaje, el mando baja y el arma sube.
 
 import * as THREE from 'three';
 import { DRONE_TYPES, HALCON_WEAPONS, HALCON_WEAPON_IDS } from '/shared/drones.js';
@@ -40,6 +43,8 @@ export class DroneControl {
     this.zoom = 1;
     this.sendAccum = 0;
     this.spotAccum = 0;
+    /** Lo que falta (s) para que la vista pase al dron: el gesto de las manos en primera persona. */
+    this.handoff = 0;
     /** Enemigos vistos por el Atlas: id -> { x, z, until } (los dibuja el minimapa). */
     this.spotted = new Map();
     this.ui = this.createUi();
@@ -49,9 +54,15 @@ export class DroneControl {
     return Boolean(this.controlId);
   }
 
+  /** ¿La vista ya está en el dron? (mientras dura el gesto de las manos, aún en el personaje) */
+  viewOnDrone() {
+    return Boolean(this.controlId) && Boolean(this.viewing);
+  }
+
   // ------------------------------------------------------------------ estado que manda el servidor
 
   onItems(data) {
+    const before = this.items;
     this.items = { atlas: 0, halcon: 0, ...(data.items || {}) };
     this.active = data.active || {};
     const prev = this.controlId;
@@ -60,7 +71,10 @@ export class DroneControl {
     if (this.controlId) {
       for (const [type, id] of Object.entries(this.active)) if (id === this.controlId) this.controlType = type;
     }
-    if (this.controlId && this.controlId !== prev) this.enterControl();
+    // Recién desplegado: el que estaba guardado ya no está; de un dron a otro, sin pasar por el personaje
+    if (this.controlId && this.controlId !== prev) {
+      this.enterControl(Boolean(this.controlType && before[this.controlType] > 0 && !(this.items[this.controlType] > 0)), Boolean(prev));
+    }
     if (!this.controlId && prev) this.exitControl();
     if (data.message) this.hud.showToast(data.message);
     this.refreshChips();
@@ -84,19 +98,44 @@ export class DroneControl {
     this.refreshChips();
   }
 
-  enterControl() {
+  /**
+   * @param {boolean} [fresh] el dron se acaba de desplegar (el Atlas se lanza con las manos)
+   * @param {boolean} [fromDrone] se venía de manejar otro dron: la vista ya está en un dron (sin gesto ni espera)
+   */
+  enterControl(fresh = false, fromDrone = false) {
     this.localPlayer.clearActiveInputs?.();
+    // Primera persona: antes de pasar la vista al dron, las manos lo lanzan o cogen el mando (0 si no se ve). El gesto se
+    // queda con el mando en las manos hasta que la vista pasa de verdad (setInteractHold)
+    this.handoff = 0;
+    try {
+      if (!fromDrone) this.handoff = this.localPlayer.playInteractGesture?.(fresh && this.controlType === 'atlas' ? 'drone_launch' : 'drone_link') || 0;
+      this.localPlayer.fpRig?.setInteractHold?.(this.handoff > 0);
+    } catch (err) {
+      // El gesto nunca deja el control a medias: sin él, la vista pasa en el acto
+      console.warn('[dron] gesto de las manos', err?.message || err);
+      this.handoff = 0;
+    }
+    this.viewing = !(this.handoff > 0);
     const v = this.world.getDroneView(this.controlId);
     this.yaw = v ? v.yaw : this.localPlayer.yaw;
     this.pitch = this.controlType === 'halcon' ? -0.9 : -0.15;
     this.zoom = 1;
     this.keys = {};
-    this.ui.root.classList.remove('hidden');
+    this.ui.root.classList.toggle('hidden', this.handoff > 0);
     this.ui.root.dataset.type = this.controlType || '';
     this.audio?.playSelect?.();
   }
 
   exitControl() {
+    // De vuelta al personaje: el mando baja y el arma sube (primera persona)
+    try {
+      this.localPlayer.fpRig?.setInteractHold?.(false);
+      this.localPlayer.playInteractGesture?.('drone_return');
+    } catch (err) {
+      console.warn('[dron] gesto de las manos', err?.message || err);
+    }
+    this.handoff = 0;
+    this.viewing = false;
     this.keys = {};
     this.controlType = null;
     this.ui.root.classList.add('hidden');
@@ -114,6 +153,8 @@ export class DroneControl {
       return true;
     }
     if (!this.controlId || code === 'Escape') return false;
+    // Con la vista aún en el personaje (gesto de las manos) las teclas no mueven el dron a ciegas
+    if (!this.viewing) return true;
     this.keys[code] = true;
     if (this.controlType === 'halcon' && !e.repeat) {
       const idx = ['Digit1', 'Digit2', 'Digit3'].indexOf(code);
@@ -134,6 +175,7 @@ export class DroneControl {
   onMouseMove(dx, dy) {
     if (!this.controlId) return false;
     const prefs = getSettings();
+    if (!this.viewing) return true; // (ni gira la cámara del dron sin verla)
     const sens = 0.0022 * prefs.sensitivity / (this.controlType === 'halcon' ? Math.max(1, this.zoom) : 1);
     this.yaw -= dx * sens;
     this.pitch -= dy * sens * (prefs.invertY ? -1 : 1);
@@ -143,17 +185,21 @@ export class DroneControl {
 
   onMouseDown(button) {
     if (!this.controlId) return false;
+    // Durante el gesto el clic no dispara (el Halcón tiraría hacia donde mira el personaje)
+    if (!this.viewing) return true;
     if (button === 0 && this.controlType === 'halcon') this.fire();
     return true;
   }
 
   onWheel(deltaY) {
     if (!this.controlId) return false;
+    if (!this.viewing) return true;
     if (this.controlType === 'halcon') this.zoom = Math.max(1, Math.min(5, this.zoom * (deltaY > 0 ? 0.8 : 1.25)));
     return true;
   }
 
   fire() {
+    if (!this.viewing) return;
     const v = this.world.getDroneView(this.controlId);
     if (!v?.state?.ammo || !(v.state.ammo[this.weapon] > 0)) {
       this.hud.showToast(`Sin ${HALCON_WEAPONS[this.weapon].label.toLowerCase()} · 1/2/3 para cambiar de arma`);
@@ -168,8 +214,22 @@ export class DroneControl {
   update(dt) {
     this.updateSpotting(dt);
     if (!this.controlId) return;
+    // El gesto cuenta aunque el dron aún no se vea; la vista pasa cuando acaba y el dron ya está (hasta entonces las manos
+    // siguen con el mando: setInteractHold)
+    if (this.handoff > 0) this.handoff -= dt;
     const v = this.world.getDroneView(this.controlId);
     if (!v) return;
+    if (this.handoff > 0) return; // (sin mando al dron: no se maneja a ciegas)
+    if (!this.viewing) {
+      this.viewing = true;
+      this.ui.root.classList.remove('hidden');
+      // Ya en el dron: el gesto se acaba sin volver solo ni sonar mientras se vuela (drone_return al salir)
+      try {
+        this.localPlayer.fpRig?.parkInteract?.();
+      } catch (err) {
+        console.warn('[dron] gesto de las manos', err?.message || err);
+      }
+    }
     // Mando al servidor (20 por segundo)
     this.sendAccum += dt;
     if (this.sendAccum >= SEND_INTERVAL) {

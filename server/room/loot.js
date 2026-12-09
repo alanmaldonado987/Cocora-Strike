@@ -620,7 +620,8 @@ export const lootMethods = {
 
     this.loot.delete(item.id);
     // Evento público (todos quitan el objeto del mapa) sin el inventario de quien lo recogió...
-    const publicEvent = { lootId: item.id, type: item.type, variant: item.variant, playerId: p.id };
+    // (manual: recogido con E; si no, al pasar por encima: sin gesto de la mano para los demás)
+    const publicEvent = { lootId: item.id, type: item.type, variant: item.variant, playerId: p.id, manual: manual || undefined };
     // ...y el inventario completo (incluida la mira recogida y sus accesorios) solo para el dueño
     const privateEvent = {
       ...publicEvent,

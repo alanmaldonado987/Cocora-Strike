@@ -1653,6 +1653,10 @@ export function createSoldierAvatar(
     setHealItem(item) {
       heal.setItem(item);
     },
+    /** Al cortarse la curación, lo que dijo el servidor: true curó, false la cortó sin gastar el objeto (tpHeal.js). */
+    setHealDone(done) {
+      heal.setServerDone(done);
+    },
     /** Quita la venda puesta (partida nueva, reaparecer; al morir se quita sola). */
     clearBandage() {
       heal.clearBandage();

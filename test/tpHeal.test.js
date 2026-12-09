@@ -215,3 +215,30 @@ test('cuerpo sin dedos, reanimando: el estuche sigue en la mano aunque apply cor
   run(heal, 1 / 60, false);
   assert.equal(g.visible, false, 'al dejar de reanimar se guarda');
 });
+
+test('tercera persona: manda el aviso del servidor al cortarse (curó con el reloj atrasado; cortada al 97 % sin gastar)', () => {
+  // Curó aunque el reloj del avatar empezó tarde (lo vio curándose 1.5 s de 2): la venda queda puesta
+  const a = makeSoldier();
+  const ha = createTpHeal(a);
+  ha.setItem('bandage');
+  run(ha, 1.5, true);
+  ha.setServerDone(true);
+  run(ha, HEAL_EXIT_S + 0.05, false);
+  assert.equal(ha.busy(), false);
+  assert.equal(a.root.getObjectByName('heal_wrap').userData.amount, 1, 'curó: venda puesta');
+  assert.equal(a.root.getObjectByName('heal_tape_end').visible, true);
+  // Cortada al 97 % sin gastar el objeto: cancelación, sin venda
+  const b = makeSoldier();
+  const hb = createTpHeal(b);
+  hb.setItem('bandage');
+  run(hb, 0.97 * DUR, true);
+  hb.setServerDone(false);
+  run(hb, HEAL_EXIT_S + 0.05, false);
+  assert.equal(b.root.getObjectByName('heal_wrap').userData.amount, 0, 'cancelada: sin venda');
+  // Un aviso viejo no cuenta para la siguiente curación (se descarta sin curarse)
+  hb.setServerDone(true);
+  run(hb, 1 / 60, false);
+  run(hb, 0.94 * DUR, true);
+  run(hb, HEAL_EXIT_S + 0.05, false);
+  assert.equal(b.root.getObjectByName('heal_wrap').userData.amount, 0, 'cancelada al 94 % sin aviso: sin venda');
+});

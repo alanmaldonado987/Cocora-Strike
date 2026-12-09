@@ -762,6 +762,8 @@ export class LocalPlayerController {
         // Modo Equipos: reviviendo a un aliado (lo confirma el servidor) se ve de rodillas con el botiquín
         const revivingPose = Boolean(this.isReviving && this.state === PLAYER_STATE.GROUND);
         if (this.isHealing) this.avatar.setHealItem?.(this.healItemType); // venda o botiquín (tpHeal.js)
+        // El servidor curó (PLAYER_HEALED): también en tercera persona la curación cuenta como terminada
+        if (this.healDoneFrame) this.avatar.setHealDone?.(true);
         this.avatar.animate(
           this.renderWalkPhase ?? this.walkPhase,
           this.state,

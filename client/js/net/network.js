@@ -22,6 +22,7 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
+import { remoteHealDone } from '../player/healTimeline.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -397,6 +398,9 @@ export class NetworkManager {
         entry.avatar.setHealth(entry.hp, entry.maxHp);
         entry.equipped = pData.equipped;
         entry.mag = pData.mag;
+        // Curas que lleva (lo último recibido: va por delante de lo que se dibuja; ver applySampledPose)
+        entry.medkits = pData.medkits ?? entry.medkits;
+        entry.bandages = pData.bandages ?? entry.bandages;
         // Muere o reaparece: sin la venda de antes
         if (Boolean(pData.alive) !== Boolean(entry.alive)) entry.avatar.clearBandage?.();
         entry.alive = pData.alive;
@@ -442,8 +446,19 @@ export class NetworkManager {
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
     // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
-    if (Boolean(data.isHealing) !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, Boolean(data.isHealing));
-    entry.isHealing = Boolean(data.isHealing);
+    const healing = Boolean(data.isHealing);
+    if (healing) {
+      // Vida y curas del último instante dibujado curándose
+      entry.healHp = data.hp ?? entry.healHp;
+      entry.healItems = (data.medkits ?? 0) + (data.bandages ?? 0);
+    } else if (entry.isHealing) {
+      // Deja de curarse: ¿curó o la cortó? Lo dice lo último recibido (llega antes de lo que se dibuja, ya con la vida
+      // subida o el objeto gastado aunque el servidor quite isHealing un tick antes de curar). Mismo aviso que el
+      // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó)
+      entry.avatar?.setHealDone?.(remoteHealDone(entry));
+    }
+    if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing);
+    entry.isHealing = healing;
     entry.state = data.state;
     entry.vehicleId = data.vehicleId ?? null;
     entry.seat = data.seat ?? -1;

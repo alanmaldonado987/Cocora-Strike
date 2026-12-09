@@ -9,8 +9,10 @@
 //    los avatares del mismo cuerpo) en el antebrazo izquierdo, el rollo en los dedos de la derecha dando las vueltas,
 //    el trozo suelto entre los dos; al terminar la venda queda puesta (BANDAGE_KEEP_S o hasta morir).
 //  - Botiquín: estuche en la palma izquierda, tapa que se abre, el inyector sale y se clava en el antebrazo izquierdo.
-// La red no necesita nada nuevo: isHealing y healingItem del snapshot (el reloj empieza al ver isHealing; si se corta
-// antes de HEAL_COMPLETE_AT es una cancelación y la venda no queda puesta).
+// La red no necesita nada nuevo: isHealing y healingItem del snapshot (el reloj empieza al ver isHealing). Al cortarse
+// manda el servidor (setServerDone: network.js mira si subió la vida o se gastó el objeto; el jugador local, el aviso
+// PLAYER_HEALED): curada, la venda queda puesta; cortada sin gastar el objeto, es una cancelación. Sin aviso, solo si
+// el último fotograma visto curándose pasó HEAL_COMPLETE_AT.
 // Sin asignaciones por fotograma (temporales del módulo); objetos creados al primer uso y reutilizados.
 
 import * as THREE from 'three';
@@ -124,6 +126,8 @@ export function createTpHeal(o) {
   let wrapAngleSet = false;
   /** Reanimando: el estuche cerrado en la mano (en los cuerpos sin dedos, apply no lo oculta). */
   let reviveOn = false;
+  /** Lo que dijo el servidor al cortarse la curación (true curó, false la cortó sin gastar el objeto, null no se sabe). */
+  let serverDone = null;
   /** @type {any} */
   let p = null;
   /** Peso del IK al empezar la salida (la salida lo baja desde ahí). */
@@ -269,7 +273,10 @@ export function createTpHeal(o) {
      * @param {number} durS
      */
     step(dt, healing, dead, durS) {
-      const ev = stepHealState(st, healing && (ok || simple), item, -1, durS, dt);
+      // (el aviso se usa en el primer paso sin curarse; si vuelve a curarse antes, era de la anterior)
+      const done = serverDone;
+      if (!healing || st.mode === 'idle') serverDone = null;
+      const ev = stepHealState(st, healing && (ok || simple), item, -1, durS, dt, healing ? null : done);
       if (ev === 'start') wrapAngleSet = false;
       if (st.mode === 'active') sampleHeal(st.item, st.t, st.dur, smp);
       // Una venda nueva sustituye a la que hubiera
@@ -292,6 +299,14 @@ export function createTpHeal(o) {
           setBandage(false);
         }
       }
+    },
+    /**
+     * El servidor dio por cortada la curación (con el primer fotograma sin curarse o durante la salida): true = curó
+     * (subió la vida o se gastó el objeto), false = la cortó sin gastarlo (cancelación aunque fuera al final).
+     * @param {boolean} done
+     */
+    setServerDone(done) {
+      serverDone = Boolean(done);
     },
     /** El arma está guardada (curándose, pasada la fase de guardarla). */
     hidesWeapon() {

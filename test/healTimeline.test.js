@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HEAL_PHASES, BANDAGE_TURNS, HEAL_EXIT_S, HEAL_COMPLETE_AT, healItemOf, createHealSample, sampleHeal, healCues, cuesBetween,
-  createHealState, stepHealState, sampleKeys, phaseAt
+  createHealState, stepHealState, sampleKeys, phaseAt, remoteHealDone
 } from '../client/js/player/healTimeline.js';
 
 const DUR = 2;
@@ -184,15 +184,32 @@ test('pistas de poses: pasa por cada clave y entre ellas se suaviza (llega y sal
   assert.equal(o.x, 1);
 });
 
-test('terminada aunque el último fotograma llegue tarde (fps bajos): cuenta el tiempo de ese fotograma', () => {
+test('fotograma lento al cortarse: manda el aviso del servidor; sin aviso, una cancelación al 94 % no es curación', () => {
   const s = createHealState();
   stepHealState(s, true, 'bandage', 0, DUR, 1 / 60);
   stepHealState(s, true, 'bandage', 0.8, DUR, 0.4); // fotograma lento (capturas, pestaña ocupada)
-  assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 0.4), 'complete', 'pasaron 2 s: curada');
+  assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 0.4, true), 'complete', 'el servidor curó: terminada');
+  // Cancelación real al 94 % con un fotograma lento: sin aviso, cancelada (antes el tiempo del fotograma la completaba)
   const c = createHealState();
   stepHealState(c, true, 'bandage', 0, DUR, 1 / 60);
-  stepHealState(c, true, 'bandage', 0.5, DUR, 1 / 60);
-  assert.equal(stepHealState(c, false, 'bandage', 0, DUR, 1 / 60), 'cancel', 'a medias: cancelada');
+  stepHealState(c, true, 'bandage', 0.94, DUR, 1 / 60);
+  assert.equal(stepHealState(c, false, 'bandage', 0, DUR, 0.1), 'cancel', '94 %: cancelada');
+  // El servidor la cortó sin gastar el objeto: cancelada aunque se viera al 97 %
+  const x = createHealState();
+  stepHealState(x, true, 'medkit', 0, DUR, 1 / 60);
+  stepHealState(x, true, 'medkit', 0.97, DUR, 1 / 60);
+  assert.equal(stepHealState(x, false, 'medkit', 0, DUR, 1 / 60, false), 'cancel');
+});
+
+test('el aviso de que curó llega durante la salida: la cancelación pasa a terminada (una vez)', () => {
+  const s = createHealState();
+  stepHealState(s, true, 'bandage', 0, DUR, 1 / 60);
+  stepHealState(s, true, 'bandage', 0.9, DUR, 1 / 60);
+  assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 1 / 60), 'cancel');
+  assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 1 / 60, true), 'complete');
+  assert.equal(s.completed, true);
+  assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 1 / 60, true), null, 'no se repite');
+  assert.equal(s.mode, 'exit');
 });
 
 test('el servidor dice que terminó (done): terminada aunque el reloj del cliente vaya atrasado', () => {
@@ -200,4 +217,14 @@ test('el servidor dice que terminó (done): terminada aunque el reloj del client
   stepHealState(s, true, 'bandage', 0, DUR, 1 / 60);
   stepHealState(s, true, 'bandage', 0.7, DUR, 1 / 60); // empezó tarde en el cliente
   assert.equal(stepHealState(s, false, 'bandage', 0, DUR, 1 / 60, true), 'complete');
+});
+
+test('avatar de otro: curó si subió la vida o gastó una cura respecto al último instante visto curándose', () => {
+  const base = { healHp: 40, healItems: 3 };
+  assert.equal(remoteHealDone({ ...base, hp: 60, medkits: 1, bandages: 1 }), true, 'vida y cura');
+  assert.equal(remoteHealDone({ ...base, hp: 40, medkits: 1, bandages: 1 }), true, 'cura gastada (vida igual: daño a la vez)');
+  assert.equal(remoteHealDone({ ...base, hp: 60, medkits: 2, bandages: 1 }), true, 'práctica: la cura no se gasta');
+  assert.equal(remoteHealDone({ ...base, hp: 40, medkits: 2, bandages: 1 }), false, 'cortada sin gastar');
+  assert.equal(remoteHealDone({ ...base, hp: 30, medkits: 2, bandages: 1 }), false, 'daño: cortada');
+  assert.equal(remoteHealDone({ hp: 80 }), false, 'sin datos de cuando se curaba: no se sabe');
 });

@@ -242,9 +242,12 @@ export const createHealState = () => ({ mode: 'idle', item: 'medkit', t: 0, dur:
  * @param {number} progress
  * @param {number} durS
  * @param {number} dt
- * @param {boolean} [done] el servidor la dio por terminada (curó): terminada aunque el reloj de aquí vaya atrasado
+ * @param {boolean | null} [done] lo que dice el servidor al cortarse: true = curó (terminada aunque el reloj de aquí vaya
+ *   atrasado o el último fotograma llegue tarde), false = la cortó sin gastar el objeto (cancelada aunque fuera al final),
+ *   null = no se sabe (terminada solo si el último fotograma visto curándose pasó HEAL_COMPLETE_AT). Si el «curó» llega
+ *   durante la salida, la cancelación pasa a terminada (devuelve 'complete').
  */
-export function stepHealState(s, healing, item, progress, durS, dt, done = false) {
+export function stepHealState(s, healing, item, progress, durS, dt, done = null) {
   let ev = null;
   if (healing) {
     if (s.mode !== 'active') {
@@ -267,11 +270,16 @@ export function stepHealState(s, healing, item, progress, durS, dt, done = false
   if (s.mode === 'active') {
     s.mode = 'exit';
     s.exitT = 0;
-    // (con el tiempo de este fotograma: a pocos fps el último visto curándose puede quedar bastante antes del final)
-    s.completed = done || s.lastF + dt / Math.max(1e-3, s.dur) >= HEAL_COMPLETE_AT;
+    // Sin aviso del servidor solo cuenta lo visto (una cancelación real al 94 % no es una curación, aunque el fotograma
+    // del corte sea lento); con aviso, manda el servidor
+    s.completed = done === true || (done !== false && s.lastF >= HEAL_COMPLETE_AT);
     return s.completed ? 'complete' : 'cancel';
   }
   if (s.mode === 'exit') {
+    if (done === true && !s.completed) {
+      s.completed = true;
+      return 'complete';
+    }
     s.exitT += dt;
     if (s.exitT >= HEAL_EXIT_S) {
       s.mode = 'idle';
@@ -279,6 +287,17 @@ export function stepHealState(s, healing, item, progress, durS, dt, done = false
     }
   }
   return null;
+}
+
+/**
+ * Un avatar de otro deja de curarse: ¿curó? Sí si, en lo último recibido del servidor, la vida subió o lleva una cura
+ * menos que en el último instante visto curándose (healHp, healItems); si no, la cortó sin gastar el objeto (como el
+ * HEAL_CANCELLED del jugador local). En práctica las curas no se gastan, pero la vida sube.
+ * @param {{ hp?: number, medkits?: number, bandages?: number, healHp?: number, healItems?: number }} e
+ */
+export function remoteHealDone(e) {
+  const items = (e.medkits ?? 0) + (e.bandages ?? 0);
+  return (e.hp ?? 0) > (e.healHp ?? Infinity) || items < (e.healItems ?? -Infinity);
 }
 
 /**

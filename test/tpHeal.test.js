@@ -203,3 +203,15 @@ test('cuerpo sin dedos: sin IK, pero el arma se guarda y el objeto se ve en la m
   run(heal, 0.3, false);
   assert.equal(g.visible, false);
 });
+
+test('cuerpo sin dedos, reanimando: el estuche sigue en la mano aunque apply corra cada fotograma', () => {
+  const s = makeSoldier();
+  const heal = createTpHeal({ ...s, fistR: null, fistL: null });
+  heal.setRevive(true);
+  run(heal, 0.5, false); // como el avatar: step y apply en cada fotograma, sin curarse
+  const g = s.root.getObjectByName('heal_simple');
+  assert.ok(g?.visible && g.userData.kit.visible, 'el estuche en la mano mientras reanima');
+  heal.setRevive(false);
+  run(heal, 1 / 60, false);
+  assert.equal(g.visible, false, 'al dejar de reanimar se guarda');
+});

@@ -122,6 +122,8 @@ export function createTpHeal(o) {
   let item = 'medkit';
   let keepLeft = 0;
   let wrapAngleSet = false;
+  /** Reanimando: el estuche cerrado en la mano (en los cuerpos sin dedos, apply no lo oculta). */
+  let reviveOn = false;
   /** @type {any} */
   let p = null;
   /** Peso del IK al empezar la salida (la salida lo baja desde ahí). */
@@ -309,6 +311,7 @@ export function createTpHeal(o) {
     },
     /** Reanimando a un compañero (de rodillas): el estuche cerrado en la mano izquierda (el de curarse). */
     setRevive(on) {
+      reviveOn = on;
       if (!ok) {
         if (!simple || (!on && !simpleProp)) return;
         const g = ensureSimple();
@@ -337,7 +340,7 @@ export function createTpHeal(o) {
      */
     apply(prone, grips) {
       if (st.mode === 'idle') {
-        if (simpleProp) simpleProp.visible = false;
+        if (simpleProp && !reviveOn) simpleProp.visible = false;
         return null;
       }
       if (!ok) {

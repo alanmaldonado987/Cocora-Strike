@@ -1281,6 +1281,90 @@ window.tpHealSeq = async (cfg) => {
   const med = (a) => (a.length ? +[...a].sort((x, y) => x - y)[a.length >> 1].toFixed(3) : null);
   return { states, msHealMedian: med(tperf), msHealMax: tperf.length ? +Math.max(...tperf).toFixed(2) : null, msIdleMedian: med(tidle), pngs };
 };
+// Gestos (bailes, shared/emotes.js) en tercera persona con el arma en la mano (integración de los bailes): el avatar
+// guarda el arma, el clip del gesto manda y las capas procedurales se apagan (emoteLayers.js); endAt corta el gesto y
+// el arma vuelve. shots: s desde el inicio del gesto. character: personaje (cuerpos con y sin dedos).
+const _sheetOf = async (pngs, labels, cols, tw, th) => {
+  const rows = Math.ceil(pngs.length / cols);
+  const cv = document.createElement('canvas'); cv.width = tw * cols; cv.height = th * rows;
+  const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  for (let k = 0; k < pngs.length; k++) {
+    const img = new Image(); img.src = pngs[k]; await img.decode();
+    const x = (k % cols) * tw, y = Math.floor(k / cols) * th;
+    g.drawImage(img, x, y, tw, th);
+    g.fillStyle = '#000a'; g.fillRect(x, y, tw, 24);
+    g.fillStyle = '#ff0'; g.font = '15px monospace'; g.fillText(labels[k], x + 6, y + 17);
+  }
+  return cv.toDataURL('image/png');
+};
+window.emoteTpSeq = async (cfg) => {
+  const { weapon = 'assault_rifle', emote = 'salsa', shots = [0.1, 2, 4], yaw = 0.5, dist = 3.2, h = 1.25 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+  tp.character = cfg.character || 'auto';
+  world.add(tp.root);
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
+  tp.setWeapon(weapon);
+  const dt = 1 / 60;
+  for (let i = 0; i < 40; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, 'idle', dt, false, false, false, 0, -1, null);
+  tp.setEmote(`${emote}#1`);
+  const pngs = [], labels = [], states = [];
+  const end = Math.max(...shots) + 0.02;
+  for (let i = 0; i * dt <= end; i++) {
+    const t = i * dt;
+    if (cfg.endAt !== undefined && Math.abs(t - cfg.endAt) < dt / 2) tp.setEmote('');
+    tp.animate(4, 'ground', weapon, -0.05, 'idle', dt, false, false, false, 0, -1, null);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      const a = cfg.camYaw ?? 0;
+      cam.fov = cfg.fov ?? 40;
+      cam.position.set(Math.sin(a) * dist, h, -3 + Math.cos(a) * dist); cam.lookAt(0, cfg.lookY ?? 1.0, -3); cam.updateProjectionMatrix();
+      renderer.autoClear = true; renderer.setClearColor('#9ec9ee'); renderer.render(world, cam);
+      pngs.push(renderer.domElement.toDataURL('image/png'));
+      const wm = tp.root.getObjectByName('weaponMount');
+      const cig = tp.root.getObjectByName('cigarProp');
+      const st = { t: +s.toFixed(2), emote: tp.emoteId, weaponShown: Boolean(wm?.visible), cigar: Boolean(cig?.visible), ember: Boolean(cig?.userData.ember?.visible) };
+      states.push(st);
+      labels.push(`${cfg.label || emote} ${weapon} t=${s.toFixed(1)}s${st.emote ? '' : ' (fin)'}${st.weaponShown ? ' arma' : ''}${st.ember ? ' prendido' : st.cigar ? ' porro' : ''}`);
+    }
+  }
+  return { states, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 3, W / 2, H / 2)]] };
+};
+// Primera persona al terminar un gesto (controller: bailando la vista es de tercera y el viewmodel no se dibuja): unos
+// fotogramas ocultos y al volver, redrawWeapon (fin o moverse: el arma sube) o nada (cortado disparando: dispara ya).
+window.emoteFpSeq = async (cfg) => {
+  const { weapon = 'assault_rifle', shots = [0, 0.1, 0.25, 0.6], hiddenS = 2, byShot = false } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setWeapon(weapon, true);
+  const packRig = await rig.whenPackReady(weapon);
+  rig.showPack(packRig);
+  await rig.ensurePackArms();
+  rig.setSight(weapon, cfg.sight || 'iron'); rig.scopeOverlay = false;
+  Object.assign(info, { visible: true, aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, isHealing: false, reloadPlan: null, magAmmo: null });
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  info.visible = false; // bailando (tercera persona)
+  for (let i = 0; i < Math.round(hiddenS * 60); i++) rig.update(dt, info);
+  info.visible = true;
+  if (byShot) rig.triggerFire(weapon, false); else rig.redrawWeapon();
+  const pngs = [], labels = [], states = [];
+  const end = Math.max(...shots) + 0.02;
+  for (let i = 0; i * dt <= end; i++) {
+    const t = i * dt;
+    rig.update(dt, info);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      renderer.autoClear = true; drawWorld(); rig.render(renderer);
+      pngs.push(renderer.domElement.toDataURL('image/png'));
+      const pos = rig.pivot.position;
+      const st = { t: +s.toFixed(2), equip: +rig.equipBlend.toFixed(2), clip: rig.activePack?.state.clip ?? null, pivotOk: [pos.x, pos.y, pos.z].every(Number.isFinite), pivotShown: rig.pivot.visible };
+      states.push(st);
+      labels.push(`1ra ${byShot ? 'cortado disparando' : 'tras el baile'} ${weapon} t=${s.toFixed(2)}s ${st.clip || ''} eq=${st.equip}`);
+    }
+  }
+  return { states, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 4, W / 2, H / 2)]] };
+};
 // Armas pesadas en tercera persona (tarea 18) a pasos fijos de 1/60 s: el avatar con el arma, una línea de tiempo de
 // sucesos y capturas. events: [[s, 'mode', 'deployed'|'idle'], [s, 'pitch', rad], [s, 'fire'], [s, 'reload', ms],
 // [s, 'loaded', bool], [s, 'mag', n], [s, 'elev', grados] (tubo del mortero), [s, 'blast'] (sale la granada del mortero:

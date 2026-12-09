@@ -17,11 +17,11 @@ import { createDroneController, disposeDroneController, CONTROLLER_GRIPS } from 
  * los pies, +Z adelante); crouchY: la altura agachado.
  */
 export const TP_INTERACT = Object.freeze({
-  door: Object.freeze({ dur: 0.6, at: Object.freeze([0.16, 1.22, 0.5]), crouchY: 0.92 }),
-  flip: Object.freeze({ dur: 1.2, at: Object.freeze([0.14, 1.1, 0.55]), crouchY: 0.82 }),
-  loot: Object.freeze({ dur: 0.7, at: Object.freeze([0.12, 0.62, 0.45]), crouchY: 0.3 }),
-  gift: Object.freeze({ dur: 0.8, at: Object.freeze([0.08, 0.66, 0.5]), crouchY: 0.36 }),
-  crate: Object.freeze({ dur: 0.8, at: Object.freeze([0.1, 0.75, 0.5]), crouchY: 0.48 })
+  door: Object.freeze({ dur: 0.6, at: Object.freeze([0.26, 1.25, 0.58]), crouchY: 0.95 }),
+  flip: Object.freeze({ dur: 1.2, at: Object.freeze([0.2, 1.12, 0.6]), crouchY: 0.85 }),
+  loot: Object.freeze({ dur: 0.7, at: Object.freeze([0.2, 0.58, 0.5]), crouchY: 0.28 }),
+  gift: Object.freeze({ dur: 0.8, at: Object.freeze([0.14, 0.62, 0.52]), crouchY: 0.34 }),
+  crate: Object.freeze({ dur: 0.8, at: Object.freeze([0.18, 0.72, 0.55]), crouchY: 0.46 })
 });
 /** Subida y bajada de la mano (s). */
 export const TP_INTERACT_FADE_S = 0.22;

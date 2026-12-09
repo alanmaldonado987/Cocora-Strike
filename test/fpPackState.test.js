@@ -24,7 +24,8 @@ import {
   PACK_TIMING,
   packAim,
   fpViewFor,
-  fpDrawnView
+  fpDrawnView,
+  FP_WAIT_FALLBACK_MS
 } from '../client/js/player/fpPackState.js';
 import { ironSightLine } from '../client/js/player/fpPackSight.js';
 import { planReload } from '../shared/reloadPlan.js';
@@ -576,11 +577,15 @@ test('vista en mano: con el pack o los brazos del pack cargando no se ve el view
   assert.equal(fpViewFor(false, 'loading', true, 'failed'), 'legacy');
   // Sin pack ni brazos del pack (ninguna ranura hoy): el de siempre
   assert.equal(fpViewFor(false, 'ready', false, 'ready'), 'legacy');
-  // Sin reloj: una carga lenta (la caché fría tarda varios segundos, la práctica construye 7 rigs al aparecer) sigue en
-  // nada; el de siempre solo con un fallo de verdad (la red atascada es un fallo: fetch con tiempo límite, fpPackRig.js)
-  assert.equal(fpViewFor.length, 4, 'sin parámetro de tiempo de espera');
-  assert.equal(fpViewFor(true, 'loading', false, 'ready', 60), 'wait');
-  assert.equal(fpViewFor(false, 'loading', true, 'loading', 60), 'wait');
+  // Sin reloj aquí: una carga lenta sigue en nada hasta que viewmodel.js dice que la mano lleva FP_WAIT_FALLBACK_MS vacía
+  // (slow); entonces el de siempre mientras tanto (bug de la mano vacía con una descarga lenta pero viva)
+  assert.equal(fpViewFor(true, 'loading', false, 'ready', false), 'wait');
+  assert.equal(fpViewFor(true, 'loading', false, 'ready', true), 'legacy');
+  assert.equal(fpViewFor(false, 'loading', true, 'loading', true), 'legacy');
+  assert.equal(fpViewFor(true, 'ready', false, 'loading', true), 'pack', 'listo: el pack aunque se esperara mucho');
+  assert.equal(fpViewFor(false, 'loading', true, 'ready', true), 'arms');
+  assert.equal(fpViewFor(true, 'loading', false, 'ready', /** @type {any} */ (60)), 'wait', 'solo true cuenta');
+  assert.ok(FP_WAIT_FALLBACK_MS >= 2000 && FP_WAIT_FALLBACK_MS <= 4000, 'unos 3 s');
 });
 
 test('vista dibujada: el pack que llega con nada en pantalla aparece ya; con el de siempre en pantalla, este baja antes', () => {

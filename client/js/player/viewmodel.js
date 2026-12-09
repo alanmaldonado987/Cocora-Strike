@@ -27,7 +27,7 @@ import { packCasingDelay, packCasingDropProgress } from './packCasing.js';
 import { applyFirstPersonMaterials, setFirstPersonLowDetail } from './fpWeaponMaterial.js';
 import { outfitMaskOf } from './fpArmsOutfit.js';
 import { hasFpPack, prefetchFpFiles, FpPackRig, fpPackMeta, loadFpBytes, parseFpGltf, loadMeta } from './fpPackRig.js';
-import { fpViewFor, fpDrawnView } from './fpPackState.js';
+import { fpViewFor, fpDrawnView, FP_WAIT_FALLBACK_MS } from './fpPackState.js';
 import {
   BUILD_PRIO, FP_SPARE_MAX, FP_SPARE_KEEP_MS, FP_BUILD_PHASE_MAX_MS, FP_BUILD_TOTAL_MAX_MS, buildPriority, pickBuild, canStartBuild, keepPack,
   spareToEvict, retryDue, buildStuck
@@ -382,6 +382,10 @@ export class FirstPersonWeaponRig {
     // Lo que se dibujó en mano el último fotograma (fpPackState.fpDrawnView: 'pack', 'arms', 'wait' = nada mientras
     // carga, 'legacy' = el de siempre si falló, 'swap' = el de siempre bajando)
     this._fpView = 'wait';
+    // Tiempo (ms) con la mano a la vista y vacía esperando una carga; pasado waitFallbackMs, el de siempre
+    this._waitMs = 0;
+    this._waitLastAt = -1;
+    this.waitFallbackMs = FP_WAIT_FALLBACK_MS;
     this._preload = null;
     this._preloadFails = 0;
     // Cola de construcción de rigs (fpPackQueue.js): en espera, en curso (como mucho una de fondo y la del arma en mano),
@@ -973,6 +977,11 @@ export class FirstPersonWeaponRig {
     return this._packArmsFails > 0 ? 'failed' : 'loading';
   }
 
+  /** ¿La mano lleva vacía (esperando un pack o los brazos del pack) más de waitFallbackMs? (fpPackState.fpViewFor) */
+  handWaitedTooLong() {
+    return this._waitMs >= this.waitFallbackMs;
+  }
+
   /** Rig del pack de la ranura en mano, si ya cargó. */
   currentRig() {
     return this.packs.get(this.packKeyOf(this.currentWeapon))?.rig || null;
@@ -1242,7 +1251,7 @@ export class FirstPersonWeaponRig {
     if (usesPackArms(key)) this.ensurePackArms();
     this.pumpBuilds(); // el del arma en mano (quizá ya en la cola) va primero
     const packKey = this.packKeyOf(key);
-    this._fpView = this.activePack ? 'pack' : fpViewFor(Boolean(packKey), this.packStatus(packKey), usesPackArms(key), this.armsStatus());
+    this._fpView = this.activePack ? 'pack' : fpViewFor(Boolean(packKey), this.packStatus(packKey), usesPackArms(key), this.armsStatus(), this.handWaitedTooLong());
     this.models[key].visible = this.holderShown();
   }
 
@@ -1717,8 +1726,19 @@ export class FirstPersonWeaponRig {
     if ((armsSlot || info.isHealing || this.interactHide) && !this.packArms && !this._packArmsReady && performance.now() >= this._packArmsRetryAt) this.ensurePackArms();
     // Qué se dibuja (fpPackState.js): el pack, los brazos del pack con nuestra arma, nada mientras cargan o el de siempre
     // si fallaron. El pack que llega con nada en pantalla sale ya (con su clip de sacar, o el resorte desde abajo); con
-    // el de siempre en pantalla (tras un fallo) este baja antes, sin apuntar ni recargar
-    const want = fpViewFor(Boolean(curKey), this.packStatus(curKey), armsSlot, this.armsStatus());
+    // el de siempre en pantalla (tras un fallo) este baja antes, sin apuntar ni recargar. Con la mano vacía más de
+    // waitFallbackMs (descarga lenta pero viva), el de siempre hasta que llegue (y después el mismo cambio, una vez)
+    const packSt = this.packStatus(curKey);
+    const armsSt = this.armsStatus();
+    if (fpViewFor(Boolean(curKey), packSt, armsSlot, armsSt) !== 'wait') {
+      this._waitMs = 0;
+      this._waitLastAt = -1;
+    } else {
+      // Solo cuentan los fotogramas con la mano a la vista (un hueco, p. ej. en tercera persona, como mucho 250 ms)
+      if (this._waitLastAt >= 0) this._waitMs += Math.min(250, Math.max(0, nowMs - this._waitLastAt));
+      this._waitLastAt = nowMs;
+    }
+    const want = fpViewFor(Boolean(curKey), packSt, armsSlot, armsSt, this.handWaitedTooLong());
     const busy = Boolean(info.reloading || info.aimingZoom);
     const drawn = want === 'pack' && this.activePack ? 'pack' : fpDrawnView(want, this._fpView, this.equipBlend <= PACK_SWAP_AT, busy);
     if (drawn === 'pack' && !this.activePack) {

@@ -150,6 +150,7 @@ export async function readyRig(opts) {
   frame(rig);
   await rig.packs.get(rig.packKeyOf('fists')).ready;
   await sleep(50);
+  frame(rig);
   return rig;
 }
 

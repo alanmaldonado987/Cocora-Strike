@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FirstPersonWeaponRig, fetchPlan, fakeRenderer, readyRig, frame, sleep, until } from './helpers/fpRigHarness.js';
+import { FirstPersonWeaponRig, fetchPlan, fpFileBytes, fakeRenderer, readyRig, frame, sleep, until } from './helpers/fpRigHarness.js';
 
 const entry = (slot) => {
   const e = { key: slot, slot, ready: null, done: null };
@@ -149,5 +149,47 @@ test('vigilante: lo parado por la del arma en mano no cuenta (la de fondo no se 
   } finally {
     console.warn = warn;
     delete fetchPlan['assault_rifle.glb'];
+  }
+});
+
+test('mano vacía: con una descarga lenta pero viva, a los ~3 s el arma de siempre; al llegar el pack, un solo cambio', async () => {
+  const rig = await readyRig({ compileMs: 50 });
+  // El revólver (bytes aún no pedidos en este proceso) baja a trozos cada 250 ms (nunca 10 s sin datos: la descarga no cuenta como fallo)
+  const bytes = fpFileBytes('revolver.glb');
+  const n = 24;
+  fetchPlan['revolver.glb'] = () => {
+    let i = 0;
+    const body = new ReadableStream({
+      async pull(c) {
+        await sleep(250);
+        if (i >= n) return c.close();
+        c.enqueue(bytes.subarray(Math.floor((i * bytes.length) / n), Math.floor(((i + 1) * bytes.length) / n)));
+        i++;
+      }
+    });
+    return new Response(body);
+  };
+  try {
+    rig.syncPacks({ revolver: true });
+    rig.setWeapon('revolver');
+    const t0 = performance.now();
+    const seen = [];
+    let legacyAt = -1;
+    let legacyMeshes = 0;
+    while (performance.now() - t0 < 12000) {
+      const f = frame(rig, {}, 0.05);
+      if (seen.at(-1) !== f.view) seen.push(f.view);
+      if (f.view === 'legacy' && legacyAt < 0) legacyAt = performance.now() - t0;
+      if (f.view === 'legacy') legacyMeshes = Math.max(legacyMeshes, f.meshes);
+      if (f.view === 'pack' && rig.packStatus('revolver') === 'ready') break;
+      await sleep(50);
+    }
+    assert.deepEqual(seen, ['wait', 'legacy', 'swap', 'pack'], 'nada, el de siempre, baja y sale el pack (sin parpadeos)');
+    assert.ok(legacyAt >= 2800 && legacyAt < 4000, `el de siempre a los ${Math.round(legacyAt)} ms`);
+    assert.ok(legacyMeshes > 0, 'el de siempre se ve');
+    for (let i = 0; i < 4; i++) frame(rig);
+    assert.ok(frame(rig).meshes > 0);
+  } finally {
+    delete fetchPlan['revolver.glb'];
   }
 });

@@ -92,6 +92,24 @@ const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
 const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
 // Lanzacohetes al hombro: el tubo descansa sobre el hombro derecho, a la altura del cuello y al lado de la cabeza
 const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };
+/**
+ * M2 llevada (solo se dispara emplazada: shared/config.js deploy 'tripod'): en brazos, baja y pegada al cuerpo, sin
+ * seguir del todo la mirada (M2_CARRY_PITCH de ella). El modelo tiene el cañón subido M2_BARREL_UP rad en su propio marco
+ * (está hecho para apoyarse en el suelo con su trípode); llevada se gira para que el cañón quede a nivel y algo más
+ * hacia abajo (M2_CARRY_DOWN), con las patas colgando. La derecha en la empuñadura; la izquierda encima del cajón
+ * (M2_CARRY_LEFT, espacio del arma), la palma hacia abajo, como quien carga el arma en brazos.
+ */
+const M2_CARRY_HOLD = { x: -0.12, y: -0.27, z: 0.24 };
+const M2_CARRY_PITCH = 0.3;
+const M2_BARREL_UP = 0.395;
+const M2_CARRY_DOWN = 0.12;
+const M2_CARRY_LEFT = new THREE.Vector3(0, 0.15, 0.3);
+/** Centro de la empuñadura de pistola de la M2 (espacio del arma; el modelo no trae gripPos: su origen va encima). */
+const M2_GRIP = new THREE.Vector3(0, -0.09, 0.075);
+const _m2CarryQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), M2_BARREL_UP + M2_CARRY_DOWN);
+/** Mano izquierda encima del arma en vez de debajo: la de debajo girada media vuelta alrededor del cañón. */
+const _qOverTop = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
+const _qNone = new THREE.Quaternion();
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
@@ -1042,8 +1060,9 @@ export function createSoldierAvatar(
     const armed = st.aimBlend > 0.01 && st.activeWeapon !== 'fists' && st.flyBlend < 0.2 && st.chuteBlend < 0.2 && st.deployBlend < 0.3;
     if (armed) {
       // 3) Mano derecha al hombro (armas largas) o con los brazos extendidos (pistolas), girando con el pitch
-      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' || st.activeWeapon === 'javelin' ? ROCKET_HOLD : RIFLE_HOLD;
-      const p = st.pitch;
+      const m2 = st.activeWeapon === 'hmg_m2';
+      const hold = HANDGUN_IDS.has(st.activeWeapon) ? HANDGUN_HOLD : st.activeWeapon === 'rocket_launcher' || st.activeWeapon === 'javelin' ? ROCKET_HOLD : m2 ? M2_CARRY_HOLD : RIFLE_HOLD;
+      const p = m2 ? st.pitch * M2_CARRY_PITCH : st.pitch;
       const neck = bones.get('neck');
       if (neck) root.worldToLocal(neck.getWorldPosition(_neckLocal));
       else _neckLocal.set(0, 1.5, 0);
@@ -1075,12 +1094,16 @@ export function createSoldierAvatar(
     // y el arma se corre para que su empuñadura de pistola (userData.gripPos) quede dentro de ese puño
     const gripPos = tpl.fistR && !inFist ? weapon?.userData?.gripPos : null;
     if (weapon) {
+      const m2 = st.activeWeapon === 'hmg_m2';
       if (gripPos) weapon.position.copy(gripPos).negate();
+      else if (m2 && tpl.fistR) weapon.position.copy(M2_GRIP).applyQuaternion(_m2CarryQ).negate();
       else weapon.position.set(0, 0, 0);
+      // M2 llevada: cañón a nivel (el modelo lo tiene subido) y algo hacia abajo, girando en la empuñadura
+      weapon.quaternion.copy(m2 ? _m2CarryQ : _qNone);
     }
     if (rightHand && armed && tpl.rightHandRel) {
       root.getWorldQuaternion(_qa);
-      _qPitch.setFromAxisAngle(_xAxis, -st.pitch);
+      _qPitch.setFromAxisAngle(_xAxis, -st.pitch * (st.activeWeapon === 'hmg_m2' ? M2_CARRY_PITCH : 1));
       _qa.multiply(_qPitch).multiply(tpl.rightHandRel);
       slerpBoneToWorldQuat(rightHand, _qa, st.aimBlend);
     }
@@ -1135,8 +1158,11 @@ export function createSoldierAvatar(
       const rw = st.reloadHandMix;
       const orientLeft = rw < 1 && tpl.leftHandRel;
       _pA.set(0, 0, 0);
+      const m2Top = st.activeWeapon === 'hmg_m2';
       if (orientLeft) {
-        weapon.getWorldQuaternion(_qb).multiply(tpl.leftHandRel);
+        weapon.getWorldQuaternion(_qb);
+        if (m2Top) _qb.multiply(_qOverTop);
+        _qb.multiply(tpl.leftHandRel);
         if (tpl.palmL) _pA.copy(tpl.palmL).multiplyScalar(leftHand.getWorldScale(_vA).x).applyQuaternion(_qb);
       }
       // Armas largas: apoyo medido en la panza real del guardamanos (tpSupport.js; el forendGripPos genérico quedaba
@@ -1155,7 +1181,7 @@ export function createSoldierAvatar(
           reach = (_supShoulder.distanceTo(_supElbow) + _supElbow.distanceTo(_supWrist)) * SUPPORT_REACH;
         }
         tpSupportTarget(sup, weapon, _pA, upper && lower ? _supShoulder : null, reach, _target);
-      } else weapon.localToWorld(_target.copy(fg)).sub(_pA);
+      } else weapon.localToWorld(_target.copy(m2Top && orientLeft ? M2_CARRY_LEFT : fg)).sub(_pA);
       // Recarga: de ese apoyo a la mano de la coreografía y de vuelta, sin saltos
       if (rw > 0) _target.lerp(weapon.localToWorld(_vB.copy(reloadSample.hand)), rw);
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _target, st.aimBlend);

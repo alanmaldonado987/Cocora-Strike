@@ -193,3 +193,26 @@ test('mano vacía: con una descarga lenta pero viva, a los ~3 s el arma de siemp
     delete fetchPlan['revolver.glb'];
   }
 });
+
+test('vigilante: una pausa (pestaña oculta o minimizada) no cuenta: al volver no se abandona lo que estaba en curso', async () => {
+  const rig = await readyRig();
+  rig._renderer = fakeRenderer({ compileMs: Infinity });
+  rig.buildPhaseMaxMs = 600;
+  rig.syncPacks({ rifle: true });
+  rig.setWeapon('rifle');
+  assert.ok(await until(() => [...rig._building].some((b) => b.phase === 'compilar'), 5000));
+  const now = performance.now();
+  rig.checkStuckBuilds(now);
+  rig.checkStuckBuilds(now + 30000); // 30 s sin fotogramas (minimizada): hueco, no atasco
+  assert.equal(rig.packStatus('rifle'), 'loading');
+  assert.equal(rig._building.size, 1);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    rig.checkStuckBuilds(now + 30500);
+    rig.checkStuckBuilds(now + 31000); // ya de vuelta, sigue sin avanzar: ahora sí cuenta
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(rig.packStatus('rifle'), 'failed');
+});

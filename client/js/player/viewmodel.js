@@ -169,6 +169,8 @@ const afterFrame = () =>
 const idleAfterFrame = () => afterFrame().then(nextIdle);
 /** Reintento de un pack que no cargó (ms): se duplica en cada fallo hasta PACK_RETRY_MAX_MS. */
 const PACK_RETRY_MS = 4000;
+/** Hueco (ms) entre dos miradas del vigilante de la cola por encima del cual fue una pausa (pestaña oculta): no cuenta. */
+const FP_BUILD_CHECK_GAP_MS = 2000;
 const PACK_RETRY_MAX_MS = 60000;
 const _fpPackHipRot = [0, 0, 0];
 /** Postura de carrera [x, y, z, cabeceo, guiñada, alabeo] a carrera plena (armas del juego; los packs traen la suya). */
@@ -410,6 +412,7 @@ export class FirstPersonWeaponRig {
     this.buildPhaseMaxMs = FP_BUILD_PHASE_MAX_MS;
     this.buildTotalMaxMs = FP_BUILD_TOTAL_MAX_MS;
     this._buildCheckAt = 0;
+    this._buildCheckLast = -1; // última mirada del vigilante (un hueco mayor que FP_BUILD_CHECK_GAP_MS es una pausa)
     // Packs rotos en esta máquina (sus programas de la GPU no enlazaron, verifyLink, o listos sin nada a la vista,
     // watchView): no se vuelven a construir, se ve el arma de siempre
     this._linkFailed = new Set();
@@ -652,6 +655,16 @@ export class FirstPersonWeaponRig {
    * @param {number} now
    */
   checkStuckBuilds(now) {
+    // Pestaña oculta o minimizada: sin fotogramas ni momentos libres las construcciones no avanzan; ese hueco no cuenta
+    const gap = this._buildCheckLast >= 0 ? now - this._buildCheckLast : 0;
+    this._buildCheckLast = now;
+    if (gap > FP_BUILD_CHECK_GAP_MS) {
+      for (const b of this._building) {
+        b.startAt += gap;
+        b.phaseAt += gap;
+      }
+      this._packArmsStartAt += gap;
+    }
     for (const b of this._building) {
       const why = buildStuck(b.startAt, b.phaseAt, now, this.buildPhaseMaxMs, this.buildTotalMaxMs);
       if (why) this.abandonBuild(b, why, now);

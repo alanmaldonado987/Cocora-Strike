@@ -165,3 +165,14 @@ test('network.js usa remoteAvatarState para la curación de los demás', () => {
   assert.match(src, /noteRemoteHealEnd\(entry, pData\.healEnd\);/);
   assert.match(src, /const heal = applyRemoteHealDrawn\(entry, data\);\n\s*if \(heal\.changed\) this\.callbacks\.onRemoteHeal\?\.\(entry, heal\.healing, heal\.healDone\);/);
 });
+
+test('applyRemoteHealDrawn no crea objetos por fotograma: devuelve siempre el mismo', async () => {
+  const { applyRemoteHealDrawn } = await import('../client/js/net/remoteAvatarState.js');
+  const e1 = { avatar: {} };
+  const e2 = { avatar: {} };
+  const a = applyRemoteHealDrawn(e1, { isHealing: true, hp: 10 });
+  assert.equal(a.changed, true);
+  const b = applyRemoteHealDrawn(e2, { isHealing: false });
+  assert.equal(a, b, 'el mismo objeto');
+  assert.deepEqual({ ...b }, { healing: false, healDone: false, changed: false });
+});

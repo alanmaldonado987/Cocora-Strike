@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { tpSupportOf, tpSupportKey, tpSupportCached, tpSupportTarget, supportBotAt, tpSupportWarmTasks, SUPPORT_PALM_BELOW } from '../client/js/player/tpSupport.js';
+import { tpSupportOf, tpSupportKey, tpSupportCached, tpSupportTarget, supportBotAt, tpSupportWarmTasks, SUPPORT_PALM_BELOW, stepReloadHandMix, reloadHandOnForend, RELOAD_HAND_OUT } from '../client/js/player/tpSupport.js';
 
 function gun() {
   const g = new THREE.Group();
@@ -111,4 +111,28 @@ test('tpSupportWarmTasks: una medida por arma larga aún sin medir, con las piez
   assert.ok(s && Math.abs(supportBotAt(s, s.z) + 0.02) < 0.004, `medida sin la pieza oculta: ${s && supportBotAt(s, s.z)}`);
   assert.equal(tpSupportWarmTasks(weapons).length, 0, 'ya medida');
   assert.equal(tpSupportWarmTasks({ sniper: rifle.clone() }).length, 0, 'un clon del mismo modelo, tampoco');
+});
+
+test('stepReloadHandMix: la mano entra y sale de la recarga sin saltos; al cambiar de arma empieza de 0', () => {
+  assert.equal(stepReloadHandMix(0, 0, 1 / 60, true), 0, 'al empezar, en su apoyo');
+  assert.equal(stepReloadHandMix(0, 1, 1 / 60, true), 0, 'al acabar, en su apoyo');
+  assert.equal(stepReloadHandMix(0, 0.5, 1 / 60, true), 1, 'a media recarga, la coreografía');
+  // Sin saltos a lo largo del progreso (recarga de 2.5 s a 60 fps)
+  let prev = 0;
+  for (let p = 0; p <= 1; p += 1 / 150) {
+    const m = stepReloadHandMix(prev, p, 1 / 60, true);
+    assert.ok(Math.abs(m - prev) < 0.12, `salto en ${p}`);
+    prev = m;
+  }
+  // Recarga cortada: sale en 1/RELOAD_HAND_OUT s
+  let m = 1;
+  for (let i = 0; i < 5; i++) m = stepReloadHandMix(m, -1, 1 / 60, true);
+  assert.ok(m > 0 && m < 1);
+  for (let i = 0; i < Math.ceil(60 / RELOAD_HAND_OUT); i++) m = stepReloadHandMix(m, -1, 1 / 60, true);
+  assert.equal(m, 0);
+  // Otra arma a media recarga: no se sale hacia el punto de la anterior
+  assert.equal(stepReloadHandMix(1, -1, 1 / 60, false), 0);
+  // Los dedos siguen a la mano (agarre del guardamanos con la mano sobre todo en su apoyo)
+  assert.equal(reloadHandOnForend(0.2), true);
+  assert.equal(reloadHandOnForend(0.8), false);
 });

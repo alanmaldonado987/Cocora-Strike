@@ -17,7 +17,7 @@ import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
-import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks } from './tpSupport.js';
+import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
@@ -450,13 +450,6 @@ const _side = new THREE.Vector3();
 const _supShoulder = new THREE.Vector3();
 const _supElbow = new THREE.Vector3();
 const _supWrist = new THREE.Vector3();
-/**
- * Mezcla de la mano izquierda entre su apoyo de reposo y la coreografía de la recarga (paso 5 de animate): entra en el
- * primer RELOAD_HAND_BLEND del progreso y sale en el último (el apoyo medido no coincide con el forendGripPos del que
- * parte la coreografía: la mano saltaba al empezar y al acabar). Si la recarga se corta, sale en 1/RELOAD_HAND_OUT s.
- */
-const RELOAD_HAND_BLEND = 0.1;
-const RELOAD_HAND_OUT = 6;
 /** Lo que puede girar la clavícula izquierda para que la mano llegue al guardamanos (rad; boneIK.protractToReach). */
 const SUPPORT_PROTRACT = 0.3;
 
@@ -839,6 +832,7 @@ export function createSoldierAvatar(
     clock: Math.random() * 10,
     reloadP: -1,
     reloadHandMix: 0, // mano izquierda: 0 = en su apoyo, 1 = la de la coreografía de la recarga (paso 5 de animate)
+    reloadHandWeapon: null, // arma de esa mezcla
     reviving: false, // de rodillas reanimando a un compañero (MOVE_MODE.REVIVING)
     reviveBlend: 0,
     reviveT: 0,
@@ -1215,10 +1209,9 @@ export function createSoldierAvatar(
     //    (la muñeca queda detrás según la orientación de la guardia) y la mano se orienta respecto al arma; sin esto
     //    la muñeca caía en el guardamanos y la mano colgaba suelta por debajo
     // Recarga: cuánto manda la coreografía (0 = la mano en su apoyo de reposo)
-    if (reloading) {
-      const p = st.reloadP;
-      st.reloadHandMix = THREE.MathUtils.smoothstep(p, 0, RELOAD_HAND_BLEND) * (1 - THREE.MathUtils.smoothstep(p, 1 - RELOAD_HAND_BLEND, 1));
-    } else st.reloadHandMix = Math.max(0, st.reloadHandMix - dt * RELOAD_HAND_OUT);
+    // (tpSupport.stepReloadHandMix; al cambiar de arma a media recarga no se sale hacia el punto de la anterior)
+    st.reloadHandMix = stepReloadHandMix(st.reloadHandMix, reloading ? st.reloadP : -1, dt, st.reloadHandWeapon === st.activeWeapon);
+    st.reloadHandWeapon = st.activeWeapon;
     if (armed && fg && leftHand) {
       weapon.updateWorldMatrix(true, false);
       const rw = st.reloadHandMix;
@@ -1277,7 +1270,7 @@ export function createSoldierAvatar(
         weapon: st.activeWeapon,
         weaponVisible: weaponMount.visible,
         armed,
-        leftOnForend: armed && Boolean(fg) && !reloading,
+        leftOnForend: armed && Boolean(fg) && reloadHandOnForend(st.reloadHandMix), // (con la mano, no de golpe)
         healing: reviveKit,
         deployed: deployKind,
         holdingRound: deployHands.roundVisible

@@ -139,3 +139,28 @@ export function tpSupportTarget(sup, weapon, palm, shoulder, reach, out) {
   weapon.localToWorld(out.set(0, Number.isFinite(b) ? b - SUPPORT_PALM_BELOW : sup.y, z)).sub(palm);
   return t / sc;
 }
+
+/**
+ * Mezcla de la mano izquierda entre su apoyo de reposo y la coreografía de la recarga (soldierAvatar, paso 5): entra en el
+ * primer RELOAD_HAND_BLEND del progreso y sale en el último (el apoyo medido no coincide con el forendGripPos del que
+ * parte la coreografía: la mano saltaba al empezar y al acabar). Si la recarga se corta, sale en 1/RELOAD_HAND_OUT s.
+ */
+export const RELOAD_HAND_BLEND = 0.1;
+export const RELOAD_HAND_OUT = 6;
+const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+
+/**
+ * Un paso de esa mezcla (0 = la mano en su apoyo, 1 = la de la coreografía).
+ * @param {number} mix la de antes
+ * @param {number} reloadP progreso de la recarga (0..1) o < 0 sin recargar
+ * @param {number} dt
+ * @param {boolean} sameWeapon la misma arma que en el paso anterior: con otra no se sale hacia el punto de la anterior
+ *   (estaba en su espacio), se empieza de 0
+ */
+export function stepReloadHandMix(mix, reloadP, dt, sameWeapon) {
+  if (reloadP >= 0) return smooth01(reloadP / RELOAD_HAND_BLEND) * (1 - smooth01((reloadP - (1 - RELOAD_HAND_BLEND)) / RELOAD_HAND_BLEND));
+  return sameWeapon ? Math.max(0, mix - Math.max(0, dt) * RELOAD_HAND_OUT) : 0;
+}
+
+/** Dedos de la izquierda en el guardamanos (agarre 'forend') mientras la mano está sobre todo en su apoyo. */
+export const reloadHandOnForend = (mix) => mix < 0.5;

@@ -33,6 +33,6 @@ export const COFFEE_TERRACE_ZONES = Object.freeze([
   Object.freeze({ x: 128, z: 68, r: 40 })
 ]);
 
-/** z de los 4 puentes sobre el río Quindío y de los 2 vados amplios. */
-export const BRIDGE_Z_COORDS = Object.freeze([-192, -64, 56, 186]);
+/** z de los puentes sobre el río Quindío (los de shared/map/bridges.js, BRIDGE_CROSSINGS) y de los 2 vados amplios. */
+export const BRIDGE_Z_COORDS = Object.freeze([-64, 56]);
 export const FORD_Z_COORDS = Object.freeze([-128, 122]);

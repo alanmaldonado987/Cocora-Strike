@@ -47,11 +47,29 @@ function strut(parent, a, b, r, m) {
   return o;
 }
 
-function grip(parent, name, x, y, z) {
+/**
+ * Punto de agarre con su marco (convenio de client/js/world/vehicleModels.js gripFrame): +Z = eje de lo agarrado hacia
+ * el pulgar, +Y = hacia donde apuntan los nudillos (en ejes del padre).
+ */
+function grip(parent, name, x, y, z, knuckles, thumb) {
   const g = new THREE.Object3D();
   g.name = name;
   g.position.set(x, y, z);
+  const zz = new THREE.Vector3(...thumb).normalize();
+  const yy = new THREE.Vector3(...knuckles);
+  yy.addScaledVector(zz, -yy.dot(zz)).normalize();
+  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(yy, zz), yy, zz));
   parent.add(g);
+  return g;
+}
+
+/** Pivote con nombre en `parent`. */
+function pivot(parent, name, x, y, z) {
+  const p = new THREE.Group();
+  p.name = name;
+  p.position.set(x, y, z);
+  parent.add(p);
+  return p;
 }
 
 /** @returns {THREE.Group} */
@@ -91,10 +109,28 @@ export function buildLittleBird() {
     back.rotation.x = -0.12;
   }
   const p = t.seats[0];
-  strut(root, [p.x, p.y - 0.1, p.z + 0.42], [p.x, p.y + 0.3, p.z + 0.42], 0.016, M.titanium); // cíclico
-  strut(root, [p.x + 0.3, p.y - 0.05, p.z + 0.05], [p.x + 0.3, p.y + 0.15, p.z + 0.3], 0.018, M.titanium); // colectivo
-  grip(root, 'grip_L', p.x + 0.3, p.y + 0.15, p.z + 0.3);
-  grip(root, 'grip_R', p.x, p.y + 0.3, p.z + 0.42);
+  // Cíclico entre las rodillas del piloto: pivota en el piso (cyclic) y se inclina con el mando; empuñadura negra arriba
+  // (agarre de la derecha: pulgar arriba, nudillos adelante y algo hacia dentro)
+  const floorY = FUS_Y - 0.58 + 0.03;
+  const cyc = pivot(root, 'cyclic', p.x, floorY, p.z + 0.42);
+  strut(cyc, [0, 0, 0], [0, 0.4, 0], 0.016, M.titanium);
+  strut(cyc, [0, 0.4, 0], [0, 0.5, 0], 0.021, dark).userData.handOccluder = true;
+  grip(cyc, 'grip_R', 0, 0.45, 0, [0.3, 0, 1], [0, 1, 0]);
+  // Colectivo a la izquierda del asiento: pivota atrás (collective) y sube por delante; la izquierda en la empuñadura
+  // del extremo (pulgar hacia la punta, nudillos hacia fuera y abajo)
+  // (empuñadura junto a la rodilla izquierda: mirando un poco hacia abajo, ~25°, se ven las dos manos en los mandos)
+  const lever = [0, 0.24, 0.34];
+  const col = pivot(root, 'collective', p.x + 0.25, p.y - 0.12, p.z + 0.1);
+  strut(col, [0, 0, 0], lever, 0.016, M.titanium);
+  const at = (f) => lever.map((v) => v * f);
+  strut(col, at(0.68), lever, 0.021, dark).userData.handOccluder = true;
+  grip(col, 'grip_L', ...at(0.85), [0.6, -0.8, 0], lever);
+  // Pedales (antipar): suben y bajan con el giro
+  for (const [s, name] of [[1, 'pedal_L'], [-1, 'pedal_R']]) {
+    const ped = pivot(root, name, p.x + s * 0.12, floorY + 0.05, p.z + 0.62);
+    ped.userData.z0 = ped.position.z;
+    mesh(ped, new THREE.BoxGeometry(0.07, 0.12, 0.025), dark).rotation.x = -0.5;
+  }
   // Tablero bajo el parabrisas
   mesh(root, new THREE.BoxGeometry(0.9, 0.12, 0.18), dark, 0, FUS_Y - 0.16, 1.18);
 

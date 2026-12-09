@@ -28,6 +28,8 @@
 ---
 
 ### Task 0: Primera persona con el cuerpo del personaje
+> Retirada en el merge del 2026-12-09: la sustituye `fpArmsOutfit.js` de origin/main. En la Task 3, registrar a Neblina también en `characterModels.js` y en `OUTFITS` (tools/build_fp_outfits.mjs).
+
 **Files:** Modify `shared/loadout.js`, `client/js/player/soldierAvatar.js` (createFirstPersonArms), `client/js/player/viewmodel.js`, `client/js/player/controller.js` (spawnAvatar); Test `test/loadout.test.js`
 **Interfaces:** Produces `isArmyUniform(character: string): boolean` (shared/loadout.js), `createFirstPersonArms({ template?, scale?, neckY?, neckZ? })` (+ `dispose()` en lo que devuelve), `FirstPersonWeaponRig.setCharacter(character: string, colorIdx: number)`.
 - [ ] Test primero: `isArmyUniform('auto'|'base'|'selva'|'oficial'|'montana') === true`; `isArmyUniform('garra'|'bollo'|'paisa'|'Petro') === false`; id desconocido → false.

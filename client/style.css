@@ -494,13 +494,15 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Como una mira real: fuera de la lente todo negro, con el borde de la lente difuminado */
-  background: radial-gradient(circle, transparent 31%, rgba(0, 0, 0, 0.55) 33%, #000 35.5%, #000 100%);
+  /* Como una mira real: fuera de la lente todo negro, con el borde de la lente difuminado. El radio es el del aro
+     (.scope-circle, min(34vh, 34vw)) a cualquier proporción de pantalla: antes era un % de la diagonal y en 4:3 o
+     16:10 el negro cortaba la lente por dentro del aro y en una ventana más ancha que 16:9 se veía por fuera de él */
+  background: radial-gradient(circle min(34vh, 34vw), transparent 93%, rgba(0, 0, 0, 0.55) 99%, #000 106.5%);
 }
 
 /* 1.5x / 2x: lente grande, se ve buena parte de alrededor (poco aumento) */
 .sniper-scope.wide {
-  background: radial-gradient(circle, transparent 41%, rgba(0, 0, 0, 0.5) 43%, #000 45.5%, #000 100%);
+  background: radial-gradient(circle min(44vh, 44vw), transparent 95%, rgba(0, 0, 0, 0.5) 99.7%, #000 105.5%);
 }
 .sniper-scope.wide .scope-circle {
   width: min(88vh, 88vw);
@@ -1015,6 +1017,40 @@ kbd {
   text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.95);
 }
 
+/* Blindaje (bajo la barra de salud): gris acero; vacío queda apagado */
+.armor-bar-bg {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  background: rgba(9, 13, 22, 0.9);
+  border: 2px solid var(--ink-outline);
+  outline: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.2s;
+}
+.armor-bar-bg.empty { opacity: 0.5; }
+.armor-bar-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #6b7280, #9ca3af, #d1d5db);
+  transition: width 0.16s ease-out;
+}
+.armor-bar-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.95);
+}
+
 /* Aliento al nadar (sobre la barra de salud) */
 .breath-bar-bg {
   position: relative;
@@ -1302,6 +1338,11 @@ kbd {
 .dmg-pop.crit {
   color: var(--yellow-col);
   font-size: 1.38rem;
+}
+
+/* El golpe se lo comió el blindaje */
+.dmg-pop.armor {
+  color: #cbd5e1;
 }
 
 @keyframes dmgFloatUp {
@@ -2012,11 +2053,17 @@ select:disabled {
 }
 .lobby-v2 .lb-chat-head { display: none; }
 .lobby-v2 .lb-chat-list {
-  margin: 0; padding: 0; list-style: none; max-height: 132px; overflow-y: auto; scrollbar-width: none;
+  margin: 0; padding: 0 8px 0 0; list-style: none; max-height: 150px; overflow-y: auto; overscroll-behavior: contain;
   font-size: 14px; line-height: 1.4; color: #f1f5f9;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  scrollbar-width: thin; scrollbar-color: rgba(250, 204, 21, 0.7) rgba(15, 23, 42, 0.35);
 }
-.lobby-v2 .lb-chat-list::-webkit-scrollbar { display: none; }
+/* Desvanecido arriba solo cuando hay mensajes más viejos por encima (lobbyChat.js pone .has-more) */
+.lobby-v2 .lb-chat-list.has-more {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px); mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+.lobby-v2 .lb-chat-list::-webkit-scrollbar { width: 6px; }
+.lobby-v2 .lb-chat-list::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.35); border-radius: 3px; }
+.lobby-v2 .lb-chat-list::-webkit-scrollbar-thumb { background: rgba(250, 204, 21, 0.7); border-radius: 3px; }
 .lobby-v2 .lb-chat-line { margin: 1px 0; overflow-wrap: anywhere; }
 .lobby-v2 .lb-chat-line::before { content: '[Sala] '; font-weight: 800; color: #facc15; }
 .lobby-v2 .lb-chat-line time { display: none; }
@@ -2031,7 +2078,7 @@ select:disabled {
 .lobby-v2 .lb-chat-input::placeholder { color: rgba(226, 232, 240, 0.55); }
 .lobby-v2 .lb-chat-input:focus { outline: none; border-bottom-color: #facc15; }
 .lobby-v2 .lb-chat-send { padding: 2px 6px; border: 0; background: transparent; color: #facc15; font-size: 16px; font-weight: 900; cursor: pointer; text-shadow: inherit; }
-@media (max-height: 700px) { .lobby-v2 .lb-chat-list { max-height: 84px; } }
+@media (max-height: 700px) { .lobby-v2 .lb-chat-list { max-height: 96px; } }
 
 /* Panel de conducción (client/js/ui/hud.js): abajo a la derecha, sobre el panel del arma */
 .vehicle-hud {
@@ -2065,3 +2112,29 @@ select:disabled {
 .vehicle-hud .vh-keys { font-size: 0.68rem; color: #cbd5e1; letter-spacing: 0.03em; }
 .vehicle-hud .vh-alt { margin-left: 10px; font-style: normal; font-size: 0.86rem; color: #93c5fd; font-variant-numeric: tabular-nums; }
 .vehicle-hud .vh-warn { margin: 0 0 5px; color: #fca5a5; font-size: 0.78rem; letter-spacing: 0.06em; }
+
+/* ==================== DRONES (client/js/player/droneControl.js) ==================== */
+.drone-hud { position: fixed; inset: 0; pointer-events: none; z-index: 40; font-family: inherit; color: #e2e8f0; }
+.drone-hud .dh-frame { position: absolute; inset: 18px; border: 2px solid rgba(56, 189, 248, 0.55); border-radius: 6px;
+  box-shadow: inset 0 0 120px rgba(2, 6, 23, 0.55); }
+.drone-hud[data-type="halcon"] .dh-frame { border-color: rgba(244, 63, 94, 0.6); }
+.drone-hud .dh-cross { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border: 2px solid rgba(56, 189, 248, 0.85); border-radius: 50%; }
+.drone-hud[data-type="halcon"] .dh-cross { border-color: rgba(244, 63, 94, 0.95); border-radius: 0;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4); }
+.drone-hud[data-type="halcon"] .dh-cross::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
+  margin: -3px 0 0 -3px; background: #f43f5e; border-radius: 50%; box-shadow: 0 0 10px #f43f5e; }
+.drone-hud .dh-top { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px;
+  align-items: center; background: rgba(2, 6, 23, 0.6); padding: 6px 14px; border-radius: 6px; font-size: 14px; letter-spacing: 0.04em; }
+.drone-hud .dh-hp { display: inline-block; width: 140px; height: 8px; background: rgba(148, 163, 184, 0.3); border-radius: 4px; overflow: hidden; }
+.drone-hud .dh-hp i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #22c55e, #a3e635); }
+.drone-hud .dh-weapons { position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.drone-hud .dh-weapons span { background: rgba(2, 6, 23, 0.65); padding: 6px 10px; border-radius: 5px; font-size: 13px; border: 1px solid transparent; }
+.drone-hud .dh-weapons span.on { border-color: #f43f5e; color: #fff; }
+.drone-hud .dh-weapons span.empty { opacity: 0.4; text-decoration: line-through; }
+.drone-hud .dh-hint { position: absolute; bottom: 56px; left: 50%; transform: translateX(-50%); font-size: 12px;
+  background: rgba(2, 6, 23, 0.55); padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+.drone-chips { position: fixed; left: 18px; bottom: 150px; display: flex; flex-direction: column; gap: 4px; z-index: 30; pointer-events: none; }
+.drone-chips span { background: rgba(2, 6, 23, 0.7); color: #e2e8f0; padding: 4px 10px; border-radius: 5px; font-size: 12px; border-left: 3px solid #38bdf8; }
+.drone-chips span.live { border-left-color: #22c55e; }
+.drone-hud.hidden, .drone-chips.hidden { display: none; }

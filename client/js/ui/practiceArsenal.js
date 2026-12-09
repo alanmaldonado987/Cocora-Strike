@@ -3,23 +3,23 @@
 // de partida (Esc) y, al elegir una, se equipa al instante con ese modelo.
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 
-/** Ranuras en el orden de las teclas (1–7, 8 pesadas, 9 explosivos, machete). */
+/** Ranuras del arsenal de práctica (en partida: 1 machete, 2 una mano, 3 dos manos / pesadas, 4 bombas). */
 const SLOTS = [
-  ['pistol', '1 · Pistola'],
+  ['pistol', '2 · Pistola'],
   ['revolver', '2 · Revólver'],
   ['shotgun', '3 · Escopeta'],
-  ['smg', '4 · Subfusil'],
-  ['assault_rifle', '5 · Fusil de asalto'],
-  ['rifle', '6 · Fusil'],
-  ['sniper', '7 · Francotirador'],
-  ['lmg_m60', '8 · Ametralladora M60'],
-  ['hmg_m2', '8 · Ametralladora M2 .50'],
-  ['rocket_launcher', '8 · Lanzacohetes'],
-  ['javelin', '8 · Javelin'],
-  ['mortar_60mm', '8 · Mortero 60 mm'],
-  ['tatuco', '8 · Tatuco'],
-  ['throwable', '9 · Explosivos'],
-  ['fists', '0 · Armas blancas']
+  ['smg', '3 · Subfusil'],
+  ['assault_rifle', '3 · Fusil de asalto'],
+  ['rifle', '3 · Fusil'],
+  ['sniper', '3 · Francotirador'],
+  ['lmg_m60', '3 · Ametralladora M249'],
+  ['hmg_m2', '3 · Ametralladora M2 .50'],
+  ['rocket_launcher', '3 · Lanzacohetes RPG-7'],
+  ['javelin', '3 · Javelin'],
+  ['mortar_60mm', '3 · Mortero 60 mm'],
+  ['tatuco', '3 · Tatuco'],
+  ['throwable', '4 · Explosivos'],
+  ['fists', '1 · Armas blancas']
 ];
 
 const escapeHtml = (s) =>

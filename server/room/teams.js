@@ -66,7 +66,8 @@ export function findTeamBases(map, rng, zone) {
   };
   let best = null;
   for (let i = 0; i < 60; i++) {
-    const r = i < 40 ? 30 + rng() * 110 : rng() * 200;
+    // Mapa completo: el centro va cerca del medio del valle para que las bases (muy separadas) quepan
+    const r = zone.fullMap ? rng() * 40 : i < 40 ? 30 + rng() * 110 : rng() * 200;
     const a = rng() * Math.PI * 2;
     const cx = Math.cos(a) * r;
     const cz = Math.sin(a) * r;
@@ -258,19 +259,21 @@ export const teamsMethods = {
     // Como en Battle Royale: el avión cruza por encima de la zona de combate y cada uno salta cuando quiere
     // (el reloj de la ronda descuenta el vuelo y la caída)
     this.plane = cfg.planeDrop
-      ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: tm.zone.radius + 45 })
+      ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: Math.min(tm.zone.radius + 45, WORLD_HALF + 30) })
       : null;
     if (this.plane && tm.roundEndsAt) tm.roundEndsAt += Math.round((this.plane.maxDuration + PLANE_LANDING_SEC) * 1000);
 
     this.storm = this.createTeamZone();
     this.stormDamageAccum = 0;
     this.resetExplosives();
+    this.resetDrones();
+    this.resetBridges();
     // Vehículos enteros y en sus puntos en cada ronda (quien iba sentado se baja antes de volver a su base)
     this.resetVehicles();
     this.loot.clear();
     this.wildlife.clear();
     if (cfg.loot) {
-      this.spawnInitialLoot(tm.roundRng);
+      this.spawnInitialLoot(); // botín al azar en cada ronda
       this.filterTeamLoot();
     }
     if (cfg.wildlife) this.spawnInitialWildlife(tm.roundRng);
@@ -329,7 +332,13 @@ export const teamsMethods = {
   filterTeamLoot() {
     const mode = this.teamMatch.config.weapons;
     if (mode === 'loot' || mode === 'all') return;
-    for (const [id, item] of this.loot.entries()) if (isWeaponLoot(item.type)) this.loot.delete(id);
+    for (const [id, item] of this.loot.entries()) {
+      if (item.type === 'gift') {
+        // Regalos: sin las armas de adentro (y fuera si no les queda nada)
+        item.contents = (item.contents || []).filter((e) => !isWeaponLoot(e.type));
+        if (!item.contents.length && !item.opened) this.loot.delete(id);
+      } else if (isWeaponLoot(item.type)) this.loot.delete(id);
+    }
   },
 
   /** Deja al jugador listo para la ronda en su puesto de salida. */
@@ -409,6 +418,9 @@ export const teamsMethods = {
     p.reserveAmmo = 24;
     p.medkits = 0;
     p.bandages = 1;
+    p.armor = 0;
+    p.attachments = {}; // «Arsenal completo» los da todos (givePracticeArsenal); el cliente los recibe en GAME_STARTED
+    p.fullArsenal = false;
     if (mode === 'all') {
       this.givePracticeArsenal(p);
       p.reserveAmmo = 360;
@@ -630,6 +642,7 @@ export const teamsMethods = {
       if (other !== reviver && other.reviving?.targetId === target.id) return false;
     }
     if (reviver.healingUntil > 0) this.cancelHealForPlayer(reviver);
+    if (reviver.emote) this.stopEmote(reviver); // reanimar corta el baile
     const now = Date.now();
     const ms = this.teamMatch.config.reviveSec * 1000;
     reviver.reviving = { targetId: target.id, startAt: now, endsAt: now + ms };

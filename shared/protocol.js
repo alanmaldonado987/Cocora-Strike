@@ -30,9 +30,12 @@ export const C2S = Object.freeze({
   SET_WEAPON_SKINS: 'set_weapon_skins',
   SET_LOADOUT: 'set_loadout',
   PLAYER_SELECT_THROWABLE: 'player_select_throwable',
+  // Detonador del C4 (tarea 17): estallan todas las cargas pegadas del jugador (sin datos)
+  PLAYER_DETONATE: 'player_detonate',
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
+  PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo }
   // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
   VEHICLE_ENTER: 'vehicle_enter',
   VEHICLE_EXIT: 'vehicle_exit',
@@ -42,7 +45,12 @@ export const C2S = Object.freeze({
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',
   SET_TEAM_CONFIG: 'set_team_config',
-  TEAM_REVIVE: 'team_revive'
+  TEAM_REVIVE: 'team_revive',
+  // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
+  // disparo del Halcón { weapon, dir }
+  DRONE_USE: 'drone_use',
+  DRONE_INPUT: 'drone_input',
+  DRONE_FIRE: 'drone_fire'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -59,6 +67,12 @@ export const S2C = Object.freeze({
   LOOT_PICKED: 'loot_picked',
   LOOT_SPAWNED: 'loot_spawned',
   CRATE_TAKEN: 'crate_taken', // contenido nuevo de una caja (y el inventario de quien tomó)
+  GIFT_OPENED: 'gift_opened', // un regalo se abrió (queda desarmado); sus objetos llegan en loot_spawned
+  DRONES: 'drones', // drones en el aire (cada tick mientras haya): posición, vida y armas
+  DRONE_ITEMS: 'drone_items', // drones guardados del jugador, cuál tiene en el aire y si lo controla (+ aviso)
+  DRONE_DESTROYED: 'drone_destroyed', // un dron cayó (derribado, estrellado, sin dueño o se retiró)
+  DRONE_FIRED: 'drone_fired', // el Halcón lanzó un arma hacia el punto del láser
+  BRIDGE_DAMAGED: 'bridge_damaged', // cayeron tramos de un puente { bridge, sections, x, y, z } (server/room/bridges.js)
   AIRDROP_INBOUND: 'airdrop_inbound', // avión de suministros en camino: ruta, altura y tiempos (server/room/airdrops.js)
   AIRDROP_LANDED: 'airdrop_landed', // el paquete tocó suelo: ya es una caja de botín
   WEAPON_DROPPED: 'weapon_dropped',
@@ -87,6 +101,13 @@ export const S2C = Object.freeze({
   AREA_EFFECT: 'area_effect',
   STUNNED: 'stunned',
   PLAYER_BURNING: 'player_burning',
+  /**
+   * Alguien lanzó o colocó un explosivo: { playerId, type, placed } (gesto en tercera persona: agacharse a colocar si
+   * placed, si no lanzar).
+   */
+  PLAYER_THREW: 'player_threw',
+  /** Alguien pulsó su detonador de C4: { playerId } (su avatar saca el detonador y lo pulsa; se oye el clic cerca). */
+  EXPLOSIVE_DETONATOR: 'explosive_detonator',
   RETURNED_TO_LOBBY: 'returned_to_lobby',
   KICKED: 'kicked',
   // Modo Equipos

@@ -1,0 +1,50 @@
+{
+  "notas": "tools/build_fp_outfits.mjs masks. R = 0.5 + distancia a la muñeca (m) / 0.4 (positiva hacia el codo), G = el color original no es piel (guante o tela), B = raíz de la luz media local lineal del color original. density = UV por metro en el antebrazo.",
+  "materials": {
+    "arms/arms": {
+      "mask": "arms_arms.png",
+      "density": 1.072
+    },
+    "assault_rifle/Hand_D": {
+      "mask": "assault_rifle_hand_d.png",
+      "density": 0.521
+    },
+    "assault_rifle/Glove_D": {
+      "mask": "assault_rifle_glove_d.png",
+      "density": 2.441,
+      "glove": true
+    },
+    "fists/arms": {
+      "mask": "fists_arms.png",
+      "density": 1.073
+    },
+    "fists_combate/arms": {
+      "mask": "fists_combate_arms.png",
+      "density": 1.112
+    },
+    "pistol/arms": {
+      "mask": "pistol_arms.png",
+      "density": 1.398
+    },
+    "revolver/arms": {
+      "mask": "revolver_arms.png",
+      "density": 1.078
+    },
+    "rifle/Arms": {
+      "mask": "rifle_arms.png",
+      "density": 1.301
+    },
+    "shotgun/arms": {
+      "mask": "shotgun_arms.png",
+      "density": 1.121
+    },
+    "smg/arms": {
+      "mask": "arms_arms.png",
+      "density": 1.072
+    },
+    "sniper/arms": {
+      "mask": "sniper_arms.png",
+      "density": 1.082
+    }
+  }
+}

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { attachFingerHands } from '../client/js/player/handModel.js';
+import { attachFingerHands, releaseFingerHands, HAND_GEO_CACHE_MAX } from '../client/js/player/handModel.js';
 import { createHandRig, applyHandGrip, GRIP_POSES } from '../client/js/player/handGrip.js';
 
 /** Brazo de prueba: mano con los tres huesos de la manopla (marco: +Y hacia los dedos, +Z hacia la palma). */
@@ -76,4 +76,48 @@ test('agarre: los dedos se cierran hacia la palma y el índice queda más suelto
   const idx = g.Right.fingers.find((f) => f.index).bones[0].quaternion;
   const mid = g.Right.fingers[1].bones[0].quaternion;
   assert.ok(idx.angleTo(g.Right.fingers[0].rest) < mid.angleTo(g.Right.fingers[1].rest), 'índice más suelto');
+});
+
+test('manos de cinco dedos: la geometría se arma una vez por medida de mano y la comparten los avatares iguales', () => {
+  const a = fakeBody();
+  const b = fakeBody();
+  const ga = attachFingerHands(a.bones, a.body);
+  const gb = attachFingerHands(b.bones, b.body);
+  // Mismo cuerpo (mismas medidas): la misma geometría (crear 28 muñecos de práctica armaba 28 veces ~30 cápsulas)
+  assert.equal(ga.mesh.geometry, gb.mesh.geometry);
+  assert.equal(ga.shared, true);
+  // ...pero cada uno con sus huesos, su esqueleto y su material (opacidad y destello por avatar)
+  assert.notEqual(ga.mesh.skeleton, gb.mesh.skeleton);
+  assert.notEqual(ga.material, gb.material);
+  assert.equal(gb.mesh.skeleton.bones.length, ga.mesh.skeleton.bones.length);
+  for (let i = 0; i < ga.mesh.skeleton.bones.length; i++) assert.equal(gb.mesh.skeleton.bones[i].name, ga.mesh.skeleton.bones[i].name);
+  // Otra mano (más grande): otra geometría
+  const c = fakeBody();
+  for (const side of ['Right', 'Left']) c.bones.get(`${side}HandFingers1`).position.set(0, 0.13, 0);
+  const gc = attachFingerHands(c.bones, c.body);
+  assert.notEqual(gc.mesh.geometry, ga.mesh.geometry);
+  assert.ok(gc.mesh.geometry.attributes.position.count === ga.mesh.geometry.attributes.position.count);
+});
+
+test('manos de cinco dedos: la caché libera la geometría que sale de ella cuando ya no la usa ningún avatar', () => {
+  const make = (k) => {
+    const b = fakeBody();
+    for (const side of ['Right', 'Left']) b.bones.get(`${side}HandFingers1`).position.set(0, 0.2 + k * 0.001, 0);
+    return attachFingerHands(b.bones, b.body);
+  };
+  const kept = make(0);
+  let keptDisposed = false;
+  kept.mesh.geometry.addEventListener('dispose', () => { keptDisposed = true; });
+  const free = make(1);
+  let freeDisposed = false;
+  free.mesh.geometry.addEventListener('dispose', () => { freeDisposed = true; });
+  releaseFingerHands(free); // su avatar ya se liberó
+  // Llenar la caché con otras medidas: las dos primeras salen de ella
+  for (let k = 2; k < HAND_GEO_CACHE_MAX + 4; k++) releaseFingerHands(make(k));
+  assert.equal(freeDisposed, true, 'sin avatares que la usen: se libera al salir de la caché');
+  assert.equal(keptDisposed, false, 'aún la usa un avatar: se queda');
+  releaseFingerHands(kept);
+  assert.equal(keptDisposed, true, 'fuera de la caché y sin usuarios: se libera al soltar el último');
+  releaseFingerHands(kept); // dos veces no rompe nada
+  releaseFingerHands(null);
 });

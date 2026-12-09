@@ -26,8 +26,12 @@ const LOBBY_CHAT_KEEP = 40;
 export const lobbyMethods = {
   addHumanPlayer(socket, nickname) {
     // JOIN_LOBBY repetido desde el mismo socket (doble clic, reintento): antes reemplazaba al jugador por uno
-    // nuevo y, en plena partida, lo dejaba muerto/espectador. Ahora solo se reconfirma el id y la sala.
+    // nuevo y, en plena partida, lo dejaba muerto/espectador. Ahora se reconfirma el id y la sala y, si trae otro
+    // apodo (el jugador lo cambió en la sala), se actualiza para todos sin tener que recargar la página.
     if (this.players.has(socket.id)) {
+      const current = this.players.get(socket.id);
+      const name = String(nickname || '').trim().slice(0, 16);
+      if (name && current.name !== name) current.name = name;
       socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
       this.broadcastLobbyState?.();
       return;
@@ -50,6 +54,7 @@ export const lobbyMethods = {
         doors: this.serializeDoors(),
         brokenWindows: this.serializeBrokenWindows(),
       houseDamage: this.serializeHouseDamage(),
+      bridgeDamage: this.serializeBridgeDamage(),
         wildlife: this.serializeWildlife(),
         storm: this.storm,
         plane: this.plane,
@@ -261,7 +266,8 @@ export const lobbyMethods = {
       spectating: p.spectating,
       team: p.teamPref || null, // bando elegido para el modo Equipos
       // Para verse en la sala: arma inicial, apariencia de armas y nivel (los bots no se muestran)
-      ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1 })
+      // Gesto (baile) en la sala: "id#n" o '' (shared/emotes.js)
+      ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1, emote: p.emote || '' })
     }));
     const botCount = list.filter((p) => p.isBot).length;
     this.io.emit(S2C.LOBBY_STATE, {
@@ -279,6 +285,11 @@ export const lobbyMethods = {
 
   startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, teams = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
+    // Los bailes de la sala no siguen en la partida
+    for (const p of this.players.values()) {
+      p.emote = '';
+      p.emoteUntil = 0;
+    }
     // Modo Equipos: rondas en tierra, sin avión ni tormenta (server/room/teams.js)
     if (teams) {
       this.startTeamMatch();
@@ -327,9 +338,11 @@ export const lobbyMethods = {
 
     this.storm = this.createInitialStorm(rng);
     this.resetExplosives();
+    this.resetDrones();
+    this.resetBridges();
     this.resetAirdrops();
     this.resetVehicles();
-    this.spawnInitialLoot(rng);
+    this.spawnInitialLoot(); // botín al azar en cada partida (no sale de la semilla del mapa)
     this.spawnInitialWildlife(rng);
 
     let seatCounter = 0;
@@ -339,6 +352,7 @@ export const lobbyMethods = {
       p.spectating = false;
       p.hp = 100;
       p.maxHp = 100;
+      p.armor = 0;
       p.kills = 0;
       p.placement = 0;
       p.lastAlertedById = null;
@@ -356,6 +370,8 @@ export const lobbyMethods = {
       p.reserveAmmo = 24;
       p.medkits = 0;
       p.bandages = 1;
+      // Accesorios de cero en cada partida (antes los de la práctica seguían en el servidor y no en el cliente)
+      p.attachments = {};
       // En la partida libre (práctica) se empieza con todo el arsenal para probarlo sin buscar botín
       if (this.practice && !p.isBot) this.givePracticeArsenal(p);
       p.healingUntil = 0;
@@ -383,6 +399,7 @@ export const lobbyMethods = {
       doors: this.serializeDoors(),
       brokenWindows: this.serializeBrokenWindows(),
       houseDamage: this.serializeHouseDamage(),
+      bridgeDamage: this.serializeBridgeDamage(),
       wildlife: this.serializeWildlife(),
       players: this.serializePlayers(),
       botDifficulty: this.botDifficulty,
@@ -490,6 +507,8 @@ export const lobbyMethods = {
     this.lobbyCountdown = null;
 
     for (const [id, p] of this.players.entries()) {
+      p.emote = ''; // un baile de la partida no sigue en la sala
+      p.emoteUntil = 0;
       if (removeBots && p.isBot) {
         this.players.delete(id);
         continue;
@@ -498,6 +517,7 @@ export const lobbyMethods = {
       p.spectating = false;
       p.hp = 100;
       p.maxHp = 100;
+      p.armor = 0;
       p.kills = 0;
       p.isSliding = false;
       p.isCrouching = false;

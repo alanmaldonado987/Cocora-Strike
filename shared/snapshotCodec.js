@@ -48,7 +48,7 @@ export const PLAYER_HOT_FIELDS = Object.freeze([
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
   'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
-  'vehicleId', 'seat'
+  'vehicleId', 'seat', 'armor', 'emote'
 ]);
 const PLAYER_BOOL_FIELDS = new Set([
   'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot'
@@ -115,6 +115,7 @@ export class WorldTickEncoder {
     this.coldSig = new Map();
     this.planeRef = null;
     this.planeActive = null;
+    this.placedSig = null;
   }
 
   /** Fuerza fotograma clave en el próximo tick (nueva ronda, alguien se une). */
@@ -130,7 +131,8 @@ export class WorldTickEncoder {
 
   /**
    * @param {{ t: number, players: Record<string, any>, wildlife: any[] | null, plane: any, storm: any,
-   *           aliveCount: number, interest?: Array<{ x: number, z: number }>, projectiles?: any[], vehicles?: any[] | null }} full
+   *           aliveCount: number, interest?: Array<{ x: number, z: number }>, projectiles?: any[], vehicles?: any[] | null,
+   *           placed?: any[] }} full
    * @returns {Record<string, any>} mensaje compacto para el cable
    */
   encode(full) {
@@ -204,8 +206,17 @@ export class WorldTickEncoder {
     }
 
     if (full.storm && (keyframe || this.tickCount % STORM_EVERY_TICKS === 0)) msg.s = full.storm;
-    // Proyectiles en vuelo y minas plantadas: [id, tipo, x, y, z] (pocos y cortos; solo si hay alguno)
+    // Proyectiles en vuelo: [id, tipo, x, y, z] (pocos y cortos; solo si hay alguno)
     if (full.projectiles && full.projectiles.length > 0) msg.x = full.projectiles;
+    // Explosivos colocados (Claymore, C4: shared/placedExplosives.packPlaced): casi siempre quietos, así que solo al
+    // cambiar algo (también vacía) y en el fotograma clave (quien llega a mitad de partida los recibe en él)
+    if (full.placed) {
+      const sig = full.placed.length === 0 ? '' : JSON.stringify(full.placed);
+      if (keyframe || sig !== this.placedSig) {
+        msg.xp = full.placed;
+        this.placedSig = sig;
+      }
+    }
 
     if (this.binary) this.packBinary(msg, keyframe);
 
@@ -259,6 +270,8 @@ export class WorldTickDecoder {
     this.planeCold = null;
     this.lastPlane = null;
     this.storm = null;
+    /** @type {any[] | null} última lista de colocados (null = aún sin recibir) */
+    this.placed = null;
   }
 
   /** Siembra la caché con la lista completa de jugadores de game_started / joined_midgame. */
@@ -279,7 +292,8 @@ export class WorldTickDecoder {
 
   /**
    * @param {Record<string, any>} msg
-   * @returns {{ t: number, players: Record<string, any>, wildlife?: any[], plane: any, storm: any, aliveCount: number }}
+   * @returns {{ t: number, players: Record<string, any>, wildlife?: any[], plane: any, storm: any, aliveCount: number,
+   *   placed?: any[] | null }}
    */
   decode(msg) {
     if (msg.pb || msg.wb || msg.vb) msg = this.unpackBinary(msg);
@@ -310,8 +324,9 @@ export class WorldTickDecoder {
     this.lastPlane = plane;
 
     if (msg.s) this.storm = msg.s;
+    if (msg.xp) this.placed = msg.xp;
 
-    const out = /** @type {any} */ ({ t: msg.t, players, plane, storm: this.storm, aliveCount: msg.a, projectiles: msg.x || [] });
+    const out = /** @type {any} */ ({ t: msg.t, players, plane, storm: this.storm, aliveCount: msg.a, projectiles: msg.x || [], placed: this.placed });
     // (msg.p/msg.w pueden venir de la parte binaria: mismas listas que en JSON)
     if (msg.v) {
       out.vehicles = msg.v.map((arr) => {

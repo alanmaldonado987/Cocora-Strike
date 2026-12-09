@@ -50,10 +50,12 @@ export function applyActiveWeaponVisibility(weaponsMap, weaponKeys, currentKey, 
 /**
  * Escribe la posición mundial de la boca del cañón en un objeto/vector reutilizable outTarget,
  * evitando crear literales { x, y, z } en cada disparo.
+ * visual: la boca real donde se ve el fogonazo (userData.boreTip, M2 y M249) en vez de muzzleTip, que sigue siendo el
+ * origen del disparo; para la trazadora, el humo y la vaina de los demás.
  */
-export function readMuzzleWorldPosition(root, weaponsMap, activeWeaponKey, tmpWorldVec, outTarget, fallbackOut) {
+export function readMuzzleWorldPosition(root, weaponsMap, activeWeaponKey, tmpWorldVec, outTarget, fallbackOut, visual = false) {
   const activeMesh = weaponsMap[activeWeaponKey];
-  const tip = activeMesh?.userData?.muzzleTip;
+  const tip = (visual && activeMesh?.userData?.boreTip) || activeMesh?.userData?.muzzleTip;
   if (tip) {
     root.updateMatrixWorld(true);
     tip.getWorldPosition(tmpWorldVec);

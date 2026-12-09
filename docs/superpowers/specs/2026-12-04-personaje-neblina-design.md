@@ -36,6 +36,12 @@ personaje existente (se descartó Hatsune Miku por ser un personaje protegido).
 - Se muestra la imagen de referencia a Dairo antes del 3D, y el costo en créditos antes de cada paso de pago.
 
 ## Primera persona con el cuerpo del personaje (pedido de Dairo, 2026-12-04)
+
+> **Actualización 2026-12-09:** el merge de origin/main (PR #14, armas CC0) trajo su propio sistema: brazos de los
+> packs (`fpArms.js`, `fpPackRig.js`) recoloreados con la ropa de cada personaje (`client/js/player/fpArmsOutfit.js`,
+> `setArmsOutfit` en `controller.spawnAvatar`). Sustituye al cambio de abajo, que se retiró en el merge. Para Neblina:
+> añadir su entrada en `OUTFITS` de `fpArmsOutfit.js` con `tools/build_fp_outfits.mjs characters` (y su variante en
+> `characterModels.js`).
 Hoy los brazos de primera persona salen SIEMPRE del soldado base (`createFirstPersonArms` usa `_template`), así que
 con cualquier personaje (Neblina, La garra, el Bollo, Petro…) se ven mangas y manos del militar. Cambio:
 - `createFirstPersonArms({ character, colorIdx })` toma la plantilla de `soldierTemplateFor(colorIdx, character)`: sus

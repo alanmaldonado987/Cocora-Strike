@@ -6,7 +6,6 @@
 import * as THREE from 'three';
 import {
   WEAPONS,
-  HEAVY_WEAPON_IDS,
   PARACHUTE_CONFIG,
   PLAYER_EYE_HEIGHT,
   PLAYER_CROUCH_EYE_HEIGHT,
@@ -30,6 +29,8 @@ import {
 } from './hudUpdater.js';
 import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
+import { ARMOR_MAX } from '/shared/armor.js';
+import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
 import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
@@ -56,10 +57,10 @@ const WEAPON_SVG_PATHS = {
   throwable: 'M52 12 L66 12 L66 8 L72 8 L76 12 L80 14 L72 16 C82 20 82 34 66 36 L54 36 C38 34 38 20 52 16 Z'
 };
 
-/** Nombre del arma en mano: los explosivos muestran el tipo concreto (granada de humo, molotov…). */
+/** Nombre del arma en mano: los explosivos y las armas blancas muestran la variante concreta (molotov, cuchillo táctico…). */
 function equippedWeaponName(wKey, localPlayer) {
-  if (wKey === 'throwable') {
-    const v = getWeaponVariant('throwable', localPlayer.weaponSkins?.throwable);
+  if (wKey === 'throwable' || wKey === 'fists') {
+    const v = getWeaponVariant(wKey, localPlayer.weaponSkins?.[wKey]);
     if (v) return v.label.replace(/\s*\((v2|época)\)$/i, '');
   }
   return (WEAPONS[wKey] || WEAPONS.fists).name;
@@ -97,7 +98,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     toastTimeout = setTimeout(() => ui.statusToast.classList.add('hidden'), 2200);
   }
 
-  function spawnFloatingDamage(hitPoint, damage, isCrit = false) {
+  function spawnFloatingDamage(hitPoint, damage, isCrit = false, armorDamage = 0) {
     if (!ui.floatingDmgLayer || !hitPoint) return;
     projVec.set(hitPoint.x, hitPoint.y + 0.4, hitPoint.z);
     projVec.project(camera);
@@ -110,10 +111,13 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     const el = document.createElement('div');
-    el.className = `dmg-pop${isCrit ? ' crit' : ''}`;
+    // Golpe que se comió el blindaje: en gris con el escudo (y lo que pasó a la salud, si algo pasó)
+    const armorOnly = armorDamage > 0 && damage <= 0;
+    el.className = `dmg-pop${isCrit ? ' crit' : ''}${armorOnly ? ' armor' : ''}`;
     el.style.left = `${sx + (Math.random() - 0.5) * 24}px`;
     el.style.top = `${sy}px`;
-    el.textContent = isCrit ? `-${damage} ★` : `-${damage}`;
+    const shield = armorDamage > 0 ? `🛡-${armorDamage}` : '';
+    el.textContent = armorOnly ? shield : `${isCrit ? `-${damage} ★` : `-${damage}`}${shield ? ` ${shield}` : ''}`;
     ui.floatingDmgLayer.appendChild(el);
     setTimeout(() => el.remove(), 750);
   }
@@ -175,6 +179,24 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const unlocked = spec ? spec.equipped === weaponKey : Boolean(localPlayer.weapons[weaponKey]?.unlocked);
     const active = (spec ? spec.equipped : localPlayer.equipped) === weaponKey;
     updateWeaponSlotIfChanged(hudCache, `slot_${weaponKey}`, el, unlocked, active);
+  }
+
+  /** Nombre corto de cada arma en la barra de ranuras (el modelo que se ve en la mano: shared/weaponVariants.js). */
+  const SLOT_SHORT = {
+    pistol: 'Makarov', revolver: '.357', shotgun: '870', smg: 'MP5', assault_rifle: 'M4A1', rifle: 'AK-47', sniper: 'AWM',
+    lmg_m60: 'M249', hmg_m2: 'M2 .50', rocket_launcher: 'RPG-7', javelin: 'Javelin', mortar_60mm: 'Mortero', tatuco: 'Tatuco'
+  };
+  const GROUP_EMPTY = { oneHand: '1 mano', twoHand: '2 manos' };
+
+  /** Ranura de un grupo: encendida si se lleva un arma de él, activa si es la de la mano, con el nombre del arma. */
+  function updateGroupSlot(el, group, ids, owner, spec) {
+    if (!el) return;
+    const active = ids.includes(owner.equipped);
+    let held = active ? owner.equipped : null;
+    if (!held && !spec) held = ids.find((id) => localPlayer.weapons[id]?.unlocked) || null;
+    updateWeaponSlotIfChanged(hudCache, `slot_${group}`, el, Boolean(held), active);
+    const name = el.querySelector('.slot-name');
+    if (name) setTextIfChanged(hudCache, `slotName_${group}`, name, held ? SLOT_SHORT[held] || held : GROUP_EMPTY[group]);
   }
 
   /** Partida de práctica: la zona no se cierra (el rótulo lo dice en vez de una cuenta atrás congelada). */
@@ -278,6 +300,15 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setTextIfChanged(hudCache, 'hpText', ui.hpText, hpLabel);
     }
 
+    // Blindaje (barra gris bajo la salud): vacío se ve apagado, para recordar que existe el chaleco
+    if (ui.armorFill) {
+      const armorNow = Math.max(0, Math.min(ARMOR_MAX, Number(spec ? spec.armor : localPlayer.armor) || 0));
+      const armorPct = Math.round((armorNow / ARMOR_MAX) * 1000) / 10;
+      setStyleIfChanged(hudCache, 'armorW', ui.armorFill, 'width', `${armorPct}%`);
+      setTextIfChanged(hudCache, 'armorText', ui.armorText, String(Math.ceil(armorNow)));
+      toggleClassIfChanged(hudCache, 'armorEmpty', ui.armorBar, 'empty', armorNow <= 0);
+    }
+
     // Aliento: visible nadando o mientras se recupera; aviso al ahogarse
     const breath = Math.max(0, Math.min(SWIM_CONFIG.maxBreath, localPlayer.breath ?? SWIM_CONFIG.maxBreath));
     const showBreath = Boolean(localPlayer.alive && (localPlayer.isSwimming || breath < SWIM_CONFIG.maxBreath));
@@ -364,7 +395,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const wKey = (WEAPONS[owner.equipped] ? owner.equipped : null) || 'fists';
     const wSpec = WEAPONS[wKey] || WEAPONS.fists;
     const wState = localPlayer.weapons[wKey];
-    const nameKey = (spec ? `${spec.id}|` : '') + (wKey === 'throwable' ? `throwable|${owner.weaponSkins?.throwable}` : wKey);
+    const nameKey = (spec ? `${spec.id}|` : '') + (wKey === 'throwable' || wKey === 'fists' ? `${wKey}|${owner.weaponSkins?.[wKey]}` : wKey);
     if (hudCache.weaponKey !== nameKey) {
       hudCache.weaponKey = nameKey;
       setTextIfChanged(hudCache, 'weaponName', ui.weaponName, equippedWeaponName(wKey, owner).toUpperCase());
@@ -420,21 +451,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     updateSlotClass(ui.slotFists, 'fists', spec);
-    updateSlotClass(ui.slotPistol, 'pistol', spec);
-    updateSlotClass(ui.slotRevolver, 'revolver', spec);
-    updateSlotClass(ui.slotShotgun, 'shotgun', spec);
-    updateSlotClass(ui.slotSmg, 'smg', spec);
-    updateSlotClass(ui.slotAssaultRifle, 'assault_rifle', spec);
-    updateSlotClass(ui.slotRifle, 'rifle', spec);
-    updateSlotClass(ui.slotSniper, 'sniper', spec);
-    // Ranura 8: cualquier arma pesada; ranura 9: explosivos
-    if (ui.slotHeavy) {
-      let heavyUnlocked = false;
-      const heavyActive = HEAVY_WEAPON_IDS.includes(owner.equipped);
-      if (spec) heavyUnlocked = heavyActive;
-      else for (let i = 0; i < HEAVY_WEAPON_IDS.length; i++) if (localPlayer.weapons[HEAVY_WEAPON_IDS[i]]?.unlocked) heavyUnlocked = true;
-      updateWeaponSlotIfChanged(hudCache, 'slot_heavy', ui.slotHeavy, heavyUnlocked, heavyActive);
-    }
+    // Ranuras 2 (una mano) y 3 (dos manos / pesada): el arma que se lleva de ese grupo, con su nombre corto
+    updateGroupSlot(ui.slotOneHand, 'oneHand', ONE_HAND_WEAPON_IDS, owner, spec);
+    updateGroupSlot(ui.slotTwoHand, 'twoHand', TWO_HAND_WEAPON_IDS, owner, spec);
     updateSlotClass(ui.slotThrowable, 'throwable', spec);
 
     const isReloading = Boolean(localPlayer.reloading);

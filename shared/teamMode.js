@@ -37,7 +37,9 @@ export const ZONE_SIZES = Object.freeze({
   tiny: Object.freeze({ label: 'Muy pequeña', baseDistance: 30, radius: 32 }),
   small: Object.freeze({ label: 'Pequeña', baseDistance: 45, radius: 48 }),
   medium: Object.freeze({ label: 'Mediana', baseDistance: 80, radius: 75 }),
-  large: Object.freeze({ label: 'Grande', baseDistance: 130, radius: 115 })
+  large: Object.freeze({ label: 'Grande', baseDistance: 130, radius: 115 }),
+  // Todo el valle, como en Battle Royale: misma tormenta inicial y bases en lados opuestos del mapa
+  full: Object.freeze({ label: 'Mapa completo', baseDistance: 300, radius: 365, fullMap: true })
 });
 
 /**

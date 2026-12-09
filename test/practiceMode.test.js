@@ -115,3 +115,21 @@ test('sala: solo el anfitrión puede expulsar, y nunca a sí mismo ni a un bot',
   assert.equal(r.canKick('h1', 'h1'), false);
   assert.equal(r.canKick('h1', 'nadie'), false);
 });
+
+test('partida libre: curarse no gasta botiquines ni vendas (campo de entrenamiento)', () => {
+  const { r } = room();
+  r.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  r.startGame({ practice: true });
+  const me = r.players.get('h1');
+  me.state = 'ground';
+  for (const item of ['medkit', 'bandage']) {
+    const before = { medkits: me.medkits, bandages: me.bandages };
+    me.hp = 10;
+    me.healingItem = item;
+    me.healingUntil = Date.now() - 1;
+    r.tick();
+    assert.ok(me.hp > 10, `${item}: cura`);
+    assert.deepEqual({ medkits: me.medkits, bandages: me.bandages }, before, `${item}: no se gasta`);
+  }
+  r.resetToLobby(true);
+});

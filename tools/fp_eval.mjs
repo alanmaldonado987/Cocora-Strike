@@ -1,4 +1,4 @@
-/* eslint-disable no-undef, no-unused-vars -- el código de page.evaluate corre en el navegador */
+/* eslint-disable no-undef -- el código de page.evaluate corre en el navegador */
 // tools/fp_eval.mjs: evalúa una expresión en el arnés (window.*) e imprime el resultado. Uso: node tools/fp_eval.mjs "<expr JS que devuelve JSON>"
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';

@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import {
-  HEAL_CONFIG,
+  healDurationMs,
   PARACHUTE_CONFIG,
   CABIN_DISEMBARK_MS,
   SIM_DT,
@@ -21,7 +21,8 @@ import {
   stepPlayer,
   MOVE_MODE,
   PLAYER_STATE,
-  WEAPONS
+  WEAPONS,
+  DEPLOY_CONFIG
 } from '/shared/mapData.js';
 import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
@@ -39,9 +40,13 @@ import {
 } from './parachuteModel.js';
 import { _planeAnchor, cameraMethods } from './camera.js';
 import { FirstPersonWeaponRig, viewmodelMethods } from './viewmodel.js';
+import { setArmsOutfit } from './fpArmsOutfit.js';
+import { soldierCharacterId } from './soldierAvatar.js';
 import { weaponMethods } from './weapons.js';
 import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
+import { createMountState, stepMount, mountWanted, clampMountPitch, M2_MOUNT } from './m2Mount.js';
+import { emoteMethods } from './emotes.js';
 
 /** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
 const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60']);
@@ -52,13 +57,14 @@ export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
   /**
-   * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con un arma emplazada (mortero, tatuco,
-   * M2), que siempre se ve desde detrás del hombro del artillero: en primera persona el arma de mano no existe y el
-   * cuerpo arrodillado taparía la cámara.
+   * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con el mortero o el tatuco emplazado, que se
+   * ven desde detrás del hombro del artillero con su parábola. La M2 emplazada se juega en primera persona por su alza
+   * (tarea 18, m2Mount.js).
    * @returns {'first' | 'third'}
    */
   get viewMode() {
-    if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy) return 'third';
+    if (this.emoteId) return 'third'; // bailando se ve el cuerpo (la cámara orbita alrededor)
+    if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') return 'third';
     if (this.cameraMode === 'third' && this.isTpAimThroughSight()) return 'first';
     return this.cameraMode;
   }
@@ -72,6 +78,51 @@ export class LocalPlayerController {
     if (!this.aimingZoom || !this.alive || this.state !== PLAYER_STATE.GROUND || this.isSwimming) return false;
     if (!TP_ADS_FIRST_WEAPONS.has(this.equipped)) return false;
     return !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy);
+  }
+
+  /** ¿Mirando por el alza de la M2 emplazada (entrando, montada o saliendo)? */
+  isMountFp() {
+    return Boolean(this.m2Mount && this.m2Mount.phase !== 'off');
+  }
+
+  /**
+   * M2 emplazada en primera persona (m2Mount.js): avanza la entrada y salida de la vista por el alza y acota la
+   * elevación a los topes de la cuna mientras se está en ella.
+   */
+  updateM2Mount(dt) {
+    this.m2Mount ??= createMountState();
+    // Objeto reutilizado: sin asignaciones por fotograma
+    const q = (this._mountQuery ??= { alive: false, cameraMode: '', moveMode: '', deploy: undefined, deployTimer: 0, setupSec: DEPLOY_CONFIG.setupSec });
+    q.alive = this.alive;
+    q.cameraMode = this.cameraMode;
+    q.moveMode = this.moveMode;
+    q.deploy = WEAPONS[this.equipped]?.deploy;
+    q.deployTimer = this.deployTimer || 0;
+    const wanted = mountWanted(q) && this.state === PLAYER_STATE.GROUND;
+    stepMount(this.m2Mount, dt, wanted);
+    if (wanted) this.pitch = clampMountPitch(this.pitch);
+    if (this.m2MountShake > 0) this.m2MountShake = Math.max(0, this.m2MountShake - dt * M2_MOUNT.shakeDecay);
+  }
+
+  /** Datos de la vista por el alza para los brazos (fpMount.js): objeto reutilizado, o null. */
+  mountInfo() {
+    const prop = this.isMountFp() ? this.avatar?.getTripodProp?.() : null;
+    if (!prop) return null;
+    const m = (this._mountInfo ??= { prop: null, blend: 0, reloading: false });
+    m.prop = prop;
+    m.blend = this.m2Mount.eased;
+    m.reloading = this.reloading;
+    return m;
+  }
+
+  /** Fuera de la vista por el alza de golpe (muerto, espectando): sin brazos ni cuerpo oculto que queden. */
+  resetM2Mount() {
+    if (!this.m2Mount || this.m2Mount.phase === 'off') return;
+    this.m2Mount.phase = 'off';
+    this.m2Mount.blend = 0;
+    this.m2Mount.eased = 0;
+    this.m2MountShake = 0;
+    this.avatar?.setMountView?.(false);
   }
 
   constructor(scene, camera, domElement, audio) {
@@ -187,6 +238,7 @@ export class LocalPlayerController {
     this.cameraLandingOffset = 0;
 
     this.hp = 100;
+    this.armor = 0; // blindaje (shared/armor.js), lo manda el servidor
     this.kills = 0;
     this.equipped = 'fists';
     this.weapons = createWeaponInventory();
@@ -202,7 +254,7 @@ export class LocalPlayerController {
     this.onGrenadePin = null;
     this.isHealing = false;
     this.healStart = 0;
-    this.healDuration = HEAL_CONFIG.durationMs || 2000;
+    this.healDuration = healDurationMs(null);
     this.healItemType = 'medkit';
     this.healParticleAccum = 0;
     this.shakeTimer = 0;
@@ -215,6 +267,12 @@ export class LocalPlayerController {
     this.recoilState = { targetPitch: 0, targetYaw: 0, pitch: 0, pitchVel: 0, yaw: 0, yawVel: 0 };
 
     this.keys = {};
+    // Gestos (./emotes.js): el que se baila (id y valor "id#n" para el avatar) y su menú
+    this.emoteId = null;
+    this.emoteValue = '';
+    this.emoteMenuOpen = false;
+    this.onEmoteRequest = null;
+    this.onEmoteMenuChange = null;
     this.mouseDownLeft = false;
     this.pendingShotPress = false;
     this.aimingZoom = false;
@@ -261,8 +319,9 @@ export class LocalPlayerController {
     this.scene.add(this.avatar.root);
 
     const hex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
-    this.fpRig.setCharacter(character, colorIdx);
     this.fpRig.setShirtColor(hex);
+    // Brazos de primera persona con la ropa y la piel del personaje que lleva su cuerpo (fpArmsOutfit.js)
+    setArmsOutfit(soldierCharacterId(colorIdx, character), colorIdx);
     this.setEquippedWeaponVisual(this.equipped, true);
     this.cameraInitializedOnFoot = false;
   }
@@ -279,12 +338,14 @@ export class LocalPlayerController {
     if (!this.alive || this.state !== PLAYER_STATE.GROUND || !this.onGround || this.hp >= (this.maxHp || 100) || this.isHealing) return;
     if (this.isSwimming) return; // no se puede vendar nadando
     if (this.medkits <= 0 && this.bandages <= 0) return;
+    this.interruptEmote?.(); // curarse corta el baile (player/emotes.js; el servidor también)
     this.endSlide();
     this.reloading = false;
+    this.audio?.cancelReload?.();
     this.onHealRequest?.(preferredType);
   }
 
-  beginClientHeal(itemType = 'medkit', durationMs = 2000) {
+  beginClientHeal(itemType = 'medkit', durationMs = healDurationMs(itemType)) {
     this.isHealing = true;
     this.healItemType = itemType;
     this.healStart = performance.now();
@@ -410,9 +471,13 @@ export class LocalPlayerController {
       return;
     }
 
+    // Gesto (baile): termina solo o se corta al moverse, disparar o dejar de poder hacerlo (ver ./emotes.js)
+    this.updateEmote();
+
     // Eliminado o espectando: la cámara sigue a otro jugador o vuela libre (ver ./spectator.js)
     if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
       this.fpCanopy.visible = false;
+      this.resetM2Mount();
       this.fpRig.update(dt, { visible: false, state: this.state });
       this.updateSpectator(dt, mapData);
       return;
@@ -421,6 +486,7 @@ export class LocalPlayerController {
     this.releaseSpectatorPov();
 
     stepRecoilSpring(this.recoilState, dt, WEAPON_FEEL_CONFIG);
+    this.updateM2Mount(dt);
 
     let movingHoriz = false;
     let sprinting =
@@ -668,7 +734,10 @@ export class LocalPlayerController {
       // Con el mortero emplazado el clic derecho no es mira: el artillero se ve entero
       const adsAlpha = this.aimingZoom && !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') ? Math.min(camCloseFade, 0.85) : camCloseFade;
       const showLocalBody = this.alive && this.viewMode === 'third' && !sniperAds && adsAlpha > 0.08;
-      this.avatar.root.visible = showLocalBody;
+      // M2 emplazada en primera persona: se ve el arma en su trípode, no el cuerpo
+      const mountShown = !showLocalBody && this.isMountFp();
+      this.avatar.setMountView?.(mountShown);
+      this.avatar.root.visible = showLocalBody || mountShown;
       if (this.alive) {
         // Actualizar siempre posición, rotación, IK y fase de animación aunque esté en 1ra persona o mira telescópica
         if (showLocalBody) {
@@ -680,12 +749,18 @@ export class LocalPlayerController {
           this.state === PLAYER_STATE.VEHICLE && this.vehicleRenderHeading != null
             ? this.vehicleRenderHeading + seatFacing(this.vehicleView?.get(this.vehicleId)?.type, this.seat)
             : null;
-        this.avatar.root.rotation.set(0, seatedHeading ?? this.yaw, 0);
+        this.avatar.root.rotation.set(0, seatedHeading ?? this.netYaw, 0);
+        this.avatar.setEmote?.(this.emoteValue || '');
         if (seatedHeading != null) {
           this.avatar.setLookYawOffset?.(Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading)));
         }
+        // Conduciendo, las manos van a los mandos del vehículo tal como se dibuja (tarea 16)
+        const seatVeh = this.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(this.vehicleId) : null;
+        this.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, this.seat);
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
+        // Tubo del mortero a la elevación del punto apuntado (la tabla de tiro con la que sale la granada)
+        this.avatar.setDeployElevation?.(this.deployAim?.valid || this.deployAim?.noClearance ? this.deployAim.elevationDeg : null);
         this.avatar.setReloadPlan?.(this.reloading ? this.reloadPlan : null);
         this._airControl.vy =
           this.state === PLAYER_STATE.SKYDIVING || this.state === PLAYER_STATE.PARACHUTING
@@ -699,11 +774,15 @@ export class LocalPlayerController {
           (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
         // Modo Equipos: reviviendo a un aliado (lo confirma el servidor) se ve de rodillas con el botiquín
         const revivingPose = Boolean(this.isReviving && this.state === PLAYER_STATE.GROUND);
+        if (this.isHealing) this.avatar.setHealItem?.(this.healItemType); // venda o botiquín (tpHeal.js)
+        // El servidor curó (PLAYER_HEALED): también en tercera persona la curación cuenta como terminada
+        if (this.healDoneFrame) this.avatar.setHealDone?.(true);
         this.avatar.animate(
           this.renderWalkPhase ?? this.walkPhase,
           this.state,
           this.equipped,
-          this.pitch,
+          // Por el alza de la M2 el arma sube con el retroceso de la vista (la cuna lo sigue)
+          this.isMountFp() ? clampMountPitch(this.pitch + (this.recoilState?.pitch || 0)) : this.pitch,
           revivingPose ? MOVE_MODE.REVIVING : this.moveMode,
           dt,
           this.isSliding,
@@ -738,23 +817,34 @@ export class LocalPlayerController {
     this.fpRig.update(dt, {
       visible: this.alive && this.viewMode === 'first',
       state: this.state,
-      // Conduciendo: sin arma, manos al volante o al manubrio (viewmodel.js)
+      // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
       driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,
+      vehicle: this.isDriving() ? this.vehicleView?.get(this.vehicleId) ?? null : null,
       steer: this.vehiclePred?.steer ?? 0,
       driveGrips: this.isDriving() ? this.vehicleView?.get(this.vehicleId)?.root.userData.parts?.grips ?? null : null,
       driveCamera: this.camera,
+      // M2 emplazada en primera persona: los brazos en las empuñaduras del arma del mundo (fpMount.js)
+      mount: this.mountInfo(),
       seatedArmed: this.seatIsArmed(),
       aimingZoom: this.aimingZoom,
       sprinting,
       isSliding: this.isSliding,
       isHealing: this.isHealing,
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
+      healItem: this.healItemType,
+      healDurationMs: this.healDuration,
+      // El servidor curó (PLAYER_HEALED): terminada aunque el reloj de aquí empezara tarde (fpHeal.js)
+      healDone: this.healDoneFrame === true,
+      alive: this.alive,
       moving: movingHoriz,
       onGround: this.onGround,
       reloading: this.reloading,
       reloadProgress,
-      reloadPlan: this.reloading ? this.reloadPlan : null
+      reloadPlan: this.reloading ? this.reloadPlan : null,
+      // Balas en el cargador del arma en mano (el cohete del RPG-7 se ve montado solo si queda uno)
+      magAmmo: this.weapons?.[this.equipped]?.mag ?? null
     });
+    this.healDoneFrame = false;
   }
 }
 
@@ -767,5 +857,6 @@ mixMethods(
   viewmodelMethods,
   cameraMethods,
   grenadeThrowMethods,
-  vehicleDrivingMethods
+  vehicleDrivingMethods,
+  emoteMethods
 );

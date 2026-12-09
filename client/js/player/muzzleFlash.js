@@ -134,11 +134,11 @@ export function muzzleFlashScale(slot) {
 
 /**
  * Cambia el fogonazo de un arma por el realista (las armas clásicas v1 traen el suyo, un cono amarillo).
- * @param {THREE.Object3D} weapon modelo con userData.muzzleTip
+ * @param {THREE.Object3D} weapon modelo con userData.muzzleTip (o userData.boreTip, la boca real si no coinciden: M2)
  * @param {string} slot ranura del arma
  */
 export function installMuzzleFlash(weapon, slot) {
-  const tip = weapon?.userData?.muzzleTip;
+  const tip = weapon?.userData?.boreTip || weapon?.userData?.muzzleTip;
   if (!tip) return;
   const old = weapon.userData.muzzleFlash;
   if (old) old.removeFromParent();

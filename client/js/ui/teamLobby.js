@@ -38,7 +38,7 @@ const FIELDS = [
   { key: 'reviveSec', label: '⏳ Tiempo para revivir', values: REVIVE_SEC_OPTIONS, text: (v) => `${v} s`, dependsOn: 'revive' },
   { key: 'reviveHp', label: '🩹 Vida al revivir', values: REVIVE_HP_OPTIONS, text: (v) => `${v} HP`, dependsOn: 'revive' },
   { key: 'startHp', label: '💚 Vida inicial', values: START_HP_OPTIONS, text: (v) => `${v} HP` },
-  { key: 'zone', label: '🗺️ Zona de combate', values: Object.keys(ZONE_SIZES), text: (v) => `${ZONE_SIZES[v].label} (${ZONE_SIZES[v].radius * 2} m)` },
+  { key: 'zone', label: '🗺️ Zona de combate', values: Object.keys(ZONE_SIZES), text: (v) => (ZONE_SIZES[v].fullMap ? `${ZONE_SIZES[v].label} (todo el valle)` : `${ZONE_SIZES[v].label} (${ZONE_SIZES[v].radius * 2} m)`) },
   { key: 'stormCloseSec', label: '🌪️ Cierre de la zona', values: STORM_CLOSE_OPTIONS, text: (v) => (v === 0 ? 'No se cierra' : `En ${fmtTime(v)}`) },
   { key: 'stormDelaySec', label: '⌛ La zona empieza a cerrarse', values: STORM_DELAY_OPTIONS, text: (v) => (v === 0 ? 'Al aterrizar' : `${fmtTime(v)} después`), dependsOn: 'stormCloseSec' },
   { key: 'stormFinalRadius', label: '🎯 Zona final', values: STORM_FINAL_RADIUS_OPTIONS, text: (v) => `${v * 2} m de ancho`, dependsOn: 'stormCloseSec' },

@@ -91,6 +91,13 @@ export const sanitizers = {
   [C2S.KICK_PLAYER]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
   [C2S.TRANSFER_HOST]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
 
+  // Gesto (baile): id corto de shared/emotes.js (el manejador comprueba que exista) o null para cortarlo
+  [C2S.PLAYER_EMOTE]: (p) => {
+    if (!isObject(p)) return null;
+    if (p.id === null) return { id: null };
+    return typeof p.id === 'string' && p.id.length > 0 && p.id.length <= 24 ? { id: p.id } : null;
+  },
+
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
     return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, ...botConfig(p) };
@@ -169,6 +176,8 @@ export const sanitizers = {
   [C2S.SET_LOADOUT]: (p) =>
     isObject(p) ? { loadout: sanitizeLoadout(p), level: finite(p.level) ? clamp(Math.round(p.level), 1, 999) : 1 } : null,
   // Tipo de explosivo lanzable a poner en mano (solo los que existen en el catálogo)
+  // Detonador del C4: sin datos (el servidor sabe qué cargas son del jugador)
+  [C2S.PLAYER_DETONATE]: () => ({}),
   [C2S.PLAYER_SELECT_THROWABLE]: (p) =>
     isObject(p) && typeof p.type === 'string' && Object.hasOwn(EXPLOSIVES, p.type) ? { type: p.type } : null,
 
@@ -240,6 +249,24 @@ export const sanitizers = {
     return windowId === null ? null : { windowId };
   },
 
+  // Drones (server/room/drones.js)
+  [C2S.DRONE_USE]: (p) => {
+    const type = isObject(p) ? p.type : null;
+    return type === 'atlas' || type === 'halcon' ? { type } : null;
+  },
+  [C2S.DRONE_INPUT]: (p) => {
+    if (!isObject(p)) return null;
+    const n = (v, lim) => (finite(v) ? clamp(v, -lim, lim) : 0);
+    return { mx: n(p.mx, 1), mz: n(p.mz, 1), up: n(p.up, 1), yaw: n(p.yaw, 1000), pitch: n(p.pitch, 2) };
+  },
+  [C2S.DRONE_FIRE]: (p) => {
+    if (!isObject(p) || !isObject(p.dir)) return null;
+    const weapon = ['missile', 'gbu', 'bt500'].includes(p.weapon) ? p.weapon : null;
+    const { x, y, z } = p.dir;
+    if (!weapon || !finite(x) || !finite(y) || !finite(z)) return null;
+    return { weapon, dir: { x: clamp(x, -1, 1), y: clamp(y, -1, 1), z: clamp(z, -1, 1) } };
+  },
+
 };
 
 // Mensajes por segundo permitidos (ráfaga = rate * burstSeconds).
@@ -251,6 +278,7 @@ export const RATE_LIMITS = {
   [C2S.SET_WEAPON_SKINS]: 4,
   [C2S.SET_LOADOUT]: 6,
   [C2S.PLAYER_SELECT_THROWABLE]: 10,
+  [C2S.PLAYER_DETONATE]: 4,
   [C2S.PLAYER_JUMP]: 6,
   [C2S.PLAYER_RELOAD]: 6,
   [C2S.PLAYER_SWITCH_WEAPON]: 12,
@@ -266,6 +294,9 @@ export const RATE_LIMITS = {
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,
   [C2S.PLAYER_BREAK_WINDOW]: 10,
+  [C2S.DRONE_USE]: 6,
+  [C2S.DRONE_INPUT]: 40,
+  [C2S.DRONE_FIRE]: 8,
   [C2S.JOIN_LOBBY]: 3,
   [C2S.CONFIGURE_BOTS]: 6,
   [C2S.ADD_BOT]: 6,
@@ -276,6 +307,7 @@ export const RATE_LIMITS = {
   [C2S.KICK_PLAYER]: 3,
   [C2S.TRANSFER_HOST]: 3,
   [C2S.PRACTICE_DUMMIES_HERE]: 2,
+  [C2S.PLAYER_EMOTE]: 4,
   [C2S.SET_TEAM]: 6,
   [C2S.MOVE_TEAM]: 8,
   [C2S.SET_TEAM_CONFIG]: 8,

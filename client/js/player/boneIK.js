@@ -3,6 +3,7 @@
 // - solveTwoBoneIK: brazo/pierna de dos huesos que lleva el extremo (mano/pie) a un punto del mundo.
 // - rotateBoneWorld: gira un hueso alrededor de un eje expresado en el MUNDO (útil para sentarse o inclinarse
 //   sin conocer los ejes locales de cada rig).
+// - extendReach: adelanta el hombro (fuera de cámara) lo que le falta al brazo estirado para llegar.
 
 import * as THREE from 'three';
 
@@ -22,6 +23,141 @@ const _qLower = new THREE.Quaternion();
 const _qInv = new THREE.Quaternion();
 const _qRot = new THREE.Quaternion();
 const _qParent = new THREE.Quaternion();
+const _rA = new THREE.Vector3();
+const _rB = new THREE.Vector3();
+const _rC = new THREE.Vector3();
+const _rS = new THREE.Vector3();
+
+/**
+ * Si la mano no llega a `target` con el brazo estirado, el grupo del hombro (`<prefix>Shoulder`, fuera de cámara) se
+ * adelanta hacia el objetivo lo que falte, como mucho `maxReach` (m).
+ * @param {Map<string, THREE.Object3D>} bones con '<prefix>Shoulder', '<prefix>Arm' y '<prefix>ForeArm'
+ * @param {string} prefix 'Left' | 'Right'
+ * @param {THREE.Object3D} hand
+ * @param {THREE.Vector3} target en el mundo
+ * @param {number} maxReach
+ */
+export function extendReach(bones, prefix, hand, target, maxReach) {
+  const shoulder = bones.get(prefix + 'Shoulder');
+  const upper = bones.get(prefix + 'Arm');
+  const lower = bones.get(prefix + 'ForeArm');
+  if (!shoulder?.parent || !upper || !lower) return;
+  upper.getWorldPosition(_rA);
+  lower.getWorldPosition(_rB);
+  hand.getWorldPosition(_rC);
+  const reach = (_rA.distanceTo(_rB) + _rB.distanceTo(_rC)) * 0.97;
+  const excess = Math.min(maxReach, _rA.distanceTo(target) - reach);
+  if (excess <= 0) return;
+  shoulder.getWorldPosition(_rS);
+  _rS.addScaledVector(_rB.subVectors(target, _rA).normalize(), excess);
+  shoulder.parent.worldToLocal(_rS);
+  shoulder.position.copy(_rS);
+  shoulder.updateMatrixWorld(true);
+}
+
+/**
+ * Baja el grupo del hombro (`<prefix>Shoulder`) a lo largo del −Y de `view` lo justo para que la articulación del
+ * hombro (`<prefix>Arm`), si queda delante de `view`, esté como mucho a `maxY + slope·z` m en su espacio (z < 0: más
+ * lejos, más abajo, como el borde inferior de la vista): con el puño alto (molotov por el cuello, mortero) el hombro del
+ * rig y la cúpula de su manga entraban delante de la cámara. Con `fade` > 0 la corrección entra poco a poco cuando el
+ * hombro está detrás de la cámara (de nada a z = fade a toda en z = 0): sin saltos al cruzar el plano de la cámara.
+ * Devuelve lo que bajó.
+ * @param {Map<string, THREE.Object3D>} bones con '<prefix>Shoulder' y '<prefix>Arm'
+ * @param {string} prefix 'Left' | 'Right'
+ * @param {THREE.Object3D} view cámara (sin escala)
+ * @param {number} maxY
+ * @param {number} [slope] tangente del medio campo vertical de la vista (0: altura fija)
+ * @param {number} [fade] m detrás de la cámara en los que entra la corrección (0: de golpe en z = 0)
+ */
+export function keepShoulderBelow(bones, prefix, view, maxY, slope = 0, fade = 0) {
+  const shoulder = bones.get(prefix + 'Shoulder');
+  const upper = bones.get(prefix + 'Arm');
+  if (!shoulder?.parent || !upper) return 0;
+  view.worldToLocal(upper.getWorldPosition(_rA));
+  const z = _rA.z;
+  if (z >= Math.max(0, fade)) return 0;
+  const u = z <= 0 ? 1 : 1 - z / fade;
+  const drop = (_rA.y - (maxY + slope * Math.min(z, 0))) * u * u * (3 - 2 * u);
+  if (drop <= 0) return 0;
+  shoulder.getWorldPosition(_rS);
+  _rB.set(0, 1, 0).transformDirection(view.matrixWorld);
+  _rS.addScaledVector(_rB, -drop);
+  shoulder.parent.worldToLocal(_rS);
+  shoulder.position.copy(_rS);
+  shoulder.updateMatrixWorld(true);
+  return drop;
+}
+
+/**
+ * Punto de apoyo al alcance del brazo: si `target` queda a más de `reach` del hombro, lo desliza hacia atrás por `axis`
+ * (unitario; el cañón del arma) lo justo para que llegue, como mucho `maxBack` (m); si ningún punto del eje llega, al
+ * más cercano al hombro (con el mismo tope). Así la mano se queda sobre el arma en vez de flotar donde el brazo estirado
+ * se queda corto. Devuelve el desplazamiento por el eje (≤ 0).
+ * @param {THREE.Vector3} target
+ * @param {THREE.Vector3} shoulder
+ * @param {THREE.Vector3} axis
+ * @param {number} reach
+ * @param {number} maxBack
+ * @param {THREE.Vector3} out
+ */
+export function slideToReach(target, shoulder, axis, reach, maxBack, out) {
+  out.copy(target);
+  _rS.subVectors(target, shoulder);
+  const d2 = _rS.lengthSq();
+  if (d2 <= reach * reach) return 0;
+  const b = _rS.dot(axis);
+  const disc = b * b - d2 + reach * reach;
+  // Raíz mayor (la menos atrás) de |P + axis·t| = reach; sin raíces, el punto más cercano del eje (t = −b)
+  let t = disc >= 0 ? -b + Math.sqrt(disc) : -b;
+  t = clamp(t, -maxBack, 0);
+  out.addScaledVector(axis, t);
+  return t;
+}
+
+const _pAxis = new THREE.Vector3();
+/**
+ * Si la mano no llega a `target` con el brazo estirado (`frac` de su largo), gira la clavícula (`<prefix>Shoulder`)
+ * sobre su raíz para acercarle la articulación del hombro lo que falte, como mucho `maxAngle` rad: adelantar el hombro
+ * de apoyo, como al encarar un arma largo. A diferencia de extendReach (primera persona: el hombro no se ve) no estira
+ * nada: la clavícula solo gira. Devuelve el ángulo girado.
+ * @param {Map<string, THREE.Object3D>} bones con '<prefix>Shoulder', '<prefix>Arm' y '<prefix>ForeArm'
+ * @param {string} prefix 'Left' | 'Right'
+ * @param {THREE.Object3D} hand
+ * @param {THREE.Vector3} target en el mundo
+ * @param {number} maxAngle
+ * @param {number} [frac]
+ */
+export function protractToReach(bones, prefix, hand, target, maxAngle, frac = 0.97) {
+  const clav = bones.get(prefix + 'Shoulder');
+  const upper = bones.get(prefix + 'Arm');
+  const lower = bones.get(prefix + 'ForeArm');
+  if (!clav || !upper || !lower || maxAngle <= 0) return 0;
+  upper.getWorldPosition(_rA);
+  lower.getWorldPosition(_rB);
+  hand.getWorldPosition(_rC);
+  const reach = (_rA.distanceTo(_rB) + _rB.distanceTo(_rC)) * frac;
+  let total = 0;
+  // Pasos de Newton (la distancia baja ~ r·sen(φ) por radián; φ: clavícula vs hombro → objetivo): con 3 basta
+  for (let i = 0; i < 3 && total < maxAngle; i++) {
+    upper.getWorldPosition(_rA);
+    const excess = _rA.distanceTo(target) - reach;
+    if (!(excess > 1e-4)) break; // (también con NaN)
+    clav.getWorldPosition(_rS);
+    _rB.subVectors(_rA, _rS); // clavícula
+    _rC.subVectors(target, _rA); // hombro → objetivo
+    const r = _rB.length();
+    _pAxis.crossVectors(_rB, _rC);
+    const cross = _pAxis.length();
+    if (r < 1e-4 || cross < 1e-9) break;
+    _pAxis.multiplyScalar(1 / cross);
+    const sinPhi = cross / (r * _rC.length());
+    const angle = Math.min(maxAngle - total, excess / (r * Math.max(0.25, sinPhi)));
+    rotateBoneWorld(clav, _pAxis, angle);
+    clav.updateMatrixWorld(true);
+    total += angle;
+  }
+  return total;
+}
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 

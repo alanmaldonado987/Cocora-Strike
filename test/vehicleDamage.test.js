@@ -11,6 +11,7 @@ import { VEHICLE_TYPES, seatWorldPos, seatCanShoot, SEATED_FEET_BELOW_SEAT } fro
 import { rayHitsVehicle } from '../server/room/vehicles.js';
 import { generateCocoraMap } from '../shared/mapData.js';
 import { TEAM_ROUND_STATE } from '../shared/teamMode.js';
+import { fincaApproach } from './helpers/mapSpots.js';
 
 // Muy por encima del mapa: nada del mundo se interpone en los disparos
 const SKY = 300;
@@ -281,10 +282,12 @@ test('dos vehículos no se atraviesan (y el choque daña a los dos)', () => {
 test('choque fuerte contra una casa daña el vehículo', () => {
   const { room, ps } = makeRoom();
   const [a] = ps;
-  room.map = generateCocoraMap(7); // la pared de la prueba de vehicleController.test.js (al norte de (40, −40))
+  room.map = generateCocoraMap(7);
+  // A toda velocidad contra una finca destructible, por un carril libre de 45 m
+  const lane = fincaApproach(room.map);
   const hum = [...room.vehicles.values()].find((v) => v.type === 'hummer');
   for (const v of room.vehicles.values()) if (v !== hum) v.x += 2000;
-  Object.assign(hum, { x: 40, y: room.map.getGroundHeightAt(40, -40, 99), z: -40, heading: 0, vx: 0, vz: 0, speed: 0, pitch: 0, roll: 0 });
+  Object.assign(hum, { x: lane.x, y: room.map.getGroundHeightAt(lane.x, lane.z, 99), z: lane.z, heading: lane.heading, vx: 0, vz: 0, speed: 0, pitch: 0, roll: 0 });
   sit(room, a, hum, 0);
   a.inputQueue = [];
   for (let i = 1; i <= 360; i++) a.inputQueue.push({ seq: i, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 });

@@ -197,10 +197,10 @@
         <span class="lb-card-sub" id="lb-loadout-weapon">Empiezas con machete</span>
         <img id="lb-loadout-weapon-img" class="lb-card-art" alt="" draggable="false" />
       </button>
-      <button id="btn-armory" class="lb-card lb-card-armory" type="button" title="Elegir la apariencia de cada arma">
+      <button id="btn-armory" class="lb-card lb-card-armory" type="button" title="Ver de cerca todas las armas">
         <span class="lb-card-kicker">Armería</span>
-        <span class="lb-card-title">Apariencias</span>
-        <span class="lb-card-sub">55 modelos de armas</span>
+        <span class="lb-card-title">Arsenal</span>
+        <span class="lb-card-sub">22 armas</span>
         <span class="lb-card-emoji">🔫</span>
       </button>
     </aside>
@@ -232,6 +232,7 @@
     <!-- Barra inferior: estado de la sala y botón de jugar -->
     <footer class="lb-bottom">
       <button id="lb-open-loadout" class="lb-btn lb-btn-loadout" type="button">🎒 EQUIPAMIENTO</button>
+      <button id="lb-open-emotes" class="lb-btn lb-btn-loadout" type="button" title="Bailes y gestos (N): los ve toda la sala">💃 BAILES</button>
       <div class="lb-status">
         <p id="lobby-countdown" class="lb-status-text">Conectando con el servidor…</p>
         <p id="host-hint" class="lb-status-host hidden"></p>
@@ -329,9 +330,8 @@
           <div><kbd data-keys="sprint+forward+crouch">Shift+W+C</kbd> Derrape</div>
           <div><kbd>Clic Izq</kbd> Disparar</div>
           <div><kbd>Clic Der</kbd> Mira / Zoom</div>
-          <div><kbd>1</kbd>–<kbd>7</kbd> Armas</div>
-          <div><kbd>8</kbd> Armas pesadas</div>
-          <div><kbd>9</kbd> Explosivos</div>
+          <div><kbd>1</kbd> Machete · <kbd>2</kbd> Una mano · <kbd>3</kbd> Dos manos / pesada</div>
+          <div><kbd>4</kbd> Explosivos (otra vez: el siguiente tipo)</div>
           <div><kbd data-keys="reload">R</kbd> Recargar</div>
           <div><kbd data-keys="dropWeapon">Y</kbd> Soltar arma</div>
           <div><kbd data-keys="medkit">H</kbd> Botiquín (2s)</div>
@@ -458,10 +458,17 @@
             <strong id="hp-text">100/100</strong>
           </div>
         </div>
+        <div id="armor-bar" class="armor-bar-bg" title="Blindaje: cubre las balas al cuerpo (no la cabeza)">
+          <div id="armor-fill" class="armor-bar-fill"></div>
+          <div class="armor-bar-overlay">
+            <span class="armor-label">🛡 BLINDAJE</span>
+            <strong id="armor-text">0</strong>
+          </div>
+        </div>
         <div class="consumables-row">
           <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)">🩹 <span data-keys="medkit" data-keys-wrap="brackets">[H]</span> <strong id="medkit-count">0</strong></span>
           <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)">🧻 <span data-keys="bandage" data-keys-wrap="brackets">[Q]</span> <strong id="bandage-count">1</strong></span>
-          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Explosivos (tecla 9 para elegir · mantén G o el clic para cocinar y suelta para lanzar)">💣 <span data-keys="grenade" data-keys-wrap="brackets">[G]</span> <strong id="grenade-count">0</strong></span>
+          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 4 para elegir · mantén G o el clic para cocinar y suelta para lanzar)">💣 <span data-keys="grenade" data-keys-wrap="brackets">[G]</span> <strong id="grenade-count">0</strong></span>
         </div>
       </div>
     </div>
@@ -491,46 +498,23 @@
         </div>
       </div>
 
+      <!-- Ranuras del personaje (shared/weaponGroups.js): un arma de cada grupo y las bombas -->
       <div class="weapon-slots">
         <div id="slot-fists" class="w-slot active">
-          <span class="slot-key">0</span>
+          <span class="slot-key">1</span>
           <span class="slot-name">Machete</span>
         </div>
-        <div id="slot-pistol" class="w-slot locked">
-          <span class="slot-key">1</span>
-          <span class="slot-name">9mm</span>
-        </div>
-        <div id="slot-revolver" class="w-slot locked">
+        <div id="slot-one-hand" class="w-slot locked" title="Una mano: pistola o revólver">
           <span class="slot-key">2</span>
-          <span class="slot-name">.357</span>
+          <span class="slot-name">1 mano</span>
         </div>
-        <div id="slot-shotgun" class="w-slot locked">
+        <div id="slot-two-hand" class="w-slot locked" title="Dos manos / pesada: escopeta, subfusil, fusiles, francotirador y pesadas">
           <span class="slot-key">3</span>
-          <span class="slot-name">12G</span>
+          <span class="slot-name">2 manos</span>
         </div>
-        <div id="slot-smg" class="w-slot locked">
+        <div id="slot-throwable" class="w-slot locked" title="Bombas">
           <span class="slot-key">4</span>
-          <span class="slot-name">MP-9</span>
-        </div>
-        <div id="slot-assault-rifle" class="w-slot locked">
-          <span class="slot-key">5</span>
-          <span class="slot-name">M4-T</span>
-        </div>
-        <div id="slot-rifle" class="w-slot locked">
-          <span class="slot-key">6</span>
-          <span class="slot-name">AK-M</span>
-        </div>
-        <div id="slot-sniper" class="w-slot locked">
-          <span class="slot-key">7</span>
-          <span class="slot-name">.338</span>
-        </div>
-        <div id="slot-heavy" class="w-slot locked">
-          <span class="slot-key">8</span>
-          <span class="slot-name">Pesada</span>
-        </div>
-        <div id="slot-throwable" class="w-slot locked">
-          <span class="slot-key">9</span>
-          <span class="slot-name">Explos.</span>
+          <span class="slot-name">Bombas</span>
         </div>
       </div>
     </div>

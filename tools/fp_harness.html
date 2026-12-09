@@ -5,27 +5,55 @@
 {"imports":{"three":"/vendor/three/three.module.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three/addons/":"/vendor/three-addons/","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
 </script>
 <style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
-#reticle{position:fixed;left:50%;top:50%;width:0;height:0}</style></head>
+#reticle{position:fixed;left:50%;top:50%;width:0;height:0}
+#ov{position:fixed;left:0;top:0;pointer-events:none}</style></head>
 <body><div id="hud"></div>
 <script type="module">
 import * as THREE from 'three';
 import { FirstPersonWeaponRig } from '/js/player/viewmodel.js';
 import { preloadSoldierModel, createFirstPersonArms } from '/js/player/soldierAvatar.js';
 import { createVoxelAvatar } from '/js/player/avatar.js';
-import { preloadWeaponVariantSources, createWeaponVariantMesh } from '/js/player/weaponVariants.js';
+import { createWeaponVariantMesh } from '/js/player/weaponVariants.js';
 import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
+import { preloadAttachmentModels } from '/js/player/attachmentModels.js';
 import { adsFovForSight, SIGHTS } from '/shared/sights.js';
-import { WEAPONS } from '/shared/config.js';
+import { WEAPONS, EXPLOSIVES, EXPLOSIVE_GRAVITY } from '/shared/config.js';
+import { throwTraits, planThrow, pressTraits } from '/js/player/throwMotion.js';
+import { packPlaced } from '/shared/placedExplosives.js';
+import { createLaunch, predictThrowLaunch, predictRocketLaunch } from '/js/world/localLaunch.js';
+import { JAVELIN_LAUNCH } from '/shared/heavyFlight.js';
+import { createExplosivesFx } from '/js/world/explosivesFx.js';
 import { planReload } from '/shared/reloadPlan.js';
+import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
+import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
 import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
+import { tracerVisualStart, toViewLocal, pinnedTracerStart, muzzleSmokeOrigin } from '/js/player/muzzleProject.js';
+import { createGunFx } from '/js/world/gunFx.js';
+import { setArmsOutfit, armsOutfitPending } from '/js/player/fpArmsOutfit.js';
+import { QUALITY_PRESETS, createRenderer, budgetedPreset } from '/js/core/quality.js';
+import { SceneUpscaler } from '/js/core/upscaler.js';
 configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
 
 const W = innerWidth, H = innerHeight;
-const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-renderer.setSize(W, H);
-document.body.appendChild(renderer.domElement);
-await Promise.all([preloadCocoraModels(), preloadSoldierModel(), preloadWeaponVariantSources()]);
+// ?calidad=minima|baja|media|alta: el lienzo, la resolución interna (reescalado) y el detalle del arma como en el juego
+// (main.js: createRenderer + SceneUpscaler con el preset acotado al presupuesto de píxeles); sin ella, el lienzo simple
+const QUALITY = QUALITY_PRESETS[new URLSearchParams(location.search).get('calidad')] || null;
+let renderer, upscaler = null;
+if (QUALITY) {
+  // aa=0|1: antialias del lienzo distinto del preset (para medir su coste)
+  const aa = new URLSearchParams(location.search).get('aa');
+  renderer = await createRenderer(document.body, aa === null ? QUALITY : { ...QUALITY, antialias: aa === '1' });
+  upscaler = new SceneUpscaler(renderer, { scale: budgetedPreset(QUALITY, W, H, devicePixelRatio || 1).renderScaleMax, samples: QUALITY.msaaSamples });
+} else {
+  renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+  renderer.setSize(W, H);
+  document.body.appendChild(renderer.domElement);
+}
+/** El mundo como en el juego (con reescalado si hay calidad). */
+const drawWorld = () => (upscaler ? upscaler.render(world, cam) : renderer.render(world, cam));
+window.upscaler = upscaler; window.QUALITY = QUALITY;
+await Promise.all([preloadCocoraModels(), preloadSoldierModel(), preloadAttachmentModels()]);
 
 // Mundo mínimo: cielo, suelo y unos blancos para ver el zoom y la línea de mira
 const world = new THREE.Scene();
@@ -42,20 +70,43 @@ for (let i = -8; i <= 8; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0
 const cam = new THREE.PerspectiveCamera(78, W / H, 0.05, 500);
 cam.position.set(0, 1.62, 0);
 
+// Capa 2D de marcas (boca proyectada, trazadora, cruz): cfg.marker en fpShot
+const ov = document.createElement('canvas');
+ov.id = 'ov'; ov.width = W; ov.height = H; document.body.appendChild(ov);
+const ovg = ov.getContext('2d');
+// Vainas y humo del mundo (world/gunFx.js) sobre un suelo plano: cfg.fx en fpShot
+const gunFx = createGunFx(world, () => ({ getFloorBelowY: () => 0 }), () => cam.position);
 const rig = new FirstPersonWeaponRig();
 rig.setAspect(W / H);
 rig.setWeapon('fists', true);
-window.rig = rig; window.THREE = THREE;
+window.rig = rig; window.THREE = THREE; window.world = world; window.cam = cam; window.renderer = renderer;
 let tp = null;
 
 const info = { visible: true, state: 'ground', aimingZoom: false, sprinting: false, isSliding: false, isHealing: false, moving: false, onGround: true, reloading: false, reloadProgress: 0 };
+// pack:false / packArms:false = el viewmodel de siempre (para comparar): como si el pack o los brazos del pack hubieran
+// fallado al cargar (fpPackState.fpViewFor); si no, lo que diga la carga
+const legacyMode = (cfg) => {
+  rig.packStatus = cfg.pack === false ? () => 'failed' : FirstPersonWeaponRig.prototype.packStatus;
+  rig.armsStatus = cfg.packArms === false ? () => 'failed' : FirstPersonWeaponRig.prototype.armsStatus;
+};
 window.fpShot = async (cfg) => {
   const { weapon = 'fists', sight = 'iron', ads = false, sprint = false, moving = false, reload = -1, steps = 90, fov = 78 } = cfg;
   if (tp) { world.remove(tp.root); tp = null; }
-  // Personaje del jugador: los brazos de primera persona salen de su cuerpo
-  rig.setCharacter(cfg.character ?? 'auto', cfg.colorIdx ?? 0);
+  legacyMode(cfg);
+  // character / colorIdx: ropa de los brazos (fpArmsOutfit.js; 'none' = los del pack tal cual, sin dar = la que haya)
+  if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
+  // lowDetail: arma en mano en calidad baja (sin mapa de entorno)
+  rig.setLowDetail(!!(cfg.lowDetail ?? QUALITY?.lowDetail));
   if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [weapon]: cfg.skin });
   rig.setWeapon(weapon, true);
+  // Pack animado de la ranura (fpPackRig.js): se espera a que cargue y se equipa de nuevo (clip limpio); pack:false =
+  // el viewmodel de siempre (para comparar)
+  const packRig = cfg.pack === false ? null : await rig.whenPackReady(weapon);
+  rig.showPack(packRig);
+  // Brazos del pack para las armas sin pack propio y al curarse (fpArms.js); packArms:false = los del soldado (comparar)
+  if (rig._noPackArms) { rig.packArms = rig._noPackArms; rig._noPackArms = null; }
+  await rig.ensurePackArms();
+  if (cfg.packArms === false && rig.packArms) { rig._noPackArms = rig.packArms; rig.packArms.root.visible = false; rig.packArms = null; }
   rig.setSight(weapon, sight);
   const s = SIGHTS[sight] || SIGHTS.iron;
   const isSniper = weapon === 'sniper';
@@ -66,18 +117,81 @@ window.fpShot = async (cfg) => {
   // Plan de recarga (táctica / vacía / cartuchos): mag = balas al empezar
   const mag0 = cfg.mag ?? 0;
   info.reloadPlan = reload >= 0 && cfg.mag !== undefined ? planReload(weapon, mag0, cfg.need ?? (WEAPONS[weapon]?.magSize || 0) - mag0) : null;
-  info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0;
-  rig.equipBlend = 1; rig._equipS.value = 1;
+  info.isHealing = cfg.heal !== undefined; info.healProgress = cfg.heal || 0; info.healItem = cfg.healItem || 'bandage';
+  // Balas en el cargador (RPG-7: 0 = tubo vacío); sin dar, como cargado
+  info.magAmmo = cfg.magAmmo ?? null;
+  // drawT: el arma acaba de equiparse (resorte de sacar desde 0)
+  rig.equipBlend = cfg.drawT !== undefined ? 0 : 1; rig._equipS.value = rig.equipBlend; rig._equipS.vel = 0;
   // Mira doble: apuntar por el micro punto rojo de encima (piggy)
   rig.piggyOn = !!cfg.piggy; rig._pigS.value = cfg.piggy ? 1 : 0; rig._pigS.vel = 0;
   rig.setSuppressor(weapon, !!cfg.sup);
+  // Cámara del juego antes de avanzar (la boca proyectada al disparar usa su FOV)
+  cam.fov = ads ? (isSniper ? 22 : adsFovForSight(cfg.piggy && SIGHTS[sight]?.piggyback ? SIGHTS[sight].piggyback : sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
+  cam.position.set(0, 1.62, 0);
+  cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  ovg.clearRect(0, 0, W, H);
+  gunFx.clear();
+  // Disparo con efectos: boca proyectada, cámara y apuntado del instante (como weapons.js) y fx = vaina y humo del mundo
+  let shot = null;
+  const fire = (sup) => {
+    rig.triggerFire(weapon, sup);
+    rig.scene.updateMatrixWorld(true);
+    const m = rig.getMuzzleWorld(new THREE.Vector3(), cam);
+    if (!m) return;
+    const fwd = cam.getWorldDirection(new THREE.Vector3());
+    shot = { muzzle: m, ads: rig.adsBlend, casingDelay: rig.casingDelay(weapon), eye: cam.position.clone(), fwd, up: new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion) };
+    // Humo como en weapons.js: apuntando, centrado bajo la cruz y más tenue con aumentos (muzzleSmokeOrigin). masked: la
+    // mira con máscara no dibuja el arma (sin boca); smokeOld: como antes (en la boca, o con máscara el desfase fijo a la
+    // derecha y abajo), para comparar
+    const smoke = new THREE.Vector3();
+    let smokeScale = 1;
+    if (cfg.smokeOld) {
+      if (cfg.masked) smoke.copy(cam.position).addScaledVector(fwd, 0.8).addScaledVector(new THREE.Vector3().crossVectors(fwd, cam.up).normalize(), 0.13).add(new THREE.Vector3(0, -0.13, 0));
+      else smoke.copy(m);
+    } else {
+      const zoom = ads ? Math.max(1, Math.tan((fov * Math.PI) / 360) / Math.tan((cam.fov * Math.PI) / 360)) : 1;
+      smokeScale = muzzleSmokeOrigin(shot.eye, fwd, shot.up, cfg.masked ? null : m, cfg.masked ? 1 : rig.adsBlend, zoom, smoke);
+    }
+    if (cfg.fx) gunFx.emitShot({ weapon, muzzle: m, forward: fwd, casingDelay: shot.casingDelay, view: cam, smoke, smokeScale });
+  };
+  // moveX / moveZ: la cámara se desplaza (m/s) mientras avanza tras el disparo (correr de lado / adelante): la vaina
+  // demorada y la trazadora deben seguir al arma
+  const step = (n) => { for (let i = 0; i < n; i++) { if (cfg.moveX || cfg.moveZ) { cam.position.x += (cfg.moveX || 0) * dt; cam.position.z += (cfg.moveZ || 0) * dt; cam.updateMatrixWorld(); } rig.update(dt, info); gunFx.update(dt); } };
   const dt = 1 / 60;
-  for (let i = 0; i < steps; i++) rig.update(dt, info);
+  for (let i = 0; i < (cfg.drawT !== undefined ? Math.round(cfg.drawT * 60) : steps); i++) rig.update(dt, info);
+  // Disparos: burst = tiros previos a la cadencia del arma; fire = segundos después del último tiro
+  const gap = Math.max(1, Math.round(((WEAPONS[weapon]?.fireRateMs || 100) / 1000) * 60));
+  for (let k = 0; k < (cfg.burst || 0); k++) {
+    fire(!!cfg.sup);
+    step(gap);
+  }
+  if (cfg.fire !== undefined) {
+    // attack: índice del golpe del arma blanca con pack (fpMelee.js) para este disparo (con 3+ golpes se eligen al azar)
+    const pk = rig.activePack;
+    const rnd = Math.random;
+    if (cfg.attack !== undefined && pk?.meleeEntry) {
+      pk.meleeIndex = cfg.attack - 1;
+      Math.random = () => 0;
+    }
+    fire(!!cfg.sup);
+    Math.random = rnd;
+    step(Math.round(cfg.fire * 60));
+  }
   // Quitar el seguro de la granada: avanzar hasta la fracción `pin` del gesto (0.42 s)
   if (cfg.pin !== undefined) {
     rig.restorePin(); rig.cooking = false; rig.update(dt, info); rig.cooking = true;
     const n = Math.round(cfg.pin * 0.42 * 60) + (cfg.pinExtra || 0);
     for (let i = 0; i < n; i++) rig.update(dt, info);
+  }
+  // Lanzar el explosivo (clic rápido, throwMotion.planThrow): avanzar hasta la fracción `throwAt` del gesto entero
+  // (para secuencias con mantener y el fantasma del mundo: throwSeq)
+  if (cfg.throwAt !== undefined) {
+    rig.cooking = false;
+    const plan = planThrow(throwTraits(rig.skins.throwable, EXPLOSIVES[rig.skins.throwable]), 0);
+    rig.beginThrow(plan);
+    const n = Math.round(cfg.throwAt * plan.endS * 60);
+    for (let i = 0; i <= n; i++) { rig.throwClock = i / 60; rig.update(dt, info); if (!rig._throwReleased && i / 60 >= plan.releaseS) rig.releaseThrowNow(); }
+    rig.throwClock = -1;
   }
   // Acción tras el disparo (bombeo / cerrojo): disparar y avanzar hasta la fracción `cycle` del ciclo
   if (cfg.cycle !== undefined) {
@@ -85,13 +199,180 @@ window.fpShot = async (cfg) => {
     const n = Math.round(cfg.cycle * (weapon === 'sniper' ? 0.95 : 0.55) * 60);
     for (let i = 0; i < n; i++) rig.update(dt, info);
   }
-  cam.fov = ads ? (isSniper ? 22 : adsFovForSight(cfg.piggy && SIGHTS[sight]?.piggyback ? SIGHTS[sight].piggyback : sight, WEAPONS[weapon]?.adsFov || 56)) : fov;
-  cam.updateProjectionMatrix();
+  // sightLate: la mira se monta ahora, con el clip a medias (recarga, disparo): la primera óptica del pack en la página
+  // hace la copia plegada del alza del M4 en ese momento
+  if (cfg.sightLate) { rig.setSight(weapon, cfg.sightLate); rig.update(dt, info); }
+  // view: el mismo estado visto de fuera (revisar agarres): 'side' (izquierda), 'sideR', 'top' o 'front', a d m del
+  // punto (cx, cy, cz) del espacio de la cámara del viewmodel; fondo gris liso
+  if (cfg.view) {
+    const { d = 1.3, cx = 0, cy = -0.15, cz = -0.35 } = cfg;
+    const pos = { side: [cx - d, cy, cz], sideR: [cx + d, cy, cz], top: [cx, cy + d, cz], front: [cx, cy, cz - d], back: [cx, cy, cz + d] }[cfg.view];
+    sideCam.position.set(...pos); sideCam.up.set(0, cfg.view === 'top' ? 0 : 1, cfg.view === 'top' ? -1 : 0); sideCam.lookAt(cx, cy, cz);
+    sideCam.fov = cfg.sideFov || 35; sideCam.updateProjectionMatrix();
+    rig.camera.add(sideCam); rig.camera.updateMatrixWorld(true);
+    renderer.autoClear = true; renderer.setClearColor('#cfd8e3'); renderer.render(rig.scene, sideCam);
+    rig.camera.remove(sideCam);
+    if (cfg.pin !== undefined) rig.cooking = false; // (como sin view: la siguiente captura no empieza cocinando)
+    return { view: cfg.view, pack: rig.activePack ? rig.activePack.state.clip : null };
+  }
   renderer.autoClear = true;
-  renderer.render(world, cam);
+  drawWorld();
+  // masked: la mira con máscara no dibuja el arma (como en el juego, tarea 12)
+  const pivotShown = rig.pivot.visible;
+  if (cfg.masked) rig.pivot.visible = false;
   rig.render(renderer);
+  rig.pivot.visible = pivotShown;
   if (cfg.pin !== undefined) rig.cooking = false;
-  return { scopeOverlay, fov: cam.fov, pos: rig.pivot.position.toArray() };
+  const pk = rig.activePack;
+  const marks = cfg.marker ? drawMarks(cfg, shot) : null;
+  return { marks, casingDelay: shot?.casingDelay ?? null, dropAt: rig.casingDropProgress?.(weapon) ?? null, scopeOverlay, fov: cam.fov, vmFov: rig.camera.fov, pos: rig.pivot.position.toArray().map((x) => +x.toFixed(4)), pack: pk ? { clip: pk.state.clip, t: +pk.state.time.toFixed(3), speed: +pk.state.speed.toFixed(3) } : null };
+};
+// Marcas 2D: punto magenta = boca proyectada ahora (debe caer en la boca visible del arma o en la tapa del silenciador);
+// línea amarilla = trazadora como en el juego en este fotograma (pinnedTracerStart: la boca de ahora, o el inicio del
+// disparo guardado respecto a la cámara) hasta un impacto a cfg.dist m de la cruz del disparo (cfg.endX/endY: desvío en
+// m, como la dispersión); línea fucsia fina (cfg.compare) = la de antes (fija en el mundo, de la boca del disparo al
+// impacto); cruz cian = centro de la pantalla
+function drawMarks(cfg, shot) {
+  rig.scene.updateMatrixWorld(true);
+  cam.updateMatrixWorld();
+  const toPx = (p) => { const v = p.clone().project(cam); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; };
+  const eye = cam.position.clone();
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+  const now = rig.getMuzzleWorld(new THREE.Vector3(), cam);
+  const src = shot || (now ? { muzzle: now, ads: rig.adsBlend, eye, fwd, up } : null);
+  // Impacto fijo en el mundo, medido desde la cámara del disparo
+  const right0 = src ? new THREE.Vector3().crossVectors(src.fwd, src.up) : new THREE.Vector3();
+  const end = src ? src.eye.clone().addScaledVector(src.fwd, cfg.dist ?? 25).addScaledVector(right0, cfg.endX || 0).addScaledVector(src.up, cfg.endY || 0) : eye.clone();
+  const res = { center: [W / 2, H / 2] };
+  ovg.lineWidth = 2;
+  if (src) {
+    const local = toViewLocal(src.eye, src.fwd, src.up, tracerVisualStart(src.eye, src.fwd, src.up, src.muzzle, end, src.ads, new THREE.Vector3()) || src.muzzle, new THREE.Vector3());
+    const start = cfg.pinOff ? tracerVisualStart(src.eye, src.fwd, src.up, src.muzzle, end, src.ads, new THREE.Vector3()) : pinnedTracerStart(eye, fwd, up, now, end, rig.adsBlend, local, new THREE.Vector3());
+    if (cfg.compare) {
+      ovg.strokeStyle = '#ff2bd6'; ovg.lineWidth = 1; ovg.beginPath(); ovg.moveTo(...toPx(src.muzzle)); ovg.lineTo(...toPx(end)); ovg.stroke(); ovg.lineWidth = 2;
+    }
+    if (start) {
+      ovg.strokeStyle = '#ffe600'; ovg.beginPath(); ovg.moveTo(...toPx(start)); ovg.lineTo(...toPx(end)); ovg.stroke();
+      res.start = toPx(start).map((x) => +x.toFixed(1));
+    }
+    res.shotMuzzle = toPx(src.muzzle).map((x) => +x.toFixed(1));
+    res.ads = +src.ads.toFixed(3);
+  }
+  if (now) {
+    const [x, y] = toPx(now);
+    ovg.strokeStyle = '#ff00ff'; ovg.beginPath(); ovg.arc(x, y, 4, 0, Math.PI * 2); ovg.stroke();
+    res.muzzle = [+x.toFixed(1), +y.toFixed(1)];
+    res.depth = +now.clone().sub(eye).dot(fwd).toFixed(3);
+  }
+  ovg.strokeStyle = '#00e5ff'; ovg.lineWidth = 1;
+  ovg.beginPath(); ovg.moveTo(W / 2 - 8, H / 2); ovg.lineTo(W / 2 + 8, H / 2); ovg.moveTo(W / 2, H / 2 - 8); ovg.lineTo(W / 2, H / 2 + 8); ovg.stroke();
+  res.end = toPx(end).map((x) => +x.toFixed(1));
+  return res;
+}
+// Rendimiento: ms por fotograma (update del arma + mundo + viewmodel, con glFinish vía readPixels) durante `frames`
+// fotogramas, tras `warm` de calentamiento. Con SwiftShader (CPU) mide el coste relativo, no los FPS de una GPU real.
+window.perfShot = async (cfg) => {
+  const { frames = 240, warm = 30 } = cfg;
+  await window.fpShot({ ...cfg, steps: 30 });
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  const dt = 1 / 60;
+  let upd = 0;
+  const frame = () => {
+    const u0 = performance.now();
+    rig.update(dt, info);
+    upd += performance.now() - u0;
+    renderer.autoClear = true;
+    // vmOnly: solo el viewmodel (sin el mundo) para aislar su coste
+    if (cfg.vmOnly) renderer.clear();
+    else drawWorld();
+    rig.render(renderer);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  };
+  for (let i = 0; i < warm; i++) frame();
+  upd = 0;
+  const info0 = { calls: 0, triangles: 0 };
+  const t0 = performance.now();
+  for (let i = 0; i < frames; i++) {
+    if (cfg.auto && i % 6 === 0) rig.triggerFire(cfg.weapon);
+    frame();
+  }
+  const ms = (performance.now() - t0) / frames;
+  // Lo que dibuja solo el viewmodel en un fotograma
+  renderer.info.autoReset = false;
+  renderer.info.reset();
+  rig.render(renderer);
+  info0.calls = renderer.info.render.calls;
+  info0.triangles = renderer.info.render.triangles;
+  renderer.info.autoReset = true;
+  // Fracción de la pantalla que cubre el viewmodel (coste de píxeles)
+  const prevColor = renderer.getClearColor(new THREE.Color());
+  const prevAlpha = renderer.getClearAlpha();
+  renderer.setClearColor(0x000000, 0);
+  renderer.clear();
+  rig.render(renderer);
+  const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const all = new Uint8Array(buf.x * buf.y * 4);
+  gl.readPixels(0, 0, buf.x, buf.y, gl.RGBA, gl.UNSIGNED_BYTE, all);
+  let covered = 0;
+  for (let i = 3; i < all.length; i += 4) if (all[i] > 0) covered++;
+  renderer.setClearColor(prevColor, prevAlpha);
+  return { coverage: +(covered / (buf.x * buf.y)).toFixed(3), msPerFrame: +ms.toFixed(2), updateMs: +(upd / frames).toFixed(3), fps: +(1000 / ms).toFixed(1), vmCalls: info0.calls, vmTriangles: info0.triangles, pack: rig.activePack?.slot ?? null };
+};
+// Tarea 9: A/B en el mismo proceso (el portátil varía mucho entre pasadas): `variants` = [{ name, code }] (código que
+// deja el renderer/arma en esa variante); `rounds` vueltas alternando, cada una con `warm` fotogramas de calentamiento
+// (subidas y compilaciones fuera de la medida) y `frames` medidos (mundo con reescalado + viewmodel + glFinish).
+// Devuelve la mediana de ms por fotograma de cada variante.
+window.perfAB = async (cfg) => {
+  const { variants, rounds = 8, frames = 150, warm = 30 } = cfg;
+  await window.fpShot({ ...cfg, steps: 30 });
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  const dt = 1 / 60;
+  const frame = () => {
+    rig.update(dt, info);
+    renderer.autoClear = true;
+    drawWorld();
+    rig.render(renderer);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  };
+  const res = Object.fromEntries(variants.map((v) => [v.name, []]));
+  for (let r = 0; r < rounds; r++) {
+    for (const v of variants) {
+      (0, eval)(v.code);
+      for (let i = 0; i < warm; i++) frame();
+      await new Promise((ok) => setTimeout(ok, 0));
+      const t0 = performance.now();
+      for (let i = 0; i < frames; i++) frame();
+      res[v.name].push((performance.now() - t0) / frames);
+    }
+  }
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return +s[s.length >> 1].toFixed(3); };
+  return Object.fromEntries(Object.entries(res).map(([k, a]) => [k, { median: med(a), min: +Math.min(...a).toFixed(3) }]));
+};
+// Tarea 15: cambiar la ropa de los brazos (fpArmsOutfit.js) personaje por personaje con el arma en mano: tiempo del
+// cambio y del fotograma siguiente, y programas de la GPU nuevos (deben ser 0: solo cambian uniformes)
+window.outfitSwitchShot = async (cfg) => {
+  await window.fpShot({ ...cfg, steps: 30 });
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const px = new Uint8Array(4);
+  const frame = () => { rig.update(1 / 60, info); renderer.autoClear = true; renderer.clear(); rig.render(renderer); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+  for (let i = 0; i < 10; i++) frame();
+  const programs0 = renderer.info.programs?.length ?? 0;
+  const out = [];
+  for (const c of cfg.characters || []) {
+    const t0 = performance.now();
+    setArmsOutfit(c, 0);
+    const tSet = performance.now() - t0;
+    for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 20));
+    const t1 = performance.now();
+    frame();
+    out.push({ c, setMs: +tSet.toFixed(3), frameMs: +(performance.now() - t1).toFixed(2) });
+  }
+  return { gpu, programs: programs0, programsNew: (renderer.info.programs?.length ?? 0) - programs0, out };
 };
 // Primer plano de una mano de los brazos de primera persona (después de un fpShot con el arma): cámara a `dist` m de la
 // muñeca en la dirección `dir` (ejes de la cámara del arma: +X derecha, +Y arriba, +Z hacia atrás)
@@ -111,6 +392,29 @@ window.handShot = async (cfg) => {
   renderer.render(rig.scene, handCam);
   rig.scene.background = bg;
   return { p: p.toArray() };
+};
+// Pose de un pack animado en un instante de uno de sus clips, de cerca (para elegir las poses de dedos de
+// fpGripPoses.js): bone = hueso al que mira la cámara; dir = de dónde mira (ejes de la cámara del arma)
+window.packPoseShot = async (cfg) => {
+  const { weapon = 'smg', clip = 'idle', t = 0, bone = 'L_wrist', dir = [0, -0.3, 1], dist = 0.3 } = cfg;
+  rig.setWeapon(weapon, true);
+  const pk = await rig.whenPackReady(weapon);
+  rig.showPack(pk);
+  info.aimingZoom = false; info.reloading = false; info.isHealing = false;
+  for (let i = 0; i < 5; i++) rig.update(1 / 60, info);
+  pk.mixer.stopAllAction();
+  const a = pk.actions.get(clip);
+  a.reset().play(); a.setEffectiveWeight(1); a.time = t; pk.mixer.update(0);
+  rig.scene.updateMatrixWorld(true);
+  let b = null; pk.scene.traverse((o) => { if (!b && o.name.replace(/_\d+$/, '') === bone) b = o; });
+  const p = b.getWorldPosition(new THREE.Vector3());
+  const cq = rig.camera.getWorldQuaternion(new THREE.Quaternion());
+  handCam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize().applyQuaternion(cq), dist);
+  handCam.up.set(0, 1, 0).applyQuaternion(cq); handCam.lookAt(p);
+  const bg = rig.scene.background; rig.scene.background = new THREE.Color('#9aa7b4');
+  renderer.render(rig.scene, handCam);
+  rig.scene.background = bg;
+  return { clip, t };
 };
 // Mano suelta (brazos de primera persona en una escena aparte) con un agarre: vista en el marco de la mano
 // (dir: x de lado, y hacia los dedos, z hacia la palma)
@@ -170,24 +474,52 @@ window.vehicleShot = async (cfg) => {
 // Tercera persona: avatar con arma delante de la cámara
 window.tpShot = async (cfg) => {
   const { weapon = 'assault_rifle', yaw = 0.6, dist = 2.6, h = 1.2, aim = true, steps = 40, move = 0, crouch = false, mode = 'idle', speed = 0, side = 0 } = cfg;
+  // character: personaje de shared/loadout.js (tarea 15: referencia de la ropa de los brazos)
+  if (tp && tp.character !== (cfg.character || 'auto')) { world.remove(tp.root); tp = null; }
   if (!tp) {
-    tp = createVoxelAvatar('T', 0, false, null, 'auto');
+    tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+    tp.character = cfg.character || 'auto';
     world.add(tp.root);
   }
+  // skin: apariencia de la ranura (lanzables, armas blancas)
+  if (cfg.skin) tp.setWeaponSkins({ ...DEFAULT_WEAPON_SKINS, [weapon]: cfg.skin });
   tp.setWeapon(weapon);
+  window.tpAv = tp; // (inspección con evalShot)
   const dt = 1 / 60;
-  for (let i = 0; i < steps; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, mode, dt, false, crouch, false, speed, -1, null);
+  // det: s del gesto del detonador en la captura (tarea 17: triggerDetonator)
+  const detAt = cfg.det !== undefined ? Math.max(0, steps - Math.round(cfg.det * 60)) : -1;
+  for (let i = 0; i < steps; i++) {
+    if (i === detAt) tp.triggerDetonator?.();
+    // healing: botiquín en la mano (curarse o reanimar: mode 'reviving' + healing, como controller.js)
+    tp.animate(i * 0.1, cfg.state || 'ground', weapon, cfg.pitch ?? -0.05, mode, dt, false, crouch, !!cfg.healing, speed, cfg.reload ?? -1, null);
+  }
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
   cam.fov = cfg.fov ?? 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(cfg.lookX ?? 0, cfg.lookY ?? h * 0.9, -3); cam.updateProjectionMatrix();
+  if (cfg.fire) tp.triggerFireEffect?.(false);
+  // handCam: de cerca a una mano del avatar (side 'Left'|'Right', dir = de dónde mira en el mundo, dist m, fov)
+  if (cfg.handCam) {
+    const { side = 'Right', dir = [0, 0.3, 1], dist = 0.35, fov: hf = 30 } = cfg.handCam;
+    tp.root.updateMatrixWorld(true);
+    const p = tp.root.getObjectByName(side + 'Hand').getWorldPosition(new THREE.Vector3());
+    cam.fov = hf; cam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize(), dist); cam.up.set(0, 1, 0); cam.lookAt(p); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  }
   renderer.autoClear = true; renderer.render(world, cam);
-  return {};
+  if (!cfg.marker) return {};
+  // Boca del arma del avatar (origen de la trazadora de los demás y del humo): punto magenta
+  tp.root.updateMatrixWorld(true); cam.updateMatrixWorld();
+  const m = tp.getMuzzleWorldPosition(new THREE.Vector3(0, -100, 0), new THREE.Vector3());
+  const v = m.clone().project(cam);
+  const x = ((v.x + 1) / 2) * W, y = ((1 - v.y) / 2) * H;
+  ovg.strokeStyle = '#ff00ff'; ovg.lineWidth = 2; ovg.beginPath(); ovg.arc(x, y, 4, 0, Math.PI * 2); ovg.stroke();
+  return { muzzle: [+x.toFixed(1), +y.toFixed(1)] };
 };
 // Vista lateral/superior del viewmodel completo (brazos + arma) para revisar agarres y la línea de mira
 const sideCam = new THREE.PerspectiveCamera(35, W / H, 0.01, 10);
 window.sideShot = async (cfg) => {
   const { weapon = 'assault_rifle', sight = 'iron', ads = false, view = 'side', reload = -1, steps = 90, d = 1.3, cx = 0, cy = -0.15, cz = -0.35 } = cfg;
   if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [weapon]: cfg.skin });
-  rig.setWeapon(weapon, true); rig.setSight(weapon, sight); rig.scopeOverlay = false;
+  legacyMode(cfg);
+  rig.setWeapon(weapon, true); rig.setSight(weapon, sight); rig.setSuppressor(weapon, !!cfg.sup); rig.scopeOverlay = false;
   info.aimingZoom = ads; info.sprinting = false; info.moving = false; info.reloading = reload >= 0; info.reloadProgress = Math.max(0, reload);
   rig.equipBlend = 1; rig._equipS.value = 1;
   for (let i = 0; i < steps; i++) rig.update(1 / 60, info);
@@ -238,7 +570,12 @@ modelScene.add(new THREE.HemisphereLight('#ffffff', '#556655', 2.0));
 const msun = new THREE.DirectionalLight('#ffffff', 1.8); msun.position.set(-2, 3, 1); modelScene.add(msun);
 window.modelShot = async (cfg) => {
   const { weapon = 'assault_rifle', skin, view = 'side', zoom = 1 } = cfg;
-  const m = createWeaponVariantMesh(weapon, skin);
+  // loose: mira o silenciador suelto en el suelo (tipo de botín: sight_<id> | suppressor)
+  const m = cfg.loose ? createLootAttachmentModel(cfg.loose) : createWeaponVariantMesh(weapon, skin);
+  // Accesorios montados como en el botín del suelo (lootSight / lootSup)
+  if (cfg.lootSight || cfg.lootSup) mountLootAttachments(m, weapon, skin || weapon, { sight: cfg.lootSight, suppressor: !!cfg.lootSup });
+  // hide: piezas a ocultar por el principio del nombre (p. ej. el cohete del RPG-7: tubo vacío)
+  if (cfg.hide) m.traverse((o) => { if (cfg.hide.some((h) => o.name.toLowerCase().startsWith(h))) o.visible = false; });
   modelScene.add(m);
   m.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(m);
@@ -260,12 +597,900 @@ window.modelShot = async (cfg) => {
   }
   const cam2 = new THREE.PerspectiveCamera(view === 'rear' ? 40 : 30, W / H, 0.005, 20);
   if (view === 'side') { cam2.position.set(c.x + (L * 1.9) / zoom, c.y, c.z); cam2.lookAt(c); }
-  else if (view === 'top') { cam2.position.set(c.x, c.y + (L * 1.9) / zoom, c.z); cam2.up.set(1, 0, 0); cam2.lookAt(c); }
+  else if (view === 'muzzle') {
+    // De tres cuartos por delante, hacia la boca (+Z): se ve si el tubo está vacío
+    cam2.position.set(c.x + L * 0.32, c.y + L * 0.14, b.max.z + L * 0.42); cam2.lookAt(c.x, c.y, b.max.z - L * 0.2);
+  } else if (view === 'top') { cam2.position.set(c.x, c.y + (L * 1.9) / zoom, c.z); cam2.up.set(1, 0, 0); cam2.lookAt(c); }
   else { cam2.position.set(0, b.max.y + 0.005, b.min.z - 0.12); cam2.lookAt(0, b.max.y - 0.01, b.max.z); }
   renderer.autoClear = true; renderer.setClearColor('#cfd8e3');
   renderer.render(modelScene, cam2);
   modelScene.remove(m);
   return { box: [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z].map((x) => +x.toFixed(3)) };
 };
+// Brazos del pack (fpArms.js) solos con un agarre en cada mano, de cerca (dir: de dónde mira, espacio del rig)
+window.armsPoseShot = async (cfg) => {
+  const { right = 'rifle', left = 'rifle', side = 'R', dir = [0.6, 0.3, 1], dist = 0.3 } = cfg;
+  const arms = await rig.ensurePackArms();
+  const parent = arms.root.parent; const vis = arms.root.visible;
+  gloveScene.add(arms.root); arms.root.position.set(0, 0, 0); arms.root.quaternion.identity(); arms.root.visible = true;
+  arms.resetPose(); arms.setGrip(right, left, 0);
+  gloveScene.updateMatrixWorld(true);
+  const p = (side === 'R' ? arms.rightHand : arms.leftHand).localToWorld((side === 'R' ? arms.palmR : arms.palmL).clone());
+  handCam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize(), dist); handCam.up.set(0, 1, 0); handCam.lookAt(p);
+  renderer.render(gloveScene, handCam);
+  parent?.add(arms.root); arms.root.visible = vis;
+  return { p: p.toArray().map((x) => +x.toFixed(3)) };
+};
+// Equipar en tiempo real (como en partida, con la carga de verdad): preload = precarga del lobby antes (preloadPacks);
+// from = arma en mano antes; weapon se equipa en t = 0 y se avanza ms milisegundos con requestAnimationFrame. Cada
+// fotograma anota qué se ve (old = el viewmodel de siempre: brazos del soldado o el arma de la ranura sin los brazos del
+// pack); hasta maxFrames fotogramas se guardan en JPEG (frames) para fp_shots.mjs. reload / ads: recargar o apuntar
+// desde el primer fotograma; heal: curarse (bandage). owned: armas del inventario (syncPacks, como al aparecer en
+// la práctica); prewarm: arma del suelo cerca antes de recogerla (prewarmPack, se espera a su rig). Devuelve también la
+// GPU (UNMASKED_RENDERER), cuánto se estuvo con la mano vacía (waitMs), el fotograma más largo (maxFrameMs), los
+// programas nuevos de la GPU y los tiempos de cada rig construido (buildLog).
+window.equipSeq = async (cfg) => {
+  const { weapon = 'pistol', from = 'fists', ms = 2500, maxFrames = 40 } = cfg;
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const log0 = rig.buildLog?.length ?? 0;
+  legacyMode({});
+  let preloadMs = null, preloadBytes = null, preloadMaxFrameMs = null;
+  if (cfg.preload) {
+    // Mientras precarga (el lobby) se sigue dibujando el mundo: el fotograma más largo es el tirón que se vería
+    const t0 = performance.now();
+    let on = true, prev = t0, worst = 0;
+    const lobby = () => { if (!on) return; const n = performance.now(); worst = Math.max(worst, n - prev); prev = n; renderer.autoClear = true; renderer.render(world, cam); requestAnimationFrame(lobby); };
+    requestAnimationFrame(lobby);
+    preloadBytes = await rig.preloadPacks?.(renderer);
+    on = false;
+    preloadMs = Math.round(performance.now() - t0);
+    preloadMaxFrameMs = Math.round(worst);
+  }
+  if (cfg.from !== undefined) rig.setWeapon(from, true);
+  if (cfg.prewarm) {
+    rig.prewarmPack(cfg.prewarm);
+    await rig.packs.get(rig.packKeyOf(cfg.prewarm))?.ready;
+  }
+  if (cfg.owned) rig.syncPacks(Object.fromEntries(cfg.owned.map((s) => [s, true])));
+  // El mundo del arnés ya dibujado (sus programas y su primer dibujo no cuentan en la medida)
+  renderer.autoClear = true;
+  renderer.render(world, cam);
+  await new Promise((r) => requestAnimationFrame(() => r()));
+  const programs0 = renderer.info.programs?.length ?? 0;
+  let maxFrameMs = 0;
+  let waitMs = null;
+  Object.assign(info, { aimingZoom: !!cfg.ads, sprinting: false, moving: false, reloading: cfg.reload !== undefined, reloadProgress: 0, reloadPlan: null, isHealing: !!cfg.heal, healProgress: 0, healItem: 'bandage', magAmmo: null });
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  const holder = () => rig.models[rig.currentWeapon];
+  const log = [];
+  const frames = [];
+  let oldFrames = 0;
+  const t0 = performance.now();
+  rig.setWeapon(weapon);
+  let last = t0;
+  await new Promise((done) => {
+    const tick = () => {
+      const now = performance.now();
+      if (log.length) maxFrameMs = Math.max(maxFrameMs, now - last);
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const t = now - t0;
+      if (info.reloading) info.reloadProgress = Math.min(1, t / (WEAPONS[weapon]?.reloadMs || 2000));
+      if (info.isHealing) info.healProgress = Math.min(1, t / 3000);
+      rig.update(dt, info);
+      renderer.autoClear = true;
+      renderer.render(world, cam);
+      rig.render(renderer);
+      const pv = rig.pivot.visible;
+      const soldier = pv && Boolean(rig.arms?.root.visible);
+      const packArmsOn = Boolean(rig.packArms?.root.visible);
+      const weaponOn = pv && Boolean(holder()?.visible) && !rig.activePack;
+      const old = soldier || (weaponOn && !packArmsOn);
+      if (old) oldFrames++;
+      if (waitMs === null && rig._fpView !== 'wait') waitMs = Math.round(t);
+      const pk = rig.activePack;
+      log.push({ t: Math.round(t), view: rig._fpView ?? null, old, soldier, weapon: weaponOn, packArms: packArmsOn, pack: pk && pk.root.visible ? pk.key + ':' + pk.state.clip + '@' + pk.state.time.toFixed(2) : null, equip: +rig.equipBlend.toFixed(2) });
+      if (frames.length < maxFrames) frames.push(renderer.domElement.toDataURL('image/jpeg', 0.7));
+      if (t < ms) requestAnimationFrame(tick); else done();
+    };
+    requestAnimationFrame(tick);
+  });
+  const firstPack = log.find((f) => f.pack || f.packArms);
+  return { gpu, startAbs: Math.round(t0), weapon, preloadMs, preloadBytes, preloadMaxFrameMs, frames: log.length, oldFrames, firstRigAtMs: firstPack ? firstPack.t : null, waitMs, maxFrameMs: Math.round(maxFrameMs), programsNew: (renderer.info.programs?.length ?? 0) - programs0, builds: rig.buildLog?.slice(log0) ?? null, log, jpegs: frames };
+};
+// Lanzamiento de un explosivo como en partida (grenadeThrow.js + fpThrow.js) a pasos fijos de 1/60 s: mantener hold s
+// (rig.cooking), soltar (beginThrow con throwMotion.planThrow) y avanzar el reloj del gesto; en el fotograma de soltar
+// (releaseThrowNow) sale en el mundo el fantasma de verdad (explosivesFx.launchLocal, el del juego) desde la mano.
+// holdShots / shots: instantes (s) de mantener / desde soltar que se capturan (PNG <name>_h<ms> / <name>_t<ms>).
+// Devuelve el plan, la mano en pantalla en el último fotograma con el explosivo en la mano y el fantasma en el de soltar.
+// pitch: cabeceo de la cámara (rad).
+// Efectos de explosivos del juego sobre el suelo plano del arnés (el fantasma del proyectil propio)
+let fx = null;
+const fxGhostPx = (toPx) => {
+  const g = world.getObjectByName('explosivesFx')?.children.find((c) => c.visible && (c.isMesh || c.children.length));
+  return g ? toPx(g.getWorldPosition(new THREE.Vector3())) : null;
+};
+window.throwSeq = async (cfg) => {
+  const { skin = 'v2:granada-fragmentacion', hold = 0, holdShots = [], shots = [], pitch = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setLowDetail(false);
+  rig.setWeaponSkins({ ...rig.skins, throwable: skin });
+  rig.setWeapon('fists', true);
+  rig.setWeapon('throwable', true);
+  await rig.ensurePackArms();
+  Object.assign(info, { aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, magAmmo: null });
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.rotation.set(pitch, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  rig.restorePin(); rig.cooking = false; rig.throwClock = -1; rig.resetThrow();
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  fx ??= createExplosivesFx(world, () => ({ getFloorBelowY: () => 0 }));
+  fx.reset();
+  const pngs = [];
+  const toPx = (p) => { const v = p.clone().project(cam); return [+(((v.x + 1) / 2) * W).toFixed(1), +(((1 - v.y) / 2) * H).toFixed(1)]; };
+  // Registro por captura (espacio de la cámara del arma): hombro y mano derechos e izquierdos y el pivote del explosivo
+  const log = [];
+  const camLocal = (o) => { if (!o) return null; const v = o.getWorldPosition(new THREE.Vector3()); rig.camera.worldToLocal(v); return v.toArray().map((x) => +x.toFixed(3)); };
+  const shoot = (label) => {
+    renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer); pngs.push([label, renderer.domElement.toDataURL('image/png')]);
+    const b = rig.packArms?.bones;
+    log.push({ label, pivot: rig.pivot.position.toArray().map((x) => +x.toFixed(3)), shR: camLocal(b?.get('RightArm')), handR: camLocal(b?.get('RightHand')), shL: camLocal(b?.get('LeftArm')), handL: camLocal(b?.get('LeftHand')) });
+  };
+  const want = (list, t0, t1) => list.filter((s) => s >= t0 - 1e-6 && s < t1 - 1e-6);
+  // Mantener
+  rig.cooking = hold > 0;
+  const nHold = Math.round(hold * 60);
+  for (let i = 0; i <= nHold; i++) {
+    for (const s of want(holdShots, i * dt, (i + 1) * dt)) shoot('h' + Math.round(s * 1000));
+    if (i < nHold) rig.update(dt, info);
+  }
+  // Soltar
+  rig.cooking = false;
+  // press: el C4 apretado contra la superficie que se mira (grenadeThrow.surfaceInReach)
+  const tr0 = throwTraits(skin, EXPLOSIVES[skin]);
+  const tr = cfg.press ? pressTraits(tr0) : tr0;
+  const plan = planThrow(tr, hold);
+  rig.beginThrow(plan);
+  const L = createLaunch();
+  let released = null, lastHand = null;
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const nEnd = Math.ceil((plan.endS + 0.25) / dt);
+  for (let i = 0; i <= nEnd; i++) {
+    const clock = i * dt;
+    rig.throwClock = clock <= plan.endS + 1e-9 ? clock : -1;
+    rig.update(dt, info);
+    if (!released && clock >= plan.releaseS - 1e-9) {
+      // Como grenadeThrow.flushPendingThrow → emitLocalLaunch: el fantasma sale del explosivo de este fotograma
+      const from = rig.getThrowReleaseWorld(new THREE.Vector3(), cam);
+      predictThrowLaunch(cam.position, fwd, EXPLOSIVES[skin], 0, 0, EXPLOSIVE_GRAVITY, L);
+      if (from) { L.fromX = from.x; L.fromY = from.y; L.fromZ = from.z; } else { L.fromX = L.x; L.fromY = L.y; L.fromZ = L.z; }
+      rig.releaseThrowNow();
+      L.type = skin;
+      if (tr.style !== 'plant' && tr.style !== 'press') fx.launchLocal(L); // colocados: no vuelan
+      released = { clock: +clock.toFixed(4), hand: from ? toPx(from) : null, lastHand, ghost: fxGhostPx(toPx) };
+    } else if (!released) {
+      const h = rig.getThrowReleaseWorld(new THREE.Vector3(), cam);
+      lastHand = h ? toPx(h) : null;
+    } else {
+      fx.update(dt, NaN);
+    }
+    for (const s of want(shots, clock, clock + dt)) shoot('t' + Math.round(s * 1000));
+  }
+  fx.reset();
+  rig.throwClock = -1;
+  return { plan: Object.fromEntries(Object.entries(plan).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(3) : v])), traits: tr, released, log: cfg.log ? log : undefined, pngs };
+};
+// Detonador del C4 (tarea 17) a pasos fijos de 1/60 s: sube al empezar (detonatorWanted), el pulgar quita el seguro y
+// en pressAt (s) se aprieta. shots: s desde que se pide (PNG <name>_d<ms>).
+window.detSeq = async (cfg) => {
+  const { shots = [], pressAt = 0.7, pitch = 0, left = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setLowDetail(false);
+  rig.setWeaponSkins({ ...rig.skins, throwable: 'v2:bomba-mochila' });
+  rig.setWeapon('fists', true);
+  rig.setWeapon('throwable', true);
+  await rig.ensurePackArms();
+  Object.assign(info, { aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, magAmmo: null });
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.rotation.set(pitch, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  rig.restorePin(); rig.cooking = false; rig.throwClock = -1; rig.resetThrow();
+  rig.detonatorWanted = false; rig.throwNone = left <= 0 ? false : false;
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  const pngs = [];
+  rig.detonatorWanted = true;
+  let pressed = false;
+  const n = Math.ceil((Math.max(...shots, pressAt) + 0.05) / dt);
+  const states = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i * dt;
+    if (!pressed && t >= pressAt && rig.detonatorArmed()) { rig.pressDetonator(); pressed = +t.toFixed(3); }
+    rig.update(dt, info);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer); pngs.push(['d' + Math.round(s * 1000), renderer.domElement.toDataURL('image/png')]);
+      states.push({ t: +s.toFixed(3), armed: rig.detonatorArmed(), det: rig._det ? { t: +rig._det.t.toFixed(2), safety: +rig._det.safety.toFixed(2), press: +rig._det.press.toFixed(2) } : null });
+    }
+  }
+  rig.detonatorWanted = false;
+  for (let i = 0; i < 40; i++) rig.update(dt, info);
+  return { pressed, states, pngs };
+};
+// Explosivos colocados en el mundo (tarea 17, world/explosivesFx.syncPlaced): Claymore armada con su sensor, C4 en el
+// suelo, en una pared y en un vehículo. view: [x, y, z] cámara y look: [x, y, z]; night: cielo oscuro y poca luz.
+let placedFx = null, placedProps = null;
+window.placedShot = async (cfg) => {
+  const { view = [2.2, 1.4, 2.2], look = [0, 0.2, -1], night = false, fov = 50, steps = 30 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  if (!placedProps) {
+    placedProps = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 0.3), new THREE.MeshStandardMaterial({ color: '#b9a98f' }));
+    wall.position.set(-1.6, 1.2, -1.6);
+    placedProps.add(wall);
+    const veh = createVehicleModel('hummer');
+    veh.position.set(2.2, 0, -2.6);
+    veh.rotation.order = 'YXZ'; veh.rotation.y = 0.4;
+    placedProps.add(veh);
+    placedProps.userData.veh = veh;
+    world.add(placedProps);
+  }
+  placedProps.visible = true;
+  placedFx ??= createExplosivesFx(world, () => ({ getFloorBelowY: () => 0 }), { getVehicleRoot: (id) => (id === 'v1' ? placedProps.userData.veh : null) });
+  placedFx.reset();
+  const list = cfg.list || [
+    packPlaced({ id: 1, type: 'glb:landmine', x: 0, y: 0, z: -1, yaw: Math.PI, mine: true, armedAt: 0, sensorLen: 3.5, owner: 'p1' }, 1),
+    packPlaced({ id: 2, type: 'v2:bomba-mochila', x: 0.9, y: 0.03, z: -0.6, nx: 0, ny: 1, nz: 0, yaw: 0.6, owner: 'p1' }, 1),
+    packPlaced({ id: 3, type: 'v2:bomba-mochila', x: -1.2, y: 1.1, z: -1.42, nx: 0, ny: 0, nz: 1, yaw: 0, owner: 'p1' }, 1),
+    packPlaced({ id: 4, type: 'v2:bomba-mochila', vehicleId: 'v1', lx: 1.13, ly: 0.9, lz: 0.4, lnx: 1, lny: 0, lnz: 0, owner: 'p1' }, 1)
+  ];
+  placedFx.syncPlaced(list);
+  const dt = 1 / 60;
+  for (let i = 0; i < steps; i++) placedFx.update(dt, NaN);
+  const bg = world.background.clone();
+  const lights = [];
+  if (night) {
+    world.background.set('#0b1020');
+    world.traverse((o) => { if (o.isLight) { lights.push([o, o.intensity]); o.intensity *= 0.12; } });
+  }
+  cam.fov = fov; cam.position.set(...view); cam.lookAt(...look); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  renderer.autoClear = true; renderer.render(world, cam);
+  world.background.copy(bg);
+  for (const [o, i] of lights) o.intensity = i;
+  if (cfg.keep) return { kept: true };
+  placedProps.visible = false;
+  placedFx.reset();
+  return {};
+};
+// RPG-7 (tarea 8) a pasos fijos de 1/60 s: cargado en cadera o apuntando (ads), disparo como en partida (el cohete del
+// mundo, el de explosivesFx.launchLocal, sale del cohete montado de este fotograma; el cargador queda a 0 y el viewmodel
+// se actualiza en el mismo fotograma: f0 ya muestra el tubo vacío) y recarga al progreso de reloadMs. shots: s tras el
+// disparo (PNG <name>_f<ms>); reloadShots: progreso de la recarga (<name>_r<%>). Devuelve el cohete montado en pantalla
+// antes del disparo, el del mundo en el fotograma del disparo y si el montado se ve en ese fotograma (mountedAfter).
+window.rocketSeq = async (cfg) => {
+  const { ads = false, shots = [], reloadShots = [], pitch = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setLowDetail(false);
+  rig.setWeapon('fists', true);
+  rig.setWeapon('rocket_launcher', true);
+  await rig.ensurePackArms();
+  rig.setSight('rocket_launcher', 'iron');
+  Object.assign(info, { aimingZoom: ads, sprinting: false, moving: false, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, magAmmo: 1 });
+  cam.fov = ads ? adsFovForSight('iron', WEAPONS.rocket_launcher?.adsFov || 56) : 78;
+  cam.position.set(0, 1.62, 0); cam.rotation.set(pitch, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  const dt = 1 / 60;
+  for (let i = 0; i < 90; i++) rig.update(dt, info);
+  fx ??= createExplosivesFx(world, () => ({ getFloorBelowY: () => 0 }));
+  fx.reset();
+  const pngs = [];
+  const toPx = (p) => { const v = p.clone().project(cam); return [+(((v.x + 1) / 2) * W).toFixed(1), +(((1 - v.y) / 2) * H).toFixed(1)]; };
+  const shoot = (label) => { renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer); pngs.push([label, renderer.domElement.toDataURL('image/png')]); };
+  shoot('loaded');
+  // Disparo: como executeSinglePostCameraShot (cohete de este fotograma → mundo; cargador a 0; triggerFire)
+  const from = rig.getRocketWorld(new THREE.Vector3(), cam);
+  const fwd = cam.getWorldDirection(new THREE.Vector3());
+  const L = createLaunch();
+  predictRocketLaunch(cam.position, fwd, EXPLOSIVES.rocket, EXPLOSIVE_GRAVITY, L);
+  if (from) { L.fromX = from.x; L.fromY = from.y; L.fromZ = from.z; } else { L.fromX = L.x; L.fromY = L.y; L.fromZ = L.z; }
+  info.magAmmo = 0;
+  rig.triggerFire('rocket_launcher');
+  L.type = 'rocket';
+  fx.launchLocal(L);
+  rig.update(dt, info); // el mismo fotograma del disparo (controller.js: disparo y después el viewmodel)
+  const rk = rig.models.rocket_launcher?.userData.weaponMesh?.userData.rocket;
+  const res = { mountedPx: from ? toPx(from) : null, ghostPx: fxGhostPx(toPx), mountedAfter: rk ? rk.part.visible : null };
+  const nShots = Math.ceil(((shots.length ? Math.max(...shots) : 0) + 0.02) / dt);
+  for (let i = 0; i <= nShots; i++) {
+    const t = i * dt;
+    if (i > 0) {
+      rig.update(dt, info);
+      fx.update(dt, NaN);
+    }
+    for (const s of shots) if (Math.abs(s - t) < dt / 2) shoot('f' + Math.round(s * 1000));
+  }
+  fx.reset();
+  // Recarga (tubo vacío) al progreso de reloadMs
+  const ms = WEAPONS.rocket_launcher.reloadMs;
+  info.reloading = reloadShots.length > 0;
+  info.aimingZoom = false;
+  let tr = 0;
+  for (const p of [...reloadShots].sort((a, b) => a - b)) {
+    while (tr < p * ms) { tr += dt * 1000; info.reloadProgress = Math.min(1, tr / ms); rig.update(dt, info); }
+    shoot('r' + Math.round(p * 100));
+  }
+  info.reloading = false; info.reloadProgress = 0; info.magAmmo = 1;
+  for (let i = 0; i < 30; i++) rig.update(dt, info);
+  if (reloadShots.length) shoot('done');
+  return { ...res, pngs };
+};
+// Mira montada en el arma en mano (pack o nuestro modelo) y la cámara de inspección (vista lateral 3/4 hacia la mira)
+const inspectCam = new THREE.PerspectiveCamera(32, W / H, 0.005, 10);
+const mountedOptic = () => {
+  const pk = rig.activePack;
+  return pk ? pk.sightMount?.obj || null : rig.sightMount[rig.currentWeapon]?.obj || null;
+};
+/** Punto al que mira la inspección: la mira montada, el montaje del pack o el alza. */
+const inspectTarget = (out) => {
+  const ob = mountedOptic();
+  if (ob) return ob.getWorldPosition(out);
+  const pk = rig.activePack;
+  if (pk?.mountAnchor) return pk.mountAnchor.getWorldPosition(out);
+  if (pk?.rear) return pk.scene.localToWorld(out.copy(pk.rear));
+  const w = rig.models[rig.currentWeapon]?.userData.weaponMesh;
+  const l = w?.userData.ironLine;
+  return l ? w.localToWorld(out.set(l.x ?? 0, l.ry, l.rz)) : rig.pivot.getWorldPosition(out);
+};
+// inspect: tras fpShot (en cadera), vista de lado 3/4 desde la izquierda hacia la mira (dir/dist en ejes de la cámara
+// del arma: +X derecha, +Y arriba, +Z hacia atrás); fondo gris para ver el contorno y si la mira apoya en el riel
+window.inspectShot = async (cfg) => {
+  const res = await window.fpShot({ ...cfg, ads: false });
+  const { dir = [-1, 0.32, 0.2], dist = 0.42, fov = 32, look = [0, 0, 0] } = cfg;
+  rig.scene.updateMatrixWorld(true);
+  const cq = rig.camera.getWorldQuaternion(new THREE.Quaternion());
+  const p = inspectTarget(new THREE.Vector3()).add(new THREE.Vector3(...look).applyQuaternion(cq));
+  inspectCam.fov = fov; inspectCam.updateProjectionMatrix();
+  inspectCam.position.copy(p).addScaledVector(new THREE.Vector3(...dir).normalize().applyQuaternion(cq), dist);
+  inspectCam.up.set(0, 1, 0).applyQuaternion(cq); inspectCam.lookAt(p);
+  const bg = rig.scene.background; rig.scene.background = new THREE.Color('#9aa7b4');
+  renderer.autoClear = true; renderer.render(rig.scene, inspectCam);
+  rig.scene.background = bg;
+  return { ...res, gap: window.opticGap() };
+};
+// Hueco entre la base de la mira montada y el arma de debajo (m): rayos hacia abajo (−Y de la mira) desde 3 cm sobre la
+// base, en una rejilla de su huella; gap = distancia de la base a la superficie (negativo = hundida; null = nada debajo).
+// Solo cuenta el arma (no los brazos ni la propia mira)
+window.opticGap = () => {
+  const ob = mountedOptic();
+  if (!ob) return null;
+  rig.scene.updateMatrixWorld(true);
+  const pk = rig.activePack;
+  const arms = new Set(pk?.view.arms || []);
+  const targets = [];
+  const opticMeshes = new Set();
+  ob.traverse((o) => { if (o.isMesh) opticMeshes.add(o); });
+  const root = pk ? pk.scene : rig.models[rig.currentWeapon];
+  root.traverse((o) => {
+    if (!o.isMesh || opticMeshes.has(o) || !o.visible) return;
+    const mn = o.material?.name || '';
+    if (pk && [...arms].some((a) => mn === 'fp_arms_' + a)) return;
+    if (o.isSkinnedMesh) o.computeBoundingSphere();
+    targets.push(o);
+  });
+  const below = ob.userData.below || 0;
+  const down = new THREE.Vector3(0, -1, 0).transformDirection(ob.matrixWorld);
+  const ray = new THREE.Raycaster();
+  const hits = [];
+  for (const x of [-0.006, 0, 0.006]) for (const z of [-0.02, 0, 0.02]) {
+    const o = ob.localToWorld(new THREE.Vector3(x, -below + 0.03 / (ob.getWorldScale(new THREE.Vector3()).x || 1), z));
+    ray.set(o, down); ray.near = 0; ray.far = 0.2;
+    const h = ray.intersectObjects(targets, false)[0];
+    hits.push(h ? +(h.distance - 0.03).toFixed(4) : null);
+  }
+  const ok = hits.filter((h) => h !== null);
+  return { min: ok.length ? Math.min(...ok) : null, max: ok.length ? Math.max(...ok) : null, hits };
+};
+window.profileShot = async (cfg) => { rig.setWeapon(cfg.weapon, true); if (cfg.skin) rig.setWeaponSkins({ ...rig.skins, [cfg.weapon]: cfg.skin }); return window.profile(cfg.weapon, cfg.bins || 20); };
+// Conducir / ir sentado (tarea 16): vehículo de verdad (world/vehicles.js) en el origen con rumbo 0, cámara en los ojos del
+// asiento como en el juego (camera.js: pies + SEATED_EYE_HEIGHT) y el viewmodel con lo que le pasa controller.js.
+//   type, seat, steer (rad de las ruedas), speed, moveX / moveZ / up / down / handbrake (teclas), yaw / pitch (mirada
+//   respecto al asiento), vehPitch / vehRoll / vy (estado del vehículo), weapon (en la mano antes de subir o del pasajero),
+//   phase: 'drive' | 'enter' (t s después de subir) | 'exit' (t s después de bajar), tp: vista de fuera del conductor
+//   (tpCam / tpAt en ejes del vehículo).
+const { createVehicleView } = await import('/js/world/vehicles.js');
+const VEH = await import('/shared/vehicles.js');
+const { seatFacing } = await import('/js/player/vehicleDriving.js');
+const CTRL = await import('/js/world/vehicleControls.js').catch(() => ({}));
+const { PLAYER_INPUT_BUTTONS: BTN } = await import('/shared/config.js');
+let driveView = null;
+let driveTp = null;
+window.driveShot = async (cfg) => {
+  const { type = 'hummer', seat = 0, steer = 0, speed = 0, yaw = 0, pitch = -0.12, steps = 60, phase = 'drive', t = 0 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
+  if (rig._noPackArms) { rig.packArms = rig._noPackArms; rig._noPackArms = null; }
+  await rig.ensurePackArms();
+  if (cfg.packArms === false && rig.packArms) { rig._noPackArms = rig.packArms; rig.packArms.root.visible = false; rig.packArms = null; }
+  const weapon = cfg.weapon || 'assault_rifle';
+  rig.setWeapon(weapon, true);
+  rig.showPack(await rig.whenPackReady(weapon));
+  rig.scopeOverlay = false;
+  if (!driveView) driveView = createVehicleView(world);
+  driveView.clear();
+  const T = VEH.VEHICLE_TYPES[type];
+  const row = { id: 'v1', type, x: 0, y: 0, z: 0, heading: 0, pitch: cfg.vehPitch || 0, roll: cfg.vehRoll || 0, vx: 0, vy: cfg.vy || 0, vz: speed, speed, steer, hp: T.maxHp || 0, occupants: 'me', flags: 9, rotor: T.flight ? 250 : 0 };
+  driveView.applySnapshot([row], 1000);
+  const st = { ...row, rotor: row.rotor / 250 };
+  const input = { moveX: cfg.moveX || 0, moveZ: cfg.moveZ || 0, buttons: (cfg.up || cfg.handbrake ? BTN.JUMP : 0) | (cfg.down ? BTN.CROUCH : 0) };
+  const e = driveView.get('v1');
+  const p = VEH.seatWorldPos(st, T, seat, { x: 0, y: 0, z: 0 });
+  const face = st.heading + seatFacing(type, seat);
+  const dt = 1 / 60;
+  const tick = (inside) => {
+    if (seat === 0) { driveView.setPredicted('v1', st); driveView.setDriverInput?.('v1', input); }
+    driveView.update(dt, 1000);
+    cam.fov = cfg.fov ?? 78;
+    // Ojos como camera.js (moto y bici: inclinado sobre el manubrio)
+    const off = seat === 0 && CTRL.driverEyeOffset ? CTRL.driverEyeOffset(CTRL.driveKindFor(type, 0), { back: 0, down: 0 }) : { back: 0, down: 0 };
+    cam.position.set(p.x - Math.sin(st.heading) * off.back, p.y - VEH.SEATED_FEET_BELOW_SEAT + VEH.SEATED_EYE_HEIGHT - off.down, p.z - Math.cos(st.heading) * off.back);
+    const y = face + yaw;
+    cam.lookAt(cam.position.x + Math.sin(y) * Math.cos(pitch) * 30, cam.position.y + Math.sin(pitch) * 30, cam.position.z + Math.cos(y) * Math.cos(pitch) * 30);
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    Object.assign(info, { visible: true, aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, isHealing: false });
+    info.state = inside ? 'vehicle' : 'ground';
+    info.driving = inside && seat === 0 ? type : null;
+    info.steer = st.steer;
+    info.driveGrips = inside && seat === 0 ? e.root.userData.parts.grips : null;
+    info.driveCamera = cam;
+    info.seatedArmed = inside && seat !== 0 && Boolean(T.seats[seat]?.canShoot);
+    info.vehicle = inside ? e : null;
+    info.vehicleSeat = inside ? seat : -1;
+    rig.update(dt, info);
+  };
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  if (phase === 'enter') {
+    for (let i = 0; i < 40; i++) tick(false);
+    for (let i = 0; i < Math.round(t * 60); i++) tick(true);
+  } else if (phase === 'exit') {
+    for (let i = 0; i < steps; i++) tick(true);
+    for (let i = 0; i < Math.round(t * 60); i++) tick(false);
+  } else {
+    for (let i = 0; i < steps; i++) tick(true);
+  }
+  renderer.autoClear = true;
+  if (cfg.tp) {
+    // Conductor visto desde fuera (avatar del juego sentado, manos a los mandos)
+    if (!driveTp || driveTp.character !== (cfg.character || 'auto')) {
+      if (driveTp) world.remove(driveTp.root);
+      driveTp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+      driveTp.character = cfg.character || 'auto';
+      world.add(driveTp.root);
+    }
+    driveTp.root.visible = true;
+    driveTp.setWeapon(seat === 0 ? 'fists' : weapon);
+    for (let i = 0; i < 40; i++) {
+      if (seat === 0) { driveView.setPredicted('v1', st); driveView.setDriverInput?.('v1', input); }
+      driveView.update(dt, 1000);
+      driveTp.root.position.set(p.x, p.y - VEH.SEATED_FEET_BELOW_SEAT, p.z);
+      driveTp.root.rotation.set(0, face, 0);
+      driveTp.setLookYawOffset?.(yaw);
+      driveTp.setVehicleSeat?.(e.root, type, seat);
+      driveTp.root.updateMatrixWorld(true);
+      driveTp.animate(0, 'vehicle', seat === 0 ? 'fists' : weapon, pitch, 'vehicle', dt, false, false, false, 0, -1, null);
+    }
+    // tpExit: s tras bajar (de pie en el mismo sitio): las manos sueltan el volante sin saltos
+    for (let i = 0; i < Math.round((cfg.tpExit ?? -1) * 60); i++) {
+      driveView.update(dt, 1000);
+      driveTp.setVehicleSeat?.(null);
+      driveTp.root.updateMatrixWorld(true);
+      driveTp.animate(0, 'ground', 'fists', pitch, 'idle', dt, false, false, false, 0, -1, null);
+    }
+    const c = cfg.tpCam || [1.6, 1.9, 1.4];
+    const a = cfg.tpAt || [T.seats[seat].x, T.seats[seat].y + 0.25, T.seats[seat].z + 0.2];
+    cam.fov = cfg.tpFov ?? 45; cam.position.set(c[0], c[1], c[2]); cam.lookAt(a[0], a[1], a[2]); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    drawWorld();
+    // Distancia (cm) de cada muñeca y su hombro al agarre: con el brazo estirado no llega
+    const P = (n) => driveTp.root.getObjectByName(n)?.getWorldPosition(new THREE.Vector3());
+    const g = driveView.get('v1').root.userData.parts.grips;
+    const d = {};
+    for (const [s, k] of [['Left', 'left'], ['Right', 'right']]) {
+      const gp = g[k].getWorldPosition(new THREE.Vector3());
+      d[s] = { wrist: +(P(s + 'Hand').distanceTo(gp) * 100).toFixed(1), shoulder: +(P(s + 'Arm').distanceTo(gp) * 100).toFixed(1) };
+    }
+    driveTp.root.visible = false;
+    return { tp: true, d };
+  }
+  if (driveTp) driveTp.root.visible = false;
+  if (cfg.ext) {
+    // Vista de fuera (revisar agarres): mundo y escena del viewmodel (en el espacio de la cámara del juego) desde la
+    // misma cámara exterior, sin borrar la profundidad entre medias (los brazos se tapan con el mundo)
+    const ext = new THREE.PerspectiveCamera(cfg.ext.fov || 30, W / H, 0.02, 200);
+    ext.position.set(...cfg.ext.pos); ext.lookAt(...cfg.ext.at); ext.updateMatrixWorld();
+    renderer.autoClear = true; renderer.render(world, ext);
+    const vmExt = ext.clone();
+    vmExt.matrixAutoUpdate = false;
+    vmExt.matrix.multiplyMatrices(cam.matrixWorldInverse, ext.matrixWorld);
+    vmExt.updateMatrixWorld(true);
+    renderer.autoClear = false; renderer.render(rig.scene, vmExt); renderer.autoClear = true;
+    return { ext: true };
+  }
+  drawWorld();
+  rig.render(renderer);
+  return { vmFov: rig.camera.fov, view: rig._fpView };
+};
+// Coste del viewmodel conduciendo: ms por fotograma (update + mundo + viewmodel, glFinish con readPixels)
+window.drivePerf = async (cfg) => {
+  await window.driveShot({ ...cfg, steps: 30 });
+  const e = driveView.get('v1');
+  const frames = cfg.frames || 240;
+  const px = new Uint8Array(4);
+  const gl = renderer.getContext();
+  const run = (withVm) => {
+    const t0 = performance.now();
+    let upd = 0;
+    for (let i = 0; i < frames; i++) {
+      info.steer = Math.sin(i / 20) * 0.5;
+      driveView.setPredicted('v1', { ...driveView.latest('v1'), steer: info.steer });
+      driveView.update(1 / 60, 1000);
+      const u0 = performance.now();
+      if (withVm) rig.update(1 / 60, info);
+      upd += performance.now() - u0;
+      renderer.autoClear = true; drawWorld();
+      if (withVm) rig.render(renderer);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+    return { ms: +((performance.now() - t0) / frames).toFixed(2), updateMs: +(upd / frames).toFixed(3) };
+  };
+  run(true);
+  const a = run(true);
+  const b = run(false);
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  return { withArms: a, worldOnly: b, calls: renderer.info.render.calls, type: e.type, gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?' };
+};
+// Código suelto en la página (inspección durante el desarrollo): cfg.code devuelve un valor serializable
+// Curarse (tarea 20) a pasos fijos de 1/60 s: item 'bandage' | 'medkit', dur (s, la del servidor), shots = s desde que
+// empieza (PNG <name>_t<ms>; pasado dur, el arma volviendo), cancelAt (s: se corta ahí), moving, character (ropa de los
+// brazos), view 'fp' | 'side' | 'sideR' | 'top' | 'front' (cámara de revisión alrededor de las manos: d, cx, cy, cz).
+// Devuelve los avisos de sonido que disparó (rig.onHealCue) y el estado en cada captura.
+window.healSeq = async (cfg) => {
+  const { item = 'bandage', weapon = 'assault_rifle', dur = 2, shots = [], view = 'fp', d = 0.9, cx = 0, cy = -0.22, cz = -0.38 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
+  rig.setLowDetail(false);
+  rig.setWeapon('fists', true);
+  rig.setWeapon(weapon, true);
+  const packRig = await rig.whenPackReady(weapon);
+  rig.showPack(packRig);
+  if (rig._noPackArms) { rig.packArms = rig._noPackArms; rig._noPackArms = null; }
+  await rig.ensurePackArms();
+  rig.setSight(weapon, 'iron');
+  rig.scopeOverlay = false;
+  Object.assign(info, { visible: true, aimingZoom: false, sprinting: false, moving: !!cfg.moving, reloading: false, reloadProgress: 0, reloadPlan: null, isHealing: false, healProgress: 0, healItem: item, healDurationMs: dur * 1000, magAmmo: null, alive: true });
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.rotation.set(cfg.pitch || 0, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  const cues = [];
+  rig.onHealCue = (c, it) => cues.push([+(t).toFixed(3), it, c.event, c.name]);
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  const pngs = [];
+  const states = [];
+  const end = Math.max(...shots, dur) + 0.05;
+  let t = 0;
+  let healing = true;
+  const perf = [];
+  const perfHeal = [];
+  const perfIdle = [];
+  for (let i = 0; t <= end; i++) {
+    t = i * dt;
+    if (cfg.cancelAt !== undefined && t >= cfg.cancelAt) healing = false;
+    info.isHealing = healing && t < dur;
+    info.healProgress = info.isHealing ? t / dur : 0;
+    const t0 = performance.now();
+    rig.update(dt, info);
+    perf.push(performance.now() - t0);
+    (info.isHealing ? perfHeal : t > dur + 0.6 ? perfIdle : []).push(performance.now() - t0);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      renderer.autoClear = true;
+      if (view === 'fp') { drawWorld(); rig.render(renderer); }
+      else {
+        if (view === 'side') sideCam.position.set(cx - d, cy, cz);
+        else if (view === 'sideR') sideCam.position.set(cx + d, cy, cz);
+        else if (view === 'top') sideCam.position.set(cx, cy + d, cz);
+        else sideCam.position.set(cx, cy + 0.15, cz + d);
+        sideCam.up.set(0, view === 'top' ? 0 : 1, view === 'top' ? -1 : 0); sideCam.lookAt(cx, cy, cz); sideCam.fov = 40; sideCam.updateProjectionMatrix();
+        rig.camera.add(sideCam); rig.camera.updateMatrixWorld(true);
+        renderer.setClearColor('#cfd8e3'); renderer.render(rig.scene, sideCam);
+        rig.camera.remove(sideCam);
+      }
+      pngs.push(['t' + String(Math.round(s * 1000)).padStart(4, '0'), renderer.domElement.toDataURL('image/png')]);
+      const st = { t: +s.toFixed(3), mode: rig._healSt?.mode, phase: rig._healSmp?.phase, lower: +(rig.healLower || 0).toFixed(2), hide: !!rig.healHide, equip: +rig.equipBlend.toFixed(2) };
+      // dbg: muñecas, rollo / estuche / inyector en la cámara del arma (m)
+      if (cfg.dbg && rig.packArms && rig._healProps) {
+        const pa = rig.packArms, hp = rig._healProps, cl = (o) => rig.camera.worldToLocal(o.getWorldPosition(new THREE.Vector3())).toArray().map((v) => +v.toFixed(3));
+        Object.assign(st, { ls: cl(pa.bones.get('LeftArm')), rs: cl(pa.bones.get('RightArm')), lw: cl(pa.leftHand), le: cl(pa.bones.get('LeftForeArm')), rw: cl(pa.rightHand), re: cl(pa.bones.get('RightForeArm')), roll: hp.roll.visible ? hp.roll.position.toArray().map((v) => +v.toFixed(3)) : null, kit: hp.kit.visible ? hp.kit.position.toArray().map((v) => +v.toFixed(3)) : null, wrap: +hp.wrap.userData.amount.toFixed(2) });
+      }
+      states.push(st);
+    }
+  }
+  perf.sort((a, b) => a - b);
+  rig.onHealCue = null;
+  // sheet: todas las capturas en una hoja (cols columnas, a la mitad de tamaño) con su tiempo
+  if (cfg.sheet) {
+    const cols = cfg.cols || 4, tw = W / 2, th = H / 2, rows = Math.ceil(pngs.length / cols);
+    const cv = document.createElement('canvas'); cv.width = tw * cols; cv.height = th * rows;
+    const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+    for (let k = 0; k < pngs.length; k++) {
+      const img = new Image(); img.src = pngs[k][1]; await img.decode();
+      const x = (k % cols) * tw, y = Math.floor(k / cols) * th;
+      g.drawImage(img, x, y, tw, th);
+      g.fillStyle = '#ff0'; g.font = '16px monospace'; g.fillText(`${pngs[k][0]} ${states[k].phase}`, x + 6, y + 18);
+    }
+    pngs.length = 0; pngs.push(['sheet', cv.toDataURL('image/png')]);
+  }
+  const med = (a) => (a.length ? +a.sort((x, y) => x - y)[a.length >> 1].toFixed(3) : null);
+  return { cues, states, msMedian: +perf[perf.length >> 1].toFixed(3), msP95: +perf[Math.floor(perf.length * 0.95)].toFixed(3), msHealMedian: med(perfHeal), msIdleMedian: med(perfIdle), pngs };
+};
+// Curarse en tercera persona (tarea 20): el avatar con el arma, isHealing durante dur (s) con item; shots = s desde que
+// empieza (hoja si sheet); mode: 'idle' | 'crouch_idle' | 'prone_idle' | 'walk'; yaw / dist / h / lookY: cámara;
+// cancelAt: se corta ahí; pitch: mirada del avatar.
+window.tpHealSeq = async (cfg) => {
+  const { weapon = 'assault_rifle', item = 'bandage', dur = 2, shots = [], mode = 'idle', yaw = 0.6, dist = 2.2, h = 1.3, pitch = -0.05 } = cfg;
+  if (tp && tp.character !== (cfg.character || 'auto')) { world.remove(tp.root); tp = null; }
+  if (!tp) { tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto'); tp.character = cfg.character || 'auto'; world.add(tp.root); }
+  tp.setWeapon(weapon);
+  tp.setHealItem(item);
+  const dt = 1 / 60;
+  const crouch = mode === 'crouch_idle';
+  const speed = mode === 'walk' ? 1.4 : 0;
+  for (let i = 0; i < 40; i++) tp.animate(i * 0.1, 'ground', weapon, pitch, mode, dt, false, crouch, false, speed, -1, null);
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
+  const pngs = [], states = [], tperf = [], tidle = [];
+  const end = Math.max(...shots, dur) + 0.02;
+  let walk = 4;
+  for (let i = 0; i * dt <= end; i++) {
+    const t = i * dt;
+    const healing = t < dur && !(cfg.cancelAt !== undefined && t >= cfg.cancelAt);
+    walk += dt * speed * 1.4;
+    const t0 = performance.now();
+    tp.animate(walk, 'ground', weapon, pitch, mode, dt, false, crouch, healing, speed, -1, null);
+    (healing ? tperf : tidle).push(performance.now() - t0);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      cam.fov = cfg.fov ?? 40;
+      const a = cfg.camYaw ?? 0;
+      cam.position.set(Math.sin(a) * dist, h, -3 + Math.cos(a) * dist); cam.lookAt(0, cfg.lookY ?? h * 0.75, -3); cam.updateProjectionMatrix();
+      renderer.autoClear = true; renderer.setClearColor('#9ec9ee'); renderer.render(world, cam);
+      pngs.push(['t' + String(Math.round(s * 1000)).padStart(4, '0'), renderer.domElement.toDataURL('image/png')]);
+      states.push({ t: +s.toFixed(3), phase: healing ? 'heal' : 'off' });
+    }
+  }
+  if (cfg.sheet) {
+    const cols = cfg.cols || 4, tw = W / 2, th = H / 2, rows = Math.ceil(pngs.length / cols);
+    const cv = document.createElement('canvas'); cv.width = tw * cols; cv.height = th * rows;
+    const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+    for (let k = 0; k < pngs.length; k++) {
+      const img = new Image(); img.src = pngs[k][1]; await img.decode();
+      const x = (k % cols) * tw, y = Math.floor(k / cols) * th;
+      g.drawImage(img, x, y, tw, th);
+      g.fillStyle = '#ff0'; g.font = '16px monospace'; g.fillText(`${pngs[k][0]} ${states[k].phase}`, x + 6, y + 18);
+    }
+    pngs.length = 0; pngs.push(['sheet', cv.toDataURL('image/png')]);
+  }
+  const med = (a) => (a.length ? +[...a].sort((x, y) => x - y)[a.length >> 1].toFixed(3) : null);
+  return { states, msHealMedian: med(tperf), msHealMax: tperf.length ? +Math.max(...tperf).toFixed(2) : null, msIdleMedian: med(tidle), pngs };
+};
+// Gestos (bailes, shared/emotes.js) en tercera persona con el arma en la mano (integración de los bailes): el avatar
+// guarda el arma, el clip del gesto manda y las capas procedurales se apagan (emoteLayers.js); endAt corta el gesto y
+// el arma vuelve. shots: s desde el inicio del gesto. character: personaje (cuerpos con y sin dedos).
+const _sheetOf = async (pngs, labels, cols, tw, th) => {
+  const rows = Math.ceil(pngs.length / cols);
+  const cv = document.createElement('canvas'); cv.width = tw * cols; cv.height = th * rows;
+  const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  for (let k = 0; k < pngs.length; k++) {
+    const img = new Image(); img.src = pngs[k]; await img.decode();
+    const x = (k % cols) * tw, y = Math.floor(k / cols) * th;
+    g.drawImage(img, x, y, tw, th);
+    g.fillStyle = '#000a'; g.fillRect(x, y, tw, 24);
+    g.fillStyle = '#ff0'; g.font = '15px monospace'; g.fillText(labels[k], x + 6, y + 17);
+  }
+  return cv.toDataURL('image/png');
+};
+window.emoteTpSeq = async (cfg) => {
+  const { weapon = 'assault_rifle', emote = 'salsa', shots = [0.1, 2, 4], yaw = 0.5, dist = 3.2, h = 1.25 } = cfg;
+  if (tp) { tp.dispose?.(); world.remove(tp.root); tp = null; }
+  tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+  tp.character = cfg.character || 'auto';
+  world.add(tp.root);
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
+  tp.setWeapon(weapon);
+  const dt = 1 / 60;
+  for (let i = 0; i < 40; i++) tp.animate(i * 0.1, 'ground', weapon, -0.05, 'idle', dt, false, false, false, 0, -1, null);
+  tp.setEmote(`${emote}#1`);
+  const pngs = [], labels = [], states = [];
+  const end = Math.max(...shots) + 0.02;
+  for (let i = 0; i * dt <= end; i++) {
+    const t = i * dt;
+    if (cfg.endAt !== undefined && Math.abs(t - cfg.endAt) < dt / 2) tp.setEmote('');
+    tp.animate(4, 'ground', weapon, -0.05, 'idle', dt, false, false, false, 0, -1, null);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      const a = cfg.camYaw ?? 0;
+      cam.fov = cfg.fov ?? 40;
+      cam.position.set(Math.sin(a) * dist, h, -3 + Math.cos(a) * dist); cam.lookAt(0, cfg.lookY ?? 1.0, -3); cam.updateProjectionMatrix();
+      renderer.autoClear = true; renderer.setClearColor('#9ec9ee'); renderer.render(world, cam);
+      pngs.push(renderer.domElement.toDataURL('image/png'));
+      const wm = tp.root.getObjectByName('weaponMount');
+      const cig = tp.root.getObjectByName('cigarProp');
+      const st = { t: +s.toFixed(2), emote: tp.emoteId, weaponShown: Boolean(wm?.visible), cigar: Boolean(cig?.visible), ember: Boolean(cig?.userData.ember?.visible) };
+      states.push(st);
+      labels.push(`${cfg.label || emote} ${weapon} t=${s.toFixed(1)}s${st.emote ? '' : ' (fin)'}${st.weaponShown ? ' arma' : ''}${st.ember ? ' prendido' : st.cigar ? ' porro' : ''}`);
+    }
+  }
+  return { states, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 3, W / 2, H / 2)]] };
+};
+// Primera persona al terminar un gesto (controller: bailando la vista es de tercera y el viewmodel no se dibuja): unos
+// fotogramas ocultos y al volver, redrawWeapon (fin o moverse: el arma sube) o nada (cortado disparando: dispara ya).
+window.emoteFpSeq = async (cfg) => {
+  const { weapon = 'assault_rifle', shots = [0, 0.1, 0.25, 0.6], hiddenS = 2, byShot = false } = cfg;
+  if (tp) { tp.dispose?.(); world.remove(tp.root); tp = null; }
+  legacyMode(cfg);
+  rig.setWeapon(weapon, true);
+  const packRig = await rig.whenPackReady(weapon);
+  rig.showPack(packRig);
+  await rig.ensurePackArms();
+  rig.setSight(weapon, cfg.sight || 'iron'); rig.scopeOverlay = false;
+  Object.assign(info, { visible: true, aimingZoom: false, sprinting: false, moving: false, reloading: false, reloadProgress: 0, isHealing: false, reloadPlan: null, magAmmo: null });
+  rig.equipBlend = 1; rig._equipS.value = 1; rig._equipS.vel = 0;
+  cam.fov = 78; cam.position.set(0, 1.62, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  const dt = 1 / 60;
+  for (let i = 0; i < 60; i++) rig.update(dt, info);
+  info.visible = false; // bailando (tercera persona)
+  for (let i = 0; i < Math.round(hiddenS * 60); i++) rig.update(dt, info);
+  info.visible = true;
+  if (byShot) rig.triggerFire(weapon, false); else rig.redrawWeapon();
+  const pngs = [], labels = [], states = [];
+  const end = Math.max(...shots) + 0.02;
+  for (let i = 0; i * dt <= end; i++) {
+    const t = i * dt;
+    rig.update(dt, info);
+    for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
+      renderer.autoClear = true; drawWorld(); rig.render(renderer);
+      pngs.push(renderer.domElement.toDataURL('image/png'));
+      const pos = rig.pivot.position;
+      const st = { t: +s.toFixed(2), equip: +rig.equipBlend.toFixed(2), clip: rig.activePack?.state.clip ?? null, pivotOk: [pos.x, pos.y, pos.z].every(Number.isFinite), pivotShown: rig.pivot.visible };
+      states.push(st);
+      labels.push(`1ra ${byShot ? 'cortado disparando' : 'tras el baile'} ${weapon} t=${s.toFixed(2)}s ${st.clip || ''} eq=${st.equip}`);
+    }
+  }
+  return { states, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 4, W / 2, H / 2)]] };
+};
+// Armas pesadas en tercera persona (tarea 18) a pasos fijos de 1/60 s: el avatar con el arma, una línea de tiempo de
+// sucesos y capturas. events: [[s, 'mode', 'deployed'|'idle'], [s, 'pitch', rad], [s, 'fire'], [s, 'reload', ms],
+// [s, 'loaded', bool], [s, 'mag', n], [s, 'elev', grados] (tubo del mortero), [s, 'blast'] (sale la granada del mortero:
+// golpe del tubo, fogonazo y humo), [s, 'launch'] (RPG-7 / Javelin: rebufo y el cohete o el misil volando, como los
+// del servidor a 20 Hz)]; shots: [[s, etiqueta, [camX, camY, camZ]?, [mirarX, mirarY, mirarZ]?]] (PNG
+// <name>_<etiqueta>). El avatar está en (0, 0, -3) mirando a -Z girado `yaw`; cámara por defecto: cfg.cam / cfg.at.
+window.heavyTp = async (cfg) => {
+  const { weapon = 'rocket_launcher', events = [], shots = [], yaw = 0, fov = 45 } = cfg;
+  if (tp) { world.remove(tp.root); tp = null; }
+  tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
+  tp.character = cfg.character || 'auto';
+  world.add(tp.root);
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
+  tp.setWeapon(weapon);
+  tp.setDeployLoaded?.((cfg.mag ?? 1) > 0);
+  const dt = 1 / 60;
+  let mode = 'idle', pitch = cfg.pitch ?? -0.05, reload = null;
+  fx ??= createExplosivesFx(world, () => ({ getFloorBelowY: () => 0 }));
+  fx.reset();
+  // Proyectil "del servidor" simulado (Javelin: salida suave y después sube; cohete: la curva del motor)
+  let srv = null;
+  const fwdOf = () => new THREE.Vector3(0, 0, 1).applyQuaternion(tp.root.quaternion);
+  const pngs = [];
+  const log = [];
+  const end = Math.max(0, ...shots.map((s) => s[0]), ...events.map((e) => e[0])) + dt;
+  const n = Math.ceil(end / dt);
+  for (let i = 0; i <= n; i++) {
+    const t = i * dt;
+    for (const e of events) {
+      if (e[0] < t - 1e-6 || e[0] >= t + dt - 1e-6) continue;
+      if (e[1] === 'mode') mode = e[2];
+      else if (e[1] === 'pitch') pitch = e[2];
+      else if (e[1] === 'fire') tp.triggerFireEffect(false);
+      else if (e[1] === 'reload') reload = { t0: t, ms: e[2] };
+      else if (e[1] === 'loaded') tp.setDeployLoaded?.(e[2]);
+      else if (e[1] === 'mag') tp.setDeployLoaded?.(e[2] > 0);
+      else if (e[1] === 'elev') tp.setDeployElevation?.(e[2]);
+      else if (e[1] === 'blast') {
+        const m = new THREE.Vector3(), a = new THREE.Vector3();
+        if (tp.triggerDeployBlast(m, a)) fx.launchBlast(weapon === 'tatuco' ? 'tatuco' : 'mortar', m, a);
+        srv = { type: weapon === 'tatuco' ? 'tatuco' : 'mortar', id: 77, x: m.x, y: m.y, z: m.z, vx: a.x * 24, vy: a.y * 24, vz: a.z * 24, g: 16, t: 0 };
+      } else if (e[1] === 'launch') {
+        const f = fwdOf();
+        const d = f.clone().applyAxisAngle(new THREE.Vector3(-f.z, 0, f.x).normalize(), 0).setY(Math.sin(pitch)).normalize();
+        const rp = tp.root.position;
+        const right = new THREE.Vector3(-Math.cos(tp.root.rotation.y), 0, Math.sin(tp.root.rotation.y));
+        const rear = new THREE.Vector3(rp.x, rp.y + 1.5, rp.z).addScaledVector(right, 0.18).addScaledVector(d, -0.45);
+        const type = weapon === 'javelin' ? 'javelin' : 'rocket';
+        fx.launchBlast(type, rear, d);
+        const o = new THREE.Vector3(rp.x, rp.y + 1.55, rp.z).addScaledVector(d, 0.9);
+        if (type === 'rocket') { const L = createLaunch(); predictRocketLaunch(o.clone().addScaledVector(d, -0.9), d, EXPLOSIVES.rocket, EXPLOSIVE_GRAVITY, L); L.type = 'rocket'; L.fromX = L.x; L.fromY = L.y; L.fromZ = L.z; fx.launchLocal(L); }
+        else { const J = JAVELIN_LAUNCH; srv = { type, id: 78, x: o.x, y: o.y, z: o.z, vx: d.x * J.ejectSpeed, vy: Math.sin(Math.asin(d.y) + J.ejectPitch) * J.ejectSpeed, vz: d.z * J.ejectSpeed, g: J.ejectGravity, t: 0 }; }
+      }
+    }
+    let rp = -1;
+    if (reload) {
+      rp = (t - reload.t0) * 1000 / reload.ms;
+      if (rp >= 1) { reload = null; rp = -1; }
+    }
+    tp.animate(t * 1.2, 'ground', weapon, pitch, mode, dt, false, false, false, 0, rp, null);
+    if (srv) {
+      srv.t += dt;
+      if (srv.type === 'javelin' && srv.t > JAVELIN_LAUNCH.ejectS) { srv.g = 0; const sp = Math.min(44, Math.hypot(srv.vx, srv.vy, srv.vz) + 40 * dt); const k = Math.min(1, 2.2 * dt); const n = new THREE.Vector3(srv.vx, srv.vy, srv.vz).normalize(); n.lerp(new THREE.Vector3(n.x * 0.3, 0.95, n.z * 0.3).normalize(), k).normalize(); srv.vx = n.x * sp; srv.vy = n.y * sp; srv.vz = n.z * sp; }
+      srv.x += srv.vx * dt; srv.y += srv.vy * dt - 0.5 * srv.g * dt * dt; srv.z += srv.vz * dt; srv.vy -= srv.g * dt;
+      if (i % 3 === 0) fx.syncProjectiles([[srv.id, srv.type, srv.x, srv.y, srv.z]], t * 1000);
+    }
+    fx.update(dt, t * 1000 - 100);
+    for (const s of shots) {
+      if (s[0] < t - 1e-6 || s[0] >= t + dt - 1e-6) continue;
+      const c = s[2] || cfg.cam || [2.2, 1.4, -1.2];
+      const a = s[3] || cfg.at || [0, 0.8, -3];
+      cam.fov = s[4] || fov; cam.position.set(...c); cam.up.set(0, 1, 0); cam.lookAt(...a); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+      tp.root.updateMatrixWorld(true);
+      renderer.autoClear = true; renderer.render(world, cam);
+      pngs.push([s[1], renderer.domElement.toDataURL('image/png')]);
+      const m = new THREE.Vector3();
+      const dep = tp.getDeployMuzzleWorldPosition?.(m) ? m.toArray().map((x) => +x.toFixed(3)) : null;
+      log.push({ t: +t.toFixed(3), label: s[1], deployMuzzle: dep, rp: +rp.toFixed(3) });
+    }
+  }
+  // La cámara vuelve a mirar al frente (fpShot solo la coloca)
+  cam.up.set(0, 1, 0); cam.rotation.set(0, 0, 0); cam.fov = 78; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  fx.reset();
+  return { log, pngs };
+};
+// M2 emplazada en primera persona (tarea 18, fpMount.js): el avatar con la M2 en su trípode (cuerpo oculto), la cámara en
+// el ojo tras el alza mirando por la cuna y los brazos del pack en las empuñaduras de pala. pitch (rad), reload (0..1,
+// -1 = no), fire (s tras un disparo), blend (entrada 0..1), side: además una vista de lado del artillero y sus brazos
+window.mountFp = async (cfg) => {
+  const { pitch = 0, reload = -1, blend = 1, fov = 50 } = cfg;
+  if (!tp || tp.character !== 'auto') { if (tp) world.remove(tp.root); tp = createVoxelAvatar('T', 0, false, null, 'auto'); tp.character = 'auto'; world.add(tp.root); }
+  tp.root.position.set(0, 0, -3); tp.root.rotation.set(0, Math.PI + (cfg.yaw || 0), 0);
+  tp.setWeapon('hmg_m2');
+  tp.setDeployLoaded(true);
+  tp.setMountView(true);
+  const dt = 1 / 60;
+  for (let i = 0; i < 150; i++) tp.animate(i * 0.02, 'ground', 'hmg_m2', pitch, 'deployed', dt, false, false, false, 0, reload, null);
+  if (cfg.fire !== undefined) { tp.triggerFireEffect(false); for (let i = 0; i < Math.round(cfg.fire * 60); i++) tp.animate(i * 0.02, 'ground', 'hmg_m2', pitch, 'deployed', dt, false, false, false, 0, reload, null); }
+  tp.root.updateMatrixWorld(true);
+  const prop = tp.getTripodProp();
+  const eye = new THREE.Vector3();
+  if (!prop || !tp.getMountSight(eye)) return { error: 'sin trípode' };
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(prop.userData.cradle.getWorldQuaternion(new THREE.Quaternion()));
+  cam.fov = fov; cam.up.set(0, 1, 0); cam.position.copy(eye); cam.lookAt(eye.clone().add(fwd)); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  await rig.ensurePackArms();
+  rig.setWeapon('hmg_m2', true);
+  const info2 = { visible: true, state: 'ground', mount: { prop, blend, reloading: reload >= 0 }, driveCamera: cam, aimingZoom: true };
+  for (let i = 0; i < 30; i++) rig.update(dt, info2);
+  const pngs = [];
+  renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer);
+  pngs.push(['fp', renderer.domElement.toDataURL('image/png')]);
+  if (cfg.side) {
+    // De lado (el cuerpo oculto, solo el arma; los brazos del viewmodel van en la cámara: se dibujan en su sitio del mundo
+    // pasando la escena del viewmodel con la cámara del juego como padre)
+    tp.setMountView(false);
+    for (let i = 0; i < 2; i++) tp.animate(i * 0.02, 'ground', 'hmg_m2', pitch, 'deployed', dt, false, false, false, 0, reload, null);
+    const side = new THREE.PerspectiveCamera(40, W / H, 0.05, 100);
+    side.position.copy(eye).add(new THREE.Vector3(1.8, 0.3, 0.6)); side.lookAt(eye.clone().addScaledVector(fwd, 0.4)); side.updateMatrixWorld();
+    renderer.autoClear = true; renderer.render(world, side);
+    pngs.push(['tp', renderer.domElement.toDataURL('image/png')]);
+    tp.setMountView(true);
+  }
+  // La cámara vuelve a mirar al frente
+  cam.up.set(0, 1, 0); cam.rotation.set(0, 0, 0); cam.fov = 78; cam.position.set(0, 1.62, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  return { eye: eye.toArray().map((x) => +x.toFixed(3)), fwd: fwd.toArray().map((x) => +x.toFixed(3)), pngs };
+};
+window.evalShot = async (cfg) => (0, eval)(cfg.code);
 window.ready = true;
 </script></body></html>

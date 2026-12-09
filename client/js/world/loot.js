@@ -3,15 +3,23 @@
 
 import * as THREE from 'three';
 import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
-import { LOOT_TYPES } from '/shared/mapData.js';
+import { LOOT_TYPES, WEAPONS } from '/shared/mapData.js';
+import { weaponHeldInGroup } from '/shared/weaponGroups.js';
 import { SIGHTS, sightIdFromLootType } from '/shared/sights.js';
 import { createDetailedWeaponMesh } from '../player/weapons.js';
 import { createCocoraModel, ERA_WEAPON_MODEL, markSharedCocoraResource } from './cocoraAssets.js';
-import { createWeaponVariantMesh } from '../player/weaponVariants.js';
-import { getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVariants.js';
+import { measureWeapon } from '../player/weaponAnchors.js';
+import { withTempBoundsTrees } from './raycastAccel.js';
+import { setIronSightsFolded } from '../player/ironSights.js';
+import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
+import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
+import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
+import { runSliced } from '../core/slicedWork.js';
 import { keyHint } from '../core/settings.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
+import { REGALOS } from '/shared/regalos.data.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -23,11 +31,40 @@ function lootPhase(type) {
   return h / 1000;
 }
 
+/** Modelos de regalo, en el mismo orden que el servidor (item.model es el índice). */
+const GIFT_KEYS = Object.keys(REGALOS);
+/** Salto de los objetos al abrir un regalo: duración (s) y altura máxima (m). */
+const GIFT_HOP_TIME = 0.6;
+const GIFT_HOP_HEIGHT = 1.3;
+
+/** Brillo suave en el suelo bajo cada objeto: diámetro (m). Resalta el objeto sin taparlo (va por debajo). */
+const LOOT_GLOW_SIZE = 1.7;
+let _glowTex = null;
+function lootGlowTexture() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grd.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  grd.addColorStop(0.6, 'rgba(255,255,255,0.18)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  _glowTex = new THREE.CanvasTexture(c);
+  _glowTex.colorSpace = THREE.SRGBColorSpace;
+  markSharedCocoraResource(_glowTex);
+  return _glowTex;
+}
+
 /** Tipo de botín no-arma -> modelo GLB de client/assets/models/loot. */
-const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', crate: 'military_crate' };
+const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', crate: 'military_crate', drone_atlas: 'dron_atlas', drone_halcon: 'dron_halcon' };
+/** Drones en el suelo: a escala de juguete para que se vean como objeto (el Halcón mide 20 m de envergadura). */
+const LOOT_MODEL_SCALE = { drone_atlas: 0.75, drone_halcon: 0.09 };
 
 // Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
-const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable', 'crate']);
+const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable', 'crate', 'drone_atlas', 'drone_halcon']);
 const BEAM_HEIGHT = 9;
 let _beamGeo = null;
 const _beamMats = new Map();
@@ -62,8 +99,97 @@ function lootWeaponScale(type) {
 /** Nombre del objeto concreto: el de su variante (p. ej. «Granada de humo M18») o el del tipo de botín. */
 export function lootItemLabel(item) {
   if (item.type === 'crate') return item.ownerName ? `caja de ${item.ownerName}` : item.airdrop ? 'paquete de suministros' : 'caja militar';
+  if (item.type === 'gift') return 'regalo';
   const variant = item.variant ? getWeaponVariant(lootSlot(item.type), item.variant) : null;
-  return variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
+  const base = variant ? variant.label : (LOOT_TYPES[item.type] || LOOT_TYPES.ammo).label;
+  // Arma con accesorios montados: "Carabina M4 + Mira 3x + silenciador"
+  const onWeapon = Object.hasOwn(WEAPON_VARIANTS, lootSlot(item.type));
+  if (!onWeapon) return base;
+  const sight = item.sight && SIGHTS[item.sight] ? ` + ${SIGHTS[item.sight].short}` : '';
+  return base + sight + (item.suppressor ? ' + silenciador' : '');
+}
+
+// Puntos de montaje de mira y boca del cañón por modelo de arma (se miden una vez)
+const _lootAnchors = new Map();
+const _lootBore = new Map();
+const _lootScale = new THREE.Vector3();
+
+/**
+ * Accesorios que trae montados un arma del suelo (item.sight / item.suppressor), a tamaño real sobre el modelo aún
+ * sin escalar (luego crecen con él). La retícula no se dibuja en el suelo (su vidrio depende del ojo de quien apunta).
+ */
+export function mountLootAttachments(model, slot, modelKey, item) {
+  model.updateWorldMatrix(true, true);
+  const k = 1 / (model.getWorldScale(_lootScale).x || 1);
+  const spec = item.sight ? SIGHTS[item.sight] : null;
+  // El francotirador trae su óptica de fábrica: la nocturna solo se nombra
+  if (spec && slot !== 'sniper') {
+    // Con árboles de cajas temporales (raycastAccel.js): con rayos contra cada triángulo, las armas con mira del suelo
+    // congelaban 3-5 s el principio de la partida en la Iris Xe (medido, tarea 14b)
+    if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, withTempBoundsTrees(model, () => measureWeapon(model, slot)));
+    const a = _lootAnchors.get(modelKey);
+    const obj = a ? createMountedOptic(spec) : null;
+    if (obj) {
+      obj.traverse((o) => {
+        if (o.userData?.isReticle) o.visible = false;
+      });
+      obj.scale.setScalar(k);
+      // Asiento como en mano (opticMount.js, tarea 7): la M249 sobre el riel de su asa y el AK-47 y la escopeta con su
+      // montura, sin hundirse ni flotar sobre el lomo real del arma; el resto, en el riel medido como siempre
+      // (los asientos van por variante de nuestro modelo: sin variante, la de la ranura; nunca los de los packs)
+      const seatKey = String(modelKey).startsWith('glb:') ? modelKey : DEFAULT_WEAPON_SKINS[slot] || '';
+      const seat = opticSeat(seatKey, obj.userData.rear || 0);
+      obj.position.set(a.sightX, a.sightTop + (seat.lift + (obj.userData.below || 0)) * k, a.mountZ + seat.along * k);
+      model.add(obj);
+      const mount = seat.mount ? createOpticMount(seat.mount) : null;
+      if (mount) {
+        // Geometría y material compartidos por todas las monturas: que no se liberen con el arma del suelo
+        markSharedCocoraResource(mount.geometry);
+        markSharedCocoraResource(mount.material);
+        mount.scale.setScalar(k);
+        mount.position.set(a.sightX, a.sightTop + seatBase(seatKey) * k, a.mountZ);
+        model.add(mount);
+      }
+      setIronSightsFolded(model, true);
+    }
+  }
+  if (item.suppressor) {
+    if (!_lootBore.has(modelKey)) _lootBore.set(modelKey, measureBoreFront(model));
+    const front = _lootBore.get(modelKey);
+    if (front) {
+      const sup = createSuppressorModel(slot);
+      sup.scale.multiplyScalar(k);
+      sup.position.set(front.x, front.y, front.z - 0.01 * k);
+      model.add(sup);
+    }
+  }
+}
+
+/** Las miras y el silenciador sueltos se ven a este múltiplo de su tamaño real (una mira de 6 cm no se encuentra). */
+const LOOT_ATTACHMENT_SCALE = 2.2;
+
+/**
+ * Mira o silenciador suelto en el suelo: la misma pieza que se monta en el arma (GLB CC0 si cargó, si no la de código),
+ * agrandada para que se vea. La mira sin retícula (su vidrio depende del ojo de quien apunta). null = respaldo procedural.
+ * @param {string} type tipo de botín (sight_<id> | suppressor)
+ */
+export function createLootAttachmentModel(type) {
+  const sightId = sightIdFromLootType(type);
+  /** @type {THREE.Object3D | null} */
+  let obj = null;
+  if (sightId && SIGHTS[sightId]) {
+    obj = createMountedOptic(SIGHTS[sightId]);
+    obj?.traverse((o) => {
+      if (o.userData?.isReticle) o.visible = false;
+    });
+  } else if (type === 'suppressor') {
+    obj = createSuppressorModel('assault_rifle');
+  }
+  if (!obj) return null;
+  const holder = new THREE.Group();
+  obj.scale.multiplyScalar(LOOT_ATTACHMENT_SCALE);
+  holder.add(obj);
+  return holder;
 }
 
 // Representación procedural anterior (respaldo si un GLB no cargó)
@@ -112,6 +238,27 @@ function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, f
     ring.position.set(-0.17, 0.05, 0);
     realShape.add(tube, ring);
     highlightMeshes.push(bodyMat, ringMat);
+  } else if (type === 'armor') {
+    // Chaleco antibalas tumbado: placa frontal gris acero, hombreras, bolsillos y una franja que brilla
+    const vestMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.75, metalness: 0.15, emissive: accentColor, emissiveIntensity: 0.18 });
+    const plateMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.4, metalness: 0.6, emissive: accentColor, emissiveIntensity: 0.3 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.85 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, 0.5), vestMat);
+    body.position.y = 0.05;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.32), plateMat);
+    plate.position.set(0, 0.105, 0.02);
+    realShape.add(body, plate);
+    for (const sx of [-0.14, 0.14]) {
+      const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.14), strapMat);
+      shoulder.position.set(sx, 0.08, -0.27);
+      realShape.add(shoulder);
+    }
+    for (const px of [-0.13, 0, 0.13]) {
+      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.09), strapMat);
+      pouch.position.set(px, 0.12, 0.21);
+      realShape.add(pouch);
+    }
+    highlightMeshes.push(vestMat, plateMat);
   } else if (type === 'medkit') {
     const extMed = createExternalMedkitLootMesh();
     realShape.add(extMed.group);
@@ -168,7 +315,10 @@ export const lootMethods = {
     if (!this._lootSharedState) {
       const ringGeo = new THREE.RingGeometry(0.28, 0.46, 18);
       this.sharedGeometries.add(ringGeo);
-      this._lootSharedState = { ringGeo, rings: new Map(), lit: new Map() };
+      const glowGeo = new THREE.PlaneGeometry(LOOT_GLOW_SIZE, LOOT_GLOW_SIZE);
+      glowGeo.rotateX(-Math.PI / 2);
+      this.sharedGeometries.add(glowGeo);
+      this._lootSharedState = { ringGeo, glowGeo, rings: new Map(), glows: new Map(), lit: new Map(), hops: new Map() };
     }
     return this._lootSharedState;
   },
@@ -187,6 +337,27 @@ export const lootMethods = {
       this.sharedMaterials.add(mat);
       entry = { mat, phase: lootPhase(type) };
       st.rings.set(type, entry);
+    }
+    return entry.mat;
+  },
+
+  /** Brillo suave del suelo (aditivo, sin escribir profundidad) compartido por tipo de botín. */
+  _lootGlowMaterial(type, color) {
+    const st = this._lootShared();
+    let entry = st.glows.get(type);
+    if (!entry) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: lootGlowTexture(),
+        color,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false
+      });
+      this.sharedMaterials.add(mat);
+      entry = { mat, phase: lootPhase(type) };
+      st.glows.set(type, entry);
     }
     return entry.mat;
   },
@@ -212,16 +383,59 @@ export const lootMethods = {
     if (!st) return;
     for (const e of st.lit.values()) e.mat.emissiveIntensity = 0.20 + Math.sin(timeSec * 3.6 + e.phase) * 0.10;
     for (const e of st.rings.values()) e.mat.opacity = 0.28 + Math.sin(timeSec * 3.6 + e.phase) * 0.16;
+    for (const e of st.glows.values()) e.mat.opacity = 0.42 + Math.sin(timeSec * 2.4 + e.phase) * 0.14;
+    this._updateLootHops();
   },
 
   syncLoot(items) {
+    this._clearLoot();
+    this.addLootItems(items);
+  },
+
+  /** Quita todo el botín (y deja a medias una sincronización por tramos en curso). */
+  _clearLoot() {
+    this._lootSyncToken = (this._lootSyncToken || 0) + 1;
+    this._lootPending = null;
     for (const obj of this.lootMeshes.values()) {
       this.lootGroup.remove(obj);
       this.disposeObjectTree(obj);
     }
     this.lootMeshes.clear();
     this.lootItemsData.clear();
-    this.addLootItems(items);
+  },
+
+  /**
+   * Como syncLoot, pero los modelos se crean en tramos de ~16 ms por fotograma (core/slicedWork.js): al empezar la partida
+   * crear todo el botín (cientos de modelos, armas con mira montada) en un fotograma congelaba ~0.6 s el clic de práctica en la
+   * Iris Xe.
+   * Los datos (lootItemsData: recoger, cajas, minimapa) quedan completos ya; solo los modelos llegan en los fotogramas
+   * siguientes (main.js no dibuja la escena hasta tenerlos, gpuReady). Lo recogido mientras tanto no se crea
+   * (removeLootItem); otra sincronización la deja a medias. Al terminar, el estado es el mismo que con syncLoot.
+   * @param {any[]} items
+   * @returns {Promise<boolean>} true si se crearon todos (false = la reemplazó otra)
+   */
+  syncLootSliced(items) {
+    this._clearLoot();
+    const token = this._lootSyncToken;
+    const pending = new Set();
+    for (const item of items) {
+      this.lootItemsData.set(item.id, item);
+      pending.add(item.id);
+    }
+    this._lootPending = pending;
+    const one = [null];
+    return runSliced(
+      items,
+      (item) => {
+        pending.delete(item.id);
+        one[0] = item;
+        this.addLootItems(one);
+      },
+      { budgetMs: 16, cancelled: () => token !== this._lootSyncToken, skip: (item) => !pending.has(item.id) }
+    ).then((ok) => {
+      if (ok) this._lootPending = null;
+      return ok;
+    });
   },
 
   addLootItems(items) {
@@ -245,6 +459,12 @@ export const lootMethods = {
 
       const root = new THREE.Group();
       root.position.set(item.x, item.y, item.z);
+      if (item.type === 'gift') {
+        this._buildGift(root, item);
+        this.lootGroup.add(root);
+        this.lootMeshes.set(item.id, root);
+        continue;
+      }
 
       // Halo brillante suave en el suelo para identificar el objeto claramente (geometría y material compartidos)
       const ringMat = this._lootRingMaterial(item.type, spec.color);
@@ -259,10 +479,16 @@ export const lootMethods = {
         slopeHolder.quaternion.setFromUnitVectors(_yAxis, slopeNorm);
       }
       slopeHolder.add(glowRing);
+      // Brillo suave alrededor, por debajo del objeto (no lo tapa)
+      const glow = new THREE.Mesh(this._lootShared().glowGeo, this._lootGlowMaterial(item.type, spec.color));
+      glow.position.y = 0.02;
+      glow.renderOrder = 1;
+      glow.raycast = () => {};
+      slopeHolder.add(glow);
       root.add(slopeHolder);
       if (SPECIAL_LOOT.has(item.type)) {
         // Rojo para las armas pesadas, naranja para los explosivos, verde para las cajas militares
-        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : item.type === 'crate' ? '#a3e635' : '#ef4444'));
+        root.add(createLootBeam(item.type === 'throwable' ? '#fb923c' : item.type === 'crate' ? '#a3e635' : item.type.startsWith('drone_') ? '#38bdf8' : '#ef4444'));
       }
 
       const realShape = new THREE.Group();
@@ -274,28 +500,32 @@ export const lootMethods = {
       const isWeapon = Object.hasOwn(WEAPON_VARIANTS, lootSlot(item.type));
       let eraModel;
       if (isWeapon) {
-        // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla
-        eraModel = item.variant
-          ? createWeaponVariantMesh(lootSlot(item.type), item.variant)
-          : createCocoraModel(ERA_WEAPON_MODEL[item.type]);
+        // Arma con el modelo exacto que trae este botín (la variante): la que se verá en la mano al recogerla.
+        // Sin variante (botín de animales, p. ej.) se usa la de fábrica, con su telescópica montada
+        eraModel = createWeaponVariantMesh(lootSlot(item.type), item.variant);
       } else if (sightIdFromLootType(item.type) || item.type === 'suppressor') {
-        eraModel = null; // las miras y el silenciador usan la forma procedural de abajo
+        // Miras y silenciador sueltos: la misma pieza que se monta en el arma
+        eraModel = createLootAttachmentModel(item.type);
+      } else if (item.type === 'armor') {
+        eraModel = null; // el chaleco usa la forma procedural de abajo
       } else {
         eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
       }
       if (eraModel) {
         if (isWeapon) {
+          if (item.sight || item.suppressor) mountLootAttachments(eraModel, lootSlot(item.type), item.variant || item.type, item);
           // Arma tumbada de lado sobre el suelo
           eraModel.scale.multiplyScalar(lootWeaponScale(item.type));
           eraModel.rotation.z = Math.PI / 2 - 0.12;
           if (eraModel.userData.muzzleFlash) eraModel.userData.muzzleFlash.removeFromParent();
         }
         // Material con brillo compartido por modelo y tipo (pulsa en updateSharedLootPulse, una vez por fotograma)
-        const litKey = item.variant || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
+        const litKey = (isWeapon && (item.variant || DEFAULT_WEAPON_SKINS[lootSlot(item.type)])) || ERA_WEAPON_MODEL[item.type] || LOOT_MODEL[item.type] || 'ammo_box';
         eraModel.traverse((child) => {
           if (!child.isMesh || !child.material?.emissive) return;
           child.material = this._lootLitMaterial(litKey, item.type, child.material, accentColor);
         });
+        if (LOOT_MODEL_SCALE[item.type]) eraModel.scale.multiplyScalar(LOOT_MODEL_SCALE[item.type]);
         realShape.add(eraModel);
       } else {
         addProceduralLootShape(item.type, realShape, highlightMeshes, accentColor, firearmIds);
@@ -314,10 +544,72 @@ export const lootMethods = {
 
       this.lootGroup.add(root);
       this.lootMeshes.set(item.id, root);
+      // Sale de un regalo que se acaba de abrir: salta desde el regalo hasta su sitio
+      const gift = item.fromGift ? this.lootItemsData.get(item.fromGift) : null;
+      if (gift) {
+        this._lootShared().hops.set(item.id, { root, from: new THREE.Vector3(gift.x, gift.y + 0.6, gift.z), to: root.position.clone(), t0: performance.now() });
+        root.position.set(gift.x, gift.y + 0.6, gift.z);
+      }
+    }
+  },
+
+  /** Regalo: cerrado (armado) o abierto (las piezas desarmadas en el piso), con un brillo dorado suave. */
+  _buildGift(root, item) {
+    const key = GIFT_KEYS[item.model % Math.max(1, GIFT_KEYS.length)] || GIFT_KEYS[0];
+    root.userData.giftKey = key;
+    const holder = new THREE.Group();
+    holder.rotation.y = item.rotY || 0;
+    const model = key ? createCocoraModel(item.opened ? `${key}_abierto` : key) : null;
+    if (model) holder.add(model);
+    else {
+      // Respaldo si el modelo no cargó: una caja roja con cinta dorada
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.6 }));
+      box.position.y = 0.4;
+      holder.add(box);
+    }
+    if (!item.opened) {
+      const glow = new THREE.Mesh(this._lootShared().glowGeo, this._lootGlowMaterial('gift', LOOT_TYPES.gift.color));
+      glow.scale.setScalar(1.3);
+      glow.position.y = 0.02;
+      glow.renderOrder = 1;
+      glow.raycast = () => {};
+      holder.add(glow);
+    }
+    root.add(holder);
+    root.userData.giftHolder = holder;
+  },
+
+  /** Un regalo se abrió: pasa al modelo desarmado (sus objetos llegan aparte y saltan desde aquí). */
+  openGiftVisual(lootId) {
+    const item = this.lootItemsData.get(lootId);
+    const root = this.lootMeshes.get(lootId);
+    if (!item) return;
+    // Con el botín creándose por tramos (syncLootSliced) el modelo puede no estar aún: se creará ya abierto
+    item.opened = true;
+    if (!root) return;
+    const old = root.userData.giftHolder;
+    if (old) {
+      root.remove(old);
+      this.disposeObjectTree(old);
+    }
+    this._buildGift(root, item);
+  },
+
+  /** Salto de los objetos que salen de un regalo (parábola de GIFT_HOP_TIME s). */
+  _updateLootHops() {
+    const hops = this._lootSharedState?.hops;
+    if (!hops?.size) return;
+    const now = performance.now();
+    for (const [id, h] of hops) {
+      const t = Math.min(1, (now - h.t0) / (GIFT_HOP_TIME * 1000));
+      h.root.position.lerpVectors(h.from, h.to, t);
+      h.root.position.y += Math.sin(t * Math.PI) * GIFT_HOP_HEIGHT;
+      if (t >= 1 || !h.root.parent) hops.delete(id);
     }
   },
 
   removeLootItem(lootId) {
+    this._lootPending?.delete(lootId); // aún sin modelo (syncLootSliced): ya no se crea
     const obj = this.lootMeshes.get(lootId);
     if (obj) {
       this.lootGroup.remove(obj);
@@ -340,6 +632,7 @@ export const lootMethods = {
     let bestLootItem = null;
 
     for (const item of this.lootItemsData.values()) {
+      if (item.type === 'gift' && item.opened) continue; // regalo abierto: solo decorado
       const dx = item.x - px;
       const dz = item.z - pz;
       const horiz = Math.hypot(dx, dz);
@@ -402,7 +695,10 @@ export const lootMethods = {
     if (bestLootItem) {
       out.kind = 'loot';
       out.id = bestLootItem.id;
-      out.promptText = `${interactTag} ${bestLootItem.type === 'crate' ? 'ABRIR' : 'RECOGER'} ${lootItemLabel(bestLootItem).toUpperCase()}`;
+      // Arma de un grupo que ya se lleva (shared/weaponGroups.js): se cambia, la que se lleva cae al suelo
+      const held = this.lootHolder ? weaponHeldInGroup(this.lootHolder, bestLootItem.type) : null;
+      const verb = bestLootItem.type === 'crate' || bestLootItem.type === 'gift' ? 'ABRIR' : held ? `CAMBIAR ${(WEAPONS[held]?.name || held).toUpperCase()} POR` : 'RECOGER';
+      out.promptText = `${interactTag} ${verb} ${lootItemLabel(bestLootItem).toUpperCase()}`;
       return out;
     }
 

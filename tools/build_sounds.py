@@ -126,6 +126,7 @@ def master_sheet():
 
 
 def build_weapons(manifest):
+    """OBSOLETO (no se llama): los disparos los genera tools/build_weapon_sounds.mjs."""
     desc = master_sheet()
     for weapon, folders in WEAPONS.items():
         near, far = [], []
@@ -200,12 +201,33 @@ def build_water_and_ambience(manifest):
 
 def main():
     if os.path.isdir(OUT):
-        for sub in ('shots', 'explosions', 'melee', 'water', 'ambient', 'plane'):
+        # shots/ NO: los disparos los genera tools/build_weapon_sounds.mjs (FLAC 48 kHz, ver CREDITOS.md)
+        for sub in ('explosions', 'melee', 'water', 'ambient', 'plane'):
             shutil.rmtree(os.path.join(OUT, sub), ignore_errors=True)
     manifest = {'samples': {}}
-    build_weapons(manifest)
+    # Se conservan las entradas shot_* y sus ganancias de mezcla del manifiesto actual (build_weapons quedó obsoleto:
+    # escribía disparos viejos a 32 kHz promediando los dos micrófonos; ya no se llama) y los efectos de sfx/ con sus
+    # alias (tools/build_sfx.mjs: mandan sobre las tomas viejas que escribe build_combat)
+    manifest_path = os.path.join(OUT, 'manifest.json')
+    prev = {}
+    keep = {}
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, encoding='utf-8') as fh:
+            prev = json.load(fh)
+        keep = {k: v for k, v in prev.get('samples', {}).items() if k.startswith('shot_') or any(f.startswith('sfx/') for f in v)}
+        manifest['samples'].update(keep)
+        if prev.get('gains'):
+            manifest['gains'] = prev['gains']
     build_combat(manifest)
     build_water_and_ambience(manifest)
+    manifest['samples'].update(keep)
+    for alias in prev.get('aliases', {}):
+        manifest['samples'].pop(alias, None)
+    if prev.get('aliases'):
+        manifest['aliases'] = prev['aliases']
+    # Retirados (ahora piezas o alias de sfx/): no vuelven. Después de este script, `node tools/build_sfx.mjs`.
+    for name in ('reload_pistol', 'reload_rifle', 'reload_smg', 'reload_shotgun'):
+        manifest['samples'].pop(name, None)
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as fh:
         json.dump(manifest, fh, indent=1, ensure_ascii=False)
     total = 0

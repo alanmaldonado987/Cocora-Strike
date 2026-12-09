@@ -19,3 +19,7 @@ Modelos 3D/Sonidos (descargas)/
 
 # Salidas intermedias de Meshy (el personaje final va en client/assets/models/characters)
 meshy_output/
+
+# Restos de trabajo (scripts y carpetas temporales de las herramientas)
+tools/_tmp_*
+.scratch/

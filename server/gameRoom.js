@@ -59,6 +59,9 @@ import { teamsMethods } from './room/teams.js';
 import { vehiclesMethods } from './room/vehicles.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
+import { placedExplosivesMethods } from './room/placedExplosives.js';
+import { dronesMethods } from './room/drones.js';
+import { bridgesMethods } from './room/bridges.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -190,6 +193,7 @@ export class GameRoom {
       spectating: false,
       hp: 100,
       maxHp: 100,
+      armor: 0, // blindaje (0..ARMOR_MAX, shared/armor.js): absorbe balas al cuerpo
       breath: SWIM_CONFIG.maxBreath, // aliento para nadar; a 0 empieza a ahogarse
       throwables: {}, // explosivos lanzables que lleva: { idDeVariante: cantidad }
       team: null, // bando en una partida del modo Equipos ('A' | 'B'); null en Battle Royale
@@ -344,18 +348,24 @@ export class GameRoom {
         const itemType = p.healingItem;
         p.healingUntil = 0;
         p.healingItem = null;
+        // Práctica (campo de entrenamiento): las curas no se gastan, como la munición y los explosivos
+        const keepItems = this.practice && !p.isBot;
         if (itemType === 'bandage' && p.bandages > 0 && p.hp < p.maxHp) {
-          p.bandages -= 1;
+          if (!keepItems) p.bandages -= 1;
           p.hp = Math.min(p.maxHp, p.hp + LOOT_TYPES.bandage.heal);
           if (!p.isBot) {
             this.io.to(p.id).emit(S2C.PLAYER_HEALED, { hp: p.hp, medkits: p.medkits, bandages: p.bandages, itemType: 'bandage' });
           }
         } else if (itemType === 'medkit' && p.medkits > 0 && p.hp < p.maxHp) {
-          p.medkits -= 1;
+          if (!keepItems) p.medkits -= 1;
           p.hp = Math.min(p.maxHp, p.hp + LOOT_TYPES.medkit.heal);
           if (!p.isBot) {
             this.io.to(p.id).emit(S2C.PLAYER_HEALED, { hp: p.hp, medkits: p.medkits, bandages: p.bandages, itemType: 'medkit' });
           }
+        } else if (!p.isBot) {
+          // Terminó sin efecto (vida ya llena o sin el objeto): se avisa como cancelada para que el cliente
+          // deje de curarse (animación, barra y paso lento) en vez de quedarse esperando
+          this.io.to(p.id).emit(S2C.HEAL_CANCELLED, { playerId: p.id });
         }
       }
 
@@ -369,7 +379,7 @@ export class GameRoom {
           // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
           if (item.droppedBy === p.id) continue;
           const shouldAuto =
-            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate');
+            Boolean(spec.autoPickup) || p.isBot || (p.equipped === 'fists' && item.type !== 'melee' && item.type !== 'crate' && item.type !== 'gift');
           if (shouldAuto && this.canPlayerReachLoot(p, item, false)) {
             this.applyLootToPlayer(p, item);
           }
@@ -381,6 +391,7 @@ export class GameRoom {
       } else {
         // Movimiento de los humanos a ritmo fijo: 3 pasos de 1/60 s por tick (ver handlePlayerInput)
         this.runQueuedInputSteps(p);
+        this.updateEmote(p, now);
         if (p.alive && p.state === PLAYER_STATE.GROUND) {
           applyEntitySeparation(p, allParticipants, PLAYER_RADIUS, TICK_DT, this.map);
         }
@@ -407,6 +418,7 @@ export class GameRoom {
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
+    this.updateDrones(TICK_DT, now);
 
     const tickTime = this.tickTimeMs(now);
     this.recordPositionHistory(tickTime);
@@ -436,7 +448,9 @@ export class GameRoom {
         dps: this.storm.dps
       },
       aliveCount: this.getAliveCount(),
-      projectiles: this.serializeProjectiles()
+      projectiles: this.serializeProjectiles(),
+      // Claymores plantadas y C4 pegados (el códec solo reenvía la lista al cambiar o en el fotograma clave)
+      placed: this.serializePlaced()
     }));
   }
 
@@ -449,12 +463,14 @@ export class GameRoom {
         name: p.name,
         isBot: p.isBot,
         isDummy: p.isDummy || undefined,
+        emote: p.emote || '',
         colorIdx: p.colorIdx,
         seatIndex: p.seatIndex || 0,
         cabinProgress: quantize(p.cabinProgress || 0, 3),
         alive: p.alive,
         hp: p.hp,
         maxHp: p.maxHp,
+        armor: p.armor || 0,
         kills: p.kills,
         state: p.state,
         x: quantize(p.x, 3),
@@ -484,13 +500,16 @@ export class GameRoom {
         weaponSkins: p.weaponSkins,
         character: p.loadout?.character || 'auto',
         team: p.team || null,
-        reviving: Boolean(p.reviving),
+        // Modo Equipos: id del compañero que reanima (o null): sus manos van a su pecho (client reviveTarget.js)
+        reviving: p.reviving?.targetId ?? null,
         parachute: p.loadout?.parachute || 'auto',
         vehicleId: p.vehicleId || null,
         seat: p.vehicleId ? p.seat : -1,
         throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
-        unlockedWeapons: serializeUnlockedWeapons(p.weapons)
+        unlockedWeapons: serializeUnlockedWeapons(p.weapons),
+        // Miras y silenciador (el cliente los sincroniza al empezar la partida o la ronda)
+        attachments: p.attachments || {}
       };
     }
     return out;
@@ -511,6 +530,9 @@ Object.assign(
   lagCompensationMethods,
   swimmingMethods,
   explosivesMethods,
+  placedExplosivesMethods,
+  dronesMethods,
+  bridgesMethods,
   dummiesMethods,
   teamsMethods,
   vehiclesMethods

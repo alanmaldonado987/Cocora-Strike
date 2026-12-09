@@ -60,11 +60,12 @@ const _ev = createVehicleEvents();
 /** Práctica: un vehículo de cada tipo junto a la plaza de Salento. */
 // Mirando hacia la plaza (−X): detrás quedan las casas del costado este
 const PRACTICE_EXTRA = [
-  { type: 'hummer', dx: 14, dz: -6, heading: -Math.PI / 2 },
-  { type: 'moto', dx: 14, dz: 2, heading: -Math.PI / 2 },
-  { type: 'bicycle', dx: 14, dz: 7, heading: -Math.PI / 2 },
-  // Helicóptero en el claro al oeste de la plaza (despejado en cualquier semilla: test/helicopter.test.js)
-  { type: 'helicopter', dx: -8, dz: 8, heading: 0 }
+  // Al borde de la plaza de Salento: en el centro está el árbol de Navidad gigante (ramas y raíces hasta ~36 m)
+  { type: 'hummer', dx: -6, dz: 39, heading: -Math.PI / 2 },
+  { type: 'moto', dx: 2, dz: 39, heading: -Math.PI / 2 },
+  { type: 'bicycle', dx: 7, dz: 39, heading: -Math.PI / 2 },
+  // Helicóptero en el claro al suroeste de la plaza (despejado en cualquier semilla: test/helicopter.test.js)
+  { type: 'helicopter', dx: -34, dz: -34, heading: 0 }
 ];
 
 /** Distancia horizontal del punto (x, z) a la carrocería (círculos del cuerpo) del vehículo. */
@@ -80,11 +81,12 @@ function distanceToBody(veh, x, z) {
 /**
  * Rayo contra la carrocería del vehículo (cajas de su tipo, orientadas con rumbo, cabeceo y alabeo).
  * window: asiento cuya ventana atravesó (lados, parabrisas o luneta de la cabina acristalada), o −1 (carrocería/techo).
+ * face: eje de la cara de entrada (0 x, 1 y, 2 z, en ejes del vehículo) y faceSign su sentido (normal hacia fuera).
  * @param {{ type: string, x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
  * @param {{ x: number, y: number, z: number }} origin
  * @param {{ x: number, y: number, z: number }} dir unitaria
  * @param {number} maxDist
- * @returns {{ dist: number, point: { x: number, y: number, z: number }, window: number } | null}
+ * @returns {{ dist: number, point: { x: number, y: number, z: number }, window: number, face: number, faceSign: number } | null}
  */
 export function rayHitsVehicle(veh, origin, dir, maxDist) {
   const t = VEHICLE_TYPES[veh.type];
@@ -126,7 +128,9 @@ export function rayHitsVehicle(veh, origin, dir, maxDist) {
     best = {
       dist: tmin,
       point: { x: origin.x + dir.x * tmin, y: origin.y + dir.y * tmin, z: origin.z + dir.z * tmin },
-      window
+      window,
+      face,
+      faceSign: d[face] > 0 ? -1 : 1 // la cara de entrada mira contra el rayo
     };
   }
   return best;
@@ -224,6 +228,8 @@ export const vehiclesMethods = {
         const r = resolveSlidingHorizontal(this.map, cx, y + 0.07, cz, c.r + 0.3, t.height);
         if (Math.hypot(r.x - cx, r.z - cz) > 0.01) return false;
       }
+      // Helicóptero: nada alto (árbol, palma, muro) bajo el disco del rotor, con 2,4 m de margen
+      if (t.flight?.rotorRadius && !this.rotorClear(px, pz, y, t.flight.rotorRadius + 2.4)) return false;
       return this.map.getSlopeAt(px, pz) < 0.35;
     };
     if (free(x, z)) return { x, z };
@@ -236,6 +242,18 @@ export const vehiclesMethods = {
       }
     }
     return { x, z };
+  },
+
+  /** ¿Ningún colisionador de más de 1 m sobre el suelo `y` a menos de `radius` (en planta) de (x, z)? */
+  rotorClear(x, z, y, radius) {
+    for (const c of this.map.colliders.queryNear(x, z, radius + 2)) {
+      if (c.enabled === false || (c.maxY ?? Infinity) <= y + 1) continue;
+      const cx = c.x ?? (c.minX + c.maxX) / 2;
+      const cz = c.z ?? (c.minZ + c.maxZ) / 2;
+      const r = c.r ?? Math.hypot((c.maxX - c.minX) / 2, (c.maxZ - c.minZ) / 2);
+      if (Math.hypot(cx - x, cz - z) - r < radius) return false;
+    }
+    return true;
   },
 
   /**
@@ -523,6 +541,7 @@ export const vehiclesMethods = {
     p.reloadingUntil = 0;
     p.reloadWeapon = null;
     if (p.healingUntil > 0) this.cancelHealForPlayer?.(p);
+    if (p.emote) this.stopEmote?.(p); // subirse corta el baile
     this.placeInSeat(p, veh, seat);
     return true;
   },

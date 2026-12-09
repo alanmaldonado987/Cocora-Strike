@@ -352,3 +352,12 @@ test('teamMode: los vehículos se reponen en cada ronda (y nadie sigue sentado)'
     assert.equal(a.vehicleId, null);
   });
 });
+
+test('teamMode: «Mapa completo» usa todo el valle con las bases en lados opuestos', () => {
+  assert.equal(sanitizeTeamConfig({ zone: 'full' }).zone, 'full');
+  const { room } = teamRoom({ zone: 'full', stormCloseSec: 0 });
+  const { A, B } = room.teamMatch.bases;
+  assert.ok(Math.hypot(A.x - B.x, A.z - B.z) > 250, 'bases bien separadas');
+  for (const b of [A, B]) assert.ok(Math.abs(b.x) < 300 && Math.abs(b.z) < 300, 'bases dentro del mapa');
+  assert.equal(room.storm.radius, ZONE_SIZES.full.radius);
+});

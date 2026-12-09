@@ -287,8 +287,8 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false, parachuteC
       st.recoilAmount = 1.0;
       st.flashTimer = suppressed ? 0 : 0.055;
     },
-    getMuzzleWorldPosition(fallbackOut, targetOut = muzzleWorldOut) {
-      return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut);
+    getMuzzleWorldPosition(fallbackOut, targetOut = muzzleWorldOut, visual = false) {
+      return readMuzzleWorldPosition(root, weapons, st.activeWeapon, tmpWorldVec, targetOut, fallbackOut, visual);
     },
     // Pose procedural por fotograma (ver ./animation.js)
     animate: createAvatarAnimator({

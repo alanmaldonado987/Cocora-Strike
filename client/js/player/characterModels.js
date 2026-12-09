@@ -1,0 +1,60 @@
+// client/js/player/characterModels.js
+// Modelo de cada personaje del selector de la sala (shared/loadout.js) y cuál le toca a un jugador: lo usan el cuerpo en
+// tercera persona (soldierAvatar.js), la ropa de los brazos de primera persona (fpArmsOutfit.js) y la herramienta que
+// mide esa ropa (tools/build_fp_outfits.mjs). Sin dependencias (también corre en Node).
+
+/** Soldado base ('base', y el respaldo si una variante no carga). Rutas relativas a client/assets/models/. */
+export const BASE_CHARACTER_FILE = 'characters/soldier.glb';
+
+/**
+ * Cuerpos alternativos (mismo esqueleto que el soldado base), en este orden: el índice es el de las variantes cargadas
+ * en soldierAvatar.js. Los AUTO_VARIANT_COUNT primeros son los uniformes del Ejército que reparte 'auto'.
+ */
+export const CHARACTER_VARIANTS = Object.freeze([
+  // Uniformes del Ejército (Meshy, mismo esqueleto de 24 huesos que soldier.glb)
+  Object.freeze({ id: 'selva', file: 'characters/soldier_selva.glb' }),
+  Object.freeze({ id: 'oficial', file: 'characters/soldier_oficial.glb' }),
+  Object.freeze({ id: 'montana', file: 'characters/soldier_montana.glb' }),
+  // Personajes de CocoraStrikeUnity con el esqueleto del soldado (tools/build_character_variants.mjs)
+  Object.freeze({ id: 'paisa', file: 'characters/character_paisa.glb' }),
+  Object.freeze({ id: 'guerrillero', file: 'characters/character_guerrillero.glb' }),
+  // Personajes hechos con Meshy a partir de una foto (tools/build_meshy_character.mjs)
+  Object.freeze({ id: 'Abelardo', file: 'characters/character_alan.glb' }),
+  Object.freeze({ id: 'Petro', file: 'characters/character_daniel.glb' }),
+  Object.freeze({ id: 'Uribe', file: 'characters/character_luis.glb' }),
+  Object.freeze({ id: 'garra', file: 'characters/character_garra.glb' }),
+  Object.freeze({ id: 'bollo', file: 'characters/character_bollo.glb' })
+]);
+
+/** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */
+export const AUTO_VARIANT_COUNT = 3;
+
+/** id -> índice en CHARACTER_VARIANTS */
+export const CHARACTER_VARIANT_INDEX = Object.freeze(Object.fromEntries(CHARACTER_VARIANTS.map((v, i) => [v.id, i])));
+
+/** Modelo de un personaje (relativo a client/assets/models/), o null si no es uno del selector ('auto'). */
+export function characterFile(id) {
+  if (id === 'base') return BASE_CHARACTER_FILE;
+  const i = CHARACTER_VARIANT_INDEX[id];
+  return i === undefined ? null : CHARACTER_VARIANTS[i].file;
+}
+
+/**
+ * Personaje cuyo cuerpo lleva un jugador: el elegido, o con 'auto' (o uno desconocido) uno de los uniformes del Ejército
+ * fijo por su color (mismo índice = mismo uniforme en todos los clientes). `loaded[i]` = la variante i cargó: la que no,
+ * cae al soldado base y 'auto' reparte entre las que sí (sin dar = todas cargadas).
+ * @param {string} character id de shared/loadout.js
+ * @param {number} colorIdx color del jugador en la sala
+ * @param {ArrayLike<boolean> | null} [loaded]
+ * @returns {string} id de un personaje ('base' o una variante)
+ */
+export function resolveCharacterId(character, colorIdx = 0, loaded = null) {
+  const ok = (i) => (loaded ? Boolean(loaded[i]) : true);
+  if (character === 'base') return 'base';
+  const chosen = CHARACTER_VARIANT_INDEX[character];
+  if (chosen !== undefined) return ok(chosen) ? character : 'base';
+  const available = [];
+  for (let i = 0; i < AUTO_VARIANT_COUNT; i++) if (ok(i)) available.push(CHARACTER_VARIANTS[i].id);
+  if (available.length === 0) return 'base';
+  return available[Math.abs(Math.trunc(Number(colorIdx) || 0)) % available.length];
+}

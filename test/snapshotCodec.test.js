@@ -35,6 +35,8 @@ function fullPlayer(id, overrides = {}) {
     reviving: false,
     vehicleId: null,
     seat: -1,
+    armor: 40,
+    emote: 'salsa#1',
     ...overrides
   };
 }

@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { lootContents } from './helpers/lootContents.js';
 import { WEAPONS, EXPLOSIVES, HEAVY_WEAPON_IDS, THROWABLE_WEAPON_ID, getWaterDepthAt } from '../shared/mapData.js';
 import { WEAPON_VARIANTS } from '../shared/weaponVariants.js';
 import { WorldTickEncoder, WorldTickDecoder } from '../shared/snapshotCodec.js';
@@ -73,7 +74,7 @@ test('arsenal: cada variante de cada ranura aparece al menos una vez como botín
     // Cada variante al menos una vez (las pesadas y los explosivos, con varias copias)
     assert.equal(new Set(entries.map((e) => `${e.type}|${e.variant}`)).size, total);
     assert.ok(entries.filter((e) => e.type === 'throwable').length >= 3 * WEAPON_VARIANTS.throwable.length);
-    const onMap = new Set(room.loot ? [...room.loot.values()].map((it) => `${it.type}|${it.variant}`) : []);
+    const onMap = new Set(room.loot ? lootContents(room).map((it) => `${it.type}|${it.variant}`) : []);
     for (const e of entries) {
       assert.ok(onMap.has(`${e.type}|${e.variant}`), `no aparece en el mapa: ${e.type} ${e.variant}`);
     }
@@ -90,8 +91,9 @@ test('arsenal: recoger una variante pone su apariencia y un arma blanca cambia l
     assert.equal(p.weapons.pistol.unlocked, true);
     assert.equal(p.weaponSkins.pistol, pistolVariant);
 
-    const melee = WEAPON_VARIANTS.fists[WEAPON_VARIANTS.fists.length - 1].id;
-    assert.equal(room.applyLootToPlayer(p, room.createLootItem('melee', p.x, p.y, p.z, false, melee)), true);
+    // Un solo machete en el arsenal: recogerlo deja la misma apariencia
+    const melee = WEAPON_VARIANTS.fists[0].id;
+    room.applyLootToPlayer(p, room.createLootItem('melee', p.x, p.y, p.z, false, melee));
     assert.equal(p.weaponSkins.fists, melee);
   } finally {
     clearInterval(room.tickInterval);
@@ -101,10 +103,12 @@ test('arsenal: recoger una variante pone su apariencia y un arma blanca cambia l
 test('arsenal: las armas pesadas se recogen con munición propia y se recargan de ella', () => {
   const { room, p } = makeRoom(0);
   try {
-    for (const id of HEAVY_WEAPON_IDS) {
-      assert.equal(room.applyLootToPlayer(p, room.createLootItem(id, p.x, p.y, p.z, false)), true, id);
+    // Una sola arma de dos manos / pesada a la vez (shared/weaponGroups.js): cada una, recogida a mano, cambia la anterior
+    for (const id of [...HEAVY_WEAPON_IDS, 'rocket_launcher']) {
+      assert.equal(room.applyLootToPlayer(p, room.createLootItem(id, p.x, p.y, p.z, false), true), true, id);
       assert.equal(p.weapons[id].unlocked, true, id);
       assert.ok(p.weapons[id].mag > 0, `${id} sin cargador`);
+      assert.equal(HEAVY_WEAPON_IDS.filter((w) => p.weapons[w].unlocked).length, 1, `${id}: una pesada a la vez`);
     }
     const rl = p.weapons.rocket_launcher;
     const reserveBefore = rl.reserve;
@@ -154,7 +158,7 @@ test('arsenal: lanzar una granada consume una y la explosión daña al enemigo c
   }
 });
 
-test('arsenal: una mina explota cuando un enemigo la pisa', () => {
+test('arsenal: una mina (Claymore) que cae explota cuando un enemigo cruza su sensor', () => {
   const { room, p } = makeRoom(1);
   try {
     const bot = [...room.players.values()].find((q) => q.isBot);
@@ -162,10 +166,12 @@ test('arsenal: una mina explota cuando un enemigo la pisa', () => {
     bot.hp = 100;
     bot.ai = null;
     const now = Date.now();
-    const pr = room.spawnProjectile('glb:landmine', p, 30, room.map.getTerrainHeightAt(30, 30) + 0.3, 30, 0, 0, 0, now);
+    // Soltada con un poco de velocidad hacia +Z: queda plantada mirando hacia allí (tarea 17: sensor delante)
+    const pr = room.spawnProjectile('glb:landmine', p, 30, room.map.getTerrainHeightAt(30, 30) + 0.3, 30, 0, 0, 0.5, now);
     for (let i = 0; i < 60; i++) room.updateExplosives(0.05, now + i * 50); // se asienta y se arma
     assert.ok(room.projectiles.has(pr.id), 'la mina sigue esperando');
-    placeAt(bot, room, 30.3, 30);
+    assert.equal(pr.mine, true);
+    placeAt(bot, room, pr.x + Math.sin(pr.yaw) * 0.6, pr.z + Math.cos(pr.yaw) * 0.6);
     room.updateExplosives(0.05, now + 3200);
     assert.equal(room.projectiles.has(pr.id), false, 'la mina explotó');
     assert.ok(bot.hp < 100);

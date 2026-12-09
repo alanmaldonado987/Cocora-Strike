@@ -16,6 +16,7 @@
 //   FP_GPU=1: Chrome con la GPU de la máquina (ANGLE D3D11) en vez de SwiftShader; FP_HEADED=1 con ventana.
 //   FP_CALIDAD=minima|baja|media|alta: lienzo, resolución interna (reescalado) y detalle del arma como en el juego;
 //   FP_DPR: devicePixelRatio de la página (por defecto 1); FP_QUERY: más parámetros del arnés (aa=0|1: antialias del lienzo).
+//   kind:'interact' (interactSeq): gestos de la tecla E y del dron (fpInteract.js), una fila de la hoja por arma.
 //   kind:'ab' (perfAB): ms por fotograma de varias variantes alternadas en el mismo proceso (mediana).
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -61,7 +62,7 @@ await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 
 const JOB_FN = {
   drive: 'driveShot', driveperf: 'drivePerf',
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
-  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq',
+  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', interact: 'interactSeq',
   perf: 'perfShot', ab: 'perfAB', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {

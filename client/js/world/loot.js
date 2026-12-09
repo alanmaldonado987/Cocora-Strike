@@ -22,6 +22,7 @@ import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { REGALOS } from '/shared/regalos.data.js';
 import { GiftBatcher } from './giftBatch.js';
 import { giftTemplate } from './eventModels.js';
+import { createDroneModel } from './drones.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -573,7 +574,8 @@ export const lootMethods = {
       } else if (item.type === 'armor') {
         eraModel = null; // el chaleco usa la forma procedural de abajo
       } else {
-        eraModel = createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
+        // Drones: el mismo modelo fundido que en el aire (drones.js)
+        eraModel = item.type.startsWith('drone_') ? createDroneModel(LOOT_MODEL[item.type]) : createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');
       }
       if (eraModel) {
         if (isWeapon) {

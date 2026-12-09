@@ -2,17 +2,25 @@
 // Drones en el aire (shared/drones.js, server/room/drones.js): el modelo de cada uno (client/assets/models/vehicles,
 // npm run drones), con las hélices girando, el movimiento suavizado entre ticks y, en el Halcón, los misiles y bombas
 // que ya disparó escondidos. Las piezas que se mueven vienen del horneado con nombre "<grupo>__<pieza>".
+// Cada modelo (115-128 nodos, 18-34 materiales) se prepara una vez (createDroneModel): las piezas fijas fundidas por
+// material y cada grupo que se mueve (hélices, misiles y bombas del Halcón) fundido aparte bajo su pivote.
 // Mixin de VoxelWorld (usa `this` como el mundo).
 
 import * as THREE from 'three';
 import { DRONE_TYPES } from '/shared/drones.js';
-import { createCocoraModel } from './cocoraAssets.js';
+import { createCocoraModel, markSharedCocoraResource } from './cocoraAssets.js';
+import { mergeByMaterial } from './modelMerge.js';
 
 /** Vueltas por segundo de las hélices. */
 const ROTOR_SPIN = { atlas: 38, halcon: 22 };
 const _box = new THREE.Box3();
 const _size = new THREE.Vector3();
 const _center = new THREE.Vector3();
+const _prev = new THREE.Vector3();
+/** Grupos que giran (hélices): se eligen una vez al crear el dron, no con una expresión regular por fotograma. */
+const ROTOR_GROUP = /^(H[ée]lice_|rotor_helice)/;
+/** Prefijo del pivote de cada grupo que se mueve. */
+const PIVOT_PREFIX = 'pivot_';
 
 /** Agrupa las piezas "<grupo>__<pieza>" bajo un pivote en el centro del grupo (para girar las hélices). */
 function collectGroups(model) {
@@ -35,12 +43,59 @@ function collectGroups(model) {
     // Eje de giro: el lado más corto de la caja (el disco de la hélice es delgado en ese eje)
     const axis = _size.x <= _size.y && _size.x <= _size.z ? 'x' : _size.y <= _size.z ? 'y' : 'z';
     const pivot = new THREE.Group();
-    pivot.name = `pivot_${name}`;
+    pivot.name = `${PIVOT_PREFIX}${name}`;
+    pivot.userData.spinAxis = axis;
     model.worldToLocal(pivot.position.copy(_center));
     model.add(pivot);
     for (const p of parts) pivot.attach(p);
     groups.set(name, { pivot, axis });
   }
+  return groups;
+}
+
+const _droneTemplates = new Map();
+
+/**
+ * Prepara la plantilla de un dron (en su sitio): pivotes de los grupos que se mueven, cada grupo fundido por material
+ * y las piezas fijas fundidas por material. Devuelve los grupos.
+ * @param {THREE.Object3D} model
+ */
+export function prepareDroneTemplate(model) {
+  const groups = collectGroups(model);
+  for (const { pivot } of groups.values()) mergeByMaterial(pivot);
+  mergeByMaterial(model, { keep: (o) => o.name.startsWith(PIVOT_PREFIX) });
+  return groups;
+}
+
+/**
+ * Modelo de un dron listo para usar (en el aire o como botín): copia de una plantilla con las piezas fijas fundidas por
+ * material y cada grupo que se mueve bajo su pivote (userData.spinAxis), también fundido. Comparte geometría y
+ * materiales con la plantilla. null si el GLB no cargó.
+ * @param {string} key dron_atlas | dron_halcon
+ * @returns {THREE.Object3D | null}
+ */
+export function createDroneModel(key) {
+  let tpl = _droneTemplates.get(key);
+  if (!tpl) {
+    tpl = createCocoraModel(key);
+    if (!tpl) return null;
+    prepareDroneTemplate(tpl);
+    tpl.traverse((o) => {
+      if (!o.isMesh) return;
+      markSharedCocoraResource(o.geometry);
+      markSharedCocoraResource(o.material);
+    });
+    _droneTemplates.set(key, tpl);
+  }
+  return tpl.clone(true);
+}
+
+/** Pivotes de los grupos que se mueven de un modelo de createDroneModel: nombre -> { pivot, axis }. */
+export function droneGroups(model) {
+  const groups = new Map();
+  model.traverse((o) => {
+    if (o.name?.startsWith(PIVOT_PREFIX)) groups.set(o.name.slice(PIVOT_PREFIX.length), { pivot: o, axis: o.userData.spinAxis || 'y' });
+  });
   return groups;
 }
 
@@ -56,7 +111,7 @@ export const droneMethods = {
         const spec = DRONE_TYPES[s.type];
         const root = new THREE.Group();
         root.name = `drone_${s.id}`;
-        const model = createCocoraModel(spec.model);
+        const model = createDroneModel(spec.model);
         const holder = new THREE.Group();
         if (model) {
           // El modelo normalizado se apoya en y = 0: se centra en la posición del dron
@@ -67,7 +122,9 @@ export const droneMethods = {
         root.add(holder);
         root.position.set(s.x, s.y, s.z);
         this.scene.add(root);
-        e = { id: s.id, type: s.type, root, holder, model, groups: model ? collectGroups(model) : new Map(), cur: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, vel: new THREE.Vector3() };
+        const groups = model ? droneGroups(model) : new Map();
+        const rotors = [...groups].filter(([name]) => ROTOR_GROUP.test(name)).map(([, g]) => g);
+        e = { id: s.id, type: s.type, root, holder, model, groups, rotors, cur: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, vel: new THREE.Vector3() };
         this.dronesById.set(s.id, e);
       }
       e.state = s;
@@ -96,9 +153,9 @@ export const droneMethods = {
     const k = 1 - Math.exp(-12 * dt);
     for (const e of this.dronesById.values()) {
       if (!e.target) continue;
-      const prev = e.cur.clone();
+      _prev.copy(e.cur);
       e.cur.lerp(e.target, k);
-      e.vel.copy(e.cur).sub(prev).divideScalar(Math.max(1e-3, dt));
+      e.vel.copy(e.cur).sub(_prev).divideScalar(Math.max(1e-3, dt));
       e.root.position.copy(e.cur);
       let dy = e.targetYaw - e.yaw;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -115,10 +172,7 @@ export const droneMethods = {
         e.holder.rotation.z += (0.28 - e.holder.rotation.z) * k;
       }
       const spin = ROTOR_SPIN[e.type] * dt * Math.PI * 2;
-      for (const [name, g] of e.groups) {
-        if (!/^(H[ée]lice_|rotor_helice)/.test(name)) continue;
-        g.pivot.rotation[g.axis] += spin;
-      }
+      for (const g of e.rotors) g.pivot.rotation[g.axis] += spin;
     }
   },
 

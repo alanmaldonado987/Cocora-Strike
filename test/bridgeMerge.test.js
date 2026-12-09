@@ -62,7 +62,7 @@ test('puente fundido: una malla por material y tramo, los mismos triángulos, ca
   assert.equal(countMeshes(merged), 28);
   assert.ok(dedupeMaterials(merged) > 3, 'los tonos de cada tablón no se unen por copia');
   mergeByMaterial(merged, { minMeshes: 1, colorToVertex: true });
-  assert.equal(countMeshes(merged), 3);
+  assert.equal(countMeshes(merged), 1, 'tablones, sogas y postes solo cambian de color: una malla');
   const wo = fakeWorld();
   const wm = fakeWorld();
   wo.setupBridgeSections(original, 0);

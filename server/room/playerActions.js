@@ -44,10 +44,25 @@ const STEP_CREDIT_MAX = STEPS_PER_TICK * 3;
 const INPUT_QUEUE_CATCHUP = STEPS_PER_TICK * 3;
 /**
  * Tamaño máximo de la cola (~1 s de pasos). A 4-5 FPS el cliente manda 15-16 pasos por fotograma (core/loop.js) y el
- * Wi-Fi puede juntar varios paquetes: con 30 se tiraban pasos buenos y el jugador rebotaba. El ritmo al que se consumen
- * no cambia (STEPS_PER_TICK + 1 como mucho), así que enviar de más sigue sin servir para correr más.
+ * Wi-Fi puede juntar varios paquetes: con 30 se tiraban pasos buenos y el jugador rebotaba.
  */
 export const INPUT_QUEUE_MAX = 60;
+/**
+ * Tiempo real (pasos) que el crédito no pudo guardar mientras no llegaban pasos (atasco del Wi-Fi): con la cola cargada
+ * se gasta a BURST_EXTRA_PER_TICK pasos extra por tick, y así una ráfaga de 1 s se vacía en ~0.5 s en vez de ~2.5 s
+ * (los demás veían al jugador con hasta 1 s de retraso). Solo se llena con tiempo en que el cliente NO mandó pasos:
+ * enviando de más de forma sostenida nunca se llena y el consumo sigue en STEPS_PER_TICK + 1 por tick, como antes.
+ */
+export const STEP_BANK_MAX = INPUT_QUEUE_MAX - STEP_CREDIT_MAX;
+export const BURST_EXTRA_PER_TICK = 3;
+
+/** Crédito del tick (tiempo real): lo que pasa del tope del crédito se guarda en el banco de ráfagas. */
+function tickCredit(p) {
+  const c = (p.stepCredit || 0) + STEPS_PER_TICK;
+  if (c <= STEP_CREDIT_MAX) return c;
+  p.stepBank = Math.min(STEP_BANK_MAX, (p.stepBank || 0) + c - STEP_CREDIT_MAX);
+  return STEP_CREDIT_MAX;
+}
 
 export const playerActionsMethods = {
   /** Abandonar la partida (menú Esc): el jugador queda eliminado como si hubiera caído y pasa a espectador. */
@@ -303,15 +318,23 @@ export const playerActionsMethods = {
     const queue = p.inputQueue;
     if (!queue || queue.length === 0) {
       // Sin pasos: el crédito se guarda (máx. 2 ticks) para el siguiente paquete que llegue tarde
-      p.stepCredit = Math.min(STEP_CREDIT_MAX, (p.stepCredit || 0) + STEPS_PER_TICK);
+      p.stepCredit = tickCredit(p);
       return;
     }
     if (!p.alive || p.state === PLAYER_STATE.PLANE) {
       queue.length = 0;
       return;
     }
-    let credit = Math.min(STEP_CREDIT_MAX, (p.stepCredit || 0) + STEPS_PER_TICK);
-    if (queue.length > INPUT_QUEUE_CATCHUP) credit += 1;
+    let credit = tickCredit(p);
+    if (queue.length > INPUT_QUEUE_CATCHUP) {
+      credit += 1;
+      // Ráfaga tras un atasco: se gasta el tiempo guardado (nunca más del que se dejó de usar)
+      const extra = Math.min(BURST_EXTRA_PER_TICK, Math.floor(p.stepBank || 0), queue.length - Math.floor(credit));
+      if (extra > 0) {
+        credit += extra;
+        p.stepBank -= extra;
+      }
+    }
     const n = Math.min(queue.length, Math.floor(credit));
     p.stepCredit = credit - n;
 

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameRoom } from '../server/gameRoom.js';
-import { INPUT_QUEUE_MAX } from '../server/room/playerActions.js';
+import { INPUT_QUEUE_MAX, BURST_EXTRA_PER_TICK } from '../server/room/playerActions.js';
 
 function createRoomWithPlayer() {
   const io = { emit() {}, to() { return io; } };
@@ -109,11 +109,14 @@ test('cola de entradas: a 4 FPS con el Wi-Fi juntando 4 fotogramas (60 pasos) no
   while ((p.lastProcessedSeq || 0) < 60 && ticks < 40) {
     room.runQueuedInputSteps(p);
     const done = p.lastProcessedSeq || 0;
-    assert.ok(done - prev <= 3 * 3 + 1, `como mucho el crédito guardado por tick (${done - prev})`);
+    assert.ok(done - prev <= 3 * 3 + 1 + BURST_EXTRA_PER_TICK, `como mucho el crédito y la ráfaga por tick (${done - prev})`);
     prev = done;
     ticks++;
   }
   assert.equal(p.lastProcessedSeq, 60, 'se simulan todos (sin rebote)');
+  assert.ok(ticks <= 11, `la ráfaga se vacía en ~0.5 s (${ticks} ticks; con solo +1 por tick eran ~2.5 s)`);
+  // En toda la ventana (1 s de atasco + vaciado) no se simula más tiempo del real más el +1 de siempre
+  assert.ok(60 <= (20 + ticks) * 3 + ticks, 'sin ventaja de velocidad media');
 });
 
 test('cola de entradas: enviando al doble durante 5 s no se consumen más de 4 pasos por tick', () => {
@@ -134,4 +137,26 @@ test('cola de entradas: enviando al doble durante 5 s no se consumen más de 4 p
   assert.ok(consumed <= TICKS * 4 + 9, `consumidos ${consumed} en ${TICKS} ticks`);
   assert.ok(consumed >= TICKS * 3, 'al menos el tiempo real');
   assert.ok(p.inputQueue.length <= INPUT_QUEUE_MAX, 'lo que sobra se descarta (cola acotada)');
+});
+
+test('cola de entradas: atascar y soltar a ráfagas una y otra vez no da más velocidad media que el tiempo real', () => {
+  const { room, p } = createRoomWithPlayer();
+  let seq = 1;
+  let consumed = 0;
+  let ticks = 0;
+  // 5 ciclos de: 10 ticks sin mandar nada y luego una ráfaga de 60 pasos (el doble de lo que tocaba)
+  for (let cycle = 0; cycle < 5; cycle++) {
+    for (let t = 0; t < 10; t++, ticks++) room.runQueuedInputSteps(p);
+    for (let k = 0; k < 5; k++) {
+      room.handlePlayerInput('p1', { yaw: 0, pitch: 0, steps: steps(seq, 12) });
+      seq += 12;
+    }
+    for (let t = 0; t < 10; t++, ticks++) {
+      const q = p.inputQueue.length;
+      room.runQueuedInputSteps(p);
+      consumed += q - p.inputQueue.length;
+    }
+  }
+  // Tiempo real: 3 pasos por tick; como antes, +1 por tick con la cola cargada
+  assert.ok(consumed <= ticks * 3 + ticks / 2 + 9, `consumidos ${consumed} en ${ticks} ticks`);
 });

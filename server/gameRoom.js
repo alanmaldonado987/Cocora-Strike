@@ -255,6 +255,7 @@ export class GameRoom {
       // Pasos de entrada pendientes y crédito de simulación (ver runQueuedInputSteps en room/playerActions.js)
       inputQueue: [],
       stepCredit: 0,
+      stepBank: 0,
       lastAlertedById: null,
       alertedUntil: 0,
       equipped: 'fists',

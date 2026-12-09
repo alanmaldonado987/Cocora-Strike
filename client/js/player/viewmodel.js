@@ -1131,7 +1131,7 @@ export class FirstPersonWeaponRig {
       this._equipS.vel = 0;
     }
     this.resetThrow();
-    this.resetInteract();
+    this.weaponChangedInteract(); // (coger algo que cambia el arma: el gesto sigue; si no, se corta)
     this.restorePin();
     this.reloadBlend = 0;
     this._reloadS.value = 0;
@@ -1766,6 +1766,14 @@ export class FirstPersonWeaponRig {
     let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - lowerK * 0.6;
     let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5 + rp[4];
     let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + rp[5];
+    // Soltar el arma (Y, fpInteract.js): la mano la deja ir abajo y afuera, girando
+    const fling = this.interactFling || 0;
+    if (fling > 1e-4) {
+      _fpPos.x += 0.08 * fling;
+      _fpPos.y -= 0.06 * fling;
+      rotZ -= 0.75 * fling;
+      rotY -= 0.25 * fling;
+    }
     rotX += rp[3];
     if (pack && codeDraw && unequip > 1e-3) {
       // Sacar por código (pack sin clip de sacar): sube con la boca abajo y ladeado, y se endereza al llegar

@@ -831,6 +831,8 @@ export class LocalPlayerController {
       aimingZoom: this.aimingZoom,
       sprinting,
       isSliding: this.isSliding,
+      // Agachado o cuerpo a tierra: recoger no baja más la vista (fpInteract.js)
+      crouching: Boolean(this.isCrouching || this.isProne),
       isHealing: this.isHealing,
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
       healItem: this.healItemType,

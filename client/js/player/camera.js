@@ -251,7 +251,8 @@ export const cameraMethods = {
       const eyeH = this.vehicleRenderHeading ?? 0;
       this.camera.position.set(
         camX + _camRightVec.x * bobX + shakeX - Math.sin(eyeH) * _eyeOff.back,
-        camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down,
+        // (recoger: la vista baja unos centímetros mientras la mano coge el objeto, fpInteract.js interactDip)
+        camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down - (this.fpRig?.interactDip || 0),
         camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back
       );
       // M2 emplazada (tarea 18, m2Mount.js): el ojo va del de siempre al de detrás del alza (lo mueve la cuna al apuntar)

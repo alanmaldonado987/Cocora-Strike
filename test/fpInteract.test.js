@@ -246,3 +246,140 @@ test('sin brazos del pack (arms.glb falló) y sin los del soldado: el mando igua
   runTo(rig, 0.2);
   rig.resetInteract(true);
 });
+
+// ---------------------------------------------------------------- ronda 2
+
+const { CONTROLLER_STICKS } = await import('../client/js/player/interactProps.js');
+const { LOOT_DIP_M } = await import('../client/js/player/fpInteract.js');
+
+test('mando: la yema de cada pulgar sobre el capuchón de su palanca y los dedos cerrados', () => {
+  const rig = fakeRig();
+  play(rig, 'drone_link');
+  runTo(rig, interactSwitchAt('drone_link') + 0.05);
+  const g = rig._intProp;
+  for (const p of ['L', 'R']) {
+    const stick = g.localToWorld(new THREE.Vector3().fromArray(CONTROLLER_STICKS[p]));
+    const t3 = arms.scene.getObjectByName(`${p}_thumb3`);
+    const tip = (t3.children.find((c) => c.isBone) || t3).getWorldPosition(new THREE.Vector3());
+    const d = tip.distanceTo(stick);
+    assert.ok(d < 0.03, `pulgar ${p} en su palanca (${(d * 100).toFixed(1)} cm)`);
+  }
+});
+
+test('Atlas: en las manos hasta lo alto del impulso; después sube solo y se pierde, y sube el mando', () => {
+  const rig = fakeRig();
+  play(rig, 'drone_launch');
+  const rel = INTERACT_SPECS.drone_launch.releaseAt;
+  runTo(rig, rel - 0.05);
+  const d = rig._intAtlas;
+  assert.ok(d?.visible, 'el Atlas en las manos');
+  const mid = palmOf('L').add(palmOf('R')).multiplyScalar(0.5);
+  const at = d.getWorldPosition(new THREE.Vector3());
+  assert.ok(at.distanceTo(mid) < 0.12, `sobre las palmas (${at.distanceTo(mid).toFixed(2)} m)`);
+  const y0 = rig.camera.worldToLocal(at.clone()).y;
+  runTo(rig, 0.2);
+  assert.ok(d.visible && rig.camera.worldToLocal(d.getWorldPosition(new THREE.Vector3())).y > y0 + 0.15, 'sube suelto');
+  runTo(rig, 0.4);
+  assert.equal(d.visible, false, 'se pierde');
+  assert.ok(rig._intProp.visible, 'y el mando en las manos');
+  rig.resetInteract(true);
+  assert.equal(rig._intAtlas, null);
+});
+
+test('puerta a 0.75 m: la palma llega a la hoja (el cuerpo se inclina); a 2.5 m, empujón corto sin estirar', () => {
+  const near = fakeRig();
+  // Manija a 0.75 m delante y a la izquierda (la palma va 30 cm más arriba)
+  const target = { x: -0.15, y: 1.32 - 0.3, z: -0.72, push: true };
+  play(near, 'door', target);
+  const sp = INTERACT_SPECS.door;
+  runTo(near, sp.act[1] - 0.02);
+  const palm = palmOf('L');
+  const want = new THREE.Vector3(target.x, target.y + 0.3, target.z).applyMatrix4(gameCam.matrixWorldInverse);
+  const got = near.camera.worldToLocal(palm.clone());
+  assert.ok(got.length() > want.length() - 0.1, `llega a la hoja (${got.length().toFixed(2)} de ${want.length().toFixed(2)} m)`);
+  const far = fakeRig();
+  play(far, 'door', { x: -0.3, y: 1.05, z: -2.5, push: true });
+  runTo(far, sp.act[1] - 0.02);
+  const fl = far.camera.worldToLocal(palmOf('L')).length();
+  assert.ok(fl < 0.56, `fuera del alcance, el brazo sin estirar del todo (${fl.toFixed(2)} m)`);
+});
+
+test('recoger: la vista baja unos centímetros, salvo agachado', () => {
+  const rig = fakeRig();
+  play(rig, 'loot', { x: 0, y: 0.1, z: -0.9 });
+  let max = 0;
+  for (let i = 0; i < 60; i++) {
+    frame(rig);
+    max = Math.max(max, rig.interactDip);
+  }
+  assert.ok(Math.abs(max - LOOT_DIP_M) < 1e-3, `baja ${max}`);
+  runTo(rig, 0.5);
+  assert.equal(rig.interactDip, 0, 'vuelve');
+  const low = fakeRig();
+  play(low, 'loot', { x: 0, y: 0.1, z: -0.9 });
+  for (let i = 0; i < 30; i++) frame(low, info({ crouching: true }));
+  assert.equal(low.interactDip, 0, 'agachado no baja más');
+});
+
+test('soltar el arma: se va abajo y afuera sin manos del gesto; un cambio de arma lo acaba', () => {
+  const rig = fakeRig();
+  const d = play(rig, 'drop');
+  assert.ok(d > 0);
+  runTo(rig, 0.18);
+  assert.ok(rig.interactFling > 0.8 && rig.interactLower > 0.8, 'fuera');
+  assert.equal(rig._intSmp.present, 0, 'sin manos del gesto');
+  rig.weaponChangedInteract(); // el servidor cambió de arma
+  assert.equal(rig.interactBusy(), false);
+  assert.equal(rig.interactFling, 0);
+});
+
+test('recoger un arma: el cambio de arma del servidor no corta el gesto; volver del dron antes del mando no lo enseña', () => {
+  const rig = fakeRig();
+  play(rig, 'loot', { x: 0, y: 0.1, z: -0.9 });
+  runTo(rig, 0.3);
+  rig.weaponChangedInteract();
+  frame(rig);
+  assert.ok(rig.interactHide, 'sigue');
+  const dr = fakeRig();
+  play(dr, 'drone_launch');
+  runTo(dr, 0.2);
+  assert.equal(dr.playInteract('drone_return'), 0);
+  frame(dr);
+  assert.equal(dr._intProp?.visible ?? false, false, 'el mando no aparece');
+  runTo(dr, 0.25);
+  assert.equal(dr.interactLower, 0, 'el arma vuelve');
+});
+
+test('curarse a mitad de un gesto: el arma no sube y vuelve a bajar (la curación sigue la bajada)', () => {
+  const rig = fakeRig({ healLower: 0 });
+  play(rig, 'gift', { x: 0, y: 0.3, z: -0.9 });
+  runTo(rig, 0.4);
+  for (let i = 0; i < 12; i++) {
+    rig.healLower = Math.min(1, i / 11);
+    frame(rig, info({ isHealing: true }));
+    assert.ok(Math.max(rig.healLower, rig.interactLower) > 0.95, `el arma sigue abajo (${rig.interactLower.toFixed(2)})`);
+  }
+  assert.equal(rig.interactHide, false);
+});
+
+test('detonador del C4 en la mano: no hay gesto (el detonador no desaparece)', () => {
+  const rig = fakeRig({ currentWeapon: 'throwable', _detShown: true });
+  frame(rig);
+  assert.equal(rig.playInteract('door'), 0);
+});
+
+test('lanzar el dron: espera con el mando en las manos mientras la vista no pase; sonidos en su momento', () => {
+  const rig = fakeRig();
+  const heard = [];
+  rig.onInteractCue = (n) => heard.push(n);
+  play(rig, 'drone_launch');
+  rig.setInteractHold(true);
+  runTo(rig, 1.5);
+  assert.ok(rig.interactHide && rig._intProp.visible, 'sigue con el mando');
+  assert.equal(rig._intSt.kind, 'drone_launch');
+  rig.setInteractHold(false);
+  runTo(rig, 1);
+  assert.equal(rig.interactBusy(), false);
+  // (la vista no pasó: el mando baja solo y suena al apagarlo)
+  assert.deepEqual(heard, ['whoosh', 'ctrl_on', 'ctrl_off']);
+});

@@ -21,11 +21,12 @@ import * as THREE from 'three';
 import { PLAYER_STATE } from '/shared/mapData.js';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
 import { measureDriveRest } from './fpDrive.js';
+import { GRIP_POSES } from './fpGripPoses.js';
 import {
   INTERACT_SPECS, createInteractState, createInteractSample, startInteract, releaseInteract, cancelInteract, stepInteractState,
-  interactDuration
+  interactDuration, forEachInteractCue, INTERACT_FAST_RAISE_S
 } from './interactTimeline.js';
-import { createDroneController, disposeDroneController, CONTROLLER_GRIPS } from './interactProps.js';
+import { createDroneController, disposeDroneController, createAtlasMini, disposeAtlasMini, CONTROLLER_STICKS } from './interactProps.js';
 
 /** Hombros (cámara, m: x del derecho, alto y atrás), como al curarse: el cuerpo algo encogido. */
 const SHOULDER = Object.freeze([0.18, -0.27, 0.06]);
@@ -41,13 +42,25 @@ const MAX_REACH = 0.22;
  * límites (de cerca la mano lo toca; de lejos se estira hacia él).
  */
 const AIM = Object.freeze({
-  door: Object.freeze({ sx: -0.35, sy: -0.1, x: Object.freeze([-0.8, 0.25]), y: Object.freeze([-0.75, 0.35]), depth: Object.freeze([0.42, 0.6]) }),
+  door: Object.freeze({ sx: -0.35, sy: -0.1, x: Object.freeze([-0.8, 0.25]), y: Object.freeze([-0.75, 0.35]), depth: Object.freeze([0.42, 0.8]) }),
   loot: Object.freeze({ sx: -0.1, sy: -0.75, x: Object.freeze([-0.6, 0.4]), y: Object.freeze([-0.85, -0.25]), depth: Object.freeze([0.42, 0.58]) }),
   gift: Object.freeze({ sx: 0, sy: -0.6, x: Object.freeze([-0.35, 0.35]), y: Object.freeze([-0.8, -0.2]), depth: Object.freeze([0.42, 0.56]) }),
   crate: Object.freeze({ sx: 0, sy: -0.55, x: Object.freeze([-0.35, 0.35]), y: Object.freeze([-0.8, -0.2]), depth: Object.freeze([0.42, 0.56]) })
 });
 /** Empujar una puerta: la palma en la hoja a esta altura sobre la manija (m), a la altura del pecho. */
 const DOOR_PUSH_UP = 0.3;
+/**
+ * Hasta dónde llega la mano a la hoja (m desde los ojos): con los hombros adelantados (DOOR_LEAN, el cuerpo se inclina
+ * hacia la puerta) y el hombro que se estira (MAX_REACH). Más lejos, un empujón corto en el aire hacia ella, sin estirar
+ * el brazo del todo (el servidor abre igual).
+ */
+const DOOR_REACH_M = 0.85;
+const DOOR_LEAN = 0.14;
+const DOOR_SHORT_DEPTH = 0.46;
+/** Lo más que espera el gesto del dron con el mando en las manos a que la vista pase (s). */
+const INTERACT_HOLD_MAX_S = 2;
+/** Recoger sin estar agachado: cuánto baja la vista (m). */
+export const LOOT_DIP_M = 0.06;
 /** Recoger: adonde se lleva lo cogido (al chaleco, abajo a la izquierda). */
 const POCKET = Object.freeze([-0.14, -0.46, -0.3]);
 /** Ventana: el antebrazo izquierdo cruzado delante de la cara, el codo adelante (rompe el vidrio al saltar). */
@@ -61,12 +74,20 @@ const CUP_AT = Object.freeze([0.075, -0.3, -0.42]);
 const TOSS_AT = Object.freeze([0.1, -0.05, -0.52]);
 const PROP_HOLD = Object.freeze({ pos: Object.freeze([0, -0.15, -0.36]), rx: 0.85 });
 const PROP_LOW = Object.freeze({ pos: Object.freeze([0.02, -0.62, -0.3]), rx: 0.45 });
-/** Manos en el mando (su marco): el centro de la palma un poco bajo la empuñadura, dedos adelante y palma arriba-dentro. */
-const CTRL_PALM_OFF = Object.freeze([0, -0.012, 0.006]);
-const CTRL_DIR = Object.freeze([Object.freeze([0.3, 0.05, -0.95]), Object.freeze([-0.3, 0.05, -0.95])]);
-const CTRL_PALM = Object.freeze([Object.freeze([0.55, 0.8, 0.1]), Object.freeze([-0.55, 0.8, 0.1])]);
+/**
+ * Manos en el mando (su marco): la yema del pulgar sobre el capuchón de su palanca (agarre 'thumbs': los demás dedos
+ * rodean la empuñadura por debajo), los dedos hacia delante y abajo y la palma hacia dentro y arriba.
+ */
+const CTRL_THUMB_UP = 0.007;
+const CTRL_DIR = Object.freeze([Object.freeze([0.35, -0.45, -0.82]), Object.freeze([-0.35, -0.45, -0.82])]);
+const CTRL_PALM = Object.freeze([Object.freeze([0.85, 0.45, 0.2]), Object.freeze([-0.85, 0.45, 0.2])]);
+/** Atlas pequeño en las manos: encima de las palmas (m), y al soltarlo sube y se aleja (m/s, m/s²) hasta perderse. */
+const ATLAS_ABOVE = 0.06;
+const ATLAS_VEL = Object.freeze([0, 1.1, -0.9]);
+const ATLAS_ACC = Object.freeze([0, 3.5, -1.5]);
+const ATLAS_FLY_S = 0.5;
 /** Agarres de los brazos del soldado (respaldo: handGrip.GRIP_POSES) para los de fpGripPoses que no tienen. */
-const LEGACY_GRIP = Object.freeze({ open: 'relaxed', release: 'relaxed', grip: 'fist', fist: 'fist', relaxed: 'relaxed' });
+const LEGACY_GRIP = Object.freeze({ open: 'relaxed', release: 'relaxed', grip: 'fist', fist: 'fist', relaxed: 'relaxed', thumbs: 'fist' });
 const SIDE = Object.freeze(['Left', 'Right']);
 /** Qué manos usa cada gesto ([izquierda, derecha]). */
 const USED_L = Object.freeze([true, false]);
@@ -84,6 +105,10 @@ const _t = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _euler = new THREE.Euler();
+const _q2 = new THREE.Quaternion();
+const _qId = new THREE.Quaternion();
+const _sc = new THREE.Vector3();
+const _off = new THREE.Vector3();
 /** Postura de cada mano en este fotograma (cámara): punto (centro de la palma), dedos, palma y polo del codo. */
 const _pos = [new THREE.Vector3(), new THREE.Vector3()];
 const _dir = [new THREE.Vector3(), new THREE.Vector3()];
@@ -92,8 +117,36 @@ const _pole = [new THREE.Vector3(), new THREE.Vector3()];
 const _grip = ['relaxed', 'relaxed'];
 /** Hombros de reposo medidos de cada rig de brazos (measureDriveRest). */
 const _rests = new WeakMap();
+/** Yema del pulgar con el agarre 'thumbs' en el espacio del hueso de cada mano (por rig de brazos). */
+const _thumbs = new WeakMap();
+
+/**
+ * Yema del pulgar de una mano (espacio de su hueso) con el agarre del mando: se pone la pose, se mide y se deja la que
+ * había (sin tirón). Una vez por rig y mano.
+ * @param {import('./fpArms.js').FpArms} arms
+ * @param {'L' | 'R'} p
+ */
+function thumbTipLocal(arms, p) {
+  let m = _thumbs.get(arms);
+  if (!m) _thumbs.set(arms, (m = {}));
+  if (m[p]) return m[p];
+  const keep = Float32Array.from(arms.pose[p]);
+  arms.pose[p].set(GRIP_POSES.thumbs[p]);
+  arms.applyFingers(p);
+  const hand = p === 'R' ? arms.rightHand : arms.leftHand;
+  const t3 = arms.scene.getObjectByName(`${p}_thumb3`);
+  const tip = t3 ? (t3.children.find((c) => c.isBone) || t3) : hand;
+  arms.scene.updateMatrixWorld(true);
+  m[p] = hand.worldToLocal(tip.getWorldPosition(new THREE.Vector3()));
+  arms.pose[p].set(keep);
+  arms.applyFingers(p);
+  return m[p];
+}
 
 const setArr = (v, a) => v.set(a[0], a[1], a[2]);
+const ZERO_ONE = Object.freeze([0, 1]);
+/** Distancia de la mano sin punto del mundo (m). */
+const AIM_DEFAULT_DEPTH = 0.5;
 const clampTo = (x, r) => (x < r[0] ? r[0] : x > r[1] ? r[1] : x);
 
 export const fpInteractMethods = {
@@ -106,13 +159,23 @@ export const fpInteractMethods = {
   playInteract(kind, target = null) {
     const spec = INTERACT_SPECS[kind];
     if (!spec || !this._interactOk) return 0;
-    if (this.currentWeapon === 'throwable' && (this.cooking || this.throwPlan)) return 0;
+    // Con un explosivo preparado o el detonador del C4 en la mano, las manos están ocupadas (el detonador cuelga del arma)
+    if (this.currentWeapon === 'throwable' && (this.cooking || this.throwPlan || this._detShown || this.detonatorWanted)) return 0;
     const s = (this._intSt ??= createInteractState());
     const smp = (this._intSmp ??= createInteractSample());
+    // Volver del dron antes de que el mando llegara a las manos: sin mando (no aparece un fotograma), el arma sube ya
+    if (kind === 'drone_return' && s.mode === 'active' && (s.kind === 'drone_launch' || s.kind === 'drone_link') && smp.prop < 0.05) {
+      this._intHold = false;
+      cancelInteract(s, true, smp.lower);
+      return 0;
+    }
     // Enderezar ya en marcha: sigue (los avisos de E llegan cada 0,25 s)
     if (spec.hold && s.mode === 'active' && s.kind === kind) return 0;
     const lowered = s.mode === 'idle' ? 0 : smp.lower;
     startInteract(s, kind);
+    // Lo que se coge del suelo puede hacer que el servidor cambie el arma en la mano: el gesto sigue (weaponChangedInteract)
+    s.keepOnEquip = kind === 'loot' || kind === 'gift' || kind === 'crate';
+    this._intHoldS = 0;
     // Encadenado (otra E con el arma aún abajo): sigue abajo y las manos vuelven a subir, sin que el arma asome
     if (lowered > 0 && spec.lower) s.t = spec.lower[0] + (spec.lower[1] - spec.lower[0]) * Math.min(1, lowered);
     const tg = (this._intTarget ??= { x: 0, y: 0, z: 0, has: false, push: true });
@@ -133,6 +196,25 @@ export const fpInteractMethods = {
     if (s && s.kind === kind) releaseInteract(s);
   },
 
+  /**
+   * Mientras la vista no pase al dron (droneControl.js) el gesto se queda con el mando en las manos (en switchAt) en vez de
+   * seguir con la vuelta; como mucho INTERACT_HOLD_MAX_S.
+   */
+  setInteractHold(on) {
+    this._intHold = Boolean(on);
+    this._intHoldS = 0;
+  },
+
+  /**
+   * El arma en la mano cambió (viewmodel.setWeapon): un gesto de coger algo sigue (el servidor la cambió por lo recogido:
+   * el arma nueva sube al acabar); los demás se cortan.
+   */
+  weaponChangedInteract() {
+    const s = this._intSt;
+    if (s && s.mode === 'active' && s.keepOnEquip) return;
+    this.resetInteract();
+  },
+
   /** Disparar (o lanzar): el gesto se corta y el arma sube rápido (en el próximo update). */
   interruptInteract() {
     if (this._intSt && this._intSt.mode === 'active') this._intInterrupt = true;
@@ -142,8 +224,12 @@ export const fpInteractMethods = {
   resetInteract(dispose = false) {
     if (this._intSt) cancelInteract(this._intSt, false);
     this._intInterrupt = false;
+    this._intHandover = 0;
+    this._intHold = false;
     this.interactLower = 0;
     this.interactHide = false;
+    this.interactFling = 0;
+    this.interactDip = 0;
     this.hideInteractProps();
     if (dispose) this.disposeInteract();
   },
@@ -162,28 +248,57 @@ export const fpInteractMethods = {
     const hard = !info.visible || Boolean(info.driving) || Boolean(info.mount) || info.alive === false || info.state !== PLAYER_STATE.GROUND;
     this._interactOk = !hard && !info.isHealing && !info.reloading && !info.aimingZoom;
     const s = this._intSt;
+    // Curarse en mitad de un gesto: el arma ya bajada la sigue bajando la curación (sin subir y volver a bajar)
+    if (this._intHandover > 0) {
+      if (!info.isHealing) this._intHandover = Math.max(0, this._intHandover - dt / INTERACT_FAST_RAISE_S);
+      else if (this.healLower >= this._intHandover) this._intHandover = 0;
+    }
     if (!s || s.mode === 'idle') {
-      this.interactLower = 0;
+      this.interactLower = this._intHandover || 0;
       this.interactHide = false;
+      this.interactFling = 0;
+      this.interactDip = 0;
       this._intInterrupt = false;
       if (this._intShown) this.hideInteractProps();
       return;
     }
     const smp = this._intSmp;
     if (hard) cancelInteract(s, false);
-    else if (s.mode === 'active' && (info.isHealing || info.reloading || info.aimingZoom || this.cooking || this._intInterrupt)) {
+    else if (s.mode !== 'idle' && info.isHealing) {
+      this._intHandover = smp.lower;
+      cancelInteract(s, false);
+    } else if (s.mode === 'active' && (info.reloading || info.aimingZoom || this.cooking || this._intInterrupt)) {
       cancelInteract(s, true, smp.lower);
     }
     this._intInterrupt = false;
-    stepInteractState(s, dt, smp);
-    this.interactLower = smp.lower;
+    const prevT = s.mode === 'active' ? s.t : -1;
+    const kind = s.kind;
+    // Con la vista aún en el personaje el gesto del dron espera en switchAt con el mando en las manos
+    let step = dt;
+    const sw = s.mode === 'active' ? INTERACT_SPECS[kind]?.switchAt : 0;
+    if (sw && this._intHold && s.t + dt > sw) {
+      this._intHoldS = (this._intHoldS || 0) + dt;
+      if (this._intHoldS < INTERACT_HOLD_MAX_S) step = Math.max(0, sw - s.t);
+      else this._intHold = false;
+    }
+    stepInteractState(s, step, smp);
+    // Sonidos del gesto al pasar su momento (onInteractCue: main.js → audio)
+    if (prevT >= 0 && s.kind === kind && this.onInteractCue) {
+      this._intCueFn ??= (name) => this.onInteractCue?.(name);
+      forEachInteractCue(kind, this._intTarget?.push !== false, prevT, s.t, s.releaseT, this._intCueFn);
+    }
+    this.interactLower = Math.max(smp.lower, this._intHandover || 0);
     this.interactHide = smp.hide;
+    // Soltar el arma: se va abajo y afuera; recoger: la vista baja (sin estar ya agachado: camera.js)
+    this.interactFling = smp.fling;
+    this.interactDip = info.crouching ? 0 : smp.dip * LOOT_DIP_M;
     if (!smp.hide && this._intShown) this.hideInteractProps();
   },
 
   /** Oculta el mando (los brazos los ocultan o reusan los demás caminos de solveArms). */
   hideInteractProps() {
     if (this._intProp) this._intProp.visible = false;
+    if (this._intAtlas) this._intAtlas.visible = false;
     if (this._intShown && this.packArms && !this._driveArmsShown && !this.healHide) this.packArms.root.visible = false;
     this._intShown = false;
   },
@@ -192,6 +307,8 @@ export const fpInteractMethods = {
   disposeInteract() {
     disposeDroneController(this._intProp);
     this._intProp = null;
+    disposeAtlasMini(this._intAtlas);
+    this._intAtlas = null;
   },
 
   /**
@@ -224,13 +341,15 @@ export const fpInteractMethods = {
     const walk = info.moving && info.onGround ? 1 : 0.15;
     const bx = Math.cos(this.bobTime * 0.5) * 0.008 * walk;
     const by = Math.abs(Math.sin(this.bobTime * 0.5)) * -0.009 * walk;
-    this.placeInteractShoulders(arms, bx, by);
+    // Puerta al alcance: el cuerpo se inclina hacia ella (los hombros se adelantan) mientras la mano llega
+    const lean = kind === 'door' ? this.doorLean(info) * smp.present : 0;
+    this.placeInteractShoulders(arms, bx, by, lean);
     // Postura de cada mano según el gesto
     for (let i = 0; i < 2; i++) {
       setArr(_pole[i], POLE[i]);
       _grip[i] = 'relaxed';
     }
-    const used = this.interactPose(kind, smp, info);
+    const used = this.interactPose(kind, smp, info, arms);
     for (let i = 0; i < 2; i++) {
       // La mano que no se usa se queda abajo, fuera de la vista; la otra sube desde ahí y vuelve
       const k = used[i] ? smp.present : 0;
@@ -243,10 +362,55 @@ export const fpInteractMethods = {
     }
     if (arms.isPack) arms.setGrip(_grip[1], _grip[0], this._dt || 1 / 60);
     else arms.setGrip?.(LEGACY_GRIP[_grip[1]] || 'relaxed', LEGACY_GRIP[_grip[0]] || 'relaxed');
+    if (kind === 'drone_launch') this.placeLaunchDrone(s, smp);
+    else if (this._intAtlas) this._intAtlas.visible = false;
+  },
+
+  /**
+   * Cuánto se inclina el cuerpo hacia la puerta (m que se adelantan los hombros): nada de cerca, DOOR_LEAN cuando la hoja
+   * queda a ~0.8 m y poco si está fuera del alcance (empujón corto).
+   */
+  doorLean(info) {
+    this.interactAim('door', info, _c, this._intTarget?.push !== false ? DOOR_PUSH_UP : 0);
+    const d = this._intAimDist;
+    if (!(d < Infinity)) return 0;
+    if (d > DOOR_REACH_M) return DOOR_LEAN * 0.35;
+    const k = clampTo((d - 0.5) / 0.3, ZERO_ONE);
+    return DOOR_LEAN * k * k * (3 - 2 * k);
+  },
+
+  /**
+   * Atlas pequeño en las manos al lanzarlo: encima de las palmas mientras se sostiene; en lo alto del impulso sale de
+   * las manos, sube y se aleja acelerando hasta perderse (después sube el mando).
+   */
+  placeLaunchDrone(s, smp) {
+    let d = this._intAtlas;
+    if (!d) {
+      d = this._intAtlas = createAtlasMini();
+      d.userData.from = new THREE.Vector3();
+      this.camera.add(d);
+    }
+    if (d.parent !== this.camera) this.camera.add(d);
+    if (smp.held) {
+      d.position.addVectors(_pos[0], _pos[1]).multiplyScalar(0.5);
+      d.position.y += ATLAS_ABOVE;
+      d.userData.from.copy(d.position);
+      d.visible = smp.present > 0.05;
+      d.rotation.set(0.12 * smp.act, Math.PI, 0);
+      return;
+    }
+    const f = s.t - INTERACT_SPECS.drone_launch.releaseAt;
+    d.visible = f >= 0 && f < ATLAS_FLY_S;
+    if (!d.visible) return;
+    d.position.copy(d.userData.from);
+    d.position.x += ATLAS_VEL[0] * f + 0.5 * ATLAS_ACC[0] * f * f;
+    d.position.y += ATLAS_VEL[1] * f + 0.5 * ATLAS_ACC[1] * f * f;
+    d.position.z += ATLAS_VEL[2] * f + 0.5 * ATLAS_ACC[2] * f * f;
+    d.rotation.set(0.12 + 0.25 * f, Math.PI, 0);
   },
 
   /** Brazos del pack colgados de la cámara con los hombros del cuerpo (como al curarse); los del soldado, en reposo. */
-  placeInteractShoulders(arms, bx, by) {
+  placeInteractShoulders(arms, bx, by, lean = 0) {
     arms.resetPose();
     if (!arms.isPack) {
       if (this._shoulderBase) for (const [bn, p] of this._shoulderBase) bn.position.copy(p);
@@ -259,12 +423,12 @@ export const fpInteractMethods = {
       _rests.set(arms, rest);
     }
     arms.root.quaternion.copy(rest.align);
-    _a.set(bx, SHOULDER[1] + by, SHOULDER[2]);
+    _a.set(bx, SHOULDER[1] + by, SHOULDER[2] - lean);
     arms.root.position.copy(rest.mid).applyQuaternion(rest.align).negate().add(_a);
     arms.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
       const sh = arms.bones.get(SIDE[i] + 'Shoulder');
-      this.camera.localToWorld(_a.set((i === 0 ? -1 : 1) * SHOULDER[0] + bx, SHOULDER[1] + by, SHOULDER[2]));
+      this.camera.localToWorld(_a.set((i === 0 ? -1 : 1) * SHOULDER[0] + bx, SHOULDER[1] + by, SHOULDER[2] - lean));
       arms.bones.get(SIDE[i] + 'Arm').getWorldPosition(_b);
       sh.parent.worldToLocal(_a);
       sh.parent.worldToLocal(_b);
@@ -305,13 +469,17 @@ export const fpInteractMethods = {
     const a = AIM[kind];
     let sx = a.sx;
     let sy = a.sy;
-    let depth = a.depth[1];
+    let depth = AIM_DEFAULT_DEPTH;
+    this._intAimDist = Infinity;
     const tg = this._intTarget;
     const cam = info.driveCamera;
     if (tg?.has && cam?.isPerspectiveCamera) {
       cam.updateMatrixWorld();
       _p.set(tg.x, tg.y + up, tg.z).applyMatrix4(cam.matrixWorldInverse);
-      depth = clampTo(_p.length(), a.depth);
+      this._intAimDist = _p.length();
+      depth = clampTo(this._intAimDist, a.depth);
+      // Puerta fuera del alcance: el empujón corto, a media distancia
+      if (kind === 'door' && this._intAimDist > DOOR_REACH_M) depth = DOOR_SHORT_DEPTH;
       if (_p.z < -0.15) {
         // Su posición en pantalla (NDC de la cámara del juego)
         const tanG = Math.tan((cam.fov * Math.PI) / 360);
@@ -331,7 +499,7 @@ export const fpInteractMethods = {
   /**
    * Postura de las manos de cada gesto en _pos/_dir/_palm/_pole/_grip. Devuelve qué manos se usan ([izquierda, derecha]).
    */
-  interactPose(kind, smp, info) {
+  interactPose(kind, smp, info, arms = this.packArms) {
     const act = smp.act;
     const act2 = smp.act2;
     switch (kind) {
@@ -340,13 +508,15 @@ export const fpInteractMethods = {
         const push = this._intTarget?.push !== false;
         this.interactAim('door', info, _c, push ? DOOR_PUSH_UP : 0);
         _n.copy(_c).normalize();
+        // (fuera del alcance, un empujón corto en el aire hacia ella; al alcance la palma toca la hoja y la empuja)
+        const short = this._intAimDist > DOOR_REACH_M;
         if (push) {
-          _pos[0].copy(_c).addScaledVector(_n, -0.04 + 0.1 * act);
+          _pos[0].copy(_c).addScaledVector(_n, short ? -0.03 + 0.06 * act : -0.05 + 0.08 * act);
           _dir[0].set(0.12, 0.85, -0.5);
           _palm[0].set(0.08, 0.05, -1);
           _grip[0] = 'open';
         } else {
-          _pos[0].copy(_c).addScaledVector(_n, -0.12 * act);
+          _pos[0].copy(_c).addScaledVector(_n, (short ? -0.07 : -0.12) * act);
           _pos[0].x -= 0.03 * act;
           _dir[0].set(0.3, -0.2, -0.93);
           _palm[0].set(0.2, -1, 0.1);
@@ -412,9 +582,9 @@ export const fpInteractMethods = {
           _pos[i].set(sg * CUP_AT[0], CUP_AT[1], CUP_AT[2]).lerp(_a.set(sg * TOSS_AT[0], TOSS_AT[1], TOSS_AT[2]), act);
           _dir[i].set(-sg * 0.1, 0.15 + 0.5 * act, -1);
           _palm[i].set(-sg * 0.1, 1, 0.05 + 0.3 * act);
-          _grip[i] = act < 0.55 ? 'open' : act2 < 0.5 ? 'release' : 'grip';
+          _grip[i] = act < 0.55 ? 'open' : act2 < 0.5 ? 'release' : 'thumbs';
           if (act2 > 0) {
-            this.controllerHand(i, _b, _w, _n);
+            this.controllerHand(i, _b, _w, _n, arms);
             _pos[i].lerp(_b, act2);
             _dir[i].lerp(_w, act2);
             _palm[i].lerp(_n, act2);
@@ -425,8 +595,8 @@ export const fpInteractMethods = {
       default: {
         // Coger el mando y soltarlo: las dos manos en sus empuñaduras, los pulgares en las palancas
         for (let i = 0; i < 2; i++) {
-          this.controllerHand(i, _pos[i], _dir[i], _palm[i]);
-          _grip[i] = 'grip';
+          this.controllerHand(i, _pos[i], _dir[i], _palm[i], arms);
+          _grip[i] = 'thumbs';
         }
         return USED_LR;
       }
@@ -448,23 +618,28 @@ export const fpInteractMethods = {
     g.updateMatrix();
   },
 
-  /** Postura de la mano i en el mando: centro de la palma, dedos y palma (cámara). */
-  controllerHand(i, outPos, outDir, outPalm) {
+  /**
+   * Postura de la mano i en el mando (cámara): dedos y palma del marco del mando, y el centro de la palma donde queda la
+   * yema del pulgar (agarre 'thumbs') sobre el capuchón de su palanca; los demás dedos rodean la empuñadura por debajo.
+   */
+  controllerHand(i, outPos, outDir, outPalm, arms = null) {
     const g = this._intProp;
-    const grip = CONTROLLER_GRIPS[SIDE_P[i]];
-    if (!g) {
-      setArr(outPos, PROP_HOLD.pos);
-      outPos.x += grip[0];
-    } else {
-      _pq.copy(g.quaternion);
-      outPos.set(grip[0] + CTRL_PALM_OFF[0], grip[1] + CTRL_PALM_OFF[1], grip[2] + CTRL_PALM_OFF[2]).applyQuaternion(_pq).add(g.position);
-    }
-    if (g) {
-      setArr(outDir, CTRL_DIR[i]).applyQuaternion(_pq);
-      setArr(outPalm, CTRL_PALM[i]).applyQuaternion(_pq);
-    } else {
-      setArr(outDir, CTRL_DIR[i]);
-      setArr(outPalm, CTRL_PALM[i]);
+    const stick = CONTROLLER_STICKS[SIDE_P[i]];
+    if (g) _pq.copy(g.quaternion);
+    else _pq.setFromEuler(_euler.set(PROP_HOLD.rx, 0, 0));
+    setArr(outPos, stick).setY(stick[1] + CTRL_THUMB_UP).applyQuaternion(_pq);
+    if (g) outPos.add(g.position);
+    else outPos.add(setArr(_a, PROP_HOLD.pos));
+    setArr(outDir, CTRL_DIR[i]).applyQuaternion(_pq);
+    setArr(outPalm, CTRL_PALM[i]).applyQuaternion(_pq);
+    if (arms?.isPack) {
+      // Del pulgar al centro de la palma con la mano ya girada (en la cámara)
+      const p = SIDE_P[i];
+      const hand = i ? arms.rightHand : arms.leftHand;
+      arms.orientHand(SIDE[i], outDir, outPalm, _qId, _q2);
+      const k = hand.getWorldScale(_sc).x;
+      _off.copy(i ? arms.palmR : arms.palmL).sub(thumbTipLocal(arms, p)).multiplyScalar(k).applyQuaternion(_q2);
+      outPos.add(_off);
     }
     return outPos;
   }

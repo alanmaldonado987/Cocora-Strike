@@ -33,6 +33,8 @@ const _lodSphere = new Sphere(undefined, 1.3);
 const _plateWorldPos = new Vector3();
 /** ms de creación de avatares por instantánea (el primero siempre entra): ~2-4 avatares; el resto, en las siguientes. */
 export const AVATAR_CREATE_BUDGET_MS = 10;
+/** Paquetes de entrada como máximo por envío (12 pasos cada uno): 3 cubren de sobra un fotograma de 0.25 s. */
+export const MAX_INPUT_PACKETS_PER_SEND = 3;
 
 // Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
 // Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
@@ -795,15 +797,20 @@ export class NetworkManager {
 
     if (!localPlayer.active || !localPlayer.alive) return;
 
-    const steps = localPlayer.flushPendingNetworkSteps?.();
-    if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
+    // Un fotograma lento (hasta 0.25 s = 15 pasos, core/loop.js) deja más pasos de los 12 que caben en un paquete
+    // (server/validation.js): se mandan en varios, hasta MAX_INPUT_PACKETS_PER_SEND, para que no se acumulen
+    for (let i = 0; i < MAX_INPUT_PACKETS_PER_SEND; i++) {
+      const steps = localPlayer.flushPendingNetworkSteps?.();
+      if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
 
-    this.socket.emit(C2S.PLAYER_INPUT, {
-      // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
-      yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
-      pitch: Math.round(localPlayer.pitch * 10000) / 10000,
-      steps: steps && steps.length > 0 ? steps : undefined
-    });
+      this.socket.emit(C2S.PLAYER_INPUT, {
+        // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
+        yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
+        pitch: Math.round(localPlayer.pitch * 10000) / 10000,
+        steps: steps && steps.length > 0 ? steps : undefined
+      });
+      if (!steps || !localPlayer.pendingNetSteps?.length) return;
+    }
   }
 
   sendSlideState(active) {

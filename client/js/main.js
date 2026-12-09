@@ -2257,11 +2257,11 @@ function applyQualityLive(preset) {
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
-function renderFrame(dt, elapsed) {
+function renderFrame(dt, elapsed, simDt = dt) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer);
-  localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList());
+  localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);
   camera.getWorldDirection(audioLookDir);
@@ -2343,6 +2343,7 @@ const MENU_FRAME_SEC = 1 / 8;
 const LOBBY_FRAME_SEC = 1 / 2;
 let menuAccum = 0;
 let menuDt = 0;
+let menuSimDt = 0; // tiempo real para la simulación local (sin el tope de dt: loop.js)
 const isMenuOpen = () => !ui.lobbyScreen.classList.contains('hidden') || !ui.gameoverScreen.classList.contains('hidden');
 
 // La pantalla de carga se quita cuando el mapa ya está en la GPU (o tras un tope, para no dejar a nadie esperando)
@@ -2363,7 +2364,7 @@ function updateLoadingScreen() {
   }
 }
 
-const frameLoop = createFrameLoop((dt, elapsed) => {
+const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const now = performance.now();
   if (loadingActive) {
     // Mientras se ve la pantalla de carga se dibuja a ritmo completo: así el mapa sube antes a la GPU
@@ -2375,15 +2376,17 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
   if (isMenuOpen()) {
     menuAccum += dt;
     menuDt += dt;
+    menuSimDt += simDt;
     const lobbyOpaque = !ui.lobbyScreen.classList.contains('hidden');
     if (menuAccum < (lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC)) return;
     menuAccum = 0;
-    renderFrame(Math.min(menuDt, 0.1), elapsed);
+    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt);
     menuDt = 0;
+    menuSimDt = 0;
     lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
     return;
   }
-  renderFrame(dt, elapsed);
+  renderFrame(dt, elapsed, simDt);
   perfOverlay?.tick(now);
   // Resolución dinámica con el tiempo REAL del fotograma (el dt del bucle está acotado); ?resfija la desactiva
   if (resolutionScaler && lastFrameAt !== null) {

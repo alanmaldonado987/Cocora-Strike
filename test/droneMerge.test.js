@@ -9,9 +9,9 @@ import { countMeshes } from '../client/js/world/modelMerge.js';
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const { prepareDroneTemplate, droneGroups, droneMethods } = await import('../client/js/world/drones.js');
 
-const metal = new THREE.MeshToonMaterial({ name: 'metal' });
-const black = new THREE.MeshToonMaterial({ name: 'negro' });
-const blade = new THREE.MeshToonMaterial({ name: 'pala' });
+const metal = new THREE.MeshToonMaterial({ name: 'metal', color: 0x8a8f96 });
+const black = new THREE.MeshToonMaterial({ name: 'negro', color: 0x1b1b1d });
+const blade = new THREE.MeshToonMaterial({ name: 'pala', color: 0x2f3a44 });
 
 /** Dron de prueba: 30 piezas fijas (2 materiales), 2 hélices de 4 piezas y un misil de 3. */
 function sampleDrone() {
@@ -46,8 +46,11 @@ test('plantilla del dron: menos mallas, cada grupo que se mueve aparte con su ej
   const model = sampleDrone();
   assert.equal(countMeshes(model), 41);
   prepareDroneTemplate(model);
-  // 2 fijas (metal, negro) + 2 por hélice (pala, metal) + 2 del misil (negro, metal)
-  assert.equal(countMeshes(model), 8);
+  // Los materiales solo se distinguen por el color (va a los vértices): 1 fija + 1 por hélice + 1 del misil
+  assert.equal(countMeshes(model), 4);
+  const fixed = model.children.find((o) => o.isMesh);
+  assert.equal(fixed.material.vertexColors, true);
+  assert.ok(fixed.geometry.attributes.color, 'color por vértice');
   const groups = droneGroups(model.clone(true));
   assert.deepEqual([...groups.keys()].sort(), ['Hélice_DD', 'Hélice_DI', 'misil_1']);
   assert.equal(groups.get('Hélice_DI').axis, 'y', 'el disco de la hélice es delgado en Y');

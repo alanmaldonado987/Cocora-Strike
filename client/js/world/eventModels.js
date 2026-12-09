@@ -107,12 +107,12 @@ function buildTreeTemplate() {
   both.add(full);
   if (far) both.add(far);
   dedupeMaterials(both, { keepMaterial: isTreeLight });
-  mergeByMaterial(full, { keep: isTreeStar });
+  mergeByMaterial(full, { keep: isTreeStar, colorToVertex: true, keepMaterial: isTreeLight });
   if (!far) {
     full.removeFromParent();
     return full;
   }
-  mergeByMaterial(far, { keep: isTreeStar });
+  mergeByMaterial(far, { keep: isTreeStar, colorToVertex: true, keepMaterial: isTreeLight });
   full.removeFromParent();
   far.removeFromParent();
   const lod = new THREE.LOD();
@@ -127,7 +127,7 @@ function buildMergedEraTemplate(key) {
   if (!model) return null;
   dedupeMaterials(model);
   // Todas las piezas directamente bajo la raíz (también las únicas de su material): bridges.js las parte por tramos
-  mergeByMaterial(model, { minMeshes: 1 });
+  mergeByMaterial(model, { minMeshes: 1, colorToVertex: true });
   return model;
 }
 

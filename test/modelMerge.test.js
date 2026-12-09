@@ -127,3 +127,25 @@ test('mergeMeshGeometries con bakeColor: el color de cada material pasa a los v√
   assert.deepEqual([col.getX(30), col.getY(30), col.getZ(30)], [blue.color.r, blue.color.g, blue.color.b]);
   assert.ok(Math.abs(g.boundingBox.max.x - 3.5) < 1e-6);
 });
+
+test('colorToVertex: materiales que solo cambian de color en una malla, con el color en los v√©rtices; las luces aparte', () => {
+  const map = new THREE.Texture();
+  const tones = [0xd9c8b0, 0xcbb79c, 0xe0d2bd].map((c, i) => new THREE.MeshStandardMaterial({ name: `tablon_${i}`, color: c, map }));
+  const light = new THREE.MeshStandardMaterial({ name: 'Luz_navidad_1', color: 0xd9c8b0, map });
+  const root = new THREE.Group();
+  tones.forEach((m, i) => { const b = new THREE.Mesh(new THREE.BoxGeometry(), m); b.position.x = i * 2; root.add(b); });
+  root.add(new THREE.Mesh(new THREE.BoxGeometry(), light));
+  mergeByMaterial(root, { colorToVertex: true, minMeshes: 1, keepMaterial: (m) => /Luz_navidad_/.test(m.name) });
+  const merged = root.children.filter((o) => o.isMesh);
+  assert.equal(merged.length, 2);
+  const wood = merged.find((o) => o.material !== light);
+  assert.equal(wood.material.vertexColors, true);
+  assert.equal(wood.material.map, map, 'misma textura (no se copia)');
+  assert.equal(wood.material.color.getHex(), 0xffffff);
+  const col = wood.geometry.attributes.color;
+  for (let i = 0; i < 3; i++) {
+    const c = tones[i].color;
+    for (const [a, b] of [[col.getX(i * 24), c.r], [col.getY(i * 24), c.g], [col.getZ(i * 24), c.b]]) assert.ok(Math.abs(a - b) < 1e-6);
+  }
+  assert.ok(merged.some((o) => o.material === light), 'la luz con su material');
+});

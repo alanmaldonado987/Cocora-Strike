@@ -19,13 +19,14 @@ const _v = new THREE.Vector3();
  * Firma de un material para reconocer copias idénticas dentro de un modelo (el puente v1 trae 118 materiales, uno por
  * pieza, casi todos iguales). Solo propiedades que cambian el dibujo.
  * @param {THREE.Material} m
+ * @param {{ ignoreColor?: boolean }} [opts] ignoreColor: sin el color base (para pasarlo a los vértices)
  */
-export function materialSignature(m) {
+export function materialSignature(m, { ignoreColor = false } = {}) {
   const a = /** @type {any} */ (m);
   const tex = (t) => (t ? t.uuid : '-');
   const col = (c) => (c ? c.getHexString() : '-');
   return [
-    m.type, col(a.color), col(a.emissive), a.emissiveIntensity ?? '-', a.roughness ?? '-', a.metalness ?? '-',
+    m.type, ignoreColor ? '*' : col(a.color), col(a.emissive), a.emissiveIntensity ?? '-', a.roughness ?? '-', a.metalness ?? '-',
     tex(a.map), tex(a.normalMap), tex(a.roughnessMap), tex(a.metalnessMap), tex(a.emissiveMap), tex(a.aoMap), tex(a.alphaMap),
     tex(a.gradientMap), a.normalScale ? `${a.normalScale.x},${a.normalScale.y}` : '-',
     m.side, m.transparent, m.opacity, m.alphaTest, m.vertexColors, m.depthWrite, m.depthTest, m.blending,
@@ -153,11 +154,15 @@ export function mergeMeshGeometries(meshes, toLocal, { bakeColor = false } = {})
  * Funde por material las mallas de `root` (en su espacio), salvo los subárboles `keep`, que quedan como están.
  * Las mallas nuevas cuelgan directamente de `root`; los grupos que quedan vacíos se quitan.
  * @param {THREE.Object3D} root
- * @param {{ keep?: (o: THREE.Object3D) => boolean, minMeshes?: number }} [opts] minMeshes: fundir solo los materiales
- *   con al menos tantas piezas (1 = también las sueltas, para aplanar la jerarquía)
+ * @param {{ keep?: (o: THREE.Object3D) => boolean, minMeshes?: number, colorToVertex?: boolean,
+ *           keepMaterial?: (m: THREE.Material) => boolean }} [opts]
+ *   minMeshes: fundir solo los materiales con al menos tantas piezas (1 = también las sueltas, para aplanar la
+ *   jerarquía). colorToVertex: los materiales que solo se distinguen por el color base (el puente v1 trae 117 tonos de
+ *   madera, uno por pieza) se funden en uno con el color en los vértices (mapa × color de vértice = mapa × color: se ve
+ *   igual); keepMaterial: materiales que no entran en eso (las luces del árbol titilan por material).
  * @returns {{ before: number, after: number }} mallas antes y después (sin contar las de `keep`)
  */
-export function mergeByMaterial(root, { keep = () => false, minMeshes = 2 } = {}) {
+export function mergeByMaterial(root, { keep = () => false, minMeshes = 2, colorToVertex = false, keepMaterial = () => false } = {}) {
   root.updateMatrixWorld(true);
   const toLocal = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const buckets = new Map();
@@ -168,7 +173,9 @@ export function mergeByMaterial(root, { keep = () => false, minMeshes = 2 } = {}
     if (mesh.isMesh && !(/** @type {any} */ (mesh).isSkinnedMesh) && !(/** @type {any} */ (mesh).isInstancedMesh) &&
         !Array.isArray(mesh.material) && mesh.material && !mesh.geometry.morphAttributes.position) {
       before++;
-      const key = `${mesh.material.uuid}|${attributeKey(mesh.geometry)}|${mesh.castShadow}|${mesh.receiveShadow}|${mesh.renderOrder}|${mesh.visible}`;
+      const byColor = colorToVertex && !keepMaterial(mesh.material) && /** @type {any} */ (mesh.material).color;
+      const matKey = byColor ? `c:${materialSignature(mesh.material, { ignoreColor: true })}` : mesh.material.uuid;
+      const key = `${matKey}|${attributeKey(mesh.geometry)}|${mesh.castShadow}|${mesh.receiveShadow}|${mesh.renderOrder}|${mesh.visible}`;
       let b = buckets.get(key);
       if (!b) buckets.set(key, (b = []));
       b.push(mesh);
@@ -183,7 +190,17 @@ export function mergeByMaterial(root, { keep = () => false, minMeshes = 2 } = {}
       continue;
     }
     const m0 = meshes[0];
-    const merged = new THREE.Mesh(mergeMeshGeometries(meshes, toLocal), m0.material);
+    const colors = new Set(meshes.map((m) => /** @type {any} */ (m.material).color?.getHex()));
+    const bake = colorToVertex && !keepMaterial(m0.material) && colors.size > 1;
+    let material = m0.material;
+    if (bake) {
+      // Uno compartido por todas las piezas de este grupo: blanco y con el color de cada una en sus vértices
+      material = m0.material.clone();
+      /** @type {any} */ (material).color.set(0xffffff);
+      material.vertexColors = true;
+      material.name = `${m0.material.name || 'material'}_colores`;
+    }
+    const merged = new THREE.Mesh(mergeMeshGeometries(meshes, toLocal, { bakeColor: bake }), material);
     merged.name = `fundido_${m0.material.name || 'material'}`;
     merged.castShadow = m0.castShadow;
     merged.receiveShadow = m0.receiveShadow;

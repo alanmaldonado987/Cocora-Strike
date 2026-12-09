@@ -62,8 +62,8 @@ const _droneTemplates = new Map();
  */
 export function prepareDroneTemplate(model) {
   const groups = collectGroups(model);
-  for (const { pivot } of groups.values()) mergeByMaterial(pivot);
-  mergeByMaterial(model, { keep: (o) => o.name.startsWith(PIVOT_PREFIX) });
+  for (const { pivot } of groups.values()) mergeByMaterial(pivot, { colorToVertex: true });
+  mergeByMaterial(model, { keep: (o) => o.name.startsWith(PIVOT_PREFIX), colorToVertex: true });
   return groups;
 }
 

@@ -238,7 +238,6 @@ export const weaponMethods = {
     this.trySwitchWeapon(next);
   },
 
-  /** Tecla 8: pasa a la siguiente arma pesada que se tenga (ametralladoras, lanzacohetes, morteros). */
   /**
    * Teclas 2 (una mano) y 3 (dos manos / pesada): saca el arma de ese grupo. Normalmente se lleva una sola; con todo
    * el arsenal (práctica, «Arsenal completo») pulsar otra vez pasa a la siguiente del grupo.

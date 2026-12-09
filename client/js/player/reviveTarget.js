@@ -70,23 +70,6 @@ export function reviveLeanAfterLook(lean, lookLean) {
   return Math.max(0, lean - Math.max(0, lookLean));
 }
 
-/**
- * Reanimar desde lejos: con el pecho del caído a más de REVIVE_SHIFT_FROM m de la raíz (hasta ahí la mano llega
- * inclinándose; medido en el arnés, reviveTpSeq: llega a ~1.0 m y no a 1.37 m), el cuerpo de rodillas se acerca lo que
- * falte, como mucho REVIVE_SHIFT_MAX m. Es una acción quieta y vulnerable de unos segundos; el tope la deja pequeña.
- */
-export const REVIVE_SHIFT_FROM = 0.8;
-export const REVIVE_SHIFT_MAX = 0.9;
-
-/**
- * Reanimar desde lejos (el servidor deja empezar hasta a 2.6 m del cuerpo): cuánto (m) se acerca, solo a la vista, el
- * cuerpo de rodillas hacia el pecho del caído para que la mano llegue. Nada hasta `from` m (ahí ya llega inclinándose);
- * después lo que falte, como mucho `max`. La raíz del avatar (donde está para el servidor y los impactos) no se mueve.
- * @param {number} dist distancia horizontal de la raíz al pecho (m)
- * @param {number} from
- * @param {number} max
- */
-export function reviveShiftFor(dist, from, max) {
-  if (!(dist > from)) return 0;
-  return Math.min(max, dist - from);
-}
+// Reanimar desde lejos: cuánto se acerca a la vista el cuerpo de rodillas (la misma regla con la que el servidor mueve su
+// caja de impacto): shared/revive.js
+export { REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX, REVIVE_SHIFT_RATE, reviveShiftFor } from '../../../shared/revive.js';

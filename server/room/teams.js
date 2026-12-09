@@ -38,6 +38,11 @@ import {
 import { S2C, quantize } from '../../shared/protocol.js';
 import { PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
+import { reviveChestXZ, reviveShiftGoal, stepReviveShiftToward } from '../../shared/revive.js';
+
+const _chest = { x: 0, z: 0 };
+const _shiftGoal = { x: 0, z: 0 };
+const _shift = { x: 0, z: 0 };
 
 /** Pausa entre rondas (marcador en pantalla) y antes de la pantalla final. */
 export const ROUND_INTERMISSION_MS = 5000;
@@ -407,7 +412,9 @@ export const teamsMethods = {
       reloadingUntil: 0,
       reloadWeapon: null,
       deathPos: null,
-      reviving: null
+      reviving: null,
+      reviveShiftX: 0,
+      reviveShiftZ: 0
     });
     // Las bajas cuentan para toda la partida (no se reinician entre rondas)
     if (this.teamMatch.round === 1) p.kills = 0;
@@ -719,17 +726,42 @@ export const teamsMethods = {
   updateRevives(now) {
     for (const p of this.players.values()) {
       const rv = p.reviving;
-      if (!rv) continue;
-      const target = this.players.get(rv.targetId);
-      if (!this.canRevive(p, target)) {
-        this.cancelRevive(p);
-        continue;
+      if (rv) {
+        const target = this.players.get(rv.targetId);
+        if (!this.canRevive(p, target)) {
+          this.cancelRevive(p);
+        } else if (now >= rv.endsAt) {
+          p.reviving = null;
+          this.reviveParticipant(target, p);
+        }
       }
-      if (now >= rv.endsAt) {
-        p.reviving = null;
-        this.reviveParticipant(target, p);
-      }
+      this.updateReviveShift(p, TICK_DT);
     }
+  },
+
+  /**
+   * Caja de impacto de quien reanima desde lejos: se acerca al pecho del caído como se dibuja su cuerpo de rodillas
+   * (shared/revive.js; cliente: soldierAvatar stepReviveShift), con el mismo ritmo; sin reanimar vuelve a la raíz, y
+   * muerto o fuera del suelo, a 0 de golpe. Lo usa intersectRayPlayer (combat.js) y lo guarda el historial de la
+   * compensación de latencia (lagCompensation.js).
+   * @param {any} p
+   * @param {number} dt
+   */
+  updateReviveShift(p, dt) {
+    const target = p.reviving ? this.players.get(p.reviving.targetId) : null;
+    const grounded = p.alive && p.state === PLAYER_STATE.GROUND;
+    if (grounded && target?.deathPos) {
+      reviveChestXZ(target.deathPos, target.yaw || 0, _chest);
+      reviveShiftGoal(p.x, p.z, _chest.x, _chest.z, _shiftGoal);
+    } else {
+      if (!p.reviveShiftX && !p.reviveShiftZ) return;
+      _shiftGoal.x = _shiftGoal.z = 0;
+    }
+    _shift.x = p.reviveShiftX || 0;
+    _shift.z = p.reviveShiftZ || 0;
+    stepReviveShiftToward(_shift, _shiftGoal, dt, grounded);
+    p.reviveShiftX = _shift.x;
+    p.reviveShiftZ = _shift.z;
   },
 
   /** Vuelve a la ronda junto a su cuerpo, con la vida que da la opción de revivir. */

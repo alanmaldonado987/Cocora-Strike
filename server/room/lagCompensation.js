@@ -14,7 +14,7 @@ function pushHistory(entity, t) {
   // Vehículos: también su orientación (la caja de la carrocería gira con ellos)
   if (entity.heading !== undefined) {
     h.push({ t, x: entity.x, y: entity.y, z: entity.z, heading: entity.heading, pitch: entity.pitch || 0, roll: entity.roll || 0 });
-  } else h.push({ t, x: entity.x, y: entity.y, z: entity.z });
+  } else h.push({ t, x: entity.x, y: entity.y, z: entity.z, sx: entity.reviveShiftX || 0, sz: entity.reviveShiftZ || 0 });
   while (h.length > 2 && t - h[0].t > HISTORY_MS) h.shift();
 }
 
@@ -62,22 +62,29 @@ export function vehiclePoseAt(veh, t, out) {
   return out;
 }
 
-// Posición interpolada de una entidad en el instante t (o la actual si no hay historial)
+// Posición interpolada de una entidad en el instante t (o la actual si no hay historial). sx, sz: lo que se acerca la
+// caja de impacto de quien reanima desde lejos (teams.js updateReviveShift), también rebobinado
 export function positionAt(entity, t) {
   const h = entity.posHistory;
   if (!h || h.length === 0 || t === null || t >= h[h.length - 1].t) {
-    return { x: entity.x, y: entity.y, z: entity.z };
+    return { x: entity.x, y: entity.y, z: entity.z, sx: entity.reviveShiftX || 0, sz: entity.reviveShiftZ || 0 };
   }
-  if (t <= h[0].t) return { x: h[0].x, y: h[0].y, z: h[0].z };
+  if (t <= h[0].t) return { x: h[0].x, y: h[0].y, z: h[0].z, sx: h[0].sx || 0, sz: h[0].sz || 0 };
   for (let i = h.length - 1; i > 0; i--) {
     const a = h[i - 1];
     const b = h[i];
     if (a.t <= t) {
       const k = (t - a.t) / (b.t - a.t || 1);
-      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+      return {
+        x: a.x + (b.x - a.x) * k,
+        y: a.y + (b.y - a.y) * k,
+        z: a.z + (b.z - a.z) * k,
+        sx: (a.sx || 0) + ((b.sx || 0) - (a.sx || 0)) * k,
+        sz: (a.sz || 0) + ((b.sz || 0) - (a.sz || 0)) * k
+      };
     }
   }
-  return { x: entity.x, y: entity.y, z: entity.z };
+  return { x: entity.x, y: entity.y, z: entity.z, sx: entity.reviveShiftX || 0, sz: entity.reviveShiftZ || 0 };
 }
 
 // Instante al que rebobinar un disparo, o null si no corresponde

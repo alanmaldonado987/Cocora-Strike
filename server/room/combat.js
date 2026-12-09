@@ -495,17 +495,21 @@ export const combatMethods = {
     };
   },
 
-  // pos: posición a usar para el objetivo (por defecto la actual; con compensación de latencia, la rebobinada)
+  // pos: posición a usar para el objetivo (por defecto la actual; con compensación de latencia, la rebobinada). Quien
+  // reanima desde lejos tiene la caja acercada al caído como se dibuja su cuerpo de rodillas (sx, sz: teams.js
+  // updateReviveShift; rebobinada con el historial)
   intersectRayPlayer(origin, dir, target, maxDist, pos = target) {
     const effHeight = this.getParticipantHeight(target);
     // Sentado en un vehículo las piernas van dentro o pegadas a él: el cuerpo empieza en la cadera
     const legs = target.state === PLAYER_STATE.VEHICLE ? SEATED_LEGS : 0;
+    const sx = pos === target ? target.reviveShiftX || 0 : pos.sx || 0;
+    const sz = pos === target ? target.reviveShiftZ || 0 : pos.sz || 0;
     const hit = this.intersectRayCylinder(
       origin,
       dir,
-      pos.x,
+      pos.x + sx,
       pos.y + legs,
-      pos.z,
+      pos.z + sz,
       PLAYER_RADIUS + 0.15,
       effHeight - legs,
       maxDist

@@ -83,9 +83,8 @@ test('bots: si algo no les deja acercarse, empiezan igual tras un momento cerca 
 });
 
 test('reviveShiftFor: nada cerca, lo que falte después y como mucho REVIVE_SHIFT_MAX', async () => {
-  const src = read('player/reviveTarget.js');
-  const shared = new URL('../node_modules/three/build/three.module.js', import.meta.url).href;
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(src.replace("from 'three'", `from '${shared}'`)).toString('base64')}`);
+  // (el cliente la reexporta de shared/revive.js: la misma regla con la que el servidor mueve la caja de impacto)
+  const mod = await import('../client/js/player/reviveTarget.js');
   const { reviveShiftFor, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX } = mod;
   assert.ok(REVIVE_SHIFT_MAX <= 0.9, 'tope pequeño');
   assert.equal(reviveShiftFor(0.5, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX), 0);
@@ -105,7 +104,8 @@ test('reviveShiftFor: nada cerca, lo que falte después y como mucho REVIVE_SHIF
 test('soldierAvatar: solo se acerca el cuerpo de rodillas (la raíz no se mueve), suave, y el giro sale desde ahí', () => {
   const src = read('player/soldierAvatar.js');
   assert.match(src, /stepReviveShift\(dt\);\n\s*body\.position\.x = st\.reviveShiftX;\n\s*body\.position\.z = st\.reviveShiftZ;/);
-  assert.match(src, /function stepReviveShift\(dt\) \{[\s\S]*?reviveShiftFor\(d, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX\)[\s\S]*?Math\.min\(1, dt \* REVIVE_SHIFT_RATE\)/);
+  // (la regla y el fundido, los de shared/revive.js: los mismos que mueven la caja de impacto en el servidor)
+  assert.match(src, /function stepReviveShift\(dt\) \{[\s\S]*?reviveShiftGoal\(0, 0, _reviveGoal\.x, _reviveGoal\.z, _shiftGoal\)[\s\S]*?stepReviveShiftToward\(_shiftCur, _shiftGoal, dt, grounded\)/);
   assert.match(src, /reviveYawFor\(_reviveGoal\.x - st\.reviveShiftX, _reviveGoal\.z - st\.reviveShiftZ, REVIVE_HIP_SIDE\)/);
   const fn = /function stepReviveShift\(dt\) \{[\s\S]*?\n {2}\}\n/.exec(src)[0];
   assert.doesNotMatch(fn, /root\.position/);

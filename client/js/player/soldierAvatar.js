@@ -16,7 +16,8 @@ import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
-import { reviveYawFor, reviveLeanAfterLook, reviveShiftFor, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX } from './reviveTarget.js';
+import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
+import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
 import { setM2LegFold } from './m2Legs.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
@@ -155,11 +156,6 @@ const REVIVE_LOOK_DAMP = 0.7;
  */
 const REVIVE_TURN_RATE = 5;
 const REVIVE_HIP_SIDE = 0.21;
-/**
- * Reanimar desde lejos (reviveTarget.js reviveShiftFor): el cuerpo de rodillas se acerca al caído, solo a la vista, a
- * este ritmo (por s); al acabar vuelve a su sitio igual.
- */
-const REVIVE_SHIFT_RATE = 5;
 /** Pecho de un caído (para quien lo reanima): sobre el hueso Spine01 tendido, la superficie del chaleco y la mochila. */
 const REVIVE_CHEST_ABOVE = 0.1;
 const REVIVE_PRESS_HZ = 1.7;
@@ -173,6 +169,9 @@ const REVIVE_BONES = Object.freeze(['Spine01', 'Spine02', 'neck', 'RightShoulder
 const _reviveSaved = REVIVE_BONES.map(() => new THREE.Quaternion());
 const _reviveGoal = new THREE.Vector3();
 const _reviveLeftQ = new THREE.Quaternion();
+/** Acercamiento del cuerpo al reanimar desde lejos (shared/revive.js), temporales. */
+const _shiftCur = { x: 0, z: 0 };
+const _shiftGoal = { x: 0, z: 0 };
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
@@ -1716,26 +1715,23 @@ export function createSoldierAvatar(
 
   /**
    * Reanimar desde lejos: acerca (suave) el cuerpo de rodillas hacia el pecho del compañero lo que haga falta para que
-   * la mano llegue, como mucho REVIVE_SHIFT_MAX m; sin reanimar (o bailando), vuelve a la raíz.
+   * la mano llegue, como mucho REVIVE_SHIFT_MAX m (shared/revive.js: el servidor mueve igual su caja de impacto); sin
+   * reanimar (o bailando), vuelve a la raíz. Muerto o fuera del suelo, a 0 de golpe (un cuerpo no se desliza).
    * @param {number} dt
    */
   function stepReviveShift(dt) {
-    let gx = 0;
-    let gz = 0;
-    if (st.reviving && st.reviveAt && emoteAllowsLayer('reviveTurn', Boolean(emoteSt.action))) {
-      root.updateWorldMatrix(true, true);
+    const grounded = st.state === PLAYER_STATE.GROUND && st.choice?.clip !== SOLDIER_CLIPS.dead;
+    _shiftGoal.x = _shiftGoal.z = 0;
+    if (grounded && st.reviving && st.reviveAt && emoteAllowsLayer('reviveTurn', Boolean(emoteSt.action))) {
+      flight.updateWorldMatrix(true, false);
       flight.worldToLocal(_reviveGoal.copy(st.reviveAt));
-      const d = Math.hypot(_reviveGoal.x, _reviveGoal.z);
-      const shift = reviveShiftFor(d, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX);
-      if (shift > 0) {
-        gx = (_reviveGoal.x / d) * shift;
-        gz = (_reviveGoal.z / d) * shift;
-      }
+      reviveShiftGoal(0, 0, _reviveGoal.x, _reviveGoal.z, _shiftGoal);
     }
-    const k = Math.min(1, dt * REVIVE_SHIFT_RATE);
-    st.reviveShiftX += (gx - st.reviveShiftX) * k;
-    st.reviveShiftZ += (gz - st.reviveShiftZ) * k;
-    if (Math.abs(st.reviveShiftX) < 1e-4 && Math.abs(st.reviveShiftZ) < 1e-4) st.reviveShiftX = st.reviveShiftZ = 0;
+    _shiftCur.x = st.reviveShiftX;
+    _shiftCur.z = st.reviveShiftZ;
+    stepReviveShiftToward(_shiftCur, _shiftGoal, dt, grounded);
+    st.reviveShiftX = _shiftCur.x;
+    st.reviveShiftZ = _shiftCur.z;
   }
 
   function applyDetonatorGesture() {
@@ -2191,6 +2187,8 @@ export function createSoldierAvatar(
       emoteSt.key = '';
       emoteSt.left = 0;
       st.emoteBlend = 0;
+      // El cuerpo acercado al reanimar, en su sitio (stepReviveShift)
+      st.reviveShiftX = st.reviveShiftZ = 0;
       cigarProp.visible = false;
       if (cigarProp.userData.ember) cigarProp.userData.ember.visible = false;
     },

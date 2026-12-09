@@ -27,7 +27,9 @@ import {
   COLLECTIVE_LIFT,
   handGrips,
   stepDriveBlend,
+  stepDriveExit,
   DRIVE_ENTER_S,
+  DRIVE_EXIT_S,
   driveReach,
   driverEyeOffset
 } from '../client/js/world/vehicleControls.js';
@@ -202,7 +204,22 @@ test('dedos: puños cerrados; en la moto la derecha a la maneta al frenar; en la
   assert.deepEqual(handGrips('bar', c, g, 'bicycle'), { right: 'grip', left: 'grip' });
 });
 
-test('subir: las manos suben a los mandos en DRIVE_ENTER_S; al bajar se sueltan de inmediato', () => {
+test('bajar: las manos salen de la vista en DRIVE_EXIT_S (150-250 ms), sin saltos', () => {
+  assert.ok(DRIVE_EXIT_S >= 0.15 && DRIVE_EXIT_S <= 0.25);
+  let e = stepDriveExit(-1, 0);
+  assert.equal(e, 0, 'empieza en 0 (sin salida: -1)');
+  e = stepDriveExit(e, DRIVE_EXIT_S / 2);
+  assert.ok(near(e, 0.5));
+  let prev = driveReach(e);
+  for (let i = 0; i < 30; i++) {
+    e = stepDriveExit(e, 1 / 60);
+    assert.ok(driveReach(e) - prev < 0.15, 'avanza poco a poco');
+    prev = driveReach(e);
+  }
+  assert.equal(e, 1);
+});
+
+test('subir: las manos suben a los mandos en DRIVE_ENTER_S; al bajar la mezcla vuelve a 0', () => {
   let b = 0;
   b = stepDriveBlend(b, DRIVE_ENTER_S / 2, true);
   assert.ok(near(b, 0.5));

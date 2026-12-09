@@ -430,6 +430,7 @@ export class FirstPersonWeaponRig {
     // Conduciendo (fpDrive.js): brazos en los mandos, su subida al montarse (0..1) y las piezas solo de profundidad
     this._driveArmsShown = false;
     this._driveBlend = 0;
+    this._driveExit = -1; // salida de las manos al bajar (0..1; fpDrive.stepDriveExit)
     this._driveOcc = null;
     this._dt = 0;
     // Clips por código de los brazos del pack (fpArmsClips.js): muestras reutilizadas, encender (s desde que se
@@ -1572,8 +1573,17 @@ export class FirstPersonWeaponRig {
       }
       return;
     }
-    // Al bajar: fuera los brazos de los mandos y el arma sube desde abajo
-    if (this._driveArmsShown) this.endDrive(this.activePack ? this.activePack.fov : FP_FOV);
+    // Al bajar: los brazos sueltan los mandos y bajan fuera de la vista (fpDrive.stepDriveExit) y después el arma sube
+    // desde abajo
+    if (this._driveArmsShown) {
+      const fov = this.activePack ? this.activePack.fov : FP_FOV;
+      if (info.visible && this.stepDriveExit(dt, fov)) {
+        this.pivot.visible = false;
+        this.flashLight.intensity = 0;
+        return;
+      }
+      this.endDrive(fov);
+    }
     // Tras la máscara de una óptica el arma no se dibuja (el overlay ya la tapa); punto rojo/holográfica/hierro la muestran
     this.pivot.visible = info.visible && (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay;
     if (!this.pivot.visible) {

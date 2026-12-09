@@ -289,6 +289,10 @@ export function createTextureReleaser({ load, decode, placeholder, report = (m) 
         e.uploadedKeys.clear();
         if (e.state === 'released' || e.state === 'placeholder') {
           showPlaceholder(e);
+          // three deja en cada textura el aviso de 'dispose' del contexto muerto (WebGLTextures viejo): al recrearla a su
+          // tamaño (dispose) borraría una textura que ya no existe ('object does not belong to this context'). Estas
+          // texturas solo las dibuja el renderizador principal, así que todos sus avisos de 'dispose' son de ese contexto.
+          for (const t of e.textures) if (t._listeners?.dispose) t._listeners.dispose.length = 0;
           list.push(e);
         }
       }

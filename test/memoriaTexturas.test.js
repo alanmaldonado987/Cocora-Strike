@@ -382,3 +382,19 @@ test('con THREE.Texture de verdad: clon registrado, imagen de relleno y version 
   // three r187 sigue leyendo la imagen por su accesor de siempre (Texture.prototype.image)
   assert.equal(Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'image') !== undefined, true);
 });
+
+test('contexto recuperado: el aviso de dispose del contexto muerto se quita antes de recrear la textura', async () => {
+  const THREE = await import('three');
+  const { rel } = makeReleaser();
+  const t = new THREE.Texture(fakeBitmap());
+  let oldContextDeletes = 0;
+  t.addEventListener('dispose', () => oldContextDeletes++); // WebGLTextures del contexto perdido
+  rel.track(t, { url: 'nature/boulder.glb', image: 0 });
+  t.onUpdate(t);
+  const done = rel.restoreAll();
+  let newContextDeletes = 0;
+  t.addEventListener('dispose', () => newContextDeletes++); // el contexto nuevo sube el relleno
+  await done;
+  assert.equal(oldContextDeletes, 0, 'nada se borra en el contexto muerto');
+  assert.equal(newContextDeletes, 1, 'la del relleno sí se recrea a su tamaño');
+});

@@ -94,6 +94,28 @@ test('servidor: healEnd "done#n" al curar, "cancel#n" al cortar, al morir curán
   });
 });
 
+test('modo Equipos: curándose al empezar una ronda nueva, healEnd dice "cancel#n"', () => {
+  withClock(() => {
+    const io = { emit() {}, to() { return { emit() {} }; } };
+    const room = new GameRoom(io);
+    clearInterval(room.tickInterval);
+    room.addHumanPlayer({ id: 'a1', emit() {} }, 'A');
+    room.addHumanPlayer({ id: 'b1', emit() {} }, 'B');
+    room.setPlayerTeam('a1', 'A');
+    room.setPlayerTeam('b1', 'B');
+    room.startGame({ teams: true });
+    const p = room.players.get('a1');
+    Object.assign(p, { hp: 30, bandages: 2, state: 'ground', onGround: true, isSwimming: false });
+    room.handleHeal('a1', 'bandage');
+    assert.ok(p.healingUntil > 0, 'se está curando');
+    const before = p.healEnd || '';
+    room.startTeamRound();
+    assert.equal(p.healingUntil, 0);
+    assert.match(p.healEnd, /^cancel#\d+$/);
+    assert.notEqual(p.healEnd, before);
+  });
+});
+
 test('códec: healEnd es un campo frío y llega al cambiar (y se conserva entre fotogramas)', () => {
   assert.ok(PLAYER_COLD_FIELDS.includes('healEnd'));
   withClock((clock) => {

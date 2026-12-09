@@ -366,6 +366,8 @@ export const teamsMethods = {
       z = (z + base.z) / 2;
       y = this.map.getGroundHeightAt(x, z);
     }
+    // Curándose al empezar la ronda: cuenta como cortada para los demás (healEnd, playerActions.noteHealEnd)
+    if (p.healingUntil > 0) this.noteHealEnd(p, 'cancel');
     Object.assign(p, {
       x,
       y,

@@ -72,7 +72,7 @@ import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
-import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource } from './world/cocoraAssets.js';
+import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
@@ -113,6 +113,11 @@ let quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
+// Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
+// vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  restoreReleasedCocoraTextures().catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
+});
 bootMark('renderer');
 loadingUi.set(18, 'Cargando modelos, sonidos y texturas…');
 // Resolución interna reducida + reescalado con nitidez (solo WebGLRenderer). ?escala=1 dibuja a resolución nativa.
@@ -143,10 +148,8 @@ audio.init();
 const physicsReady = new URLSearchParams(window.location.search).get('fisica') === 'legacy'
   ? Promise.resolve()
   : initPhysicsEngine({
-    loadAsset: (rel) => fetch(`/assets/models/${rel}`).then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.arrayBuffer();
-    })
+    // La misma descarga que el dibujo de las edificaciones (cocoraAssets: una sola vez para los dos)
+    loadAsset: (rel) => fetchCocoraModelBytes(rel)
   }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
 const nextSeedPromise = fetch('/api/next-seed')
   .then((r) => (r.ok ? r.json() : null))
@@ -172,6 +175,7 @@ for (const job of preloadJobs) {
   Promise.resolve(job).finally(() => loadingUi.set(18 + (++preloadDone / preloadJobs.length) * 37));
 }
 await Promise.all(preloadJobs);
+releaseSharedCocoraModelBytes();
 bootMark('recursos');
 loadingUi.set(56, 'Generando el valle del Cocora…');
 const world = new VoxelWorld(scene);
@@ -621,6 +625,7 @@ const net = new NetworkManager(scene, {
     droneControl.reset();
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
+    lobbyShowcase.suspend(); // su contexto WebGL no hace falta hasta volver a la sala
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
     localPlayer.resetSights();
@@ -764,6 +769,7 @@ const net = new NetworkManager(scene, {
 
   onJoinedMidgame(data) {
     audio.setMusicEnabled(false);
+    lobbyShowcase.suspend();
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);
@@ -1396,6 +1402,7 @@ const net = new NetworkManager(scene, {
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
+    lobbyShowcase.resume();
     audio.stopAmbience?.();
     audio.stopPendingSfx?.();
     document.exitPointerLock?.();
@@ -1694,6 +1701,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   audio.stopAmbience?.();
   audio.stopPendingSfx?.();
   audio.setMusicEnabled(true);
+  lobbyShowcase.resume();
   explosivesFx.reset();
   airdropFx.reset();
   localPlayer.active = false;
@@ -2165,7 +2173,7 @@ const fpsMeter = createFpsMeter({
 });
 
 // Medición (?perf) y resolución dinámica entre los límites del preset de calidad
-const perfOverlay = createPerfOverlay({ renderer, world });
+const perfOverlay = createPerfOverlay({ renderer, world, net });
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
 const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
 // Todos los límites usan el preset acotado al presupuesto de píxeles de la ventana (fitToScreen)
@@ -2248,11 +2256,11 @@ function applyQualityLive(preset) {
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
-function renderFrame(dt, elapsed) {
+function renderFrame(dt, elapsed, simDt = dt) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer);
-  localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList());
+  localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);
   camera.getWorldDirection(audioLookDir);
@@ -2334,6 +2342,7 @@ const MENU_FRAME_SEC = 1 / 8;
 const LOBBY_FRAME_SEC = 1 / 2;
 let menuAccum = 0;
 let menuDt = 0;
+let menuSimDt = 0; // tiempo real para la simulación local (sin el tope de dt: loop.js)
 const isMenuOpen = () => !ui.lobbyScreen.classList.contains('hidden') || !ui.gameoverScreen.classList.contains('hidden');
 
 // La pantalla de carga se quita cuando el mapa ya está en la GPU (o tras un tope, para no dejar a nadie esperando)
@@ -2354,7 +2363,7 @@ function updateLoadingScreen() {
   }
 }
 
-const frameLoop = createFrameLoop((dt, elapsed) => {
+const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const now = performance.now();
   if (loadingActive) {
     // Mientras se ve la pantalla de carga se dibuja a ritmo completo: así el mapa sube antes a la GPU
@@ -2366,15 +2375,17 @@ const frameLoop = createFrameLoop((dt, elapsed) => {
   if (isMenuOpen()) {
     menuAccum += dt;
     menuDt += dt;
+    menuSimDt += simDt;
     const lobbyOpaque = !ui.lobbyScreen.classList.contains('hidden');
     if (menuAccum < (lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC)) return;
     menuAccum = 0;
-    renderFrame(Math.min(menuDt, 0.1), elapsed);
+    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt);
     menuDt = 0;
+    menuSimDt = 0;
     lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
     return;
   }
-  renderFrame(dt, elapsed);
+  renderFrame(dt, elapsed, simDt);
   perfOverlay?.tick(now);
   // Resolución dinámica con el tiempo REAL del fotograma (el dt del bucle está acotado); ?resfija la desactiva
   if (resolutionScaler && lastFrameAt !== null) {
@@ -2421,6 +2432,7 @@ if (window.__cocoro) {
   window.__cocoro.gunFx = gunFx;
   window.__cocoro.vehicleView = vehicleView;
   window.__cocoro.explosivesFx = explosivesFx;
+  window.__cocoro.textureRelease = cocoraTextureReleaseStats;
 }
 
 frameLoop.start();

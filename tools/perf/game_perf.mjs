@@ -121,6 +121,14 @@ async function installPerfCam(page) {
     w.update = function (dt, t, p, s, v) { return wu.call(this, dt, t, p, s, window.__perfCam || v); };
     const wrb = w.updateRenderBudget;
     w.updateRenderBudget = function (v, c, dt) { return wrb.call(this, window.__perfCam || v, c, dt); };
+    // window.__perfHideAvatars: todos los soldados remotos ocultos (para aislar lo que cuestan fuera de cámara)
+    const net = window.__cocoro.net;
+    const ui = net.updateInterpolation;
+    net.updateInterpolation = function (...a) {
+      const r = ui.apply(this, a);
+      if (window.__perfHideAvatars) for (const e of this.remotePlayers.values()) e.avatar.root.visible = false;
+      return r;
+    };
     const sd = w.syncDrones;
     w.syncDrones = function (list) { return sd.call(this, [...(list || []), ...window.__perfDrones]); };
   });
@@ -224,6 +232,10 @@ async function newScenarios({ page, scenario, set, wait }) {
   struct.dronesEnVuelo = (await page.evaluate(structStats)).drones;
   await page.evaluate(() => { window.__perfDrones = []; window.__cocoro.world.syncDrones([]); });
   await fixed('de espaldas a los muñecos', 'muñecosEspalda', null);
+  // La misma pose sin dibujar ningún soldado: la diferencia es lo que cuestan los muñecos que no se ven
+  await page.evaluate(() => { window.__perfHideAvatars = true; });
+  await fixed('de espaldas, muñecos ocultos (referencia)', 'muñecosEspalda', null);
+  await page.evaluate(() => { window.__perfHideAvatars = false; });
   await fixed('mirando a los muñecos', 'muñecosFrente', null);
   await page.evaluate(() => { window.__perfCam = null; });
   await wait(1500);

@@ -1498,15 +1498,15 @@ window.mountFp = async (cfg) => {
 // shots = s desde que empieza; target = punto del mundo (por defecto el de la utilería de la escena: puerta con manija,
 // caja de munición, regalo, caja militar, vehículo volcado, ventana); push:false = tirar de la puerta; releaseAt =
 // soltar E (enderezar); cancelAt + cancel ('fire' | 'aim' | 'dead' | 'weapon') = cortar; none = sin gesto (como antes).
-const _interactProps = (kind) => {
+const _interactProps = (kind, dz = 0) => {
   const g = new THREE.Group();
   const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
   const box = (w, h, d, mat, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); b.position.set(x, y, z); g.add(b); return b; };
   if (kind === 'door') {
-    box(0.9, 2.05, 0.05, m('#8a5a32'), -0.55, 1.025, -1.2);
-    box(1.2, 2.3, 0.2, m('#d8d0bc'), -1.6, 1.15, -1.2);
+    box(0.9, 2.05, 0.05, m('#8a5a32'), -0.55, 1.025, -1.2 + dz);
+    box(1.2, 2.3, 0.2, m('#d8d0bc'), -1.6, 1.15, -1.2 + dz);
     const h = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), m('#d4a93a', { metalness: 0.8, roughness: 0.3 }));
-    h.position.set(-0.22, 1.05, -1.16); g.add(h);
+    h.position.set(-0.22, 1.05, -1.16 + dz); g.add(h);
   } else if (kind === 'loot') {
     box(0.26, 0.12, 0.16, m('#4b5a2f'), 0.08, 0.06, -0.85);
   } else if (kind === 'gift') {
@@ -1532,7 +1532,7 @@ window.interactSeq = async (cfg) => {
   if (tp) { tp.dispose?.(); world.remove(tp.root); tp = null; }
   legacyMode(cfg);
   if (cfg.character !== undefined) { setArmsOutfit(cfg.character === 'none' ? null : cfg.character, cfg.colorIdx || 0); for (let i = 0; i < 100 && armsOutfitPending(); i++) await new Promise((r) => setTimeout(r, 50)); }
-  const props = _interactProps(kind);
+  const props = _interactProps(kind, cfg.doorDz || 0);
   world.add(props);
   const pngs = [], labels = [], states = [];
   const perf = [];
@@ -1567,7 +1567,15 @@ window.interactSeq = async (cfg) => {
       rig.update(dt, info);
       perf.push(performance.now() - t0);
       for (const s of shots.filter((x) => x >= t - 1e-6 && x < t + dt - 1e-6)) {
-        renderer.autoClear = true; drawWorld(); rig.render(renderer);
+        renderer.autoClear = true;
+        if (cfg.close) {
+          // close: { at: [x,y,z], from: [x,y,z], fov } = vista de cerca en la escena del arma (cámara del arma)
+          const c = cfg.close;
+          sideCam.position.set(...c.from); sideCam.up.set(0, 1, 0); sideCam.lookAt(...c.at); sideCam.fov = c.fov || 30; sideCam.updateProjectionMatrix();
+          rig.camera.add(sideCam); rig.camera.updateMatrixWorld(true);
+          renderer.setClearColor('#cfd8e3'); renderer.clear(); renderer.render(rig.scene, sideCam);
+          rig.camera.remove(sideCam);
+        } else { drawWorld(); rig.render(renderer); }
         pngs.push(renderer.domElement.toDataURL('image/png'));
         const st = { w: weapon, t: +s.toFixed(2), phase: rig._intSmp?.phase ?? 'none', lower: +(rig.interactLower || 0).toFixed(2), hide: !!rig.interactHide, arms: !!rig.packArms?.root.visible, prop: !!rig._intProp?.visible };
         states.push(st);

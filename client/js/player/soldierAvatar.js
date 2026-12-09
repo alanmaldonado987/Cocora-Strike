@@ -17,6 +17,7 @@ import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { reviveYawFor, reviveLeanAfterLook, reviveShiftFor, REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX } from './reviveTarget.js';
+import { setM2LegFold } from './m2Legs.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
@@ -1238,6 +1239,9 @@ export function createSoldierAvatar(
       else weapon.position.set(0, 0, 0);
       // M2 llevada: cañón a nivel (el modelo lo tiene subido) y algo hacia abajo, girando en la empuñadura
       weapon.quaternion.copy(m2 ? _m2CarryQ : _qNone);
+      // Bípode plegado bajo el cañón; al emplazarla se abre en la primera mitad del montaje (luego se planta la del
+      // trípode, abierta hasta el suelo: deployProps.js) y al recogerla se vuelve a plegar
+      if (m2) setM2LegFold(weapon, 1 - Math.min(1, st.deployBlend / 0.5));
     }
     if (rightHand && armed && tpl.rightHandRel) {
       root.getWorldQuaternion(_qa);

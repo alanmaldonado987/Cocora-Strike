@@ -103,7 +103,14 @@ export function createAvatarWarmWorker({ specs, createAvatar, drawPart, uploadTe
     const i = pending.findIndex(runnable);
     if (i >= 0) {
       const s = pending.splice(i, 1)[0];
-      if (s.kind === 'task') s.item();
+      if (s.kind === 'task') {
+        // Una tarea que falla no para el calentamiento (ni la entrada a la partida, que acaba lo que falte con finish)
+        try {
+          s.item();
+        } catch (err) {
+          console.warn('[avatarWarmPlan] tarea de calentamiento fallida:', /** @type {any} */ (err)?.message || err);
+        }
+      }
       else if (s.kind === 'texture') uploadTexture(s.item);
       else drawPart(s.item);
       steps++;

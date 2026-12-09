@@ -134,3 +134,28 @@ test('trabajador: las tareas del avatar (warmTasks) van una por tramo, antes que
   assert.deepEqual(log.slice(0, 2), ['t1', 't2']);
   assert.ok(log.indexOf('texture') > 1 && log.includes('draw'));
 });
+
+test('trabajador: una tarea que falla no para el calentamiento ni finish()', async () => {
+  const log = [];
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const w = createAvatarWarmWorker({
+      specs: [['a', false], ['b', false]],
+      createAvatar: (id) => {
+        const root = fakeAvatar(tex(), { gunMat: new THREE.MeshToonMaterial() });
+        root.userData.warmTasks = [() => { throw new Error('rayos rotos ' + id); }, () => log.push('ok ' + id)];
+        return root;
+      },
+      drawPart: () => {},
+      uploadTexture: () => {}
+    });
+    w.step();
+    w.step(); // la que falla
+    await w.finish(async () => {});
+    assert.ok(w.done());
+    assert.deepEqual(log, ['ok a', 'ok b']);
+  } finally {
+    console.warn = warn;
+  }
+});

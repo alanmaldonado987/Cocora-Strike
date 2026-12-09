@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { tpSupportOf, tpSupportKey, tpSupportCached, tpSupportTarget, supportBotAt, SUPPORT_PALM_BELOW } from '../client/js/player/tpSupport.js';
+import { tpSupportOf, tpSupportKey, tpSupportCached, tpSupportTarget, supportBotAt, tpSupportWarmTasks, SUPPORT_PALM_BELOW } from '../client/js/player/tpSupport.js';
 
 function gun() {
   const g = new THREE.Group();
@@ -94,3 +94,21 @@ for (const scale of [1, 1.7]) {
     assert.ok(out2.clone().add(palm2).distanceTo(near) < 1e-9);
   });
 }
+
+test('tpSupportWarmTasks: una medida por arma larga aún sin medir, con las piezas como estaban al pedirla', () => {
+  const rifle = gun();
+  const extra = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.3, 0.02), new THREE.MeshBasicMaterial());
+  extra.position.set(0, -0.2, 0.4); // pieza oculta bajo el guardamanos (no cuenta en la medida)
+  extra.visible = false;
+  rifle.add(extra);
+  const weapons = { pistol: gun(), sniper: rifle };
+  const tasks = tpSupportWarmTasks(weapons);
+  assert.equal(tasks.length, 1, 'solo el arma larga');
+  extra.visible = true; // el calentamiento hace visible todo después de pedirlas
+  tasks[0]();
+  assert.equal(extra.visible, true, 'vuelve como estaba');
+  const s = tpSupportOf(rifle, 'sniper');
+  assert.ok(s && Math.abs(supportBotAt(s, s.z) + 0.02) < 0.004, `medida sin la pieza oculta: ${s && supportBotAt(s, s.z)}`);
+  assert.equal(tpSupportWarmTasks(weapons).length, 0, 'ya medida');
+  assert.equal(tpSupportWarmTasks({ sniper: rifle.clone() }).length, 0, 'un clon del mismo modelo, tampoco');
+});

@@ -81,12 +81,34 @@ export function tpSupportOf(weapon, slot) {
 }
 
 /**
- * Mide de antemano las armas largas de un avatar (calentamiento en la sala, avatarWarmUp.js): así el primer dibujo con
- * una de ellas en la mano no se para a lanzar rayos.
+ * Medidas pendientes de las armas largas de un avatar, una función por arma (calentamiento en la sala, avatarWarmUp.js
+ * y avatarWarmPlan.js: una por tramo libre), para que el primer dibujo con una de ellas en la mano no se pare a lanzar
+ * rayos (10-30 ms cada una). Con todo ya medido (otro avatar del mismo modelo), ninguna. Cada una mide con las piezas
+ * visibles u ocultas como estaban al pedirlas (el calentamiento hace visible todo después).
  * @param {Record<string, THREE.Object3D>} weapons
+ * @returns {(() => void)[]}
  */
-export function warmTpSupport(weapons) {
-  for (const slot of TP_MEASURED_SUPPORT) if (weapons[slot]) tpSupportOf(weapons[slot], slot);
+export function tpSupportWarmTasks(weapons) {
+  const out = [];
+  for (const slot of TP_MEASURED_SUPPORT) {
+    const w = weapons[slot];
+    if (!w || perWeapon.has(w)) continue;
+    const key = tpSupportKey(w, slot);
+    if (key && cache.has(key)) continue;
+    /** @type {[THREE.Object3D, boolean][]} */
+    const vis = [];
+    w.traverse((o) => vis.push([o, o.visible]));
+    out.push(() => {
+      const now = vis.map(([o]) => o.visible);
+      for (const [o, v] of vis) o.visible = v;
+      try {
+        tpSupportOf(w, slot);
+      } finally {
+        vis.forEach(([o], i) => (o.visible = now[i]));
+      }
+    });
+  }
+  return out;
 }
 
 const _axis = new THREE.Vector3();

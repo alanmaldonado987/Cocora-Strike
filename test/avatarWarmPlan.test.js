@@ -115,3 +115,22 @@ test('trabajador: una pieza no se dibuja hasta que acaba su compilación en para
   while (!w.done()) assert.notEqual(w.step(), null);
   assert.ok(drawn.length > 0);
 });
+
+test('trabajador: las tareas del avatar (warmTasks) van una por tramo, antes que sus texturas', () => {
+  const log = [];
+  const w = createAvatarWarmWorker({
+    specs: [['a', false]],
+    createAvatar: () => {
+      const root = fakeAvatar(tex(), { gunMat: new THREE.MeshToonMaterial() });
+      root.userData.warmTasks = [() => log.push('t1'), () => log.push('t2'), 'no es función'];
+      return root;
+    },
+    drawPart: () => log.push('draw'),
+    uploadTexture: () => log.push('texture')
+  });
+  const kinds = [];
+  while (!w.done()) kinds.push(w.step());
+  assert.deepEqual(kinds.slice(0, 3), ['create', 'task', 'task']);
+  assert.deepEqual(log.slice(0, 2), ['t1', 't2']);
+  assert.ok(log.indexOf('texture') > 1 && log.includes('draw'));
+});

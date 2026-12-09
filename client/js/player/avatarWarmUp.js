@@ -54,10 +54,11 @@ export function createAvatarWarmGroup() {
 export function addWarmAvatar(group, id, local) {
   const avatar = createVoxelAvatar('-', 0, local, null, id, 'auto');
   const root = avatar.root;
-  // Apoyo de la mano izquierda de las armas largas medido ya (tpSupport.js; una vez por modelo, el primer avatar): si
-  // no, se medía con rayos en el primer fotograma con el arma en la mano. Antes de hacer visible todo (las piezas
-  // ocultas del arma no cuentan en la medida)
-  /** @type {any} */ (avatar).warmSupport?.();
+  // Apoyo de la mano izquierda de las armas largas (tpSupport.js; una vez por modelo): si no, se medía con rayos en el
+  // primer fotograma con el arma en la mano. Una medida por tramo del calentamiento (avatarWarmPlan: warmTasks), con
+  // las piezas visibles u ocultas como en el juego (se apuntan ahora, antes de hacer visible todo aquí abajo)
+  const tasks = /** @type {any} */ (avatar).supportWarmTasks?.();
+  if (tasks?.length) root.userData.warmTasks = tasks;
   root.traverse((o) => {
     o.visible = true;
   });

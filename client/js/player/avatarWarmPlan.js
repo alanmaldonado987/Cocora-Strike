@@ -6,6 +6,8 @@
 //  - Subir cada textura una vez, una por tramo (las del personaje: 1024², 20-90 ms en la Iris Xe).
 //  - Dibujar una pieza por tramo y solo las que traen un programa que aún no se dibujó (firma partProgramKey): el primer
 //    dibujo de un programa aún enlazaba 100-250 ms con ANGLE (D3D11); las demás piezas comparten programa.
+//  - Tareas sueltas que trae el avatar (root.userData.warmTasks: p. ej. medir el apoyo de la mano de cada arma larga,
+//    tpSupport.js), una por tramo y antes que sus texturas.
 //  - Se puede parar (sale de la sala) y seguir; finish() acaba lo que falte cediendo entre pasos (al empezar la partida,
 //    mientras la escena aún no se dibuja).
 
@@ -39,7 +41,7 @@ export function partProgramKey(part) {
  *   drawPart: (part: any) => void, uploadTexture: (tex: any) => void, compilePart?: ((part: any) => unknown) | null,
  *   now?: () => number, maxCompileWaitMs?: number }} deps compilePart: compilación en paralelo (promesa); el dibujo de
  *   la pieza espera a que acabe (o maxCompileWaitMs): con ANGLE el enlace sigue en el controlador mientras tanto
- * @returns {{ step: () => 'create' | 'texture' | 'draw' | 'wait' | null, done: () => boolean,
+ * @returns {{ step: () => 'create' | 'task' | 'texture' | 'draw' | 'wait' | null, done: () => boolean,
  *   finish: (yieldFn: () => Promise<void>) => Promise<void>, progress: () => { avatars: number, steps: number } }}
  */
 export function createAvatarWarmWorker({ specs, createAvatar, drawPart, uploadTexture, compilePart = null, now = () => performance.now(), maxCompileWaitMs = 3000 }) {
@@ -48,7 +50,7 @@ export function createAvatarWarmWorker({ specs, createAvatar, drawPart, uploadTe
   /**
    * Pasos pendientes de los avatares creados; los dibujos esperan a su compilación en paralelo (ready) o a que pasen
    * maxCompileWaitMs desde que se pidió (since)
-   * @type {{ kind: 'texture' | 'draw', item: any, ready?: { done: boolean }, since?: number }[]}
+   * @type {{ kind: 'task' | 'texture' | 'draw', item: any, ready?: { done: boolean }, since?: number }[]}
    */
   const pending = [];
   let next = 0;
@@ -84,7 +86,9 @@ export function createAvatarWarmWorker({ specs, createAvatar, drawPart, uploadTe
         }
       }
     });
-    // Primero las texturas (dan tiempo a la compilación en paralelo) y después los dibujos
+    // Primero las tareas y las texturas (dan tiempo a la compilación en paralelo) y después los dibujos
+    const tasks = root.userData?.warmTasks;
+    if (Array.isArray(tasks)) for (const fn of tasks) if (typeof fn === 'function') pending.push({ kind: 'task', item: fn });
     for (const t of textures) pending.push({ kind: 'texture', item: t });
     const t = now();
     for (const d of draws) pending.push({ kind: 'draw', item: d.item, ready: d.ready, since: t });
@@ -94,12 +98,13 @@ export function createAvatarWarmWorker({ specs, createAvatar, drawPart, uploadTe
   const runnable = (/** @type {{ kind: string, ready?: { done: boolean }, since?: number }} */ s) =>
     rushing || s.kind !== 'draw' || !s.ready || s.ready.done || now() - (s.since || 0) >= maxCompileWaitMs;
 
-  /** @returns {'create' | 'texture' | 'draw' | 'wait' | null} */
+  /** @returns {'create' | 'task' | 'texture' | 'draw' | 'wait' | null} */
   function step() {
     const i = pending.findIndex(runnable);
     if (i >= 0) {
       const s = pending.splice(i, 1)[0];
-      if (s.kind === 'texture') uploadTexture(s.item);
+      if (s.kind === 'task') s.item();
+      else if (s.kind === 'texture') uploadTexture(s.item);
       else drawPart(s.item);
       steps++;
       return s.kind;

@@ -16,7 +16,7 @@ import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
-import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, warmTpSupport } from './tpSupport.js';
+import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
@@ -1720,9 +1720,9 @@ export function createSoldierAvatar(
     setWeapon(weaponId) {
       st.activeWeapon = applyActiveWeaponVisibility(weapons, weaponKeys, st.activeWeapon, weaponId);
     },
-    /** Mide ya el apoyo de las armas largas (tpSupport.js): calentamiento en la sala, avatarWarmUp.js. */
-    warmSupport() {
-      warmTpSupport(weapons);
+    /** Medidas pendientes del apoyo de las armas largas (tpSupport.js), una función por arma: calentamiento en la sala. */
+    supportWarmTasks() {
+      return tpSupportWarmTasks(weapons);
     },
     /**
      * Asiento en un vehículo (tarea 16): el conductor lleva las manos a los mandos del modelo (volante, manubrio, cíclico

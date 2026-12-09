@@ -1491,6 +1491,64 @@ window.mountFp = async (cfg) => {
   cam.up.set(0, 1, 0); cam.rotation.set(0, 0, 0); cam.fov = 78; cam.position.set(0, 1.62, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   return { eye: eye.toArray().map((x) => +x.toFixed(3)), fwd: fwd.toArray().map((x) => +x.toFixed(3)), pngs };
 };
+// Reanimar (modo Equipos): un caído tendido y quien lo reanima a `d` m de su raíz (ángulo `ang` alrededor del caído),
+// de rodillas con el pecho del caído como objetivo (setReviveTarget, como network.js). Mide la muñeca derecha al pecho
+// (gap) y dónde queda el cuerpo de quien reanima (shift: lo que se ha acercado lo que se ve).
+// cases: [{ d, ang, vyaw, label }]; vista: camYaw/dist/h alrededor del caído.
+let _revAvs = [];
+window.reviveTpSeq = async (cfg) => {
+  const { cases = [{ d: 1.2, ang: 0, vyaw: 0 }], frames = 120, dist = 3.4, h = 2.2, weapon = 'assault_rifle' } = cfg;
+  const pngs = [], labels = [], out = [];
+  const dt = 1 / 60;
+  for (const c of cases) {
+    for (const a of _revAvs) { a.dispose?.(); world.remove(a.root); }
+    if (tp) { tp.dispose?.(); world.remove(tp.root); tp = null; }
+    const victim = createVoxelAvatar('V', 1, false, null, 'auto');
+    const rev = createVoxelAvatar('R', 0, false, null, cfg.character || 'auto');
+    _revAvs = [victim, rev];
+    world.add(victim.root); world.add(rev.root);
+    victim.root.position.set(0, 0, -3); victim.root.rotation.y = c.vyaw || 0;
+    victim.setWeapon(weapon); rev.setWeapon(weapon);
+    for (let i = 0; i < 150; i++) victim.animate(0, 'dead', weapon, 0, 'idle', dt, false, false, false, 0, -1, null);
+    const ang = c.ang || 0;
+    rev.root.position.set(Math.sin(ang) * c.d, 0, -3 + Math.cos(ang) * c.d);
+    // Mirando hacia el caído (+Z local es el frente), con un desvío opcional
+    rev.root.rotation.y = Math.atan2(-Math.sin(ang), -Math.cos(ang)) + (c.ryaw || 0);
+    for (let i = 0; i < 40; i++) rev.animate(0, 'ground', weapon, -0.1, 'idle', dt, false, false, false, 0, -1, null);
+    const chest = new THREE.Vector3();
+    const steps = c.frames ?? frames;
+    for (let i = 0; i < steps; i++) {
+      if (c.endAt !== undefined && i === Math.round(c.endAt * 60)) c._ended = true;
+      const reviving = !c._ended;
+      victim.animate(0, 'dead', weapon, 0, 'idle', dt, false, false, false, 0, -1, null);
+      victim.root.updateMatrixWorld(true);
+      rev.setReviveTarget(reviving ? victim.getReviveChest(chest) : null);
+      rev.animate(0, 'ground', weapon, -0.35, reviving ? 'reviving' : 'idle', dt, false, false, reviving, 0, -1, null);
+    }
+    victim.getReviveChest(chest);
+    rev.root.updateMatrixWorld(true);
+    const hand = rev.root.getObjectByName('RightHand').getWorldPosition(new THREE.Vector3());
+    const body = rev.root.children[0].children[0].getWorldPosition(new THREE.Vector3());
+    const rootP = rev.root.getWorldPosition(new THREE.Vector3());
+    const chestLocal = victim.root.worldToLocal(chest.clone());
+    const res = {
+      label: c.label || `d=${c.d} ang=${(ang * 180 / Math.PI).toFixed(0)}`,
+      gap: +hand.distanceTo(chest).toFixed(3),
+      rootToChest: +Math.hypot(chest.x - rootP.x, chest.z - rootP.z).toFixed(3),
+      shift: +Math.hypot(body.x - rootP.x, body.z - rootP.z).toFixed(3),
+      chestLocal: chestLocal.toArray().map((v) => +v.toFixed(3))
+    };
+    out.push(res);
+    const a = (cfg.camYaw ?? 0.9) + ang;
+    cam.fov = cfg.fov ?? 45;
+    const mid = new THREE.Vector3((rootP.x) / 2, 0, (-3 + rootP.z) / 2);
+    cam.position.set(mid.x + Math.sin(a) * dist, h, mid.z + Math.cos(a) * dist); cam.lookAt(mid.x, 0.35, mid.z); cam.updateProjectionMatrix();
+    renderer.autoClear = true; renderer.setClearColor('#9ec9ee'); renderer.render(world, cam);
+    pngs.push(renderer.domElement.toDataURL('image/png'));
+    labels.push(`${cfg.tag ? cfg.tag + ' ' : ''}${res.label} mano-pecho ${(res.gap * 100).toFixed(0)}cm desplaz ${(res.shift * 100).toFixed(0)}cm`);
+  }
+  return { cases: out, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 3, W / 2, H / 2)]] };
+};
 window.evalShot = async (cfg) => (0, eval)(cfg.code);
 window.ready = true;
 </script></body></html>

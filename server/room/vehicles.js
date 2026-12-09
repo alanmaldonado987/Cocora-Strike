@@ -500,7 +500,7 @@ export const vehiclesMethods = {
     p.reloadingUntil = 0;
     p.reloadWeapon = null;
     if (p.healingUntil > 0) this.cancelHealForPlayer?.(p);
-    if (p.emote) this.stopEmote?.(p); // subirse corta el baile
+    if (p.emote || p.emotePending) this.stopEmote?.(p); // subirse corta el baile (y el pedido)
     this.placeInSeat(p, veh, seat);
     return true;
   },

@@ -666,7 +666,7 @@ export const teamsMethods = {
       if (other !== reviver && other.reviving?.targetId === target.id) return false;
     }
     if (reviver.healingUntil > 0) this.cancelHealForPlayer(reviver);
-    if (reviver.emote) this.stopEmote(reviver); // reanimar corta el baile
+    if (reviver.emote || reviver.emotePending) this.stopEmote(reviver); // reanimar corta el baile (y el pedido)
     const now = Date.now();
     const ms = this.teamMatch.config.reviveSec * 1000;
     reviver.reviving = { targetId: target.id, startAt: now, endsAt: now + ms };

@@ -85,7 +85,7 @@ export const combatMethods = {
     const shooter = this.players.get(socketId);
     if (!shooter || !shooter.alive) return;
     if (shooter.isSwimming) return; // nadando el arma va guardada
-    if (shooter.emote) this.stopEmote(shooter); // disparar corta el baile
+    if (shooter.emote || shooter.emotePending) this.stopEmote(shooter); // disparar corta el baile (y el pedido)
     if (!payload || !payload.origin || !payload.dir) return;
     if (shooter.state === PLAYER_STATE.VEHICLE) {
       // Desde un vehículo: solo pasajeros con asiento de tiro, hacia fuera por su ventana y sin armas emplazadas
@@ -521,7 +521,7 @@ export const combatMethods = {
   // sourcePos: de dónde vino el daño (explosión, animal) para el indicador de dirección; por defecto, el atacante
   damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
-    if (victim.emote && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile
+    if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
       if (tm.roundState !== TEAM_ROUND_STATE.FIGHTING) return; // entre rondas nadie recibe daño

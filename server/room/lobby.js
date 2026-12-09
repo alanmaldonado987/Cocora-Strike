@@ -288,6 +288,7 @@ export const lobbyMethods = {
     // Los bailes de la sala no siguen en la partida
     for (const p of this.players.values()) {
       p.emote = '';
+      p.emotePending = null;
       p.emoteUntil = 0;
     }
     // Modo Equipos: rondas en tierra, sin avión ni tormenta (server/room/teams.js)
@@ -509,6 +510,7 @@ export const lobbyMethods = {
 
     for (const [id, p] of this.players.entries()) {
       p.emote = ''; // un baile de la partida no sigue en la sala
+      p.emotePending = null;
       p.emoteUntil = 0;
       if (removeBots && p.isBot) {
         this.players.delete(id);

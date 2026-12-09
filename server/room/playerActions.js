@@ -361,7 +361,7 @@ export const playerActionsMethods = {
     // Táctica o en vacío, revólver o cartucho a cartucho (shared/reloadPlan.js): cuánto dura y cuándo entra la munición
     const now = Date.now();
     const plan = planReload(p.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
-    if (p.emote) this.stopEmote(p); // recargar corta el baile (como disparar)
+    if (p.emote || p.emotePending) this.stopEmote(p); // recargar corta el baile (como disparar; y el pedido)
     p.reloadingUntil = now + plan.durationMs;
     p.reloadWeapon = p.equipped;
     p.reloadKind = plan.kind;
@@ -475,7 +475,7 @@ export const playerActionsMethods = {
     }
     if (!chosen) return;
 
-    if (p.emote) this.stopEmote(p); // curarse corta el baile (como disparar)
+    if (p.emote || p.emotePending) this.stopEmote(p); // curarse corta el baile (como disparar; y el pedido)
     p.isSliding = false;
     p.reloadingUntil = 0;
     p.reloadWeapon = null;

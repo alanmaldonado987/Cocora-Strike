@@ -80,7 +80,7 @@ export const dronesMethods = {
     p.droneItems[type] = 0;
     const d = type === 'atlas' ? this.spawnAtlas(p) : this.spawnHalcon(p);
     p.droneControl = d.id;
-    if (p.emote) this.stopEmote?.(p); // manejar el dron corta el baile
+    if (p.emote || p.emotePending) this.stopEmote?.(p); // manejar el dron corta el baile (y el pedido)
     this.sendDroneItems(p, type === 'atlas'
       ? '🛸 Atlas X1 en el aire · W/A/S/D, Espacio sube, C baja · choca contra casas o enemigos para explotarlo · J vuelve a tu personaje'
       : '✈️ Halcón MQ-X en órbita · apunta con el láser, clic dispara, 1/2/3 cambia de arma · K vuelve a tu personaje');

@@ -391,6 +391,8 @@ export class NetworkManager {
           entry.avatar.setReloadPlan?.(null);
         }
         entry.reloading = Boolean(pData.reloading);
+        // Gesto (baile): "id#n" o '' (campo frío: llega al cambiar)
+        entry.avatar.setEmote?.(pData.emote || '');
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
           entry.weaponSkins = pData.weaponSkins;
@@ -696,7 +698,8 @@ export class NetworkManager {
     if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
 
     this.socket.emit(C2S.PLAYER_INPUT, {
-      yaw: Math.round(localPlayer.yaw * 10000) / 10000,
+      // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
+      yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
       pitch: Math.round(localPlayer.pitch * 10000) / 10000,
       steps: steps && steps.length > 0 ? steps : undefined
     });
@@ -741,6 +744,11 @@ export class NetworkManager {
   /** Práctica: poner los muñecos de tiro delante de uno. */
   practiceDummiesHere() {
     this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
+  }
+
+  /** Gesto (baile) de shared/emotes.js; null lo corta. */
+  sendEmote(id) {
+    this.socket.emit(C2S.PLAYER_EMOTE, { id: id ?? null });
   }
 
   /** Anfitrión: ceder el mando de la sala a otro jugador. */

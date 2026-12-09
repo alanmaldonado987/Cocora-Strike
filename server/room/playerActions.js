@@ -26,6 +26,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
+import { getEmote, EMOTE_CANCEL_SPEED } from '../../shared/emotes.js';
 import { planReload } from '../../shared/reloadPlan.js';
 import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
@@ -164,6 +165,43 @@ export const playerActionsMethods = {
    * más pasos por mensaje). La antigua ruta de posiciones (x/y/z del cliente) se elimina: el cliente actual no
    * la usa y permitía teletransportarse o atravesar paredes declarando isVaulting.
    */
+  /**
+   * Gesto (baile): de pie en el suelo y vivo; null lo corta. Se guarda como "id#n" para que repetir el mismo gesto
+   * cambie el campo y los demás lo reinicien.
+   */
+  handleEmote(socketId, id) {
+    const p = this.players.get(socketId);
+    if (!p) return;
+    if (id === null) {
+      this.stopEmote(p);
+      return;
+    }
+    const emote = getEmote(id);
+    if (!emote || p.isBot) return;
+    // En la sala de espera se baila junto a los demás (lo ven todos en la vitrina del lobby)
+    const inLobby = this.phase === GAME_PHASE.LOBBY;
+    if (!inLobby && (this.phase !== GAME_PHASE.PLAYING || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming)) return;
+    p.emoteSeq = ((p.emoteSeq || 0) + 1) % 1000;
+    p.emote = `${emote.id}#${p.emoteSeq}`;
+    p.emoteUntil = emote.loop ? Infinity : Date.now() + emote.seconds * 1000;
+    if (inLobby) this.broadcastLobbyState();
+  },
+
+  /** Corta el gesto en curso (moverse, disparar, recibir daño, morir, dejar el suelo). */
+  stopEmote(p) {
+    const had = Boolean(p.emote);
+    p.emote = '';
+    p.emoteUntil = 0;
+    if (had && this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
+  },
+
+  /** Cada tick: el gesto termina solo (los que no se repiten) o se corta si el jugador ya no puede hacerlo. */
+  updateEmote(p, now) {
+    if (!p.emote) return;
+    const moving = Math.hypot(p.vx || 0, p.vz || 0) > EMOTE_CANCEL_SPEED;
+    if (now >= p.emoteUntil || moving || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming) this.stopEmote(p);
+  },
+
   handlePlayerInput(socketId, data) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
     const p = this.players.get(socketId);

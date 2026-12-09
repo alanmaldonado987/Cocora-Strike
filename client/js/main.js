@@ -46,6 +46,7 @@ import { createMainMenu } from './ui/mainMenu.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
 import { createPracticeArsenal } from './ui/practiceArsenal.js';
+import { createEmoteWheel } from './ui/emoteWheel.js';
 import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
@@ -365,10 +366,12 @@ const net = new NetworkManager(scene, {
         character: p.character,
         weaponSkins: p.weaponSkins,
         colorIdx: p.colorIdx,
-        host: p.id === data.hostId
+        host: p.id === data.hostId,
+        emote: p.emote || ''
       }))
     );
     const me = (data.players || []).find((p) => p.id === net.selfId);
+    lobbyShowcase.setSelfEmote(me?.emote || '');
     if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level, host: me.id === data.hostId });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
@@ -1341,6 +1344,22 @@ world.wildlifeClock = net.serverClock;
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
+// Gestos (bailes): menú con la tecla N y aviso al servidor (player/emotes.js)
+const emoteWheel = createEmoteWheel();
+localPlayer.onEmoteMenuChange = (open, pick) => emoteWheel.update(open, pick);
+localPlayer.onEmoteRequest = (id) => net.sendEmote(id);
+// En la sala de espera: botón «Bailes» (o N) abre el mismo menú para elegir con clic; todos lo ven en la vitrina
+function isLobbyOnScreen() {
+  return !ui.lobbyScreen.classList.contains('hidden');
+}
+const openLobbyEmotes = () => emoteWheel.openPicker((id) => net.sendEmote(id));
+document.getElementById('lb-open-emotes')?.addEventListener('click', openLobbyEmotes);
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyN' || e.repeat || localPlayer.active || !isLobbyOnScreen()) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  openLobbyEmotes();
+});
 localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
 localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();

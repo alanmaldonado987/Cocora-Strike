@@ -30,7 +30,8 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'zoom', code: 'KeyZ', label: 'Zoom del francotirador' },
   { id: 'mute', code: 'KeyM', label: 'Silenciar' },
   { id: 'droneAtlas', code: 'KeyJ', label: 'Dron Atlas X1 (lanzar / cámara)' },
-  { id: 'droneHalcon', code: 'KeyK', label: 'Halcón MQ-X (lanzar / cámara)' }
+  { id: 'droneHalcon', code: 'KeyK', label: 'Halcón MQ-X (lanzar / cámara)' },
+  { id: 'emote', code: 'KeyN', label: 'Gestos y bailes' }
 ]);
 
 export const DEFAULT_SETTINGS = Object.freeze({

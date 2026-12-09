@@ -42,6 +42,7 @@ import { FirstPersonWeaponRig, viewmodelMethods } from './viewmodel.js';
 import { weaponMethods } from './weapons.js';
 import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
+import { emoteMethods } from './emotes.js';
 
 /** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
 const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60']);
@@ -58,6 +59,7 @@ export class LocalPlayerController {
    * @returns {'first' | 'third'}
    */
   get viewMode() {
+    if (this.emoteId) return 'third'; // bailando se ve el cuerpo (la cámara orbita alrededor)
     if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy) return 'third';
     if (this.cameraMode === 'third' && this.isTpAimThroughSight()) return 'first';
     return this.cameraMode;
@@ -216,6 +218,12 @@ export class LocalPlayerController {
     this.recoilState = { targetPitch: 0, targetYaw: 0, pitch: 0, pitchVel: 0, yaw: 0, yawVel: 0 };
 
     this.keys = {};
+    // Gestos (./emotes.js): el que se baila (id y valor "id#n" para el avatar) y su menú
+    this.emoteId = null;
+    this.emoteValue = '';
+    this.emoteMenuOpen = false;
+    this.onEmoteRequest = null;
+    this.onEmoteMenuChange = null;
     this.mouseDownLeft = false;
     this.pendingShotPress = false;
     this.aimingZoom = false;
@@ -409,6 +417,9 @@ export class LocalPlayerController {
       this.camera.lookAt(45, 10, 6);
       return;
     }
+
+    // Gesto (baile): termina solo o se corta al moverse, disparar o dejar de poder hacerlo (ver ./emotes.js)
+    this.updateEmote();
 
     // Eliminado o espectando: la cámara sigue a otro jugador o vuela libre (ver ./spectator.js)
     if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
@@ -680,7 +691,8 @@ export class LocalPlayerController {
           this.state === PLAYER_STATE.VEHICLE && this.vehicleRenderHeading != null
             ? this.vehicleRenderHeading + seatFacing(this.vehicleView?.get(this.vehicleId)?.type, this.seat)
             : null;
-        this.avatar.root.rotation.set(0, seatedHeading ?? this.yaw, 0);
+        this.avatar.root.rotation.set(0, seatedHeading ?? this.netYaw, 0);
+        this.avatar.setEmote?.(this.emoteValue || '');
         if (seatedHeading != null) {
           this.avatar.setLookYawOffset?.(Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading)));
         }
@@ -767,5 +779,6 @@ mixMethods(
   viewmodelMethods,
   cameraMethods,
   grenadeThrowMethods,
-  vehicleDrivingMethods
+  vehicleDrivingMethods,
+  emoteMethods
 );

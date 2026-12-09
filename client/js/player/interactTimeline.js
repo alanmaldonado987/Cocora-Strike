@@ -53,7 +53,7 @@ const win = (w, t, none = 0) => (w ? smooth((t - w[0]) / (w[1] - w[0])) : none);
 
 /** Muestra reutilizable de un gesto. */
 export function createInteractSample() {
-  return { lower: 0, present: 0, inL: 0, inR: 0, act: 0, act2: 0, prop: 0, shove: 0, hide: false, phase: 'idle' };
+  return { lower: 0, present: 0, inL: 0, inR: 0, act: 0, act2: 0, prop: 0, shove: 0, hide: false, phase: 'none' };
 }
 
 /** Estado reutilizable del gesto en curso (mode: 'idle' | 'active' | 'raise'). */
@@ -103,7 +103,7 @@ export function sampleInteract(kind, t, releaseT, out) {
     out.inL = 0;
     out.inR = 0;
     out.hide = false;
-    out.phase = 'idle';
+    out.phase = 'none';
     return out;
   }
   let lower;

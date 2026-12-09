@@ -51,17 +51,17 @@ function shootAt(room, p, weapon, from, target) {
   room.executeAuthoritativeShot(p, { ...from }, { x: d.x / len, y: d.y / len, z: d.z / len }, weapon);
 }
 
-test('balas ×0.5 y explosivo ×2 al helicóptero', () => {
+test('balas ×1 y explosivo ×2 al helicóptero', () => {
   const { room, ps } = makeRoom();
   const h = skyHeli(room);
   room.damageVehicle(h, 100, ps[0].id, 'bullet');
-  assert.equal(h.hp, 1150);
+  assert.equal(h.hp, 1100);
   room.damageVehicle(h, 100, ps[0].id, 'explosive');
-  assert.equal(h.hp, 950);
+  assert.equal(h.hp, 900);
   // Un tiro de fusil a la cabina (por el morro, sin nadie dentro)
   const before = h.hp;
   shootAt(room, ps[0], 'rifle', { x: 0, y: SKY + 1.4, z: 15 }, { x: 0, y: SKY + 1.4, z: 0 });
-  assert.ok(Math.abs(before - h.hp - WEAPONS.rifle.damage * 0.5) <= 1, `quitó ${before - h.hp}`);
+  assert.ok(Math.abs(before - h.hp - WEAPONS.rifle.damage) <= 1, `quitó ${before - h.hp}`);
 });
 
 test('ocupantes de las bancas reciben tiros directos', () => {
@@ -113,4 +113,20 @@ test('derribado con 3 pasajeros: mueren todos y las bajas son del atacante', () 
   for (const p of [b, c, d]) assert.equal(p.alive, false, `${p.id} muere`);
   assert.equal(a.kills, 3);
   assert.ok(h.occupants.every((o) => o === null));
+});
+
+test('cabina del helicóptero: el piloto está protegido; el copiloto que dispara, expuesto', () => {
+  const { room, ps } = makeRoom();
+  const [a, b, c] = ps;
+  const h = skyHeli(room);
+  sit(room, b, h, 0); // piloto (−X)
+  sit(room, c, h, 1); // copiloto (+X)
+  const sp = seatWorldPos(h, VEHICLE_TYPES.helicopter, 0, { x: 0, y: 0, z: 0 });
+  shootAt(room, a, 'rifle', { x: -15, y: sp.y + 0.5, z: sp.z }, { x: sp.x, y: sp.y + 0.5, z: sp.z });
+  assert.equal(b.hp, 100, 'piloto protegido');
+  assert.ok(h.hp < 1200, 'la cabina recibe el tiro');
+  const sc = seatWorldPos(h, VEHICLE_TYPES.helicopter, 1, { x: 0, y: 0, z: 0 });
+  c.lastShotAt = Date.now();
+  shootAt(room, a, 'rifle', { x: 15, y: sc.y + 0.5, z: sc.z }, { x: sc.x, y: sc.y + 0.5, z: sc.z });
+  assert.ok(c.hp < 100, `copiloto disparando expuesto (vida ${c.hp})`);
 });

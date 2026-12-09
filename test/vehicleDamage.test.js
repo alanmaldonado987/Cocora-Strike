@@ -63,30 +63,49 @@ function shootAt(room, p, weapon, from, target) {
   room.executeAuthoritativeShot(p, { ...from }, { x: d.x / len, y: d.y / len, z: d.z / len }, weapon);
 }
 
-test('balas al Hummer ×0.4, explosivo ×2.5 (y la moto ×1)', () => {
+test('balas al Hummer ×1, explosivo ×2.5 (y la moto ×1)', () => {
   const { room, ps } = makeRoom();
   const hum = skyVehicle(room, 'hummer');
   room.damageVehicle(hum, 100, ps[0].id, 'bullet');
-  assert.equal(hum.hp, 1500 - 40);
+  assert.equal(hum.hp, 1500 - 100);
   room.damageVehicle(hum, 100, ps[0].id, 'explosive');
-  assert.equal(hum.hp, 1500 - 40 - 250);
+  assert.equal(hum.hp, 1500 - 100 - 250);
   assert.equal(hum.lastDamagerId, ps[0].id);
-  // Un tiro de fusil a la carrocería (bajo las ventanas): daño del arma ×0,4
+  // Un tiro de fusil a la carrocería (bajo las ventanas): daño del arma completo
   const before = hum.hp;
   shootAt(room, ps[0], 'rifle', { x: 12, y: SKY + 0.9, z: 1.2 }, { x: 0, y: SKY + 0.9, z: 1.2 });
   const dmg = WEAPONS.rifle.damage;
-  assert.ok(Math.abs(before - hum.hp - dmg * 0.4) <= 1, `quitó ${before - hum.hp} (esperado ~${dmg * 0.4})`);
+  assert.ok(Math.abs(before - hum.hp - dmg) <= 1, `quitó ${before - hum.hp} (esperado ~${dmg})`);
 });
 
-test('tiro por la ventana daña al ocupante y no al vehículo', () => {
+test('resistencia: tiros de rifle para hacer estallar cada vehículo', () => {
+  const hits = (type) => Math.ceil(VEHICLE_TYPES[type].maxHp / (WEAPONS.rifle.damage * VEHICLE_TYPES[type].bulletMult));
+  assert.ok(hits('hummer') >= 60 && hits('hummer') <= 80, `Hummer ${hits('hummer')}`);
+  assert.ok(hits('helicopter') >= 45 && hits('helicopter') <= 65, `helicóptero ${hits('helicopter')}`);
+  assert.ok(hits('moto') >= 12 && hits('moto') <= 20, `moto ${hits('moto')}`);
+});
+
+test('cabina blindada: la ventana protege al que no dispara; el que dispara queda expuesto', () => {
   const { room, ps } = makeRoom();
   const [a, b] = ps;
   const hum = skyVehicle(room, 'hummer');
   sit(room, b, hum, 1); // copiloto, lado derecho (−X)
   const s = seatWorldPos(hum, VEHICLE_TYPES.hummer, 1, { x: 0, y: 0, z: 0 });
+  b.lastShotAt = 0;
   shootAt(room, a, 'rifle', { x: -12, y: s.y + 0.55, z: s.z }, { x: s.x, y: s.y + 0.55, z: s.z });
-  assert.ok(b.hp < 100, `el copiloto recibe el tiro (vida ${b.hp})`);
-  assert.equal(hum.hp, 1500, 'el vehículo no');
+  assert.equal(b.hp, 100, 'el copiloto sin disparar está protegido');
+  assert.ok(hum.hp < 1500, `el vidrio es del vehículo (vida ${hum.hp})`);
+  // Disparando por su ventana (último tiro hace un momento): expuesto
+  b.lastShotAt = Date.now();
+  const hpVeh = hum.hp;
+  shootAt(room, a, 'rifle', { x: -12, y: s.y + 0.55, z: s.z }, { x: s.x, y: s.y + 0.55, z: s.z });
+  assert.ok(b.hp < 100, `el copiloto que dispara recibe el tiro (vida ${b.hp})`);
+  assert.equal(hum.hp, hpVeh, 'ese tiro no es del vehículo');
+  // Hace 2 s que no dispara: otra vez protegido
+  b.hp = 100;
+  b.lastShotAt = Date.now() - 2000;
+  shootAt(room, a, 'rifle', { x: -12, y: s.y + 0.55, z: s.z }, { x: s.x, y: s.y + 0.55, z: s.z });
+  assert.equal(b.hp, 100);
   // Desde arriba (techo) el que va dentro no recibe nada y el Hummer sí
   b.hp = 100;
   shootAt(room, a, 'rifle', { x: s.x, y: SKY + 12, z: s.z + 0.01 }, { x: s.x, y: SKY, z: s.z });
@@ -202,9 +221,10 @@ test('atropello a 15 m/s hace daño y empuja', () => {
   b.vx = b.vz = 0;
   room.vehicleCollisions(Date.now());
   assert.equal(b.hp, 100 - (15 - 4) * 9, `vida ${b.hp}`);
-  assert.ok(b.vz > 5, `empujado hacia delante (vz ${b.vz.toFixed(1)})`);
-  assert.ok(b.z > 1.05, 'fuera de la carrocería');
+  assert.ok(Math.hypot(b.vx, b.vz) > 5, `lanzado (v ${Math.hypot(b.vx, b.vz).toFixed(1)})`);
+  assert.ok(Math.abs(b.x) >= 0.4 + 0.38, 'fuera de la carrocería, a un lado');
   // En el mismo instante no vuelve a contar
+  b.x = 0;
   b.z = 1.05;
   room.vehicleCollisions(Date.now());
   assert.equal(b.hp, 100 - 99);
@@ -242,7 +262,7 @@ test('aliado no recibe daño (modo Equipos)', () => {
   Object.assign(b, { x: 0, y: SKY, z: 2.6, vx: 0, vz: 0 });
   room.vehicleCollisions(Date.now());
   assert.equal(b.hp, 100);
-  assert.ok(b.z > 2.6, 'pero lo aparta');
+  assert.ok(Math.hypot(b.x, b.z - 1.5) >= 1.1 + 0.38 - 1e-6, 'pero lo aparta');
 });
 
 test('dos vehículos no se atraviesan (y el choque daña a los dos)', () => {
@@ -291,4 +311,61 @@ test('enderezar con 6 avisos; si se aleja, se reinicia', () => {
   for (let i = 0; i < 5; i++) assert.equal(room.handleVehicleFlip(a.id, moto.id, (t += 250)), false, `aviso ${i + 1} tras volver`);
   assert.equal(room.handleVehicleFlip(a.id, moto.id, (t += 250)), true, 'el sexto seguido la endereza');
   assert.equal(moto.flipped, false);
+});
+
+test('atropello lanza a un lado y no arrastra (víctima en la línea central)', () => {
+  const { room, ps } = makeRoom();
+  const [a, b] = ps;
+  const moto = skyVehicle(room, 'moto');
+  sit(room, a, moto, 0);
+  moto.vz = 15;
+  moto.speed = 15;
+  Object.assign(b, { x: 0, y: SKY, z: 1.05, vx: 0, vz: 0 });
+  const t0 = Date.now();
+  room.vehicleCollisions(t0);
+  const side = 0.4 + 0.38; // radio del círculo + radio del jugador
+  assert.ok(Math.abs(b.x) >= side, `fuera de la trayectoria (x ${b.x.toFixed(2)})`);
+  assert.ok(Math.abs(b.vx) >= 3, `lanzado de lado (vx ${b.vx.toFixed(1)})`);
+  assert.equal(b.hp, 100 - (15 - 4) * 9);
+  // La moto sigue y la víctima no va pegada delante
+  for (let i = 1; i <= 10; i++) {
+    moto.z += moto.vz * 0.05;
+    b.x += b.vx * 0.05;
+    b.z += b.vz * 0.05;
+    room.vehicleCollisions(t0 + i * 50);
+  }
+  assert.ok(b.z < moto.z, `la moto la deja atrás (víctima z ${b.z.toFixed(1)}, moto z ${moto.z.toFixed(1)})`);
+  assert.equal(b.hp, 100 - (15 - 4) * 9, 'un solo golpe');
+});
+
+test('atropello a un animal: daño, lanzado y fuera del cuerpo', () => {
+  const { room, ps } = makeRoom();
+  const hum = skyVehicle(room, 'hummer');
+  sit(room, ps[0], hum, 0);
+  hum.vz = 15;
+  hum.speed = 15;
+  const animal = [...room.wildlife.values()][0];
+  assert.ok(animal, 'hay fauna en la partida');
+  Object.assign(animal, { x: 0, y: SKY, z: 2.6, vx: 0, vz: 0, alive: true, hp: 500, maxHp: 500 });
+  room.vehicleCollisions(Date.now());
+  assert.equal(animal.hp, 500 - (15 - 4) * 9);
+  const d = Math.min(...[1.5, 0.5, -0.5, -1.5].map((cz) => Math.hypot(animal.x, animal.z - cz)));
+  assert.ok(d >= 1.1 + animal.radius - 1e-6, `fuera de la carrocería (d ${d.toFixed(2)})`);
+});
+
+test('cabina blindada: el conductor nunca queda expuesto y la ventana vacía daña el vehículo', () => {
+  const { room, ps } = makeRoom();
+  const [a, b] = ps;
+  const hum = skyVehicle(room, 'hummer');
+  sit(room, b, hum, 0); // conductor, lado izquierdo (+X)
+  b.lastShotAt = Date.now();
+  const s = seatWorldPos(hum, VEHICLE_TYPES.hummer, 0, { x: 0, y: 0, z: 0 });
+  shootAt(room, a, 'rifle', { x: 12, y: s.y + 0.55, z: s.z }, { x: s.x, y: s.y + 0.55, z: s.z });
+  assert.equal(b.hp, 100, 'el conductor no recibe tiros');
+  assert.ok(hum.hp < 1500, 'el vehículo sí');
+  // Ventana trasera derecha, sin nadie: el vehículo
+  const hp0 = hum.hp;
+  const r = seatWorldPos(hum, VEHICLE_TYPES.hummer, 3, { x: 0, y: 0, z: 0 });
+  shootAt(room, a, 'rifle', { x: -12, y: r.y + 0.55, z: r.z }, { x: r.x, y: r.y + 0.55, z: r.z });
+  assert.ok(hum.hp < hp0, `ventana vacía: daña el vehículo (vida ${hum.hp})`);
 });

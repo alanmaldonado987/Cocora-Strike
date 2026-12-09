@@ -92,6 +92,7 @@ import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
 import { doorGrip, interactSendAt } from './player/interactTimeline.js';
 import { requestDrop } from './player/dropRequest.js';
+import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -99,6 +100,8 @@ const urlParams = new URLSearchParams(window.location.search);
 const boot = (window.__boot = { marks: {} });
 const bootMark = (name) => { boot.marks[name] = Math.round(performance.now()); };
 bootMark('modulos');
+// Últimos avisos de la primera persona para el diagnóstico (?diag o F9, ui/fpDiag.js)
+captureFpWarnings();
 // Pantalla de carga (client/index.html): avanza con cada fase real del arranque
 const loadingUi = window.__loading || { set() {}, get: () => 100, done() {} };
 loadingUi.set(14, 'Preparando el motor 3D…');
@@ -1812,6 +1815,8 @@ localPlayer.onBreakWindowRequest = (windowId) => net.requestBreakWindow(windowId
 const droneControl = new DroneControl({ net, camera, localPlayer, world, hud, audio });
 localPlayer.droneControl = droneControl;
 world.droneSpotted = droneControl.spotted;
+// Diagnóstico de la primera persona (?diag o F9; Mayús+F9 copia): para la captura de un jugador sin manos ni arma
+installFpDiag({ renderer, localPlayer, droneControl, getQuality: () => quality?.id });
 
 /** Último golpe de empujar un vehículo de cada jugador (ms): uno por empujón, no por cada aviso. */
 const lastShoveAt = new Map();

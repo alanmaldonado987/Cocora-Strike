@@ -196,6 +196,11 @@ export const playerActionsMethods = {
         p.emotePending = Number.isFinite(seq) ? null : { id: emote.id, seq: null, until: now + EMOTE_START_GRACE_MS };
         return;
       }
+      // Ya simulado pero aún frenando (soltó W corriendo): espera a que pare (updateEmote), no empieza para cortarse
+      if (Number.isFinite(seq) && Math.hypot(p.vx || 0, p.vz || 0) > EMOTE_CANCEL_SPEED) {
+        p.emotePending = { id: emote.id, seq, until: now + EMOTE_PENDING_MAX_MS };
+        return;
+      }
     }
     this.beginEmote(p, emote, now);
     if (inLobby) this.broadcastLobbyState();

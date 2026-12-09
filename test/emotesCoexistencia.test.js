@@ -123,7 +123,7 @@ test('servidor: el detonador y subirse al vehículo cortan el baile al pedirse',
 
 test('cliente: la misma regla (emoteBlocker) y cada acción con las manos llama a interruptEmote', () => {
   const emotes = read('player/emotes.js');
-  assert.match(emotes, /canEmote\(\) \{[\s\S]*?emoteBlocker\(\{[\s\S]*?healing: this\.isHealing[\s\S]*?reviving: this\.isReviving[\s\S]*?mounted: this\.isMountFp/);
+  assert.match(emotes, /canEmote\(motion = true\) \{[\s\S]*?emoteBlocker\(\{[\s\S]*?healing: this\.isHealing[\s\S]*?reviving: this\.isReviving[\s\S]*?mounted: this\.isMountFp/);
   assert.match(read('player/weapons.js'), /tryReload\(\) \{[\s\S]*?this\.interruptEmote\?\.\(\);[\s\S]*?this\.reloading = true;/);
   assert.match(read('player/controller.js'), /tryRequestHeal\([^)]*\) \{[\s\S]*?this\.interruptEmote\?\.\(\);/);
   const grenade = read('player/grenadeThrow.js');

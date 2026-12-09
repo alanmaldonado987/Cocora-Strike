@@ -122,6 +122,57 @@ test('servidor: paso ya simulado y nada lo impide, empieza ya; impedido, rechaza
   });
 });
 
+test('servidor: pedido al soltar W corriendo (aún frenando en ese paso), espera a que pare y no empieza para cortarse', () => {
+  withClock((clock) => {
+    const { r, me } = roomOnGround();
+    const base = me.lastProcessedSeq || 0;
+    const run = [];
+    for (let seq = base + 1; seq <= base + 20; seq++) {
+      run.push({ seq, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: PLAYER_INPUT_BUTTONS.SPRINT, equipped: me.equipped });
+    }
+    r.handlePlayerInput('h1', { yaw: 0, pitch: 0, steps: [...run, ...steps(me, base + 21, base + 22)] });
+    for (let i = 0; i < 8; i++) {
+      clock.now += 50;
+      r.tick();
+    }
+    assert.equal(me.lastProcessedSeq, base + 22);
+    assert.ok(Math.hypot(me.vx, me.vz) > 1.2, `aún frena (${Math.hypot(me.vx, me.vz).toFixed(2)} m/s)`);
+    // Pedido con el paso ya simulado: no empieza todavía
+    r.handleEmote('h1', 'salsa', base + 22);
+    assert.equal(me.emote, '');
+    assert.ok(me.emotePending, 'espera a que pare');
+    // Siguen pasos quietos: empieza al parar y no se corta
+    r.handlePlayerInput('h1', { yaw: 0, pitch: 0, steps: steps(me, base + 23, base + 50) });
+    let began = false;
+    let cut = false;
+    for (let i = 0; i < 12; i++) {
+      clock.now += 50;
+      r.tick();
+      if (me.emote) began = true;
+      else if (began) cut = true;
+    }
+    assert.ok(began, 'empieza al parar');
+    assert.equal(cut, false, 'no se corta');
+    assert.match(me.emote, /^salsa#\d+$/);
+  });
+});
+
+test('cliente: canEmote no deja empezar moviéndose (estado predicho); el menú sí se abre', async () => {
+  const { pl } = fakeLocalPlayer(await loadEmoteMethods());
+  pl.vx = 3;
+  pl.vz = 0;
+  assert.equal(pl.canEmote(), false);
+  assert.equal(pl.startEmote('salsa'), false, 'no se pide frenando');
+  assert.equal(pl.canEmote(false), true);
+  pl.toggleEmoteMenu(true);
+  assert.equal(pl.emoteMenuOpen, true, 'el menú se abre');
+  pl.updateEmote();
+  assert.equal(pl.emoteMenuOpen, true, 'y no se cierra por ir frenando');
+  pl.vx = 0.5;
+  assert.equal(pl.canEmote(), true);
+  assert.equal(pl.startEmote('salsa'), true, 'parado (bajo EMOTE_CANCEL_SPEED): sí');
+});
+
 test('validación: seq entero opcional', () => {
   const s = sanitizers[C2S.PLAYER_EMOTE];
   assert.deepEqual(s({ id: 'salsa', seq: 42 }), { id: 'salsa', seq: 42 });

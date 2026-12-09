@@ -5,7 +5,7 @@
 // Moverse, saltar, disparar, agacharse o dejar el suelo cortan el gesto (el servidor también lo corta).
 
 import { PLAYER_STATE, MOVE_MODE } from '/shared/mapData.js';
-import { EMOTES, getEmote, emoteBlocker, emoteServerVerdict } from '/shared/emotes.js';
+import { EMOTES, getEmote, emoteBlocker, emoteServerVerdict, EMOTE_CANCEL_SPEED } from '/shared/emotes.js';
 
 /** Teclas de movimiento que cortan el gesto. */
 const MOVE_KEYS = Object.freeze(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC', 'KeyX', 'ControlLeft']);
@@ -16,10 +16,14 @@ export const emoteMethods = {
   /**
    * Si ahora mismo se puede empezar un gesto (y seguirlo: si deja de poder, se corta). La regla es la del servidor
    * (shared/emotes.js emoteBlocker): curarse, reanimar, recargar, el arma emplazada o la M2 por su alza, preparar o
-   * lanzar un explosivo y manejar un dron no dejan bailar.
+   * lanzar un explosivo y manejar un dron no dejan bailar. Con `motion` (por defecto), tampoco moviéndose más rápido que
+   * EMOTE_CANCEL_SPEED con el estado predicho: el servidor corta el baile así, y al soltar W corriendo aún frena unos
+   * pasos (el menú sí se abre: motion = false).
+   * @param {boolean} [motion]
    */
-  canEmote() {
+  canEmote(motion = true) {
     if (!this.active) return false;
+    if (motion && Math.hypot(this.vx || 0, this.vz || 0) > EMOTE_CANCEL_SPEED) return false;
     return !emoteBlocker({
       alive: this.alive,
       ground: this.state === PLAYER_STATE.GROUND,
@@ -48,7 +52,7 @@ export const emoteMethods = {
 
   /** Abre o cierra el menú de gestos (lo dibuja ui/emoteWheel.js a través de onEmoteMenuChange). */
   toggleEmoteMenu(open = !this.emoteMenuOpen) {
-    open = Boolean(open) && this.canEmote();
+    open = Boolean(open) && this.canEmote(false);
     if (open === Boolean(this.emoteMenuOpen)) return;
     this.emoteMenuOpen = open;
     this.emoteWheelX = 0;
@@ -154,7 +158,7 @@ export const emoteMethods = {
 
   /** Cada fotograma: fin del gesto o corte por moverse, disparar o dejar de poder hacerlo. */
   updateEmote() {
-    if (this.emoteMenuOpen && !this.canEmote()) this.toggleEmoteMenu(false);
+    if (this.emoteMenuOpen && !this.canEmote(false)) this.toggleEmoteMenu(false);
     if (!this.emoteId) return;
     if (performance.now() >= this.emoteEndsAt) {
       this.stopEmote(false, true);

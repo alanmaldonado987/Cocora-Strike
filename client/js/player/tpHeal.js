@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { solveTwoBoneIK, swingElbowToPole } from './boneIK.js';
 import {
-  BANDAGE_TURNS, HEAL_EXIT_S, BANDAGE_KEEP_S, createHealState, stepHealState, createHealSample, sampleHeal
+  BANDAGE_TURNS, HEAL_PHASES, HEAL_EXIT_S, BANDAGE_KEEP_S, createHealState, stepHealState, createHealSample, sampleHeal
 } from './healTimeline.js';
 import {
   BANDAGE_DIMS, KIT_DIMS, INJECTOR_DIMS, measureLimbProfile, limbPointsFromSkin, buildWrapGeometry, createWrapMesh, setWrapAmount,
@@ -42,6 +42,13 @@ const ROLL_LEAD = 0.85;
 const ROLL_PALM = 0.022;
 /** Dónde se clava el inyector (fracción del antebrazo desde el codo). */
 const INJECT_AT = 0.62;
+/** Al guardar (stow): fracción de la fase en que la derecha llega a la cadera y el arma reaparece; luego sube con ella. */
+const STOW_DOWN = 0.8;
+/** Arco por delante del cuerpo de la mano derecha entre la cadera y lo que hace (m, en medio del camino). */
+const POCKET_ARC = 0.2;
+
+/** Desde qué fracción se guarda (stow) cada objeto. */
+const STOW_FROM = Object.freeze({ bandage: HEAL_PHASES.bandage.at(-1).from, medkit: HEAL_PHASES.medkit.at(-1).from });
 
 const _geoCache = new WeakMap();
 const _o = new THREE.Vector3();
@@ -59,6 +66,7 @@ const _p2 = new THREE.Vector3();
 const _ax = new THREE.Vector3();
 const _rad = new THREE.Vector3();
 const _hand = new THREE.Vector3();
+const _pk = new THREE.Vector3();
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _z = new THREE.Vector3();
@@ -249,6 +257,87 @@ export function createTpHeal(o) {
     hand.updateMatrixWorld(true);
   }
 
+  /**
+   * Mano derecha y el arma (cada paso, tras la muestra): baja a la cadera y ahí, en el punto más bajo, el arma se guarda
+   * (holster); al terminar vuelve a la cadera, el arma reaparece ahí y la mano sube con ella a la pose del clip (stow).
+   * Al cortarse con el arma guardada, lo mismo en la salida (a la cadera en la primera mitad, sube en la segunda).
+   * Sin asignaciones.
+   */
+  const R = { pk: 0, w: 0, gun: true, pk0: 0, w0: 0, gun0: true, lift0: -1 };
+  function stepRight() {
+    if (st.mode === 'active') {
+      R.lift0 = -1;
+      if (smp.phase === 'holster') {
+        R.pk = 1;
+        R.w = smooth(smp.lower);
+        R.gun = true;
+      } else if (smp.phase === 'stow') {
+        // Subir con el arma: el final de stow y la salida (un solo tramo, sin cambio de velocidad entre los dos)
+        const u = smp.phaseT;
+        const stowS = (1 - STOW_FROM[st.item]) * st.dur;
+        const liftS = (1 - STOW_DOWN) * stowS + HEAL_EXIT_S;
+        R.pk = smooth(u / STOW_DOWN);
+        R.gun = u >= STOW_DOWN;
+        if (R.gun) R.lift0 = ((u - STOW_DOWN) * stowS) / liftS;
+        R.w = R.gun ? 1 - smooth(R.lift0) : 1;
+      } else {
+        R.pk = smp.phase === 'take' ? 1 - smp.armsIn : 0;
+        R.w = 1;
+        R.gun = false;
+      }
+      R.pk0 = R.pk;
+      R.w0 = R.w;
+      R.gun0 = R.gun;
+    } else if (st.mode === 'exit') {
+      const a = clamp01(st.exitT / HEAL_EXIT_S);
+      if (R.lift0 >= 0) {
+        // Subiendo con el arma desde la cadera: sigue el mismo tramo
+        R.pk = R.pk0;
+        R.w = 1 - smooth(R.lift0 + (1 - R.lift0) * a);
+        R.gun = true;
+      } else if (R.gun0) {
+        // Aún no la había guardado (cortada mientras bajaba): vuelve a la pose del clip
+        R.pk = R.pk0;
+        R.w = R.w0 * (1 - smooth(a));
+        R.gun = true;
+      } else {
+        // Con el arma guardada: a la cadera en la primera mitad, la saca ahí y sube con ella en la segunda
+        R.pk = R.pk0 + (1 - R.pk0) * smooth(a / 0.5);
+        R.w = R.w0 * (1 - smooth((a - 0.5) / 0.5));
+        R.gun = a >= 0.5;
+      }
+    } else {
+      R.pk = 0;
+      R.w = 0;
+      R.gun = true;
+      R.lift0 = -1;
+    }
+  }
+
+
+  /**
+   * La mano derecha hacia la cadera (R.pk): el punto y su giro (dedos abajo, palma hacia el cuerpo). Por fuera del
+   * cuerpo: primero de lado (llega antes), en arco por delante (más al salir de las manos: ahí van pegadas al pecho), y lo
+   * último hacia atrás (llega con pk²).
+   */
+  function towardPocket(pose) {
+    const k = R.pk;
+    if (k <= 0) return;
+    chest(pose.pocket, _pk);
+    _pk.sub(_hand);
+    const side = _pk.dot(_rx);
+    const back = _pk.dot(_rz);
+    // Lo que le falte a la mano para ir por delante del cuerpo (con el botiquín ya va lejos: camino recto)
+    const near = Math.min(1, Math.max(0, POCKET_ARC + back) / POCKET_ARC);
+    _hand.addScaledVector(_pk, k);
+    _hand.addScaledVector(_rx, side * near * (1 - (1 - k) * (1 - k) - k));
+    _hand.addScaledVector(_rz, near * (back * (k * k - k) + POCKET_ARC * 6.75 * k * (1 - k) * (1 - k)));
+    _a.copy(_ry).negate().addScaledVector(_rz, 0.3);
+    _b.copy(_rx).negate();
+    handQuat('Right', _a, _b, _qT);
+    _qR.slerp(_qT, R.pk);
+  }
+
   /** Punto del marco del pecho (out, mundo). */
   const chest = (v, out) => out.copy(_o).addScaledVector(_rx, v[0]).addScaledVector(_ry, v[1]).addScaledVector(_rz, v[2]);
 
@@ -279,6 +368,7 @@ export function createTpHeal(o) {
       const ev = stepHealState(st, healing && (ok || simple), item, -1, durS, dt, healing ? null : done);
       if (ev === 'start') wrapAngleSet = false;
       if (st.mode === 'active') sampleHeal(st.item, st.t, st.dur, smp);
+      stepRight();
       // Una venda nueva sustituye a la que hubiera
       if (st.mode === 'active' && st.item === 'bandage' && keepLeft > 0) {
         keepLeft = 0;
@@ -308,9 +398,17 @@ export function createTpHeal(o) {
     setServerDone(done) {
       serverDone = Boolean(done);
     },
-    /** El arma está guardada (curándose, pasada la fase de guardarla). */
+    /**
+     * El arma está guardada: con dedos, desde que la mano derecha llega a la cadera hasta que vuelve a ella y empieza a
+     * subir; sin dedos, pasada la mitad de bajarla y hasta acabar la salida.
+     */
     hidesWeapon() {
-      return (st.mode === 'active' && smp.lower > 0.6) || st.mode === 'exit';
+      if (!ok) return (st.mode === 'active' && smp.lower > 0.6) || st.mode === 'exit';
+      return st.mode !== 'idle' && !R.gun;
+    },
+    /** Mano derecha: { pk: hacia la cadera (0..1), w: peso de su IK, gun: el arma en la mano } (pruebas). */
+    right() {
+      return R;
     },
     /** Muestra actual de la historia (pruebas y arnés). */
     sample() {
@@ -368,9 +466,10 @@ export function createTpHeal(o) {
       // Peso del IK: entra mientras se guarda el arma; al terminar o cancelar sale desde donde estaba (sin saltos)
       if (st.mode === 'active') wLast = smooth(smp.lower);
       const w = st.mode === 'active' ? wLast : wLast * (1 - exitK);
-      // La izquierda sube desde la pose del clip y vuelve a ella (nunca pasa por la cadera); la derecha, igual al guardar
+      // La izquierda sube desde la pose del clip y vuelve a ella (nunca pasa por la cadera); la derecha va y vuelve por la
+      // cadera, donde guarda y saca el arma (stepRight)
       const wL = w * (1 - (1 - smp.armsIn) ** 2);
-      const wR = w * (smp.phase === 'stow' ? smp.armsIn : 1);
+      const wR = R.w;
       const pose = prone ? TP_POSE.prone : TP_POSE.stand;
       // Marco del pecho: hombros, el lado derecho del avatar, la vertical del mundo y el frente
       armL.getWorldPosition(_a);
@@ -463,15 +562,7 @@ export function createTpHeal(o) {
     _b.copy(_rad).negate();
     _a.crossVectors(_b, _c.copy(_ax).negate()); // puntas = palma × pulgar
     handQuat('Right', _a, _b, _qR);
-    if (smp.phase === 'take' || smp.phase === 'holster') {
-      chest(pose.pocket, _p2);
-      _hand.lerp(_p2, 1 - smp.armsIn);
-      // En el bolsillo, la mano con los dedos abajo y la palma hacia el cuerpo; gira a la del rollo al subir
-      _a.copy(_ry).negate().addScaledVector(_rz, 0.3);
-      _b.copy(_rx).negate();
-      handQuat('Right', _a, _b, _qT);
-      _qR.slerp(_qT, 1 - smp.armsIn);
-    } else if (smp.phase === 'tape' || smp.phase === 'stow') {
+    if (smp.phase === 'tape' || smp.phase === 'stow') {
       // Cortar: el rollo se aparta; apretar el extremo; al guardar sigue apartado (sin saltos al cambiar de fase)
       _hand.addScaledVector(_rad, 0.06 * smp.tear * (1 - smp.press));
       wrapPoint(1, _p0, _p1);
@@ -481,14 +572,17 @@ export function createTpHeal(o) {
     }
     // El puño queda ROLL_PALM detrás del rollo (hacia la palma)
     _hand.addScaledVector(_rad, ROLL_PALM);
+    // En la cadera, los dedos abajo y la palma hacia el cuerpo (al sacar el rollo y al guardarlo)
+    towardPocket(pose);
     placeHand('Right', _hand, _qR, w, pole, null);
-    p.roll.visible = smp.roll > 0 && w > 0.25;
+    const holding = w > 0.25 && !R.gun;
+    p.roll.visible = smp.roll > 0 && holding;
     setRollAmount(p.roll, smp.wound);
     const wound = smp.phase === 'wrap' || smp.phase === 'tape' || smp.phase === 'stow' ? smp.wound : 0;
     setWrapAmount(p.wrap, Math.max(wound, keepLeft > 0 ? 1 : 0));
     p.tapeEnd.visible = smp.tear > 0.95 || keepLeft > 0;
     const tailOn = (smp.phase === 'wrap' && smp.wound > 0.01) || (smp.phase === 'tape' && smp.tear < 0.6);
-    p.tail.visible = tailOn && w > 0.25;
+    p.tail.visible = tailOn && holding;
     if (p.tail.visible) {
       wrapPoint(smp.wound, _p0, _p1);
       p.roll.getWorldPosition(_a);
@@ -527,8 +621,7 @@ export function createTpHeal(o) {
     const ph = smp.phase;
     const u = smp.phaseT;
     if (ph === 'holster' || ph === 'take') {
-      chest(pose.pocket, _hand);
-      _hand.lerp(_p0, smp.armsIn);
+      _hand.copy(_p0); // (desde la cadera: towardPocket)
     } else if (ph === 'open') {
       _hand.lerpVectors(_p0, medkitTabPoint(kit, kit.matrixWorld, _a, Math.min(smp.lid, 0.55)), smooth(u / 0.3));
     } else if (ph === 'grab') {
@@ -556,9 +649,10 @@ export function createTpHeal(o) {
       medkitTabPoint(kit, kit.matrixWorld, _a, Math.min(smp.lid, 0.55)).addScaledVector(_ky, 0.012);
       _hand.lerpVectors(_p1, _a, ph === 'close' ? smooth((u - 0.5) / 0.2) : 1);
     }
+    towardPocket(pose);
     placeHand('Right', _hand, _qR, w, pole, null);
     grips.right = inHand ? 'fist' : ph === 'grab' && u < 0.3 ? 'relaxed' : 'cup';
-    p.injector.visible = inHand && w > 0.25;
+    p.injector.visible = inHand && w > 0.25 && !R.gun;
     if (inHand) setInjectorState(p.injector, smp.plunger);
   }
 }

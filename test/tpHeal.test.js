@@ -242,3 +242,76 @@ test('tercera persona: manda el aviso del servidor al cortarse (curó con el rel
   run(hb, HEAL_EXIT_S + 0.05, false);
   assert.equal(b.root.getObjectByName('heal_wrap').userData.amount, 0, 'cancelada al 94 % sin aviso: sin venda');
 });
+
+/**
+ * Tronco de prueba: entre caderas (y 0.9) y hombros (1.4), hasta 12 cm por delante; 17 cm a cada lado en el pecho y 15 en
+ * la cintura y la cadera (por debajo de y 1.15, donde está el bolsillo).
+ */
+const inTorso = (v) => Math.abs(v.x) < (v.y > 1.15 ? 0.17 : 0.15) && v.z < 0.12 && v.z > -0.15 && v.y > 0.9 && v.y < 1.4;
+
+test('tercera persona, con dedos: el arma se guarda al llegar la mano a la cadera y reaparece ahí antes de subir', () => {
+  for (const item of ['bandage', 'medkit']) {
+    for (const armed of [false, true]) {
+      const s = makeSoldier();
+      if (armed) {
+        // Pose del clip con el arma por delante del pecho (la mano derecha delante, algo hacia el centro)
+        s.bones.get('RightArm').quaternion.setFromEuler(new THREE.Euler(-1.0, 0, 0.35));
+        s.bones.get('RightForeArm').quaternion.setFromEuler(new THREE.Euler(-0.5, 0, 0.45));
+      }
+      const heal = createTpHeal(s);
+      heal.setItem(item);
+      const tag = `${item}${armed ? ' (con el arma por delante)' : ''}`;
+      const r = new THREE.Vector3();
+      const hideAt = new THREE.Vector3();
+      const showAt = new THREE.Vector3();
+      let hidden = false;
+      let switches = 0;
+      let inside = 0;
+      let wAtShow = -1;
+      let lifting = 0;
+      let prevW = 1;
+      const check = () => {
+        s.bones.get('RightHand').getWorldPosition(r);
+        const R = heal.right();
+        // (de camino a la cadera o de vuelta, y subiendo con el arma; lo que hace en medio lo mira la prueba de arriba)
+        if ((R.pk > 0.02 || R.gun) && inTorso(r)) inside++;
+        const h = heal.hidesWeapon();
+        if (h !== hidden) {
+          switches++;
+          if (h) {
+            hideAt.copy(r);
+            assert.ok(R.pk >= 0.999 && R.w >= 0.99, `${tag}: se guarda con la mano en la cadera (pk ${R.pk.toFixed(2)}, w ${R.w.toFixed(2)})`);
+          } else if (heal.busy()) {
+            showAt.copy(r);
+            wAtShow = R.w;
+            assert.ok(R.pk >= 0.999, `${tag}: reaparece con la mano en la cadera (pk ${R.pk.toFixed(2)})`);
+          }
+          hidden = h;
+        }
+        if (wAtShow >= 0 && heal.busy() && R.w < prevW - 1e-6) lifting++;
+        prevW = R.w;
+      };
+      runFromRest(s, heal, DUR, true, check);
+      runFromRest(s, heal, 0.5, false, check);
+      assert.equal(switches, 2, `${tag}: se guarda y se saca una vez (sin parpadeos)`);
+      assert.ok(wAtShow > 0.9, `${tag}: reaparece antes de que la mano suba (peso ${wAtShow.toFixed(2)})`);
+      assert.ok(lifting > 3, `${tag}: luego sube con el arma`);
+      assert.ok(hideAt.distanceTo(showAt) < 0.05, `${tag}: se guarda y se saca en el mismo sitio (${hideAt.distanceTo(showAt).toFixed(3)} m)`);
+      assert.equal(inside, 0, `${tag}: la mano derecha dentro del cuerpo en ${inside} fotogramas`);
+    }
+  }
+});
+
+test('tercera persona, cancelar con el arma guardada: en la salida la mano vuelve a la cadera, saca el arma y sube', () => {
+  const s = makeSoldier();
+  const heal = createTpHeal(s);
+  heal.setItem('bandage');
+  run(heal, 1.0, true); // dando vueltas
+  assert.equal(heal.hidesWeapon(), true);
+  run(heal, (HEAL_EXIT_S * 0.4), false);
+  assert.equal(heal.hidesWeapon(), true, 'aún bajando a la cadera');
+  run(heal, (HEAL_EXIT_S * 0.2), false);
+  assert.equal(heal.hidesWeapon(), false, 'en la cadera: el arma en la mano');
+  assert.ok(heal.busy() && heal.right().w > 0.5, 'y todavía sube con ella');
+  assert.equal(s.root.getObjectByName('heal_roll').visible, false, 'el rollo ya guardado');
+});

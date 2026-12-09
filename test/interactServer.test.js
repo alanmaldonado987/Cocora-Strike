@@ -83,3 +83,17 @@ test('dron: el snapshot dice quién maneja uno (campo frío) y llega al cliente'
   assert.equal(out.players.p1.drone, true);
   assert.equal(out.players.p2.drone, false);
 });
+
+test('dron: el campo se limpia al derribarlo y en una partida nueva', () => {
+  const { r, p } = playing();
+  r.grantDroneItem(p, 'atlas');
+  r.handleDroneUse('p1', 'atlas');
+  assert.equal(r.serializePlayers().p1.drone, true);
+  r.destroyDrone([...r.drones.values()][0], null, 'shot');
+  assert.equal(r.serializePlayers().p1.drone, false, 'derribado');
+  r.grantDroneItem(p, 'atlas');
+  r.handleDroneUse('p1', 'atlas');
+  assert.equal(r.serializePlayers().p1.drone, true);
+  r.resetDrones();
+  assert.equal(r.serializePlayers().p1.drone, false, 'partida nueva');
+});

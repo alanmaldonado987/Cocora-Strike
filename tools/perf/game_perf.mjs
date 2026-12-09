@@ -423,7 +423,7 @@ async function runOnce(rep) {
   const tOpen = Date.now();
   const q = calidad === 'auto' ? 'calidad=auto' : `calidad=${calidad}`;
   // GAME_PERF_DYNAMIC=1: sin ?resfija (con el gobernador de fotograma, para validarlo)
-  await page.goto(`http://localhost:${PORT}/?debug&${process.env.GAME_PERF_DYNAMIC ? '' : 'resfija&'}${q}${process.env.GAME_PERF_QUERY ? `&${process.env.GAME_PERF_QUERY}` : ''}`);
+  await page.goto(`http://localhost:${PORT}/?debug&${process.env.GAME_PERF_DYNAMIC ? '' : 'resfija&'}${q}${process.env.GAME_PERF_QUERY ? `&${process.env.GAME_PERF_QUERY}` : ''}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   const gpu = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');

@@ -362,6 +362,10 @@ export class GameRoom {
           if (!p.isBot) {
             this.io.to(p.id).emit(S2C.PLAYER_HEALED, { hp: p.hp, medkits: p.medkits, bandages: p.bandages, itemType: 'medkit' });
           }
+        } else if (!p.isBot) {
+          // Terminó sin efecto (vida ya llena o sin el objeto): se avisa como cancelada para que el cliente
+          // deje de curarse (animación, barra y paso lento) en vez de quedarse esperando
+          this.io.to(p.id).emit(S2C.HEAL_CANCELLED, { playerId: p.id });
         }
       }
 

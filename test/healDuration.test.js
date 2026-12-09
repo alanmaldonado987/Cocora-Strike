@@ -110,3 +110,24 @@ test('la historia se reparte sin prisa en la duración nueva: ninguna fase demas
     assert.equal(s.phase, 'stow');
   }
 });
+
+test('servidor: si la curación acaba sin efecto (vida ya llena), avisa HEAL_CANCELLED para que el cliente no siga lento', () => {
+  const sent = [];
+  const room = createRoom(sent);
+  const p = groundPlayer(room, 'h_llena');
+  const realNow = Date.now;
+  let now = 2_000_000;
+  Date.now = () => now;
+  try {
+    room.handleHeal(p.id, 'bandage');
+    p.hp = p.maxHp; // otra fuente lo curó del todo mientras se vendaba
+    now += EXPECTED.bandage + 50;
+    room.tick();
+    assert.equal(p.healingUntil, 0);
+    assert.equal(p.bandages, 2, 'no gasta la venda');
+    assert.ok(sent.some((m) => m.ev === S2C.HEAL_CANCELLED && m.id === p.id), 'avisa la cancelación');
+    assert.ok(!sent.some((m) => m.ev === S2C.PLAYER_HEALED), 'no avisa curación');
+  } finally {
+    Date.now = realNow;
+  }
+});

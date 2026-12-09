@@ -143,6 +143,7 @@ export function createTextureReleaser({ load, decode, placeholder, report = (m) 
     e.source.data = null;
     closeImage(image);
     e.state = 'released';
+    e.releasedVersion = e.source.version;
   }
 
   /** Imagen de relleno al momento (sin avisos de three ni negro) mientras se relee la de verdad. */
@@ -170,7 +171,13 @@ export function createTextureReleaser({ load, decode, placeholder, report = (m) 
     Object.defineProperty(t, 'image', {
       configurable: true,
       get() {
-        if (this.source.data === null && e.state === 'released') onMisuse(this, e, 'Se pidió subir la textura');
+        if (this.source.data === null && e.state === 'released') {
+          // three (r187, setTexture2D) lee la imagen en el primer dibujo de CADA objeto Texture, aunque luego no suba nada:
+          // otra textura sobre la misma imagen y con un muestreo ya subido solo enlaza la textura de la GPU que ya existe
+          // (la imagen no cambió desde que se soltó). Se le da el relleno sin más: three no lo sube.
+          if (e.uploadedKeys.has(textureUploadKey(this)) && this.source.version === e.releasedVersion) return placeholder(e.kind);
+          onMisuse(this, e, 'Se pidió subir la textura');
+        }
         return this.source.data;
       },
       set(v) {
@@ -190,11 +197,25 @@ export function createTextureReleaser({ load, decode, placeholder, report = (m) 
     }
   }
 
+  /** Copia de los bytes de una imagen del GLB (sin vistas sobre él: así se puede soltar en cuanto lo use su último trabajo). */
+  function copyImageSource(glb, image) {
+    const found = glb && gltfImageSource(glb.json, glb.bin, image);
+    return found && 'bytes' in found ? { bytes: found.bytes.slice(), mimeType: found.mimeType } : found;
+  }
+
   /** Relee las entradas de sus GLB (RESTORE_PARALLEL a la vez); cada una con su turno: si otra relectura la adelanta,
    *  el resultado viejo se cierra y se ignora. */
   async function runRestore(list) {
     const jobs = list.map((e) => ({ e, token: (e.token = ++tokenSeq) }));
     const glbs = new Map(); // url -> Promise<{ json, bin } | null> (un GLB se lee una vez por tanda)
+    // Trabajos que quedan por GLB: con el último se suelta su ArrayBuffer (no hasta el final de la tanda)
+    const left = new Map();
+    for (const { e } of jobs) left.set(e.url, (left.get(e.url) || 0) + 1);
+    const done = (url) => {
+      const n = left.get(url) - 1;
+      left.set(url, n);
+      if (n === 0) glbs.delete(url);
+    };
     const glbOf = (url) => {
       if (!glbs.has(url)) {
         glbs.set(url, Promise.resolve().then(() => load(url)).then(parseGlbContainer).catch((err) => {
@@ -209,8 +230,8 @@ export function createTextureReleaser({ load, decode, placeholder, report = (m) 
     async function worker() {
       while (next < jobs.length) {
         const { e, token } = jobs[next++];
-        const glb = await glbOf(e.url);
-        const src = glb && gltfImageSource(glb.json, glb.bin, e.image);
+        const src = copyImageSource(await glbOf(e.url), e.image);
+        done(e.url);
         if (!src || e.token !== token) continue;
         let image = null;
         try {
@@ -251,7 +272,7 @@ export function createTextureReleaser({ load, decode, placeholder, report = (m) 
       if (!e) {
         e = {
           source: src, url: origin.url, image: origin.image, kind: origin.kind || 'color', textures: new Set(),
-          uploadedKeys: new Set(), state: 'live', kept: false, reported: false, token: 0
+          uploadedKeys: new Set(), state: 'live', kept: false, reported: false, token: 0, releasedVersion: -1
         };
         entries.set(src, e);
       }

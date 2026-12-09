@@ -60,7 +60,10 @@ class FakeTexture {
     this.source.data = v;
   }
   set needsUpdate(v) {
-    if (v) this.version++;
+    // Como three: sube la versión de la textura y la de su imagen (Source)
+    if (!v) return;
+    this.version++;
+    this.source.version = (this.source.version || 0) + 1;
   }
   clone() {
     // Como Texture.copy de three r187: comparte el Source y marca needsUpdate
@@ -82,6 +85,34 @@ function upload(t) {
   if (img === null || img === undefined) return 'aviso';
   t.onUpdate?.(t);
   return img;
+}
+/**
+ * Renderizador falso con la lógica de three r187 (WebGLTextures.setTexture2D / uploadTexture): el primer dibujo de cada
+ * objeto Texture (o tras needsUpdate) lee texture.image; sin imagen avisa y no enlaza nada. Una textura de GPU por imagen
+ * y muestreo; solo se sube (y dispara onUpdate) si es nueva o la imagen cambió de versión.
+ */
+function createFakeRenderer() {
+  const props = new Map();
+  const gpu = new Map(); // Source -> { keys: Set, version }
+  return {
+    draw(t) {
+      const p = props.get(t) ?? {};
+      props.set(t, p);
+      if (!(t.version > 0 && p.version !== t.version)) return 'enlaza';
+      const img = t.image;
+      if (img === null || img === undefined) return 'aviso';
+      let g = gpu.get(t.source);
+      if (!g) gpu.set(t.source, (g = { keys: new Set(), version: undefined }));
+      const key = textureUploadKey(t);
+      const fresh = !g.keys.has(key);
+      g.keys.add(key);
+      p.version = t.version;
+      if (!fresh && g.version === t.source.version) return 'enlaza';
+      g.version = t.source.version;
+      t.onUpdate?.(t);
+      return 'sube';
+    }
+  };
 }
 const PH = { color: { ph: 'color' }, normal: { ph: 'normal' }, emissive: { ph: 'emissive' }, data: { ph: 'data' } };
 /** Registro con descarga y decodificador falsos que se pueden controlar. */
@@ -110,34 +141,67 @@ function makeReleaser({ decodeDelay = null } = {}) {
   return { rel, st };
 }
 
-test('la imagen se suelta en cuanto subió una textura de cada muestreo (las de igual muestreo comparten la de la GPU)', () => {
-  const { rel } = makeReleaser();
+test('dos texturas sobre la misma imagen y con el mismo muestreo: se suelta con la primera y la segunda solo enlaza', () => {
+  const { rel, st } = makeReleaser();
+  const r = createFakeRenderer();
   const bmp = fakeBitmap();
   const source = { data: bmp };
   const a = new FakeTexture(source, 'a');
-  const b = new FakeTexture(source, 'b'); // otro objeto, mismo muestreo: three sube una sola vez y solo dispara a
+  a.needsUpdate = true; // GLTFLoader
+  const b = a.clone(); // p. ej. el clon de KHR_texture_transform que hace GLTFLoader antes de registrarlas
   rel.track(a, { url: 'nature/boulder.glb', image: 0 });
   rel.track(b, { url: 'nature/boulder.glb', image: 0 });
   assert.equal(rel.pendingCount(), 1);
-  upload(a);
+  assert.equal(r.draw(a), 'sube');
   assert.equal(source.data, null, 'soltada sin esperar un onUpdate de b que three no da');
   assert.equal(bmp.closed, true);
+  assert.equal(r.draw(b), 'enlaza', 'b lee la imagen en su primer dibujo pero solo enlaza la de la GPU');
+  assert.equal(st.reports.length, 0, 'sin falso error de clon');
+  assert.equal(source.data, null, 'ni se relee ni se queda la imagen');
+  assert.equal(st.loads.length, 0);
   assert.ok(rel.isReleased(a) && rel.isReleased(b));
+  assert.equal(r.draw(a), 'enlaza');
+  assert.equal(r.draw(b), 'enlaza');
+});
 
-  // Con otro muestreo, three sube las dos: se espera a la segunda
-  const bmp2 = fakeBitmap();
-  const s2 = { data: bmp2 };
-  const c = new FakeTexture(s2, 'c');
-  const d = new FakeTexture(s2, 'd');
+test('dos texturas sobre la misma imagen con distinto muestreo: three sube las dos y se suelta tras la segunda', () => {
+  const { rel, st } = makeReleaser();
+  const r = createFakeRenderer();
+  const bmp = fakeBitmap();
+  const source = { data: bmp };
+  const c = new FakeTexture(source, 'c');
+  const d = new FakeTexture(source, 'd');
   d.anisotropy = 8;
+  c.needsUpdate = true;
+  d.needsUpdate = true;
   rel.track(c, { url: 'nature/boulder.glb', image: 1 });
   rel.track(d, { url: 'nature/boulder.glb', image: 1 });
-  upload(c);
-  assert.equal(s2.data, bmp2, 'd aún la necesita');
-  upload(d);
-  assert.equal(s2.data, null);
-  assert.equal(rel.releasedCount(), 2);
+  assert.equal(r.draw(c), 'sube');
+  assert.equal(source.data, bmp, 'd aún la necesita');
+  assert.equal(r.draw(d), 'sube');
+  assert.equal(source.data, null);
+  assert.equal(rel.releasedCount(), 1);
   assert.equal(rel.pendingCount(), 0);
+  assert.equal(st.reports.length, 0);
+});
+
+test('reproducción de la revisión con THREE.Texture: el clon hecho antes de registrar solo enlaza', async () => {
+  const THREE = await import('three');
+  const { rel, st } = makeReleaser();
+  const r = createFakeRenderer();
+  const a = new THREE.Texture(fakeBitmap());
+  a.needsUpdate = true;
+  const b = a.clone();
+  rel.track(a, { url: 'nature/boulder.glb', image: 0 });
+  rel.track(b, { url: 'nature/boulder.glb', image: 0 });
+  assert.equal(r.draw(a), 'sube');
+  assert.ok(rel.isReleased(a));
+  assert.equal(r.draw(b), 'enlaza');
+  assert.equal(st.reports.length, 0);
+  // Si alguien la marca para subir de verdad (la imagen cambió de versión), entonces sí: relleno, aviso y relectura
+  b.needsUpdate = true;
+  assert.equal(r.draw(b), 'sube');
+  assert.equal(st.reports.length, 1);
 });
 
 test('keepImage: una textura que se va a clonar o a dibujar en otro contexto conserva su imagen', () => {
@@ -397,4 +461,20 @@ test('contexto recuperado: el aviso de dispose del contexto muerto se quita ante
   await done;
   assert.equal(oldContextDeletes, 0, 'nada se borra en el contexto muerto');
   assert.equal(newContextDeletes, 1, 'la del relleno sí se recrea a su tamaño');
+});
+
+test('relectura de varios GLB a la vez: cada uno se lee una sola vez aunque sus imágenes se crucen entre trabajos', async () => {
+  const { rel, st } = makeReleaser();
+  const urls = ['nature/boulder.glb', 'structures/mirador.glb'];
+  const tex = [];
+  for (let i = 0; i < 3; i++) {
+    for (const url of urls) {
+      const t = new FakeTexture({ data: fakeBitmap() }, `${url}#${i}`);
+      rel.track(t, { url, image: i % parseGlbContainer(glbBytes(url)).json.images.length });
+      upload(t);
+      tex.push(t);
+    }
+  }
+  assert.equal(await rel.restoreAll(), tex.length);
+  assert.deepEqual([...st.loads].sort(), [...urls].sort());
 });

@@ -171,6 +171,25 @@ function perfPoses() {
   return P;
 }
 
+/**
+ * Mallas y lotes del contenido del evento (para ver el efecto del fundido): árbol (mallas, luces que titilan, estrellas),
+ * puentes (mallas por tramo), regalos (lotes instanciados y sus llamadas) y drones.
+ */
+function structStats() {
+  const w = window.__cocoro.world;
+  const meshes = (o) => { let n = 0; o?.traverse((c) => { if (c.isMesh) n++; }); return n; };
+  const tree = (w.eraModels || []).find((m) => /arbol_navidad/.test(m.name));
+  const anim = w.christmasTreeAnim;
+  return {
+    arbolMallas: meshes(tree), arbolLuces: anim?.lights?.length ?? null, arbolEstrellas: anim?.stars?.length ?? null,
+    arbolNiveles: tree?.levels?.length ?? 1,
+    puentes: (w.bridgeSections || []).map((secs) => secs.map((m) => m.length)),
+    regalos: [...(w.lootItemsData?.values() || [])].filter((i) => i.type === 'gift').length,
+    regalosLotes: w.giftBatcher ? w.giftBatcher.batches.size : null, regalosLlamadas: w.giftBatcher?.drawCalls ?? null,
+    drones: [...(w.dronesById?.values() || [])].map((e) => meshes(e.root))
+  };
+}
+
 /** Escenarios nuevos: árbol, puente, regalos, drones, humo de granada y muñecos de espaldas/de frente. */
 async function newScenarios({ page, scenario, set, wait }) {
   await installPerfCam(page);
@@ -178,6 +197,8 @@ async function newScenarios({ page, scenario, set, wait }) {
   const tag = process.env.GAME_PERF_SHOT_TAG || 'shot';
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const P = await page.evaluate(perfPoses);
+  const struct = await page.evaluate(structStats);
+  console.log(`  contenido del evento: ${JSON.stringify(struct)}`);
   console.log(`  poses: ${JSON.stringify(Object.fromEntries(Object.entries(P).map(([k, v]) => [k, v.n ?? (Array.isArray(v) ? v.length : 1)])))}`);
   const fixed = async (name, key, shot) => {
     if (!P[key]) { console.log(`  (sin ${key})`); return; }
@@ -196,6 +217,7 @@ async function newScenarios({ page, scenario, set, wait }) {
   await wait(500);
   await fixed('dron de cerca', 'dronCerca', 'dron_cerca');
   await fixed('drones de lejos', 'dronesLejos', 'dron_lejos');
+  struct.dronesEnVuelo = (await page.evaluate(structStats)).drones;
   await page.evaluate(() => { window.__perfDrones = []; window.__cocoro.world.syncDrones([]); });
   await fixed('de espaldas a los muñecos', 'muñecosEspalda', null);
   await fixed('mirando a los muñecos', 'muñecosFrente', null);
@@ -209,6 +231,7 @@ async function newScenarios({ page, scenario, set, wait }) {
   await wait(2800);
   await scenario('dentro del humo de granada', async () => {}, 5000);
   await wait(9000);
+  return struct;
 }
 
 /** Partida normal con 8 bots (sin muñecos): de vuelta a la sala, empezar, saltar y medir ya en el suelo. */
@@ -565,7 +588,7 @@ async function runOnce(rep) {
   await scenario('curar (venda)', () => set(() => window.__cocoro.localPlayer.tryRequestHeal('bandage')), 4000);
   await sw('assault_rifle'); await wait(800);
   }
-  if (process.env.GAME_PERF_NEW !== '0') await newScenarios({ page, scenario, set, wait });
+  const struct = process.env.GAME_PERF_NEW !== '0' ? await newScenarios({ page, scenario, set, wait }) : null;
   mem.push(await memory('tras los escenarios'));
   if (process.env.GAME_PERF_BOTS !== '0') await botsMatch({ page, scenario, wait });
   if (process.env.GAME_PERF_BOTS !== '0') mem.push(await memory('partida con 8 bots'));
@@ -628,7 +651,7 @@ async function runOnce(rep) {
     lobbyPreload: { ...stats(lobbyFrames.deltas), long: lobbyFrames.long },
     lobbyInteract, lobbyIdle, avatarWarm,
     practiceBurst: stats(burst), burstWorst: burst.filter((d) => d > 50).map((d) => +d.toFixed(0)),
-    scenarios, mem, programs, buildLog, hitches, slow: longFrames.slow, progs: longFrames.progs, marks: { spawn: Math.round(tSpawnPerf), ground: Math.round(tGroundPerf), built: Math.round(tBuiltPerf) }, errors
+    scenarios, mem, struct, programs, buildLog, hitches, slow: longFrames.slow, progs: longFrames.progs, marks: { spawn: Math.round(tSpawnPerf), ground: Math.round(tGroundPerf), built: Math.round(tBuiltPerf) }, errors
   };
   return res;
 }

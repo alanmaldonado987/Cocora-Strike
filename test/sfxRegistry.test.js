@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   explosionProfile, explosionLayers, distanceGainDb, airLowpassHz, SPEED_OF_SOUND, impactMaterial, impactSample,
   IMPACT_MATERIALS, casingSample, casingDelaySec, reloadEvents, engineLoopMix, ENGINE_LOOPS, pickVariant, healEvents,
-  SFX_SAMPLES, mechanismAfterShot, brakeTrigger
+  SFX_SAMPLES, mechanismAfterShot, brakeTrigger, droneDownType
 } from '../client/js/audio/sfxRegistry.js';
 import { planReload } from '../shared/reloadPlan.js';
 import { EXPLOSIVES } from '../shared/config.js';
@@ -33,6 +33,18 @@ test('perfil de explosión por tipo: cada explosivo del juego tiene el suyo y lo
   // Armas del Halcón (main): el misil suena a cohete aunque su radio sea de granada; las bombas, a carga grande
   assert.equal(explosionProfile({ type: 'uav_missile', kind: 'frag', r: 6.5 }).id, 'rocket');
   assert.equal(explosionProfile({ type: 'uav_bt500', kind: 'frag', r: 16 }).id, 'heavy');
+  // Drones que caen (a tiros, por el Javelin, por una onda o por su propio misil; el Atlas también al estrellarse): con
+  // chatarra, nunca la granada pelada que les tocaba por su radio de 3 m
+  assert.equal(droneDownType('atlas'), 'drone');
+  assert.equal(droneDownType('halcon'), 'drone_halcon');
+  const atlasDown = explosionProfile({ type: droneDownType('atlas'), kind: 'frag', r: 3 });
+  assert.equal(atlasDown.id, 'drone');
+  assert.equal(atlasDown.extra, 'exp_metal');
+  assert.ok(SFX_SAMPLES.includes(atlasDown.near) && SFX_SAMPLES.includes(atlasDown.extra));
+  assert.equal(explosionProfile({ type: 'drone', kind: 'frag', r: 3.2 }).id, 'drone', 'el choque del Atlas (servidor)');
+  const halconDown = explosionProfile({ type: droneDownType('halcon'), kind: 'frag', r: 3 });
+  assert.equal(halconDown.id, 'vehicle', 'el Halcón, grande y con combustible, como un vehículo');
+  assert.ok(halconDown.gainDb > atlasDown.gainDb);
   // Sin tipo (cañón del avión): por radio; sin nada, la de granada
   assert.equal(explosionProfile({ x: 1, z: 2, r: 9 }).id, 'heavy');
   assert.equal(explosionProfile(null).id, 'grenade');

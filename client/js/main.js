@@ -20,6 +20,7 @@ import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js'
 import { getWaterProfileAt } from '/shared/math.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
+import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
@@ -935,8 +936,8 @@ const net = new NetworkManager(scene, {
   onDroneDestroyed(data) {
     droneControl.onDestroyed(data);
     world.removeDrone(data.droneId);
-    // Derribado: estalla en el aire (el choque del Atlas ya manda su propia explosión)
-    if (data.reason === 'shot') this.onExplosion({ id: `drone_down_${data.droneId}`, type: 'drone', kind: 'frag', x: data.x, y: data.y, z: data.z, r: 3 });
+    // Derribado: estalla en el aire (el choque del Atlas ya manda su propia explosión); suena según el dron
+    if (data.reason === 'shot') this.onExplosion({ id: `drone_down_${data.droneId}`, type: droneDownType(data.type), kind: 'frag', x: data.x, y: data.y, z: data.z, r: 3 });
   },
 
   /** El Halcón lanzó un arma: zumbido del lanzamiento cerca del dron. */

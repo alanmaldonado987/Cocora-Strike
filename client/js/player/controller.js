@@ -648,6 +648,8 @@ export class LocalPlayerController {
           if (ev.vaultStarted) {
             this.audio.playVault?.();
             if (ev.vaultBreakWindowId) {
+              // Saltar por la ventana la rompe: el antebrazo por delante de la cara (primera persona, fpInteract.js)
+              this.playInteractGesture('window');
               this.onBreakWindowRequest?.(ev.vaultBreakWindowId);
             }
           }

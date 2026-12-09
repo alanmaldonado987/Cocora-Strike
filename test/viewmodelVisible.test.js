@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { FirstPersonWeaponRig, fakeRenderer, frame } from './helpers/fpRigHarness.js';
+import { FirstPersonWeaponRig, fakeRenderer, frame, sleep, until } from './helpers/fpRigHarness.js';
 
 const mainSrc = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
 
@@ -77,4 +77,49 @@ test('un error en el fotograma del arma no se lleva el fotograma: se avisa una v
   }
   assert.equal(calls, 3);
   assert.equal(warns.length, 1, 'un aviso por mensaje, no uno por fotograma');
+});
+
+test('programas que no enlazan (otra GPU): al dibujar el pack la primera vez se ve el arma de siempre, sin reconstruirlo', async () => {
+  // Esta "GPU" no enlaza el programa de los brazos de los packs
+  const r = fakeRenderer({ compileMs: 5, linked: (m) => !String(m.name).startsWith('fp_arms') });
+  const rig = new FirstPersonWeaponRig();
+  rig._renderer = r;
+  const warns = [];
+  const warn = console.warn;
+  console.warn = (...a) => warns.push(a.map(String).join(' '));
+  try {
+    rig.syncPacks({ smg: true });
+    rig.setWeapon('smg');
+    assert.ok(await until(() => { frame(rig); return rig.packStatus('smg') === 'ready'; }, 6000));
+    frame(rig);
+    rig.render(r); // primer dibujo con el pack
+    assert.equal(rig.packStatus('smg'), 'failed');
+    assert.ok(warns.some((w) => /el pack smg no enlaza en esta GPU/.test(w)), warns.join('\n'));
+    for (let i = 0; i < 4; i++) frame(rig);
+    const f = frame(rig);
+    assert.equal(f.view, 'legacy');
+    assert.ok(f.meshes > 0, 'el arma de siempre a la vista');
+    await sleep(300);
+    frame(rig);
+    assert.equal(rig._building.size + rig._buildQueue.length, 0, 'no se vuelve a construir');
+    const before = warns.length;
+    for (let i = 0; i < 5; i++) rig.render(r);
+    assert.equal(warns.length, before, 'una sola comprobación');
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('programas enlazados: el pack se queda y se comprueba una sola vez', async () => {
+  const r = fakeRenderer({ compileMs: 5 });
+  const rig = new FirstPersonWeaponRig();
+  rig._renderer = r;
+  rig.syncPacks({ pistol: true });
+  rig.setWeapon('pistol');
+  assert.ok(await until(() => { frame(rig); return rig.packStatus('pistol') === 'ready'; }, 6000));
+  frame(rig);
+  rig.render(r);
+  assert.equal(rig.activePack?.linkChecked, true);
+  assert.equal(rig.packStatus('pistol'), 'ready');
+  assert.equal(frame(rig).view, 'pack');
 });

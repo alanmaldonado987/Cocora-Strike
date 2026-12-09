@@ -404,6 +404,8 @@ export class FirstPersonWeaponRig {
     this.buildPhaseMaxMs = FP_BUILD_PHASE_MAX_MS;
     this.buildTotalMaxMs = FP_BUILD_TOTAL_MAX_MS;
     this._buildCheckAt = 0;
+    // Packs cuyos programas de la GPU no enlazaron (verifyLink): no se vuelven a construir, se ve el arma de siempre
+    this._linkFailed = new Set();
     // Brazos del pack (sin arma) para las ranuras sin pack propio y al curarse (fpArms.js): precargados en el lobby (o la
     // primera vez que hacen falta). _packArmsMode = los brazos del pack sostienen el arma de la ranura en este fotograma
     this.packArms = null;
@@ -530,7 +532,7 @@ export class FirstPersonWeaponRig {
    */
   ensurePack(slot, spare = false) {
     const key = this.packKeyOf(slot);
-    if (!key) return null;
+    if (!key || this._linkFailed?.has(key)) return null;
     const now = performance.now();
     const entry = this.packs.get(key);
     if (entry && !retryDue(entry, now)) {
@@ -968,6 +970,7 @@ export class FirstPersonWeaponRig {
    * @returns {'ready' | 'loading' | 'failed'}
    */
   packStatus(key) {
+    if (key && this._linkFailed?.has(key)) return 'failed'; // sus programas no enlazan en esta GPU (verifyLink)
     const e = key ? this.packs.get(key) : null;
     if (e?.rig) return 'ready';
     return e && (e.failed || e.fails > 0) ? 'failed' : 'loading';
@@ -2786,6 +2789,63 @@ export class FirstPersonWeaponRig {
     renderer.clearDepth();
     renderer.render(this.scene, this.camera);
     renderer.autoClear = prevAutoClear;
+    // La primera vez que se dibuja un pack (o los brazos del pack): ¿enlazaron sus programas? (una vez, no por fotograma)
+    const pack = this.activePack;
+    if (pack && !pack.linkChecked) this.verifyLink(pack, 'pack');
+    const pa = this.packArms;
+    if (pa && !pa.linkChecked && pa.root.visible) this.verifyLink(pa, 'arms');
+  }
+
+  /**
+   * Materiales de `root` cuyo programa de la GPU no enlazó (LINK_STATUS); null si aún no hay ninguno compilado o no se
+   * puede saber (WebGPU, contexto perdido). Con checkShaderErrors apagado (main.js) un programa que no enlaza no avisa
+   * ni dibuja: el pack quedaba "listo" e invisible con algunas GPU o controladores.
+   * @param {THREE.Object3D} root
+   * @returns {string[] | null}
+   */
+  unlinkedPrograms(root) {
+    const r = this._renderer;
+    const gl = r?.getContext?.();
+    if (!gl?.getProgramParameter || !r.properties?.get) return null;
+    const bad = [];
+    let known = 0;
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        const prog = m && r.properties.get(m).currentProgram;
+        if (!prog?.program) continue;
+        known++;
+        if (gl.getProgramParameter(prog.program, gl.LINK_STATUS) === false && !bad.includes(m.name || m.type)) bad.push(m.name || m.type);
+      }
+    });
+    return known ? bad : null;
+  }
+
+  /**
+   * Comprobación única de un pack o de los brazos del pack ya dibujados: si algún programa no enlazó, se avisa y se
+   * dejan (el pack no se vuelve a construir; los brazos no se reintentan): se ve el arma de siempre.
+   * @param {any} rig FpPackRig o FpArms
+   * @param {'pack' | 'arms'} kind
+   */
+  verifyLink(rig, kind) {
+    const bad = this.unlinkedPrograms(rig.root);
+    if (bad === null) return; // se mira en el siguiente dibujo
+    rig.linkChecked = true;
+    if (!bad.length) return;
+    console.warn(`[viewmodel] ${kind === 'pack' ? `el pack ${rig.key} no enlaza` : 'los brazos del pack no enlazan'} en esta GPU (${bad.join(', ')}): se ve el arma de siempre`);
+    if (kind === 'pack') {
+      this._linkFailed.add(rig.key);
+      const e = this.packs.get(rig.key);
+      if (e?.rig === rig) this.releasePack(rig.key, e);
+      else if (this.activePack === rig) this.showPack(null);
+    } else {
+      rig.root.visible = false;
+      rig.root.removeFromParent();
+      this.packArms = null;
+      this._packArmsFails++;
+      this._packArmsRetryAt = Infinity;
+    }
   }
 }
 

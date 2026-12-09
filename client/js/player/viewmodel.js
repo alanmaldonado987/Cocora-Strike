@@ -14,7 +14,9 @@ import { createFirstPersonArms } from './soldierAvatar.js';
 import { solveTwoBoneIK, swingElbowToPole, extendReach, keepShoulderBelow } from './boneIK.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { measureWeapon, EYE_RELIEF } from './weaponAnchors.js';
-import { hipPose, hipRotation, FP_HIP_POSE } from './viewmodelPose.js';
+import { hipPose, hipRotation, FP_HIP_POSE, packReloadPose } from './viewmodelPose.js';
+/** Postura de la recarga del pack de este fotograma (viewmodelPose.packReloadPose). */
+const _fpReloadPose = [0, 0, 0, 0, 0, 0];
 import { adsRecoil, adsNearPlane } from './adsView.js';
 import { opticSeat, seatBase, createOpticMount } from './opticMount.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
@@ -399,6 +401,9 @@ export class FirstPersonWeaponRig {
     this._driveArmsShown = false;
     this._driveBlend = 0;
     this._driveExit = -1; // salida de las manos al bajar (0..1; fpDrive.stepDriveExit)
+    // Curarse (fpHeal.js): sin valor hasta la primera curación la posición del arma salía NaN y no se dibujaba
+    this.healLower = 0;
+    this.healHide = false;
     this._driveOcc = null;
     this._dt = 0;
     // Clips por código de los brazos del pack (fpArmsClips.js): muestras reutilizadas, encender (s desde que se
@@ -1722,22 +1727,21 @@ export class FirstPersonWeaponRig {
     const sp = pack?.view.sprint || FP_SPRINT_POSE;
     const sb = this.sprintBlend;
     // Recarga: el pack que la trae baja de la vista (AKM) se sube y se gira para que manos y cargador sigan a la vista
-    const rv = pack?.view.reload || null;
-    const rb = rv ? this.reloadBlend : 0;
-    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0] + (rb && rb * rv[0]);
+    const rp = packReloadPose(pack?.view.reload, this.reloadBlend, _fpReloadPose);
+    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0] + rp[0];
     // Al sacar el arma sube desde abajo; el pack con clip de sacar ya lo trae (el AKM lo hace aquí, girando la boca)
     const codeDraw = !pack || pack.state.codeDraw;
     const unequip = 1 - this.equipBlend;
     // Curarse (fpHeal.js): el arma baja y se inclina fuera de la vista antes de sacar la venda o el botiquín
-    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - this.healLower * 0.3 + (rb && rb * rv[1]);
+    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - this.healLower * 0.3 + rp[1];
     // Retroceso: apuntando, más corto hacia atrás y con tope (la mira no se mete en el ojo, adsView.adsRecoil)
     adsRecoil(this.recoilZ, this.recoilPitch, this.adsBlend, _fpKick);
-    _fpPos.z += _fpKick[0] + sb * sp[2] + (rb && rb * rv[2]);
+    _fpPos.z += _fpKick[0] + sb * sp[2] + rp[2];
 
     let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - this.healLower * 0.6;
-    let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5 + (rb && rb * rv[4]);
-    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + (rb && rb * rv[5]);
-    if (rb) rotX += rb * rv[3];
+    let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5 + rp[4];
+    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + rp[5];
+    rotX += rp[3];
     if (pack && codeDraw && unequip > 1e-3) {
       // Sacar por código (pack sin clip de sacar): sube con la boca abajo y ladeado, y se endereza al llegar
       const u = unequip * unequip;

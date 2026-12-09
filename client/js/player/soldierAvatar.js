@@ -417,6 +417,8 @@ const _smokeDir = new THREE.Vector3();
 const EMOTE_WEIGHT = 30;
 /** Segundos de transición al empezar y al cortar un gesto. */
 const EMOTE_FADE_S = 0.25;
+/** Peso del gesto por debajo del cual el arma vuelve a la mano al terminarlo (~0,1 s después). */
+const EMOTE_WEAPON_BACK_AT = 0.55;
 
 /** Porro (gesto «Echarse un porro»): papel blanco con la punta encendida, ~8 cm. */
 function createCigarProp() {
@@ -2167,10 +2169,12 @@ export function createSoldierAvatar(
         heal.setRevive(reviveKit);
       }
       heal.step(dt, healing && !reviving && healAllowed, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
-      // Conduciendo, las manos van en los mandos: el arma, guardada. Bailando (gesto), también: las manos son del clip
+      // Conduciendo, las manos van en los mandos: el arma, guardada. Bailando (gesto), también: las manos son del clip, y
+      // al terminar vuelve cuando los brazos ya salen del baile (emoteBlend), no en la mano aún bailando
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
+      const emoteHides = Boolean(emoteSt.action) || st.emoteBlend > EMOTE_WEAPON_BACK_AT;
       weaponMount.visible =
-        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteSt.action;
+        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
       // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
       const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
       // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)

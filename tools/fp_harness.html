@@ -1299,7 +1299,7 @@ const _sheetOf = async (pngs, labels, cols, tw, th) => {
 };
 window.emoteTpSeq = async (cfg) => {
   const { weapon = 'assault_rifle', emote = 'salsa', shots = [0.1, 2, 4], yaw = 0.5, dist = 3.2, h = 1.25 } = cfg;
-  if (tp) { world.remove(tp.root); tp = null; }
+  if (tp) { tp.dispose?.(); world.remove(tp.root); tp = null; }
   tp = createVoxelAvatar('T', cfg.colorIdx || 0, false, null, cfg.character || 'auto');
   tp.character = cfg.character || 'auto';
   world.add(tp.root);
@@ -1333,7 +1333,7 @@ window.emoteTpSeq = async (cfg) => {
 // fotogramas ocultos y al volver, redrawWeapon (fin o moverse: el arma sube) o nada (cortado disparando: dispara ya).
 window.emoteFpSeq = async (cfg) => {
   const { weapon = 'assault_rifle', shots = [0, 0.1, 0.25, 0.6], hiddenS = 2, byShot = false } = cfg;
-  if (tp) { world.remove(tp.root); tp = null; }
+  if (tp) { tp.dispose?.(); world.remove(tp.root); tp = null; }
   legacyMode(cfg);
   rig.setWeapon(weapon, true);
   const packRig = await rig.whenPackReady(weapon);

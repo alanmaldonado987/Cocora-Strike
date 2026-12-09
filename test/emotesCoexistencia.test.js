@@ -172,7 +172,8 @@ test('soldierAvatar: cada capa procedural pasa por emoteLayers y el arma se guar
   assert.match(src, /emoteLayerTarget\('revive', st\.reviving && st\.reviveAt \? 1 : 0/);
   assert.match(src, /emoteAllowsLayer\('reviveTurn'/);
   assert.match(src, /heal\.step\(dt, healing && !reviving && healAllowed,/);
-  assert.match(src, /weaponMount\.visible =[\s\S]{0,200}&& !emoteSt\.action;/);
+  assert.match(src, /const emoteHides = Boolean\(emoteSt\.action\) \|\| st\.emoteBlend > EMOTE_WEAPON_BACK_AT;/);
+  assert.match(src, /weaponMount\.visible =[\s\S]{0,200}&& !emoteHides;/);
   // El porro sale de las definiciones compartidas (propFrom/litFrom) y la mano lo agarra
   assert.ok(getEmote('porro').propFrom < getEmote('porro').litFrom);
   assert.match(src, /GRIP_POSES\[cigarProp\.visible \? 'cup' : grips\.right\]/);

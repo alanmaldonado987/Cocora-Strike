@@ -61,3 +61,16 @@ export function hipRotation(weaponId, adsBlend, out) {
   out[2] = r[2] * k;
   return out;
 }
+
+/**
+ * Postura de la recarga del pack (fpPackRig.PACK_VIEW[...].reload: [x, y, z, cabeceo, guiñada, alabeo]) con la mezcla de
+ * la recarga (viewmodel.reloadBlend, que vuelve a 0 al cambiar de arma) en `out`: ceros sin postura o sin recarga.
+ * @param {readonly number[] | null | undefined} reload
+ * @param {number} blend
+ * @param {number[]} out 6 valores
+ */
+export function packReloadPose(reload, blend, out) {
+  const k = reload && blend > 0 ? Math.min(1, blend) : 0;
+  for (let i = 0; i < 6; i++) out[i] = k ? reload[i] * k : 0;
+  return out;
+}

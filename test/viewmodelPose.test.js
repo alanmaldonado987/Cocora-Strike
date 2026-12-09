@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { FP_HIP_POSE, hipPose, hipRotation } from '../client/js/player/viewmodelPose.js';
+import { FP_HIP_POSE, hipPose, hipRotation, packReloadPose } from '../client/js/player/viewmodelPose.js';
 import { FIREARM_SLOTS } from '../shared/config.js';
 
 // Armas ajustadas en primera persona (las emplazadas conservan la postura anterior: ver último test)
@@ -76,4 +76,16 @@ test('el giro de cadera es entero sin apuntar, a medias en la transición y nulo
     assert.ok(hipRotation(id, 1.3, out).every((v) => v === 0), `${id}: adsBlend fuera de rango`);
   }
   assert.equal(hipRotation('rifle', 0, out), out, 'escribe en el array dado');
+});
+
+test('packReloadPose: la postura de recarga del pack (AKM) entra con la mezcla y vuelve a cero al resetearla', () => {
+  const ak = [-0.05, 0.06, -0.1, 0.15, 0.05, 0.05];
+  const out = [9, 9, 9, 9, 9, 9];
+  assert.deepEqual(packReloadPose(ak, 1, out), ak);
+  assert.ok(Math.abs(packReloadPose(ak, 0.5, out)[1] - 0.03) < 1e-12);
+  // Al cambiar de arma la mezcla vuelve a 0 (viewmodel.setWeapon): nada de la postura del arma anterior
+  assert.deepEqual(packReloadPose(ak, 0, out), [0, 0, 0, 0, 0, 0]);
+  // Packs sin postura de recarga: nada
+  assert.deepEqual(packReloadPose(undefined, 1, out), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(packReloadPose(null, 0.7, out), [0, 0, 0, 0, 0, 0]);
 });

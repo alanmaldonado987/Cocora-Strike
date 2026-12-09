@@ -21,14 +21,20 @@ export const MAX_FRAME_DT = 0.05;
  */
 export const MAX_SIM_FRAME_DT = 0.25;
 
+const _deltas = { dt: 0, simDt: 0 };
+
 /**
- * Los dos dt de un fotograma a partir del tiempo real transcurrido (s).
+ * Los dos dt de un fotograma a partir del tiempo real transcurrido (s). Sin `out` devuelve siempre el mismo objeto
+ * (se llama en cada fotograma: sin basura); leer sus campos antes de la siguiente llamada.
  * @param {number} raw
+ * @param {{ dt: number, simDt: number }} [out]
  * @returns {{ dt: number, simDt: number }}
  */
-export function frameDeltas(raw) {
+export function frameDeltas(raw, out = _deltas) {
   const r = Number.isFinite(raw) && raw > 0 ? raw : 0;
-  return { dt: Math.min(MAX_FRAME_DT, r), simDt: Math.min(MAX_SIM_FRAME_DT, r) };
+  out.dt = Math.min(MAX_FRAME_DT, r);
+  out.simDt = Math.min(MAX_SIM_FRAME_DT, r);
+  return out;
 }
 
 /**

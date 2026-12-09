@@ -532,7 +532,8 @@ export class LocalPlayerController {
 
       if (this.state === PLAYER_STATE.PLANE && planeState && worldInstance) {
         if (this.isCabinDisembarking) {
-          this.cabinDisembarkTimer += dt;
+          // Tiempo real (simDt): el salto desde la rampa lo cronometra también el servidor
+          this.cabinDisembarkTimer += simDt;
           if (this.cabinDisembarkTimer >= this.cabinDisembarkDuration) {
             this.completeLocalRampJump(planeState, worldInstance);
           }
@@ -726,7 +727,8 @@ export class LocalPlayerController {
         movingHoriz = Math.hypot(this.vx, this.vz) > 0.25 || this.isSliding || this.isVaulting;
       }
 
-      const reconDecay = Math.exp(-20 * dt);
+      // Con el tiempo real: a pocos FPS la corrección de la reconciliación se desvanece al mismo ritmo que la física
+      const reconDecay = Math.exp(-20 * simDt);
       this.reconcileOffsetX *= reconDecay;
       this.reconcileOffsetY *= reconDecay;
       this.reconcileOffsetZ *= reconDecay;

@@ -58,10 +58,87 @@ test('el acumulador se acota: un fotograma enorme no encadena una avalancha de p
   assert.equal(addSimTime(0.01, -5, SIM_DT), 0.01, 'tiempo negativo no resta');
 });
 
-test('el controlador y main.js pasan el tiempo real a la simulación local', () => {
-  const ctrl = fs.readFileSync(new URL('../client/js/player/controller.js', import.meta.url), 'utf8');
-  assert.match(ctrl, /update\(dt, mapData, planeState, worldInstance = null, remoteEntities = \[\], simDt = dt\)/);
-  assert.match(ctrl, /this\.simAccum = addSimTime\(this\.simAccum, simDt, SIM_DT\)/);
+test('frameDeltas reutiliza su objeto (se llama en cada fotograma: sin basura)', () => {
+  const a = frameDeltas(0.1);
+  const b = frameDeltas(0.02);
+  assert.equal(a, b);
+  assert.deepEqual(b, { dt: 0.02, simDt: 0.02 });
+  const own = { dt: 0, simDt: 0 };
+  assert.equal(frameDeltas(0.3, own), own);
+  assert.deepEqual(own, { dt: MAX_FRAME_DT, simDt: MAX_SIM_FRAME_DT });
+});
+
+/** Jugador local de verdad (LocalPlayerController) en el mapa del servidor, con el DOM mínimo que pide al crearse. */
+let _room = null;
+async function createLocalPlayer() {
+  const any = () => new Proxy(function () {}, {
+    get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : any()),
+    apply: () => any(),
+    set: () => true,
+    construct: () => any()
+  });
+  globalThis.window ??= { addEventListener() {}, removeEventListener() {}, location: { search: '' }, devicePixelRatio: 1 };
+  globalThis.document ??= {
+    addEventListener() {},
+    removeEventListener() {},
+    createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => any() }),
+    pointerLockElement: null,
+    hidden: false
+  };
+  const THREE = await import('three');
+  const { LocalPlayerController } = await import('../client/js/player/controller.js');
+  if (!_room) {
+    const { GameRoom } = await import('../server/gameRoom.js');
+    const io = { emit() {}, to() { return io; } };
+    _room = new GameRoom(io);
+    clearInterval(_room.tickInterval);
+  }
+  const room = _room;
+  const el = { addEventListener() {}, removeEventListener() {}, requestPointerLock() {} };
+  const c = new LocalPlayerController(new THREE.Scene(), new THREE.PerspectiveCamera(), el, { play() {} });
+  Object.assign(c, { active: true, alive: true, state: 'ground', x: 40, z: 10, y: room.map.getFloorBelowY(40, 200, 10), onGround: true });
+  return { c, map: room.map, THREE };
+}
+
+test('LocalPlayerController: un fotograma lento simula su tiempo real (12 pasos en 0.2 s), el normal lo de siempre', async () => {
+  const { c, map } = await createLocalPlayer();
+  c.keys.KeyW = true;
+  c.update(0.05, map, null, null, [], 0.05);
+  assert.equal(c.pendingNetSteps.length, 3, '0.05 s = 3 pasos');
+  c.pendingNetSteps.length = 0;
+  const z0 = c.z;
+  c.update(0.05, map, null, null, [], 0.2); // 5 FPS: dt acotado para efectos, simDt real
+  assert.equal(c.pendingNetSteps.length, 12, '0.2 s = 12 pasos (antes, con el tope de 0.05 s, 3)');
+  assert.ok(c.z - z0 > 0.5, 'avanza lo que corresponde a 0.2 s');
+  c.pendingNetSteps.length = 0;
+  c.update(0.05, map, null, null, []); // sin simDt: como antes (dt)
+  assert.equal(c.pendingNetSteps.length, 3);
+});
+
+test('LocalPlayerController: la corrección de la reconciliación se desvanece con el tiempo real', async () => {
+  const { c, map } = await createLocalPlayer();
+  c.reconcileOffsetX = 1;
+  c.update(0.05, map, null, null, [], 0.2);
+  assert.ok(Math.abs(c.reconcileOffsetX - Math.exp(-20 * 0.2)) < 1e-9, `${c.reconcileOffsetX}`);
+});
+
+test('LocalPlayerController: la bajada por la rampa del avión cuenta tiempo real', async () => {
+  const { c, map, THREE } = await createLocalPlayer();
+  const bay = new THREE.Group();
+  const base = {
+    getActiveCabinBayGroup: () => bay,
+    sampleCabinDisembarkLocalPose: () => ({ x: 0, y: 0, z: 0, yaw: 0, phase: 'walk', walkCycle: 0 }),
+    getPlaneSmoothAnchor: (x, y, z, out) => (out ?? new THREE.Vector3()).set(0, 200, 0)
+  };
+  // Lo demás del mundo (cámara del avión): métodos vacíos
+  const world = new Proxy(base, { get: (t, k) => (k in t ? t[k] : () => null) });
+  Object.assign(c, { state: 'plane', isCabinDisembarking: true, cabinDisembarkTimer: 0, cabinDisembarkDuration: 5 });
+  c.update(0.05, map, { x: 0, y: 200, z: 0, yaw: 0 }, world, [], 0.2);
+  assert.ok(Math.abs(c.cabinDisembarkTimer - 0.2) < 1e-9, `${c.cabinDisembarkTimer}`);
+});
+
+test('main.js pasa el tiempo real del bucle al jugador local', () => {
+  // main.js no se puede cargar en Node (arranca el juego entero): se comprueba el cableado en el código
   const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
   assert.match(main, /localPlayer\.update\(dt, currentMap, planeState, world, net\.getRemoteEntityList\(\), simDt\)/);
   assert.match(main, /createFrameLoop\(\(dt, elapsed, simDt\) =>/);

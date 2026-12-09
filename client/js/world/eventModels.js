@@ -7,15 +7,27 @@
 //     simplificada (structures/arbol_navidad_lod.glb, npm run lods:evento) con los mismos materiales.
 //   - Puentes de madera (118-158 mallas; el v1 con un material por pieza): materiales repetidos unidos y fundidos por
 //     material; bridges.js parte después cada malla en sus tramos destructibles.
+//   - Regalos (5-6 mallas sin texturas, 4.5-9 mil triángulos): una sola malla con el color de cada pieza por vértice y
+//     un material compartido, más una versión simplificada para lejos (loot/regalo_N[_abierto]_lod.glb). Se dibujan
+//     instanciados (giftBatch.js).
 
 import * as THREE from 'three';
 import { createCocoraModel, loadCocoraGltf, markSharedCocoraResource } from './cocoraAssets.js';
-import { dedupeMaterials, mergeByMaterial } from './modelMerge.js';
+import { dedupeMaterials, mergeByMaterial, mergeMeshGeometries } from './modelMerge.js';
+import { REGALOS } from '/shared/regalos.data.js';
 
 /** Distancia (m, desde la base del árbol) a partir de la que se dibuja la versión lejana. */
 export const TREE_LOD_DISTANCE = 80;
 /** GLB de las versiones lejanas (sin texturas: usan los materiales del modelo completo por su nombre). */
-const LOD_URLS = Object.freeze({ arbol_navidad: 'structures/arbol_navidad_lod.glb' });
+const LOD_URLS = Object.freeze({
+  arbol_navidad: 'structures/arbol_navidad_lod.glb',
+  ...Object.fromEntries(
+    Object.entries(REGALOS).flatMap(([key, r]) => [
+      [key, r.cerrado.glb.replace(/\.glb$/, '_lod.glb')],
+      [`${key}_abierto`, r.abierto.glb.replace(/\.glb$/, '_lod.glb')]
+    ])
+  )
+});
 
 const _lodScenes = new Map();
 const _templates = new Map();
@@ -117,6 +129,58 @@ function buildMergedEraTemplate(key) {
   // Todas las piezas directamente bajo la raíz (también las únicas de su material): bridges.js las parte por tramos
   mergeByMaterial(model, { minMeshes: 1 });
   return model;
+}
+
+/** Material compartido de los regalos fundidos (toon, color por vértice) por cara dibujada. */
+const _giftMaterials = new Map();
+function giftMaterial(src) {
+  const key = `${src.side}|${src.transparent}`;
+  let m = _giftMaterials.get(key);
+  if (!m) {
+    m = /** @type {THREE.MeshToonMaterial} */ (src.clone());
+    m.color.set(0xffffff);
+    m.vertexColors = true;
+    m.name = 'regalo_fundido';
+    markSharedCocoraResource(m);
+    _giftMaterials.set(key, m);
+  }
+  return m;
+}
+
+/** Piezas de un modelo de regalo fundidas por cara dibujada: [{ geometry, material }] en el espacio de la plantilla. */
+function mergeGiftParts(root) {
+  root.updateMatrixWorld(true);
+  const toLocal = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material)) return;
+    const key = `${o.material.side}|${o.material.transparent}|${Object.keys(o.geometry.attributes).filter((n) => n !== 'color').sort().join(',')}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  return [...groups.values()].map((meshes) => {
+    const geometry = mergeMeshGeometries(meshes, toLocal, { bakeColor: true });
+    markSharedCocoraResource(geometry);
+    return { geometry, material: giftMaterial(meshes[0].material) };
+  });
+}
+
+const _giftTemplates = new Map();
+/**
+ * Regalo fundido para dibujarlo instanciado (giftBatch.js): la versión completa y la lejana, o null si el modelo no
+ * cargó (loot.js lo dibuja entonces como antes).
+ * @param {string} key regalo_N o regalo_N_abierto
+ * @returns {import('./giftBatch.js').GiftTemplate | null}
+ */
+export function giftTemplate(key) {
+  let tpl = _giftTemplates.get(key);
+  if (tpl) return tpl;
+  const full = createCocoraModel(key);
+  if (!full) return null;
+  const far = lodLevelFor(key, full);
+  tpl = { near: mergeGiftParts(full), far: far ? mergeGiftParts(far) : null };
+  _giftTemplates.set(key, tpl);
+  return tpl;
 }
 
 /**

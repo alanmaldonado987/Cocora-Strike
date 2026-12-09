@@ -435,10 +435,11 @@ export function createGpuWarmUp({ renderer, scene, camera, localPlayer, world, g
 
   function queueMapWarmUp() {
     warmQueue = [];
-    // Primero (al final de la cola) botín y fauna: son lo que aparece de golpe cerca del aterrizaje
+    // Primero (al final de la cola) botín y fauna: son lo que aparece de golpe cerca del aterrizaje. Los lotes de
+    // regalos instanciados (world/giftBatch.js) aunque estén vacíos u ocultos: sus programas son propios (instancias)
     for (const group of [world.lootGroup, world.wildlifeGroup]) {
       group.traverse((o) => {
-        if (isDrawable(o) && o.visible) warmQueue.push(o);
+        if (isDrawable(o) && (o.visible || o.isInstancedMesh)) warmQueue.push(o);
       });
     }
     for (const group of [world.terrainGroup, world.structuresGroup]) {

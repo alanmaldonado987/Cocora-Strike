@@ -20,6 +20,8 @@ import { runSliced } from '../core/slicedWork.js';
 import { keyHint } from '../core/settings.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { REGALOS } from '/shared/regalos.data.js';
+import { GiftBatcher } from './giftBatch.js';
+import { giftTemplate } from './eventModels.js';
 
 // Un objeto de botín de ~0.4 m mide unos 4 px a 90 m con FOV 72 a 1080p: más lejos no se distingue
 export const LOOT_VISIBLE_DISTANCE = 90; // metros
@@ -33,6 +35,8 @@ function lootPhase(type) {
 
 /** Modelos de regalo, en el mismo orden que el servidor (item.model es el índice). */
 const GIFT_KEYS = Object.keys(REGALOS);
+/** Modelo cerrado de un regalo (item.model es el índice, como en el servidor). */
+const giftKeyOf = (item) => GIFT_KEYS[item.model % Math.max(1, GIFT_KEYS.length)] || GIFT_KEYS[0];
 /** Salto de los objetos al abrir un regalo: duración (s) y altura máxima (m). */
 const GIFT_HOP_TIME = 0.6;
 const GIFT_HOP_HEIGHT = 1.3;
@@ -414,8 +418,10 @@ export const lootMethods = {
    * @param {{ x: number, z: number } | null} viewerPos
    */
   updateLootVisibility(dt, viewerPos) {
-    if (!viewerPos) return;
     const maxD = this.lootVisibleDistance ?? LOOT_VISIBLE_DISTANCE;
+    // Regalos instanciados (giftBatch.js): versión completa o lejana por distancia, con su propio ritmo
+    this.giftBatcher?.update(dt, viewerPos, maxD);
+    if (!viewerPos) return;
     const st = (this._lootCull ??= { t: 0, x: Infinity, z: Infinity, n: -1, d: -1 });
     st.t -= dt;
     const moved = Math.abs(viewerPos.x - st.x) + Math.abs(viewerPos.z - st.z) > 2;
@@ -443,6 +449,7 @@ export const lootMethods = {
   _clearLoot() {
     this._lootSyncToken = (this._lootSyncToken || 0) + 1;
     this._lootPending = null;
+    this.giftBatcher?.clear();
     for (const obj of this.lootMeshes.values()) {
       this.lootGroup.remove(obj);
       this.disposeObjectTree(obj);
@@ -507,7 +514,16 @@ export const lootMethods = {
       const root = new THREE.Group();
       root.position.set(item.x, item.y, item.z);
       if (item.type === 'gift') {
-        this._buildGift(root, item);
+        // Instanciado (giftBatch.js) si su modelo fundido está listo; si no, como antes (mallas propias)
+        const key = giftKeyOf(item);
+        const batcher = this._giftBatcher();
+        if (batcher.canBatch(key) && batcher.canBatch(`${key}_abierto`)) {
+          root.userData.giftKey = key;
+          root.userData.giftBatched = true;
+          batcher.add(item.id, key, item.opened, item.x, item.y, item.z, item.rotY || 0);
+        } else {
+          this._buildGift(root, item);
+        }
         this.lootGroup.add(root);
         freezeLootMatrices(root);
         this.lootMeshes.set(item.id, root);
@@ -608,8 +624,17 @@ export const lootMethods = {
   },
 
   /** Regalo: cerrado (armado) o abierto (las piezas desarmadas en el piso), con un brillo dorado suave. */
+  /** Lote de regalos instanciados del botín (con el brillo dorado compartido del botín). */
+  _giftBatcher() {
+    if (!this.giftBatcher) {
+      const glow = { geometry: this._lootShared().glowGeo, material: this._lootGlowMaterial('gift', LOOT_TYPES.gift.color) };
+      this.giftBatcher = new GiftBatcher(this.lootGroup, this.giftTemplateOf ?? giftTemplate, glow);
+    }
+    return this.giftBatcher;
+  },
+
   _buildGift(root, item) {
-    const key = GIFT_KEYS[item.model % Math.max(1, GIFT_KEYS.length)] || GIFT_KEYS[0];
+    const key = giftKeyOf(item);
     root.userData.giftKey = key;
     const holder = new THREE.Group();
     holder.rotation.y = item.rotY || 0;
@@ -641,6 +666,10 @@ export const lootMethods = {
     // Con el botín creándose por tramos (syncLootSliced) el modelo puede no estar aún: se creará ya abierto
     item.opened = true;
     if (!root) return;
+    if (root.userData.giftBatched) {
+      this.giftBatcher.setOpened(lootId, true);
+      return;
+    }
     const old = root.userData.giftHolder;
     if (old) {
       root.remove(old);
@@ -665,6 +694,7 @@ export const lootMethods = {
   },
 
   removeLootItem(lootId) {
+    this.giftBatcher?.remove(lootId);
     this._lootPending?.delete(lootId); // aún sin modelo (syncLootSliced): ya no se crea
     const obj = this.lootMeshes.get(lootId);
     if (obj) {

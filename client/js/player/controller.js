@@ -319,6 +319,8 @@ export class LocalPlayerController {
     this.scene.add(this.fpCanopy);
     this.avatar = createVoxelAvatar(name, colorIdx, true, this.weaponSkins, character, parachute);
     this.scene.add(this.avatar.root);
+    // Para crear su doble en la repetición al morir (killcam.js)
+    this.avatarInfo = { name, colorIdx, character, parachute };
 
     const hex = AVATAR_COLORS[colorIdx % AVATAR_COLORS.length];
     this.fpRig.setShirtColor(hex);
@@ -818,6 +820,8 @@ export class LocalPlayerController {
           this.reloading ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration)) : -1,
           this._airControl
         );
+        // Lo dibujado, para la repetición al morir (replayRecorder.js)
+        this.drawnMode = revivingPose ? MOVE_MODE.REVIVING : this.moveMode;
       }
     }
 

@@ -1,0 +1,207 @@
+// client/js/player/replayRecorder.js
+// Grabadora de los últimos segundos de cada jugador para la repetición al morir (killcam.js). Sin three: se prueba
+// con node (test/killcam.test.js).
+// Guarda, a ritmo acotado, lo que se dibujó de cada avatar (posición, giro y los datos con que se animó) en un anillo
+// por jugador con objetos reutilizados, y los disparos con su instante. Los tiempos son de performance.now() (ms) del
+// fotograma dibujado, así repetición y disparos van en la misma escala.
+
+/** Segundos de historia por jugador. */
+export const REPLAY_HISTORY_S = 7;
+/** Fotogramas por segundo que se guardan como mucho (la repetición interpola entre ellos). */
+export const REPLAY_HZ = 30;
+
+const SLOTS = Math.ceil(REPLAY_HISTORY_S * REPLAY_HZ) + 4;
+const MIN_GAP_MS = 1000 / REPLAY_HZ - 2;
+
+function makeFrame() {
+  return {
+    t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, phase: 0, speed: 0,
+    state: null, mode: null, equipped: 'fists', sliding: false, crouch: false, healing: false
+  };
+}
+
+function lerpAngle(a, b, k) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * k;
+}
+
+export function createReplayRecorder() {
+  /** @type {Map<string, { frames: ReturnType<typeof makeFrame>[], head: number, count: number, info: object }>} */
+  const tracks = new Map();
+  /** Disparos recientes: { t, shooterId, origin, endPoint, weapon, hitPlayer } */
+  const shots = [];
+
+  function track(id) {
+    let tr = tracks.get(id);
+    if (!tr) {
+      tr = { frames: [], head: 0, count: 0, info: {} };
+      tracks.set(id, tr);
+    }
+    return tr;
+  }
+
+  /** i-ésimo fotograma guardado, del más viejo (0) al más nuevo (count - 1). */
+  function at(tr, i) {
+    return tr.frames[(tr.head - tr.count + i + SLOTS) % SLOTS];
+  }
+
+  return {
+    /**
+     * Guarda un fotograma (se ignora si el anterior es de hace menos de 1/REPLAY_HZ s).
+     * @param {string} id
+     * @param {number} t ms
+     * @param {Partial<ReturnType<typeof makeFrame>>} f
+     * @param {object} [info] nombre, personaje, color y apariencias (para crear su doble en la repetición)
+     */
+    record(id, t, f, info) {
+      const tr = track(id);
+      if (info) tr.info = info;
+      if (tr.count > 0 && t - at(tr, tr.count - 1).t < MIN_GAP_MS) return;
+      let slot = tr.frames[tr.head];
+      if (!slot) slot = tr.frames[tr.head] = makeFrame();
+      slot.t = t;
+      slot.x = f.x ?? 0;
+      slot.y = f.y ?? 0;
+      slot.z = f.z ?? 0;
+      slot.yaw = f.yaw ?? 0;
+      slot.pitch = f.pitch ?? 0;
+      slot.phase = f.phase ?? 0;
+      slot.speed = f.speed ?? 0;
+      slot.state = f.state ?? null;
+      slot.mode = f.mode ?? null;
+      slot.equipped = f.equipped ?? 'fists';
+      slot.sliding = Boolean(f.sliding);
+      slot.crouch = Boolean(f.crouch);
+      slot.healing = Boolean(f.healing);
+      tr.head = (tr.head + 1) % SLOTS;
+      tr.count = Math.min(SLOTS, tr.count + 1);
+      // Además de por número, por tiempo (a pocos FPS el anillo abarcaría demasiado)
+      const cutoff = t - REPLAY_HISTORY_S * 1000;
+      while (tr.count > 1 && at(tr, 0).t < cutoff) tr.count--;
+    },
+
+    /** Un disparo (con su instante ya pasado a la escala de lo dibujado). */
+    recordShot(t, shot) {
+      shots.push({ t, ...shot });
+      const cutoff = t - REPLAY_HISTORY_S * 1000;
+      while (shots.length && shots[0].t < cutoff) shots.shift();
+      if (shots.length > 400) shots.splice(0, shots.length - 400);
+    },
+
+    /** Datos del jugador (para crear su doble) o null si no hay grabación. */
+    info(id) {
+      return tracks.get(id)?.info ?? null;
+    },
+
+    /** [primer, último] instante grabado del jugador, o null. */
+    range(id) {
+      const tr = tracks.get(id);
+      if (!tr || tr.count === 0) return null;
+      return [at(tr, 0).t, at(tr, tr.count - 1).t];
+    },
+
+    /**
+     * Pose interpolada en el instante t (antes del primero o después del último, se queda en ese extremo).
+     * Lo continuo (posición, giro, mirada, fase de paso, velocidad) se interpola; lo discreto es el del más viejo.
+     * @returns {boolean} false si no hay grabación de ese jugador
+     */
+    sample(id, t, out) {
+      const tr = tracks.get(id);
+      if (!tr || tr.count === 0) return false;
+      let a = at(tr, 0);
+      let b = a;
+      if (t >= at(tr, tr.count - 1).t) {
+        a = b = at(tr, tr.count - 1);
+      } else if (t > a.t) {
+        let lo = 0;
+        let hi = tr.count - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (at(tr, mid).t <= t) lo = mid;
+          else hi = mid;
+        }
+        a = at(tr, lo);
+        b = at(tr, hi);
+      }
+      const span = b.t - a.t;
+      const k = span > 1e-6 ? Math.min(1, Math.max(0, (t - a.t) / span)) : 0;
+      // Un salto grande (teletransporte, subir a un vehículo) no se interpola
+      const jump = Math.hypot(b.x - a.x, b.z - a.z) > 20;
+      const kk = jump ? 0 : k;
+      out.t = t;
+      out.x = a.x + (b.x - a.x) * kk;
+      out.y = a.y + (b.y - a.y) * kk;
+      out.z = a.z + (b.z - a.z) * kk;
+      out.yaw = lerpAngle(a.yaw, b.yaw, kk);
+      out.pitch = a.pitch + (b.pitch - a.pitch) * kk;
+      out.phase = a.phase + (b.phase - a.phase) * kk;
+      out.speed = a.speed + (b.speed - a.speed) * kk;
+      out.state = a.state;
+      out.mode = a.mode;
+      out.equipped = a.equipped;
+      out.sliding = a.sliding;
+      out.crouch = a.crouch;
+      out.healing = a.healing;
+      return true;
+    },
+
+    /** Disparos con t0 < t <= t1 (en orden). */
+    shotsBetween(t0, t1, out = []) {
+      out.length = 0;
+      for (const s of shots) if (s.t > t0 && s.t <= t1) out.push(s);
+      return out;
+    },
+
+    /** Quita a un jugador que se fue. */
+    forget(id) {
+      tracks.delete(id);
+    },
+
+    clear() {
+      tracks.clear();
+      shots.length = 0;
+    },
+
+    /** Fotograma vacío para usar con sample(). */
+    makeFrame
+  };
+}
+
+/**
+ * Línea de tiempo de la repetición: arranca un poco antes de la muerte a velocidad normal, frena en cámara lenta
+ * alrededor del disparo que mata y termina con un remate a media velocidad.
+ * @param {number} tDeath ms (instante dibujado de la muerte)
+ * @param {number} firstT ms (lo más viejo grabado de los dos)
+ */
+export function killcamTimeline(tDeath, firstT) {
+  const LEAD_MS = 2600; // cuánto antes de la muerte empieza
+  const SLOW_FROM_MS = 500; // cámara lenta desde este tiempo antes de la muerte...
+  const SLOW_TO_MS = 300; // ...hasta este tiempo después
+  const TAIL_MS = 1300; // remate tras la muerte
+  const start = Math.max(firstT, tDeath - LEAD_MS);
+  const slowFrom = tDeath - SLOW_FROM_MS;
+  const slowTo = tDeath + SLOW_TO_MS;
+  const end = tDeath + TAIL_MS;
+  return {
+    start,
+    end,
+    tDeath,
+    slowFrom,
+    slowTo,
+    /** Velocidad de la repetición en el instante rt (1 = tiempo real). */
+    speedAt(rt) {
+      if (rt < slowFrom - 250) return 1;
+      if (rt < slowFrom) return 1 - 0.75 * ((rt - (slowFrom - 250)) / 250); // frenada suave
+      if (rt < slowTo) return 0.25;
+      return 0.55;
+    },
+    /** Tramo actual: 'lead' (antes), 'slow' (el disparo) o 'tail' (el remate). */
+    phaseAt(rt) {
+      if (rt < slowFrom) return 'lead';
+      if (rt < slowTo) return 'slow';
+      return 'tail';
+    }
+  };
+}

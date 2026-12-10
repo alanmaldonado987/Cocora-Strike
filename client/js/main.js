@@ -15,7 +15,8 @@ import {
   GAME_PHASE,
   WEAPONS,
   healDurationMs,
-  initPhysicsEngine
+  initPhysicsEngine,
+  raycastVoxels
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
@@ -96,6 +97,9 @@ import { nextFrame } from './core/slicedWork.js';
 import { doorGrip, interactSendAt } from './player/interactTimeline.js';
 import { requestDrop } from './player/dropRequest.js';
 import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
+import { createReplayRecorder } from './player/replayRecorder.js';
+import { createKillcam } from './player/killcam.js';
+import { createVoxelAvatar } from './player/avatar.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -402,6 +406,72 @@ let myNickname = '';
 // Personaje y arma inicial del selector de la sala (se reemplaza por el picker cuando existe el DOM)
 let loadout = loadSavedLoadout();
 const hudCache = createHudCache();
+
+// Repetición al morir: se graba lo dibujado de cada jugador y los disparos (replayRecorder.js); al morir a manos de
+// alguien se repite en cámara lenta con cámara de cine (killcam.js)
+const replayRecorder = createReplayRecorder();
+const killcam = createKillcam({
+  scene,
+  camera,
+  recorder: replayRecorder,
+  makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx, false, info.weaponSkins, info.character, info.parachute),
+  groundAt: (x, z) => currentMap?.getGroundHeightAt?.(x, z, 400) ?? NaN,
+  rayDist: (from, dir, max) => {
+    if (!currentMap) return null;
+    const hit = raycastVoxels(currentMap, from, dir, max);
+    return hit.hit ? hit.dist : null;
+  },
+  emitShot: (shot, muzzle) => {
+    const from = muzzle || shot.origin;
+    if (!from || !shot.endPoint) return;
+    if (shot.weapon !== 'fists') {
+      world.spawnShotFX(from, shot.endPoint, shot.hitPlayer, shot.extraEnds, null);
+      gunFx.emitImpact(shot.endPoint, shot.origin, Boolean(shot.hitPlayer));
+      _replayFwd.set(shot.endPoint.x - from.x, shot.endPoint.y - from.y, shot.endPoint.z - from.z);
+      if (_replayFwd.lengthSq() > 1e-4) gunFx.emitShot({ weapon: shot.weapon, muzzle: from, forward: _replayFwd.normalize() });
+    }
+    const d = Math.hypot(from.x - camera.position.x, from.y - camera.position.y, from.z - camera.position.z);
+    audio.playShot(shot.weapon, d, from, Boolean(shot.suppressed));
+  }
+});
+const _replayFwd = new THREE.Vector3();
+/** Retraso con que se dibuja a los demás (ms): un evento que llega ahora se ve dentro de esto. */
+const drawDelayMs = () => net.serverClock?.delay ?? 100;
+
+/** Guarda lo dibujado este fotograma (el propio vivo y los demás visibles) para la repetición. */
+function recordReplayFrame() {
+  const now = performance.now();
+  const lp = localPlayer;
+  if (lp.active && lp.alive && lp.avatar && net.selfId && lp.state !== PLAYER_STATE.PLANE && lp.state !== PLAYER_STATE.LOBBY) {
+    const p = lp.avatar.root.position;
+    replayRecorder.record(
+      net.selfId,
+      now,
+      {
+        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, pitch: lp.pitch,
+        phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
+        state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
+        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing
+      },
+      lp.avatarInfo ? { ...lp.avatarInfo, weaponSkins: lp.weaponSkins } : null
+    );
+  }
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || e.drawnFrame !== net.drawFrame) continue; // solo si se animó en este fotograma
+    if (e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
+    const p = e.avatar.root.position;
+    replayRecorder.record(
+      e.id,
+      now,
+      {
+        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, pitch: e.pitch || 0,
+        phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
+        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing
+      },
+      e.avatarInfo
+    );
+  }
+}
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;
 const getPlaneState = () => planeState;
@@ -592,6 +662,7 @@ const net = new NetworkManager(scene, {
   },
 
   onLobbyState(data) {
+    killcam.stop();
     lobby.renderLobbyState(data);
     teamLobby.render(data);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
@@ -632,6 +703,8 @@ const net = new NetworkManager(scene, {
   },
 
   onGameStarted(data) {
+    killcam.stop();
+    replayRecorder.clear();
     droneControl.reset();
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
@@ -1018,6 +1091,11 @@ const net = new NetworkManager(scene, {
   },
 
   onShotFired(data) {
+    // Para la repetición: los ajenos se dibujan con retraso; los propios, ya
+    replayRecorder.recordShot(performance.now() + (data.shooterId === net.selfId ? 0 : drawDelayMs()), {
+      shooterId: data.shooterId, origin: data.origin, endPoint: data.endPoint, extraEnds: data.extraEnds,
+      weapon: data.weapon, hitPlayer: data.hitPlayer, suppressed: data.suppressed
+    });
     // La trazadora propia en primera persona sale de la boca real del arma y converge al impacto (que sigue yendo del
     // ojo a la cruz); al apuntar, desde la línea de mira (muzzleProject.tracerVisualStart). La boca, la cámara y el
     // apuntado son los del instante del disparo (guardados al disparar); sin ellos, los de ahora. Mientras dura, su
@@ -1224,6 +1302,16 @@ const net = new NetworkManager(scene, {
       localPlayer.spectate?.(data.killerId);
       hideOpticsUi();
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
+      // Repetición en cámara lenta de cómo te eliminaron (si fue alguien y está grabado)
+      const lastShot = replayRecorder.shotsBetween(performance.now() - 6000, Infinity).filter((s) => s.shooterId === data.killerId).pop();
+      const weaponLabel = WEAPONS[lastShot?.weapon || data.reason]?.name || '';
+      killcam.start({
+        victimId: net.selfId,
+        killerId: data.killerId,
+        killerName: data.killerName,
+        weaponLabel,
+        tDeath: performance.now() + drawDelayMs()
+      });
     } else if (data.killerId === net.selfId) {
       hud.showToast(data.teamKill ? `⚠️ Eliminaste a tu compañero ${data.victimName}` : `🔥 ¡Eliminaste a ${data.victimName}!`);
     }
@@ -1356,6 +1444,7 @@ const net = new NetworkManager(scene, {
   },
 
   onGameOver(data) {
+    killcam.stop();
     document.exitPointerLock?.();
     resetHudCache(hudCache);
     ui.stormWarning.classList.add('hidden');
@@ -2327,6 +2416,15 @@ function renderFrame(dt, elapsed, simDt = dt) {
   // Los vehículos antes que los jugadores remotos: los conductores agarran el volante o el manubrio de este fotograma
   vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
+  recordReplayFrame();
+  // Repetición al morir: tapa la cámara del espectador; los dos protagonistas de verdad no se ven (sus dobles sí)
+  if (killcam.active) {
+    for (const id of killcam.hiddenIds) {
+      const real = id === net.selfId ? localPlayer.avatar : net.remotePlayers.get(id)?.avatar;
+      if (real?.root) real.root.visible = false;
+    }
+    killcam.update(dt);
+  }
   // Reanimando (tercera persona): las manos al pecho del compañero caído y el cuerpo hacia él (reviveTarget.js)
   syncReviveTarget(
     localPlayer.avatar,
@@ -2415,6 +2513,8 @@ function updateLoadingScreen() {
   }
 }
 
+net.onRemoteRemoved = (id) => replayRecorder.forget(id);
+if (window.__cocoro) Object.assign(window.__cocoro, { net, killcam, replayRecorder });
 const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const now = performance.now();
   if (loadingActive) {

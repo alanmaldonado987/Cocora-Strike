@@ -354,6 +354,7 @@ export class NetworkManager {
         entry.avatar.root.removeFromParent();
         entry.avatar.dispose?.();
         this.remotePlayers.delete(id);
+        this.onRemoteRemoved?.(id);
       }
     }
 
@@ -410,7 +411,9 @@ export class NetworkManager {
           equipped: pData.equipped,
           alive: pData.alive,
           entityProxy: { x: pData.x, y: pData.y, z: pData.z, alive: true, state: PLAYER_STATE.GROUND },
-          weaponSkins: pData.weaponSkins
+          weaponSkins: pData.weaponSkins,
+          // Para crear su doble en la repetición al morir (killcam.js)
+          avatarInfo: { name: pData.name, colorIdx: pData.colorIdx, character: pData.character, parachute: pData.parachute, weaponSkins: pData.weaponSkins }
         };
         this.remotePlayers.set(id, entry);
       } else {
@@ -506,6 +509,7 @@ export class NetworkManager {
   }
 
   updateInterpolation(dt, worldInstance = null, planeState = null, mapData = null, camera = null) {
+    this.drawFrame = (this.drawFrame || 0) + 1; // para saber quién se animó en este fotograma (repetición al morir)
     const renderTime = this.serverClock.renderTime(performance.now());
     // Nivel de detalle de animación: frustum y zoom de la cámara de este fotograma (ver animLod.js)
     let lodZoom = 1;
@@ -712,6 +716,11 @@ export class NetworkManager {
           : -1,
         entry.airControl
       );
+      // Lo dibujado, para la repetición al morir (replayRecorder.js)
+      entry.drawnMode = effectiveMode;
+      entry.drawnPhase = animPhaseToRender;
+      entry.drawnSpeed = horizSpeed;
+      entry.drawnFrame = this.drawFrame;
 
       if ((entry.isSwimming || effectiveMode === MOVE_MODE.SWIM || effectiveMode === MOVE_MODE.SWIM_FAST || effectiveMode === MOVE_MODE.SWIM_IDLE) && worldInstance) {
         const swimMoving = effectiveMode === MOVE_MODE.SWIM || effectiveMode === MOVE_MODE.SWIM_FAST;

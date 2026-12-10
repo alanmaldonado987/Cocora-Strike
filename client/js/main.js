@@ -85,7 +85,7 @@ import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
-import { createExplosivesFx, createExplosivesWarmGroup } from './world/explosivesFx.js';
+import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
 import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
@@ -100,6 +100,7 @@ import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 import { createReplayRecorder } from './player/replayRecorder.js';
 import { createKillcam } from './player/killcam.js';
 import { createVoxelAvatar } from './player/avatar.js';
+import { disposeWeaponMesh } from './player/weaponVariants.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -417,6 +418,16 @@ const killcam = createKillcam({
   makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx, false, info.weaponSkins, info.character, info.parachute),
   groundAt: (x, z) => currentMap?.getGroundHeightAt?.(x, z, 400) ?? NaN,
   realVehicleRoot: (id) => vehicleView.get(id)?.root ?? null,
+  makeProjectile: (type) => createProjectileMesh(type),
+  disposeProjectile: (mesh) => disposeWeaponMesh(mesh),
+  explode: (data) => {
+    explosivesFx.explode(data);
+    const d = Math.hypot(data.x - camera.position.x, data.y - camera.position.y, data.z - camera.position.z);
+    if (data.kind === 'dud') audio.playGrenadeBounce?.(d, data);
+    else if (data.kind === 'smoke') audio.playSmokeGrenade?.(d, data);
+    else if (data.kind === 'fire') audio.playMolotov?.(d, data);
+    else audio.playExplosion(d, data);
+  },
   rayDist: (from, dir, max) => {
     if (!currentMap) return null;
     const hit = raycastVoxels(currentMap, from, dir, max);
@@ -473,6 +484,23 @@ function recordReplayFrame() {
       },
       e.avatarInfo
     );
+  }
+  // Drones (la pose dibujada, con la inclinación del cuerpo)
+  if (world.dronesById?.size) {
+    for (const d of world.dronesById.values()) {
+      const p = d.root.position;
+      replayRecorder.record(
+        `drn:${d.id}`,
+        now,
+        { x: p.x, y: p.y, z: p.z, yaw: d.yaw, pitch: d.holder.rotation.x, roll: d.holder.rotation.z },
+        { type: d.type, owner: d.state?.owner ?? null, fired: d.state?.fired ? [...d.state.fired] : null }
+      );
+    }
+  }
+  // Pistas que ya acabaron (proyectiles que estallaron, drones que se fueron), cada pocos segundos
+  if (now - (recordReplayFrame.prunedAt || 0) > 3000) {
+    recordReplayFrame.prunedAt = now;
+    replayRecorder.prune(now);
   }
   // Vehículos (los destruidos no: su carcasa no se mueve)
   vehicleView.forEach((v) => {
@@ -925,6 +953,11 @@ const net = new NetworkManager(scene, {
     lastSnapshotPlayers = snapshot.players || lastSnapshotPlayers;
     if (scoreboard.isOpen()) scoreboard.update(lastSnapshotPlayers, net.selfId, teamMatch);
     explosivesFx.syncProjectiles(snapshot.projectiles, snapshot.t);
+    // Para la repetición: granadas, cohetes y morteros en vuelo (se dibujan con el retraso de interpolación)
+    if (snapshot.projectiles?.length) {
+      const tp = performance.now() + drawDelayMs();
+      for (const [id, type, x, y, z] of snapshot.projectiles) replayRecorder.record(`prj:${id}`, tp, { x, y, z }, { type });
+    }
     // Claymores y C4 colocados (tarea 17); con cargas propias puestas, el C4 en mano ofrece el detonador
     explosivesFx.syncPlaced(snapshot.placed);
     localPlayer.plantedCharges = explosivesFx.countPlaced(C4_TYPE, net.selfId);
@@ -1321,12 +1354,15 @@ const net = new NetworkManager(scene, {
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
       // Repetición en cámara lenta de cómo te eliminaron (si fue alguien y está grabado)
       const lastShot = replayRecorder.shotsBetween(performance.now() - 6000, Infinity).filter((s) => s.shooterId === data.killerId).pop();
-      const weaponLabel = WEAPONS[lastShot?.weapon || data.reason]?.name || '';
+      // Con explosivos, dron o vehículo el nombre lo pone la repetición (lo que de verdad te alcanzó)
+      const byBullet = !['explosion', 'fire', 'drone', 'vehicle'].includes(data.reason);
+      const weaponLabel = byBullet ? WEAPONS[lastShot?.weapon || data.reason]?.name || '' : '';
       killcam.start({
         victimId: net.selfId,
         killerId: data.killerId,
         killerName: data.killerName,
         weaponLabel,
+        reason: data.reason,
         tDeath: performance.now() + drawDelayMs()
       });
     } else if (data.killerId === net.selfId) {
@@ -1345,6 +1381,7 @@ const net = new NetworkManager(scene, {
   },
 
   onExplosion(data) {
+    replayRecorder.recordEvent(performance.now() + drawDelayMs(), { kind: 'explosion', data });
     explosivesFx.explode(data);
     const dist = Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y, data.z - localPlayer.z);
     // Fallida (la espoleta aún no se había armado): un golpe seco, sin estallido ni sacudida

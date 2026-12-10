@@ -13,6 +13,22 @@ import { killcamTimeline } from './replayRecorder.js';
 import { PLAYER_STATE } from '/shared/mapData.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createVehicleModel } from '../world/vehicleModels.js';
+import { DRONE_TYPES } from '/shared/drones.js';
+import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
+import { WEAPONS } from '/shared/config.js';
+import { createDroneModel, droneGroups } from '../world/drones.js';
+
+/** Proyectiles que salen: los que pasan a esta distancia del asesino o de la víctima (m). */
+const PROJECTILE_NEAR_M = 80;
+/** Drones que salen: los del asesino y los que pasan a esta distancia de los dos (m). */
+const DRONE_NEAR_M = 60;
+/** Explosiones que salen: a esta distancia de la víctima (m). */
+const EXPLOSION_NEAR_M = 120;
+/** Lo que te alcanzó «acabó» cerca de ti: a esta distancia de la víctima al morir (m). */
+const HIT_NEAR_M = 14;
+const DRONE_ROTOR_SPIN = { atlas: 38, halcon: 22 };
+const DRONE_ROTOR_GROUP = /^(H[ée]lice_|rotor_helice)/;
+const ROCKET_TYPES = new Set(['rocket', 'javelin', 'uav_missile']);
 
 /** Vehículos que salen en la repetición: los que ocupan los dos y los que pasan a esta distancia de ellos (m). */
 const VEHICLE_NEAR_M = 45;
@@ -28,6 +44,10 @@ const _fwd = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _pivot = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
+const _lookTmp = new THREE.Vector3();
+const _box = new THREE.Box3();
+const _focusPos = new THREE.Vector3();
+const _focusDir = new THREE.Vector3();
 
 /** Interfaz de la repetición (DOM; los nombres van como texto, nunca como HTML). */
 function createKillcamUi() {
@@ -125,16 +145,31 @@ function createKillcamUi() {
   };
 }
 
+/** Nombre de lo que lanzó un proyectil (para la tarjeta). */
+function projectileLabel(type) {
+  const variant = WEAPON_VARIANTS.throwable.find((v) => v.id === type);
+  if (variant) return variant.label;
+  if (type === 'uav_missile') return DRONE_TYPES.halcon?.name || 'Misil del dron';
+  if (type === 'uav_gbu12') return DRONE_TYPES.halcon?.name || 'Bomba del dron';
+  const weapon = Object.values(WEAPONS).find((w) => w.projectile === type);
+  return weapon?.name || 'Explosivo';
+}
+
 /**
  * @param {{
  *   scene: THREE.Scene, camera: THREE.PerspectiveCamera, recorder: ReturnType<import('./replayRecorder.js').createReplayRecorder>,
  *   makeAvatar: (info: object) => any, groundAt: (x: number, z: number) => number,
  *   emitShot: (shot: object, muzzle: THREE.Vector3 | null) => void,
  *   rayDist?: (from: THREE.Vector3, dir: THREE.Vector3, max: number) => number | null,
- *   realVehicleRoot?: (id: string) => THREE.Object3D | null
- * }} deps  realVehicleRoot: el vehículo de verdad (se oculta mientras su doble sale en la repetición)  rayDist: distancia a la primera pared en esa dirección (o null), para que la cámara no la atraviese
+ *   realVehicleRoot?: (id: string) => THREE.Object3D | null,
+ *   makeProjectile?: (type: string) => THREE.Object3D, disposeProjectile?: (mesh: THREE.Object3D) => void,
+ *   explode?: (data: object) => void
+ * }} deps  makeProjectile/disposeProjectile: mallas de granadas y cohetes; explode: estallido con su sonido  realVehicleRoot: el vehículo de verdad (se oculta mientras su doble sale en la repetición)  rayDist: distancia a la primera pared en esa dirección (o null), para que la cámara no la atraviese
  */
-export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, emitShot, rayDist = null, realVehicleRoot = null }) {
+export function createKillcam({
+  scene, camera, recorder, makeAvatar, groundAt, emitShot, rayDist = null, realVehicleRoot = null,
+  makeProjectile = null, disposeProjectile = null, explode = null
+}) {
   let ui = null;
   let st = null; // repetición en curso
   const fA = recorder.makeFrame();
@@ -217,6 +252,132 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
     av?.setVehicleSeat?.(g ? g.root : null, g?.type, f?.seat ?? -1);
   }
 
+  /** ¿La pista `id` pasa a menos de `near` m del asesino o de la víctima entre t0 y t1? */
+  function passesNear(id, killerId, victimId, t0, t1, near) {
+    const range = recorder.range(id);
+    if (!range || range[1] < t0 || range[0] > t1) return false;
+    const a = Math.max(t0, range[0]);
+    const b = Math.min(t1, range[1]);
+    for (let t = a; t <= b + 1; t += 120) {
+      recorder.sample(id, Math.min(t, b), fV);
+      for (const pid of [killerId, victimId]) {
+        if (recorder.sample(pid, Math.min(t, b), fA) && Math.hypot(fA.x - fV.x, fA.y - fV.y, fA.z - fV.z) < near) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Dobles de las granadas, cohetes y morteros que vuelan cerca de los dos. */
+  function makeProjectileGhosts(killerId, victimId, t0, t1) {
+    const out = [];
+    if (!makeProjectile) return out;
+    for (const id of recorder.idsWithPrefix('prj:')) {
+      const info = recorder.info(id);
+      if (!info || !passesNear(id, killerId, victimId, t0, t1, PROJECTILE_NEAR_M)) continue;
+      let mesh = null;
+      try {
+        mesh = makeProjectile(info.type);
+      } catch {
+        mesh = null;
+      }
+      if (!mesh) continue;
+      mesh.visible = false;
+      scene.add(mesh);
+      out.push({ id, type: info.type, mesh, range: recorder.range(id), rocket: ROCKET_TYPES.has(info.type), spin: 7 + Math.random() * 5 });
+    }
+    return out;
+  }
+
+  /** Coloca un proyectil doble: solo se ve mientras vuela; los cohetes miran hacia donde van y con el motor encendido. */
+  function poseProjectile(g, rt, rdt) {
+    const [a, b] = g.range;
+    const flying = rt >= a && rt <= b;
+    g.mesh.visible = flying;
+    if (!flying) return;
+    recorder.sample(g.id, rt, fV);
+    g.mesh.position.set(fV.x, fV.y, fV.z);
+    recorder.sample(g.id, Math.min(b, rt + 40), fA);
+    _fwd.set(fA.x - fV.x, fA.y - fV.y, fA.z - fV.z);
+    if (g.rocket) {
+      if (_fwd.lengthSq() > 1e-6) g.mesh.lookAt(_lookTmp.copy(g.mesh.position).add(_fwd));
+      if (g.mesh.userData.flame) g.mesh.userData.flame.visible = rt - a > 120;
+    } else {
+      g.mesh.rotation.x += g.spin * rdt;
+      g.mesh.rotation.z += g.spin * 0.6 * rdt;
+    }
+  }
+
+  /** Dobles de los drones: los del asesino y los que pasan cerca de los dos. */
+  function makeDroneGhosts(killerId, victimId, t0, t1) {
+    const out = [];
+    for (const id of recorder.idsWithPrefix('drn:')) {
+      const info = recorder.info(id);
+      const spec = info && DRONE_TYPES[info.type];
+      if (!spec) continue;
+      const range = recorder.range(id);
+      if (!range || range[1] < t0 || range[0] > t1) continue;
+      if (info.owner !== killerId && !passesNear(id, killerId, victimId, t0, t1, DRONE_NEAR_M)) continue;
+      const root = new THREE.Group();
+      const holder = new THREE.Group();
+      const model = createDroneModel(spec.model);
+      if (model) {
+        _box.setFromObject(model);
+        model.position.y -= (_box.min.y + _box.max.y) / 2;
+        holder.add(model);
+      }
+      root.add(holder);
+      root.visible = false;
+      scene.add(root);
+      const groups = model ? droneGroups(model) : new Map();
+      // Lo que ya había disparado el Halcón no se ve (aproximado: lo disparado al final de la grabación)
+      for (const name of info.fired || []) {
+        const g = groups.get(name);
+        if (g) g.pivot.visible = false;
+      }
+      const rotors = [...groups].filter(([name]) => DRONE_ROTOR_GROUP.test(name)).map(([, g]) => g);
+      out.push({ id, type: info.type, owner: info.owner, root, holder, rotors, range });
+    }
+    return out;
+  }
+
+  function poseDrone(g, rt, rdt) {
+    const [a, b] = g.range;
+    g.root.visible = rt >= a - 50 && rt <= b + 50;
+    if (!g.root.visible) return;
+    recorder.sample(g.id, rt, fV);
+    g.root.position.set(fV.x, fV.y, fV.z);
+    g.root.rotation.set(0, fV.yaw, 0);
+    g.holder.rotation.x = fV.pitch;
+    g.holder.rotation.z = fV.roll;
+    const spin = (DRONE_ROTOR_SPIN[g.type] || 30) * rdt * Math.PI * 2;
+    for (const r of g.rotors) r.pivot.rotation[r.axis] += spin;
+  }
+
+  /**
+   * Lo que de verdad te alcanzó y no es una bala: un proyectil o un dron que acaba cerca de ti al morir, o el vehículo
+   * del asesino. La cámara lo persigue antes de la cámara lenta y su nombre va en la tarjeta.
+   */
+  function pickFocus(projectiles, drones, killerId, victimId, tDeath, reason) {
+    if (!recorder.sample(victimId, tDeath, fB)) return null;
+    const nearVictim = (id, t) => recorder.sample(id, t, fV) && Math.hypot(fV.x - fB.x, fV.y - fB.y, fV.z - fB.z) < HIT_NEAR_M;
+    // Proyectil: el último que termina su vuelo cerca de la víctima, poco antes de morir
+    let best = null;
+    for (const g of projectiles) {
+      const end = g.range[1];
+      if (end < tDeath - 1800 || end > tDeath + 500 || !nearVictim(g.id, end)) continue;
+      if (!best || end > best.range[1]) best = g;
+    }
+    if (best) return { kind: 'projectile', id: best.id, from: Math.max(best.range[0], tDeath - 2600), to: best.range[1], label: projectileLabel(best.type) };
+    // Dron: el del asesino si estaba cerca de la víctima al morir (o la mató un dron)
+    for (const g of drones) {
+      if (g.owner !== killerId) continue;
+      if (reason === 'drone' || nearVictim(g.id, Math.min(tDeath, g.range[1]))) {
+        return { kind: 'drone', id: g.id, from: Math.max(g.range[0], tDeath - 2600), to: Math.min(g.range[1], tDeath), label: DRONE_TYPES[g.type]?.name || 'Dron' };
+      }
+    }
+    return null;
+  }
+
   function finish() {
     if (!st) return;
     for (const g of [st.killer, st.victim]) {
@@ -228,6 +389,11 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
       v.root.removeFromParent(); // el modelo comparte geometría y materiales con los de verdad: no se liberan
       if (v.real) v.real.visible = true;
     }
+    for (const p of st.projectiles) {
+      p.mesh.removeFromParent();
+      disposeProjectile?.(p.mesh);
+    }
+    for (const d of st.drones) d.root.removeFromParent(); // recursos compartidos con los de verdad
     camera.fov = st.savedFov;
     camera.updateProjectionMatrix();
     ui?.hide();
@@ -254,9 +420,10 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
 
     /**
      * Empieza la repetición de tu muerte. false si no hay grabación suficiente (sin asesino, tormenta, caída...).
-     * @param {{ victimId: string, killerId: string | null, killerName: string, weaponLabel?: string, tDeath: number }} o
+     * @param {{ victimId: string, killerId: string | null, killerName: string, weaponLabel?: string, reason?: string, tDeath: number }} o
+     *   reason: motivo de la muerte del servidor ('explosion', 'drone', 'vehicle', o el arma)
      */
-    start({ victimId, killerId, killerName, weaponLabel, tDeath }) {
+    start({ victimId, killerId, killerName, weaponLabel, reason = '', tDeath }) {
       finish();
       if (!killerId || killerId === victimId) return false;
       const rk = recorder.range(killerId);
@@ -276,10 +443,16 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
       ui ??= createKillcamUi();
       const tl = killcamTimeline(tDeath, first);
       const vehicles = makeVehicleGhosts(killerId, victimId, tl.start, tl.end);
+      const projectiles = makeProjectileGhosts(killerId, victimId, tl.start, tl.end);
+      const drones = makeDroneGhosts(killerId, victimId, tl.start, tl.end);
+      const focus = pickFocus(projectiles, drones, killerId, victimId, tDeath, reason);
       recorder.sample(killerId, tDeath, fA);
       recorder.sample(victimId, tDeath, fB);
       const dist = Math.hypot(fA.x - fB.x, fA.y - fB.y, fA.z - fB.z);
-      ui.show(killerName, [weaponLabel, `${Math.round(dist)} m`].filter(Boolean).join(' · '));
+      // Arma: la del disparo; si fue un explosivo o un dron, lo que te alcanzó; si te atropelló, su vehículo
+      let label = weaponLabel || focus?.label || '';
+      if (!label && fA.veh) label = VEHICLE_TYPES[vehicles.find((v) => v.vehicleId === fA.veh)?.type]?.name || '';
+      ui.show(killerName, [label, `${Math.round(dist)} m`].filter(Boolean).join(' · '));
       st = {
         tl,
         rt: tl.start,
@@ -288,6 +461,11 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
         killer,
         victim,
         vehicles,
+        projectiles,
+        drones,
+        focus,
+        explosive: Boolean(focus) || reason === 'explosion' || reason === 'drone',
+        boomN: 0,
         ids: new Set([killerId, victimId]),
         savedFov: camera.fov,
         fov: null,
@@ -311,6 +489,8 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
       recorder.sample(killerId, tl.start, fA);
       recorder.sample(victimId, tl.start, fB);
       for (const v of vehicles) poseVehicle(v, tl.start, 0);
+      for (const p of projectiles) poseProjectile(p, tl.start, 0);
+      for (const d of drones) poseDrone(d, tl.start, 0);
       seatGhost(killer, fA, vehicles);
       seatGhost(victim, fB, vehicles);
       for (let i = 0; i < 6; i++) {
@@ -344,6 +524,8 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
 
       // Primero los vehículos: los conductores se agarran a los mandos ya colocados
       for (const v of st.vehicles) poseVehicle(v, st.rt, rdt);
+      for (const p of st.projectiles) poseProjectile(p, st.rt, rdt);
+      for (const d of st.drones) poseDrone(d, st.rt, rdt);
       recorder.sample(st.killerId, st.rt, fA);
       recorder.sample(st.victimId, Math.min(st.rt, tl.tDeath), fB);
       seatGhost(st.killer, fA, st.vehicles);
@@ -363,13 +545,25 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
         }
         emitShot(s, muzzle);
       }
+      // Explosiones cerca de la víctima en este tramo (con su sonido)
+      if (explode) {
+        for (const ev of recorder.eventsBetween(prevRt, st.rt, shotsBuf)) {
+          const d = ev.data;
+          if (ev.kind !== 'explosion' || !d) continue;
+          if (Math.hypot(d.x - fB.x, d.y - fB.y, d.z - fB.z) > EXPLOSION_NEAR_M) continue;
+          explode({ ...d, id: `${d.id ?? 'boom'}_kc${++st.boomN}` });
+        }
+      }
       if (dead && !st.flashed) {
         st.flashed = true;
         ui.flash();
       }
 
       // ---- Cámara ----
-      const phase = tl.phaseAt(st.rt);
+      let phase = tl.phaseAt(st.rt);
+      // Persecución: la cámara va detrás de la granada, el cohete o el dron que te alcanzó mientras vuela
+      const f = st.focus;
+      if (phase === 'lead' && f && st.rt >= f.from && st.rt <= f.to) phase = 'chase';
       const cut = phase !== st.phase;
       st.phase = phase;
       ui.setSlow(phase === 'slow');
@@ -377,7 +571,22 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
       const kx = fA.x, ky = fA.y, kz = fA.z;
       const vx = fB.x, vy = fB.y, vz = fB.z;
       let fov = 55;
-      if (phase === 'lead') {
+      if (phase === 'chase') {
+        recorder.sample(f.id, st.rt, fV);
+        _focusPos.set(fV.x, fV.y, fV.z);
+        recorder.sample(f.id, Math.min(f.to, st.rt + 120), fV);
+        _focusDir.set(fV.x - _focusPos.x, fV.y - _focusPos.y, fV.z - _focusPos.z);
+        // Sin movimiento (dron quieto): hacia la víctima
+        if (_focusDir.lengthSq() < 1e-4) _focusDir.set(vx - _focusPos.x, vy + 1 - _focusPos.y, vz - _focusPos.z);
+        _focusDir.normalize();
+        const back = f.kind === 'drone' ? 4.2 : 2.8;
+        _camGoal.copy(_focusPos).addScaledVector(_focusDir, -back);
+        _camGoal.y += f.kind === 'drone' ? 1.4 : 0.7;
+        _pivot.copy(_focusPos);
+        // Mira por delante del proyectil, inclinándose hacia la víctima
+        _lookGoal.copy(_focusPos).addScaledVector(_focusDir, 6).lerp(_lookTmp.set(vx, vy + 1, vz), 0.35);
+        fov = 58;
+      } else if (phase === 'lead') {
         // Sobre el hombro derecho de quien dispara, en la línea hacia la víctima (salen los dos en el plano)
         let sy = vx - kx, cy = vz - kz;
         const hl = Math.hypot(sy, cy);
@@ -393,10 +602,12 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
         // Plano bajo girando alrededor de la víctima (barrido de ~80° durante la cámara lenta)
         const u = (st.rt - tl.slowFrom) / (tl.slowTo - tl.slowFrom);
         const a = st.orbitA0 + u * 1.4;
-        _camGoal.set(vx + Math.sin(a) * 3.1, vy + 0.95 + u * 0.25, vz + Math.cos(a) * 3.1);
+        // Con explosión, más lejos y más alto para que se vea el estallido entero
+        const r = st.explosive ? 6.5 : 3.1;
+        _camGoal.set(vx + Math.sin(a) * r, vy + (st.explosive ? 2.2 : 0.95) + u * 0.25, vz + Math.cos(a) * r);
         _pivot.set(vx, vy + 1.0, vz);
         _lookGoal.set(vx, vy + 1.05, vz);
-        fov = 40 - u * 6;
+        fov = (st.explosive ? 50 : 40) - u * 6;
       } else {
         // Grúa: sube y se aleja; si el que disparó está cerca, encuadra a los dos
         const u = Math.min(1, (st.rt - tl.slowTo) / (tl.end - tl.slowTo));

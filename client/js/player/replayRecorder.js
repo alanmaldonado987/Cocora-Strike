@@ -34,6 +34,8 @@ export function createReplayRecorder() {
   const tracks = new Map();
   /** Disparos recientes: { t, shooterId, origin, endPoint, weapon, hitPlayer } */
   const shots = [];
+  /** Otros sucesos recientes (explosiones): { t, kind, data } */
+  const events = [];
 
   function track(id) {
     let tr = tracks.get(id);
@@ -95,6 +97,27 @@ export function createReplayRecorder() {
       const cutoff = t - REPLAY_HISTORY_S * 1000;
       while (shots.length && shots[0].t < cutoff) shots.shift();
       if (shots.length > 400) shots.splice(0, shots.length - 400);
+    },
+
+    /** Un suceso (p. ej. una explosión), con su instante en la escala de lo dibujado. */
+    recordEvent(t, ev) {
+      events.push({ t, ...ev });
+      const cutoff = t - REPLAY_HISTORY_S * 1000;
+      while (events.length && events[0].t < cutoff) events.shift();
+      if (events.length > 200) events.splice(0, events.length - 200);
+    },
+
+    /** Sucesos con t0 < t <= t1 (en orden). */
+    eventsBetween(t0, t1, out = []) {
+      out.length = 0;
+      for (const e of events) if (e.t > t0 && e.t <= t1) out.push(e);
+      return out;
+    },
+
+    /** Olvida las pistas que ya no se mueven desde hace más que el historial (proyectiles que estallaron, etc.). */
+    prune(now) {
+      const cutoff = now - REPLAY_HISTORY_S * 1000;
+      for (const [id, tr] of tracks) if (tr.count === 0 || at(tr, tr.count - 1).t < cutoff) tracks.delete(id);
     },
 
     /** Datos del jugador (para crear su doble) o null si no hay grabación. */
@@ -181,6 +204,7 @@ export function createReplayRecorder() {
     clear() {
       tracks.clear();
       shots.length = 0;
+      events.length = 0;
     },
 
     /** Fotograma vacío para usar con sample(). */

@@ -91,3 +91,15 @@ test('vehículos: alabeo, dirección y rotor se interpolan; vehículo y asiento 
   assert.equal(f.seat, 0);
   assert.deepEqual(r.idsWithPrefix('veh:'), ['veh:1']);
 });
+
+test('sucesos por tramo y limpieza de pistas viejas', () => {
+  const r = createReplayRecorder();
+  r.recordEvent(100, { kind: 'explosion', data: { x: 1 } });
+  assert.equal(r.eventsBetween(0, 200)[0].data.x, 1);
+  assert.equal(r.eventsBetween(100, 200).length, 0);
+  r.record('prj:1', 0, { x: 0 });
+  r.record('a', 20000, { x: 0 });
+  r.prune(20000);
+  assert.equal(r.range('prj:1'), null);
+  assert.ok(r.range('a'));
+});

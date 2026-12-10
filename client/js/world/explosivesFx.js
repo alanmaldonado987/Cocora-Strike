@@ -112,7 +112,8 @@ export function createExplosivesWarmGroup() {
   return warm;
 }
 
-function createProjectileMesh(type) {
+/** Malla de un proyectil en vuelo (también la usa la repetición al morir, killcam.js). */
+export function createProjectileMesh(type) {
   if (THROWABLE_IDS.has(type)) return createWeaponVariantMesh('throwable', type);
   const g = new THREE.Group();
   if (type === 'rocket' || type === 'javelin') {

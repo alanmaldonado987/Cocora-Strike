@@ -30,6 +30,7 @@ import {
 import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
+import { SHIELD_MAX, shieldRaisedWith } from '/shared/shield.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
@@ -98,7 +99,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     toastTimeout = setTimeout(() => ui.statusToast.classList.add('hidden'), 2200);
   }
 
-  function spawnFloatingDamage(hitPoint, damage, isCrit = false, armorDamage = 0) {
+  function spawnFloatingDamage(hitPoint, damage, isCrit = false, armorDamage = 0, shieldDamage = 0) {
     if (!ui.floatingDmgLayer || !hitPoint) return;
     projVec.set(hitPoint.x, hitPoint.y + 0.4, hitPoint.z);
     projVec.project(camera);
@@ -113,11 +114,17 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     const el = document.createElement('div');
     // Golpe que se comió el blindaje: en gris con el escudo (y lo que pasó a la salud, si algo pasó)
     const armorOnly = armorDamage > 0 && damage <= 0;
-    el.className = `dmg-pop${isCrit ? ' crit' : ''}${armorOnly ? ' armor' : ''}`;
+    // Lo paró el escudo antidisturbios: en azul, sin nada a la salud
+    const shieldOnly = shieldDamage > 0 && damage <= 0 && armorDamage <= 0;
+    el.className = `dmg-pop${isCrit ? ' crit' : ''}${armorOnly ? ' armor' : ''}${shieldOnly ? ' shield' : ''}`;
     el.style.left = `${sx + (Math.random() - 0.5) * 24}px`;
     el.style.top = `${sy}px`;
     const shield = armorDamage > 0 ? `🛡-${armorDamage}` : '';
-    el.textContent = armorOnly ? shield : `${isCrit ? `-${damage} ★` : `-${damage}`}${shield ? ` ${shield}` : ''}`;
+    el.textContent = shieldOnly
+      ? `🛡️ BLOQUEADO -${shieldDamage}`
+      : armorOnly
+      ? shield
+      : `${isCrit ? `-${damage} ★` : `-${damage}`}${shield ? ` ${shield}` : ''}`;
     ui.floatingDmgLayer.appendChild(el);
     setTimeout(() => el.remove(), 750);
   }
@@ -307,6 +314,18 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setStyleIfChanged(hudCache, 'armorW', ui.armorFill, 'width', `${armorPct}%`);
       setTextIfChanged(hudCache, 'armorText', ui.armorText, String(Math.ceil(armorNow)));
       toggleClassIfChanged(hudCache, 'armorEmpty', ui.armorBar, 'empty', armorNow <= 0);
+    }
+
+    // Escudo antidisturbios (barra azul, solo si lleva uno): levantado o a la espalda según el arma
+    if (ui.shieldFill) {
+      const shieldNow = Math.max(0, Math.min(SHIELD_MAX, Number(spec ? spec.shield : localPlayer.shield) || 0));
+      toggleClassIfChanged(hudCache, 'shieldHidden', ui.shieldBar, 'hidden', shieldNow <= 0);
+      if (shieldNow > 0) {
+        setStyleIfChanged(hudCache, 'shieldW', ui.shieldFill, 'width', `${Math.round((shieldNow / SHIELD_MAX) * 1000) / 10}%`);
+        setTextIfChanged(hudCache, 'shieldText', ui.shieldText, String(Math.ceil(shieldNow)));
+        const equipped = spec ? spec.equipped : localPlayer.equipped;
+        setTextIfChanged(hudCache, 'shieldPose', ui.shieldPose, shieldRaisedWith(equipped) ? '· al frente' : '· a la espalda');
+      }
     }
 
     // Aliento: visible nadando o mientras se recupera; aviso al ahogarse

@@ -1524,6 +1524,21 @@ export class SoundEngine {
    * Recogida de objeto: clic metálico breve (~35 ms) y cierre del seguro, seguidos de una confirmación
    * armónica limpia y baja (dos parciales en quinta, ~880 y ~1320 Hz), sin sonar a arcade.
    */
+  /** Golpe contra un escudo antidisturbios: «clonc» metálico (al romperse, un crujido más largo). */
+  playShieldHit(broken = false) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const p = this._vary(0.08);
+    const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
+    this.playFilteredNoise(0.05, 3200 * p, 2200, 0.22, local(t, 0.001, { q: 1.4 }));
+    this._playPunchOsc('square', 620 * p, 540 * p, 0.09, 0.07, local(t, 0.001));
+    this._playPunchOsc('triangle', 1480 * p, 1400 * p, 0.16, 0.05, local(t + 0.004, 0.002));
+    if (broken) {
+      this.playFilteredNoise(0.38, 1800, 500, 0.3, local(t + 0.05, 0.004, { q: 0.8 }));
+      this._playPunchOsc('sawtooth', 300, 90, 0.3, 0.08, local(t + 0.05, 0.004));
+    }
+  }
+
   /** Marca (ping): dos notas cortas; la de enemigo, más aguda y urgente. */
   playPing(kind = 'go') {
     if (!this.ctx || this.muted) return;

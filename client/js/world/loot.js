@@ -1,6 +1,7 @@
 // client/js/world/loot.js
 // Botín en el suelo (armas, munición, botiquines, vendas) y detección contextual [E] de botín y puertas.
 
+import { createShieldModel } from '../player/shieldProp.js';
 import * as THREE from 'three';
 import { createExternalMedkitLootMesh } from '/Modelos%203D/cocoraModels.js';
 import { LOOT_TYPES, WEAPONS } from '/shared/mapData.js';
@@ -262,6 +263,19 @@ function addProceduralLootShape(type, realShape, highlightMeshes, accentColor, f
     ring.position.set(-0.17, 0.05, 0);
     realShape.add(tube, ring);
     highlightMeshes.push(bodyMat, ringMat);
+  } else if (type === 'shield') {
+    // Escudo antidisturbios tumbado boca arriba (el mismo que se lleva en el brazo)
+    const sh = createShieldModel();
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(0, 0.05, 0.4);
+    realShape.add(sh);
+    sh.traverse((o) => {
+      if (o.isMesh && !o.material.transparent) {
+        o.material.emissive = new THREE.Color(accentColor);
+        o.material.emissiveIntensity = 0.12;
+        highlightMeshes.push(o.material);
+      }
+    });
   } else if (type === 'armor') {
     // Chaleco antibalas tumbado: placa frontal gris acero, hombreras, bolsillos y una franja que brilla
     const vestMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.75, metalness: 0.15, emissive: accentColor, emissiveIntensity: 0.18 });
@@ -571,8 +585,8 @@ export const lootMethods = {
       } else if (sightIdFromLootType(item.type) || item.type === 'suppressor') {
         // Miras y silenciador sueltos: la misma pieza que se monta en el arma
         eraModel = createLootAttachmentModel(item.type);
-      } else if (item.type === 'armor') {
-        eraModel = null; // el chaleco usa la forma procedural de abajo
+      } else if (item.type === 'armor' || item.type === 'shield') {
+        eraModel = null; // el chaleco y el escudo usan la forma procedural de abajo
       } else {
         // Drones: el mismo modelo fundido que en el aire (drones.js)
         eraModel = item.type.startsWith('drone_') ? createDroneModel(LOOT_MODEL[item.type]) : createCocoraModel(LOOT_MODEL[item.type] || 'ammo_box');

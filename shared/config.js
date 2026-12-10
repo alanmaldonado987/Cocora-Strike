@@ -596,6 +596,8 @@ export const LOOT_TYPES = {
   bandage: { id: 'bandage', label: 'Vendas Rápidas (+20 HP)', color: '#2dd4bf', heal: 20, pickupRadius: 1.7, autoPickup: true },
   // Chaleco antibalas: deja el blindaje al 100 % (cubre balas al cuerpo, no a la cabeza; ver shared/armor.js)
   armor: { id: 'armor', label: 'Blindaje (100 %)', color: '#9ca3af', pickupRadius: 1.8, autoPickup: true },
+  // Escudo antidisturbios (shared/shield.js): levantado con pistola o machete, a la espalda con las demás
+  shield: { id: 'shield', label: 'Escudo antidisturbios', color: '#60a5fa', pickupRadius: 1.9, autoPickup: true },
   // Caja militar con inventario (shared/crate.js): se abre con E y se saquea desde un panel
   crate: { id: 'crate', label: 'Caja militar', color: '#a3e635', pickupRadius: 2.4, autoPickup: false },
   // Regalo (evento de Navidad): trae varios objetos del botín; se abre con E y caen dispersos alrededor (ver

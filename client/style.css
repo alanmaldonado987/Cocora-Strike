@@ -1037,6 +1037,10 @@ kbd {
   background: linear-gradient(90deg, #6b7280, #9ca3af, #d1d5db);
   transition: width 0.16s ease-out;
 }
+.shield-bar-bg { margin-top: 4px; }
+.shield-bar-bg.hidden { display: none; }
+.shield-bar-fill { background: linear-gradient(90deg, #1d4ed8, #3b82f6, #93c5fd); }
+.shield-pose { font-weight: 700; opacity: 0.8; margin-left: 4px; letter-spacing: 0; }
 .armor-bar-overlay {
   position: absolute;
   inset: 0;
@@ -1343,6 +1347,10 @@ kbd {
 /* El golpe se lo comió el blindaje */
 .dmg-pop.armor {
   color: #cbd5e1;
+}
+/* El golpe lo paró el escudo antidisturbios */
+.dmg-pop.shield {
+  color: #93c5fd;
 }
 
 @keyframes dmgFloatUp {

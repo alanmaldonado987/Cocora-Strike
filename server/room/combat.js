@@ -21,6 +21,7 @@ import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
 import { absorbWithArmor } from '../../shared/armor.js';
+import { absorbWithShield, shieldCovers, shieldStopsSource } from '../../shared/shield.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
 
 // Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
@@ -535,6 +536,15 @@ export const combatMethods = {
       if (victim.reviving) this.cancelRevive(victim);
     }
 
+    // Escudo antidisturbios (shared/shield.js): las balas y los machetazos que llegan por su lado los para él
+    const from = attacker && attacker.id !== victim.id ? attacker : null;
+    const shieldCovered = Boolean(from) && (victim.shield || 0) > 0 && shieldStopsSource(sourceName) && shieldCovers(victim, from.x, from.z);
+    const blocked = absorbWithShield(victim.shield, amount, shieldCovered);
+    victim.shield = blocked.shield;
+    const shieldHit = blocked.absorbed;
+    amount = blocked.damage;
+    if (shieldHit > 0) isHeadshot = false; // el visor también para el tiro a la cabeza
+
     // Blindaje: las balas al cuerpo lo gastan primero (la cabeza, las explosiones y el resto van directo a la salud)
     const shield = absorbWithArmor(victim.armor, amount, sourceName, isHeadshot);
     victim.armor = shield.armor;
@@ -552,6 +562,9 @@ export const combatMethods = {
       damage: amount,
       armorDamage: armorHit,
       armor: victim.armor,
+      shieldDamage: shieldHit || undefined,
+      shield: victim.shield || 0,
+      shieldBroken: blocked.broke || undefined,
       hp: dummyHp,
       maxHp: victim.maxHp,
       isHeadshot,

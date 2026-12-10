@@ -217,6 +217,7 @@ export class GameRoom {
       spectating: false,
       hp: 100,
       maxHp: 100,
+      shield: 0, // escudo antidisturbios (0..SHIELD_MAX, shared/shield.js)
       armor: 0, // blindaje (0..ARMOR_MAX, shared/armor.js): absorbe balas al cuerpo
       breath: SWIM_CONFIG.maxBreath, // aliento para nadar; a 0 empieza a ahogarse
       throwables: {}, // explosivos lanzables que lleva: { idDeVariante: cantidad }
@@ -501,6 +502,7 @@ export class GameRoom {
         hp: p.hp,
         maxHp: p.maxHp,
         armor: p.armor || 0,
+        shield: p.shield || 0,
         kills: p.kills,
         state: p.state,
         x: quantize(p.x, 3),

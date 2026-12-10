@@ -20,6 +20,8 @@ import {
 import { VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { stepVehicle, createVehicleEvents } from '../../shared/physics/vehicleController.js';
 import { isAlly } from '../../shared/teamMode.js';
+import { ONE_HAND_WEAPON_IDS } from '../../shared/weaponGroups.js';
+import { shieldRaisedWith } from '../../shared/shield.js';
 import { normalizeAngle } from './constants.js';
 
 /** Cada cuánto (ms) mira si hay una granada cerca. */
@@ -45,6 +47,11 @@ const BOT_VEHICLE_ENEMY_M = 45;
 const BOT_VEHICLE_ENTER_M = 2.4;
 /** Se baja cuando el vehículo va más despacio que esto (m/s): sin daño (SAFE_EXIT_SPEED es 8). */
 const BOT_VEHICLE_EXIT_SPEED = 3;
+/** Con escudo, a menos de esto (m) de un enemigo saca la pistola para llevarlo levantado. */
+export const BOT_SHIELD_PISTOL_M = 24;
+/** Escudo con menos aguante que esto: ya no vale la pena (vuelve a su arma). */
+const BOT_SHIELD_MIN_HP = 40;
+const BOT_SHIELD_DECIDE_MS = 1200;
 const _ev = createVehicleEvents();
 const _input = { moveX: 0, moveZ: 0, buttons: 0 };
 const _eye = { x: 0, y: 0, z: 0 };
@@ -149,6 +156,34 @@ export const botTacticsMethods = {
       return true;
     }
     return false;
+  },
+
+  /**
+   * Escudo antidisturbios (shared/shield.js): con un enemigo cerca saca la pistola (o el revólver) para llevarlo
+   * levantado; lejos, sin enemigo o con el escudo roto, vuelve al arma que tenía. Los fáciles no lo piensan.
+   */
+  botShieldWeapon(bot, enemy, enemyDist, now) {
+    const ai = bot.ai;
+    if (this.botDifficulty === 'easy' || now < (ai.nextShieldDecideAt || 0) || bot.reloadingUntil > now) return;
+    ai.nextShieldDecideAt = now + BOT_SHIELD_DECIDE_MS;
+    const wantsShield = (bot.shield || 0) >= BOT_SHIELD_MIN_HP && enemy && enemyDist < BOT_SHIELD_PISTOL_M;
+    if (wantsShield) {
+      if (shieldRaisedWith(bot.equipped) && bot.equipped !== 'fists') return;
+      const pistol = ONE_HAND_WEAPON_IDS.find((id) => {
+        const ws = bot.weapons?.[id];
+        return ws?.unlocked && (ws.mag > 0 || (bot.reserveAmmo || 0) > 0);
+      });
+      if (!pistol) return;
+      if (bot.equipped !== 'fists') ai.weaponBeforeShield = bot.equipped;
+      bot.equipped = pistol;
+      return;
+    }
+    // Ya no hace falta: de vuelta al arma de antes (si la sigue teniendo)
+    const back = ai.weaponBeforeShield;
+    if (back && (!enemy || enemyDist > BOT_SHIELD_PISTOL_M + 8 || (bot.shield || 0) <= 0)) {
+      ai.weaponBeforeShield = null;
+      if (bot.weapons?.[back]?.unlocked && ONE_HAND_WEAPON_IDS.includes(bot.equipped)) bot.equipped = back;
+    }
   },
 
   // ------------------------------------------------------------------------------------------------ vehículos

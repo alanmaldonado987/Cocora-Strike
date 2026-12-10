@@ -5,6 +5,7 @@
 // - Liberación completa de memoria WebGL (avatar.dispose) al desconectarse o reiniciar partida
 // - Soporte para animación canalizada de curación (2.0s) con partículas verdes ascendentes
 
+import { syncShieldProp } from '../player/shieldProp.js';
 import {
   CABIN_DISEMBARK_MS,
   ANIMATION_FEEL_CONFIG,
@@ -428,6 +429,7 @@ export class NetworkManager {
         entry.avatar.setHealth(entry.hp, entry.maxHp);
         entry.equipped = pData.equipped;
         entry.mag = pData.mag;
+        entry.shield = pData.shield || 0;
         // Curas que lleva (lo último recibido: va por delante de lo que se dibuja; ver applySampledPose)
         entry.medkits = pData.medkits ?? entry.medkits;
         entry.bandages = pData.bandages ?? entry.bandages;
@@ -718,6 +720,8 @@ export class NetworkManager {
           : -1,
         entry.airControl
       );
+      // Escudo antidisturbios en el brazo o a la espalda (shieldProp.js)
+      syncShieldProp(entry.avatar, { hp: entry.shield || 0, equipped: entry.equipped, state: entry.state, alive: entry.alive, healing: entry.isHealing });
       // Lo dibujado, para la repetición al morir (replayRecorder.js)
       entry.drawnMode = effectiveMode;
       entry.drawnPhase = animPhaseToRender;

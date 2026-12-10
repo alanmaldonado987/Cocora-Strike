@@ -17,6 +17,7 @@ import {
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
 import { ARMOR_MAX } from '../../shared/armor.js';
+import { SHIELD_MAX } from '../../shared/shield.js';
 import { takeFromCrate } from '../../shared/crate.js';
 import { SIGHTS, ATTACHABLE_SIGHT_IDS, sightLootType, sightIdFromLootType, compatibleSights } from '../../shared/sights.js';
 import { REGALOS } from '../../shared/regalos.data.js';
@@ -90,6 +91,9 @@ export function pickWeaponSight(weaponId, r) {
 /** Parte del botín al azar que son chalecos de blindaje, y copias garantizadas en cada mapa. */
 const ARMOR_LOOT_SHARE = 0.06;
 const ARMOR_CATALOG_COPIES = 30;
+/** Escudos antidisturbios en el mapa (mezclados con el catálogo) y su parte del botín al azar. */
+const SHIELD_CATALOG_COPIES = 8;
+const SHIELD_LOOT_SHARE = 0.015;
 
 /**
  * Parte de los puntos fijos del mapa (casas, miradores…) que reciben botín en cada partida. El resto se deja vacío y
@@ -140,7 +144,9 @@ export const lootMethods = {
       if (r < SIGHT_LOOT_SHARE + SUPPRESSOR_LOOT_SHARE) return SUPPRESSOR_LOOT_TYPE;
       const extras = SIGHT_LOOT_SHARE + SUPPRESSOR_LOOT_SHARE;
       if (r < extras + ARMOR_LOOT_SHARE) return 'armor';
-      r = (r - extras - ARMOR_LOOT_SHARE) / (1 - extras - ARMOR_LOOT_SHARE);
+      if (r < extras + ARMOR_LOOT_SHARE + SHIELD_LOOT_SHARE) return 'shield';
+      const used = extras + ARMOR_LOOT_SHARE + SHIELD_LOOT_SHARE;
+      r = (r - used) / (1 - used);
       if (r < 0.1) return 'pistol';
       if (r < 0.18) return 'revolver';
       if (r < 0.27) return 'shotgun';
@@ -166,6 +172,9 @@ export const lootMethods = {
     // Chalecos mezclados por todo el catálogo (no al final): caen en casas y en campo abierto por igual
     for (let i = 0; i < ARMOR_CATALOG_COPIES; i++) {
       required.splice(Math.floor(rng() * (required.length + 1)), 0, { type: 'armor', variant: null });
+    }
+    for (let i = 0; i < SHIELD_CATALOG_COPIES; i++) {
+      required.splice(Math.floor(rng() * (required.length + 1)), 0, { type: 'shield', variant: null });
     }
     // Solo una parte de los puntos fijos (elegida al azar) recibe botín esta partida
     const allSpawns = this.map.lootSpawns || [];
@@ -417,6 +426,7 @@ export const lootMethods = {
       playerId: p.id,
       medkits: p.medkits,
       bandages: p.bandages,
+      shield: p.shield || 0,
       equipped: p.equipped,
       weapons: p.weapons,
       reserveAmmo: p.reserveAmmo,
@@ -602,6 +612,10 @@ export const lootMethods = {
       // Chaleco: deja el blindaje al máximo (si ya está lleno, se queda en el suelo)
       if ((p.armor || 0) >= ARMOR_MAX) return false;
       p.armor = ARMOR_MAX;
+    } else if (item.type === 'shield') {
+      // Escudo: uno nuevo (si el que lleva está entero, se queda en el suelo)
+      if ((p.shield || 0) >= SHIELD_MAX) return false;
+      p.shield = SHIELD_MAX;
     } else if (item.type === 'ammo') {
       p.reserveAmmo += LOOT_TYPES.ammo.amount;
     } else if (item.type === 'medkit') {
@@ -630,6 +644,7 @@ export const lootMethods = {
       attachments: p.attachments,
       hp: p.hp,
       armor: p.armor || 0,
+      shield: p.shield || 0,
       medkits: p.medkits,
       bandages: p.bandages,
       equipped: p.equipped,

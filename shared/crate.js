@@ -7,11 +7,13 @@
 //   { kind: 'ammo', amount }                          munición de la reserva común
 //   { kind: 'medkit', count } | { kind: 'bandage', count }
 //   { kind: 'throwable', variant, count }             explosivo lanzable (granadas, molotov, minas...)
+//   { kind: 'shield', hp }                            escudo antidisturbios con el aguante que le quedaba
 // @ts-check
 
 import { WEAPONS, WEAPON_SLOTS, EXPLOSIVES, LOOT_TYPES, THROWABLE_WEAPON_ID } from './config.js';
 import { getWeaponVariant } from './weaponVariants.js';
 import { weaponHeldInGroup } from './weaponGroups.js';
+import { SHIELD_MAX } from './shield.js';
 
 /** Topes de lo que se puede cargar (los mismos que el botín suelto). */
 export const CRATE_CARRY_LIMITS = Object.freeze({ medkit: 3, bandage: 5 });
@@ -37,6 +39,7 @@ export function buildDeathCrateContents(p) {
   if ((p.reserveAmmo | 0) > 0) out.push({ kind: 'ammo', amount: p.reserveAmmo | 0 });
   if ((p.medkits | 0) > 0) out.push({ kind: 'medkit', count: p.medkits | 0 });
   if ((p.bandages | 0) > 0) out.push({ kind: 'bandage', count: p.bandages | 0 });
+  if ((p.shield | 0) > 0) out.push({ kind: 'shield', hp: p.shield | 0 });
   for (const [variant, count] of Object.entries(p.throwables || {})) {
     if ((count | 0) > 0 && EXPLOSIVES[variant]) out.push({ kind: 'throwable', variant, count: count | 0 });
   }
@@ -58,6 +61,8 @@ export function crateEntryLabel(entry) {
       return `Botiquín ×${entry.count}`;
     case 'bandage':
       return `Vendas ×${entry.count}`;
+    case 'shield':
+      return `Escudo antidisturbios · ${Math.round(((entry.hp || 0) / SHIELD_MAX) * 100)} %`;
     case 'throwable':
       return `${getWeaponVariant(THROWABLE_WEAPON_ID, entry.variant)?.label || 'Explosivo'} ×${entry.count}`;
     default:
@@ -139,6 +144,14 @@ export function applyCrateEntry(p, entry, swap = false) {
       if (n <= 0) return { taken: false, rest: entry };
       p[field] = (p[field] || 0) + n;
       return { taken: true, rest: entry.count - n > 0 ? { ...entry, count: entry.count - n } : null };
+    }
+    case 'shield': {
+      // Se queda con el más entero: si el suyo aguanta más, deja este en la caja
+      const hp = Math.min(SHIELD_MAX, entry.hp || 0);
+      if ((p.shield || 0) >= hp) return { taken: false, rest: entry };
+      const mine = (p.shield || 0) > 0 ? { kind: 'shield', hp: p.shield } : null;
+      p.shield = hp;
+      return { taken: true, rest: mine };
     }
     case 'throwable': {
       const cfg = EXPLOSIVES[entry.variant];

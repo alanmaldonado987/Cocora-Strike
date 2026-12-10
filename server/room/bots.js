@@ -609,6 +609,8 @@ export const botsMethods = {
       }
       bot.equipped = best;
     }
+    // Con escudo y un enemigo cerca: saca la pistola para llevarlo levantado (botTactics.js)
+    this.botShieldWeapon(bot, nearestEnemy, nearestEnemyDist, now);
     this.maybeThrowBotGrenade(bot, nearestEnemy, nearestEnemyDist, diffCfg, now, botInSwimWater);
 
     if (nearestEnemy && bot.alive && !botInSwimWater && !bot.isSwimming && bot.healingUntil <= now) {

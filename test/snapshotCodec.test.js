@@ -36,6 +36,7 @@ function fullPlayer(id, overrides = {}) {
     vehicleId: null,
     seat: -1,
     armor: 40,
+    shield: 180,
     emote: 'salsa#1',
     drone: false,
     healEnd: 'done#2',

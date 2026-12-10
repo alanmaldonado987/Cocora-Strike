@@ -416,6 +416,7 @@ const killcam = createKillcam({
   recorder: replayRecorder,
   makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx, false, info.weaponSkins, info.character, info.parachute),
   groundAt: (x, z) => currentMap?.getGroundHeightAt?.(x, z, 400) ?? NaN,
+  realVehicleRoot: (id) => vehicleView.get(id)?.root ?? null,
   rayDist: (from, dir, max) => {
     if (!currentMap) return null;
     const hit = raycastVoxels(currentMap, from, dir, max);
@@ -451,7 +452,8 @@ function recordReplayFrame() {
         x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, pitch: lp.pitch,
         phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
         state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
-        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing
+        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing,
+        veh: lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null, seat: lp.seat
       },
       lp.avatarInfo ? { ...lp.avatarInfo, weaponSkins: lp.weaponSkins } : null
     );
@@ -466,11 +468,26 @@ function recordReplayFrame() {
       {
         x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, pitch: e.pitch || 0,
         phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
-        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing
+        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing,
+        veh: e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null, seat: e.seat
       },
       e.avatarInfo
     );
   }
+  // Vehículos (los destruidos no: su carcasa no se mueve)
+  vehicleView.forEach((v) => {
+    if (v.burnt || !v.states.length) return;
+    const r = v.root;
+    replayRecorder.record(
+      `veh:${v.id}`,
+      now,
+      {
+        x: r.position.x, y: r.position.y, z: r.position.z, yaw: r.rotation.y, pitch: -r.rotation.x, roll: r.rotation.z,
+        speed: v.drawnSpeed || 0, steer: v.drawnSteer || 0, rotor: v.drawnRotor || 0
+      },
+      { vehicleType: v.type, vehicleId: v.id }
+    );
+  });
 }
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;

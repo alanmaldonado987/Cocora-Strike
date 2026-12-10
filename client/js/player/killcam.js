@@ -11,6 +11,13 @@
 import * as THREE from 'three';
 import { killcamTimeline } from './replayRecorder.js';
 import { PLAYER_STATE } from '/shared/mapData.js';
+import { VEHICLE_TYPES } from '/shared/vehicles.js';
+import { createVehicleModel } from '../world/vehicleModels.js';
+
+/** Vehículos que salen en la repetición: los que ocupan los dos y los que pasan a esta distancia de ellos (m). */
+const VEHICLE_NEAR_M = 45;
+const MAIN_ROTOR_RAD_S = 42;
+const TAIL_ROTOR_RAD_S = 95;
 
 const _cam = new THREE.Vector3();
 const _look = new THREE.Vector3();
@@ -123,10 +130,11 @@ function createKillcamUi() {
  *   scene: THREE.Scene, camera: THREE.PerspectiveCamera, recorder: ReturnType<import('./replayRecorder.js').createReplayRecorder>,
  *   makeAvatar: (info: object) => any, groundAt: (x: number, z: number) => number,
  *   emitShot: (shot: object, muzzle: THREE.Vector3 | null) => void,
- *   rayDist?: (from: THREE.Vector3, dir: THREE.Vector3, max: number) => number | null
- * }} deps  rayDist: distancia a la primera pared en esa dirección (o null), para que la cámara no la atraviese
+ *   rayDist?: (from: THREE.Vector3, dir: THREE.Vector3, max: number) => number | null,
+ *   realVehicleRoot?: (id: string) => THREE.Object3D | null
+ * }} deps  realVehicleRoot: el vehículo de verdad (se oculta mientras su doble sale en la repetición)  rayDist: distancia a la primera pared en esa dirección (o null), para que la cámara no la atraviese
  */
-export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, emitShot, rayDist = null }) {
+export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, emitShot, rayDist = null, realVehicleRoot = null }) {
   let ui = null;
   let st = null; // repetición en curso
   const fA = recorder.makeFrame();
@@ -152,12 +160,73 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
     av.animate(f.phase, dead ? PLAYER_STATE.DEAD : f.state, f.equipped, f.pitch, f.mode, dt, f.sliding, f.crouch, f.healing, f.speed, -1);
   }
 
+  const fV = recorder.makeFrame();
+
+  /** Dobles de los vehículos de la escena: los que llevan a alguno de los dos o pasan cerca de ellos. */
+  function makeVehicleGhosts(killerId, victimId, t0, t1) {
+    const out = [];
+    const step = 250;
+    for (const vid of recorder.idsWithPrefix('veh:')) {
+      const range = recorder.range(vid);
+      const info = recorder.info(vid);
+      if (!range || !info || range[1] < t0 || range[0] > t1 || !VEHICLE_TYPES[info.vehicleType]) continue;
+      let used = false;
+      for (let t = t0; t <= t1 && !used; t += step) {
+        recorder.sample(vid, t, fV);
+        for (const pid of [killerId, victimId]) {
+          if (!recorder.sample(pid, t, fA)) continue;
+          if (fA.veh === info.vehicleId || Math.hypot(fA.x - fV.x, fA.y - fV.y, fA.z - fV.z) < VEHICLE_NEAR_M) {
+            used = true;
+            break;
+          }
+        }
+      }
+      if (!used) continue;
+      const root = createVehicleModel(info.vehicleType);
+      scene.add(root);
+      const real = realVehicleRoot?.(info.vehicleId) ?? null;
+      if (real) real.visible = false;
+      out.push({ vid, vehicleId: info.vehicleId, type: info.vehicleType, root, real });
+    }
+    return out;
+  }
+
+  /** Coloca un vehículo doble con su pose grabada en rt (ruedas, dirección y rotores como vehicles.js). */
+  function poseVehicle(g, rt, rdt) {
+    if (!recorder.sample(g.vid, rt, fV)) return;
+    const r = g.root;
+    r.position.set(fV.x, fV.y, fV.z);
+    r.rotation.order = 'YXZ';
+    r.rotation.set(-fV.pitch, fV.yaw, fV.roll);
+    const parts = r.userData.parts;
+    if (!parts) return;
+    const wr = VEHICLE_TYPES[g.type].wheels[0]?.r || 0.4;
+    for (const w of parts.wheels) w.rotation.x += (fV.speed * rdt) / wr;
+    for (const p of parts.steerPivots) p.rotation.y = -fV.steer;
+    if (parts.mainRotor) {
+      parts.mainRotor.rotation.y += fV.rotor * MAIN_ROTOR_RAD_S * rdt;
+      if (parts.tailRotor) parts.tailRotor.rotation.x += fV.rotor * TAIL_ROTOR_RAD_S * rdt;
+      if (parts.rotorBlur) parts.rotorBlur.visible = fV.rotor > 0.7;
+    }
+    r.updateMatrixWorld(true);
+  }
+
+  /** El doble sentado: manos a los mandos de su vehículo doble (o se sueltan al bajar). */
+  function seatGhost(av, f, vehicles) {
+    const g = f?.veh ? vehicles.find((v) => v.vehicleId === f.veh) : null;
+    av?.setVehicleSeat?.(g ? g.root : null, g?.type, f?.seat ?? -1);
+  }
+
   function finish() {
     if (!st) return;
     for (const g of [st.killer, st.victim]) {
       if (!g) continue;
       g.root.removeFromParent();
       g.dispose?.();
+    }
+    for (const v of st.vehicles) {
+      v.root.removeFromParent(); // el modelo comparte geometría y materiales con los de verdad: no se liberan
+      if (v.real) v.real.visible = true;
     }
     camera.fov = st.savedFov;
     camera.updateProjectionMatrix();
@@ -206,6 +275,7 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
       }
       ui ??= createKillcamUi();
       const tl = killcamTimeline(tDeath, first);
+      const vehicles = makeVehicleGhosts(killerId, victimId, tl.start, tl.end);
       recorder.sample(killerId, tDeath, fA);
       recorder.sample(victimId, tDeath, fB);
       const dist = Math.hypot(fA.x - fB.x, fA.y - fB.y, fA.z - fB.z);
@@ -217,6 +287,7 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
         victimId,
         killer,
         victim,
+        vehicles,
         ids: new Set([killerId, victimId]),
         savedFov: camera.fov,
         fov: null,
@@ -239,6 +310,9 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
       // Pose inicial sin saltos (unos pasos de animación para no empezar en pose T)
       recorder.sample(killerId, tl.start, fA);
       recorder.sample(victimId, tl.start, fB);
+      for (const v of vehicles) poseVehicle(v, tl.start, 0);
+      seatGhost(killer, fA, vehicles);
+      seatGhost(victim, fB, vehicles);
       for (let i = 0; i < 6; i++) {
         poseGhost(killer, fA, 0.05, false);
         poseGhost(victim, fB, 0.05, false);
@@ -268,8 +342,12 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
       const rdt = (st.rt - prevRt) / 1000; // segundos de la repetición (cámara lenta = pasos pequeños)
       const dead = st.rt >= tl.tDeath;
 
+      // Primero los vehículos: los conductores se agarran a los mandos ya colocados
+      for (const v of st.vehicles) poseVehicle(v, st.rt, rdt);
       recorder.sample(st.killerId, st.rt, fA);
       recorder.sample(st.victimId, Math.min(st.rt, tl.tDeath), fB);
+      seatGhost(st.killer, fA, st.vehicles);
+      seatGhost(st.victim, dead ? null : fB, st.vehicles);
       poseGhost(st.killer, fA, rdt, false);
       poseGhost(st.victim, fB, rdt, dead);
 
@@ -304,7 +382,10 @@ export function createKillcam({ scene, camera, recorder, makeAvatar, groundAt, e
         let sy = vx - kx, cy = vz - kz;
         const hl = Math.hypot(sy, cy);
         if (hl > 0.5) { sy /= hl; cy /= hl; } else { sy = Math.sin(fA.yaw); cy = Math.cos(fA.yaw); }
-        _camGoal.set(kx - sy * 2.3 - cy * 0.8, ky + 1.75, kz - cy * 2.3 + sy * 0.8);
+        // En un vehículo, más atrás y más alto (que se vea el vehículo entero)
+        const back = fA.veh ? 6.5 : 2.3;
+        const side = fA.veh ? 1.6 : 0.8;
+        _camGoal.set(kx - sy * back - cy * side, ky + (fA.veh ? 2.9 : 1.75), kz - cy * back + sy * side);
         _pivot.set(kx, ky + 1.6, kz);
         _lookGoal.set(vx, vy + 1.15, vz);
         fov = st.dist > 60 ? 38 : 52; // de lejos, un poco de zoom

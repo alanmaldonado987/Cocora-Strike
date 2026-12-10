@@ -183,6 +183,10 @@ export function createVehicleView(scene) {
         const s = e.predicted || sampleEntry(e, renderTime, _s);
         apply(e, s, dt);
         e.drawnHeading = s.heading;
+        // Lo dibujado, para la repetición al morir (replayRecorder.js)
+        e.drawnSpeed = s.speed || 0;
+        e.drawnSteer = s.steer || 0;
+        e.drawnRotor = s.rotor || 0;
         // Destruido: carcasa negra y, a los 20 s, fuera
         if (st[st.length - 1].flags & 4) {
           if (!e.burnt) {

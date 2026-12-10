@@ -16,7 +16,9 @@ const MIN_GAP_MS = 1000 / REPLAY_HZ - 2;
 function makeFrame() {
   return {
     t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, phase: 0, speed: 0,
-    state: null, mode: null, equipped: 'fists', sliding: false, crouch: false, healing: false
+    state: null, mode: null, equipped: 'fists', sliding: false, crouch: false, healing: false,
+    // Vehículos: alabeo, dirección y rotor; y en los jugadores, en qué vehículo y asiento van
+    roll: 0, steer: 0, rotor: 0, veh: null, seat: -1
   };
 }
 
@@ -75,6 +77,11 @@ export function createReplayRecorder() {
       slot.sliding = Boolean(f.sliding);
       slot.crouch = Boolean(f.crouch);
       slot.healing = Boolean(f.healing);
+      slot.roll = f.roll ?? 0;
+      slot.steer = f.steer ?? 0;
+      slot.rotor = f.rotor ?? 0;
+      slot.veh = f.veh ?? null;
+      slot.seat = f.seat ?? -1;
       tr.head = (tr.head + 1) % SLOTS;
       tr.count = Math.min(SLOTS, tr.count + 1);
       // Además de por número, por tiempo (a pocos FPS el anillo abarcaría demasiado)
@@ -144,6 +151,11 @@ export function createReplayRecorder() {
       out.sliding = a.sliding;
       out.crouch = a.crouch;
       out.healing = a.healing;
+      out.roll = a.roll + (b.roll - a.roll) * kk;
+      out.steer = a.steer + (b.steer - a.steer) * kk;
+      out.rotor = a.rotor + (b.rotor - a.rotor) * kk;
+      out.veh = a.veh;
+      out.seat = a.seat;
       return true;
     },
 
@@ -151,6 +163,13 @@ export function createReplayRecorder() {
     shotsBetween(t0, t1, out = []) {
       out.length = 0;
       for (const s of shots) if (s.t > t0 && s.t <= t1) out.push(s);
+      return out;
+    },
+
+    /** Ids grabados que empiezan por `prefix` (p. ej. 'veh:'). */
+    idsWithPrefix(prefix) {
+      const out = [];
+      for (const id of tracks.keys()) if (id.startsWith(prefix)) out.push(id);
       return out;
     },
 

@@ -74,3 +74,20 @@ test('línea de tiempo: normal, frenada, cámara lenta y remate', () => {
   while (rt < tl.end) { rt += 16 * tl.speedAt(rt); real += 16; }
   assert.ok(real > 4000 && real < 8000, `dura ${real} ms`);
 });
+
+test('vehículos: alabeo, dirección y rotor se interpolan; vehículo y asiento del jugador se conservan', () => {
+  const r = createReplayRecorder();
+  r.record('veh:1', 0, { x: 0, roll: 0, steer: -0.4, rotor: 0 }, { vehicleType: 'moto', vehicleId: '1' });
+  r.record('veh:1', 100, { x: 4, roll: 0.2, steer: 0.4, rotor: 1 });
+  r.record('p', 0, { veh: '1', seat: 0 });
+  const f = r.makeFrame();
+  r.sample('veh:1', 50, f);
+  assert.equal(f.x, 2);
+  assert.ok(Math.abs(f.roll - 0.1) < 1e-9);
+  assert.ok(Math.abs(f.steer) < 1e-9);
+  assert.equal(f.rotor, 0.5);
+  r.sample('p', 0, f);
+  assert.equal(f.veh, '1');
+  assert.equal(f.seat, 0);
+  assert.deepEqual(r.idsWithPrefix('veh:'), ['veh:1']);
+});

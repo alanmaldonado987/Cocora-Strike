@@ -28,6 +28,7 @@ import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
 import { inputMethods } from '../core/input.js';
+import { addSimTime } from '../core/loop.js';
 import { spectatorMethods } from './spectator.js';
 import { mixMethods } from '../core/mixin.js';
 import { predictionMethods } from '../net/prediction.js';
@@ -47,6 +48,7 @@ import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
 import { createMountState, stepMount, mountWanted, clampMountPitch, M2_MOUNT } from './m2Mount.js';
 import { emoteMethods } from './emotes.js';
+import { suspendAvatar } from '../net/remoteAvatarState.js';
 
 /** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
 const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60']);
@@ -455,13 +457,26 @@ export class LocalPlayerController {
     this.cameraInitializedOnFoot = true;
   }
 
-  update(dt, mapData, planeState, worldInstance = null, remoteEntities = []) {
+  /**
+   * El avatar local deja de animarse (fuera de la partida o muerto): lo que quedaba de su gesto (humo en el mundo,
+   * porro, peso del clip) se quita ya (soldierAvatar.suspend). Al volver a animarse, setEmote vuelve a dar el gesto.
+   */
+  suspendAvatarFx() {
+    suspendAvatar(this);
+  }
+
+  /**
+   * @param {number} dt fotograma acotado (efectos, animación, cámara)
+   * @param {number} [simDt] tiempo real del fotograma para la simulación local (loop.js frameDeltas); por defecto dt
+   */
+  update(dt, mapData, planeState, worldInstance = null, remoteEntities = [], simDt = dt) {
     this.currentMap = mapData;
     this.lastPlaneState = planeState;
     this.lastWorldInstance = worldInstance;
 
     if (!this.active) {
       if (this.avatar) this.avatar.root.visible = false;
+      this.suspendAvatarFx();
       this.fpCanopy.visible = false;
       this.fpRig.update(dt, { visible: false, state: PLAYER_STATE.LOBBY });
       // Vuelta lenta de fondo para la sala (una vuelta cada ~3,5 min): con poco movimiento basta dibujar pocos fotogramas
@@ -517,7 +532,8 @@ export class LocalPlayerController {
 
       if (this.state === PLAYER_STATE.PLANE && planeState && worldInstance) {
         if (this.isCabinDisembarking) {
-          this.cabinDisembarkTimer += dt;
+          // Tiempo real (simDt): el salto desde la rampa lo cronometra también el servidor
+          this.cabinDisembarkTimer += simDt;
           if (this.cabinDisembarkTimer >= this.cabinDisembarkDuration) {
             this.completeLocalRampJump(planeState, worldInstance);
           }
@@ -564,7 +580,8 @@ export class LocalPlayerController {
         }
       } else {
         this.ensureAvatarInWorldScene();
-        this.simAccum = Math.min(0.12, this.simAccum + dt);
+        // Tiempo real del fotograma (simDt, hasta 0.25 s): por debajo de 20 FPS el jugador no va en cámara lenta (loop.js)
+        this.simAccum = addSimTime(this.simAccum, simDt, SIM_DT);
         // En un vehículo W/S/A/D son acelerador y dirección (vehicleDriving.js), no una dirección del mundo
         const inVehicle = this.state === PLAYER_STATE.VEHICLE;
         if (inVehicle) this.updateVehicleCameraAlign(dt);
@@ -648,6 +665,8 @@ export class LocalPlayerController {
           if (ev.vaultStarted) {
             this.audio.playVault?.();
             if (ev.vaultBreakWindowId) {
+              // Saltar por la ventana la rompe: el antebrazo por delante de la cara (primera persona, fpInteract.js)
+              this.playInteractGesture('window');
               this.onBreakWindowRequest?.(ev.vaultBreakWindowId);
             }
           }
@@ -708,7 +727,8 @@ export class LocalPlayerController {
         movingHoriz = Math.hypot(this.vx, this.vz) > 0.25 || this.isSliding || this.isVaulting;
       }
 
-      const reconDecay = Math.exp(-20 * dt);
+      // Con el tiempo real: a pocos FPS la corrección de la reconciliación se desvanece al mismo ritmo que la física
+      const reconDecay = Math.exp(-20 * simDt);
       this.reconcileOffsetX *= reconDecay;
       this.reconcileOffsetY *= reconDecay;
       this.reconcileOffsetZ *= reconDecay;
@@ -738,6 +758,9 @@ export class LocalPlayerController {
       const mountShown = !showLocalBody && this.isMountFp();
       this.avatar.setMountView?.(mountShown);
       this.avatar.root.visible = showLocalBody || mountShown;
+      // Muerto, el avatar deja de animarse: lo que quedaba del gesto (humo, porro) se quita ya
+      if (!this.alive) this.suspendAvatarFx();
+      else this.avatarSuspended = false;
       if (this.alive) {
         // Actualizar siempre posición, rotación, IK y fase de animación aunque esté en 1ra persona o mira telescópica
         if (showLocalBody) {
@@ -775,6 +798,8 @@ export class LocalPlayerController {
         // Modo Equipos: reviviendo a un aliado (lo confirma el servidor) se ve de rodillas con el botiquín
         const revivingPose = Boolean(this.isReviving && this.state === PLAYER_STATE.GROUND);
         if (this.isHealing) this.avatar.setHealItem?.(this.healItemType); // venda o botiquín (tpHeal.js)
+        // Manejando un dron el cuerpo sostiene el mando (tpInteract.js; lo ven los demás por el snapshot)
+        this.avatar.setDroneControl?.(Boolean(this.droneControl?.isControlling?.()));
         // El servidor curó (PLAYER_HEALED): también en tercera persona la curación cuenta como terminada
         if (this.healDoneFrame) this.avatar.setHealDone?.(true);
         this.avatar.animate(
@@ -826,9 +851,14 @@ export class LocalPlayerController {
       // M2 emplazada en primera persona: los brazos en las empuñaduras del arma del mundo (fpMount.js)
       mount: this.mountInfo(),
       seatedArmed: this.seatIsArmed(),
+      // Vigilante de la primera persona (viewmodel.watchView): con la vista en el dron o nadando no se dibuja a propósito
+      drone: Boolean(this.droneControl?.viewOnDrone?.()),
+      swimming: this.isSwimming,
       aimingZoom: this.aimingZoom,
       sprinting,
       isSliding: this.isSliding,
+      // Agachado o cuerpo a tierra: recoger no baja más la vista (fpInteract.js)
+      crouching: Boolean(this.isCrouching || this.isProne),
       isHealing: this.isHealing,
       healProgress: this.isHealing ? (performance.now() - this.healStart) / Math.max(1, this.healDuration) : 0,
       healItem: this.healItemType,

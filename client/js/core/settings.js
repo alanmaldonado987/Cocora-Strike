@@ -49,6 +49,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volWorld: 1,
   volUi: 1,
   showFps: true,
+  // Tope de FPS (0 = sin tope; 30/45/60): un ritmo estable se nota más fluido que uno que salta entre 25 y 40
+  fpsCap: 0,
+  // Gobernador de fotograma (core/frameGovernor.js): baja resolución o detalle solo cuando hace falta, sin recompilar
+  autoPerf: true,
   // Pantalla completa al jugar con el teclado bloqueado: Ctrl+W y otros atajos del navegador no cierran la partida
   lockBrowserKeys: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
@@ -79,6 +83,8 @@ function sanitize(raw) {
     volWorld: clamp(+s.volWorld, 0, 1, 1),
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
+    fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : 0,
+    autoPerf: s.autoPerf !== false,
     lockBrowserKeys: s.lockBrowserKeys !== false,
     keys,
     v: 2 // versión de los ajustes guardados

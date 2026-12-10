@@ -22,16 +22,19 @@ import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
-import { remoteHealDone } from '../player/healTimeline.js';
-import { reviveTargetIdOf, syncReviveTarget } from '../player/reviveTarget.js';
+import { hideRemoteAvatar, showRemoteAvatar, cullRemoteAvatar, AVATAR_CULL_RADIUS, AVATAR_CULL_RADIUS_CHUTE, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
+import { syncReviveTarget } from '../player/reviveTarget.js';
+import { initialSocketOptions, createTransportFallback, createArrivalStats } from './socketTransport.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
 const _lodProjView = new Matrix4();
-const _lodSphere = new Sphere(undefined, 1.3);
+const _lodSphere = new Sphere(undefined, AVATAR_CULL_RADIUS);
 const _plateWorldPos = new Vector3();
 /** ms de creación de avatares por instantánea (el primero siempre entra): ~2-4 avatares; el resto, en las siguientes. */
 export const AVATAR_CREATE_BUDGET_MS = 10;
+/** Paquetes de entrada como máximo por envío (12 pasos cada uno): 3 cubren de sobra un fotograma de 0.25 s. */
+export const MAX_INPUT_PACKETS_PER_SEND = 3;
 
 // Placa de nombre y vida: visible solo cerca de la cámara (ver overheadPlateOpacity en animLod.js). En el modo
 // Equipos la de los rivales va en rojo y los aliados no la llevan (tienen su marcador del color del bando, teamHud.js)
@@ -53,7 +56,11 @@ export class NetworkManager {
   constructor(scene, callbacks = {}) {
     this.scene = scene;
     this.callbacks = callbacks;
-    this.socket = window.io();
+    // WebSocket directo (sin sondeo HTTP previo); sondeo solo si WebSocket no conecta (socketTransport.js)
+    this.socket = window.io(initialSocketOptions());
+    this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
+    /** Intervalo entre instantáneas recibidas (?perf, mediciones). */
+    this.snapshotArrivals = createArrivalStats();
     this.selfId = null;
     /** Jugador local como compañero que otro reanima: () => { avatar, alive } (main.js) o null. */
     this.localReviveTarget = null;
@@ -90,6 +97,16 @@ export class NetworkManager {
         if (this.lastJoinName !== undefined && !this.kicked) this.socket.emit(C2S.JOIN_LOBBY, { name: this.lastJoinName });
       }
       this.callbacks.onConnectionChange?.({ connected: true });
+    });
+
+    s.on('connect_error', () => {
+      if (this.transportFallback.onConnectError()) console.warn('[net] WebSocket no conecta: se prueba con sondeo HTTP');
+    });
+    s.on('connect', () => {
+      const engine = s.io.engine;
+      this.transportFallback.onTransport(engine?.transport?.name);
+      engine?.once?.('upgrade', (t) => this.transportFallback.onTransport(t?.name));
+      this.snapshotArrivals.reset();
     });
 
     s.on(S2C.NETWORK_INFO, (data) => {
@@ -133,6 +150,7 @@ export class NetworkManager {
 
     s.on(S2C.WORLD_TICK, (raw) => {
       // Mensaje compacto -> snapshot completo de siempre (ver shared/snapshotCodec.js)
+      this.snapshotArrivals.record(performance.now());
       const snapshot = this.tickDecoder.decode(raw);
       this.lastWorldTick = snapshot;
       this.serverClock.observe(snapshot.t, performance.now());
@@ -264,6 +282,9 @@ export class NetworkManager {
     // Explosivos: estallido, áreas de humo/fuego y aturdimiento propio
     s.on(S2C.VEHICLE_DESTROYED, (data) => {
       this.callbacks.onVehicleDestroyed?.(data);
+    });
+    s.on(S2C.VEHICLE_FLIP_PUSH, (data) => {
+      this.callbacks.onVehicleFlipPush?.(data);
     });
     s.on(S2C.EXPLOSION, (data) => {
       this.callbacks.onExplosion?.(data);
@@ -405,6 +426,9 @@ export class NetworkManager {
         // Curas que lleva (lo último recibido: va por delante de lo que se dibuja; ver applySampledPose)
         entry.medkits = pData.medkits ?? entry.medkits;
         entry.bandages = pData.bandages ?? entry.bandages;
+        // Resultado de su última curación ("done#n" | "cancel#n", campo frío): si llega "curó" después de haberla dado
+        // por cortada (isHealing cayó un tick antes de curar), se corrige en el avatar mientras sale de la curación
+        noteRemoteHealEnd(entry, pData.healEnd);
         // Muere o reaparece: sin la venda de antes
         if (Boolean(pData.alive) !== Boolean(entry.alive)) entry.avatar.clearBandage?.();
         entry.alive = pData.alive;
@@ -420,19 +444,22 @@ export class NetworkManager {
           entry.avatar.setReloadPlan?.(null);
         }
         entry.reloading = Boolean(pData.reloading);
-        // Gesto (baile): "id#n" o '' (campo frío: llega al cambiar)
-        entry.avatar.setEmote?.(pData.emote || '');
+        // Gesto (baile): "id#n" o '' (campo frío: llega al cambiar). Con el avatar oculto (sin animar) se guarda y se
+        // da al volver a verse (showAvatar)
+        applyRemoteEmote(entry, pData.emote);
+        // Maneja un dron: el mando en las manos (campo frío)
+        entry.avatar.setDroneControl?.(Boolean(pData.drone));
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
           entry.weaponSkins = pData.weaponSkins;
           entry.avatar.setWeaponSkins?.(pData.weaponSkins);
         }
       }
-      // Modo Equipos: bando y si está reviviendo a un compañero (campos fríos del snapshot)
+      // Modo Equipos: bando (campo frío del snapshot). Si está reviviendo a un compañero se toma de lo que se dibuja
+      // (applySampledPose), no de lo último recibido: así empieza y acaba a la vez que su posición dibujada, en el mismo
+      // instante al que el servidor rebobina su caja de impacto acercada (shared/revive.js)
       entry.team = pData.team || null;
-      entry.reviving = Boolean(pData.reviving);
-      // (a quién: el id del compañero; servidores anteriores solo mandaban si se reanimaba)
-      entry.revivingId = reviveTargetIdOf(pData.reviving);
+      if (entry.reviving === undefined) applyRemoteReviveDrawn(entry, pData);
       // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
       if (pData.healingItem) {
         entry.healingItem = pData.healingItem;
@@ -447,6 +474,7 @@ export class NetworkManager {
   // Copia el estado de animación del snapshot interpolado, para que pose y posición coincidan
   applySampledPose(entry, data) {
     if (!data) return;
+    applyRemoteReviveDrawn(entry, data);
     entry.pitch = data.pitch || 0;
     entry.animWalk = data.animWalk || 0;
     entry.moveMode = data.moveMode || MOVE_MODE.IDLE;
@@ -454,24 +482,27 @@ export class NetworkManager {
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
     // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
-    const healing = Boolean(data.isHealing);
-    let healDone = false;
-    if (healing) {
-      // Vida y curas del último instante dibujado curándose
-      entry.healHp = data.hp ?? entry.healHp;
-      entry.healItems = (data.medkits ?? 0) + (data.bandages ?? 0);
-    } else if (entry.isHealing) {
-      // Deja de curarse: ¿curó o la cortó? Lo dice lo último recibido (llega antes de lo que se dibuja, ya con la vida
-      // subida o el objeto gastado aunque el servidor quite isHealing un tick antes de curar). Mismo aviso que el
-      // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó)
-      healDone = remoteHealDone(entry);
-      entry.avatar?.setHealDone?.(healDone);
-    }
-    if (healing !== Boolean(entry.isHealing)) this.callbacks.onRemoteHeal?.(entry, healing, healDone);
-    entry.isHealing = healing;
+    // Curándose: vida, curas y healEnd del último instante dibujado así. Al dejar de curarse, ¿curó o la cortó? Lo dice
+    // healEnd del servidor o, sin él, lo último recibido (llega antes de lo que se dibuja). Mismo aviso que el
+    // PLAYER_HEALED del jugador local (tpHeal.js: la venda queda puesta solo si curó). remoteAvatarState.js
+    const heal = applyRemoteHealDrawn(entry, data);
+    if (heal.changed) this.callbacks.onRemoteHeal?.(entry, heal.healing, heal.healDone);
     entry.state = data.state;
     entry.vehicleId = data.vehicleId ?? null;
     entry.seat = data.seat ?? -1;
+  }
+
+  /**
+   * Oculta el avatar de un jugador remoto, que deja de animarse: lo que quedaba de su gesto (humo en el mundo, porro,
+   * peso del clip) se quita ya (soldierAvatar.suspend) en vez de quedarse quieto hasta volver a animarlo.
+   */
+  hideAvatar(entry) {
+    hideRemoteAvatar(entry);
+  }
+
+  /** Vuelve a mostrar el avatar; si estaba oculto, con el gesto que diga el servidor ahora. */
+  showAvatar(entry) {
+    showRemoteAvatar(entry);
   }
 
   updateInterpolation(dt, worldInstance = null, planeState = null, mapData = null, camera = null) {
@@ -486,7 +517,8 @@ export class NetworkManager {
     this.lastRenderTime = renderTime; // se envía con cada disparo (compensación de latencia)
 
     // Desacoplamiento Simulación vs Renderizado: interpola posiciones y fases de animación de TODOS los
-    // jugadores remotos y bots en cada fotograma sin ningún filtro de cámara o frustum (el GPU aplica frustumCulled).
+    // jugadores remotos y bots en cada fotograma. Los que quedan fuera de cámara no se dibujan (cullRemoteAvatar: la
+    // malla con piel lleva frustumCulled = false porque su caja no sigue la pose) y se animan a saltos (animLod.js).
     for (const entry of this.remotePlayers.values()) {
       const hasSample = entry.buffer.sample(renderTime, _sample);
       if (hasSample) this.applySampledPose(entry, _sample.data);
@@ -494,7 +526,7 @@ export class NetworkManager {
       // Modo Equipos con revivir: el caído queda tendido en el suelo (clip Dead) hasta que lo revivan o acabe la ronda
       const downedBody = !entry.alive && this.showDownedBodies && entry.state === PLAYER_STATE.DEAD && Boolean(entry.team);
       if ((!entry.alive && !downedBody) || entry.state === PLAYER_STATE.LOBBY) {
-        entry.avatar.root.visible = false;
+        this.hideAvatar(entry);
         continue;
       }
 
@@ -513,7 +545,7 @@ export class NetworkManager {
             entry.localCabinProg = 0;
           }
           const localPose = worldInstance.sampleCabinDisembarkLocalPose(entry.seatIndex, entry.localCabinProg);
-          entry.avatar.root.visible = true;
+          this.showAvatar(entry);
           entry.avatar.root.position.set(localPose.x, localPose.y, localPose.z);
           entry.avatar.root.rotation.set(0, localPose.yaw, 0);
           entry.avatar.setWeapon(entry.equipped);
@@ -525,7 +557,7 @@ export class NetworkManager {
           entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, entry.pitch || 0, cabinMode, dt, false, false, false);
           updateOverheadPlate(entry.avatar, camera, this.relationTo(entry));
         } else {
-          entry.avatar.root.visible = false;
+          this.hideAvatar(entry);
         }
         continue;
       }
@@ -560,7 +592,7 @@ export class NetworkManager {
         }
       }
 
-      entry.avatar.root.visible = true;
+      this.showAvatar(entry);
       entry.avatar.root.rotation.set(0, entry.yaw, 0);
       // Sentado en un vehículo: el cuerpo hacia el morro (como se dibuja el vehículo) y la cabeza hacia donde mira
       if (entry.state === PLAYER_STATE.VEHICLE) {
@@ -629,13 +661,18 @@ export class NetworkManager {
         let stride = 1;
         if (camera) {
           const p = entry.avatar.root.position;
-          _lodSphere.center.set(p.x, p.y + 0.9, p.z);
+          const chute = entry.state === PLAYER_STATE.PARACHUTING;
+          _lodSphere.center.set(p.x, p.y + (chute ? 3 : 0.9), p.z);
+          _lodSphere.radius = chute ? AVATAR_CULL_RADIUS_CHUTE : AVATAR_CULL_RADIUS;
           const e = camera.matrixWorld.elements;
           const dist = Math.hypot(p.x - e[12], p.y + 0.9 - e[13], p.z - e[14]);
-          stride = animationStride(dist, _lodFrustum.intersectsSphere(_lodSphere), lodZoom);
-          // Con el detalle dinámico bajo (core/detailScaler.js) las sombras de soldados llegan menos lejos
-          const shadowReach = 0.4 + 0.6 * (worldInstance?.detailScale ?? 1);
+          // Con el alivio de rendimiento (core/perfRelief.js) los escalones del detalle de animación llegan antes
+          const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
+          stride = animationStride(dist / (worldInstance?.animLodScale ?? 1), onScreen, lodZoom);
+          // Con el detalle dinámico bajo (core/detailScaler.js) o con alivio las sombras de soldados llegan menos lejos
+          const shadowReach = (0.4 + 0.6 * (worldInstance?.detailScale ?? 1)) * (worldInstance?.avatarShadowScale ?? 1);
           entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows));
+          cullRemoteAvatar(entry, onScreen, entry.avatar.castsShadows);
         }
         entry.avatar.setAnimationStride(stride);
       }
@@ -717,6 +754,11 @@ export class NetworkManager {
     }
   }
 
+  /** Transporte actual de Socket.IO ('websocket' o 'polling'), o null sin conexión (?perf). */
+  get transportName() {
+    return this.socket?.io?.engine?.transport?.name ?? null;
+  }
+
   // Reutiliza buffer preasignado (cero arrays u objetos nuevos en cada frame de animate)
   getRemoteEntityList() {
     this._remoteEntityBuffer.length = 0;
@@ -761,15 +803,20 @@ export class NetworkManager {
 
     if (!localPlayer.active || !localPlayer.alive) return;
 
-    const steps = localPlayer.flushPendingNetworkSteps?.();
-    if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
+    // Un fotograma lento (hasta 0.25 s = 15 pasos, core/loop.js) deja más pasos de los 12 que caben en un paquete
+    // (server/validation.js): se mandan en varios, hasta MAX_INPUT_PACKETS_PER_SEND, para que no se acumulen
+    for (let i = 0; i < MAX_INPUT_PACKETS_PER_SEND; i++) {
+      const steps = localPlayer.flushPendingNetworkSteps?.();
+      if (localPlayer.state !== PLAYER_STATE.PLANE && (!steps || steps.length === 0)) return;
 
-    this.socket.emit(C2S.PLAYER_INPUT, {
-      // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
-      yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
-      pitch: Math.round(localPlayer.pitch * 10000) / 10000,
-      steps: steps && steps.length > 0 ? steps : undefined
-    });
+      this.socket.emit(C2S.PLAYER_INPUT, {
+        // Bailando, el cuerpo sigue mirando a donde empezó aunque la cámara orbite (player/emotes.js)
+        yaw: Math.round((localPlayer.netYaw ?? localPlayer.yaw) * 10000) / 10000,
+        pitch: Math.round(localPlayer.pitch * 10000) / 10000,
+        steps: steps && steps.length > 0 ? steps : undefined
+      });
+      if (!steps || !localPlayer.pendingNetSteps?.length) return;
+    }
   }
 
   sendSlideState(active) {
@@ -813,9 +860,9 @@ export class NetworkManager {
     this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
   }
 
-  /** Gesto (baile) de shared/emotes.js; null lo corta. */
-  sendEmote(id) {
-    this.socket.emit(C2S.PLAYER_EMOTE, { id: id ?? null });
+  /** Pide un gesto (baile) de shared/emotes.js, o lo corta con null; seq: último paso de entrada al pedirlo. */
+  sendEmote(id, seq) {
+    this.socket.emit(C2S.PLAYER_EMOTE, Number.isFinite(seq) && id ? { id, seq } : { id: id ?? null });
   }
 
   /** Anfitrión: ceder el mando de la sala a otro jugador. */

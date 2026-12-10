@@ -10,6 +10,13 @@ import { HorizonCuller } from './horizonCulling.js';
 /** Recalcular el recorte por instancia si la cámara se movió/giró más que esto (el margen lo cubre). */
 const INSTANCE_CULL_MOVE = 0.5;
 const INSTANCE_CULL_TURN_COS = Math.cos((1.2 * Math.PI) / 180);
+/**
+ * Vegetación: recorrer todas sus instancias visibles con cada giro de 1.2° (casi cada fotograma al apuntar con el ratón)
+ * costaba CPU; se recalcula con giros de 4° y un margen angular que los cubre (0.08 rad ≈ 4.6°: unas pocas plantas más
+ * en el borde de la pantalla). Las puertas siguen con 1.2° (su esfera no tiene margen angular).
+ */
+const FOLIAGE_CULL_TURN_COS = Math.cos((4 * Math.PI) / 180);
+export const FOLIAGE_CULL_MARGIN = 0.08;
 const _frustum = new THREE.Frustum();
 const _pv = new THREE.Matrix4();
 const _camDir = new THREE.Vector3();
@@ -134,27 +141,39 @@ export const visibilityMethods = {
     camera.updateMatrixWorld();
     camera.getWorldPosition(_eye);
     camera.getWorldDirection(_camDir);
-    const st = (this._instCull ??= { x: NaN, y: 0, z: 0, dx: 0, dy: 0, dz: 0, p0: 0, p5: 0, dirty: true });
     const pe = camera.projectionMatrix.elements;
-    const moved = (_eye.x - st.x) ** 2 + (_eye.y - st.y) ** 2 + (_eye.z - st.z) ** 2 > INSTANCE_CULL_MOVE * INSTANCE_CULL_MOVE;
-    const turned = _camDir.x * st.dx + _camDir.y * st.dy + _camDir.z * st.dz < INSTANCE_CULL_TURN_COS;
-    const zoomed = Math.abs(pe[0] - st.p0) > 1e-4 || Math.abs(pe[5] - st.p5) > 1e-4;
-    if (!st.dirty && !moved && !turned && !zoomed) return;
-    Object.assign(st, { x: _eye.x, y: _eye.y, z: _eye.z, dx: _camDir.x, dy: _camDir.y, dz: _camDir.z, p0: pe[0], p5: pe[5], dirty: false });
+    const st = (this._instCull ??= { x: NaN, y: 0, z: 0, dx: 0, dy: 0, dz: 0, p0: 0, p5: 0, dirty: true });
+    const sf = (this._foliageCull ??= { x: NaN, y: 0, z: 0, dx: 0, dy: 0, dz: 0, p0: 0, p5: 0, dirty: true });
+    const due = (s, turnCos) =>
+      s.dirty ||
+      (_eye.x - s.x) ** 2 + (_eye.y - s.y) ** 2 + (_eye.z - s.z) ** 2 > INSTANCE_CULL_MOVE * INSTANCE_CULL_MOVE ||
+      _camDir.x * s.dx + _camDir.y * s.dy + _camDir.z * s.dz < turnCos ||
+      Math.abs(pe[0] - s.p0) > 1e-4 || Math.abs(pe[5] - s.p5) > 1e-4;
+    const doDoors = due(st, INSTANCE_CULL_TURN_COS);
+    const doFoliage = due(sf, FOLIAGE_CULL_TURN_COS);
+    if (!doDoors && !doFoliage) return;
     _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_pv);
-    for (const t of this.foliageTiles) {
-      for (const mesh of [t.hi, t.lo]) {
-        const culler = mesh?.userData.culler;
-        if (!culler || !mesh.visible) continue;
-        culler.cull(_frustum, _eye, mesh.castShadow ? SHADOW_KEEP_DISTANCE : 0);
+    const snap = { x: _eye.x, y: _eye.y, z: _eye.z, dx: _camDir.x, dy: _camDir.y, dz: _camDir.z, p0: pe[0], p5: pe[5], dirty: false };
+    if (doFoliage) {
+      Object.assign(sf, snap);
+      for (const t of this.foliageTiles) {
+        for (const mesh of [t.hi, t.lo]) {
+          const culler = mesh?.userData.culler;
+          if (!culler || !mesh.visible) continue;
+          culler.cull(_frustum, _eye, mesh.castShadow ? SHADOW_KEEP_DISTANCE : 0, FOLIAGE_CULL_MARGIN);
+        }
       }
     }
-    this.doorBatcher?.cullFrustum?.(_frustum, _eye, this.qualityPreset?.lowDetail ? 165 : 240);
+    if (doDoors) {
+      Object.assign(st, snap);
+      this.doorBatcher?.cullFrustum?.(_frustum, _eye, this.qualityPreset?.lowDetail ? 165 : 240);
+    }
   },
 
   /** Algún bloque cambió de visibilidad: su recorte puede ser de otra posición de cámara. */
   markInstanceCullingDirty() {
     if (this._instCull) this._instCull.dirty = true;
+    if (this._foliageCull) this._foliageCull.dirty = true;
   }
 };

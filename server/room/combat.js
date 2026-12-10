@@ -85,7 +85,7 @@ export const combatMethods = {
     const shooter = this.players.get(socketId);
     if (!shooter || !shooter.alive) return;
     if (shooter.isSwimming) return; // nadando el arma va guardada
-    if (shooter.emote) this.stopEmote(shooter); // disparar corta el baile
+    if (shooter.emote || shooter.emotePending) this.stopEmote(shooter); // disparar corta el baile (y el pedido)
     if (!payload || !payload.origin || !payload.dir) return;
     if (shooter.state === PLAYER_STATE.VEHICLE) {
       // Desde un vehículo: solo pasajeros con asiento de tiro, hacia fuera por su ventana y sin armas emplazadas
@@ -496,17 +496,21 @@ export const combatMethods = {
     };
   },
 
-  // pos: posición a usar para el objetivo (por defecto la actual; con compensación de latencia, la rebobinada)
+  // pos: posición a usar para el objetivo (por defecto la actual; con compensación de latencia, la rebobinada). Quien
+  // reanima desde lejos tiene la caja acercada al caído como se dibuja su cuerpo de rodillas (sx, sz: teams.js
+  // updateReviveShift; rebobinada con el historial)
   intersectRayPlayer(origin, dir, target, maxDist, pos = target) {
     const effHeight = this.getParticipantHeight(target);
     // Sentado en un vehículo las piernas van dentro o pegadas a él: el cuerpo empieza en la cadera
     const legs = target.state === PLAYER_STATE.VEHICLE ? SEATED_LEGS : 0;
+    const sx = pos === target ? target.reviveShiftX || 0 : pos.sx || 0;
+    const sz = pos === target ? target.reviveShiftZ || 0 : pos.sz || 0;
     const hit = this.intersectRayCylinder(
       origin,
       dir,
-      pos.x,
+      pos.x + sx,
       pos.y + legs,
-      pos.z,
+      pos.z + sz,
       PLAYER_RADIUS + 0.15,
       effHeight - legs,
       maxDist
@@ -522,7 +526,7 @@ export const combatMethods = {
   // sourcePos: de dónde vino el daño (explosión, animal) para el indicador de dirección; por defecto, el atacante
   damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
-    if (victim.emote && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile
+    if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
       if (tm.roundState !== TEAM_ROUND_STATE.FIGHTING) return; // entre rondas nadie recibe daño
@@ -565,6 +569,7 @@ export const combatMethods = {
       victim.isSliding = false;
       victim.isCrouching = false;
       victim.isProne = false;
+      if (victim.healingUntil > 0) this.noteHealEnd(victim, 'cancel');
       victim.healingUntil = 0;
       victim.healingItem = null;
       victim.state = PLAYER_STATE.DEAD;

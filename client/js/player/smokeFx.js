@@ -29,8 +29,8 @@ const _v = new THREE.Vector3();
 /**
  * exhale: 0 = no exhala, 0..1 = fuerza de la bocanada (la emite desde `mouth` hacia `dir`).
  * @returns {{ update(dt: number, opts: { parent: THREE.Object3D | null, lit: boolean, exhale: number,
- *   ember: THREE.Vector3 | null, mouth: THREE.Vector3 | null, dir: THREE.Vector3 }): void, dispose(): void,
- *   readonly puffs: number }}
+ *   ember: THREE.Vector3 | null, mouth: THREE.Vector3 | null, dir: THREE.Vector3 }): void, clear(): void,
+ *   dispose(): void, readonly puffs: number }}
  */
 export function createSmokeFx() {
   const group = new THREE.Group();
@@ -107,6 +107,20 @@ export function createSmokeFx() {
     },
     get puffs() {
       return alive;
+    },
+    /**
+     * Quita ya todo el humo (el avatar deja de animarse: oculto o fuera de la partida). Sin esto las bocanadas, que
+     * están en el mundo y solo se desvanecen al llamar a update, se quedarían quietas en el aire.
+     */
+    clear() {
+      for (const s of puffs) {
+        s.visible = false;
+        s.material.opacity = 0;
+        s.userData.life = 0;
+      }
+      trailAcc = 0;
+      exhaleAcc = 0;
+      alive = 0;
     },
     dispose() {
       group.removeFromParent();

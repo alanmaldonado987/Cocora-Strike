@@ -20,7 +20,7 @@ import { droneMethods } from './drones.js';
 import { bridgeMethods } from './bridges.js';
 import { foliageMethods } from './foliage.js';
 import { lightMethods } from './lights.js';
-import { LOOT_VISIBLE_DISTANCE, lootMethods } from './loot.js';
+import { lootMethods } from './loot.js';
 import { materialMethods } from './materials.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
@@ -339,16 +339,24 @@ export class VoxelWorld {
       }
     }
 
-    // Actualizar matrices del InstancedMesh único de nubes sin crear objetos
-    for (let i = 0; i < this.cloudClusters.length; i++) {
-      const c = this.cloudClusters[i];
-      c.x += dt * c.speedX;
-      c.z += dt * c.speedZ;
-      if (c.x > 380) c.x = -380;
-      if (c.z > 380) c.z = -380;
-      if (c.z < -380) c.z = 380;
+    // Actualizar matrices del InstancedMesh único de nubes sin crear objetos. Avanzan 2-4 m/s a cientos de metros: desde
+    // el suelo basta con rehacer sus ~530 matrices (34 KB subidos) cada 3 fotogramas con el tiempo acumulado; en el
+    // avión, que pasa entre ellas, en cada fotograma
+    this._cloudDt = (this._cloudDt ?? 0) + dt;
+    this._cloudFrame = ((this._cloudFrame ?? 0) + 1) % 3;
+    if (this._cloudFrame === 0 || planeState?.active) {
+      const cdt = this._cloudDt;
+      this._cloudDt = 0;
+      for (let i = 0; i < this.cloudClusters.length; i++) {
+        const c = this.cloudClusters[i];
+        c.x += cdt * c.speedX;
+        c.z += cdt * c.speedZ;
+        if (c.x > 380) c.x = -380;
+        if (c.z > 380) c.z = -380;
+        if (c.z < -380) c.z = 380;
+      }
+      this.updateCloudInstancedMatrices();
     }
-    this.updateCloudInstancedMatrices();
 
     if (planeState && planeState.active) {
       this.planeMesh.visible = true;
@@ -407,14 +415,9 @@ export class VoxelWorld {
     // Botín: más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles, así que no se dibuja
     // (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
     this.updateSharedLootPulse(timeSec);
-    const lootMaxD2 = LOOT_VISIBLE_DISTANCE * LOOT_VISIBLE_DISTANCE;
+    this.updateLootVisibility(dt, viewerPos);
     for (const obj of this.lootMeshes.values()) {
-      if (viewerPos) {
-        const dx = obj.position.x - viewerPos.x;
-        const dz = obj.position.z - viewerPos.z;
-        obj.visible = dx * dx + dz * dz < lootMaxD2;
-        if (!obj.visible) continue;
-      }
+      if (!obj.visible) continue;
       const mats = obj.userData.highlightMats;
       const pulse = 0.20 + Math.sin(timeSec * 3.6 + obj.userData.phase) * 0.10;
       if (mats && mats.length > 0) {

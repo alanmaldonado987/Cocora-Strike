@@ -35,6 +35,9 @@ import { ATTACHABLE_SIGHT_IDS } from '../../shared/sights.js';
 import { VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { rayHitsVehicle } from './vehicles.js';
 import { claymoreDamageFactor } from '../../shared/placedExplosives.js';
+import { bodyXZ } from '../../shared/revive.js';
+
+const _body = { x: 0, z: 0 };
 
 /** Impacto directo de un misil fijado contra un dron: daño × esto (el Atlas cae de uno, el Halcón de dos). */
 const JAVELIN_DRONE_MULT = 3;
@@ -590,7 +593,9 @@ export const explosivesMethods = {
     for (const t of this.players.values()) {
       if (!t.alive || t.spectating || t.state === PLAYER_STATE.PLANE) continue;
       if (this.isShieldedOccupant?.(t)) continue; // dentro de la cabina: la onda se la lleva el vehículo
-      const chest = { x: t.x, y: t.y + 1.0, z: t.z };
+      // (el cuerpo, acercado si reanima desde lejos: shared/revive.js bodyXZ, como su caja de impacto)
+      bodyXZ(t, _body);
+      const chest = { x: _body.x, y: t.y + 1.0, z: _body.z };
       const d = Math.hypot(chest.x - center.x, chest.y - center.y, chest.z - center.z);
       if (d > r) continue;
       const k = fall(chest.x - x, chest.z - z, d, r);
@@ -688,7 +693,8 @@ export const explosivesMethods = {
       const owner = a.owner ? this.players.get(a.owner) || null : null;
       for (const t of this.players.values()) {
         if (!t.alive || t.spectating || t.state !== PLAYER_STATE.GROUND) continue;
-        if (Math.hypot(t.x - a.x, t.z - a.z) > a.r || t.y < a.y - 1.2 || t.y > a.y + 2.2) continue;
+        bodyXZ(t, _body);
+        if (Math.hypot(_body.x - a.x, _body.z - a.z) > a.r || t.y < a.y - 1.2 || t.y > a.y + 2.2) continue;
         t.inFireAt = now;
         t.burnOwner = a.owner;
         this.burnPlayer(t, a.dps * dt, owner, now);

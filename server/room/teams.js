@@ -37,6 +37,12 @@ import {
 } from '../../shared/teamMode.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { PRACTICE_OWN_RESERVE } from './explosives.js';
+import { TICK_DT } from './constants.js';
+import { reviveChestXZ, reviveShiftGoal, stepReviveShiftToward } from '../../shared/revive.js';
+
+const _chest = { x: 0, z: 0 };
+const _shiftGoal = { x: 0, z: 0 };
+const _shift = { x: 0, z: 0 };
 
 /** Pausa entre rondas (marcador en pantalla) y antes de la pantalla final. */
 export const ROUND_INTERMISSION_MS = 5000;
@@ -44,6 +50,23 @@ export const ROUND_INTERMISSION_MS = 5000;
 export const PLANE_LANDING_SEC = 20;
 /** Distancia máxima (m) al cuerpo del aliado para revivirlo. */
 export const REVIVE_RANGE = 2.6;
+/**
+ * Un bot empieza a revivir a esta distancia (m) del cuerpo del aliado: el pecho del caído queda a ~0.25 m de su raíz,
+ * así que la mano de quien reanima llega sin moverse (soldierAvatar applyReviveHands). En el último tramo de su ruta y a
+ * menos de BOT_REVIVE_SLOW_M frena a BOT_REVIVE_ARRIVE_SPEED (bots.js), y si no logra acercarse más (un obstáculo)
+ * empieza tras BOT_REVIVE_STUCK_MS dentro de 0.75·REVIVE_RANGE. Nunca se mete en agua de nadar para revivir: cerca, si el
+ * cuerpo o su próximo paso están en ella, empieza desde donde está; lejos, ese cuerpo no se busca.
+ */
+export const BOT_REVIVE_START_M = 0.9;
+export const BOT_REVIVE_SLOW_M = 2.5;
+export const BOT_REVIVE_ARRIVE_SPEED = 2.4;
+const BOT_REVIVE_RUN_SPEED = 7.2;
+const BOT_REVIVE_STUCK_MS = 1500;
+/** Cuerpo en el agua: el bot llega a su punto de la orilla (reviveSpotFor) a esta distancia (m). */
+const BOT_REVIVE_SPOT_M = 0.4;
+/** Quieto junto al cuerpo sin poder revivirlo: lo deja tras BOT_REVIVE_GIVE_UP_MS, durante BOT_REVIVE_SKIP_MS. */
+const BOT_REVIVE_GIVE_UP_MS = 1000;
+const BOT_REVIVE_SKIP_MS = 8000;
 /** ¿Este botín es un arma (o explosivo)? */
 export function isWeaponLoot(type) {
   return Boolean(WEAPONS[type]) || type === THROWABLE_WEAPON_ID || type === 'melee';
@@ -353,6 +376,8 @@ export const teamsMethods = {
       z = (z + base.z) / 2;
       y = this.map.getGroundHeightAt(x, z);
     }
+    // Curándose al empezar la ronda: cuenta como cortada para los demás (healEnd, playerActions.noteHealEnd)
+    if (p.healingUntil > 0) this.noteHealEnd(p, 'cancel');
     Object.assign(p, {
       x,
       y,
@@ -392,7 +417,13 @@ export const teamsMethods = {
       reloadingUntil: 0,
       reloadWeapon: null,
       deathPos: null,
-      reviving: null
+      reviving: null,
+      reviveShiftX: 0,
+      reviveShiftZ: 0,
+      // Sin baile de la ronda anterior (ni el pedido en espera)
+      emote: '',
+      emoteUntil: 0,
+      emotePending: null
     });
     // Las bajas cuentan para toda la partida (no se reinician entre rondas)
     if (this.teamMatch.round === 1) p.kills = 0;
@@ -406,6 +437,10 @@ export const teamsMethods = {
       p.ai.evadeUntil = 0;
       p.ai.slideUntil = 0;
       p.ai.nextDecisionAt = 0;
+      p.ai.reviveNearId = null;
+      p.ai.reviveNearSince = 0;
+      p.ai.reviveHoldSince = 0;
+      p.ai.reviveHoldId = null;
     }
   },
 
@@ -567,24 +602,76 @@ export const teamsMethods = {
     if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING) return null;
     if (tm.config.revive) {
       if (bot.reviving) return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
+      const ai = bot.ai || (bot.ai = {});
+      const now = Date.now();
       let body = null;
+      let spot = null;
       let bodyDist = 70;
       for (const p of this.players.values()) {
         if (p.alive || !p.deathPos || !isAlly(bot, p)) continue;
+        // Uno que no pudo revivir hace poco (atascado junto al agua): lo deja un rato
+        if (ai.reviveSkipId === p.id && now < ai.reviveSkipUntil) continue;
         let taken = false;
         for (const o of this.players.values()) if (o.reviving?.targetId === p.id) taken = true;
         if (taken) continue;
         const d = Math.hypot(p.deathPos.x - bot.x, p.deathPos.z - bot.z);
-        if (d < bodyDist) {
-          bodyDist = d;
-          body = p;
-        }
+        if (d >= bodyDist) continue;
+        // Dónde revivirlo sin nadar: junto al cuerpo o, si está en agua de nadar, en la orilla más cercana a él (sin
+        // orilla al alcance, no se busca). Depende solo del cuerpo: la decisión no cambia mientras el bot camina
+        const s = this.reviveSpotFor(p);
+        if (!s) continue;
+        bodyDist = d;
+        body = p;
+        spot = s;
       }
       if (body) {
-        if (bodyDist <= REVIVE_RANGE * 0.75 && this.startRevive(bot, body)) {
+        // Se acerca hasta BOT_REVIVE_START_M del cuerpo (la mano llega al pecho; antes empezaba a ~1.95 m y se quedaba
+        // de rodillas sin tocarlo) o a su punto de la orilla; si algo no le deja acercarse más, empieza igual tras
+        // BOT_REVIVE_STUCK_MS cerca
+        const near = bodyDist <= REVIVE_RANGE * 0.75;
+        if (!near || ai.reviveNearId !== body.id) {
+          ai.reviveNearId = near ? body.id : null;
+          ai.reviveNearSince = Date.now();
+          ai.reviveNearBest = bodyDist;
+        } else if (bodyDist < ai.reviveNearBest - 0.05) {
+          ai.reviveNearBest = bodyDist;
+          ai.reviveNearSince = Date.now();
+        }
+        const stuck = near && now - ai.reviveNearSince >= BOT_REVIVE_STUCK_MS;
+        const spotDist = Math.hypot(spot.x - bot.x, spot.z - bot.z);
+        // Llegó: junto al cuerpo, o a su punto de la orilla (cuerpo en el agua)
+        const arrived = spot.wet ? spotDist <= BOT_REVIVE_SPOT_M : bodyDist <= BOT_REVIVE_START_M;
+        // Cerca y con el cuerpo o el próximo paso hacia el punto en agua de nadar: desde donde está (no se mete en el agua)
+        const water = near && !arrived && (spot.wet || this.reviveStepSwims(bot, spot, BOT_REVIVE_ARRIVE_SPEED));
+        if ((arrived || stuck || water) && this.startRevive(bot, body)) {
+          ai.reviveNearId = null;
+          ai.reviveHoldSince = 0;
           return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
         }
-        return { kind: 'revive', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, body.deathPos.x, body.deathPos.z), speed: 7.2 };
+        if (water || arrived) {
+          // Quieto sin poder revivir (nadando, o el cuerpo muy por debajo de la orilla): tras BOT_REVIVE_GIVE_UP_MS lo
+          // deja un rato (BOT_REVIVE_SKIP_MS) y sigue con lo demás
+          // La espera es por cuerpo: una vieja (otro cuerpo, ya revivido o de otra ronda) no cuenta
+          if (ai.reviveHoldId !== body.id) {
+            ai.reviveHoldId = body.id;
+            ai.reviveHoldSince = 0;
+          }
+          ai.reviveHoldSince ||= now;
+          if (now - ai.reviveHoldSince < BOT_REVIVE_GIVE_UP_MS) return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
+          ai.reviveSkipId = body.id;
+          ai.reviveSkipUntil = now + BOT_REVIVE_SKIP_MS;
+          ai.reviveHoldSince = 0;
+          ai.reviveNearId = null;
+        } else {
+          ai.reviveHoldSince = 0;
+          // Al llegar (último tramo de la ruta, bots.js), despacio: no se pasa del cuerpo en un tick
+          return {
+            kind: 'revive',
+            goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, spot.x, spot.z),
+            speed: BOT_REVIVE_RUN_SPEED,
+            arrive: { dist: spot.wet ? spotDist : bodyDist, within: BOT_REVIVE_SLOW_M, speed: BOT_REVIVE_ARRIVE_SPEED }
+          };
+        }
       }
     }
     let enemy = null;
@@ -608,6 +695,53 @@ export const teamsMethods = {
     const gx = enemy.x + (-dz / len) * ai.flankOffset * k;
     const gz = enemy.z + (dx / len) * ai.flankOffset * k;
     return { kind: 'hunt', goal: this.resolveRiverCrossingWaypoint(bot.x, bot.z, gx, gz), speed: 6.6 };
+  },
+
+  /**
+   * Dónde se pone un bot para revivir a `body` sin nadar: junto al cuerpo (`wet` false) o, con el cuerpo en agua de
+   * nadar, el punto seco más cercano a él dentro de 0.75·REVIVE_RANGE y a menos de 2.5 m de altura (`wet` true); null si
+   * no hay. Se calcula una vez por cuerpo (queda en el caído hasta que cambia su deathPos).
+   * @param {any} body
+   * @returns {{ x: number, y: number, z: number, wet: boolean } | null}
+   */
+  reviveSpotFor(body) {
+    const dp = body.deathPos;
+    const c = body.reviveSpotCache;
+    if (c && c.x === dp.x && c.z === dp.z) return c.spot;
+    let spot = null;
+    if (!isSwimmingAt(this.map, dp.x, dp.y, dp.z)) spot = { x: dp.x, y: dp.y, z: dp.z, wet: false };
+    else {
+      const maxR = REVIVE_RANGE * 0.75;
+      for (let r = 0.5; r <= maxR + 1e-6 && !spot; r += 0.25) {
+        for (let k = 0; k < 24; k++) {
+          const a = (k / 24) * Math.PI * 2;
+          const x = dp.x + Math.sin(a) * r;
+          const z = dp.z + Math.cos(a) * r;
+          const y = this.map.getGroundHeightAt(x, z, dp.y + 2.5);
+          if (!Number.isFinite(y) || Math.abs(y - dp.y) > 2.5 || isSwimmingAt(this.map, x, y, z)) continue;
+          spot = { x, y, z, wet: true };
+          break;
+        }
+      }
+    }
+    body.reviveSpotCache = { x: dp.x, z: dp.z, spot };
+    return spot;
+  },
+
+  /**
+   * ¿El próximo paso del bot hacia `to` (a `speed` m/s durante un tick) está en agua de nadar?
+   * @param {any} bot
+   * @param {{ x: number, z: number }} to
+   * @param {number} speed
+   */
+  reviveStepSwims(bot, to, speed) {
+    const dx = to.x - bot.x;
+    const dz = to.z - bot.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const step = Math.min(d, speed * TICK_DT);
+    const nx = bot.x + (dx / d) * step;
+    const nz = bot.z + (dz / d) * step;
+    return isSwimmingAt(this.map, nx, this.map.getGroundHeightAt(nx, nz, bot.y), nz);
   },
 
   // ---------------------------------------------------------------- Revivir aliados
@@ -642,7 +776,7 @@ export const teamsMethods = {
       if (other !== reviver && other.reviving?.targetId === target.id) return false;
     }
     if (reviver.healingUntil > 0) this.cancelHealForPlayer(reviver);
-    if (reviver.emote) this.stopEmote(reviver); // reanimar corta el baile
+    if (reviver.emote || reviver.emotePending) this.stopEmote(reviver); // reanimar corta el baile (y el pedido)
     const now = Date.now();
     const ms = this.teamMatch.config.reviveSec * 1000;
     reviver.reviving = { targetId: target.id, startAt: now, endsAt: now + ms };
@@ -660,17 +794,42 @@ export const teamsMethods = {
   updateRevives(now) {
     for (const p of this.players.values()) {
       const rv = p.reviving;
-      if (!rv) continue;
-      const target = this.players.get(rv.targetId);
-      if (!this.canRevive(p, target)) {
-        this.cancelRevive(p);
-        continue;
+      if (rv) {
+        const target = this.players.get(rv.targetId);
+        if (!this.canRevive(p, target)) {
+          this.cancelRevive(p);
+        } else if (now >= rv.endsAt) {
+          p.reviving = null;
+          this.reviveParticipant(target, p);
+        }
       }
-      if (now >= rv.endsAt) {
-        p.reviving = null;
-        this.reviveParticipant(target, p);
-      }
+      this.updateReviveShift(p, TICK_DT);
     }
+  },
+
+  /**
+   * Caja de impacto de quien reanima desde lejos: se acerca al pecho del caído como se dibuja su cuerpo de rodillas
+   * (shared/revive.js; cliente: soldierAvatar stepReviveShift), con el mismo ritmo; sin reanimar vuelve a la raíz, y
+   * muerto o fuera del suelo, a 0 de golpe. Lo usa intersectRayPlayer (combat.js) y lo guarda el historial de la
+   * compensación de latencia (lagCompensation.js).
+   * @param {any} p
+   * @param {number} dt
+   */
+  updateReviveShift(p, dt) {
+    const target = p.reviving ? this.players.get(p.reviving.targetId) : null;
+    const grounded = p.alive && p.state === PLAYER_STATE.GROUND;
+    if (grounded && target?.deathPos) {
+      reviveChestXZ(target.deathPos, target.yaw || 0, _chest);
+      reviveShiftGoal(p.x, p.z, _chest.x, _chest.z, _shiftGoal);
+    } else {
+      if (!p.reviveShiftX && !p.reviveShiftZ) return;
+      _shiftGoal.x = _shiftGoal.z = 0;
+    }
+    _shift.x = p.reviveShiftX || 0;
+    _shift.z = p.reviveShiftZ || 0;
+    stepReviveShiftToward(_shift, _shiftGoal, dt, grounded);
+    p.reviveShiftX = _shift.x;
+    p.reviveShiftZ = _shift.z;
   },
 
   /** Vuelve a la ronda junto a su cuerpo, con la vida que da la opción de revivir. */

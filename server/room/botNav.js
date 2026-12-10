@@ -38,3 +38,15 @@ export function nextNavWaypoint(ai, bot, goal, now, nav, groundY, budget) {
   }
   return ai.navIdx < path.length ? path[ai.navIdx] : goal;
 }
+
+/**
+ * ¿El bot va por el último tramo de su ruta hacia `goal`? Sin malla (waypoint null), el propio objetivo, o con la malla
+ * el último punto de la ruta (nextNavWaypoint devuelve puntos de la ruta, nunca el objeto `goal`).
+ * @param {any} ai
+ * @param {{ x: number, z: number } | null} waypoint
+ * @param {{ x: number, z: number }} goal
+ */
+export function isFinalNavLeg(ai, waypoint, goal) {
+  if (!waypoint || waypoint === goal) return true;
+  return Array.isArray(ai?.navPath) && ai.navPath.length > 0 && ai.navIdx >= ai.navPath.length - 1;
+}

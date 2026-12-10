@@ -16,6 +16,7 @@
 //   FP_GPU=1: Chrome con la GPU de la máquina (ANGLE D3D11) en vez de SwiftShader; FP_HEADED=1 con ventana.
 //   FP_CALIDAD=minima|baja|media|alta: lienzo, resolución interna (reescalado) y detalle del arma como en el juego;
 //   FP_DPR: devicePixelRatio de la página (por defecto 1); FP_QUERY: más parámetros del arnés (aa=0|1: antialias del lienzo).
+//   kind:'interact' (interactSeq): gestos de la tecla E y del dron (fpInteract.js), una fila de la hoja por arma.
 //   kind:'ab' (perfAB): ms por fotograma de varias variantes alternadas en el mismo proceso (mediana).
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -49,7 +50,7 @@ await page.route((u) => u.pathname === '/__fp.html', (r) => r.fulfill({ contentT
 if (process.env.FP_BASELINE) {
   const { execFileSync } = await import('node:child_process');
   // Módulos de primera persona y los materiales/texturas del arma en mano (tarea 9: nitidez por calidad)
-  const files = ['player/viewmodel', 'player/fpPackRig', 'player/fpArms', 'player/fpPackState', 'player/fpWeaponMaterial', 'player/opticModels', 'player/fpArmsOutfit', 'world/cocoraAssets'];
+  const files = ['player/viewmodel', 'player/fpPackRig', 'player/fpArms', 'player/fpPackState', 'player/fpWeaponMaterial', 'player/opticModels', 'player/fpArmsOutfit', 'world/cocoraAssets', 'player/fpDrive', 'world/vehicleControls'];
   for (const f of files) {
     const body = execFileSync('git', ['show', `${process.env.FP_BASELINE}:client/js/${f}.js`], { encoding: 'utf8', maxBuffer: 1 << 26 });
     await page.route(`http://localhost:${PORT}/js/${f}.js`, (r) => r.fulfill({ contentType: 'text/javascript', body }));
@@ -61,7 +62,7 @@ await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 
 const JOB_FN = {
   drive: 'driveShot', driveperf: 'drivePerf',
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
-  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq',
+  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', revive: 'reviveTpSeq', reenter: 'driveReenterSeq', interact: 'interactSeq',
   perf: 'perfShot', ab: 'perfAB', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {

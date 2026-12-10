@@ -289,7 +289,7 @@ function levelTripodModel(spec) {
   });
   let cached = _tripodGeoCache.get(spec.model);
   if (!cached) {
-    cached = meshes.map((mesh) => deformTripodGeometry(mesh, level, spec));
+    cached = deformTripodGeometries(meshes, level, spec);
     _tripodGeoCache.set(spec.model, cached);
   }
   meshes.forEach((mesh, i) => {
@@ -306,23 +306,28 @@ function levelTripodModel(spec) {
   return model;
 }
 
-// Patas: vértices bajo la unión del bípode y en su franja de profundidad (espacio del modelo, antes de nivelar)
-function deformTripodGeometry(mesh, level, spec) {
-  const src = mesh.geometry;
-  const pos = src.attributes.position;
-  const toModel = mesh.matrixWorld.clone();
-  const toMesh = toModel.clone().invert();
-  const pts = [];
-  for (let i = 0; i < pos.count; i++) pts.push(_tv.fromBufferAttribute(pos, i).applyMatrix4(toModel).clone());
+// Patas: vértices bajo la unión del bípode y en su franja de profundidad (espacio del modelo, antes de nivelar). Mira
+// todas las mallas del modelo a la vez: el GLB trae el cuerpo y cada pata del bípode por separado (para plegarlas en
+// la mano: m2Legs.js), y los pies se buscan entre todas. Una geometría por malla (null si no hay patas)
+function deformTripodGeometries(meshes, level, spec) {
+  const sets = meshes.map((mesh) => {
+    const pos = mesh.geometry.attributes.position;
+    const toModel = mesh.matrixWorld.clone();
+    const pts = [];
+    for (let i = 0; i < pos.count; i++) pts.push(_tv.fromBufferAttribute(pos, i).applyMatrix4(toModel).clone());
+    return { mesh, pts, toMesh: toModel.clone().invert() };
+  });
   const { legTopY, legZ } = spec.legs;
   const isLeg = (p) => p.y < legTopY && p.z > legZ[0] && p.z < legZ[1];
   const feet = {};
-  for (const p of pts) {
-    if (!isLeg(p) || Math.abs(p.x) < 0.04) continue;
-    const k = p.x > 0 ? 1 : -1;
-    if (!feet[k] || p.y < feet[k].y) feet[k] = p;
+  for (const { pts } of sets) {
+    for (const p of pts) {
+      if (!isLeg(p) || Math.abs(p.x) < 0.04) continue;
+      const k = p.x > 0 ? 1 : -1;
+      if (!feet[k] || p.y < feet[k].y) feet[k] = p;
+    }
   }
-  if (!feet[1] || !feet[-1]) return null;
+  if (!feet[1] || !feet[-1]) return meshes.map(() => null);
   const groundY = -spec.gripHeight;
   const legs = {};
   for (const k of [1, -1]) {
@@ -334,6 +339,12 @@ function deformTripodGeometry(mesh, level, spec) {
     const target = new THREE.Vector3(k * spec.legs.spread, groundY, top.z + spec.legs.forward);
     legs[k] = { top, seg, len2, shift: target.sub(foot) };
   }
+  return sets.map(({ mesh, pts, toMesh }) => deformTripodMesh(mesh.geometry, pts, toMesh, legs, isLeg, level, spec));
+}
+
+/** Geometría deformada de una malla del modelo (pts: sus vértices en el espacio del modelo; legs: de todas). */
+function deformTripodMesh(src, pts, toMesh, legs, isLeg, level, spec) {
+  const pos = src.attributes.position;
   // El GLB viene cuantizado (enteros normalizados): las posiciones nuevas salen de ese rango, van en Float32
   const geo = src.clone();
   const out = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);

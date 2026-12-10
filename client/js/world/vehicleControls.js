@@ -267,6 +267,21 @@ export function driveBlendAfterExit(exit) {
   return exit >= 0 ? 1 - Math.min(1, exit) : null;
 }
 
+/**
+ * Campo de visión de los brazos de conducir al volver a los mandos a media salida: la salida lo llevaba hacia el del
+ * arma; al volver, pasa del que llevaba (`from`) al de conducir (`to`) a la vez que las manos suben, de la altura a la
+ * que volvieron (`reach0`) a los mandos (reach = 1), en vez de saltar. Sin vuelta en curso (from null), `to`.
+ * @param {number | null} from
+ * @param {number} to
+ * @param {number} reach driveReach de la mezcla de ahora
+ * @param {number} reach0 driveReach al volver
+ */
+export function driveFovOnReturn(from, to, reach, reach0) {
+  if (from === null || !Number.isFinite(from) || !(reach0 < 1)) return to;
+  const u = clamp01((reach - reach0) / (1 - reach0));
+  return from + (to - from) * u;
+}
+
 /** Curva de la mezcla (sale y llega suave). @param {number} b */
 export function driveReach(b) {
   const t = clamp01(b);

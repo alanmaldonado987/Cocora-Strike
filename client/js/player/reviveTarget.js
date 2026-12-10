@@ -69,3 +69,7 @@ export function reviveYawFor(x, z, hipSide) {
 export function reviveLeanAfterLook(lean, lookLean) {
   return Math.max(0, lean - Math.max(0, lookLean));
 }
+
+// Reanimar desde lejos: cuánto se acerca a la vista el cuerpo de rodillas (la misma regla con la que el servidor mueve su
+// caja de impacto): shared/revive.js
+export { REVIVE_SHIFT_FROM, REVIVE_SHIFT_MAX, REVIVE_SHIFT_RATE, reviveShiftFor } from '../../../shared/revive.js';

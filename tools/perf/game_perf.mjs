@@ -10,6 +10,14 @@
 // hasta aparecer (avión) y llegar al suelo; fotogramas de la sala mientras precarga los packs; y p50/p95/p99/máximo
 // del tiempo entre fotogramas (requestAnimationFrame) en cada escenario de la práctica. Con ?resfija (sin resolución
 // dinámica ni bajada automática de calidad) para comparar antes/después con la misma carga de píxeles.
+// Por escenario también: llamadas de dibujo y triángulos por fotograma (las de la sombra aparte), tiempo de CPU del hilo
+// principal (callbacks de requestAnimationFrame) frente al del fotograma, y memoria (montón de JS, geometrías y
+// texturas de three, y memoria de los procesos de Chrome) en la sala, al aterrizar y al final.
+//   GAME_PERF_CLASSIC=0: sin los 11 escenarios clásicos. GAME_PERF_NEW=0: sin los nuevos (cámara fija en el árbol, un
+//   puente, regalos, drones, humo de granada, de espaldas a los muñecos). GAME_PERF_BOTS=0: sin la partida con 8 bots.
+//   GAME_PERF_SHOTS=<carpeta>: capturas de cada escenario de cámara fija (prefijo GAME_PERF_SHOT_TAG).
+//   GAME_PERF_SEED=<n>: el servidor arranca con Math.random fijo (mismo mapa en cada ejecución que lo arranque).
+//   GAME_PERF_DYNAMIC=1: sin ?resfija, con el gobernador de fotograma (cada escenario guarda sus escalones en gov).
 import { chromium } from '@playwright/test'; // (dependencia del repo; playwright a secas solo viene con ella)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -27,7 +35,9 @@ let server = null;
 if (!(await health())) {
   const env = { ...process.env, PORT: String(PORT) };
   delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  // GAME_PERF_SEED: Math.random del servidor con semilla fija (tools/perf/seed_random.mjs): mismo mapa y botín
+  const pre = process.env.GAME_PERF_SEED ? ['--import', new URL('./seed_random.mjs', import.meta.url).href] : [];
+  server = spawn(process.execPath, [...pre, 'server/index.js'], { env, stdio: 'ignore' });
   for (let i = 0; i < 120 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 
@@ -60,11 +70,227 @@ function stats(deltas) {
   };
 }
 
+/** p50/p95 de una serie (null si está vacía). */
+function pct(xs) {
+  if (!xs?.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const q = (p) => s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))];
+  return { p50: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), avg: +(s.reduce((a, b) => a + b, 0) / s.length).toFixed(1), max: +s[s.length - 1].toFixed(1) };
+}
+
+/** Trabajo por fotograma de un tramo: CPU del hilo principal, llamadas de dibujo y triángulos (sin y con sombra). */
+function frameWork(r) {
+  const noShadow = []; const withShadow = []; const tris = [];
+  for (let i = 0; i < r.calls.length; i++) {
+    if (r.calls[i] <= 0) continue;
+    (r.shadow[i] > 0 ? withShadow : noShadow).push(r.calls[i]);
+    tris.push(r.tris[i]);
+  }
+  const cpu = pct(r.cpu);
+  const frame = pct(r.d);
+  return {
+    cpuMs: cpu, callsSinSombra: pct(noShadow), callsConSombra: pct(withShadow), shadowCalls: pct(r.shadow.filter((x) => x > 0)),
+    trisK: pct(tris.map((t) => t / 1000)),
+    // Límite probable: CPU si el hilo principal ocupa > 75 % del fotograma (p50)
+    limit: cpu && frame ? (cpu.p50 > 0.75 * frame.p50 ? 'CPU' : 'GPU/espera') : null
+  };
+}
+
+/**
+ * Cámara fija para los escenarios nuevos: la cámara (y el "espectador" de los repartos por distancia del mundo: botín,
+ * vegetación, sombra) se ponen en una pose dada sin mover al jugador; el arma en mano no se dibuja mientras tanto (es la
+ * misma antes y después). Drones de mentira (solo en el cliente) en window.__perfDrones.
+ */
+async function installPerfCam(page) {
+  await page.evaluate(() => {
+    if (window.__perfCamInstalled) return;
+    window.__perfCamInstalled = true;
+    const { localPlayer: lp, camera: cam, world: w } = window.__cocoro;
+    window.__perfCam = null;
+    window.__perfDrones = [];
+    const lpu = lp.update;
+    lp.update = function (...a) {
+      const r = lpu.apply(this, a);
+      const pc = window.__perfCam;
+      if (pc) { cam.position.set(pc.x, pc.y, pc.z); cam.lookAt(pc.tx, pc.ty, pc.tz); cam.updateMatrixWorld(); }
+      return r;
+    };
+    const rv = lp.renderViewmodel;
+    lp.renderViewmodel = function (...a) { return window.__perfCam ? undefined : rv.apply(this, a); };
+    const wu = w.update;
+    w.update = function (dt, t, p, s, v) { return wu.call(this, dt, t, p, s, window.__perfCam || v); };
+    const wrb = w.updateRenderBudget;
+    w.updateRenderBudget = function (v, c, dt) { return wrb.call(this, window.__perfCam || v, c, dt); };
+    // window.__perfHideAvatars: todos los soldados remotos ocultos (para aislar lo que cuestan fuera de cámara)
+    const net = window.__cocoro.net;
+    const ui = net.updateInterpolation;
+    net.updateInterpolation = function (...a) {
+      const r = ui.apply(this, a);
+      if (window.__perfHideAvatars) for (const e of this.remotePlayers.values()) e.avatar.root.visible = false;
+      return r;
+    };
+    const sd = w.syncDrones;
+    w.syncDrones = function (list) { return sd.call(this, [...(list || []), ...window.__perfDrones]); };
+  });
+}
+
+/** Poses de cámara de los escenarios nuevos (con el mapa de la partida). */
+function perfPoses() {
+  const { world: w, localPlayer: lp, net } = window.__cocoro;
+  const map = w.mapData;
+  const H = (x, z) => (map.getTerrainHeightAt ? map.getTerrainHeightAt(x, z) : map.getGroundHeightAt(x, z, 999));
+  const P = {};
+  const T = map.christmasTree;
+  if (T) {
+    P.arbolCerca = { x: T.x + 42, y: T.y + 1.7, z: T.z + 12, tx: T.x, ty: T.y + 28, tz: T.z };
+    const fx = T.x + 300 * 0.8; const fz = T.z + 300 * 0.6;
+    P.arbolLejos = { x: fx, y: Math.max(H(fx, fz), T.y) + 20, z: fz, tx: T.x, ty: T.y + 45, tz: T.z };
+  }
+  const b = map.bridges?.[0];
+  if (b) {
+    P.puenteEncima = { x: b.x - b.spanHalf + 1.5, y: b.deckY + 1.7, z: b.z, tx: b.x + 12, ty: b.deckY + 1.2, tz: b.z };
+    P.puenteLejos = { x: b.x + 6, y: b.deckY + 7, z: b.z - 75, tx: b.x, ty: b.deckY, tz: b.z };
+  }
+  const gifts = [...w.lootItemsData.values()].filter((i) => i.type === 'gift' && !i.opened);
+  let best = null; let bestN = -1;
+  for (const g of gifts) {
+    let n = 0;
+    for (const o of gifts) if (Math.hypot(o.x - g.x, o.z - g.z) < 60) n++;
+    if (n > bestN) { bestN = n; best = g; }
+  }
+  if (best) {
+    P.regalosCerca = { x: best.x + 3.2, y: best.y + 1.7, z: best.z + 1.2, tx: best.x, ty: best.y + 0.3, tz: best.z };
+    P.regalosZona = { x: best.x + 30, y: best.y + 18, z: best.z + 24, tx: best.x, ty: best.y, tz: best.z };
+    P.regalosZona.n = bestN;
+  }
+  const gy = H(lp.x, lp.z);
+  P.drones = [
+    { id: 'perf-atlas', type: 'atlas', x: lp.x, y: gy + 7, z: lp.z + 8, yaw: 0.6 },
+    { id: 'perf-halcon', type: 'halcon', x: lp.x + 26, y: gy + 22, z: lp.z + 34, yaw: 2.2 }
+  ];
+  P.dronCerca = { x: lp.x + 2.4, y: gy + 7.6, z: lp.z + 5.2, tx: lp.x, ty: gy + 7, tz: lp.z + 8 };
+  P.dronesLejos = { x: lp.x - 45, y: gy + 12, z: lp.z - 40, tx: lp.x + 13, ty: gy + 15, tz: lp.z + 21 };
+  const dummies = [...net.remotePlayers.values()].filter((e) => e.alive && e.avatar?.root);
+  if (dummies.length) {
+    let cx = 0; let cz = 0; let cy = 0;
+    for (const e of dummies) { cx += e.avatar.root.position.x; cy += e.avatar.root.position.y; cz += e.avatar.root.position.z; }
+    cx /= dummies.length; cy /= dummies.length; cz /= dummies.length;
+    let dx = lp.x - cx; let dz = lp.z - cz; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    P.muñecosEspalda = { x: cx + dx * 14, y: cy + 1.7, z: cz + dz * 14, tx: cx + dx * 40, ty: cy + 1.5, tz: cz + dz * 40, n: dummies.length };
+    P.muñecosFrente = { x: cx + dx * 14, y: cy + 1.7, z: cz + dz * 14, tx: cx, ty: cy + 1, tz: cz, n: dummies.length };
+  }
+  return P;
+}
+
+/**
+ * Mallas y lotes del contenido del evento (para ver el efecto del fundido): árbol (mallas, luces que titilan, estrellas),
+ * puentes (mallas por tramo), regalos (lotes instanciados y sus llamadas) y drones.
+ */
+function structStats() {
+  const w = window.__cocoro.world;
+  const meshes = (o) => { let n = 0; o?.traverse((c) => { if (c.isMesh) n++; }); return n; };
+  const tree = (w.eraModels || []).find((m) => /arbol_navidad/.test(m.name));
+  const anim = w.christmasTreeAnim;
+  return {
+    arbolMallas: meshes(tree), arbolLuces: anim?.lights?.length ?? null, arbolEstrellas: anim?.stars?.length ?? null,
+    arbolNiveles: tree?.levels?.length ?? 1,
+    puentes: (w.bridgeSections || []).map((secs) => secs.map((m) => m.length)),
+    regalos: [...(w.lootItemsData?.values() || [])].filter((i) => i.type === 'gift').length,
+    regalosLotes: w.giftBatcher ? w.giftBatcher.batches.size : null, regalosLlamadas: w.giftBatcher?.drawCalls ?? null,
+    drones: [...(w.dronesById?.values() || [])].map((e) => meshes(e.root)),
+    // Esfera de recorte de la malla con piel de un muñeco frente a su posición (la esfera tiene que envolverlo)
+    esferaSoldado: (() => {
+      const e = [...window.__cocoro.net.remotePlayers.values()].find((x) => x.alive);
+      let sk = null;
+      e?.avatar.root.traverse((o) => { if (o.isSkinnedMesh && !sk) sk = o; });
+      if (!sk) return null;
+      sk.updateMatrixWorld(true);
+      const T = window.__cocoro.THREE;
+      const sph = (sk.boundingSphere || sk.geometry.boundingSphere).clone().applyMatrix4(sk.matrixWorld);
+      const box = new T.Box3().setFromObject(sk, true);
+      const root = e.avatar.root.position;
+      return { culled: sk.frustumCulled, radio: +sph.radius.toFixed(2), centroAlPie: +sph.center.distanceTo(root).toFixed(2), alto: +(box.max.y - box.min.y).toFixed(2), cubre: sph.containsPoint(box.min) && sph.containsPoint(box.max) };
+    })()
+  };
+}
+
+/** Escenarios nuevos: árbol, puente, regalos, drones, humo de granada y muñecos de espaldas/de frente. */
+async function newScenarios({ page, scenario, set, wait }) {
+  await installPerfCam(page);
+  const shots = process.env.GAME_PERF_SHOTS;
+  const tag = process.env.GAME_PERF_SHOT_TAG || 'shot';
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const P = await page.evaluate(perfPoses);
+  const struct = await page.evaluate(structStats);
+  console.log(`  contenido del evento: ${JSON.stringify(struct)}`);
+  console.log(`  poses: ${JSON.stringify(Object.fromEntries(Object.entries(P).map(([k, v]) => [k, v.n ?? (Array.isArray(v) ? v.length : 1)])))}`);
+  const fixed = async (name, key, shot) => {
+    if (!P[key]) { console.log(`  (sin ${key})`); return; }
+    await page.evaluate((p) => { window.__perfCam = p; }, P[key]);
+    await wait(2500); // asentarse: streaming de vegetación y pasto, subidas a la GPU
+    await scenario(`${name}${P[key].n ? ` (${P[key].n})` : ''}`, async () => {}, 5000);
+    // Con poca RAM la captura puede tardar: no tumba la ejecución si falla
+    if (shots && shot) await page.screenshot({ path: path.join(shots, `${tag}_${shot}.png`), timeout: 120000 }).catch((e) => console.log(`  (sin captura ${shot}: ${String(e?.message || e).slice(0, 80)})`));
+  };
+  await fixed('árbol de cerca (42 m)', 'arbolCerca', 'arbol_cerca');
+  await fixed('árbol de lejos (300 m)', 'arbolLejos', 'arbol_lejos');
+  await fixed('encima de un puente', 'puenteEncima', 'puente_cerca');
+  await fixed('puente de lejos (75 m)', 'puenteLejos', 'puente_lejos');
+  await fixed('regalos de cerca', 'regalosCerca', 'regalos_cerca');
+  await fixed('zona de regalos (vista alta)', 'regalosZona', 'regalos_lejos');
+  await page.evaluate((d) => { window.__perfDrones = d; window.__cocoro.world.syncDrones([]); }, P.drones);
+  await wait(500);
+  await fixed('dron de cerca', 'dronCerca', 'dron_cerca');
+  await fixed('drones de lejos', 'dronesLejos', 'dron_lejos');
+  struct.dronesEnVuelo = (await page.evaluate(structStats)).drones;
+  await page.evaluate(() => { window.__perfDrones = []; window.__cocoro.world.syncDrones([]); });
+  await fixed('de espaldas a los muñecos', 'muñecosEspalda', null);
+  // La misma pose sin dibujar ningún soldado: la diferencia es lo que cuestan los muñecos que no se ven
+  await page.evaluate(() => { window.__perfHideAvatars = true; });
+  await fixed('de espaldas, muñecos ocultos (referencia)', 'muñecosEspalda', null);
+  await page.evaluate(() => { window.__perfHideAvatars = false; });
+  await fixed('mirando a los muñecos', 'muñecosFrente', 'munecos_frente');
+  await page.evaluate(() => { window.__perfCam = null; });
+  await wait(1500);
+  // Dentro del humo de una granada (16 s): se mide después de que crece (2.5 s)
+  await set(() => {
+    const lp = window.__cocoro.localPlayer;
+    window.__cocoro.explosivesFx.addArea({ id: 'perf-humo', kind: 'smoke', x: lp.x, y: lp.y, z: lp.z + 1.5, r: 7.5, durationMs: 16000 });
+  });
+  await wait(2800);
+  await scenario('dentro del humo de granada', async () => {}, 5000);
+  await wait(9000);
+  return struct;
+}
+
+/** Partida normal con 8 bots (sin muñecos): de vuelta a la sala, empezar, saltar y medir ya en el suelo. */
+async function botsMatch({ page, scenario, wait }) {
+  await page.evaluate(() => { window.__perfCam = null; window.__cocoro.net.socket.emit('reset_lobby'); });
+  await page.waitForFunction(() => window.__cocoro.localPlayer.state === 'lobby' || !window.__cocoro.localPlayer.active, null, { timeout: 20000 }).catch(() => {});
+  await wait(3000);
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => window.__cocoro.net.startGame({ autoFillBots: false, botCount: 8 }));
+    const ok = await page.waitForFunction(() => { const s = window.__cocoro?.localPlayer?.state; return s && s !== 'lobby'; }, null, { timeout: 4000 }).then(() => true, () => false);
+    if (ok) break;
+  }
+  for (let i = 0; i < 300; i++) {
+    const st = await page.evaluate(() => window.__cocoro.localPlayer.state);
+    if (st === 'ground') break;
+    if (i % 4 === 1) await page.keyboard.press('KeyF').catch(() => {});
+    if (i % 4 === 3) await page.keyboard.press('Space').catch(() => {});
+    await page.waitForTimeout(500);
+  }
+  await wait(4000);
+  const n = await page.evaluate(() => [...window.__cocoro.net.remotePlayers.values()].filter((e) => e.alive).length);
+  await scenario(`partida con 8 bots (${n} vivos)`, async () => {}, 8000);
+}
+
+let currentBrowser = null;
 async function runOnce(rep) {
-  const browser = await chromium.launch({
+  const browser = (currentBrowser = await chromium.launch({
     channel: 'chrome', headless: !process.env.GAME_PERF_HEADED,
     args: ['--use-angle=d3d11', '--enable-gpu-rasterization', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required']
-  });
+  }));
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
@@ -72,7 +298,20 @@ async function runOnce(rep) {
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.text())) errors.push(`CONSOLE ${m.text()}`); });
   // Registro de fotogramas (marca de tiempo de cada requestAnimationFrame) y tareas largas, desde antes del juego
   await page.addInitScript(() => {
-    const fr = (window.__fr = { ts: new Float64Array(1 << 18), n: 0, long: [], slow: [], progs: [] });
+    const N = 1 << 18;
+    const fr = (window.__fr = {
+      ts: new Float64Array(N), n: 0, long: [], slow: [], progs: [],
+      // Trabajo de cada fotograma (índice del fotograma que empezó en ts[i]): CPU de todos los callbacks de rAF,
+      // llamadas de dibujo y triángulos de todos los render() y llamadas del pase de sombras
+      cpu: new Float32Array(N), calls: new Float32Array(N), tris: new Float32Array(N), shadow: new Float32Array(N),
+      curCpu: 0, curCalls: 0, curTris: 0, curShadow: 0
+    });
+    // CPU del hilo principal por fotograma: se envuelven todos los callbacks de requestAnimationFrame
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf((t) => {
+      const a = performance.now();
+      try { cb(t); } finally { fr.curCpu += performance.now() - a; }
+    });
     // Atribución sin perfil: primer uso de cada programa de la GPU (getUniforms espera a que enlace) y subidas de
     // textura lentas (> 12 ms), con su instante (performance.now)
     let glWrapped = false;
@@ -94,6 +333,22 @@ async function runOnce(rep) {
       if (!r) return;
       if (!glWrapped) {
         glWrapped = true;
+        // Llamadas y triángulos de cada render() (three los pone a cero al empezar cada uno) y los de la sombra
+        const render = r.render;
+        r.render = function (sc, cam) {
+          const v = render.call(this, sc, cam);
+          fr.curCalls += r.info.render.calls;
+          fr.curTris += r.info.render.triangles;
+          return v;
+        };
+        const sm = r.shadowMap;
+        const smRender = sm.render;
+        sm.render = function (...args) {
+          const before = r.info.render.calls;
+          const v = smRender.apply(this, args);
+          fr.curShadow += r.info.render.calls - before;
+          return v;
+        };
         // three añade cada programa nuevo con push (WebGLPrograms.acquireProgram): se envuelve al nacer
         const progs = r.info.programs || [];
         for (const p of progs) wrapProgram(p);
@@ -124,8 +379,18 @@ async function runOnce(rep) {
         }
       }
     };
-    const loop = (t) => { if (fr.n < fr.ts.length) fr.ts[fr.n++] = t; watch(); requestAnimationFrame(loop); };
-    requestAnimationFrame(loop);
+    // Este callback va primero en cada fotograma (se registró antes que el juego): cierra el trabajo del anterior
+    const loop = (t) => {
+      if (fr.n > 0 && fr.n <= fr.ts.length) {
+        const i = fr.n - 1;
+        fr.cpu[i] = fr.curCpu; fr.calls[i] = fr.curCalls; fr.tris[i] = fr.curTris; fr.shadow[i] = fr.curShadow;
+      }
+      fr.curCpu = 0; fr.curCalls = 0; fr.curTris = 0; fr.curShadow = 0;
+      if (fr.n < fr.ts.length) fr.ts[fr.n++] = t;
+      watch();
+      raf(loop);
+    };
+    raf(loop);
     try {
       new PerformanceObserver((l) => { for (const e of l.getEntries()) fr.long.push([Math.round(e.startTime), Math.round(e.duration)]); })
         .observe({ type: 'longtask', buffered: true });
@@ -138,6 +403,41 @@ async function runOnce(rep) {
   const reqs = new Map();
   cdp.on('Network.responseReceived', (e) => { const r = reqs.get(e.requestId) || {}; r.url = e.response.url; r.fromCache = e.response.fromDiskCache; reqs.set(e.requestId, r); });
   cdp.on('Network.loadingFinished', (e) => { const r = reqs.get(e.requestId) || {}; r.bytes = e.encodedDataLength; r.end = e.timestamp; reqs.set(e.requestId, r); });
+  /** Memoria: montón de JS, recursos de three y procesos de Chrome (CDP SystemInfo + Get-Process). */
+  async function memory(label) {
+    const page1 = await page.evaluate(() => {
+      const r = window.__cocoro?.renderer;
+      return {
+        heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
+        geometries: r?.info.memory.geometries ?? null, textures: r?.info.memory.textures ?? null, programs: r?.info.programs?.length ?? null
+      };
+    });
+    let procs = null;
+    try {
+      const bcdp = await browser.newBrowserCDPSession();
+      const info = await bcdp.send('SystemInfo.getProcessInfo');
+      const ids = info.processInfo.map((p) => p.id).filter((id) => id > 0);
+      const types = new Map(info.processInfo.map((p) => [p.id, p.type]));
+      const ps = await new Promise((res) => {
+        const ch = spawn('powershell', ['-NoProfile', '-Command', `Get-Process -Id ${ids.join(',')} -ErrorAction SilentlyContinue | Select-Object Id,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress`]);
+        let o = ''; ch.stdout.on('data', (d) => { o += d; }); ch.on('close', () => res(o));
+      });
+      const rows = [].concat(JSON.parse(ps || '[]'));
+      procs = { totalWsMB: 0, totalPrivMB: 0, byType: {} };
+      for (const row of rows) {
+        const t = types.get(row.Id) || '?';
+        const ws = row.WorkingSet64 / 1048576; const pm = row.PrivateMemorySize64 / 1048576;
+        procs.totalWsMB += ws; procs.totalPrivMB += pm;
+        procs.byType[t] = procs.byType[t] || { wsMB: 0, privMB: 0 };
+        procs.byType[t].wsMB = +(procs.byType[t].wsMB + ws).toFixed(0); procs.byType[t].privMB = +(procs.byType[t].privMB + pm).toFixed(0);
+      }
+      procs.totalWsMB = +procs.totalWsMB.toFixed(0); procs.totalPrivMB = +procs.totalPrivMB.toFixed(0);
+      await bcdp.detach();
+    } catch (e) { procs = { error: String(e?.message || e) }; }
+    const m = { label, ...page1, procs };
+    console.log(`  memoria ${label}: ${JSON.stringify(m)}`);
+    return m;
+  }
   // GAME_PERF_PROFILE=1: perfil de CPU de toda la sesión (muestreo cada 1 ms) para atribuir los fotogramas largos
   const profiling = Boolean(process.env.GAME_PERF_PROFILE);
   if (profiling) {
@@ -148,14 +448,16 @@ async function runOnce(rep) {
 
   const tOpen = Date.now();
   const q = calidad === 'auto' ? 'calidad=auto' : `calidad=${calidad}`;
-  await page.goto(`http://localhost:${PORT}/?debug&resfija&${q}${process.env.GAME_PERF_QUERY ? `&${process.env.GAME_PERF_QUERY}` : ''}`);
+  // GAME_PERF_DYNAMIC=1: sin ?resfija (con el gobernador de fotograma, para validarlo)
+  await page.goto(`http://localhost:${PORT}/?debug&${process.env.GAME_PERF_DYNAMIC ? '' : 'resfija&'}${q}${process.env.GAME_PERF_QUERY ? `&${process.env.GAME_PERF_QUERY}` : ''}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   const gpu = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'desconocido';
   });
   await page.fill('#nickname-input', 'Perf').catch(() => {});
-  if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby');
+  // Con poca RAM la pantalla de carga puede tapar el botón más de 30 s: se espera hasta 3 min
+  if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby', { timeout: 180000 });
   await page.waitForFunction(() => { const b = document.getElementById('btn-start-practice'); return b && !b.disabled && window.__boot?.marks?.cargaLista; }, null, { timeout: 180000 });
   const lobbyMs = Date.now() - tOpen;
   // Precarga de los packs en la sala (viewmodel.preloadPacks): hasta que termina
@@ -183,6 +485,7 @@ async function runOnce(rep) {
   const boot = await page.evaluate(() => ({ marks: window.__boot.marks, fpPackBytes: window.__boot.fpPackBytes, avatarWarmMs: window.__boot.avatarWarmMs }));
   const lobbyEnd = await page.evaluate(() => performance.now());
   const qualityId = await page.evaluate(() => (localStorage.getItem('cocora.calidad') || 'auto'));
+  const mem = [await memory('sala')];
   const lobbyFrames = await page.evaluate(([a, b]) => {
     const fr = window.__fr; const d = [];
     for (let i = 1; i < fr.n; i++) if (fr.ts[i] >= a && fr.ts[i] <= b) d.push(fr.ts[i] - fr.ts[i - 1]);
@@ -214,6 +517,7 @@ async function runOnce(rep) {
   }, null, { timeout: 60000 }).catch(() => {});
   await page.waitForTimeout(2000);
   const tBuiltPerf = await page.evaluate(() => performance.now());
+  mem.push(await memory('en el suelo'));
   const burst = await page.evaluate(([a, b]) => {
     const fr = window.__fr; const d = [];
     for (let i = 1; i < fr.n; i++) if (fr.ts[i] >= a && fr.ts[i] <= b) d.push(fr.ts[i] - fr.ts[i - 1]);
@@ -229,17 +533,32 @@ async function runOnce(rep) {
     if (ms) await wait(ms);
     const b = await page.evaluate(() => performance.now());
     const r = await page.evaluate(([x, y]) => {
-      const fr = window.__fr; const d = []; const at = [];
-      for (let i = 1; i < fr.n; i++) if (fr.ts[i] >= x && fr.ts[i] <= y) { d.push(fr.ts[i] - fr.ts[i - 1]); at.push(fr.ts[i - 1]); }
-      return { d, at, long: fr.long.filter(([s]) => s >= x && s <= y) };
+      const fr = window.__fr; const d = []; const at = []; const cpu = []; const calls = []; const tris = []; const shadow = [];
+      for (let i = 1; i < fr.n; i++) {
+        if (fr.ts[i] >= x && fr.ts[i] <= y) {
+          d.push(fr.ts[i] - fr.ts[i - 1]); at.push(fr.ts[i - 1]);
+          cpu.push(fr.cpu[i - 1]); calls.push(fr.calls[i - 1]); tris.push(fr.tris[i - 1]); shadow.push(fr.shadow[i - 1]);
+        }
+      }
+      const r = window.__cocoro.renderer;
+      return {
+        d, at, cpu, calls, tris, shadow, long: fr.long.filter(([s]) => s >= x && s <= y),
+        heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
+        geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? null,
+        gov: window.__cocoro.governor ? { gpu: window.__cocoro.governor.level.gpu, cpu: window.__cocoro.governor.level.cpu, targetMs: +window.__cocoro.governor.targetMs.toFixed(1), scale: window.__cocoro.upscaler?.scale } : null
+      };
     }, [a, b]);
     const worst = r.d.map((v, i) => [v, r.at[i]]).filter(([v]) => v > 50).map(([v, t]) => [+v.toFixed(0), +(t - a).toFixed(0)]);
-    scenarios.push({ name, ...stats(r.d), worst, long: r.long.map(([s, dur]) => [Math.round(s - a), dur]) });
+    scenarios.push({
+      name, ...stats(r.d), ...frameWork(r), heapMB: r.heapMB, geometries: r.geometries, textures: r.textures, programs: r.programs, gov: r.gov,
+      worst, long: r.long.map(([s, dur]) => [Math.round(s - a), dur])
+    });
     console.log(`  ${name}: ${JSON.stringify(scenarios.at(-1))}`);
   }
   const set = (code) => page.evaluate(code);
   const sw = (id) => page.evaluate((w) => { const lp = window.__cocoro.localPlayer; lp.cameraMode = 'first'; lp.aimingZoom = false; lp.mouseDownLeft = false; lp.trySwitchWeapon(w); }, id);
 
+  if (process.env.GAME_PERF_CLASSIC !== '0') {
   await sw('assault_rifle'); await wait(1500);
   await scenario('quieto (M4)', async () => {}, 5000);
   await scenario('caminando (M4)', () => set(() => { window.__cocoro.localPlayer.keys.KeyW = true; }), 5000);
@@ -298,6 +617,11 @@ async function runOnce(rep) {
   }, 500);
   await scenario('curar (venda)', () => set(() => window.__cocoro.localPlayer.tryRequestHeal('bandage')), 4000);
   await sw('assault_rifle'); await wait(800);
+  }
+  const struct = process.env.GAME_PERF_NEW !== '0' ? await newScenarios({ page, scenario, set, wait }) : null;
+  mem.push(await memory('tras los escenarios'));
+  if (process.env.GAME_PERF_BOTS !== '0') await botsMatch({ page, scenario, wait });
+  if (process.env.GAME_PERF_BOTS !== '0') mem.push(await memory('partida con 8 bots'));
 
   const programs = await page.evaluate(() => window.__cocoro.renderer.info.programs?.length ?? null);
   const buildLog = await page.evaluate(() => window.__cocoro.localPlayer.fpRig.buildLog).catch(() => null);
@@ -357,18 +681,28 @@ async function runOnce(rep) {
     lobbyPreload: { ...stats(lobbyFrames.deltas), long: lobbyFrames.long },
     lobbyInteract, lobbyIdle, avatarWarm,
     practiceBurst: stats(burst), burstWorst: burst.filter((d) => d > 50).map((d) => +d.toFixed(0)),
-    scenarios, programs, buildLog, hitches, slow: longFrames.slow, progs: longFrames.progs, marks: { spawn: Math.round(tSpawnPerf), ground: Math.round(tGroundPerf), built: Math.round(tBuiltPerf) }, errors
+    scenarios, mem, struct, programs, buildLog, hitches, slow: longFrames.slow, progs: longFrames.progs, marks: { spawn: Math.round(tSpawnPerf), ground: Math.round(tGroundPerf), built: Math.round(tBuiltPerf) }, errors
   };
   return res;
 }
 
 const results = [];
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 for (let i = 0; i < reps; i++) {
   console.log(`ejecución ${i + 1}/${reps} (${calidad})`);
-  const r = await runOnce(i);
+  // Con poca RAM libre Chrome puede caerse a media ejecución: se reintenta una vez y el JSON se guarda tras cada una
+  let r = null;
+  for (let attempt = 0; attempt < 2 && !r; attempt++) {
+    try {
+      r = await runOnce(i);
+    } catch (e) {
+      await currentBrowser?.close().catch(() => {});
+      console.log(`  ejecución ${i + 1} falló (intento ${attempt + 1}): ${String(e?.message || e).split(String.fromCharCode(10))[0]}`);
+    }
+  }
+  if (!r) continue;
   console.log(JSON.stringify({ gpu: r.gpu, load: { ...r.load, bigFiles: undefined, boot: r.load.boot.marks }, lobbyPreload: r.lobbyPreload, practiceBurst: r.practiceBurst, burstWorst: r.burstWorst, errors: r.errors }));
   results.push(r);
+  fs.writeFileSync(out, JSON.stringify(results, null, 1));
 }
-fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
-fs.writeFileSync(out, JSON.stringify(results, null, 1));
 server?.kill();

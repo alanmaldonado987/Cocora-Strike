@@ -23,7 +23,7 @@
 // - Golpe de arma blanca (packs "melee", fpMelee.js): el clip del golpe desde 0 a la velocidad que deja el impacto en el
 //   golpe del juego; corta el sacar y el golpe anterior con un fundido corto (PACK_FADE.melee) y al acabar, quieto.
 // - Qué se dibuja en mano (fpViewFor, fpDrawnView): el pack, los brazos del pack con nuestra arma, nada mientras cargan
-//   o el viewmodel de siempre solo si la carga falla.
+//   (como mucho FP_WAIT_FALLBACK_MS) o el viewmodel de siempre si la carga falla o tarda más.
 
 /** Fundidos (s) de cada transición: el rig mezcla el clip anterior con el nuevo durante ese tiempo. */
 export const PACK_FADE = Object.freeze({ fire: 0.04, reload: 0.12, idle: 0.15, cancel: 0.18, phase: 0.05, melee: 0.06 });
@@ -433,21 +433,27 @@ function phaseStep(s, clips, p) {
  * Qué toca dibujar en primera persona con la ranura en mano (viewmodel.js, cada fotograma; sin asignaciones):
  *  - 'pack': el rig del pack (brazos + arma del pack, fpPackRig.js);
  *  - 'arms': los brazos del pack con nuestra arma (fpArms.js: pesadas, explosivos; también al curarse);
- *  - 'wait': nada, el pack o los brazos aún cargan (el de siempre nunca asoma antes);
- *  - 'legacy': el viewmodel de siempre (brazos del soldado + arma), solo si la carga falló de verdad (error, o la red
- *    atascada: la descarga tiene tiempo límite, fpPackRig.js) o la ranura no tiene ni pack ni brazos del pack. Una
- *    carga lenta (caché fría, varios rigs a la vez) sigue en 'wait': no hay reloj aquí.
+ *  - 'wait': nada, el pack o los brazos aún cargan (el de siempre no asoma en una carga normal);
+ *  - 'legacy': el viewmodel de siempre (brazos del soldado + arma) si la carga falló de verdad (error, la red atascada
+ *    o una construcción atascada: tiempos límite en fpFetch.js y fpPackQueue.buildStuck), si la ranura no tiene ni pack
+ *    ni brazos del pack, o si la mano lleva ya FP_WAIT_FALLBACK_MS vacía (`slow`: una descarga lenta pero viva, Wi-Fi
+ *    mala): el de siempre mientras tanto y, al llegar el pack, el cambio de siempre (fpDrawnView: baja y sale el pack).
+ *    El reloj lo lleva viewmodel.js: aquí solo el booleano.
  * @param {boolean} hasPack la ranura (o el arma blanca elegida) tiene pack propio
  * @param {'ready' | 'loading' | 'failed'} pack estado de la carga de ese pack
  * @param {boolean} usesArms la ranura se sostiene con los brazos del pack (o se está curando)
  * @param {'ready' | 'loading' | 'failed'} arms estado de la carga de los brazos del pack
+ * @param {boolean} [slow] la mano lleva FP_WAIT_FALLBACK_MS vacía esperando esta carga
  * @returns {'pack' | 'arms' | 'wait' | 'legacy'}
  */
-export function fpViewFor(hasPack, pack, usesArms, arms) {
+export function fpViewFor(hasPack, pack, usesArms, arms, slow = false) {
   const st = hasPack ? pack : usesArms ? arms : null;
   if (st === 'ready') return hasPack ? 'pack' : 'arms';
-  return st === 'loading' ? 'wait' : 'legacy';
+  return st === 'loading' && slow !== true ? 'wait' : 'legacy';
 }
+
+/** Mano vacía (ms) esperando un pack o los brazos del pack tras la que se ve el arma de siempre hasta que lleguen. */
+export const FP_WAIT_FALLBACK_MS = 3000;
 
 /**
  * Lo que se dibuja este fotograma: lo que toca (fpViewFor) salvo el cambio al pack con el viewmodel de siempre en

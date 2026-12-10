@@ -2,7 +2,8 @@
 // Ventana de Ajustes (desde el lobby con el botón ⚙ o en partida desde el menú Esc). Pestañas:
 //   General  — sensibilidad del ratón, invertir eje Y, campo de visión, contador de FPS, bloquear atajos del navegador;
 //   Audio    — volumen general, música, ambiente, efectos y cada tipo de efecto (armas, explosiones, jugador…);
-//   Gráficos — calidad automática / mínima / baja / media / alta (al momento, sin recargar) y WebGL o WebGPU (al recargar);
+//   Gráficos — calidad automática / mínima / baja / media / alta (al momento, sin recargar), límite de FPS, ajuste
+//              automático del rendimiento (core/frameGovernor.js) y WebGL o WebGPU (al recargar);
 //   Controles — tecla de cada acción (clic en la tecla y pulsar la nueva; Esc cancela).
 // Todo se guarda al momento en el navegador (core/settings.js).
 
@@ -85,6 +86,15 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
               ${Object.entries(QUALITY_LABEL).map(([id, l]) => `<option value="${id}">${l}</option>`).join('')}
             </select></label>
           <p class="set-note" data-quality-note></p>
+          <label class="set-row"><span>Límite de FPS</span>
+            <select data-k="fpsCap">
+              <option value="0">Sin límite</option><option value="30">30</option><option value="45">45</option><option value="60">60</option>
+            </select></label>
+          <label class="set-row"><span>Ajuste automático del rendimiento</span>
+            <input type="checkbox" data-k="autoPerf"></label>
+          <p class="set-note">El ajuste automático baja la resolución o el detalle lejano solo cuando faltan fotogramas, según
+            si el cuello es el procesador o la gráfica, y los recupera cuando sobra. Con un equipo justo, un límite de 30 o 45
+            FPS da un ritmo más parejo.</p>
           <label class="set-row"><span>Usar WebGL (recomendado)</span>
             <input type="checkbox" data-webgl></label>
           <p class="set-note" data-webgl-note></p>

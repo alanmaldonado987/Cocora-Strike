@@ -15,6 +15,7 @@ export const EMOTE_SUPPRESSED_LAYERS = Object.freeze([
   'deploy',
   'detonator',
   'drive',
+  'interact', // la mano izquierda hacia la puerta o el objeto al pulsar E (tpInteract.js)
   'look' // mirada libre de torso y cabeza: pesa (1 - emoteBlend)
 ]);
 const SUPPRESSED = new Set(EMOTE_SUPPRESSED_LAYERS);

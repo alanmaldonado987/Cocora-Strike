@@ -35,7 +35,7 @@ export const C2S = Object.freeze({
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
-  PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo }
+  PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo, seq?: último paso de entrada }
   // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
   VEHICLE_ENTER: 'vehicle_enter',
   VEHICLE_EXIT: 'vehicle_exit',
@@ -93,6 +93,8 @@ export const S2C = Object.freeze({
   AMMO_UPDATE: 'ammo_update',
   /** Vehículo destruido: explosión en (x, y, z); killerId = quien lo destruyó. */
   VEHICLE_DESTROYED: 'vehicle_destroyed',
+  /** Alguien empuja un vehículo volcado (cada aviso aceptado de mantener E): { vehicleId, playerId, done }. */
+  VEHICLE_FLIP_PUSH: 'vehicle_flip_push',
   HEAL_STARTED: 'heal_started',
   HEAL_CANCELLED: 'heal_cancelled',
   PLAYER_HEALED: 'player_healed',

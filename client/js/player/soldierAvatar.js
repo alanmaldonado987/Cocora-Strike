@@ -11,18 +11,20 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs } from '/shared/mapData.js';
 import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
-import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition } from './avatarPerf.js';
+import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
+import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
+import { setM2LegFold } from './m2Legs.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
-import { parseEmoteField } from '/shared/emotes.js';
+import { parseEmoteField, EMOTES } from '/shared/emotes.js';
 import { createSmokeFx } from './smokeFx.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, kickDeployProp, stepDeployProp } from './deployProps.js';
 import { lobElevationDeg } from '/shared/heavyFlight.js';
@@ -37,6 +39,7 @@ import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonato
 import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
 import { createTpHeal } from './tpHeal.js';
 import { emoteLayerTarget, emoteAllowsLayer, stepEmoteBlend } from './emoteLayers.js';
+import { createTpInteract, TP_STANCE } from './tpInteract.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -104,9 +107,12 @@ const RIFLE_HOLD = { x: -0.13, y: -0.18, z: 0.3 };
 /**
  * Armas largas que se llevan más cerca del cuerpo (y algo más altas, la culata en el hueco del hombro) para que la
  * izquierda llegue a su apoyo de verdad: la bomba de la escopeta y el guardamanos de la M249 quedan más adelante que en
- * el resto (con RIFLE_HOLD la mano se quedaba en el cajón o en la caja de munición).
+ * el resto (con RIFLE_HOLD la mano se quedaba en el cajón o en la caja de munición). La escopeta va 6 cm más pegada que
+ * la M249: su bomba queda ~10 cm más adelante que en una 870 de verdad y con 0.26 los dedos solo llegaban a su borde
+ * trasero con el brazo estirado del todo (mirando arriba, ni a eso); con 0.20 quedan sobre la bomba (medido en el arnés:
+ * dedos de z 0.344-0.364 a 0.387-0.408 del arma; la bomba va de 0.355 a 0.513) y la culata sigue en el hombro.
  */
-const RIFLE_HOLD_BY_WEAPON = { shotgun: { x: -0.13, y: -0.15, z: 0.26 }, lmg_m60: { x: -0.13, y: -0.15, z: 0.27 } };
+const RIFLE_HOLD_BY_WEAPON = { shotgun: { x: -0.13, y: -0.15, z: 0.2 }, lmg_m60: { x: -0.13, y: -0.15, z: 0.27 } };
 const HANDGUN_HOLD = { x: -0.04, y: -0.14, z: 0.48 };
 // Lanzacohetes al hombro: el tubo descansa sobre el hombro derecho, a la altura del cuello y al lado de la cabeza
 const ROCKET_HOLD = { x: -0.22, y: 0.06, z: 0.2 };
@@ -164,6 +170,9 @@ const REVIVE_BONES = Object.freeze(['Spine01', 'Spine02', 'neck', 'RightShoulder
 const _reviveSaved = REVIVE_BONES.map(() => new THREE.Quaternion());
 const _reviveGoal = new THREE.Vector3();
 const _reviveLeftQ = new THREE.Quaternion();
+/** Acercamiento del cuerpo al reanimar desde lejos (shared/revive.js), temporales. */
+const _shiftCur = { x: 0, z: 0 };
+const _shiftGoal = { x: 0, z: 0 };
 const HANDGUN_IDS = new Set(['pistol', 'revolver']);
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
@@ -724,7 +733,9 @@ export function createSoldierAvatar(
       o.material = o.material.clone();
       o.material.color.copy(tint);
       o.material.emissive = new THREE.Color(0x000000);
-      o.frustumCulled = false; // la caja de la malla con piel no sigue la animación
+      // La caja de la malla con piel no sigue la animación: esfera fija y holgada (avatarPerf.useAvatarCullSphere)
+      if (o.isSkinnedMesh) useAvatarCullSphere(o);
+      else o.frustumCulled = false;
       mats.push(o.material);
     }
   });
@@ -769,6 +780,8 @@ export function createSoldierAvatar(
   let reviveKit = false;
   // Curarse (tarea 20, tpHeal.js): guardar el arma, vendarse el antebrazo o abrir el botiquín y pincharse, con IK
   const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  // Gesto de la tecla E (tpInteract.js): la izquierda se estira hacia la puerta o el objeto y vuelve; y el mando del dron
+  const interact = createTpInteract({ root, bones, leftHand: bones.get('LeftHand'), rightHand: bones.get('RightHand') });
   const _healGrips = { right: 'cup', left: 'relaxed' };
   // Porro en la mano derecha durante ese gesto
   const cigarProp = createCigarProp();
@@ -897,6 +910,8 @@ export function createSoldierAvatar(
     reviveT: 0,
     reviveAt: null, // pecho del compañero en el mundo (setReviveTarget) o null: delante de las rodillas
     reviveYaw: 0, // giro del cuerpo hacia el compañero que se reanima (rad, sobre el de la raíz)
+    reviveShiftX: 0, // cuerpo acercado (solo a la vista) al compañero lejano que se reanima (m, marco del pivote de vuelo)
+    reviveShiftZ: 0,
     reviveReach: 0, // 0..1: la palma llega al pecho del compañero (con 0, de rodillas sin apretar)
     lookTorsoLean: 0, // inclinación hacia delante que ya puso la mirada en este fotograma (rad; tronco y cuello)
     lookHeadLean: 0,
@@ -1003,7 +1018,8 @@ export function createSoldierAvatar(
     // (emoteLayers.js: guardia, apoyo medido de la izquierda, M2 en brazos y mano de la recarga cuelgan de aimBlend)
     const emoteOn = Boolean(emoteSt.action);
     st.emoteBlend = stepEmoteBlend(st.emoteBlend, emoteOn, dt);
-    st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : m2Run ? 1 : st.choice.aim, emoteOn) - st.aimBlend) * k;
+    // (con el mando del dron en las manos, sin guardia de apuntado: tpInteract.js)
+    st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : m2Run ? 1 : st.choice.aim, emoteOn) * (interact.dronePiloting() ? 0 : 1) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
     // Montaje del arma emplazada al ritmo del servidor (DEPLOY_CONFIG.setupSec); al recogerla, rápido
@@ -1024,7 +1040,10 @@ export function createSoldierAvatar(
 
     // Posición vertical limpia (cero oscilación sinusoidal en el tronco durante el descenso)
     body.position.y = bodyBaseY;
-    body.position.z = 0;
+    // Reanimar desde lejos: el cuerpo de rodillas se acerca al compañero (solo a la vista, REVIVE_SHIFT_MAX)
+    stepReviveShift(dt);
+    body.position.x = st.reviveShiftX;
+    body.position.z = st.reviveShiftZ;
     // Reanimar: el cuerpo de rodillas gira, suave, hacia el compañero caído (su pecho delante de la cadera)
     const yawGoal = reviveYawGoal();
     st.reviveYaw += Math.atan2(Math.sin(yawGoal - st.reviveYaw), Math.cos(yawGoal - st.reviveYaw)) * Math.min(1, dt * REVIVE_TURN_RATE);
@@ -1228,6 +1247,9 @@ export function createSoldierAvatar(
       else weapon.position.set(0, 0, 0);
       // M2 llevada: cañón a nivel (el modelo lo tiene subido) y algo hacia abajo, girando en la empuñadura
       weapon.quaternion.copy(m2 ? _m2CarryQ : _qNone);
+      // Bípode plegado bajo el cañón; al emplazarla se abre en la primera mitad del montaje (luego se planta la del
+      // trípode, abierta hasta el suelo: deployProps.js) y al recogerla se vuelve a plegar
+      if (m2) setM2LegFold(weapon, 1 - Math.min(1, st.deployBlend / 0.5));
     }
     if (rightHand && armed && tpl.rightHandRel) {
       root.getWorldQuaternion(_qa);
@@ -1332,6 +1354,12 @@ export function createSoldierAvatar(
     // 6d) Curarse (tpHeal.js): las manos con la venda o el botiquín (de pie, agachado o cuerpo a tierra)
     const healGrips = heal.apply(st.choice.node === SOLDIER_NODES.prone, _healGrips);
 
+    // 6e) Gesto de la tecla E (tpInteract.js): la izquierda hacia la puerta o el objeto a la altura de la postura (no
+    // bailando, curándose, cuerpo a tierra ni corriendo); manejando un dron, el mando en las dos manos
+    const stance = st.choice.node === SOLDIER_NODES.prone ? TP_STANCE.prone : st.choice.node === SOLDIER_NODES.crouch ? TP_STANCE.crouch : TP_STANCE.stand;
+    const interactW = interact.apply(emoteAllowsLayer('interact', emoteOn) && !healGrips && st.state === PLAYER_STATE.GROUND, stance, st.interactSpeed || 0);
+    const droneHands = interact.dronePiloting();
+
     // 7) Dedos cerrados sobre lo que sostiene cada mano
     if (handRigR || handRigL) {
       const deployKind = deployWeapon && st.deployBlend > 0.5 ? WEAPONS[deployWeapon].deploy : null;
@@ -1345,8 +1373,8 @@ export function createSoldierAvatar(
         holdingRound: deployHands.roundVisible
       });
       // Porro del gesto en la derecha: dedos medio cerrados sobre él (el clip no trae dedos)
-      applyHandGrip(handRigR, GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
-      applyHandGrip(handRigL, GRIP_POSES[grips.left], dt);
+      applyHandGrip(handRigR, droneHands ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
+      applyHandGrip(handRigL, GRIP_POSES[droneHands ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
     }
 
     // 8) Conductor: manos en los mandos del vehículo (lo último: nada las mueve después)
@@ -1686,12 +1714,36 @@ export function createSoldierAvatar(
     protractToReach(bones, 'Right', rightHand, wrist, REVIVE_PROTRACT);
   }
 
-  /** Giro del cuerpo (rad, sobre la raíz) para quedar de cara al pecho del compañero que se reanima, o 0. */
+  /**
+   * Giro del cuerpo (rad, sobre la raíz) para quedar de cara al pecho del compañero que se reanima, o 0 (desde donde
+   * está el cuerpo: acercado con stepReviveShift).
+   */
   function reviveYawGoal() {
     if (!st.reviving || !st.reviveAt || !emoteAllowsLayer('reviveTurn', Boolean(emoteSt.action))) return 0;
     root.updateWorldMatrix(true, false);
     root.worldToLocal(_reviveGoal.copy(st.reviveAt));
-    return reviveYawFor(_reviveGoal.x, _reviveGoal.z, REVIVE_HIP_SIDE);
+    return reviveYawFor(_reviveGoal.x - st.reviveShiftX, _reviveGoal.z - st.reviveShiftZ, REVIVE_HIP_SIDE);
+  }
+
+  /**
+   * Reanimar desde lejos: acerca (suave) el cuerpo de rodillas hacia el pecho del compañero lo que haga falta para que
+   * la mano llegue, como mucho REVIVE_SHIFT_MAX m (shared/revive.js: el servidor mueve igual su caja de impacto); sin
+   * reanimar (o bailando), vuelve a la raíz. Muerto o fuera del suelo, a 0 de golpe (un cuerpo no se desliza).
+   * @param {number} dt
+   */
+  function stepReviveShift(dt) {
+    const grounded = st.state === PLAYER_STATE.GROUND && st.choice?.clip !== SOLDIER_CLIPS.dead;
+    _shiftGoal.x = _shiftGoal.z = 0;
+    if (grounded && st.reviving && st.reviveAt && emoteAllowsLayer('reviveTurn', Boolean(emoteSt.action))) {
+      flight.updateWorldMatrix(true, false);
+      flight.worldToLocal(_reviveGoal.copy(st.reviveAt));
+      reviveShiftGoal(0, 0, _reviveGoal.x, _reviveGoal.z, _shiftGoal);
+    }
+    _shiftCur.x = st.reviveShiftX;
+    _shiftCur.z = st.reviveShiftZ;
+    stepReviveShiftToward(_shiftCur, _shiftGoal, dt, grounded);
+    st.reviveShiftX = _shiftCur.x;
+    st.reviveShiftZ = _shiftCur.z;
   }
 
   function applyDetonatorGesture() {
@@ -1839,6 +1891,7 @@ export function createSoldierAvatar(
       mixer.uncacheRoot(body);
       releaseFingerHands(gloves); // geometría de las manos compartida (handModel.js): se suelta, no se libera aquí
       heal.dispose(); // venda, rollo, estuche e inyector: geometrías y materiales compartidos (healProps.js)
+      interact.dispose(); // mando del dron (propio de este avatar)
       // Detonador: geometría y materiales de la plantilla compartidos; el testigo es propio de la copia
       if (detMesh) disposeExplosiveModel(detMesh);
       deps.disposeParachute?.(parachute);
@@ -1960,6 +2013,14 @@ export function createSoldierAvatar(
     /** Al cortarse la curación, lo que dijo el servidor: true curó, false la cortó sin gastar el objeto (tpHeal.js). */
     setHealDone(done) {
       heal.setServerDone(done);
+    },
+    /** Gesto de la tecla E en tercera persona (tpInteract.js: 'door' | 'flip' | 'loot' | 'gift' | 'crate'). */
+    playInteract(kind) {
+      interact.play(kind);
+    },
+    /** Maneja un dron (snapshot 'drone', o el propio): el mando en las manos y el arma guardada (tpInteract.js). */
+    setDroneControl(on) {
+      interact.setDrone(on);
     },
     /** Quita la venda puesta (partida nueva, reaparecer; al morir se quita sola). */
     clearBandage() {
@@ -2133,6 +2194,25 @@ export function createSoldierAvatar(
       emoteSt.action = action;
       emoteSt.left = emoteSt.def.loop ? Infinity : emoteSt.def.seconds;
     },
+    /**
+     * El avatar deja de animarse (oculto: muerto sin cuerpo tendido, en la sala, fuera de la bodega del avión): lo que
+     * quedaba del gesto se quita ya, sin fundido. El humo está en el mundo y solo se desvanece al animar (se quedaría
+     * quieto en el aire), y el peso del gesto (emoteBlend) guardaría el arma al volver a verse. Al volver, quien lo
+     * anima vuelve a dar el gesto con setEmote (el del servidor): `key` se olvida para que empiece de nuevo.
+     */
+    suspend() {
+      smoke?.clear();
+      for (const def of EMOTES) actions.get(def.clip)?.stop();
+      emoteSt.action = null;
+      emoteSt.def = null;
+      emoteSt.key = '';
+      emoteSt.left = 0;
+      st.emoteBlend = 0;
+      // El cuerpo acercado al reanimar, en su sitio (stepReviveShift)
+      st.reviveShiftX = st.reviveShiftZ = 0;
+      cigarProp.visible = false;
+      if (cigarProp.userData.ember) cigarProp.userData.ember.visible = false;
+    },
     /** Id del gesto que se está viendo (o null). */
     get emoteId() {
       return emoteSt.action ? emoteSt.def.id : null;
@@ -2169,12 +2249,17 @@ export function createSoldierAvatar(
         heal.setRevive(reviveKit);
       }
       heal.step(dt, healing && !reviving && healAllowed, st.choice?.clip === SOLDIER_CLIPS.dead, healDurationMs(heal.item()) / 1000); // (cada objeto la suya)
+      if (state !== PLAYER_STATE.GROUND || st.choice?.clip === SOLDIER_CLIPS.dead) interact.cancel();
+      interact.step(dt);
+      st.interactSpeed = horizSpeed ?? 0;
       // Conduciendo, las manos van en los mandos: el arma, guardada. Bailando (gesto), también: las manos son del clip, y
       // al terminar vuelve cuando los brazos ya salen del baile (emoteBlend), no en la mano aún bailando
       const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
       const emoteHides = Boolean(emoteSt.action) || st.emoteBlend > EMOTE_WEAPON_BACK_AT;
+      // Con el mando del dron en las manos (tpInteract.js) el arma también va guardada
+      const droneHands = interact.dronePiloting();
       weaponMount.visible =
-        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
+        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
       // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
       const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
       // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)

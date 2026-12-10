@@ -19,7 +19,7 @@ import {
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
 import { buildCorniceRingGeometry } from './corniceGeometry.js';
 import { buildHouseInteriorArchitecture } from './cocoraInteriors.js';
-import { createCocoraModel } from './cocoraAssets.js';
+import { createEraModel } from './eventModels.js';
 import { buildFittedWindowGroup, getLoadedDoorPrototypes } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
 import { DoorBatcher } from './doorBatch.js';
@@ -888,7 +888,8 @@ export const structureMethods = {
     this.eraModels = [];
     const castEraShadows = !this.qualityPreset?.lowDetail;
     for (const e of map.eraStructures || []) {
-      const model = createCocoraModel(`era_${e.key}`);
+      // El árbol de Navidad y los puentes de madera salen fundidos por material (eventModels.js)
+      const model = createEraModel(e.key);
       if (!model) continue;
       model.position.set(e.x, e.y, e.z);
       model.rotation.y = e.rotY;

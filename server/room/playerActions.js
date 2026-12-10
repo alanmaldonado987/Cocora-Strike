@@ -26,7 +26,7 @@ import {
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { S2C } from '../../shared/protocol.js';
-import { getEmote, EMOTE_CANCEL_SPEED, emoteBlocker } from '../../shared/emotes.js';
+import { getEmote, EMOTE_CANCEL_SPEED, EMOTE_START_GRACE_MS, EMOTE_PENDING_MAX_MS, emoteBlocker } from '../../shared/emotes.js';
 import { planReload } from '../../shared/reloadPlan.js';
 import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
@@ -42,8 +42,27 @@ const STEPS_PER_TICK = Math.round(TICK_DT / SIM_DT);
 const STEP_CREDIT_MAX = STEPS_PER_TICK * 3;
 /** Por encima de este margen (~150 ms) se drena un paso extra por tick. */
 const INPUT_QUEUE_CATCHUP = STEPS_PER_TICK * 3;
-/** Tamaño máximo de la cola (~0,5 s de pasos). */
-const INPUT_QUEUE_MAX = 30;
+/**
+ * Tamaño máximo de la cola (~1 s de pasos). A 4-5 FPS el cliente manda 15-16 pasos por fotograma (core/loop.js) y el
+ * Wi-Fi puede juntar varios paquetes: con 30 se tiraban pasos buenos y el jugador rebotaba.
+ */
+export const INPUT_QUEUE_MAX = 60;
+/**
+ * Tiempo real (pasos) que el crédito no pudo guardar mientras no llegaban pasos (atasco del Wi-Fi): con la cola cargada
+ * se gasta a BURST_EXTRA_PER_TICK pasos extra por tick, y así una ráfaga de 1 s se vacía en ~0.5 s en vez de ~2.5 s
+ * (los demás veían al jugador con hasta 1 s de retraso). Solo se llena con tiempo en que el cliente NO mandó pasos:
+ * enviando de más de forma sostenida nunca se llena y el consumo sigue en STEPS_PER_TICK + 1 por tick, como antes.
+ */
+export const STEP_BANK_MAX = INPUT_QUEUE_MAX - STEP_CREDIT_MAX;
+export const BURST_EXTRA_PER_TICK = 3;
+
+/** Crédito del tick (tiempo real): lo que pasa del tope del crédito se guarda en el banco de ráfagas. */
+function tickCredit(p) {
+  const c = (p.stepCredit || 0) + STEPS_PER_TICK;
+  if (c <= STEP_CREDIT_MAX) return c;
+  p.stepBank = Math.min(STEP_BANK_MAX, (p.stepBank || 0) + c - STEP_CREDIT_MAX);
+  return STEP_CREDIT_MAX;
+}
 
 export const playerActionsMethods = {
   /** Abandonar la partida (menú Esc): el jugador queda eliminado como si hubiera caído y pasa a espectador. */
@@ -167,9 +186,10 @@ export const playerActionsMethods = {
    */
   /**
    * Gesto (baile): de pie en el suelo y vivo; null lo corta. Se guarda como "id#n" para que repetir el mismo gesto
-   * cambie el campo y los demás lo reinicien.
+   * cambie el campo y los demás lo reinicien. `seq`: último paso de entrada del cliente al pedirlo (shared/emotes.js):
+   * hasta simularlo, la petición espera (updateEmote) y entonces se decide una vez con el estado que tenía el cliente.
    */
-  handleEmote(socketId, id) {
+  handleEmote(socketId, id, seq) {
     const p = this.players.get(socketId);
     if (!p) return;
     if (id === null) {
@@ -180,27 +200,69 @@ export const playerActionsMethods = {
     if (!emote || p.isBot) return;
     // En la sala de espera se baila junto a los demás (lo ven todos en la vitrina del lobby)
     const inLobby = this.phase === GAME_PHASE.LOBBY;
-    // En partida, la misma regla que el cliente (shared/emotes.js emoteBlocker): ni curándose, ni reanimando, ni
-    // recargando, ni con el arma emplazada... se rechaza (la curación no se corta por empezar un baile)
-    if (!inLobby && (this.phase !== GAME_PHASE.PLAYING || this.emoteBlockerOf(p, Date.now()))) return;
-    p.emoteSeq = ((p.emoteSeq || 0) + 1) % 1000;
-    p.emote = `${emote.id}#${p.emoteSeq}`;
-    p.emoteUntil = emote.loop ? Infinity : Date.now() + emote.seconds * 1000;
+    const now = Date.now();
+    if (!inLobby) {
+      if (this.phase !== GAME_PHASE.PLAYING) return;
+      // En partida, la misma regla que el cliente (shared/emotes.js emoteBlocker): ni curándose, ni reanimando, ni
+      // recargando, ni con el arma emplazada... (la curación no se corta por empezar un baile). El cliente lo comprobó
+      // con su estado, que va por delante: se decide cuando el servidor haya simulado hasta su paso `seq`
+      if (Number.isFinite(seq) && seq > (p.lastProcessedSeq || 0)) {
+        p.emotePending = { id: emote.id, seq, until: now + EMOTE_PENDING_MAX_MS };
+        return;
+      }
+      if (this.emoteBlockerOf(p, now)) {
+        // Ya simulado: se decide ahora (rechazado). Clientes sin `seq`: se espera EMOTE_START_GRACE_MS, como antes
+        p.emotePending = Number.isFinite(seq) ? null : { id: emote.id, seq: null, until: now + EMOTE_START_GRACE_MS };
+        return;
+      }
+      // Ya simulado pero aún frenando (soltó W corriendo): espera a que pare (updateEmote), no empieza para cortarse
+      if (Number.isFinite(seq) && Math.hypot(p.vx || 0, p.vz || 0) > EMOTE_CANCEL_SPEED) {
+        p.emotePending = { id: emote.id, seq, until: now + EMOTE_PENDING_MAX_MS };
+        return;
+      }
+    }
+    this.beginEmote(p, emote, now);
     if (inLobby) this.broadcastLobbyState();
   },
 
-  /** Corta el gesto en curso (moverse, disparar, recibir daño, morir, dejar el suelo). */
+  /** Empieza el gesto `emote` (definición de shared/emotes.js) en el servidor. */
+  beginEmote(p, emote, now) {
+    p.emotePending = null;
+    p.emoteSeq = ((p.emoteSeq || 0) + 1) % 1000;
+    p.emote = `${emote.id}#${p.emoteSeq}`;
+    p.emoteUntil = emote.loop ? Infinity : now + emote.seconds * 1000;
+  },
+
+  /** Corta el gesto en curso (moverse, disparar, recibir daño, morir, dejar el suelo) y el que estaba en espera. */
   stopEmote(p) {
     const had = Boolean(p.emote);
     p.emote = '';
     p.emoteUntil = 0;
+    p.emotePending = null;
     if (had && this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
   },
 
-  /** Cada tick: el gesto termina solo (los que no se repiten) o se corta si el jugador ya no puede hacerlo. */
+  /**
+   * Cada tick (tras simular los pasos de entrada): el gesto en espera se decide en cuanto el servidor ha simulado el paso
+   * con que se pidió (una vez: empieza o se descarta; si aún frena de moverse, espera a que pare) y se descarta al pasar
+   * su tope de seguridad; el gesto en curso termina solo (los que no se repiten) o se corta si el jugador ya no puede
+   * hacerlo. El cliente ve la decisión en el snapshot (emoteServerVerdict, con lastSeq).
+   */
   updateEmote(p, now) {
-    if (!p.emote) return;
     const moving = Math.hypot(p.vx || 0, p.vz || 0) > EMOTE_CANCEL_SPEED;
+    const pending = p.emotePending;
+    if (pending) {
+      if (now > pending.until) p.emotePending = null;
+      else if (pending.seq === null) {
+        // Cliente anterior (sin seq): espera corta a que deje de impedirlo algo
+        if (moving) p.emotePending = null;
+        else if (!this.emoteBlockerOf(p, now)) this.beginEmote(p, getEmote(pending.id), now);
+      } else if ((p.lastProcessedSeq || 0) >= pending.seq && !moving) {
+        if (this.emoteBlockerOf(p, now)) p.emotePending = null;
+        else this.beginEmote(p, getEmote(pending.id), now);
+      }
+    }
+    if (!p.emote) return;
     if (now >= p.emoteUntil || moving || this.emoteBlockerOf(p, now)) this.stopEmote(p);
   },
 
@@ -256,15 +318,23 @@ export const playerActionsMethods = {
     const queue = p.inputQueue;
     if (!queue || queue.length === 0) {
       // Sin pasos: el crédito se guarda (máx. 2 ticks) para el siguiente paquete que llegue tarde
-      p.stepCredit = Math.min(STEP_CREDIT_MAX, (p.stepCredit || 0) + STEPS_PER_TICK);
+      p.stepCredit = tickCredit(p);
       return;
     }
     if (!p.alive || p.state === PLAYER_STATE.PLANE) {
       queue.length = 0;
       return;
     }
-    let credit = Math.min(STEP_CREDIT_MAX, (p.stepCredit || 0) + STEPS_PER_TICK);
-    if (queue.length > INPUT_QUEUE_CATCHUP) credit += 1;
+    let credit = tickCredit(p);
+    if (queue.length > INPUT_QUEUE_CATCHUP) {
+      credit += 1;
+      // Ráfaga tras un atasco: se gasta el tiempo guardado (nunca más del que se dejó de usar)
+      const extra = Math.min(BURST_EXTRA_PER_TICK, Math.floor(p.stepBank || 0), queue.length - Math.floor(credit));
+      if (extra > 0) {
+        credit += extra;
+        p.stepBank -= extra;
+      }
+    }
     const n = Math.min(queue.length, Math.floor(credit));
     p.stepCredit = credit - n;
 
@@ -336,7 +406,7 @@ export const playerActionsMethods = {
     // Táctica o en vacío, revólver o cartucho a cartucho (shared/reloadPlan.js): cuánto dura y cuándo entra la munición
     const now = Date.now();
     const plan = planReload(p.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
-    if (p.emote) this.stopEmote(p); // recargar corta el baile (como disparar)
+    if (p.emote || p.emotePending) this.stopEmote(p); // recargar corta el baile (como disparar; y el pedido)
     p.reloadingUntil = now + plan.durationMs;
     p.reloadWeapon = p.equipped;
     p.reloadKind = plan.kind;
@@ -406,10 +476,23 @@ export const playerActionsMethods = {
     return true;
   },
 
+  /**
+   * Resultado de la curación que acaba (campo frío healEnd del snapshot: "done#n" curó, "cancel#n" se cortó sin gastar
+   * el objeto; n cambia en cada una). Los demás lo usan para la venda de su avatar (client healTimeline.remoteHealDone):
+   * deducirlo de la vida y las curas fallaba si el objeto bajaba por otra causa o isHealing caía antes que el cambio.
+   * @param {any} p
+   * @param {'done' | 'cancel'} result
+   */
+  noteHealEnd(p, result) {
+    p.healEndSeq = ((p.healEndSeq || 0) + 1) % 1000;
+    p.healEnd = `${result}#${p.healEndSeq}`;
+  },
+
   cancelHealForPlayer(p) {
     if (!p || p.healingUntil <= 0) return;
     p.healingUntil = 0;
     p.healingItem = null;
+    this.noteHealEnd(p, 'cancel');
     if (!p.isBot) {
       this.io.to(p.id).emit(S2C.HEAL_CANCELLED, { playerId: p.id });
     }
@@ -437,7 +520,7 @@ export const playerActionsMethods = {
     }
     if (!chosen) return;
 
-    if (p.emote) this.stopEmote(p); // curarse corta el baile (como disparar)
+    if (p.emote || p.emotePending) this.stopEmote(p); // curarse corta el baile (como disparar; y el pedido)
     p.isSliding = false;
     p.reloadingUntil = 0;
     p.reloadWeapon = null;

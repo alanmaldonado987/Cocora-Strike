@@ -104,6 +104,36 @@ export const lightMethods = {
     this.foliageStreamTimer = 0; // reevaluar el streaming ya
   },
 
+  /**
+   * Alivio de rendimiento en partida (core/perfRelief.js: reliefSettings). Nada de esto recompila shaders: la
+   * resolución del mapa de sombras (el sol sigue proyectando sombra), el radio del pasto, la distancia del botín, el
+   * nivel de detalle de la animación y la sombra de soldados y piezas sueltas (castShadow no entra en la clave de
+   * programa; receiveShadow sí, por eso no se toca).
+   * @param {ReturnType<typeof import('../core/perfRelief.js').reliefSettings>} s
+   */
+  applyPerfRelief(s) {
+    if (!s) return;
+    this.perfReliefLevel = s.level;
+    if (this.sunLight?.castShadow && s.shadowMapSize > 0) this.applyShadowQuality(s.shadowMapSize);
+    this.lootVisibleDistance = s.lootDistance;
+    this.animLodScale = s.animLodScale;
+    this.avatarShadowScale = s.avatarShadowScale;
+    const isLow = Boolean(this.qualityPreset?.lowDetail);
+    if (this.groundCover?.group) {
+      this.groundCover.radiusCap = s.grassRadiusCap ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
+      this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
+    }
+    if (this.structuresGroup) {
+      const relieved = s.level > 0;
+      this.structuresGroup.traverse((o) => {
+        if (!o.isMesh || !o.userData.keepSeparate) return;
+        if (o.userData.baseCastShadow === undefined) o.userData.baseCastShadow = o.castShadow;
+        o.castShadow = !isLow && !relieved && o.userData.baseCastShadow;
+      });
+    }
+    this.foliageStreamTimer = 0;
+  },
+
   resetMapLightAnchors() {
     this.lightAnchors = this.lightAnchors.filter((a) => a.userData.light.persistent);
     for (const slot of this.pointLightSlots) {

@@ -42,7 +42,7 @@ conservan además el relieve y el metal/rugosidad del pack (`--pbr`, 256-1024 px
 | `rpg7` (lanzacohetes alternativo) | [Guns Asset Pack](https://styloo.itch.io/guns-asset-pack), vía [zees-games/fc-weapons](https://github.com/zees-games/fc-weapons) | Styloo | CC0 | Reimportado |
 | `javelin` | Generado con Meshy para este proyecto | — | según plan de Meshy | Ver el estado de la licencia de Meshy arriba |
 | `knife_tactical` (Cuchillo táctico), `knife_combat` (Cuchillo de combate) | "knife Animated" ([Sketchfab](https://sketchfab.com/3d-models/knife-animated-f3140db917cc43389c14b5b2536c1dc8)) y "knife animated" ([Sketchfab](https://sketchfab.com/3d-models/knife-animated-e5db6b73878f4123baa48cea6d9af84c)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Solo el cuchillo de cada pack de primera persona (`tools/import_fp_pack.mjs`, `melee.export`): hoja hacia +Z con el filo abajo, en metros, texturas a 512 px; para tercera persona, botín y armería (en la mano se usa su pack, ver "Primera persona") |
-| `m2_50cal`, `mortar_60mm`, `tatuco` | CocoraStrike (daycoder-dc), generados con Meshy | daycoder-dc | sin licencia declarada | Ver el estado de la licencia arriba |
+| `m2_50cal`, `mortar_60mm`, `tatuco` | CocoraStrike (daycoder-dc), generados con Meshy | daycoder-dc | sin licencia declarada | Ver el estado de la licencia arriba. `m2_50cal`: las dos patas del bípode van en nodos aparte (`tools/split_m2_legs.mjs`, mismos vértices y textura) para plegarlas al llevarla |
 
 ## Miras y silenciador (`attachments/`)
 

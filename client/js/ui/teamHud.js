@@ -8,8 +8,13 @@ import { TEAMS, isTeamId } from '/shared/teamMode.js';
 import { escapeHtml } from './elements.js';
 import { keyHint } from '../core/settings.js';
 
-/** Distancia (m) a la que se ofrece revivir: un poco menos que la del servidor (2,6 m) por la latencia. */
-export const CLIENT_REVIVE_RANGE = 2.3;
+/**
+ * Distancia (m) a la que se ofrece revivir: menos que la del servidor (2,6 m, que deja margen a la latencia) para que
+ * la mano de quien reanima llegue al pecho del caído (a ~0.25 m de su raíz) con el cuerpo acercado como mucho
+ * REVIVE_SHIFT_MAX (shared/revive.js; el servidor mueve igual la caja de impacto): llega hasta ~1.87 m de la raíz al
+ * pecho (medido en el arnés, reviveTpSeq). Antes era 2,3 m y desde ahí se quedaba de rodillas sin tocarlo.
+ */
+export const CLIENT_REVIVE_RANGE = 1.6;
 const ALLY_TAG_MAX_DIST = 140;
 
 const _v = new THREE.Vector3();
@@ -173,6 +178,14 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     return true;
   }
 
+  /** display y clase del marcador solo si cambian. */
+  function setDisplay(el, v) {
+    if (el._display !== v) el.style.display = el._display = v;
+  }
+  function setClass(el, v) {
+    if (el._class !== v) el.className = el._class = v;
+  }
+
   function update() {
     if (!active) return;
     const players = getPlayers() || {};
@@ -214,20 +227,22 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       const el = marker(p.id);
       seen.add(p.id);
       if (!place(el, pos.x, pos.y + (p.alive ? 2.25 : 0.9), pos.z)) {
-        el.style.display = 'none';
+        setDisplay(el, 'none');
         continue;
       }
-      el.style.display = '';
-      el.style.setProperty('--tm-c', TEAMS[t].color);
+      // En cada fotograma solo cambia la posición (place): lo demás se escribe al cambiar (cada escritura del estilo o de
+      // la clase invalidaba el estilo del marcador aunque fuera el mismo valor)
+      setDisplay(el, '');
+      if (el._color !== TEAMS[t].color) el.style.setProperty('--tm-c', (el._color = TEAMS[t].color));
       if (p.alive) {
-        el.className = 'tm-marker tm-marker-ally';
+        setClass(el, 'tm-marker tm-marker-ally');
         // Nombre, vida y una flecha del color del bando: se distingue de un rival (placa roja) a cualquier distancia
         const html = `<span>${escapeHtml(p.name)}</span><i style="width:${Math.max(0, Math.min(100, (p.hp / (p.maxHp || 100)) * 100))}%"></i><u>▼</u>`;
         if (el._html !== html) el.innerHTML = el._html = html;
       } else {
         const rv = revives.get(p.id);
         const prog = rv ? Math.min(1, (now - rv.start) / rv.ms) : 0;
-        el.className = `tm-marker tm-marker-down${near?.id === p.id ? ' tm-near' : ''}`;
+        setClass(el, `tm-marker tm-marker-down${near?.id === p.id ? ' tm-near' : ''}`);
         const label = rv ? 'Reviviendo…' : near?.id === p.id ? `Mantén ${keyHint('interact')} para revivir` : `${Math.round(d)} m`;
         const html = `<b>✚</b><span>${escapeHtml(p.name)}</span><em>${label}</em><i style="width:${(prog * 100).toFixed(0)}%"></i>`;
         if (el._html !== html) el.innerHTML = el._html = html;

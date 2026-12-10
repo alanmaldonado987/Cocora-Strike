@@ -114,16 +114,16 @@ test('servidor: curarse, recargar, reanimar, subirse a un vehículo o el detonad
 
 test('servidor: el detonador y subirse al vehículo cortan el baile al pedirse', () => {
   const src = fs.readFileSync(new URL('../server/room/placedExplosives.js', import.meta.url), 'utf8');
-  assert.match(src, /handleDetonate[\s\S]*?if \(p\.emote\) this\.stopEmote\?\.\(p\);[\s\S]*?detonateChargesOf/);
+  assert.match(src, /handleDetonate[\s\S]*?if \(p\.emote \|\| p\.emotePending\) this\.stopEmote\?\.\(p\);[\s\S]*?detonateChargesOf/);
   const veh = fs.readFileSync(new URL('../server/room/vehicles.js', import.meta.url), 'utf8');
-  assert.match(veh, /handleVehicleEnter[\s\S]*?if \(p\.emote\) this\.stopEmote\?\.\(p\);[\s\S]*?placeInSeat/);
+  assert.match(veh, /handleVehicleEnter[\s\S]*?if \(p\.emote \|\| p\.emotePending\) this\.stopEmote\?\.\(p\);[\s\S]*?placeInSeat/);
   const teams = fs.readFileSync(new URL('../server/room/teams.js', import.meta.url), 'utf8');
-  assert.match(teams, /startRevive[\s\S]*?if \(reviver\.emote\) this\.stopEmote\(reviver\);/);
+  assert.match(teams, /startRevive[\s\S]*?if \(reviver\.emote \|\| reviver\.emotePending\) this\.stopEmote\(reviver\);/);
 });
 
 test('cliente: la misma regla (emoteBlocker) y cada acción con las manos llama a interruptEmote', () => {
   const emotes = read('player/emotes.js');
-  assert.match(emotes, /canEmote\(\) \{[\s\S]*?emoteBlocker\(\{[\s\S]*?healing: this\.isHealing[\s\S]*?reviving: this\.isReviving[\s\S]*?mounted: this\.isMountFp/);
+  assert.match(emotes, /canEmote\(motion = true\) \{[\s\S]*?emoteBlocker\(\{[\s\S]*?healing: this\.isHealing[\s\S]*?reviving: this\.isReviving[\s\S]*?mounted: this\.isMountFp/);
   assert.match(read('player/weapons.js'), /tryReload\(\) \{[\s\S]*?this\.interruptEmote\?\.\(\);[\s\S]*?this\.reloading = true;/);
   assert.match(read('player/controller.js'), /tryRequestHeal\([^)]*\) \{[\s\S]*?this\.interruptEmote\?\.\(\);/);
   const grenade = read('player/grenadeThrow.js');

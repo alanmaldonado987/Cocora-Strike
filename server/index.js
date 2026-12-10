@@ -8,6 +8,7 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs/promises';
 import { fileURLToPath } from 'url';
+import { monitorEventLoopDelay } from 'perf_hooks';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
 import { RateLimiter, sanitizers } from './validation.js';
@@ -48,8 +49,11 @@ const server = http.createServer(app);
 // socket y los paquetes perdidos; mientras tanto el jugador sigue en la sala (ver 'disconnect' más abajo).
 // perMessageDeflate apagado: los world_tick ya van comprimidos en binario y deflate solo añadía latencia y CPU.
 const RECONNECT_GRACE_MS = 15000;
+// Transportes: el cliente entra directo por WebSocket (client/js/net/socketTransport.js); el sondeo HTTP queda solo como
+// respaldo para una red que no deje pasar WebSocket (con sondeo las instantáneas llegaban a ráfagas).
 const io = new Server(server, {
   cors: { origin: '*' },
+  transports: ['websocket', 'polling'],
   perMessageDeflate: false,
   connectionStateRecovery: { maxDisconnectionDuration: RECONNECT_GRACE_MS, skipMiddlewares: true }
 });
@@ -99,16 +103,30 @@ app.get('/api/next-seed', (_req, res) => {
   res.json({ seed: room.nextSeed });
 });
 
-app.get('/health', (_req, res) => {
+// Retraso del bucle de eventos (GC, disco, CPU que se lleva el navegador en el mismo portátil): /health?perf
+const loopDelay = monitorEventLoopDelay({ resolution: 10 });
+loopDelay.enable();
+
+app.get('/health', (req, res) => {
   const lanList = getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`);
-  res.json({
+  const body = {
     status: 'ok',
     phase: room.phase,
     players: room.players.size,
     botDifficulty: room.botDifficulty,
     lanUrls: lanList,
     buildId: BUILD_ID
-  });
+  };
+  // ?perf: duración y retraso del tick (últimos 60 s) y retraso del bucle de eventos (desde el último ?perf=reset)
+  if (req.query.perf !== undefined) {
+    const ms = (ns) => +(ns / 1e6).toFixed(2);
+    body.perf = {
+      tick: room.tickStats.snapshot(),
+      eventLoopMs: { p50: ms(loopDelay.percentile(50)), p95: ms(loopDelay.percentile(95)), max: ms(loopDelay.max) }
+    };
+    if (req.query.perf === 'reset') loopDelay.reset();
+  }
+  res.json(body);
 });
 
 io.on('connection', (socket) => {
@@ -188,7 +206,7 @@ io.on('connection', (socket) => {
   // Práctica: traer los muñecos de tiro delante del jugador
   on(C2S.PRACTICE_DUMMIES_HERE, () => room.handlePracticeDummiesHere(socket.id));
   // Gestos (bailes): empezar uno o cortarlo
-  on(C2S.PLAYER_EMOTE, (data) => room.handleEmote(socket.id, data?.id ?? null));
+  on(C2S.PLAYER_EMOTE, (data) => room.handleEmote(socket.id, data?.id ?? null, data?.seq));
   // Modo Equipos: elegir bando, el anfitrión mueve a otros y configura; mantener E junto a un aliado caído
   on(C2S.SET_TEAM, ({ team }) => room.setPlayerTeam(socket.id, team));
   on(C2S.MOVE_TEAM, ({ targetId, team }) => room.moveToTeam(socket.id, targetId, team));

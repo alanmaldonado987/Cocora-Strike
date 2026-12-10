@@ -12,7 +12,7 @@ import { WATER_LEVEL, GRID_SIZE, WORLD_HALF, SURFACE } from '/shared/mapData.js'
  * @param {() => object|null} deps.getStormState estado actual de la tormenta
  * @param {() => object|null} deps.getPlaneState estado actual del avión
  */
-export function createMinimap({ canvas, world, localPlayer, getStormState, getPlaneState, getAirdrops = null }) {
+export function createMinimap({ canvas, world, localPlayer, getStormState, getPlaneState, getAirdrops = null, getPings = null }) {
   const ui = { minimapCanvas: canvas };
   const minimapBg = document.createElement('canvas');
   minimapBg.width = 176;
@@ -144,6 +144,24 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
       minimapCtx.beginPath();
       minimapCtx.arc(px, pz, 4, 0, Math.PI * 2);
       minimapCtx.fill();
+    }
+
+    // Marcas (shared/pings.js): rombo del color de la marca
+    const pings = getPings?.();
+    if (pings?.length) {
+      for (const pg of pings) {
+        const px = toMapCoord(pg.x);
+        const pz = toMapCoord(pg.z);
+        minimapCtx.save();
+        minimapCtx.translate(px, pz);
+        minimapCtx.rotate(Math.PI / 4);
+        minimapCtx.fillStyle = pg.color;
+        minimapCtx.strokeStyle = '#111';
+        minimapCtx.lineWidth = 1.5;
+        minimapCtx.fillRect(-4, -4, 8, 8);
+        minimapCtx.strokeRect(-4, -4, 8, 8);
+        minimapCtx.restore();
+      }
     }
 
     // Paquete de suministros: punto de caída (cuadro verde que parpadea), cajas en tierra sin vaciar y el C-130

@@ -258,10 +258,21 @@ export const botsMethods = {
       return;
     }
 
+    // Conduciendo (o de pasajero): botTactics.js
+    if (bot.state === PLAYER_STATE.VEHICLE) {
+      this.updateBotDriving(bot, dt, now, allParticipants);
+      return;
+    }
+
     if (bot.healingUntil <= 0 && bot.onGround) {
       // Consultar puertas cercanas mediante la grilla espacial (tag === 'door') en vez de iterar doorsById completo
       this.openNearbyClosedDoorsForEntity(bot);
-      if (bot.hp < 60 && bot.medkits > 0) {
+      const wantsHeal = (bot.hp < 60 && bot.medkits > 0) || (bot.hp < 75 && bot.bandages > 0);
+      // Con un enemigo visto hace poco, primero a cubierto (botTactics.js: ai.coverGoal); mientras, no se cura
+      const readyToHeal = wantsHeal && this.botReadyToHeal(bot, now);
+      if (!readyToHeal) {
+        if (!wantsHeal) ai.coverGoal = null;
+      } else if (bot.hp < 60 && bot.medkits > 0) {
         bot.healingItem = 'medkit';
         bot.healingUntil = now + healDurationMs('medkit');
       } else if (bot.hp < 75 && bot.bandages > 0) {
@@ -316,6 +327,11 @@ export const botsMethods = {
       ai.spottedTargetId = null;
     }
 
+    // Una granada cerca: a correr (botTactics.js)
+    this.botDodgeExplosives(bot, now);
+    if (ai.coverGoal && bot.healingUntil > now) ai.coverGoal = null;
+    if (nearestEnemy && ai.vehicleTrip && !ai.vehicleTrip.drivingSince) ai.vehicleTrip = null;
+
     const distToStormCenter = Math.hypot(bot.x - this.storm.centerX, bot.z - this.storm.centerZ);
     const outsideSafe = distToStormCenter > Math.max(14, this.storm.radius * 0.84);
 
@@ -328,6 +344,10 @@ export const botsMethods = {
         z: bot.z + Math.cos(ai.evadeYaw) * 12
       };
       moveSpeed = 7.8;
+    } else if (ai.coverGoal) {
+      // Herido: corre a donde el enemigo no lo ve para curarse
+      desiredGoal = ai.coverGoal;
+      moveSpeed = 7.6;
     } else if (outsideSafe) {
       desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, this.storm.centerX, this.storm.centerZ);
       moveSpeed = 8.0;
@@ -446,6 +466,17 @@ export const botsMethods = {
       if (ai.reviveNearId) {
         ai.reviveNearId = null;
         ai.reviveNearSince = 0;
+      }
+    }
+
+    // Viaje largo sin enemigos a la vista: a por un vehículo libre cercano y subirse (botTactics.js)
+    if (!nearestEnemy && now >= ai.evadeUntil && !ai.coverGoal && !reviveArrive && !bot.reviving) {
+      if (!ai.vehicleTrip && (outsideSafe || !desiredGoal)) this.botPlanVehicleTrip(bot, now, outsideSafe);
+      const vehGoal = this.botSeekVehicle(bot, now, nearestEnemy);
+      if (bot.state === PLAYER_STATE.VEHICLE) return; // se acaba de subir
+      if (vehGoal) {
+        desiredGoal = vehGoal;
+        moveSpeed = 7.4;
       }
     }
 

@@ -219,6 +219,8 @@ export class NetworkManager {
       this.callbacks.onHouseChunksDestroyed?.(data);
     });
 
+    s.on(S2C.PING, (data) => this.callbacks.onPing?.(data));
+
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
       if (shooterEntry) {
@@ -870,6 +872,11 @@ export class NetworkManager {
   }
 
   /** Pide un gesto (baile) de shared/emotes.js, o lo corta con null; seq: último paso de entrada al pedirlo. */
+  /** Marca (shared/pings.js): la reenvía el servidor a ti y a tus compañeros. */
+  sendPing(ping) {
+    this.socket.emit(C2S.PLAYER_PING, ping);
+  }
+
   sendEmote(id, seq) {
     this.socket.emit(C2S.PLAYER_EMOTE, Number.isFinite(seq) && id ? { id, seq } : { id: id ?? null });
   }

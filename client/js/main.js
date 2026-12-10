@@ -99,6 +99,7 @@ import { requestDrop } from './player/dropRequest.js';
 import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 import { createReplayRecorder } from './player/replayRecorder.js';
 import { createKillcam } from './player/killcam.js';
+import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
 
@@ -447,6 +448,77 @@ const killcam = createKillcam({
   }
 });
 const _replayFwd = new THREE.Vector3();
+// Marcas (shared/pings.js): rueda del ratón o L marcan lo que hay en la mira; las ven tus compañeros
+const pingMarkers = createPingMarkers({
+  camera,
+  getSelfId: () => net.selfId,
+  getSelfPos: () => (localPlayer.alive ? localPlayer : camera.position),
+  getTargetPos: (id) => {
+    const e = net.remotePlayers.get(id);
+    return e && e.alive && e.avatarShown !== false ? e.avatar?.root.position ?? null : null;
+  },
+  onAdd: (ping) => audio.playPing?.(ping.kind)
+});
+const _pingDir = new THREE.Vector3();
+const _pingTo = new THREE.Vector3();
+let lastPingAt = 0;
+/** Qué hay en la mira: un enemigo a la vista, un objeto, un vehículo o el punto del suelo. */
+localPlayer.onPingRequest = () => {
+  const now = performance.now();
+  if (now - lastPingAt < 350 || !currentMap || !localPlayer.alive) return;
+  lastPingAt = now;
+  const cam = camera.position;
+  camera.getWorldDirection(_pingDir);
+  const wall = raycastVoxels(currentMap, cam, _pingDir, 500);
+  const wallDist = wall.hit ? wall.dist : 500;
+  // Enemigo: el más cercano a la línea de la mira (con más holgura cuanto más lejos) y sin pared delante
+  let enemy = null;
+  let bestScore = Infinity;
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || !e.avatar || e.avatarShown === false || net.relationTo(e) === 'ally') continue;
+    if (e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
+    _pingTo.copy(e.avatar.root.position).setY(e.avatar.root.position.y + 1.1).sub(cam);
+    const along = _pingTo.dot(_pingDir);
+    if (along < 1 || along > Math.min(400, wallDist + 1.5)) continue;
+    const perp = _pingTo.addScaledVector(_pingDir, -along).length();
+    const tol = 1.1 + along * 0.015;
+    if (perp < tol && perp / tol < bestScore) {
+      bestScore = perp / tol;
+      enemy = e;
+    }
+  }
+  if (enemy) {
+    const p = enemy.avatar.root.position;
+    net.sendPing({ kind: 'enemy', x: p.x, y: p.y + 1.9, z: p.z, targetId: enemy.id });
+    return;
+  }
+  if (!wall.hit) return; // al cielo: nada que marcar
+  const hx = cam.x + _pingDir.x * wall.dist;
+  const hy = cam.y + _pingDir.y * wall.dist;
+  const hz = cam.z + _pingDir.z * wall.dist;
+  // Objeto del suelo cerca del punto
+  let item = null;
+  let itemD = 1.8;
+  for (const it of world.lootItemsData?.values() || []) {
+    const d = Math.hypot(it.x - hx, (it.y ?? hy) - hy, it.z - hz);
+    if (d < itemD) {
+      itemD = d;
+      item = it;
+    }
+  }
+  if (item) {
+    net.sendPing({ kind: 'loot', x: item.x, y: (item.y ?? hy) + 0.6, z: item.z, label: lootItemLabel(item) || undefined });
+    return;
+  }
+  const veh = vehicleView.nearest(hx, hz, 1.5);
+  if (veh) {
+    const vp = veh.root.position;
+    net.sendPing({ kind: 'vehicle', x: vp.x, y: vp.y + 2, z: vp.z, label: VEHICLE_TYPES[veh.type]?.name });
+    return;
+  }
+  net.sendPing({ kind: 'go', x: hx, y: hy + 0.2, z: hz });
+};
+
 /** Retraso con que se dibuja a los demás (ms): un evento que llega ahora se ve dentro de esto. */
 const drawDelayMs = () => net.serverClock?.delay ?? 100;
 
@@ -542,7 +614,8 @@ const minimap = createMinimap({
   localPlayer,
   getStormState,
   getPlaneState,
-  getAirdrops: () => airdropFx
+  getAirdrops: () => airdropFx,
+  getPings: () => pingMarkers.list()
 });
 minimap.bake(currentMap);
 const killfeed = createKillfeed(ui.killfeed);
@@ -708,6 +781,7 @@ const net = new NetworkManager(scene, {
 
   onLobbyState(data) {
     killcam.stop();
+    pingMarkers.clear();
     lobby.renderLobbyState(data);
     teamLobby.render(data);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
@@ -749,6 +823,7 @@ const net = new NetworkManager(scene, {
 
   onGameStarted(data) {
     killcam.stop();
+    pingMarkers.clear();
     replayRecorder.clear();
     droneControl.reset();
     world.syncDrones([]);
@@ -1378,6 +1453,11 @@ const net = new NetworkManager(scene, {
   // Un vehículo explota (server/room/vehicles.js destroyVehicle): la misma explosión que una granada, más grande
   onVehicleDestroyed(data) {
     this.onExplosion({ ...data, id: `boom_${data.id}`, kind: 'frag', type: 'vehicle' });
+  },
+
+  /** Marca propia o de un compañero (shared/pings.js). */
+  onPing(data) {
+    pingMarkers.add(data);
   },
 
   onExplosion(data) {
@@ -2490,6 +2570,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
   gunFx.update(dt);
   refreshOwnTracers();
   hud.update(dt);
+  pingMarkers.update();
   teamHud.update();
   updateGameAudio(dt);
 

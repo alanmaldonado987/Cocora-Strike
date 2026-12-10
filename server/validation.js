@@ -2,6 +2,7 @@
 // Validación de los mensajes que llegan del cliente y límite de frecuencia por socket.
 // Cada sanitizador devuelve un payload limpio o null si el mensaje debe descartarse.
 
+import { sanitizePing } from '../shared/pings.js';
 import { BOT_DIFFICULTIES, PLAYER_STATE, TRANSPORT_AIRCRAFT_TYPES, WEAPONS, EXPLOSIVES } from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
@@ -99,6 +100,9 @@ export const sanitizers = {
     // seq: último paso de entrada del cliente al pedirlo (shared/emotes.js); sin él (clientes anteriores), como antes
     return Number.isSafeInteger(p.seq) && p.seq >= 0 ? { id: p.id, seq: p.seq } : { id: p.id };
   },
+
+  // Marca: tipo conocido, punto finito, nombre corto sin caracteres de control (shared/pings.js)
+  [C2S.PLAYER_PING]: (p) => sanitizePing(p),
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
@@ -310,6 +314,7 @@ export const RATE_LIMITS = {
   [C2S.TRANSFER_HOST]: 3,
   [C2S.PRACTICE_DUMMIES_HERE]: 2,
   [C2S.PLAYER_EMOTE]: 4,
+  [C2S.PLAYER_PING]: 3,
   [C2S.SET_TEAM]: 6,
   [C2S.MOVE_TEAM]: 8,
   [C2S.SET_TEAM_CONFIG]: 8,

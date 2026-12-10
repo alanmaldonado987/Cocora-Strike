@@ -1524,6 +1524,17 @@ export class SoundEngine {
    * Recogida de objeto: clic metálico breve (~35 ms) y cierre del seguro, seguidos de una confirmación
    * armónica limpia y baja (dos parciales en quinta, ~880 y ~1320 Hz), sin sonar a arcade.
    */
+  /** Marca (ping): dos notas cortas; la de enemigo, más aguda y urgente. */
+  playPing(kind = 'go') {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const local = (when, attack) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL });
+    const base = kind === 'enemy' ? 1320 : kind === 'loot' ? 990 : 880;
+    this._playPunchOsc('sine', base, base, 0.12, 0.09, local(t, 0.004));
+    this._playPunchOsc('sine', base * 1.5, base * 1.5, 0.1, 0.12, local(t + 0.085, 0.004));
+    if (kind === 'enemy') this._playPunchOsc('triangle', base * 2, base * 2, 0.05, 0.06, local(t + 0.17, 0.003));
+  }
+
   playPickup() {
     if (!this.ctx || this.muted) return;
     if (this.playSample('pickup', { volume: 0.55, jitter: 0.06, priority: VOICE_PRIORITY.LOCAL })) return;

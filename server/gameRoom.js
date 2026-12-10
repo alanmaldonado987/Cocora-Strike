@@ -63,6 +63,8 @@ import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
 import { dronesMethods } from './room/drones.js';
 import { bridgesMethods } from './room/bridges.js';
+import { pingsMethods } from './room/pings.js';
+import { botTacticsMethods } from './room/botTactics.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -556,6 +558,7 @@ Object.assign(
   playerActionsMethods,
   combatMethods,
   botsMethods,
+  botTacticsMethods,
   wildlifeMethods,
   stormMethods,
   airdropMethods,
@@ -567,5 +570,6 @@ Object.assign(
   bridgesMethods,
   dummiesMethods,
   teamsMethods,
-  vehiclesMethods
+  vehiclesMethods,
+  pingsMethods
 );

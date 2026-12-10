@@ -103,6 +103,8 @@ export const inputMethods = {
       if (code === 'Digit3') this.cycleWeaponGroup('twoHand');
       if (code === 'Digit4') this.selectOrCycleThrowable();
 
+      // Marcar lo que hay en la mira (shared/pings.js); también con la rueda del ratón
+      if (code === 'KeyL' && !e.repeat) this.onPingRequest?.();
       if (code === 'KeyE') this.onInteractRequest?.();
       if (code === 'KeyH') this.tryRequestHeal('medkit');
       if (code === 'KeyQ') this.tryRequestHeal('bandage');
@@ -151,6 +153,11 @@ export const inputMethods = {
       if (this.emoteMenuOpen) {
         if (e.button === 0) this.emoteMenuClick();
         else this.toggleEmoteMenu(false);
+        return;
+      }
+      if (e.button === 1) {
+        e.preventDefault(); // sin el desplazamiento automático del navegador
+        this.onPingRequest?.();
         return;
       }
       if (e.button === 0) {

@@ -206,6 +206,7 @@ io.on('connection', (socket) => {
   // Práctica: traer los muñecos de tiro delante del jugador
   on(C2S.PRACTICE_DUMMIES_HERE, () => room.handlePracticeDummiesHere(socket.id));
   // Gestos (bailes): empezar uno o cortarlo
+  on(C2S.PLAYER_PING, (data) => room.handlePing(socket.id, data));
   on(C2S.PLAYER_EMOTE, (data) => room.handleEmote(socket.id, data?.id ?? null, data?.seq));
   // Modo Equipos: elegir bando, el anfitrión mueve a otros y configura; mantener E junto a un aliado caído
   on(C2S.SET_TEAM, ({ team }) => room.setPlayerTeam(socket.id, team));

@@ -35,6 +35,8 @@ export const C2S = Object.freeze({
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
+  /** Marca (shared/pings.js): { kind: 'enemy'|'loot'|'vehicle'|'go', x, y, z, label?, targetId? } */
+  PLAYER_PING: 'player_ping',
   PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo, seq?: último paso de entrada }
   // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
   VEHICLE_ENTER: 'vehicle_enter',
@@ -81,6 +83,8 @@ export const S2C = Object.freeze({
   DOOR_STATE_CHANGED: 'door_state_changed',
   WINDOW_BROKEN: 'window_broken',
   HOUSE_CHUNKS_DESTROYED: 'house_chunks_destroyed',
+  /** Marca de un compañero o propia: { id, from, name, kind, x, y, z, label?, targetId? } */
+  PING: 'ping',
   SHOT_FIRED: 'shot_fired',
   PLAYER_DAMAGED: 'player_damaged',
   PLAYER_ELIMINATED: 'player_eliminated',

@@ -136,6 +136,14 @@ export const OUTFITS = Object.freeze({
     sleeve: { swatch: 'bollo.jpg', metres: 0.09, color: '#f2eee9', start: 0.17 },
     bands: [{ from: 0.012, to: 0.042, color: '#cdb38a' }],
     skin: '#7d5c4f'
+  }),
+  // Neblina: manga verde oliva de la chaqueta hasta media altura del antebrazo (la mitad del antebrazo es piel en su
+  // modelo) con el puño acanalado oscuro, guantes sin dedos negro verdoso (el pack los pinta enteros), piel clara
+  neblina: outfit({
+    sleeve: { swatch: 'neblina.jpg', metres: 0.088, color: '#5b5d4a', start: 0.11 },
+    bands: [{ from: 0.095, to: 0.11, color: '#2e3127' }],
+    gloves: { color: '#34352f', fabric: true },
+    skin: '#f2c6ab'
   })
 });
 

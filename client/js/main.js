@@ -33,7 +33,7 @@ import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
-import { createPostFx, postFxEnabled } from './core/postFx.js';
+import { createPostFx, postFxConfig } from './core/postFx.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -141,13 +141,19 @@ const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeig
 const upscaler = renderer.isWebGLRenderer
   ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
   : null;
-// Postproceso de pmndrs (core/postFx.js: brillo y nitidez) en calidad media y alta con el ajuste «Brillo»; se crea
-// la primera vez que hace falta y se enciende o apaga en caliente
+// Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
+// cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
+let postFxKey = '';
 function applyPostFx() {
-  const on = Boolean(upscaler) && postFxEnabled(quality.id, getSettings().bloom);
-  if (on && !postFx) postFx = createPostFx(renderer);
-  upscaler?.setPostFx(on ? postFx : null);
+  const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
+  const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
+  if (key === postFxKey) return;
+  postFxKey = key;
+  upscaler?.setPostFx(null);
+  postFx?.dispose();
+  postFx = cfg ? createPostFx(renderer, cfg) : null;
+  upscaler?.setPostFx(postFx);
 }
 applyPostFx();
 onSettingsChange(applyPostFx);

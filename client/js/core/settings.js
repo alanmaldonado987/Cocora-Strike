@@ -56,6 +56,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoPerf: true,
   // Brillo (bloom) en luces, fuego y explosiones (core/postFx.js): solo en calidades media y alta
   bloom: true,
+  // Color (saturación y contraste leves) y viñeta suave (core/postFx.js): solo en calidades media y alta
+  colorGrade: true,
   // Pantalla completa al jugar con el teclado bloqueado: Ctrl+W y otros atajos del navegador no cierran la partida
   lockBrowserKeys: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
@@ -94,6 +96,7 @@ function sanitize(raw) {
     fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : 0,
     autoPerf: s.autoPerf !== false,
     bloom: s.bloom !== false,
+    colorGrade: s.colorGrade !== false,
     lockBrowserKeys: s.lockBrowserKeys !== false,
     keys,
     v: 2 // versión de los ajustes guardados

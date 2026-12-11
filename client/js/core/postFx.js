@@ -3,23 +3,41 @@
 // renderizador WebGL y en calidades media y alta. Se encaja en el reescalado de core/upscaler.js: la escena se sigue
 // dibujando en su textura (resolución interna con MSAA) y, en lugar del pase de reescalado, el EffectComposer:
 //   1. SourcePass: copia esa textura a sus búferes, ya a la resolución del canvas (filtro bilineal);
-//   2. EffectPass a pantalla: brillo (BloomEffect, solo lo muy brillante: fuego, explosiones, fogonazos, sol, luces) y
-//      la nitidez RCAS de FSR 1 que antes hacía el reescalado (RcasEffect).
+//   2. EffectPass a pantalla: la nitidez RCAS de FSR 1 que antes hacía el reescalado (RcasEffect, primero: lee los
+//      vecinos del búfer de entrada, así que tiene que ver el mismo color que el píxel central), el brillo
+//      (BloomEffect, solo lo muy brillante: fuego, explosiones, fogonazos, sol, luces) y el «look» (un poco más de
+//      saturación y contraste, y una viñeta suave en las esquinas).
+// Cada parte se enciende en Ajustes (bloom, colorGrade); al cambiar, main.js crea un compositor nuevo.
 // El arma en primera persona y el HUD se dibujan después, como antes: no llevan brillo.
 
 import * as THREE from 'three';
-import { EffectComposer, Pass, EffectPass, Effect, EffectAttribute, BloomEffect, CopyMaterial } from 'postprocessing';
+import {
+  EffectComposer,
+  Pass,
+  EffectPass,
+  Effect,
+  EffectAttribute,
+  BloomEffect,
+  CopyMaterial,
+  HueSaturationEffect,
+  BrightnessContrastEffect,
+  VignetteEffect
+} from 'postprocessing';
 
 /** Calidades con postproceso. */
 const POSTFX_PRESETS = new Set(['media', 'alta']);
 
 /**
- * ¿Postproceso en esta calidad con este ajuste?
+ * Qué postproceso lleva esta calidad con estos ajustes (null: ninguno, se dibuja como siempre).
  * @param {string} presetId calidad gráfica (core/quality.js)
- * @param {boolean} bloomSetting ajuste «Brillo» (core/settings.js)
+ * @param {{ bloom?: boolean, colorGrade?: boolean }} settings ajustes (core/settings.js)
+ * @returns {{ bloom: boolean, grade: boolean } | null}
  */
-export function postFxEnabled(presetId, bloomSetting) {
-  return bloomSetting !== false && POSTFX_PRESETS.has(presetId);
+export function postFxConfig(presetId, settings) {
+  if (!POSTFX_PRESETS.has(presetId)) return null;
+  const bloom = settings.bloom !== false;
+  const grade = settings.colorGrade !== false;
+  return bloom || grade ? { bloom, grade } : null;
 }
 
 /** Límite de RCAS (FSR 1: 0.25 - 1/16), como en core/upscaler.js. */
@@ -81,18 +99,30 @@ class SourcePass extends Pass {
 
 /**
  * @param {THREE.WebGLRenderer} renderer
- * @param {{ sharpness?: number }} [opts]
+ * @param {{ bloom?: boolean, grade?: boolean, sharpness?: number }} [opts]
  */
-export function createPostFx(renderer, { sharpness = 0.8 } = {}) {
+export function createPostFx(renderer, { bloom: withBloom = true, grade = true, sharpness = 0.8 } = {}) {
   // Búferes de media precisión (recomendado por la librería: el brillo no se escalona); sin profundidad: la escena ya
   // está dibujada
   const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false });
   const source = new SourcePass();
   // Solo lo que de verdad brilla (luminancia lineal desde 0,6, del todo a 0,85): fuego, explosiones, fogonazos, el sol, luces
-  const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.6, luminanceSmoothing: 0.25, intensity: 1.1, radius: 0.7 });
+  const bloom = withBloom
+    ? new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.6, luminanceSmoothing: 0.25, intensity: 1.1, radius: 0.7 })
+    : null;
   const rcas = new RcasEffect(sharpness);
+  // Look: colores un poco más vivos y contraste leve (el paisaje del Quindío), y viñeta suave que no tapa las esquinas
+  // del HUD ni a los enemigos en el borde de la pantalla
+  const gradeFx = grade
+    ? [
+        new HueSaturationEffect({ saturation: 0.1 }),
+        new BrightnessContrastEffect({ contrast: 0.06 }),
+        new VignetteEffect({ offset: 0.4, darkness: 0.4 })
+      ]
+    : [];
   // EffectPass necesita una cámara (para las que usan profundidad); ninguno de estos efectos la usa
-  const effects = new EffectPass(new THREE.OrthographicCamera(), bloom, rcas);
+  const list = [rcas, ...(bloom ? [bloom] : []), ...gradeFx];
+  const effects = new EffectPass(new THREE.OrthographicCamera(), ...list);
   composer.addPass(source);
   composer.addPass(effects);
   const _size = new THREE.Vector2();

@@ -25,7 +25,9 @@ export const CHARACTER_VARIANTS = Object.freeze([
   Object.freeze({ id: 'garra', file: 'characters/character_garra.glb' }),
   Object.freeze({ id: 'bollo', file: 'characters/character_bollo.glb' }),
   // Neblina (Aiko Restrepo): hecha con Meshy desde una imagen de referencia (plan 2026-12-04-personaje-neblina)
-  Object.freeze({ id: 'neblina', file: 'characters/character_neblina.glb' })
+  Object.freeze({ id: 'neblina', file: 'characters/character_neblina.glb' }),
+  // El cuñado: hecho con Meshy desde una foto (camisa blanca de manga corta, bigote)
+  Object.freeze({ id: 'cunado', file: 'characters/character_cunado.glb' })
 ]);
 
 /** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */

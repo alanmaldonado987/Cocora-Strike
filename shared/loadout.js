@@ -6,7 +6,7 @@
 /**
  * Personajes (modelos en client/assets/models/characters). 'auto' = un uniforme del Ejército según el color del
  * jugador, como antes. El paisa y el guerrillero vienen de CocoraStrikeUnity (tools/build_character_variants.mjs).
- * Abelardo, Petro, Uribe, La garra, el Bollo de yuca y Neblina son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
+ * Abelardo, Petro, Uribe, La garra, el Bollo de yuca, Neblina y el Cuñado son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
  * fuera del reparto de los bots, para que no salgan copias suyas en la partida.
  */
 export const CHARACTER_OPTIONS = Object.freeze([
@@ -22,7 +22,8 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'Uribe', label: 'Uribe', hint: 'Traje gris y corbata', bots: false }),
   Object.freeze({ id: 'garra', label: 'La garra', hint: 'Flaco, gorra verde y camiseta fucsia', bots: false }),
   Object.freeze({ id: 'bollo', label: 'Bollo de yuca', hint: 'Uniforme de colegio a cuadros y morral', bots: false }),
-  Object.freeze({ id: 'neblina', label: 'Neblina', hint: 'Operadora de trenza, chaleco táctico y rodilleras', bots: false })
+  Object.freeze({ id: 'neblina', label: 'Neblina', hint: 'Operadora de trenza, chaleco táctico y rodilleras', bots: false }),
+  Object.freeze({ id: 'cunado', label: 'El Cuñado', hint: 'Bigote, camisa blanca de manga corta y mocasines', bots: false })
 ]);
 
 /**

@@ -144,6 +144,11 @@ export const OUTFITS = Object.freeze({
     bands: [{ from: 0.095, to: 0.11, color: '#2e3127' }],
     gloves: { color: '#34352f', fabric: true },
     skin: '#f2c6ab'
+  }),
+  // El Cuñado: camisa blanca de manga corta (no llega al antebrazo): brazos al aire, piel trigueña, manos al aire
+  cunado: outfit({
+    sleeve: { swatch: 'cunado.jpg', metres: 0.145, color: '#ecebe8', start: NEVER },
+    skin: '#ac8370'
   })
 });
 

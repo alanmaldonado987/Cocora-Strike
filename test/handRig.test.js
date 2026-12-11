@@ -12,7 +12,7 @@ import { addFingerBones, removeFingerBones, FINGER_SUFFIXES } from '../tools/lib
 import { GRIP_POSES, pickGripPoses, applyHandGrip } from '../client/js/player/handGrip.js';
 
 const DIR = path.resolve('client/assets/models/characters');
-const FILES = ['soldier.glb', 'soldier_selva.glb', 'soldier_oficial.glb', 'soldier_montana.glb', 'character_paisa.glb', 'character_guerrillero.glb', 'character_alan.glb', 'character_daniel.glb', 'character_luis.glb', 'character_bollo.glb', 'character_neblina.glb'];
+const FILES = ['soldier.glb', 'soldier_selva.glb', 'soldier_oficial.glb', 'soldier_montana.glb', 'character_paisa.glb', 'character_guerrillero.glb', 'character_alan.glb', 'character_daniel.glb', 'character_luis.glb', 'character_bollo.glb', 'character_neblina.glb', 'character_cunado.glb'];
 /** Cuerpos sin dedos a propósito: manos de tan pocos vértices que cerrarlas pliega la malla (mano rígida). */
 const RIGID_HAND_FILES = ['character_garra.glb'];
 const FINGERS = ['Left', 'Right'].flatMap((s) => Object.values(FINGER_SUFFIXES).map((x) => `${s}${x}`));

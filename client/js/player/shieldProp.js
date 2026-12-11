@@ -62,6 +62,11 @@ function tintByWear(model, hp) {
   });
 }
 
+/** Punto del escudo que queda en la muñeca: el asa, por detrás y algo bajo el centro (la palma la envuelve). */
+const SHIELD_GRIP = new THREE.Vector3(-0.1, H * 0.4, -0.075);
+const _hand = new THREE.Vector3();
+const _grip = new THREE.Vector3();
+
 const HIDDEN_STATES = new Set([PLAYER_STATE.PLANE, PLAYER_STATE.SKYDIVING, PLAYER_STATE.VEHICLE, PLAYER_STATE.LOBBY]);
 
 /**
@@ -72,6 +77,9 @@ const HIDDEN_STATES = new Set([PLAYER_STATE.PLANE, PLAYER_STATE.SKYDIVING, PLAYE
 export function syncShieldProp(avatar, { hp, equipped, state, alive, healing = false }) {
   if (!avatar?.root) return;
   const show = alive && hp > 0 && !HIDDEN_STATES.has(state);
+  const raised = show && shieldRaisedWith(equipped) && !healing;
+  // La mano izquierda lo sostiene (soldierAvatar.setShieldHold: IK desde el hombro, en vez de apoyar el arma)
+  avatar.setShieldHold?.(raised);
   let prop = avatar._shieldProp;
   if (!show) {
     if (prop) prop.visible = false;
@@ -84,10 +92,19 @@ export function syncShieldProp(avatar, { hp, equipped, state, alive, healing = f
   prop.visible = true;
   tintByWear(prop, hp);
   // El cuerpo mira a +Z del root; la izquierda del jugador es +X
-  if (shieldRaisedWith(equipped) && !healing) {
-    prop.position.set(0.3, 0.55, 0.42);
-    prop.rotation.set(-0.04, 0.32, 0);
+  if (raised) {
+    prop.rotation.set(-0.04, 0.3, 0);
     prop.scale.setScalar(1);
+    // El asa (por detrás, a media altura) en la muñeca izquierda tal como quedó dibujada este fotograma
+    const hand = avatar.getLeftHandWorld?.(_hand);
+    if (hand) {
+      avatar.root.updateWorldMatrix(true, false);
+      avatar.root.worldToLocal(hand);
+      _grip.copy(SHIELD_GRIP).applyEuler(prop.rotation);
+      prop.position.copy(hand).sub(_grip);
+    } else {
+      prop.position.set(0.3, 0.55, 0.42); // avatar sin huesos (respaldo): fijo delante a la izquierda
+    }
   } else {
     // Colgado a la espalda: más chico y bajo los hombros (no tapa la cabeza ni la mira en tercera persona)
     prop.position.set(0, 0.5, -0.25);

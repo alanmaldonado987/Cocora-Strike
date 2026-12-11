@@ -1,5 +1,5 @@
 // client/js/world/terrainPbr.js
-// Piloto de terreno realista (activar con ?pbr en la URL): el terreno pasa de material toon a PBR
+// Terreno realista (por defecto; ?toon en la URL vuelve al de antes): el terreno pasa de material toon a PBR
 // (MeshStandardMaterial) con color, relieve (normal), rugosidad y oclusión de cada capa del suelo.
 //
 // - Mismas capas, pesos por vértice (splatA/splatB) y coordenadas de mundo que terrainSplat.js, y la misma mezcla de
@@ -7,6 +7,9 @@
 // - 7 capas × 3 mapas = 21 texturas: más de las 16 que admite un shader de WebGL. Van en tres texturas en arreglo
 //   (sampler2DArray, una capa por suelo): color, normal y ORM (R = oclusión, G = rugosidad).
 // - Como en terrainSplat.js, cada píxel solo lee las capas con peso (casi siempre una o dos).
+// - En la GPU van comprimidas (tools/build_terrain_pbr_bc.py): color en BC1/DXT1 sRGB y normal/ORM en BC5/RGTC2,
+//   ~9 MB de memoria de video en vez de ~84 MB en RGBA. La Z de la normal se reconstruye aquí (BC5 guarda X e Y).
+//   Sin esas extensiones (móviles) se usan los JPEG a 512 px (~21 MB).
 // Texturas: tools/build_terrain_pbr.py (sets CC0 de ambientCG) en client/assets/textures/terrain_pbr/.
 
 import * as THREE from 'three';
@@ -23,12 +26,68 @@ export const TERRAIN_PBR_LAYERS = Object.freeze([
   { name: 'grass', tile: 3.5 }
 ]);
 
-/** ¿Piloto PBR activo? (?pbr en la URL) */
+/** ¿Terreno PBR? Sí por defecto; ?toon o ?pbr=0 vuelven al terreno toon (comparar, o GPU con poca memoria) */
 export function isTerrainPbrEnabled(search = globalThis.location?.search ?? '') {
-  return new URLSearchParams(search).has('pbr');
+  const q = new URLSearchParams(search);
+  return !q.has('toon') && q.get('pbr') !== '0';
 }
 
 let _arrays = null;
+/** Cómo se cargó (para medir): 'bc' (comprimidas) o 'jpeg' */
+export let terrainPbrSource = null;
+
+/** Formatos del archivo .bc.gz (ver tools/build_terrain_pbr_bc.py) */
+const BC_FORMATS = { 1: { format: THREE.RGB_S3TC_DXT1_Format, blockBytes: 8 }, 5: { format: THREE.RED_GREEN_RGTC2_Format, blockBytes: 16 } };
+
+/**
+ * Lee un arreglo comprimido (.bc.gz): cabecera 'CSBC' y, por nivel, los bloques de cada capa seguidos.
+ * @param {ArrayBuffer} buf  ya descomprimido
+ */
+export function parseBcArray(buf) {
+  const dv = new DataView(buf);
+  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  const [version, code, width, height, layers, levels] = [4, 8, 12, 16, 20, 24].map((o) => dv.getUint32(o, true));
+  const fmt = BC_FORMATS[code];
+  if (magic !== 'CSBC' || version !== 1 || !fmt) throw new Error(`arreglo comprimido no válido (${magic} v${version} f${code})`);
+  const mipmaps = [];
+  let off = 32;
+  for (let lv = 0; lv < levels; lv++) {
+    const w = Math.max(1, width >> lv);
+    const h = Math.max(1, height >> lv);
+    const bytes = Math.ceil(w / 4) * Math.ceil(h / 4) * fmt.blockBytes * layers;
+    if (off + bytes > buf.byteLength) throw new Error('arreglo comprimido truncado');
+    mipmaps.push({ data: new Uint8Array(buf, off, bytes), width: w, height: h });
+    off += bytes;
+  }
+  return { mipmaps, width, height, layers, format: fmt.format };
+}
+
+async function loadBcArray(kind, srgb) {
+  const res = await fetch(`${BASE}terrain_${kind}.bc.gz`);
+  if (!res.ok) throw new Error(`terrain_${kind}.bc.gz: HTTP ${res.status}`);
+  const buf = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const a = parseBcArray(buf);
+  const tex = new THREE.CompressedArrayTexture(a.mipmaps, a.width, a.height, a.layers, a.format);
+  return finishTexture(tex, srgb, false);
+}
+
+function finishTexture(tex, srgb, generateMipmaps) {
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = generateMipmaps;
+  tex.anisotropy = 4;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** ¿La GPU lee BC1 sRGB y BC5 en arreglos? (escritorio sí; la mayoría de móviles no) */
+function supportsBc(renderer) {
+  const ext = renderer?.extensions;
+  return Boolean(ext?.has('WEBGL_compressed_texture_s3tc') && ext.has('WEBGL_compressed_texture_s3tc_srgb') && ext.has('EXT_texture_compression_rgtc'));
+}
 
 async function loadBitmap(url) {
   const res = await fetch(url);
@@ -37,14 +96,10 @@ async function loadBitmap(url) {
   return createImageBitmap(await res.blob(), { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
-/**
- * Una textura en arreglo con una capa por suelo.
- * @param {string} suffix  albedo | normal | orm
- * @param {boolean} srgb
- */
-async function loadArray(suffix, srgb) {
+/** Respaldo sin compresión de GPU: textura en arreglo RGBA desde los JPEG, a lo sumo 512 px por capa. */
+async function loadJpegArray(suffix, srgb) {
   const bitmaps = await Promise.all(TERRAIN_PBR_LAYERS.map((l) => loadBitmap(`${BASE}${l.name}_${suffix}.jpg`)));
-  const size = bitmaps[0].width;
+  const size = Math.min(512, bitmaps[0].width);
   const canvas = new OffscreenCanvas(size, size);
   const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
   const layerBytes = size * size * 4;
@@ -58,24 +113,32 @@ async function loadArray(suffix, srgb) {
   const tex = new THREE.DataArrayTexture(data, size, size, bitmaps.length);
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 4;
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  return finishTexture(tex, srgb, true);
 }
 
-/** Carga los tres arreglos (una vez). Sin ?pbr o si algo falla, null: el terreno sigue con el material toon. */
-export async function preloadTerrainPbr() {
+/**
+ * Carga los tres arreglos (una vez): comprimidos si la GPU los lee, si no los JPEG. Con ?toon o si todo falla, null:
+ * el terreno sigue con el material toon.
+ * @param {THREE.WebGLRenderer} renderer  para saber qué formatos comprimidos admite la GPU
+ */
+export async function preloadTerrainPbr(renderer) {
   if (!isTerrainPbrEnabled()) return null;
   if (_arrays) return _arrays;
-  try {
-    const [albedo, normal, orm] = await Promise.all([loadArray('albedo', true), loadArray('normal', false), loadArray('orm', false)]);
+  const load = async (fn, source) => {
+    const [albedo, normal, orm] = await Promise.all([fn('albedo', true), fn('normal', false), fn('orm', false)]);
     _arrays = { albedo, normal, orm };
+    terrainPbrSource = source;
+  };
+  try {
+    if (supportsBc(renderer) && typeof DecompressionStream === 'function') {
+      try {
+        await load(loadBcArray, 'bc');
+        return _arrays;
+      } catch (err) {
+        console.warn('[terreno PBR] sin texturas comprimidas, se usan los JPEG:', err?.message || err);
+      }
+    }
+    await load(loadJpegArray, 'jpeg');
   } catch (err) {
     console.warn('[terreno PBR] no se pudo cargar, sigue el terreno toon:', err?.message || err);
     _arrays = null;
@@ -113,7 +176,9 @@ void pbrLayer(int i, float w, vec2 dx, vec2 dy, inout vec3 col, inout vec3 nrm, 
   float t = uPbrTile[i];
   vec3 uv = vec3(vSplatXZ * t, float(i));
   col += textureGrad(tPbrAlbedo, uv, dx * t, dy * t).rgb * w;
-  nrm += (textureGrad(tPbrNormal, uv, dx * t, dy * t).rgb * 2.0 - 1.0) * w;
+  // Solo X e Y (BC5 no guarda Z): Z sale de que la normal mide 1
+  vec2 nxy = textureGrad(tPbrNormal, uv, dx * t, dy * t).rg * 2.0 - 1.0;
+  nrm += vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0))) * w;
   orm += textureGrad(tPbrOrm, uv, dx * t, dy * t).rg * w;
 }
 `;
@@ -231,7 +296,7 @@ vSplatXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`
   }`
       );
   };
-  material.customProgramCacheKey = () => 'terrain-pbr-v2';
+  material.customProgramCacheKey = () => 'terrain-pbr-v3';
   material.needsUpdate = true;
   return true;
 }

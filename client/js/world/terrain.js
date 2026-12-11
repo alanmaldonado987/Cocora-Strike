@@ -184,7 +184,7 @@ export const terrainMethods = {
     geo.setAttribute('splatB', new THREE.BufferAttribute(splat.b, 4));
     geo.computeVertexNormals();
 
-    // Piloto ?pbr (terrainPbr.js): material realista con relieve, rugosidad y oclusión; si no, el toon de siempre
+    // Terreno PBR (terrainPbr.js): relieve, rugosidad y oclusión; con ?toon o si sus texturas fallan, el toon de antes
     let terrainMat;
     if (terrainPbrReady()) {
       terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });

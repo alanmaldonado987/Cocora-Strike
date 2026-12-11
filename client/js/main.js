@@ -207,7 +207,7 @@ const preloadJobs = [
   preloadParachuteModels(),
   preloadSoldierModel(),
   preloadTerrainTextures(),
-  preloadTerrainPbr(), // solo con ?pbr (piloto de terreno realista)
+  preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
   preloadGroundCoverTextures(),
   physicsReady
 ];

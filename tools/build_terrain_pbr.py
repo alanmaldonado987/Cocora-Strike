@@ -1,13 +1,13 @@
 """tools/build_terrain_pbr.py
 
-Piloto PBR del terreno (?pbr): por cada capa del suelo, tres JPEG a partir de los sets CC0 de ambientCG (1K-JPG):
+Terreno PBR (por defecto en el juego; ?toon vuelve al toon): por cada capa del suelo, tres JPEG a partir de los sets CC0 de ambientCG (1K-JPG):
   <capa>_albedo.jpg  color (sRGB), 1024 px
   <capa>_normal.jpg  normal en convención OpenGL (verde hacia arriba), 1024 px
   <capa>_orm.jpg     R = oclusión ambiental, G = rugosidad, B = 0, 512 px
 Son las mismas fuentes que tools/build_terrain_textures.py (mismo aspecto de base), ahora con relieve y rugosidad.
 
 Descarga de cada set: https://ambientcg.com/get?file=<Id>_1K-JPG.zip (CC0, sin atribución obligatoria).
-Uso: python -I tools/build_terrain_pbr.py <carpeta con una subcarpeta por Id descomprimida>
+Uso: python -P tools/build_terrain_pbr.py <carpeta con una subcarpeta por Id descomprimida>
 """
 import os
 import sys

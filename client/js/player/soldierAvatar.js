@@ -18,6 +18,7 @@ import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
 import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
+import { vehicleBase } from '../../../shared/vehicles.js';
 import { setM2LegFold } from './m2Legs.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
@@ -491,6 +492,10 @@ const _qPitch = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _pA = new THREE.Vector3();
+// Escudo antidisturbios (shieldProp.js): dónde va la mano izquierda respecto al hombro, en el espacio del cuerpo
+// (+Z adelante, +X la izquierda del jugador): abajo, hacia el centro y adelante, con el codo doblado
+const SHIELD_HAND_FROM_SHOULDER = new THREE.Vector3(0.02, -0.2, 0.32);
+const _shieldQ = new THREE.Quaternion();
 const _pB = new THREE.Vector3();
 const _pC = new THREE.Vector3();
 const _vA = new THREE.Vector3();
@@ -842,6 +847,7 @@ export function createSoldierAvatar(
     oneShot: null,
     oneShotLeft: 0,
     emoteBlend: 0,
+    shieldHold: false, // lleva el escudo levantado: la izquierda lo sujeta en vez de apoyar el arma
     punchFlip: false,
     // Arma emplazada: 0..1 del montaje (arrodillarse y plantar el arma), tiempo desde que soltó la granada en la
     // boca del tubo (-1: no) y si tiene granada en mano (cargador con munición)
@@ -1302,7 +1308,7 @@ export function createSoldierAvatar(
     // (tpSupport.stepReloadHandMix; al cambiar de arma a media recarga no se sale hacia el punto de la anterior)
     st.reloadHandMix = stepReloadHandMix(st.reloadHandMix, reloading ? st.reloadP : -1, dt, st.reloadHandWeapon === st.activeWeapon);
     st.reloadHandWeapon = st.activeWeapon;
-    if (armed && fg && leftHand) {
+    if (armed && fg && leftHand && !st.shieldHold) {
       weapon.updateWorldMatrix(true, false);
       const rw = st.reloadHandMix;
       const orientLeft = rw < 1 && tpl.leftHandRel;
@@ -1339,6 +1345,18 @@ export function createSoldierAvatar(
       if (rw > 0) _target.lerp(weapon.localToWorld(_vB.copy(reloadSample.hand)), rw);
       solveTwoBoneIK(bones.get('LeftArm'), bones.get('LeftForeArm'), leftHand, _target, st.aimBlend);
       if (orientLeft) slerpBoneToWorldQuat(leftHand, _qb, st.aimBlend * (1 - rw));
+    }
+
+    // 5b) Escudo levantado: la mano izquierda lo sostiene delante del pecho, colgada del hombro (sigue al agacharse o
+    //     tumbarse); el escudo se pega luego a esta mano (shieldProp.js, después de animate)
+    if (st.shieldHold && leftHand && st.flyBlend < 0.2 && st.chuteBlend < 0.2) {
+      const upper = bones.get('LeftArm');
+      if (upper) {
+        upper.getWorldPosition(_target);
+        root.getWorldQuaternion(_shieldQ);
+        _target.add(_vA.copy(SHIELD_HAND_FROM_SHOULDER).applyQuaternion(_shieldQ));
+        solveTwoBoneIK(upper, bones.get('LeftForeArm'), leftHand, _target, 1);
+      }
     }
 
     // 6) Arma emplazada: plantada delante, manos sacando la granada, llevándola a la boca y soltándola
@@ -1939,7 +1957,7 @@ export function createSoldierAvatar(
       st.driveGrips = grips;
       st.driveType = type;
       st.driveControls = vehicleRoot.userData.controls || null;
-      st.seatGeom = DRIVER_SEATS[type] || null;
+      st.seatGeom = DRIVER_SEATS[vehicleBase(type)] || null;
     },
     /** Desfase horizontal de mirada (rad) respecto al rumbo base del avatar (usado sentado en la bodega del avión). */
     setLookYawOffset(offsetRad = 0) {
@@ -2017,6 +2035,14 @@ export function createSoldierAvatar(
     /** Gesto de la tecla E en tercera persona (tpInteract.js: 'door' | 'flip' | 'loot' | 'gift' | 'crate'). */
     playInteract(kind) {
       interact.play(kind);
+    },
+    /** Escudo levantado (shieldProp.js): la izquierda lo sostiene en vez de apoyar el arma. */
+    setShieldHold(on) {
+      st.shieldHold = Boolean(on);
+    },
+    /** Dónde está la mano izquierda (mundo), para pegarle el escudo. */
+    getLeftHandWorld(out) {
+      return leftHand ? leftHand.getWorldPosition(out) : null;
     },
     /** Maneja un dron (snapshot 'drone', o el propio): el mando en las manos y el arma guardada (tpInteract.js). */
     setDroneControl(on) {

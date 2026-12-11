@@ -236,6 +236,12 @@ export const sanitizers = {
     const vehicleId = isObject(p) ? id(p.vehicleId) : null;
     return vehicleId === null ? null : { vehicleId };
   },
+  // Arma del puesto: cuál (0 o 1), hacia dónde apunta y qué instante veía
+  [C2S.VEHICLE_FIRE]: (p) => {
+    if (!isObject(p)) return null;
+    const dir = vec3(p.dir);
+    return { w: p.w === 1 ? 1 : 0, dir: dir && Math.hypot(dir.x, dir.y, dir.z) > 1e-6 ? dir : null, viewTime: finite(p.viewTime) ? p.viewTime : null };
+  },
 
   // Saquear la caja de un jugador caído: sin este saneador el mensaje llegaba sin datos y no se podía tomar nada
   [C2S.CRATE_TAKE]: (p) => {
@@ -296,6 +302,8 @@ export const RATE_LIMITS = {
   [C2S.VEHICLE_EXIT]: 4,
   [C2S.VEHICLE_SEAT]: 4,
   [C2S.VEHICLE_FLIP]: 6,
+  // La minigun del helicóptero dispara cada 60 ms (~17/s)
+  [C2S.VEHICLE_FIRE]: 30,
   [C2S.PLAYER_DROP_WEAPON]: 4,
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,

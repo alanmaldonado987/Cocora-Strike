@@ -25,7 +25,23 @@ export const CHARACTER_VARIANTS = Object.freeze([
   Object.freeze({ id: 'garra', file: 'characters/character_garra.glb' }),
   Object.freeze({ id: 'bollo', file: 'characters/character_bollo.glb' }),
   // Neblina (Aiko Restrepo): hecha con Meshy desde una imagen de referencia (plan 2026-12-04-personaje-neblina)
-  Object.freeze({ id: 'neblina', file: 'characters/character_neblina.glb' })
+  Object.freeze({ id: 'neblina', file: 'characters/character_neblina.glb' }),
+  // El cuñado: hecho con Meshy desde una foto (camisa blanca de manga corta, bigote)
+  Object.freeze({ id: 'cunado', file: 'characters/character_cunado.glb' }),
+  // La Maga: hecha con Meshy desde una imagen generada (sombrero de copa, frac azul)
+  Object.freeze({ id: 'maga', file: 'characters/character_maga.glb' }),
+  // El Vago: modelo texturizado de Meshy (Deadbeat Drifter), reducido a 25k triángulos y con rigging de Meshy
+  Object.freeze({ id: 'drifter', file: 'characters/character_drifter.glb' }),
+  // El Pibe: modelo texturizado de Meshy, reducido a 25k triángulos y con rigging de Meshy (como El Vago)
+  Object.freeze({ id: 'pibe', file: 'characters/character_pibe.glb' }),
+  // Exploradora: trenzas, camisa verde oliva y pantalón cargo: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'scout', file: 'characters/character_scout.glb' }),
+  // Ejecutiva: pelo rojo trenzado, traje negro, camisa blanca y corbata: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'ejecutiva', file: 'characters/character_ejecutiva.glb' }),
+  // Novia: velo y vestido blanco largo con mangas anchas: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'novia', file: 'characters/character_novia.glb' }),
+  // Operadora: cola de caballo, uniforme táctico negro con chaleco y fundas: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'operadora', file: 'characters/character_operadora.glb' })
 ]);
 
 /** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */

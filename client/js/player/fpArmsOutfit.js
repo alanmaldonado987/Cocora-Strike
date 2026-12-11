@@ -144,6 +144,51 @@ export const OUTFITS = Object.freeze({
     bands: [{ from: 0.095, to: 0.11, color: '#2e3127' }],
     gloves: { color: '#34352f', fabric: true },
     skin: '#f2c6ab'
+  }),
+  // El Cuñado: camisa blanca de manga corta (no llega al antebrazo): brazos al aire, piel trigueña, manos al aire
+  cunado: outfit({
+    sleeve: { swatch: 'cunado.jpg', metres: 0.12, color: '#ecebe8', start: NEVER },
+    skin: '#bf8c79'
+  }),
+  // La Maga: frac azul marino ceñido hasta la muñeca con un ribete dorado fino en el puño, guantes blancos, piel clara
+  maga: outfit({
+    sleeve: { swatch: 'maga.jpg', metres: 0.059, color: '#1f2540', start: 0.012 },
+    bands: [{ from: 0.012, to: 0.024, color: '#b8954a' }],
+    gloves: { color: '#d9d7dc', fabric: false },
+    skin: '#edc2b7'
+  }),
+  // El Vago (esqueleto): manga gris del buzo hasta la muñeca, manos de hueso (el tono de hueso de sus manos)
+  drifter: outfit({
+    sleeve: { swatch: 'drifter.jpg', metres: 0.114, color: '#888172', start: 0.02 },
+    skin: '#b3a58f'
+  }),
+  // El Pibe: camiseta amarilla de manga corta (no llega al antebrazo): brazos al aire, piel morena
+  pibe: outfit({
+    sleeve: { swatch: 'pibe.jpg', metres: 0.084, color: '#c6aa2c', start: NEVER },
+    skin: '#9e7361'
+  }),
+  // La Exploradora: camisa verde oliva remangada a media altura del antebrazo, manos al aire, piel clara
+  scout: outfit({
+    sleeve: { swatch: 'scout.jpg', metres: 0.126, color: '#4b4a38', start: 0.07 },
+    skin: '#edb3a0'
+  }),
+  // La Ejecutiva: saco negro hasta la muñeca con el puño blanco de la camisa, guantes oscuros
+  ejecutiva: outfit({
+    sleeve: { swatch: 'ejecutiva.jpg', metres: 0.09, color: '#212025', start: 0.008 },
+    bands: [{ from: -0.004, to: 0.008, color: '#e6e4e0' }],
+    gloves: { color: '#3b3331', fabric: false },
+    skin: '#e8c4b4'
+  }),
+  // La Novia: manga blanca hasta la muñeca y manos blancas como el vestido
+  novia: outfit({
+    sleeve: { swatch: 'novia.jpg', metres: 0.077, color: '#d9d8d5', start: 0 },
+    skin: '#d7d6d3'
+  }),
+  // La Operadora: manga táctica negra hasta la muñeca y guantes negros, piel clara
+  operadora: outfit({
+    sleeve: { swatch: 'operadora.jpg', metres: 0.064, color: '#3a3b3b', start: 0 },
+    gloves: { color: '#2c2c2e', fabric: false },
+    skin: '#eec8bb'
   })
 });
 

@@ -223,6 +223,7 @@ io.on('connection', (socket) => {
   on(C2S.VEHICLE_EXIT, () => room.handleVehicleExit(socket.id));
   on(C2S.VEHICLE_SEAT, () => room.handleVehicleSeat(socket.id));
   on(C2S.VEHICLE_FLIP, ({ vehicleId }) => room.handleVehicleFlip(socket.id, vehicleId));
+  on(C2S.VEHICLE_FIRE, (data) => room.handleVehicleFire(socket.id, data));
   // Drones (server/room/drones.js): J/K, mando y disparo del Halcón
   on(C2S.DRONE_USE, ({ type }) => room.handleDroneUse(socket.id, type));
   on(C2S.DRONE_INPUT, (data) => room.handleDroneInput(socket.id, data));

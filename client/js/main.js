@@ -19,6 +19,7 @@ import {
   raycastVoxels
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
+import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
@@ -76,7 +77,7 @@ import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
-import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
+import { preloadCocoraModels, createCocoraModel, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
 import { preloadEventLods } from './world/eventModels.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
@@ -262,7 +263,7 @@ loadingUi.set(80, 'Compilando shaders…');
   const explosivesWarm = createExplosivesWarmGroup();
   scene.add(explosivesWarm);
   warmGroupList.push(explosivesWarm);
-  configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
   const vehicleWarm = new THREE.Group();
   vehicleWarm.name = 'vehicleWarmUp';
   vehicleWarm.visible = false;
@@ -706,6 +707,36 @@ function emitHeavyLaunchFx(data) {
   const sy = Math.sin(yaw);
   _blastPos.set(px - cy * 0.18, data.origin.y - 0.05, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
   explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
+}
+
+/**
+ * Sonido de un disparo de arma de vehículo (shared/vehicleWeapons.js `sound`): el de su arma de mano, sin las vainas
+ * ni el cerrojo del arma propia; se oye desde la boca (también quien la maneja: va justo detrás).
+ */
+function vehicleShotSound(data) {
+  const self = data.shooterId === net.selfId;
+  const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+  if (data.weapon === 'cannon') {
+    // Cañón del tanque: estampido grave (la explosión grande, más aguda y corta) y el golpe del tubo
+    const o = { distance: self ? 0 : d, maxHear: 600, sourcePos: self ? null : data.origin, jitter: 0.04 };
+    audio.playSample?.('exp_heavy', { ...o, volume: 0.95, pitch: 1.3 });
+    audio.playSample?.('launch_mortar', { ...o, volume: 0.8, pitch: 0.7 });
+    return;
+  }
+  audio.playShot(data.weapon, self ? 0 : d, self ? null : data.origin, false, false);
+}
+
+/**
+ * Fogonazo de un proyectil que sale de un vehículo (cañón, misil, cohete): la llamarada en la boca, hacia `dir`.
+ * @param {{ origin: { x: number, y: number, z: number }, dir?: { x: number, y: number, z: number }, vweapon?: string }} data
+ */
+function emitVehicleLaunchFx(data) {
+  if (!data.dir) return;
+  const p = VEHICLE_WEAPONS[data.vweapon]?.projectile;
+  if (!p) return;
+  _blastDir.set(data.dir.x, data.dir.y, data.dir.z);
+  _blastPos.set(data.origin.x, data.origin.y, data.origin.z);
+  explosivesFx.launchBlast(p === 'tank_shell' ? 'mortar' : 'rocket', _blastPos, _blastDir, blastDistance(_blastPos));
 }
 
 /** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
@@ -1249,8 +1280,17 @@ const net = new NetworkManager(scene, {
     let tracerOrigin = data.origin;
     let pinLocal = null;
     const isSelfShot = data.shooterId === net.selfId;
+    // Arma de un vehículo (torreta, cañón, helicóptero: shared/vehicleWeapons.js): sale de la boca que mandó el servidor
+    const fromVehicle = Boolean(data.vehicleId);
+    if (fromVehicle) {
+      if (isSelfShot) localPlayer.onVehicleWeaponShot?.(data);
+      // La propia sale de la boca tal como se dibuja ahora (la torreta local va un pelo por delante del servidor)
+      if (isSelfShot && localPlayer.vehicleMountMuzzle?.(_selfMuzzle, _remoteFwd)) tracerOrigin = _selfMuzzle;
+    }
     // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
-    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
+    if (fromVehicle) {
+      // (nada: ni la boca del arma de mano ni la del avatar)
+    } else if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
       const shot = localPlayer.takeShotVisual(data.origin, data.endPoint, data.weapon);
       if (shot) {
         _selfEye.copy(shot.eye);
@@ -1285,7 +1325,13 @@ const net = new NetworkManager(scene, {
         }
       }
     }
-    if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
+    if (fromVehicle) emitVehicleLaunchFx(data);
+    else if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
+    // Proyectil de vehículo: sin trazadora ni impacto (el proyectil y su explosión van aparte)
+    if (fromVehicle && VEHICLE_WEAPONS[data.vweapon]?.kind === 'projectile') {
+      vehicleShotSound(data);
+      return;
+    }
     world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
     // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
     if (data.weapon !== 'fists' && data.endPoint) {
@@ -1310,6 +1356,16 @@ const net = new NetworkManager(scene, {
       data.origin.z - localPlayer.z
     );
     const isSelf = data.shooterId === net.selfId;
+    if (fromVehicle) {
+      vehicleShotSound(data);
+      // Fogonazo y vaina en la boca de la torreta (también la propia: no hay arma en la mano que los saque)
+      _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+      if (_remoteFwd.lengthSq() > 1e-4) {
+        _remoteMuzzle.set(tracerOrigin.x, tracerOrigin.y, tracerOrigin.z);
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd.normalize() });
+      }
+      return;
+    }
     audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
     // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
     if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
@@ -1988,6 +2044,7 @@ world.wildlifeClock = net.serverClock;
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
+localPlayer.onVehicleFireRequest = (payload) => net.requestVehicleFire(payload);
 // Gestos (bailes): menú con la tecla N y aviso al servidor (player/emotes.js)
 const emoteWheel = createEmoteWheel();
 localPlayer.onEmoteMenuChange = (open, pick) => emoteWheel.update(open, pick);
@@ -2333,7 +2390,7 @@ function updateVehicleAudio(dt, inGame) {
     if (!st) vehAudioState.set(e.id, (st = { speed: s.speed, skidCd: 0, pedal: 0 }));
     const speed = s.speed || 0;
     const engine = mine ? s.engine : Boolean(row.flags & 1);
-    if (e.type === 'helicopter') {
+    if (VEHICLE_TYPES[e.type]?.flight) {
       // Rotor: el sonido sigue al régimen; cerca del suelo levanta polvo (u ondas en el agua)
       const rotor = mine ? s.rotor || 0 : (vehicleView.sample(e.id, net.serverClock.renderTime(performance.now()), _heliAudio)?.rotor ?? 0);
       if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos, dt);

@@ -113,10 +113,13 @@ export function createExplosivesWarmGroup() {
 }
 
 /** Malla de un proyectil en vuelo (también la usa la repetición al morir, killcam.js). */
+/** Proyectiles con motor de las armas de vehículo (shared/vehicleWeapons.js): se dibujan como cohetes con su llama. */
+const VEHICLE_ROCKETS = new Set(['veh_missile', 'heli_rocket']);
+
 export function createProjectileMesh(type) {
   if (THROWABLE_IDS.has(type)) return createWeaponVariantMesh('throwable', type);
   const g = new THREE.Group();
-  if (type === 'rocket' || type === 'javelin') {
+  if (type === 'rocket' || type === 'javelin' || VEHICLE_ROCKETS.has(type)) {
     g.add(new THREE.Mesh(rocketBodyGeo, baseMats.rocketBody), new THREE.Mesh(rocketTipGeo, baseMats.rocketTip));
     // Llama del motor por detrás (apagada hasta que enciende): cono y núcleo aditivos
     const flame = new THREE.Group();
@@ -130,6 +133,18 @@ export function createProjectileMesh(type) {
     flame.visible = false;
     g.add(flame);
     g.userData.flame = flame;
+    // Misil del camión: el doble de grande (las piezas: la escala del grupo la fija quien lo dibuja)
+    if (type === 'veh_missile') {
+      for (const c of g.children) {
+        if (c === flame) {
+          c.position.z *= 2;
+          for (const k of c.children) k.scale.multiplyScalar(2);
+        } else {
+          c.scale.multiplyScalar(2);
+          c.position.multiplyScalar(2);
+        }
+      }
+    }
   } else {
     g.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
   }
@@ -574,7 +589,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   function motorLit(type, age) {
     if (type === 'rocket') return rocketLit(ROCKET_FLIGHT.rocket, age);
     if (type === 'javelin') return javelinLit(age);
-    return false;
+    // Misiles y cohetes de los vehículos: motor encendido desde que salen
+    return VEHICLE_ROCKETS.has(type);
   }
 
   /** Llama del motor (parpadea); sin asignaciones. */

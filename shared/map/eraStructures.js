@@ -95,7 +95,9 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
   // Modelos de CocoraStrikeUnity (tools/import_unity_assets.mjs)
   ruined_house: { dims: [0.95, 0.55, 0.94], size: 10 },
   uh1h_wreck: { dims: [0.96, 0.28, 0.19], size: 14 },
-  ah64_wreck: { dims: [0.95, 0.27, 0.77], size: 15 }
+  ah64_wreck: { dims: [0.95, 0.27, 0.77], size: 15 },
+  // Vehículos militares de Meshy, de decorado (tools/import_meshy_prop.mjs): lado mayor = largo real en metros
+  blackhawk: { dims: [0.95, 0.268, 0.787], size: 17 }
 });
 
 /**
@@ -219,7 +221,8 @@ const ERA_LOOT = Object.freeze({
   andean_ruins: 'revolver',
   ah64_wreck: 'ammo',
   uh1h_wreck: 'ammo',
-  colonial_park: 'medkit'
+  colonial_park: 'medkit',
+  blackhawk: 'ammo'
 });
 
 /**
@@ -236,7 +239,9 @@ const PLAN = [
   ['mirador', ['camp_shelter']],
   // Helicópteros de la beta de Unity junto a los puestos militares (cobertura y punto de referencia)
   ['puestoNorte', ['ah64_wreck']],
-  ['puestoSur', ['uh1h_wreck']]
+  ['puestoSur', ['uh1h_wreck']],
+  // Vehículos militares de decorado (al final: no mueven lo que ya se colocaba antes con la misma semilla)
+  ['mirador', ['blackhawk']]
 ];
 
 /**

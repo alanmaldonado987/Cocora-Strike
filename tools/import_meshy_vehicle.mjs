@@ -8,6 +8,8 @@
 //   - con --see-through "y0,y1,z0,z1[,brillo]" se quitan las caras que miran hacia dentro de la cabina en esa franja (las
 //     rejillas y vidrios opacos de Meshy tapaban la vista del conductor; por fuera no se ven: son caras traseras); con
 //     brillo, solo las de textura más oscura que ese brillo (0..1): las rejillas, no los marcos;
+//   - con --parts "nombre:x0,x1,y0,y1,z0,z1;…" los triángulos de cada caja pasan a un nodo con ese nombre (torreta,
+//     cañón, rotor…), sin padres ni pivote: el cliente los cuelga de los pivotes del tipo (shared/vehicles.js);
 //   - con --wheels "x,z,r;…" (m, ya en esos ejes) los triángulos de cada rueda (dentro de su cilindro, del lado de
 //     fuera de la mitad interior del neumático) pasan a un nodo "wheel_<i>" con su origen en el eje de la rueda.
 // Sin --wheels escribe el modelo normalizado y lista dónde toca el suelo en cada cuarto (para medir las ruedas).
@@ -42,11 +44,11 @@ function decodeRgb(image) {
  * @param {string} src
  * @param {string} out
  * @param {{ length: number, yaw?: number, wheels?: { x: number, z: number, r: number }[], wheelWidth?: number,
- *   seeThrough?: number[] | null,
+ *   seeThrough?: number[] | null, parts?: { name: string, box: number[] }[],
  *   ratio?: number, error?: number, tex?: number }} o
  */
 export async function importMeshyVehicle(src, out, o) {
-  const { length, yaw = 0, wheels = [], seeThrough = null, wheelWidth = 0.4, ratio = 0.01, error = 0.01, tex = 1024 } = o;
+  const { length, yaw = 0, wheels = [], parts = [], seeThrough = null, wheelWidth = 0.4, ratio = 0.01, error = 0.01, tex = 1024 } = o;
   await MeshoptDecoder.ready;
   await MeshoptEncoder.ready;
   await MeshoptSimplifier.ready;
@@ -205,10 +207,29 @@ export async function importMeshyVehicle(src, out, o) {
     }
   });
 
+  // Piezas que se mueven (torreta, cañón, rotor...): los tres vértices dentro de su caja; la primera caja que lo
+  // contiene se lo queda (las de dentro van antes: el arma antes que la torreta que la lleva)
+  const partOwner = new Int16Array(idx.length / 3).fill(-1);
+  parts.forEach((pt, pi) => {
+    const [x0, x1, y0, y1, z0, z1] = pt.box;
+    for (let t = 0; t < partOwner.length; t++) {
+      if (owner[t] >= 0 || partOwner[t] >= 0) continue;
+      let inside = true;
+      for (let k = 0; k < 3 && inside; k++) {
+        const vi = idx[t * 3 + k];
+        const x = pos[vi * 3];
+        const y = pos[vi * 3 + 1];
+        const z = pos[vi * 3 + 2];
+        inside = x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
+      }
+      if (inside) partOwner[t] = pi;
+    }
+  });
+
   const scene = root.listScenes()[0];
   for (const c of scene.listChildren()) scene.removeChild(c);
   const bodyTris = [];
-  for (let t = 0; t < owner.length; t++) if (owner[t] < 0) bodyTris.push(t);
+  for (let t = 0; t < owner.length; t++) if (owner[t] < 0 && partOwner[t] < 0) bodyTris.push(t);
   scene.addChild(doc.createNode('body').setMesh(doc.createMesh('body').addPrimitive(makePrim(bodyTris, [0, 0, 0]))));
   const counts = [];
   wheels.forEach((w, wi) => {
@@ -217,6 +238,14 @@ export async function importMeshyVehicle(src, out, o) {
     counts.push(tris.length);
     const c = [w.x, w.r, w.z];
     scene.addChild(doc.createNode(`wheel_${wi}`).setTranslation(c).setMesh(doc.createMesh(`wheel_${wi}`).addPrimitive(makePrim(tris, c))));
+  });
+  const partTriangles = {};
+  parts.forEach((pt, pi) => {
+    const tris = [];
+    for (let t = 0; t < partOwner.length; t++) if (partOwner[t] === pi) tris.push(t);
+    partTriangles[pt.name] = tris.length;
+    // Sin padres: el cliente cuelga cada pieza de su pivote (la cuantización mueve los orígenes de los nodos)
+    if (tris.length) scene.addChild(doc.createNode(pt.name).setMesh(doc.createMesh(pt.name).addPrimitive(makePrim(tris, [0, 0, 0]))));
   });
   node.dispose();
   await doc.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
@@ -233,7 +262,7 @@ export async function importMeshyVehicle(src, out, o) {
     g.z = [Math.min(g.z[0], pos[i * 3 + 2]), Math.max(g.z[1], pos[i * 3 + 2])];
   }
   const sz = new THREE.Box3().setFromArray(pos).getSize(new THREE.Vector3());
-  return { triangles: idx.length / 3, size: sz.toArray().map((x) => +x.toFixed(3)), wheelTriangles: counts,
+  return { triangles: idx.length / 3, size: sz.toArray().map((x) => +x.toFixed(3)), wheelTriangles: counts, partTriangles,
     ground: Object.fromEntries(Object.entries(ground).map(([k, g]) => [k, { x: g.x.map((x) => +x.toFixed(2)), z: g.z.map((x) => +x.toFixed(2)) }])) };
 }
 
@@ -253,8 +282,13 @@ if (process.argv[1]?.endsWith('import_meshy_vehicle.mjs')) {
     return { x, z, r };
   });
   const see = opt('--see-through', '');
+  // --parts "nombre:x0,x1,y0,y1,z0,z1;…" (m, ejes del vehículo)
+  const parts = (opt('--parts', '') || '').split(';').filter(Boolean).map((p) => {
+    const [name, box] = p.split(':');
+    return { name, box: box.split(',').map(Number) };
+  });
   const info = await importMeshyVehicle(path.resolve(src), path.resolve(out), {
-    length: Number(opt('--length')), yaw: Number(opt('--yaw', 0)), wheels, seeThrough: see ? see.split(',').map(Number) : null, wheelWidth: Number(opt('--wheel-width', 0.4)),
+    length: Number(opt('--length')), yaw: Number(opt('--yaw', 0)), wheels, parts, seeThrough: see ? see.split(',').map(Number) : null, wheelWidth: Number(opt('--wheel-width', 0.4)),
     ratio: Number(opt('--ratio', 0.01)), error: Number(opt('--error', 0.01)), tex: Number(opt('--tex', 1024))
   });
   console.log(path.basename(out), JSON.stringify(info));

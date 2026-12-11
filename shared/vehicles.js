@@ -12,7 +12,8 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
 
 /**
  * @typedef {{ x: number, y: number, z: number, driver: boolean, canShoot: boolean, exitSide: number, facing?: number,
- *   pitchMin?: number, pitchMax?: number, cabin?: boolean }} VehicleSeat
+ *   pitchMin?: number, pitchMax?: number, cabin?: boolean, gunner?: boolean }} VehicleSeat
+ *   gunner: puesto de una torreta (shared/vehicleWeapons.js): va de pie en la escotilla, con el arma del vehículo;
  *   cabin: asiento dentro de una cabina blindada (no recibe balas salvo mientras dispara por su ventana);
  *   facing: hacia dónde mira el cuerpo sentado respecto al morro (las bancas del helicóptero, hacia fuera);
  *   pitchMin/pitchMax: arco de cabeceo propio al disparar (si no, SEAT_FIRE_ARC).
@@ -23,8 +24,10 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
  *   grip: number, handbrakeGrip: number, maxSlope: number, wadeDepth: number, maxHp: number | null,
  *   bulletMult: number, explosiveMult: number, boost: { mult: number, sec: number, cooldownSec: number } | null,
  *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[],
- *   base?: string
+ *   base?: string, mounts?: import('./vehicleWeapons.js').VehicleMount[], enterOrder?: number[]
  * }} VehicleType
+ *   mounts: torretas y armas del vehículo (shared/vehicleWeapons.js); enterOrder: en qué orden se ocupan los asientos
+ *   al subir (si no, el primero libre).
  *   base: tipo del que copia el manejo, el sonido del motor y la postura del conductor (los Humvee de Meshy, del Hummer).
  * @typedef {{ maxSpeed: number, maxBack: number, boostMult: number, accel: number, climb: number, descend: number,
  *   ceiling: number, spoolSec: number, yawRate: number, maxTilt: number, maxRoll: number, fallSpeed: number,
@@ -285,8 +288,20 @@ export const VEHICLE_TYPES = Object.freeze({
       { x: [-1.05, 1.05], y: [1.3, 1.95], z: [-1.05, 0.8], glass: true }
     ]
   }),
-  // Humvee con torreta y ametralladora en el techo (la torreta es de adorno: nadie la maneja)
+  // Humvee con torreta y M2 en el techo: el artillero (asiento 4) va de pie en la escotilla y la maneja; el conductor
+  // solo maneja. Al subir: conductor, luego artillero, luego los pasajeros
   humvee_torreta: meshyHumvee('humvee_torreta', 'Humvee con torreta', {
+    seats: [
+      ...VEHICLE_TYPES_BASE.hummer.seats,
+      { x: 0, y: 1.45, z: -0.85, driver: false, canShoot: false, exitSide: 1, gunner: true }
+    ],
+    enterOrder: [0, 4, 1, 2, 3],
+    mounts: [
+      {
+        seat: 4, weapons: ['turret_m2'], turret: [0, 1.9, -0.81], gun: [0, 2.4, -0.65], muzzle: [0, 2.44, 0.8],
+        eye: [0, 2.85, -1.5], yawArc: Math.PI, pitchMin: -0.3, pitchMax: 0.6, yawRate: 2.4, pitchRate: 1.8
+      }
+    ],
     width: 2.4,
     height: 2.59,
     bodyCircles: [

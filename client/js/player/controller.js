@@ -70,6 +70,8 @@ export class LocalPlayerController {
     if (this.emoteId) return 'third'; // bailando se ve el cuerpo (la cámara orbita alrededor)
     if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') return 'third';
     if (this.cameraMode === 'third' && this.isTpAimThroughSight()) return 'first';
+    // Torreta de un vehículo con una sola arma: el clic derecho apunta por detrás del arma (primera persona)
+    if (this.cameraMode === 'third' && this.aimingZoom && this.vehicleMount?.()?.mount.weapons.length === 1) return 'first';
     return this.cameraMode;
   }
 
@@ -850,6 +852,8 @@ export class LocalPlayerController {
       ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration))
       : 0;
 
+    // La torreta que maneja (si va en un puesto de armas) gira hacia su mirada antes de colocar la cámara en ella
+    this.updateVehicleMountAim?.(dt);
     // Primero orientar y posicionar la cámara del fotograma actual, y DESPUÉS resolver el disparo
     this.updateCamera(dt, mapData, planeState, worldInstance, movingHoriz, sprinting, sniperAds);
     this.processWeaponFireAfterCamera(dt, mapData);

@@ -353,6 +353,13 @@ export const weaponMethods = {
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     if (this.casingDropPending > 0) this.dropRevolverCasings();
+    // En el puesto de un arma del vehículo (torreta, cañón, armas del helicóptero): el gatillo es para ella
+    if (this.vehicleMount?.()) {
+      const pressedMount = this.pendingShotPress;
+      this.pendingShotPress = false;
+      this.processVehicleWeaponFire(dt, pressedMount);
+      return;
+    }
     // Escopeta cargando cartucho a cartucho: el gatillo la interrumpe en cuanto hay alguno dentro (el servidor hace
     // lo mismo al recibir el disparo)
     if (

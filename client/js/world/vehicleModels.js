@@ -352,6 +352,7 @@ function buildMeshyHumvee(id) {
   }
   const seatMat = mat('seat', '#3a3528');
   for (const s of t.seats) {
+    if (s.gunner) continue; // el artillero va de pie en la escotilla
     box(root, 0.5, 0.1, 0.48, s.x, s.y - 0.07, s.z - 0.04, seatMat);
     box(root, 0.5, 0.56, 0.1, s.x, s.y + 0.2, s.z - 0.36, seatMat, -0.12);
   }
@@ -365,7 +366,43 @@ function buildMeshyHumvee(id) {
     box(root, 0.07, h, 0.06, 0, y, frame.z[0], m);
   }
   steeringWheelRig(root, t.seats[0]);
+  rigMounts(root, t);
   return root;
+}
+
+/**
+ * Torretas del vehículo (shared/vehicleWeapons.js): el nodo `turret` del GLB pasa a girar sobre +Y en su pivote y el
+ * `gun` a cabecear sobre +X en el suyo, dentro de la torreta (si la hay): grupos turretPivot y gunPivot (_i desde
+ * el segundo puesto); root.userData.mountCount dice cuántos hay (world/vehicles.js los busca por nombre).
+ * @param {THREE.Object3D} root
+ * @param {import('../../../shared/vehicles.js').VehicleType} t
+ */
+export function rigMounts(root, t) {
+  if (!t.mounts?.length) return;
+  root.updateMatrixWorld(true);
+  const rig = t.mounts.map((m, i) => {
+    const suffix = i ? `_${i}` : '';
+    const turretMesh = root.getObjectByName(`turret${suffix}`);
+    const gunMesh = root.getObjectByName(`gun${suffix}`);
+    let turret = null;
+    if (m.turret) {
+      turret = new THREE.Group();
+      turret.name = `turretPivot${suffix}`;
+      turret.position.set(...m.turret);
+      root.add(turret);
+      turret.updateMatrixWorld(true);
+      if (turretMesh) turret.attach(turretMesh);
+    }
+    const gun = new THREE.Group();
+    gun.name = `gunPivot${suffix}`;
+    const parent = turret || root;
+    gun.position.set(m.gun[0] - (turret ? m.turret[0] : 0), m.gun[1] - (turret ? m.turret[1] : 0), m.gun[2] - (turret ? m.turret[2] : 0));
+    parent.add(gun);
+    gun.updateMatrixWorld(true);
+    if (gunMesh) gun.attach(gunMesh);
+    return { turret, gun };
+  });
+  root.userData.mountCount = rig.length;
 }
 
 // ------------------------------------------------------------------- Moto TTR (enduro)

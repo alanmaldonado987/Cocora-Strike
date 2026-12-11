@@ -255,6 +255,8 @@ export const cameraMethods = {
         camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down - (this.fpRig?.interactDip || 0),
         camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back
       );
+      // Puesto de un arma del vehículo (torreta): el ojo va detrás del arma y gira con ella
+      if (this.vehicleMountEye?.(_mountSight)) this.camera.position.copy(_mountSight);
       // M2 emplazada (tarea 18, m2Mount.js): el ojo va del de siempre al de detrás del alza (lo mueve la cuna al apuntar)
       // y cada disparo sacude un poco la cámara; al salir vuelve desde el último punto del alza, sin saltos
       if (this.isMountFp?.()) {

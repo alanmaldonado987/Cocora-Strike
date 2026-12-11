@@ -907,6 +907,11 @@ export class NetworkManager {
     this.socket.emit(C2S.PLAYER_SHOOT, { ...payload, viewTime: this.lastRenderTime ?? undefined });
   }
 
+  /** Disparo del arma del puesto del vehículo (shared/vehicleWeapons.js): { w, dir }. */
+  requestVehicleFire(payload) {
+    this.socket?.emit(C2S.VEHICLE_FIRE, { ...payload, viewTime: this.lastRenderTime ?? undefined });
+  }
+
   /** Elige qué explosivo lanzable va en la mano (el servidor comprueba que lo tenga). */
   selectThrowable(type) {
     if (type) this.socket.emit(C2S.PLAYER_SELECT_THROWABLE, { type });

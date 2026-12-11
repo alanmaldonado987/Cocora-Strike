@@ -9,6 +9,7 @@
 //   - dedos añadidos para cerrar la mano sobre el arma (tools/lib/handRig.mjs), salvo con --sin-dedos: en manos de
 //     muy pocos vértices (La garra) doblar los nudillos pliega la malla, y es mejor dejar la mano rígida;
 //   - manos despegadas de las piernas: el rigging automático a veces pega los dedos al muslo (detachHandsFromLegs);
+//   - faldones despegados de los brazos: las colas de un abrigo junto a la mano subían con el brazo (detachSkirtFromArms);
 //   - comprimido con meshopt.
 //
 // Uso: node tools/build_meshy_character.mjs <rigged.glb de Meshy> <salida .glb> [--sin-dedos]
@@ -125,6 +126,87 @@ function detachHandsFromLegs(doc) {
   return fixed;
 }
 
+/**
+ * Despega de los brazos los faldones (frac, gabardina, falda). En la pose A las colas del abrigo cuelgan junto a las
+ * manos y el rigging automático les da peso del brazo (La Maga): al apuntar, un trozo del faldón sube con el brazo como
+ * una tabla. Cada vértice por debajo de la cintura (el hueso Spine02) con peso de un hueso del brazo y más cerca del
+ * tronco o de una pierna que de ese brazo (segmentos hombro -> codo -> muñeca -> punta de la mano), o a más de
+ * ARM_RADIUS de él, pasa ese peso al hueso de tronco o pierna más cercano. La mano y la manga quedan como estaban: están pegadas a su hueso.
+ * @param {import('@gltf-transform/core').Document} doc
+ */
+function detachSkirtFromArms(doc) {
+  const HAND_LEN = 0.22;
+  const ARM_RADIUS = 0.12;
+  const skin = doc.getRoot().listSkins()[0];
+  const joints = skin.listJoints();
+  const ibm = skin.getInverseBindMatrices();
+  const idx = (name) => joints.findIndex((j) => j.getName() === name);
+  const at = (i) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(ibm.getElement(i, [])).invert());
+  const segDist = (p, a, b) => new THREE.Line3(a, b).closestPointToPoint(p, true, new THREE.Vector3()).distanceTo(p);
+  const seg = (from, to) => [at(idx(from)), at(idx(to))];
+  // Brazo: cada hueso con su segmento (la mano, de la muñeca hacia fuera en la dirección del antebrazo)
+  const arm = new Map();
+  for (const s of ['Left', 'Right']) {
+    if (idx(`${s}Hand`) < 0 || idx(`${s}ForeArm`) < 0 || idx(`${s}Arm`) < 0) continue;
+    const wrist = at(idx(`${s}Hand`));
+    arm.set(idx(`${s}Arm`), seg(`${s}Arm`, `${s}ForeArm`));
+    arm.set(idx(`${s}ForeArm`), seg(`${s}ForeArm`, `${s}Hand`));
+    arm.set(idx(`${s}Hand`), [wrist, wrist.clone().add(wrist.clone().sub(at(idx(`${s}ForeArm`))).normalize().multiplyScalar(HAND_LEN))]);
+    if (idx(`${s}Shoulder`) >= 0) arm.set(idx(`${s}Shoulder`), seg(`${s}Shoulder`, `${s}Arm`));
+  }
+  // Tronco bajo y piernas, a los que pasa el peso
+  const body = new Map();
+  const addBody = (from, to) => { if (idx(from) >= 0 && idx(to) >= 0) body.set(idx(from), seg(from, to)); };
+  addBody('Hips', 'Spine02');
+  addBody('Spine02', 'Spine01');
+  for (const s of ['Left', 'Right']) {
+    addBody(`${s}UpLeg`, `${s}Leg`);
+    addBody(`${s}Leg`, `${s}Foot`);
+  }
+  if (!arm.size || !body.size || idx('Spine02') < 0) return 0;
+  const waistY = at(idx('Spine02')).y;
+  let fixed = 0;
+  const p = new THREE.Vector3();
+  const jj = [];
+  const ww = [];
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const P = prim.getAttribute('POSITION');
+      const J = prim.getAttribute('JOINTS_0');
+      const W = prim.getAttribute('WEIGHTS_0');
+      if (!P || !J || !W) continue;
+      for (let v = 0; v < P.getCount(); v++) {
+        J.getElement(v, jj);
+        W.getElement(v, ww);
+        if (!jj.some((j, k) => ww[k] > 0 && arm.has(j))) continue;
+        p.fromArray(P.getElement(v, []));
+        if (p.y > waistY) continue;
+        let dArm = Infinity;
+        for (let k = 0; k < 4; k++) if (ww[k] > 0 && arm.has(jj[k])) dArm = Math.min(dArm, segDist(p, ...arm.get(jj[k])));
+        let target = -1;
+        let dBody = Infinity;
+        for (const [b, s] of body) {
+          const d = segDist(p, ...s);
+          if (d < dBody) [dBody, target] = [d, b];
+        }
+        // La manga y la mano quedan a pocos cm de su hueso (< 8 cm en La Maga); el faldón, mucho más lejos
+        if (dBody >= dArm && dArm <= ARM_RADIUS) continue;
+        // El peso de los huesos del brazo pasa al hueso del tronco o pierna más cercano (en su ranura, si ya la tenía)
+        const keep = jj.map((j, k) => (arm.has(j) ? 0 : ww[k]));
+        const moved = 1 - keep.reduce((a, b) => a + b, 0);
+        let k0 = jj.indexOf(target);
+        if (k0 < 0) k0 = keep.findIndex((w) => w === 0);
+        jj[k0] = target;
+        keep[k0] += moved;
+        J.setElement(v, jj);
+        W.setElement(v, keep);
+        fixed++;
+      }
+    }
+  }
+  return fixed;
+}
+
 await MeshoptDecoder.ready;
 await MeshoptEncoder.ready;
 const io = new NodeIO()
@@ -163,10 +245,11 @@ export async function buildMeshyCharacter(src, out, { fingers: withFingers = tru
   }
 
   const handVerts = detachHandsFromLegs(doc);
+  const skirtVerts = detachSkirtFromArms(doc);
   const fingers = withFingers ? addFingerBones(doc) : { skipped: 'sin dedos' };
   await doc.transform(prune({ keepLeaves: true }), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   await io.write(out, doc);
-  return { joints: root.listSkins()[0].listJoints().length, fingers, handVerts };
+  return { joints: root.listSkins()[0].listJoints().length, fingers, handVerts, skirtVerts };
 }
 
 if (process.argv[1]?.endsWith('build_meshy_character.mjs')) {

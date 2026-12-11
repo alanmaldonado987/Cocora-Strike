@@ -150,12 +150,12 @@ export const OUTFITS = Object.freeze({
     sleeve: { swatch: 'cunado.jpg', metres: 0.12, color: '#ecebe8', start: NEVER },
     skin: '#bf8c79'
   }),
-  // La Maga: frac azul marino de manga larga con el volante blanco de la camisa en el puño, guantes claros, piel clara
+  // La Maga: frac azul marino ceñido hasta la muñeca con un ribete dorado fino en el puño, guantes blancos, piel clara
   maga: outfit({
-    sleeve: { swatch: 'maga.jpg', metres: 0.075, color: '#1c2c4d', start: 0.03 },
-    bands: [{ from: -0.004, to: 0.03, color: '#eeedf0' }],
-    gloves: { color: '#dcdae0', fabric: false },
-    skin: '#cba099'
+    sleeve: { swatch: 'maga.jpg', metres: 0.059, color: '#1f2540', start: 0.012 },
+    bands: [{ from: 0.012, to: 0.024, color: '#b8954a' }],
+    gloves: { color: '#d9d7dc', fabric: false },
+    skin: '#edc2b7'
   })
 });
 

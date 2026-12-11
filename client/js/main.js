@@ -34,6 +34,7 @@ import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
+import { createPostFx, postFxConfig } from './core/postFx.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -87,6 +88,7 @@ import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
+import { createQuarksExplosions } from './world/quarksExplosions.js';
 import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
@@ -140,6 +142,22 @@ const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeig
 const upscaler = renderer.isWebGLRenderer
   ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
   : null;
+// Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
+// cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
+let postFx = null;
+let postFxKey = '';
+function applyPostFx() {
+  const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
+  const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
+  if (key === postFxKey) return;
+  postFxKey = key;
+  upscaler?.setPostFx(null);
+  postFx?.dispose();
+  postFx = cfg ? createPostFx(renderer, cfg) : null;
+  upscaler?.setPostFx(postFx);
+}
+applyPostFx();
+onSettingsChange(applyPostFx);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Villancicos alrededor del árbol de Navidad gigante de la Plaza de Salento (map.christmasTree)
@@ -733,6 +751,8 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
+  // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
+  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail) }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   },
@@ -2570,6 +2590,7 @@ onViewportResized = () => {
  */
 function applyQualityLive(preset) {
   quality = preset;
+  applyPostFx();
   renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
   shadowEvery = Math.max(1, preset.shadowEvery || 1);
   shadowFrame = 0;

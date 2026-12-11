@@ -16,6 +16,7 @@ import {
 } from '/shared/mapData.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { applyTerrainSplat, createSplatAttributes } from './terrainSplat.js';
+import { applyTerrainPbr, terrainPbrReady } from './terrainPbr.js';
 import { _occSphere, _tmpVecA } from './common.js';
 import { ensureBoundsTree } from './raycastAccel.js';
 
@@ -183,11 +184,18 @@ export const terrainMethods = {
     geo.setAttribute('splatB', new THREE.BufferAttribute(splat.b, 4));
     geo.computeVertexNormals();
 
-    const terrainMat = new THREE.MeshToonMaterial({
-      vertexColors: true,
-      gradientMap: getSharedToonGradient()
-    });
-    applyTerrainSplat(terrainMat);
+    // Piloto ?pbr (terrainPbr.js): material realista con relieve, rugosidad y oclusión; si no, el toon de siempre
+    let terrainMat;
+    if (terrainPbrReady()) {
+      terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+      applyTerrainPbr(terrainMat);
+    } else {
+      terrainMat = new THREE.MeshToonMaterial({
+        vertexColors: true,
+        gradientMap: getSharedToonGradient()
+      });
+      applyTerrainSplat(terrainMat);
+    }
     // Terreno en bloques de 80 m que comparten los mismos atributos (posición, normal, color):
     // misma malla y mismas normales que antes, pero la cámara y la sombra solar descartan los
     // bloques fuera de su volumen en vez de procesar los ~205k triángulos completos.

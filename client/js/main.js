@@ -86,6 +86,7 @@ import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
+import { createQuarksExplosions } from './world/quarksExplosions.js';
 import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
@@ -702,6 +703,8 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
+  // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
+  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail) }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   },

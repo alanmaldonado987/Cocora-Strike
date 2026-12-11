@@ -65,6 +65,7 @@ test('loadout: el saneado acepta solo valores del cat√°logo (personaje y paraca√
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'neblina');
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'cunado');
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'maga');
+  for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'drifter');
   assert.equal(sanitizeLoadout({ character: 'Abelardo' }).character, 'Abelardo');
   assert.equal(sanitizeLoadout({ character: 'Petro' }).character, 'Petro');
   assert.equal(sanitizeLoadout({ character: 'Uribe' }).character, 'Uribe');
@@ -73,6 +74,7 @@ test('loadout: el saneado acepta solo valores del cat√°logo (personaje y paraca√
   assert.equal(sanitizeLoadout({ character: 'neblina' }).character, 'neblina');
   assert.equal(sanitizeLoadout({ character: 'cunado' }).character, 'cunado');
   assert.equal(sanitizeLoadout({ character: 'maga' }).character, 'maga');
+  assert.equal(sanitizeLoadout({ character: 'drifter' }).character, 'drifter');
   assert.ok(CHARACTER_OPTIONS.some((o) => o.id === 'auto'));
   assert.ok(PARACHUTE_OPTIONS.some((o) => o.id === 'auto'));
 });

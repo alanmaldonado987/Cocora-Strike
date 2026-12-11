@@ -156,6 +156,11 @@ export const OUTFITS = Object.freeze({
     bands: [{ from: 0.012, to: 0.024, color: '#b8954a' }],
     gloves: { color: '#d9d7dc', fabric: false },
     skin: '#edc2b7'
+  }),
+  // El Vago (esqueleto): manga gris del buzo hasta la muñeca, manos de hueso (el tono de hueso de sus manos)
+  drifter: outfit({
+    sleeve: { swatch: 'drifter.jpg', metres: 0.114, color: '#888172', start: 0.02 },
+    skin: '#b3a58f'
   })
 });
 

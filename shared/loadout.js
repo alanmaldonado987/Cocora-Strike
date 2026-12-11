@@ -24,7 +24,8 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'bollo', label: 'Bollo de yuca', hint: 'Uniforme de colegio a cuadros y morral', bots: false }),
   Object.freeze({ id: 'neblina', label: 'Neblina', hint: 'Operadora de trenza, chaleco táctico y rodilleras', bots: false }),
   Object.freeze({ id: 'cunado', label: 'El Cuñado', hint: 'Bigote, camisa blanca de manga corta y mocasines', bots: false }),
-  Object.freeze({ id: 'maga', label: 'La Maga', hint: 'Sombrero de copa, frac azul y pelo plateado', bots: false })
+  Object.freeze({ id: 'maga', label: 'La Maga', hint: 'Sombrero de copa, frac azul y pelo plateado', bots: false }),
+  Object.freeze({ id: 'drifter', label: 'El Vago', hint: 'Esqueleto con gorra, buzo y bermudas', bots: false })
 ]);
 
 /**

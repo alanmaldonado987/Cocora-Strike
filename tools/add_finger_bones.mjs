@@ -25,7 +25,8 @@ export const CHARACTER_BODY_FILES = [
   'character_bollo.glb',
   'character_neblina.glb',
   'character_cunado.glb',
-  'character_maga.glb'
+  'character_maga.glb',
+  'character_drifter.glb'
   // character_garra.glb va sin dedos a propósito (tools/build_meshy_character.mjs --sin-dedos)
 ];
 

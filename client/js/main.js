@@ -698,6 +698,13 @@ function emitHeavyLaunchFx(data) {
 function vehicleShotSound(data) {
   const self = data.shooterId === net.selfId;
   const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+  if (data.weapon === 'cannon') {
+    // Cañón del tanque: estampido grave (la explosión grande, más aguda y corta) y el golpe del tubo
+    const o = { distance: self ? 0 : d, maxHear: 600, sourcePos: self ? null : data.origin, jitter: 0.04 };
+    audio.playSample?.('exp_heavy', { ...o, volume: 0.95, pitch: 1.3 });
+    audio.playSample?.('launch_mortar', { ...o, volume: 0.8, pitch: 0.7 });
+    return;
+  }
   audio.playShot(data.weapon, self ? 0 : d, self ? null : data.origin, false, false);
 }
 

@@ -24,8 +24,9 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
  *   grip: number, handbrakeGrip: number, maxSlope: number, wadeDepth: number, maxHp: number | null,
  *   bulletMult: number, explosiveMult: number, boost: { mult: number, sec: number, cooldownSec: number } | null,
  *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[],
- *   base?: string, mounts?: import('./vehicleWeapons.js').VehicleMount[], enterOrder?: number[]
+ *   base?: string, tracked?: boolean, mounts?: import('./vehicleWeapons.js').VehicleMount[], enterOrder?: number[]
  * }} VehicleType
+ *   tracked: de cadenas (tanque): las ruedas son solo apoyos de la física, no se dibujan, y no hay volante;
  *   mounts: torretas y armas del vehículo (shared/vehicleWeapons.js); enterOrder: en qué orden se ocupan los asientos
  *   al subir (si no, el primero libre).
  *   base: tipo del que copia el manejo, el sonido del motor y la postura del conductor (los Humvee de Meshy, del Hummer).
@@ -322,6 +323,56 @@ export const VEHICLE_TYPES = Object.freeze({
       { x: [-1.05, 1.05], y: [1.3, 1.85], z: [-2.05, 0.75], glass: true },
       { x: [-0.55, 0.55], y: [1.85, 2.5], z: [-1.4, -0.3] }
     ]
+  }),
+  // Tanque (tipo T-72): lento y pesado, casi inmune a las balas; quien lo maneja también apunta y dispara el cañón
+  // (la torreta sigue su mirada). Va cerrado: dentro no le entran tiros. El cañón sobresale del casco hacia delante
+  tanque: meshyHumvee('tanque', 'Tanque', {
+    tracked: true,
+    seats: [{ x: 0, y: 1.0, z: 0.6, driver: true, canShoot: false, exitSide: 1, cabin: true }],
+    mounts: [
+      {
+        seat: 0, weapons: ['tank_cannon'], turret: [0.05, 1.5, -1.4], gun: [0, 1.65, -0.2], muzzle: [0, 1.63, 4.85],
+        eye: [0, 3.0, -3.0], yawArc: Math.PI, pitchMin: -0.12, pitchMax: 0.32, yawRate: 0.95, pitchRate: 0.6
+      }
+    ],
+    length: 9.5,
+    width: 3.8,
+    height: 2.6,
+    bodyCircles: [
+      { z: 1.3, r: 1.9 },
+      { z: -0.4, r: 1.9 },
+      { z: -2.1, r: 1.9 },
+      { z: -3.0, r: 1.9 }
+    ],
+    // Las cadenas: cuatro apoyos en los extremos de cada una (no se dibujan ruedas)
+    wheels: [
+      { x: 1.38, z: 0.9, r: 0.35 },
+      { x: -1.38, z: 0.9, r: 0.35 },
+      { x: 1.38, z: -3.1, r: 0.35 },
+      { x: -1.38, z: -3.1, r: 0.35 }
+    ],
+    wheelBase: 4.0,
+    maxSpeed: 12,
+    maxReverse: 5,
+    accel: 3,
+    brake: 9,
+    steerMax: 0.5,
+    steerAtSpeed: 0.38,
+    grip: 9,
+    handbrakeGrip: 4,
+    maxSlope: 0.7,
+    wadeDepth: 1.4,
+    maxHp: 5000,
+    // Las balas casi no le hacen nada; los cohetes, los misiles y otro tanque sí
+    bulletMult: 0.12,
+    explosiveMult: 1.3,
+    boost: null,
+    mass: 20000,
+    suspension: 0.08,
+    hull: [
+      { x: [-1.9, 1.9], y: [0.15, 1.45], z: [-4.6, 2.2] },
+      { x: [-1.4, 1.4], y: [1.45, 2.4], z: [-2.9, 0.1] }
+    ]
   })
 });
 
@@ -337,6 +388,7 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'hummer', x: 78, z: 187, heading: 0 }, // Fortín del Sur
   { type: 'humvee_torreta', x: 45, z: -189, heading: Math.PI }, // Puesto Vigía Norte, al lado del Hummer
   { type: 'humvee_torreta', x: 70, z: 187, heading: 0 }, // Fortín del Sur, al lado del Hummer
+  { type: 'tanque', x: 61, z: -218, heading: 0 }, // Puesto Vigía Norte (donde estaba el de decorado)
   { type: 'humvee', x: 200, z: 40, heading: -Math.PI / 2 }, // Caserío La Quebrada
   { type: 'humvee', x: -150, z: 160, heading: Math.PI / 2 }, // Finca El Ocaso
   { type: 'moto', x: 185, z: 28, heading: -Math.PI / 2 }, // Caserío La Quebrada

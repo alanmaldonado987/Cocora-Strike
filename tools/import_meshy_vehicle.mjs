@@ -9,7 +9,7 @@
 //     rejillas y vidrios opacos de Meshy tapaban la vista del conductor; por fuera no se ven: son caras traseras); con
 //     brillo, solo las de textura más oscura que ese brillo (0..1): las rejillas, no los marcos;
 //   - con --parts "nombre:x0,x1,y0,y1,z0,z1;…" los triángulos de cada caja pasan a un nodo con ese nombre (torreta,
-//     cañón, rotor…), sin padres ni pivote: el cliente los cuelga de los pivotes del tipo (shared/vehicles.js);
+//     cañón, rotor…; «_nombre»: se quitan), sin padres ni pivote: el cliente los cuelga de los pivotes del tipo (shared/vehicles.js);
 //   - con --wheels "x,z,r;…" (m, ya en esos ejes) los triángulos de cada rueda (dentro de su cilindro, del lado de
 //     fuera de la mitad interior del neumático) pasan a un nodo "wheel_<i>" con su origen en el eje de la rueda.
 // Sin --wheels escribe el modelo normalizado y lista dónde toca el suelo en cada cuarto (para medir las ruedas).
@@ -245,7 +245,8 @@ export async function importMeshyVehicle(src, out, o) {
     for (let t = 0; t < partOwner.length; t++) if (partOwner[t] === pi) tris.push(t);
     partTriangles[pt.name] = tris.length;
     // Sin padres: el cliente cuelga cada pieza de su pivote (la cuantización mueve los orígenes de los nodos)
-    if (tris.length) scene.addChild(doc.createNode(pt.name).setMesh(doc.createMesh(pt.name).addPrimitive(makePrim(tris, [0, 0, 0]))));
+    // Las que empiezan por «_» se descartan (la antena del tanque: no cuenta en el alto ni se dibuja)
+    if (tris.length && !pt.name.startsWith('_')) scene.addChild(doc.createNode(pt.name).setMesh(doc.createMesh(pt.name).addPrimitive(makePrim(tris, [0, 0, 0]))));
   });
   node.dispose();
   await doc.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));

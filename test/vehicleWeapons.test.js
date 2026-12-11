@@ -174,3 +174,34 @@ test('VEHICLE_FIRE se sanea: arma 0 o 1, dirección válida o null', () => {
   assert.deepEqual(f({ w: 7, dir: { x: 0, y: 0, z: 0 } }), { w: 0, dir: null, viewTime: null });
   assert.equal(f(null), null);
 });
+
+test('tanque: quien lo maneja dispara el cañón (obús explosivo) y la recarga tarda', () => {
+  const { room, ps, shots } = makeRoom();
+  const tank = [...room.vehicles.values()].find((v) => v.type === 'tanque');
+  assert.ok(tank, 'hay un tanque en el mapa');
+  const [a] = ps;
+  assert.ok(board(room, a, tank));
+  assert.equal(a.seat, 0, 'lo conduce');
+  assert.equal(mountForSeat(VEHICLE_TYPES.tanque, 0), 0, 'y maneja el cañón');
+  a.yaw = tank.heading;
+  a.pitch = 0;
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  assert.equal(shots.length, 1);
+  assert.equal(shots[0].weapon, 'cannon');
+  assert.equal(shots[0].vweapon, 'tank_cannon');
+  const shells = [...room.projectiles.values()].filter((p) => p.type === 'tank_shell');
+  assert.equal(shells.length, 1, 'sale un obús');
+  // Sale por delante del cañón, hacia el morro
+  const fwd = (shells[0].x - tank.x) * Math.sin(tank.heading) + (shells[0].z - tank.z) * Math.cos(tank.heading);
+  assert.ok(fwd > 4.5, `delante (${fwd.toFixed(2)} m)`);
+  // Un solo obús en la recámara: el siguiente espera la recarga
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  assert.equal(shots.length, 1);
+  assert.ok(tank.mounts[0].reloadUntil[0] > Date.now());
+});
+
+test('tanque: las balas casi no le hacen nada y dentro va a cubierto', () => {
+  const t = VEHICLE_TYPES.tanque;
+  assert.ok(t.bulletMult <= 0.2 && t.maxHp >= 4000);
+  assert.ok(t.seats.every((s) => s.cabin && !s.canShoot));
+});

@@ -28,7 +28,7 @@ test('modelos: uno por tipo y miden lo de su tipo (±10 %)', () => {
 });
 
 test('modelos: las ruedas están donde las pone la física y se pueden girar', () => {
-  for (const id of VEHICLE_MODEL_IDS.filter((k) => !VEHICLE_TYPES[k].flight)) {
+  for (const id of VEHICLE_MODEL_IDS.filter((k) => !VEHICLE_TYPES[k].flight && !VEHICLE_TYPES[k].tracked)) {
     const t = VEHICLE_TYPES[id];
     const m = createVehicleModel(id);
     m.updateMatrixWorld(true);
@@ -61,8 +61,11 @@ test('modelos: dos copias comparten geometría y materiales', () => {
   assert.ok(total > 5 && shared === total, `${shared} de ${total} mallas comparten geometría`);
 });
 
+// (el tanque va de cadenas y quien lo maneja apunta el cañón: sin volante ni agarres)
+const WITH_GRIPS = VEHICLE_MODEL_IDS.filter((k) => !VEHICLE_TYPES[k].tracked);
+
 test('modelos: puntos de agarre del conductor (volante del Hummer y manubrios) a cada lado', async () => {
-  for (const type of VEHICLE_MODEL_IDS) {
+  for (const type of WITH_GRIPS) {
     const m = createVehicleModel(type);
     const { grips, steeringWheel } = m.userData.parts;
     assert.ok(grips.left && grips.right, `${type}: agarres`);
@@ -124,7 +127,7 @@ test('mandos: cada conductor tiene sus piezas móviles', () => {
 });
 
 test('agarres: sobre una pieza que se agarra (aro, puño, palanca), con el pulgar hacia dentro o arriba', () => {
-  for (const type of VEHICLE_MODEL_IDS) {
+  for (const type of WITH_GRIPS) {
     const m = createVehicleModel(type);
     m.updateMatrixWorld(true);
     const { grips, occluders } = m.userData.parts;
@@ -224,7 +227,7 @@ test('helicóptero: el cíclico se inclina con el mando y el colectivo sube', ()
   assert.ok(wpos(grips.right).x < r0.x - 0.05, 'cíclico a la derecha (−X)');
 });
 
-test('modelos: los Humvee de Meshy miden lo de su tipo y traen sus cuatro ruedas en el eje de la física', async () => {
+test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ruedas en el eje de la física', async () => {
   const { NodeIO } = await import('@gltf-transform/core');
   const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
   const { MeshoptDecoder } = await import('meshoptimizer');
@@ -247,6 +250,13 @@ test('modelos: los Humvee de Meshy miden lo de su tipo y traen sus cuatro ruedas
     const near = (a, e) => Math.abs(a - e) <= e * 0.1;
     assert.ok(near(size.z, t.length) && near(size.x, t.width) && near(size.y, t.height), `${id}: ${size.toArray().map((v) => v.toFixed(2))}`);
     assert.ok(Math.abs(box.min.y) < 0.03, `${id}: apoya en el suelo`);
+    if (t.tracked) {
+      // De cadenas: sin ruedas, con torreta y cañón aparte para girarlos
+      assert.equal(wheels.size, 0, `${id}: sin ruedas`);
+      const names = doc.getRoot().listNodes().map((n) => n.getName());
+      assert.ok(names.includes('turret') && names.includes('gun'), `${id}: torreta y cañón`);
+      continue;
+    }
     assert.equal(wheels.size, t.wheels.length, `${id}: ruedas separadas`);
     t.wheels.forEach((w, i) => {
       const c = wheels.get(i).getCenter(new THREE.Vector3());

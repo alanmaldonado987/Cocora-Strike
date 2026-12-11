@@ -33,6 +33,7 @@ import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
+import { createPostFx, postFxEnabled } from './core/postFx.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -140,6 +141,16 @@ const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeig
 const upscaler = renderer.isWebGLRenderer
   ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
   : null;
+// Postproceso de pmndrs (core/postFx.js: brillo y nitidez) en calidad media y alta con el ajuste «Brillo»; se crea
+// la primera vez que hace falta y se enciende o apaga en caliente
+let postFx = null;
+function applyPostFx() {
+  const on = Boolean(upscaler) && postFxEnabled(quality.id, getSettings().bloom);
+  if (on && !postFx) postFx = createPostFx(renderer);
+  upscaler?.setPostFx(on ? postFx : null);
+}
+applyPostFx();
+onSettingsChange(applyPostFx);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Villancicos alrededor del árbol de Navidad gigante de la Plaza de Salento (map.christmasTree)
@@ -2516,6 +2527,7 @@ onViewportResized = () => {
  */
 function applyQualityLive(preset) {
   quality = preset;
+  applyPostFx();
   renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
   shadowEvery = Math.max(1, preset.shadowEvery || 1);
   shadowFrame = 0;

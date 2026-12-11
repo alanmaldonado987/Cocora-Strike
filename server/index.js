@@ -69,6 +69,8 @@ app.use('/vendor/three-addons', express.static(path.join(ROOT_DIR, 'node_modules
 // Motor de colisión Rapier (WASM embebido, build determinista): el mismo que usa el servidor
 // three.quarks (explosiones, client/js/world/quarksExplosions.js) y su núcleo quarks.core
 app.use('/vendor/three.quarks', express.static(path.join(ROOT_DIR, 'node_modules', 'three.quarks', 'dist')));
+// pmndrs/postprocessing (brillo y nitidez, client/js/core/postFx.js)
+app.use('/vendor/postprocessing', express.static(path.join(ROOT_DIR, 'node_modules', 'postprocessing', 'build')));
 app.use('/vendor/quarks.core', express.static(path.join(ROOT_DIR, 'node_modules', 'quarks.core', 'dist')));
 app.use('/vendor/three-mesh-bvh', express.static(path.join(ROOT_DIR, 'node_modules', 'three-mesh-bvh', 'build')));
 // Grafo de animación (Animouse) y sus dependencias ESM, resueltas por el importmap de index.html

@@ -161,6 +161,11 @@ export const OUTFITS = Object.freeze({
   drifter: outfit({
     sleeve: { swatch: 'drifter.jpg', metres: 0.114, color: '#888172', start: 0.02 },
     skin: '#b3a58f'
+  }),
+  // El Pibe: camiseta amarilla de manga corta (no llega al antebrazo): brazos al aire, piel morena
+  pibe: outfit({
+    sleeve: { swatch: 'pibe.jpg', metres: 0.084, color: '#c6aa2c', start: NEVER },
+    skin: '#9e7361'
   })
 });
 

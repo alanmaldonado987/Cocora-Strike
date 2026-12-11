@@ -31,7 +31,9 @@ export const CHARACTER_VARIANTS = Object.freeze([
   // La Maga: hecha con Meshy desde una imagen generada (sombrero de copa, frac azul)
   Object.freeze({ id: 'maga', file: 'characters/character_maga.glb' }),
   // El Vago: modelo texturizado de Meshy (Deadbeat Drifter), reducido a 25k triángulos y con rigging de Meshy
-  Object.freeze({ id: 'drifter', file: 'characters/character_drifter.glb' })
+  Object.freeze({ id: 'drifter', file: 'characters/character_drifter.glb' }),
+  // El Pibe: modelo texturizado de Meshy, reducido a 25k triángulos y con rigging de Meshy (como El Vago)
+  Object.freeze({ id: 'pibe', file: 'characters/character_pibe.glb' })
 ]);
 
 /** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */

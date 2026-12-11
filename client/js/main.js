@@ -105,6 +105,7 @@ import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
+import { hydrateIcons, setIconText } from './ui/icons.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -777,8 +778,8 @@ const net = new NetworkManager(scene, {
 
   /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
   onConnectionChange({ connected }) {
-    if (connected) hud.showToast('✅ Conexión recuperada');
-    else hud.showToast('📶 Conexión perdida con el servidor… reconectando');
+    if (connected) hud.showToast('Conexión recuperada', 'wifi');
+    else hud.showToast('Conexión perdida con el servidor… reconectando', 'wifi-off');
   },
   onKicked({ by } = {}) {
     document.exitPointerLock?.();
@@ -864,7 +865,7 @@ const net = new NetworkManager(scene, {
     // Accesorios que el servidor ya da al empezar (Equipos con «Arsenal completo», práctica)
     localPlayer.syncAttachments(data.players?.[net.selfId]?.attachments);
     if (data.practice) {
-      hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
+      hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
@@ -1183,7 +1184,7 @@ const net = new NetworkManager(scene, {
 
   onAirdropInbound(data) {
     airdropFx.start(data, performance.now());
-    hud.showToast('✈️ ¡Paquete de suministros en camino! Míralo en el minimapa');
+    hud.showToast('¡Paquete de suministros en camino! Míralo en el minimapa', 'plane');
   },
 
   onAirdropLanded(data) {
@@ -1230,7 +1231,7 @@ const net = new NetworkManager(scene, {
       const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);
       audio.playGiftOpen?.(d, item);
     }
-    if (data.playerId === net.selfId) hud.showToast('🎁 ¡Regalo abierto! Recoge lo que salió');
+    if (data.playerId === net.selfId) hud.showToast('¡Regalo abierto! Recoge lo que salió', 'gift');
   },
 
   /** Soltaste el arma en la mano: queda en el suelo y la mano pasa a la siguiente que tengas. */
@@ -1353,13 +1354,13 @@ const net = new NetworkManager(scene, {
       if (data.shield !== undefined) localPlayer.shield = data.shield;
       if (data.shieldDamage) {
         audio.playShieldHit?.(data.shieldBroken);
-        if (data.shieldBroken) hud.showToast('🛡 ¡Se te rompió el escudo!');
+        if (data.shieldBroken) hud.showToast('¡Se te rompió el escudo!', 'shield');
       }
       if (data.source === 'fall') {
         audio.playFallImpact(data.damage);
         localPlayer.triggerCameraShake(Math.min(0.45, 0.14 + data.damage * 0.004), 0.38);
         hud.flashDamage('rgba(220, 38, 38, 0.78)');
-        hud.showToast(`⚠️ ¡Impacto por caída! (-${data.damage} HP)`);
+        hud.showToast(`¡Impacto por caída! (-${data.damage} HP)`, 'triangle-alert');
       } else {
         audio.playDamage();
         hud.flashDamage('rgba(239, 68, 68, 0.65)');
@@ -1382,8 +1383,7 @@ const net = new NetworkManager(scene, {
     const dist = Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z);
     audio.playAnimalAlert(data.species, dist, data);
     if (data.targetId === net.selfId) {
-      const icon = data.species === 'bear' ? '🐻' : '🐆';
-      hud.showToast(`${icon} ¡${data.speciesName} enfurecido te persigue!`);
+      hud.showToast(`¡${data.speciesName} enfurecido te persigue!`, 'paw-print');
     }
   },
 
@@ -1395,7 +1395,7 @@ const net = new NetworkManager(scene, {
   onWildlifeKilled(data) {
     world.removeWildlife(data.animalId);
     if (data.killerId === net.selfId) {
-      hud.showToast(`🌿 ${data.speciesName} abatido (soltó suministros)`);
+      hud.showToast(`${data.speciesName} abatido (soltó suministros)`, 'leaf');
     }
   },
 
@@ -1446,9 +1446,9 @@ const net = new NetworkManager(scene, {
       localPlayer.maxHp = data.maxHp ?? localPlayer.maxHp;
       localPlayer.cameraInitializedOnFoot = false;
       requestRawPointerLock(renderer.domElement);
-      hud.showToast(`❤️‍🩹 ${data.reviverName || 'Un compañero'} te revivió`);
+      hud.showToast(`${data.reviverName || 'Un compañero'} te revivió`, 'briefcase-medical');
     } else if (data.reviverId === net.selfId) {
-      hud.showToast(`❤️‍🩹 Reviviste a ${data.playerName}`);
+      hud.showToast(`Reviviste a ${data.playerName}`, 'briefcase-medical');
     }
   },
 
@@ -1516,7 +1516,8 @@ const net = new NetworkManager(scene, {
         });
       }
     } else if (data.killerId === net.selfId) {
-      hud.showToast(data.teamKill ? `⚠️ Eliminaste a tu compañero ${data.victimName}` : `🔥 ¡Eliminaste a ${data.victimName}!`);
+      if (data.teamKill) hud.showToast(`Eliminaste a tu compañero ${data.victimName}`, 'triangle-alert');
+      else hud.showToast(`¡Eliminaste a ${data.victimName}!`, 'crosshair');
     }
   },
 
@@ -1565,7 +1566,7 @@ const net = new NetworkManager(scene, {
       hud.flashDamage('rgba(249, 115, 22, 0.55)');
       if (!localPlayer.burningToastAt || performance.now() - localPlayer.burningToastAt > 4000) {
         localPlayer.burningToastAt = performance.now();
-        hud.showToast('🔥 ¡Te estás quemando! Sal del fuego o lánzate al agua');
+        hud.showToast('¡Te estás quemando! Sal del fuego o lánzate al agua', 'flame');
       }
       return;
     }
@@ -1648,8 +1649,8 @@ const net = new NetworkManager(scene, {
     audio.playPickup();
     hud.flashDamage('rgba(16, 185, 129, 0.45)');
     const msg =
-      data.itemType === 'bandage' ? '🧻 +20 Salud (Venda aplicada)' : '🩹 +50 Salud (Botiquín aplicado)';
-    hud.showToast(msg);
+      data.itemType === 'bandage' ? '+20 Salud (Venda aplicada)' : '+50 Salud (Botiquín aplicado)';
+    hud.showToast(msg, data.itemType === 'bandage' ? 'bandage' : 'briefcase-medical');
   },
 
   onGameOver(data) {
@@ -1745,7 +1746,7 @@ localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
 // ==================== VERSIÓN DEL SERVIDOR ====================
 let pageBuildId = null;
 function reloadForNewBuild() {
-  hud.showToast?.('🔄 El servidor se actualizó: recargando el juego…');
+  hud.showToast?.('El servidor se actualizó: recargando el juego…', 'refresh-cw');
   setTimeout(() => location.reload(), 900);
 }
 
@@ -1781,13 +1782,13 @@ const settingsMenu = createSettingsMenu({
       location.reload();
       return;
     }
-    hud.showToast?.(`🖥 Calidad gráfica «${preset.id}» aplicada`);
+    hud.showToast?.(`Calidad gráfica «${preset.id}» aplicada`, 'monitor');
   },
   // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
   onClose({ needsReload } = {}) {
     if (!needsReload) return;
     if (inGameView()) {
-      hud.showToast?.('🖥 Los nuevos ajustes gráficos se aplicarán al volver a cargar el juego.');
+      hud.showToast?.('Los nuevos ajustes gráficos se aplicarán al volver a cargar el juego.', 'monitor');
     } else {
       // En el lobby se recarga ya (sin ?calidad ni ?render en la dirección, que mandarían sobre lo elegido)
       const url = new URL(location.href);
@@ -1804,7 +1805,9 @@ btnSettings.id = 'btn-settings';
 btnSettings.type = 'button';
 btnSettings.className = 'floating-audio-btn floating-settings-btn';
 btnSettings.title = 'Ajustes: ratón, volumen, gráficos y teclas';
-btnSettings.textContent = '⚙ Ajustes';
+setIconText(btnSettings, 'settings', 'Ajustes');
+setIconText(ui.btnMute, 'volume-2', 'Audio');
+hydrateIcons(document);
 btnSettings.addEventListener('click', () => {
   document.exitPointerLock?.();
   settingsMenu.open();
@@ -2028,8 +2031,8 @@ function leaveMatchToLobby({ ended = false } = {}) {
   mainMenu.syncPlayState();
   if (ui.lobbyCountdown) {
     ui.lobbyCountdown.textContent = ended
-      ? '⏳ La partida terminó: la sala vuelve cuando el anfitrión decida (o en 30 s).'
-      : '⏳ Partida en curso: entrarás en la siguiente cuando termine.';
+      ? 'La partida terminó: la sala vuelve cuando el anfitrión decida (o en 30 s).'
+      : 'Partida en curso: entrarás en la siguiente cuando termine.';
   }
 }
 
@@ -2089,8 +2092,8 @@ localPlayer.getSpectateTargets = () => {
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
 localPlayer.onGrenadePin = () => audio.playGrenadePin(localPlayer.weaponSkins?.throwable);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
-localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
-localPlayer.onDeployHint = (msg) => hud.showToast(msg);
+localPlayer.onHealCancelledLocal = () => hud.showToast('Curación cancelada', 'circle-x');
+localPlayer.onDeployHint = (msg, icon) => hud.showToast(msg, icon);
 // Javelin: retícula de fijado y blancos (jugadores remotos en tierra, vivos)
 localPlayer.onJavelinLock = (st) => updateJavelinHud(st);
 localPlayer.getLockCandidates = () => {
@@ -2116,12 +2119,12 @@ localPlayer.getLockCandidates = () => {
 };
 localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
-  hud.showToast(picked ? `🔭 Mira montada: ${label} · T para cambiar` : `🔭 Mira: ${label}`);
+  hud.showToast(picked ? `Mira montada: ${label} · T para cambiar` : `Mira: ${label}`, 'telescope');
 };
 localPlayer.onSuppressorChange = (on, picked) => {
   const key = keyHint('suppressor');
-  if (picked) hud.showToast(`🔇 Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
-  else hud.showToast(on ? '🔇 Silenciador puesto' : '🔊 Silenciador quitado');
+  if (picked) hud.showToast(`Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
+  else hud.showToast(on ? 'Silenciador puesto' : 'Silenciador quitado', on ? 'volume-x' : 'volume-2');
 };
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
@@ -2237,13 +2240,13 @@ function startVehicleFlipHold(vehicleId) {
 }
 localPlayer.onCameraModeChanged = (mode) => {
   const labels = {
-    cabin_third: '🎥 Vista Avión: Cabina 3ra Persona',
-    cabin_first: '🎥 Vista Avión: Asiento 1ra Persona',
-    plane_exterior: '🎥 Vista Avión: Exterior Panorámica',
-    third: '🎥 Cámara: 3ra Persona Cel-Shaded',
-    first: '🎥 Cámara: 1ra Persona Táctica'
+    cabin_third: 'Vista Avión: Cabina 3ra Persona',
+    cabin_first: 'Vista Avión: Asiento 1ra Persona',
+    plane_exterior: 'Vista Avión: Exterior Panorámica',
+    third: 'Cámara: 3ra Persona Cel-Shaded',
+    first: 'Cámara: 1ra Persona Táctica'
   };
-  hud.showToast(labels[mode] || '🎥 Vista cambiada');
+  hud.showToast(labels[mode] || 'Vista cambiada', 'video');
 };
 
 // Armería: apariencia de armas elegida por el jugador (guardada en el navegador y sincronizada por red)
@@ -2771,8 +2774,8 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
       // Ya está todo aliviado sin recompilar (el gobernador): solo se recuerda un escalón menos para el próximo arranque
       const next = rememberAutoDowngrade(quality.id);
       hud.showToast(next
-        ? `⚙️ FPS bajos aun con el detalle reducido. La próxima vez arranca en calidad «${next}».`
-        : '⚙️ FPS bajos aun con el detalle reducido (puedes bajar la calidad en Ajustes).');
+        ? `FPS bajos aun con el detalle reducido. La próxima vez arranca en calidad «${next}».`
+        : 'FPS bajos aun con el detalle reducido (puedes bajar la calidad en Ajustes).', 'settings');
     }
   }
   lastFrameAt = now;

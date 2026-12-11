@@ -166,6 +166,29 @@ export const OUTFITS = Object.freeze({
   pibe: outfit({
     sleeve: { swatch: 'pibe.jpg', metres: 0.084, color: '#c6aa2c', start: NEVER },
     skin: '#9e7361'
+  }),
+  // La Exploradora: camisa verde oliva remangada a media altura del antebrazo, manos al aire, piel clara
+  scout: outfit({
+    sleeve: { swatch: 'scout.jpg', metres: 0.126, color: '#4b4a38', start: 0.07 },
+    skin: '#edb3a0'
+  }),
+  // La Ejecutiva: saco negro hasta la muñeca con el puño blanco de la camisa, guantes oscuros
+  ejecutiva: outfit({
+    sleeve: { swatch: 'ejecutiva.jpg', metres: 0.09, color: '#212025', start: 0.008 },
+    bands: [{ from: -0.004, to: 0.008, color: '#e6e4e0' }],
+    gloves: { color: '#3b3331', fabric: false },
+    skin: '#e8c4b4'
+  }),
+  // La Novia: manga blanca hasta la muñeca y manos blancas como el vestido
+  novia: outfit({
+    sleeve: { swatch: 'novia.jpg', metres: 0.077, color: '#d9d8d5', start: 0 },
+    skin: '#d7d6d3'
+  }),
+  // La Operadora: manga táctica negra hasta la muñeca y guantes negros, piel clara
+  operadora: outfit({
+    sleeve: { swatch: 'operadora.jpg', metres: 0.064, color: '#3a3b3b', start: 0 },
+    gloves: { color: '#2c2c2e', fabric: false },
+    skin: '#eec8bb'
   })
 });
 

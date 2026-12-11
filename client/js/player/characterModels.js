@@ -33,7 +33,15 @@ export const CHARACTER_VARIANTS = Object.freeze([
   // El Vago: modelo texturizado de Meshy (Deadbeat Drifter), reducido a 25k triángulos y con rigging de Meshy
   Object.freeze({ id: 'drifter', file: 'characters/character_drifter.glb' }),
   // El Pibe: modelo texturizado de Meshy, reducido a 25k triángulos y con rigging de Meshy (como El Vago)
-  Object.freeze({ id: 'pibe', file: 'characters/character_pibe.glb' })
+  Object.freeze({ id: 'pibe', file: 'characters/character_pibe.glb' }),
+  // Exploradora: trenzas, camisa verde oliva y pantalón cargo: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'scout', file: 'characters/character_scout.glb' }),
+  // Ejecutiva: pelo rojo trenzado, traje negro, camisa blanca y corbata: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'ejecutiva', file: 'characters/character_ejecutiva.glb' }),
+  // Novia: velo y vestido blanco largo con mangas anchas: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'novia', file: 'characters/character_novia.glb' }),
+  // Operadora: cola de caballo, uniforme táctico negro con chaleco y fundas: modelo de Meshy reducido a 25k triángulos, rigging de Meshy
+  Object.freeze({ id: 'operadora', file: 'characters/character_operadora.glb' })
 ]);
 
 /** Con 'auto' solo se reparten los uniformes del Ejército (como antes de existir el selector). */

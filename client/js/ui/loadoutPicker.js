@@ -5,7 +5,7 @@
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS, sanitizeLoadout } from '/shared/loadout.js';
 
 const STORAGE_KEY = 'cocora.loadout.v1';
-const CHARACTER_ICON = { auto: '🎲', paisa: '🤠', guerrillero: '🎯', Abelardo: '🧔', Petro: '👓', Uribe: '👔', garra: '🧢', bollo: '🫔', neblina: '🌫️', cunado: '👨', maga: '🎩', drifter: '🎒', pibe: '⚽' };
+const CHARACTER_ICON = { auto: '🎲', paisa: '🤠', guerrillero: '🎯', Abelardo: '🧔', Petro: '👓', Uribe: '👔', garra: '🧢', bollo: '🫔', neblina: '🌫️', cunado: '👨', maga: '🎩', drifter: '🎒', pibe: '⚽', scout: '🧭', ejecutiva: '💼', novia: '👰', operadora: '🕶️' };
 const WEAPON_ICON = { fists: '🔪' };
 const PARACHUTE_ICON = {
   auto: '🎲',

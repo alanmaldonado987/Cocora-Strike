@@ -67,6 +67,10 @@ test('loadout: el saneado acepta solo valores del cat√°logo (personaje y paraca√
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'maga');
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'drifter');
   for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'pibe');
+  for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'scout');
+  for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'ejecutiva');
+  for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'novia');
+  for (let i = 0; i < 200; i++) assert.notEqual(randomCharacter(() => i / 200), 'operadora');
   assert.equal(sanitizeLoadout({ character: 'Abelardo' }).character, 'Abelardo');
   assert.equal(sanitizeLoadout({ character: 'Petro' }).character, 'Petro');
   assert.equal(sanitizeLoadout({ character: 'Uribe' }).character, 'Uribe');
@@ -77,6 +81,10 @@ test('loadout: el saneado acepta solo valores del cat√°logo (personaje y paraca√
   assert.equal(sanitizeLoadout({ character: 'maga' }).character, 'maga');
   assert.equal(sanitizeLoadout({ character: 'drifter' }).character, 'drifter');
   assert.equal(sanitizeLoadout({ character: 'pibe' }).character, 'pibe');
+  assert.equal(sanitizeLoadout({ character: 'scout' }).character, 'scout');
+  assert.equal(sanitizeLoadout({ character: 'ejecutiva' }).character, 'ejecutiva');
+  assert.equal(sanitizeLoadout({ character: 'novia' }).character, 'novia');
+  assert.equal(sanitizeLoadout({ character: 'operadora' }).character, 'operadora');
   assert.ok(CHARACTER_OPTIONS.some((o) => o.id === 'auto'));
   assert.ok(PARACHUTE_OPTIONS.some((o) => o.id === 'auto'));
 });

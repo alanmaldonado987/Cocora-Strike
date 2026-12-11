@@ -6,7 +6,7 @@
 /**
  * Personajes (modelos en client/assets/models/characters). 'auto' = un uniforme del Ejército según el color del
  * jugador, como antes. El paisa y el guerrillero vienen de CocoraStrikeUnity (tools/build_character_variants.mjs).
- * Abelardo, Petro, Uribe, La garra, el Bollo de yuca, Neblina, el Cuñado, La Maga, el Vago y el Pibe son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
+ * Abelardo, Petro, Uribe, La garra, el Bollo de yuca, Neblina, el Cuñado, La Maga, el Vago, el Pibe, la Exploradora, la Ejecutiva, la Novia y la Operadora son personajes hechos con Meshy a partir de una foto o un dibujo (tools/build_meshy_character.mjs); `bots: false` los deja
  * fuera del reparto de los bots, para que no salgan copias suyas en la partida.
  */
 export const CHARACTER_OPTIONS = Object.freeze([
@@ -26,7 +26,11 @@ export const CHARACTER_OPTIONS = Object.freeze([
   Object.freeze({ id: 'cunado', label: 'El Cuñado', hint: 'Bigote, camisa blanca de manga corta y mocasines', bots: false }),
   Object.freeze({ id: 'maga', label: 'La Maga', hint: 'Sombrero de copa, frac azul y pelo plateado', bots: false }),
   Object.freeze({ id: 'drifter', label: 'El Vago', hint: 'Esqueleto con gorra, buzo y bermudas', bots: false }),
-  Object.freeze({ id: 'pibe', label: 'El Pibe', hint: 'Melena rubia rizada y camiseta de la Selección', bots: false })
+  Object.freeze({ id: 'pibe', label: 'El Pibe', hint: 'Melena rubia rizada y camiseta de la Selección', bots: false }),
+  Object.freeze({ id: 'scout', label: 'La Exploradora', hint: 'Trenzas, camisa verde oliva y pantalón cargo', bots: false }),
+  Object.freeze({ id: 'ejecutiva', label: 'La Ejecutiva', hint: 'Pelo rojo trenzado, traje negro y corbata', bots: false }),
+  Object.freeze({ id: 'novia', label: 'La Novia', hint: 'Velo y vestido blanco hasta el suelo', bots: false }),
+  Object.freeze({ id: 'operadora', label: 'La Operadora', hint: 'Cola de caballo y uniforme táctico negro', bots: false })
 ]);
 
 /**

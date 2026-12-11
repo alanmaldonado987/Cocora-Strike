@@ -24,12 +24,13 @@ import { vehicleLocalToWorld } from './vehicles.js';
  * @typedef {{
  *   seat: number, weapons: string[], turret: [number, number, number] | null, gun: [number, number, number],
  *   muzzle: [number, number, number], yawArc: number, pitchMin: number, pitchMax: number, yawRate: number,
- *   pitchRate: number, eye: [number, number, number], muzzles?: [number, number, number][]
+ *   pitchRate: number, eye: [number, number, number], muzzles?: [number, number, number][], gunRest?: number
  * }} VehicleMount
  *   turret: pivote del giro horizontal (null: arma fija al morro, el Little Bird); gun: pivote del cabeceo; muzzle:
  *   boca con el puesto a 0/0; eye: dónde va la cámara de primera persona (gira con la torreta); yawArc: cuánto gira
  *   a cada lado del morro (π: vuelta entera); yawRate/pitchRate: rad/s; muzzles: bocas que se alternan (cohetes a
- *   cada lado), si no `muzzle`.
+ *   cada lado), si no `muzzle`; gunRest: cabeceo con que el modelo trae el arma (la rampa del camión, ya elevada):
+ *   solo lo usa el dibujo, las bocas se dan con el arma horizontal.
  */
 
 /** @type {Readonly<Record<string, VehicleWeapon>>} */

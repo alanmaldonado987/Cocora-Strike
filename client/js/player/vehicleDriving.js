@@ -120,9 +120,12 @@ export function vehicleCameraFor(type) {
   const t = VEHICLE_TYPES[type];
   if (t?.flight) return HELI_CAM;
   // Tanque y camión: más lejos y más alto, que se vea el vehículo entero y por encima del cañón
+  if (t && t.height > 4) return TALL_CAM;
   return t && t.length > 7 ? BIG_CAM : VEHICLE_CAM;
 }
 export const BIG_CAM = Object.freeze({ dist: 11.5, pivotH: 3.4, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
+/** Camión lanzamisiles: por encima de la rampa, que no tape la mira. */
+export const TALL_CAM = Object.freeze({ dist: 14, pivotH: 6.2, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
 export const HELI_CAM = Object.freeze({ dist: 12, pivotH: 3.5, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
 
 /** Hacia dónde mira el cuerpo sentado en ese asiento respecto al morro (bancas del helicóptero: hacia fuera). */

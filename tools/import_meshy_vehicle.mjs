@@ -239,10 +239,12 @@ export async function importMeshyVehicle(src, out, o) {
     const c = [w.x, w.r, w.z];
     scene.addChild(doc.createNode(`wheel_${wi}`).setTranslation(c).setMesh(doc.createMesh(`wheel_${wi}`).addPrimitive(makePrim(tris, c))));
   });
+  // Una pieza puede tener varias cajas (el mismo nombre repetido): sus triángulos van juntos
   const partTriangles = {};
-  parts.forEach((pt, pi) => {
+  [...new Set(parts.map((pt) => pt.name))].forEach((name) => {
+    const pt = { name };
     const tris = [];
-    for (let t = 0; t < partOwner.length; t++) if (partOwner[t] === pi) tris.push(t);
+    for (let t = 0; t < partOwner.length; t++) if (partOwner[t] >= 0 && parts[partOwner[t]].name === name) tris.push(t);
     partTriangles[pt.name] = tris.length;
     // Sin padres: el cliente cuelga cada pieza de su pivote (la cuantización mueve los orígenes de los nodos)
     // Las que empiezan por «_» se descartan (la antena del tanque: no cuenta en el alto ni se dibuja)

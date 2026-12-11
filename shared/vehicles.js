@@ -373,6 +373,62 @@ export const VEHICLE_TYPES = Object.freeze({
       { x: [-1.9, 1.9], y: [0.15, 1.45], z: [-4.6, 2.2] },
       { x: [-1.4, 1.4], y: [1.45, 2.4], z: [-2.9, 0.1] }
     ]
+  }),
+  // Camión lanzamisiles: quien lo maneja también apunta y lanza los dos misiles de la rampa (gira sobre la plataforma y
+  // se eleva); el copiloto dispara por su ventana. Cabina blindada, carga pesada: lento y torpe
+  camion_misiles: meshyHumvee('camion_misiles', 'Camión lanzamisiles', {
+    seats: [
+      { x: 0.55, y: 1.85, z: 3.6, driver: true, canShoot: false, exitSide: 1, cabin: true },
+      { x: -0.55, y: 1.85, z: 3.6, driver: false, canShoot: true, exitSide: -1, cabin: true }
+    ],
+    mounts: [
+      {
+        seat: 0, weapons: ['truck_missile'], turret: [0.1, 2.2, -2.1], gun: [0.1, 2.6, -3.3], muzzle: [0.72, 3.68, 1.85],
+        muzzles: [[0.72, 3.68, 1.85], [-0.5, 3.68, 1.85]], gunRest: 0.18,
+        eye: [0.1, 4.7, -6.2], yawArc: Math.PI, pitchMin: 0, pitchMax: 0.9, yawRate: 0.8, pitchRate: 0.5
+      }
+    ],
+    length: 10.5,
+    width: 3.5,
+    height: 4.4,
+    bodyCircles: [
+      { z: 4.0, r: 1.55 },
+      { z: 2.0, r: 1.55 },
+      { z: 0.0, r: 1.55 },
+      { z: -2.0, r: 1.55 },
+      { z: -3.9, r: 1.55 }
+    ],
+    wheels: [
+      { x: 1.28, z: 3.9, r: 0.6 },
+      { x: -1.28, z: 3.9, r: 0.6 },
+      { x: 1.28, z: -1.14, r: 0.6 },
+      { x: -1.28, z: -1.14, r: 0.6 },
+      { x: 1.28, z: -2.86, r: 0.6 },
+      { x: -1.28, z: -2.86, r: 0.6 }
+    ],
+    wheelBase: 5.9,
+    maxSpeed: 16,
+    maxReverse: 5,
+    accel: 3.5,
+    brake: 9,
+    steerMax: 0.45,
+    steerAtSpeed: 0.28,
+    grip: 6,
+    handbrakeGrip: 2.5,
+    maxSlope: 0.55,
+    wadeDepth: 1.2,
+    maxHp: 2600,
+    bulletMult: 0.6,
+    explosiveMult: 2,
+    boost: null,
+    mass: 12000,
+    suspension: 0.12,
+    hull: [
+      { x: [-1.45, 1.45], y: [0.5, 2.0], z: [2.4, 5.2] },
+      { x: [-1.4, 1.4], y: [2.0, 3.0], z: [2.5, 4.9], glass: true },
+      { x: [-1.5, 1.5], y: [0.4, 2.0], z: [-5.2, 2.4] },
+      { x: [-1.0, 1.2], y: [2.0, 4.4], z: [-4.8, 0.5] }
+    ]
   })
 });
 
@@ -389,6 +445,7 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'humvee_torreta', x: 45, z: -189, heading: Math.PI }, // Puesto Vigía Norte, al lado del Hummer
   { type: 'humvee_torreta', x: 70, z: 187, heading: 0 }, // Fortín del Sur, al lado del Hummer
   { type: 'tanque', x: 61, z: -218, heading: 0 }, // Puesto Vigía Norte (donde estaba el de decorado)
+  { type: 'camion_misiles', x: 29, z: 200, heading: 0 }, // Fortín del Sur (donde estaba el de decorado)
   { type: 'humvee', x: 200, z: 40, heading: -Math.PI / 2 }, // Caserío La Quebrada
   { type: 'humvee', x: -150, z: 160, heading: Math.PI / 2 }, // Finca El Ocaso
   { type: 'moto', x: 185, z: 28, heading: -Math.PI / 2 }, // Caserío La Quebrada

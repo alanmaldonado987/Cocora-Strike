@@ -17,12 +17,12 @@ import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 
-export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque']);
+export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles']);
 /**
  * Vehículos con carrocería de Meshy (client/assets/models/vehicles/<id>.glb, tools/import_meshy_vehicle.mjs): la
  * plantilla `vehicle_<id>` de cocoraAssets (COCORA_MODELS). Sin ella (pruebas en Node) se dibujan como el Hummer.
  */
-export const MESHY_VEHICLE_IDS = Object.freeze(['humvee', 'humvee_torreta', 'tanque']);
+export const MESHY_VEHICLE_IDS = Object.freeze(['humvee', 'humvee_torreta', 'tanque', 'camion_misiles']);
 
 let makeMat = (m) => m;
 let markShared = () => {};
@@ -505,7 +505,8 @@ const BUILDERS = {
   helicopter: buildLittleBird,
   humvee: () => buildMeshyHumvee('humvee'),
   humvee_torreta: () => buildMeshyHumvee('humvee_torreta'),
-  tanque: () => buildMeshyArmored('tanque')
+  tanque: () => buildMeshyArmored('tanque'),
+  camion_misiles: () => buildMeshyHumvee('camion_misiles')
 };
 const _templates = new Map();
 

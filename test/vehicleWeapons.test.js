@@ -205,3 +205,24 @@ test('tanque: las balas casi no le hacen nada y dentro va a cubierto', () => {
   assert.ok(t.bulletMult <= 0.2 && t.maxHp >= 4000);
   assert.ok(t.seats.every((s) => s.cabin && !s.canShoot));
 });
+
+test('camión lanzamisiles: quien maneja lanza los dos misiles (uno de cada rampa) y luego recarga', () => {
+  const { room, ps, shots } = makeRoom();
+  const truck = [...room.vehicles.values()].find((v) => v.type === 'camion_misiles');
+  assert.ok(truck, 'hay un camión en el mapa');
+  const [a, b] = ps;
+  assert.ok(board(room, a, truck) && board(room, b, truck));
+  assert.equal(a.seat, 0);
+  assert.equal(mountForSeat(VEHICLE_TYPES.camion_misiles, b.seat), -1, 'el copiloto no maneja la rampa');
+  a.yaw = truck.heading;
+  a.pitch = 0.2;
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  truck.mounts[0].lastShot[0] = 0;
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  assert.equal(shots.length, 2);
+  assert.ok(Math.abs(shots[0].origin.x - shots[1].origin.x) + Math.abs(shots[0].origin.z - shots[1].origin.z) > 0.8, 'de rampas distintas');
+  assert.equal([...room.projectiles.values()].filter((p) => p.type === 'veh_missile').length, 2);
+  truck.mounts[0].lastShot[0] = 0;
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  assert.equal(shots.length, 2, 'sin misiles hasta recargar');
+});

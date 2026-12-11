@@ -11,7 +11,8 @@ import { driveKindFor } from '../client/js/world/vehicleControls.js';
 
 test('modelos: uno por tipo y miden lo de su tipo (±10 %)', () => {
   assert.deepEqual([...VEHICLE_MODEL_IDS].sort(), Object.keys(VEHICLE_TYPES).sort());
-  for (const id of VEHICLE_MODEL_IDS) {
+  // Los de Meshy se miden desde su GLB (más abajo): aquí, sin él, se dibuja un respaldo
+  for (const id of VEHICLE_MODEL_IDS.filter((k) => !MESHY_VEHICLE_IDS.includes(k))) {
     const t = VEHICLE_TYPES[id];
     const m = createVehicleModel(id);
     // El rotor no cuenta en las medidas del fuselaje (tiene su propio radio)
@@ -73,7 +74,9 @@ test('modelos: puntos de agarre del conductor (volante del Hummer y manubrios) a
     const l = grips.left.getWorldPosition(new THREE.Vector3());
     const r = grips.right.getWorldPosition(new THREE.Vector3());
     assert.ok(l.x > r.x, `${type}: +X es la izquierda del conductor`);
-    assert.ok(l.y > 0.8 && l.y < 1.6, `${type}: altura de las manos ${l.y.toFixed(2)}`);
+    // A la altura del regazo o el pecho de quien va sentado (la cabina del camión va alta)
+    const seatY = VEHICLE_TYPES[type].seats[0].y;
+    assert.ok(l.y > seatY - 0.15 && l.y < seatY + 0.7, `${type}: altura de las manos ${l.y.toFixed(2)}`);
     assert.equal(Boolean(steeringWheel), driveKindFor(type, 0) === 'wheel', `${type}: volante`);
   }
 });

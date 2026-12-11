@@ -243,3 +243,25 @@ test('buggy militar: el conductor no dispara la ametralladora; el artillero sí,
   assert.equal(shots.length, 1);
   assert.equal(shots[0].weapon, 'lmg_m60');
 });
+
+test('Little Bird armado: el piloto dispara las miniguns y los cohetes (de las bocas de cada arma) mientras vuela', () => {
+  const { room, ps, shots } = makeRoom();
+  const heli = [...room.vehicles.values()].find((v) => v.type === 'littlebird');
+  assert.ok(heli, 'hay un Little Bird armado en el mapa');
+  const [a] = ps;
+  assert.ok(board(room, a, heli));
+  assert.equal(a.seat, 0, 'el piloto');
+  a.yaw = heli.heading;
+  a.pitch = 0;
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  heli.mounts[0].lastShot[0] = 0;
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  room.handleVehicleFire(a.id, { w: 1, dir: null, viewTime: null });
+  assert.equal(shots.length, 3);
+  assert.deepEqual(shots.map((s) => s.vweapon), ['heli_minigun', 'heli_minigun', 'heli_rocket']);
+  const side = (s) => (s.origin.x - heli.x) * Math.cos(heli.heading) - (s.origin.z - heli.z) * Math.sin(heli.heading);
+  assert.ok(Math.abs(side(shots[0])) > 0.7 && Math.abs(side(shots[0])) < 1.0, 'minigun por dentro');
+  assert.ok(Math.sign(side(shots[0])) !== Math.sign(side(shots[1])), 'las miniguns se alternan');
+  assert.ok(Math.abs(side(shots[2])) > 1.1, 'cohete por fuera');
+  assert.equal([...room.projectiles.values()].filter((p) => p.type === 'heli_rocket').length, 1);
+});

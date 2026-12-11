@@ -169,6 +169,11 @@ export const vehicleDrivingMethods = {
     return i < 0 ? null : { type, mount: type.mounts[i], index: i, entry: e };
   },
 
+  /** El clic derecho dispara la segunda arma del puesto (cohetes del Little Bird): no hace zoom. */
+  rightClickFiresVehicle() {
+    return (this.vehicleMount()?.mount.weapons.length ?? 0) > 1;
+  },
+
   /**
    * Cada fotograma: la torreta propia gira en el cliente hacia la mirada (a la misma velocidad que en el servidor) y se
    * dibuja así; al subir arranca de la del snapshot. Sin puesto, vuelve al snapshot.

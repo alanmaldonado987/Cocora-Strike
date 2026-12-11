@@ -481,6 +481,27 @@ export const VEHICLE_TYPES = Object.freeze({
       { x: [-0.9, 0.9], y: [1.0, 1.85], z: [-1.9, -0.95] },
       { x: [-0.85, 0.85], y: [1.0, 1.95], z: [-0.95, 1.0], glass: true }
     ]
+  }),
+  // AH-6 de ataque: el vuelo del helicóptero, solo piloto y copiloto (las armas van donde las bancas). El piloto vuela y
+  // dispara a la vez: clic izquierdo, las miniguns; clic derecho, los cohetes (uno de cada lado). Las armas van fijas
+  // al morro: se apuntan con el helicóptero (y un poco arriba y abajo con la mirada)
+  littlebird: Object.freeze({
+    ...VEHICLE_TYPES_BASE.helicopter,
+    id: 'littlebird',
+    name: 'Little Bird armado',
+    base: 'helicopter',
+    seats: VEHICLE_TYPES_BASE.helicopter.seats.slice(0, 2),
+    mounts: [
+      {
+        seat: 0, weapons: ['heli_minigun', 'heli_rocket'], turret: null, gun: [0, 0.69, 0.45], muzzle: [0.84, 0.69, 1.37],
+        weaponMuzzles: [
+          [[0.84, 0.69, 1.37], [-0.84, 0.69, 1.37]],
+          [[1.22, 0.69, 0.82], [-1.22, 0.69, 0.82]]
+        ],
+        eye: [-0.32, 1.72, 0.7], yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
+      }
+    ],
+    maxHp: 1400
   })
 });
 
@@ -513,7 +534,8 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'bicycle', x: 56, z: -35, heading: Math.PI / 2 }, // Salento (borde de la plaza del árbol de Navidad)
   { type: 'bicycle', x: -50, z: -64, heading: -Math.PI / 2 }, // entrada este del puente de los terraplenes (z = -64)
   { type: 'helicopter', x: 38, z: -174, heading: Math.PI }, // helipuerto del Puesto Vigía Norte
-  { type: 'helicopter', x: 101, z: 173, heading: 0 } // helipuerto del Fortín del Sur
+  { type: 'helicopter', x: 101, z: 173, heading: 0 }, // helipuerto del Fortín del Sur
+  { type: 'littlebird', x: -175, z: -111, heading: 0 } // Campamento Maderero (donde estaba el de decorado)
 ]);
 
 /** Régimen del rotor a tope en el byte del snapshot (0..250; 255 es la marca de escape del binario). */

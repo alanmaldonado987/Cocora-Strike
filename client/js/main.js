@@ -2370,7 +2370,7 @@ function updateVehicleAudio(dt, inGame) {
     if (!st) vehAudioState.set(e.id, (st = { speed: s.speed, skidCd: 0, pedal: 0 }));
     const speed = s.speed || 0;
     const engine = mine ? s.engine : Boolean(row.flags & 1);
-    if (e.type === 'helicopter') {
+    if (VEHICLE_TYPES[e.type]?.flight) {
       // Rotor: el sonido sigue al régimen; cerca del suelo levanta polvo (u ondas en el agua)
       const rotor = mine ? s.rotor || 0 : (vehicleView.sample(e.id, net.serverClock.renderTime(performance.now()), _heliAudio)?.rotor ?? 0);
       if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos, dt);

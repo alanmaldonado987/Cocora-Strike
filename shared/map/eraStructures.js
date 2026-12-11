@@ -97,8 +97,7 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
   uh1h_wreck: { dims: [0.96, 0.28, 0.19], size: 14 },
   ah64_wreck: { dims: [0.95, 0.27, 0.77], size: 15 },
   // Vehículos militares de Meshy, de decorado (tools/import_meshy_prop.mjs): lado mayor = largo real en metros
-  blackhawk: { dims: [0.95, 0.268, 0.787], size: 17 },
-  littlebird: { dims: [0.95, 0.384, 0.733], size: 9 }
+  blackhawk: { dims: [0.95, 0.268, 0.787], size: 17 }
 });
 
 /**
@@ -223,8 +222,7 @@ const ERA_LOOT = Object.freeze({
   ah64_wreck: 'ammo',
   uh1h_wreck: 'ammo',
   colonial_park: 'medkit',
-  blackhawk: 'ammo',
-  littlebird: 'bandage'
+  blackhawk: 'ammo'
 });
 
 /**
@@ -243,8 +241,7 @@ const PLAN = [
   ['puestoNorte', ['ah64_wreck']],
   ['puestoSur', ['uh1h_wreck']],
   // Vehículos militares de decorado (al final: no mueven lo que ya se colocaba antes con la misma semilla)
-  ['mirador', ['blackhawk']],
-  ['lumberCamp', ['littlebird']]
+  ['mirador', ['blackhawk']]
 ];
 
 /**

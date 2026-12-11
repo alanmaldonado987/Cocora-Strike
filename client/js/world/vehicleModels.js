@@ -17,7 +17,7 @@ import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 
-export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar']);
+export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird']);
 /**
  * Vehículos con carrocería de Meshy (client/assets/models/vehicles/<id>.glb, tools/import_meshy_vehicle.mjs): la
  * plantilla `vehicle_<id>` de cocoraAssets (COCORA_MODELS). Sin ella (pruebas en Node) se dibujan como el Hummer.
@@ -507,7 +507,12 @@ const BUILDERS = {
   humvee_torreta: () => buildMeshyHumvee('humvee_torreta'),
   tanque: () => buildMeshyArmored('tanque'),
   camion_misiles: () => buildMeshyHumvee('camion_misiles'),
-  buggy_militar: () => buildMeshyHumvee('buggy_militar')
+  buggy_militar: () => buildMeshyHumvee('buggy_militar'),
+  littlebird: () => {
+    const root = buildLittleBird(true);
+    rigMounts(root, VEHICLE_TYPES.littlebird);
+    return root;
+  }
 };
 const _templates = new Map();
 
@@ -544,7 +549,7 @@ export function createVehicleModel(type) {
   m.userData.parts = {
     wheels,
     steerPivots,
-    handlebar: steeringWheel || type === 'helicopter' ? null : steerPivots[0] || null,
+    handlebar: steeringWheel || VEHICLE_TYPES[type]?.flight ? null : steerPivots[0] || null,
     steeringWheel,
     grips,
     // Mandos que se mueven (applyVehicleControls) y las piezas que agarran las manos (aro, puños, palancas): el viewmodel

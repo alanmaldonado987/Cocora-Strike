@@ -45,6 +45,7 @@ import {
 import { queryUiElements } from './ui/elements.js';
 import { createHud } from './ui/hud.js';
 import { createDamageIndicator } from './ui/damageIndicator.js';
+import { createDamageLog, createDeathSummaryPanel } from './ui/deathSummary.js';
 import { createMinimap } from './ui/minimap.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
@@ -99,6 +100,7 @@ import { requestDrop } from './player/dropRequest.js';
 import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 import { createReplayRecorder } from './player/replayRecorder.js';
 import { createKillcam } from './player/killcam.js';
+import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
@@ -410,15 +412,24 @@ let loadout = loadSavedLoadout();
 const hudCache = createHudCache();
 
 // Repetición al morir: se graba lo dibujado de cada jugador y los disparos (replayRecorder.js); al morir a manos de
-// alguien se repite en cámara lenta con cámara de cine (killcam.js)
+// alguien se repiten los últimos 10 s desde sus ojos (killcam.js)
 const replayRecorder = createReplayRecorder();
+const killcamViewmodel = createKillcamViewmodel(localPlayer);
 const killcam = createKillcam({
   scene,
   camera,
   recorder: replayRecorder,
   makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx, false, info.weaponSkins, info.character, info.parachute),
-  groundAt: (x, z) => currentMap?.getGroundHeightAt?.(x, z, 400) ?? NaN,
+  viewmodel: killcamViewmodel,
   realVehicleRoot: (id) => vehicleView.get(id)?.root ?? null,
+  deathCrate: (pos) => {
+    for (const [id, item] of world.lootItemsData) {
+      if (item.type === 'crate' && item.ownerName === myNickname && Math.hypot(item.x - pos.x, item.z - pos.z) < 3) {
+        return world.lootMeshes.get(id) ?? null;
+      }
+    }
+    return null;
+  },
   makeProjectile: (type) => createProjectileMesh(type),
   disposeProjectile: (mesh) => disposeWeaponMesh(mesh),
   explode: (data) => {
@@ -429,19 +440,15 @@ const killcam = createKillcam({
     else if (data.kind === 'fire') audio.playMolotov?.(d, data);
     else audio.playExplosion(d, data);
   },
-  rayDist: (from, dir, max) => {
-    if (!currentMap) return null;
-    const hit = raycastVoxels(currentMap, from, dir, max);
-    return hit.hit ? hit.dist : null;
-  },
-  emitShot: (shot, muzzle) => {
+  emitShot: (shot, muzzle, firstPerson) => {
     const from = muzzle || shot.origin;
     if (!from || !shot.endPoint) return;
     if (shot.weapon !== 'fists') {
       world.spawnShotFX(from, shot.endPoint, shot.hitPlayer, shot.extraEnds, null);
       gunFx.emitImpact(shot.endPoint, shot.origin, Boolean(shot.hitPlayer));
       _replayFwd.set(shot.endPoint.x - from.x, shot.endPoint.y - from.y, shot.endPoint.z - from.z);
-      if (_replayFwd.lengthSq() > 1e-4) gunFx.emitShot({ weapon: shot.weapon, muzzle: from, forward: _replayFwd.normalize() });
+      // En sus manos el fogonazo ya lo pone el arma en pantalla (el del mundo taparía la vista)
+      if (!firstPerson && _replayFwd.lengthSq() > 1e-4) gunFx.emitShot({ weapon: shot.weapon, muzzle: from, forward: _replayFwd.normalize() });
     }
     const d = Math.hypot(from.x - camera.position.x, from.y - camera.position.y, from.z - camera.position.z);
     audio.playShot(shot.weapon, d, from, Boolean(shot.suppressed));
@@ -532,7 +539,7 @@ function recordReplayFrame() {
       net.selfId,
       now,
       {
-        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, pitch: lp.pitch,
+        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, look: lp.yaw, pitch: lp.pitch,
         phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
         state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
         sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing,
@@ -549,7 +556,7 @@ function recordReplayFrame() {
       e.id,
       now,
       {
-        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, pitch: e.pitch || 0,
+        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, look: e.yaw, pitch: e.pitch || 0,
         phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
         sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing,
         veh: e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null, seat: e.seat
@@ -608,6 +615,13 @@ function hideOpticsUi() {
 const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState });
 // Arcos rojos alrededor de la mira que señalan de dónde viene cada golpe recibido
 const damageIndicator = createDamageIndicator();
+// Resumen de muerte (deathSummary.js): se va anotando el daño y se muestra al caer
+const damageLog = createDamageLog();
+const deathPanel = createDeathSummaryPanel();
+function resetDeathSummary() {
+  damageLog.clear();
+  deathPanel.hide();
+}
 const minimap = createMinimap({
   canvas: ui.minimapCanvas,
   world,
@@ -780,8 +794,11 @@ const net = new NetworkManager(scene, {
   },
 
   onLobbyState(data) {
-    killcam.stop();
-    pingMarkers.clear();
+    // También llega con la partida en curso (alguien se conecta): ahí no se corta la repetición ni se borran las marcas
+    if (data.phase === GAME_PHASE.LOBBY) {
+      killcam.stop();
+      pingMarkers.clear();
+    }
     lobby.renderLobbyState(data);
     teamLobby.render(data);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
@@ -825,6 +842,7 @@ const net = new NetworkManager(scene, {
     killcam.stop();
     pingMarkers.clear();
     replayRecorder.clear();
+    resetDeathSummary();
     droneControl.reset();
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
@@ -971,6 +989,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    resetDeathSummary();
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
@@ -1310,6 +1329,7 @@ const net = new NetworkManager(scene, {
 
   onPlayerDamaged(data) {
     if (data.attackerId === net.selfId && data.targetId !== net.selfId) {
+      damageLog.addDealt(data, lastSnapshotPlayers?.[data.targetId]?.hp, performance.now());
       audio.playHitmarker(data.isHeadshot);
       hud.showHitmarker(data.isHeadshot);
       hud.spawnFloatingDamage(data.hitPoint, data.damage, data.isHeadshot, data.armorDamage || 0, data.shieldDamage || 0);
@@ -1317,6 +1337,7 @@ const net = new NetworkManager(scene, {
       hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
     }
     if (data.targetId === net.selfId) {
+      damageLog.addReceived(data, localPlayer.hp, performance.now()); // antes de pisar la vida que tenías
       localPlayer.hp = data.hp;
       if (data.armor !== undefined) localPlayer.armor = data.armor;
       if (data.shield !== undefined) localPlayer.shield = data.shield;
@@ -1371,6 +1392,7 @@ const net = new NetworkManager(scene, {
   // ---- Modo Equipos ----
   onTeamRoundOver(data) {
     releaseRevive();
+    killcam.fitInto(data.nextInMs ?? 5000); // la siguiente ronda corta la repetición
     teamHud.roundOver(data);
     const myTeam = lastSnapshotPlayers?.[net.selfId]?.team;
     if (data.winner && data.winner === myTeam) audio.playVictory?.();
@@ -1391,6 +1413,8 @@ const net = new NetworkManager(scene, {
     if (Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z) < 30) audio.playPickup();
     if (data.playerId === net.selfId) {
       // De vuelta en la ronda, junto al cuerpo
+      killcam.stop();
+      resetDeathSummary();
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.resetSpectator?.();
       localPlayer.resetPredictionBuffers?.();
@@ -1434,19 +1458,33 @@ const net = new NetworkManager(scene, {
       localPlayer.spectate?.(data.killerId);
       hideOpticsUi();
       hud.showToast(`Fuiste eliminado por ${data.killerName}`);
-      // Repetición en cámara lenta de cómo te eliminaron (si fue alguien y está grabado)
+      // El resumen se arma ya (con los datos del momento) y se muestra al acabar la repetición
+      const summary = data.reason === 'quit' ? null : damageLog.summarize({
+        selfId: net.selfId,
+        killerId: data.killerId,
+        killerName: data.killerName,
+        reason: data.reason,
+        now: performance.now(),
+        selfPos: localPlayer,
+        killer: lastSnapshotPlayers?.[data.killerId],
+        nameOf: (id) => lastSnapshotPlayers?.[id]?.name
+      });
+      const showSummary = () => { if (summary) deathPanel.show(summary); };
+      // Repetición desde los ojos de quien te eliminó (si fue alguien y está grabado)
       const lastShot = replayRecorder.shotsBetween(performance.now() - 6000, Infinity).filter((s) => s.shooterId === data.killerId).pop();
       // Con explosivos, dron o vehículo el nombre lo pone la repetición (lo que de verdad te alcanzó)
       const byBullet = !['explosion', 'fire', 'drone', 'vehicle'].includes(data.reason);
       const weaponLabel = byBullet ? WEAPONS[lastShot?.weapon || data.reason]?.name || '' : '';
-      killcam.start({
+      const replaying = killcam.start({
         victimId: net.selfId,
         killerId: data.killerId,
         killerName: data.killerName,
         weaponLabel,
         reason: data.reason,
-        tDeath: performance.now() + drawDelayMs()
+        tDeath: performance.now() + drawDelayMs(),
+        onDone: showSummary
       });
+      if (!replaying) showSummary();
     } else if (data.killerId === net.selfId) {
       hud.showToast(data.teamKill ? `⚠️ Eliminaste a tu compañero ${data.victimName}` : `🔥 ¡Eliminaste a ${data.victimName}!`);
     }
@@ -1586,6 +1624,7 @@ const net = new NetworkManager(scene, {
 
   onGameOver(data) {
     killcam.stop();
+    deathPanel.hide();
     document.exitPointerLock?.();
     resetHudCache(hudCache);
     ui.stormWarning.classList.add('hidden');
@@ -1621,6 +1660,7 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    resetDeathSummary();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
@@ -1929,6 +1969,7 @@ window.addEventListener('blur', releaseRevive);
 
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
+  resetDeathSummary();
   droneControl.reset();
   world.syncDrones([]);
   leftMatch = true;
@@ -2559,12 +2600,11 @@ function renderFrame(dt, elapsed, simDt = dt) {
   vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   recordReplayFrame();
-  // Repetición al morir: tapa la cámara del espectador; los dos protagonistas de verdad no se ven (sus dobles sí)
+  // Repetición al morir: tapa la cámara del espectador; los jugadores de verdad no se ven (están donde están ahora;
+  // los de la repetición son sus dobles)
   if (killcam.active) {
-    for (const id of killcam.hiddenIds) {
-      const real = id === net.selfId ? localPlayer.avatar : net.remotePlayers.get(id)?.avatar;
-      if (real?.root) real.root.visible = false;
-    }
+    if (localPlayer.avatar?.root) localPlayer.avatar.root.visible = false;
+    for (const { avatar } of net.remotePlayers.values()) if (avatar?.root) avatar.root.visible = false;
     killcam.update(dt);
   }
   // Reanimando (tercera persona): las manos al pecho del compañero caído y el cuerpo hacia él (reviveTarget.js)
@@ -2619,7 +2659,8 @@ function renderFrame(dt, elapsed, simDt = dt) {
   }
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
-  if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
+  if (killcam.active) killcamViewmodel.render(renderer);
+  else if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
     boot.marks.primerFotogramaFin = Math.round(performance.now());

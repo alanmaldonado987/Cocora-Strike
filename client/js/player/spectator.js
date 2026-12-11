@@ -93,7 +93,7 @@ export const spectatorMethods = {
     const s = this.spectatorState();
     const target = s.mode !== 'free' ? this.spectatorTargets().find((t) => t.id === s.targetId) : null;
     if (target) {
-      return `👁 ESPECTANDO A ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]} — Clic: siguiente · Clic der.: anterior · ${keyHint('camera')}: cambiar vista · Esc: menú`;
+      return `👁 ESPECTANDO A ${String(target.name).toUpperCase()} \n — Clic: siguiente · Clic der.: anterior · ${keyHint('camera')}: cambiar vista · Esc: menú`;
     }
     return `🕊 CÁMARA LIBRE — ${moveKeysHint()} moverse · ${keyHint('jump')} / ${keyHint('slide')} subir y bajar · ${keyHint('sprint')} rápido · ${keyHint('camera')}: seguir a un jugador · Esc: menú`;
   },

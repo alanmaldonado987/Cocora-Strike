@@ -219,6 +219,7 @@ export const terrainMethods = {
         const chunkMesh = new THREE.Mesh(chunkGeo, terrainMat);
         chunkMesh.castShadow = true;
         chunkMesh.receiveShadow = true;
+        chunkMesh.matrixAutoUpdate = false; // en el origen y quieto
         this.terrainGroup.add(chunkMesh);
       }
     }
@@ -296,6 +297,7 @@ export const terrainMethods = {
     });
     const riverMesh = new THREE.Mesh(riverGeo, riverMat);
     riverMesh.receiveShadow = true;
+    riverMesh.matrixAutoUpdate = false;
     this.terrainGroup.add(riverMesh);
   }
 };

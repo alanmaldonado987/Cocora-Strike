@@ -167,6 +167,7 @@ export class GroundCover {
   constructor(scene, grassMaterial, flowerMaterial, textured = { grass: false, flower: false }) {
     this.group = new THREE.Group();
     this.group.name = 'groundCover';
+    this.group.matrixAutoUpdate = false; // en el origen; los bloques de pasto también (finishMesh)
     scene.add(this.group);
     // Pasto: tres tarjetas cruzadas; flor: dos (con la textura, tallo y hojas van dibujados en ella)
     this.grassGeo = textured.grass ? createCrossedCardsGeometry(3, 0.78, 0.62) : createGrassClumpGeometry();
@@ -305,6 +306,7 @@ export class GroundCover {
     mesh.computeBoundingSphere();
     mesh.boundingSphere.radius += BOUNDS_PADDING;
     mesh.visible = false;
+    mesh.matrixAutoUpdate = false; // instancias en coordenadas de mundo: la malla queda en el origen
     this.group.add(mesh);
     return mesh;
   }

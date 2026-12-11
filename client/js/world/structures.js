@@ -111,6 +111,10 @@ export const structureMethods = {
       s.position.set(f.x, f.y, f.z);
       s.rotation.y = f.yaw;
       s.updateMatrixWorld(true);
+      // Tendidos y quietos: ni el cuerpo ni sus huesos vuelven a moverse
+      s.traverse((o) => {
+        o.matrixAutoUpdate = false;
+      });
       // En la escena, no en structuresGroup: comparte geometría y esqueleto con los avatares y no se libera con el mapa
       this.scene.add(s);
       return s;

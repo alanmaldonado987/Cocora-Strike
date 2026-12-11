@@ -29,6 +29,7 @@ import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
+import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
@@ -126,6 +127,7 @@ loadingUi.set(14, 'Preparando el motor 3D…');
 if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
 
 const scene = new THREE.Scene();
+installMatrixPolicy(scene); // la escena no fuerza a recalcular todas las matrices en cada fotograma (matrixPolicy.js)
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 let quality = readQualityPreset();
@@ -276,6 +278,7 @@ loadingUi.set(80, 'Compilando shaders…');
   vehicleWarm.scale.setScalar(1e-3);
   for (const type of Object.keys(VEHICLE_TYPES)) vehicleWarm.add(createVehicleModel(type));
   vehicleWarm.updateMatrixWorld(true);
+  skipMatrixWhileHidden(vehicleWarm); // ~535 piezas ocultas toda la partida: el recorrido de la escena no entra
   scene.add(vehicleWarm);
   warmGroupList.push(vehicleWarm);
 }
@@ -909,6 +912,7 @@ const net = new NetworkManager(scene, {
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     lobbyShowcase.suspend(); // su contexto WebGL no hace falta hasta volver a la sala
+    armory.close(); // vive en <body>, no en la sala: abierta quedaría encima del juego dibujando con su propio contexto
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
     localPlayer.resetSights();
@@ -1054,6 +1058,7 @@ const net = new NetworkManager(scene, {
     resetDeathSummary();
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
+    armory.close();
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
       currentMap = world.buildFromSeed(data.seed);

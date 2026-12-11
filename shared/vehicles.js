@@ -22,8 +22,10 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
  *   maxSpeed: number, maxReverse: number, accel: number, brake: number, steerMax: number, steerAtSpeed: number,
  *   grip: number, handbrakeGrip: number, maxSlope: number, wadeDepth: number, maxHp: number | null,
  *   bulletMult: number, explosiveMult: number, boost: { mult: number, sec: number, cooldownSec: number } | null,
- *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[]
+ *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[],
+ *   base?: string
  * }} VehicleType
+ *   base: tipo del que copia el manejo, el sonido del motor y la postura del conductor (los Humvee de Meshy, del Hummer).
  * @typedef {{ maxSpeed: number, maxBack: number, boostMult: number, accel: number, climb: number, descend: number,
  *   ceiling: number, spoolSec: number, yawRate: number, maxTilt: number, maxRoll: number, fallSpeed: number,
  *   rotorRadius: number, rotorY: number }} HelicopterFlight
@@ -35,7 +37,7 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
  */
 
 /** @type {Readonly<Record<string, VehicleType>>} */
-export const VEHICLE_TYPES = Object.freeze({
+const VEHICLE_TYPES_BASE = Object.freeze({
   // Bicicleta: silenciosa y lenta; sin vida propia (los tiros le dan al ciclista)
   bicycle: {
     id: 'bicycle',
@@ -233,8 +235,84 @@ export const VEHICLE_TYPES = Object.freeze({
 });
 
 /**
+ * Tipo del que `type` copia el manejo, el sonido y la postura del conductor (él mismo si no copia de ninguno).
+ * @param {string} type
+ */
+export function vehicleBase(type) {
+  return VEHICLE_TYPES[type]?.base ?? type;
+}
+
+/**
+ * Humvee hecho con Meshy (client/assets/models/vehicles, tools/import_meshy_vehicle.mjs): el manejo, la vida y las
+ * plazas del Hummer, con las ruedas y la carrocería medidas en su modelo.
+ * @param {string} id
+ * @param {string} name
+ * @param {Partial<VehicleType>} o
+ * @returns {VehicleType}
+ */
+function meshyHumvee(id, name, o) {
+  return Object.freeze({ ...VEHICLE_TYPES_BASE.hummer, id, name, base: 'hummer', ...o });
+}
+
+/** @type {Readonly<Record<string, VehicleType>>} */
+export const VEHICLE_TYPES = Object.freeze({
+  ...VEHICLE_TYPES_BASE,
+  // Humvee techado con platón: cabina corta (los de atrás van más adelante que en el Hummer)
+  humvee: meshyHumvee('humvee', 'Humvee', {
+    seats: [
+      { x: 0.45, y: 0.9, z: 0.3, driver: true, canShoot: false, exitSide: 1, cabin: true },
+      { x: -0.45, y: 0.9, z: 0.3, driver: false, canShoot: true, exitSide: -1, cabin: true },
+      { x: 0.45, y: 0.9, z: -0.65, driver: false, canShoot: true, exitSide: 1, cabin: true },
+      { x: -0.45, y: 0.9, z: -0.65, driver: false, canShoot: true, exitSide: -1, cabin: true }
+    ],
+    width: 2.45,
+    height: 1.95,
+    bodyCircles: [
+      { z: 1.5, r: 1.15 },
+      { z: 0.5, r: 1.15 },
+      { z: -0.5, r: 1.15 },
+      { z: -1.5, r: 1.15 }
+    ],
+    wheels: [
+      { x: 1.0, z: 1.72, r: 0.47 },
+      { x: -1.0, z: 1.72, r: 0.47 },
+      { x: 1.0, z: -1.42, r: 0.47 },
+      { x: -1.0, z: -1.42, r: 0.47 }
+    ],
+    wheelBase: 3.14,
+    hull: [
+      { x: [-1.1, 1.1], y: [0.35, 1.3], z: [-2.35, 2.35] },
+      { x: [-1.05, 1.05], y: [1.3, 1.95], z: [-1.05, 0.8], glass: true }
+    ]
+  }),
+  // Humvee con torreta y ametralladora en el techo (la torreta es de adorno: nadie la maneja)
+  humvee_torreta: meshyHumvee('humvee_torreta', 'Humvee con torreta', {
+    width: 2.4,
+    height: 2.59,
+    bodyCircles: [
+      { z: 1.5, r: 1.12 },
+      { z: 0.5, r: 1.12 },
+      { z: -0.5, r: 1.12 },
+      { z: -1.5, r: 1.12 }
+    ],
+    wheels: [
+      { x: 0.91, z: 1.635, r: 0.46 },
+      { x: -0.91, z: 1.635, r: 0.46 },
+      { x: 0.91, z: -1.61, r: 0.46 },
+      { x: -0.91, z: -1.61, r: 0.46 }
+    ],
+    wheelBase: 3.245,
+    hull: [
+      { x: [-1.1, 1.1], y: [0.35, 1.3], z: [-2.35, 2.35] },
+      { x: [-1.05, 1.05], y: [1.3, 1.85], z: [-2.05, 0.75], glass: true },
+      { x: [-0.55, 0.55], y: [1.85, 2.5], z: [-1.4, -0.3] }
+    ]
+  })
+});
+
+/**
  * Puntos de aparición (seguros en cualquier semilla: el río no cambia; el servidor corre el vehículo al hueco libre
- * más cercano si un árbol o una casa caen encima). Hummers junto a los pueblos con guarnición, motos en caseríos,
+ * más cercano si un árbol o una casa caen encima). Hummers y Humvees junto a los pueblos con guarnición, motos en caseríos,
  * fincas y puentes, bicicletas en los caminos.
  * @type {ReadonlyArray<{ type: string, x: number, z: number, heading: number }>}
  */
@@ -242,6 +320,10 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'hummer', x: 95, z: 4, heading: Math.PI }, // Salento (borde de la plaza del árbol de Navidad)
   { type: 'hummer', x: 53, z: -189, heading: Math.PI }, // Puesto Vigía Norte
   { type: 'hummer', x: 78, z: 187, heading: 0 }, // Fortín del Sur
+  { type: 'humvee_torreta', x: 45, z: -189, heading: Math.PI }, // Puesto Vigía Norte, al lado del Hummer
+  { type: 'humvee_torreta', x: 70, z: 187, heading: 0 }, // Fortín del Sur, al lado del Hummer
+  { type: 'humvee', x: 200, z: 40, heading: -Math.PI / 2 }, // Caserío La Quebrada
+  { type: 'humvee', x: -150, z: 160, heading: Math.PI / 2 }, // Finca El Ocaso
   { type: 'moto', x: 185, z: 28, heading: -Math.PI / 2 }, // Caserío La Quebrada
   { type: 'moto', x: 150, z: -138, heading: -Math.PI / 2 }, // Finca La Palma
   { type: 'moto', x: -147, z: -148, heading: Math.PI / 2 }, // Campamento Maderero

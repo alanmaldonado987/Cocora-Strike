@@ -5,8 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createVehicleModel, VEHICLE_MODEL_IDS } from '../client/js/world/vehicleModels.js';
+import { createVehicleModel, VEHICLE_MODEL_IDS, MESHY_VEHICLE_IDS } from '../client/js/world/vehicleModels.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
+import { driveKindFor } from '../client/js/world/vehicleControls.js';
 
 test('modelos: uno por tipo y miden lo de su tipo (±10 %)', () => {
   assert.deepEqual([...VEHICLE_MODEL_IDS].sort(), Object.keys(VEHICLE_TYPES).sort());
@@ -70,7 +71,7 @@ test('modelos: puntos de agarre del conductor (volante del Hummer y manubrios) a
     const r = grips.right.getWorldPosition(new THREE.Vector3());
     assert.ok(l.x > r.x, `${type}: +X es la izquierda del conductor`);
     assert.ok(l.y > 0.8 && l.y < 1.6, `${type}: altura de las manos ${l.y.toFixed(2)}`);
-    assert.equal(Boolean(steeringWheel), type === 'hummer', `${type}: volante`);
+    assert.equal(Boolean(steeringWheel), driveKindFor(type, 0) === 'wheel', `${type}: volante`);
   }
 });
 
@@ -221,4 +222,35 @@ test('helicóptero: el cíclico se inclina con el mando y el colectivo sube', ()
   applyVehicleControls(m.userData.parts, c, 0);
   m.updateMatrixWorld(true);
   assert.ok(wpos(grips.right).x < r0.x - 0.05, 'cíclico a la derecha (−X)');
+});
+
+test('modelos: los Humvee de Meshy miden lo de su tipo y traen sus cuatro ruedas en el eje de la física', async () => {
+  const { NodeIO } = await import('@gltf-transform/core');
+  const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
+  const { MeshoptDecoder } = await import('meshoptimizer');
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  for (const id of MESHY_VEHICLE_IDS) {
+    const t = VEHICLE_TYPES[id];
+    const doc = await io.read(new URL(`../client/assets/models/vehicles/${id}.glb`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+    const box = new THREE.Box3();
+    const wheels = new Map();
+    for (const node of doc.getRoot().listNodes().filter((n) => n.getMesh())) {
+      const m = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+      const b = new THREE.Box3();
+      const P = node.getMesh().listPrimitives()[0].getAttribute('POSITION');
+      for (let i = 0; i < P.getCount(); i++) b.expandByPoint(new THREE.Vector3().fromArray(P.getElement(i, [])).applyMatrix4(m));
+      box.union(b);
+      if (node.getName().startsWith('wheel_')) wheels.set(Number(node.getName().slice(6)), b);
+    }
+    const size = box.getSize(new THREE.Vector3());
+    const near = (a, e) => Math.abs(a - e) <= e * 0.1;
+    assert.ok(near(size.z, t.length) && near(size.x, t.width) && near(size.y, t.height), `${id}: ${size.toArray().map((v) => v.toFixed(2))}`);
+    assert.ok(Math.abs(box.min.y) < 0.03, `${id}: apoya en el suelo`);
+    assert.equal(wheels.size, t.wheels.length, `${id}: ruedas separadas`);
+    t.wheels.forEach((w, i) => {
+      const c = wheels.get(i).getCenter(new THREE.Vector3());
+      assert.ok(Math.abs(c.z - w.z) < 0.08 && Math.abs(c.y - w.r) < 0.08 && Math.sign(c.x) === Math.sign(w.x), `${id}: rueda ${i} en (${c.x.toFixed(2)}, ${c.y.toFixed(2)}, ${c.z.toFixed(2)})`);
+    });
+  }
 });

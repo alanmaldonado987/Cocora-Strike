@@ -18,6 +18,7 @@ import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
 import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
+import { vehicleBase } from '../../../shared/vehicles.js';
 import { setM2LegFold } from './m2Legs.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
@@ -1956,7 +1957,7 @@ export function createSoldierAvatar(
       st.driveGrips = grips;
       st.driveType = type;
       st.driveControls = vehicleRoot.userData.controls || null;
-      st.seatGeom = DRIVER_SEATS[type] || null;
+      st.seatGeom = DRIVER_SEATS[vehicleBase(type)] || null;
     },
     /** Desfase horizontal de mirada (rad) respecto al rumbo base del avatar (usado sentado en la bodega del avión). */
     setLookYawOffset(offsetRad = 0) {

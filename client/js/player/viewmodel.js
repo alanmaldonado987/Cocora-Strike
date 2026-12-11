@@ -39,6 +39,7 @@ import {
   needsLighter, sampleLight, createLightSample, stepLightTime
 } from './fpArmsClips.js';
 import { WEAPONS } from '/shared/config.js';
+import { driveKindFor } from '../world/vehicleControls.js';
 import { fpThrowMethods } from './fpThrow.js';
 import { setClaymoreLegs } from '../world/explosiveModels.js';
 import { fpDriveMethods } from './fpDrive.js';
@@ -2425,7 +2426,7 @@ export class FirstPersonWeaponRig {
     arms.root.updateMatrixWorld(true);
     this.camera.getWorldQuaternion(_fpQ3);
     const steer = Math.max(-1, Math.min(1, info.steer || 0));
-    const wheel = info.driving === 'hummer';
+    const wheel = driveKindFor(info.driving, 0) === 'wheel';
     for (const side of ['Left', 'Right']) {
       const sign = side === 'Left' ? -1 : 1;
       const hand = side === 'Left' ? arms.leftHand : arms.rightHand;

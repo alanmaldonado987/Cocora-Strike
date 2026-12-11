@@ -1,13 +1,14 @@
 // client/js/ui/deathSummary.js
 // Resumen de muerte: quién te eliminó, con qué, a qué distancia, el daño que recibiste, el que le hiciste y la vida con
-// la que quedó. Se arma solo en el cliente con los avisos de daño (player_damaged) de los últimos segundos. El panel va
-// a un lado para no tapar la repetición (killcam.js) y se quita solo.
+// la que quedó, y cómo te fue en la partida. Se arma solo en el cliente con los avisos de daño (player_damaged). El
+// panel está cerrado: abajo queda un aviso para abrirlo (tecla I) mientras ves la repetición o espectas.
 
 import { WEAPONS } from '../../../shared/config.js';
+import { GAME_FONT } from './gameFont.js';
 
 /** Solo cuenta el daño de este tiempo antes de morir (ms). */
 export const DAMAGE_WINDOW_MS = 30000;
-const PANEL_LIFE_MS = 14000;
+const TOGGLE_KEY = 'KeyI';
 
 const SOURCE_LABELS = {
   explosion: 'Explosión',
@@ -39,6 +40,7 @@ const total = (list) => ({ damage: Math.round(list.reduce((sum, e) => sum + e.da
 export function createDamageLog({ windowMs = DAMAGE_WINDOW_MS } = {}) {
   let received = [];
   let dealt = [];
+  let match = { damage: 0, hits: 0, headshots: 0 }; // lo que has hecho en toda la partida
   const recent = (list, now) => list.filter((e) => now - e.t <= windowMs);
 
   return {
@@ -56,11 +58,20 @@ export function createDamageLog({ windowMs = DAMAGE_WINDOW_MS } = {}) {
     /** Un golpe tuyo a otro. hpBefore: la vida que tenía. */
     addDealt(data, hpBefore, now) {
       dealt = recent(dealt, now);
-      dealt.push({ targetId: data.targetId, damage: damageOf(data, hpBefore), t: now });
+      const damage = damageOf(data, hpBefore);
+      dealt.push({ targetId: data.targetId, damage, t: now });
+      match.damage += damage;
+      match.hits += 1;
+      if (data.isHeadshot) match.headshots += 1;
     },
     clear() {
       received = [];
       dealt = [];
+      match = { damage: 0, hits: 0, headshots: 0 };
+    },
+    /** Tu daño, impactos y tiros a la cabeza de toda la partida. */
+    matchTotals() {
+      return { ...match, damage: Math.round(match.damage) };
     },
     /**
      * Resumen de tu muerte.
@@ -93,6 +104,7 @@ export function createDamageLog({ windowMs = DAMAGE_WINDOW_MS } = {}) {
 
       return {
         killerName: killerName || 'Desconocido',
+        byPlayer,
         cause: damageSourceLabel(reason),
         headshot: Boolean(fromKiller.at(-1)?.headshot),
         distance,
@@ -109,25 +121,9 @@ export function createDamageLog({ windowMs = DAMAGE_WINDOW_MS } = {}) {
   };
 }
 
-const CSS = `
-#death-summary { position: fixed; right: 22px; top: 50%; width: 280px; z-index: 46; pointer-events: none;
-  padding: 14px 16px; box-sizing: border-box; background: rgba(20, 20, 24, .88); border-left: 4px solid #fcd116;
-  border-radius: 6px; color: #e5e7eb; font: 600 13px/1.35 system-ui, sans-serif; opacity: 0; visibility: hidden;
-  transform: translate(14px, -50%); transition: opacity .3s, transform .3s, visibility .3s; }
-#death-summary.on { opacity: 1; visibility: visible; transform: translate(0, -50%); }
-#death-summary .ds-title { font-size: 11px; letter-spacing: .28em; color: #fecaca; }
-#death-summary .ds-name { font-size: 20px; font-weight: 900; color: #fff; text-transform: uppercase;
-  overflow-wrap: anywhere; margin: 2px 0 10px; }
-#death-summary .ds-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0;
-  border-top: 1px solid rgba(255, 255, 255, .1); }
-#death-summary .ds-row span:last-child { color: #fff; text-align: right; }
-#death-summary .ds-row.sub { color: #9ca3af; font-size: 12px; }
-@media (max-width: 760px) { #death-summary { width: 210px; right: 8px; font-size: 12px; } }
-`;
-
 const hitsText = ({ damage, hits }) => (hits ? `${damage} en ${hits} ${hits === 1 ? 'impacto' : 'impactos'}` : '0');
 
-/** Filas [etiqueta, valor, secundaria] del panel. */
+/** Filas [etiqueta, valor, secundaria] de cómo caíste. */
 export function deathSummaryRows(s) {
   const rows = [['Causa', s.headshot ? `${s.cause} · a la cabeza` : s.cause]];
   if (s.distance !== null) rows.push(['Distancia', `${s.distance} m`]);
@@ -138,40 +134,115 @@ export function deathSummaryRows(s) {
   return rows;
 }
 
-/** Panel en pantalla (los nombres van como texto, nunca como HTML). */
-export function createDeathSummaryPanel({ parent = document.body } = {}) {
+/**
+ * @typedef {{ placement: number | null, total: number | null, survivedMs: number, kills: number,
+ *   damage: number, hits: number, headshots: number }} MatchResult  placement: null donde no hay puesto (Equipos, práctica)
+ */
+
+/** Tiempo como m:ss. */
+export function formatSurvival(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Tu rendimiento en la partida: [etiqueta, valor]. */
+export function matchStats(m) {
+  return [
+    ['Tiempo vivo', formatSurvival(m.survivedMs)],
+    ['Bajas', String(m.kills)],
+    ['Daño hecho', String(m.damage)],
+    ['Impactos', String(m.hits)],
+    ['A la cabeza', String(m.headshots)]
+  ];
+}
+
+const CSS = `
+#death-info { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 46; display: none;
+  flex-direction: column; align-items: center; gap: 10px; pointer-events: none; color: #fff; font-family: ${GAME_FONT};
+  text-transform: uppercase; }
+#death-info.on { display: flex; }
+body:has(#gameover-screen:not(.hidden)) #death-info { display: none; }
+#death-info .di-toggle { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 9px;
+  padding: 7px 16px; border: 0; background: rgba(8, 8, 12, .72); color: #e2e8f0; font: inherit; font-size: 13px;
+  letter-spacing: .2em; text-transform: uppercase; white-space: nowrap;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+#death-info .di-toggle b { min-width: 20px; padding: 1px 5px; background: #fff; color: #0b0b10; letter-spacing: 0; }
+#death-info .di-panel { display: none; width: min(640px, calc(100vw - 24px)); gap: 28px; padding: 18px 28px 20px;
+  background: linear-gradient(180deg, rgba(14, 12, 18, .94), rgba(8, 8, 12, .94));
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px); }
+#death-info.open .di-panel { display: flex; }
+body:has(#death-info.open) #killcam .kc-plate { visibility: hidden; } /* quedaría detrás del panel */
+#death-info .di-col { flex: 1; min-width: 0; }
+#death-info .di-head { font-size: 17px; font-weight: 700; font-style: italic; letter-spacing: .16em; color: #ff5a5a;
+  padding-bottom: 7px; margin-bottom: 4px;
+  background: linear-gradient(90deg, #ff3b3b, transparent) left bottom / 100% 2px no-repeat; }
+#death-info .di-col + .di-col .di-head { color: #facc15;
+  background-image: linear-gradient(90deg, #facc15, transparent); }
+#death-info .di-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 14px;
+  letter-spacing: .08em; color: #94a3b8; }
+#death-info .di-row span:last-child { color: #fff; font-weight: 700; text-align: right; }
+#death-info .di-row.sub { font-size: 12px; }
+@media (max-width: 620px) { #death-info .di-panel { flex-direction: column; gap: 12px; } }
+`;
+
+/** Aviso de abajo y panel con la información (los nombres van como texto, nunca como HTML). */
+export function createDeathInfo({ parent = document.body } = {}) {
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
-  const root = document.createElement('div');
-  root.id = 'death-summary';
-  parent.appendChild(root);
-  let timer = null;
-
   const el = (className, text, tag = 'div') => {
     const e = document.createElement(tag);
     e.className = className;
     if (text !== undefined) e.textContent = text;
     return e;
   };
+  const root = el('');
+  root.id = 'death-info';
+  const panel = el('di-panel');
+  const button = el('di-toggle', undefined, 'button');
+  button.type = 'button';
+  const label = el('', '', 'span');
+  button.append(el('', 'I', 'b'), label);
+  root.append(panel, button);
+  parent.appendChild(root);
 
-  function hide() {
-    clearTimeout(timer);
-    root.classList.remove('on');
+  function setOpen(open) {
+    root.classList.toggle('open', open);
+    label.textContent = open ? 'Ocultar información' : 'Mostrar información';
+  }
+  const toggle = () => setOpen(!root.classList.contains('open'));
+  button.addEventListener('click', () => {
+    toggle();
+    button.blur(); // si no, Espacio volvería a pulsarlo
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== TOGGLE_KEY || e.repeat || e.ctrlKey || e.metaKey || !root.classList.contains('on')) return;
+    if (e.target?.tagName === 'INPUT') return;
+    toggle();
+  });
+
+  function column(title, rows) {
+    const col = el('di-col');
+    col.appendChild(el('di-head', title));
+    for (const [name, value, sub] of rows) {
+      const row = el(sub ? 'di-row sub' : 'di-row');
+      row.append(el('', name, 'span'), el('', value, 'span'));
+      col.appendChild(row);
+    }
+    return col;
   }
 
   return {
-    show(summary) {
-      clearTimeout(timer);
-      root.replaceChildren(el('ds-title', 'TE ELIMINÓ'), el('ds-name', summary.killerName));
-      for (const [label, value, sub] of deathSummaryRows(summary)) {
-        const row = el(sub ? 'ds-row sub' : 'ds-row');
-        row.append(el('', label, 'span'), el('', value, 'span'));
-        root.appendChild(row);
-      }
+    /** Deja el aviso abajo, con el panel cerrado. */
+    show(summary, match) {
+      const own = matchStats(match);
+      if (match.placement) own.unshift(['Puesto', match.total ? `#${match.placement} de ${match.total}` : `#${match.placement}`]);
+      panel.replaceChildren(column('Cómo caíste', [['Quién', summary.killerName], ...deathSummaryRows(summary)]), column('Tu partida', own));
+      setOpen(false);
       root.classList.add('on');
-      timer = setTimeout(hide, PANEL_LIFE_MS);
     },
-    hide
+    hide() {
+      root.classList.remove('on', 'open');
+    }
   };
 }

@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createReplayRecorder, killcamTimeline, povAim, KILLCAM_LEAD_S, REPLAY_HISTORY_S, REPLAY_HZ } from '../client/js/player/replayRecorder.js';
+import { DEATH_SCREEN_MS, DEATH_CUT_MS } from '../client/js/ui/deathScreen.js';
 
 test('graba a ritmo acotado e interpola posición y giro', () => {
   const r = createReplayRecorder();
@@ -71,10 +72,11 @@ test('línea de tiempo: los 10 s antes de la muerte, cámara lenta y remate', ()
   assert.equal(killcamTimeline(30000, 29000).start, 29000);
   // Dura unos segundos reales, y lo que falta por ver no se sale de la historia grabada
   let rt = tl.start, real = 0;
+  const waited = DEATH_SCREEN_MS + DEATH_CUT_MS; // la pantalla de eliminado va antes
   while (rt < tl.end) {
     rt += 16 * tl.speedAt(rt);
     real += 16;
-    const oldestKept = 30000 + real - REPLAY_HISTORY_S * 1000;
+    const oldestKept = 30000 + waited + real - REPLAY_HISTORY_S * 1000;
     assert.ok(rt >= oldestKept, `a los ${real} ms ya se pisó lo que se está viendo`);
   }
   assert.ok(real > 10000 && real < 15000, `dura ${real} ms`);
@@ -114,8 +116,9 @@ test('sucesos por tramo y limpieza de pistas viejas', () => {
   assert.equal(r.eventsBetween(0, 200)[0].data.x, 1);
   assert.equal(r.eventsBetween(100, 200).length, 0);
   r.record('prj:1', 0, { x: 0 });
-  r.record('a', 20000, { x: 0 });
-  r.prune(20000);
+  const later = REPLAY_HISTORY_S * 1000 + 4000;
+  r.record('a', later, { x: 0 });
+  r.prune(later);
   assert.equal(r.range('prj:1'), null);
   assert.ok(r.range('a'));
 });

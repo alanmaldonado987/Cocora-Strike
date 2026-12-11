@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDamageLog, deathSummaryRows, DAMAGE_WINDOW_MS } from '../client/js/ui/deathSummary.js';
+import { createDamageLog, deathSummaryRows, matchStats, formatSurvival, DAMAGE_WINDOW_MS } from '../client/js/ui/deathSummary.js';
 
 const hit = (attackerId, source, damage, extra = {}) => ({ attackerId, source, damage, targetId: 'yo', ...extra });
 const base = { selfId: 'yo', killerId: 'ana', killerName: 'Ana', reason: 'sniper', now: 5000 };
@@ -51,4 +51,16 @@ test('resumen de muerte: el daño viejo no cuenta y clear lo borra todo', () => 
   log.addReceived(hit('ana', 'sniper', 40), 100, DAMAGE_WINDOW_MS);
   log.clear();
   assert.deepEqual(log.summarize(late).received, { damage: 0, hits: 0 });
+});
+
+test('rendimiento en la partida: suma todo tu daño (aunque sea viejo) y clear lo borra', () => {
+  const log = createDamageLog();
+  log.addDealt({ targetId: 'ana', damage: 40, isHeadshot: true }, 100, 0);
+  log.addDealt({ targetId: 'beto', damage: 80 }, 30, DAMAGE_WINDOW_MS * 3); // solo le quedaban 30
+  assert.deepEqual(log.matchTotals(), { damage: 70, hits: 2, headshots: 1 });
+  const stats = matchStats({ survivedMs: 154_900, kills: 2, ...log.matchTotals() });
+  assert.deepEqual(stats.map((r) => r[1]), ['2:34', '2', '70', '2', '1']);
+  assert.equal(formatSurvival(-5), '0:00');
+  log.clear();
+  assert.deepEqual(log.matchTotals(), { damage: 0, hits: 0, headshots: 0 });
 });

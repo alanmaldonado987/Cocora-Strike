@@ -7,9 +7,9 @@
 
 /** Segundos antes de la muerte que se repiten. */
 export const KILLCAM_LEAD_S = 10;
-/** Segundos de historia por jugador: se sigue grabando mientras se ve la repetición (con su cámara lenta), así que
- * hace falta margen sobre KILLCAM_LEAD_S para que no se pise lo que aún no se ha visto. */
-export const REPLAY_HISTORY_S = 16;
+/** Segundos de historia por jugador: se sigue grabando mientras se ve la pantalla de eliminado y la repetición (con su
+ * cámara lenta), así que hace falta margen sobre KILLCAM_LEAD_S para que no se pise lo que aún no se ha visto. */
+export const REPLAY_HISTORY_S = 22;
 /** Fotogramas por segundo que se guardan como mucho (la repetición interpola entre ellos). */
 export const REPLAY_HZ = 30;
 

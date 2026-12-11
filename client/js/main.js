@@ -45,7 +45,8 @@ import {
 import { queryUiElements } from './ui/elements.js';
 import { createHud } from './ui/hud.js';
 import { createDamageIndicator } from './ui/damageIndicator.js';
-import { createDamageLog, createDeathSummaryPanel } from './ui/deathSummary.js';
+import { createDamageLog, createDeathInfo } from './ui/deathSummary.js';
+import { createDeathScreen } from './ui/deathScreen.js';
 import { createMinimap } from './ui/minimap.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
@@ -615,12 +616,21 @@ function hideOpticsUi() {
 const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState });
 // Arcos rojos alrededor de la mira que señalan de dónde viene cada golpe recibido
 const damageIndicator = createDamageIndicator();
-// Resumen de muerte (deathSummary.js): se va anotando el daño y se muestra al caer
+// Al morir: pantalla de eliminado (deathScreen.js), la repetición, y abajo la información (deathSummary.js)
 const damageLog = createDamageLog();
-const deathPanel = createDeathSummaryPanel();
+const deathScreen = createDeathScreen();
+const deathInfo = createDeathInfo();
+let lifeStartedAt = performance.now(); // para el «tiempo vivo»
+let roundCutAt = 0; // Equipos: cuándo empieza la siguiente ronda
+function hideDeathUi() {
+  deathScreen.hide();
+  deathInfo.hide();
+}
 function resetDeathSummary() {
   damageLog.clear();
-  deathPanel.hide();
+  hideDeathUi();
+  lifeStartedAt = performance.now();
+  roundCutAt = 0;
 }
 const minimap = createMinimap({
   canvas: ui.minimapCanvas,
@@ -1392,7 +1402,10 @@ const net = new NetworkManager(scene, {
   // ---- Modo Equipos ----
   onTeamRoundOver(data) {
     releaseRevive();
-    killcam.fitInto(data.nextInMs ?? 5000); // la siguiente ronda corta la repetición
+    // La siguiente ronda corta la pantalla de eliminado y la repetición: se acortan para que se vea la muerte
+    roundCutAt = performance.now() + (data.nextInMs ?? 5000);
+    deathScreen.shorten(1200);
+    killcam.fitInto(data.nextInMs ?? 5000);
     teamHud.roundOver(data);
     const myTeam = lastSnapshotPlayers?.[net.selfId]?.team;
     if (data.winner && data.winner === myTeam) audio.playVictory?.();
@@ -1457,8 +1470,14 @@ const net = new NetworkManager(scene, {
       localPlayer.resetSpectator?.();
       localPlayer.spectate?.(data.killerId);
       hideOpticsUi();
-      hud.showToast(`Fuiste eliminado por ${data.killerName}`);
-      // El resumen se arma ya (con los datos del momento) y se muestra al acabar la repetición
+      // El resumen se arma ya, con los datos del momento
+      const match = {
+        placement: practiceMatch ? null : data.placement ?? null,
+        total: data.total ?? null,
+        survivedMs: performance.now() - lifeStartedAt,
+        kills: localPlayer.kills || 0,
+        ...damageLog.matchTotals()
+      };
       const summary = data.reason === 'quit' ? null : damageLog.summarize({
         selfId: net.selfId,
         killerId: data.killerId,
@@ -1469,22 +1488,33 @@ const net = new NetworkManager(scene, {
         killer: lastSnapshotPlayers?.[data.killerId],
         nameOf: (id) => lastSnapshotPlayers?.[id]?.name
       });
-      const showSummary = () => { if (summary) deathPanel.show(summary); };
       // Repetición desde los ojos de quien te eliminó (si fue alguien y está grabado)
       const lastShot = replayRecorder.shotsBetween(performance.now() - 6000, Infinity).filter((s) => s.shooterId === data.killerId).pop();
       // Con explosivos, dron o vehículo el nombre lo pone la repetición (lo que de verdad te alcanzó)
       const byBullet = !['explosion', 'fire', 'drone', 'vehicle'].includes(data.reason);
       const weaponLabel = byBullet ? WEAPONS[lastShot?.weapon || data.reason]?.name || '' : '';
-      const replaying = killcam.start({
+      const replay = {
         victimId: net.selfId,
         killerId: data.killerId,
         killerName: data.killerName,
         weaponLabel,
         reason: data.reason,
-        tDeath: performance.now() + drawDelayMs(),
-        onDone: showSummary
-      });
-      if (!replaying) showSummary();
+        tDeath: performance.now() + drawDelayMs()
+      };
+      killcam.stop();
+      deathInfo.hide();
+      if (summary) {
+        deathScreen.show({
+          summary,
+          match,
+          weaponLabel,
+          hasReplay: summary.byPlayer,
+          onDone: () => {
+            deathInfo.show(summary, match);
+            if (killcam.start(replay) && roundCutAt) killcam.fitInto(roundCutAt - performance.now());
+          }
+        });
+      }
     } else if (data.killerId === net.selfId) {
       hud.showToast(data.teamKill ? `⚠️ Eliminaste a tu compañero ${data.victimName}` : `🔥 ¡Eliminaste a ${data.victimName}!`);
     }
@@ -1624,7 +1654,7 @@ const net = new NetworkManager(scene, {
 
   onGameOver(data) {
     killcam.stop();
-    deathPanel.hide();
+    hideDeathUi();
     document.exitPointerLock?.();
     resetHudCache(hudCache);
     ui.stormWarning.classList.add('hidden');

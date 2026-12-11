@@ -16,6 +16,7 @@ import { DRONE_TYPES } from '/shared/drones.js';
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { WEAPONS } from '/shared/config.js';
 import { createDroneModel, droneGroups } from '../world/drones.js';
+import { GAME_FONT } from '../ui/gameFont.js';
 
 /** Proyectiles que salen: los que pasan a esta distancia del asesino o de la víctima (m). */
 const PROJECTILE_NEAR_M = 80;
@@ -68,38 +69,49 @@ function eyeHeight(f) {
 function createKillcamUi() {
   const style = document.createElement('style');
   style.textContent = `
-    #killcam { position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: 0; transition: opacity .25s; }
+    #killcam { position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: 0; transition: opacity .25s;
+      font-family: ${GAME_FONT}; text-transform: uppercase; color: #fff; }
     #killcam.on { opacity: 1; }
     body.killcam-on #hud-screen, body.killcam-on #damage-indicator, body.killcam-on #damage-flash,
     body.killcam-on #storm-vignette { visibility: hidden; }
     #killcam .kc-vig { position: absolute; inset: 0;
-      background: radial-gradient(ellipse at center, rgba(0,0,0,0) 62%, rgba(10,0,0,.5) 100%); }
-    #killcam .kc-cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+      background: linear-gradient(180deg, rgba(0,0,0,.65), transparent 14%, transparent 68%, rgba(0,0,0,.85)),
+        radial-gradient(ellipse at center, transparent 62%, rgba(10,0,0,.5) 100%); }
+    #killcam .kc-cross { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
       border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.7); }
-    #killcam .kc-hit { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      font: 900 44px/1 system-ui, sans-serif; color: #ef4444; text-shadow: 0 0 6px #000; opacity: 0; }
-    #killcam .kc-hit.go { opacity: 1; }
+    #killcam .kc-hit { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+      opacity: 0; transform: scale(1.7); }
+    #killcam .kc-hit.go { opacity: 1; transform: scale(1); transition: transform .15s ease-out; }
+    #killcam .kc-hit i { position: absolute; left: 50%; top: 50%; width: 8px; height: 2px; margin: -1px 0 0 -4px;
+      background: #ff3b3b; box-shadow: 0 0 2px #000; }
+    #killcam .kc-hit i:nth-child(1) { transform: rotate(45deg) translateX(-9px); }
+    #killcam .kc-hit i:nth-child(2) { transform: rotate(135deg) translateX(-9px); }
+    #killcam .kc-hit i:nth-child(3) { transform: rotate(225deg) translateX(-9px); }
+    #killcam .kc-hit i:nth-child(4) { transform: rotate(315deg) translateX(-9px); }
     #killcam .kc-tag { position: absolute; top: 20px; left: 28px; display: flex; gap: 10px; align-items: center;
-      font: 800 15px/1 system-ui, sans-serif; letter-spacing: .32em; color: #fff; text-shadow: 0 2px 6px #000; }
-    #killcam .kc-dot { width: 11px; height: 11px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 12px #ef4444;
+      font-size: 24px; font-weight: 700; font-style: italic; line-height: 1; letter-spacing: .18em; text-shadow: 0 2px 6px #000; }
+    #killcam .kc-dot { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 12px #ff3b3b;
       animation: kcBlink 1s steps(2) infinite; }
     @keyframes kcBlink { 50% { opacity: .2 } }
-    #killcam .kc-slow { position: absolute; top: 146px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 800 13px/1 system-ui, sans-serif;
-      letter-spacing: .28em; color: #fcd116; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .2s; }
+    #killcam .kc-slow { position: absolute; top: 52px; left: 49px; white-space: nowrap; font-size: 13px; line-height: 1;
+      letter-spacing: .28em; color: #facc15; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .2s; }
     #killcam .kc-slow.on { opacity: 1; }
-    #killcam .kc-card { position: absolute; left: 50%; top: 52px; transform: translate(-50%, -16px);
-      min-width: 340px; padding: 12px 22px 12px 18px; display: flex; gap: 14px; align-items: center; opacity: 0;
-      background: linear-gradient(90deg, rgba(185,28,28,.92), rgba(20,20,24,.88) 55%); border-left: 4px solid #fcd116;
-      clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); transition: opacity .35s .15s, transform .35s .15s; }
-    #killcam.on .kc-card { opacity: 1; transform: translate(-50%, 0); }
-    #killcam .kc-skull { font-size: 30px; }
-    #killcam .kc-k { font: 700 11px/1 system-ui, sans-serif; letter-spacing: .3em; color: #fecaca; }
-    #killcam .kc-name { font: 900 24px/1.15 system-ui, sans-serif; color: #fff; text-transform: uppercase; }
-    #killcam .kc-meta { font: 600 13px/1.2 system-ui, sans-serif; color: #e5e7eb; margin-top: 2px; }
-    #killcam .kc-skip { position: absolute; left: 28px; bottom: 22px; font: 600 12px/1 system-ui, sans-serif;
-      color: rgba(255,255,255,.75); text-shadow: 0 1px 3px #000; }
-    #killcam .kc-skip b { padding: 2px 7px; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; margin-right: 6px; }
-    #killcam .kc-prog { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #fcd116; }
+    #killcam .kc-plate { position: absolute; left: 50%; bottom: 58px; transform: translate(-50%, 14px); width: max-content;
+      max-width: 94vw; text-align: center; opacity: 0; transition: opacity .35s .15s, transform .35s .15s; }
+    #killcam.on .kc-plate { opacity: 1; transform: translate(-50%, 0); }
+    #killcam .kc-k { font-size: 13px; line-height: 1; letter-spacing: .42em; color: #ff6b6b; text-shadow: 0 1px 4px #000; }
+    #killcam .kc-name { font-size: 40px; font-weight: 700; font-style: italic; line-height: 1.15; padding: 0 70px 3px;
+      text-shadow: 0 3px 0 rgba(0,0,0,.65);
+      background: linear-gradient(90deg, transparent, #ff3b3b 30%, #ff3b3b 70%, transparent) center bottom / 100% 3px no-repeat; }
+    #killcam .kc-meta { font-size: 15px; line-height: 1; letter-spacing: .16em; color: #e2e8f0; margin-top: 8px;
+      text-shadow: 0 1px 4px #000; }
+    #killcam .kc-skip { position: absolute; left: 28px; bottom: 22px; font-size: 13px; line-height: 1; letter-spacing: .18em;
+      color: rgba(255,255,255,.8); text-shadow: 0 1px 3px #000; }
+    #killcam .kc-skip b { padding: 1px 6px; background: #fff; color: #0b0b10; text-shadow: none; margin-right: 8px;
+      letter-spacing: .04em; }
+    #killcam .kc-prog { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #ff3b3b; }
+    @media (max-width: 760px) { #killcam .kc-skip { bottom: auto; top: 24px; left: auto; right: 16px; }
+      #killcam .kc-name { font-size: 28px; padding: 0 30px 3px; } }
   `;
   document.head.appendChild(style);
   const root = document.createElement('div');
@@ -111,22 +123,19 @@ function createKillcamUi() {
     return e;
   };
   el('kc-vig');
-  const cross = el('kc-cross');
-  const hit = el('kc-hit');
-  hit.textContent = '✕';
+  el('kc-cross');
+  const hit = el('kc-hit'); // la marca de baja: cuatro trazos cortos alrededor de la mira
+  for (let i = 0; i < 4; i++) el('', hit, 'i');
   const tag = el('kc-tag');
   el('kc-dot', tag);
   tag.appendChild(document.createTextNode('REPETICIÓN'));
   const slow = el('kc-slow');
   slow.textContent = 'CÁMARA LENTA';
-  const card = el('kc-card');
-  const skull = el('kc-skull', card);
-  skull.textContent = '💀';
-  const txt = el('kc-txt', card);
-  const k = el('kc-k', txt);
-  k.textContent = 'ELIMINADO POR';
-  const name = el('kc-name', txt);
-  const meta = el('kc-meta', txt);
+  const plate = el('kc-plate');
+  const k = el('kc-k', plate);
+  k.textContent = 'Te eliminó';
+  const name = el('kc-name', plate);
+  const meta = el('kc-meta', plate);
   const skip = el('kc-skip');
   const kb = document.createElement('b');
   kb.textContent = 'Espacio';
@@ -155,7 +164,6 @@ function createKillcamUi() {
     /** La marca de baja sobre la mira. */
     setKill(on) {
       hit.classList.toggle('go', on);
-      cross.style.visibility = on ? 'hidden' : '';
     }
   };
 }
@@ -415,10 +423,9 @@ export function createKillcam({
     poseGhost(g.av, g.frame, rdt, false);
   }
 
-  /** Termina la repetición. completed: acabó o la saltaste (no la cortó una partida nueva). */
-  function finish(completed = false) {
+  /** Termina la repetición. */
+  function finish() {
     if (!st) return;
-    const onDone = completed ? st.onDone : null;
     viewmodel.stop();
     st.crate?.traverse((o) => o.layers.set(0));
     for (const g of [st.killer, st.victim, ...st.bystanders.map((b) => b.av)]) {
@@ -441,7 +448,6 @@ export function createKillcam({
     window.removeEventListener('keydown', st.onKey, true);
     window.removeEventListener('mousedown', st.onKey, true);
     st = null;
-    onDone?.();
   }
 
   return {
@@ -458,10 +464,10 @@ export function createKillcam({
     /**
      * Empieza la repetición de tu muerte. false si no hay grabación suficiente (sin asesino, tormenta, caída...).
      * @param {{ victimId: string, killerId: string | null, killerName: string, weaponLabel?: string, reason?: string,
-     *   tDeath: number, onDone?: () => void }} o
-     *   reason: motivo de la muerte del servidor ('explosion', 'drone', 'vehicle', o el arma); onDone: al acabar o saltarla
+     *   tDeath: number }} o
+     *   reason: motivo de la muerte del servidor ('explosion', 'drone', 'vehicle', o el arma)
      */
-    start({ victimId, killerId, killerName, weaponLabel, reason = '', tDeath, onDone = null }) {
+    start({ victimId, killerId, killerName, weaponLabel, reason = '', tDeath }) {
       finish();
       if (!killerId || killerId === victimId) return false;
       const rk = recorder.range(killerId);
@@ -512,7 +518,6 @@ export function createKillcam({
         drones,
         bystanders,
         focus,
-        onDone,
         crate: null,
         aimShots,
         aimed,
@@ -531,9 +536,10 @@ export function createKillcam({
       // Saltar: Espacio, Escape o clic (se consume para que no dispare ni abra menús)
       st.onKey = (e) => {
         if (e.type === 'keydown' && e.code !== 'Space' && e.code !== 'Escape' && e.code !== 'Enter') return;
+        if (e.target?.closest?.('#death-info')) return; // el botón de la información no la salta
         e.preventDefault();
         e.stopPropagation();
-        finish(true);
+        finish();
       };
       window.addEventListener('keydown', st.onKey, true);
       window.addEventListener('mousedown', st.onKey, true);
@@ -570,7 +576,7 @@ export function createKillcam({
     },
 
     /** Para la repetición (p. ej. al volver a la sala). */
-    stop: () => finish(false),
+    stop: () => finish(),
 
     /**
      * Avanza la repetición y coloca la cámara (después de la cámara del espectador, que queda tapada).
@@ -582,7 +588,7 @@ export function createKillcam({
       const { tl } = st;
       // Tope de tiempo real (a muy pocos FPS la repetición se haría eterna)
       if (performance.now() - st.startedAt > 20000) {
-        finish(true);
+        finish();
         return false;
       }
       const speed = tl.speedAt(st.rt);
@@ -681,7 +687,7 @@ export function createKillcam({
       }
 
       if (st.rt >= tl.end) {
-        finish(true);
+        finish();
         return false;
       }
       return true;

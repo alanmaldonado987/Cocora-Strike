@@ -429,6 +429,58 @@ export const VEHICLE_TYPES = Object.freeze({
       { x: [-1.5, 1.5], y: [0.4, 2.0], z: [-5.2, 2.4] },
       { x: [-1.0, 1.2], y: [2.0, 4.4], z: [-4.8, 0.5] }
     ]
+  }),
+  // Buggy militar: abierto, ligero y rápido. La ametralladora del techo la maneja un artillero (asiento 2, de pie entre
+  // los asientos de delante y la carga), nunca el conductor; el copiloto dispara su arma. Al subir: conductor, artillero
+  buggy_militar: meshyHumvee('buggy_militar', 'Buggy militar', {
+    seats: [
+      { x: 0.33, y: 0.78, z: 0.3, driver: true, canShoot: false, exitSide: 1 },
+      { x: -0.33, y: 0.78, z: 0.3, driver: false, canShoot: true, exitSide: -1 },
+      { x: 0, y: 1.25, z: -0.45, driver: false, canShoot: false, exitSide: 1, gunner: true }
+    ],
+    enterOrder: [0, 2, 1],
+    mounts: [
+      {
+        seat: 2, weapons: ['turret_m240'], turret: [0, 1.95, 0.5], gun: [0, 2.15, 0.5], muzzle: [0, 2.2, 1.66],
+        eye: [0, 2.6, -0.75], yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
+      }
+    ],
+    length: 3.8,
+    width: 1.91,
+    height: 2.3,
+    bodyCircles: [
+      { z: 1.1, r: 0.95 },
+      { z: 0, r: 0.95 },
+      { z: -1.1, r: 0.95 }
+    ],
+    wheels: [
+      { x: 0.72, z: 1.32, r: 0.36 },
+      { x: -0.72, z: 1.32, r: 0.36 },
+      { x: 0.72, z: -1.19, r: 0.36 },
+      { x: -0.72, z: -1.19, r: 0.36 }
+    ],
+    wheelBase: 2.51,
+    maxSpeed: 25,
+    maxReverse: 7,
+    accel: 8,
+    brake: 13,
+    steerMax: 0.62,
+    steerAtSpeed: 0.33,
+    grip: 6.5,
+    handbrakeGrip: 2,
+    maxSlope: 0.65,
+    wadeDepth: 0.8,
+    maxHp: 950,
+    bulletMult: 1,
+    explosiveMult: 2.5,
+    boost: { mult: 1.3, sec: 2.5, cooldownSec: 10 },
+    mass: 1100,
+    suspension: 0.24,
+    hull: [
+      { x: [-0.95, 0.95], y: [0.3, 1.0], z: [-1.9, 1.9] },
+      { x: [-0.9, 0.9], y: [1.0, 1.85], z: [-1.9, -0.95] },
+      { x: [-0.85, 0.85], y: [1.0, 1.95], z: [-0.95, 1.0], glass: true }
+    ]
   })
 });
 
@@ -446,6 +498,7 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'humvee_torreta', x: 70, z: 187, heading: 0 }, // Fortín del Sur, al lado del Hummer
   { type: 'tanque', x: 61, z: -218, heading: 0 }, // Puesto Vigía Norte (donde estaba el de decorado)
   { type: 'camion_misiles', x: 29, z: 200, heading: 0 }, // Fortín del Sur (donde estaba el de decorado)
+  { type: 'buggy_militar', x: 191, z: 9, heading: -Math.PI / 2 }, // Caserío La Quebrada (donde estaba el de decorado)
   { type: 'humvee', x: 200, z: 40, heading: -Math.PI / 2 }, // Caserío La Quebrada
   { type: 'humvee', x: -150, z: 160, heading: Math.PI / 2 }, // Finca El Ocaso
   { type: 'moto', x: 185, z: 28, heading: -Math.PI / 2 }, // Caserío La Quebrada

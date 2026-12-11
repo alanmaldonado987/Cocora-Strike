@@ -226,3 +226,20 @@ test('camión lanzamisiles: quien maneja lanza los dos misiles (uno de cada ramp
   room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
   assert.equal(shots.length, 2, 'sin misiles hasta recargar');
 });
+
+test('buggy militar: el conductor no dispara la ametralladora; el artillero sí, sin manejar', () => {
+  const { room, ps, shots } = makeRoom();
+  const buggy = [...room.vehicles.values()].find((v) => v.type === 'buggy_militar');
+  assert.ok(buggy, 'hay un buggy en el mapa');
+  const [a, b] = ps;
+  assert.ok(board(room, a, buggy) && board(room, b, buggy));
+  assert.equal(a.seat, 0);
+  assert.equal(b.seat, 2, 'el segundo en subir va a la ametralladora');
+  room.handleVehicleFire(a.id, { w: 0, dir: null, viewTime: null });
+  assert.equal(shots.length, 0, 'el conductor no dispara');
+  b.yaw = buggy.heading;
+  b.pitch = 0;
+  room.handleVehicleFire(b.id, { w: 0, dir: null, viewTime: null });
+  assert.equal(shots.length, 1);
+  assert.equal(shots[0].weapon, 'lmg_m60');
+});

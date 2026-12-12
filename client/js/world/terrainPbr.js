@@ -13,6 +13,7 @@
 // Texturas: tools/build_terrain_pbr.py (sets CC0 de ambientCG) en client/assets/textures/terrain_pbr/.
 
 import * as THREE from 'three';
+import { injectSplatVertex, SPLAT_FRAGMENT_COMMON } from './terrainSplat.js';
 
 const BASE = '/assets/textures/terrain_pbr/';
 /** Orden = índice de capa en los arreglos (igual que en tools/build_terrain_pbr.py). Tamaño de la tesela en metros. */
@@ -160,16 +161,7 @@ uniform float uPbrNormalScale;
 uniform float uPbrAoStrength;
 uniform float uPbrBrightness;
 uniform vec2 uPbrNormalFade;
-varying vec4 vSplatA;
-varying vec4 vSplatB;
-varying vec2 vSplatXZ;
-float pbrHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float pbrNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(pbrHash(i), pbrHash(i + vec2(1.0, 0.0)), u.x), mix(pbrHash(i + vec2(0.0, 1.0)), pbrHash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
+${SPLAT_FRAGMENT_COMMON}
 // Suma ponderada de una capa (color, normal en espacio tangente y ORM). Derivadas explícitas: saltar capas sin peso
 // no rompe el mipmap.
 void pbrLayer(int i, float w, vec2 dx, vec2 dy, inout vec3 col, inout vec3 nrm, inout vec2 orm) {
@@ -203,26 +195,9 @@ export function applyTerrainPbr(material) {
     // Relieve pleno hasta 12 m y 25 % desde 70 m: de lejos el mapa de normales solo parpadeaba (puntos blancos en el pasto)
     uPbrNormalFade: { value: new THREE.Vector2(12, 70) }
   };
-  material.userData.terrainPbrUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-attribute vec4 splatA;
-attribute vec4 splatB;
-varying vec4 vSplatA;
-varying vec4 vSplatB;
-varying vec2 vSplatXZ;`
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-vSplatA = splatA;
-vSplatB = splatB;
-vSplatXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`
-      );
+    injectSplatVertex(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_COMMON}`)
       .replace(
@@ -243,20 +218,11 @@ vSplatXZ = (modelMatrix * vec4(transformed, 1.0)).xz;`
   if (vSplatB.y > PBR_MIN) pbrLayer(5, vSplatB.y, pbrDx, pbrDy, pbrCol, pbrN, pbrOrm);
   float pbrW = vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y;
   if (pbrW > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, pbrCol / pbrW * 1.08, clamp(pbrW, 0.0, 1.0) * 0.9);
-  // Pasto: la textura aporta su variación sobre el tono del mapa (como en terrainSplat.js)
+  // Pasto: su textura sobre el tono del mapa (splatGrassTint, el mismo que el terreno toon)
   if (vSplatB.z > PBR_MIN) {
     vec3 gCol = vec3(0.0);
     pbrLayer(6, vSplatB.z, pbrDx, pbrDy, gCol, pbrN, pbrOrm);
-    vec3 g1 = gCol / vSplatB.z;
-    vec3 base = diffuseColor.rgb;
-    const vec3 GRASS_AVG = vec3(0.1246, 0.1587, 0.0349);
-    vec3 col = base * mix(vec3(1.0), clamp(g1 / GRASS_AVG, 0.0, 2.5), 0.8);
-    float patchN = pbrNoise(vSplatXZ * 0.045) * 0.65 + pbrNoise(vSplatXZ * 0.11 + 5.1) * 0.35;
-    col *= 0.76 + patchN * 0.46;
-    float dry = smoothstep(0.5, 0.8, pbrNoise(vSplatXZ * 0.012 + 17.3));
-    col *= mix(vec3(1.0), vec3(1.22, 1.08, 0.66), dry * 0.7);
-    col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.12);
-    diffuseColor.rgb = mix(base, col, vSplatB.z);
+    diffuseColor.rgb = mix(diffuseColor.rgb, splatGrassTint(diffuseColor.rgb, gCol / vSplatB.z), vSplatB.z);
   }
   // Pesos que suman más de 1: se normalizan. Menos de 1 (poca capa): el resto es suelo plano, rugoso y sin oclusión
   float pbrTot = pbrW + vSplatB.z;

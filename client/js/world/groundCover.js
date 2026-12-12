@@ -60,6 +60,23 @@ export function getGroundCoverTextures() {
 }
 
 /**
+ * Geometría de follaje con color por vértice y normales hacia arriba: se ilumina parejo por ambas caras, como una
+ * alfombra (pasto y flores).
+ * @param {number[]} positions
+ * @param {number[]} colors
+ */
+function upLitGeometry(positions, colors) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const normals = new Float32Array(positions.length);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
  * Tarjetas cruzadas (planos verticales que se cortan en el centro) con la textura: n planos de ancho w y alto h.
  * Normales hacia arriba: se iluminan parejo por ambas caras, como el suelo.
  */
@@ -110,15 +127,7 @@ function createGrassClumpGeometry() {
     );
     colors.push(base.r, base.g, base.b, base.r, base.g, base.b, tip.r, tip.g, tip.b);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  // Normales hacia arriba: el pasto se ilumina parejo por ambas caras, como una alfombra
-  const normals = new Float32Array(positions.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geo.computeBoundingSphere();
-  return geo;
+  return upLitGeometry(positions, colors);
 }
 
 // Sin textura: flor silvestre, tallo fino y corola de 5 pétalos; el color de la corola va por instancia
@@ -151,14 +160,7 @@ function createFlowerGeometry() {
       colors.push(c.r, c.g, c.b);
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const normals = new Float32Array(positions.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geo.computeBoundingSphere();
-  return geo;
+  return upLitGeometry(positions, colors);
 }
 
 export class GroundCover {

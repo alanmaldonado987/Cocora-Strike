@@ -286,6 +286,29 @@ loadingUi.set(80, 'Compilando shaders…');
 }
 
 /**
+ * Estado del mundo de una partida (GAME_STARTED y JOINED_MIDGAME; serializeWorldState del servidor): el mapa de la
+ * semilla (ya armado en la sala si coincide), botín por tramos, puertas, ventanas, daños, fauna, avión y tormenta.
+ * @returns {Promise<boolean>} el botín (syncLootSliced) para el precalentado de la partida
+ */
+function applyMatchWorld(data) {
+  if (world.builtSeed !== data.seed) {
+    currentMap = world.buildFromSeed(data.seed);
+    minimap.bake(currentMap);
+  }
+  // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
+  const lootSync = world.syncLootSliced(data.loot || []);
+  world.syncDoors(data.doors || []);
+  world.syncBrokenWindows(data.brokenWindows || []);
+  world.syncHouseDamage(data.houseDamage || []);
+  world.syncBridgeDamage(data.bridgeDamage || []);
+  world.syncWildlife(data.wildlife || []);
+  planeState = data.plane;
+  stormState = data.storm;
+  world.resetPlaneTracking(planeState);
+  return lootSync;
+}
+
+/**
  * Al empezar (o entrar a mitad de) una partida: con el botín ya creado (syncLootSliced, por tramos), precalentar la GPU
  * con la escena completa y dibujarla. Una partida nueva antes de acabar deja a medias el botín de la anterior.
  * @param {Promise<boolean>} lootSync
@@ -925,20 +948,7 @@ const net = new NetworkManager(scene, {
       hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
-    if (world.builtSeed !== data.seed) {
-      currentMap = world.buildFromSeed(data.seed);
-      minimap.bake(currentMap);
-    }
-    // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
-    const lootSync = world.syncLootSliced(data.loot || []);
-    world.syncDoors(data.doors || []);
-    world.syncBrokenWindows(data.brokenWindows || []);
-    world.syncHouseDamage(data.houseDamage || []);
-    world.syncBridgeDamage(data.bridgeDamage || []);
-    world.syncWildlife(data.wildlife || []);
-    planeState = data.plane;
-    stormState = data.storm;
-    world.resetPlaneTracking(planeState);
+    const lootSync = applyMatchWorld(data);
 
     const me = data.players?.[net.selfId];
     // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
@@ -1061,20 +1071,7 @@ const net = new NetworkManager(scene, {
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
     armory.close();
-    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
-    if (world.builtSeed !== data.seed) {
-      currentMap = world.buildFromSeed(data.seed);
-      minimap.bake(currentMap);
-    }
-    const lootSync = world.syncLootSliced(data.loot || []);
-    world.syncDoors(data.doors || []);
-    world.syncBrokenWindows(data.brokenWindows || []);
-    world.syncHouseDamage(data.houseDamage || []);
-    world.syncBridgeDamage(data.bridgeDamage || []);
-    world.syncWildlife(data.wildlife || []);
-    planeState = data.plane;
-    stormState = data.storm;
-    world.resetPlaneTracking(planeState);
+    const lootSync = applyMatchWorld(data);
 
     teamMatch = data.teams || null;
     // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)

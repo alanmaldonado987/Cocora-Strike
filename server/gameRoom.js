@@ -417,7 +417,12 @@ export class GameRoom {
       }
 
       if (p.isBot) {
-        this.updateBot(p, TICK_DT, now, allParticipants);
+        // Un fallo en la IA de un bot no corta el tick: si no, nadie más se mueve ni sale la instantánea (todo congelado)
+        try {
+          this.updateBot(p, TICK_DT, now, allParticipants);
+        } catch (err) {
+          this.logTickError(err);
+        }
       } else {
         // Movimiento de los humanos a ritmo fijo: 3 pasos de 1/60 s por tick (ver handlePlayerInput)
         this.runQueuedInputSteps(p);

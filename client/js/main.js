@@ -27,7 +27,7 @@ import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
@@ -135,6 +135,7 @@ let quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
+applyAnisotropyCap(renderer, quality); // antes de cargar texturas: el filtrado anisótropo según la calidad
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
 renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -209,7 +210,7 @@ const preloadJobs = [
   preloadParachuteModels(),
   preloadSoldierModel(),
   preloadTerrainTextures(),
-  preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
+  preloadTerrainPbr(renderer, quality.id), // terreno realista (salvo ?toon o calidad mínima); el renderer dice si van comprimidas
   preloadGroundCoverTextures(),
   physicsReady
 ];
@@ -2687,6 +2688,7 @@ function applyQualityLive(preset) {
   renderer.shadowMap.autoUpdate = shadowEvery <= 1;
   renderer.shadowMap.needsUpdate = true;
   world.applyQualityPreset(preset);
+  applyAnisotropyCap(renderer, preset);
   localPlayer.fpRig.setLowDetail(Boolean(preset.lowDetail));
   // Solo se quitan luces (añadir obligaría a crear luces nuevas; al recargar se recupera el número completo)
   world.applyPointLightBudget(preset.pointLights ?? 6);

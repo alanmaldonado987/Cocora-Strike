@@ -153,6 +153,8 @@ const upscaler = renderer.isWebGLRenderer
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
 let postFxKey = '';
+/** Baile propio en la sala según el servidor ("id#n" o ''): con uno en curso, el menú de gestos ofrece pararlo. */
+let lobbySelfEmote = '';
 function applyPostFx() {
   const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
   const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
@@ -905,7 +907,8 @@ const net = new NetworkManager(scene, {
       }))
     );
     const me = (data.players || []).find((p) => p.id === net.selfId);
-    lobbyShowcase.setSelfEmote(me?.emote || '');
+    lobbySelfEmote = me?.emote || '';
+    lobbyShowcase.setSelfEmote(lobbySelfEmote);
     if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level, host: me.id === data.hostId });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
@@ -937,6 +940,8 @@ const net = new NetworkManager(scene, {
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     lobbyShowcase.suspend(); // su contexto WebGL no hace falta hasta volver a la sala
+    lobbySelfEmote = '';
+    lobbyShowcase.clearEmotes(); // el servidor quita los bailes de la sala al empezar
     armory.close(); // vive en <body>, no en la sala: abierta quedaría encima del juego dibujando con su propio contexto
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
@@ -1977,7 +1982,12 @@ const gameMenu = createGameMenu({
     net.forfeit(); // el servidor lo da por eliminado ("Abandonó la partida")
     leaveMatchToLobby();
   },
-  onLeave: leaveMatchToLobby
+  onLeave: () => {
+    // Eliminado: el servidor sabe que ya no mira; si nadie más juega ni mira, termina la partida y la sala vuelve
+    // (antes había que esperar a que los bots la acabaran)
+    net.forfeit();
+    leaveMatchToLobby();
+  }
 });
 /** En partida, con el HUD a la vista y sin la pantalla final. */
 const inGameView = () =>
@@ -2131,7 +2141,9 @@ localPlayer.onEmoteRequest = (id, seq) => net.sendEmote(id, seq);
 function isLobbyOnScreen() {
   return !ui.lobbyScreen.classList.contains('hidden');
 }
-const openLobbyEmotes = () => emoteWheel.openPicker((id) => net.sendEmote(id));
+// Con un baile en curso el centro del menú lo para: en la sala no hay cómo cortarlo moviéndose
+const openLobbyEmotes = () =>
+  emoteWheel.openPicker((id) => net.sendEmote(id), lobbySelfEmote ? () => net.sendEmote(null) : null);
 document.getElementById('lb-open-emotes')?.addEventListener('click', openLobbyEmotes);
 window.addEventListener('keydown', (e) => {
   if (mapKey(e.code) !== 'KeyN' || e.repeat || localPlayer.active || !isLobbyOnScreen()) return;

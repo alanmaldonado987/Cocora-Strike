@@ -305,6 +305,7 @@ export class GameRoom {
     this.tickCount = (this.tickCount || 0) + 1;
 
     if (this.phase === GAME_PHASE.LOBBY) {
+      this.expireLobbyEmotes(now);
       if (this.lobbyCountdown !== null) {
         const prevCeil = Math.ceil(this.lobbyCountdown);
         this.lobbyCountdown -= TICK_DT;
@@ -326,6 +327,7 @@ export class GameRoom {
     }
 
     if (this.phase !== GAME_PHASE.PLAYING) return;
+    this.expireLobbyEmotes(now); // quien ya salió a la sala baila allí (playerActions.js emotesAsLobby)
 
     if (this.plane && this.plane.active) {
       this.plane.elapsed += TICK_DT;

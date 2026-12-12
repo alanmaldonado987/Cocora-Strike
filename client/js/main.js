@@ -2707,10 +2707,25 @@ function applyQualityLive(preset) {
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
+/** Punto desde el que se ve la atmósfera (tormenta, humo del helicóptero); reutilizado entre fotogramas. */
+const _atmosphereViewer = { active: false, state: PLAYER_STATE.GROUND, x: 0, z: 0 };
+/**
+ * Vivo, el propio jugador. Muerto y espectando, el jugador que se sigue (o la cámara libre): antes la tormenta se
+ * miraba desde el cuerpo muerto, así que se veía todo como fuera de la zona aunque el espectado estuviera dentro.
+ */
+function atmosphereViewer() {
+  if (localPlayer.alive || !localPlayer.active) return localPlayer;
+  const pos = localPlayer.spectatedTarget?.()?.position || camera.position;
+  _atmosphereViewer.active = true;
+  _atmosphereViewer.x = pos.x;
+  _atmosphereViewer.z = pos.z;
+  return _atmosphereViewer;
+}
+
 function renderFrame(dt, elapsed, simDt = dt) {
   fpsMeter.tick(performance.now());
 
-  world.update(dt, elapsed, planeState, stormState, localPlayer);
+  world.update(dt, elapsed, planeState, stormState, localPlayer, atmosphereViewer());
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);

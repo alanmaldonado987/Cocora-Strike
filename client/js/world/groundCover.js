@@ -249,7 +249,8 @@ export class GroundCover {
 
   canGrowAt(x, z) {
     const map = this.map;
-    if (Math.abs(x) > WORLD_HALF - 3 || Math.abs(z) > WORLD_HALF - 3) return -Infinity;
+    const half = (map.groundHalf ?? WORLD_HALF) - 3; // en un escenario, solo sobre su suelo dibujado
+    if (Math.abs(x) > half || Math.abs(z) > half) return -Infinity;
     if (!GRASS_SURFACES.has(map.getSurfaceAt(x, z))) return -Infinity;
     if (map.getSlopeAt(x, z) > 0.75) return -Infinity;
     const h = map.getTerrainHeightAt(x, z);

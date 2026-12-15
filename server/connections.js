@@ -237,6 +237,7 @@ export function attachConnections(io, room, {
     host(C2S.START_GAME, (opts) => room.startGame(opts));
     host(C2S.RESET_LOBBY, () => room.resetToLobby(false));
     host(C2S.SET_TEAM_CONFIG, ({ config }) => room.setTeamConfig(config));
+    host(C2S.SET_RESURGENCE_CONFIG, ({ config }) => room.setResurgenceConfig(config));
     play(C2S.SET_WEAPON_SKINS, (id, { skins }) => room.setWeaponSkins(id, skins));
     play(C2S.SET_LOADOUT, (id, { loadout, level }) => room.setLoadout(id, loadout, level));
     play(C2S.PLAYER_SELECT_THROWABLE, (id, { type }) => room.handleSelectThrowable(id, type));

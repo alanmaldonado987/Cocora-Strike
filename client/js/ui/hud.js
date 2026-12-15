@@ -706,7 +706,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache.stormPractice = practiceMode;
         hudCache.stormTeam = teamKey;
         const label = teamMode
-          ? teamMode.closing
+          ? teamMode.resurgence
+            ? 'Tiempo'
+            : teamMode.closing
             ? stMode === STORM_STATE.SHRINKING
               ? `R${teamMode.round} · Cerrando zona`
               : stMode === STORM_STATE.CLOSED
@@ -767,7 +769,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     },
     /** Modo Equipos: { round, unlimited } durante la partida, null fuera de ella. */
     setTeamMode(info) {
-      teamMode = info ? { round: info.round, unlimited: Boolean(info.unlimited) } : null;
+      teamMode = info ? { round: info.round, unlimited: Boolean(info.unlimited), resurgence: Boolean(info.resurgence) } : null;
       hudCache.stormSecs = null;
     },
     update: updateHUD,

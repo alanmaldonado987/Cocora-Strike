@@ -54,6 +54,8 @@ export const C2S = Object.freeze({
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',
   SET_TEAM_CONFIG: 'set_team_config',
+  // Modo Resurgimiento (shared/resurgenceMode.js): opciones del anfitrión
+  SET_RESURGENCE_CONFIG: 'set_resurgence_config',
   TEAM_REVIVE: 'team_revive',
   // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
   // disparo del Halcón { weapon, dir }
@@ -132,6 +134,9 @@ export const S2C = Object.freeze({
   TEAM_ROUND_OVER: 'team_round_over',
   TEAM_REVIVE_STATE: 'team_revive_state',
   TEAM_REVIVED: 'team_revived',
+  // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
+  RESURGENCE_STATE: 'resurgence_state',
+  RESURGENCE_RESPAWN: 'resurgence_respawn',
   TEAM_DOWNED: 'team_downed'
 });
 

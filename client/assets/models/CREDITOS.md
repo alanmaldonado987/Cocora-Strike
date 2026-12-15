@@ -89,6 +89,13 @@ glTF y en formato original (FBX + texturas) son la misma obra con la misma licen
 |---|---|---|---|---|
 | `soldier_ual.anim.glb` (brazada de crol, reacción a impacto en el pecho y en la cabeza) | Universal Animation Library [Standard] ([quaternius.com](https://quaternius.com/packs/universalanimationlibrary.html), [OpenGameArt](https://opengameart.org/content/universal-animation-library)) | [Quaternius](https://quaternius.com) | **CC0 1.0** | Clips `Swim_Fwd_Loop`, `Hit_Chest` y `Hit_Head` del GLB de Godot pasados del rig de Rigify al esqueleto de 24 huesos de Meshy (`tools/build_ual_anims.mjs`); la brazada con la cadera subida hasta la superficie del agua |
 
+## Escenario «Pueblo atómico» (`scenarios/pueblo_atomico/`)
+
+| Archivo | Fuente | Autor | Licencia | Cambios |
+|---|---|---|---|---|
+| `pueblo_atomico.glb` (casas, cercas, árboles, caminos, entradas y matera) | City Kit (Suburban) 2.0 ([kenney.nl](https://kenney.nl/assets/city-kit-suburban), [OpenGameArt](https://opengameart.org/content/city-kit-suburban)) | [Kenney](https://www.kenney.nl) | **CC0 1.0** | Los GLB del kit (en `Modelos 3D/Elementos 3D/Escenarios/pueblo_atomico`) escalados ×10 a metros, recentrados y juntados en un solo GLB con un nodo por modelo; cajas de colisión medidas de su huella (`tools/bake_scenarios.mjs`) |
+| `carguero.glb` (contenedores) | City Kit (Industrial) 2.0 ([kenney.nl](https://kenney.nl/assets/city-kit-industrial), [OpenGameArt](https://opengameart.org/content/city-kit-industrial)) | [Kenney](https://www.kenney.nl) | **CC0 1.0** | Los tres contenedores del kit (en `Modelos 3D/Elementos 3D/Escenarios/carguero`) escalados ×7 a metros (de 20 pies), recentrados y juntados en un solo GLB; una caja de colisión con todo el modelo (`tools/bake_scenarios.mjs`). El casco, la cubierta, el puente, la baranda y el mar están hechos en código (`shipHull.js`, `perimeterFence.js`, `seaPlane.js`) |
+
 ## Atribución obligatoria (CC BY 4.0)
 
 "MP5 submachine gun" por **Rotuma**, publicado en Sketchfab

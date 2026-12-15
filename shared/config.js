@@ -163,7 +163,9 @@ export const SURFACE = {
   LUMBER_EARTH: 8,
   RUINS_STONE: 9,
   CAVE_ROCK: 10,
-  SCORCHED_EARTH: 11
+  SCORCHED_EARTH: 11,
+  // Cubierta de acero de un barco (escenario «Carguero» del modo Resurgimiento)
+  SHIP_DECK: 12
 };
 
 export const BLOCK = {

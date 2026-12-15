@@ -8,7 +8,12 @@ import { isSharedCocoraResource } from './cocoraAssets.js';
 import { syncAvatarLod, soldierPixels } from '../player/avatarLod.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
-import { generateCocoraMapSteps, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
+import { generateMapSteps, mapKey, isScenarioMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
+import { buildScenarioPieces } from './scenarioPieces.js';
+import { buildPerimeterFence } from './perimeterFence.js';
+import { buildShipHull } from './shipHull.js';
+import { buildSeaPlane } from './seaPlane.js';
+import { applyMapAtmosphere } from './mapAtmosphere.js';
 import { freezeMatrices, skipMatrixWhileHidden } from '../core/matrixPolicy.js';
 import { mixMethods } from '../core/mixin.js';
 import { ServerClock } from '../net/interpolation.js';
@@ -176,9 +181,9 @@ export class VoxelWorld {
    * Construye el mundo del mapa `seed` de una vez (al iniciar o volver al lobby).
    * @returns {any} mapData
    */
-  buildFromSeed(seed) {
+  buildFromSeed(seed, mapId = 'cocora') {
     this._buildToken = (this._buildToken || 0) + 1; // cancela una construcción por pasos en curso
-    for (const phase of this.buildPhases(seed)) phase.run();
+    for (const phase of this.buildPhases(seed, mapId)) phase.run();
     return this.mapData;
   }
 
@@ -189,11 +194,12 @@ export class VoxelWorld {
    */
   /**
    * @param {number} seed
+   * @param {string} [mapId] el valle ('cocora') o un escenario del modo Resurgimiento
    * @param {(fraction: number) => void} [onProgress] fracción 0..1 de fases terminadas (pantalla de carga)
    */
-  async buildFromSeedAsync(seed, onProgress = null) {
+  async buildFromSeedAsync(seed, mapId = 'cocora', onProgress = null) {
     const token = (this._buildToken = (this._buildToken || 0) + 1);
-    const phases = [...this.buildPhases(seed)];
+    const phases = [...this.buildPhases(seed, mapId)];
     let donePhases = 0;
     for (const phase of phases) {
       // Las fases que son generadores (mapa, estructuras) ceden también entre sus pasos
@@ -209,8 +215,36 @@ export class VoxelWorld {
     return this.mapData;
   }
 
+  /**
+   * Piezas del escenario (scenarioPieces.js): cargan aparte; si mientras tanto se arma otro mapa, no se agregan.
+   * @param {any} map
+   */
+  startScenarioPieces(map) {
+    // Reja o baranda del borde y, en el carguero, el casco y el puente (en el acto; las piezas del GLB llegan después)
+    for (const built of [buildPerimeterFence(map), buildShipHull(map)]) if (built) this.structuresGroup.add(built);
+    const token = this._buildToken;
+    const group = new THREE.Group();
+    group.name = 'escenario';
+    buildScenarioPieces(group, map)
+      .then(() => {
+        if (this._buildToken !== token || this.mapData !== map) {
+          this.disposeObjectTree(group);
+          return;
+        }
+        this.structuresGroup.add(group);
+        this.rebuildCameraOccluders();
+      })
+      .catch((err) => console.error('[world] no se pudo dibujar el escenario:', err));
+  }
+
+  /** ¿Ya está armado (del todo) el mundo de esa semilla y ese mapa? */
+  isBuilt(seed, mapId = 'cocora') {
+    return this.builtMapKey === mapKey(seed, mapId);
+  }
+
   /** Fases de construcción; los tiempos (ms) quedan en this.buildTimings. */
-  buildPhases(seed) {
+  buildPhases(seed, mapId = 'cocora') {
+    const scenario = isScenarioMapId(mapId);
     const timings = (this.buildTimings = {});
     // Una fase es una función o un generador (cede entre pasos); el tiempo medido es el de trabajo, sin esperas
     const phase = (name, fn) => ({
@@ -237,6 +271,7 @@ export class VoxelWorld {
     return [
       phase('limpiar', () => {
         this.builtSeed = null;
+        this.builtMapKey = null;
         this.clearGroup(this.terrainGroup);
         this.clearGroup(this.structuresGroup);
         this.clearGroup(this.foliageGroup);
@@ -259,18 +294,29 @@ export class VoxelWorld {
         if (this.mapData) disposePhysicsWorld(this.mapData);
       }),
       phase('mapa', function* () {
-        this.mapData = yield* generateCocoraMapSteps(seed);
+        this.mapData = yield* generateMapSteps(seed, mapId);
       }.bind(this)),
       phase('fisica', () => attachPhysicsWorld(this.mapData)),
+      // Cielo, niebla y luz del bioma del mapa (el valle o el desierto del pueblo)
+      phase('atmosfera', () => applyMapAtmosphere(this, this.mapData.biome)),
       phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
-      phase('paisaje', () => this.buildHorizonLandscape(this.mapData)),
-      phase('estructuras', () => this.buildRealisticStructuresAndPOIsSteps(this.mapData)),
-      phase('vegetacion', () => this.buildInstancedEnvironment(this.mapData)),
+      // Paisaje de fondo de cada mapa (horizonLandscape.js: arranca donde se acaba el suelo; en el desierto, cerros).
+      // Escenario (pueblo): sin las edificaciones del valle; sus piezas llegan del GLB horneado y, al estar, se vuelven
+      // a medir los oclusores de la cámara en 3.ª persona
+      phase('paisaje', () => {
+        this.buildHorizonLandscape(this.mapData);
+        // Altamar (el carguero): el mar con las texturas animadas del río
+        const sea = buildSeaPlane(this.mapData, this);
+        if (sea) this.terrainGroup.add(sea);
+      }),
+      phase('estructuras', () => (scenario ? this.startScenarioPieces(this.mapData) : this.buildRealisticStructuresAndPOIsSteps(this.mapData))),
+      phase('vegetacion', () => (scenario ? null : this.buildInstancedEnvironment(this.mapData))),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
       phase('horizonte', () => {
         this.buildHorizonCulling(this.mapData);
         this.builtSeed = seed; // al final: un mapa a medio construir nunca cuenta como listo
+        this.builtMapKey = mapKey(seed, mapId);
       })
     ];
   }

@@ -388,6 +388,13 @@ export class NetworkManager {
     s.on(S2C.TEAM_REVIVED, (data) => {
       this.callbacks.onTeamRevived?.(data);
     });
+    // Modo Resurgimiento: marcador en vivo y reapariciones (server/room/resurgence.js)
+    s.on(S2C.RESURGENCE_STATE, (data) => {
+      this.callbacks.onResurgenceState?.(data);
+    });
+    s.on(S2C.RESURGENCE_RESPAWN, (data) => {
+      this.callbacks.onResurgenceRespawn?.(data);
+    });
   }
 
   /** Relación de un jugador remoto con el local: 'ally', 'enemy' o null fuera del modo Equipos. */
@@ -1189,6 +1196,11 @@ export class NetworkManager {
   /** Anfitrión: pasar a otro jugador de bando. */
   moveToTeam(targetId, team) {
     if (targetId) this.socket.emit(C2S.MOVE_TEAM, { targetId, team });
+  }
+
+  /** Anfitrión: opciones del modo Resurgimiento (shared/resurgenceMode.js). */
+  setResurgenceConfig(config) {
+    this.socket?.emit(C2S.SET_RESURGENCE_CONFIG, { config });
   }
 
   /** Anfitrión: opciones del modo Equipos. */

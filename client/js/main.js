@@ -229,8 +229,8 @@ const physicsReady = new URLSearchParams(window.location.search).get('fisica') =
   }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
 const nextSeedPromise = fetch('/api/next-seed')
   .then((r) => (r.ok ? r.json() : null))
-  .then((j) => (Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED))
-  .catch(() => DEFAULT_MAP_SEED);
+  .then((j) => ({ seed: Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED, mapId: j?.mapId || 'cocora' }))
+  .catch(() => ({ seed: DEFAULT_MAP_SEED, mapId: 'cocora' }));
 const preloadJobs = [
   nextSeedPromise,
   preloadExternalModelAssets(),
@@ -266,7 +266,8 @@ world.applyPointLightBudget(quality.pointLights ?? 6);
 world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
-let currentMap = await world.buildFromSeedAsync(await nextSeedPromise, (k) => loadingUi.set(56 + k * 22));
+const firstMap = await nextSeedPromise;
+let currentMap = await world.buildFromSeedAsync(firstMap.seed, firstMap.mapId, (k) => loadingUi.set(56 + k * 22));
 let nextMapPending = false;
 bootMark('mundo');
 // Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
@@ -343,8 +344,8 @@ loadingUi.set(80, 'Compilando shaders…');
  * @returns {Promise<boolean>} el botín (syncLootSliced) para el precalentado de la partida
  */
 function applyMatchWorld(data) {
-  if (world.builtSeed !== data.seed) {
-    currentMap = world.buildFromSeed(data.seed);
+  if (!world.isBuilt(data.seed, data.mapId)) {
+    currentMap = world.buildFromSeed(data.seed, data.mapId);
     minimap.bake(currentMap);
   }
   // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
@@ -1117,6 +1118,7 @@ const net = new NetworkManager(scene, {
     }
     lobby.renderLobbyState(data);
     teamLobby.render(data);
+    resurgenceLobby.render(data);
     lobbyCharacters = new Set((data.players || []).map((p) => p.character));
     // En plena partida solo llegan espectadores, que no se ven: su personaje se carga al volver a la sala
     if (!localPlayer.active) for (const id of lobbyCharacters) needCharacter(id);
@@ -1138,17 +1140,17 @@ const net = new NetworkManager(scene, {
     lobbyShowcase.setSelfEmote(lobbySelfEmote);
     if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level, host: me.id === data.hostId });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
-    if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
+    if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && !world.isBuilt(data.nextSeed, data.nextMapId) && !nextMapPending) {
       nextMapPending = true;
       setTimeout(async () => {
-        if (world.builtSeed === data.nextSeed) {
+        if (world.isBuilt(data.nextSeed, data.nextMapId)) {
           nextMapPending = false;
           return;
         }
         // Por pasos: la sala sigue respondiendo mientras se arma el mapa (antes la congelaba varios segundos)
         let built = null;
         try {
-          built = await world.buildFromSeedAsync(data.nextSeed);
+          built = await world.buildFromSeedAsync(data.nextSeed, data.nextMapId);
         } catch (err) {
           console.warn('[main] no se pudo armar el próximo mapa en la sala (se arma al empezar):', err);
         } finally {
@@ -1371,7 +1373,7 @@ const net = new NetworkManager(scene, {
    */
   onResumed(data, sameMatch) {
     if (sameMatch && leftMatch) return; // ya había salido a la sala
-    if (!sameMatch || !localPlayer.active || world.builtSeed !== data.seed) {
+    if (!sameMatch || !localPlayer.active || !world.isBuilt(data.seed, data.mapId)) {
       if (data.alive) this.onGameStarted(data);
       else this.onJoinedMidgame(data);
       return;
@@ -1806,6 +1808,41 @@ const net = new NetworkManager(scene, {
     if (data.winner && data.winner === myTeam) audio.playVictory?.();
   },
 
+  /** Modo Resurgimiento: marcador en vivo, reloj y reapariciones pendientes. */
+  onResurgenceState(data) {
+    if (teamMatch?.kind === 'resurgence') teamMatch = { ...teamMatch, ...data };
+    teamHud.resurgenceState(data);
+  },
+
+  /** Modo Resurgimiento: alguien vuelve a la partida; si eres tú, de pie en tu punto con el arma inicial. */
+  onResurgenceRespawn(data) {
+    teamHud.respawned(data);
+    if (data.playerId !== net.selfId) return;
+    deathScreen.hide?.();
+    deathInfo.hide();
+    standUpRevived(data);
+    localPlayer.yaw = data.yaw ?? localPlayer.yaw;
+    const lo = data.loadout;
+    if (lo) {
+      localPlayer.weapons = createWeaponInventory();
+      for (const [id, w] of Object.entries(lo.weapons || {})) {
+        if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+      }
+      localPlayer.reserveAmmo = lo.reserveAmmo ?? localPlayer.reserveAmmo;
+      localPlayer.bandages = lo.bandages ?? localPlayer.bandages;
+      localPlayer.medkits = lo.medkits ?? localPlayer.medkits;
+      localPlayer.throwables = {};
+      localPlayer.reloading = false;
+      audio.cancelReload?.();
+      if (lo.equipped && localPlayer.weapons[lo.equipped]) {
+        localPlayer.equipped = lo.equipped;
+        localPlayer.setEquippedWeaponVisual(lo.equipped, true);
+      }
+    }
+    lifeStartedAt = performance.now();
+    hud.showToast('¡De vuelta en el pueblo!', 'crosshair');
+  },
+
   onTeamReviveState(data) {
     teamHud.reviveState(data);
   },
@@ -2227,7 +2264,7 @@ let lastSnapshotPlayers = {};
 let teamMatch = null;
 /** Datos del modo Equipos para el letrero de la zona del HUD. */
 function teamHudMode(tm) {
-  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0 };
+  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' };
 }
 // Aliado al que se está reviviendo con E mantenida (id) o null
 let revivingTargetId = null;
@@ -2689,8 +2726,10 @@ localPlayer.setWeaponSkins(loadSavedWeaponSkins());
 const mainMenu = createMainMenu({ ui, audio });
 // Modo Equipos: panel de la sala (bandos y opciones) e interfaz en partida (marcador, aliados, revivir)
 const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
+// Modo Resurgimiento: el mismo panel de bandos con sus opciones (escenario, tamaño, duración, arma inicial, bots)
+const resurgenceLobby = createTeamLobby({ root: document.getElementById('rs-root'), net, audio, getSelfId: () => net.selfId, mode: 'resurgence' });
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
-const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers });
+const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers, getMap: () => world.mapData });
 // Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?
 // Cuerpo aproximado por tres esferas (piernas, pecho y cabeza) sobre la posición dibujada; sin asignaciones salvo el
 // rayo contra los vóxeles, y solo cuando ya hay alguien alineado.

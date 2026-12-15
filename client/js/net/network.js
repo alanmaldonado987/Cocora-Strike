@@ -7,10 +7,12 @@
 
 import { syncShieldProp } from '../player/shieldProp.js';
 import {
+  FERRIS_RIDE,
   CABIN_DISEMBARK_MS,
   ANIMATION_FEEL_CONFIG,
   MOVE_MODE,
   isProneMoveMode,
+  isVaultMoveMode,
   PLAYER_STATE,
   WEAPONS,
   EXPLOSIVES
@@ -266,6 +268,30 @@ export class NetworkManager {
     });
 
     s.on(S2C.PING, (data) => this.callbacks.onPing?.(data));
+
+    s.on(S2C.MALECON_PROP_DESTROYED, (data) => {
+      this.callbacks.onMaleconPropDestroyed?.(data);
+    });
+
+    s.on(S2C.MALECON_TREE_HIT, (data) => {
+      this.callbacks.onMaleconTreeHit?.(data);
+    });
+
+    s.on(S2C.MALECON_TREE_FELLED, (data) => {
+      this.callbacks.onMaleconTreeFelled?.(data);
+    });
+
+    s.on(S2C.FRUIT_STATE, (data) => {
+      this.callbacks.onFruitState?.(data);
+    });
+
+    s.on(S2C.ATTRACTION_STATE, (data) => {
+      this.callbacks.onAttractionState?.(data);
+    });
+
+    s.on(S2C.TIME_OF_DAY_CHANGED, (data) => {
+      this.callbacks.onTimeOfDayChanged?.(data);
+    });
 
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
@@ -570,6 +596,7 @@ export class NetworkManager {
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
     entry.ads = Boolean(data.ads);
+    entry.cover = data.cover | 0; // cobertura empaquetada (shared/physics/cover.js)
     // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
     // Curándose: vida, curas y healEnd del último instante dibujado así. Al dejar de curarse, ¿curó o la cortó? Lo dice
     // healEnd del servidor o, sin él, lo último recibido (llega antes de lo que se dibuja). Mismo aviso que el
@@ -609,7 +636,7 @@ export class NetworkManager {
     // Desacoplamiento Simulación vs Renderizado: interpola posiciones y fases de animación de TODOS los
     // jugadores remotos y bots en cada fotograma. Los que quedan fuera de cámara no se dibujan (cullRemoteAvatar: la
     // malla con piel lleva frustumCulled = false porque su caja no sigue la pose) y se animan a saltos (animLod.js).
-    for (const entry of this.remotePlayers.values()) {
+    for (const [id, entry] of this.remotePlayers) {
       const hasSample = entry.buffer.sample(renderTime, _sample);
       if (hasSample) this.applySampledPose(entry, _sample.data);
 
@@ -679,6 +706,12 @@ export class NetworkManager {
         entry.avatar.root.position.set(_sample.x, _sample.y, _sample.z);
         horizSpeed = Math.hypot(_sample.vx || 0, _sample.vz || 0);
         sampleVy = _sample.vy || 0;
+        // Dentro de la Luna del Río la velocidad sale de la cabina, no de sus piernas: sin esto andaba en el sitio al girar la rueda
+        const ride = worldInstance?.maleconState?.riders?.[id];
+        if (ride?.type === 'ferris') {
+          sampleVy = 0;
+          if (ride.phase === 'in') horizSpeed = entry.moveMode === MOVE_MODE.WALK || entry.moveMode === MOVE_MODE.CROUCH_WALK ? FERRIS_RIDE.walkSpeed : 0;
+        }
         entry.horizSpeed = horizSpeed;
       }
 
@@ -707,6 +740,12 @@ export class NetworkManager {
           entry.avatar.setLookYawOffset?.(Math.atan2(Math.sin(entry.yaw - vh), Math.cos(entry.yaw - vh)));
         }
       }
+      // En la banca de la Luna del Río: el cuerpo hacia la puerta y la cabeza hacia donde mira
+      const benchYaw = entry.state === PLAYER_STATE.GROUND && entry.moveMode === MOVE_MODE.SEATED ? mapData?.attractions?.ferris?.corridorRotY : undefined;
+      if (benchYaw !== undefined) {
+        entry.avatar.root.rotation.set(0, benchYaw, 0);
+        entry.avatar.setLookYawOffset?.(Math.max(-1.4, Math.min(1.4, Math.atan2(Math.sin(entry.yaw - benchYaw), Math.cos(entry.yaw - benchYaw)))));
+      }
       // Conductor: manos en los mandos del vehículo tal como se dibuja (tarea 16: siguen al volante, al gas, al cíclico)
       const seatVeh = entry.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(entry.vehicleId) : null;
       entry.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, entry.seat);
@@ -727,7 +766,7 @@ export class NetworkManager {
       } else if (isProneMoveMode(effectiveMode)) {
         // Cuerpo a tierra: arrastrándose o quieto según la velocidad real del avatar
         if (hasSample) effectiveMode = horizSpeed >= 0.12 ? MOVE_MODE.PRONE_CRAWL : MOVE_MODE.PRONE_IDLE;
-      } else if (hasSample && entry.state === PLAYER_STATE.GROUND && !entry.isSwimming && !entry.isSliding && effectiveMode !== MOVE_MODE.VAULT) {
+      } else if (hasSample && entry.state === PLAYER_STATE.GROUND && !entry.isSwimming && !entry.isSliding && !isVaultMoveMode(effectiveMode)) {
         if (Math.abs(sampleVy) > 2.4 && _sample.data?.onGround === false) {
           effectiveMode = sampleVy > 0.5 ? MOVE_MODE.JUMP : MOVE_MODE.FALL;
         } else if (horizSpeed >= ANIMATION_FEEL_CONFIG.sprintWeightThreshold) {
@@ -804,6 +843,7 @@ export class NetworkManager {
 
       entry.avatar.setDeployLoaded?.(!(entry.mag <= 0));
       entry.avatar.setAds?.(Boolean(entry.ads)); // apuntando con la mira: el arma a la cara (tpCarry.js)
+      entry.avatar.setCover?.(entry.cover || 0); // cubierto / recostado en la pared y asomándose (coverPose.js)
       // Reanimando: las manos al pecho del compañero caído y el cuerpo hacia él (soldierAvatar.setReviveTarget)
       syncReviveTarget(entry.avatar, revivingPose, revivingPose ? this.reviveTargetEntry(entry.revivingId) : null);
       entry.avatar.animate(
@@ -1016,12 +1056,22 @@ export class NetworkManager {
     this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
   }
 
-  /** Pide un gesto (baile) de shared/emotes.js, o lo corta con null; seq: último paso de entrada al pedirlo. */
   /** Marca (shared/pings.js): la reenvía el servidor a ti y a tus compañeros. */
   sendPing(ping) {
     this.socket.emit(C2S.PLAYER_PING, ping);
   }
 
+  /** Práctica: consola «ir …» → aparecer en (x, z). */
+  devTeleport(x, z) {
+    this.socket.emit(C2S.DEV_TELEPORT, { x, z });
+  }
+
+  /** Práctica: consola de comandos → aparece un vehículo delante de uno (y con ride, se sube). */
+  devSpawnVehicle(type, ride = false) {
+    this.socket.emit(C2S.DEV_SPAWN_VEHICLE, { type, ride: Boolean(ride) });
+  }
+
+  /** Pide un gesto (baile) de shared/emotes.js, o lo corta con null; seq: último paso de entrada al pedirlo. */
   sendEmote(id, seq) {
     this.socket.emit(C2S.PLAYER_EMOTE, Number.isFinite(seq) && id ? { id, seq } : { id: id ?? null });
   }
@@ -1029,6 +1079,16 @@ export class NetworkManager {
   /** Anfitrión: ceder el mando de la sala a otro jugador. */
   transferHost(targetId) {
     if (targetId) this.socket.emit(C2S.TRANSFER_HOST, { targetId });
+  }
+
+  /** Empezó la partida y este cliente arma su mapa: el avión espera su mapReady (server/room/mapLoad.js). */
+  mapLoading() {
+    this.socket.emit(C2S.MAP_LOADING);
+  }
+
+  /** El mapa de la partida ya está armado y en la GPU (server/room/mapLoad.js: el avión espera este aviso). */
+  mapReady() {
+    this.socket.emit(C2S.MAP_READY);
   }
 
   startGame(options = {}) {
@@ -1091,6 +1151,19 @@ export class NetworkManager {
 
   requestPickup(lootId) {
     if (lootId) this.socket.emit(C2S.PLAYER_PICKUP, { lootId });
+  }
+
+  /** Agarrar un racimo de un árbol con fruta del Gran Malecón. */
+  pickFruit(treeId) {
+    this.socket.emit(C2S.PICK_FRUIT, { treeId });
+  }
+
+  requestInteractAttraction(payload) {
+    if (payload) this.socket.emit(C2S.PLAYER_INTERACT_ATTRACTION, payload);
+  }
+
+  setTimeOfDay(timeOfDay) {
+    this.socket.emit(C2S.SET_TIME_OF_DAY, { timeOfDay });
   }
 
   /** Caja militar: tomar una entrada (índice) o todo ('all'). */

@@ -15,8 +15,40 @@
 export * from './config.js';
 export * from './math.js';
 export * from './spatial.js';
+export * from './maps.js';
 export * from './mapGen.js';
+export * from './map/maleconMap.js';
 export * from './protocol.js';
+
+import { generateCocoraMap, generateCocoraMapSteps } from './mapGen.js';
+import { generateMaleconMap, generateMaleconMapSteps } from './map/maleconMap.js';
+import { UNIFIED_MALECON_ID, generateUnifiedMaleconMap, generateUnifiedMaleconMapSteps } from './map/maleconUnified.js';
+import { DEFAULT_MAP_ID, isMaleconMapId, sanitizeMapId } from './maps.js';
+
+/**
+ * Genera el mapa seleccionado ('cocora', 'malecon_sur', 'malecon_central' o 'malecon_norte') con la semilla dada.
+ * @param {number} [seed]
+ * @param {string} [mapId]
+ */
+export function generateMap(seed, mapId = DEFAULT_MAP_ID) {
+  const clean = sanitizeMapId(mapId);
+  if (clean === UNIFIED_MALECON_ID) return generateUnifiedMaleconMap(seed);
+  return isMaleconMapId(clean) ? generateMaleconMap(seed, clean) : generateCocoraMap(seed);
+}
+
+/**
+ * Versión generador de generateMap para construcción asíncrona sin congelar el hilo del navegador.
+ * @param {number} [seed]
+ * @param {string} [mapId]
+ */
+export function* generateMapSteps(seed, mapId = DEFAULT_MAP_ID) {
+  const clean = sanitizeMapId(mapId);
+  if (clean === UNIFIED_MALECON_ID) return yield* generateUnifiedMaleconMapSteps(seed);
+  if (isMaleconMapId(clean)) {
+    return yield* generateMaleconMapSteps(seed, clean);
+  }
+  return yield* generateCocoraMapSteps(seed);
+}
 export * from './weapons.js';
 export * from './sights.js';
 export * from './ballistics.js';

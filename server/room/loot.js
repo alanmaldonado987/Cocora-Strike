@@ -214,12 +214,21 @@ export const lootMethods = {
     const missingSpots = Math.max(0, LOOT_EXPECTED_SPOTS - allSpawns.length);
     const fieldSpots = LOOT_FIELD_SPOTS + skippedSpots + missingSpots;
     let placedInField = 0;
+    // Cada mapa con su área y su agua: el Cocora (valle de ±320, río Quindío a 12.4 m) o el Malecón (corredor a lo
+    // largo del Magdalena, agua a -1.38 m; limitPosition marca el lado ciudad)
+    const malecon = Boolean(this.map.maleconData);
+    const fieldHalf = malecon ? (this.map.worldHalf ?? 300) - 10 : 260;
+    const waterY = this.map.waterLevel ?? WATER_LEVEL;
     for (let i = 0; (placedInField < fieldSpots || pending.length > 0) && i < 1500; i++) {
-      const wx = (rng() - 0.5) * 520;
-      const wz = (rng() - 0.5) * 520;
-      if (Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;
+      const wx = (rng() - 0.5) * 2 * fieldHalf;
+      const wz = (rng() - 0.5) * 2 * fieldHalf;
+      if (malecon) {
+        const lim = this.map.limitPosition?.(wx, wz, 4);
+        if (lim && (lim.x !== wx || lim.z !== wz)) continue;
+        if (this.map.isInWater(wx, waterY + 0.2, wz)) continue;
+      } else if (Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;
       const gy = this.map.getTerrainHeightAt ? this.map.getTerrainHeightAt(wx, wz) : this.map.getGroundHeightAt(wx, wz);
-      if (gy <= WATER_LEVEL + 0.8 || gy >= 40 || this.map.getSlopeAt(wx, wz) > 0.55) continue;
+      if (gy <= waterY + (malecon ? 0.1 : 0.8) || gy >= 40 || this.map.getSlopeAt(wx, wz) > 0.55) continue;
       if (!this.map.exclusion.canPlace(wx, wz, 0.95)) continue;
 
       this.map.exclusion.register(wx, wz, 0.9);

@@ -643,6 +643,9 @@ export const explosivesMethods = {
     // de muro, techo y tablones (la Claymore, de metralla dirigida, mucho menos a las estructuras)
     const structCfg = yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 };
     for (const box of this.damageHousesByBlast(x, y, z, structCfg) || []) gone.push(box);
+    // Estructuras y árboles destructibles del Gran Malecón del Río
+    this.damageMaleconDestructiblesByBlast?.(x, y, z, structCfg);
+    this.damageMaleconTreesByBlast?.(x, y, z, structCfg);
     for (const box of this.damageBridgesByBlast?.(x, y, z, structCfg) || []) gone.push(box);
     this.blastDrones?.(x, y, z, cfg, owner, yaw);
     // Reacción en cadena: otros explosivos dentro del radio detonan también

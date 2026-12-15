@@ -3,7 +3,17 @@
 // Cada sanitizador devuelve un payload limpio o null si el mensaje debe descartarse.
 
 import { sanitizePing } from '../shared/pings.js';
-import { BOT_DIFFICULTIES, PLAYER_STATE, TRANSPORT_AIRCRAFT_TYPES, WEAPONS, EXPLOSIVES } from '../shared/mapData.js';
+import {
+  BOT_DIFFICULTIES,
+  PLAYER_STATE,
+  TRANSPORT_AIRCRAFT_TYPES,
+  WEAPONS,
+  EXPLOSIVES,
+  MAP_IDS,
+  TIME_OF_DAY_MODES,
+  sanitizeMapId,
+  sanitizeTimeOfDay
+} from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { sanitizeLoadout } from '../shared/loadout.js';
@@ -75,6 +85,12 @@ function botConfig(p) {
   if (typeof p.aircraftType === 'string' && TRANSPORT_AIRCRAFT_TYPES.includes(p.aircraftType)) {
     out.aircraftType = p.aircraftType;
   }
+  if (typeof p.mapId === 'string' && MAP_IDS.includes(p.mapId)) {
+    out.mapId = sanitizeMapId(p.mapId);
+  }
+  if (typeof p.timeOfDay === 'string' && TIME_OF_DAY_MODES.includes(p.timeOfDay)) {
+    out.timeOfDay = sanitizeTimeOfDay(p.timeOfDay);
+  }
   return out;
 }
 
@@ -111,6 +127,13 @@ export const sanitizers = {
 
   // Marca: tipo conocido, punto finito, nombre corto sin caracteres de control (shared/pings.js)
   [C2S.PLAYER_PING]: (p) => sanitizePing(p),
+
+  // Consola de práctica: tipo de vehículo (el manejador comprueba que exista y que sea partida de práctica)
+  [C2S.DEV_SPAWN_VEHICLE]: (p) =>
+    isObject(p) && typeof p.type === 'string' && /^[a-z0-9_]{1,24}$/.test(p.type) ? { type: p.type, ride: p.ride === true } : null,
+
+  [C2S.DEV_TELEPORT]: (p) =>
+    isObject(p) && Number.isFinite(p.x) && Number.isFinite(p.z) && Math.abs(p.x) < 5000 && Math.abs(p.z) < 5000 ? { x: Number(p.x), z: Number(p.z) } : null,
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
@@ -268,6 +291,20 @@ export const sanitizers = {
     const windowId = isObject(p) ? id(p.windowId) : null;
     return windowId === null ? null : { windowId };
   },
+  [C2S.PLAYER_INTERACT_ATTRACTION]: (p) => {
+    if (!isObject(p)) return null;
+    const attraction = p.attraction === 'ferris' || p.attraction === 'carousel' || p.attraction === 'bascule' ? p.attraction : null;
+    const actions = attraction === 'bascule' ? ['raise', 'lower', 'toggle'] : ['toggle_door', 'enter', 'exit'];
+    const action = actions.includes(p.action) ? p.action : null;
+    if (!attraction || !action) return null;
+    const cabinIndex = typeof p.cabinIndex === 'number' && Number.isInteger(p.cabinIndex) ? clamp(p.cabinIndex, 1, 24) : 1;
+    return { attraction, action, cabinIndex };
+  },
+  [C2S.PICK_FRUIT]: (p) => (isObject(p) && Number.isInteger(p.treeId) && p.treeId >= 0 && p.treeId < 100000 ? { treeId: p.treeId } : null),
+  [C2S.SET_TIME_OF_DAY]: (p) => {
+    if (!isObject(p)) return null;
+    return { timeOfDay: sanitizeTimeOfDay(p.timeOfDay) };
+  },
 
   // Drones (server/room/drones.js)
   [C2S.DRONE_USE]: (p) => {
@@ -294,6 +331,8 @@ export const sanitizers = {
 export const RATE_LIMITS = {
   [C2S.PLAYER_INPUT]: 40,
   [C2S.WORLD_RESYNC]: 2,
+  [C2S.MAP_LOADING]: 2,
+  [C2S.MAP_READY]: 2,
   [C2S.ALIVE]: 2,
   [C2S.PLAYER_SHOOT]: 30,
   [C2S.PLAYER_SLIDE]: 6,
@@ -331,6 +370,9 @@ export const RATE_LIMITS = {
   [C2S.KICK_PLAYER]: 3,
   [C2S.TRANSFER_HOST]: 3,
   [C2S.PRACTICE_DUMMIES_HERE]: 2,
+  [C2S.DEV_SPAWN_VEHICLE]: 2,
+  [C2S.DEV_TELEPORT]: 2,
+  [C2S.PICK_FRUIT]: 4,
   [C2S.PLAYER_EMOTE]: 4,
   [C2S.PLAYER_PING]: 3,
   [C2S.SET_TEAM]: 6,

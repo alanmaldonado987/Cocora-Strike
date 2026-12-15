@@ -52,7 +52,10 @@ export function findLockCandidate(map, eye, dir, candidates, range, minRange) {
   const hit = raycastVoxels(map, eye, dir, range);
   if (!hit.hit) return null;
   // El muro invisible del borde del mapa no es un blanco
-  if (Math.abs(hit.point.x) > WORLD_HALF - 1 || Math.abs(hit.point.z) > WORLD_HALF - 1) return null;
+  const half = /** @type {any} */ (map).worldHalf ?? WORLD_HALF;
+  if (Math.abs(hit.point.x) > half - 1 || Math.abs(hit.point.z) > half - 1) return null;
+  // ni las paredes invisibles del límite del mapa
+  if (hit.collider?.tag === 'map_limit') return null;
   const d = Math.hypot(hit.point.x - eye.x, hit.point.y - eye.y, hit.point.z - eye.z);
   if (d < minRange) return null;
   return { x: hit.point.x, y: hit.point.y, z: hit.point.z, lockId: null, dist: d };

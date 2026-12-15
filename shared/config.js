@@ -30,7 +30,10 @@ export const MOVE_MODE = Object.freeze({
   CROUCH_WALK: 'crouch_walk',
   SPRINT: 'sprint',
   SLIDE: 'slide',
-  VAULT: 'vault',
+  VAULT: 'vault', // salto de baranda u obstáculo bajo (una mano apoyada, piernas de lado)
+  VAULT_CLIMB: 'vault_climb', // trepando una reja o cerca alta (shared/physics/vault.js)
+  VAULT_HOOD: 'vault_hood', // deslizándose por encima del capó de un carro
+  VAULT_WINDOW: 'vault_window', // atravesando una ventana cerrada (rompe el vidrio con el hombro)
   JUMP: 'jump',
   FALL: 'fall',
   SWIM: 'swim',
@@ -47,6 +50,9 @@ export const MOVE_MODE = Object.freeze({
   VEHICLE: 'vehicle', // sentado en un vehículo (conductor o pasajero)
   DIVE: 'dive' // plancha hacia delante desde la carrera (cae cuerpo a tierra)
 });
+
+/** ¿Saltando un obstáculo (baranda, reja trepada, capó de un carro o ventana)? */
+export const isVaultMoveMode = (m) => m === MOVE_MODE.VAULT || m === MOVE_MODE.VAULT_CLIMB || m === MOVE_MODE.VAULT_HOOD || m === MOVE_MODE.VAULT_WINDOW;
 
 /** ¿Cuerpo a tierra (quieto o arrastrándose)? */
 export const isProneMoveMode = (m) => m === MOVE_MODE.PRONE_IDLE || m === MOVE_MODE.PRONE_CRAWL;
@@ -663,6 +669,19 @@ export const STORM_PHASES = [
   { waitSec: 12, shrinkSec: 18, targetRadius: 38, dps: 8 },
   { waitSec: 10, shrinkSec: 16, targetRadius: 0, dps: 10 }
 ];
+/**
+ * Fases del Gran Malecón (malecon_rio): corredor de ~1,4 km a lo largo del río que arranca con un radio de ~890 m.
+ * Con las del Cocora el borde se movía a ~20 m/s en la primera fase y quien caía en los extremos moría en la
+ * tormenta; aquí el borde va a ≤5,5 m/s (se alcanza corriendo o en vehículo) y hay una fase más.
+ */
+export const STORM_PHASES_LONG = [
+  { waitSec: 45, shrinkSec: 70, targetRadius: 520, dps: 1 },
+  { waitSec: 25, shrinkSec: 45, targetRadius: 330, dps: 2 },
+  { waitSec: 20, shrinkSec: 34, targetRadius: 190, dps: 3 },
+  { waitSec: 15, shrinkSec: 24, targetRadius: 92, dps: 5 },
+  { waitSec: 12, shrinkSec: 18, targetRadius: 38, dps: 8 },
+  { waitSec: 10, shrinkSec: 16, targetRadius: 0, dps: 10 }
+];
 export const STORM_CLOSED_DPS = 12;
 
 export const FALL_DAMAGE_CONFIG = {
@@ -726,7 +745,9 @@ export const PLAYER_INPUT_BUTTONS = {
   SLIDE: 1 << 3,
   ADS: 1 << 4,
   PARACHUTE: 1 << 5,
-  PRONE: 1 << 6
+  PRONE: 1 << 6,
+  // Cubrirse / recostarse en la pared (shared/physics/cover.js): pulsar para entrar o salir
+  COVER: 1 << 7
 };
 
 // ==================== FASE 2: CINEMÁTICA Y SENSACIÓN DE MOVIMIENTO (GAME FEEL) ====================

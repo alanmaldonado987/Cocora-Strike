@@ -1,0 +1,112 @@
+# Contexto del proyecto para cualquier chat
+
+Battle royale en el navegador, "Batalla en el Cocora". Node con Socket.IO en el servidor, Three.js sin empaquetador en el cliente y código compartido en `shared/`.
+
+Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se rompe.
+
+- Cambios que todavía no tienen commit y pendientes: [CAMBIOS.md](CAMBIOS.md)
+- Arquitectura general: [CONTEXTO.md](CONTEXTO.md). Es anterior al Gran Malecón; si contradice al código, manda el código.
+
+## Reglas de trabajo
+
+- Responde en español.
+- Trabaja en esta carpeta, sin worktrees aparte.
+- No hagas commit ni push si no te lo piden.
+- Hay mucho trabajo sin commit: no uses `git checkout`, `git restore`, `git reset`, `git stash` ni `git clean` sobre archivos que no son tuyos.
+- Varios chats editan a la vez. Vuelve a leer cada archivo justo antes de editarlo, haz cambios pequeños y no reformatees código ajeno.
+- No agregues a git `Modelos 3D/`, `assets/` de la raíz, `.agent/`, `.claude/` ni las capturas de `docs/`.
+- Al terminar, actualiza `CAMBIOS.md`, y este archivo si cambió una dependencia.
+- Cierra el navegador y los servidores que hayas abierto.
+
+## Comandos
+
+| Para | Comando |
+|---|---|
+| Jugar | `npm start` (puerto 3000; otro con la variable `PORT`) |
+| Revisar todo | `npm run check` (lint, tipos y pruebas; tarda varios minutos) |
+| Una prueba | `node --test test/maleconMap.test.js` |
+| Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub) |
+
+En la URL, `?debug` expone `window.__cocoro` y `?sinrecorte` apaga el recorte del Malecón para comparar FPS. En Práctica, `º` o `F2` abre la consola: `ir levadizo`, `carro tesla`.
+
+En este equipo el Control inteligente de aplicaciones de Windows bloquea el armado de los instaladores `Setup.exe`. Las carpetas `win-unpacked` sí se generan y se pueden comprimir en zip.
+
+## Cómo está organizado
+
+- `shared/`: mapas, física, configuración y protocolo. Lo ejecutan el servidor **y** el cliente.
+- `server/`: decide todo. `gameRoom.js` corre la partida y `server/room/*.js` son sus métodos, uno por tema.
+- `client/js/`: `main.js` une todo, `net/` red y predicción, `player/` personaje y cámara, `world/` lo que se dibuja, `ui/` pantallas.
+- `test/`: pruebas con `node:test`.
+
+## Mapas
+
+`generateMap(seed, mapId)` en `shared/mapData.js` elige el generador. El catálogo está en `shared/maps.js`.
+
+| | Valle del Cocora (`cocora`) | Gran Malecón (`malecon_rio`) |
+|---|---|---|
+| Generador | `shared/mapGen.js` | `shared/map/maleconUnified.js`, que une tres sectores de `maleconMap.js` |
+| Media anchura | 320 m | 700 m |
+| Nivel del agua | 12,4 m (`WATER_LEVEL`) | −1,38 m (`map.waterLevel`) |
+| Tormenta | `STORM_PHASES` | `map.stormPhases` |
+
+**Error que más se ha repetido:** usar una medida fija del Cocora en los dos mapas. Escribe siempre:
+
+- `map.waterLevel ?? WATER_LEVEL`
+- `map.worldHalf ?? WORLD_HALF`
+- `isMaleconMapId(map.mapId)` para algo propio del Malecón
+
+**Coordenadas del Malecón:** el mapa va girado 45°. Se trabaja con `cx` (a lo largo del río) y `cz` (del río hacia la ciudad): `cx = (x + z) / √2`, `cz = (−x + z) / √2`. Cada sector tiene su propio marco y `UNIFIED_SEGMENTS` lo corre a su lugar; el Sur va en espejo.
+
+**Archivos generados:** no edites a mano los `*.data.js`; vuelve a correr su herramienta.
+
+| Archivo en `shared/map/` | Herramienta |
+|---|---|
+| `maleconData.data.js` | `tools/import_malecon.mjs` |
+| `maleconRailings.data.js` | `tools/maleconRailings.mjs` |
+| `maleconExtraColliders.data.js` | `tools/maleconExtraColliders.mjs` |
+| `skateparkHeights.data.js` | `tools/skateparkHeights.mjs` |
+
+## Si tocas esto, revisa esto otro
+
+| Si cambias | También afecta | Prueba |
+|---|---|---|
+| `shared/physics/playerController.js` | Predicción del cliente (`net/prediction.js`), `reconcile.js`, bots y la Luna del Río. Un campo nuevo del estado va en `PREDICTION_CARRY_FIELDS` | `swimming`, `vaultObstacles`, `cover` |
+| `shared/physics/vault.js` | Etiquetas de colisión del mapa (`railing`, `tall_fence`), `tpVault.js`, gestos de primera persona y atropellos en `server/room/vehicles.js` | `vaultObstacles` |
+| `shared/physics/cover.js` | Zona de impacto en `server/room/combat.js`, `coverPose.js`, la cámara y las instantáneas | `cover` |
+| `shared/protocol.js` | `server/validation.js` (limpieza y límite), `server/connections.js` y `client/js/net/network.js` | `gameRoom` |
+| Datos por jugador en la instantánea | `shared/snapshotCodec.js`, `shared/snapshotBinary.js`, `network.js` | `snapshotCodec` |
+| Forma o colisión del Malecón | Se dibuja en `client/js/world/malecon*.js` y choca en `shared/map/malecon*.js`: cambia los dos. También la malla de los bots | `maleconMap`, `botsMalecon` |
+| `maleconSouthLayout.js` | Suelo, agua y choques de la Zona Sur, y su dibujo (`maleconSouth*.js`) | `maleconMap` |
+| Caños de la Zona Sur | La orilla sale de `southCanalBanks` y llega hasta `SOUTH_CANAL_WEST_END`, pasado el límite del mapa: la usan el agua, el suelo, los árboles y el monte de afuera (`maleconBoundary.js`) | `maleconMap`, `botsMalecon` |
+| `maleconRiverWall.js` | Muro dibujado, salida del río y bots (`riverLedgeExit`) | `maleconRiverWall`, `botsMalecon` |
+| Árboles del Malecón | Se ocultan con `maleconTreeHidden` en servidor y cliente. Ocultarlos solo en el cliente deja un tronco invisible | `maleconLinkRoadTrees`, `fruitTrees` |
+| Puente levadizo | Estado en `maleconSouthLayout.js` (`commandBascule`), choque en `maleconMovingColliders.js`, dibujo en `maleconBasculeGlb.js` | `maleconAttractions`, `maleconMap` |
+| Luna del Río | `shared/map/ferrisRide.js` (medidas y recorrido), `server/room/interactables.js`, `main.js` y `maleconLoader.js`. Si cambia el tamaño de la cabina, cambian los límites y el asiento | `maleconAttractions` |
+| `client/js/player/soldierAvatar.js` | Lo usan nado, saltos, cobertura, vehículos y los 20 personajes | `soldierClips`, `parkourClips`, `swimAnim` |
+| `client/js/player/camera.js` | Todas las posturas, vehículos, cobertura y nado | `vistasCamara` |
+| `shared/vehicles.js` | Física, altura de los ojos, asientos, `vehicleCabins.js` y `vehicleModels.js` | `civilVehicles`, `vehicleModels` |
+| Objetos repetidos en el Malecón (`InstancedMesh`) | `maleconCulling.js` e `instanceCulling.js` deciden cuáles se dibujan | `maleconCulling` |
+| `server/nav/*` | La llave es mapa y semilla. La malla del Malecón tarda unos 34 s; mientras tanto los bots esquivan sin ella | `botsMalecon` |
+| Inicio de partida o cambio de mapa | `lobby.js` (`beginMatchMap`), `mapLoad.js`, `buildMatchMap` en `main.js` y `resetMatchInteractState` | `cargaMapa`, `mapasSeparados` |
+
+Cada prueba es `test/<nombre>.test.js`.
+
+## Cosas que no se ven a simple vista
+
+- El servidor manda. Si algo solo se cambia en el cliente, al jugador lo devuelve a su sitio.
+- Lo que se mueve (puente, rueda, carrusel, parque) sale del reloj de atracciones compartido, no de un reloj del cliente.
+- El pasajero de la Luna del Río se guarda en el marco de la cabina. Moverlo en coordenadas del mundo trae de vuelta el temblor.
+- El interior de los carros civiles solo se muestra en primera persona (`setInteriorView`). Si se muestra siempre, la carrocería se ve deformada.
+- Con el navegador oculto el juego baja a 1–6 FPS y el servidor corrige al jugador. No saques conclusiones de movimiento así.
+- Dos superficies planas a menos de ~4 cm una de otra parpadean vistas desde lejos. Sepáralas más o usa `polygonOffset`. El plano cercano de la cámara cambia con la altura (`client/js/core/nearPlane.js`): no lo fijes en otra parte.
+- Al generar texturas en un `canvas`, no apliques desenfoque por cada punto: eso llevó la carga del mapa a más de 50 s.
+- Las pruebas `viewmodelBuildQueue`, `viewmodelVisible` y `botsMalecon` a veces fallan con el equipo cargado. Córrelas solas antes de darlas por rotas.
+
+## Detalle por tema
+
+- [docs/ATRACCIONES_MALECON.md](docs/ATRACCIONES_MALECON.md): puente levadizo, Luna del Río y carrusel.
+- [docs/ANIMACIONES_NADO.md](docs/ANIMACIONES_NADO.md): nado, cobertura y saltos.
+- [docs/ANIMACIONES_MOVIMIENTO_PARKOUR.md](docs/ANIMACIONES_MOVIMIENTO_PARKOUR.md): paquete de animaciones de Meshy.
+- [docs/CASAS_3D.md](docs/CASAS_3D.md): agregar casas, puentes y regalos.
+
+Las listas de "Pendientes" de esos documentos pueden estar viejas. La lista vigente es la de `CAMBIOS.md`.

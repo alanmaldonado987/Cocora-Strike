@@ -19,6 +19,8 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
   minimapBg.width = 176;
   minimapBg.height = 176;
   const minimapCtx = ui.minimapCanvas.getContext('2d');
+  // Media anchura del mapa en juego (Cocora ±320, Gran Malecón ±700): la rejilla horneada la cubre entera
+  let mapHalf = WORLD_HALF;
 
   function bakeMinimapTerrain(mapData) {
     const ctx = minimapBg.getContext('2d');
@@ -27,13 +29,17 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
 
     const V = GRID_SIZE + 1;
     const cell = size / GRID_SIZE;
+    mapHalf = mapData.worldHalf ?? WORLD_HALF;
+    // Agua del mapa: el lecho del Quindío (RIVER_BED) o, en el Malecón, todo lo que queda bajo su nivel (-1.38 m)
+    const waterY = mapData.waterLevel ?? WATER_LEVEL;
+    const ownWater = mapData.waterLevel != null;
 
     for (let gz = 0; gz < GRID_SIZE; gz += 2) {
       for (let gx = 0; gx < GRID_SIZE; gx += 2) {
         const surf = mapData.surfaceGrid[gz * V + gx];
         const h = mapData.heightGrid[gz * V + gx];
 
-        if (surf === SURFACE.RIVER_BED) ctx.fillStyle = WATER_LEVEL - h > 2.65 ? '#0e8aa8' : '#18b8d4';
+        if (surf === SURFACE.RIVER_BED || (ownWater && h < waterY)) ctx.fillStyle = waterY - h > 2.65 ? '#0e8aa8' : '#18b8d4';
         else if (surf === SURFACE.RIVER_SAND) ctx.fillStyle = '#ded09c';
         else if (surf === SURFACE.DIRT_TRAIL) ctx.fillStyle = '#b58250';
         else if (surf === SURFACE.SCORCHED_EARTH) ctx.fillStyle = '#382c25';
@@ -50,12 +56,12 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
       }
     }
 
-    const toPx = (val) => ((val + WORLD_HALF) / (WORLD_HALF * 2)) * size;
+    const toPx = (val) => ((val + mapHalf) / (mapHalf * 2)) * size;
 
     // Puentes arqueados de piedra
     ctx.fillStyle = '#cbd5e1';
     for (const br of mapData.bridges) {
-      const bw = Math.max(8, ((br.totalHalf || br.spanHalf) * 2 / (WORLD_HALF * 2)) * size);
+      const bw = Math.max(8, ((br.totalHalf || br.spanHalf) * 2 / (mapHalf * 2)) * size);
       ctx.fillRect(toPx(br.x) - bw * 0.5, toPx(br.z) - 2, bw, 4);
     }
 
@@ -153,13 +159,13 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
     const size = ui.minimapCanvas.width;
     minimapCtx.drawImage(minimapBg, 0, 0);
 
-    const toMapCoord = (worldVal) => ((worldVal + WORLD_HALF) / (WORLD_HALF * 2)) * size;
+    const toMapCoord = (worldVal) => ((worldVal + mapHalf) / (mapHalf * 2)) * size;
 
     if (stormState) {
       const cx = toMapCoord(stormState.centerX);
       const cz = toMapCoord(stormState.centerZ);
-      const r = (stormState.radius / (WORLD_HALF * 2)) * size;
-      const tr = (stormState.targetRadius / (WORLD_HALF * 2)) * size;
+      const r = (stormState.radius / (mapHalf * 2)) * size;
+      const tr = (stormState.targetRadius / (mapHalf * 2)) * size;
 
       // Sombreado púrpura de la tormenta exterior en el minimapa
       minimapCtx.save();

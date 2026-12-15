@@ -658,11 +658,13 @@ export class LocalPlayerController {
             mapData,
             (inVehicle && this.vehicleStepOptions()) || {
               reloading: this.reloading,
-              eventsOut: this._stepEvents
+              eventsOut: this._stepEvents,
+              // Vehículos para saltar por encima del capó (los mismos que usa el servidor: shared/physics/vault.js)
+              vaultVehicles: this.vehicleView?.vaultBodies?.((this._vaultVehicles ??= [])) ?? null
             }
           );
 
-          if (this.state === PLAYER_STATE.GROUND && !this.isVaulting && remoteEntities.length > 0) {
+          if (this.state === PLAYER_STATE.GROUND && !this.isVaulting && remoteEntities.length > 0 && this.ridingAttraction?.type !== 'ferris') {
             applyEntitySeparation(this, remoteEntities, PLAYER_RADIUS, SIM_DT, mapData);
           }
 
@@ -701,6 +703,10 @@ export class LocalPlayerController {
               // Saltar por la ventana la rompe: el antebrazo por delante de la cara (primera persona, fpInteract.js)
               this.playInteractGesture('window');
               this.onBreakWindowRequest?.(ev.vaultBreakWindowId);
+            } else if (this.alive && this.viewMode === 'first' && !ev.climbedOutOfWater) {
+              // Primera persona: las manos bajan a apoyarse en el borde (baranda, reja o capó; fpInteract.js, el gesto
+              // se llama como el moveMode del salto); la vista sigue el arco de la simulación
+              this.fpRig.playInteract(this.moveMode);
             }
           }
           if (ev.enteredWater) {
@@ -741,6 +747,14 @@ export class LocalPlayerController {
               this.onSpawnSlideDust?.(this.x, this.y, this.z, Math.atan2(this.slideDirX, this.slideDirZ));
             }
           } else if (this.onGround && ev.movedHorizDist > 0.003) {
+            // Huellas: un pie cada ~0.7 m (más largo corriendo); solo quedan en la arena
+            this.footprintAccum = (this.footprintAccum || 0) + ev.movedHorizDist;
+            if (this.footprintAccum >= (sprinting ? 0.95 : 0.7)) {
+              this.footprintAccum = 0;
+              this.footprintLeft = !this.footprintLeft;
+              const heading = Math.atan2(this.vx || Math.sin(this.yaw), this.vz || Math.cos(this.yaw));
+              this.onFootprint?.(this.x, this.z, heading, this.footprintLeft);
+            }
             this.stepAccum += ev.movedHorizDist;
             if (this.stepAccum >= (sprinting ? 2.6 : 2.2)) {
               this.stepAccum = 0;
@@ -780,9 +794,11 @@ export class LocalPlayerController {
     const sniperAds = this.isSniperScoped();
     if (this.avatar && this.state !== PLAYER_STATE.PLANE) {
       this.ensureAvatarInWorldScene();
+      // Por la distancia real de la cámara a la cabeza (camera.js camBodyDist): al pasar de primera a tercera persona la
+      // cámara sale de los ojos y el cuerpo aparece según se aleja, sin verse por dentro de la cabeza
       const camCloseFade =
         this.viewMode === 'third'
-          ? Math.max(0, Math.min(1, (this.smoothCamDist - 0.72) / 1.05))
+          ? Math.max(0, Math.min(1, (Math.min(this.smoothCamDist, this.camBodyDist ?? Infinity) - 0.72) / 1.05))
           : 0;
       // Con el mortero emplazado el clic derecho no es mira: el artillero se ve entero
       const adsAlpha = this.aimingZoom && !(this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') ? Math.min(camCloseFade, 0.85) : camCloseFade;
@@ -799,23 +815,37 @@ export class LocalPlayerController {
         if (showLocalBody) {
           this.avatar.setOpacity(adsAlpha, this.aimingZoom && this.smoothCamDist < 1.65);
         }
-        this.avatar.root.position.set(renderX, renderY, renderZ);
+        // Secuencia fluida de entrada/salida de vehículos (0.6 s) sin teletransporte instantáneo
+        let avX = renderX;
+        let avY = renderY;
+        let avZ = renderZ;
+        if (this._vehMountAnim?.active) {
+          const u = Math.min(1, (performance.now() - this._vehMountAnim.startAt) / this._vehMountAnim.durMs);
+          const ease = u * u * (3 - 2 * u); // smoothstep suave
+          avX = this._vehMountAnim.fromX + (renderX - this._vehMountAnim.fromX) * ease;
+          avY = this._vehMountAnim.fromY + (renderY - this._vehMountAnim.fromY) * ease + Math.sin(u * Math.PI) * 0.14;
+          avZ = this._vehMountAnim.fromZ + (renderZ - this._vehMountAnim.fromZ) * ease;
+          if (u >= 1) this._vehMountAnim.active = false;
+        }
+        this.avatar.root.position.set(avX, avY, avZ);
         // Sentado en un vehículo el cuerpo mira hacia el morro y la cabeza sigue a la cámara (como en el avión)
         const seatedHeading =
           this.state === PLAYER_STATE.VEHICLE && this.vehicleRenderHeading != null
             ? this.vehicleRenderHeading + seatFacing(this.vehicleView?.get(this.vehicleId)?.type, this.seat)
+            : this.moveMode === MOVE_MODE.SEATED && this.ridingAttraction?.seated
+            ? mapData?.attractions?.ferris?.corridorRotY ?? null // banca de la Luna del Río: hacia la puerta
             : null;
+        const seatVeh = this.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(this.vehicleId) : null;
         this.avatar.root.rotation.set(0, seatedHeading ?? this.netYaw, 0);
-        if (seatedHeading != null) {
-          const ve = this.vehicleView.get(this.vehicleId);
-          this.vehicleView.orientSeated?.(ve, seatFacing(ve?.type, this.seat), this.avatar.root);
-        }
+        // Sentado: el cuerpo toma toda la orientación del vehículo (cabeceo y la inclinación de las motos en las curvas)
+        if (seatedHeading != null && seatVeh) this.vehicleView.orientSeated?.(seatVeh, seatFacing(seatVeh?.type, this.seat), this.avatar.root);
         this.avatar.setEmote?.(this.emoteValue || '');
         if (seatedHeading != null) {
-          this.avatar.setLookYawOffset?.(Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading)));
+          const look = Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading));
+          // En la banca de la Luna del Río el torso no gira hasta la espalda
+          this.avatar.setLookYawOffset?.(seatVeh ? look : Math.max(-1.4, Math.min(1.4, look)));
         }
         // Conduciendo, las manos van a los mandos del vehículo tal como se dibuja (tarea 16)
-        const seatVeh = this.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(this.vehicleId) : null;
         this.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, this.seat);
         this.avatar.setWeapon(this.equipped);
         this.avatar.setDeployLoaded?.((this.weapons[this.equipped]?.mag || 0) > 0);
@@ -839,6 +869,8 @@ export class LocalPlayerController {
         this.avatar.setDroneControl?.(Boolean(this.droneControl?.isControlling?.()));
         // Apuntando (clic derecho) en tercera persona: el arma sube a la cara con la rapidez de su peso (tpCarry.js)
         this.avatar.setAds?.(Boolean(this.aimingZoom) && this.state === PLAYER_STATE.GROUND);
+        // Cubierto / recostado en la pared y asomándose (shared/physics/cover.js, coverPose.js)
+        this.avatar.setCover?.(this);
         // Las armas que lleva y no tiene en la mano, guardadas en el cuerpo (tpHolster.js; solo recoloca si cambian)
         this.avatar.setStowedWeapons?.(this.weapons);
         // El servidor curó (PLAYER_HEALED): también en tercera persona la curación cuenta como terminada
@@ -913,6 +945,9 @@ export class LocalPlayerController {
       // Vigilante de la primera persona (viewmodel.watchView): con la vista en el dron o nadando no se dibuja a propósito
       drone: Boolean(this.droneControl?.viewOnDrone?.()),
       swimming: this.isSwimming,
+      // Brazada (SWIM / SWIM_FAST) o flotando (SWIM_IDLE), y la trepada al salir del agua (vault tras nadar): fpSwim.js
+      moveMode: this.moveMode,
+      vaulting: Boolean(this.isVaulting),
       aimingZoom: this.aimingZoom,
       // Escudo levantado (su aguante) o 0 (shared/shield.js shieldPoseOf): fpShield.js
       shield: this.shield > 0 && shieldPoseFor(sh) === 'front' ? this.shield : 0,

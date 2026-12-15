@@ -10,11 +10,19 @@ import {
 } from '../../shared/mapData.js';
 
 export const stormMethods = {
+  /** Fases de la zona del mapa en juego: el Gran Malecón trae las suyas (más largas); el Cocora usa STORM_PHASES. */
+  stormPhases() {
+    return this.map?.stormPhases || STORM_PHASES;
+  },
+
   createInitialStorm(rng = Math.random) {
     // El mismo generador (sembrado con la semilla de la partida) decide después el centro de cada fase
     this.stormRng = rng;
-    const centerX = (rng() - 0.45) * 70;
-    const centerZ = (rng() - 0.5) * 70;
+    // Mapas que lo piden (el Gran Malecón, largo y angosto): la zona arranca por fuera de todo el mapa
+    const start = this.map?.stormStart;
+    const centerX = start ? start.x : (rng() - 0.45) * 70;
+    const centerZ = start ? start.z : (rng() - 0.5) * 70;
+    const radius = start ? start.radius : 365;
     return {
       centerX,
       centerZ,
@@ -22,13 +30,13 @@ export const stormMethods = {
       startCenterZ: centerZ,
       targetCenterX: centerX,
       targetCenterZ: centerZ,
-      radius: 365,
-      startRadius: 365,
-      targetRadius: STORM_PHASES[0].targetRadius,
+      radius,
+      startRadius: radius,
+      targetRadius: this.stormPhases()[0].targetRadius,
       phaseIndex: 0,
       state: STORM_STATE.WAITING,
-      timer: STORM_PHASES[0].waitSec,
-      dps: STORM_PHASES[0].dps
+      timer: this.stormPhases()[0].waitSec,
+      dps: this.stormPhases()[0].dps
     };
   },
 
@@ -47,11 +55,18 @@ export const stormMethods = {
     st.startCenterZ = st.centerZ;
     st.targetCenterX = st.centerX + Math.cos(ang) * dist;
     st.targetCenterZ = st.centerZ + Math.sin(ang) * dist;
+    // Mapas largos (el Gran Malecón): el centro siguiente queda sobre el mapa, no encima del río ni por fuera
+    const clamp = this.map?.clampStormCenter?.(st.targetCenterX, st.targetCenterZ, st.targetRadius);
+    if (clamp) {
+      st.targetCenterX = clamp.x;
+      st.targetCenterZ = clamp.z;
+    }
   },
 
   updateStorm(dt) {
     if (this.practice) return; // partida libre: la zona no se cierra ni daña
-    const phaseCfg = STORM_PHASES[this.storm.phaseIndex];
+    const phases = this.stormPhases();
+    const phaseCfg = phases[this.storm.phaseIndex];
 
     if (phaseCfg) {
       if (this.storm.state === STORM_STATE.WAITING) {
@@ -79,7 +94,7 @@ export const stormMethods = {
           this.storm.centerX = this.storm.targetCenterX;
           this.storm.centerZ = this.storm.targetCenterZ;
           this.storm.phaseIndex += 1;
-          const nextCfg = STORM_PHASES[this.storm.phaseIndex];
+          const nextCfg = phases[this.storm.phaseIndex];
           if (nextCfg) {
             this.storm.state = STORM_STATE.WAITING;
             this.storm.timer = nextCfg.waitSec;

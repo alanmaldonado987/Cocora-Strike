@@ -11,6 +11,7 @@ import { S2C } from '../../shared/protocol.js';
 import {
   VEHICLE_TYPES,
   VEHICLE_SPAWNS,
+  MALECON_VEHICLE_SPAWNS,
   seatWorldPos,
   findExitPosition,
   worldToVehicleLocal,
@@ -20,6 +21,7 @@ import {
 import { createVehicleState, stepVehicle, createVehicleEvents } from '../../shared/physics/vehicleController.js';
 import { resolveSlidingHorizontal } from '../../shared/physics/collision.js';
 import { POIS } from '../../shared/map/pois.data.js';
+import { isMaleconMapId } from '../../shared/maps.js';
 import { SIM_DT } from '../../shared/config.js';
 import { mountReloadByte } from './vehicleWeapons.js';
 
@@ -60,6 +62,8 @@ const _lo = { x: 0, y: 0, z: 0 };
 const _ld = { x: 0, y: 0, z: 0 };
 const _exit = { x: 0, y: 0, z: 0 };
 const _ev = createVehicleEvents();
+/** Vehículos que se pueden tener a la vez desde la consola de práctica */
+const DEV_VEHICLE_MAX = 10;
 
 /** Práctica: un vehículo de cada tipo junto a la plaza de Salento. */
 // Mirando hacia la plaza (−X): detrás quedan las casas del costado este
@@ -197,8 +201,10 @@ export const vehiclesMethods = {
     }
     this.vehicles = new Map();
     this.nextVehicleId = 1;
-    const spots = VEHICLE_SPAWNS.map((s) => ({ ...s }));
-    if (this.practice) {
+    const isMalecon = isMaleconMapId(this.map?.mapId);
+    const baseSpawns = isMalecon ? (this.map?.vehicleSpawns?.length ? this.map.vehicleSpawns : MALECON_VEHICLE_SPAWNS) : VEHICLE_SPAWNS;
+    const spots = baseSpawns.map((s) => ({ ...s }));
+    if (this.practice && !isMalecon) {
       const sal = POIS.salento;
       for (const e of PRACTICE_EXTRA) spots.push({ type: e.type, x: sal.x + e.dx, z: sal.z + e.dz, heading: e.heading });
     }
@@ -212,6 +218,56 @@ export const vehiclesMethods = {
       this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[s.type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
       this.initVehicleMounts?.(veh);
     }
+  },
+
+  /**
+   * Consola de práctica: aparece un vehículo del tipo pedido delante del jugador, listo para usar (como los del mapa).
+   * Solo en partidas de práctica y hasta DEV_VEHICLE_MAX a la vez (el más viejo vacío se retira).
+   */
+  handleDevSpawnVehicle(socketId, type, ride = false) {
+    if (!this.practice || typeof type !== 'string' || !VEHICLE_TYPES[type]) return;
+    const p = this.players.get(socketId);
+    if (!p || p.isBot || !p.alive || p.state === PLAYER_STATE.VEHICLE) return;
+    this.devVehicles ||= [];
+    while (this.devVehicles.length >= DEV_VEHICLE_MAX) {
+      const oldId = this.devVehicles.shift();
+      const old = this.vehicles.get(oldId);
+      if (old && old.occupants.some(Boolean)) {
+        this.devVehicles.push(oldId);
+        if (this.devVehicles.every((id) => this.vehicles.get(id)?.occupants.some(Boolean))) return;
+        continue;
+      }
+      this.vehicles.delete(oldId);
+    }
+    const yaw = p.yaw || 0;
+    const dist = type === 'helicopter' ? 14 : 7;
+    const at = this.findVehicleSpot(type, p.x + Math.sin(yaw) * dist, p.z + Math.cos(yaw) * dist, yaw);
+    const id = `veh_${this.nextVehicleId++}`;
+    const veh = createVehicleState(type, at.x, this.spawnGroundY(at.x, at.z), at.z, yaw);
+    for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
+    veh.vx = veh.vz = veh.vy = veh.speed = 0;
+    this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
+    this.devVehicles.push(id);
+    // «subir»: de una vez al asiento del conductor
+    if (ride && p.state === PLAYER_STATE.GROUND && !p.isSwimming) this.seatPlayer(p, this.vehicles.get(id), 0);
+    return id;
+  },
+
+  /** Práctica: consola «ir …» → el jugador aparece en (x, z) sobre el suelo, quieto (no dentro de un vehículo). */
+  handleDevTeleport(socketId, x, z) {
+    if (!this.practice || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    const p = this.players.get(socketId);
+    if (!p || p.isBot || !p.alive || p.state !== PLAYER_STATE.GROUND) return false;
+    const lim = (this.map.worldHalf ?? 300) - 4;
+    const tx = Math.max(-lim, Math.min(lim, x));
+    const tz = Math.max(-lim, Math.min(lim, z));
+    p.x = tx;
+    p.z = tz;
+    p.y = this.spawnGroundY(tx, tz) + 0.05;
+    p.vx = p.vy = p.vz = 0;
+    p.isSwimming = false;
+    p.isSliding = false;
+    return true;
   },
 
   /** Suelo para aparecer: el terreno o lo que haya a ras (no un techo ni un cimiento alto). */
@@ -301,11 +357,16 @@ export const vehiclesMethods = {
     this.explodeVehicle(veh, now);
   },
 
-  /** La explosión de un vehículo destruido, donde está (onda de 6 m; el helicóptero 8 m). */
+  /** La explosión de un vehículo destruido, donde está (onda de 6 m; el helicóptero 8 m), con impulso físico al chasis. */
   explodeVehicle(veh, now = Date.now()) {
     veh.pendingBlast = false;
     const blast = VEHICLE_TYPES[veh.type].flight ? HELI_BLAST : VEHICLE_BLAST;
     const attacker = veh.lastDamagerId ? this.players.get(veh.lastDamagerId) || null : null;
+    // Impulso físico al chasis al explotar (salta e inclina la carrocería quemada)
+    veh.vy = Math.max(veh.vy || 0, 5.4);
+    veh.onGround = false;
+    veh.pitch = (veh.pitch || 0) + 0.22;
+    veh.roll = (veh.roll || 0) + ((veh.x + veh.z) % 2 >= 0 ? 0.34 : -0.34);
     const cy = veh.y + 0.8;
     this.io.emit(S2C.VEHICLE_DESTROYED, { id: veh.id, type: veh.type, x: veh.x, y: cy, z: veh.z, r: blast.radius });
     this.applyBlast?.(veh.x, cy, veh.z, blast, attacker, now);
@@ -396,6 +457,8 @@ export const vehiclesMethods = {
       const driver = veh.occupants[0] ? this.players.get(veh.occupants[0]) || null : null;
       for (const p of this.players.values()) {
         if (!p.alive || p.spectating || (p.state !== PLAYER_STATE.GROUND && p.state !== PLAYER_STATE.SWIMMING)) continue;
+        // Saltando por encima del capó (shared/physics/vault.js): el arco pasa sobre la carrocería, no se le aparta
+        if (p.isVaulting && Math.hypot(veh.vx, veh.vz) <= RUNOVER_SAFE_SPEED) continue;
         const dmg = this.ramBody(veh, t, p, PLAYER_RADIUS, PLAYER_HEIGHT, now);
         if (dmg <= 0) continue;
         if (this.teamMatch && driver && isAlly(driver, p)) continue;
@@ -544,6 +607,12 @@ export const vehiclesMethods = {
     const order = VEHICLE_TYPES[veh.type].enterOrder;
     const seat = order ? order.find((s) => veh.occupants[s] === null) ?? -1 : veh.occupants.indexOf(null);
     if (seat < 0) return false;
+    this.seatPlayer(p, veh, seat);
+    return true;
+  },
+
+  /** Sienta a `p` en el asiento `seat` (libre) de `veh`. */
+  seatPlayer(p, veh, seat) {
     veh.occupants[seat] = p.id;
     p.state = PLAYER_STATE.VEHICLE;
     p.vehicleId = veh.id;
@@ -558,7 +627,6 @@ export const vehiclesMethods = {
     if (p.healingUntil > 0) this.cancelHealForPlayer?.(p);
     if (p.emote || p.emotePending) this.stopEmote?.(p); // subirse corta el baile (y el pedido)
     this.placeInSeat(p, veh, seat);
-    return true;
   },
 
   /** E dentro: se baja. */

@@ -14,6 +14,10 @@ export const C2S = Object.freeze({
   ADD_BOT: 'add_bot',
   CLEAR_BOTS: 'clear_bots',
   START_GAME: 'start_game',
+  /** Al empezar la partida: este cliente arma el mapa; el avión espera su MAP_READY (server/room/mapLoad.js). */
+  MAP_LOADING: 'map_loading',
+  /** El mapa de la partida ya está armado y en la GPU: el avión puede despegar (server/room/mapLoad.js). */
+  MAP_READY: 'map_ready',
   RESET_LOBBY: 'reset_lobby',
   PLAYER_FORFEIT: 'player_forfeit',
   /** Faltó algún world_tick (reconexión): pide un fotograma clave solo para él (shared/snapshotCodec.js). */
@@ -42,6 +46,9 @@ export const C2S = Object.freeze({
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
   /** Marca (shared/pings.js): { kind: 'enemy'|'loot'|'vehicle'|'go', x, y, z, label?, targetId? } */
   PLAYER_PING: 'player_ping',
+  /** Práctica: consola de comandos → aparece un vehículo (type de VEHICLE_TYPES) delante del jugador */
+  DEV_SPAWN_VEHICLE: 'dev_spawn_vehicle',
+  DEV_TELEPORT: 'dev_teleport',
   PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo, seq?: último paso de entrada }
   // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
   VEHICLE_ENTER: 'vehicle_enter',
@@ -61,7 +68,12 @@ export const C2S = Object.freeze({
   DRONE_INPUT: 'drone_input',
   DRONE_FIRE: 'drone_fire',
   /** Diagnóstico de un cliente abierto con ?perf: resumen de rendimiento para la consola del servidor (server/perfReport.js) */
-  PERF_REPORT: 'perf_report'
+  PERF_REPORT: 'perf_report',
+  // Gran Malecón del Río: atracciones interactivas (Luna del Río / Carrusel) y controlador Día/Noche
+  PLAYER_INTERACT_ATTRACTION: 'player_interact_attraction',
+  /** Agarrar un racimo de un árbol con fruta del Gran Malecón (shared/fruitTrees.js): { treeId } */
+  PICK_FRUIT: 'pick_fruit',
+  SET_TIME_OF_DAY: 'set_time_of_day'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -97,6 +109,13 @@ export const S2C = Object.freeze({
   HOUSE_CHUNKS_DESTROYED: 'house_chunks_destroyed',
   /** Marca de un compañero o propia: { id, from, name, kind, x, y, z, label?, targetId? } */
   PING: 'ping',
+  MALECON_PROP_DESTROYED: 'malecon_prop_destroyed',
+  MALECON_TREE_HIT: 'malecon_tree_hit',
+  MALECON_TREE_FELLED: 'malecon_tree_felled',
+  ATTRACTION_STATE: 'attraction_state',
+  /** Racimos de un árbol con fruta: { treeId, fruits, by? } (by: quien comió) */
+  FRUIT_STATE: 'fruit_state',
+  TIME_OF_DAY_CHANGED: 'time_of_day_changed',
   SHOT_FIRED: 'shot_fired',
   PLAYER_DAMAGED: 'player_damaged',
   PLAYER_ELIMINATED: 'player_eliminated',

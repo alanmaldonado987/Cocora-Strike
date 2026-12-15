@@ -82,6 +82,11 @@ export const inputMethods = {
 
       // X: cuerpo a tierra (pulsar para tirarse / levantarse; corriendo hacia delante = plancha)
       if (code === 'KeyX') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
+      // Alt: cubrirse tras un obstáculo bajo o recostarse en la pared (shared/physics/cover.js); pulsar entra y sale
+      if (code === 'AltLeft') {
+        e.preventDefault(); // sin el menú del navegador
+        if (!e.repeat) this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.COVER;
+      }
       if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') {
         if (code === 'KeyC') {
           this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.CROUCH;
@@ -123,6 +128,7 @@ export const inputMethods = {
       const code = mapKey(e.code);
       if (!code) return;
       this.keys[code] = false;
+      if (code === 'AltLeft') e.preventDefault(); // soltar Alt no abre el menú del navegador
       if (this.droneControl?.onKeyUp(code)) return;
       if (code === 'KeyG') this.releaseGrenade?.('key');
     });

@@ -3,6 +3,7 @@
 // separación entre entidades, física de personaje simple (bots) y sensor de obstáculos al frente.
 // @ts-check
 
+import { isMaleconMapId } from '../maps.js';
 import {
   WORLD_HALF,
   WATER_LEVEL,
@@ -40,9 +41,10 @@ const FINE_SLIDE_MARGIN = 1.2;
  * @returns {number}
  */
 export function getWaterDepthAt(map, x, z) {
-  if (!map.isInWater(x, WATER_LEVEL, z)) return 0;
-  const bed = map.getFloorBelowY(x, WATER_LEVEL, z);
-  return Math.max(0, WATER_LEVEL - bed);
+  const waterY = /** @type {any} */ (map)?.waterLevel ?? WATER_LEVEL;
+  if (!map.isInWater(x, waterY, z)) return 0;
+  const bed = map.getFloorBelowY(x, waterY, z);
+  return Math.max(0, waterY - bed);
 }
 
 // ¿Está nadando una entidad con los pies en y? Se activa cuando la profundidad supera el pecho (> 1.25m)
@@ -56,7 +58,9 @@ export function getWaterDepthAt(map, x, z) {
  * @returns {boolean}
  */
 export function isSwimmingAt(map, x, y, z) {
-  return y <= WATER_LEVEL - 0.35 && getWaterDepthAt(map, x, z) > SWIM_CONFIG.swimDepth;
+  const waterY = /** @type {any} */ (map)?.waterLevel ?? WATER_LEVEL;
+  const triggerY = isMaleconMapId(/** @type {any} */ (map)?.mapId) ? waterY + 0.15 : waterY - 0.35;
+  return y <= triggerY && getWaterDepthAt(map, x, z) > SWIM_CONFIG.swimDepth;
 }
 
 /**
@@ -69,7 +73,10 @@ export function isSwimmingAt(map, x, y, z) {
 export function isHeadUnderwater(map, p) {
   // Nadando se flota erguido aunque quede marcada otra postura
   const eye = p.isSwimming ? PLAYER_EYE_HEIGHT : p.isProne ? PLAYER_PRONE_EYE_HEIGHT : p.isSliding ? PLAYER_SLIDE_EYE_HEIGHT : p.isCrouching ? PLAYER_CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT;
-  return p.y + eye < WATER_LEVEL && getWaterDepthAt(map, p.x, p.z) > 0;
+  // (el nivel del agua del mapa: en el Gran Malecón el río está a -1.38, no a la altura del Cocora; con la fija, de pie
+  // sobre un puente o muelle con agua debajo contaba como "cabeza bajo el agua" y se moría ahogado)
+  const waterY = /** @type {any} */ (map)?.waterLevel ?? WATER_LEVEL;
+  return p.y + eye < waterY && getWaterDepthAt(map, p.x, p.z) > 0;
 }
 
 // Altura de los pies al flotar nadando (nunca por debajo del lecho)
@@ -81,15 +88,16 @@ export function isHeadUnderwater(map, p) {
  * @returns {number}
  */
 export function getSwimFloatY(map, x, z) {
-  const bed = map.getFloorBelowY(x, WATER_LEVEL, z);
-  return Math.max(bed, WATER_LEVEL - SWIM_CONFIG.floatDepth);
+  const waterY = /** @type {any} */ (map)?.waterLevel ?? WATER_LEVEL;
+  const bed = map.getFloorBelowY(x, waterY, z);
+  return Math.max(bed, waterY - SWIM_CONFIG.floatDepth);
 }
 
 // ==================== COLISIÓN DESLIZANTE Y RAYCAST ANALÍTICO 3D ====================
 
 /**
  * Colisión deslizante horizontal: empuja la posición fuera de cajas y cilindros cercanos.
- * @param {{ colliders: import('../spatial.js').SpatialCollisionIndex }} map
+ * @param {{ colliders: import('../spatial.js').SpatialCollisionIndex, worldHalf?: number }} map
  * @param {number} x
  * @param {number} y pies de la entidad
  * @param {number} z
@@ -98,7 +106,7 @@ export function getSwimFloatY(map, x, z) {
  * @returns {{ x: number, z: number }}
  */
 export function resolveSlidingHorizontal(map, x, y, z, radius = PLAYER_RADIUS, height = PLAYER_HEIGHT) {
-  const limit = WORLD_HALF - 2.2;
+  const limit = (map?.worldHalf ?? WORLD_HALF) - 2.2;
   let rx = Math.max(-limit, Math.min(limit, x));
   let rz = Math.max(-limit, Math.min(limit, z));
 
@@ -321,7 +329,8 @@ export function senseObstacleAhead(map, x, y, z, angleRad, distance = 3.2, radiu
     const px = x + sinA * d;
     const pz = z + cosA * d;
 
-    if (Math.abs(px) > WORLD_HALF - 4 || Math.abs(pz) > WORLD_HALF - 4) {
+    const half = /** @type {any} */ (map)?.worldHalf ?? WORLD_HALF;
+    if (Math.abs(px) > half - 4 || Math.abs(pz) > half - 4) {
       return { blocked: true, dist: d, reason: 'border' };
     }
 

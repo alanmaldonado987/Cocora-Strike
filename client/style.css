@@ -1142,6 +1142,17 @@ kbd {
   .hud-bottom-center { left: 18px; transform: none; }
 }
 
+.cover-prompt {
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 2px solid var(--ink-outline);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
 .stealth-badge {
   padding: 4px 12px;
   border-radius: 99px;
@@ -2156,3 +2167,66 @@ select:disabled {
 .drone-chips span { background: rgba(2, 6, 23, 0.7); color: #e2e8f0; padding: 4px 10px; border-radius: 5px; font-size: 12px; border-left: 3px solid #38bdf8; }
 .drone-chips span.live { border-left-color: #22c55e; }
 .drone-hud.hidden, .drone-chips.hidden { display: none; }
+
+/* Selector de mapa y Modo Día/Noche en el lobby */
+.lb-card-map {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: default;
+}
+.lb-map-select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lb-map-select:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Pantalla de carga del mapa (client/js/ui/mapLoading.js): al pulsar JUGAR, hasta que el mapa está en la GPU */
+#map-loading-screen {
+  position: fixed; inset: 0; z-index: 9000; overflow: hidden;
+  background: #120c14 url('/assets/ui/splash.jpg') center 58% / cover no-repeat;
+  color: #f8fafc; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  transition: opacity 0.45s ease;
+}
+#map-loading-screen.done { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 0.45s ease, visibility 0s linear 0.45s; }
+#map-loading-screen::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(10, 6, 12, 0.72) 0%, rgba(10, 6, 12, 0) 28%, rgba(10, 6, 12, 0) 62%, rgba(10, 6, 12, 0.94) 100%);
+}
+#map-loading-screen .mls-title { position: absolute; top: clamp(16px, 4vh, 40px); left: clamp(18px, 3vw, 48px); line-height: 0.95; }
+#map-loading-screen .mls-top {
+  font-size: clamp(12px, 1.3vw, 18px); font-weight: 900; letter-spacing: 0.34em; text-transform: uppercase; color: #fde68a;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+#map-loading-screen .mls-name {
+  margin-top: 6px; font-size: clamp(30px, 4.6vw, 72px); font-weight: 900; font-style: italic; text-transform: uppercase;
+  background: linear-gradient(180deg, #ffffff 0%, #fef3c7 55%, #f59e0b 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 0 #1c0f0a) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.7));
+}
+#map-loading-screen .mls-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 clamp(18px, 6vw, 110px) clamp(18px, 5vh, 46px); }
+#map-loading-screen .mls-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
+#map-loading-screen .mls-stage { font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #f1f5f9; }
+#map-loading-screen .mls-pct { font-size: 22px; font-weight: 900; font-style: italic; color: #facc15; font-variant-numeric: tabular-nums; }
+#map-loading-screen .mls-track {
+  position: relative; height: 6px; background: rgba(255, 255, 255, 0.12); transform: skewX(-24deg); overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.25);
+}
+#map-loading-screen .mls-fill {
+  height: 100%; width: 0%; transition: width 0.3s ease;
+  background: linear-gradient(90deg, #f59e0b, #facc15 70%, #fff7cc); box-shadow: 0 0 14px rgba(250, 204, 21, 0.85);
+}
+#map-loading-screen .mls-tip { margin-top: 12px; font-size: 13px; color: #cbd5e1; min-height: 1.3em; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); }
+#map-loading-screen .mls-tip b { color: #facc15; }
+
+/* Sala sin mapa armado detrás (ninguno se arma al abrir el juego): la imagen de portada de fondo */
+#lobby-screen.no-world { background: #120c14 url('/assets/ui/splash.jpg') center 58% / cover no-repeat; }

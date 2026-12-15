@@ -159,12 +159,13 @@ function* buildPhysicsSteps(map, R, world) {
   const original = new Map();
   let triangles = 0;
 
-  // Terreno (heightfield centrado en el origen: cubre -WORLD_HALF..WORLD_HALF)
+  // Terreno (heightfield centrado en el origen: cubre -worldHalf..worldHalf)
+  const worldSize = map.worldHalf ? map.worldHalf * 2 : GRID_SIZE * CELL_SIZE;
   const terrainCol = world.createCollider(
     R.ColliderDesc.heightfield(GRID_SIZE, GRID_SIZE, buildTerrainHeightfield(map.heightGrid), {
-      x: GRID_SIZE * CELL_SIZE,
+      x: worldSize,
       y: 1,
-      z: GRID_SIZE * CELL_SIZE
+      z: worldSize
     })
   );
   original.set(terrainCol.handle, null);
@@ -223,6 +224,8 @@ function* buildPhysicsSteps(map, R, world) {
     if (i % 2000 === 1999) yield;
     const col = all[i];
     if (col.tag === 'era_structure' && meshedEras.has(col.meta?.era)) continue;
+    // Piezas que se mueven con el reloj del Gran Malecón (maleconMovingColliders.js): aquí quedarían quietas
+    if (col.meta?.moving) continue;
     let desc;
     if (col.type === 'box') {
       const hx = (col.maxX - col.minX) * 0.5;

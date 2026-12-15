@@ -24,7 +24,7 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
  *   grip: number, handbrakeGrip: number, maxSlope: number, wadeDepth: number, maxHp: number | null,
  *   bulletMult: number, explosiveMult: number, boost: { mult: number, sec: number, cooldownSec: number } | null,
  *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[],
- *   base?: string, tracked?: boolean, mounts?: import('./vehicleWeapons.js').VehicleMount[], enterOrder?: number[]
+ *   base?: string, tracked?: boolean, mounts?: import('./vehicleWeapons.js').VehicleMount[], enterOrder?: number[], eyeRoofY?: number
  * }} VehicleType
  *   tracked: de cadenas (tanque): las ruedas son solo apoyos de la física, no se dibujan, y no hay volante;
  *   mounts: torretas y armas del vehículo (shared/vehicleWeapons.js); enterOrder: en qué orden se ocupan los asientos
@@ -235,8 +235,390 @@ const VEHICLE_TYPES_BASE = Object.freeze({
       rotorRadius: 3.6,
       rotorY: 2.6
     }
+  },
+  // ==================== VEHÍCULOS CIVILES COLOMBIANOS (GRAN MALECÓN DEL RÍO) ====================
+  // Taxi urbano colombiano (Hyundai Atos / Kia Picanto amarillo): compacto, ágil y fácil de maniobrar en avenida
+  taxi_co: {
+    id: 'taxi_co',
+    name: 'Taxi Urbano',
+    civil: true,
+    category: 'car',
+    seats: [
+      { x: 0.38, y: 0.44, z: 0.18, driver: true, canShoot: false, exitSide: 1 },
+      { x: -0.38, y: 0.44, z: 0.18, driver: false, canShoot: true, exitSide: -1 },
+      { x: 0.38, y: 0.44, z: -0.68, driver: false, canShoot: true, exitSide: 1 },
+      { x: -0.38, y: 0.44, z: -0.68, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    // Piso de la cabina (GLB de Meshy): ahí apoyan las botas los que van sentados
+    floorY: 0.17,
+    // Techo de la carrocería por dentro (sin el letrero de taxi, que cuenta en height): la vista en primera persona
+    // baja con él (client/js/player/vehicleDriving.js seatedEyeDrop)
+    eyeRoofY: 1.3,
+    length: 3.65,
+    width: 1.66,
+    height: 1.56,
+    bodyCircles: [
+      { z: 1.05, r: 0.83 },
+      { z: 0, r: 0.83 },
+      { z: -1.05, r: 0.83 }
+    ],
+    wheels: [
+      { x: 0.74, z: 1.18, r: 0.31 },
+      { x: -0.74, z: 1.18, r: 0.31 },
+      { x: 0.74, z: -1.16, r: 0.31 },
+      { x: -0.74, z: -1.16, r: 0.31 }
+    ],
+    wheelBase: 2.34,
+    maxSpeed: 23,
+    maxReverse: 6.5,
+    accel: 7.4,
+    brake: 14,
+    steerMax: 0.64,
+    steerAtSpeed: 0.38,
+    grip: 7.2,
+    handbrakeGrip: 2.4,
+    maxSlope: 0.5,
+    wadeDepth: 0.65,
+    maxHp: 680,
+    bulletMult: 0.75,
+    explosiveMult: 2.2,
+    boost: { mult: 1.22, sec: 2.0, cooldownSec: 9 },
+    mass: 1050,
+    suspension: 0.12,
+    hull: [
+      { x: [-0.82, 0.82], y: [0.24, 0.98], z: [-1.82, 1.82] },
+      { x: [-0.76, 0.76], y: [0.98, 1.54], z: [-1.35, 0.88], glass: true }
+    ]
+  },
+  // Chevrolet Spark GT: hatchback urbano ligero y rendidor
+  spark_gt: {
+    id: 'spark_gt',
+    name: 'Chevrolet Spark GT',
+    civil: true,
+    category: 'car',
+    seats: [
+      { x: 0.38, y: 0.5, z: 0.18, driver: true, canShoot: false, exitSide: 1 },
+      { x: -0.38, y: 0.5, z: 0.18, driver: false, canShoot: true, exitSide: -1 },
+      { x: 0.38, y: 0.5, z: -0.68, driver: false, canShoot: true, exitSide: 1 },
+      { x: -0.38, y: 0.5, z: -0.68, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    // Piso de la cabina (GLB de Meshy): ahí apoyan las botas los que van sentados
+    floorY: 0.18,
+    length: 3.68,
+    width: 1.66,
+    height: 1.52,
+    bodyCircles: [
+      { z: 1.05, r: 0.83 },
+      { z: 0, r: 0.83 },
+      { z: -1.05, r: 0.83 }
+    ],
+    wheels: [
+      { x: 0.74, z: 1.2, r: 0.31 },
+      { x: -0.74, z: 1.2, r: 0.31 },
+      { x: 0.74, z: -1.16, r: 0.31 },
+      { x: -0.74, z: -1.16, r: 0.31 }
+    ],
+    wheelBase: 2.36,
+    maxSpeed: 23.5,
+    maxReverse: 6.5,
+    accel: 7.6,
+    brake: 14.5,
+    steerMax: 0.64,
+    steerAtSpeed: 0.38,
+    grip: 7.4,
+    handbrakeGrip: 2.4,
+    maxSlope: 0.5,
+    wadeDepth: 0.65,
+    maxHp: 680,
+    bulletMult: 0.75,
+    explosiveMult: 2.2,
+    boost: { mult: 1.22, sec: 2.0, cooldownSec: 9 },
+    mass: 1020,
+    suspension: 0.12,
+    hull: [
+      { x: [-0.82, 0.82], y: [0.24, 0.96], z: [-1.84, 1.84] },
+      { x: [-0.76, 0.76], y: [0.96, 1.52], z: [-1.35, 0.88], glass: true }
+    ]
+  },
+  // Tesla Model 3: sedán eléctrico con torque instantáneo y alta velocidad punta en la Avenida del Río
+  tesla_m3: {
+    id: 'tesla_m3',
+    name: 'Tesla Model 3',
+    civil: true,
+    category: 'car',
+    seats: [
+      { x: 0.42, y: 0.58, z: 0.2, driver: true, canShoot: false, exitSide: 1 },
+      { x: -0.42, y: 0.58, z: 0.2, driver: false, canShoot: true, exitSide: -1 },
+      { x: 0.42, y: 0.58, z: -0.82, driver: false, canShoot: true, exitSide: 1 },
+      { x: -0.42, y: 0.58, z: -0.82, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    // Piso de la cabina (GLB de Meshy): ahí apoyan las botas los que van sentados
+    floorY: 0.29,
+    length: 4.65,
+    width: 1.88,
+    height: 1.44,
+    bodyCircles: [
+      { z: 1.4, r: 0.94 },
+      { z: 0.45, r: 0.94 },
+      { z: -0.5, r: 0.94 },
+      { z: -1.4, r: 0.94 }
+    ],
+    wheels: [
+      { x: 0.84, z: 1.44, r: 0.34 },
+      { x: -0.84, z: 1.44, r: 0.34 },
+      { x: 0.84, z: -1.42, r: 0.34 },
+      { x: -0.84, z: -1.42, r: 0.34 }
+    ],
+    wheelBase: 2.86,
+    maxSpeed: 29,
+    maxReverse: 8,
+    accel: 10.5,
+    brake: 16,
+    steerMax: 0.58,
+    steerAtSpeed: 0.34,
+    grip: 8.2,
+    handbrakeGrip: 2.6,
+    maxSlope: 0.48,
+    wadeDepth: 0.6,
+    maxHp: 880,
+    bulletMult: 0.65,
+    explosiveMult: 2.1,
+    boost: { mult: 1.32, sec: 2.5, cooldownSec: 8 },
+    mass: 1750,
+    suspension: 0.11,
+    hull: [
+      { x: [-0.93, 0.93], y: [0.24, 0.92], z: [-2.32, 2.32] },
+      { x: [-0.84, 0.84], y: [0.92, 1.44], z: [-1.45, 0.95], glass: true }
+    ]
+  },
+  // Suzuki Swift: hatchback deportivo compacto con gran agarre en curvas
+  suzuki_swift: {
+    id: 'suzuki_swift',
+    name: 'Suzuki Swift',
+    civil: true,
+    category: 'car',
+    seats: [
+      { x: 0.39, y: 0.54, z: 0.18, driver: true, canShoot: false, exitSide: 1 },
+      { x: -0.39, y: 0.54, z: 0.18, driver: false, canShoot: true, exitSide: -1 },
+      { x: 0.39, y: 0.54, z: -0.72, driver: false, canShoot: true, exitSide: 1 },
+      { x: -0.39, y: 0.54, z: -0.72, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    // Piso de la cabina (GLB de Meshy): ahí apoyan las botas los que van sentados
+    floorY: 0.22,
+    length: 3.88,
+    width: 1.74,
+    height: 1.5,
+    bodyCircles: [
+      { z: 1.12, r: 0.87 },
+      { z: 0, r: 0.87 },
+      { z: -1.12, r: 0.87 }
+    ],
+    wheels: [
+      { x: 0.78, z: 1.24, r: 0.32 },
+      { x: -0.78, z: 1.24, r: 0.32 },
+      { x: 0.78, z: -1.2, r: 0.32 },
+      { x: -0.78, z: -1.2, r: 0.32 }
+    ],
+    wheelBase: 2.44,
+    maxSpeed: 25.5,
+    maxReverse: 7,
+    accel: 8.4,
+    brake: 15,
+    steerMax: 0.62,
+    steerAtSpeed: 0.36,
+    grip: 8.0,
+    handbrakeGrip: 2.5,
+    maxSlope: 0.5,
+    wadeDepth: 0.65,
+    maxHp: 740,
+    bulletMult: 0.72,
+    explosiveMult: 2.2,
+    boost: { mult: 1.25, sec: 2.2, cooldownSec: 8.5 },
+    mass: 1080,
+    suspension: 0.12,
+    hull: [
+      { x: [-0.86, 0.86], y: [0.24, 0.95], z: [-1.94, 1.94] },
+      { x: [-0.79, 0.79], y: [0.95, 1.5], z: [-1.4, 0.9], glass: true }
+    ]
+  },
+  // AKT NKD 125: moto urbana naked colombiana clásica
+  akt_nkd: {
+    id: 'akt_nkd',
+    name: 'AKT NKD 125',
+    civil: true,
+    category: 'moto',
+    seats: [
+      { x: 0, y: 0.76, z: -0.25, driver: true, canShoot: false, exitSide: 1 },
+      { x: 0, y: 0.8, z: -0.62, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    // Puños del manubrio (GLB de Meshy): alto, adelante (z del vehículo) y medio ancho
+    bar: { y: 0.94, z: 0.17, half: 0.32 },
+    length: 2.02,
+    width: 0.78,
+    height: 1.12,
+    bodyCircles: [
+      { z: 0.52, r: 0.39 },
+      { z: -0.52, r: 0.39 }
+    ],
+    wheels: [
+      { x: 0, z: 0.68, r: 0.32 },
+      { x: 0, z: -0.66, r: 0.32 }
+    ],
+    wheelBase: 1.34,
+    maxSpeed: 23,
+    maxReverse: 2.5,
+    accel: 8.8,
+    brake: 14,
+    steerMax: 0.58,
+    steerAtSpeed: 0.32,
+    grip: 7.4,
+    handbrakeGrip: 2.5,
+    maxSlope: 0.58,
+    wadeDepth: 0.55,
+    maxHp: 330,
+    bulletMult: 1,
+    explosiveMult: 1.5,
+    boost: { mult: 1.25, sec: 2, cooldownSec: 8 },
+    mass: 115,
+    suspension: 0.1,
+    hull: [{ x: [-0.22, 0.22], y: [0.24, 0.96], z: [-0.95, 0.95] }]
+  },
+  // Suzuki Gixxer 150: sport-naked urbana ágil
+  suzuki_gixxer: {
+    id: 'suzuki_gixxer',
+    name: 'Suzuki Gixxer 150',
+    civil: true,
+    category: 'moto',
+    seats: [
+      { x: 0, y: 0.82, z: -0.25, driver: true, canShoot: false, exitSide: 1 },
+      { x: 0, y: 0.93, z: -0.66, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    bar: { y: 0.97, z: 0.36, half: 0.31 },
+    length: 2.06,
+    width: 0.8,
+    height: 1.14,
+    bodyCircles: [
+      { z: 0.54, r: 0.4 },
+      { z: -0.54, r: 0.4 }
+    ],
+    wheels: [
+      { x: 0, z: 0.7, r: 0.33 },
+      { x: 0, z: -0.68, r: 0.33 }
+    ],
+    wheelBase: 1.38,
+    maxSpeed: 26,
+    maxReverse: 2.5,
+    accel: 10.2,
+    brake: 15.5,
+    steerMax: 0.56,
+    steerAtSpeed: 0.32,
+    grip: 8.0,
+    handbrakeGrip: 2.6,
+    maxSlope: 0.58,
+    wadeDepth: 0.55,
+    maxHp: 360,
+    bulletMult: 1,
+    explosiveMult: 1.5,
+    boost: { mult: 1.3, sec: 2.2, cooldownSec: 7.5 },
+    mass: 138,
+    suspension: 0.1,
+    hull: [{ x: [-0.24, 0.24], y: [0.24, 0.98], z: [-0.98, 0.98] }]
+  },
+  // Suzuki GSX-R: deportiva carenada de alta velocidad
+  suzuki_gsxr: {
+    id: 'suzuki_gsxr',
+    name: 'Suzuki GSX-R',
+    civil: true,
+    category: 'moto',
+    seats: [
+      { x: 0, y: 0.9, z: -0.25, driver: true, canShoot: false, exitSide: 1 },
+      { x: 0, y: 1.07, z: -0.68, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    bar: { y: 0.9, z: 0.47, half: 0.29 },
+    length: 2.08,
+    width: 0.78,
+    height: 1.15,
+    bodyCircles: [
+      { z: 0.55, r: 0.4 },
+      { z: -0.55, r: 0.4 }
+    ],
+    wheels: [
+      { x: 0, z: 0.71, r: 0.33 },
+      { x: 0, z: -0.69, r: 0.33 }
+    ],
+    wheelBase: 1.4,
+    maxSpeed: 31,
+    maxReverse: 2.5,
+    accel: 12.2,
+    brake: 17,
+    steerMax: 0.52,
+    steerAtSpeed: 0.3,
+    grip: 8.6,
+    handbrakeGrip: 2.6,
+    maxSlope: 0.55,
+    wadeDepth: 0.5,
+    maxHp: 380,
+    bulletMult: 1,
+    explosiveMult: 1.5,
+    boost: { mult: 1.35, sec: 2.4, cooldownSec: 7 },
+    mass: 162,
+    suspension: 0.09,
+    hull: [{ x: [-0.26, 0.26], y: [0.24, 1.0], z: [-1.0, 1.0] }]
+  },
+  // Bajaj Boxer CT 100: moto de trabajo clásica súper confiable
+  bajaj_boxer: {
+    id: 'bajaj_boxer',
+    name: 'Bajaj Boxer CT 100',
+    civil: true,
+    category: 'moto',
+    seats: [
+      { x: 0, y: 0.78, z: -0.2, driver: true, canShoot: false, exitSide: 1 },
+      { x: 0, y: 0.81, z: -0.56, driver: false, canShoot: true, exitSide: -1 }
+    ],
+    bar: { y: 0.96, z: 0.25, half: 0.31 },
+    length: 2.0,
+    width: 0.77,
+    height: 1.1,
+    bodyCircles: [
+      { z: 0.5, r: 0.38 },
+      { z: -0.5, r: 0.38 }
+    ],
+    wheels: [
+      { x: 0, z: 0.66, r: 0.31 },
+      { x: 0, z: -0.64, r: 0.31 }
+    ],
+    wheelBase: 1.3,
+    maxSpeed: 21.5,
+    maxReverse: 2.5,
+    accel: 8.2,
+    brake: 13.5,
+    steerMax: 0.6,
+    steerAtSpeed: 0.34,
+    grip: 7.4,
+    handbrakeGrip: 2.5,
+    maxSlope: 0.6,
+    wadeDepth: 0.58,
+    maxHp: 340,
+    bulletMult: 1,
+    explosiveMult: 1.5,
+    boost: { mult: 1.22, sec: 2, cooldownSec: 8 },
+    mass: 112,
+    suspension: 0.11,
+    hull: [{ x: [-0.22, 0.22], y: [0.24, 0.95], z: [-0.94, 0.94] }]
   }
 });
+
+/** IDs de los 8 vehículos civiles colombianos (4 carros + 4 motos) generados en Meshy. */
+export const CIVIL_VEHICLE_IDS = Object.freeze([
+  'taxi_co',
+  'spark_gt',
+  'tesla_m3',
+  'suzuki_swift',
+  'akt_nkd',
+  'suzuki_gixxer',
+  'suzuki_gsxr',
+  'bajaj_boxer'
+]);
 
 /**
  * Tipo del que `type` copia el manejo, el sonido y la postura del conductor (él mismo si no copia de ninguno).
@@ -554,6 +936,47 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'helicopter', x: 38, z: -174, heading: Math.PI }, // helipuerto del Puesto Vigía Norte
   { type: 'helicopter', x: 101, z: 173, heading: 0 }, // helipuerto del Fortín del Sur
   { type: 'littlebird', x: -175, z: -111, heading: 0 } // Campamento Maderero (donde estaba el de decorado)
+]);
+
+/** Helper interno para colocar vehículos en coordenadas del corredor del Gran Malecón (cx a lo largo, cz transversal). */
+function maleconSpot(type, cx, cz, heading) {
+  const s = Math.SQRT1_2;
+  return { type, x: Number(((cx - cz) * s).toFixed(2)), z: Number(((cx + cz) * s).toFixed(2)), heading };
+}
+
+// Rumbo a lo largo de la Avenida del Río: hacia el Norte (-135° = -2.356 rad) y hacia el Sur (+45° = +0.785 rad)
+const AV_NORTH = -Math.PI * 0.75;
+const AV_SOUTH = Math.PI * 0.25;
+
+/**
+ * Vehículos civiles estacionados y alineados en los carriles de la Avenida del Río y parqueaderos del Gran Malecón
+ * (Sectores Norte, Central y Entrada Sur).
+ * @type {ReadonlyArray<{ type: string, x: number, z: number, heading: number }>}
+ */
+export const MALECON_VEHICLE_SPAWNS = Object.freeze([
+  // Sector Norte (Caimán del Río, Luna del Río, Pabellón de Cristal y Restaurantes)
+  maleconSpot('taxi_co', -480, 11.5, AV_NORTH),
+  maleconSpot('suzuki_gixxer', -445, 19.0, AV_SOUTH),
+  maleconSpot('tesla_m3', -390, 11.5, AV_NORTH),
+  maleconSpot('akt_nkd', -355, 29.0, AV_NORTH), // parqueadero Caimán del Río
+  maleconSpot('spark_gt', -315, 19.0, AV_SOUTH),
+  maleconSpot('suzuki_gsxr', -275, 11.5, AV_NORTH), // frente a Luna del Río
+  maleconSpot('bajaj_boxer', -255, 28.5, AV_SOUTH), // parqueadero Pabellón de Cristal
+  // Sector Central (Glorieta Calle 72, Estatua de Shakira, Skatepark y zona comercial)
+  maleconSpot('suzuki_swift', -185, 11.5, AV_NORTH),
+  maleconSpot('taxi_co', -130, 19.0, AV_SOUTH),
+  maleconSpot('akt_nkd', -90, 29.5, AV_NORTH), // parqueadero Calle 72
+  maleconSpot('tesla_m3', -25, 11.5, AV_NORTH),
+  maleconSpot('bajaj_boxer', 18, 19.0, AV_SOUTH), // frente a Estatua de Shakira
+  maleconSpot('spark_gt', 55, 29.5, AV_SOUTH), // parqueadero Skatepark
+  maleconSpot('suzuki_gsxr', 110, 11.5, AV_NORTH),
+  maleconSpot('suzuki_swift', 165, 19.0, AV_SOUTH),
+  maleconSpot('suzuki_gixxer', 210, 29.0, AV_NORTH), // bodegas sector Central
+  // Sector Sur (Entrada Sur y avenida de acceso)
+  maleconSpot('taxi_co', 275, 11.5, AV_NORTH),
+  maleconSpot('spark_gt', 330, 19.0, AV_SOUTH),
+  maleconSpot('bajaj_boxer', 380, 11.5, AV_NORTH),
+  maleconSpot('tesla_m3', 435, 19.0, AV_SOUTH)
 ]);
 
 /** Régimen del rotor a tope en el byte del snapshot (0..250; 255 es la marca de escape del binario). */

@@ -8,7 +8,20 @@ import { VEHICLE_TYPES, vehicleBase } from '../../../shared/vehicles.js';
 import { PLAYER_INPUT_BUTTONS } from '../../../shared/config.js';
 
 /** Qué agarra el conductor (asiento 0) de cada tipo: volante, manubrio o los mandos del helicóptero. */
-const KIND = Object.freeze({ hummer: 'wheel', moto: 'bar', bicycle: 'bar', helicopter: 'heli' });
+const KIND = Object.freeze({
+  hummer: 'wheel',
+  moto: 'bar',
+  bicycle: 'bar',
+  helicopter: 'heli',
+  taxi_co: 'wheel',
+  spark_gt: 'wheel',
+  tesla_m3: 'wheel',
+  suzuki_swift: 'wheel',
+  akt_nkd: 'bar',
+  suzuki_gixxer: 'bar',
+  suzuki_gsxr: 'bar',
+  bajaj_boxer: 'bar'
+});
 
 /**
  * Agarre del asiento: 'wheel' | 'bar' | 'heli' para el conductor; null para los pasajeros (llevan su arma) y lo que no

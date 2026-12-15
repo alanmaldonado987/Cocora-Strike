@@ -136,7 +136,7 @@ room.enableMapAhead();
 
 // Semilla del mapa de la próxima partida: el cliente arma ese mapa al cargar (no tiene que esperar la sala)
 app.get('/api/next-seed', (_req, res) => {
-  res.json({ seed: room.nextSeed });
+  res.json({ seed: room.nextSeed, mapId: room.nextMapId, timeOfDay: room.timeOfDay });
 });
 
 // Retraso del bucle de eventos (GC, disco, CPU que se lleva el navegador en el mismo portátil): /health?perf

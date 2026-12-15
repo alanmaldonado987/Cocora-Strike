@@ -8,17 +8,21 @@ import {
   TRANSPORT_AIRCRAFT_TYPES,
   PARACHUTE_CONFIG,
   SWIM_CONFIG,
-  generateCocoraMap,
+  generateMap,
+  isMaleconMapId,
+  sanitizeMapId,
+  sanitizeTimeOfDay,
   createRNG,
   GAME_PHASE,
   MOVE_MODE,
   PLAYER_STATE,
   attachPhysicsWorld,
   attachPhysicsWorldSteps,
-  generateCocoraMapSteps,
+  generateMapSteps,
   disposePhysicsWorld
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
+import { createBasculeControl } from '../../shared/map/maleconSouthLayout.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { isAlly } from '../../shared/teamMode.js';
 
@@ -63,6 +67,8 @@ export const lobbyMethods = {
         selfId: playerId,
         matchId: this.matchId,
         seed: this.seed,
+        mapId: this.mapId,
+        timeOfDay: this.timeOfDay,
         ...this.serializeWorldState(),
         storm: this.storm,
         plane: this.plane,
@@ -203,12 +209,13 @@ export const lobbyMethods = {
     if (humansLeft === 0) {
       this.resetToLobby(true);
     } else {
+      // (si se fue el último que jugaba o miraba, endMatchIfNoHumans y returnToLobbyIfUnwatched ya cerraron la partida)
       this.checkAutoLobbyStart();
       this.broadcastLobbyState();
     }
   },
 
-  configureBots({ botDifficulty, botCount, aircraftType } = {}) {
+  configureBots({ botDifficulty, botCount, aircraftType, mapId, timeOfDay } = {}) {
     if (this.phase !== GAME_PHASE.LOBBY) return;
     if (botDifficulty && BOT_DIFFICULTIES[botDifficulty]) {
       this.botDifficulty = botDifficulty;
@@ -219,6 +226,17 @@ export const lobbyMethods = {
     }
     if (aircraftType && TRANSPORT_AIRCRAFT_TYPES.includes(aircraftType)) {
       this.aircraftPreference = aircraftType;
+    }
+    if (mapId) {
+      const next = sanitizeMapId(mapId);
+      // Otro mapa: el que se preparaba por adelantado ya no sirve
+      if (next !== this.nextMapId) {
+        this.nextMapId = next;
+        if (this.mapAhead && this.phase !== GAME_PHASE.PLAYING) this.prepareNextMap();
+      }
+    }
+    if (timeOfDay) {
+      this.timeOfDay = sanitizeTimeOfDay(timeOfDay);
     }
     this.broadcastLobbyState();
   },
@@ -359,8 +377,9 @@ export const lobbyMethods = {
   /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
   pickNextSeed() {
     this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
-    // La malla de navegación de los bots se construye en otro hilo mientras la sala espera
-    this.navService?.request(this.nextSeed);
+    // La malla de navegación de los bots (la del mapa elegido: semilla + mapa) se construye en otro hilo mientras la
+    // sala espera
+    this.navService?.request(this.nextSeed, sanitizeMapId(this.nextMapId));
     if (this.mapAhead) this.prepareNextMap();
   },
 
@@ -371,13 +390,14 @@ export const lobbyMethods = {
    */
   prepareNextMap() {
     const seed = this.nextSeed;
+    const mapId = sanitizeMapId(this.nextMapId);
     this.discardMapJob(this.nextMap);
     // El mundo de colisión de la partida que acabó se suelta antes de armar el otro: nunca hay dos a la vez (la memoria de
     // Rapier crece y no vuelve). En la sala nadie hace consultas; el mapa en sí se conserva hasta empezar
     if (this.phase !== GAME_PHASE.PLAYING) disposePhysicsWorld(this.map);
-    const job = (this.nextMap = { seed, map: null, done: false, steps: null });
+    const job = (this.nextMap = { seed, mapId, map: null, done: false, steps: null });
     job.steps = (function* () {
-      const map = yield* generateCocoraMapSteps(seed);
+      const map = yield* generateMapSteps(seed, mapId);
       job.map = map;
       yield* attachPhysicsWorldSteps(map);
       job.done = true;
@@ -404,15 +424,15 @@ export const lobbyMethods = {
   },
 
   /** Mapa con física de esa semilla: el preparado en la sala (acabando lo que falte) o uno nuevo. */
-  takeNextMap(seed) {
+  takeNextMap(seed, mapId = 'cocora') {
     const job = this.nextMap;
     this.nextMap = null;
-    if (job?.seed === seed) {
+    if (job?.seed === seed && (job.mapId ?? 'cocora') === mapId) {
       while (!job.done) if (job.steps.next().done) break;
       if (job.done) return job.map;
     }
     this.discardMapJob(job);
-    const map = generateCocoraMap(seed);
+    const map = generateMap(seed, mapId);
     attachPhysicsWorld(map);
     return map;
   },
@@ -443,6 +463,8 @@ export const lobbyMethods = {
       botCount,
       botDifficulty: this.botDifficulty,
       aircraftType: this.aircraftPreference || 'auto',
+      mapId: this.nextMapId || 'cocora',
+      timeOfDay: this.timeOfDay || 'day',
       hostId: this.hostId,
       nextSeed: this.nextSeed,
       teamConfig: this.teamConfig,
@@ -454,16 +476,26 @@ export const lobbyMethods = {
    * Arranque común de la partida (Battle Royale y Equipos): fase, relojes y el mapa nuevo de la semilla elegida en la
    * sala (nextSeed), con su mundo de colisión, la malla de navegación pedida y el índice de puertas y ventanas.
    */
-  beginMatchMap() {
+  beginMatchMap({ mapId, timeOfDay } = {}) {
     this.phase = GAME_PHASE.PLAYING;
     this.lobbyCountdown = null;
     this.matchStartTime = Date.now();
     this.stormDamageAccum = 0;
     this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
-    this.navService?.request(this.seed);
+    // Mapa elegido en la sala (Cocora o el Gran Malecón) y hora del día; los bots navegan con la malla de ese mapa
+    // (si el mapa cambió después de pickNextSeed se pide aquí; mientras se construye usan su esquiva local)
+    this.mapId = sanitizeMapId(mapId ?? this.nextMapId);
+    this.timeOfDay = sanitizeTimeOfDay(timeOfDay ?? this.timeOfDay);
+    this.attractionClockSec = 0;
+    this.navService?.request(this.seed, this.mapId);
     disposePhysicsWorld(this.map);
-    this.map = this.takeNextMap(this.seed);
+    this.map = this.takeNextMap(this.seed, this.mapId);
+    // Puente levadizo abajo al empezar (el mapa pudo quedar armado de antes)
+    if (this.map?.southContext) this.map.southContext.bascule = createBasculeControl();
     this.syncMapInteractiveIndex();
+    this.resetMatchInteractState();
+    // Quien juega arma el mapa al empezar (cliente): todo espera a que avise (server/room/mapLoad.js)
+    this.beginMapLoadWait();
   },
 
   /**
@@ -477,11 +509,15 @@ export const lobbyMethods = {
       brokenWindows: this.serializeBrokenWindows(),
       houseDamage: this.serializeHouseDamage(),
       bridgeDamage: this.serializeBridgeDamage(),
+      // Gran Malecón: estructuras derribadas y estado de las atracciones
+      maleconDestroyed: this.serializeMaleconDestroyed(),
+      attractionState: this.serializeAttractionState(),
+      maleconFruits: this.serializeMaleconFruits(),
       wildlife: this.serializeWildlife()
     };
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, teams = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, mapId, timeOfDay, practice = false, teams = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
     // Los bailes de la sala no siguen en la partida
     for (const p of this.players.values()) {
@@ -522,7 +558,7 @@ export const lobbyMethods = {
       this._spawnOneBot();
     }
 
-    this.beginMatchMap();
+    this.beginMatchMap({ mapId, timeOfDay });
     const rng = createRNG(this.seed + 77);
     this.plane = this.createMatchPlane(rng);
 
@@ -588,6 +624,8 @@ export const lobbyMethods = {
     this.io.emit(S2C.GAME_STARTED, {
       matchId: this.nextMatchId(),
       seed: this.seed,
+      mapId: this.mapId,
+      timeOfDay: this.timeOfDay,
       plane: this.plane,
       storm: this.storm,
       ...this.serializeWorldState(),
@@ -618,6 +656,15 @@ export const lobbyMethods = {
       startZ = route.z - Math.sin(angle) * route.half;
       endX = route.x + Math.cos(angle) * route.half;
       endZ = route.z + Math.sin(angle) * route.half;
+    } else if (isMaleconMapId(this.map?.mapId)) {
+      // Vuelo diagonal sobre el sector independiente del Gran Malecón (ajustado a su worldHalf)
+      const reverse = rng() < 0.5;
+      const sDist = Math.round((this.map.worldHalf || 280) * 0.72);
+      const dir = reverse ? -1 : 1;
+      startX = dir * sDist;
+      startZ = dir * sDist;
+      endX = -dir * sDist;
+      endZ = -dir * sDist;
     } else {
       const startDist = 295;
       startX = Math.cos(angle) * startDist;
@@ -687,6 +734,7 @@ export const lobbyMethods = {
 
   resetToLobby(removeBots = false) {
     this.phase = GAME_PHASE.LOBBY;
+    this.mapLoadWait = null;
     this.clearTeamMatch?.();
     this.practice = false;
     this.removePracticeDummies?.();

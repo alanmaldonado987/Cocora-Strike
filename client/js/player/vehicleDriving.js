@@ -16,6 +16,24 @@ const SIM_STEP = 1 / 60;
 export const VEHICLE_CAM = Object.freeze({ dist: 7, pivotH: 2.1, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
 /** Altura de los ojos sentado, sobre los pies (asiento − SEATED_FEET_BELOW_SEAT); la de la pose sentada del soldado. */
 export const SEATED_EYE_HEIGHT = SEATED_EYE;
+/** Primera persona en un carro con techo: los ojos quedan al menos esto por debajo del techo (y bajan como mucho maxDrop). */
+export const CABIN_EYE = Object.freeze({ headroom: 0.3, maxDrop: 0.16 });
+
+/**
+ * Cuánto bajan los ojos (m) en primera persona en ese asiento: en los carros de techo bajo (el Tesla, el Swift) la
+ * altura de la pose sentada dejaba el techo pegado a la vista y medio parabrisas tapado. Solo la vista, no el disparo.
+ * @param {string | undefined} type
+ * @param {number} seat
+ */
+export function seatedEyeDrop(type, seat) {
+  const t = VEHICLE_TYPES[type];
+  const s = t?.seats[seat];
+  // Solo cabinas cerradas (carros civiles con piso y asientos de cabina); motos, bancas y torretas van al aire
+  if (!s || !(t.floorY != null || s.cabin)) return 0;
+  const eye = s.y - SEATED_FEET_BELOW_SEAT + SEATED_EYE;
+  // (eyeRoofY: techo de verdad por dentro, cuando height cuenta algo encima, como el letrero del taxi)
+  return Math.max(0, Math.min(CABIN_EYE.maxDrop, eye - ((t.eyeRoofY ?? t.height) - CABIN_EYE.headroom)));
+}
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -346,8 +364,19 @@ export const vehicleDrivingMethods = {
       const boarding = !this.vehicleId;
       this.vehicleId = me.vehicleId;
       this.seat = me.seat ?? 0;
-      // Subir a un asiento sin arma: la recarga que sonaba se corta
-      if (boarding && !this.seatIsArmed?.()) this.audio?.cancelReload?.();
+      // Subir a un asiento: iniciar secuencia fluida de entrada (0.6 s) desde la posición junto a la puerta hacia el asiento
+      if (boarding) {
+        this._vehMountAnim = {
+          active: true,
+          mode: 'enter',
+          startAt: performance.now(),
+          durMs: 600,
+          fromX: this.x,
+          fromY: this.y,
+          fromZ: this.z
+        };
+        if (!this.seatIsArmed?.()) this.audio?.cancelReload?.();
+      }
       if (this.seat !== 0) this.vehiclePred = null;
       else if (vehRow && (changed || !this.vehiclePred)) {
         this.vehiclePred = vehicleStateFromRow(vehRow, createVehicleState(vehRow.type, vehRow.x, vehRow.y, vehRow.z, vehRow.heading));
@@ -355,6 +384,16 @@ export const vehicleDrivingMethods = {
       }
       if (changed) this.lastMouseLookAt = 0; // la cámara se alinea con el rumbo en cuanto arranca
     } else if (this.vehicleId) {
+      // Secuencia fluida de salida (0.45 s) desde el asiento hacia afuera de la puerta
+      this._vehMountAnim = {
+        active: true,
+        mode: 'exit',
+        startAt: performance.now(),
+        durMs: 450,
+        fromX: this.x,
+        fromY: this.y,
+        fromZ: this.z
+      };
       this.vehicleId = null;
       this.seat = -1;
       this.vehicleAmmo = null;

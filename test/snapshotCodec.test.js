@@ -43,6 +43,7 @@ function fullPlayer(id, overrides = {}) {
     drone: false,
     healEnd: 'done#2',
     ads: true,
+    cover: 0, // cobertura empaquetada (shared/physics/cover.js)
     ...overrides
   };
 }

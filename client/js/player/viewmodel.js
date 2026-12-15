@@ -43,6 +43,7 @@ import { driveKindFor } from '../world/vehicleControls.js';
 import { fpThrowMethods } from './fpThrow.js';
 import { setClaymoreLegs } from '../world/explosiveModels.js';
 import { fpDriveMethods } from './fpDrive.js';
+import { fpSwimMethods } from './fpSwim.js';
 import { fpHealMethods } from './fpHeal.js';
 import { healMaterials } from './healProps.js';
 import { fpMountMethods } from './fpMount.js';
@@ -1023,7 +1024,7 @@ export class FirstPersonWeaponRig {
    * @param {number} now
    */
   watchView(info, now) {
-    const expected = info.visible && !info.driving && !info.mount && !info.drone && !info.swimming && !this._driveArmsShown &&
+    const expected = info.visible && !info.driving && !info.mount && !info.drone && !info.swimming && !this._driveArmsShown && !this._swimShown &&
       (info.state === PLAYER_STATE.GROUND || info.seatedArmed) && !this.scopeOverlay && !this.healHide && !this.interactHide;
     if (!expected) {
       this._vmBadSince = -1;
@@ -1867,6 +1868,8 @@ export class FirstPersonWeaponRig {
       if (!this.solvePackMount(dt, info)) this.hideDrive();
       return;
     }
+    // Nadando (y trepando para salir del agua): sin arma, brazadas con los brazos del pack (fpSwim.js)
+    if (this.stepSwim(dt, info)) return;
     // Conduciendo: sin arma, las dos manos en el volante, el manubrio o los mandos del helicóptero (fpDrive.js, brazos
     // del pack con la ropa del personaje); los del soldado solo si arms.glb no cargó
     if (info.visible && info.driving) {
@@ -2937,7 +2940,7 @@ export class FirstPersonWeaponRig {
   render(renderer) {
     this._renderer = renderer; // para precompilar los packs al cargarlos (ensurePack)
     // Conduciendo el arma no está (pivot oculto) pero las manos sí, en el volante
-    if (!this.pivot.visible && !this._driveArmsShown) return;
+    if (!this.pivot.visible && !this._driveArmsShown && !this._swimShown) return;
     this.ensureAspect(renderer);
     this.updateNearPlane();
     const prevAutoClear = renderer.autoClear;
@@ -3035,8 +3038,8 @@ export const viewmodelMethods = {
       if (this._spec?.fpVisible) this.fpRig.render(renderer);
       return;
     }
-    // Nadando el arma va guardada: no se dibuja en primera persona
-    if (this.viewMode === 'first' && this.state !== PLAYER_STATE.PLANE && !this.isSwimming) {
+    // Nadando el arma va guardada: en primera persona solo los brazos de nadar (fpSwim.js)
+    if (this.viewMode === 'first' && this.state !== PLAYER_STATE.PLANE && (!this.isSwimming || this.fpRig.swimArmsShown())) {
       this.fpRig.render(renderer);
     }
   }
@@ -3046,6 +3049,8 @@ export const viewmodelMethods = {
 Object.assign(FirstPersonWeaponRig.prototype, fpThrowMethods);
 // Manos en los mandos de los vehículos (fpDrive.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpDriveMethods);
+// Brazadas al nadar y manos en la orilla al salir del agua (fpSwim.js)
+Object.assign(FirstPersonWeaponRig.prototype, fpSwimMethods);
 // Curarse: venda y botiquín (fpHeal.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpHealMethods);
 // Manos en las empuñaduras de la M2 emplazada (fpMount.js)

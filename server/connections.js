@@ -221,6 +221,8 @@ export function attachConnections(io, room, {
       if (typeof ack === 'function' && limiter.allow(C2S.ALIVE)) ack();
     });
     play(C2S.WORLD_RESYNC, (id) => room.requestKeyframe(id));
+    play(C2S.MAP_LOADING, (id) => room.handleMapLoading(id));
+    play(C2S.MAP_READY, (id) => room.handleMapReady(id));
 
     host(C2S.CONFIGURE_BOTS, (cfg) => room.configureBots(cfg));
     host(C2S.ADD_BOT, () => room.addBot());
@@ -261,6 +263,14 @@ export function attachConnections(io, room, {
     play(C2S.PLAYER_FORFEIT, (id) => room.handleForfeit(id));
     // Práctica: traer los muñecos de tiro delante del jugador
     play(C2S.PRACTICE_DUMMIES_HERE, (id) => room.handlePracticeDummiesHere(id));
+    // Atracciones del Gran Malecón (puertas de las cabinas de la rueda), hora del día y consola de desarrollo (práctica)
+    play(C2S.PLAYER_INTERACT_ATTRACTION, (id, data) => room.handleInteractAttraction(id, data));
+    play(C2S.PICK_FRUIT, (id, { treeId }) => room.handlePickFruit(id, treeId));
+    play(C2S.SET_TIME_OF_DAY, (id, { timeOfDay }) => {
+      if (room.isHost(id) || room.practice) room.setTimeOfDay(timeOfDay);
+    });
+    play(C2S.DEV_SPAWN_VEHICLE, (id, data) => room.handleDevSpawnVehicle(id, data?.type, data?.ride === true));
+    play(C2S.DEV_TELEPORT, (id, data) => room.handleDevTeleport(id, data?.x, data?.z));
     // Gestos (bailes): empezar uno o cortarlo
     play(C2S.PLAYER_PING, (id, data) => room.handlePing(id, data));
     play(C2S.PLAYER_EMOTE, (id, data) => room.handleEmote(id, data?.id ?? null, data?.seq));

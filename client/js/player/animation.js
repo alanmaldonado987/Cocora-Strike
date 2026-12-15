@@ -525,7 +525,7 @@ export function createAvatarAnimator(rig) {
       damp(pelvisGroup.rotation.z || 0, 0, speed, dt)
     );
 
-    if (moveMode === MOVE_MODE.VAULT) {
+    if (moveMode === MOVE_MODE.VAULT || moveMode === MOVE_MODE.VAULT_CLIMB || moveMode === MOVE_MODE.VAULT_HOOD || moveMode === MOVE_MODE.VAULT_WINDOW) {
       // Animación v2 ('vault'): pierna derecha flexionada sobre el obstáculo, pierna izquierda impulsando,
       // torso inclinado lateralmente y mano izquierda apoyada al frente mediante IK de 2 huesos.
       pelvisGroup.position.y = damp(pelvisGroup.position.y, 0.92, 18, dt);

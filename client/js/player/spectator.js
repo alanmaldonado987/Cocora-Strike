@@ -277,7 +277,7 @@ export const spectatorMethods = {
       const ml = Math.hypot(mx, my, mz);
       if (ml > 0) s.free.addScaledVector(_pos.set(mx / ml, my / ml, mz / ml), speed);
       // Dentro del mapa y nunca bajo el suelo
-      const lim = WORLD_HALF - 2;
+      const lim = (mapData?.worldHalf ?? WORLD_HALF) - 2;
       s.free.x = Math.max(-lim, Math.min(lim, s.free.x));
       s.free.z = Math.max(-lim, Math.min(lim, s.free.z));
       const ground = mapData?.getTerrainHeightAt ? mapData.getTerrainHeightAt(s.free.x, s.free.z) : -Infinity;

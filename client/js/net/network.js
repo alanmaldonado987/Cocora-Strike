@@ -22,6 +22,7 @@ import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity,
 import { syncAvatarLod, soldierPixels, prepareAvatarLods } from '../player/avatarLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
+import { rayHitsBody, hitboxPoseOf } from '/shared/hitbox.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
@@ -34,6 +35,7 @@ const _lodFrustum = new Frustum();
 const _lodProjView = new Matrix4();
 const _lodSphere = new Sphere(undefined, AVATAR_CULL_RADIUS);
 const _plateWorldPos = new Vector3();
+const _aimBody = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
 /** ms de creación de avatares por instantánea (el primero siempre entra): ~2-4 avatares; el resto, en las siguientes. */
 export const AVATAR_CREATE_BUDGET_MS = 10;
 /** Paquetes de entrada como máximo por envío (12 pasos cada uno): 3 cubren de sobra un fotograma de 0.25 s. */
@@ -380,6 +382,9 @@ export class NetworkManager {
     s.on(S2C.TEAM_REVIVE_STATE, (data) => {
       this.callbacks.onTeamReviveState?.(data);
     });
+    s.on(S2C.TEAM_DOWNED, (data) => {
+      this.callbacks.onTeamDowned?.(data);
+    });
     s.on(S2C.TEAM_REVIVED, (data) => {
       this.callbacks.onTeamRevived?.(data);
     });
@@ -536,6 +541,7 @@ export class NetworkManager {
       // (applySampledPose), no de lo último recibido: así empieza y acaba a la vez que su posición dibujada, en el mismo
       // instante al que el servidor rebobina su caja de impacto acercada (shared/revive.js)
       entry.team = pData.team || null;
+      entry.downed = pData.downed || 0; // abatido (modo Equipos)
       if (entry.reviving === undefined) applyRemoteReviveDrawn(entry, pData);
       // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
       if (pData.healingItem) {
@@ -813,6 +819,7 @@ export class NetworkManager {
       entry.avatar.setAds?.(Boolean(entry.ads)); // apuntando con la mira: el arma a la cara (tpCarry.js)
       // Reanimando: las manos al pecho del compañero caído y el cuerpo hacia él (soldierAvatar.setReviveTarget)
       syncReviveTarget(entry.avatar, revivingPose, revivingPose ? this.reviveTargetEntry(entry.revivingId) : null);
+      entry.avatar.setDowned?.(entry.downed > 0);
       entry.avatar.animate(
         animPhaseToRender,
         entry.state,
@@ -897,6 +904,32 @@ export class NetworkManager {
     // Vehículos: no se atraviesan a pie
     this.vehicleView?.pushBodyProxies(this._remoteEntityBuffer);
     return this._remoteEntityBuffer;
+  }
+
+  /**
+   * A cuántos metros de la cámara está lo que hay bajo la cruz: el jugador (su cuerpo como se dibuja: shared/hitbox.js) o el
+   * vehículo más cercano en esa línea, o `maxDist`. En tercera persona la bala sale del arma, no de la cámara: tiene que ir a
+   * ese punto. Antes iba a la pared o al cerro de detrás y, de camino, pasaba al lado de quien se tenía en la mira.
+   * @param {{ x: number, y: number, z: number }} origin
+   * @param {{ x: number, y: number, z: number }} dir
+   * @param {number} maxDist
+   * @param {string | null} [ownVehicleId] el que lleva uno mismo no cuenta
+   */
+  aimDistance(origin, dir, maxDist, ownVehicleId = null) {
+    let best = maxDist;
+    for (const e of this.remotePlayers.values()) {
+      if (!e.alive || !e.avatar || e.state === PLAYER_STATE.PLANE) continue;
+      const root = e.avatar.root;
+      _aimBody.x = root.position.x;
+      _aimBody.y = root.position.y;
+      _aimBody.z = root.position.z;
+      _aimBody.yaw = root.rotation.y;
+      _aimBody.pitch = e.pitch || 0;
+      _aimBody.pose = hitboxPoseOf(e);
+      const hit = rayHitsBody(origin, dir, _aimBody, best);
+      if (hit && hit.dist < best) best = hit.dist;
+    }
+    return this.vehicleView?.aimDistance?.(origin, dir, best, ownVehicleId) ?? best;
   }
 
   clearRemoteAvatars() {

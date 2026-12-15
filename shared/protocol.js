@@ -136,7 +136,8 @@ export const S2C = Object.freeze({
   TEAM_REVIVED: 'team_revived',
   // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
   RESURGENCE_STATE: 'resurgence_state',
-  RESURGENCE_RESPAWN: 'resurgence_respawn'
+  RESURGENCE_RESPAWN: 'resurgence_respawn',
+  TEAM_DOWNED: 'team_downed'
 });
 
 /**

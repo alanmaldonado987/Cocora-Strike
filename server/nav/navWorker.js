@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { init as initRecast, exportNavMesh } from '@recast-navigation/core';
 import { generateTiledNavMesh } from '@recast-navigation/generators';
-import { generateCocoraMap, initPhysicsEngine } from '../../shared/mapData.js';
+import { generateMap, initPhysicsEngine } from '../../shared/mapData.js';
 import { buildNavGeometry, buildNavConfig } from './navGeometry.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -22,19 +22,19 @@ function ensureReady() {
   return ready;
 }
 
-parentPort.on('message', async ({ seed }) => {
+parentPort.on('message', async ({ key, seed, mapId }) => {
   const t0 = performance.now();
   try {
     await ensureReady();
-    const map = generateCocoraMap(seed);
+    const map = generateMap(seed, mapId);
     const geo = buildNavGeometry(map);
     const result = generateTiledNavMesh(geo.positions, geo.indices, buildNavConfig());
     if (!result.success) throw new Error(result.error || 'Recast no generó la malla');
     // Copia propia: el resultado puede ser una vista de la memoria WASM (no se debe transferir)
     const data = exportNavMesh(result.navMesh).slice();
     result.navMesh.destroy();
-    parentPort.postMessage({ seed, data, ms: performance.now() - t0, stats: geo.stats }, [data.buffer]);
+    parentPort.postMessage({ key, seed, mapId, data, ms: performance.now() - t0, stats: geo.stats }, [data.buffer]);
   } catch (err) {
-    parentPort.postMessage({ seed, error: String(err?.message || err) });
+    parentPort.postMessage({ key, seed, mapId, error: String(err?.message || err) });
   }
 });

@@ -85,7 +85,7 @@ export function teamWeaponLabel(mode) {
   if (mode === 'loot') return 'Las del mapa (botín)';
   if (mode === 'all') return 'Arsenal completo';
   if (mode === 'fists') return 'Solo machete';
-  return `Solo ${WEAPONS[mode]?.label || mode}`;
+  return `Solo ${WEAPONS[mode]?.label || WEAPONS[mode]?.name || mode}`;
 }
 
 export const DEFAULT_TEAM_CONFIG = Object.freeze({

@@ -618,7 +618,8 @@ export const combatMethods = {
 
       // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
       // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
-      if (tm) this.onTeamDeath(victim);
+      if (tm?.kind === 'resurgence') this.onResurgenceDeath(victim, attacker, sourceName);
+      else if (tm) this.onTeamDeath(victim);
       else if (!(sourceName === 'quit' && wasInPlane)) {
         this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
       }
@@ -690,7 +691,8 @@ export const combatMethods = {
     const humans = this.matchHumans();
     if (this.teamMatch) {
       if (humans.some((p) => !p.leftMatch)) return false;
-      this.finishTeamMatch();
+      if (this.teamMatch.kind === 'resurgence') this.finishResurgence();
+      else this.finishTeamMatch();
       return true;
     }
     if (humans.some((p) => p.alive)) return false;

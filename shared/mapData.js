@@ -4,6 +4,7 @@
 // - math.js     RNG determinista, ruido y conversión rejilla/mundo
 // - spatial.js  índices espaciales
 // - mapGen.js   generación procedural del Valle del Cocora
+// - map/mapRegistry.js  mapas por (semilla, mapId): el valle y los escenarios del modo Resurgimiento
 // - protocol.js nombres de mensajes de red y cuantización
 // - weapons.js  registro maestro de armas (inventario inicial y serialización)
 // - physics/collision.js  agua/nado, colisión deslizante, separación y física simple
@@ -16,6 +17,7 @@ export * from './config.js';
 export * from './math.js';
 export * from './spatial.js';
 export * from './mapGen.js';
+export * from './map/mapRegistry.js';
 export * from './protocol.js';
 export * from './weapons.js';
 export * from './sights.js';

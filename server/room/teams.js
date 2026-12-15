@@ -175,38 +175,7 @@ export const teamsMethods = {
   startTeamMatch() {
     if (this.phase === GAME_PHASE.PLAYING) return;
     const cfg = (this.teamConfig = sanitizeTeamConfig(this.teamConfig || DEFAULT_TEAM_CONFIG));
-    this.practice = false;
-    this.removePracticeDummies?.();
-    this.botDifficulty = cfg.botDifficulty;
-    for (const [id, p] of this.players.entries()) if (p.isBot) this.players.delete(id);
-
-    const humans = this.teamHumans();
-    for (const p of humans) {
-      p.spectating = false;
-      p.team = p.teamPref || null;
-    }
-    const count = assignMissingTeams(humans);
-    if (cfg.fillBots) {
-      for (const t of TEAM_IDS) {
-        for (let n = count[t]; n < cfg.teamSize; n++) {
-          if (this.countBots() >= MAX_TEAM_BOTS) break;
-          const bot = this._spawnOneBot({ ignoreCap: true });
-          if (!bot) break;
-          bot.team = t;
-          bot.teamBot = true;
-        }
-      }
-    }
-    // Sin rivales (nadie en un bando) no hay partida: un bot hace de rival
-    for (const t of TEAM_IDS) {
-      if (!Array.from(this.players.values()).some((p) => p.team === t)) {
-        const bot = this._spawnOneBot({ ignoreCap: true });
-        if (bot) {
-          bot.team = t;
-          bot.teamBot = true;
-        }
-      }
-    }
+    this.prepareTeamRoster(cfg, MAX_TEAM_BOTS);
 
     this.beginMatchMap();
     this.plane = null;
@@ -227,6 +196,97 @@ export const teamsMethods = {
       roundRng: createRNG(this.seed + 7)
     };
     this.startTeamRound();
+  },
+
+  /**
+   * Bandos al empezar una partida por equipos (Equipos y Resurgimiento): fuera los bots anteriores, cada humano en el
+   * bando que eligió (o el que le toque), los huecos con bots hasta cfg.teamSize (si cfg.fillBots, como mucho maxBots)
+   * y, si un bando quedó vacío, un bot de rival.
+   * @param {{ botDifficulty: string, fillBots: boolean, teamSize: number }} cfg
+   * @param {number} maxBots
+   */
+  prepareTeamRoster(cfg, maxBots) {
+    this.practice = false;
+    this.removePracticeDummies?.();
+    this.botDifficulty = cfg.botDifficulty;
+    for (const [id, p] of this.players.entries()) if (p.isBot) this.players.delete(id);
+
+    const humans = this.teamHumans();
+    for (const p of humans) {
+      p.spectating = false;
+      p.team = p.teamPref || null;
+    }
+    const count = assignMissingTeams(humans);
+    const addBot = (t) => {
+      const bot = this._spawnOneBot({ ignoreCap: true });
+      if (!bot) return false;
+      bot.team = t;
+      bot.teamBot = true;
+      return true;
+    };
+    if (cfg.fillBots) {
+      for (const t of TEAM_IDS) {
+        for (let n = count[t]; n < cfg.teamSize; n++) {
+          if (this.countBots() >= maxBots || !addBot(t)) break;
+        }
+      }
+    }
+    // Sin rivales (nadie en un bando) no hay partida: un bot hace de rival
+    for (const t of TEAM_IDS) {
+      if (!Array.from(this.players.values()).some((p) => p.team === t)) addBot(t);
+    }
+  },
+
+  /**
+   * Cada participante de cada bando, en su base (teamSpawnSlots), con resetForTeamRound; `after(p)` por cada uno.
+   * Quien salió a la sala abandonó y no vuelve.
+   * @param {{ A: { x: number, z: number }, B: { x: number, z: number } }} bases
+   * @param {(p: any) => void} [after]
+   */
+  placeTeamsAtBases(bases, after) {
+    for (const t of TEAM_IDS) {
+      const members = Array.from(this.players.values()).filter((p) => p.team === t && !p.isDummy && !p.leftMatch);
+      const slots = teamSpawnSlots(bases[t], bases[t === 'A' ? 'B' : 'A'], members.length);
+      members.forEach((p, i) => {
+        this.resetForTeamRound(p, slots[i]);
+        after?.(p);
+      });
+    }
+  },
+
+  /** Avisa a todos que empieza (la ronda o la partida): el mismo estado del mundo que una partida normal. */
+  emitTeamGameStarted() {
+    this.tickEncoder?.reset();
+    this.sendSelfStates({ force: true });
+    this.io.emit(S2C.GAME_STARTED, {
+      matchId: this.nextMatchId(),
+      seed: this.seed,
+      mapId: this.mapId,
+      plane: this.plane,
+      storm: this.storm,
+      ...this.serializeWorldState(),
+      players: this.serializePlayers(),
+      botDifficulty: this.botDifficulty,
+      practice: false,
+      teams: this.serializeTeamMatch(),
+      // Inventario completo al aparecer (el snapshot solo dice qué armas hay, no sus cargadores)
+      practiceLoadouts: this.practiceLoadouts()
+    });
+  },
+
+  /** Clasificación final por bandos: el ganador primero (o todos primeros si empatan), y dentro, por bajas. */
+  teamRanking(winner) {
+    return Array.from(this.players.values())
+      .filter((p) => !p.isDummy && isTeamId(p.team))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        isBot: p.isBot,
+        kills: p.kills,
+        team: p.team,
+        placement: winner ? (p.team === winner ? 1 : 2) : 1
+      }))
+      .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
   },
 
   countBots() {
@@ -292,40 +352,20 @@ export const teamsMethods = {
     assignMissingTeams(Array.from(this.players.values()).filter((p) => !p.isDummy));
 
     let seat = 0;
-    for (const t of TEAM_IDS) {
-      // Quien salió a la sala abandonó: no vuelve en las rondas siguientes
-      const members = Array.from(this.players.values()).filter((p) => p.team === t && !p.isDummy && !p.leftMatch);
-      const slots = teamSpawnSlots(tm.bases[t], tm.bases[t === 'A' ? 'B' : 'A'], members.length);
-      members.forEach((p, i) => {
-        this.resetForTeamRound(p, slots[i]);
-        if (!this.plane) return;
-        this.boardPlane(p, seat++);
-        // Los bots saltan en la mitad central del vuelo, para caer cerca de la zona
-        if (p.isBot && p.ai) p.ai.jumpDelay = this.plane.maxDuration * (0.3 + tm.roundRng() * 0.4);
-      });
-    }
-
-    this.tickEncoder?.reset();
-    this.sendSelfStates({ force: true });
-    this.io.emit(S2C.GAME_STARTED, {
-      matchId: this.nextMatchId(),
-      seed: this.seed,
-      plane: this.plane,
-      storm: this.storm,
-      ...this.serializeWorldState(),
-      players: this.serializePlayers(),
-      botDifficulty: this.botDifficulty,
-      practice: false,
-      teams: this.serializeTeamMatch(),
-      // Inventario completo al aparecer (el snapshot solo dice qué armas hay, no sus cargadores)
-      practiceLoadouts: this.practiceLoadouts()
+    this.placeTeamsAtBases(tm.bases, (p) => {
+      if (!this.plane) return;
+      this.boardPlane(p, seat++);
+      // Los bots saltan en la mitad central del vuelo, para caer cerca de la zona
+      if (p.isBot && p.ai) p.ai.jumpDelay = this.plane.maxDuration * (0.3 + tm.roundRng() * 0.4);
     });
+    this.emitTeamGameStarted();
   },
 
   /** Resumen del modo para el cliente (marcador, ronda, bandos y opciones). */
   serializeTeamMatch() {
     const tm = this.teamMatch;
     if (!tm) return null;
+    if (tm.kind === 'resurgence') return this.serializeResurgence();
     return {
       round: tm.round,
       score: { ...tm.score },
@@ -470,6 +510,10 @@ export const teamsMethods = {
   updateTeamMatch(dt, now) {
     const tm = this.teamMatch;
     if (!tm) return;
+    if (tm.kind === 'resurgence') {
+      this.updateResurgence(dt, now);
+      return;
+    }
     if (tm.roundState === TEAM_ROUND_STATE.INTERMISSION) {
       if (now >= tm.intermissionUntil) {
         const cfg = tm.config;
@@ -509,6 +553,7 @@ export const teamsMethods = {
   /** Comprueba si un bando se quedó sin nadie en pie (fin de la ronda). */
   checkTeamRound() {
     const tm = this.teamMatch;
+    if (tm?.kind === 'resurgence') return; // se reaparece: la partida acaba por tiempo
     if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING || this.phase !== GAME_PHASE.PLAYING) return;
     const alive = { A: 0, B: 0 };
     for (const p of this.players.values()) {
@@ -547,17 +592,7 @@ export const teamsMethods = {
   finishTeamMatch() {
     const tm = this.teamMatch;
     const winner = tm.score.A === tm.score.B ? null : tm.score.A > tm.score.B ? 'A' : 'B';
-    const ranking = Array.from(this.players.values())
-      .filter((p) => !p.isDummy && isTeamId(p.team))
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        isBot: p.isBot,
-        kills: p.kills,
-        team: p.team,
-        placement: winner ? (p.team === winner ? 1 : 2) : 1
-      }))
-      .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
+    const ranking = this.teamRanking(winner);
     const best = ranking.find((r) => r.team === winner) || ranking[0] || null;
     this.announceGameOver({
       winnerId: best ? best.id : null,

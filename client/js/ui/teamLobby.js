@@ -1,5 +1,6 @@
 // client/js/ui/teamLobby.js
-// Panel del modo Equipos en la sala: tamaño (2 vs 2, 4 vs 4 o personalizada), los dos bandos con sus jugadores
+// Panel del modo Equipos (y, con mode 'resurgence', del modo Resurgimiento: las mismas columnas de bandos con otras
+// opciones; shared/resurgenceMode.js) en la sala: tamaño (2 vs 2, 4 vs 4 o personalizada), los dos bandos con sus jugadores
 // (cada uno elige el suyo; el anfitrión puede mover a los demás) y las opciones de la partida, que solo cambia el
 // anfitrión. Los bandos pueden quedar disparejos; los huecos se rellenan con bots si la opción está activa.
 
@@ -22,6 +23,14 @@ import {
   teamWeaponLabel
 } from '/shared/teamMode.js';
 import { escapeHtml } from './elements.js';
+import { resurgenceMapCards } from './resurgenceText.js';
+import {
+  RESURGENCE_TEAM_SIZES,
+  RESURGENCE_DURATIONS,
+  RESURGENCE_WEAPON_MODES,
+  RESURGENCE_MAP_IDS,
+  DEFAULT_RESURGENCE_CONFIG
+} from '/shared/resurgenceMode.js';
 
 const DIFFICULTY_LABEL = { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' };
 
@@ -51,15 +60,30 @@ const FIELDS = [
   { key: 'wildlife', group: 'bots', label: 'Fauna (osos, jaguares)', bool: true }
 ];
 
+/** Opciones del modo Resurgimiento. */
+const RESURGENCE_FIELDS = [
+  { key: 'teamSize', group: 'match', label: 'Tamaño de cada escuadra', values: RESURGENCE_TEAM_SIZES, text: (v) => `${v} por escuadra` },
+  { key: 'durationSec', group: 'match', label: 'Duración', values: RESURGENCE_DURATIONS, text: fmtTime },
+  { key: 'weapons', group: 'match', label: 'Arma inicial', values: RESURGENCE_WEAPON_MODES, text: teamWeaponLabel },
+  { key: 'fillBots', group: 'bots', label: 'Rellenar con bots', bool: true },
+  { key: 'botDifficulty', group: 'bots', label: 'Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' }
+];
+
 /**
- * @param {{ root: HTMLElement, net: object, audio: object, getSelfId: () => string|null }} deps
+ * @param {{ root: HTMLElement, net: object, audio: object, getSelfId: () => string|null, mode?: 'teams'|'resurgence' }} deps
  */
-export function createTeamLobby({ root, net, audio, getSelfId }) {
+export function createTeamLobby({ root, net, audio, getSelfId, mode = 'teams' }) {
+  const resurgence = mode === 'resurgence';
+  const fieldList = resurgence ? RESURGENCE_FIELDS : FIELDS;
+  const groups = resurgence ? { match: 'Partida', bots: 'Bots' } : GROUPS;
+  const defaults = resurgence ? DEFAULT_RESURGENCE_CONFIG : DEFAULT_TEAM_CONFIG;
+  const noun = resurgence ? 'Escuadra' : 'Equipo';
   let state = null; // último LOBBY_STATE
-  let config = { ...DEFAULT_TEAM_CONFIG };
+  let config = { ...defaults };
   const isHost = () => Boolean(state?.hostId) && state.hostId === getSelfId();
 
   root.innerHTML = `
+    <section class="tm-maps-wrap hidden"><h3>Mapa</h3><div class="tm-maps" role="radiogroup" aria-label="Mapa"></div></section>
     <div class="tm-presets" role="group" aria-label="Tamaño de los equipos"></div>
     <div class="tm-columns">
       <section class="tm-col" data-team="A"></section>
@@ -69,6 +93,8 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
     <div class="tm-config"></div>
     <p class="tm-note lb-drawer-note"></p>`;
   const presetsEl = root.querySelector('.tm-presets');
+  const mapsWrap = root.querySelector('.tm-maps-wrap');
+  const mapsEl = root.querySelector('.tm-maps');
   const configEl = root.querySelector('.tm-config');
   const noteEl = root.querySelector('.tm-note');
   const cols = {
@@ -80,7 +106,8 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
   function sendConfig(patch) {
     audio?.init?.();
     config = { ...config, ...patch };
-    net.setTeamConfig(config);
+    if (resurgence) net.setResurgenceConfig(config);
+    else net.setTeamConfig(config);
   }
 
   // ---- Clics: elegir bando, mover jugadores (anfitrión), tamaño ----
@@ -92,6 +119,7 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
     const team = btn.dataset.team || null;
     if (btn.dataset.act === 'join') net.setTeam(team);
     else if (btn.dataset.act === 'move' && isHost()) net.moveToTeam(btn.dataset.id, team);
+    else if (btn.dataset.act === 'map' && isHost()) sendConfig({ mapId: btn.dataset.map });
     else if (btn.dataset.act === 'preset' && isHost()) {
       const preset = btn.dataset.preset;
       const size = TEAM_PRESETS[preset].teamSize ?? config.teamSize;
@@ -113,7 +141,7 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
     const moves = host && !self
       ? ['A', 'B']
           .filter((t) => t !== p.team)
-          .map((t) => `<button type="button" class="chip-btn tm-move" data-act="move" data-team="${t}" data-id="${escapeHtml(p.id)}" title="Pasar a ${escapeHtml(p.name)} al equipo ${TEAMS[t].label}" style="--tm-c:${TEAMS[t].color}">→ ${TEAMS[t].label}</button>`)
+          .map((t) => `<button type="button" class="chip-btn tm-move" data-act="move" data-team="${t}" data-id="${escapeHtml(p.id)}" title="Pasar a ${escapeHtml(p.name)} a la ${noun.toLowerCase()} ${TEAMS[t].label}" style="--tm-c:${TEAMS[t].color}">→ ${TEAMS[t].label}</button>`)
           .join('')
       : '';
     return `<li class="player-chip tm-player${self ? ' tm-self' : ''}">
@@ -133,7 +161,7 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
         ? ''
         : `<button type="button" class="tm-join" data-act="join" data-team="${team || ''}">${team ? 'Unirme' : 'Sin bando'}</button>`;
     const title = team
-      ? `<span class="tm-dot" style="background:${TEAMS[team].color}"></span>Equipo ${TEAMS[team].label}`
+      ? `<span class="tm-dot" style="background:${TEAMS[team].color}"></span>${noun} ${TEAMS[team].label}`
       : 'Sin bando';
     const count = team ? `<span class="tm-count">${players.length}/${size}</span>` : '';
     el.style.setProperty('--tm-c', team ? TEAMS[team].color : '#64748b');
@@ -145,8 +173,21 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
       ${joinBtn}`;
   }
 
+  /** Selector de mapa (Resurgimiento): una tarjeta por escenario; el anfitrión elige, los demás ven cuál va. */
+  function renderMaps(host) {
+    mapsWrap.classList.toggle('hidden', !resurgence);
+    if (!resurgence) return;
+    mapsEl.innerHTML = resurgenceMapCards(RESURGENCE_MAP_IDS, config.mapId, host)
+      .map((c) => `<button type="button" class="tm-map${c.selected ? ' selected' : ''}" data-act="map" data-map="${escapeHtml(c.id)}" role="radio" aria-checked="${c.selected}"${c.disabled ? ' disabled' : ''}>
+        ${c.thumb ? `<img src="${escapeHtml(c.thumb)}" alt="" loading="lazy">` : '<span class="tm-map-noimg"></span>'}
+        <span class="tm-map-name">${escapeHtml(c.label)}</span>
+        ${c.blurb ? `<span class="tm-map-blurb">${escapeHtml(c.blurb)}</span>` : ''}
+      </button>`)
+      .join('');
+  }
+
   function renderConfig(host) {
-    const fields = FIELDS.map((f) => {
+    const fields = fieldList.map((f) => {
       const disabled = !host || (f.dependsOn && !config[f.dependsOn]);
       const options = f.bool
         ? [true, false].map((v) => `<option value="${v}"${config[f.key] === v ? ' selected' : ''}>${v ? 'Sí' : 'No'}</option>`).join('')
@@ -155,14 +196,14 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
         <select data-key="${f.key}" aria-label="${f.label}"${f.bool ? ' data-bool="1"' : ''}${disabled ? ' disabled' : ''}>${options}</select></div>`;
       return { group: f.group, html };
     });
-    if (config.preset === 'custom') {
+    if (!resurgence && config.preset === 'custom') {
       const sizes = Array.from({ length: TEAM_SIZE_MAX }, (_, i) => i + 1)
         .map((n) => `<option value="${n}"${config.teamSize === n ? ' selected' : ''}>${n} por equipo</option>`)
         .join('');
       fields.unshift({ group: 'match', html: `<div class="config-field"><label>Tamaño de cada equipo</label>
         <select data-key="teamSize" aria-label="Tamaño de cada equipo"${host ? '' : ' disabled'}>${sizes}</select></div>` });
     }
-    configEl.innerHTML = Object.entries(GROUPS)
+    configEl.innerHTML = Object.entries(groups)
       .map(([id, title]) => `<section class="tm-group"><h3>${title}</h3>${fields.filter((f) => f.group === id).map((f) => f.html).join('')}</section>`)
       .join('');
   }
@@ -170,21 +211,26 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
   /** Redibuja con el estado de la sala (lista de jugadores, bandos, anfitrión y opciones). */
   function render(data) {
     state = data;
-    if (data.teamConfig) config = { ...DEFAULT_TEAM_CONFIG, ...data.teamConfig };
+    const incoming = resurgence ? data.resurgenceConfig : data.teamConfig;
+    if (incoming) config = { ...defaults, ...incoming };
     const selfId = getSelfId();
     const host = isHost();
     const humans = (data.players || []).filter((p) => !p.isBot);
     const myTeam = humans.find((p) => p.id === selfId)?.team || null;
-    presetsEl.innerHTML = Object.entries(TEAM_PRESETS)
+    presetsEl.classList.toggle('hidden', resurgence);
+    presetsEl.innerHTML = resurgence ? '' : Object.entries(TEAM_PRESETS)
       .map(([id, p]) => `<button type="button" class="tm-preset${config.preset === id ? ' selected' : ''}" data-act="preset" data-preset="${id}"${host ? '' : ' disabled'}>${p.label}</button>`)
       .join('');
     renderColumn('A', humans.filter((p) => p.team === 'A'), selfId, host, myTeam);
     renderColumn('none', humans.filter((p) => p.team !== 'A' && p.team !== 'B'), selfId, host, myTeam);
     renderColumn('B', humans.filter((p) => p.team === 'B'), selfId, host, myTeam);
     renderConfig(host);
+    renderMaps(host);
     noteEl.textContent = host
-      ? 'Tú configuras la partida. Gana la ronda el equipo que elimine al otro; si se acaba el tiempo, el que tenga más gente en pie. Mantén E junto al cuerpo de un aliado para revivirlo.'
-      : `Solo el anfitrión cambia las opciones e inicia la partida. Elige tu bando con «Unirme».`;
+      ? resurgence
+        ? 'Tú configuras la partida. Al morir reapareces a los 5 s con el arma inicial; al acabar el tiempo gana la escuadra con más bajas (si empatan, la de menos muertes).'
+        : 'Tú configuras la partida. Gana la ronda el equipo que elimine al otro; si se acaba el tiempo, el que tenga más gente en pie. Mantén E junto al cuerpo de un aliado para revivirlo.'
+      : `Solo el anfitrión cambia las opciones e inicia la partida. Elige tu ${resurgence ? 'escuadra' : 'bando'} con «Unirme».`;
   }
 
   return { render };

@@ -12,7 +12,8 @@ import {
   LAGOON_CONFIG,
   SURFACE,
   getWaterChannelAt,
-  getWaterProfileAt
+  getWaterProfileAt,
+  isScenarioMapId
 } from '/shared/mapData.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { applyTerrainSplat, createSplatAttributes } from './terrainSplat.js';
@@ -110,6 +111,8 @@ export const terrainMethods = {
 
   buildOrganicTerrainAndRiver(map) {
     const V = GRID_SIZE + 1;
+    // Escenario del modo Resurgimiento (llanura por encima del río global de shared/math.js): ni orillas ni agua
+    const riverless = isScenarioMapId(map.mapId);
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, GRID_SIZE, GRID_SIZE);
     geo.rotateX(-Math.PI / 2);
 
@@ -155,7 +158,7 @@ export const terrainMethods = {
       else if (SPLAT_B[surf] !== undefined) splat.b[sa + SPLAT_B[surf]] = 1;
       else splat.b[sa + 2] = 1; // pasto (valle o montaña)
       // Mezcla orgánica gradual en la ribera: grava/piedra húmeda junto al agua -> arena cálida -> pasto verde del valle
-      if (wp.active && wp.distFromEdge >= -1.2 && wp.distFromEdge < 9.5 && surf !== SURFACE.TOWN_COBBLESTONE) {
+      if (!riverless && wp.active && wp.distFromEdge >= -1.2 && wp.distFromEdge < 9.5 && surf !== SURFACE.TOWN_COBBLESTONE) {
         const wetFactor = Math.max(0, Math.min(1, 1 - (wp.distFromEdge + 1.2) / 5.2));
         if (wetFactor > 0) {
           tmpCol.lerp(rockCol, wetFactor * 0.42);
@@ -201,6 +204,13 @@ export const terrainMethods = {
     // bloques fuera de su volumen en vez de procesar los ~205k triángulos completos.
     const fullIndex = geo.index.array;
     const posArr = geo.attributes.position.array;
+    // Escenario: solo las celdas dentro de su suelo (map.groundHalf); fuera no hay nada que ver
+    // y un mapa con drawGround: false (el barco: su cubierta la dibuja shipHull.js y fuera está el mar) no dibuja nada
+    const groundHalf = map.drawGround === false ? 0 : map.groundHalf ?? WORLD_HALF;
+    const cellIn = (i) => {
+      const lo = i * CELL_SIZE - WORLD_HALF;
+      return lo + CELL_SIZE > -groundHalf && lo < groundHalf;
+    };
     for (let cz0 = 0; cz0 < GRID_SIZE; cz0 += TERRAIN_CHUNK_CELLS) {
       for (let cx0 = 0; cx0 < GRID_SIZE; cx0 += TERRAIN_CHUNK_CELLS) {
         const czEnd = Math.min(GRID_SIZE, cz0 + TERRAIN_CHUNK_CELLS);
@@ -209,7 +219,9 @@ export const terrainMethods = {
         const box = new THREE.Box3();
         let k = 0;
         for (let iy = cz0; iy < czEnd; iy++) {
+          if (!cellIn(iy)) continue;
           for (let ix = cx0; ix < cxEnd; ix++) {
+            if (!cellIn(ix)) continue;
             const base = (iy * GRID_SIZE + ix) * 6; // PlaneGeometry: 6 índices por celda
             for (let n = 0; n < 6; n++) {
               const vi = fullIndex[base + n];
@@ -219,9 +231,10 @@ export const terrainMethods = {
             }
           }
         }
+        if (k === 0) continue;
         const chunkGeo = new THREE.BufferGeometry();
         for (const name of Object.keys(geo.attributes)) chunkGeo.setAttribute(name, geo.attributes[name]);
-        chunkGeo.setIndex(new THREE.BufferAttribute(chunkIndex, 1));
+        chunkGeo.setIndex(new THREE.BufferAttribute(k === chunkIndex.length ? chunkIndex : chunkIndex.slice(0, k), 1));
         chunkGeo.boundingBox = box;
         chunkGeo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
         const chunkMesh = new THREE.Mesh(chunkGeo, terrainMat);
@@ -232,6 +245,7 @@ export const terrainMethods = {
       }
     }
 
+    if (riverless) return;
     // Malla continua de superficie de agua para el Río Quindío elevado y su Desembocadura / Laguna Andina nadable
     const zSegs = 230;
     const xSegs = 14;

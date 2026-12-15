@@ -48,7 +48,7 @@ export const dronesMethods = {
 
   /** Da un dron al jugador (uno de cada tipo guardado). Devuelve false si ya lo tenía. */
   grantDroneItem(p, type, message = null) {
-    if (!p || p.isBot || !DRONE_TYPES[type]) return false;
+    if (!p || p.isBot || !DRONE_TYPES[type] || !this.dronesAllowed()) return false;
     p.droneItems ??= { atlas: 0, halcon: 0 };
     if (p.droneItems[type] >= 1) return false;
     p.droneItems[type] = 1;
@@ -56,9 +56,14 @@ export const dronesMethods = {
     return true;
   },
 
+  /** En Resurgimiento (escenario pequeño, a pie) no hay vehículos voladores: ni drones ni su bono. */
+  dronesAllowed() {
+    return this.teamMatch?.kind !== 'resurgence';
+  },
+
   /** Bono por baja (modo TEST: cada baja da el Halcón si no tiene uno guardado ni en el aire). */
   onDroneKillBonus(killer) {
-    if (!DRONE_KILL_BONUS_TEST || !killer || killer.isBot) return;
+    if (!DRONE_KILL_BONUS_TEST || !killer || killer.isBot || !this.dronesAllowed()) return;
     if (this.activeDroneOf(killer, 'halcon')) return;
     this.grantDroneItem(killer, 'halcon', 'BONO (modo TEST): ¡Halcón MQ-X desbloqueado! Estás listo para ver su potencia · pulsa K para activarlo');
   },
@@ -71,7 +76,7 @@ export const dronesMethods = {
   /** J (Atlas) / K (Halcón): sin dron en el aire lo despliega (si lo tiene); con él en el aire, entra o sale de su cámara. */
   handleDroneUse(socketId, type) {
     const p = this.players.get(socketId);
-    if (!p || !p.alive || !DRONE_TYPES[type] || !this.drones) return;
+    if (!p || !p.alive || !DRONE_TYPES[type] || !this.drones || !this.dronesAllowed()) return;
     const active = this.activeDroneOf(p, type);
     if (active) {
       p.droneControl = p.droneControl === active.id ? null : active.id;

@@ -1,10 +1,11 @@
 // server/nav/navService.js
-// Mallas de navegación por semilla de mapa: se piden al hilo de construcción (navWorker.js) apenas se conoce la
+// Mallas de navegación por mapa (semilla + mapId: el valle o un escenario, shared/map/mapRegistry.js): se piden al hilo de construcción (navWorker.js) apenas se conoce la
 // semilla (en la sala, para la próxima partida) y se consultan desde la IA de los bots. Mientras una malla no está
 // lista, getNav() devuelve null y los bots se mueven con su esquiva local de siempre.
 
 import { Worker } from 'node:worker_threads';
 import { init as initRecast, importNavMesh, NavMeshQuery } from '@recast-navigation/core';
+import { mapKey } from '../../shared/map/mapRegistry.js';
 
 const HALF_EXTENTS = { x: 3, y: 6, z: 3 };
 const KEEP_NAVS = 2;
@@ -14,7 +15,7 @@ export class NavService {
     this.workerUrl = workerUrl;
     this.log = log;
     this.worker = null;
-    /** @type {Map<number, { status: 'pending'|'ready'|'failed', nav?: any, promise?: Promise<any> }>} */
+    /** Por clave de mapa (mapKey: 'cocora:7'). @type {Map<string, { status: 'pending'|'ready'|'failed', nav?: any, promise?: Promise<any> }>} */
     this.bySeed = new Map();
     this.waiters = new Map();
     this.recastReady = initRecast().catch((err) => {
@@ -30,7 +31,7 @@ export class NavService {
     this.worker.on('message', (msg) => this._onMessage(msg));
     this.worker.on('error', (err) => {
       this.log.warn?.('[nav] el hilo de navegación falló:', err?.message || err);
-      for (const [seed, entry] of this.bySeed) if (entry.status === 'pending') this._settle(seed, null);
+      for (const [key, entry] of this.bySeed) if (entry.status === 'pending') this._settle(key, null);
       this.worker = null;
     });
     return this.worker;
@@ -38,8 +39,8 @@ export class NavService {
 
   async _onMessage(msg) {
     if (msg.error || !msg.data) {
-      this.log.warn?.(`[nav] sin malla para la semilla ${msg.seed}: ${msg.error}`);
-      this._settle(msg.seed, null);
+      this.log.warn?.(`[nav] sin malla para ${msg.key}: ${msg.error}`);
+      this._settle(msg.key, null);
       return;
     }
     await this.recastReady;
@@ -47,17 +48,17 @@ export class NavService {
       // (importNavMesh devuelve solo { navMesh }, aunque sus tipos declaren success)
       const { navMesh } = importNavMesh(new Uint8Array(msg.data));
       if (!navMesh) throw new Error('importNavMesh falló');
-      const nav = { seed: msg.seed, navMesh, query: new NavMeshQuery(navMesh), buildMs: msg.ms, stats: msg.stats };
-      this.log.info?.(`[nav] malla de la semilla ${msg.seed} lista en ${Math.round(msg.ms)} ms`);
-      this._settle(msg.seed, nav);
+      const nav = { seed: msg.seed, mapId: msg.mapId, navMesh, query: new NavMeshQuery(navMesh), buildMs: msg.ms, stats: msg.stats };
+      this.log.info?.(`[nav] malla de ${msg.key} lista en ${Math.round(msg.ms)} ms`);
+      this._settle(msg.key, nav);
     } catch (err) {
       this.log.warn?.('[nav]', err?.message || err);
-      this._settle(msg.seed, null);
+      this._settle(msg.key, null);
     }
   }
 
-  _settle(seed, nav) {
-    const entry = this.bySeed.get(seed);
+  _settle(key, nav) {
+    const entry = this.bySeed.get(key);
     if (!entry) {
       nav?.query?.destroy?.();
       nav?.navMesh?.destroy?.();
@@ -65,42 +66,43 @@ export class NavService {
     }
     entry.status = nav ? 'ready' : 'failed';
     entry.nav = nav;
-    const w = this.waiters.get(seed);
-    this.waiters.delete(seed);
+    const w = this.waiters.get(key);
+    this.waiters.delete(key);
     w?.(nav);
   }
 
-  /** Pide (una vez) la malla del mapa de esa semilla. Devuelve una promesa con la malla o null. */
-  request(seed) {
-    let entry = this.bySeed.get(seed);
+  /** Pide (una vez) la malla de ese mapa (semilla + mapId). Devuelve una promesa con la malla o null. */
+  request(seed, mapId = 'cocora') {
+    const key = mapKey(seed, mapId);
+    let entry = this.bySeed.get(key);
     if (entry) return entry.promise;
     entry = { status: 'pending' };
-    entry.promise = new Promise((resolve) => this.waiters.set(seed, resolve));
-    this.bySeed.set(seed, entry);
-    this._prune(seed);
+    entry.promise = new Promise((resolve) => this.waiters.set(key, resolve));
+    this.bySeed.set(key, entry);
+    this._prune(key);
     try {
-      this._ensureWorker().postMessage({ seed });
+      this._ensureWorker().postMessage({ key, seed, mapId });
     } catch (err) {
       this.log.warn?.('[nav] no se pudo iniciar el hilo:', err?.message || err);
-      this._settle(seed, null);
+      this._settle(key, null);
     }
     return entry.promise;
   }
 
-  /** Malla lista para esa semilla, o null (aún construyéndose o sin malla). */
-  getNav(seed) {
-    const entry = this.bySeed.get(seed);
+  /** Malla lista para ese mapa, o null (aún construyéndose o sin malla). */
+  getNav(seed, mapId = 'cocora') {
+    const entry = this.bySeed.get(mapKey(seed, mapId));
     return entry && entry.status === 'ready' ? entry.nav : null;
   }
 
-  _prune(keepSeed) {
+  _prune(keepKey) {
     if (this.bySeed.size <= KEEP_NAVS) return;
-    for (const [seed, entry] of this.bySeed) {
+    for (const [key, entry] of this.bySeed) {
       if (this.bySeed.size <= KEEP_NAVS) break;
-      if (seed === keepSeed || entry.status === 'pending') continue;
+      if (key === keepKey || entry.status === 'pending') continue;
       entry.nav?.query?.destroy?.();
       entry.nav?.navMesh?.destroy?.();
-      this.bySeed.delete(seed);
+      this.bySeed.delete(key);
     }
   }
 

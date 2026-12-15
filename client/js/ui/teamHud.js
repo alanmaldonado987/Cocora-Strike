@@ -7,6 +7,10 @@ import * as THREE from 'three';
 import { TEAMS, isTeamId } from '/shared/teamMode.js';
 import { escapeHtml } from './elements.js';
 import { keyHint } from '../core/settings.js';
+import { formatCountdown, resurgenceBanner, boundsWarningDistance } from './resurgenceText.js';
+
+/** Modo Resurgimiento: aviso a esta distancia (m) del borde del escenario (shared/resurgenceMode.js BOUNDS_WARN_M). */
+const BOUNDS_WARN_M = 5;
 
 /**
  * Distancia (m) a la que se ofrece revivir: menos que la del servidor (2,6 m, que deja margen a la latencia) para que
@@ -23,7 +27,7 @@ const _v = new THREE.Vector3();
  * @param {{ camera: THREE.Camera, getSelfId: () => string|null, localPlayer: object, net: object,
  *   getPlayers: () => Record<string, any> }} deps
  */
-export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers }) {
+export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers, getMap = () => null }) {
   const root = document.createElement('div');
   root.className = 'tm-hud hidden';
   root.innerHTML = `
@@ -34,6 +38,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       <div class="tm-clock hidden"></div>
     </div>
     <div class="tm-banner hidden"></div>
+    <div class="tm-bounds hidden">¡Vuelve al pueblo! Te sales del área de combate</div>
     <div class="tm-revive-bar hidden"><span class="tm-revive-text"></span><span class="tm-revive-track"><i></i></span></div>
     <div class="tm-markers"></div>`;
   document.body.appendChild(root);
@@ -43,6 +48,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
   const reviveText = root.querySelector('.tm-revive-text');
   const reviveFill = root.querySelector('.tm-revive-track i');
   const clockEl = root.querySelector('.tm-clock');
+  const boundsEl = root.querySelector('.tm-bounds');
   const pipsEl = { A: root.querySelector('[data-team="A"] .tm-side-pips'), B: root.querySelector('[data-team="B"] .tm-side-pips') };
   const scoreEl = { A: root.querySelector('.tm-score-num[data-team="A"]'), B: root.querySelector('.tm-score-num[data-team="B"]') };
   for (const t of ['A', 'B']) {
@@ -62,6 +68,9 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
   let lastPipsKey = '';
   /** Hora local (performance.now) en que acaba la ronda, o 0 si no tiene límite */
   let roundEndsLocal = 0;
+  /** Modo Resurgimiento: hora local de cada reaparición pendiente (id -> performance.now) */
+  const respawnLocal = new Map();
+  const isResurgence = () => info?.kind === 'resurgence';
 
   function showBanner(html, ms = 2600, cls = '') {
     banner.innerHTML = html;
@@ -83,8 +92,23 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     roundEndsLocal = teams.roundTimeLeftMs > 0 ? performance.now() + teams.roundTimeLeftMs : 0;
     clockEl.classList.toggle('hidden', !roundEndsLocal);
     root.classList.remove('hidden');
+    root.classList.toggle('tm-resurgence', isResurgence());
     scoreEl.A.textContent = String(teams.score.A);
     scoreEl.B.textContent = String(teams.score.B);
+    respawnLocal.clear();
+    if (isResurgence()) {
+      for (const [id, ms] of Object.entries(teams.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
+      setTimeout(() => {
+        const t = myTeam();
+        const mine = t ? `<span style="color:${TEAMS[t].color}">Escuadra ${TEAMS[t].label}</span>` : '';
+        showBanner(
+          `<small>Reaparece hasta que acabe el tiempo</small><strong>RESURGIMIENTO</strong>${mine ? `<em>Juegas en la ${mine}</em>` : ''}`,
+          3200,
+          'tm-banner-start'
+        );
+      }, 120);
+      return;
+    }
     const toWin = teams.config.roundsToWin;
     const matchPoint = teams.score.A === toWin - 1 || teams.score.B === toWin - 1;
     setTimeout(() => {
@@ -105,6 +129,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     root.classList.add('hidden');
     banner.classList.add('hidden');
     reviveBar.classList.add('hidden');
+    boundsEl.classList.add('hidden');
+    respawnLocal.clear();
     for (const m of markers.values()) m.remove();
     markers.clear();
   }
@@ -128,6 +154,26 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       data.nextInMs - 300,
       won ? 'tm-banner-win' : data.winner ? 'tm-banner-lose' : ''
     );
+  }
+
+  /** Modo Resurgimiento: marcador, muertes, reloj y reapariciones pendientes (RESURGENCE_STATE). */
+  function resurgenceState(data) {
+    if (!isResurgence()) return;
+    const before = info.score;
+    info = { ...info, ...data };
+    scoreEl.A.textContent = String(data.score.A);
+    scoreEl.B.textContent = String(data.score.B);
+    roundEndsLocal = data.roundTimeLeftMs > 0 ? performance.now() + data.roundTimeLeftMs : roundEndsLocal;
+    respawnLocal.clear();
+    for (const [id, ms] of Object.entries(data.respawnAt || {})) respawnLocal.set(id, performance.now() + ms);
+    // Aviso corto cuando cambia quién va adelante
+    const lead = (s) => Math.sign(s.A - s.B);
+    if (before && lead(before) !== lead(data.score)) showBanner(`<strong>${escapeHtml(resurgenceBanner(data.score, myTeam()))}</strong>`, 1800);
+  }
+
+  /** Modo Resurgimiento: alguien volvió a la partida (RESURGENCE_RESPAWN). */
+  function respawned(data) {
+    respawnLocal.delete(data.playerId);
   }
 
   function reviveState(data) {
@@ -194,9 +240,23 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
 
     // Reloj de la ronda (debajo del marcador)
     if (roundEndsLocal) {
-      const secs = Math.max(0, Math.ceil((roundEndsLocal - performance.now()) / 1000));
-      const txt = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+      const txt = formatCountdown(roundEndsLocal - performance.now());
       if (clockEl.textContent !== txt) clockEl.textContent = txt;
+    }
+
+    // Resurgimiento: cuenta para reaparecer (en lugar de revivir) y aviso de borde del escenario
+    if (isResurgence()) {
+      const at = respawnLocal.get(selfId);
+      const waiting = !localPlayer.alive && at;
+      reviveBar.classList.toggle('hidden', !waiting);
+      if (waiting) {
+        const left = Math.max(0, at - performance.now());
+        const txt = `Reapareces en ${Math.ceil(left / 1000)} s`;
+        if (reviveText.textContent !== txt) reviveText.textContent = txt;
+        reviveFill.style.width = `${(100 - (left / 5000) * 100).toFixed(0)}%`;
+      }
+      const near = localPlayer.alive && boundsWarningDistance(getMap(), localPlayer.x, localPlayer.z) < BOUNDS_WARN_M;
+      boundsEl.classList.toggle('hidden', !near);
     }
 
     // Quién sigue en pie en cada bando (puntos encendidos / apagados)
@@ -255,7 +315,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       }
     }
 
-    // Barra central: reviviendo a alguien o siendo revivido
+    // Barra central: reviviendo a alguien o siendo revivido (Resurgimiento la usa para la cuenta de reaparición)
+    if (isResurgence()) return;
     let bar = null;
     for (const [targetId, rv] of revives) {
       if (rv.reviverId === selfId) bar = { text: `Reviviendo a ${players[targetId]?.name || 'tu compañero'}`, rv };
@@ -272,6 +333,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     start,
     hide,
     roundOver,
+    resurgenceState,
+    respawned,
     reviveState,
     revived,
     update,

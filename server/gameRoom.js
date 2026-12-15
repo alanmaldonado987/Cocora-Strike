@@ -15,7 +15,7 @@ import {
   CABIN_DISEMBARK_MS,
   SWIM_CONFIG,
   BOT_AI_CONFIG,
-  generateCocoraMap,
+  generateMap,
   applyEntitySeparation,
   GAME_PHASE,
   MOVE_MODE,
@@ -67,6 +67,8 @@ import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
+import { resurgenceMethods } from './room/resurgence.js';
+import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
 import { vehicleWeaponsMethods } from './room/vehicleWeapons.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
@@ -83,10 +85,14 @@ export class GameRoom {
     this.io = io;
     this.phase = GAME_PHASE.LOBBY;
     this.seed = DEFAULT_MAP_SEED;
+    // Mapa de la partida y de la próxima: el valle ('cocora') o un escenario del modo Resurgimiento
+    // (shared/map/mapRegistry.js). Viaja junto a la semilla a la sala, al inicio, a quien entra a mitad y a los bots.
+    this.mapId = 'cocora';
+    this.nextMapId = 'cocora';
     // Semilla de la PRÓXIMA partida: se anuncia en la sala para que el cliente arme ese mapa mientras espera
     // (al iniciar ya no tiene que reconstruirlo: eran 2-4 s con la página congelada)
     this.pickNextSeed();
-    this.map = generateCocoraMap(this.seed);
+    this.map = generateMap(this.seed, this.mapId);
     attachPhysicsWorld(this.map);
 
     this.botDifficulty = 'easy';
@@ -97,6 +103,8 @@ export class GameRoom {
     this.matchCounter = 0;
     // Modo Equipos: opciones elegidas en la sala y estado de la partida por rondas (null fuera de ella)
     this.teamConfig = { ...DEFAULT_TEAM_CONFIG };
+    // Modo Resurgimiento: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'resurgence')
+    this.resurgenceConfig = { ...DEFAULT_RESURGENCE_CONFIG };
     this.teamMatch = null;
 
     this.players = new Map();
@@ -203,7 +211,7 @@ export class GameRoom {
    */
   enableNavigation(service) {
     this.navService = service;
-    service.request(this.nextSeed ?? this.seed);
+    service.request(this.nextSeed ?? this.seed, this.nextMapId);
   }
 
   /**
@@ -658,6 +666,7 @@ Object.assign(
   bridgesMethods,
   dummiesMethods,
   teamsMethods,
+  resurgenceMethods,
   vehiclesMethods,
   vehicleWeaponsMethods,
   pingsMethods

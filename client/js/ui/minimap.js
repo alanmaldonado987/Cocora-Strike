@@ -4,6 +4,23 @@
 
 import { WATER_LEVEL, GRID_SIZE, WORLD_HALF, SURFACE, PLAYER_STATE } from '/shared/mapData.js';
 import { zoneGuide, nextZoneX, nextZoneZ } from './zoneGuide.js';
+import { mapDisplayName } from './resurgenceText.js';
+
+/** Color del minimapa para una superficie del terreno (valle y escenarios). */
+function surfaceColor(surf, h) {
+  if (surf === SURFACE.RIVER_BED) return WATER_LEVEL - h > 2.65 ? '#0e8aa8' : '#18b8d4';
+  if (surf === SURFACE.RIVER_SAND) return '#ded09c';
+  if (surf === SURFACE.DIRT_TRAIL) return '#b58250';
+  if (surf === SURFACE.SCORCHED_EARTH) return '#382c25';
+  if (surf === SURFACE.LUMBER_EARTH) return '#8b5e34';
+  if (surf === SURFACE.RUINS_STONE) return '#78716c';
+  if (surf === SURFACE.CAVE_ROCK) return '#475569';
+  if (surf === SURFACE.COFFEE_TERRACE) return '#5a4b2c';
+  if (surf === SURFACE.TOWN_COBBLESTONE) return '#94a3b8';
+  if (surf === SURFACE.ROCK_CLIFF) return '#64748b';
+  if (surf === SURFACE.SHIP_DECK) return '#6b7a72';
+  return h >= 24 ? '#256035' : '#3ca346';
+}
 
 /**
  * @param {object} deps
@@ -19,33 +36,53 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
   minimapBg.width = 176;
   minimapBg.height = 176;
   const minimapCtx = ui.minimapCanvas.getContext('2d');
+  /**
+   * Medio lado (m) de lo que muestra el minimapa, centrado en (0, 0): todo el valle o, en un escenario del modo
+   * Resurgimiento, su área jugable (map.playBounds, simétrica respecto al centro).
+   */
+  let viewHalf = WORLD_HALF;
+
+  /** Escenario: césped, calles y las casas (sus cajas de colisión) dentro del área jugable. */
+  function bakeScenario(ctx, mapData, size) {
+    const b = mapData.playBounds;
+    const toPx = (v) => ((v + viewHalf) / (viewHalf * 2)) * size;
+    const V = GRID_SIZE + 1;
+    const step = 2;
+    for (let z = b.minZ; z < b.maxZ; z += step) {
+      for (let x = b.minX; x < b.maxX; x += step) {
+        const gx = Math.round((x + WORLD_HALF) / (WORLD_HALF * 2 / GRID_SIZE));
+        const gz = Math.round((z + WORLD_HALF) / (WORLD_HALF * 2 / GRID_SIZE));
+        ctx.fillStyle = surfaceColor(mapData.surfaceGrid[gz * V + gx], mapData.heightGrid[gz * V + gx]);
+        ctx.fillRect(toPx(x), toPx(z), Math.ceil((step / (viewHalf * 2)) * size) + 1, Math.ceil((step / (viewHalf * 2)) * size) + 1);
+      }
+    }
+    ctx.fillStyle = '#e2e8f0';
+    for (const c of mapData.colliders.allColliders) {
+      if (c.tag !== 'scenario_house') continue;
+      ctx.fillRect(toPx(c.minX), toPx(c.minZ), Math.max(1, toPx(c.maxX) - toPx(c.minX)), Math.max(1, toPx(c.maxZ) - toPx(c.minZ)));
+    }
+  }
 
   function bakeMinimapTerrain(mapData) {
     const ctx = minimapBg.getContext('2d');
     const size = minimapBg.width;
     ctx.clearRect(0, 0, size, size);
+    const b = mapData.playBounds;
+    viewHalf = b ? Math.max(b.maxX, -b.minX, b.maxZ, -b.minZ) : WORLD_HALF;
+    // Rótulo bajo el minimapa: el nombre del mapa (COCORA en el valle)
+    const label = ui.minimapCanvas.parentElement?.querySelector('.minimap-label');
+    if (label) label.textContent = mapDisplayName(mapData.mapId);
+    if (b) {
+      bakeScenario(ctx, mapData, size);
+      return;
+    }
 
     const V = GRID_SIZE + 1;
     const cell = size / GRID_SIZE;
 
     for (let gz = 0; gz < GRID_SIZE; gz += 2) {
       for (let gx = 0; gx < GRID_SIZE; gx += 2) {
-        const surf = mapData.surfaceGrid[gz * V + gx];
-        const h = mapData.heightGrid[gz * V + gx];
-
-        if (surf === SURFACE.RIVER_BED) ctx.fillStyle = WATER_LEVEL - h > 2.65 ? '#0e8aa8' : '#18b8d4';
-        else if (surf === SURFACE.RIVER_SAND) ctx.fillStyle = '#ded09c';
-        else if (surf === SURFACE.DIRT_TRAIL) ctx.fillStyle = '#b58250';
-        else if (surf === SURFACE.SCORCHED_EARTH) ctx.fillStyle = '#382c25';
-        else if (surf === SURFACE.LUMBER_EARTH) ctx.fillStyle = '#8b5e34';
-        else if (surf === SURFACE.RUINS_STONE) ctx.fillStyle = '#78716c';
-        else if (surf === SURFACE.CAVE_ROCK) ctx.fillStyle = '#475569';
-        else if (surf === SURFACE.COFFEE_TERRACE) ctx.fillStyle = '#5a4b2c';
-        else if (surf === SURFACE.TOWN_COBBLESTONE) ctx.fillStyle = '#94a3b8';
-        else if (surf === SURFACE.ROCK_CLIFF) ctx.fillStyle = '#64748b';
-        else if (h >= 24) ctx.fillStyle = '#256035';
-        else ctx.fillStyle = '#3ca346';
-
+        ctx.fillStyle = surfaceColor(mapData.surfaceGrid[gz * V + gx], mapData.heightGrid[gz * V + gx]);
         ctx.fillRect(gx * cell, gz * cell, Math.ceil(cell * 2), Math.ceil(cell * 2));
       }
     }
@@ -153,13 +190,13 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
     const size = ui.minimapCanvas.width;
     minimapCtx.drawImage(minimapBg, 0, 0);
 
-    const toMapCoord = (worldVal) => ((worldVal + WORLD_HALF) / (WORLD_HALF * 2)) * size;
+    const toMapCoord = (worldVal) => ((worldVal + viewHalf) / (viewHalf * 2)) * size;
 
     if (stormState) {
       const cx = toMapCoord(stormState.centerX);
       const cz = toMapCoord(stormState.centerZ);
-      const r = (stormState.radius / (WORLD_HALF * 2)) * size;
-      const tr = (stormState.targetRadius / (WORLD_HALF * 2)) * size;
+      const r = (stormState.radius / (viewHalf * 2)) * size;
+      const tr = (stormState.targetRadius / (viewHalf * 2)) * size;
 
       // Sombreado púrpura de la tormenta exterior en el minimapa
       minimapCtx.save();

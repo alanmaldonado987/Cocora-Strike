@@ -104,7 +104,7 @@ export const botsMethods = {
 
   /** Cada tick, tras mover a los jugadores: la multitud avanza y quita los agentes que no se usaron. */
   updateBotCrowd(dt, now = Date.now()) {
-    const nav = this.navService?.getNav(this.seed) ?? null;
+    const nav = this.navService?.getNav(this.seed, this.mapId) ?? null;
     if (!nav) return;
     this.botCrowdFor(nav).update(dt, now);
   },
@@ -574,7 +574,7 @@ export const botsMethods = {
 
     // Con malla y en tierra firme: Detour Crowd (server/nav/botCrowd.js) da la dirección y la velocidad, rodeando paredes
     // y a los demás bots sin los bandazos de los bigotes. Sin malla (o en el agua): ruta a esquinas + bigotes
-    const nav = this.navService?.getNav(this.seed) ?? null;
+    const nav = this.navService?.getNav(this.seed, this.mapId) ?? null;
     const botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
     const goalY = this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
     const crowd = nav && !botInSwimWater && moveSpeed > 0 ? this.botCrowdFor(nav) : null;

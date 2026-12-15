@@ -8,14 +8,15 @@ import {
   TRANSPORT_AIRCRAFT_TYPES,
   PARACHUTE_CONFIG,
   SWIM_CONFIG,
-  generateCocoraMap,
+  generateMap,
+  generateMapSteps,
+  normalizeMapId,
   createRNG,
   GAME_PHASE,
   MOVE_MODE,
   PLAYER_STATE,
   attachPhysicsWorld,
   attachPhysicsWorldSteps,
-  generateCocoraMapSteps,
   disposePhysicsWorld
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
@@ -63,6 +64,7 @@ export const lobbyMethods = {
         selfId: playerId,
         matchId: this.matchId,
         seed: this.seed,
+        mapId: this.mapId,
         ...this.serializeWorldState(),
         storm: this.storm,
         plane: this.plane,
@@ -105,6 +107,7 @@ export const lobbyMethods = {
         matchId: this.matchId,
         alive: playing,
         seed: this.seed,
+        mapId: this.mapId,
         ...this.serializeWorldState(),
         players: this.serializePlayers(),
         storm: this.storm,
@@ -360,8 +363,22 @@ export const lobbyMethods = {
   pickNextSeed() {
     this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
     // La malla de navegación de los bots se construye en otro hilo mientras la sala espera
-    this.navService?.request(this.nextSeed);
+    this.navService?.request(this.nextSeed, this.nextMapId);
     if (this.mapAhead) this.prepareNextMap();
+  },
+
+  /**
+   * Cambia el mapa de la próxima partida (el valle o un escenario): pide su malla de navegación, lo arma por adelantado
+   * si la sala lo hace y lo anuncia. Un id desconocido es el valle.
+   * @param {string} mapId
+   */
+  setNextMapId(mapId) {
+    const id = normalizeMapId(mapId);
+    if (id === this.nextMapId) return;
+    this.nextMapId = id;
+    this.navService?.request(this.nextSeed, id);
+    if (this.mapAhead && this.phase !== GAME_PHASE.PLAYING) this.prepareNextMap();
+    if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState?.();
   },
 
   /**
@@ -371,13 +388,14 @@ export const lobbyMethods = {
    */
   prepareNextMap() {
     const seed = this.nextSeed;
+    const mapId = this.nextMapId;
     this.discardMapJob(this.nextMap);
     // El mundo de colisión de la partida que acabó se suelta antes de armar el otro: nunca hay dos a la vez (la memoria de
     // Rapier crece y no vuelve). En la sala nadie hace consultas; el mapa en sí se conserva hasta empezar
     if (this.phase !== GAME_PHASE.PLAYING) disposePhysicsWorld(this.map);
-    const job = (this.nextMap = { seed, map: null, done: false, steps: null });
+    const job = (this.nextMap = { seed, mapId, map: null, done: false, steps: null });
     job.steps = (function* () {
-      const map = yield* generateCocoraMapSteps(seed);
+      const map = yield* generateMapSteps(seed, mapId);
       job.map = map;
       yield* attachPhysicsWorldSteps(map);
       job.done = true;
@@ -403,16 +421,16 @@ export const lobbyMethods = {
     disposePhysicsWorld(job?.map);
   },
 
-  /** Mapa con física de esa semilla: el preparado en la sala (acabando lo que falte) o uno nuevo. */
-  takeNextMap(seed) {
+  /** Mapa con física de esa semilla y ese mapa: el preparado en la sala (acabando lo que falte) o uno nuevo. */
+  takeNextMap(seed, mapId = 'cocora') {
     const job = this.nextMap;
     this.nextMap = null;
-    if (job?.seed === seed) {
+    if (job?.seed === seed && job.mapId === mapId) {
       while (!job.done) if (job.steps.next().done) break;
       if (job.done) return job.map;
     }
     this.discardMapJob(job);
-    const map = generateCocoraMap(seed);
+    const map = generateMap(seed, mapId);
     attachPhysicsWorld(map);
     return map;
   },
@@ -445,6 +463,8 @@ export const lobbyMethods = {
       aircraftType: this.aircraftPreference || 'auto',
       hostId: this.hostId,
       nextSeed: this.nextSeed,
+      nextMapId: this.nextMapId,
+      resurgenceConfig: this.resurgenceConfig,
       teamConfig: this.teamConfig,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     };
@@ -460,9 +480,10 @@ export const lobbyMethods = {
     this.matchStartTime = Date.now();
     this.stormDamageAccum = 0;
     this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
-    this.navService?.request(this.seed);
+    this.mapId = this.nextMapId;
+    this.navService?.request(this.seed, this.mapId);
     disposePhysicsWorld(this.map);
-    this.map = this.takeNextMap(this.seed);
+    this.map = this.takeNextMap(this.seed, this.mapId);
     this.syncMapInteractiveIndex();
   },
 
@@ -481,7 +502,7 @@ export const lobbyMethods = {
     };
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, teams = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, teams = false, resurgence = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
     // Los bailes de la sala no siguen en la partida
     for (const p of this.players.values()) {
@@ -490,6 +511,14 @@ export const lobbyMethods = {
       p.emoteUntil = 0;
     }
     // Modo Equipos: rondas en tierra, sin avión ni tormenta (server/room/teams.js)
+    // Modo Resurgimiento: escuadras en un escenario pequeño (server/room/resurgence.js; elige su propio mapa)
+    if (resurgence) {
+      this.clearTeamMatch?.();
+      this.startResurgence();
+      return;
+    }
+    // Battle Royale, Práctica y Equipos se juegan en el valle
+    this.setNextMapId('cocora');
     if (teams) {
       this.startTeamMatch();
       return;
@@ -588,6 +617,7 @@ export const lobbyMethods = {
     this.io.emit(S2C.GAME_STARTED, {
       matchId: this.nextMatchId(),
       seed: this.seed,
+      mapId: this.mapId,
       plane: this.plane,
       storm: this.storm,
       ...this.serializeWorldState(),

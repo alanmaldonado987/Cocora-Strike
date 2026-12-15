@@ -54,7 +54,11 @@ export const MAP_CATALOG = Object.freeze({
   })
 });
 
-export const MAP_IDS = Object.freeze(Object.keys(MAP_CATALOG));
+/** Escenarios pequeños del modo Resurgimiento (shared/map/scenarios/): los elige ese modo, no el selector de la sala. */
+export const SCENARIO_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
+
+/** Todos los mapas que existen (el catálogo de la sala y los escenarios). */
+export const MAP_IDS = Object.freeze([...Object.keys(MAP_CATALOG), ...SCENARIO_MAP_IDS]);
 
 export const TIME_OF_DAY_MODES = Object.freeze(['day', 'night']);
 
@@ -62,14 +66,33 @@ export const TIME_OF_DAY_MODES = Object.freeze(['day', 'night']);
  * Normaliza un identificador de mapa recibido por red o interfaz.
  * Mantiene alias 'malecon' -> 'malecon_central' para compatibilidad con pruebas o clientes previos.
  * @param {unknown} id
- * @returns {'cocora' | 'malecon_rio' | 'malecon_sur' | 'malecon_central' | 'malecon_norte'}
+ * @returns {'cocora' | 'malecon_rio' | 'malecon_sur' | 'malecon_central' | 'malecon_norte' | 'pueblo_atomico' | 'carguero'}
  */
 export function sanitizeMapId(id) {
   if (id === 'malecon_rio') return 'malecon_rio';
   if (id === 'malecon_sur') return 'malecon_sur';
   if (id === 'malecon_central' || id === 'malecon') return 'malecon_central';
   if (id === 'malecon_norte') return 'malecon_norte';
+  if (id === 'pueblo_atomico') return 'pueblo_atomico';
+  if (id === 'carguero') return 'carguero';
   return 'cocora';
+}
+
+/**
+ * ¿Es un escenario pequeño del modo Resurgimiento? (el valle, el Malecón y lo desconocido, no)
+ * @param {unknown} id
+ */
+export function isScenarioMapId(id) {
+  return typeof id === 'string' && SCENARIO_MAP_IDS.includes(id);
+}
+
+/**
+ * Clave única de un mapa (cachés de navegación, mapa ya armado en el cliente).
+ * @param {number} seed
+ * @param {unknown} [mapId]
+ */
+export function mapKey(seed, mapId) {
+  return `${sanitizeMapId(mapId)}:${seed}`;
 }
 
 /**

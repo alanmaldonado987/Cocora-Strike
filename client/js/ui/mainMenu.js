@@ -9,6 +9,7 @@ import { loadStats, levelOf } from './playerStats.js';
 const MODES = {
   br: { button: 'btnStartSolo', label: 'Battle Royale' },
   teams: { button: 'btnStartTeams', label: 'Equipos' },
+  resurgence: { button: 'btnStartResurgence', label: 'Resurgimiento' },
   practice: { button: 'btnStartPractice', label: 'Práctica' }
 };
 const MODE_KEY = 'cocora.menuMode';
@@ -28,6 +29,7 @@ export function createMainMenu({ ui, audio }) {
     loadout: $('lb-drawer-loadout'),
     room: $('lb-drawer-room'),
     teams: $('lb-drawer-teams'),
+    resurgence: $('lb-drawer-resurgence'),
     controls: $('lb-drawer-controls')
   };
   let mode = (() => {
@@ -57,7 +59,8 @@ export function createMainMenu({ ui, audio }) {
     const art = root.querySelector(`.lb-mode[data-mode="${mode}"] .lb-mode-art`);
     modeArt.dataset.art = mode;
     modeArt.innerHTML = art?.innerHTML || '';
-    modeConfig.classList.toggle('hidden', mode !== 'teams');
+    modeConfig.classList.toggle('hidden', mode !== 'teams' && mode !== 'resurgence');
+    modeConfig.textContent = mode === 'resurgence' ? 'Configurar escuadras' : 'Configurar equipos';
     syncPlayState();
   }
 
@@ -73,7 +76,7 @@ export function createMainMenu({ ui, audio }) {
       audio.init();
       audio.playSelect?.();
       selectMode(b.dataset.mode);
-      if (b.dataset.mode === 'teams') openDrawer('teams');
+      if (b.dataset.mode === 'teams' || b.dataset.mode === 'resurgence') openDrawer(b.dataset.mode);
       else closeDrawers();
     });
   }
@@ -82,7 +85,7 @@ export function createMainMenu({ ui, audio }) {
     audio.playSelect?.();
     openDrawer('mode');
   });
-  modeConfig.addEventListener('click', () => openDrawer('teams'));
+  modeConfig.addEventListener('click', () => openDrawer(mode === 'resurgence' ? 'resurgence' : 'teams'));
   playBtn.addEventListener('click', () => {
     audio.init();
     const action = ui[MODES[mode].button];
@@ -90,7 +93,7 @@ export function createMainMenu({ ui, audio }) {
   });
   // lobby.js cambia `disabled` de las acciones al saber quién es el anfitrión: se copia al botón JUGAR
   const observer = new MutationObserver(syncPlayState);
-  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams']) {
+  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams', 'btnStartResurgence']) {
     if (ui[key]) observer.observe(ui[key], { attributes: true, attributeFilter: ['disabled', 'title'] });
   }
 

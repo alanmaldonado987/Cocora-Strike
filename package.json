@@ -29,7 +29,8 @@
     "eventos:ver": "node tools/bake_casas_3d.mjs --eventos --dump",
     "regalos": "node tools/bake_regalos.mjs",
     "drones": "node tools/bake_drones.mjs",
-    "lods:evento": "node tools/build_event_lods.mjs"
+    "lods:evento": "node tools/build_event_lods.mjs",
+    "escenarios": "node tools/bake_scenarios.mjs"
   },
   "engines": {
     "node": ">=18.14"

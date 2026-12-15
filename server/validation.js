@@ -9,7 +9,7 @@ import {
   TRANSPORT_AIRCRAFT_TYPES,
   WEAPONS,
   EXPLOSIVES,
-  MAP_IDS,
+  MAP_CATALOG,
   TIME_OF_DAY_MODES,
   sanitizeMapId,
   sanitizeTimeOfDay
@@ -18,6 +18,7 @@ import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { sanitizeLoadout } from '../shared/loadout.js';
 import { sanitizeTeamConfig, isTeamId } from '../shared/teamMode.js';
+import { sanitizeResurgenceConfig } from '../shared/resurgenceMode.js';
 import { stripInvisible } from '../shared/text.js';
 
 /** Bando: 'A', 'B' o null (sin bando). undefined si no vale. */
@@ -85,7 +86,7 @@ function botConfig(p) {
   if (typeof p.aircraftType === 'string' && TRANSPORT_AIRCRAFT_TYPES.includes(p.aircraftType)) {
     out.aircraftType = p.aircraftType;
   }
-  if (typeof p.mapId === 'string' && MAP_IDS.includes(p.mapId)) {
+  if (typeof p.mapId === 'string' && Object.hasOwn(MAP_CATALOG, p.mapId)) {
     out.mapId = sanitizeMapId(p.mapId);
   }
   if (typeof p.timeOfDay === 'string' && TIME_OF_DAY_MODES.includes(p.timeOfDay)) {
@@ -137,7 +138,7 @@ export const sanitizers = {
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, ...botConfig(p) };
   },
 
   // Modo Equipos
@@ -153,6 +154,8 @@ export const sanitizers = {
   },
   // La configuración completa se valida contra las opciones de shared/teamMode.js (lo desconocido se descarta)
   [C2S.SET_TEAM_CONFIG]: (p) => (isObject(p) && isObject(p.config) ? { config: sanitizeTeamConfig(p.config) } : null),
+  // Modo Resurgimiento: lo mismo con sus opciones (shared/resurgenceMode.js)
+  [C2S.SET_RESURGENCE_CONFIG]: (p) => (isObject(p) && isObject(p.config) ? { config: sanitizeResurgenceConfig(p.config) } : null),
   [C2S.TEAM_REVIVE]: (p) => {
     if (!targetIdOf(p)) return null;
     return { targetId: p.targetId, active: p.active === true };
@@ -378,6 +381,7 @@ export const RATE_LIMITS = {
   [C2S.SET_TEAM]: 6,
   [C2S.MOVE_TEAM]: 8,
   [C2S.SET_TEAM_CONFIG]: 8,
+  [C2S.SET_RESURGENCE_CONFIG]: 8,
   [C2S.TEAM_REVIVE]: 8
 };
 

@@ -10,6 +10,7 @@
 // 3. Río Magdalena nivelado a Y = -1.38 m con textura/bump animados hacia el noroeste + horizonte plano Isla Salamanca.
 // 4. Atracciones interactivas (Luna del Río + Carrusel Veneciano) y controlador Día/Noche unificado.
 
+import { applyMapAtmosphere } from './mapAtmosphere.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -2027,6 +2028,8 @@ export const maleconWorldMethods = {
     const isNight = clean === 'night';
     const isMalecon = isMaleconMapId(this.mapData?.mapId);
 
+    // Día fuera del Malecón: los colores del bioma (el valle, el desierto del pueblo o altamar)
+    if (!isNight && !isMalecon) applyMapAtmosphere(this, this.mapData?.biome);
     if (isNight) {
       this.clearSkyColor.set('#091326');
       this.clearFogColor.set('#0c1930');
@@ -2038,11 +2041,13 @@ export const maleconWorldMethods = {
       if (this.hemiLight) this.hemiLight.intensity = 0.45;
       if (this.sunLight) this.sunLight.intensity = 0.42;
     } else {
-      this.clearSkyColor.set(isMalecon ? '#89c8ea' : '#a6cbe4');
-      this.clearFogColor.set(isMalecon ? '#d2e6ef' : '#a6cbe4');
-      this.baseHemiSky.set(isMalecon ? '#f5fbff' : '#eef8ff');
-      this.baseHemiGround.set(isMalecon ? '#4d6b4c' : '#3a5f41');
-      this.baseSunColor.set(isMalecon ? '#fff0be' : '#fff2c4');
+      if (isMalecon) {
+        this.clearSkyColor.set('#89c8ea');
+        this.clearFogColor.set('#d2e6ef');
+        this.baseHemiSky.set('#f5fbff');
+        this.baseHemiGround.set('#4d6b4c');
+        this.baseSunColor.set('#fff0be');
+      }
       if (this.scene?.fog && 'density' in this.scene.fog) {
         this.scene.fog.density = isMalecon ? 0.00105 : 0.00155;
       }

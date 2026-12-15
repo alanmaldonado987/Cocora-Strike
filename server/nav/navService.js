@@ -6,14 +6,14 @@
 
 import { Worker } from 'node:worker_threads';
 import { init as initRecast, importNavMesh, NavMeshQuery } from '@recast-navigation/core';
-import { sanitizeMapId } from '../../shared/maps.js';
+import { sanitizeMapId, mapKey } from '../../shared/maps.js';
 
 const HALF_EXTENTS = { x: 3, y: 6, z: 3 };
 const KEEP_NAVS = 2;
 
 /** Llave de una malla: mapa (saneado) y semilla. */
 export function navKey(seed, mapId = 'cocora') {
-  return `${sanitizeMapId(mapId)}:${seed}`;
+  return mapKey(seed, mapId);
 }
 
 export class NavService {

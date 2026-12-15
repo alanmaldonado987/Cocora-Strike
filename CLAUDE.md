@@ -4,7 +4,7 @@ Battle royale en el navegador, "Batalla en el Cocora". Node con Socket.IO en el 
 
 Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se rompe.
 
-- Cambios que todavía no tienen commit y pendientes: [CAMBIOS.md](CAMBIOS.md)
+- Cambios de la rama que aún no están en `main`, y pendientes: [CAMBIOS.md](CAMBIOS.md)
 - Arquitectura general: [CONTEXTO.md](CONTEXTO.md). Es anterior al Gran Malecón; si contradice al código, manda el código.
 
 ## Reglas de trabajo
@@ -12,7 +12,7 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 - Responde en español.
 - Trabaja en esta carpeta, sin worktrees aparte.
 - No hagas commit ni push si no te lo piden.
-- Hay mucho trabajo sin commit: no uses `git checkout`, `git restore`, `git reset`, `git stash` ni `git clean` sobre archivos que no son tuyos.
+- Puede haber trabajo sin commit de otros chats: no uses `git checkout`, `git restore`, `git reset`, `git stash` ni `git clean` sobre archivos que no son tuyos.
 - Varios chats editan a la vez. Vuelve a leer cada archivo justo antes de editarlo, haz cambios pequeños y no reformatees código ajeno.
 - No agregues a git `Modelos 3D/`, `assets/` de la raíz, `.agent/`, `.claude/` ni las capturas de `docs/`.
 - Al terminar, actualiza `CAMBIOS.md`, y este archivo si cambió una dependencia.
@@ -40,7 +40,9 @@ En este equipo el Control inteligente de aplicaciones de Windows bloquea el arma
 
 ## Mapas
 
-`generateMap(seed, mapId)` en `shared/mapData.js` elige el generador. El catálogo está en `shared/maps.js`.
+`generateMap(seed, mapId)` en `shared/map/mapRegistry.js` elige el generador. Los ids y el catálogo están en `shared/maps.js`: es el único sitio donde se agregan mapas.
+
+Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimiento (`pueblo_atomico` y `carguero`, en `shared/map/scenarios/`). Usan las medidas del Cocora con su propia área (`map.playBounds`, `map.groundHalf`) y se detectan con `isScenarioMapId`. No salen en el selector de la sala.
 
 | | Valle del Cocora (`cocora`) | Gran Malecón (`malecon_rio`) |
 |---|---|---|
@@ -73,6 +75,9 @@ En este equipo el Control inteligente de aplicaciones de Windows bloquea el arma
 | `shared/physics/playerController.js` | Predicción del cliente (`net/prediction.js`), `reconcile.js`, bots y la Luna del Río. Un campo nuevo del estado va en `PREDICTION_CARRY_FIELDS` | `swimming`, `vaultObstacles`, `cover` |
 | `shared/physics/vault.js` | Etiquetas de colisión del mapa (`railing`, `tall_fence`), `tpVault.js`, gestos de primera persona y atropellos en `server/room/vehicles.js` | `vaultObstacles` |
 | `shared/physics/cover.js` | Zona de impacto en `server/room/combat.js`, `coverPose.js`, la cámara y las instantáneas | `cover` |
+| `shared/hitbox.js` | Impactos, puntería de bots y `aimDistance` del cliente. Un gesto nuevo necesita su postura; la cobertura baja usa `coverBodyDrop` | `hitbox`, `cover` |
+| Mapa elegido (`setNextMapId`, `lobbyChosenMapId`) | Sala, navegación, `net.startGame` en `main.js` y Resurgimiento | `mapIdFlow`, `mapRegistry` |
+| Acción nueva del jugador | Si un abatido no puede hacerla, agrégala a `BLOCKED_WHILE_DOWNED` en `server/connections.js` | `downed` |
 | `shared/protocol.js` | `server/validation.js` (limpieza y límite), `server/connections.js` y `client/js/net/network.js` | `gameRoom` |
 | Datos por jugador en la instantánea | `shared/snapshotCodec.js`, `shared/snapshotBinary.js`, `network.js` | `snapshotCodec` |
 | Forma o colisión del Malecón | Se dibuja en `client/js/world/malecon*.js` y choca en `shared/map/malecon*.js`: cambia los dos. También la malla de los bots | `maleconMap`, `botsMalecon` |

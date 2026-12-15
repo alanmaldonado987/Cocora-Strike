@@ -85,6 +85,7 @@ export const airdropMethods = {
 
   updateAirdrops(dt, now = Date.now()) {
     if (!this.airdrops) this.resetAirdrops();
+    if (this.teamMatch?.kind === 'resurgence') return; // sin paquetes aéreos en los escenarios
     const cfg = AIRDROP_CONFIG;
     // Solo cuando ya hay alguien en tierra (no mientras todos siguen en el avión de salto)
     const anyoneLanded = [...this.players.values()].some((p) => p.alive && !p.isDummy && p.state === PLAYER_STATE.GROUND);

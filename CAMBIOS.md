@@ -1,10 +1,17 @@
-# Cambios sin commit
+# Cambios de la rama que aún no están en main
 
-Qué trae de nuevo el trabajo de esta carpeta respecto al último commit (`30c8d58`, igual a `main`). Revisado el 15 de diciembre de 2026.
+Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` respecto a `main` (`4db17c5`, ya fusionado aquí). Revisado el 15 de diciembre de 2026.
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** lint y tipos pasan. En la corrida completa pasaron 1780 de 1783 pruebas. Las 3 que fallaron son las del "vigilante" del arma (`viewmodelBuildQueue` y `viewmodelVisible`); corridas solas pasan, porque dependen del tiempo y fallan con el equipo cargado.
+**Estado:** todo tiene commit. Lint y tipos pasan, y las 1881 pruebas también, con `main` ya fusionado.
+
+La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
+
+- Un solo catálogo de mapas: ids en `shared/maps.js`, generadores en `shared/map/mapRegistry.js`.
+- Battle Royale, Equipos y Práctica usan el mapa elegido en la sala; Resurgimiento usa su escenario sin cambiar esa elección (`lobbyChosenMapId`).
+- El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
+- El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
 ## Resumen
 
@@ -121,6 +128,7 @@ Por probar en el juego a FPS normales:
 - Saltos, cobertura y asomarse, con otro jugador mirando.
 - Dos jugadores en una cabina de la Luna del Río; la rueda en el celular.
 - El Carrusel Veneciano.
+- El Carguero, y los abatidos de Equipos en el Malecón.
 
 ## Qué incluir en el commit
 
@@ -133,4 +141,4 @@ Agrega las carpetas por nombre. Con `git add .` entraría también lo de la list
 
 - Al terminar un cambio, corrige la sección que le toca o agrega una. Escribe qué cambia para el jugador y en qué archivos.
 - Quita de Pendientes lo que quede resuelto.
-- Después de un commit, cambia el commit de referencia de arriba y deja solo lo que siga sin commit.
+- Después de un commit, cambia el commit de referencia de arriba y deja solo lo que siga sin llegar a `main`.

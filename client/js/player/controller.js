@@ -170,6 +170,7 @@ export class LocalPlayerController {
 
     this.active = false;
     this.alive = true;
+    this.downed = 0; // abatido (modo Equipos): segundos que le quedan
     this.state = PLAYER_STATE.LOBBY;
 
     this.x = 0;
@@ -361,7 +362,7 @@ export class LocalPlayerController {
   }
 
   tryRequestHeal(preferredType = 'medkit') {
-    if (!this.alive || this.state !== PLAYER_STATE.GROUND || !this.onGround || this.hp >= (this.maxHp || 100) || this.isHealing) return;
+    if (!this.alive || this.downed || this.state !== PLAYER_STATE.GROUND || !this.onGround || this.hp >= (this.maxHp || 100) || this.isHealing) return;
     if (this.isSwimming) return; // no se puede vendar nadando
     if (this.medkits <= 0 && this.bandages <= 0) return;
     this.interruptEmote?.(); // curarse corta el baile (player/emotes.js; el servidor también)
@@ -840,6 +841,7 @@ export class LocalPlayerController {
         // Sentado: el cuerpo toma toda la orientación del vehículo (cabeceo y la inclinación de las motos en las curvas)
         if (seatedHeading != null && seatVeh) this.vehicleView.orientSeated?.(seatVeh, seatFacing(seatVeh?.type, this.seat), this.avatar.root);
         this.avatar.setEmote?.(this.emoteValue || '');
+        this.avatar.setDowned?.(this.downed > 0);
         if (seatedHeading != null) {
           const look = Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading));
           // En la banca de la Luna del Río el torso no gira hasta la espalda
@@ -931,7 +933,7 @@ export class LocalPlayerController {
     this.fpRig.update(dt, {
       // Conduciendo y apuntando el arma del vehículo (tanque, la mira del camión) la vista va en el arma: sin brazos ni
       // volante, salvo desde el asiento (la cabina del camión, el Little Bird). El artillero, con las manos en ella
-      visible: this.alive && this.viewMode === 'first' && ((this.mountView?.() ?? 'seat') === 'seat' || !this.isDriving()),
+      visible: this.alive && !this.downed && this.viewMode === 'first' && ((this.mountView?.() ?? 'seat') === 'seat' || !this.isDriving()),
       state: this.state,
       // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
       driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,

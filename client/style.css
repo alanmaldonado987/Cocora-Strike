@@ -1938,6 +1938,20 @@ select:disabled {
 }
 .tm-col-none .tm-join { background: rgba(148, 163, 184, 0.25); color: #e2e8f0; }
 .tm-config .config-field select:disabled { opacity: 0.6; cursor: default; }
+/* Selector de mapa (Resurgimiento) */
+.tm-maps-wrap { margin-bottom: 12px; }
+.tm-maps-wrap h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #94a3b8; }
+.tm-maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.tm-map {
+  display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 8px; text-align: left; cursor: pointer;
+  border-radius: 10px; border: 2px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.6); color: #e2e8f0;
+}
+.tm-map img, .tm-map-noimg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: #1e293b; }
+.tm-map-name { font-weight: 900; font-size: 14px; }
+.tm-map-blurb { font-size: 11.5px; color: #94a3b8; }
+.tm-map.selected { border-color: #facc15; box-shadow: 0 0 0 1px #facc15 inset; }
+.tm-map:disabled { cursor: default; }
+.tm-map:disabled:not(.selected) { opacity: 0.55; }
 @media (max-width: 760px) { .tm-columns { grid-template-columns: 1fr; } }
 
 /* ==================== MODO EQUIPOS: HUD en partida ==================== */
@@ -1976,9 +1990,30 @@ select:disabled {
   font-weight: 800; font-size: 14px; color: #f8fafc; text-shadow: 0 1px 3px #000;
 }
 .tm-revive-bar.hidden { display: none; }
+/* Modo Resurgimiento: aviso de borde del escenario */
+.tm-bounds {
+  position: absolute; top: 34%; left: 50%; transform: translateX(-50%); padding: 10px 22px; border-radius: 10px;
+  background: rgba(127, 29, 29, 0.82); border: 1px solid rgba(248, 113, 113, 0.7); color: #fee2e2;
+  font-weight: 800; font-size: 15px; letter-spacing: 0.02em; animation: tm-pop 0.35s ease-out;
+}
+.tm-bounds.hidden { display: none; }
+.tm-resurgence .tm-score-sep { font-size: 13px; }
 .tm-revive-track { width: 220px; height: 8px; border-radius: 4px; background: rgba(15, 23, 42, 0.8); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
 .tm-revive-track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #34d399, #a3e635); }
 .tm-markers { position: absolute; inset: 0; }
+.tm-side-pips i.down { background: #ef4444; animation: tm-blink 1s steps(2) infinite; }
+@keyframes tm-blink { 50% { opacity: 0.35; } }
+.tm-downed {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px;
+  padding-bottom: 24vh; color: #f8fafc; text-shadow: 0 1px 4px #000; pointer-events: none;
+  box-shadow: inset 0 0 18vmin rgba(185, 28, 28, 0.75);
+}
+.tm-downed.hidden { display: none; }
+body.is-downed .hud-bottom-right,
+body.is-downed .consumables-row { visibility: hidden; }
+.tm-downed strong { font-size: 26px; font-weight: 900; font-style: italic; letter-spacing: 0.12em; color: #fca5a5; }
+.tm-downed b { font-size: 34px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.tm-downed span { font-size: 13px; font-weight: 700; }
 .tm-marker {
   --tm-c: #fff; position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px;
   font-size: 11px; font-weight: 800; color: #f8fafc; text-shadow: 0 1px 2px #000; white-space: nowrap;

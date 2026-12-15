@@ -56,6 +56,15 @@ export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
   Object.assign(ctx, createGroundQueries(ctx));
   yield;
   Object.assign(ctx, buildProps(ctx));
+  return assembleMap(ctx);
+}
+
+/**
+ * Objeto del mapa a partir del estado de la generación: datos más las consultas de suelo, agua, botín y colisión
+ * que no dependen del valle (también lo usan los escenarios de shared/map/scenarios/).
+ * @param {any} ctx
+ */
+export function assembleMap(ctx) {
   const {
     blastCrater,
     bridges,
@@ -89,7 +98,8 @@ export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
     surfaceHeights,
     trailSegments,
     wildlifeSpawns,
-    windows
+    windows,
+    seed
   } = ctx;
 
   function getFloorBelowY(wx, wy, wz) {

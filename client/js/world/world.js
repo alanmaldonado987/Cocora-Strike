@@ -8,7 +8,11 @@ import { isSharedCocoraResource } from './cocoraAssets.js';
 import { syncAvatarLod, soldierPixels } from '../player/avatarLod.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
-import { generateMapSteps, sanitizeMapId, isMaleconMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
+import { generateMapSteps, mapKey, isScenarioMapId, sanitizeMapId, isMaleconMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
+import { buildScenarioPieces } from './scenarioPieces.js';
+import { buildPerimeterFence } from './perimeterFence.js';
+import { buildShipHull } from './shipHull.js';
+import { buildSeaPlane } from './seaPlane.js';
 import { freezeMatrices, skipMatrixWhileHidden } from '../core/matrixPolicy.js';
 import { mixMethods } from '../core/mixin.js';
 import { ServerClock } from '../net/interpolation.js';
@@ -188,7 +192,7 @@ export class VoxelWorld {
           if (this._buildToken !== token) return;
           this.rebuildCameraOccluders();
           this.builtSeed = seed;
-          this.builtMapId = cleanMapId;
+          this.builtMapKey = mapKey(seed, cleanMapId);
         })
         .catch((err) => {
           console.warn('[maleconLoader] error ensamblando Gran Malecón:', err);
@@ -201,11 +205,11 @@ export class VoxelWorld {
    * Igual que buildFromSeed, pero cede el hilo principal entre fases (al cargar la página): la página se
    * pinta y responde en vez de quedar congelada ~4 s seguidos.
    * @param {number} seed
+   * @param {string} [mapId] el valle ('cocora'), el Gran Malecón o un escenario del modo Resurgimiento
    * @param {(fraction: number) => void} [onProgress] fracción 0..1 de fases terminadas (pantalla de carga)
-   * @param {string} [mapId]
    * @returns {Promise<any>} mapData
    */
-  async buildFromSeedAsync(seed, onProgress = null, mapId = 'cocora') {
+  async buildFromSeedAsync(seed, mapId = 'cocora', onProgress = null) {
     const cleanMapId = sanitizeMapId(mapId);
     const token = (this._buildToken = (this._buildToken || 0) + 1);
     const phases = [...this.buildPhases(seed, cleanMapId)];
@@ -226,15 +230,51 @@ export class VoxelWorld {
       if (this._buildToken !== token) return null;
       this.rebuildCameraOccluders();
       this.builtSeed = seed;
-      this.builtMapId = cleanMapId;
+      this.builtMapKey = mapKey(seed, cleanMapId);
       onProgress?.(1);
     }
+    // Escenario: con la pantalla de carga puesta se espera a sus casas o contenedores (si no, aparecían ya jugando)
+    if (isScenarioMapId(cleanMapId)) {
+      await this._scenarioReady;
+      if (this._buildToken !== token) return null;
+    }
     return this.mapData;
+  }
+
+  /**
+   * Piezas del escenario (scenarioPieces.js): cargan aparte; si mientras tanto se arma otro mapa, no se agregan.
+   * @param {any} map
+   */
+  startScenarioPieces(map) {
+    // Reja o baranda del borde y, en el carguero, el casco y el puente (en el acto; las piezas del GLB llegan después)
+    for (const built of [buildPerimeterFence(map), buildShipHull(map)]) if (built) this.structuresGroup.add(built);
+    const token = this._buildToken;
+    const group = new THREE.Group();
+    group.name = 'escenario';
+    this._scenarioReady = buildScenarioPieces(group, map)
+      .then(() => {
+        if (this._buildToken !== token || this.mapData !== map) {
+          this.disposeObjectTree(group);
+          return;
+        }
+        this.structuresGroup.add(group);
+        this.rebuildCameraOccluders();
+      })
+      .catch((err) => console.error('[world] no se pudo dibujar el escenario:', err));
+  }
+
+  /** ¿Ya está armado (del todo) el mundo de esa semilla y ese mapa? */
+  isBuilt(seed, mapId = 'cocora') {
+    if (this.builtMapKey !== mapKey(seed, mapId)) return false;
+    // El Gran Malecón cuenta cuando ya tiene sus modelos
+    const id = sanitizeMapId(mapId);
+    return !isMaleconMapId(id) || Boolean(this.maleconState?.ready && this.maleconState?.mapId === id);
   }
 
   /** Fases de construcción; los tiempos (ms) quedan en this.buildTimings. */
   buildPhases(seed, mapId = 'cocora') {
     const cleanMapId = sanitizeMapId(mapId);
+    const scenario = isScenarioMapId(cleanMapId);
     const timings = (this.buildTimings = {});
     // Una fase es una función o un generador (cede entre pasos); el tiempo medido es el de trabajo, sin esperas
     const phase = (name, fn) => ({
@@ -261,7 +301,7 @@ export class VoxelWorld {
     const basePhases = [
       phase('limpiar', () => {
         this.builtSeed = null;
-        this.builtMapId = null;
+        this.builtMapKey = null;
         this.maleconState = null;
         this.horizonCuller = null;
         this.horizonEntries = [];
@@ -318,16 +358,26 @@ export class VoxelWorld {
     }
     return [
       ...basePhases,
+      // Cielo, niebla y luz del bioma del mapa (valle, desierto o altamar) y la hora del día elegida en la sala
+      phase('atmosfera', () => this.applyTimeOfDay(this.timeOfDay || 'day')),
       phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
-      phase('paisaje', () => this.buildHorizonLandscape(this.mapData)),
-      phase('estructuras', () => this.buildRealisticStructuresAndPOIsSteps(this.mapData)),
-      phase('vegetacion', () => this.buildInstancedEnvironment(this.mapData)),
+      // Paisaje de fondo de cada mapa (horizonLandscape.js: arranca donde se acaba el suelo; en el desierto, cerros).
+      // Escenario (pueblo): sin las edificaciones del valle; sus piezas llegan del GLB horneado y, al estar, se vuelven
+      // a medir los oclusores de la cámara en 3.ª persona
+      phase('paisaje', () => {
+        this.buildHorizonLandscape(this.mapData);
+        // Altamar (el carguero): el mar con las texturas animadas del río
+        const sea = buildSeaPlane(this.mapData, this);
+        if (sea) this.terrainGroup.add(sea);
+      }),
+      phase('estructuras', () => (scenario ? this.startScenarioPieces(this.mapData) : this.buildRealisticStructuresAndPOIsSteps(this.mapData))),
+      phase('vegetacion', () => (scenario ? null : this.buildInstancedEnvironment(this.mapData))),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
       phase('horizonte', () => {
         this.buildHorizonCulling(this.mapData);
         this.builtSeed = seed; // al final: un mapa a medio construir nunca cuenta como listo
-        this.builtMapId = cleanMapId;
+        this.builtMapKey = mapKey(seed, cleanMapId);
       })
     ];
   }

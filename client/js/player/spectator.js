@@ -276,8 +276,9 @@ export const spectatorMethods = {
       if (this.keys['ControlLeft'] || this.keys['ControlRight'] || this.keys['KeyC']) my -= 1;
       const ml = Math.hypot(mx, my, mz);
       if (ml > 0) s.free.addScaledVector(_pos.set(mx / ml, my / ml, mz / ml), speed);
-      // Dentro del mapa y nunca bajo el suelo
-      const lim = (mapData?.worldHalf ?? WORLD_HALF) - 2;
+      // Dentro del suelo del mapa (en un escenario, map.groundHalf: más allá solo hay montañas de decorado) y nunca
+      // bajo el suelo
+      const lim = (mapData?.groundHalf ?? mapData?.worldHalf ?? WORLD_HALF) - 2;
       s.free.x = Math.max(-lim, Math.min(lim, s.free.x));
       s.free.z = Math.max(-lim, Math.min(lim, s.free.z));
       const ground = mapData?.getTerrainHeightAt ? mapData.getTerrainHeightAt(s.free.x, s.free.z) : -Infinity;

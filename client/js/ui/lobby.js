@@ -46,7 +46,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
    */
   function applyHostControls() {
     const host = isSelfHost();
-    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect]) {
+    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect]) {
       if (!el) continue;
       el.disabled = !host;
       el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
@@ -157,7 +157,15 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     const kicker = $('gameover-kicker');
     if (kicker) kicker.textContent = iWon ? 'Victoria' : 'Fin de la partida';
     ui.gameoverScreen.classList.toggle('go-won', iWon);
-    if (data.teams) {
+    if (data.teams?.kind === 'resurgence') {
+      // Modo Resurgimiento: bajas y muertes de cada escuadra y el que más bajas hizo
+      const { winner, score, deaths, labels, bestId } = data.teams;
+      const best = (data.ranking || []).find((r) => r.id === bestId);
+      ui.gameoverTitle.textContent = !winner ? 'EMPATE' : iWon ? '¡TU ESCUADRA GANÓ!' : 'TU ESCUADRA PERDIÓ';
+      ui.gameoverWinner.textContent =
+        `Bajas: ${labels.A} ${score.A} · ${labels.B} ${score.B} — Muertes: ${labels.A} ${deaths.A} · ${labels.B} ${deaths.B}` +
+        (best ? ` — Mejor: ${best.name} (${best.kills} bajas)` : '');
+    } else if (data.teams) {
       // Modo Equipos: gana o pierde todo el bando; el marcador de rondas en lugar del puesto
       const { winner, score, labels } = data.teams;
       ui.gameoverTitle.textContent = !winner ? 'EMPATE' : iWon ? '¡TU EQUIPO GANÓ!' : 'TU EQUIPO PERDIÓ';
@@ -310,6 +318,11 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       const mapId = ui.mapSelect?.value || 'cocora';
       const timeOfDay = ui.timeOfDaySelect?.value || 'day';
       net.startGame({ teams: true, mapId, timeOfDay });
+    });
+
+    ui.btnStartResurgence?.addEventListener('click', () => {
+      audio.init();
+      net.startGame({ resurgence: true });
     });
 
     ui.btnStartMatch.addEventListener('click', () => {

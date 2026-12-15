@@ -9,6 +9,8 @@ import {
   STORM_STATE
 } from '../../shared/mapData.js';
 
+const AIRBORNE = new Set([PLAYER_STATE.PLANE, PLAYER_STATE.SKYDIVING, PLAYER_STATE.PARACHUTING]);
+
 export const stormMethods = {
   /** Fases de la zona del mapa en juego: el Gran Malecón trae las suyas (más largas); el Cocora usa STORM_PHASES. */
   stormPhases() {
@@ -65,6 +67,12 @@ export const stormMethods = {
 
   updateStorm(dt) {
     if (this.practice) return; // partida libre: la zona no se cierra ni daña
+    // El reloj de la zona no corre hasta que todos han aterrizado (como en modo Equipos): entre el vuelo y la caída se
+    // gastaba casi toda la primera espera. Una vez abajo, volver a abrir el paracaídas no la frena
+    if (!this.storm.dropDone) {
+      this.storm.dropDone = !Array.from(this.players.values()).some((p) => p.alive && !p.isDummy && AIRBORNE.has(p.state));
+      if (!this.storm.dropDone) return;
+    }
     const phases = this.stormPhases();
     const phaseCfg = phases[this.storm.phaseIndex];
 

@@ -16,7 +16,7 @@ import {
   CABIN_DISEMBARK_MS,
   SWIM_CONFIG,
   BOT_AI_CONFIG,
-  generateCocoraMap,
+  generateMap,
   applyEntitySeparation,
   GAME_PHASE,
   MOVE_MODE,
@@ -69,6 +69,8 @@ import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
+import { resurgenceMethods } from './room/resurgence.js';
+import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
 import { vehicleWeaponsMethods } from './room/vehicleWeapons.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
@@ -86,14 +88,18 @@ export class GameRoom {
     this.io = io;
     this.phase = GAME_PHASE.LOBBY;
     this.seed = DEFAULT_MAP_SEED;
+    // Mapa de la partida y de la próxima: el valle, el Gran Malecón o un escenario del modo Resurgimiento
+    // (shared/maps.js). Viaja junto a la semilla a la sala, al inicio, a quien entra a mitad y a los bots.
     this.mapId = DEFAULT_MAP_ID;
     this.nextMapId = DEFAULT_MAP_ID;
     this.timeOfDay = 'day';
     this.attractionClockSec = 0;
+    /** El mapa elegido en la sala para Battle Royale, Equipos y Práctica mientras nextMapId es un escenario. */
+    this.lobbyMapId = DEFAULT_MAP_ID;
     // Semilla de la PRÓXIMA partida: se anuncia en la sala para que el cliente arme ese mapa mientras espera
     // (al iniciar ya no tiene que reconstruirlo: eran 2-4 s con la página congelada)
     this.pickNextSeed();
-    this.map = generateCocoraMap(this.seed);
+    this.map = generateMap(this.seed, this.mapId);
     attachPhysicsWorld(this.map);
 
     this.botDifficulty = 'easy';
@@ -104,6 +110,8 @@ export class GameRoom {
     this.matchCounter = 0;
     // Modo Equipos: opciones elegidas en la sala y estado de la partida por rondas (null fuera de ella)
     this.teamConfig = { ...DEFAULT_TEAM_CONFIG };
+    // Modo Resurgimiento: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'resurgence')
+    this.resurgenceConfig = { ...DEFAULT_RESURGENCE_CONFIG };
     this.teamMatch = null;
 
     this.players = new Map();
@@ -210,7 +218,7 @@ export class GameRoom {
    */
   enableNavigation(service) {
     this.navService = service;
-    service.request(this.nextSeed ?? this.seed);
+    service.request(this.nextSeed ?? this.seed, this.nextMapId);
   }
 
   /**
@@ -364,6 +372,9 @@ export class GameRoom {
     // instantánea sigue saliendo
     const holdForMap = this.mapLoadHolding(now);
 
+    // (el reloj de Resurgimiento tampoco corre)
+    if (holdForMap && this.teamMatch?.kind === 'resurgence') this.teamMatch.roundEndsAt += TICK_DT * 1000;
+
     if (this.plane && this.plane.active && !holdForMap) {
       this.plane.elapsed += TICK_DT;
       this.plane.x += this.plane.vx * TICK_DT;
@@ -449,7 +460,7 @@ export class GameRoom {
       // Recarga en curso: la munición entra en su momento (cargador dentro, cada cartucho) y al final se cierra
       if (p.reloadingUntil > 0) this.advanceReload(p, now);
 
-      if (p.state === PLAYER_STATE.GROUND) {
+      if (p.state === PLAYER_STATE.GROUND && !p.downed) {
         for (const item of this.loot.values()) {
           // Antes que nada, la distancia: cada jugador mira todo el botín del mapa en cada tick
           const lx = item.x - p.x;
@@ -645,6 +656,8 @@ export class GameRoom {
         team: p.team || null,
         // Modo Equipos: id del compañero que reanima (o null): sus manos van a su pecho (client reviveTarget.js)
         reviving: p.reviving?.targetId ?? null,
+        // Abatido: segundos que le quedan (0 = no lo está)
+        downed: p.downed ? Math.max(1, Math.ceil((p.downedUntil - Date.now()) / 1000)) : 0,
         parachute: p.loadout?.parachute || 'auto',
         vehicleId: p.vehicleId || null,
         seat: p.vehicleId ? p.seat : -1,
@@ -685,6 +698,7 @@ Object.assign(
   bridgesMethods,
   dummiesMethods,
   teamsMethods,
+  resurgenceMethods,
   vehiclesMethods,
   vehicleWeaponsMethods,
   pingsMethods

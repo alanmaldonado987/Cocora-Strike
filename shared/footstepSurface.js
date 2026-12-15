@@ -55,7 +55,8 @@ const TERRAIN_SURFACE = Object.freeze({
   [SURFACE.RUINS_STONE]: FOOTSTEP.STONE,
   [SURFACE.CAVE_ROCK]: FOOTSTEP.STONE,
   [SURFACE.RIVER_SAND]: FOOTSTEP.SAND,
-  [SURFACE.RIVER_BED]: FOOTSTEP.SAND
+  [SURFACE.RIVER_BED]: FOOTSTEP.SAND,
+  [SURFACE.SHIP_DECK]: FOOTSTEP.METAL
 });
 
 /** Tolerancia vertical entre los pies y la cara superior de un colisionador para considerarlo "el suelo". */

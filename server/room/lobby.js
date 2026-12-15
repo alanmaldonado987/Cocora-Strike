@@ -9,6 +9,8 @@ import {
   PARACHUTE_CONFIG,
   SWIM_CONFIG,
   generateMap,
+  generateMapSteps,
+  isScenarioMapId,
   isMaleconMapId,
   sanitizeMapId,
   sanitizeTimeOfDay,
@@ -18,7 +20,6 @@ import {
   PLAYER_STATE,
   attachPhysicsWorld,
   attachPhysicsWorldSteps,
-  generateMapSteps,
   disposePhysicsWorld
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
@@ -111,6 +112,7 @@ export const lobbyMethods = {
         matchId: this.matchId,
         alive: playing,
         seed: this.seed,
+        mapId: this.mapId,
         ...this.serializeWorldState(),
         players: this.serializePlayers(),
         storm: this.storm,
@@ -383,6 +385,27 @@ export const lobbyMethods = {
     if (this.mapAhead) this.prepareNextMap();
   },
 
+  /** El mapa elegido en la sala para Battle Royale, Equipos y Práctica (nunca un escenario). */
+  lobbyChosenMapId() {
+    return isScenarioMapId(this.nextMapId) ? sanitizeMapId(this.lobbyMapId) : sanitizeMapId(this.nextMapId);
+  },
+
+  /**
+   * Cambia el mapa de la próxima partida (el valle, el Gran Malecón o un escenario): pide su malla de navegación, lo arma por adelantado
+   * si la sala lo hace y lo anuncia. Un id desconocido es el valle.
+   * @param {string} mapId
+   */
+  setNextMapId(mapId) {
+    const id = sanitizeMapId(mapId);
+    if (id === this.nextMapId) return;
+    // Un escenario no borra lo que se eligió en la sala para los demás modos (lobbyChosenMapId)
+    if (isScenarioMapId(id) && !isScenarioMapId(this.nextMapId)) this.lobbyMapId = this.nextMapId;
+    this.nextMapId = id;
+    this.navService?.request(this.nextSeed, id);
+    if (this.mapAhead && this.phase !== GAME_PHASE.PLAYING) this.prepareNextMap();
+    if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState?.();
+  },
+
   /**
    * El mapa de nextSeed y su mundo de colisión, en la sala: cede el hilo entre pasos (MAP_STEP_BUDGET_MS) para que el chat,
    * los cambios de personaje y los latidos sigan. Al terminar, takeNextMap lo entrega; si la partida empieza antes, lo
@@ -423,11 +446,11 @@ export const lobbyMethods = {
     disposePhysicsWorld(job?.map);
   },
 
-  /** Mapa con física de esa semilla: el preparado en la sala (acabando lo que falte) o uno nuevo. */
+  /** Mapa con física de esa semilla y ese mapa: el preparado en la sala (acabando lo que falte) o uno nuevo. */
   takeNextMap(seed, mapId = 'cocora') {
     const job = this.nextMap;
     this.nextMap = null;
-    if (job?.seed === seed && (job.mapId ?? 'cocora') === mapId) {
+    if (job?.seed === seed && job.mapId === mapId) {
       while (!job.done) if (job.steps.next().done) break;
       if (job.done) return job.map;
     }
@@ -463,10 +486,12 @@ export const lobbyMethods = {
       botCount,
       botDifficulty: this.botDifficulty,
       aircraftType: this.aircraftPreference || 'auto',
-      mapId: this.nextMapId || 'cocora',
+      mapId: this.lobbyChosenMapId(),
       timeOfDay: this.timeOfDay || 'day',
       hostId: this.hostId,
       nextSeed: this.nextSeed,
+      nextMapId: this.nextMapId,
+      resurgenceConfig: this.resurgenceConfig,
       teamConfig: this.teamConfig,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     };
@@ -517,7 +542,7 @@ export const lobbyMethods = {
     };
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, mapId, timeOfDay, practice = false, teams = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, teams = false, resurgence = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
     // Los bailes de la sala no siguen en la partida
     for (const p of this.players.values()) {
@@ -526,6 +551,14 @@ export const lobbyMethods = {
       p.emoteUntil = 0;
     }
     // Modo Equipos: rondas en tierra, sin avión ni tormenta (server/room/teams.js)
+    // Modo Resurgimiento: escuadras en un escenario pequeño (server/room/resurgence.js; elige su propio mapa)
+    if (resurgence) {
+      this.clearTeamMatch?.();
+      this.startResurgence();
+      return;
+    }
+    // Battle Royale, Práctica y Equipos se juegan en el mapa elegido en la sala (el valle o el Gran Malecón)
+    this.setNextMapId(mapId && !isScenarioMapId(mapId) ? mapId : this.lobbyChosenMapId());
     if (teams) {
       this.startTeamMatch();
       return;

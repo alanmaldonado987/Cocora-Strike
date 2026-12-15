@@ -260,6 +260,7 @@
       <button id="btn-start-match" type="button" title="Iniciar partida con la sala"></button>
       <button id="btn-start-practice" type="button" title="Partida libre de práctica"></button>
       <button id="btn-start-teams" type="button" title="Partida por equipos"></button>
+      <button id="btn-start-resurgence" type="button" title="Partida de Resurgimiento"></button>
     </div>
 
     <!-- ===== Paneles ===== -->
@@ -282,6 +283,15 @@
               <span class="lb-mode-tag">2 vs 2 · 4 vs 4 · a tu medida</span>
               <span class="lb-mode-title">EQUIPOS</span>
               <span class="lb-mode-sub">Dos bandos, varias rondas. Revive a tus aliados y ajusta las reglas.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+          <button class="lb-mode" type="button" data-mode="resurgence">
+            <span class="lb-mode-art" data-art="resurgence"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6a18 18 0 1 0 17 12"/><path d="M41 6v12H29"/><circle cx="24" cy="24" r="5"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">Escuadras · reaparición</span>
+              <span class="lb-mode-title">RESURGIMIENTO</span>
+              <span class="lb-mode-sub">Reaparece hasta que acabe el tiempo. Gana la escuadra con más bajas.</span>
               <span class="lb-mode-state"></span>
             </span>
           </button>
@@ -359,6 +369,14 @@
         <div class="lb-drawer-head"><h2>Equipos</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <!-- Lo arma client/js/ui/teamLobby.js: tamaño, bandos con sus jugadores y opciones de la partida -->
         <div id="tm-root"></div>
+      </div>
+    </div>
+
+    <div id="lb-drawer-resurgence" class="lb-drawer hidden" role="dialog" aria-label="Modo Resurgimiento">
+      <div class="lb-drawer-box tm-box">
+        <div class="lb-drawer-head"><h2>Resurgimiento</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <!-- Lo arma client/js/ui/teamLobby.js (modo 'resurgence'): escuadras con sus jugadores y opciones de la partida -->
+        <div id="rs-root"></div>
       </div>
     </div>
 

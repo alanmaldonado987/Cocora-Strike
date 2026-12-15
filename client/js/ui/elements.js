@@ -25,6 +25,7 @@ export function queryUiElements() {
     btnStartPractice: document.getElementById('btn-start-practice'),
     btnStartMatch: document.getElementById('btn-start-match'),
     btnStartTeams: document.getElementById('btn-start-teams'),
+    btnStartResurgence: document.getElementById('btn-start-resurgence'),
     btnArmory: document.getElementById('btn-armory'),
     hostHint: document.getElementById('host-hint'),
   

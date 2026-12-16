@@ -269,6 +269,8 @@ export class NetworkManager {
       this.callbacks.onHouseChunksDestroyed?.(data);
     });
 
+    s.on(S2C.CONTAINERS_DESTROYED, (data) => this.callbacks.onContainersDestroyed?.(data));
+
     s.on(S2C.PING, (data) => this.callbacks.onPing?.(data));
 
     s.on(S2C.MALECON_PROP_DESTROYED, (data) => {

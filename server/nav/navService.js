@@ -44,6 +44,8 @@ export class NavService {
   }
 
   async _onMessage(msg) {
+    // Con `node --watch` (npm run dev) el hilo también manda un aviso por cada módulo que importa: no son mallas
+    if (!Number.isInteger(msg?.seed)) return;
     const key = navKey(msg.seed, msg.mapId);
     if (msg.error || !msg.data) {
       this.log.warn?.(`[nav] sin malla para ${key}: ${msg.error}`);

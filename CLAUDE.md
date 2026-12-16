@@ -22,7 +22,7 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 
 | Para | Comando |
 |---|---|
-| Jugar | `npm start` (puerto 3000; otro con la variable `PORT`) |
+| Jugar (con gente, siempre este) | `npm start` (puerto 3000; otro con la variable `PORT`) |
 | Revisar todo | `npm run check` (lint, tipos y pruebas; tarda varios minutos) |
 | Una prueba | `node --test test/maleconMap.test.js` |
 | Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub) |
@@ -42,7 +42,7 @@ En este equipo el Control inteligente de aplicaciones de Windows bloquea el arma
 
 `generateMap(seed, mapId)` en `shared/map/mapRegistry.js` elige el generador. Los ids y el catálogo están en `shared/maps.js`: es el único sitio donde se agregan mapas.
 
-Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimiento (`pueblo_atomico` y `carguero`, en `shared/map/scenarios/`). Usan las medidas del Cocora con su propia área (`map.playBounds`, `map.groundHalf`) y se detectan con `isScenarioMapId`. No salen en el selector de la sala.
+Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimiento (`pueblo_atomico` y `carguero`, en `shared/map/scenarios/`). Usan las medidas del Cocora con su propia área (`map.playBounds`, `map.groundHalf`) y se detectan con `isScenarioMapId`. Se eligen en la sala para cualquier modo; como tienen techo y paredes invisibles, se empieza en tierra (`placeOnGround`), sin avión, vehículos ni paquetes aéreos.
 
 | | Valle del Cocora (`cocora`) | Gran Malecón (`malecon_rio`) |
 |---|---|---|
@@ -67,6 +67,8 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `maleconRailings.data.js` | `tools/maleconRailings.mjs` |
 | `maleconExtraColliders.data.js` | `tools/maleconExtraColliders.mjs` |
 | `skateparkHeights.data.js` | `tools/skateparkHeights.mjs` |
+| `scenarios/puebloAtomico.data.js` | `npm run escenarios` |
+| `scenarios/carguero.data.js` | `npm run contenedores` |
 
 ## Si tocas esto, revisa esto otro
 
@@ -76,6 +78,8 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `shared/physics/vault.js` | Etiquetas de colisión del mapa (`railing`, `tall_fence`), `tpVault.js`, gestos de primera persona y atropellos en `server/room/vehicles.js` | `vaultObstacles` |
 | `shared/physics/cover.js` | Zona de impacto en `server/room/combat.js`, `coverPose.js`, la cámara y las instantáneas | `cover` |
 | `shared/hitbox.js` | Impactos, puntería de bots y `aimDistance` del cliente. Un gesto nuevo necesita su postura; la cobertura baja usa `coverBodyDrop` | `hitbox`, `cover` |
+| Escenarios pequeños (`shared/map/scenarios/`) | Inicio en tierra, zona (`scenarioStorm`), botín dentro de `playBounds` y muñecos de práctica | `mapasPequenos`, `resurgence` |
+| Contenedores del Carguero (`shared/map/containers.js`) | Servidor (`server/room/containers.js`), dibujo (`client/js/world/containers.js`), trepar (`vault.js`) y Rapier (`moveBox` + `refresh` al moverlos). Si cambias las pilas, cada una de 3 necesita al lado una de 2, y esa una de 1 | `contenedores`, `carguero` |
 | Mapa elegido (`setNextMapId`, `lobbyChosenMapId`) | Sala, navegación, `net.startGame` en `main.js` y Resurgimiento | `mapIdFlow`, `mapRegistry` |
 | Acción nueva del jugador | Si un abatido no puede hacerla, agrégala a `BLOCKED_WHILE_DOWNED` en `server/connections.js` | `downed` |
 | `shared/protocol.js` | `server/validation.js` (limpieza y límite), `server/connections.js` y `client/js/net/network.js` | `gameRoom` |
@@ -98,6 +102,7 @@ Cada prueba es `test/<nombre>.test.js`.
 
 ## Cosas que no se ven a simple vista
 
+- `npm run dev` usa `node --watch`: reinicia el servidor al cambiar un archivo de `server/` o `shared/` y, en Windows, a veces con solo abrirlo. Saca a todos de la partida. Antes de editar o leer esas carpetas, mira si hay alguien jugando en ese servidor.
 - El servidor manda. Si algo solo se cambia en el cliente, al jugador lo devuelve a su sitio.
 - Lo que se mueve (puente, rueda, carrusel, parque) sale del reloj de atracciones compartido, no de un reloj del cliente.
 - El pasajero de la Luna del Río se guarda en el marco de la cabina. Moverlo en coordenadas del mundo trae de vuelta el temblor.

@@ -5,7 +5,7 @@
 // la caja con esos datos, sin más tráfico. Al tocar suelo la caja pasa a ser botín normal (spawnCrate) y se avisa
 // con AIRDROP_LANDED. Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
-import { PLAYER_STATE } from '../../shared/mapData.js';
+import { PLAYER_STATE, isScenarioMapId } from '../../shared/mapData.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { buildAirdropContents } from '../../shared/crate.js';
 
@@ -85,7 +85,7 @@ export const airdropMethods = {
 
   updateAirdrops(dt, now = Date.now()) {
     if (!this.airdrops) this.resetAirdrops();
-    if (this.teamMatch?.kind === 'resurgence') return; // sin paquetes aéreos en los escenarios
+    if (isScenarioMapId(this.map?.mapId)) return; // sin paquetes aéreos en los escenarios
     const cfg = AIRDROP_CONFIG;
     // Solo cuando ya hay alguien en tierra (no mientras todos siguen en el avión de salto)
     const anyoneLanded = [...this.players.values()].some((p) => p.alive && !p.isDummy && p.state === PLAYER_STATE.GROUND);

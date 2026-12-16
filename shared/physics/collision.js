@@ -275,6 +275,7 @@ export function stepCharacterPhysics(
     const headTop = nextY + height;
     for (let i = 0; i < near.length; i++) {
       const c = near[i];
+      if (c.enabled === false) continue; // (puerta abierta, contenedor destruido)
       if (c.type === 'box' && entity.x >= c.minX && entity.x <= c.maxX && entity.z >= c.minZ && entity.z <= c.maxZ) {
         if (entity.y + height <= c.minY + 0.2 && headTop >= c.minY) {
           entity.vy = 0;

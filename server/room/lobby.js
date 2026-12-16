@@ -34,6 +34,16 @@ const MAP_AHEAD_DELAY_MS = 300;
 const MAP_STEP_BUDGET_MS = 8;
 const MAP_STEP_PAUSE_MS = 8;
 
+/** Copia barajada con el generador de la partida. */
+function shuffled(list, rng) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 export const lobbyMethods = {
   /**
    * Entra un humano (o uno que ya está cambia de apodo).
@@ -231,6 +241,9 @@ export const lobbyMethods = {
     }
     if (mapId) {
       const next = sanitizeMapId(mapId);
+      this.lobbyMapId = next;
+      // Un escenario elegido en la sala es también el de Resurgimiento
+      if (isScenarioMapId(next)) this.resurgenceConfig = { ...this.resurgenceConfig, mapId: next };
       // Otro mapa: el que se preparaba por adelantado ya no sirve
       if (next !== this.nextMapId) {
         this.nextMapId = next;
@@ -385,7 +398,7 @@ export const lobbyMethods = {
     if (this.mapAhead) this.prepareNextMap();
   },
 
-  /** El mapa elegido en la sala para Battle Royale, Equipos y Práctica (nunca un escenario). */
+  /** El mapa elegido en la sala para Battle Royale, Equipos y Práctica (Resurgimiento puede haber cambiado nextMapId). */
   lobbyChosenMapId() {
     return isScenarioMapId(this.nextMapId) ? sanitizeMapId(this.lobbyMapId) : sanitizeMapId(this.nextMapId);
   },
@@ -398,7 +411,7 @@ export const lobbyMethods = {
   setNextMapId(mapId) {
     const id = sanitizeMapId(mapId);
     if (id === this.nextMapId) return;
-    // Un escenario no borra lo que se eligió en la sala para los demás modos (lobbyChosenMapId)
+    // El escenario de Resurgimiento no borra lo que se eligió en la sala para los demás modos (lobbyChosenMapId)
     if (isScenarioMapId(id) && !isScenarioMapId(this.nextMapId)) this.lobbyMapId = this.nextMapId;
     this.nextMapId = id;
     this.navService?.request(this.nextSeed, id);
@@ -534,6 +547,7 @@ export const lobbyMethods = {
       brokenWindows: this.serializeBrokenWindows(),
       houseDamage: this.serializeHouseDamage(),
       bridgeDamage: this.serializeBridgeDamage(),
+      containers: this.serializeContainers(),
       // Gran Malecón: estructuras derribadas y estado de las atracciones
       maleconDestroyed: this.serializeMaleconDestroyed(),
       attractionState: this.serializeAttractionState(),
@@ -557,8 +571,9 @@ export const lobbyMethods = {
       this.startResurgence();
       return;
     }
-    // Battle Royale, Práctica y Equipos se juegan en el mapa elegido en la sala (el valle o el Gran Malecón)
-    this.setNextMapId(mapId && !isScenarioMapId(mapId) ? mapId : this.lobbyChosenMapId());
+    // Battle Royale, Práctica y Equipos se juegan en el mapa elegido en la sala
+    if (mapId) this.lobbyMapId = sanitizeMapId(mapId);
+    this.setNextMapId(mapId || this.lobbyChosenMapId());
     if (teams) {
       this.startTeamMatch();
       return;
@@ -593,7 +608,9 @@ export const lobbyMethods = {
 
     this.beginMatchMap({ mapId, timeOfDay });
     const rng = createRNG(this.seed + 77);
-    this.plane = this.createMatchPlane(rng);
+    // Escenario pequeño: con techo invisible y sin sitio para el avión, se empieza en tierra (spawnPoints del mapa)
+    const groundSpots = isScenarioMapId(this.mapId) ? shuffled(this.map.spawnPoints, rng) : null;
+    this.plane = groundSpots ? null : this.createMatchPlane(rng);
 
     this.storm = this.createInitialStorm(rng);
     this.resetExplosives();
@@ -606,7 +623,8 @@ export const lobbyMethods = {
 
     let seatCounter = 0;
     for (const p of this.players.values()) {
-      this.boardPlane(p, seatCounter++);
+      if (groundSpots) this.placeOnGround(p, groundSpots[seatCounter++ % groundSpots.length]);
+      else this.boardPlane(p, seatCounter++);
       p.alive = true;
       p.spectating = false;
       p.leftMatch = false;
@@ -642,7 +660,7 @@ export const lobbyMethods = {
       p.reloadWeapon = null;
 
       if (p.isBot && p.ai) {
-        p.ai.jumpDelay = 1.6 + rng() * (this.plane.maxDuration * 0.75);
+        p.ai.jumpDelay = this.plane ? 1.6 + rng() * (this.plane.maxDuration * 0.75) : 0;
         p.ai.targetPoint = null;
         p.ai.spottedTargetId = null;
         p.ai.spottedSince = 0;
@@ -754,6 +772,34 @@ export const lobbyMethods = {
     p.moveMode = MOVE_MODE.SEATED;
     p.jumpAltitude = PARACHUTE_CONFIG.planeHeightAboveValley;
     p.fallPeakY = this.plane.y;
+  },
+
+  /** De pie en un punto de salida del mapa, mirando hacia donde él diga (Battle Royale y Práctica en un escenario). */
+  placeOnGround(p, spot) {
+    this.resetSilence(p);
+    const y = this.map.getGroundHeightAt(spot.x, spot.z);
+    Object.assign(p, {
+      seatIndex: 0,
+      cabinDisembarkStartAt: 0,
+      cabinProgress: 0,
+      state: PLAYER_STATE.GROUND,
+      x: spot.x,
+      y,
+      z: spot.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: spot.yaw ?? 0,
+      pitch: 0,
+      onGround: true,
+      isSliding: false,
+      isCrouching: false,
+      isProne: false,
+      isVaulting: false,
+      moveMode: MOVE_MODE.IDLE,
+      fallPeakY: y,
+      airPeakY: y
+    });
   },
 
   /** Inventario inicial de cada humano en la práctica (armas con su cargador y su reserva propia). */

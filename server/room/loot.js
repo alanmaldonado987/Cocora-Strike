@@ -102,6 +102,8 @@ const SHIELD_LOOT_SHARE = 0.015;
 const LOOT_SPOT_USE = 0.65;
 /** Sitios al azar del valle que se llenan siempre, además de los que dejan libres los puntos fijos vacíos. */
 const LOOT_FIELD_SPOTS = 65;
+/** Puntos sueltos en un escenario pequeño, además de sus lugares fijos. */
+const SCENARIO_FIELD_SPOTS = 12;
 /**
  * Puntos fijos de botín que se esperan en el mapa. Si el mapa trae menos (hoy casi todo el pueblo se quitó y solo
  * quedan las fincas), los que faltan se reparten por el campo para que la partida tenga el mismo botín.
@@ -294,21 +296,23 @@ export const lootMethods = {
 
     // Puntos sueltos por el valle; si aún queda catálogo (armas o miras) se siguen buscando sitios hasta colocarlo todo
     const missingSpots = Math.max(0, LOOT_EXPECTED_SPOTS - allSpawns.length);
-    const fieldSpots = LOOT_FIELD_SPOTS + skippedSpots + missingSpots;
+    // Escenario pequeño (playBounds): unos pocos sueltos, siempre dentro de sus paredes, y sin el catálogo completo de armas (no cabe)
+    const bounds = this.map.playBounds || null;
+    const fieldSpots = bounds ? SCENARIO_FIELD_SPOTS : LOOT_FIELD_SPOTS + skippedSpots + missingSpots;
     let placedInField = 0;
     // Cada mapa con su área y su agua: el Cocora (valle de ±320, río Quindío a 12.4 m) o el Malecón (corredor a lo
     // largo del Magdalena, agua a -1.38 m; limitPosition marca el lado ciudad)
     const malecon = Boolean(this.map.maleconData);
     const fieldHalf = malecon ? (this.map.worldHalf ?? 300) - 10 : 260;
     const waterY = this.map.waterLevel ?? WATER_LEVEL;
-    for (let i = 0; (placedInField < fieldSpots || pending.length > 0) && i < 1500; i++) {
-      const wx = (rng() - 0.5) * 2 * fieldHalf;
-      const wz = (rng() - 0.5) * 2 * fieldHalf;
+    for (let i = 0; (placedInField < fieldSpots || (!bounds && pending.length > 0)) && i < 1500; i++) {
+      const wx = bounds ? bounds.minX + 3 + rng() * (bounds.maxX - bounds.minX - 6) : (rng() - 0.5) * 2 * fieldHalf;
+      const wz = bounds ? bounds.minZ + 3 + rng() * (bounds.maxZ - bounds.minZ - 6) : (rng() - 0.5) * 2 * fieldHalf;
       if (malecon) {
         const lim = this.map.limitPosition?.(wx, wz, 4);
         if (lim && (lim.x !== wx || lim.z !== wz)) continue;
         if (this.map.isInWater(wx, waterY + 0.2, wz)) continue;
-      } else if (Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;
+      } else if (!bounds && Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;
       const gy = this.map.getTerrainHeightAt ? this.map.getTerrainHeightAt(wx, wz) : this.map.getGroundHeightAt(wx, wz);
       if (gy <= waterY + (malecon ? 0.1 : 0.8) || gy >= 40 || this.map.getSlopeAt(wx, wz) > 0.55) continue;
       if (!this.map.exclusion.canPlace(wx, wz, 0.95)) continue;

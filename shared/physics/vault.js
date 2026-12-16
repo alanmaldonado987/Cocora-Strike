@@ -50,11 +50,19 @@ const HOOD_MAX = 1.3;
 /** Vehículos más rápidos que esto (m/s) no se saltan. */
 const HOOD_MAX_SPEED = 1.5;
 
+/**
+ * Contenedores (map.containers): se sube ENCIMA aunque pasen de VAULT_CLIMB_MAX, de a un piso (2,6 m): así se trepa por las
+ * pilas de 1, 2 y 3. La caja se reconoce por meta.container; las hojas de las puertas, no.
+ */
+export const CONTAINER_CLIMB_MAX = 2.75;
+const CONTAINER_CLIMB_DURATION = 1.15;
+const isContainer = (c) => c.walkableTop && c.meta?.container !== undefined;
+
 const VAULT_LAND_DISTS = [1.65, 2.05, 2.35];
 const CLIMB_LAND_DISTS = [0.95, 1.25, 1.65, 2.05, 2.35];
-const isVaultable = (c) => VAULTABLE_TAGS.has(c.tag) || (c.tag === 'era_structure' && CLIMBABLE_ERA_KEYS.has(c.meta?.key));
+const isVaultable = (c) => isContainer(c) || VAULTABLE_TAGS.has(c.tag) || (c.tag === 'era_structure' && CLIMBABLE_ERA_KEYS.has(c.meta?.key));
 /** Altura máxima (sobre los pies) a la que se salta o trepa un colisionador saltable. */
-const maxHeightFor = (c) => (CLIMB_TAGS.has(c.tag) ? VAULT_CLIMB_MAX : VAULT_LOW_MAX);
+const maxHeightFor = (c) => (isContainer(c) ? CONTAINER_CLIMB_MAX : CLIMB_TAGS.has(c.tag) ? VAULT_CLIMB_MAX : VAULT_LOW_MAX);
 
 /**
  * ¿Hay sitio para quedar de pie en (x, landY, z)? Sin postes ni paredes a ras del suelo: el obstáculo saltado (un poste
@@ -63,6 +71,15 @@ const maxHeightFor = (c) => (CLIMB_TAGS.has(c.tag) ? VAULT_CLIMB_MAX : VAULT_LOW
 function standClear(map, x, landY, z) {
   const slid = resolveSlidingHorizontal(map, x, landY + 0.06, z, PLAYER_RADIUS * 0.9, PLAYER_HEIGHT);
   return Math.hypot(slid.x - x, slid.z - z) < 0.06;
+}
+
+/** ¿Hay un techo encima (dentro de un contenedor) que impida subir hasta topY? */
+function roofOverhead(map, x, y, z, topY) {
+  for (const c of map.colliders.queryNear(x, z, 0.5)) {
+    if (c.enabled === false || c.type !== 'box' || c.minY < y + 1 || c.minY > topY + PLAYER_HEIGHT) continue;
+    if (x > c.minX - 0.1 && x < c.maxX + 0.1 && z > c.minZ - 0.1 && z < c.maxZ + 0.1) return true;
+  }
+  return false;
 }
 
 /** Altura de los pies al aterrizar en (x, z) tras pasar por encima de `topY`: el piso, o flotando si cae al río. */
@@ -112,6 +129,8 @@ function findVaultableStatic(map, x, y, z, yaw) {
       if (c.enabled === false || !isVaultable(c)) continue;
       const obsH = c.maxY - y;
       if (obsH < 0.42 || obsH > maxHeightFor(c)) continue;
+      // Contenedor: se trepa por una pared, no por el hueco de las puertas abiertas (ahí solo está el techo)
+      if (isContainer(c) && c.minY > y + 0.6) continue;
 
       let hit = false;
       if (c.type === 'cylinder') {
@@ -130,6 +149,8 @@ function findVaultableStatic(map, x, y, z, yaw) {
   }
 
   if (!bestObstacle) return null;
+  const container = isContainer(bestObstacle);
+  if (container && roofOverhead(map, x, y, z, bestObstacle.maxY)) return null;
 
   // Si es un alféizar de ventana ('sill'), permitir romper/saltar la ventana asociada
   const breakWindowId = bestObstacle.tag === 'sill' ? bestObstacle.meta?.windowId || null : null;
@@ -145,7 +166,7 @@ function findVaultableStatic(map, x, y, z, yaw) {
   let landing = null;
   const kind = bestObstacle.maxY - y > VAULT_LOW_MAX ? VAULT_KIND.CLIMB : breakWindowId ? VAULT_KIND.WINDOW : VAULT_KIND.VAULT;
   // Barriles y refugios: primero se intenta quedar ENCIMA (trepar); si no hay sitio, se pasa por encima como siempre
-  const climb = bestObstacle.tag === 'era_structure';
+  const climb = container || bestObstacle.tag === 'era_structure';
   const landDists = climb ? CLIMB_LAND_DISTS : VAULT_LAND_DISTS;
   for (const landD of landDists) {
     const lx = x + fx * landD;
@@ -161,18 +182,18 @@ function findVaultableStatic(map, x, y, z, yaw) {
       const needStand = bestObstacle.tag === 'railing' || bestObstacle.tag === 'tall_fence';
       if (
         bestObstacle.maxY - landY <= 4.4 &&
-        landY - y <= 1.35 &&
+        (container ? Math.abs(landY - bestObstacle.maxY) < 0.1 : landY - y <= 1.35) &&
         (!needStand || floor.water || standClear(map, slid.x, landY, slid.z))
       ) {
         landing = {
           endX: slid.x,
           endY: landY,
           endZ: slid.z,
-          apexY: Math.max(y, landY) + Math.max(0.75, bestObstacle.maxY - Math.max(y, landY) + 0.24),
+          apexY: Math.max(y, landY) + (container ? 0.2 : Math.max(0.75, bestObstacle.maxY - Math.max(y, landY) + 0.24)),
           obstacleTag: bestObstacle.tag,
           obstacleTopY: bestObstacle.maxY,
           kind,
-          duration: VAULT_DURATION[kind],
+          duration: container ? CONTAINER_CLIMB_DURATION : VAULT_DURATION[kind],
           dist: bestDist,
           breakWindowId
         };

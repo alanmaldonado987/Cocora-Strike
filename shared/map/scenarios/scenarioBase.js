@@ -104,6 +104,24 @@ export function squareWalls(half) {
 }
 
 /**
+ * Zona de un escenario en Battle Royale: arranca por fuera de su área y se cierra en cuatro fases cortas, con el centro
+ * siempre dentro de ella.
+ * @param {{ minX: number, maxX: number, minZ: number, maxZ: number }} b área jugable (simétrica respecto al centro)
+ */
+export function scenarioStorm(b) {
+  const radius = Math.ceil(Math.hypot(b.maxX, b.maxZ)) + 6;
+  const phase = (waitSec, shrinkSec, k, dps) => ({ waitSec, shrinkSec, targetRadius: Math.round(radius * k), dps });
+  return {
+    stormStart: { x: 0, z: 0, radius },
+    stormPhases: [phase(60, 30, 0.62, 1), phase(30, 25, 0.36, 3), phase(20, 20, 0.16, 6), phase(15, 15, 0, 10)],
+    /** @param {number} x @param {number} z */
+    clampStormCenter(x, z) {
+      return { x: Math.max(b.minX * 0.6, Math.min(b.maxX * 0.6, x)), z: Math.max(b.minZ * 0.6, Math.min(b.maxZ * 0.6, z)) };
+    }
+  };
+}
+
+/**
  * Botín: de cada lugar fijo, la semilla elige si va (72 %) y lo corre un poco.
  * @param {number[][]} spots [x, z]
  * @param {() => number} rng

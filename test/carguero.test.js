@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { generateCocoraMap } from '../shared/mapGen.js';
 import { generateMap, MAP_IDS } from '../shared/map/mapRegistry.js';
 import { CARGUERO_DECK_Y, CARGUERO_SEA_Y, shipHalfWidthAt, SHIP } from '../shared/map/scenarios/carguero.js';
+import { CONTAINER_FLOOR_Y } from '../shared/map/scenarios/carguero.data.js';
 import { SURFACE } from '../shared/config.js';
 import { classifyFootstepSurface, FOOTSTEP } from '../shared/footstepSurface.js';
 import { resolveSlidingHorizontal } from '../shared/physics/collision.js';
@@ -71,7 +72,7 @@ test('carguero: nadie se cae (a pie, por los costados, la proa y la popa) y las 
 });
 
 test('carguero: los contenedores van sobre la cubierta o sobre otro contenedor', () => {
-  const containers = ship.colliders.allColliders.filter((c) => /container/.test(c.meta?.model || ''));
+  const containers = ship.colliders.allColliders.filter((c) => c.meta?.container !== undefined && c.meta.part === 'cuerpo');
   assert.ok(containers.length >= 30, `${containers.length} cajas de contenedores`);
   const bottoms = new Set(containers.map((c) => Math.round((c.minY - CARGUERO_DECK_Y) * 100) / 100));
   for (const b of bottoms) assert.ok(b === 0 || b > 2, `contenedor flotando a ${b} m de la cubierta`);
@@ -91,6 +92,7 @@ test('carguero: en altamar, sin suelo dibujado, y fijo salvo el botín', () => {
   assert.ok(ship.lootSpawns.length >= 16);
   for (const l of ship.lootSpawns) {
     assert.ok(onDeck(l.x, l.z, 1), `botín fuera: ${l.x},${l.z}`);
-    assert.equal(l.y, CARGUERO_DECK_Y);
+    // sobre la cubierta o, dentro de un contenedor abierto, sobre su piso de madera
+    assert.ok(l.y === CARGUERO_DECK_Y || Math.abs(l.y - CARGUERO_DECK_Y - CONTAINER_FLOOR_Y) < 1e-6, `botín a ${l.y}`);
   }
 });

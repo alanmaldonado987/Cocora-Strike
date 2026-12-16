@@ -10,6 +10,7 @@ import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
 import { generateMapSteps, mapKey, isScenarioMapId, sanitizeMapId, isMaleconMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { buildScenarioPieces } from './scenarioPieces.js';
+import { containersMethods } from './containers.js';
 import { buildPerimeterFence } from './perimeterFence.js';
 import { buildShipHull } from './shipHull.js';
 import { buildSeaPlane } from './seaPlane.js';
@@ -257,6 +258,7 @@ export class VoxelWorld {
           this.disposeObjectTree(group);
           return;
         }
+        this.containersView = group.userData.containersView ?? null;
         this.structuresGroup.add(group);
         this.rebuildCameraOccluders();
       })
@@ -302,6 +304,8 @@ export class VoxelWorld {
       phase('limpiar', () => {
         this.builtSeed = null;
         this.builtMapKey = null;
+        this.containersView = null;
+        this.clearContainerSheets();
         this.maleconState = null;
         this.horizonCuller = null;
         this.horizonEntries = [];
@@ -459,6 +463,7 @@ export class VoxelWorld {
 
     // Escombros de las casas destructibles y animación del Gran Malecón del Río (río UV + atracciones)
     this.updateDestructibleHouses(dt);
+    this.updateContainers(dt);
     this.updateMalecon(dt, viewerPos);
 
     // Animar giro suave de puertas interactivas abiertas/cerradas de forma continua
@@ -616,6 +621,7 @@ mixMethods(
   lootMethods,
   wildlifeMethods,
   effectMethods,
+  containersMethods,
   destructibleHouseMethods,
   maleconWorldMethods,
   maleconCullingMethods,

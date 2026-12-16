@@ -157,6 +157,8 @@ function* buildPhysicsSteps(map, R, world) {
   const t0 = nowMs();
   /** @type {Map<number, any>} handle del colisionador Rapier -> colisionador original del mapa (o null) */
   const original = new Map();
+  /** @type {Map<any, any>} caja del mapa que se puede mover (contenedores) -> su colisionador Rapier */
+  const movable = new Map();
   let triangles = 0;
 
   // Terreno (heightfield centrado en el origen: cubre -worldHalf..worldHalf)
@@ -240,6 +242,7 @@ function* buildPhysicsSteps(map, R, world) {
     }
     const c = world.createCollider(desc);
     original.set(c.handle, col);
+    if (col.meta?.container !== undefined) movable.set(col, c);
   }
 
   yield;
@@ -299,6 +302,14 @@ function* buildPhysicsSteps(map, R, world) {
       normalOut.ny = hit.normal.y;
       normalOut.nz = hit.normal.z;
       return normalOut;
+    },
+    /** La caja `col` cambió de altura (contenedor que cae): después de moverlas todas, refresh(). */
+    moveBox(col) {
+      movable.get(col)?.setTranslation({ x: (col.minX + col.maxX) / 2, y: (col.minY + col.maxY) / 2, z: (col.minZ + col.maxZ) / 2 });
+    },
+    /** Pone al día la estructura de las consultas tras mover cajas. */
+    refresh() {
+      physics.world?.step();
     },
     dispose() {
       if (!physics.world) return;

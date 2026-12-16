@@ -653,6 +653,8 @@ export const explosivesMethods = {
     this.damageMaleconDestructiblesByBlast?.(x, y, z, structCfg);
     this.damageMaleconTreesByBlast?.(x, y, z, structCfg);
     for (const box of this.damageBridgesByBlast?.(x, y, z, structCfg) || []) gone.push(box);
+    // Contenedores del Carguero: el que se destruye hace caer a los de arriba (server/room/containers.js)
+    for (const box of this.damageContainersByBlast?.(x, y, z, structCfg, owner) || []) gone.push(box);
     this.blastDrones?.(x, y, z, cfg, owner, yaw);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {

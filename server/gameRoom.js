@@ -78,6 +78,7 @@ import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
 import { dronesMethods } from './room/drones.js';
 import { bridgesMethods } from './room/bridges.js';
+import { containersMethods } from './room/containers.js';
 import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
 import { S2C, quantize } from '../shared/protocol.js';
@@ -696,6 +697,7 @@ Object.assign(
   placedExplosivesMethods,
   dronesMethods,
   bridgesMethods,
+  containersMethods,
   dummiesMethods,
   teamsMethods,
   resurgenceMethods,

@@ -14,7 +14,8 @@ import {
   WORLD_HALF,
   createRNG,
   isSwimmingAt,
-  getWaterDepthAt
+  getWaterDepthAt,
+  isScenarioMapId
 } from '../../shared/mapData.js';
 import {
   TEAMS,
@@ -150,6 +151,8 @@ function corridorFrame(map) {
  * @param {{ baseDistance: number, radius: number, fullMap?: boolean }} zone
  */
 export function teamZoneForMap(map, zone) {
+  // Escenario pequeño: la zona lo cubre entero sea cual sea el tamaño elegido
+  if (isScenarioMapId(map.mapId)) return { ...zone, radius: map.stormStart.radius };
   const corridor = corridorFrame(map);
   if (!zone?.fullMap || !corridor) return zone;
   return { ...zone, radius: map.stormStart.radius, baseDistance: Math.round(corridor.halfLen * 0.9) };
@@ -229,7 +232,11 @@ export const teamsMethods = {
 
     const zone = teamZoneForMap(this.map, ZONE_SIZES[cfg.zone]);
     const rng = createRNG(this.seed + 131);
-    const bases = findTeamBases(this.map, rng, zone);
+    // Escenario pequeño: sus propias bases, en lados opuestos
+    const own = this.map.teamBases;
+    const bases = own
+      ? { A: own.A, B: own.B, center: { x: (own.A.x + own.B.x) / 2, z: (own.A.z + own.B.z) / 2 } }
+      : findTeamBases(this.map, rng, zone);
     this.teamMatch = {
       config: cfg,
       bases,
@@ -309,6 +316,7 @@ export const teamsMethods = {
       matchId: this.nextMatchId(),
       seed: this.seed,
       mapId: this.mapId,
+      timeOfDay: this.timeOfDay,
       plane: this.plane,
       storm: this.storm,
       ...this.serializeWorldState(),
@@ -376,7 +384,7 @@ export const teamsMethods = {
     tm.roundEndsAt = cfg.roundTimeSec > 0 ? now + cfg.roundTimeSec * 1000 : 0;
     // Como en Battle Royale: el avión cruza por encima de la zona de combate y cada uno salta cuando quiere
     // (el reloj de la ronda descuenta el vuelo y la caída)
-    this.plane = cfg.planeDrop
+    this.plane = cfg.planeDrop && !isScenarioMapId(this.map?.mapId)
       ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: Math.min(tm.zone.radius + 45, (this.map?.worldHalf ?? WORLD_HALF) + 30) })
       : null;
     if (this.plane && tm.roundEndsAt) tm.roundEndsAt += Math.round((this.plane.maxDuration + PLANE_LANDING_SEC) * 1000);
@@ -392,7 +400,8 @@ export const teamsMethods = {
     this.wildlife.clear();
     if (cfg.loot) {
       this.spawnInitialLoot(); // botín al azar en cada ronda
-      this.spawnZoneLoot(tm.bases.center, tm.zone.radius);
+      // En un escenario, solo sus lugares fijos: los puntos al azar caían dentro de casas y contenedores
+      if (!isScenarioMapId(this.map?.mapId)) this.spawnZoneLoot(tm.bases.center, tm.zone.radius);
       this.filterTeamLoot();
     }
     if (cfg.wildlife) this.spawnInitialWildlife(tm.roundRng);

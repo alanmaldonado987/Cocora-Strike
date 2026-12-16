@@ -310,6 +310,7 @@ export const interactablesMethods = {
    */
   resetMatchInteractState() {
     this._fruitRegrowing?.clear();
+    this.resetContainers?.();
     for (const p of this.players.values()) p.ridingAttraction = null;
   },
 

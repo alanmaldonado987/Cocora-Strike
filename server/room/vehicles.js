@@ -21,7 +21,7 @@ import {
 import { createVehicleState, stepVehicle, createVehicleEvents } from '../../shared/physics/vehicleController.js';
 import { resolveSlidingHorizontal } from '../../shared/physics/collision.js';
 import { POIS } from '../../shared/map/pois.data.js';
-import { isMaleconMapId } from '../../shared/maps.js';
+import { isMaleconMapId, isScenarioMapId } from '../../shared/maps.js';
 import { SIM_DT } from '../../shared/config.js';
 import { mountReloadByte } from './vehicleWeapons.js';
 
@@ -201,6 +201,7 @@ export const vehiclesMethods = {
     }
     this.vehicles = new Map();
     this.nextVehicleId = 1;
+    if (isScenarioMapId(this.map?.mapId)) return; // los escenarios pequeños son para ir a pie
     const isMalecon = isMaleconMapId(this.map?.mapId);
     const baseSpawns = isMalecon ? (this.map?.vehicleSpawns?.length ? this.map.vehicleSpawns : MALECON_VEHICLE_SPAWNS) : VEHICLE_SPAWNS;
     const spots = baseSpawns.map((s) => ({ ...s }));

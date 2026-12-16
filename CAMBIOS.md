@@ -4,7 +4,7 @@ Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` res
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** todo tiene commit. Lint y tipos pasan, y las 1881 pruebas también, con `main` ya fusionado.
+**Estado:** todo lo de este archivo tiene commit en la rama, incluidos el selector con el Pueblo atómico y el Carguero (sección 10), el aviso del modo desarrollo (11) y los contenedores nuevos (12). La rama contiene `main` hasta `4db17c5`. Falta subirla a GitHub. Lint y tipos pasan; de las pruebas solo fallan a ratos `botsMalecon` y una de `shield` (ver Pendientes).
 
 La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
 
@@ -101,10 +101,37 @@ Prueba: `test/mapasSeparados.test.js`.
 
 Consola con `º` o `F2`, solo en Práctica: `carro tesla`, `moto gsxr`, `helicoptero`, `ir levadizo`, `ir <cx> <cz>`.
 
+## 10. Pueblo atómico y Carguero en el selector de la sala
+
+- Se eligen en "Mapa y clima" para Battle Royale, Equipos y Práctica, y quedan también como escenario de Resurgimiento.
+- Tienen techo y paredes invisibles: se empieza en tierra, sin avión, vehículos ni paquetes aéreos, con una zona de su tamaño (`scenarioStorm`).
+- Corregido: en el Pueblo, la mayoría de los regalos caía fuera de las paredes (venía de `main`).
+- Corregido: al empezar en tierra la cámara miraba al lado contrario, también en Equipos y Resurgimiento.
+- Corregido: Equipos no mandaba si era de día o de noche.
+
+Prueba: `test/mapasPequenos.test.js`.
+
+## 11. Servidor en modo desarrollo
+
+- `npm run dev` avisa en la consola que se reinicia solo y saca a los jugadores. Para jugar, `npm start`.
+- Ya no salen los avisos falsos `sin malla para cocora:undefined`.
+
+Prueba: `test/navAvisosWatch.test.js`. Archivos: `server/index.js`, `server/nav/navService.js`.
+
+## 12. Contenedores nuevos del Carguero
+
+- 93 contenedores de 9 marcas en pilas de 1, 2 y 3 (antes 79 de 3 modelos, hasta 2 pisos). Diez están abiertos: se entra y hay un regalo.
+- **Subir:** W + Espacio contra un contenedor lo trepa, de a un piso. Junto a cada pila de 3 hay una de 2, y junto a esta, una de 1.
+- **Destruir:** solo con explosiones: un C4 pegado o dos cohetes. Los de arriba caen un piso, con quien vaya encima; quien esté debajo muere. El botín de la pila se acomoda.
+- Cada partida y cada ronda empiezan con todos enteros.
+
+Modelos: `npm run contenedores` (`tools/bake_contenedores.mjs`) los arma desde `Modelos 3D/Contenedores/`: de 11.500 a 474 triángulos, con los letreros derechos y sin rendijas.
+Archivos: `shared/map/containers.js`, `shared/map/scenarios/carguero.js`, `server/room/containers.js`, `client/js/world/containers.js`, `shared/physics/vault.js`. Prueba: `test/contenedores.test.js`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
-- **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`.
+- **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `CONTAINERS_DESTROYED`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`.
 - **Otros:** botón `COVER` y modos `vault_climb`, `vault_hood` y `vault_window` (`shared/config.js`).
 
 Servidor y clientes deben tener la misma versión.
@@ -113,11 +140,13 @@ Servidor y clientes deben tener la misma versión.
 
 Por decidir:
 
+- Permiso de uso de los modelos de `Modelos 3D/Contenedores/`: los archivos no lo dicen. Confirmarlo antes de subirlos a GitHub y completar `client/assets/models/CREDITOS.md`.
 - Cerca de 2 m del sector Norte que separa la boca del caño y su puente del resto del sector.
 
 Por hacer:
 
 - Bots que se quedan quietos más de 10 s junto a la avenida y la baranda del río: por eso `botsMalecon` falla cerca de la mitad de las veces (medido en 28 corridas, igual antes y después de cambiar los caños).
+- Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra.
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).
 - Mejorar el modelo de la cabina de la Luna del Río (medidas en `docs/ATRACCIONES_MALECON.md`, sección 2.5).
 - Botón táctil para cubrirse, y grabar la cobertura en la repetición de la muerte.
@@ -128,7 +157,7 @@ Por probar en el juego a FPS normales:
 - Saltos, cobertura y asomarse, con otro jugador mirando.
 - Dos jugadores en una cabina de la Luna del Río; la rueda en el celular.
 - El Carrusel Veneciano.
-- El Carguero, y los abatidos de Equipos en el Malecón.
+- Una partida completa en el Carguero y en el Pueblo, y los abatidos de Equipos en el Malecón.
 
 ## Qué incluir en el commit
 

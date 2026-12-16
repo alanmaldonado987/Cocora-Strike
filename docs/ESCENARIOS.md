@@ -2,7 +2,7 @@
 
 Los escenarios son mapas pequeños y propios del modo **Resurgimiento** (escuadras que reaparecen hasta que acaba el
 tiempo). El battle royale sigue en el valle. Hoy hay dos: **Pueblo atómico** (casas del City Kit Suburban de Kenney, en
-el desierto) y **Carguero** (contenedores del City Kit Industrial de Kenney sobre un buque en altamar).
+el desierto) y **Carguero** (pilas de contenedores destructibles sobre un buque en altamar; sus modelos salen de `npm run contenedores`, no de `npm run escenarios`).
 Diseño: `docs/superpowers/specs/2026-12-15-resurgimiento-design.md`.
 
 ## Cómo está armado

@@ -27,16 +27,8 @@ export const SCENARIOS = Object.freeze({
     scale: 10,
     data: 'shared/map/scenarios/puebloAtomico.data.js',
     exportName: 'PUEBLO_ATOMICO_MODELS'
-  }),
-  // Contenedores del City Kit Industrial de Kenney (CC0): a escala 7 miden 2,7 × 2,5 × 5,7 m (de 20 pies)
-  carguero: Object.freeze({
-    src: 'Modelos 3D/Elementos 3D/Escenarios/carguero',
-    scale: 7,
-    data: 'shared/map/scenarios/carguero.data.js',
-    exportName: 'CARGUERO_MODELS',
-    // Bloques macizos: una caja con todo el modelo (no la huella al 90 % de las casas)
-    solidBounds: true
   })
+  // (los contenedores del Carguero salen de tools/bake_contenedores.mjs)
 });
 
 const CELL = 0.5;

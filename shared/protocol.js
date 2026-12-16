@@ -109,6 +109,7 @@ export const S2C = Object.freeze({
   DOOR_STATE_CHANGED: 'door_state_changed',
   WINDOW_BROKEN: 'window_broken',
   HOUSE_CHUNKS_DESTROYED: 'house_chunks_destroyed',
+  CONTAINERS_DESTROYED: 'containers_destroyed', // contenedores del Carguero { ids, x, y, z, loot? } (server/room/containers.js)
   /** Marca de un compañero o propia: { id, from, name, kind, x, y, z, label?, targetId? } */
   PING: 'ping',
   MALECON_PROP_DESTROYED: 'malecon_prop_destroyed',

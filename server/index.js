@@ -279,6 +279,8 @@ server.listen(PORT, HOST, () => {
   console.log(`  Escuchando en ${HOST === '0.0.0.0' ? 'todas las interfaces' : HOST} (${HOST}:${PORT})`);
   if (PUBLIC_URL) console.log(`  Dirección pública: ${PUBLIC_URL}`);
   if (TRUST_PROXY) console.log('  Detrás de proxy inverso: se usa X-Forwarded-For');
+  // node --watch reinicia el servidor al cambiar un archivo y, en Windows, a veces con solo abrirlo: saca a todos
+  if (process.env.WATCH_REPORT_DEPENDENCIES) console.warn('  AVISO: modo desarrollo (npm run dev): se reinicia solo y saca a los jugadores. Para jugar: npm start');
   console.log(adminConfig.enabled ? `  Administración web:        http://localhost:${PORT}/admin/` : '  Administración web: desactivada (define ADMIN_PASSWORD)');
   console.log(`-------------------------------------------------------------------`);
   console.log(`  -> En esta computadora:    http://localhost:${PORT}`);

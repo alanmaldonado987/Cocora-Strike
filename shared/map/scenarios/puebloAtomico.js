@@ -24,7 +24,7 @@ import {
   addBoundaryWalls,
   squareWalls,
   lootFromSpots,
-  assembleScenario
+  assembleScenario, scenarioStorm
 } from './scenarioBase.js';
 
 export { placeBoxes };
@@ -163,8 +163,10 @@ export function* generatePuebloAtomicoSteps(seed) {
   const lootSpawns = lootFromSpots(spots, rng, ground);
 
   const map = assembleScenario({ seed, ...grids, getTerrainHeightAt: ground, ...idx, lootSpawns });
+  const playBounds = { minX: -H, maxX: H, minZ: -H, maxZ: H };
   return Object.assign(map, {
-    playBounds: { minX: -H, maxX: H, minZ: -H, maxZ: H },
+    playBounds,
+    ...scenarioStorm(playBounds),
     groundHalf: PUEBLO_GROUND_HALF,
     // Paisaje, cielo y niebla del cliente (horizonLandscape.js, mapAtmosphere.js): pueblo en el desierto
     biome: 'desert',

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { loadCocoraGltf } from './cocoraAssets.js';
 import { mergeMeshGeometries } from './modelMerge.js';
+import { buildContainerMeshes } from './containers.js';
 
 const CHUNK = 40;
 const _q = new THREE.Quaternion();
@@ -79,6 +80,11 @@ export function mergeScenarioPieces(pieces, meshes, groundAt) {
 export async function buildScenarioPieces(group, map, { loadGltf = loadCocoraGltf } = {}) {
   const gltf = await loadGltf(`scenarios/${map.mapId}/${map.mapId}.glb`);
   const meshes = modelMeshesByKey(gltf.scene);
+  // Contenedores (Carguero): sueltos, porque caen y se destruyen
+  if (map.containers) {
+    group.userData.containersView = buildContainerMeshes(group, map, meshes);
+    return [];
+  }
   const built = mergeScenarioPieces(map.scenarioPieces || [], meshes, (x, z) => map.getTerrainHeightAt(x, z));
   for (const mesh of built) group.add(mesh);
   return built;

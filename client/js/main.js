@@ -450,6 +450,7 @@ function applyMatchWorld(data) {
   world.syncBrokenWindows(data.brokenWindows || []);
   world.syncHouseDamage(data.houseDamage || []);
   world.syncBridgeDamage(data.bridgeDamage || []);
+  world.syncContainers(data.containers || []);
   world.syncMaleconDestroyed(data.maleconDestroyed || []);
   world.syncMaleconAttractionState(data.attractionState);
   world.syncMaleconFruits?.(data.maleconFruits || []);
@@ -1496,7 +1497,8 @@ const net = new NetworkManager(scene, {
       localPlayer.z = planeState.z;
       localPlayer.yaw = planeState.yaw + Math.PI;
       localPlayer.pitch = -0.08;
-    } else if (teamMatch && me) {
+    } else if (me) {
+      // Sin avión: Equipos en su base, Resurgimiento, o un escenario pequeño en cualquier modo
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.state = PLAYER_STATE.GROUND;
       localPlayer.onGround = true;
@@ -1505,7 +1507,7 @@ const net = new NetworkManager(scene, {
       localPlayer.y = me.y;
       localPlayer.z = me.z;
       // La cámara mira hacia donde mira el soldado (de frente al otro bando)
-      localPlayer.yaw = (me.yaw || 0) + Math.PI;
+      localPlayer.yaw = me.yaw || 0;
       localPlayer.pitch = -0.05;
       localPlayer.cameraInitializedOnFoot = false;
       localPlayer.resetM2Mount?.();
@@ -1581,6 +1583,7 @@ const net = new NetworkManager(scene, {
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncHouseDamage(data.houseDamage || []);
     world.syncBridgeDamage(data.bridgeDamage || []);
+    world.syncContainers(data.containers || []);
     world.syncWildlife(data.wildlife || []);
     planeState = data.plane;
     stormState = data.storm;
@@ -1709,6 +1712,18 @@ const net = new NetworkManager(scene, {
     world.applyHouseChunks(data, true);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
     audio.playDoorBreak(dist, data);
+  },
+
+  /** Carguero: contenedores destruidos; los de arriba caen y el botín que tenían cambia de sitio. */
+  onContainersDestroyed(data) {
+    world.applyContainersDestroyed(data, true);
+    const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
+    audio.playVehicleCrash(14, dist, data);
+    if (data.loot) {
+      for (const item of data.loot) world.removeLootItem(item.id);
+      world.addLootItems(data.loot);
+      invalidateHudSensors(hudSensorState);
+    }
   },
 
   onMaleconPropDestroyed(data) {
@@ -2752,6 +2767,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
 // Fauna y jugadores comparten el reloj del servidor: se dibujan en el mismo instante y el
 // disparo envía ese instante para la compensación de latencia.
 world.wildlifeClock = net.serverClock;
+world.onContainerLanded = (at, speed) => audio.playVehicleCrash(Math.min(18, 6 + speed), Math.hypot(at.x - localPlayer.x, at.z - localPlayer.z), at);
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);

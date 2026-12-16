@@ -51,14 +51,34 @@ export const MAP_CATALOG = Object.freeze({
     subtitle: 'Barranquilla · Luna del Río, Carrusel, Pabellón y Caimán del Río',
     worldHalf: 260,
     supportsNight: true
+  }),
+  // Mapas pequeños (shared/map/scenarios/): se empieza en tierra, sin avión ni vehículos
+  pueblo_atomico: Object.freeze({
+    id: 'pueblo_atomico',
+    name: 'Pueblo atómico',
+    shortName: 'PUEBLO',
+    subtitle: 'Desierto · 18 casas, dos calles y patios',
+    worldHalf: 320,
+    supportsNight: true
+  }),
+  carguero: Object.freeze({
+    id: 'carguero',
+    name: 'Carguero',
+    shortName: 'BARCO',
+    subtitle: 'Altamar · pasillos entre pilas de contenedores',
+    worldHalf: 320,
+    supportsNight: true
   })
 });
 
-/** Escenarios pequeños del modo Resurgimiento (shared/map/scenarios/): los elige ese modo, no el selector de la sala. */
+/**
+ * Escenarios pequeños (shared/map/scenarios/), con paredes y techo invisibles: los del modo Resurgimiento. También se
+ * eligen en la sala para los demás modos, y ahí se empieza en tierra (no caben el avión ni los vehículos).
+ */
 export const SCENARIO_MAP_IDS = Object.freeze(['pueblo_atomico', 'carguero']);
 
-/** Todos los mapas que existen (el catálogo de la sala y los escenarios). */
-export const MAP_IDS = Object.freeze([...Object.keys(MAP_CATALOG), ...SCENARIO_MAP_IDS]);
+/** Todos los mapas que existen. */
+export const MAP_IDS = Object.freeze(Object.keys(MAP_CATALOG));
 
 export const TIME_OF_DAY_MODES = Object.freeze(['day', 'night']);
 

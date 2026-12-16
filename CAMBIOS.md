@@ -4,7 +4,7 @@ Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` res
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** todo lo de este archivo tiene commit en la rama, incluidos el selector con el Pueblo atómico y el Carguero (sección 10), el aviso del modo desarrollo (11) y los contenedores nuevos (12). La rama contiene `main` hasta `4db17c5`. Falta subirla a GitHub. Lint y tipos pasan; de las pruebas solo fallan a ratos `botsMalecon` y una de `shield` (ver Pendientes).
+**Estado:** todo lo de este archivo está en la rama en GitHub, que contiene `main` hasta `4db17c5`. Lint y tipos pasan; de las pruebas solo fallan a ratos `botsMalecon` y una de `shield` (ver Pendientes).
 
 La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
 
@@ -127,6 +127,14 @@ Prueba: `test/navAvisosWatch.test.js`. Archivos: `server/index.js`, `server/nav/
 
 Modelos: `npm run contenedores` (`tools/bake_contenedores.mjs`) los arma desde `Modelos 3D/Contenedores/`: de 11.500 a 474 triángulos, con los letreros derechos y sin rendijas.
 Archivos: `shared/map/containers.js`, `shared/map/scenarios/carguero.js`, `server/room/containers.js`, `client/js/world/containers.js`, `shared/physics/vault.js`. Prueba: `test/contenedores.test.js`.
+
+## 13. Reaparición en Resurgimiento
+
+- Corregido: al morir, los jugadores se quedaban mirando y no volvían, aunque el servidor ya los había revivido (a los bots no les pasaba porque no tienen cliente). Venía así de `main`.
+- `respawnOnFoot` (`client/js/player/respawn.js`) deja al jugador vivo y de pie en el punto nuevo. Lo llama `onResurgenceRespawn` en `main.js`, que ahora también corta la repetición de la muerte.
+- La pantalla de eliminado dura 1,2 s en este modo; el resto de los 5 s se ve la repetición con la cuenta "Reapareces en…".
+- Si la reaparición llega durante un corte de red, se aplica al reconectar (`onResumed`).
+- Prueba: `resurgenceUi`.
 
 ## Mensajes de red nuevos (`shared/protocol.js`)
 

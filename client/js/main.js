@@ -34,6 +34,7 @@ import {
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
+import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
 import { droneDownType } from './audio/sfxRegistry.js';
@@ -133,6 +134,7 @@ import { requestDrop } from './player/dropRequest.js';
 import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 import { createReplayRecorder } from './player/replayRecorder.js';
 import { createKillcam } from './player/killcam.js';
+import { respawnOnFoot } from './player/respawn.js';
 import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
@@ -945,7 +947,7 @@ const damageLog = createDamageLog();
 const deathScreen = createDeathScreen();
 const deathInfo = createDeathInfo();
 let lifeStartedAt = performance.now(); // para el «tiempo vivo»
-let roundCutAt = 0; // Equipos: cuándo empieza la siguiente ronda
+let roundCutAt = 0; // cuándo se corta la repetición: la siguiente ronda (Equipos) o la reaparición (Resurgimiento)
 function hideDeathUi() {
   deathScreen.hide();
   deathInfo.hide();
@@ -1594,6 +1596,8 @@ const net = new NetworkManager(scene, {
       return;
     }
     const me = data.players?.[net.selfId];
+    // Resurgimiento: reapareció durante el corte y el aviso se perdió
+    if (me && !localPlayer.alive) this.onResurgenceRespawn({ ...me, playerId: net.selfId, loadout: data.practiceLoadouts?.[net.selfId] });
     localPlayer.resetPredictionBuffers?.();
     localPlayer.cancelClientHeal?.(false);
     audio.cancelReload?.();
@@ -2067,10 +2071,11 @@ const net = new NetworkManager(scene, {
   onResurgenceRespawn(data) {
     teamHud.respawned(data);
     if (data.playerId !== net.selfId) return;
-    deathScreen.hide?.();
-    deathInfo.hide();
+    roundCutAt = 0;
+    killcam.stop(); // la repetición taparía la cámara y las manos de quien ya está en pie
+    hideDeathUi();
     standUpRevived(data);
-    localPlayer.yaw = data.yaw ?? localPlayer.yaw;
+    respawnOnFoot(localPlayer, data);
     const lo = data.loadout;
     if (lo) {
       localPlayer.weapons = createWeaponInventory();
@@ -2089,7 +2094,7 @@ const net = new NetworkManager(scene, {
       }
     }
     lifeStartedAt = performance.now();
-    hud.showToast('¡De vuelta en el pueblo!', 'crosshair');
+    hud.showToast('¡De vuelta en la partida!', 'crosshair');
   },
 
   onTeamReviveState(data) {
@@ -2181,6 +2186,11 @@ const net = new NetworkManager(scene, {
             if (killcam.start(replay) && roundCutAt) killcam.fitInto(roundCutAt - performance.now());
           }
         });
+        // Resurgimiento: se vuelve a los 5 s, y la pantalla de eliminado sola ya dura casi eso (tapaba la cuenta atrás)
+        if (teamMatch?.kind === 'resurgence') {
+          roundCutAt = performance.now() + RESPAWN_DELAY_MS;
+          deathScreen.shorten(1200);
+        }
       }
     } else if (data.killerId === net.selfId) {
       if (data.teamKill) hud.showToast(`Eliminaste a tu compañero ${data.victimName}`, 'triangle-alert');

@@ -97,3 +97,22 @@ test('el nivel se aplica al cuerpo y a las armas (también guardadas) y de cerca
   assert.equal(gun.geometry, shared);
   assert.equal(gloves.layers.mask & knife.layers.mask, 1);
 });
+
+test('una pieza copiada de un soldado con nivel de detalle (el cohete del RPG-7) no detiene el fotograma', async () => {
+  const { markSharedCocoraResource } = await import('../client/js/world/cocoraAssets.js');
+  const shared = markSharedCocoraResource(new THREE.TorusKnotGeometry(1, 0.35, 160, 24));
+  const root = new THREE.Group();
+  const rocket = new THREE.Mesh(shared, steel);
+  root.add(rocket);
+  const avatar = { root };
+  prepareAvatarLods(avatar);
+  for (let i = 0; i < 100 && !lodGeometry(shared, 2); i++) await new Promise((r) => setTimeout(r, 50));
+  syncAvatarLod(avatar, 30);
+  assert.notEqual(rocket.geometry, shared, 'de lejos va con menos triángulos');
+  // Object3D.clone copia userData como JSON: ahí no puede ir una geometría
+  const prop = rocket.clone();
+  root.add(prop);
+  syncAvatarLod(avatar, 300);
+  assert.equal(rocket.geometry, shared);
+  assert.equal(prop.geometry, shared, 'la copia también vuelve a la malla entera');
+});

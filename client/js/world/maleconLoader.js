@@ -16,6 +16,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  CLOUDINESS_PRESETS,
   PLAYER_STATE,
   damp,
   getFerrisCabinPose,
@@ -84,6 +85,8 @@ const GROVE_TREE_H = 2.6;
 /** Skatepark de la plaza del Sur (carpeta «skate_pista»): reemplaza al que traía el GLB del Central. */
 const SKATEPARK_GLB = 'skatepark-malecon.glb';
 const DOOR_OPEN_RAD = (78 * Math.PI) / 180;
+const _overcastSkyTmp = new THREE.Color();
+const _overcastFogTmp = new THREE.Color();
 
 /**
  * Alto libre (m) dentro de las cabinas de la Luna del Río. El GLB las traía con 1.3 m entre el piso y el techo: nadie
@@ -874,7 +877,12 @@ export const maleconWorldMethods = {
     // Recorte por instancia de la vegetación y los props instanciados (maleconCulling.js)
     this.setupMaleconCulling?.();
     this.maleconState.ready = true;
-    this.applyTimeOfDay(this.timeOfDay || 'day');
+    if (!this.skyBodies) this.initSkyBodies?.();
+    if (typeof this.applyCloudiness === 'function') {
+      this.applyCloudiness(this.cloudiness || 'auto', map.seed);
+    } else {
+      this.applyTimeOfDay(this.timeOfDay || 'day');
+    }
   },
 
   /** Horizonte y campo alrededor del Gran Malecón unido (marco del mapa unido). */
@@ -2027,6 +2035,7 @@ export const maleconWorldMethods = {
     this.timeOfDay = clean;
     const isNight = clean === 'night';
     const isMalecon = isMaleconMapId(this.mapData?.mapId);
+    if (this.puebloLights) this.puebloLights.visible = isNight; // postes del Pueblo atómico (puebloTown.js)
 
     // Día fuera del Malecón: los colores del bioma (el valle, el desierto del pueblo o altamar)
     if (!isNight && !isMalecon) applyMapAtmosphere(this, this.mapData?.biome);
@@ -2054,8 +2063,23 @@ export const maleconWorldMethods = {
       // (sky.js parte de estas intensidades en cada fotograma: si no, pisaba la noche y la luz del Malecón)
       this.baseHemiIntensity = isMalecon ? 1.06 : 0.98;
       this.baseSunIntensity = isMalecon ? 1.56 : 1.48;
-      if (this.hemiLight) this.hemiLight.intensity = this.baseHemiIntensity;
-      if (this.sunLight) this.sunLight.intensity = this.baseSunIntensity;
+    }
+
+    // Atenuación solar, bruma y tinte grisáceo suave según nubosidad ('clear' | 'partly' | 'cloudy')
+    const cloudPreset = CLOUDINESS_PRESETS[this.resolvedCloudiness] || CLOUDINESS_PRESETS.partly;
+    this.cloudFogMul = cloudPreset.fogMul;
+    if (cloudPreset.overcastMix > 0) {
+      _overcastSkyTmp.set(isNight ? '#0e1829' : '#94a7b8');
+      _overcastFogTmp.set(isNight ? '#121f33' : '#b2c0cc');
+      this.clearSkyColor.lerp(_overcastSkyTmp, cloudPreset.overcastMix);
+      this.clearFogColor.lerp(_overcastFogTmp, cloudPreset.overcastMix);
+    }
+    this.baseSunIntensity *= cloudPreset.sunMul;
+    this.baseHemiIntensity *= 1 - cloudPreset.overcastMix * 0.14;
+    if (this.hemiLight) this.hemiLight.intensity = this.baseHemiIntensity;
+    if (this.sunLight) this.sunLight.intensity = this.baseSunIntensity;
+    if (!isNight && this.scene?.fog && 'density' in this.scene.fog) {
+      this.scene.fog.density = (isMalecon ? 0.00105 : 0.00155) * this.cloudFogMul;
     }
     if (this.scene?.background?.isColor) this.scene.background.copy(this.clearSkyColor);
     if (this.scene?.fog?.color) this.scene.fog.color.copy(this.clearFogColor);
@@ -2075,6 +2099,8 @@ export const maleconWorldMethods = {
         if ('emissiveIntensity' in t.mat) t.mat.emissiveIntensity = isNight ? t.nightIntensity : t.dayIntensity;
       }
     }
+
+    this.syncSkyBodiesDayNight?.();
   },
 
   /** Actualiza animación UV del río, giro de la Luna del Río (cabinas niveladas + puertas) y Carrusel Veneciano. */

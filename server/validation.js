@@ -11,8 +11,10 @@ import {
   EXPLOSIVES,
   MAP_CATALOG,
   TIME_OF_DAY_MODES,
+  CLOUDINESS_MODES,
   sanitizeMapId,
-  sanitizeTimeOfDay
+  sanitizeTimeOfDay,
+  sanitizeCloudiness
 } from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
@@ -91,6 +93,9 @@ function botConfig(p) {
   }
   if (typeof p.timeOfDay === 'string' && TIME_OF_DAY_MODES.includes(p.timeOfDay)) {
     out.timeOfDay = sanitizeTimeOfDay(p.timeOfDay);
+  }
+  if (typeof p.cloudiness === 'string' && CLOUDINESS_MODES.includes(p.cloudiness)) {
+    out.cloudiness = sanitizeCloudiness(p.cloudiness);
   }
   return out;
 }

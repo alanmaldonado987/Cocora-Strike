@@ -227,8 +227,8 @@ export const SOUTH_SHORE = Object.freeze({
     [-82, -124], [-92, -98], [-101, -70], [-109, -38], [-109, -8]
   ]),
   south: wornShore([
-    [-178.5, -36], [-182, -64], [-188, -93], [-197, -108], [-214, -112], [-236, -118], [-262, -121], [-284, -128],
-    [-302, -137], [-315, -150], [-322, -167], [-345, -186]
+    [-178.2, -37.5], [-180.5, -88], [-186, -108], [-202, -124], [-224, -138], [-252, -150], [-280, -162], [-306, -174],
+    [-326, -184], [-345, -196]
   ], { offOnly: true }),
   patch: wornShore([
     [-345, -206], [-318, -207], [-292, -214], [-266, -222], [-242, -220], [-216, -212], [-192, -208], [-168, -219],
@@ -247,8 +247,46 @@ export const SOUTH_SHORE = Object.freeze({
   soil: Object.freeze({ cx0: -104, cx1: 47, width: 14 })
 });
 
-/** El malecón del lado río termina al sur del empalme de la vía del lado río (de ahí al sur es tierra). */
-export const SOUTH_PROMENADE_END = -182.7;
+/** El malecón recto del lado río termina pasando el estribo sur del Puente Levadizo (de ahí al sur se abre la plazoleta curva). */
+export const SOUTH_PROMENADE_END = -178.2;
+
+/**
+ * Interpola una polilínea de puntos de control [[cx, off, w?], ...] mediante spline suave Catmull-Rom cada `step` metros,
+ * evitando tramos poligonales rectos o quiebres artificiales en vías, senderos y bordillos.
+ * @param {ReadonlyArray<ReadonlyArray<number>>} ctrl
+ * @param {number} [step]
+ * @returns {ReadonlyArray<ReadonlyArray<number>>}
+ */
+export function smoothPolyline(ctrl, step = 1.6) {
+  if (!ctrl || ctrl.length < 2) return ctrl || [];
+  const out = [];
+  const at = (i) => ctrl[Math.max(0, Math.min(ctrl.length - 1, i))];
+  const cr = (p0, p1, p2, p3, t) => {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  };
+  for (let i = 0; i < ctrl.length - 1; i++) {
+    const p0 = at(i - 1);
+    const p1 = at(i);
+    const p2 = at(i + 1);
+    const p3 = at(i + 2);
+    const segLen = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const n = Math.max(2, Math.ceil(segLen / step));
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      const pt = [Number(cr(p0[0], p1[0], p2[0], p3[0], t).toFixed(2)), Number(cr(p0[1], p1[1], p2[1], p3[1], t).toFixed(2))];
+      if (p1.length > 2) {
+        const w1 = p1[2] ?? 7;
+        const w2 = p2[2] ?? w1;
+        pt.push(Number((w1 + (w2 - w1) * (t * t * (3 - 2 * t))).toFixed(2)));
+      }
+      out.push(Object.freeze(pt));
+    }
+  }
+  out.push(Object.freeze([...ctrl[ctrl.length - 1]]));
+  return Object.freeze(out);
+}
 
 /** Caja [cx0, cx1, off0, off1] de cada polígono (para descartar rápido: se consulta cientos de miles de veces). */
 const _polyBox = new WeakMap();
@@ -546,16 +584,23 @@ export function southBranchFork(branch) {
   return { off1, off2 };
 }
 
-/** Rotonda de la Aleta del Tiburón (Ventana de Campeones): plaza peatonal elevada con el arco de vidrio. */
+/** Rotonda de la Aleta del Tiburón (Ventana de Campeones): plaza central de 12 pétalos, anillo vial a cota unificada y andenes abiertos en bocas. */
 export const ALETA = Object.freeze({
   cx: -232,
   czOff: 4, // corrida hacia el lado ciudad respecto al eje de la avenida
   plazaR: 21,
   ringOuterR: 30,
   walkOuterR: 33,
-  plazaTop: 0.52,
-  ringTop: 0.36,
-  walkTop: 0.42,
+  plazaTop: 0.48,
+  ringTop: 0.3,
+  walkTop: 0.36,
+  /** Bocas viales [angMin, angMax] en rad (atan2(cz - acz, cx - acx)) donde el andén y la línea exterior se abren sin cortar la vía */
+  mouths: Object.freeze([
+    Object.freeze([-0.54, 0.64]),   // Bifurcación norte (llegada/salida Puente Levadizo + isleta amarilla)
+    Object.freeze([-2.16, -1.66]),  // Salida sureste hacia bahía de parqueadero en espina de pescado
+    Object.freeze([2.18, 2.64]),    // Salida curva suroeste hacia Isla La Loma
+    Object.freeze([2.80, 3.48])     // Salida sur hacia Isla La Loma (cruza +π)
+  ]),
   /** El malecón se abre hacia el río alrededor de la rotonda */
   bump: 18.5,
   bumpHalf: 60,
@@ -566,6 +611,18 @@ export const ALETA = Object.freeze({
     Object.freeze({ lx: 0, lz: -10.5, hx: 1.7, hz: 2.3, top: 31 })
   ])
 });
+
+/** ¿El ángulo polar `ang` (atan2(cz - acz, cx - acx)) cae dentro de alguna boca vial abierta de la rotonda de la Aleta? */
+export function isAletaRoadMouth(ang, extraRad = 0) {
+  const twoPi = Math.PI * 2;
+  const a = ((ang % twoPi) + twoPi) % twoPi;
+  for (const [m0, m1] of ALETA.mouths) {
+    const s0 = (((m0 - extraRad) % twoPi) + twoPi) % twoPi;
+    const s1 = (((m1 + extraRad) % twoPi) + twoPi) % twoPi;
+    if (s0 <= s1 ? a >= s0 && a <= s1 : a >= s0 || a <= s1) return true;
+  }
+  return false;
+}
 
 /** Fases del puente levadizo. */
 export const BASCULE_PHASE = Object.freeze({ CLOSED: 'closed', WARNING: 'warning', RAISING: 'raising', OPEN: 'open', LOWERING: 'lowering' });
@@ -877,12 +934,14 @@ export function createSouthContext(profile) {
     basculePassable() {
       return basculeControlState(ctx.bascule, ctx.clock).passable;
     },
-    /** 'plaza' | 'ring' | 'walk' | null según la rotonda de la Aleta. */
+    /** 'plaza' | 'ring' | 'walk' | null según la rotonda de la Aleta (las bocas viales quedan a nivel de calzada 'ring'). */
     aletaZone(cx, cz) {
       const d = Math.hypot(cx - acx, cz - acz);
       if (d <= ALETA.plazaR) return 'plaza';
       if (d <= ALETA.ringOuterR) return 'ring';
-      if (d <= ALETA.walkOuterR) return 'walk';
+      if (d <= ALETA.walkOuterR) {
+        return isAletaRoadMouth(Math.atan2(cz - acz, cx - acx)) ? 'ring' : 'walk';
+      }
       return null;
     },
     /**
@@ -1015,7 +1074,7 @@ export function southPromenadeFurniture(profile) {
     const cz = sampleRoadProfileCz(profile, cx) + off;
     if (off >= 0 && off < SOUTH_BANDS.westWalkOuter + 2) return true; // calzada, andén y cerca
     if (off < 0) {
-      // Lado río: solo en tierra (orillas reales), lejos del agua, del malecón y de la franja de tierra fértil
+      // Lado río: solo en tierra (orillas reales), lejos del agua, del malecón, de la plazoleta del caño y de la bahía de parqueadero
       const near = [[margin, 0], [-margin, 0], [0, margin], [0, -margin]];
       const onLand = southShorePatchAt(cx, off)
         ? near.every(([dx, dy]) => southShorePatchAt(cx + dx, off + dy))
@@ -1025,7 +1084,8 @@ export function southPromenadeFurniture(profile) {
           })();
       if (!onLand) return true;
       if (cx > SOUTH_PROMENADE_END - 4 && off > southPromenadeBands(cx).railCenter - SOUTH_SHORE.soil.width - 3) return true;
-      if (cx <= SOUTH_PROMENADE_END - 4 && off > -12) return true;
+      if (cx <= SOUTH_PROMENADE_END - 4 && off > -14) return true;
+      if (southCanoPlazaBlocked(cx, off, margin + 2.5)) return true;
     }
     if (isOnCalle72Arm(frame, cx, cz, 4)) return true;
     if (aletaDistance(profile, cx, cz) <= ALETA.walkOuterR + 5) return true;
@@ -1157,6 +1217,35 @@ export function southPromenadeFurniture(profile) {
       lotTrees.push({ x, z, scale: 3.3 + ((m * 7) % 6) * 0.1, kind: m % 3 });
     }
   }
+  // Extremo Sur lado río (Foto 2 y Foto 3):
+  // 1) Árboles alrededor de la caseta blanca junto al parqueadero y a lo largo del paseo curvo al mirador del caño
+  for (const [cx, off, sc, kd] of SOUTH_CANO_PLAZA.trees) {
+    if (southCanalInland(cx, off, 1.5)) continue;
+    const [x, z] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
+    lotTrees.push({ x, z, scale: sc, kind: kd });
+  }
+  // 2) Bosque denso de ribera detrás del sendero diagonal (E.riverRoad) hasta la orilla curva del Magdalena, dejando
+  //    despejada la pradera/talud abierto entre la bahía del parqueadero y el sendero (tal como en la Foto 2)
+  {
+    let rs = 0;
+    let rc = 0;
+    for (let cx = -182; cx >= -340; cx -= 6.4, rc++) {
+      const edge = southShoreEdgeOff(cx);
+      if (edge === null) continue;
+      // Borde interior orgánico del bosque: siempre al este (más negativo en off) del sendero diagonal riverRoad
+      const trailOff = -12.5 - ((cx + 181) / (-342 + 181)) * 95.5;
+      const forestStart = trailOff - 8.5 + Math.sin(cx * 0.11) * 3.2;
+      for (let off = forestStart - (rc % 2) * 3.2; off >= edge + 5.5; off -= 6.4) {
+        rs++;
+        const jx = cx + (((rs * 37) % 11) - 5) * 0.36;
+        const jo = off + (((rs * 53) % 11) - 5) * 0.36;
+        if (treeBlocked(jx, jo, 1.8)) continue;
+        const [x, z] = corridorToWorldXZ(jx, sampleRoadProfileCz(profile, jx) + jo);
+        const shrub = rs % 5 === 0;
+        lotTrees.push({ x, z, scale: shrub ? 1.25 + (rs % 3) * 0.15 : 3.0 + ((rs * 7) % 6) * 0.12, kind: rs % 3 });
+      }
+    }
+  }
   // Lado ciudad entre la Calle 69 y la 72: árboles con arbustos en las franjas del plano y unos pocos en el parque
   {
     let h = 0;
@@ -1257,6 +1346,7 @@ export function relocateOffSouthFeatures(profile, wx, wz) {
 
 /** Tramos donde se corta lo que va a lo largo del andén oeste (cerca, farolas): ramal de la Calle 72, caños y la Aleta. */
 function westEdgeBlocked(profile, cx, margin = 0) {
+  if (cx < SOUTH_PROMENADE_END + margin) return true;
   const lo = CALLE72_CENTER_CX - (CALLE72_ARM.roadHalf + CALLE72_ARM.walkWidth + CALLE72_ARM.cornerRadius) + 2;
   const hi = CALLE72_CENTER_CX + (CALLE72_ARM.roadHalf + CALLE72_ARM.walkWidth + CALLE72_ARM.cornerRadius) - 2;
   if (cx > lo - margin && cx < hi + margin) return true;
@@ -1355,16 +1445,17 @@ export function aletaPlazaProps(profile) {
   const trees = [];
   /** @type {Array<{ x: number, z: number, yaw: number }>} */
   const benches = [];
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2 + 0.17;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
     // Sin árboles pegados a las patas del arco (transversales a la avenida)
-    if (Math.abs(Math.cos(a)) < 0.22) continue;
-    const [x, z] = corridorToWorldXZ(acx + Math.cos(a) * 18.6, acz + Math.sin(a) * 18.6);
-    trees.push({ x, z, scale: 0.85 + (i % 4) * 0.1 });
+    if (Math.abs(Math.sin(a)) > 0.92) continue;
+    // Ubicados sobre la franja verde perimetral (r = 16.4 m) para dejar despejados los 12 pétalos rojo/blanco exteriores
+    const [x, z] = corridorToWorldXZ(acx + Math.cos(a) * 16.4, acz + Math.sin(a) * 16.4);
+    trees.push({ x, z, scale: 0.85 + (i % 3) * 0.08 });
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const [x, z] = corridorToWorldXZ(acx + Math.cos(a) * 14.2, acz + Math.sin(a) * 14.2);
+    const [x, z] = corridorToWorldXZ(acx + Math.cos(a) * 13.2, acz + Math.sin(a) * 13.2);
     const [cx0, cz0] = corridorToWorldXZ(acx, acz);
     benches.push({ x, z, yaw: Math.atan2(cx0 - x, cz0 - z) + Math.PI * 0.5 });
   }
@@ -1443,26 +1534,188 @@ export const SOUTH_INDUSTRIAL = Object.freeze({
 });
 
 /**
- * Al sur de la Aleta: la vía que sale de la rotonda (por su lado río, con su boca abierta) y baja en curva al
- * parqueadero (24 puestos, 12 por lado), y la vía que viene del parqueadero de fuera del mapa por la tierra del lado río
- * y entra en curva a la avenida antes del puente levadizo (no entra a la rotonda). Las dos con un carril de ida y uno de
- * venida. Vías: polilíneas [cx, off, ancho] en el corredor.
+ * Plazoleta curva adoquinada entre el Puente Levadizo, la boca del caño y la Rotonda de la Aleta (Foto 1, 2 y 3):
+ * - Polígono curvo orgánico de adoquín claro junto a la vía y paseo curvo hacia el mirador sobre la boca del caño.
+ * - 2 módulos/pérgolas comerciales alargados en V abierta con cubierta acanalada gris-azulada (transitables por debajo).
+ * - Jardineras verdes centrales redondeadas divididas por senderos en cruz, caseta blanca junto al parqueadero e isleta verde.
  */
-export const SOUTH_END_ROADS = Object.freeze({
-  parkingRoad: Object.freeze([
-    [-209.5, -15, 12], [-212, -24, 9], [-217, -34, 7.4], [-227, -41.5, 7], [-242, -44, 7], [-255, -40, 7], [-263, -32, 7], [-266, -27, 7]
+export const SOUTH_CANO_PLAZA = Object.freeze({
+  /** Contorno orgánico de la plazoleta principal (cx, off) */
+  outline: smoothPolyline([
+    [-171.0, -7.8],
+    [-171.2, -23.0],
+    [-173.5, -36.8],
+    [-182.5, -49.5],
+    [-193.5, -58.5],
+    [-206.0, -56.0],
+    [-218.0, -47.5],
+    [-227.5, -36.5],
+    [-222.0, -24.5],
+    [-212.5, -16.5],
+    [-200.5, -10.2],
+    [-186.0, -7.8],
+    [-171.0, -7.8]
+  ], 2.2),
+  /** Paseo adoquinado curvo que sale hacia el noreste bordeando la boca del caño hasta el mirador junto al agua (Foto 3) */
+  lookoutWalk: smoothPolyline([
+    [-190.5, -48.0, 6.0],
+    [-185.5, -60.5, 5.6],
+    [-182.5, -72.5, 5.6],
+    [-181.2, -83.0, 7.2]
+  ], 1.8),
+  lookoutDeck: Object.freeze({ cx: -181.0, off: -86.0, r: 5.8 }),
+  /** 2 pérgolas/pabellones comerciales con cubierta gris-azulada dispuestas en V abierta (Foto 3) */
+  pergolas: Object.freeze([
+    Object.freeze({ id: 'pergola_norte', cx: -187.0, off: -25.0, len: 14.8, wid: 5.0, h: 3.55, yaw: 0.24 }),
+    Object.freeze({ id: 'pergola_este', cx: -195.5, off: -42.0, len: 16.0, wid: 5.0, h: 3.55, yaw: -0.72 })
   ]),
-  parking: Object.freeze({ cx0: -330, cx1: -266, off0: -42, off1: -8, stalls: 12, stallW: 2.8, stallDepth: 5 }),
-  /** Las dos salidas de la rotonda hacia la ciudad (salen del mapa): suroeste en curva y sur */
-  cityExits: Object.freeze([
-    Object.freeze([[-254, 26, 10], [-262, 36, 8], [-276, 50, 7], [-295, 74, 7], [-314, 104, 7], [-336, 133, 7]]),
-    Object.freeze([[-264, 8, 10], [-274, 10, 8], [-292, 12, 7], [-312, 12, 7], [-336, 10, 7]])
-  ]),
-  riverRoad: Object.freeze([
-    [-345, -57, 7], [-300, -58, 7], [-250, -57, 7], [-214, -56, 7], [-200, -52, 7], [-192, -44, 7.4], [-188, -32, 8.5],
-    [-186.5, -18, 10], [-186, -7.2, 12]
+  /** Centro del óvalo de 4 jardineras verdes orgánicas partidas por senderos en cruz (Foto 3) */
+  gardenCenter: Object.freeze({ cx: -205.0, off: -31.5, rx: 10.2, ro: 8.4, pathHalf: 1.15 }),
+  /** Caseta blanca cuadrada entre la rotonda y el inicio de la bahía de parqueadero (Foto 1 y Foto 2) */
+  guardBooth: Object.freeze({ cx: -241.0, off: -39.5, hx: 2.3, hz: 2.3, h: 3.1 }),
+  /** Isleta jardín ovalada al sur de la cebra de salida hacia el parqueadero (Foto 1 y Foto 2) */
+  throatGarden: Object.freeze({ cx: -259.5, off: -16.5, rx: 9.5, ro: 5.2, yaw: -0.45 }),
+  /** Árboles ornamentales exactos de las Fotos 1, 2 y 3: [cx, off, scale, kind] */
+  trees: Object.freeze([
+    // Paseo curvo al mirador del caño (Foto 3 arriba-derecha)
+    [-188.0, -54.0, 1.85, 0],
+    [-185.0, -64.5, 1.95, 2],
+    [-183.0, -75.0, 1.80, 0],
+    [-193.0, -56.5, 1.70, 2],
+    // Bosquecillo junto a la caseta blanca y entrada de la bahía de parqueadero (Foto 1 y Foto 2)
+    [-235.5, -36.5, 2.15, 0],
+    [-238.0, -44.5, 2.25, 2],
+    [-245.5, -44.8, 2.10, 0],
+    [-248.5, -39.5, 1.95, 2],
+    // Isleta jardín al suroeste de la vía del parqueadero (Foto 1 y Foto 2)
+    [-258.0, -15.5, 1.80, 0],
+    [-263.5, -18.5, 1.65, 2]
   ])
 });
+
+/**
+ * Vías curvas uniformes y bahía de parqueadero en espina de pescado al sur del Puente Levadizo y alrededor de la Aleta:
+ * - northIn / northOut: bifurcación curva tangencial entre el Puente Levadizo y la rotonda, a cota unificada Y = 0.30 m,
+ *   separada por la isleta triangular de achurado amarillo (`northSplitter`, Fotos 1 y 3).
+ * - parkingRoad + parkingBay: calzada recta-curva hacia el sureste con bahía diagonal en espina de pescado adosada al
+ *   costado río (Fotos 1 y 2).
+ * - cityExits: dos salidas curvas suaves hacia Isla La Loma a nivel del anillo vial (Foto 1 abajo-izquierda).
+ * - riverRoad: sendero peatonal diagonal de adoquines bicolor/tricolor entre la pradera y el bosque de ribera (Foto 2).
+ */
+export const SOUTH_END_ROADS = Object.freeze({
+  northIn: smoothPolyline([
+    [-170.5, 3.55, 7.1],
+    [-175.0, 3.62, 7.12],
+    [-182.5, 4.85, 7.3],
+    [-192.5, 9.1, 7.6],
+    [-202.5, 15.5, 8.0],
+    [-210.0, 20.5, 8.4]
+  ], 1.4),
+  northOut: smoothPolyline([
+    [-207.5, -6.4, 8.2],
+    [-199.5, -5.9, 7.8],
+    [-189.5, -4.55, 7.4],
+    [-180.0, -3.72, 7.18],
+    [-174.5, -3.57, 7.12],
+    [-170.5, -3.55, 7.1]
+  ], 1.4),
+  /** Isleta canalizadora curva con achurado amarillo entre northIn y northOut (Fotos 1 y 3) */
+  northSplitter: Object.freeze([
+    [-182.5, 0.15],
+    [-190.5, 1.9],
+    [-199.0, 6.3],
+    [-203.2, 9.8],
+    [-203.8, 3.8],
+    [-202.5, -0.8],
+    [-193.5, -0.75],
+    [-182.5, 0.15]
+  ]),
+  parkingRoad: smoothPolyline([
+    [-243.3, -27.0, 10.2],
+    [-254.0, -32.8, 8.2],
+    [-272.0, -41.5, 7.6],
+    [-298.0, -54.0, 7.6],
+    [-328.0, -68.5, 7.6]
+  ], 1.8),
+  /** Bahía diagonal en espina de pescado adosada al borde río de parkingRoad (mantiene contrato stalls: 12) */
+  parking: Object.freeze({
+    cx0: -324,
+    cx1: -256,
+    off0: -79,
+    off1: -34,
+    stalls: 12,
+    stallW: 3.3,
+    stallDepth: 5.4,
+    /** Eje longitudinal de la bahía adosada a parkingRoad: de (startCx, startOff) a (endCx, endOff) */
+    startCx: -258.0,
+    startOff: -34.7,
+    endCx: -320.0,
+    endOff: -64.6,
+    roadHalf: 3.8,
+    bayWidth: 11.8,
+    angleRad: 0.78 // ~45° en espina de pescado
+  }),
+  /** Las dos salidas curvas de la rotonda hacia Isla La Loma (salen del anillo a cota Y = 0.30 m) */
+  cityExits: Object.freeze([
+    smoothPolyline([[-256.8, 25.8, 10.0], [-268.0, 36.8, 8.2], [-284.0, 55.5, 7.4], [-303.0, 81.0, 7.4], [-320.0, 107.0, 7.4], [-336.0, 132.0, 7.4]], 1.8),
+    smoothPolyline([[-264.7, 8.0, 9.8], [-277.0, 9.8, 8.0], [-295.0, 11.4, 7.4], [-315.0, 11.6, 7.4], [-336.0, 10.4, 7.4]], 1.8)
+  ]),
+  /** Sendero diagonal continuo de adoquines bicolor/tricolor entre el talud abierto y el bosque de ribera (Foto 2) */
+  riverRoad: smoothPolyline([
+    [-342.0, -108.0, 4.8],
+    [-306.0, -95.0, 4.8],
+    [-270.0, -80.0, 4.8],
+    [-236.0, -63.0, 4.8],
+    [-208.0, -47.0, 5.0],
+    [-191.0, -29.5, 5.2],
+    [-181.0, -13.0, 5.4]
+  ], 2.0)
+});
+
+/**
+ * Posición y orientación en mundo de un puesto diagonal (`espina de pescado`) dentro de la bahía de parqueadero sur.
+ * @param {number[][]} profile
+ * @param {number} stallIdx índice 0..stalls-1
+ */
+export function southParkingStallPose(profile, stallIdx) {
+  const P = SOUTH_END_ROADS.parking;
+  const dx = P.endCx - P.startCx;
+  const dy = P.endOff - P.startOff;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  // Normal hacia el río (-off): giro horario de (ux, uy) cuando ux < 0, uy < 0 -> (-uy, ux) tiene componente off negativa
+  const nx = -uy;
+  const ny = ux;
+  const s = 9.5 + stallIdx * 3.9;
+  const d = P.roadHalf + P.bayWidth * 0.54;
+  const cx = P.startCx + ux * s + nx * d;
+  const off = P.startOff + uy * s + ny * d;
+  const [x, z] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
+  const [x2, z2] = corridorToWorldXZ(
+    cx + (ux * Math.cos(P.angleRad) + nx * Math.sin(P.angleRad)),
+    sampleRoadProfileCz(profile, cx) + off + (uy * Math.cos(P.angleRad) + ny * Math.sin(P.angleRad))
+  );
+  return { cx, off, x, z, heading: Math.atan2(x2 - x, z2 - z) };
+}
+
+/** ¿(cx, off) cae sobre la plazoleta del caño, sus pérgolas, mirador o caseta blanca? (para despejar árboles de monte) */
+export function southCanoPlazaBlocked(cx, off, margin = 0) {
+  const P = SOUTH_CANO_PLAZA;
+  if (inPolygon(/** @type {any} */ (P.outline), cx, off)) return true;
+  if (Math.hypot(cx - P.lookoutDeck.cx, off - P.lookoutDeck.off) <= P.lookoutDeck.r + margin) return true;
+  const lw = southRoadDistance(/** @type {any} */ (P.lookoutWalk), cx, off);
+  if (lw.dist <= lw.half + margin) return true;
+  if (Math.abs(cx - P.guardBooth.cx) <= P.guardBooth.hx + margin + 1.5 && Math.abs(off - P.guardBooth.off) <= P.guardBooth.hz + margin + 1.5) return true;
+  // Despejar también la pradera abierta entre parkingRoad/bahía y el sendero riverRoad (talud limpio de la Foto 2)
+  if (cx < -226 && cx > -338) {
+    const pr = southRoadDistance(/** @type {any} */ (SOUTH_END_ROADS.parkingRoad), cx, off);
+    const rr = southRoadDistance(/** @type {any} */ (SOUTH_END_ROADS.riverRoad), cx, off);
+    const trailOff = -12.5 - ((cx + 181) / (-342 + 181)) * 95.5;
+    if (off < -24 && off > trailOff - 4 && pr.dist < 42 && rr.dist > rr.half) return true;
+  }
+  return false;
+}
 
 /** Distancia de (cx, off) al eje de una vía (polilínea) y su medio ancho ahí. */
 export function southRoadDistance(pts, cx, off) {
@@ -1529,8 +1782,9 @@ export function southIndustrialBlocked(profile, cx, off, margin = 0, roads = tru
   if (I.roads.some(inRect)) return true;
   const E = SOUTH_END_ROADS;
   if (inRect(E.parking)) return true;
-  return [E.parkingRoad, E.riverRoad, ...E.cityExits].some((pts) => {
-    const r = southRoadDistance(pts, cx, off);
+  if (southCanoPlazaBlocked(cx, off, margin)) return true;
+  return [E.northIn, E.northOut, E.parkingRoad, E.riverRoad, ...E.cityExits].some((pts) => {
+    const r = southRoadDistance(/** @type {any} */ (pts), cx, off);
     return r.dist <= r.half + margin;
   });
 }
@@ -1801,6 +2055,36 @@ export function southPlazaColliders(profile) {
       const off = b0 + ((b1 - b0) * i) / n + 1.2; // un poco tierra adentro del borde
       const [x, z] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
       posts.push({ x, z, half: 0.26, top: SOUTH_FURNITURE_SIZE.railTop, tag: 'railing' });
+    }
+  }
+  // Columnas metálicas de las 2 pérgolas en V y caseta blanca junto al parqueadero de la Aleta (SOUTH_CANO_PLAZA)
+  for (const pg of SOUTH_CANO_PLAZA.pergolas) {
+    const ca = Math.cos(pg.yaw);
+    const sa = Math.sin(pg.yaw);
+    const hl = pg.len * 0.5 - 0.5;
+    const hw = pg.wid * 0.5 - 0.35;
+    for (const u of [-hl, 0, hl]) {
+      for (const v of [-hw, hw]) {
+        const cx = pg.cx + u * ca - v * sa;
+        const off = pg.off + u * sa + v * ca;
+        const [x, z] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
+        posts.push({ x, z, half: 0.22, top: pg.h, tag: 'malecon_static' });
+      }
+    }
+  }
+  {
+    const gb = SOUTH_CANO_PLAZA.guardBooth;
+    const corners = [[-gb.hx, -gb.hz], [gb.hx, -gb.hz], [gb.hx, gb.hz], [-gb.hx, gb.hz]];
+    for (let k = 0; k < 4; k++) {
+      const a = corners[k];
+      const b = corners[(k + 1) % 4];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.7));
+      for (let i = 0; i <= n; i++) {
+        const cx = gb.cx + a[0] + ((b[0] - a[0]) * i) / n;
+        const off = gb.off + a[1] + ((b[1] - a[1]) * i) / n;
+        const [x, z] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
+        posts.push({ x, z, half: 0.24, top: gb.h, tag: 'malecon_static' });
+      }
     }
   }
   return { posts, boxes };

@@ -31,6 +31,7 @@ export const containersMethods = {
   damageContainersByBlast(x, y, z, cfg, owner = null) {
     const list = this.map?.containers;
     if (!list?.length) return [];
+    if (y < this.map.containerBaseY - 0.3) return []; // bajo cubierta: la losa los protege
     const reach = cfg.radius * REACH;
     const ids = [];
     for (const c of list) {

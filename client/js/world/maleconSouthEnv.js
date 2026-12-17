@@ -38,6 +38,7 @@ import {
   southWestLamps
 } from '/shared/map/maleconSouthLayout.js';
 import { aletaSpan, basculeLeafSpan, buildBandRibbon, buildSouthFeatures, cxSpansWithout } from './maleconSouthFeatures.js';
+import { has3dEnvironmentClouds } from './skyBodies.js';
 
 const SQRT1_2 = Math.SQRT1_2;
 
@@ -519,48 +520,50 @@ export function buildBarranquillaBackdrop(parentGroup, data, opts = {}) {
   taruyaInst.matrixAutoUpdate = false;
   parentGroup.add(taruyaInst);
 
-  // 2. Nubes cúmulos bajas y alargadas sobre el horizonte caribeño (1 InstancedMesh)
-  const cloudPuffs = [];
-  const puffSpecs = [
-    [0, 0, 0, 28, 7.2, 11],
-    [-19, -1.2, 1, 19, 5.8, 9.5],
-    [20, -1.0, -1, 20, 6.0, 9.5],
-    [4, 4.0, 0, 14, 5.2, 8.5]
-  ];
-  for (const [x, y, z, sx, sy, sz] of puffSpecs) {
-    const g = new THREE.IcosahedronGeometry(1, 1);
-    g.scale(sx, sy, sz);
-    g.translate(x, y, z);
-    cloudPuffs.push(g);
+  // 2. Nubes cúmulos bajas sobre el horizonte caribeño (solo como respaldo si nube_niebla_3d.glb aún no está activa)
+  if (!has3dEnvironmentClouds()) {
+    const cloudPuffs = [];
+    const puffSpecs = [
+      [0, 0, 0, 28, 7.2, 11],
+      [-19, -1.2, 1, 19, 5.8, 9.5],
+      [20, -1.0, -1, 20, 6.0, 9.5],
+      [4, 4.0, 0, 14, 5.2, 8.5]
+    ];
+    for (const [x, y, z, sx, sy, sz] of puffSpecs) {
+      const g = new THREE.IcosahedronGeometry(1, 1);
+      g.scale(sx, sy, sz);
+      g.translate(x, y, z);
+      cloudPuffs.push(g);
+    }
+    const cloudGeo = mergeGeometries(cloudPuffs, false);
+    for (const g of cloudPuffs) g.dispose();
+    const cloudMat = new THREE.MeshLambertMaterial({
+      color: '#ffffff',
+      emissive: '#e2eff8',
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false
+    });
+    const CLOUD_COUNT = 26;
+    const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, CLOUD_COUNT);
+    for (let i = 0; i < CLOUD_COUNT; i++) {
+      const ang = (i / CLOUD_COUNT) * Math.PI * 2;
+      const rad = (opts.cloudRadius ?? 640) + (i % 4) * 110;
+      const h = 42 + (i % 5) * 11;
+      dummy.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
+      dummy.rotation.set(0, -ang + Math.PI * 0.5, 0);
+      const s = 0.85 + (i % 3) * 0.38;
+      dummy.scale.set(s * 1.5, s * 0.78, s);
+      dummy.updateMatrix();
+      cloudInst.setMatrixAt(i, dummy.matrix);
+    }
+    cloudInst.instanceMatrix.needsUpdate = true;
+    cloudInst.computeBoundingSphere();
+    cloudInst.frustumCulled = false;
+    cloudInst.matrixAutoUpdate = false;
+    parentGroup.add(cloudInst);
   }
-  const cloudGeo = mergeGeometries(cloudPuffs, false);
-  for (const g of cloudPuffs) g.dispose();
-  const cloudMat = new THREE.MeshLambertMaterial({
-    color: '#ffffff',
-    emissive: '#e2eff8',
-    emissiveIntensity: 0.35,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false
-  });
-  const CLOUD_COUNT = 26;
-  const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, CLOUD_COUNT);
-  for (let i = 0; i < CLOUD_COUNT; i++) {
-    const ang = (i / CLOUD_COUNT) * Math.PI * 2;
-    const rad = (opts.cloudRadius ?? 640) + (i % 4) * 110;
-    const h = 42 + (i % 5) * 11;
-    dummy.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
-    dummy.rotation.set(0, -ang + Math.PI * 0.5, 0);
-    const s = 0.85 + (i % 3) * 0.38;
-    dummy.scale.set(s * 1.5, s * 0.78, s);
-    dummy.updateMatrix();
-    cloudInst.setMatrixAt(i, dummy.matrix);
-  }
-  cloudInst.instanceMatrix.needsUpdate = true;
-  cloudInst.computeBoundingSphere();
-  cloudInst.frustumCulled = false;
-  cloudInst.matrixAutoUpdate = false;
-  parentGroup.add(cloudInst);
 
   // 3. Skyline urbano muy distante de Barranquilla en el horizonte Oeste (con bruma costera suave, 1 InstancedMesh)
   const towerGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -743,13 +746,14 @@ export function buildSouthSectorDetails(parentGroup, data, cowScene = null, adoq
     for (const [a, b] of cxSpansWithout(cuts)) addStatic(parentGroup, buildBandRibbon(profile, band, topY, thick, repeat, uPerM, a, b), mat);
   };
 
-  // El malecón del lado río se corta en la boca de cada caño (solo pasa el puente) y donde la vía del lado río empalma
-  // con la avenida
-  // (al sur del empalme de la vía del lado río ya no hay malecón: es tierra, con la vía y el parqueadero)
-  const southEnd = [-400, SOUTH_PROMENADE_END];
+  // El malecón recto del lado río se corta visualmente justo en la orilla sur del caño del Puente Levadizo (-170.4),
+  // porque al sur del puente comienza inmediatamente la plazoleta curva orgánica de la boca del caño (Foto 3)
+  const batCanal = SOUTH_CANALS.find((c) => c.bascule);
+  const visualSouthCut = batCanal ? batCanal.cx - batCanal.halfWater : SOUTH_PROMENADE_END;
+  const southEnd = [-400, visualSouthCut];
   const promenadeCuts = [...SOUTH_CANALS.map((c) => southCanalCutSpan(c)), southEnd];
-  // Al sur de la rotonda de la Aleta la avenida no sigue (la vía al parqueadero sale por el lado río)
-  const pastAleta = [-400, ALETA.cx - ALETA.walkOuterR + 3];
+  // Al sur del estribo del Puente Levadizo la avenida y su andén oeste se bifurcan en curva hacia la rotonda de la Aleta
+  const pastAleta = southEnd;
 
   // 1. Separador continuo de concreto blanco-grisáceo entre la calzada de 4 carriles y la ciclorruta
   // (en el angostamiento de la unión con el Norte lo reemplaza el que sigue el borde de la calzada: maleconSouthFeatures.js)
@@ -775,6 +779,7 @@ export function buildSouthSectorDetails(parentGroup, data, cowScene = null, adoq
     const LC = SOUTH_LAWN_CURB;
     const curbThick = LC.top - 0.1;
     for (const [a, b] of southPromenadeSpans()) {
+      if (b <= visualSouthCut + 0.5) continue;
       for (const k of [0, 1]) {
         addStatic(parentGroup, buildBandRibbon(profile, (cx) => [bandsAt(cx).green[k] + LC.half, bandsAt(cx).green[k] - LC.half], LC.top, curbThick, 8, 1, a, b, 1), curbMat);
       }

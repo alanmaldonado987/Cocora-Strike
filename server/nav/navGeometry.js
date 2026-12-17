@@ -68,6 +68,8 @@ export function maleconTerrainTriangles(map, opts = {}) {
   return { positions, indices: Uint32Array.from(idx) };
 }
 
+const NO_TERRAIN = Object.freeze({ positions: new Float32Array(0), indices: new Uint32Array(0) });
+
 /** Configuración de Recast (metros convertidos a celdas en buildNavConfig). */
 export const NAV_AGENT = Object.freeze({
   radius: 0.4,
@@ -78,6 +80,9 @@ export const NAV_AGENT = Object.freeze({
   cellHeight: 0.2,
   tileSize: 64
 });
+
+/** Agente del mapa: el barco trae celdas más finas (map.navAgent) para que quepan sus puertas y escaleras. */
+export const navAgentFor = (map) => ({ ...NAV_AGENT, ...map.navAgent });
 
 export function buildNavConfig(agent = NAV_AGENT) {
   const cs = agent.cellSize;
@@ -124,7 +129,9 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH, opts = {}) {
   const region = isMaleconMapId(map.mapId) ? opts.maleconRegion : null;
   const terrain = isMaleconMapId(map.mapId)
     ? maleconTerrainTriangles(map, region ? { cxRange: region.cx, czRange: region.cz } : {})
-    : buildTerrainTriangles(map.heightGrid);
+    : map.multiLevel
+      ? NO_TERRAIN // el barco: todos sus pisos son cajas, y debajo solo hay mar
+      : buildTerrainTriangles(map.heightGrid);
   // Caja del trozo en coordenadas del mundo (el corredor va girado 45°)
   let clip = null;
   if (region) {
@@ -151,7 +158,7 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH, opts = {}) {
   }
   const boxes = [];
   for (const col of cols) {
-    if (col.tag === 'door' || col.tag === 'window') continue;
+    if (col.tag === 'door' || col.tag === 'window' || col.meta?.noNav) continue;
     if (col.tag === 'era_structure' && meshed.has(col.meta?.era)) continue;
     if (clip) {
       const cyl = col.type === 'cylinder';
@@ -167,8 +174,10 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH, opts = {}) {
       boxes.push([col.x - col.r, col.minY, col.z - col.r, col.x + col.r, col.maxY, col.z + col.r]);
     }
   }
-  vCount += boxes.length * 8;
-  iCount += boxes.length * BOX_TRIS.length;
+  // Escaleras angostas como rampas (el barco): con los peldaños sueltos quedaban cortadas
+  const ramps = map.navRamps || [];
+  vCount += boxes.length * 8 + ramps.length * 4;
+  iCount += boxes.length * BOX_TRIS.length + ramps.length * 6;
   const positions = new Float32Array(vCount * 3);
   const indices = new Uint32Array(iCount);
   positions.set(terrain.positions, 0);
@@ -201,6 +210,15 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH, opts = {}) {
       positions[vp++] = z;
     }
     for (let k = 0; k < BOX_TRIS.length; k++) indices[ip++] = base + BOX_TRIS[k];
+  }
+
+  for (const quad of ramps) {
+    const base = vp / 3;
+    for (const p of quad) for (const v of p) positions[vp++] = v;
+    // Con la cara hacia arriba
+    const [a, b, c] = quad;
+    const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0;
+    for (const k of up ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) indices[ip++] = base + k;
   }
 
   return { positions, indices, stats: { terrainTris: terrain.indices.length / 3, eraTris, boxes: boxes.length } };

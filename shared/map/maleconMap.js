@@ -59,12 +59,11 @@ import {
   southIndustrialColliders,
   southIndustrialLoot,
   southPlazaColliders,
+  southParkingStallPose,
   southCityColliders,
   southSandField,
   groveTreeRadius,
   SOUTH_PLAZA,
-  southRectPoint,
-  SOUTH_END_ROADS,
   southPromenadeBands,
   southPromenadeFurniture,
   southRiverEdgeShift,
@@ -771,17 +770,14 @@ export function generateMaleconMap(seed = DEFAULT_MAP_SEED, mapId = 'malecon_cen
         const [x, z] = relocateOffSouthFeatures(southProfile, v.x, v.z);
         return { ...v, x: Number(x.toFixed(2)), z: Number(z.toFixed(2)) };
       }),
-      // Zona Sur: dos carros en el parqueadero al sur de la Aleta (de frente al pasillo)
+      // Zona Sur: dos carros estacionados en diagonal (espina de pescado) en la bahía del parqueadero al sureste de la Aleta
       ...(isSouth
-        ? /** @type {Array<[string, number, number]>} */ ([
-            ['taxi_co', 3, 1],
-            ['spark_gt', 8, -1]
-          ]).map(([type, stall, side]) => {
-            const P = SOUTH_END_ROADS.parking;
-            const D = P.off1 - P.off0;
-            const [x, z] = southRectPoint(southProfile, P, 3 + (stall + 0.5) * P.stallW, side > 0 ? D - P.stallDepth / 2 : P.stallDepth / 2);
-            // De frente al pasillo del medio
-            return { type, x: Number(x.toFixed(2)), z: Number(z.toFixed(2)), heading: side > 0 ? 2.3562 : -0.7854 };
+        ? /** @type {Array<[string, number]>} */ ([
+            ['taxi_co', 2],
+            ['spark_gt', 8]
+          ]).map(([type, stall]) => {
+            const pose = southParkingStallPose(southProfile, stall);
+            return { type, x: Number(pose.x.toFixed(2)), z: Number(pose.z.toFixed(2)), heading: Number(pose.heading.toFixed(4)) };
           })
         : [])
     ],

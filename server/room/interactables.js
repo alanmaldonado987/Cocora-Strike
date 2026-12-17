@@ -66,6 +66,8 @@ import {
 } from '../../shared/map/destructibleHouses.js';
 
 const _doorSpatialQueryBuf = [];
+/** Distancia (m, del centro del cuerpo a la hoja) a la que una puerta cede a quien llega corriendo. */
+const KICK_REACH_M = 0.8;
 
 export const interactablesMethods = {
   /**
@@ -107,6 +109,29 @@ export const interactablesMethods = {
       }
     }
     return opened;
+  },
+
+  /**
+   * Puerta cerrada justo delante de quien corre hacia (mx, mz): se abre de golpe, como con la E.
+   * @param {any} p
+   * @param {number} mx
+   * @param {number} mz
+   */
+  kickDoorAhead(p, mx, mz) {
+    const len = Math.hypot(mx || 0, mz || 0);
+    if (len < 0.3 || p.state !== PLAYER_STATE.GROUND || p.downed || p.isCrouching || p.isProne) return;
+    for (const col of this.map.colliders.queryNear(p.x, p.z, KICK_REACH_M, _doorSpatialQueryBuf)) {
+      if (col.tag !== 'door' || col.enabled === false) continue;
+      const door = this.doorsById.get(col.meta?.doorId);
+      if (!door || door.isOpen || door.destroyed || Math.abs(door.y - p.y) > 0.6) continue;
+      // Del cuerpo a la hoja (no a su centro), y de frente
+      const dx = Math.max(col.minX, Math.min(col.maxX, p.x)) - p.x;
+      const dz = Math.max(col.minZ, Math.min(col.maxZ, p.z)) - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > KICK_REACH_M || (dx * mx + dz * mz) / ((d || 1) * len) < 0.7) continue;
+      this.handleInteractDoor(p.id, door.id);
+      return;
+    }
   },
 
   syncMapInteractiveIndex() {

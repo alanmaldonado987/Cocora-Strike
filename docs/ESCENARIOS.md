@@ -23,10 +23,14 @@ Diseño: `docs/superpowers/specs/2026-12-15-resurgimiento-design.md`.
 
 Lo común a todos (rejillas, colisiones de las piezas, paredes y techo del borde, botín, armado del mapa) está en
 `shared/map/scenarios/scenarioBase.js`; un escenario nuevo solo pone su distribución. Las piezas pueden llevar `y`
-(apilarse, como los contenedores). Un escenario sobre una estructura elevada (el barco) hace que su terreno SEA el
-piso (la cubierta dentro del casco, el fondo del mar fuera) y pone `drawGround: false`: así reaparición, botín, línea
-de vista y bots funcionan sin cambios, y el cliente dibuja el piso a su manera (`shipHull.js`). Con un borde que no se
+(apilarse, como los contenedores). Un escenario con varios pisos (el barco) deja el terreno por debajo de todos, hace
+cada piso con cajas y pone `multiLevel: true` y `drawGround: false`: `getGroundHeightAt(x, z)` da el piso principal (la
+cubierta) para reaparecer y el botín, y el cliente dibuja los pisos a su manera (`shipModel.js`). Con un borde que no se
 puede saltar, `boundsWarning: false` quita el aviso de «te sales del área».
+
+El **Pueblo atómico** tiene su propio dibujo (`groundStyle: 'pueblo'`, `client/js/world/puebloTown.js`): suelo por zonas, casas del kit
+repintadas con texturas hechas en código y objetos de `shared/map/scenarios/puebloProps.js`. Un escenario sin `groundStyle` sigue
+saliendo con los colores del kit y el terreno de siempre.
 
 ## Pasos
 

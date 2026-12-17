@@ -267,6 +267,35 @@ function toArchitecturalStructureMaterial(src) {
   return mat;
 }
 
+/** Material PBR pictórico para astros y nubes 3D (`environment/`): conserva relieve de pincelada, brillo propio y opacidad. */
+function toEnvironmentSkyMaterial(src) {
+  const map = src.map || null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+  }
+  if (src.emissiveMap) src.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  const hasGlow = Boolean(src.emissiveMap) || Boolean(src.emissive && src.emissive.getHex() !== 0);
+  const mat = new THREE.MeshStandardMaterial({
+    color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+    map,
+    normalMap: usesCheapMaterials() ? null : src.normalMap || null,
+    normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2(1, 1),
+    roughnessMap: usesCheapMaterials() ? null : src.roughnessMap || null,
+    roughness: src.roughness ?? 0.85,
+    metalness: src.metalness ?? 0.02,
+    emissive: hasGlow && src.emissive ? src.emissive.clone() : new THREE.Color(0x000000),
+    emissiveMap: src.emissiveMap || null,
+    emissiveIntensity: hasGlow ? (src.emissiveIntensity ?? 1) : 0,
+    side: src.side ?? THREE.FrontSide,
+    transparent: Boolean(src.transparent),
+    opacity: src.opacity ?? 1,
+    alphaTest: src.alphaTest || 0
+  });
+  mat.name = src.name;
+  return mat;
+}
+
 /**
  * GLB de las edificaciones de época: al arrancar los pide también la física (shared/physics/rapierWorld.js, mallas de
  * colisión). Se descargan una sola vez para los dos (auditoría C10: unas 7.5 MB repetidas en la carga).
@@ -306,7 +335,8 @@ export function releaseSharedCocoraModelBytes() {
 export async function loadCocoraGltf(url) {
   const data = await fetchCocoraModelBytes(url);
   const gltf = await loader().parseAsync(data, BASE + url.slice(0, url.lastIndexOf('/') + 1));
-  const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
+  const isStructure = url.startsWith('structures/') || url.startsWith('destructible/') || url.endsWith('/barco.glb');
+  const isEnvironment = url.startsWith('environment/');
   const isWeapon = url.startsWith('weapons/');
   const keepPbr = isWeapon && !hasFirstPersonPack(url);
   // Mallas del mismo GLB con el mismo material (la M2 partida en cuerpo y patas: tools/split_m2_legs.mjs) comparten
@@ -322,7 +352,11 @@ export async function loadCocoraGltf(url) {
       _sharedResources.add(o.geometry);
       return;
     }
-    o.material = isStructure ? toArchitecturalStructureMaterial(src) : toToonMaterial(src);
+    o.material = isEnvironment
+      ? toEnvironmentSkyMaterial(src)
+      : isStructure
+        ? toArchitecturalStructureMaterial(src)
+        : toToonMaterial(src);
     converted.set(src, o.material);
     // Las armas sin pack guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su
     // color lo comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)

@@ -282,6 +282,17 @@ export const botsMethods = {
   },
 
   /**
+   * Altura del piso de un destino en un mapa de varios pisos (el barco): la de quien o lo que está ahí; si no hay nada, la
+   * del piso por el que ya va el bot.
+   */
+  botGoalFloorY(bot, goal) {
+    const at = (o) => Math.abs(o.x - goal.x) < 0.6 && Math.abs(o.z - goal.z) < 0.6;
+    for (const p of this.players.values()) if (p !== bot && p.alive && at(p)) return p.y;
+    for (const item of this.loot.values()) if (at(item)) return item.y;
+    return this.map.getFloorBelowY(goal.x, bot.y, goal.z);
+  },
+
+  /**
    * Esquiva local con tres sondas (enfrente, ±0,7 rad). `memo` (el `ai` del bot): recuerda el lado elegido
    * WHISKER_KEEP_MS para no cambiar de lado en cada tick contra una esquina (chooseWhiskerYaw).
    */
@@ -816,7 +827,7 @@ export const botsMethods = {
       const inside = riverLedgeExit(this.map, bot.x, bot.z);
       if (inside) Object.assign(bot, inside);
     }
-    const goalY = this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
+    const goalY = this.map.multiLevel ? this.botGoalFloorY(bot, desiredGoal) : this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
     const crowd = nav && !botInSwimWater && moveSpeed > 0 ? this.botCrowdFor(nav) : null;
     if (crowd && reviveArrive && reviveArrive.dist <= reviveArrive.within) moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
     const crowdSteer = crowd ? crowd.steer(bot, { x: desiredGoal.x, y: goalY, z: desiredGoal.z }, moveSpeed, now) : null;

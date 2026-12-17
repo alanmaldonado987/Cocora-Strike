@@ -14,6 +14,7 @@ import {
   isMaleconMapId,
   sanitizeMapId,
   sanitizeTimeOfDay,
+  sanitizeCloudiness,
   createRNG,
   GAME_PHASE,
   MOVE_MODE,
@@ -80,6 +81,7 @@ export const lobbyMethods = {
         seed: this.seed,
         mapId: this.mapId,
         timeOfDay: this.timeOfDay,
+        cloudiness: this.cloudiness || 'auto',
         ...this.serializeWorldState(),
         storm: this.storm,
         plane: this.plane,
@@ -123,6 +125,8 @@ export const lobbyMethods = {
         alive: playing,
         seed: this.seed,
         mapId: this.mapId,
+        timeOfDay: this.timeOfDay,
+        cloudiness: this.cloudiness || 'auto',
         ...this.serializeWorldState(),
         players: this.serializePlayers(),
         storm: this.storm,
@@ -227,7 +231,7 @@ export const lobbyMethods = {
     }
   },
 
-  configureBots({ botDifficulty, botCount, aircraftType, mapId, timeOfDay } = {}) {
+  configureBots({ botDifficulty, botCount, aircraftType, mapId, timeOfDay, cloudiness } = {}) {
     if (this.phase !== GAME_PHASE.LOBBY) return;
     if (botDifficulty && BOT_DIFFICULTIES[botDifficulty]) {
       this.botDifficulty = botDifficulty;
@@ -252,6 +256,9 @@ export const lobbyMethods = {
     }
     if (timeOfDay) {
       this.timeOfDay = sanitizeTimeOfDay(timeOfDay);
+    }
+    if (cloudiness) {
+      this.cloudiness = sanitizeCloudiness(cloudiness);
     }
     this.broadcastLobbyState();
   },
@@ -501,6 +508,7 @@ export const lobbyMethods = {
       aircraftType: this.aircraftPreference || 'auto',
       mapId: this.lobbyChosenMapId(),
       timeOfDay: this.timeOfDay || 'day',
+      cloudiness: this.cloudiness || 'auto',
       hostId: this.hostId,
       nextSeed: this.nextSeed,
       nextMapId: this.nextMapId,
@@ -514,16 +522,17 @@ export const lobbyMethods = {
    * Arranque común de la partida (Battle Royale y Equipos): fase, relojes y el mapa nuevo de la semilla elegida en la
    * sala (nextSeed), con su mundo de colisión, la malla de navegación pedida y el índice de puertas y ventanas.
    */
-  beginMatchMap({ mapId, timeOfDay } = {}) {
+  beginMatchMap({ mapId, timeOfDay, cloudiness } = {}) {
     this.phase = GAME_PHASE.PLAYING;
     this.lobbyCountdown = null;
     this.matchStartTime = Date.now();
     this.stormDamageAccum = 0;
     this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
-    // Mapa elegido en la sala (Cocora o el Gran Malecón) y hora del día; los bots navegan con la malla de ese mapa
+    // Mapa elegido en la sala (Cocora o el Gran Malecón), hora del día y nubosidad; los bots navegan con la malla de ese mapa
     // (si el mapa cambió después de pickNextSeed se pide aquí; mientras se construye usan su esquiva local)
     this.mapId = sanitizeMapId(mapId ?? this.nextMapId);
     this.timeOfDay = sanitizeTimeOfDay(timeOfDay ?? this.timeOfDay);
+    this.cloudiness = sanitizeCloudiness(cloudiness ?? this.cloudiness);
     this.attractionClockSec = 0;
     this.navService?.request(this.seed, this.mapId);
     disposePhysicsWorld(this.map);
@@ -556,8 +565,10 @@ export const lobbyMethods = {
     };
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, teams = false, resurgence = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, cloudiness, teams = false, resurgence = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
+    if (timeOfDay) this.timeOfDay = sanitizeTimeOfDay(timeOfDay);
+    if (cloudiness) this.cloudiness = sanitizeCloudiness(cloudiness);
     // Los bailes de la sala no siguen en la partida
     for (const p of this.players.values()) {
       p.emote = '';
@@ -606,7 +617,7 @@ export const lobbyMethods = {
       this._spawnOneBot();
     }
 
-    this.beginMatchMap({ mapId, timeOfDay });
+    this.beginMatchMap({ mapId, timeOfDay, cloudiness });
     const rng = createRNG(this.seed + 77);
     // Escenario pequeño: con techo invisible y sin sitio para el avión, se empieza en tierra (spawnPoints del mapa)
     const groundSpots = isScenarioMapId(this.mapId) ? shuffled(this.map.spawnPoints, rng) : null;
@@ -677,6 +688,7 @@ export const lobbyMethods = {
       seed: this.seed,
       mapId: this.mapId,
       timeOfDay: this.timeOfDay,
+      cloudiness: this.cloudiness || 'auto',
       plane: this.plane,
       storm: this.storm,
       ...this.serializeWorldState(),

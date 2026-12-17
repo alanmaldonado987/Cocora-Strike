@@ -300,9 +300,10 @@ export const teamsMethods = {
   placeTeamsAtBases(bases, after) {
     for (const t of TEAM_IDS) {
       const members = Array.from(this.players.values()).filter((p) => p.team === t && !p.isDummy && !p.leftMatch);
-      const slots = teamSpawnSlots(bases[t], bases[t === 'A' ? 'B' : 'A'], members.length);
+      // (el Carguero trae sus puestos: las filas caerían en las escotillas y las máquinas de la proa)
+      const slots = this.map.teamSlots?.[t] ?? teamSpawnSlots(bases[t], bases[t === 'A' ? 'B' : 'A'], members.length);
       members.forEach((p, i) => {
-        this.resetForTeamRound(p, slots[i]);
+        this.resetForTeamRound(p, slots[i % slots.length]);
         after?.(p);
       });
     }
@@ -317,6 +318,7 @@ export const teamsMethods = {
       seed: this.seed,
       mapId: this.mapId,
       timeOfDay: this.timeOfDay,
+      cloudiness: this.cloudiness || 'auto',
       plane: this.plane,
       storm: this.storm,
       ...this.serializeWorldState(),

@@ -36,7 +36,9 @@ const TAG_SURFACE = Object.freeze({
   fallen_log: FOOTSTEP.WOOD,
   sacks: FOOTSTEP.GRASS,
   roof: FOOTSTEP.METAL,
-  era_structure: FOOTSTEP.METAL
+  era_structure: FOOTSTEP.METAL,
+  ship_floor: FOOTSTEP.METAL,
+  ship_prop: FOOTSTEP.METAL
 });
 
 /** Edificaciones de época que son de madera (clave del modelo): suenan a tablas, no a chapa. */

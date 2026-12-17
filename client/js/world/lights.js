@@ -18,8 +18,9 @@ export const MAX_ACTIVE_POINT_LIGHTS = 6;
 
 const POINT_LIGHT_FADE_RATE = 6.0; // fundido de ~0.17 s al cambiar de luz
 
-// Sol: desplazamiento fijo respecto al jugador y ajuste a la rejilla de texels del mapa de sombras
+// Sol / Luna: desplazamiento respecto al jugador y ajuste a la rejilla de texels del mapa de sombras
 const SUN_OFFSET = new THREE.Vector3(68, 118, 52);
+let _lastLightOffset = SUN_OFFSET;
 const _sunDir = SUN_OFFSET.clone().normalize();
 const _sunRight = new THREE.Vector3().crossVectors(_yAxis, _sunDir).normalize();
 const _sunUp = new THREE.Vector3().crossVectors(_sunDir, _sunRight);
@@ -164,6 +165,13 @@ export const lightMethods = {
     // Sombra solar centrada en el jugador, ajustada a la rejilla de texels para que los
     // bordes de sombra no "tiemblen" al moverse.
     if (viewerPos && this.sunLight) {
+      const off = this._celestialLightOffset || SUN_OFFSET;
+      if (off !== _lastLightOffset) {
+        _lastLightOffset = off;
+        _sunDir.copy(off).normalize();
+        _sunRight.crossVectors(_yAxis, _sunDir).normalize();
+        _sunUp.crossVectors(_sunDir, _sunRight);
+      }
       _viewerVec.set(viewerPos.x, viewerPos.y, viewerPos.z);
       const t = this.shadowTexelSize;
       const r = Math.round(_viewerVec.dot(_sunRight) / t) * t;
@@ -173,7 +181,7 @@ export const lightMethods = {
         .addScaledVector(_sunUp, u)
         .addScaledVector(_sunDir, f);
       this.sunLight.target.position.copy(_sunSnapped);
-      this.sunLight.position.copy(_sunSnapped).add(SUN_OFFSET);
+      this.sunLight.position.copy(_sunSnapped).add(off);
     }
 
     // Pasto y flores: generar/mostrar los bloques cercanos al jugador (en calidad baja, con menos radio)

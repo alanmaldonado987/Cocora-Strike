@@ -19,11 +19,13 @@ import {
   SOUTH_CANAL_BRANCHES,
   southForkFillet,
   SOUTH_PLAZA,
+  SOUTH_PROMENADE_END,
   SOUTH_SHORE,
   southBranchFork,
   SOUTH_CANAL_WEST_END,
   aletaCenter,
   aletaPlazaProps,
+  isAletaRoadMouth,
   basculeCabin,
   corridorToWorldXZ,
   sampleRoadProfileCz,
@@ -364,7 +366,7 @@ function makeGlassGridTexture() {
   return tex;
 }
 
-/** Piso radial de la plaza de la Aleta: anillos de césped y adoquín, sectores rojo/blanco en el borde. */
+/** Piso radial de la plaza de la Aleta (Foto 1 real): 12 pétalos exteriores rojo terracota / blanco marfil y anillos concéntricos verdes y crema. */
 function makeAletaPlazaTexture() {
   if (typeof document === 'undefined') return null;
   const s = 1024;
@@ -375,32 +377,38 @@ function makeAletaPlazaTexture() {
   if (!g) return null;
   const h = s / 2;
   const R = (f) => f * h;
-  g.fillStyle = '#d9d4c9';
+  g.fillStyle = '#e7e1d5';
   g.fillRect(0, 0, s, s);
-  // Sectores rojo/blanco del borde (16 losas)
-  for (let i = 0; i < 16; i++) {
-    const a0 = (i / 16) * Math.PI * 2;
-    const a1 = ((i + 1) / 16) * Math.PI * 2;
-    g.fillStyle = i % 2 === 0 ? '#c4554b' : '#efeae1';
+  // Corona exterior de 12 pétalos trapezoidales alternados rojo terracota y blanco marfil (como Foto 1)
+  const PETALS = 12;
+  for (let i = 0; i < PETALS; i++) {
+    const a0 = (i / PETALS) * Math.PI * 2;
+    const a1 = ((i + 1) / PETALS) * Math.PI * 2;
+    g.fillStyle = i % 2 === 0 ? '#cf6a5a' : '#f5f3ed';
     g.beginPath();
-    g.arc(h, h, R(0.985), a0, a1);
-    g.arc(h, h, R(0.8), a1, a0, true);
+    g.arc(h, h, R(0.975), a0 + 0.012, a1 - 0.012);
+    g.arc(h, h, R(0.755), a1 - 0.012, a0 + 0.012, true);
     g.closePath();
     g.fill();
+    // Junta radial gris claro entre pétalos
+    g.strokeStyle = '#9ca3af';
+    g.lineWidth = 3;
+    g.stroke();
   }
-  // Franja de césped exterior (donde van los árboles)
-  g.strokeStyle = '#5c9e45';
-  g.lineWidth = R(0.1);
+  // Bordillo circular interior de la corona de pétalos y anillo verde perimetral
+  g.strokeStyle = '#8b9197';
+  g.lineWidth = R(0.018);
   g.beginPath();
-  g.arc(h, h, R(0.74), 0, Math.PI * 2);
+  g.arc(h, h, R(0.745), 0, Math.PI * 2);
   g.stroke();
-  // Anillos concéntricos de césped y adoquín alrededor del monumento
+
+  // Anillos concéntricos uniformes de césped y senderos crema alrededor del medallón central del monumento (Foto 1)
   for (const [r, w, col] of [
-    [0.6, 0.05, '#6aa84f'],
-    [0.5, 0.035, '#bdb6a8'],
-    [0.42, 0.05, '#6aa84f'],
-    [0.33, 0.035, '#bdb6a8'],
-    [0.25, 0.045, '#6aa84f']
+    [0.685, 0.095, '#649a47'],
+    [0.595, 0.055, '#e5dfd2'],
+    [0.525, 0.068, '#5f9443'],
+    [0.455, 0.052, '#dfd8c8'],
+    [0.390, 0.058, '#649a47']
   ]) {
     g.strokeStyle = col;
     g.lineWidth = R(w);
@@ -408,26 +416,42 @@ function makeAletaPlazaTexture() {
     g.arc(h, h, R(r), 0, Math.PI * 2);
     g.stroke();
   }
-  // Retícula de adoquín fina
-  g.strokeStyle = 'rgba(120,112,100,0.18)';
-  g.lineWidth = 1;
-  for (let k = 0; k < s; k += 16) {
+  // Medallón central circular en piedra clara con junta perimetral oscura
+  g.fillStyle = '#ece7db';
+  g.beginPath();
+  g.arc(h, h, R(0.35), 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#7b8086';
+  g.lineWidth = 4;
+  g.stroke();
+
+  // Retícula sutil radial/circular de losas (sin líneas rectas cartesianas que rompan la forma circular)
+  g.strokeStyle = 'rgba(110,104,94,0.16)';
+  g.lineWidth = 1.5;
+  for (const r of [0.14, 0.24, 0.35, 0.455, 0.595, 0.745, 0.975]) {
     g.beginPath();
-    g.moveTo(k, 0);
-    g.lineTo(k, s);
+    g.arc(h, h, R(r), 0, Math.PI * 2);
     g.stroke();
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
     g.beginPath();
-    g.moveTo(0, k);
-    g.lineTo(s, k);
+    g.moveTo(h + Math.cos(a) * R(0.14), h + Math.sin(a) * R(0.14));
+    g.lineTo(h + Math.cos(a) * R(0.745), h + Math.sin(a) * R(0.745));
     g.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
-/** Anillo vial de la rotonda: asfalto con línea discontinua central, bordes y dos cebras. */
+/**
+ * Anillo vial de la rotonda: asfalto continuo, línea blanca interior, línea discontinua central, dos cebras reales y
+ * línea blanca exterior ABIERTA exactamente en las 4 bocas viales para no cortar ni comerse las líneas de las calles.
+ * Nota de mapeo UV de CircleGeometry (tras rotateX(-π/2)): en el grupo local (+Z = +cx norte, +X = -cz río), un ángulo
+ * de lienzo `aCanvas` corresponde al ángulo de corredor `angCorr = -(aCanvas + π/2)`.
+ */
 function makeRingRoadTexture() {
   if (typeof document === 'undefined') return null;
   const s = 1024;
@@ -438,32 +462,73 @@ function makeRingRoadTexture() {
   if (!g) return null;
   const h = s / 2;
   const R = (m) => (m / ALETA.ringOuterR) * h;
-  g.fillStyle = '#45494f';
+  g.fillStyle = '#43474d';
   g.fillRect(0, 0, s, s);
+  // Grano fino de asfalto uniforme con las vías de empalme
+  let seed = 0x616c6574;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 9000; i++) {
+    const l = rnd() < 0.5 ? 42 + rnd() * 20 : 88 + rnd() * 32;
+    g.fillStyle = `rgba(${l | 0},${l | 0},${(l + 3) | 0},0.22)`;
+    g.fillRect(rnd() * s, rnd() * s, 2.2, 2.2);
+  }
+
   g.strokeStyle = '#f1f5f9';
   g.lineWidth = 5;
-  for (const m of [ALETA.plazaR + 0.35, ALETA.ringOuterR - 0.35]) {
-    g.beginPath();
-    g.arc(h, h, R(m), 0, Math.PI * 2);
-    g.stroke();
+  // Línea blanca interior (junto al bordillo de la plaza central)
+  g.beginPath();
+  g.arc(h, h, R(ALETA.plazaR + 0.4), 0, Math.PI * 2);
+  g.stroke();
+
+  // Línea blanca exterior dibujada SOLO en los tramos de andén (interrumpida limpiamente en las 4 bocas viales)
+  const rOut = R(ALETA.ringOuterR - 0.35);
+  const STEPS = 360;
+  let drawing = false;
+  g.beginPath();
+  for (let i = 0; i <= STEPS; i++) {
+    const aCanvas = (i / STEPS) * Math.PI * 2;
+    const angCorr = aCanvas - Math.PI * 0.5;
+    const open = isAletaRoadMouth(angCorr, 0.02);
+    const px = h + Math.cos(aCanvas) * rOut;
+    const py = h + Math.sin(aCanvas) * rOut;
+    if (!open) {
+      if (!drawing) {
+        g.moveTo(px, py);
+        drawing = true;
+      } else {
+        g.lineTo(px, py);
+      }
+    } else {
+      drawing = false;
+    }
   }
-  g.setLineDash([22, 26]);
+  g.stroke();
+
+  // Línea blanca discontinua divisoria de los 2 carriles del anillo
+  g.setLineDash([22, 24]);
   g.beginPath();
   g.arc(h, h, R((ALETA.plazaR + ALETA.ringOuterR) / 2), 0, Math.PI * 2);
   g.stroke();
   g.setLineDash([]);
-  // Cebras hacia la plaza desde el lado ciudad y desde el malecón
+
+  // Cebras peatonales en las ubicaciones reales de la Foto 1 y Foto 2 (noreste hacia la plazoleta y sureste junto al parqueadero)
   g.fillStyle = '#f8fafc';
-  for (const ang of [0, Math.PI]) {
+  for (const angCorr of [-0.88, -2.36]) {
+    const aCanvas = angCorr + Math.PI * 0.5;
     g.save();
     g.translate(h, h);
-    g.rotate(ang);
-    for (let k = -3; k <= 3; k++) g.fillRect(R(ALETA.plazaR + 0.8), k * 14 - 5, R(ALETA.ringOuterR - 0.8) - R(ALETA.plazaR + 0.8), 9);
+    g.rotate(aCanvas);
+    for (let k = -3; k <= 3; k++) {
+      g.fillRect(R(ALETA.plazaR + 0.9), k * 13 - 4.5, R(ALETA.ringOuterR - 0.9) - R(ALETA.plazaR + 0.9), 8.5);
+    }
     g.restore();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -534,7 +599,12 @@ export function buildSouthGround(profile, material) {
   // del fondo rodeado de río
   const S = SOUTH_SHORE;
   pieces.push(shapeFrom(S.mid));
-  pieces.push(shapeFrom([[S.south[0][0], -6], [S.south[S.south.length - 1][0], -6], ...[...S.south].reverse()]));
+  {
+    const southInland = [];
+    for (let cx = S.south[0][0]; cx > S.south[S.south.length - 1][0]; cx -= 4) southInland.push([cx, -4.8]);
+    southInland.push([S.south[S.south.length - 1][0], -4.8]);
+    pieces.push(shapeFrom([...southInland, ...[...S.south].reverse()]));
+  }
   pieces.push(shapeFrom(S.patch));
   // Plaza entre la Campiña y la Calle 72, con un hueco bajo el skatepark (sus bowls bajan del suelo)
   const plaza = shapeFrom(S.plaza);
@@ -602,9 +672,10 @@ export function buildSouthFeatures(parent, data, mats) {
   const railMat = new THREE.MeshStandardMaterial({ color: '#5f666e', roughness: 0.45, metalness: 0.72 });
   const earthMat = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
 
-  // 1. Avenida del Río propia (la del GLB no se puede cortar sobre los caños ni bajo el batiente); al sur de la Aleta
-  // sigue la vía al parqueadero
-  for (const [a, b] of cxSpansWithout(leaf ? [leaf] : [], ALETA.cx - 6, 581)) {
+  // 1. Avenida del Río propia: llega hasta la orilla norte del Puente Levadizo; al sur del puente (-170.5) arranca
+  // directamente la bifurcación curva de 4 carriles con isleta amarilla hacia la rotonda de la Aleta (maleconSouthIndustry.js)
+  const southStraightStart = leaf ? leaf[1] : SOUTH_PROMENADE_END;
+  for (const [a, b] of cxSpansWithout(leaf ? [leaf] : [], southStraightStart, 581)) {
     // (con su ancho: se angosta y se corre al llegar a la unión con el Norte, hasta su calzada; la textura entera a lo
     // ancho, las líneas se acomodan y caen en las del Norte. 12 columnas y cortes cada metro: sin zigzag en el angostamiento)
     const band = (cx) => [southRoadShiftAt(cx) + southRoadHalfAt(cx), southRoadShiftAt(cx) - southRoadHalfAt(cx)];
@@ -743,8 +814,8 @@ export function buildSouthFeatures(parent, data, mats) {
 
   // 4. Zona de bodegas (se puede entrar), vías internas, patios, planta y montañas de arena
   buildSouthIndustry(parent, profile);
-  // 5. Al sur de la Aleta: tierra nueva sobre el río, vía al parqueadero, parqueadero y vía del lado río
-  buildSouthEnd(parent, profile, { bankMat });
+  // 5. Al sur de la Aleta y boca del caño: bifurcación curva, plazoleta con 2 pérgolas, parqueadero diagonal y sendero
+  buildSouthEnd(parent, profile, { bankMat, paverMat: mats.paverMat, curbMat: mats.curbMat, lawnMat: mats.lawnMat });
   // 6. Plaza entre la Campiña y la Calle 72: los 4 locales con mesas afuera (lo del Central lo trae el cargador)
   buildSouthPlaza(parent, profile);
   // 7. Lado ciudad entre la Calle 69 y la 72: construcción, contenedores y parque de diversiones (con sus atracciones)
@@ -906,23 +977,101 @@ function buildAleta(parent, profile, mats) {
   root.rotation.y = yaw;
   parent.add(root);
 
-  // Andén exterior y anillo vial
-  const walkGeo = new THREE.RingGeometry(ALETA.ringOuterR - 0.05, ALETA.walkOuterR, 72, 1);
-  walkGeo.rotateX(-Math.PI / 2);
-  const walk = new THREE.Mesh(walkGeo, mats.paverMat);
-  walk.position.y = ALETA.walkTop + 0.005;
-  walk.receiveShadow = true;
-  root.add(walk);
-  const ringGeo = new THREE.CircleGeometry(ALETA.ringOuterR, 96);
+  // Anillo vial continuo a cota unificada (ALETA.ringTop = 0.30 m)
+  const ringGeo = new THREE.CircleGeometry(ALETA.ringOuterR, 112);
   ringGeo.rotateX(-Math.PI / 2);
-  const ring = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', map: makeRingRoadTexture(), roughness: 0.9 }));
-  ring.position.y = ALETA.ringTop + 0.01;
+  const ringMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: makeRingRoadTexture(), roughness: 0.9 });
+  ringMat.userData.asphalt = true;
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.y = ALETA.ringTop;
   ring.receiveShadow = true;
   root.add(ring);
-  // Bordillo exterior del andén
-  const curbOut = new THREE.Mesh(new THREE.CylinderGeometry(ALETA.walkOuterR, ALETA.walkOuterR, 0.5, 96, 1, true), mats.curbMat);
-  curbOut.position.y = ALETA.walkTop - 0.24;
-  root.add(curbOut);
+
+  // Andén exterior y bordillo SOLO en los 4 arcos entre bocas viales (nunca atraviesa las calles ni se come sus líneas)
+  {
+    const SEG = 180;
+    const arcs = [];
+    let startIdx = null;
+    for (let i = 0; i <= SEG; i++) {
+      const ang = -Math.PI + (i / SEG) * Math.PI * 2;
+      const open = i < SEG && isAletaRoadMouth(ang, 0.015);
+      if (!open && startIdx === null) startIdx = i;
+      else if ((open || i === SEG) && startIdx !== null) {
+        const a0 = -Math.PI + (startIdx / SEG) * Math.PI * 2;
+        const a1 = -Math.PI + (i / SEG) * Math.PI * 2;
+        if (a1 - a0 > 0.06) arcs.push([a0, a1]);
+        startIdx = null;
+      }
+    }
+    const rIn = ALETA.ringOuterR;
+    const rOut = ALETA.walkOuterR;
+    const walkTop = ALETA.walkTop;
+    const walkBot = 0.05;
+    for (const [a0, a1] of arcs) {
+      // Construir el arco con extremos redondeados en el marco local de root (+Z = +cx, -X = +cz)
+      const shape = new THREE.Shape();
+      const n = Math.max(8, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 96));
+      const pt = (r, a) => [-Math.sin(a) * r, -Math.cos(a) * r]; // Shape (x, y) -> tras rotateX(-π/2) queda (x, 0, -y) = (-sin·r, 0, cos·r)
+      const midR = (rIn + rOut) * 0.5;
+      const capR = (rOut - rIn) * 0.5;
+      for (let i = 0; i <= n; i++) {
+        const a = a0 + ((a1 - a0) * i) / n;
+        const [sx, sy] = pt(rOut, a);
+        if (i === 0) shape.moveTo(sx, sy);
+        else shape.lineTo(sx, sy);
+      }
+      // Punta redondeada en a1
+      const [c1x, c1y] = pt(midR, a1);
+      const baseAng1 = Math.atan2(pt(rOut, a1)[1] - c1y, pt(rOut, a1)[0] - c1x);
+      for (let k = 1; k < 6; k++) {
+        const ca = baseAng1 - (Math.PI * k) / 6;
+        shape.lineTo(c1x + Math.cos(ca) * capR, c1y + Math.sin(ca) * capR);
+      }
+      for (let i = n; i >= 0; i--) {
+        const a = a0 + ((a1 - a0) * i) / n;
+        const [sx, sy] = pt(rIn, a);
+        shape.lineTo(sx, sy);
+      }
+      // Punta redondeada en a0
+      const [c0x, c0y] = pt(midR, a0);
+      const baseAng0 = Math.atan2(pt(rIn, a0)[1] - c0y, pt(rIn, a0)[0] - c0x);
+      for (let k = 1; k < 6; k++) {
+        const ca = baseAng0 - (Math.PI * k) / 6;
+        shape.lineTo(c0x + Math.cos(ca) * capR, c0y + Math.sin(ca) * capR);
+      }
+      shape.closePath();
+
+      const walkArcGeo = new THREE.ExtrudeGeometry(shape, { depth: walkTop - walkBot, bevelEnabled: false, curveSegments: 12 });
+      walkArcGeo.rotateX(-Math.PI / 2);
+      walkArcGeo.translate(0, walkBot, 0);
+      const wp = walkArcGeo.attributes.position;
+      const wuv = walkArcGeo.attributes.uv;
+      for (let i = 0; i < wp.count; i++) wuv.setXY(i, wp.getX(i) * 0.34, wp.getZ(i) / 3.2);
+      wuv.needsUpdate = true;
+      const walkMesh = new THREE.Mesh(walkArcGeo, mats.paverMat);
+      walkMesh.receiveShadow = true;
+      root.add(walkMesh);
+
+      // Bordillo gris claro a lo largo del borde interior del arco de andén
+      const curbShape = new THREE.Shape();
+      for (let i = 0; i <= n; i++) {
+        const a = a0 + ((a1 - a0) * i) / n;
+        const [sx, sy] = pt(rIn + 0.28, a);
+        if (i === 0) curbShape.moveTo(sx, sy);
+        else curbShape.lineTo(sx, sy);
+      }
+      for (let i = n; i >= 0; i--) {
+        const a = a0 + ((a1 - a0) * i) / n;
+        const [sx, sy] = pt(rIn - 0.04, a);
+        curbShape.lineTo(sx, sy);
+      }
+      curbShape.closePath();
+      const curbGeo = new THREE.ExtrudeGeometry(curbShape, { depth: walkTop + 0.015 - (ALETA.ringTop - 0.02), bevelEnabled: false });
+      curbGeo.rotateX(-Math.PI / 2);
+      curbGeo.translate(0, ALETA.ringTop - 0.02, 0);
+      root.add(new THREE.Mesh(curbGeo, mats.curbMat));
+    }
+  }
 
   // Plaza elevada con su bordillo
   const plazaSide = new THREE.Mesh(new THREE.CylinderGeometry(ALETA.plazaR, ALETA.plazaR + 0.05, 0.4, 96, 1, true), mats.curbMat);

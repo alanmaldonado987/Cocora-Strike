@@ -94,6 +94,7 @@ export class GameRoom {
     this.mapId = DEFAULT_MAP_ID;
     this.nextMapId = DEFAULT_MAP_ID;
     this.timeOfDay = 'day';
+    this.cloudiness = 'auto';
     this.attractionClockSec = 0;
     /** El mapa elegido en la sala para Battle Royale, Equipos y Práctica mientras nextMapId es un escenario. */
     this.lobbyMapId = DEFAULT_MAP_ID;

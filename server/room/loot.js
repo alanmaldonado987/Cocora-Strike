@@ -313,7 +313,7 @@ export const lootMethods = {
         if (lim && (lim.x !== wx || lim.z !== wz)) continue;
         if (this.map.isInWater(wx, waterY + 0.2, wz)) continue;
       } else if (!bounds && Math.abs(wx - getRiverCenterWorldX(wz)) < 16) continue;
-      const gy = this.map.getTerrainHeightAt ? this.map.getTerrainHeightAt(wx, wz) : this.map.getGroundHeightAt(wx, wz);
+      const gy = this.map.getTerrainHeightAt && !this.map.multiLevel ? this.map.getTerrainHeightAt(wx, wz) : this.map.getGroundHeightAt(wx, wz);
       if (gy <= waterY + (malecon ? 0.1 : 0.8) || gy >= 40 || this.map.getSlopeAt(wx, wz) > 0.55) continue;
       if (!this.map.exclusion.canPlace(wx, wz, 0.95)) continue;
 

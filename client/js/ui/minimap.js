@@ -60,7 +60,7 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
     }
     ctx.fillStyle = '#e2e8f0';
     for (const c of mapData.colliders.allColliders) {
-      if (c.tag !== 'scenario_house') continue;
+      if (c.tag !== 'scenario_house' && !c.meta?.minimap) continue;
       ctx.fillRect(toPx(c.minX), toPx(c.minZ), Math.max(1, toPx(c.maxX) - toPx(c.minX)), Math.max(1, toPx(c.maxZ) - toPx(c.minZ)));
     }
   }

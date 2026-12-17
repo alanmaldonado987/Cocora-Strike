@@ -38,10 +38,13 @@ export function buildContainerMeshes(group, map, meshes) {
   }
   /** @type {{ mesh: THREE.InstancedMesh, index: number, local: THREE.Matrix4 }[][]} por id */
   const slots = map.containers.map(() => []);
+  const all = [];
   for (const [model, list] of byModel) {
     for (const part of meshes.get(model) || []) {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
       mesh.name = model;
+      mesh.renderOrder = -2; // lo más cercano casi siempre: primero, para no pintar dos veces lo de atrás
+      all.push(mesh);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
@@ -50,7 +53,7 @@ export function buildContainerMeshes(group, map, meshes) {
       group.add(mesh);
     }
   }
-  const view = { slots, falling: [], proxies: buildCameraProxies(group, map) };
+  const view = { slots, meshes: all, falling: [], proxies: buildCameraProxies(group, map) };
   for (const c of map.containers) setInstance(view, c, c.y);
   for (const list of slots) for (const { mesh } of list) mesh.computeBoundingSphere();
   return view;

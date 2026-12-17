@@ -13,6 +13,7 @@ import {
   sanitizeMapId,
   isMaleconMapId,
   sanitizeTimeOfDay,
+  sanitizeCloudiness,
   ferrisRiderWorld,
   ferrisFacingYaw,
   ferrisGestureAt,
@@ -113,6 +114,7 @@ import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
+import { preloadEnvironmentSkyModels } from './world/skyBodies.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadTerrainPbr, restoreTerrainPbr } from './world/terrainPbr.js';
@@ -188,6 +190,7 @@ if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors 
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
 // (las del terreno se piden ya al perderlo: cuando vuelva y three las suba, tienen que tener sus datos)
 renderer.domElement.addEventListener('webglcontextlost', () => {
+  window.__errorLog?.report('grafica', 'Se perdió el contexto WebGL (la tarjeta gráfica se reinició o se quedó sin memoria)');
   restoreTerrainPbr().catch((err) => console.warn('[main] terreno sin recuperar tras perder el contexto:', err));
 });
 renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -252,13 +255,15 @@ const nextSeedPromise = fetch('/api/next-seed')
   .then((j) => ({
     seed: Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED,
     mapId: sanitizeMapId(j?.mapId),
-    timeOfDay: sanitizeTimeOfDay(j?.timeOfDay)
+    timeOfDay: sanitizeTimeOfDay(j?.timeOfDay),
+    cloudiness: sanitizeCloudiness(j?.cloudiness)
   }))
-  .catch(() => ({ seed: DEFAULT_MAP_SEED, mapId: DEFAULT_MAP_ID, timeOfDay: 'day' }));
+  .catch(() => ({ seed: DEFAULT_MAP_SEED, mapId: DEFAULT_MAP_ID, timeOfDay: 'day', cloudiness: 'auto' }));
 const preloadJobs = [
   nextSeedPromise,
   preloadExternalModelAssets(),
   preloadCocoraModels(),
+  preloadEnvironmentSkyModels(),
   // Versiones lejanas del evento de Navidad (árbol de la plaza): sin texturas, usan las del modelo completo
   preloadEventLods(),
   // Miras y silenciador GLB: antes del primer arma en mano, del botín del suelo y de la armería
@@ -297,7 +302,8 @@ if (debugCenital72) {
   initialMapCfg.mapId = 'malecon_rio';
   initialMapCfg.timeOfDay = 'day';
 }
-world.applyTimeOfDay(initialMapCfg.timeOfDay);
+world.timeOfDay = initialMapCfg.timeOfDay;
+world.applyCloudiness(initialMapCfg.cloudiness, initialMapCfg.seed);
 let currentMap = debugCenital72
   ? await world.buildFromSeedAsync(initialMapCfg.seed, initialMapCfg.mapId, (k) => loadingUi.set(56 + k * 22))
   : null;
@@ -435,9 +441,12 @@ function applyMatchWorld(data) {
       const destroyedSnap = data.maleconDestroyed || [];
       const attrSnap = data.attractionState;
       const todSnap = data.timeOfDay || 'day';
+      const cloudSnap = data.cloudiness || 'auto';
+      const seedSnap = data.seed;
       const fruitSnap = data.maleconFruits || [];
       world._maleconReadyPromise.then(() => {
-        world.applyTimeOfDay(todSnap);
+        world.timeOfDay = todSnap;
+        world.applyCloudiness(cloudSnap, seedSnap);
         world.syncMaleconDestroyed(destroyedSnap);
         world.syncMaleconAttractionState(attrSnap);
         world.syncMaleconFruits?.(fruitSnap);
@@ -445,7 +454,8 @@ function applyMatchWorld(data) {
     }
   }
   if (ui.minimapLabel) ui.minimapLabel.textContent = mapDisplayName(matchMapId);
-  world.applyTimeOfDay(data.timeOfDay || 'day');
+  world.timeOfDay = data.timeOfDay || 'day';
+  world.applyCloudiness(data.cloudiness || 'auto', data.seed);
   // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
   const lootSync = world.syncLootSliced(data.loot || []);
   world.syncDoors(data.doors || []);
@@ -1349,7 +1359,10 @@ const net = new NetworkManager(scene, {
       return;
     }
     // La sala solo anuncia el mapa y la semilla de la próxima partida: se arma al pulsar JUGAR (buildMatchMap), no aquí
-    if (data.timeOfDay) world.applyTimeOfDay(data.timeOfDay);
+    if (data.timeOfDay) world.timeOfDay = sanitizeTimeOfDay(data.timeOfDay);
+    if (data.cloudiness || data.timeOfDay) {
+      world.applyCloudiness(data.cloudiness || world.cloudiness || 'auto', data.nextSeed);
+    }
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed)) {
       lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId };
     }
@@ -3605,7 +3618,8 @@ function atmosphereViewer() {
 /** Plano cercano de la cámara según la altura y la vista (core/nearPlane.js): desde lo alto nada parpadea a lo lejos. */
 function updateNearPlane() {
   const p = camera.position;
-  const ground = currentMap?.getTerrainHeightAt?.(p.x, p.z);
+  // (en el barco hay pisos bajo la cubierta: el suelo que se tiene debajo, no el terreno)
+  const ground = currentMap?.multiLevel ? currentMap.getFloorBelowY(p.x, p.y, p.z) : currentMap?.getTerrainHeightAt?.(p.x, p.z);
   if (ground === undefined) return;
   const st = localPlayer.state;
   const third = localPlayer.viewMode === 'third';
@@ -3908,6 +3922,37 @@ net.startGame = (options = {}) => {
   });
 };
 if (window.__cocoro) Object.assign(window.__cocoro, { net, killcam, replayRecorder });
+// Qué se estaba haciendo, para el registro de errores (core/errorLog.js): se lee cada segundo, solo campos simples
+const gpuName = (() => {
+  const gl = renderer.getContext?.();
+  const ext = gl?.getExtension?.('WEBGL_debug_renderer_info');
+  return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+})();
+const STATE_NAMES = { ground: 'a pie', plane: 'en el avión', skydiving: 'en caída', parachuting: 'en paracaídas', vehicle: 'en un vehículo' };
+window.__errorLog?.setContext(() => {
+  const p = localPlayer;
+  const playing = p.active;
+  return {
+    jugador: net.lastJoinName || '',
+    mapa: currentMap?.mapId || '',
+    estado: loadingActive || startingMatch ? 'cargando' : !playing ? 'en la sala' : killcam.active ? 'repetición de la muerte' : p.alive ? STATE_NAMES[p.state] ?? p.state : 'muerto',
+    ...(playing && {
+      arma: p.equipped,
+      apuntando: Boolean(p.aimingZoom),
+      disparando: Boolean(p.mouseDownLeft),
+      vista: p.cameraMode === 'first' ? 'primera persona' : 'tercera persona',
+      posicion: [p.x, p.y, p.z].map((v) => Math.round(v)).join(' '),
+      jugadores: net.remotePlayers.size + 1
+    }),
+    personaje: loadout?.character || '',
+    calidad: quality.id,
+    grafica: gpuName,
+    memoriaMB: Math.round((/** @type {any} */ (performance).memory?.usedJSHeapSize || 0) / 1048576),
+    texturas: renderer.info?.memory?.textures ?? 0,
+    minutosAbierto: Math.round(performance.now() / 6000) / 10,
+    version: pageBuildId || ''
+  };
+});
 const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const now = performance.now();
   if (loadingActive) {

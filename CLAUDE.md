@@ -69,6 +69,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `skateparkHeights.data.js` | `tools/skateparkHeights.mjs` |
 | `scenarios/puebloAtomico.data.js` | `npm run escenarios` |
 | `scenarios/carguero.data.js` | `npm run contenedores` |
+| `scenarios/barco.data.js` | `npm run barco` |
 
 ## Si tocas esto, revisa esto otro
 
@@ -79,7 +80,9 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `shared/physics/cover.js` | Zona de impacto en `server/room/combat.js`, `coverPose.js`, la cámara y las instantáneas | `cover` |
 | `shared/hitbox.js` | Impactos, puntería de bots y `aimDistance` del cliente. Un gesto nuevo necesita su postura; la cobertura baja usa `coverBodyDrop` | `hitbox`, `cover` |
 | Escenarios pequeños (`shared/map/scenarios/`) | Inicio en tierra, zona (`scenarioStorm`), botín dentro de `playBounds` y muñecos de práctica | `mapasPequenos`, `resurgence` |
-| Contenedores del Carguero (`shared/map/containers.js`) | Servidor (`server/room/containers.js`), dibujo (`client/js/world/containers.js`), trepar (`vault.js`) y Rapier (`moveBox` + `refresh` al moverlos). Si cambias las pilas, cada una de 3 necesita al lado una de 2, y esa una de 1 | `contenedores`, `carguero` |
+| Pueblo atómico (`shared/map/scenarios/puebloAtomico.js`, `puebloProps.js`) | Choques en `shared/`, dibujo aparte en `client/js/world/pueblo*.js`: un objeto nuevo va en los dos (cajas en `PUEBLO_PROP_BOXES`, forma en `MODELS`). El suelo lo dibuja `puebloGround.js` con las medidas de `PUEBLO_GROUND`, las mismas de `surfaceAtWorld` | `puebloAtomico` |
+| Barco del Carguero (`shared/map/scenarios/ship.js`, `tools/bake_barco.mjs`) | Choques, puertas, vidrios y escaleras salen del modelo. Tiene pisos bajo la cubierta (`map.multiLevel`): para el suelo usa `getGroundHeightAt`, no `getTerrainHeightAt`. Bots: `map.navRamps` y `map.navAgent`. Dibujo en `client/js/world/shipModel.js` | `barcoPisos`, `carguero` |
+| Contenedores del Carguero (`shared/map/containers.js`, sitios en `scenarios/cargueroStacks.js`) | Servidor (`server/room/containers.js`), dibujo (`client/js/world/containers.js`), trepar (`vault.js`) y Rapier (`moveBox` + `refresh` al moverlos). Si cambias las pilas, cada una de 3 necesita al lado una de 2, y esa una de 1 | `contenedores`, `carguero` |
 | Mapa elegido (`setNextMapId`, `lobbyChosenMapId`) | Sala, navegación, `net.startGame` en `main.js` y Resurgimiento | `mapIdFlow`, `mapRegistry` |
 | Acción nueva del jugador | Si un abatido no puede hacerla, agrégala a `BLOCKED_WHILE_DOWNED` en `server/connections.js` | `downed` |
 | `shared/protocol.js` | `server/validation.js` (limpieza y límite), `server/connections.js` y `client/js/net/network.js` | `gameRoom` |
@@ -102,6 +105,7 @@ Cada prueba es `test/<nombre>.test.js`.
 
 ## Cosas que no se ven a simple vista
 
+- Si alguien reporta un cierre, un congelamiento o un error, mira primero `logs/errores-AAAA-MM-DD.log`: los navegadores de los jugadores avisan ahí (`client/js/core/errorLog.js`, `server/clientErrors.js`).
 - `npm run dev` usa `node --watch`: reinicia el servidor al cambiar un archivo de `server/` o `shared/` y, en Windows, a veces con solo abrirlo. Saca a todos de la partida. Antes de editar o leer esas carpetas, mira si hay alguien jugando en ese servidor.
 - El servidor manda. Si algo solo se cambia en el cliente, al jugador lo devuelve a su sitio.
 - Lo que se mueve (puente, rueda, carrusel, parque) sale del reloj de atracciones compartido, no de un reloj del cliente.

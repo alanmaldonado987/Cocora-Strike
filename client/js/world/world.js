@@ -10,9 +10,11 @@ import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
 import { generateMapSteps, mapKey, isScenarioMapId, sanitizeMapId, isMaleconMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { buildScenarioPieces } from './scenarioPieces.js';
+import { buildPuebloGround } from './puebloTown.js';
+import { releasePuebloTextures } from './puebloTextures.js';
 import { containersMethods } from './containers.js';
 import { buildPerimeterFence } from './perimeterFence.js';
-import { buildShipHull } from './shipHull.js';
+import { buildShipModel, shipMethods } from './shipModel.js';
 import { buildSeaPlane } from './seaPlane.js';
 import { freezeMatrices, skipMatrixWhileHidden } from '../core/matrixPolicy.js';
 import { mixMethods } from '../core/mixin.js';
@@ -31,6 +33,7 @@ import { foliageMethods } from './foliage.js';
 import { lightMethods } from './lights.js';
 import { lootMethods } from './loot.js';
 import { materialMethods } from './materials.js';
+import { skyBodiesMethods } from './skyBodies.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
@@ -126,6 +129,7 @@ export class VoxelWorld {
     this.planeSmoothYaw = 0;
 
     this.initLightingInstancedCloudsAndPools();
+    this.initSkyBodies();
     this.planeMesh = this.createPlaneModel();
     this.planeMesh.visible = false;
     // ~580 piezas (los dos aviones con su tripulación): fuera de la fase de avión está oculto y nadie lo lee
@@ -247,18 +251,21 @@ export class VoxelWorld {
    * @param {any} map
    */
   startScenarioPieces(map) {
-    // Reja o baranda del borde y, en el carguero, el casco y el puente (en el acto; las piezas del GLB llegan después)
-    for (const built of [buildPerimeterFence(map), buildShipHull(map)]) if (built) this.structuresGroup.add(built);
+    // Reja del borde (en el acto; las piezas del GLB y, en el carguero, el barco llegan después)
+    const fence = buildPerimeterFence(map);
+    if (fence) this.structuresGroup.add(fence);
     const token = this._buildToken;
     const group = new THREE.Group();
     group.name = 'escenario';
-    this._scenarioReady = buildScenarioPieces(group, map)
-      .then(() => {
+    const isCurrent = () => this._buildToken === token && this.mapData === map;
+    this._scenarioReady = Promise.all([buildScenarioPieces(group, map, { world: this }), buildShipModel(this, group, map, isCurrent)])
+      .then(([, ship]) => {
         if (this._buildToken !== token || this.mapData !== map) {
           this.disposeObjectTree(group);
           return;
         }
         this.containersView = group.userData.containersView ?? null;
+        this.shipView = ship;
         this.structuresGroup.add(group);
         this.rebuildCameraOccluders();
       })
@@ -305,7 +312,12 @@ export class VoxelWorld {
         this.builtSeed = null;
         this.builtMapKey = null;
         this.containersView = null;
+        this.shipView = null;
+        this.sea?.userData.disposeTextures?.();
+        this.sea = null;
         this.clearContainerSheets();
+        releasePuebloTextures();
+        this.puebloLights = null;
         this.maleconState = null;
         this.horizonCuller = null;
         this.horizonEntries = [];
@@ -362,8 +374,11 @@ export class VoxelWorld {
     }
     return [
       ...basePhases,
-      // Cielo, niebla y luz del bioma del mapa (valle, desierto o altamar) y la hora del día elegida en la sala
-      phase('atmosfera', () => this.applyTimeOfDay(this.timeOfDay || 'day')),
+      // Cielo, niebla, nubosidad 3D y luz del bioma del mapa (valle, desierto o altamar) y la hora del día elegida en la sala
+      phase('atmosfera', () => {
+        if (!this.skyBodies) this.initSkyBodies();
+        this.applyCloudiness(this.cloudiness || 'auto', seed);
+      }),
       phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
       // Paisaje de fondo de cada mapa (horizonLandscape.js: arranca donde se acaba el suelo; en el desierto, cerros).
@@ -372,8 +387,10 @@ export class VoxelWorld {
       phase('paisaje', () => {
         this.buildHorizonLandscape(this.mapData);
         // Altamar (el carguero): el mar con las texturas animadas del río
-        const sea = buildSeaPlane(this.mapData, this);
-        if (sea) this.terrainGroup.add(sea);
+        this.sea = buildSeaPlane(this.mapData, this);
+        if (this.sea) this.terrainGroup.add(this.sea);
+        const town = buildPuebloGround(this, this.mapData);
+        if (town) this.terrainGroup.add(town);
       }),
       phase('estructuras', () => (scenario ? this.startScenarioPieces(this.mapData) : this.buildRealisticStructuresAndPOIsSteps(this.mapData))),
       phase('vegetacion', () => (scenario ? null : this.buildInstancedEnvironment(this.mapData))),
@@ -464,6 +481,8 @@ export class VoxelWorld {
     // Escombros de las casas destructibles y animación del Gran Malecón del Río (río UV + atracciones)
     this.updateDestructibleHouses(dt);
     this.updateContainers(dt);
+    this.updateShip(dt, atmosphereViewer || viewerPos);
+    this.sea?.userData.sail?.(dt, timeSec);
     this.updateMalecon(dt, viewerPos);
 
     // Animar giro suave de puertas interactivas abiertas/cerradas de forma continua
@@ -475,23 +494,27 @@ export class VoxelWorld {
       }
     }
 
-    // Actualizar matrices del InstancedMesh único de nubes sin crear objetos. Avanzan 2-4 m/s a cientos de metros: desde
-    // el suelo basta con rehacer sus ~530 matrices (34 KB subidos) cada 3 fotogramas con el tiempo acumulado; en el
-    // avión, que pasa entre ellas, en cada fotograma
-    this._cloudDt = (this._cloudDt ?? 0) + dt;
-    this._cloudFrame = ((this._cloudFrame ?? 0) + 1) % 3;
-    if (this._cloudFrame === 0 || planeState?.active) {
-      const cdt = this._cloudDt;
-      this._cloudDt = 0;
-      for (let i = 0; i < this.cloudClusters.length; i++) {
-        const c = this.cloudClusters[i];
-        c.x += cdt * c.speedX;
-        c.z += cdt * c.speedZ;
-        if (c.x > 380) c.x = -380;
-        if (c.z > 380) c.z = -380;
-        if (c.z < -380) c.z = 380;
+    // Astros 3D (Sol de día, Luna de noche) y deriva de Nubes 3D (nube_niebla_3d.glb). Si los GLB no cargaron (p. ej.
+    // tests en Node), cae de forma transparente al InstancedMesh procedural de bocanadas.
+    if (this.skyBodies?.cloudMeshes?.length) {
+      this.updateSkyBodies(dt, timeSec, atmosphereViewer || viewerPos, planeState);
+    } else {
+      this.updateSkyBodies(dt, timeSec, atmosphereViewer || viewerPos, planeState);
+      this._cloudDt = (this._cloudDt ?? 0) + dt;
+      this._cloudFrame = ((this._cloudFrame ?? 0) + 1) % 3;
+      if (this._cloudFrame === 0 || planeState?.active) {
+        const cdt = this._cloudDt;
+        this._cloudDt = 0;
+        for (let i = 0; i < this.cloudClusters.length; i++) {
+          const c = this.cloudClusters[i];
+          c.x += cdt * c.speedX;
+          c.z += cdt * c.speedZ;
+          if (c.x > 380) c.x = -380;
+          if (c.z > 380) c.z = -380;
+          if (c.z < -380) c.z = 380;
+        }
+        this.updateCloudInstancedMatrices();
       }
-      this.updateCloudInstancedMatrices();
     }
 
     if (planeState && planeState.active) {
@@ -615,6 +638,8 @@ mixMethods(
   foliageMethods,
   lightMethods,
   skyMethods,
+  skyBodiesMethods,
+  shipMethods,
   terrainMethods,
   structureMethods,
   aircraftMethods,

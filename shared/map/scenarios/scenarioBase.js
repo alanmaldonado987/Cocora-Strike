@@ -142,7 +142,8 @@ export function lootFromSpots(spots, rng, groundAt) {
  * El mapa armado con la misma forma que el valle (sin nada del valle: ni río, ni edificaciones, ni props).
  * @param {{ seed: number, V: number, heightGrid: Float32Array, surfaceGrid: Uint8Array, surfaceHeights: Uint8Array,
  *   getTerrainHeightAt: (x: number, z: number) => number, colliders: any, exclusion: any, stealthBushGrid: any,
- *   lootSpawns: any[] }} parts
+ *   lootSpawns: any[], doors?: any[], windows?: any[], groundAt?: (x: number, z: number, refY?: number) => number }} parts
+ *   groundAt: altura del suelo de un mapa con pisos bajo la cubierta (ship.js); sin ella, el terreno
  */
 export function assembleScenario(parts) {
   const ctx = {
@@ -160,8 +161,8 @@ export function assembleScenario(parts) {
     bridges: [],
     ruins: [],
     logPiles: [],
-    doors: [],
-    windows: [],
+    doors: parts.doors || [],
+    windows: parts.windows || [],
     interiorItems: [],
     cocoraMonument: null,
     helicopterWreck: null,
@@ -171,5 +172,6 @@ export function assembleScenario(parts) {
     wildlifeSpawns: []
   };
   Object.assign(ctx, createGroundQueries(ctx));
+  if (parts.groundAt) /** @type {any} */ (ctx).getGroundHeightAt = parts.groundAt;
   return assembleMap(ctx);
 }

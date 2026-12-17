@@ -402,14 +402,19 @@ export const skyMethods = {
     const sf = this.stormAtmosphereFactor;
     const cf = this.crashAtmosphereFactor;
 
-    if (this.isUnderwater) {
+    const underNow = Boolean(this.isUnderwater);
+    if (this._wasUnderwater !== underNow) {
+      this._wasUnderwater = underNow;
+      this.syncSkyBodiesDayNight?.();
+    }
+    if (underNow) {
       // Inmersión subacuática (Río Magdalena): agua turbia marrón-verdosa densa, nunca fondo blanco de cielo
       this.scene.fog.color.set('#4c5038');
       this.scene.fog.density = 0.044;
       this.scene.background.set('#434832');
     } else {
       const isMal = Boolean(this.mapData?.maleconData);
-      const baseDens = isMal ? 0.00095 : 0.00155;
+      const baseDens = (isMal ? 0.00095 : 0.00155) * (this.cloudFogMul ?? 1);
       this.scene.fog.color.copy(this.clearFogColor).lerp(this.crashFogColor, cf * 0.78).lerp(this.stormFogColor, sf);
       this.scene.fog.density = baseDens + cf * 0.0068 + sf * sf * 0.025;
       this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.78).lerp(this.stormSkyColor, sf);

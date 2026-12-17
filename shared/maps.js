@@ -82,6 +82,52 @@ export const MAP_IDS = Object.freeze(Object.keys(MAP_CATALOG));
 
 export const TIME_OF_DAY_MODES = Object.freeze(['day', 'night']);
 
+/** Modos de nubosidad elegibles en la sala ('auto' varía determinísticamente según la semilla de la partida). */
+export const CLOUDINESS_MODES = Object.freeze(['auto', 'clear', 'partly', 'cloudy']);
+
+/** Perfiles físicos/visuales para cielos poco nublados, parcialmente nublados y muy nublados (nube_niebla_3d.glb). */
+export const CLOUDINESS_PRESETS = Object.freeze({
+  clear: Object.freeze({
+    id: 'clear',
+    label: 'Poco nublado',
+    count: 14,
+    scaleMin: 4.5,
+    scaleMax: 7.4,
+    altMin: 132,
+    altMax: 192,
+    opacityMul: 0.82,
+    sunMul: 1.0,
+    fogMul: 0.92,
+    overcastMix: 0.0
+  }),
+  partly: Object.freeze({
+    id: 'partly',
+    label: 'Parcialmente nublado',
+    count: 30,
+    scaleMin: 5.6,
+    scaleMax: 9.4,
+    altMin: 110,
+    altMax: 178,
+    opacityMul: 0.96,
+    sunMul: 0.91,
+    fogMul: 1.05,
+    overcastMix: 0.12
+  }),
+  cloudy: Object.freeze({
+    id: 'cloudy',
+    label: 'Nublado',
+    count: 56,
+    scaleMin: 7.2,
+    scaleMax: 12.4,
+    altMin: 90,
+    altMax: 164,
+    opacityMul: 1.12,
+    sunMul: 0.74,
+    fogMul: 1.32,
+    overcastMix: 0.36
+  })
+});
+
 /**
  * Normaliza un identificador de mapa recibido por red o interfaz.
  * Mantiene alias 'malecon' -> 'malecon_central' para compatibilidad con pruebas o clientes previos.
@@ -141,4 +187,27 @@ export function maleconSectorKey(id) {
  */
 export function sanitizeTimeOfDay(mode) {
   return mode === 'night' ? 'night' : 'day';
+}
+
+/**
+ * Normaliza el modo de nubosidad recibido por red o selector de sala.
+ * @param {unknown} mode
+ * @returns {'auto' | 'clear' | 'partly' | 'cloudy'}
+ */
+export function sanitizeCloudiness(mode) {
+  if (mode === 'clear' || mode === 'partly' || mode === 'cloudy') return mode;
+  return 'auto';
+}
+
+/**
+ * Resuelve la nubosidad efectiva ('clear' | 'partly' | 'cloudy') para una partida:
+ * si es 'auto', la deriva de forma determinista de la semilla del mapa para alternar partidas nubladas y despejadas.
+ * @param {unknown} mode
+ * @param {number} [seed]
+ * @returns {'clear' | 'partly' | 'cloudy'}
+ */
+export function resolveCloudiness(mode, seed = 0) {
+  if (mode === 'clear' || mode === 'partly' || mode === 'cloudy') return mode;
+  const h = (Math.imul(Number(seed) | 0, 2654435761) >>> 0) % 3;
+  return h === 0 ? 'clear' : h === 1 ? 'partly' : 'cloudy';
 }

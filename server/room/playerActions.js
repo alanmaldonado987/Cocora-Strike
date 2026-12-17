@@ -486,6 +486,8 @@ export const playerActionsMethods = {
     // A pie: los vehículos, para saltar por encima del capó (shared/physics/vault.js; el cliente predice con los mismos)
     _serverStepOptions.vaultVehicles = this.vehicles && this.vehicles.size ? this.vehicles : null;
     const ev = stepPlayer(p, cmd, SIM_DT, this.map, _serverStepOptions);
+    // Corriendo contra una puerta de acero del barco, la abre de una patada (server/room/interactables.js)
+    if (this.map?.ship && cmd.buttons & PLAYER_INPUT_BUTTONS.SPRINT) this.kickDoorAhead(p, cmd.moveX, cmd.moveZ);
     // Conduciendo: el choque contra una pared o un árbol daña el vehículo (server/room/vehicles.js)
     if (_serverStepOptions.vehicle && p.seat === 0) this.onVehicleStepEvents(_serverStepOptions.vehicle, ev.vehicle);
     p.animWalk = p.walkPhase || 0;

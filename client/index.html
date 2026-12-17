@@ -227,6 +227,12 @@
           <option value="day" selected>☀️ Modo Día</option>
           <option value="night">🌙 Modo Noche</option>
         </select>
+        <select id="cloudiness-select" class="lb-map-select" aria-label="Nubosidad del cielo" title="Elegir cantidad de nubes y neblina">
+          <option value="auto" selected>🌤️ Nubes variables</option>
+          <option value="clear">☀️ Poco nublado</option>
+          <option value="partly">⛅ Parcialmente nublado</option>
+          <option value="cloudy">☁️ Nublado</option>
+        </select>
       </div>
     </aside>
 
@@ -643,6 +649,8 @@
   </section>
 
   <script src="/socket.io/socket.io.js"></script>
+  <!-- Antes que el juego: también avisa al servidor si el juego no llega a arrancar -->
+  <script type="module" src="./js/core/errorLog.js"></script>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>

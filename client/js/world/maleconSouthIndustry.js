@@ -8,10 +8,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  ALETA,
+  SOUTH_CANO_PLAZA,
   SOUTH_END_ROADS,
   SOUTH_INDUSTRIAL,
   SOUTH_PLAZA,
   SOUTH_SHORE,
+  aletaDistance,
   corridorToWorldXZ,
   sampleRoadProfileCz,
   southPromenadeBands,
@@ -355,20 +358,97 @@ export function buildSouthIndustry(parent, profile, I = SOUTH_INDUSTRIAL) {
 export function buildSouthEnd(parent, profile, mats) {
   const E = SOUTH_END_ROADS;
   const S = SOUTH_SHORE;
-  const asphalt = new THREE.MeshStandardMaterial({ color: '#ffffff', map: grainTexture('#3f4247', ['#2f3236', '#55595f'], 21), roughness: 0.92 });
-  const yellow = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.5 });
-  const white = new THREE.MeshStandardMaterial({ color: '#f4f6f9', roughness: 0.55 });
+  const CP = SOUTH_CANO_PLAZA;
+  const asphalt = new THREE.MeshStandardMaterial({ color: '#ffffff', map: grainTexture('#43474d', ['#35393e', '#55595f'], 21), roughness: 0.9 });
+  asphalt.userData.asphalt = true;
+  const bayConcrete = new THREE.MeshStandardMaterial({ color: '#ffffff', map: grainTexture('#d5cfc4', ['#c7c0b4', '#e2ddd3'], 27), roughness: 0.88 });
+  const yellow = new THREE.MeshStandardMaterial({ color: '#f5c518', roughness: 0.48 });
+  const white = new THREE.MeshStandardMaterial({ color: '#f4f6f9', roughness: 0.52 });
+  const paver = mats.paverMat || new THREE.MeshStandardMaterial({ color: '#d8c39e', roughness: 0.88 });
+  const curb = mats.curbMat || new THREE.MeshStandardMaterial({ color: '#cfd3d7', roughness: 0.86 });
+  const lawn = mats.lawnMat || new THREE.MeshStandardMaterial({ color: '#5c9442', roughness: 0.92 });
+  const pergolaRoofMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    map: canvasTexture(128, 128, (g, w, h) => {
+      g.fillStyle = '#738aa1';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 16) {
+        g.fillStyle = y % 32 === 0 ? '#dce6f0' : '#5c7288';
+        g.fillRect(0, y, w, 3);
+      }
+    }),
+    roughness: 0.48,
+    metalness: 0.28,
+    side: THREE.DoubleSide
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: '#3f464e', roughness: 0.45, metalness: 0.65 });
+  const boothWallMat = new THREE.MeshStandardMaterial({ color: '#f5f5f2', roughness: 0.78 });
+  const boothGlassMat = new THREE.MeshStandardMaterial({ color: '#22303f', roughness: 0.2, metalness: 0.55 });
   const soilMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     map: grainTexture('#3d2b1d', ['#2b1e13', '#4b3625', '#4f7a2e', '#3f6a25', '#5c8a34'], 22),
     roughness: 1
   });
   /** @type {Record<string, THREE.BufferGeometry[]>} */
-  const buckets = { asphalt: [], yellow: [], white: [], bank: [], soil: [] };
+  const buckets = {
+    asphalt: [],
+    bayConcrete: [],
+    yellow: [],
+    white: [],
+    paver: [],
+    curb: [],
+    lawn: [],
+    pergolaRoof: [],
+    steel: [],
+    boothWall: [],
+    boothGlass: [],
+    bank: [],
+    soil: []
+  };
   const W = (cx, off) => corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
+  const distToAleta = (cx, off) => aletaDistance(profile, cx, sampleRoadProfileCz(profile, cx) + off);
+
+  /** Agrega una geometría ya en espacio mundial al bucket indicado (asegurando UV y no-indexado para mergeGeometries). */
+  const pushGeo = (key, g) => {
+    const ng = g.index ? g.toNonIndexed() : g;
+    if (!ng.attributes.uv) {
+      const p = ng.attributes.position;
+      const uv = new Float32Array(p.count * 2);
+      for (let i = 0; i < p.count; i++) {
+        uv[i * 2] = p.getX(i) * 0.25;
+        uv[i * 2 + 1] = p.getZ(i) * 0.25;
+      }
+      ng.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    }
+    ng.computeVertexNormals();
+    buckets[key].push(ng);
+  };
+
+  /** Convierte un polígono 2D del corredor [[cx, off], ...] en una losa horizontal extruida o plana en mundo. */
+  const addCorridorPolygon = (key, poly, topY, thickness = 0, uvScale = [0.34, 1 / 3.2]) => {
+    if (poly.length < 3) return;
+    const shape = new THREE.Shape();
+    poly.forEach(([cx, off], i) => {
+      const [x, z] = W(cx, off);
+      if (i === 0) shape.moveTo(x, -z);
+      else shape.lineTo(x, -z);
+    });
+    shape.closePath();
+    const g = thickness > 0
+      ? new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
+      : new THREE.ShapeGeometry(shape);
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, thickness > 0 ? topY - thickness : topY, 0);
+    const p = g.attributes.position;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * uvScale[0], p.getZ(i) * uvScale[1]);
+    uv.needsUpdate = true;
+    pushGeo(key, g);
+  };
 
   /** Cinta plana a lo largo de una polilínea del corredor [[cx, off, ancho]] (ancho variable), a la altura y(i). */
-  const strip = (key, pts, halfOf, yOf, latOf = () => 0) => {
+  const strip = (key, pts, halfOf, yOf, latOf = () => 0, uvPerM = 0.25) => {
+    if (!pts || pts.length < 2) return;
     const pos = [];
     const uv = [];
     const idx = [];
@@ -384,13 +464,13 @@ export function buildSouthEnd(parent, profile, mats) {
       const nx = -ty;
       const ny = tx;
       const h = halfOf(p, i);
-      const y = yOf(i);
+      const y = yOf(i, p);
       const latOff = latOf(p, i);
       if (i > 0) along += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
       for (const side of [-1, 1]) {
         const [x, z] = W(p[0] + nx * (latOff + side * h), p[1] + ny * (latOff + side * h));
         pos.push(x, y, z);
-        uv.push((side * h) / 4, along / 4);
+        uv.push((side * h) * uvPerM, along * uvPerM);
       }
       if (i > 0) {
         const k = (i - 1) * 2;
@@ -409,68 +489,303 @@ export function buildSouthEnd(parent, profile, mats) {
     }
     buckets[key].push(g.toNonIndexed());
   };
-  /** Remuestrea una polilínea cada ~2 m (curvas suaves en las cintas). */
+
+  /** Remuestrea una polilínea cada ~1.2 m para curvas completamente continuas. */
   const dense = (pts) => {
     const out = [];
     for (let k = 0; k < pts.length - 1; k++) {
       const a = pts[k];
       const b = pts[k + 1];
-      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.2));
       for (let t = 0; t < n; t++) out.push(a.map((v, j) => v + ((b[j] ?? v) - v) * (t / n)));
     }
     out.push(pts[pts.length - 1]);
     return out;
   };
-  /** Vía: asfalto, línea amarilla discontinua al centro y bordes blancos. */
-  const road = (pts, yOf) => {
+
+  /**
+   * Construye una vía curva a nivel del anillo de la Aleta, extendiendo suavemente una garganta abocinada de asfalto hasta
+   * dentro del anillo (`r ≈ 28 m`) para que no quede ninguna franja de pasto en la boca, pero recortando limpiamente sus
+   * líneas blancas/amarillas justo en `ALETA.ringOuterR` para que NUNCA atraviesen ni se coman las líneas de la rotonda.
+   */
+  const road = (pts, yOf, { centerColor = 'yellow', innerEdgeMinCx = Infinity } = {}) => {
     const d = dense(pts);
-    strip('asphalt', d, (p) => p[2] / 2, yOf);
-    // Bordes blancos a 35 cm de cada orilla
-    for (const side of [-1, 1]) strip('white', d, () => 0.06, (i) => yOf(i) + 0.012, (p) => side * (p[2] / 2 - 0.35));
-    // Línea amarilla discontinua al centro: tramos de 3 m cada 6 m
-    let acc = 0;
-    let run = [];
-    for (let i = 0; i < d.length; i++) {
-      if (i > 0) acc += Math.hypot(d[i][0] - d[i - 1][0], d[i][1] - d[i - 1][1]);
-      const on = acc % 6 < 3;
-      if (on) run.push(d[i]);
-      if ((!on || i === d.length - 1) && run.length > 1) {
-        const base = i - run.length;
-        strip('yellow', run, () => 0.08, (k) => yOf(Math.max(0, base + k)) + 0.014);
-        run = [];
-      } else if (!on) run = [];
+    const asphaltPts = [...d];
+    let throatDir = null;
+    if (asphaltPts.length > 1 && distToAleta(asphaltPts[0][0], asphaltPts[0][1]) < ALETA.walkOuterR + 2.5) {
+      const p0 = asphaltPts[0];
+      const p1 = asphaltPts[1];
+      const dx = p0[0] - p1[0];
+      const dy = p0[1] - p1[1];
+      const dl = Math.hypot(dx, dy) || 1;
+      const ux = dx / dl;
+      const uy = dy / dl;
+      throatDir = [ux, uy, p0];
+      asphaltPts.unshift(
+        [p0[0] + ux * 4.8, p0[1] + uy * 4.8, p0[2] + 4.4],
+        [p0[0] + ux * 2.4, p0[1] + uy * 2.4, p0[2] + 2.2]
+      );
+    }
+    strip('asphalt', asphaltPts, (p) => p[2] / 2, yOf);
+    // Retornos laterales de sardinel en la boca de la rotonda para empalmar con los arcos de andén
+    if (throatDir) {
+      const [ux, uy, p0] = throatDir;
+      const throatSeg = [
+        [p0[0] + ux * 2.8, p0[1] + uy * 2.8, p0[2] + 2.4],
+        [p0[0], p0[1], p0[2]],
+        [d[Math.min(3, d.length - 1)][0], d[Math.min(3, d.length - 1)][1], d[Math.min(3, d.length - 1)][2]]
+      ];
+      for (const side of [-1, 1]) {
+        strip('curb', dense(throatSeg), () => 0.18, (_i, p) => yOf(0, p) + 0.058, (p) => side * (p[2] / 2 + 0.16), 1);
+      }
+    }
+    // Filtrar los puntos fuera del anillo exterior de la rotonda para que la demarcación empalme tangencialmente
+    const outsideRing = d.filter((p) => distToAleta(p[0], p[1]) >= ALETA.ringOuterR - 0.15);
+    if (outsideRing.length > 1) {
+      for (const side of [-1, 1]) {
+        // En la bifurcación norte (northIn / northOut), la línea interior junto al eje central solo nace al abrirse la isleta
+        const edgePts =
+          innerEdgeMinCx < Infinity && ((pts === E.northIn && side === 1) || (pts === E.northOut && side === 1))
+            ? outsideRing.filter((p) => p[0] <= innerEdgeMinCx)
+            : outsideRing;
+        if (edgePts.length > 1) {
+          strip('white', edgePts, () => 0.065, (_i, p) => yOf(0, p) + 0.007, (p) => side * (p[2] / 2 - 0.32));
+        }
+      }
+      let acc = 0;
+      let run = [];
+      for (let i = 0; i < outsideRing.length; i++) {
+        if (i > 0) acc += Math.hypot(outsideRing[i][0] - outsideRing[i - 1][0], outsideRing[i][1] - outsideRing[i - 1][1]);
+        const jump = i > 0 && Math.hypot(outsideRing[i][0] - outsideRing[i - 1][0], outsideRing[i][1] - outsideRing[i - 1][1]) > 3.5;
+        const on = !jump && acc % 6 < 2.8;
+        if (on) run.push(outsideRing[i]);
+        if ((!on || i === outsideRing.length - 1) && run.length > 1) {
+          strip(centerColor, run, () => 0.07, (_k, p) => yOf(0, p) + 0.008);
+          run = [];
+        } else if (!on) run = [];
+      }
     }
   };
-  // Vía al parqueadero (boca abierta hacia la rotonda) y vía del lado río (rampa suave al llegar a la avenida)
-  const pr = E.parkingRoad;
-  road(pr, (i) => Math.max(0.12, 0.3 - i * 0.04));
-  // Las dos salidas de la rotonda hacia la ciudad (boca abierta, rampa desde el anillo)
-  for (const exit of E.cityExits) road(exit, (i) => Math.max(0.12, 0.3 - i * 0.04));
-  const rr = E.riverRoad;
-  const rrDense = dense(rr).length;
-  road(rr, (i) => (i >= rrDense - 6 ? 0.12 + ((i - (rrDense - 6)) / 5) * 0.15 : 0.12));
 
-  // Parqueadero: losa, 12 puestos por lado con sus líneas y el pasillo al medio
+  // 1. Bifurcación curva desde el Puente Levadizo hacia la rotonda + Isleta triangular de achurado amarillo (Fotos 1 y 3)
+  const yNorth = (_i, p) => {
+    const t = Math.max(0, Math.min(1, (-171.0 - p[0]) / 10.5));
+    return 0.272 + (ALETA.ringTop - 0.002 - 0.272) * (t * t * (3 - 2 * t));
+  };
+  road(E.northIn, yNorth, { centerColor: 'white', innerEdgeMinCx: -182.2 });
+  road(E.northOut, yNorth, { centerColor: 'white', innerEdgeMinCx: -182.2 });
+  // Doble línea amarilla central continua entre el estribo del puente (-170.5) y la punta de la isleta triangular (-182.5)
+  {
+    const approachAxis = dense([[-170.6, 0.0, 0.4], [-176.5, 0.04, 0.4], [-182.5, 0.15, 0.4]]);
+    for (const lat of [-0.14, 0.14]) {
+      strip('yellow', approachAxis, () => 0.055, (_i, p) => yNorth(0, p) + 0.008, () => lat);
+    }
+  }
+  // Delantal de asfalto bajo la isleta canalizadora + achurado diagonal amarillo reflectivo (Fotos 1 y 3)
+  addCorridorPolygon('asphalt', E.northSplitter, ALETA.ringTop - 0.001, 0.24, [0.25, 0.25]);
+  {
+    const sp = E.northSplitter;
+    // Borde perimetral amarillo continuo de la isleta triangular
+    const spClosed = [...sp, sp[0]];
+    strip('yellow', dense(spClosed.map(([cx, off]) => [cx, off, 0.24])), () => 0.09, () => ALETA.ringTop + 0.007);
+    // Barras diagonales amarillas internas (achurado en espiga dentro del triángulo)
+    const inSplitter = (cx, off) => {
+      let ins = false;
+      for (let i = 0, j = sp.length - 1; i < sp.length; j = i++) {
+        const [xi, yi] = sp[i];
+        const [xj, yj] = sp[j];
+        if (yi > off !== yj > off && cx < ((xj - xi) * (off - yi)) / (yj - yi) + xi) ins = !ins;
+      }
+      return ins;
+    };
+    for (let c0 = -202.5; c0 <= -183.0; c0 += 2.6) {
+      const seg = [];
+      for (let s = -4; s <= 12; s += 0.35) {
+        const cx = c0 + s * 0.42;
+        const off = s;
+        if (inSplitter(cx, off)) seg.push([cx, off, 0.45]);
+      }
+      if (seg.length > 1) strip('yellow', [seg[0], seg[seg.length - 1]], () => 0.22, () => ALETA.ringTop + 0.007);
+    }
+  }
+  // Andén curvo oeste acompañando suavemente el borde exterior (+off, lado ciudad) de northIn desde el puente hasta la rotonda
+  {
+    const westIn = dense(E.northIn).filter((p) => distToAleta(p[0], p[1]) >= ALETA.ringOuterR - 0.2);
+    strip('curb', westIn, () => 0.18, (_i, p) => yNorth(0, p) + 0.06, (p) => -(p[2] / 2 + 0.18), 1);
+    strip('paver', westIn, () => 1.55, (_i, p) => yNorth(0, p) + 0.045, (p) => -(p[2] / 2 + 1.88), 0.34);
+  }
+
+  // 2. Vía sureste del parqueadero (a nivel exacto del anillo Y = 0.298 m) + Cebra + Bahía en espina de pescado (Fotos 1 y 2)
+  const yFlat = () => ALETA.ringTop - 0.002;
+  road(E.parkingRoad, yFlat, { centerColor: 'yellow' });
+  // Cebra peatonal blanca en la garganta de salida de parkingRoad (Foto 1 y Foto 2)
+  {
+    const p0 = E.parkingRoad[1];
+    const p1 = E.parkingRoad[2];
+    const tx = p1[0] - p0[0];
+    const ty = p1[1] - p0[1];
+    const tl = Math.hypot(tx, ty) || 1;
+    const ux = tx / tl;
+    const uy = ty / tl;
+    const nx = -uy;
+    const ny = ux;
+    for (let k = -3; k <= 3; k++) {
+      const lat = k * 1.05;
+      const a = [p0[0] - ux * 1.6 + nx * lat, p0[1] - uy * 1.6 + ny * lat, 0.46];
+      const b = [p0[0] + ux * 1.6 + nx * lat, p0[1] + uy * 1.6 + ny * lat, 0.46];
+      strip('white', [a, b], () => 0.23, () => ALETA.ringTop + 0.008);
+    }
+  }
+  // Bahía de parqueadero en concreto claro adosada al costado río de parkingRoad con chaflanes a 45° y líneas en espina de pescado
   {
     const P = E.parking;
-    const L = P.cx1 - P.cx0;
-    const D = P.off1 - P.off0;
-    const [x, z] = southRectPoint(profile, P, L / 2, D / 2);
-    const F = new THREE.Matrix4().makeRotationY(ROT).setPosition(x, 0, z);
-    const add = (key, g, lx, y, lz) => {
-      g.rotateX(-Math.PI / 2);
-      g.applyMatrix4(new THREE.Matrix4().makeTranslation(lx, y, lz));
-      g.applyMatrix4(F);
-      buckets[key].push(g.toNonIndexed());
-    };
-    const slab = new THREE.PlaneGeometry(L, D);
-    const uv = slab.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (L / 4), uv.getY(i) * (D / 4));
-    add('asphalt', slab, 0, 0.12, 0);
-    for (const side of [-1, 1]) {
-      const z0 = side * (D / 2 - P.stallDepth / 2);
-      for (let k = 0; k <= P.stalls; k++) add('white', new THREE.PlaneGeometry(0.12, P.stallDepth), -L / 2 + 3 + k * P.stallW, 0.135, z0);
-      add('white', new THREE.PlaneGeometry(P.stalls * P.stallW, 0.12), -L / 2 + 3 + (P.stalls * P.stallW) / 2, 0.135, side * (D / 2 - P.stallDepth));
+    const dx = P.endCx - P.startCx;
+    const dy = P.endOff - P.startOff;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy; // normal hacia el río (-off)
+    const ny = ux;
+    const pt = (s, d) => [P.startCx + ux * s + nx * d, P.startOff + uy * s + ny * d];
+    const rEdge = P.roadHalf - 0.2;
+    const bOut = P.roadHalf + P.bayWidth;
+    const bayPoly = [
+      pt(-5.0, rEdge),
+      pt(5.5, bOut),
+      pt(len - 5.5, bOut),
+      pt(len + 5.0, rEdge)
+    ];
+    addCorridorPolygon('bayConcrete', bayPoly, ALETA.ringTop - 0.003, 0.24, [0.25, 0.25]);
+    // Bordillo perimetral exterior de la bahía
+    strip('curb', dense([pt(-4.8, rEdge + 0.2), pt(5.5, bOut + 0.22), pt(len - 5.5, bOut + 0.22), pt(len + 4.8, rEdge + 0.2)].map((q) => [...q, 0.38])), () => 0.19, () => ALETA.ringTop + 0.055);
+    // Líneas blancas diagonales de los puestos en espina de pescado (~45°, como en Foto 1 y Foto 2)
+    const ca = Math.cos(P.angleRad);
+    const sa = Math.sin(P.angleRad);
+    const stallLen = 6.2;
+    for (let k = 0; k <= P.stalls + 2; k++) {
+      const s0 = 6.5 + k * 3.75;
+      if (s0 + ca * stallLen > len - 3.0) break;
+      const a = pt(s0, bOut - 0.45);
+      const b = pt(s0 + ca * stallLen, bOut - 0.45 - sa * stallLen);
+      strip('white', [[...a, 0.14], [...b, 0.14]], () => 0.07, () => ALETA.ringTop + 0.006);
+    }
+    // Línea blanca longitudinal trasera de tope de los puestos
+    strip('white', [[...pt(6.2, bOut - 0.45), 0.14], [...pt(len - 6.0, bOut - 0.45), 0.14]], () => 0.07, () => ALETA.ringTop + 0.006);
+  }
+
+  // 3. Las dos salidas curvas de la rotonda hacia Isla La Loma a cota unificada (Foto 1 abajo-izquierda)
+  for (const exit of E.cityExits) road(exit, yFlat, { centerColor: 'yellow' });
+
+  // 4. Sendero diagonal continuo de adoquines bicolor/tricolor entre el talud abierto y el bosque de ribera (Foto 2 arriba-derecha)
+  {
+    const rr = dense(E.riverRoad);
+    strip('paver', rr, (p) => p[2] / 2, () => 0.305, () => 0, 0.34);
+    const rrOutsidePlaza = rr.filter((p) => p[0] < -223.5);
+    if (rrOutsidePlaza.length > 1) {
+      for (const side of [-1, 1]) {
+        strip('curb', rrOutsidePlaza, () => 0.16, () => 0.33, (p) => side * (p[2] / 2 + 0.15), 1);
+      }
+    }
+  }
+
+  // 5. Plazoleta curva de la boca del caño: piso de adoquines, mirador curvo, 2 pérgolas gris-azuladas en V, 4 jardineras y caseta blanca (Foto 3)
+  {
+    addCorridorPolygon('paver', CP.outline, 0.322, 0.24, [0.34, 1 / 3.2]);
+    strip('curb', dense(CP.outline.map(([cx, off]) => [cx, off, 0.34])), () => 0.17, () => 0.342);
+
+    // Brazo adoquinado curvo hacia el mirador sobre la desembocadura del caño
+    const lw = dense(CP.lookoutWalk);
+    strip('paver', lw, (p) => p[2] / 2, () => 0.314, () => 0, 0.34);
+    for (const side of [-1, 1]) strip('curb', lw, () => 0.16, () => 0.338, (p) => side * (p[2] / 2 + 0.15), 1);
+    const dk = CP.lookoutDeck;
+    const deckPoly = Array.from({ length: 28 }, (_, i) => {
+      const a = (i / 28) * Math.PI * 2;
+      return [dk.cx + Math.cos(a) * dk.r, dk.off + Math.sin(a) * dk.r];
+    });
+    addCorridorPolygon('paver', deckPoly, 0.316, 0.25, [0.34, 1 / 3.2]);
+    strip('curb', [...deckPoly, deckPoly[0]].map(([cx, off]) => [cx, off, 0.34]), () => 0.17, () => 0.342);
+
+    // 4 jardineras verdes redondeadas partidas por senderos peatonales en cruz en el corazón de la plazoleta (Foto 3)
+    const gc = CP.gardenCenter;
+    for (const [qx, qo] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const wedge = [];
+      const steps = 16;
+      const c0 = gc.cx + qx * gc.pathHalf;
+      const o0 = gc.off + qo * gc.pathHalf;
+      wedge.push([c0, o0]);
+      const rx = gc.rx - gc.pathHalf;
+      const ro = gc.ro - gc.pathHalf;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * (Math.PI * 0.5);
+        wedge.push([c0 + qx * Math.cos(a) * rx, o0 + qo * Math.sin(a) * ro]);
+      }
+      addCorridorPolygon('curb', wedge, 0.38, 0.12, [0.5, 0.5]);
+      // Interior de césped ligeramente remetido
+      const inner = [[c0 + qx * 0.22, o0 + qo * 0.22]];
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * (Math.PI * 0.5);
+        inner.push([c0 + qx * 0.22 + qx * Math.cos(a) * (rx - 0.35), o0 + qo * 0.22 + qo * Math.sin(a) * (ro - 0.35)]);
+      }
+      addCorridorPolygon('lawn', inner, 0.39, 0.08, [0.2, 0.2]);
+    }
+
+    // Isleta jardín ovalada al suroeste de la salida del parqueadero (Fotos 1 y 2)
+    {
+      const tg = CP.throatGarden;
+      const ca = Math.cos(tg.yaw);
+      const sa = Math.sin(tg.yaw);
+      const oval = (r1, r2) =>
+        Array.from({ length: 28 }, (_, i) => {
+          const a = (i / 28) * Math.PI * 2;
+          const lx = Math.cos(a) * r1;
+          const lo = Math.sin(a) * r2;
+          return [tg.cx + lx * ca - lo * sa, tg.off + lx * sa + lo * ca];
+        });
+      addCorridorPolygon('curb', oval(tg.rx, tg.ro), 0.365, 0.12, [0.5, 0.5]);
+      addCorridorPolygon('lawn', oval(tg.rx - 0.32, tg.ro - 0.32), 0.375, 0.08, [0.2, 0.2]);
+    }
+
+    // 2 Pérgolas/pabellones alargados en V abierta con cubierta acanalada gris-azulada (Foto 3)
+    for (const pg of CP.pergolas) {
+      const [px, pz] = W(pg.cx, pg.off);
+      // En mundo: eje u del corredor gira ROT (-π/4), más yaw propio de la pérgola
+      const worldYaw = ROT - pg.yaw;
+      const M = new THREE.Matrix4().makeRotationY(worldYaw).setPosition(px, 0, pz);
+      const place = (key, geo, lx, ly, lz) => {
+        geo.applyMatrix4(new THREE.Matrix4().makeTranslation(lx, ly, lz));
+        geo.applyMatrix4(M);
+        pushGeo(key, geo);
+      };
+      // Piso bajo elevado, 6 columnas de acero, vigas perimetrales y techo gris-azulado con nervios
+      place('bayConcrete', new THREE.BoxGeometry(pg.len, 0.1, pg.wid), 0, 0.33, 0);
+      const hl = pg.len * 0.5 - 0.5;
+      const hw = pg.wid * 0.5 - 0.35;
+      for (const u of [-hl, 0, hl]) {
+        for (const v of [-hw, hw]) {
+          place('steel', new THREE.BoxGeometry(0.22, pg.h - 0.33, 0.22), u, 0.33 + (pg.h - 0.33) * 0.5, v);
+        }
+      }
+      place('steel', new THREE.BoxGeometry(pg.len + 0.3, 0.18, 0.16), 0, pg.h - 0.08, -hw);
+      place('steel', new THREE.BoxGeometry(pg.len + 0.3, 0.18, 0.16), 0, pg.h - 0.08, hw);
+      const roof = new THREE.BoxGeometry(pg.len + 0.9, 0.14, pg.wid + 0.8);
+      const ruv = roof.attributes.uv;
+      for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 2.5, ruv.getY(i) * 1.5);
+      place('pergolaRoof', roof, 0, pg.h + 0.06, 0);
+    }
+
+    // Caseta blanca cuadrada entre la rotonda y el inicio de la bahía de parqueadero (Fotos 1 y 2)
+    {
+      const gb = CP.guardBooth;
+      const [bx, bz] = W(gb.cx, gb.off);
+      const M = new THREE.Matrix4().makeRotationY(ROT).setPosition(bx, 0, bz);
+      const place = (key, geo, lx, ly, lz) => {
+        geo.applyMatrix4(new THREE.Matrix4().makeTranslation(lx, ly, lz));
+        geo.applyMatrix4(M);
+        pushGeo(key, geo);
+      };
+      place('boothWall', new THREE.BoxGeometry(gb.hx * 2, gb.h, gb.hz * 2), 0, gb.h * 0.5 + 0.1, 0);
+      place('boothWall', new THREE.BoxGeometry(gb.hx * 2 + 0.8, 0.18, gb.hz * 2 + 0.8), 0, gb.h + 0.18, 0);
+      place('boothGlass', new THREE.BoxGeometry(gb.hx * 2 + 0.06, 0.95, gb.hz * 1.3), 0, 1.75, 0);
     }
   }
 
@@ -546,7 +861,21 @@ export function buildSouthEnd(parent, profile, mats) {
   const group = new THREE.Group();
   group.name = 'SouthEndRoads';
   group.add(tuftInst);
-  const matOf = { asphalt, yellow, white, bank: mats.bankMat, soil: soilMat };
+  const matOf = {
+    asphalt,
+    bayConcrete,
+    yellow,
+    white,
+    paver,
+    curb,
+    lawn,
+    pergolaRoof: pergolaRoofMat,
+    steel: steelMat,
+    boothWall: boothWallMat,
+    boothGlass: boothGlassMat,
+    bank: mats.bankMat,
+    soil: soilMat
+  };
   for (const [key, geos] of Object.entries(buckets)) {
     if (!geos.length) continue;
     for (const g of geos) {
@@ -555,6 +884,7 @@ export function buildSouthEnd(parent, profile, mats) {
     const merged = mergeGeometries(geos, false);
     for (const g of geos) g.dispose();
     const mesh = new THREE.Mesh(merged, matOf[key]);
+    mesh.castShadow = key === 'pergolaRoof' || key === 'steel' || key === 'boothWall';
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();

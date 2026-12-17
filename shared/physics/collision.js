@@ -22,7 +22,7 @@ import {
 /**
  * Altura (sobre los pies) hasta la que una caja transitable deja de bloquear en horizontal.
  * Las cajas grandes de siempre usan 0.85 m (margen para aterrizar en un techo al saltar); las del proxy de las
- * edificaciones solo hasta el escalón que el controlador sube solo: con 0.85 el jugador se metía en repisas y
+ * edificaciones y los muebles del barco (ship_prop), solo hasta el escalón que el controlador sube solo: con 0.85 el jugador se metía en repisas y
  * escalones del modelo de entre 0.45 y 0.85 m sin subirse a ellos.
  */
 const WALKABLE_SKIP_HEIGHT = 0.85;
@@ -122,7 +122,7 @@ export function resolveSlidingHorizontal(map, x, y, z, radius = PLAYER_RADIUS, h
       // Las rocas no se "saltan" por la franja de 0.38 m de los escalones: al saltar contra una roca con la cima a
       // ~1.2-1.6 m de los pies, el cuerpo entraba en ella sin llegar a pararse encima y caía dentro
       if (yTop <= c.minY || (c.tag === 'boulder' ? y + 0.05 : yBottom) >= c.maxY) continue;
-      if (c.walkableTop && c.maxY <= y + (c.tag === 'era_structure' ? ERA_PROXY_SKIP_HEIGHT : WALKABLE_SKIP_HEIGHT)) continue;
+      if (c.walkableTop && c.maxY <= y + (c.tag === 'era_structure' || c.tag === 'ship_prop' ? ERA_PROXY_SKIP_HEIGHT : WALKABLE_SKIP_HEIGHT)) continue;
 
       if (c.type === 'cylinder') {
         const dx = rx - c.x;

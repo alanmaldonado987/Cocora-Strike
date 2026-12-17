@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { init as initRecast, exportNavMesh } from '@recast-navigation/core';
 import { generateTiledNavMesh } from '@recast-navigation/generators';
 import { generateMap, initPhysicsEngine } from '../../shared/mapData.js';
-import { buildNavGeometry, buildNavConfig } from './navGeometry.js';
+import { buildNavGeometry, buildNavConfig, navAgentFor } from './navGeometry.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -29,7 +29,7 @@ parentPort.on('message', async ({ seed, mapId = 'cocora' }) => {
     await ensureReady();
     const map = generateMap(seed, mapId);
     const geo = buildNavGeometry(map);
-    const result = generateTiledNavMesh(geo.positions, geo.indices, buildNavConfig());
+    const result = generateTiledNavMesh(geo.positions, geo.indices, buildNavConfig(navAgentFor(map)));
     if (!result.success) throw new Error(result.error || 'Recast no generó la malla');
     // Copia propia: el resultado puede ser una vista de la memoria WASM (no se debe transferir)
     const data = exportNavMesh(result.navMesh).slice();

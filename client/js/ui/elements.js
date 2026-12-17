@@ -19,6 +19,7 @@ export function queryUiElements() {
     aircraftTypeSelect: document.getElementById('aircraft-type-select'),
     mapSelect: document.getElementById('map-select'),
     timeOfDaySelect: document.getElementById('time-of-day-select'),
+    cloudinessSelect: document.getElementById('cloudiness-select'),
     btnAddBot: document.getElementById('btn-add-bot'),
     btnClearBots: document.getElementById('btn-clear-bots'),
     btnStartSolo: document.getElementById('btn-start-solo'),

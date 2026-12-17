@@ -35,6 +35,8 @@ export function avatarLodLevel(px, current) {
 
 /** @type {WeakMap<THREE.BufferGeometry, Array<THREE.BufferGeometry | null>>} */
 const _levels = new WeakMap();
+/** Geometría de un nivel -> su base (para recuperarla en una malla clonada: ver lodBaseOf). */
+const _baseOf = new WeakMap();
 /** @type {THREE.BufferGeometry[]} */
 const _queue = [];
 let _working = false;
@@ -113,6 +115,7 @@ async function work() {
       await new Promise((r) => setTimeout(r, 40)); // repartido: ninguna tarea larga
     }
     _levels.set(base, done);
+    for (const g of done) if (g) _baseOf.set(g, base);
     _queue.shift();
   }
   _working = false;
@@ -135,14 +138,26 @@ function geometryAt(base, level) {
 /** Encarga ya los niveles de un soldado y de todas sus armas (en la pantalla de carga o en la sala, no en la partida). */
 export function prepareAvatarLods(avatar) {
   avatar.root.traverse((o) => {
-    if (canSimplify(o)) geometryAt(o.userData.lodBase ?? o.geometry, 1);
+    if (canSimplify(o)) geometryAt(lodBaseOf(o), 1);
   });
+}
+/**
+ * Geometría base (nivel 0) de una malla. Se guarda en userData.lodBase, pero al clonar una malla three.js copia
+ * userData por JSON y la base llega como un objeto plano: entonces se saca de la geometría que lleva (un nivel ya
+ * hecho apunta a su base) y se vuelve a guardar.
+ */
+function lodBaseOf(o) {
+  const saved = o.userData.lodBase;
+  if (saved?.isBufferGeometry) return saved;
+  const base = _baseOf.get(o.geometry) ?? o.geometry;
+  if (saved !== undefined) o.userData.lodBase = base;
+  return base;
 }
 function canSimplify(o) {
   if (!o.isMesh || o.isInstancedMesh || !o.geometry?.index || o.name === 'gloveHands') return false;
-  const base = o.userData.lodBase ?? o.geometry;
+  const base = lodBaseOf(o);
   // (solo geometría compartida entre soldados: la propia de uno la libera él)
-  return base.index.count / 3 >= MIN_TRIANGLES && isSharedCocoraResource(base);
+  return Boolean(base.index) && base.index.count / 3 >= MIN_TRIANGLES && isSharedCocoraResource(base);
 }
 
 /**
@@ -166,7 +181,7 @@ export function syncAvatarLod(avatar, pixels) {
       return;
     }
     if (!canSimplify(mesh)) return;
-    const base = (mesh.userData.lodBase ??= mesh.geometry);
+    const base = (mesh.userData.lodBase = lodBaseOf(mesh));
     const g = geometryAt(base, level);
     if (g) mesh.geometry = g;
     else missing = true;

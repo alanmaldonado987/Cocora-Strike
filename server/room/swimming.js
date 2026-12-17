@@ -10,6 +10,7 @@ import {
   isHeadUnderwater,
   getSwimFloatY,
   MOVE_MODE,
+  isMaleconMapId,
   PLAYER_STATE
 } from '../../shared/mapData.js';
 
@@ -36,6 +37,9 @@ export const swimmingMethods = {
     }
 
     const underwater = p.state === PLAYER_STATE.GROUND && isHeadUnderwater(this.map, p);
+    // Río Magdalena: la corriente solo empuja (shared/physics/playerController.js). Nadar en él ya no hace daño ni gasta
+    // aliento con la cabeza fuera: como en cualquier agua, solo se ahoga quien sigue sumergido sin aliento
+    const isMaleconRiver = isMaleconMapId(this.map?.mapId) && p.isSwimming;
     if (underwater) {
       const drain = p.moveMode === MOVE_MODE.SWIM_FAST ? SWIM_CONFIG.sprintDrainPerSec : SWIM_CONFIG.drainPerSec;
       p.breath = Math.max(0, p.breath - drain * dt);
@@ -49,6 +53,26 @@ export const swimmingMethods = {
       const dmg = Math.floor(p.drownDamageAccum);
       if (dmg >= 1) {
         p.drownDamageAccum -= dmg;
+        // En el Gran Malecón, al morir en el río el jugador reaparece automáticamente en el paseo peatonal (Y = 0.5 m)
+        if (isMaleconRiver && p.hp - dmg <= 0 && typeof this.map.getSafePromenadeRespawn === 'function') {
+          const spot = this.map.getSafePromenadeRespawn(p.x, p.z);
+          p.x = spot.x;
+          p.y = spot.y;
+          p.z = spot.z;
+          p.vx = 0;
+          p.vy = 0;
+          p.vz = 0;
+          p.hp = 100;
+          p.breath = SWIM_CONFIG.maxBreath;
+          p.isSwimming = false;
+          p.onGround = true;
+          p.drownDamageAccum = 0;
+          p.fallPeakY = spot.y;
+          if (!p.isBot && p.socket) {
+            p.socket.emit('server_notice', { text: 'Rescatado del Río Magdalena — reapareciste en el paseo peatonal.' });
+          }
+          return;
+        }
         this.damagePlayer(p, dmg, null, 'drown', false);
       }
     }

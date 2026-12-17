@@ -31,6 +31,8 @@ const POV_HIDDEN_LAYER = 5;
 
 function setAvatarLayer(avatar, layer) {
   avatar?.root?.traverse((o) => o.layers.set(layer));
+  // Los guantes y el cuchillo que su nivel de detalle no dibuja (avatarLod.js) se esconden otra vez en el siguiente fotograma
+  if (layer === 0 && avatar?.lod) avatar.lod.retry = 1;
 }
 
 /**
@@ -278,7 +280,7 @@ export const spectatorMethods = {
       if (ml > 0) s.free.addScaledVector(_pos.set(mx / ml, my / ml, mz / ml), speed);
       // Dentro del suelo del mapa (en un escenario, map.groundHalf: más allá solo hay montañas de decorado) y nunca
       // bajo el suelo
-      const lim = (mapData?.groundHalf ?? WORLD_HALF) - 2;
+      const lim = (mapData?.groundHalf ?? mapData?.worldHalf ?? WORLD_HALF) - 2;
       s.free.x = Math.max(-lim, Math.min(lim, s.free.x));
       s.free.z = Math.max(-lim, Math.min(lim, s.free.z));
       const ground = mapData?.getTerrainHeightAt ? mapData.getTerrainHeightAt(s.free.x, s.free.z) : -Infinity;
@@ -294,8 +296,10 @@ export const spectatorMethods = {
     this.camera.lookAt(_target);
   },
 
-  /** Al volver a jugar (nueva partida) el espectador empieza de cero. */
+  /** Al volver a jugar (nueva partida o ronda, reaparecer) el espectador empieza de cero. */
   resetSpectator() {
+    // Antes de olvidarlo, se le devuelve el cuerpo a quien se miraba desde sus ojos: si no, quedaba invisible
+    this.releaseSpectatorPov();
     this._spec = null;
   }
 };

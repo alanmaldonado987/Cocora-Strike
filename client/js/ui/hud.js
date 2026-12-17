@@ -40,6 +40,11 @@ import { shieldPoseFor } from '../player/shieldProp.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
+import { detectCover, createCoverHit } from '/shared/physics/cover.js';
+import { coverPromptText } from '../player/coverPose.js';
+
+/** Cobertura al alcance (shared/physics/cover.js), para el aviso de la tecla. */
+const hudCoverHit = createCoverHit();
 import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
@@ -376,7 +381,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     // Bajo el agua (primera persona buceando): velo verde azulado sobre la imagen
     const cam = localPlayer.camera;
     const underwater = Boolean(
-      localPlayer.alive && cam && localPlayer.currentMap && cam.position.y < WATER_LEVEL &&
+      localPlayer.alive && cam && localPlayer.currentMap && cam.position.y < (localPlayer.currentMap.waterLevel ?? WATER_LEVEL) &&
         getWaterDepthAt(localPlayer.currentMap, cam.position.x, cam.position.z) > 0
     );
     toggleClassIfChanged(hudCache, 'underwaterHidden', ui.underwaterTint, 'hidden', !underwater);
@@ -408,6 +413,11 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           (localPlayer.isCrouching || localPlayer.isSliding || localPlayer.isProne) &&
           currentMap.isConcealedInBush(localPlayer.x, localPlayer.z)
       );
+      // Cobertura al alcance: solo si no está ya cubierto (entonces el aviso dice cómo asomarse)
+      hudSensorState.coverNear =
+        currentMap && !(localPlayer.coverMode > 0) && localPlayer.onGround && !localPlayer.isSwimming && !localPlayer.isProne && !localPlayer.isSliding
+          ? detectCover(currentMap, localPlayer.x, localPlayer.y, localPlayer.z, localPlayer.yaw || 0, hudCoverHit).mode
+          : 0;
 
       if (ui.interactPrompt) {
         camera.getWorldDirection(hudLookDir);
@@ -418,15 +428,29 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           : localPlayer.isCrouching
           ? PLAYER_CROUCH_EYE_HEIGHT
           : PLAYER_EYE_HEIGHT;
-        const found = world.findBestInteractable(
+        const attractionHit = world.findNearbyMaleconAttraction?.(
           localPlayer.x,
           localPlayer.y,
           localPlayer.z,
-          localPlayer.y + eyeH,
-          hudLookDir.x,
-          hudLookDir.y,
-          hudLookDir.z
+          localPlayer.ridingAttraction || null
         );
+        // Consola del puente levadizo: gana al botín de al lado si se mira hacia la caseta
+        const cab = attractionHit?.attraction === 'bascule' ? world.mapData?.basculeCabinWorld : null;
+        const facingCab = cab && (cab.x - localPlayer.x) * hudLookDir.x + (cab.z - localPlayer.z) * hudLookDir.z > 0.3 * Math.hypot(cab.x - localPlayer.x, cab.z - localPlayer.z);
+        const found =
+          ((localPlayer.ridingAttraction || facingCab) && attractionHit) ||
+          world.findBestInteractable(
+            localPlayer.x,
+            localPlayer.y,
+            localPlayer.z,
+            localPlayer.y + eyeH,
+            hudLookDir.x,
+            hudLookDir.y,
+            hudLookDir.z
+          ) ||
+          attractionHit ||
+          // Fruta: solo con la vida incompleta (con la vida llena no se gasta el racimo)
+          (localPlayer.hp < (localPlayer.maxHp || 100) ? world.findNearbyFruit?.(localPlayer.x, localPlayer.y, localPlayer.z) : null);
         hudSensorState.interactable = found;
       }
     } else if (canSenseGround && !(localPlayer.isCrouching || localPlayer.isSliding || localPlayer.isProne)) {
@@ -435,6 +459,12 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     currentInteractable = hudSensorState.interactable;
+
+    if (ui.coverPrompt) {
+      const coverText = canSenseGround && !localPlayer.ridingAttraction ? coverPromptText(localPlayer, hudSensorState.coverNear || 0, K('cover')) : '';
+      if (coverText) setTextIfChanged(hudCache, 'coverText', ui.coverPrompt, coverText);
+      toggleClassIfChanged(hudCache, 'coverHidden', ui.coverPrompt, 'hidden', !coverText);
+    }
 
     if (ui.stealthBadge) {
       toggleClassIfChanged(hudCache, 'stealthHidden', ui.stealthBadge, 'hidden', !hudSensorState.concealed);

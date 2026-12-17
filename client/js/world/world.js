@@ -8,12 +8,14 @@ import { isSharedCocoraResource } from './cocoraAssets.js';
 import { syncAvatarLod, soldierPixels } from '../player/avatarLod.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
-import { generateMapSteps, mapKey, isScenarioMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
+import { generateMapSteps, mapKey, isScenarioMapId, sanitizeMapId, isMaleconMapId, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
 import { buildScenarioPieces } from './scenarioPieces.js';
+import { buildPuebloGround } from './puebloTown.js';
+import { releasePuebloTextures } from './puebloTextures.js';
+import { containersMethods } from './containers.js';
 import { buildPerimeterFence } from './perimeterFence.js';
-import { buildShipHull } from './shipHull.js';
+import { buildShipModel, shipMethods } from './shipModel.js';
 import { buildSeaPlane } from './seaPlane.js';
-import { applyMapAtmosphere } from './mapAtmosphere.js';
 import { freezeMatrices, skipMatrixWhileHidden } from '../core/matrixPolicy.js';
 import { mixMethods } from '../core/mixin.js';
 import { ServerClock } from '../net/interpolation.js';
@@ -21,6 +23,8 @@ import { aircraftMethods } from './aircraft.js';
 import { _tmpEuler, _tmpQuatB } from './common.js';
 import { effectMethods } from './effects.js';
 import { destructibleHouseMethods } from './destructibleHouses.js';
+import { maleconWorldMethods } from './maleconLoader.js';
+import { maleconCullingMethods } from './maleconCulling.js';
 import { horizonLandscapeMethods } from './horizonLandscape.js';
 import { christmasTreeMethods } from './christmasTree.js';
 import { droneMethods } from './drones.js';
@@ -29,6 +33,7 @@ import { foliageMethods } from './foliage.js';
 import { lightMethods } from './lights.js';
 import { lootMethods } from './loot.js';
 import { materialMethods } from './materials.js';
+import { skyBodiesMethods } from './skyBodies.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
@@ -124,6 +129,7 @@ export class VoxelWorld {
     this.planeSmoothYaw = 0;
 
     this.initLightingInstancedCloudsAndPools();
+    this.initSkyBodies();
     this.planeMesh = this.createPlaneModel();
     this.planeMesh.visible = false;
     // ~580 piezas (los dos aviones con su tripulación): fuera de la fase de avión está oculto y nadie lo lee
@@ -182,24 +188,36 @@ export class VoxelWorld {
    * @returns {any} mapData
    */
   buildFromSeed(seed, mapId = 'cocora') {
-    this._buildToken = (this._buildToken || 0) + 1; // cancela una construcción por pasos en curso
-    for (const phase of this.buildPhases(seed, mapId)) phase.run();
+    const cleanMapId = sanitizeMapId(mapId);
+    const token = (this._buildToken = (this._buildToken || 0) + 1); // cancela una construcción por pasos en curso
+    for (const phase of this.buildPhases(seed, cleanMapId)) phase.run();
+    if (isMaleconMapId(cleanMapId)) {
+      this._maleconReadyPromise = this.buildMaleconWorld(this.mapData, token)
+        .then(() => {
+          if (this._buildToken !== token) return;
+          this.rebuildCameraOccluders();
+          this.builtSeed = seed;
+          this.builtMapKey = mapKey(seed, cleanMapId);
+        })
+        .catch((err) => {
+          console.warn('[maleconLoader] error ensamblando Gran Malecón:', err);
+        });
+    }
     return this.mapData;
   }
 
   /**
    * Igual que buildFromSeed, pero cede el hilo principal entre fases (al cargar la página): la página se
    * pinta y responde en vez de quedar congelada ~4 s seguidos.
+   * @param {number} seed
+   * @param {string} [mapId] el valle ('cocora'), el Gran Malecón o un escenario del modo Resurgimiento
+   * @param {(fraction: number) => void} [onProgress] fracción 0..1 de fases terminadas (pantalla de carga)
    * @returns {Promise<any>} mapData
    */
-  /**
-   * @param {number} seed
-   * @param {string} [mapId] el valle ('cocora') o un escenario del modo Resurgimiento
-   * @param {(fraction: number) => void} [onProgress] fracción 0..1 de fases terminadas (pantalla de carga)
-   */
   async buildFromSeedAsync(seed, mapId = 'cocora', onProgress = null) {
+    const cleanMapId = sanitizeMapId(mapId);
     const token = (this._buildToken = (this._buildToken || 0) + 1);
-    const phases = [...this.buildPhases(seed, mapId)];
+    const phases = [...this.buildPhases(seed, cleanMapId)];
     let donePhases = 0;
     for (const phase of phases) {
       // Las fases que son generadores (mapa, estructuras) ceden también entre sus pasos
@@ -210,7 +228,20 @@ export class VoxelWorld {
       }
       await yieldToMain();
       if (this._buildToken !== token) return null;
-      onProgress?.(++donePhases / phases.length);
+      onProgress?.(++donePhases / (phases.length + (isMaleconMapId(cleanMapId) ? 1 : 0)));
+    }
+    if (isMaleconMapId(cleanMapId)) {
+      await this.buildMaleconWorld(this.mapData, token);
+      if (this._buildToken !== token) return null;
+      this.rebuildCameraOccluders();
+      this.builtSeed = seed;
+      this.builtMapKey = mapKey(seed, cleanMapId);
+      onProgress?.(1);
+    }
+    // Escenario: con la pantalla de carga puesta se espera a sus casas o contenedores (si no, aparecían ya jugando)
+    if (isScenarioMapId(cleanMapId)) {
+      await this._scenarioReady;
+      if (this._buildToken !== token) return null;
     }
     return this.mapData;
   }
@@ -220,17 +251,21 @@ export class VoxelWorld {
    * @param {any} map
    */
   startScenarioPieces(map) {
-    // Reja o baranda del borde y, en el carguero, el casco y el puente (en el acto; las piezas del GLB llegan después)
-    for (const built of [buildPerimeterFence(map), buildShipHull(map)]) if (built) this.structuresGroup.add(built);
+    // Reja del borde (en el acto; las piezas del GLB y, en el carguero, el barco llegan después)
+    const fence = buildPerimeterFence(map);
+    if (fence) this.structuresGroup.add(fence);
     const token = this._buildToken;
     const group = new THREE.Group();
     group.name = 'escenario';
-    buildScenarioPieces(group, map)
-      .then(() => {
+    const isCurrent = () => this._buildToken === token && this.mapData === map;
+    this._scenarioReady = Promise.all([buildScenarioPieces(group, map, { world: this }), buildShipModel(this, group, map, isCurrent)])
+      .then(([, ship]) => {
         if (this._buildToken !== token || this.mapData !== map) {
           this.disposeObjectTree(group);
           return;
         }
+        this.containersView = group.userData.containersView ?? null;
+        this.shipView = ship;
         this.structuresGroup.add(group);
         this.rebuildCameraOccluders();
       })
@@ -239,12 +274,16 @@ export class VoxelWorld {
 
   /** ¿Ya está armado (del todo) el mundo de esa semilla y ese mapa? */
   isBuilt(seed, mapId = 'cocora') {
-    return this.builtMapKey === mapKey(seed, mapId);
+    if (this.builtMapKey !== mapKey(seed, mapId)) return false;
+    // El Gran Malecón cuenta cuando ya tiene sus modelos
+    const id = sanitizeMapId(mapId);
+    return !isMaleconMapId(id) || Boolean(this.maleconState?.ready && this.maleconState?.mapId === id);
   }
 
   /** Fases de construcción; los tiempos (ms) quedan en this.buildTimings. */
   buildPhases(seed, mapId = 'cocora') {
-    const scenario = isScenarioMapId(mapId);
+    const cleanMapId = sanitizeMapId(mapId);
+    const scenario = isScenarioMapId(cleanMapId);
     const timings = (this.buildTimings = {});
     // Una fase es una función o un generador (cede entre pasos); el tiempo medido es el de trabajo, sin esperas
     const phase = (name, fn) => ({
@@ -268,15 +307,42 @@ export class VoxelWorld {
         while (!steps.next().done);
       }
     });
-    return [
+    const basePhases = [
       phase('limpiar', () => {
         this.builtSeed = null;
         this.builtMapKey = null;
+        this.containersView = null;
+        this.shipView = null;
+        this.sea?.userData.disposeTextures?.();
+        this.sea = null;
+        this.clearContainerSheets();
+        releasePuebloTextures();
+        this.puebloLights = null;
+        this.maleconState = null;
+        this.horizonCuller = null;
+        this.horizonEntries = [];
+        this.foliageTiles = [];
         this.clearGroup(this.terrainGroup);
         this.clearGroup(this.structuresGroup);
         this.clearGroup(this.foliageGroup);
+        // Retirar también el anillo de montañas andinas de Cocora (vive directo en this.scene)
+        if (this.horizonLandscape) {
+          this.scene.remove(this.horizonLandscape);
+          this.horizonLandscape.geometry?.dispose?.();
+          this.horizonLandscape.material?.dispose?.();
+          this.horizonLandscape = null;
+        }
         this.doorVisuals.clear();
         this.windowVisuals.clear();
+        // Lo que el mapa anterior dejó fuera de los grupos o en referencias (si no, al pasar del Cocora al Malecón
+        // seguían a la vista los militares caídos y se animaban o recortaban cosas ya liberadas): los caídos viven en la
+        // escena y comparten geometría con los avatares (se quitan sin liberar)
+        for (const s of this.fallenSoldiers || []) s.removeFromParent();
+        this.fallenSoldiers = null;
+        this.christmasTreeAnim = null;
+        this.heliAnimState = null;
+        this.doorBatcher = null;
+        this.windowBatcher = null;
         this.dhHouses = [];
         this.dhPieces = [];
         this.resetMapLightAnchors();
@@ -294,11 +360,25 @@ export class VoxelWorld {
         if (this.mapData) disposePhysicsWorld(this.mapData);
       }),
       phase('mapa', function* () {
-        this.mapData = yield* generateMapSteps(seed, mapId);
+        this.mapData = yield* generateMapSteps(seed, cleanMapId);
       }.bind(this)),
-      phase('fisica', () => attachPhysicsWorld(this.mapData)),
-      // Cielo, niebla y luz del bioma del mapa (el valle o el desierto del pueblo)
-      phase('atmosfera', () => applyMapAtmosphere(this, this.mapData.biome)),
+      phase('fisica', () => attachPhysicsWorld(this.mapData))
+    ];
+    if (isMaleconMapId(cleanMapId)) {
+      basePhases.push(
+        phase('pasto', () => {
+          this.groundCover?.disable?.();
+        })
+      );
+      return basePhases;
+    }
+    return [
+      ...basePhases,
+      // Cielo, niebla, nubosidad 3D y luz del bioma del mapa (valle, desierto o altamar) y la hora del día elegida en la sala
+      phase('atmosfera', () => {
+        if (!this.skyBodies) this.initSkyBodies();
+        this.applyCloudiness(this.cloudiness || 'auto', seed);
+      }),
       phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
       // Paisaje de fondo de cada mapa (horizonLandscape.js: arranca donde se acaba el suelo; en el desierto, cerros).
@@ -307,8 +387,10 @@ export class VoxelWorld {
       phase('paisaje', () => {
         this.buildHorizonLandscape(this.mapData);
         // Altamar (el carguero): el mar con las texturas animadas del río
-        const sea = buildSeaPlane(this.mapData, this);
-        if (sea) this.terrainGroup.add(sea);
+        this.sea = buildSeaPlane(this.mapData, this);
+        if (this.sea) this.terrainGroup.add(this.sea);
+        const town = buildPuebloGround(this, this.mapData);
+        if (town) this.terrainGroup.add(town);
       }),
       phase('estructuras', () => (scenario ? this.startScenarioPieces(this.mapData) : this.buildRealisticStructuresAndPOIsSteps(this.mapData))),
       phase('vegetacion', () => (scenario ? null : this.buildInstancedEnvironment(this.mapData))),
@@ -316,7 +398,7 @@ export class VoxelWorld {
       phase('horizonte', () => {
         this.buildHorizonCulling(this.mapData);
         this.builtSeed = seed; // al final: un mapa a medio construir nunca cuenta como listo
-        this.builtMapKey = mapKey(seed, mapId);
+        this.builtMapKey = mapKey(seed, cleanMapId);
       })
     ];
   }
@@ -396,8 +478,12 @@ export class VoxelWorld {
       }
     }
 
-    // Escombros de las casas destructibles (caen, se acuestan y se funden al asentarse)
+    // Escombros de las casas destructibles y animación del Gran Malecón del Río (río UV + atracciones)
     this.updateDestructibleHouses(dt);
+    this.updateContainers(dt);
+    this.updateShip(dt, atmosphereViewer || viewerPos);
+    this.sea?.userData.sail?.(dt, timeSec);
+    this.updateMalecon(dt, viewerPos);
 
     // Animar giro suave de puertas interactivas abiertas/cerradas de forma continua
     for (const dEntry of this.doorVisuals.values()) {
@@ -408,23 +494,27 @@ export class VoxelWorld {
       }
     }
 
-    // Actualizar matrices del InstancedMesh único de nubes sin crear objetos. Avanzan 2-4 m/s a cientos de metros: desde
-    // el suelo basta con rehacer sus ~530 matrices (34 KB subidos) cada 3 fotogramas con el tiempo acumulado; en el
-    // avión, que pasa entre ellas, en cada fotograma
-    this._cloudDt = (this._cloudDt ?? 0) + dt;
-    this._cloudFrame = ((this._cloudFrame ?? 0) + 1) % 3;
-    if (this._cloudFrame === 0 || planeState?.active) {
-      const cdt = this._cloudDt;
-      this._cloudDt = 0;
-      for (let i = 0; i < this.cloudClusters.length; i++) {
-        const c = this.cloudClusters[i];
-        c.x += cdt * c.speedX;
-        c.z += cdt * c.speedZ;
-        if (c.x > 380) c.x = -380;
-        if (c.z > 380) c.z = -380;
-        if (c.z < -380) c.z = 380;
+    // Astros 3D (Sol de día, Luna de noche) y deriva de Nubes 3D (nube_niebla_3d.glb). Si los GLB no cargaron (p. ej.
+    // tests en Node), cae de forma transparente al InstancedMesh procedural de bocanadas.
+    if (this.skyBodies?.cloudMeshes?.length) {
+      this.updateSkyBodies(dt, timeSec, atmosphereViewer || viewerPos, planeState);
+    } else {
+      this.updateSkyBodies(dt, timeSec, atmosphereViewer || viewerPos, planeState);
+      this._cloudDt = (this._cloudDt ?? 0) + dt;
+      this._cloudFrame = ((this._cloudFrame ?? 0) + 1) % 3;
+      if (this._cloudFrame === 0 || planeState?.active) {
+        const cdt = this._cloudDt;
+        this._cloudDt = 0;
+        for (let i = 0; i < this.cloudClusters.length; i++) {
+          const c = this.cloudClusters[i];
+          c.x += cdt * c.speedX;
+          c.z += cdt * c.speedZ;
+          if (c.x > 380) c.x = -380;
+          if (c.z > 380) c.z = -380;
+          if (c.z < -380) c.z = 380;
+        }
+        this.updateCloudInstancedMatrices();
       }
-      this.updateCloudInstancedMatrices();
     }
 
     if (planeState && planeState.active) {
@@ -548,13 +638,18 @@ mixMethods(
   foliageMethods,
   lightMethods,
   skyMethods,
+  skyBodiesMethods,
+  shipMethods,
   terrainMethods,
   structureMethods,
   aircraftMethods,
   lootMethods,
   wildlifeMethods,
   effectMethods,
+  containersMethods,
   destructibleHouseMethods,
+  maleconWorldMethods,
+  maleconCullingMethods,
   horizonLandscapeMethods,
   christmasTreeMethods,
   droneMethods,

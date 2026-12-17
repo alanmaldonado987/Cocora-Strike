@@ -58,3 +58,22 @@ test('resurgenceUi: aviso de borde solo donde hace falta (en el barco nadie se c
   assert.equal(boundsWarningDistance(barco, 15, 0), Infinity);
   assert.equal(boundsWarningDistance(null, 0, 0), Infinity);
 });
+
+test('resurgenceUi: al reaparecer, el jugador local vuelve a estar vivo, de pie y en el punto nuevo', async () => {
+  await import('./helpers/fpRigHarness.js'); // resuelve los imports /shared/ del cliente
+  const { respawnOnFoot } = await import('../client/js/player/respawn.js');
+  const { PLAYER_STATE } = await import('../shared/mapData.js');
+  const calls = [];
+  const me = {
+    alive: false, state: PLAYER_STATE.DEAD, x: 1, y: 2, z: 3, yaw: 0, vx: 4, vy: -5, vz: 6, isProne: true, isSwimming: true,
+    resetPredictionBuffers: () => calls.push('prediccion'),
+    resetSpectator: () => calls.push('espectador')
+  };
+  respawnOnFoot(me, { x: 30, y: 7, z: -12, yaw: 1.5 });
+  assert.equal(me.alive, true, 'sin esto no se envían entradas y el jugador se queda mirando');
+  assert.equal(me.state, PLAYER_STATE.GROUND);
+  assert.deepEqual([me.x, me.y, me.z, me.yaw], [30, 7, -12, 1.5]);
+  assert.deepEqual([me.vx, me.vy, me.vz], [0, 0, 0]);
+  assert.equal(me.isProne || me.isSwimming, false);
+  assert.deepEqual(calls.sort(), ['espectador', 'prediccion']);
+});

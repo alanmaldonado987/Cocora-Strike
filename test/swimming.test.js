@@ -227,3 +227,24 @@ test('caer desde gran altura en agua profunda nadable (laguna o río) inflige 0 
   assert.equal(p.hp, 100, 'el agua profunda debe desactivar el daño por caída');
   assert.equal(p.isSwimming, true, 'debe quedar flotando en estado swimming');
 });
+
+test('Gran Malecón: nadar en el río Magdalena con la cabeza fuera no hace daño ni gasta aliento', async () => {
+  const { generateMap, DEFAULT_MAP_SEED } = await import('../shared/mapData.js');
+  const room = createRoom();
+  room.map = generateMap(DEFAULT_MAP_SEED, 'malecon_central');
+  const [x, z] = [40, -40];
+  assert.equal(isSwimmingAt(room.map, x, getSwimFloatY(room.map, x, z), z), true, 'el punto debe ser agua nadable');
+  const p = room.createFreshParticipant('rio', 'Nadador');
+  Object.assign(p, { state: 'ground', x, z, y: getSwimFloatY(room.map, x, z), isSwimming: true, hp: 100, breath: SWIM_CONFIG.maxBreath, drownDamageAccum: 0 });
+  // 20 s nadando a favor y en contra de la corriente, con la cabeza fuera
+  for (let i = 0; i < 400; i++) {
+    p.moveMode = i % 2 ? 'swim_fast' : 'swim';
+    room.updateSwimmingAndBreath(p, 0.05);
+  }
+  assert.equal(p.hp, 100, 'el río no quita vida');
+  assert.equal(p.breath, SWIM_CONFIG.maxBreath, 'con la cabeza fuera no se gasta aliento');
+  // Sumergido sí gasta aliento, como en cualquier agua (y sin aliento se ahoga: prueba de arriba)
+  p.y = room.map.waterLevel - PLAYER_EYE_HEIGHT - 0.3;
+  for (let i = 0; i < 20; i++) room.updateSwimmingAndBreath(p, 0.05);
+  assert.ok(p.breath < SWIM_CONFIG.maxBreath, `bajo el agua gasta aliento (${p.breath})`);
+});

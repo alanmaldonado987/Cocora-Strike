@@ -147,7 +147,7 @@ export const effectMethods = {
 
   spawnWaterRipples(x, z, isMoving = false, intensity = 1.0) {
     const count = isMoving ? 3 : 2;
-    const surfY = WATER_LEVEL + 0.05;
+    const surfY = (this.mapData?.waterLevel ?? WATER_LEVEL) + 0.05;
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const rad = 0.22 + Math.random() * 0.38;

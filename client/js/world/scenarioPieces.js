@@ -7,6 +7,9 @@
 import * as THREE from 'three';
 import { loadCocoraGltf } from './cocoraAssets.js';
 import { mergeMeshGeometries } from './modelMerge.js';
+import { buildContainerMeshes } from './containers.js';
+import { buildPuebloTownSteps } from './puebloTown.js';
+import { yieldToMain } from '../core/yieldToMain.js';
 
 const CHUNK = 40;
 const _q = new THREE.Quaternion();
@@ -73,12 +76,22 @@ export function mergeScenarioPieces(pieces, meshes, groundAt) {
  * Carga el GLB del escenario y agrega sus piezas al grupo.
  * @param {THREE.Group} group
  * @param {any} map mapa del escenario (mapId, scenarioPieces, getTerrainHeightAt)
- * @param {{ loadGltf?: (url: string) => Promise<any> }} [opts]
+ * @param {{ loadGltf?: (url: string) => Promise<any>, world?: any }} [opts] world: VoxelWorld (materiales y plantas del pueblo)
  * @returns {Promise<THREE.Mesh[]>}
  */
-export async function buildScenarioPieces(group, map, { loadGltf = loadCocoraGltf } = {}) {
+export async function buildScenarioPieces(group, map, { loadGltf = loadCocoraGltf, world = null } = {}) {
   const gltf = await loadGltf(`scenarios/${map.mapId}/${map.mapId}.glb`);
   const meshes = modelMeshesByKey(gltf.scene);
+  // Contenedores (Carguero): sueltos, porque caen y se destruyen
+  if (map.containers) {
+    group.userData.containersView = buildContainerMeshes(group, map, meshes);
+    return [];
+  }
+  // Pueblo atómico: casas repintadas, objetos y plantas (puebloTown.js), por pasos
+  if (map.groundStyle === 'pueblo' && world) {
+    for (const steps = buildPuebloTownSteps(world, group, map, meshes); !steps.next().done;) await yieldToMain();
+    return [];
+  }
   const built = mergeScenarioPieces(map.scenarioPieces || [], meshes, (x, z) => map.getTerrainHeightAt(x, z));
   for (const mesh of built) group.add(mesh);
   return built;

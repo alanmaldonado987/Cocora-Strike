@@ -215,6 +215,25 @@
         <span class="lb-card-title">Arsenal</span>
         <span class="lb-card-sub">22 armas</span>
       </button>
+      <div class="lb-card lb-card-map" aria-label="Selector de mapa y hora">
+        <span class="lb-card-kicker">Mapa y Clima</span>
+        <select id="map-select" class="lb-map-select" aria-label="Seleccionar mapa" title="Elegir el mapa de la partida">
+          <option value="cocora" selected>🏔️ Valle del Cocora</option>
+          <option value="malecon_rio">🌊 Gran Malecón del Río</option>
+          <option value="pueblo_atomico">🏜️ Pueblo atómico</option>
+          <option value="carguero">🚢 Carguero</option>
+        </select>
+        <select id="time-of-day-select" class="lb-map-select" aria-label="Modo Día o Noche" title="Elegir iluminación Día o Noche">
+          <option value="day" selected>☀️ Modo Día</option>
+          <option value="night">🌙 Modo Noche</option>
+        </select>
+        <select id="cloudiness-select" class="lb-map-select" aria-label="Nubosidad del cielo" title="Elegir cantidad de nubes y neblina">
+          <option value="auto" selected>🌤️ Nubes variables</option>
+          <option value="clear">☀️ Poco nublado</option>
+          <option value="partly">⛅ Parcialmente nublado</option>
+          <option value="cloudy">☁️ Nublado</option>
+        </select>
+      </div>
     </aside>
 
     <!-- Chat de la sala (lobbyChat.js): franja horizontal transparente abajo a la izquierda -->
@@ -420,7 +439,7 @@
       <div class="minimap-frame">
         <canvas id="minimap-canvas" width="176" height="176"></canvas>
         <span class="compass-n">N</span>
-        <span class="minimap-label">COCORA</span>
+        <span id="minimap-label" class="minimap-label">COCORA</span>
       </div>
       <div class="storm-box">
         <span id="storm-phase-text" class="storm-title">Zona · Fase 1</span>
@@ -504,6 +523,8 @@
       <div id="stealth-badge" class="stealth-badge hidden">
         OCULTO EN ARBUSTO · SIGILO
       </div>
+      <!-- Cobertura (shared/physics/cover.js): la tecla cuando hay un obstáculo o una pared al lado; cubierto, cómo asomarse -->
+      <div id="cover-prompt" class="cover-prompt hidden">[ALT] CUBRIRSE</div>
       <div id="drown-warning" class="drown-warning hidden">¡TE ESTÁS AHOGANDO! SUELTA C Y SACA LA CABEZA</div>
       <div class="hp-panel">
         <div id="breath-bar" class="breath-bar-bg hidden">
@@ -628,6 +649,8 @@
   </section>
 
   <script src="/socket.io/socket.io.js"></script>
+  <!-- Antes que el juego: también avisa al servidor si el juego no llega a arrancar -->
+  <script type="module" src="./js/core/errorLog.js"></script>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>

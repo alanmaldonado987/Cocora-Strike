@@ -33,7 +33,10 @@
     "regalos": "node tools/bake_regalos.mjs",
     "drones": "node tools/bake_drones.mjs",
     "lods:evento": "node tools/build_event_lods.mjs",
-    "escenarios": "node tools/bake_scenarios.mjs"
+    "escenarios": "node tools/bake_scenarios.mjs",
+    "contenedores": "node tools/bake_contenedores.mjs",
+    "barco": "node tools/bake_barco.mjs",
+    "ambiente": "node tools/bake_ambiente.mjs"
   },
   "engines": {
     "node": ">=18.14"

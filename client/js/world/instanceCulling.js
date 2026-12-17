@@ -21,16 +21,51 @@ export class InstanceCuller {
     // Esfera de cada instancia en coordenadas del mundo (los bloques son estáticos)
     this.spheres = new Float32Array(this.total * 4);
     mesh.updateMatrixWorld();
-    for (let i = 0; i < this.total; i++) {
-      _m.fromArray(this.srcMatrices, i * 16).premultiply(mesh.matrixWorld);
-      _s.copy(geo.boundingSphere).applyMatrix4(_m);
-      this.spheres.set([_s.center.x, _s.center.y, _s.center.z, _s.radius], i * 4);
-    }
+    for (let i = 0; i < this.total; i++) this.updateSphere(i);
     /** índices visibles en el último recorte (para no re-subir si no cambió nada) */
     this.lastVisible = new Int32Array(this.total);
     this.lastCount = this.total;
     for (let i = 0; i < this.total; i++) this.lastVisible[i] = i;
     this._scratch = new Int32Array(this.total);
+    /** Una instancia cambió (trackWrites): el próximo recorte re-sube aunque el conjunto visible sea el mismo. */
+    this.dirty = false;
+  }
+
+  /** Esfera en el mundo de la instancia i (desde su matriz de origen). */
+  updateSphere(i) {
+    const geo = this.mesh.geometry;
+    _m.fromArray(this.srcMatrices, i * 16).premultiply(this.mesh.matrixWorld);
+    _s.copy(geo.boundingSphere).applyMatrix4(_m);
+    const o = i * 4;
+    this.spheres[o] = _s.center.x;
+    this.spheres[o + 1] = _s.center.y;
+    this.spheres[o + 2] = _s.center.z;
+    this.spheres[o + 3] = _s.radius;
+  }
+
+  /**
+   * Para mallas que el juego sigue cambiando después de armadas (árbol talado, racimo comido): setMatrixAt,
+   * getMatrixAt y setColorAt de la malla pasan a leer y escribir las matrices de origen (por índice original), no el
+   * buffer compactado; el siguiente recorte lo vuelve a armar.
+   */
+  trackWrites() {
+    const mesh = this.mesh;
+    mesh.setMatrixAt = (i, m) => {
+      if (i < 0 || i >= this.total) return;
+      m.toArray(this.srcMatrices, i * 16);
+      this.updateSphere(i);
+      this.dirty = true;
+    };
+    mesh.getMatrixAt = (i, m) => m.fromArray(this.srcMatrices, i * 16);
+    if (this.srcColors) {
+      mesh.setColorAt = (i, c) => {
+        if (i < 0 || i >= this.total) return;
+        c.toArray(this.srcColors, i * 3);
+        this.dirty = true;
+      };
+      mesh.getColorAt = (i, c) => c.fromArray(this.srcColors, i * 3);
+    }
+    return this;
   }
 
   /**
@@ -74,9 +109,10 @@ export class InstanceCuller {
       }
       if (inside) vis[n++] = i;
     }
-    let same = n === this.lastCount;
+    let same = n === this.lastCount && !this.dirty;
     for (let k = 0; same && k < n; k++) same = vis[k] === this.lastVisible[k];
     if (same) return false;
+    this.dirty = false;
     this.apply(vis, n);
     return true;
   }
@@ -85,21 +121,34 @@ export class InstanceCuller {
   restore() {
     const all = new Int32Array(this.total);
     for (let i = 0; i < this.total; i++) all[i] = i;
-    let same = this.lastCount === this.total;
+    let same = this.lastCount === this.total && !this.dirty;
     for (let k = 0; same && k < this.total; k++) same = this.lastVisible[k] === k;
+    this.dirty = false;
     if (!same) this.apply(all, this.total);
   }
 
   apply(indices, n) {
     const mesh = this.mesh;
     const dst = mesh.instanceMatrix.array;
-    for (let k = 0; k < n; k++) dst.set(this.srcMatrices.subarray(indices[k] * 16, indices[k] * 16 + 16), k * 16);
+    const src = this.srcMatrices;
+    // (copia a mano: subarray por instancia crearía miles de objetos por recorte)
+    for (let k = 0; k < n; k++) {
+      const s = indices[k] * 16;
+      const d = k * 16;
+      for (let e = 0; e < 16; e++) dst[d + e] = src[s + e];
+    }
     mesh.instanceMatrix.clearUpdateRanges();
     mesh.instanceMatrix.addUpdateRange(0, n * 16);
     mesh.instanceMatrix.needsUpdate = true;
     if (this.srcColors && mesh.instanceColor) {
       const c = mesh.instanceColor.array;
-      for (let k = 0; k < n; k++) c.set(this.srcColors.subarray(indices[k] * 3, indices[k] * 3 + 3), k * 3);
+      const sc = this.srcColors;
+      for (let k = 0; k < n; k++) {
+        const s = indices[k] * 3;
+        c[k * 3] = sc[s];
+        c[k * 3 + 1] = sc[s + 1];
+        c[k * 3 + 2] = sc[s + 2];
+      }
       mesh.instanceColor.clearUpdateRanges();
       mesh.instanceColor.addUpdateRange(0, n * 3);
       mesh.instanceColor.needsUpdate = true;

@@ -7,8 +7,9 @@ import { zoneGuide, nextZoneX, nextZoneZ } from './zoneGuide.js';
 import { mapDisplayName } from './resurgenceText.js';
 
 /** Color del minimapa para una superficie del terreno (valle y escenarios). */
-function surfaceColor(surf, h) {
-  if (surf === SURFACE.RIVER_BED) return WATER_LEVEL - h > 2.65 ? '#0e8aa8' : '#18b8d4';
+function surfaceColor(surf, h, waterY = WATER_LEVEL, ownWater = false) {
+  // Agua: el lecho del Quindío o, en un mapa con su propio nivel (el Malecón), todo lo que queda por debajo
+  if (surf === SURFACE.RIVER_BED || (ownWater && h < waterY)) return waterY - h > 2.65 ? '#0e8aa8' : '#18b8d4';
   if (surf === SURFACE.RIVER_SAND) return '#ded09c';
   if (surf === SURFACE.DIRT_TRAIL) return '#b58250';
   if (surf === SURFACE.SCORCHED_EARTH) return '#382c25';
@@ -37,7 +38,8 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
   minimapBg.height = 176;
   const minimapCtx = ui.minimapCanvas.getContext('2d');
   /**
-   * Medio lado (m) de lo que muestra el minimapa, centrado en (0, 0): todo el valle o, en un escenario del modo
+   * Medio lado (m) de lo que muestra el minimapa, centrado en (0, 0): todo el mapa (Cocora ±320,
+   * Gran Malecón ±700) o, en un escenario del modo
    * Resurgimiento, su área jugable (map.playBounds, simétrica respecto al centro).
    */
   let viewHalf = WORLD_HALF;
@@ -58,7 +60,7 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
     }
     ctx.fillStyle = '#e2e8f0';
     for (const c of mapData.colliders.allColliders) {
-      if (c.tag !== 'scenario_house') continue;
+      if (c.tag !== 'scenario_house' && !c.meta?.minimap) continue;
       ctx.fillRect(toPx(c.minX), toPx(c.minZ), Math.max(1, toPx(c.maxX) - toPx(c.minX)), Math.max(1, toPx(c.maxZ) - toPx(c.minZ)));
     }
   }
@@ -68,7 +70,7 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
     const size = minimapBg.width;
     ctx.clearRect(0, 0, size, size);
     const b = mapData.playBounds;
-    viewHalf = b ? Math.max(b.maxX, -b.minX, b.maxZ, -b.minZ) : WORLD_HALF;
+    viewHalf = b ? Math.max(b.maxX, -b.minX, b.maxZ, -b.minZ) : mapData.worldHalf ?? WORLD_HALF;
     // Rótulo bajo el minimapa: el nombre del mapa (COCORA en el valle)
     const label = ui.minimapCanvas.parentElement?.querySelector('.minimap-label');
     if (label) label.textContent = mapDisplayName(mapData.mapId);
@@ -79,20 +81,23 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
 
     const V = GRID_SIZE + 1;
     const cell = size / GRID_SIZE;
+    // Agua del mapa: el lecho del Quindío (RIVER_BED) o, en el Malecón, todo lo que queda bajo su nivel (-1.38 m)
+    const waterY = mapData.waterLevel ?? WATER_LEVEL;
+    const ownWater = mapData.waterLevel != null;
 
     for (let gz = 0; gz < GRID_SIZE; gz += 2) {
       for (let gx = 0; gx < GRID_SIZE; gx += 2) {
-        ctx.fillStyle = surfaceColor(mapData.surfaceGrid[gz * V + gx], mapData.heightGrid[gz * V + gx]);
+        ctx.fillStyle = surfaceColor(mapData.surfaceGrid[gz * V + gx], mapData.heightGrid[gz * V + gx], waterY, ownWater);
         ctx.fillRect(gx * cell, gz * cell, Math.ceil(cell * 2), Math.ceil(cell * 2));
       }
     }
 
-    const toPx = (val) => ((val + WORLD_HALF) / (WORLD_HALF * 2)) * size;
+    const toPx = (val) => ((val + viewHalf) / (viewHalf * 2)) * size;
 
     // Puentes arqueados de piedra
     ctx.fillStyle = '#cbd5e1';
     for (const br of mapData.bridges) {
-      const bw = Math.max(8, ((br.totalHalf || br.spanHalf) * 2 / (WORLD_HALF * 2)) * size);
+      const bw = Math.max(8, ((br.totalHalf || br.spanHalf) * 2 / (viewHalf * 2)) * size);
       ctx.fillRect(toPx(br.x) - bw * 0.5, toPx(br.z) - 2, bw, 4);
     }
 

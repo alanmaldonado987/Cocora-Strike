@@ -6,7 +6,7 @@
 //   cerca del régimen: hasta entonces no despega, y sin piloto cae (hasta `fallSpeed`).
 // - Entradas del piloto: moveZ avanza/retrocede, moveX gira (+ derecha: el rumbo baja, como en tierra), JUMP sube,
 //   CROUCH baja, SPRINT avance rápido. Sin teclas mantiene la altura y frena en el aire.
-// - Techo: `ceiling` m sobre el terreno. Borde del mapa: WORLD_HALF − 3. A menos de 5 m del suelo baja a 2,5 m/s
+// - Techo: `ceiling` m sobre el terreno. Borde del mapa: worldHalf del mapa − 3. A menos de 5 m del suelo baja a 2,5 m/s
 //   como mucho, para posarse sin daño.
 // - Choques: cabina y botalón (círculos, con su altura) contra casas y troncos; el rotor contra lo que haya a su
 //   altura (`ev.rotorStrike`). El suelo (y las azoteas) detiene la caída: `ev.landedSpeed` = velocidad del golpe.
@@ -111,8 +111,16 @@ export function stepHelicopter(veh, input, dt, map, ev) {
 
   // --- Mover
   const prevY = veh.y;
-  veh.x = clamp(veh.x + veh.vx * dt, -(WORLD_HALF - 3), WORLD_HALF - 3);
-  veh.z = clamp(veh.z + veh.vz * dt, -(WORLD_HALF - 3), WORLD_HALF - 3);
+  // Borde del mapa: el del mapa en juego (el Gran Malecón es más grande que el valle), como los carros
+  const lim = (map?.worldHalf ?? WORLD_HALF) - 3;
+  veh.x = clamp(veh.x + veh.vx * dt, -lim, lim);
+  veh.z = clamp(veh.z + veh.vz * dt, -lim, lim);
+  // Mapas con límite propio (Gran Malecón: no se pasa hacia la ciudad del fondo)
+  if (typeof map?.limitPosition === 'function') {
+    const p = map.limitPosition(veh.x, veh.z, 2);
+    veh.x = p.x;
+    veh.z = p.z;
+  }
   veh.y += veh.vy * dt;
   const terrain = map.getTerrainHeightAt ? map.getTerrainHeightAt(veh.x, veh.z) : map.getGroundHeightAt(veh.x, veh.z, veh.y);
   if (veh.y > terrain + f.ceiling) {
@@ -137,7 +145,8 @@ export function stepHelicopter(veh, input, dt, map, ev) {
   }
 
   // Agua honda bajo los patines: el motor se ahoga
-  if (veh.onGround && veh.engine && veh.y < WATER_LEVEL && getWaterDepthAt(map, veh.x, veh.z) > 0 && WATER_LEVEL - veh.y > t.wadeDepth) {
+  const waterTop = /** @type {any} */ (map).waterLevel ?? WATER_LEVEL;
+  if (veh.onGround && veh.engine && veh.y < waterTop && getWaterDepthAt(map, veh.x, veh.z) > 0 && waterTop - veh.y > t.wadeDepth) {
     veh.engine = false;
     ev.drowned = true;
   }

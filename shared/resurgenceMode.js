@@ -68,7 +68,7 @@ export function resurgenceWinner(score, deaths) {
  * @param {P[]} points
  * @param {{ x: number, z: number }[]} enemies
  * @param {{ x: number, z: number }[]} allies
- * @param {(point: P, enemy: { x: number, z: number }) => boolean} [hasLos] ¿el enemigo ve ese punto?
+ * @param {(point: P, enemy: { x: number, z: number }) => boolean} [hasLos] si el enemigo ve ese punto
  * @returns {P}
  */
 export function pickRespawnPoint(points, enemies, allies, hasLos = null) {

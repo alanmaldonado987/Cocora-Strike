@@ -402,16 +402,34 @@ export const skyMethods = {
     const sf = this.stormAtmosphereFactor;
     const cf = this.crashAtmosphereFactor;
 
-    this.scene.fog.color.copy(this.clearFogColor).lerp(this.crashFogColor, cf * 0.78).lerp(this.stormFogColor, sf);
-    this.scene.fog.density = 0.00155 + cf * 0.0068 + sf * sf * 0.025;
-    this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.78).lerp(this.stormSkyColor, sf);
+    const underNow = Boolean(this.isUnderwater);
+    if (this._wasUnderwater !== underNow) {
+      this._wasUnderwater = underNow;
+      this.syncSkyBodiesDayNight?.();
+    }
+    if (underNow) {
+      // Inmersión subacuática (Río Magdalena): agua turbia marrón-verdosa densa, nunca fondo blanco de cielo
+      this.scene.fog.color.set('#4c5038');
+      this.scene.fog.density = 0.044;
+      this.scene.background.set('#434832');
+    } else {
+      const isMal = Boolean(this.mapData?.maleconData);
+      const baseDens = (isMal ? 0.00095 : 0.00155) * (this.cloudFogMul ?? 1);
+      this.scene.fog.color.copy(this.clearFogColor).lerp(this.crashFogColor, cf * 0.78).lerp(this.stormFogColor, sf);
+      this.scene.fog.density = baseDens + cf * 0.0068 + sf * sf * 0.025;
+      this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.78).lerp(this.stormSkyColor, sf);
+    }
 
     if (this.hemiLight && this.sunLight) {
       this.hemiLight.color.copy(this.baseHemiSky).lerp(this.crashHemiSky, cf * 0.85);
       this.hemiLight.groundColor.copy(this.baseHemiGround).lerp(this.crashHemiGround, cf * 0.85);
       this.sunLight.color.copy(this.baseSunColor).lerp(this.crashSunColor, cf * 0.75);
-      this.hemiLight.intensity = 0.98 + cf * 0.14 - sf * 0.38;
-      this.sunLight.intensity = 1.48 - cf * 0.18 - sf * 0.78;
+      // Base de applyTimeOfDay (maleconLoader.js): día del Cocora 0.98/1.48, del Malecón 1.06/1.56, noche 0.45/0.42;
+      // la tormenta y el humo del helicóptero restan en proporción a esa base
+      const hemiBase = this.baseHemiIntensity ?? 0.98;
+      const sunBase = this.baseSunIntensity ?? 1.48;
+      this.hemiLight.intensity = hemiBase * (1 + (cf * 0.14 - sf * 0.38) / 0.98);
+      this.sunLight.intensity = sunBase * (1 - (cf * 0.18 + sf * 0.78) / 1.48);
     }
 
     if (this.crashAshParticles && hw) {

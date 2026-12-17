@@ -35,7 +35,11 @@ test('morir, subir a un vehículo, empezar y salir de la partida cortan el audio
   const elim = main.slice(main.indexOf('onPlayerEliminated(data)'), main.indexOf('onPlayerEliminated(data)') + 400);
   assert.match(elim, /audio\.cancelReload/);
   assert.ok((main.match(/audio\.stopPendingSfx/g) || []).length >= 3, 'empezar partida y los dos caminos de salida');
-  assert.match(read('player/vehicleDriving.js'), /boarding && !this\.seatIsArmed\?\.\(\)\) this\.audio\?\.cancelReload/);
+  // Al subir (boarding) a un asiento sin arma se corta la recarga: en una sola condición o dentro del bloque de subida
+  const driving = read('player/vehicleDriving.js');
+  const boardAt = driving.search(/if \(boarding( &&|\))/);
+  assert.ok(boardAt >= 0, 'rama de subida al vehículo');
+  assert.match(driving.slice(boardAt, boardAt + 700), /!this\.seatIsArmed\?\.\(\)\) this\.audio\?\.cancelReload/);
   // El disparo propio ya no corta la recarga desde el audio
   const eng = read('audio/sfxEngine.js');
   const own = eng.slice(eng.indexOf('_sfxOwnShot(weaponId) {'), eng.indexOf('_sfxOwnShot(weaponId) {') + 600);

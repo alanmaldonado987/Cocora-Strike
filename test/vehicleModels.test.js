@@ -3,6 +3,7 @@
 // comparten geometría.
 
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createVehicleModel, VEHICLE_MODEL_IDS, MESHY_VEHICLE_IDS } from '../client/js/world/vehicleModels.js';
@@ -238,7 +239,7 @@ test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ru
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
   for (const id of MESHY_VEHICLE_IDS) {
     const t = VEHICLE_TYPES[id];
-    const doc = await io.read(new URL(`../client/assets/models/vehicles/${id}.glb`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+    const doc = await io.read(fileURLToPath(new URL(`../client/assets/models/vehicles/${id}.glb`, import.meta.url)));
     const box = new THREE.Box3();
     const wheels = new Map();
     for (const node of doc.getRoot().listNodes().filter((n) => n.getMesh())) {

@@ -16,6 +16,7 @@
 import { SURFACE } from '../../config.js';
 import { createRNG } from '../../math.js';
 import { PUEBLO_ATOMICO_MODELS } from './puebloAtomico.data.js';
+import { addPropColliders, puebloProps } from './puebloProps.js';
 import {
   placeBoxes,
   scenarioGrids,
@@ -24,7 +25,7 @@ import {
   addBoundaryWalls,
   squareWalls,
   lootFromSpots,
-  assembleScenario
+  assembleScenario, scenarioStorm
 } from './scenarioBase.js';
 
 export { placeBoxes };
@@ -47,6 +48,9 @@ const ROWS = Object.freeze([
   { z: STREET_Z + 17, yaw: Math.PI }
 ]);
 const SLOT_X = Object.freeze([-60, -36, -12, 12, 36, 60]);
+/** Acera a cada lado de las calles y del callejón (m). */
+const WALK_W = 2;
+const LANE_WALK_W = 1.2;
 /** Jardín de cada lote: medio ancho (m) y hasta dónde llega por detrás de las hileras exteriores (|z|). */
 const LOT_HALF_W = 10;
 const LAWN_BACK_Z = 52;
@@ -120,10 +124,16 @@ function spawnRing() {
   return pts;
 }
 
-/** Superficie de una celda: calles y callejón empedrados; el resto, césped. */
+/** Medidas del suelo para dibujarlo (client/js/world/puebloGround.js): las mismas zonas que surfaceAtWorld. */
+export const PUEBLO_GROUND = Object.freeze({
+  streetZ: STREET_Z, streetW: STREET_W, laneW: LANE_W, walkW: WALK_W, laneWalkW: LANE_WALK_W,
+  slotX: SLOT_X, lotHalfW: LOT_HALF_W, lawnBackZ: LAWN_BACK_Z
+});
+
+/** Superficie de una celda: calles, callejón y aceras duras; jardines de césped; el resto, arena. */
 function surfaceAtWorld(x, z) {
-  for (const sz of [-STREET_Z, STREET_Z]) if (Math.abs(z - sz) <= STREET_W / 2 && Math.abs(x) <= PUEBLO_HALF) return SURFACE.TOWN_COBBLESTONE;
-  if (Math.abs(x) <= LANE_W / 2 && Math.abs(z) <= STREET_Z + STREET_W / 2) return SURFACE.TOWN_COBBLESTONE;
+  for (const sz of [-STREET_Z, STREET_Z]) if (Math.abs(z - sz) <= STREET_W / 2 + WALK_W && Math.abs(x) <= PUEBLO_HALF) return SURFACE.TOWN_COBBLESTONE;
+  if (Math.abs(x) <= LANE_W / 2 + LANE_WALK_W && Math.abs(z) <= STREET_Z + STREET_W / 2) return SURFACE.TOWN_COBBLESTONE;
   // Jardines: el lote de cada puesto (casa o patio), de la calle hasta el fondo; entre lotes y fuera, arena
   const inLot = SLOT_X.some((sx) => Math.abs(x - sx) <= LOT_HALF_W);
   const inRowBand = Math.abs(z) <= STREET_Z - STREET_W / 2 || (Math.abs(z) >= STREET_Z + STREET_W / 2 && Math.abs(z) <= LAWN_BACK_Z);
@@ -142,6 +152,15 @@ export function* generatePuebloAtomicoSteps(seed) {
   const scenarioPieces = layoutPieces();
   const ground = () => PUEBLO_GROUND_Y;
   addPieceColliders(idx, scenarioPieces, PUEBLO_ATOMICO_MODELS, ground, (m) => m.startsWith('building-type-'), 'Pueblo atómico');
+  // Patios, aceras, vehículos quietos y torres (puebloProps.js)
+  const lots = ROWS.flatMap((row, r) => SLOT_X.map((x, c) => ({ x, z: row.z, front: row.yaw === 0 ? 1 : -1, what: LAYOUT[r][c] })));
+  const props = puebloProps({
+    patios: lots.filter((l) => l.what === 'patio'),
+    houses: lots.filter((l) => l.what !== 'patio'),
+    streetZ: STREET_Z,
+    walkOut: STREET_W / 2 + WALK_W
+  });
+  addPropColliders(idx, props, PUEBLO_GROUND_Y);
   const H = PUEBLO_HALF;
   addBoundaryWalls(idx, squareWalls(H), PUEBLO_GROUND_Y);
   yield;
@@ -163,13 +182,19 @@ export function* generatePuebloAtomicoSteps(seed) {
   const lootSpawns = lootFromSpots(spots, rng, ground);
 
   const map = assembleScenario({ seed, ...grids, getTerrainHeightAt: ground, ...idx, lootSpawns });
+  const playBounds = { minX: -H, maxX: H, minZ: -H, maxZ: H };
   return Object.assign(map, {
-    playBounds: { minX: -H, maxX: H, minZ: -H, maxZ: H },
+    playBounds,
+    ...scenarioStorm(playBounds),
     groundHalf: PUEBLO_GROUND_HALF,
+    // El suelo lo dibuja puebloGround.js (zonas con borde limpio), no el terreno del valle
+    drawGround: false,
+    groundStyle: 'pueblo',
     // Paisaje, cielo y niebla del cliente (horizonLandscape.js, mapAtmosphere.js): pueblo en el desierto
     biome: 'desert',
     spawnPoints: spawnRing(),
     teamBases: { A: { x: 0, z: -66 }, B: { x: 0, z: 66 } },
-    scenarioPieces
+    scenarioPieces,
+    scenarioProps: props
   });
 }

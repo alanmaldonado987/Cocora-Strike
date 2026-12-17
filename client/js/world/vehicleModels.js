@@ -13,7 +13,9 @@
 //   parts.occluders   — mallas que agarran las manos (aro, puños, empuñaduras): tapan los dedos en primera persona
 // Los materiales pasan por `configureVehicleModels({ makeMat, markShared })` (el juego usa sus materiales toon).
 import * as THREE from 'three';
-import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { VEHICLE_TYPES, CIVIL_VEHICLE_IDS } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 import { configureVehicleAmmo, addTruckLauncher, addHeliWeapons, createTankMuzzle, partsMesh } from './vehicleAmmo.js';
@@ -22,12 +24,60 @@ import { addTracks } from './vehicleTracks.js';
 import { CABINS, cabinGeometry, cabinGlassGeometry, heliPanelGeometry } from './vehicleCabins.js';
 
 
-export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird']);
+export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird', ...CIVIL_VEHICLE_IDS]);
 /**
  * Vehículos con carrocería de Meshy (client/assets/models/vehicles/<id>.glb, tools/import_meshy_vehicle.mjs): la
  * plantilla `vehicle_<id>` de cocoraAssets (COCORA_MODELS). Sin ella (pruebas en Node) se dibujan como el Hummer.
  */
 export const MESHY_VEHICLE_IDS = Object.freeze(['humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar']);
+
+const _civilGlbTemplates = new Map();
+let _civilPreloadPromise = null;
+const _civilReadyListeners = new Set();
+
+/** Suscribe un callback que se dispara cuando los 8 GLB civiles de Meshy terminan de cargar. */
+export function onCivilVehicleModelsReady(cb) {
+  _civilReadyListeners.add(cb);
+  if (_civilGlbTemplates.size > 0) cb();
+  return () => _civilReadyListeners.delete(cb);
+}
+
+/** Precarga en paralelo los 8 vehículos civiles GLB generados con Meshy desde /assets/models/vehicles/. */
+export function preloadCivilVehicleModels() {
+  if (_civilPreloadPromise) return _civilPreloadPromise;
+  _civilPreloadPromise = (async () => {
+    // Esperar a que el decodificador WASM meshopt esté listo antes de cargar los GLB comprimidos
+    if (MeshoptDecoder?.ready) await MeshoptDecoder.ready;
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    await Promise.all(
+      CIVIL_VEHICLE_IDS.map(async (id) => {
+        try {
+          const gltf = await loader.loadAsync(`/assets/models/vehicles/${id}.glb`);
+          gltf.scene.traverse((o) => {
+            if (o.isMesh) {
+              o.castShadow = true;
+              o.receiveShadow = true;
+              if (o.geometry) markShared(o.geometry);
+              if (o.material) {
+                const mats = Array.isArray(o.material) ? o.material : [o.material];
+                // (de dos caras, como viene: por fuera se ve igual que el modelo; quien va adentro en primera
+                // persona la ve de una sola cara, vehicles.js setInteriorView)
+                for (const m of mats) markShared(m);
+              }
+            }
+          });
+          _civilGlbTemplates.set(id, gltf.scene);
+          // Invalidar plantilla previa si se había creado antes de terminar la precarga
+          _templates.delete(id);
+        } catch (err) {
+          console.warn(`[vehicleModels] GLB civil ${id} no disponible:`, err?.message || err);
+        }
+      })
+    );
+    for (const cb of _civilReadyListeners) cb();
+  })();
+  return _civilPreloadPromise;
+}
 
 let makeMat = (m) => m;
 let markShared = () => {};
@@ -654,6 +704,185 @@ function buildBicycle() {
   return root;
 }
 
+const CIVIL_CAR_PALETTES = {
+  taxi_co: { body: '#facc15', accent: '#111827', roofSign: true },
+  spark_gt: { body: '#1d4ed8', accent: '#1e293b', roofSign: false },
+  tesla_m3: { body: '#f1f5f9', accent: '#0f172a', roofSign: false },
+  suzuki_swift: { body: '#dc2626', accent: '#18181b', roofSign: false }
+};
+
+const CIVIL_MOTO_PALETTES = {
+  akt_nkd: { body: '#18181b', accent: '#94a3b8' },
+  suzuki_gixxer: { body: '#1d4ed8', accent: '#0f172a' },
+  suzuki_gsxr: { body: '#0284c7', accent: '#eab308' },
+  bajaj_boxer: { body: '#7f1d1d', accent: '#cbd5e1' }
+};
+
+/** Construye un carro civil colombiano (GLB de Meshy + ruedas articuladas + puertas abatibles door_left/door_right + volante). */
+function buildCivilCar(typeId) {
+  const t = VEHICLE_TYPES[typeId];
+  const pal = CIVIL_CAR_PALETTES[typeId] || CIVIL_CAR_PALETTES.taxi_co;
+  const root = new THREE.Group();
+  const bodyMat = mat(`civil_${typeId}_body`, pal.body, { roughness: 0.42, metalness: 0.28 });
+  const dark = mat('dark', '#2a2c28');
+  const glass = mat('glass', '#3b4f5c', { roughness: 0.15, metalness: 0.4, opacity: 0.34 });
+
+  const glb = _civilGlbTemplates.get(typeId);
+  if (glb) {
+    const shell = glb.clone(true);
+    shell.name = 'meshy_chassis';
+    // Los GLB de Meshy vienen mirando a -Z; rotar 180° en Y para alinear el frente visual con +Z físico
+    shell.rotation.y = Math.PI;
+    root.add(shell);
+  } else {
+    // Respaldo exacto en escala real para pruebas Node/headless antes de cargar GLB
+    const lowH = t.height * 0.46;
+    const cabH = t.height * 0.38;
+    box(root, t.width * 0.96, lowH, t.length * 0.96, 0, t.wheels[0].r + lowH * 0.42, 0, bodyMat);
+    box(root, t.width * 0.86, cabH, t.length * 0.54, 0, t.wheels[0].r + lowH * 0.84 + cabH * 0.5, -t.length * 0.04, glass);
+    if (pal.roofSign) {
+      box(root, 0.46, 0.14, 0.22, 0, t.height - 0.07, 0.08, mat('taxi_sign', '#fde047', { emissive: new THREE.Color('#ca8a04') }));
+    }
+  }
+
+  // Puertas laterales abatibles (pivote en la bisagra delantera, eje Y) para abrir al subir/bajar.
+  // Cuando el GLB de Meshy está cargado, la hoja solo aparece al abrirse para no tapar la textura original de la puerta.
+  const doorLen = Math.min(0.95, t.length * 0.24);
+  const doorH = Math.min(0.56, t.height * 0.36);
+  const doorY = t.wheels[0].r + doorH * 0.62;
+  const hingeZ = 0.52;
+  const halfW = t.width * 0.5 - 0.04;
+
+  const doorLeft = new THREE.Group();
+  doorLeft.name = 'door_left';
+  doorLeft.position.set(halfW, doorY, hingeZ);
+  doorLeft.userData.onlyWhenOpen = Boolean(glb);
+  if (glb) doorLeft.visible = false;
+  box(doorLeft, 0.045, doorH, doorLen, 0, 0, -doorLen * 0.5, bodyMat);
+  root.add(doorLeft);
+
+  const doorRight = new THREE.Group();
+  doorRight.name = 'door_right';
+  doorRight.position.set(-halfW, doorY, hingeZ);
+  doorRight.userData.onlyWhenOpen = Boolean(glb);
+  if (glb) doorRight.visible = false;
+  box(doorRight, 0.045, doorH, doorLen, 0, 0, -doorLen * 0.5, bodyMat);
+  root.add(doorRight);
+
+  // Interior (el GLB de Meshy es una cáscara: desde adentro se veía su cara de adentro, opaca), vehicleCabins.js:
+  // - siempre: los asientos (quedan dentro de la carrocería);
+  // - solo quien va adentro en primera persona (vehicles.js setInteriorView): puertas, parales, techo y vidrios. Son
+  //   cajas rectas y por fuera se salían de la carrocería redondeada (el carro se veía como una furgoneta)
+  const cabin = glb ? CABINS[typeId] : null;
+  if (cabin) {
+    // Por fuera solo se ven los asientos por las ventanas (el tablero asomaba por el capó)
+    const lite = new THREE.Group();
+    lite.name = 'cabinLite';
+    const seatMat = mat('seat', '#3a3528');
+    for (const st of t.seats) {
+      box(lite, 0.5, 0.12, 0.5, st.x, st.y - 0.08, st.z - 0.04, seatMat);
+      box(lite, 0.5, 0.58, 0.1, st.x, st.y + 0.22, st.z - 0.36, seatMat, -0.14);
+    }
+    root.add(lite);
+    const inside = new THREE.Group();
+    inside.name = 'cabinInterior';
+    inside.visible = false;
+    inside.add(partsMesh(`cabin_${typeId}`, () => cabinGeometry(cabin, t), 'cabin'));
+    const g = cabinGlassGeometry(cabin);
+    if (g) {
+      markShared(g);
+      const glassMesh = new THREE.Mesh(g, mat('glass', '#3b4f5c', { roughness: 0.15, metalness: 0.4, opacity: 0.32 }));
+      glassMesh.name = 'cabinGlass';
+      inside.add(glassMesh);
+    }
+    root.add(inside);
+  } else if (glb) {
+    const seatMat = mat('seat', '#3a3528');
+    for (const s of t.seats) {
+      box(root, 0.5, 0.12, 0.5, s.x, s.y - 0.08, s.z - 0.04, seatMat);
+      box(root, 0.5, 0.58, 0.1, s.x, s.y + 0.22, s.z - 0.36, seatMat, -0.14);
+    }
+  }
+
+  // Volante calibrado (misma geometría/gripFrame que el Hummer) para que las manos sigan el aro al girar
+  const drv = t.seats[0];
+  const tilt = new THREE.Group();
+  tilt.position.set(drv.x, drv.y + 0.38, drv.z + 0.41);
+  tilt.rotation.x = 0.5;
+  root.add(tilt);
+  const sw = new THREE.Group();
+  sw.name = 'steerwheel';
+  tilt.add(sw);
+  const ringG = new THREE.TorusGeometry(WHEEL_RIM_R, 0.018, 8, 24);
+  markShared(ringG);
+  const ring = new THREE.Mesh(ringG, dark);
+  ring.userData.handOccluder = true; // el aro tapa los dedos en primera persona
+  sw.add(ring);
+  for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+    const hand = pivotAt(tilt, `wheelHand_${side}`, 0, 0, 0);
+    gripFrame(grip(hand, `grip_${side}`, s * WHEEL_RIM_R, 0, 0), [-s * 0.35, 0, 1], [0, 1, 0]);
+  }
+
+  // 4 pivotes de ruedas articuladas (si el GLB ya trae sus ruedas texturizadas, evitar duplicar cilindros superpuestos)
+  t.wheels.forEach((w, i) => {
+    const parent = w.z > 0 ? pivotAt(root, `steer_${i}`, w.x, 0, w.z) : root;
+    const lx = w.z > 0 ? 0 : w.x;
+    const lz = w.z > 0 ? 0 : w.z;
+    if (glb) {
+      pivotAt(parent, `wheel_${i}`, lx, w.r, lz);
+    } else {
+      wheel(parent, lx, lz, w.r, 0.22, 'car', `wheel_${i}`);
+    }
+  });
+  return root;
+}
+
+/** Construye una moto civil colombiana (GLB de Meshy + pivotes de ruedas y dirección delantera/manubrio). */
+function buildCivilMoto(typeId) {
+  const t = VEHICLE_TYPES[typeId];
+  const pal = CIVIL_MOTO_PALETTES[typeId] || CIVIL_MOTO_PALETTES.akt_nkd;
+  const root = new THREE.Group();
+  const bodyMat = mat(`civil_${typeId}_body`, pal.body, { roughness: 0.42, metalness: 0.32 });
+  const dark = mat('dark', '#2a2c28');
+  const [front, rear] = t.wheels;
+
+  const glb = _civilGlbTemplates.get(typeId);
+  if (glb) {
+    const shell = glb.clone(true);
+    shell.name = 'meshy_chassis';
+    // Los GLB de Meshy vienen mirando a -Z; rotar 180° en Y para alinear el frente visual con +Z físico
+    shell.rotation.y = Math.PI;
+    root.add(shell);
+  } else {
+    box(root, t.width * 0.42, t.height * 0.42, t.length * 0.62, 0, rear.r + t.height * 0.22, 0, bodyMat);
+    box(root, t.width * 0.36, 0.14, 0.72, 0, t.seats[0].y - 0.06, -0.18, dark);
+  }
+
+  const pivot = pivotAt(root, 'steer_0', 0, 0, front.z);
+  // Puños: medidos sobre el GLB (t.bar, z del vehículo → marco del pivote de la dirección) o los de siempre
+  const bar = glb ? t.bar : null;
+  const barY = bar ? bar.y : t.height - 0.08;
+  const barZ = bar ? bar.z - front.z : -0.18;
+  const halfBar = bar ? bar.half + 0.06 : t.width * 0.46;
+  if (glb) {
+    pivotAt(root, 'wheel_1', 0, rear.r, rear.z);
+    pivotAt(pivot, 'wheel_0', 0, front.r, 0);
+    // Agarres calibrados en el manillar para la pose horcajadas y puño del acelerador
+    for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+      const gx = halfBar - 0.06;
+      const holder = s < 0 ? pivotAt(pivot, 'throttle', -gx, barY, barZ) : pivotAt(pivot, `gripPivot_${side}`, gx, barY, barZ);
+      gripFrame(grip(holder, `grip_${side}`, 0, 0, 0), [0, -0.3, 1], [-s, 0, 0]);
+    }
+  } else {
+    wheel(root, 0, rear.z, rear.r, 0.12, 'knobby', 'wheel_1');
+    wheel(pivot, 0, 0, front.r, 0.11, 'knobby', 'wheel_0');
+    const bar = tube(pivot, [-halfBar, barY, barZ], [halfBar, barY, barZ], 0.015, dark);
+    bar.userData.handOccluder = true; // el manubrio tapa los dedos en primera persona
+    handlebarGrips(pivot, halfBar, barY, barZ, 0.02, true, false);
+  }
+  return root;
+}
+
 const BUILDERS = {
   hummer: () => buildHummer(),
   moto: buildMoto,
@@ -673,7 +902,15 @@ const BUILDERS = {
     root.add(partsMesh('heliPanel', heliPanelGeometry));
     rigMounts(root, VEHICLE_TYPES.littlebird);
     return root;
-  }
+  },
+  taxi_co: () => buildCivilCar('taxi_co'),
+  spark_gt: () => buildCivilCar('spark_gt'),
+  tesla_m3: () => buildCivilCar('tesla_m3'),
+  suzuki_swift: () => buildCivilCar('suzuki_swift'),
+  akt_nkd: () => buildCivilMoto('akt_nkd'),
+  suzuki_gixxer: () => buildCivilMoto('suzuki_gixxer'),
+  suzuki_gsxr: () => buildCivilMoto('suzuki_gsxr'),
+  bajaj_boxer: () => buildCivilMoto('bajaj_boxer')
 };
 const _templates = new Map();
 
@@ -706,12 +943,16 @@ export function createVehicleModel(type) {
   let rotorBlur = null;
   const controls = {};
   const occluders = [];
+  let doorLeft = null;
+  let doorRight = null;
   m.traverse((o) => {
     // Las manos del artillero se enlazan en cada copia (clone pasa userData por JSON: no guarda objetos)
     if (o.userData.hasHands) o.userData.hands = { right: o.getObjectByName('turret_grip_R'), left: o.getObjectByName('turret_grip_L') };
     if (o.name === 'mainRotor') mainRotor = o;
     else if (o.name === 'tailRotor') tailRotor = o;
     else if (o.name === 'rotorBlur') rotorBlur = o;
+    else if (o.name === 'door_left') doorLeft = o;
+    else if (o.name === 'door_right') doorRight = o;
     if (o.name.startsWith('wheel_')) wheels.push(o);
     else if (o.name.startsWith('steer_')) steerPivots.push(o);
     else if (o.name === 'steerwheel') steeringWheel = o;
@@ -720,16 +961,19 @@ export function createVehicleModel(type) {
     else if (CONTROL_NAMES[o.name]) controls[CONTROL_NAMES[o.name]] = o;
     if (o.isMesh && o.userData.handOccluder) occluders.push(o);
   });
+  const isCar = type === 'hummer' || VEHICLE_TYPES[type]?.category === 'car';
   m.userData.parts = {
     wheels,
     steerPivots,
-    handlebar: steeringWheel || VEHICLE_TYPES[type]?.flight ? null : steerPivots[0] || null,
+    handlebar: steeringWheel || isCar || VEHICLE_TYPES[type]?.flight ? null : steerPivots[0] || null,
     steeringWheel,
     grips,
     // Mandos que se mueven (applyVehicleControls) y las piezas que agarran las manos (aro, puños, palancas): el viewmodel
     // las repite solo en profundidad para que tapen los dedos que pasan por detrás
     controls,
     occluders,
+    doorLeft,
+    doorRight,
     mainRotor,
     tailRotor,
     rotorBlur,

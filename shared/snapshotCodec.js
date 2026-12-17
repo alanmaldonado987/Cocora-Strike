@@ -47,7 +47,7 @@ export const WILDLIFE_INTEREST_RADIUS = 140;
 export const PLAYER_HOT_FIELDS = Object.freeze([
   'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'state', 'moveMode', 'alive', 'hp', 'onGround', 'animWalk',
   'isSliding', 'isCrouching', 'isSwimming', 'equipped', 'mag', 'lastSeq', 'cabinProgress', 'reloading',
-  'isHealing', 'breath', 'kills', 'ads'
+  'isHealing', 'breath', 'kills', 'ads', 'cover'
 ]);
 /** Campos que cambian rara vez (se envían al cambiar o en fotograma clave). */
 export const PLAYER_COLD_FIELDS = Object.freeze([

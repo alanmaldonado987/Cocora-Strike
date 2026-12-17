@@ -43,6 +43,7 @@ import { applyRecoilShot } from '/shared/recoil.js';
 import { shotSpread } from '/shared/spread.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { claimShotVisual, muzzleSmokeOrigin } from './muzzleProject.js';
+import { coverEyeFor } from './coverPose.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
@@ -55,6 +56,7 @@ const _fireCamDir = new THREE.Vector3();
 const _fireAimDir = new THREE.Vector3();
 const _fireCamOrigin = new THREE.Vector3();
 const _fireShotOrigin = new THREE.Vector3();
+const _fireCoverEye = { eye: null, dx: 0, dz: 0 };
 const _fireEye = new THREE.Vector3();
 const _fireTmp = new THREE.Vector3();
 const _fireAimPoint = new THREE.Vector3();
@@ -523,6 +525,11 @@ export const weaponMethods = {
       ? PLAYER_CROUCH_EYE_HEIGHT
       : PLAYER_EYE_HEIGHT;
     _fireShotOrigin.set(camX, camY + eyeH, camZ);
+    // Cobertura (shared/physics/cover.js): los ojos por encima del obstáculo o fuera de la esquina, como los valida el servidor
+    const coverEye = coverEyeFor(this, _fireCoverEye);
+    if (coverEye.eye !== null) _fireShotOrigin.y = camY + coverEye.eye;
+    _fireShotOrigin.x += coverEye.dx;
+    _fireShotOrigin.z += coverEye.dz;
     _fireAimDir.copy(_fireCamDir);
     // M2 emplazada por el alza: la bala sale del ojo tras el alza (la cámara), así va adonde marca la mira
     const mounted = this.isMountFp?.() === true;

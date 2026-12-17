@@ -245,7 +245,7 @@ export function selectCarryPose(s) {
   if (prone) return m === 'prone_crawl' && speed > 0.1 ? 'crawl' : 'prone';
   if (s.seated) return s.ads || s.firing ? 'aim' : 'ready';
   if (s.sliding || m === 'slide') return 'slide';
-  if (m === 'jump' || m === 'fall' || m === 'vault') return 'jump';
+  if (m === 'jump' || m === 'fall' || m === 'vault' || m === 'vault_climb' || m === 'vault_hood' || m === 'vault_window') return 'jump';
   if (m === 'sprint' && speed > 3.2 && !s.ads) return 'sprint';
   if (s.reloading) return 'reload';
   if (s.ads || s.firing) return 'aim';

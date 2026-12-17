@@ -43,6 +43,26 @@ export const CABINS = Object.freeze({
   humvee_torreta: {
     x: 0.9, floorY: 0.45, sillY: 1.27, roofY: 1.82, dash: { y: 1.29, z: 0.725, depth: 0.12 }, pillars: [], paint: '#4c4c45'
   },
+  // Carros civiles de Meshy (taxi, Spark, Tesla, Swift): cabina cerrada con vidrios, medida desde el puesto del conductor
+  // sobre cada carrocería (techo, parabrisas, puertas y vidrio de atrás)
+  taxi_co: {
+    x: 0.68, floorY: 0.17, sillY: 0.82, roofY: 1.26, backZ: -1.5, shield: { y0: 0.84, z0: 1.18, y1: 1.25, z1: 0.42 },
+    dash: { y: 0.82, z: 1.05, depth: 0.32 }, pillars: [-0.25], floor: true, doors: true, glass: true, paint: '#2b2d31'
+  },
+  spark_gt: {
+    x: 0.65, floorY: 0.18, sillY: 0.94, roofY: 1.4, backZ: -1.58, shield: { y0: 0.96, z0: 1.08, y1: 1.39, z1: 0.27 },
+    dash: { y: 0.93, z: 0.98, depth: 0.3 }, pillars: [-0.25], floor: true, doors: true, glass: true, paint: '#2b2d31'
+  },
+  // (techo y borde del parabrisas por dentro de la carrocería: el techo del modelo baja de 1.44 a 1.31 m entre z -0.4 y
+  // 0.4, y el conductor ve a 1.17 m; más arriba quedaba fuera del casco y se veía una franja clara/oscura)
+  tesla_m3: {
+    x: 0.76, floorY: 0.29, sillY: 0.94, roofY: 1.36, backZ: -1.48, shield: { y0: 0.96, z0: 1.08, y1: 1.32, z1: 0.33 },
+    dash: { y: 0.94, z: 0.96, depth: 0.32 }, pillars: [-0.31], floor: true, doors: true, glass: true, paint: '#2b2d31'
+  },
+  suzuki_swift: {
+    x: 0.7, floorY: 0.22, sillY: 0.94, roofY: 1.45, backZ: -1.58, shield: { y0: 0.95, z0: 1.08, y1: 1.43, z1: 0.33 },
+    dash: { y: 0.93, z: 0.98, depth: 0.3 }, pillars: [-0.27], floor: true, doors: true, glass: true, paint: '#2b2d31'
+  },
   // Abierto: tablero y piso
   buggy_militar: {
     x: 0.6, floorY: 0.36, dash: { y: 1.12, z: 0.8, depth: 0.14 }, floor: true, pillars: [], paint: '#2c2c28',

@@ -14,7 +14,8 @@ import {
   WORLD_HALF,
   createRNG,
   isSwimmingAt,
-  getWaterDepthAt
+  getWaterDepthAt,
+  isScenarioMapId
 } from '../../shared/mapData.js';
 import {
   TEAMS,
@@ -81,18 +82,34 @@ const MAX_TEAM_BOTS = 14;
  */
 export function findTeamBases(map, rng, zone) {
   const dry = (x, z) => {
-    if (Math.abs(x) > WORLD_HALF - 25 || Math.abs(z) > WORLD_HALF - 25) return false;
+    if (Math.abs(x) > (map.worldHalf ?? WORLD_HALF) - 25 || Math.abs(z) > (map.worldHalf ?? WORLD_HALF) - 25) return false;
+    // Gran Malecón: dentro del lado ciudad (limitPosition no la mueve)
+    const lim = map.limitPosition?.(x, z, 6);
+    if (lim && (lim.x !== x || lim.z !== z)) return false;
     const y = map.getGroundHeightAt(x, z);
     return !isSwimmingAt(map, x, y, z) && getWaterDepthAt(map, x, z) < 0.3;
   };
+  const corridor = corridorFrame(map);
   let best = null;
   for (let i = 0; i < 60; i++) {
-    // Mapa completo: el centro va cerca del medio del valle para que las bases (muy separadas) quepan
-    const r = zone.fullMap ? rng() * 40 : i < 40 ? 30 + rng() * 110 : rng() * 200;
-    const a = rng() * Math.PI * 2;
-    const cx = Math.cos(a) * r;
-    const cz = Math.sin(a) * r;
-    const dir = rng() * Math.PI * 2;
+    let cx;
+    let cz;
+    let dir;
+    if (corridor) {
+      // Gran Malecón (largo y angosto, en diagonal): las bases van a lo largo del río, sobre el malecón
+      const room = Math.max(0, corridor.halfLen - zone.baseDistance / 2 - 20);
+      const u = corridor.cx + (rng() * 2 - 1) * (zone.fullMap ? Math.min(room, 40) : room);
+      const v = 5 + rng() * 100;
+      ({ x: cx, z: cz } = corridorToWorld(u, v));
+      dir = Math.PI / 4 + (rng() - 0.5) * 0.3;
+    } else {
+      // Mapa completo: el centro va cerca del medio del valle para que las bases (muy separadas) quepan
+      const r = zone.fullMap ? rng() * 40 : i < 40 ? 30 + rng() * 110 : rng() * 200;
+      const a = rng() * Math.PI * 2;
+      cx = Math.cos(a) * r;
+      cz = Math.sin(a) * r;
+      dir = rng() * Math.PI * 2;
+    }
     const hx = (Math.cos(dir) * zone.baseDistance) / 2;
     const hz = (Math.sin(dir) * zone.baseDistance) / 2;
     const A = { x: cx + hx, z: cz + hz };
@@ -103,11 +120,42 @@ export function findTeamBases(map, rng, zone) {
     if (!best || dy < best.dy) best = { dy, center: { x: cx, z: cz }, A, B };
     if (dy < 6) break;
   }
+  if (!best && corridor) {
+    // Sobre el malecón, a lo largo del río (nunca en el agua del respaldo de abajo)
+    const h = Math.min(zone.baseDistance / 2, corridor.halfLen - 20);
+    best = { dy: 0, center: corridorToWorld(corridor.cx, 40), A: corridorToWorld(corridor.cx + h, 40), B: corridorToWorld(corridor.cx - h, 40) };
+  }
   if (!best) {
     const h = zone.baseDistance / 2;
     best = { dy: 0, center: { x: 0, z: 0 }, A: { x: h, z: 0 }, B: { x: -h, z: 0 } };
   }
   return { center: best.center, A: best.A, B: best.B };
+}
+
+/** Del marco del corredor del Gran Malecón (cx a lo largo del río, cz hacia la ciudad) al mundo. */
+function corridorToWorld(cx, cz) {
+  return { x: (cx - cz) * Math.SQRT1_2, z: (cx + cz) * Math.SQRT1_2 };
+}
+
+/** Medio y media longitud del corredor del Gran Malecón (de su zona de inicio), o null en el Cocora. */
+function corridorFrame(map) {
+  const s = map.maleconData && map.limitPosition && map.stormStart;
+  if (!s) return null;
+  return { cx: (s.x + s.z) * Math.SQRT1_2, halfLen: Math.max(60, s.radius - 120) };
+}
+
+/**
+ * Tamaño de zona de Equipos para el mapa en juego: «Mapa completo» en el Gran Malecón cubre todo el corredor (su zona
+ * de inicio) con las bases repartidas a lo largo del río; en el Cocora y el resto de tamaños, el de ZONE_SIZES.
+ * @param {any} map
+ * @param {{ baseDistance: number, radius: number, fullMap?: boolean }} zone
+ */
+export function teamZoneForMap(map, zone) {
+  // Escenario pequeño: la zona lo cubre entero sea cual sea el tamaño elegido
+  if (isScenarioMapId(map.mapId)) return { ...zone, radius: map.stormStart.radius };
+  const corridor = corridorFrame(map);
+  if (!zone?.fullMap || !corridor) return zone;
+  return { ...zone, radius: map.stormStart.radius, baseDistance: Math.round(corridor.halfLen * 0.9) };
 }
 
 /**
@@ -182,9 +230,13 @@ export const teamsMethods = {
     this.beginMatchMap();
     this.plane = null;
 
-    const zone = ZONE_SIZES[cfg.zone];
+    const zone = teamZoneForMap(this.map, ZONE_SIZES[cfg.zone]);
     const rng = createRNG(this.seed + 131);
-    const bases = findTeamBases(this.map, rng, zone);
+    // Escenario pequeño: sus propias bases, en lados opuestos
+    const own = this.map.teamBases;
+    const bases = own
+      ? { A: own.A, B: own.B, center: { x: (own.A.x + own.B.x) / 2, z: (own.A.z + own.B.z) / 2 } }
+      : findTeamBases(this.map, rng, zone);
     this.teamMatch = {
       config: cfg,
       bases,
@@ -248,9 +300,10 @@ export const teamsMethods = {
   placeTeamsAtBases(bases, after) {
     for (const t of TEAM_IDS) {
       const members = Array.from(this.players.values()).filter((p) => p.team === t && !p.isDummy && !p.leftMatch);
-      const slots = teamSpawnSlots(bases[t], bases[t === 'A' ? 'B' : 'A'], members.length);
+      // (el Carguero trae sus puestos: las filas caerían en las escotillas y las máquinas de la proa)
+      const slots = this.map.teamSlots?.[t] ?? teamSpawnSlots(bases[t], bases[t === 'A' ? 'B' : 'A'], members.length);
       members.forEach((p, i) => {
-        this.resetForTeamRound(p, slots[i]);
+        this.resetForTeamRound(p, slots[i % slots.length]);
         after?.(p);
       });
     }
@@ -264,6 +317,8 @@ export const teamsMethods = {
       matchId: this.nextMatchId(),
       seed: this.seed,
       mapId: this.mapId,
+      timeOfDay: this.timeOfDay,
+      cloudiness: this.cloudiness || 'auto',
       plane: this.plane,
       storm: this.storm,
       ...this.serializeWorldState(),
@@ -324,14 +379,15 @@ export const teamsMethods = {
     const tm = this.teamMatch;
     const cfg = tm.config;
     tm.round += 1;
+    this.resetMatchInteractState();
     tm.roundState = TEAM_ROUND_STATE.FIGHTING;
     tm.lastRoundWinner = null;
     const now = Date.now();
     tm.roundEndsAt = cfg.roundTimeSec > 0 ? now + cfg.roundTimeSec * 1000 : 0;
     // Como en Battle Royale: el avión cruza por encima de la zona de combate y cada uno salta cuando quiere
     // (el reloj de la ronda descuenta el vuelo y la caída)
-    this.plane = cfg.planeDrop
-      ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: Math.min(tm.zone.radius + 45, WORLD_HALF + 30) })
+    this.plane = cfg.planeDrop && !isScenarioMapId(this.map?.mapId)
+      ? this.createMatchPlane(tm.roundRng, { x: tm.bases.center.x, z: tm.bases.center.z, half: Math.min(tm.zone.radius + 45, (this.map?.worldHalf ?? WORLD_HALF) + 30) })
       : null;
     if (this.plane && tm.roundEndsAt) tm.roundEndsAt += Math.round((this.plane.maxDuration + PLANE_LANDING_SEC) * 1000);
 
@@ -346,7 +402,8 @@ export const teamsMethods = {
     this.wildlife.clear();
     if (cfg.loot) {
       this.spawnInitialLoot(); // botín al azar en cada ronda
-      this.spawnZoneLoot(tm.bases.center, tm.zone.radius);
+      // En un escenario, solo sus lugares fijos: los puntos al azar caían dentro de casas y contenedores
+      if (!isScenarioMapId(this.map?.mapId)) this.spawnZoneLoot(tm.bases.center, tm.zone.radius);
       this.filterTeamLoot();
     }
     if (cfg.wildlife) this.spawnInitialWildlife(tm.roundRng);

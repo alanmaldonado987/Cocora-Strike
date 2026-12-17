@@ -16,7 +16,7 @@ import {
 import { positionAt, resolveRewindTime, vehiclePoseAt } from './lagCompensation.js';
 import { rayHitsVehicle } from './vehicles.js';
 import { VEHICLE_TYPES, seatCanShoot } from '../../shared/vehicles.js';
-import { rayHitsBody, hitboxPoseOf, zoneDamageMult } from '../../shared/hitbox.js';
+import { rayHitsBody, hitboxPoseOf, coverBodyDrop, zoneDamageMult } from '../../shared/hitbox.js';
 import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
@@ -24,6 +24,7 @@ import { absorbWithArmor } from '../../shared/armor.js';
 import { absorbWithShield, shieldCovers, shieldCoversZone, shieldPoseOf, shieldStopsSource, shieldWearOf } from '../../shared/shield.js';
 import { shotSpread } from '../../shared/spread.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
+import { coverPeekPart } from '../../shared/physics/cover.js';
 
 // Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
 const _bulletPath = createBulletPath();
@@ -33,6 +34,8 @@ const _vehPose = { type: '', x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };
 const _body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
 /** El machete es un tajo, no un punto: da con esto (m) de más alrededor del cuerpo. */
 const MELEE_REACH_M = 0.22;
+const _peekPart = { dx: 0, dz: 0, minY: 0, maxY: 0, r: 0 };
+const _coverEye = { dx: 0, dz: 0, minY: 0, maxY: 0, r: 0 };
 /** Los bots apuntan sin compensar la caída de la bala: tiro recto (sin velocidad de boca). */
 const _botStraightSpec = { range: 0 };
 
@@ -169,6 +172,12 @@ export const combatMethods = {
 
     const eyeH = this.getParticipantEyeHeight(shooter);
     const expectedOrigin = { x: shooter.x, y: shooter.y + eyeH, z: shooter.z };
+    // Asomado por una esquina: los ojos están fuera del borde (shared/physics/cover.js)
+    const peekEye = coverPeekPart(shooter, _coverEye);
+    if (peekEye) {
+      expectedOrigin.x += peekEye.dx;
+      expectedOrigin.z += peekEye.dz;
+    }
     const originDist = Math.hypot(
       (rawOrigin.x ?? expectedOrigin.x) - expectedOrigin.x,
       (rawOrigin.y ?? expectedOrigin.y) - expectedOrigin.y,
@@ -447,6 +456,21 @@ export const combatMethods = {
           if (win && !win.broken) {
             this.shatterWindow(win);
           }
+        } else if (worldHit.collider.tag === 'malecon_tree' && worldHit.collider.meta?.treeId !== undefined) {
+          const isMelee = Boolean(wSpec.melee || weaponId === 'fists' || weaponId === 'machete' || weaponId === 'knife');
+          const treeDmg = isMelee
+            ? Math.max(48, Math.round(wSpec.damage * 1.45))
+            : Math.max(10, Math.round(wSpec.damage * damageMult * 0.85));
+          this.damageMaleconTree?.(
+            worldHit.collider.meta.treeId,
+            treeDmg,
+            endPoint.x,
+            endPoint.y,
+            endPoint.z,
+            dir.x,
+            dir.z,
+            isMelee ? 'melee' : 'bullet'
+          );
         }
         // Muros de las casas destructibles ('house_chunk'): las balas solo dejan agujeros (los dibuja el cliente); a la
         // estructura solo la destruyen las explosiones (damageHousesByBlast)
@@ -545,7 +569,23 @@ export const combatMethods = {
     _body.yaw = pos.yaw ?? target.yaw ?? 0;
     _body.pitch = pos.pitch ?? target.pitch ?? 0;
     _body.pose = (now ? null : pos.pose) || hitboxPoseOf(target);
+    // Cubierto tras algo bajo: el cuerpo baja hasta quedar a ras de él (o asoma solo la cabeza)
+    const inCover = target.coverMode > 0 && !target.downed;
+    if (inCover) {
+      _body.pose = hitboxPoseOf(target);
+      _body.y -= coverBodyDrop(target);
+    }
     const hit = rayHitsBody(origin, dir, _body, maxDist, inflate);
+    // Asomado por una esquina (shared/physics/cover.js): la cabeza y el hombro salen del borde; es lo único expuesto
+    // por ese lado y cuenta como cabeza
+    const part = inCover ? coverPeekPart(target, _peekPart) : null;
+    const peekHit = part
+      ? this.intersectRayCylinder(origin, dir, _body.x + part.dx, pos.y + part.minY, _body.z + part.dz, part.r + inflate, part.maxY - part.minY, maxDist)
+      : null;
+    if (peekHit && (!hit || peekHit.dist < hit.dist)) {
+      const head = peekHit.point.y >= pos.y + part.maxY - 0.3;
+      return { ...peekHit, zone: head ? 'head' : 'chest', isHeadshot: head };
+    }
     if (!hit) return null;
     return {
       dist: hit.dist,
@@ -638,6 +678,7 @@ export const combatMethods = {
     // Muere dentro de un vehículo: el cuerpo cae junto a él y el asiento queda libre
     if (victim.state === PLAYER_STATE.VEHICLE) this.exitVehicle(victim, { forced: true });
     victim.alive = false;
+    victim.ridingAttraction = null; // ya no sigue la cabina de la rueda ni el carrusel
     victim.isSliding = false;
     victim.isCrouching = false;
     victim.isProne = false;
@@ -666,7 +707,7 @@ export const combatMethods = {
     if (sourceName === 'bear') killerLabel = 'Oso de Anteojos';
     else if (sourceName === 'jaguar') killerLabel = 'Jaguar Colombiano';
     else if (sourceName === 'fall') killerLabel = 'Caída de Altura';
-    else if (sourceName === 'drown') killerLabel = 'El Río Quindío';
+    else if (sourceName === 'drown') killerLabel = this.map?.maleconData ? 'El Río Magdalena' : 'El Río Quindío';
     else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
     else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
     else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';

@@ -101,11 +101,11 @@ function buildRail(map, y0) {
 /**
  * Reja (o baranda) alrededor del área de juego del mapa, o null si el mapa no tiene (el valle).
  * @param {{ playBounds?: { minX: number, maxX: number, minZ: number, maxZ: number }, boundaryOutline?: number[][],
- *   fenceStyle?: 'chainlink' | 'rail', getTerrainHeightAt: (x: number, z: number) => number }} map
+ *   fenceStyle?: 'chainlink' | 'rail' | 'none', getTerrainHeightAt: (x: number, z: number) => number }} map
  * @returns {THREE.Group | null}
  */
 export function buildPerimeterFence(map) {
-  if (!map.playBounds && !map.boundaryOutline) return null;
+  if ((!map.playBounds && !map.boundaryOutline) || map.fenceStyle === 'none') return null;
   // Al pie del borde, del lado de dentro (en un barco, el terreno de fuera es el fondo del mar)
   const y0 = map.getTerrainHeightAt(0, 0);
   const group = new THREE.Group();

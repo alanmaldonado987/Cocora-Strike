@@ -7,6 +7,9 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Registro de errores del juego (server/clientErrors.js)
+logs/
+
 # Playwright
 test-results/
 playwright-report/

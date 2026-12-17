@@ -9,6 +9,7 @@
 // izquierda; metros desde los pies): `node tools/hitbox_measure.mjs`. Si cambia una animación, volver a medir.
 // @ts-check
 import { MOVE_MODE, PLAYER_STATE } from './config.js';
+import { COVER_MODE, COVER_PEEK, coverHitHeight } from './physics/cover.js';
 
 /** @typedef {'head' | 'chest' | 'stomach' | 'arm' | 'leg'} HitZone */
 
@@ -176,9 +177,26 @@ export function hitboxPoseOf(p) {
   if (p.isProne || p.isDiving || m === MOVE_MODE.PRONE_IDLE || m === MOVE_MODE.PRONE_CRAWL || m === MOVE_MODE.DIVE) return m === MOVE_MODE.PRONE_CRAWL ? 'crawl' : 'prone';
   if (p.isSliding) return 'slide';
   if (p.reviving || m === MOVE_MODE.REVIVING || m === MOVE_MODE.DEPLOYED) return 'kneel';
+  // Cubierto tras algo bajo (shared/physics/cover.js): agachado; al asomarse por encima, de pie (coverBodyDrop lo baja)
+  if (p.coverMode === COVER_MODE.LOW) return p.coverPeek === COVER_PEEK.OVER ? 'stand' : 'crouch';
   if (p.isCrouching) return m === MOVE_MODE.CROUCH_WALK ? 'crouchWalk' : 'crouch';
   if (m === MOVE_MODE.JUMP || m === MOVE_MODE.FALL) return 'air';
   return m === MOVE_MODE.WALK || m === MOVE_MODE.SPRINT ? 'walk' : 'stand';
+}
+
+/** Altura (m) a la que acaba la cabeza en las dos posturas de la cobertura baja. */
+const COVER_TOP = Object.freeze({ stand: 1.79, crouch: 1.485 });
+
+/**
+ * Cuánto baja el cuerpo (m) tras una cobertura baja: la cabeza queda a ras del obstáculo, o asoma al apuntar por encima
+ * (coverHitHeight). 0 sin cobertura baja o en otra postura.
+ * @param {any} p
+ */
+export function coverBodyDrop(p) {
+  if (p.coverMode !== COVER_MODE.LOW) return 0;
+  const top = COVER_TOP[/** @type {'stand' | 'crouch'} */ (hitboxPoseOf(p))];
+  const h = coverHitHeight(p);
+  return top && h !== null ? Math.max(0, top - h) : 0;
 }
 
 /** Al mirar arriba o abajo el tronco se inclina: lo que se mueve hacia delante (m) por metro sobre la cintura y radián. */
@@ -239,7 +257,7 @@ export function bodyPoint(p, zone, out) {
   const s = Math.sin(yaw), c = Math.cos(yaw);
   const lx = (k[1] + k[4]) / 2, lz = (k[3] + k[6]) / 2;
   out.x = p.x + lx * c + lz * s;
-  out.y = p.y + (k[2] + k[5]) / 2;
+  out.y = p.y + (k[2] + k[5]) / 2 - coverBodyDrop(p);
   out.z = p.z - lx * s + lz * c;
   return out;
 }

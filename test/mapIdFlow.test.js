@@ -59,6 +59,17 @@ test('mapIdFlow: volver a Battle Royale vuelve al valle', () => {
   assert.equal(started.data.mapId, 'cocora');
 });
 
+test('mapIdFlow: un escenario no cambia el mapa elegido en la sala', () => {
+  const { r } = room();
+  r.configureBots({ mapId: 'malecon_rio' });
+  r.setNextMapId('carguero');
+  assert.equal(r.lobbyState().mapId, 'malecon_rio', 'el selector conserva el Malecón');
+  assert.equal(r.lobbyState().nextMapId, 'carguero');
+  assert.equal(r.lobbyChosenMapId(), 'malecon_rio');
+  r.configureBots({ mapId: 'cocora' });
+  assert.equal(r.nextMapId, 'cocora');
+});
+
 test('mapIdFlow: la navegación se pide por mapa', () => {
   const { r } = room();
   const asked = [];

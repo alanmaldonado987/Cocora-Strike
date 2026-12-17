@@ -43,7 +43,12 @@ export const INTERACT_SPECS = Object.freeze({
   drone_launch: Object.freeze({ dur: 0.95, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.26), act: W(0.26, 0.44), act2: W(0.46, 0.66), prop: W(0.48, 0.66), switchAt: 0.82, releaseAt: 0.4, out: null, raise: null }),
   drone_link: Object.freeze({ dur: 0.62, hands: 'LR', lower: W(0, 0.12), in: W(0.12, 0.38), act: null, act2: null, prop: W(0.12, 0.38), switchAt: 0.5, out: null, raise: null }),
   drone_return: Object.freeze({ dur: 0.56, hands: 'LR', startIn: true, lower: null, in: null, act: null, act2: null, prop: null, out: W(0.04, 0.3), raise: W(0.28, 0.56) }),
-  drop: Object.freeze({ dur: 0.62, hands: '', lower: W(0, 0.2), in: null, act: null, act2: null, fling: W(0, 0.2), sendAt: 0.16, out: null, raise: W(0.44, 0.62) })
+  drop: Object.freeze({ dur: 0.62, hands: '', lower: W(0, 0.2), in: null, act: null, act2: null, fling: W(0, 0.2), sendAt: 0.16, out: null, raise: W(0.44, 0.62) }),
+  // Salto de obstáculos (shared/physics/vault.js, mismos nombres que su moveMode): las manos bajan a apoyarse en el borde
+  // de la baranda (la izquierda), se agarran arriba de la reja y empujan al pasar (las dos), o sobre el capó (las dos)
+  vault: Object.freeze({ dur: 0.62, hands: 'L', lower: W(0, 0.1), in: W(0.1, 0.2), act: W(0.18, 0.36), act2: null, out: W(0.36, 0.46), raise: W(0.44, 0.62) }),
+  vault_climb: Object.freeze({ dur: 1, hands: 'LR', lower: W(0, 0.1), in: W(0.1, 0.22), act: W(0.2, 0.5), act2: W(0.5, 0.72), out: W(0.72, 0.84), raise: W(0.82, 1) }),
+  vault_hood: Object.freeze({ dur: 0.74, hands: 'LR', lower: W(0, 0.1), in: W(0.1, 0.2), act: W(0.18, 0.46), act2: null, out: W(0.46, 0.56), raise: W(0.54, 0.74) })
 });
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);

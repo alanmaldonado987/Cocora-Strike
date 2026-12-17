@@ -44,6 +44,7 @@ function fullPlayer(id, overrides = {}) {
     healEnd: 'done#2',
     downed: 0,
     ads: true,
+    cover: 0, // cobertura empaquetada (shared/physics/cover.js)
     ...overrides
   };
 }

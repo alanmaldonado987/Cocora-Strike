@@ -1,6 +1,5 @@
 // Escenario «Carguero» del modo Resurgimiento (shared/map/scenarios/carguero.js): un buque portacontenedores en
-// altamar. El terreno del mapa ES la cubierta (dentro del casco) y el fondo del mar (fuera); barandas invisibles en
-// todo el borde: nadie se cae.
+// altamar, con pisos bajo la cubierta y una torre (test/barcoPisos.test.js); paredes invisibles en todo el borde: nadie se cae.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateCocoraMap } from '../shared/mapGen.js';
@@ -30,10 +29,12 @@ test('carguero: misma forma que el valle', () => {
   assert.ok(ship.scenarioPieces.length > 30, `${ship.scenarioPieces.length} piezas`);
 });
 
-test('carguero: la cubierta está muy por encima del mar y el terreno es la cubierta dentro del casco', () => {
+test('carguero: la cubierta está muy por encima del mar y sin decir desde dónde, el suelo es la cubierta', () => {
   assert.ok(CARGUERO_DECK_Y - CARGUERO_SEA_Y >= 6, 'francobordo');
-  for (const [x, z] of [[0, 0], [12, 30], [-12, -40], [0, -60], [14, 60]]) {
-    assert.equal(ship.getTerrainHeightAt(x, z), CARGUERO_DECK_Y, `cubierta en ${x},${z}`);
+  assert.ok(Math.abs(CARGUERO_DECK_Y - CARGUERO_SEA_Y - 8.6) < 1e-9, '8,6 m sobre el mar');
+  for (const [x, z] of [[0, 0], [12, 6], [-12, -42.5], [0, -60], [14, 60]]) {
+    assert.ok(ship.getTerrainHeightAt(x, z) < CARGUERO_DECK_Y, 'el terreno va por debajo de los pisos');
+    assert.equal(ship.getFloorBelowY(x, CARGUERO_DECK_Y + 0.1, z), CARGUERO_DECK_Y, `cubierta en ${x},${z}`);
     assert.equal(ship.getGroundHeightAt(x, z), CARGUERO_DECK_Y);
     assert.equal(ship.isInWater(x, CARGUERO_DECK_Y + 0.5, z), false);
   }
@@ -44,10 +45,15 @@ test('carguero: la cubierta está muy por encima del mar y el terreno es la cubi
 
 test('carguero: reapariciones y bases sobre la cubierta y libres', () => {
   assert.ok(ship.spawnPoints.length >= 12 && ship.spawnPoints.length <= 20, `${ship.spawnPoints.length} puntos`);
-  for (const p of [...ship.spawnPoints, ship.teamBases.A, ship.teamBases.B]) {
-    assert.ok(onDeck(p.x, p.z, 1.5), `fuera de la cubierta: ${p.x},${p.z}`);
+  for (const t of ['A', 'B']) {
+    const s = ship.teamSlots[t];
+    assert.ok(s.length >= 16, `${s.length} puestos en ${t}`);
+    s.forEach((a, i) => s.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 1.2, 'dos en el mismo puesto')));
+  }
+  for (const p of [...ship.spawnPoints, ship.teamBases.A, ship.teamBases.B, ...ship.teamSlots.A, ...ship.teamSlots.B]) {
+    assert.ok(onDeck(p.x, p.z, 0.8), `fuera de la cubierta: ${p.x},${p.z}`);
     const near = ship.colliders.queryNear(p.x, p.z, 0.6).filter(
-      (c) => c.enabled !== false && c.minY < CARGUERO_DECK_Y + 2 && p.x >= c.minX - 0.6 && p.x <= c.maxX + 0.6 && p.z >= c.minZ - 0.6 && p.z <= c.maxZ + 0.6
+      (c) => c.type === 'box' && c.enabled !== false && c.minY < CARGUERO_DECK_Y + 2 && c.maxY > CARGUERO_DECK_Y + 0.05 && p.x >= c.minX - 0.6 && p.x <= c.maxX + 0.6 && p.z >= c.minZ - 0.6 && p.z <= c.maxZ + 0.6
     );
     assert.equal(near.length, 0, `colisionador junto a ${p.x},${p.z}: ${near.map((c) => c.tag).join(',')}`);
   }
@@ -71,7 +77,7 @@ test('carguero: nadie se cae (a pie, por los costados, la proa y la popa) y las 
 });
 
 test('carguero: los contenedores van sobre la cubierta o sobre otro contenedor', () => {
-  const containers = ship.colliders.allColliders.filter((c) => /container/.test(c.meta?.model || ''));
+  const containers = ship.colliders.allColliders.filter((c) => c.meta?.container !== undefined && c.meta.part === 'cuerpo');
   assert.ok(containers.length >= 30, `${containers.length} cajas de contenedores`);
   const bottoms = new Set(containers.map((c) => Math.round((c.minY - CARGUERO_DECK_Y) * 100) / 100));
   for (const b of bottoms) assert.ok(b === 0 || b > 2, `contenedor flotando a ${b} m de la cubierta`);
@@ -82,15 +88,12 @@ test('carguero: en altamar, sin suelo dibujado, y fijo salvo el botín', () => {
   assert.equal(ship.biome, 'ocean');
   assert.equal(ship.drawGround, false);
   assert.equal(ship.seaLevel, CARGUERO_SEA_Y);
-  assert.ok(ship.ship && ship.ship.outline.length >= 5, 'contorno del casco para el cliente');
-  assert.deepEqual(ship.boundaryOutline, ship.ship.outline, 'la baranda va por el borde del casco');
-  assert.equal(ship.fenceStyle, 'rail');
+  assert.equal(ship.fenceStyle, 'none', 'la baranda viene en el modelo');
   const otro = generateMap(99, 'carguero');
   assert.deepEqual(otro.scenarioPieces, ship.scenarioPieces);
   assert.notDeepEqual(otro.lootSpawns, ship.lootSpawns);
   assert.ok(ship.lootSpawns.length >= 16);
   for (const l of ship.lootSpawns) {
-    assert.ok(onDeck(l.x, l.z, 1), `botín fuera: ${l.x},${l.z}`);
-    assert.equal(l.y, CARGUERO_DECK_Y);
+    assert.ok(onDeck(l.x, l.z, 0.5), `botín fuera: ${l.x},${l.z}`);
   }
 });

@@ -181,6 +181,8 @@ Lo que falla en el equipo de un jugador queda en el servidor, en `logs/errores-A
 Un error repetido se vuelve a mandar cada 30 s con su cuenta. Tope: 20 avisos por minuto y dirección, y 5 MB por día. `ERROR_LOG_DIR` cambia la carpeta.
 Archivos: `client/js/core/errorLog.js`, `server/clientErrors.js`, `server/index.js`, `client/js/main.js` (situación), `client/index.html`. Prueba: `clientErrors`.
 
+**Primer error encontrado con el registro** (17 de diciembre, Carguero, 4 jugadores): la pantalla se congelaba, sin cerrarse, al tener a la vista a otro jugador con el lanzacohetes RPG-7. La copia del cohete que va en la mano se quedaba con una geometría rota y el fotograma se cortaba antes de dibujar. Corregido en `client/js/player/avatarLod.js`. Prueba: `tpWeaponMerge`.
+
 ## 18. Pueblo atómico: aspecto nuevo
 
 Referencia: `Mapas/Pueblo Atomico_v1/`. La distribución no cambia: mismas piezas, bases, salidas y los 118 choques de antes; los objetos nuevos se suman.
@@ -212,7 +214,7 @@ Por decidir:
 
 Por hacer:
 
-- Cierre del juego al apuntar, reportado jugando en el Carguero: sin reproducir. Se probaron todas las armas y los 20 personajes en los dos mapas pequeños, sin errores. Si vuelve a pasar, quedará en `logs/` (sección 17).
+- Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
 - Bots que se quedan quietos más de 10 s junto a la avenida y la baranda del río: por eso `botsMalecon` falla cerca de la mitad de las veces (medido en 28 corridas, igual antes y después de cambiar los caños).
 - Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra.
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).

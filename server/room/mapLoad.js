@@ -12,12 +12,12 @@ export const MAP_LOAD_WAIT_MS = 60_000;
 
 export const mapLoadMethods = {
   /** Al empezar la partida: abre la ventana en la que los jugadores pueden avisar que cargan el mapa. */
-  beginMapLoadWait(now = Date.now()) {
+  beginMapLoadWait(now = this.now()) {
     this.mapLoadWait = { waiting: new Set(), until: now + MAP_LOAD_WAIT_MS };
   },
 
   /** Este jugador arma el mapa de la partida (solo cuenta quien la juega desde el principio). */
-  handleMapLoading(socketId, now = Date.now()) {
+  handleMapLoading(socketId, now = this.now()) {
     const w = this.mapLoadWait;
     const p = this.players.get(socketId);
     if (!w || now > w.until || !p || p.isBot || p.spectating) return;
@@ -30,7 +30,7 @@ export const mapLoadMethods = {
   },
 
   /** ¿Sigue la partida quieta esperando a que alguien termine de cargar? (quien se fue ya no cuenta) */
-  mapLoadHolding(now = Date.now()) {
+  mapLoadHolding(now = this.now()) {
     const w = this.mapLoadWait;
     if (!w) return false;
     if (now > w.until) {

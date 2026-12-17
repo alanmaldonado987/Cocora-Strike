@@ -408,7 +408,7 @@ export const placedExplosivesMethods = {
    * El jugador pulsa el detonador: todas sus cargas C4 estallan (retardo de radio, una tras otra). Devuelve si había
    * alguna. Solo el dueño, vivo y con el C4 en mano desde hace DETONATOR_MIN_EQUIP_MS (subirlo y quitar el seguro).
    */
-  handleDetonate(socketId, now = Date.now()) {
+  handleDetonate(socketId, now = this.now()) {
     const p = this.players.get(socketId);
     if (!p || !p.alive || p.spectating || !this.projectiles) return false;
     if (p.equipped !== THROWABLE_WEAPON_ID || !EXPLOSIVES[p.weaponSkins?.[THROWABLE_WEAPON_ID]]?.remote) return false;
@@ -479,7 +479,7 @@ export const placedExplosivesMethods = {
   },
 
   /** Lista de colocados para el world_tick (packPlaced). */
-  serializePlaced(now = Date.now()) {
+  serializePlaced(now = this.now()) {
     if (!this.projectiles || this.projectiles.size === 0) return [];
     const out = [];
     for (const pr of this.projectiles.values()) if (pr.placed) out.push(packPlaced(pr, now));

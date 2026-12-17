@@ -20,8 +20,9 @@ export const NAV_PATHS_PER_TICK = 3;
  * Siguiente punto hacia el que caminar: la próxima esquina de la ruta al objetivo, o null si no hay malla/ruta
  * (el bot sigue entonces en línea recta con su esquiva de siempre).
  * @param {{ spend: () => boolean }} budget presupuesto de rutas del tick
+ * @param {() => number} [random] azar en [0, 1) (la sala pasa room.random; sin él, el valor medio)
  */
-export function nextNavWaypoint(ai, bot, goal, now, nav, groundY, budget) {
+export function nextNavWaypoint(ai, bot, goal, now, nav, groundY, budget, random = () => 0.5) {
   if (!nav) return null;
   const moved = !ai.navGoal || Math.hypot(goal.x - ai.navGoal.x, goal.z - ai.navGoal.z) > NAV_REPATH_GOAL_M;
   if ((moved || now >= (ai.navRepathAt || 0)) && budget.spend()) {
@@ -29,7 +30,7 @@ export function nextNavWaypoint(ai, bot, goal, now, nav, groundY, budget) {
     ai.navPath = path;
     ai.navIdx = 1; // el punto 0 es la posición de partida
     ai.navGoal = { x: goal.x, z: goal.z };
-    ai.navRepathAt = now + NAV_REPATH_MS + Math.random() * 500;
+    ai.navRepathAt = now + NAV_REPATH_MS + random() * 500;
   }
   const path = ai.navPath;
   if (!path) return null;

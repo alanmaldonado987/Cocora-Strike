@@ -122,7 +122,7 @@ export const playerActionsMethods = {
 
     if (p.state === PLAYER_STATE.PLANE && this.plane) {
       if (p.cabinDisembarkStartAt > 0) return;
-      p.cabinDisembarkStartAt = Date.now();
+      p.cabinDisembarkStartAt = this.now();
       p.cabinProgress = 0.01;
       p.moveMode = MOVE_MODE.STAND;
       this.io.emit(S2C.PLAYER_CABIN_DISEMBARK, {
@@ -164,9 +164,9 @@ export const playerActionsMethods = {
     p.isCrouching = false;
     p.isProne = false;
     p.onGround = false;
-    p.x = this.plane.x + backX + (Math.random() - 0.5) * 0.5;
+    p.x = this.plane.x + backX + (this.random() - 0.5) * 0.5;
     p.y = this.plane.y - 1.48;
-    p.z = this.plane.z + backZ + (Math.random() - 0.5) * 0.5;
+    p.z = this.plane.z + backZ + (this.random() - 0.5) * 0.5;
     const groundAtDrop = this.map.getFloorBelowY(p.x, p.y, p.z);
     p.jumpAltitude = Math.max(15, p.y - groundAtDrop);
     p.jumpStartAltitude = p.jumpAltitude;
@@ -245,7 +245,7 @@ export const playerActionsMethods = {
     // En la sala de espera se baila junto a los demás (lo ven todos en la vitrina del lobby); también quien ya salió de
     // la partida en curso y espera en la sala
     const inLobby = this.emotesAsLobby(p);
-    const now = Date.now();
+    const now = this.now();
     if (!inLobby) {
       if (this.phase !== GAME_PHASE.PLAYING) return;
       // En partida, la misma regla que el cliente (shared/emotes.js emoteBlocker): ni curándose, ni reanimando, ni
@@ -334,7 +334,7 @@ export const playerActionsMethods = {
   },
 
   /** Motivo por el que `p` no puede bailar ahora (shared/emotes.js emoteBlocker) o null. */
-  emoteBlockerOf(p, now = Date.now()) {
+  emoteBlockerOf(p, now = this.now()) {
     return emoteBlocker({
       alive: p.alive,
       ground: p.state === PLAYER_STATE.GROUND,
@@ -420,7 +420,7 @@ export const playerActionsMethods = {
     const n = Math.min(queue.length, Math.floor(credit));
     p.stepCredit = credit - n;
 
-    const now = Date.now();
+    const now = this.now();
     let i = 0;
     for (; i < n; i++) {
       const cmd = queue[i];
@@ -469,7 +469,7 @@ export const playerActionsMethods = {
    * updateVehicles.
    */
   runAwaySteps(p) {
-    const now = Date.now();
+    const now = this.now();
     for (let i = 0; i < STEPS_PER_TICK; i++) {
       if (!p.alive || p.state === PLAYER_STATE.PLANE || p.state === PLAYER_STATE.VEHICLE) return;
       this.runPlayerStep(p, AWAY_STEP, now);
@@ -519,7 +519,7 @@ export const playerActionsMethods = {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
     if (p.weapons[weaponId] && p.weapons[weaponId].unlocked) {
-      if (p.equipped !== weaponId) p.equippedAt = Date.now(); // el detonador exige el C4 en mano un momento
+      if (p.equipped !== weaponId) p.equippedAt = this.now(); // el detonador exige el C4 en mano un momento
       p.equipped = weaponId;
       p.reloadingUntil = 0;
       p.reloadWeapon = null;
@@ -536,12 +536,12 @@ export const playerActionsMethods = {
     const wSpec = WEAPONS[p.equipped];
     const wState = p.weapons[p.equipped];
     if (!wSpec || !wState || wSpec.magSize === 0) return false;
-    if (p.reloadingUntil > Date.now()) return false;
+    if (p.reloadingUntil > this.now()) return false;
     const reserve = wSpec.ownReserve ? wState.reserve || 0 : p.reserveAmmo;
     if (wState.mag >= wSpec.magSize || reserve <= 0) return false;
 
     // Táctica o en vacío, revólver o cartucho a cartucho (shared/reloadPlan.js): cuánto dura y cuándo entra la munición
-    const now = Date.now();
+    const now = this.now();
     const plan = planReload(p.equipped, wState.mag, Math.min(wSpec.magSize - wState.mag, reserve));
     if (p.emote || p.emotePending) this.stopEmote(p); // recargar corta el baile (como disparar; y el pedido)
     p.reloadingUntil = now + plan.durationMs;
@@ -556,7 +556,7 @@ export const playerActionsMethods = {
    * terminar, la da por acabada. Si la recarga se corta (cambio de arma, curarse, disparar la escopeta), lo que ya
    * entró se queda.
    */
-  advanceReload(p, now = Date.now()) {
+  advanceReload(p, now = this.now()) {
     if (!(p.reloadingUntil > 0)) return;
     const wSpec = WEAPONS[p.reloadWeapon];
     const wState = p.weapons[p.reloadWeapon];
@@ -602,7 +602,7 @@ export const playerActionsMethods = {
   },
 
   /** La escopeta deja de cargar cartuchos para disparar (si ya tiene alguno dentro). */
-  interruptShellReload(p, weaponId, now = Date.now()) {
+  interruptShellReload(p, weaponId, now = this.now()) {
     this.advanceReload(p, now);
     if (!(p.reloadingUntil > now) || p.reloadKind !== 'shells' || p.reloadWeapon !== weaponId) return false;
     if (!(p.weapons[weaponId]?.mag > 0)) return false;
@@ -644,7 +644,7 @@ export const playerActionsMethods = {
     const p = this.players.get(socketId);
     if (!p || !p.alive || p.state !== PLAYER_STATE.GROUND || p.hp >= p.maxHp) return;
     if (p.isSwimming) return; // no se puede vendar nadando
-    const now = Date.now();
+    const now = this.now();
     if (p.healingUntil > now) return;
 
     let chosen = null;

@@ -1,0 +1,9 @@
+[package]
+name = "cocora-math"
+version = "0.1.0"
+description = "Matemáticas deterministas de CocoraStrike: los mismos resultados que shared/math.js, bit a bit"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

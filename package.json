@@ -36,7 +36,8 @@
     "escenarios": "node tools/bake_scenarios.mjs",
     "contenedores": "node tools/bake_contenedores.mjs",
     "barco": "node tools/bake_barco.mjs",
-    "ambiente": "node tools/bake_ambiente.mjs"
+    "ambiente": "node tools/bake_ambiente.mjs",
+    "repetir": "node tools/replay/replayMatch.mjs"
   },
   "engines": {
     "node": ">=18.14"

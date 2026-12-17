@@ -46,7 +46,7 @@ export const resurgenceMethods = {
     this.beginMatchMap();
     this.plane = null;
     const bases = this.map.teamBases;
-    const now = Date.now();
+    const now = this.now();
     this.teamMatch = {
       kind: 'resurgence',
       // Lo que leen las partes compartidas con Equipos (resetForTeamRound, applyTeamLoadout, daño entre aliados, bots)
@@ -119,7 +119,7 @@ export const resurgenceMethods = {
     if (sourceName !== 'quit') {
       const crate = this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
       if (crate) this.trackResurgenceCrate(crate.id);
-      if (!victim.leftMatch) tm.respawnAt.set(victim.id, Date.now() + RESPAWN_DELAY_MS);
+      if (!victim.leftMatch) tm.respawnAt.set(victim.id, this.now() + RESPAWN_DELAY_MS);
     }
     this.emitResurgenceState();
   },
@@ -223,7 +223,7 @@ export const resurgenceMethods = {
   /** Resumen del modo para el cliente (marcador, muertes, reloj y reapariciones pendientes). */
   serializeResurgence() {
     const tm = this.teamMatch;
-    const now = Date.now();
+    const now = this.now();
     const respawnAt = {};
     for (const [id, at] of tm.respawnAt) respawnAt[id] = Math.max(0, at - now);
     return {

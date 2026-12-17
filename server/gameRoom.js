@@ -41,17 +41,16 @@ import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loa
 export const GAME_OVER_AUTO_LOBBY_MS = 30_000;
 
 /** Apuntando con la mira tal como lo ven los demás: vivo, en el suelo, con arma y sin recargar ni curarse. */
-function isAimingForOthers(p) {
+function isAimingForOthers(p, now) {
   if (!p.adsHeld || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming || p.equipped === 'fists') return false;
-  const now = Date.now();
   return !(p.reloadingUntil > now) && !(p.healingUntil > now);
 }
 
-function randomWeaponSkins() {
+function randomWeaponSkins(rng) {
   const out = {};
   for (const slot of WEAPON_VARIANT_SLOTS) {
     const list = WEAPON_VARIANTS[slot];
-    out[slot] = list[Math.floor(Math.random() * list.length)].id;
+    out[slot] = list[Math.floor(rng() * list.length)].id;
   }
   return out;
 }
@@ -83,10 +82,25 @@ import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
 import { S2C, quantize } from '../shared/protocol.js';
 import { packCover } from '../shared/physics/cover.js';
+import { SendGate } from './room/sendGate.js';
+import { createRNG } from '../shared/math.js';
+import { MatchRecorder } from './recording/matchRecorder.js';
+import { stateDigest } from './recording/stateDigest.js';
 
 export class GameRoom {
-  constructor(io) {
+  /**
+   * @param {any} io
+   * @param {{ randomSeed?: number|null, clock?: (() => number)|null }} [opts] azar y reloj fijos desde el primer momento
+   *   (grabar y repetir partidas: server/recording, tools/replay)
+   */
+  constructor(io, { randomSeed = null, clock = null } = {}) {
     this.io = io;
+    this.setRandomSeed(randomSeed);
+    this.setClock(clock);
+    /** Hora fija mientras se aplica una entrada o un tick (input, tick): todas las lecturas dan lo mismo. */
+    this._frozenNow = null;
+    /** @type {MatchRecorder|null} grabador de partidas (startRecording) */
+    this.recorder = null;
     this.phase = GAME_PHASE.LOBBY;
     this.seed = DEFAULT_MAP_SEED;
     // Mapa de la partida y de la próxima: el valle, el Gran Malecón o un escenario del modo Resurgimiento
@@ -137,6 +151,10 @@ export class GameRoom {
     this.tickEncoder = new WorldTickEncoder();
     /** Jugadores que reciben un fotograma clave en el próximo tick (requestKeyframe). */
     this.pendingKeyframes = new Set();
+    /** Conexiones congestionadas: no se les acumula world_tick (server/room/sendGate.js). */
+    this.sendGate = new SendGate();
+    /** @type {((playerId: string) => any) | null} socket de ahora de un jugador (lo pone server/connections.js) */
+    this._socketOf = null;
     this._interestBuf = [];
     this.lobbyCountdown = null;
     this.matchStartTime = 0;
@@ -206,7 +224,7 @@ export class GameRoom {
    * Hora del tick para snapshots y compensación de latencia: avanza exactamente TICK_MS por tick, así el
    * cliente interpola sobre intervalos regulares (sin el jitter de setInterval). Si se separa del reloj real
    * más de 100 ms (tick llamado a mano en tests, pausa larga) se usa el reloj real.
-   * @param {number} now Date.now()
+   * @param {number} now this.now()
    */
   tickTimeMs(now) {
     const c = this._tickClockMs;
@@ -245,10 +263,10 @@ export class GameRoom {
       isBot,
       colorIdx,
       // Apariencia de armas: los humanos la eligen en la armería del lobby; los bots varían al azar
-      weaponSkins: isBot ? randomWeaponSkins() : { ...DEFAULT_WEAPON_SKINS },
+      weaponSkins: isBot ? randomWeaponSkins(() => this.random()) : { ...DEFAULT_WEAPON_SKINS },
       // Personaje, paracaídas y arma inicial (selector de la sala); los bots eligen uniforme y paracaídas al azar
       loadout: isBot
-        ? { character: randomCharacter(), weapon: 'fists', parachute: randomParachute() }
+        ? { character: randomCharacter(() => this.random()), weapon: 'fists', parachute: randomParachute(() => this.random()) }
         : { ...DEFAULT_LOADOUT },
       seatIndex: 0,
       cabinDisembarkStartAt: 0,
@@ -318,10 +336,10 @@ export class GameRoom {
         ? (() => {
             const staggerOffsetMs = (this.nextBotStaggerIdx++ % 8) * BOT_AI_CONFIG.staggerStepMs;
             return {
-              jumpDelay: 1.5 + Math.random() * 9.5,
-              wanderAngle: Math.random() * Math.PI * 2,
+              jumpDelay: 1.5 + this.random() * 9.5,
+              wanderAngle: this.random() * Math.PI * 2,
               nextDecisionAt: 0,
-              strafeDir: Math.random() < 0.5 ? -1 : 1,
+              strafeDir: this.random() < 0.5 ? -1 : 1,
               targetPoint: null,
               spottedTargetId: null,
               spottedSince: 0,
@@ -342,8 +360,30 @@ export class GameRoom {
     };
   }
 
+  /** Un tick de la sala, con la hora fija mientras dura; si se está grabando, queda en la grabación. */
   tick() {
-    const now = Date.now();
+    const nested = this._frozenNow !== null;
+    const ms = this.now();
+    if (!nested) this._frozenNow = ms;
+    try {
+      this.stepTick();
+    } finally {
+      if (!nested) this._frozenNow = null;
+      if (this.recorder) this.recordTick(ms);
+    }
+  }
+
+  /** Fin de tick en la grabación (un fallo deja de grabar, nunca para la partida). */
+  recordTick(ms) {
+    try {
+      this.recorder?.tick(ms, this._tickClockMs, Boolean(this.botNavMesh?.()), stateDigest(this));
+    } catch (err) {
+      this.recorder?.fail(err);
+    }
+  }
+
+  stepTick() {
+    const now = this.now();
     this.tickCount = (this.tickCount || 0) + 1;
 
     if (this.phase === GAME_PHASE.LOBBY) {
@@ -572,14 +612,105 @@ export class GameRoom {
   emitWorldTick(full) {
     const msg = this.tickEncoder.encode(full);
     const pending = this.pendingKeyframes;
-    if (pending.size === 0) {
+    // Conexiones congestionadas: sin este tick (se les acumularía); las que se recuperan, a fotograma clave
+    let skip = null;
+    if (this._socketOf && typeof this.io.except === 'function') {
+      const humans = [];
+      for (const p of this.players.values()) if (!p.isBot) humans.push(p.id);
+      const gate = this.sendGate.split(humans, this._socketOf);
+      for (const id of gate.recovered) pending.add(id);
+      for (const id of gate.skip) pending.delete(id);
+      if (gate.skip.length > 0) skip = gate.skip;
+    }
+    if (pending.size === 0 && !skip) {
       this.io.emit(S2C.WORLD_TICK, msg);
       return;
     }
     const ids = [...pending];
     pending.clear();
-    this.io.except(ids).emit(S2C.WORLD_TICK, msg);
-    this.io.to(ids).emit(S2C.WORLD_TICK, msg.k ? msg : this.tickEncoder.encodeKeyframe(full));
+    this.io.except(skip ? ids.concat(skip) : ids).emit(S2C.WORLD_TICK, msg);
+    if (ids.length > 0) this.io.to(ids).emit(S2C.WORLD_TICK, msg.k ? msg : this.tickEncoder.encodeKeyframe(full));
+  }
+
+  /**
+   * Azar de la sala en [0, 1). Con semilla (setRandomSeed: al grabar o repetir una partida) la serie es reproducible;
+   * sin ella es Math.random, como siempre (las pruebas que lo reemplazan siguen valiendo).
+   */
+  random() {
+    return this.rng ? this.rng() : Math.random();
+  }
+
+  /**
+   * Hora de la partida (ms). Con reloj fijado (setClock: al repetir una partida grabada) manda ese reloj; sin él es
+   * this.now(), como siempre (las pruebas que lo reemplazan siguen valiendo).
+   */
+  now() {
+    if (this._frozenNow !== null) return this._frozenNow;
+    return this.clock ? this.clock() : Date.now();
+  }
+
+  /**
+   * Aplica algo que cambia la sala desde fuera del tick (un mensaje de un jugador, una entrada o salida): con la hora fija
+   * mientras dura y, si se está grabando, queda en la grabación (server/connections.js, server/roomInputs.js).
+   * @param {string} ev mensaje (C2S.*) u operación (ROOM_OP.*)
+   * @param {string|null} playerId
+   * @param {any} data lo que se graba
+   * @param {() => any} apply
+   */
+  input(ev, playerId, data, apply) {
+    if (this._frozenNow !== null) return apply();
+    const ms = this.now();
+    this._frozenNow = ms;
+    try {
+      this.recorder?.input(ev, playerId, data, ms);
+      return apply();
+    } finally {
+      this._frozenNow = null;
+    }
+  }
+
+  /**
+   * Graba todo lo que pasa en la sala desde ahora (COCORA_GRABAR=1, server/index.js). La sala debe haberse creado con
+   * randomSeed para que la repetición salga igual.
+   * @param {string} dir carpeta de las grabaciones
+   * @param {{ header?: object, onError?: (err: Error) => void }} [opts]
+   */
+  startRecording(dir, { header = {}, onError } = {}) {
+    if (this.randomSeed == null) console.warn('[grabación] la sala no tiene semilla de azar: la repetición no saldrá igual');
+    const rec = new MatchRecorder({
+      dir,
+      onError: (err) => {
+        console.warn('[grabación] se deja de grabar:', err?.message || err);
+        if (this.recorder === rec) this.recorder = null;
+        onError?.(err);
+      }
+    });
+    this.recorder = rec;
+    rec.begin({ seed: this.randomSeed, nextSeed: this.nextSeed, nextMapId: this.nextMapId, startMs: this.now(), ...header });
+    if (rec.failed) this.recorder = null;
+  }
+
+  /** Cierra la grabación. @returns {Promise<string|null>} ruta del archivo */
+  stopRecording() {
+    const rec = this.recorder;
+    this.recorder = null;
+    return rec ? rec.close() : Promise.resolve(null);
+  }
+
+  /** Fija el reloj de la sala (null: vuelve a Date.now). */
+  setClock(fn) {
+    this.clock = typeof fn === 'function' ? fn : null;
+  }
+
+  /** Fija la semilla del azar de la sala (null: vuelve a Math.random). */
+  setRandomSeed(seed) {
+    this.randomSeed = seed ?? null;
+    this.rng = seed == null ? null : createRNG(seed);
+  }
+
+  /** server/connections.js da el socket de ahora de cada jugador (cola de envío, sendGate). */
+  setSocketLookup(fn) {
+    this._socketOf = typeof fn === 'function' ? fn : null;
   }
 
   /** Fotograma clave para un jugador en el próximo tick (entró a mitad, volvió de un corte o perdió la cuenta). */
@@ -649,8 +780,8 @@ export class GameRoom {
         mag: p.weapons[p.equipped] ? p.weapons[p.equipped].mag : 0,
         isSwimming: Boolean(p.isSwimming),
         breath: Math.round(p.breath ?? SWIM_CONFIG.maxBreath),
-        isHealing: p.healingUntil > Date.now(),
-        healingItem: p.healingUntil > Date.now() ? p.healingItem : null,
+        isHealing: p.healingUntil > this.now(),
+        healingItem: p.healingUntil > this.now() ? p.healingItem : null,
         // Resultado de la última curación ("done#n" | "cancel#n" | ''): ver playerActions.noteHealEnd
         healEnd: p.healEnd || '',
         weaponSkins: p.weaponSkins,
@@ -659,16 +790,16 @@ export class GameRoom {
         // Modo Equipos: id del compañero que reanima (o null): sus manos van a su pecho (client reviveTarget.js)
         reviving: p.reviving?.targetId ?? null,
         // Abatido: segundos que le quedan (0 = no lo está)
-        downed: p.downed ? Math.max(1, Math.ceil((p.downedUntil - Date.now()) / 1000)) : 0,
+        downed: p.downed ? Math.max(1, Math.ceil((p.downedUntil - this.now()) / 1000)) : 0,
         parachute: p.loadout?.parachute || 'auto',
         vehicleId: p.vehicleId || null,
         seat: p.vehicleId ? p.seat : -1,
         // Maneja un dron (server/room/drones.js): su cuerpo sostiene el mando (client tpInteract.js)
         drone: Boolean(p.droneControl),
-        reloading: p.reloadingUntil > Date.now(),
+        reloading: p.reloadingUntil > this.now(),
         // Apuntando con la mira (botón ADS del último paso simulado; un bot, con un enemigo a la vista): los demás lo ven
         // con el arma a la cara (client soldierAvatar.setAds)
-        ads: isAimingForOthers(p),
+        ads: isAimingForOthers(p, this.now()),
         // Cubierto / recostado en la pared y asomándose (shared/physics/cover.js): lo ven todos (soldierAvatar.setCover)
         cover: packCover(p),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)

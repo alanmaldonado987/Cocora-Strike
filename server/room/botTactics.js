@@ -78,9 +78,9 @@ export const botTacticsMethods = {
       if (ai.dodged.has(pr.id)) continue;
       ai.dodged.add(pr.id);
       if (ai.dodged.size > 24) ai.dodged.clear();
-      if (this.botDifficulty !== 'hard' && Math.random() > 0.7) continue; // no siempre se dan cuenta
+      if (this.botDifficulty !== 'hard' && this.random() > 0.7) continue; // no siempre se dan cuenta
       // Lejos de la granada (si está justo encima, hacia cualquier lado)
-      ai.evadeYaw = d > 0.3 ? Math.atan2(bot.x - pr.x, bot.z - pr.z) : Math.random() * Math.PI * 2;
+      ai.evadeYaw = d > 0.3 ? Math.atan2(bot.x - pr.x, bot.z - pr.z) : this.random() * Math.PI * 2;
       ai.evadeUntil = now + DODGE_MS;
       ai.navRepathAt = 0;
       return true;
@@ -215,7 +215,7 @@ export const botTacticsMethods = {
   botPlanVehicleTrip(bot, now, outsideSafe) {
     const ai = bot.ai;
     if (now < (ai.nextVehicleCheckAt || 0)) return null;
-    ai.nextVehicleCheckAt = now + BOT_VEHICLE_CHECK_MS * (0.7 + Math.random() * 0.6);
+    ai.nextVehicleCheckAt = now + BOT_VEHICLE_CHECK_MS * (0.7 + this.random() * 0.6);
     if (bot.hp < 40 || bot.healingUntil > now || !bot.onGround || bot.isSwimming) return null;
     if (ai.lastSeen && now - ai.lastSeen.at < 6000) return null;
     const s = this.storm;
@@ -223,13 +223,13 @@ export const botTacticsMethods = {
     const toCenter = Math.hypot(s.centerX - bot.x, s.centerZ - bot.z);
     if (outsideSafe || toCenter > s.radius * 0.55 + 45) {
       goal = { x: s.centerX, z: s.centerZ };
-    } else if (Math.random() < 0.25 && this.map.landmarks?.length) {
+    } else if (this.random() < 0.25 && this.map.landmarks?.length) {
       // Un pueblo lejano dentro de la zona segura
       const options = this.map.landmarks.filter(
         (l) => Math.hypot(l.x - s.centerX, l.z - s.centerZ) < s.radius * 0.8 && Math.hypot(l.x - bot.x, l.z - bot.z) > BOT_VEHICLE_TRIP_M
       );
       if (options.length) {
-        const l = options[Math.floor(Math.random() * options.length)];
+        const l = options[Math.floor(this.random() * options.length)];
         goal = { x: l.x, z: l.z };
       }
     }
@@ -320,7 +320,7 @@ export const botTacticsMethods = {
         Object.assign(ai.lastSeen, { x: enemy.x, y: enemy.y, z: enemy.z, at: now });
         if (trip.ramId !== enemy.id) {
           const rams = this.botDifficulty === 'hard' ? 0.6 : this.botDifficulty === 'normal' ? 0.3 : 0;
-          if (speed > 6 && ed > 10 && Math.random() < rams) {
+          if (speed > 6 && ed > 10 && this.random() < rams) {
             trip.ramId = enemy.id;
             trip.ramUntil = now + 4500;
           } else if (!trip.ramId) {

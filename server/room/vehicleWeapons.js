@@ -49,7 +49,7 @@ export const vehicleWeaponsMethods = {
   },
 
   /** Cada tick: cada puesto ocupado gira hacia la mirada de quien lo maneja; los vacíos se quedan donde estaban. */
-  updateVehicleMounts(dt, now = Date.now()) {
+  updateVehicleMounts(dt, now = this.now()) {
     if (!this.vehicles) return;
     for (const veh of this.vehicles.values()) {
       const type = VEHICLE_TYPES[veh.type];
@@ -93,7 +93,7 @@ export const vehicleWeaponsMethods = {
     const w = payload.w === 1 && mount.weapons.length > 1 ? 1 : 0;
     const wid = mount.weapons[w];
     const spec = VEHICLE_WEAPONS[wid];
-    const now = Date.now();
+    const now = this.now();
     if (st.ammo[w] <= 0 || now - st.lastShot[w] < spec.fireRateMs * 0.82) return;
     // Proyectiles que se ven en el vehículo (misiles, cohetes): sale el primero que queda, de su riel o su tubo (los
     // clientes quitan ese mismo con la munición: roundLoaded); las balas alternan las bocas

@@ -126,7 +126,7 @@ export const dronesMethods = {
       }
     }
     const id = `drone_${this.nextDroneId++}`;
-    const ang = Math.random() * Math.PI * 2;
+    const ang = this.random() * Math.PI * 2;
     const d = {
       id,
       type: 'halcon',
@@ -161,7 +161,7 @@ export const dronesMethods = {
     if (!d || d.owner !== p.id) return;
     if (d.type === 'atlas') {
       d.input = { mx: data.mx, mz: data.mz, up: data.up, yaw: data.yaw, pitch: data.pitch };
-      d.inputAt = Date.now();
+      d.inputAt = this.now();
     } else {
       d.aimYaw = data.yaw;
       d.aimPitch = Math.max(-1.55, Math.min(0.2, data.pitch));
@@ -174,7 +174,7 @@ export const dronesMethods = {
     const d = p?.droneControl ? this.drones?.get(p.droneControl) : null;
     if (!d || d.type !== 'halcon' || d.owner !== p.id || d.leavingAt) return;
     const w = HALCON_WEAPONS[data.weapon];
-    const now = Date.now();
+    const now = this.now();
     if (!w || !(d.ammo[data.weapon] > 0) || now < d.nextShotAt) return;
     const dir = data.dir;
     const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
@@ -219,7 +219,7 @@ export const dronesMethods = {
 
   stepAtlas(d, owner, dt, now) {
     const spec = DRONE_TYPES.atlas;
-    const controlled = owner.droneControl === d.id && Date.now() - d.inputAt < INPUT_STALE_MS;
+    const controlled = owner.droneControl === d.id && this.now() - d.inputAt < INPUT_STALE_MS;
     const px = d.x;
     const py = d.y;
     const pz = d.z;
@@ -286,7 +286,7 @@ export const dronesMethods = {
       d.x += Math.sin(d.yaw) * spec.speed * 1.4 * dt;
       d.z += Math.cos(d.yaw) * spec.speed * 1.4 * dt;
       d.y += 4 * dt;
-      if (Date.now() >= d.leavingAt) this.destroyDrone(d, null, 'left');
+      if (this.now() >= d.leavingAt) this.destroyDrone(d, null, 'left');
       return;
     }
     d.ang += (spec.speed / spec.orbitRadius) * dt;

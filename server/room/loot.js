@@ -209,11 +209,11 @@ const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
 
 export const lootMethods = {
   /**
-   * Reparte el botín de la partida. Por defecto usa Math.random: el mapa es el mismo en todas las partidas, pero el
+   * Reparte el botín de la partida. Por defecto usa el azar de la sala (room.random): el mapa es el mismo en todas las partidas, pero el
    * botín no (las pruebas pueden pasar un generador con semilla para repetirlo).
    * @param {() => number} [rng]
    */
-  spawnInitialLoot(rng = Math.random) {
+  spawnInitialLoot(rng = () => this.random()) {
     this.loot.clear();
     this.nextLootId = 1;
     // Todo el botín del mapa va dentro de regalos (evento de Navidad): primero se arma la lista de objetos con su sitio y
@@ -339,7 +339,7 @@ export const lootMethods = {
    * Tres regalos más en el árbol de Navidad (map.christmasTree): en la plataforma de la copa el Halcón MQ-X y un Atlas
    * X1, y a media altura de una escalera otro Atlas. Sus objetos caen cerca (no se salen de la copa ni del peldaño).
    */
-  spawnTreeGifts(rng = Math.random) {
+  spawnTreeGifts(rng = () => this.random()) {
     const T = this.map.christmasTree;
     const era = (this.map.eraStructures || []).find((e) => e.key === 'arbol_navidad');
     const treads = /** @type {any} */ (ERA_COLLISION_PROXY.models).arbol_navidad?.treads;
@@ -406,7 +406,7 @@ export const lootMethods = {
    * @param {number} radius
    * @param {() => number} [rng]
    */
-  spawnZoneLoot(center, radius, rng = Math.random) {
+  spawnZoneLoot(center, radius, rng = () => this.random()) {
     const count = Math.round(Math.max(ZONE_LOOT_MIN, Math.min(ZONE_LOOT_MAX, radius / ZONE_LOOT_M)));
     const spots = [];
     for (let i = 0; spots.length < count && i < 600; i++) {
@@ -431,7 +431,7 @@ export const lootMethods = {
    * Regalo cerrado en el suelo con `contents` (objetos de botín sin id: type, variant, sight, suppressor). Se abre con
    * openGift. `model`: cuál de los regalos se dibuja; `rotY`: giro.
    */
-  createGiftItem(contents, x, y, z, onFlatStructure = false, rng = Math.random) {
+  createGiftItem(contents, x, y, z, onFlatStructure = false, rng = () => this.random()) {
     const item = this.createLootItem('gift', x, y, z, onFlatStructure);
     item.contents = contents.map((e) => {
       const c = { type: e.type };
@@ -456,12 +456,12 @@ export const lootMethods = {
     const contents = item.contents || [];
     item.contents = [];
     const n = contents.length;
-    const start = Math.random() * Math.PI * 2;
+    const start = this.random() * Math.PI * 2;
     const items = [];
     contents.forEach((e, k) => {
-      const a = start + (k / Math.max(1, n)) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      const a = start + (k / Math.max(1, n)) * Math.PI * 2 + (this.random() - 0.5) * 0.5;
       // Los del árbol dejan sus objetos cerca (en la copa o en el peldaño)
-      let r = item.scatter ?? GIFT_SCATTER_MIN + Math.random() * (GIFT_SCATTER_MAX - GIFT_SCATTER_MIN);
+      let r = item.scatter ?? GIFT_SCATTER_MIN + this.random() * (GIFT_SCATTER_MAX - GIFT_SCATTER_MIN);
       let spot = null;
       // Si hay una pared en medio (regalo dentro de una casa), más cerca
       for (let tries = 0; tries < 3 && !spot; tries++, r *= 0.6) {

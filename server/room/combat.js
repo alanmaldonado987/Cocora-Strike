@@ -55,13 +55,13 @@ export function sanitizeDeployTarget(origin, target, wSpec) {
 }
 
 /** Dónde lleva el escudo un jugador (shared/shield.js): lo mismo que dibujan los clientes. */
-function shieldPoseOfPlayer(p) {
+function shieldPoseOfPlayer(p, now) {
   return shieldPoseOf({
     equipped: p.equipped,
     state: p.state,
     prone: Boolean(p.isProne) || p.moveMode === MOVE_MODE.DIVE,
     swimming: Boolean(p.isSwimming),
-    healing: p.healingUntil > Date.now(),
+    healing: p.healingUntil > now,
     reviving: Boolean(p.reviving),
     emote: Boolean(p.emote),
     drone: Boolean(p.droneControl)
@@ -149,7 +149,7 @@ export const combatMethods = {
   // de la boca de la torreta (ya calculada por el servidor), sin el arma ni la munición del jugador; `extra` va en el
   // SHOT_FIRED (vehículo, arma, munición)
   executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0, vehicleShot = null) {
-    const now = Date.now();
+    const now = this.now();
     if (shooter.isBot && shooter.stunnedUntil > now) return; // aturdido por una granada aturdidora
     const rewindTime = shooter.isBot ? null : resolveRewindTime(viewTime, now);
     const wSpec = vehicleShot ? vehicleShot.spec : WEAPONS[weaponId];
@@ -269,9 +269,9 @@ export const combatMethods = {
       let dir = baseDir;
       if (pelletCount > 1) {
         const cone = pelletCone;
-        const px = baseDir.x + (Math.random() - 0.5) * cone * 1.8;
-        const py = baseDir.y + (Math.random() - 0.5) * cone * 1.4;
-        const pz = baseDir.z + (Math.random() - 0.5) * cone * 1.8;
+        const px = baseDir.x + (this.random() - 0.5) * cone * 1.8;
+        const py = baseDir.y + (this.random() - 0.5) * cone * 1.4;
+        const pz = baseDir.z + (this.random() - 0.5) * cone * 1.8;
         const plen = Math.hypot(px, py, pz) || 1;
         dir = { x: px / plen, y: py / plen, z: pz / plen };
       }
@@ -600,7 +600,7 @@ export const combatMethods = {
   damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null, zone = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
     // Recién abatido: la misma ráfaga no lo remata (abandonar sí cuenta)
-    if (victim.downed && sourceName !== 'quit' && Date.now() < victim.downedGraceUntil) return;
+    if (victim.downed && sourceName !== 'quit' && this.now() < victim.downedGraceUntil) return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
@@ -612,7 +612,7 @@ export const combatMethods = {
 
     // Escudo antidisturbios (shared/shield.js): las balas y los machetazos que llegan por su lado los para él
     const from = attacker && attacker.id !== victim.id ? attacker : null;
-    const shieldPose = (victim.shield || 0) > 0 ? shieldPoseOfPlayer(victim) : 'none';
+    const shieldPose = (victim.shield || 0) > 0 ? shieldPoseOfPlayer(victim, this.now()) : 'none';
     const shieldCovered = Boolean(from) && shieldStopsSource(sourceName) && shieldCoversZone(shieldPose, zone, Boolean(victim.isCrouching || victim.isSliding)) && shieldCovers(victim, from.x, from.z, shieldPose);
     const blocked = absorbWithShield(victim.shield, amount, shieldCovered, shieldWearOf(sourceName));
     victim.shield = blocked.shield;

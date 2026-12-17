@@ -16,12 +16,16 @@ test('crate_take: acepta un índice o "all" y rechaza lo demás', () => {
   assert.equal(s(null), null);
 });
 
-test('todo mensaje del cliente que lleva datos tiene saneador (si no, el servidor recibe undefined)', () => {
+test('todo mensaje del cliente que lleva datos tiene saneador (si no, el servidor recibe undefined)', async () => {
   const src = fs.readFileSync(new URL('../server/connections.js', import.meta.url), 'utf8');
-  // on(C2S.X, (datos) =>), host(C2S.X, (datos) =>) y play(C2S.X, (id, datos) =>)
-  const list = [...src.matchAll(/(?:(?<![.\w])(?:on|host)\(C2S\.(\w+), \((?:\{|\w)|\bplay\(C2S\.(\w+), \(\w+, (?:\{|\w))/g)];
+  // En connections.js: on(C2S.X, (datos) =>) y play(C2S.X, (id, datos) =>)
+  const list = [...src.matchAll(/(?:(?<![.\w])on\(C2S\.(\w+), \((?:\{|\w)|\bplay\(C2S\.(\w+), \(\w+, (?:\{|\w))/g)].map((m) => C2S[m[1] ?? m[2]]);
+  // En server/roomInputs.js: (room, id, datos) => para los jugadores y (room, datos) => para el anfitrión
+  const { PLAY_HANDLERS, HOST_HANDLERS } = await import('../server/roomInputs.js');
+  for (const [ev, fn] of Object.entries(PLAY_HANDLERS)) if (fn.length >= 3) list.push(ev);
+  for (const [ev, fn] of Object.entries(HOST_HANDLERS)) if (fn.length >= 2) list.push(ev);
   assert.ok(list.length > 25, 'encuentra los manejadores');
-  for (const m of list) assert.ok(sanitizers[C2S[m[1] ?? m[2]]], `${m[1] ?? m[2]} sin saneador`);
+  for (const ev of list) assert.ok(sanitizers[ev], `${ev} sin saneador`);
 });
 
 test('caja: elegir un arma de la misma ranura con otra variante la cambia por la tuya (y "todo" solo da munición)', async () => {

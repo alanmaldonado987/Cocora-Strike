@@ -183,7 +183,7 @@ export const lobbyMethods = {
   handleLobbyChat(socketId, text) {
     const p = this.players.get(socketId);
     if (!p || p.isBot || typeof text !== 'string' || !text) return null;
-    const msg = { id: `m${(this.nextChatId = (this.nextChatId || 0) + 1)}`, from: p.id, name: p.name, team: p.team || null, text, t: Date.now() };
+    const msg = { id: `m${(this.nextChatId = (this.nextChatId || 0) + 1)}`, from: p.id, name: p.name, team: p.team || null, text, t: this.now() };
     if (this.phase === GAME_PHASE.PLAYING && this.teamMatch && p.team && !p.spectating && !p.leftMatch) {
       const teamMsg = { ...msg, scope: 'team' };
       for (const other of this.players.values()) {
@@ -203,6 +203,7 @@ export const lobbyMethods = {
     const wasPlayingAlive = this.phase === GAME_PHASE.PLAYING && p.alive && !p.spectating;
     if (p.state === PLAYER_STATE.VEHICLE) this.exitVehicle(p, { forced: true });
     this.players.delete(socketId);
+    this.sendGate?.forget(socketId);
     if (this.awayHostId === socketId) this.awayHostId = null;
     if (this.hostId === socketId) this.reassignHost();
 
@@ -288,10 +289,10 @@ export const lobbyMethods = {
     const available = BOT_NAMES.filter((n) => !usedNames.has(n));
     const botName =
       available.length > 0
-        ? available[Math.floor(Math.random() * available.length)]
-        : `Bot_${Math.floor(10 + Math.random() * 89)}`;
+        ? available[Math.floor(this.random() * available.length)]
+        : `Bot_${Math.floor(10 + this.random() * 89)}`;
 
-    const botId = `bot_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const botId = `bot_${this.now()}_${this.random().toString(36).slice(2, 7)}`;
     const bot = this.createFreshParticipant(botId, botName, true);
     this.players.set(botId, bot);
     return bot;
@@ -383,7 +384,7 @@ export const lobbyMethods = {
    */
   announceGameOver(result) {
     this.phase = GAME_PHASE.ENDED;
-    this.gameOverAt = Date.now();
+    this.gameOverAt = this.now();
     this.lastGameOver = { matchId: this.matchId, endedAt: this.gameOverAt, ...result };
     if (this.coverAwayHost()) this.broadcastLobbyState(); // alguien que esté tiene que poder pedir otra partida
     this.io.emit(S2C.GAME_OVER, this.lastGameOver);
@@ -398,7 +399,7 @@ export const lobbyMethods = {
 
   /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
   pickNextSeed() {
-    this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.nextSeed = DEFAULT_MAP_SEED + Math.floor(this.random() * 900);
     // La malla de navegación de los bots (la del mapa elegido: semilla + mapa) se construye en otro hilo mientras la
     // sala espera
     this.navService?.request(this.nextSeed, sanitizeMapId(this.nextMapId));
@@ -525,9 +526,9 @@ export const lobbyMethods = {
   beginMatchMap({ mapId, timeOfDay, cloudiness } = {}) {
     this.phase = GAME_PHASE.PLAYING;
     this.lobbyCountdown = null;
-    this.matchStartTime = Date.now();
+    this.matchStartTime = this.now();
     this.stormDamageAccum = 0;
-    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(this.random() * 900);
     // Mapa elegido en la sala (Cocora o el Gran Malecón), hora del día y nubosidad; los bots navegan con la malla de ese mapa
     // (si el mapa cambió después de pickNextSeed se pide aquí; mientras se construye usan su esquiva local)
     this.mapId = sanitizeMapId(mapId ?? this.nextMapId);

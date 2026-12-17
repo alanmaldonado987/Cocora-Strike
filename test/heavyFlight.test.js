@@ -53,7 +53,8 @@ test('RPG-7: el punto de la trayectoria sigue la mira más la caída de la grave
 
 /** Sala mínima con los métodos de explosivos del servidor (sin mapa: se lanza a un blanco dado y se vuela en el aire). */
 function flightRoom() {
-  const room = { ...explosivesMethods, io: { emit() {} }, players: new Map(), vehicles: new Map(), map: null };
+  // random: el azar de la sala (GameRoom.random); aquí basta con Math.random
+  const room = { ...explosivesMethods, random: () => Math.random(), io: { emit() {} }, players: new Map(), vehicles: new Map(), map: null };
   room.resetExplosives();
   return room;
 }

@@ -1,0 +1,10 @@
+# Workspace de Rust de CocoraStrike (migración del servidor, fase 0).
+# Plan: Claude Doc «Plan de migración del servidor de CocoraStrike a Rust».
+[workspace]
+resolver = "2"
+members = ["cocora-math"]
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"
+publish = false

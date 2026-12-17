@@ -17,7 +17,7 @@ export const stormMethods = {
     return this.map?.stormPhases || STORM_PHASES;
   },
 
-  createInitialStorm(rng = Math.random) {
+  createInitialStorm(rng = () => this.random()) {
     // El mismo generador (sembrado con la semilla de la partida) decide después el centro de cada fase
     this.stormRng = rng;
     // Mapas que lo piden (el Gran Malecón, largo y angosto): la zona arranca por fuera de todo el mapa
@@ -48,7 +48,7 @@ export const stormMethods = {
    */
   pickNextStormCenter() {
     const st = this.storm;
-    const rng = this.stormRng || Math.random;
+    const rng = this.stormRng || (() => this.random());
     const maxShift = Math.max(0, st.startRadius - st.targetRadius);
     const ang = rng() * Math.PI * 2;
     // sqrt: reparto uniforme en el disco; 0.8 deja margen para que el borde nunca roce el círculo anterior

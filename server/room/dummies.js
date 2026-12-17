@@ -56,7 +56,7 @@ export const dummiesMethods = {
     spots.forEach((spot, i) => {
       let d = existing[i];
       if (!d) {
-        const id = `dummy_${i}_${Math.random().toString(36).slice(2, 7)}`;
+        const id = `dummy_${i}_${this.random().toString(36).slice(2, 7)}`;
         d = this.createFreshParticipant(id, `Muñeco ${i + 1}`, true);
         d.isDummy = true;
         d.ai = null;

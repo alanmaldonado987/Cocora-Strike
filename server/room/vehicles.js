@@ -339,7 +339,7 @@ export const vehiclesMethods = {
   },
 
   /** Explota: mueren los de dentro (la baja es de quien lo dañó por última vez) y la onda alcanza 6 m. */
-  destroyVehicle(veh, now = Date.now()) {
+  destroyVehicle(veh, now = this.now()) {
     if (veh.destroyedAt) return;
     veh.destroyedAt = now;
     veh.hp = 0;
@@ -359,7 +359,7 @@ export const vehiclesMethods = {
   },
 
   /** La explosión de un vehículo destruido, donde está (onda de 6 m; el helicóptero 8 m), con impulso físico al chasis. */
-  explodeVehicle(veh, now = Date.now()) {
+  explodeVehicle(veh, now = this.now()) {
     veh.pendingBlast = false;
     const blast = VEHICLE_TYPES[veh.type].flight ? HELI_BLAST : VEHICLE_BLAST;
     const attacker = veh.lastDamagerId ? this.players.get(veh.lastDamagerId) || null : null;
@@ -448,7 +448,7 @@ export const vehiclesMethods = {
    * hace daño) y lo empuja con el vehículo. Entre vehículos: se separan según su masa, pierden la velocidad con que
    * se acercaban y los dos se dañan (la baja, del conductor del otro).
    */
-  vehicleCollisions(now = Date.now()) {
+  vehicleCollisions(now = this.now()) {
     if (!this.vehicles || this.vehicles.size === 0) return;
     const list = [];
     for (const v of this.vehicles.values()) if (!v.destroyedAt) list.push(v);
@@ -535,7 +535,7 @@ export const vehiclesMethods = {
    * más de CABIN_EXPOSED_MS). El conductor no dispara, así que siempre está protegido. Las balas y la onda de los
    * explosivos se las lleva el vehículo; los de dentro mueren cuando estalla.
    */
-  isShieldedOccupant(p, now = Date.now()) {
+  isShieldedOccupant(p, now = this.now()) {
     if (p.state !== PLAYER_STATE.VEHICLE) return false;
     const veh = this.vehicleOf(p);
     const seat = veh ? VEHICLE_TYPES[veh.type].seats[p.seat] : null;
@@ -548,7 +548,7 @@ export const vehiclesMethods = {
    * perdió la red, o que calla (isUnattended), no manda pasos: cuenta como si no estuviera (si no, el vehículo se quedaba clavado con su velocidad y
    * atropellaba a quien lo tocara).
    */
-  updateVehicles(dt, now = Date.now()) {
+  updateVehicles(dt, now = this.now()) {
     if (!this.vehicles) return;
     for (const veh of this.vehicles.values()) {
       if (veh.destroyedAt && now - veh.destroyedAt > VEHICLE_CARCASS_MS) {
@@ -699,7 +699,7 @@ export const vehiclesMethods = {
    * Mantener E junto a un vehículo volcado (el cliente avisa cada 0.25 s): con 1.5 s seguidos del mismo jugador se
    * endereza en su sitio.
    */
-  handleVehicleFlip(socketId, vehicleId, now = Date.now()) {
+  handleVehicleFlip(socketId, vehicleId, now = this.now()) {
     const p = this.players.get(socketId);
     const veh = this.vehicles?.get(vehicleId);
     if (!p || !veh || !p.alive || !veh.flipped || veh.destroyedAt || p.state !== PLAYER_STATE.GROUND) return false;
@@ -765,7 +765,7 @@ vehiclesMethods.serializeVehicles = function serializeVehicles() {
   if (!this.vehicles || this.vehicles.size === 0) return null;
   const out = this._vehRows || (this._vehRows = []);
   out.length = 0;
-  const now = Date.now();
+  const now = this.now();
   for (const v of this.vehicles.values()) out.push(serializeVehicle(v, now));
   return out;
 };

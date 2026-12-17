@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { RateLimiter, sanitizers, guardedHandler } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { GAME_PHASE } from '../shared/config.js';
+import { applyRoomInput, PLAY_EVENTS, HOST_EVENTS, ROOM_OP } from './roomInputs.js';
 
 /** Sala de Socket.IO con los jugadores que entraron. */
 const PLAYERS_ROOM = 'jugadores';
@@ -124,8 +125,15 @@ export function attachConnections(io, room, {
   tokenOverlapMs = TOKEN_OVERLAP_MS
 } = {}) {
   const tokens = new ResumeTokens({ overlapMs: tokenOverlapMs });
+  /**
+   * Lo que cambia la sala pasa por room.input (reloj fijo durante el mensaje y grabación de partidas, si está activa).
+   * Lo que se graba (recorded) no lleva fichas de reanudación.
+   */
+  const input = (ev, playerId, recorded, apply) => (room.input ? room.input(ev, playerId, recorded, apply) : apply());
   /** @type {Map<string, import('socket.io').Socket>} id de jugador → su socket de ahora */
   const socketOf = new Map();
+  // La sala consulta la cola de envío de cada jugador (server/room/sendGate.js)
+  room.setSocketLookup?.((playerId) => socketOf.get(playerId) ?? null);
   /** @type {Map<string, ReturnType<typeof setTimeout>>} jugadores sin conexión, esperando a que vuelvan */
   const away = new Map();
 
@@ -134,7 +142,7 @@ export function attachConnections(io, room, {
     away.delete(playerId);
     socketOf.delete(playerId);
     tokens.revoke(playerId);
-    room.removePlayer(playerId);
+    input(ROOM_OP.REMOVE, playerId, null, () => applyRoomInput(room, ROOM_OP.REMOVE, playerId, null));
   };
 
   /** El socket pasa a ser el de este jugador. */
@@ -162,7 +170,8 @@ export function attachConnections(io, room, {
       old.disconnect(true);
     }
     socket.data.unconfirmed = true;
-    room.resumeHumanPlayer(socket, playerId, { resumeToken: tokens.issue(playerId, token) });
+    const resumeToken = tokens.issue(playerId, token);
+    input(ROOM_OP.RESUME, playerId, {}, () => applyRoomInput(room, ROOM_OP.RESUME, playerId, { resumeToken }, socket));
     onJoin(socket, playerId, true);
     return true;
   };
@@ -202,15 +211,12 @@ export function attachConnections(io, room, {
       if (BLOCKED_WHILE_DOWNED.has(event) && room.players.get(id)?.downed) return;
       handler(id, data);
     });
-    // Controles de sala: solo el anfitrión (primer humano). El resto se ignora en silencio.
-    const host = (event, handler) => play(event, (id, data) => {
-      if (room.isHost(id)) handler(data);
-    });
 
     on(C2S.JOIN_LOBBY, ({ name, resume: token }) => {
       const id = socket.data.playerId;
       if (id && room.players.has(id)) {
-        room.addHumanPlayer(socket, name, { playerId: id }); // apodo nuevo: mismo jugador
+        // Apodo nuevo: mismo jugador
+        input(ROOM_OP.JOIN, id, { name }, () => applyRoomInput(room, ROOM_OP.JOIN, id, { name }, socket));
         return;
       }
       if (token && resume(socket, token)) return;
@@ -223,44 +229,19 @@ export function attachConnections(io, room, {
       }
       // addHumanPlayer confirma el id (LOBBY_JOINED) antes de difundir el estado de la sala
       bind(socket, socket.id);
-      room.addHumanPlayer(socket, name, { resumeToken: tokens.issue(socket.id) });
+      const resumeToken = tokens.issue(socket.id);
+      input(ROOM_OP.JOIN, socket.id, { name }, () => applyRoomInput(room, ROOM_OP.JOIN, socket.id, { name, resumeToken }, socket));
       onJoin(socket, socket.id, false);
     });
     // ¿Sigue viva la conexión? (el teléfono al volver de la pantalla bloqueada): solo responde
     socket.on(C2S.ALIVE, (ack) => {
       if (typeof ack === 'function' && limiter.allow(C2S.ALIVE)) ack();
     });
-    play(C2S.WORLD_RESYNC, (id) => room.requestKeyframe(id));
-    play(C2S.MAP_LOADING, (id) => room.handleMapLoading(id));
-    play(C2S.MAP_READY, (id) => room.handleMapReady(id));
-
-    host(C2S.CONFIGURE_BOTS, (cfg) => room.configureBots(cfg));
-    host(C2S.ADD_BOT, () => room.addBot());
-    host(C2S.CLEAR_BOTS, () => room.clearBots());
-    host(C2S.START_GAME, (opts) => room.startGame(opts));
-    host(C2S.RESET_LOBBY, () => room.resetToLobby(false));
-    host(C2S.SET_TEAM_CONFIG, ({ config }) => room.setTeamConfig(config));
-    host(C2S.SET_RESURGENCE_CONFIG, ({ config }) => room.setResurgenceConfig(config));
-    play(C2S.SET_WEAPON_SKINS, (id, { skins }) => room.setWeaponSkins(id, skins));
-    play(C2S.SET_LOADOUT, (id, { loadout, level }) => room.setLoadout(id, loadout, level));
-    play(C2S.PLAYER_SELECT_THROWABLE, (id, { type }) => room.handleSelectThrowable(id, type));
-    play(C2S.PLAYER_DETONATE, (id) => room.handleDetonate(id));
-    play(C2S.PLAYER_JUMP, (id) => room.handlePlayerJump(id));
-    play(C2S.PLAYER_INPUT, (id, data) => room.handlePlayerInput(id, data));
-    play(C2S.PLAYER_SLIDE, (id, data) => room.handlePlayerSlide(id, data));
-    play(C2S.PLAYER_SHOOT, (id, data) => room.handleShoot(id, data));
-    play(C2S.PLAYER_RELOAD, (id) => room.handleReload(id));
-    play(C2S.PLAYER_SWITCH_WEAPON, (id, { weapon }) => room.handleSwitchWeapon(id, weapon));
-    play(C2S.PLAYER_HEAL, (id, { itemType }) => room.handleHeal(id, itemType));
-    play(C2S.PLAYER_CANCEL_HEAL, (id) => room.handleCancelHeal(id));
-    play(C2S.PLAYER_PICKUP, (id, { lootId }) => room.handlePickup(id, lootId));
-    play(C2S.CRATE_TAKE, (id, { lootId, index }) => room.handleCrateTake(id, lootId, index));
-    play(C2S.PLAYER_DROP_WEAPON, (id) => room.handleDropWeapon(id));
-    play(C2S.LOBBY_CHAT, (id, { text }) => room.handleLobbyChat(id, text));
-    play(C2S.PLAYER_INTERACT_DOOR, (id, { doorId }) => room.handleInteractDoor(id, doorId));
-    play(C2S.PLAYER_BREAK_WINDOW, (id, { windowId }) => room.handleBreakWindow(id, windowId));
-    // El anfitrión gestiona la sala: pasar el mando o expulsar a alguien
-    play(C2S.TRANSFER_HOST, (id, { targetId }) => room.transferHost(id, targetId));
+    // Mensajes de juego y controles del anfitrión (solo él): lo que hace cada uno está en server/roomInputs.js
+    for (const ev of [...PLAY_EVENTS, ...HOST_EVENTS]) {
+      play(ev, (id, data) => input(ev, id, data, () => applyRoomInput(room, ev, id, data)));
+    }
+    // El anfitrión gestiona la sala: expulsar a alguien (pasar el mando está en server/roomInputs.js)
     play(C2S.KICK_PLAYER, (id, { targetId }) => {
       if (!room.canKick(id, targetId)) return;
       const target = socketOf.get(targetId);
@@ -271,34 +252,6 @@ export function attachConnections(io, room, {
       target.emit(S2C.KICKED, { by: byName });
       target.disconnect(true);
     });
-    play(C2S.PLAYER_FORFEIT, (id) => room.handleForfeit(id));
-    // Práctica: traer los muñecos de tiro delante del jugador
-    play(C2S.PRACTICE_DUMMIES_HERE, (id) => room.handlePracticeDummiesHere(id));
-    // Atracciones del Gran Malecón (puertas de las cabinas de la rueda), hora del día y consola de desarrollo (práctica)
-    play(C2S.PLAYER_INTERACT_ATTRACTION, (id, data) => room.handleInteractAttraction(id, data));
-    play(C2S.PICK_FRUIT, (id, { treeId }) => room.handlePickFruit(id, treeId));
-    play(C2S.SET_TIME_OF_DAY, (id, { timeOfDay }) => {
-      if (room.isHost(id) || room.practice) room.setTimeOfDay(timeOfDay);
-    });
-    play(C2S.DEV_SPAWN_VEHICLE, (id, data) => room.handleDevSpawnVehicle(id, data?.type, data?.ride === true));
-    play(C2S.DEV_TELEPORT, (id, data) => room.handleDevTeleport(id, data?.x, data?.z));
-    // Gestos (bailes): empezar uno o cortarlo
-    play(C2S.PLAYER_PING, (id, data) => room.handlePing(id, data));
-    play(C2S.PLAYER_EMOTE, (id, data) => room.handleEmote(id, data?.id ?? null, data?.seq));
-    // Modo Equipos: elegir bando, el anfitrión mueve a otros y configura; mantener E junto a un aliado caído
-    play(C2S.SET_TEAM, (id, { team }) => room.setPlayerTeam(id, team));
-    play(C2S.MOVE_TEAM, (id, { targetId, team }) => room.moveToTeam(id, targetId, team));
-    play(C2S.TEAM_REVIVE, (id, data) => room.handleTeamRevive(id, data));
-    // Vehículos: subir, bajar, cambiar de asiento y enderezar (server/room/vehicles.js)
-    play(C2S.VEHICLE_ENTER, (id, { vehicleId }) => room.handleVehicleEnter(id, vehicleId));
-    play(C2S.VEHICLE_EXIT, (id) => room.handleVehicleExit(id));
-    play(C2S.VEHICLE_SEAT, (id) => room.handleVehicleSeat(id));
-    play(C2S.VEHICLE_FLIP, (id, { vehicleId }) => room.handleVehicleFlip(id, vehicleId));
-    play(C2S.VEHICLE_FIRE, (id, data) => room.handleVehicleFire(id, data));
-    // Drones (server/room/drones.js): J/K, mando y disparo del Halcón
-    play(C2S.DRONE_USE, (id, { type }) => room.handleDroneUse(id, type));
-    play(C2S.DRONE_INPUT, (id, data) => room.handleDroneInput(id, data));
-    play(C2S.DRONE_FIRE, (id, data) => room.handleDroneFire(id, data));
 
     socket.on('disconnect', (reason) => {
       const id = socket.data.playerId;
@@ -311,7 +264,7 @@ export function attachConnections(io, room, {
       onLeave(socket, id, reason, true);
       // Corte de red: su jugador se queda (y si era el anfitrión en la sala, manda otro mientras tanto)
       socketOf.delete(id);
-      room.setPlayerAway(id, true);
+      input(ROOM_OP.AWAY, id, null, () => applyRoomInput(room, ROOM_OP.AWAY, id, null));
       away.set(id, setTimeout(() => removePlayer(id), room.phase === GAME_PHASE.LOBBY ? graceLobbyMs : graceMs));
     });
   });

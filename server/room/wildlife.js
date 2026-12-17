@@ -46,7 +46,7 @@ export const wildlifeMethods = {
         orbitAngle: rng() * Math.PI * 2,
         orbitRadius: 55 + rng() * 45,
         baseAlt: sp.y,
-        nextStateAt: Date.now() + 1500 + rng() * 3000,
+        nextStateAt: this.now() + 1500 + rng() * 3000,
         targetId: null,
         hostileUntil: 0,
         fleeFromX: 0,
@@ -62,7 +62,7 @@ export const wildlifeMethods = {
 
   damageWildlife(animal, amount, attacker, hitPoint) {
     if (!animal.alive || this.phase !== GAME_PHASE.PLAYING) return;
-    const now = Date.now();
+    const now = this.now();
     const spec = WILDLIFE_TYPES[animal.species];
     animal.hp = Math.max(0, animal.hp - amount);
 
@@ -247,22 +247,22 @@ export const wildlifeMethods = {
       }
 
       if (now >= animal.nextStateAt) {
-        const roll = Math.random();
+        const roll = this.random();
         if (roll < 0.48) {
           animal.pose = 'wander';
           const distHome = Math.hypot(animal.x - animal.homeX, animal.z - animal.homeZ);
           if (distHome > 38) {
-            animal.yaw = Math.atan2(animal.homeX - animal.x, animal.homeZ - animal.z) + (Math.random() - 0.5) * 0.8;
+            animal.yaw = Math.atan2(animal.homeX - animal.x, animal.homeZ - animal.z) + (this.random() - 0.5) * 0.8;
           } else {
-            animal.yaw = normalizeAngle(animal.yaw + (Math.random() - 0.5) * 2.2);
+            animal.yaw = normalizeAngle(animal.yaw + (this.random() - 0.5) * 2.2);
           }
-          animal.nextStateAt = now + 2600 + Math.random() * 2800;
+          animal.nextStateAt = now + 2600 + this.random() * 2800;
         } else if (roll < 0.8) {
           animal.pose = 'graze';
-          animal.nextStateAt = now + 2200 + Math.random() * 2600;
+          animal.nextStateAt = now + 2200 + this.random() * 2600;
         } else {
           animal.pose = 'rest';
-          animal.nextStateAt = now + 2500 + Math.random() * 3000;
+          animal.nextStateAt = now + 2500 + this.random() * 3000;
         }
       }
 

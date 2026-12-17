@@ -382,7 +382,7 @@ export const teamsMethods = {
     this.resetMatchInteractState();
     tm.roundState = TEAM_ROUND_STATE.FIGHTING;
     tm.lastRoundWinner = null;
-    const now = Date.now();
+    const now = this.now();
     tm.roundEndsAt = cfg.roundTimeSec > 0 ? now + cfg.roundTimeSec * 1000 : 0;
     // Como en Battle Royale: el avión cruza por encima de la zona de combate y cada uno salta cuando quiere
     // (el reloj de la ronda descuenta el vuelo y la caída)
@@ -430,7 +430,7 @@ export const teamsMethods = {
       round: tm.round,
       score: { ...tm.score },
       config: { ...tm.config },
-      roundTimeLeftMs: tm.roundEndsAt ? Math.max(0, tm.roundEndsAt - Date.now()) : 0,
+      roundTimeLeftMs: tm.roundEndsAt ? Math.max(0, tm.roundEndsAt - this.now()) : 0,
       bases: {
         A: { x: quantize(tm.bases.A.x, 1), z: quantize(tm.bases.A.z, 1) },
         B: { x: quantize(tm.bases.B.x, 1), z: quantize(tm.bases.B.z, 1) }
@@ -643,7 +643,7 @@ export const teamsMethods = {
     if (winner) tm.score[winner] += 1;
     tm.roundState = TEAM_ROUND_STATE.INTERMISSION;
     tm.lastRoundWinner = winner;
-    tm.intermissionUntil = Date.now() + ROUND_INTERMISSION_MS;
+    tm.intermissionUntil = this.now() + ROUND_INTERMISSION_MS;
     for (const p of this.players.values()) p.reviving = null;
     const cfg = tm.config;
     this.io.emit(S2C.TEAM_ROUND_OVER, {
@@ -696,7 +696,7 @@ export const teamsMethods = {
     if (tm.config.revive) {
       if (bot.reviving) return { kind: 'revive', goal: { x: bot.x, z: bot.z }, speed: 0 };
       const ai = bot.ai || (bot.ai = {});
-      const now = Date.now();
+      const now = this.now();
       let body = null;
       let spot = null;
       let bodyDist = 70;
@@ -724,11 +724,11 @@ export const teamsMethods = {
         const near = bodyDist <= REVIVE_RANGE * 0.75;
         if (!near || ai.reviveNearId !== body.id) {
           ai.reviveNearId = near ? body.id : null;
-          ai.reviveNearSince = Date.now();
+          ai.reviveNearSince = this.now();
           ai.reviveNearBest = bodyDist;
         } else if (bodyDist < ai.reviveNearBest - 0.05) {
           ai.reviveNearBest = bodyDist;
-          ai.reviveNearSince = Date.now();
+          ai.reviveNearSince = this.now();
         }
         const stuck = near && now - ai.reviveNearSince >= BOT_REVIVE_STUCK_MS;
         const spotDist = Math.hypot(spot.x - bot.x, spot.z - bot.z);
@@ -780,7 +780,7 @@ export const teamsMethods = {
     if (!enemy) return null;
     // Cada bot se abre un poco hacia un lado (fijo por bot) para no avanzar todos en fila india
     const ai = bot.ai || {};
-    ai.flankOffset ??= (Math.random() - 0.5) * 18;
+    ai.flankOffset ??= (this.random() - 0.5) * 18;
     const dx = enemy.x - bot.x;
     const dz = enemy.z - bot.z;
     const len = Math.hypot(dx, dz) || 1;
@@ -870,7 +870,7 @@ export const teamsMethods = {
     }
     if (reviver.healingUntil > 0) this.cancelHealForPlayer(reviver);
     if (reviver.emote || reviver.emotePending) this.stopEmote(reviver); // reanimar corta el baile (y el pedido)
-    const now = Date.now();
+    const now = this.now();
     const ms = this.teamMatch.config.reviveSec * 1000;
     reviver.reviving = { targetId: target.id, startAt: now, endsAt: now + ms };
     this.io.emit(S2C.TEAM_REVIVE_STATE, { reviverId: reviver.id, targetId: target.id, active: true, ms });
@@ -971,7 +971,7 @@ export const teamsMethods = {
     if (victim.reviving) this.cancelRevive(victim);
     if (victim.healingUntil > 0) this.cancelHealForPlayer(victim);
     if (victim.emote || victim.emotePending) this.stopEmote(victim);
-    const now = Date.now();
+    const now = this.now();
     Object.assign(victim, {
       downed: true,
       downedUntil: now + DOWNED_BLEEDOUT_SEC * 1000,

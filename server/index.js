@@ -10,6 +10,7 @@ import fs from 'fs/promises';
 import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { monitorEventLoopDelay } from 'perf_hooks';
+import { randomBytes } from 'crypto';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
 import { MAX_CLIENT_MESSAGE_BYTES } from './validation.js';
@@ -137,7 +138,26 @@ mountClientErrors(app, {
   ipOf: (req) => String((TRUST_PROXY ? req.ip : req.socket.remoteAddress) || '').replace(/^::ffff:/, '')
 });
 
-const room = new GameRoom(createRoomIo(io));
+// Grabación de partidas para repetirlas (fase 0 de la migración a Rust): COCORA_GRABAR=1 graba la sesión completa del
+// servidor en recordings/ (o en COCORA_GRABAR_DIR); npm run repetir -- <archivo> la vuelve a jugar y la compara.
+const RECORDING_DIR = process.env.COCORA_GRABAR === '1'
+  ? process.env.COCORA_GRABAR_DIR || path.join(ROOT_DIR, 'recordings')
+  : null;
+const room = new GameRoom(createRoomIo(io), RECORDING_DIR ? { randomSeed: randomBytes(4).readUInt32LE(0) } : {});
+if (RECORDING_DIR) {
+  room.startRecording(RECORDING_DIR, {
+    header: { physics: process.env.PHYSICS === 'legacy' ? 'legacy' : 'rapier', nav: process.env.NAV !== '0' }
+  });
+  if (room.recorder) console.log(`[grabación] grabando la sesión en ${room.recorder.path}`);
+  // Cerrar bien el archivo al detener el servidor (Ctrl+C o cierre de la ventana)
+  const stop = async () => {
+    const file = await room.stopRecording();
+    if (file) console.log(`[grabación] guardada: ${file}`);
+    process.exit(0);
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+}
 // Clientes abiertos con ?perf: sus números, en esta consola (server/perfReport.js)
 attachPerfReports(io, { nameOf: (id) => room.players.get(id)?.name });
 // Rutas de los bots por malla de navegación (Recast en otro hilo; desactivable con NAV=0)
@@ -169,6 +189,8 @@ app.get('/health', (req, res) => {
     const ms = (ns) => +(ns / 1e6).toFixed(2);
     body.perf = {
       tick: room.tickStats.snapshot(),
+      // Cola de envío: conexiones congestionadas ahora y ticks que se les saltaron (server/room/sendGate.js)
+      net: room.sendGate.stats(),
       eventLoopMs: { p50: ms(loopDelay.percentile(50)), p95: ms(loopDelay.percentile(95)), max: ms(loopDelay.max) }
     };
     if (req.query.perf === 'reset') loopDelay.reset();

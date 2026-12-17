@@ -230,7 +230,7 @@ export const botsMethods = {
   },
 
   /** Cada tick, tras mover a los jugadores: la multitud avanza y quita los agentes que no se usaron. */
-  updateBotCrowd(dt, now = Date.now()) {
+  updateBotCrowd(dt, now = this.now()) {
     const nav = this.botNavMesh();
     if (!nav) return;
     this.botCrowdFor(nav).update(dt, now);
@@ -296,7 +296,7 @@ export const botsMethods = {
    * Esquiva local con tres sondas (enfrente, ±0,7 rad). `memo` (el `ai` del bot): recuerda el lado elegido
    * WHISKER_KEEP_MS para no cambiar de lado en cada tick contra una esquina (chooseWhiskerYaw).
    */
-  steerWithWhiskers(entity, desiredYaw, lookDist = 3.4, radius = PLAYER_RADIUS, memo = null, now = Date.now()) {
+  steerWithWhiskers(entity, desiredYaw, lookDist = 3.4, radius = PLAYER_RADIUS, memo = null, now = this.now()) {
     const front = senseObstacleAhead(this.map, entity.x, entity.y, entity.z, desiredYaw, lookDist, radius);
     if (!front.blocked) {
       _steerOut.yaw = desiredYaw;
@@ -372,16 +372,16 @@ export const botsMethods = {
       _botTargetProbe.y = enemy.y + this.getParticipantHeight(enemy) * 0.55;
       _botTargetProbe.z = enemy.z;
       const chestVisible = hasLineOfSight(this.map, _botShotOrigin, _botTargetProbe, 0.1);
-      if (!chestVisible || Math.random() < 0.004) target = enemy;
+      if (!chestVisible || this.random() < 0.004) target = enemy;
     } else if (!enemy && ai.lastSeen && now - ai.lastSeen.at < BOT_GRENADE_LOST_MS) {
       const d = Math.hypot(ai.lastSeen.x - bot.x, ai.lastSeen.z - bot.z);
-      if (d >= BOT_GRENADE_MIN_M && d <= BOT_GRENADE_MAX_M && Math.random() < 0.05) target = ai.lastSeen;
+      if (d >= BOT_GRENADE_MIN_M && d <= BOT_GRENADE_MAX_M && this.random() < 0.05) target = ai.lastSeen;
     }
     if (!target) return;
     const eye = { x: bot.x, y: bot.y + PLAYER_EYE_HEIGHT, z: bot.z };
     const feet = { x: target.x, y: target.y, z: target.z };
     if (this.throwExplosive(bot, eye, { x: 0, y: 1, z: 0 }, now, feet)) {
-      ai.nextGrenadeAt = now + cooldown * (0.7 + Math.random() * 0.6);
+      ai.nextGrenadeAt = now + cooldown * (0.7 + this.random() * 0.6);
       ai.nextThrowAt = now + BOT_THROW_COOLDOWN_MS;
       if (ai.lastSeen) ai.lastSeen.at = 0;
     }
@@ -433,7 +433,7 @@ export const botsMethods = {
     if (base) {
       const spread = Math.min(12, tm.zone.radius * 0.25);
       for (let i = 0; i < BOT_LANDING_TRIES; i++) {
-        const pt = { x: base.x + (Math.random() - 0.5) * 2 * spread, z: base.z + (Math.random() - 0.5) * 2 * spread };
+        const pt = { x: base.x + (this.random() - 0.5) * 2 * spread, z: base.z + (this.random() - 0.5) * 2 * spread };
         const ground = this.map.getTerrainHeightAt(pt.x, pt.z);
         if (this.map.getTopSolidY(pt.x, pt.z) - ground <= BOT_LANDING_MAX_RISE_M && getWaterDepthAt(this.map, pt.x, pt.z) < 0.3) return pt;
       }
@@ -442,8 +442,8 @@ export const botsMethods = {
     const marks = this.map.landmarks;
     let pt = null;
     for (let i = 0; i < BOT_LANDING_TRIES; i++) {
-      const poi = marks[Math.floor(Math.random() * marks.length)];
-      pt = { x: poi.x + (Math.random() - 0.5) * 60, z: poi.z + (Math.random() - 0.5) * 60 };
+      const poi = marks[Math.floor(this.random() * marks.length)];
+      pt = { x: poi.x + (this.random() - 0.5) * 60, z: poi.z + (this.random() - 0.5) * 60 };
       if (this.map.getTopSolidY(pt.x, pt.z) - this.map.getTerrainHeightAt(pt.x, pt.z) <= BOT_LANDING_MAX_RISE_M) return pt;
     }
     return pt;
@@ -730,8 +730,8 @@ export const botsMethods = {
         moveSpeed = 7.2;
       } else {
         if (now > ai.nextDecisionAt) {
-          ai.strafeDir = Math.random() < 0.5 ? -1 : 1;
-          ai.nextDecisionAt = now + 950 + Math.random() * 900;
+          ai.strafeDir = this.random() < 0.5 ? -1 : 1;
+          ai.nextDecisionAt = now + 950 + this.random() * 900;
         }
         const dx = nearestEnemy.x - bot.x;
         const dz = nearestEnemy.z - bot.z;
@@ -777,8 +777,8 @@ export const botsMethods = {
     if (!desiredGoal) {
       if (now > ai.nextDecisionAt) {
         const toCenter = Math.atan2(this.storm.centerX - bot.x, this.storm.centerZ - bot.z);
-        ai.wanderAngle = toCenter + (Math.random() - 0.5) * 1.9;
-        ai.nextDecisionAt = now + 2200 + Math.random() * 2000;
+        ai.wanderAngle = toCenter + (this.random() - 0.5) * 1.9;
+        ai.nextDecisionAt = now + 2200 + this.random() * 2000;
       }
       desiredGoal = this.resolveRiverCrossingWaypoint(
         bot.x,
@@ -831,7 +831,7 @@ export const botsMethods = {
     const crowd = nav && !botInSwimWater && moveSpeed > 0 ? this.botCrowdFor(nav) : null;
     if (crowd && reviveArrive && reviveArrive.dist <= reviveArrive.within) moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
     const crowdSteer = crowd ? crowd.steer(bot, { x: desiredGoal.x, y: goalY, z: desiredGoal.z }, moveSpeed, now) : null;
-    const waypoint = nav && !crowdSteer ? nextNavWaypoint(ai, bot, desiredGoal, now, nav, goalY, this.navBudget()) : null;
+    const waypoint = nav && !crowdSteer ? nextNavWaypoint(ai, bot, desiredGoal, now, nav, goalY, this.navBudget(), () => this.random()) : null;
     const steerGoal = waypoint || desiredGoal;
     // Revivir: frena al llegar al cuerpo solo en el último tramo de la ruta (no por la distancia en línea recta a través
     // de una pared)
@@ -895,7 +895,7 @@ export const botsMethods = {
       moveSpeed > 7.0 &&
       now > ai.nextSlideAllowedAt &&
       nearestEnemy &&
-      Math.random() < 0.02
+      this.random() < 0.02
     ) {
       ai.slideUntil = now + 850;
       ai.nextSlideAllowedAt = now + 4500;
@@ -987,7 +987,7 @@ export const botsMethods = {
       const reacted = now - ai.spottedSince >= diffCfg.reactionMs;
       const pauseOver = now >= ai.nextBurstAllowedAt;
 
-      if (reacted && pauseOver && Math.random() < diffCfg.fireChance) {
+      if (reacted && pauseOver && this.random() < diffCfg.fireChance) {
         const wSpec = WEAPONS[bot.equipped];
         // Al pecho de verdad, en la postura que tenga (shared/hitbox.js)
         bodyPoint(nearestEnemy, 'chest', _botAim);
@@ -1005,7 +1005,7 @@ export const botsMethods = {
           nearestEnemyDist > 9 &&
           nearestEnemyDist < 30 &&
           now >= (ai.nextThrowAt || 0) &&
-          Math.random() < 0.2;
+          this.random() < 0.2;
 
         if (canThrow) {
           // Granada o explosivo con tiro parabólico hacia los pies del enemigo
@@ -1023,12 +1023,12 @@ export const botsMethods = {
           ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs * 2;
         } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85 && (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)) {
           const baseJitter = BOT_AIM_JITTER * diffCfg.spreadMult;
-          _botShotDir.x = _botAim.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.y = aimTargetY - _botShotOrigin.y + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.z = _botAim.z - _botShotOrigin.z + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.x = _botAim.x - _botShotOrigin.x + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.y = aimTargetY - _botShotOrigin.y + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.z = _botAim.z - _botShotOrigin.z + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult);
 
-          if (Math.random() < 0.35) {
+          if (this.random() < 0.35) {
             ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs;
           }
         }
@@ -1052,8 +1052,8 @@ export const botsMethods = {
           bot.onGround = false;
           bot.fallPeakY = bot.y;
         }
-        const sign = Math.random() < 0.5 ? 1 : -1;
-        ai.evadeYaw = normalizeAngle(moveYaw + (0.5 + Math.random() * 0.25) * Math.PI * sign);
+        const sign = this.random() < 0.5 ? 1 : -1;
+        ai.evadeYaw = normalizeAngle(moveYaw + (0.5 + this.random() * 0.25) * Math.PI * sign);
         ai.evadeUntil = now + 1200;
         ai.wanderAngle = ai.evadeYaw;
       }

@@ -298,9 +298,9 @@ export const explosivesMethods = {
       const spread = cfg.inaccuracy || 0;
       const dist = Math.hypot(aim.x - sx, aim.z - sz);
       const tgt = {
-        x: aim.x + (Math.random() - 0.5) * 2 * spread * dist,
+        x: aim.x + (this.random() - 0.5) * 2 * spread * dist,
         y: aim.y,
-        z: aim.z + (Math.random() - 0.5) * 2 * spread * dist
+        z: aim.z + (this.random() - 0.5) * 2 * spread * dist
       };
       // Tiro de ángulo alto: más vertical cuanto más cerca (la tabla de tiro de shared/heavyFlight.js)
       const v = solveLobVelocity({ x: sx, y: sy, z: sz }, tgt, lobElevationDeg(type, dist, wSpec) ?? cfg.launchAngleDeg);

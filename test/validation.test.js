@@ -99,12 +99,18 @@ test('servidor: todo mensaje cuyo manejador lee datos tiene su sanitizador (si n
   const { C2S } = await import('../shared/protocol.js');
   const src = fs.readFileSync(new URL('../server/connections.js', import.meta.url), 'utf8');
   // on(C2S.X, (algo) => ...), host(C2S.X, ({ ... }) => ...) o play(C2S.X, (id, algo) => ...): el manejador usa el payload
-  const re = /(?:(?<![.\w])(?:on|host)\(C2S\.([A-Z_]+),\s*\(\s*[^)\s][^)]*\)|\bplay\(C2S\.([A-Z_]+),\s*\(\s*\w+,\s*[^)\s][^)]*\))\s*=>/g;
+  const re = /(?:(?<![.\w])on\(C2S\.([A-Z_]+),\s*\(\s*[^)\s][^)]*\)|\bplay\(C2S\.([A-Z_]+),\s*\(\s*\w+,\s*[^)\s][^)]*\))\s*=>/g;
   const missing = [];
   let n = 0;
   for (const m of src.matchAll(re)) {
     n++;
     if (!sanitizers[C2S[m[1] ?? m[2]]]) missing.push(m[1] ?? m[2]);
+  }
+  // Los mensajes de juego y del anfitrión están en server/roomInputs.js: (room, id, datos) y (room, datos)
+  const { PLAY_HANDLERS, HOST_HANDLERS } = await import('../server/roomInputs.js');
+  for (const [ev] of [...Object.entries(PLAY_HANDLERS).filter(([, f]) => f.length >= 3), ...Object.entries(HOST_HANDLERS).filter(([, f]) => f.length >= 2)]) {
+    n++;
+    if (!sanitizers[ev]) missing.push(ev);
   }
   assert.ok(n > 25, `manejadores con datos: ${n}`);
   assert.deepEqual(missing, []);

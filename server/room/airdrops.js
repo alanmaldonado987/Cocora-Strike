@@ -33,7 +33,7 @@ export const airdropMethods = {
   },
 
   /** Punto de caída en tierra firme dentro de la zona segura (unos cuantos intentos al azar). */
-  pickAirdropTarget(rng = Math.random) {
+  pickAirdropTarget(rng = () => this.random()) {
     const s = this.storm;
     const r = Math.max(20, (s?.radius ?? 200) * AIRDROP_CONFIG.safeRadiusFraction);
     let best = null;
@@ -49,7 +49,7 @@ export const airdropMethods = {
     return best;
   },
 
-  launchAirdrop(now = Date.now(), rng = Math.random) {
+  launchAirdrop(now = this.now(), rng = () => this.random()) {
     const cfg = AIRDROP_CONFIG;
     const target = this.pickAirdropTarget(rng);
     const heading = rng() * Math.PI * 2;
@@ -83,7 +83,7 @@ export const airdropMethods = {
     return drop;
   },
 
-  updateAirdrops(dt, now = Date.now()) {
+  updateAirdrops(dt, now = this.now()) {
     if (!this.airdrops) this.resetAirdrops();
     if (isScenarioMapId(this.map?.mapId)) return; // sin paquetes aéreos en los escenarios
     const cfg = AIRDROP_CONFIG;

@@ -10,6 +10,9 @@ Thumbs.db
 # Registro de errores del juego (server/clientErrors.js)
 logs/
 
+# Partidas grabadas con COCORA_GRABAR=1 (server/recording)
+recordings/
+
 # Playwright
 test-results/
 playwright-report/

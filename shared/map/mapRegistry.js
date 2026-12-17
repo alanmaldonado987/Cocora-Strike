@@ -1,44 +1,41 @@
 // shared/map/mapRegistry.js
-// Registro de mapas: el Valle del Cocora (battle royale, Equipos) y los escenarios pequeños del modo Resurgimiento
-// (docs/superpowers/specs/2026-12-15-resurgimiento-design.md). Todos van en el mismo marco de 640 × 640 m y devuelven
-// la misma forma de objeto que generateCocoraMap, más `mapId`; un escenario agrega playBounds, spawnPoints, teamBases y
-// scenarioPieces. Servidor, navegación de bots y cliente piden el mapa por (semilla, mapId).
+// Generador de cada mapa: el Valle del Cocora, el Gran Malecón (entero y por sectores) y los escenarios pequeños del modo
+// Resurgimiento (docs/superpowers/specs/2026-12-15-resurgimiento-design.md). Los ids y sus reglas están en shared/maps.js.
+// Todos devuelven la misma forma de objeto que generateCocoraMap, más `mapId`; un escenario agrega playBounds,
+// spawnPoints, teamBases y scenarioPieces. Servidor, navegación de bots y cliente piden el mapa por (semilla, mapId).
 // @ts-check
 
 import { DEFAULT_MAP_SEED } from '../config.js';
 import { generateCocoraMapSteps } from '../mapGen.js';
+import { DEFAULT_MAP_ID, MAP_IDS, isMaleconMapId, isScenarioMapId, mapKey, sanitizeMapId } from '../maps.js';
+import { generateMaleconMapSteps } from './maleconMap.js';
+import { UNIFIED_MALECON_ID, generateUnifiedMaleconMapSteps } from './maleconUnified.js';
 import { generatePuebloAtomicoSteps } from './scenarios/puebloAtomico.js';
 import { generateCargueroSteps } from './scenarios/carguero.js';
 
-/** Mapas que existen. 'cocora' es el valle (por defecto). */
-export const MAP_IDS = Object.freeze(/** @type {const} */ (['cocora', 'pueblo_atomico', 'carguero']));
-export const DEFAULT_MAP_ID = 'cocora';
-
-/** Generador por pasos de cada mapa. */
-const GENERATORS = Object.freeze({
-  cocora: generateCocoraMapSteps,
-  pueblo_atomico: generatePuebloAtomicoSteps,
-  carguero: generateCargueroSteps
-});
+export { DEFAULT_MAP_ID, MAP_IDS, isScenarioMapId, mapKey };
 
 /** @param {unknown} v */
 export function isMapId(v) {
-  return typeof v === 'string' && /** @type {readonly string[]} */ (MAP_IDS).includes(v);
+  return typeof v === 'string' && MAP_IDS.includes(v);
 }
 
 /** Id válido (lo desconocido o vacío es el valle). @param {unknown} v */
 export function normalizeMapId(v) {
-  return isMapId(v) ? /** @type {string} */ (v) : DEFAULT_MAP_ID;
+  return sanitizeMapId(v);
 }
 
-/** Un escenario pequeño del modo Resurgimiento (todo mapa que no sea el valle; lo desconocido es el valle). */
-export function isScenarioMapId(v) {
-  return normalizeMapId(v) !== DEFAULT_MAP_ID;
-}
-
-/** Clave única de un mapa (cachés de navegación, mapa ya armado en el cliente). */
-export function mapKey(seed, mapId) {
-  return `${normalizeMapId(mapId)}:${seed}`;
+/**
+ * @param {string} id
+ * @param {number} seed
+ * @returns {Generator<any, any, any>}
+ */
+function stepsOf(id, seed) {
+  if (id === UNIFIED_MALECON_ID) return generateUnifiedMaleconMapSteps(seed);
+  if (isMaleconMapId(id)) return generateMaleconMapSteps(seed, id);
+  if (id === 'pueblo_atomico') return generatePuebloAtomicoSteps(seed);
+  if (id === 'carguero') return generateCargueroSteps(seed);
+  return generateCocoraMapSteps(seed);
 }
 
 /**
@@ -47,8 +44,8 @@ export function mapKey(seed, mapId) {
  * @param {string} [mapId]
  */
 export function* generateMapSteps(seed = DEFAULT_MAP_SEED, mapId = DEFAULT_MAP_ID) {
-  const id = normalizeMapId(mapId);
-  const map = yield* GENERATORS[/** @type {keyof typeof GENERATORS} */ (id)](seed);
+  const id = sanitizeMapId(mapId);
+  const map = yield* stepsOf(id, seed);
   map.mapId = id;
   return map;
 }

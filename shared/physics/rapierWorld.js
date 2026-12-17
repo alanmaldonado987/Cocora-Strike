@@ -157,14 +157,17 @@ function* buildPhysicsSteps(map, R, world) {
   const t0 = nowMs();
   /** @type {Map<number, any>} handle del colisionador Rapier -> colisionador original del mapa (o null) */
   const original = new Map();
+  /** @type {Map<any, any>} caja del mapa que se puede mover (contenedores) -> su colisionador Rapier */
+  const movable = new Map();
   let triangles = 0;
 
-  // Terreno (heightfield centrado en el origen: cubre -WORLD_HALF..WORLD_HALF)
+  // Terreno (heightfield centrado en el origen: cubre -worldHalf..worldHalf)
+  const worldSize = map.worldHalf ? map.worldHalf * 2 : GRID_SIZE * CELL_SIZE;
   const terrainCol = world.createCollider(
     R.ColliderDesc.heightfield(GRID_SIZE, GRID_SIZE, buildTerrainHeightfield(map.heightGrid), {
-      x: GRID_SIZE * CELL_SIZE,
+      x: worldSize,
       y: 1,
-      z: GRID_SIZE * CELL_SIZE
+      z: worldSize
     })
   );
   original.set(terrainCol.handle, null);
@@ -223,6 +226,8 @@ function* buildPhysicsSteps(map, R, world) {
     if (i % 2000 === 1999) yield;
     const col = all[i];
     if (col.tag === 'era_structure' && meshedEras.has(col.meta?.era)) continue;
+    // Piezas que se mueven con el reloj del Gran Malecón (maleconMovingColliders.js): aquí quedarían quietas
+    if (col.meta?.moving) continue;
     let desc;
     if (col.type === 'box') {
       const hx = (col.maxX - col.minX) * 0.5;
@@ -237,6 +242,7 @@ function* buildPhysicsSteps(map, R, world) {
     }
     const c = world.createCollider(desc);
     original.set(c.handle, col);
+    if (col.meta?.container !== undefined) movable.set(col, c);
   }
 
   yield;
@@ -296,6 +302,14 @@ function* buildPhysicsSteps(map, R, world) {
       normalOut.ny = hit.normal.y;
       normalOut.nz = hit.normal.z;
       return normalOut;
+    },
+    /** La caja `col` cambió de altura (contenedor que cae): después de moverlas todas, refresh(). */
+    moveBox(col) {
+      movable.get(col)?.setTranslation({ x: (col.minX + col.maxX) / 2, y: (col.minY + col.maxY) / 2, z: (col.minZ + col.maxZ) / 2 });
+    },
+    /** Pone al día la estructura de las consultas tras mover cajas. */
+    refresh() {
+      physics.world?.step();
     },
     dispose() {
       if (!physics.world) return;

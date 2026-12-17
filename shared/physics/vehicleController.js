@@ -211,7 +211,9 @@ export function stepVehicle(veh, input, dt, map, ev) {
   let vl = veh.vx * fz - veh.vz * fx;
 
   // Agua: profundidad donde está el vehículo (bajo la superficie)
-  const depth = veh.y < WATER_LEVEL && getWaterDepthAt(map, veh.x, veh.z) > 0 ? WATER_LEVEL - veh.y : 0;
+  // (nivel del agua de cada mapa: sobre un puente el vehículo no está en el agua)
+  const waterTop = /** @type {any} */ (map).waterLevel ?? WATER_LEVEL;
+  const depth = veh.y < waterTop && getWaterDepthAt(map, veh.x, veh.z) > 0 ? waterTop - veh.y : 0;
   if (depth > t.wadeDepth && veh.engine) {
     veh.engine = false;
     ev.drowned = true;
@@ -274,7 +276,7 @@ export function stepVehicle(veh, input, dt, map, ev) {
   veh.speed = vf;
   veh.x += veh.vx * dt;
   veh.z += veh.vz * dt;
-  const lim = WORLD_HALF - 3;
+  const lim = (map?.worldHalf ?? WORLD_HALF) - 3;
   veh.x = clamp(veh.x, -lim, lim);
   veh.z = clamp(veh.z, -lim, lim);
   resolveBodyCollisions(veh, t, map, ev);

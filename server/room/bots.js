@@ -29,6 +29,9 @@ import {
   stepCharacterPhysics,
   senseObstacleAhead,
   hasLineOfSight,
+  hasCapsuleClearance,
+  isMaleconMapId,
+  PLAYER_HEIGHT,
   MOVE_MODE,
   PLAYER_STATE
 } from '../../shared/mapData.js';
@@ -36,6 +39,7 @@ import { normalizeAngle } from './constants.js';
 import { isAlly } from '../../shared/teamMode.js';
 import { bodyPoint } from '../../shared/hitbox.js';
 import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../../shared/shield.js';
+import { riverLedgeExit } from '../../shared/map/maleconRiverWall.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 import { BotCrowd } from '../nav/botCrowd.js';
 
@@ -65,6 +69,117 @@ const BOT_LEDGE_PROBE_STEPS = 4;
 /** Aterrizaje: intentos para encontrar suelo y altura máxima (m) de lo que haya encima del terreno (techo bajo sí). */
 const BOT_LANDING_TRIES = 8;
 const BOT_LANDING_MAX_RISE_M = 8;
+
+// ==================== GRAN MALECÓN: EL RÍO ====================
+// El río Magdalena y los caños hacen daño a quien nada (server/room/swimming.js): los bots no se tiran al agua salvo
+// persiguiendo a alguien que nada, sus destinos en el agua se corren a tierra firme y, si caen, nadan a la orilla
+// trepable más cercana y salen trepando como el jugador (hasta SWIM_CLIMB_MAX sobre el agua, por encima de barandas
+// bajas).
+const SWIM_CLIMB_MAX = 2.4;
+const SWIM_CLIMB_REACH = Object.freeze([0.8, 1.3, 1.9, 2.5]);
+const SWIM_CLIMB_OVER_MAX = 1.35;
+/** Destino en el agua corrido a tierra: se recalcula como mucho cada este tiempo (ms). */
+const DRY_GOAL_CACHE_MS = 1500;
+/** Salida del agua: se busca en anillos hasta este radio (m) y se recalcula cada este tiempo (ms). */
+const WATER_EXIT_MAX_R = 40;
+const WATER_EXIT_CACHE_MS = 700;
+const RING_DIRS = 16;
+/** Persigue a quien nada (y se mete al agua) solo con al menos esta vida. */
+const CHASE_SWIMMER_MIN_HP = 60;
+
+/**
+ * ¿Agua donde se nada en (x, z)? (sin tablero de puente u otra superficie pisable por encima del agua)
+ * @param {any} map
+ */
+export function isWetSpot(map, x, z) {
+  if (getWaterDepthAt(map, x, z) <= SWIM_CONFIG.swimDepth) return false;
+  return map.getTopSolidY(x, z) <= (map.waterLevel ?? 0) + 0.3;
+}
+
+/**
+ * Punto en tierra firme cerca de (x, z): el más cercano en anillos de 4 m hasta 60 m o, si no hay, el primero seco en
+ * la recta hacia (fromX, fromZ) (el bot, que suele estar en tierra). null si todo está en el agua.
+ */
+export function nearestDrySpot(map, x, z, fromX, fromZ) {
+  for (let r = 4; r <= 60; r += 4) {
+    for (let k = 0; k < RING_DIRS; k++) {
+      const a = (k / RING_DIRS) * Math.PI * 2;
+      const px = x + Math.sin(a) * r;
+      const pz = z + Math.cos(a) * r;
+      if (!isWetSpot(map, px, pz)) return { x: px, z: pz };
+    }
+  }
+  const len = Math.hypot(fromX - x, fromZ - z);
+  for (let d = 3; d < len; d += 3) {
+    const px = x + ((fromX - x) / len) * d;
+    const pz = z + ((fromZ - z) / len) * d;
+    if (!isWetSpot(map, px, pz)) return { x: px, z: pz };
+  }
+  return null;
+}
+
+/** Techo de lo sólido (no pisable) entre (x0, z0) y (x1, z1) entre minY y maxY (lo que hay que pasar trepando). */
+function climbObstacleTop(map, x0, z0, x1, z1, minY, maxY) {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const n = Math.max(2, Math.ceil(len / 0.2));
+  const near = map.colliders.queryNear((x0 + x1) / 2, (z0 + z1) / 2, len / 2 + PLAYER_RADIUS + 0.5);
+  const r = PLAYER_RADIUS * 0.6;
+  let top = -Infinity;
+  for (let i = 1; i <= n; i++) {
+    const px = x0 + ((x1 - x0) * i) / n;
+    const pz = z0 + ((z1 - z0) * i) / n;
+    for (const c of near) {
+      if (c.enabled === false || c.walkableTop || c.maxY <= minY || c.minY >= maxY) continue;
+      const hit = c.type === 'cylinder' ? Math.hypot(px - c.x, pz - c.z) <= c.r + r : px >= c.minX - r && px <= c.maxX + r && pz >= c.minZ - r && pz <= c.maxZ + r;
+      if (hit && c.maxY > top) top = c.maxY;
+    }
+  }
+  return top;
+}
+
+/**
+ * Punto de llegada si un bot que nada hacia `yaw` puede salir trepando (orilla o muro hasta SWIM_CLIMB_MAX sobre el
+ * agua, baranda baja por encima), o null.
+ * @returns {{ x: number, y: number, z: number } | null}
+ */
+export function findSwimClimbOut(map, x, z, yaw) {
+  const waterTop = map.waterLevel ?? 0;
+  const dx = Math.sin(yaw);
+  const dz = Math.cos(yaw);
+  for (const reach of SWIM_CLIMB_REACH) {
+    const ax = x + dx * reach;
+    const az = z + dz * reach;
+    const topY = map.getGroundHeightAt(ax, az, waterTop + SWIM_CLIMB_MAX + 0.2);
+    const rise = topY - waterTop;
+    if (rise < 0.25 || rise > SWIM_CLIMB_MAX || isSwimmingAt(map, ax, topY, az)) continue;
+    if (!hasCapsuleClearance(map, ax, topY, az, PLAYER_RADIUS, PLAYER_HEIGHT)) continue;
+    if (climbObstacleTop(map, x, z, ax, az, waterTop, topY + 2.2) - topY > SWIM_CLIMB_OVER_MAX) continue;
+    return { x: ax, y: topY, z: az };
+  }
+  return null;
+}
+
+/**
+ * Orilla por donde salir del agua: el punto seco y trepable más cercano (anillos de 2 m hasta WATER_EXIT_MAX_R), o null.
+ */
+export function findWaterExit(map, x, z) {
+  const waterTop = map.waterLevel ?? 0;
+  for (let r = 2; r <= WATER_EXIT_MAX_R; r += 2) {
+    let best = null;
+    for (let k = 0; k < RING_DIRS; k++) {
+      const a = (k / RING_DIRS) * Math.PI * 2;
+      const px = x + Math.sin(a) * r;
+      const pz = z + Math.cos(a) * r;
+      if (isWetSpot(map, px, pz)) continue;
+      const top = map.getGroundHeightAt(px, pz, waterTop + SWIM_CLIMB_MAX + 0.2);
+      if (top - waterTop > SWIM_CLIMB_MAX) continue;
+      best = { x: px, z: pz };
+      break;
+    }
+    if (best) return best;
+  }
+  return null;
+}
 
 /** La esquiva local mantiene el lado elegido este tiempo (ms) mientras ese lado siga libre. */
 /** Un abatido a la vista cuenta como si estuviera esta distancia más lejos (m). */
@@ -116,9 +231,65 @@ export const botsMethods = {
 
   /** Cada tick, tras mover a los jugadores: la multitud avanza y quita los agentes que no se usaron. */
   updateBotCrowd(dt, now = Date.now()) {
-    const nav = this.navService?.getNav(this.seed, this.mapId) ?? null;
+    const nav = this.botNavMesh();
     if (!nav) return;
     this.botCrowdFor(nav).update(dt, now);
+  },
+
+  /** Malla de navegación del mapa que se juega (semilla + mapa), o null mientras se construye. */
+  botNavMesh() {
+    return this.navService?.getNav(this.seed, this.map?.mapId ?? this.mapId) ?? null;
+  },
+
+  /**
+   * Gran Malecón: el destino de un bot corrido a tierra firme si cae en el agua (un rumbo hacia el río, botín o un
+   * enemigo en la orilla de un caño). Se guarda un rato para no buscar en cada tick.
+   */
+  maleconDryGoal(bot, goal, now) {
+    if (!isWetSpot(this.map, goal.x, goal.z)) return goal;
+    const ai = bot.ai;
+    const c = ai.dryGoal;
+    if (c && now < c.until && Math.hypot(c.fromX - goal.x, c.fromZ - goal.z) < 6) return c.pt;
+    const pt = nearestDrySpot(this.map, goal.x, goal.z, bot.x, bot.z) || { x: bot.x, z: bot.z };
+    ai.dryGoal = { fromX: goal.x, fromZ: goal.z, pt, until: now + DRY_GOAL_CACHE_MS };
+    return pt;
+  },
+
+  /** Gran Malecón: orilla trepable más cercana para un bot en el agua (guardada WATER_EXIT_CACHE_MS). */
+  maleconWaterExit(bot, now) {
+    const ai = bot.ai;
+    if (ai.waterExit && now < ai.waterExitUntil) return ai.waterExit;
+    ai.waterExit = findWaterExit(this.map, bot.x, bot.z);
+    ai.waterExitUntil = now + WATER_EXIT_CACHE_MS;
+    return ai.waterExit;
+  },
+
+  /** Sale del agua trepando hacia `yaw` si se puede (como el jugador). @returns {boolean} */
+  tryBotClimbOut(bot, yaw) {
+    const out = findSwimClimbOut(this.map, bot.x, bot.z, yaw);
+    if (!out) return false;
+    bot.x = out.x;
+    bot.y = out.y;
+    bot.z = out.z;
+    bot.vx = 0;
+    bot.vy = 0;
+    bot.vz = 0;
+    bot.isSwimming = false;
+    bot.onGround = true;
+    bot.fallPeakY = out.y;
+    bot.ai.waterExit = null;
+    return true;
+  },
+
+  /**
+   * Altura del piso de un destino en un mapa de varios pisos (el barco): la de quien o lo que está ahí; si no hay nada, la
+   * del piso por el que ya va el bot.
+   */
+  botGoalFloorY(bot, goal) {
+    const at = (o) => Math.abs(o.x - goal.x) < 0.6 && Math.abs(o.z - goal.z) < 0.6;
+    for (const p of this.players.values()) if (p !== bot && p.alive && at(p)) return p.y;
+    for (const item of this.loot.values()) if (at(item)) return item.y;
+    return this.map.getFloorBelowY(goal.x, bot.y, goal.z);
   },
 
   /**
@@ -630,11 +801,33 @@ export const botsMethods = {
       moveSpeed = 0;
     }
 
+    // Gran Malecón: al río (o a un caño) solo persiguiendo a quien nada; un destino en el agua se corre a tierra firme
+    const malecon = isMaleconMapId(this.map?.mapId);
+    const chaseSwimmer = malecon && Boolean(nearestEnemy?.isSwimming) && bot.hp > CHASE_SWIMMER_MIN_HP;
+    if (malecon && !chaseSwimmer && moveSpeed > 0) desiredGoal = this.maleconDryGoal(bot, desiredGoal, now);
+
     // Con malla y en tierra firme: Detour Crowd (server/nav/botCrowd.js) da la dirección y la velocidad, rodeando paredes
     // y a los demás bots sin los bandazos de los bigotes. Sin malla (o en el agua): ruta a esquinas + bigotes
-    const nav = this.navService?.getNav(this.seed, this.mapId) ?? null;
-    const botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
-    const goalY = this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
+    const nav = this.botNavMesh();
+    let botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
+    // Gran Malecón en el agua: nada a la orilla trepable más cercana y, al tocarla, sale trepando (como el jugador)
+    let waterExit = null;
+    if (botInSwimWater && malecon && !chaseSwimmer) {
+      waterExit = this.maleconWaterExit(bot, now);
+      const exitYaw = waterExit
+        ? Math.atan2(waterExit.x - bot.x, waterExit.z - bot.z)
+        : Math.atan2(desiredGoal.x - bot.x, desiredGoal.z - bot.z);
+      if (this.tryBotClimbOut(bot, exitYaw)) {
+        botInSwimWater = false;
+        waterExit = null;
+      }
+    } else if (malecon && !botInSwimWater && bot.onGround) {
+      // En el andén entre el muro de la orilla y la baranda (salió del río o cayó ahí) no hay salida para quien no salta
+      // barandas, como los bots: pasa al paseo
+      const inside = riverLedgeExit(this.map, bot.x, bot.z);
+      if (inside) Object.assign(bot, inside);
+    }
+    const goalY = this.map.multiLevel ? this.botGoalFloorY(bot, desiredGoal) : this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
     const crowd = nav && !botInSwimWater && moveSpeed > 0 ? this.botCrowdFor(nav) : null;
     if (crowd && reviveArrive && reviveArrive.dist <= reviveArrive.within) moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
     const crowdSteer = crowd ? crowd.steer(bot, { x: desiredGoal.x, y: goalY, z: desiredGoal.z }, moveSpeed, now) : null;
@@ -653,7 +846,9 @@ export const botsMethods = {
     if (crowdSteer) moveSpeed = crowdSteer.speed;
     // Si el bot tiene poco aliento en la laguna o el río, prioriza salir suavemente hacia la orilla más cercana
     let targetYaw = desiredYaw;
-    if (botInSwimWater && (bot.breath ?? 100) < 55) {
+    if (waterExit) {
+      targetYaw = Math.atan2(waterExit.x - bot.x, waterExit.z - bot.z);
+    } else if (botInSwimWater && !malecon && (bot.breath ?? 100) < 55) {
       const riverCenter = getRiverCenterWorldX(bot.z);
       const escapeSide = bot.x >= riverCenter ? 1 : -1;
       targetYaw = Math.atan2(escapeSide * 48, 0);
@@ -678,6 +873,9 @@ export const botsMethods = {
       } else {
         shouldJump = Boolean(front?.blocked && front.reason === 'steep' && front.dist < 1.8);
       }
+    } else if (waterExit) {
+      // Nadando a la orilla: recto contra el muro (la esquiva lo apartaba de él y nunca llegaba a trepar)
+      moveYaw = targetYaw;
     } else {
       const steered = this.steerWithWhiskers(bot, targetYaw, lookDist, PLAYER_RADIUS, ai, now);
       moveYaw = steered.yaw;
@@ -723,6 +921,12 @@ export const botsMethods = {
         const below = this.map.getFloorBelowY(px, bot.y + 1.0, pz);
         if (ref - below > BOT_MAX_VOLUNTARY_DROP_M && getWaterDepthAt(this.map, px, pz) <= SWIM_CONFIG.swimDepth) {
           moveSpeed = 0;
+          break;
+        }
+        if (malecon && !chaseSwimmer && isWetSpot(this.map, px, pz)) {
+          // Orilla del río o de un caño: no se tira; elige otro rumbo de paseo
+          moveSpeed = 0;
+          ai.nextDecisionAt = 0;
           break;
         }
       }

@@ -3,6 +3,7 @@
 // número FIJO de luces puntuales (sin recompilar shaders) y culling por distancia/frustum del botín y anclas de luz.
 
 import * as THREE from 'three';
+import { isMaleconMapId } from '../../../shared/mapData.js';
 import { _yAxis, isVisibleInScene } from './common.js';
 import { createCloudPuffGeometry } from './cloudPuff.js';
 
@@ -17,8 +18,9 @@ export const MAX_ACTIVE_POINT_LIGHTS = 6;
 
 const POINT_LIGHT_FADE_RATE = 6.0; // fundido de ~0.17 s al cambiar de luz
 
-// Sol: desplazamiento fijo respecto al jugador y ajuste a la rejilla de texels del mapa de sombras
+// Sol / Luna: desplazamiento respecto al jugador y ajuste a la rejilla de texels del mapa de sombras
 const SUN_OFFSET = new THREE.Vector3(68, 118, 52);
+let _lastLightOffset = SUN_OFFSET;
 const _sunDir = SUN_OFFSET.clone().normalize();
 const _sunRight = new THREE.Vector3().crossVectors(_yAxis, _sunDir).normalize();
 const _sunUp = new THREE.Vector3().crossVectors(_sunDir, _sunRight);
@@ -88,7 +90,10 @@ export const lightMethods = {
     // El pasto cercano no se apaga en calidad baja (el suelo quedaba pelado al empezar la partida si el equipo iba
     // justo): solo se acorta su radio
     if (this.groundCover?.group) {
-      this.groundCover.group.visible = true;
+      // El Gran Malecón trae su propio pasto: allí el de Cocora se apaga
+      const isMalecon = isMaleconMapId(this.mapData?.mapId);
+      this.groundCover.group.visible = !isMalecon;
+      if (isMalecon) this.groundCover.disable?.();
       this.groundCover.radiusCap = preset.grass?.radius ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
       this.groundCover.setDensity(preset.grass?.density ?? 1);
       this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
@@ -160,6 +165,13 @@ export const lightMethods = {
     // Sombra solar centrada en el jugador, ajustada a la rejilla de texels para que los
     // bordes de sombra no "tiemblen" al moverse.
     if (viewerPos && this.sunLight) {
+      const off = this._celestialLightOffset || SUN_OFFSET;
+      if (off !== _lastLightOffset) {
+        _lastLightOffset = off;
+        _sunDir.copy(off).normalize();
+        _sunRight.crossVectors(_yAxis, _sunDir).normalize();
+        _sunUp.crossVectors(_sunDir, _sunRight);
+      }
       _viewerVec.set(viewerPos.x, viewerPos.y, viewerPos.z);
       const t = this.shadowTexelSize;
       const r = Math.round(_viewerVec.dot(_sunRight) / t) * t;
@@ -169,17 +181,19 @@ export const lightMethods = {
         .addScaledVector(_sunUp, u)
         .addScaledVector(_sunDir, f);
       this.sunLight.target.position.copy(_sunSnapped);
-      this.sunLight.position.copy(_sunSnapped).add(SUN_OFFSET);
+      this.sunLight.position.copy(_sunSnapped).add(off);
     }
 
     // Pasto y flores: generar/mostrar los bloques cercanos al jugador (en calidad baja, con menos radio)
-    if (viewerPos && this.groundCover) this.groundCover.update(viewerPos);
+    if (viewerPos && this.groundCover && !isMaleconMapId(this.mapData?.mapId)) this.groundCover.update(viewerPos);
     // Vegetación y props instanciados: streaming por distancia y LOD de árboles (foliageStreaming.js)
     if (viewerPos) this.updateFoliageStreaming(viewerPos, dt);
     // Oclusión por relieve desde la cámara (visibility.js): lo que tapan las colinas no se dibuja
     if (camera) this.updateHorizonCulling(camera);
     // Recorte por instancia: dentro de cada bloque visible solo se dibujan las plantas en cámara
     if (camera) this.updateInstanceCulling(camera);
+    // Gran Malecón: lo mismo con su vegetación y props instanciados (maleconCulling.js)
+    if (camera) this.updateMaleconCulling?.(camera);
 
     if (!camera) return;
 

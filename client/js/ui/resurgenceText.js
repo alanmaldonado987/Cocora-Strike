@@ -2,7 +2,7 @@
 // Textos y cuentas del modo Resurgimiento en la interfaz (marcador, reloj, aviso de borde). Sin dependencias del
 // navegador: también lo usan las pruebas.
 
-import { isScenarioMapId } from '../../../shared/map/mapRegistry.js';
+import { isScenarioMapId, MAP_CATALOG } from '../../../shared/maps.js';
 
 const LABELS = { A: 'Amarillo', B: 'Azul' };
 
@@ -69,9 +69,14 @@ export function resurgenceMapCards(ids, selected, canPick) {
   });
 }
 
+/** Nombre completo del mapa para la pantalla de carga ('' si no se conoce). */
+export function mapFullName(mapId) {
+  return RESURGENCE_MAP_INFO[mapId]?.label || MAP_CATALOG[mapId]?.name || '';
+}
+
 /** Rótulo corto del mapa bajo el minimapa redondo (como COCORA en el valle). */
 export function mapDisplayName(mapId) {
-  if (!isScenarioMapId(mapId)) return 'COCORA';
+  if (!isScenarioMapId(mapId)) return MAP_CATALOG[mapId]?.shortName || 'COCORA';
   const info = RESURGENCE_MAP_INFO[mapId];
   return (info?.short || info?.label || mapId).toUpperCase();
 }

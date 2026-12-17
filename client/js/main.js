@@ -9,10 +9,22 @@ import { installAvatarMatrixPass } from './player/avatarMatrices.js';
 import { muzzleBeforeImpact, tracerVisualStart, toViewLocal } from './player/muzzleProject.js';
 import {
   DEFAULT_MAP_SEED,
+  DEFAULT_MAP_ID,
+  sanitizeMapId,
+  isMaleconMapId,
+  sanitizeTimeOfDay,
+  sanitizeCloudiness,
+  ferrisRiderWorld,
+  ferrisFacingYaw,
+  ferrisGestureAt,
+  ferrisLocalToWorld,
+  getFerrisCabinPose,
+  stepCarouselRider,
   SWIM_CONFIG,
   CLIENT_PERF_CONFIG,
   AUDIO_CONFIG,
   PLAYER_STATE,
+  WATER_LEVEL,
   MOVE_MODE,
   GAME_PHASE,
   WEAPONS,
@@ -23,6 +35,7 @@ import {
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
 import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
+import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
 import { droneDownType } from './audio/sfxRegistry.js';
@@ -39,6 +52,7 @@ import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
+import { applyNearPlane, nearPlaneFor } from './core/nearPlane.js';
 import { createPostFx, postFxConfig } from './core/postFx.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
@@ -55,6 +69,7 @@ import { createDamageIndicator } from './ui/damageIndicator.js';
 import { createDamageLog, createDeathInfo } from './ui/deathSummary.js';
 import { createDeathScreen } from './ui/deathScreen.js';
 import { createMinimap } from './ui/minimap.js';
+import { mapDisplayName, mapFullName } from './ui/resurgenceText.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
 import { createArmory, loadSavedWeaponSkins } from './ui/armory.js';
@@ -63,6 +78,7 @@ import { createMainMenu } from './ui/mainMenu.js';
 import { createGameMenu } from './ui/gameMenu.js';
 import { createScoreboard } from './ui/scoreboard.js';
 import { createPracticeArsenal } from './ui/practiceArsenal.js';
+import { createDevConsole } from './ui/devConsole.js';
 import { createEmoteWheel } from './ui/emoteWheel.js';
 import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
@@ -72,7 +88,7 @@ import { createVehicleProxies } from './world/vehicleProxies.js';
 import { prepareSimplifier } from './player/avatarLod.js';
 import { createVehicleSight } from './ui/vehicleSight.js';
 import { launchSlotWorld, LAUNCH_TAIL } from './world/vehicleRig.js';
-import { configureVehicleModels, createVehicleModel } from './world/vehicleModels.js';
+import { configureVehicleModels, createVehicleModel, preloadCivilVehicleModels } from './world/vehicleModels.js';
 import { createDeployProp } from './player/deployProps.js';
 import { createMuzzleFlash } from './player/muzzleFlash.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
@@ -82,6 +98,7 @@ import { createTeamHud } from './ui/teamHud.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, mapKey } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
+import { createMapLoading } from './ui/mapLoading.js';
 import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
@@ -97,6 +114,7 @@ import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
 import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
+import { preloadEnvironmentSkyModels } from './world/skyBodies.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadTerrainPbr, restoreTerrainPbr } from './world/terrainPbr.js';
@@ -106,6 +124,7 @@ import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } f
 import { createQuarksExplosions } from './world/quarksExplosions.js';
 import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
+import { createRemoteFootprints } from './world/remoteFootprints.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
 import { preloadSoldierModel, setSoldierGroundSampler, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
@@ -117,6 +136,7 @@ import { requestDrop } from './player/dropRequest.js';
 import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 import { createReplayRecorder } from './player/replayRecorder.js';
 import { createKillcam } from './player/killcam.js';
+import { respawnOnFoot } from './player/respawn.js';
 import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
@@ -162,12 +182,15 @@ try {
   loadingUi.set(14, 'Este navegador no puede dibujar el juego (necesita WebGL 2). Prueba con Chrome, Edge o Safari actualizados.');
   throw err;
 }
+// Gran Malecón unido: cada sector se recorta a su tramo con planos de recorte por material
+renderer.localClippingEnabled = true;
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
 // (las del terreno se piden ya al perderlo: cuando vuelva y three las suba, tienen que tener sus datos)
 renderer.domElement.addEventListener('webglcontextlost', () => {
+  window.__errorLog?.report('grafica', 'Se perdió el contexto WebGL (la tarjeta gráfica se reinició o se quedó sin memoria)');
   restoreTerrainPbr().catch((err) => console.warn('[main] terreno sin recuperar tras perder el contexto:', err));
 });
 renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -229,12 +252,18 @@ const physicsReady = new URLSearchParams(window.location.search).get('fisica') =
   }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
 const nextSeedPromise = fetch('/api/next-seed')
   .then((r) => (r.ok ? r.json() : null))
-  .then((j) => ({ seed: Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED, mapId: j?.mapId || 'cocora' }))
-  .catch(() => ({ seed: DEFAULT_MAP_SEED, mapId: 'cocora' }));
+  .then((j) => ({
+    seed: Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED,
+    mapId: sanitizeMapId(j?.mapId),
+    timeOfDay: sanitizeTimeOfDay(j?.timeOfDay),
+    cloudiness: sanitizeCloudiness(j?.cloudiness)
+  }))
+  .catch(() => ({ seed: DEFAULT_MAP_SEED, mapId: DEFAULT_MAP_ID, timeOfDay: 'day', cloudiness: 'auto' }));
 const preloadJobs = [
   nextSeedPromise,
   preloadExternalModelAssets(),
   preloadCocoraModels(),
+  preloadEnvironmentSkyModels(),
   // Versiones lejanas del evento de Navidad (árbol de la plaza): sin texturas, usan las del modelo completo
   preloadEventLods(),
   // Miras y silenciador GLB: antes del primer arma en mano, del botín del suelo y de la armería
@@ -243,6 +272,7 @@ const preloadJobs = [
   preloadElementosAssets(),
   preloadOpeningsAssets(),
   preloadParachuteModels(),
+  preloadCivilVehicleModels(),
   // Los uniformes de 'auto' y el personaje propio; los de los demás, al verlos en la sala (needCharacter)
   preloadSoldierModel([loadSavedLoadout().character]),
   preloadTerrainTextures(),
@@ -259,16 +289,26 @@ for (const job of preloadJobs) {
 await Promise.all(preloadJobs);
 releaseSharedCocoraModelBytes();
 bootMark('recursos');
-loadingUi.set(56, 'Generando el valle del Cocora…');
+loadingUi.set(56, 'Preparando el mundo…');
 const world = new VoxelWorld(scene);
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
 world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
-// Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
-// Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
-const firstMap = await nextSeedPromise;
-let currentMap = await world.buildFromSeedAsync(firstMap.seed, firstMap.mapId, (k) => loadingUi.set(56 + k * 22));
-let nextMapPending = false;
+// Ningún mapa se arma al abrir el juego ni en la sala: se arma al pulsar JUGAR (o al recibir el inicio de la partida)
+// con su pantalla de carga (buildMatchMap, ui/mapLoading.js). Solo la vista cenital de depuración arma uno aquí
+const debugCenital72 = urlParams.get('debug_cam') === 'calle72_cenital';
+const initialMapCfg = await nextSeedPromise;
+if (debugCenital72) {
+  initialMapCfg.mapId = 'malecon_rio';
+  initialMapCfg.timeOfDay = 'day';
+}
+world.timeOfDay = initialMapCfg.timeOfDay;
+world.applyCloudiness(initialMapCfg.cloudiness, initialMapCfg.seed);
+let currentMap = debugCenital72
+  ? await world.buildFromSeedAsync(initialMapCfg.seed, initialMapCfg.mapId, (k) => loadingUi.set(56 + k * 22))
+  : null;
+/** Semilla y mapa de la próxima partida que anuncia la sala (LOBBY_STATE): el anfitrión los arma al pulsar JUGAR. */
+let lobbyNextMap = { seed: initialMapCfg.seed, mapId: initialMapCfg.mapId };
 bootMark('mundo');
 // Pies de los soldados sobre el suelo real (escaleras, puentes, laderas); lee siempre el mapa vigente
 setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, refY) ?? NaN);
@@ -339,26 +379,144 @@ loadingUi.set(80, 'Compilando shaders…');
 }
 
 /**
+ * El servidor dice quién va en la Luna del Río o el carrusel (ATTRACTION_STATE.riders): el jugador propio se pega a su
+ * cabina o se suelta según eso (nada de adivinarlo en el cliente si el servidor no lo dejó subir o bajar).
+ */
+function syncOwnRide(state) {
+  if (!state?.riders || !net.selfId) return;
+  const r = state.riders[net.selfId];
+  if (!r) {
+    localPlayer.ridingAttraction = null;
+    return;
+  }
+  const attrs = currentMap?.attractions;
+  const cur = localPlayer.ridingAttraction;
+  if (r.type === 'ferris') {
+    // El mismo viaje: dentro de la cabina manda la predicción (la corrige reconcileWithServer); solo cambia al bajar
+    if (cur?.type === 'ferris' && cur.cabinIndex === r.cabinIndex && cur.since === r.since && (cur.phase === r.phase || cur.phase === 'in')) return;
+    localPlayer.ridingAttraction = { ...r, destructibleId: attrs?.ferris?.parentDestructibleId };
+    return;
+  }
+  localPlayer.ridingAttraction = {
+    type: r.type,
+    cabinIndex: r.cabinIndex || 1,
+    destructibleId: r.type === 'ferris' ? attrs?.ferris?.parentDestructibleId : attrs?.carousel?.parentDestructibleId
+  };
+}
+
+const ferrisGesturesDone = new Map();
+/** Mano a la puerta de la cabina al subir y al bajar: la propia (1ª y 3ª persona) y la de los demás. */
+function updateFerrisGestures(clock) {
+  const riders = world.maleconState?.riders;
+  if (!riders) return;
+  for (const id in riders) {
+    const r = riders[id];
+    if (r.type !== 'ferris' || r.phase === 'in' || ferrisGesturesDone.get(id) === r.since) continue;
+    const late = clock - ferrisGestureAt(r);
+    if (late < 0) continue;
+    ferrisGesturesDone.set(id, r.since);
+    if (late > 0.6) continue; // llegó a mitad del viaje
+    const ferris = currentMap.attractions.ferris;
+    const pose = getFerrisCabinPose(ferris, r.cabinIndex, clock);
+    const at = { ...ferrisLocalToWorld(ferris, pose, 0.1, 0.62), y: pose.riderY + 1.05 };
+    if (id === net.selfId) playGesture('door', gestureAt(at, 0));
+    else remoteGesture(id, 'door');
+    audio.playDoorToggle?.(true, Math.hypot(at.x - localPlayer.x, at.z - localPlayer.z), at);
+  }
+}
+
+/**
  * Estado del mundo de una partida (GAME_STARTED y JOINED_MIDGAME; serializeWorldState del servidor): el mapa de la
  * semilla (ya armado en la sala si coincide), botín por tramos, puertas, ventanas, daños, fauna, avión y tormenta.
  * @returns {Promise<boolean>} el botín (syncLootSliced) para el precalentado de la partida
  */
 function applyMatchWorld(data) {
-  if (!world.isBuilt(data.seed, data.mapId)) {
-    currentMap = world.buildFromSeed(data.seed, data.mapId);
+  const matchMapId = sanitizeMapId(data.mapId);
+  localPlayer.ridingAttraction = null;
+  if (!world.isBuilt(data.seed, matchMapId)) {
+    currentMap = world.buildFromSeed(data.seed, matchMapId);
     minimap.bake(currentMap);
+    // El Gran Malecón termina de cargar sus modelos después: su estado se aplica cuando esté
+    if (isMaleconMapId(matchMapId) && world._maleconReadyPromise) {
+      const destroyedSnap = data.maleconDestroyed || [];
+      const attrSnap = data.attractionState;
+      const todSnap = data.timeOfDay || 'day';
+      const cloudSnap = data.cloudiness || 'auto';
+      const seedSnap = data.seed;
+      const fruitSnap = data.maleconFruits || [];
+      world._maleconReadyPromise.then(() => {
+        world.timeOfDay = todSnap;
+        world.applyCloudiness(cloudSnap, seedSnap);
+        world.syncMaleconDestroyed(destroyedSnap);
+        world.syncMaleconAttractionState(attrSnap);
+        world.syncMaleconFruits?.(fruitSnap);
+      });
+    }
   }
+  if (ui.minimapLabel) ui.minimapLabel.textContent = mapDisplayName(matchMapId);
+  world.timeOfDay = data.timeOfDay || 'day';
+  world.applyCloudiness(data.cloudiness || 'auto', data.seed);
   // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
   const lootSync = world.syncLootSliced(data.loot || []);
   world.syncDoors(data.doors || []);
   world.syncBrokenWindows(data.brokenWindows || []);
   world.syncHouseDamage(data.houseDamage || []);
   world.syncBridgeDamage(data.bridgeDamage || []);
+  world.syncContainers(data.containers || []);
+  world.syncMaleconDestroyed(data.maleconDestroyed || []);
+  world.syncMaleconAttractionState(data.attractionState);
+  world.syncMaleconFruits?.(data.maleconFruits || []);
   world.syncWildlife(data.wildlife || []);
   planeState = data.plane;
   stormState = data.storm;
   world.resetPlaneTracking(planeState);
   return lootSync;
+}
+
+const mapLoading = createMapLoading();
+let mapBuildToken = 0;
+/** Se avisó al servidor que esta página arma la partida (C2S.MAP_LOADING) y falta su MAP_READY. */
+let mapLoadingSent = false;
+
+/** ¿Está armado (y, en el Gran Malecón, con sus modelos) el mapa de esa semilla? */
+function mapIsBuilt(seed, mapId) {
+  return world.isBuilt(seed, mapId);
+}
+
+/**
+ * Arma el mapa de la partida con la pantalla de carga puesta, por pasos (la página no se congela). Ningún mapa se arma
+ * al abrir el juego ni en la sala: esto corre al pulsar JUGAR o al recibir el inicio de la partida.
+ * @returns {Promise<boolean>} false si otra construcción la reemplazó o falló
+ */
+async function buildMatchMap(seed, mapId) {
+  if (mapIsBuilt(seed, mapId)) return true;
+  const token = ++mapBuildToken;
+  mapLoading.show(mapFullName(mapId));
+  let built = null;
+  try {
+    built = await world.buildFromSeedAsync(seed, mapId, (k) => mapLoading.set(4 + k * 80, k < 0.5 ? 'Generando el terreno…' : 'Colocando edificios, árboles y agua…'));
+  } catch (err) {
+    console.warn('[main] no se pudo armar el mapa:', err);
+  }
+  if (token !== mapBuildToken) return false;
+  if (!built) {
+    mapLoading.hide();
+    return false;
+  }
+  currentMap = built;
+  minimap.bake(currentMap);
+  if (ui.minimapLabel) ui.minimapLabel.textContent = mapDisplayName(mapId);
+  ui.lobbyScreen.classList.remove('no-world');
+  mapLoading.set(86, 'Subiendo el mapa a la tarjeta gráfica…');
+  return true;
+}
+
+/** La partida ya se puede dibujar: fuera la pantalla de carga y aviso al servidor (el avión espera a todos). */
+function matchDrawable() {
+  gpuReady = true;
+  mapLoading.hide();
+  if (mapLoadingSent) net.mapReady();
+  mapLoadingSent = false;
 }
 
 /**
@@ -367,12 +525,13 @@ function applyMatchWorld(data) {
  * @param {Promise<boolean>} lootSync
  */
 function startMatchWarmUp(lootSync) {
+  mapLoading.set(90, 'Preparando la partida…');
   const match = ++matchWarmToken;
   // Un error al crear el botín o al calentar no puede dejar la partida sin dibujar: se avisa y se dibuja igual
   const warn = (err) => console.warn('[main] precalentado de la partida incompleto:', err);
   const drawAnyway = (err) => {
     warn(err);
-    if (match === matchWarmToken) gpuReady = true;
+    if (match === matchWarmToken) matchDrawable();
   };
   lootSync.catch(warn).then(async () => {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
@@ -398,7 +557,7 @@ function startMatchWarmUp(lootSync) {
         prerenderView();
         await nextFrame();
       }
-      if (match === matchWarmToken) gpuReady = true;
+      if (match === matchWarmToken) matchDrawable();
     }).catch(drawAnyway);
     gpuWarmUp.queueMapWarmUp();
   }).catch(drawAnyway);
@@ -505,7 +664,7 @@ function startDeferredAudio() {
 gpuWarmUp.warmUpGpu().then(() => {
   gpuReady = true;
   bootMark('shaders');
-  loadingUi.set(88, 'Subiendo el mapa a la tarjeta gráfica…');
+  loadingUi.set(88, 'Preparando los gráficos…');
   boot.programsAtShaders = renderer.info.programs?.map((p) => p.name || p.type || '?') ?? [];
   gpuWarmUp.queueMapWarmUp();
   // Primera persona: brazos del pack y arma blanca listos, y los bytes de los demás packs, en segundo plano antes de la
@@ -540,6 +699,8 @@ window.addEventListener('resize', applyViewportSize);
 if (typeof ResizeObserver === 'function') new ResizeObserver(applyViewportSize).observe(container);
 
 const ui = queryUiElements();
+// Nombre del mapa de la partida en el minimapa (antes se usaba `ui` antes de crearlo: la carga se quedaba en 78 %)
+if (ui.minimapLabel) ui.minimapLabel.textContent = mapDisplayName(initialMapCfg.mapId);
 
 let planeState = null;
 let stormState = null;
@@ -796,7 +957,7 @@ const damageLog = createDamageLog();
 const deathScreen = createDeathScreen();
 const deathInfo = createDeathInfo();
 let lifeStartedAt = performance.now(); // para el «tiempo vivo»
-let roundCutAt = 0; // Equipos: cuándo empieza la siguiente ronda
+let roundCutAt = 0; // cuándo se corta la repetición: la siguiente ronda (Equipos) o la reaparición (Resurgimiento)
 function hideDeathUi() {
   deathScreen.hide();
   deathInfo.hide();
@@ -816,7 +977,8 @@ const minimap = createMinimap({
   getAirdrops: () => airdropFx,
   getPings: () => pingMarkers.list()
 });
-minimap.bake(currentMap);
+if (currentMap) minimap.bake(currentMap);
+else ui.lobbyScreen.classList.add('no-world'); // sin mapa detrás: la portada de fondo (style.css)
 const killfeed = createKillfeed(ui.killfeed);
 const lobby = createLobby({
   ui,
@@ -827,6 +989,8 @@ const lobby = createLobby({
 // Granadas, cohetes y minas en vuelo, explosiones, humo y fuego
 // Huecos de bala y quemados de explosiones que quedan en paredes y suelo
 const decals = createDecals(scene, () => currentMap, () => localPlayer);
+// Huellas en la arena de los otros jugadores y bots (con sus posiciones interpoladas)
+const remoteFootprints = createRemoteFootprints(decals);
 // Vainas que caen y humo del cañón al disparar
 const gunFx = createGunFx(scene, () => currentMap, () => localPlayer);
 world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
@@ -998,7 +1162,56 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
 let airdropSmokeId = 0;
 // Vehículos de tierra (modelos por código con los materiales del juego; configureVehicleModels va arriba, antes del
 // primer precalentado, con un vehículo de cada tipo oculto)
-const vehicleView = createVehicleView(scene, { onReloadCue: vehicleReloadCue });
+const vehicleView = createVehicleView(scene, {
+  onReloadCue: vehicleReloadCue,
+  onHitSparks(x, y, z) {
+    for (let i = 0; i < 6; i++) {
+      world._acquireParticle(
+        x + (Math.random() - 0.5) * 0.4,
+        y + (Math.random() - 0.5) * 0.3,
+        z + (Math.random() - 0.5) * 0.4,
+        (Math.random() - 0.5) * 5.2,
+        1.6 + Math.random() * 2.8,
+        (Math.random() - 0.5) * 5.2,
+        world.poolMats.sparkGold,
+        0.28,
+        9.5,
+        0.38,
+        -0.9
+      );
+    }
+  },
+  onEngineSmoke(x, y, z, burnt) {
+    world._acquireParticle(
+      x + (Math.random() - 0.5) * 0.35,
+      y,
+      z + (Math.random() - 0.5) * 0.35,
+      (Math.random() - 0.5) * 0.65,
+      1.7 + Math.random() * 1.1,
+      (Math.random() - 0.5) * 0.65,
+      world.poolMats.darkSmoke,
+      1.35,
+      -0.35,
+      burnt ? 1.45 : 1.05,
+      1.8
+    );
+    if (burnt && Math.random() < 0.45) {
+      world._acquireParticle(
+        x + (Math.random() - 0.5) * 0.3,
+        y - 0.1,
+        z + (Math.random() - 0.5) * 0.3,
+        (Math.random() - 0.5) * 0.8,
+        1.4 + Math.random() * 1.2,
+        (Math.random() - 0.5) * 0.8,
+        world.poolMats.fireOrange,
+        0.45,
+        -0.5,
+        0.95,
+        -1.1
+      );
+    }
+  }
+});
 const vehicleProxies = createVehicleProxies(scene); // los aparcados, en pocas llamadas de dibujo
 world.vehicleView = vehicleView;
 localPlayer.vehicleView = vehicleView;
@@ -1139,46 +1352,40 @@ const net = new NetworkManager(scene, {
     lobbySelfEmote = me?.emote || '';
     lobbyShowcase.setSelfEmote(lobbySelfEmote);
     if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level, host: me.id === data.hostId });
-    // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
-    if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && !world.isBuilt(data.nextSeed, data.nextMapId) && !nextMapPending) {
-      nextMapPending = true;
-      setTimeout(async () => {
-        if (world.isBuilt(data.nextSeed, data.nextMapId)) {
-          nextMapPending = false;
-          return;
-        }
-        // Por pasos: la sala sigue respondiendo mientras se arma el mapa (antes la congelaba varios segundos)
-        let built = null;
-        try {
-          built = await world.buildFromSeedAsync(data.nextSeed, data.nextMapId);
-        } catch (err) {
-          console.warn('[main] no se pudo armar el próximo mapa en la sala (se arma al empezar):', err);
-        } finally {
-          nextMapPending = false; // si quedaba en true, ninguna sala volvía a armar el mapa por adelantado
-        }
-        if (!built) return; // el inicio de la partida la reemplazó
-        currentMap = built;
-        minimap.bake(currentMap);
-        gpuReady = false;
-        // Si la partida empieza antes de que acabe (Jugar otra vez), su propio precalentado decide cuándo dibujar:
-        // este no enciende el dibujo a mitad del de la partida (matchWarmToken)
-        const token = matchWarmToken;
-        const ready = () => {
-          if (token === matchWarmToken) gpuReady = true;
-        };
-        gpuWarmUp.warmUpGpu().then(ready, (err) => {
-          console.warn('[main] precalentado de la sala incompleto:', err);
-          ready();
-        });
-        gpuWarmUp.queueMapWarmUp();
-      }, 50);
+    // Modo cámara cenital de auditoría (?debug_cam=calle72_cenital): preservar malecon_sur sin que la sala lo reemplace
+    if (debugCenital72) {
+      ui.lobbyScreen.classList.add('hidden');
+      ui.hudScreen.classList.add('hidden');
+      return;
     }
+    // La sala solo anuncia el mapa y la semilla de la próxima partida: se arma al pulsar JUGAR (buildMatchMap), no aquí
+    if (data.timeOfDay) world.timeOfDay = sanitizeTimeOfDay(data.timeOfDay);
+    if (data.cloudiness || data.timeOfDay) {
+      world.applyCloudiness(data.cloudiness || world.cloudiness || 'auto', data.nextSeed);
+    }
+    if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed)) {
+      lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId };
+    }
+    if (data.phase === GAME_PHASE.LOBBY) mapLoadingSent = false; // la partida que cargaba ya no sigue
   },
 
   onGameStarted(data) {
     // Modo Equipos: cada ronda nueva llega como GAME_STARTED; quien salió a la sala abandonó esa partida y no vuelve a sus
     // rondas siguientes (una partida nueva empieza en la ronda 1 y en esa sí entra)
     if (leftMatch && data.teams?.round > 1) return;
+    // Partida nueva (no otra ronda de Equipos): el avión espera a que esta página la pueda dibujar (matchDrawable)
+    if (!(data.teams?.round > 1) && !mapLoadingSent) {
+      mapLoadingSent = true;
+      net.mapLoading();
+    }
+    // Sin el mapa de la partida armado (quien no es el anfitrión, o la semilla cambió): se arma ahora con la pantalla de
+    // carga y la partida sigue al terminar (el avión espera ese aviso: server/room/mapLoad.js)
+    if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
+      buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
+        if (ok && net.matchId === data.matchId) this.onGameStarted(data);
+      });
+      return;
+    }
     leftMatch = false; // quien había salido a la sala entra en esta (en Equipos, en la siguiente partida, no en otra ronda)
     killcam.stop();
     pingMarkers.clear();
@@ -1203,7 +1410,7 @@ const net = new NetworkManager(scene, {
     if (data.practice) {
       hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
-    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
+    // El mapa de esta partida ya se armó en la sala (nextSeed/mapId): solo se reconstruye si no coincide
     const lootSync = applyMatchWorld(data);
 
     const me = data.players?.[net.selfId];
@@ -1284,6 +1491,7 @@ const net = new NetworkManager(scene, {
     airdropFx.reset();
     vehicleView.clear();
     decals.clear();
+    remoteFootprints.clear();
     gunFx.clear();
     localPlayer.medkits = me ? me.medkits : 0;
     localPlayer.bandages = me ? me.bandages : 1;
@@ -1304,7 +1512,8 @@ const net = new NetworkManager(scene, {
       localPlayer.z = planeState.z;
       localPlayer.yaw = planeState.yaw + Math.PI;
       localPlayer.pitch = -0.08;
-    } else if (teamMatch && me) {
+    } else if (me) {
+      // Sin avión: Equipos en su base, Resurgimiento, o un escenario pequeño en cualquier modo
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.state = PLAYER_STATE.GROUND;
       localPlayer.onGround = true;
@@ -1313,7 +1522,7 @@ const net = new NetworkManager(scene, {
       localPlayer.y = me.y;
       localPlayer.z = me.z;
       // La cámara mira hacia donde mira el soldado (de frente al otro bando)
-      localPlayer.yaw = (me.yaw || 0) + Math.PI;
+      localPlayer.yaw = me.yaw || 0;
       localPlayer.pitch = -0.05;
       localPlayer.cameraInitializedOnFoot = false;
       localPlayer.resetM2Mount?.();
@@ -1333,6 +1542,12 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
+      buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
+        if (ok && net.matchId === data.matchId) this.onJoinedMidgame(data);
+      });
+      return;
+    }
     leftMatch = false;
     resetDeathSummary();
     audio.setMusicEnabled(false);
@@ -1383,6 +1598,7 @@ const net = new NetworkManager(scene, {
     world.syncBrokenWindows(data.brokenWindows || []);
     world.syncHouseDamage(data.houseDamage || []);
     world.syncBridgeDamage(data.bridgeDamage || []);
+    world.syncContainers(data.containers || []);
     world.syncWildlife(data.wildlife || []);
     planeState = data.plane;
     stormState = data.storm;
@@ -1393,6 +1609,8 @@ const net = new NetworkManager(scene, {
       return;
     }
     const me = data.players?.[net.selfId];
+    // Resurgimiento: reapareció durante el corte y el aviso se perdió
+    if (me && !localPlayer.alive) this.onResurgenceRespawn({ ...me, playerId: net.selfId, loadout: data.practiceLoadouts?.[net.selfId] });
     localPlayer.resetPredictionBuffers?.();
     localPlayer.cancelClientHeal?.(false);
     audio.cancelReload?.();
@@ -1511,6 +1729,54 @@ const net = new NetworkManager(scene, {
     world.applyHouseChunks(data, true);
     const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
     audio.playDoorBreak(dist, data);
+  },
+
+  /** Carguero: contenedores destruidos; los de arriba caen y el botín que tenían cambia de sitio. */
+  onContainersDestroyed(data) {
+    world.applyContainersDestroyed(data, true);
+    const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
+    audio.playVehicleCrash(14, dist, data);
+    if (data.loot) {
+      for (const item of data.loot) world.removeLootItem(item.id);
+      world.addLootItems(data.loot);
+      invalidateHudSensors(hudSensorState);
+    }
+  },
+
+  onMaleconPropDestroyed(data) {
+    world.applyMaleconPropDestroyed(data, true);
+    if (localPlayer.ridingAttraction?.destructibleId === data?.id) {
+      localPlayer.ridingAttraction = null;
+    }
+    const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
+    audio.playDoorBreak(dist, data);
+  },
+
+  onMaleconTreeHit(data) {
+    world.applyMaleconTreeHit?.(data);
+    if (data?.weaponKind === 'melee') {
+      const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
+      audio.playDoorBreak?.(dist, data);
+    }
+  },
+  onFruitState(data) {
+    world.setFruitCount?.(data.treeId, data.fruits);
+  },
+  onMaleconTreeFelled(data) {
+    world.applyMaleconTreeFelled?.(data);
+    const dist = Math.hypot((data.x || 0) - localPlayer.x, (data.z || 0) - localPlayer.z);
+    audio.playDoorBreak?.(dist, data);
+  },
+
+  onAttractionState(data) {
+    world.syncMaleconAttractionState(data);
+    syncOwnRide(data);
+    invalidateHudSensors(hudSensorState);
+  },
+
+  onTimeOfDayChanged(data) {
+    world.applyTimeOfDay(data?.timeOfDay || 'day');
+    hud.showToast(data?.timeOfDay === 'night' ? '🌙 Modo Noche activado' : '☀️ Modo Día activado');
   },
 
   onWindowBroken(data) {
@@ -1818,10 +2084,11 @@ const net = new NetworkManager(scene, {
   onResurgenceRespawn(data) {
     teamHud.respawned(data);
     if (data.playerId !== net.selfId) return;
-    deathScreen.hide?.();
-    deathInfo.hide();
+    roundCutAt = 0;
+    killcam.stop(); // la repetición taparía la cámara y las manos de quien ya está en pie
+    hideDeathUi();
     standUpRevived(data);
-    localPlayer.yaw = data.yaw ?? localPlayer.yaw;
+    respawnOnFoot(localPlayer, data);
     const lo = data.loadout;
     if (lo) {
       localPlayer.weapons = createWeaponInventory();
@@ -1840,7 +2107,7 @@ const net = new NetworkManager(scene, {
       }
     }
     lifeStartedAt = performance.now();
-    hud.showToast('¡De vuelta en el pueblo!', 'crosshair');
+    hud.showToast('¡De vuelta en la partida!', 'crosshair');
   },
 
   onTeamReviveState(data) {
@@ -1932,6 +2199,11 @@ const net = new NetworkManager(scene, {
             if (killcam.start(replay) && roundCutAt) killcam.fitInto(roundCutAt - performance.now());
           }
         });
+        // Resurgimiento: se vuelve a los 5 s, y la pantalla de eliminado sola ya dura casi eso (tapaba la cuenta atrás)
+        if (teamMatch?.kind === 'resurgence') {
+          roundCutAt = performance.now() + RESPAWN_DELAY_MS;
+          deathScreen.shorten(1200);
+        }
       }
     } else if (data.killerId === net.selfId) {
       if (data.teamKill) hud.showToast(`Eliminaste a tu compañero ${data.victimName}`, 'triangle-alert');
@@ -2134,6 +2406,7 @@ const net = new NetworkManager(scene, {
     airdropFx.reset();
     vehicleView.clear();
     decals.clear();
+    remoteFootprints.clear();
     gunFx.clear();
     // Fuera de partida vuelven las apariencias elegidas en la armería
     lastServerSkins = null;
@@ -2362,9 +2635,30 @@ window.addEventListener('keyup', (e) => {
 });
 // Al perder el foco la ventana (Alt+Tab) no llega el keyup: se cierra igual
 window.addEventListener('blur', () => scoreboard.hide());
+// Consola de práctica (º o F2): escribir un comando hace aparecer un vehículo delante de uno
+const devConsole = createDevConsole({
+  canUse: () => practiceMatch && inGameView() && localPlayer.alive,
+  onSpawn: (type, ride) => {
+    net.devSpawnVehicle(type, ride);
+    hud.showToast(ride ? 'Vehículo listo: ya vas montado' : 'Vehículo en camino: míralo delante de ti');
+  },
+  onTeleport: (x, z) => {
+    net.devTeleport(x, z);
+  },
+  onToast: (msg) => hud.showToast(msg),
+  onClose: () => {
+    if (inGameView() && localPlayer.alive && !gameMenu.isOpen()) requestRawPointerLock(renderer.domElement);
+  }
+});
+window.addEventListener('keydown', (e) => {
+  if ((e.code !== 'Backquote' && e.code !== 'F2') || e.repeat || !inGameView()) return;
+  if (document.activeElement?.tagName === 'INPUT' && !devConsole.isOpen()) return;
+  e.preventDefault();
+  devConsole.toggle();
+});
 // Esc suelta el ratón (lo hace el navegador): en partida, eso abre el menú
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen()) gameMenu.open();
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !devConsole.isOpen()) gameMenu.open();
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
@@ -2484,7 +2778,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   ui.stormVignette.style.opacity = '0';
   ui.lobbyScreen.classList.remove('hidden');
   // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
-  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice]) if (b) b.disabled = true;
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence]) if (b) b.disabled = true;
   mainMenu.syncPlayState();
   if (ui.lobbyCountdown) {
     ui.lobbyCountdown.textContent = ended
@@ -2496,6 +2790,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
 // Fauna y jugadores comparten el reloj del servidor: se dibujan en el mismo instante y el
 // disparo envía ese instante para la compensación de latencia.
 world.wildlifeClock = net.serverClock;
+world.onContainerLanded = (at, speed) => audio.playVehicleCrash(Math.min(18, 6 + speed), Math.hypot(at.x - localPlayer.x, at.z - localPlayer.z), at);
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
@@ -2601,6 +2896,7 @@ localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
 localPlayer.onSpawnSlideDust = (x, y, z, yaw) => world.spawnSlideDust(x, y, z, yaw);
 localPlayer.onSpawnWaterRipples = (x, z, moving, intensity) => world.spawnWaterRipples(x, z, moving, intensity);
+localPlayer.onFootprint = (x, z, yaw, left) => decals.addFootprint(x, z, yaw, left);
 localPlayer.onBreakWindowRequest = (windowId) => net.requestBreakWindow(windowId);
 // Drones (shared/drones.js): J / K, control remoto, cámara y panel (player/droneControl.js)
 const droneControl = new DroneControl({ net, camera, localPlayer, world, hud, audio });
@@ -2687,6 +2983,20 @@ localPlayer.onInteractRequest = () => {
     startVehicleFlipHold(currentInteractable.id);
     const veh = vehicleView.get(currentInteractable.id);
     playGesture('flip', veh ? gestureAt(veh.root.position, 0.4) : null);
+  } else if (currentInteractable.kind === 'fruit') {
+    // Uvas de playa: la izquierda baja y coge el racimo (cura en el servidor)
+    net.pickFruit(currentInteractable.id);
+    playGesture('loot', gestureAt(currentInteractable, 0.1));
+  } else if (currentInteractable.kind === 'attraction') {
+    // Solo aviso (la cabina aún va por el aire): la tecla no hace nada
+    if (currentInteractable.action === 'none') return;
+    // Subir o bajar lo decide el servidor: su ATTRACTION_STATE (riders) pega o suelta al jugador de la cabina
+    net.requestInteractAttraction({
+      attraction: currentInteractable.attraction,
+      action: currentInteractable.action,
+      cabinIndex: currentInteractable.cabinIndex
+    });
+    invalidateHudSensors(hudSensorState);
   }
 };
 
@@ -3068,8 +3378,16 @@ function updateGameAudio(dt) {
       ? 0.28
       : 0;
   s.fireProximity = inGame ? explosivesFx.fireProximity(localPlayer.x, localPlayer.z) : 0;
-  const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
-  s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
+  if (currentMap?.getRiverEdgeCz) {
+    // Gran Malecón: distancia a la orilla del Magdalena (marco del corredor), no al canal del río Quindío del Cocora
+    const ccx = (localPlayer.x + localPlayer.z) * Math.SQRT1_2;
+    const ccz = (localPlayer.z - localPlayer.x) * Math.SQRT1_2;
+    const fromShore = Math.max(0, ccz - currentMap.getRiverEdgeCz(ccx));
+    s.riverProximity = Math.max(0, Math.min(1, 1 - fromShore / 45));
+  } else {
+    const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
+    s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
+  }
   s.planeDistance = Math.min(
     planeState && planeState.active !== false && world.planeSmoothPos ? camera.position.distanceTo(world.planeSmoothPos) : 1e9,
     airdropFx.nearestPlaneDistance(camera.position) // el C-130 de suministros también suena al pasar
@@ -3282,7 +3600,7 @@ function applyQualityLive(preset) {
 }
 
 /** Punto desde el que se ve la atmósfera (tormenta, humo del helicóptero); reutilizado entre fotogramas. */
-const _atmosphereViewer = { active: false, state: PLAYER_STATE.GROUND, x: 0, z: 0 };
+const _atmosphereViewer = { active: false, state: PLAYER_STATE.GROUND, x: 0, y: 0, z: 0 };
 /**
  * Vivo, el propio jugador. Muerto y espectando, el jugador que se sigue (o la cámara libre): antes la tormenta se
  * miraba desde el cuerpo muerto, así que se veía todo como fuera de la zona aunque el espectado estuviera dentro.
@@ -3292,8 +3610,26 @@ function atmosphereViewer() {
   const pos = localPlayer.spectatedTarget?.()?.position || camera.position;
   _atmosphereViewer.active = true;
   _atmosphereViewer.x = pos.x;
+  _atmosphereViewer.y = pos.y;
   _atmosphereViewer.z = pos.z;
   return _atmosphereViewer;
+}
+
+/** Plano cercano de la cámara según la altura y la vista (core/nearPlane.js): desde lo alto nada parpadea a lo lejos. */
+function updateNearPlane() {
+  const p = camera.position;
+  // (en el barco hay pisos bajo la cubierta: el suelo que se tiene debajo, no el terreno)
+  const ground = currentMap?.multiLevel ? currentMap.getFloorBelowY(p.x, p.y, p.z) : currentMap?.getTerrainHeightAt?.(p.x, p.z);
+  if (ground === undefined) return;
+  const st = localPlayer.state;
+  const third = localPlayer.viewMode === 'third';
+  let view = third ? 'third' : 'first';
+  if (killcam.active || droneControl.viewOnDrone() || !localPlayer.alive) view = 'first';
+  else if (st === PLAYER_STATE.PLANE) view = localPlayer.planeViewMode === 'plane_exterior' ? 'open' : 'cabin';
+  else if (st === PLAYER_STATE.VEHICLE) view = third ? 'open' : 'cabin';
+  else if (third && (st === PLAYER_STATE.SKYDIVING || st === PLAYER_STATE.PARACHUTING)) view = 'open';
+  const subject = st === PLAYER_STATE.PLANE || !third ? Infinity : Math.hypot(p.x - localPlayer.x, p.y - localPlayer.y - 1.2, p.z - localPlayer.z);
+  applyNearPlane(camera, nearPlaneFor(p.y - ground, view, subject, camera.fov, camera.aspect));
 }
 
 /** @param {boolean} [draw] false: solo la lógica (la sala tapa el mundo entero), salvo que quede algo por subir a la GPU */
@@ -3302,6 +3638,70 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
 
   world.update(dt, elapsed, planeState, stormState, localPlayer, atmosphereViewer());
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
+  // Filtro subacuático en cámara (tinte azul-verdoso turbio del Río Magdalena cuando camera.position.y < waterLevel)
+  const activeWaterY = currentMap?.waterLevel ?? WATER_LEVEL;
+  const isCamUnderwater =
+    Boolean(currentMap) &&
+    camera.position.y < activeWaterY &&
+    (currentMap.isInWater?.(camera.position.x, activeWaterY - 0.1, camera.position.z) || localPlayer.isSwimming);
+  world.isUnderwater = Boolean(isCamUnderwater);
+  let uwOverlay = document.getElementById('underwater-tint');
+  if (isCamUnderwater && !uwOverlay) {
+    uwOverlay = document.createElement('div');
+    uwOverlay.id = 'underwater-tint';
+    uwOverlay.style.cssText =
+      'position:fixed;inset:0;pointer-events:none;z-index:12;background:radial-gradient(circle at 50% 45%, rgba(72,76,48,0.42), rgba(34,42,26,0.68));transition:opacity 0.18s ease;';
+    document.body.appendChild(uwOverlay);
+  }
+  if (uwOverlay) {
+    uwOverlay.style.opacity = isCamUnderwater ? '1' : '0';
+  }
+
+  // Gran Malecón del Río: heredar movimiento exacto de la cabina de la Luna del Río o del Carrusel Veneciano
+  if (localPlayer.ridingAttraction && (!localPlayer.alive || localPlayer.state !== PLAYER_STATE.GROUND)) localPlayer.ridingAttraction = null;
+  if (isMaleconMapId(currentMap?.mapId) && localPlayer.alive && localPlayer.state === PLAYER_STATE.GROUND && currentMap.attractions) {
+    const { ferris, carousel } = currentMap.attractions;
+    const attrClock = world.maleconState?.attractionClockSec || 0;
+    if (ferris) updateFerrisGestures(attrClock);
+    if (localPlayer.ridingAttraction?.type === 'ferris' && ferris) {
+      const ride = localPlayer.ridingAttraction;
+      const entering = ride.phase !== 'in';
+      const pose = ferrisRiderWorld(ferris, ride, attrClock);
+      ride.clock = attrClock; // para pasar la posición del servidor al marco de la cabina (shared/physics/reconcile.js)
+      if (entering) {
+        const inside = ride.phase === 'in';
+        localPlayer.vx = inside || pose.done ? 0 : (pose.x - localPlayer.x) / Math.max(dt, 1e-3);
+        localPlayer.vz = inside || pose.done ? 0 : (pose.z - localPlayer.z) / Math.max(dt, 1e-3);
+        const face = ferrisFacingYaw(ferris, ride, attrClock);
+        if (face !== null) localPlayer.yaw += Math.atan2(Math.sin(face - localPlayer.yaw), Math.cos(face - localPlayer.yaw)) * Math.min(1, dt * 7);
+      }
+      localPlayer.x = pose.x;
+      localPlayer.y = pose.y;
+      localPlayer.z = pose.z;
+      localPlayer.vy = 0;
+      localPlayer.onGround = true;
+      // Dibujar justo donde va la cabina: sin la corrección de la reconciliación (el reloj del servidor difiere unos
+      // milisegundos) ni la interpolación entre pasos, que lo hacían temblar unos centímetros dentro de la cabina
+      localPlayer.reconcileOffsetX = localPlayer.reconcileOffsetY = localPlayer.reconcileOffsetZ = 0;
+      localPlayer._simPrevX = pose.x;
+      localPlayer._simPrevY = pose.y;
+      localPlayer._simPrevZ = pose.z;
+    } else if (carousel) {
+      const distCar = Math.hypot(localPlayer.x - carousel.centerWorld[0], localPlayer.z - carousel.centerWorld[2]);
+      const onCarouselDeck = distCar <= carousel.radius && Math.abs(localPlayer.y - carousel.deckY) < 0.85;
+      if (onCarouselDeck || localPlayer.ridingAttraction?.type === 'carousel') {
+        const next = stepCarouselRider(carousel, localPlayer.x, localPlayer.z, dt);
+        localPlayer.x = next.x;
+        localPlayer.z = next.z;
+        localPlayer.yaw = (localPlayer.yaw || 0) + next.dYaw;
+        if (localPlayer.ridingAttraction?.type === 'carousel') {
+          localPlayer.y = carousel.deckY + 0.04;
+          localPlayer.vy = 0;
+          localPlayer.onGround = true;
+        }
+      }
+    }
+  }
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);
   touchControls?.update();
@@ -3317,6 +3717,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   // Los vehículos antes que los jugadores remotos: los conductores agarran el volante o el manubrio de este fotograma
   vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
+  remoteFootprints.update(net.remotePlayers, camera.position, currentMap);
   recordReplayFrame();
   // Repetición al morir: tapa la cámara del espectador; los jugadores de verdad no se ven (están donde están ahora;
   // los de la repetición son sus dobles)
@@ -3359,6 +3760,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
     minimap.draw(elapsed);
   }
 
+  updateNearPlane();
   world.updateRenderBudget(localPlayer, camera, dt);
   // Mapa de sombras a ritmo del preset (ver QUALITY_PRESETS.shadowEvery)
   if (renderer.shadowMap.enabled && shadowEvery > 1) {
@@ -3375,16 +3777,54 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   perfOverlay?.beginGpu();
   world.viewHeightPx = upscaler && upscaler.target.height > 1 ? upscaler.target.height : renderer.domElement.height; // detalle de los soldados (avatarLod.js)
   // Vehículos aparcados, en una malla por material
+  // Primera persona dentro de un carro: su cabina por dentro (vidrios, techo, puertas) y la carrocería que deja ver
+  vehicleView.setInteriorView?.(localPlayer.state === PLAYER_STATE.VEHICLE && localPlayer.cameraMode === 'first' && !killcam.active ? localPlayer.vehicleId : null);
   vehicleProxies.update(vehicleView, camera, world.viewHeightPx, performance.now());
-  if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
+  let activeRenderCam = camera;
+  let savedCenitalFog = null;
+  if (debugCenital72) {
+    ui.lobbyScreen.classList.add('hidden');
+    ui.hudScreen.classList.add('hidden');
+    for (const btn of document.querySelectorAll('#settings-btn, #audio-btn, .top-right-controls, #lobby-top-bar')) {
+      if (btn instanceof HTMLElement) btn.style.display = 'none';
+    }
+    if (lobbyShowcase?.group) lobbyShowcase.group.visible = false;
+    const c72Node = scene.getObjectByName('Calle72_Roundabout_Intersection');
+    if (c72Node) {
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const halfH = 44;
+      if (!window.__cenital72Cam) {
+        window.__cenital72Cam = new THREE.OrthographicCamera(-halfH * aspect, halfH * aspect, halfH, -halfH, 1, 260);
+      }
+      const oCam = window.__cenital72Cam;
+      oCam.left = -halfH * aspect;
+      oCam.right = halfH * aspect;
+      oCam.top = halfH;
+      oCam.bottom = -halfH;
+      const center = new THREE.Vector3();
+      c72Node.getWorldPosition(center);
+      const focus = new THREE.Vector3(-4.0, 0, 5.0).applyQuaternion(c72Node.quaternion).add(center);
+      const northDir = new THREE.Vector3(-1, 0, 0).applyQuaternion(c72Node.quaternion).normalize();
+      oCam.position.set(focus.x, 115, focus.z);
+      oCam.up.copy(northDir);
+      oCam.lookAt(focus.x, 0.25, focus.z);
+      oCam.updateProjectionMatrix();
+      oCam.updateMatrixWorld(true);
+      activeRenderCam = oCam;
+      savedCenitalFog = scene.fog;
+      scene.fog = null;
+    }
+  }
+  if (upscaler && !debugCenital72) upscaler.render(scene, activeRenderCam, () => perfOverlay?.afterMainRender());
   else {
-    renderer.render(scene, camera);
+    renderer.render(scene, activeRenderCam);
     perfOverlay?.afterMainRender();
   }
+  if (savedCenitalFog) scene.fog = savedCenitalFog;
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
   if (killcam.active) killcamViewmodel.render(renderer);
-  else if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
+  else if (!droneControl.viewOnDrone() && !debugCenital72) localPlayer.renderViewmodel(renderer);
   perfOverlay?.endGpu();
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
@@ -3458,7 +3898,61 @@ function updateLoadingScreen() {
 }
 
 net.onRemoteRemoved = (id) => replayRecorder.forget(id);
+// JUGAR (botones de la sala, ui/lobby.js): primero se arma el mapa elegido con su pantalla de carga y después se pide
+// la partida. Si el servidor no la empieza (no eres el anfitrión, o la rechaza), la pantalla se quita sola
+const sendStartGame = net.startGame.bind(net);
+let startingMatch = false;
+net.startGame = (options = {}) => {
+  if (startingMatch) return;
+  // Resurgimiento se juega en su escenario, no en el mapa del selector
+  const scenarioId = options?.resurgence ? lobbyNextMap.scenarioId : null;
+  const mapId = sanitizeMapId(scenarioId ?? options?.mapId ?? lobbyNextMap.mapId);
+  const seed = lobbyNextMap.seed;
+  // Otro mapa que el anunciado (el selector cambió y la sala aún no contestó): lo arma el inicio de la partida
+  const prebuild = mapId === (scenarioId ?? lobbyNextMap.mapId) && Number.isInteger(seed);
+  startingMatch = true;
+  (prebuild ? buildMatchMap(seed, mapId) : Promise.resolve(true)).then((ok) => {
+    startingMatch = false;
+    if (!ok) return;
+    const before = net.matchId;
+    sendStartGame(options);
+    setTimeout(() => {
+      if (net.matchId === before && !localPlayer.active) mapLoading.hide();
+    }, 8000);
+  });
+};
 if (window.__cocoro) Object.assign(window.__cocoro, { net, killcam, replayRecorder });
+// Qué se estaba haciendo, para el registro de errores (core/errorLog.js): se lee cada segundo, solo campos simples
+const gpuName = (() => {
+  const gl = renderer.getContext?.();
+  const ext = gl?.getExtension?.('WEBGL_debug_renderer_info');
+  return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+})();
+const STATE_NAMES = { ground: 'a pie', plane: 'en el avión', skydiving: 'en caída', parachuting: 'en paracaídas', vehicle: 'en un vehículo' };
+window.__errorLog?.setContext(() => {
+  const p = localPlayer;
+  const playing = p.active;
+  return {
+    jugador: net.lastJoinName || '',
+    mapa: currentMap?.mapId || '',
+    estado: loadingActive || startingMatch ? 'cargando' : !playing ? 'en la sala' : killcam.active ? 'repetición de la muerte' : p.alive ? STATE_NAMES[p.state] ?? p.state : 'muerto',
+    ...(playing && {
+      arma: p.equipped,
+      apuntando: Boolean(p.aimingZoom),
+      disparando: Boolean(p.mouseDownLeft),
+      vista: p.cameraMode === 'first' ? 'primera persona' : 'tercera persona',
+      posicion: [p.x, p.y, p.z].map((v) => Math.round(v)).join(' '),
+      jugadores: net.remotePlayers.size + 1
+    }),
+    personaje: loadout?.character || '',
+    calidad: quality.id,
+    grafica: gpuName,
+    memoriaMB: Math.round((/** @type {any} */ (performance).memory?.usedJSHeapSize || 0) / 1048576),
+    texturas: renderer.info?.memory?.textures ?? 0,
+    minutosAbierto: Math.round(performance.now() / 6000) / 10,
+    version: pageBuildId || ''
+  };
+});
 const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const now = performance.now();
   if (loadingActive) {

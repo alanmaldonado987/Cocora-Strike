@@ -11,6 +11,7 @@ import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 
 const BULLET_CAPACITY = 500;
 const SCORCH_CAPACITY = 90;
+const FOOTPRINT_CAPACITY = 260; // huellas en la arena: las más viejas se borran al pisar de nuevo
 const SURFACE_OFFSET = 0.012; // separación de la superficie para que no parpadee contra ella
 const MAX_DECAL_DISTANCE = 140; // disparos más lejanos que esto del jugador no dejan marca (no se verían)
 
@@ -114,6 +115,43 @@ function scorchTexture() {
   });
 }
 
+/** Huella de zapato en la arena: suela hundida (más oscura) con el borde de arena levantada, punta hacia +v. */
+function footprintTexture() {
+  return canvasTexture(128, (g, S) => {
+    const sole = (cy, ry, rx, grow = 0) => {
+      g.beginPath();
+      g.ellipse(S / 2, cy, rx + grow, ry + grow, 0, 0, Math.PI * 2);
+      g.fill();
+    };
+    // Borde claro (arena empujada) y hundido oscuro: planta adelante (arriba en el lienzo) y talón atrás; la suela
+    // ocupa casi todo el largo de la marca (~30 cm)
+    g.filter = 'blur(3px)';
+    g.fillStyle = 'rgba(250,238,208,0.7)';
+    sole(S * 0.33, S * 0.22, S * 0.16, 4);
+    sole(S * 0.76, S * 0.14, S * 0.12, 4);
+    g.filter = 'blur(1.5px)';
+    g.fillStyle = 'rgba(78,58,32,0.88)';
+    sole(S * 0.34, S * 0.2, S * 0.14);
+    sole(S * 0.76, S * 0.125, S * 0.105);
+    // surcos de la suela
+    g.filter = 'none';
+    g.strokeStyle = 'rgba(46,34,18,0.6)';
+    g.lineWidth = 2.5;
+    for (let y = S * 0.18; y < S * 0.5; y += 7) {
+      g.beginPath();
+      g.moveTo(S * 0.39, y);
+      g.lineTo(S * 0.61, y);
+      g.stroke();
+    }
+    for (let y = S * 0.67; y < S * 0.86; y += 7) {
+      g.beginPath();
+      g.moveTo(S * 0.42, y);
+      g.lineTo(S * 0.58, y);
+      g.stroke();
+    }
+  });
+}
+
 function decalMaterial(map, opacity) {
   return new THREE.MeshLambertMaterial({
     map,
@@ -209,6 +247,8 @@ function raycastSurface(map, origin, dir, maxDist, info = null) {
 export function createDecals(scene, getMap, getViewer) {
   const bullets = createDecalBatch(scene, decalMaterial(bulletHoleTexture(), 0.95), BULLET_CAPACITY);
   const scorches = createDecalBatch(scene, decalMaterial(scorchTexture(), 0.92), SCORCH_CAPACITY);
+  const footprints = createDecalBatch(scene, decalMaterial(footprintTexture(), 0.9), FOOTPRINT_CAPACITY);
+  footprints.mesh.name = 'footprints';
   const _dir = { x: 0, y: 0, z: 0 };
 
   function nearViewer(p) {
@@ -277,12 +317,33 @@ export function createDecals(scene, getMap, getViewer) {
     }
   }
 
+  /**
+   * Huella de un pie en (x, z) mirando hacia yaw (pie izquierdo o derecho), si ahí el piso es arena. La normal sale de la
+   * pendiente del piso (las montañas de arena son lomas).
+   */
+  function addFootprint(x, z, yaw, left) {
+    const map = getMap();
+    if (!map?.getSurfaceAt || !map.getGroundHeightAt) return false;
+    const fx = x + Math.cos(yaw) * (left ? -0.13 : 0.13);
+    const fz = z - Math.sin(yaw) * (left ? -0.13 : 0.13);
+    if (classifyFootstepSurface(map, fx, map.getGroundHeightAt(fx, fz, 50), fz) !== 'sand') return false;
+    const y = map.getGroundHeightAt(fx, fz, 50);
+    const e = 0.25;
+    const hx = map.getGroundHeightAt(fx + e, fz, 50) - map.getGroundHeightAt(fx - e, fz, 50);
+    const hz = map.getGroundHeightAt(fx, fz + e, 50) - map.getGroundHeightAt(fx, fz - e, 50);
+    const n = { x: -hx / (2 * e), y: 1, z: -hz / (2 * e) };
+    footprints.add({ x: fx, y, z: fz }, n, 0.42, yaw + Math.PI);
+    return true;
+  }
+
   return {
     addBulletHole,
     addScorch,
+    addFootprint,
     clear() {
       bullets.clear();
       scorches.clear();
+      footprints.clear();
     }
   };
 }

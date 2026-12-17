@@ -41,11 +41,17 @@ export function dummyLayout(anchor) {
   return out;
 }
 
+/** En un escenario pequeño las filas se saldrían o caerían dentro de una casa: van en sus puntos de salida libres. */
+function scenarioDummySpots(map, anchor) {
+  const dist = (p) => Math.hypot(p.x - anchor.x, p.z - anchor.z);
+  return map.spawnPoints.filter((p) => dist(p) > 5).sort((a, b) => dist(a) - dist(b)).slice(0, DUMMY_COUNT);
+}
+
 export const dummiesMethods = {
   /** Crea los muñecos (o los mueve si ya existen) delante de `anchor`, mirando hacia él. */
   placePracticeDummies(anchor) {
     if (!this.practice || !anchor) return;
-    const spots = dummyLayout(anchor);
+    const spots = this.map.playBounds ? scenarioDummySpots(this.map, anchor) : dummyLayout(anchor);
     const existing = Array.from(this.players.values()).filter((p) => p.isDummy);
     spots.forEach((spot, i) => {
       let d = existing[i];

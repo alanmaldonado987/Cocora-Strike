@@ -26,7 +26,7 @@ test('mapRegistry: el valle por el registro es el mismo de siempre', () => {
 
 test('mapRegistry: id desconocido -> valle', () => {
   assert.equal(DEFAULT_MAP_ID, 'cocora');
-  assert.deepEqual([...MAP_IDS], ['cocora', 'pueblo_atomico', 'carguero']);
+  assert.deepEqual([...MAP_IDS], ['cocora', 'malecon_rio', 'malecon_sur', 'malecon_central', 'malecon_norte', 'pueblo_atomico', 'carguero']);
   assert.equal(normalizeMapId('x'), 'cocora');
   assert.equal(normalizeMapId(undefined), 'cocora');
   assert.equal(normalizeMapId('pueblo_atomico'), 'pueblo_atomico');
@@ -40,10 +40,11 @@ test('mapRegistry: claves distintas por mapa', () => {
   assert.equal(mapKey(7, 'cocora'), 'cocora:7');
 });
 
-test('mapRegistry: los escenarios son todos los mapas salvo el valle', () => {
+test('mapRegistry: los escenarios son solo los mapas de Resurgimiento', () => {
   assert.equal(isScenarioMapId('cocora'), false);
   assert.equal(isScenarioMapId('pueblo_atomico'), true);
   assert.equal(isScenarioMapId(undefined), false, 'sin mapId es el valle');
   assert.equal(isScenarioMapId('no_existe'), false, 'lo desconocido es el valle');
-  for (const id of MAP_IDS) assert.equal(isScenarioMapId(id), id !== DEFAULT_MAP_ID);
+  assert.equal(isScenarioMapId('malecon_rio'), false, 'el Gran Malecón no es un escenario');
+  assert.deepEqual(MAP_IDS.filter(isScenarioMapId), ['pueblo_atomico', 'carguero']);
 });

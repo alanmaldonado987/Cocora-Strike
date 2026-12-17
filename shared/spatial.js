@@ -147,6 +147,20 @@ export class SpatialCollisionIndex {
     return col;
   }
 
+  /**
+   * Añade un colisionador ya creado (el mismo objeto: quien lo guarda puede seguir apagándolo con `enabled`). Lo usa el
+   * Gran Malecón unido, que trae los colisionadores de cada sector ya corridos a su lugar.
+   * @param {any} col caja o cilindro con el formato de addBox / addCylinder
+   */
+  adopt(col) {
+    const id = this.allColliders.length;
+    this.allColliders.push(col);
+    this._ensureStampCapacity(id);
+    if (col.type === 'cylinder') insertIdInCells(this.cells, this.cellSize, col.x - col.r, col.x + col.r, col.z - col.r, col.z + col.r, id);
+    else insertIdInCells(this.cells, this.cellSize, col.minX, col.maxX, col.minZ, col.maxZ, id);
+    return col;
+  }
+
   addCylinder(x, z, radius, minY, maxY, tag = 'trunk', meta = null) {
     const col = { type: 'cylinder', x, z, r: radius, minY, maxY, walkableTop: false, tag, enabled: true, meta };
     const id = this.allColliders.length;

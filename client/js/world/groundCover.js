@@ -12,7 +12,7 @@
 
 import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
-import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG } from '/shared/mapData.js';
+import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG, isMaleconMapId } from '/shared/mapData.js';
 
 const TILE_SIZE = 24;
 const VISIBLE_RADIUS = 72; // con todo el detalle; el detalle dinámico lo acorta (setVisibleRadius)
@@ -231,10 +231,29 @@ export class GroundCover {
     for (const m of [this.grassMat, this.flowerMat]) if (m.alphaTest > 0) m.alphaToCoverage = on;
   }
 
+  /** Desactiva por completo el pasto global del mapa base (usado en los 3 sectores del Gran Malecón). */
+  disable() {
+    for (const tile of this.tiles.values()) this.disposeTile(tile);
+    this.tiles.clear();
+    this.map = null;
+    this.building = null;
+    this.disabled = true;
+    this.group.visible = false;
+  }
+
   reset(map, seed) {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.tiles.clear();
     this.building = null;
+    // (el Gran Malecón y el Pueblo atómico traen su propio césped)
+    if (!map || isMaleconMapId(map.mapId) || map.groundStyle === 'pueblo') {
+      this.map = null;
+      this.disabled = true;
+      this.group.visible = false;
+      return;
+    }
+    this.disabled = false;
+    this.group.visible = true;
     this.map = map;
     this.seed = seed;
   }
@@ -376,7 +395,7 @@ export class GroundCover {
   }
 
   update(viewer) {
-    if (!this.map || !viewer) return;
+    if (this.disabled || !this.map || !viewer || isMaleconMapId(this.map.mapId)) return;
     const visibleRadius = this.visibleRadius ?? VISIBLE_RADIUS;
     const groundY = this.map.getTerrainHeightAt(viewer.x, viewer.z);
     const nearGround = viewer.y - groundY < MAX_GROUND_CLEARANCE;

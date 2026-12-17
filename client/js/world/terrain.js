@@ -205,7 +205,7 @@ export const terrainMethods = {
     const fullIndex = geo.index.array;
     const posArr = geo.attributes.position.array;
     // Escenario: solo las celdas dentro de su suelo (map.groundHalf); fuera no hay nada que ver
-    // y un mapa con drawGround: false (el barco: su cubierta la dibuja shipHull.js y fuera está el mar) no dibuja nada
+    // y un mapa con drawGround: false (el barco: su cubierta la dibuja shipModel.js y fuera está el mar) no dibuja nada
     const groundHalf = map.drawGround === false ? 0 : map.groundHalf ?? WORLD_HALF;
     const cellIn = (i) => {
       const lo = i * CELL_SIZE - WORLD_HALF;

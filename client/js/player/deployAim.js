@@ -182,7 +182,7 @@ export class DeployAimPreview {
 }
 
 function groundAt(map, x, z) {
-  return map.getTerrainHeightAt ? map.getTerrainHeightAt(x, z) : map.getGroundHeightAt(x, z, 500);
+  return map.getTerrainHeightAt && !map.multiLevel ? map.getTerrainHeightAt(x, z) : map.getGroundHeightAt(x, z, 500);
 }
 
 function createLabel() {

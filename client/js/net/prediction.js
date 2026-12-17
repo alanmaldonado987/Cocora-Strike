@@ -62,10 +62,26 @@ export const predictionMethods = {
     resimulateFromServer(probe, meSnapshot, this._lastAckCarry, this, this.unackedSteps, mapData, {
       reloading: this.reloading,
       eventsOut: this._reconcileEvents,
+      vaultVehicles: this._vaultVehicles ?? null,
       vehicleSnap: driving ? vehicleStateFromRow(vehRow, (this._vehSnapRow ??= {})) : null
     });
     // Conduciendo, la predicción del vehículo sigue a la re-simulación (el cuerpo va sentado en él)
     if (driving && probe.vehicle) Object.assign(this.vehiclePred, probe.vehicle);
+
+    // En la Luna del Río se corrige el lugar dentro de la cabina, no la posición del mundo (la pone la cabina, main.js): los
+    // relojes difieren unos milisegundos y ese desfase no es un error
+    const ride = this.ridingAttraction;
+    if (ride?.type === 'ferris') {
+      const pr = probe.ridingAttraction;
+      if (ride.phase === 'in' && pr && pr !== ride && Math.abs(meSnapshot.y - this.y) < 1.5) {
+        ride.seated = pr.seated;
+        if (Math.hypot(pr.lx - ride.lx, pr.lz - ride.lz) > 0.15) {
+          ride.lx = pr.lx;
+          ride.lz = pr.lz;
+        }
+      }
+      return;
+    }
 
     const errX = this.x - probe.x;
     const errY = this.y - probe.y;

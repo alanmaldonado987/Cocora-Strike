@@ -91,7 +91,6 @@ function fractureTemplate(type) {
         // Por dentro de los huecos se ve el revés de los muros: material a doble cara + relieve PBR 512x512 (bahareque, teja roja, madera)
         const mat = src.clone();
         mat.side = THREE.DoubleSide;
-        mat.shadowSide = THREE.FrontSide;
         if (!usesCheapMaterials() && !mat.transparent && mat.isMeshStandardMaterial) {
           const nm = (mat.name || '').toLowerCase();
           const c = mat.color;
@@ -105,6 +104,7 @@ function fractureTemplate(type) {
           }
           if (!mat.roughnessMap) mat.roughnessMap = pbr.bumpRough;
         }
+        mat.shadowSide = THREE.FrontSide;
         // La plantilla vive entre mapas (_templates): al rearmar el mapa (world.clearGroup) no se libera, si no su
         // programa se soltaba y se volvía a compilar en el mapa siguiente
         markSharedCocoraResource(mat);

@@ -16,8 +16,8 @@ const FIELD_MAX_DIST = 31.8;
 const FLOW_RANGE = 4;
 
 const COLORS = Object.freeze({
-  deep: '#3f3b27',
-  shallow: '#6e6443',
+  deep: '#3a3c26',
+  shallow: '#6a6845',
   mud: '#5a4630',
   foam: '#e8e4d4'
 });

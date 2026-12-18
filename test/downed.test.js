@@ -5,7 +5,7 @@ import { GameRoom } from '../server/gameRoom.js';
 import { BLOCKED_WHILE_DOWNED } from '../server/connections.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { C2S } from '../shared/protocol.js';
-import { MOVE_MODE, PLAYER_INPUT_BUTTONS, PLAYER_STATE, SIM_DT } from '../shared/config.js';
+import { DEFAULT_MAP_SEED, MOVE_MODE, PLAYER_INPUT_BUTTONS, PLAYER_STATE, SIM_DT } from '../shared/config.js';
 import { stepPlayer } from '../shared/physics/playerController.js';
 import { hitboxPoseOf, bodyPoint } from '../shared/hitbox.js';
 import { DOWNED_BLEEDOUT_SEC, DOWNED_GRACE_MS, DOWNED_HP } from '../shared/downed.js';
@@ -33,6 +33,8 @@ function match(config = {}) {
     room.setPlayerTeam(id, team);
   }
   room.setTeamConfig({ ...DEFAULT_TEAM_CONFIG, fillBots: false, planeDrop: false, revive: true, roundsToWin: 3, ...config });
+  // Siempre el mismo mapa (la semilla al azar cambiaba el relieve bajo los jugadores)
+  room.nextSeed = DEFAULT_MAP_SEED;
   room.startGame({ teams: true });
   const [a1, a2, b1] = ['a1', 'a2', 'b1'].map((id) => room.players.get(id));
   for (const p of [a1, a2, b1]) Object.assign(p, { state: PLAYER_STATE.GROUND, onGround: true, alive: true, isSwimming: false });
@@ -101,8 +103,24 @@ test('sin la opción «Revivir» se muere directamente, como antes', () => {
   assert.equal(a2.alive, false);
 });
 
+/** Un punto llano, seco y libre del mapa (la salida de cada partida se elige al azar: a veces en una ladera o junto al agua). */
+function flatSpot(map) {
+  for (let x = -120; x <= 120; x += 6) {
+    for (let z = -120; z <= 120; z += 6) {
+      const y = map.getTerrainHeightAt(x, z);
+      if (map.getSlopeAt(x, z) > 0.05 || map.isInWater(x, y + 0.5, z) || map.getFloorBelowY(x, y + 3, z) > y + 0.05) continue;
+      if (map.colliders.queryNear(x, z, 3).length) continue;
+      return { x, y, z };
+    }
+  }
+  return null;
+}
+
 test('abatido solo se arrastra: sin correr, saltar ni levantarse', () => {
   const { room, a2, b1 } = match();
+  const spot = flatSpot(room.map);
+  assert.ok(spot, 'hay un sitio llano');
+  Object.assign(a2, spot, { vx: 0, vy: 0, vz: 0 });
   room.damagePlayer(a2, 999, b1, 'pistol');
   const buttons = PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PRONE;
   // Un primer paso quieto: si la salida quedó pegada a un tronco o una piedra, el choque lo aparta antes de medir
@@ -112,7 +130,7 @@ test('abatido solo se arrastra: sin correr, saltar ni levantarse', () => {
   for (let i = 0; i < 60; i++) stepPlayer(a2, { seq: i + 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: i % 2 ? buttons : 0 }, SIM_DT, room.map, {});
   assert.equal(a2.isProne, true);
   assert.ok([MOVE_MODE.PRONE_CRAWL, MOVE_MODE.PRONE_IDLE].includes(a2.moveMode), a2.moveMode);
-  assert.ok(Math.hypot(a2.x - x, a2.z - z) < 1.2, 'menos de 1,2 m en un segundo');
+  assert.ok(Math.hypot(a2.x - x, a2.z - z) < 1.2, `menos de 1,2 m en un segundo (${Math.hypot(a2.x - x, a2.z - z).toFixed(2)} m en ${spot.x}, ${spot.z})`);
   for (const ev of [C2S.PLAYER_SHOOT, C2S.PLAYER_HEAL, C2S.TEAM_REVIVE, C2S.VEHICLE_ENTER]) assert.ok(BLOCKED_WHILE_DOWNED.has(ev), ev);
   assert.ok(!BLOCKED_WHILE_DOWNED.has(C2S.PLAYER_INPUT));
 });

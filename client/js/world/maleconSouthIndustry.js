@@ -346,6 +346,33 @@ export function buildSouthIndustry(parent, profile, I = SOUTH_INDUSTRIAL) {
   return group;
 }
 
+/** Tramo [desde, hasta] (índices de sus puntos) de la primera salida a la ciudad que se dibuja en línea recta. */
+const CITY_EXIT_STRAIGHT = Object.freeze([4, 68]);
+let _drawnExits = null;
+/** Las salidas de la rotonda tal como se dibujan (la primera, recta en su tramo libre): lo demás del cliente las esquiva. */
+export function drawnCityExits() {
+  _drawnExits ??= SOUTH_END_ROADS.cityExits.map((exit, i) => (i === 0 ? straightenPath(exit, CITY_EXIT_STRAIGHT[0], CITY_EXIT_STRAIGHT[1]) : exit));
+  return _drawnExits;
+}
+
+/**
+ * La polilínea [cx, off, ancho] con el tramo entre los puntos i0 e i1 en línea recta (mismo paso, el ancho interpolado).
+ * @param {ReadonlyArray<ReadonlyArray<number>>} pts
+ */
+export function straightenPath(pts, i0, i1) {
+  if (!(i1 > i0 + 1) || i1 >= pts.length) return pts;
+  const a = pts[i0];
+  const b = pts[i1];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const n = Math.max(2, Math.ceil(len / 1.6));
+  const mid = [];
+  for (let k = 1; k < n; k++) {
+    const t = k / n;
+    mid.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+  }
+  return [...pts.slice(0, i0 + 1), ...mid, ...pts.slice(i1)];
+}
+
 /**
  * Al sur de la Aleta y del lado río (shared/map/maleconSouthLayout.js, SOUTH_END_ROADS y SOUTH_SHORE): la vía que sale
  * de la rotonda en curva al parqueadero (12 puestos por lado), el parqueadero, la vía del lado río que entra en curva
@@ -674,7 +701,9 @@ export function buildSouthEnd(parent, profile, mats) {
   }
 
   // 3. Las dos salidas curvas de la rotonda hacia Isla La Loma a cota unificada (Foto 1 abajo-izquierda)
-  for (const exit of E.cityExits) road(exit, yFlat, { centerColor: 'yellow' });
+  // La primera (hacia el norte) se dibuja recta entre su salida de la rotonda y su tramo final: el trazado del servidor
+  // hace una curva para esquivar 3 árboles que la recta no pisa desde el punto 4 (medido con los choques del mapa)
+  for (const exit of drawnCityExits()) road(exit, yFlat, { centerColor: 'yellow' });
 
   // 4. Sendero diagonal continuo de adoquines bicolor/tricolor entre el talud abierto y el bosque de ribera (Foto 2 arriba-derecha)
   {

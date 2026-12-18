@@ -3,6 +3,7 @@
 // La malla del cauce se construye junto al terreno (terrain.js) porque comparte la misma rejilla de alturas.
 
 import * as THREE from 'three';
+import { getCocoraFoamTexture, getCocoraRiverPbr, getOpenWaterTexture } from './cocoraVisuals.js';
 
 /**
  * Normales de ondas del río (procedural, 128 px y teselable): suma de ondas sinusoidales en varias direcciones
@@ -51,68 +52,50 @@ export function createRiverNormalTexture() {
   return tex;
 }
 
-export function createRiverFlowTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-
-  const grad = ctx.createLinearGradient(0, 0, 256, 0);
-  // Tonos claros casi neutros: el color del agua lo pone la profundidad (colores por vértice de la malla del río)
-  grad.addColorStop(0, '#d7ecea');
-  grad.addColorStop(0.2, '#e6f3f1');
-  grad.addColorStop(0.5, '#f2f8f7');
-  grad.addColorStop(0.8, '#e6f3f1');
-  grad.addColorStop(1, '#d7ecea');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Espuma blanca en orillas y vetas dinámicas en el cauce
-  ctx.fillStyle = 'rgba(240, 249, 255, 0.55)';
-  ctx.fillRect(0, 0, 10, 256);
-  ctx.fillRect(246, 0, 10, 256);
-
-  let s = 7719;
-  const rand = () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-  for (let i = 0; i < 310; i++) {
-    ctx.fillStyle = rand() > 0.30 ? 'rgba(240, 253, 255, 0.38)' : 'rgba(8, 51, 68, 0.20)';
-    ctx.fillRect(rand() * 256, rand() * 256, 2 + rand() * 4, 18 + rand() * 56);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 28);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+/** Mar abierto de los escenarios (seaPlane.js). */
+export function createOpenWaterTexture() {
+  return getOpenWaterTexture();
 }
 
+export function createRiverFlowTexture() {
+  return getCocoraRiverPbr().map;
+}
+
+export function createRiverBumpRoughTexture() {
+  return getCocoraRiverPbr().bumpRough;
+}
+
+/** Espuma de las rocas del río: un plano con corona de espuma; la textura se lee dos veces girando a la inversa. */
 export function createFoamShaderMaterial(windUniform) {
-  const mat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.86,
-    depthWrite: false
-  });
+  const mat = new THREE.MeshLambertMaterial({ map: getCocoraFoamTexture(), transparent: true, opacity: 0.95, depthWrite: false });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniform;
     shader.vertexShader =
-      `uniform float uWindTime;\n` +
+      `uniform float uWindTime;\nvarying float vFoamPhase;\n` +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
         #include <begin_vertex>
         #ifdef USE_INSTANCING
-          float fPhase = instanceMatrix[3][0] * 0.15 + instanceMatrix[3][2] * 0.17;
+          vFoamPhase = instanceMatrix[3][0] * 0.15 + instanceMatrix[3][2] * 0.17;
         #else
-          float fPhase = 0.0;
+          vFoamPhase = 0.0;
         #endif
-        float pulse = 1.0 + sin(uWindTime * 4.2 + fPhase) * 0.14;
-        transformed.x *= pulse;
-        transformed.z *= pulse;
+        float pulse = 1.0 + sin(uWindTime * 1.7 + vFoamPhase) * 0.07;
+        transformed.xz *= pulse;
+        `
+      );
+    shader.fragmentShader =
+      `uniform float uWindTime;\nvarying float vFoamPhase;\n` +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+        vec2 foamC = vMapUv - 0.5;
+        float fa = uWindTime * 0.16 + vFoamPhase;
+        vec2 f1 = mat2(cos(fa), -sin(fa), sin(fa), cos(fa)) * foamC + 0.5;
+        vec2 f2 = mat2(cos(fa * 0.7), sin(fa * 0.7), -sin(fa * 0.7), cos(fa * 0.7)) * foamC * 0.9 + 0.5;
+        float foamA = texture2D(map, f1).a * (0.45 + 0.9 * texture2D(map, f2).a);
+        diffuseColor.a *= min(1.0, foamA * 1.5);
         `
       );
   };

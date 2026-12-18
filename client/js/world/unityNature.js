@@ -15,17 +15,17 @@ import { loadCocoraGltf } from './cocoraAssets.js';
  */
 export const UNITY_NATURE = Object.freeze({
   waxPalms: { url: 'nature/wax_palm.glb', fit: 'height', wind: 'tall', tint: 1.05 },
-  cloudTrees: { url: 'nature/cloud_tree.glb', fit: 'height', wind: 'tall', tint: 1.5 },
+  cloudTrees: { url: 'nature/cloud_tree.glb', fit: 'height', wind: 'tall', tint: 1.7, warm: [0.98, 1.12, 0.8] },
   stealthBushes: { url: 'nature/stealth_bush.glb', fit: 'height', wind: 'low', tint: 1.9 },
-  coffeeBushes: { url: 'nature/coffee_bush.glb', fit: 'height', wind: 'low', tint: 1.05 },
+  coffeeBushes: { url: 'nature/coffee_bush.glb', fit: 'height', wind: 'low', tint: 1.5, warm: [0.92, 1.12, 0.8] },
   tallGrass: { url: 'nature/tall_grass.glb', fit: 'height', wind: 'low', tint: 2.2 },
-  boulders: { url: 'nature/boulder.glb', fit: 'size', wind: null, tint: 1.4 },
+  boulders: { url: 'nature/boulder.glb', fit: 'size', wind: null, tint: 1.9, warm: [1.05, 1, 0.9] },
   fallenLogs: { url: 'nature/fallen_log.glb', fit: 'size', wind: null, tint: 2.4 },
   // Especies propias de Unity (listas del mapa en shared/map/props.js): altura en metros con escala 1, como las
   // alturas esperadas de PropPlacer.cs; versión lejana de tools/build_nature_lods.mjs
   jungleTrees: { url: 'nature/jungle_tree.glb', lod: 'nature/jungle_tree_lod.glb', height: 16, wind: 'tall', tint: 1.4 },
   junglePalms: { url: 'nature/jungle_palm.glb', lod: 'nature/jungle_palm_lod.glb', height: 12, wind: 'tall', tint: 1.3 },
-  guadua: { url: 'nature/guadua.glb', lod: 'nature/guadua_lod.glb', height: 9, wind: 'tall', tint: 1.3 },
+  guadua: { url: 'nature/guadua.glb', lod: 'nature/guadua_lod.glb', height: 9, wind: 'tall', tint: 1.55, warm: [0.98, 1.1, 0.8] },
   plantains: { url: 'nature/plantain.glb', lod: 'nature/plantain_lod.glb', height: 4, wind: 'low', tint: 1.3 }
 });
 
@@ -132,8 +132,38 @@ export function fitToPrototype(geometry, target, fit, lod = null) {
 }
 
 /**
+ * Hornea un gradiente vertical y radial de luz en vértices ("chunky stylized") sobre los modelos de vegetación:
+ * oclusión suave en base/tronco interior y realce cálido soleado en la copa superior.
+ * @param {THREE.BufferGeometry} geo
+ */
+function bakeChunkyLightGradient(geo) {
+  const pos = geo.attributes.position;
+  if (!pos) return geo;
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const spanY = Math.max(0.25, bb.max.y - bb.min.y);
+  const maxR = Math.max(0.25, Math.hypot(Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x)), Math.max(Math.abs(bb.min.z), Math.abs(bb.max.z))));
+  const nrm = geo.attributes.normal;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    const ny = nrm ? nrm.getY(i) : 0.5;
+    const hT = Math.max(0, Math.min(1, (py - bb.min.y) / spanY));
+    const rT = Math.min(1, Math.hypot(px, pz) / maxR);
+    const shade = 0.7 + hT * 0.36 + Math.max(0, ny) * 0.08 + rT * 0.05;
+    colors[i * 3] = Math.min(1.18, shade * (0.97 + hT * 0.06));
+    colors[i * 3 + 1] = Math.min(1.18, shade * (0.98 + hT * 0.04));
+    colors[i * 3 + 2] = Math.min(1.15, shade * (0.94 + hT * 0.02));
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/**
  * Prototipos de Unity listos para los lotes de foliage.js: key -> { geo, mat, lod }. makeWindMat(map, 'tall'|'low') crea
- * el material con viento; las rocas y troncos usan un toon sin viento.
+ * el material con viento; las rocas y troncos usan relieve PBR musgoso/rugoso.
  * @param {Record<string, THREE.BufferGeometry>} prototypes prototipos procedurales (para la medida)
  */
 export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMat) {
@@ -145,8 +175,13 @@ export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMa
     const fitted = fitToPrototype(src.geometry, target, spec.fit, src.lodGeometry);
     const geo = fitted.isBufferGeometry ? fitted : fitted.geo;
     const lod = fitted.isBufferGeometry ? null : fitted.lod;
+    if (spec.wind) {
+      bakeChunkyLightGradient(geo);
+      if (lod) bakeChunkyLightGradient(lod);
+    }
     const mat = spec.wind ? makeWindMat(src.map, spec.wind) : makeStaticMat(src.map, key);
     mat.color.setScalar(spec.tint ?? 1);
+    if (spec.warm) mat.color.setRGB(mat.color.r * spec.warm[0], mat.color.g * spec.warm[1], mat.color.b * spec.warm[2]);
     mat.userData.relativeInstanceTint = true;
     out[key] = { geo, mat, lod };
   }

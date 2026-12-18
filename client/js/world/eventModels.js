@@ -13,6 +13,8 @@
 
 import * as THREE from 'three';
 import { createCocoraModel, loadCocoraGltf, markSharedCocoraResource } from './cocoraAssets.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
+import { ensureArchitecturalUVs, getCocoraAgedWoodRopePbr } from './cocoraVisuals.js';
 import { dedupeMaterials, mergeByMaterial, mergeMeshGeometries } from './modelMerge.js';
 import { REGALOS } from '/shared/regalos.data.js';
 
@@ -157,6 +159,30 @@ function buildLodEraTemplate(key) {
 function buildMergedEraTemplate(key) {
   const model = createCocoraModel(`era_${key}`);
   if (!model) return null;
+  // Puentes de madera: textura PBR 512x512 de tablones envejecidos y amarres de soga con bumpMap/roughnessMap
+  if (/^puente_madera/i.test(key) && !usesCheapMaterials()) {
+    const woodRopePbr = getCocoraAgedWoodRopePbr();
+    const patchedMats = new Map();
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      ensureArchitecturalUVs(o.geometry, 0.45);
+      const src = o.material;
+      if (!src || Array.isArray(src)) return;
+      let m = patchedMats.get(src);
+      if (!m) {
+        m = src.clone();
+        if (!m.map) m.map = woodRopePbr.map;
+        if (!m.normalMap && !m.bumpMap) {
+          m.bumpMap = woodRopePbr.bumpRough;
+          m.bumpScale = 0.13;
+        }
+        if (!m.roughnessMap) m.roughnessMap = woodRopePbr.bumpRough;
+        m.roughness = 0.88;
+        patchedMats.set(src, m);
+      }
+      o.material = m;
+    });
+  }
   dedupeMaterials(model);
   // Todas las piezas directamente bajo la raíz (también las únicas de su material): bridges.js las parte por tramos
   mergeByMaterial(model, { minMeshes: 1, colorToVertex: true });

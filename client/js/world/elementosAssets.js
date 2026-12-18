@@ -1,24 +1,21 @@
 // client/js/world/elementosAssets.js
-// Carga local 100 % offline-first e instanciación optimizada de los props y senderos de "Elementos 3D/"
-// (bancos urbanos/rústicos, tramos de sendero ecuestre/musgoso, escalinatas de piedra y farolas de alumbrado).
+// Carga local 100 % offline-first e instanciación optimizada de los props de "Elementos 3D/" (bancos urbanos/rústicos y
+// farolas de alumbrado) y el prototipo de las escalinatas de piedra. Los senderos los pinta el suelo (terrain.js).
 // Cada modelo GLB se funde en una única BufferGeometry normalizada (pivote centrado en XZ, base exacta en Y = 0,
 // normales suaves con computeVertexNormals()) para dibujarse en lotes InstancedMesh dentro de foliage.js.
 
 import * as THREE from 'three';
 import { loadCocoraGltf } from './cocoraAssets.js';
 import { mergeSceneToWorldGeometry } from './modelMerge.js';
-import { mergeOrganicParts, perturbGeometry } from './materials.js';
+import { mergeOrganicParts } from './materials.js';
 
 /**
- * Catálogo de los 8 props/caminos instanciables de "Elementos 3D/" servidos desde client/assets/models/.
+ * Catálogo de los 5 props instanciables de "Elementos 3D/" servidos desde client/assets/models/.
  * `size`: lado mayor exacto en metros (idéntico al usado en las cajas/cilindros de colisión en shared/).
  */
 export const ELEMENTOS_INSTANCED_SPECS = Object.freeze({
   parkBenchesRustic: Object.freeze({ url: 'props/bench_rustic.glb', size: 2.0, tint: 1.08, kind: 'toon' }),
   parkBenchesModern: Object.freeze({ url: 'props/bench_park.glb', size: 2.05, tint: 1.08, kind: 'toon' }),
-  equestrianTrails: Object.freeze({ url: 'paths/equestrian_trail.glb', size: 4.2, tint: 1.12, kind: 'rock' }),
-  mossyPaths: Object.freeze({ url: 'paths/mossy_path.glb', size: 3.2, tint: 1.15, kind: 'rock' }),
-  stoneSteps: Object.freeze({ url: 'paths/stone_steps.glb', size: 3.8, tint: 1.12, kind: 'rock' }),
   streetlightsMountain: Object.freeze({ url: 'props/streetlight_mountain.glb', size: 4.4, tint: 1.05, kind: 'toon' }),
   streetlightsTwin: Object.freeze({ url: 'props/streetlight_twin.glb', size: 4.8, tint: 1.1, kind: 'toon' }),
   streetlightsLantern: Object.freeze({ url: 'props/streetlight_lantern.glb', size: 4.2, tint: 1.1, kind: 'toon' })
@@ -54,7 +51,7 @@ export function normalizeElementosSceneToGeometry(scene, targetSize) {
   return { geometry: merged, map, baseColor };
 }
 
-/** Precarga en paralelo los 8 modelos instanciables de Elementos 3D desde /assets/models/ (sin peticiones externas). */
+/** Precarga en paralelo los 5 modelos instanciables de Elementos 3D desde /assets/models/ (sin peticiones externas). */
 export async function preloadElementosAssets() {
   await Promise.all(
     Object.entries(ELEMENTOS_INSTANCED_SPECS).map(async ([key, spec]) => {
@@ -110,32 +107,17 @@ export function createElementosFallbackPrototypes() {
     { geo: new THREE.BoxGeometry(0.08, 0.76, 0.56), x: 0.88, y: 0.38, z: -0.02, color: '#27272a' }
   ];
 
-  // Tramo de sendero ecuestre empedrado (~4.2m x 0.22m x 3.4m)
-  const equestrianParts = [
-    { geo: new THREE.BoxGeometry(4.1, 0.12, 2.8), x: 0, y: 0.06, z: 0, color: '#8a7968' },
-    { geo: perturbGeometry(new THREE.CylinderGeometry(0.45, 0.5, 0.14, 7), 0.12, 3), x: -1.2, y: 0.08, z: 0.2, color: '#6b7280' },
-    { geo: perturbGeometry(new THREE.CylinderGeometry(0.48, 0.52, 0.14, 7), 0.12, 11), x: 0.1, y: 0.08, z: -0.15, color: '#78716c' },
-    { geo: perturbGeometry(new THREE.CylinderGeometry(0.44, 0.48, 0.14, 7), 0.12, 19), x: 1.25, y: 0.08, z: 0.18, color: '#6b7280' }
-  ];
-
-  // Sendero de jardín con lajas y musgo (~1.65m x 0.18m x 3.2m)
-  const mossyPathParts = [
-    { geo: new THREE.BoxGeometry(1.55, 0.09, 3.1), x: 0, y: 0.045, z: 0, color: '#4d7c0f' },
-    { geo: new THREE.CylinderGeometry(0.42, 0.44, 0.12, 7), x: -0.12, y: 0.06, z: -0.95, color: '#788290' },
-    { geo: new THREE.CylinderGeometry(0.44, 0.46, 0.12, 7), x: 0.14, y: 0.06, z: 0.0, color: '#8a929d' },
-    { geo: new THREE.CylinderGeometry(0.40, 0.42, 0.12, 7), x: -0.08, y: 0.06, z: 0.95, color: '#788290' }
-  ];
-
-  // Escalinata de piedra de montaña (~2.8m x 1.32m x 3.8m, sube de -Z a +Z)
-  const stoneStepsParts = [];
-  for (let s = 0; s < 5; s++) {
-    const stepH = (s + 1) * 0.26;
+  // Escalinata de piedra (5 cajas, 60 triángulos; sube de -Z a +Z): un umbral bajo y los 4 peldaños con las medidas de sus
+  // cajas de colisión (shared/map/props.js, 'stone_steps'), así se pisa justo donde se ve
+  const stoneStepsParts = [{ geo: new THREE.BoxGeometry(2.8, 0.45, 0.5), x: 0, y: -0.125, z: -2.06, color: '#c9c4ba' }];
+  for (let s = 0; s < 4; s++) {
+    const top = (s + 1) * 0.27;
     stoneStepsParts.push({
-      geo: new THREE.BoxGeometry(2.72, stepH, 0.74),
+      geo: new THREE.BoxGeometry(2.64, top + 0.35, 0.94),
       x: 0,
-      y: stepH * 0.5,
-      z: -1.48 + s * 0.74,
-      color: s % 2 === 0 ? '#78716c' : '#8a8279'
+      y: (top - 0.35) / 2,
+      z: -1.35 + s * 0.9,
+      color: s % 2 === 0 ? '#dcd7cc' : '#c9c4ba'
     });
   }
 
@@ -160,8 +142,6 @@ export function createElementosFallbackPrototypes() {
   return {
     parkBenchesRustic: mergeOrganicParts(rusticBenchParts),
     parkBenchesModern: mergeOrganicParts(modernBenchParts),
-    equestrianTrails: mergeOrganicParts(equestrianParts),
-    mossyPaths: mergeOrganicParts(mossyPathParts),
     stoneSteps: mergeOrganicParts(stoneStepsParts),
     streetlightsMountain: mergeOrganicParts(mountainLampParts),
     streetlightsTwin: mergeOrganicParts(twinLampParts),

@@ -227,7 +227,8 @@ export const CARRY_DRAW_DIP = Object.freeze({ down: 0.95, y: -0.16, z: -0.06 });
 /**
  * Qué postura toca según el estado. Entradas: { cls, state, moveMode, node, speed, ads, firing, reloading, sliding,
  * oneShot, deployed, dead, seated, driving, swimming, airborne, heal, drone, emote }.
- * - 'stowed': arma guardada (nadando, en el aire con paracaídas o en caída libre, conduciendo): no se dibuja.
+ * - 'stowed': arma guardada (nadando, en el aire con paracaídas o en caída libre, conduciendo, saltando un obstáculo):
+ *   no se dibuja en la mano.
  * - 'clip': manda el clip (muerto, golpe o lanzamiento en curso, arma emplazada, curándose, mando del dron, bailando).
  * @param {{ cls: string, state?: string, moveMode?: string, speed?: number, ads?: boolean, firing?: boolean,
  *   reloading?: boolean, sliding?: boolean, oneShot?: boolean, deployed?: boolean, dead?: boolean, seated?: boolean,
@@ -245,7 +246,9 @@ export function selectCarryPose(s) {
   if (prone) return m === 'prone_crawl' && speed > 0.1 ? 'crawl' : 'prone';
   if (s.seated) return s.ads || s.firing ? 'aim' : 'ready';
   if (s.sliding || m === 'slide') return 'slide';
-  if (m === 'jump' || m === 'fall' || m === 'vault' || m === 'vault_climb' || m === 'vault_hood' || m === 'vault_window') return 'jump';
+  // Saltando un obstáculo las manos van al borde (el clip de Meshy o tpVault.js): el arma, a la espalda
+  if (m === 'vault' || m === 'vault_climb' || m === 'vault_hood' || m === 'vault_window') return 'stowed';
+  if (m === 'jump' || m === 'fall') return 'jump';
   if (m === 'sprint' && speed > 3.2 && !s.ads) return 'sprint';
   if (s.reloading) return 'reload';
   if (s.ads || s.firing) return 'aim';

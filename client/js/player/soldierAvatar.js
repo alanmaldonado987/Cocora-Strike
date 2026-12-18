@@ -9,11 +9,11 @@
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs } from '/shared/mapData.js';
+import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs, isVaultMoveMode } from '/shared/mapData.js';
 import { loadCocoraGltf, releaseCocoraScene, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
 import { attachAvatarMatrices } from './avatarMatrices.js';
-import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S, gaitStride, LANDING_SECONDS } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
@@ -30,9 +30,10 @@ import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSup
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
-import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
+import { readRestPose, retargetClipsToBody, neutralPoseFor } from './clipRetarget.js';
+import { normalizeBodyForAnim, UNUSED_CLIPS } from './rigProfile.js';
 import { torsoAdditiveClip, hitReactionClipName } from './hitReaction.js';
-import { prepareParkourClips, DOOR_OPEN_UPPER_CLIP, VAULT_CLIP_CLEAR, PARKOUR_CLIP_DURATION } from './parkourClips.js';
+import { prepareParkourClips, mirrorClip, DOOR_OPEN_UPPER_CLIP, VAULT_CLIP_CLEAR, PARKOUR_CLIP_DURATION, PARKOUR_CLIPS, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
 import { parseEmoteField, EMOTES } from '/shared/emotes.js';
 import { createSmokeFx } from './smokeFx.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, kickDeployProp, stepDeployProp } from './deployProps.js';
@@ -194,11 +195,18 @@ const _stockT = new THREE.Vector3();
 const _stockV = new THREE.Vector3();
 const _sway = { x: 0, y: 0, pitch: 0, yaw: 0 };
 const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false };
-/** Ciclo de paso (m por ciclo de dos pasos) de caminar y de correr: el balanceo del arma va al ritmo de los pies. */
-const GAIT_CYCLE_WALK = 1.87;
-const GAIT_CYCLE_RUN = 4.1;
 /** Con la animación a saltos (lejos, animLod.js) sin balanceo ni retraso del arma: no se notan y ahorran trabajo. */
 const CARRY_DETAIL_MAX_STRIDE = 2;
+/** Puertas: corriendo a más de esto (m/s) se abren de un empujón; peso del gesto frente a la marcha y lo que dura el empujón. */
+const DOOR_KICK_MIN_SPEED = 6;
+const DOOR_GESTURE_WEIGHT = 10;
+const DOOR_KICK_SECONDS = 0.75;
+/** Retroceso del arma al disparar en tercera persona: atrás (m), arriba (rad) y cuánto tarda en volver (1/s). */
+const RECOIL_BACK_M = 0.035;
+const RECOIL_PITCH = 0.05;
+const RECOIL_DECAY = 16;
+/** En el aire más de esto (s) y al tocar el suelo, aterrizaje con las rodillas (un salto normal en el sitio dura ~0,5 s). */
+const LANDING_MIN_AIR_S = 0.6;
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
 /**
@@ -240,9 +248,12 @@ const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
 let _variants = [];
 
 /** Escala, apoyo en el piso y montaje del arma de un cuerpo con piel (plantilla compartida o variante). */
-function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = null, parkour = null) {
+function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = null, parkour = null, label = BASE_CHARACTER_FILE) {
   scene.rotation.y = SOLDIER_YAW;
   scene.updateMatrixWorld(true);
+  // Perfil del esqueleto (rigProfile.js): huesos con alias renombrados, dedos, cadera en reposo y pose T o A. Es lo único
+  // que necesita un personaje nuevo: con él se adaptan todos los clips de abajo
+  const rig = normalizeBodyForAnim(scene, label);
   const box = new THREE.Box3().setFromObject(scene, true);
   const scale = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
   const clips = retargetClipsToBody(sourceClips, scene, baseRest);
@@ -268,7 +279,10 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   } catch (err) {
     console.warn('[soldierAvatar] sin armas guardadas en el cuerpo:', err?.message || err);
   }
-  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, ...calibrateHandMount(scene, aimPose, scale) };
+  // Pose de partida en caída libre y paracaídas: la misma para todos los cuerpos (la de enlace de cada .glb es T en unos y A
+  // en otros)
+  const neutralPose = neutralPoseFor(baseRest, scene);
+  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, rig, neutralPose, ...calibrateHandMount(scene, aimPose, scale) };
 }
 
 
@@ -325,7 +339,7 @@ async function loadVariant(i) {
   try {
     const g = await loadCocoraGltf(file);
     const { clips, baseRest, emotes, ual, parkour } = _variantSource;
-    return buildBodyTemplate(g.scene, clips, baseRest, emotes, ual, parkour);
+    return buildBodyTemplate(g.scene, clips, baseRest, emotes, ual, parkour, file);
   } catch (err) {
     console.warn(`[soldierAvatar] variante no disponible (${file}):`, err?.message || err);
     return null;
@@ -409,11 +423,12 @@ export function preloadSoldierModel(characters = []) {
           return null;
         })
       ]);
-      const clips = new Map();
-      for (const c of [...base.animations, ...moves.animations, ...combat.animations, ...weaponAnims.animations]) {
-        clips.set(c.name, pinRootMotion(c));
-      }
       const baseRest = readRestPose(base.scene);
+      const clips = new Map();
+      // (los que el juego no reproduce no se adaptan a ningún cuerpo: rigProfile.UNUSED_CLIPS)
+      for (const c of [...base.animations, ...moves.animations, ...combat.animations, ...weaponAnims.animations]) {
+        if (!UNUSED_CLIPS.has(c.name)) clips.set(c.name, pinRootMotion(c, baseRest.hipsPos));
+      }
       // Los gestos traen su esqueleto como nodos sueltos (sin piel): son huesos los que se llaman como los del soldado
       const emotes = emoteAnims?.animations.length
         ? { clips: new Map(emoteAnims.animations.map((c) => [c.name, c])), rest: readRestPose(emoteAnims.scene, (o) => baseRest.quats.has(o.name)) }
@@ -424,7 +439,16 @@ export function preloadSoldierModel(characters = []) {
       let parkour = null;
       if (parkourAnims?.animations.length) {
         const rest = readRestPose(parkourAnims.scene, (o) => baseRest.quats.has(o.name));
-        parkour = { clips: prepareParkourClips(parkourAnims.animations, rest.hipsY), rest };
+        parkour = { clips: prepareParkourClips(parkourAnims.animations, rest.hipsY, rest.hipsPos), rest };
+        // Cobertura alta asomándose por el otro lado: en espejo, una vez (luego se adapta a cada cuerpo como las demás)
+        const wall = parkour.clips.get(PARKOUR_CLIPS.coverWall);
+        if (wall) {
+          try {
+            parkour.clips.set(COVER_WALL_MIRROR_CLIP, mirrorClip(wall, parkourAnims.scene, COVER_WALL_MIRROR_CLIP));
+          } catch (err) {
+            console.warn('[soldierAvatar] sin la cobertura alta en espejo:', err?.message || err);
+          }
+        }
       }
       const baseTpl = buildBodyTemplate(base.scene, clips, baseRest, emotes, ual, parkour);
       // Variantes opcionales: una que falle (null) no impide jugar con las demás (o con el soldado base). Se conserva la
@@ -590,14 +614,15 @@ function createCigarProp() {
   return g;
 }
 
-// Los clips "inplace" aún pueden desplazar la cadera en X/Z: se fija en su posición inicial para que el avatar
-// no se separe de su posición de red (la altura sí se conserva: agacharse y caer bajan la cadera).
-function pinRootMotion(clip) {
+// Los clips "inplace" aún pueden desplazar la cadera en X/Z: se fija en el reposo del soldado (clipRetarget.js la lleva
+// luego al reposo de cada cuerpo) para que el avatar no se separe de su posición de red y no dé tirones al pasar de un
+// clip a otro (la altura sí se conserva: agacharse y caer bajan la cadera).
+function pinRootMotion(clip, rest = null) {
   for (const track of clip.tracks) {
     if (!track.name.endsWith('.position') || !/Hips/i.test(track.name)) continue;
     const v = track.values;
-    const x0 = v[0];
-    const z0 = v[2];
+    const x0 = rest ? rest.x : v[0];
+    const z0 = rest ? rest.z : v[2];
     for (let i = 0; i < v.length; i += 3) {
       v[i] = x0;
       v[i + 2] = z0;
@@ -907,6 +932,8 @@ export function createSoldierAvatar(
   const mats = [];
   const bones = new Map();
   const bindPose = [];
+  // Pose de partida en el aire (la neutra común a todos los cuerpos: clipRetarget.neutralPoseFor)
+  const airPose = [];
   // Pose que dejó el mixer en el último paso, antes de las capas procedurales (ver graph.update más abajo)
   const mixerPose = [];
   let mixerPoseValid = false;
@@ -914,6 +941,7 @@ export function createSoldierAvatar(
     if (o.isBone) {
       bones.set(o.name, o);
       bindPose.push([o, o.quaternion.clone(), o.position.clone()]);
+      airPose.push([o, (tpl.neutralPose?.get(o.name) || o.quaternion).clone()]);
       mixerPose.push([o, o.quaternion.clone(), o.position.clone()]);
     }
     if (o.isMesh) {
@@ -976,8 +1004,10 @@ export function createSoldierAvatar(
     if (!holster) return;
     if (holsterDirty) {
       holsterDirty = false;
-      pickHolstered(ownsWeapon, st.activeWeapon, holsterWant);
-      syncHolsters(holster, weapons, weaponMount, holsterWant, st.activeWeapon);
+      // (saltando un obstáculo la de la mano también se guarda: st.handsBusy)
+      const inHand = st.handsBusy ? null : st.activeWeapon;
+      pickHolstered((id) => ownsWeapon(id) || (st.handsBusy && id === st.activeWeapon), inHand, holsterWant);
+      syncHolsters(holster, weapons, weaponMount, holsterWant, inHand);
     }
     holsterIn.seated = st.sitBlend > 0.5;
     holsterIn.parachute = st.state === PLAYER_STATE.PARACHUTING;
@@ -1066,6 +1096,9 @@ export function createSoldierAvatar(
     oneShotLeft: 0,
     emoteBlend: 0,
     shieldPose: 'none', // dónde lleva el escudo (shared/shield.js shieldPoseOf)
+    handsBusy: false, // saltando un obstáculo o abriendo una puerta: el arma de la mano va guardada en el cuerpo (updateHolsters)
+    doorLeft: 0, // s que quedan del gesto de abrir una puerta (playInteract)
+    recoil: 0, // 1 al disparar, se apaga solo: retroceso del arma en tercera persona
     backLift: 0, // separación por abajo de lo que va a la espalda (nadando)
     shieldHold: false, // levantado: la izquierda lo sujeta en vez de apoyar el arma
     punchFlip: false,
@@ -1154,6 +1187,7 @@ export function createSoldierAvatar(
     reviveShiftX: 0, // cuerpo acercado (solo a la vista) al compañero lejano que se reanima (m, marco del pivote de vuelo)
     reviveShiftZ: 0,
     reviveReach: 0, // 0..1: la palma llega al pecho del compañero (con 0, de rodillas sin apretar)
+    horizBlend: 0, // 0..1 cuerpo horizontal o saltando un obstáculo: la mirada no gira la columna (applyProceduralPose)
     lookTorsoLean: 0, // inclinación hacia delante que ya puso la mirada en este fotograma (rad; tronco y cuello)
     lookHeadLean: 0,
     // Nivel de detalle de la animación (ver animLod.js): se actualiza cada animStride llamadas con el dt acumulado;
@@ -1173,6 +1207,8 @@ export function createSoldierAvatar(
     lagYaw: 0,
     moveMode: MOVE_MODE.IDLE,
     horizSpeed: 0,
+    airT: 0, // s en el aire (salto o caída) y lo que queda del aterrizaje (pickSoldierClip landing)
+    landLeft: 0,
     choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
   };
   const reloadSample = createReloadSample();
@@ -1294,24 +1330,30 @@ export function createSoldierAvatar(
     st.lagYaw += (yawGoal - st.lagYaw) * lag;
     // Balanceo con el paso (al ritmo de los pies: ciclo de caminar a correr según la velocidad)
     const speed = st.state === PLAYER_STATE.GROUND ? st.horizSpeed : 0;
-    const cycle = speed <= 1.6 ? GAIT_CYCLE_WALK : speed >= 5.6 ? GAIT_CYCLE_RUN : GAIT_CYCLE_WALK + ((speed - 1.6) / 4) * (GAIT_CYCLE_RUN - GAIT_CYCLE_WALK);
+    const cycle = gaitStride(speed); // (la zancada de la misma mezcla de clips que pisa: caminar, correr o esprintar)
     st.gaitPhase = (st.gaitPhase + (dt * speed * Math.PI * 2) / cycle) % (Math.PI * 2);
     carrySway(st.gaitPhase, st.carry.bob * carrySwayScale(weight) * Math.min(1, speed / 3), _sway);
     return target;
   }
 
-  function playOneShot(clipName, seconds) {
+  /**
+   * Acción suelta encima del grafo (golpe, lanzamiento, puerta). `weight`: el mixer PROMEDIA los pesos en los huesos que
+   * comparten pistas, así que con 1,6 frente a la marcha (1) el gesto se quedaba en el 62 %; los que deben verse enteros
+   * (abrir la puerta) piden más.
+   */
+  function playOneShot(clipName, seconds, weight = 1.6) {
     const action = actions.get(clipName);
-    if (!action) return;
+    if (!action) return false;
     if (st.oneShot && st.oneShot !== action) st.oneShot.fadeOut(0.08);
     action.reset();
     action.setLoop(THREE.LoopOnce, 1);
     action.clampWhenFinished = false;
-    action.setEffectiveWeight(1.6); // domina sobre la locomoción mientras dura el golpe
+    action.setEffectiveWeight(weight); // domina sobre la locomoción mientras dura el golpe
     action.timeScale = action.getClip().duration / seconds;
     action.fadeIn(0.06).play();
     st.oneShot = action;
     st.oneShotLeft = seconds;
+    return true;
   }
 
   // Pose procedural sobre la animación: sentarse, caída aerodinámica rígida (2 poses), mirada libre y apuntado IK
@@ -1327,6 +1369,7 @@ export function createSoldierAvatar(
     // Postura del arma (tpCarry.js) según la clase del arma y el estado; los brazos (aimBlend) van con la suya
     // (con el mando del dron en las manos, sin guardia de apuntado: tpInteract.js)
     const carryTarget = stepCarry(dt);
+    st.recoil = st.recoil > 0.01 ? st.recoil * Math.exp(-dt * RECOIL_DECAY) : 0;
     st.aimBlend += (emoteLayerTarget('aim', st.oneShot ? 0 : carryTarget.arms, emoteOn) * (interact.dronePiloting() ? 0 : 1) - st.aimBlend) * k;
     st.sitBlend += ((st.choice.sit ? 1 : 0) - st.sitBlend) * k;
     st.rampBlend += ((st.choice.rampDive ? 1 : 0) - st.rampBlend) * Math.min(1, dt * 12);
@@ -1370,8 +1413,9 @@ export function createSoldierAvatar(
       body.position.z += st.cover.shiftX * sy + st.cover.shiftZ * cy;
     }
     // Salto de obstáculos (tpVault.js): con las piernas recogidas el cuerpo va más bajo que los pies de la simulación.
-    // Con los clips de Meshy el cuerpo entero es del clip: la pose procedural solo hace de respaldo
-    stepVaultPose(st.vault, hasVaultClips ? null : st.moveMode, dt);
+    // Con los clips de Meshy el cuerpo entero es del clip y la pose procedural solo hace de respaldo, salvo al trepar una
+    // reja alta o un contenedor (VAULT_CLIMB): no hay clip de trepar y las manos tienen que llegar al borde de arriba
+    stepVaultPose(st.vault, hasVaultClips && st.moveMode !== MOVE_MODE.VAULT_CLIMB ? null : st.moveMode, dt);
     // Con clip, la altura la pone el clip (su cadera pasa ~1,3 m): se descuenta el arco de la simulación hasta ese alto
     // (VAULT_CLIP_CLEAR) y solo lo que pasa de él (rejas trepadas) sube el cuerpo; al final del clip se suelta para
     // aterrizar donde diga la simulación. Saliendo del agua trepando, no (lo lleva tpSwim.js)
@@ -1507,6 +1551,14 @@ export function createSoldierAvatar(
     const isDead = st.choice.clip === SOLDIER_CLIPS.dead;
     // Bailando, el clip manda en torso y cabeza (la mirada de la cámara no los dobla)
     const lookWeight = isDead ? 0 : Math.max(0, 1 - st.flyBlend) * (1 - st.emoteBlend);
+    // Con el cuerpo horizontal (cuerpo a tierra, plancha, crol) o saltando un obstáculo, el +Y del mundo ya no es el eje de
+    // la columna: girar las vértebras sobre él las retorcía de lado. Ahí la columna es del clip y solo la cabeza mira
+    // arriba y abajo (sobre el eje lateral del cuerpo, que sigue siendo horizontal)
+    const horizontal =
+      st.moveMode === MOVE_MODE.PRONE_IDLE || st.moveMode === MOVE_MODE.PRONE_CRAWL || st.moveMode === MOVE_MODE.DIVE ||
+      st.choice.node === SOLDIER_NODES.swimFwd || isVaultMoveMode(st.moveMode);
+    st.horizBlend += ((horizontal ? 1 : 0) - st.horizBlend) * k;
+    const spineLook = 1 - st.horizBlend;
     if (lookWeight > 0.01) {
       const clampedPitch = Math.max(-1.35, Math.min(1.25, st.pitch));
       // Con o sin arma: toda la columna superior y la cabeza acompañan cuando miras hacia arriba o hacia abajo
@@ -1520,10 +1572,10 @@ export function createSoldierAvatar(
       const headPitch = -clampedPitch * (0.48 - 0.08 * st.aimBlend) * lookWeight * reviveDamp;
       st.lookTorsoLean = torsoPitch;
       st.lookHeadLean = headPitch;
-      if (Math.abs(torsoPitch) > 1e-4) {
-        rotateBoneWorld(bones.get('Spine02'), _lateral, torsoPitch * 0.24);
-        rotateBoneWorld(bones.get('Spine01'), _lateral, torsoPitch * 0.38);
-        rotateBoneWorld(bones.get('Spine'), _lateral, torsoPitch * 0.38);
+      if (Math.abs(torsoPitch * spineLook) > 1e-4) {
+        rotateBoneWorld(bones.get('Spine02'), _lateral, torsoPitch * 0.24 * spineLook);
+        rotateBoneWorld(bones.get('Spine01'), _lateral, torsoPitch * 0.38 * spineLook);
+        rotateBoneWorld(bones.get('Spine'), _lateral, torsoPitch * 0.38 * spineLook);
       }
       if (Math.abs(headPitch) > 1e-4) {
         rotateBoneWorld(bones.get('neck'), _lateral, headPitch * 0.45);
@@ -1534,7 +1586,7 @@ export function createSoldierAvatar(
       const airborne = Math.max(st.flyBlend, st.chuteBlend);
       const footCounterYaw = -st.lowerYaw * (1 - airborne) * (1 - st.sitBlend);
       const cabinLookYaw = Math.max(-1.15, Math.min(1.15, st.lookYawSmooth)) * st.sitBlend;
-      const totalUpperYaw = (footCounterYaw + cabinLookYaw) * lookWeight;
+      const totalUpperYaw = (footCounterYaw + cabinLookYaw) * lookWeight * spineLook;
       if (Math.abs(totalUpperYaw) > 1e-4) {
         rotateBoneWorld(bones.get('Spine02'), _upVec, totalUpperYaw * 0.24);
         rotateBoneWorld(bones.get('Spine01'), _upVec, totalUpperYaw * 0.30);
@@ -1587,7 +1639,7 @@ export function createSoldierAvatar(
       const c = st.carry;
       const lift = carryDrawLift(st.drawT);
       const p = c.follow * st.lagPitch;
-      _carryEuler.set(-p + c.down + _sway.pitch + CARRY_DRAW_DIP.down * (1 - lift), c.yaw + st.lagYaw + _sway.yaw, c.roll);
+      _carryEuler.set(-p + c.down + _sway.pitch + CARRY_DRAW_DIP.down * (1 - lift) - RECOIL_PITCH * st.recoil, c.yaw + st.lagYaw + _sway.yaw, c.roll);
       _qCarry.setFromEuler(_carryEuler);
       root.getWorldQuaternion(_qa);
       _qHandW.copy(_qa).multiply(_qCarry).multiply(_qMountInv);
@@ -1614,8 +1666,9 @@ export function createSoldierAvatar(
         _stockT.sub(_stockV).sub(_vB);
         _target.lerp(_stockT, c.sh);
       }
-      // Sacar el arma: la muñeca sube desde abajo
+      // Sacar el arma: la muñeca sube desde abajo; al disparar, el retroceso la lleva atrás
       _target.y += CARRY_DRAW_DIP.y * (1 - lift);
+      _target.z -= RECOIL_BACK_M * st.recoil;
       _target.z += CARRY_DRAW_DIP.z * (1 - lift);
       // Javelin: al cambiar el tubo el lanzador baja del hombro a la cadera y vuelve a subir (fases de sampleTubeReload)
       if (st.activeWeapon === 'javelin' && st.reloadP >= 0) {
@@ -2545,7 +2598,11 @@ export function createSoldierAvatar(
     triggerFireEffect(suppressed = false) {
       st.stillTime = 0; // disparar interrumpe el reposo (no mira alrededor justo después)
       // Desde la guardia baja el arma sube a apuntar un rato (tpCarry.js)
-      if (st.activeWeapon !== 'fists' && st.activeWeapon !== 'throwable') st.fireHold = CARRY_FIRE_HOLD_S;
+      if (st.activeWeapon !== 'fists' && st.activeWeapon !== 'throwable') {
+        st.fireHold = CARRY_FIRE_HOLD_S;
+        // Retroceso que ven los demás: el arma salta atrás y arriba y vuelve (solo cerca: animStride <= 2)
+        if (st.animStride <= CARRY_DETAIL_MAX_STRIDE) st.recoil = 1;
+      }
       // Mortero o tatuco emplazado: suelta la granada en la boca del tubo
       if (st.deployBlend > 0.5 && WEAPONS[st.activeWeapon]?.deploy === 'mortar') {
         st.deployDropT = 0;
@@ -2589,10 +2646,15 @@ export function createSoldierAvatar(
     },
     /** Gesto de la tecla E en tercera persona (tpInteract.js: 'door' | 'flip' | 'loot' | 'gift' | 'crate'). */
     playInteract(kind) {
-      // Abrir una puerta: el gesto de Meshy con el torso y el brazo (las piernas siguen la marcha)
-      if (kind === 'door' && actions.has(DOOR_OPEN_UPPER_CLIP)) {
-        playOneShot(DOOR_OPEN_UPPER_CLIP, 0.9);
-        return;
+      if (kind === 'door') {
+        // Corriendo: la puerta se abre de un empujón (cuerpo entero, el de Meshy). Si no, el gesto de la manija con el torso
+        // y el brazo (las piernas siguen la marcha). En los dos el arma va un momento al cuerpo: si no, el fusil o el RPG
+        // atravesaban la hoja con el brazo
+        const kick = (st.interactSpeed || 0) > DOOR_KICK_MIN_SPEED && playOneShot(PARKOUR_CLIPS.doorKick, DOOR_KICK_SECONDS, DOOR_GESTURE_WEIGHT);
+        if (kick || playOneShot(DOOR_OPEN_UPPER_CLIP, 0.9, DOOR_GESTURE_WEIGHT)) {
+          st.doorLeft = kick ? DOOR_KICK_SECONDS : 0.9;
+          return;
+        }
       }
       interact.play(kind);
     },
@@ -2862,8 +2924,17 @@ export function createSoldierAvatar(
       const droneHands = interact.dronePiloting();
       // Nadando, el arma va guardada (a la espalda: no se dibuja en la mano)
       const swimming = state === PLAYER_STATE.SWIMMING || moveMode === MOVE_MODE.SWIM || moveMode === MOVE_MODE.SWIM_FAST || moveMode === MOVE_MODE.SWIM_IDLE || moveMode === MOVE_MODE.SWIMMING;
+      // Saltando un obstáculo (baranda, reja, capó, ventana): las manos van al borde y el arma a su sitio en el cuerpo
+      const vaulting = isVaultMoveMode(moveMode) && state === PLAYER_STATE.GROUND;
+      if (st.doorLeft > 0) st.doorLeft = Math.max(0, st.doorLeft - dt);
+      const handsBusy = vaulting || st.doorLeft > 0;
+      if (st.handsBusy !== handsBusy) {
+        st.handsBusy = handsBusy;
+        holsterDirty = true;
+      }
       weaponMount.visible =
         !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !swimming && !swim.climbing() && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !st.downedPose && !emoteHides;
+      if (handsBusy) weaponMount.visible = false;
       updateHolsters();
       // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
       const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
@@ -2916,6 +2987,15 @@ export function createSoldierAvatar(
       st.stillTime = standingStill ? st.stillTime + dt : 0;
       if (st.stillTime >= IDLE_LOOK_AFTER_S + IDLE_LOOK_DURATION_S) st.stillTime = 0;
       st.breathT += dt;
+      // Aterrizaje: tras más de LANDING_MIN_AIR_S en el aire (salto largo o caída), unas décimas con las rodillas que
+      // amortiguan al tocar el suelo
+      const inAir = state === PLAYER_STATE.GROUND && (moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.JUMP);
+      if (inAir) st.airT += dt;
+      else {
+        if (st.airT > LANDING_MIN_AIR_S && state === PLAYER_STATE.GROUND) st.landLeft = LANDING_SECONDS;
+        st.airT = 0;
+        st.landLeft = Math.max(0, st.landLeft - dt);
+      }
       // Apuntado solo con armas de fuego: con el machete o un explosivo en mano los brazos son del clip
       pickSoldierClip(st.choice, state, moveMode, {
         isSliding,
@@ -2924,7 +3004,12 @@ export function createSoldierAvatar(
         armed: Boolean(equipped) && equipped !== 'fists' && equipped !== 'throwable' && !heal.busy(),
         idleLook: st.stillTime >= IDLE_LOOK_AFTER_S,
         // Cubierto tras un obstáculo bajo sin asomarse (coverPose.js; mode 1 = COVER_MODE.LOW): clip de Meshy
-        coverLow: st.cover.mode === 1 && !st.cover.peek
+        coverLow: st.cover.mode === 1 && !st.cover.peek,
+        // De pie contra una pared (mode 2 = COVER_MODE.WALL), quieto y sin asomarse por encima
+        coverWall: st.cover.mode === 2 && st.cover.side !== 0,
+        // ¿La esquina queda a la derecha del cuerpo? (el clip se asoma a su izquierda, +X del cuerpo)
+        coverWallMirror: st.cover.side * (st.cover.nz * Math.cos(root.rotation.y + st.lowerYaw) + st.cover.nx * Math.sin(root.rotation.y + st.lowerYaw)) < 0,
+        landing: st.landLeft > 0
       });
       // Artillero de la torreta: de pie en la escotilla (no sentado como los pasajeros)
       if (st.gunnerActive && state === PLAYER_STATE.VEHICLE) st.choice.sit = false;
@@ -2962,11 +3047,11 @@ export function createSoldierAvatar(
         }
         graph.update(stepDt);
         if (inFreefallOrChute) {
-          // Partir cada fotograma aéreo de la pose base simétrica (A-pose): impide acumulación de rotaciones y elimina
-          // el giro lateral de 45° en la cadera del clip Idle.
+          // Partir cada fotograma aéreo de la pose neutra común (la misma en los 20 cuerpos, no la de enlace de cada uno):
+          // impide acumulación de rotaciones y elimina el giro lateral de 45° en la cadera del clip Idle
           for (let i = 0; i < bindPose.length; i++) {
             const entry = bindPose[i];
-            entry[0].quaternion.copy(entry[1]);
+            entry[0].quaternion.copy(airPose[i][1]);
             entry[0].position.copy(entry[2]);
           }
         }

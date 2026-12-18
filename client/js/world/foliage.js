@@ -10,7 +10,7 @@ import {
   createRiverCobblePrototypeGeo,
   createExternalFencePrototypeGeo
 } from '/Modelos%203D/cocoraModels.js';
-import { WORLD_HALF } from '/shared/mapData.js';
+import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG, getRiverCenterWorldX, getWaterProfileAt, isScenarioMapId } from '/shared/mapData.js';
 import {
   _tmpVecA,
   _tmpScale,
@@ -25,6 +25,9 @@ import {
   buildElementosInstancedPrototypes,
   createElementosFallbackPrototypes
 } from './elementosAssets.js';
+import { COFFEE_PLOTS, coffeeRowSpots } from './coffeePlots.js';
+import { groundBoulders, lieLengthwise } from './slopeFit.js';
+import { trailBranchAt } from './trailBranches.js';
 import { InstanceCuller } from './instanceCulling.js';
 import { createCloudPuffGeometry } from './cloudPuff.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
@@ -107,21 +110,9 @@ export function createAllInstancedPrototypes() {
   // 7. Peñascos Rocosos con musgo superior integrados desde "Modelos 3D/" (Rock / rockGeometry)
   const rockGeo = createExternalRockPrototypeGeo();
 
-  // 7B. Anillo de Espuma Blanca alrededor de rocas del cauce del río
-  const riverFoamParts = [];
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2;
-    riverFoamParts.push({
-      geo: new THREE.CylinderGeometry(0.28, 0.32, 0.05, 7),
-      x: Math.cos(ang) * 0.62,
-      y: 0.02,
-      z: Math.sin(ang) * 0.72 + (i % 2 === 0 ? 0.16 : -0.08),
-      sx: 1.25,
-      sy: 1.0,
-      sz: 1.55,
-      color: i % 2 === 0 ? '#f8fafc' : '#e0f2fe'
-    });
-  }
+  // 7B. Espuma blanca alrededor de las rocas del río: un plano de 2 triángulos, algo más largo hacia donde corre el agua
+  const riverFoamGeo = new THREE.PlaneGeometry(2.9, 3.5).rotateX(-Math.PI / 2).translate(0, 0.04, 0);
+  const riverCobbleGeo = createRiverCobblePrototypeGeo();
 
   // 8. Muro Bajo de Piedra / Adobe
   const stoneWallParts = [
@@ -212,8 +203,8 @@ export function createAllInstancedPrototypes() {
     ferns: mergeOrganicParts(fernParts),
     tallGrass: mergeOrganicParts(grassParts),
     boulders: rockGeo,
-    riverCobbles: createRiverCobblePrototypeGeo(),
-    riverFoam: mergeOrganicParts(riverFoamParts),
+    riverCobbles: riverCobbleGeo,
+    riverFoam: riverFoamGeo,
     stoneWalls: mergeOrganicParts(stoneWallParts),
     coffeeSacks: mergeOrganicParts(coffeeSackParts),
     barrels: mergeOrganicParts(barrelParts),
@@ -225,6 +216,12 @@ export function createAllInstancedPrototypes() {
   };
 }
 
+/** Cantos del río: su gris oscuro, sobre la textura, quedaba casi negro. */
+function lighterCobble(hex = '#808080') {
+  return `#${_tmpInstColor.set(hex).lerp(COBBLE_LIGHT, 0.72).getHexString()}`;
+}
+const COBBLE_LIGHT = new THREE.Color('#ddd6c8');
+
 export const foliageMethods = {
   /**
    * Prototipos de CocoraStrikeUnity (unityNature.js) creados una sola vez y compartidos entre mapas: no se liberan
@@ -234,8 +231,8 @@ export const foliageMethods = {
     if (!this._unityFoliage) {
       this._unityFoliage = buildUnityNaturePrototypes(
         this.prototypes,
-        (map, wind) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map),
-        (map) => createTexturedStaticMaterial(map)
+        (map, wind) => createTexturedWindFoliageMaterial(this.windUniform, wind === 'tall' ? 0.032 : 0.065, map, true),
+        (map, kind) => createTexturedStaticMaterial(map, kind)
       );
       for (const { geo, mat, lod } of Object.values(this._unityFoliage)) {
         this.sharedGeometries.add(geo);
@@ -276,6 +273,7 @@ export const foliageMethods = {
         _tmpVecA.set(p.x, p.y + yOffset, p.z);
         _tmpEuler.set(p.rotX || 0, p.rotY || 0, p.rotZ || 0);
         _tmpQuatA.setFromEuler(_tmpEuler);
+        if (p.tilt) _tmpQuatA.premultiply(p.tilt); // inclinación del suelo (slopeFit.js)
         const s = p.scale || 1;
         _tmpScale.set(p.sx ?? s, p.sy ?? s, p.sz ?? s);
         _tmpMat4.compose(_tmpVecA, _tmpQuatA, _tmpScale);
@@ -383,8 +381,47 @@ export const foliageMethods = {
     // triángulos de la vista
     const phone = usesCheapMaterials();
     if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.4], [bush, 0.55]])) b.lod = thinGeometry(b.geo, ratio) ?? b.lod;
-    addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
-    addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
+
+    // Franja delgada de transición (1–2 filas de árboles 3D justo en el borde interior de 640x640 m, 0 colisionadores extra
+    // y 0 mutación de map.props) para fundir sin corte el terreno real con los impostors exteriores y el anillo panorámico
+    const isCocora = !isScenarioMapId(map.mapId);
+    let waxPalmList = map.props.waxPalms;
+    let cloudTreeList = map.props.cloudTrees;
+    if (isCocora && map.getTerrainHeightAt) {
+      const rimRng = createRNG(((map.seed ?? 2026) ^ 0x2c1b3c6d) >>> 0);
+      const rimPalms = [];
+      const rimTrees = [];
+      // Sin árboles en el farallón ni encima de otras cosas: se prueba hasta 5 veces, cada una más hacia el valle
+      const tryRim = (bx, bz, idx) => {
+        for (let k = 0; k < 5; k++) if (plantRim(bx * (1 - k * 0.028), bz * (1 - k * 0.028), idx)) return;
+      };
+      const plantRim = (rx, rz, idx) => {
+        if (Math.abs(rx - getRiverCenterWorldX(rz)) < 38) return false;
+        if (getWaterProfileAt(rx, rz).distFromEdge < 8) return false;
+        if (map.getSlopeAt(rx, rz) > 0.58 || !map.exclusion.canPlace(rx, rz, 1.4)) return false;
+        const surf = map.getSurfaceAt ? map.getSurfaceAt(rx, rz) : SURFACE.GRASS_MOUNTAIN;
+        if (surf === SURFACE.DIRT_TRAIL || surf === SURFACE.CAVE_ROCK || surf === SURFACE.TOWN_COBBLESTONE) return false;
+        const ry = map.getTerrainHeightAt(rx, rz) - 0.35;
+        if (ry < WATER_LEVEL + 1.0) return false;
+        const item = { x: rx, y: ry, z: rz, scale: 0.88 + rimRng() * 0.46, rotY: rimRng() * Math.PI * 2 };
+        if (idx % 3 === 0) rimPalms.push(item);
+        else rimTrees.push(item);
+        return true;
+      };
+      let idx = 0;
+      for (let t = -WORLD_HALF + 18; t <= WORLD_HALF - 18; t += 26) {
+        const rowOff = (idx % 2) * 6.5;
+        tryRim(t + (rimRng() - 0.5) * 6, -WORLD_HALF + 7.5 + rowOff, idx++);
+        tryRim(t + (rimRng() - 0.5) * 6, WORLD_HALF - 7.5 - rowOff, idx++);
+        tryRim(-WORLD_HALF + 7.5 + rowOff, t + (rimRng() - 0.5) * 6, idx++);
+        tryRim(WORLD_HALF - 7.5 - rowOff, t + (rimRng() - 0.5) * 6, idx++);
+      }
+      waxPalmList = [...(map.props.waxPalms || []), ...rimPalms];
+      cloudTreeList = [...(map.props.cloudTrees || []), ...rimTrees];
+    }
+
+    addBatch(waxPalmList, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
+    addBatch(cloudTreeList, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
     // Especies que solo existen como modelo de Unity (sin procedural de respaldo): selva, palma, guadua y plátano
     const unityOnly = [
       ['jungleTrees', 'forest', true],
@@ -403,25 +440,45 @@ export const foliageMethods = {
       if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, farOf(key));
     }
     addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover', bush.lod);
-    addBatch(map.props.coffeeBushes, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
+
+    // Las 255 matas de café, en las hileras de su parcela (coffeePlots.js; los surcos los pinta el suelo). Sin colisión
+    let coffeeList = map.props.coffeeBushes;
+    if (isCocora && coffeeList?.length) {
+      // Todo lo que ocupa sitio en el mapa salvo las propias matas
+      const own = new Set(coffeeList.map((c) => `${c.x},${c.z}`));
+      const taken = [...map.exclusion.large, ...[...map.exclusion.buckets.values()].flat()].filter((o) => !own.has(`${o.x},${o.z}`));
+      const near = (plot) => taken.filter((o) => Math.hypot(o.x - plot.x, o.z - plot.z) < 34 + o.r);
+      coffeeList = COFFEE_PLOTS.flatMap((plot) => {
+        const bushes = map.props.coffeeBushes.filter((c) => Math.hypot(c.x - plot.x, c.z - plot.z) <= plot.r + 4);
+        const blockers = near(plot);
+        const spots = coffeeRowSpots(plot, bushes.length, (x, z) =>
+          map.getSurfaceAt(x, z) !== SURFACE.DIRT_TRAIL && trailBranchAt(map, x, z).weight < 0.1 && getWaterProfileAt(x, z).distFromEdge > 6.5 && map.getSlopeAt(x, z) <= 0.78 &&
+          blockers.every((o) => (x - o.x) ** 2 + (z - o.z) ** 2 > (o.r + 0.5) ** 2));
+        return bushes.map((c, i) => (spots[i] ? { ...c, ...spots[i], y: map.getTerrainHeightAt(spots[i].x, spots[i].z) } : c));
+      });
+    }
+
+    addBatch(coffeeList, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
     addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');
     addBatch(map.props.tallGrass, grass.geo, grass.mat, false, false, -0.03, 'ground');
-    // Rocas angulosas de montaña y cantos rodados de río/laguna con textura de erosión/musgo y hundimiento -0.2m en Y
-    // (los cantos rodados son pequeños: sin sombra propia, como el recorte de sombras pequeñas de URP)
+    // Rocas angulosas de montaña (165) y cantos rodados de río/laguna con textura 512x512 de erosión/musgo y hundimiento -0.2m en Y
     const rock = use('boulders', this.rockInstancedMat);
-    addBatch(map.props.boulders, rock.geo, rock.mat, true, true, -0.2, 'cover');
-    addBatch(map.props.riverCobbles, P.riverCobbles, this.rockInstancedMat, false, true, -0.2, 'ground');
+    addBatch(isCocora ? groundBoulders(map.props.boulders, rock.geo, map, 0.2) : map.props.boulders, rock.geo, rock.mat, true, true, -0.2, 'cover');
+    addBatch((map.props.riverCobbles || []).map((c) => ({ ...c, colorHex: lighterCobble(c.colorHex) })), P.riverCobbles, this.rockInstancedMat, false, true, -0.2, 'ground');
     addBatch(map.props.riverFoam, P.riverFoam, this.foamInstancedMat, false, false, 0.0, 'ground');
+    // Después del agua (también transparente), o el río la taparía
+    for (const o of this.foliageGroup.children) if (/** @type {any} */ (o).material === this.foamInstancedMat) o.renderOrder = 1;
 
-    // Obstáculos tácticos y cercas con postes de piedra (en calidad baja proyectan sombra solo árboles/estructuras grandes)
+    // Obstáculos tácticos con texturas PBR 512x512 rugosas/musgosas (48 muros, 72 cercas, 52 barriles, 46 troncos, sacos y carretas)
     const propShadows = !this.qualityPreset?.lowDetail;
-    addBatch(map.props.stoneWalls, this.prototypes.stoneWalls, this.sharedInstancedMat, propShadows, true);
-    addBatch(allCoffeeSacks, this.prototypes.coffeeSacks, this.sharedInstancedMat, propShadows, true);
-    addBatch(map.props.barrels, this.prototypes.barrels, this.sharedInstancedMat, propShadows, true);
-    addBatch(map.props.woodenCarts, this.prototypes.woodenCarts, this.sharedInstancedMat, propShadows, true);
-    addBatch(map.props.fences, this.prototypes.fences, this.sharedInstancedMat, propShadows, true);
-    const log = use('fallenLogs', this.sharedInstancedMat);
-    addBatch(allLogs, log.geo, log.mat, propShadows, true);
+    const along = (list, geo) => (isCocora ? lieLengthwise(list, geo, map) : list);
+    addBatch(along(map.props.stoneWalls, this.prototypes.stoneWalls), this.prototypes.stoneWalls, this.stoneWallInstancedMat, propShadows, true);
+    addBatch(allCoffeeSacks, this.prototypes.coffeeSacks, this.mossyWoodInstancedMat, propShadows, true);
+    addBatch(map.props.barrels, this.prototypes.barrels, this.mossyWoodInstancedMat, propShadows, true);
+    addBatch(map.props.woodenCarts, this.prototypes.woodenCarts, this.mossyWoodInstancedMat, propShadows, true);
+    addBatch(along(map.props.fences, this.prototypes.fences), this.prototypes.fences, this.mossyWoodInstancedMat, propShadows, true);
+    const log = use('fallenLogs', this.mossyWoodInstancedMat);
+    addBatch([...along(map.props.fallenLogs || [], log.geo), ...allLogs.slice((map.props.fallenLogs || []).length)], log.geo, log.mat, propShadows, true);
 
     // Modelos de "Elementos 3D/" instanciados por bloques (bancos, caminos, escalinatas y farolas con anclas de luz)
     const E = this.getElementosFoliage();
@@ -430,18 +487,14 @@ export const foliageMethods = {
 
     const benchRustic = useElem('parkBenchesRustic');
     const benchModern = useElem('parkBenchesModern');
-    const trailEq = useElem('equestrianTrails', this.rockInstancedMat);
-    const pathMossy = useElem('mossyPaths', this.rockInstancedMat);
-    const stepsStone = useElem('stoneSteps', this.rockInstancedMat);
     const lampMtn = useElem('streetlightsMountain');
     const lampTwin = useElem('streetlightsTwin');
     const lampLantern = useElem('streetlightsLantern');
 
     addBatch(map.props.parkBenchesRustic, benchRustic.geo, benchRustic.mat, propShadows, true, 0.0, 'cover');
     addBatch(map.props.parkBenchesModern, benchModern.geo, benchModern.mat, propShadows, true, 0.0, 'cover');
-    addBatch(map.props.equestrianTrails, trailEq.geo, trailEq.mat, false, true, -0.02, 'ground');
-    addBatch(map.props.mossyPaths, pathMossy.geo, pathMossy.mat, false, true, -0.015, 'ground');
-    addBatch(map.props.stoneSteps, stepsStone.geo, stepsStone.mat, propShadows, true, 0.0, 'shrub');
+    // (equestrianTrails y mossyPaths no se dibujan: los caminos van pintados en el suelo, terrain.js y trailBranches.js)
+    addBatch(map.props.stoneSteps, P.stoneSteps, this.stoneWallInstancedMat, propShadows, true, 0.0, 'shrub');
     addBatch(map.props.streetlightsMountain, lampMtn.geo, lampMtn.mat, propShadows, true, 0.0, 'cover');
     addBatch(map.props.streetlightsTwin, lampTwin.geo, lampTwin.mat, propShadows, true, 0.0, 'cover');
     addBatch(map.props.streetlightsLantern, lampLantern.geo, lampLantern.mat, propShadows, true, 0.0, 'cover');

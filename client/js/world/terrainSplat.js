@@ -46,7 +46,7 @@ export async function preloadTerrainTextures() {
 
 /**
  * Pesos por vértice (dos vec4):
- *   splatA = (adoquín, sendero, arena, lecho del río)   splatB = (roca, tierra, pasto, —)
+ *   splatA = (adoquín, sendero, arena, lecho del río)   splatB = (roca, tierra, pasto, parcela de café)
  * Se rellenan en terrain.js a partir de la superficie del mapa, la pendiente y la cercanía al río.
  */
 export function createSplatAttributes(count) {
@@ -105,7 +105,24 @@ vec3 splatGrassTint(vec3 base, vec3 grassTex) {
   col *= mix(vec3(1.0), vec3(1.22, 1.08, 0.66), dry * 0.7);
   return mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.12);
 }
+const vec3 SOIL_AVG = vec3(0.092, 0.051, 0.034);
+// Suelos sin pasto: la textura da el detalle (dividida por su color medio) y el color del vértice, el tono: senderos rojizos,
+// roca gris musgosa, arena clara. Antes la textura tapaba el 90 % de ese color
+vec3 splatSoilTint(vec3 base, vec3 tex, float wSum) {
+  vec3 avg = (vec3(0.206, 0.169, 0.114) * vSplatA.x + vec3(0.165, 0.108, 0.026) * vSplatA.y + vec3(0.462, 0.342, 0.165) * vSplatA.z
+    + vec3(0.278, 0.268, 0.189) * vSplatA.w + vec3(0.080, 0.092, 0.106) * vSplatB.x + SOIL_AVG * vSplatB.y) / wSum;
+  float tint = (0.25 * vSplatA.x + 0.72 * vSplatA.y + 0.6 * vSplatA.z + 0.5 * vSplatA.w + 0.85 * vSplatB.x + 0.8 * vSplatB.y) / wSum;
+  return mix(tex * 1.08, base * clamp(tex / avg, 0.0, 2.2), tint);
+}
 `;
+
+/** GLSL de las parcelas de café (coffeePlots.js); lo pone terrain.js antes de crear el material. Sin él, ninguna parcela. */
+let _plotGlsl = `
+float coffeePlot(vec2 p, out float ridge, out vec2 bump) { ridge = 0.0; bump = vec2(0.0); return 0.0; }
+vec3 coffeeGround(vec2 p, float ridge, vec3 soilDetail) { return soilDetail; }
+`;
+export const setTerrainPlotGlsl = (glsl) => { _plotGlsl = glsl; };
+export const terrainPlotGlsl = () => _plotGlsl;
 
 /**
  * Inyecta el muestreo de texturas en el material del terreno (onBeforeCompile). No hace nada si no cargaron.
@@ -131,6 +148,7 @@ export function applyTerrainSplat(material) {
         `#include <common>
 ${decl}
 ${SPLAT_FRAGMENT_COMMON}
+${_plotGlsl}
 // Muestreo con derivadas explícitas: así se puede saltar cada capa cuando su peso es ~0 sin romper el mipmap
 vec3 splatSample(sampler2D tex, float tile, vec2 dx, vec2 dy) { return textureGrad(tex, vSplatXZ * tile, dx * tile, dy * tile).rgb; }`
       )
@@ -153,17 +171,23 @@ vec3 splatSample(sampler2D tex, float tile, vec2 dx, vec2 dy) { return textureGr
     if (vSplatA.w > SPLAT_MIN) texCol += splatSample(tSplat_riverbed, tSplatTile_riverbed, sdx, sdy) * vSplatA.w;
     if (vSplatB.x > SPLAT_MIN) texCol += splatSample(tSplat_rock, tSplatTile_rock, sdx, sdy) * vSplatB.x;
     if (vSplatB.y > SPLAT_MIN) texCol += splatSample(tSplat_soil, tSplatTile_soil, sdx, sdy) * vSplatB.y;
-    diffuseColor.rgb = mix(diffuseColor.rgb, texCol / wSum * 1.08, clamp(wSum, 0.0, 1.0) * 0.9);
+    diffuseColor.rgb = mix(diffuseColor.rgb, splatSoilTint(diffuseColor.rgb, texCol / wSum, wSum), clamp(wSum, 0.0, 1.0) * 0.95);
   }
   // Pasto: su textura sobre el tono del mapa (splatGrassTint)
   if (vSplatB.z > SPLAT_MIN) {
     vec3 g1 = splatSample(tSplat_grass, tSplatTile_grass, sdx, sdy);
     diffuseColor.rgb = mix(diffuseColor.rgb, splatGrassTint(diffuseColor.rgb, g1), vSplatB.z);
   }
+  if (vSplatB.w > 0.01) {
+    float cRidge;
+    vec2 cBump;
+    float cW = coffeePlot(vSplatXZ, cRidge, cBump) * vSplatB.w;
+    if (cW > SPLAT_MIN) diffuseColor.rgb = mix(diffuseColor.rgb, coffeeGround(vSplatXZ, cRidge, splatSample(tSplat_soil, tSplatTile_soil, sdx, sdy) / SOIL_AVG), cW);
+  }
 }`
       );
   };
-  material.customProgramCacheKey = () => 'terrain-splat-v3';
+  material.customProgramCacheKey = () => 'terrain-splat-v4';
   material.needsUpdate = true;
   return true;
 }

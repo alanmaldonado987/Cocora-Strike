@@ -414,7 +414,8 @@ export const skyMethods = {
       this.scene.background.set('#434832');
     } else {
       const isMal = Boolean(this.mapData?.maleconData);
-      const baseDens = (isMal ? 0.00095 : 0.00155) * (this.cloudFogMul ?? 1);
+      // Valle del Cocora: centro más nítido; la bruma va en bancos sobre las faldas (horizonLandscape.js)
+      const baseDens = (isMal ? 0.00095 : this.mapData?.mapId === 'cocora' ? 0.00105 : 0.00155) * (this.cloudFogMul ?? 1);
       this.scene.fog.color.copy(this.clearFogColor).lerp(this.crashFogColor, cf * 0.78).lerp(this.stormFogColor, sf);
       this.scene.fog.density = baseDens + cf * 0.0068 + sf * sf * 0.025;
       this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.78).lerp(this.stormSkyColor, sf);

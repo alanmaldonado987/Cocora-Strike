@@ -228,9 +228,21 @@ No cambia el juego. `rust/cocora-map` arma ahora también las estructuras del Va
 - También los índices espaciales de colisiones y exclusión, `toFixed` y `getGroundHeightAt` con los puentes (con tramos caídos).
 - Rust arma las estructuras en 29 ms; Node, en 66 ms.
 - Los datos grandes (proxys de colisión, casas, puentes y eventos) se hornean a un binario, `rust/cocora-map/datos/estructuras.bin` (307 KB), con `node tools/rust/hornearValle.mjs`. El CI avisa si queda viejo y si alguien cambia las estructuras en `shared/` sin cambiar el puerto.
-- La 1c queda partida en dos: falta la 1c-2 (props y hash del mapa completo del Valle).
+- La 1c quedó partida en dos; la 1c-2 está en la sección 22.
 
 Archivos: `rust/cocora-map/` (`src/{huella,datos,espacial,ayudantes,contexto}.rs`, `src/estructuras/`, `datos/`), `rust/cocora-math/src/js.rs` (`to_fixed`), `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaValle,hornearValle,vectoresValle,vectoresMath}.mjs`, `test/cocoraWasm.test.js`, `.github/workflows/rust.yml`, `.gitattributes` y `.gitignore` (las trazas de `rust/cocora-map/tests/data/trazas/` no van a git). Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
+## 22. Migración del servidor a Rust: fase 1c-2
+
+No cambia el juego. `rust/cocora-map` arma ahora el mapa completo del Valle del Cocora: el mismo que `generateMap(seed, 'cocora')`, bit a bit ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1c-2»). Con esto la fase 1c queda cerrada.
+
+- Los props de `shared/map/props.js`: rocas, cercas, cobertura, vegetación, fauna, bancos, faroles, senderos y escalinatas. En cinco semillas son iguales las 27 listas, las colisiones, las exclusiones, los arbustos de sigilo, la fauna y toda la traza de mutaciones.
+- Las formas de las rocas y los troncos (`rockShape.js`, `natureColliders.js`), cuyos contornos se hornean con `node tools/rust/hornearValle.mjs`.
+- El mapa armado (`assembleMap`), con sus consultas de piso, agua, arbustos, botín (con `resolveSlidingHorizontal`) y bloques. El hash del mapa entero, que incluye 3.500 respuestas de esas consultas, es el mismo que en Node.
+- Rust arma el mapa completo en 97 ms; Node, en 264 ms.
+- El CI vigila también `props.js`, `rockShape.js`, `natureColliders.js`, `mapGen.js`, `mapRegistry.js`, `maps.js`, `physics/collision.js`, `sights.js` y `suppressor.js`.
+
+Archivos: `rust/cocora-map/` (`src/{formas,deslizar,mapa,contexto}.rs`, `src/props/`, `src/valle_datos.rs` generado), `rust/cocora-wasm/src/lib.rs` (`valle_huella_mapa`), `tools/rust/{huellaValle,hornearValle,vectoresValle}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
 ## Mensajes de red nuevos (`shared/protocol.js`)
 

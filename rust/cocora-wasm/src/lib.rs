@@ -5,6 +5,7 @@
 use cocora_map::contexto::Contexto;
 use cocora_map::estructuras::{construir, secciones};
 use cocora_map::huella::sha_seccion;
+use cocora_map::mapa::Mapa;
 use cocora_map::terreno::Terreno;
 use cocora_math::{noise, Mulberry32};
 use wasm_bindgen::prelude::*;
@@ -58,6 +59,19 @@ pub fn valle_huella_estructuras(seed: f64) -> String {
     let pares: Vec<String> = secciones(&ctx, &e, true)
         .into_iter()
         .map(|(k, v)| format!("\"{k}\":\"{}\"", sha_seccion(&v, k)))
+        .collect();
+    format!("{{{}}}", pares.join(","))
+}
+
+/// Huella del mapa completo del Valle (`generateMap(seed, 'cocora')`): un JSON `{ sección: sha256 }` con las secciones
+/// de `seccionesMapa` (`tools/rust/huellaValle.mjs`), `consultas` (las de `consultasMapa`) y `mapa` (`hashMapa`).
+#[wasm_bindgen]
+pub fn valle_huella_mapa(seed: f64) -> String {
+    let (shas, total) = Mapa::generar(seed).huella();
+    let pares: Vec<String> = shas
+        .iter()
+        .map(|(k, sha)| format!("\"{k}\":\"{sha}\""))
+        .chain(std::iter::once(format!("\"mapa\":\"{total}\"")))
         .collect();
     format!("{{{}}}", pares.join(","))
 }

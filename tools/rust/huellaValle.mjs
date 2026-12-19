@@ -16,6 +16,7 @@ import { ERA_COLLISION_PROXY } from '../../shared/map/eraCollisionProxy.data.js'
 import { CASAS_3D } from '../../shared/map/casas3d.data.js';
 import { PUENTES_3D } from '../../shared/map/puentes3d.data.js';
 import { EVENTOS_3D } from '../../shared/map/eventos3d.data.js';
+import { createRNG, getRiverCenterWorldX } from '../../shared/math.js';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-map/tests/data/', import.meta.url));
 
@@ -109,6 +110,133 @@ export function seccionesEstructuras(ctx) {
   out.exclusion = { buckets: ctx.exclusion.buckets, large: ctx.exclusion.large };
   return out;
 }
+
+/** Las listas de `props` que devuelve buildProps (shared/map/props.js), en el orden de JS. */
+export const LISTAS_PROPS = Object.freeze([
+  'waxPalms', 'cloudTrees', 'stealthBushes', 'coffeeBushes', 'ferns', 'tallGrass', 'boulders', 'riverCobbles',
+  'riverFoam', 'stoneWalls', 'coffeeSacks', 'barrels', 'woodenCarts', 'fences', 'fallenLogs', 'parkBenchesRustic',
+  'parkBenchesModern', 'equestrianTrails', 'mossyPaths', 'stoneSteps', 'streetlightsMountain', 'streetlightsTwin',
+  'streetlightsLantern', 'jungleTrees', 'junglePalms', 'guadua', 'plantains'
+]);
+
+/**
+ * Lo que se compara al salir de buildProps: el índice de colisión, las rejillas de exclusión y de arbustos de sigilo,
+ * la malla de alturas (los props no la tocan), la fauna y una sección `props.<lista>` por lista. Falla si `props`
+ * trae una lista que no está en LISTAS_PROPS.
+ * @param {any} ctx @param {Record<string, any[]>} props
+ */
+export function seccionesProps(ctx, props) {
+  const extra = Object.keys(props).filter((k) => !LISTAS_PROPS.includes(k));
+  if (extra.length) throw new Error(`props trae listas nuevas: ${extra.join(', ')} (agrégalas a LISTAS_PROPS y a Rust)`);
+  /** @type {Record<string, any>} */
+  const out = {
+    heightGrid: ctx.heightGrid,
+    colliders: ctx.colliders.allColliders,
+    exclusion: { buckets: ctx.exclusion.buckets, large: ctx.exclusion.large },
+    stealthBushGrid: { buckets: ctx.stealthBushGrid.buckets, large: ctx.stealthBushGrid.large },
+    wildlifeSpawns: ctx.wildlifeSpawns
+  };
+  for (const k of LISTAS_PROPS) out[`props.${k}`] = props[k];
+  return out;
+}
+
+/**
+ * Claves de datos del mapa del Valle (las de assembleMap en shared/mapGen.js, más mapId de generateMap). Las que son
+ * función no se comparan como datos: las consultas van en `consultasMapa`.
+ */
+export const CLAVES_MAPA = Object.freeze([
+  'seed', 'mapId', 'heightGrid', 'surfaceGrid', 'surfaceHeights', 'landmarks', 'mountainPeaks', 'trailSegments',
+  'riverCrossings', 'buildings', 'eraStructures', 'destructibleHouses', 'ruinedHouses', 'caves', 'bridges', 'ruins',
+  'logPiles', 'doors', 'windows', 'interiorItems', 'cocoraMonument', 'helicopterWreck', 'christmasTree', 'blastCrater',
+  'props', 'lootSpawns', 'wildlifeSpawns', 'colliders', 'exclusion'
+]);
+
+/**
+ * Secciones del mapa armado: cada clave de CLAVES_MAPA, con los índices espaciales por su contenido y `props` partido
+ * en `props.<lista>`. Falla si el mapa trae un dato que no está en CLAVES_MAPA o una lista que no está en LISTAS_PROPS.
+ * @param {any} map
+ */
+export function seccionesMapa(map) {
+  const extra = Object.keys(map).filter((k) => typeof map[k] !== 'function' && !CLAVES_MAPA.includes(k));
+  if (extra.length) throw new Error(`el mapa trae datos nuevos: ${extra.join(', ')} (agrégalos a CLAVES_MAPA y a Rust)`);
+  const listas = Object.keys(map.props).filter((k) => !LISTAS_PROPS.includes(k));
+  if (listas.length) throw new Error(`props trae listas nuevas: ${listas.join(', ')} (agrégalas a LISTAS_PROPS y a Rust)`);
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const k of CLAVES_MAPA) if (k !== 'props') out[k] = map[k];
+  out.colliders = map.colliders.allColliders;
+  out.exclusion = { buckets: map.exclusion.buckets, large: map.exclusion.large };
+  for (const k of LISTAS_PROPS) out[`props.${k}`] = map.props[k];
+  return out;
+}
+
+/**
+ * Respuestas de las consultas del mapa (rust/cocora-map/src/mapa.rs, `Mapa::consultas`, genera los mismos puntos):
+ * 50 en el centro exacto de colisionadores al azar, 2.950 mezclando colisionadores, arbustos de sigilo, el río y
+ * puntos sueltos, y 500 de `getBlock`.
+ * @param {any} map
+ * @returns {string[]}
+ */
+export function consultasMapa(map) {
+  const rng = createRNG(20261224);
+  const u = (a, b) => a + (b - a) * rng();
+  const flag = (b) => (b ? '1' : '0');
+  const cols = map.colliders.allColliders;
+  const centro = (c) => (c.type === 'cylinder' ? [c.x, c.z] : [(c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2]);
+  /** @type {string[]} */
+  const lineas = [];
+  const consulta = (wx, wy, wz) => {
+    const f = map.getFloorBelowY(wx, wy, wz);
+    const t = map.getTopSolidY(wx, wz);
+    const a = map.isInWater(wx, wy, wz);
+    const b = map.isConcealedInBush(wx, wz);
+    const s = map.findSafeLootPlacement(wx, wy, wz);
+    lineas.push(
+      `consulta ${[wx, wy, wz].map(bits).join(' ')} = ${[f, t].map(bits).join(' ')} ${flag(a)} ${flag(b)} ` +
+        `${[s.x, s.y, s.z].map(bits).join(' ')} ${flag(s.onFlatStructure)}`
+    );
+  };
+  // Centros exactos: el eje del cilindro (distancia 0) y el interior de la caja
+  for (let i = 0; i < 50; i++) {
+    const c = cols[Math.floor(rng() * cols.length)];
+    const [cx, cz] = centro(c);
+    consulta(cx, c.maxY - 0.5, cz);
+  }
+  for (let i = 0; i < 2950; i++) {
+    const t = rng();
+    if (t < 0.45) {
+      const c = cols[Math.floor(rng() * cols.length)];
+      const [cx, cz] = centro(c);
+      consulta(cx + u(-2, 2), c.maxY + u(-1.5, 0.5), cz + u(-2, 2));
+    } else if (t < 0.6) {
+      const b = map.props.stealthBushes[Math.floor(rng() * map.props.stealthBushes.length)];
+      consulta(b.x + u(-1.6, 1.6), b.y + u(-0.5, 1), b.z + u(-1.6, 1.6));
+    } else if (t < 0.75) {
+      const wz = u(-330, 330);
+      consulta(getRiverCenterWorldX(wz) + u(-25, 25), u(9, 15), wz);
+    } else {
+      consulta(u(-330, 330), u(-5, 80), u(-330, 330));
+    }
+  }
+  for (let i = 0; i < 500; i++) {
+    const gx = Math.floor(rng() * 322) - 1;
+    const gy = Math.floor(rng() * 4);
+    const gz = Math.floor(rng() * 322) - 1;
+    lineas.push(`bloque ${gx} ${gy} ${gz} = ${map.getBlock(gx, gy, gz)}`);
+  }
+  return lineas;
+}
+
+/**
+ * Hash del mapa entero: SHA de las líneas `<clave> <sha>` ordenadas por clave (incluye `consultas`).
+ * @param {Record<string, string>} shas
+ */
+export const hashMapa = (shas) =>
+  shaLineas(
+    Object.keys(shas)
+      .sort()
+      .map((k) => `${k} ${shas[k]}`)
+  );
 
 // ---------------------------------------------------------------------------------------------------------------
 // Formato binario de los datos horneados (lo lee rust/cocora-map/src/datos.rs). Little-endian, cabecera "CCVALLE1" y

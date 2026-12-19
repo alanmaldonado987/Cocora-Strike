@@ -6,7 +6,16 @@ import { existsSync } from 'node:fs';
 import { createRNG, valueNoise2D, fbm2D } from '../shared/math.js';
 import { buildTerrain } from '../shared/map/terrain.js';
 import { buildStructuresSteps } from '../shared/map/buildings.js';
-import { CLAVES_ESTRUCTURAS, huellaPorSeccion, seccionesEstructuras } from '../tools/rust/huellaValle.mjs';
+import { generateMap } from '../shared/map/mapRegistry.js';
+import {
+  CLAVES_ESTRUCTURAS,
+  consultasMapa,
+  hashMapa,
+  huellaPorSeccion,
+  seccionesEstructuras,
+  seccionesMapa,
+  shaLineas
+} from '../tools/rust/huellaValle.mjs';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -90,5 +99,23 @@ test('cocora-wasm: las estructuras del Valle son iguales a las de buildStructure
     assert.deepEqual(Object.keys(rust).sort(), Object.keys(js).sort(), `semilla ${seed}: secciones`);
     for (const k of Object.keys(js)) assert.equal(rust[k], js[k], `semilla ${seed}, sección ${k}`);
     t.diagnostic(`Valle ${seed}: WASM ${msWasm.toFixed(1)} ms (terreno, estructuras y huella), JS ${msJs.toFixed(1)} ms (terreno y estructuras)`);
+  }
+});
+
+test('cocora-wasm: el mapa completo del Valle es igual al de generateMap', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  for (const seed of [202699, 4294967295]) {
+    let t0 = performance.now();
+    const rust = JSON.parse(w.valle_huella_mapa(seed));
+    const msWasm = performance.now() - t0;
+    t0 = performance.now();
+    const map = generateMap(seed, 'cocora');
+    const msJs = performance.now() - t0;
+    const js = { ...huellaPorSeccion(seccionesMapa(map)), consultas: shaLineas(consultasMapa(map)) };
+    const { mapa, ...secciones } = rust;
+    assert.deepEqual(Object.keys(secciones).sort(), Object.keys(js).sort(), `semilla ${seed}: secciones`);
+    for (const k of Object.keys(js)) assert.equal(secciones[k], js[k], `semilla ${seed}, sección ${k}`);
+    assert.equal(mapa, hashMapa(js), `semilla ${seed}: hash del mapa`);
+    t.diagnostic(`Valle ${seed}: WASM ${msWasm.toFixed(1)} ms (mapa, consultas y huella), JS ${msJs.toFixed(1)} ms (generateMap)`);
   }
 });

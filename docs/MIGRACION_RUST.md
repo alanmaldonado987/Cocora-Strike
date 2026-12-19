@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Sigue la 1c-2 (props y hash del mapa completo del Valle), con la división de la fase 1 en «Fase 1b».
+**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Sigue la 1d (Malecón y escenarios), con la división de la fase 1 en «Fase 1b».
 
 ## Fases atendidas
 
@@ -93,7 +93,7 @@ No entra: `getGroundHeightAt` (necesita puentes y edificios) ni nada de lo que `
 | 1a | Riesgos y matemáticas | Hecha |
 | 1b | Terreno base del Valle y cauce del río | Hecha: hash de la malla igual al de Node |
 | 1c-1 | Valle: estructuras (`buildings.js`, `eraStructures.js`, `destructibleHouses.js`), índices espaciales, `getGroundHeightAt` y datos `*.data.js` horneados a binario | Hecha: huella de cada sección y traza de mutaciones iguales a las de Node |
-| 1c-2 | Valle: props (`props.js`), las consultas de `assembleMap` y el mapa armado | Hash del mapa completo del Valle |
+| 1c-2 | Valle: props (`props.js`), las consultas de `assembleMap` y el mapa armado | Hecha: hash del mapa completo del Valle igual al de Node |
 | 1d | Malecón y escenarios (pueblo, carguero) | Hash de los cuatro mapas |
 | 1e | `cocora-sim`: `playerController` y colisiones | 10.000 pasos de movimiento idénticos |
 | 1f | `client/js/net/prediction.js` con el WASM detrás de un interruptor; decodificador de `cocora-proto` | Sin correcciones extra y mismos FPS en calidad baja |
@@ -118,6 +118,32 @@ Vectores: `node tools/rust/vectoresValle.mjs espacial estructuras` (con `--traza
 **Tiempo** de `buildStructuresSteps` sin el terreno (semilla 202699, Windows x64): Rust nativo 29 ms (mediana de 10, `--release`), Node 66 ms ya calentado. Por WASM, terreno, estructuras y huella juntos tardan 0,4–0,6 s: la huella escribe y resume cada colisionador, así que ese número no es el de la generación.
 
 No entra: lo que solo pasa en la partida (`findUnsupportedCells`, `markCellsDestroyed`, el corte de mallas de las casas), los props (`props.js`) ni el armado del mapa en `assembleMap`, que son la 1c-2.
+
+### Fase 1c-2 · Props del Valle y mapa armado — 19-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-19-fase1c2-props-mapa-valle.md](superpowers/plans/2026-12-19-fase1c2-props-mapa-valle.md). Todo en `rust/cocora-map`; `shared/` no cambia.
+
+| Entregable | Resultado | Dónde |
+| --- | --- | --- |
+| Formas de los props: `fitRockCollider` (con los contornos `COBBLE_HULL` y `BOULDER_HULL` horneados), `natureTrunk`, `fallenLogBox` y `trunkBaseY` | 2.500 casos sin diferencias | `tools/rust/hornearValle.mjs` → `valle_datos.rs`, `cocora-map/src/formas.rs` |
+| `buildProps`: rocas del cráter, del cauce y de las orillas; cercas y obstáculos de cobertura; cafetales, peñascos, palmas, árboles, arbustos de sigilo, helechos y hierba; fauna y cóndores; bancos, faroles, senderos, lajas y escalinatas; especies de Unity | En las semillas 0, 7, 12345, 202699 y 4294967295 son iguales las 27 listas, los colisionadores, las dos rejillas de exclusión (la general y la de arbustos), la fauna y la traza entera. Usa un generador nuevo de la semilla: el terreno y las estructuras no gastan el del `ctx`. En 202699 la traza suma 4.291 líneas: 2.385 exclusiones, 1.054 cilindros, 529 cajas, 290 arbustos y 33 animales | `cocora-map/src/props/` |
+| `resolveSlidingHorizontal` (la usa `findSafeLootPlacement`) | Cubierta por las consultas del mapa, también en el centro exacto de cilindros y cajas | `cocora-map/src/deslizar.rs` |
+| El mapa armado (`assembleMap` y `mapId`) con `getFloorBelowY`, `getTopSolidY`, `isInWater`, `isConcealedInBush`, `findSafeLootPlacement` y `getBlock` | Las 55 secciones de datos son iguales en las cinco semillas. Las 3.500 consultas coinciden línea por línea en 202699 y por SHA en las demás. El hash del mapa entero, que las incluye, es el mismo | `cocora-map/src/mapa.rs` |
+| El mapa como WASM desde Node | `valle_huella_mapa(seed)` da el mismo SHA por sección, de las consultas y del mapa que `generateMap(seed, 'cocora')` en 202699 y 4294967295 | `cocora-wasm`, `test/cocoraWasm.test.js` |
+
+Vectores: `node tools/rust/vectoresValle.mjs formas props mapa`. Con `--traza`, la de los props queda en `tests/data/trazas/props_<semilla>.txt`, fuera de git. El modo `mapa` comprueba dos cosas, y si alguna falla, se detiene:
+
+- que la cadena armada a mano (terreno, estructuras, consultas de suelo, props) sea la de `generateMap`;
+- que el mapa no traiga datos ni listas de props que la huella no conoce.
+
+**Tiempo** (semilla 202699, Windows x64, mediana de 10 en `--release`, Node ya calentado):
+
+| Qué | Rust nativo | Node |
+| --- | --- | --- |
+| `buildProps` | 2,4 ms | 7,3 ms |
+| Mapa completo (`generateMap`) | 97 ms | 264 ms |
+
+No entra: el resto de `collision.js` y el movimiento (1e), ni lo que solo pasa durante la partida (fase 2).
 
 ## Resumen
 

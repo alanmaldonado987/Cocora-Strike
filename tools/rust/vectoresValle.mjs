@@ -12,6 +12,15 @@
 //                                              (cada yield) y al final, SHA de la traza de mutaciones y alturas de
 //                                              getGroundHeightAt y evaluateBridgeHeight → tests/data/estructuras_<semilla>.txt (con --traza,
 //                                              además la traza entera en tests/data/trazas/, fuera de git)
+//   node tools/rust/vectoresValle.mjs formas   cilindros de las rocas (fitRockCollider), troncos (natureTrunk, fallenLogBox)
+//                                              y su base (trunkBaseY) → tests/data/formas.txt
+//   node tools/rust/vectoresValle.mjs props    buildProps en 5 semillas, sobre el ctx de las estructuras: SHA de la traza
+//                                              al salir de las estructuras y de los props, y huella por sección →
+//                                              tests/data/props_<semilla>.txt (con --traza, además la traza entera en
+//                                              tests/data/trazas/props_<semilla>.txt, fuera de git)
+//   node tools/rust/vectoresValle.mjs mapa     generateMap(seed, 'cocora') en 5 semillas: huella por sección, SHA de las
+//                                              consultas (consultasMapa) y hash del mapa entero → tests/data/mapa_<semilla>.txt
+//                                              (en 202699, además cada línea de las consultas)
 //
 // Cada número va como los 64 bits del double en hexadecimal; los booleanos, como 0 o 1.
 
@@ -26,7 +35,22 @@ import { addOrientedBox } from '../../shared/map/orientedBox.js';
 import { footprintHeightRange } from '../../shared/map/footprint.js';
 import { placeCollisionProxy, quarterTurnRect } from '../../shared/physics/collisionProxy.js';
 import { bridgeSectionCuts, bridgeSectionOfX } from '../../shared/map/bridges.js';
-import { CLAVES_ESTRUCTURAS, huella, huellaPorSeccion, shaLineas, seccionesEstructuras } from './huellaValle.mjs';
+import { BOULDER_HULL, COBBLE_HULL, fitRockCollider } from '../../shared/map/rockShape.js';
+import { fallenLogBox, NATURE_TRUNKS, natureTrunk } from '../../shared/map/natureColliders.js';
+import { buildProps, trunkBaseY } from '../../shared/map/props.js';
+import { assembleMap } from '../../shared/mapGen.js';
+import { generateMap } from '../../shared/map/mapRegistry.js';
+import {
+  CLAVES_ESTRUCTURAS,
+  consultasMapa,
+  hashMapa,
+  huella,
+  huellaPorSeccion,
+  shaLineas,
+  seccionesEstructuras,
+  seccionesMapa,
+  seccionesProps
+} from './huellaValle.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-map/tests/data/', import.meta.url));
 const ENCABEZADO = `# node ${process.version} v8 ${process.versions.v8} ${process.platform} ${process.arch}`;
@@ -312,8 +336,8 @@ function espacial() {
 const SEMILLAS_ESTRUCTURAS = [0, 7, 12345, 202699, 4294967295];
 
 /**
- * Contexto de buildTerrain con la traza de mutaciones: cada caja, cilindro, nivelado, exclusión y botín, en orden
- * (rust/cocora-map/src/contexto.rs escribe las mismas líneas).
+ * Contexto de buildTerrain con la traza de mutaciones: cada caja, cilindro, nivelado, exclusión, botín, arbusto de
+ * sigilo y animal, en orden (rust/cocora-map/src/contexto.rs escribe las mismas líneas).
  * @param {number} seed
  */
 function contextoConTraza(seed) {
@@ -345,6 +369,16 @@ function contextoConTraza(seed) {
   ctx.levelRectPlatform = (cx, cz, halfW, halfD, targetY, blendMargin = 5.0, raiseOnly = false, surfOverride = null) => {
     traza.push(`nivelar ${[cx, cz, halfW, halfD, targetY, blendMargin].map(bits).join(' ')} ${flag(raiseOnly)} ${surfOverride ?? -1}`);
     return nivelar(cx, cz, halfW, halfD, targetY, blendMargin, raiseOnly, surfOverride);
+  };
+  const arbusto = ctx.stealthBushGrid.register.bind(ctx.stealthBushGrid);
+  ctx.stealthBushGrid.register = (x, z, r) => {
+    traza.push(`arbusto ${[x, z, r].map(bits).join(' ')}`);
+    return arbusto(x, z, r);
+  };
+  const fauna = ctx.wildlifeSpawns;
+  fauna.push = (...items) => {
+    for (const a of items) traza.push(`fauna ${a.species} ${[a.x, a.y, a.z].map(bits).join(' ')}`);
+    return Array.prototype.push.apply(fauna, items);
   };
   const botin = ctx.addLootSpawn;
   ctx.addLootSpawn = (x, y, z, preferredType = null, onFlatStructure = false) => {
@@ -398,6 +432,64 @@ function estructuras() {
 }
 
 /**
+ * El ctx de la traza, ya con las estructuras y las consultas de suelo (el orden de generateCocoraMapSteps).
+ * @param {number} seed
+ */
+function contextoHastaProps(seed) {
+  const { ctx, traza } = contextoConTraza(seed);
+  const it = buildStructuresSteps(ctx);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  Object.assign(ctx, r.value);
+  Object.assign(ctx, createGroundQueries(ctx));
+  return { ctx, traza };
+}
+
+function props() {
+  const conTraza = process.argv.includes('--traza');
+  for (const seed of SEMILLAS_ESTRUCTURAS) {
+    const { ctx, traza } = contextoHastaProps(seed);
+    const largoEstructuras = traza.length;
+    const { props: p } = buildProps(ctx);
+    const shas = shasDeTraza(traza, [largoEstructuras, traza.length]);
+    const lineas = [
+      `etapa estructuras ${largoEstructuras} ${shas.get(largoEstructuras)}`,
+      `etapa props ${traza.length} ${shas.get(traza.length)}`
+    ];
+    for (const [k, sha] of Object.entries(huellaPorSeccion(seccionesProps(ctx, p)))) lineas.push(`seccion ${k} ${sha}`);
+    escribir(`props_${seed}.txt`, lineas);
+    if (conTraza) {
+      mkdirSync(DATOS + 'trazas', { recursive: true });
+      writeFileSync(`${DATOS}trazas/props_${seed}.txt`, traza.join('\n') + '\n');
+    }
+  }
+}
+
+/**
+ * El mapa real (generateMap) contra la cadena que arman `props` y las pruebas de Rust a mano (buildTerrain,
+ * buildStructuresSteps, createGroundQueries, buildProps y assembleMap): si generateCocoraMapSteps cambia de orden,
+ * esa cadena dejaría de ser el mapa real y aquí falla.
+ */
+function mapa() {
+  for (const seed of SEMILLAS_ESTRUCTURAS) {
+    const map = generateMap(seed, 'cocora');
+    const secciones = huellaPorSeccion(seccionesMapa(map));
+    const { ctx } = contextoHastaProps(seed);
+    Object.assign(ctx, buildProps(ctx));
+    const manual = { ...assembleMap(ctx), mapId: 'cocora' };
+    const deLaCadena = huellaPorSeccion(seccionesMapa(manual));
+    const distintas = Object.keys({ ...secciones, ...deLaCadena }).filter((k) => secciones[k] !== deLaCadena[k]);
+    if (distintas.length) throw new Error(`semilla ${seed}: la cadena manual ya no es generateMap (${distintas.join(', ')})`);
+    const consultas = consultasMapa(map);
+    const shas = { ...secciones, consultas: shaLineas(consultas) };
+    const lineas = Object.entries(secciones).map(([k, sha]) => `seccion ${k} ${sha}`);
+    lineas.push(`consultas ${consultas.length} ${shas.consultas}`, `mapa ${hashMapa(shas)}`);
+    if (seed === 202699) lineas.push(...consultas);
+    escribir(`mapa_${seed}.txt`, lineas);
+  }
+}
+
+/**
  * getGroundHeightAt sobre los puentes (tablero, rampas, bordes, tramos caídos) y el resto del mapa, con refY
  * ausente, bajo y sobre el tablero, y la altura del tablero (evaluateBridgeHeight, '-' fuera de los puentes). `rotura b k`
  * tira el tramo k del puente b para las líneas siguientes.
@@ -438,7 +530,43 @@ function puntosDeSuelo(ctx) {
   return lineas;
 }
 
-const MODOS = { rio, terreno, nivelar, espacial, estructuras };
+/** Formas de los props: 500 rocas con cada contorno, 500 troncos, 500 troncos caídos y 500 bases de tronco. */
+function formas() {
+  const rng = createRNG(20261223);
+  const u = (a, b) => a + (b - a) * rng();
+  const lineas = [];
+  for (const [nombre, hull] of [['canto', COBBLE_HULL], ['penasco', BOULDER_HULL]]) {
+    for (let i = 0; i < 500; i++) {
+      const a = [u(-330, 330), u(0, 60), u(-330, 330), u(0.3, 5), u(0.3, 5), u(0.3, 5), u(-Math.PI, Math.PI), u(-Math.PI, Math.PI), u(-Math.PI, Math.PI)];
+      const c = fitRockCollider(...a, undefined, hull);
+      lineas.push(`roca ${nombre} ${a.map(bits).join(' ')} = ${[c.x, c.z, c.r, c.top].map(bits).join(' ')}`);
+    }
+  }
+  const especies = Object.keys(NATURE_TRUNKS);
+  for (let i = 0; i < 500; i++) {
+    const especie = especies[i % especies.length];
+    const a = [u(-330, 330), u(-330, 330), u(0.5, 1.6), u(0, Math.PI * 2)];
+    const t = natureTrunk(especie, ...a);
+    lineas.push(`tronco ${especie} ${a.map(bits).join(' ')} = ${[t.x, t.z, t.r].map(bits).join(' ')}`);
+  }
+  for (let i = 0; i < 500; i++) {
+    const a = [u(-330, 330), u(-330, 330), u(0.5, 1.6), rng() < 0.3 ? Math.round(u(-4, 4)) * (Math.PI / 2) : u(-7, 7)];
+    const b = fallenLogBox(...a);
+    lineas.push(`caido ${a.map(bits).join(' ')} = ${[b.cx, b.cz, b.halfLong, b.halfWide, b.yaw, b.top].map(bits).join(' ')}`);
+  }
+  const terreno = buildTerrain(202699);
+  const h = terreno.getTerrainHeightAt;
+  for (let i = 0; i < 500; i++) {
+    const x = u(-330, 330);
+    const z = u(-330, 330);
+    const r = u(0.2, 3);
+    const gy = rng() < 0.5 ? h(x + u(-1, 1), z + u(-1, 1)) : u(0, 60);
+    lineas.push(`base ${[x, z, r, gy].map(bits).join(' ')} = ${bits(trunkBaseY(h, { x, z, r }, gy))}`);
+  }
+  escribir('formas.txt', lineas);
+}
+
+const MODOS = { rio, terreno, nivelar, espacial, estructuras, formas, props, mapa };
 const pedidos = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 if (!pedidos.length || pedidos.some((m) => !(m in MODOS))) {
   console.error(`uso: node tools/rust/vectoresValle.mjs ${Object.keys(MODOS).join('|')} [...]`);

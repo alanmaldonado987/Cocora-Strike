@@ -2,8 +2,8 @@
 //! rejilla de exclusión (ya con los senderos), el índice de colisionadores, el botín y `surfaceHeights`.
 //!
 //! Todo cambio pasa por aquí para que la traza (si se pidió) lleve las mismas líneas que
-//! `tools/rust/vectoresValle.mjs estructuras`: `caja`, `cilindro`, `nivelar`, `exclusion` y `botin`, con los números
-//! como los 64 bits del double en hexadecimal.
+//! `tools/rust/vectoresValle.mjs estructuras` y `props`: `caja`, `cilindro`, `nivelar`, `exclusion`, `botin`,
+//! `arbusto` y `fauna`, con los números como los 64 bits del double en hexadecimal.
 
 use crate::ayudantes::cajas_orientadas;
 use crate::espacial::{IndiceColisiones, RejillaExclusion};
@@ -38,6 +38,26 @@ impl AHuella for Botin {
     }
 }
 
+/// Un animal de `wildlifeSpawns`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fauna {
+    pub species: &'static str,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+impl AHuella for Fauna {
+    fn valor(&self) -> Valor {
+        Valor::objeto([
+            ("species", Valor::Texto(self.species.to_string())),
+            ("x", Valor::Num(self.x)),
+            ("y", Valor::Num(self.y)),
+            ("z", Valor::Num(self.z)),
+        ])
+    }
+}
+
 /// Estado compartido de la generación del Valle.
 #[derive(Clone, Debug)]
 pub struct Contexto {
@@ -48,6 +68,10 @@ pub struct Contexto {
     pub colisiones: IndiceColisiones,
     pub exclusion: RejillaExclusion,
     pub botin: Vec<Botin>,
+    /// `stealthBushGrid`: los arbustos de sigilo (celdas de 6 m).
+    pub arbustos: RejillaExclusion,
+    /// `wildlifeSpawns`.
+    pub fauna: Vec<Fauna>,
     /// Traza de mutaciones, si se pidió.
     pub traza: Option<Vec<String>>,
 }
@@ -81,6 +105,8 @@ impl Contexto {
             colisiones: IndiceColisiones::nuevo(10.0, 2.0),
             exclusion,
             botin: Vec::new(),
+            arbustos: RejillaExclusion::nueva(6.0),
+            fauna: Vec::new(),
             traza: con_traza.then(Vec::new),
         }
     }
@@ -130,6 +156,18 @@ impl Contexto {
     pub fn excluir(&mut self, x: f64, z: f64, r: f64) {
         self.anotar(|| format!("exclusion {}", hexs(&[x, z, r])));
         self.exclusion.registrar(x, z, r);
+    }
+
+    /// `stealthBushGrid.register`.
+    pub fn arbusto(&mut self, x: f64, z: f64, r: f64) {
+        self.anotar(|| format!("arbusto {}", hexs(&[x, z, r])));
+        self.arbustos.registrar(x, z, r);
+    }
+
+    /// `wildlifeSpawns.push`.
+    pub fn animal(&mut self, species: &'static str, x: f64, y: f64, z: f64) {
+        self.anotar(|| format!("fauna {species} {}", hexs(&[x, y, z])));
+        self.fauna.push(Fauna { species, x, y, z });
     }
 
     /// `colliders.addBox`.

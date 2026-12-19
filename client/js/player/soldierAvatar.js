@@ -32,6 +32,8 @@ import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody, neutralPoseFor } from './clipRetarget.js';
 import { normalizeBodyForAnim, UNUSED_CLIPS } from './rigProfile.js';
+import { HEAD_END_GAME_M } from './rigRegistry.js';
+import { palmCenter } from './palmMeasure.js';
 import { torsoAdditiveClip, hitReactionClipName } from './hitReaction.js';
 import { prepareParkourClips, mirrorClip, DOOR_OPEN_UPPER_CLIP, VAULT_CLIP_CLEAR, PARKOUR_CLIP_DURATION, PARKOUR_CLIPS, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
 import { parseEmoteField, EMOTES } from '/shared/emotes.js';
@@ -247,6 +249,24 @@ const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
 let _variants = [];
 
+/**
+ * Escala de un cuerpo: `head_end` queda siempre a HEAD_END_GAME_M del suelo, así el sombrero, el moño o el pelo no
+ * encogen ni agrandan el cuerpo (la paisa quedaba 11 % más baja, la maga ×1,148). Sin ese hueso, o con
+ * heightFrom 'box' en rigRegistry.js, la caja completa mide SOLDIER_HEIGHT_M como antes.
+ * @param {THREE.Object3D} scene
+ * @param {THREE.Box3} box
+ * @param {import('./rigRegistry.js').RigOverride} [override]
+ */
+export function bodyScale(scene, box, override = {}) {
+  if (override?.scaleOverride > 0) return override.scaleOverride;
+  const full = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
+  if (override?.heightFrom === 'box') return full;
+  const end = scene.getObjectByName('head_end');
+  if (!end) return full;
+  const h = end.getWorldPosition(new THREE.Vector3()).y - box.min.y;
+  return h > 0.3 ? HEAD_END_GAME_M / h : full;
+}
+
 /** Escala, apoyo en el piso y montaje del arma de un cuerpo con piel (plantilla compartida o variante). */
 function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = null, parkour = null, label = BASE_CHARACTER_FILE) {
   scene.rotation.y = SOLDIER_YAW;
@@ -255,7 +275,7 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   // que necesita un personaje nuevo: con él se adaptan todos los clips de abajo
   const rig = normalizeBodyForAnim(scene, label);
   const box = new THREE.Box3().setFromObject(scene, true);
-  const scale = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
+  const scale = bodyScale(scene, box, rig.override);
   const clips = retargetClipsToBody(sourceClips, scene, baseRest);
   // Gestos (bailes): vienen de otro rig de Meshy, con su propio reposo
   if (emotes) for (const [name, clip] of retargetClipsToBody(emotes.clips, scene, emotes.rest)) clips.set(name, clip);
@@ -282,7 +302,7 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   // Pose de partida en caída libre y paracaídas: la misma para todos los cuerpos (la de enlace de cada .glb es T en unos y A
   // en otros)
   const neutralPose = neutralPoseFor(baseRest, scene);
-  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, rig, neutralPose, ...calibrateHandMount(scene, aimPose, scale) };
+  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, rig, neutralPose, ...calibrateHandMount(scene, aimPose, scale, rig.override), rigOverride: rig.override };
 }
 
 
@@ -475,7 +495,7 @@ export function preloadSoldierModel(characters = []) {
 
 // Calcula una sola vez cómo montar el arma en la mano: con la pose de apuntado aplicada, el cañón (+Z del arma)
 // debe quedar hacia el frente del avatar y horizontal. Así no hay que ajustar ángulos a mano por cada rig.
-function calibrateHandMount(scene, aimPose, scale) {
+function calibrateHandMount(scene, aimPose, scale, override = null) {
   const bones = new Map();
   scene.traverse((o) => { if (o.isBone) bones.set(o.name, o); });
   const hand = bones.get('RightHand');
@@ -498,7 +518,7 @@ function calibrateHandMount(scene, aimPose, scale) {
   const mountQuat = inv.clone(); // handQuat * mountQuat = identidad (ejes del avatar)
   // Empuñadura en el centro de la palma de ESTE cuerpo (cada malla tiene la mano a otra distancia de la muñeca); sin
   // medida, el desplazamiento fijo: metros del avatar -> unidades de la plantilla -> espacio local del hueso
-  const mountPos = palmR ? palmR.clone() : GRIP_OFFSET_M.clone().divideScalar(scale).applyQuaternion(inv).divideScalar(handScale);
+  const mountPos = override?.handMount ? new THREE.Vector3(...override.handMount) : palmR ? palmR.clone() : GRIP_OFFSET_M.clone().divideScalar(scale).applyQuaternion(inv).divideScalar(handScale);
   // Orientación de cada mano RESPECTO AL ARMA en la pose de apuntado (el arma calibrada = ejes del avatar): la
   // primera persona la reutiliza para que las palmas envuelvan empuñadura y guardamanos
   const rightHandRel = handQuat.clone();
@@ -538,9 +558,8 @@ function rigidFist(hand, palm) {
  */
 function measurePalm(scene, hand) {
   if (!hand) return null;
-  const sum = new THREE.Vector3();
+  const pts = [];
   const v = new THREE.Vector3();
-  let n = 0;
   scene.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     const idx = o.skeleton.bones.indexOf(hand);
@@ -563,11 +582,13 @@ function measurePalm(scene, hand) {
       v.fromBufferAttribute(position, i);
       o.applyBoneTransform(i, v);
       o.localToWorld(v);
-      sum.add(hand.worldToLocal(v));
-      n++;
+      hand.worldToLocal(v);
+      pts.push(v.x, v.y, v.z);
     }
   });
-  return n > 0 ? sum.divideScalar(n) : null;
+  // Sin puños ni mangas anchas (palmMeasure.js): sin esto la empuñadura de la novia quedaba 4,6 cm de lado
+  const c = palmCenter(pts);
+  return c ? new THREE.Vector3(c[0], c[1], c[2]) : null;
 }
 
 const _qHandParent = new THREE.Quaternion();

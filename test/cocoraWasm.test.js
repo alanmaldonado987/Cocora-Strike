@@ -16,6 +16,7 @@ import {
   seccionesMapa,
   shaLineas
 } from '../tools/rust/huellaValle.mjs';
+import { ESCENARIOS, consultasEscenario, seccionesEscenario } from '../tools/rust/huellaEscenarios.mjs';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -118,4 +119,25 @@ test('cocora-wasm: el mapa completo del Valle es igual al de generateMap', { ski
     assert.equal(mapa, hashMapa(js), `semilla ${seed}: hash del mapa`);
     t.diagnostic(`Valle ${seed}: WASM ${msWasm.toFixed(1)} ms (mapa, consultas y huella), JS ${msJs.toFixed(1)} ms (generateMap)`);
   }
+});
+
+test('cocora-wasm: los escenarios son iguales a los de generateMap', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  for (const id of ESCENARIOS) {
+    for (const seed of [202699, 4294967295]) {
+      let t0 = performance.now();
+      const rust = JSON.parse(w.escenario_huella_mapa(seed, id));
+      const msWasm = performance.now() - t0;
+      t0 = performance.now();
+      const map = generateMap(seed, id);
+      const msJs = performance.now() - t0;
+      const js = { ...huellaPorSeccion(seccionesEscenario(map)), consultas: shaLineas(consultasEscenario(map)) };
+      const { mapa, ...secciones } = rust;
+      assert.deepEqual(Object.keys(secciones).sort(), Object.keys(js).sort(), `${id} ${seed}: secciones`);
+      for (const k of Object.keys(js)) assert.equal(secciones[k], js[k], `${id} ${seed}, sección ${k}`);
+      assert.equal(mapa, hashMapa(js), `${id} ${seed}: hash del mapa`);
+      t.diagnostic(`${id} ${seed}: WASM ${msWasm.toFixed(1)} ms (mapa, consultas y huella), JS ${msJs.toFixed(1)} ms (generateMap)`);
+    }
+  }
+  assert.equal(w.escenario_huella_mapa(7, 'cocora'), '{}', 'un mapId que no es escenario');
 });

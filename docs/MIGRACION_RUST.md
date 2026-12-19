@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Sigue la 1d (Malecón y escenarios), con la división de la fase 1 en «Fase 1b».
+**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. Sigue la 1d-2 (Malecón), con la división de la fase 1 en «Fase 1b».
 
 ## Fases atendidas
 
@@ -94,7 +94,8 @@ No entra: `getGroundHeightAt` (necesita puentes y edificios) ni nada de lo que `
 | 1b | Terreno base del Valle y cauce del río | Hecha: hash de la malla igual al de Node |
 | 1c-1 | Valle: estructuras (`buildings.js`, `eraStructures.js`, `destructibleHouses.js`), índices espaciales, `getGroundHeightAt` y datos `*.data.js` horneados a binario | Hecha: huella de cada sección y traza de mutaciones iguales a las de Node |
 | 1c-2 | Valle: props (`props.js`), las consultas de `assembleMap` y el mapa armado | Hecha: hash del mapa completo del Valle igual al de Node |
-| 1d | Malecón y escenarios (pueblo, carguero) | Hash de los cuatro mapas |
+| 1d-1 | Escenarios pequeños: Pueblo atómico y Carguero (`shared/map/scenarios/`, `containers.js`) | Hecha: hash de los dos mapas igual al de Node |
+| 1d-2 | Gran Malecón (`maleconUnified.js` y sus sectores) | Hash del mapa igual al de Node |
 | 1e | `cocora-sim`: `playerController` y colisiones | 10.000 pasos de movimiento idénticos |
 | 1f | `client/js/net/prediction.js` con el WASM detrás de un interruptor; decodificador de `cocora-proto` | Sin correcciones extra y mismos FPS en calidad baja |
 
@@ -144,6 +145,30 @@ Vectores: `node tools/rust/vectoresValle.mjs formas props mapa`. Con `--traza`, 
 | Mapa completo (`generateMap`) | 97 ms | 264 ms |
 
 No entra: el resto de `collision.js` y el movimiento (1e), ni lo que solo pasa durante la partida (fase 2).
+
+### Fase 1d-1 · Escenarios pequeños — 19-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-19-fase1d1-escenarios.md](superpowers/plans/2026-12-19-fase1d1-escenarios.md). La 1d se partió en dos: los escenarios (unos 40 KB de código) y el Malecón (unos 260 KB), que queda para la 1d-2. Todo en `rust/cocora-map`; `shared/` no cambia.
+
+| Entregable | Resultado | Dónde |
+| --- | --- | --- |
+| Datos de los escenarios: los 40 modelos del Pueblo y los 12 contenedores (medidas y cajas), `CONTAINER_FLOOR_Y` y las 9 constantes del barco | Horneados a un `.rs` de 144 KB; cada constante da el mismo SHA que en Node, y el CI comprueba que esté al día | `tools/rust/hornearEscenarios.mjs` → `cocora-map/src/escenarios/datos.rs` |
+| Consultas comunes del mapa (`getFloorBelowY`, `getTopSolidY`, `isInWater`, `isConcealedInBush`, `findSafeLootPlacement`, `getBlock`, normal y pendiente) | Un rasgo `ConsultasMapa` que usan el Valle y los escenarios; el Valle sigue igual | `cocora-map/src/consultas.rs` |
+| `scenarioBase.js`: rejillas, paredes y techo del borde, zona, botín de sitios y `assembleScenario` | Cubierto por los dos escenarios | `cocora-map/src/escenarios/base.rs` |
+| Pueblo atómico: casas, cercas, árboles, objetos (`puebloProps`), sus choques y su botín | Las 66 secciones y las 3.600 consultas iguales en las semillas 0, 7, 12345, 202699 y 4294967295 (189 colisionadores y 50 botines en 202699) | `escenarios/pueblo.rs` |
+| Carguero: el barco (cubierta, cajas, cilindros, 37 puertas y 43 vidrios del modelo), las pilas con la marca de cada contenedor, `shipGround` con y sin `refY`, las salidas de cada bando y el botín de cubierta y de adentro | Las 74 secciones y las 3.600 consultas iguales en las cinco semillas (2.768 colisionadores y 67 botines en 202699) | `escenarios/barco.rs`, `contenedores.rs`, `carguero.rs` |
+| Los escenarios como WASM desde Node | `escenario_huella_mapa(seed, mapId)` da el mismo SHA por sección, de las consultas y del mapa que `generateMap(seed, mapId)` en 202699 y 4294967295; con otro `mapId`, `"{}"` | `cocora-wasm`, `test/cocoraWasm.test.js` |
+
+Vectores: `node tools/rust/vectoresEscenarios.mjs`. Las consultas de los escenarios caen en el centro exacto de colisionadores, cerca de ellos, en el área y en todo el marco, y escriben también la altura del suelo sin `refY`, el terreno, la superficie, la pendiente y la normal; además hay 100 de `clampStormCenter` y 500 de `getBlock`. Con `--detalle` escribe en `tests/data/trazas/`, fuera de git, todas las líneas de cada sección, para que la prueba diga la primera hoja distinta. Si un escenario trae una clave o una lista de props que la huella no conoce, `vectoresEscenarios.mjs` se detiene.
+
+**Tiempo** (semilla 202699, Windows x64, mediana de 10 en `--release`, Node ya calentado):
+
+| Qué | Rust nativo | Node |
+| --- | --- | --- |
+| Pueblo atómico (`generateMap`) | 0,6 ms | 24 ms |
+| Carguero (`generateMap`) | 2,9 ms | 16 ms |
+
+No entra: lo que pasa en la partida con los contenedores (`destroyContainers`, `resetContainers`), que es de la fase 2, ni el Malecón (1d-2).
 
 ## Resumen
 

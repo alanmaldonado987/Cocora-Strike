@@ -11,6 +11,7 @@ on:
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js',
+            'shared/map/scenarios/**', 'shared/map/containers.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
@@ -21,6 +22,7 @@ on:
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js',
+            'shared/map/scenarios/**', 'shared/map/containers.js',
             '.gitattributes', '.github/workflows/rust.yml']
 
 jobs:
@@ -48,6 +50,10 @@ jobs:
       # falla. Con --traza las pruebas de estructuras y de props señalan la primera mutación distinta
       - run: node ../tools/rust/vectoresValle.mjs rio terreno nivelar espacial estructuras formas props mapa --traza
       - run: node ../tools/rust/huellaValle.mjs muestras datos
+      # Lo mismo con los escenarios pequeños (Pueblo atómico y Carguero): sus datos horneados y sus vectores, con las
+      # líneas de cada sección para que la prueba diga la primera hoja distinta
+      - run: node ../tools/rust/hornearEscenarios.mjs --comprobar
+      - run: node ../tools/rust/vectoresEscenarios.mjs --detalle
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

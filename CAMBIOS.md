@@ -244,6 +244,20 @@ No cambia el juego. `rust/cocora-map` arma ahora el mapa completo del Valle del 
 
 Archivos: `rust/cocora-map/` (`src/{formas,deslizar,mapa,contexto}.rs`, `src/props/`, `src/valle_datos.rs` generado), `rust/cocora-wasm/src/lib.rs` (`valle_huella_mapa`), `tools/rust/{huellaValle,hornearValle,vectoresValle}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 23. Migración del servidor a Rust: fase 1d-1
+
+No cambia el juego. `rust/cocora-map` arma ahora los dos escenarios pequeños, Pueblo atómico y Carguero, iguales bit a bit a los de `generateMap` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-1»). La fase 1d se partió: el Gran Malecón queda para la 1d-2.
+
+- Los datos de los escenarios (modelos del Pueblo, contenedores y barco) se hornean con `node tools/rust/hornearEscenarios.mjs`.
+- Pueblo atómico: casas, cercas, árboles, objetos, choques, paredes del borde, zona y botín.
+- Carguero: el barco con sus puertas y vidrios, las pilas con la marca de cada contenedor, el suelo con y sin `refY`, las salidas de cada bando y el botín.
+- En cinco semillas son iguales todas las secciones y 3.600 respuestas de las consultas, y con ellas el hash del mapa.
+- Las consultas del mapa pasaron a un rasgo común (`ConsultasMapa`) que usan el Valle y los escenarios.
+- Rust arma el Pueblo en 0,6 ms y el Carguero en 2,9 ms; Node, en 24 ms y 16 ms.
+- El CI vigila también `shared/map/scenarios/` y `shared/map/containers.js`.
+
+Archivos: `rust/cocora-map/` (`src/consultas.rs`, `src/escenarios/` con `datos.rs` generado, y cambios pequeños en `mapa.rs`, `espacial.rs`, `terreno.rs` y `lib.rs`), `rust/cocora-wasm/src/lib.rs` (`escenario_huella_mapa`), `tools/rust/{huellaEscenarios,hornearEscenarios,vectoresEscenarios}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

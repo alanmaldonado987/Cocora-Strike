@@ -9,9 +9,11 @@
 pub mod valle_datos;
 
 pub mod ayudantes;
+pub mod consultas;
 pub mod contexto;
 pub mod datos;
 pub mod deslizar;
+pub mod escenarios;
 pub mod espacial;
 pub mod estructuras;
 pub mod formas;

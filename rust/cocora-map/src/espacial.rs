@@ -97,6 +97,8 @@ pub enum Meta {
     Puerta { door_id: String },
     /// `{ windowId }`
     Ventana { window_id: String },
+    /// Cualquier otro objeto, tal cual (los de los escenarios: `{ model }`, `{ noNav }`, `{ model, container, part }`…).
+    Objeto(Valor),
 }
 
 impl AHuella for Meta {
@@ -127,6 +129,7 @@ impl AHuella for Meta {
             Meta::Ventana { window_id } => {
                 Valor::objeto([("windowId", Valor::Texto(window_id.clone()))])
             }
+            Meta::Objeto(v) => v.clone(),
         }
     }
 }

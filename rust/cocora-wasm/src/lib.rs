@@ -3,6 +3,7 @@
 //! Cada una da lo mismo que su original de `shared/`, bit a bit (prueba: `test/cocoraWasm.test.js`).
 
 use cocora_map::contexto::Contexto;
+use cocora_map::escenarios::{Escenario, IdEscenario};
 use cocora_map::estructuras::{construir, secciones};
 use cocora_map::huella::sha_seccion;
 use cocora_map::mapa::Mapa;
@@ -68,6 +69,23 @@ pub fn valle_huella_estructuras(seed: f64) -> String {
 #[wasm_bindgen]
 pub fn valle_huella_mapa(seed: f64) -> String {
     let (shas, total) = Mapa::generar(seed).huella();
+    json_huella(&shas, &total)
+}
+
+/// Huella de un escenario pequeño (`generateMap(seed, mapId)` con `pueblo_atomico` o `carguero`), con la forma de
+/// `valle_huella_mapa`: secciones de `seccionesEscenario` (`tools/rust/huellaEscenarios.mjs`), `consultas` y `mapa`.
+/// Con otro `map_id`, `"{}"`.
+#[wasm_bindgen]
+pub fn escenario_huella_mapa(seed: f64, map_id: &str) -> String {
+    let Some(id) = IdEscenario::desde(map_id) else {
+        return "{}".to_string();
+    };
+    let (shas, total) = Escenario::generar(id, seed).huella();
+    json_huella(&shas, &total)
+}
+
+/// `{ sección: sha256, …, "mapa": hash }`
+fn json_huella(shas: &std::collections::BTreeMap<String, String>, total: &str) -> String {
     let pares: Vec<String> = shas
         .iter()
         .map(|(k, sha)| format!("\"{k}\":\"{sha}\""))

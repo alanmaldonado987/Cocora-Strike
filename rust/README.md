@@ -5,7 +5,7 @@ Workspace de Cargo de la migración del servidor. Plan y estado de cada fase: [d
 | Crate | Qué es |
 | --- | --- |
 | `cocora-math` | Núcleo matemático compartido, comprobado bit a bit contra Node: el generador con semilla, `Math.*` de V8 (`js`), el ruido (`noise`), la rejilla (`grid`) y `distToSegment` (`geom`) de `shared/math.js` |
-| `cocora-map` | Mapas: el terreno base del Valle del Cocora (`shared/map/terrain.js`), el cauce del río (`shared/math.js`, `shared/map/bridges.js`), los índices espaciales (`shared/spatial.js`), las estructuras del Valle (`shared/map/buildings.js`, `eraStructures.js`, `destructibleHouses.js`), con `getGroundHeightAt`, los props (`shared/map/props.js`, con `rockShape.js` y `natureColliders.js`) y el mapa armado (`assembleMap` de `shared/mapGen.js`, con sus consultas y `resolveSlidingHorizontal`): `Mapa::generar(seed)` es `generateMap(seed, 'cocora')`. Sus datos salen de `shared/` con `tools/rust/hornearValle.mjs`: los pequeños a `src/valle_datos.rs` y los de las estructuras a `datos/estructuras.bin` |
+| `cocora-map` | Mapas: el terreno base del Valle del Cocora (`shared/map/terrain.js`), el cauce del río (`shared/math.js`, `shared/map/bridges.js`), los índices espaciales (`shared/spatial.js`), las estructuras del Valle (`shared/map/buildings.js`, `eraStructures.js`, `destructibleHouses.js`), con `getGroundHeightAt`, los props (`shared/map/props.js`, con `rockShape.js` y `natureColliders.js`) y el mapa armado (`assembleMap` de `shared/mapGen.js`, con sus consultas y `resolveSlidingHorizontal`): `Mapa::generar(seed)` es `generateMap(seed, 'cocora')`. También los escenarios pequeños (`shared/map/scenarios/` y `shared/map/containers.js`): `Escenario::generar(id, seed)` es `generateMap(seed, 'pueblo_atomico' | 'carguero')`. Sus datos salen de `shared/` con `tools/rust/hornearValle.mjs`: los pequeños a `src/valle_datos.rs` y los de las estructuras a `datos/estructuras.bin` |
 | `cocora-rapier-paridad` | Compara Rapier nativo con el WASM de Rapier que usa el juego, rayo por rayo |
 | `cocora-wasm` | Funciones de `cocora-math` y `cocora-map` para JavaScript (WASM), generadas en `shared/wasm/` con `npm run wasm` |
 
@@ -29,6 +29,11 @@ node ../tools/rust/vectoresValle.mjs estructuras props --traza   # además las t
                                                        # o props_paridad
 node ../tools/rust/vectoresValle.mjs terreno --mallas  # además las mallas, para ver el primer vértice distinto
 node ../tools/rust/huellaValle.mjs muestras datos      # huella canónica y SHA de los datos horneados
+
+# Datos y vectores de los escenarios (Pueblo atómico y Carguero): si cambia shared/map/scenarios/ o containers.js
+node ../tools/rust/hornearEscenarios.mjs              # escribe src/escenarios/datos.rs (--comprobar no escribe)
+node ../tools/rust/vectoresEscenarios.mjs --detalle   # con --detalle, las líneas de cada sección (fuera de git), para
+                                                       # ver la primera hoja distinta cuando falla escenarios_paridad
 
 # Paridad de Rapier con un mapa real (las escenas pesan MB y no van a git)
 node ../tools/rust/escenaRapier.mjs cocora             # también malecon_rio, pueblo_atomico, carguero

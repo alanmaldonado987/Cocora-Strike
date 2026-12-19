@@ -387,9 +387,7 @@ impl Terreno {
 
     /// `getSurfaceAt(wx, wz)`: código de `SURFACE` de la celda (acotada a la malla).
     pub fn superficie(&self, wx: f64, wz: f64) -> u8 {
-        let gx = world_to_grid(wx) as usize;
-        let gz = world_to_grid(wz) as usize;
-        self.surfaces[gz * V + gx]
+        superficie_en(&self.surfaces, wx, wz)
     }
 
     /// `insideLevelledCore(wx, wz)`
@@ -484,4 +482,12 @@ impl Terreno {
             max_z: cz + half_d,
         });
     }
+}
+
+/// `getSurfaceAt` de `createGroundQueries` sobre una rejilla de superficies de `V × V` (la del Valle o la de un
+/// escenario): código de `SURFACE` de la celda, acotada a la malla.
+pub fn superficie_en(rejilla: &[u8], wx: f64, wz: f64) -> u8 {
+    let gx = world_to_grid(wx) as usize;
+    let gz = world_to_grid(wz) as usize;
+    rejilla[gz * V + gx]
 }

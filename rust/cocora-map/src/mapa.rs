@@ -2,20 +2,18 @@
 //! `shared/mapGen.js`), con sus datos y las consultas que agrega `assembleMap`. `huella` da el hash del mapa entero,
 //! el mismo que `hashMapa` de `tools/rust/huellaValle.mjs`. Pruebas: `tests/mapa_paridad.rs`.
 
+use crate::consultas::{bandera as flag, hash_mapa, hx, ConsultasMapa};
 use crate::contexto::Contexto;
-use crate::deslizar::deslizar_horizontal;
-use crate::espacial::Forma;
+use crate::espacial::{Forma, IndiceColisiones, RejillaExclusion};
 use crate::estructuras::{self, altura_suelo, Estructuras};
-use crate::huella::{sha_lineas, sha_seccion, AHuella, Valor};
+use crate::huella::{AHuella, Valor};
 use crate::props::{self, Props};
-use crate::rio::{river_center_x, water_profile_at};
+use crate::rio::river_center_x;
 use crate::terreno::senderos;
 use crate::valle_datos::{
-    Poi, BLOCK_AIR, BLOCK_WATER, BODEGA_RIO, BRIDGE_Z_COORDS, CASERIO_ESTE, FINCA_OCASO,
-    FINCA_PALMA, FORD_Z_COORDS, LUMBER_CAMP, MIRADOR, MOUNTAIN_PEAKS, MOUNTAIN_RUINS, PUESTO_NORTE,
-    PUESTO_SUR, SALENTO, WATER_LEVEL,
+    Poi, BODEGA_RIO, BRIDGE_Z_COORDS, CASERIO_ESTE, FINCA_OCASO, FINCA_PALMA, FORD_Z_COORDS,
+    LUMBER_CAMP, MIRADOR, MOUNTAIN_PEAKS, MOUNTAIN_RUINS, PUESTO_NORTE, PUESTO_SUR, SALENTO,
 };
-use cocora_math::grid::grid_to_world;
 use cocora_math::{js, Mulberry32};
 use std::collections::BTreeMap;
 
@@ -75,18 +73,6 @@ const DE_ESTRUCTURAS: [&str; 18] = [
     "blastCrater",
 ];
 
-fn hx(x: f64) -> String {
-    format!("{:016x}", x.to_bits())
-}
-
-fn flag(b: bool) -> &'static str {
-    if b {
-        "1"
-    } else {
-        "0"
-    }
-}
-
 /// El mapa del Valle: el `ctx` (terreno, colisión, exclusión, arbustos, fauna y botín), las estructuras y los props.
 #[derive(Clone, Debug)]
 pub struct Mapa {
@@ -105,81 +91,6 @@ impl Mapa {
             ctx,
             estructuras,
             props,
-        }
-    }
-
-    /// `getGroundHeightAt`.
-    pub fn suelo(&self, wx: f64, wz: f64, ref_y: Option<f64>) -> f64 {
-        altura_suelo(&self.ctx, &self.estructuras, wx, wz, ref_y)
-    }
-
-    /// `getFloorBelowY`: el suelo, o la cima de una caja transitable a 0,9 m o menos que no pase de `wy + 1.05`.
-    pub fn piso_bajo(&mut self, wx: f64, wy: f64, wz: f64) -> f64 {
-        let mut best = self.suelo(wx, wz, Some(wy));
-        let col = &mut self.ctx.colisiones;
-        for id in col.cerca(wx, wz, 0.9, 0.9) {
-            let c = col.colisionador(id);
-            if !c.enabled || !c.walkable_top {
-                continue;
-            }
-            // Un cilindro no tiene minX en JS: la comparación con NaN nunca entra
-            let Forma::Caja {
-                min_x,
-                max_x,
-                min_z,
-                max_z,
-                max_y,
-                ..
-            } = c.forma
-            else {
-                continue;
-            };
-            if wx >= min_x - 0.12
-                && wx <= max_x + 0.12
-                && wz >= min_z - 0.12
-                && wz <= max_z + 0.12
-                && max_y <= wy + 1.05
-                && max_y > best
-            {
-                best = max_y;
-            }
-        }
-        best
-    }
-
-    /// `getTopSolidY`.
-    pub fn cima_solida(&mut self, wx: f64, wz: f64) -> f64 {
-        self.piso_bajo(wx, 260.0, wz)
-    }
-
-    /// `isInWater`.
-    pub fn en_agua(&self, wx: f64, wy: f64, wz: f64) -> bool {
-        if wy > WATER_LEVEL + 0.3 {
-            return false;
-        }
-        let wp = water_profile_at(wx, wz);
-        wp.active && wp.dist_from_edge < -0.12
-    }
-
-    /// `isConcealedInBush`.
-    pub fn oculto_en_arbusto(&self, wx: f64, wz: f64) -> bool {
-        !self.ctx.arbustos.puede_colocar(wx, wz, 0.15)
-    }
-
-    /// `findSafeLootPlacement`: `(x, y, z, onFlatStructure)`.
-    pub fn botin_seguro(&mut self, wx: f64, wy_hint: f64, wz: f64) -> (f64, f64, f64, bool) {
-        let (x, z) = deslizar_horizontal(&mut self.ctx.colisiones, wx, wy_hint, wz, 0.55, 1.0);
-        let surf_y = self.piso_bajo(x, wy_hint + 0.9, z);
-        (x, surf_y, z, surf_y > self.ctx.altura(x, z) + 0.03)
-    }
-
-    /// `getBlock`.
-    pub fn bloque(&self, gx: f64, gy: f64, gz: f64) -> u8 {
-        let wp = water_profile_at(grid_to_world(gx), grid_to_world(gz));
-        if gy == 2.0 && wp.active && wp.dist_from_edge < 0.0 {
-            BLOCK_WATER
-        } else {
-            BLOCK_AIR
         }
     }
 
@@ -338,18 +249,26 @@ impl Mapa {
 
     /// Los SHA de cada sección y de `consultas`, y el hash del mapa entero (`hashMapa`).
     pub fn huella(&mut self) -> (BTreeMap<String, String>, String) {
-        let mut shas: BTreeMap<String, String> = self
-            .secciones()
-            .into_iter()
-            .map(|(k, v)| {
-                let sha = sha_seccion(&v, &k);
-                (k, sha)
-            })
-            .collect();
         let consultas = self.consultas();
-        shas.insert("consultas".to_string(), sha_lineas(&consultas));
-        let lineas: Vec<String> = shas.iter().map(|(k, s)| format!("{k} {s}")).collect();
-        let total = sha_lineas(&lineas);
-        (shas, total)
+        hash_mapa(self.secciones(), &consultas)
+    }
+}
+
+impl ConsultasMapa for Mapa {
+    fn colisiones(&mut self) -> &mut IndiceColisiones {
+        &mut self.ctx.colisiones
+    }
+
+    fn arbustos(&self) -> &RejillaExclusion {
+        &self.ctx.arbustos
+    }
+
+    /// `getGroundHeightAt`: terreno, puentes y edificaciones (`estructuras::altura_suelo`).
+    fn suelo(&self, wx: f64, wz: f64, ref_y: Option<f64>) -> f64 {
+        altura_suelo(&self.ctx, &self.estructuras, wx, wz, ref_y)
+    }
+
+    fn terreno(&self, wx: f64, wz: f64) -> f64 {
+        self.ctx.altura(wx, wz)
     }
 }

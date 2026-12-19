@@ -11,6 +11,8 @@
 //   - packPlaced / unpackPlaced: la entrada de la lista de colocados del world_tick (campo `xp` del códec).
 // @ts-check
 
+import { dcos, dsin } from './detMath.js';
+
 /** Radio del cuerpo (m) para el sensor de la Claymore (la cápsula de colisión del jugador es algo más ancha). */
 export const SENSOR_BODY_RADIUS = 0.3;
 /** Distancias (m) a las que se prueba plantar la Claymore delante de los pies, de la preferida a la más cercana. */
@@ -40,8 +42,8 @@ export const DETONATOR_MIN_EQUIP_MS = 250;
  * @returns {{ x: number, y: number, z: number, dist: number, fallback: boolean }}
  */
 export function plantSpot(feet, yaw, probe) {
-  const fx = Math.sin(yaw);
-  const fz = Math.cos(yaw);
+  const fx = dsin(yaw);
+  const fz = dcos(yaw);
   for (const d of PLANT_TRIES) {
     const x = feet.x + fx * d;
     const z = feet.z + fz * d;
@@ -71,8 +73,8 @@ export const SENSOR_MAX_SLOPE = 0.45;
  * @param {{ ax: number, ay: number, az: number, bx: number, by: number, bz: number }} out
  */
 export function sensorEnd(mine, len, height, out) {
-  const fx = Math.sin(mine.yaw);
-  const fz = Math.cos(mine.yaw);
+  const fx = dsin(mine.yaw);
+  const fz = dcos(mine.yaw);
   out.ax = mine.x + fx * 0.1;
   out.ay = mine.y + height;
   out.az = mine.z + fz * 0.1;
@@ -190,10 +192,10 @@ export function sensorCrossed(s, x0, z0, x1, z1, feetY, height) {
  */
 export function claymoreDamageFactor(cfg, yaw, dx, dz, d) {
   const h = Math.hypot(dx, dz);
-  const cos = h > 0.05 ? (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / h : 1;
+  const cos = h > 0.05 ? (dx * dsin(yaw) + dz * dcos(yaw)) / h : 1;
   const half = ((cfg.coneDeg || 60) / 2) * (Math.PI / 180);
   let k = 0;
-  if (cos >= Math.cos(half) && d <= cfg.radius) k = 1 - 0.8 * (d / cfg.radius);
+  if (cos >= dcos(half) && d <= cfg.radius) k = 1 - 0.8 * (d / cfg.radius);
   const br = cfg.backRadius || 0;
   if (br > 0 && d <= br) k = Math.max(k, ((cfg.backDamage || 0) / cfg.damage) * (1 - 0.5 * (d / br)));
   return k;

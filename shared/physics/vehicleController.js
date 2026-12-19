@@ -17,6 +17,7 @@ import { MOVEMENT_CONFIG, PLAYER_INPUT_BUTTONS, WATER_LEVEL, WORLD_HALF } from '
 import { getWaterDepthAt } from './collision.js';
 import { pushBodyOut } from './bodyPush.js';
 import { stepHelicopter } from './helicopterController.js';
+import { datan2, dcos, dsin } from '../detMath.js';
 
 /** Gravedad de las pendientes (m/s²; la del salto del jugador es arcade y frenaría de más los vehículos). */
 const SLOPE_G = 9.8;
@@ -102,8 +103,8 @@ const approach = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp
  * @param {any} map
  */
 function sampleGround(veh, t, map) {
-  const fx = Math.sin(veh.heading);
-  const fz = Math.cos(veh.heading);
+  const fx = dsin(veh.heading);
+  const fz = dcos(veh.heading);
   const lx = fz; // izquierda del conductor = (cos h, −sin h)
   const lz = -fx;
   // Suelo que se pisa: hasta un escalón por encima (puentes, rampas, porches); más alto es un obstáculo, no suelo
@@ -202,11 +203,11 @@ export function stepVehicle(veh, input, dt, map, ev) {
   const accel = t.accel * (boosting ? 1.5 : 1);
 
   sampleGround(veh, t, map);
-  const slopeAlong = Math.atan2(_g.front - _g.back, t.wheelBase);
+  const slopeAlong = datan2(_g.front - _g.back, t.wheelBase);
 
   // Velocidad hacia delante (vf) y lateral (vl, hacia la izquierda)
-  let fx = Math.sin(veh.heading);
-  let fz = Math.cos(veh.heading);
+  let fx = dsin(veh.heading);
+  let fz = dcos(veh.heading);
   let vf = veh.vx * fx + veh.vz * fz;
   let vl = veh.vx * fz - veh.vz * fx;
 
@@ -240,7 +241,7 @@ export function stepVehicle(veh, input, dt, map, ev) {
     if (handbrake) vf = vf > 0 ? Math.max(0, vf - 2.5 * dt) : Math.min(0, vf + 2.5 * dt);
     // Pendiente: la gravedad tira cuesta abajo; sin tracción (cuesta de más) no hay quien lo sujete
     const steep = Math.abs(slopeAlong) > t.maxSlope;
-    if (steep || Math.abs(vf) > 0.05 || throttle !== 0 || !input) vf -= SLOPE_G * Math.sin(slopeAlong) * dt;
+    if (steep || Math.abs(vf) > 0.05 || throttle !== 0 || !input) vf -= SLOPE_G * dsin(slopeAlong) * dt;
     // Tope adelante; atrás, el de la reversa salvo resbalando por una cuesta sin tracción
     vf = clamp(vf, steep ? -30 : -t.maxReverse, maxSpeed);
     // Agua: arrastre al vadear; sin motor, se queda
@@ -264,8 +265,8 @@ export function stepVehicle(veh, input, dt, map, ev) {
     // La velocidad sigue en el mundo: respecto al rumbo nuevo aparece la lateral, que el agarre come (o no: derrape)
     const vwx = fx * vf + fz * vl;
     const vwz = fz * vf - fx * vl;
-    fx = Math.sin(veh.heading);
-    fz = Math.cos(veh.heading);
+    fx = dsin(veh.heading);
+    fz = dcos(veh.heading);
     vf = vwx * fx + vwz * fz;
     vl = vwx * fz - vwz * fx;
     vl *= Math.exp(-(handbrake ? t.handbrakeGrip : t.grip) * dt);
@@ -312,12 +313,12 @@ export function stepVehicle(veh, input, dt, map, ev) {
 
   // Inclinación: sigue el suelo (las de dos ruedas se ladean en las curvas)
   if (veh.onGround) {
-    veh.pitch = approach(veh.pitch, Math.atan2(_g.front - _g.back, t.wheelBase), TILT_RATE, dt);
+    veh.pitch = approach(veh.pitch, datan2(_g.front - _g.back, t.wheelBase), TILT_RATE, dt);
     let rollTarget;
     if (_g.twoWheels) rollTarget = clamp(Math.atan((-vf * veh.yawRate) / SLOPE_G), -0.6, 0.6);
     else {
       const track = Math.abs(t.wheels[0].x - t.wheels[1].x) || 1;
-      rollTarget = Math.atan2(_g.left - _g.right, track);
+      rollTarget = datan2(_g.left - _g.right, track);
     }
     veh.roll = approach(veh.roll, rollTarget, TILT_RATE, dt);
     // Vuelco: de lado más allá del límite queda inutilizado (se endereza desde fuera; server/room/vehicles.js)

@@ -13,5 +13,6 @@
     "types": [],
     "skipLibCheck": true
   },
-  "include": ["shared/**/*.js"]
+  "include": ["shared/**/*.js"],
+  "exclude": ["shared/wasm/**"]
 }

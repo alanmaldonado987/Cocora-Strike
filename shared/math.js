@@ -10,6 +10,7 @@ import {
   ANIMATION_FEEL_CONFIG
 } from './config.js';
 import { pinchRiverHalfWidth } from './map/bridges.js';
+import { dcos, dsin } from './detMath.js';
 
 /**
  * Generador pseudoaleatorio determinista (mulberry32) a partir de una semilla entera.
@@ -356,7 +357,7 @@ export function worldToGridZ(wz) {
  * @returns {number}
  */
 export function getRiverCenterWorldX(wz) {
-  return -48 + Math.sin(wz * 0.012) * 38 + Math.cos(wz * 0.006) * 18 + wz * 0.07;
+  return -48 + dsin(wz * 0.012) * 38 + dcos(wz * 0.006) * 18 + wz * 0.07;
 }
 
 /**
@@ -364,7 +365,7 @@ export function getRiverCenterWorldX(wz) {
  */
 export function getWaterChannelAt(wz) {
   const centerX = getRiverCenterWorldX(wz);
-  const baseHalfW = 10.4 + Math.sin(wz * 0.024) * 0.65;
+  const baseHalfW = 10.4 + dsin(wz * 0.024) * 0.65;
 
   if (wz <= LAGOON_CONFIG.mouthStartZ) {
     // Donde un puente lo pide (shared/map/bridges.js, modo 'angosto'), el cauce se estrecha
@@ -384,7 +385,7 @@ export function getWaterChannelAt(wz) {
     openT = Math.sqrt(Math.max(0, 1 - u * u)) * smoothstep(1 - Math.max(0, (u - 0.82) / 0.18));
   }
 
-  const organicShore = 1 + 0.065 * Math.sin(wz * 0.085 + 0.7) + 0.045 * Math.cos(wz * 0.15 - 0.4);
+  const organicShore = 1 + 0.065 * dsin(wz * 0.085 + 0.7) + 0.045 * dcos(wz * 0.15 - 0.4);
   const lagoonHalfW = radiusX * organicShore;
 
   let halfWidth;
@@ -411,7 +412,7 @@ export function getWaterChannelAt(wz) {
  */
 export function getWaterProfileAt(wx, wz) {
   const ch = getWaterChannelAt(wz);
-  const asymOffset = ch.lagoonFactor * (4.2 * Math.sin((wz - 210) * 0.045));
+  const asymOffset = ch.lagoonFactor * (4.2 * dsin((wz - 210) * 0.045));
   const effCenterX = ch.centerX + asymOffset;
   const distCenter = Math.abs(wx - effCenterX);
   const distFromEdge = ch.active ? distCenter - ch.halfWidth : 999;

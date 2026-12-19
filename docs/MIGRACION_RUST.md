@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (17-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Pendiente de decidir para la fase 1: que el servidor de Node también use el núcleo WASM, para que cliente y servidor ejecuten el mismo código hasta la fase 2.
+**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust.
 
 ## Fases atendidas
 
@@ -25,6 +25,47 @@
 **Decisiones tomadas en la fase:** se graba la sesión completa del servidor (el estado de la sala de espera también sale del azar); la sala se crea con semilla cuando se graba; las fichas de reanudación no se graban; la prueba «bots en el Malecón: 40 s de paseo» es inestable también sin estos cambios.
 
 **Cómo grabar y repetir (Windows, PowerShell):** `$env:COCORA_GRABAR=1; npm start` y al terminar `npm run repetir -- recordings\<archivo>.cocorarec.gz`, que debe decir `OK`.
+
+### Fase 1a · Riesgos y matemáticas — 19-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-19-fase1a-riesgos-y-matematicas.md](superpowers/plans/2026-12-19-fase1a-riesgos-y-matematicas.md). La fase 1 se divide en 1a–1e; esta parte mide los dos riesgos que deciden el resto.
+
+| Entregable | Resultado | Dónde |
+| --- | --- | --- |
+| `Math.*` de V8 en Rust (`cocora_math::js`) | 17 de 21 funciones idénticas bit a bit a V8; `sin`, `cos`, `pow` y `atan2` no, así que `shared/` usa las de `shared/detMath.js`, iguales a las de Rust (31.561 casos, 0 diferencias) | `rust/cocora-math/src/js.rs`, `tools/rust/vectoresMath.mjs` |
+| Ruido de `shared/math.js` (`hash2D`, `valueNoise2D`, `fbm2D`, rejilla, `distToSegment`) | Idéntico bit a bit (95.000 casos en la corrida grande, 19.000 en git) | `rust/cocora-math/src/{noise,grid,geom}.rs`, `tools/rust/vectoresRuido.mjs` |
+| Rapier nativo frente al WASM del juego | **200.000 rayos idénticos bit a bit** en los cuatro mapas | `rust/cocora-rapier-paridad`, `tools/rust/escenaRapier.mjs` |
+| Núcleo como WASM desde Node | Idéntico a JS; más lento (abajo) | `rust/cocora-wasm`, `npm run wasm`, `test/cocoraWasm.test.js` |
+
+**Rapier.** El WASM de `@dimforge/rapier3d-deterministic-compat` 0.21.0 está compilado con `parry3d 0.31.1` y `glam 0.33.10`; en Rust corresponde a `rapier3d =0.36.1` con `enhanced-determinism`. Se exportó el mundo de colisión real de cada mapa (los mismos colliders, en el mismo orden) y 50.000 rayos con `castRay` y `castRayAndGetNormal`:
+
+| Mapa | Colliders | Rayos con impacto | Diferencias |
+| --- | --- | --- | --- |
+| `cocora` | 23.435 | 28.921 | 0 |
+| `malecon_rio` | 46.148 | 36.685 | 0 |
+| `pueblo_atomico` | 190 | 27.513 | 0 |
+| `carguero` | 2.769 | 28.107 | 0 |
+
+Medido en Windows x64. Repetir desde la raíz: `node tools/rust/escenaRapier.mjs <mapa>` y, dentro de `rust/`, `cargo run --release -p cocora-rapier-paridad -- cocora-rapier-paridad/escenas/<mapa>.bin.gz`.
+
+**`Math.*` de V8.** Medido **solo en Windows x64 con Node 24.16 (V8 13.6)**. Primero con 122.007 casos y después con los 26.559 que van a git (1.037 por función de un argumento, 1.370 por las de dos; incluyen `-0`, `NaN`, `±∞`, subnormales, medios exactos y enteros hasta 2^84). La primera línea de `math.txt` dice con qué Node se generó: regenerarlo en otro sistema o versión cambia lo esperado de `sin`, `cos` y `pow`.
+
+- Idénticas con `libm` o con la semántica de JS escrita a mano: `tan`, `atan`, `asin`, `acos`, `sqrt`, `round`, `floor`, `ceil`, `sign`, `abs`, `max`, `min`, `hypot` (algoritmo de V8 con suma de Kahan), `imul`, `ToInt32`, `ToUint32`, y `exp` (fdlibm salvo `exp(1)`, que V8 devuelve como `Math.E`).
+- `sin` y `cos`: un ULP distinto en cerca del 1 % de los ángulos grandes (12 de 1.037 en git). V8 no usa fdlibm para estas dos: trae compilada una copia de las de glibc (`v8_use_libm_trig_functions`), con licencia LGPL-2.1. Esa opción entró en V8 hacia 2023: Node 18 (y quizá 20), que `package.json` todavía admite, y Firefox usarían fdlibm, igual que `libm`. Sin verificar.
+- `pow`: distinto en el 6 % (81 de 1.370 en git). V8 usa el `pow` de la biblioteca C del sistema: en Windows coincide con el de UCRT. Por eso **`Math.pow` debería dar resultados distintos en un servidor Linux y en un cliente Windows** (esperado, no medido en Linux); `shared/` lo usa 3 veces al generar mapas (`props.js` ×2, `maleconSouthLayout.js`). Puede ser la causa de las 3 pruebas del mapa determinista que fallan en Linux.
+- `atan2`: distinto solo con |y/x| > 2^60, fuera de los rangos del juego.
+
+**WASM desde Node** (Node 24, mediana de 30 corridas ya calentadas): una rejilla de 321 × 321 de `valueNoise2D` en una sola llamada tarda 3,8 ms en WASM y 1,8 ms en JS; `fbm2D` llamado de a uno cuesta 173 ns en WASM y 110 ns en JS. Al principio el WASM era 7 veces más lento porque `floor` y `ToInt32` de `libm` son software en WASM; ahora usan las instrucciones nativas. Para el ruido entero, V8 compila JS tan bien que el WASM no gana; la ganancia esperable está en la física (fase 1d), no aquí.
+
+**Decisión tomada:** como Rapier nativo y el WASM dan lo mismo, el servidor de Node sigue con JavaScript hasta la fase 2 y no carga `cocora-wasm`.
+
+**Decisión del 19-12 sobre `sin`, `cos` y `pow`:** se descartó portar a Rust el `sin`/`cos` de glibc (LGPL-2.1, y ata Rust a una configuración de V8) y se tomó la opción B:
+
+- `shared/detMath.js` es un puerto a JS, operación por operación, de `sin`, `cos`, `pow` (con las reglas de JS antes que las de C), `atan2` y `atan` del crate `libm` 0.2.16 (fdlibm). Da lo mismo en Node, en cualquier navegador y sistema, y en Rust (`cocora_math::js`): 31.561 casos de `tools/rust/vectoresMath.mjs` sin diferencias, más 6 millones contra `libm` compilado a wasm32 (en 32 bits la tabla de `rem_pio2_large` es más corta, pero un double nunca pasa de la entrada 45).
+- Todo `shared/` lo usa: 288 llamadas en 36 archivos, incluidos los 12 `**` (en V8 es `Math.pow`). Los cuadrados (`x ** 2`) quedaron como `x * x`, que es exactamente lo que devuelve `pow(x, 2)` en `libm`. Una regla de ESLint impide volver a `Math.sin`, `Math.cos`, `Math.pow`, `Math.atan2` y `**` en `shared/`.
+- Efecto en los mapas (comparados número a número con los de `Math`): cambia del 0,001 % al 0,02 % de los números, como mucho 1,1·10⁻¹¹ m, y ningún objeto aparece ni desaparece. Generarlos tarda lo mismo.
+- Velocidad (Node 24, ns por llamada): `dsin` 36 frente a 25 de `Math.sin` con ángulos normales; con argumentos de más de 1,6 millones, 160–190 frente a 90–100; `dpow` 105 frente a 28 (quedan 7 usos: 5 al generar el mapa, una máscara por envío de instantánea y una constante al cargar).
+- Siguen con `Math`: `tan`, `asin`, `acos`, `exp` y `hypot`, que en V8 coinciden con Rust. Firefox y Safari podrían diferir en ellas; si hace falta que los navegadores den lo mismo que el servidor, se portan igual.
 
 ## Resumen
 

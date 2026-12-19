@@ -33,3 +33,8 @@ tools/_tmp_*
 # Instaladores y ejecutables de escritorio del servidor y del cliente (npm run dist:win)
 dist/
 !.env.example
+
+# Escenas grandes de la paridad de Rapier (se regeneran con tools/rust/escenaRapier.mjs)
+rust/cocora-rapier-paridad/escenas/
+# Módulo WASM del núcleo de Rust (npm run wasm)
+shared/wasm/

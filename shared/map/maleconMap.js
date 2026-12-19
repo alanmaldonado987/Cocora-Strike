@@ -73,6 +73,7 @@ import {
   southLawnCurbPoints,
   worldToCorridorXZ
 } from './maleconSouthLayout.js';
+import { dcos, dsin } from '../detMath.js';
 
 const SQRT1_2 = Math.SQRT1_2;
 
@@ -228,8 +229,8 @@ export function stepCarouselRider(carousel, px, pz, dt) {
   const dx = px - cx;
   const dz = pz - cz;
   const dAngle = carousel.angularSpeed * dt;
-  const cosA = Math.cos(dAngle);
-  const sinA = Math.sin(dAngle);
+  const cosA = dcos(dAngle);
+  const sinA = dsin(dAngle);
   return {
     x: cx + dx * cosA + dz * sinA,
     z: cz - dx * sinA + dz * cosA,

@@ -16,6 +16,7 @@ import { placeCollisionProxy } from '../physics/collisionProxy.js';
 import { WATER_LEVEL } from '../config.js';
 import { footprintHeightRange } from './footprint.js';
 import { CASAS_3D } from './casas3d.data.js';
+import { dcos, dsin } from '../detMath.js';
 
 export const DH_CELL_HP = 100;
 /** Estilo de los vidrios de las ventanas de las casas (los dibuja client/js/world/destructibleHouses.js). */
@@ -189,8 +190,8 @@ export function placeDestructibleHouses(ctx) {
       const r = poi.radius * 0.35 + reach + ring * 6;
       for (let k = 0; k < 16 && !spot; k++) {
         const a = startAng + (k / 16) * Math.PI * 2;
-        const x = poi.x + Math.cos(a) * r;
-        const z = poi.z + Math.sin(a) * r;
+        const x = poi.x + dcos(a) * r;
+        const z = poi.z + dsin(a) * r;
         if (!exclusion.canPlace(x, z, reach)) continue;
         const { lo, hi } = footprintHeightRange(getTerrainHeightAt, x, z, halfX, halfZ);
         if (hi - lo > 3.0 || lo < WATER_LEVEL + 1.2) continue;

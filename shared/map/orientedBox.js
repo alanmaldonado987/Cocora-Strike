@@ -5,6 +5,8 @@
 // largo de su eje largo, y cada tramo lleva su propia AABB, que se pega al modelo con un sobrante de ~10 cm.
 // @ts-check
 
+import { dcos, dsin } from '../detMath.js';
+
 /** Sobrante máximo (m) permitido de cada AABB respecto del rectángulo real. */
 const MAX_OVERHANG = 0.1;
 const MAX_SEGMENTS = 10;
@@ -25,8 +27,8 @@ const MAX_SEGMENTS = 10;
  * @returns {Array<object>} colisionadores creados
  */
 export function addOrientedBox(colliders, cx, cz, halfX, halfZ, yaw, minY, maxY, walkableTop, tag) {
-  const c = Math.cos(yaw);
-  const s = Math.sin(yaw);
+  const c = dcos(yaw);
+  const s = dsin(yaw);
   // Eje largo (dirección unitaria en el mundo) y semilongitudes
   const longIsX = halfX >= halfZ;
   const longHalf = longIsX ? halfX : halfZ;

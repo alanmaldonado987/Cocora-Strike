@@ -10,7 +10,8 @@
 // destructibles de "Modelos 3D/Elementos 3D/Casas 3D" (tools/bake_casas_3d.mjs); y al dejar esas fincas como las
 // únicas casas (sin el pueblo hecho por código, la casa de Salento ni las casas en ruinas); y al plantar los árboles a
 // la cota de su tronco (no flotan en pendiente), apoyar las rocas del cauce en el lecho, dar a los peñascos el contorno
-// de su modelo y colisión a la boca de las cuevas.
+// de su modelo y colisión a la boca de las cuevas; y al pasar shared/ a sin, cos, pow y atan2 propios (shared/detMath.js,
+// iguales en todos los motores y en Rust: docs/MIGRACION_RUST.md, «Fase 1a»), que mueven algunos valores en un ULP.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

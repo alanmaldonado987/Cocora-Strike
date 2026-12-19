@@ -1,0 +1,50 @@
+// El núcleo de Rust compilado a WASM (rust/cocora-wasm, `npm run wasm`) da lo mismo que shared/math.js en Node.
+// Fase 1a de la migración a Rust (docs/MIGRACION_RUST.md). Sin el WASM compilado, las pruebas se saltan.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { createRNG, valueNoise2D, fbm2D } from '../shared/math.js';
+
+const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
+const hayWasm = existsSync(URL_WASM);
+
+/** Carga e inicia el módulo (en Node, la inicialización recibe los bytes del .wasm). */
+async function cargar() {
+  const mod = await import(URL_WASM.href);
+  const { readFile } = await import('node:fs/promises');
+  await mod.default({ module_or_path: await readFile(new URL('../shared/wasm/cocora_wasm_bg.wasm', import.meta.url)) });
+  return mod;
+}
+
+test('cocora-wasm: el generador con semilla da los mismos 1.000 valores que createRNG', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async () => {
+  const w = await cargar();
+  const rust = w.rng_values(42, 1000);
+  const rng = createRNG(42);
+  assert.equal(rust.length, 1000);
+  for (let i = 0; i < 1000; i++) assert.ok(Object.is(rust[i], rng()), `valor ${i}`);
+});
+
+test('cocora-wasm: una rejilla de valueNoise2D de 321 × 321 es igual punto a punto', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  const [x0, z0, step, nx, nz, seed] = [-320, -320, 2, 321, 321, 7];
+  let t0 = performance.now();
+  const rust = w.value_noise_grid(x0, z0, step, nx, nz, seed);
+  const msWasm = performance.now() - t0;
+  t0 = performance.now();
+  const js = new Float64Array(nx * nz);
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) js[iz * nx + ix] = valueNoise2D(x0 + ix * step, z0 + iz * step, seed);
+  const msJs = performance.now() - t0;
+  assert.equal(rust.length, js.length);
+  for (let i = 0; i < js.length; i++) assert.ok(Object.is(rust[i], js[i]), `punto ${i}: ${rust[i]} frente a ${js[i]}`);
+  t.diagnostic(`rejilla ${nx}×${nz}: WASM ${msWasm.toFixed(2)} ms, JS ${msJs.toFixed(2)} ms`);
+});
+
+test('cocora-wasm: cargado dos veces, fbm_2d da siempre lo mismo que fbm2D', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async () => {
+  const a = await cargar();
+  const b = await cargar();
+  const esperado = fbm2D(123.456, -78.9, 1337, 4);
+  for (let i = 0; i < 100; i++) {
+    assert.ok(Object.is(a.fbm_2d(123.456, -78.9, 1337, 4), esperado));
+    assert.ok(Object.is(b.fbm_2d(123.456, -78.9, 1337, 4), esperado));
+  }
+});

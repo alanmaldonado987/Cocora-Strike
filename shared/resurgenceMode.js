@@ -72,7 +72,7 @@ export function resurgenceWinner(score, deaths) {
  * @returns {P}
  */
 export function pickRespawnPoint(points, enemies, allies, hasLos = null) {
-  const d2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+  const d2 = (a, b) => (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z);
   if (!enemies.length) {
     if (!allies.length) return points[0];
     let best = points[0];

@@ -8,6 +8,8 @@
 //   - jugadores en modo diferencial: una máscara de bits dice qué campos cambiaron desde la fila anterior.
 // @ts-check
 
+import { dpow } from './detMath.js';
+
 /** @typedef {{ type: 'i32', scale: number } | { type: 'u8' } | { type: 'u16' } | { type: 'str' } | { type: 'prefixed', prefix: string }} Column */
 
 const I32_SENTINEL = -2147483648;
@@ -204,7 +206,7 @@ export function packDeltaRows(rows, prev, rowIds, columns, strings, escapes, tab
 export function unpackDeltaRows(data, columns, strings, escapes, tableId, getBase) {
   const dv = toDataView(data);
   const n = dv.getUint16(0, true);
-  const full = columns.length >= 32 ? 0xffffffff : (2 ** columns.length) - 1;
+  const full = columns.length >= 32 ? 0xffffffff : dpow(2, columns.length) - 1;
   const rows = new Array(n);
   const rowIds = new Array(n);
   let o = 2;

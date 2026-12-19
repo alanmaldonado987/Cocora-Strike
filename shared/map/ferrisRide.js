@@ -7,6 +7,8 @@
 // que dependen solo del reloj de atracciones (ride.since), como el puente levadizo. Sin dependencias: lo usa también el
 // paso de física (playerController.js).
 
+import { dcos, dsin } from '../detMath.js';
+
 /** Cuánto (m) sube la rueda entera: con el GLB tal cual, las cabinas de abajo atravesaban la losa de embarque. */
 export const FERRIS_LIFT = 0.8;
 /** Altura (m) de los pies del pasajero sobre floorY: encima del marco del piso de la cabina. */
@@ -58,11 +60,11 @@ const mix = (a, b, u) => a + (b - a) * u;
 export function getFerrisCabinPose(ferris, cabinIndex, elapsedSec) {
   const cabin = ferris.cabins[cabinIndex - 1] || ferris.cabins[0];
   const theta = cabin.angle0 + elapsedSec * ferris.angularSpeed;
-  const lx = Math.cos(theta) * ferris.radius;
-  const ly = Math.sin(theta) * ferris.radius;
+  const lx = dcos(theta) * ferris.radius;
+  const ly = dsin(theta) * ferris.radius;
   const lz = cabin.localZ || 0;
-  const c = Math.cos(ferris.corridorRotY);
-  const s = Math.sin(ferris.corridorRotY);
+  const c = dcos(ferris.corridorRotY);
+  const s = dsin(ferris.corridorRotY);
   const wy = ferris.pivotWorld[1] + ly;
   const floorY = wy + ferris.cabinFloorOffsetY;
   return {
@@ -88,15 +90,15 @@ export function ferrisCabinBoardable(ferris, cabinIndex, elapsedSec) {
 
 /** Del marco de la cabina al mundo (x, z). */
 export function ferrisLocalToWorld(ferris, pose, lx, lz) {
-  const c = Math.cos(ferris.corridorRotY);
-  const s = Math.sin(ferris.corridorRotY);
+  const c = dcos(ferris.corridorRotY);
+  const s = dsin(ferris.corridorRotY);
   return { x: pose.x + lx * c + lz * s, z: pose.z - lx * s + lz * c };
 }
 
 /** Del mundo (x, z) al marco de la cabina. */
 export function ferrisWorldToLocal(ferris, pose, x, z) {
-  const c = Math.cos(ferris.corridorRotY);
-  const s = Math.sin(ferris.corridorRotY);
+  const c = dcos(ferris.corridorRotY);
+  const s = dsin(ferris.corridorRotY);
   const dx = x - pose.x;
   const dz = z - pose.z;
   return { lx: dx * c - dz * s, lz: dx * s + dz * c };
@@ -113,8 +115,8 @@ export function ferrisDoorInReach(ferris, pose, x, z) {
  * @param {any} ferris
  */
 export function ferrisPlatformStrips(ferris) {
-  const c = Math.cos(ferris.corridorRotY);
-  const s = Math.sin(ferris.corridorRotY);
+  const c = dcos(ferris.corridorRotY);
+  const s = dsin(ferris.corridorRotY);
   const { halfX, halfZ } = FERRIS_PLATFORM;
   const corners = [[-halfX, -halfZ], [halfX, -halfZ], [halfX, halfZ], [-halfX, halfZ]].map(([a, b]) => [a * c + b * s, -a * s + b * c]);
   const zs = corners.map((k) => k[1]);
@@ -251,8 +253,8 @@ export function ferrisRiderWorld(ferris, ride, clock) {
 export function stepFerrisRider(ride, wishX, wishZ, toggleSeat, dt, rotY) {
   const R = FERRIS_RIDE;
   if (toggleSeat) ride.seated = !ride.seated;
-  const c = Math.cos(rotY);
-  const s = Math.sin(rotY);
+  const c = dcos(rotY);
+  const s = dsin(rotY);
   const x0 = ride.lx;
   const z0 = ride.lz;
   if (ride.seated) {

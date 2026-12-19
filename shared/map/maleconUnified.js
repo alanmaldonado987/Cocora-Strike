@@ -23,6 +23,7 @@ import { MALECON_DATA } from './maleconData.data.js';
 import { MALECON_EXTRA_COLLIDERS } from './maleconExtraColliders.data.js';
 import { SOUTH_PLAZA, corridorToWorldXZ, sampleRoadProfileCz, southCanalInland, southIndustrialBlocked, southIndustrialColliders, groveTreeRadius, southIndustrialLoot, waterCurrentSpeed } from './maleconSouthLayout.js';
 import { SKATEPARK_DECK_Y, skateparkHeightAt, skateparkRaisedCells } from './skatepark.js';
+import { datan2, dcos, dsin } from '../detMath.js';
 
 const SQRT1_2 = Math.SQRT1_2;
 export const UNIFIED_MALECON_ID = 'malecon_rio';
@@ -176,12 +177,12 @@ export function urbanEdgeLayout(U) {
       const dz = z - g.cz;
       // (fuera de su caja, ni se calcula el borde deformado)
       if (Math.abs(dx) > g.r * 1.4 || Math.abs(dz) > g.r * 1.4) return false;
-      const a = Math.atan2(dz, dx);
-      const rr = g.r * (1 + 0.22 * Math.sin(3 * a + g.p1) + 0.12 * Math.sin(5 * a + g.p2));
+      const a = datan2(dz, dx);
+      const rr = g.r * (1 + 0.22 * dsin(3 * a + g.p1) + 0.12 * dsin(5 * a + g.p2));
       if (Math.hypot(dx, dz) > rr) return false;
       if (g.hole) {
-        const hx = g.cx + Math.cos(g.hole.a) * g.r * g.hole.d;
-        const hz = g.cz + Math.sin(g.hole.a) * g.r * g.hole.d;
+        const hx = g.cx + dcos(g.hole.a) * g.r * g.hole.d;
+        const hz = g.cz + dsin(g.hole.a) * g.r * g.hole.d;
         if (Math.hypot(x - hx, z - hz) < g.hole.r) return false;
       }
       return true;
@@ -209,8 +210,8 @@ export function urbanEdgeLayout(U) {
     for (let k = 0, tries = 0; k < want && tries < want * 12; tries++) {
       const a = rnd() * Math.PI * 2;
       const d = Math.sqrt(rnd()) * g.r * 1.35;
-      const jx = g.cx + Math.cos(a) * d;
-      const jz = g.cz + Math.sin(a) * d;
+      const jx = g.cx + dcos(a) * d;
+      const jz = g.cz + dsin(a) * d;
       if (jz < U.fenceCz + 4 || jz > top || jx < U.span[0] + 12 || jx > U.span[1]) continue;
       // pasos peatonales (o la vía de entrada, que va hasta el fondo)
       if (U.gates.some((gt) => Math.abs(jx - gt) < U.gateHalf + 2.5 && (U.roadGate || jz < 80))) continue;
@@ -519,8 +520,8 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
   }
   // Choques que tapan las vías en los extremos: postes a lo largo de cada vehículo (y del ala del avión)
   for (const p of roadblockLayout()) {
-    const ax = Math.cos(p.yaw);
-    const az = Math.sin(p.yaw);
+    const ax = dcos(p.yaw);
+    const az = dsin(p.yaw);
     const post = (cx, cz, half, top) => {
       const [x, z] = c2w(cx, cz);
       colliders.adopt({ type: 'box', minX: x - half, maxX: x + half, minY: 0, maxY: top, minZ: z - half, maxZ: z + half, walkableTop: false, tag: 'malecon_static', enabled: true, meta: null });
@@ -632,8 +633,8 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
     }
     const inGrove = (cx, cz) =>
       groves.some((g) => {
-        const a = Math.atan2(cz - g.cz, cx - g.cx);
-        return Math.hypot(cx - g.cx, cz - g.cz) < g.r * (1 + 0.24 * Math.sin(3 * a + g.p) + 0.1 * Math.sin(5 * a + g.p * 2));
+        const a = datan2(cz - g.cz, cx - g.cx);
+        return Math.hypot(cx - g.cx, cz - g.cz) < g.r * (1 + 0.24 * dsin(3 * a + g.p) + 0.1 * dsin(5 * a + g.p * 2));
       });
     const added = [];
     // Tresbolillo (columnas corridas media celda) con desorden: ni cuadrícula ni filas rectas
@@ -643,8 +644,8 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
         const jx = cx + (rnd() - 0.5) * 4.8;
         const jz = cz + (rnd() - 0.5) * 4.8;
         // franja junto al límite (borde irregular hacia adentro, algunos claros) o un bosquecito del prado
-        const edge = depth * (0.55 + 0.3 * Math.sin(jx * 0.031) + 0.15 * Math.sin(jx * 0.11 + 1.7));
-        const band = bounds.czCity - jz <= edge && Math.sin(jx * 0.07) * Math.sin(jz * 0.09) <= 0.72;
+        const edge = depth * (0.55 + 0.3 * dsin(jx * 0.031) + 0.15 * dsin(jx * 0.11 + 1.7));
+        const band = bounds.czCity - jz <= edge && dsin(jx * 0.07) * dsin(jz * 0.09) <= 0.72;
         if (!band && !inGrove(jx, jz)) continue;
         if (jx > sb - 100 && jz < 135) continue; // vías y parqueadero del extremo Sur
         // ni dentro del parque de diversiones (su piso no tiene colisiones): llega hasta cx ~105 del corredor
@@ -752,7 +753,7 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
     if (seg.mirror) {
       for (const v of vs) {
         if (typeof v.heading !== 'number') continue;
-        const along = (Math.sin(v.heading) + Math.cos(v.heading)) * SQRT1_2;
+        const along = (dsin(v.heading) + dcos(v.heading)) * SQRT1_2;
         if (Math.abs(along) > 0.9) v.heading = Number((v.heading + Math.PI).toFixed(4));
       }
     }

@@ -30,6 +30,7 @@ import {
   escapeMap,
   columnsFor
 } from './snapshotBinary.js';
+import { dpow } from './detMath.js';
 
 /**
  * Fotograma clave: reenvía todo cada 10 s, solo como red de seguridad. WebSocket no pierde ni desordena mensajes, y quien
@@ -56,7 +57,7 @@ export const PLAYER_COLD_FIELDS = Object.freeze([
   'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd', 'downed'
 ]);
 /** Campos fríos que son objetos: se comparan por su JSON y, si no cambian, el cliente conserva el mismo objeto. */
-const COLD_ALL = 2 ** PLAYER_COLD_FIELDS.length - 1;
+const COLD_ALL = dpow(2, PLAYER_COLD_FIELDS.length) - 1;
 /**
  * Lo que solo le importa a su dueño (no viaja a los demás): va aparte en S2C.SELF_STATE, solo al cambiar, y el
  * decodificador lo junta con su fila (WorldTickDecoder.setSelf).

@@ -16,6 +16,7 @@ import { VEHICLE_TYPES } from '../vehicles.js';
 import { PLAYER_INPUT_BUTTONS, WORLD_HALF, WATER_LEVEL } from '../config.js';
 import { getWaterDepthAt } from './collision.js';
 import { pushBodyOut } from './bodyPush.js';
+import { dcos, dsin } from '../detMath.js';
 
 const G = 9.8;
 const STEP_UP = 0.45;
@@ -78,8 +79,8 @@ export function stepHelicopter(veh, input, dt, map, ev) {
   }
 
   // --- Horizontal en ejes del helicóptero: avance (vf) y lateral (vl, a la izquierda)
-  let fx = Math.sin(veh.heading);
-  let fz = Math.cos(veh.heading);
+  let fx = dsin(veh.heading);
+  let fz = dcos(veh.heading);
   let vf = veh.vx * fx + veh.vz * fz;
   let vl = veh.vx * fz - veh.vz * fx;
   if (flying && !veh.onGround) {
@@ -103,8 +104,8 @@ export function stepHelicopter(veh, input, dt, map, ev) {
   const wantYaw = flying && !veh.onGround ? -turn * f.yawRate : 0;
   veh.yawRate = approach(veh.yawRate, wantYaw, YAW_ACCEL * dt);
   veh.heading += veh.yawRate * dt;
-  fx = Math.sin(veh.heading);
-  fz = Math.cos(veh.heading);
+  fx = dsin(veh.heading);
+  fz = dcos(veh.heading);
   veh.vx = fx * vf + fz * vl;
   veh.vz = fz * vf - fx * vl;
   veh.speed = vf;

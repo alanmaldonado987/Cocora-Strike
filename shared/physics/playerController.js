@@ -72,6 +72,7 @@ function swimClimbObstacleTop(map, x0, z0, x1, z1, minY, maxY) {
 const _flowOut = { x: 0, z: 0 };
 import { stepVehicle, createVehicleEvents, resetVehicleEvents } from './vehicleController.js';
 import { VEHICLE_TYPES, seatWorldPos, SEATED_FEET_BELOW_SEAT } from '../vehicles.js';
+import { dcos, dsin } from '../detMath.js';
 
 /**
  * Amortiguación exponencial independiente de los FPS.
@@ -770,7 +771,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       PARACHUTE_CONFIG
     );
     if (state.state === PLAYER_STATE.SKYDIVING && wishLen > 0) {
-      const fwdAlign = wishX * Math.sin(state.yaw || 0) + wishZ * Math.cos(state.yaw || 0);
+      const fwdAlign = wishX * dsin(state.yaw || 0) + wishZ * dcos(state.yaw || 0);
       if (fwdAlign > 0.2 && state.pitch < 0.05) {
         // Impulsar con W hacia adelante/abajo refuerza la velocidad de picada
         const wBoost = 1.4 * fwdAlign * Math.min(1, (-state.pitch + 0.15) / 0.55);
@@ -804,11 +805,11 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       // Sin pulsar teclas: planea suavemente hacia la dirección donde mira la cámara (menos avance si cae en picada)
       const autoRatio =
         state.state === PLAYER_STATE.SKYDIVING
-          ? (PARACHUTE_CONFIG.freefallAutoGlideRatio ?? 0.38) * Math.max(0.16, Math.cos(state.pitch || 0))
+          ? (PARACHUTE_CONFIG.freefallAutoGlideRatio ?? 0.38) * Math.max(0.16, dcos(state.pitch || 0))
           : (PARACHUTE_CONFIG.canopyAutoGlideRatio ?? 0.25);
       const autoSpeed = baseHSpeed * autoRatio;
-      targetAirVx = Math.sin(state.yaw || 0) * autoSpeed + state.airMomentumX;
-      targetAirVz = Math.cos(state.yaw || 0) * autoSpeed + state.airMomentumZ;
+      targetAirVx = dsin(state.yaw || 0) * autoSpeed + state.airMomentumX;
+      targetAirVz = dcos(state.yaw || 0) * autoSpeed + state.airMomentumZ;
     }
     const airVx = dampScalar(state.vx || 0, targetAirVx, 10.0, dt);
     const airVz = dampScalar(state.vz || 0, targetAirVz, 10.0, dt);
@@ -1033,8 +1034,8 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
   // Activación de slide en carrera o alternancia de postura agachada
   if (state.onGround && !state.isVaulting) {
     const curHorizSpeed = Math.hypot(state.vx, state.vz);
-    const fwdX = Math.sin(state.yaw);
-    const fwdZ = Math.cos(state.yaw);
+    const fwdX = dsin(state.yaw);
+    const fwdZ = dcos(state.yaw);
     const velDirX = curHorizSpeed > 0.1 ? state.vx / curHorizSpeed : fwdX;
     const velDirZ = curHorizSpeed > 0.1 ? state.vz / curHorizSpeed : fwdZ;
     const forwardAlign = velDirX * fwdX + velDirZ * fwdZ;
@@ -1112,8 +1113,8 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
   // Activación de salto (suelo + coyote time + jump buffer) / vaulting / paracaídas en altura
   const canCoyoteOrGroundJump = state.onGround || state.coyoteTimer > 0;
   if (!state.isVaulting && state.jumpBufferTimer > 0 && canCoyoteOrGroundJump) {
-    const fwdX = Math.sin(state.yaw);
-    const fwdZ = Math.cos(state.yaw);
+    const fwdX = dsin(state.yaw);
+    const fwdZ = dcos(state.yaw);
     const pressingForward = wishX * fwdX + wishZ * fwdZ > 0.45;
     const vaultTarget =
       state.onGround && pressingForward
@@ -1193,7 +1194,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
     state.x = state.vaultStartX + (state.vaultEndX - state.vaultStartX) * smoothT;
     state.z = state.vaultStartZ + (state.vaultEndZ - state.vaultStartZ) * smoothT;
     const baseLinearY = state.vaultStartY + (state.vaultEndY - state.vaultStartY) * smoothT;
-    const arcLift = Math.sin(vt * Math.PI) * Math.max(0.35, state.vaultApexY - baseLinearY);
+    const arcLift = dsin(vt * Math.PI) * Math.max(0.35, state.vaultApexY - baseLinearY);
     state.y = baseLinearY + arcLift;
     state.vy = 0;
     state.vx = (state.x - prevX) / dt;

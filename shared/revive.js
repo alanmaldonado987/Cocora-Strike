@@ -5,6 +5,8 @@
 // compensación de latencia): lo que se ve es donde se le puede dar.
 // @ts-check
 
+import { dcos, dsin } from './detMath.js';
+
 /**
  * Con el pecho del caído a más de REVIVE_SHIFT_FROM m de la raíz de quien reanima (hasta ahí la mano llega inclinándose;
  * medido en el arnés, reviveTpSeq: llega a ~1.0 m y no a 1.37 m), el cuerpo se acerca lo que falte, como mucho
@@ -40,8 +42,8 @@ export function reviveShiftFor(dist, from = REVIVE_SHIFT_FROM, max = REVIVE_SHIF
  * @param {{ x: number, z: number }} out
  */
 export function reviveChestXZ(pos, yaw, out) {
-  const s = Math.sin(yaw || 0);
-  const c = Math.cos(yaw || 0);
+  const s = dsin(yaw || 0);
+  const c = dcos(yaw || 0);
   out.x = pos.x + REVIVE_CHEST_LOCAL.x * c + REVIVE_CHEST_LOCAL.z * s;
   out.z = pos.z - REVIVE_CHEST_LOCAL.x * s + REVIVE_CHEST_LOCAL.z * c;
   return out;

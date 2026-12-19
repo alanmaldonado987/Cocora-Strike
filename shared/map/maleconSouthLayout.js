@@ -15,6 +15,8 @@
 //   calzada | separador | Franja 1: andén de adoquín + farolas | ciclorruta gris | Franja 3: paseo de adoquín +
 //   franja verde con bancas y árboles bajos | Franja 4: sendero junto a la baranda con pendones de Barranquilla | río
 
+import { datan2, dcos, dpow, dsin } from '../detMath.js';
+
 const SQRT1_2 = Math.SQRT1_2;
 
 /** Desde aquí el malecón tiene el ancho completo (todo el sector sur). Se conserva por compatibilidad. */
@@ -143,7 +145,7 @@ export function southForkFillet() {
   const dir = unit(d1[0] + d2[0], d1[1] + d2[1]);
   const half = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))) / 2;
   const r = FORK_FILLET_R;
-  const dc = r / Math.sin(half);
+  const dc = r / dsin(half);
   const dt = r / Math.tan(half);
   _fillet = {
     tip,
@@ -198,7 +200,7 @@ function wornShore(pts, { amp = 2.4, maxCx = Infinity, offOnly = false } = {}) {
     for (let i = 1; i < n; i++) {
       const t = i / n;
       const u = s + len * t;
-      const d = amp * Math.min(1, 3 * Math.sin(Math.PI * t)) * (0.62 * Math.sin(u / 5.3 + 1.1) + 0.38 * Math.sin(u / 2.9 + 4.2));
+      const d = amp * Math.min(1, 3 * dsin(Math.PI * t)) * (0.62 * dsin(u / 5.3 + 1.1) + 0.38 * dsin(u / 2.9 + 4.2));
       const nx = offOnly ? 0 : -dy / len;
       const ny = offOnly ? 1 : dx / len;
       out.push([Number((a[0] + dx * t + nx * d).toFixed(2)), Number((a[1] + dy * t + ny * d).toFixed(2))]);
@@ -510,7 +512,7 @@ function bankWear(c, side, off) {
   const fork = c.id === 'batiente' ? 1 : smoothStep(FORK_CALM[1] * 0.5, FORK_CALM[1] * 1.4, Math.abs(off - FORK_CALM[0]));
   const p = (c.id.length * 1.7 + (side > 0 ? 2.4 : 0)) % 6.28;
   const k = c.halfWater / 25;
-  return calm * fork * k * (2.5 * Math.sin(off / 10.3 + p) + 1.5 * Math.sin(off / 4.7 + p * 2.3) + 0.5 * Math.sin(off / 2.6 + p * 3.1));
+  return calm * fork * k * (2.5 * dsin(off / 10.3 + p) + 1.5 * dsin(off / 4.7 + p * 2.3) + 0.5 * dsin(off / 2.6 + p * 3.1));
 }
 
 /**
@@ -671,14 +673,14 @@ export function southWidenFactor() {
 export function southCycleBulge(cx) {
   const d = Math.abs(cx - CALLE72_CENTER_CX);
   if (d >= CYCLE_BULGE_HALF) return 0;
-  return CYCLE_BULGE * 0.5 * (1 + Math.cos((Math.PI * d) / CYCLE_BULGE_HALF));
+  return CYCLE_BULGE * 0.5 * (1 + dcos((Math.PI * d) / CYCLE_BULGE_HALF));
 }
 
 /** Cuánto se abre el malecón hacia el río alrededor de la rotonda de la Aleta del Tiburón (0 lejos de ella). */
 export function southAletaBump(cx) {
   const d = Math.abs(cx - ALETA.cx);
   if (d >= ALETA.bumpHalf) return 0;
-  return ALETA.bump * 0.5 * (1 + Math.cos((Math.PI * d) / ALETA.bumpHalf));
+  return ALETA.bump * 0.5 * (1 + dcos((Math.PI * d) / ALETA.bumpHalf));
 }
 
 /**
@@ -873,9 +875,9 @@ export function nearBasculeCabin(cab, x, z, reach = BASCULE_OPERATE_REACH) {
 export function calle72Frame(profile) {
   const cx0 = CALLE72_CENTER_CX;
   const cz0 = sampleRoadProfileCz(profile, cx0);
-  const slope = Math.atan2(sampleRoadProfileCz(profile, cx0 + 20) - sampleRoadProfileCz(profile, cx0 - 20), 40);
-  const cos = Math.cos(slope);
-  const sin = Math.sin(slope);
+  const slope = datan2(sampleRoadProfileCz(profile, cx0 + 20) - sampleRoadProfileCz(profile, cx0 - 20), 40);
+  const cos = dcos(slope);
+  const sin = dsin(slope);
   return {
     cx0,
     cz0,
@@ -940,7 +942,7 @@ export function createSouthContext(profile) {
       if (d <= ALETA.plazaR) return 'plaza';
       if (d <= ALETA.ringOuterR) return 'ring';
       if (d <= ALETA.walkOuterR) {
-        return isAletaRoadMouth(Math.atan2(cz - acz, cx - acx)) ? 'ring' : 'walk';
+        return isAletaRoadMouth(datan2(cz - acz, cx - acx)) ? 'ring' : 'walk';
       }
       return null;
     },
@@ -1026,7 +1028,7 @@ export function southPromenadeFurniture(profile) {
   const yawAt = (cx) => {
     const [x0, z0] = corridorToWorldXZ(cx - 1, sampleRoadProfileCz(profile, cx - 1));
     const [x1, z1] = corridorToWorldXZ(cx + 1, sampleRoadProfileCz(profile, cx + 1));
-    return Math.atan2(x1 - x0, z1 - z0);
+    return datan2(x1 - x0, z1 - z0);
   };
   // Sin mobiliario sobre los caños ni al sur del final del malecón
   // (ni sobre el caminito de la cabaña)
@@ -1098,7 +1100,7 @@ export function southPromenadeFurniture(profile) {
   const rnd = lcg(0x4c6f6d61);
   for (let i = 0; i < 1300 && lotTrees.length < 240; i++) {
     const cx = -275 + rnd() * 850;
-    const off = 14 + Math.pow(rnd(), 1.4) * 160;
+    const off = 14 + dpow(rnd(), 1.4) * 160;
     const rCz = sampleRoadProfileCz(profile, cx);
     const cz = rCz + off;
     if (treeBlocked(cx, off, 4)) continue;
@@ -1130,7 +1132,7 @@ export function southPromenadeFurniture(profile) {
       // Tresbolillo: cada columna corrida media celda, y desorden de ±30 % de la celda
       for (let b = -grove.ro + (gc % 2) * step * 0.5; b <= grove.ro; b += step) {
         g++;
-        if ((a / grove.rx) ** 2 + (b / grove.ro) ** 2 > 1) continue;
+        if ((a / grove.rx) * (a / grove.rx) + (b / grove.ro) * (b / grove.ro) > 1) continue;
         const cx = grove.cx + a + (((g * 37) % 11) - 5) * step * 0.06;
         const off = grove.off + b + (((g * 53) % 11) - 5) * step * 0.06;
         if (treeBlocked(cx, off, 1.4)) continue;
@@ -1234,7 +1236,7 @@ export function southPromenadeFurniture(profile) {
       if (edge === null) continue;
       // Borde interior orgánico del bosque: siempre al este (más negativo en off) del sendero diagonal riverRoad
       const trailOff = -12.5 - ((cx + 181) / (-342 + 181)) * 95.5;
-      const forestStart = trailOff - 8.5 + Math.sin(cx * 0.11) * 3.2;
+      const forestStart = trailOff - 8.5 + dsin(cx * 0.11) * 3.2;
       for (let off = forestStart - (rc % 2) * 3.2; off >= edge + 5.5; off -= 6.4) {
         rs++;
         const jx = cx + (((rs * 37) % 11) - 5) * 0.36;
@@ -1372,7 +1374,7 @@ export function southWestFenceSegments(profile) {
     const off = SOUTH_BANDS.westWalkOuter;
     const [x0, z0] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
     const [x1, z1] = corridorToWorldXZ(cx + span, sampleRoadProfileCz(profile, cx + span) + off);
-    out.push({ x0, z0, x1, z1, wx: (x0 + x1) * 0.5, wz: (z0 + z1) * 0.5, yaw: Math.atan2(x1 - x0, z1 - z0) + Math.PI * 0.5 });
+    out.push({ x0, z0, x1, z1, wx: (x0 + x1) * 0.5, wz: (z0 + z1) * 0.5, yaw: datan2(x1 - x0, z1 - z0) + Math.PI * 0.5 });
   }
   return out;
 }
@@ -1448,16 +1450,16 @@ export function aletaPlazaProps(profile) {
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
     // Sin árboles pegados a las patas del arco (transversales a la avenida)
-    if (Math.abs(Math.sin(a)) > 0.92) continue;
+    if (Math.abs(dsin(a)) > 0.92) continue;
     // Ubicados sobre la franja verde perimetral (r = 16.4 m) para dejar despejados los 12 pétalos rojo/blanco exteriores
-    const [x, z] = corridorToWorldXZ(acx + Math.cos(a) * 16.4, acz + Math.sin(a) * 16.4);
+    const [x, z] = corridorToWorldXZ(acx + dcos(a) * 16.4, acz + dsin(a) * 16.4);
     trees.push({ x, z, scale: 0.85 + (i % 3) * 0.08 });
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const [x, z] = corridorToWorldXZ(acx + Math.cos(a) * 13.2, acz + Math.sin(a) * 13.2);
+    const [x, z] = corridorToWorldXZ(acx + dcos(a) * 13.2, acz + dsin(a) * 13.2);
     const [cx0, cz0] = corridorToWorldXZ(acx, acz);
-    benches.push({ x, z, yaw: Math.atan2(cx0 - x, cz0 - z) + Math.PI * 0.5 });
+    benches.push({ x, z, yaw: datan2(cx0 - x, cz0 - z) + Math.PI * 0.5 });
   }
   return { trees, benches };
 }
@@ -1693,10 +1695,10 @@ export function southParkingStallPose(profile, stallIdx) {
   const off = P.startOff + uy * s + ny * d;
   const [x, z] = corridorToWorldXZ(cx, sampleRoadProfileCz(profile, cx) + off);
   const [x2, z2] = corridorToWorldXZ(
-    cx + (ux * Math.cos(P.angleRad) + nx * Math.sin(P.angleRad)),
-    sampleRoadProfileCz(profile, cx) + off + (uy * Math.cos(P.angleRad) + ny * Math.sin(P.angleRad))
+    cx + (ux * dcos(P.angleRad) + nx * dsin(P.angleRad)),
+    sampleRoadProfileCz(profile, cx) + off + (uy * dcos(P.angleRad) + ny * dsin(P.angleRad))
   );
-  return { cx, off, x, z, heading: Math.atan2(x2 - x, z2 - z) };
+  return { cx, off, x, z, heading: datan2(x2 - x, z2 - z) };
 }
 
 /** ¿(cx, off) cae sobre la plazoleta del caño, sus pérgolas, mirador o caseta blanca? (para despejar árboles de monte) */
@@ -2059,8 +2061,8 @@ export function southPlazaColliders(profile) {
   }
   // Columnas metálicas de las 2 pérgolas en V y caseta blanca junto al parqueadero de la Aleta (SOUTH_CANO_PLAZA)
   for (const pg of SOUTH_CANO_PLAZA.pergolas) {
-    const ca = Math.cos(pg.yaw);
-    const sa = Math.sin(pg.yaw);
+    const ca = dcos(pg.yaw);
+    const sa = dsin(pg.yaw);
     const hl = pg.len * 0.5 - 0.5;
     const hw = pg.wid * 0.5 - 0.35;
     for (const u of [-hl, 0, hl]) {
@@ -2160,11 +2162,11 @@ export function southCoasterPath(c, n = 96) {
   for (let i = 0; i < n; i++) {
     const t = (i / n) * Math.PI * 2;
     // Óvalo redondeado (superelipse) con dos lomas y una caída
-    const ct = Math.cos(t);
-    const st = Math.sin(t);
-    const x = Math.sign(ct) * Math.abs(ct) ** 0.6 * c.hx;
-    const z = Math.sign(st) * Math.abs(st) ** 0.6 * c.ho;
-    const hill = 0.5 + 0.5 * Math.cos(2 * t) * Math.cos(t * 1 + 0.6);
+    const ct = dcos(t);
+    const st = dsin(t);
+    const x = Math.sign(ct) * dpow(Math.abs(ct), 0.6) * c.hx;
+    const z = Math.sign(st) * dpow(Math.abs(st), 0.6) * c.ho;
+    const hill = 0.5 + 0.5 * dcos(2 * t) * dcos(t * 1 + 0.6);
     const y = 1.6 + (c.top - 1.6) * Math.max(0, Math.min(1, hill)) * (st > -0.85 ? 1 : 0.25);
     pts.push([c.cx + x, c.off + z, y]);
   }
@@ -2328,7 +2330,7 @@ export function staggeredTreeFlat(flat) {
   const out = Array.from(flat);
   const S = Math.SQRT1_2;
   for (let i = 0; i * 4 + 3 < out.length; i++) {
-    const h = Math.sin(i * 12.9898 + out[i * 4] * 0.071 + out[i * 4 + 2] * 0.113) * 43758.5453;
+    const h = dsin(i * 12.9898 + out[i * 4] * 0.071 + out[i * 4 + 2] * 0.113) * 43758.5453;
     const r = h - Math.floor(h);
     const across = (i % 2 ? 1 : -1) * (0.7 + r * 0.6); // a lo ancho: (-1, 0, 1)/√2
     const along = (r - 0.5) * 1.6; // a lo largo: (1, 0, 1)/√2
@@ -2350,9 +2352,9 @@ export function aletaLegPosts(profile) {
   const [acx, acz] = aletaCenter(profile);
   const d0 = sampleRoadProfileCz(profile, acx - 2);
   const d1 = sampleRoadProfileCz(profile, acx + 2);
-  const ang = Math.atan2(d1 - d0, 4); // giro de la avenida respecto al corredor
-  const ca = Math.cos(ang);
-  const sa = Math.sin(ang);
+  const ang = datan2(d1 - d0, 4); // giro de la avenida respecto al corredor
+  const ca = dcos(ang);
+  const sa = dsin(ang);
   const out = [];
   const legs = [
     { x0: -14.5, x1: -8.4, top: 40 },

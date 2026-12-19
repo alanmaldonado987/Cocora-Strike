@@ -1,0 +1,34 @@
+//! Funciones del núcleo de Rust para JavaScript (`shared/wasm/cocora_wasm.js`, generado con `npm run wasm`).
+//!
+//! Cada una da lo mismo que su original de `shared/math.js`, bit a bit (prueba: `test/cocoraWasm.test.js`).
+
+use cocora_math::{noise, Mulberry32};
+use wasm_bindgen::prelude::*;
+
+/// Los `n` primeros valores de `createRNG(seed)`.
+#[wasm_bindgen]
+pub fn rng_values(seed: u32, n: u32) -> Vec<f64> {
+    let mut rng = Mulberry32::new(seed);
+    (0..n).map(|_| rng.next_f64()).collect()
+}
+
+/// `fbm2D(x, z, seed, octaves)`
+#[wasm_bindgen]
+pub fn fbm_2d(x: f64, z: f64, seed: f64, octaves: u32) -> f64 {
+    noise::fbm_2d(x, z, seed, octaves)
+}
+
+/// `valueNoise2D` en una rejilla de `nx × nz` puntos desde `(x0, z0)` cada `step` metros, por filas en Z. Una sola
+/// llamada para toda la rejilla: así se mide el costo de cruzar entre JavaScript y WASM.
+#[wasm_bindgen]
+pub fn value_noise_grid(x0: f64, z0: f64, step: f64, nx: u32, nz: u32, seed: f64) -> Vec<f64> {
+    let mut out = Vec::with_capacity(nx as usize * nz as usize);
+    for iz in 0..nz {
+        for ix in 0..nx {
+            let x = x0 + f64::from(ix) * step;
+            let z = z0 + f64::from(iz) * step;
+            out.push(noise::value_noise_2d(x, z, seed));
+        }
+    }
+    out
+}

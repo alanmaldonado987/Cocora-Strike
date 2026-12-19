@@ -8,6 +8,11 @@
 ///
 /// En JavaScript se calcula con enteros de 32 bits (`Math.imul`, `>>>`, `| 0`); aquí, con `u32` y aritmética que da la
 /// vuelta (`wrapping_*`), que es lo mismo módulo 2^32.
+pub mod geom;
+pub mod grid;
+pub mod js;
+pub mod noise;
+
 #[derive(Clone, Debug)]
 pub struct Mulberry32 {
     state: u32,

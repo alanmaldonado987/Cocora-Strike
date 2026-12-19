@@ -17,6 +17,7 @@ import {
   WORLD_HALF,
   WORLD_SIZE
 } from '../config.js';
+import { datan2, dcos, dpow, dsin } from '../detMath.js';
 
 /**
  * Naturaleza orgánica (palmas, cafetos, arbustos, rocas), obstáculos tácticos de cobertura y fauna.
@@ -52,7 +53,7 @@ export function trunkBaseY(heightAt, t, gy) {
   let y = Math.min(gy, heightAt(t.x, t.z));
   for (let i = 0; i < TRUNK_BASE_SAMPLES; i++) {
     const a = (i / TRUNK_BASE_SAMPLES) * Math.PI * 2;
-    y = Math.min(y, heightAt(t.x + Math.sin(a) * t.r, t.z + Math.cos(a) * t.r));
+    y = Math.min(y, heightAt(t.x + dsin(a) * t.r, t.z + dcos(a) * t.r));
   }
   return y;
 }
@@ -123,8 +124,8 @@ export function buildProps(ctx) {
   for (let i = 0; i < 10; i++) {
     const ang = (i / 10) * Math.PI * 2 + (rng() - 0.5) * 0.28;
     const rr = craterInnerR + 1.4 + rng() * 1.6;
-    const rx = craterX + Math.cos(ang) * rr;
-    const rz = craterZ + Math.sin(ang) * rr;
+    const rx = craterX + dcos(ang) * rr;
+    const rz = craterZ + dsin(ang) * rr;
     const ry = getTerrainHeightAt(rx, rz);
     const sz = 1.05 + rng() * 0.85;
     const csx = sz * (0.9 + rng() * 0.22);
@@ -199,7 +200,7 @@ export function buildProps(ctx) {
     if (Math.abs(rx) > WORLD_HALF - 16) continue;
     const ry = getTerrainHeightAt(rx, rzSafe(wz));
     if (ry < WATER_LEVEL - 0.15 || getSlopeAt(rx, wz) > 0.72) continue;
-    const sz = 0.68 + Math.pow(rng(), 1.3) * 1.65;
+    const sz = 0.68 + dpow(rng(), 1.3) * 1.65;
     if (!exclusion.canPlace(rx, wz, sz * 0.5 + 0.55)) continue;
     exclusion.register(rx, wz, sz * 0.45 + 0.35);
     const bsx = sz * (0.92 + rng() * 0.28);
@@ -237,7 +238,7 @@ export function buildProps(ctx) {
     const dirZ = (bz - az) / segLen;
     const perpX = -dirZ;
     const perpZ = dirX;
-    const fenceRotY = Math.atan2(dirX, dirZ) + Math.PI * 0.5;
+    const fenceRotY = datan2(dirX, dirZ) + Math.PI * 0.5;
     for (let d = 10; d < segLen - 10; d += 14.5) {
       const side = (Math.floor(d / 14) % 2 === 0) ? 1 : -1;
       const fx = ax + dirX * d + perpX * (side * 4.7);
@@ -272,8 +273,8 @@ export function buildProps(ctx) {
     const hub = i < 900 ? tacticalHubs[i % tacticalHubs.length] : null;
     const ang = rng() * Math.PI * 2;
     const dist = hub ? 14 + rng() * hub.r : 0;
-    const wx = hub ? hub.x + Math.cos(ang) * dist : (rng() - 0.5) * (WORLD_SIZE - 60);
-    const wz = hub ? hub.z + Math.sin(ang) * dist : (rng() - 0.5) * (WORLD_SIZE - 60);
+    const wx = hub ? hub.x + dcos(ang) * dist : (rng() - 0.5) * (WORLD_SIZE - 60);
+    const wz = hub ? hub.z + dsin(ang) * dist : (rng() - 0.5) * (WORLD_SIZE - 60);
     if (getWaterProfileAt(wx, wz).distFromEdge < 7.0) continue;
 
     const gy = getTerrainHeightAt(wx, wz);
@@ -293,8 +294,8 @@ export function buildProps(ctx) {
     const hub = tacticalHubs[i % tacticalHubs.length];
     const ang = rng() * Math.PI * 2;
     const dist = 8 + rng() * (hub.r * 0.85);
-    const wx = hub.x + Math.cos(ang) * dist;
-    const wz = hub.z + Math.sin(ang) * dist;
+    const wx = hub.x + dcos(ang) * dist;
+    const wz = hub.z + dsin(ang) * dist;
     if (getWaterProfileAt(wx, wz).distFromEdge < 6.5) continue;
 
     const gy = getTerrainHeightAt(wx, wz);
@@ -312,8 +313,8 @@ export function buildProps(ctx) {
     const hub = tacticalHubs[i % tacticalHubs.length];
     const ang = rng() * Math.PI * 2;
     const dist = 9 + rng() * (hub.r * 0.9);
-    const wx = hub.x + Math.cos(ang) * dist;
-    const wz = hub.z + Math.sin(ang) * dist;
+    const wx = hub.x + dcos(ang) * dist;
+    const wz = hub.z + dsin(ang) * dist;
     if (getWaterProfileAt(wx, wz).distFromEdge < 6.5) continue;
 
     const gy = getTerrainHeightAt(wx, wz);
@@ -331,8 +332,8 @@ export function buildProps(ctx) {
     const hub = tacticalHubs[i % tacticalHubs.length];
     const ang = rng() * Math.PI * 2;
     const dist = 12 + rng() * hub.r;
-    const wx = hub.x + Math.cos(ang) * dist;
-    const wz = hub.z + Math.sin(ang) * dist;
+    const wx = hub.x + dcos(ang) * dist;
+    const wz = hub.z + dsin(ang) * dist;
     if (getWaterProfileAt(wx, wz).distFromEdge < 7.0) continue;
 
     const gy = getTerrainHeightAt(wx, wz);
@@ -395,8 +396,8 @@ export function buildProps(ctx) {
     for (let attempt = 0; attempt < 950 && placed < 85; attempt++) {
       const ang = rng() * Math.PI * 2;
       const rad = Math.sqrt(rng()) * (cz.r - 4);
-      const wx = cz.x + Math.cos(ang) * rad + (rng() - 0.5) * 2.8;
-      const wz = cz.z + Math.sin(ang) * rad + (rng() - 0.5) * 2.8;
+      const wx = cz.x + dcos(ang) * rad + (rng() - 0.5) * 2.8;
+      const wz = cz.z + dsin(ang) * rad + (rng() - 0.5) * 2.8;
       if (getWaterProfileAt(wx, wz).distFromEdge < 7.0) continue;
       const gy = getTerrainHeightAt(wx, wz);
       const surf = getSurfaceAt(wx, wz);
@@ -433,7 +434,7 @@ export function buildProps(ctx) {
     const gy = getTerrainHeightAt(wx, wz);
     const surf = getSurfaceAt(wx, wz);
     if (gy < WATER_LEVEL + 0.1 || surf === SURFACE.CAVE_ROCK || surf === SURFACE.TOWN_COBBLESTONE || getSlopeAt(wx, wz) > 0.95) continue;
-    const sizeMeters = 0.8 + Math.pow(rng(), 1.35) * 3.7;
+    const sizeMeters = 0.8 + dpow(rng(), 1.35) * 3.7;
     const radius = sizeMeters * 0.5;
     if (!exclusion.canPlace(wx, wz, radius + 0.85)) continue;
 
@@ -595,8 +596,8 @@ export function buildProps(ctx) {
   for (let i = 0; i < 6; i++) {
     const angle = rng() * Math.PI * 2;
     const rad = 85 + rng() * 115;
-    const cx = Math.cos(angle) * rad;
-    const cz = Math.sin(angle) * rad;
+    const cx = dcos(angle) * rad;
+    const cz = dsin(angle) * rad;
     wildlifeSpawns.push({
       species: 'condor',
       x: cx,
@@ -623,7 +624,7 @@ export function buildProps(ctx) {
   for (let k = 0; k < 12 && props.parkBenchesModern.length < 8; k++) {
     const ang = (k / 12) * Math.PI * 2 + 0.25;
     const r = k % 2 === 0 ? 7.4 : 11.8;
-    tryPlaceBench(salento.x + Math.cos(ang) * r, salento.z + Math.sin(ang) * r, ang + Math.PI * 0.5, true);
+    tryPlaceBench(salento.x + dcos(ang) * r, salento.z + dsin(ang) * r, ang + Math.PI * 0.5, true);
   }
   // Bancos rústicos y de parque en explanadas exteriores de Fincas, Mirador, Caserío y Campamento
   const rusticHubs = [fincaOcaso, fincaPalma, caserioEste, mirador, lumberCamp, bodegaRio];
@@ -631,14 +632,14 @@ export function buildProps(ctx) {
     const hub = rusticHubs[i % rusticHubs.length];
     const ang = (i * 2.39996) % (Math.PI * 2);
     const dist = 16.5 + (i % 7) * 3.4;
-    const bx = hub.x + Math.cos(ang) * dist;
-    const bz = hub.z + Math.sin(ang) * dist;
+    const bx = hub.x + dcos(ang) * dist;
+    const bz = hub.z + dsin(ang) * dist;
     tryPlaceBench(bx, bz, ang + Math.PI, false);
   }
   for (let i = 0; i < 220 && props.parkBenchesModern.length < 12; i++) {
     const ang = (i * 1.91986) % (Math.PI * 2);
     const dist = 30 + (i % 6) * 4.5;
-    tryPlaceBench(salento.x + Math.cos(ang) * dist, salento.z + Math.sin(ang) * dist, ang + Math.PI, true);
+    tryPlaceBench(salento.x + dcos(ang) * dist, salento.z + dsin(ang) * dist, ang + Math.PI, true);
   }
 
   // 8B. Alumbrado público: farolas dobles en Salento, faroles coloniales en plazas/fincas y postes en senderos/puentes
@@ -656,8 +657,8 @@ export function buildProps(ctx) {
   for (let i = 0; i < 260 && props.streetlightsTwin.length < 10; i++) {
     const ringR = i < 16 ? 10.2 : 29.0 + (i % 5) * 6.2;
     const ang = (i * 1.5708) + Math.floor(i / 4) * 0.38;
-    const lx = salento.x + Math.cos(ang) * ringR;
-    const lz = salento.z + Math.sin(ang) * ringR;
+    const lx = salento.x + dcos(ang) * ringR;
+    const lz = salento.z + dsin(ang) * ringR;
     tryPlaceLamp(props.streetlightsTwin, lx, lz, ang, 0.22, 4.4, props.streetlightsTwin.length < 6);
   }
 
@@ -668,8 +669,8 @@ export function buildProps(ctx) {
     const dist = i < 40 ? 15.5 + (i % 3) * 2.5 : 16.0 + (i % 6) * 3.8;
     tryPlaceLamp(
       props.streetlightsLantern,
-      hub.x + Math.cos(ang) * dist,
-      hub.z + Math.sin(ang) * dist,
+      hub.x + dcos(ang) * dist,
+      hub.z + dsin(ang) * dist,
       ang + Math.PI,
       0.20,
       4.0,
@@ -717,7 +718,7 @@ export function buildProps(ctx) {
         y: ly,
         z: lz,
         scale: 1.0,
-        rotY: Math.atan2(-perpX, -perpZ),
+        rotY: datan2(-perpX, -perpZ),
         emitLight: false
       });
     }
@@ -730,7 +731,7 @@ export function buildProps(ctx) {
     if (segLen < 24) continue;
     const dirX = (bx - ax) / segLen;
     const dirZ = (bz - az) / segLen;
-    const pathYaw = Math.atan2(dirX, dirZ);
+    const pathYaw = datan2(dirX, dirZ);
     for (let d = 14; d < segLen - 14 && props.equestrianTrails.length < 26; d += 26) {
       const px = ax + dirX * d;
       const pz = az + dirZ * d;
@@ -756,8 +757,8 @@ export function buildProps(ctx) {
   ];
   for (const [gx, gz, rotY] of gardenAnchors) {
     for (const stepOff of [0, 3.3]) {
-      const px = gx + Math.sin(rotY) * stepOff;
-      const pz = gz + Math.cos(rotY) * stepOff;
+      const px = gx + dsin(rotY) * stepOff;
+      const pz = gz + dcos(rotY) * stepOff;
       if (getWaterProfileAt(px, pz).distFromEdge < 7.0) continue;
       const py = getTerrainHeightAt(px, pz);
       if (py <= WATER_LEVEL + 0.9 || getSlopeAt(px, pz) > 0.34) continue;
@@ -777,12 +778,12 @@ export function buildProps(ctx) {
     const sh = stepHubs[hi];
     for (let k = 0; k < 12; k++) {
       const ang = (k / 12) * Math.PI * 2 + 0.35;
-      const sx = sh.x + Math.cos(ang) * sh.r;
-      const sz = sh.z + Math.sin(ang) * sh.r;
+      const sx = sh.x + dcos(ang) * sh.r;
+      const sz = sh.z + dsin(ang) * sh.r;
       if (getWaterProfileAt(sx, sz).distFromEdge < 8.0 || !exclusion.canPlace(sx, sz, 2.2)) continue;
-      const uphillYaw = Math.atan2(sh.x - sx, sh.z - sz);
-      const sinU = Math.sin(uphillYaw);
-      const cosU = Math.cos(uphillYaw);
+      const uphillYaw = datan2(sh.x - sx, sh.z - sz);
+      const sinU = dsin(uphillYaw);
+      const cosU = dcos(uphillYaw);
       const lowY = getTerrainHeightAt(sx - sinU * 1.6, sz - cosU * 1.6);
       const highY = getTerrainHeightAt(sx + sinU * 1.6, sz + cosU * 1.6);
       const baseY = Math.min(lowY, highY) - 0.08;

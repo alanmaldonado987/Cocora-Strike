@@ -9,6 +9,7 @@
 // @ts-check
 
 import { PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_CROUCH_HEIGHT, PLAYER_CROUCH_EYE_HEIGHT, PLAYER_STATE, PLAYER_INPUT_BUTTONS } from '../config.js';
+import { datan2, dcos, dsin } from '../detMath.js';
 
 export const COVER_MODE = Object.freeze({ NONE: 0, LOW: 1, WALL: 2 });
 export const COVER_PEEK = Object.freeze({ NONE: 0, OVER: 1, SIDE: 2 });
@@ -150,7 +151,7 @@ export function detectCover(map, x, y, z, yaw, out = createCoverHit(), reach = C
     side = 0;
   } else if (right && left) {
     // Columna: hacia donde mira
-    const lookRight = Math.sin(yaw) * tx + Math.cos(yaw) * tz;
+    const lookRight = dsin(yaw) * tx + dcos(yaw) * tz;
     side = lookRight >= 0 ? 1 : -1;
   } else if (right) side = 1;
   else if (left) side = -1;
@@ -324,7 +325,7 @@ export function coverPeekPart(p, out = { dx: 0, dz: 0, minY: 0, maxY: 0, r: 0 })
  */
 export function packCover(p) {
   if (!(p.coverMode > 0)) return 0;
-  const ang = Math.atan2(p.coverNx || 0, p.coverNz || 0);
+  const ang = datan2(p.coverNx || 0, p.coverNz || 0);
   const a8 = Math.round(((ang + Math.PI) / (2 * Math.PI)) * 256) & 255;
   const side = p.coverSide > 0 ? 1 : p.coverSide < 0 ? 2 : 0;
   return (p.coverMode & 3) | ((p.coverPeek & 3) << 2) | (side << 4) | (a8 << 6);
@@ -341,7 +342,7 @@ export function unpackCover(v, out = { mode: 0, peek: 0, side: 0, nx: 0, nz: 1 }
   const s = (v >> 4) & 3;
   out.side = s === 1 ? 1 : s === 2 ? -1 : 0;
   const ang = (((v >> 6) & 255) / 256) * 2 * Math.PI - Math.PI;
-  out.nx = Math.sin(ang);
-  out.nz = Math.cos(ang);
+  out.nx = dsin(ang);
+  out.nz = dcos(ang);
   return out;
 }

@@ -10,6 +10,7 @@
 // @ts-check
 import { MOVE_MODE, PLAYER_STATE } from './config.js';
 import { COVER_MODE, COVER_PEEK, coverHitHeight } from './physics/cover.js';
+import { dcos, dsin } from './detMath.js';
 
 /** @typedef {'head' | 'chest' | 'stomach' | 'arm' | 'leg'} HitZone */
 
@@ -254,7 +255,7 @@ export function bodyPoint(p, zone, out) {
   const pose = hitboxPoseOf(p);
   const k = HITBOX_POSES[pose].find((c) => c[0] === zone) || HITBOX_POSES[pose][0];
   const yaw = pose === 'seat' ? 0 : p.yaw || 0;
-  const s = Math.sin(yaw), c = Math.cos(yaw);
+  const s = dsin(yaw), c = dcos(yaw);
   const lx = (k[1] + k[4]) / 2, lz = (k[3] + k[6]) / 2;
   out.x = p.x + lx * c + lz * s;
   out.y = p.y + (k[2] + k[5]) / 2 - coverBodyDrop(p);
@@ -284,7 +285,7 @@ export function rayHitsBody(o, d, body, maxDist, inflate = 0) {
   const pose = HITBOX_POSES[body.pose] || HITBOX_POSES.stand;
   // Al marco del cuerpo (el giro del avatar lleva su +Z a (sin yaw, cos yaw))
   const yaw = body.pose === 'seat' ? 0 : body.yaw || 0;
-  const s = Math.sin(yaw), c = Math.cos(yaw);
+  const s = dsin(yaw), c = dcos(yaw);
   const lox = rx * c - rz * s, loz = rx * s + rz * c;
   const ldx = d.x * c - d.z * s, ldz = d.x * s + d.z * c;
   const lean = body.pitch && LEANS.has(body.pose) ? -Math.max(-1, Math.min(1, body.pitch)) * LEAN : 0;

@@ -15,6 +15,7 @@ import { GRID_SIZE, CELL_SIZE } from '../config.js';
 import { ERA_STRUCTURE_MODELS } from '../map/eraStructures.js';
 import { BRIDGE_SECTIONS, bridgeSectionOfX } from '../map/bridges.js';
 import { readGlbTriangles, normalizeLikeCocoraTemplate, simplifyForCollision, ensureGlbDecoder } from './glbMesh.js';
+import { dcos, dsin } from '../detMath.js';
 
 /** Tamaño de celda (m) para simplificar las mallas de colisión de las edificaciones GLB. */
 export const ERA_COLLISION_CELL = 0.12;
@@ -200,7 +201,7 @@ function* buildPhysicsSteps(map, R, world) {
           return;
         }
         const c = world.createCollider(
-          R.ColliderDesc.trimesh(mesh.positions, new Uint32Array(idx)).setTranslation(e.x, e.y, e.z).setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) })
+          R.ColliderDesc.trimesh(mesh.positions, new Uint32Array(idx)).setTranslation(e.x, e.y, e.z).setRotation({ x: 0, y: dsin(half), z: 0, w: dcos(half) })
         );
         const entry = { type: 'mesh', tag: 'era_structure', enabled: true, meta: { era: i, key: e.key, bridge: e.bridge, section: k } };
         original.set(c.handle, entry);
@@ -213,7 +214,7 @@ function* buildPhysicsSteps(map, R, world) {
     }
     const desc = R.ColliderDesc.trimesh(mesh.positions, mesh.indices)
       .setTranslation(e.x, e.y, e.z)
-      .setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
+      .setRotation({ x: 0, y: dsin(half), z: 0, w: dcos(half) });
     const c = world.createCollider(desc);
     yield;
     original.set(c.handle, { type: 'mesh', tag: 'era_structure', enabled: true, meta: { era: i, key: e.key } });

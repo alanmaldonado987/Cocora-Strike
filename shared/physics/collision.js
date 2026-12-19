@@ -18,6 +18,7 @@ import {
   MOVEMENT_CONFIG,
   FALL_DAMAGE_CONFIG
 } from '../config.js';
+import { dcos, dsin } from '../detMath.js';
 
 /**
  * Altura (sobre los pies) hasta la que una caja transitable deja de bloquear en horizontal.
@@ -319,8 +320,8 @@ export function stepCharacterPhysics(
  * @returns {{ blocked: boolean, dist: number, reason: string|null }}
  */
 export function senseObstacleAhead(map, x, y, z, angleRad, distance = 3.2, radius = PLAYER_RADIUS) {
-  const sinA = Math.sin(angleRad);
-  const cosA = Math.cos(angleRad);
+  const sinA = dsin(angleRad);
+  const cosA = dcos(angleRad);
   const steps = Math.max(3, Math.ceil(distance / 0.7));
   const startGround = map.getGroundHeightAt(x, z, y);
   let prevGround = startGround;

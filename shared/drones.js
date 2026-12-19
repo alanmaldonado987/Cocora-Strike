@@ -11,6 +11,8 @@
 // Cliente y servidor usan estas reglas (la física del Atlas corre en el servidor; el cliente solo interpola).
 // @ts-check
 
+import { datan2, dcos, dsin } from './detMath.js';
+
 /** Modo TEST: cada baja da el Halcón (si no se tiene ya uno guardado ni en el aire). */
 export const DRONE_KILL_BONUS_TEST = true;
 
@@ -92,10 +94,10 @@ export function stepAtlasFlight(d, input, dt) {
     d.pitch = Math.max(-1.4, Math.min(0.6, input.pitch));
   }
   // Adelante = (sin yaw, cos yaw); derecha = (-cos yaw, sin yaw) (misma convención que el jugador)
-  const fx = Math.sin(d.yaw);
-  const fz = Math.cos(d.yaw);
-  let wx = fx * mz - Math.cos(d.yaw) * mx;
-  let wz = fz * mz + Math.sin(d.yaw) * mx;
+  const fx = dsin(d.yaw);
+  const fz = dcos(d.yaw);
+  let wx = fx * mz - dcos(d.yaw) * mx;
+  let wz = fz * mz + dsin(d.yaw) * mx;
   const wl = Math.hypot(wx, wz);
   if (wl > 1) {
     wx /= wl;
@@ -126,7 +128,7 @@ export function droneSphereHit(map, x, y, z, r) {
       const cx = Math.max(c.minX, Math.min(x, c.maxX));
       const cy = Math.max(c.minY, Math.min(y, c.maxY));
       const cz = Math.max(c.minZ, Math.min(z, c.maxZ));
-      if ((cx - x) ** 2 + (cy - y) ** 2 + (cz - z) ** 2 < r * r) return { kind: 'collider', collider: c, ground };
+      if ((cx - x) * (cx - x) + (cy - y) * (cy - y) + (cz - z) * (cz - z) < r * r) return { kind: 'collider', collider: c, ground };
     } else if (c.type === 'cylinder') {
       if (y + r < c.minY || y - r > c.maxY) continue;
       if (Math.hypot(x - c.x, z - c.z) < c.r + r) return { kind: 'collider', collider: c, ground };
@@ -141,10 +143,10 @@ export function droneSphereHit(map, x, y, z, r) {
  */
 export function halconOrbitPose(cx, cz, altY, ang, out = { x: 0, y: 0, z: 0, yaw: 0 }) {
   const r = DRONE_TYPES.halcon.orbitRadius;
-  out.x = cx + Math.cos(ang) * r;
-  out.z = cz + Math.sin(ang) * r;
+  out.x = cx + dcos(ang) * r;
+  out.z = cz + dsin(ang) * r;
   out.y = altY;
   // Derivada de (cos, sin) -> (-sin, cos): rumbo = atan2(dx, dz)
-  out.yaw = Math.atan2(-Math.sin(ang), Math.cos(ang));
+  out.yaw = datan2(-dsin(ang), dcos(ang));
   return out;
 }

@@ -24,6 +24,7 @@ import {
   lootFromSpots,
   assembleScenario, scenarioStorm
 } from './scenarioBase.js';
+import { datan2 } from '../../detMath.js';
 
 export { shipHalfWidthAt };
 
@@ -108,7 +109,7 @@ function spawnPoints() {
   for (const x of [-13.2, 13.2]) for (const z of [-32, -10, 22, 44]) pts.push([x, z]);
   for (const z of [-16, 6, 28]) for (const x of [-8, 8]) pts.push([x, z]);
   pts.push([-5, -43.4], [5, -43.4], [0, 34], [0, -5]);
-  return pts.map(([x, z]) => ({ x, z, yaw: Math.atan2(-x, -z) }));
+  return pts.map(([x, z]) => ({ x, z, yaw: datan2(-x, -z) }));
 }
 
 /** Sitio libre para alguien de pie en la cubierta. */

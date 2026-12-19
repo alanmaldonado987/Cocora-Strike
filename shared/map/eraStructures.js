@@ -56,6 +56,7 @@ const PARTS_WALKABLE_THICKNESS = 1.2;
 const PROXY_WALKABLE_THICKNESS = 0.6;
 
 import { WATER_LEVEL } from '../config.js';
+import { datan2, dcos, dsin } from '../detMath.js';
 
 /**
  * Proporciones (x, y, z) de cada modelo tal como vienen en el GLB y su lado mayor objetivo en metros.
@@ -207,8 +208,8 @@ function placeProxyTreads(proxy, p, emit) {
     emit(p.x + x, p.z + z, yaw, hx, hz, top - 0.3, top, true);
     if (t[i + 5] < lowest + 1) continue;
     // Baranda: en el borde exterior del peldaño (el eje local X apunta a (cos yaw, -sin yaw))
-    const ox = Math.cos(yaw) * (hx + TREAD_RAIL_HALF);
-    const oz = -Math.sin(yaw) * (hx + TREAD_RAIL_HALF);
+    const ox = dcos(yaw) * (hx + TREAD_RAIL_HALF);
+    const oz = -dsin(yaw) * (hx + TREAD_RAIL_HALF);
     emit(p.x + x + ox, p.z + z + oz, yaw, TREAD_RAIL_HALF, hz, top, top + TREAD_RAIL_H, false);
   }
 }
@@ -329,8 +330,8 @@ export function placeEraStructures(ctx) {
         const r = poi.radius * 0.75 + reach + ring * 7;
         for (let k = 0; k < 14 && !placed; k++) {
           const a = startAng + (k / 14) * Math.PI * 2;
-          const x = poi.x + Math.cos(a) * r;
-          const z = poi.z + Math.sin(a) * r;
+          const x = poi.x + dcos(a) * r;
+          const z = poi.z + dsin(a) * r;
           if (!exclusion.canPlace(x, z, reach)) continue;
           // Terreno: poco desnivel y por encima del agua
           const { lo, hi } = footprintHeightRange(getTerrainHeightAt, x, z, halfX, halfZ);
@@ -357,9 +358,9 @@ export function placeEraStructures(ctx) {
           exclusion.register(x, z, reach);
           if (ctx.addLootSpawn && ERA_LOOT[key]) {
             // Pegado al borde de la caja, mirando al POI, para que quede a la vista y sin tapar por el modelo
-            const toPoi = Math.atan2(poi.x - x, poi.z - z);
-            const ex = x + Math.sin(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
-            const ez = z + Math.cos(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
+            const toPoi = datan2(poi.x - x, poi.z - z);
+            const ex = x + dsin(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
+            const ez = z + dcos(toPoi) * (Math.hypot(halfX, halfZ) + 0.9);
             ctx.addLootSpawn(ex, getTerrainHeightAt(ex, ez) + 0.03, ez, ERA_LOOT[key], false);
           }
           out.push({ key, x, y, z, rotY, w, h, d });

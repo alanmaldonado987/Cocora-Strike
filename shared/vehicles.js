@@ -9,6 +9,7 @@
 
 import { PLAYER_RADIUS, PLAYER_HEIGHT } from './config.js';
 import { resolveSlidingHorizontal } from './physics/collision.js';
+import { datan2, dcos, dsin } from './detMath.js';
 
 /**
  * @typedef {{ x: number, y: number, z: number, driver: boolean, canShoot: boolean, exitSide: number, facing?: number,
@@ -650,7 +651,7 @@ export const HELI_POD = Object.freeze({ x: 1.22, y: 0.69, z: 0.36, half: 0.44, t
 const HELI_ROCKET_TUBES = Array.from({ length: 12 }, (_, k) => {
   const side = k % 2 ? -1 : 1;
   const a = ((k >> 1) / 6) * Math.PI * 2 + Math.PI / 6;
-  return [side * (HELI_POD.x + Math.cos(a) * HELI_POD.tubeR), HELI_POD.y + Math.sin(a) * HELI_POD.tubeR, HELI_POD.z + HELI_POD.half];
+  return [side * (HELI_POD.x + dcos(a) * HELI_POD.tubeR), HELI_POD.y + dsin(a) * HELI_POD.tubeR, HELI_POD.z + HELI_POD.half];
 });
 
 /** @type {Readonly<Record<string, VehicleType>>} */
@@ -1006,10 +1007,10 @@ export function seatCanShoot(type, seat, heading, yaw, pitch) {
   if (!s || s.driver || !s.canShoot) return false;
   if (pitch < (s.pitchMin ?? SEAT_FIRE_ARC.pitchMin) || pitch > (s.pitchMax ?? SEAT_FIRE_ARC.pitchMax)) return false;
   // Ventana = +X local (izquierda) por exitSide, en el mundo
-  const wx = Math.cos(heading) * s.exitSide;
-  const wz = -Math.sin(heading) * s.exitSide;
-  const windowYaw = Math.atan2(wx, wz);
-  const d = Math.atan2(Math.sin(yaw - windowYaw), Math.cos(yaw - windowYaw));
+  const wx = dcos(heading) * s.exitSide;
+  const wz = -dsin(heading) * s.exitSide;
+  const windowYaw = datan2(wx, wz);
+  const d = datan2(dsin(yaw - windowYaw), dcos(yaw - windowYaw));
   return Math.abs(d) <= SEAT_FIRE_ARC.yaw;
 }
 
@@ -1026,18 +1027,18 @@ export function worldToVehicleLocal(veh, wx, wy, wz, out, dir = false) {
   const dx = dir ? wx : wx - veh.x;
   const dy = dir ? wy : wy - veh.y;
   const dz = dir ? wz : wz - veh.z;
-  const ch = Math.cos(veh.heading);
-  const sh = Math.sin(veh.heading);
+  const ch = dcos(veh.heading);
+  const sh = dsin(veh.heading);
   const x1 = dx * ch - dz * sh;
   const z2 = dx * sh + dz * ch;
   const p = -(veh.pitch || 0);
-  const cp = Math.cos(p);
-  const sp = Math.sin(p);
+  const cp = dcos(p);
+  const sp = dsin(p);
   const y1 = dy * cp + z2 * sp;
   const lz = -dy * sp + z2 * cp;
   const r = veh.roll || 0;
-  const cr = Math.cos(r);
-  const sr = Math.sin(r);
+  const cr = dcos(r);
+  const sr = dsin(r);
   out.x = x1 * cr + y1 * sr;
   out.y = -x1 * sr + y1 * cr;
   out.z = lz;
@@ -1055,17 +1056,17 @@ export function worldToVehicleLocal(veh, wx, wy, wz, out, dir = false) {
 export function vehicleLocalToWorld(veh, lx, ly, lz, out) {
   // Alabeo (sobre Z), luego cabeceo (morro arriba: giro de -pitch sobre X), luego rumbo (sobre Y)
   const r = veh.roll || 0;
-  const cr = Math.cos(r);
-  const sr = Math.sin(r);
+  const cr = dcos(r);
+  const sr = dsin(r);
   const x1 = lx * cr - ly * sr;
   const y1 = lx * sr + ly * cr;
   const p = -(veh.pitch || 0);
-  const cp = Math.cos(p);
-  const sp = Math.sin(p);
+  const cp = dcos(p);
+  const sp = dsin(p);
   const y2 = y1 * cp - lz * sp;
   const z2 = y1 * sp + lz * cp;
-  const ch = Math.cos(veh.heading);
-  const sh = Math.sin(veh.heading);
+  const ch = dcos(veh.heading);
+  const sh = dsin(veh.heading);
   out.x = veh.x + x1 * ch + z2 * sh;
   out.y = veh.y + y2;
   out.z = veh.z - x1 * sh + z2 * ch;

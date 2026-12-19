@@ -196,6 +196,19 @@ Referencia: `Mapas/Pueblo Atomico_v1/`. La distribución no cambia: mismas pieza
 
 Archivos: `client/js/world/pueblo{Textures,Ground,Models,Town}.js`, `scenarioPieces.js`, `groundCover.js`. Prueba: `puebloAtomico`.
 
+## 19. Migración del servidor a Rust: fase 1a
+
+No cambia el juego. Mide los riesgos de la fase 1 ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1a»).
+
+- **Rapier:** el de Rust (`rapier3d 0.36.1`) da los mismos 200.000 rayos que el WASM del juego en los cuatro mapas. El servidor de Node sigue en JavaScript hasta la fase 2.
+- **Matemáticas:** `cocora-math` reproduce bit a bit el ruido de `shared/math.js` y 17 de las 21 funciones de `Math` que usa `shared/`. `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir, así que `shared/` usa ahora las suyas (`shared/detMath.js`, puerto de `libm`), iguales bit a bit en Node, navegadores y Rust. Cambia 288 llamadas en 36 archivos de `shared/`; los mapas se mueven como mucho 1,1·10⁻¹¹ m. ESLint prohíbe `Math.sin`, `Math.cos`, `Math.pow`, `Math.atan2` y `**` en `shared/`.
+- **`Math.pow` difería entre sistemas:** V8 usa el de la biblioteca C, así que un servidor Linux y un cliente Windows podían generar los objetos del mapa con un ULP de diferencia (esperado; medido solo en Windows con Node 24). Con `dpow` ya no.
+- **WASM desde Node:** `npm run wasm` compila `rust/cocora-wasm` en `shared/wasm/` (no va a git). Da lo mismo que JS y, para el ruido, tarda el doble.
+
+Se regeneró `test/fixtures/mapFingerprint.golden.json` (cambian `colliders`, `exclusion` y `props` en un ULP). Esas 3 pruebas fallaban en Linux; si la causa era `Math.pow` o `Math.sin`, ahora deberían pasar (sin comprobar en Linux).
+
+Archivos: `shared/detMath.js` (nuevo) y 36 archivos de `shared/` que lo usan, `eslint.config.js`, `rust/cocora-math/src/{js,noise,grid,geom}.rs`, `rust/cocora-rapier-paridad/`, `rust/cocora-wasm/`, `tools/rust/{vectoresMath,vectoresRuido,escenaRapier,compilarWasm}.mjs`, `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`, `detMath`, `cocoraWasm` y `mapFingerprint`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

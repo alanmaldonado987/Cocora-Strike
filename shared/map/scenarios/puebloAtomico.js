@@ -27,6 +27,7 @@ import {
   lootFromSpots,
   assembleScenario, scenarioStorm
 } from './scenarioBase.js';
+import { datan2 } from '../../detMath.js';
 
 export { placeBoxes };
 
@@ -118,7 +119,7 @@ function layoutPieces() {
 /** Puntos de reaparición por el perímetro interior, mirando al centro. */
 function spawnRing() {
   const pts = [];
-  const yawTo = (x, z) => Math.atan2(-x, -z);
+  const yawTo = (x, z) => datan2(-x, -z);
   for (const z of [-48, -16, 16, 48]) for (const x of [-73, 73]) pts.push({ x, z, yaw: yawTo(x, z) });
   for (const x of [-48, -16, 16, 48]) for (const z of [-73, 73]) pts.push({ x, z, yaw: yawTo(x, z) });
   return pts;

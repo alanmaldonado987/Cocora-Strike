@@ -37,7 +37,8 @@
     "contenedores": "node tools/bake_contenedores.mjs",
     "barco": "node tools/bake_barco.mjs",
     "ambiente": "node tools/bake_ambiente.mjs",
-    "repetir": "node tools/replay/replayMatch.mjs"
+    "repetir": "node tools/replay/replayMatch.mjs",
+    "wasm": "node tools/rust/compilarWasm.mjs"
   },
   "engines": {
     "node": ">=18.14"

@@ -1,0 +1,12 @@
+[package]
+name = "cocora-rapier-paridad"
+version = "0.1.0"
+description = "Mide si Rapier nativo da los mismos rayos que el WASM de Rapier que usa el juego (fase 1a de la migración)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# La misma versión que el WASM de @dimforge/rapier3d-deterministic-compat 0.21.0 (parry3d 0.31.1 dentro del binario)
+rapier3d = { version = "=0.36.1", features = ["enhanced-determinism"] }
+flate2 = "1"

@@ -6,6 +6,8 @@
 // donde de verdad está y con su radio real.
 // @ts-check
 
+import { dcos, dsin } from '../detMath.js';
+
 /**
  * Puntos del contorno (convexo) del canto rodado del cauce con escala 1 (createRiverCobblePrototypeGeo de
  * Modelos 3D/cocoraModels.js: base en y=0, 0.68 m de alto). Medidos en el cliente.
@@ -70,9 +72,9 @@ export function fitRockCollider(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 
  */
 export function rockHullWorld(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0, yOffset = ROCK_DRAW_Y_OFFSET, hull = COBBLE_HULL) {
   // Matriz de giro como THREE.Euler 'XYZ' (R = Rx · Ry · Rz)
-  const a = Math.cos(rotX), b = Math.sin(rotX);
-  const c = Math.cos(rotY), d = Math.sin(rotY);
-  const e = Math.cos(rotZ), f = Math.sin(rotZ);
+  const a = dcos(rotX), b = dsin(rotX);
+  const c = dcos(rotY), d = dsin(rotY);
+  const e = dcos(rotZ), f = dsin(rotZ);
   const ae = a * e, af = a * f, be = b * e, bf = b * f;
   const m11 = c * e, m12 = -c * f, m13 = d;
   const m21 = af + be * d, m22 = ae - bf * d, m23 = -b * c;

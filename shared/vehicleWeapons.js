@@ -11,6 +11,7 @@
 // @ts-check
 
 import { vehicleLocalToWorld, worldToVehicleLocal } from './vehicles.js';
+import { datan2, dcos, dsin } from './detMath.js';
 
 /**
  * @typedef {{
@@ -77,7 +78,7 @@ export const VEHICLE_PROJECTILES = Object.freeze(
   Object.fromEntries(Object.entries(VEHICLE_WEAPONS).filter(([, w]) => w.projectile).map(([id, w]) => [w.projectile, id]))
 );
 
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const wrap = (a) => datan2(dsin(a), dcos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /**
@@ -108,12 +109,12 @@ export function mountAimTarget(mount, heading, yaw, pitch, out, vehPitch = 0, ve
   let y = wrap(yaw - heading);
   let p = pitch;
   if (vehPitch || vehRoll) {
-    const c = Math.cos(pitch);
+    const c = dcos(pitch);
     _tilt.heading = heading;
     _tilt.pitch = vehPitch;
     _tilt.roll = vehRoll;
-    worldToVehicleLocal(_tilt, Math.sin(yaw) * c, Math.sin(pitch), Math.cos(yaw) * c, _l, true);
-    y = Math.atan2(_l.x, _l.z);
+    worldToVehicleLocal(_tilt, dsin(yaw) * c, dsin(pitch), dcos(yaw) * c, _l, true);
+    y = datan2(_l.x, _l.z);
     p = Math.asin(clamp(_l.y, -1, 1));
   }
   out.yaw = clamp(y, -mount.yawArc, mount.yawArc);
@@ -155,8 +156,8 @@ export function mountLocalPoint(mount, yaw, pitch, p, out) {
   const qx = p[0] - g[0];
   const qy = p[1] - g[1];
   const qz = p[2] - g[2];
-  const cp = Math.cos(pitch);
-  const sp = Math.sin(pitch);
+  const cp = dcos(pitch);
+  const sp = dsin(pitch);
   let x = qx + g[0];
   const y = qy * cp + qz * sp + g[1];
   let z = -qy * sp + qz * cp + g[2];
@@ -165,8 +166,8 @@ export function mountLocalPoint(mount, yaw, pitch, p, out) {
   if (t) {
     const rx = x - t[0];
     const rz = z - t[2];
-    const cy = Math.cos(yaw);
-    const sy = Math.sin(yaw);
+    const cy = dcos(yaw);
+    const sy = dsin(yaw);
     x = rx * cy + rz * sy + t[0];
     z = -rx * sy + rz * cy + t[2];
   }

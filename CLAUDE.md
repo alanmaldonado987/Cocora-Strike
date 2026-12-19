@@ -26,6 +26,8 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 | Revisar todo | `npm run check` (lint, tipos y pruebas; tarda varios minutos) |
 | Una prueba | `node --test test/maleconMap.test.js` |
 | Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub) |
+| Pruebas de Rust (migración del servidor) | `cargo test --manifest-path rust/Cargo.toml` |
+| Núcleo de Rust como WASM | `npm run wasm` (genera `shared/wasm/`, que no va a git; lo usa `test/cocoraWasm.test.js`) |
 
 En la URL, `?debug` expone `window.__cocoro` y `?sinrecorte` apaga el recorte del Malecón para comparar FPS. En Práctica, `º` o `F2` abre la consola: `ir levadizo`, `carro tesla`.
 
@@ -99,6 +101,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `shared/vehicles.js` | Física, altura de los ojos, asientos, `vehicleCabins.js` y `vehicleModels.js` | `civilVehicles`, `vehicleModels` |
 | Objetos repetidos en el Malecón (`InstancedMesh`) | `maleconCulling.js` e `instanceCulling.js` deciden cuáles se dibujan | `maleconCulling` |
 | `server/nav/*` | La llave es mapa y semilla. La malla del Malecón tarda unos 34 s; mientras tanto los bots esquivan sin ella | `botsMalecon` |
+| `shared/math.js`, `shared/detMath.js` o una función de `Math.*` nueva en la simulación | En `shared/`, `sin`, `cos`, `pow`, `atan2` y `**` van con `dsin`, `dcos`, `dpow` y `datan2` de `detMath.js` (ESLint lo exige): las de `Math` cambian entre motores y sistemas. Los puertos de Rust en `rust/cocora-math` deben dar lo mismo bit a bit: vuelve a correr `tools/rust/vectores*.mjs` y `cargo test`. En Rust nunca `f64::sin`, `f64::round`, `f64::hypot` ni `f64::powf`: usa `cocora_math::js` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1a») | `detMath`, `cocoraWasm` y las de `rust/` |
 | Inicio de partida o cambio de mapa | `lobby.js` (`beginMatchMap`), `mapLoad.js`, `buildMatchMap` en `main.js` y `resetMatchInteractState` | `cargaMapa`, `mapasSeparados` |
 
 Cada prueba es `test/<nombre>.test.js`.

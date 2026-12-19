@@ -1,9 +1,10 @@
 // El núcleo de Rust compilado a WASM (rust/cocora-wasm, `npm run wasm`) da lo mismo que shared/math.js en Node.
-// Fase 1a de la migración a Rust (docs/MIGRACION_RUST.md). Sin el WASM compilado, las pruebas se saltan.
+// Fases 1a y 1b de la migración a Rust (docs/MIGRACION_RUST.md). Sin el WASM compilado, las pruebas se saltan.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createRNG, valueNoise2D, fbm2D } from '../shared/math.js';
+import { buildTerrain } from '../shared/map/terrain.js';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -46,5 +47,26 @@ test('cocora-wasm: cargado dos veces, fbm_2d da siempre lo mismo que fbm2D', { s
   for (let i = 0; i < 100; i++) {
     assert.ok(Object.is(a.fbm_2d(123.456, -78.9, 1337, 4), esperado));
     assert.ok(Object.is(b.fbm_2d(123.456, -78.9, 1337, 4), esperado));
+  }
+});
+
+test('cocora-wasm: el terreno del Valle es igual al de buildTerrain', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  for (const seed of [202699, 4294967295]) {
+    let t0 = performance.now();
+    const alturas = w.valle_alturas(seed);
+    const superficies = w.valle_superficies(seed);
+    const msWasm = performance.now() - t0;
+    t0 = performance.now();
+    const js = buildTerrain(seed);
+    const msJs = performance.now() - t0;
+    assert.ok(alturas instanceof Float32Array && superficies instanceof Uint8Array);
+    assert.equal(alturas.length, js.heightGrid.length);
+    assert.equal(superficies.length, js.surfaceGrid.length);
+    for (let i = 0; i < alturas.length; i++) {
+      assert.ok(Object.is(alturas[i], js.heightGrid[i]), `semilla ${seed}, vértice ${i}: ${alturas[i]} frente a ${js.heightGrid[i]}`);
+      assert.equal(superficies[i], js.surfaceGrid[i], `semilla ${seed}, superficie del vértice ${i}`);
+    }
+    t.diagnostic(`Valle ${seed}: WASM ${msWasm.toFixed(1)} ms (alturas y superficies), JS ${msJs.toFixed(1)} ms`);
   }
 });

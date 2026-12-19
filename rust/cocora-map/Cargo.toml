@@ -1,0 +1,13 @@
+[package]
+name = "cocora-map"
+version = "0.1.0"
+description = "Mapas de CocoraStrike: terreno del Valle del Cocora y cauce del río, iguales bit a bit a shared/"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cocora-math = { path = "../cocora-math" }
+
+[dev-dependencies]
+sha2 = "0.10"

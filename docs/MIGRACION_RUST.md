@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust.
+**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Sigue la 1c (estructuras y props del Valle), con la división nueva de la fase 1 en «Fase 1b».
 
 ## Fases atendidas
 
@@ -28,7 +28,7 @@
 
 ### Fase 1a · Riesgos y matemáticas — 19-12-2026
 
-Plan: [docs/superpowers/plans/2026-12-19-fase1a-riesgos-y-matematicas.md](superpowers/plans/2026-12-19-fase1a-riesgos-y-matematicas.md). La fase 1 se divide en 1a–1e; esta parte mide los dos riesgos que deciden el resto.
+Plan: [docs/superpowers/plans/2026-12-19-fase1a-riesgos-y-matematicas.md](superpowers/plans/2026-12-19-fase1a-riesgos-y-matematicas.md). La fase 1 se divide en 1a–1f (división en «Fase 1b»); esta parte mide los dos riesgos que deciden el resto.
 
 | Entregable | Resultado | Dónde |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ Medido en Windows x64. Repetir desde la raíz: `node tools/rust/escenaRapier.mjs
 - `pow`: distinto en el 6 % (81 de 1.370 en git). V8 usa el `pow` de la biblioteca C del sistema: en Windows coincide con el de UCRT. Por eso **`Math.pow` debería dar resultados distintos en un servidor Linux y en un cliente Windows** (esperado, no medido en Linux); `shared/` lo usa 3 veces al generar mapas (`props.js` ×2, `maleconSouthLayout.js`). Puede ser la causa de las 3 pruebas del mapa determinista que fallan en Linux.
 - `atan2`: distinto solo con |y/x| > 2^60, fuera de los rangos del juego.
 
-**WASM desde Node** (Node 24, mediana de 30 corridas ya calentadas): una rejilla de 321 × 321 de `valueNoise2D` en una sola llamada tarda 3,8 ms en WASM y 1,8 ms en JS; `fbm2D` llamado de a uno cuesta 173 ns en WASM y 110 ns en JS. Al principio el WASM era 7 veces más lento porque `floor` y `ToInt32` de `libm` son software en WASM; ahora usan las instrucciones nativas. Para el ruido entero, V8 compila JS tan bien que el WASM no gana; la ganancia esperable está en la física (fase 1d), no aquí.
+**WASM desde Node** (Node 24, mediana de 30 corridas ya calentadas): una rejilla de 321 × 321 de `valueNoise2D` en una sola llamada tarda 3,8 ms en WASM y 1,8 ms en JS; `fbm2D` llamado de a uno cuesta 173 ns en WASM y 110 ns en JS. Al principio el WASM era 7 veces más lento porque `floor` y `ToInt32` de `libm` son software en WASM; ahora usan las instrucciones nativas. Para el ruido entero, V8 compila JS tan bien que el WASM no gana; la ganancia esperable está en la física (fase 1e), no aquí.
 
 **Decisión tomada:** como Rapier nativo y el WASM dan lo mismo, el servidor de Node sigue con JavaScript hasta la fase 2 y no carga `cocora-wasm`.
 
@@ -66,6 +66,36 @@ Medido en Windows x64. Repetir desde la raíz: `node tools/rust/escenaRapier.mjs
 - Efecto en los mapas (comparados número a número con los de `Math`): cambia del 0,001 % al 0,02 % de los números, como mucho 1,1·10⁻¹¹ m, y ningún objeto aparece ni desaparece. Generarlos tarda lo mismo.
 - Velocidad (Node 24, ns por llamada): `dsin` 36 frente a 25 de `Math.sin` con ángulos normales; con argumentos de más de 1,6 millones, 160–190 frente a 90–100; `dpow` 105 frente a 28 (quedan 7 usos: 5 al generar el mapa, una máscara por envío de instantánea y una constante al cargar).
 - Siguen con `Math`: `tan`, `asin`, `acos`, `exp` y `hypot`, que en V8 coinciden con Rust. Firefox y Safari podrían diferir en ellas; si hace falta que los navegadores den lo mismo que el servidor, se portan igual.
+
+### Fase 1b · Terreno del Valle — 19-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-19-fase1b-terreno-valle.md](superpowers/plans/2026-12-19-fase1b-terreno-valle.md). Crate nuevo `rust/cocora-map`.
+
+| Entregable | Resultado | Dónde |
+| --- | --- | --- |
+| Cauce del río: `getRiverCenterWorldX`, `getWaterChannelAt`, `getWaterProfileAt` y `pinchRiverHalfWidth` | Idéntico bit a bit en 7.179 casos, con los límites de cada tramo (boca, centro y fin de la laguna, angostamiento del puente) a ±1 ULP | `cocora-map/src/rio.rs` |
+| Terreno base: la malla de `buildTerrain` (321 × 321 alturas `f32` y superficies), con el suavizado de la ribera | El mismo SHA-256 de alturas y de superficies en las semillas 0, 7, 12345, 202699 y 4294967295 | `cocora-map/src/terreno.rs` |
+| Consultas: `getTerrainHeightAt`, `getTerrainNormalAt`, `getSlopeAt` y `getSurfaceAt` | 14.660 casos sin diferencias: puntos al azar, vértices del borde, la diagonal de las celdas y fuera del mapa | `Terreno::{altura, normal, pendiente, superficie}` |
+| `levelRectPlatform` | Seis secuencias iguales: plataformas solapadas, solo subir, junto al agua, en el borde, y las 25 llamadas reales del mapa 202699 | `Terreno::nivelar_plataforma` |
+| Datos del Valle (POIs, montañas, terrazas, cruces, angostamientos y constantes) | Horneados desde `shared/` a un archivo de Rust generado; el CI comprueba que esté al día | `tools/rust/hornearValle.mjs` → `cocora-map/src/valle_datos.rs` |
+| El terreno como WASM desde Node | El `Float32Array` de WASM es igual elemento a elemento al de `buildTerrain` (202699 y 4294967295). El CI lo corre en Ubuntu contra el `shared/` vivo | `cocora-wasm` (`valle_alturas`, `valle_superficies`), `test/cocoraWasm.test.js` |
+
+Vectores: `node tools/rust/vectoresValle.mjs rio terreno nivelar` (con `--mallas`, además vuelca las alturas para que la prueba diga cuál es el primer vértice distinto). Generados en Windows x64 con Node 24.16; la paridad en Linux queda a cargo del CI.
+
+**Tiempo** de generar la malla del Valle (Windows x64): Rust nativo 63 ms (mediana de 10, `--release`), Node 197 ms ya calentado. Desde Node, el WASM tarda unos 65 ms por malla y `buildTerrain` 250–460 ms en frío. A diferencia del ruido solo (fase 1a), aquí Rust gana: el bucle mezcla ruido, `dsin`/`dcos` en JS, `hypot` y el perfil del agua por vértice.
+
+No entra: `getGroundHeightAt` (necesita puentes y edificios) ni nada de lo que `buildings.js` escribe después en la malla.
+
+**División de la fase 1 (aprobada el 19-12):** la tabla original no le daba a ninguna subfase las estructuras y los props del Valle, y sin ellos no hay hash del mapa completo del Valle. Queda así:
+
+| Subfase | Qué | Prueba de salida |
+| --- | --- | --- |
+| 1a | Riesgos y matemáticas | Hecha |
+| 1b | Terreno base del Valle y cauce del río | Hecha: hash de la malla igual al de Node |
+| 1c | Valle: estructuras (`buildings.js`, `eraStructures.js`, `destructibleHouses.js`), props (`props.js`) y `getGroundHeightAt`; datos `*.data.js` horneados a binario | Hash del mapa completo del Valle |
+| 1d | Malecón y escenarios (pueblo, carguero) | Hash de los cuatro mapas |
+| 1e | `cocora-sim`: `playerController` y colisiones | 10.000 pasos de movimiento idénticos |
+| 1f | `client/js/net/prediction.js` con el WASM detrás de un interruptor; decodificador de `cocora-proto` | Sin correcciones extra y mismos FPS en calidad baja |
 
 ## Resumen
 

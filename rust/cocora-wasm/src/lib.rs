@@ -1,7 +1,8 @@
 //! Funciones del núcleo de Rust para JavaScript (`shared/wasm/cocora_wasm.js`, generado con `npm run wasm`).
 //!
-//! Cada una da lo mismo que su original de `shared/math.js`, bit a bit (prueba: `test/cocoraWasm.test.js`).
+//! Cada una da lo mismo que su original de `shared/`, bit a bit (prueba: `test/cocoraWasm.test.js`).
 
+use cocora_map::terreno::Terreno;
 use cocora_math::{noise, Mulberry32};
 use wasm_bindgen::prelude::*;
 
@@ -31,4 +32,16 @@ pub fn value_noise_grid(x0: f64, z0: f64, step: f64, nx: u32, nz: u32, seed: f64
         }
     }
     out
+}
+
+/// Alturas de `buildTerrain(seed).heightGrid` (Valle del Cocora, 321 × 321, por filas en Z).
+#[wasm_bindgen]
+pub fn valle_alturas(seed: f64) -> Vec<f32> {
+    Terreno::generar(seed).heights
+}
+
+/// Superficies de `buildTerrain(seed).surfaceGrid` (códigos de `SURFACE`).
+#[wasm_bindgen]
+pub fn valle_superficies(seed: f64) -> Vec<u8> {
+    Terreno::generar(seed).surfaces
 }

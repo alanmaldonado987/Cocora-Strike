@@ -209,6 +209,17 @@ Se regeneró `test/fixtures/mapFingerprint.golden.json` (cambian `colliders`, `e
 
 Archivos: `shared/detMath.js` (nuevo) y 36 archivos de `shared/` que lo usan, `eslint.config.js`, `rust/cocora-math/src/{js,noise,grid,geom}.rs`, `rust/cocora-rapier-paridad/`, `rust/cocora-wasm/`, `tools/rust/{vectoresMath,vectoresRuido,escenaRapier,compilarWasm}.mjs`, `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`, `detMath`, `cocoraWasm` y `mapFingerprint`.
 
+## 20. Migración del servidor a Rust: fase 1b
+
+No cambia el juego. El crate nuevo `rust/cocora-map` genera el terreno base del Valle del Cocora y el cauce del río igual que `shared/`, bit a bit ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1b»).
+
+- Misma malla de alturas y superficies en cinco semillas, mismas consultas de suelo y mismo nivelado de plataformas (incluidas las 25 del mapa por defecto).
+- Rust la genera en 63 ms; Node, en 197 ms. Desde Node, el WASM tarda unos 65 ms.
+- Los datos que lee el terreno se hornean con `node tools/rust/hornearValle.mjs`. El CI avisa si quedan viejos, y también si alguien cambia el terreno en `shared/` sin cambiar el puerto.
+- La fase 1 tiene ahora seis subfases: la 1c son las estructuras y props del Valle.
+
+Archivos: `rust/cocora-map/`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{hornearValle,vectoresValle}.mjs`, `test/cocoraWasm.test.js`, `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

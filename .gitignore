@@ -38,3 +38,6 @@ dist/
 rust/cocora-rapier-paridad/escenas/
 # Módulo WASM del núcleo de Rust (npm run wasm)
 shared/wasm/
+
+# Alturas crudas del Valle para depurar la paridad (node tools/rust/vectoresValle.mjs terreno --mallas)
+rust/cocora-map/tests/data/mallas/

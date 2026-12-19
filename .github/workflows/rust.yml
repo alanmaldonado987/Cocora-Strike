@@ -3,9 +3,13 @@ name: Rust
 
 on:
   push:
-    paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', '.github/workflows/rust.yml']
+    paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
+            'shared/map/terrain.js', 'shared/map/bridges.js', 'shared/map/pois.data.js', 'shared/map/puentes3d.data.js',
+            '.github/workflows/rust.yml']
   pull_request:
-    paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', '.github/workflows/rust.yml']
+    paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
+            'shared/map/terrain.js', 'shared/map/bridges.js', 'shared/map/pois.data.js', 'shared/map/puentes3d.data.js',
+            '.github/workflows/rust.yml']
 
 jobs:
   rust:
@@ -22,15 +26,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - run: cargo build --target wasm32-unknown-unknown -p cocora-math
-      - run: cargo build --target wasm32-unknown-unknown -p cocora-wasm
-      # El núcleo como WASM cargado desde Node da lo mismo que shared/math.js (test/cocoraWasm.test.js)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Los datos del Valle horneados en cocora-map están al día con shared/
+      - run: node ../tools/rust/hornearValle.mjs --comprobar
+      # Los vectores del Valle se vuelven a sacar del shared/ vivo, en Linux: si alguien cambia el terreno, el cauce o el
+      # nivelado en JS sin portarlo, cargo test falla
+      - run: node ../tools/rust/vectoresValle.mjs rio terreno nivelar
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --target wasm32-unknown-unknown -p cocora-math -p cocora-map
+      - run: cargo build --target wasm32-unknown-unknown -p cocora-wasm
+      # El núcleo como WASM cargado desde Node da lo mismo que shared/ (test/cocoraWasm.test.js): como compara con el
+      # código vivo de shared/, también avisa si alguien cambió el terreno sin portarlo
       - run: cargo install wasm-bindgen-cli --version "$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')" --locked
       - run: node ../tools/rust/compilarWasm.mjs
       - run: node --test ../test/cocoraWasm.test.js

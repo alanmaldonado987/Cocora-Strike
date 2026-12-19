@@ -23,6 +23,13 @@ const bits = (x) => {
   view.setFloat64(0, x);
   return view.getBigUint64(0).toString(16).padStart(16, '0');
 };
+/** Double siguiente (dir = 1) o anterior (dir = -1) a x, para x finito distinto de 0. @param {number} x @param {1|-1} dir */
+function ulp(x, dir) {
+  view.setFloat64(0, x);
+  const v = view.getBigUint64(0);
+  view.setBigUint64(0, (x > 0) === (dir > 0) ? v + 1n : v - 1n);
+  return view.getFloat64(0);
+}
 /** @param {number} a @param {number} b */
 const uniform = (a, b) => a + (b - a) * rng();
 
@@ -172,6 +179,26 @@ for (const x of [1, 3, -1, -3, 0.7, -1e-5]) {
 for (let i = 0; i < 200; i++) {
   const scale = 2 ** Math.round(uniform(-80, 80));
   push('atan2', [uniform(-2000, 2000) * scale, uniform(-2000, 2000)], datan2);
+}
+
+// Number(x.toFixed(d)) (Review Focus de la fase 1c-1): en un empate exacto JS elige el entero mayor; los negativos se
+// redondean por su valor absoluto; -0 da 0 y un negativo que se redondea a cero, -0; desde 1e21, el número tal cual
+const toFixed = (x, d) => Number(x.toFixed(d));
+for (let d = 0; d <= 6; d++) {
+  for (let i = 0; i < 120; i++) {
+    // Empate exacto a d decimales: (2j + 1) / 2^(d + 1), más un entero, con signo
+    const j = Math.round(uniform(0, 2 ** d - 1));
+    const x = (Math.round(uniform(0, 5000)) + (2 * j + 1) / 2 ** (d + 1)) * (rng() < 0.5 ? -1 : 1);
+    for (const v of [x, ...(i % 4 === 0 ? [ulp(x, -1), ulp(x, 1)] : [])]) push('to_fixed', [v, d], toFixed);
+  }
+  for (let i = 0; i < 100; i++) push('to_fixed', [uniform(-500, 500), d], toFixed);
+  for (let i = 0; i < 20; i++) push('to_fixed', [uniform(-1, 1) * 10 ** -d, d], toFixed);
+}
+for (let i = 0; i < 100; i++) push('to_fixed', [uniform(-1, 1) * 2 ** Math.round(uniform(-60, 75)), Math.round(uniform(0, 20))], toFixed);
+for (const x of [0, -0, NaN, Infinity, -Infinity, 1e21, -1e21, 9.999999999999999e20, -9.999999999999999e20, 2 ** 53, 2 ** 53 + 2,
+  -(2 ** 52) - 0.5, 2 ** 52 + 0.5, 5e-324, -5e-324, 1e-7, -1e-7, 0.5, -0.5, 1.0625, -1.0625, 2.5e-3, 0.0005, -0.0005,
+  0.49999999999999994, 1.005, 1.255, 8.345, 123.4565, 999.9995]) {
+  for (const d of [0, 1, 2, 3, 4, 20]) push('to_fixed', [x, d], toFixed);
 }
 
 const out = fileURLToPath(new URL('../../rust/cocora-math/tests/data/math.txt', import.meta.url));

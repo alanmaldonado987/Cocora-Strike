@@ -220,6 +220,18 @@ No cambia el juego. El crate nuevo `rust/cocora-map` genera el terreno base del 
 
 Archivos: `rust/cocora-map/`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{hornearValle,vectoresValle}.mjs`, `test/cocoraWasm.test.js`, `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 21. Migración del servidor a Rust: fase 1c-1
+
+No cambia el juego. `rust/cocora-map` arma ahora también las estructuras del Valle del Cocora igual que `shared/map/buildings.js`, bit a bit ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1c-1»).
+
+- Cuevas, puentes, plaza con el árbol de Navidad, troncos, ruinas, monumento, cráter con el helicóptero, edificaciones de época y casas destructibles con puertas, vidrios, contraventanas y botín, más los acantilados finales. En cinco semillas son iguales las 22 secciones del contexto y toda la traza de mutaciones (cada caja, cilindro, nivelado, exclusión y botín, en el mismo orden).
+- También los índices espaciales de colisiones y exclusión, `toFixed` y `getGroundHeightAt` con los puentes (con tramos caídos).
+- Rust arma las estructuras en 29 ms; Node, en 66 ms.
+- Los datos grandes (proxys de colisión, casas, puentes y eventos) se hornean a un binario, `rust/cocora-map/datos/estructuras.bin` (307 KB), con `node tools/rust/hornearValle.mjs`. El CI avisa si queda viejo y si alguien cambia las estructuras en `shared/` sin cambiar el puerto.
+- La 1c queda partida en dos: falta la 1c-2 (props y hash del mapa completo del Valle).
+
+Archivos: `rust/cocora-map/` (`src/{huella,datos,espacial,ayudantes,contexto}.rs`, `src/estructuras/`, `datos/`), `rust/cocora-math/src/js.rs` (`to_fixed`), `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaValle,hornearValle,vectoresValle,vectoresMath}.mjs`, `test/cocoraWasm.test.js`, `.github/workflows/rust.yml`, `.gitattributes` y `.gitignore` (las trazas de `rust/cocora-map/tests/data/trazas/` no van a git). Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

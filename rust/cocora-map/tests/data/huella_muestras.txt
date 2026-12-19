@@ -1,0 +1,54 @@
+# node v24.16.0 v8 13.6.233.17-node.49 win32 x64
+muestra variado
+variado.Mayus n 3fb999999999999a
+variado._bajo n 7ff0000000000000
+variado.alfa[0] n 8000000000000000
+variado.alfa[1] z
+variado.alfa[2] o
+variado.alfa[3] a
+variado.alfa[4] s "comillas \" y tildes: ñandú"
+variado.alfa[5] b 1
+variado.alfa[6] b 0
+variado.bytes t u8 59d0f26fbb62cb4ae0b4a24a4ae55d1069caaee62f85e02f8a0f6c907dd8f40b
+variado.mapa.-1 z
+variado.mapa.10 s "diez"
+variado.mapa.2 s "dos"
+variado.tipado t f32 846fd5b44bed5732c22aaf756ef36527352be69b331dc05cc02cb1769f72fd2a
+variado.vacio o
+variado.zeta n 3ff0000000000000
+muestra caja
+caja[0].enabled b 1
+caja[0].maxX n 4000000000000000
+caja[0].maxY n 400c000000000000
+caja[0].maxZ n 3e7ad7f29abcaf48
+caja[0].meta.era n 4008000000000000
+caja[0].meta.key s "tienda"
+caja[0].minX n bff4000000000000
+caja[0].minY n 0000000000000000
+caja[0].minZ n c079020000000000
+caja[0].tag s "era_structure"
+caja[0].type s "box"
+caja[0].walkableTop b 1
+caja[1].enabled b 1
+caja[1].maxX n 3ff0000000000000
+caja[1].maxY n 3ff0000000000000
+caja[1].maxZ n 3ff0000000000000
+caja[1].meta.era n 4008000000000000
+caja[1].meta.key s "tienda"
+caja[1].minX n 0000000000000000
+caja[1].minY n 0000000000000000
+caja[1].minZ n 0000000000000000
+caja[1].tag s "wall"
+caja[1].type s "box"
+caja[1].walkableTop b 0
+muestra cilindro
+cilindro.enabled b 1
+cilindro.maxY n 403099999999999a
+cilindro.meta z
+cilindro.minY n 4028cccccccccccd
+cilindro.r n 3fe199999999999a
+cilindro.tag s "ruin_pillar"
+cilindro.type s "cylinder"
+cilindro.walkableTop b 0
+cilindro.x n 4008000000000000
+cilindro.z n c010000000000000

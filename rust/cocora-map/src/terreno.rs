@@ -45,7 +45,7 @@ fn a_mundo(v: usize) -> f64 {
 }
 
 /// Los 21 senderos de `trailSegments` (`[ax, az, bx, bz]`).
-fn senderos() -> [[f64; 4]; 21] {
+pub(crate) fn senderos() -> [[f64; 4]; 21] {
     let (salento, bodega_rio, mirador) = (SALENTO, BODEGA_RIO, MIRADOR);
     let (lumber_camp, puesto_norte, finca_palma) = (LUMBER_CAMP, PUESTO_NORTE, FINCA_PALMA);
     let (caserio_este, mountain_ruins, puesto_sur, finca_ocaso) =

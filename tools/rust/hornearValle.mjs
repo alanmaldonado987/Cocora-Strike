@@ -1,14 +1,17 @@
 // tools/rust/hornearValle.mjs
 // Hornea a Rust los datos que lee el terreno del Valle del Cocora (shared/map/terrain.js y el cauce de shared/math.js):
 // constantes de shared/config.js, POIs, montañas, terrazas y cruces de shared/map/pois.data.js, y los angostamientos
-// del río de shared/map/bridges.js (que salen de los puentes horneados en puentes3d.data.js).
+// del río de shared/map/bridges.js (que salen de los puentes horneados en puentes3d.data.js). Además, los datos grandes
+// de las estructuras (proxy de colisión, casas, puentes y eventos) en binario: rust/cocora-map/datos/estructuras.bin
+// (formato en tools/rust/huellaValle.mjs, codificarDatos).
 //
-//   node tools/rust/hornearValle.mjs              escribe rust/cocora-map/src/valle_datos.rs
-//   node tools/rust/hornearValle.mjs --comprobar  no escribe: sale con código 1 si el archivo no está al día
+//   node tools/rust/hornearValle.mjs              escribe valle_datos.rs y estructuras.bin
+//   node tools/rust/hornearValle.mjs --comprobar  no escribe: sale con código 1 si alguno no está al día
 //
 // Cada número se escribe con su representación más corta de JavaScript, que Rust lee al mismo double.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CELL_SIZE,
@@ -28,8 +31,10 @@ import {
   FORD_Z_COORDS
 } from '../../shared/map/pois.data.js';
 import { RIVER_PINCHES } from '../../shared/map/bridges.js';
+import { codificarDatos, DATOS_ESTRUCTURAS } from './huellaValle.mjs';
 
 const DESTINO = fileURLToPath(new URL('../../rust/cocora-map/src/valle_datos.rs', import.meta.url));
+const DESTINO_BIN = fileURLToPath(new URL('../../rust/cocora-map/datos/estructuras.bin', import.meta.url));
 
 /** Número de JS → literal f64 de Rust que se lee al mismo double. @param {number} n */
 function f(n) {
@@ -184,6 +189,7 @@ const fn angostamiento(z: f64, half_width: f64, reach: f64) -> Angostamiento {
 }
 
 const texto = generar();
+const binario = codificarDatos(DATOS_ESTRUCTURAS);
 if (process.argv.includes('--comprobar')) {
   let actual = '';
   try {
@@ -191,13 +197,27 @@ if (process.argv.includes('--comprobar')) {
   } catch {
     // sin archivo: está desactualizado
   }
+  let ok = true;
   // Con core.autocrlf, Git deja el archivo en CRLF en Windows: se compara el texto, no el fin de línea
   if (actual.replace(/\r\n/g, '\n') !== texto) {
     console.error(`${DESTINO} no está al día: corre node tools/rust/hornearValle.mjs`);
-    process.exit(1);
+    ok = false;
   }
-  console.log('valle_datos.rs al día');
+  let bin = Buffer.alloc(0);
+  try {
+    bin = readFileSync(DESTINO_BIN);
+  } catch {
+    // sin archivo: está desactualizado
+  }
+  if (!bin.equals(binario)) {
+    console.error(`${DESTINO_BIN} no está al día: corre node tools/rust/hornearValle.mjs`);
+    ok = false;
+  }
+  if (!ok) process.exit(1);
+  console.log('valle_datos.rs y estructuras.bin al día');
 } else {
   writeFileSync(DESTINO, texto);
-  console.log(`escrito ${DESTINO}`);
+  mkdirSync(dirname(DESTINO_BIN), { recursive: true });
+  writeFileSync(DESTINO_BIN, binario);
+  console.log(`escrito ${DESTINO} y ${DESTINO_BIN} (${binario.length} bytes)`);
 }

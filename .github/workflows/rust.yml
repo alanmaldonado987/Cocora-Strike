@@ -5,11 +5,17 @@ on:
   push:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
             'shared/map/terrain.js', 'shared/map/bridges.js', 'shared/map/pois.data.js', 'shared/map/puentes3d.data.js',
-            '.github/workflows/rust.yml']
+            'shared/spatial.js', 'shared/map/buildings.js', 'shared/map/eraStructures.js', 'shared/map/destructibleHouses.js',
+            'shared/map/orientedBox.js', 'shared/map/footprint.js', 'shared/physics/collisionProxy.js',
+            'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
+            '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
             'shared/map/terrain.js', 'shared/map/bridges.js', 'shared/map/pois.data.js', 'shared/map/puentes3d.data.js',
-            '.github/workflows/rust.yml']
+            'shared/spatial.js', 'shared/map/buildings.js', 'shared/map/eraStructures.js', 'shared/map/destructibleHouses.js',
+            'shared/map/orientedBox.js', 'shared/map/footprint.js', 'shared/physics/collisionProxy.js',
+            'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
+            '.gitattributes', '.github/workflows/rust.yml']
 
 jobs:
   rust:
@@ -29,11 +35,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Los datos del Valle horneados en cocora-map están al día con shared/
+      # Los datos del Valle horneados en cocora-map (el .rs y el binario de las estructuras) están al día con shared/
       - run: node ../tools/rust/hornearValle.mjs --comprobar
-      # Los vectores del Valle se vuelven a sacar del shared/ vivo, en Linux: si alguien cambia el terreno, el cauce o el
-      # nivelado en JS sin portarlo, cargo test falla
-      - run: node ../tools/rust/vectoresValle.mjs rio terreno nivelar
+      # Los vectores del Valle se vuelven a sacar del shared/ vivo, en Linux: si alguien cambia el terreno, el cauce, el
+      # nivelado, los índices espaciales o las estructuras en JS sin portarlo, cargo test falla. Con --traza la prueba
+      # de estructuras señala la primera mutación distinta
+      - run: node ../tools/rust/vectoresValle.mjs rio terreno nivelar espacial estructuras --traza
+      - run: node ../tools/rust/huellaValle.mjs muestras datos
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

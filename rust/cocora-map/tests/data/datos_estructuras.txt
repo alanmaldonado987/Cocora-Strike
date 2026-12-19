@@ -1,0 +1,5 @@
+# node v24.16.0 v8 13.6.233.17-node.49 win32 x64
+seccion proxy 6eac6f3765ae11d0e33bb0f1a7b51f110f5066c892db38a478a852f0ca2ef114
+seccion casas 3ff41bdae04586ec86d8f263b2a22dbfcd69a75027bdc87b46ede2baf8513230
+seccion puentes 6bc8d52248b41532c18edeb6727e72a24ad6d4f5abe6ce92f14fa10df725213d
+seccion eventos db0d848da8fb7241453899ccee8bd484d85fd71e08b8a8c4e0f06a4ff7ef7797

@@ -5,9 +5,9 @@ Workspace de Cargo de la migración del servidor. Plan y estado de cada fase: [d
 | Crate | Qué es |
 | --- | --- |
 | `cocora-math` | Núcleo matemático compartido, comprobado bit a bit contra Node: el generador con semilla, `Math.*` de V8 (`js`), el ruido (`noise`), la rejilla (`grid`) y `distToSegment` (`geom`) de `shared/math.js` |
-| `cocora-map` | Mapas: el terreno base del Valle del Cocora (`shared/map/terrain.js`) y el cauce del río (`shared/math.js`, `shared/map/bridges.js`). Sus datos salen de `shared/` con `tools/rust/hornearValle.mjs` |
+| `cocora-map` | Mapas: el terreno base del Valle del Cocora (`shared/map/terrain.js`), el cauce del río (`shared/math.js`, `shared/map/bridges.js`), los índices espaciales (`shared/spatial.js`) y las estructuras del Valle (`shared/map/buildings.js`, `eraStructures.js`, `destructibleHouses.js`), con `getGroundHeightAt`. Sus datos salen de `shared/` con `tools/rust/hornearValle.mjs`: los pequeños a `src/valle_datos.rs` y los de las estructuras a `datos/estructuras.bin` |
 | `cocora-rapier-paridad` | Compara Rapier nativo con el WASM de Rapier que usa el juego, rayo por rayo |
-| `cocora-wasm` | Funciones de `cocora-math` para JavaScript (WASM), generadas en `shared/wasm/` con `npm run wasm` |
+| `cocora-wasm` | Funciones de `cocora-math` y `cocora-map` para JavaScript (WASM), generadas en `shared/wasm/` con `npm run wasm` |
 
 ```bash
 cd rust
@@ -19,9 +19,14 @@ node ../tools/rust/vectoresRng.mjs
 node ../tools/rust/vectoresMath.mjs                    # anota la versión de Node y el sistema en la primera línea
 node ../tools/rust/vectoresRuido.mjs
 
-# Datos y vectores del Valle: se regeneran si cambia shared/map/terrain.js, pois.data.js, bridges.js o el cauce
-node ../tools/rust/hornearValle.mjs                   # escribe cocora-map/src/valle_datos.rs (--comprobar no escribe)
-node ../tools/rust/vectoresValle.mjs rio
+# Datos y vectores del Valle: se regeneran si cambia el terreno, el cauce, pois.data.js, bridges.js, spatial.js, las
+# estructuras (buildings.js, eraStructures.js, destructibleHouses.js) o sus *.data.js
+node ../tools/rust/hornearValle.mjs                   # escribe valle_datos.rs y datos/estructuras.bin (--comprobar no escribe)
+node ../tools/rust/vectoresValle.mjs rio terreno nivelar espacial estructuras   # cualquier subconjunto de modos
+node ../tools/rust/vectoresValle.mjs estructuras --traza   # además las trazas de mutaciones (fuera de git), para ver
+                                                       # la primera mutación distinta cuando falla estructuras_paridad
+node ../tools/rust/vectoresValle.mjs terreno --mallas  # además las mallas, para ver el primer vértice distinto
+node ../tools/rust/huellaValle.mjs muestras datos      # huella canónica y SHA de los datos horneados
 
 # Paridad de Rapier con un mapa real (las escenas pesan MB y no van a git)
 node ../tools/rust/escenaRapier.mjs cocora             # también malecon_rio, pueblo_atomico, carguero

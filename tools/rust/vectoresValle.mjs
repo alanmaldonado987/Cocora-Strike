@@ -1,11 +1,17 @@
 // tools/rust/vectoresValle.mjs
 // Vectores y hashes del Valle del Cocora para comprobar que rust/cocora-map da exactamente lo mismo que shared/, bit a
-// bit (docs/MIGRACION_RUST.md, «Fase 1b»).
+// bit (docs/MIGRACION_RUST.md, «Fase 1b» y «Fase 1c-1»).
 //
 //   node tools/rust/vectoresValle.mjs rio      cauce del río (getWaterChannelAt, getWaterProfileAt) → tests/data/rio.txt
 //   node tools/rust/vectoresValle.mjs terreno  hashes de buildTerrain por semilla y consultas de suelo → tests/data/terreno.txt
 //                                              (con --mallas, además las alturas crudas en tests/data/mallas/, fuera de git)
 //   node tools/rust/vectoresValle.mjs nivelar  secuencias de levelRectPlatform sobre buildTerrain(202699) → tests/data/nivelar.txt
+//   node tools/rust/vectoresValle.mjs espacial índices espaciales (shared/spatial.js) y ayudantes de geometría de las
+//                                              estructuras → tests/data/espacial.txt
+//   node tools/rust/vectoresValle.mjs estructuras  buildStructuresSteps en 5 semillas: huella por sección en cada etapa
+//                                              (cada yield) y al final, SHA de la traza de mutaciones y alturas de
+//                                              getGroundHeightAt y evaluateBridgeHeight → tests/data/estructuras_<semilla>.txt (con --traza,
+//                                              además la traza entera en tests/data/trazas/, fuera de git)
 //
 // Cada número va como los 64 bits del double en hexadecimal; los booleanos, como 0 o 1.
 
@@ -15,6 +21,12 @@ import { fileURLToPath } from 'node:url';
 import { createRNG, getRiverCenterWorldX, getWaterChannelAt, getWaterProfileAt } from '../../shared/math.js';
 import { buildTerrain, createGroundQueries } from '../../shared/map/terrain.js';
 import { buildStructuresSteps } from '../../shared/map/buildings.js';
+import { SpatialCollisionIndex, SpatialExclusionGrid } from '../../shared/spatial.js';
+import { addOrientedBox } from '../../shared/map/orientedBox.js';
+import { footprintHeightRange } from '../../shared/map/footprint.js';
+import { placeCollisionProxy, quarterTurnRect } from '../../shared/physics/collisionProxy.js';
+import { bridgeSectionCuts, bridgeSectionOfX } from '../../shared/map/bridges.js';
+import { CLAVES_ESTRUCTURAS, huella, huellaPorSeccion, shaLineas, seccionesEstructuras } from './huellaValle.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-map/tests/data/', import.meta.url));
 const ENCABEZADO = `# node ${process.version} v8 ${process.versions.v8} ${process.platform} ${process.arch}`;
@@ -178,7 +190,255 @@ function nivelar() {
   escribir('nivelar.txt', lineas);
 }
 
-const MODOS = { rio, terreno, nivelar };
+/**
+ * Índices espaciales: una secuencia fija de altas (cajas normales y finas, cilindros, exclusiones) con consultas
+ * intercaladas que anotan la respuesta completa (ids en orden), y la huella final. Después, casos de los ayudantes.
+ */
+function espacial() {
+  const rng = createRNG(20261221);
+  const u = (a, b) => a + (b - a) * rng();
+  const elegir = (lista) => lista[Math.floor(rng() * lista.length)];
+  const lineas = [];
+  const idx = new SpatialCollisionIndex(10, 2);
+  const exc = new SpatialExclusionGrid(8);
+  const ids = new Map();
+  const lista = (cols) => cols.map((c) => ids.get(c)).join(' ');
+  const metas = [null, { era: 0, key: 'tienda' }, { era: 1, key: 'puente_madera_v1', bridge: 0, section: 2 }, { house: 3, cell: 17 }, { doorId: 'door_4' }, { windowId: 'win_2' }];
+  const textoMeta = (m) =>
+    m === null ? '-' : 'era' in m ? `era ${m.era} ${m.key} ${m.bridge ?? '-'} ${m.section ?? '-'}` : 'house' in m ? `casa ${m.house} ${m.cell}` : 'doorId' in m ? `puerta ${m.doorId}` : `ventana ${m.windowId}`;
+  const TAGS = ['wall', 'era_structure', 'house_chunk', 'cave_wall'];
+  // Zonas: casi todo cerca de unos pocos centros (consultas con muchos resultados), el resto en ±400 (celdas negativas)
+  const centros = [[0, 0], [-37, 52], [210, 190], [-301, -288]];
+  const punto = () => {
+    if (rng() < 0.75) {
+      const [cx, cz] = elegir(centros);
+      return [cx + u(-25, 25), cz + u(-25, 25)];
+    }
+    return [u(-400, 400), u(-400, 400)];
+  };
+  for (let i = 0; i < 3000; i++) {
+    const op = rng();
+    if (op < 0.45) {
+      const [x, z] = punto();
+      const fine = rng() < 0.6;
+      const hx = fine ? u(0.1, 1.5) : u(0.2, 14);
+      const hz = fine ? u(0.1, 1.5) : u(0.2, 14);
+      const y0 = u(0, 40);
+      const y1 = y0 + u(0.05, 6);
+      const walk = rng() < 0.5;
+      const tag = elegir(TAGS);
+      const meta = elegir(metas);
+      const c = idx.addBox(x - hx, x + hx, y0, y1, z - hz, z + hz, walk, tag, meta, fine);
+      ids.set(c, ids.size);
+      lineas.push(`caja ${[x - hx, x + hx, y0, y1, z - hz, z + hz].map(bits).join(' ')} ${flag(walk)} ${flag(fine)} ${tag} ${textoMeta(meta)}`);
+    } else if (op < 0.6) {
+      const [x, z] = punto();
+      const r = u(0.3, 9);
+      const y0 = u(0, 30);
+      const tag = elegir(TAGS);
+      const meta = elegir(metas);
+      const c = idx.addCylinder(x, z, r, y0, y0 + u(0.5, 12), tag, meta);
+      ids.set(c, ids.size);
+      lineas.push(`cilindro ${[x, z, r, c.minY, c.maxY].map(bits).join(' ')} ${tag} ${textoMeta(meta)}`);
+    } else if (op < 0.75) {
+      const [x, z] = punto();
+      const r = rng() < 0.8 ? u(0.5, 6) : u(6, 20);
+      exc.register(x, z, r);
+      lineas.push(`excluir ${[x, z, r].map(bits).join(' ')}`);
+    } else if (op < 0.88) {
+      const [x, z] = punto();
+      const r = u(0, 15);
+      const conFino = rng() < 0.5;
+      const rf = conFino ? u(0, 4) : r;
+      const res = conFino ? idx.queryNear(x, z, r, undefined, rf) : idx.queryNear(x, z, r);
+      lineas.push(`cerca ${[x, z, r, rf].map(bits).join(' ')} = ${lista(res)}`);
+    } else if (op < 0.94) {
+      const [x0, z0] = punto();
+      const x1 = x0 + u(-30, 30);
+      const z1 = z0 + u(-30, 30);
+      lineas.push(`segmento ${[x0, z0, x1, z1].map(bits).join(' ')} = ${lista(idx.querySegmentXZ(x0, z0, x1, z1))}`);
+    } else {
+      const [x, z] = punto();
+      const r = u(0.5, 12);
+      lineas.push(`puede ${[x, z, r].map(bits).join(' ')} = ${flag(exc.canPlace(x, z, r))}`);
+    }
+  }
+  lineas.push(`huella colisiones ${shaLineas(huella(idx.allColliders, 'colliders'))}`);
+  lineas.push(`huella exclusion ${shaLineas(huella({ buckets: exc.buckets, large: exc.large }, 'exclusion'))}`);
+
+  // Ayudantes de geometría
+  const terreno = buildTerrain(202699);
+  const giros = () => (rng() < 0.4 ? Math.round(u(-8, 8)) * (Math.PI / 2) : rng() < 0.5 ? Math.round(u(-8, 8)) * (Math.PI / 2) + u(-0.3, 0.3) : u(-7, 7));
+  for (let i = 0; i < 500; i++) {
+    const cx = u(-300, 300);
+    const cz = u(-300, 300);
+    const hx = u(0.05, 12);
+    const hz = rng() < 0.2 ? hx : u(0.05, 12);
+    const yaw = giros();
+    const tmp = new SpatialCollisionIndex(10, 2);
+    const cajas = addOrientedBox(tmp, cx, cz, hx, hz, yaw, 0, 1, false, 'wall');
+    lineas.push(`orientada ${[cx, cz, hx, hz, yaw].map(bits).join(' ')} = ${cajas.length} ${cajas.flatMap((c) => [c.minX, c.maxX, c.minZ, c.maxZ]).map(bits).join(' ')}`);
+  }
+  for (let i = 0; i < 500; i++) {
+    const x = u(-330, 330);
+    const z = u(-330, 330);
+    const hx = u(0, 15);
+    const hz = u(0, 15);
+    const { lo, hi } = footprintHeightRange(terreno.getTerrainHeightAt, x, z, hx, hz);
+    lineas.push(`rango ${[x, z, hx, hz].map(bits).join(' ')} = ${bits(lo)} ${bits(hi)}`);
+  }
+  for (let i = 0; i < 500; i++) {
+    const a = [giros(), u(-10, 10), u(-10, 10), u(-10, 10), u(-10, 10)];
+    lineas.push(`cuarto ${a.map(bits).join(' ')} = ${quarterTurnRect(a[0], a[1], a[2], a[3], a[4]).map(bits).join(' ')}`);
+  }
+  for (let i = 0; i < 500; i++) {
+    const cajas = Array.from({ length: 6 * (1 + Math.floor(rng() * 3)) }, () => Math.round(u(-60, 60)));
+    const p = { x: u(-300, 300), y: u(0, 60), z: u(-300, 300), rotY: giros() };
+    const out = [];
+    placeCollisionProxy({ cell: 0.25, yStep: 0.15 }, cajas, p, (...b) => out.push(...b));
+    lineas.push(`proxy ${[p.x, p.y, p.z, p.rotY].map(bits).join(' ')} ${cajas.join(',')} = ${out.map(bits).join(' ')}`);
+  }
+  for (let i = 0; i < 500; i++) {
+    const cx = u(-50, 50);
+    const len = u(5, 30);
+    const x = cx + u(-0.7, 0.7) * len;
+    lineas.push(`tramo ${[cx, len, x].map(bits).join(' ')} = ${bridgeSectionOfX(cx, len, x)}`);
+    lineas.push(`cortes ${[cx, len].map(bits).join(' ')} = ${bridgeSectionCuts(cx, len).map(bits).join(' ')}`);
+  }
+  escribir('espacial.txt', lineas);
+}
+
+/** Semillas de las estructuras (las mismas del terreno). */
+const SEMILLAS_ESTRUCTURAS = [0, 7, 12345, 202699, 4294967295];
+
+/**
+ * Contexto de buildTerrain con la traza de mutaciones: cada caja, cilindro, nivelado, exclusión y botín, en orden
+ * (rust/cocora-map/src/contexto.rs escribe las mismas líneas).
+ * @param {number} seed
+ */
+function contextoConTraza(seed) {
+  const ctx = { seed, ...buildTerrain(seed) };
+  /** @type {string[]} */
+  const traza = [];
+  const col = ctx.colliders;
+  const addBox = col.addBox.bind(col);
+  col.addBox = (...a) => {
+    const c = addBox(...a);
+    traza.push(`caja ${c.tag} ${[c.minX, c.maxX, c.minY, c.maxY, c.minZ, c.maxZ].map(bits).join(' ')} ${flag(c.walkableTop)} ${flag(!!a[9])}`);
+    return c;
+  };
+  const addCylinder = col.addCylinder.bind(col);
+  col.addCylinder = (...a) => {
+    const c = addCylinder(...a);
+    traza.push(`cilindro ${c.tag} ${[c.x, c.z, c.r, c.minY, c.maxY].map(bits).join(' ')}`);
+    return c;
+  };
+  col.adopt = () => {
+    throw new Error('las estructuras no usan adopt');
+  };
+  const register = ctx.exclusion.register.bind(ctx.exclusion);
+  ctx.exclusion.register = (x, z, r) => {
+    traza.push(`exclusion ${[x, z, r].map(bits).join(' ')}`);
+    return register(x, z, r);
+  };
+  const nivelar = ctx.levelRectPlatform;
+  ctx.levelRectPlatform = (cx, cz, halfW, halfD, targetY, blendMargin = 5.0, raiseOnly = false, surfOverride = null) => {
+    traza.push(`nivelar ${[cx, cz, halfW, halfD, targetY, blendMargin].map(bits).join(' ')} ${flag(raiseOnly)} ${surfOverride ?? -1}`);
+    return nivelar(cx, cz, halfW, halfD, targetY, blendMargin, raiseOnly, surfOverride);
+  };
+  const botin = ctx.addLootSpawn;
+  ctx.addLootSpawn = (x, y, z, preferredType = null, onFlatStructure = false) => {
+    traza.push(`botin ${[x, y, z].map(bits).join(' ')} ${preferredType ?? '-'} ${flag(onFlatStructure)}`);
+    return botin(x, y, z, preferredType, onFlatStructure);
+  };
+  return { ctx, traza };
+}
+
+/** SHA de las primeras n líneas de la traza, para cada n pedido (en orden creciente). */
+function shasDeTraza(traza, cortes) {
+  const h = createHash('sha256');
+  const out = new Map();
+  let i = 0;
+  for (const n of cortes) {
+    for (; i < n; i++) h.update(i ? '\n' + traza[i] : traza[i]);
+    out.set(n, h.copy().digest('hex'));
+  }
+  return out;
+}
+
+function estructuras() {
+  const conTraza = process.argv.includes('--traza');
+  for (const seed of SEMILLAS_ESTRUCTURAS) {
+    const { ctx, traza } = contextoConTraza(seed);
+    const lineas = [];
+    const etapas = [];
+    const it = buildStructuresSteps(ctx);
+    let r = it.next();
+    let n = 0;
+    while (!r.done) {
+      etapas.push({ n, largo: traza.length, secciones: huellaPorSeccion(seccionesEstructuras(ctx), CLAVES_ESTRUCTURAS) });
+      n++;
+      r = it.next();
+    }
+    if (ctx.buildings.length !== 0) throw new Error('buildings ya no está vacío: hay que portar sus edificios');
+    Object.assign(ctx, r.value);
+    etapas.push({ n: 'final', largo: traza.length, secciones: huellaPorSeccion(seccionesEstructuras(ctx), CLAVES_ESTRUCTURAS) });
+    const shas = shasDeTraza(traza, etapas.map((e) => e.largo));
+    for (const e of etapas) {
+      lineas.push(`etapa ${e.n} ${e.largo} ${shas.get(e.largo)}`);
+      for (const [k, sha] of Object.entries(e.secciones)) lineas.push(`seccion ${e.n} ${k} ${sha}`);
+    }
+    if (seed === 202699) lineas.push(...puntosDeSuelo(ctx));
+    escribir(`estructuras_${seed}.txt`, lineas);
+    if (conTraza) {
+      mkdirSync(DATOS + 'trazas', { recursive: true });
+      writeFileSync(`${DATOS}trazas/${seed}.txt`, traza.join('\n') + '\n');
+    }
+  }
+}
+
+/**
+ * getGroundHeightAt sobre los puentes (tablero, rampas, bordes, tramos caídos) y el resto del mapa, con refY
+ * ausente, bajo y sobre el tablero, y la altura del tablero (evaluateBridgeHeight, '-' fuera de los puentes). `rotura b k`
+ * tira el tramo k del puente b para las líneas siguientes.
+ * @param {any} ctx
+ */
+function puntosDeSuelo(ctx) {
+  const rng = createRNG(20261222);
+  const u = (a, b) => a + (b - a) * rng();
+  const { getGroundHeightAt } = createGroundQueries(ctx);
+  const lineas = [];
+  const consulta = () => {
+    let wx;
+    let wz;
+    let ref;
+    if (rng() < 0.7) {
+      const br = ctx.bridges[Math.floor(rng() * ctx.bridges.length)];
+      wx = br.x + u(-1.15, 1.15) * br.totalHalf;
+      wz = br.z + u(-1.3, 1.3) * br.widthHalf;
+      const tablero = ctx.evaluateBridgeHeight(wx, wz) ?? br.deckY;
+      const t = rng();
+      ref = t < 0.3 ? undefined : t < 0.6 ? tablero - 2.1 + u(-0.05, 0.05) : t < 0.8 ? tablero + u(-6, 6) : tablero - 2.1;
+    } else {
+      wx = u(-330, 330);
+      wz = u(-330, 330);
+      ref = rng() < 0.5 ? undefined : u(0, 60);
+    }
+    const y = getGroundHeightAt(wx, wz, ref);
+    const puente = ctx.evaluateBridgeHeight(wx, wz);
+    lineas.push(`suelo ${bits(wx)} ${bits(wz)} ${ref === undefined ? '-' : bits(ref)} = ${bits(y)} ${puente === null ? '-' : bits(puente)}`);
+  };
+  for (let i = 0; i < 2000; i++) consulta();
+  // Tramos caídos: el piso de ese tramo es el terreno
+  for (const [b, k] of [[0, 1], [1, 3], [1, 0]]) {
+    ctx.bridges[b].broken[k] = true;
+    lineas.push(`rotura ${b} ${k}`);
+    for (let i = 0; i < 333; i++) consulta();
+  }
+  return lineas;
+}
+
+const MODOS = { rio, terreno, nivelar, espacial, estructuras };
 const pedidos = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 if (!pedidos.length || pedidos.some((m) => !(m in MODOS))) {
   console.error(`uso: node tools/rust/vectoresValle.mjs ${Object.keys(MODOS).join('|')} [...]`);

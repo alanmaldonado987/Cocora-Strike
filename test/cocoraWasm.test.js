@@ -1,10 +1,12 @@
 // El núcleo de Rust compilado a WASM (rust/cocora-wasm, `npm run wasm`) da lo mismo que shared/math.js en Node.
-// Fases 1a y 1b de la migración a Rust (docs/MIGRACION_RUST.md). Sin el WASM compilado, las pruebas se saltan.
+// Fases 1a, 1b y 1c-1 de la migración a Rust (docs/MIGRACION_RUST.md). Sin el WASM compilado, las pruebas se saltan.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createRNG, valueNoise2D, fbm2D } from '../shared/math.js';
 import { buildTerrain } from '../shared/map/terrain.js';
+import { buildStructuresSteps } from '../shared/map/buildings.js';
+import { CLAVES_ESTRUCTURAS, huellaPorSeccion, seccionesEstructuras } from '../tools/rust/huellaValle.mjs';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -68,5 +70,25 @@ test('cocora-wasm: el terreno del Valle es igual al de buildTerrain', { skip: !h
       assert.equal(superficies[i], js.surfaceGrid[i], `semilla ${seed}, superficie del vértice ${i}`);
     }
     t.diagnostic(`Valle ${seed}: WASM ${msWasm.toFixed(1)} ms (alturas y superficies), JS ${msJs.toFixed(1)} ms`);
+  }
+});
+
+test('cocora-wasm: las estructuras del Valle son iguales a las de buildStructuresSteps', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  for (const seed of [202699, 4294967295]) {
+    let t0 = performance.now();
+    const rust = JSON.parse(w.valle_huella_estructuras(seed));
+    const msWasm = performance.now() - t0;
+    t0 = performance.now();
+    const ctx = { seed, ...buildTerrain(seed) };
+    const pasos = buildStructuresSteps(ctx);
+    let r = pasos.next();
+    while (!r.done) r = pasos.next();
+    Object.assign(ctx, r.value);
+    const msJs = performance.now() - t0;
+    const js = huellaPorSeccion(seccionesEstructuras(ctx), CLAVES_ESTRUCTURAS);
+    assert.deepEqual(Object.keys(rust).sort(), Object.keys(js).sort(), `semilla ${seed}: secciones`);
+    for (const k of Object.keys(js)) assert.equal(rust[k], js[k], `semilla ${seed}, sección ${k}`);
+    t.diagnostic(`Valle ${seed}: WASM ${msWasm.toFixed(1)} ms (terreno, estructuras y huella), JS ${msJs.toFixed(1)} ms (terreno y estructuras)`);
   }
 });

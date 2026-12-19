@@ -1,4 +1,5 @@
-//! Mapas de CocoraStrike (puerto de `shared/map/`): por ahora el terreno base del Valle del Cocora y el cauce del río.
+//! Mapas de CocoraStrike (puerto de `shared/map/`): el terreno base del Valle del Cocora, el cauce del río, los
+//! índices espaciales y las estructuras del Valle (`buildStructuresSteps`), con `getGroundHeightAt`.
 //!
 //! Igual que `cocora-math`, todo debe dar lo mismo que `shared/` bit a bit; las pruebas de `tests/` comparan con
 //! vectores y hashes que genera Node (`tools/rust/vectoresValle.mjs`).
@@ -7,5 +8,11 @@
 #[rustfmt::skip]
 pub mod valle_datos;
 
+pub mod ayudantes;
+pub mod contexto;
+pub mod datos;
+pub mod espacial;
+pub mod estructuras;
+pub mod huella;
 pub mod rio;
 pub mod terreno;

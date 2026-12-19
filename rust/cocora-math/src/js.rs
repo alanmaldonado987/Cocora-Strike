@@ -224,3 +224,62 @@ pub fn to_uint32(x: f64) -> u32 {
 pub fn imul(a: f64, b: f64) -> i32 {
     to_int32(a).wrapping_mul(to_int32(b))
 }
+
+/// `Number(x.toFixed(digitos))`, para `digitos` de 0 a 20.
+///
+/// `toFixed` busca el entero `n` más cercano a `|x|·10^digitos` sobre el valor binario exacto de `x` y, en un empate,
+/// el mayor; el signo va aparte (`-0` da `0`; un negativo que se redondea a cero, `-0`). Desde `1e21` devuelve `x`.
+/// `n` se calcula con enteros exactos y el texto `n / 10^digitos` se vuelve a leer como double (redondeo correcto),
+/// igual que `Number(...)`. Nunca con `format!("{:.N}")`, que en un empate redondea al par.
+pub fn to_fixed(x: f64, digitos: u32) -> f64 {
+    assert!(digitos <= 20, "toFixed admite de 0 a 20 decimales");
+    if x.is_nan() || x.abs() >= 1e21 {
+        return x;
+    }
+    if x == 0.0 {
+        return 0.0;
+    }
+    let negativo = x < 0.0;
+    let b = x.abs().to_bits();
+    let exp = ((b >> 52) & 0x7ff) as i32;
+    let frac = b & ((1u64 << 52) - 1);
+    // |x| = m · 2^e
+    let (m, e) = if exp == 0 {
+        (frac, -1074)
+    } else {
+        (frac | (1u64 << 52), exp - 1075)
+    };
+    if e >= 0 {
+        // Entero (|x| ≥ 2^52): toFixed solo agrega ceros
+        return x;
+    }
+    // m < 2^53 y 10^20 < 2^67: el producto cabe en u128
+    let num = u128::from(m) * 10u128.pow(digitos);
+    let k = (-e) as u32;
+    let n = if k >= 127 {
+        // num < 2^120: el cociente es menor que 1/2
+        0
+    } else {
+        let q = num >> k;
+        let resto = num & ((1u128 << k) - 1);
+        if resto >= 1u128 << (k - 1) {
+            q + 1
+        } else {
+            q
+        }
+    };
+    let mut texto = n.to_string();
+    if digitos > 0 {
+        let d = digitos as usize;
+        if texto.len() <= d {
+            texto = format!("{}{texto}", "0".repeat(d + 1 - texto.len()));
+        }
+        texto.insert(texto.len() - d, '.');
+    }
+    let v: f64 = texto.parse().expect("número válido");
+    if negativo {
+        -v
+    } else {
+        v
+    }
+}

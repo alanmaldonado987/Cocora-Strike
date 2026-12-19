@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Sigue la 1c (estructuras y props del Valle), con la división nueva de la fase 1 en «Fase 1b».
+**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Sigue la 1c-2 (props y hash del mapa completo del Valle), con la división de la fase 1 en «Fase 1b».
 
 ## Fases atendidas
 
@@ -92,10 +92,32 @@ No entra: `getGroundHeightAt` (necesita puentes y edificios) ni nada de lo que `
 | --- | --- | --- |
 | 1a | Riesgos y matemáticas | Hecha |
 | 1b | Terreno base del Valle y cauce del río | Hecha: hash de la malla igual al de Node |
-| 1c | Valle: estructuras (`buildings.js`, `eraStructures.js`, `destructibleHouses.js`), props (`props.js`) y `getGroundHeightAt`; datos `*.data.js` horneados a binario | Hash del mapa completo del Valle |
+| 1c-1 | Valle: estructuras (`buildings.js`, `eraStructures.js`, `destructibleHouses.js`), índices espaciales, `getGroundHeightAt` y datos `*.data.js` horneados a binario | Hecha: huella de cada sección y traza de mutaciones iguales a las de Node |
+| 1c-2 | Valle: props (`props.js`), las consultas de `assembleMap` y el mapa armado | Hash del mapa completo del Valle |
 | 1d | Malecón y escenarios (pueblo, carguero) | Hash de los cuatro mapas |
 | 1e | `cocora-sim`: `playerController` y colisiones | 10.000 pasos de movimiento idénticos |
 | 1f | `client/js/net/prediction.js` con el WASM detrás de un interruptor; decodificador de `cocora-proto` | Sin correcciones extra y mismos FPS en calidad baja |
+
+### Fase 1c-1 · Estructuras del Valle — 19-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-19-fase1c1-estructuras-valle.md](superpowers/plans/2026-12-19-fase1c1-estructuras-valle.md). Todo en `rust/cocora-map`; `shared/` no cambia.
+
+| Entregable | Resultado | Dónde |
+| --- | --- | --- |
+| Huella canónica: una línea por hoja (`<ruta> <tipo> <valor>`, números en bits, claves en orden UTF-16, `Map` como objeto) y un SHA-256 por sección | La misma en Node y Rust para tres muestras que juntan todos los tipos (números especiales, textos, `Map`, arreglos tipados, colisionadores) | `tools/rust/huellaValle.mjs`, `cocora-map/src/huella.rs` |
+| Datos de las estructuras (`eraCollisionProxy`, `casas3d`, `puentes3d` y `eventos3d`) en un binario propio (`CCVALLE1`) | 314.239 bytes incluidos en el crate; cada sección leída da el mismo SHA que en Node, y el CI comprueba que el binario esté al día | `tools/rust/hornearValle.mjs` → `cocora-map/datos/estructuras.bin`, `src/datos.rs` |
+| `Number.prototype.toFixed` | 2.380 casos iguales: empates, casi empates, al azar y especiales | `cocora_math::js::to_fixed` |
+| Índices espaciales: `SpatialCollisionIndex` (con su rejilla fina y las marcas de consulta) y `SpatialExclusionGrid` | 3.000 operaciones al azar con sus consultas en el mismo orden de JS, y la huella final igual | `cocora-map/src/espacial.rs` |
+| Ayudantes: `addOrientedBox`, `footprintHeightRange`, `quarterTurnRect`, `placeCollisionProxy` y los tramos de los puentes | 500 casos de cada uno sin diferencias | `cocora-map/src/ayudantes.rs` |
+| `buildStructuresSteps`: cuevas, puentes con su tierra, plaza con el árbol y sus raíces, troncos, ruinas, monumento, cráter, helicóptero, edificaciones de época y casas destructibles con puertas, vidrios, contraventanas y botín; al final, acantilados y `surfaceHeights` | En las semillas 0, 7, 12345, 202699 y 4294967295, las 22 secciones son iguales en cada `yield` y al final, y la traza de mutaciones es la misma de punta a punta (33.481 líneas en 202699: 33.209 cajas, 154 cilindros, 57 botines, 36 exclusiones y 25 nivelaciones) | `cocora-map/src/contexto.rs`, `src/estructuras/` |
+| `evaluateBridgeHeight` y `getGroundHeightAt` | 2.999 consultas en 202699, con y sin `refY` y con tramos de puente caídos, sin diferencias | `Estructuras::altura_puente`, `estructuras::altura_suelo` |
+| Las estructuras como WASM desde Node | `valle_huella_estructuras(seed)` da el SHA de las 22 secciones, igual al de `buildStructuresSteps` en 202699 y 4294967295 | `cocora-wasm`, `test/cocoraWasm.test.js` |
+
+Vectores: `node tools/rust/vectoresValle.mjs espacial estructuras` (con `--traza`, además escribe la traza de cada semilla en `tests/data/trazas/`, fuera de git, para que la prueba diga cuál es la primera mutación distinta) y `node tools/rust/huellaValle.mjs muestras datos`.
+
+**Tiempo** de `buildStructuresSteps` sin el terreno (semilla 202699, Windows x64): Rust nativo 29 ms (mediana de 10, `--release`), Node 66 ms ya calentado. Por WASM, terreno, estructuras y huella juntos tardan 0,4–0,6 s: la huella escribe y resume cada colisionador, así que ese número no es el de la generación.
+
+No entra: lo que solo pasa en la partida (`findUnsupportedCells`, `markCellsDestroyed`, el corte de mallas de las casas), los props (`props.js`) ni el armado del mapa en `assembleMap`, que son la 1c-2.
 
 ## Resumen
 

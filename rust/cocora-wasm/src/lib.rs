@@ -2,6 +2,9 @@
 //!
 //! Cada una da lo mismo que su original de `shared/`, bit a bit (prueba: `test/cocoraWasm.test.js`).
 
+use cocora_map::contexto::Contexto;
+use cocora_map::estructuras::{construir, secciones};
+use cocora_map::huella::sha_seccion;
 use cocora_map::terreno::Terreno;
 use cocora_math::{noise, Mulberry32};
 use wasm_bindgen::prelude::*;
@@ -44,4 +47,17 @@ pub fn valle_alturas(seed: f64) -> Vec<f32> {
 #[wasm_bindgen]
 pub fn valle_superficies(seed: f64) -> Vec<u8> {
     Terreno::generar(seed).surfaces
+}
+
+/// Huella de las estructuras del Valle: un JSON `{ sección: sha256 }` con las secciones de `seccionesEstructuras`
+/// (`tools/rust/huellaValle.mjs`) al terminar `buildStructuresSteps(seed)`.
+#[wasm_bindgen]
+pub fn valle_huella_estructuras(seed: f64) -> String {
+    let mut ctx = Contexto::nuevo(seed, false);
+    let e = construir(&mut ctx, &mut |_, _, _| {});
+    let pares: Vec<String> = secciones(&ctx, &e, true)
+        .into_iter()
+        .map(|(k, v)| format!("\"{k}\":\"{}\"", sha_seccion(&v, k)))
+        .collect();
+    format!("{{{}}}", pares.join(","))
 }

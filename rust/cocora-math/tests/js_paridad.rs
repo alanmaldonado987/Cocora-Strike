@@ -34,6 +34,7 @@ fn call(name: &str, a: &[f64]) -> f64 {
         "imul" => f64::from(js::imul(a[0], a[1])),
         "to_int32" => f64::from(js::to_int32(a[0])),
         "to_uint32" => f64::from(js::to_uint32(a[0])),
+        "to_fixed" => js::to_fixed(a[0], a[1] as u32),
         other => panic!("función desconocida en los vectores: {other}"),
     }
 }
@@ -64,7 +65,7 @@ fn cada_funcion_igual_que_js() {
         }
     }
     assert!(
-        casos.len() >= 21,
+        casos.len() >= 22,
         "faltan funciones en los vectores: {casos:?}"
     );
     if !fallos.is_empty() {

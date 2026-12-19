@@ -1,0 +1,828 @@
+//! `placeDestructibleHouses` (`shared/map/destructibleHouses.js`): casas destructibles junto a sus POIs, partidas en
+//! fragmentos con su colisión, con sus puertas, vidrios y contraventanas y el botín de adentro.
+
+use super::epoca::poi;
+use super::Estructuras;
+use crate::ayudantes::{
+    colocar_proxy, cuartos, girar_cuartos, rango_alturas_huella, restar_caja, Lcg,
+};
+use crate::contexto::Contexto;
+use crate::datos::{self, Casa3d};
+use crate::espacial::Meta;
+use crate::huella::Valor;
+use crate::valle_datos::WATER_LEVEL;
+use cocora_math::js;
+use std::f64::consts::PI;
+
+/// Vida de un fragmento (`DH_CELL_HP`) y de una contraventana (`SHUTTER_HP`).
+const DH_CELL_HP: f64 = 100.0;
+const SHUTTER_HP: f64 = 40.0;
+/// Distancia (m) de las contraventanas por fuera del vidrio.
+const SHUTTER_OFFSET: f64 = 0.2;
+/// POIs de las casas (`HOUSE_POIS`), repartidos en rueda con los tipos.
+const HOUSE_POIS: [&str; 9] = [
+    "salento",
+    "salento",
+    "fincaOcaso",
+    "caserioEste",
+    "fincaPalma",
+    "bodegaRio",
+    "puestoNorte",
+    "puestoSur",
+    "lumberCamp",
+];
+/// Tipo preferido de cada punto de botín de una casa (`HOUSE_LOOT`).
+const HOUSE_LOOT: [Option<&str>; 3] = [None, None, Some("ammo")];
+
+/// Cuadrícula de fragmentos de un tipo de casa (`gridFor`).
+#[derive(Clone, Copy, Debug)]
+struct Rejilla {
+    x0: f64,
+    y0: f64,
+    z0: f64,
+    sx: f64,
+    sy: f64,
+    sz: f64,
+    nx: usize,
+    ny: usize,
+    nz: usize,
+}
+
+impl Rejilla {
+    fn de(dims: &[f64]) -> Rejilla {
+        let (w, h, d) = (dims[0], dims[1], dims[2]);
+        let nx = js::max(2.0, js::round(w / 2.0));
+        let ny = js::max(2.0, js::round(h / 2.0));
+        let nz = js::max(2.0, js::round(d / 2.0));
+        let r = |v: f64| js::to_fixed(v, 4);
+        Rejilla {
+            x0: r(-w / 2.0 - 0.05),
+            y0: 0.0,
+            z0: r(-d / 2.0 - 0.05),
+            sx: r((w + 0.1) / nx),
+            sy: r((h + 0.05) / ny),
+            sz: r((d + 0.1) / nz),
+            nx: nx as usize,
+            ny: ny as usize,
+            nz: nz as usize,
+        }
+    }
+
+    /// `dhCellIndex`.
+    fn indice(&self, ix: usize, iy: usize, iz: usize) -> usize {
+        (iy * self.nz + iz) * self.nx + ix
+    }
+
+    /// `splitBoxByGrid`: los trozos `(celda, caja)` de una caja local partida por los planos de la cuadrícula.
+    fn partir(&self, b: [f64; 6], out: &mut Vec<(usize, [f64; 6])>) {
+        let rango = |lo: f64, hi: f64, o: f64, s: f64, n: usize| {
+            let a = js::max(0.0, js::floor((lo - o) / s));
+            let z = js::min(n as f64 - 1.0, js::floor((hi - o - 1e-6) / s));
+            (a as usize, js::max(a, z) as usize)
+        };
+        let (ax, bx) = rango(b[0], b[1], self.x0, self.sx, self.nx);
+        let (ay, by) = rango(b[2], b[3], self.y0, self.sy, self.ny);
+        let (az, bz) = rango(b[4], b[5], self.z0, self.sz, self.nz);
+        for iy in ay..=by {
+            let y0 = if iy == ay {
+                b[2]
+            } else {
+                self.y0 + iy as f64 * self.sy
+            };
+            let y1 = if iy == by {
+                b[3]
+            } else {
+                self.y0 + (iy + 1) as f64 * self.sy
+            };
+            for iz in az..=bz {
+                let z0 = if iz == az {
+                    b[4]
+                } else {
+                    self.z0 + iz as f64 * self.sz
+                };
+                let z1 = if iz == bz {
+                    b[5]
+                } else {
+                    self.z0 + (iz + 1) as f64 * self.sz
+                };
+                for ix in ax..=bx {
+                    let x0 = if ix == ax {
+                        b[0]
+                    } else {
+                        self.x0 + ix as f64 * self.sx
+                    };
+                    let x1 = if ix == bx {
+                        b[1]
+                    } else {
+                        self.x0 + (ix + 1) as f64 * self.sx
+                    };
+                    if x1 - x0 > 1e-4 && y1 - y0 > 1e-4 && z1 - z0 > 1e-4 {
+                        out.push((self.indice(ix, iy, iz), [x0, x1, y0, y1, z0, z1]));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Un fragmento de una casa (`{ c, hp, destroyed, colliders, min, max }`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fragmento {
+    pub c: usize,
+    pub hp: f64,
+    pub destroyed: bool,
+    /// Ids de sus colisionadores.
+    pub colliders: Vec<usize>,
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+/// Un elemento de `destructibleHouses`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Casa {
+    pub id: usize,
+    pub key: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub rot_y: f64,
+    /// Fragmentos en el orden en que se crearon (el `Map` de JS).
+    pub cells: Vec<Fragmento>,
+    pub door_ids: Vec<String>,
+    pub window_ids: Vec<String>,
+}
+
+impl Casa {
+    /// `dhLocalToWorld`.
+    fn a_mundo(&self, x: f64, y: f64, z: f64) -> (f64, f64, f64) {
+        let (wx, wz) = girar_cuartos(cuartos(self.rot_y), x, z);
+        (self.x + wx, self.y + y, self.z + wz)
+    }
+
+    /// `boxToWorld`.
+    fn caja_a_mundo(&self, b: &[f64; 6]) -> [f64; 6] {
+        let a = self.a_mundo(b[0], b[2], b[4]);
+        let c = self.a_mundo(b[1], b[3], b[5]);
+        [
+            js::min(a.0, c.0),
+            js::max(a.0, c.0),
+            a.1,
+            c.1,
+            js::min(a.2, c.2),
+            js::max(a.2, c.2),
+        ]
+    }
+}
+
+/// Contraventana: lo que una puerta de `ctx.doors` tiene de más.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contraventana {
+    pub hinge_max: bool,
+    pub window: String,
+}
+
+/// Un elemento de `ctx.doors` (puertas de las casas y contraventanas).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Puerta {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub axis: &'static str,
+    pub width: f64,
+    pub height: f64,
+    pub depth: f64,
+    pub outward_sign: f64,
+    pub swing_sign: f64,
+    pub style: &'static str,
+    pub house: usize,
+    pub hp: f64,
+    pub collider: usize,
+    pub shutter: Option<Contraventana>,
+}
+
+/// Un elemento de `ctx.windows`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ventana {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub axis: &'static str,
+    pub width: f64,
+    pub height: f64,
+    pub house: usize,
+    pub collider: usize,
+}
+
+/// `Math.sign(v) || 1`.
+fn signo(v: f64) -> f64 {
+    if v > 0.0 {
+        1.0
+    } else if v < 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+/// `mergeDoorLeaves`: junta las hojas vecinas de un mismo vano (puertas dobles).
+fn juntar_hojas(lista: &[Vec<f64>]) -> Vec<[f64; 6]> {
+    let mut out: Vec<[f64; 6]> = Vec::new();
+    for d in lista {
+        let pos = out.iter().position(|o| {
+            js::abs(o[1] - d[1]) < 0.05
+                && js::abs(o[4] - d[4]) < 0.05
+                && ((js::abs(o[2] - d[2]) < 0.06
+                    && js::abs(o[5] - d[5]) < 0.06
+                    && js::min(js::abs(o[3] - d[0]), js::abs(d[3] - o[0])) < 0.05)
+                    || (js::abs(o[0] - d[0]) < 0.06
+                        && js::abs(o[3] - d[3]) < 0.06
+                        && js::min(js::abs(o[5] - d[2]), js::abs(d[5] - o[2])) < 0.05))
+        });
+        match pos {
+            Some(i) => {
+                let m = &mut out[i];
+                for k in 0..3 {
+                    m[k] = js::min(m[k], d[k]);
+                }
+                for k in 3..6 {
+                    m[k] = js::max(m[k], d[k]);
+                }
+            }
+            None => out.push([d[0], d[1], d[2], d[3], d[4], d[5]]),
+        }
+    }
+    out
+}
+
+/// `doorwayCarve`: hueco en la colisión del vano de una puerta.
+fn hueco_puerta(d: &[f64; 6]) -> [f64; 6] {
+    let [x0, y0, z0, x1, y1, z1] = *d;
+    let (cx, cz) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0);
+    if x1 - x0 >= z1 - z0 {
+        [
+            x0 - 0.05,
+            x1 + 0.05,
+            y0 + 0.02,
+            y1 + 0.15,
+            cz - 0.5,
+            cz + 0.5,
+        ]
+    } else {
+        [
+            cx - 0.5,
+            cx + 0.5,
+            y0 + 0.02,
+            y1 + 0.15,
+            z0 - 0.05,
+            z1 + 0.05,
+        ]
+    }
+}
+
+/// `windowCarve`: hueco en la colisión del vano de una ventana.
+fn hueco_ventana(w: &[f64]) -> [f64; 6] {
+    let (x0, y0, z0, x1, y1, z1) = (w[0], w[1], w[2], w[3], w[4], w[5]);
+    let (cx, cz) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0);
+    if x1 - x0 >= z1 - z0 {
+        [x0 - 0.04, x1 + 0.04, y0, y1, cz - 0.45, cz + 0.45]
+    } else {
+        [cx - 0.45, cx + 0.45, y0, y1, z0 - 0.04, z1 + 0.04]
+    }
+}
+
+/// Eje de mundo del plano de un vano y hacia dónde queda afuera.
+fn eje_y_afuera(h: &Casa, q: u8, spans_x: bool, cx: f64, cz: f64) -> (&'static str, f64) {
+    let axis = if spans_x == q.is_multiple_of(2) {
+        "z"
+    } else {
+        "x"
+    };
+    let n = if spans_x {
+        h.a_mundo(0.0, 0.0, signo(cz))
+    } else {
+        h.a_mundo(signo(cx), 0.0, 0.0)
+    };
+    let out = if axis == "z" {
+        signo(n.2 - h.z)
+    } else {
+        signo(n.0 - h.x)
+    };
+    (axis, out)
+}
+
+pub(super) fn colocar(ctx: &mut Contexto, e: &mut Estructuras) {
+    let d = datos::estructuras();
+    let mut rng = Lcg::nuevo(js::to_uint32(ctx.seed * 2246822519.0 + 97.0));
+    let mut tipos: Vec<&(String, Casa3d)> = d.casas.iter().collect();
+    tipos.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let total = if tipos.is_empty() {
+        0
+    } else {
+        HOUSE_POIS.len().max(tipos.len())
+    };
+    for i in 0..total {
+        let (type_key, tipo) = (&tipos[i % tipos.len()].0, &tipos[i % tipos.len()].1);
+        let (Some(poi), Some(proxy)) = (poi(HOUSE_POIS[i % HOUSE_POIS.len()]), d.modelo(type_key))
+        else {
+            continue;
+        };
+        let rejilla = Rejilla::de(&tipo.dims);
+        let half_w = tipo.dims[0] * 0.5;
+        let half_d = tipo.dims[2] * 0.5;
+        let quarter = js::floor(rng.siguiente() * 4.0);
+        let rot_y = quarter * (PI / 2.0);
+        let par = quarter % 2.0 == 0.0;
+        let half_x = if par { half_w } else { half_d };
+        let half_z = if par { half_d } else { half_w };
+        let reach = js::hypot(&[half_x, half_z]) + 1.5;
+        let start_ang = rng.siguiente() * PI * 2.0;
+        let mut spot = None;
+        let mut ring = 0.0;
+        while ring < 6.0 && spot.is_none() {
+            let r = poi.radius * 0.35 + reach + ring * 6.0;
+            let mut k = 0.0;
+            while k < 16.0 && spot.is_none() {
+                let a = start_ang + (k / 16.0) * PI * 2.0;
+                k += 1.0;
+                let x = poi.x + js::cos(a) * r;
+                let z = poi.z + js::sin(a) * r;
+                if !ctx.exclusion.puede_colocar(x, z, reach) {
+                    continue;
+                }
+                let (lo, hi) = rango_alturas_huella(&ctx.terreno, x, z, half_x, half_z);
+                if hi - lo > 3.0 || lo < WATER_LEVEL + 1.2 {
+                    continue;
+                }
+                spot = Some((x, z, (lo + hi) * 0.5));
+            }
+            ring += 1.0;
+        }
+        let Some((sx, sz, sy)) = spot else { continue };
+        ctx.nivelar(sx, sz, half_x + 1.5, half_z + 1.5, sy, 4.0, false, None);
+        ctx.excluir(sx, sz, reach);
+
+        let mut h = Casa {
+            id: e.destructible_houses.len(),
+            key: type_key.clone(),
+            x: js::to_fixed(sx, 3),
+            y: js::to_fixed(sy, 3),
+            z: js::to_fixed(sz, 3),
+            rot_y,
+            cells: Vec::new(),
+            door_ids: Vec::new(),
+            window_ids: Vec::new(),
+        };
+
+        // Cajas del proxy en metros locales, sin los vanos y partidas por fragmento
+        let hojas = juntar_hojas(&tipo.doors);
+        let huecos: Vec<[f64; 6]> = hojas
+            .iter()
+            .map(hueco_puerta)
+            .chain(tipo.windows.iter().map(|w| hueco_ventana(w)))
+            .collect();
+        let mut locales = Vec::new();
+        colocar_proxy(d.cell, d.y_step, &proxy.boxes, 0.0, 0.0, 0.0, 0.0, |b| {
+            let mut trozos = vec![b];
+            for c in &huecos {
+                let mut sig = Vec::new();
+                for t in trozos {
+                    restar_caja(t, c, &mut sig);
+                }
+                trozos = sig;
+            }
+            for t in trozos {
+                rejilla.partir(t, &mut locales);
+            }
+        });
+        let mut metas: Vec<(usize, usize)> = Vec::new();
+        for (c, sub) in locales {
+            let w = h.caja_a_mundo(&sub);
+            let pos = match h.cells.iter().position(|f| f.c == c) {
+                Some(p) => p,
+                None => {
+                    h.cells.push(Fragmento {
+                        c,
+                        hp: DH_CELL_HP,
+                        destroyed: false,
+                        colliders: Vec::new(),
+                        min: [f64::INFINITY; 3],
+                        max: [f64::NEG_INFINITY; 3],
+                    });
+                    let m = ctx.colisiones.nuevo_meta(Meta::Casa {
+                        house: h.id as f64,
+                        cell: c as f64,
+                    });
+                    metas.push((c, m));
+                    h.cells.len() - 1
+                }
+            };
+            let meta = metas.iter().find(|(k, _)| *k == c).map(|&(_, m)| m);
+            let walk = w[3] - w[2] <= 0.6;
+            let id = ctx.caja(
+                w[0],
+                w[1],
+                w[2],
+                w[3],
+                w[4],
+                w[5],
+                walk,
+                "house_chunk",
+                meta,
+                true,
+            );
+            let f = &mut h.cells[pos];
+            f.colliders.push(id);
+            f.min[0] = js::min(f.min[0], w[0]);
+            f.max[0] = js::max(f.max[0], w[1]);
+            f.min[1] = js::min(f.min[1], w[2]);
+            f.max[1] = js::max(f.max[1], w[3]);
+            f.min[2] = js::min(f.min[2], w[4]);
+            f.max[2] = js::max(f.max[2], w[5]);
+        }
+
+        let q = cuartos(rot_y);
+        // Puertas del juego en los vanos de las hojas quitadas del modelo
+        for dd in &hojas {
+            let [x0, y0, z0, x1, y1, z1] = *dd;
+            let spans_x = x1 - x0 >= z1 - z0;
+            let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+            let p = h.a_mundo(cx, y0, cz);
+            let (axis, out) = eje_y_afuera(&h, q, spans_x, cx, cz);
+            let width = js::max(x1 - x0, z1 - z0);
+            let height = y1 - y0;
+            let span = width * 0.5 - 0.02;
+            let thin = 0.08;
+            let b = if axis == "z" {
+                [
+                    p.0 - span,
+                    p.0 + span,
+                    p.1,
+                    p.1 + height,
+                    p.2 - thin,
+                    p.2 + thin,
+                ]
+            } else {
+                [
+                    p.0 - thin,
+                    p.0 + thin,
+                    p.1,
+                    p.1 + height,
+                    p.2 - span,
+                    p.2 + span,
+                ]
+            };
+            let door_id = format!("door_{}", e.doors.len() + 1);
+            let m = ctx.colisiones.nuevo_meta(Meta::Puerta {
+                door_id: door_id.clone(),
+            });
+            let col = ctx.caja(
+                b[0],
+                b[1],
+                b[2],
+                b[3],
+                b[4],
+                b[5],
+                false,
+                "door",
+                Some(m),
+                false,
+            );
+            e.doors.push(Puerta {
+                id: door_id.clone(),
+                x: js::to_fixed(p.0, 3),
+                y: js::to_fixed(p.1, 3),
+                z: js::to_fixed(p.2, 3),
+                axis,
+                width: js::to_fixed(width, 3),
+                height: js::to_fixed(height, 3),
+                depth: 0.13,
+                outward_sign: out,
+                swing_sign: -out,
+                style: "door_wood_panel",
+                house: h.id,
+                hp: 90.0,
+                collider: col,
+                shutter: None,
+            });
+            h.door_ids.push(door_id);
+        }
+        // Ventanas: vidrio y, si tenía contraventanas, una o dos hojas por fuera
+        for w in &tipo.windows {
+            let (x0, y0, z0, x1, y1, z1) = (w[0], w[1], w[2], w[3], w[4], w[5]);
+            let contraventanas = w.get(6).is_some_and(|&s| s != 0.0 && !s.is_nan());
+            let spans_x = x1 - x0 >= z1 - z0;
+            let (cx, cz) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+            let width = js::max(x1 - x0, z1 - z0);
+            let height = y1 - y0;
+            let (axis, out) = eje_y_afuera(&h, q, spans_x, cx, cz);
+            let p = h.a_mundo(cx, y0, cz);
+            let caja = |px: f64, pz: f64, span: f64, thin: f64| {
+                if axis == "z" {
+                    [
+                        px - span,
+                        px + span,
+                        p.1,
+                        p.1 + height,
+                        pz - thin,
+                        pz + thin,
+                    ]
+                } else {
+                    [
+                        px - thin,
+                        px + thin,
+                        p.1,
+                        p.1 + height,
+                        pz - span,
+                        pz + span,
+                    ]
+                }
+            };
+            let win_id = format!("win_{}", e.windows.len() + 1);
+            let gb = caja(p.0, p.2, width * 0.5, 0.04);
+            let m = ctx.colisiones.nuevo_meta(Meta::Ventana {
+                window_id: win_id.clone(),
+            });
+            let col = ctx.caja(
+                gb[0],
+                gb[1],
+                gb[2],
+                gb[3],
+                gb[4],
+                gb[5],
+                false,
+                "window",
+                Some(m),
+                false,
+            );
+            e.windows.push(Ventana {
+                id: win_id.clone(),
+                x: js::to_fixed(p.0, 3),
+                y: js::to_fixed(p.1, 3),
+                z: js::to_fixed(p.2, 3),
+                axis,
+                width: js::to_fixed(width, 3),
+                height: js::to_fixed(height, 3),
+                house: h.id,
+                collider: col,
+            });
+            h.window_ids.push(win_id.clone());
+            if !contraventanas {
+                continue;
+            }
+            let off = SHUTTER_OFFSET * out;
+            let sx = if axis == "x" { p.0 + off } else { p.0 };
+            let sz = if axis == "z" { p.2 + off } else { p.2 };
+            let leaves: usize = if width >= 0.8 { 2 } else { 1 };
+            let leaf_w = width / leaves as f64;
+            for k in 0..leaves {
+                let along = -width * 0.5 + leaf_w * (k as f64 + 0.5);
+                let lx = if axis == "z" { sx + along } else { sx };
+                let lz = if axis == "x" { sz + along } else { sz };
+                let hinge_max = leaves == 2 && k == 1;
+                let lb = caja(lx, lz, leaf_w * 0.5 - 0.01, 0.04);
+                let door_id = format!("door_{}", e.doors.len() + 1);
+                let m = ctx.colisiones.nuevo_meta(Meta::Puerta {
+                    door_id: door_id.clone(),
+                });
+                let col = ctx.caja(
+                    lb[0],
+                    lb[1],
+                    lb[2],
+                    lb[3],
+                    lb[4],
+                    lb[5],
+                    false,
+                    "door",
+                    Some(m),
+                    false,
+                );
+                let swing = if axis == "z" {
+                    if hinge_max {
+                        out
+                    } else {
+                        -out
+                    }
+                } else if hinge_max {
+                    -out
+                } else {
+                    out
+                };
+                e.doors.push(Puerta {
+                    id: door_id.clone(),
+                    x: js::to_fixed(lx, 3),
+                    y: js::to_fixed(p.1, 3),
+                    z: js::to_fixed(lz, 3),
+                    axis,
+                    width: js::to_fixed(leaf_w - 0.02, 3),
+                    height: js::to_fixed(height, 3),
+                    depth: 0.06,
+                    outward_sign: out,
+                    swing_sign: swing,
+                    style: "house_shutter",
+                    house: h.id,
+                    hp: SHUTTER_HP,
+                    collider: col,
+                    shutter: Some(Contraventana {
+                        hinge_max,
+                        window: win_id.clone(),
+                    }),
+                });
+                h.door_ids.push(door_id);
+            }
+        }
+
+        // Botín dentro de la casa
+        for (i, p) in puntos_de_botin(ctx, &h, tipo).into_iter().enumerate() {
+            ctx.agregar_botin(
+                p.0,
+                p.1 + 0.02,
+                p.2,
+                HOUSE_LOOT.get(i).copied().flatten(),
+                true,
+            );
+        }
+        e.destructible_houses.push(h);
+    }
+}
+
+/// `findLootSpots`: hasta tres puntos de la planta baja con piso y techo de la casa, sin nada encima y separados.
+fn puntos_de_botin(ctx: &mut Contexto, h: &Casa, tipo: &Casa3d) -> Vec<(f64, f64, f64)> {
+    let floor_y = tipo
+        .doors
+        .iter()
+        .fold(f64::INFINITY, |a, d| js::min(a, d[1]));
+    let base = h.y + if tipo.doors.is_empty() { 0.0 } else { floor_y };
+    let (w, d) = (tipo.dims[0], tipo.dims[2]);
+    let es_de_la_casa = |ctx: &Contexto, id: usize| {
+        let c = ctx.colisiones.colisionador(id);
+        c.meta.is_some_and(
+            |m| matches!(ctx.colisiones.meta(m), Meta::Casa { house, .. } if *house == h.id as f64),
+        )
+    };
+    let mut cands: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let mut lz = -d / 2.0 + 0.8;
+    while lz <= d / 2.0 - 0.8 {
+        let mut lx = -w / 2.0 + 0.8;
+        while lx <= w / 2.0 - 0.8 {
+            let p = h.a_mundo(lx, 0.0, lz);
+            let near = ctx.colisiones.cerca(p.0, p.2, 1.2, 1.2);
+            let mut floor = f64::NEG_INFINITY;
+            for &id in &near {
+                let c = ctx.colisiones.colisionador(id);
+                let (min_y, max_y) = (c.min_y(), c.max_y());
+                if !es_de_la_casa(ctx, id)
+                    || max_y - min_y > 0.95
+                    || max_y > base + 0.5
+                    || max_y < base - 0.8
+                {
+                    continue;
+                }
+                let [x0, x1, z0, z1] = c.xz();
+                if x0 <= p.0 && x1 >= p.0 && z0 <= p.2 && z1 >= p.2 {
+                    floor = js::max(floor, max_y);
+                }
+            }
+            if floor.is_finite() {
+                let mut blocked = false;
+                let mut roofed = false;
+                for &id in &near {
+                    let c = ctx.colisiones.colisionador(id);
+                    if !c.enabled {
+                        continue;
+                    }
+                    let [x0, x1, z0, z1] = c.xz();
+                    if x1 < p.0 - 0.4 || x0 > p.0 + 0.4 || z1 < p.2 - 0.4 || z0 > p.2 + 0.4 {
+                        continue;
+                    }
+                    let (min_y, max_y) = (c.min_y(), c.max_y());
+                    if max_y > floor + 0.05 && min_y < floor + 1.8 {
+                        blocked = true;
+                    } else if es_de_la_casa(ctx, id) && min_y >= floor + 1.8 && min_y < floor + 6.0
+                    {
+                        roofed = true;
+                    }
+                }
+                if !blocked && roofed {
+                    cands.push((p.0, floor, p.2, js::hypot(&[lx, lz])));
+                }
+            }
+            lx += 0.5;
+        }
+        lz += 0.5;
+    }
+    cands.sort_by(|a, b| a.3.total_cmp(&b.3));
+    let mut out: Vec<(f64, f64, f64)> =
+        cands.first().map(|c| (c.0, c.1, c.2)).into_iter().collect();
+    let mut min_sep = js::min(2.0, js::max(w, d) / 4.0);
+    while out.len() < HOUSE_LOOT.len() {
+        let mut best = None;
+        let mut best_d = min_sep;
+        for c in &cands {
+            let dmin = out.iter().fold(f64::INFINITY, |a, o| {
+                js::min(a, js::hypot(&[o.0 - c.0, o.2 - c.2]))
+            });
+            if dmin > best_d {
+                best_d = dmin;
+                best = Some((c.0, c.1, c.2));
+            }
+        }
+        match best {
+            Some(b) => out.push(b),
+            None if min_sep <= 1.0 => break,
+            None => min_sep = 1.0,
+        }
+    }
+    out
+}
+
+/// La casa como la escribe la huella (`cells` es un `Map`: objeto con la celda en texto).
+pub(super) fn valor_casa(ctx: &Contexto, h: &Casa) -> Valor {
+    let n = Valor::Num;
+    let celdas = h
+        .cells
+        .iter()
+        .map(|f| {
+            let v = Valor::objeto([
+                ("c", n(f.c as f64)),
+                ("hp", n(f.hp)),
+                ("destroyed", Valor::Bool(f.destroyed)),
+                (
+                    "colliders",
+                    Valor::Arreglo(
+                        f.colliders
+                            .iter()
+                            .map(|&i| ctx.colisiones.valor_colisionador(i))
+                            .collect(),
+                    ),
+                ),
+                ("min", Valor::numeros(&f.min)),
+                ("max", Valor::numeros(&f.max)),
+            ]);
+            (f.c.to_string(), v)
+        })
+        .collect();
+    let textos = |v: &[String]| Valor::Arreglo(v.iter().map(|s| Valor::Texto(s.clone())).collect());
+    Valor::objeto([
+        ("id", n(h.id as f64)),
+        ("key", Valor::Texto(h.key.clone())),
+        ("x", n(h.x)),
+        ("y", n(h.y)),
+        ("z", n(h.z)),
+        ("rotY", n(h.rot_y)),
+        ("cells", Valor::Objeto(celdas)),
+        ("doorIds", textos(&h.door_ids)),
+        ("windowIds", textos(&h.window_ids)),
+    ])
+}
+
+/// Una puerta de `ctx.doors` como la escribe la huella.
+pub(super) fn valor_puerta(ctx: &Contexto, p: &Puerta) -> Valor {
+    let n = Valor::Num;
+    let mut pares: Vec<(&str, Valor)> = vec![
+        ("id", Valor::Texto(p.id.clone())),
+        ("x", n(p.x)),
+        ("y", n(p.y)),
+        ("z", n(p.z)),
+        ("axis", Valor::Texto(p.axis.to_string())),
+        ("width", n(p.width)),
+        ("height", n(p.height)),
+        ("depth", n(p.depth)),
+        ("outwardSign", n(p.outward_sign)),
+        ("swingSign", n(p.swing_sign)),
+        ("style", Valor::Texto(p.style.to_string())),
+        ("house", n(p.house as f64)),
+        ("isBalcony", Valor::Bool(false)),
+        ("isOpen", Valor::Bool(false)),
+        ("hp", n(p.hp)),
+        ("maxHp", n(p.hp)),
+        ("destroyed", Valor::Bool(false)),
+        ("collider", ctx.colisiones.valor_colisionador(p.collider)),
+    ];
+    if let Some(s) = &p.shutter {
+        pares.push(("hingeMax", Valor::Bool(s.hinge_max)));
+        pares.push(("shutter", Valor::Bool(true)));
+        pares.push(("window", Valor::Texto(s.window.clone())));
+    }
+    Valor::Objeto(pares.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+/// Una ventana de `ctx.windows` como la escribe la huella.
+pub(super) fn valor_ventana(ctx: &Contexto, v: &Ventana) -> Valor {
+    let n = Valor::Num;
+    Valor::objeto([
+        ("id", Valor::Texto(v.id.clone())),
+        ("x", n(v.x)),
+        ("y", n(v.y)),
+        ("z", n(v.z)),
+        ("axis", Valor::Texto(v.axis.to_string())),
+        ("width", n(v.width)),
+        ("height", n(v.height)),
+        ("depth", n(0.04)),
+        ("style", Valor::Texto("house_glass".to_string())),
+        ("house", n(v.house as f64)),
+        ("broken", Valor::Bool(false)),
+        ("collider", ctx.colisiones.valor_colisionador(v.collider)),
+    ])
+}

@@ -2,6 +2,8 @@
 //! `createStepEvents` de `shared/physics/playerController.js`).
 
 use crate::config_datos::{move_mode, parachute_config, player_state};
+use crate::rueda::Paseo;
+use crate::vehiculo::{EstadoVehiculo, EventosVehiculo};
 use cocora_map::huella::Valor;
 
 /// `createPlayerKinematicState()`: el estado cinemático del jugador. Los campos que JS crea a medio camino o que pone
@@ -77,6 +79,8 @@ pub struct EstadoJugador {
     // Puestos por el servidor
     pub downed: Option<bool>,
     pub shield: Option<f64>,
+    /// `ridingAttraction`: el paseo en la Luna del Río (lo pone el servidor; `None` a pie)
+    pub riding_attraction: Option<Paseo>,
 }
 
 impl EstadoJugador {
@@ -146,6 +150,7 @@ impl EstadoJugador {
             swim_climb_t: None,
             downed: None,
             shield: None,
+            riding_attraction: None,
         }
     }
 
@@ -233,6 +238,9 @@ impl EstadoJugador {
                 .into_iter()
                 .filter_map(|(k, v)| v.map(|v| (k, v))),
         );
+        if let Some(p) = &self.riding_attraction {
+            o.push(("ridingAttraction", p.valor()));
+        }
         Valor::Objeto(o.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
     }
 }
@@ -249,14 +257,18 @@ pub struct Entrada {
     pub equipped: Option<String>,
 }
 
-/// Las opciones de `stepPlayer` que usa la 1e-1.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Opciones {
+/// Las opciones de `stepPlayer`.
+#[derive(Debug, Default)]
+pub struct Opciones<'a> {
     /// `options.reloading`
     pub reloading: bool,
+    /// `options.vehicle`: el vehículo en que va (estado `VEHICLE`); el conductor lo mueve en su paso
+    pub vehiculo: Option<&'a mut EstadoVehiculo>,
+    /// `options.vaultVehicles`: los vehículos del mundo, que se saltan por encima del capó
+    pub vehiculos_saltables: Option<&'a [EstadoVehiculo]>,
 }
 
-/// `createStepEvents()` sin `vehicle` (los eventos del vehículo son de la 1e-2).
+/// `createStepEvents()`
 #[derive(Clone, Debug, PartialEq)]
 pub struct Eventos {
     pub jumped: bool,
@@ -280,6 +292,8 @@ pub struct Eventos {
     pub cancel_heal: bool,
     pub step_up_delta_y: f64,
     pub moved_horiz_dist: f64,
+    /// `vehicle`: los eventos del vehículo que conduce
+    pub vehicle: EventosVehiculo,
     /// `diveStarted`, `diveLanded` y `climbedOutOfWater`: stepPlayer los crea a medio camino y resetStepEvents no los
     /// borra (una vez puestos quedan en true). `None` es la clave ausente.
     pub dive_started: Option<bool>,
@@ -311,13 +325,14 @@ impl Eventos {
             cancel_heal: false,
             step_up_delta_y: 0.0,
             moved_horiz_dist: 0.0,
+            vehicle: EventosVehiculo::default(),
             dive_started: None,
             dive_landed: None,
             climbed_out_of_water: None,
         }
     }
 
-    /// `resetStepEvents(ev)` (las claves creadas a medio camino se quedan)
+    /// `resetStepEvents(ev)`, que también reinicia `ev.vehicle` (las claves creadas a medio camino se quedan)
     pub fn reiniciar(&mut self) {
         let (a, b, c) = (
             self.dive_started,
@@ -357,6 +372,7 @@ impl Eventos {
             ("cancelHeal", b(self.cancel_heal)),
             ("stepUpDeltaY", n(self.step_up_delta_y)),
             ("movedHorizDist", n(self.moved_horiz_dist)),
+            ("vehicle", self.vehicle.valor()),
         ]);
         let medio_camino = [
             ("diveStarted", self.dive_started),

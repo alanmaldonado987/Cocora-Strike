@@ -349,6 +349,17 @@ Tras salir trepando del río del Malecón una vez, en primera persona ya no se v
 
 Archivos: `client/js/player/controller.js` y `test/eventosPegados.test.js` (nueva). Prueba: `eventosPegados`.
 
+## 32. Migración del servidor a Rust: fase 1e-2
+
+No cambia el juego. `rust/cocora-sim` completa `stepPlayer`: vehículos (con el helicóptero), saltar por encima del capó de un carro y el pasajero de la Luna del Río dan lo mismo bit a bit que `shared/` en los cuatro mapas jugables ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1e-2»). Por cada 10.000 pasos de conducción tarda 22 ms en Rust frente a 41 ms en Node en el Valle, y 99 ms frente a 198 ms en el Malecón.
+
+- `stepVehicle` y `stepHelicopter` (`vehicleController.js`, `helicopterController.js`, `bodyPush.js`), con los 18 tipos de `VEHICLE_TYPES` horneados.
+- En `stepPlayer`: el conductor mueve el vehículo y cada ocupante queda en su asiento; `findVaultableVehicle`; y `stepFerrisRider` dentro de la cabina, sin cobertura.
+- Un recorrido con semilla (`tools/rust/recorridoVehiculos.mjs` y su copia `recorrido_vehiculos.rs`) prueba los dos; también como WASM (`sim_vehiculos_huella`).
+- Los eventos del jugador en Rust ganaron `vehicle`, así que cambiaron las huellas del recorrido a pie de la 1e-1.
+
+Archivos: `rust/cocora-sim/src/{vehiculo,helicoptero,carroceria,rueda,recorrido_vehiculos}.rs` (nuevos), `jugador.rs`, `salto.rs`, `estado.rs`, `mapa.rs` y `recorrido.rs`; `rust/cocora-map/src/malecon/unido/mapa.rs` (`giro_corredor_rueda`), `rust/cocora-wasm/`, `tools/rust/recorridoVehiculos.mjs` (nueva) y `{hornearSim,huellaSim,vectoresSim}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

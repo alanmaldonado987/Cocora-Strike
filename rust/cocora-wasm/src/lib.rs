@@ -15,6 +15,7 @@ use cocora_map::terreno::Terreno;
 use cocora_math::{noise, Mulberry32};
 use cocora_sim::mapa::MapaJugable;
 use cocora_sim::recorrido::{recorrido, SEMILLA_RECORRIDO};
+use cocora_sim::recorrido_vehiculos::{recorrido_vehiculos, SEMILLA_VEHICULOS};
 use wasm_bindgen::prelude::*;
 
 /// Los `n` primeros valores de `createRNG(seed)`.
@@ -115,6 +116,22 @@ pub fn sim_huella(map_id: &str, seed: f64) -> String {
         return "{}".to_string();
     };
     let lineas = recorrido(&mut m, SEMILLA_RECORRIDO, false);
+    format!(
+        "{{\"mapa\":\"{}\",\"pasos\":{}}}",
+        sha_lineas(&lineas),
+        lineas.len()
+    )
+}
+
+/// Huella del recorrido de los vehículos y la Luna del Río (`recorridoVehiculos` de
+/// `tools/rust/recorridoVehiculos.mjs`, semilla `SEMILLA_VEHICULOS`) en el mapa `generateMap(seed, map_id)`:
+/// `{"mapa": sha de las líneas, "pasos": N}`, con una línea por corrida. Con un `map_id` que no es jugable, `"{}"`.
+#[wasm_bindgen]
+pub fn sim_vehiculos_huella(map_id: &str, seed: f64) -> String {
+    let Some(mut m) = MapaJugable::generar(map_id, seed) else {
+        return "{}".to_string();
+    };
+    let lineas = recorrido_vehiculos(&mut m, SEMILLA_VEHICULOS, false);
     format!(
         "{{\"mapa\":\"{}\",\"pasos\":{}}}",
         sha_lineas(&lineas),

@@ -39,11 +39,12 @@ fn mapas_responden_como_en_node() {
                         |b| b.iter().map(|&v| hx(v)).collect::<Vec<_>>().join(" "),
                     );
                     format!(
-                        "info {id} {} {} {} {} {pb}",
+                        "info {id} {} {} {} {} {} {pb}",
                         m.map_id(),
                         nu(m.nivel_agua()),
                         nu(m.medio_ancho()),
-                        nu(m.velocidad_rio())
+                        nu(m.velocidad_rio()),
+                        nu(m.giro_corredor_rueda())
                     )
                 }
                 "ventana" => format!(
@@ -72,6 +73,14 @@ fn mapas_responden_como_en_node() {
                         r.iter().map(|&v| hx(v)).collect::<Vec<_>>().join(" "),
                         bandera(agua)
                     )
+                }
+                "limite" => {
+                    let (x, z, margen) = (de_hx(p[2]), de_hx(p[3]), de_hx(p[4]));
+                    let r = m.limitar_posicion(x, z, margen).map_or_else(
+                        || "-".to_string(),
+                        |(lx, lz)| format!("{} {}", hx(lx), hx(lz)),
+                    );
+                    format!("limite {id} {} {} {} = {r}", p[2], p[3], p[4])
                 }
                 otro => panic!("línea desconocida: {otro}"),
             };

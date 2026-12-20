@@ -13,7 +13,7 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 |---|---|
 | `cocora-math` | `cocora_math::js`: las funciones de `Math` y de `shared/detMath.js` con los resultados de V8; `Mulberry32` (`createRNG`); ruido |
 | `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado), escenarios (`src/escenarios/`), los tres sectores del Malecón (`src/malecon/`, el Sur en `src/malecon/sur/`) y el mapa unido (`src/malecon/unido/`, `MapaUnido`) |
-| `cocora-sim` | Movimiento a pie (`stepPlayer` con `collision.js`, `vault.js` y `cover.js`) sobre el trait `MapaFisico`, que implementan los cuatro mapas (`MapaJugable`); vehículos y Luna del Río en la 1e-2 |
+| `cocora-sim` | Movimiento (`stepPlayer` con `collision.js`, `vault.js` y `cover.js`; `stepVehicle` y el helicóptero; `stepFerrisRider` de la Luna del Río) sobre el trait `MapaFisico`, que implementan los cuatro mapas (`MapaJugable`) |
 | `cocora-wasm` | Esas funciones como WASM para Node (`npm run wasm` → `shared/wasm/`, que no va a git) |
 | `cocora-rapier-paridad` | Comprueba que Rapier nativo dé los mismos rayos que el WASM del juego |
 
@@ -54,7 +54,7 @@ node tools/rust/vectoresValle.mjs <modos> --traza
 node tools/rust/vectoresEscenarios.mjs --detalle
 node tools/rust/vectoresMalecon.mjs --detalle
 node tools/rust/hornearSim.mjs             # movimiento: constantes
-node tools/rust/vectoresSim.mjs --traza    # movimiento: consultas y recorrido de 10.000 pasos por mapa
+node tools/rust/vectoresSim.mjs --traza    # movimiento: consultas, recorrido a pie y de vehículos y rueda por mapa
 cargo test --manifest-path rust/Cargo.toml
 ```
 

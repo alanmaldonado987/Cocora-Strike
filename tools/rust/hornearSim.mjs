@@ -2,7 +2,8 @@
 // Hornea a Rust las constantes que lee el movimiento del jugador (shared/physics/playerController.js, collision.js,
 // vault.js y cover.js): medidas del jugador, botones, modos y estados, y los objetos de configuración de
 // shared/config.js, más las de shared/shield.js, shared/downed.js, shared/weaponGroups.js, shared/map/eraStructures.js
-// y shared/physics/cover.js. Fase 1e-1 de la migración (docs/MIGRACION_RUST.md).
+// y shared/physics/cover.js (fase 1e-1); y de los vehículos y la Luna del Río, VEHICLE_TYPES, SEATED_FEET_BELOW_SEAT
+// (shared/vehicles.js) y FERRIS_RIDE (shared/map/ferrisRide.js) (fase 1e-2). Ver docs/MIGRACION_RUST.md.
 //
 //   node tools/rust/hornearSim.mjs              escribe rust/cocora-sim/src/config_datos.rs
 //   node tools/rust/hornearSim.mjs --comprobar  no escribe: sale con código 1 si no está al día
@@ -24,6 +25,8 @@ import {
   VAULT_DURATION,
   CONTAINER_CLIMB_MAX
 } from '../../shared/physics/vault.js';
+import { VEHICLE_TYPES, SEATED_FEET_BELOW_SEAT } from '../../shared/vehicles.js';
+import { FERRIS_RIDE } from '../../shared/map/ferrisRide.js';
 
 const DESTINO = fileURLToPath(new URL('../../rust/cocora-sim/src/config_datos.rs', import.meta.url));
 
@@ -64,14 +67,76 @@ function moduloDe(nombre, obj, entero = false) {
   return lineas.join('');
 }
 
+/** Número obligatorio de un tipo de vehículo. @param {string} id @param {string} k @param {any} v */
+function num(id, k, v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`VEHICLE_TYPES.${id}.${k} no es un número: ${v}`);
+  return f(v);
+}
+
+/** Lista de objetos con campos numéricos → `&[Estructura { … }]`. */
+function lista(id, k, arr, estructura, campos) {
+  if (!Array.isArray(arr)) throw new Error(`VEHICLE_TYPES.${id}.${k} no es un arreglo`);
+  return `&[${arr.map((o) => `${estructura} { ${campos.map((c) => `${c}: ${num(id, `${k}.${c}`, o[c])}`).join(', ')} }`).join(', ')}]`;
+}
+
+/** `[a, b]` de una caja de la carrocería. */
+const par = (id, k, v) => `[${num(id, k, v[0])}, ${num(id, k, v[1])}]`;
+
+/** Campos simples de VEHICLE_TYPES que leen vehicleController.js y vault.js (`width`, el recorrido), en snake_case. */
+const CAMPOS_TIPO = Object.freeze([
+  'length', 'width', 'height', 'wheelBase', 'maxSpeed', 'maxReverse', 'accel', 'brake', 'steerMax', 'steerAtSpeed', 'grip',
+  'handbrakeGrip', 'maxSlope', 'wadeDepth'
+]);
+/** Campos de `flight` (helicopterController.js). */
+const CAMPOS_VUELO = Object.freeze([
+  'maxSpeed', 'maxBack', 'boostMult', 'accel', 'climb', 'descend', 'ceiling', 'spoolSec', 'yawRate', 'maxTilt', 'maxRoll',
+  'fallSpeed', 'rotorRadius', 'rotorY'
+]);
+
+/** VEHICLE_TYPES como arreglo de `TipoVehiculo` (`cocora-sim/src/vehiculo.rs`), en su orden. */
+function tiposVehiculo() {
+  const tipos = Object.entries(VEHICLE_TYPES).map(([id, t]) => {
+    const c = [`id: ${texto(id)}`];
+    for (const k of CAMPOS_TIPO) c.push(`${modulo(k)}: ${num(id, k, t[k])}`);
+    c.push(`max_hp: ${t.maxHp === null ? 'None' : `Some(${num(id, 'maxHp', t.maxHp)})`}`);
+    c.push(`seats: ${lista(id, 'seats', t.seats, 'Asiento', ['x', 'y', 'z'])}`);
+    c.push(`body_circles: ${lista(id, 'bodyCircles', t.bodyCircles, 'Circulo', ['z', 'r'])}`);
+    c.push(`wheels: ${lista(id, 'wheels', t.wheels, 'RuedaTipo', ['x', 'z', 'r'])}`);
+    c.push(
+      `tail_circles: ${t.tailCircles === undefined ? 'None' : `Some(${lista(id, 'tailCircles', t.tailCircles, 'Circulo', ['z', 'r'])})`}`
+    );
+    const hull = t.hull ?? [];
+    c.push(
+      `hull: &[${hull.map((b) => `Caja { x: ${par(id, 'hull.x', b.x)}, y: ${par(id, 'hull.y', b.y)}, z: ${par(id, 'hull.z', b.z)} }`).join(', ')}]`
+    );
+    const b = t.boost;
+    c.push(
+      `boost: ${b === null || b === undefined ? 'None' : `Some(Turbo { mult: ${num(id, 'boost.mult', b.mult)}, sec: ${num(id, 'boost.sec', b.sec)}, cooldown_sec: ${num(id, 'boost.cooldownSec', b.cooldownSec)} })`}`
+    );
+    const v = t.flight;
+    c.push(
+      `flight: ${v === undefined ? 'None' : `Some(Vuelo { ${CAMPOS_VUELO.map((k) => `${modulo(k)}: ${num(id, `flight.${k}`, v[k])}`).join(', ')} })`}`
+    );
+    return `    TipoVehiculo {\n        ${c.join(',\n        ')},\n    },\n`;
+  });
+  return `/// \`VEHICLE_TYPES\` (\`vehicles.js\`): lo que leen la física de los vehículos, los asientos y saltar carros, en su
+/// orden\npub const TIPOS_VEHICULO: [TipoVehiculo; ${tipos.length}] = [\n${tipos.join('')}];\n`;
+}
+
 function generar() {
   const c = config;
   const partes = [
     `//! Constantes del movimiento del jugador horneadas desde \`shared/\`: \`config.js\`, \`shield.js\`, \`downed.js\`,
-//! \`weaponGroups.js\`, \`map/eraStructures.js\` y \`physics/cover.js\`.
+//! \`weaponGroups.js\`, \`map/eraStructures.js\` y \`physics/cover.js\`; y las de los vehículos y la Luna del Río:
+//! \`vehicles.js\` y \`map/ferrisRide.js\`.
 //!
 //! ARCHIVO GENERADO: no editar a mano. Se regenera con \`node tools/rust/hornearSim.mjs\` (el CI lo comprueba con
 //! \`--comprobar\`).
+
+// Son datos de shared/ tal cual: un 3.14 es una medida (la distancia entre ejes de un carro), no π
+#![allow(clippy::approx_constant)]
+
+use crate::vehiculo::{Asiento, Caja, Circulo, RuedaTipo, TipoVehiculo, Turbo, Vuelo};
 
 `
   ];
@@ -130,6 +195,9 @@ function generar() {
   partes.push(
     `/// \`VAULT_LOW_MAX\`, \`VAULT_CLIMB_MAX\` y \`CONTAINER_CLIMB_MAX\` (\`physics/vault.js\`)\npub const VAULT_LOW_MAX: f64 = ${f(VAULT_LOW_MAX)};\npub const VAULT_CLIMB_MAX: f64 = ${f(VAULT_CLIMB_MAX)};\npub const CONTAINER_CLIMB_MAX: f64 = ${f(CONTAINER_CLIMB_MAX)};\n`
   );
+  partes.push(`/// \`SEATED_FEET_BELOW_SEAT\` (\`vehicles.js\`)\npub const SEATED_FEET_BELOW_SEAT: f64 = ${f(SEATED_FEET_BELOW_SEAT)};\n`);
+  partes.push(moduloDe('FERRIS_RIDE', FERRIS_RIDE));
+  partes.push(tiposVehiculo());
   return partes.join('');
 }
 

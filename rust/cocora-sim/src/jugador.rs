@@ -1,8 +1,9 @@
-//! Un paso del jugador a pie: `stepPlayer`, `stepPlayerCore` e `integrateGroundAirMotor` de
+//! Un paso del jugador: `stepPlayer`, `stepPlayerCore` e `integrateGroundAirMotor` de
 //! `shared/physics/playerController.js`, en su orden. Suelo, aire, salto, agacharse, cuerpo a tierra, plancha,
-//! deslizarse, nadar (y salir trepando), saltar obstáculos, cobertura, caída libre y paracaídas, abatido, arma
-//! emplazada, curación y escudo. Los vehículos y la Luna del Río son de la fase 1e-2.
+//! deslizarse, nadar (y salir trepando), saltar obstáculos y carros, cobertura, caída libre y paracaídas, abatido, arma
+//! emplazada, curación y escudo; en un vehículo (conductor y pasajeros) y en la Luna del Río.
 
+use crate::carroceria::posicion_asiento;
 use crate::cobertura::{leer_cobertura, paso_cobertura};
 use crate::colision::{
     acelerar_horizontal, altura_flote, cabe_capsula, cima_para_trepar_nadando, friccion_aire,
@@ -13,11 +14,14 @@ use crate::config_datos::{
     deploy_config, heal_config, move_mode, movement_config as mc, parachute_config as pc,
     player_input_buttons as bt, player_state as ps, slide_config, slide_feel_config as sf,
     swim_config, vault_kind, ARMAS, DOWNED_CRAWL_SPEED, ONE_HAND_WEAPON_IDS, PLAYER_CROUCH_HEIGHT,
-    PLAYER_HEIGHT, PLAYER_PRONE_HEIGHT, PLAYER_RADIUS, PLAYER_SLIDE_HEIGHT, SHIELD_FRONT_SPEED,
+    PLAYER_HEIGHT, PLAYER_PRONE_HEIGHT, PLAYER_RADIUS, PLAYER_SLIDE_HEIGHT, SEATED_FEET_BELOW_SEAT,
+    SHIELD_FRONT_SPEED,
 };
 use crate::estado::{Entrada, EstadoJugador, Eventos, Opciones};
 use crate::mapa::MapaFisico;
+use crate::rueda::paso_pasajero_rueda;
 use crate::salto::obstaculo_saltable;
+use crate::vehiculo::{paso_vehiculo, tipo_vehiculo, EstadoVehiculo, EventosVehiculo};
 use cocora_map::espacial::Forma;
 use cocora_map::huella::Valor;
 use cocora_math::js;
@@ -316,25 +320,122 @@ fn integrar_motor(
     recortar_velocidad(e, desired_x, desired_z);
 }
 
-/// `stepPlayer(state, input, dt, map, { eventsOut, reloading })`: un paso fijo de la simulación del jugador. Los
-/// eventos del paso quedan en `ev` (reiniciado al empezar).
+/// La rama `VEHICLE` de `stepPlayerCore`: el conductor (asiento 0) mueve el vehículo (`stepVehicle`) y cada ocupante
+/// queda en su asiento, sin saltar, agacharse ni deslizarse. Un tipo de vehículo desconocido detiene la simulación: en
+/// JS, `seatWorldPos` lanza un `TypeError`.
+fn en_vehiculo(
+    e: &mut EstadoJugador,
+    entrada: &Entrada,
+    dt: f64,
+    m: &mut dyn MapaFisico,
+    v: &mut EstadoVehiculo,
+    ev: &mut EventosVehiculo,
+) {
+    if e.seat == 0.0 {
+        paso_vehiculo(v, Some(entrada), dt, m, ev);
+    }
+    let t = tipo_vehiculo(&v.tipo)
+        .unwrap_or_else(|| panic!("tipo de vehículo desconocido: {}", v.tipo));
+    let (x, y, z) = posicion_asiento(v, t, e.seat);
+    e.x = x;
+    e.y = y - SEATED_FEET_BELOW_SEAT;
+    e.z = z;
+    e.vx = v.vx;
+    e.vy = v.vy;
+    e.vz = v.vz;
+    e.on_ground = true;
+    e.is_crouching = false;
+    e.is_prone = false;
+    e.is_sliding = false;
+    e.is_swimming = false;
+    e.is_vaulting = false;
+    e.move_mode = move_mode::VEHICLE;
+}
+
+/// La rama de la Luna del Río de `stepPlayerCore` (`shared/map/ferrisRide.js`): el paso solo mueve al pasajero dentro
+/// de su cabina (`stepFerrisRider`); quien la monta lo pone en el mundo después.
+fn en_rueda(
+    e: &mut EstadoJugador,
+    entrada: &Entrada,
+    dt: f64,
+    m: &mut dyn MapaFisico,
+    jump_just_pressed: bool,
+    crouch_held: bool,
+) {
+    let Some(mut ride) = e.riding_attraction.take() else {
+        return;
+    };
+    e.vy = 0.0;
+    e.on_ground = true;
+    e.air_peak_y = e.y;
+    e.is_sliding = false;
+    e.is_prone = false;
+    e.is_vaulting = false;
+    e.is_swimming = false;
+    let dentro = ride.phase == "in";
+    let speed = if dentro {
+        // `input?.moveX || 0`
+        let mx = o_cero(entrada.move_x.unwrap_or(0.0));
+        let mz = o_cero(entrada.move_z.unwrap_or(0.0));
+        let len = js::hypot(&[mx, mz]);
+        let k = if len > 1.0 { 1.0 / len } else { 1.0 };
+        let rot_y = o_cero(m.giro_corredor_rueda().unwrap_or(0.0));
+        let (vx, vz, speed) =
+            paso_pasajero_rueda(&mut ride, mx * k, mz * k, jump_just_pressed, dt, rot_y);
+        e.vx = vx;
+        e.vz = vz;
+        speed
+    } else {
+        // Subiendo o bajando: la velocidad la pone el recorrido
+        js::hypot(&[e.vx, e.vz])
+    };
+    // Sentado cuenta como agachado para la altura de los ojos y del cuerpo
+    e.is_crouching = dentro && (ride.seated || crouch_held);
+    let walking = speed > 0.3;
+    if walking {
+        e.walk_phase += dt * 6.0 * js::max(0.6, js::min(1.3, speed / 1.3));
+    }
+    e.move_mode = if dentro && ride.seated {
+        move_mode::SEATED
+    } else if e.is_crouching {
+        if walking {
+            move_mode::CROUCH_WALK
+        } else {
+            move_mode::CROUCH_IDLE
+        }
+    } else if walking {
+        move_mode::WALK
+    } else {
+        move_mode::IDLE
+    };
+    e.riding_attraction = Some(ride);
+}
+
+/// `stepPlayer(state, input, dt, map, { eventsOut, reloading, vehicle, vaultVehicles })`: un paso fijo de la simulación
+/// del jugador. Los eventos del paso quedan en `ev` (reiniciado al empezar).
 pub fn paso_jugador(
     e: &mut EstadoJugador,
     entrada: &Entrada,
     dt: f64,
     m: &mut dyn MapaFisico,
-    op: &Opciones,
+    op: &mut Opciones,
     ev: &mut Eventos,
 ) {
-    // Cobertura (cover.js): los botones se leen antes del paso y se resuelve después. 1e-2: en la rueda no se lee.
-    let cover_bits = leer_cobertura(
-        e,
-        js::to_uint32(entrada.buttons),
-        entrada.move_x.unwrap_or(0.0),
-        entrada.move_z.unwrap_or(0.0),
-    );
+    // Cobertura (cover.js): los botones se leen antes del paso y se resuelve después; en la cabina de la rueda no hay
+    // pared en que apoyarse
+    let riding = e.riding_attraction.is_some();
+    let cover_bits = if riding {
+        0
+    } else {
+        leer_cobertura(
+            e,
+            js::to_uint32(entrada.buttons),
+            entrada.move_x.unwrap_or(0.0),
+            entrada.move_z.unwrap_or(0.0),
+        )
+    };
     paso_nucleo(e, entrada, dt, m, op, ev);
-    if dt > 0.0 {
+    if dt > 0.0 && !riding {
         paso_cobertura(e, cover_bits, m);
     }
 }
@@ -347,7 +448,7 @@ fn paso_nucleo(
     entrada: &Entrada,
     dt: f64,
     m: &mut dyn MapaFisico,
-    op: &Opciones,
+    op: &mut Opciones,
     ev: &mut Eventos,
 ) {
     ev.reiniciar();
@@ -433,10 +534,17 @@ fn paso_nucleo(
     if [ps::PLANE, ps::LOBBY, ps::DEAD, ps::SPECTATING].contains(&e.state) {
         return;
     }
+    // En un vehículo: el conductor lo mueve con sus entradas; todos van en su asiento
     if e.state == ps::VEHICLE {
-        panic!("1e-2: el paso en un vehículo (stepVehicle y los asientos) todavía no está portado");
+        if let Some(v) = op.vehiculo.as_deref_mut() {
+            en_vehiculo(e, entrada, dt, m, v, &mut ev.vehicle);
+        }
+        return;
     }
-    // 1e-2: aquí va la Luna del Río (`state.ridingAttraction?.type === 'ferris'`)
+    // En la Luna del Río: el paso solo mueve al pasajero dentro de su cabina
+    if e.state == ps::GROUND && e.riding_attraction.is_some() {
+        return en_rueda(e, entrada, dt, m, jump_just_pressed, crouch_held);
+    }
 
     // Dirección de movimiento deseada en el plano horizontal
     let mut wish_x = match entrada.move_x {
@@ -637,9 +745,8 @@ fn paso_nucleo(
         let fwd_x = js::sin(e.yaw);
         let fwd_z = js::cos(e.yaw);
         let pressing_forward = wish_x * fwd_x + wish_z * fwd_z > 0.45;
-        // 1e-2: con `options.vaultVehicles` también se saltan carros
         let vault_target = if e.on_ground && pressing_forward {
-            obstaculo_saltable(m, e.x, e.y, e.z, e.yaw)
+            obstaculo_saltable(m, e.x, e.y, e.z, e.yaw, op.vehiculos_saltables)
         } else {
             None
         };

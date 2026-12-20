@@ -20,6 +20,7 @@ import { ESCENARIOS, consultasEscenario, seccionesEscenario } from '../tools/rus
 import { SECTORES, consultasSector, consultasUnido, seccionesSector, seccionesUnido } from '../tools/rust/huellaMalecon.mjs';
 import { generateMaleconMap } from '../shared/map/maleconMap.js';
 import { recorridoSim, SEMILLA_RECORRIDO } from '../tools/rust/recorridoSim.mjs';
+import { recorridoVehiculos, SEMILLA_VEHICULOS } from '../tools/rust/recorridoVehiculos.mjs';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -183,4 +184,20 @@ test('cocora-wasm: el recorrido del movimiento a pie da la misma huella que step
     t.diagnostic(`${id} ${seed}: WASM ${msWasm.toFixed(1)} ms, JS ${msJs.toFixed(1)} ms (mapa, ${lineas.length} pasos y huella)`);
   }
   assert.equal(w.sim_huella('no_existe', 7), '{}', 'un mapId que no es jugable');
+});
+
+test('cocora-wasm: el recorrido de los vehículos y la rueda da la misma huella que stepVehicle y stepPlayer', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  for (const [id, seed] of [['cocora', 202699], ['malecon_rio', 202699]]) {
+    let t0 = performance.now();
+    const rust = JSON.parse(w.sim_vehiculos_huella(id, seed));
+    const msWasm = performance.now() - t0;
+    t0 = performance.now();
+    const { lineas } = recorridoVehiculos(generateMap(seed, id), SEMILLA_VEHICULOS);
+    const msJs = performance.now() - t0;
+    assert.equal(rust.pasos, lineas.length, `${id} ${seed}: corridas`);
+    assert.equal(rust.mapa, shaLineas(lineas), `${id} ${seed}: huella del recorrido`);
+    t.diagnostic(`${id} ${seed}: WASM ${msWasm.toFixed(1)} ms, JS ${msJs.toFixed(1)} ms (mapa, ${lineas.length} corridas y huella)`);
+  }
+  assert.equal(w.sim_vehiculos_huella('no_existe', 7), '{}', 'un mapId que no es jugable');
 });

@@ -1,8 +1,12 @@
 //! Las funciones sueltas del movimiento dan lo mismo que las de Node (`tests/data/sim_funciones.txt`, de
 //! `node tools/rust/vectoresSim.mjs funciones`): agua y nado, cápsula, física simple de personaje, fricción,
-//! aceleración, velocidad de descenso, saltar obstáculos (`vault.js`) y cobertura (`cover.js`).
+//! aceleración, velocidad de descenso, saltar obstáculos (`vault.js`) y cobertura (`cover.js`); y de los vehículos, los
+//! ejes (`vehicleLocalToWorld`, `worldToVehicleLocal`), los asientos (`seatWorldPos`) y el choque del cuerpo
+//! (`pushBodyOut`).
 
 use cocora_map::consultas::{bandera, hx};
+use cocora_math::js;
+use cocora_sim::carroceria::{empujar_cuerpo, local_a_mundo, mundo_a_local, posicion_asiento};
 use cocora_sim::cobertura::{detectar_cobertura, leer_cobertura, paso_cobertura};
 use cocora_sim::colision::{
     acelerar_horizontal, altura_flote, cabe_capsula, friccion_aire, friccion_suelo, nadando_en,
@@ -12,6 +16,7 @@ use cocora_sim::config_datos::player_state;
 use cocora_sim::estado::EstadoJugador;
 use cocora_sim::mapa::{MapaFisico, MapaJugable};
 use cocora_sim::salto::obstaculo_saltable;
+use cocora_sim::vehiculo::{tipo_vehiculo, EstadoVehiculo};
 
 fn de_hx(h: &str) -> f64 {
     f64::from_bits(u64::from_str_radix(h, 16).unwrap_or_else(|_| panic!("bits: {h}")))
@@ -59,6 +64,14 @@ fn salida_cob(e: &EstadoJugador) -> String {
     )
 }
 
+/// Un vehículo con los ejes de la línea (`x y z heading pitch roll` desde `p[i]`).
+fn vehiculo_de(p: &[&str], i: usize) -> EstadoVehiculo {
+    let a = |k: usize| de_hx(p[i + k]);
+    let mut v = EstadoVehiculo::nuevo("moto", a(0), a(1), a(2), a(3));
+    (v.pitch, v.roll) = (a(4), a(5));
+    v
+}
+
 /// La línea que da Rust para una línea de Node (con un mapa si la función lo usa).
 fn calcular(linea: &str, m: Option<&mut dyn MapaFisico>) -> String {
     let (izq, _) = linea.split_once(" = ").expect("línea con =");
@@ -97,7 +110,7 @@ fn calcular(linea: &str, m: Option<&mut dyn MapaFisico>) -> String {
             acelerar_horizontal(&mut e, a(3), a(4), a(5), a(6), a(7));
             hs(&[e.vx, e.vz])
         }
-        ("salto", Some(m)) => match obstaculo_saltable(m, a(2), a(3), a(4), a(5)) {
+        ("salto", Some(m)) => match obstaculo_saltable(m, a(2), a(3), a(4), a(5), None) {
             None => "-".to_string(),
             Some(v) => format!(
                 "{} {} {} {} {} {}",
@@ -135,6 +148,43 @@ fn calcular(linea: &str, m: Option<&mut dyn MapaFisico>) -> String {
             format!("{bits} {}", bandera(e.prev_cover_held))
         }
         ("desc", None) => hx(velocidad_descenso(a(1), p[2], a(3))),
+        ("vmundo", None) => {
+            let (x, y, z) = local_a_mundo(&vehiculo_de(&p, 1), a(7), a(8), a(9));
+            hs(&[x, y, z])
+        }
+        ("vlocal", None) => {
+            let (x, y, z) = mundo_a_local(&vehiculo_de(&p, 1), a(7), a(8), a(9), p[10] == "1");
+            hs(&[x, y, z])
+        }
+        ("asiento", None) => {
+            let t = tipo_vehiculo(p[1]).expect("tipo");
+            let (x, y, z) = posicion_asiento(&vehiculo_de(&p, 3), t, a(2));
+            hs(&[x, y, z])
+        }
+        ("empuje", Some(m)) => {
+            let t = tipo_vehiculo(p[2]).expect("tipo");
+            let mut v = EstadoVehiculo::nuevo(p[2], a(3), a(4), a(5), a(6));
+            (v.vx, v.vz, v.speed) = (a(7), a(8), a(9));
+            let y = v.y;
+            let (mut golpe, mut contactos) = (0.0, 0);
+            empujar_cuerpo(
+                &mut v,
+                t.body_circles,
+                m,
+                t.height - (0.45 - 0.38),
+                &mut |m, qx, qz| js::max(y, m.suelo(qx, qz, Some(y + 0.45))) + 0.45 - 0.38,
+                &mut |imp| {
+                    contactos += 1;
+                    if imp > golpe {
+                        golpe = imp;
+                    }
+                },
+            );
+            format!(
+                "{} {contactos}",
+                hs(&[v.x, v.z, v.vx, v.vz, v.speed, golpe])
+            )
+        }
         (otro, _) => panic!("función desconocida: {otro}"),
     };
     format!("{izq} = {res}")
@@ -156,7 +206,10 @@ fn funciones_como_node() {
         }
     }
     for linea in datos.lines().filter(|l| {
-        ["fricS", "fricA", "acel", "desc", "leer"].contains(&l.split(' ').next().unwrap())
+        [
+            "fricS", "fricA", "acel", "desc", "leer", "vmundo", "vlocal", "asiento",
+        ]
+        .contains(&l.split(' ').next().unwrap())
     }) {
         assert_eq!(calcular(linea, None), linea);
         n += 1;

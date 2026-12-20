@@ -232,6 +232,16 @@ impl MapaUnido {
         }
     }
 
+    /// `map.attractions?.ferris?.corridorRotY`: el giro del corredor de la Luna del Río (`None` si no hay rueda o no
+    /// es un número).
+    pub fn giro_corredor_rueda(&self) -> Option<f64> {
+        self.listas()
+            .atracciones
+            .campo("ferris")?
+            .campo("corridorRotY")?
+            .num()
+    }
+
     pub(crate) fn listas(&self) -> &Listas {
         self.listas
             .as_ref()

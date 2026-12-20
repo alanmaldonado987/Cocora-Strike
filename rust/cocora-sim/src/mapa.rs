@@ -37,6 +37,14 @@ pub trait MapaFisico {
     }
     /// Los colisionadores de `map.windows`, en su orden (`w.collider`)
     fn colisionadores_ventana(&self) -> Vec<usize>;
+    /// `map.limitPosition(x, z, margin)`; `None` si el mapa no tiene esa función (solo la tiene el Malecón)
+    fn limitar_posicion(&self, _x: f64, _z: f64, _margen: f64) -> Option<(f64, f64)> {
+        None
+    }
+    /// `map.attractions?.ferris?.corridorRotY` (solo el Malecón tiene la Luna del Río)
+    fn giro_corredor_rueda(&self) -> Option<f64> {
+        None
+    }
 }
 
 impl MapaFisico for Mapa {
@@ -164,6 +172,14 @@ impl MapaFisico for MapaUnido {
     fn velocidad_rio(&self) -> Option<f64> {
         Some(cocora_map::malecon::unido::secciones::VELOCIDAD_CORRIENTE_RIO)
     }
+    fn limitar_posicion(&self, x: f64, z: f64, margen: f64) -> Option<(f64, f64)> {
+        Some(cocora_map::malecon::unido::zona::limitar_posicion(
+            x, z, margen,
+        ))
+    }
+    fn giro_corredor_rueda(&self) -> Option<f64> {
+        MapaUnido::giro_corredor_rueda(self)
+    }
     fn limites_juego(&self) -> Option<[f64; 4]> {
         None
     }
@@ -242,6 +258,12 @@ impl MapaFisico for MapaJugable {
     }
     fn velocidad_rio(&self) -> Option<f64> {
         self.interno_ref().velocidad_rio()
+    }
+    fn limitar_posicion(&self, x: f64, z: f64, margen: f64) -> Option<(f64, f64)> {
+        self.interno_ref().limitar_posicion(x, z, margen)
+    }
+    fn giro_corredor_rueda(&self) -> Option<f64> {
+        self.interno_ref().giro_corredor_rueda()
     }
     fn limites_juego(&self) -> Option<[f64; 4]> {
         self.interno_ref().limites_juego()

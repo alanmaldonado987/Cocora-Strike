@@ -5,19 +5,27 @@
 //   node tools/rust/vectoresSim.mjs [modos...] [mapas...] [--traza]
 //
 // Modos (sin modos, todos):
-//   estado     sim_estado.txt: huella del estado y los eventos recién creados
+//   estado     sim_estado.txt: huella del estado y los eventos recién creados, del jugador en la Luna del Río, de un
+//              vehículo de cada tipo y de sus eventos
 //   mapas      sim_mapas.txt: lo que el movimiento le pregunta a cada mapa jugable (MapaFisico en Rust)
 //   funciones  sim_funciones.txt: las funciones exportadas de collision.js, playerController.js y config.js que usa
 //              el movimiento, con casos al azar en cada mapa
 //   recorrido  sim_<mapId>.txt: el recorrido de recorridoSim.mjs (semilla 20261302) en cada mapa, o en los mapas
 //              pedidos; con --traza, las hojas de cada paso en tests/data/trazas/sim_<mapId>.txt (fuera de git)
+//   vehiculos  sim_veh_<mapId>.txt: el recorrido de recorridoVehiculos.mjs (semilla 20261308); con --traza, en
+//              tests/data/trazas/sim_veh_<mapId>.txt
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { recorridoSim, areaSim, SEMILLA_RECORRIDO } from './recorridoSim.mjs';
+import { recorridoVehiculos, SEMILLA_VEHICULOS } from './recorridoVehiculos.mjs';
 import { shaLineas } from './huellaValle.mjs';
 import { fileURLToPath } from 'node:url';
 import { createPlayerKinematicState, createStepEvents } from '../../shared/physics/playerController.js';
-import { hojasPaso } from './huellaSim.mjs';
+import { hojasPaso, hojasVehiculo } from './huellaSim.mjs';
+import { createVehicleState, createVehicleEvents } from '../../shared/physics/vehicleController.js';
+import { VEHICLE_TYPES, vehicleLocalToWorld, worldToVehicleLocal, seatWorldPos } from '../../shared/vehicles.js';
+import { pushBodyOut } from '../../shared/physics/bodyPush.js';
+import { startFerrisEnter } from '../../shared/map/ferrisRide.js';
 import {
   getWaterDepthAt,
   isSwimmingAt,
@@ -58,7 +66,7 @@ function escribir(nombre, lineas) {
  * Casos del modo `funciones` (por mapa, salvo `puras`). Van a git con sus entradas, así que pesan: el recorrido ya
  * prueba todo junto en 10.000 pasos por mapa, y aquí basta con que cada consulta tenga sus ramas cubiertas.
  */
-const CASOS = Object.freeze({ punto: 500, salto: 1000, cober: 600, secuencias: 40, pasosSecuencia: 20, puras: 1000 });
+const CASOS = Object.freeze({ punto: 500, salto: 1000, cober: 600, secuencias: 40, pasosSecuencia: 20, puras: 1000, carro: 150, limite: 50 });
 
 export const MAPAS_SIM = Object.freeze([
   ['cocora', 202699],
@@ -156,7 +164,11 @@ const salidaCob = (st) => `${hs([st.coverMode, st.coverNx, st.coverNz, st.coverT
 
 const MODOS = {
   estado() {
-    escribir('sim_estado.txt', hojasPaso(createPlayerKinematicState(), createStepEvents()));
+    const lineas = hojasPaso(createPlayerKinematicState(), createStepEvents());
+    const enRueda = { ...createPlayerKinematicState(), ridingAttraction: startFerrisEnter(3, 1, { x: 1, y: 2, z: 3 }, 4, 5, 2) };
+    lineas.push(...hojasPaso(enRueda, createStepEvents()));
+    for (const tipo of Object.keys(VEHICLE_TYPES)) lineas.push(...hojasVehiculo(createVehicleState(tipo, 1, 2, 3, 0.5), createVehicleEvents()));
+    escribir('sim_estado.txt', lineas);
   },
   mapas() {
     const lineas = [];
@@ -165,7 +177,7 @@ const MODOS = {
       const map = mapaSim(id, seed);
       const pb = map.playBounds;
       lineas.push(
-        `info ${id} ${map.mapId} ${nu(map.waterLevel)} ${nu(map.worldHalf)} ${nu(map.riverCurrentSpeed)} ${pb ? [pb.minX, pb.maxX, pb.minZ, pb.maxZ].map(bits).join(' ') : 'undefined'}`
+        `info ${id} ${map.mapId} ${nu(map.waterLevel)} ${nu(map.worldHalf)} ${nu(map.riverCurrentSpeed)} ${nu(map.attractions?.ferris?.corridorRotY)} ${pb ? [pb.minX, pb.maxX, pb.minZ, pb.maxZ].map(bits).join(' ') : 'undefined'}`
       );
       const todos = map.colliders.allColliders;
       for (const w of map.windows || []) lineas.push(`ventana ${id} ${w.id} = ${w.collider ? todos.indexOf(w.collider) : -1}`);
@@ -199,6 +211,21 @@ const MODOS = {
         lineas.push(
           `mapa ${id} ${[x, y, z].map(bits).join(' ')} = ${r.map(bits).join(' ')} ${map.isInWater(x, y, z) ? 1 : 0} ${flujo}`
         );
+      }
+    }
+    // map.limitPosition (solo el Malecón): puntos dentro y fuera del área, con los márgenes que usan los vehículos
+    for (const [id, seed] of MAPAS_SIM) {
+      const map = mapaSim(id, seed);
+      const rng = createRNG(20261306);
+      const a = areaSim(map);
+      const ax = (a.maxX - a.minX) * 0.2;
+      const az = (a.maxZ - a.minZ) * 0.2;
+      for (let i = 0; i < CASOS.limite; i++) {
+        const x = a.minX - ax + (a.maxX - a.minX + 2 * ax) * rng();
+        const z = a.minZ - az + (a.maxZ - a.minZ + 2 * az) * rng();
+        const margen = [0, 2, 3.5][i % 3];
+        const r = typeof map.limitPosition === 'function' ? map.limitPosition(x, z, margen) : null;
+        lineas.push(`limite ${id} ${hs([x, z, margen])} = ${r ? hs([r.x, r.z]) : '-'}`);
       }
     }
     escribir('sim_mapas.txt', lineas);
@@ -281,6 +308,78 @@ const MODOS = {
         }
       }
     }
+    // pushBodyOut con la base de los vehículos de tierra, junto a un colisionador de cada mapa
+    const tipos = Object.keys(VEHICLE_TYPES);
+    for (const [id, seed] of MAPAS_SIM) {
+      const map = mapaSim(id, seed);
+      const rng = createRNG(20261305);
+      const todos = map.colliders.allColliders;
+      for (let i = 0; i < CASOS.carro; i++) {
+        const tipo = tipos[Math.floor(rng() * tipos.length)];
+        const t = VEHICLE_TYPES[tipo];
+        const c = todos[Math.floor(rng() * todos.length)];
+        const cx = c.type === 'cylinder' ? c.x : (c.minX + c.maxX) / 2;
+        const cz = c.type === 'cylinder' ? c.z : (c.minZ + c.maxZ) / 2;
+        const x = cx + (rng() - 0.5) * 6;
+        const z = cz + (rng() - 0.5) * 6;
+        const veh = {
+          x,
+          y: map.getTerrainHeightAt(x, z) + (rng() - 0.3) * 1.5,
+          z,
+          heading: azar(rng, -Math.PI, Math.PI),
+          vx: azar(rng, -20, 20),
+          vz: azar(rng, -20, 20),
+          speed: 0
+        };
+        veh.speed = azar(rng, -20, 20);
+        const antes = hs([veh.x, veh.y, veh.z, veh.heading, veh.vx, veh.vz, veh.speed]);
+        let golpe = 0;
+        let contactos = 0;
+        const STEP = 0.45; // STEP_UP de vehicleController.js
+        pushBodyOut(
+          veh,
+          t.bodyCircles,
+          map,
+          t.height - (STEP - 0.38),
+          (qx, qz) => Math.max(veh.y, map.getGroundHeightAt(qx, qz, veh.y + STEP)) + STEP - 0.38,
+          (imp) => {
+            contactos++;
+            if (imp > golpe) golpe = imp;
+          }
+        );
+        lineas.push(`empuje ${id} ${tipo} ${antes} = ${hs([veh.x, veh.z, veh.vx, veh.vz, veh.speed, golpe])} ${contactos}`);
+      }
+    }
+    const rngC = createRNG(20261307);
+    // Ejes del vehículo (vehicleLocalToWorld, worldToVehicleLocal) y asientos (seatWorldPos); un 5 % con cabeceo o
+    // alabeo NaN (`veh.pitch || 0`)
+    const out = { x: 0, y: 0, z: 0 };
+    const vehAzar = () => ({
+      x: azar(rngC, -300, 300),
+      y: azar(rngC, -5, 60),
+      z: azar(rngC, -300, 300),
+      heading: azar(rngC, -4, 4),
+      pitch: azar(rngC, -0.6, 0.6, 0.05),
+      roll: azar(rngC, -1.2, 1.2, 0.05)
+    });
+    const ejes = (v) => hs([v.x, v.y, v.z, v.heading, v.pitch, v.roll]);
+    for (let i = 0; i < CASOS.carro * 4; i++) {
+      let v = vehAzar();
+      const l = [azar(rngC, -3, 3), azar(rngC, -1, 3), azar(rngC, -5, 5)];
+      vehicleLocalToWorld(v, l[0], l[1], l[2], out);
+      lineas.push(`vmundo ${ejes(v)} ${hs(l)} = ${hs([out.x, out.y, out.z])}`);
+      v = vehAzar();
+      const dir = i % 2 === 1;
+      const w = dir ? [azar(rngC, -1, 1), azar(rngC, -1, 1), azar(rngC, -1, 1)] : [v.x + azar(rngC, -6, 6), v.y + azar(rngC, -2, 4), v.z + azar(rngC, -6, 6)];
+      worldToVehicleLocal(v, w[0], w[1], w[2], out, dir);
+      lineas.push(`vlocal ${ejes(v)} ${hs(w)} ${dir ? 1 : 0} = ${hs([out.x, out.y, out.z])}`);
+      v = vehAzar();
+      const tipo = tipos[Math.floor(rngC() * tipos.length)];
+      const n = VEHICLE_TYPES[tipo].seats.length;
+      const seat = rngC() < 0.05 ? 0.5 : Math.floor(rngC() * (n + 2)) - 1;
+      seatWorldPos(v, VEHICLE_TYPES[tipo], seat, out);
+      lineas.push(`asiento ${tipo} ${bits(seat)} ${ejes(v)} = ${hs([out.x, out.y, out.z])}`);
+    }
     const rng = createRNG(20261303);
     for (let i = 0; i < CASOS.puras; i++) {
       const st = { prevCoverHeld: rng() < 0.5, prevCrouchHeld: rng() < 0.5 };
@@ -337,6 +436,20 @@ const pedidos = args.filter((a) => !a.startsWith('--') && !ids.has(a));
     if (TRAZA) {
       mkdirSync(DATOS + 'trazas', { recursive: true });
       writeFileSync(DATOS + `trazas/sim_${id}.txt`, trazas.join('\n') + '\n');
+    }
+  }
+};
+
+/** @type {Record<string, () => void>} */ (/** @type {unknown} */ (MODOS)).vehiculos = () => {
+  for (const [id, seed] of MAPAS_SIM) {
+    if (mapasPedidos.length && !mapasPedidos.includes(id)) continue;
+    const t0 = Date.now();
+    const { lineas, trazas, cabecera } = recorridoVehiculos(mapaSim(id, seed), SEMILLA_VEHICULOS, TRAZA);
+    escribir(`sim_veh_${id}.txt`, [...cabecera, ...lineas, `mapa ${id} ${seed} ${shaLineas(lineas)}`]);
+    console.log(`  ${Date.now() - t0} ms; ${cabecera.join('\n  ')}`);
+    if (TRAZA) {
+      mkdirSync(DATOS + 'trazas', { recursive: true });
+      writeFileSync(DATOS + `trazas/sim_veh_${id}.txt`, trazas.join('\n') + '\n');
     }
   }
 };

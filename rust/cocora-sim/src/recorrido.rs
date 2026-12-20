@@ -67,7 +67,7 @@ impl Inicio {
 }
 
 /// `areaSim(map)`: `[minX, maxX, minZ, maxZ]`.
-fn area(m: &dyn MapaFisico) -> [f64; 4] {
+pub(crate) fn area(m: &dyn MapaFisico) -> [f64; 4] {
     m.limites_juego().unwrap_or_else(|| {
         let h = 0.9 * medio_ancho(m);
         [-h, h, -h, h]
@@ -89,14 +89,14 @@ fn centro(c: &Colisionador) -> (f64, f64) {
 }
 
 /// El generador del recorrido con las ayudas de JS (`u`, `lado`, un índice al azar).
-struct Azar(Mulberry32);
+pub(crate) struct Azar(pub(crate) Mulberry32);
 
 impl Azar {
-    fn f(&mut self) -> f64 {
+    pub(crate) fn f(&mut self) -> f64 {
         self.0.next_f64()
     }
     /// `u(rng, a, b)`
-    fn u(&mut self, a: f64, b: f64) -> f64 {
+    pub(crate) fn u(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.f()
     }
     /// `lado(rng)`
@@ -105,7 +105,7 @@ impl Azar {
         s * self.u(0.6, 2.0)
     }
     /// `Math.floor(rng() * n)`
-    fn indice(&mut self, n: usize) -> usize {
+    pub(crate) fn indice(&mut self, n: usize) -> usize {
         js::floor(self.f() * n as f64) as usize
     }
 }
@@ -181,7 +181,7 @@ fn junto_uno(m: &mut dyn MapaFisico, rng: &mut Azar, b: &Blancos) -> Inicio {
 
 /// ¿Se puede saltar algo desde este inicio?
 fn saltable(m: &mut dyn MapaFisico, p: &Inicio) -> bool {
-    obstaculo_saltable(m, p.x, p.y, p.z, p.yaw.unwrap_or(0.0)).is_some()
+    obstaculo_saltable(m, p.x, p.y, p.z, p.yaw.unwrap_or(0.0), None).is_some()
 }
 
 /// `junto()`: hasta 20 intentos de quedar frente a algo que se pueda saltar (si no, el último).
@@ -400,7 +400,10 @@ pub fn recorrido(m: &mut dyn MapaFisico, semilla: u32, traza: bool) -> Vec<Strin
                 &entrada,
                 SIM_DT,
                 m,
-                &Opciones { reloading },
+                &mut Opciones {
+                    reloading,
+                    ..Opciones::default()
+                },
                 &mut ev,
             );
             restante -= 1;

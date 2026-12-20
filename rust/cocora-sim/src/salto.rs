@@ -1,13 +1,14 @@
 //! Saltar obstáculos (`shared/physics/vault.js`): cercas, muros bajos, barriles y troncos etiquetados, barandas y
-//! rejas del Malecón (se trepan) y contenedores del Carguero (se sube encima). Los carros (`findVaultableVehicle`) son
-//! de la fase 1e-2.
+//! rejas del Malecón (se trepan), contenedores del Carguero (se sube encima) y carros parados (`findVaultableVehicle`:
+//! por encima del capó o del maletero).
 
-use crate::colision::{deslizar, medio_ancho, nadando_en, nivel_agua};
+use crate::colision::{deslizar, medio_ancho, nadando_en, nivel_agua, o_cero};
 use crate::config_datos::{
     swim_config, vault_duration, vault_kind, CLIMBABLE_ERA_KEYS, CONTAINER_CLIMB_MAX,
     PLAYER_CROUCH_HEIGHT, PLAYER_HEIGHT, PLAYER_RADIUS, VAULT_CLIMB_MAX, VAULT_LOW_MAX,
 };
 use crate::mapa::MapaFisico;
+use crate::vehiculo::{tipo_vehiculo, Caja, EstadoVehiculo};
 use cocora_map::espacial::{Colisionador, Forma, IndiceColisiones, Meta};
 use cocora_map::huella::Valor;
 use cocora_math::js;
@@ -54,6 +55,8 @@ pub struct Salto {
     pub duration: f64,
     pub dist: f64,
     pub break_window_id: Option<String>,
+    /// `vehicleId`: el carro que se salta (`veh.id ?? null`); `None` en los obstáculos fijos
+    pub vehicle_id: Option<String>,
 }
 
 /// El campo `clave` del `meta` del colisionador, si es texto.
@@ -141,9 +144,147 @@ pub fn obstaculo_saltable(
     y: f64,
     z: f64,
     yaw: f64,
+    vehiculos: Option<&[EstadoVehiculo]>,
 ) -> Option<Salto> {
-    // 1e-2: con `vehicles`, aquí va `findVaultableVehicle` y gana el más cercano.
-    obstaculo_fijo(m, x, y, z, yaw)
+    let carro = vehiculos.and_then(|l| carro_saltable(m, x, y, z, yaw, l));
+    let fijo = obstaculo_fijo(m, x, y, z, yaw);
+    match (carro, fijo) {
+        (Some(c), Some(f)) if c.dist < f.dist => Some(c),
+        (Some(c), None) => Some(c),
+        (_, f) => f,
+    }
+}
+
+/// Velocidad máxima (m/s) de un carro que se salta y alto máximo de su carrocería sobre los pies (`HOOD_MAX_SPEED` y
+/// `HOOD_MAX` de `vault.js`).
+const HOOD_MAX_SPEED: f64 = 1.5;
+const HOOD_MAX: f64 = 1.3;
+
+/// `toVehicleLocal(veh, wx, wz, out)`: (x, z) del mundo en los ejes del carro, solo con el rumbo.
+fn a_local_carro(v: &EstadoVehiculo, wx: f64, wz: f64) -> (f64, f64) {
+    let dx = wx - v.x;
+    let dz = wz - v.z;
+    let h = o_cero(v.heading);
+    let (ch, sh) = (js::cos(h), js::sin(h));
+    (dx * ch - dz * sh, dx * sh + dz * ch)
+}
+
+/// `hullTopAt(hull, lx, lz, pad)`: techo de la carrocería en el punto local con margen `pad`, o −1 si no hay.
+fn techo_carroceria(hull: &[Caja], lx: f64, lz: f64, pad: f64) -> f64 {
+    let mut top = -1.0;
+    for b in hull {
+        if lx < b.x[0] - pad || lx > b.x[1] + pad || lz < b.z[0] - pad || lz > b.z[1] + pad {
+            continue;
+        }
+        if b.y[1] > top {
+            top = b.y[1];
+        }
+    }
+    top
+}
+
+/// `findVaultableVehicle(map, x, y, z, yaw, vehicles)`: carro (o moto) justo delante, que se pasa de lado por encima
+/// del capó o del maletero. Sigue la línea de la vista a través de la carrocería; aterriza pasado el otro costado.
+fn carro_saltable(
+    m: &mut dyn MapaFisico,
+    x: f64,
+    y: f64,
+    z: f64,
+    yaw: f64,
+    vehiculos: &[EstadoVehiculo],
+) -> Option<Salto> {
+    let fx = js::sin(yaw);
+    let fz = js::cos(yaw);
+    let mut best: Option<Salto> = None;
+    for v in vehiculos {
+        // `veh.destroyedAt || veh.burnt`
+        if v.destroyed_at.is_some_and(|d| d != 0.0 && !d.is_nan()) || v.burnt == Some(true) {
+            continue;
+        }
+        let Some(t) = tipo_vehiculo(&v.tipo) else {
+            continue;
+        };
+        if t.flight.is_some() || t.hull.is_empty() {
+            continue;
+        }
+        if js::hypot(&[o_cero(v.vx), o_cero(v.vz)]) > HOOD_MAX_SPEED {
+            continue;
+        }
+        if js::hypot(&[v.x - x, v.z - z]) > t.length * 0.5 + 2.0 {
+            continue;
+        }
+        let base_y = if v.y.is_finite() { v.y } else { y };
+        if js::abs(base_y - y) > 0.6 {
+            continue;
+        }
+        // Recorrido por la línea de la vista: entrada (a menos de 1,25 m) y salida de la carrocería
+        let (mut enter, mut exit, mut top_y) = (-1.0, -1.0, f64::NEG_INFINITY);
+        let mut d = 0.2;
+        while d <= 4.6 {
+            let (lx, lz) = a_local_carro(v, x + fx * d, z + fz * d);
+            let top = techo_carroceria(t.hull, lx, lz, PLAYER_RADIUS * 0.85);
+            if top >= 0.0 {
+                if enter < 0.0 {
+                    enter = d;
+                }
+                top_y = js::max(top_y, base_y + top);
+            } else if enter >= 0.0 {
+                exit = d;
+                break;
+            }
+            d += 0.1;
+        }
+        if enter < 0.0 || exit < 0.0 || enter > 1.25 {
+            continue;
+        }
+        let obs_h = top_y - y;
+        if obs_h < 0.42 || obs_h > HOOD_MAX || exit - enter > 2.9 {
+            continue;
+        }
+        if best.as_ref().is_some_and(|b| enter >= b.dist) {
+            continue;
+        }
+        // Aterrizaje: pasado el costado, de pie y sin nada sobre el capó en el camino
+        for extra in [0.15, 0.45, 0.8] {
+            let land_d = exit + extra;
+            let lx = x + fx * land_d;
+            let lz = z + fz * land_d;
+            let half = medio_ancho(m);
+            if js::abs(lx) > half - 2.5 || js::abs(lz) > half - 2.5 {
+                continue;
+            }
+            let (ox, oz) = deslizar(
+                m,
+                lx,
+                top_y + 0.08,
+                lz,
+                PLAYER_RADIUS * 0.88,
+                PLAYER_CROUCH_HEIGHT,
+            );
+            if js::hypot(&[ox - lx, oz - lz]) > 0.06 {
+                continue;
+            }
+            let (floor_y, water) = piso_aterrizaje(m, lx, lz, top_y);
+            if water || js::abs(floor_y - y) > 0.8 || !de_pie_libre(m, lx, floor_y, lz) {
+                continue;
+            }
+            best = Some(Salto {
+                end_x: lx,
+                end_y: floor_y,
+                end_z: lz,
+                apex_y: js::max(y, floor_y) + js::max(0.6, top_y - js::max(y, floor_y) + 0.12),
+                obstacle_tag: "vehicle",
+                obstacle_top_y: top_y,
+                kind: vault_kind::HOOD,
+                duration: vault_duration::HOOD,
+                dist: enter,
+                break_window_id: None,
+                vehicle_id: v.id.clone(),
+            });
+            break;
+        }
+    }
+    best
 }
 
 /// `findVaultableStatic(map, x, y, z, yaw)`
@@ -287,6 +428,7 @@ fn obstaculo_fijo(m: &mut dyn MapaFisico, x: f64, y: f64, z: f64, yaw: f64) -> O
                     },
                     dist: best_dist,
                     break_window_id: break_window_id.clone(),
+                    vehicle_id: None,
                 });
                 break;
             }

@@ -62,9 +62,10 @@ jobs:
       # cada sector
       - run: node ../tools/rust/hornearMalecon.mjs --comprobar
       - run: node ../tools/rust/vectoresMalecon.mjs --detalle
-      # Y con el movimiento a pie (cocora-sim): las constantes horneadas, y los vectores del estado, las consultas y el
-      # recorrido de 10.000 pasos por mapa, vueltos a sacar de stepPlayer en Linux. Si cambian, alguien tocó el movimiento
-      # en JS sin volver a generar los vectores (y cargo test dirá si además falta portarlo a Rust)
+      # Y con el movimiento (cocora-sim): las constantes y los tipos de vehículo horneados, y los vectores del estado, las
+      # consultas, el recorrido a pie de 10.000 pasos por mapa y el de los vehículos y la Luna del Río, vueltos a sacar de
+      # stepPlayer y stepVehicle en Linux. Si cambian, alguien tocó el movimiento en JS sin volver a generar los vectores
+      # (y cargo test dirá si además falta portarlo a Rust)
       - run: node ../tools/rust/hornearSim.mjs --comprobar
       - run: node ../tools/rust/vectoresSim.mjs --traza
       - run: git diff --exit-code -- cocora-sim/tests/data

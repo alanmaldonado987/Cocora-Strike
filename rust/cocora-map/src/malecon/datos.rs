@@ -132,17 +132,17 @@ impl DatosMalecon {
 
 const FALTA: &str = "malecon.bin no está al día: corre node tools/rust/hornearMalecon.mjs";
 
-fn campo<'a>(v: &'a Valor, clave: &str) -> &'a Valor {
+pub(crate) fn campo<'a>(v: &'a Valor, clave: &str) -> &'a Valor {
     v.campo(clave)
         .unwrap_or_else(|| panic!("malecon.bin: falta {clave} ({FALTA})"))
 }
 
-fn opcional<'a>(v: &'a Valor, clave: &str) -> Option<&'a Valor> {
+pub(crate) fn opcional<'a>(v: &'a Valor, clave: &str) -> Option<&'a Valor> {
     v.campo(clave).filter(|x| !matches!(x, Valor::Nulo))
 }
 
 /// ¿Verdadero para JS? (`null`, `false`, 0, −0, NaN y el texto vacío no lo son)
-fn verdadero(v: &Valor) -> bool {
+pub(crate) fn verdadero(v: &Valor) -> bool {
     match v {
         Valor::Nulo => false,
         Valor::Bool(b) => *b,
@@ -152,44 +152,44 @@ fn verdadero(v: &Valor) -> bool {
     }
 }
 
-fn num(v: &Valor, clave: &str) -> f64 {
+pub(crate) fn num(v: &Valor, clave: &str) -> f64 {
     campo(v, clave)
         .num()
         .unwrap_or_else(|| panic!("malecon.bin: {clave} no es un número"))
 }
 
-fn num_opcional(v: &Valor, clave: &str) -> Option<f64> {
+pub(crate) fn num_opcional(v: &Valor, clave: &str) -> Option<f64> {
     opcional(v, clave).and_then(Valor::num)
 }
 
-fn texto(v: &Valor, clave: &str) -> String {
+pub(crate) fn texto(v: &Valor, clave: &str) -> String {
     match campo(v, clave) {
         Valor::Texto(s) => s.clone(),
         _ => panic!("malecon.bin: {clave} no es texto"),
     }
 }
 
-fn lista(v: &Valor) -> &[Valor] {
+pub(crate) fn lista(v: &Valor) -> &[Valor] {
     match v {
         Valor::Arreglo(a) => a,
         _ => panic!("malecon.bin: se esperaba un arreglo ({FALTA})"),
     }
 }
 
-fn numeros(v: &Valor) -> Vec<f64> {
+pub(crate) fn numeros(v: &Valor) -> Vec<f64> {
     lista(v)
         .iter()
         .map(|x| x.num().expect("malecon.bin: se esperaba un número"))
         .collect()
 }
 
-fn fijos<const N: usize>(v: &Valor) -> [f64; N] {
+pub(crate) fn fijos<const N: usize>(v: &Valor) -> [f64; N] {
     numeros(v)
         .try_into()
         .unwrap_or_else(|_| panic!("malecon.bin: se esperaban {N} números"))
 }
 
-fn filas<const N: usize>(v: Option<&Valor>) -> Vec<[f64; N]> {
+pub(crate) fn filas<const N: usize>(v: Option<&Valor>) -> Vec<[f64; N]> {
     v.map(|v| lista(v).iter().map(fijos::<N>).collect())
         .unwrap_or_default()
 }

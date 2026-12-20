@@ -72,7 +72,7 @@ const CAJAS_NORTE: [[f64; 6]; 2] = [
 ];
 const CILINDROS_NORTE: [[f64; 5]; 1] = [[4.95, -19.09, 0.75, 0.45, 3.85]];
 
-const LOOT_HINTS: [&str; 10] = [
+pub(crate) const LOOT_HINTS: [&str; 10] = [
     "rifle", "smg", "shotgun", "sniper", "pistol", "medkit", "bandage", "ammo", "grenade", "armor",
 ];
 /// `FRUIT_TREE.maxFruits`.
@@ -768,28 +768,6 @@ impl Sector {
         ])
     }
 
-    /// `surfaceHeights`: `{ [GRASS]: 0.24, [TOWN_COBBLESTONE]: 0.24, [DIRT_TRAIL]: 0.25, [WATER_BED]: waterY }`, con
-    /// `undefined` como clave de las superficies que no existen (la última asignación gana).
-    fn alturas_de_superficie(&self) -> Valor {
-        let d = datos_malecon();
-        let mut pares: Vec<(String, Valor)> = Vec::new();
-        for (nombre, y) in [
-            ("GRASS", 0.24),
-            ("TOWN_COBBLESTONE", 0.24),
-            ("DIRT_TRAIL", 0.25),
-            ("WATER_BED", self.water_y),
-        ] {
-            let clave = d
-                .surface(nombre)
-                .map_or_else(|| "undefined".to_string(), |s| s.to_string());
-            match pares.iter_mut().find(|(k, _)| *k == clave) {
-                Some(par) => par.1 = Valor::Num(y),
-                None => pares.push((clave, Valor::Num(y))),
-            }
-        }
-        Valor::Objeto(pares)
-    }
-
     /// `attractions`: la rueda (levantada) con sus puertas cerradas y el carrusel.
     fn atracciones(&self) -> Valor {
         let ferris = match &self.ferris {
@@ -842,7 +820,7 @@ impl Sector {
             ("seed".into(), Valor::Num(self.seed)),
             ("heightGrid".into(), Valor::tipado_f32(&self.alturas)),
             ("surfaceGrid".into(), Valor::tipado_u8(&self.superficies)),
-            ("surfaceHeights".into(), self.alturas_de_superficie()),
+            ("surfaceHeights".into(), alturas_de_superficie(self.water_y)),
             ("landmarks".into(), Valor::Arreglo(self.landmarks.clone())),
             (
                 "interiorItems".into(),
@@ -1016,6 +994,28 @@ impl Sector {
         let consultas = self.consultas();
         hash_mapa(secciones, &consultas)
     }
+}
+
+/// `surfaceHeights`: `{ [GRASS]: 0.24, [TOWN_COBBLESTONE]: 0.24, [DIRT_TRAIL]: 0.25, [WATER_BED]: waterY }`, con
+/// `undefined` como clave de las superficies que no existen (la última asignación gana).
+pub(crate) fn alturas_de_superficie(water_y: f64) -> Valor {
+    let d = datos_malecon();
+    let mut pares: Vec<(String, Valor)> = Vec::new();
+    for (nombre, y) in [
+        ("GRASS", 0.24),
+        ("TOWN_COBBLESTONE", 0.24),
+        ("DIRT_TRAIL", 0.25),
+        ("WATER_BED", water_y),
+    ] {
+        let clave = d
+            .surface(nombre)
+            .map_or_else(|| "undefined".to_string(), |s| s.to_string());
+        match pares.iter_mut().find(|(k, _)| *k == clave) {
+            Some(par) => par.1 = Valor::Num(y),
+            None => pares.push((clave, Valor::Num(y))),
+        }
+    }
+    Valor::Objeto(pares)
 }
 
 /// `maleconTreeHidden(sectorData, kind, x, z)` fuera de la Zona Sur: sobre una calle de enlace o dentro de un

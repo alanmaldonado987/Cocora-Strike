@@ -1,8 +1,9 @@
 //! El marco girado del corredor del Malecón y los ayudantes de `shared/map/maleconSouthLayout.js` que usan los
 //! sectores Central y Norte.
 
+use crate::malecon::sur::trazado::franjas;
 use cocora_math::js;
-use std::f64::consts::{FRAC_1_SQRT_2 as S, PI};
+use std::f64::consts::FRAC_1_SQRT_2 as S;
 
 /// `worldToCorridorXZ(wx, wz)` (y `worldToMaleconCorridor`): del mundo a `(cx, cz)`.
 pub fn a_corredor(wx: f64, wz: f64) -> (f64, f64) {
@@ -83,69 +84,9 @@ pub struct FranjasSur {
     pub rail_center: f64,
 }
 
-/// `SOUTH_BANDS`.
-const SEPARATOR_CENTER: f64 = -7.2;
-const SEPARATOR_WIDTH: f64 = 0.56;
-const WALK_WIDTH: f64 = 4.0;
-const CURB_WIDTH: f64 = 0.34;
-const CYCLE_WIDTH: f64 = 3.4;
-const PAVER_WIDTH: f64 = 3.8;
-const GREEN_WIDTH: f64 = 5.0;
-const TRAIL_WIDTH: f64 = 3.0;
-
-/// `CALLE72_CENTER_CX`, `CYCLE_BULGE` y `CYCLE_BULGE_HALF`.
-const CALLE72_CENTER_CX: f64 = 535.0;
-const CYCLE_BULGE: f64 = 2.2;
-const CYCLE_BULGE_HALF: f64 = 46.0;
-/// `ALETA.cx`, `ALETA.bump` y `ALETA.bumpHalf`.
-const ALETA_CX: f64 = -232.0;
-const ALETA_BUMP: f64 = 18.5;
-const ALETA_BUMP_HALF: f64 = 60.0;
-/// `SOUTH_JOINT`.
-const JOINT_FROM: f64 = 548.0;
-const JOINT_TO: f64 = 578.0;
-const JOINT_EXTRA: f64 = 21.95;
-
-/// `southCycleBulge(cx)`.
-fn ensanche_ciclorruta(cx: f64) -> f64 {
-    let d = js::abs(cx - CALLE72_CENTER_CX);
-    if d >= CYCLE_BULGE_HALF {
-        return 0.0;
-    }
-    CYCLE_BULGE * 0.5 * (1.0 + js::cos((PI * d) / CYCLE_BULGE_HALF))
-}
-
-/// `southAletaBump(cx)`.
-fn joroba_aleta(cx: f64) -> f64 {
-    let d = js::abs(cx - ALETA_CX);
-    if d >= ALETA_BUMP_HALF {
-        return 0.0;
-    }
-    ALETA_BUMP * 0.5 * (1.0 + js::cos((PI * d) / ALETA_BUMP_HALF))
-}
-
-/// `southJointBump(cx)`.
-fn joroba_union(cx: f64) -> f64 {
-    if cx <= JOINT_FROM {
-        return 0.0;
-    }
-    let t = js::min(1.0, (cx - JOINT_FROM) / (JOINT_TO - JOINT_FROM));
-    JOINT_EXTRA * t * t * (3.0 - 2.0 * t)
-}
-
-/// `southPromenadeBands(cx)`, solo hasta `railCenter`.
+/// `southPromenadeBands(cx)`, solo hasta `railCenter` (las franjas completas: `malecon::sur::trazado::franjas`).
 pub fn franjas_sur(cx: f64) -> FranjasSur {
-    let bulge = ensanche_ciclorruta(cx);
-    let aleta = joroba_aleta(cx);
-    let sep_outer = SEPARATOR_CENTER - SEPARATOR_WIDTH * 0.5;
-    let walk = sep_outer - (WALK_WIDTH + bulge + aleta);
-    let curb1 = walk - CURB_WIDTH;
-    let cycle = curb1 - CYCLE_WIDTH;
-    let curb2 = cycle - CURB_WIDTH;
-    let paver = curb2 - PAVER_WIDTH;
-    let green = paver - (GREEN_WIDTH - bulge + joroba_union(cx));
-    let trail = green - TRAIL_WIDTH;
     FranjasSur {
-        rail_center: trail - 0.03,
+        rail_center: franjas(cx).rail_center,
     }
 }

@@ -8,6 +8,10 @@
 //                                                  202699, además cada línea de las consultas); y la geometría común
 //                                                  (perfiles, árboles, muro de la orilla, rueda y carrusel) →
 //                                                  tests/data/malecon_geometria.txt
+//                                                  Zona Sur sin colisionadores (fase 1d-2b-1): secciones de
+//                                                  SECCIONES_SUELO_SUR y consultasSueloSur →
+//                                                  tests/data/malecon_sur_suelo_<semilla>.txt; y su trazado →
+//                                                  tests/data/malecon_sur_geometria.txt (tools/rust/geometriaSur.mjs)
 //   node tools/rust/vectoresMalecon.mjs --detalle  además todas las líneas de la huella de cada sección en
 //                                                  tests/data/trazas/malecon_<sector>_<semilla>.txt (fuera de git), para
 //                                                  que la prueba diga la primera hoja distinta
@@ -30,7 +34,8 @@ import { riverWallCz, riverWallPosts } from '../../shared/map/maleconRiverWall.j
 import { FERRIS_LIFT, ferrisPlatformStrips, getFerrisCabinPose } from '../../shared/map/ferrisRide.js';
 import { carouselDeckStrips } from '../../shared/map/maleconMovingColliders.js';
 import { bits, hashMapa, huella, huellaPorSeccion, shaLineas } from './huellaValle.mjs';
-import { consultasSector, SECTORES, seccionesSector } from './huellaMalecon.mjs';
+import { consultasSector, consultasSueloSur, SECTORES, seccionesSector, seccionesSueloSur } from './huellaMalecon.mjs';
+import { casosGeometriaSur } from './geometriaSur.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-map/tests/data/', import.meta.url));
 const ENCABEZADO = `# node ${process.version} v8 ${process.versions.v8} ${process.platform} ${process.arch}`;
@@ -105,6 +110,8 @@ function geometria() {
 
 const g = geometria();
 writeFileSync(DATOS + 'malecon_geometria.txt', [ENCABEZADO, ...g, ''].join('\n'));
+// Geometría de la Zona Sur (tools/rust/geometriaSur.mjs)
+writeFileSync(DATOS + 'malecon_sur_geometria.txt', [ENCABEZADO, ...casosGeometriaSur(), ''].join('\n'));
 console.log(`malecon_geometria.txt: ${g.length} líneas`);
 
 if (detalle) mkdirSync(DATOS + 'trazas', { recursive: true });
@@ -128,4 +135,25 @@ for (const id of SECTORES) {
     console.log(`${nombre}: ${lineas.length} líneas`);
     if (detalle) writeFileSync(DATOS + 'trazas/' + nombre, hojas.join('\n') + '\n');
   }
+}
+
+// Zona Sur sin colisionadores (fase 1d-2b-1): el sector entero (con colisionadores y piezas móviles) es de la 1d-2b-2
+for (const seed of SEMILLAS) {
+  const map = generateMaleconMap(seed, 'malecon_sur');
+  if (map.mapId !== 'malecon_sur') throw new Error(`generateMaleconMap(${seed}, malecon_sur) dio ${map.mapId}`);
+  const secciones = seccionesSueloSur(map);
+  const shas = huellaPorSeccion(secciones);
+  const hojas = detalle ? Object.keys(secciones).sort().flatMap((k) => huella(secciones[k], k)) : [];
+  const consultas = consultasSueloSur(map);
+  const todas = { ...shas, consultas: shaLineas(consultas) };
+  const lineas = Object.keys(shas)
+    .sort()
+    .map((k) => `seccion ${k} ${shas[k]}`);
+  lineas.push(`consultas ${consultas.length} ${todas.consultas}`, `mapa ${hashMapa(todas)}`);
+  // (los puntos no dependen de la semilla: basta con escribirlos en una)
+  if (seed === 202699) lineas.push(...consultas);
+  const nombre = `malecon_sur_suelo_${seed}.txt`;
+  writeFileSync(DATOS + nombre, [ENCABEZADO, ...lineas, ''].join('\n'));
+  console.log(`${nombre}: ${lineas.length} líneas`);
+  if (detalle) writeFileSync(DATOS + 'trazas/' + nombre, hojas.join('\n') + '\n');
 }

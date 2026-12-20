@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026 · Dairo Carrasquilla · Documento vivo: https://claude.ai/artifact/DUNrDjnRSUs4uELK3D4w8C
 
-**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. Siguen la 1d-2b (Zona Sur) y la 1d-2c (mapa unido).
+**Estado (19-12-2026):** fase 0 terminada (código en `dev-dairo`, commit `9ee1f16`); falta su prueba de salida con las 5 partidas grabadas en la LAN. Fase 1a (riesgos y matemáticas) hecha: Rapier nativo da los mismos rayos que el WASM del juego, así que el servidor de Node sigue en JavaScript hasta la fase 2. Como `sin`, `cos`, `pow` y `atan2` de V8 no se pueden reproducir con `libm`, `shared/` usa desde el 19-12 sus propias versiones (`shared/detMath.js`, opción B en «Fase 1a»), iguales bit a bit a las de Rust. Fase 1b (terreno base del Valle) hecha el 19-12: `rust/cocora-map` genera la misma malla que Node en cinco semillas, 3 veces más rápido. Fase 1c-1 (estructuras del Valle) hecha el 19-12: cuevas, puentes, plaza, edificaciones de época, casas destructibles, colisiones, botín y `getGroundHeightAt` iguales bit a bit en cinco semillas. Fase 1c-2 (props y mapa armado) hecha el 19-12: el mapa completo del Valle tiene el mismo hash que `generateMap(seed, 'cocora')` en cinco semillas, contando 3.500 respuestas de sus consultas; con eso la fase 1c queda cerrada. Fase 1d-1 (escenarios pequeños) hecha el 19-12: Pueblo atómico y Carguero tienen el mismo hash que `generateMap` en cinco semillas. La 1d-2 (Malecón) se partió en tres; la 1d-2a (datos del Malecón y sectores Central y Norte) quedó hecha el 20-12: `generateMaleconMap` de los dos sectores tiene el mismo hash en cinco semillas, contando el reloj de la Luna del Río y del carrusel. La 1d-2b (Zona Sur) se partió en dos; la 1d-2b-1 (trazado y suelo, sin colisionadores) quedó hecha el 20-12. Siguen la 1d-2b-2 (colisionadores y piezas móviles del Sur) y la 1d-2c (mapa unido).
 
 ## Fases atendidas
 
@@ -96,7 +96,8 @@ No entra: `getGroundHeightAt` (necesita puentes y edificios) ni nada de lo que `
 | 1c-2 | Valle: props (`props.js`), las consultas de `assembleMap` y el mapa armado | Hecha: hash del mapa completo del Valle igual al de Node |
 | 1d-1 | Escenarios pequeños: Pueblo atómico y Carguero (`shared/map/scenarios/`, `containers.js`) | Hecha: hash de los dos mapas igual al de Node |
 | 1d-2a | Malecón: datos horneados y sectores Central y Norte (`maleconMap.js` sin el Sur, muro de la orilla, Luna del Río y carrusel) | Hecha: hash de `generateMaleconMap` de los dos sectores igual al de Node |
-| 1d-2b | Malecón: Zona Sur (`maleconSouthLayout.js` y las ramas del Sur de `maleconMap.js`) | Hash de `generateMaleconMap(seed, 'malecon_sur')` igual al de Node |
+| 1d-2b-1 | Malecón: trazado y suelo de la Zona Sur (`maleconSouthLayout.js` y las ramas del Sur de `maleconMap.js` que no miran colisionadores) | Hecha: secciones y consultas del suelo del Sur iguales a las de Node |
+| 1d-2b-2 | Malecón: colisionadores y piezas móviles de la Zona Sur, y su WASM | Hash de `generateMaleconMap(seed, 'malecon_sur')` igual al de Node |
 | 1d-2c | Malecón: mapa unido (`maleconUnified.js`, `skatepark.js`) | Hash de `generateMap(seed, 'malecon_rio')` igual al de Node |
 | 1e | `cocora-sim`: `playerController` y colisiones | 10.000 pasos de movimiento idénticos |
 | 1f | `client/js/net/prediction.js` con el WASM detrás de un interruptor; decodificador de `cocora-proto` | Sin correcciones extra y mismos FPS en calidad baja |
@@ -196,6 +197,31 @@ Detalles de JS que el puerto copia: `seed || DEFAULT_MAP_SEED` (la semilla 0 usa
 | Sector Norte (`generateMaleconMap`) | 2,3 ms | 8,1 ms |
 
 No entra: la Zona Sur (1d-2b), el mapa unido (1d-2c) ni lo que pasa en la partida (subirse a la rueda o al carrusel, salir del río trepando el muro, las frutas), que es de la fase 2. `railingBoxPosts` no tiene puerto: Central y Norte usan los barrotes del modelo, y Rust se detiene con un mensaje si un sector no los trae.
+
+### Fase 1d-2b-1 · Trazado y suelo de la Zona Sur — 20-12-2026
+
+Plan: [docs/superpowers/plans/2026-12-20-fase1d2b1-trazado-sur.md](superpowers/plans/2026-12-20-fase1d2b1-trazado-sur.md). La Zona Sur usa casi todo `maleconSouthLayout.js` (113 KB) y tiene 20.811 colisionadores, unas 15 veces el código de Central y Norte, así que la 1d-2b se partió en dos. Esta parte porta el trazado y todo lo que el mapa del Sur responde sin mirar colisionadores. Todo en `rust/cocora-map/src/malecon/sur/`; `shared/` no cambia.
+
+| Entregable | Resultado | Dónde |
+| --- | --- | --- |
+| Las 30 constantes exportadas de `maleconSouthLayout.js` | Horneadas en `malecon.bin` (ahora 577 KB y 43 piezas), no copiadas. Solo se copian las 4 que no se exportan (`CYCLE_BULGE`, `CYCLE_BULGE_HALF`, `FORK_FILLET_R` y `FORK_CALM`), con su origen en un comentario | `tools/rust/huellaMalecon.mjs`, `sur/datos.rs` |
+| Trazado: franjas del malecón ensanchado, orilla real y sus parches, baranda del río, caños con su cauce de Hermite y sus orillas gastadas, la bifurcación de la Campiña y el redondeo de su punta, rotonda de la Aleta, marco de la Calle 72 y mando del puente levadizo | Los 4.413 casos iguales, con los vértices exactos de las orillas y de los cauces, cada orden (`raise`, `lower`, `toggle`) en cada fase del puente y 750 mandos hechos a mano con `since` y `from` no finitos o fuera de rango | `sur/trazado.rs`, `canos.rs`, `levadizo.rs` |
+| Zonas: bloqueos de bodegas, patios, vías, plaza y plazoleta del caño, reubicación fuera de caños y bodegas, arena, puestos del parqueadero, botín de las bodegas y caseta del levadizo | Los 2.837 casos iguales | `sur/zonas.rs` |
+| Suelo del Sur: `getTerrainHeightAt`, `getSurfaceAt`, `isInWater`, `getRiverEdgeCz`, `getWaterFlowAt`, rejillas, lugares, botín, vehículos, `southContext` y la caseta | Las 16 secciones sin colisionadores y las 4.101 consultas iguales en las semillas 0, 7, 12345, 202699 y 4294967295 | `sur/contexto.rs`, `suelo.rs` |
+
+Vectores: `node tools/rust/vectoresMalecon.mjs` escribe el trazado y las zonas en `malecon_sur_geometria.txt` (con `tools/rust/geometriaSur.mjs`) y el suelo en `malecon_sur_suelo_<semilla>.txt`. Las consultas del suelo caen en el corredor, en los caños y en todo el marco, 9 en puntos no finitos, y siguen la secuencia del levadizo con 25 puntos sobre su tablero tras cada paso. Si `southContext` o su marco traen una clave o una función nueva, `vectoresMalecon.mjs` se detiene.
+
+Detalles de JS que el puerto copia: `southCanalInland` puede devolver un caño o un brazo (en Rust, `Cauce`); `southForkFillet()` guarda su resultado la primera vez (en Rust, `OnceLock`); `bankWear` usa 6,28, no 2π; `yards.find(...) || yards[0]` en la arena; y con NaN, `riverAt` sí ve río porque pregunta `cz >= borde - pad` para decir que no.
+
+**Tiempo** (semilla 202699, Windows x64, mediana de 10 en `--release`, Node ya calentado):
+
+| Qué | Rust nativo | Node |
+| --- | --- | --- |
+| Zona Sur (`SueloSur::generar` frente a `generateMaleconMap(seed, 'malecon_sur')`) | 16 ms | 310 ms (con colisionadores) |
+
+Node arma también los 20.811 colisionadores y las piezas móviles, que Rust aún no hace: la comparación justa llega con la 1d-2b-2.
+
+No entra: los colisionadores del Sur, las piezas móviles del parque y del levadizo, el hash completo del sector y su WASM (1d-2b-2), ni lo que pasa en la partida (subir y bajar el puente desde la caseta), que es de la fase 2.
 
 ## Resumen
 

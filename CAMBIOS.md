@@ -285,6 +285,20 @@ No cambia el juego. `rust/cocora-map` arma ahora los sectores Central y Norte de
 
 Archivos: `rust/cocora-map/` (`src/malecon/`, `datos/malecon.bin` generado, y cambios pequeños en `datos.rs`, `deslizar.rs`, `consultas.rs`, `espacial.rs` y `lib.rs`), `rust/cocora-wasm/src/lib.rs` (`malecon_sector_huella`), `tools/rust/{huellaMalecon,hornearMalecon,vectoresMalecon}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 26. Migración del servidor a Rust: fase 1d-2b-1
+
+No cambia el juego. `rust/cocora-map` arma ahora el trazado y el suelo de la Zona Sur del Gran Malecón, iguales bit a bit a los de `maleconSouthLayout.js` y `generateMaleconMap(seed, 'malecon_sur')` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2b-1»). La Zona Sur se partió en dos: siguen sus colisionadores y piezas móviles (1d-2b-2).
+
+- Las constantes exportadas de `maleconSouthLayout.js` se hornean en `malecon.bin` con `node tools/rust/hornearMalecon.mjs`.
+- Trazado: franjas del malecón, orilla real, caños y su bifurcación, rotonda de la Aleta, Calle 72 y mando del puente levadizo.
+- Zonas: bodegas, patios, vías, plazas, arena, parqueadero y reubicación del botín y los vehículos.
+- Suelo: alto del terreno, superficie, agua, orilla, corriente, rejillas, lugares, botín y vehículos.
+- Son iguales los 7.250 casos del trazado y las zonas, y en cinco semillas las 16 secciones sin colisionadores y las 4.101 consultas del suelo.
+- Rust arma el suelo del Sur en 16 ms; Node arma el sector entero, con sus colisionadores, en 310 ms.
+- `southContext` se compara ahora sin sus funciones también en Central y Norte, donde es `null` (sus vectores no cambian).
+
+Archivos: `rust/cocora-map/src/malecon/sur/` (nuevo), cambios pequeños en `malecon/{corredor,datos,mod,sector}.rs`, `datos/malecon.bin` generado, `tools/rust/{huellaMalecon,vectoresMalecon,geometriaSur}.mjs` y `rust/cocora-map/tests/malecon_sur_paridad.rs`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

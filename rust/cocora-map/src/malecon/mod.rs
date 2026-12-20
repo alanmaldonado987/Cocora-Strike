@@ -8,6 +8,7 @@ pub mod datos;
 pub mod moviles;
 pub mod muro;
 pub mod sector;
+pub mod sur;
 
 /// Un sector con puerto (`malecon_central` o `malecon_norte`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -8,8 +8,19 @@ import { BLOCK, DEFAULT_MAP_SEED, GRID_SIZE, SURFACE } from '../../shared/config
 import { MALECON_DATA } from '../../shared/map/maleconData.data.js';
 import { MALECON_EXTRA_COLLIDERS } from '../../shared/map/maleconExtraColliders.data.js';
 import { MALECON_RAILINGS } from '../../shared/map/maleconRailings.data.js';
-import { corridorToWorldXZ, worldToCorridorXZ } from '../../shared/map/maleconSouthLayout.js';
+import * as TRAZADO_SUR from '../../shared/map/maleconSouthLayout.js';
+import {
+  commandBascule,
+  corridorToWorldXZ,
+  createBasculeControl,
+  sampleRoadProfileCz,
+  SOUTH_BANDS,
+  SOUTH_BRIDGE,
+  SOUTH_CANALS,
+  worldToCorridorXZ
+} from '../../shared/map/maleconSouthLayout.js';
 import { bits, huella, shaLineas } from './huellaValle.mjs';
+import { lineaEstado, PASOS_PUENTE } from './geometriaSur.mjs';
 
 /** Los sectores con puerto en Rust (la Zona Sur es la 1d-2b; el mapa unido, la 1d-2c). */
 export const SECTORES = Object.freeze(['malecon_central', 'malecon_norte']);
@@ -23,13 +34,15 @@ export function datosMalecon() {
     data: MALECON_DATA,
     extra: MALECON_EXTRA_COLLIDERS,
     railings: MALECON_RAILINGS,
-    config: { SURFACE, BLOCK, GRID_SIZE, DEFAULT_MAP_SEED }
+    config: { SURFACE, BLOCK, GRID_SIZE, DEFAULT_MAP_SEED },
+    // Las constantes exportadas de maleconSouthLayout.js (todas las que no son función): el trazado de la Zona Sur
+    sur: Object.fromEntries(Object.entries(TRAZADO_SUR).filter(([, v]) => typeof v !== 'function'))
   };
 }
 
 /**
  * Una línea `<ruta> <sha>` por pieza de los datos: cada clave de `data` (cada sector aparte), de `extra` y de
- * `railings`, y `config` entera. La prueba de Rust la compara con lo que lee de malecon.bin.
+ * `railings`, `config` entera y cada constante de `sur`. La prueba de Rust la compara con lo que lee de malecon.bin.
  * @returns {string[]}
  */
 export function huellaDatosMalecon() {
@@ -42,6 +55,7 @@ export function huellaDatosMalecon() {
   }
   for (const k of ['extra', 'railings']) for (const [s, v] of Object.entries(d[k])) piezas.push([`${k}.${s}`, v]);
   piezas.push(['config', d.config]);
+  for (const [k, v] of Object.entries(d.sur)) piezas.push([`sur.${k}`, v]);
   return piezas.map(([ruta, v]) => `${ruta} ${shaLineas(huella(v, ruta))}`);
 }
 
@@ -71,6 +85,35 @@ export const seccionMoviles = (map) => ({
   leaf: map.movingColliders.leaf.map((/** @type {any} */ m) => m.col)
 });
 
+/** Datos del contexto de la Zona Sur (`createSouthContext`), y sus funciones: se comparan en consultasSueloSur. */
+export const CLAVES_CONTEXTO_SUR = Object.freeze(['profile', 'frame', 'aleta', 'clock', 'bascule']);
+export const FUNCIONES_CONTEXTO_SUR = Object.freeze(['basculeState', 'basculePassable', 'aletaZone', 'canalWaterAt', 'canalUnderDeck']);
+/** Funciones del marco de la Calle 72 (`calle72Frame`): se comparan en malecon_sur_geometria.txt. */
+export const FUNCIONES_MARCO_C72 = Object.freeze(['toLocal', 'toCorridor']);
+
+/**
+ * `southContext` sin sus funciones: `null` en Central y Norte. Falla si el contexto o su marco traen una clave nueva.
+ * @param {any} ctx
+ */
+export function seccionContextoSur(ctx) {
+  if (ctx == null) return null;
+  const revisar = (/** @type {any} */ o, /** @type {readonly string[]} */ datos, /** @type {readonly string[]} */ funciones, /** @type {string} */ nombre) => {
+    const nuevas = Object.keys(o).filter((k) => !(typeof o[k] === 'function' ? funciones : datos).includes(k));
+    if (nuevas.length) throw new Error(`${nombre} trae claves nuevas: ${nuevas.join(', ')} (agrégalas a huellaMalecon.mjs y a Rust)`);
+    const faltan = [...datos, ...funciones].filter((k) => !(k in o));
+    if (faltan.length) throw new Error(`${nombre} ya no trae: ${faltan.join(', ')}`);
+  };
+  revisar(ctx, CLAVES_CONTEXTO_SUR, FUNCIONES_CONTEXTO_SUR, 'southContext');
+  revisar(ctx.frame, ['cx0', 'cz0', 'slope'], FUNCIONES_MARCO_C72, 'southContext.frame');
+  return {
+    profile: ctx.profile,
+    frame: { cx0: ctx.frame.cx0, cz0: ctx.frame.cz0, slope: ctx.frame.slope },
+    aleta: ctx.aleta,
+    clock: ctx.clock,
+    bascule: ctx.bascule
+  };
+}
+
 /**
  * Secciones del mapa de un sector. Falla si sobra o falta un dato de CLAVES_SECTOR o una función de FUNCIONES_SECTOR.
  * @param {any} map
@@ -91,6 +134,7 @@ export function seccionesSector(map) {
   out.colliders = map.colliders.allColliders;
   out.exclusion = { buckets: map.exclusion.buckets, large: map.exclusion.large };
   out.movingColliders = seccionMoviles(map);
+  out.southContext = seccionContextoSur(map.southContext);
   return out;
 }
 
@@ -190,6 +234,92 @@ export function consultasSector(map) {
     map.updateSouthClock(t);
     lineas.push(`reloj ${bits(t)} = ${shaLineas(huella(seccionMoviles(map), 'movingColliders'))}`);
   }
+  map.updateSouthClock(0);
+  return lineas;
+}
+
+/**
+ * Secciones de la Zona Sur que no dependen de colisionadores (fase 1d-2b-1; las demás son de la 1d-2b-2).
+ */
+export const SECCIONES_SUELO_SUR = Object.freeze([
+  'mapId', 'sectorKey', 'worldHalf', 'seed', 'heightGrid', 'surfaceGrid', 'surfaceHeights', 'landmarks', 'lootSpawns',
+  'vehicleSpawns', 'playerSpawn', 'waterLevel', 'riverFlowDir', 'riverCurrentSpeed', 'southContext', 'basculeCabinWorld'
+]);
+
+/**
+ * Las secciones SECCIONES_SUELO_SUR del mapa de la Zona Sur (con las comprobaciones de seccionesSector).
+ * @param {any} map
+ */
+export function seccionesSueloSur(map) {
+  const todas = seccionesSector(map);
+  return Object.fromEntries(SECCIONES_SUELO_SUR.map((k) => [k, todas[k]]));
+}
+
+/**
+ * Respuestas del suelo de la Zona Sur, sin colisionadores (rust/cocora-map/src/malecon/sur/suelo.rs,
+ * `SueloSur::consultas`, genera los mismos puntos): 3.000 `suelo` (40 % en el corredor, 30 % en los caños, 30 % en todo
+ * el marco), las 9 `limite` y la secuencia `puente` del levadizo con 25 puntos sobre su tablero tras cada paso. Al
+ * final el mando vuelve a `createBasculeControl()` y el reloj a 0.
+ * @param {any} map
+ * @returns {string[]}
+ */
+export function consultasSueloSur(map) {
+  const rng = createRNG(20261229);
+  const u = (/** @type {number} */ a, /** @type {number} */ b) => a + (b - a) * rng();
+  const flag = (/** @type {boolean} */ b) => (b ? '1' : '0');
+  const half = map.worldHalf;
+  const perfil = map.maleconData.roadProfile;
+  const ctx = map.southContext;
+  /** @type {string[]} */
+  const lineas = [];
+  const enCorredor = (/** @type {number} */ cx, /** @type {number} */ off) => corridorToWorldXZ(cx, sampleRoadProfileCz(perfil, cx) + off);
+  const suelo = (/** @type {number} */ wx, /** @type {number} */ wy, /** @type {number} */ wz) => {
+    const [cx] = worldToCorridorXZ(wx, wz);
+    const f = map.getWaterFlowAt(wx, wz, { x: 0, z: 0 });
+    lineas.push(
+      `suelo ${[wx, wy, wz].map(bits).join(' ')} = ${bits(map.getTerrainHeightAt(wx, wz))} ${map.getSurfaceAt(wx, wz)} ` +
+        `${flag(map.isInWater(wx, wy, wz))} ${[map.getRiverEdgeCz(cx), f.x, f.z].map(bits).join(' ')}`
+    );
+  };
+  for (let i = 0; i < 3000; i++) {
+    const t = rng();
+    let x;
+    let z;
+    if (t < 0.4) {
+      const cx = u(-285, 585);
+      [x, z] = enCorredor(cx, u(-70, 90));
+    } else if (t < 0.7) {
+      const c = SOUTH_CANALS[Math.floor(rng() * SOUTH_CANALS.length)];
+      const cx = u(c.cx - (c.deckHalf + 10), c.cx + (c.deckHalf + 10));
+      [x, z] = enCorredor(cx, u(-40, 520));
+    } else {
+      x = u(-half, half);
+      z = u(-half, half);
+    }
+    suelo(x, u(-5, 5), z);
+  }
+  // (los bits de un NaN cambian con la CPU: todo NaN se escribe `nan`, como en consultasSector)
+  const b = (/** @type {number} */ v) => (Number.isNaN(v) ? 'nan' : bits(v));
+  for (const [x, y, z] of LIMITES) {
+    const f = map.getWaterFlowAt(x, z, { x: 0, z: 0 });
+    const [cx] = worldToCorridorXZ(x, z);
+    lineas.push(
+      `limite ${[x, y, z].map(b).join(' ')} = ${b(map.getTerrainHeightAt(x, z))} ${flag(map.isInWater(x, y, z))} ` +
+        `${map.getSurfaceAt(x, z)} ${[map.getRiverEdgeCz(cx), f.x, f.z].map(b).join(' ')}`
+    );
+  }
+  const c = SOUTH_CANALS.find((k) => k.bascule);
+  for (const [t, orden] of PASOS_PUENTE) {
+    const hizo = orden ? flag(commandBascule(ctx.bascule, t, orden)) : '-';
+    map.updateSouthClock(t);
+    lineas.push(`puente ${bits(t)} ${orden ?? '-'} = ${hizo} ${lineaEstado(ctx.basculeState())}`);
+    for (let i = 0; i < 25; i++) {
+      const cx = u(c.cx - c.deckHalf, c.cx + c.deckHalf);
+      const [x, z] = enCorredor(cx, u(SOUTH_BRIDGE.parapetOuter - 1, SOUTH_BANDS.westWalkOuter + 1));
+      suelo(x, u(-5, 5), z);
+    }
+  }
+  ctx.bascule = createBasculeControl();
   map.updateSouthClock(0);
   return lineas;
 }

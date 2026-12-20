@@ -343,6 +343,12 @@ No cambia el juego. Crate nuevo `rust/cocora-sim`: `paso_jugador` mueve a un jug
 
 Archivos: `rust/cocora-sim/` (nuevo), cambios menores en `rust/cocora-map/src/escenarios/{mod,pueblo,carguero}.rs` y `malecon/unido/{suelo,secciones}.rs`, `rust/cocora-wasm/`, `tools/rust/{hornearSim,huellaSim,vectoresSim,recorridoSim}.mjs` (nuevos), `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 31. Gesto de las manos al saltar, también después de salir del río
+
+Tras salir trepando del río del Malecón una vez, en primera persona ya no se veía el gesto de las manos al saltar barandas, rejas o capós. `stepPlayer` crea `climbedOutOfWater`, `diveStarted` y `diveLanded` a medio camino y `resetStepEvents` no los borra, así que el cliente, que reutiliza su objeto de eventos, los veía en true para siempre. Ahora el controlador los pone en false antes de cada paso (`clearStickyStepEvents`). `shared/` no cambia, porque el puerto de Rust copia ese reinicio bit a bit.
+
+Archivos: `client/js/player/controller.js` y `test/eventosPegados.test.js` (nueva). Prueba: `eventosPegados`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

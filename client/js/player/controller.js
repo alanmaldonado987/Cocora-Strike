@@ -57,6 +57,18 @@ const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'a
 /** Velocidad de la cámara que gira sobre el mapa en la sala (antes 0.00012: una vuelta cada 52 s). */
 export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
 
+/** Eventos que stepPlayer crea a medio camino y que resetStepEvents no borra (con eventsOut quedan en true). */
+const STICKY_STEP_EVENTS = Object.freeze(['climbedOutOfWater', 'diveStarted', 'diveLanded']);
+
+/**
+ * Pone en false los eventos pegados antes de un paso, para que digan lo que pasó en ese paso y no en uno viejo. Se
+ * hace aquí y no en resetStepEvents: el puerto de Rust (rust/cocora-sim) copia ese reinicio bit a bit.
+ * @param {Record<string, unknown>} ev
+ */
+export function clearStickyStepEvents(ev) {
+  for (const k of STICKY_STEP_EVENTS) ev[k] = false;
+}
+
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
   /**
@@ -651,6 +663,7 @@ export class LocalPlayerController {
             equipped: this.equipped
           };
 
+          clearStickyStepEvents(this._stepEvents);
           if (inVehicle && this.vehiclePred) this._vehPrevHeading = this.vehiclePred.heading;
           const ev = stepPlayer(
             this,

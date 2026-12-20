@@ -12,8 +12,8 @@ const BIN: &[u8] = include_bytes!("../../datos/malecon.bin");
 #[derive(Debug)]
 pub struct GrupoExtra {
     pub walkable: bool,
-    /// Pieza mudada a la plaza del Sur: la pone el mapa unido, no el sector.
-    pub piece: bool,
+    /// Pieza mudada a la plaza del Sur (su id en `SOUTH_PLAZA.moved`): la pone el mapa unido, no el sector.
+    pub piece: Option<String>,
     pub cells: Vec<f64>,
 }
 
@@ -247,7 +247,10 @@ fn sector(crudo: &Valor, clave: &str) -> SectorDatos {
             .iter()
             .map(|(_, g)| GrupoExtra {
                 walkable: matches!(campo(g, "walkable"), Valor::Bool(true)),
-                piece: g.campo("piece").is_some_and(verdadero),
+                piece: g.campo("piece").filter(|p| verdadero(p)).map(|p| match p {
+                    Valor::Texto(t) => t.clone(),
+                    _ => panic!("malecon.bin: extra.{clave}: piece no es un texto"),
+                }),
                 cells: numeros(campo(g, "cells")),
             })
             .collect(),

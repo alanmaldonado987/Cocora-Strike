@@ -84,7 +84,7 @@ pub(crate) const LOOT_HINTS: [&str; 10] = [
 /// `FRUIT_TREE.maxFruits`.
 const MAX_FRUTAS: f64 = 3.0;
 /// Las listas de `interiorItems`, vacías.
-const INTERIORES: [&str; 17] = [
+pub(crate) const INTERIORES: [&str; 17] = [
     "tables",
     "chairs",
     "shelves",
@@ -104,7 +104,7 @@ const INTERIORES: [&str; 17] = [
     "coffeeBags",
 ];
 /// Claves del Valle que el sector trae como `[]`.
-const VACIAS: [&str; 15] = [
+pub(crate) const VACIAS: [&str; 15] = [
     "mountainPeaks",
     "trailSegments",
     "riverCrossings",
@@ -122,7 +122,7 @@ const VACIAS: [&str; 15] = [
     "wildlifeSpawns",
 ];
 /// Puntos no finitos de las líneas `limite` (`LIMITES` de `tools/rust/huellaMalecon.mjs`).
-const LIMITES: [[f64; 3]; 9] = [
+pub(crate) const LIMITES: [[f64; 3]; 9] = [
     [f64::NAN, 0.0, 0.0],
     [0.0, 0.0, f64::NAN],
     [0.0, f64::NAN, 0.0],
@@ -134,7 +134,7 @@ const LIMITES: [[f64; 3]; 9] = [
     [f64::NAN, f64::NAN, f64::NAN],
 ];
 /// Tiempos fijos del reloj en las consultas `reloj` (`RELOJES` de `tools/rust/huellaMalecon.mjs`).
-const RELOJES: [f64; 11] = [
+pub(crate) const RELOJES: [f64; 11] = [
     0.0, 0.05, 1.0, 2.5, 10.0, 33.3, 60.0, 125.75, 600.0, 3599.9, 86400.0,
 ];
 
@@ -249,7 +249,7 @@ impl Sector {
         // 1. Colisiones extra del GLB (sin las piezas mudadas a la plaza del Sur), barrotes, miradores y muro de la
         // orilla. En la Zona Sur, la baranda la pone colisiones_paseo y no hay muro
         if !es_sur {
-            for g in datos.extra.iter().filter(|g| !g.piece) {
+            for g in datos.extra.iter().filter(|g| g.piece.is_none()) {
                 for c in g.cells.as_chunks::<4>().0 {
                     let (x, z) = (c[0], c[1]);
                     caja(
@@ -870,19 +870,28 @@ impl Sector {
         Valor::objeto([("ferris", ferris), ("carousel", carrusel)])
     }
 
+    /// `lootSpawns` de Central y Norte.
+    fn valor_botin(&self) -> Valor {
+        Valor::Arreglo(
+            self.botin
+                .iter()
+                .map(|b| {
+                    Valor::objeto([
+                        ("x", Valor::Num(b.x)),
+                        ("y", Valor::Num(b.y)),
+                        ("z", Valor::Num(b.z)),
+                        ("hint", Valor::Texto(b.hint.into())),
+                        ("isHighTier", Valor::Bool(b.high)),
+                    ])
+                })
+                .collect(),
+        )
+    }
+
     /// Las secciones del mapa, como `seccionesSector` de `tools/rust/huellaMalecon.mjs`.
     pub fn secciones(&self) -> Vec<(String, Valor)> {
         let d = datos_malecon();
         let vacio = || Valor::Arreglo(Vec::new());
-        let botin = self.botin.iter().map(|b| {
-            Valor::objeto([
-                ("x", Valor::Num(b.x)),
-                ("y", Valor::Num(b.y)),
-                ("z", Valor::Num(b.z)),
-                ("hint", Valor::Texto(b.hint.into())),
-                ("isHighTier", Valor::Bool(b.high)),
-            ])
-        });
         let destructibles = self
             .destructibles
             .iter()
@@ -913,7 +922,7 @@ impl Sector {
             ("cocoraMonument".into(), Valor::Nulo),
             ("helicopterWreck".into(), Valor::Nulo),
             ("blastCrater".into(), Valor::Nulo),
-            ("lootSpawns".into(), Valor::Arreglo(botin.collect())),
+            ("lootSpawns".into(), self.valor_botin()),
             ("colliders".into(), self.colisiones.valor()),
             ("exclusion".into(), self.exclusion.valor()),
             ("waterLevel".into(), Valor::Num(self.water_y)),
@@ -1113,6 +1122,66 @@ impl Sector {
         let secciones = self.secciones();
         let consultas = self.consultas();
         hash_mapa(secciones, &consultas)
+    }
+}
+
+/// Lo que usa el mapa unido (`generateUnifiedMaleconMap`), que coloca en el mundo los colisionadores del sector.
+impl Sector {
+    pub(crate) fn colisiones(&self) -> &IndiceColisiones {
+        &self.colisiones
+    }
+
+    /// El índice y las piezas móviles, juntos (`Moviles::marcar` cambia el `meta` en el índice).
+    pub(crate) fn partes_mut(&mut self) -> (&mut IndiceColisiones, &mut Moviles) {
+        (&mut self.colisiones, &mut self.moviles)
+    }
+
+    /// Zona Sur: su suelo y su levadizo (`None` en Central y Norte).
+    pub(crate) fn sur_mut(&mut self) -> Option<&mut SueloSur> {
+        self.sur.as_mut()
+    }
+
+    /// Zona Sur: `basculeColliders`, que el reloj enciende y apaga.
+    pub(crate) fn ids_levadizo(&self) -> &[usize] {
+        &self.levadizo
+    }
+
+    pub(crate) fn n_arboles(&self) -> usize {
+        self.arboles.len()
+    }
+
+    /// El árbol `i` de `maleconTrees` (con su colisionador como está ahora) y el id de ese colisionador.
+    pub(crate) fn arbol(&self, i: usize) -> (Valor, usize) {
+        let a = &self.arboles[i];
+        (self.valor_arbol(i, a), a.col)
+    }
+
+    /// `maleconDestructibles` (con sus colisionadores como están ahora) y los ids de los colisionadores de cada uno.
+    pub(crate) fn destructibles(&self) -> Vec<(Valor, Vec<usize>)> {
+        self.destructibles
+            .iter()
+            .map(|(k, cols)| (self.valor_destructible(*k, cols), cols.clone()))
+            .collect()
+    }
+
+    /// Una de las secciones que toma el mapa unido, sin armar las demás: `landmarks`, `lootSpawns`,
+    /// `vehicleSpawns`, `playerSpawn`, `maleconData`, `attractions`, `southContext` o `basculeCabinWorld`.
+    pub(crate) fn seccion(&self, clave: &str) -> Valor {
+        if let Some(sur) = &self.sur {
+            if let Some((_, v)) = sur.secciones().into_iter().find(|(k, _)| k == clave) {
+                return v;
+            }
+        }
+        match clave {
+            "landmarks" => Valor::Arreglo(self.landmarks.clone()),
+            "lootSpawns" => self.valor_botin(),
+            "vehicleSpawns" => Valor::Arreglo(self.datos.vehicle_spawns.clone()),
+            "playerSpawn" => self.datos.player_spawn.clone(),
+            "maleconData" => self.datos.crudo.clone(),
+            "attractions" => self.atracciones(),
+            "southContext" | "basculeCabinWorld" => Valor::Nulo,
+            _ => panic!("el mapa unido no toma la sección {clave} del sector"),
+        }
     }
 }
 

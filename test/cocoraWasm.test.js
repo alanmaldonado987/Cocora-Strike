@@ -1,5 +1,5 @@
 // El núcleo de Rust compilado a WASM (rust/cocora-wasm, `npm run wasm`) da lo mismo que shared/math.js en Node.
-// Fases 1a, 1b y 1c-1 de la migración a Rust (docs/MIGRACION_RUST.md). Sin el WASM compilado, las pruebas se saltan.
+// Fases 1a a 1d de la migración a Rust (docs/MIGRACION_RUST.md). Sin el WASM compilado, las pruebas se saltan.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -17,7 +17,7 @@ import {
   shaLineas
 } from '../tools/rust/huellaValle.mjs';
 import { ESCENARIOS, consultasEscenario, seccionesEscenario } from '../tools/rust/huellaEscenarios.mjs';
-import { SECTORES, consultasSector, seccionesSector } from '../tools/rust/huellaMalecon.mjs';
+import { SECTORES, consultasSector, consultasUnido, seccionesSector, seccionesUnido } from '../tools/rust/huellaMalecon.mjs';
 import { generateMaleconMap } from '../shared/map/maleconMap.js';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
@@ -144,25 +144,26 @@ test('cocora-wasm: los escenarios son iguales a los de generateMap', { skip: !ha
   assert.equal(w.escenario_huella_mapa(7, 'cocora'), '{}', 'un mapId que no es escenario');
 });
 
-test('cocora-wasm: los sectores Central, Norte y Sur del Malecón son iguales a los de generateMaleconMap', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+test('cocora-wasm: los sectores del Malecón y el mapa unido son iguales a los de generateMaleconMap y generateMap', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
   const w = await cargar();
-  for (const id of SECTORES) {
+  for (const id of [...SECTORES, 'malecon_rio']) {
+    const unido = id === 'malecon_rio';
     for (const seed of [202699, 4294967295]) {
       let t0 = performance.now();
       const rust = JSON.parse(w.malecon_sector_huella(seed, id));
       const msWasm = performance.now() - t0;
       t0 = performance.now();
-      const map = generateMaleconMap(seed, id);
+      const map = unido ? generateMap(seed, id) : generateMaleconMap(seed, id);
       const msJs = performance.now() - t0;
       // (las secciones antes que las consultas: el reloj de atracciones mueve colisionadores)
-      const shas = huellaPorSeccion(seccionesSector(map));
-      const js = { ...shas, consultas: shaLineas(consultasSector(map)) };
+      const shas = huellaPorSeccion(unido ? seccionesUnido(map) : seccionesSector(map));
+      const js = { ...shas, consultas: shaLineas(unido ? consultasUnido(map) : consultasSector(map)) };
       const { mapa, ...secciones } = rust;
       assert.deepEqual(Object.keys(secciones).sort(), Object.keys(js).sort(), `${id} ${seed}: secciones`);
       for (const k of Object.keys(js)) assert.equal(secciones[k], js[k], `${id} ${seed}, sección ${k}`);
       assert.equal(mapa, hashMapa(js), `${id} ${seed}: hash del mapa`);
-      t.diagnostic(`${id} ${seed}: WASM ${msWasm.toFixed(1)} ms (mapa, consultas y huella), JS ${msJs.toFixed(1)} ms (generateMaleconMap)`);
+      t.diagnostic(`${id} ${seed}: WASM ${msWasm.toFixed(1)} ms (mapa, consultas y huella), JS ${msJs.toFixed(1)} ms (generar el mapa)`);
     }
   }
-  assert.equal(w.malecon_sector_huella(7, 'malecon_rio'), '{}', 'el mapa unido aún no tiene puerto');
+  assert.equal(w.malecon_sector_huella(7, 'cocora'), '{}', 'un mapId que no es del Malecón');
 });

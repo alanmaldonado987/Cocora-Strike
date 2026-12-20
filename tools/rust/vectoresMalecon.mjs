@@ -16,6 +16,8 @@
 //                                                  tests/data/malecon_sur_piezas.txt (tools/rust/piezasSur.mjs)
 //                                                  Piezas del mapa unido (fase 1d-2c-1) →
 //                                                  tests/data/malecon_unido_geometria.txt (tools/rust/geometriaUnido.mjs)
+//                                                  Mapa unido (fase 1d-2c-2): generateMap(seed, 'malecon_rio'), con
+//                                                  seccionesUnido y consultasUnido → tests/data/malecon_rio_<semilla>.txt
 //   node tools/rust/vectoresMalecon.mjs --detalle  además todas las líneas de la huella de cada sección en
 //                                                  tests/data/trazas/malecon_<sector>_<semilla>.txt (fuera de git), para
 //                                                  que la prueba diga la primera hoja distinta
@@ -26,6 +28,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRNG } from '../../shared/math.js';
 import { generateMaleconMap } from '../../shared/map/maleconMap.js';
+import { generateMap } from '../../shared/map/mapRegistry.js';
 import { MALECON_DATA } from '../../shared/map/maleconData.data.js';
 import {
   groveTreeRadius,
@@ -38,7 +41,15 @@ import { riverWallCz, riverWallPosts } from '../../shared/map/maleconRiverWall.j
 import { FERRIS_LIFT, ferrisPlatformStrips, getFerrisCabinPose } from '../../shared/map/ferrisRide.js';
 import { carouselDeckStrips } from '../../shared/map/maleconMovingColliders.js';
 import { bits, hashMapa, huella, huellaPorSeccion, shaLineas } from './huellaValle.mjs';
-import { consultasSector, consultasSueloSur, SECTORES, seccionesSector, seccionesSueloSur } from './huellaMalecon.mjs';
+import {
+  consultasSector,
+  consultasSueloSur,
+  consultasUnido,
+  SECTORES,
+  seccionesSector,
+  seccionesSueloSur,
+  seccionesUnido
+} from './huellaMalecon.mjs';
 import { casosGeometriaSur } from './geometriaSur.mjs';
 import { casosPiezasSur } from './piezasSur.mjs';
 import { casosGeometriaUnido } from './geometriaUnido.mjs';
@@ -131,45 +142,46 @@ const unido = casosGeometriaUnido();
 writeFileSync(DATOS + 'malecon_unido_geometria.txt', [ENCABEZADO, ...unido.lineas, ''].join('\n'));
 console.log(`malecon_unido_geometria.txt: ${unido.lineas.length} líneas`);
 if (detalle) writeFileSync(DATOS + 'trazas/malecon_unido_geometria.txt', unido.hojas.join('\n') + '\n');
+/**
+ * Escribe la huella de un mapa: secciones, consultas y hash (en 202699, además cada línea de las consultas).
+ * @param {string} nombre
+ * @param {Record<string, any>} secciones
+ * @param {() => string[]} hacerConsultas
+ */
+function escribirMapa(nombre, secciones, hacerConsultas) {
+  // (antes que las consultas: el reloj de atracciones mueve colisionadores)
+  const shas = huellaPorSeccion(secciones);
+  const hojas = detalle ? Object.keys(secciones).sort().flatMap((k) => huella(secciones[k], k)) : [];
+  const consultas = hacerConsultas();
+  const todas = { ...shas, consultas: shaLineas(consultas) };
+  const lineas = Object.keys(shas)
+    .sort()
+    .map((k) => `seccion ${k} ${shas[k]}`);
+  lineas.push(`consultas ${consultas.length} ${todas.consultas}`, `mapa ${hashMapa(todas)}`);
+  if (nombre.endsWith('_202699.txt')) lineas.push(...consultas);
+  writeFileSync(DATOS + nombre, [ENCABEZADO, ...lineas, ''].join('\n'));
+  console.log(`${nombre}: ${lineas.length} líneas`);
+  if (detalle) writeFileSync(DATOS + 'trazas/' + nombre, hojas.join('\n') + '\n');
+}
+
 for (const id of SECTORES) {
   for (const seed of SEMILLAS) {
     const map = generateMaleconMap(seed, id);
     if (map.mapId !== id) throw new Error(`generateMaleconMap(${seed}, ${id}) dio ${map.mapId}`);
-    const secciones = seccionesSector(map);
-    // (antes que las consultas: el reloj de atracciones mueve colisionadores)
-    const shas = huellaPorSeccion(secciones);
-    const hojas = detalle ? Object.keys(secciones).sort().flatMap((k) => huella(secciones[k], k)) : [];
-    const consultas = consultasSector(map);
-    const todas = { ...shas, consultas: shaLineas(consultas) };
-    const lineas = Object.keys(shas)
-      .sort()
-      .map((k) => `seccion ${k} ${shas[k]}`);
-    lineas.push(`consultas ${consultas.length} ${todas.consultas}`, `mapa ${hashMapa(todas)}`);
-    if (seed === 202699) lineas.push(...consultas);
-    const nombre = `malecon_${id.replace('malecon_', '')}_${seed}.txt`;
-    writeFileSync(DATOS + nombre, [ENCABEZADO, ...lineas, ''].join('\n'));
-    console.log(`${nombre}: ${lineas.length} líneas`);
-    if (detalle) writeFileSync(DATOS + 'trazas/' + nombre, hojas.join('\n') + '\n');
+    escribirMapa(`malecon_${id.replace('malecon_', '')}_${seed}.txt`, seccionesSector(map), () => consultasSector(map));
   }
+}
+
+// Mapa unido (fase 1d-2c-2)
+for (const seed of SEMILLAS) {
+  const map = generateMap(seed, 'malecon_rio');
+  if (map.mapId !== 'malecon_rio') throw new Error(`generateMap(${seed}, malecon_rio) dio ${map.mapId}`);
+  escribirMapa(`malecon_rio_${seed}.txt`, seccionesUnido(map), () => consultasUnido(map));
 }
 
 // Zona Sur sin colisionadores (fase 1d-2b-1): suelo, agua y levadizo solos; el sector entero va en el bucle de SECTORES
 for (const seed of SEMILLAS) {
   const map = generateMaleconMap(seed, 'malecon_sur');
   if (map.mapId !== 'malecon_sur') throw new Error(`generateMaleconMap(${seed}, malecon_sur) dio ${map.mapId}`);
-  const secciones = seccionesSueloSur(map);
-  const shas = huellaPorSeccion(secciones);
-  const hojas = detalle ? Object.keys(secciones).sort().flatMap((k) => huella(secciones[k], k)) : [];
-  const consultas = consultasSueloSur(map);
-  const todas = { ...shas, consultas: shaLineas(consultas) };
-  const lineas = Object.keys(shas)
-    .sort()
-    .map((k) => `seccion ${k} ${shas[k]}`);
-  lineas.push(`consultas ${consultas.length} ${todas.consultas}`, `mapa ${hashMapa(todas)}`);
-  // (los puntos no dependen de la semilla: basta con escribirlos en una)
-  if (seed === 202699) lineas.push(...consultas);
-  const nombre = `malecon_sur_suelo_${seed}.txt`;
-  writeFileSync(DATOS + nombre, [ENCABEZADO, ...lineas, ''].join('\n'));
-  console.log(`${nombre}: ${lineas.length} líneas`);
-  if (detalle) writeFileSync(DATOS + 'trazas/' + nombre, hojas.join('\n') + '\n');
+  escribirMapa(`malecon_sur_suelo_${seed}.txt`, seccionesSueloSur(map), () => consultasSueloSur(map));
 }

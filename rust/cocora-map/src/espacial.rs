@@ -184,6 +184,11 @@ impl IndiceColisiones {
         &self.metas[i]
     }
 
+    /// Para cambiar un `meta` ya creado (lo ven todos los colisionadores que lo comparten).
+    pub fn meta_mut(&mut self, i: usize) -> &mut Meta {
+        &mut self.metas[i]
+    }
+
     /// Cambia el `meta` de un colisionador ya creado (`c.meta = meta` de JS).
     pub fn poner_meta(&mut self, id: usize, meta: Option<usize>) {
         self.todos[id].meta = meta;
@@ -207,6 +212,15 @@ impl IndiceColisiones {
         self.todos.push(c);
         self.stamps.push(0);
         self.todos.len() - 1
+    }
+
+    /// `adopt(col)`: registra un colisionador ya armado, siempre en la rejilla general. Su `meta` debe ser de este
+    /// índice.
+    pub fn adoptar(&mut self, c: Colisionador) -> usize {
+        let xz = c.xz();
+        let id = self.alta(c);
+        insertar(&mut self.cells, self.cell_size, xz, id);
+        id
     }
 
     /// `addBox`. `fine`: va a la rejilla fina (cajas pequeñas en grupos densos).
@@ -535,5 +549,32 @@ impl AHuella for RejillaExclusion {
             ("buckets".into(), Valor::Objeto(buckets)),
             ("large".into(), self.large.valor()),
         ])
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn adoptar_registra_en_la_rejilla_general() {
+        let mut idx = IndiceColisiones::nuevo(10.0, 2.0);
+        let c = Colisionador {
+            forma: Forma::Caja {
+                min_x: 31.0,
+                max_x: 31.5,
+                min_y: 0.0,
+                max_y: 1.0,
+                min_z: -12.5,
+                max_z: -12.0,
+            },
+            walkable_top: false,
+            tag: "malecon_static",
+            enabled: true,
+            meta: None,
+        };
+        let id = idx.adoptar(c);
+        assert_eq!(idx.cerca(31.2, -12.2, 0.5, 0.5), vec![id]);
+        assert!(idx.cerca(0.0, 0.0, 0.5, 0.5).is_empty());
     }
 }

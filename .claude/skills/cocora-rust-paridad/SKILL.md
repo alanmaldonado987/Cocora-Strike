@@ -12,7 +12,7 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 | Crate | Qué es |
 |---|---|
 | `cocora-math` | `cocora_math::js`: las funciones de `Math` y de `shared/detMath.js` con los resultados de V8; `Mulberry32` (`createRNG`); ruido |
-| `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado), escenarios (`src/escenarios/`), los tres sectores del Malecón (`src/malecon/`, el Sur en `src/malecon/sur/`) y las piezas del mapa unido (`src/malecon/unido/`) |
+| `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado), escenarios (`src/escenarios/`), los tres sectores del Malecón (`src/malecon/`, el Sur en `src/malecon/sur/`) y el mapa unido (`src/malecon/unido/`, `MapaUnido`) |
 | `cocora-wasm` | Esas funciones como WASM para Node (`npm run wasm` → `shared/wasm/`, que no va a git) |
 | `cocora-rapier-paridad` | Comprueba que Rapier nativo dé los mismos rayos que el WASM del juego |
 
@@ -28,7 +28,8 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
   - `Math.sign(x) || 1`;
   - `Array.prototype.sort` es estable: usa `sort_by` con la misma comparación;
   - `queryNear(x, z, r)` sin radio fino es `cerca(x, z, r, r)`;
-  - el signo de un NaN no se ve desde JS y V8 lo cambia según el nivel del compilador (`Math.min(1, NaN)` da `fff8…` en el intérprete): en los vectores, escribe un resultado NaN como el de la constante (`sal` de `tools/rust/geometriaUnido.mjs`).
+  - el signo de un NaN no se ve desde JS y V8 lo cambia según el nivel del compilador (`Math.min(1, NaN)` da `fff8…` en el intérprete): en los vectores, escribe un resultado NaN como el de la constante (`sal` de `tools/rust/geometriaUnido.mjs`);
+  - si JS guarda el mismo objeto en dos sitios (un colisionador en el índice de su sector y en el del mapa unido), Rust guarda el original y una copia, y cada cambio posterior va a los dos (`sincronizar`, `apagar` y `poner_meta` de `unido/mapa.rs`). No vuelvas a indexar el original: JS lo deja en sus celdas viejas.
 - Los identificadores de Rust van en español, con un comentario `///` que nombra la función de JS que porta (`/// \`shipGround(...)\``).
 - Los datos de `shared/` no se copian a mano: se hornean con `tools/rust/hornear*.mjs`, y el CI comprueba con `--comprobar` que estén al día. El `.rs` generado va con `#[rustfmt::skip]`.
 

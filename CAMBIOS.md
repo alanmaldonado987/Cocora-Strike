@@ -323,6 +323,16 @@ No cambia el juego. `rust/cocora-map` tiene los datos del mapa unido del Gran Ma
 
 Archivos: `rust/cocora-map/src/malecon/unido/` (nuevo), cambios en `malecon/mod.rs` y `sur/{industria,zonas}.rs`, `tools/rust/{huellaMalecon,vectoresMalecon,geometriaUnido}.mjs`, `rust/cocora-map/tests/malecon_unido_piezas.rs` (nuevo) y `malecon_paridad.rs`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`.
 
+## 29. Migración del servidor a Rust: fase 1d-2c-2
+
+No cambia el juego. `rust/cocora-map` arma ahora el Gran Malecón entero, igual bit a bit a `generateMap(seed, 'malecon_rio')` en cinco semillas, contando sus consultas (la geometría del Malecón no depende de la semilla: entre semillas solo cambia el botín) ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2c-2»). Con esto se cierra la fase 1d: todos los mapas tienen puerto. En Rust se arma en 92 ms; en Node, en 721 ms.
+
+- Los tres sectores colocados en sus tramos: el índice de cada sector sigue siendo el suyo y el del mapa unido guarda una copia, que se mantiene igual con cada tick del reloj.
+- Lo que solo tiene el mapa unido: franjas y mallas del lado ciudad, bodegas del Norte, límites, choques, piezas mudadas, skatepark y monte del Sur.
+- Árboles, destructibles, atracciones, hitos, botín, vehículos, suelo, rejillas y consultas, también como WASM (`malecon_sector_huella(seed, 'malecon_rio')`).
+
+Archivos: `rust/cocora-map/src/malecon/unido/{colocar,mapa,piezas,monte,suelo,listas,secciones}.rs` (nuevos), cambios en `malecon/{moviles,sector,datos}.rs`, `espacial.rs`, `huella.rs` y `unido/{mod,borde}.rs`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaMalecon,vectoresMalecon}.mjs`, `rust/cocora-map/tests/malecon_unido_paridad.rs` (nuevo) y `test/cocoraWasm.test.js`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

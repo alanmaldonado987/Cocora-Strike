@@ -8,9 +8,11 @@ use super::corredor::{a_mundo, perfil_cz};
 use super::datos::{Carrusel, Ferris};
 use super::sur::datos::constantes_sur;
 use super::sur::parque::{angulo_barco, hoja, movimiento, parque, pose_carro_choque, pose_silla};
+use super::unido::colocar::{correr, Colocacion};
 use crate::espacial::{Forma, IndiceColisiones, Meta};
 use crate::huella::Valor;
 use cocora_math::js;
+use std::collections::HashSet;
 use std::f64::consts::PI;
 
 /// `CAROUSEL_HORSES`.
@@ -71,6 +73,12 @@ pub struct Moviles {
     leaf: Vec<(usize, Hoja)>,
     /// `leafAngle`: NaN hasta la primera vez.
     angulo_hoja: f64,
+    /// Mapa unido (`setPlacement`): del marco del sector al mundo. Sin ella, el marco del sector es el mundo.
+    colocacion: Option<Colocacion>,
+    /// Colisionadores con `meta.dead` (fuera de la ventana de su tramo): `update` no los mueve.
+    muertas: HashSet<usize>,
+    /// Colisionadores con `meta.moving.urban`: se corren con la urbanización antes de colocarlos.
+    urbanas: HashSet<usize>,
 }
 
 impl Default for Moviles {
@@ -81,6 +89,9 @@ impl Default for Moviles {
             every: Vec::new(),
             leaf: Vec::new(),
             angulo_hoja: f64::NAN,
+            colocacion: None,
+            muertas: HashSet::new(),
+            urbanas: HashSet::new(),
         }
     }
 }
@@ -292,6 +303,9 @@ impl Moviles {
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     pub fn update(&mut self, idx: &mut IndiceColisiones, t: f64, angulo: f64) {
         for (id, pieza) in &self.every {
+            if self.muertas.contains(id) {
+                continue;
+            }
             let (x, z, r, min_y, max_y) = match *pieza {
                 Pieza::Cabina { i, r, alto } => {
                     let ferris = self.ferris.as_ref().expect("cabinas sin rueda");
@@ -347,6 +361,7 @@ impl Moviles {
                 min_y,
                 max_y,
             };
+            self.colocar(idx, *id);
         }
         // (angulo_hoja NaN = sin colocar: la comparación con NaN da falso, de ahí el !(… <= …))
         if !self.leaf.is_empty() && !(js::abs(angulo - self.angulo_hoja) <= 1e-5) {
@@ -354,6 +369,9 @@ impl Moviles {
             let raised = angulo >= 0.02;
             let sin = js::sin(angulo);
             for (id, hj) in &self.leaf {
+                if self.muertas.contains(id) {
+                    continue;
+                }
                 let (x, z) = a_mundo(hj.hinge_cx - hj.d * js::cos(angulo), hj.cz);
                 let top = hoja::HINGE_Y + hj.d * sin;
                 let h = hoja::HALF;
@@ -368,8 +386,59 @@ impl Moviles {
                     max_z: z + h,
                 };
                 col.walkable_top = angulo < hoja::WALKABLE_MAX;
+                self.colocar(idx, *id);
             }
         }
+    }
+
+    /// `setPlacement(fn)`: desde ahora cada pieza se pone en el mundo del mapa unido.
+    pub fn poner_colocacion(&mut self, c: Colocacion) {
+        self.colocacion = Some(c);
+        self.angulo_hoja = f64::NAN;
+    }
+
+    /// Marca la pieza `id` como lo hace el mapa unido: `None` es `meta.dead = true` (no se mueve más); `Some(u)` es
+    /// `meta.moving.urban = u`.
+    pub fn marcar(&mut self, idx: &mut IndiceColisiones, id: usize, urbano: Option<bool>) {
+        let m = idx.colisionador(id).meta.expect("pieza móvil sin meta");
+        let Meta::Objeto(v) = idx.meta_mut(m) else {
+            panic!("pieza móvil con un meta que no es objeto");
+        };
+        match urbano {
+            None => {
+                v.poner("dead", Valor::Bool(true));
+                self.muertas.insert(id);
+            }
+            Some(u) => {
+                v.campo_mut("moving")
+                    .expect("meta.moving")
+                    .poner("urban", Valor::Bool(u));
+                if u {
+                    self.urbanas.insert(id);
+                }
+            }
+        }
+    }
+
+    /// Los colisionadores de las piezas (`every` y luego `leaf`), en orden.
+    pub fn ids(&self) -> Vec<usize> {
+        self.every
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(self.leaf.iter().map(|(id, _)| *id))
+            .collect()
+    }
+
+    /// La función de `setPlacement` del mapa unido: corre la pieza con la urbanización si va con ella y la coloca.
+    fn colocar(&self, idx: &mut IndiceColisiones, id: usize) {
+        let Some(c) = self.colocacion else {
+            return;
+        };
+        let forma = &mut idx.colisionador_mut(id).forma;
+        if self.urbanas.contains(&id) {
+            correr(forma, c.urbano.0, c.urbano.1);
+        }
+        c.marco.colocar(forma);
     }
 
     /// La sección `movingColliders`: `{ every, leaf }` con el colisionador de cada pieza.
@@ -394,5 +463,87 @@ impl Moviles {
                 ),
             ),
         ])
+    }
+}
+
+/// `resetMovingEnvelope(col)`: si `id` es una pieza móvil (`meta.moving.env`), vuelve a su envolvente en el marco del
+/// sector. Dice si lo es.
+pub fn reiniciar_envolvente(idx: &mut IndiceColisiones, id: usize) -> bool {
+    let Some(m) = idx.colisionador(id).meta else {
+        return false;
+    };
+    let Meta::Objeto(v) = idx.meta(m) else {
+        return false;
+    };
+    let Some(env) = v.campo("moving").and_then(|mv| mv.campo("env")) else {
+        return false;
+    };
+    let n = |k: &str| env.campo(k).and_then(Valor::num).expect("moving.env");
+    let forma = match idx.colisionador(id).forma {
+        Forma::Cilindro { min_y, max_y, .. } => Forma::Cilindro {
+            x: n("x"),
+            z: n("z"),
+            r: n("r"),
+            min_y,
+            max_y,
+        },
+        Forma::Caja { min_y, max_y, .. } => Forma::Caja {
+            min_x: n("minX"),
+            max_x: n("maxX"),
+            min_y,
+            max_y,
+            min_z: n("minZ"),
+            max_z: n("maxZ"),
+        },
+    };
+    idx.colisionador_mut(id).forma = forma;
+    true
+}
+
+#[cfg(test)]
+mod pruebas {
+    use crate::malecon::sector::Sector;
+    use crate::malecon::unido::colocar::{Colocacion, Marco};
+    use crate::malecon::IdSector;
+
+    #[test]
+    fn pieza_muerta_no_se_mueve() {
+        let mut s = Sector::generar(IdSector::Norte, 7.0);
+        let (idx, mov) = s.partes_mut();
+        let ids = mov.ids();
+        let (a, b) = (ids[0], ids[1]);
+        mov.marcar(idx, a, None);
+        let (antes_a, antes_b) = (idx.colisionador(a).forma, idx.colisionador(b).forma);
+        s.mover_reloj(37.5);
+        assert_eq!(s.colisiones().colisionador(a).forma, antes_a);
+        assert_ne!(s.colisiones().colisionador(b).forma, antes_b);
+    }
+
+    #[test]
+    fn colocacion_corre_y_coloca_cada_pieza() {
+        let marco = Marco {
+            mirror: true,
+            ox: 100.0,
+            oz: -40.0,
+        };
+        let mut libre = Sector::generar(IdSector::Norte, 7.0);
+        let mut puesto = Sector::generar(IdSector::Norte, 7.0);
+        let (idx, mov) = puesto.partes_mut();
+        let ids = mov.ids();
+        mov.marcar(idx, ids[0], Some(true));
+        mov.poner_colocacion(Colocacion {
+            marco,
+            urbano: (2.0, 3.0),
+        });
+        libre.mover_reloj(12.0);
+        puesto.mover_reloj(12.0);
+        for (k, &id) in ids.iter().enumerate() {
+            let mut f = libre.colisiones().colisionador(id).forma;
+            if k == 0 {
+                super::correr(&mut f, 2.0, 3.0);
+            }
+            marco.colocar(&mut f);
+            assert_eq!(puesto.colisiones().colisionador(id).forma, f, "pieza {k}");
+        }
     }
 }

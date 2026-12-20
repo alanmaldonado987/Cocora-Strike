@@ -65,6 +65,23 @@ impl Valor {
     pub fn opcion<T: AHuella>(v: &Option<T>) -> Valor {
         v.as_ref().map_or(Valor::Nulo, |x| x.valor())
     }
+    /// `o[clave] = v` de JS en un objeto: cambia la clave si ya está (en su lugar) o la agrega al final.
+    pub fn poner(&mut self, clave: &str, v: Valor) {
+        let Valor::Objeto(p) = self else {
+            panic!("poner {clave} en algo que no es un objeto");
+        };
+        match p.iter_mut().find(|(k, _)| k == clave) {
+            Some(par) => par.1 = v,
+            None => p.push((clave.to_string(), v)),
+        }
+    }
+    /// Para cambiar el valor de una clave de un objeto.
+    pub fn campo_mut(&mut self, clave: &str) -> Option<&mut Valor> {
+        match self {
+            Valor::Objeto(p) => p.iter_mut().find(|(k, _)| k == clave).map(|(_, v)| v),
+            _ => None,
+        }
+    }
     /// Valor de una clave de un objeto.
     pub fn campo(&self, clave: &str) -> Option<&Valor> {
         match self {

@@ -25,7 +25,7 @@ import {
 import { bits, huella, shaLineas } from './huellaValle.mjs';
 import { lineaEstado, PASOS_PUENTE } from './geometriaSur.mjs';
 
-/** Los sectores con puerto en Rust (el mapa unido es la 1d-2c). */
+/** Los sectores con puerto en Rust (el mapa unido va aparte: seccionesUnido y consultasUnido). */
 export const SECTORES = Object.freeze(['malecon_central', 'malecon_norte', 'malecon_sur']);
 
 /**
@@ -164,7 +164,24 @@ const RELOJES = Object.freeze([0, 0.05, 1, 2.5, 10, 33.3, 60, 125.75, 600, 3599.
  * @returns {string[]}
  */
 export function consultasSector(map) {
-  const rng = createRNG(20261226);
+  return consultasDeMapa(map, {
+    semilla: 20261226,
+    corredor: [-235, 235, -45, 30],
+    moviles: (m) => shaLineas(huella(seccionMoviles(m), 'movingColliders'))
+  });
+}
+
+/**
+ * Las consultas comunes a un sector y al mapa unido.
+ * @param {any} map
+ * @param {{ semilla: number, corredor: number[], moviles: (map: any) => string,
+ *   extra?: (u: (a: number, b: number) => number, lineas: string[]) => void }} o
+ *   corredor: [cx mínimo, cx máximo, cz mínimo, cz máximo] de los puntos del paseo; moviles: el sha de las piezas que mueve
+ *   el reloj; extra: líneas propias del mapa, después de las de respawn
+ * @returns {string[]}
+ */
+function consultasDeMapa(map, o) {
+  const rng = createRNG(o.semilla);
   const u = (a, b) => a + (b - a) * rng();
   const flag = (b) => (b ? '1' : '0');
   const cols = map.colliders.allColliders;
@@ -206,8 +223,8 @@ export function consultasSector(map) {
       const z = cz + u(-2, 2);
       consulta(x, y, z);
     } else if (t < 0.8) {
-      const cx = u(-235, 235);
-      const cz = u(-45, 30);
+      const cx = u(o.corredor[0], o.corredor[1]);
+      const cz = u(o.corredor[2], o.corredor[3]);
       const y = u(-3, 8);
       const [x, z] = corridorToWorldXZ(cx, cz);
       consulta(x, y, z);
@@ -236,18 +253,19 @@ export function consultasSector(map) {
     const r = map.getSafePromenadeRespawn(x, z);
     lineas.push(`respawn ${bits(x)} ${bits(z)} = ${[r.x, r.y, r.z].map(bits).join(' ')}`);
   }
+  o.extra?.(u, lineas);
   const tiempos = [...RELOJES];
   while (tiempos.length < 40) tiempos.push(u(0, 7200));
   for (const t of tiempos) {
     map.updateSouthClock(t);
-    lineas.push(`reloj ${bits(t)} = ${shaLineas(huella(seccionMoviles(map), 'movingColliders'))}`);
+    lineas.push(`reloj ${bits(t)} = ${o.moviles(map)}`);
   }
   const ctx = map.southContext;
   if (ctx) {
     for (const [t, orden] of PASOS_PUENTE) {
       const hizo = orden ? flag(commandBascule(ctx.bascule, t, orden)) : '-';
       map.updateSouthClock(t);
-      const moviles = shaLineas(huella(seccionMoviles(map), 'movingColliders'));
+      const moviles = o.moviles(map);
       const encendidos = shaLineas([cols.map((c) => (c.enabled === false ? '0' : '1')).join('')]);
       lineas.push(`puente ${bits(t)} ${orden ?? '-'} = ${hizo} ${lineaEstado(ctx.basculeState())} ${moviles} ${encendidos}`);
     }
@@ -255,6 +273,87 @@ export function consultasSector(map) {
   }
   map.updateSouthClock(0);
   return lineas;
+}
+
+/** Claves de datos del mapa unido (`generateMap(seed, 'malecon_rio')`). Las que son función van en consultasUnido. */
+export const CLAVES_UNIDO = Object.freeze([
+  'mapId', 'sectorKey', 'worldHalf', 'seed', 'heightGrid', 'surfaceGrid', 'surfaceHeights', 'landmarks', 'mountainPeaks',
+  'trailSegments', 'riverCrossings', 'buildings', 'eraStructures', 'destructibleHouses', 'ruinedHouses', 'caves',
+  'bridges', 'ruins', 'logPiles', 'doors', 'windows', 'interiorItems', 'cocoraMonument', 'helicopterWreck', 'blastCrater',
+  'props', 'lootSpawns', 'wildlifeSpawns', 'colliders', 'exclusion', 'waterLevel', 'riverFlowDir', 'riverCurrentSpeed',
+  'playerSpawn', 'vehicleSpawns', 'stormPhases', 'stormStart', 'maleconData', 'maleconDestructibles', 'maleconTrees',
+  'attractions', 'southContext', 'basculeCabinWorld', 'BLOCK'
+]);
+
+/** Funciones del mapa unido: todas se comparan en consultasUnido. */
+export const FUNCIONES_UNIDO = Object.freeze([
+  'getWaterFlowAt', 'getRiverEdgeCz', 'getSafePromenadeRespawn', 'clampStormCenter', 'limitPosition', 'updateSouthClock',
+  'getTerrainHeightAt', 'getGroundHeightAt', 'getTerrainNormalAt', 'getSlopeAt', 'getSurfaceAt', 'getFloorBelowY',
+  'getTopSolidY', 'isInWater', 'isConcealedInBush', 'findSafeLootPlacement'
+]);
+
+/**
+ * Los colisionadores del mapa unido que mueve el reloj (`meta.moving`), en su orden.
+ * @param {any} map
+ */
+export const movilesUnido = (map) => map.colliders.allColliders.filter((/** @type {any} */ c) => c.meta?.moving);
+
+/**
+ * Secciones del mapa unido. Falla si sobra o falta un dato de CLAVES_UNIDO o una función de FUNCIONES_UNIDO.
+ * @param {any} map
+ */
+export function seccionesUnido(map) {
+  const claves = Object.keys(map);
+  const datosNuevos = claves.filter((k) => typeof map[k] !== 'function' && !CLAVES_UNIDO.includes(k));
+  if (datosNuevos.length) throw new Error(`${map.mapId} trae datos nuevos: ${datosNuevos.join(', ')} (agrégalos a CLAVES_UNIDO y a Rust)`);
+  const funcionesNuevas = claves.filter((k) => typeof map[k] === 'function' && !FUNCIONES_UNIDO.includes(k));
+  if (funcionesNuevas.length) {
+    throw new Error(`${map.mapId} trae funciones nuevas: ${funcionesNuevas.join(', ')} (agrégalas a FUNCIONES_UNIDO, a consultasUnido y a Rust)`);
+  }
+  const faltan = [...CLAVES_UNIDO, ...FUNCIONES_UNIDO].filter((k) => !(k in map));
+  if (faltan.length) throw new Error(`${map.mapId} ya no trae: ${faltan.join(', ')}`);
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const k of CLAVES_UNIDO) out[k] = map[k];
+  out.colliders = map.colliders.allColliders;
+  out.exclusion = { buckets: map.exclusion.buckets, large: map.exclusion.large };
+  out.southContext = seccionContextoSur(map.southContext);
+  return out;
+}
+
+/** Márgenes de `limitPosition` en las líneas `zona`. */
+const MARGENES_ZONA = Object.freeze([0, 1.2, 5, 30]);
+
+/**
+ * Respuestas de las consultas del mapa unido (rust/cocora-map/src/malecon/unido/secciones.rs, `MapaUnido::consultas`, genera
+ * los mismos puntos): las de consultasSector con el paseo de todo el malecón, y tras las de respawn 50 `centro`
+ * (clampStormCenter) y 50 `zona` (limitPosition). Mueven el reloj: al final queda en 0 y el levadizo con su mando nuevo.
+ * @param {any} map
+ * @returns {string[]}
+ */
+export function consultasUnido(map) {
+  const { cx0, cx1 } = UNIDO.unifiedBounds();
+  return consultasDeMapa(map, {
+    semilla: 20261235,
+    corredor: [cx0, cx1, -60, 40],
+    moviles: (m) => shaLineas(huella(movilesUnido(m), 'moviles')),
+    extra: (u, lineas) => {
+      for (let i = 0; i < 50; i++) {
+        const x = u(-900, 900);
+        const z = u(-900, 900);
+        const radio = u(0, 1000);
+        const c = map.clampStormCenter(x, z, radio);
+        lineas.push(`centro ${[x, z, radio].map(bits).join(' ')} = ${bits(c.x)} ${bits(c.z)}`);
+      }
+      for (let i = 0; i < 50; i++) {
+        const x = u(-900, 900);
+        const z = u(-900, 900);
+        const margen = MARGENES_ZONA[i % 4];
+        const p = map.limitPosition(x, z, margen);
+        lineas.push(`zona ${[x, z, margen].map(bits).join(' ')} = ${bits(p.x)} ${bits(p.z)}`);
+      }
+    }
+  });
 }
 
 /**

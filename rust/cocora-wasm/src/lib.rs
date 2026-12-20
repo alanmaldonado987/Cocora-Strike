@@ -7,6 +7,8 @@ use cocora_map::escenarios::{Escenario, IdEscenario};
 use cocora_map::estructuras::{construir, secciones};
 use cocora_map::huella::sha_seccion;
 use cocora_map::malecon::sector::Sector;
+use cocora_map::malecon::unido::mapa::MapaUnido;
+use cocora_map::malecon::unido::secciones::ID_MAPA_UNIDO;
 use cocora_map::malecon::IdSector;
 use cocora_map::mapa::Mapa;
 use cocora_map::terreno::Terreno;
@@ -86,15 +88,19 @@ pub fn escenario_huella_mapa(seed: f64, map_id: &str) -> String {
     json_huella(&shas, &total)
 }
 
-/// Huella de un sector del Gran Malecón (`generateMaleconMap(seed, mapId)` con `malecon_central`, `malecon_norte` o
-/// `malecon_sur`), con la forma de `valle_huella_mapa`: secciones de `seccionesSector` (`tools/rust/huellaMalecon.mjs`),
-/// `consultas` y `mapa`. Con otro `map_id` (también `malecon_rio`, que aún no tiene puerto), `"{}"`.
+/// Huella de un mapa del Gran Malecón, con la forma de `valle_huella_mapa`: un sector (`generateMaleconMap(seed, mapId)`
+/// con `malecon_central`, `malecon_norte` o `malecon_sur`; secciones de `seccionesSector`) o el mapa unido
+/// (`generateMap(seed, 'malecon_rio')`; secciones de `seccionesUnido`), más `consultas` y `mapa`
+/// (`tools/rust/huellaMalecon.mjs`). Con otro `map_id`, `"{}"`.
 #[wasm_bindgen]
 pub fn malecon_sector_huella(seed: f64, map_id: &str) -> String {
-    let Some(id) = IdSector::desde(map_id) else {
+    let (shas, total) = if map_id == ID_MAPA_UNIDO {
+        MapaUnido::generar(seed).huella()
+    } else if let Some(id) = IdSector::desde(map_id) {
+        Sector::generar(id, seed).huella()
+    } else {
         return "{}".to_string();
     };
-    let (shas, total) = Sector::generar(id, seed).huella();
     json_huella(&shas, &total)
 }
 

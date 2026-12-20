@@ -25,7 +25,7 @@ const CARROS: [&str; 7] = [
 ];
 /// El 6.28 con que JS gira los bosquecitos (no es `TAU`: así está en `urbanEdgeLayout`).
 #[allow(clippy::approx_constant)]
-const GIRO: f64 = 6.28;
+pub(crate) const GIRO: f64 = 6.28;
 /// Semilla de `roadblockLayout` (no se exporta).
 const SEMILLA_CHOQUES: f64 = 0x63686f71 as f64;
 

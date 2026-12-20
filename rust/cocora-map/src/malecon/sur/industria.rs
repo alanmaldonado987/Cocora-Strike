@@ -305,9 +305,14 @@ fn cadena(
 
 /// `southIndustrialColliders(profile)`: paredes y estanterías en postes, cargas y contenedores en cajas, y tanques.
 pub fn colisiones_industria(perfil: &[[f64; 2]]) -> PiezasIndustria {
-    let ind = constantes_sur().crudo("SOUTH_INDUSTRIAL");
+    colisiones_industria_con(perfil, constantes_sur().crudo("SOUTH_INDUSTRIAL"))
+}
+
+/// `southIndustrialColliders(profile, I)` con otra zona `I` (`warehouses`, `yards`, `containers` y `plant` como
+/// `SOUTH_INDUSTRIAL`). Sin `plant`, solo las bodegas: así van las del Norte en el mapa unido.
+pub fn colisiones_industria_con(perfil: &[[f64; 2]], ind: &Valor) -> PiezasIndustria {
     let mut out = PiezasIndustria::default();
-    for (_, w) in bodegas() {
+    for w in lista(campo(ind, "warehouses")) {
         let r = rect_de(w);
         let h = num(w, "h");
         for p in paredes_bodega(w) {

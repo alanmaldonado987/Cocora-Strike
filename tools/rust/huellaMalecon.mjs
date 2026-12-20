@@ -4,11 +4,14 @@
 // sus consultas. La huella misma es la de tools/rust/huellaValle.mjs.
 
 import { createRNG } from '../../shared/math.js';
-import { BLOCK, DEFAULT_MAP_SEED, GRID_SIZE, SURFACE } from '../../shared/config.js';
+import { BLOCK, DEFAULT_MAP_SEED, GRID_SIZE, STORM_PHASES_LONG, SURFACE } from '../../shared/config.js';
 import { MALECON_DATA } from '../../shared/map/maleconData.data.js';
 import { MALECON_EXTRA_COLLIDERS } from '../../shared/map/maleconExtraColliders.data.js';
 import { MALECON_RAILINGS } from '../../shared/map/maleconRailings.data.js';
 import * as TRAZADO_SUR from '../../shared/map/maleconSouthLayout.js';
+import * as UNIDO from '../../shared/map/maleconUnified.js';
+import { SKATEPARK_DECK_Y } from '../../shared/map/skatepark.js';
+import { SKATEPARK_HEIGHTS } from '../../shared/map/skateparkHeights.data.js';
 import {
   commandBascule,
   corridorToWorldXZ,
@@ -22,7 +25,7 @@ import {
 import { bits, huella, shaLineas } from './huellaValle.mjs';
 import { lineaEstado, PASOS_PUENTE } from './geometriaSur.mjs';
 
-/** Los sectores con puerto en Rust (la Zona Sur es la 1d-2b; el mapa unido, la 1d-2c). */
+/** Los sectores con puerto en Rust (el mapa unido es la 1d-2c). */
 export const SECTORES = Object.freeze(['malecon_central', 'malecon_norte', 'malecon_sur']);
 
 /**
@@ -34,15 +37,19 @@ export function datosMalecon() {
     data: MALECON_DATA,
     extra: MALECON_EXTRA_COLLIDERS,
     railings: MALECON_RAILINGS,
-    config: { SURFACE, BLOCK, GRID_SIZE, DEFAULT_MAP_SEED },
+    config: { SURFACE, BLOCK, GRID_SIZE, DEFAULT_MAP_SEED, STORM_PHASES_LONG },
     // Las constantes exportadas de maleconSouthLayout.js (todas las que no son función): el trazado de la Zona Sur
-    sur: Object.fromEntries(Object.entries(TRAZADO_SUR).filter(([, v]) => typeof v !== 'function'))
+    sur: Object.fromEntries(Object.entries(TRAZADO_SUR).filter(([, v]) => typeof v !== 'function')),
+    // Las de maleconUnified.js (el mapa unido) y el piso del skatepark de la plaza del Sur
+    unido: Object.fromEntries(Object.entries(UNIDO).filter(([, v]) => typeof v !== 'function')),
+    skatepark: { SKATEPARK_DECK_Y, SKATEPARK_HEIGHTS }
   };
 }
 
 /**
  * Una línea `<ruta> <sha>` por pieza de los datos: cada clave de `data` (cada sector aparte), de `extra` y de
- * `railings`, `config` entera y cada constante de `sur`. La prueba de Rust la compara con lo que lee de malecon.bin.
+ * `railings`, `config` entera y cada constante de `sur`, `unido` y `skatepark`. La prueba de Rust la compara con lo
+ * que lee de malecon.bin.
  * @returns {string[]}
  */
 export function huellaDatosMalecon() {
@@ -55,7 +62,7 @@ export function huellaDatosMalecon() {
   }
   for (const k of ['extra', 'railings']) for (const [s, v] of Object.entries(d[k])) piezas.push([`${k}.${s}`, v]);
   piezas.push(['config', d.config]);
-  for (const [k, v] of Object.entries(d.sur)) piezas.push([`sur.${k}`, v]);
+  for (const k of ['sur', 'unido', 'skatepark']) for (const [n, v] of Object.entries(d[k])) piezas.push([`${k}.${n}`, v]);
   return piezas.map(([ruta, v]) => `${ruta} ${shaLineas(huella(v, ruta))}`);
 }
 

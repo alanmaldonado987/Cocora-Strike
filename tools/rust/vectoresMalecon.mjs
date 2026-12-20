@@ -14,6 +14,8 @@
 //                                                  tests/data/malecon_sur_geometria.txt (tools/rust/geometriaSur.mjs)
 //                                                  Piezas de colisión del Sur (fase 1d-2b-2) →
 //                                                  tests/data/malecon_sur_piezas.txt (tools/rust/piezasSur.mjs)
+//                                                  Piezas del mapa unido (fase 1d-2c-1) →
+//                                                  tests/data/malecon_unido_geometria.txt (tools/rust/geometriaUnido.mjs)
 //   node tools/rust/vectoresMalecon.mjs --detalle  además todas las líneas de la huella de cada sección en
 //                                                  tests/data/trazas/malecon_<sector>_<semilla>.txt (fuera de git), para
 //                                                  que la prueba diga la primera hoja distinta
@@ -39,6 +41,7 @@ import { bits, hashMapa, huella, huellaPorSeccion, shaLineas } from './huellaVal
 import { consultasSector, consultasSueloSur, SECTORES, seccionesSector, seccionesSueloSur } from './huellaMalecon.mjs';
 import { casosGeometriaSur } from './geometriaSur.mjs';
 import { casosPiezasSur } from './piezasSur.mjs';
+import { casosGeometriaUnido } from './geometriaUnido.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-map/tests/data/', import.meta.url));
 const ENCABEZADO = `# node ${process.version} v8 ${process.versions.v8} ${process.platform} ${process.arch}`;
@@ -123,6 +126,11 @@ const piezas = casosPiezasSur();
 writeFileSync(DATOS + 'malecon_sur_piezas.txt', [ENCABEZADO, ...piezas.lineas, ''].join('\n'));
 console.log(`malecon_sur_piezas.txt: ${piezas.lineas.length} líneas`);
 if (detalle) writeFileSync(DATOS + 'trazas/malecon_sur_piezas.txt', piezas.hojas.join('\n') + '\n');
+// Piezas del mapa unido (tools/rust/geometriaUnido.mjs)
+const unido = casosGeometriaUnido();
+writeFileSync(DATOS + 'malecon_unido_geometria.txt', [ENCABEZADO, ...unido.lineas, ''].join('\n'));
+console.log(`malecon_unido_geometria.txt: ${unido.lineas.length} líneas`);
+if (detalle) writeFileSync(DATOS + 'trazas/malecon_unido_geometria.txt', unido.hojas.join('\n') + '\n');
 for (const id of SECTORES) {
   for (const seed of SEMILLAS) {
     const map = generateMaleconMap(seed, id);

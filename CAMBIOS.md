@@ -312,6 +312,17 @@ No cambia el juego. `rust/cocora-map` arma ahora la Zona Sur entera del Gran Mal
 
 Archivos: `rust/cocora-map/src/malecon/sur/{paseo,industria,ciudad,parque,colisiones}.rs` (nuevos), cambios en `malecon/{mod,moviles,muro,sector}.rs` y `sur/{mod,suelo,trazado,zonas}.rs`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaMalecon,vectoresMalecon,piezasSur}.mjs`, `rust/cocora-map/tests/malecon_sur_piezas.rs`, `malecon_paridad.rs` y `test/cocoraWasm.test.js`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 28. Migración del servidor a Rust: fase 1d-2c-1
+
+No cambia el juego. `rust/cocora-map` tiene los datos del mapa unido del Gran Malecón y sus piezas sueltas, iguales bit a bit a las de `maleconUnified.js` y `skatepark.js` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2c-1»). El mapa unido se partió en dos: sigue el ensamblado y el hash de `generateMap(seed, 'malecon_rio')` (1d-2c-2).
+
+- Datos horneados: constantes del mapa unido, rejilla del skatepark y fases largas de la tormenta (55 piezas en `malecon.bin`).
+- Tramos, límites, zona de tormenta y límite del mapa.
+- Bosquecitos y mallas de las urbanizaciones del Norte y del Central, y choques de los extremos.
+- Piso del skatepark y bodegas del Norte con su botín (la zona industrial del Sur acepta otra lista de bodegas).
+
+Archivos: `rust/cocora-map/src/malecon/unido/` (nuevo), cambios en `malecon/mod.rs` y `sur/{industria,zonas}.rs`, `tools/rust/{huellaMalecon,vectoresMalecon,geometriaUnido}.mjs`, `rust/cocora-map/tests/malecon_unido_piezas.rs` (nuevo) y `malecon_paridad.rs`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

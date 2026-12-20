@@ -12,7 +12,7 @@ on:
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
-            'shared/map/malecon*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
+            'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
@@ -24,7 +24,7 @@ on:
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
-            'shared/map/malecon*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
+            'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             '.gitattributes', '.github/workflows/rust.yml']
 
 jobs:

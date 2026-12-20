@@ -5,7 +5,7 @@ Workspace de Cargo de la migración del servidor. Plan y estado de cada fase: [d
 | Crate | Qué es |
 | --- | --- |
 | `cocora-math` | Núcleo matemático compartido, comprobado bit a bit contra Node: el generador con semilla, `Math.*` de V8 (`js`), el ruido (`noise`), la rejilla (`grid`) y `distToSegment` (`geom`) de `shared/math.js` |
-| `cocora-map` | Mapas: el terreno base del Valle del Cocora (`shared/map/terrain.js`), el cauce del río (`shared/math.js`, `shared/map/bridges.js`), los índices espaciales (`shared/spatial.js`), las estructuras del Valle (`shared/map/buildings.js`, `eraStructures.js`, `destructibleHouses.js`), con `getGroundHeightAt`, los props (`shared/map/props.js`, con `rockShape.js` y `natureColliders.js`) y el mapa armado (`assembleMap` de `shared/mapGen.js`, con sus consultas y `resolveSlidingHorizontal`): `Mapa::generar(seed)` es `generateMap(seed, 'cocora')`. También los escenarios pequeños (`shared/map/scenarios/` y `shared/map/containers.js`): `Escenario::generar(id, seed)` es `generateMap(seed, 'pueblo_atomico' | 'carguero')`. Y los tres sectores del Gran Malecón (`src/malecon/`): `Sector::generar(id, seed)` es `generateMaleconMap(seed, 'malecon_central' | 'malecon_norte' | 'malecon_sur')`, con sus datos en `datos/malecon.bin` (`tools/rust/hornearMalecon.mjs`); la Zona Sur (`src/malecon/sur/`, de `maleconSouthLayout.js`) tiene su trazado, su suelo (`SueloSur`) y sus piezas de colisión. Sus datos salen de `shared/` con `tools/rust/hornearValle.mjs`: los pequeños a `src/valle_datos.rs` y los de las estructuras a `datos/estructuras.bin` |
+| `cocora-map` | Mapas: el terreno base del Valle del Cocora (`shared/map/terrain.js`), el cauce del río (`shared/math.js`, `shared/map/bridges.js`), los índices espaciales (`shared/spatial.js`), las estructuras del Valle (`shared/map/buildings.js`, `eraStructures.js`, `destructibleHouses.js`), con `getGroundHeightAt`, los props (`shared/map/props.js`, con `rockShape.js` y `natureColliders.js`) y el mapa armado (`assembleMap` de `shared/mapGen.js`, con sus consultas y `resolveSlidingHorizontal`): `Mapa::generar(seed)` es `generateMap(seed, 'cocora')`. También los escenarios pequeños (`shared/map/scenarios/` y `shared/map/containers.js`): `Escenario::generar(id, seed)` es `generateMap(seed, 'pueblo_atomico' | 'carguero')`. Y los tres sectores del Gran Malecón (`src/malecon/`): `Sector::generar(id, seed)` es `generateMaleconMap(seed, 'malecon_central' | 'malecon_norte' | 'malecon_sur')`, con sus datos en `datos/malecon.bin` (`tools/rust/hornearMalecon.mjs`); la Zona Sur (`src/malecon/sur/`, de `maleconSouthLayout.js`) tiene su trazado, su suelo (`SueloSur`) y sus piezas de colisión. Del mapa unido (`src/malecon/unido/`, de `maleconUnified.js` y `skatepark.js`) están sus datos y sus piezas sueltas; el ensamblado viene en la 1d-2c-2. Sus datos salen de `shared/` con `tools/rust/hornearValle.mjs`: los pequeños a `src/valle_datos.rs` y los de las estructuras a `datos/estructuras.bin` |
 | `cocora-rapier-paridad` | Compara Rapier nativo con el WASM de Rapier que usa el juego, rayo por rayo |
 | `cocora-wasm` | Funciones de `cocora-math` y `cocora-map` para JavaScript (WASM), generadas en `shared/wasm/` con `npm run wasm` |
 
@@ -35,10 +35,12 @@ node ../tools/rust/hornearEscenarios.mjs              # escribe src/escenarios/d
 node ../tools/rust/vectoresEscenarios.mjs --detalle   # con --detalle, las líneas de cada sección (fuera de git), para
                                                        # ver la primera hoja distinta cuando falla escenarios_paridad
 
-# Datos y vectores del Malecón (Central, Norte y el suelo del Sur): si cambia maleconMap.js, maleconSouthLayout.js o sus datos
+# Datos y vectores del Malecón (sectores y piezas del mapa unido): si cambia maleconMap.js, maleconSouthLayout.js,
+# maleconUnified.js, skatepark.js o sus datos
 node ../tools/rust/hornearMalecon.mjs                 # escribe datos/malecon.bin (--comprobar no escribe)
 node ../tools/rust/vectoresMalecon.mjs --detalle      # también la geometría común; con --detalle, las líneas de
-                                                       # cada sección (fuera de git) para malecon_paridad y malecon_sur_paridad
+                                                       # cada sección (fuera de git) para malecon_paridad, malecon_sur_paridad
+                                                       # y malecon_unido_piezas
 
 # Paridad de Rapier con un mapa real (las escenas pesan MB y no van a git)
 node ../tools/rust/escenaRapier.mjs cocora             # también malecon_rio, pueblo_atomico, carguero

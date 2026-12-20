@@ -4,6 +4,7 @@
 
 use super::canos::{cano_adentro, centro_cano, media_anchura_cano};
 use super::datos::constantes_sur;
+use super::industria::rect_de;
 use super::trazado::{cano_en, distancia_aleta, en_poligono, MarcoCalle72};
 use crate::huella::Valor;
 use crate::malecon::corredor::{a_corredor, a_mundo, perfil_cz};
@@ -450,6 +451,24 @@ pub fn botin_bodegas(perfil: &[[f64; 2]]) -> Vec<[f64; 2]> {
         let d = w.rect.off1 - w.rect.off0;
         for (u, v) in [(l * 0.5, d * 0.3), (l * 0.75, d * 0.8)] {
             out.push(punto_rect(perfil, &w.rect, u, v));
+        }
+    }
+    out
+}
+
+/// `southIndustrialLoot(profile, warehouses)` con otras bodegas (las del Norte en el mapa unido): se salta la que lleva
+/// `loot: false`.
+pub fn botin_bodegas_de(perfil: &[[f64; 2]], bodegas: &Valor) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    for w in lista(bodegas) {
+        if matches!(w.campo("loot"), Some(Valor::Bool(false))) {
+            continue;
+        }
+        let r = rect_de(w);
+        let l = r.cx1 - r.cx0;
+        let d = r.off1 - r.off0;
+        for (u, v) in [(l * 0.5, d * 0.3), (l * 0.75, d * 0.8)] {
+            out.push(punto_rect(perfil, &r, u, v));
         }
     }
     out

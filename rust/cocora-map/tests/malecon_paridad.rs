@@ -12,6 +12,7 @@ use cocora_map::malecon::datos::{datos_malecon, SectorDatos};
 use cocora_map::malecon::muro::{muro_cz, postes_muro};
 use cocora_map::malecon::sector::Sector;
 use cocora_map::malecon::sur::datos::constantes_sur;
+use cocora_map::malecon::unido::datos::constantes_unido;
 use cocora_map::malecon::IdSector;
 use std::collections::BTreeMap;
 
@@ -37,7 +38,12 @@ fn datos_de_malecon_iguales_que_node() {
         assert_eq!(sha_seccion(v, ruta), sha, "{ruta}");
         n += 1;
     }
-    assert_eq!(n, 43, "piezas comparadas");
+    assert_eq!(n, 55, "piezas comparadas");
+    // Las constantes tipadas del mapa unido
+    let u = constantes_unido();
+    assert_eq!(u.tramos[2].key, "south");
+    assert!(u.tramos[2].mirror && !u.tramos[0].mirror);
+    assert_eq!(u.skate.alturas.len(), 97 * 65);
     // Las constantes tipadas del Sur salen de los mismos bits que su pieza
     let s = constantes_sur();
     let bandas = d.pieza("sur.SOUTH_BANDS").unwrap();

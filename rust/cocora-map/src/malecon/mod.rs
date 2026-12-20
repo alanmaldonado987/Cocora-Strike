@@ -1,6 +1,6 @@
 //! Gran Malecón (puerto de `shared/map/maleconMap.js` y sus ayudantes): los sectores Central, Norte y Sur, cada uno
-//! como lo arma `generateMaleconMap(seed, id)` (docs/MIGRACION_RUST.md, «Fase 1d-2a» y «Fase 1d-2b»). El mapa unido
-//! viene en la 1d-2c.
+//! como lo arma `generateMaleconMap(seed, id)` (docs/MIGRACION_RUST.md, «Fase 1d-2a» y «Fase 1d-2b»), y las piezas del
+//! mapa unido (`unido`, «Fase 1d-2c»).
 
 pub mod atracciones;
 pub mod corredor;
@@ -9,6 +9,7 @@ pub mod moviles;
 pub mod muro;
 pub mod sector;
 pub mod sur;
+pub mod unido;
 
 /// Un sector con puerto (`malecon_central`, `malecon_norte` o `malecon_sur`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

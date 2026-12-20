@@ -19,6 +19,7 @@ import {
 import { ESCENARIOS, consultasEscenario, seccionesEscenario } from '../tools/rust/huellaEscenarios.mjs';
 import { SECTORES, consultasSector, consultasUnido, seccionesSector, seccionesUnido } from '../tools/rust/huellaMalecon.mjs';
 import { generateMaleconMap } from '../shared/map/maleconMap.js';
+import { recorridoSim, SEMILLA_RECORRIDO } from '../tools/rust/recorridoSim.mjs';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -166,4 +167,20 @@ test('cocora-wasm: los sectores del Malecón y el mapa unido son iguales a los d
     }
   }
   assert.equal(w.malecon_sector_huella(7, 'cocora'), '{}', 'un mapId que no es del Malecón');
+});
+
+test('cocora-wasm: el recorrido del movimiento a pie da la misma huella que stepPlayer', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  for (const [id, seed] of [['cocora', 202699], ['carguero', 7]]) {
+    let t0 = performance.now();
+    const rust = JSON.parse(w.sim_huella(id, seed));
+    const msWasm = performance.now() - t0;
+    t0 = performance.now();
+    const { lineas } = recorridoSim(generateMap(seed, id), SEMILLA_RECORRIDO);
+    const msJs = performance.now() - t0;
+    assert.equal(rust.pasos, lineas.length, `${id} ${seed}: pasos`);
+    assert.equal(rust.mapa, shaLineas(lineas), `${id} ${seed}: huella del recorrido`);
+    t.diagnostic(`${id} ${seed}: WASM ${msWasm.toFixed(1)} ms, JS ${msJs.toFixed(1)} ms (mapa, ${lineas.length} pasos y huella)`);
+  }
+  assert.equal(w.sim_huella('no_existe', 7), '{}', 'un mapId que no es jugable');
 });

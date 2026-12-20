@@ -48,6 +48,19 @@ impl MapaUnido {
         Some(constantes_unido().skate_deck_y + h)
     }
 
+    /// `map.waterLevel` (`MALECON_DATA.waterY`).
+    pub fn nivel_agua(&self) -> f64 {
+        datos_malecon()
+            .pieza("data.waterY")
+            .and_then(Valor::num)
+            .expect("MALECON_DATA.waterY")
+    }
+
+    /// `map.colliders`.
+    pub fn colisiones_mut(&mut self) -> &mut crate::espacial::IndiceColisiones {
+        &mut self.colisiones
+    }
+
     /// `getTerrainHeightAt(wx, wz)`.
     pub fn terreno(&self, wx: f64, wz: f64) -> f64 {
         if let Some(sk) = self.profundidad_skate(wx, wz) {

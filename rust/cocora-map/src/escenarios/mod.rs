@@ -80,6 +80,8 @@ pub struct Escenario {
     /// `doors` y `windows` (las del barco; vacías en el Pueblo).
     pub doors: Valor,
     pub windows: Valor,
+    /// `windows`: id de cada ventana y su colisionador en `colisiones` (los saltos por la ventana la apagan un momento).
+    pub ventanas: Vec<(String, usize)>,
     /// Los datos propios del escenario que no dependen de los colisionadores (`groundHalf`, `spawnPoints`…).
     pub datos: Vec<(&'static str, Valor)>,
 }

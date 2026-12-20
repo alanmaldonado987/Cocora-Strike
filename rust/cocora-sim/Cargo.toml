@@ -1,0 +1,11 @@
+[package]
+name = "cocora-sim"
+version = "0.1.0"
+description = "Simulación de CocoraStrike: movimiento del jugador y colisiones, igual bit a bit a shared/physics/"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cocora-math = { path = "../cocora-math" }
+cocora-map = { path = "../cocora-map" }

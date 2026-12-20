@@ -19,6 +19,8 @@ use cocora_math::{js, Mulberry32};
 
 /// `UNIFIED_MALECON_ID`.
 pub const ID_MAPA_UNIDO: &str = "malecon_rio";
+/// `riverCurrentSpeed` del mapa unido (m/s): con él, nadar en el Malecón es nadar contra la corriente.
+pub const VELOCIDAD_CORRIENTE_RIO: f64 = 3.5;
 
 /// Márgenes de `limitPosition` en las líneas `zona` (`MARGENES_ZONA` de `tools/rust/huellaMalecon.mjs`).
 const MARGENES_ZONA: [f64; 4] = [0.0, 1.2, 5.0, 30.0];
@@ -186,7 +188,10 @@ impl MapaUnido {
             ("exclusion".into(), RejillaExclusion::nueva(8.0).valor()),
             ("waterLevel".into(), Valor::Num(water_y)),
             ("riverFlowDir".into(), Valor::numeros(&flujo_del_rio())),
-            ("riverCurrentSpeed".into(), Valor::Num(3.5)),
+            (
+                "riverCurrentSpeed".into(),
+                Valor::Num(VELOCIDAD_CORRIENTE_RIO),
+            ),
             ("playerSpawn".into(), l.player_spawn.clone()),
             ("vehicleSpawns".into(), Valor::Arreglo(l.vehiculos.clone())),
             (

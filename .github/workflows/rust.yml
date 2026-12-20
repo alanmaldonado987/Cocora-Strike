@@ -10,7 +10,8 @@ on:
             'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
-            'shared/suppressor.js',
+            'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
+            'shared/weaponGroups.js', 'shared/vehicles.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             '.gitattributes', '.github/workflows/rust.yml']
@@ -22,7 +23,8 @@ on:
             'shared/map/eraCollisionProxy.data.js', 'shared/map/casas3d.data.js', 'shared/map/eventos3d.data.js',
             'shared/map/props.js', 'shared/map/rockShape.js', 'shared/map/natureColliders.js', 'shared/mapGen.js',
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
-            'shared/suppressor.js',
+            'shared/suppressor.js', 'shared/physics/**', 'shared/shield.js', 'shared/armor.js', 'shared/downed.js',
+            'shared/weaponGroups.js', 'shared/vehicles.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             '.gitattributes', '.github/workflows/rust.yml']
@@ -60,6 +62,12 @@ jobs:
       # cada sector
       - run: node ../tools/rust/hornearMalecon.mjs --comprobar
       - run: node ../tools/rust/vectoresMalecon.mjs --detalle
+      # Y con el movimiento a pie (cocora-sim): las constantes horneadas, y los vectores del estado, las consultas y el
+      # recorrido de 10.000 pasos por mapa, vueltos a sacar de stepPlayer en Linux. Si cambian, alguien tocó el movimiento
+      # en JS sin volver a generar los vectores (y cargo test dirá si además falta portarlo a Rust)
+      - run: node ../tools/rust/hornearSim.mjs --comprobar
+      - run: node ../tools/rust/vectoresSim.mjs --traza
+      - run: git diff --exit-code -- cocora-sim/tests/data
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

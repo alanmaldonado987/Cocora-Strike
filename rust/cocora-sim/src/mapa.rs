@@ -1,0 +1,249 @@
+//! Lo que el movimiento del jugador le pregunta al mapa (`map.*` en `shared/physics/`), y los mapas jugables que lo
+//! responden: el Valle (`Mapa`), los escenarios (`Escenario`) y el Gran Malecón (`MapaUnido`), todos de `cocora-map`.
+
+use cocora_map::consultas::ConsultasMapa;
+use cocora_map::escenarios::{Escenario, IdEscenario};
+use cocora_map::espacial::IndiceColisiones;
+use cocora_map::malecon::unido::mapa::MapaUnido;
+use cocora_map::mapa::Mapa;
+
+/// El mapa visto desde `shared/physics/`.
+pub trait MapaFisico {
+    /// `map.mapId`
+    fn map_id(&self) -> &str;
+    /// `map.waterLevel` (`None` si el mapa no lo declara: cada sitio de JS pone su valor por defecto)
+    fn nivel_agua(&self) -> Option<f64>;
+    /// `map.worldHalf` (`None` si el mapa no lo declara)
+    fn medio_ancho(&self) -> Option<f64>;
+    /// `map.colliders`
+    fn colisiones(&mut self) -> &mut IndiceColisiones;
+    /// `map.getGroundHeightAt(x, z, refY)`
+    fn suelo(&mut self, x: f64, z: f64, ref_y: Option<f64>) -> f64;
+    /// `map.getTerrainHeightAt(x, z)`
+    fn terreno(&mut self, x: f64, z: f64) -> f64;
+    /// `map.getFloorBelowY(x, y, z)`
+    fn piso_bajo(&mut self, x: f64, y: f64, z: f64) -> f64;
+    /// `map.isInWater(x, y, z)`
+    fn en_agua(&mut self, x: f64, y: f64, z: f64) -> bool;
+    /// `map.getWaterFlowAt(x, z, out)`; `None` si el mapa no tiene esa función
+    fn corriente(&mut self, x: f64, z: f64) -> Option<(f64, f64)>;
+    /// El colisionador de la ventana `id` de `map.windows` (`w.collider`), si existe y tiene uno
+    fn colisionador_ventana(&self, id: &str) -> Option<usize>;
+    /// `map.playBounds`: `[minX, maxX, minZ, maxZ]`
+    fn limites_juego(&self) -> Option<[f64; 4]>;
+    /// `map.riverCurrentSpeed` (solo el Malecón)
+    fn velocidad_rio(&self) -> Option<f64> {
+        None
+    }
+    /// Los colisionadores de `map.windows`, en su orden (`w.collider`)
+    fn colisionadores_ventana(&self) -> Vec<usize>;
+}
+
+impl MapaFisico for Mapa {
+    fn map_id(&self) -> &str {
+        "cocora"
+    }
+    fn nivel_agua(&self) -> Option<f64> {
+        None
+    }
+    fn medio_ancho(&self) -> Option<f64> {
+        None
+    }
+    fn colisiones(&mut self) -> &mut IndiceColisiones {
+        ConsultasMapa::colisiones(self)
+    }
+    fn suelo(&mut self, x: f64, z: f64, ref_y: Option<f64>) -> f64 {
+        ConsultasMapa::suelo(self, x, z, ref_y)
+    }
+    fn terreno(&mut self, x: f64, z: f64) -> f64 {
+        ConsultasMapa::terreno(self, x, z)
+    }
+    fn piso_bajo(&mut self, x: f64, y: f64, z: f64) -> f64 {
+        ConsultasMapa::piso_bajo(self, x, y, z)
+    }
+    fn en_agua(&mut self, x: f64, y: f64, z: f64) -> bool {
+        ConsultasMapa::en_agua(self, x, y, z)
+    }
+    fn corriente(&mut self, _x: f64, _z: f64) -> Option<(f64, f64)> {
+        None
+    }
+    fn colisionador_ventana(&self, id: &str) -> Option<usize> {
+        self.estructuras
+            .windows
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.collider)
+    }
+    fn colisionadores_ventana(&self) -> Vec<usize> {
+        self.estructuras
+            .windows
+            .iter()
+            .map(|w| w.collider)
+            .collect()
+    }
+    fn limites_juego(&self) -> Option<[f64; 4]> {
+        None
+    }
+}
+
+impl MapaFisico for Escenario {
+    fn map_id(&self) -> &str {
+        self.id.map_id()
+    }
+    fn nivel_agua(&self) -> Option<f64> {
+        None
+    }
+    fn medio_ancho(&self) -> Option<f64> {
+        None
+    }
+    fn colisiones(&mut self) -> &mut IndiceColisiones {
+        ConsultasMapa::colisiones(self)
+    }
+    fn suelo(&mut self, x: f64, z: f64, ref_y: Option<f64>) -> f64 {
+        ConsultasMapa::suelo(self, x, z, ref_y)
+    }
+    fn terreno(&mut self, x: f64, z: f64) -> f64 {
+        ConsultasMapa::terreno(self, x, z)
+    }
+    fn piso_bajo(&mut self, x: f64, y: f64, z: f64) -> f64 {
+        ConsultasMapa::piso_bajo(self, x, y, z)
+    }
+    fn en_agua(&mut self, x: f64, y: f64, z: f64) -> bool {
+        ConsultasMapa::en_agua(self, x, y, z)
+    }
+    fn corriente(&mut self, _x: f64, _z: f64) -> Option<(f64, f64)> {
+        None
+    }
+    fn colisionador_ventana(&self, id: &str) -> Option<usize> {
+        self.ventanas.iter().find(|(w, _)| w == id).map(|&(_, c)| c)
+    }
+    fn colisionadores_ventana(&self) -> Vec<usize> {
+        self.ventanas.iter().map(|&(_, c)| c).collect()
+    }
+    fn limites_juego(&self) -> Option<[f64; 4]> {
+        let a = &self.area;
+        Some([a.min_x, a.max_x, a.min_z, a.max_z])
+    }
+}
+
+impl MapaFisico for MapaUnido {
+    fn map_id(&self) -> &str {
+        cocora_map::malecon::unido::secciones::ID_MAPA_UNIDO
+    }
+    fn nivel_agua(&self) -> Option<f64> {
+        Some(MapaUnido::nivel_agua(self))
+    }
+    fn medio_ancho(&self) -> Option<f64> {
+        Some(cocora_map::malecon::unido::datos::constantes_unido().world_half)
+    }
+    fn colisiones(&mut self) -> &mut IndiceColisiones {
+        self.colisiones_mut()
+    }
+    fn suelo(&mut self, x: f64, z: f64, ref_y: Option<f64>) -> f64 {
+        MapaUnido::suelo(self, x, z, ref_y)
+    }
+    fn terreno(&mut self, x: f64, z: f64) -> f64 {
+        MapaUnido::terreno(self, x, z)
+    }
+    fn piso_bajo(&mut self, x: f64, y: f64, z: f64) -> f64 {
+        MapaUnido::piso_bajo(self, x, y, z)
+    }
+    fn en_agua(&mut self, x: f64, y: f64, z: f64) -> bool {
+        MapaUnido::en_agua(self, x, y, z)
+    }
+    fn corriente(&mut self, x: f64, z: f64) -> Option<(f64, f64)> {
+        Some(MapaUnido::corriente(self, x, z))
+    }
+    fn colisionador_ventana(&self, _id: &str) -> Option<usize> {
+        // `windows: []`
+        None
+    }
+    fn colisionadores_ventana(&self) -> Vec<usize> {
+        Vec::new()
+    }
+    fn velocidad_rio(&self) -> Option<f64> {
+        Some(cocora_map::malecon::unido::secciones::VELOCIDAD_CORRIENTE_RIO)
+    }
+    fn limites_juego(&self) -> Option<[f64; 4]> {
+        None
+    }
+}
+
+/// Un mapa jugable: `generateMap(seed, mapId)` con `cocora`, `malecon_rio`, `pueblo_atomico` o `carguero`.
+pub enum MapaJugable {
+    Valle(Box<Mapa>),
+    Escenario(Box<Escenario>),
+    Malecon(Box<MapaUnido>),
+}
+
+impl MapaJugable {
+    /// `generateMap(seed, mapId)`; `None` si `map_id` no es un mapa jugable.
+    pub fn generar(map_id: &str, seed: f64) -> Option<MapaJugable> {
+        Some(match map_id {
+            "cocora" => MapaJugable::Valle(Box::new(Mapa::generar(seed))),
+            "malecon_rio" => MapaJugable::Malecon(Box::new(MapaUnido::generar(seed))),
+            _ => MapaJugable::Escenario(Box::new(Escenario::generar(
+                IdEscenario::desde(map_id)?,
+                seed,
+            ))),
+        })
+    }
+
+    fn interno(&mut self) -> &mut dyn MapaFisico {
+        match self {
+            MapaJugable::Valle(m) => m.as_mut(),
+            MapaJugable::Escenario(m) => m.as_mut(),
+            MapaJugable::Malecon(m) => m.as_mut(),
+        }
+    }
+
+    fn interno_ref(&self) -> &dyn MapaFisico {
+        match self {
+            MapaJugable::Valle(m) => m.as_ref(),
+            MapaJugable::Escenario(m) => m.as_ref(),
+            MapaJugable::Malecon(m) => m.as_ref(),
+        }
+    }
+}
+
+impl MapaFisico for MapaJugable {
+    fn map_id(&self) -> &str {
+        self.interno_ref().map_id()
+    }
+    fn nivel_agua(&self) -> Option<f64> {
+        self.interno_ref().nivel_agua()
+    }
+    fn medio_ancho(&self) -> Option<f64> {
+        self.interno_ref().medio_ancho()
+    }
+    fn colisiones(&mut self) -> &mut IndiceColisiones {
+        self.interno().colisiones()
+    }
+    fn suelo(&mut self, x: f64, z: f64, ref_y: Option<f64>) -> f64 {
+        self.interno().suelo(x, z, ref_y)
+    }
+    fn terreno(&mut self, x: f64, z: f64) -> f64 {
+        self.interno().terreno(x, z)
+    }
+    fn piso_bajo(&mut self, x: f64, y: f64, z: f64) -> f64 {
+        self.interno().piso_bajo(x, y, z)
+    }
+    fn en_agua(&mut self, x: f64, y: f64, z: f64) -> bool {
+        self.interno().en_agua(x, y, z)
+    }
+    fn corriente(&mut self, x: f64, z: f64) -> Option<(f64, f64)> {
+        self.interno().corriente(x, z)
+    }
+    fn colisionador_ventana(&self, id: &str) -> Option<usize> {
+        self.interno_ref().colisionador_ventana(id)
+    }
+    fn colisionadores_ventana(&self) -> Vec<usize> {
+        self.interno_ref().colisionadores_ventana()
+    }
+    fn velocidad_rio(&self) -> Option<f64> {
+        self.interno_ref().velocidad_rio()
+    }
+    fn limites_juego(&self) -> Option<[f64; 4]> {
+        self.interno_ref().limites_juego()
+    }
+}

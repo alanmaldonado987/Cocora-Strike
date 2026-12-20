@@ -12,4 +12,5 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 cocora-map = { path = "../cocora-map" }
 cocora-math = { path = "../cocora-math" }
+cocora-sim = { path = "../cocora-sim" }
 wasm-bindgen = "=0.2.130"

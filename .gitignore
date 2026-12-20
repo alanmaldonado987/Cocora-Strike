@@ -42,6 +42,7 @@ shared/wasm/
 # Alturas crudas del Valle para depurar la paridad (node tools/rust/vectoresValle.mjs terreno --mallas)
 rust/cocora-map/tests/data/mallas/
 rust/cocora-map/tests/data/trazas/
+rust/cocora-sim/tests/data/trazas/
 
 # Configuración local de Claude Code: servidores de prueba (con la contraseña de admin) y permisos de cada equipo.
 # Las skills del proyecto (.claude/skills/) sí van a git.

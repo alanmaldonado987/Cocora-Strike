@@ -333,6 +333,16 @@ No cambia el juego. `rust/cocora-map` arma ahora el Gran Malecón entero, igual 
 
 Archivos: `rust/cocora-map/src/malecon/unido/{colocar,mapa,piezas,monte,suelo,listas,secciones}.rs` (nuevos), cambios en `malecon/{moviles,sector,datos}.rs`, `espacial.rs`, `huella.rs` y `unido/{mod,borde}.rs`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaMalecon,vectoresMalecon}.mjs`, `rust/cocora-map/tests/malecon_unido_paridad.rs` (nuevo) y `test/cocoraWasm.test.js`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 30. Migración del servidor a Rust: fase 1e-1
+
+No cambia el juego. Crate nuevo `rust/cocora-sim`: `paso_jugador` mueve a un jugador a pie igual bit a bit que `stepPlayer` de `shared/physics/playerController.js`, en 10.000 pasos por mapa en el Valle, el Malecón, el Pueblo atómico y el Carguero ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1e-1»). Por cada 10.000 pasos tarda 20 ms en Rust frente a 45 ms en Node en el Valle, y 26 ms frente a 134 ms en el Malecón. Los vehículos y la Luna del Río quedan para la 1e-2.
+
+- Suelo, aire, salto, agacharse, cuerpo a tierra, plancha, deslizarse, nadar y salir trepando del río, saltar obstáculos y contenedores, cobertura, caída libre y paracaídas, abatido, arma emplazada, curación y escudo.
+- Las consultas al mapa (`collision.js`, `vault.js`, `cover.js`) pasan por un trait que implementan los cuatro mapas, sin Rapier.
+- Un recorrido con semilla (`tools/rust/recorridoSim.mjs` y su copia `recorrido.rs`) prueba el paso; también como WASM (`sim_huella`).
+
+Archivos: `rust/cocora-sim/` (nuevo), cambios menores en `rust/cocora-map/src/escenarios/{mod,pueblo,carguero}.rs` y `malecon/unido/{suelo,secciones}.rs`, `rust/cocora-wasm/`, `tools/rust/{hornearSim,huellaSim,vectoresSim,recorridoSim}.mjs` (nuevos), `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

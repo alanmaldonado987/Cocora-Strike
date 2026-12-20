@@ -5,7 +5,7 @@
 use cocora_map::contexto::Contexto;
 use cocora_map::escenarios::{Escenario, IdEscenario};
 use cocora_map::estructuras::{construir, secciones};
-use cocora_map::huella::sha_seccion;
+use cocora_map::huella::{sha_lineas, sha_seccion};
 use cocora_map::malecon::sector::Sector;
 use cocora_map::malecon::unido::mapa::MapaUnido;
 use cocora_map::malecon::unido::secciones::ID_MAPA_UNIDO;
@@ -13,6 +13,8 @@ use cocora_map::malecon::IdSector;
 use cocora_map::mapa::Mapa;
 use cocora_map::terreno::Terreno;
 use cocora_math::{noise, Mulberry32};
+use cocora_sim::mapa::MapaJugable;
+use cocora_sim::recorrido::{recorrido, SEMILLA_RECORRIDO};
 use wasm_bindgen::prelude::*;
 
 /// Los `n` primeros valores de `createRNG(seed)`.
@@ -102,6 +104,22 @@ pub fn malecon_sector_huella(seed: f64, map_id: &str) -> String {
         return "{}".to_string();
     };
     json_huella(&shas, &total)
+}
+
+/// Huella del recorrido del movimiento a pie (`recorridoSim` de `tools/rust/recorridoSim.mjs`, semilla
+/// `SEMILLA_RECORRIDO`) en el mapa `generateMap(seed, map_id)`: `{"mapa": sha de las líneas, "pasos": N}`. Con un
+/// `map_id` que no es jugable, `"{}"`.
+#[wasm_bindgen]
+pub fn sim_huella(map_id: &str, seed: f64) -> String {
+    let Some(mut m) = MapaJugable::generar(map_id, seed) else {
+        return "{}".to_string();
+    };
+    let lineas = recorrido(&mut m, SEMILLA_RECORRIDO, false);
+    format!(
+        "{{\"mapa\":\"{}\",\"pasos\":{}}}",
+        sha_lineas(&lineas),
+        lineas.len()
+    )
 }
 
 /// `{ sección: sha256, …, "mapa": hash }`

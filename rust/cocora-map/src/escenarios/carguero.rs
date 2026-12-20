@@ -358,6 +358,10 @@ pub(super) fn generar(seed: f64) -> Escenario {
         suelo: Suelo::Barco,
         doors,
         windows,
+        ventanas: ventanas
+            .iter()
+            .map(|v| (v.id.clone(), v.collider))
+            .collect(),
         datos,
     }
 }

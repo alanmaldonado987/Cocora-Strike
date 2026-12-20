@@ -445,6 +445,7 @@ pub(super) fn generar(seed: f64) -> Escenario {
         suelo: Suelo::Plano(PUEBLO_GROUND_Y),
         doors: Valor::Arreglo(Vec::new()),
         windows: Valor::Arreglo(Vec::new()),
+        ventanas: Vec::new(),
         datos,
     }
 }

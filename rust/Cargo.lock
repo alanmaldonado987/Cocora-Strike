@@ -98,11 +98,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cocora-sim"
+version = "0.1.0"
+dependencies = [
+ "cocora-map",
+ "cocora-math",
+]
+
+[[package]]
 name = "cocora-wasm"
 version = "0.1.0"
 dependencies = [
  "cocora-map",
  "cocora-math",
+ "cocora-sim",
  "wasm-bindgen",
 ]
 

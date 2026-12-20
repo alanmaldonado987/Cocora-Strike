@@ -2,7 +2,7 @@
 # Plan: Claude Doc «Plan de migración del servidor de CocoraStrike a Rust».
 [workspace]
 resolver = "2"
-members = ["cocora-map", "cocora-math", "cocora-rapier-paridad", "cocora-wasm"]
+members = ["cocora-map", "cocora-math", "cocora-rapier-paridad", "cocora-sim", "cocora-wasm"]
 
 [workspace.package]
 edition = "2021"

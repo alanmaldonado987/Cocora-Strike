@@ -4,7 +4,7 @@
 
 use super::contexto::{ContextoSur, ZonaAleta};
 use super::datos::constantes_sur;
-use super::levadizo::{ordenar, MandoLevadizo, Orden};
+use super::levadizo::{ordenar, EstadoLevadizo, MandoLevadizo, Orden};
 use super::trazado::{corrimiento_orilla, franjas, orilla_off, parche_orilla};
 use super::zonas::{botin_bodegas, caseta_levadizo, pose_parqueo, reubicar, Arena};
 use crate::consultas::{bandera as flag, hash_mapa, hx};
@@ -33,7 +33,7 @@ const LIMITES: [[f64; 3]; 9] = [
 ];
 
 /// `PASOS_PUENTE` de `tools/rust/geometriaSur.mjs`: reloj y orden de cada paso de la secuencia del levadizo.
-const PASOS_PUENTE: [(f64, Option<&str>); 42] = [
+pub(crate) const PASOS_PUENTE: [(f64, Option<&str>); 42] = [
     (0.0, None),
     (5.0, Some("raise")),
     (8.0, None),
@@ -77,6 +77,19 @@ const PASOS_PUENTE: [(f64, Option<&str>); 42] = [
     (345.0, Some("lower")),
     (1e9, None),
 ];
+
+/// `lineaEstado(st)` de `tools/rust/geometriaSur.mjs`: fase, ángulo, inicio y fin de la fase, barreras y paso.
+pub(crate) fn linea_estado(st: &EstadoLevadizo) -> String {
+    format!(
+        "{} {} {} {} {} {}",
+        st.fase.texto(),
+        hx(st.angle),
+        hx(st.since),
+        hx(st.ends_at),
+        flag(st.barriers_down),
+        flag(st.passable)
+    )
+}
 
 /// Un punto de botín (`lootSpawns`).
 #[derive(Debug, Clone)]
@@ -433,7 +446,8 @@ impl SueloSur {
         ordenar(&mut self.ctx.mando, reloj, orden)
     }
 
-    /// `updateSouthClock(sec)`, solo el reloj del contexto (las piezas que mueve son de la 1d-2b-2).
+    /// Solo el reloj del contexto. `updateSouthClock(sec)` entero, con las barandas y las piezas móviles, es
+    /// `Sector::mover_reloj`.
     pub fn mover_reloj(&mut self, t: f64) {
         self.ctx.clock = t;
     }
@@ -441,6 +455,11 @@ impl SueloSur {
     /// El contexto de la Zona Sur.
     pub fn contexto(&self) -> &ContextoSur {
         &self.ctx
+    }
+
+    /// `southContext.bascule = createBasculeControl()`
+    pub(crate) fn reiniciar_mando(&mut self) {
+        self.ctx.mando = MandoLevadizo::default();
     }
 
     /// Las secciones de `SECCIONES_SUELO_SUR` (`tools/rust/huellaMalecon.mjs`).
@@ -573,15 +592,10 @@ impl SueloSur {
             self.mover_reloj(t);
             let st = self.ctx.estado_levadizo();
             lineas.push(format!(
-                "puente {} {} = {hizo} {} {} {} {} {} {}",
+                "puente {} {} = {hizo} {}",
                 hx(t),
                 orden.unwrap_or("-"),
-                st.fase.texto(),
-                hx(st.angle),
-                hx(st.since),
-                hx(st.ends_at),
-                flag(st.barriers_down),
-                flag(st.passable)
+                linea_estado(&st)
             ));
             for _ in 0..25 {
                 let cx = u(c.cx - c.deck_half, c.cx + c.deck_half, r());
@@ -596,7 +610,7 @@ impl SueloSur {
                 lineas.push(self.suelo(x, u(-5.0, 5.0, r()), z));
             }
         }
-        self.ctx.mando = MandoLevadizo::default();
+        self.reiniciar_mando();
         self.mover_reloj(0.0);
         lineas
     }

@@ -86,9 +86,9 @@ pub fn escenario_huella_mapa(seed: f64, map_id: &str) -> String {
     json_huella(&shas, &total)
 }
 
-/// Huella de un sector del Gran Malecón (`generateMaleconMap(seed, mapId)` con `malecon_central` o `malecon_norte`), con
-/// la forma de `valle_huella_mapa`: secciones de `seccionesSector` (`tools/rust/huellaMalecon.mjs`), `consultas` y
-/// `mapa`. Con otro `map_id` (también `malecon_sur` y `malecon_rio`, que aún no tienen puerto), `"{}"`.
+/// Huella de un sector del Gran Malecón (`generateMaleconMap(seed, mapId)` con `malecon_central`, `malecon_norte` o
+/// `malecon_sur`), con la forma de `valle_huella_mapa`: secciones de `seccionesSector` (`tools/rust/huellaMalecon.mjs`),
+/// `consultas` y `mapa`. Con otro `map_id` (también `malecon_rio`, que aún no tiene puerto), `"{}"`.
 #[wasm_bindgen]
 pub fn malecon_sector_huella(seed: f64, map_id: &str) -> String {
     let Some(id) = IdSector::desde(map_id) else {

@@ -144,7 +144,7 @@ test('cocora-wasm: los escenarios son iguales a los de generateMap', { skip: !ha
   assert.equal(w.escenario_huella_mapa(7, 'cocora'), '{}', 'un mapId que no es escenario');
 });
 
-test('cocora-wasm: los sectores Central y Norte del Malecón son iguales a los de generateMaleconMap', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+test('cocora-wasm: los sectores Central, Norte y Sur del Malecón son iguales a los de generateMaleconMap', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
   const w = await cargar();
   for (const id of SECTORES) {
     for (const seed of [202699, 4294967295]) {
@@ -164,6 +164,5 @@ test('cocora-wasm: los sectores Central y Norte del Malecón son iguales a los d
       t.diagnostic(`${id} ${seed}: WASM ${msWasm.toFixed(1)} ms (mapa, consultas y huella), JS ${msJs.toFixed(1)} ms (generateMaleconMap)`);
     }
   }
-  assert.equal(w.malecon_sector_huella(7, 'malecon_sur'), '{}', 'la Zona Sur aún no tiene puerto');
   assert.equal(w.malecon_sector_huella(7, 'malecon_rio'), '{}', 'el mapa unido aún no tiene puerto');
 });

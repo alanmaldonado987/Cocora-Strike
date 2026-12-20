@@ -2,9 +2,9 @@
 // Vectores del Gran Malecón para comprobar que rust/cocora-map da exactamente lo mismo que shared/, bit a bit
 // (docs/MIGRACION_RUST.md, «Fase 1d-2a»).
 //
-//   node tools/rust/vectoresMalecon.mjs            generateMaleconMap(seed, id) del Central y del Norte en 5 semillas:
+//   node tools/rust/vectoresMalecon.mjs            generateMaleconMap(seed, id) del Central, el Norte y el Sur en 5 semillas:
 //                                                  huella por sección, SHA de las consultas (consultasSector) y hash del
-//                                                  mapa entero → tests/data/malecon_<central|norte>_<semilla>.txt (en
+//                                                  mapa entero → tests/data/malecon_<central|norte|sur>_<semilla>.txt (en
 //                                                  202699, además cada línea de las consultas); y la geometría común
 //                                                  (perfiles, árboles, muro de la orilla, rueda y carrusel) →
 //                                                  tests/data/malecon_geometria.txt
@@ -12,6 +12,8 @@
 //                                                  SECCIONES_SUELO_SUR y consultasSueloSur →
 //                                                  tests/data/malecon_sur_suelo_<semilla>.txt; y su trazado →
 //                                                  tests/data/malecon_sur_geometria.txt (tools/rust/geometriaSur.mjs)
+//                                                  Piezas de colisión del Sur (fase 1d-2b-2) →
+//                                                  tests/data/malecon_sur_piezas.txt (tools/rust/piezasSur.mjs)
 //   node tools/rust/vectoresMalecon.mjs --detalle  además todas las líneas de la huella de cada sección en
 //                                                  tests/data/trazas/malecon_<sector>_<semilla>.txt (fuera de git), para
 //                                                  que la prueba diga la primera hoja distinta
@@ -36,6 +38,7 @@ import { carouselDeckStrips } from '../../shared/map/maleconMovingColliders.js';
 import { bits, hashMapa, huella, huellaPorSeccion, shaLineas } from './huellaValle.mjs';
 import { consultasSector, consultasSueloSur, SECTORES, seccionesSector, seccionesSueloSur } from './huellaMalecon.mjs';
 import { casosGeometriaSur } from './geometriaSur.mjs';
+import { casosPiezasSur } from './piezasSur.mjs';
 
 const DATOS = fileURLToPath(new URL('../../rust/cocora-map/tests/data/', import.meta.url));
 const ENCABEZADO = `# node ${process.version} v8 ${process.versions.v8} ${process.platform} ${process.arch}`;
@@ -115,6 +118,11 @@ writeFileSync(DATOS + 'malecon_sur_geometria.txt', [ENCABEZADO, ...casosGeometri
 console.log(`malecon_geometria.txt: ${g.length} líneas`);
 
 if (detalle) mkdirSync(DATOS + 'trazas', { recursive: true });
+// Piezas de colisión de la Zona Sur (tools/rust/piezasSur.mjs)
+const piezas = casosPiezasSur();
+writeFileSync(DATOS + 'malecon_sur_piezas.txt', [ENCABEZADO, ...piezas.lineas, ''].join('\n'));
+console.log(`malecon_sur_piezas.txt: ${piezas.lineas.length} líneas`);
+if (detalle) writeFileSync(DATOS + 'trazas/malecon_sur_piezas.txt', piezas.hojas.join('\n') + '\n');
 for (const id of SECTORES) {
   for (const seed of SEMILLAS) {
     const map = generateMaleconMap(seed, id);
@@ -137,7 +145,7 @@ for (const id of SECTORES) {
   }
 }
 
-// Zona Sur sin colisionadores (fase 1d-2b-1): el sector entero (con colisionadores y piezas móviles) es de la 1d-2b-2
+// Zona Sur sin colisionadores (fase 1d-2b-1): suelo, agua y levadizo solos; el sector entero va en el bucle de SECTORES
 for (const seed of SEMILLAS) {
   const map = generateMaleconMap(seed, 'malecon_sur');
   if (map.mapId !== 'malecon_sur') throw new Error(`generateMaleconMap(${seed}, malecon_sur) dio ${map.mapId}`);

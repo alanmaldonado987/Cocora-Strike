@@ -4,7 +4,7 @@
 
 use super::canos::{cano_adentro, centro_cano, media_anchura_cano};
 use super::datos::constantes_sur;
-use super::trazado::{cano_en, distancia_aleta, en_poligono};
+use super::trazado::{cano_en, distancia_aleta, en_poligono, MarcoCalle72};
 use crate::huella::Valor;
 use crate::malecon::corredor::{a_corredor, a_mundo, perfil_cz};
 use crate::malecon::datos::{campo, lista, num, numeros, opcional, texto};
@@ -608,4 +608,34 @@ impl Arena {
         let k = self.construccion;
         cx >= k.cx0 && cx <= k.cx1 && off >= k.off0 && off <= k.off1
     }
+}
+
+/// `isSouthTreeHidden(kind, wx, wz, profile, frame)`: ¿se quita esta palmera (`mangle` falso) o mangle de la Zona Sur?
+/// (cauce, malecón, calzada, Calle 72, Aleta, caños y zona industrial).
+pub fn arbol_oculto_sur(
+    perfil: &[[f64; 2]],
+    marco: &MarcoCalle72,
+    mangle: bool,
+    wx: f64,
+    wz: f64,
+) -> bool {
+    let s = constantes_sur();
+    let (cx, cz) = a_corredor(wx, wz);
+    let r_cz = perfil_cz(perfil, cx);
+    if marco.en_brazo(cx, cz, 1.5) {
+        return true;
+    }
+    if cz < r_cz - 7.0 {
+        return true;
+    }
+    if cz < r_cz + s.bandas.west_walk_outer + 1.0 {
+        return true;
+    }
+    if distancia_aleta(perfil, cx, cz) <= s.aleta.walk_outer_r + 2.0 {
+        return true;
+    }
+    if cano_adentro(cx, cz - r_cz, 3.0).is_some() {
+        return true;
+    }
+    bloqueo_industrial(perfil, cx, cz - r_cz, if mangle { 3.5 } else { 2.0 }, true)
 }

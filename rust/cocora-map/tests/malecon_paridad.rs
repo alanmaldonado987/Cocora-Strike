@@ -131,7 +131,7 @@ fn geometria_igual_que_node() {
             )),
             "corriente" => bits(velocidad_corriente(de_bits(p[1]))),
             "franjas" => bits(franjas_sur(de_bits(p[1])).rail_center),
-            "muro" => bits(muro_cz(id_sector(p[1]), de_bits(p[2]))),
+            "muro" => bits(muro_cz(id_sector(p[1]), de_bits(p[2])).expect("muro")),
             "postes" => lista(&postes_muro(id_sector(p[1]), de_bits(p[2]), de_bits(p[3]))),
             "losa" => lista(&losa_rueda(&ferris)),
             "disco" => lista(&disco_carrusel(
@@ -187,7 +187,9 @@ fn de_node(id: IdSector, seed: f64) -> DeNode {
                 out.sha_consultas = p[2].to_string();
             }
             "mapa" => out.mapa = p[1].to_string(),
-            "consulta" | "limite" | "respawn" | "reloj" => out.consultas.push(l.to_string()),
+            "consulta" | "limite" | "respawn" | "reloj" | "puente" => {
+                out.consultas.push(l.to_string())
+            }
             _ => {}
         }
     }
@@ -280,4 +282,9 @@ fn central_igual_que_node() {
 #[test]
 fn norte_igual_que_node() {
     comparar(IdSector::Norte);
+}
+
+#[test]
+fn sur_igual_que_node() {
+    comparar(IdSector::Sur);
 }

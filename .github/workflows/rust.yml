@@ -56,7 +56,8 @@ jobs:
       # líneas de cada sección para que la prueba diga la primera hoja distinta
       - run: node ../tools/rust/hornearEscenarios.mjs --comprobar
       - run: node ../tools/rust/vectoresEscenarios.mjs --detalle
-      # Y con los sectores Central y Norte del Gran Malecón: datos horneados, geometría común y vectores de cada sector
+      # Y con los tres sectores del Gran Malecón: datos horneados, geometría común, trazado y piezas del Sur, y vectores de
+      # cada sector
       - run: node ../tools/rust/hornearMalecon.mjs --comprobar
       - run: node ../tools/rust/vectoresMalecon.mjs --detalle
       - run: cargo fmt --check

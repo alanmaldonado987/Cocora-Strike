@@ -1,6 +1,6 @@
-//! Gran Malecón (puerto de `shared/map/maleconMap.js` y sus ayudantes): por ahora los sectores Central y Norte, cada
-//! uno como lo arma `generateMaleconMap(seed, id)` (docs/MIGRACION_RUST.md, «Fase 1d-2a»). La Zona Sur y el mapa
-//! unido vienen en la 1d-2b y la 1d-2c.
+//! Gran Malecón (puerto de `shared/map/maleconMap.js` y sus ayudantes): los sectores Central, Norte y Sur, cada uno
+//! como lo arma `generateMaleconMap(seed, id)` (docs/MIGRACION_RUST.md, «Fase 1d-2a» y «Fase 1d-2b»). El mapa unido
+//! viene en la 1d-2c.
 
 pub mod atracciones;
 pub mod corredor;
@@ -10,11 +10,12 @@ pub mod muro;
 pub mod sector;
 pub mod sur;
 
-/// Un sector con puerto (`malecon_central` o `malecon_norte`).
+/// Un sector con puerto (`malecon_central`, `malecon_norte` o `malecon_sur`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdSector {
     Central,
     Norte,
+    Sur,
 }
 
 impl IdSector {
@@ -23,6 +24,7 @@ impl IdSector {
         match self {
             IdSector::Central => "malecon_central",
             IdSector::Norte => "malecon_norte",
+            IdSector::Sur => "malecon_sur",
         }
     }
 
@@ -31,15 +33,17 @@ impl IdSector {
         match self {
             IdSector::Central => "central",
             IdSector::Norte => "north",
+            IdSector::Sur => "south",
         }
     }
 
     /// El sector de un id de mapa (con el alias `malecon` de `sanitizeMapId`); `None` para los que aún no tienen
-    /// puerto (`malecon_sur`, `malecon_rio`) y para los demás mapas.
+    /// puerto (`malecon_rio`) y para los demás mapas.
     pub fn desde(map_id: &str) -> Option<IdSector> {
         match map_id {
             "malecon_central" | "malecon" => Some(IdSector::Central),
             "malecon_norte" => Some(IdSector::Norte),
+            "malecon_sur" => Some(IdSector::Sur),
             _ => None,
         }
     }

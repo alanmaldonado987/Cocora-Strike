@@ -1,6 +1,7 @@
-//! Un sector del Gran Malecón como lo arma `generateMaleconMap(seed, id)` de `shared/map/maleconMap.js`, sin las
-//! ramas de la Zona Sur: colisionadores (barandas, miradores, muro, árboles, rueda, carrusel y destructibles), piezas
-//! móviles, botín, rejillas y las consultas del mapa.
+//! Un sector del Gran Malecón como lo arma `generateMaleconMap(seed, id)` de `shared/map/maleconMap.js`:
+//! colisionadores (barandas, miradores, muro, árboles, rueda, carrusel y destructibles; en la Zona Sur, los de
+//! `sur::colisiones`), piezas móviles, botín, rejillas y las consultas del mapa. En la Zona Sur, el suelo, el agua, el
+//! botín y los lugares salen de [`SueloSur`].
 
 use super::atracciones::{disco_carrusel, levantar, losa_rueda, FERRIS_PLATFORM_TOP};
 use super::corredor::{
@@ -9,6 +10,11 @@ use super::corredor::{
 use super::datos::{datos_malecon, Ferris, SectorDatos};
 use super::moviles::Moviles;
 use super::muro::{muro_cz, postes_muro, RIVER_WALL_BOTTOM, RIVER_WALL_TOP};
+use super::sur::colisiones::{caja_glb_omitida, colisiones_paseo};
+use super::sur::levadizo::Orden;
+use super::sur::suelo::{linea_estado, SueloSur, PASOS_PUENTE};
+use super::sur::trazado::{franjas, MarcoCalle72};
+use super::sur::zonas::arbol_oculto_sur;
 use super::IdSector;
 use crate::consultas::{bandera as flag, hash_mapa, hx};
 use crate::deslizar::deslizar_horizontal;
@@ -185,6 +191,10 @@ pub struct Sector {
     /// Índice en `datos.destructibles` y sus colisionadores.
     destructibles: Vec<(usize, Vec<usize>)>,
     ferris: Option<Ferris>,
+    /// Zona Sur: su suelo, agua, botín y lugares (`None` en Central y Norte).
+    sur: Option<SueloSur>,
+    /// Zona Sur: `basculeColliders`, que solo chocan con el tablero del levadizo abajo.
+    levadizo: Vec<usize>,
     landmarks: Vec<Valor>,
     botin: Vec<Botin>,
     alturas: Vec<f32>,
@@ -216,9 +226,15 @@ impl Sector {
         let datos = match id {
             IdSector::Central => &d.central,
             IdSector::Norte => &d.norte,
+            IdSector::Sur => &d.sur,
         };
         let norte = id == IdSector::Norte;
-        let salt: i32 = if norte { 0x4e4f5254 } else { 0x43454e54 };
+        let es_sur = id == IdSector::Sur;
+        let salt: i32 = match id {
+            IdSector::Norte => 0x4e4f5254,
+            IdSector::Sur => 0x534f5554,
+            IdSector::Central => 0x43454e54,
+        };
         // `((seed || DEFAULT_MAP_SEED) ^ salt) >>> 0`
         let base = if seed == 0.0 || seed.is_nan() {
             d.default_seed
@@ -229,93 +245,102 @@ impl Sector {
         let mut col = IndiceColisiones::nuevo(10.0, 2.0);
         let exclusion = RejillaExclusion::nueva(8.0);
 
-        // 1. Colisiones extra del GLB (sin las piezas mudadas a la plaza del Sur), barrotes y miradores
-        for g in datos.extra.iter().filter(|g| !g.piece) {
-            for c in g.cells.as_chunks::<4>().0 {
-                let (x, z) = (c[0], c[1]);
-                caja(
-                    &mut col,
-                    [x - 0.2, x + 0.2, js::min(c[2], 0.2), c[3], z - 0.2, z + 0.2],
-                    g.walkable,
-                    "malecon_static",
-                    None,
-                );
-            }
-        }
-        let rail = &datos.railings;
-        assert!(
-            !rail.is_empty(),
-            "el sector {} no trae MALECON_RAILINGS: railingBoxPosts no tiene puerto",
-            datos.clave
-        );
-        for p in rail.as_chunks::<2>().0 {
-            let (x, z) = (p[0], p[1]);
-            caja(
-                &mut col,
-                [x - 0.2, x + 0.2, 0.24, 1.47, z - 0.2, z + 0.2],
-                false,
-                "railing",
-                None,
-            );
-        }
         let walk_y = datos.walkable_y;
-        // (la clave de JS es el texto `${kx},${kz}`: −0 y 0 son la misma)
-        let mut celdas: HashSet<(i64, i64)> = HashSet::new();
-        for p in rail.as_chunks::<2>().0 {
-            let (pcx, pcz) = a_corredor(p[0], p[1]);
-            let edge = perfil_cz(&datos.river_edge_profile, pcx);
-            if pcz > edge - 0.3 {
-                continue;
-            }
-            let mut cz = pcz + 0.2;
-            while cz <= edge + 0.6 {
-                let kx = js::round(pcx / 0.6);
-                let kz = js::round(cz / 0.6);
-                if celdas.insert((kx as i64, kz as i64)) {
-                    let (x, z) = a_mundo(kx * 0.6, kz * 0.6);
+        // 1. Colisiones extra del GLB (sin las piezas mudadas a la plaza del Sur), barrotes, miradores y muro de la
+        // orilla. En la Zona Sur, la baranda la pone colisiones_paseo y no hay muro
+        if !es_sur {
+            for g in datos.extra.iter().filter(|g| !g.piece) {
+                for c in g.cells.as_chunks::<4>().0 {
+                    let (x, z) = (c[0], c[1]);
                     caja(
                         &mut col,
-                        [
-                            x - 0.55,
-                            x + 0.55,
-                            walk_y - 0.35,
-                            walk_y,
-                            z - 0.55,
-                            z + 0.55,
-                        ],
-                        true,
-                        "bridge_deck",
+                        [x - 0.2, x + 0.2, js::min(c[2], 0.2), c[3], z - 0.2, z + 0.2],
+                        g.walkable,
+                        "malecon_static",
                         None,
                     );
                 }
-                cz += 0.6;
+            }
+            let rail = &datos.railings;
+            assert!(
+                !rail.is_empty(),
+                "el sector {} no trae MALECON_RAILINGS: railingBoxPosts no tiene puerto",
+                datos.clave
+            );
+            for p in rail.as_chunks::<2>().0 {
+                let (x, z) = (p[0], p[1]);
+                caja(
+                    &mut col,
+                    [x - 0.2, x + 0.2, 0.24, 1.47, z - 0.2, z + 0.2],
+                    false,
+                    "railing",
+                    None,
+                );
+            }
+            // (la clave de JS es el texto `${kx},${kz}`: −0 y 0 son la misma)
+            let mut celdas: HashSet<(i64, i64)> = HashSet::new();
+            for p in rail.as_chunks::<2>().0 {
+                let (pcx, pcz) = a_corredor(p[0], p[1]);
+                let edge = perfil_cz(&datos.river_edge_profile, pcx);
+                if pcz > edge - 0.3 {
+                    continue;
+                }
+                let mut cz = pcz + 0.2;
+                while cz <= edge + 0.6 {
+                    let kx = js::round(pcx / 0.6);
+                    let kz = js::round(cz / 0.6);
+                    if celdas.insert((kx as i64, kz as i64)) {
+                        let (x, z) = a_mundo(kx * 0.6, kz * 0.6);
+                        caja(
+                            &mut col,
+                            [
+                                x - 0.55,
+                                x + 0.55,
+                                walk_y - 0.35,
+                                walk_y,
+                                z - 0.55,
+                                z + 0.55,
+                            ],
+                            true,
+                            "bridge_deck",
+                            None,
+                        );
+                    }
+                    cz += 0.6;
+                }
+            }
+
+            // 1a. Muro de la orilla
+            let (from, to) = if norte {
+                (-175.0, 175.0)
+            } else {
+                (-230.0, 228.0)
+            };
+            let muro = col.nuevo_meta(Meta::Objeto(Valor::objeto([(
+                "riverWall",
+                Valor::Bool(true),
+            )])));
+            for [x, z, r] in postes_muro(id, from, to) {
+                col.agregar_cilindro(
+                    x,
+                    z,
+                    r,
+                    RIVER_WALL_BOTTOM,
+                    RIVER_WALL_TOP,
+                    "malecon_static",
+                    Some(muro),
+                );
             }
         }
 
-        // 1a. Muro de la orilla
-        let (from, to) = if norte {
-            (-175.0, 175.0)
-        } else {
-            (-230.0, 228.0)
-        };
-        let muro = col.nuevo_meta(Meta::Objeto(Valor::objeto([(
-            "riverWall",
-            Valor::Bool(true),
-        )])));
-        for [x, z, r] in postes_muro(id, from, to) {
-            col.agregar_cilindro(
-                x,
-                z,
-                r,
-                RIVER_WALL_BOTTOM,
-                RIVER_WALL_TOP,
-                "malecon_static",
-                Some(muro),
-            );
-        }
-
-        // 1b. Cajas fijas del sector (la cerca de malla del GLB se trepa)
+        // 1b. Cajas fijas del sector (la cerca de malla del GLB se trepa). En la Zona Sur, sin las que reemplaza o tapa
+        // su trazado, y después las del paseo ensanchado
+        let perfil = &datos.road_profile;
+        let c72 = es_sur.then(|| MarcoCalle72::new(perfil));
         for b in &datos.static_boxes {
+            if es_sur && caja_glb_omitida(perfil, b) {
+                continue;
+            }
             let cerca = js::abs(b[2] - 0.24) < 0.02 && js::abs(b[3] - 2.05) < 0.02;
             caja(
                 &mut col,
@@ -330,11 +355,15 @@ impl Sector {
             );
         }
 
-        // 1b-2. Tablero del puente del GLB
+        let levadizo = c72
+            .as_ref()
+            .map_or_else(Vec::new, |m| colisiones_paseo(&mut col, perfil, m));
+
+        // 1b-2. Tablero del puente del GLB (en la Zona Sur, los tableros son de colisiones_paseo)
         if let Some(p) = datos
             .destructibles
             .iter()
-            .find(|d| contiene(&d.name, &["bridge_campina"]))
+            .find(|d| !es_sur && contiene(&d.name, &["bridge_campina"]))
         {
             let (bx, bz) = (p.pivot[0], p.pivot[2]);
             caja(
@@ -373,7 +402,7 @@ impl Sector {
                         Some(m),
                     )
                 };
-                let hidden = arbol_oculto(datos, mangle, x, z);
+                let hidden = arbol_oculto(datos, c72.as_ref(), mangle, x, z);
                 if hidden {
                     col.colisionador_mut(c).enabled = false;
                 }
@@ -430,11 +459,14 @@ impl Sector {
             }
         }
 
-        // 3. Destructibles (los del Central que se mudaron a la plaza del Sur, no)
+        // 3. Destructibles (ni el puente viejo ni las bodegas del Sur, ni los del Central que se mudaron a su plaza)
         let mudados = ["skatepark", "shakira", "soccer", "volleyball", "playground"];
         let mut destructibles = Vec::new();
         for (k, item) in datos.destructibles.iter().enumerate() {
-            if !norte && contiene(&item.name, &mudados) {
+            if es_sur && contiene(&item.name, &["bridge_campina", "warehouse"]) {
+                continue;
+            }
+            if id == IdSector::Central && contiene(&item.name, &mudados) {
                 continue;
             }
             let m = col.nuevo_meta(Meta::Objeto(Valor::objeto([(
@@ -470,34 +502,46 @@ impl Sector {
             destructibles.push((k, cols));
         }
 
-        // 4b. Piezas móviles, en el reloj 0
+        // 4b. Piezas móviles, en el reloj 0: parque y tablero del levadizo (Sur), rueda y carrusel
         let mut moviles = Moviles::default();
+        if es_sur {
+            moviles.agregar_parque(&mut col, perfil);
+            moviles.agregar_hojas_levadizo(&mut col, perfil);
+        }
         if let Some(f) = &ferris {
             moviles.agregar_rueda(&mut col, f);
         }
         if let Some(car) = &datos.carrusel {
             moviles.agregar_carrusel(&mut col, car);
         }
-        moviles.update(&mut col, 0.0);
+        moviles.update(&mut col, 0.0, 0.0);
 
-        // 5. Landmarks (el skatepark y la estatua del Central se mudaron a la plaza del Sur)
-        let landmarks = datos
-            .landmarks
-            .iter()
-            .filter(|l| {
-                let nombre = match l.campo("name") {
-                    Some(Valor::Texto(t)) => t.as_str(),
-                    _ => "",
-                };
-                norte || !contiene(nombre, &["skatepark", "shakira"])
-            })
-            .cloned()
-            .collect();
+        // 5. Landmarks (el skatepark y la estatua del Central se mudaron a la plaza del Sur; los del Sur, de SueloSur)
+        let landmarks = if es_sur {
+            Vec::new()
+        } else {
+            datos
+                .landmarks
+                .iter()
+                .filter(|l| {
+                    let nombre = match l.campo("name") {
+                        Some(Valor::Texto(t)) => t.as_str(),
+                        _ => "",
+                    };
+                    norte || !contiene(nombre, &["skatepark", "shakira"])
+                })
+                .cloned()
+                .collect()
+        };
 
-        // 6. Botín a lo largo del paseo
-        let span_cx = if norte { 145.0 } else { 195.0 };
+        // 6. Botín a lo largo del paseo (el del Sur, de SueloSur)
+        let span_cx = match id {
+            IdSector::Norte => 145.0,
+            IdSector::Central => 195.0,
+            IdSector::Sur => 210.0,
+        };
         let mut botin = Vec::with_capacity(64);
-        for i in 0..64 {
+        for i in 0..if es_sur { 0 } else { 64 } {
             let cx =
                 -span_cx + (f64::from(i) / 63.0) * (span_cx * 2.0) + (rng.next_f64() - 0.5) * 8.0;
             let cz = -18.0 + rng.next_f64() * 26.0;
@@ -525,6 +569,8 @@ impl Sector {
             arboles,
             destructibles,
             ferris,
+            sur: es_sur.then(|| SueloSur::generar(seed)),
+            levadizo,
             landmarks,
             botin,
             alturas: Vec::new(),
@@ -534,7 +580,9 @@ impl Sector {
             river_bed_y: water_y - 2.6,
             span_cx,
         };
-        s.rejillas(d.grid_size);
+        if !es_sur {
+            s.rejillas(d.grid_size);
+        }
         s
     }
 
@@ -575,7 +623,10 @@ impl Sector {
 
     /// `getRiverEdgeCz(cx)`: en Central y Norte, el muro de la orilla más 10 cm.
     pub fn borde_rio(&self, cx: f64) -> f64 {
-        muro_cz(self.id, cx) + 0.1
+        match &self.sur {
+            Some(sur) => sur.borde_rio(cx),
+            None => muro_cz(self.id, cx).expect("Central y Norte tienen muro") + 0.1,
+        }
     }
 
     /// `riverAt(cx, cz, pad)`: JS pregunta `cz >= borde - pad` para decir que no, así que con NaN sí hay río.
@@ -597,6 +648,9 @@ impl Sector {
 
     /// `getTerrainHeightAt(wx, wz)`
     pub fn terreno(&self, wx: f64, wz: f64) -> f64 {
+        if let Some(sur) = &self.sur {
+            return sur.terreno(wx, wz);
+        }
         if self.agua_en(wx, wz, 0.25) {
             self.river_bed_y
         } else {
@@ -647,6 +701,9 @@ impl Sector {
 
     /// `isInWater(wx, wy, wz)`: con `wy` NaN, JS no sale en el primer `if` (`wy > waterY + 0.5`).
     pub fn en_agua(&self, wx: f64, wy: f64, wz: f64) -> bool {
+        if let Some(sur) = &self.sur {
+            return sur.en_agua(wx, wy, wz);
+        }
         if wy > self.water_y + 0.5 {
             return false;
         }
@@ -655,6 +712,9 @@ impl Sector {
 
     /// `getSurfaceAt(wx, wz)`: `None` es `undefined` (`SURFACE.WATER_BED` y `SURFACE.GRASS` no existen).
     pub fn superficie(&self, wx: f64, wz: f64) -> Option<u8> {
+        if let Some(sur) = &self.sur {
+            return sur.superficie(wx, wz);
+        }
         let d = datos_malecon();
         let (_, cz) = a_corredor(wx, wz);
         if self.agua_en(wx, wz, 0.35) {
@@ -675,6 +735,9 @@ impl Sector {
 
     /// `getWaterFlowAt(wx, wz, out)`: la corriente (m/s) en x y z.
     pub fn corriente(&self, wx: f64, wz: f64) -> (f64, f64) {
+        if let Some(sur) = &self.sur {
+            return sur.corriente(wx, wz);
+        }
         if self.agua_en(wx, wz, 0.35) {
             let (cx, cz) = a_corredor(wx, wz);
             let fd = self.flujo();
@@ -691,7 +754,13 @@ impl Sector {
     pub fn respawn_seguro(&mut self, wx: f64, wz: f64) -> (f64, f64, f64) {
         let (cx, _) = a_corredor(wx, wz);
         let clamped = js::max(-self.span_cx, js::min(self.span_cx, cx));
-        let safe_cz = self.borde_rio(clamped) + 9.0;
+        let safe_cz = match &self.sur {
+            // (en el Sur, 4 m tierra adentro de la baranda del malecón ensanchado)
+            Some(_) => {
+                perfil_cz(&self.datos.road_profile, clamped) + franjas(clamped).rail_center + 4.0
+            }
+            None => self.borde_rio(clamped) + 9.0,
+        };
         let rx = js::to_fixed((clamped - safe_cz) * S, 2);
         let rz = js::to_fixed((clamped + safe_cz) * S, 2);
         let (x, z) = deslizar_horizontal(
@@ -714,9 +783,19 @@ impl Sector {
         (x, y, z)
     }
 
-    /// `updateSouthClock(sec)`: pone las piezas móviles en el reloj de atracciones `t`.
+    /// `updateSouthClock(sec)`: pone las piezas móviles en el reloj de atracciones `t`. En la Zona Sur mueve antes el
+    /// levadizo: las `basculeColliders` chocan solo si se puede pasar, y el tablero sube con su ángulo.
     pub fn mover_reloj(&mut self, t: f64) {
-        self.moviles.update(&mut self.colisiones, t);
+        let mut angulo = 0.0;
+        if let Some(sur) = &mut self.sur {
+            sur.mover_reloj(t);
+            let pasable = sur.contexto().levadizo_pasable();
+            for &id in &self.levadizo {
+                self.colisiones.colisionador_mut(id).enabled = pasable;
+            }
+            angulo = sur.contexto().estado_levadizo().angle;
+        }
+        self.moviles.update(&mut self.colisiones, t, angulo);
     }
 
     fn valor_arbol(&self, id: usize, a: &Arbol) -> Valor {
@@ -861,6 +940,16 @@ impl Sector {
             ("BLOCK".into(), d.block().clone()),
         ];
         out.extend(VACIAS.iter().map(|k| (k.to_string(), vacio())));
+        // Zona Sur: rejillas, lugares, botín, vehículos, contexto y caseta del levadizo
+        if let Some(sur) = &self.sur {
+            for (k, v) in sur.secciones() {
+                let par = out
+                    .iter_mut()
+                    .find(|(c, _)| *c == k)
+                    .expect("SueloSur trae una sección que el sector no tiene");
+                par.1 = v;
+            }
+        }
         out
     }
 
@@ -890,7 +979,8 @@ impl Sector {
         )
     }
 
-    /// Las consultas de `consultasSector`, con los mismos puntos. Mueven el reloj: al final queda en 0.
+    /// Las consultas de `consultasSector`, con los mismos puntos; en la Zona Sur, además la secuencia `puente` del
+    /// levadizo. Mueven el reloj (y el mando del levadizo): al final quedan en su estado inicial.
     pub fn consultas(&mut self) -> Vec<String> {
         let mut rng = Mulberry32::new(20261226);
         let mut r = move || rng.next_f64();
@@ -984,6 +1074,36 @@ impl Sector {
                 sha_lineas(&huella(&v, "movingColliders"))
             ));
         }
+        if self.sur.is_some() {
+            for (t, orden) in PASOS_PUENTE {
+                let hizo = match orden {
+                    Some(o) => {
+                        let o = Orden::desde_texto(o).expect("orden del levadizo");
+                        let sur = self.sur.as_mut().expect("Zona Sur");
+                        flag(sur.ordenar_levadizo(t, o))
+                    }
+                    None => "-",
+                };
+                self.mover_reloj(t);
+                let sur = self.sur.as_ref().expect("Zona Sur");
+                let estado = linea_estado(&sur.contexto().estado_levadizo());
+                let v = self.moviles.valor(&self.colisiones);
+                let moviles = sha_lineas(&huella(&v, "movingColliders"));
+                let encendidos: String = self
+                    .colisiones
+                    .todos()
+                    .iter()
+                    .map(|c| if c.enabled { '1' } else { '0' })
+                    .collect();
+                lineas.push(format!(
+                    "puente {} {} = {hizo} {estado} {moviles} {}",
+                    hx(t),
+                    orden.unwrap_or("-"),
+                    sha_lineas(&[encendidos])
+                ));
+            }
+            self.sur.as_mut().expect("Zona Sur").reiniciar_mando();
+        }
         self.mover_reloj(0.0);
         lineas
     }
@@ -1018,9 +1138,22 @@ pub(crate) fn alturas_de_superficie(water_y: f64) -> Valor {
     Valor::Objeto(pares)
 }
 
-/// `maleconTreeHidden(sectorData, kind, x, z)` fuera de la Zona Sur: sobre una calle de enlace o dentro de un
-/// edificio sin árboles (`TREE_FREE_RE`, que distingue mayúsculas).
-fn arbol_oculto(datos: &SectorDatos, mangle: bool, x: f64, z: f64) -> bool {
+/// `maleconTreeHidden(sectorData, kind, x, z, c72)`: en la Zona Sur (con su marco de la Calle 72), lo que tapa su
+/// trazado; en Central y Norte, sobre una calle de enlace; y dentro de un edificio sin árboles (`TREE_FREE_RE`, que
+/// distingue mayúsculas), salvo las bodegas del Sur.
+fn arbol_oculto(
+    datos: &SectorDatos,
+    c72: Option<&MarcoCalle72>,
+    mangle: bool,
+    x: f64,
+    z: f64,
+) -> bool {
+    let sur = c72.is_some();
+    if let Some(m) = c72 {
+        if arbol_oculto_sur(&datos.road_profile, m, mangle, x, z) {
+            return true;
+        }
+    }
     if en_calle_de_enlace(&datos.clave, x, z, if mangle { 1.8 } else { 0.9 }) {
         return true;
     }
@@ -1036,6 +1169,7 @@ fn arbol_oculto(datos: &SectorDatos, mangle: bool, x: f64, z: f64) -> bool {
         .destructibles
         .iter()
         .filter(|d| libres.iter().any(|p| d.name.contains(p)))
+        .filter(|d| !(sur && d.name.contains("warehouse")))
         .any(|d| {
             let r = 0.36 * js::max(d.size[0], d.size[2]) + if mangle { 1.5 } else { 0.8 };
             js::hypot(&[x - d.pivot[0], z - d.pivot[2]]) < r

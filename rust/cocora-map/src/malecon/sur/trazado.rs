@@ -133,7 +133,7 @@ pub fn baranda_rio(cx: f64, margen: f64) -> bool {
 }
 
 /// Caja `[cx0, cx1, off0, off1]` de un polígono, como `_polyBox` de JS.
-fn caja(p: &[[f64; 2]]) -> [f64; 4] {
+pub(crate) fn caja(p: &[[f64; 2]]) -> [f64; 4] {
     let mut b = [
         f64::INFINITY,
         f64::NEG_INFINITY,
@@ -176,7 +176,7 @@ pub(crate) fn en_poligono(p: &[[f64; 2]], b: &[f64; 4], cx: f64, off: f64) -> bo
 }
 
 /// Cajas de `mid`, `patch` y `plaza` de la orilla.
-fn cajas_orilla() -> &'static [[f64; 4]; 3] {
+pub(crate) fn cajas_orilla() -> &'static [[f64; 4]; 3] {
     static C: OnceLock<[[f64; 4]; 3]> = OnceLock::new();
     C.get_or_init(|| {
         let o = &constantes_sur().orilla;

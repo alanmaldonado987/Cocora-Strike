@@ -81,28 +81,30 @@ fn linea() -> &'static Linea {
     })
 }
 
-/// `NORTH_IN_CENTRAL` del sector (`frameOf`).
-fn marco(sector: IdSector) -> (f64, f64) {
+/// `NORTH_IN_CENTRAL` del sector (`frameOf`); `None` en la Zona Sur, que no tiene muro.
+fn marco(sector: IdSector) -> Option<(f64, f64)> {
     match sector {
-        IdSector::Norte => (NORTE_DCX, NORTE_DCZ),
-        IdSector::Central => (0.0, 0.0),
+        IdSector::Norte => Some((NORTE_DCX, NORTE_DCZ)),
+        IdSector::Central => Some((0.0, 0.0)),
+        IdSector::Sur => None,
     }
 }
 
-/// `riverWallCz(sectorKey, cx)`: el `cz` del borde del muro (lado río) en el marco del sector.
-pub fn muro_cz(sector: IdSector, cx: f64) -> f64 {
-    let (dcx, dcz) = marco(sector);
+/// `riverWallCz(sectorKey, cx)`: el `cz` del borde del muro (lado río) en el marco del sector; `None` (`null`) en la
+/// Zona Sur.
+pub fn muro_cz(sector: IdSector, cx: f64) -> Option<f64> {
+    let (dcx, dcz) = marco(sector)?;
     let Linea { cx0, cz } = linea();
     let u = js::max(
         0.0,
         js::min(cz.len() as f64 - 1.001, (cx + dcx - cx0) / STEP),
     );
     if u.is_nan() {
-        return f64::NAN;
+        return Some(f64::NAN);
     }
     let i = js::floor(u);
     let k = i as usize;
-    cz[k] + (cz[k + 1] - cz[k]) * (u - i) - dcz
+    Some(cz[k] + (cz[k + 1] - cz[k]) * (u - i) - dcz)
 }
 
 /// `riverWallPolyline(sectorKey, from, to)`: la línea del muro simplificada (Douglas-Peucker a 3 cm).
@@ -112,7 +114,7 @@ fn polilinea(sector: IdSector, from: f64, to: f64) -> Vec<[f64; 2]> {
     let mut i = 0.0;
     while i <= n {
         let cx = from + ((to - from) * i) / n;
-        raw.push([cx, muro_cz(sector, cx)]);
+        raw.push([cx, muro_cz(sector, cx).unwrap_or(f64::NAN)]);
         i += 1.0;
     }
     let mut keep = vec![false; raw.len()];
@@ -147,8 +149,12 @@ fn polilinea(sector: IdSector, from: f64, to: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 
-/// `riverWallPosts(sectorKey, from, to)`: postes `[x, z, r]` (mundo del sector) cada 0,3 m a lo largo del muro.
+/// `riverWallPosts(sectorKey, from, to)`: postes `[x, z, r]` (mundo del sector) cada 0,3 m a lo largo del muro. La Zona
+/// Sur no tiene muro: ninguno (JS no la llama).
 pub fn postes_muro(sector: IdSector, from: f64, to: f64) -> Vec<[f64; 3]> {
+    if marco(sector).is_none() {
+        return Vec::new();
+    }
     let line = polilinea(sector, from, to);
     let r = RIVER_WALL_THICK / 2.0;
     let mut out = Vec::new();

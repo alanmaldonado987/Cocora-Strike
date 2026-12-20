@@ -23,7 +23,7 @@ import { bits, huella, shaLineas } from './huellaValle.mjs';
 import { lineaEstado, PASOS_PUENTE } from './geometriaSur.mjs';
 
 /** Los sectores con puerto en Rust (la Zona Sur es la 1d-2b; el mapa unido, la 1d-2c). */
-export const SECTORES = Object.freeze(['malecon_central', 'malecon_norte']);
+export const SECTORES = Object.freeze(['malecon_central', 'malecon_norte', 'malecon_sur']);
 
 /**
  * Los datos horneados en rust/cocora-map/datos/malecon.bin, como los ve la huella.
@@ -150,8 +150,9 @@ const RELOJES = Object.freeze([0, 0.05, 1, 2.5, 10, 33.3, 60, 125.75, 600, 3599.
 /**
  * Respuestas de las consultas de un sector (rust/cocora-map/src/malecon/sector.rs, `Sector::consultas`, genera los
  * mismos puntos): 50 en el centro exacto de colisionadores al azar, 2.950 cerca de colisionadores, en la franja del
- * paseo y en todo el marco, 9 en puntos no finitos, 200 de getSafePromenadeRespawn y 40 del reloj de atracciones. Mueve el reloj: después
- * de ellas el mapa queda en el reloj 0.
+ * paseo y en todo el marco, 9 en puntos no finitos, 200 de getSafePromenadeRespawn y 40 del reloj de atracciones. En la Zona
+ * Sur sigue la secuencia `puente` del levadizo: tras cada paso, el sha de las piezas móviles y el de qué colisionadores están
+ * encendidos. Mueve el reloj: después de ellas el mapa queda en el reloj 0 (y el levadizo con su mando nuevo).
  * @param {any} map
  * @returns {string[]}
  */
@@ -233,6 +234,17 @@ export function consultasSector(map) {
   for (const t of tiempos) {
     map.updateSouthClock(t);
     lineas.push(`reloj ${bits(t)} = ${shaLineas(huella(seccionMoviles(map), 'movingColliders'))}`);
+  }
+  const ctx = map.southContext;
+  if (ctx) {
+    for (const [t, orden] of PASOS_PUENTE) {
+      const hizo = orden ? flag(commandBascule(ctx.bascule, t, orden)) : '-';
+      map.updateSouthClock(t);
+      const moviles = shaLineas(huella(seccionMoviles(map), 'movingColliders'));
+      const encendidos = shaLineas([cols.map((c) => (c.enabled === false ? '0' : '1')).join('')]);
+      lineas.push(`puente ${bits(t)} ${orden ?? '-'} = ${hizo} ${lineaEstado(ctx.basculeState())} ${moviles} ${encendidos}`);
+    }
+    ctx.bascule = createBasculeControl();
   }
   map.updateSouthClock(0);
   return lineas;

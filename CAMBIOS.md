@@ -299,6 +299,19 @@ No cambia el juego. `rust/cocora-map` arma ahora el trazado y el suelo de la Zon
 
 Archivos: `rust/cocora-map/src/malecon/sur/` (nuevo), cambios pequeños en `malecon/{corredor,datos,mod,sector}.rs`, `datos/malecon.bin` generado, `tools/rust/{huellaMalecon,vectoresMalecon,geometriaSur}.mjs` y `rust/cocora-map/tests/malecon_sur_paridad.rs`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`.
 
+## 27. Migración del servidor a Rust: fase 1d-2b-2
+
+No cambia el juego. `rust/cocora-map` arma ahora la Zona Sur entera del Gran Malecón, igual bit a bit a `generateMaleconMap(seed, 'malecon_sur')` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2b-2»). Con esto los tres sectores tienen puerto; sigue el mapa unido (1d-2c).
+
+- Colisionadores del paseo, los puentes, el levadizo, la Aleta, la zona industrial, la plaza y el lado ciudad, en el mismo orden que JS.
+- Piezas móviles del parque (carros chocones, sillas voladoras y barco) y tablero levantado del levadizo.
+- El reloj de atracciones apaga la baranda del tablero con el puente arriba, como `updateSouthClock`.
+- En cinco semillas son iguales las 43 secciones, las 3.291 consultas (con 42 pasos del levadizo) y el hash del mapa, con 20.811 colisionadores.
+- `malecon_sector_huella` del WASM acepta `malecon_sur`.
+- Rust arma el Sur en 29 ms; Node, en 337 ms.
+
+Archivos: `rust/cocora-map/src/malecon/sur/{paseo,industria,ciudad,parque,colisiones}.rs` (nuevos), cambios en `malecon/{mod,moviles,muro,sector}.rs` y `sur/{mod,suelo,trazado,zonas}.rs`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaMalecon,vectoresMalecon,piezasSur}.mjs`, `rust/cocora-map/tests/malecon_sur_piezas.rs`, `malecon_paridad.rs` y `test/cocoraWasm.test.js`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

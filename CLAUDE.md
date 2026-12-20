@@ -26,6 +26,8 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 | Revisar todo | `npm run check` (lint, tipos y pruebas; tarda varios minutos) |
 | Una prueba | `node --test test/maleconMap.test.js` |
 | Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub) |
+| Capturas de los 20 personajes por postura | `node tools/capture_personajes.mjs capturas/personajes [--ids novia] [--poses sprint] [--calidad alta]` |
+| Medir un `.glb` de personaje exportado de Blender | `node tools/blender/medir.mjs <archivo.glb> <id> --base <referencia.glb>` (Blender 4.5 no lee los `.glb` comprimidos: `tools/blender/convertir.mjs abrir`) |
 
 En la URL, `?debug` expone `window.__cocoro` y `?sinrecorte` apaga el recorte del Malecón para comparar FPS. En Práctica, `º` o `F2` abre la consola: `ir levadizo`, `carro tesla`.
 

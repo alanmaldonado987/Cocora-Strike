@@ -34,6 +34,9 @@ import { readRestPose, retargetClipsToBody, neutralPoseFor } from './clipRetarge
 import { normalizeBodyForAnim, UNUSED_CLIPS } from './rigProfile.js';
 import { HEAD_END_GAME_M } from './rigRegistry.js';
 import { palmCenter } from './palmMeasure.js';
+import { createSpringBones } from './secondaryBones.js';
+import { addCharacterOutline } from './charOutline.js';
+import { readQualityPreset } from '../core/quality.js';
 import { torsoAdditiveClip, hitReactionClipName } from './hitReaction.js';
 import { prepareParkourClips, mirrorClip, DOOR_OPEN_UPPER_CLIP, VAULT_CLIP_CLEAR, PARKOUR_CLIP_DURATION, PARKOUR_CLIPS, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
 import { parseEmoteField, EMOTES } from '/shared/emotes.js';
@@ -953,6 +956,7 @@ export function createSoldierAvatar(
   // Material propio por avatar (opacidad de cámara cercana y destello de daño) con la textura compartida y un
   // tinte leve del color del jugador para distinguir a cada uno
   const tint = new THREE.Color(0xffffff).lerp(new THREE.Color(accentHex), 0.22);
+  if (tpl.rigOverride?.colorScale) tint.multiplyScalar(tpl.rigOverride.colorScale); // ropa casi blanca: rigRegistry.js
   const mats = [];
   const bones = new Map();
   const bindPose = [];
@@ -978,6 +982,15 @@ export function createSoldierAvatar(
       mats.push(o.material);
     }
   });
+  // Borde de silueta (calidad alta, WebGL): una copia de la malla con las caras al revés (charOutline.js). El avatar propio no lo lleva
+  // (su material se funde al acercar la cámara)
+  if (!isLocal && readQualityPreset().outline) {
+    const skins = [];
+    body.traverse((o) => { if (o.isSkinnedMesh) skins.push(o); });
+    for (const m of skins) addCharacterOutline(m);
+  }
+  // Huesos colgantes de falda (Skirt_*): un resorte los mueve; null en los cuerpos que no los tienen
+  const springs = createSpringBones(bones);
   // Manos de cinco dedos (guantes) en lugar de la manopla, con el mismo agarre que en primera persona
   const gloves = attachFingerHands(bones, body);
   if (gloves) {
@@ -1859,6 +1872,9 @@ export function createSoldierAvatar(
     }
     // El asiento propio (sillín, borde del cojín) hasta que se termina de levantar
     if (!st.driveActive && st.sitBlend < 0.01) st.seatGeom = null;
+
+    // 9) Falda: los huesos colgantes siguen al cuerpo ya posado, con retraso (secondaryBones.js)
+    springs?.step(dt);
   }
 
   /**

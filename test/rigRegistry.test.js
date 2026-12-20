@@ -69,3 +69,9 @@ test('GLB: neblina y pibe ≤ 25 000 triángulos y los uniformes sin clips suelt
     assert.equal(doc.getRoot().listAnimations().length, 0, `${v.id}: clips sueltos`);
   }
 });
+
+test('rigRegistry: la Novia oscurece su color (el toon quema el blanco) y ningún otro lo toca', () => {
+  const c = rigOverrideFor('characters/character_novia.glb').colorScale;
+  assert.ok(c > 0.3 && c < 1, `colorScale ${c}`);
+  for (const v of CHARACTER_VARIANTS) if (v.id !== 'novia') assert.equal(rigOverrideFor(v.file).colorScale, undefined, v.id);
+});

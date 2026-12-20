@@ -15,19 +15,22 @@
 //  - handMount    [x, y, z] empuñadura en el espacio del hueso de la mano derecha; sustituye a la palma medida
 //  - bodyOffsetZ  desplazamiento del cuerpo en z (m; negativo = hacia atrás) para recentrar la cadera sobre la raíz del
 //                 avatar: la diferencia de la cadera con la del soldado base (soldierAvatar.js, al crear el avatar)
+//  - colorScale   factor (0-1) que oscurece el color del cuerpo (se multiplica por la textura): con una ropa casi blanca (la Novia) el sombreado
+//                 toon del juego la quema y se ve como una silueta lisa sin pliegues
 //  - reachScale   factor de lo que la clavícula de apoyo se adelanta hacia el guardamanos (SUPPORT_PROTRACT): con brazos
 //                 cortos la mano de apoyo llega más adelante (soldierAvatar.js, paso 5 de animate)
 
-/** @typedef {{ heightFrom?: 'head_end' | 'box', scaleOverride?: number, family?: 'T' | 'A', fingers?: boolean, hipsRest?: [number, number, number], handMount?: [number, number, number], bodyOffsetZ?: number, reachScale?: number }} RigOverride */
+/** @typedef {{ heightFrom?: 'head_end' | 'box', scaleOverride?: number, family?: 'T' | 'A', fingers?: boolean, hipsRest?: [number, number, number], handMount?: [number, number, number], bodyOffsetZ?: number, reachScale?: number, colorScale?: number }} RigOverride */
 
 const RS = 1.6;
+const COLOR_NOVIA = 0.5;
 
 /** @type {Readonly<Record<string, Readonly<RigOverride>>>} */
 export const RIG_OVERRIDES = Object.freeze({
   // La Garra: esqueleto de 24 huesos, sin dedos (rigProfile ya lo detecta; se deja dicho aquí para que no dependa de ello)
   'characters/character_garra.glb': Object.freeze({ fingers: false }),
   // Cadera adelantada respecto al soldado base (cm medidos: novia 17,9, montana 16,4, guerrillero 13,7, maga 11,3)
-  'characters/character_novia.glb': Object.freeze({ bodyOffsetZ: -0.179 }),
+  'characters/character_novia.glb': Object.freeze({ bodyOffsetZ: -0.179, colorScale: COLOR_NOVIA }),
   'characters/soldier_montana.glb': Object.freeze({ bodyOffsetZ: -0.164 }),
   'characters/character_guerrillero.glb': Object.freeze({ bodyOffsetZ: -0.137, reachScale: RS }),
   'characters/character_maga.glb': Object.freeze({ bodyOffsetZ: -0.113, reachScale: RS }),

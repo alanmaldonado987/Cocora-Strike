@@ -152,25 +152,25 @@ impl Lector<'_> {
                 Valor::Arreglo((0..n).map(|_| Valor::Num(self.f64())).collect())
             }
             t => panic!(
-                "estructuras.bin: tipo {t} desconocido en el byte {}",
+                "datos horneados: tipo {t} desconocido en el byte {}",
                 self.i - 1
             ),
         }
     }
 }
 
-fn leer(bin: &[u8]) -> Valor {
+pub(crate) fn leer(bin: &[u8]) -> Valor {
     assert_eq!(
         &bin[..CABECERA.len()],
         CABECERA,
-        "estructuras.bin: cabecera"
+        "datos horneados: cabecera"
     );
     let mut l = Lector {
         b: bin,
         i: CABECERA.len(),
     };
     let v = l.valor();
-    assert_eq!(l.i, bin.len(), "estructuras.bin: sobran bytes");
+    assert_eq!(l.i, bin.len(), "datos horneados: sobran bytes");
     v
 }
 

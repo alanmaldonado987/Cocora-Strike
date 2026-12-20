@@ -12,6 +12,7 @@ on:
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
+            'shared/map/malecon*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
@@ -23,6 +24,7 @@ on:
             'shared/map/mapRegistry.js', 'shared/maps.js', 'shared/physics/collision.js', 'shared/sights.js',
             'shared/suppressor.js',
             'shared/map/scenarios/**', 'shared/map/containers.js',
+            'shared/map/malecon*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             '.gitattributes', '.github/workflows/rust.yml']
 
 jobs:
@@ -54,6 +56,9 @@ jobs:
       # líneas de cada sección para que la prueba diga la primera hoja distinta
       - run: node ../tools/rust/hornearEscenarios.mjs --comprobar
       - run: node ../tools/rust/vectoresEscenarios.mjs --detalle
+      # Y con los sectores Central y Norte del Gran Malecón: datos horneados, geometría común y vectores de cada sector
+      - run: node ../tools/rust/hornearMalecon.mjs --comprobar
+      - run: node ../tools/rust/vectoresMalecon.mjs --detalle
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

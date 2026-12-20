@@ -6,7 +6,7 @@ use crate::deslizar::deslizar_horizontal;
 use crate::espacial::{Forma, IndiceColisiones, RejillaExclusion};
 use crate::huella::{sha_lineas, sha_seccion, Valor};
 use crate::rio::water_profile_at;
-use crate::valle_datos::{BLOCK_AIR, BLOCK_WATER, WATER_LEVEL};
+use crate::valle_datos::{BLOCK_AIR, BLOCK_WATER, WATER_LEVEL, WORLD_HALF};
 use cocora_math::grid::grid_to_world;
 use cocora_math::js;
 use std::collections::BTreeMap;
@@ -77,7 +77,7 @@ pub trait ConsultasMapa {
 
     /// `findSafeLootPlacement`: `(x, y, z, onFlatStructure)`.
     fn botin_seguro(&mut self, wx: f64, wy_hint: f64, wz: f64) -> (f64, f64, f64, bool) {
-        let (x, z) = deslizar_horizontal(self.colisiones(), wx, wy_hint, wz, 0.55, 1.0);
+        let (x, z) = deslizar_horizontal(self.colisiones(), WORLD_HALF, wx, wy_hint, wz, 0.55, 1.0);
         let surf_y = self.piso_bajo(x, wy_hint + 0.9, z);
         (x, surf_y, z, surf_y > self.terreno(x, z) + 0.03)
     }

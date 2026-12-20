@@ -2,7 +2,6 @@
 //! `findSafeLootPlacement` del mapa. El resto de `collision.js` (movimiento) es de la fase 1e.
 
 use crate::espacial::{Forma, IndiceColisiones};
-use crate::valle_datos::WORLD_HALF;
 use cocora_math::js;
 
 /// Altura (sobre los pies) hasta la que una caja transitable deja de bloquear en horizontal (`WALKABLE_SKIP_HEIGHT`,
@@ -14,17 +13,19 @@ const ERA_PROXY_SKIP_HEIGHT: f64 = 0.45;
 /// Margen de consulta de las cajas finas (`FINE_SLIDE_MARGIN`): lo que el punto puede moverse en las 3 pasadas.
 const FINE_SLIDE_MARGIN: f64 = 1.2;
 
-/// `resolveSlidingHorizontal({ colliders }, x, y, z, radius, height)`: empuja (x, z) fuera de las cajas y cilindros
-/// cercanos, en 3 pasadas sobre una sola consulta y en el orden de `queryNear`. `y` son los pies.
+/// `resolveSlidingHorizontal({ colliders, worldHalf }, x, y, z, radius, height)`: empuja (x, z) fuera de las cajas y cilindros
+/// cercanos, en 3 pasadas sobre una sola consulta y en el orden de `queryNear`. `y` son los pies; `world_half` es
+/// `map.worldHalf ?? WORLD_HALF`.
 pub fn deslizar_horizontal(
     idx: &mut IndiceColisiones,
+    world_half: f64,
     x: f64,
     y: f64,
     z: f64,
     radius: f64,
     height: f64,
 ) -> (f64, f64) {
-    let limit = WORLD_HALF - 2.2;
+    let limit = world_half - 2.2;
     let mut rx = js::max(-limit, js::min(limit, x));
     let mut rz = js::max(-limit, js::min(limit, z));
 

@@ -271,6 +271,20 @@ No cambia el juego. En `.claude/skills/` quedan seis skills para que los Claude 
 
 `.claude/` entra a git salvo `launch.json` (tiene la contraseña de admin de pruebas) y `settings.local.json`, que quedan en `.gitignore`. `CLAUDE.md` dice cuándo usar cada skill.
 
+## 25. Migración del servidor a Rust: fase 1d-2a
+
+No cambia el juego. `rust/cocora-map` arma ahora los sectores Central y Norte del Gran Malecón, iguales bit a bit a los de `generateMaleconMap` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2a»). El Malecón se partió en tres: siguen la Zona Sur (1d-2b) y el mapa unido (1d-2c).
+
+- Los datos del Malecón se hornean a `rust/cocora-map/datos/malecon.bin` con `node tools/rust/hornearMalecon.mjs`.
+- Central y Norte: barandas, miradores, muro de la orilla, palmeras y mangles, destructibles, Luna del Río, carrusel, botín, rejillas y las consultas propias del Malecón.
+- El reloj de atracciones mueve las cabinas y los caballos igual que en JS.
+- En cinco semillas son iguales las 43 secciones y 3.249 respuestas de las consultas, y con ellas el hash del mapa.
+- `deslizar_horizontal` recibe ahora el `worldHalf` del mapa (el Valle pasa el suyo).
+- Rust arma cada sector en 2,3 ms; Node, en 8 a 9 ms.
+- El CI vigila también `shared/map/malecon*.js`, `ferrisRide.js` y `shared/fruitTrees.js`.
+
+Archivos: `rust/cocora-map/` (`src/malecon/`, `datos/malecon.bin` generado, y cambios pequeños en `datos.rs`, `deslizar.rs`, `consultas.rs`, `espacial.rs` y `lib.rs`), `rust/cocora-wasm/src/lib.rs` (`malecon_sector_huella`), `tools/rust/{huellaMalecon,hornearMalecon,vectoresMalecon}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

@@ -12,7 +12,7 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 | Crate | Qué es |
 |---|---|
 | `cocora-math` | `cocora_math::js`: las funciones de `Math` y de `shared/detMath.js` con los resultados de V8; `Mulberry32` (`createRNG`); ruido |
-| `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado) y escenarios (`src/escenarios/`) |
+| `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado), escenarios (`src/escenarios/`) y Malecón Central y Norte (`src/malecon/`) |
 | `cocora-wasm` | Esas funciones como WASM para Node (`npm run wasm` → `shared/wasm/`, que no va a git) |
 | `cocora-rapier-paridad` | Comprueba que Rapier nativo dé los mismos rayos que el WASM del juego |
 
@@ -44,9 +44,10 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 La tabla de `CLAUDE.md` dice qué herramienta corre cada área. En resumen:
 
 ```bash
-node tools/rust/hornearValle.mjs           # o hornearEscenarios.mjs, si cambiaron datos
+node tools/rust/hornearValle.mjs           # o hornearEscenarios.mjs / hornearMalecon.mjs, si cambiaron datos
 node tools/rust/vectoresValle.mjs <modos> --traza
 node tools/rust/vectoresEscenarios.mjs --detalle
+node tools/rust/vectoresMalecon.mjs --detalle
 cargo test --manifest-path rust/Cargo.toml
 ```
 

@@ -18,6 +18,7 @@ pub mod espacial;
 pub mod estructuras;
 pub mod formas;
 pub mod huella;
+pub mod malecon;
 pub mod mapa;
 pub mod props;
 pub mod rio;

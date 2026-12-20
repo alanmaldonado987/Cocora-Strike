@@ -197,6 +197,12 @@ impl IndiceColisiones {
         &self.todos[id]
     }
 
+    /// Para cambiar un colisionador ya registrado (`enabled` o la forma de una pieza que se mueve). Como en JS, no lo
+    /// cambia de celda: `cerca` lo sigue encontrando donde se registró.
+    pub fn colisionador_mut(&mut self, id: usize) -> &mut Colisionador {
+        &mut self.todos[id]
+    }
+
     fn alta(&mut self, c: Colisionador) -> usize {
         self.todos.push(c);
         self.stamps.push(0);

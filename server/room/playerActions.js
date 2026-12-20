@@ -519,7 +519,11 @@ export const playerActionsMethods = {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
     if (p.weapons[weaponId] && p.weapons[weaponId].unlocked) {
-      if (p.equipped !== weaponId) p.equippedAt = Date.now(); // el detonador exige el C4 en mano un momento
+      if (p.equipped !== weaponId) {
+        p.equippedAt = Date.now(); // el detonador exige el C4 en mano un momento
+        // Sacar el arma: no dispara hasta pasado su drawMs (sin cambio-y-disparo instantáneo; combat.js)
+        p.weaponReadyAt = p.equippedAt + (WEAPONS[weaponId]?.drawMs || 0);
+      }
       p.equipped = weaponId;
       p.reloadingUntil = 0;
       p.reloadWeapon = null;

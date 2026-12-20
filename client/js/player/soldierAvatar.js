@@ -944,6 +944,9 @@ export function createSoldierAvatar(
   flight.position.y = FLIGHT_PIVOT_Y;
   const bodyBaseY = tpl.offsetY - FLIGHT_PIVOT_Y;
   body.position.y = bodyBaseY;
+  // Cadera adelantada o atrasada del .glb respecto a la raíz (rigRegistry.js: bodyOffsetZ, m)
+  const bodyOffsetZ = tpl.rigOverride?.bodyOffsetZ ?? 0;
+  body.position.z = bodyOffsetZ;
   flight.add(body);
   root.add(flight);
 
@@ -1417,7 +1420,7 @@ export function createSoldierAvatar(
     // Reanimar desde lejos: el cuerpo de rodillas se acerca al compañero (solo a la vista, REVIVE_SHIFT_MAX)
     stepReviveShift(dt);
     body.position.x = st.reviveShiftX + _gunnerShift.x;
-    body.position.z = st.reviveShiftZ + _gunnerShift.z;
+    body.position.z = st.reviveShiftZ + _gunnerShift.z + bodyOffsetZ;
     // Reanimar: el cuerpo de rodillas gira, suave, hacia el compañero caído (su pecho delante de la cadera)
     const yawGoal = reviveYawGoal();
     st.reviveYaw += Math.atan2(Math.sin(yawGoal - st.reviveYaw), Math.cos(yawGoal - st.reviveYaw)) * Math.min(1, dt * REVIVE_TURN_RATE);
@@ -1776,7 +1779,7 @@ export function createSoldierAvatar(
         // El hombro de apoyo se adelanta (gira la clavícula) hacia el punto medido antes de retrocederlo: la mano queda
         // más adelante en el guardamanos, y en la bomba de la escopeta
         tpSupportTarget(sup, weapon, _pA, null, 0, _target);
-        protractToReach(bones, 'Left', leftHand, _target, SUPPORT_PROTRACT * leftW * (1 - rw), SUPPORT_REACH);
+        protractToReach(bones, 'Left', leftHand, _target, SUPPORT_PROTRACT * (tpl.rigOverride?.reachScale ?? 1) * leftW * (1 - rw), SUPPORT_REACH);
         if (upper && lower) {
           upper.getWorldPosition(_supShoulder);
           lower.getWorldPosition(_supElbow);

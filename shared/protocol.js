@@ -120,6 +120,8 @@ export const S2C = Object.freeze({
   FRUIT_STATE: 'fruit_state',
   TIME_OF_DAY_CHANGED: 'time_of_day_changed',
   SHOT_FIRED: 'shot_fired',
+  /** Una bala que voló más de un tick cayó en otro sitio del que anunció SHOT_FIRED: { shooterId, weapon, origin, point, hitPlayer } */
+  BULLET_IMPACT: 'bullet_impact',
   PLAYER_DAMAGED: 'player_damaged',
   PLAYER_ELIMINATED: 'player_eliminated',
   WILDLIFE_HIT: 'wildlife_hit',

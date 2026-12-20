@@ -13,7 +13,7 @@ const { soldierTemplateFor, bodyScale } = await import('../client/js/player/sold
 
 test('rigRegistry: La Garra sin dedos; un personaje sin entrada no tiene excepciones', () => {
   assert.equal(rigOverrideFor('characters/character_garra.glb').fingers, false);
-  assert.deepEqual(rigOverrideFor('characters/character_maga.glb'), {});
+  assert.deepEqual(rigOverrideFor('characters/character_cunado.glb'), {});
   for (const file of Object.keys(RIG_OVERRIDES)) assert.ok(file.startsWith('characters/'), file);
 });
 
@@ -50,3 +50,22 @@ for (const id of ['base', ...CHARACTER_VARIANTS.map((v) => v.id)]) {
     assert.ok(Math.abs(t.mountPos.x) < 4 && t.mountPos.y > 5, `empuñadura ${t.mountPos.toArray().map((v) => v.toFixed(1))}`);
   });
 }
+
+test('rigRegistry: cadera recentrada hacia atrás y alcance mayor solo en los cuerpos que lo necesitan', () => {
+  for (const f of ['character_novia', 'soldier_montana', 'character_guerrillero', 'character_maga']) assert.ok(rigOverrideFor(`characters/${f}.glb`).bodyOffsetZ < 0, f);
+  for (const f of ['paisa', 'guerrillero', 'maga', 'pibe', 'scout', 'operadora', 'neblina']) assert.ok(rigOverrideFor(`characters/character_${f}.glb`).reachScale > 1, f);
+});
+
+test('GLB: neblina y pibe ≤ 25 000 triángulos y los uniformes sin clips sueltos', async () => {
+  const { NodeIO } = await import('@gltf-transform/core');
+  const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
+  const { MeshoptDecoder } = await import('meshoptimizer');
+  await MeshoptDecoder.ready;
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  for (const v of CHARACTER_VARIANTS) {
+    const doc = await io.read(new URL(`../client/assets/models/${v.file}`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1').replace(/%20/g, ' '));
+    const tris = doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + (p.getIndices()?.getCount() ?? 0) / 3, 0);
+    assert.ok(tris <= 25000, `${v.id}: ${tris} triángulos`);
+    assert.equal(doc.getRoot().listAnimations().length, 0, `${v.id}: clips sueltos`);
+  }
+});

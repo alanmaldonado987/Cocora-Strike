@@ -39,8 +39,8 @@ import {
   adsFovForSight
 } from '/shared/sights.js';
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
-import { applyRecoilShot } from '/shared/recoil.js';
-import { shotSpread } from '/shared/spread.js';
+import { applyRecoilShot, RECOIL_MOVE_SPEED } from '/shared/recoil.js';
+import { shotSpread, bloomAfterShot, decayBloom } from '/shared/spread.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { claimShotVisual, muzzleSmokeOrigin } from './muzzleProject.js';
 import { coverEyeFor } from './coverPose.js';
@@ -60,7 +60,7 @@ const _fireCoverEye = { eye: null, dx: 0, dz: 0 };
 const _fireEye = new THREE.Vector3();
 const _fireTmp = new THREE.Vector3();
 const _fireAimPoint = new THREE.Vector3();
-const _spreadIn = { ads: false, scoped: false, speed: 0, airborne: false, sliding: false, crouching: false, prone: false };
+const _spreadIn = { ads: false, scoped: false, speed: 0, airborne: false, sliding: false, crouching: false, prone: false, bloom: 0 };
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
 const _fxQuat = new THREE.Quaternion();
@@ -105,6 +105,7 @@ const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   weapon: 'fists',
   cookMs: 0,
   sup: false,
+  ads: false,
   target: undefined,
   lockId: undefined
 }));
@@ -127,6 +128,7 @@ function takeShotPayload(weapon) {
   slot.weapon = weapon;
   slot.cookMs = 0;
   slot.sup = false;
+  slot.ads = false;
   slot.target = undefined;
   slot.lockId = undefined;
   return slot;
@@ -316,7 +318,9 @@ export const weaponMethods = {
     this.reloading = false;
     this.audio?.cancelReload?.(); // la recarga que sonaba se corta con el cambio
     this.fireCadenceState.burstActive = false;
-    this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec, 0.08);
+    // Sacar el arma lleva su tiempo (WEAPONS[...].drawMs): sin él se cambiaba y disparaba al instante (el servidor lo exige)
+    this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec, (WEAPONS[weaponId]?.drawMs ?? 80) / 1000);
+    this.spreadBloom = 0; // el arma nueva sale sin el bloom de la anterior
     this.setEquippedWeaponVisual(weaponId, false);
     this.onSwitchWeaponRequest?.(weaponId);
   },
@@ -573,6 +577,10 @@ export const weaponMethods = {
       _fireAimDir.z += (Math.random() - 0.5) * spread;
       _fireAimDir.normalize();
     }
+    // Fuego sostenido: cada disparo abre el cono de los siguientes y se recupera al soltar (shared/spread.js)
+    const shotAt = performance.now();
+    this.spreadBloom = bloomAfterShot(this.equipped, this.spreadBloom || 0, (shotAt - (this.lastSpreadShotAt ?? -1e9)) / 1000);
+    this.lastSpreadShotAt = shotAt;
 
     // Retroceso visual impulsado por resorte con retorno suave (tras emitir el rayo actual)
     // Patrón por arma: patada vertical, deriva lateral, primer disparo, trepada en ráfaga (shared/recoil.js)
@@ -580,7 +588,9 @@ export const weaponMethods = {
     const recoilPitch0 = this.recoilState.targetPitch;
     const recoilYaw0 = this.recoilState.targetYaw;
     if (wSpec.recoilPattern) {
-      applyRecoilShot(this.recoilState, wSpec.recoilPattern, this.aimingZoom, this.isCrouching, Math.random() * 2 - 1);
+      // Cuerpo a tierra se controla mejor que agachado (bípode en la M60 y el francotirador); moviéndose o en el aire, peor
+      const moving = (this.state === PLAYER_STATE.GROUND && !this.onGround) || Math.hypot(this.vx || 0, this.vz || 0) > RECOIL_MOVE_SPEED;
+      applyRecoilShot(this.recoilState, wSpec.recoilPattern, this.aimingZoom, this.isCrouching, Math.random() * 2 - 1, Boolean(this.isProne), moving);
     } else {
       const kickBase = (wSpec.recoil || 0.016) * WEAPON_FEEL_CONFIG.recoilVisualMult * (this.aimingZoom ? 0.78 : 1.0);
       this.recoilState.targetPitch = Math.min(0.28, this.recoilState.targetPitch + kickBase);
@@ -653,6 +663,7 @@ export const weaponMethods = {
       lock.locked = false;
     }
     slot.sup = suppressed;
+    slot.ads = Boolean(this.aimingZoom); // la escopeta cierra su patrón apuntando (lo reparte el servidor)
     this.onShootRequest?.(slot);
     this.emitLocalLaunch?.(slot, wSpec); // primera persona: el proyectil sale de la mano o del cohete (grenadeThrow.js)
     slot.target = undefined;
@@ -670,6 +681,7 @@ export const weaponMethods = {
     s.sliding = Boolean(this.isSliding);
     s.crouching = Boolean(this.isCrouching);
     s.prone = Boolean(this.isProne);
+    s.bloom = decayBloom(this.spreadBloom || 0, (performance.now() - (this.lastSpreadShotAt ?? -1e9)) / 1000);
     return shotSpread(this.equipped, WEAPONS[this.equipped] || WEAPONS.fists, s);
   },
 

@@ -189,6 +189,19 @@ export const interactablesMethods = {
   },
 
   /**
+   * Un tiro que erosiona un fragmento de casa (la M2 .50: WEAPONS.hmg_m2.houseChunkDamage): le quita vida y, si llega a 0,
+   * cae como con una explosión (con lo que quede sin apoyo).
+   * @param {{ house: number, cell: string } | undefined} meta datos del choque 'house_chunk'
+   */
+  erodeHouseChunk(meta, damage, point) {
+    const h = meta && (this.map.destructibleHouses || []).find((house) => house.id === meta.house);
+    const cell = h?.cells.get(meta.cell);
+    if (!cell || cell.destroyed) return;
+    cell.hp -= damage;
+    if (cell.hp <= 0) this.breakHouseCells(h, [cell.c], point.x, point.y, point.z);
+  },
+
+  /**
    * Destruye fragmentos, derrumba los que quedan sin apoyo y avisa a todos. Devuelve las cajas de lo que cayó: los
    * fragmentos ({ min, max }) y las cajas de colisión de las puertas y los vidrios que se fueron con ellos.
    */

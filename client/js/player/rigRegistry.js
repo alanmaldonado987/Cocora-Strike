@@ -13,16 +13,30 @@
 //  - fingers      false: tratar el cuerpo como sin dedos aunque tenga huesos (mano rígida y guantes de cinco dedos)
 //  - hipsRest     [x, y, z] cadera en reposo (unidades de la armadura) si la del .glb no es la buena
 //  - handMount    [x, y, z] empuñadura en el espacio del hueso de la mano derecha; sustituye a la palma medida
-//  - bodyOffsetZ  (reservado) desplazamiento del cuerpo hacia delante (m) para recentrar la cadera
-//  - reachScale   (reservado) factor del alcance del brazo hacia el arma
-// bodyOffsetZ y reachScale se exponen en la plantilla (`rigOverride`) pero aún no los consume ningún módulo.
+//  - bodyOffsetZ  desplazamiento del cuerpo en z (m; negativo = hacia atrás) para recentrar la cadera sobre la raíz del
+//                 avatar: la diferencia de la cadera con la del soldado base (soldierAvatar.js, al crear el avatar)
+//  - reachScale   factor de lo que la clavícula de apoyo se adelanta hacia el guardamanos (SUPPORT_PROTRACT): con brazos
+//                 cortos la mano de apoyo llega más adelante (soldierAvatar.js, paso 5 de animate)
 
 /** @typedef {{ heightFrom?: 'head_end' | 'box', scaleOverride?: number, family?: 'T' | 'A', fingers?: boolean, hipsRest?: [number, number, number], handMount?: [number, number, number], bodyOffsetZ?: number, reachScale?: number }} RigOverride */
+
+const RS = 1.6;
 
 /** @type {Readonly<Record<string, Readonly<RigOverride>>>} */
 export const RIG_OVERRIDES = Object.freeze({
   // La Garra: esqueleto de 24 huesos, sin dedos (rigProfile ya lo detecta; se deja dicho aquí para que no dependa de ello)
-  'characters/character_garra.glb': Object.freeze({ fingers: false })
+  'characters/character_garra.glb': Object.freeze({ fingers: false }),
+  // Cadera adelantada respecto al soldado base (cm medidos: novia 17,9, montana 16,4, guerrillero 13,7, maga 11,3)
+  'characters/character_novia.glb': Object.freeze({ bodyOffsetZ: -0.179 }),
+  'characters/soldier_montana.glb': Object.freeze({ bodyOffsetZ: -0.164 }),
+  'characters/character_guerrillero.glb': Object.freeze({ bodyOffsetZ: -0.137, reachScale: RS }),
+  'characters/character_maga.glb': Object.freeze({ bodyOffsetZ: -0.113, reachScale: RS }),
+  // Brazos cortos (déficit de alcance con el fusil de 5 a 8 cm)
+  'characters/character_paisa.glb': Object.freeze({ reachScale: RS }),
+  'characters/character_pibe.glb': Object.freeze({ reachScale: RS }),
+  'characters/character_scout.glb': Object.freeze({ reachScale: RS }),
+  'characters/character_operadora.glb': Object.freeze({ reachScale: RS }),
+  'characters/character_neblina.glb': Object.freeze({ reachScale: RS })
 });
 
 /** Altura (m) a la que queda `head_end` en el juego: la del soldado base, que mide 1,78 m con su pelo. Es la misma para los 20. */

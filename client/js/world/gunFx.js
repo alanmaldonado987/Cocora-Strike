@@ -13,6 +13,21 @@ const SHELL_CAPACITY = 40;
 const SMOKE_POOL = 72;
 const CHIP_CAPACITY = 120;
 const SPARK_POOL = 24;
+/** Tamaños de las astillas (reutilizados: sin crear un objeto por astilla). */
+const CHIP_SIZES = Object.freeze([0.012, 0.016, 0.021, 0.026].map((s) => Object.freeze({ r: s, l: s })));
+/**
+ * Cómo salta cada material (sfxRegistry.impactMaterial): color del polvo (-1 sin polvo) y su opacidad, astillas
+ * (mínimo y color) y chispas (cuántas, probabilidad y velocidad).
+ */
+const IMPACT_FX = Object.freeze({
+  stone: Object.freeze({ dust: 0xb8ab98, dustAlpha: 1, chips: 3, chip: 0x5b524a, sparks: 2, sparkChance: 0.35, sparkSpeed: 7 }),
+  dirt: Object.freeze({ dust: 0x5e4c38, dustAlpha: 1, chips: 3, chip: 0x3b2f22, sparks: 0, sparkChance: 0, sparkSpeed: 0 }),
+  wood: Object.freeze({ dust: 0x9a7a55, dustAlpha: 0.6, chips: 4, chip: 0x7a5230, sparks: 0, sparkChance: 0, sparkSpeed: 0 }),
+  metal: Object.freeze({ dust: -1, dustAlpha: 0, chips: 0, chip: 0x6b6f75, sparks: 4, sparkChance: 1, sparkSpeed: 9 }),
+  glass: Object.freeze({ dust: -1, dustAlpha: 0, chips: 3, chip: 0xd8eef5, sparks: 0, sparkChance: 0, sparkSpeed: 0 }),
+  water: Object.freeze({ dust: -1, dustAlpha: 0, chips: 0, chip: 0xeef6fa, sparks: 0, sparkChance: 0, sparkSpeed: 0 })
+});
+const _tint = new THREE.Color();
 const PENDING_POOL = 24; // vainas demoradas (cerrojo, corredera) a la espera
 const CASING_LIFE = 9; // s que una vaina queda en el suelo
 const CASING_FADE = 1.2; // s del final en que se encoge hasta desaparecer
@@ -101,9 +116,25 @@ function createCasingBatch(scene, geo, material, capacity) {
   return {
     mesh,
     items,
-    spawn(x, y, z, vx, vy, vz, scale, life = CASING_LIFE) {
+    /** color (hex, opcional): tinte de este trozo (astillas según el material del impacto). */
+    spawn(x, y, z, vx, vy, vz, scale, life = CASING_LIFE, color = -1) {
       const it = items[next] || (items[next] = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, age: 0, rest: false, scale: 1, bounces: 0, life: CASING_LIFE });
-      Object.assign(it, { x, y, z, vx, vy, vz, age: 0, rest: false, scale, bounces: 0, life });
+      // (campo a campo: sin objetos temporales en las ráfagas)
+      it.x = x;
+      it.y = y;
+      it.z = z;
+      it.vx = vx;
+      it.vy = vy;
+      it.vz = vz;
+      it.age = 0;
+      it.rest = false;
+      it.scale = scale;
+      it.bounces = 0;
+      it.life = life;
+      if (color >= 0) {
+        mesh.setColorAt(next, _tint.setHex(color));
+        mesh.instanceColor.needsUpdate = true;
+      }
       it.rx = Math.random() * Math.PI;
       it.ry = Math.random() * Math.PI;
       it.rz = Math.PI / 2;
@@ -134,7 +165,8 @@ export function createGunFx(scene, getMap, getViewer) {
   const casings = createCasingBatch(scene, casingGeo, brass, CASING_CAPACITY);
   const shells = createCasingBatch(scene, casingGeo, red, SHELL_CAPACITY);
   // Astillas del impacto: trocitos oscuros que saltan de la superficie y caen
-  const chipMat = new THREE.MeshLambertMaterial({ color: '#5b524a' });
+  // (blanco: cada trozo lleva el color de su material por instancia)
+  const chipMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
   const chips = createCasingBatch(scene, new THREE.BoxGeometry(1, 1, 1), chipMat, CHIP_CAPACITY);
 
   // Chispas: puntos brillantes aditivos que salen disparados y se apagan en un instante
@@ -151,7 +183,11 @@ export function createGunFx(scene, getMap, getViewer) {
   function spawnSpark(x, y, z, vx, vy, vz) {
     const s = sparks[sparkNext];
     sparkNext = (sparkNext + 1) % SPARK_POOL;
-    Object.assign(s, { age: 0, life: 0.07 + Math.random() * 0.08, vx, vy, vz });
+    s.age = 0;
+    s.life = 0.07 + Math.random() * 0.08;
+    s.vx = vx;
+    s.vy = vy;
+    s.vz = vz;
     s.sp.position.set(x, y, z);
     s.sp.scale.set(0.035, 0.035, 0.035);
     s.sp.visible = true;
@@ -173,7 +209,15 @@ export function createGunFx(scene, getMap, getViewer) {
   function spawnSmoke(x, y, z, vx, vy, vz, size0, size1, life, alpha, tint = 0xffffff, rise = 0.35) {
     const s = smoke[smokeNext];
     smokeNext = (smokeNext + 1) % SMOKE_POOL;
-    Object.assign(s, { age: 0, life, vx, vy, vz, size0, size1, alpha, rise });
+    s.age = 0;
+    s.life = life;
+    s.vx = vx;
+    s.vy = vy;
+    s.vz = vz;
+    s.size0 = size0;
+    s.size1 = size1;
+    s.alpha = alpha;
+    s.rise = rise;
     s.sp.material.color.setHex(tint);
     s.sp.position.set(x, y, z);
     s.sp.material.rotation = Math.random() * Math.PI * 2;
@@ -275,13 +319,16 @@ export function createGunFx(scene, getMap, getViewer) {
   }
 
   /**
-   * Impacto de una bala: contra una superficie levanta polvo del material, astillas y un par de chispas; contra un
-   * jugador o animal, una pequeña nube de sangre.
+   * Impacto de una bala según lo que tocó (material de client/js/audio/sfxRegistry.js impactMaterial, el mismo del
+   * sonido): agua, salpicadura blanca; metal, chispas vivas; madera, astillas marrones; tierra y pasto, polvo oscuro;
+   * piedra (paredes), polvo claro con alguna chispa; vidrio, esquirlas claras. Contra un jugador o animal, sangre.
+   * Como mucho 4 sprites (los de antes) y las astillas en su lote instanciado: no suma llamadas de dibujo.
    * @param {{x:number,y:number,z:number}} point
    * @param {{x:number,y:number,z:number}} from origen del disparo (de dónde vino la bala)
    * @param {boolean} [flesh] la bala dio en un jugador o animal
+   * @param {string} [material] 'water' | 'metal' | 'wood' | 'dirt' | 'stone' | 'glass'
    */
-  function emitImpact(point, from, flesh = false) {
+  function emitImpact(point, from, flesh = false, material = 'stone') {
     if (!point) return;
     const viewer = getViewer();
     if (viewer && Math.hypot(point.x - viewer.x, point.y - viewer.y, point.z - viewer.z) > MAX_FX_DISTANCE) return;
@@ -298,22 +345,34 @@ export function createGunFx(scene, getMap, getViewer) {
       spawnSmoke(point.x, point.y, point.z, -bx * 0.9, 0.2, -bz * 0.9, 0.04, 0.22, 0.3, 0.6, 0x7f1d1d, -0.6);
       return;
     }
-    // Polvo del material: un soplo rápido que sale de la pared y se queda flotando
-    spawnSmoke(point.x + bx * 0.05, point.y + by * 0.05, point.z + bz * 0.05, bx * 1.4, by * 1.4 + 0.2, bz * 1.4, 0.07, 0.45, 0.7, 0.75, 0xb8ab98, 0.05);
-    spawnSmoke(point.x + bx * 0.08, point.y, point.z + bz * 0.08, bx * 0.5, 0.15, bz * 0.5, 0.06, 0.6, 1.2, 0.5, 0xa89a86, 0.1);
-    // Astillas
-    const nChips = 3 + ((Math.random() * 3) | 0);
+    const fx = IMPACT_FX[material] || IMPACT_FX.stone;
+    if (material === 'water') {
+      // Salpicadura: columna blanca que sube y gotas que caen (sin hueco, polvo ni chispas)
+      spawnSmoke(point.x, point.y + 0.05, point.z, 0, 2.4, 0, 0.08, 0.42, 0.45, 0.85, 0xf4f8fa, 0.6);
+      spawnSmoke(point.x, point.y + 0.02, point.z, bx * 0.4, 0.5, bz * 0.4, 0.1, 0.55, 0.7, 0.55, 0xe6eef2, 0.2);
+      for (let i = 0; i < 5; i++) {
+        chips.spawn(point.x, point.y + 0.05, point.z, (Math.random() - 0.5) * 2.2, 2.5 + Math.random() * 2.5, (Math.random() - 0.5) * 2.2, CHIP_SIZES[i & 3], 0.6, fx.chip);
+      }
+      return;
+    }
+    // Polvo del material: un soplo rápido que sale de la superficie y se queda flotando (el metal y el vidrio, sin polvo)
+    if (fx.dust >= 0) {
+      spawnSmoke(point.x + bx * 0.05, point.y + by * 0.05, point.z + bz * 0.05, bx * 1.4, by * 1.4 + 0.2, bz * 1.4, 0.07, 0.45, 0.7, 0.75 * fx.dustAlpha, fx.dust, 0.05);
+      spawnSmoke(point.x + bx * 0.08, point.y, point.z + bz * 0.08, bx * 0.5, 0.15, bz * 0.5, 0.06, 0.6, 1.2, 0.5 * fx.dustAlpha, fx.dust, 0.1);
+    }
+    // Astillas, terrones o esquirlas del color del material
+    const nChips = fx.chips + ((Math.random() * 3) | 0);
     for (let i = 0; i < nChips; i++) {
       const sx = bx * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 2.4;
       const sy = by * 2 + 1 + Math.random() * 2.2;
       const sz = bz * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 2.4;
-      const size = 0.012 + Math.random() * 0.016;
-      chips.spawn(point.x + bx * 0.03, point.y + by * 0.03, point.z + bz * 0.03, sx, sy, sz, { r: size, l: size }, 1.6 + Math.random());
+      chips.spawn(point.x + bx * 0.03, point.y + by * 0.03, point.z + bz * 0.03, sx, sy, sz, CHIP_SIZES[(Math.random() * CHIP_SIZES.length) | 0], 1.6 + Math.random(), fx.chip);
     }
-    // Chispas (algunas veces, como cuando la bala pega en piedra o metal)
-    if (Math.random() < 0.7) {
-      for (let i = 0; i < 2; i++) {
-        spawnSpark(point.x + bx * 0.02, point.y + by * 0.02, point.z + bz * 0.02, bx * 7 + (Math.random() - 0.5) * 6, by * 7 + Math.random() * 4, bz * 7 + (Math.random() - 0.5) * 6);
+    // Chispas: el metal siempre y vivas; la piedra a veces; la madera, la tierra y el vidrio nunca
+    if (fx.sparks > 0 && Math.random() < fx.sparkChance) {
+      for (let i = 0; i < fx.sparks; i++) {
+        const k = fx.sparkSpeed;
+        spawnSpark(point.x + bx * 0.02, point.y + by * 0.02, point.z + bz * 0.02, bx * k + (Math.random() - 0.5) * 6, by * k + Math.random() * 4, bz * k + (Math.random() - 0.5) * 6);
       }
     }
   }

@@ -60,6 +60,7 @@ import { interactablesMethods } from './room/interactables.js';
 import { lootMethods } from './room/loot.js';
 import { playerActionsMethods } from './room/playerActions.js';
 import { combatMethods } from './room/combat.js';
+import { bulletsMethods } from './room/bullets.js';
 import { botsMethods } from './room/bots.js';
 import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
@@ -525,6 +526,7 @@ export class GameRoom {
     this.updateVehicleMounts(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
     this.updateDrones(TICK_DT, now);
+    this.updateBullets(now); // balas en el aire (server/room/bullets.js)
 
     const tickTime = this.tickTimeMs(now);
     this.recordPositionHistory(tickTime);
@@ -686,6 +688,7 @@ Object.assign(
   lootMethods,
   playerActionsMethods,
   combatMethods,
+  bulletsMethods,
   botsMethods,
   botTacticsMethods,
   wildlifeMethods,

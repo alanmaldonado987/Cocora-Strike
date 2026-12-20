@@ -258,6 +258,19 @@ No cambia el juego. `rust/cocora-map` arma ahora los dos escenarios pequeños, P
 
 Archivos: `rust/cocora-map/` (`src/consultas.rs`, `src/escenarios/` con `datos.rs` generado, y cambios pequeños en `mapa.rs`, `espacial.rs`, `terreno.rs` y `lib.rs`), `rust/cocora-wasm/src/lib.rs` (`escenario_huella_mapa`), `tools/rust/{huellaEscenarios,hornearEscenarios,vectoresEscenarios}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 24. Skills del proyecto para Claude Code
+
+No cambia el juego. En `.claude/skills/` quedan seis skills para que los Claude de todos los desarrolladores trabajen igual. Claude las carga solo cuando la tarea es de su tema:
+
+- `cocora-desarrollo`: convenciones (idioma, módulos, encabezados, JSDoc, constantes), código limpio, reglas de mapas y cómo cerrar una tarea y escribir un commit.
+- `cocora-arquitectura`: servidor autoritativo, `shared/` determinista y los patrones en uso: sala por mezclas, tick fijo, predicción y reconciliación, validación en el borde, registros, generadores por pasos, índices espaciales e instancias. Trae recetas para una acción nueva, un dato de la instantánea, un objeto del mapa y un mapa nuevo.
+- `cocora-dependencias`: las librerías consolidadas del proyecto y qué revisar antes de agregar o actualizar una (npm o crate).
+- `cocora-pruebas`: `node:test`, nombres de las pruebas, pruebas inestables, Playwright y verificación en el navegador.
+- `cocora-rust-paridad`: reglas para portar a Rust bit a bit y cómo se demuestra la igualdad.
+- `cocora-assets-3d`: ambientación de época, modelos reales, créditos, optimización y colisión horneada.
+
+`.claude/` entra a git salvo `launch.json` (tiene la contraseña de admin de pruebas) y `settings.local.json`, que quedan en `.gitignore`. `CLAUDE.md` dice cuándo usar cada skill.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.

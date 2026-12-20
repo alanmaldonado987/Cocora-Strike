@@ -1,0 +1,65 @@
+---
+name: cocora-rust-paridad
+description: Migración del servidor de CocoraStrike a Rust y su regla de igualdad bit a bit con shared/. Úsala al trabajar en rust/, en tools/rust/, al portar un módulo de shared/ a Rust, o al cambiar en shared/ algo que ya tiene puerto (matemáticas, terreno, estructuras, props, armado del mapa, escenarios).
+---
+
+# Migración a Rust: igualdad bit a bit
+
+El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase porta una parte de `shared/` a `rust/` y demuestra que da **exactamente** los mismos bits que Node. No basta con parecido: el cliente predice con JavaScript y el servidor futuro simulará en Rust, así que una diferencia de un bit se vuelve una corrección visible.
+
+## Crates
+
+| Crate | Qué es |
+|---|---|
+| `cocora-math` | `cocora_math::js`: las funciones de `Math` y de `shared/detMath.js` con los resultados de V8; `Mulberry32` (`createRNG`); ruido |
+| `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado) y escenarios (`src/escenarios/`) |
+| `cocora-wasm` | Esas funciones como WASM para Node (`npm run wasm` → `shared/wasm/`, que no va a git) |
+| `cocora-rapier-paridad` | Comprueba que Rapier nativo dé los mismos rayos que el WASM del juego |
+
+## Reglas para portar
+
+- **Matemáticas.** Usa solo `cocora_math::js`: `sin`, `cos`, `atan2` (= `datan2`), `pow`, `floor`, `ceil`, `round`, `min`, `max`, `abs`, `sign`, `hypot(&[..])`, `to_uint32` y `to_int32`. **Nunca** `f64::sin`, `f64::round`, `f64::hypot` ni `f64::powf`: dan otros bits. `f64::sqrt`, `+`, `-`, `*`, `/` y `%` sí son iguales.
+- **Mismo orden de operaciones**, con los paréntesis del JS. `(a * b) / c` no es `a * (b / c)` en coma flotante. Los acumuladores (`z += 1.8`) se suman igual, en el mismo orden.
+- **Mismas llamadas al generador, en el mismo orden.** Un `rng()` de más o de menos cambia todo lo que sigue.
+- **Azar:** `createRNG(seed)` es `Mulberry32::new(js::to_uint32(seed))`, con `seed * 7 + 501` y similares envueltos igual que `>>> 0`.
+- **Detalles de JS:**
+  - `Float32Array` se guarda con `as f32`;
+  - `x || 1` trata 0, −0 y NaN como falsos;
+  - `Math.sign(x) || 1`;
+  - `Array.prototype.sort` es estable: usa `sort_by` con la misma comparación;
+  - `queryNear(x, z, r)` sin radio fino es `cerca(x, z, r, r)`.
+- Los identificadores de Rust van en español, con un comentario `///` que nombra la función de JS que porta (`/// \`shipGround(...)\``).
+- Los datos de `shared/` no se copian a mano: se hornean con `tools/rust/hornear*.mjs`, y el CI comprueba con `--comprobar` que estén al día. El `.rs` generado va con `#[rustfmt::skip]`.
+
+## Cómo se demuestra la igualdad
+
+1. **Huella canónica** (`tools/rust/huellaValle.mjs` y `cocora-map/src/huella.rs`): una línea por hoja (`<ruta> <tipo> <valor>`), con los números en hexadecimal de sus bits y las claves ordenadas; un SHA-256 por sección. El hash del mapa incluye las respuestas de miles de consultas.
+2. **Vectores**: Node escribe lo esperado en `rust/cocora-map/tests/data/` (con `tools/rust/vectores*.mjs`) y `cargo test` lo compara. Con `--traza` o `--detalle`, las líneas completas quedan en `tests/data/trazas/` (fuera de git), y la prueba dice **la primera hoja o mutación distinta**.
+3. **Cinco semillas:** 0, 7, 12345, 202699 y 4294967295 (la última envuelve las cuentas de 32 bits).
+4. **Mutación de control:** cambia a propósito una cifra del puerto y mira que la prueba falle señalando el sitio. Después restáuralo.
+5. **Desde Node:** `test/cocoraWasm.test.js` compara el WASM con el `shared/` vivo.
+
+## Al cambiar `shared/` cuando ya tiene puerto
+
+La tabla de `CLAUDE.md` dice qué herramienta corre cada área. En resumen:
+
+```bash
+node tools/rust/hornearValle.mjs           # o hornearEscenarios.mjs, si cambiaron datos
+node tools/rust/vectoresValle.mjs <modos> --traza
+node tools/rust/vectoresEscenarios.mjs --detalle
+cargo test --manifest-path rust/Cargo.toml
+```
+
+Si falla, porta el mismo cambio a Rust. No cambies los vectores para que pasen. Si no, falla el CI (`.github/workflows/rust.yml`).
+
+## Cerrar una fase o un cambio en `rust/`
+
+En `rust/` corre:
+
+```bash
+cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+```
+
+Luego `npm run wasm` y `node --test test/cocoraWasm.test.js`, `npm run lint` y los `--comprobar`. Los vectores vueltos a generar deben quedar iguales a los de git. Una fase no toca `client/`, `server/` ni `shared/` salvo que su plan lo diga.
+
+En Bash de Windows, cargo necesita `export PATH="$HOME/.cargo/bin:$PATH"`.

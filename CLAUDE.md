@@ -14,9 +14,10 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 - No hagas commit ni push si no te lo piden.
 - Puede haber trabajo sin commit de otros chats: no uses `git checkout`, `git restore`, `git reset`, `git stash` ni `git clean` sobre archivos que no son tuyos.
 - Varios chats editan a la vez. Vuelve a leer cada archivo justo antes de editarlo, haz cambios pequeños y no reformatees código ajeno.
-- No agregues a git `Modelos 3D/`, `assets/` de la raíz, `.agent/`, `.claude/` ni las capturas de `docs/`.
+- No agregues a git `Modelos 3D/`, `assets/` de la raíz, `.agent/`, `.claude/launch.json`, `.claude/settings.local.json` ni las capturas de `docs/`. Las skills de `.claude/skills/` sí van.
 - Al terminar, actualiza `CAMBIOS.md`, y este archivo si cambió una dependencia.
 - Cierra el navegador y los servidores que hayas abierto.
+- Usa las skills del proyecto (`.claude/skills/`): `cocora-desarrollo` antes de cambiar código, y `cocora-arquitectura`, `cocora-dependencias`, `cocora-pruebas`, `cocora-rust-paridad` o `cocora-assets-3d` según el tema. Si cambias una convención, actualiza su skill.
 
 ## Comandos
 

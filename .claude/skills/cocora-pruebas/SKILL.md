@@ -1,0 +1,58 @@
+---
+name: cocora-pruebas
+description: Cómo probar y verificar cambios en CocoraStrike: pruebas con node:test, qué prueba corre cada área, pruebas e2e con Playwright y verificación en el navegador. Úsala al escribir o arreglar una prueba, antes de decir que algo funciona y al verificar un cambio visual o de jugabilidad.
+---
+
+# Pruebas en CocoraStrike
+
+Nada está listo si no lo prueba un comando cuya salida leíste. «Debería funcionar» no cuenta.
+
+## Pruebas unitarias e integración (`test/`)
+
+- Un archivo por tema: `test/<tema>.test.js`, con `import { test } from 'node:test'` y `import assert from 'node:assert/strict'`. No se usa Jest, Mocha ni Chai.
+- El nombre de la prueba es una frase en español que dice el comportamiento, con el sujeto adelante: `test('carguero: Equipos empieza en las bases del mapa aunque se pida avión', …)`. Si se repite por mapa o por caso, se genera en un bucle con el id en el nombre.
+- Arriba del archivo va un comentario que dice qué módulos cubre.
+- Se prueba código real. Para la sala, crea un `GameRoom` con un `io` falso que guarde los eventos, y apaga su temporizador con `clearInterval(r.tickInterval)`; para mapas, `generateMap(seed, id)` con una semilla fija. Mocks solo de lo que sale del proceso (red, disco).
+- Si la prueba usa Rapier, inicia el motor en un `before` con `initPhysicsEngine(...)`, como en `test/contenedores.test.js`.
+
+| Para | Comando |
+|---|---|
+| Una prueba | `node --test test/<tema>.test.js` |
+| Una prueba por nombre | `node --test --test-name-pattern="<parte del nombre>" test/<tema>.test.js` |
+| Todas | `npm test` |
+| Lint, tipos y todas | `npm run check` (tarda varios minutos: córrelo en segundo plano) |
+| End to end | `npm run test:e2e` (Playwright, `test/e2e/*.spec.js`) |
+
+Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md`.
+
+## Cómo escribirlas
+
+1. Primero la prueba, y mírala fallar por la razón correcta. Si pasa antes del cambio, no prueba nada.
+2. Antes de escribirla, piensa qué cambio del código la haría fallar. Si no se te ocurre ninguno, la prueba no sirve.
+3. Para un error reportado, la prueba lo reproduce primero, y luego viene el arreglo.
+4. Compara valores exactos. En `shared/` el resultado es determinista: una tolerancia esconde diferencias reales, salvo que la regla sea aproximada.
+5. Corre la prueba del área **y** las de la tabla de `CLAUDE.md` del archivo que tocaste.
+
+**Pruebas inestables.** `viewmodelBuildQueue`, `viewmodelVisible` y `botsMalecon` a veces fallan con el equipo cargado. Córrelas solas antes de darlas por rotas. Si otra prueba falla y no es por tu cambio, dilo con su nombre: no la ignores.
+
+## Verificar en el navegador
+
+Si el cambio se ve o se siente en el juego (dibujo, cámara, animación, HUD, movimiento), las pruebas no bastan.
+
+1. Arranca el servidor con la configuración `cocora` de `.claude/launch.json` (es local y no va a git; si no existe, créala con `npm start` en el puerto 3000). En la app de escritorio se usa `preview_start`. No lo lances con Bash.
+2. Herramientas para revisar:
+   - `?debug` en la URL expone `window.__cocoro`;
+   - `?sinrecorte` apaga el recorte del Malecón para comparar FPS;
+   - en Práctica, `º` o `F2` abre la consola (`ir levadizo`, `carro tesla`).
+3. Reproduce el encuadre del reporte: misma posición, cámara en tercera persona (`V`) y cerca de los objetos afectados. Un arreglo visto de lejos o en silueta no está verificado.
+4. Revisa la consola del navegador y `logs/errores-AAAA-MM-DD.log`.
+5. **Con la pestaña oculta el juego baja a 1–6 FPS** y el servidor corrige al jugador. No midas movimiento ni rendimiento así.
+6. Muestra la prueba: una captura del cambio y, si es de rendimiento, las cifras antes y después.
+7. Al terminar, cierra el navegador y el servidor que abriste.
+
+## Antes de decir «listo»
+
+- Pruebas del área y de las filas de `CLAUDE.md`: en verde, con la salida leída.
+- `npm run lint` limpio; si tocaste `shared/`, también `npm run typecheck`.
+- Si se ve en el juego, verificado en el navegador desde el encuadre del reporte.
+- Si algo quedó sin verificar, dilo así.

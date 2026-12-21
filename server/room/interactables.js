@@ -212,7 +212,7 @@ export const interactablesMethods = {
     markCellsDestroyed(h, fallen);
     // Lo que estaba en esos fragmentos (vidrios, puertas y contraventanas) se cae con ellos
     const gone = [...broken, ...fallen].map((c) => h.cells.get(c)).filter(Boolean);
-    const inGone = (px, py, pz) => gone.some((cell) => distanceToCell(cell, px, py, pz) < 0.3);
+    const inGone = (px, py, pz, reach = 0.3) => gone.some((cell) => distanceToCell(cell, px, py, pz) < reach);
     /** @type {any[]} */
     const boxes = [...gone];
     for (const id of h.windowIds || []) {
@@ -224,7 +224,9 @@ export const interactablesMethods = {
     }
     for (const id of h.doorIds || []) {
       const door = this.doorsById.get(id);
-      if (door && !door.destroyed && inGone(door.x, door.y + door.height * 0.5, door.z)) {
+      // Una puerta doble (más de 1,9 m) queda lejos de sus jambas: ninguna ocupa su centro. Cae con la jamba de su lado
+      const reach = door && door.width > 1.9 ? door.width * 0.5 + 0.1 : 0.3;
+      if (door && !door.destroyed && inGone(door.x, door.y + door.height * 0.5, door.z, reach)) {
         this.damageDoor(door, door.hp);
         if (door.collider) boxes.push(door.collider);
       }

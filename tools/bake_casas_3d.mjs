@@ -17,7 +17,8 @@
 // (doorPivot, doors). Puentes: el largo queda a lo largo de X y se mide el tablero (largo, ancho y perfil de alturas)
 // para apoyarlo a ras de la tierra. Luego se regeneran las cajas de colisión (tools/build_collision_proxy.mjs).
 // Opcional en cada carpeta, casa.json / puente.json: { "largo": 12 } (metros del lado mayor; si el modelo no viene en
-// metros) y { "clave": "mi_modelo" } (nombre en el juego). Más de MAX_TRIS triángulos se simplifica solo.
+// metros), { "ancho": 1.3 } (agranda solo en horizontal, x y z, sin tocar la altura: cuartos más anchos con puertas y
+// ventanas a la misma altura) y { "clave": "mi_modelo" } (nombre en el juego). Más de MAX_TRIS triángulos se simplifica solo.
 // Opciones: --puentes / --eventos (otra colección), --dump (solo lista la jerarquía, no escribe nada), --sin-colision.
 // Guía corta: docs/CASAS_3D.md
 /* global document */
@@ -189,13 +190,14 @@ function discover() {
     }
     const key = typeof cfg.clave === 'string' && /^[a-z][a-z0-9_]*$/.test(cfg.clave) ? cfg.clave : keyFor(e.name);
     const largo = Number(cfg.largo) > 0 ? Number(cfg.largo) : 0;
+    const ancho = Number(cfg.ancho) >= 0.5 && Number(cfg.ancho) <= 2 ? Number(cfg.ancho) : 1;
     const scan = scanProject(dir);
     if (scan.builders.length || scan.components.length) {
-      out.push({ key, folder: e.name, dir, kind: 'project', largo, ...scan });
+      out.push({ key, folder: e.name, dir, kind: 'project', largo, ancho, ...scan });
       continue;
     }
     const glb = fss.readdirSync(dir).find((f) => /\.glb$/i.test(f));
-    if (glb) out.push({ key, folder: e.name, dir, kind: 'glb', glb, largo });
+    if (glb) out.push({ key, folder: e.name, dir, kind: 'glb', glb, largo, ancho });
     else console.log(`  (se ignora "${e.name}": no tiene un generador, un componente ni un .glb)`);
   }
   const seen = new Set();
@@ -745,8 +747,11 @@ async function bakeHouse(browser, casa) {
           scaled = `${scaled ? `${scaled}; ` : ''}agrandada x${k.toFixed(2)} para que la puerta mida ${(doorH * k).toFixed(2)} m (el personaje mide 1,8 m)`;
         }
       }
+      // casa.json { "ancho": k }: agranda en x y z (no en y) después de ajustar la puerta, así el alto del interior no cambia
+      const ancho = casa.ancho > 0 ? casa.ancho : 1;
+      if (ancho !== 1) scaled = `${scaled ? `${scaled}; ` : ''}ensanchada x${ancho} en horizontal (casa.json)`;
       const shift = new THREE.Matrix4()
-        .makeScale(scale, scale, scale)
+        .makeScale(scale * ancho, scale, scale * ancho)
         .multiply(new THREE.Matrix4().makeTranslation(-center.x, -box.min.y, -center.z));
       const out = new THREE.Group();
       out.name = 'casa';
@@ -803,6 +808,8 @@ async function bakeHouse(browser, casa) {
         }
       }
       const size = raw.clone().multiplyScalar(scale);
+      size.x *= ancho;
+      size.z *= ancho;
       const shiftV = [-center.x, -box.min.y, -center.z];
       const doorsLocal = doorBoxes
         .map((b) => ({ min: b.min.map((v, i) => (v + shiftV[i]) * scale), max: b.max.map((v, i) => (v + shiftV[i]) * scale) }))
@@ -811,7 +818,8 @@ async function bakeHouse(browser, casa) {
           const h = d.max[1] - d.min[1];
           const w = Math.max(d.max[0] - d.min[0], d.max[2] - d.min[2]);
           return h > 1.6 && h < 3.5 && w > 0.5 && w < 2.0;
-        });
+        })
+        .map((d) => ({ min: d.min.map((v, i) => (i === 1 ? v : v * ancho)), max: d.max.map((v, i) => (i === 1 ? v : v * ancho)) }));
       // ---- 6. Puentes: el largo a lo largo de X y la medida del tablero (para apoyarlo a ras de la tierra) ----
       let bridge = null;
       let removedForPath = 0;
@@ -915,7 +923,8 @@ async function bakeHouse(browser, casa) {
           const h = w.max[1] - w.min[1];
           const wd = Math.max(w.max[0] - w.min[0], w.max[2] - w.min[2]);
           return h > 0.25 && h < 3 && wd > 0.25 && wd < 3;
-        });
+        })
+        .map((w) => ({ ...w, min: w.min.map((v, i) => (i === 1 ? v : v * ancho)), max: w.max.map((v, i) => (i === 1 ? v : v * ancho)) }));
       // ground: altura (m, ya horneado) del origen del modelo original, que es el nivel del piso (las raíces y el follaje
       // de un árbol pueden bajar de ahí)
       const ground = +(-box.min.y * scale).toFixed(3);
@@ -932,6 +941,7 @@ async function bakeHouse(browser, casa) {
         kind: casa.kind,
         glb: casa.glb,
         largo: casa.largo,
+        ancho: casa.ancho,
         builders: casa.builders || [],
         components: casa.components || [],
         factories: casa.factories || [],

@@ -199,7 +199,7 @@ const _gripT = new THREE.Vector3();
 const _stockT = new THREE.Vector3();
 const _stockV = new THREE.Vector3();
 const _sway = { x: 0, y: 0, pitch: 0, yaw: 0 };
-const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false };
+const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false, coverLow: false };
 /** Con la animación a saltos (lejos, animLod.js) sin balanceo ni retraso del arma: no se notan y ahorran trabajo. */
 const CARRY_DETAIL_MAX_STRIDE = 2;
 /** Puertas: corriendo a más de esto (m/s) se abren de un empujón; peso del gesto frente a la marcha y lo que dura el empujón. */
@@ -298,7 +298,7 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   // Sitios de las armas guardadas en el cuerpo (tpHolster.js), medidos en su malla en reposo: antes de la pose de apuntar
   let holsterFit = null;
   try {
-    holsterFit = measureHolsterFit(scene, scale);
+    holsterFit = measureHolsterFit(scene, scale, rig.override?.holster);
   } catch (err) {
     console.warn('[soldierAvatar] sin armas guardadas en el cuerpo:', err?.message || err);
   }
@@ -1345,6 +1345,8 @@ export function createSoldierAvatar(
     ci.swimming = st.choice.node === SOLDIER_NODES.swim || st.choice.node === SOLDIER_NODES.swimFwd || swim.climbing(); // (de pie, a crol o trepando)
     ci.airborne = st.state === PLAYER_STATE.SKYDIVING || st.state === PLAYER_STATE.PARACHUTING;
     ci.crouching = st.choice.node === SOLDIER_NODES.crouch;
+    ci.coverLow = st.choice.node === SOLDIER_NODES.coverLow;
+    ci.coverLow = st.choice.node === SOLDIER_NODES.coverLow;
     // Curándose, reanimando o con el mando del dron, las manos son de esa tarea
     ci.busy = heal.busy() || reviveKit || st.reviving || interact.dronePiloting();
     st.carryKey = selectCarryPose(ci);

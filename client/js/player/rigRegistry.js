@@ -17,10 +17,12 @@
 //                 avatar: la diferencia de la cadera con la del soldado base (soldierAvatar.js, al crear el avatar)
 //  - colorScale   factor (0-1) que oscurece el color del cuerpo (se multiplica por la textura): con una ropa casi blanca (la Novia) el sombreado
 //                 toon del juego la quema y se ve como una silueta lisa sin pliegues
+//  - holster      { beltSlope?, beltMaxOut? }: ajuste del machete en el cinto (tpHolster.js measureHolsterFit); beltMaxOut = lo máximo
+//                 (m) que sale la cadera: con una pantaloneta que vuela la hoja quedaba a 10-13 cm de la pierna
 //  - reachScale   factor de lo que la clavícula de apoyo se adelanta hacia el guardamanos (SUPPORT_PROTRACT): con brazos
 //                 cortos la mano de apoyo llega más adelante (soldierAvatar.js, paso 5 de animate)
 
-/** @typedef {{ heightFrom?: 'head_end' | 'box', scaleOverride?: number, family?: 'T' | 'A', fingers?: boolean, hipsRest?: [number, number, number], handMount?: [number, number, number], bodyOffsetZ?: number, reachScale?: number, colorScale?: number }} RigOverride */
+/** @typedef {{ heightFrom?: 'head_end' | 'box', scaleOverride?: number, family?: 'T' | 'A', fingers?: boolean, hipsRest?: [number, number, number], handMount?: [number, number, number], bodyOffsetZ?: number, reachScale?: number, colorScale?: number, holster?: { beltSlope?: number, beltMaxOut?: number } }} RigOverride */
 
 const RS = 1.6;
 const COLOR_NOVIA = 0.5;
@@ -36,7 +38,7 @@ export const RIG_OVERRIDES = Object.freeze({
   'characters/character_maga.glb': Object.freeze({ bodyOffsetZ: -0.113, reachScale: RS }),
   // Brazos cortos (déficit de alcance con el fusil de 5 a 8 cm)
   'characters/character_paisa.glb': Object.freeze({ reachScale: RS }),
-  'characters/character_pibe.glb': Object.freeze({ reachScale: RS }),
+  'characters/character_pibe.glb': Object.freeze({ reachScale: RS, holster: Object.freeze({ beltMaxOut: 0.14 }) }),
   'characters/character_scout.glb': Object.freeze({ reachScale: RS }),
   'characters/character_operadora.glb': Object.freeze({ reachScale: RS }),
   'characters/character_neblina.glb': Object.freeze({ reachScale: RS })

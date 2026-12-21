@@ -75,3 +75,8 @@ test('rigRegistry: la Novia oscurece su color (el toon quema el blanco) y ningú
   assert.ok(c > 0.3 && c < 1, `colorScale ${c}`);
   for (const v of CHARACTER_VARIANTS) if (v.id !== 'novia') assert.equal(rigOverrideFor(v.file).colorScale, undefined, v.id);
 });
+
+test('rigRegistry: el Pibe limita lo que sale la cadera para que el machete no quede a 10 cm de la pierna', () => {
+  const o = RIG_OVERRIDES['characters/character_pibe.glb'];
+  assert.ok(o.holster.beltMaxOut > 0.1 && o.holster.beltMaxOut < 0.26, 'más ceñido que el valor por defecto (0,26 m)');
+});

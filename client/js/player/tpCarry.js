@@ -232,7 +232,7 @@ export const CARRY_DRAW_DIP = Object.freeze({ down: 0.95, y: -0.16, z: -0.06 });
  * - 'clip': manda el clip (muerto, golpe o lanzamiento en curso, arma emplazada, curándose, mando del dron, bailando).
  * @param {{ cls: string, state?: string, moveMode?: string, speed?: number, ads?: boolean, firing?: boolean,
  *   reloading?: boolean, sliding?: boolean, oneShot?: boolean, deployed?: boolean, dead?: boolean, seated?: boolean,
- *   driving?: boolean, swimming?: boolean, airborne?: boolean, busy?: boolean, crouching?: boolean }} s
+ *   driving?: boolean, swimming?: boolean, airborne?: boolean, busy?: boolean, crouching?: boolean, coverLow?: boolean }} s
  * @returns {string}
  */
 export function selectCarryPose(s) {
@@ -245,6 +245,12 @@ export function selectCarryPose(s) {
   if (s.cls === 'hmg') return prone ? 'clip' : 'ready';
   if (prone) return m === 'prone_crawl' && speed > 0.1 ? 'crawl' : 'prone';
   if (s.seated) return s.ads || s.firing ? 'aim' : 'ready';
+  // Cubierto tras un obstáculo bajo sin asomarse: los brazos son del clip anim_cubrirse_bajo; al apuntar, disparar o
+  // recargar vuelve la guardia
+  if (s.coverLow && !s.ads && !s.firing && !s.reloading) return 'clip';
+  // Cubierto tras un obstáculo bajo sin asomarse: los brazos son del clip anim_cubrirse_bajo (el arma, pegada al cuerpo);
+  // al apuntar, disparar o recargar vuelve la guardia
+  if (s.coverLow && !s.ads && !s.firing && !s.reloading) return 'clip';
   if (s.sliding || m === 'slide') return 'slide';
   // Saltando un obstáculo las manos van al borde (el clip de Meshy o tpVault.js): el arma, a la espalda
   if (m === 'vault' || m === 'vault_climb' || m === 'vault_hood' || m === 'vault_window') return 'stowed';

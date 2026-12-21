@@ -3,17 +3,15 @@
 // comparten geometría.
 
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createVehicleModel, VEHICLE_MODEL_IDS, MESHY_VEHICLE_IDS } from '../client/js/world/vehicleModels.js';
+import { createVehicleModel, VEHICLE_MODEL_IDS } from '../client/js/world/vehicleModels.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
 import { driveKindFor } from '../client/js/world/vehicleControls.js';
 
 test('modelos: uno por tipo y miden lo de su tipo (±10 %)', () => {
   assert.deepEqual([...VEHICLE_MODEL_IDS].sort(), Object.keys(VEHICLE_TYPES).sort());
-  // Los de Meshy se miden desde su GLB (más abajo): aquí, sin él, se dibuja un respaldo
-  for (const id of VEHICLE_MODEL_IDS.filter((k) => !MESHY_VEHICLE_IDS.includes(k))) {
+  for (const id of VEHICLE_MODEL_IDS) {
     const t = VEHICLE_TYPES[id];
     const m = createVehicleModel(id);
     // El rotor no cuenta en las medidas del fuselaje (tiene su propio radio)
@@ -30,7 +28,7 @@ test('modelos: uno por tipo y miden lo de su tipo (±10 %)', () => {
 });
 
 test('modelos: las ruedas están donde las pone la física y se pueden girar', () => {
-  for (const id of VEHICLE_MODEL_IDS.filter((k) => !VEHICLE_TYPES[k].flight && !VEHICLE_TYPES[k].tracked)) {
+  for (const id of VEHICLE_MODEL_IDS.filter((k) => !VEHICLE_TYPES[k].flight)) {
     const t = VEHICLE_TYPES[id];
     const m = createVehicleModel(id);
     m.updateMatrixWorld(true);
@@ -63,11 +61,8 @@ test('modelos: dos copias comparten geometría y materiales', () => {
   assert.ok(total > 5 && shared === total, `${shared} de ${total} mallas comparten geometría`);
 });
 
-// (el tanque va de cadenas y quien lo maneja apunta el cañón: sin volante ni agarres)
-const WITH_GRIPS = VEHICLE_MODEL_IDS.filter((k) => !VEHICLE_TYPES[k].tracked);
-
 test('modelos: puntos de agarre del conductor (volante del Hummer y manubrios) a cada lado', async () => {
-  for (const type of WITH_GRIPS) {
+  for (const type of VEHICLE_MODEL_IDS) {
     const m = createVehicleModel(type);
     const { grips, steeringWheel } = m.userData.parts;
     assert.ok(grips.left && grips.right, `${type}: agarres`);
@@ -75,7 +70,7 @@ test('modelos: puntos de agarre del conductor (volante del Hummer y manubrios) a
     const l = grips.left.getWorldPosition(new THREE.Vector3());
     const r = grips.right.getWorldPosition(new THREE.Vector3());
     assert.ok(l.x > r.x, `${type}: +X es la izquierda del conductor`);
-    // A la altura del regazo o el pecho de quien va sentado (la cabina del camión va alta)
+    // A la altura del regazo o el pecho de quien va sentado
     const seatY = VEHICLE_TYPES[type].seats[0].y;
     assert.ok(l.y > seatY - 0.15 && l.y < seatY + 0.7, `${type}: altura de las manos ${l.y.toFixed(2)}`);
     assert.equal(Boolean(steeringWheel), driveKindFor(type, 0) === 'wheel', `${type}: volante`);
@@ -131,7 +126,7 @@ test('mandos: cada conductor tiene sus piezas móviles', () => {
 });
 
 test('agarres: sobre una pieza que se agarra (aro, puño, palanca), con el pulgar hacia dentro o arriba', () => {
-  for (const type of WITH_GRIPS) {
+  for (const type of VEHICLE_MODEL_IDS) {
     const m = createVehicleModel(type);
     m.updateMatrixWorld(true);
     const { grips, occluders } = m.userData.parts;
@@ -229,69 +224,4 @@ test('helicóptero: el cíclico se inclina con el mando y el colectivo sube', ()
   applyVehicleControls(m.userData.parts, c, 0);
   m.updateMatrixWorld(true);
   assert.ok(wpos(grips.right).x < r0.x - 0.05, 'cíclico a la derecha (−X)');
-});
-
-test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ruedas en el eje de la física', async () => {
-  const { NodeIO } = await import('@gltf-transform/core');
-  const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
-  const { MeshoptDecoder } = await import('meshoptimizer');
-  await MeshoptDecoder.ready;
-  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
-  for (const id of MESHY_VEHICLE_IDS) {
-    const t = VEHICLE_TYPES[id];
-    const doc = await io.read(fileURLToPath(new URL(`../client/assets/models/vehicles/${id}.glb`, import.meta.url)));
-    const box = new THREE.Box3();
-    const wheels = new Map();
-    for (const node of doc.getRoot().listNodes().filter((n) => n.getMesh())) {
-      const m = new THREE.Matrix4().fromArray(node.getWorldMatrix());
-      const b = new THREE.Box3();
-      const P = node.getMesh().listPrimitives()[0].getAttribute('POSITION');
-      for (let i = 0; i < P.getCount(); i++) b.expandByPoint(new THREE.Vector3().fromArray(P.getElement(i, [])).applyMatrix4(m));
-      box.union(b);
-      if (node.getName().startsWith('wheel_')) wheels.set(Number(node.getName().slice(6)), b);
-    }
-    // De cadenas: las orugas las pone el cliente (vehicleTracks.js) y apoyan en y = 0; en el GLB solo está el casco
-    if (t.tracked) box.expandByPoint(new THREE.Vector3(0, 0, 0));
-    const size = box.getSize(new THREE.Vector3());
-    const near = (a, e) => Math.abs(a - e) <= e * 0.1;
-    assert.ok(near(size.z, t.length) && near(size.x, t.width) && near(size.y, t.height), `${id}: ${size.toArray().map((v) => v.toFixed(2))}`);
-    assert.ok(Math.abs(box.min.y) < 0.03, `${id}: apoya en el suelo`);
-    if (t.tracked) {
-      // De cadenas: sin ruedas, con torreta y cañón aparte para girarlos
-      assert.equal(wheels.size, 0, `${id}: sin ruedas`);
-      const names = doc.getRoot().listNodes().map((n) => n.getName());
-      assert.ok(names.includes('turret') && names.includes('gun'), `${id}: torreta y cañón`);
-      continue;
-    }
-    assert.equal(wheels.size, t.wheels.length, `${id}: ruedas separadas`);
-    t.wheels.forEach((w, i) => {
-      const c = wheels.get(i).getCenter(new THREE.Vector3());
-      assert.ok(Math.abs(c.z - w.z) < 0.08 && Math.abs(c.y - w.r) < 0.08 && Math.sign(c.x) === Math.sign(w.x), `${id}: rueda ${i} en (${c.x.toFixed(2)}, ${c.y.toFixed(2)}, ${c.z.toFixed(2)})`);
-    });
-  }
-});
-
-test('torreta: agarres de las dos manos detrás de la M2, que cabecean con ella (artillero en primera persona)', async () => {
-  const THREE = await import('three');
-  const { rigMounts } = await import('../client/js/world/vehicleModels.js');
-  const { VEHICLE_TYPES } = await import('../shared/vehicles.js');
-  const t = VEHICLE_TYPES.humvee_torreta;
-  const root = new THREE.Group();
-  const turret = new THREE.Mesh(new THREE.BoxGeometry(1, 0.4, 1), new THREE.MeshBasicMaterial());
-  turret.name = 'turret';
-  turret.position.set(...t.mounts[0].turret);
-  // M2 de 1.6 m a lo largo de +Z, con la cola 0.5 m detrás del pivote del cabeceo
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.6).translate(0, 0, 0.3), new THREE.MeshBasicMaterial());
-  gun.name = 'gun';
-  gun.position.set(...t.mounts[0].gun);
-  root.add(turret, gun);
-  rigMounts(root, t);
-  const pivot = root.getObjectByName('turretPivot');
-  const gunPivot = root.getObjectByName('gunPivot');
-  const hands = pivot.userData.hands;
-  assert.ok(hands?.right && hands?.left);
-  assert.equal(hands.right.parent, gunPivot, 'cabecean con el arma');
-  assert.ok(hands.right.position.x < 0 && hands.left.position.x > 0, 'la derecha en -X');
-  assert.ok(Math.abs(hands.right.position.z - (-0.5 + 0.03)) < 1e-6, `detrás del arma: ${hands.right.position.z}`);
-  assert.ok(Math.abs(hands.right.position.y) < 1e-6);
 });

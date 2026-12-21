@@ -2,7 +2,7 @@
 // Lógica pura de los controles táctiles (sin DOM, con pruebas en test/touchLogic.test.js):
 // - detectar si se juega en un móvil o tableta (o forzarlo con ?movil=1 / ?movil=0);
 // - el joystick virtual (vector analógico, zona muerta, correr al empujar hasta el borde, teclas W/A/S/D equivalentes);
-// - el modo de los controles según lo que hace el jugador (a pie, en el aire, conduciendo, en una torreta, con un dron,
+// - el modo de los controles según lo que hace el jugador (a pie, en el aire, conduciendo, con un dron,
 //   de espectador…) y qué botones se ven en cada uno;
 // - qué hace cada botón (la tecla de la acción en Ajustes, el disparo, apuntar…);
 // - la disposición de los botones (posición anclada a una esquina, tamaño y opacidad), sus presets y cómo se guarda.
@@ -179,7 +179,7 @@ export function lookAccelGain(st, distPx, tMs, minDim, amount) {
 
 /**
  * @typedef {{ active?: boolean, alive?: boolean, state?: string, drone?: string | null, seat?: number,
- *   flight?: boolean, mountWeapons?: number, seatArmed?: boolean, deployed?: boolean, spectatorFree?: boolean,
+ *   flight?: boolean, seatArmed?: boolean, deployed?: boolean, spectatorFree?: boolean,
  *   blocked?: boolean, replay?: boolean }} TouchSituation
  * replay: la pantalla de eliminado o la repetición de la muerte (killcam) en pantalla
  */
@@ -187,7 +187,7 @@ export function lookAccelGain(st, distPx, tMs, minDim, amount) {
 /**
  * Modo de los controles: qué juego de botones va en pantalla.
  * @param {TouchSituation} s
- * @returns {'hidden'|'foot'|'deployed'|'air'|'plane'|'drive'|'heli'|'gunner'|'passengerArmed'|'passenger'|'droneAtlas'|'droneHalcon'|'spectator'|'spectatorFree'|'replay'}
+ * @returns {'hidden'|'foot'|'deployed'|'air'|'plane'|'drive'|'heli'|'passengerArmed'|'passenger'|'droneAtlas'|'droneHalcon'|'spectator'|'spectatorFree'|'replay'}
  */
 export function resolveTouchMode(s) {
   if (!s || !s.active || s.blocked || s.state === PLAYER_STATE.LOBBY) return 'hidden';
@@ -198,7 +198,6 @@ export function resolveTouchMode(s) {
   if (s.state === PLAYER_STATE.SKYDIVING || s.state === PLAYER_STATE.PARACHUTING) return 'air';
   if (s.state === PLAYER_STATE.VEHICLE) {
     if (s.seat === 0) return s.flight ? 'heli' : 'drive';
-    if ((s.mountWeapons || 0) > 0) return 'gunner';
     return s.seatArmed ? 'passengerArmed' : 'passenger';
   }
   if (s.deployed) return 'deployed';
@@ -222,11 +221,7 @@ export const NEED = Object.freeze({
   aiming: 64,
   boost: 128,
   seats: 256,
-  mount2: 512,
-  mount1: 1024,
-  emote: 2048,
-  /** El asiento tiene un puesto de armas (torreta del artillero, cañón del tanque, misiles, Little Bird). */
-  mountAny: 4096
+  emote: 2048
 });
 
 /**
@@ -238,9 +233,9 @@ export const NEED = Object.freeze({
  */
 export const TOUCH_BUTTONS = Object.freeze([
   // ---- a pie ----
-  { id: 'fire', icon: 'bullet', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'gunner', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 112, 118, 84], look: true },
+  { id: 'fire', icon: 'bullet', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 112, 118, 84], look: true },
   { id: 'fireL', icon: 'bullet', label: 'Disparo izq.', kind: 'hold', modes: ['foot', 'passengerArmed'], act: { fire: 0 }, pos: ['l', 'b', 74, 236, 62], optional: true },
-  { id: 'ads', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { ads: true }, pos: ['r', 'b', 200, 196, 56], notNeed: NEED.mount2 },
+  { id: 'ads', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['foot', 'deployed', 'passengerArmed'], act: { ads: true }, pos: ['r', 'b', 200, 196, 56] },
   { id: 'reload', icon: 'refresh-cw', label: 'Recargar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'reload' }, pos: ['r', 'b', 214, 92, 50] },
   { id: 'jump', icon: 'chevrons-up', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 58] },
   { id: 'crouch', icon: 'chevron-down', label: 'Agacharse', kind: 'crouch', modes: ['foot'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
@@ -254,11 +249,11 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'atlas', icon: 'drone', label: 'Dron Atlas', kind: 'tap', modes: ['foot'], act: { key: 'droneAtlas' }, pos: ['l', 't', 142, 84, 46], need: NEED.atlas, optional: true },
   { id: 'halcon', icon: 'plane', label: 'Halcón', kind: 'tap', modes: ['foot'], act: { key: 'droneHalcon' }, pos: ['l', 't', 194, 84, 46], need: NEED.halcon, optional: true },
   // ---- arriba a la derecha (casi todos los modos) ----
-  { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 36, 32, 46] },
-  { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 136, 32, 46], optional: true },
+  { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 36, 32, 46] },
+  { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 136, 32, 46], optional: true },
   { id: 'emote', icon: 'party-popper', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 236, 32, 46], need: NEED.emote, optional: true },
-  { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { key: 'ping' }, pos: ['r', 't', 186, 32, 46], optional: true },
-  { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 86, 32, 46], optional: true },
+  { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'ping' }, pos: ['r', 't', 186, 32, 46], optional: true },
+  { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 86, 32, 46], optional: true },
   // ---- avión y caída ----
   { id: 'jumpPlane', icon: 'arrow-down-to-line', label: 'Saltar', kind: 'tap', modes: ['plane'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 84] },
   { id: 'parachute', icon: 'umbrella', label: 'Paracaídas', kind: 'tap', modes: ['air'], act: { key: 'parachute' }, pos: ['r', 'b', 112, 118, 76] },
@@ -267,13 +262,8 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'vBoost', icon: 'zap', label: 'Turbo', kind: 'hold', modes: ['drive', 'heli'], act: { key: 'sprint' }, pos: ['r', 'b', 42, 196, 56], need: NEED.boost },
   { id: 'hUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['heli'], act: { key: 'jump' }, pos: ['r', 'b', 112, 150, 66] },
   { id: 'hDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['heli'], act: { key: 'crouch' }, pos: ['r', 'b', 112, 56, 56] },
-  { id: 'fire2', icon: 'rocket', label: 'Arma 2', kind: 'hold', modes: ['gunner'], act: { fire: 1 }, pos: ['r', 'b', 200, 196, 56], need: NEED.mount2 },
-  // Conductor o piloto con armas: cañón del tanque, misiles del camión, ametralladora y cohetes del Little Bird
-  { id: 'vFire', icon: 'bullet', label: 'Disparar', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 0 }, pos: ['r', 'b', 200, 196, 64], need: NEED.mountAny, look: true },
-  { id: 'vFire2', icon: 'rocket', label: 'Arma 2', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 1 }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount2 },
-  { id: 'vAim', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['drive', 'heli'], act: { ads: true }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount1 },
-  { id: 'vExit', icon: 'log-out', label: 'Bajar', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'interact' }, pos: ['r', 'b', 42, 270, 48] },
-  { id: 'vSeat', icon: 'arrow-left-right', label: 'Asiento', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'seat' }, pos: ['r', 'b', 42, 116, 48], need: NEED.seats },
+  { id: 'vExit', icon: 'log-out', label: 'Bajar', kind: 'tap', modes: ['drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'interact' }, pos: ['r', 'b', 42, 270, 48] },
+  { id: 'vSeat', icon: 'arrow-left-right', label: 'Asiento', kind: 'tap', modes: ['drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'seat' }, pos: ['r', 'b', 42, 116, 48], need: NEED.seats },
   // ---- drones ----
   { id: 'dUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['droneAtlas'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 56] },
   { id: 'dDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['droneAtlas'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
@@ -313,8 +303,6 @@ export const BUTTON_BY_ID = Object.freeze(Object.fromEntries(TOUCH_BUTTONS.map((
 export function buttonInMode(def, mode, needMask) {
   if (!def || !def.modes.includes(mode)) return false;
   if (def.need && !(needMask & def.need)) return false;
-  if (def.notNeed && mode === 'gunner' && needMask & def.notNeed) return false;
-  if (def.id === 'ads' && mode === 'gunner' && !(needMask & NEED.mount1)) return false;
   return true;
 }
 
@@ -339,7 +327,6 @@ export const EDITOR_GROUPS = Object.freeze([
   { id: 'foot', label: 'A pie', modes: ['foot'] },
   { id: 'drive', label: 'Conduciendo', modes: ['drive'] },
   { id: 'heli', label: 'Helicóptero', modes: ['heli'] },
-  { id: 'gunner', label: 'Torreta / artillero', modes: ['gunner'] },
   { id: 'droneAtlas', label: 'Dron Atlas', modes: ['droneAtlas'] },
   { id: 'droneHalcon', label: 'Halcón', modes: ['droneHalcon'] },
   { id: 'spectator', label: 'Espectador y repetición', modes: ['spectator', 'spectatorFree', 'replay'] },
@@ -366,7 +353,7 @@ export const DEFAULT_PREFS = Object.freeze({
   deadzone: 0.11, // zona muerta del joystick (fracción del radio)
   ratioY: 1, // vertical frente a horizontal al mirar
   invertY: false, // invertir el eje vertical (aparte del ratón)
-  vehSens: 1, // multiplicador al mirar desde un vehículo (conductor, torreta, pasajero)
+  vehSens: 1, // multiplicador al mirar desde un vehículo (conductor, pasajero)
   // Multiplicador por mira al apuntar (además de «al apuntar»): punto rojo/réflex/holo, 2x, 3x, 4x y francotirador
   scopeMul: Object.freeze({ red: 1, x2: 1, x3: 1, x4: 1, sniper: 1 })
 });

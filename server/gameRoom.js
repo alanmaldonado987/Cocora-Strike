@@ -72,7 +72,6 @@ import { teamsMethods } from './room/teams.js';
 import { resurgenceMethods } from './room/resurgence.js';
 import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
-import { vehicleWeaponsMethods } from './room/vehicleWeapons.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
@@ -522,7 +521,6 @@ export class GameRoom {
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
-    this.updateVehicleMounts(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
     this.updateDrones(TICK_DT, now);
 
@@ -703,6 +701,5 @@ Object.assign(
   teamsMethods,
   resurgenceMethods,
   vehiclesMethods,
-  vehicleWeaponsMethods,
   pingsMethods
 );

@@ -7,8 +7,6 @@
 // - Dentro: asientos de piloto (derecha) y copiloto (izquierda), colectivo y cíclico (puntos de agarre de las manos).
 // - Fuera: una banca sobre cada patín (bench_L / bench_R) para dos tiradores mirando hacia fuera.
 // - Piezas animables por nombre: mainRotor (gira en Y), tailRotor (gira en X), rotorBlur (disco a régimen alto).
-// - Armado (tipo `littlebird`): sin bancas; barra de armas bajo el fuselaje con dos miniguns M134 por dentro y dos
-//   lanzacohetes por fuera (medidas del original; las piezas, en client/js/world/vehicleAmmo.js).
 
 import * as THREE from 'three';
 import { getAircraftMaterials, createLoftedFuselage, registerSharedAircraftGeo, registerSharedAircraftMat } from './avionesShared.js';
@@ -65,20 +63,6 @@ function grip(parent, name, x, y, z, knuckles, thumb) {
   return g;
 }
 
-/**
- * Barra de armas del AH-6 de ataque bajo el fuselaje y sus soportes. Las miniguns y los lanzacohetes (con sus cohetes,
- * que se ven uno a uno) los cuelga client/js/world/vehicleAmmo.js addHeliWeapons del pivote que cabecea.
- */
-function addWeapons(root, dark) {
-  const y = FUS_Y - 0.56;
-  mesh(root, new THREE.BoxGeometry(2.58, 0.07, 0.34), dark, 0, FUS_Y - 0.46, 0.35);
-  for (const side of [-1, 1]) {
-    const x = side * 0.84;
-    strut(root, [x, FUS_Y - 0.46, 0.45], [x, y + 0.07, 0.45], 0.02, dark);
-    strut(root, [side * 1.22, FUS_Y - 0.46, 0.36], [side * 1.22, y + 0.13, 0.36], 0.025, dark);
-  }
-}
-
 /** Pivote con nombre en `parent`. */
 function pivot(parent, name, x, y, z) {
   const p = new THREE.Group();
@@ -88,12 +72,9 @@ function pivot(parent, name, x, y, z) {
   return p;
 }
 
-/**
- * @param {boolean} [armed] versión de ataque (tipo `littlebird`): armas en lugar de las bancas
- * @returns {THREE.Group}
- */
-export function buildLittleBird(armed = false) {
-  const t = VEHICLE_TYPES[armed ? 'littlebird' : 'helicopter'];
+/** @returns {THREE.Group} */
+export function buildLittleBird() {
+  const t = VEHICLE_TYPES.helicopter;
   const f = t.flight;
   const M = getAircraftMaterials();
   const { paint, dark } = paintMats();
@@ -175,9 +156,8 @@ export function buildLittleBird(armed = false) {
     for (const sz of [-0.55, 0.95]) strut(root, [sx, 0.04, sz], [sx * 0.62, FUS_Y - 0.6, sz], 0.035, dark);
   }
 
-  if (armed) addWeapons(root, dark);
   // Bancas exteriores sobre los patines (asientos 2 y 3): tablón, respaldo contra el fuselaje
-  for (const [i, name] of armed ? [] : [[2, 'bench_L'], [3, 'bench_R']]) {
+  for (const [i, name] of [[2, 'bench_L'], [3, 'bench_R']]) {
     const s = t.seats[i];
     const side = Math.sign(s.x);
     const bench = new THREE.Group();

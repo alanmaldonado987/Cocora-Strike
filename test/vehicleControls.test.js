@@ -48,7 +48,6 @@ test('agarre por asiento: el conductor de cada vehículo; los pasajeros llevan s
   for (const [type, t] of Object.entries(VEHICLE_TYPES)) {
     for (let s = 1; s < t.seats.length; s++) assert.equal(driveKindFor(type, s), null, `${type} asiento ${s}`);
   }
-  assert.equal(driveKindFor('tanque', 0), null);
   assert.equal(driveKindFor('hummer', -1), null);
 });
 

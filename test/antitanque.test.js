@@ -39,13 +39,12 @@ function hitsToDestroy(type, weapon) {
   return n;
 }
 
-test('Javelin: destruye de uno cualquier vehículo menos el tanque, que aguanta dos', () => {
-  for (const type of ['moto', 'hummer', 'helicopter', 'humvee_torreta', 'camion_misiles', 'buggy_militar', 'littlebird']) assert.equal(hitsToDestroy(type, 'javelin'), 1, type);
-  assert.equal(hitsToDestroy('tanque', 'javelin'), 2);
+test('Javelin: destruye de uno cualquier vehículo', () => {
+  for (const type of ['moto', 'hummer', 'helicopter']) assert.equal(hitsToDestroy(type, 'javelin'), 1, type);
 });
 
-test('RPG: moto y buggy de uno, Hummer y helicóptero de dos, camión de tres, tanque de cinco', () => {
-  const want = { moto: 1, buggy_militar: 1, hummer: 2, helicopter: 2, littlebird: 2, camion_misiles: 3, tanque: 5 };
+test('RPG: moto de uno, Hummer y helicóptero de dos', () => {
+  const want = { moto: 1, hummer: 2, helicopter: 2 };
   for (const [type, n] of Object.entries(want)) assert.equal(hitsToDestroy(type, 'rocket'), n, type);
 });
 
@@ -69,10 +68,9 @@ test('misil fijado a un Hummer en marcha: lo alcanza y lo destruye', () => {
 });
 
 test('fijado: entre un vehículo y una persona a su lado, el vehículo; sin vehículo, la persona', () => {
-  const { map } = battlefield('tanque').room;
+  const { map } = battlefield('hummer').room;
   const eye = { x: 0, y: 150, z: 0 };
   const list = [{ id: 'ana', x: 1.2, y: 149, z: 80 }, { id: 'veh_1', x: 2, y: 149, z: 80, vehicle: true }];
   assert.equal(findLockCandidate(map, eye, { x: 0, y: 0, z: 1 }, list, 320, 18)?.lockId, 'veh_1');
   assert.equal(findLockCandidate(map, eye, { x: 0, y: 0, z: 1 }, list.slice(0, 1), 320, 18)?.lockId, 'ana');
-  assert.ok(VEHICLE_TYPES.tanque.maxHp > 0);
 });

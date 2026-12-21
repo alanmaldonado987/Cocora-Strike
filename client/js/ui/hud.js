@@ -47,7 +47,6 @@ import { coverPromptText } from '../player/coverPose.js';
 const hudCoverHit = createCoverHit();
 import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
-import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
@@ -284,24 +283,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       h.seats.innerHTML = seatsHtml;
     }
     const driving = localPlayer.seat === 0;
-    // Puesto de armas (torreta, cañón, helicóptero): cada arma con su munición, o «recargando»
-    const mount = localPlayer.vehicleMount?.();
-    let weaponsTxt = '';
-    if (mount) {
-      const now = performance.now();
-      weaponsTxt = mount.mount.weapons
-        .map((id, w) => {
-          const spec = VEHICLE_WEAPONS[id];
-          const own = localPlayer.vehicleAmmo?.[w];
-          const reloading = (own && own.reloadUntil > now) || (w === 0 ? row?.treload : row?.treload2) > 0;
-          const ammo = (w === 0 ? row?.tammo : row?.tammo2) ?? own?.ammo ?? spec.magSize;
-          const btn = mount.mount.weapons.length > 1 ? (w === 0 ? 'Clic izq.: ' : 'Clic der.: ') : 'Clic: ';
-          return `${btn}${spec.name} ${reloading ? '(recargando)' : `· ${ammo}`}`;
-        })
-        .join(' · ');
-    }
     const keys =
-      (weaponsTxt ? `${weaponsTxt} · ` : '') +
       `[${K('interact')}] Bajar · ` +
       (type.seats.length > 1 ? `[${K('seat')}] Asiento · ` : '') +
       (driving && type.flight
@@ -310,8 +292,6 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         ? `[${K('jump')}] Freno de mano` + (type.boost ? ` · [${K('sprint')}] Turbo` : '')
         : localPlayer.seatIsArmed?.()
         ? 'Dispara por tu ventana'
-        : mount
-        ? 'Apunta con el ratón'
         : 'Pasajero');
     setTextIfChanged(hudCache, 'vehKeys', h.keys, keys);
   }
@@ -649,7 +629,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       // Apuntando por la mira de hierro en primera persona: el alza y el guion ya son la mira (sin cruz encima)
       const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
       setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
-      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped || localPlayer.mountView?.() === 'sight' ? '0' : '1');
+      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
     }
 
     if (!localPlayer.alive) {

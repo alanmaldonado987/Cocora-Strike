@@ -23,8 +23,7 @@ import { createVaultPoseState, stepVaultPose, vaultBodyDrop, applyVaultBody, app
 import { applyDownedPose } from './downedPose.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
 import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
-import { vehicleBase, VEHICLE_TYPES, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
-import { mountForSeat } from '../../../shared/vehicleWeapons.js';
+import { VEHICLE_TYPES, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
 import { setM2LegFold } from './m2Legs.js';
 import { TP_MEASURED_SUPPORT, SUPPORT_REACH, tpSupportOf, tpSupportTarget, tpSupportWarmTasks, stepReloadHandMix, reloadHandOnForend } from './tpSupport.js';
 import { driveKindFor, handGrips } from '../world/vehicleControls.js';
@@ -34,7 +33,6 @@ import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
 import { torsoAdditiveClip, hitReactionClipName } from './hitReaction.js';
 import { prepareParkourClips, DOOR_OPEN_UPPER_CLIP, VAULT_CLIP_CLEAR, PARKOUR_CLIP_DURATION } from './parkourClips.js';
 import { parseEmoteField, EMOTES } from '/shared/emotes.js';
-import { createSmokeFx } from './smokeFx.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, kickDeployProp, stepDeployProp } from './deployProps.js';
 import { lobElevationDeg } from '/shared/heavyFlight.js';
 import { sampleRocketReload, sampleTubeReload, createRocketSample } from './fpArmsClips.js';
@@ -47,6 +45,7 @@ import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGri
 import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonatorGesture.js';
 import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
 import { createTpHeal } from './tpHeal.js';
+import { createTpSmoke, measureMouth } from './tpSmoke.js';
 import { emoteLayerTarget, emoteAllowsLayer, stepEmoteBlend } from './emoteLayers.js';
 import { createTpInteract, TP_STANCE } from './tpInteract.js';
 import { carryBesideShield, carryClassOf, carryPoseOf, selectCarryPose, createCarryState, blendCarry, carryBlendTau, carryWeight, carryLagTau, carrySwayScale, carryDrawLift, carrySway, CARRY_FIRE_HOLD_S, CARRY_DRAW_S, CARRY_DRAW_DIP } from './tpCarry.js';
@@ -183,9 +182,6 @@ const _shiftGoal = { x: 0, z: 0 };
  * culata, balanceo del paso y entradas de la selección (temporales compartidos: sin asignar por fotograma).
  */
 const _qCarry = new THREE.Quaternion();
-/** Artillero: cuánto queda el centro del cuerpo detrás de las empuñaduras de la M2 (m) y su desplazamiento (temporal). */
-const GUNNER_BACK = 0.36;
-const _gunnerShift = { x: 0, z: 0 };
 const _qHandW = new THREE.Quaternion();
 const _qMountInv = new THREE.Quaternion();
 const _carryEuler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -240,7 +236,7 @@ const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
 let _variants = [];
 
 /** Escala, apoyo en el piso y montaje del arma de un cuerpo con piel (plantilla compartida o variante). */
-function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = null, parkour = null) {
+function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = null, parkour = null, file = BASE_CHARACTER_FILE) {
   scene.rotation.y = SOLDIER_YAW;
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene, true);
@@ -268,7 +264,7 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   } catch (err) {
     console.warn('[soldierAvatar] sin armas guardadas en el cuerpo:', err?.message || err);
   }
-  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, ...calibrateHandMount(scene, aimPose, scale) };
+  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, mouth: measureMouth(scene, scale, file), ...calibrateHandMount(scene, aimPose, scale) };
 }
 
 
@@ -325,7 +321,7 @@ async function loadVariant(i) {
   try {
     const g = await loadCocoraGltf(file);
     const { clips, baseRest, emotes, ual, parkour } = _variantSource;
-    return buildBodyTemplate(g.scene, clips, baseRest, emotes, ual, parkour);
+    return buildBodyTemplate(g.scene, clips, baseRest, emotes, ual, parkour, file);
   } catch (err) {
     console.warn(`[soldierAvatar] variante no disponible (${file}):`, err?.message || err);
     return null;
@@ -558,10 +554,6 @@ export function isSoldierModelReady() {
   return _template !== null;
 }
 
-const _smokeEmber = new THREE.Vector3();
-const _smokeMouth = new THREE.Vector3();
-const _smokeFwd = new THREE.Vector3();
-const _smokeDir = new THREE.Vector3();
 
 /** Peso del gesto frente a la locomoción (el mixer promedia: 30 frente a ~1 deja el baile casi puro). */
 const EMOTE_WEIGHT = 30;
@@ -569,26 +561,6 @@ const EMOTE_WEIGHT = 30;
 const EMOTE_FADE_S = 0.25;
 /** Peso del gesto por debajo del cual el arma vuelve a la mano al terminarlo (~0,1 s después). */
 const EMOTE_WEAPON_BACK_AT = 0.55;
-
-/** Porro (gesto «Echarse un porro»): papel blanco con la punta encendida, ~8 cm. */
-function createCigarProp() {
-  const g = new THREE.Group();
-  g.name = 'cigarProp';
-  const paper = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0045, 0.006, 0.075, 8),
-    new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.9 })
-  );
-  paper.rotation.x = Math.PI / 2;
-  const ember = new THREE.Mesh(
-    new THREE.SphereGeometry(0.0065, 8, 6),
-    new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0xff3300, emissiveIntensity: 2.2 })
-  );
-  ember.position.z = 0.04;
-  ember.name = 'ember';
-  g.add(paper, ember);
-  g.userData.ember = ember;
-  return g;
-}
 
 // Los clips "inplace" aún pueden desplazar la cadera en X/Z: se fija en su posición inicial para que el avatar
 // no se separe de su posición de red (la altura sí se conserva: agacharse y caer bajan la cadera).
@@ -812,31 +784,6 @@ export function applySeatedPose(rig, blend, seat) {
  * @param {{ frame: THREE.Object3D, body: THREE.Object3D, bones: Map<string, THREE.Object3D> }} rig
  * @param {{ gripL: THREE.Vector3, gripR: THREE.Vector3, twist: number, recoil: number }} g
  */
-/** Empuñaduras de la torreta de cada modelo de vehículo y asiento (se buscan por nombre una vez). */
-const _turretGrips = new WeakMap();
-/**
- * Empuñaduras de la M2 de la torreta que maneja quien va en `seat` (nodos gunGrip_left/right[_i] del pivote del arma,
- * world/vehicleModels.js rigMounts) o null si ese asiento no es de artillero.
- * @param {THREE.Object3D} vehicleRoot
- * @param {string} type
- * @param {number} seat
- * @returns {{ gun: THREE.Object3D, left: THREE.Object3D, right: THREE.Object3D } | null}
- */
-function turretGripsFor(vehicleRoot, type, seat) {
-  let bySeat = _turretGrips.get(vehicleRoot);
-  if (!bySeat) _turretGrips.set(vehicleRoot, (bySeat = new Map()));
-  if (bySeat.has(seat)) return bySeat.get(seat);
-  const t = VEHICLE_TYPES[type];
-  const i = t?.seats[seat]?.gunner ? mountForSeat(t, seat) : -1;
-  const suffix = i > 0 ? `_${i}` : '';
-  const gun = i >= 0 ? vehicleRoot.getObjectByName(`gunPivot${suffix}`) : null;
-  const left = gun?.getObjectByName(`gunGrip_left${suffix}`);
-  const right = gun?.getObjectByName(`gunGrip_right${suffix}`);
-  const out = gun && left && right ? { gun, left, right } : null;
-  bySeat.set(seat, out);
-  return out;
-}
-
 export function applyGunnerPose(rig, g) {
   const { frame, body, bones } = rig;
   const scale = frame.getWorldScale(_vA).y;
@@ -1005,15 +952,9 @@ export function createSoldierAvatar(
   // Nadar (tpSwim.js): crol a ras del agua con la cabeza fuera, flotar meciéndose y las manos en la orilla al trepar
   const swim = createTpSwim({ root, bones, meshyCrawl: tpl.clips.has(SOLDIER_CLIPS.swimCrawl) });
   const _healGrips = { right: 'cup', left: 'relaxed' };
-  // Porro en la mano derecha durante ese gesto
-  const cigarProp = createCigarProp();
-  cigarProp.scale.setScalar(1 / handScale);
-  cigarProp.position.copy(tpl.fistR ? tpl.fistR.pos : tpl.mountPos);
-  cigarProp.visible = false;
-  (rightHand || root).add(cigarProp);
-  // Humo del porro (hilo de la punta y bocanadas al exhalar); se crea al primer uso
-  let smoke = null;
-  const mouthBone = bones.get('headfront') || bones.get('Head') || null;
+  // Porro del gesto «Echarse un porro»: en los dedos, a la boca en cada calada y con humo (tpSmoke.js)
+  const tpSmoke = createTpSmoke({ root, bones, handScale, grip: tpl.gripR, mouth: tpl.mouth });
+  const cigarProp = tpSmoke.prop;
 
   // Mortero / tatuco emplazado: el arma plantada en el suelo (una por arma, creada al primer uso), la granada que se
   // carga por la boca y la coreografía de las manos (deployProps.js)
@@ -1110,11 +1051,6 @@ export function createSoldierAvatar(
     // Va a los mandos ahora (setVehicleSeat) y mezcla de las manos hacia ellos (al bajar se sueltan con la misma rapidez
     // con que se levanta; mientras, se conservan el último agarre y el último asiento: sin saltos)
     driveActive: false,
-    // Artillero de una torreta (Humvee): de pie en la escotilla, el cuerpo con la torreta y las manos en las empuñaduras
-    // de la M2 (nodos gunGrip_* de vehicleModels.rigMounts); null si no va en un puesto. gunnerFade: mezcla de las manos
-    gunner: null,
-    gunnerActive: false,
-    gunnerFade: 0,
     driveFade: 0,
     driveType: null,
     driveControls: null,
@@ -1268,7 +1204,7 @@ export function createSoldierAvatar(
     ci.deployed = Boolean(st.choice.deployed);
     ci.dead = st.choice.clip === SOLDIER_CLIPS.dead;
     ci.seated = Boolean(st.choice.sit);
-    ci.driving = (st.driveActive || st.gunnerActive) && st.state === PLAYER_STATE.VEHICLE;
+    ci.driving = st.driveActive && st.state === PLAYER_STATE.VEHICLE;
     ci.swimming = st.choice.node === SOLDIER_NODES.swim || st.choice.node === SOLDIER_NODES.swimFwd || swim.climbing(); // (de pie, a crol o trepando)
     ci.airborne = st.state === PLAYER_STATE.SKYDIVING || st.state === PLAYER_STATE.PARACHUTING;
     ci.crouching = st.choice.node === SOLDIER_NODES.crouch;
@@ -1348,16 +1284,14 @@ export function createSoldierAvatar(
 
     // Posición vertical limpia (cero oscilación sinusoidal en el tronco durante el descenso)
     body.position.y = bodyBaseY + swim.step(dt, st.choice.node, st.moveMode);
-    // Artillero: de cara a la torreta y detrás de las empuñaduras (gunnerStance)
-    const gunnerYaw = gunnerStance();
     // Reanimar desde lejos: el cuerpo de rodillas se acerca al compañero (solo a la vista, REVIVE_SHIFT_MAX)
     stepReviveShift(dt);
-    body.position.x = st.reviveShiftX + _gunnerShift.x;
-    body.position.z = st.reviveShiftZ + _gunnerShift.z;
+    body.position.x = st.reviveShiftX;
+    body.position.z = st.reviveShiftZ;
     // Reanimar: el cuerpo de rodillas gira, suave, hacia el compañero caído (su pecho delante de la cadera)
     const yawGoal = reviveYawGoal();
     st.reviveYaw += Math.atan2(Math.sin(yawGoal - st.reviveYaw), Math.cos(yawGoal - st.reviveYaw)) * Math.min(1, dt * REVIVE_TURN_RATE);
-    body.rotation.y = st.lowerYaw + st.reviveYaw + gunnerYaw;
+    body.rotation.y = st.lowerYaw + st.reviveYaw;
     // Cobertura (coverPose.js): más bajo tras un obstáculo, más alto al asomarse por encima y hacia la esquina
     stepCoverPose(st.cover, dt);
     // (con el clip de cubrirse de Meshy el cuerpo ya va agachado y echado hacia el obstáculo: sin bajar ni inclinar de más)
@@ -1757,19 +1691,17 @@ export function createSoldierAvatar(
         deployed: deployKind,
         holdingRound: deployHands.roundVisible
       });
-      // Porro del gesto en la derecha: dedos medio cerrados sobre él (el clip no trae dedos)
-      applyHandGrip(handRigR, droneHands ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
+      // Porro del gesto en la derecha: lo cogen las yemas (el clip no trae dedos)
+      applyHandGrip(handRigR, droneHands ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'pinch' : grips.right], dt);
       applyHandGrip(handRigL, GRIP_POSES[droneHands ? 'fist' : st.shieldHold ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
     }
 
+    // 7') Porro: la mano lo lleva a los labios en cada calada y se aparta al botar el humo
+    const smokeDef = emoteSt.action && emoteSt.def.prop === 'cigar' ? emoteSt.def : null;
+    tpSmoke.pose(smokeDef, smokeDef ? smokeDef.seconds - emoteSt.left : 0, st.emoteBlend);
+
     // 7a) Saliendo del agua trepando: las manos apoyadas en la orilla o la baranda (tpSwim.js)
     swim.applyClimb(_lateral, _forward, _upVec, _groundSampler);
-
-    // 7b) Artillero de la torreta: las manos en las empuñaduras de la M2 (siguen a la torreta y al cabeceo del arma)
-    const onTurret = st.gunnerActive && st.state === PLAYER_STATE.VEHICLE;
-    st.gunnerFade += (emoteLayerTarget('drive', onTurret ? 1 : 0, emoteOn) - st.gunnerFade) * k;
-    if (st.gunner && st.gunnerFade > 0.01) applyGunnerHands(dt, st.gunnerFade);
-    else if (!onTurret) st.gunner = null;
 
     // 8) Conductor: manos en los mandos del vehículo (lo último: nada las mueve después)
     const onControls = st.driveActive && st.state === PLAYER_STATE.VEHICLE;
@@ -1782,66 +1714,6 @@ export function createSoldierAvatar(
     }
     // El asiento propio (sillín, borde del cojín) hasta que se termina de levantar
     if (!st.driveActive && st.sitBlend < 0.01) st.seatGeom = null;
-  }
-
-  /**
-   * Artillero de pie en la escotilla: el cuerpo gira con la torreta (de cara a su arma) y se coloca GUNNER_BACK m detrás
-   * del punto medio de las empuñaduras (el arma del modelo llega hasta el centro del aro: desde la raíz del asiento la
-   * culata le quedaba dentro del pecho). Deja el desplazamiento (marco del pivote de vuelo) en _gunnerShift y devuelve el
-   * giro (rad, sobre la raíz, que mira al morro); con la mezcla de las manos (al subir y bajar no salta). 0 sin torreta.
-   */
-  function gunnerStance() {
-    const g = st.gunner;
-    _gunnerShift.x = _gunnerShift.z = 0;
-    if (!g || st.gunnerFade < 0.001) return 0;
-    const w = Math.min(1, st.gunnerFade);
-    g.gun.updateWorldMatrix(true, false);
-    root.updateWorldMatrix(true, false);
-    // +Z del arma en los ejes de la raíz (en horizontal)
-    _vA.set(0, 0, 1).transformDirection(g.gun.matrixWorld);
-    root.getWorldQuaternion(_qa).invert();
-    _vA.applyQuaternion(_qa);
-    const yaw = Math.atan2(_vA.x, _vA.z);
-    // Punto medio de las empuñaduras en el marco de la raíz
-    g.left.getWorldPosition(_pA);
-    g.right.getWorldPosition(_pB);
-    root.worldToLocal(_pA.add(_pB).multiplyScalar(0.5));
-    _gunnerShift.x = (_pA.x - Math.sin(yaw) * GUNNER_BACK) * w;
-    _gunnerShift.z = (_pA.z - Math.cos(yaw) * GUNNER_BACK) * w;
-    return yaw * w;
-  }
-
-  /**
-   * Artillero (7b): las dos manos en las empuñaduras de pala de la M2 de la torreta (nodos gunGrip_left/right con el marco
-   * del puño, como los mandos del conductor: vehicleModels.gripFrame), codos hacia fuera y abajo, puños cerrados.
-   * @param {number} dt
-   * @param {number} w
-   */
-  function applyGunnerHands(dt, w) {
-    const g = st.gunner;
-    for (let i = 0; i < 2; i++) {
-      const grip = i === 0 ? g.left : g.right;
-      const fist = i === 0 ? tpl.gripL : tpl.gripR;
-      const side = LEG_SIDES[i];
-      const hand = bones.get(side.hand);
-      const arm = bones.get(side.arm);
-      const fore = bones.get(side.fore);
-      if (!hand || !arm || !fore) continue;
-      grip.updateWorldMatrix(true, false);
-      grip.getWorldPosition(_drvWrist[i]);
-      grip.getWorldQuaternion(_drvHandQ[i]);
-      if (fist) {
-        _drvHandQ[i].multiply(_qb.copy(fist.quat).invert());
-        _drvWrist[i].sub(_pB.copy(fist.pos).multiplyScalar(hand.getWorldScale(_vA).x).applyQuaternion(_drvHandQ[i]));
-      }
-      protractToReach(bones, i === 0 ? 'Left' : 'Right', hand, _drvWrist[i], 0.3 * w);
-      solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
-      arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
-      swingElbowToPole(arm, fore, hand, _pC, w);
-      if (tpl.gripL && tpl.gripR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
-    }
-    applyHandGrip(handRigR, GRIP_POSES.fist, dt);
-    applyHandGrip(handRigL, GRIP_POSES.fist, dt);
   }
 
   /** Escudo levantado en el espacio del root: panel, codo y muñeca izquierdos (la correa). Lo lee shieldProp.js. */
@@ -2340,7 +2212,6 @@ export function createSoldierAvatar(
 
     // En tierra: las piernas se orientan hacia el vector de avance (diagonales/lateral/atrás) y acompañan giros en sitio
     // Deslizando, muerto o cuerpo a tierra: las piernas siguen al cuerpo (sin girarlas hacia el avance)
-    // (de pie en la escotilla de la torreta, el vehículo lleva al artillero: las piernas no se giran hacia el avance)
     const isSlidingOrDead =
       st.choice.clip === SOLDIER_CLIPS.slide || st.choice.clip === SOLDIER_CLIPS.dead || st.choice.node === SOLDIER_NODES.prone || st.state === PLAYER_STATE.VEHICLE;
     if (airborne < 0.05 && st.sitBlend < 0.05 && !isSlidingOrDead && st.rampBlend < 0.05) {
@@ -2401,8 +2272,7 @@ export function createSoldierAvatar(
         }
       });
       for (const m of mats) m.dispose();
-      cigarProp.traverse((o) => o.material?.dispose());
-      smoke?.dispose();
+      tpSmoke.dispose();
     },
     setOpacity(alpha = 1.0, hideWeapon = false) {
       applyAvatarOpacity(st, mats, weaponMount, reviveKit || heal.hidesWeapon(), alpha, hideWeapon);
@@ -2468,16 +2338,6 @@ export function createSoldierAvatar(
      */
     setVehicleSeat(vehicleRoot, type, seat) {
       if (vehicleRoot) st.detT = -1; // al subir se guarda el detonador
-      // Dentro de un blindado de cadenas (tanque) no se ve a nadie: sentado ahí, el torso asomaba por el techo
-      const inHull = Boolean(vehicleRoot && VEHICLE_TYPES[type]?.tracked);
-      if (inHull !== st.inHull) {
-        st.inHull = inHull;
-        body.visible = !inHull && !st.mountView;
-      }
-      // Artillero de una torreta: sus empuñaduras (al bajar se conservan mientras las manos se sueltan)
-      const gunner = vehicleRoot ? turretGripsFor(vehicleRoot, type, seat) : null;
-      if (gunner) st.gunner = gunner;
-      st.gunnerActive = Boolean(gunner);
       // Carros civiles: piso de la cabina respecto a los pies del marco (asiento − SEATED_FEET_BELOW_SEAT)
       const vt = vehicleRoot ? VEHICLE_TYPES[type] : null;
       const sitY = vt?.seats[seat ?? 0]?.y;
@@ -2493,7 +2353,7 @@ export function createSoldierAvatar(
       st.driveGrips = grips;
       st.driveType = type;
       st.driveControls = vehicleRoot.userData.controls || null;
-      const driverSeat = DRIVER_SEATS[vehicleBase(type)] || null;
+      const driverSeat = DRIVER_SEATS[type] || null;
       st.seatGeom = driverSeat && st.cabinFloorY !== undefined ? { ...driverSeat, floorY: st.cabinFloorY } : driverSeat;
     },
     /** Desfase horizontal de mirada (rad) respecto al rumbo base del avatar (usado sentado en la bodega del avión). */
@@ -2677,7 +2537,7 @@ export function createSoldierAvatar(
       on = Boolean(on);
       if (st.mountView === on) return;
       st.mountView = on;
-      body.visible = !on && !st.inHull;
+      body.visible = !on;
     },
     /** Arma en su trípode plantada y visible (M2), o null. */
     getTripodProp() {
@@ -2800,7 +2660,7 @@ export function createSoldierAvatar(
      * anima vuelve a dar el gesto con setEmote (el del servidor): `key` se olvida para que empiece de nuevo.
      */
     suspend() {
-      smoke?.clear();
+      tpSmoke.clear();
       for (const def of EMOTES) actions.get(def.clip)?.stop();
       emoteSt.action = null;
       emoteSt.def = null;
@@ -2809,8 +2669,6 @@ export function createSoldierAvatar(
       st.emoteBlend = 0;
       // El cuerpo acercado al reanimar, en su sitio (stepReviveShift)
       st.reviveShiftX = st.reviveShiftZ = 0;
-      cigarProp.visible = false;
-      if (cigarProp.userData.ember) cigarProp.userData.ember.visible = false;
     },
     /** Id del gesto que se está viendo (o null). */
     get emoteId() {
@@ -2855,8 +2713,7 @@ export function createSoldierAvatar(
       st.interactSpeed = horizSpeed ?? 0;
       // Conduciendo, las manos van en los mandos: el arma, guardada. Bailando (gesto), también: las manos son del clip, y
       // al terminar vuelve cuando los brazos ya salen del baile (emoteBlend), no en la mano aún bailando
-      // (y de artillero, en las empuñaduras de la torreta)
-      const driving = (st.driveActive || st.gunnerActive) && state === PLAYER_STATE.VEHICLE;
+      const driving = st.driveActive && state === PLAYER_STATE.VEHICLE;
       const emoteHides = Boolean(emoteSt.action) || st.emoteBlend > EMOTE_WEAPON_BACK_AT;
       // Con el mando del dron en las manos (tpInteract.js) el arma también va guardada
       const droneHands = interact.dronePiloting();
@@ -2865,40 +2722,6 @@ export function createSoldierAvatar(
       weaponMount.visible =
         !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !swimming && !swim.climbing() && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !st.downedPose && !emoteHides;
       updateHolsters();
-      // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
-      const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
-      // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)
-      const emoteT = smoking ? emoteSt.def.seconds - emoteSt.left : 0;
-      cigarProp.visible = smoking && emoteT >= (emoteSt.def.propFrom ?? 0);
-      const lit = cigarProp.visible && emoteT >= (emoteSt.def.litFrom ?? 0);
-      cigarProp.userData.ember.visible = lit;
-      if (smoking || smoke?.puffs) {
-        smoke ??= createSmokeFx();
-        root.updateMatrixWorld(true);
-        if (lit) cigarProp.userData.ember.getWorldPosition(_smokeEmber);
-        if (mouthBone) mouthBone.getWorldPosition(_smokeMouth);
-        root.getWorldDirection(_smokeFwd);
-        _smokeFwd.y = 0;
-        _smokeFwd.normalize();
-        // Boca: un poco por debajo y por delante del hueso frontal de la cabeza
-        _smokeMouth.y -= 0.07;
-        _smokeMouth.addScaledVector(_smokeFwd, 0.05);
-        // Bocanada en los tramos de exhalar del clip (con la cabeza atrás sale más hacia arriba)
-        let exhale = 0;
-        for (const [from, to] of (smoking && emoteSt.def.exhales) || []) {
-          if (emoteT >= from && emoteT <= to) exhale = Math.min(1, (to - emoteT) / (to - from) + 0.3);
-        }
-        _smokeDir.copy(_smokeFwd).multiplyScalar(0.75);
-        _smokeDir.y = 0.65;
-        smoke.update(dt, {
-          parent: root.parent,
-          lit,
-          exhale,
-          ember: lit ? _smokeEmber : null,
-          mouth: mouthBone ? _smokeMouth : null,
-          dir: _smokeDir
-        });
-      }
       st.pitch = pitch || 0;
       if (state !== PLAYER_STATE.PLANE && state !== PLAYER_STATE.VEHICLE && moveMode !== MOVE_MODE.SEATED) st.lookYawOffset = 0;
 
@@ -2926,8 +2749,6 @@ export function createSoldierAvatar(
         // Cubierto tras un obstáculo bajo sin asomarse (coverPose.js; mode 1 = COVER_MODE.LOW): clip de Meshy
         coverLow: st.cover.mode === 1 && !st.cover.peek
       });
-      // Artillero de la torreta: de pie en la escotilla (no sentado como los pasajeros)
-      if (st.gunnerActive && state === PLAYER_STATE.VEHICLE) st.choice.sit = false;
       graph.apply(st.choice, st.walkDir);
 
       st.animDt += dt;
@@ -2978,6 +2799,9 @@ export function createSoldierAvatar(
         mixerPoseValid = true;
         matrices.pose(applyProceduralPose, stepDt, st.animStride);
       }
+      // Humo del porro: cada fotograma, también el que queda en el aire al acabar el gesto
+      const smokeDef = emoteSt.action && emoteSt.def.prop === 'cigar' ? emoteSt.def : null;
+      tpSmoke.smoke(smokeDef, smokeDef ? smokeDef.seconds - emoteSt.left : 0, dt);
 
       if (st.damageFlash > 0) {
         st.damageFlash -= dt;

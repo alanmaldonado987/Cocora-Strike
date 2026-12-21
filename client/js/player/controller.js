@@ -69,8 +69,6 @@ export class LocalPlayerController {
     if (this.emoteId) return 'third'; // bailando se ve el cuerpo (la cámara orbita alrededor)
     if (this.cameraMode === 'first' && this.moveMode === MOVE_MODE.DEPLOYED && WEAPONS[this.equipped]?.deploy === 'mortar') return 'third';
     if (this.cameraMode === 'third' && this.isTpAimThroughSight()) return 'first';
-    // Torreta de un vehículo con una sola arma: el clic derecho apunta por detrás del arma (primera persona)
-    if (this.cameraMode === 'third' && this.aimingZoom && this.vehicleMount?.()?.mount.weapons.length === 1) return 'first';
     return this.cameraMode;
   }
 
@@ -112,20 +110,6 @@ export class LocalPlayerController {
   /** Datos de la vista por el alza para los brazos (fpMount.js): objeto reutilizado, o null. */
   mountInfo() {
     const m = (this._mountInfo ??= { prop: null, blend: 0, reloading: false });
-    // Torreta de un vehículo (el artillero del Humvee): sus empuñaduras (vehicleModels.js spadeGrips). Antes no había
-    // manos y la M2 disparaba sola delante de la cámara
-    // (no el piloto: sus manos van a los mandos, fpDrive.js, aunque lleve armas fijas al morro)
-    const vm = this.viewMode === 'first' && !this.isDriving?.() ? this.vehicleMount?.() : null;
-    if (vm) {
-      const rig = vm.entry?.rig;
-      const prop = rig?.turret?.userData.hands ? rig.turret : rig?.gun?.userData.hands ? rig.gun : null;
-      if (prop) {
-        m.prop = prop;
-        m.blend = 1;
-        m.reloading = (this.vehicleAmmo?.[0]?.reloadUntil ?? 0) > performance.now();
-        return m;
-      }
-    }
     const prop = this.isMountFp() ? this.avatar?.getTripodProp?.() : null;
     if (!prop) return null;
     m.prop = prop;
@@ -924,16 +908,12 @@ export class LocalPlayerController {
       ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration))
       : 0;
 
-    // La torreta que maneja (si va en un puesto de armas) gira hacia su mirada antes de colocar la cámara en ella
-    this.updateVehicleMountAim?.(dt);
     // Primero orientar y posicionar la cámara del fotograma actual, y DESPUÉS resolver el disparo
     this.updateCamera(dt, mapData, planeState, worldInstance, movingHoriz, sprinting, sniperAds);
     this.processWeaponFireAfterCamera(dt, mapData);
 
     this.fpRig.update(dt, {
-      // Conduciendo y apuntando el arma del vehículo (tanque, la mira del camión) la vista va en el arma: sin brazos ni
-      // volante, salvo desde el asiento (la cabina del camión, el Little Bird). El artillero, con las manos en ella
-      visible: this.alive && !this.downed && this.viewMode === 'first' && ((this.mountView?.() ?? 'seat') === 'seat' || !this.isDriving()),
+      visible: this.alive && !this.downed && this.viewMode === 'first',
       state: this.state,
       // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
       driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,

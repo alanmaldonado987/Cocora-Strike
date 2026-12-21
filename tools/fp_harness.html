@@ -11,7 +11,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { FirstPersonWeaponRig } from '/js/player/viewmodel.js';
-import { preloadSoldierModel, createFirstPersonArms } from '/js/player/soldierAvatar.js';
+import { preloadSoldierModel, ensureSoldierCharacter, createFirstPersonArms } from '/js/player/soldierAvatar.js';
 import { createVoxelAvatar } from '/js/player/avatar.js';
 import { syncShieldProp } from '/js/player/shieldProp.js';
 import { createWeaponVariantMesh } from '/js/player/weaponVariants.js';
@@ -28,15 +28,13 @@ import { planReload } from '/shared/reloadPlan.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
-import { toToonMaterial, markSharedCocoraResource, createCocoraModel } from '/js/world/cocoraAssets.js';
+import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
 import { tracerVisualStart, toViewLocal, pinnedTracerStart, muzzleSmokeOrigin } from '/js/player/muzzleProject.js';
 import { createGunFx } from '/js/world/gunFx.js';
 import { setArmsOutfit, armsOutfitPending } from '/js/player/fpArmsOutfit.js';
 import { QUALITY_PRESETS, createRenderer, budgetedPreset } from '/js/core/quality.js';
 import { SceneUpscaler } from '/js/core/upscaler.js';
-import { createDeployProp } from '/js/player/deployProps.js';
-import { createMuzzleFlash } from '/js/player/muzzleFlash.js';
-configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel, createDeployed: createDeployProp, createFlash: createMuzzleFlash });
+configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
 
 const W = innerWidth, H = innerHeight;
 // ?calidad=minima|baja|media|alta: el lienzo, la resolución interna (reescalado) y el detalle del arma como en el juego
@@ -57,6 +55,8 @@ if (QUALITY) {
 const drawWorld = () => (upscaler ? upscaler.render(world, cam) : renderer.render(world, cam));
 window.upscaler = upscaler; window.QUALITY = QUALITY;
 await Promise.all([preloadCocoraModels(), preloadSoldierModel(), preloadAttachmentModels()]);
+// El cuerpo del personaje pedido (el juego solo carga los que hacen falta; sin él saldría el soldado base)
+window.ensureCharacter = (id) => ensureSoldierCharacter(id);
 
 // Mundo mínimo: cielo, suelo y unos blancos para ver el zoom y la línea de mira
 const world = new THREE.Scene();
@@ -1038,7 +1038,7 @@ window.driveShot = async (cfg) => {
   if (!driveView) driveView = createVehicleView(world);
   driveView.clear();
   const T = VEH.VEHICLE_TYPES[type];
-  const row = { id: 'v1', type, x: 0, y: 0, z: 0, heading: 0, pitch: cfg.vehPitch || 0, roll: cfg.vehRoll || 0, vx: 0, vy: cfg.vy || 0, vz: speed, speed, steer, hp: T.maxHp || 0, occupants: 'me', flags: 9, rotor: T.flight ? 250 : 0, tyaw: cfg.tyaw || 0, tpitch: cfg.tpitch || 0 };
+  const row = { id: 'v1', type, x: 0, y: 0, z: 0, heading: 0, pitch: cfg.vehPitch || 0, roll: cfg.vehRoll || 0, vx: 0, vy: cfg.vy || 0, vz: speed, speed, steer, hp: T.maxHp || 0, occupants: 'me', flags: 9, rotor: T.flight ? 250 : 0 };
   driveView.applySnapshot([row], 1000);
   const st = { ...row, rotor: row.rotor / 250 };
   const input = { moveX: cfg.moveX || 0, moveZ: cfg.moveZ || 0, buttons: (cfg.up || cfg.handbrake ? BTN.JUMP : 0) | (cfg.down ? BTN.CROUCH : 0) };
@@ -1117,7 +1117,6 @@ window.driveShot = async (cfg) => {
     drawWorld();
     // Distancia (cm) de cada muñeca y su hombro al agarre: con el brazo estirado no llega
     const P = (n) => driveTp.root.getObjectByName(n)?.getWorldPosition(new THREE.Vector3());
-    // (el tanque no tiene volante: sin agarres que medir)
     const g = driveView.get('v1').root.userData.parts?.grips;
     const d = {};
     for (const [s, k] of [['Left', 'left'], ['Right', 'right']]) {

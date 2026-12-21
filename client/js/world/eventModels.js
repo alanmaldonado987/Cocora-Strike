@@ -19,10 +19,10 @@ import { REGALOS } from '/shared/regalos.data.js';
 /** Distancia (m, desde la base del árbol) a partir de la que se dibuja la versión lejana. */
 export const TREE_LOD_DISTANCE = 80;
 /**
- * Edificaciones de una malla con muchos triángulos (36 mil el Black Hawk caído) y la distancia (m) a partir de la que se
+ * Edificaciones de una malla con muchos triángulos y la distancia (m) a partir de la que se
  * dibuja su versión lejana: a esas distancias miden pocos píxeles por triángulo.
  */
-export const ERA_LODS = Object.freeze({ blackhawk: 55, andean_ruins: 70, colonial_park: 70 });
+export const ERA_LODS = Object.freeze({ andean_ruins: 70, colonial_park: 70 });
 /** GLB de las versiones lejanas (sin texturas: usan los materiales del modelo completo por su nombre). */
 const LOD_URLS = Object.freeze({
   arbol_navidad: 'structures/arbol_navidad_lod.glb',

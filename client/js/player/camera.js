@@ -329,9 +329,7 @@ export const cameraMethods = {
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
       // M2: por el alza (y mientras se monta: el clic derecho la planta, no hace zoom en la mano)
       else if (this.isMountFp?.() || (this.aimingZoom && wSpec.deploy === 'tripod')) targetFov = M2_MOUNT.fov;
-      // Puesto de un arma del vehículo: el zoom de su mira, no el del arma de mano
-      else if (this.mountView?.()) targetFov = this.mountView() === 'sight' ? this.vehicleMount().mount.sight.fov : targetFov;
-      else if (this.aimingZoom && this.equipped !== 'fists' && !this.rightClickFiresVehicle()) {
+      else if (this.aimingZoom && this.equipped !== 'fists') {
         // Apuntar nunca abre la vista (con un campo de visión estrecho, el de la pistola era más ancho)
         targetFov = Math.min(hipFov, this.getAdsFov(wSpec));
       }
@@ -395,14 +393,6 @@ export const cameraMethods = {
         this.camera.position.z += _vehUp.z * above;
         this.camera.position.y += (_vehUp.y - 1) * above;
       }
-      // Puesto de un arma del vehículo (torreta): el ojo va detrás del arma y gira con ella
-      if (this.vehicleMountEye?.(_mountSight)) {
-        this.camera.position.copy(_mountSight);
-        // La sacudida del disparo, menos por la mira (el zoom la agranda)
-        const k = this.mountView() === 'sight' ? 0.25 : 1;
-        this.camera.position.x += shakeX * k;
-        this.camera.position.y += shakeY * k;
-      }
       // M2 emplazada (tarea 18, m2Mount.js): el ojo va del de siempre al de detrás del alza (lo mueve la cuna al apuntar)
       // y cada disparo sacude un poco la cámara; al salir vuelve desde el último punto del alza, sin saltos
       if (this.isMountFp?.()) {
@@ -430,8 +420,7 @@ export const cameraMethods = {
 
     // Mortero emplazado: el clic derecho no hace zoom; la cámara se aleja y sube para ver al artillero y la parábola
     const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
-    // En un puesto de vehículo con dos armas (Little Bird) el clic derecho dispara la segunda: sin zoom
-    const zoomAim = this.aimingZoom && !this.rightClickFiresVehicle();
+    const zoomAim = this.aimingZoom;
     const hipFov = CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov;
     let targetFov = zoomAim && !deployCam ? Math.min(hipFov, this.getAdsFov(wSpec)) : hipFov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);

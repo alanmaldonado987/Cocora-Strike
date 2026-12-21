@@ -95,6 +95,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | Puente levadizo | Estado en `maleconSouthLayout.js` (`commandBascule`), choque en `maleconMovingColliders.js`, dibujo en `maleconBasculeGlb.js` | `maleconAttractions`, `maleconMap` |
 | Luna del Río | `shared/map/ferrisRide.js` (medidas y recorrido), `server/room/interactables.js`, `main.js` y `maleconLoader.js`. Si cambia el tamaño de la cabina, cambian los límites y el asiento | `maleconAttractions` |
 | `client/js/player/soldierAvatar.js` | Lo usan nado, saltos, cobertura, vehículos y los 20 personajes | `soldierClips`, `parkourClips`, `swimAnim` |
+| `client/js/player/tpSmoke.js` o los tiempos del gesto del porro | Clip `emote_fumar`, `shared/emotes.js` (`drags`, `exhales`), `smokeFx.js` y la boca medida de los 20 cuerpos | `emotePorro`, `emoteCull` |
 | `client/js/player/camera.js` | Todas las posturas, vehículos, cobertura y nado | `vistasCamara` |
 | `shared/vehicles.js` | Física, altura de los ojos, asientos, `vehicleCabins.js` y `vehicleModels.js` | `civilVehicles`, `vehicleModels` |
 | Objetos repetidos en el Malecón (`InstancedMesh`) | `maleconCulling.js` e `instanceCulling.js` deciden cuáles se dibujan | `maleconCulling` |

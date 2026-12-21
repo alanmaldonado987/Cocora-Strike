@@ -15,11 +15,8 @@ import { TEST_FIELD_ZONES, TEST_FIELD_FLOORS, TEST_FIELD_PADS, floorLabel } from
 const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const VEHICLE_LABELS = {
-  bicycle: 'Bicicleta', moto: 'Moto', hummer: 'Hummer', helicopter: 'Helicóptero', humvee: 'Humvee',
-  humvee_torreta: 'Humvee con torreta', tanque: 'Tanque', camion_misiles: 'Camión de misiles',
-  buggy_militar: 'Buggy militar', littlebird: 'Little Bird'
-};
+/** Nombres cortos en el garaje (los demás, el `name` de shared/vehicles.js). */
+const VEHICLE_LABELS = { moto: 'Moto de trocha', helicopter: 'Helicóptero', taxi_co: 'Taxi' };
 const ANIMALS = [['bear', 'Oso de anteojos'], ['jaguar', 'Jaguar'], ['capybara', 'Chigüiro'], ['condor', 'Cóndor']];
 const LOOT = [
   ['ammo', 'Munición'], ['medkit', 'Botiquín'], ['bandage', 'Venda'], ['armor', 'Chaleco'], ['shield', 'Escudo'],
@@ -30,7 +27,7 @@ const LOOT = [
 const EXPLOSIONS = [
   ['granada', 'Granada'], ['aturdidora', 'Aturdidora'], ['humo', 'Humo'], ['molotov', 'Molotov'], ['tubo', 'Bomba tubo'],
   ['mochila', 'C4'], ['mina', 'Mina'], ['cohete', 'Cohete RPG'], ['misil', 'Misil de dron'], ['gbu12', 'GBU-12'],
-  ['mortero', 'Mortero'], ['tanque', 'Obús de tanque']
+  ['mortero', 'Mortero'], ['tatuco', 'Tatuco']
 ];
 const FX = [['explosion', 'Explosión'], ['humo', 'Humo'], ['fuego', 'Fuego'], ['aturdidora', 'Destello'], ['impactos', 'Impactos'], ['chispas', 'Chispas']];
 const TIMES = [['amanecer', 'Amanecer'], ['mediodia', 'Mediodía'], ['atardecer', 'Atardecer'], ['nublado', 'Nublado'], ['noche', 'Noche'], ['normal', 'Como en el juego']];

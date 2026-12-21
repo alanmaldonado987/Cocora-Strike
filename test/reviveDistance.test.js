@@ -38,7 +38,7 @@ function roomWithDownedAlly() {
   const ally = [...room.players.values()].find((p) => p.isBot && p.team === h.team);
   const enemy = [...room.players.values()].find((p) => p.isBot && p.team !== h.team);
   room.damagePlayer(h, 999, enemy, 'rifle');
-  assert.equal(h.alive, false);
+  assert.ok(h.alive && h.downed, 'abatido');
   assert.ok(h.deathPos);
   Object.assign(ally, { x: h.deathPos.x, y: h.deathPos.y, z: h.deathPos.z, state: 'ground', alive: true });
   return { room, h, ally };
@@ -103,7 +103,7 @@ test('reviveShiftFor: nada cerca, lo que falte después y como mucho REVIVE_SHIF
 
 test('soldierAvatar: solo se acerca el cuerpo de rodillas (la raíz no se mueve), suave, y el giro sale desde ahí', () => {
   const src = read('player/soldierAvatar.js');
-  assert.match(src, /stepReviveShift\(dt\);\n\s*body\.position\.x = st\.reviveShiftX( \+ _gunnerShift\.x)?;\n\s*body\.position\.z = st\.reviveShiftZ( \+ _gunnerShift\.z)?;/);
+  assert.match(src, /stepReviveShift\(dt\);\n\s*body\.position\.x = st\.reviveShiftX;\n\s*body\.position\.z = st\.reviveShiftZ;/);
   // (la regla y el fundido, los de shared/revive.js: los mismos que mueven la caja de impacto en el servidor)
   assert.match(src, /function stepReviveShift\(dt\) \{[\s\S]*?reviveShiftGoal\(0, 0, _reviveGoal\.x, _reviveGoal\.z, _shiftGoal\)[\s\S]*?stepReviveShiftToward\(_shiftCur, _shiftGoal, dt, grounded\)/);
   assert.match(src, /reviveYawFor\(_reviveGoal\.x - st\.reviveShiftX, _reviveGoal\.z - st\.reviveShiftZ, REVIVE_HIP_SIDE\)/);

@@ -95,14 +95,6 @@ export const COCORA_MODELS = Object.freeze({
   // del repo es una silueta plana, sin volumen: no se usa)
   fauna_jaguar: { url: 'wildlife/jaguar_meshy.glb', size: 2.1 },
   fauna_tapir: { url: 'wildlife/tapir.glb', size: 1.9 },
-  // Carrocerías de los Humvee manejables (world/vehicleModels.js, MESHY_VEHICLE_IDS): ya en metros, 4,7 m de largo
-  // `raw`: ya en metros y en los ejes del vehículo (shared/vehicles.js); ni se escalan ni se centran (al quitarles piezas
-  // —misiles, orugas— su caja cambia y se corrían respecto a las ruedas y las torretas)
-  vehicle_humvee: { url: 'vehicles/humvee.glb', size: 4.7, raw: true },
-  vehicle_humvee_torreta: { url: 'vehicles/humvee_torreta.glb', size: 4.7, raw: true },
-  vehicle_tanque: { url: 'vehicles/tanque.glb', size: 9.5, raw: true },
-  vehicle_camion_misiles: { url: 'vehicles/camion_misiles.glb', size: 10.5, raw: true },
-  vehicle_buggy_militar: { url: 'vehicles/buggy_militar.glb', size: 3.8, raw: true },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])
@@ -267,6 +259,35 @@ function toArchitecturalStructureMaterial(src) {
   return mat;
 }
 
+/** Material PBR pictórico para astros y nubes 3D (`environment/`): conserva relieve de pincelada, brillo propio y opacidad. */
+function toEnvironmentSkyMaterial(src) {
+  const map = src.map || null;
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+  }
+  if (src.emissiveMap) src.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  const hasGlow = Boolean(src.emissiveMap) || Boolean(src.emissive && src.emissive.getHex() !== 0);
+  const mat = new THREE.MeshStandardMaterial({
+    color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+    map,
+    normalMap: usesCheapMaterials() ? null : src.normalMap || null,
+    normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2(1, 1),
+    roughnessMap: usesCheapMaterials() ? null : src.roughnessMap || null,
+    roughness: src.roughness ?? 0.85,
+    metalness: src.metalness ?? 0.02,
+    emissive: hasGlow && src.emissive ? src.emissive.clone() : new THREE.Color(0x000000),
+    emissiveMap: src.emissiveMap || null,
+    emissiveIntensity: hasGlow ? (src.emissiveIntensity ?? 1) : 0,
+    side: src.side ?? THREE.FrontSide,
+    transparent: Boolean(src.transparent),
+    opacity: src.opacity ?? 1,
+    alphaTest: src.alphaTest || 0
+  });
+  mat.name = src.name;
+  return mat;
+}
+
 /**
  * GLB de las edificaciones de época: al arrancar los pide también la física (shared/physics/rapierWorld.js, mallas de
  * colisión). Se descargan una sola vez para los dos (auditoría C10: unas 7.5 MB repetidas en la carga).
@@ -306,7 +327,8 @@ export function releaseSharedCocoraModelBytes() {
 export async function loadCocoraGltf(url) {
   const data = await fetchCocoraModelBytes(url);
   const gltf = await loader().parseAsync(data, BASE + url.slice(0, url.lastIndexOf('/') + 1));
-  const isStructure = url.startsWith('structures/') || url.startsWith('destructible/');
+  const isStructure = url.startsWith('structures/') || url.startsWith('destructible/') || url.endsWith('/barco.glb');
+  const isEnvironment = url.startsWith('environment/');
   const isWeapon = url.startsWith('weapons/');
   const keepPbr = isWeapon && !hasFirstPersonPack(url);
   // Mallas del mismo GLB con el mismo material (la M2 partida en cuerpo y patas: tools/split_m2_legs.mjs) comparten
@@ -322,7 +344,11 @@ export async function loadCocoraGltf(url) {
       _sharedResources.add(o.geometry);
       return;
     }
-    o.material = isStructure ? toArchitecturalStructureMaterial(src) : toToonMaterial(src);
+    o.material = isEnvironment
+      ? toEnvironmentSkyMaterial(src)
+      : isStructure
+        ? toArchitecturalStructureMaterial(src)
+        : toToonMaterial(src);
     converted.set(src, o.material);
     // Las armas sin pack guardan el original con sus mapas (no se suben a la GPU hasta que el arma en mano los usa). Su
     // color lo comparten con el arma en mano: filtrado anisótropo de primera persona desde ya (three lo aplica al subirla)
@@ -444,10 +470,6 @@ export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
 function normalizeTemplate(scene, spec) {
   const pivot = new THREE.Group();
   pivot.add(scene);
-  if (spec.raw) {
-    pivot.updateMatrixWorld(true);
-    return { pivot, box: new THREE.Box3().setFromObject(scene) };
-  }
   scene.rotation.set(spec.pitch || 0, spec.yaw || 0, 0); // orden XYZ: primero el giro (yaw), luego la inclinación (pitch)
   pivot.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene);

@@ -40,8 +40,19 @@ export const TEST_FIELD_SPAWN = Object.freeze({ x: 0, z: 58, yaw: Math.PI });
 export const RANGE_ANCHOR = Object.freeze({ x: -270, z: 100, yaw: Math.PI });
 /** Marcas de distancia del polígono (m desde la línea de tiro). */
 export const RANGE_DISTANCES = Object.freeze([10, 25, 50, 75, 100, 150, 200]);
-/** Plazas del hangar: uno de cada tipo, desde (x0, z) cada `step` m hacia +x, mirando a -z (dentro del circuito). */
-export const VEHICLE_ROW = Object.freeze({ x0: 80, z: 215, step: 15, heading: Math.PI });
+/**
+ * Plazas del hangar: uno de cada tipo, en filas de `perRow` desde (x0, z) cada `step` m hacia +x; cada fila nueva,
+ * `rowStep` m hacia +z. Miran a -z (dentro del circuito).
+ */
+export const VEHICLE_ROW = Object.freeze({ x0: 108, z: 214, step: 16, perRow: 6, rowStep: 18, heading: Math.PI });
+/**
+ * Centro y rumbo de la plaza `i` del hangar (servidor, pintura, letreros y pruebas usan esta).
+ * @param {number} i
+ */
+export function vehicleBaySpot(i) {
+  const R = VEHICLE_ROW;
+  return { x: R.x0 + (i % R.perRow) * R.step, z: R.z + Math.floor(i / R.perRow) * R.rowStep, heading: R.heading };
+}
 /**
  * Hangar de vehículos (piso 7). Al salir del ascensor (en medio del muro sur) quedan cerca la zona terrestre (a la
  * izquierda) y el helipuerto (a la derecha), donde aparece lo que se pide en el garaje. Más allá, un circuito ovalado
@@ -397,17 +408,17 @@ export function testFieldLayout() {
 
   // ---- Hangar de vehículos: slalom de conos dentro del circuito, nombres de las plazas y letreros ----
   for (let i = 0; i < 9; i++) {
-    const x = VEHICLE_ROW.x0 + 5 + i * 15;
+    const x = HANGAR.track.cx - 60 + i * 15;
     cylinders.push({ x, z: HANGAR.slalomZ + (i % 2 ? 6 : -6), r: 0.45, minY: G, maxY: G + 1.1, kind: 'cone' });
   }
   Object.keys(VEHICLE_TYPES).forEach((type, i) => {
-    const x = VEHICLE_ROW.x0 + i * VEHICLE_ROW.step;
-    labels.push({ text: VEHICLE_TYPES[type].name || type, x, y: G + 1.2, z: VEHICLE_ROW.z + HANGAR.bay.d / 2 + 0.6, size: 0.7 });
+    const { x, z } = vehicleBaySpot(i);
+    labels.push({ text: VEHICLE_TYPES[type].name || type, x, y: G + 1.2, z: z + HANGAR.bay.d / 2 + 0.6, size: 0.7 });
   });
   labels.push({ text: 'ZONA TERRESTRE', x: HANGAR.ground.x, y: G + 4, z: HANGAR.ground.z + HANGAR.ground.d / 2, size: 1.6, sign: true });
   labels.push({ text: 'HELIPUERTO', x: (HANGAR.helipads[0].x + HANGAR.helipads[1].x) / 2, y: G + 4, z: HANGAR.helipads[0].z + HANGAR.helipadR, size: 1.6, sign: true });
   labels.push({ text: 'SALIDA / META', x: HANGAR.track.cx, y: G + 5, z: HANGAR.track.cz + HANGAR.track.r, size: 1.4, sign: true });
-  labels.push({ text: 'Slalom', x: VEHICLE_ROW.x0 - 4, y: G + 2.5, z: HANGAR.slalomZ, size: 1 });
+  labels.push({ text: 'Slalom', x: HANGAR.track.cx - 69, y: G + 2.5, z: HANGAR.slalomZ, size: 1 });
 
   // ---- Arena de bots y fauna: coberturas sueltas ----
   const arenaCover = [

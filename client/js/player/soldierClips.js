@@ -3,6 +3,8 @@
 // La ruta relativa a shared/ funciona en Node y en el navegador (donde ../../../shared/ se resuelve a /shared/).
 
 import { PLAYER_STATE, MOVE_MODE, SWIM_CONFIG } from '../../../shared/config.js';
+import { VAULT_DURATION } from '../../../shared/physics/vault.js';
+import { PARKOUR_CLIPS, PARKOUR_CLIP_DURATION, LANDING_CLIP, LANDING_TRIM, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
 
 /** Nombres de los clips tal como vienen en los GLB de Meshy. */
 export const SOLDIER_CLIPS = Object.freeze({
@@ -23,8 +25,6 @@ export const SOLDIER_CLIPS = Object.freeze({
   throwOverhand: 'throw_overhand',
   placeMine: 'place_mine',
   kneelDown: 'kneel_down',
-  kneelReload: 'kneel_reload',
-  carryHeavy: 'carry_heavy',
   // Cuerpo a tierra (soldier_weapons.anim.glb): pose tendida con el fusil y arrastrarse
   proneIdle: 'prone_idle',
   proneCrawl: 'prone_crawl',
@@ -32,19 +32,59 @@ export const SOLDIER_CLIPS = Object.freeze({
   // crol y reacciones a un impacto (en el torso, como suma: hitReaction.js)
   swimFwd: 'ual_swim_fwd',
   hitChest: 'ual_hit_chest',
-  hitHead: 'ual_hit_head'
+  hitHead: 'ual_hit_head',
+  // Paquete de Meshy (soldier_parkour.anim.glb, parkourClips.js; docs/ANIMACIONES_MOVIMIENTO_PARKOUR.md). Opcionales:
+  // sin él quedan los de arriba (y la pose procedural de tpVault.js en los saltos)
+  sprint: PARKOUR_CLIPS.sprint,
+  jumpAir: PARKOUR_CLIPS.jump,
+  swimCrawl: PARKOUR_CLIPS.swimCrawl,
+  swimTread: PARKOUR_CLIPS.swimTread,
+  vaultWall: PARKOUR_CLIPS.vaultWall,
+  vaultCar: PARKOUR_CLIPS.vaultCar,
+  vaultWindow: PARKOUR_CLIPS.vaultWindow,
+  coverLow: PARKOUR_CLIPS.coverLow,
+  coverWall: PARKOUR_CLIPS.coverWall,
+  coverWallMirror: COVER_WALL_MIRROR_CLIP,
+  // Aterrizaje tras una caída (final del salto de Meshy: rodillas que amortiguan)
+  land: LANDING_CLIP
 });
+
+/** Clips que no vienen en ningún .glb: se hacen al cargar a partir de otros (parkourClips.js). */
+export const DERIVED_CLIPS = Object.freeze(new Set([SOLDIER_CLIPS.land, SOLDIER_CLIPS.coverWallMirror]));
 
 /** Velocidades (m/s) a las que los clips de caminar/correr/agachado se ven a ritmo 1:1. */
 const WALK_CLIP_SPEED = 1.6;
 const RUN_CLIP_SPEED = 5.6;
+/** Sprint de Meshy (anim_sprint_fluido, ciclo de 0,567 s): a ritmo 1 a esta velocidad (docs §3.1). */
+const SPRINT_CLIP_SPEED = 6.4;
+const SPRINT_CLIP_CYCLE = 0.567;
 const CROUCH_CLIP_SPEED = 1.4;
 /** Duración (s) de un ciclo de caminar y de correr en el GLB: con la velocidad dan la zancada de cada clip. */
 const WALK_CLIP_CYCLE = 1.17;
 const RUN_CLIP_CYCLE = 0.73;
 
 /** Nodos del grafo de animación (máquina de estados + blend trees de Animouse, ver soldierAnimGraph.js). */
-export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', swimFwd: 'swimFwd', slide: 'slide', dead: 'dead', kneel: 'kneel', prone: 'prone', idleLook: 'idleLook' });
+export const SOLDIER_NODES = Object.freeze({
+  loco: 'loco',
+  crouch: 'crouch',
+  jump: 'jump',
+  swim: 'swim',
+  swimFwd: 'swimFwd',
+  slide: 'slide',
+  dead: 'dead',
+  kneel: 'kneel',
+  prone: 'prone',
+  idleLook: 'idleLook',
+  // Saltos de obstáculos y cobertura baja con clip propio (paquete de Meshy; sin él, el grafo usa jump y crouch)
+  vault: 'vault',
+  vaultHood: 'vaultHood',
+  vaultWindow: 'vaultWindow',
+  coverLow: 'coverLow',
+  // Cubierto de pie contra una pared (asomarse por la esquina) y aterrizaje tras una caída (paquete de Meshy, opcionales)
+  coverWall: 'coverWall',
+  coverWallMirror: 'coverWallMirror',
+  land: 'land'
+});
 /**
  * Nadar avanzando: brazada (un ciclo de 1,33 s) a ritmo 1 a la velocidad normal de nado y más rápida al apurar; por
  * debajo de SWIM_FWD_MIN_SPEED (o con SWIM_IDLE) flota de pie con Swim_Idle.
@@ -70,7 +110,7 @@ export const KNEEL_CLIP_RATE = 1.6 / 1.1;
 export const CROUCH_HOLD_CLIP = 'crouch_hold';
 export const CROUCH_HOLD_AT_S = 0.35;
 /** Anclas (m/s) de los árboles 1D: el valor de mezcla es la velocidad horizontal. */
-export const LOCO_ANCHORS = Object.freeze({ idle: 0, walk: WALK_CLIP_SPEED, run: RUN_CLIP_SPEED });
+export const LOCO_ANCHORS = Object.freeze({ idle: 0, walk: WALK_CLIP_SPEED, run: RUN_CLIP_SPEED, sprint: SPRINT_CLIP_SPEED });
 export const CROUCH_ANCHORS = Object.freeze({ hold: 0, walk: CROUCH_CLIP_SPEED });
 
 const NODE_OF_CLIP = Object.freeze({
@@ -90,15 +130,41 @@ const BLEND_OF_CLIP = Object.freeze({ [SOLDIER_CLIPS.walk]: WALK_CLIP_SPEED, [SO
  * Ritmo del árbol de locomoción para que los pies no patinen. Entre caminar y correr los dos clips van en fase
  * (SyncGroup) con un ciclo y una zancada que son la mezcla de ambos; el ritmo es velocidad / (zancada / ciclo).
  */
-export function locomotionRate(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CLIP_CYCLE) {
+export function locomotionRate(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CLIP_CYCLE, sprintCycle = SPRINT_CLIP_CYCLE) {
   if (!(speed > 0.05)) return 1;
   if (speed <= WALK_CLIP_SPEED) return clampRate(speed / WALK_CLIP_SPEED);
-  if (speed >= RUN_CLIP_SPEED) return clampRate(speed / RUN_CLIP_SPEED);
+  // Entre correr y el sprint de Meshy, igual que entre caminar y correr
+  if (speed >= SPRINT_CLIP_SPEED) return clampRate(speed / SPRINT_CLIP_SPEED);
+  if (speed >= RUN_CLIP_SPEED) {
+    const t = (speed - RUN_CLIP_SPEED) / (SPRINT_CLIP_SPEED - RUN_CLIP_SPEED);
+    const cycle = (1 - t) * runCycle + t * sprintCycle;
+    const stride = (1 - t) * RUN_CLIP_SPEED * runCycle + t * SPRINT_CLIP_SPEED * sprintCycle;
+    return clampRate((speed * cycle) / stride);
+  }
   const t = (speed - WALK_CLIP_SPEED) / (RUN_CLIP_SPEED - WALK_CLIP_SPEED);
   const cycle = (1 - t) * walkCycle + t * runCycle;
   const stride = (1 - t) * WALK_CLIP_SPEED * walkCycle + t * RUN_CLIP_SPEED * runCycle;
   return clampRate((speed * cycle) / stride);
 }
+
+/**
+ * Metros que avanza un ciclo de paso (dos pasos) a esa velocidad, con la misma mezcla de clips que el árbol de locomoción:
+ * con ella el balanceo del arma (soldierAvatar.js stepCarry) va al ritmo real de los pies, también al esprintar (3,63 m por
+ * ciclo, no los 4,1 m de correr).
+ */
+export function gaitStride(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CLIP_CYCLE, sprintCycle = SPRINT_CLIP_CYCLE) {
+  const walk = WALK_CLIP_SPEED * walkCycle;
+  const run = RUN_CLIP_SPEED * runCycle;
+  const sprint = SPRINT_CLIP_SPEED * sprintCycle;
+  if (!(speed > WALK_CLIP_SPEED)) return walk;
+  if (speed >= SPRINT_CLIP_SPEED) return sprint;
+  if (speed >= RUN_CLIP_SPEED) return run + ((speed - RUN_CLIP_SPEED) / (SPRINT_CLIP_SPEED - RUN_CLIP_SPEED)) * (sprint - run);
+  return walk + ((speed - WALK_CLIP_SPEED) / (RUN_CLIP_SPEED - WALK_CLIP_SPEED)) * (run - walk);
+}
+
+/** Lo que dura el aterrizaje en el juego (s): el tramo del clip, algo acelerado para no frenar al que sigue corriendo. */
+export const LANDING_SECONDS = 0.34;
+const LANDING_RATE = (LANDING_TRIM[1] - LANDING_TRIM[0]) / LANDING_SECONDS;
 
 function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
   out.node = NODE_OF_CLIP[clip] ?? SOLDIER_NODES.loco;
@@ -118,6 +184,16 @@ function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
 }
 
 const clampRate = (v) => Math.max(0.55, Math.min(1.6, v));
+
+/** Cada modo de salto: nodo del grafo, clip y duración del salto en la simulación (s). */
+const VAULT_NODE = Object.freeze({
+  [MOVE_MODE.VAULT]: Object.freeze({ node: SOLDIER_NODES.vault, clip: SOLDIER_CLIPS.vaultWall, duration: VAULT_DURATION.vault }),
+  // Reja alta o contenedor (hasta 2,75 m): las piernas del salto de Meshy, recogidas, y encima la trepada de tpVault.js (las
+  // dos manos al borde de arriba, una pierna por encima). El clip de la baranda (1,3 m) parecía flotar pared arriba
+  [MOVE_MODE.VAULT_CLIMB]: Object.freeze({ node: SOLDIER_NODES.jump, clip: SOLDIER_CLIPS.jumpAir, duration: VAULT_DURATION.climb }),
+  [MOVE_MODE.VAULT_HOOD]: Object.freeze({ node: SOLDIER_NODES.vaultHood, clip: SOLDIER_CLIPS.vaultCar, duration: VAULT_DURATION.hood }),
+  [MOVE_MODE.VAULT_WINDOW]: Object.freeze({ node: SOLDIER_NODES.vaultWindow, clip: SOLDIER_CLIPS.vaultWindow, duration: VAULT_DURATION.window })
+});
 /**
  * Agachado andando: la velocidad del juego (MOVEMENT_CONFIG.crouchSpeed 3.4 m/s, hasta ~3.6 con el subfusil) pide el clip
  * (1.4 m/s a ritmo 1) a ~2.5×; con el tope de 1.6 los pies patinaban un tercio. Hasta CROUCH_RATE_MAX, a la velocidad real.
@@ -142,7 +218,7 @@ function loco(out, clip, timeScale, speed, aim) {
  * - skydive / parachute: pose procedural de planeo o de manos en las bandas del paracaídas.
  * - deployed: arrodillado junto a un arma emplazada (mortero, tatuco).
  */
-export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false } = {}) {
+export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false, coverLow = false, coverWall = false, coverWallMirror = false, landing = false } = {}) {
   const speed = horizSpeed ?? 0;
   const aim = armed ? 1 : 0;
 
@@ -160,7 +236,7 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     return out;
   }
   // En un vehículo: sentado como en la bodega (idle arriba + piernas dobladas)
-  if (state === PLAYER_STATE.VEHICLE || moveMode === MOVE_MODE.VEHICLE) {
+  if (state === PLAYER_STATE.VEHICLE || moveMode === MOVE_MODE.VEHICLE || moveMode === MOVE_MODE.SEATED) {
     set(out, SOLDIER_CLIPS.idle, 0, true, 0);
     out.sit = true;
     return out;
@@ -185,7 +261,23 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
   }
 
   if (isSliding || moveMode === MOVE_MODE.SLIDE) return set(out, SOLDIER_CLIPS.slide, 1, false);
-  if (moveMode === MOVE_MODE.JUMP || moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.VAULT) return set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
+  // Saltos de obstáculos: su clip (muro/reja, capó, ventana) al ritmo que hace durar el tramo lo que dura el salto en la
+  // simulación; sin arma en guardia (las manos van al borde)
+  const vault = VAULT_NODE[moveMode];
+  if (vault) {
+    set(out, vault.clip, PARKOUR_CLIP_DURATION[vault.clip] / vault.duration, false, -1, 0);
+    out.node = vault.node;
+    out.rate = out.timeScale;
+    return out;
+  }
+  if (moveMode === MOVE_MODE.JUMP || moveMode === MOVE_MODE.FALL) return set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
+  // Recién en el suelo tras una caída: las rodillas amortiguan (de pie o andando; agachado, tumbado o esprintando, no)
+  if (landing && (moveMode === MOVE_MODE.IDLE || moveMode === MOVE_MODE.STAND || moveMode === MOVE_MODE.WALK) && speed < 6) {
+    set(out, SOLDIER_CLIPS.land, LANDING_RATE, false, -1, aim * 0.5);
+    out.node = SOLDIER_NODES.land;
+    out.rate = LANDING_RATE;
+    return out;
+  }
   // Cuerpo a tierra: árbol propio (pose tendida <-> arrastrarse); sin pose de apuntado de pie encima.
   // La plancha (DIVE) es la misma pose tendida, en el aire, hasta caer al suelo
   if (moveMode === MOVE_MODE.PRONE_CRAWL || moveMode === MOVE_MODE.PRONE_IDLE || moveMode === MOVE_MODE.DIVE) {
@@ -216,6 +308,19 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
   if (moveMode === MOVE_MODE.REVIVING) {
     set(out, SOLDIER_CLIPS.kneelDown, KNEEL_CLIP_RATE, false, -1, 0);
     out.node = SOLDIER_NODES.kneel;
+    return out;
+  }
+  // Cubierto tras un obstáculo bajo sin asomarse: agachado pegado a él, con micro-vigilancia (anim_cubrirse_bajo)
+  // Cubierto de pie contra una pared, quieto: el clip de Meshy (vigila y se asoma por la esquina). El clip se asoma a su
+  // izquierda; con la esquina a la derecha del cuerpo, su copia en espejo
+  if (coverWall && speed < 0.5) {
+    set(out, coverWallMirror ? SOLDIER_CLIPS.coverWallMirror : SOLDIER_CLIPS.coverWall, 1, true, -1, aim);
+    out.node = coverWallMirror ? SOLDIER_NODES.coverWallMirror : SOLDIER_NODES.coverWall;
+    return out;
+  }
+  if (coverLow && speed < 0.5) {
+    set(out, SOLDIER_CLIPS.coverLow, 1, true, -1, aim);
+    out.node = SOLDIER_NODES.coverLow;
     return out;
   }
   if (moveMode === MOVE_MODE.CROUCH_IDLE || (isCrouching && speed < 0.2)) {

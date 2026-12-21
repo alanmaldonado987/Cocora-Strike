@@ -43,13 +43,21 @@ test('el precalentado de la partida dibuja aunque falle el botín o la compilaci
   assert.ok((body.match(/\.catch\(drawAnyway\)/g) || []).length >= 2, 'las dos cadenas terminan en drawAnyway');
 });
 
-test('el mapa que se arma en la sala no enciende el dibujo a mitad del precalentado de la partida', () => {
-  const i = mainSrc.indexOf('nextMapPending = true;');
-  const block = mainSrc.slice(i, mainSrc.indexOf('}, 50);', i));
-  assert.match(block, /finally \{\n\s+nextMapPending = false;/);
-  assert.match(block, /const token = matchWarmToken;/);
-  assert.match(block, /if \(token === matchWarmToken\) gpuReady = true;/);
-  assert.doesNotMatch(block, /then\(\(\) => \{ gpuReady = true; \}\)/);
+test('ningún mapa se arma al abrir ni en la sala: al pulsar JUGAR o al empezar, con su pantalla de carga', () => {
+  // Al abrir: solo la vista cenital de depuración arma uno
+  assert.match(mainSrc, /let currentMap = debugCenital72\n\s+\? await world\.buildFromSeedAsync\(.*\n\s+: null;\n/);
+  // La sala solo recuerda la semilla y el mapa de la próxima partida
+  const lobbyBody = methodBody('onLobbyState');
+  assert.doesNotMatch(lobbyBody, /buildFromSeed/);
+  assert.match(lobbyBody, /lobbyNextMap = \{ seed: data\.nextSeed/);
+  // Sin el mapa armado, el inicio de la partida lo arma (por pasos) y sigue al terminar
+  assert.match(methodBody('onGameStarted'), /buildMatchMap\(data\.seed, sanitizeMapId\(data\.mapId\)\)\.then\(\(ok\) => \{\n\s+if \(ok && net\.matchId === data\.matchId\) this\.onGameStarted\(data\);/);
+  // La pantalla se quita y el servidor se entera solo cuando la partida ya se puede dibujar (fin del precalentado)
+  const warm = mainSrc.slice(mainSrc.indexOf('function startMatchWarmUp('), mainSrc.indexOf('const _prerenderViewport'));
+  assert.match(warm, /if \(match === matchWarmToken\) matchDrawable\(\);/);
+  assert.doesNotMatch(warm, /gpuReady = true/);
+  const drawable = mainSrc.slice(mainSrc.indexOf('function matchDrawable()'), mainSrc.indexOf('function startMatchWarmUp('));
+  assert.match(drawable, /mapLoading\.hide\(\);\n\s+if \(mapLoadingSent\) net\.mapReady\(\);/);
 });
 
 test('los mapas de empujones y cajas por jugador se vacían al empezar cada partida', () => {

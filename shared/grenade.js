@@ -125,7 +125,9 @@ export function stepGrenade(map, g) {
   const dt = C.stepDt;
   const R = C.radius;
   const ground0 = map.getTerrainHeightAt(g.x, g.z);
-  const inWater = g.y < WATER_LEVEL && ground0 < WATER_LEVEL;
+  // (nivel del agua de cada mapa; en el Gran Malecón todo queda bajo la cota del Cocora y caían como en el agua)
+  const waterTop = /** @type {any} */ (map).waterLevel ?? WATER_LEVEL;
+  const inWater = g.y < waterTop && (typeof map.isInWater === 'function' ? map.isInWater(g.x, g.y, g.z) : ground0 < waterTop);
   g.vy -= (g.gravity ?? C.gravity) * (inWater ? 0.35 : 1) * dt;
   const k = Math.exp(-(inWater ? C.waterDrag : C.airDrag) * dt);
   g.vx *= k;
@@ -245,7 +247,7 @@ export function stepGrenade(map, g) {
       g.resting = true;
     }
   }
-  const lim = WORLD_HALF - 0.5;
+  const lim = (/** @type {any} */ (map)?.worldHalf ?? WORLD_HALF) - 0.5;
   if (Math.abs(g.x) > lim) {
     g.x = clamp(g.x, -lim, lim);
     g.vx = -g.vx * C.restitution;

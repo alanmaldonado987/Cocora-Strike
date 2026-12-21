@@ -12,6 +12,9 @@
     "dist:cliente": "electron-builder --config electron-builder.cliente.json",
     "dist:servidor": "electron-builder --config electron-builder.servidor.json",
     "dist:win": "npm run dist:servidor && npm run dist:cliente",
+    "dist:portable": "npm run dist:portable:servidor && npm run dist:portable:cliente",
+    "dist:portable:servidor": "electron-builder --config electron-builder.servidor.json --win portable -c.electronDist=node_modules/electron/dist -c.portable.artifactName=CocoraStrike-Servidor-${version}-portable.${ext}",
+    "dist:portable:cliente": "electron-builder --config electron-builder.cliente.json --win portable -c.electronDist=node_modules/electron/dist -c.portable.artifactName=CocoraStrike-${version}-portable.${ext}",
     "lint": "eslint .",
     "test": "node --test \"test/*.test.js\"",
     "check": "npm run lint && npm run typecheck && npm test",
@@ -29,7 +32,11 @@
     "eventos:ver": "node tools/bake_casas_3d.mjs --eventos --dump",
     "regalos": "node tools/bake_regalos.mjs",
     "drones": "node tools/bake_drones.mjs",
-    "lods:evento": "node tools/build_event_lods.mjs"
+    "lods:evento": "node tools/build_event_lods.mjs",
+    "escenarios": "node tools/bake_scenarios.mjs",
+    "contenedores": "node tools/bake_contenedores.mjs",
+    "barco": "node tools/bake_barco.mjs",
+    "ambiente": "node tools/bake_ambiente.mjs"
   },
   "engines": {
     "node": ">=18.14"

@@ -32,10 +32,11 @@ import { planReload } from '../../shared/reloadPlan.js';
 import { PRACTICE_RESERVE_AMMO, PRACTICE_OWN_RESERVE } from './explosives.js';
 import { TICK_DT } from './constants.js';
 import { SEATED_HEIGHT, SEATED_EYE_HEIGHT } from '../../shared/vehicles.js';
+import { coverHitHeight, coverEyeHeight } from '../../shared/physics/cover.js';
 
 const _serverStepEvents = createStepEvents();
 /** Opciones de stepPlayer reutilizadas (sin asignar por paso). */
-const _serverStepOptions = { reloading: false, eventsOut: _serverStepEvents, vehicle: undefined };
+const _serverStepOptions = { reloading: false, eventsOut: _serverStepEvents, vehicle: undefined, vaultVehicles: null };
 
 /** Pasos de simulación (1/60 s) que caben en un tick del servidor (1/20 s). */
 const STEPS_PER_TICK = Math.round(TICK_DT / SIM_DT);
@@ -117,6 +118,7 @@ export const playerActionsMethods = {
 
   handlePlayerJump(socketId) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
+    if (this.mapLoadHolding()) return; // el avión aún no despega: alguien arma el mapa (mapLoad.js)
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
 
@@ -204,6 +206,9 @@ export const playerActionsMethods = {
     if (p.state === PLAYER_STATE.VEHICLE) return SEATED_HEIGHT;
     if (p.isProne || p.isDiving) return PLAYER_PRONE_HEIGHT; // hitbox baja: tumbado se cubre tras muros bajos y en el pasto
     if (p.isSliding) return PLAYER_SLIDE_HEIGHT;
+    // Cubierto tras un obstáculo bajo la caja queda a ras de él; asomándose por encima sobresale la cabeza (cover.js)
+    const coverH = p.coverMode > 0 ? coverHitHeight(p) : null;
+    if (coverH !== null) return coverH;
     if (p.isCrouching) return PLAYER_CROUCH_HEIGHT;
     return PLAYER_HEIGHT;
   },
@@ -212,6 +217,8 @@ export const playerActionsMethods = {
     if (p.state === PLAYER_STATE.VEHICLE) return SEATED_EYE_HEIGHT;
     if (p.isProne || p.isDiving) return PLAYER_PRONE_EYE_HEIGHT;
     if (p.isSliding) return PLAYER_SLIDE_EYE_HEIGHT;
+    const coverEye = p.coverMode > 0 ? coverEyeHeight(p) : null;
+    if (coverEye !== null) return coverEye;
     if (p.isCrouching) return PLAYER_CROUCH_EYE_HEIGHT;
     return PLAYER_EYE_HEIGHT;
   },
@@ -481,7 +488,11 @@ export const playerActionsMethods = {
     _serverStepOptions.reloading = p.reloadingUntil > now;
     // En un vehículo: el conductor lo mueve con estos pasos (server/room/vehicles.js)
     _serverStepOptions.vehicle = p.state === PLAYER_STATE.VEHICLE ? this.vehicleOf(p) : undefined;
+    // A pie: los vehículos, para saltar por encima del capó (shared/physics/vault.js; el cliente predice con los mismos)
+    _serverStepOptions.vaultVehicles = this.vehicles && this.vehicles.size ? this.vehicles : null;
     const ev = stepPlayer(p, cmd, SIM_DT, this.map, _serverStepOptions);
+    // Corriendo contra una puerta de acero del barco, la abre de una patada (server/room/interactables.js)
+    if (this.map?.ship && cmd.buttons & PLAYER_INPUT_BUTTONS.SPRINT) this.kickDoorAhead(p, cmd.moveX, cmd.moveZ);
     // Conduciendo: el choque contra una pared o un árbol daña el vehículo (server/room/vehicles.js)
     if (_serverStepOptions.vehicle && p.seat === 0) this.onVehicleStepEvents(_serverStepOptions.vehicle, ev.vehicle);
     p.animWalk = p.walkPhase || 0;

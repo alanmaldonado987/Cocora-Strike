@@ -22,6 +22,7 @@ import { computeBuildId } from './buildId.js';
 import { GAME_PHASE } from '../shared/config.js';
 import { lanAddressesFrom, shareAddresses } from './lanAddresses.js';
 import { LogBuffer } from './logBuffer.js';
+import { captureServerErrors, createErrorFile, mountClientErrors } from './clientErrors.js';
 import { adminConfigFromEnv, mountAdmin } from './adminWeb.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,6 +34,9 @@ const ENV_FILE = path.join(ROOT_DIR, '.env');
 if (typeof process.loadEnvFile === 'function' && existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 // Últimas líneas del registro para el panel de administración (/admin); todo sigue saliendo por stdout/stderr
 const logBuffer = new LogBuffer().captureConsole();
+// Errores de los jugadores y del servidor, en logs/ (ERROR_LOG_DIR para otra carpeta)
+const errorFile = createErrorFile({ dir: process.env.ERROR_LOG_DIR || path.join(ROOT_DIR, 'logs') });
+captureServerErrors(errorFile);
 const STARTED_AT = Date.now();
 // Versión del código del cliente: los navegadores recargan solos si cambia (ver ./buildId.js)
 const BUILD_ID = computeBuildId(ROOT_DIR);
@@ -127,6 +131,12 @@ if (process.env.PHYSICS !== 'legacy') {
   }
 }
 
+mountClientErrors(app, {
+  json: express.json,
+  file: errorFile,
+  ipOf: (req) => String((TRUST_PROXY ? req.ip : req.socket.remoteAddress) || '').replace(/^::ffff:/, '')
+});
+
 const room = new GameRoom(createRoomIo(io));
 // Clientes abiertos con ?perf: sus números, en esta consola (server/perfReport.js)
 attachPerfReports(io, { nameOf: (id) => room.players.get(id)?.name });
@@ -136,7 +146,7 @@ room.enableMapAhead();
 
 // Semilla del mapa de la próxima partida: el cliente arma ese mapa al cargar (no tiene que esperar la sala)
 app.get('/api/next-seed', (_req, res) => {
-  res.json({ seed: room.nextSeed });
+  res.json({ seed: room.nextSeed, mapId: room.nextMapId, timeOfDay: room.timeOfDay, cloudiness: room.cloudiness });
 });
 
 // Retraso del bucle de eventos (GC, disco, CPU que se lleva el navegador en el mismo portátil): /health?perf
@@ -279,6 +289,8 @@ server.listen(PORT, HOST, () => {
   console.log(`  Escuchando en ${HOST === '0.0.0.0' ? 'todas las interfaces' : HOST} (${HOST}:${PORT})`);
   if (PUBLIC_URL) console.log(`  Dirección pública: ${PUBLIC_URL}`);
   if (TRUST_PROXY) console.log('  Detrás de proxy inverso: se usa X-Forwarded-For');
+  // node --watch reinicia el servidor al cambiar un archivo y, en Windows, a veces con solo abrirlo: saca a todos
+  if (process.env.WATCH_REPORT_DEPENDENCIES) console.warn('  AVISO: modo desarrollo (npm run dev): se reinicia solo y saca a los jugadores. Para jugar: npm start');
   console.log(adminConfig.enabled ? `  Administración web:        http://localhost:${PORT}/admin/` : '  Administración web: desactivada (define ADMIN_PASSWORD)');
   console.log(`-------------------------------------------------------------------`);
   console.log(`  -> En esta computadora:    http://localhost:${PORT}`);

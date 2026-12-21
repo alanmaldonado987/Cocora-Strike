@@ -111,6 +111,19 @@ export function buildCollisionProxy(mesh, { cell, yStep, gap }) {
 }
 
 /**
+ * Rectángulo XZ girado un número entero de cuartos de vuelta (rotY ≈ q·π/2; mismo sentido que rotation.y de three):
+ * (x, z) -> (x cos + z sen, -x sen + z cos). Exacto (sin senos), para cajas alineadas a los ejes.
+ * @returns {[number, number, number, number]} [minX, maxX, minZ, maxZ]
+ */
+export function quarterTurnRect(rotY, x0, x1, z0, z1) {
+  const q = ((Math.round(rotY / (Math.PI / 2)) % 4) + 4) % 4;
+  if (q === 0) return [x0, x1, z0, z1];
+  if (q === 1) return [z0, z1, -x1, -x0];
+  if (q === 2) return [-x1, -x0, -z1, -z0];
+  return [-z1, -z0, x0, x1];
+}
+
+/**
  * Cajas del proxy en coordenadas del mundo para una edificación colocada en (x, y, z) con un giro de cuartos de
  * vuelta (rotY = q·π/2, mismo sentido que rotation.y de three y que el cuaternión de Rapier).
  * @param {{ cell: number, yStep: number }} grid
@@ -120,18 +133,10 @@ export function buildCollisionProxy(mesh, { cell, yStep, gap }) {
  */
 export function placeCollisionProxy(grid, boxes, placement, emit) {
   const { cell, yStep } = grid;
-  const q = ((Math.round(placement.rotY / (Math.PI / 2)) % 4) + 4) % 4;
   for (let i = 0; i < boxes.length; i += 6) {
-    const x0 = boxes[i] * cell;
-    const x1 = (boxes[i + 1] + 1) * cell;
-    const z0 = boxes[i + 4] * cell;
-    const z1 = (boxes[i + 5] + 1) * cell;
-    // Rotación exacta por cuartos de vuelta: (x, z) -> (x cos + z sen, -x sen + z cos)
-    let minX, maxX, minZ, maxZ;
-    if (q === 0) { minX = x0; maxX = x1; minZ = z0; maxZ = z1; }
-    else if (q === 1) { minX = z0; maxX = z1; minZ = -x1; maxZ = -x0; }
-    else if (q === 2) { minX = -x1; maxX = -x0; minZ = -z1; maxZ = -z0; }
-    else { minX = -z1; maxX = -z0; minZ = x0; maxZ = x1; }
+    const [minX, maxX, minZ, maxZ] = quarterTurnRect(
+      placement.rotY, boxes[i] * cell, (boxes[i + 1] + 1) * cell, boxes[i + 4] * cell, (boxes[i + 5] + 1) * cell
+    );
     emit(
       placement.x + minX,
       placement.x + maxX,

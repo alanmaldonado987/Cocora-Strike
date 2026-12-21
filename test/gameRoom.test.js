@@ -127,7 +127,8 @@ test('GameRoom: si el último que miraba se desconecta y los demás ya esperan e
   const { room, human } = startedRoom(2);
   for (const i of [1, 2]) room.damagePlayer(human(i), 100, null, 'storm');
   room.handleForfeit('h1');
-  assert.equal(room.phase, 'ended', 'H2 sigue mirando la pantalla final');
+  // Sin humanos en pie la partida ya terminó (endMatchIfNoHumans); H2 sigue mirando la pantalla final
+  assert.equal(room.phase, 'ended', 'H2 sigue mirando');
   room.removePlayer('h2');
   assert.equal(room.phase, 'lobby', 'antes H1 esperaba a que los bots acabaran');
 });

@@ -111,19 +111,20 @@ export function raycastVoxels(map, origin, dir, maxDist = 540) {
 
   // Mundo Rapier del mapa (shared/physics/rapierWorld.js): geometría exacta, incluidas las edificaciones GLB
   const physics = /** @type {any} */ (map).physics;
-  if (physics && physics.world) return raycastRapier(physics, origin, dx, dy, dz, maxDist);
+  if (physics && physics.world) return raycastRapier(physics, origin, dx, dy, dz, maxDist, /** @type {any} */ (map).worldHalf ?? WORLD_HALF);
   return raycastLegacy(map, origin, dx, dy, dz, maxDist);
 }
 
 /**
- * Distancia a la que el rayo sale del mundo jugable (|x| o |z| >= WORLD_HALF), o Infinity.
+ * Distancia a la que el rayo sale del mundo jugable (|x| o |z| >= el borde del mapa), o Infinity. Cada mapa tiene su
+ * tamaño (map.worldHalf: el Gran Malecón llega a ±700; el Cocora a WORLD_HALF).
  */
-function distanceToWorldEdge(ox, oz, dx, dz) {
+function distanceToWorldEdge(ox, oz, dx, dz, half = WORLD_HALF) {
   let t = Infinity;
-  if (dx > 1e-9) t = Math.min(t, (WORLD_HALF - ox) / dx);
-  else if (dx < -1e-9) t = Math.min(t, (-WORLD_HALF - ox) / dx);
-  if (dz > 1e-9) t = Math.min(t, (WORLD_HALF - oz) / dz);
-  else if (dz < -1e-9) t = Math.min(t, (-WORLD_HALF - oz) / dz);
+  if (dx > 1e-9) t = Math.min(t, (half - ox) / dx);
+  else if (dx < -1e-9) t = Math.min(t, (-half - ox) / dx);
+  if (dz > 1e-9) t = Math.min(t, (half - oz) / dz);
+  else if (dz < -1e-9) t = Math.min(t, (-half - oz) / dz);
   return Math.max(0, t);
 }
 
@@ -141,9 +142,9 @@ function rayResult(origin, dx, dy, dz, hitFound, dist, collider, maxDist) {
   };
 }
 
-function raycastRapier(physics, origin, dx, dy, dz, maxDist) {
+function raycastRapier(physics, origin, dx, dy, dz, maxDist, half = WORLD_HALF) {
   // El borde del mundo bloquea como una pared (igual que la implementación anterior)
-  const edge = distanceToWorldEdge(origin.x, origin.z, dx, dz);
+  const edge = distanceToWorldEdge(origin.x, origin.z, dx, dz, half);
   const limit = Math.min(maxDist, edge);
   const hit = limit > 0 ? physics.raycast(origin.x, origin.y, origin.z, dx, dy, dz, limit) : null;
   if (hit) {
@@ -182,6 +183,7 @@ function raycastLegacy(map, origin, dx, dy, dz, maxDist) {
   }
 
   const terrainFn = map.getTerrainHeightAt || map.getGroundHeightAt;
+  const worldHalf = /** @type {any} */ (map).worldHalf ?? WORLD_HALF;
   const step = 0.45;
   let prevD = 0;
   for (let d = step; d <= bestT; d += step) {
@@ -189,7 +191,7 @@ function raycastLegacy(map, origin, dx, dy, dz, maxDist) {
     const py = origin.y + dy * d;
     const pz = origin.z + dz * d;
 
-    if (Math.abs(px) >= WORLD_HALF || Math.abs(pz) >= WORLD_HALF) {
+    if (Math.abs(px) >= worldHalf || Math.abs(pz) >= worldHalf) {
       bestT = d;
       hitFound = true;
       bestCol = null;

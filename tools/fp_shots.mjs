@@ -75,6 +75,7 @@ const JOB_FN = {
 };
 for (const j of jobs) {
   const fn = JOB_FN[j.kind] || 'fpShot';
+  if (j.character) await page.evaluate((id) => window.ensureCharacter(id), j.character);
   // La capa de marcas (#ov) se limpia antes de cada captura; fpShot/tpShot con marker la vuelven a pintar
   const res = await page.evaluate(([f, cfg]) => { const ov = document.getElementById('ov'); ov?.getContext('2d').clearRect(0, 0, ov.width, ov.height); return window[f](cfg); }, [fn, j]);
   // Secuencias en PNG (throwSeq, rocketSeq): [etiqueta, dataURL] → <name>_<etiqueta>.png

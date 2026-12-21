@@ -20,33 +20,34 @@ const GREEN = '#5fae4b';
  * @typedef {{
  *   x: number, floorY: number, sillY?: number, roofY?: number, backZ?: number,
  *   shield?: { y0: number, z0: number, y1: number, z1: number }, dash: { y: number, z: number, depth: number },
- *   pillars: number[], paint?: string, floor?: boolean, doors?: boolean, glass?: boolean,
- *   hatch?: { x: number, y: number, z0: number, z1: number }
+ *   pillars: number[], paint?: string, floor?: boolean, doors?: boolean, glass?: boolean
  * }} CabinSpec
  *   x: cara interior de las puertas; sillY: alféizar de las ventanas; shield: parabrisas de abajo (y0, z0) arriba (y1, z1);
  *   dash: borde de arriba del tablero y su cara hacia el conductor; pillars: z de los parales de atrás; floor: piso y
- *   pedales; doors: la cabina entera (puertas, techo, pared trasera); glass: vidrios; hatch: marco
- *   acolchado del hueco del artillero en un techo de tubos.
+ *   pedales; doors: la cabina entera (puertas, techo, pared trasera); glass: vidrios.
  */
 
 /** @type {Readonly<Record<string, CabinSpec>>} */
 export const CABINS = Object.freeze({
-  camion_misiles: {
-    x: 1.2, floorY: 1.3, sillY: 2.24, roofY: 2.92, backZ: 2.56, shield: { y0: 2.33, z0: 4.1, y1: 2.88, z1: 3.74 },
-    dash: { y: 2.29, z: 3.76, depth: 0.36 }, pillars: [2.9], floor: true, doors: true, glass: true
+  // Carros civiles de Meshy (taxi, Spark, Tesla, Swift): cabina cerrada con vidrios, medida desde el puesto del conductor
+  // sobre cada carrocería (techo, parabrisas, puertas y vidrio de atrás)
+  taxi_co: {
+    x: 0.68, floorY: 0.17, sillY: 0.82, roofY: 1.26, backZ: -1.5, shield: { y0: 0.84, z0: 1.18, y1: 1.25, z1: 0.42 },
+    dash: { y: 0.82, z: 1.05, depth: 0.32 }, pillars: [-0.25], floor: true, doors: true, glass: true, paint: '#2b2d31'
   },
-  // Los Humvee traen sus paredes y su techo también por dentro: solo el tablero, los asientos y los parales que faltan
-  humvee: {
-    x: 0.91, floorY: 0.45, sillY: 1.26, roofY: 1.85, backZ: -1.04, shield: { y0: 1.29, z0: 0.74, y1: 1.83, z1: 0.64 },
-    dash: { y: 1.24, z: 0.69, depth: 0.03 }, pillars: [-0.08], floor: true, doors: true, paint: '#6c6d66'
+  spark_gt: {
+    x: 0.65, floorY: 0.18, sillY: 0.94, roofY: 1.4, backZ: -1.58, shield: { y0: 0.96, z0: 1.08, y1: 1.39, z1: 0.27 },
+    dash: { y: 0.93, z: 0.98, depth: 0.3 }, pillars: [-0.25], floor: true, doors: true, glass: true, paint: '#2b2d31'
   },
-  humvee_torreta: {
-    x: 0.9, floorY: 0.45, sillY: 1.27, roofY: 1.82, dash: { y: 1.29, z: 0.725, depth: 0.12 }, pillars: [], paint: '#4c4c45'
+  // (techo y borde del parabrisas por dentro de la carrocería: el techo del modelo baja de 1.44 a 1.31 m entre z -0.4 y
+  // 0.4, y el conductor ve a 1.17 m; más arriba quedaba fuera del casco y se veía una franja clara/oscura)
+  tesla_m3: {
+    x: 0.76, floorY: 0.29, sillY: 0.94, roofY: 1.36, backZ: -1.48, shield: { y0: 0.96, z0: 1.08, y1: 1.32, z1: 0.33 },
+    dash: { y: 0.94, z: 0.96, depth: 0.32 }, pillars: [-0.31], floor: true, doors: true, glass: true, paint: '#2b2d31'
   },
-  // Abierto: tablero y piso
-  buggy_militar: {
-    x: 0.6, floorY: 0.36, dash: { y: 1.12, z: 0.8, depth: 0.14 }, floor: true, pillars: [], paint: '#2c2c28',
-    hatch: { x: 0.36, y: 1.93, z0: -0.92, z1: 0.06 }
+  suzuki_swift: {
+    x: 0.7, floorY: 0.22, sillY: 0.94, roofY: 1.45, backZ: -1.58, shield: { y0: 0.95, z0: 1.08, y1: 1.43, z1: 0.33 },
+    dash: { y: 0.93, z: 0.98, depth: 0.3 }, pillars: [-0.27], floor: true, doors: true, glass: true, paint: '#2b2d31'
   }
 });
 
@@ -100,7 +101,7 @@ export function cabinGeometry(c, t) {
   const b = new PartsBuilder();
   const paint = c.paint || PAINT;
   const drv = t.seats[0];
-  for (const s of t.seats) if (!s.gunner) seat(b, s);
+  for (const s of t.seats) seat(b, s);
   // Tablero: cuerpo, visera sobre los relojes y guantera
   const { y: dy, z: dz, depth } = c.dash;
   const w = c.x * 2 - 0.02;
@@ -123,11 +124,6 @@ export function cabinGeometry(c, t) {
   const gx = drv.x * 0.22;
   b.tube([gx, c.floorY + 0.2, drv.z + 0.28], [gx, c.floorY + 0.5, drv.z + 0.22], 0.012, METAL, 0.012, 6);
   b.add(new THREE.SphereGeometry(0.03, 8, 6), BLACK, [gx, c.floorY + 0.52, drv.z + 0.215]);
-  if (c.hatch) {
-    const h = c.hatch;
-    for (const s of [-1, 1]) b.tube([s * h.x, h.y, h.z0], [s * h.x, h.y, h.z1], 0.035, SEAT_D, 0.035, 8);
-    for (const z of [h.z0, h.z1]) b.tube([-h.x, h.y, z], [h.x, h.y, z], 0.035, SEAT_D, 0.035, 8);
-  }
   if (!c.floor) return b.build();
   // Piso, pedales y túnel
   const fz1 = dz + depth;

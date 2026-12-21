@@ -98,7 +98,7 @@ test('texturas: 512 px las del mundo y los cuerpos, 1024 el resto en «movil»; 
   setTextureLimits(QUALITY_PRESETS.movil);
   assert.equal(textureLimitFor('structures/iglesia.glb'), 512);
   assert.equal(textureLimitFor('nature/palma.glb'), 512);
-  assert.equal(textureLimitFor('vehicles/humvee.glb'), 512);
+  assert.equal(textureLimitFor('vehicles/taxi_co.glb'), 512);
   assert.equal(textureLimitFor('characters/character_neblina.glb'), 512, 'cuerpos en tercera persona');
   assert.equal(textureLimitFor('weapons/m4a1.glb'), 1024);
   assert.equal(textureLimitFor('windows/windows_atlas.jpg'), 1024);

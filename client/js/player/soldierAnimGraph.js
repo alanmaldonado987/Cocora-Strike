@@ -5,6 +5,9 @@
 //            Caminar y correr van en el mismo SyncGroup: los pies quedan en fase durante toda la mezcla.
 //   crouch : LinearBlendTree agachado atrás (-1.4) <- pose agachada quieta (0) -> andar agachado (1.4).
 //   jump, swim, slide, dead: ClipState (jump/slide/dead de una sola pasada, quedan en el último fotograma).
+//   Con el paquete de Meshy (parkourClips.js): sprint (6.4) al final de loco, vault / vaultHood / vaultWindow (saltos de
+//   obstáculos, una pasada), coverLow (cubierto agachado) y el salto y el nado de Meshy en jump, swim y swimFwd. Sin él,
+//   los saltos usan jump y la cobertura, crouch.
 // Los cambios de nodo son transiciones por evento con fundido; golpes y patadas siguen siendo acciones sueltas del
 // mismo mixer (no pertenecen al grafo) que se superponen con más peso mientras duran.
 
@@ -73,6 +76,10 @@ export function createReversedClip(clip, name = `${clip.name}_reverse`) {
  * @param {THREE.AnimationMixer} mixer
  * @param {Map<string, THREE.AnimationClip>} clips clips del soldado por nombre
  */
+const VAULT_NODES = new Set([SOLDIER_NODES.vault, SOLDIER_NODES.vaultHood, SOLDIER_NODES.vaultWindow]);
+/** Fundido de entrada a un salto de obstáculo (s). */
+export const VAULT_FADE_S = 0.08;
+
 export function createSoldierAnimGraph(mixer, clips) {
   const action = (name, loop, clip = clips.get(name)) => {
     if (!clip) throw new Error(`[soldierAnimGraph] falta el clip ${name}`);
@@ -94,27 +101,44 @@ export function createSoldierAnimGraph(mixer, clips) {
   const idleCalm = action(IDLE_CALM_CLIP, true, idleClip && createPoseClip(idleClip, 0, IDLE_CALM_CLIP));
   const idleLookAction = action(SOLDIER_CLIPS.idle, false);
 
+  const has = (name) => clips.has(name);
+  const locoAnchors = [
+    { action: reversed(SOLDIER_CLIPS.run), value: -LOCO_ANCHORS.run },
+    { action: reversed(SOLDIER_CLIPS.walk), value: -LOCO_ANCHORS.walk },
+    { action: idleCalm, value: LOCO_ANCHORS.idle, isSynchronized: false },
+    { action: action(SOLDIER_CLIPS.walk, true), value: LOCO_ANCHORS.walk },
+    { action: action(SOLDIER_CLIPS.run, true), value: LOCO_ANCHORS.run }
+  ];
+  // Sprint de Meshy: torso adelantado y zancada atlética por encima de correr (en fase con los demás)
+  if (has(SOLDIER_CLIPS.sprint)) locoAnchors.push({ action: action(SOLDIER_CLIPS.sprint, true), value: LOCO_ANCHORS.sprint });
   const states = {
-    [SOLDIER_NODES.loco]: new LinearBlendTree([
-      { action: reversed(SOLDIER_CLIPS.run), value: -LOCO_ANCHORS.run },
-      { action: reversed(SOLDIER_CLIPS.walk), value: -LOCO_ANCHORS.walk },
-      { action: idleCalm, value: LOCO_ANCHORS.idle, isSynchronized: false },
-      { action: action(SOLDIER_CLIPS.walk, true), value: LOCO_ANCHORS.walk },
-      { action: action(SOLDIER_CLIPS.run, true), value: LOCO_ANCHORS.run }
-    ]),
+    [SOLDIER_NODES.loco]: new LinearBlendTree(locoAnchors),
     [SOLDIER_NODES.crouch]: new LinearBlendTree([
       { action: reversed(SOLDIER_CLIPS.crouch), value: -CROUCH_ANCHORS.walk },
       { action: crouchHold, value: CROUCH_ANCHORS.hold, isSynchronized: false },
       { action: action(SOLDIER_CLIPS.crouch, true), value: CROUCH_ANCHORS.walk }
     ]),
-    [SOLDIER_NODES.jump]: new ClipState(action(SOLDIER_CLIPS.jump, false)),
-    [SOLDIER_NODES.swim]: new ClipState(action(SOLDIER_CLIPS.swim, true)),
+    // Salto: el de Meshy (despegue, aire y primer apoyo) si cargó
+    [SOLDIER_NODES.jump]: new ClipState(action(has(SOLDIER_CLIPS.jumpAir) ? SOLDIER_CLIPS.jumpAir : SOLDIER_CLIPS.jump, false)),
+    // Flotar quieto: pataleo y manos remando de Meshy si cargó
+    [SOLDIER_NODES.swim]: new ClipState(action(has(SOLDIER_CLIPS.swimTread) ? SOLDIER_CLIPS.swimTread : SOLDIER_CLIPS.swim, true)),
     [SOLDIER_NODES.slide]: new ClipState(action(SOLDIER_CLIPS.slide, false)),
     [SOLDIER_NODES.dead]: new ClipState(action(SOLDIER_CLIPS.dead, false)),
     [SOLDIER_NODES.idleLook]: new ClipState(idleLookAction)
   };
   // Brazada (Universal Animation Library, opcional: sin ella se nada de pie con Swim_Idle)
-  if (clips.has(SOLDIER_CLIPS.swimFwd)) states[SOLDIER_NODES.swimFwd] = new ClipState(action(SOLDIER_CLIPS.swimFwd, true));
+  // (el crol de Meshy, con el cuerpo ya horizontal, manda si cargó)
+  if (has(SOLDIER_CLIPS.swimCrawl)) states[SOLDIER_NODES.swimFwd] = new ClipState(action(SOLDIER_CLIPS.swimCrawl, true));
+  else if (has(SOLDIER_CLIPS.swimFwd)) states[SOLDIER_NODES.swimFwd] = new ClipState(action(SOLDIER_CLIPS.swimFwd, true));
+  // Saltos de obstáculos y cobertura baja (paquete de Meshy, opcional)
+  if (has(SOLDIER_CLIPS.vaultWall)) states[SOLDIER_NODES.vault] = new ClipState(action(SOLDIER_CLIPS.vaultWall, false));
+  if (has(SOLDIER_CLIPS.vaultCar)) states[SOLDIER_NODES.vaultHood] = new ClipState(action(SOLDIER_CLIPS.vaultCar, false));
+  if (has(SOLDIER_CLIPS.vaultWindow)) states[SOLDIER_NODES.vaultWindow] = new ClipState(action(SOLDIER_CLIPS.vaultWindow, false));
+  if (has(SOLDIER_CLIPS.coverLow)) states[SOLDIER_NODES.coverLow] = new ClipState(action(SOLDIER_CLIPS.coverLow, true));
+  if (has(SOLDIER_CLIPS.coverWall)) states[SOLDIER_NODES.coverWall] = new ClipState(action(SOLDIER_CLIPS.coverWall, true));
+  if (has(SOLDIER_CLIPS.coverWallMirror)) states[SOLDIER_NODES.coverWallMirror] = new ClipState(action(SOLDIER_CLIPS.coverWallMirror, true));
+  const landAction = has(SOLDIER_CLIPS.land) ? action(SOLDIER_CLIPS.land, false) : null;
+  if (landAction) states[SOLDIER_NODES.land] = new ClipState(landAction);
   // Arrodillarse junto al arma emplazada (clip opcional: si no cargó, el agachado quieto hace de reposo)
   if (clips.has(SOLDIER_CLIPS.kneelDown)) states[SOLDIER_NODES.kneel] = new ClipState(action(SOLDIER_CLIPS.kneelDown, false));
   // Cuerpo a tierra (clips opcionales: si no cargaron, hace de reposo el agachado)
@@ -137,7 +161,8 @@ export function createSoldierAnimGraph(mixer, clips) {
   const machine = new AnimationMachine(loco, mixer);
   // Tirarse al suelo dura lo que la transición de la simulación (proneTransitionSec): fundido más largo
   for (const [name, state] of Object.entries(states)) {
-    machine.addEventTransition(name, { to: state, duration: name === SOLDIER_NODES.prone ? 0.4 : GRAPH_FADE_S });
+    // (los saltos de obstáculos duran ~0,5 s: entran casi de golpe para que el clip mande desde el despegue)
+    machine.addEventTransition(name, { to: state, duration: name === SOLDIER_NODES.prone ? 0.4 : VAULT_NODES.has(name) ? VAULT_FADE_S : GRAPH_FADE_S });
   }
 
   return {
@@ -150,15 +175,26 @@ export function createSoldierAnimGraph(mixer, clips) {
     apply(choice, dir = 1) {
       const state =
         states[choice.node] ??
-        (choice.node === SOLDIER_NODES.swimFwd ? states[SOLDIER_NODES.swim] : choice.node === SOLDIER_NODES.kneel || choice.node === SOLDIER_NODES.prone ? crouch : loco);
+        (choice.node === SOLDIER_NODES.swimFwd
+          ? states[SOLDIER_NODES.swim]
+          : choice.node === SOLDIER_NODES.kneel || choice.node === SOLDIER_NODES.prone || choice.node === SOLDIER_NODES.coverLow
+            ? crouch
+            : choice.node === SOLDIER_NODES.coverWall || choice.node === SOLDIER_NODES.coverWallMirror || choice.node === SOLDIER_NODES.land
+              ? loco
+            : VAULT_NODES.has(choice.node)
+              ? states[SOLDIER_NODES.jump]
+              : loco);
       if (state === loco || state === crouch || state === prone) {
         const blend = (Number.isFinite(choice.blend) ? choice.blend : 0) * (dir < 0 ? -1 : 1);
         if (state.blendValue !== blend) state.setBlend(blend);
       }
-      const rate = Number.isFinite(choice.rate) && choice.rate >= 0 ? choice.rate : 1;
+      // (un salto sin su clip usa el de saltar a su ritmo de siempre)
+      const rate = !states[choice.node] && VAULT_NODES.has(choice.node) ? 1 : Number.isFinite(choice.rate) && choice.rate >= 0 ? choice.rate : 1;
       if (state.timeScale !== rate) state.timeScale = rate;
       if (machine.currentState !== state) {
-        if (state === states[SOLDIER_NODES.idleLook]) idleLookAction.reset(); // cada vez desde el principio
+        // (cada vez desde el principio)
+        if (state === states[SOLDIER_NODES.idleLook]) idleLookAction.reset();
+        else if (landAction && state === states[SOLDIER_NODES.land]) landAction.reset();
         machine.handleEvent(state.name);
       }
     },

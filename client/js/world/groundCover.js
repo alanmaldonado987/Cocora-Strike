@@ -12,7 +12,9 @@
 
 import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
-import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG } from '/shared/mapData.js';
+import { coffeePlotAt } from './coffeePlots.js';
+import { trailBranchAt } from './trailBranches.js';
+import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG, isMaleconMapId } from '/shared/mapData.js';
 
 const TILE_SIZE = 24;
 const VISIBLE_RADIUS = 72; // con todo el detalle; el detalle dinámico lo acorta (setVisibleRadius)
@@ -231,10 +233,29 @@ export class GroundCover {
     for (const m of [this.grassMat, this.flowerMat]) if (m.alphaTest > 0) m.alphaToCoverage = on;
   }
 
+  /** Desactiva por completo el pasto global del mapa base (usado en los 3 sectores del Gran Malecón). */
+  disable() {
+    for (const tile of this.tiles.values()) this.disposeTile(tile);
+    this.tiles.clear();
+    this.map = null;
+    this.building = null;
+    this.disabled = true;
+    this.group.visible = false;
+  }
+
   reset(map, seed) {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.tiles.clear();
     this.building = null;
+    // (el Gran Malecón y el Pueblo atómico traen su propio césped)
+    if (!map || isMaleconMapId(map.mapId) || map.groundStyle === 'pueblo') {
+      this.map = null;
+      this.disabled = true;
+      this.group.visible = false;
+      return;
+    }
+    this.disabled = false;
+    this.group.visible = true;
     this.map = map;
     this.seed = seed;
   }
@@ -249,8 +270,11 @@ export class GroundCover {
 
   canGrowAt(x, z) {
     const map = this.map;
-    if (Math.abs(x) > WORLD_HALF - 3 || Math.abs(z) > WORLD_HALF - 3) return -Infinity;
+    const half = (map.groundHalf ?? WORLD_HALF) - 3; // en un escenario, solo sobre su suelo dibujado
+    if (Math.abs(x) > half || Math.abs(z) > half) return -Infinity;
     if (!GRASS_SURFACES.has(map.getSurfaceAt(x, z))) return -Infinity;
+    if (map.mapId === 'cocora' && coffeePlotAt(x, z, 0.3)) return -Infinity; // parcela labrada
+    if (trailBranchAt(map, x, z).weight > 0.35) return -Infinity; // ramal de camino
     if (map.getSlopeAt(x, z) > 0.75) return -Infinity;
     const h = map.getTerrainHeightAt(x, z);
     if (h <= WATER_LEVEL + 0.4) return -Infinity;
@@ -375,7 +399,7 @@ export class GroundCover {
   }
 
   update(viewer) {
-    if (!this.map || !viewer) return;
+    if (this.disabled || !this.map || !viewer || isMaleconMapId(this.map.mapId)) return;
     if (this.map.kind === 'flat') return; // campo de pruebas: suelo limpio, sin pasto ni flores
     const visibleRadius = this.visibleRadius ?? VISIBLE_RADIUS;
     const groundY = this.map.getTerrainHeightAt(viewer.x, viewer.z);

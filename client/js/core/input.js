@@ -57,13 +57,15 @@ export const inputMethods = {
       }
       if (code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
+      // Abatido (modo Equipos): solo arrastrarse, mirar, cambiar de cámara y marcar
+      if (this.downed && code !== 'KeyL') return;
 
       // Gestos (bailes): N abre el menú; con él abierto, 1..5 eligen y N / Escape lo cierran
       if (this.emoteMenuOpen && this.emoteMenuKey(code)) {
         this.keys[code] = false;
         return;
       }
-      if (code === 'KeyN' && !e.repeat && this.state === PLAYER_STATE.GROUND) {
+      if (code === 'KeyN' && !e.repeat && this.state === PLAYER_STATE.GROUND && !this.downed) {
         this.toggleEmoteMenu();
         return;
       }
@@ -82,6 +84,11 @@ export const inputMethods = {
 
       // X: cuerpo a tierra (pulsar para tirarse / levantarse; corriendo hacia delante = plancha)
       if (code === 'KeyX') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
+      // Alt: cubrirse tras un obstáculo bajo o recostarse en la pared (shared/physics/cover.js); pulsar entra y sale
+      if (code === 'AltLeft') {
+        e.preventDefault(); // sin el menú del navegador
+        if (!e.repeat) this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.COVER;
+      }
       if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') {
         if (code === 'KeyC') {
           this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.CROUCH;
@@ -123,6 +130,7 @@ export const inputMethods = {
       const code = mapKey(e.code);
       if (!code) return;
       this.keys[code] = false;
+      if (code === 'AltLeft') e.preventDefault(); // soltar Alt no abre el menú del navegador
       if (this.droneControl?.onKeyUp(code)) return;
       if (code === 'KeyG') this.releaseGrenade?.('key');
     });
@@ -130,7 +138,7 @@ export const inputMethods = {
     window.addEventListener(
       'wheel',
       (e) => {
-        if (!this.active || !this.alive || this.state !== PLAYER_STATE.GROUND) return;
+        if (!this.active || !this.alive || this.downed || this.state !== PLAYER_STATE.GROUND) return;
         // Con un menú abierto (Esc, ajustes, consola, arsenal, consolas del campo...) el ratón está suelto y la rueda
         // es para desplazar el menú: no cambia de arma ni el zoom
         if (!this.pointerLocked) return;
@@ -205,6 +213,7 @@ export const inputMethods = {
       return;
     }
 
+    if (this.downed && button !== 1) return; // abatido: ni disparar ni apuntar
     if (this.droneControl?.onMouseDown(button)) return;
     if (this.emoteMenuOpen) {
       if (button === 0) this.emoteMenuClick();

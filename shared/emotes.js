@@ -7,7 +7,7 @@
 /**
  * id: el que viaja en red; clip: nombre en emotes.anim.glb; loop: se repite hasta cancelarlo (si no, dura `seconds`);
  * prop: objeto en la mano mientras dura ('cigar' | null); propFrom/litFrom: segundo del clip en que aparece y en que se
- * enciende; exhales: tramos [desde, hasta] (s del clip) en que sale humo de la boca.
+ * enciende; drags: tramos en que se lo lleva a los labios (caladas); exhales: tramos [desde, hasta] (s del clip) en que sale humo de la boca.
  */
 export const EMOTES = Object.freeze([
   Object.freeze({ id: 'salsa', label: 'Salsa caleña', icon: '💃', clip: 'emote_salsa', loop: true, seconds: 7.9, prop: null }),
@@ -17,7 +17,7 @@ export const EMOTES = Object.freeze([
   // calada y otra bocanada al final (se queda en el último fotograma mientras sale)
   Object.freeze({
     id: 'porro', label: 'Echarse un porro', icon: '🌿', clip: 'emote_fumar', loop: false, seconds: 11.2, prop: 'cigar',
-    propFrom: 0.8, litFrom: 2.6, exhales: Object.freeze([Object.freeze([4.6, 6.7]), Object.freeze([9.4, 11.2])])
+    propFrom: 0.8, litFrom: 2.6, drags: Object.freeze([Object.freeze([2.5, 4.3]), Object.freeze([8, 9.1])]), exhales: Object.freeze([Object.freeze([4.8, 6.7]), Object.freeze([9.6, 11.2])])
   }),
   Object.freeze({ id: 'raya', label: 'Meterse una raya', icon: '❄️', clip: 'emote_raya', loop: false, seconds: 5.9, prop: null })
 ]);

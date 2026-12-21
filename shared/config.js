@@ -30,7 +30,10 @@ export const MOVE_MODE = Object.freeze({
   CROUCH_WALK: 'crouch_walk',
   SPRINT: 'sprint',
   SLIDE: 'slide',
-  VAULT: 'vault',
+  VAULT: 'vault', // salto de baranda u obstáculo bajo (una mano apoyada, piernas de lado)
+  VAULT_CLIMB: 'vault_climb', // trepando una reja o cerca alta (shared/physics/vault.js)
+  VAULT_HOOD: 'vault_hood', // deslizándose por encima del capó de un carro
+  VAULT_WINDOW: 'vault_window', // atravesando una ventana cerrada (rompe el vidrio con el hombro)
   JUMP: 'jump',
   FALL: 'fall',
   SWIM: 'swim',
@@ -47,6 +50,9 @@ export const MOVE_MODE = Object.freeze({
   VEHICLE: 'vehicle', // sentado en un vehículo (conductor o pasajero)
   DIVE: 'dive' // plancha hacia delante desde la carrera (cae cuerpo a tierra)
 });
+
+/** ¿Saltando un obstáculo (baranda, reja trepada, capó de un carro o ventana)? */
+export const isVaultMoveMode = (m) => m === MOVE_MODE.VAULT || m === MOVE_MODE.VAULT_CLIMB || m === MOVE_MODE.VAULT_HOOD || m === MOVE_MODE.VAULT_WINDOW;
 
 /** ¿Cuerpo a tierra (quieto o arrastrándose)? */
 export const isProneMoveMode = (m) => m === MOVE_MODE.PRONE_IDLE || m === MOVE_MODE.PRONE_CRAWL;
@@ -168,7 +174,9 @@ export const SURFACE = {
   LUMBER_EARTH: 8,
   RUINS_STONE: 9,
   CAVE_ROCK: 10,
-  SCORCHED_EARTH: 11
+  SCORCHED_EARTH: 11,
+  // Cubierta de acero de un barco (escenario «Carguero» del modo Resurgimiento)
+  SHIP_DECK: 12
 };
 
 export const BLOCK = {
@@ -482,14 +490,15 @@ export const WEAPONS = {
 
 // ==================== BALANCE POR CLASE: DAÑO, BALÍSTICA, CAÍDA DE DAÑO Y RETROCESO ====================
 // TTK en el cuerpo a corta distancia (100 PV, sin casco): (balas necesarias - 1) x cadencia.
+// («cuerpo» es el pecho; estómago x1.1, brazos x0.9 y piernas x0.75: shared/hitbox.js)
 //
 //   arma             daño  cadencia  balas  TTK cuerpo   cabeza (balas)
 //   pistola 9mm       28    210 ms     4     630 ms      1.6x = 44  (3)
 //   revólver .357     36    430 ms     3     860 ms      1.85x = 66 (2)
-//   subfusil MP-9     15     75 ms     7     450 ms      1.45x = 21 (5)
-//   M4-T (asalto)     17    100 ms     6     500 ms      1.6x = 27  (4)
-//   AK-M (fusil)      22    135 ms     5     540 ms      1.55x = 34 (3)  pega más fuerte y es más lento
-//   M60 (LMG)         15     92 ms     7     552 ms      1.5x = 22  (5)
+//   subfusil MP5      15     75 ms     7     450 ms      1.45x = 21 (5)
+//   M4A1 (asalto)     17    100 ms     6     500 ms      1.6x = 27  (4)
+//   AK-47 (fusil)     22    135 ms     5     540 ms      1.55x = 34 (3)  pega más fuerte y es más lento
+//   M249 (LMG)        15     92 ms     7     552 ms      1.5x = 22  (5)
 //   M2 .50 (HMG)      25    150 ms     4     450 ms      1.5x = 37  (3)  solo emplazada
 //   francotirador     76   1150 ms     2    1150 ms      2.0x = 152 (1)  cabeza = baja de un tiro
 //   escopeta 12G   8 x 13    780 ms   1-2    0-780 ms     (104 a quemarropa; cae muy rápido con la distancia)
@@ -557,6 +566,9 @@ export const BLAST_ENV_CONFIG = {
   burnDps: 6,
   fireDoorDps: 22
 }; // m/s²: algo menos que el salto (22) para que el arco se lea bien
+// vehicleDamage: lo que le hace a un vehículo un impacto directo (baja con la distancia, como `damage`); sin él, `damage` por el
+// explosiveMult del vehículo. Con las vidas de shared/vehicles.js: el Javelin destruye de uno cualquiera;
+// el RPG, la moto de uno y el Hummer y los helicópteros de dos.
 export const EXPLOSIVES = {
   'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },
   'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
@@ -565,39 +577,35 @@ export const EXPLOSIVES = {
   // C4 (tarea 17): se pega donde se pone (a placeReach m del ojo) o donde cae al lanzarlo suave, y no tiene mecha: lo
   // detona su dueño con el detonador (server/room/placedExplosives.js). maxPlanted: cuántos pegados a la vez; botFuseMs:
   // los bots no llevan detonador y el suyo estalla solo ese tiempo después de lanzarlo
-  'v2:bomba-mochila': { kind: 'frag', place: 'c4', remote: true, radius: 9, damage: 165, throwSpeed: 8, placeReach: 2.3, maxCarry: 2, maxPlanted: 3, bounce: false, botFuseMs: 2500 },
+  'v2:bomba-mochila': { kind: 'frag', place: 'c4', remote: true, radius: 9, damage: 165, vehicleDamage: 1600, throwSpeed: 8, placeReach: 2.3, maxCarry: 2, maxPlanted: 3, bounce: false, botFuseMs: 2500 },
   'v2:molotov': { kind: 'fire', fuseMs: 6000, radius: 4, damage: 0, dps: 14, durationMs: 7000, throwSpeed: 17, maxCarry: 3, impact: true },
   // Claymore M18A1 (tarea 17): se planta (no se lanza) en el suelo delante del jugador mirando hacia donde mira; armada
   // (armMs) tiende un sensor de sensorLen m desde su emisor (sensorHeight m sobre el suelo) y estalla cuando un
   // enemigo lo cruza. Daño dirigido: cono de coneDeg hacia delante hasta radius y un rebufo de backDamage a backRadius
-  'glb:landmine': { kind: 'mine', place: 'claymore', fuseMs: 0, radius: 6, damage: 135, coneDeg: 60, backRadius: 1.5, backDamage: 40, armMs: 1500, sensorLen: 3.5, sensorHeight: 0.17, maxCarry: 2, maxPlanted: 2 },
-  rocket: { kind: 'frag', fuseMs: 6000, radius: 5.5, damage: 130, speed: 58, gravity: 1.5, impact: true },
+  'glb:landmine': { kind: 'mine', place: 'claymore', fuseMs: 0, radius: 6, damage: 135, vehicleDamage: 450, coneDeg: 60, backRadius: 1.5, backDamage: 40, armMs: 1500, sensorLen: 3.5, sensorHeight: 0.17, maxCarry: 2, maxPlanted: 2 },
+  rocket: { kind: 'frag', fuseMs: 6000, radius: 5.5, damage: 130, vehicleDamage: 1000, speed: 58, gravity: 1.5, impact: true },
   // Armas del Halcón MQ-X (shared/drones.js): guiadas por láser hasta el punto marcado (picada del Javelin)
-  uav_missile: { kind: 'frag', fuseMs: 15000, radius: 6.5, damage: 150, speed: 85, impact: true, guided: true },
-  uav_gbu12: { kind: 'frag', fuseMs: 15000, radius: 9.5, damage: 210, speed: 55, impact: true, guided: true },
+  uav_missile: { kind: 'frag', fuseMs: 15000, radius: 6.5, damage: 150, vehicleDamage: 1500, speed: 85, impact: true, guided: true },
+  uav_gbu12: { kind: 'frag', fuseMs: 15000, radius: 9.5, damage: 210, vehicleDamage: 2600, speed: 55, impact: true, guided: true },
   // BT-500 «Trueno» (termobárica): arrasa el área (radio 16 m) y rompe todo lo que alcanza la onda
-  uav_bt500: { kind: 'frag', fuseMs: 15000, radius: 16, damage: 260, speed: 45, impact: true, guided: true },
+  uav_bt500: { kind: 'frag', fuseMs: 15000, radius: 16, damage: 260, vehicleDamage: 5200, speed: 45, impact: true, guided: true },
   // Misil del Javelin: guiado en ataque desde arriba (sube apexHeight sobre el blanco y cae en picada)
-  javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, speed: 44, impact: true, guided: true, apexHeight: 42 },
+  javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, vehicleDamage: 3000, speed: 44, impact: true, guided: true, apexHeight: 42 },
   mortar: { kind: 'frag', fuseMs: 12000, radius: 7, damage: 115, impact: true, lob: true, launchAngleDeg: 62 },
-  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 },
-  // Armas de los vehículos (shared/vehicleWeapons.js): obús del tanque, misil del camión y cohete del Little Bird
-  tank_shell: { kind: 'frag', fuseMs: 6000, radius: 7, damage: 175, speed: 170, gravity: 4, impact: true },
-  veh_missile: { kind: 'frag', fuseMs: 10000, radius: 9, damage: 200, speed: 75, gravity: 0.4, impact: true },
-  heli_rocket: { kind: 'frag', fuseMs: 6000, radius: 5, damage: 105, speed: 95, gravity: 1, impact: true }
+  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 }
 };
 
 export const LOOT_TYPES = {
-  pistol: { id: 'pistol', label: 'Pistola Semiautomática 9mm', color: '#38bdf8', pickupRadius: 1.65, autoPickup: false },
-  revolver: { id: 'revolver', label: 'Revólver Clásico .357', color: '#e2e8f0', pickupRadius: 1.68, autoPickup: false },
-  shotgun: { id: 'shotgun', label: 'Escopeta de Corredera 12G', color: '#fb923c', pickupRadius: 1.75, autoPickup: false },
-  smg: { id: 'smg', label: 'Subfusil Compacto MP-9', color: '#a855f7', pickupRadius: 1.7, autoPickup: false },
-  assault_rifle: { id: 'assault_rifle', label: 'Rifle de Asalto M4-T', color: '#10b981', pickupRadius: 1.75, autoPickup: false },
-  rifle: { id: 'rifle', label: 'Fusil Clásico AK-M', color: '#f59e0b', pickupRadius: 1.75, autoPickup: false },
-  sniper: { id: 'sniper', label: 'Rifle de Francotirador .338', color: '#ef4444', pickupRadius: 1.8, autoPickup: false },
-  lmg_m60: { id: 'lmg_m60', label: 'Ametralladora M60', color: '#94a3b8', pickupRadius: 1.9, autoPickup: false },
+  pistol: { id: 'pistol', label: 'Pistola Makarov PM', color: '#38bdf8', pickupRadius: 1.65, autoPickup: false },
+  revolver: { id: 'revolver', label: 'Revólver .357 Magnum', color: '#e2e8f0', pickupRadius: 1.68, autoPickup: false },
+  shotgun: { id: 'shotgun', label: 'Escopeta de Corredera 870', color: '#fb923c', pickupRadius: 1.75, autoPickup: false },
+  smg: { id: 'smg', label: 'Subfusil HK MP5', color: '#a855f7', pickupRadius: 1.7, autoPickup: false },
+  assault_rifle: { id: 'assault_rifle', label: 'Carabina M4A1', color: '#10b981', pickupRadius: 1.75, autoPickup: false },
+  rifle: { id: 'rifle', label: 'Fusil AK-47', color: '#f59e0b', pickupRadius: 1.75, autoPickup: false },
+  sniper: { id: 'sniper', label: 'Francotirador AWM .338', color: '#ef4444', pickupRadius: 1.8, autoPickup: false },
+  lmg_m60: { id: 'lmg_m60', label: 'Ametralladora M249', color: '#94a3b8', pickupRadius: 1.9, autoPickup: false },
   hmg_m2: { id: 'hmg_m2', label: 'Ametralladora M2 .50', color: '#64748b', pickupRadius: 2.0, autoPickup: false },
-  rocket_launcher: { id: 'rocket_launcher', label: 'Lanzacohetes HEAT 66 mm', color: '#dc2626', pickupRadius: 1.9, autoPickup: false },
+  rocket_launcher: { id: 'rocket_launcher', label: 'Lanzacohetes RPG-7', color: '#dc2626', pickupRadius: 1.9, autoPickup: false },
   javelin: { id: 'javelin', label: 'Lanzamisiles Javelin', color: '#b91c1c', pickupRadius: 1.9, autoPickup: false },
   mortar_60mm: { id: 'mortar_60mm', label: 'Mortero 60 mm', color: '#78716c', pickupRadius: 1.9, autoPickup: false },
   tatuco: { id: 'tatuco', label: 'Tatuco (mortero artesanal)', color: '#a16207', pickupRadius: 1.9, autoPickup: false },
@@ -668,6 +676,19 @@ export const STORM_PHASES = [
   { waitSec: 12, shrinkSec: 18, targetRadius: 38, dps: 8 },
   { waitSec: 10, shrinkSec: 16, targetRadius: 0, dps: 10 }
 ];
+/**
+ * Fases del Gran Malecón (malecon_rio): corredor de ~1,4 km a lo largo del río que arranca con un radio de ~890 m.
+ * Con las del Cocora el borde se movía a ~20 m/s en la primera fase y quien caía en los extremos moría en la
+ * tormenta; aquí el borde va a ≤5,5 m/s (se alcanza corriendo o en vehículo) y hay una fase más.
+ */
+export const STORM_PHASES_LONG = [
+  { waitSec: 45, shrinkSec: 70, targetRadius: 520, dps: 1 },
+  { waitSec: 25, shrinkSec: 45, targetRadius: 330, dps: 2 },
+  { waitSec: 20, shrinkSec: 34, targetRadius: 190, dps: 3 },
+  { waitSec: 15, shrinkSec: 24, targetRadius: 92, dps: 5 },
+  { waitSec: 12, shrinkSec: 18, targetRadius: 38, dps: 8 },
+  { waitSec: 10, shrinkSec: 16, targetRadius: 0, dps: 10 }
+];
 export const STORM_CLOSED_DPS = 12;
 
 export const FALL_DAMAGE_CONFIG = {
@@ -731,7 +752,9 @@ export const PLAYER_INPUT_BUTTONS = {
   SLIDE: 1 << 3,
   ADS: 1 << 4,
   PARACHUTE: 1 << 5,
-  PRONE: 1 << 6
+  PRONE: 1 << 6,
+  // Cubrirse / recostarse en la pared (shared/physics/cover.js): pulsar para entrar o salir
+  COVER: 1 << 7
 };
 
 // ==================== FASE 2: CINEMÁTICA Y SENSACIÓN DE MOVIMIENTO (GAME FEEL) ====================

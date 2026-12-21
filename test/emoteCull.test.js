@@ -42,9 +42,11 @@ test('soldierAvatar.suspend: humo, porro, clip y peso del gesto fuera ya; key ol
   const src = read('player/soldierAvatar.js');
   const fn = /\n {4}suspend\(\) \{[\s\S]*?\n {4}\},\n/.exec(src)?.[0];
   assert.ok(fn, 'existe suspend()');
-  for (const re of [/smoke\?\.clear\(\);/, /actions\.get\(def\.clip\)\?\.stop\(\)/, /emoteSt\.action = null;/, /emoteSt\.key = '';/, /st\.emoteBlend = 0;/, /cigarProp\.visible = false;/]) {
+  for (const re of [/tpSmoke\.clear\(\);/, /actions\.get\(def\.clip\)\?\.stop\(\)/, /emoteSt\.action = null;/, /emoteSt\.key = '';/, /st\.emoteBlend = 0;/]) {
     assert.match(fn, re);
   }
+  // tpSmoke.clear quita el humo y guarda el porro
+  assert.match(read('player/tpSmoke.js'), /clear\(\) \{\s*fx\?\.clear\(\);\s*prop\.visible = ember\.visible = false;/);
   // Con emoteBlend en 0 el arma ya no queda oculta por el gesto al volver a verse
   assert.match(src, /const emoteHides = Boolean\(emoteSt\.action\) \|\| st\.emoteBlend > EMOTE_WEAPON_BACK_AT;/);
 });

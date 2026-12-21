@@ -33,7 +33,7 @@ function besides(room, p, veh, seat = 0) {
 }
 const byType = (room, type) => [...room.vehicles.values()].find((v) => v.type === type);
 
-test('al empezar hay todos los vehículos (5 más en práctica), parados sobre el suelo', () => {
+test('al empezar hay todos los vehículos (4 más en práctica), parados sobre el suelo', () => {
   const { room } = makeRoom();
   assert.equal(room.vehicles.size, VEHICLE_SPAWNS.length);
   for (const v of room.vehicles.values()) {
@@ -43,7 +43,7 @@ test('al empezar hay todos los vehículos (5 más en práctica), parados sobre e
     assert.equal(v.occupants.length, VEHICLE_TYPES[v.type].seats.length);
   }
   const { room: pr } = makeRoom({ practice: true, humans: 1 });
-  assert.equal(pr.vehicles.size, VEHICLE_SPAWNS.length + 5);
+  assert.equal(pr.vehicles.size, VEHICLE_SPAWNS.length + 4);
 });
 
 test('subir: el conductor primero; lejos no se sube; ocupado pasa al siguiente libre', () => {

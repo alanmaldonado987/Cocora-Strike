@@ -35,6 +35,12 @@ export function avatarLodLevel(px, current) {
 
 /** @type {WeakMap<THREE.BufferGeometry, Array<THREE.BufferGeometry | null>>} */
 const _levels = new WeakMap();
+/**
+ * Malla entera de cada nivel. Va aquí y no en `userData` de la malla: Object3D.clone copia `userData` como JSON y la copia
+ * (el cohete del RPG-7 en la mano) se quedaba con una geometría rota que detenía el fotograma.
+ * @type {WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>}
+ */
+const _baseOf = new WeakMap();
 /** @type {THREE.BufferGeometry[]} */
 const _queue = [];
 let _working = false;
@@ -112,6 +118,7 @@ async function work() {
       }
       await new Promise((r) => setTimeout(r, 40)); // repartido: ninguna tarea larga
     }
+    for (const g of done) if (g) _baseOf.set(g, base);
     _levels.set(base, done);
     _queue.shift();
   }
@@ -135,12 +142,14 @@ function geometryAt(base, level) {
 /** Encarga ya los niveles de un soldado y de todas sus armas (en la pantalla de carga o en la sala, no en la partida). */
 export function prepareAvatarLods(avatar) {
   avatar.root.traverse((o) => {
-    if (canSimplify(o)) geometryAt(o.userData.lodBase ?? o.geometry, 1);
+    if (canSimplify(o)) geometryAt(baseGeometry(o), 1);
   });
 }
+/** Malla entera de `o`, tenga puesto el nivel que tenga. */
+const baseGeometry = (o) => _baseOf.get(o.geometry) ?? o.geometry;
 function canSimplify(o) {
   if (!o.isMesh || o.isInstancedMesh || !o.geometry?.index || o.name === 'gloveHands') return false;
-  const base = o.userData.lodBase ?? o.geometry;
+  const base = baseGeometry(o);
   // (solo geometría compartida entre soldados: la propia de uno la libera él)
   return base.index.count / 3 >= MIN_TRIANGLES && isSharedCocoraResource(base);
 }
@@ -166,7 +175,7 @@ export function syncAvatarLod(avatar, pixels) {
       return;
     }
     if (!canSimplify(mesh)) return;
-    const base = (mesh.userData.lodBase ??= mesh.geometry);
+    const base = baseGeometry(mesh);
     const g = geometryAt(base, level);
     if (g) mesh.geometry = g;
     else missing = true;

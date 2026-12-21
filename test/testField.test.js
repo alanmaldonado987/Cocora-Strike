@@ -14,7 +14,7 @@ import {
   TEST_FIELD_TERMINALS,
   TEST_FIELD_SPAWN,
   TEST_FIELD_PADS,
-  VEHICLE_ROW,
+  vehicleBaySpot,
   testFieldLayout,
   testFieldZoneAt,
   findTestFieldZone,
@@ -22,6 +22,7 @@ import {
   HANGAR
 } from '../shared/map/flatMap.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
+import { SHIELD_MAX } from '../shared/shield.js';
 import { sanitizeTestFieldCmd } from '../shared/testField.js';
 import { sanitizers } from '../server/validation.js';
 import { C2S } from '../shared/protocol.js';
@@ -124,9 +125,9 @@ test('torre: las consolas y el ascensor de cada piso se alcanzan; lo de cada pis
   for (const s of flat.eraStructures) assert.equal(testFieldZoneAt(s.x, s.z), 'estructuras', `${s.key} en el pasillo`);
   for (const p of testFieldLayout().pedestals) assert.equal(testFieldZoneAt(p.x, p.z), 'vitrinas');
   Object.keys(VEHICLE_TYPES).forEach((type, i) => {
-    const x = VEHICLE_ROW.x0 + i * VEHICLE_ROW.step;
-    assert.equal(testFieldZoneAt(x, VEHICLE_ROW.z), 'pista', `${type} en el hangar`);
-    assert.equal(blockers(flat, x, VEHICLE_ROW.z, 3).length, 0, `${type}: sitio libre`);
+    const { x, z } = vehicleBaySpot(i);
+    assert.equal(testFieldZoneAt(x, z), 'pista', `${type} en el hangar`);
+    assert.equal(blockers(flat, x, z, 3).length, 0, `${type}: sitio libre`);
   });
   // Los sitios donde sale lo que se pide desde las consolas: dentro de su piso y libres
   for (const [name, pad] of Object.entries(TEST_FIELD_PADS)) {
@@ -153,9 +154,9 @@ test('hangar: circuito dentro de la sala; plazas y slalom dentro del óvalo; zon
   };
   const bayHalf = Math.hypot(HANGAR.bay.w, HANGAR.bay.d) / 2;
   Object.keys(VEHICLE_TYPES).forEach((type, i) => {
-    const x = VEHICLE_ROW.x0 + i * VEHICLE_ROW.step;
-    assert.ok(toTrack(x, VEHICLE_ROW.z) > w / 2 + bayHalf, `plaza de ${type} fuera del asfalto`);
-    assert.ok(Math.hypot(Math.max(Math.abs(x - cx) - half, 0), VEHICLE_ROW.z - cz) < r, `plaza de ${type} dentro del óvalo`);
+    const { x, z } = vehicleBaySpot(i);
+    assert.ok(toTrack(x, z) > w / 2 + bayHalf, `plaza de ${type} fuera del asfalto`);
+    assert.ok(Math.hypot(Math.max(Math.abs(x - cx) - half, 0), z - cz) < r, `plaza de ${type} dentro del óvalo`);
   });
   const arrive = TEST_FIELD_ZONES.pista.arrive;
   for (const name of ['terrestre', 'helipuerto']) {
@@ -236,7 +237,7 @@ test('campo: solo el anfitrión a solas; aparece en el suelo, fuera de la torre,
   assert.equal(me.weapons.sniper.unlocked, true, 'arsenal completo');
   for (const v of r.vehicles.values()) assert.equal(testFieldZoneAt(v.x, v.z), 'pista', 'los vehículos, en el hangar');
   for (const d of [...r.players.values()].filter((p) => p.isDummy)) assert.equal(testFieldZoneAt(d.x, d.z), 'tiro', 'muñecos en el polígono');
-  assert.equal(r.vehicles.size, 10, 'un vehículo de cada tipo');
+  assert.equal(r.vehicles.size, 12, 'un vehículo de cada tipo');
   assert.equal([...r.players.values()].filter((p) => p.isDummy).length, DUMMY_COUNT, 'muñecos en el polígono');
   const started = events.find(([ev]) => ev === S2C.GAME_STARTED)?.[1];
   assert.equal(started.testField, true);
@@ -285,7 +286,7 @@ test('campo: dios, vida, dar y tp', () => {
   assert.equal(me.maxHp, 250);
   cmd('dar', ['todo']);
   assert.equal(me.armor, 100);
-  assert.equal(me.shield, 250);
+  assert.equal(me.shield, SHIELD_MAX);
   assert.equal(me.droneItems.halcon, 1);
   assert.match(cmd('tp', ['obstaculos']).text, /Piso 2/);
   assert.equal(me.x, TEST_FIELD_ZONES.obstaculos.arrive.x);
@@ -305,7 +306,7 @@ test('campo: aparecer vehículos, bots, animales, botín y explosiones; quitar l
   const { r, me, cmd, events } = fieldRoom();
   const at = { x: me.x + 20, y: FLAT_GROUND_Y, z: me.z };
   const vehicles = r.vehicles.size;
-  assert.equal(cmd('vehiculo', ['tanque'], at).ok, true);
+  assert.equal(cmd('vehiculo', ['hummer'], at).ok, true);
   assert.equal(r.vehicles.size, vehicles + 1);
   assert.equal(cmd('vehiculo', ['ovni'], at).ok, false);
   // Garaje: rumbo dado en grados (180 = hacia -z)
@@ -361,7 +362,7 @@ test('campo: tormenta on/off y reiniciar', () => {
   cmd('quitar', ['vehiculos']);
   cmd('reiniciar');
   assert.equal(r.testField, true);
-  assert.equal(r.vehicles.size, 10);
+  assert.equal(r.vehicles.size, 12);
   assert.equal(me.state, 'ground');
 });
 
@@ -384,9 +385,9 @@ test('campo: fuera del campo o sin ser anfitrión no hace nada; salir vuelve a l
 
 test('saneado: solo comandos conocidos, palabras cortas y puntos finitos', () => {
   assert.deepEqual(sanitizeTestFieldCmd({ cmd: 'tp', args: ['-120', 40] }), { cmd: 'tp', args: ['-120', '40'] });
-  assert.deepEqual(sanitizeTestFieldCmd({ cmd: 'vehiculo', args: ['TANQUE'], at: { x: 1, y: 20, z: 2 } }), {
+  assert.deepEqual(sanitizeTestFieldCmd({ cmd: 'vehiculo', args: ['HUMMER'], at: { x: 1, y: 20, z: 2 } }), {
     cmd: 'vehiculo',
-    args: ['tanque'],
+    args: ['hummer'],
     at: { x: 1, y: 20, z: 2 }
   });
   assert.equal(sanitizeTestFieldCmd({ cmd: 'rm -rf', args: [] }), null);

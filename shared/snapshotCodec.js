@@ -47,13 +47,13 @@ export const WILDLIFE_INTEREST_RADIUS = 140;
 export const PLAYER_HOT_FIELDS = Object.freeze([
   'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'state', 'moveMode', 'alive', 'hp', 'onGround', 'animWalk',
   'isSliding', 'isCrouching', 'isSwimming', 'equipped', 'mag', 'lastSeq', 'cabinProgress', 'reloading',
-  'isHealing', 'breath', 'kills', 'ads'
+  'isHealing', 'breath', 'kills', 'ads', 'cover'
 ]);
 /** Campos que cambian rara vez (se envían al cambiar o en fotograma clave). */
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
   'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
-  'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd'
+  'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd', 'downed'
 ]);
 /** Campos fríos que son objetos: se comparan por su JSON y, si no cambian, el cliente conserva el mismo objeto. */
 const COLD_ALL = 2 ** PLAYER_COLD_FIELDS.length - 1;
@@ -69,12 +69,10 @@ const PLAYER_BOOL_FIELDS = new Set([
 /**
  * Vehículos (server/room/vehicles.js). occupants: ids por asiento unidos con ',' ('' = vacío);
  * flags: bit0 motor, bit1 volcado, bit2 destruido, bit3 en el suelo; rotor: régimen del rotor del helicóptero en
- * un byte (0..250); tyaw/tpitch: hacia dónde apunta la torreta (shared/vehicleWeapons.js, primer puesto); tammo y
- * tammo2: la munición de sus dos armas; treload y treload2: lo que les falta de recarga (vehicleWeapons.reloadByte).
+ * un byte (0..250).
  */
 export const VEHICLE_FIELDS = Object.freeze([
-  'id', 'type', 'x', 'y', 'z', 'heading', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'hp', 'occupants', 'flags', 'rotor',
-  'tyaw', 'tpitch', 'tammo', 'tammo2', 'treload', 'treload2'
+  'id', 'type', 'x', 'y', 'z', 'heading', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'hp', 'occupants', 'flags', 'rotor'
 ]);
 /** Radio de interés de los vehículos alrededor de cada humano (m). */
 export const VEHICLE_INTEREST_RADIUS = 180;
@@ -98,10 +96,9 @@ const WILDLIFE_COLUMN_LIST = columnsFor(WILDLIFE_FIELDS, WILDLIFE_COLUMNS);
 const VEHICLE_COLUMN_LIST = columnsFor(VEHICLE_FIELDS, VEHICLE_COLUMNS);
 const DRONE_COLUMN_LIST = columnsFor(DRONE_HOT_FIELDS, DRONE_COLUMNS);
 
-/** ¿El vehículo cambia de un tick a otro? (en marcha, en el aire, ocupado o recargando: los misiles nuevos se ven llegar) */
+/** ¿El vehículo cambia de un tick a otro? (en marcha, en el aire u ocupado) */
 function vehicleIsLive(v) {
-  return v.occupants !== '' || Math.abs(v.speed) > 0.01 || Math.abs(v.vx) + Math.abs(v.vz) + Math.abs(v.vy) > 0.01 || !(v.flags & 8) || v.rotor > 0 ||
-    v.treload > 0 || v.treload2 > 0;
+  return v.occupants !== '' || Math.abs(v.speed) > 0.01 || Math.abs(v.vx) + Math.abs(v.vz) + Math.abs(v.vy) > 0.01 || !(v.flags & 8) || v.rotor > 0;
 }
 
 function packFields(obj, fields) {

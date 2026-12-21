@@ -36,7 +36,9 @@ const TAG_SURFACE = Object.freeze({
   fallen_log: FOOTSTEP.WOOD,
   sacks: FOOTSTEP.GRASS,
   roof: FOOTSTEP.METAL,
-  era_structure: FOOTSTEP.METAL
+  era_structure: FOOTSTEP.METAL,
+  ship_floor: FOOTSTEP.METAL,
+  ship_prop: FOOTSTEP.METAL
 });
 
 /** Edificaciones de época que son de madera (clave del modelo): suenan a tablas, no a chapa. */
@@ -55,7 +57,8 @@ const TERRAIN_SURFACE = Object.freeze({
   [SURFACE.RUINS_STONE]: FOOTSTEP.STONE,
   [SURFACE.CAVE_ROCK]: FOOTSTEP.STONE,
   [SURFACE.RIVER_SAND]: FOOTSTEP.SAND,
-  [SURFACE.RIVER_BED]: FOOTSTEP.SAND
+  [SURFACE.RIVER_BED]: FOOTSTEP.SAND,
+  [SURFACE.SHIP_DECK]: FOOTSTEP.METAL
 });
 
 /** Tolerancia vertical entre los pies y la cara superior de un colisionador para considerarlo "el suelo". */

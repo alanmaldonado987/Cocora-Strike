@@ -7,6 +7,9 @@
 
 import { runCommandLine, completeCommand } from './consoleCommands.js';
 
+// Palabras de los vehículos y lugares de la Práctica (antes en esta consola)
+export { parseDevCommand, parseTeleport, wantsRide, DEV_PLACES } from './devVehicleWords.js';
+
 const HISTORY_KEY = 'cocora.consola.historial';
 const HISTORY_MAX = 40;
 /** Líneas que se dejan en el panel. */

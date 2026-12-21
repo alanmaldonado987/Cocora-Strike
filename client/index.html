@@ -215,6 +215,25 @@
         <span class="lb-card-title">Arsenal</span>
         <span class="lb-card-sub">22 armas</span>
       </button>
+      <div class="lb-card lb-card-map" aria-label="Selector de mapa y hora">
+        <span class="lb-card-kicker">Mapa y Clima</span>
+        <select id="map-select" class="lb-map-select" aria-label="Seleccionar mapa" title="Elegir el mapa de la partida">
+          <option value="cocora" selected>🏔️ Valle del Cocora</option>
+          <option value="malecon_rio">🌊 Gran Malecón del Río</option>
+          <option value="pueblo_atomico">🏜️ Pueblo atómico</option>
+          <option value="carguero">🚢 Carguero</option>
+        </select>
+        <select id="time-of-day-select" class="lb-map-select" aria-label="Modo Día o Noche" title="Elegir iluminación Día o Noche">
+          <option value="day" selected>☀️ Modo Día</option>
+          <option value="night">🌙 Modo Noche</option>
+        </select>
+        <select id="cloudiness-select" class="lb-map-select" aria-label="Nubosidad del cielo" title="Elegir cantidad de nubes y neblina">
+          <option value="auto" selected>🌤️ Nubes variables</option>
+          <option value="clear">☀️ Poco nublado</option>
+          <option value="partly">⛅ Parcialmente nublado</option>
+          <option value="cloudy">☁️ Nublado</option>
+        </select>
+      </div>
     </aside>
 
     <!-- Chat de la sala (lobbyChat.js): franja horizontal transparente abajo a la izquierda -->
@@ -249,6 +268,7 @@
       <button id="btn-start-match" type="button" title="Iniciar partida con la sala"></button>
       <button id="btn-start-practice" type="button" title="Partida libre de práctica"></button>
       <button id="btn-start-teams" type="button" title="Partida por equipos"></button>
+      <button id="btn-start-resurgence" type="button" title="Partida de Resurgimiento"></button>
     </div>
 
     <!-- ===== Paneles ===== -->
@@ -271,6 +291,15 @@
               <span class="lb-mode-tag">2 vs 2 · 4 vs 4 · a tu medida</span>
               <span class="lb-mode-title">EQUIPOS</span>
               <span class="lb-mode-sub">Dos bandos, varias rondas. Revive a tus aliados y ajusta las reglas.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+          <button class="lb-mode" type="button" data-mode="resurgence">
+            <span class="lb-mode-art" data-art="resurgence"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6a18 18 0 1 0 17 12"/><path d="M41 6v12H29"/><circle cx="24" cy="24" r="5"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">Escuadras · reaparición</span>
+              <span class="lb-mode-title">RESURGIMIENTO</span>
+              <span class="lb-mode-sub">Reaparece hasta que acabe el tiempo. Gana la escuadra con más bajas.</span>
               <span class="lb-mode-state"></span>
             </span>
           </button>
@@ -351,6 +380,14 @@
       </div>
     </div>
 
+    <div id="lb-drawer-resurgence" class="lb-drawer hidden" role="dialog" aria-label="Modo Resurgimiento">
+      <div class="lb-drawer-box tm-box">
+        <div class="lb-drawer-head"><h2>Resurgimiento</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <!-- Lo arma client/js/ui/teamLobby.js (modo 'resurgence'): escuadras con sus jugadores y opciones de la partida -->
+        <div id="rs-root"></div>
+      </div>
+    </div>
+
     <div id="lb-drawer-controls" class="lb-drawer hidden" role="dialog" aria-label="Controles">
       <div class="lb-drawer-box">
         <div class="lb-drawer-head"><h2>Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
@@ -402,7 +439,7 @@
       <div class="minimap-frame">
         <canvas id="minimap-canvas" width="176" height="176"></canvas>
         <span class="compass-n">N</span>
-        <span class="minimap-label">COCORA</span>
+        <span id="minimap-label" class="minimap-label">COCORA</span>
       </div>
       <div class="storm-box">
         <span id="storm-phase-text" class="storm-title">Zona · Fase 1</span>
@@ -486,6 +523,8 @@
       <div id="stealth-badge" class="stealth-badge hidden">
         OCULTO EN ARBUSTO · SIGILO
       </div>
+      <!-- Cobertura (shared/physics/cover.js): la tecla cuando hay un obstáculo o una pared al lado; cubierto, cómo asomarse -->
+      <div id="cover-prompt" class="cover-prompt hidden">[ALT] CUBRIRSE</div>
       <div id="drown-warning" class="drown-warning hidden">¡TE ESTÁS AHOGANDO! SUELTA C Y SACA LA CABEZA</div>
       <div class="hp-panel">
         <div id="breath-bar" class="breath-bar-bg hidden">
@@ -610,6 +649,8 @@
   </section>
 
   <script src="/socket.io/socket.io.js"></script>
+  <!-- Antes que el juego: también avisa al servidor si el juego no llega a arrancar -->
+  <script type="module" src="./js/core/errorLog.js"></script>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>

@@ -301,7 +301,7 @@ test('fuera del campo de pruebas los trucos no existen', () => {
 
 test('los comandos del campo llegan al servidor normalizados (minúsculas, sin tildes)', () => {
   const f = fieldDeps();
-  run('aparecer vehiculo TANQUE', f.deps);
+  run('aparecer vehiculo HUMMER', f.deps);
   run('spawn bot 3 Pasivo', f.deps);
   run('aparecer animal bear', f.deps);
   run('explosion mina', f.deps);
@@ -317,7 +317,7 @@ test('los comandos del campo llegan al servidor normalizados (minúsculas, sin t
   run('dificultad difícil', f.deps);
   run('munecos tiro', f.deps);
   assert.deepEqual(f.sent, [
-    ['vehiculo', 'tanque'],
+    ['vehiculo', 'hummer'],
     ['bot', '3', 'pasivo'],
     ['animal', 'bear'],
     ['explosion', 'glb:landmine'],

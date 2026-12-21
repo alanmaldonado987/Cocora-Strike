@@ -12,6 +12,7 @@
 
 import { SIM_DT, PLAYER_STATE, MOVE_MODE } from '../config.js';
 import { stepPlayer } from './playerController.js';
+import { getFerrisCabinPose, ferrisWorldToLocal } from '../map/ferrisRide.js';
 import { VEHICLE_CARRY_FIELDS } from './vehicleController.js';
 
 /** Estado interno de la simulación que no viaja en el snapshot y debe arrastrarse entre pasos. */
@@ -19,9 +20,10 @@ export const PREDICTION_CARRY_FIELDS = Object.freeze([
   'isVaulting', 'coyoteTimer', 'jumpBufferTimer', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld',
   'slideTimer', 'slideCooldownTimer', 'slideSpeed', 'slideDirX', 'slideDirZ',
   'vaultTimer', 'vaultDuration', 'vaultStartX', 'vaultStartY', 'vaultStartZ', 'vaultEndX', 'vaultEndY',
-  'vaultEndZ', 'vaultApexY', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',
+  'vaultEndZ', 'vaultApexY', 'vaultMode', 'currentDescentSpeed', 'airMomentumX', 'airMomentumZ', 'airPeakY',
   'currentGroundClearance', 'prevParachuteHeld', 'parachuteToggleCooldown', 'deployTimer',
-  'isProne', 'proneLockTimer'
+  'isProne', 'proneLockTimer', 'swimClimbT',
+  'coverMode', 'coverNx', 'coverNz', 'coverTop', 'coverSide', 'coverPeek', 'prevCoverHeld'
 ]);
 
 /**
@@ -72,6 +74,7 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.isDiving = probe.moveMode === MOVE_MODE.DIVE;
   probe.isSwimming = Boolean(snap.isSwimming);
   probe.isHealing = Boolean(snap.isHealing);
+  probe.downed = snap.downed || 0;
   probe.equipped = snap.equipped || fallback.equipped;
   probe.jumpStartAltitude = snap.jumpAltitude || fallback.jumpStartAltitude;
 
@@ -101,9 +104,28 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
     probe.isProne = Boolean(probe.isProne);
   }
   probe.proneLockTimer ||= 0;
+  // Cobertura: si el servidor dice que no está cubierto en lastSeq, manda él (shared/physics/cover.js)
+  if (snap.cover === 0) probe.coverMode = probe.coverPeek = probe.coverSide = 0;
+  probe.coverMode ||= 0;
+  probe.prevCoverHeld = Boolean(probe.prevCoverHeld);
 
   probe.seat = snap.seat ?? fallback.seat;
   probe.vehicleId = snap.vehicleId ?? fallback.vehicleId;
+  // En la Luna del Río la repetición va en una copia del viaje: el lugar dentro de la cabina sale de la posición del servidor
+  const ride = fallback.ridingAttraction;
+  const ferris = /** @type {any} */ (map).attractions?.ferris;
+  if (ride?.type === 'ferris' && ferris) {
+    const copy = { ...ride };
+    if (copy.phase === 'in') {
+      const l = ferrisWorldToLocal(ferris, getFerrisCabinPose(ferris, copy.cabinIndex, ride.clock || 0), snap.x, snap.z);
+      copy.lx = l.lx;
+      copy.lz = l.lz;
+      copy.seated = snap.moveMode === MOVE_MODE.SEATED;
+    }
+    probe.ridingAttraction = copy;
+  } else {
+    probe.ridingAttraction = ride ?? null;
+  }
   let stepOptions = options;
   if (options.vehicleSnap) {
     // Copia reutilizable del vehículo del servidor + sus campos internos en lastSeq

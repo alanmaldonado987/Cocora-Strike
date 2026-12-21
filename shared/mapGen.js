@@ -56,17 +56,26 @@ export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
     // Campo de pruebas (shared/map/flatMap.js): plano, sin río ni vegetación, con sus zonas fijas
     ctx = { seed, ...(yield* buildFlatTestMapSteps(seed)) };
     Object.assign(ctx, createGroundQueries(ctx));
-  } else {
-    ctx = { seed, ...(yield* buildTerrainSteps(seed)) };
-    yield;
-    Object.assign(ctx, yield* buildStructuresSteps(ctx));
-    yield;
-    Object.assign(ctx, createGroundQueries(ctx));
-    yield;
-    Object.assign(ctx, buildProps(ctx));
+    return assembleMap(ctx);
   }
-  /** 'cocora' (el Valle) o 'flat' (campo de pruebas): el cliente no dibuja el río en el plano. */
-  const kind = ctx.kind === 'flat' ? 'flat' : 'cocora';
+  ctx = { seed, ...(yield* buildTerrainSteps(seed)) };
+  yield;
+  Object.assign(ctx, yield* buildStructuresSteps(ctx));
+  yield;
+  Object.assign(ctx, createGroundQueries(ctx));
+  yield;
+  Object.assign(ctx, buildProps(ctx));
+  return assembleMap(ctx);
+}
+
+/**
+ * Objeto del mapa a partir del estado de la generación: datos más las consultas de suelo, agua, botín y colisión
+ * que no dependen del valle (también lo usan los escenarios de shared/map/scenarios/).
+ * @param {any} ctx
+ */
+export function assembleMap(ctx) {
+  /** 'flat' solo en el campo de pruebas: sin agua, y el cliente no dibuja el río ni el pasto. */
+  const kind = ctx.kind === 'flat' ? 'flat' : null;
   const {
     blastCrater,
     bridges,
@@ -100,7 +109,8 @@ export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
     surfaceHeights,
     trailSegments,
     wildlifeSpawns,
-    windows
+    windows,
+    seed
   } = ctx;
 
   function getFloorBelowY(wx, wy, wz) {

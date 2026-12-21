@@ -2,6 +2,7 @@
 // IA de bots: navegación, visión y toma de decisiones.
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
+import { DOWNED_CRAWL_SPEED } from '../../shared/downed.js';
 import {
   SWIM_CONFIG,
   PLAYER_RADIUS,
@@ -28,11 +29,17 @@ import {
   stepCharacterPhysics,
   senseObstacleAhead,
   hasLineOfSight,
+  hasCapsuleClearance,
+  isMaleconMapId,
+  PLAYER_HEIGHT,
   MOVE_MODE,
   PLAYER_STATE
 } from '../../shared/mapData.js';
 import { normalizeAngle } from './constants.js';
 import { isAlly } from '../../shared/teamMode.js';
+import { bodyPoint } from '../../shared/hitbox.js';
+import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../../shared/shield.js';
+import { riverLedgeExit } from '../../shared/map/maleconRiverWall.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 import { BotCrowd } from '../nav/botCrowd.js';
 
@@ -48,6 +55,12 @@ const BOT_GRENADE_MIN_M = 9;
 const BOT_GRENADE_MAX_M = 26;
 /** Tras perder de vista a un enemigo, durante este tiempo (ms) puede lanzar a su última posición. */
 const BOT_GRENADE_LOST_MS = 3000;
+const _botAim = { x: 0, y: 0, z: 0 };
+/**
+ * Dispersión de la puntería de los bots (fracción de la distancia, por la de su dificultad). Con las cápsulas pegadas al
+ * cuerpo aciertan lo mismo que antes contra el cilindro ancho (era 0.055).
+ */
+const BOT_AIM_JITTER = 0.028;
 const _steerOut = { yaw: 0, shouldJump: false };
 /** Caída que un bot nunca da a propósito (m): casi letal. Las moderadas (un techo de 3 pisos) sí, con su daño. */
 const BOT_MAX_VOLUNTARY_DROP_M = FALL_DAMAGE_CONFIG.severeFallHeight * 0.9;
@@ -57,7 +70,121 @@ const BOT_LEDGE_PROBE_STEPS = 4;
 const BOT_LANDING_TRIES = 8;
 const BOT_LANDING_MAX_RISE_M = 8;
 
+// ==================== GRAN MALECÓN: EL RÍO ====================
+// El río Magdalena y los caños hacen daño a quien nada (server/room/swimming.js): los bots no se tiran al agua salvo
+// persiguiendo a alguien que nada, sus destinos en el agua se corren a tierra firme y, si caen, nadan a la orilla
+// trepable más cercana y salen trepando como el jugador (hasta SWIM_CLIMB_MAX sobre el agua, por encima de barandas
+// bajas).
+const SWIM_CLIMB_MAX = 2.4;
+const SWIM_CLIMB_REACH = Object.freeze([0.8, 1.3, 1.9, 2.5]);
+const SWIM_CLIMB_OVER_MAX = 1.35;
+/** Destino en el agua corrido a tierra: se recalcula como mucho cada este tiempo (ms). */
+const DRY_GOAL_CACHE_MS = 1500;
+/** Salida del agua: se busca en anillos hasta este radio (m) y se recalcula cada este tiempo (ms). */
+const WATER_EXIT_MAX_R = 40;
+const WATER_EXIT_CACHE_MS = 700;
+const RING_DIRS = 16;
+/** Persigue a quien nada (y se mete al agua) solo con al menos esta vida. */
+const CHASE_SWIMMER_MIN_HP = 60;
+
+/**
+ * ¿Agua donde se nada en (x, z)? (sin tablero de puente u otra superficie pisable por encima del agua)
+ * @param {any} map
+ */
+export function isWetSpot(map, x, z) {
+  if (getWaterDepthAt(map, x, z) <= SWIM_CONFIG.swimDepth) return false;
+  return map.getTopSolidY(x, z) <= (map.waterLevel ?? 0) + 0.3;
+}
+
+/**
+ * Punto en tierra firme cerca de (x, z): el más cercano en anillos de 4 m hasta 60 m o, si no hay, el primero seco en
+ * la recta hacia (fromX, fromZ) (el bot, que suele estar en tierra). null si todo está en el agua.
+ */
+export function nearestDrySpot(map, x, z, fromX, fromZ) {
+  for (let r = 4; r <= 60; r += 4) {
+    for (let k = 0; k < RING_DIRS; k++) {
+      const a = (k / RING_DIRS) * Math.PI * 2;
+      const px = x + Math.sin(a) * r;
+      const pz = z + Math.cos(a) * r;
+      if (!isWetSpot(map, px, pz)) return { x: px, z: pz };
+    }
+  }
+  const len = Math.hypot(fromX - x, fromZ - z);
+  for (let d = 3; d < len; d += 3) {
+    const px = x + ((fromX - x) / len) * d;
+    const pz = z + ((fromZ - z) / len) * d;
+    if (!isWetSpot(map, px, pz)) return { x: px, z: pz };
+  }
+  return null;
+}
+
+/** Techo de lo sólido (no pisable) entre (x0, z0) y (x1, z1) entre minY y maxY (lo que hay que pasar trepando). */
+function climbObstacleTop(map, x0, z0, x1, z1, minY, maxY) {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const n = Math.max(2, Math.ceil(len / 0.2));
+  const near = map.colliders.queryNear((x0 + x1) / 2, (z0 + z1) / 2, len / 2 + PLAYER_RADIUS + 0.5);
+  const r = PLAYER_RADIUS * 0.6;
+  let top = -Infinity;
+  for (let i = 1; i <= n; i++) {
+    const px = x0 + ((x1 - x0) * i) / n;
+    const pz = z0 + ((z1 - z0) * i) / n;
+    for (const c of near) {
+      if (c.enabled === false || c.walkableTop || c.maxY <= minY || c.minY >= maxY) continue;
+      const hit = c.type === 'cylinder' ? Math.hypot(px - c.x, pz - c.z) <= c.r + r : px >= c.minX - r && px <= c.maxX + r && pz >= c.minZ - r && pz <= c.maxZ + r;
+      if (hit && c.maxY > top) top = c.maxY;
+    }
+  }
+  return top;
+}
+
+/**
+ * Punto de llegada si un bot que nada hacia `yaw` puede salir trepando (orilla o muro hasta SWIM_CLIMB_MAX sobre el
+ * agua, baranda baja por encima), o null.
+ * @returns {{ x: number, y: number, z: number } | null}
+ */
+export function findSwimClimbOut(map, x, z, yaw) {
+  const waterTop = map.waterLevel ?? 0;
+  const dx = Math.sin(yaw);
+  const dz = Math.cos(yaw);
+  for (const reach of SWIM_CLIMB_REACH) {
+    const ax = x + dx * reach;
+    const az = z + dz * reach;
+    const topY = map.getGroundHeightAt(ax, az, waterTop + SWIM_CLIMB_MAX + 0.2);
+    const rise = topY - waterTop;
+    if (rise < 0.25 || rise > SWIM_CLIMB_MAX || isSwimmingAt(map, ax, topY, az)) continue;
+    if (!hasCapsuleClearance(map, ax, topY, az, PLAYER_RADIUS, PLAYER_HEIGHT)) continue;
+    if (climbObstacleTop(map, x, z, ax, az, waterTop, topY + 2.2) - topY > SWIM_CLIMB_OVER_MAX) continue;
+    return { x: ax, y: topY, z: az };
+  }
+  return null;
+}
+
+/**
+ * Orilla por donde salir del agua: el punto seco y trepable más cercano (anillos de 2 m hasta WATER_EXIT_MAX_R), o null.
+ */
+export function findWaterExit(map, x, z) {
+  const waterTop = map.waterLevel ?? 0;
+  for (let r = 2; r <= WATER_EXIT_MAX_R; r += 2) {
+    let best = null;
+    for (let k = 0; k < RING_DIRS; k++) {
+      const a = (k / RING_DIRS) * Math.PI * 2;
+      const px = x + Math.sin(a) * r;
+      const pz = z + Math.cos(a) * r;
+      if (isWetSpot(map, px, pz)) continue;
+      const top = map.getGroundHeightAt(px, pz, waterTop + SWIM_CLIMB_MAX + 0.2);
+      if (top - waterTop > SWIM_CLIMB_MAX) continue;
+      best = { x: px, z: pz };
+      break;
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
 /** La esquiva local mantiene el lado elegido este tiempo (ms) mientras ese lado siga libre. */
+/** Un abatido a la vista cuenta como si estuviera esta distancia más lejos (m). */
+const DOWNED_TARGET_PENALTY_M = 1000;
+
 export const WHISKER_KEEP_MS = 600;
 const _whiskerOut = { yaw: 0 };
 
@@ -104,9 +231,65 @@ export const botsMethods = {
 
   /** Cada tick, tras mover a los jugadores: la multitud avanza y quita los agentes que no se usaron. */
   updateBotCrowd(dt, now = Date.now()) {
-    const nav = this.navService?.getNav(this.seed) ?? null;
+    const nav = this.botNavMesh();
     if (!nav) return;
     this.botCrowdFor(nav).update(dt, now);
+  },
+
+  /** Malla de navegación del mapa que se juega (semilla + mapa), o null mientras se construye. */
+  botNavMesh() {
+    return this.navService?.getNav(this.seed, this.map?.mapId ?? this.mapId) ?? null;
+  },
+
+  /**
+   * Gran Malecón: el destino de un bot corrido a tierra firme si cae en el agua (un rumbo hacia el río, botín o un
+   * enemigo en la orilla de un caño). Se guarda un rato para no buscar en cada tick.
+   */
+  maleconDryGoal(bot, goal, now) {
+    if (!isWetSpot(this.map, goal.x, goal.z)) return goal;
+    const ai = bot.ai;
+    const c = ai.dryGoal;
+    if (c && now < c.until && Math.hypot(c.fromX - goal.x, c.fromZ - goal.z) < 6) return c.pt;
+    const pt = nearestDrySpot(this.map, goal.x, goal.z, bot.x, bot.z) || { x: bot.x, z: bot.z };
+    ai.dryGoal = { fromX: goal.x, fromZ: goal.z, pt, until: now + DRY_GOAL_CACHE_MS };
+    return pt;
+  },
+
+  /** Gran Malecón: orilla trepable más cercana para un bot en el agua (guardada WATER_EXIT_CACHE_MS). */
+  maleconWaterExit(bot, now) {
+    const ai = bot.ai;
+    if (ai.waterExit && now < ai.waterExitUntil) return ai.waterExit;
+    ai.waterExit = findWaterExit(this.map, bot.x, bot.z);
+    ai.waterExitUntil = now + WATER_EXIT_CACHE_MS;
+    return ai.waterExit;
+  },
+
+  /** Sale del agua trepando hacia `yaw` si se puede (como el jugador). @returns {boolean} */
+  tryBotClimbOut(bot, yaw) {
+    const out = findSwimClimbOut(this.map, bot.x, bot.z, yaw);
+    if (!out) return false;
+    bot.x = out.x;
+    bot.y = out.y;
+    bot.z = out.z;
+    bot.vx = 0;
+    bot.vy = 0;
+    bot.vz = 0;
+    bot.isSwimming = false;
+    bot.onGround = true;
+    bot.fallPeakY = out.y;
+    bot.ai.waterExit = null;
+    return true;
+  },
+
+  /**
+   * Altura del piso de un destino en un mapa de varios pisos (el barco): la de quien o lo que está ahí; si no hay nada, la
+   * del piso por el que ya va el bot.
+   */
+  botGoalFloorY(bot, goal) {
+    const at = (o) => Math.abs(o.x - goal.x) < 0.6 && Math.abs(o.z - goal.z) < 0.6;
+    for (const p of this.players.values()) if (p !== bot && p.alive && at(p)) return p.y;
+    for (const item of this.loot.values()) if (at(item)) return item.y;
+    return this.map.getFloorBelowY(goal.x, bot.y, goal.z);
   },
 
   /**
@@ -243,7 +426,19 @@ export const botsMethods = {
    * Punto de aterrizaje de un bot: cerca de un lugar de interés y en suelo, no sobre una estructura alta (la copa del
    * árbol de Navidad de la plaza, un techo alto): de ahí solo bajaba tirándose al vacío y moría de la caída.
    */
-  pickBotLandingPoint() {
+  pickBotLandingPoint(bot = null) {
+    // Modo Equipos: en la base de su bando (dentro de la zona), no en cualquier pueblo del valle
+    const tm = this.teamMatch;
+    const base = tm?.bases[bot?.team];
+    if (base) {
+      const spread = Math.min(12, tm.zone.radius * 0.25);
+      for (let i = 0; i < BOT_LANDING_TRIES; i++) {
+        const pt = { x: base.x + (Math.random() - 0.5) * 2 * spread, z: base.z + (Math.random() - 0.5) * 2 * spread };
+        const ground = this.map.getTerrainHeightAt(pt.x, pt.z);
+        if (this.map.getTopSolidY(pt.x, pt.z) - ground <= BOT_LANDING_MAX_RISE_M && getWaterDepthAt(this.map, pt.x, pt.z) < 0.3) return pt;
+      }
+      return { x: base.x, z: base.z };
+    }
     const marks = this.map.landmarks;
     let pt = null;
     for (let i = 0; i < BOT_LANDING_TRIES; i++) {
@@ -254,6 +449,31 @@ export const botsMethods = {
     return pt;
   },
 
+  /** Bot abatido: se arrastra hacia el compañero en pie más cercano para que lo levante. */
+  updateDownedBot(bot, dt, allParticipants) {
+    let ally = null;
+    let dist = Infinity;
+    for (const p of allParticipants) {
+      if (p === bot || !p.alive || p.downed || p.spectating || !isAlly(bot, p)) continue;
+      const d = Math.hypot(p.x - bot.x, p.z - bot.z);
+      if (d < dist) {
+        ally = p;
+        dist = d;
+      }
+    }
+    const beingRevived = allParticipants.some((p) => p.reviving?.targetId === bot.id);
+    const speed = ally && dist > 1.4 && !beingRevived ? DOWNED_CRAWL_SPEED : 0;
+    if (speed > 0) bot.yaw = Math.atan2(ally.x - bot.x, ally.z - bot.z);
+    const prevX = bot.x;
+    const prevZ = bot.z;
+    stepCharacterPhysics(this.map, bot, Math.sin(bot.yaw) * speed, Math.cos(bot.yaw) * speed, dt, 22, PLAYER_RADIUS, this.getParticipantHeight(bot));
+    bot.isSwimming = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
+    bot.adsHeld = false;
+    const moved = Math.hypot(bot.x - prevX, bot.z - prevZ) > 0.005;
+    if (moved) bot.animWalk += dt * 6;
+    bot.moveMode = moved ? MOVE_MODE.PRONE_CRAWL : MOVE_MODE.PRONE_IDLE;
+  },
+
   updateBot(bot, dt, now, allParticipants) {
     const ai = bot.ai;
     if (!ai) return;
@@ -262,14 +482,14 @@ export const botsMethods = {
     if (bot.state === PLAYER_STATE.PLANE) {
       if (this.plane && this.plane.elapsed >= ai.jumpDelay) {
         this.handlePlayerJump(bot.id);
-        ai.targetPoint = this.pickBotLandingPoint();
+        ai.targetPoint = this.pickBotLandingPoint(bot);
       }
       return;
     }
 
     if (bot.state === PLAYER_STATE.SKYDIVING || bot.state === PLAYER_STATE.PARACHUTING) {
       // Sin destino (expulsado al final de la ruta): uno nuevo; antes iba al centro, la copa del árbol de Navidad
-      ai.targetPoint ??= this.pickBotLandingPoint();
+      ai.targetPoint ??= this.pickBotLandingPoint(bot);
       const tx = ai.targetPoint.x;
       const tz = ai.targetPoint.z;
       const dx = tx - bot.x;
@@ -317,6 +537,11 @@ export const botsMethods = {
       return;
     }
 
+    if (bot.downed) {
+      this.updateDownedBot(bot, dt, allParticipants);
+      return;
+    }
+
     // Conduciendo (o de pasajero): botTactics.js
     if (bot.state === PLAYER_STATE.VEHICLE) {
       this.updateBotDriving(bot, dt, now, allParticipants);
@@ -348,14 +573,18 @@ export const botsMethods = {
     let nearestEnemyDist = diffCfg.visionRange;
     if (now >= (ai.nextVisionCheckAt || 0)) {
       ai.nextVisionCheckAt = now + BOT_AI_CONFIG.visionIntervalMs;
+      let bestScore = Infinity;
       for (let i = 0; i < allParticipants.length; i++) {
         const other = allParticipants[i];
         if (other.id === bot.id || !other.alive || other.state === PLAYER_STATE.PLANE || other.spectating) continue;
         if (isAlly(bot, other)) continue; // modo Equipos: a los compañeros no se les dispara
         const d = Math.hypot(other.x - bot.x, other.z - bot.z);
-        if (d < nearestEnemyDist && this.canBotSeeTarget(bot, other, nearestEnemyDist, now)) {
+        // Primero los que están en pie; a un abatido se le remata cuando no hay otro a la vista
+        const score = other.downed ? d + DOWNED_TARGET_PENALTY_M : d;
+        if (score < bestScore && d < diffCfg.visionRange && this.canBotSeeTarget(bot, other, diffCfg.visionRange, now)) {
           nearestEnemy = other;
           nearestEnemyDist = d;
+          bestScore = score;
         }
       }
       ai.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;
@@ -572,11 +801,33 @@ export const botsMethods = {
       moveSpeed = 0;
     }
 
+    // Gran Malecón: al río (o a un caño) solo persiguiendo a quien nada; un destino en el agua se corre a tierra firme
+    const malecon = isMaleconMapId(this.map?.mapId);
+    const chaseSwimmer = malecon && Boolean(nearestEnemy?.isSwimming) && bot.hp > CHASE_SWIMMER_MIN_HP;
+    if (malecon && !chaseSwimmer && moveSpeed > 0) desiredGoal = this.maleconDryGoal(bot, desiredGoal, now);
+
     // Con malla y en tierra firme: Detour Crowd (server/nav/botCrowd.js) da la dirección y la velocidad, rodeando paredes
     // y a los demás bots sin los bandazos de los bigotes. Sin malla (o en el agua): ruta a esquinas + bigotes
-    const nav = this.navService?.getNav(this.seed) ?? null;
-    const botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
-    const goalY = this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
+    const nav = this.botNavMesh();
+    let botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
+    // Gran Malecón en el agua: nada a la orilla trepable más cercana y, al tocarla, sale trepando (como el jugador)
+    let waterExit = null;
+    if (botInSwimWater && malecon && !chaseSwimmer) {
+      waterExit = this.maleconWaterExit(bot, now);
+      const exitYaw = waterExit
+        ? Math.atan2(waterExit.x - bot.x, waterExit.z - bot.z)
+        : Math.atan2(desiredGoal.x - bot.x, desiredGoal.z - bot.z);
+      if (this.tryBotClimbOut(bot, exitYaw)) {
+        botInSwimWater = false;
+        waterExit = null;
+      }
+    } else if (malecon && !botInSwimWater && bot.onGround) {
+      // En el andén entre el muro de la orilla y la baranda (salió del río o cayó ahí) no hay salida para quien no salta
+      // barandas, como los bots: pasa al paseo
+      const inside = riverLedgeExit(this.map, bot.x, bot.z);
+      if (inside) Object.assign(bot, inside);
+    }
+    const goalY = this.map.multiLevel ? this.botGoalFloorY(bot, desiredGoal) : this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
     const crowd = nav && !botInSwimWater && moveSpeed > 0 ? this.botCrowdFor(nav) : null;
     if (crowd && reviveArrive && reviveArrive.dist <= reviveArrive.within) moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
     const crowdSteer = crowd ? crowd.steer(bot, { x: desiredGoal.x, y: goalY, z: desiredGoal.z }, moveSpeed, now) : null;
@@ -595,7 +846,9 @@ export const botsMethods = {
     if (crowdSteer) moveSpeed = crowdSteer.speed;
     // Si el bot tiene poco aliento en la laguna o el río, prioriza salir suavemente hacia la orilla más cercana
     let targetYaw = desiredYaw;
-    if (botInSwimWater && (bot.breath ?? 100) < 55) {
+    if (waterExit) {
+      targetYaw = Math.atan2(waterExit.x - bot.x, waterExit.z - bot.z);
+    } else if (botInSwimWater && !malecon && (bot.breath ?? 100) < 55) {
       const riverCenter = getRiverCenterWorldX(bot.z);
       const escapeSide = bot.x >= riverCenter ? 1 : -1;
       targetYaw = Math.atan2(escapeSide * 48, 0);
@@ -620,6 +873,9 @@ export const botsMethods = {
       } else {
         shouldJump = Boolean(front?.blocked && front.reason === 'steep' && front.dist < 1.8);
       }
+    } else if (waterExit) {
+      // Nadando a la orilla: recto contra el muro (la esquiva lo apartaba de él y nunca llegaba a trepar)
+      moveYaw = targetYaw;
     } else {
       const steered = this.steerWithWhiskers(bot, targetYaw, lookDist, PLAYER_RADIUS, ai, now);
       moveYaw = steered.yaw;
@@ -651,6 +907,7 @@ export const botsMethods = {
       moveSpeed = 10.5;
     }
     if (bot.healingUntil > now) moveSpeed *= HEAL_CONFIG.moveSpeedMult || 0.45;
+    else if (bot.shield > 0 && !bot.isProne && shieldRaisedWith(bot.equipped)) moveSpeed *= SHIELD_FRONT_SPEED;
 
     // Borde de un precipicio (la copa del árbol de Navidad, un barranco): ni la esquiva ni el salto de «atascado» lo
     // llevan al vacío; antes, rodeado de bordes, saltaba hacia uno y se mataba
@@ -664,6 +921,12 @@ export const botsMethods = {
         const below = this.map.getFloorBelowY(px, bot.y + 1.0, pz);
         if (ref - below > BOT_MAX_VOLUNTARY_DROP_M && getWaterDepthAt(this.map, px, pz) <= SWIM_CONFIG.swimDepth) {
           moveSpeed = 0;
+          break;
+        }
+        if (malecon && !chaseSwimmer && isWetSpot(this.map, px, pz)) {
+          // Orilla del río o de un caño: no se tira; elige otro rumbo de paseo
+          moveSpeed = 0;
+          ai.nextDecisionAt = 0;
           break;
         }
       }
@@ -726,13 +989,15 @@ export const botsMethods = {
 
       if (reacted && pauseOver && Math.random() < diffCfg.fireChance) {
         const wSpec = WEAPONS[bot.equipped];
-        const aimTargetY = nearestEnemy.y + this.getParticipantHeight(nearestEnemy) * 0.62;
+        // Al pecho de verdad, en la postura que tenga (shared/hitbox.js)
+        bodyPoint(nearestEnemy, 'chest', _botAim);
+        const aimTargetY = _botAim.y;
         _botShotOrigin.x = bot.x;
         _botShotOrigin.y = bot.y + PLAYER_EYE_HEIGHT;
         _botShotOrigin.z = bot.z;
-        _botTargetProbe.x = nearestEnemy.x;
+        _botTargetProbe.x = _botAim.x;
         _botTargetProbe.y = aimTargetY;
-        _botTargetProbe.z = nearestEnemy.z;
+        _botTargetProbe.z = _botAim.z;
         const clearShot = hasLineOfSight(this.map, _botShotOrigin, _botTargetProbe, 0.1);
         const enemyFeet = { x: nearestEnemy.x, y: nearestEnemy.y, z: nearestEnemy.z };
         const canThrow =
@@ -757,10 +1022,10 @@ export const botsMethods = {
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult, null, enemyFeet);
           ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs * 2;
         } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85 && (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)) {
-          const baseJitter = 0.055 * diffCfg.spreadMult;
-          _botShotDir.x = nearestEnemy.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          const baseJitter = BOT_AIM_JITTER * diffCfg.spreadMult;
+          _botShotDir.x = _botAim.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
           _botShotDir.y = aimTargetY - _botShotOrigin.y + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.z = nearestEnemy.z - _botShotOrigin.z + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.z = _botAim.z - _botShotOrigin.z + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult);
 
           if (Math.random() < 0.35) {

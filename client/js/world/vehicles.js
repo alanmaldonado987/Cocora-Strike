@@ -4,13 +4,10 @@
 // carcasa de uno destruido se queda 20 s ennegrecida. El vehículo que conduce el jugador local se dibuja con su
 // predicción (setPredicted), no con el snapshot (que llega con retraso).
 import * as THREE from 'three';
-import { createVehicleModel, applyVehicleControls } from './vehicleModels.js';
+import { createVehicleModel, applyVehicleControls, onCivilVehicleModelsReady } from './vehicleModels.js';
 import { createControls, controlTargetsFromInput, controlTargetsFromState, stepControls } from './vehicleControls.js';
-import { VEHICLE_TYPES, ROTOR_BYTE, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
+import { VEHICLE_TYPES, CIVIL_VEHICLE_IDS, ROTOR_BYTE, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
 import { PLAYER_STATE } from '../../../shared/config.js';
-import { trackSpeeds, ramp } from './vehicleReload.js';
-import { poseTracks, TANK_TRACK } from './vehicleTracks.js';
-import { createVehicleRig, applyVehicleRig, rigShot, rigRow, claimLaunch, ejectWorld, wreckRig } from './vehicleRig.js';
 
 /** Segundos que la carcasa de un vehículo destruido sigue en la escena. */
 export const CARCASS_SEC = 20;
@@ -19,8 +16,6 @@ const CARCASS_SINK_SEC = 2.5;
 const MAX_STATES = 8;
 const TICK_MS = 50;
 const STALE_GAP_MS = 200;
-/** Hasta dónde del vehículo se busca quién lanzó un proyectil (m): el camión mide 10 y el misil ya salió unos metros. */
-const CLAIM_RANGE_M = 22;
 const NUM_FIELDS = ['x', 'y', 'z', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'rotor'];
 /** Vueltas por segundo del rotor principal y del de cola a régimen. */
 const MAIN_ROTOR_RAD_S = 42;
@@ -44,9 +39,6 @@ const wrap = (a) => {
 export function interpolateVehicle(a, b, f, out) {
   for (const k of NUM_FIELDS) out[k] = a[k] + (b[k] - a[k]) * f;
   out.heading = wrap(a.heading + wrap(b.heading - a.heading) * f);
-  // Torreta (shared/vehicleWeapons.js): su giro por el camino más corto
-  out.tyaw = wrap((a.tyaw || 0) + wrap((b.tyaw || 0) - (a.tyaw || 0)) * f);
-  out.tpitch = (a.tpitch || 0) + ((b.tpitch || 0) - (a.tpitch || 0)) * f;
 
   out.type = b.type;
   out.flags = b.flags;
@@ -68,15 +60,50 @@ function burnMeshes(o) {
 }
 let _burnt = null;
 
-const _tracks = { left: 0, right: 0 };
 const _seatQ = new THREE.Quaternion();
 const _seatUp = new THREE.Vector3();
 const _Y = new THREE.Vector3(0, 1, 0);
 
 /**
  * @param {THREE.Object3D} scene
+ * @param {{ onHitSparks?: (x: number, y: number, z: number) => void, onEngineSmoke?: (x: number, y: number, z: number, burnt: boolean) => void }} [fx]
  */
-export function createVehicleView(scene, { onReloadCue = null } = {}) {
+/** Cabina por dentro (primera persona) o como se ve desde afuera. */
+function showInterior(root, on) {
+  if (!root) return;
+  root.traverse((o) => {
+    if (o.name === 'cabinInterior') o.visible = on;
+    else if (o.name === 'cabinLite') o.visible = !on;
+    else if (o.isMesh && isInside(o, 'meshy_chassis')) {
+      // La carrocería de una sola cara solo en este vehículo (sus materiales son compartidos: copia propia)
+      if (on) {
+        if (!o.userData.sharedMat) {
+          o.userData.sharedMat = o.material;
+          o.material = Array.isArray(o.material) ? o.material.map((m) => frontSided(m)) : frontSided(o.material);
+        }
+      } else if (o.userData.sharedMat) {
+        o.material = o.userData.sharedMat;
+        delete o.userData.sharedMat;
+      }
+    }
+  });
+}
+const _frontSided = new WeakMap();
+function frontSided(m) {
+  let c = _frontSided.get(m);
+  if (!c) {
+    c = m.clone();
+    c.side = THREE.FrontSide;
+    _frontSided.set(m, c);
+  }
+  return c;
+}
+function isInside(o, name) {
+  for (let p = o; p; p = p.parent) if (p.name === name) return true;
+  return false;
+}
+
+export function createVehicleView(scene, fx = {}) {
   const group = new THREE.Group();
   group.name = 'vehicles';
   group.matrixAutoUpdate = false; // contenedor en el origen; cada vehículo recalcula la suya
@@ -87,6 +114,23 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
   // Objetivo de los mandos (vehicleControls.js), reutilizado
   const _target = createControls();
   _burnt ??= new THREE.MeshStandardMaterial({ color: '#1b1a18', roughness: 1 });
+
+  // Si los GLB de Meshy terminan de cargar después de recibir el primer snapshot, reemplazar la malla de respaldo al instante
+  const civilSet = new Set(CIVIL_VEHICLE_IDS);
+  onCivilVehicleModelsReady(() => {
+    for (const e of entries.values()) {
+      if (!civilSet.has(e.type)) continue;
+      if (e.root.getObjectByName('meshy_chassis')) continue;
+      const next = createVehicleModel(e.type);
+      next.position.copy(e.root.position);
+      next.rotation.copy(e.root.rotation);
+      next.userData.controls = e.controls;
+      if (e.burnt) burnMeshes(next);
+      group.remove(e.root);
+      group.add(next);
+      e.root = next;
+    }
+  });
 
   function sampleEntry(e, renderTime, out) {
     const st = e.states;
@@ -112,19 +156,6 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
     const t = VEHICLE_TYPES[e.type];
     const spin = (s.speed * dt) / (t.wheels[0]?.r || 0.4);
     for (const w of parts.wheels) w.rotation.x += spin;
-    // Orugas: cada una a su velocidad (girando, la de fuera va más deprisa), incluso girando en el sitio
-    if (e.tracks && dt > 0) {
-      const turn = e.lastHeading === undefined ? 0 : wrap(s.heading - e.lastHeading) / dt;
-      e.lastHeading = s.heading;
-      trackSpeeds(s.speed, Math.abs(turn) < 4 ? turn : 0, TANK_TRACK.x, _tracks);
-      const dl = _tracks.left * dt;
-      const dr = _tracks.right * dt;
-      if (Math.abs(dl) + Math.abs(dr) > 2e-4) {
-        e.tracks.left += dl;
-        e.tracks.right += dr;
-        poseTracks(e.tracks.links, e.tracks.wheels, e.tracks.left, e.tracks.right);
-      }
-    }
     // Dirección: + es a la derecha, que en el modelo es girar hacia −X (rotación negativa sobre +Y)
     for (const p of parts.steerPivots) p.rotation.y = -s.steer;
     // Helicóptero: rotores según el régimen y el disco difuminado a partir del 70 %
@@ -143,16 +174,21 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
       e.prevSpeed = s.speed;
     }
     applyVehicleControls(parts, e.controls, s.steer);
-    // Torreta, arma, misiles y retroceso (vehicleRig.js): las del jugador que la maneja aquí van con su puntería local;
-    // la munición y la recarga, las de la última fila del servidor. La carcasa quemada se queda como estaba
-    const rig = e.rig;
-    if (rig && !e.burnt) {
-      const yaw = e.mountAim ? e.mountAim.yaw : s.tyaw || 0;
-      const pitch = e.mountAim ? e.mountAim.pitch : s.tpitch || 0;
-      applyVehicleRig(rig, e.states[e.states.length - 1] || s, yaw, pitch, dt);
-      // Balanceo del casco al disparar: solo se ve (la simulación no lo sabe)
-      r.rotation.x -= rig.rock.pitch;
-      r.rotation.z += rig.rock.roll;
+    // Puertas abatibles (door_left / door_right) al subir o bajar del carro
+    if (parts.doorLeft || parts.doorRight) {
+      if (e.doorLeftTimer > 0) e.doorLeftTimer = Math.max(0, e.doorLeftTimer - dt);
+      if (e.doorRightTimer > 0) e.doorRightTimer = Math.max(0, e.doorRightTimer - dt);
+      const targetL = e.doorLeftTimer > 0 ? -((70 * Math.PI) / 180) : 0;
+      const targetR = e.doorRightTimer > 0 ? (70 * Math.PI) / 180 : 0;
+      const k = Math.min(1, dt * 10);
+      if (parts.doorLeft) {
+        parts.doorLeft.rotation.y += (targetL - parts.doorLeft.rotation.y) * k;
+        if (parts.doorLeft.userData.onlyWhenOpen) parts.doorLeft.visible = Math.abs(parts.doorLeft.rotation.y) > 0.04;
+      }
+      if (parts.doorRight) {
+        parts.doorRight.rotation.y += (targetR - parts.doorRight.rotation.y) * k;
+        if (parts.doorRight.userData.onlyWhenOpen) parts.doorRight.visible = Math.abs(parts.doorRight.rotation.y) > 0.04;
+      }
     }
   }
 
@@ -169,19 +205,35 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
         if (!e) {
           const root = createVehicleModel(v.type);
           group.add(root);
-          e = { id: v.id, type: v.type, root, states: [], predicted: null, destroyedFor: 0, burnt: false, controls: createControls(), driverInput: null, prevSpeed: NaN };
+          e = { id: v.id, type: v.type, root, states: [], predicted: null, destroyedFor: 0, burnt: false, controls: createControls(), driverInput: null, prevSpeed: NaN,
+            lastHp: v.hp, lastOcc: v.occupants || '', doorLeftTimer: 0, doorRightTimer: 0, smokeAccum: 0 };
           // Los mandos también en el modelo: el soldado que conduce los lee (dedos a la maneta al frenar)
           root.userData.controls = e.controls;
-          e.rig = createVehicleRig(v.type, root);
-          if (e.rig) e.rig.onCue = onReloadCue;
-          const links = root.getObjectByName('trackLinks');
-          e.tracks = links ? { links, wheels: root.getObjectByName('trackWheels'), left: 0, right: 0 } : null;
           entries.set(v.id, e);
+        } else {
+          // Chispas metálicas al recibir impactos de bala o colisión fuerte
+          if (typeof v.hp === 'number' && typeof e.lastHp === 'number' && v.hp < e.lastHp && v.hp > 0) {
+            fx.onHitSparks?.(v.x, v.y + 0.9, v.z);
+          }
+          e.lastHp = v.hp;
+          // Detectar entrada/salida de ocupantes para abrir la puerta correspondiente
+          const occ = v.occupants || '';
+          if (occ !== e.lastOcc) {
+            const prevArr = e.lastOcc ? e.lastOcc.split(',') : [];
+            const nextArr = occ ? occ.split(',') : [];
+            const seats = VEHICLE_TYPES[v.type]?.seats || [];
+            for (let si = 0; si < seats.length; si++) {
+              if ((prevArr[si] || '') !== (nextArr[si] || '')) {
+                if (seats[si].exitSide >= 0) e.doorLeftTimer = 0.65;
+                else e.doorRightTimer = 0.65;
+              }
+            }
+            e.lastOcc = occ;
+          }
         }
         // El rotor viaja en un byte: aquí se guarda 0..1, como en la predicción del piloto
         const st = { t: serverTime, ...v, rotor: (v.rotor || 0) / ROTOR_BYTE };
         const last = e.states[e.states.length - 1];
-        if (e.rig) rigRow(e.rig, st, last);
         if (last && last.t >= serverTime) e.states[e.states.length - 1] = st;
         else {
           // Parado solo llega en los fotogramas clave: al arrancar, sin esto se interpolaba desde hace segundos
@@ -234,16 +286,31 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
         e.drawnSpeed = s.speed || 0;
         e.drawnSteer = s.steer || 0;
         e.drawnRotor = s.rotor || 0;
+        // Humo oscuro desde el motor al bajar del 30 % de vida (o ardiendo en la carcasa quemada)
+        const vt = VEHICLE_TYPES[e.type];
+        const maxHp = vt?.maxHp || 0;
+        const lowHp = maxHp > 0 && s.hp > 0 && s.hp / maxHp < 0.3;
+        const isDead = Boolean(st[st.length - 1].flags & 4);
+        if ((lowHp || isDead) && fx.onEngineSmoke) {
+          e.smokeAccum = (e.smokeAccum || 0) + dt;
+          if (e.smokeAccum >= (isDead ? 0.14 : 0.11)) {
+            e.smokeAccum = 0;
+            const hoodOff = vt.category === 'car' || e.type === 'hummer' ? vt.length * 0.36 : 0.1;
+            const hx = s.x + Math.sin(s.heading) * hoodOff;
+            const hz = s.z + Math.cos(s.heading) * hoodOff;
+            fx.onEngineSmoke(hx, s.y + (vt.height || 1.2) * 0.62, hz, isDead);
+          }
+        }
         // Destruido: carcasa negra y, a los 20 s, fuera
-        if (st[st.length - 1].flags & 4) {
+        if (isDead) {
           if (!e.burnt) {
             e.burnt = true;
             burnMeshes(e.root);
           }
           e.destroyedFor += dt;
-          // Los cañones se vencen y, al final, la carcasa se hunde (antes desaparecía de golpe)
-          if (e.rig) wreckRig(e.rig, e.destroyedFor);
-          const sink = ramp(e.destroyedFor, CARCASS_SEC - CARCASS_SINK_SEC, CARCASS_SEC);
+          // Al final la carcasa se hunde (antes desaparecía de golpe)
+          const k = Math.min(1, Math.max(0, (e.destroyedFor - (CARCASS_SEC - CARCASS_SINK_SEC)) / CARCASS_SINK_SEC));
+          const sink = k * k * (3 - 2 * k);
           if (sink > 0) e.root.position.y -= sink * ((VEHICLE_TYPES[e.type]?.height || 2) + 0.3);
           if (e.destroyedFor >= CARCASS_SEC) {
             group.remove(e.root);
@@ -252,57 +319,20 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
         }
       }
     },
-    /**
-     * El jugador local maneja la torreta de `id`: se dibuja con su puntería (o null para volver al snapshot).
-     * @param {string} id
-     * @param {{ yaw: number, pitch: number } | null} aim
-     */
-    setMountAim(id, aim) {
-      const e = entries.get(id);
-      if (e) e.mountAim = aim;
-    },
-    /**
-     * SHOT_FIRED de un arma del vehículo: retroceso, balanceo del casco, fogonazo de las ametralladoras y miniguns.
-     * @param {{ vehicleId: string, vw?: number, vbarrel?: number }} data
-     */
-    onShot(data) {
-      const e = entries.get(data.vehicleId);
-      if (e?.rig && !e.burnt) rigShot(e.rig, data.vw | 0, data.vbarrel | 0);
-    },
-    /**
-     * Ventana de expulsión del arma que disparó (de ahí salen las vainas), en el mundo, o null.
-     * @param {{ vehicleId: string, vweapon?: string, vbarrel?: number }} data
-     * @param {THREE.Vector3} out
-     */
-    ejectPoint(data, out) {
-      const rig = entries.get(data.vehicleId)?.rig;
-      return rig ? ejectWorld(rig, data.vweapon, data.vbarrel | 0, out) : null;
-    },
-    /**
-     * Un proyectil de vehículo recién visto en (x, y, z): de qué riel o tubo salió (el vehículo más cercano que acaba de
-     * perder uno de ese tipo), o null. Lo usa explosivesFx para que arranque donde estaba el misil.
-     * @param {string} type
-     * @param {number} x
-     * @param {number} y
-     * @param {number} z
-     * @returns {{ rig: any, w: number, k: number } | null}
-     */
-    claimLaunch(type, x, y, z) {
-      let best = null;
-      let bd = CLAIM_RANGE_M * CLAIM_RANGE_M;
-      for (const e of entries.values()) {
-        if (!e.rig || e.rig.launched.claimed) continue;
-        const p = e.root.position;
-        const d = (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2;
-        if (d < bd) {
-          bd = d;
-          best = e;
-        }
-      }
-      const c = best && claimLaunch(best.rig, type);
-      return c ? { rig: best.rig, w: c.w, k: c.k } : null;
-    },
     /** Entrada del vehículo `id` (o null). */
+    /**
+     * Primera persona dentro del vehículo `id` (o null): su carrocería de Meshy de una sola cara (se ve a través de
+     * ella) y la cabina completa con sus vidrios; los demás, como siempre.
+     * @param {string | null} id
+     */
+    setInteriorView(id) {
+      if (id === this._interiorId) return;
+      const prev = this._interiorId != null ? entries.get(this._interiorId) : null;
+      if (prev) showInterior(prev.root, false);
+      this._interiorId = id;
+      const e = id != null ? entries.get(id) : null;
+      if (e) showInterior(e.root, true);
+    },
     get(id) {
       return entries.get(id) || null;
     },
@@ -334,8 +364,7 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
       return s === out ? out : Object.assign(out, s);
     },
     /**
-     * Cuerpo sentado inclinado con el vehículo tal como se dibuja (una cuesta, el helicóptero ladeado, el balanceo del
-     * disparo): `obj` llega con los pies a SEATED_FEET_BELOW_SEAT del asiento en vertical y se gira sobre él. Derecho, el
+     * Cuerpo sentado inclinado con el vehículo tal como se dibuja (una cuesta, el helicóptero ladeado): `obj` llega con los pies a SEATED_FEET_BELOW_SEAT del asiento en vertical y se gira sobre él. Derecho, el
      * torso de quien pilota se salía por el costado al ladearse.
      * @param {any} e entrada del vehículo
      * @param {number} facing hacia dónde mira el asiento respecto al morro
@@ -377,6 +406,42 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
           out.push(pr);
         }
       }
+    },
+    /** Como NetworkManager.aimDistance, con las carrocerías (cilindros de su cuerpo) y sin el vehículo propio. */
+    aimDistance(origin, dir, maxDist, skipId = null) {
+      let best = maxDist;
+      for (const e of entries.values()) {
+        const t = VEHICLE_TYPES[e.type];
+        if (!t || e.id === skipId || e.destroyedFor > 0) continue;
+        const p = e.root.position;
+        const fx = Math.sin(e.root.rotation.y);
+        const fz = Math.cos(e.root.rotation.y);
+        for (const c of t.bodyCircles) {
+          const ox = origin.x - p.x - fx * c.z;
+          const oz = origin.z - p.z - fz * c.z;
+          const a = dir.x * dir.x + dir.z * dir.z;
+          const b = ox * dir.x + oz * dir.z;
+          const h = b * b - a * (ox * ox + oz * oz - c.r * c.r);
+          if (a < 1e-6 || h < 0) continue;
+          const d = (-b - Math.sqrt(h)) / a;
+          const y = origin.y + dir.y * d - p.y;
+          if (d > 0.5 && d < best && y > 0 && y < t.height) best = d;
+        }
+      }
+      return best;
+    },
+    /**
+     * Deja en `out` (vaciado antes) el último estado del servidor de cada vehículo intacto ({ id, type, x, y, z, heading,
+     * vx, vz }): la predicción del jugador salta por encima del capó con los mismos que el servidor (shared/physics/vault.js).
+     * @param {any[]} out
+     */
+    vaultBodies(out) {
+      out.length = 0;
+      for (const e of entries.values()) {
+        if (e.destroyedFor > 0 || e.burnt || !e.states.length) continue;
+        out.push(e.states[e.states.length - 1]);
+      }
+      return out;
     },
     /** Recorre los vehículos conocidos (entradas con id, type, root). */
     forEach(fn) {

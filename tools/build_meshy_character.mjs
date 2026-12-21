@@ -17,7 +17,9 @@
 //   - bajo del saco despegado de los muslos: salía de lado al cruzar la pierna (detachHemFromLegs);
 //   - costuras brazo-cuerpo bajo la axila separadas: el brazo fundido al costado tiraba una lámina hasta el muslo (cutArmBodySeams);
 //
-// Uso: node tools/build_meshy_character.mjs <rigged.glb de Meshy> <salida .glb> [--sin-dedos] [--mangas-anchas]
+// Con --sin-separar no se toca ningún peso: para un cuerpo que ya los trae buenos (El Pibe, re-posado a mano).
+//
+// Uso: node tools/build_meshy_character.mjs <rigged.glb de Meshy> <salida .glb> [--sin-dedos] [--mangas-anchas] [--sin-separar]
 //   p. ej. node tools/build_meshy_character.mjs meshy_output/personaje-Abelardo/rigged.glb client/assets/models/characters/character_alan.glb
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -512,9 +514,10 @@ const io = new NodeIO()
 /**
  * @param {string} src rigged.glb de Meshy
  * @param {string} out GLB del juego
- * @param {{ fingers?: boolean }} [opts] fingers: false deja las manos sin huesos de dedos
+ * @param {{ fingers?: boolean, wideSleeves?: boolean, detach?: boolean }} [opts] fingers: false deja las manos sin huesos
+ *   de dedos; detach: false no toca los pesos (cuerpo que ya los trae buenos, como El Pibe)
  */
-export async function buildMeshyCharacter(src, out, { fingers: withFingers = true, wideSleeves = false } = {}) {
+export async function buildMeshyCharacter(src, out, { fingers: withFingers = true, wideSleeves = false, detach = true } = {}) {
   const doc = await io.read(src);
   const root = doc.getRoot();
   normalizeMixamoNames(root);
@@ -540,11 +543,11 @@ export async function buildMeshyCharacter(src, out, { fingers: withFingers = tru
       .setRoughnessFactor(1);
   }
 
-  const handVerts = detachHandsFromLegs(doc);
-  const skirtVerts = detachSkirtFromArms(doc, { wideSleeves });
-  const torsoVerts = detachTorsoFromArms(doc);
-  const hemVerts = detachHemFromLegs(doc);
-  const seams = cutArmBodySeams(doc);
+  const handVerts = detach ? detachHandsFromLegs(doc) : 0;
+  const skirtVerts = detach ? detachSkirtFromArms(doc, { wideSleeves }) : 0;
+  const torsoVerts = detach ? detachTorsoFromArms(doc) : 0;
+  const hemVerts = detach ? detachHemFromLegs(doc) : 0;
+  const seams = detach ? cutArmBodySeams(doc) : null;
   const fingers = withFingers ? addFingerBones(doc) : { skipped: 'sin dedos' };
   await doc.transform(prune({ keepLeaves: true }), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   await io.write(out, doc);
@@ -555,9 +558,9 @@ if (process.argv[1]?.endsWith('build_meshy_character.mjs')) {
   const args = process.argv.slice(2);
   const [src, out] = args.filter((a) => !a.startsWith('--'));
   if (!src || !out) {
-    console.error('Uso: node tools/build_meshy_character.mjs <rigged.glb de Meshy> <salida .glb> [--sin-dedos] [--mangas-anchas]');
+    console.error('Uso: node tools/build_meshy_character.mjs <rigged.glb de Meshy> <salida .glb> [--sin-dedos] [--mangas-anchas] [--sin-separar]');
     process.exit(1);
   }
-  const info = await buildMeshyCharacter(path.resolve(src), path.resolve(out), { fingers: !args.includes('--sin-dedos'), wideSleeves: args.includes('--mangas-anchas') });
+  const info = await buildMeshyCharacter(path.resolve(src), path.resolve(out), { fingers: !args.includes('--sin-dedos'), wideSleeves: args.includes('--mangas-anchas'), detach: !args.includes('--sin-separar') });
   console.log(path.basename(out), info);
 }

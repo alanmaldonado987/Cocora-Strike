@@ -14,6 +14,10 @@ export const C2S = Object.freeze({
   ADD_BOT: 'add_bot',
   CLEAR_BOTS: 'clear_bots',
   START_GAME: 'start_game',
+  /** Al empezar la partida: este cliente arma el mapa; el avión espera su MAP_READY (server/room/mapLoad.js). */
+  MAP_LOADING: 'map_loading',
+  /** El mapa de la partida ya está armado y en la GPU: el avión puede despegar (server/room/mapLoad.js). */
+  MAP_READY: 'map_ready',
   RESET_LOBBY: 'reset_lobby',
   PLAYER_FORFEIT: 'player_forfeit',
   /** Faltó algún world_tick (reconexión): pide un fotograma clave solo para él (shared/snapshotCodec.js). */
@@ -42,18 +46,21 @@ export const C2S = Object.freeze({
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
   /** Marca (shared/pings.js): { kind: 'enemy'|'loot'|'vehicle'|'go', x, y, z, label?, targetId? } */
   PLAYER_PING: 'player_ping',
+  /** Práctica: consola de comandos → aparece un vehículo (type de VEHICLE_TYPES) delante del jugador */
+  DEV_SPAWN_VEHICLE: 'dev_spawn_vehicle',
+  DEV_TELEPORT: 'dev_teleport',
   PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo, seq?: último paso de entrada }
   // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
   VEHICLE_ENTER: 'vehicle_enter',
   VEHICLE_EXIT: 'vehicle_exit',
   VEHICLE_SEAT: 'vehicle_seat',
   VEHICLE_FLIP: 'vehicle_flip',
-  // Arma del puesto del vehículo que maneja (shared/vehicleWeapons.js): { w: 0 clic izquierdo | 1 derecho, dir, viewTime }
-  VEHICLE_FIRE: 'vehicle_fire',
   // Modo Equipos
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',
   SET_TEAM_CONFIG: 'set_team_config',
+  // Modo Resurgimiento (shared/resurgenceMode.js): opciones del anfitrión
+  SET_RESURGENCE_CONFIG: 'set_resurgence_config',
   TEAM_REVIVE: 'team_revive',
   // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
   // disparo del Halcón { weapon, dir }
@@ -62,6 +69,11 @@ export const C2S = Object.freeze({
   DRONE_FIRE: 'drone_fire',
   /** Diagnóstico de un cliente abierto con ?perf: resumen de rendimiento para la consola del servidor (server/perfReport.js) */
   PERF_REPORT: 'perf_report',
+  // Gran Malecón del Río: atracciones interactivas (Luna del Río / Carrusel) y controlador Día/Noche
+  PLAYER_INTERACT_ATTRACTION: 'player_interact_attraction',
+  /** Agarrar un racimo de un árbol con fruta del Gran Malecón (shared/fruitTrees.js): { treeId } */
+  PICK_FRUIT: 'pick_fruit',
+  SET_TIME_OF_DAY: 'set_time_of_day',
   /**
    * Campo de pruebas (server/room/testField.js), solo el anfitrión: { cmd: uno de shared/testField.js, args: string[],
    * at?: {x, y, z} punto al que apunta }
@@ -100,8 +112,16 @@ export const S2C = Object.freeze({
   DOOR_STATE_CHANGED: 'door_state_changed',
   WINDOW_BROKEN: 'window_broken',
   HOUSE_CHUNKS_DESTROYED: 'house_chunks_destroyed',
+  CONTAINERS_DESTROYED: 'containers_destroyed', // contenedores del Carguero { ids, x, y, z, loot? } (server/room/containers.js)
   /** Marca de un compañero o propia: { id, from, name, kind, x, y, z, label?, targetId? } */
   PING: 'ping',
+  MALECON_PROP_DESTROYED: 'malecon_prop_destroyed',
+  MALECON_TREE_HIT: 'malecon_tree_hit',
+  MALECON_TREE_FELLED: 'malecon_tree_felled',
+  ATTRACTION_STATE: 'attraction_state',
+  /** Racimos de un árbol con fruta: { treeId, fruits, by? } (by: quien comió) */
+  FRUIT_STATE: 'fruit_state',
+  TIME_OF_DAY_CHANGED: 'time_of_day_changed',
   SHOT_FIRED: 'shot_fired',
   PLAYER_DAMAGED: 'player_damaged',
   PLAYER_ELIMINATED: 'player_eliminated',
@@ -137,6 +157,10 @@ export const S2C = Object.freeze({
   TEAM_ROUND_OVER: 'team_round_over',
   TEAM_REVIVE_STATE: 'team_revive_state',
   TEAM_REVIVED: 'team_revived',
+  // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
+  RESURGENCE_STATE: 'resurgence_state',
+  RESURGENCE_RESPAWN: 'resurgence_respawn',
+  TEAM_DOWNED: 'team_downed',
   // Campo de pruebas (server/room/testField.js)
   /** Respuesta a un comando: { text, ok } (se escribe en la consola). */
   TEST_FIELD_REPLY: 'test_field_reply',

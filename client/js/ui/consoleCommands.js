@@ -7,6 +7,8 @@
 
 import { TEST_FIELD_ARG_RE, TEST_FIELD_GIVE, TEST_FIELD_CLEAR } from '../../../shared/testField.js';
 import { TEST_FIELD_ZONES, findTestFieldZone, floorLabel } from '../../../shared/map/flatMap.js';
+import { parseDevCommand, parseTeleport, wantsRide } from './devVehicleWords.js';
+import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 
 /** Dificultades de los bots: lo que se escribe -> id del servidor (BOT_DIFFICULTIES de shared/config.js). */
 export const BOT_DIFFICULTY_WORDS = Object.freeze({
@@ -65,10 +67,7 @@ export const EXPLOSION_WORDS = Object.freeze({
   bt500: 'uav_bt500',
   javelin: 'javelin',
   mortero: 'mortar',
-  tatuco: 'tatuco',
-  tanque: 'tank_shell',
-  'misil-camion': 'veh_missile',
-  'cohete-heli': 'heli_rocket'
+  tatuco: 'tatuco'
 });
 
 /** Efectos visuales locales (sin daño) de `fx`. */
@@ -141,7 +140,7 @@ export function runCommandLine(line, commands, out) {
     return false;
   }
   try {
-    cmd.run(parsed.args, out);
+    cmd.run(parsed.args, out, parsed.name);
   } catch (err) {
     out(err instanceof ConsoleError ? err.message : `Error en «${cmd.name}»: ${err?.message || err}`, 'error');
   }
@@ -187,7 +186,7 @@ export function findPlayerByName(query, players) {
 /**
  * @typedef {{ id: string, name: string, isBot?: boolean, alive?: boolean, kills?: number, host?: boolean, self?: boolean, team?: string|null }} ConsolePlayer
  * @typedef {{ name: string, aliases?: string[], usage: string, help: string, group: string,
- *   run: (args: string[], out: (text: string, kind?: string) => void) => void }} ConsoleCommand
+ *   run: (args: string[], out: (text: string, kind?: string) => void, name?: string) => void }} ConsoleCommand
  */
 
 /**
@@ -215,6 +214,8 @@ export function findPlayerByName(query, players) {
  *   kick: (id: string) => void,
  *   transferHost: (id: string) => void,
  *   dummiesHere: () => void,
+ *   devSpawnVehicle?: (type: string, ride: boolean) => void,
+ *   devTeleport?: (x: number, z: number) => void,
  *   startTestField?: () => void,
  *   inTestField?: () => boolean,
  *   testFieldCmd?: (cmd: string, args: string[]) => boolean,
@@ -571,6 +572,29 @@ export function createConsoleCommands(deps) {
       }
     },
 
+    {
+      name: 'vehiculo',
+      aliases: ['vehículo', 'heli', 'helicoptero', 'helicóptero', 'carro', 'auto', 'moto', 'bici', 'bicicleta'],
+      usage: 'vehiculo <heli|carro [taxi|spark|tesla|swift|hummer]|moto [akt|gixxer|gsxr|boxer]|bici> [subir]',
+      help: 'Práctica y campo: un vehículo delante de ti («subir» para montarte de una vez). También «heli», «carro spark», «moto gixxer».',
+      group: 'Sala',
+      run(args, out, name = 'vehiculo') {
+        const word = plainWord(name);
+        const text = (word === 'vehiculo' ? args : [name, ...args]).join(' ');
+        const raw = plainWord(args[0]);
+        const type = word === 'vehiculo' && VEHICLE_TYPES[raw] ? raw : parseDevCommand(text);
+        if (!type) fail('Uso: vehiculo <heli|carro [taxi|spark|tesla|swift|hummer]|moto [akt|gixxer|gsxr|boxer]|bici> [subir]');
+        if (inTestField()) {
+          sendTest('vehiculo', [type], out);
+          return;
+        }
+        if (!deps.isPractice() || !deps.devSpawnVehicle) fail('Solo en una partida de Práctica o en el campo de pruebas.');
+        const ride = wantsRide(text);
+        deps.devSpawnVehicle(type, ride);
+        out(ride ? 'Vehículo listo: ya vas montado.' : 'Vehículo en camino: míralo delante de ti.', 'ok');
+      }
+    },
+
     // ---------- Campo de pruebas ----------
     {
       name: 'campo',
@@ -607,7 +631,7 @@ export function createConsoleCommands(deps) {
     {
       name: 'explosion',
       aliases: ['explosión', 'boom'],
-      usage: 'explosion [granada|humo|molotov|mina|cohete|misil|mortero|tanque…]',
+      usage: 'explosion [granada|humo|molotov|mina|cohete|misil|mortero|tatuco…]',
       help: 'Campo: detona un explosivo real (hace daño) donde apuntas.',
       group: 'Campo de pruebas',
       run(args, out) {
@@ -670,9 +694,17 @@ export function createConsoleCommands(deps) {
       name: 'tp',
       aliases: ['teleport', 'ir'],
       usage: 'tp <piso> | tp <x> <z>',
-      help: `Campo: teletransporte (como el ascensor). Pisos: ${Object.keys(TEST_FIELD_ZONES).join(', ')} o su número.`,
+      help: `Campo: teletransporte (como el ascensor). Pisos: ${Object.keys(TEST_FIELD_ZONES).join(', ')} o su número. En la Práctica: lugares del Gran Malecón.`,
       group: 'Campo de pruebas',
       run(args, out) {
+        // En la Práctica (fuera del campo): lugares del Gran Malecón o «ir <x> <z>» (ui/devVehicleWords.js)
+        if (!inTestField() && deps.isPractice() && deps.devTeleport) {
+          const at = parseTeleport(['ir', ...args].join(' '));
+          if (!at) fail('Uso: ir <central|norte|plaza|sur|campiña|batiente|aleta|fin> o ir <x> <z>');
+          deps.devTeleport(at[0], at[1]);
+          out('Teletransportado.', 'ok');
+          return;
+        }
         needTestField();
         if (!args.length) {
           out('Pisos de la torre:', 'ok');

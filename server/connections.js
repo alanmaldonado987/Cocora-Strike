@@ -20,6 +20,15 @@ import { GAME_PHASE } from '../shared/config.js';
 /** Sala de Socket.IO con los jugadores que entraron. */
 const PLAYERS_ROOM = 'jugadores';
 /** Cuánto espera el jugador de quien perdió la red: en la partida y en la sala (ahí solo estorba a los demás). */
+/** Lo que un abatido no puede hacer (shared/downed.js): solo arrastrarse, mirar, marcar y hablar. */
+export const BLOCKED_WHILE_DOWNED = new Set([
+  C2S.PLAYER_SHOOT, C2S.PLAYER_RELOAD, C2S.PLAYER_SWITCH_WEAPON, C2S.PLAYER_SELECT_THROWABLE, C2S.PLAYER_DETONATE,
+  C2S.PLAYER_JUMP, C2S.PLAYER_SLIDE, C2S.PLAYER_HEAL, C2S.PLAYER_PICKUP, C2S.CRATE_TAKE, C2S.PLAYER_DROP_WEAPON,
+  C2S.PLAYER_INTERACT_DOOR, C2S.PLAYER_BREAK_WINDOW, C2S.PLAYER_EMOTE, C2S.TEAM_REVIVE, C2S.VEHICLE_ENTER,
+  C2S.VEHICLE_EXIT, C2S.VEHICLE_SEAT, C2S.VEHICLE_FLIP, C2S.DRONE_USE, C2S.DRONE_INPUT, C2S.DRONE_FIRE,
+  C2S.PLAYER_INTERACT_ATTRACTION, C2S.PICK_FRUIT
+]);
+
 export const RESUME_GRACE_MS = 60_000;
 export const RESUME_GRACE_LOBBY_MS = 30_000;
 /** Cuánto vale aún la ficha con la que se volvió si el cliente no da señal de haber recibido la nueva. */
@@ -190,6 +199,7 @@ export function attachConnections(io, room, {
         socket.data.unconfirmed = false;
         tokens.confirm(id);
       }
+      if (BLOCKED_WHILE_DOWNED.has(event) && room.players.get(id)?.downed) return;
       handler(id, data);
     });
     // Controles de sala: solo el anfitrión (primer humano). El resto se ignora en silencio.
@@ -221,6 +231,8 @@ export function attachConnections(io, room, {
       if (typeof ack === 'function' && limiter.allow(C2S.ALIVE)) ack();
     });
     play(C2S.WORLD_RESYNC, (id) => room.requestKeyframe(id));
+    play(C2S.MAP_LOADING, (id) => room.handleMapLoading(id));
+    play(C2S.MAP_READY, (id) => room.handleMapReady(id));
 
     host(C2S.CONFIGURE_BOTS, (cfg) => room.configureBots(cfg));
     host(C2S.ADD_BOT, () => room.addBot());
@@ -228,6 +240,7 @@ export function attachConnections(io, room, {
     host(C2S.START_GAME, (opts) => room.startGame(opts));
     host(C2S.RESET_LOBBY, () => room.resetToLobby(false));
     host(C2S.SET_TEAM_CONFIG, ({ config }) => room.setTeamConfig(config));
+    host(C2S.SET_RESURGENCE_CONFIG, ({ config }) => room.setResurgenceConfig(config));
     play(C2S.SET_WEAPON_SKINS, (id, { skins }) => room.setWeaponSkins(id, skins));
     play(C2S.SET_LOADOUT, (id, { loadout, level }) => room.setLoadout(id, loadout, level));
     play(C2S.PLAYER_SELECT_THROWABLE, (id, { type }) => room.handleSelectThrowable(id, type));
@@ -261,6 +274,14 @@ export function attachConnections(io, room, {
     play(C2S.PLAYER_FORFEIT, (id) => room.handleForfeit(id));
     // Práctica: traer los muñecos de tiro delante del jugador
     play(C2S.PRACTICE_DUMMIES_HERE, (id) => room.handlePracticeDummiesHere(id));
+    // Atracciones del Gran Malecón (puertas de las cabinas de la rueda), hora del día y consola de desarrollo (práctica)
+    play(C2S.PLAYER_INTERACT_ATTRACTION, (id, data) => room.handleInteractAttraction(id, data));
+    play(C2S.PICK_FRUIT, (id, { treeId }) => room.handlePickFruit(id, treeId));
+    play(C2S.SET_TIME_OF_DAY, (id, { timeOfDay }) => {
+      if (room.isHost(id) || room.practice) room.setTimeOfDay(timeOfDay);
+    });
+    play(C2S.DEV_SPAWN_VEHICLE, (id, data) => room.handleDevSpawnVehicle(id, data?.type, data?.ride === true));
+    play(C2S.DEV_TELEPORT, (id, data) => room.handleDevTeleport(id, data?.x, data?.z));
     // Campo de pruebas: comandos del anfitrión (server/room/testField.js comprueba que lo sea y que esté en el campo)
     play(C2S.TEST_FIELD_CMD, (id, data) => room.handleTestFieldCmd(id, data));
     // Gestos (bailes): empezar uno o cortarlo
@@ -275,7 +296,6 @@ export function attachConnections(io, room, {
     play(C2S.VEHICLE_EXIT, (id) => room.handleVehicleExit(id));
     play(C2S.VEHICLE_SEAT, (id) => room.handleVehicleSeat(id));
     play(C2S.VEHICLE_FLIP, (id, { vehicleId }) => room.handleVehicleFlip(id, vehicleId));
-    play(C2S.VEHICLE_FIRE, (id, data) => room.handleVehicleFire(id, data));
     // Drones (server/room/drones.js): J/K, mando y disparo del Halcón
     play(C2S.DRONE_USE, (id, { type }) => room.handleDroneUse(id, type));
     play(C2S.DRONE_INPUT, (id, data) => room.handleDroneInput(id, data));

@@ -34,13 +34,19 @@ import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
 import { SHIELD_MAX } from '/shared/shield.js';
+import { createWeaponCard } from './weaponCard.js';
+import { lootItemLabel } from '../world/loot.js';
 import { shieldPoseFor } from '../player/shieldProp.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
+import { detectCover, createCoverHit } from '/shared/physics/cover.js';
+import { coverPromptText } from '../player/coverPose.js';
+
+/** Cobertura al alcance (shared/physics/cover.js), para el aviso de la tecla. */
+const hudCoverHit = createCoverHit();
 import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
-import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
@@ -89,6 +95,7 @@ const HP_GRAD_LOW = 'linear-gradient(90deg, #b91c1c, #ef4444)';
  * @param {() => object|null} deps.getStormState estado actual de la tormenta
  */
 export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState }) {
+  let weaponCard = null;
   let currentInteractable = null;
   let hitmarkerTimeout = null;
   let toastTimeout = null;
@@ -276,24 +283,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       h.seats.innerHTML = seatsHtml;
     }
     const driving = localPlayer.seat === 0;
-    // Puesto de armas (torreta, cañón, helicóptero): cada arma con su munición, o «recargando»
-    const mount = localPlayer.vehicleMount?.();
-    let weaponsTxt = '';
-    if (mount) {
-      const now = performance.now();
-      weaponsTxt = mount.mount.weapons
-        .map((id, w) => {
-          const spec = VEHICLE_WEAPONS[id];
-          const own = localPlayer.vehicleAmmo?.[w];
-          const reloading = (own && own.reloadUntil > now) || (w === 0 ? row?.treload : row?.treload2) > 0;
-          const ammo = (w === 0 ? row?.tammo : row?.tammo2) ?? own?.ammo ?? spec.magSize;
-          const btn = mount.mount.weapons.length > 1 ? (w === 0 ? 'Clic izq.: ' : 'Clic der.: ') : 'Clic: ';
-          return `${btn}${spec.name} ${reloading ? '(recargando)' : `· ${ammo}`}`;
-        })
-        .join(' · ');
-    }
     const keys =
-      (weaponsTxt ? `${weaponsTxt} · ` : '') +
       `[${K('interact')}] Bajar · ` +
       (type.seats.length > 1 ? `[${K('seat')}] Asiento · ` : '') +
       (driving && type.flight
@@ -302,8 +292,6 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         ? `[${K('jump')}] Freno de mano` + (type.boost ? ` · [${K('sprint')}] Turbo` : '')
         : localPlayer.seatIsArmed?.()
         ? 'Dispara por tu ventana'
-        : mount
-        ? 'Apunta con el ratón'
         : 'Pasajero');
     setTextIfChanged(hudCache, 'vehKeys', h.keys, keys);
   }
@@ -373,7 +361,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     // Bajo el agua (primera persona buceando): velo verde azulado sobre la imagen
     const cam = localPlayer.camera;
     const underwater = Boolean(
-      localPlayer.alive && cam && localPlayer.currentMap && cam.position.y < WATER_LEVEL &&
+      localPlayer.alive && cam && localPlayer.currentMap && cam.position.y < (localPlayer.currentMap.waterLevel ?? WATER_LEVEL) &&
         getWaterDepthAt(localPlayer.currentMap, cam.position.x, cam.position.z) > 0
     );
     toggleClassIfChanged(hudCache, 'underwaterHidden', ui.underwaterTint, 'hidden', !underwater);
@@ -398,13 +386,18 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     // Consultas contextuales pesadas (isConcealedInBush + findBestInteractable) limitadas a máximo 10 Hz
-    const canSenseGround = Boolean(localPlayer.alive && localPlayer.state === PLAYER_STATE.GROUND);
+    const canSenseGround = Boolean(localPlayer.alive && !localPlayer.downed && localPlayer.state === PLAYER_STATE.GROUND);
     if (stepHudSensorThrottle(hudSensorState, dt, canSenseGround)) {
       hudSensorState.concealed = Boolean(
         currentMap &&
           (localPlayer.isCrouching || localPlayer.isSliding || localPlayer.isProne) &&
           currentMap.isConcealedInBush(localPlayer.x, localPlayer.z)
       );
+      // Cobertura al alcance: solo si no está ya cubierto (entonces el aviso dice cómo asomarse)
+      hudSensorState.coverNear =
+        currentMap && !(localPlayer.coverMode > 0) && localPlayer.onGround && !localPlayer.isSwimming && !localPlayer.isProne && !localPlayer.isSliding
+          ? detectCover(currentMap, localPlayer.x, localPlayer.y, localPlayer.z, localPlayer.yaw || 0, hudCoverHit).mode
+          : 0;
 
       if (ui.interactPrompt) {
         camera.getWorldDirection(hudLookDir);
@@ -415,15 +408,29 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           : localPlayer.isCrouching
           ? PLAYER_CROUCH_EYE_HEIGHT
           : PLAYER_EYE_HEIGHT;
-        const found = world.findBestInteractable(
+        const attractionHit = world.findNearbyMaleconAttraction?.(
           localPlayer.x,
           localPlayer.y,
           localPlayer.z,
-          localPlayer.y + eyeH,
-          hudLookDir.x,
-          hudLookDir.y,
-          hudLookDir.z
+          localPlayer.ridingAttraction || null
         );
+        // Consola del puente levadizo: gana al botín de al lado si se mira hacia la caseta
+        const cab = attractionHit?.attraction === 'bascule' ? world.mapData?.basculeCabinWorld : null;
+        const facingCab = cab && (cab.x - localPlayer.x) * hudLookDir.x + (cab.z - localPlayer.z) * hudLookDir.z > 0.3 * Math.hypot(cab.x - localPlayer.x, cab.z - localPlayer.z);
+        const found =
+          ((localPlayer.ridingAttraction || facingCab) && attractionHit) ||
+          world.findBestInteractable(
+            localPlayer.x,
+            localPlayer.y,
+            localPlayer.z,
+            localPlayer.y + eyeH,
+            hudLookDir.x,
+            hudLookDir.y,
+            hudLookDir.z
+          ) ||
+          attractionHit ||
+          // Fruta: solo con la vida incompleta (con la vida llena no se gasta el racimo)
+          (localPlayer.hp < (localPlayer.maxHp || 100) ? world.findNearbyFruit?.(localPlayer.x, localPlayer.y, localPlayer.z) : null);
         hudSensorState.interactable = found;
       }
     } else if (canSenseGround && !(localPlayer.isCrouching || localPlayer.isSliding || localPlayer.isProne)) {
@@ -432,6 +439,12 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     currentInteractable = hudSensorState.interactable;
+
+    if (ui.coverPrompt) {
+      const coverText = canSenseGround && !localPlayer.ridingAttraction ? coverPromptText(localPlayer, hudSensorState.coverNear || 0, K('cover')) : '';
+      if (coverText) setTextIfChanged(hudCache, 'coverText', ui.coverPrompt, coverText);
+      toggleClassIfChanged(hudCache, 'coverHidden', ui.coverPrompt, 'hidden', !coverText);
+    }
 
     if (ui.stealthBadge) {
       toggleClassIfChanged(hudCache, 'stealthHidden', ui.stealthBadge, 'hidden', !hudSensorState.concealed);
@@ -443,6 +456,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         setTextIfChanged(hudCache, 'interactText', ui.interactPrompt, currentInteractable.promptText);
       }
       toggleClassIfChanged(hudCache, 'interactHidden', ui.interactPrompt, 'hidden', !showInteract);
+      // Arma del suelo: sus características frente a la que se soltaría (weaponCard.js)
+      weaponCard ??= createWeaponCard({ parent: ui.interactPrompt.parentElement, player: localPlayer, label: lootItemLabel });
+      weaponCard.update(showInteract && currentInteractable.kind === 'loot' && !localPlayer.aimingZoom ? world.lootItemsData.get(currentInteractable.id) : null);
     }
 
     const owner = spec || localPlayer;
@@ -603,10 +619,17 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setDatasetIfChanged(hudCache, 'chWeapon', ui.crosshair, 'weapon', wKey);
       const adsStr = localPlayer.aimingZoom && localPlayer.state === PLAYER_STATE.GROUND ? 'true' : 'false';
       setDatasetIfChanged(hudCache, 'chAds', ui.crosshair, 'ads', adsStr);
+      // La cruz se abre hasta donde puede caer la bala ahora mismo (correr, saltar, agacharse: shared/spread.js)
+      const spreadPx = localPlayer.alive && !spec ? (Math.tan(localPlayer.currentSpread() / 2) * window.innerHeight) / 2 / Math.tan((camera.fov * Math.PI) / 360) : 0;
+      const gap = `${Math.round(Math.min(46, (adsStr === 'true' ? 4 : 5) + spreadPx))}px`;
+      if (hudCache.chGap !== gap) {
+        hudCache.chGap = gap;
+        ui.crosshair.style.setProperty('--ch-gap', gap);
+      }
       // Apuntando por la mira de hierro en primera persona: el alza y el guion ya son la mira (sin cruz encima)
       const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
       setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
-      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped || localPlayer.mountView?.() === 'sight' ? '0' : '1');
+      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
     }
 
     if (!localPlayer.alive) {
@@ -693,7 +716,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache.stormPractice = practiceMode;
         hudCache.stormTeam = teamKey;
         const label = teamMode
-          ? teamMode.closing
+          ? teamMode.resurgence
+            ? 'Tiempo'
+            : teamMode.closing
             ? stMode === STORM_STATE.SHRINKING
               ? `R${teamMode.round} · Cerrando zona`
               : stMode === STORM_STATE.CLOSED
@@ -754,7 +779,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     },
     /** Modo Equipos: { round, unlimited } durante la partida, null fuera de ella. */
     setTeamMode(info) {
-      teamMode = info ? { round: info.round, unlimited: Boolean(info.unlimited) } : null;
+      teamMode = info ? { round: info.round, unlimited: Boolean(info.unlimited), resurgence: Boolean(info.resurgence) } : null;
       hudCache.stormSecs = null;
     },
     update: updateHUD,

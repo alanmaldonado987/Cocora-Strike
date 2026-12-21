@@ -24,6 +24,7 @@ import {
   PLAYER_STATE,
   DEPLOY_CONFIG
 } from '../config.js';
+import { DOWNED_CRAWL_SPEED } from '../downed.js';
 import {
   getWaterDepthAt,
   isSwimmingAt,
@@ -32,6 +33,43 @@ import {
   stepCharacterPhysics
 } from './collision.js';
 import { findVaultableObstacle } from './vault.js';
+import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../shield.js';
+/** Modo de movimiento (animación) de cada clase de salto de physics/vault.js. */
+const VAULT_MOVE_MODE = Object.freeze({ vault: MOVE_MODE.VAULT, climb: MOVE_MODE.VAULT_CLIMB, hood: MOVE_MODE.VAULT_HOOD, window: MOVE_MODE.VAULT_WINDOW });
+import { readCoverInput, stepCover } from './cover.js';
+import { stepFerrisRider } from '../map/ferrisRide.js';
+
+/** Salir del agua trepando (Gran Malecón): alto máximo del borde sobre el agua, alcances probados y empuje necesario. */
+const SWIM_CLIMB_MAX = 2.4;
+const SWIM_CLIMB_REACH = Object.freeze([0.8, 1.3, 1.9, 2.5]);
+const SWIM_CLIMB_PUSH_SEC = 0.35;
+/** Lo más alto (sobre el punto de llegada) que se pasa por encima al salir del agua: barandas y muros bajos. */
+const SWIM_CLIMB_OVER_MAX = 1.35;
+
+/**
+ * Techo de lo sólido (no pisable) que cruza el camino de (x0, z0) a (x1, z1) entre minY y maxY: lo que hay que pasar por
+ * encima al salir del agua. -Infinity si el camino está libre.
+ */
+function swimClimbObstacleTop(map, x0, z0, x1, z1, minY, maxY) {
+  if (!map.colliders?.queryNear) return -Infinity;
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const n = Math.max(2, Math.ceil(len / 0.2));
+  let top = -Infinity;
+  const near = map.colliders.queryNear((x0 + x1) / 2, (z0 + z1) / 2, len / 2 + PLAYER_RADIUS + 0.5);
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const px = x0 + (x1 - x0) * t;
+    const pz = z0 + (z1 - z0) * t;
+    for (const c of near) {
+      if (c.enabled === false || c.walkableTop || c.maxY <= minY || c.minY >= maxY) continue;
+      const r = PLAYER_RADIUS * 0.6;
+      const hit = c.type === 'cylinder' ? Math.hypot(px - c.x, pz - c.z) <= c.r + r : px >= c.minX - r && px <= c.maxX + r && pz >= c.minZ - r && pz <= c.maxZ + r;
+      if (hit && c.maxY > top) top = c.maxY;
+    }
+  }
+  return top;
+}
+const _flowOut = { x: 0, z: 0 };
 import { stepVehicle, createVehicleEvents, resetVehicleEvents } from './vehicleController.js';
 import { VEHICLE_TYPES, seatWorldPos, SEATED_FEET_BELOW_SEAT } from '../vehicles.js';
 
@@ -167,6 +205,14 @@ export function createPlayerKinematicState(overrides = {}) {
     prevCrouchHeld: false,
     prevSlideHeld: false,
     prevProneHeld: false,
+    // Cobertura (shared/physics/cover.js): modo (0 nada, 1 baja, 2 pared), normal del obstáculo, su alto, esquina y asomarse
+    coverMode: 0,
+    coverNx: 0,
+    coverNz: 0,
+    coverTop: 0,
+    coverSide: 0,
+    coverPeek: 0,
+    prevCoverHeld: false,
     slideTimer: 0,
     slideCooldownTimer: 0,
     slideSpeed: 0,
@@ -181,6 +227,7 @@ export function createPlayerKinematicState(overrides = {}) {
     vaultEndY: 0,
     vaultEndZ: 0,
     vaultApexY: 0,
+    vaultMode: MOVE_MODE.VAULT, // clase del salto en curso (VAULT, VAULT_CLIMB o VAULT_HOOD; ver physics/vault.js)
     jumpStartAltitude: PARACHUTE_CONFIG.planeHeightAboveValley,
     currentDescentSpeed: 0,
     airMomentumX: 0,
@@ -508,6 +555,15 @@ function integrateGroundAirMotor(map, state, dt, radius, height, wasOnGround, ju
  * @returns {ReturnType<typeof createStepEvents>} eventos del paso
  */
 export function stepPlayer(state, input, dt, map, options = {}) {
+  // Cobertura (shared/physics/cover.js): se leen los botones antes del paso y se resuelve después
+  const riding = state?.ridingAttraction?.type === 'ferris'; // en la cabina no hay pared en que apoyarse
+  const coverBits = state && map && !riding ? readCoverInput(state, input?.buttons >>> 0, input?.moveX, input?.moveZ) : 0;
+  const ev = stepPlayerCore(state, input, dt, map, options);
+  if (state && map && dt > 0 && !riding) stepCover(state, coverBits, map);
+  return ev;
+}
+
+function stepPlayerCore(state, input, dt, map, options = {}) {
   const ev = options.eventsOut ? resetStepEvents(options.eventsOut) : createStepEvents();
   if (!state || !map || !(dt > 0)) return ev;
 
@@ -540,6 +596,13 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     !state.isSliding &&
     !state.isVaulting;
   state.deployTimer = deploying ? Math.min(DEPLOY_CONFIG.setupSec, (state.deployTimer || 0) + dt) : 0;
+  // Abatido (shared/downed.js): siempre cuerpo a tierra; solo puede arrastrarse
+  if (state.downed) {
+    buttons &= ~(PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PRONE | PLAYER_INPUT_BUTTONS.ADS);
+    state.isProne = true;
+    state.isCrouching = false;
+    state.isSliding = false;
+  }
   if (deploying) {
     buttons &= ~(PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PARACHUTE | PLAYER_INPUT_BUTTONS.PRONE);
     state.isProne = false; // el arma emplazada se maneja arrodillado
@@ -592,6 +655,41 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     state.isSwimming = false;
     state.isVaulting = false;
     state.moveMode = MOVE_MODE.VEHICLE;
+    return ev;
+  }
+
+  // En la Luna del Río (shared/map/ferrisRide.js): el paso solo mueve al pasajero dentro de su cabina; quien la monta lo
+  // pone en el mundo después (servidor: updatePlayerAttractionRide; cliente: main.js). Con el paso normal la gravedad lo
+  // dejaba cayendo y el cilindro de la cabina lo sacaba: el cuerpo parpadeaba dentro y fuera.
+  if (state.state === PLAYER_STATE.GROUND && state.ridingAttraction?.type === 'ferris') {
+    const ride = state.ridingAttraction;
+    state.vy = 0;
+    state.onGround = true;
+    state.airPeakY = state.y;
+    state.isSliding = false;
+    state.isProne = false;
+    state.isVaulting = false;
+    state.isSwimming = false;
+    let speed = 0;
+    if (ride.phase === 'in') {
+      const len = Math.hypot(input?.moveX || 0, input?.moveZ || 0);
+      const k = len > 1 ? 1 / len : 1;
+      const v = stepFerrisRider(ride, (input?.moveX || 0) * k, (input?.moveZ || 0) * k, jumpJustPressed, dt, map.attractions?.ferris?.corridorRotY || 0);
+      state.vx = v.vx;
+      state.vz = v.vz;
+      speed = v.speed;
+    } else {
+      speed = Math.hypot(state.vx, state.vz); // subiendo o bajando: la velocidad la pone el recorrido
+    }
+    // Sentado cuenta como agachado para la altura de los ojos y del cuerpo
+    state.isCrouching = ride.phase === 'in' && (Boolean(ride.seated) || crouchHeld);
+    const walking = speed > 0.3;
+    if (walking) state.walkPhase += dt * 6 * Math.max(0.6, Math.min(1.3, speed / 1.3));
+    state.moveMode = ride.phase === 'in' && ride.seated
+      ? MOVE_MODE.SEATED
+      : state.isCrouching
+      ? walking ? MOVE_MODE.CROUCH_WALK : MOVE_MODE.CROUCH_IDLE
+      : walking ? MOVE_MODE.WALK : MOVE_MODE.IDLE;
     return ev;
   }
 
@@ -737,7 +835,8 @@ export function stepPlayer(state, input, dt, map, options = {}) {
 
     const updatedFloorY = map.getFloorBelowY(state.x, state.y + 0.7, state.z);
     const splashWaterDepth = getWaterDepthAt(map, state.x, state.z);
-    if (splashWaterDepth > SWIM_CONFIG.swimDepth && state.y <= WATER_LEVEL + 0.20) {
+    // (nivel del agua de cada mapa: el Gran Malecón tiene el suyo, no el del Cocora)
+    if (splashWaterDepth > SWIM_CONFIG.swimDepth && state.y <= (/** @type {any} */ (map).waterLevel ?? WATER_LEVEL) + 0.2) {
       const floatY = getSwimFloatY(map, state.x, state.z);
       ev.landed = true;
       ev.fromParachute = wasParachuting;
@@ -822,16 +921,36 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       ev.landingImpactSpeed = Math.abs(preVy);
     }
 
-    const swimTargetSpeed = sprinting ? SWIM_CONFIG.swimSprintSpeed : SWIM_CONFIG.swimSpeed;
+    // En el Río Magdalena el jugador nada libremente en cualquier dirección WASD (~2.5 m/s) contra la corriente (4.2 m/s)
+    const isMaleconRiver = Boolean(/** @type {any} */ (map)?.riverCurrentSpeed);
+    const swimTargetSpeed = isMaleconRiver
+      ? (sprinting ? 3.1 : 2.5)
+      : (sprinting ? SWIM_CONFIG.swimSprintSpeed : SWIM_CONFIG.swimSpeed);
     applyGroundFriction(state, dt, MOVEMENT_CONFIG);
-    accelerateHorizontal(state, wishX, wishZ, swimTargetSpeed, MOVEMENT_CONFIG.groundAccel * 0.65, dt);
+    accelerateHorizontal(state, wishX, wishZ, swimTargetSpeed, MOVEMENT_CONFIG.groundAccel * 0.72, dt);
 
-    stepCharacterPhysics(map, state, state.vx, state.vz, dt, 0, PLAYER_RADIUS, PLAYER_HEIGHT);
+    // Corriente del Río Magdalena (Gran Malecón): fuerte en el canal principal, suave junto a la orilla y en los caños
+    // (map.getWaterFlowAt); nadando siempre se avanza de lado o hacia la orilla aunque arrastre
+    let flowVx = 0;
+    let flowVz = 0;
+    if (typeof (/** @type {any} */ (map)?.getWaterFlowAt) === 'function') {
+      /** @type {any} */ (map).getWaterFlowAt(state.x, state.z, _flowOut);
+      flowVx = _flowOut.x;
+      flowVz = _flowOut.z;
+    } else {
+      const flowDir = /** @type {any} */ (map)?.riverFlowDir;
+      const flowSpeed = /** @type {any} */ (map)?.riverCurrentSpeed || 0;
+      flowVx = flowDir && flowSpeed ? flowDir[0] * flowSpeed : 0;
+      flowVz = flowDir && flowSpeed ? flowDir[2] * flowSpeed : 0;
+    }
+
+    stepCharacterPhysics(map, state, state.vx + flowVx, state.vz + flowVz, dt, 0, PLAYER_RADIUS, PLAYER_HEIGHT);
     const targetFloatY = getSwimFloatY(map, state.x, state.z);
     // Bucear (mantener agacharse): baja hasta el lecho o maxDiveDepth bajo la flotación; al soltar sube a la superficie.
     // Con la cabeza bajo el agua se gasta el aliento (server/room/swimming.js)
     if (crouchHeld) {
-      const bed = map.getFloorBelowY(state.x, WATER_LEVEL, state.z) + 0.05;
+      // (desde la superficie del agua de este mapa: el Malecón la tiene a -1.38 y no a 12.4 como el Cocora)
+      const bed = map.getFloorBelowY(state.x, /** @type {any} */ (map).waterLevel ?? WATER_LEVEL, state.z) + 0.05;
       const diveFloor = Math.min(targetFloatY, Math.max(bed, targetFloatY - SWIM_CONFIG.maxDiveDepth));
       state.y = Math.max(diveFloor, state.y - SWIM_CONFIG.diveSpeed * dt);
     } else if (state.y < targetFloatY - 0.25) {
@@ -855,6 +974,56 @@ export function stepPlayer(state, input, dt, map, options = {}) {
 
     const minG = map.getTerrainHeightAt ? map.getTerrainHeightAt(state.x, state.z) : map.getGroundHeightAt(state.x, state.z, state.y);
     if (state.y < minG) state.y = minG;
+
+    // Salir del agua trepando: nadando contra una orilla o muro (hasta SWIM_CLIMB_MAX m sobre el agua), con Espacio o
+    // empujando un momento hacia él, se sube (también por encima de una baranda baja)
+    if (isMaleconRiver && wishLen > 0.3) {
+      const waterTop = /** @type {any} */ (map).waterLevel ?? 0;
+      let climbed = false;
+      for (const reach of SWIM_CLIMB_REACH) {
+        const ax = state.x + wishX * reach;
+        const az = state.z + wishZ * reach;
+        const topY = map.getGroundHeightAt(ax, az, waterTop + SWIM_CLIMB_MAX + 0.2);
+        const rise = topY - waterTop;
+        if (rise < 0.25 || rise > SWIM_CLIMB_MAX || isSwimmingAt(map, ax, topY, az)) continue;
+        if (!hasCapsuleClearance(map, ax, topY, az, PLAYER_RADIUS, PLAYER_HEIGHT)) continue;
+        // Lo que haya entre el agua y el punto de llegada (baranda, muro bajo) se pasa por encima, nunca a través;
+        // un muro alto no se trepa
+        const wallTop = swimClimbObstacleTop(map, state.x, state.z, ax, az, waterTop, topY + 2.2);
+        if (wallTop - topY > SWIM_CLIMB_OVER_MAX) continue;
+        state.swimClimbT = (state.swimClimbT || 0) + dt;
+        if (jumpJustPressed || state.swimClimbT >= SWIM_CLIMB_PUSH_SEC) {
+          // Trepada animada (como el salto de obstáculos): sube, pasa por encima y cae del otro lado
+          const apexY = Math.max(topY + 0.4, wallTop + 0.45);
+          state.isVaulting = true;
+          state.vaultTimer = 0;
+          state.vaultDuration = 0.5 + 0.12 * Math.max(0, apexY - state.y);
+          state.vaultStartX = state.x;
+          state.vaultStartY = state.y;
+          state.vaultStartZ = state.z;
+          state.vaultEndX = ax;
+          state.vaultEndY = topY;
+          state.vaultEndZ = az;
+          state.vaultApexY = apexY;
+          state.vaultMode = MOVE_MODE.VAULT;
+          state.vx = 0;
+          state.vz = 0;
+          state.vy = 0;
+          state.isSwimming = false;
+          state.swimClimbT = 0;
+          state.airPeakY = topY;
+          state.moveMode = MOVE_MODE.VAULT;
+          ev.exitedWater = true;
+          ev.climbedOutOfWater = true;
+          ev.vaultStarted = true;
+        }
+        climbed = true;
+        break;
+      }
+      if (!climbed) state.swimClimbT = 0;
+    } else {
+      state.swimClimbT = 0;
+    }
     return ev;
   } else if (state.isSwimming) {
     state.isSwimming = false;
@@ -948,7 +1117,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     const pressingForward = wishX * fwdX + wishZ * fwdZ > 0.45;
     const vaultTarget =
       state.onGround && pressingForward
-        ? findVaultableObstacle(map, state.x, state.y, state.z, state.yaw)
+        ? findVaultableObstacle(map, state.x, state.y, state.z, state.yaw, options.vaultVehicles || null)
         : null;
 
     if (vaultTarget) {
@@ -961,7 +1130,8 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       if (state.isHealing) ev.cancelHeal = true;
       state.isVaulting = true;
       state.vaultTimer = 0;
-      state.vaultDuration = 0.42;
+      state.vaultDuration = vaultTarget.duration || 0.42;
+      state.vaultMode = VAULT_MOVE_MODE[vaultTarget.kind] || MOVE_MODE.VAULT;
       state.vaultStartX = state.x;
       state.vaultStartY = state.y;
       state.vaultStartZ = state.z;
@@ -973,7 +1143,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
       state.onGround = false;
       state.coyoteTimer = 0;
       state.jumpBufferTimer = 0;
-      state.moveMode = MOVE_MODE.VAULT;
+      state.moveMode = state.vaultMode;
       ev.vaultStarted = true;
       ev.vaultBreakWindowId = vaultTarget.breakWindowId || null;
     } else {
@@ -1028,7 +1198,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     state.vy = 0;
     state.vx = (state.x - prevX) / dt;
     state.vz = (state.z - prevZ) / dt;
-    state.moveMode = MOVE_MODE.VAULT;
+    state.moveMode = state.vaultMode || MOVE_MODE.VAULT;
     ev.movedHorizDist = Math.hypot(state.x - prevX, state.z - prevZ);
     if (vt >= 1) {
       state.isVaulting = false;
@@ -1118,17 +1288,20 @@ export function stepPlayer(state, input, dt, map, options = {}) {
 
   const wMoveMult = WEAPONS[state.equipped]?.moveSpeedMult || 1.0;
   const healMult = state.isHealing ? HEAL_CONFIG.moveSpeedMult || 0.45 : 1.0;
+  // Con el escudo levantado se anda más despacio (shared/shield.js)
+  const shieldMult = state.shield > 0 && !state.isProne && !state.isHealing && shieldRaisedWith(state.equipped) ? SHIELD_FRONT_SPEED : 1.0;
   const baseSpeed = state.isProne
-    ? MOVEMENT_CONFIG.proneSpeed
+    ? (state.downed ? DOWNED_CRAWL_SPEED : MOVEMENT_CONFIG.proneSpeed)
     : state.isCrouching
     ? MOVEMENT_CONFIG.crouchSpeed
     : sprinting
     ? MOVEMENT_CONFIG.sprintSpeed
     : MOVEMENT_CONFIG.walkSpeed;
-  const wading = state.y < WATER_LEVEL - 0.4 && getWaterDepthAt(map, state.x, state.z) > 0.45;
+  // Vadeando: con los pies bajo la superficie del agua de ESTE mapa (sobre un puente no se vadea)
+  const wading = state.y < (/** @type {any} */ (map).waterLevel ?? WATER_LEVEL) - 0.4 && getWaterDepthAt(map, state.x, state.z) > 0.45;
   const wadeMult = wading ? SWIM_CONFIG.wadeSpeedMult : 1.0;
   // Mientras se tira al suelo o se levanta no avanza
-  const targetSpeed = wishLen > 0 && !(state.proneLockTimer > 0) ? baseSpeed * wMoveMult * healMult * wadeMult : 0;
+  const targetSpeed = wishLen > 0 && !(state.proneLockTimer > 0) ? baseSpeed * wMoveMult * healMult * shieldMult * wadeMult : 0;
   const effH = state.isProne || state.isDiving ? PLAYER_PRONE_HEIGHT : state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
 
   if (state.onGround) {

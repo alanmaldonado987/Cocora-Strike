@@ -57,7 +57,9 @@ export function loadAvatars({ weapons = true } = {}) {
     const { preloadCocoraModels } = await import('../../client/js/world/cocoraAssets.js');
     const { createVoxelAvatar } = await import('../../client/js/player/avatar.js');
     if (weapons) await preloadCocoraModels();
-    if (!(await preloadSoldierModel())) throw new Error('no cargaron los cuerpos');
+    // Todos los cuerpos: el juego solo carga los que hacen falta y, si falta uno, el avatar sale con el soldado base
+    const { CHARACTER_VARIANTS } = await import('../../client/js/player/characterModels.js');
+    if (!(await preloadSoldierModel(CHARACTER_VARIANTS.map((v) => v.id)))) throw new Error('no cargaron los cuerpos');
     return createVoxelAvatar;
   })();
   return _ready;

@@ -4,7 +4,7 @@
 // salida a cuadros; plazas de los vehículos, zona terrestre y helipuerto con sus H. Solo se ve: sin colisión.
 
 import * as THREE from 'three';
-import { FLAT_GROUND_Y, HANGAR, VEHICLE_ROW } from '/shared/map/flatMap.js';
+import { FLAT_GROUND_Y, HANGAR, vehicleBaySpot } from '/shared/map/flatMap.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 
 const G = FLAT_GROUND_Y;
@@ -135,8 +135,8 @@ export function buildHangarPaint(root) {
   ribbon(lines, pts, '#f4f4f5', -w / 2 - 1.2, -w / 2, y, (i, p) => p.arc && i % 2 === 1);
   const bay = HANGAR.bay;
   Object.keys(VEHICLE_TYPES).forEach((_type, i) => {
-    const x = VEHICLE_ROW.x0 + i * VEHICLE_ROW.step;
-    outline(lines, '#f4f4f5', x - bay.w / 2, x + bay.w / 2, VEHICLE_ROW.z - bay.d / 2, VEHICLE_ROW.z + bay.d / 2, 0.25, y, true);
+    const { x, z } = vehicleBaySpot(i);
+    outline(lines, '#f4f4f5', x - bay.w / 2, x + bay.w / 2, z - bay.d / 2, z + bay.d / 2, 0.25, y, true);
   });
   outline(lines, '#facc15', gp.x - gp.w / 2, gp.x + gp.w / 2, gp.z - gp.d / 2, gp.z + gp.d / 2, 0.5, y);
   for (let k = 1; k < 3; k++) {

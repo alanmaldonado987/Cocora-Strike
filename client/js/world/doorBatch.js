@@ -50,6 +50,13 @@ export function computeGlbDoorLocalMatrix(d, out = new THREE.Matrix4()) {
   const thick = d.depth || 0.13;
   const outSign = d.outwardSign ?? 1;
 
+  // Hoja con su bisagra en x = 0 (el barco): gira hacia el lado en que se extiende, sin cambiar la bisagra de borde
+  if (d.exactHinge) {
+    const sg = d.hingeMax ? -1 : 1;
+    _q.setFromAxisAngle(_yAxis, d.axis === 'z' ? (sg > 0 ? 0 : Math.PI) : -sg * Math.PI * 0.5);
+    return out.compose(_p.set(0, 0, 0), _q, _s.set(w, h, thick));
+  }
+
   if (d.axis === 'z') {
     if (outSign >= 0) {
       _p.set(0, 0, 0);

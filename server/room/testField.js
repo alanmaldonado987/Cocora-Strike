@@ -25,7 +25,7 @@ import { VEHICLE_TYPES } from '../../shared/vehicles.js';
 import { ARMOR_MAX } from '../../shared/armor.js';
 import { SHIELD_MAX } from '../../shared/shield.js';
 import { buildAirdropContents } from '../../shared/crate.js';
-import { TEST_FIELD_ZONES, TEST_FIELD_SPAWN, RANGE_ANCHOR, VEHICLE_ROW, testFieldZoneAt, floorLabel, findTestFieldZone } from '../../shared/map/flatMap.js';
+import { TEST_FIELD_ZONES, TEST_FIELD_SPAWN, RANGE_ANCHOR, vehicleBaySpot, testFieldZoneAt, floorLabel, findTestFieldZone } from '../../shared/map/flatMap.js';
 import { TEST_FIELD_MAX_BOTS, TEST_FIELD_MAX_REACH, TEST_FIELD_RESPAWN_MS } from '../../shared/testField.js';
 
 /** Donde se aparece: fuera de la torre, en la plaza, mirando a la entrada de la recepción. */
@@ -39,8 +39,7 @@ const clampWorld = (v) => Math.max(-LIMIT, Math.min(LIMIT, v));
 export const testFieldMethods = {
   /** Vehículos de la pista: uno de cada tipo en fila, mirando hacia +x (resetVehicles los saca con esto). */
   testFieldVehicleSpots() {
-    const R = VEHICLE_ROW;
-    return Object.keys(VEHICLE_TYPES).map((type, i) => ({ type, x: R.x0 + i * R.step, z: R.z, heading: R.heading }));
+    return Object.keys(VEHICLE_TYPES).map((type, i) => ({ type, ...vehicleBaySpot(i) }));
   },
 
   /**
@@ -60,7 +59,8 @@ export const testFieldMethods = {
     this.testFieldStorm = false;
 
     this.nextSeed = FLAT_TEST_MAP_SEED;
-    this.beginMatchMap();
+    // El mapa plano sale de la semilla reservada con el generador del Valle (shared/mapGen.js), así que va como 'cocora'
+    this.beginMatchMap({ mapId: 'cocora' });
     const rng = createRNG(this.seed + 77);
     this.plane = null;
     this.storm = this.createInitialStorm(rng);
@@ -78,7 +78,7 @@ export const testFieldMethods = {
     const god = Boolean(me.godMode);
     this.resetForMatch(me);
     me.godMode = god;
-    this.placeOnGround(me, SPAWN.x, SPAWN.z, SPAWN.yaw);
+    this.testFieldPlace(me, SPAWN.x, SPAWN.z, SPAWN.yaw);
     this.placePracticeDummies(RANGE_ANCHOR);
 
     this.tickEncoder?.reset();
@@ -86,6 +86,9 @@ export const testFieldMethods = {
     this.io.emit(S2C.GAME_STARTED, {
       matchId: this.nextMatchId(),
       seed: this.seed,
+      mapId: this.mapId,
+      timeOfDay: this.timeOfDay,
+      cloudiness: this.cloudiness || 'auto',
       plane: null,
       storm: this.storm,
       ...this.serializeWorldState(),
@@ -109,7 +112,7 @@ export const testFieldMethods = {
   },
 
   /** Deja a `p` de pie en (x, z), quieto y sin nada a medias (curas, recargas, vehículo, baile). */
-  placeOnGround(p, x, z, yaw = p.yaw ?? 0) {
+  testFieldPlace(p, x, z, yaw = p.yaw ?? 0) {
     if (p.state === PLAYER_STATE.VEHICLE) this.exitVehicle(p, { forced: true });
     if (p.healingUntil > 0) this.noteHealEnd(p, 'cancel');
     const y = this.map.getGroundHeightAt(x, z);
@@ -173,7 +176,7 @@ export const testFieldMethods = {
     const zone = TEST_FIELD_ZONES[key];
     this.resetForMatch(p);
     p.godMode = god;
-    this.placeOnGround(p, zone.arrive.x, zone.arrive.z, zone.arrive.yaw);
+    this.testFieldPlace(p, zone.arrive.x, zone.arrive.z, zone.arrive.yaw);
     this.io.to(p.id).emit(S2C.TEST_FIELD_RESPAWN, {
       x: p.x,
       y: p.y,
@@ -264,7 +267,7 @@ export const testFieldMethods = {
           bot.testPassive = passive;
           const a = (i / count) * Math.PI * 2;
           const r = count > 1 ? 3 : 0;
-          this.placeOnGround(bot, clampWorld(t.x + Math.cos(a) * r), clampWorld(t.z + Math.sin(a) * r), Math.atan2(p.x - t.x, p.z - t.z));
+          this.testFieldPlace(bot, clampWorld(t.x + Math.cos(a) * r), clampWorld(t.z + Math.sin(a) * r), Math.atan2(p.x - t.x, p.z - t.z));
         }
         return `${count} bot${count === 1 ? '' : 's'}${passive ? ' quieto' + (count === 1 ? '' : 's') : ''} (dificultad ${this.botDifficulty}).`;
       }
@@ -377,7 +380,7 @@ export const testFieldMethods = {
           fail(`Uso: tp <x> <z> o tp <piso> (${Object.keys(TEST_FIELD_ZONES).join(', ')}).`);
         }
         if (!p.alive) fail('Estás caído: espera a reaparecer.');
-        this.placeOnGround(p, x, z, yaw);
+        this.testFieldPlace(p, x, z, yaw);
         if (zone) return key === 'entrada' ? `${zone.name}.` : `${floorLabel(key)} · ${zone.name}.`;
         return `Teletransportado a (${x.toFixed(0)}, ${z.toFixed(0)}).`;
       }

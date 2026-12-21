@@ -43,7 +43,6 @@ conservan además el relieve y el metal/rugosidad del pack (`--pbr`, 256-1024 px
 | `javelin` | Generado con Meshy para este proyecto | — | según plan de Meshy | Ver el estado de la licencia de Meshy arriba |
 | `knife_tactical` (Cuchillo táctico), `knife_combat` (Cuchillo de combate) | "knife Animated" ([Sketchfab](https://sketchfab.com/3d-models/knife-animated-f3140db917cc43389c14b5b2536c1dc8)) y "knife animated" ([Sketchfab](https://sketchfab.com/3d-models/knife-animated-e5db6b73878f4123baa48cea6d9af84c)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Solo el cuchillo de cada pack de primera persona (`tools/import_fp_pack.mjs`, `melee.export`): hoja hacia +Z con el filo abajo, en metros, texturas a 512 px; para tercera persona, botín y armería (en la mano se usa su pack, ver "Primera persona") |
 | `m2_50cal`, `mortar_60mm`, `tatuco` | CocoraStrike (daycoder-dc), generados con Meshy | daycoder-dc | sin licencia declarada | Ver el estado de la licencia arriba. `m2_50cal`: las dos patas del bípode van en nodos aparte (`tools/split_m2_legs.mjs`, mismos vértices y textura) para plegarlas al llevarla |
-| `vehicles/camion_misiles`, `vehicles/tanque`, `vehicles/buggy_militar` | Los mismos modelos de Meshy del proyecto (importados con `tools/import_meshy_vehicle.mjs`) | — | según plan de Meshy | Solo se les quitan triángulos: los misiles, los pistones y las ventanas opacas del camión (`tools/split_truck_missiles.mjs`) y las orugas fundidas del tanque, con su cañón enderezado (`tools/split_tank_tracks.mjs`), y el fardo y los travesaños donde va el artillero del buggy (`tools/open_buggy_hatch.mjs`). Lo que se pone en su lugar (misiles, rieles, elevadores, orugas, cabinas) está hecho por código en `client/js/world/vehicle*.js`. La torreta del Humvee lleva `m2_50cal` |
 
 ## Miras y silenciador (`attachments/`)
 
@@ -88,6 +87,14 @@ glTF y en formato original (FBX + texturas) son la misma obra con la misma licen
 | Archivo | Fuente | Autor | Licencia | Cambios |
 |---|---|---|---|---|
 | `soldier_ual.anim.glb` (brazada de crol, reacción a impacto en el pecho y en la cabeza) | Universal Animation Library [Standard] ([quaternius.com](https://quaternius.com/packs/universalanimationlibrary.html), [OpenGameArt](https://opengameart.org/content/universal-animation-library)) | [Quaternius](https://quaternius.com) | **CC0 1.0** | Clips `Swim_Fwd_Loop`, `Hit_Chest` y `Hit_Head` del GLB de Godot pasados del rig de Rigify al esqueleto de 24 huesos de Meshy (`tools/build_ual_anims.mjs`); la brazada con la cadera subida hasta la superficie del agua |
+
+## Escenario «Pueblo atómico» (`scenarios/pueblo_atomico/`)
+
+| Archivo | Fuente | Autor | Licencia | Cambios |
+|---|---|---|---|---|
+| `pueblo_atomico.glb` (casas, cercas, árboles, caminos, entradas y matera) | City Kit (Suburban) 2.0 ([kenney.nl](https://kenney.nl/assets/city-kit-suburban), [OpenGameArt](https://opengameart.org/content/city-kit-suburban)) | [Kenney](https://www.kenney.nl) | **CC0 1.0** | Los GLB del kit (en `Modelos 3D/Elementos 3D/Escenarios/pueblo_atomico`) escalados ×10 a metros, recentrados y juntados en un solo GLB con un nodo por modelo; cajas de colisión medidas de su huella (`tools/bake_scenarios.mjs`) |
+| `carguero.glb` (contenedores) | Nueve contenedores de 20 pies en `Modelos 3D/Contenedores` | Aportados por el equipo (autor **por confirmar**) | **Por confirmar** | Solo se usan sus texturas, reunidas en un atlas por marca; la geometría se arma de nuevo, liviana (`tools/bake_contenedores.mjs`). El mar y la espuma están hechos en código (`seaPlane.js`) |
+| `barco.glb` | `Mapas/Barco carguero _v1/cargo_ship_hull.glb` | Aportado por el equipo (autor **por confirmar**) | **Por confirmar** | Girado, mallas fundidas por zona y textura, texturas a 512 px en WebP; choques, puertas y vidrios sacados de su geometría (`tools/bake_barco.mjs`) |
 
 ## Atribución obligatoria (CC BY 4.0)
 

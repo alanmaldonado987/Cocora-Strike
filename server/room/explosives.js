@@ -43,6 +43,8 @@ const _body = { x: 0, z: 0 };
 const JAVELIN_DRONE_MULT = 3;
 const MAX_PROJECTILE_LIFE_MS = 20_000;
 const REST_SPEED = 1.1; // m/s: por debajo, un lanzable que rebota queda quieto en el suelo
+/** Una onda a menos de esto (m) de la carrocería es un impacto directo: todo su daño contra el vehículo. */
+const DIRECT_HIT_M = 1.2;
 const OWNER_GRACE_MS = 250; // un cohete no choca con quien lo dispara al salir
 const THROWABLE_TYPES = WEAPON_VARIANTS[THROWABLE_WEAPON_ID].map((v) => v.id);
 /** Lanzable con el que se empieza la partida libre. */
@@ -385,9 +387,11 @@ export const explosivesMethods = {
         pr.ty = t.y + 0.9;
         pr.tz = t.z;
       } else if (v && !v.destroyedAt) {
-        pr.tx = v.x;
-        pr.ty = v.y + 1.2;
-        pr.tz = v.z;
+        // En la picada, hacia donde va a estar (a un coche en marcha lo alcanzaba por detrás)
+        const lead = pr.guideStage === 'dive' ? Math.min(1.2, Math.hypot(v.x - pr.x, v.y - pr.y, v.z - pr.z) / (cfg?.speed || 44)) : 0;
+        pr.tx = v.x + (v.vx || 0) * lead;
+        pr.ty = v.y + 1.2 + (v.vy || 0) * lead;
+        pr.tz = v.z + (v.vz || 0) * lead;
       }
     }
     const totalH = Math.hypot(pr.tx - pr.startX, pr.tz - pr.startZ) || 1;
@@ -611,7 +615,9 @@ export const explosivesMethods = {
         const d = Math.max(0, Math.hypot(veh.x - x, veh.y + 0.8 - center.y, veh.z - z) - half);
         if (d > r) continue;
         const k = fall(veh.x - x, veh.z - z, d, r);
-        if (k > 0) this.damageVehicle(veh, cfg.damage * k, owner ? owner.id : null, 'explosive');
+        // Los antitanque tienen su propio daño contra vehículos (shared/config.js vehicleDamage)
+        if (k > 0 && cfg.vehicleDamage) this.damageVehicle(veh, cfg.vehicleDamage * (d < DIRECT_HIT_M ? 1 : k), owner ? owner.id : null, 'antitank');
+        else if (k > 0) this.damageVehicle(veh, cfg.damage * k, owner ? owner.id : null, 'explosive');
       }
     }
     for (const a of this.wildlife.values()) {
@@ -643,7 +649,12 @@ export const explosivesMethods = {
     // de muro, techo y tablones (la Claymore, de metralla dirigida, mucho menos a las estructuras)
     const structCfg = yaw === null ? cfg : { ...cfg, radius: cfg.radius * 0.4 };
     for (const box of this.damageHousesByBlast(x, y, z, structCfg) || []) gone.push(box);
+    // Estructuras y árboles destructibles del Gran Malecón del Río
+    this.damageMaleconDestructiblesByBlast?.(x, y, z, structCfg);
+    this.damageMaleconTreesByBlast?.(x, y, z, structCfg);
     for (const box of this.damageBridgesByBlast?.(x, y, z, structCfg) || []) gone.push(box);
+    // Contenedores del Carguero: el que se destruye hace caer a los de arriba (server/room/containers.js)
+    for (const box of this.damageContainersByBlast?.(x, y, z, structCfg, owner) || []) gone.push(box);
     this.blastDrones?.(x, y, z, cfg, owner, yaw);
     // Reacción en cadena: otros explosivos dentro del radio detonan también
     for (const other of [...this.projectiles.values()]) {

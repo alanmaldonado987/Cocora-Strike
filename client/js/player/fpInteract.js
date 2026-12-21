@@ -69,6 +69,15 @@ const POCKET = Object.freeze([-0.14, -0.46, -0.3]);
 /** Ventana: el antebrazo izquierdo cruzado delante de la cara, el codo adelante (rompe el vidrio al saltar). */
 const WINDOW_AT = Object.freeze([0.04, -0.16, -0.34]);
 const WINDOW_POLE = Object.freeze([-0.5, -0.35, -0.9]);
+/**
+ * Salto de obstáculos (cámara, m; x de la mano derecha): la izquierda abajo en el borde de la baranda; en la reja, las
+ * manos arriba agarradas, luego tirando junto al pecho y al final empujando abajo; en el capó, las dos palmas abajo.
+ */
+const VAULT_HAND = Object.freeze([0.14, -0.1, -0.5]);
+const CLIMB_HIGH = Object.freeze([0.16, 0.1, -0.46]);
+const CLIMB_PULL = Object.freeze([0.17, -0.05, -0.45]);
+const CLIMB_PUSH = Object.freeze([0.19, -0.15, -0.38]);
+const HOOD_HAND = Object.freeze([0.2, -0.11, -0.5]);
 /** Enderezar: las dos palmas al vehículo a la altura del pecho (cámara, m) y cuánto empuja cada golpe. */
 const FLIP_AT = Object.freeze([0.15, -0.17, -0.47]);
 const FLIP_SHOVE = 0.07;
@@ -619,6 +628,38 @@ export const fpInteractMethods = {
           _pos[i].set(sg * FLIP_AT[0], FLIP_AT[1] + 0.012 * sh, FLIP_AT[2] - FLIP_SHOVE * sh + 0.06 * (1 - act));
           _dir[i].set(-sg * 0.15, 0.9, -0.35);
           _palm[i].set(0, 0.1, -1);
+          _grip[i] = 'open';
+        }
+        return USED_LR;
+      }
+      case 'vault': {
+        // Baranda: la izquierda baja al borde (palma abajo) y se queda atrás mientras el cuerpo pasa por encima
+        _pos[0].set(-VAULT_HAND[0], VAULT_HAND[1] - 0.05 * act, VAULT_HAND[2] + 0.1 * act);
+        _dir[0].set(0.2, -0.2, -0.96);
+        _palm[0].set(0.05, -1, 0.1);
+        _grip[0] = 'open';
+        return USED_L;
+      }
+      case 'vault_climb': {
+        // Reja alta: las dos manos agarradas arriba del borde, tiran (bajan hacia el pecho al subir el cuerpo) y empujan
+        // al pasar por encima (bajan del todo, abiertas)
+        for (let i = 0; i < 2; i++) {
+          const sg = i ? 1 : -1;
+          _pos[i].set(sg * CLIMB_HIGH[0], CLIMB_HIGH[1], CLIMB_HIGH[2]).lerp(_a.set(sg * CLIMB_PULL[0], CLIMB_PULL[1], CLIMB_PULL[2]), act);
+          _pos[i].lerp(_a.set(sg * CLIMB_PUSH[0], CLIMB_PUSH[1], CLIMB_PUSH[2]), act2);
+          _dir[i].set(-sg * 0.1, 0.55 - 0.9 * act, -0.85);
+          _palm[i].set(0, -0.35 - 0.6 * act, -0.9 + 0.8 * act);
+          _grip[i] = act2 < 0.5 ? 'grip' : 'open';
+        }
+        return USED_LR;
+      }
+      case 'vault_hood': {
+        // Capó: las dos palmas abajo sobre la lámina (la derecha más atrás) y se quedan mientras se desliza por encima
+        for (let i = 0; i < 2; i++) {
+          const sg = i ? 1 : -1;
+          _pos[i].set(sg * HOOD_HAND[0], HOOD_HAND[1] - 0.04 * act, HOOD_HAND[2] + (0.1 + 0.03 * sg) * act + (i ? 0.04 : 0));
+          _dir[i].set(-sg * 0.2, -0.2, -0.96);
+          _palm[i].set(0, -1, 0.1);
           _grip[i] = 'open';
         }
         return USED_LR;

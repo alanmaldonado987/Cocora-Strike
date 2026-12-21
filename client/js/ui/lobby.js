@@ -46,7 +46,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
    */
   function applyHostControls() {
     const host = isSelfHost();
-    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect]) {
+    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect, ui.cloudinessSelect]) {
       if (!el) continue;
       el.disabled = !host;
       el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
@@ -104,6 +104,15 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     if (ui.aircraftTypeSelect && data.aircraftType) {
       ui.aircraftTypeSelect.value = data.aircraftType;
     }
+    if (ui.mapSelect && data.mapId) {
+      ui.mapSelect.value = data.mapId;
+    }
+    if (ui.timeOfDaySelect && data.timeOfDay) {
+      ui.timeOfDaySelect.value = data.timeOfDay;
+    }
+    if (ui.cloudinessSelect && data.cloudiness) {
+      ui.cloudinessSelect.value = data.cloudiness;
+    }
 
     if (data.countdown != null) {
       ui.lobbyCountdown.textContent = `Despegue automático en ${data.countdown}s...`;
@@ -151,7 +160,15 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     const kicker = $('gameover-kicker');
     if (kicker) kicker.textContent = iWon ? 'Victoria' : 'Fin de la partida';
     ui.gameoverScreen.classList.toggle('go-won', iWon);
-    if (data.teams) {
+    if (data.teams?.kind === 'resurgence') {
+      // Modo Resurgimiento: bajas y muertes de cada escuadra y el que más bajas hizo
+      const { winner, score, deaths, labels, bestId } = data.teams;
+      const best = (data.ranking || []).find((r) => r.id === bestId);
+      ui.gameoverTitle.textContent = !winner ? 'EMPATE' : iWon ? '¡TU ESCUADRA GANÓ!' : 'TU ESCUADRA PERDIÓ';
+      ui.gameoverWinner.textContent =
+        `Bajas: ${labels.A} ${score.A} · ${labels.B} ${score.B} — Muertes: ${labels.A} ${deaths.A} · ${labels.B} ${deaths.B}` +
+        (best ? ` — Mejor: ${best.name} (${best.kills} bajas)` : '');
+    } else if (data.teams) {
       // Modo Equipos: gana o pierde todo el bando; el marcador de rondas en lugar del puesto
       const { winner, score, labels } = data.teams;
       ui.gameoverTitle.textContent = !winner ? 'EMPATE' : iWon ? '¡TU EQUIPO GANÓ!' : 'TU EQUIPO PERDIÓ';
@@ -259,12 +276,18 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       const botDifficulty = ui.botDifficultySelect?.value || 'easy';
       const botCount = Number(ui.botCountSelect?.value ?? 6);
       const aircraftType = ui.aircraftTypeSelect?.value || 'auto';
-      net.configureBots({ botDifficulty, botCount, aircraftType });
+      const mapId = ui.mapSelect?.value || 'cocora';
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.configureBots({ botDifficulty, botCount, aircraftType, mapId, timeOfDay, cloudiness });
     }
 
     ui.botDifficultySelect?.addEventListener('change', sendBotConfigFromSelectors);
     ui.botCountSelect?.addEventListener('change', sendBotConfigFromSelectors);
     ui.aircraftTypeSelect?.addEventListener('change', sendBotConfigFromSelectors);
+    ui.mapSelect?.addEventListener('change', sendBotConfigFromSelectors);
+    ui.timeOfDaySelect?.addEventListener('change', sendBotConfigFromSelectors);
+    ui.cloudinessSelect?.addEventListener('change', sendBotConfigFromSelectors);
 
     ui.btnAddBot.addEventListener('click', () => {
       audio.init();
@@ -282,18 +305,34 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       const botDifficulty = ui.botDifficultySelect?.value || 'easy';
       const selectedBots = Math.max(1, Number(ui.botCountSelect?.value || 6));
       const aircraftType = ui.aircraftTypeSelect?.value || 'auto';
-      net.startGame({ autoFillBots: true, botCount: selectedBots, botDifficulty, aircraftType });
+      const mapId = ui.mapSelect?.value || 'cocora';
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.startGame({ autoFillBots: true, botCount: selectedBots, botDifficulty, aircraftType, mapId, timeOfDay, cloudiness });
     });
 
     ui.btnStartPractice?.addEventListener('click', () => {
       audio.init();
       const aircraftType = ui.aircraftTypeSelect?.value || 'auto';
-      net.startGame({ practice: true, botCount: 0, aircraftType });
+      const mapId = ui.mapSelect?.value || 'cocora';
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.startGame({ practice: true, botCount: 0, aircraftType, mapId, timeOfDay, cloudiness });
     });
 
     ui.btnStartTeams?.addEventListener('click', () => {
       audio.init();
-      net.startGame({ teams: true });
+      const mapId = ui.mapSelect?.value || 'cocora';
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.startGame({ teams: true, mapId, timeOfDay, cloudiness });
+    });
+
+    ui.btnStartResurgence?.addEventListener('click', () => {
+      audio.init();
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.startGame({ resurgence: true, timeOfDay, cloudiness });
     });
 
     ui.btnStartMatch.addEventListener('click', () => {
@@ -301,7 +340,10 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       const botDifficulty = ui.botDifficultySelect?.value || 'easy';
       const botCount = Number(ui.botCountSelect?.value ?? 6);
       const aircraftType = ui.aircraftTypeSelect?.value || 'auto';
-      net.startGame({ autoFillBots: false, botCount, botDifficulty, aircraftType });
+      const mapId = ui.mapSelect?.value || 'cocora';
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.startGame({ autoFillBots: false, botCount, botDifficulty, aircraftType, mapId, timeOfDay, cloudiness });
     });
 
     ui.btnBackLobby.addEventListener('click', () => {

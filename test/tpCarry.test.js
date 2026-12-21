@@ -54,7 +54,9 @@ test('tpCarry: postura según el estado (de pie, agachado, esprint, salto, cuerp
   assert.equal(sel({ moveMode: MOVE_MODE.SPRINT, speed: 8, ads: true }), 'aim', 'apuntar corta el esprint');
   assert.equal(sel({ moveMode: MOVE_MODE.JUMP, speed: 5 }), 'jump');
   assert.equal(sel({ moveMode: MOVE_MODE.FALL }), 'jump');
-  assert.equal(sel({ moveMode: MOVE_MODE.VAULT }), 'jump');
+  for (const m of [MOVE_MODE.VAULT, MOVE_MODE.VAULT_CLIMB, MOVE_MODE.VAULT_HOOD, MOVE_MODE.VAULT_WINDOW]) {
+    assert.equal(sel({ moveMode: m }), 'stowed', `${m}: las manos al borde, el arma guardada`);
+  }
   assert.equal(sel({ moveMode: MOVE_MODE.SLIDE, sliding: true }), 'slide');
   assert.equal(sel({ moveMode: MOVE_MODE.PRONE_IDLE }), 'prone');
   assert.equal(sel({ moveMode: MOVE_MODE.PRONE_CRAWL, speed: 1.1 }), 'crawl');

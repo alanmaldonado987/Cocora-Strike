@@ -21,11 +21,12 @@ import {
   damp
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
-import { vehicleCameraFor, SEATED_EYE_HEIGHT } from './vehicleDriving.js';
+import { vehicleCameraFor, SEATED_EYE_HEIGHT, seatedEyeDrop } from './vehicleDriving.js';
 import { isMobileMode } from '../core/mobile.js';
 import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
 import { SEATED_FEET_BELOW_SEAT } from '/shared/vehicles.js';
 import { M2_MOUNT, clampMountPitch } from './m2Mount.js';
+import { coverCameraOffset } from './coverPose.js';
 
 const _eyeOff = { back: 0, down: 0 };
 
@@ -53,6 +54,9 @@ const _camToSmooth = new THREE.Vector3();
 // el resorte de seguimiento y los giros rápidos no la metan en las paredes. Se mide cada ENCLOSURE_PROBE_SEC con
 // rayos desde la cabeza: techo encima y paredes detrás y a los lados.
 const ENCLOSURE_PROBE_SEC = 0.12;
+/** Radio máximo (m) de un cilindro de colisión que la cámara atraviesa: troncos de árboles y palmas, postes. */
+const CAMERA_PASS_TRUNK_R = 0.8;
+const _camThroughOrigin = new THREE.Vector3();
 const ENCLOSURE_CEILING_M = 3.4;
 const ENCLOSURE_WALL_M = 3.2;
 const _camPrevRight = new THREE.Vector3();
@@ -67,10 +71,55 @@ export function followTurn(pos, prevRight, prevBack, right, back, shoulder, dist
   pos.z += (right.z - prevRight.z) * shoulder + (back.z - prevBack.z) * dist;
 }
 
+/**
+ * Cambio entre primera y tercera persona (tecla V, o clic derecho por la mira en tercera): la cámara viaja de una vista a
+ * la otra en vez de saltar. Más corto al apuntar, que no retrase la mira.
+ */
+export const VIEW_BLEND = Object.freeze({ switchSec: 0.26, adsSec: 0.13, maxJumpM: 12 });
+const _blendFrom = new THREE.Vector3();
+
+/** Suavizado (0..1) de la mezcla entre vistas: arranca y llega sin tirones. */
+export function viewBlendEase(u) {
+  const t = Math.max(0, Math.min(1, u));
+  return t * t * (3 - 2 * t);
+}
+
 /** Direcciones de las paredes medidas (ángulo respecto a la espalda de la cámara): atrás, diagonales y lados. */
 const ENCLOSURE_WALL_ANGLES = [0, 0.7, -0.7, Math.PI / 2, -Math.PI / 2];
 /** Cámara en espacios cerrados: distancia y hombro (normal / apuntando). */
 const INDOOR_CAM = Object.freeze({ dist: 1.85, distAds: 1.45, shoulder: 0.4, shoulderAds: 0.55 });
+
+/**
+ * ¿El impacto es un tronco (árbol, palma, poste delgado)? La cámara lo atraviesa: el follaje se desvanece cerca de ella
+ * (world/foliageFade.js) y un bosque no es un interior.
+ */
+function isThinTrunk(hit) {
+  const c = hit?.collider;
+  return Boolean(c && c.type === 'cylinder' && c.r <= CAMERA_PASS_TRUNK_R);
+}
+
+/**
+ * Rayo de la cámara que atraviesa troncos delgados: devuelve el primer impacto que no es un tronco ({ hit, dist }).
+ * @param {any} mapData
+ * @param {THREE.Vector3} origin
+ * @param {THREE.Vector3} dir normalizada
+ * @param {number} maxDist
+ * @param {boolean} [stopInside] con true, un tronco que el rayo no alcanza a cruzar entero cuenta como impacto: la
+ *   cámara (que va al final del rayo) quedaba DENTRO del tronco y se veía su interior
+ */
+export function cameraRaycast(mapData, origin, dir, maxDist, stopInside = false) {
+  let traveled = 0;
+  for (let k = 0; k < 4; k++) {
+    _camThroughOrigin.copy(origin).addScaledVector(dir, traveled);
+    const hit = raycastVoxels(mapData, _camThroughOrigin, dir, maxDist - traveled);
+    if (!hit.hit) return { hit: false, dist: maxDist };
+    if (!isThinTrunk(hit)) return { hit: true, dist: traveled + hit.dist };
+    const enter = traveled + hit.dist;
+    traveled = enter + hit.collider.r * 2 + 0.05;
+    if (traveled >= maxDist) return stopInside ? { hit: true, dist: enter } : { hit: false, dist: maxDist };
+  }
+  return { hit: false, dist: maxDist };
+}
 
 /**
  * Cuán cerrado está el sitio (0 = campo abierto, 1 = interior): techo encima y paredes cerca de la cámara.
@@ -80,12 +129,12 @@ const INDOOR_CAM = Object.freeze({ dist: 1.85, distAds: 1.45, shoulder: 0.4, sho
  */
 export function measureEnclosure(mapData, head, viewYaw) {
   _camProbeDir.set(0, 1, 0);
-  const ceiling = raycastVoxels(mapData, head, _camProbeDir, ENCLOSURE_CEILING_M).hit ? 1 : 0;
+  const ceiling = cameraRaycast(mapData, head, _camProbeDir, ENCLOSURE_CEILING_M).hit ? 1 : 0;
   let walls = 0;
   for (const a of ENCLOSURE_WALL_ANGLES) {
     const yaw = viewYaw + Math.PI + a; // espalda de la cámara ± a
     _camProbeDir.set(Math.sin(yaw), 0, Math.cos(yaw));
-    if (raycastVoxels(mapData, head, _camProbeDir, ENCLOSURE_WALL_M).hit) walls++;
+    if (cameraRaycast(mapData, head, _camProbeDir, ENCLOSURE_WALL_M).hit) walls++;
   }
   return Math.min(1, ceiling * 0.55 + (walls / ENCLOSURE_WALL_ANGLES.length) * 0.75);
 }
@@ -111,6 +160,50 @@ export const cameraMethods = {
     this.landingSpring.value = Math.max(-CAMERA_FEEL_CONFIG.landingMaxDip, this.landingSpring.value - dip * 0.65);
     this.landingSpring.vel -= dip * CAMERA_FEEL_CONFIG.landingSpringOmega * 1.4;
     this.cameraLandingOffset = this.landingSpring.value;
+  },
+
+  /**
+   * Arranca la mezcla si la vista dibujada cambió desde el fotograma anterior. Se guarda dónde estaba la cámara respecto
+   * al jugador (no en el mundo: en un vehículo rápido el punto de partida se quedaría atrás).
+   * @param {'first' | 'third' | 'plane'} kind
+   */
+  beginViewBlend(kind) {
+    const prev = this._viewKind;
+    // Apuntar (o soltar el clic derecho): este fotograma o el anterior con zoom
+    const aimSwitch = Boolean(this.aimingZoom || this._blendLastAim);
+    this._blendLastAim = Boolean(this.aimingZoom);
+    // Muerto (cámara de la muerte, repetición) no se mezcla nada, ni al reaparecer
+    this._viewKind = this.alive ? kind : null;
+    if (!prev || !this.alive || prev === kind || prev === 'plane' || kind === 'plane' || !this._camRel) return;
+    if (this._camRel.lengthSq() > VIEW_BLEND.maxJumpM * VIEW_BLEND.maxJumpM) return;
+    this._viewBlendFrom ??= new THREE.Vector3();
+    // Si ya iba a medias (soltar y volver a apuntar), parte de donde estaba: sin saltos
+    this._viewBlendFrom.copy(this._camRel);
+    this._viewBlendT = 0;
+    this._viewBlendDur = aimSwitch ? VIEW_BLEND.adsSec : VIEW_BLEND.switchSec;
+    // La tercera persona empieza ya en su sitio (sin el resorte de seguimiento): la mezcla la lleva hasta allí
+    if (kind === 'third') this.cameraInitializedOnFoot = false;
+  },
+
+  /**
+   * Aplica la mezcla en curso a camera.position (ya colocada en la vista nueva) y recuerda la posición relativa.
+   * @param {number} dt
+   * @param {number} ox
+   * @param {number} oy
+   * @param {number} oz posición de render del jugador
+   */
+  applyViewBlend(dt, ox, oy, oz) {
+    if (this._viewBlendT != null) {
+      this._viewBlendT += dt;
+      const u = this._viewBlendT / Math.max(0.01, this._viewBlendDur);
+      if (u >= 1) {
+        this._viewBlendT = null;
+      } else {
+        _blendFrom.set(ox + this._viewBlendFrom.x, oy + this._viewBlendFrom.y, oz + this._viewBlendFrom.z);
+        this.camera.position.lerpVectors(_blendFrom, this.camera.position, viewBlendEase(u));
+      }
+    }
+    (this._camRel ??= new THREE.Vector3()).set(this.camera.position.x - ox, this.camera.position.y - oy, this.camera.position.z - oz);
   },
 
   toggleCameraMode() {
@@ -162,6 +255,8 @@ export const cameraMethods = {
     _camRightVec.set(-Math.cos(viewYaw), 0, Math.sin(viewYaw));
 
     if (this.alive && this.state === PLAYER_STATE.PLANE && planeState && worldInstance) {
+      this.beginViewBlend('plane');
+      this._viewBlendT = null;
       const rig = worldInstance.getActiveAircraftRig?.();
       const targetPlaneFov = this.planeViewMode === 'plane_exterior' ? 74 : 76;
       const newPlaneFov = stepCriticallyDampedSpring(this.fovSpring, targetPlaneFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
@@ -205,6 +300,8 @@ export const cameraMethods = {
     const camX = this.x + (this.renderOffsetX || 0);
     const camY = this.y + (this.renderOffsetY || 0);
     const camZ = this.z + (this.renderOffsetZ || 0);
+    const firstView = (this.viewMode === 'first' || sniperAds) && this.alive;
+    this.beginViewBlend(firstView ? 'first' : 'third');
 
     // Apertura progresiva de FOV (+3° a +5°) proporcional a la velocidad real alcanzada al esprintar/deslizarse
     const horizSpeed = Math.hypot(this.vx || 0, this.vz || 0);
@@ -226,15 +323,13 @@ export const cameraMethods = {
     const bobSprintScale = sprinting ? CAMERA_FEEL_CONFIG.headBobSprintMult : 1.0;
     const adsBobAtten = this.aimingZoom ? 0.22 : 1.0;
 
-    if ((this.viewMode === 'first' || sniperAds) && this.alive) {
+    if (firstView) {
       const hipFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov;
       let targetFov = hipFov + sprintFovDelta;
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
       // M2: por el alza (y mientras se monta: el clic derecho la planta, no hace zoom en la mano)
       else if (this.isMountFp?.() || (this.aimingZoom && wSpec.deploy === 'tripod')) targetFov = M2_MOUNT.fov;
-      // Puesto de un arma del vehículo: el zoom de su mira, no el del arma de mano
-      else if (this.mountView?.()) targetFov = this.mountView() === 'sight' ? this.vehicleMount().mount.sight.fov : targetFov;
-      else if (this.aimingZoom && this.equipped !== 'fists' && !this.rightClickFiresVehicle()) {
+      else if (this.aimingZoom && this.equipped !== 'fists') {
         // Apuntar nunca abre la vista (con un campo de visión estrecho, el de la pistola era más ancho)
         targetFov = Math.min(hipFov, this.getAdsFov(wSpec));
       }
@@ -244,12 +339,16 @@ export const cameraMethods = {
         this.camera.updateProjectionMatrix();
       }
 
+      // Cobertura (coverPose.js): agachado tras el obstáculo, por encima o asomado por la esquina
+      const coverCam = coverCameraOffset(this, dt);
       const targetEye = this.state === PLAYER_STATE.VEHICLE
-        ? SEATED_EYE_HEIGHT
-        : this.isProne || this.isDiving
+        ? SEATED_EYE_HEIGHT - seatedEyeDrop(this.vehicleView?.get(this.vehicleId)?.type, this.seat)
+        :this.isProne || this.isDiving
         ? PLAYER_PRONE_EYE_HEIGHT
         : this.isSliding
         ? PLAYER_SLIDE_EYE_HEIGHT
+        : coverCam.eye !== null
+        ? coverCam.eye
         : this.isCrouching
         ? PLAYER_CROUCH_EYE_HEIGHT
         : PLAYER_EYE_HEIGHT;
@@ -268,15 +367,21 @@ export const cameraMethods = {
         bobX = Math.cos(phase) * CAMERA_FEEL_CONFIG.headBobFirstAmpX * ampScale;
         bobY = Math.sin(phase * 2) * CAMERA_FEEL_CONFIG.headBobFirstAmpY * ampScale;
       }
+      // Nadando: la vista se mece suave con el agua (dos olas lentas; fpSwim.js mece las manos al mismo ritmo)
+      if (this.isSwimming) {
+        const t = performance.now() * 0.001;
+        bobY += Math.sin(t * 1.7) * 0.035 + Math.sin(t * 0.83 + 1.3) * 0.02;
+        bobX += Math.sin(t * 0.9) * 0.025;
+      }
 
       // Conductor de moto o bici: inclinado sobre el manubrio (vehicleControls.driverEyeOffset), solo la vista
       driverEyeOffset(this.isDriving?.() ? driveKindFor(this.vehicleView?.get(this.vehicleId)?.type, 0) : null, _eyeOff);
       const eyeH = this.vehicleRenderHeading ?? 0;
       this.camera.position.set(
-        camX + _camRightVec.x * bobX + shakeX - Math.sin(eyeH) * _eyeOff.back,
+        camX + _camRightVec.x * bobX + shakeX - Math.sin(eyeH) * _eyeOff.back + coverCam.dx,
         // (recoger: la vista baja unos centímetros mientras la mano coge el objeto, fpInteract.js interactDip)
         camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down - (this.fpRig?.interactDip || 0),
-        camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back
+        camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back + coverCam.dz
       );
       // En un vehículo inclinado (una cuesta, el helicóptero ladeado) los ojos van sobre el asiento en los ejes del
       // vehículo: en vertical, la vista se salía de la cabina por el costado
@@ -287,14 +392,6 @@ export const cameraMethods = {
         this.camera.position.x += _vehUp.x * above;
         this.camera.position.z += _vehUp.z * above;
         this.camera.position.y += (_vehUp.y - 1) * above;
-      }
-      // Puesto de un arma del vehículo (torreta): el ojo va detrás del arma y gira con ella
-      if (this.vehicleMountEye?.(_mountSight)) {
-        this.camera.position.copy(_mountSight);
-        // La sacudida del disparo, menos por la mira (el zoom la agranda)
-        const k = this.mountView() === 'sight' ? 0.25 : 1;
-        this.camera.position.x += shakeX * k;
-        this.camera.position.y += shakeY * k;
       }
       // M2 emplazada (tarea 18, m2Mount.js): el ojo va del de siempre al de detrás del alza (lo mueve la cuna al apuntar)
       // y cada disparo sacude un poco la cámara; al salir vuelve desde el último punto del alza, sin saltos
@@ -310,6 +407,10 @@ export const cameraMethods = {
       } else {
         this._mountEyeSet = false;
       }
+      // Viniendo de la tercera persona, la cámara llega a los ojos en un instante; la orientación es la de la mirada
+      // desde el primer fotograma (el disparo sale por el centro de la pantalla)
+      this.applyViewBlend(dt, camX, camY, camZ);
+      this.camBodyDist = 0;
       _camTarget.copy(this.camera.position).addScaledVector(_camLookDir, 35);
       this.camera.lookAt(_camTarget);
       this.smoothCamPos.copy(this.camera.position);
@@ -319,8 +420,7 @@ export const cameraMethods = {
 
     // Mortero emplazado: el clic derecho no hace zoom; la cámara se aleja y sube para ver al artillero y la parábola
     const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
-    // En un puesto de vehículo con dos armas (Little Bird) el clic derecho dispara la segunda: sin zoom
-    const zoomAim = this.aimingZoom && !this.rightClickFiresVehicle();
+    const zoomAim = this.aimingZoom;
     const hipFov = CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov;
     let targetFov = zoomAim && !deployCam ? Math.min(hipFov, this.getAdsFov(wSpec)) : hipFov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);
@@ -386,15 +486,32 @@ export const cameraMethods = {
     // El hombro no puede quedar dentro de una pared (pegado a un muro a la derecha): desde ahí los rayos hacia
     // atrás no la ven y la cámara la atraviesa. Se recoge hasta el borde con un margen.
     const pivotY = camY + this.smoothEyeHeight + thirdBobY + this.cameraLandingOffset;
+    // Asomado por una esquina (coverPose.js, ya suavizado): la cabeza, y con ella la cámara, sale hacia ese lado. Se
+    // recorta antes de una pared para que el pivote no quede dentro de ella
+    let headX = camX;
+    let headZ = camZ;
+    const cover = onFoot ? coverCameraOffset(this, dt) : null;
+    const leanLen = cover ? Math.hypot(cover.dx, cover.dz) : 0;
+    if (leanLen > 0.01) {
+      let lean = leanLen;
+      if (mapData) {
+        _camHead.set(camX, pivotY, camZ);
+        _camProbeDir.set(cover.dx / leanLen, 0, cover.dz / leanLen);
+        const leanHit = raycastVoxels(mapData, _camHead, _camProbeDir, leanLen + CAMERA_COLLISION_OFFSET * 0.6);
+        if (leanHit.hit) lean = Math.max(0, Math.min(leanLen, leanHit.dist - CAMERA_COLLISION_OFFSET * 0.6));
+      }
+      headX += (cover.dx / leanLen) * lean;
+      headZ += (cover.dz / leanLen) * lean;
+    }
     if (mapData && shoulderOffset > 0.01 && this.alive) {
-      _camHead.set(camX, pivotY, camZ);
+      _camHead.set(headX, pivotY, headZ);
       const sideHit = raycastVoxels(mapData, _camHead, _camRightVec, shoulderOffset + CAMERA_COLLISION_OFFSET * 0.6);
       if (sideHit.hit) shoulderOffset = Math.max(0, Math.min(shoulderOffset, sideHit.dist - CAMERA_COLLISION_OFFSET * 0.6));
     }
     _camPivot.set(
-      camX + _camRightVec.x * shoulderOffset,
+      headX + _camRightVec.x * shoulderOffset,
       pivotY,
-      camZ + _camRightVec.z * shoulderOffset
+      headZ + _camRightVec.z * shoulderOffset
     );
 
     _camBackDir.copy(_camLookDir).negate();
@@ -425,13 +542,13 @@ export const cameraMethods = {
 
     // 2. Respaldo analítico contra volúmenes de colisión y sondas laterales (tipo esfera) para evitar roce en esquinas
     if (mapData) {
-      const centerHit = raycastVoxels(mapData, _camPivot, _camBackDir, maxRayCheckDist);
+      const centerHit = cameraRaycast(mapData, _camPivot, _camBackDir, maxRayCheckDist, true);
       if (centerHit.hit && centerHit.dist < closestHitDist) {
         closestHitDist = centerHit.dist;
       }
       for (const sideSign of [-1, 1]) {
         _camWhiskerOrigin.copy(_camPivot).addScaledVector(_camRightVec, sideSign * 0.16);
-        const sideHit = raycastVoxels(mapData, _camWhiskerOrigin, _camBackDir, maxRayCheckDist);
+        const sideHit = cameraRaycast(mapData, _camWhiskerOrigin, _camBackDir, maxRayCheckDist, true);
         if (sideHit.hit && sideHit.dist < closestHitDist) {
           closestHitDist = sideHit.dist;
         }
@@ -481,7 +598,8 @@ export const cameraMethods = {
       const len = _camToSmooth.length();
       if (len > 0.05) {
         _camToSmooth.divideScalar(len);
-        const hit = raycastVoxels(mapData, _camPivot, _camToSmooth, len + CAMERA_COLLISION_OFFSET);
+        // Los troncos se atraviesan como en el rayo principal (si no, un árbol detrás traía la cámara a la espalda)
+        const hit = cameraRaycast(mapData, _camPivot, _camToSmooth, len + CAMERA_COLLISION_OFFSET, true);
         if (hit.hit && hit.dist - CAMERA_COLLISION_OFFSET < len) {
           this.smoothCamPos.copy(_camPivot).addScaledVector(_camToSmooth, Math.max(0.2, hit.dist - CAMERA_COLLISION_OFFSET));
           this.smoothCamVel.set(0, 0, 0);
@@ -491,7 +609,8 @@ export const cameraMethods = {
 
     // Buceando, la cámara de tercera persona se queda sobre el agua: se ve al personaje bajo la superficie
     if (this.isSwimming && mapData && getWaterDepthAt(mapData, this.smoothCamPos.x, this.smoothCamPos.z) > 0) {
-      const minWaterY = WATER_LEVEL + 0.3;
+      // (el agua del mapa: la del Gran Malecón está a −1,38 m, no en WATER_LEVEL del Cocora)
+      const minWaterY = (/** @type {any} */ (mapData).waterLevel ?? WATER_LEVEL) + 0.3;
       if (this.smoothCamPos.y < minWaterY) {
         this.smoothCamPos.y = minWaterY;
         if (this.smoothCamVel.y < 0) this.smoothCamVel.y = 0;
@@ -503,6 +622,11 @@ export const cameraMethods = {
       this.smoothCamPos.y + shakeY,
       this.smoothCamPos.z
     );
+    // Viniendo de la primera persona, la cámara sale de los ojos hacia atrás (y el cuerpo aparece según se aleja)
+    this.applyViewBlend(dt, camX, camY, camZ);
+    this.camBodyDist = this.camera.position.distanceTo(_camPivot);
+    // Lo que mira la cámara (el centro del personaje o del vehículo): el follaje entre ambos se desvanece (foliageFade.js)
+    (this.cameraFocus ??= new THREE.Vector3()).set(camX, pivotY - 0.3, camZ);
     _camTarget.copy(_camPivot).addScaledVector(_camLookDir, 35);
     this.camera.lookAt(_camTarget);
   }

@@ -8,14 +8,15 @@
 
 import {
   DEFAULT_MAP_SEED,
+  DEFAULT_MAP_ID,
+  isMaleconMapId,
   PLAYER_RADIUS,
   LOOT_TYPES,
-  STORM_PHASES,
   PARACHUTE_CONFIG,
   CABIN_DISEMBARK_MS,
   SWIM_CONFIG,
   BOT_AI_CONFIG,
-  generateCocoraMap,
+  generateMap,
   applyEntitySeparation,
   GAME_PHASE,
   MOVE_MODE,
@@ -62,32 +63,45 @@ import { combatMethods } from './room/combat.js';
 import { botsMethods } from './room/bots.js';
 import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
+import { mapLoadMethods } from './room/mapLoad.js';
 import { airdropMethods } from './room/airdrops.js';
 import { lagCompensationMethods } from './room/lagCompensation.js';
 import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
+import { resurgenceMethods } from './room/resurgence.js';
+import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
-import { vehicleWeaponsMethods } from './room/vehicleWeapons.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
 import { dronesMethods } from './room/drones.js';
 import { bridgesMethods } from './room/bridges.js';
+import { containersMethods } from './room/containers.js';
 import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
 import { testFieldMethods } from './room/testField.js';
 import { S2C, quantize } from '../shared/protocol.js';
+import { packCover } from '../shared/physics/cover.js';
 
 export class GameRoom {
   constructor(io) {
     this.io = io;
     this.phase = GAME_PHASE.LOBBY;
     this.seed = DEFAULT_MAP_SEED;
+    // Mapa de la partida y de la próxima: el valle, el Gran Malecón o un escenario del modo Resurgimiento
+    // (shared/maps.js). Viaja junto a la semilla a la sala, al inicio, a quien entra a mitad y a los bots.
+    this.mapId = DEFAULT_MAP_ID;
+    this.nextMapId = DEFAULT_MAP_ID;
+    this.timeOfDay = 'day';
+    this.cloudiness = 'auto';
+    this.attractionClockSec = 0;
+    /** El mapa elegido en la sala para Battle Royale, Equipos y Práctica mientras nextMapId es un escenario. */
+    this.lobbyMapId = DEFAULT_MAP_ID;
     // Semilla de la PRÓXIMA partida: se anuncia en la sala para que el cliente arme ese mapa mientras espera
     // (al iniciar ya no tiene que reconstruirlo: eran 2-4 s con la página congelada)
     this.pickNextSeed();
-    this.map = generateCocoraMap(this.seed);
+    this.map = generateMap(this.seed, this.mapId);
     attachPhysicsWorld(this.map);
 
     this.botDifficulty = 'easy';
@@ -98,6 +112,8 @@ export class GameRoom {
     this.matchCounter = 0;
     // Modo Equipos: opciones elegidas en la sala y estado de la partida por rondas (null fuera de ella)
     this.teamConfig = { ...DEFAULT_TEAM_CONFIG };
+    // Modo Resurgimiento: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'resurgence')
+    this.resurgenceConfig = { ...DEFAULT_RESURGENCE_CONFIG };
     this.teamMatch = null;
 
     this.players = new Map();
@@ -204,7 +220,7 @@ export class GameRoom {
    */
   enableNavigation(service) {
     this.navService = service;
-    service.request(this.nextSeed ?? this.seed);
+    service.request(this.nextSeed ?? this.seed, this.nextMapId);
   }
 
   /**
@@ -354,8 +370,14 @@ export class GameRoom {
 
     if (this.phase !== GAME_PHASE.PLAYING) return;
     this.expireLobbyEmotes(now); // quien ya salió a la sala baila allí (playerActions.js emotesAsLobby)
+    // Alguien aún arma el mapa (server/room/mapLoad.js): el avión, la zona y los jugadores quedan quietos; la
+    // instantánea sigue saliendo
+    const holdForMap = this.mapLoadHolding(now);
 
-    if (this.plane && this.plane.active) {
+    // (el reloj de Resurgimiento tampoco corre)
+    if (holdForMap && this.teamMatch?.kind === 'resurgence') this.teamMatch.roundEndsAt += TICK_DT * 1000;
+
+    if (this.plane && this.plane.active && !holdForMap) {
       this.plane.elapsed += TICK_DT;
       this.plane.x += this.plane.vx * TICK_DT;
       this.plane.z += this.plane.vz * TICK_DT;
@@ -388,6 +410,14 @@ export class GameRoom {
     }
 
     if (this.testField) this.updateTestField(now);
+    if (isMaleconMapId(this.map?.mapId)) {
+      this.attractionClockSec = (this.attractionClockSec || 0) + TICK_DT;
+      // Zona Sur: el puente levadizo sube y baja con este reloj (suelo, caída al caño y baranda del tablero)
+      this.map.updateSouthClock?.(this.attractionClockSec);
+      this.syncAttractionClock?.();
+      // Racimos de los árboles con fruta que vuelven a crecer
+      this.updateFruitTrees?.();
+    }
 
     const allParticipants = this._participantsBuf;
     let partCount = 0;
@@ -397,6 +427,7 @@ export class GameRoom {
     allParticipants.length = partCount;
 
     for (const p of allParticipants) {
+      if (holdForMap) break;
       if (!p.alive || p.spectating) continue;
       if (p.isDummy) continue; // muñecos de práctica: quietos, sin IA ni botín
       if (this.practice) this.maybeSpawnPracticeDummies(p);
@@ -432,7 +463,7 @@ export class GameRoom {
       // Recarga en curso: la munición entra en su momento (cargador dentro, cada cartucho) y al final se cierra
       if (p.reloadingUntil > 0) this.advanceReload(p, now);
 
-      if (p.state === PLAYER_STATE.GROUND) {
+      if (p.state === PLAYER_STATE.GROUND && !p.downed) {
         for (const item of this.loot.values()) {
           // Antes que nada, la distancia: cada jugador mira todo el botín del mapa en cada tick
           const lx = item.x - p.x;
@@ -463,7 +494,9 @@ export class GameRoom {
         this.runQueuedInputSteps(p);
         this.updateEmote(p, now);
         if (p.alive && p.state === PLAYER_STATE.GROUND) {
-          applyEntitySeparation(p, allParticipants, PLAYER_RADIUS, TICK_DT, this.map);
+          this.updatePlayerAttractionRide?.(p, TICK_DT);
+          // En la cabina de la Luna del Río no lo empuja nadie: se queda donde lo puso la cabina
+          if (p.ridingAttraction?.type !== 'ferris') applyEntitySeparation(p, allParticipants, PLAYER_RADIUS, TICK_DT, this.map);
         }
       }
 
@@ -482,14 +515,15 @@ export class GameRoom {
     }
 
     // Bots: la multitud de Detour avanza una vez por tick, tras moverlos a todos (server/nav/botCrowd.js)
-    this.updateBotCrowd(TICK_DT, now);
-    this.updateWildlife(TICK_DT, now);
-    if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
-    else this.updateStorm(TICK_DT);
+    if (!holdForMap) {
+      this.updateBotCrowd(TICK_DT, now);
+      this.updateWildlife(TICK_DT, now);
+      if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
+      else this.updateStorm(TICK_DT);
+    }
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
-    this.updateVehicleMounts(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
     this.updateDrones(TICK_DT, now);
 
@@ -524,7 +558,7 @@ export class GameRoom {
           : {}),
         state: this.storm.state,
         timer: Math.ceil(this.storm.timer),
-        phaseIndex: Math.min(STORM_PHASES.length, this.storm.phaseIndex + 1),
+        phaseIndex: Math.min(this.stormPhases().length, this.storm.phaseIndex + 1),
         dps: this.storm.dps
       },
       aliveCount: this.getAliveCount(),
@@ -625,6 +659,8 @@ export class GameRoom {
         team: p.team || null,
         // Modo Equipos: id del compañero que reanima (o null): sus manos van a su pecho (client reviveTarget.js)
         reviving: p.reviving?.targetId ?? null,
+        // Abatido: segundos que le quedan (0 = no lo está)
+        downed: p.downed ? Math.max(1, Math.ceil((p.downedUntil - Date.now()) / 1000)) : 0,
         parachute: p.loadout?.parachute || 'auto',
         vehicleId: p.vehicleId || null,
         seat: p.vehicleId ? p.seat : -1,
@@ -634,6 +670,8 @@ export class GameRoom {
         // Apuntando con la mira (botón ADS del último paso simulado; un bot, con un enemigo a la vista): los demás lo ven
         // con el arma a la cara (client soldierAvatar.setAds)
         ads: isAimingForOthers(p),
+        // Cubierto / recostado en la pared y asomándose (shared/physics/cover.js): lo ven todos (soldierAvatar.setCover)
+        cover: packCover(p),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)
         // (munición de reserva, curas, explosivos y accesorios: solo a su dueño, sendSelfStates)
       };
@@ -653,6 +691,7 @@ Object.assign(
   botTacticsMethods,
   wildlifeMethods,
   stormMethods,
+  mapLoadMethods,
   airdropMethods,
   lagCompensationMethods,
   swimmingMethods,
@@ -660,10 +699,11 @@ Object.assign(
   placedExplosivesMethods,
   dronesMethods,
   bridgesMethods,
+  containersMethods,
   dummiesMethods,
   teamsMethods,
+  resurgenceMethods,
   vehiclesMethods,
-  vehicleWeaponsMethods,
   pingsMethods,
   testFieldMethods
 );

@@ -1,7 +1,7 @@
 // Selección de clip del avatar de soldado (sustituye al avatar de piezas) según estado y modo de movimiento
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, locomotionRate, CROUCH_RATE_MAX } from '../client/js/player/soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, locomotionRate, CROUCH_RATE_MAX, DERIVED_CLIPS } from '../client/js/player/soldierClips.js';
 import { PLAYER_STATE, MOVE_MODE } from '../shared/config.js';
 
 const pick = (state, mode, opts) => ({ ...pickSoldierClip({}, state, mode, opts) });
@@ -87,12 +87,12 @@ test('soldado: ritmo de locomoción sin patinar en las anclas y continuo entre e
 test('soldado: todos los clips usados existen en los GLB optimizados', async () => {
   const fs = await import('node:fs');
   const names = new Set();
-  for (const f of ['soldier.glb', 'soldier_moves.anim.glb', 'soldier_combat.anim.glb', 'soldier_weapons.anim.glb', 'soldier_ual.anim.glb']) {
+  for (const f of ['soldier.glb', 'soldier_moves.anim.glb', 'soldier_combat.anim.glb', 'soldier_weapons.anim.glb', 'soldier_ual.anim.glb', 'soldier_parkour.anim.glb']) {
     const b = fs.readFileSync(new URL(`../client/assets/models/characters/${f}`, import.meta.url));
     const len = b.readUInt32LE(12);
     for (const a of JSON.parse(b.subarray(20, 20 + len).toString()).animations || []) names.add(a.name);
   }
-  for (const clip of Object.values(SOLDIER_CLIPS)) assert.ok(names.has(clip), `falta el clip ${clip}`);
+  for (const clip of Object.values(SOLDIER_CLIPS)) if (!DERIVED_CLIPS.has(clip)) assert.ok(names.has(clip), `falta el clip ${clip}`);
 });
 
 test('soldado: reposo tranquilo y mirar alrededor solo tras un rato quieto', () => {

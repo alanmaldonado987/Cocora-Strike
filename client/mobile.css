@@ -347,6 +347,12 @@ html.is-mobile .drone-chips,
 html.is-mobile .drone-hud .dh-hint,
 html.is-mobile .w-slot .slot-key,
 html.is-mobile .w-slot .slot-name { display: none !important; }
+/* Tarjeta del arma del suelo: arriba, entre el minimapa y los botones, en dos columnas para que tape poco */
+html.is-mobile .weapon-card { top: calc(var(--edge-t) + 2px); bottom: auto; left: 43%; transform: translateX(-50%); width: calc(258 * var(--u)); padding: calc(6 * var(--u)) calc(10 * var(--u)); background: rgba(8, 9, 13, 0.8); }
+html.is-mobile .wc-head strong { font-size: var(--t-m); }
+html.is-mobile .wc-head span, html.is-mobile .wc-sub, html.is-mobile .wc-extra { font-size: max(11px, calc(11 * var(--u))); }
+html.is-mobile .wc-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(12 * var(--u)); }
+html.is-mobile .wc-row { grid-template-columns: 1fr auto minmax(calc(26 * var(--u)), auto); column-gap: calc(4 * var(--u)); padding: 1px 0; font-size: max(11px, calc(11 * var(--u))); }
 html.tc-in-game .top-actions,
 html.tc-editing .top-actions { display: none; }
 
@@ -555,7 +561,7 @@ html.is-mobile .reload-wrap { box-sizing: border-box; width: calc(150 * var(--u)
 html.is-mobile .heal-wrap { box-sizing: border-box; bottom: calc(var(--edge-b) + 84 * var(--u)); width: calc(190 * var(--u)); padding: 5px 14px 7px; }
 html.is-mobile .heal-top { margin-bottom: 3px; font-size: 12px; letter-spacing: 0.04em; }
 /* Al volante, en el avión, cayendo o mirando a otro no hay ranuras que tocar */
-html[data-tc-mode='drive'] .hud-bottom-right, html[data-tc-mode='heli'] .hud-bottom-right, html[data-tc-mode='gunner'] .hud-bottom-right,
+html[data-tc-mode='drive'] .hud-bottom-right, html[data-tc-mode='heli'] .hud-bottom-right,
 html[data-tc-mode='passenger'] .hud-bottom-right, html[data-tc-mode='plane'] .hud-bottom-right, html[data-tc-mode='air'] .hud-bottom-right,
 html[data-tc-mode^='drone'] .hud-bottom-right, html[data-tc-mode^='spectator'] .weapon-slots { display: none; }
 

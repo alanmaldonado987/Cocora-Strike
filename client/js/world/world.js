@@ -27,6 +27,7 @@ import { materialMethods } from './materials.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
+import { testFieldWorldMethods } from './testField.js';
 import { visibilityMethods } from './visibility.js';
 import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
@@ -265,7 +266,10 @@ export class VoxelWorld {
       phase('pasto', () => this.groundCover.reset(this.mapData, seed)),
       phase('terreno', () => this.buildOrganicTerrainAndRiver(this.mapData)),
       phase('paisaje', () => this.buildHorizonLandscape(this.mapData)),
-      phase('estructuras', () => this.buildRealisticStructuresAndPOIsSteps(this.mapData)),
+      phase('estructuras', function* () {
+        yield* this.buildRealisticStructuresAndPOIsSteps(this.mapData);
+        this.buildTestFieldVisuals(this.mapData);
+      }.bind(this)),
       phase('vegetacion', () => this.buildInstancedEnvironment(this.mapData)),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
       phase('horizonte', () => {
@@ -510,6 +514,7 @@ mixMethods(
   effectMethods,
   destructibleHouseMethods,
   horizonLandscapeMethods,
+  testFieldWorldMethods,
   christmasTreeMethods,
   droneMethods,
   bridgeMethods,

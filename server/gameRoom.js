@@ -76,6 +76,7 @@ import { dronesMethods } from './room/drones.js';
 import { bridgesMethods } from './room/bridges.js';
 import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
+import { testFieldMethods } from './room/testField.js';
 import { S2C, quantize } from '../shared/protocol.js';
 
 export class GameRoom {
@@ -386,6 +387,8 @@ export class GameRoom {
       }
     }
 
+    if (this.testField) this.updateTestField(now);
+
     const allParticipants = this._participantsBuf;
     let partCount = 0;
     for (const p of this.players.values()) {
@@ -448,6 +451,7 @@ export class GameRoom {
       }
 
       if (p.isBot) {
+        if (p.testPassive) continue; // campo de pruebas: bot quieto (de blanco), sin IA
         // Un fallo en la IA de un bot no corta el tick: si no, nadie más se mueve ni sale la instantánea (todo congelado)
         try {
           this.updateBot(p, TICK_DT, now, allParticipants);
@@ -660,5 +664,6 @@ Object.assign(
   teamsMethods,
   vehiclesMethods,
   vehicleWeaponsMethods,
-  pingsMethods
+  pingsMethods,
+  testFieldMethods
 );

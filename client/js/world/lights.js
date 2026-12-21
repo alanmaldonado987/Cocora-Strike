@@ -18,10 +18,28 @@ export const MAX_ACTIVE_POINT_LIGHTS = 6;
 const POINT_LIGHT_FADE_RATE = 6.0; // fundido de ~0.17 s al cambiar de luz
 
 // Sol: desplazamiento fijo respecto al jugador y ajuste a la rejilla de texels del mapa de sombras
-const SUN_OFFSET = new THREE.Vector3(68, 118, 52);
+// (mutable: el campo de pruebas cambia la hora del día con setSunDirection)
+const DEFAULT_SUN_OFFSET = new THREE.Vector3(68, 118, 52);
+const SUN_OFFSET = DEFAULT_SUN_OFFSET.clone();
 const _sunDir = SUN_OFFSET.clone().normalize();
 const _sunRight = new THREE.Vector3().crossVectors(_yAxis, _sunDir).normalize();
 const _sunUp = new THREE.Vector3().crossVectors(_sunDir, _sunRight);
+
+function applySunOffset(offset) {
+  SUN_OFFSET.copy(offset);
+  _sunDir.copy(SUN_OFFSET).normalize();
+  _sunRight.crossVectors(_yAxis, _sunDir).normalize();
+  _sunUp.crossVectors(_sunDir, _sunRight);
+}
+
+// Orienta el sol: elevación y azimut en grados (null = dirección por defecto).
+export function setSunDirection(elevationDeg = null, azimuthDeg = 0) {
+  if (elevationDeg == null) { applySunOffset(DEFAULT_SUN_OFFSET); return; }
+  const len = DEFAULT_SUN_OFFSET.length();
+  const el = THREE.MathUtils.degToRad(Math.max(3, Math.min(89, elevationDeg)));
+  const az = THREE.MathUtils.degToRad(azimuthDeg);
+  applySunOffset(new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).multiplyScalar(len));
+}
 const _sunSnapped = new THREE.Vector3();
 const _viewerVec = new THREE.Vector3();
 const _frustum = new THREE.Frustum();

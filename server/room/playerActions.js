@@ -103,6 +103,11 @@ export const playerActionsMethods = {
       this.returnToLobbyIfUnwatched();
       return;
     }
+    // Campo de pruebas: salir es cerrarlo (solo juega el anfitrión) y la sala vuelve al mapa del Valle
+    if (this.testField) {
+      this.resetToLobby(true);
+      return;
+    }
     // Antes de la baja: si con ella termina la partida, ya cuenta como fuera (la sala vuelve sin esperar)
     p.leftMatch = true;
     if (p.alive) this.damagePlayer(p, Math.max(1, p.hp), null, 'quit');

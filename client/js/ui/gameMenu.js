@@ -10,6 +10,7 @@
  * @param {{
  *   isAlive: () => boolean,
  *   isPractice?: () => boolean,
+ *   isTestField?: () => boolean,
  *   onArsenal?: () => void,
  *   onResume: () => void,
  *   onSettings: (tab?: string) => void,
@@ -17,7 +18,7 @@
  *   onLeave: () => void
  * }} deps
  */
-export function createGameMenu({ isAlive, isPractice = () => false, onArsenal, onResume, onSettings, onForfeit, onLeave }) {
+export function createGameMenu({ isAlive, isPractice = () => false, isTestField = () => false, onArsenal, onResume, onSettings, onForfeit, onLeave }) {
   const el = document.createElement('div');
   el.id = 'game-menu';
   el.className = 'spec-menu hidden';
@@ -52,7 +53,10 @@ export function createGameMenu({ isAlive, isPractice = () => false, onArsenal, o
     btn('resume').textContent = alive ? 'Continuar' : 'Seguir mirando';
     btn('forfeit').textContent = 'Abandonar partida';
     btn('controls').classList.toggle('hidden', !alive);
-    btn('arsenal').classList.toggle('hidden', !(alive && isPractice()));
+    // En el campo de pruebas el arsenal y los demás ajustes están en las consolas de cada piso de la torre
+    btn('arsenal').classList.toggle('hidden', !(alive && isPractice() && !isTestField()));
+    // En el campo de pruebas «Abandonar» vuelve a la sala (no hay partida que perder)
+    if (isTestField()) btn('forfeit').textContent = 'Salir del campo de pruebas';
     btn('forfeit').classList.toggle('hidden', !alive);
     btn('leave').classList.toggle('hidden', alive);
     note.textContent = alive

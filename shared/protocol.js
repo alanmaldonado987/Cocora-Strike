@@ -61,7 +61,12 @@ export const C2S = Object.freeze({
   DRONE_INPUT: 'drone_input',
   DRONE_FIRE: 'drone_fire',
   /** Diagnóstico de un cliente abierto con ?perf: resumen de rendimiento para la consola del servidor (server/perfReport.js) */
-  PERF_REPORT: 'perf_report'
+  PERF_REPORT: 'perf_report',
+  /**
+   * Campo de pruebas (server/room/testField.js), solo el anfitrión: { cmd: uno de shared/testField.js, args: string[],
+   * at?: {x, y, z} punto al que apunta }
+   */
+  TEST_FIELD_CMD: 'test_field_cmd'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -131,7 +136,14 @@ export const S2C = Object.freeze({
   // Modo Equipos
   TEAM_ROUND_OVER: 'team_round_over',
   TEAM_REVIVE_STATE: 'team_revive_state',
-  TEAM_REVIVED: 'team_revived'
+  TEAM_REVIVED: 'team_revived',
+  // Campo de pruebas (server/room/testField.js)
+  /** Respuesta a un comando: { text, ok } (se escribe en la consola). */
+  TEST_FIELD_REPLY: 'test_field_reply',
+  /** Reapareció en la base: { x, y, z, yaw, hp, maxHp, armor, shield, medkits, bandages, equipped, weapons, reserveAmmo, throwables } */
+  TEST_FIELD_RESPAWN: 'test_field_respawn',
+  /** Se retiraron cosas: { vehicles?: id[], loot?: id[] } */
+  TEST_FIELD_CLEARED: 'test_field_cleared'
 });
 
 /**

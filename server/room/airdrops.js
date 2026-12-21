@@ -49,9 +49,10 @@ export const airdropMethods = {
     return best;
   },
 
-  launchAirdrop(now = Date.now(), rng = Math.random) {
+  /** Avión de suministros hacia `at` ({x, y, z}; el campo de pruebas) o a un punto al azar dentro de la zona segura. */
+  launchAirdrop(now = Date.now(), rng = Math.random, at = null) {
     const cfg = AIRDROP_CONFIG;
-    const target = this.pickAirdropTarget(rng);
+    const target = at ?? this.pickAirdropTarget(rng);
     const heading = rng() * Math.PI * 2;
     const dx = Math.sin(heading);
     const dz = Math.cos(heading);

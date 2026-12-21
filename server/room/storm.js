@@ -50,7 +50,8 @@ export const stormMethods = {
   },
 
   updateStorm(dt) {
-    if (this.practice) return; // partida libre: la zona no se cierra ni daña
+    // Partida libre: la zona no se cierra ni daña (en el campo de pruebas, salvo con `tormenta on`)
+    if (this.practice && !this.testFieldStorm) return;
     const phaseCfg = STORM_PHASES[this.storm.phaseIndex];
 
     if (phaseCfg) {

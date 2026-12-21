@@ -548,6 +548,8 @@ export const combatMethods = {
   // sourcePos: de dónde vino el daño (explosión, animal) para el indicador de dirección; por defecto, el atacante
   damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
+    // Campo de pruebas: modo dios (comando `dios`); abandonar sí cuenta
+    if (victim.godMode && sourceName !== 'quit') return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
@@ -619,7 +621,8 @@ export const combatMethods = {
       // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
       // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
       if (tm) this.onTeamDeath(victim);
-      else if (!(sourceName === 'quit' && wasInPlane)) {
+      // En el campo de pruebas no quedan cajas: se reaparece con todo (server/room/testField.js)
+      else if (!this.testField && !(sourceName === 'quit' && wasInPlane)) {
         this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
       }
 
@@ -664,6 +667,8 @@ export const combatMethods = {
       this.checkTeamRound();
       return;
     }
+    // Campo de pruebas: no termina; quien cae reaparece (updateTestField)
+    if (this.testField) return;
 
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
@@ -686,7 +691,7 @@ export const combatMethods = {
    * @returns {boolean} si la terminó
    */
   endMatchIfNoHumans() {
-    if (this.phase !== GAME_PHASE.PLAYING) return false;
+    if (this.phase !== GAME_PHASE.PLAYING || this.testField) return false;
     const humans = this.matchHumans();
     if (this.teamMatch) {
       if (humans.some((p) => !p.leftMatch)) return false;

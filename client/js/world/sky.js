@@ -403,15 +403,15 @@ export const skyMethods = {
     const cf = this.crashAtmosphereFactor;
 
     this.scene.fog.color.copy(this.clearFogColor).lerp(this.crashFogColor, cf * 0.78).lerp(this.stormFogColor, sf);
-    this.scene.fog.density = 0.00155 + cf * 0.0068 + sf * sf * 0.025;
+    this.scene.fog.density = (this.baseFogDensity ?? 0.00155) + cf * 0.0068 + sf * sf * 0.025;
     this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.78).lerp(this.stormSkyColor, sf);
 
     if (this.hemiLight && this.sunLight) {
       this.hemiLight.color.copy(this.baseHemiSky).lerp(this.crashHemiSky, cf * 0.85);
       this.hemiLight.groundColor.copy(this.baseHemiGround).lerp(this.crashHemiGround, cf * 0.85);
       this.sunLight.color.copy(this.baseSunColor).lerp(this.crashSunColor, cf * 0.75);
-      this.hemiLight.intensity = 0.98 + cf * 0.14 - sf * 0.38;
-      this.sunLight.intensity = 1.48 - cf * 0.18 - sf * 0.78;
+      this.hemiLight.intensity = (this.baseHemiIntensity ?? 0.98) + cf * 0.14 - sf * 0.38;
+      this.sunLight.intensity = Math.max(0, (this.baseSunIntensity ?? 1.48) - cf * 0.18 - sf * 0.78);
     }
 
     if (this.crashAshParticles && hw) {

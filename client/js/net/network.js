@@ -383,6 +383,11 @@ export class NetworkManager {
     s.on(S2C.TEAM_REVIVED, (data) => {
       this.callbacks.onTeamRevived?.(data);
     });
+
+    // Campo de pruebas (server/room/testField.js)
+    s.on(S2C.TEST_FIELD_REPLY, (data) => this.callbacks.onTestFieldReply?.(data));
+    s.on(S2C.TEST_FIELD_RESPAWN, (data) => this.callbacks.onTestFieldRespawn?.(data));
+    s.on(S2C.TEST_FIELD_CLEARED, (data) => this.callbacks.onTestFieldCleared?.(data));
   }
 
   /** Relación de un jugador remoto con el local: 'ally', 'enemy' o null fuera del modo Equipos. */
@@ -1014,6 +1019,19 @@ export class NetworkManager {
   /** Práctica: poner los muñecos de tiro delante de uno. */
   practiceDummiesHere() {
     this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
+  }
+
+  /**
+   * Campo de pruebas: comando del anfitrión (shared/testField.js); `at`, el punto al que apunta (o null).
+   * @param {string} cmd
+   * @param {string[]} args
+   * @param {{x:number,y:number,z:number}|null} [at]
+   */
+  /** Comando del campo de pruebas (consola); false sin conexión. */
+  sendTestFieldCmd(cmd, args = [], at = null) {
+    if (!this.socket?.connected) return false;
+    this.socket.emit(C2S.TEST_FIELD_CMD, at ? { cmd, args, at } : { cmd, args });
+    return true;
   }
 
   /** Pide un gesto (baile) de shared/emotes.js, o lo corta con null; seq: último paso de entrada al pedirlo. */

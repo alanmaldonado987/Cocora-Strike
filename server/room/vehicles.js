@@ -197,21 +197,30 @@ export const vehiclesMethods = {
     }
     this.vehicles = new Map();
     this.nextVehicleId = 1;
-    const spots = VEHICLE_SPAWNS.map((s) => ({ ...s }));
-    if (this.practice) {
+    // Campo de pruebas: una fila con un vehículo de cada tipo (server/room/testField.js), no los del Valle
+    const spots = this.testField ? this.testFieldVehicleSpots() : VEHICLE_SPAWNS.map((s) => ({ ...s }));
+    if (this.practice && !this.testField) {
       const sal = POIS.salento;
       for (const e of PRACTICE_EXTRA) spots.push({ type: e.type, x: sal.x + e.dx, z: sal.z + e.dz, heading: e.heading });
     }
-    for (const s of spots) {
-      const at = this.findVehicleSpot(s.type, s.x, s.z, s.heading);
-      const id = `veh_${this.nextVehicleId++}`;
-      const veh = createVehicleState(s.type, at.x, this.spawnGroundY(at.x, at.z), at.z, s.heading);
-      // El primer paso asienta el vehículo en el suelo (cabeceo y alabeo del terreno)
-      for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
-      veh.vx = veh.vz = veh.vy = veh.speed = 0;
-      this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[s.type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
-      this.initVehicleMounts?.(veh);
-    }
+    for (const s of spots) this.spawnVehicleAt(s.type, s.x, s.z, s.heading);
+  },
+
+  /**
+   * Un vehículo nuevo en el hueco libre más cercano a (x, z), asentado en el suelo y parado. Lo ven los clientes en el
+   * siguiente world_tick.
+   * @returns {any} el vehículo
+   */
+  spawnVehicleAt(type, x, z, heading = 0) {
+    const at = this.findVehicleSpot(type, x, z, heading);
+    const id = `veh_${this.nextVehicleId++}`;
+    const veh = createVehicleState(type, at.x, this.spawnGroundY(at.x, at.z), at.z, heading);
+    // El primer paso asienta el vehículo en el suelo (cabeceo y alabeo del terreno)
+    for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
+    veh.vx = veh.vz = veh.vy = veh.speed = 0;
+    this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
+    this.initVehicleMounts?.(veh);
+    return veh;
   },
 
   /** Suelo para aparecer: el terreno o lo que haya a ras (no un techo ni un cimiento alto). */

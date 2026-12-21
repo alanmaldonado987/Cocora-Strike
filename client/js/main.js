@@ -29,7 +29,7 @@ import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap, resolveQualityId, clearAutoDowngrade, qualityChoices } from './core/quality.js';
 import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTier, withinMobileCeiling, mobileTierForCost, MOBILE_ORDER } from './core/autoQuality.js';
 import { installCheapLighting } from './core/cheapLighting.js';
 import { setTextureLimits } from './core/textureBudget.js';
@@ -80,7 +80,13 @@ import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
-import { onSettingsChange, renderKeyHints, keyHint, getSettings, mapKey } from './core/settings.js';
+import { onSettingsChange, renderKeyHints, keyHint, getSettings, updateSettings, mapKey, fovDegrees, FOV_FIRST_MIN, FOV_FIRST_MAX } from './core/settings.js';
+import { createDevConsole } from './ui/devConsole.js';
+import { createConsoleCommands, runCommandLine } from './ui/consoleCommands.js';
+import { createTestFieldPanel } from './ui/testFieldPanel.js';
+import { createVehiclePreview } from './ui/vehiclePreview.js';
+import { createTestEnvironment, TIME_PRESETS, FOG_PRESETS } from './world/testEnvironment.js';
+import { createShowcase, showcaseCatalog, SHOWCASE_EMOTES } from './world/showcase.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
@@ -998,6 +1004,58 @@ let airdropSmokeId = 0;
 // Vehículos de tierra (modelos por código con los materiales del juego; configureVehicleModels va arriba, antes del
 // primer precalentado, con un vehículo de cada tipo oculto)
 const vehicleView = createVehicleView(scene, { onReloadCue: vehicleReloadCue });
+
+// ==================== CAMPO DE PRUEBAS (solo en este cliente) ====================
+// Entorno (hora, niebla, nubes) y vitrinas configurables; se activan en el mapa plano y se deshacen al salir.
+const testEnvironment = createTestEnvironment(world);
+const showcase = createShowcase({ scene, getMap: () => (testFieldMatch ? currentMap : null) });
+/** Al entrar o salir del campo de pruebas: vitrinas puestas o quitadas, entorno como en el juego. */
+function syncTestFieldScene() {
+  testEnvironment.reset();
+  showcase.rebuild();
+  if (!testFieldMatch) testFieldPanel?.close();
+}
+const _tfDir = new THREE.Vector3();
+/** Punto fijo que pone la consola de un piso mientras ejecuta un botón (frente a la consola solo está el muro). */
+let testFieldAimOverride = null;
+/** Punto del mundo al que apunta la cámara (hasta 200 m), o null si mira al cielo. */
+function testFieldAimPoint() {
+  if (testFieldAimOverride) return testFieldAimOverride;
+  if (!currentMap) return null;
+  camera.getWorldDirection(_tfDir);
+  const hit = raycastVoxels(currentMap, camera.position, _tfDir, 200);
+  if (!hit.hit) return null;
+  const d = Math.max(0, hit.dist - 0.05);
+  return { x: camera.position.x + _tfDir.x * d, y: camera.position.y + _tfDir.y * d, z: camera.position.z + _tfDir.z * d };
+}
+let localFxId = 0;
+/** Efecto visual sin daño (fx de la consola) donde se apunta o 8 m delante. */
+function playLocalFx(kind) {
+  let at = testFieldAimPoint();
+  if (!at) {
+    at = { x: localPlayer.x + Math.sin(localPlayer.yaw) * -8, y: localPlayer.y, z: localPlayer.z + Math.cos(localPlayer.yaw) * -8 };
+    at.y = currentMap ? currentMap.getGroundHeightAt(at.x, at.z, at.y + 2) : at.y;
+  }
+  const id = `local_fx_${++localFxId}`;
+  switch (kind) {
+    case 'explosion': explosivesFx.explode({ id, x: at.x, y: at.y, z: at.z, r: 6 }); break;
+    case 'aturdidora': explosivesFx.explode({ id, kind: 'stun', x: at.x, y: at.y, z: at.z, r: 6 }); break;
+    case 'humo': explosivesFx.addArea({ id, kind: 'smoke', x: at.x, y: at.y, z: at.z, r: 5, durationMs: 15000 }); break;
+    case 'fuego': explosivesFx.addArea({ id, kind: 'fire', x: at.x, y: at.y, z: at.z, r: 3.5, durationMs: 10000 }); break;
+    case 'chispas': explosivesFx.explode({ id, kind: 'fire', x: at.x, y: at.y, z: at.z, r: 2 }); break;
+    case 'impactos': {
+      const origin = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+      for (let i = 0; i < 6; i++) {
+        const end = { x: at.x + (Math.random() - 0.5) * 1.5, y: at.y + Math.random() * 1.2, z: at.z + (Math.random() - 0.5) * 1.5 };
+        gunFx.emitImpact(end, origin, false);
+        decals.addBulletHole(origin, end);
+      }
+      break;
+    }
+    default: return false;
+  }
+  return true;
+}
 const vehicleProxies = createVehicleProxies(scene); // los aparcados, en pocas llamadas de dibujo
 world.vehicleView = vehicleView;
 localPlayer.vehicleView = vehicleView;
@@ -1045,6 +1103,10 @@ function standUpRevived(at) {
 
 /** Mensajes del chat en plena partida (aviso corto): los del equipo en todos los equipos; los demás, en el móvil. */
 let matchChatToast = null;
+/** Último estado de la sala (fase, anfitrión, jugadores) para la consola (F2); antes de la red, que lo rellena. */
+let lastLobbyState = null;
+/** La partida en curso es el campo de pruebas (mapa plano; server/room/testField.js). */
+let testFieldMatch = false;
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
@@ -1105,6 +1167,7 @@ const net = new NetworkManager(scene, {
   },
 
   onLobbyState(data) {
+    lastLobbyState = data; // la consola (F2) mira quién es el anfitrión, la fase y los jugadores
     // También llega con la partida en curso (alguien se conecta): ahí no se corta la repetición ni se borran las marcas
     if (data.phase === GAME_PHASE.LOBBY) {
       killcam.stop();
@@ -1193,11 +1256,15 @@ const net = new NetworkManager(scene, {
     if (practiceMatch) localPlayer.grantAllSights(); // práctica: todas las miras para probarlas
     // Accesorios que el servidor ya da al empezar (Equipos con «Arsenal completo», práctica)
     localPlayer.syncAttachments(data.players?.[net.selfId]?.attachments);
-    if (data.practice) {
+    testFieldMatch = Boolean(data.testField);
+    if (testFieldMatch) {
+      hud.showToast(`Campo de pruebas · ${keyHint('console')}: consola («ayuda») · «panel» para el menú de pruebas`, 'crosshair');
+    } else if (data.practice) {
       hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     const lootSync = applyMatchWorld(data);
+    syncTestFieldScene(); // vitrinas y entorno del campo de pruebas (o fuera, si no lo es)
 
     const me = data.players?.[net.selfId];
     // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
@@ -1296,7 +1363,8 @@ const net = new NetworkManager(scene, {
       localPlayer.z = planeState.z;
       localPlayer.yaw = planeState.yaw + Math.PI;
       localPlayer.pitch = -0.08;
-    } else if (teamMatch && me) {
+    } else if ((teamMatch || testFieldMatch) && me) {
+      // Equipos y campo de pruebas: se empieza de pie, sin avión
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.state = PLAYER_STATE.GROUND;
       localPlayer.onGround = true;
@@ -1822,6 +1890,30 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  // ---- Campo de pruebas (server/room/testField.js) ----
+  /** Respuesta del servidor a un comando de la consola. */
+  onTestFieldReply(data) {
+    devConsole.print(data.text, data.ok ? 'ok' : 'error');
+    if (testFieldPanel.isOpen()) testFieldPanel.setStatus(data.text, data.ok);
+    else if (toastNextReply && data.ok) hud.showToast(data.text, toastNextReply);
+    else if (!data.ok && !devConsole.isOpen()) hud.showToast(data.text, 'triangle-alert');
+    toastNextReply = null;
+  },
+  /** Reaparición en la base tras caer: de pie, con la vida y el inventario de nuevo. */
+  onTestFieldRespawn(data) {
+    standUpRevived(data);
+    localPlayer.yaw = (data.yaw || 0) + Math.PI;
+    localPlayer.pitch = -0.05;
+    applyLootedInventory(data);
+    localPlayer.armor = data.armor ?? 0;
+    hud.showToast(data.place ? `De vuelta: ${data.place}` : 'De vuelta en la torre', 'rotate-ccw');
+  },
+  /** Se retiraron vehículos o botín (`quitar`): fuera de la escena sin explosión. */
+  onTestFieldCleared(data) {
+    for (const id of data.vehicles || []) vehicleView.remove(id);
+    for (const id of data.loot || []) world.removeLootItem(id);
+  },
+
   onPlayerEliminated(data) {
     killfeed.add(data.killerName, data.victimName, data.reason);
     if (data.victimId === net.selfId) {
@@ -1873,7 +1965,10 @@ const net = new NetworkManager(scene, {
       };
       killcam.stop();
       deathInfo.hide();
-      if (summary) {
+      if (testFieldMatch) {
+        // Campo de pruebas: sin pantalla de eliminado; el servidor te devuelve a la base en 3 s
+        hud.showToast(`Caíste (${data.killerName}). Reapareces en la base en 3 s`, 'rotate-ccw');
+      } else if (summary) {
         deathScreen.show({
           summary,
           match,
@@ -2073,6 +2168,10 @@ const net = new NetworkManager(scene, {
     teamHud.hide();
     hud.setTeamMode(null);
     practiceMatch = false;
+    if (testFieldMatch) {
+      testFieldMatch = false;
+      syncTestFieldScene();
+    }
     hud.setPracticeMode(false);
     practiceArsenal.close();
     leftMatch = false;
@@ -2155,20 +2254,22 @@ onSettingsChange((s) => {
   });
   for (const el of [ui.fpsCount, ui.pingMs]) el?.parentElement?.classList.toggle('hidden', !s.showFps);
 });
+/** Calidad elegida (Ajustes o la consola): se aplica al momento, sin recargar la página. */
+function applyChosenQuality(id, label = id) {
+  const preset = QUALITY_PRESETS[id];
+  if (!preset || preset.id === quality.id) return;
+  try {
+    applyQualityLive(preset);
+  } catch {
+    // Aún cargando (el bucle de dibujo no existe todavía): se aplica al recargar
+    location.reload();
+    return;
+  }
+  hud.showToast?.(`Calidad gráfica «${label}» aplicada`, 'monitor');
+}
 const settingsMenu = createSettingsMenu({
   // La calidad elegida en Ajustes se aplica al momento, sin recargar la página
-  onQualityChange(id, label = id) {
-    const preset = QUALITY_PRESETS[id];
-    if (!preset || preset.id === quality.id) return;
-    try {
-      applyQualityLive(preset);
-    } catch {
-      // Aún cargando (el bucle de dibujo no existe todavía): se aplica al recargar
-      location.reload();
-      return;
-    }
-    hud.showToast?.(`Calidad gráfica «${label}» aplicada`, 'monitor');
-  },
+  onQualityChange: applyChosenQuality,
   // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
   onClose({ needsReload } = {}) {
     if (!needsReload) return;
@@ -2275,6 +2376,7 @@ const practiceArsenal = createPracticeArsenal({
 const gameMenu = createGameMenu({
   isAlive: () => localPlayer.alive,
   isPractice: () => practiceMatch,
+  isTestField: () => testFieldMatch,
   onArsenal: () => practiceArsenal.open(),
   onResume: () => requestRawPointerLock(renderer.domElement),
   onSettings: (tab) => settingsMenu.open(tab),
@@ -2295,6 +2397,143 @@ const inGameView = () =>
   localPlayer.state !== PLAYER_STATE.LOBBY &&
   !ui.hudScreen.classList.contains('hidden') &&
   ui.gameoverScreen.classList.contains('hidden');
+
+// ==================== CONSOLA (F2) ====================
+// ui/devConsole.js (panel) + ui/consoleCommands.js (comandos). Se abre en la sala y en partida; al abrirla se suelta el
+// ratón (sin abrir el menú Esc) y al cerrarla, en partida, se vuelve a capturar.
+const isConsoleKey = (e) => mapKey(e.code) === 'F2';
+/** Jugadores para la consola: los de la sala, con vivos y bajas de la partida en curso si la hay. */
+function consolePlayers() {
+  const hostId = lastLobbyState?.hostId;
+  const byId = new Map();
+  for (const p of lastLobbyState?.players || []) {
+    byId.set(p.id, { id: p.id, name: p.name || 'Jugador', isBot: Boolean(p.isBot), team: p.team || null });
+  }
+  if (lastLobbyState?.phase !== GAME_PHASE.LOBBY) {
+    for (const [id, p] of Object.entries(lastSnapshotPlayers || {})) {
+      const prev = byId.get(id) || { id, name: p.name || 'Jugador', isBot: Boolean(p.isBot), team: p.team || null };
+      byId.set(id, { ...prev, alive: p.alive !== false, kills: Math.max(0, Number(p.kills) | 0) });
+    }
+  }
+  return [...byId.values()].map((p) => ({ ...p, self: p.id === net.selfId, host: p.id === hostId }));
+}
+const START_BUTTONS = { br: 'btnStartSolo', practice: 'btnStartPractice', teams: 'btnStartTeams' };
+const consoleCommands = createConsoleCommands({
+  settings: { get: getSettings, update: updateSettings, fovMin: FOV_FIRST_MIN, fovMax: FOV_FIRST_MAX, fovBase: fovDegrees(0).first },
+  clear: () => devConsole.clear(),
+  getPosition: () => (inGameView() ? { x: localPlayer.x, y: localPlayer.y, z: localPlayer.z } : null),
+  measurePing: (done) => net.askAlive(done),
+  listPlayers: consolePlayers,
+  toggleMute: () => {
+    ui.btnMute.click(); // el mismo botón de Audio (ui/lobby.js cambia también su icono)
+    return Boolean(audio.muted);
+  },
+  qualityChoices: () => qualityChoices(),
+  currentQuality: () => (readQualityChoice() === 'auto' ? `auto (${quality.id})` : quality.id),
+  setQuality: (choice) => {
+    try {
+      if (choice === 'auto') localStorage.removeItem('cocora.calidad');
+      else localStorage.setItem('cocora.calidad', choice);
+    } catch {}
+    clearAutoDowngrade();
+    applyChosenQuality(resolveQualityId(choice));
+  },
+  toggleCamera: () => {
+    if (!inGameView() || (!localPlayer.alive && localPlayer.state !== PLAYER_STATE.PLANE)) return null;
+    localPlayer.toggleCameraMode();
+    return localPlayer.state === PLAYER_STATE.PLANE ? localPlayer.planeViewMode : localPlayer.cameraMode;
+  },
+  sendChat: (text) => net.sendLobbyChat(text),
+  isHost: () => Boolean(lastLobbyState && net.selfId && lastLobbyState.hostId === net.selfId),
+  inLobby: () => lastLobbyState?.phase === GAME_PHASE.LOBBY,
+  isPractice: () => practiceMatch && inGameView(),
+  configureBots: (cfg) => net.configureBots(cfg),
+  addBot: () => net.addBot(),
+  clearBots: () => {
+    if (ui.botCountSelect) ui.botCountSelect.value = '0';
+    net.clearBots();
+  },
+  // Los mismos botones que usa el menú principal (ui/mainMenu.js): mismas opciones de bots y avión
+  startGame: (mode) => ui[START_BUTTONS[mode]]?.click(),
+  resetLobby: () => net.resetLobby(),
+  kick: (id) => net.kickPlayer(id),
+  transferHost: (id) => net.transferHost(id),
+  dummiesHere: () => net.practiceDummiesHere(),
+  // Campo de pruebas (server/room/testField.js): entrar, comandos con el punto al que se apunta, entorno y vitrinas
+  startTestField: () => net.startGame({ testField: true }),
+  inTestField: () => testFieldMatch && inGameView(),
+  testFieldCmd: (cmd, args) => net.sendTestFieldCmd(cmd, args, testFieldAimPoint()),
+  environment: () => testEnvironment,
+  timePresets: () => Object.keys(TIME_PRESETS),
+  fogPresets: () => FOG_PRESETS,
+  localFx: (kind) => playLocalFx(kind),
+  showcase: () => showcase,
+  showcaseCatalog,
+  showcaseEmotes: () => SHOWCASE_EMOTES
+});
+/** Una consola cerró su pantalla tras mandar un comando (ascensor, garaje): la respuesta sale como aviso con este icono. */
+let toastNextReply = null;
+// Pantallas de las consolas de la Torre de pruebas (ascensor y consola de cada piso): se abren con [E]
+const testFieldPanel = createTestFieldPanel({
+  run: (line, at = null) => {
+    if (line.startsWith('tp ')) toastNextReply = 'chevrons-up';
+    else if (line.startsWith('aparecer vehiculo ')) toastNextReply = 'car';
+    testFieldAimOverride = at;
+    try {
+      runCommandLine(line, consoleCommands, (text, kind) => {
+        devConsole.print(text, kind);
+        if (testFieldPanel.isOpen()) testFieldPanel.setStatus(text, kind !== 'error');
+        else if (kind === 'error') hud.showToast(text, 'triangle-alert');
+      });
+    } finally {
+      testFieldAimOverride = null;
+    }
+  },
+  openArsenal: () => practiceArsenal.open(),
+  catalog: showcaseCatalog,
+  emotes: () => SHOWCASE_EMOTES,
+  showcaseList: () => showcase.list(),
+  houseTargets: () =>
+    (currentMap?.destructibleHouses || []).map((h, i) => ({ label: `Casa ${i + 1} · ${String(h.key).replace(/_/g, ' ')}`, x: h.x, y: h.y, z: h.z })),
+  groundY: () => localPlayer.y,
+  createPreview: (canvas) => createVehiclePreview(canvas),
+  onClose: ({ relock }) => {
+    if (relock && inGameView() && localPlayer.alive && !gameMenu.isOpen() && !isMobileMode()) requestRawPointerLock(renderer.domElement);
+  }
+});
+/** [E] frente a una consola de la torre (world.testFieldTerminals): abre su pantalla y suelta el ratón. */
+function openTestFieldTerminal(id) {
+  if (!testFieldMatch) return;
+  const terminal = world.testFieldTerminals?.find((t) => t.id === id);
+  if (!terminal) return;
+  localPlayer.clearActiveInputs();
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  testFieldPanel.open(terminal);
+}
+const devConsole = createDevConsole({
+  getCommands: () => consoleCommands,
+  hotkeyLabel: () => keyHint('console'),
+  isToggleKey: isConsoleKey,
+  onOpen() {
+    localPlayer.clearActiveInputs(); // que no siga corriendo ni disparando con lo que estaba pulsado
+    scoreboard.hide();
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  },
+  onClose() {
+    if (inGameView() && !gameMenu.isOpen() && !settingsMenu.isOpen() && !practiceArsenal.isOpen() && !testFieldPanel.isOpen() && !cratePanel.isOpen() && !isMobileMode()) {
+      requestRawPointerLock(renderer.domElement);
+    }
+  }
+});
+window.addEventListener('keydown', (e) => {
+  if (!isConsoleKey(e) || e.repeat || settingsMenu.isCapturing()) return;
+  const el = document.activeElement;
+  // Escribiendo en otra caja (chat de la sala, apodo) la tecla es suya
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+  e.preventDefault();
+  devConsole.toggle();
+});
+
 // Atajos del navegador (Ctrl+W cierra la pestaña…): pantalla completa con teclado bloqueado, atajos cancelados y
 // confirmación antes de cerrar mientras se juega (core/browserShortcuts.js)
 installBrowserShortcutGuard({
@@ -2316,11 +2555,14 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => scoreboard.hide());
 // Esc suelta el ratón (lo hace el navegador): en partida, eso abre el menú
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen()) gameMenu.open();
+  // Clic en el juego con la consola abierta: vuelve el ratón, la consola se cierra (si no, las teclas irían al jugador)
+  if (document.pointerLockElement && devConsole.isOpen()) devConsole.close();
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !devConsole.isOpen() && !testFieldPanel.isOpen()) gameMenu.open();
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
   if (practiceArsenal.isOpen()) practiceArsenal.close(); // Esc en el arsenal vuelve al menú
+  else if (testFieldPanel.isOpen()) testFieldPanel.close();
   else if (gameMenu.isOpen()) gameMenu.close();
   else gameMenu.open();
 });
@@ -2342,6 +2584,7 @@ document.addEventListener('cocora:touch-resume', () => {
   gameMenu.close();
   settingsMenu.close();
   practiceArsenal.close();
+  testFieldPanel.close();
 });
 // Al volver a capturar el ratón (clic en el juego) el menú se cierra
 document.addEventListener('pointerlockchange', () => {
@@ -2349,6 +2592,7 @@ document.addEventListener('pointerlockchange', () => {
     gameMenu.close();
     settingsMenu.close();
     practiceArsenal.close();
+    testFieldPanel.close();
   }
 });
 // Caja militar abierta: se cierra al alejarse, al morir o si la caja desapareció
@@ -2363,7 +2607,7 @@ const dropGuard = { pending: false };
 // Soltar el arma en la mano (Y por defecto, se cambia en Ajustes → Controles): queda en el suelo para un aliado
 window.addEventListener('keydown', (e) => {
   if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive) return;
-  if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen()) return;
+  if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen()) return;
   if (document.activeElement?.tagName === 'INPUT') return;
   if (localPlayer.state !== PLAYER_STATE.GROUND) return;
   if (droneControl.isControlling()) return; // manejando un dron las teclas son del dron
@@ -2387,7 +2631,7 @@ window.addEventListener('keydown', (e) => {
 
 // Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyB' || e.repeat || !practiceMatch || !inGameView() || !localPlayer.alive) return;
+  if (e.code !== 'KeyB' || e.repeat || !practiceMatch || testFieldMatch || !inGameView() || !localPlayer.alive) return; // campo: en las consolas
   if (localPlayer.state === PLAYER_STATE.VEHICLE) return; // en un vehículo B cambia de asiento
   if (settingsMenu.isOpen() || practiceArsenal.isOpen()) return;
   document.exitPointerLock?.(); // eso abre el menú Esc; el arsenal queda encima
@@ -2419,6 +2663,10 @@ function leaveMatchToLobby({ ended = false } = {}) {
   teamHud.hide();
   hud.setTeamMode(null);
   practiceMatch = false;
+  if (testFieldMatch) {
+    testFieldMatch = false;
+    syncTestFieldScene();
+  }
   hud.setPracticeMode(false);
   practiceArsenal.close();
   scoreboard.hide();
@@ -2633,6 +2881,8 @@ localPlayer.onInteractRequest = () => {
   } else if (currentInteractable.kind === 'vehicle') {
     localPlayer.interruptEmote(); // subirse corta el baile (el servidor también)
     net.vehicleEnter(currentInteractable.id);
+  } else if (currentInteractable.kind === 'terminal') {
+    openTestFieldTerminal(currentInteractable.id); // ascensor o consola de un piso de la torre
   } else if (currentInteractable.kind === 'vehicle_flip') {
     localPlayer.interruptEmote(); // empujar el vehículo volcado, también
     startVehicleFlipHold(currentInteractable.id);
@@ -2713,7 +2963,7 @@ const touchControls = isMobileMode()
       world,
       droneControl,
       isBlocked: () =>
-        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen(),
+        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen(),
       openPause: () => gameMenu.open(),
       openEmotes: () =>
         emoteWheel.openPicker((id) => {
@@ -3018,7 +3268,8 @@ function updateGameAudio(dt) {
       : 0;
   s.fireProximity = inGame ? explosivesFx.fireProximity(localPlayer.x, localPlayer.z) : 0;
   const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
-  s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
+  // El campo de pruebas (mapa plano) no tiene río
+  s.riverProximity = wp.active && currentMap?.kind !== 'flat' ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
   s.planeDistance = Math.min(
     planeState && planeState.active !== false && world.planeSmoothPos ? camera.position.distanceTo(world.planeSmoothPos) : 1e9,
     airdropFx.nearestPlaneDistance(camera.position) // el C-130 de suministros también suena al pasar
@@ -3250,6 +3501,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer, atmosphereViewer());
+  if (testFieldMatch) showcase.update(dt);
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);

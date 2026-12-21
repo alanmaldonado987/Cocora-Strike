@@ -831,6 +831,36 @@ export const lootMethods = {
       return out;
     }
 
+    // Campo de pruebas (world/testField.js): ascensor y consolas de cada piso, mirándolas de cerca
+    if (this.testFieldTerminals) {
+      let best = null;
+      let bestScore = Infinity;
+      for (const t of this.testFieldTerminals) {
+        const horiz = Math.hypot(t.x - px, t.z - pz);
+        if (horiz > 2.6 || Math.abs(t.y - py) > 2.0) continue;
+        const vx = t.x - px;
+        const vy = t.y + 1.0 - eyeY;
+        const vz = t.z - pz;
+        const dot = (vx * lookDirX + vy * lookDirY + vz * lookDirZ) / (Math.hypot(vx, vy, vz) || 0.001);
+        if (horiz > 1.4 && dot < 0.4) continue;
+        const score = horiz - Math.max(0, dot) * 1.5;
+        if (score < bestScore) {
+          bestScore = score;
+          best = t;
+        }
+      }
+      if (best) {
+        out.kind = 'terminal';
+        out.id = best.id;
+        out.promptText = best.kind === 'elevator'
+          ? `${interactTag} USAR EL ASCENSOR`
+          : best.kind === 'garage'
+          ? `${interactTag} GARAJE · ELEGIR VEHÍCULO`
+          : `${interactTag} CONSOLA · ${best.zoneName.toUpperCase()}`;
+        return out;
+      }
+    }
+
     // Vehículo al lado (client/js/world/vehicles.js): subir o, si está volcado, enderezarlo manteniendo la tecla
     const veh = this.vehicleView?.nearest(px, pz, 2.3);
     if (veh && Math.abs(veh.root.position.y - py) < 2.5) {

@@ -17,6 +17,7 @@
 import {
   BLOCK,
   DEFAULT_MAP_SEED,
+  FLAT_TEST_MAP_SEED,
   WATER_LEVEL
 } from './config.js';
 import {
@@ -30,6 +31,7 @@ import {
 import { buildTerrainSteps, createGroundQueries } from './map/terrain.js';
 import { buildStructuresSteps } from './map/buildings.js';
 import { buildProps } from './map/props.js';
+import { buildFlatTestMapSteps } from './map/flatMap.js';
 
 /**
  * Genera de forma determinista el Valle del Cocora completo (misma semilla => mismo mapa en cliente y servidor).
@@ -49,13 +51,22 @@ export function generateCocoraMap(seed = DEFAULT_MAP_SEED) {
  */
 export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
   /** @type {any} */
-  const ctx = { seed, ...(yield* buildTerrainSteps(seed)) };
-  yield;
-  Object.assign(ctx, yield* buildStructuresSteps(ctx));
-  yield;
-  Object.assign(ctx, createGroundQueries(ctx));
-  yield;
-  Object.assign(ctx, buildProps(ctx));
+  let ctx;
+  if (seed === FLAT_TEST_MAP_SEED) {
+    // Campo de pruebas (shared/map/flatMap.js): plano, sin río ni vegetación, con sus zonas fijas
+    ctx = { seed, ...(yield* buildFlatTestMapSteps(seed)) };
+    Object.assign(ctx, createGroundQueries(ctx));
+  } else {
+    ctx = { seed, ...(yield* buildTerrainSteps(seed)) };
+    yield;
+    Object.assign(ctx, yield* buildStructuresSteps(ctx));
+    yield;
+    Object.assign(ctx, createGroundQueries(ctx));
+    yield;
+    Object.assign(ctx, buildProps(ctx));
+  }
+  /** 'cocora' (el Valle) o 'flat' (campo de pruebas): el cliente no dibuja el río en el plano. */
+  const kind = ctx.kind === 'flat' ? 'flat' : 'cocora';
   const {
     blastCrater,
     bridges,
@@ -112,7 +123,7 @@ export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
   }
 
   function isInWater(wx, wy, wz) {
-    if (wy > WATER_LEVEL + 0.3) return false;
+    if (kind === 'flat' || wy > WATER_LEVEL + 0.3) return false;
     const wp = getWaterProfileAt(wx, wz);
     return wp.active && wp.distFromEdge < -0.12;
   }
@@ -134,6 +145,8 @@ export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
 
   return {
     seed,
+    // Solo el campo de pruebas lleva kind (el Valle queda idéntico a su huella de referencia)
+    ...(kind === 'flat' ? { kind } : {}),
     heightGrid,
     surfaceGrid,
     surfaceHeights,
@@ -172,6 +185,7 @@ export function* generateCocoraMapSteps(seed = DEFAULT_MAP_SEED) {
     isConcealedInBush,
     findSafeLootPlacement,
     getBlock(gx, gy, gz) {
+      if (kind === 'flat') return BLOCK.AIR;
       const wx = gridToWorldX(gx);
       const wz = gridToWorldZ(gz);
       const wp = getWaterProfileAt(wx, wz);

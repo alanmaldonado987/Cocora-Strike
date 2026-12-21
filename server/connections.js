@@ -261,6 +261,8 @@ export function attachConnections(io, room, {
     play(C2S.PLAYER_FORFEIT, (id) => room.handleForfeit(id));
     // Práctica: traer los muñecos de tiro delante del jugador
     play(C2S.PRACTICE_DUMMIES_HERE, (id) => room.handlePracticeDummiesHere(id));
+    // Campo de pruebas: comandos del anfitrión (server/room/testField.js comprueba que lo sea y que esté en el campo)
+    play(C2S.TEST_FIELD_CMD, (id, data) => room.handleTestFieldCmd(id, data));
     // Gestos (bailes): empezar uno o cortarlo
     play(C2S.PLAYER_PING, (id, data) => room.handlePing(id, data));
     play(C2S.PLAYER_EMOTE, (id, data) => room.handleEmote(id, data?.id ?? null, data?.seq));

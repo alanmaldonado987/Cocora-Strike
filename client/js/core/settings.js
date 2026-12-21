@@ -35,7 +35,8 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'droneAtlas', code: 'KeyJ', label: 'Dron Atlas X1 (lanzar / cámara)' },
   { id: 'droneHalcon', code: 'KeyK', label: 'Halcón MQ-X (lanzar / cámara)' },
   { id: 'emote', code: 'KeyN', label: 'Gestos y bailes' },
-  { id: 'ping', code: 'KeyL', label: 'Marcar (o rueda del ratón)' }
+  { id: 'ping', code: 'KeyL', label: 'Marcar (o rueda del ratón)' },
+  { id: 'console', code: 'F2', label: 'Consola de comandos' }
 ]);
 
 /**

@@ -3,6 +3,7 @@
 // Cada sanitizador devuelve un payload limpio o null si el mensaje debe descartarse.
 
 import { sanitizePing } from '../shared/pings.js';
+import { sanitizeTestFieldCmd } from '../shared/testField.js';
 import { BOT_DIFFICULTIES, PLAYER_STATE, TRANSPORT_AIRCRAFT_TYPES, WEAPONS, EXPLOSIVES } from '../shared/mapData.js';
 import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
@@ -112,9 +113,12 @@ export const sanitizers = {
   // Marca: tipo conocido, punto finito, nombre corto sin caracteres de control (shared/pings.js)
   [C2S.PLAYER_PING]: (p) => sanitizePing(p),
 
+  // Campo de pruebas: comando conocido, hasta 4 palabras cortas y, si viene, un punto finito dentro del mundo
+  [C2S.TEST_FIELD_CMD]: (p) => sanitizeTestFieldCmd(p),
+
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, testField: p.testField === true, ...botConfig(p) };
   },
 
   // Modo Equipos
@@ -336,7 +340,8 @@ export const RATE_LIMITS = {
   [C2S.SET_TEAM]: 6,
   [C2S.MOVE_TEAM]: 8,
   [C2S.SET_TEAM_CONFIG]: 8,
-  [C2S.TEAM_REVIVE]: 8
+  [C2S.TEAM_REVIVE]: 8,
+  [C2S.TEST_FIELD_CMD]: 8
 };
 
 /** Tamaño máximo de un mensaje del cliente (bytes). El mayor de verdad (entradas, aspecto de las armas) es de ~2 KB;

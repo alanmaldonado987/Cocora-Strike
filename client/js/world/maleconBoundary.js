@@ -36,7 +36,7 @@ function rng(seed) {
 /**
  * @param {THREE.Object3D} root raíz del mapa unido
  * @param {{ cx0: number, cx1: number, czCity: number, riverCz: number[], innerTrees?: Array<{ x: number, z: number, scale: number, kind: number }> }} B
- * @param {{ lods?: TreeLodSet[], groundMat?: THREE.Material | null, meshyTrees?: Array<{ geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[] } | null>, shrubTree?: { geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[] } | null }} opts
+ * @param {{ panorama?: boolean, lods?: TreeLodSet[], groundMat?: THREE.Material | null, meshyTrees?: Array<{ geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[] } | null>, shrubTree?: { geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[] } | null }} opts
  */
 export async function buildMaleconBoundary(root, B, opts = {}) {
   const group = new THREE.Group();
@@ -98,7 +98,8 @@ export async function buildMaleconBoundary(root, B, opts = {}) {
     { cxa: B.cx0 - 200, cxb: B.cx0, cza: B.riverCz[0] + 3, czb: B.czCity, along: 'cz', edge: B.cx0, dir: -1 },
     { cxa: B.cx1, cxb: B.cx1 + 200, cza: B.riverCz[1] + 3, czb: B.czCity, along: 'cz', edge: B.cx1, dir: 1 }
   ];
-  for (const zn of zones) {
+  // (con el horizonte en imagen, maleconPanorama.js, no hay monte 3D afuera: solo los árboles de dentro del límite)
+  for (const zn of opts.panorama ? [] : zones) {
     // distancia hacia afuera desde el borde
     const depth = (cx, cz) => (zn.along === 'cx' ? cz - B.czCity : (cx - zn.edge) * zn.dir);
     // Tresbolillo (cada columna corrida media celda) con desorden: ni cuadrícula ni filas rectas
@@ -188,8 +189,9 @@ export async function buildMaleconBoundary(root, B, opts = {}) {
     group.add(inst);
   }
 
-  // 3. Ciudad baja a lo lejos (casas y edificios de pocos pisos), del lado ciudad, más allá del monte
-  {
+  // 3. Ciudad baja a lo lejos (casas y edificios de pocos pisos), del lado ciudad, más allá del monte (sin el horizonte en
+  //    imagen: con él la ciudad está pintada)
+  if (!opts.panorama) {
     const box = new THREE.BoxGeometry(1, 1, 1);
     box.translate(0, 0.5, 0);
     const roof = new THREE.BoxGeometry(1.06, 0.12, 1.06);

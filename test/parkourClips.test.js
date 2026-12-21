@@ -77,7 +77,7 @@ test('preparación: recortes al tramo de la acción y la cadera de los saltos no
 test('saltos: cada modo con su clip, al ritmo que lo hace durar lo que dura el salto en la simulación', () => {
   const cases = [
     [MOVE_MODE.VAULT, SOLDIER_NODES.vault, SOLDIER_CLIPS.vaultWall, VAULT_DURATION.vault],
-    [MOVE_MODE.VAULT_CLIMB, SOLDIER_NODES.vault, SOLDIER_CLIPS.vaultWall, VAULT_DURATION.climb],
+    [MOVE_MODE.VAULT_CLIMB, SOLDIER_NODES.jump, SOLDIER_CLIPS.jumpAir, VAULT_DURATION.climb],
     [MOVE_MODE.VAULT_HOOD, SOLDIER_NODES.vaultHood, SOLDIER_CLIPS.vaultCar, VAULT_DURATION.hood],
     [MOVE_MODE.VAULT_WINDOW, SOLDIER_NODES.vaultWindow, SOLDIER_CLIPS.vaultWindow, VAULT_DURATION.window]
   ];

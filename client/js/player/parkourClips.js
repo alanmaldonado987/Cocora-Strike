@@ -47,6 +47,15 @@ export const PARKOUR_TRIM = Object.freeze({
   [PARKOUR_CLIPS.doorOpen]: Object.freeze([0.15, 1.35])
 });
 
+/**
+ * Ciclos en el sitio: su cadera se centra en el reposo del paquete (la media de x/z queda en el reposo, el vaivén se
+ * conserva). Sin esto el sprint empezaba ~4 cm por detrás de correr y el cuerpo daba un tirón al cambiar.
+ */
+const CENTERED = new Set([PARKOUR_CLIPS.sprint, PARKOUR_CLIPS.swimCrawl, PARKOUR_CLIPS.swimTread, PARKOUR_CLIPS.coverLow, PARKOUR_CLIPS.coverWall]);
+
+/** Abrir la puerta de golpe: el empujón no lleva al cuerpo hacia delante (lo mueve la simulación). */
+const PINNED = new Set([PARKOUR_CLIPS.doorKick]);
+
 /** Clips cuya cadera no puede subir de la altura de pie (la altura la da la simulación). */
 const HIPS_CAPPED = new Set([PARKOUR_CLIPS.jump]);
 
@@ -63,6 +72,7 @@ export const VAULT_CLIP_CLEAR = Object.freeze({
 
 /** Duración (s) de cada clip ya recortado: con ella se ajusta el ritmo a lo que dura la acción en el juego. */
 export const PARKOUR_CLIP_DURATION = Object.freeze({
+  [PARKOUR_CLIPS.jump]: PARKOUR_TRIM[PARKOUR_CLIPS.jump][1] - PARKOUR_TRIM[PARKOUR_CLIPS.jump][0],
   [PARKOUR_CLIPS.vaultWall]: PARKOUR_TRIM[PARKOUR_CLIPS.vaultWall][1] - PARKOUR_TRIM[PARKOUR_CLIPS.vaultWall][0],
   [PARKOUR_CLIPS.vaultCar]: PARKOUR_TRIM[PARKOUR_CLIPS.vaultCar][1] - PARKOUR_TRIM[PARKOUR_CLIPS.vaultCar][0],
   [PARKOUR_CLIPS.vaultWindow]: PARKOUR_TRIM[PARKOUR_CLIPS.vaultWindow][1] - PARKOUR_TRIM[PARKOUR_CLIPS.vaultWindow][0],
@@ -121,16 +131,49 @@ function capHipsHeight(clip, capY) {
   return clip;
 }
 
+/** La x/z de la cadera: con su media en (x0, z0) (`mean`) o fija ahí. */
+function placeHipsXZ(clip, x0, z0, mean) {
+  for (const track of clip.tracks) {
+    if (track.name !== 'Hips.position') continue;
+    const v = track.values;
+    let mx = 0;
+    let mz = 0;
+    const n = v.length / 3;
+    for (let i = 0; i < v.length; i += 3) {
+      mx += v[i] / n;
+      mz += v[i + 2] / n;
+    }
+    for (let i = 0; i < v.length; i += 3) {
+      v[i] = mean ? v[i] - mx + x0 : x0;
+      v[i + 2] = mean ? v[i + 2] - mz + z0 : z0;
+    }
+  }
+  return clip;
+}
+
+/** Aterrizaje tras una caída: el final del salto de Meshy (rodillas que amortiguan), como clip propio. */
+export const LANDING_CLIP = 'anim_salto_aterrizaje';
+export const LANDING_TRIM = Object.freeze([1.1, 1.65]);
+
 /**
  * Clips del paquete listos para adaptar a cada cuerpo (no modifica los originales).
  * @param {THREE.AnimationClip[]} animations clips tal como vienen en soldier_parkour.anim.glb
  * @param {number} standHipsY altura de la cadera de pie en el reposo del paquete (readRestPose(...).hipsY)
+ * @param {{ x: number, z: number } | null} [standHips] cadera en reposo del paquete (para centrar los ciclos)
  * @returns {Map<string, THREE.AnimationClip>}
  */
-export function prepareParkourClips(animations, standHipsY) {
+export function prepareParkourClips(animations, standHipsY, standHips = null) {
   const out = new Map();
   for (const src of animations) {
+    if (src.name === PARKOUR_CLIPS.jump) {
+      const land = trimClip(src.clone(), LANDING_TRIM[0], LANDING_TRIM[1]);
+      land.name = LANDING_CLIP;
+      if (standHipsY > 0) capHipsHeight(land, standHipsY);
+      out.set(LANDING_CLIP, land);
+    }
     let clip = src.clone();
+    if (standHips && CENTERED.has(clip.name)) placeHipsXZ(clip, standHips.x, standHips.z, true);
+    if (standHips && PINNED.has(clip.name)) placeHipsXZ(clip, standHips.x, standHips.z, false);
     const trim = PARKOUR_TRIM[clip.name];
     if (trim) clip = trimClip(clip, trim[0], trim[1]);
     if (HIPS_CAPPED.has(clip.name) && standHipsY > 0) capHipsHeight(clip, standHipsY);
@@ -142,4 +185,67 @@ export function prepareParkourClips(animations, standHipsY) {
     out.set(DOOR_OPEN_UPPER_CLIP, new THREE.AnimationClip(DOOR_OPEN_UPPER_CLIP, door.duration, tracks.map((t) => t.clone())));
   }
   return out;
+}
+
+/** Copia en espejo de la cobertura alta (se asoma por el otro lado): COVER_WALL_MIRROR_CLIP. */
+export const COVER_WALL_MIRROR_CLIP = `${PARKOUR_CLIPS.coverWall}_espejo`;
+
+/**
+ * Clip en espejo (izquierda ↔ derecha) sobre el plano medio del esqueleto (x = 0 del espacio de la escena, el modelo
+ * mirando a +Z): se reproduce el clip en `scene`, se reflejan los giros de cada hueso en ese espacio y se pasan al hueso
+ * del otro lado. Vale para cualquier esqueleto simétrico en reposo (lo es el de Meshy). Una vez al cargar.
+ * @param {THREE.AnimationClip} clip
+ * @param {THREE.Object3D} scene esqueleto del paquete (nodos con los nombres de las pistas)
+ * @param {string} name
+ */
+export function mirrorClip(clip, scene, name) {
+  const mixer = new THREE.AnimationMixer(scene);
+  const action = mixer.clipAction(clip);
+  action.play();
+  const rootInv = new THREE.Quaternion();
+  const other = (n) => (n.startsWith('Left') ? `Right${n.slice(4)}` : n.startsWith('Right') ? `Left${n.slice(5)}` : n);
+  const rotNodes = clip.tracks.filter((t) => t.name.endsWith('.quaternion')).map((t) => t.name.slice(0, t.name.lastIndexOf('.')));
+  const n = Math.max(2, Math.round(clip.duration * PACK_FPS) + 1);
+  const times = new Float32Array(n);
+  const rot = new Map(rotNodes.map((b) => [b, new Float32Array(n * 4)]));
+  const hips = new Float32Array(n * 3);
+  const hasHipsPos = clip.tracks.some((t) => t.name === 'Hips.position');
+  const world = new Map();
+  const q = new THREE.Quaternion();
+  const p = new THREE.Quaternion();
+  for (let i = 0; i < n; i++) {
+    const t = (clip.duration * i) / (n - 1);
+    times[i] = t;
+    mixer.setTime(t);
+    scene.updateMatrixWorld(true);
+    scene.getWorldQuaternion(rootInv).invert();
+    world.clear();
+    scene.traverse((o) => {
+      if (o.name) world.set(o.name, rootInv.clone().multiply(o.getWorldQuaternion(q)));
+    });
+    // Reflejo x → -x de un giro: (x, -y, -z, w)
+    const mirrored = (b) => {
+      const w = world.get(other(b));
+      return w ? new THREE.Quaternion(w.x, -w.y, -w.z, w.w) : null;
+    };
+    for (const b of rotNodes) {
+      const node = scene.getObjectByName(b);
+      const mw = mirrored(b);
+      if (!node || !mw) continue;
+      const parent = node.parent?.name && world.has(node.parent.name) ? node.parent.name : null;
+      const pw = parent ? mirrored(parent) ?? world.get(parent) : new THREE.Quaternion();
+      p.copy(pw).invert().multiply(mw).toArray(rot.get(b), i * 4);
+    }
+    if (hasHipsPos) {
+      const h = scene.getObjectByName('Hips');
+      hips[i * 3] = -h.position.x;
+      hips[i * 3 + 1] = h.position.y;
+      hips[i * 3 + 2] = h.position.z;
+    }
+  }
+  action.stop();
+  mixer.uncacheRoot(scene);
+  const tracks = [...rot].map(([b, v]) => new THREE.QuaternionKeyframeTrack(`${b}.quaternion`, times, v));
+  if (hasHipsPos) tracks.push(new THREE.VectorKeyframeTrack('Hips.position', times, hips));
+  return new THREE.AnimationClip(name, clip.duration, tracks);
 }

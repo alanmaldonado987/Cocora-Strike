@@ -325,13 +325,8 @@ export class VoxelWorld {
         this.clearGroup(this.terrainGroup);
         this.clearGroup(this.structuresGroup);
         this.clearGroup(this.foliageGroup);
-        // Retirar también el anillo de montañas andinas de Cocora (vive directo en this.scene)
-        if (this.horizonLandscape) {
-          this.scene.remove(this.horizonLandscape);
-          this.horizonLandscape.geometry?.dispose?.();
-          this.horizonLandscape.material?.dispose?.();
-          this.horizonLandscape = null;
-        }
+        // Retirar también el anillo de montañas/panorama de Cocora (vive directo en this.scene)
+        this.disposeHorizonLandscape?.();
         this.doorVisuals.clear();
         this.windowVisuals.clear();
         // Lo que el mapa anterior dejó fuera de los grupos o en referencias (si no, al pasar del Cocora al Malecón
@@ -410,6 +405,9 @@ export class VoxelWorld {
   update(dt, timeSec, planeState, stormState, viewerPos = null, atmosphereViewer = viewerPos) {
     this.windUniform.value = timeSec;
     this.waterTexture.offset.y -= dt * 0.44;
+    // Río: bandas de espuma a ~1,6 m/s (12 m por vuelta de textura)
+    this.riverFlowTexture.offset.y = (this.riverFlowTexture.offset.y - dt * 0.13) % 1;
+    this.riverBumpRoughTexture.offset.y = this.riverFlowTexture.offset.y;
     // Ondas: avanzan con la corriente algo más lentas que las vetas de espuma y derivan un poco de lado
     if (this.waterNormalTexture) {
       this.waterNormalTexture.offset.y -= dt * 0.3;

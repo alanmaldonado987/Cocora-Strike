@@ -12,6 +12,12 @@
 
 import * as THREE from 'three';
 import { createCocoraModel, markSharedCocoraResource } from './cocoraAssets.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
+import {
+  getCocoraAgedWoodRopePbr,
+  getCocoraBaharequePbr,
+  getCocoraClayRoofPbr
+} from './cocoraVisuals.js';
 import {
   HOUSE_GLASS_STYLE,
   dhCellCoords,
@@ -82,9 +88,22 @@ function fractureTemplate(type) {
       if (mi === undefined) {
         mi = materials.length;
         matIndex.set(sig, mi);
-        // Por dentro de los huecos se ve el revés de los muros: material a doble cara
+        // Por dentro de los huecos se ve el revés de los muros: material a doble cara + relieve PBR 512x512 (bahareque, teja roja, madera)
         const mat = src.clone();
         mat.side = THREE.DoubleSide;
+        if (!usesCheapMaterials() && !mat.transparent && mat.isMeshStandardMaterial) {
+          const nm = (mat.name || '').toLowerCase();
+          const c = mat.color;
+          const isRoof = /teja|roof|terracotta|ladrillo/.test(nm) || (c && c.r > 0.35 && c.r > c.g * 1.65 && c.g > c.b * 1.4);
+          const isWood = /madera|roble|cedro|wood|trim/.test(nm);
+          const pbr = isRoof ? getCocoraClayRoofPbr() : isWood ? getCocoraAgedWoodRopePbr() : getCocoraBaharequePbr();
+          if (!mat.map && (isRoof || isWood || (c && c.r > 0.78 && c.g > 0.75))) mat.map = pbr.map;
+          if (!mat.normalMap && !mat.bumpMap) {
+            mat.bumpMap = pbr.bumpRough;
+            mat.bumpScale = isRoof ? 0.14 : isWood ? 0.1 : 0.075;
+          }
+          if (!mat.roughnessMap) mat.roughnessMap = pbr.bumpRough;
+        }
         mat.shadowSide = THREE.FrontSide;
         // La plantilla vive entre mapas (_templates): al rearmar el mapa (world.clearGroup) no se libera, si no su
         // programa se soltaba y se volvía a compilar en el mapa siguiente
@@ -100,9 +119,26 @@ function fractureTemplate(type) {
           _v.fromBufferAttribute(P, i + k).applyMatrix4(o.matrixWorld);
           if (N) n.fromBufferAttribute(N, i + k).applyMatrix3(normalMat).normalize();
           else n.set(0, 1, 0);
+          let u0 = U ? U.getX(i + k) : 0;
+          let v0 = U ? U.getY(i + k) : 0;
+          if (!U) {
+            const ax = Math.abs(n.x);
+            const ay = Math.abs(n.y);
+            const az = Math.abs(n.z);
+            if (ay >= ax && ay >= az) {
+              u0 = _v.x * 0.45;
+              v0 = _v.z * 0.45;
+            } else if (ax >= az) {
+              u0 = _v.z * 0.45;
+              v0 = _v.y * 0.45;
+            } else {
+              u0 = _v.x * 0.45;
+              v0 = _v.y * 0.45;
+            }
+          }
           tri.push([
             _v.x, _v.y, _v.z, n.x, n.y, n.z,
-            U ? U.getX(i + k) : 0, U ? U.getY(i + k) : 0,
+            u0, v0,
             useColor ? C.getX(i + k) : 1, useColor ? C.getY(i + k) : 1, useColor ? C.getZ(i + k) : 1
           ]);
         }

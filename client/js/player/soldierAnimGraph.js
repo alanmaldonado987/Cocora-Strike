@@ -135,6 +135,10 @@ export function createSoldierAnimGraph(mixer, clips) {
   if (has(SOLDIER_CLIPS.vaultCar)) states[SOLDIER_NODES.vaultHood] = new ClipState(action(SOLDIER_CLIPS.vaultCar, false));
   if (has(SOLDIER_CLIPS.vaultWindow)) states[SOLDIER_NODES.vaultWindow] = new ClipState(action(SOLDIER_CLIPS.vaultWindow, false));
   if (has(SOLDIER_CLIPS.coverLow)) states[SOLDIER_NODES.coverLow] = new ClipState(action(SOLDIER_CLIPS.coverLow, true));
+  if (has(SOLDIER_CLIPS.coverWall)) states[SOLDIER_NODES.coverWall] = new ClipState(action(SOLDIER_CLIPS.coverWall, true));
+  if (has(SOLDIER_CLIPS.coverWallMirror)) states[SOLDIER_NODES.coverWallMirror] = new ClipState(action(SOLDIER_CLIPS.coverWallMirror, true));
+  const landAction = has(SOLDIER_CLIPS.land) ? action(SOLDIER_CLIPS.land, false) : null;
+  if (landAction) states[SOLDIER_NODES.land] = new ClipState(landAction);
   // Arrodillarse junto al arma emplazada (clip opcional: si no cargó, el agachado quieto hace de reposo)
   if (clips.has(SOLDIER_CLIPS.kneelDown)) states[SOLDIER_NODES.kneel] = new ClipState(action(SOLDIER_CLIPS.kneelDown, false));
   // Cuerpo a tierra (clips opcionales: si no cargaron, hace de reposo el agachado)
@@ -175,6 +179,8 @@ export function createSoldierAnimGraph(mixer, clips) {
           ? states[SOLDIER_NODES.swim]
           : choice.node === SOLDIER_NODES.kneel || choice.node === SOLDIER_NODES.prone || choice.node === SOLDIER_NODES.coverLow
             ? crouch
+            : choice.node === SOLDIER_NODES.coverWall || choice.node === SOLDIER_NODES.coverWallMirror || choice.node === SOLDIER_NODES.land
+              ? loco
             : VAULT_NODES.has(choice.node)
               ? states[SOLDIER_NODES.jump]
               : loco);
@@ -186,7 +192,9 @@ export function createSoldierAnimGraph(mixer, clips) {
       const rate = !states[choice.node] && VAULT_NODES.has(choice.node) ? 1 : Number.isFinite(choice.rate) && choice.rate >= 0 ? choice.rate : 1;
       if (state.timeScale !== rate) state.timeScale = rate;
       if (machine.currentState !== state) {
-        if (state === states[SOLDIER_NODES.idleLook]) idleLookAction.reset(); // cada vez desde el principio
+        // (cada vez desde el principio)
+        if (state === states[SOLDIER_NODES.idleLook]) idleLookAction.reset();
+        else if (landAction && state === states[SOLDIER_NODES.land]) landAction.reset();
         machine.handleEvent(state.name);
       }
     },

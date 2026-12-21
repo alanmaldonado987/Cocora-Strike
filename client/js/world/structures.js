@@ -14,6 +14,7 @@ import {
   buildExternalCocoraSignGroup
 } from '/Modelos%203D/cocoraModels.js';
 import { createCelToonMaterial, perturbGeometry } from './materials.js';
+import { buildCaveShell, buildStrataBoulder } from './caveRock.js';
 import { createEraModel } from './eventModels.js';
 import { buildFittedWindowGroup, getLoadedDoorPrototypes } from './openingsAssets.js';
 import { WindowBatcher } from './windowBatch.js';
@@ -191,27 +192,25 @@ export const structureMethods = {
         g.add(backRock);
       }
 
-      const vaultThick = cv.roofTopY - (cv.floorY + cv.clearanceH);
-      const roofBlock = new THREE.Mesh(
-        new THREE.BoxGeometry(cv.width + 3.4, vaultThick, cv.length + 2.4),
-        darkStoneMat
-      );
-      roofBlock.position.set(0, cv.clearanceH + vaultThick * 0.5, -0.3);
-      roofBlock.castShadow = true;
-      roofBlock.receiveShadow = true;
-      g.add(roofBlock);
+      // Techo interior (cara de abajo de la bóveda) y, por fuera, el peñasco entero con la boca abierta (caveRock.js)
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(cv.width + 3.4, cv.length + 2.4), darkStoneMat);
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.set(0, cv.clearanceH, -0.3);
+      g.add(ceiling);
+      const shell = new THREE.Mesh(buildCaveShell(cv), this.rockInstancedMat);
+      shell.castShadow = true;
+      shell.receiveShadow = true;
+      g.add(shell);
 
       for (const side of [-1, 1]) {
-        const archPillar = new THREE.Mesh(caveRockGeo.clone(), stoneMat);
-        archPillar.scale.set(1.6, 3.2, 1.7);
+        const archPillar = new THREE.Mesh(buildStrataBoulder(cv.x + side * 3), this.rockInstancedMat);
+        archPillar.scale.set(1.7, 3.4, 1.8);
         archPillar.position.set(side * (halfW + 0.6), 2.2, halfL + 0.6);
+        archPillar.rotation.y = side + cv.x;
         archPillar.castShadow = true;
+        archPillar.receiveShadow = true;
         g.add(archPillar);
       }
-      const archCrown = new THREE.Mesh(caveRockGeo.clone(), stoneMat);
-      archCrown.scale.set(halfW + 2.4, 2.1, 2.4);
-      archCrown.position.set(0, cv.clearanceH + 1.5, halfL + 0.4);
-      g.add(archCrown);
 
       for (const [sx, sz] of [[-1.8, -2.5], [2.1, 0.5], [-0.5, -5.2], [1.6, 3.2]]) {
         const stal = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.95, 6), stoneMat);

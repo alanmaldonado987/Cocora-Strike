@@ -444,12 +444,12 @@ export function createConsoleCommands(deps) {
       name: 'camara',
       aliases: ['cámara', 'cam', 'vista'],
       usage: 'camara',
-      help: 'Cambia entre primera y tercera persona.',
+      help: 'En el avión, alterna cabina y vista exterior (a pie el juego es en primera persona).',
       group: 'Ajustes',
       run(_args, out) {
         const mode = deps.toggleCamera();
         if (!mode) fail('Solo durante la partida.');
-        out(`Cámara: ${mode === 'first' || mode === 'cabin_first' ? 'primera' : 'tercera'} persona.`, 'ok');
+        out(mode === 'plane_exterior' ? 'Avión: vista exterior.' : mode === 'cabin_third' ? 'Avión: cabina.' : 'A pie el juego es en primera persona.', 'ok');
       }
     },
 

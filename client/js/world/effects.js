@@ -5,6 +5,10 @@
 import { WATER_LEVEL } from '/shared/mapData.js';
 import { pinnedTracerStart } from '../player/muzzleProject.js';
 
+/** Color de las trazadoras en espacio lineal: amarillo de bala (#ffd36b) y, al acertar a alguien, naranja (#ffb030). */
+const TRACER_RGB = Object.freeze([1, 0.658, 0.147]);
+const TRACER_HIT_RGB = Object.freeze([1, 0.434, 0.025]);
+
 const _pinEnd = { x: 0, y: 0, z: 0 };
 const _pinStart = { x: 0, y: 0, z: 0 };
 
@@ -40,16 +44,11 @@ export const effectMethods = {
     }
     slot.ttl = 0.08;
     slot.maxTtl = 0.08;
-    // Mismos colores de antes (#fde047 al impactar a un jugador, #bae6fd si no), en espacio lineal
-    if (hitPlayer) {
-      slot.r = 0.9823;
-      slot.g = 0.7454;
-      slot.b = 0.063;
-    } else {
-      slot.r = 0.491;
-      slot.g = 0.7913;
-      slot.b = 0.9823;
-    }
+    // Amarillo cálido de trazadora real (#ffd36b); al dar a un jugador, más naranja e intenso (#ffb030). Espacio lineal
+    const c = hitPlayer ? TRACER_HIT_RGB : TRACER_RGB;
+    slot.r = c[0];
+    slot.g = c[1];
+    slot.b = c[2];
     this.writeTracer(slot, ox, oy, oz, ex, ey, ez, 0.88);
     this.tracerLines.visible = true;
   },

@@ -50,6 +50,29 @@ html, body {
   background: radial-gradient(circle, transparent 48%, rgba(239, 68, 68, 0.65) 100%);
 }
 
+/* Poca vida (ui/hud.js, gameFeel.lowHealthAmount): viñeta roja que late; --lh es cuánto (0..1) y --lh-beat el ritmo */
+#low-health-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+  opacity: 0;
+  transition: opacity 0.5s ease-out;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(120, 0, 0, 0.35) 78%, rgba(90, 0, 0, 0.7) 100%);
+  will-change: transform, opacity;
+}
+#low-health-vignette.on {
+  opacity: calc(0.45 + var(--lh, 0) * 0.55);
+  animation: lh-beat var(--lh-beat, 0.85s) ease-out infinite;
+}
+/* Latido doble: el borde rojo se cierra hacia el centro y se abre (solo escala: barato para la GPU) */
+@keyframes lh-beat {
+  0%, 100% { transform: scale(1.1); }
+  12% { transform: scale(1); }
+  24% { transform: scale(1.07); }
+  34% { transform: scale(1.02); }
+}
+
 #storm-vignette {
   position: fixed;
   inset: 0;
@@ -890,6 +913,44 @@ kbd {
 }
 .hitmarker::before { transform: translate(-50%, -50%) rotate(45deg); }
 .hitmarker::after { transform: translate(-50%, -50%) rotate(-45deg); }
+/* Entra grande y se asienta (pop), y se desvanece en vez de apagarse de golpe (ui/hud.js showHitmarker) */
+.hitmarker.hm-anim { animation: hm-pop var(--hm-ms, 220ms) ease-out forwards; }
+@keyframes hm-pop {
+  0% { transform: scale(1.35); opacity: 1; }
+  25% { transform: scale(1); opacity: 1; }
+  60% { opacity: 1; }
+  100% { transform: scale(0.96); opacity: 0; }
+}
+/* Aviso junto a la cruz: «RECARGA» (ámbar) o «SIN MUNICIÓN» (rojo) */
+.ammo-prompt {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 34px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #fbbf24;
+  text-shadow: 0 0 4px #000, 0 1px 2px #000;
+  pointer-events: none;
+  animation: ammo-blink 0.9s ease-in-out infinite;
+}
+.ammo-prompt.empty { color: #ff4d4d; }
+@keyframes ammo-blink { 50% { opacity: 0.45; } }
+/* Contador del cargador: ámbar con poca munición, rojo parpadeante casi vacío */
+#ammo-current.ammo-low { color: #fbbf24; }
+#ammo-current.ammo-critical { color: #ff4d4d; animation: ammo-blink 0.6s ease-in-out infinite; }
+
+/* Golpe que gasta el chaleco o el escudo: gris azulado */
+.hitmarker.armor::before, .hitmarker.armor::after { background: #9db8d9; }
+/* Baja (o abatido): roja, más larga y gruesa */
+.hitmarker.kill::before, .hitmarker.kill::after {
+  background: #ff3b3b;
+  width: 24px;
+  height: 3px;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+}
 
 .status-toast {
   position: absolute;

@@ -37,7 +37,9 @@ import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
-import { droneDownType } from './audio/sfxRegistry.js';
+import { droneDownType, impactMaterial } from './audio/sfxRegistry.js';
+import { createOwnShotLedger } from './audio/ownShotLedger.js';
+import { HIT_STOP_MS, lowHealthAmount, heartbeatBpm } from './player/gameFeel.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
@@ -228,6 +230,8 @@ applyPostFx();
 onSettingsChange(applyPostFx);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
+/** Disparos propios que ya sonaron en el cliente y cuyo eco del servidor no debe repetirlos */
+const ownShotLedger = createOwnShotLedger();
 // Villancicos alrededor del árbol de Navidad gigante de la Plaza de Salento (map.christmasTree)
 const christmasMusic = new ChristmasMusic(audio);
 // La música del lobby se intenta encender ya al cargar (y el tema se descarga mientras tanto). Si el navegador lo
@@ -985,7 +989,7 @@ const decals = createDecals(scene, () => currentMap, () => localPlayer);
 // Huellas en la arena de los otros jugadores y bots (con sus posiciones interpoladas)
 const remoteFootprints = createRemoteFootprints(decals);
 // Vainas que caen y humo del cañón al disparar
-const gunFx = createGunFx(scene, () => currentMap, () => localPlayer);
+const gunFx = createGunFx(scene, () => currentMap, () => localPlayer, { addLightAnchor: world.addLightAnchor.bind(world) });
 world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
 const _remoteMuzzle = new THREE.Vector3();
 const _selfMuzzle = new THREE.Vector3();
@@ -1903,19 +1907,20 @@ const net = new NetworkManager(scene, {
       }
     }
     if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
-    world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
-    // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
-    if (data.weapon !== 'fists' && data.endPoint) {
-      gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer));
-      if (Array.isArray(data.extraEnds)) for (const end of data.extraEnds) gunFx.emitImpact(end, data.origin, false);
-    }
+    // El machete no dispara: sin trazadora (se veía como una línea en el centro de la pantalla al golpear)
+    if (data.weapon !== 'fists') world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
     // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan. Y su sonido
     // según el material (o carne si dio en alguien), y el chasquido de la bala si pasó cerca del oyente
     const hole = data.weapon !== 'fists' && data.endPoint && !data.hitPlayer ? decals.addBulletHole(data.origin, data.endPoint) : null;
+    // Impacto: polvo, astillas y chispas del material de la superficie, o sangre si dio en alguien
+    if (data.weapon !== 'fists' && data.endPoint) {
+      gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer), hole ? impactMaterial(hole) : null);
+    }
     if (data.endPoint && (hole || data.hitPlayer)) audio.playBulletImpact?.(data.weapon, data.endPoint, data.hitPlayer ? { flesh: true } : hole);
     if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {
       for (const end of data.extraEnds) {
         const h = decals.addBulletHole(data.origin, end);
+        gunFx.emitImpact(end, data.origin, false, h ? impactMaterial(h) : null);
         if (h) audio.playBulletImpact?.(data.weapon, end, h);
       }
     }
@@ -1927,7 +1932,12 @@ const net = new NetworkManager(scene, {
       data.origin.z - localPlayer.z
     );
     const isSelf = data.shooterId === net.selfId;
-    audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
+    // El propio ya sonó en el fotograma del clic (localPlayer.onShotFx): su eco no lo repite
+    if (!isSelf || !ownShotLedger.consume(data.weapon, performance.now())) {
+      audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
+    }
+    // Tiroteo cerca: el ambiente baja para que manden los disparos
+    if (!isSelf && dist < 45 && !data.suppressed) audio.duckAmbience?.(1 - dist / 60);
     // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
     if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
       const shooter = net.remotePlayers.get(data.shooterId);
@@ -1935,7 +1945,7 @@ const net = new NetworkManager(scene, {
       if (_remoteFwd.lengthSq() > 1e-4) {
         _remoteMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
         if (shooter?.avatar?.getMuzzleWorldPosition) shooter.avatar.getMuzzleWorldPosition(_remoteMuzzle, _remoteMuzzle, true);
-        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd });
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd, suppressed: Boolean(data.suppressed) });
       }
     }
 
@@ -1948,8 +1958,18 @@ const net = new NetworkManager(scene, {
   onPlayerDamaged(data) {
     if (data.attackerId === net.selfId && data.targetId !== net.selfId) {
       damageLog.addDealt(data, lastSnapshotPlayers?.[data.targetId]?.hp, performance.now());
+      // Baja (o abatido): marca roja y su propio golpe; chaleco o escudo: marca gris azulada
+      const lethal = (data.hp ?? 1) <= 0;
+      // Golpe cuerpo a cuerpo que acierta: el arma en pantalla se congela un instante y la vista da un tirón
+      if (data.source === 'fists') {
+        localPlayer.hitStopUntil = performance.now() + HIT_STOP_MS;
+        localPlayer.addCameraTrauma?.(0.28);
+      }
+      const armorOnly = !lethal && (data.armorDamage || 0) + (data.shieldDamage || 0) > (data.damage || 0);
       audio.playHitmarker(data.isHeadshot);
-      hud.showHitmarker(data.isHeadshot);
+      if (lethal) audio.playKillConfirm?.(data.isHeadshot);
+      else if (data.armorDamage > 0 && data.armor === 0) audio.playArmorBreak?.();
+      hud.showHitmarker(lethal ? 'kill' : data.isHeadshot ? 'head' : armorOnly ? 'armor' : 'body');
       hud.spawnFloatingDamage(data.hitPoint, data.damage, data.isHeadshot, data.armorDamage || 0, data.shieldDamage || 0);
       if (data.shieldDamage) audio.playShieldHit?.(data.shieldBroken);
       hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
@@ -1970,9 +1990,11 @@ const net = new NetworkManager(scene, {
         hud.flashDamage('rgba(220, 38, 38, 0.78)');
         hud.showToast(`¡Impacto por caída! (-${data.damage} HP)`, 'triangle-alert');
       } else {
-        audio.playDamage();
+        audio.playDamage(data.damage);
         hud.flashDamage('rgba(239, 68, 68, 0.65)');
         if (data.from) damageIndicator.add(data.from, data.damage, data.attackerId, performance.now());
+        // Golpe de cámara: se ladea hacia el lado contrario al tirador y tiembla según el daño (no mueve la puntería)
+        if (data.damage > 0 && data.source !== 'explosion') localPlayer.applyHitPunch?.(data.damage, data.from || null);
       }
     }
   },
@@ -2214,6 +2236,9 @@ const net = new NetworkManager(scene, {
     if (data.kind !== 'smoke' && dist < data.r * 5) {
       const k = 1 - dist / (data.r * 5);
       localPlayer.triggerCameraShake(Math.min(0.6, 0.08 + k * 0.5), 0.3 + k * 0.4);
+      // Cerca: el ambiente baja y, muy cerca, pitido y mezcla apagada (la aturdidora ya lo hace en onStunned)
+      audio.duckAmbience?.(Math.min(1, 0.4 + k));
+      if (k > 0.45 && data.kind !== 'fire' && data.kind !== 'stun' && localPlayer.alive) audio.playEarRing?.((k - 0.45) / 0.55);
     }
   },
 
@@ -2251,6 +2276,7 @@ const net = new NetworkManager(scene, {
   onStunned(data) {
     hud.flashStun?.(data.ms) ?? hud.flashDamage('rgba(255, 255, 255, 0.95)');
     audio.playStunRing?.(data.ms);
+    audio.muffleMix?.(Math.max(1, (data.ms || 3000) / 1000), 700);
   },
 
   onReloadComplete(data) {
@@ -2921,7 +2947,13 @@ window.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   openLobbyEmotes();
 });
-localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
+localPlayer.onShotFx = (shot) => {
+  gunFx.emitShot(shot);
+  // Sonido del disparo propio sin esperar al servidor (un RTT tarde se sentía blando); el eco ya no lo repite
+  audio.playShot(shot.weapon, 0, null, Boolean(shot.suppressed));
+  ownShotLedger.note(shot.weapon, performance.now());
+  audio.duckAmbience?.(shot.suppressed ? 0.3 : 0.7);
+};
 localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
@@ -3456,9 +3488,20 @@ function updateVehicleAudio(dt, inGame) {
   audio.pruneVehicleEngines?.();
 }
 
+/** Siguiente latido con poca vida (performance.now), 0 = sin latido */
+let nextHeartbeatAt = 0;
 function updateGameAudio(dt) {
   const inGame = localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY;
   updateVehicleAudio(dt, inGame);
+  // Eco del disparo propio: sala larga en interiores, seco en campo abierto (camera.js measureEnclosure)
+  audio.setEnclosure?.(inGame ? localPlayer.enclosure || 0 : 0);
+  // Poca vida: latido, más rápido y fuerte cuanto menos queda (gameFeel.js; la viñeta la pone ui/hud.js)
+  const lowHp = inGame && localPlayer.alive && !localPlayer.downed ? lowHealthAmount(localPlayer.hp, localPlayer.maxHp || 100) : 0;
+  if (lowHp <= 0) nextHeartbeatAt = 0;
+  else if (performance.now() >= nextHeartbeatAt) {
+    audio.playHeartbeat?.(lowHp);
+    nextHeartbeatAt = performance.now() + 60000 / heartbeatBpm(lowHp);
+  }
   christmasMusic.update(inGame, world.mapData?.christmasTree);
   // Cañonazos: mientras el avión dispara, un impacto cada ~0,6 s en su punto de mira
   if (inGame && world.aircraftFiring && planeState?.active !== false) {

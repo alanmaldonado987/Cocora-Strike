@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { SoundEngine } from '../client/js/audio/audio.js';
 import { compressorMakeupGain } from '../client/js/audio/shotMix.js';
 import {
-  EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SPEED_OF_SOUND, casingDelaySec, reloadEvents, engineLoopMix
+  EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SPEED_OF_SOUND, reloadEvents, engineLoopMix
 } from '../client/js/audio/sfxRegistry.js';
 import { healCues } from '../client/js/player/healTimeline.js';
 import { HEAL_HEAR_M } from '../client/js/audio/sfxRegistry.js';
@@ -193,19 +193,15 @@ test('pasada de bala: chasquido si pasa cerca del oyente (supersónica), zumbido
   assert.equal(src(ctx, 'flyby_crack').length, 1);
 });
 
-test('disparo propio: la vaina cae después (blanda en pasto) y una sola por ráfaga muy seguida; bombeo de la escopeta', () => {
+test('disparo propio: sin vaina cayendo al suelo; bombeo de la escopeta', () => {
   const { engine, ctx } = engineWith(['shot_pistol_own', 'casing_small', 'casing_small_soft', 'shot_shotgun_own', 'shot_shotgun', 'mech_shotgun_pump', 'casing_shell_soft']);
   engine.playShot('pistol', 0, null);
-  const c = src(ctx, 'casing_small_soft');
-  assert.equal(c.length, 1, 'sin pasos todavía: pasto');
-  assert.ok(Math.abs(c[0].startedAt - (1 + casingDelaySec('pistol'))) < 0.06);
-  engine.playShot('pistol', 0, null);
-  assert.equal(src(ctx, 'casing_small_soft').length, 1, 'mismo instante: una sola');
   engine.playFootstep('stone', false);
   ctx.currentTime = 1.5;
   engine.playShot('pistol', 0, null);
-  assert.equal(src(ctx, 'casing_small').length, 1, 'sobre piedra tintinea');
+  assert.equal(src(ctx, 'casing_small_soft').length + src(ctx, 'casing_small').length, 0, 'ni en pasto ni en piedra');
   engine.playShot('shotgun', 0, null);
+  assert.equal(src(ctx, 'casing_shell_soft').length, 0);
   const pump = src(ctx, 'mech_shotgun_pump');
   assert.equal(pump.length, 1);
   assert.ok(Math.abs(pump[0].startedAt - 1.77) < 1e-6);

@@ -13,7 +13,7 @@ import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVar
 import { measureWeapon } from '../player/weaponAnchors.js';
 import { withTempBoundsTrees } from './raycastAccel.js';
 import { setIronSightsFolded } from '../player/ironSights.js';
-import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
+import { opticSeat, seatBase, createOpticMount, scaleOpticForWeapon } from '../player/opticMount.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
 import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
@@ -159,6 +159,7 @@ export function mountLootAttachments(model, slot, modelKey, item) {
         if (o.userData?.isReticle) o.visible = false;
       });
       obj.scale.setScalar(k);
+      scaleOpticForWeapon(obj, slot, spec.id); // del mismo tamaño que en mano (opticMount.OPTIC_SCALE)
       // Asiento como en mano (opticMount.js, tarea 7): la M249 sobre el riel de su asa y el AK-47 y la escopeta con su
       // montura, sin hundirse ni flotar sobre el lomo real del arma; el resto, en el riel medido como siempre
       // (los asientos van por variante de nuestro modelo: sin variante, la de la ranura; nunca los de los packs)

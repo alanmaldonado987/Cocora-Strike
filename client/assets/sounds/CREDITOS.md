@@ -23,7 +23,7 @@ colas, motores, rotor). Las fuentes nuevas de `sfx/` son todas CC0: no hay atrib
 | Pasos en pasto y piedra (`sfx/steps/step_grass_*`, `sfx/steps/step_stone_*`; la bota de los pasos en chapa `step_metal_*`; impactos en tierra y piedra) | [Fantozzi's Footsteps (Grass/Sand & Stone)](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi (subido por qubodup) | CC0 |
 | Pasos en madera, piedra, hojas, grava y barro (`sfx/steps/`) | [Different steps on wood, stone, leaves, gravel and mud](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) | TinyWorlds | CC0 |
 | Puertas que abren y cierran (`doors/door_open_*`, `doors/door_close_*`) | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |
-| Puertas, ropa, recogida, pisadas y clics (`doors/`, `ui/`, ropa y curación `sfx/heal/heal_cloth_*`, `sfx/steps/step_sand_*`, clic del detonador) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
+| Puertas, ropa, recogida, pisadas y clics (`doors/`, `ui/`, clic del detonador; antes también `heal_cloth_*` y `step_sand_*`, hoy de Sonniss) | [50 RPG sound effects](https://opengameart.org/content/50-rpg-sound-effects) | Kenney | CC0 |
 | Ventana rota (`glass/glass_break_1.wav`; vidrio de los impactos `sfx/impacts/imp_glass_*`, del choque y de la chatarra del vehículo) | [Glass Burst](https://bigsoundbank.com/glass-burst-s0148.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Pitido de aturdimiento (`player/tinnitus.wav`, recorte de 4 s) | [Tinnitus](https://bigsoundbank.com/tinnitus-s1388.html) | Joseph Sardin (BigSoundBank) | CC0 |
 | Grito de dolor (`player/hurt_5.wav`) | [Cry of Pain](https://bigsoundbank.com/cry-of-pain-s2361.html) | Joseph Sardin (BigSoundBank) | CC0 |
@@ -37,14 +37,51 @@ colas, motores, rotor). Las fuentes nuevas de `sfx/` son todas CC0: no hay atrib
 | Madera rota y rebotes de metal (`doors/door_break_*`, `explosives/grenade_bounce_*`; impactos en madera y metal, choque y chatarra en `sfx/`) | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
 | Madera rota y resorte de la anilla (`doors/door_break_*`, anilla de la granada `sfx/explosives/pin_pull_*`) | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |
 | Pasos mojados y en madera, aire, siseo de humo (`sfx/steps/`, impactos en agua, `explosives/`) | [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2) | rubberduck | CC0 |
-| Recarga de pistola (piezas de la recarga de pistola `sfx/reload/rl_pistol_*`) | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol | CC0 |
-| Recarga de fusil, subfusil y bombeo de escopeta (piezas de las recargas y bombeo `sfx/reload/`) | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) | SpringySpringo | CC0 |
+| Recarga de pistola (antes `sfx/reload/rl_pistol_*`, hoy de Snake; el archivo sigue en git, commit 74c720a) | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) | zer0_sol | CC0 |
+| Recarga de subfusil (`sfx/reload/rl_smg_*`; fusil y bombeo hoy de Snake) | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) | SpringySpringo | CC0 |
 | Lanzacohetes (motor del cohete en `sfx/launch/launch_rocket_1.flac` y `launch_javelin_1.flac`) | [Missile sound](https://opengameart.org/content/missile-sound) | OpenGameArt | CC0 |
 | Fuego del molotov y crepitar en bucle (`explosives/fire_burst_1.wav`, `ambient/fire_loop.flac`) | [Fire Crackling](https://opengameart.org/content/fire-crackling) | AntumDeluge | CC0 |
 | Viento de caída libre (`ambient/wind_loop.flac`) | [wind whoosh loop](https://opengameart.org/content/wind-whoosh-loop) | SketchMan3 | CC0 |
 | Rugidos de oso y jaguar (`animals/`) | [80 CC0 creature SFX](https://opengameart.org/content/80-cc0-creature-sfx) | rubberduck | CC0 |
 | Música del lobby (`music/epic_boss_battle.ogg`, convertida de WAV a OGG) | [Boss Battle Music](https://opengameart.org/content/boss-battle-music) | Juhani Junkala | CC0 |
 | Motor del avión (`plane/prop_loop.flac`) | [Airplane Prop Loop](https://opengameart.org/content/airplane-prop-loop) | jakobthiesen | **CC-BY 3.0** |
+
+## Snake's Authentic Gun Sounds 1 y 2 (uso comercial libre, sin atribución obligatoria)
+
+Paquetes de [F8 Studios](https://f8studios.itch.io/) en itch.io: [Snake's Authentic Gun Sounds](https://f8studios.itch.io/snakes-authentic-gun-sounds) y [Snake's SECOND Authentic Gun Sounds](https://f8studios.itch.io/snakes-second-authentic-gun-sounds). Gratis ("pon tu precio"). La página dice: "All sounds can be used commercially, and credit is not needed". Los originales (WAV, 44,1 kHz estéreo) van fuera del repo, en `~/Downloads/sonidos-snake` (`LIBRARIES.snake`, o la variable `SNAKE_SOUNDS_DIR`). En el repo solo van los recortes procesados.
+
+| Uso en el juego | Toma de Snake |
+|---|---|
+| Pistola: disparo cercano, propio y cola (`shots/pistol_*`) | 9mm Single, Double Tap y Slow Burst (de las ráfagas, el último tiro) |
+| Subfusil: disparo cercano, propio y cola (`shots/smg_*`) | 9mm Spray y Burst (el último tiro), y Spray Isolated |
+| Pistola y subfusil con silenciador (`shots/pistol_sup_*`, `smg_sup_*`) | 9mm Isolated (Single, Double Tap, Spray, Burst, Slow Burst), con la corredera de "9mm Pistol Slide Release" y el cerrojo de "AR Bolt Release" |
+| M4A1 | 556 Single, Double Tap y Burst |
+| AK-47 | 762x39 Single, Double Tap y Burst |
+| Escopeta | 20 Gauge Single y Double Tap, más graves |
+| Francotirador | 762x54r Single y 308 Single, más graves |
+| M60 | 308 Burst, Slow Burst y Double Tap |
+| M2 .50 | 308 y 762x54r, mucho más graves |
+| Recargas (`sfx/reload/rl_pistol_*`, `rl_ar_*`, `rl_ak_*`, `rl_sniper_*`, `rl_revolver_*`, `rl_shell_insert`), bombeo (`mech_shotgun_pump`), cerrojo (`mech_sniper_bolt`) y gatillo vacío (`dry_fire`) | 9mm Pistol Reload, Slide Release y Dry Fire; AR Reload, Charging Handle; AK Reload, Rack; 308 Magazine y Bolt Cycle; Pump Reload y Shell Load; 44 Magnum Open, Eject, Single Load y Close Cylinder |
+
+Las tomas lejanas sin silenciador (`_far_N`) y el revólver siguen saliendo de la FFSL. Solo la pistola y el subfusil tienen tomas con silenciador (tabla de abajo): Snake solo grabó de cerca y no trae disparo de revólver.
+
+## Sonniss #GameAudioGDC 2019 (licencia propia de Sonniss, sin atribución obligatoria)
+
+Grabaciones del paquete gratuito Sonniss #GameAudioGDC 2019. Su licencia permite usarlas en juegos personales y
+comerciales sin atribución, editarlas y distribuirlas dentro del proyecto. No se pueden vender sueltas ni reclamar su
+autoría. Aquí solo entran los recortes procesados por `tools/build_sfx.mjs`. Los originales se guardan fuera del repo,
+en `~/Downloads/sonidos-sonniss-gdc/2019` (variable `SONNISS19_DIR`, biblioteca `sonniss19` de
+`tools/sound/weaponSources.mjs`). Se bajaron del espejo público que enlaza sonniss.com
+(`ftpmirror.your.org/pub/misc/sonniss2019`), solo los archivos usados.
+
+| Uso en el juego | Biblioteca (autor) |
+|---|---|
+| Pasos en tierra y grava, al caminar y al correr (`sfx/steps/step_sand_*`, `step_sand_run_*`); tierra bajo los pasos de pasto al correr (`step_grass_run_*`) | PMSFX - STEPS Dirt & Gravel (PMSFX) |
+| Botas trotando en chapa (`sfx/steps/step_metal_run_*`) | Ultimate Footstep Collection (Studio 23) |
+| Caída del cuerpo en tierra, concreto, madera y metal (`sfx/body/body_fall_*`) | Bodyfall (Red Libraries) |
+| Tajo del arma blanca (`sfx/melee/melee_swing_*`) y golpe del puño contra el cuerpo (`melee_hit_*`) | Melee (Rock The Speakerbox) |
+| Hoja que entra en el cuerpo (`sfx/melee/melee_hit_*`) y bala que entra en el cuerpo propio (`sfx/melee/hit_body_*`) | Gore (Sound Spark LLC) |
+| Ropa y equipo: manos, vendas, recarga y roce al correr y al caer (`sfx/heal/heal_cloth_*` y capas de los pasos de carrera y las caídas) | Bag Foley (Borg Sound) |
 
 ## Atribución obligatoria (CC-BY 3.0)
 

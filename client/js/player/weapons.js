@@ -41,9 +41,11 @@ import {
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
 import { shotSpread } from '/shared/spread.js';
-import { planReload } from '/shared/reloadPlan.js';
+import { planReload, MAG_RELOAD_PHASES } from '/shared/reloadPlan.js';
 import { claimShotVisual, muzzleSmokeOrigin } from './muzzleProject.js';
 import { coverEyeFor } from './coverPose.js';
+import { bufferedTrigger, clearTriggerBuffer } from './triggerBuffer.js';
+import { lowAmmoTickRounds, reloadPulses } from './gameFeel.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
@@ -73,6 +75,7 @@ const _fxUp = new THREE.Vector3();
  */
 const _fxShot = {
   weapon: '',
+  suppressed: false,
   muzzle: _fxMuzzle,
   forward: _fireCamDir,
   casingDelay: /** @type {number | null} */ (null),
@@ -138,6 +141,8 @@ const _lockDir = new THREE.Vector3();
 const _deployCamDir = new THREE.Vector3();
 /** Aviso "mantén el clic derecho" como mucho cada tantos ms. */
 const DEPLOY_HINT_MS = 2500;
+/** Entre dos clics de gatillo en vacío (ms). */
+const DRY_FIRE_GAP_MS = 280;
 
 let _shotPayloadCursor = 0;
 
@@ -313,6 +318,7 @@ export const weaponMethods = {
     this.flushPendingThrow?.(); // un lanzamiento a medio gesto sale antes que el cambio (grenadeThrow.js)
     this.equipped = weaponId;
     this.audio?.playSelect?.();
+    clearTriggerBuffer(this.triggerBuffer);
     this.reloading = false;
     this.audio?.cancelReload?.(); // la recarga que sonaba se corta con el cambio
     this.fireCadenceState.burstActive = false;
@@ -339,10 +345,21 @@ export const weaponMethods = {
     this.reloadDuration = plan.durationMs;
     this.reloadPlan = plan;
     this.reloadWeapon = this.equipped;
+    // Pulsos de la vista al meter el cargador, soltar el cerrojo o cada cartucho (gameFeel.js)
+    this.reloadPulseList = reloadPulses(plan, MAG_RELOAD_PHASES[plan.kind] || MAG_RELOAD_PHASES.legacy);
+    this.reloadPulseNext = 0;
     // Revólver: los casquillos gastados caen juntos al abrir el tambor y expulsarlos
     this.casingDropPending = plan.kind === 'revolver' ? wSpec.magSize - wState.mag : 0;
     this.audio.playReload(this.equipped, plan);
     this.onReloadRequest?.();
+  },
+
+  /** Gatillo en vacío: el clic del percutor (como mucho uno cada DRY_FIRE_GAP_MS, que las automáticas no lo repitan). */
+  playDryFire() {
+    const now = performance.now();
+    if (now - (this.lastDryFireAt || 0) < DRY_FIRE_GAP_MS) return;
+    this.lastDryFireAt = now;
+    this.audio?.playDryFire?.();
   },
 
   /** Casquillos del revólver al suelo cuando la mano los expulsa (boca arriba, ~1/3 de la recarga). */
@@ -386,6 +403,12 @@ export const weaponMethods = {
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     if (this.casingDropPending > 0) this.dropRevolverCasings();
+    if (this.reloading && this.reloadPulseList?.length && this.viewMode === 'first') {
+      const prog = this.reloadProgressNow();
+      while (this.reloadPulseNext < this.reloadPulseList.length && prog >= this.reloadPulseList[this.reloadPulseNext].at) {
+        this.addCameraTrauma?.(this.reloadPulseList[this.reloadPulseNext++].trauma);
+      }
+    }
     // Escopeta cargando cartucho a cartucho: el gatillo la interrumpe en cuanto hay alguno dentro (el servidor hace
     // lo mismo al recibir el disparo)
     if (
@@ -465,14 +488,17 @@ export const weaponMethods = {
     }
 
     const fireIntervalSec = Math.max(0.03, (wSpec.fireRateMs || 200) / 1000);
+    // Semiautomáticas: el clic dado justo antes de que el arma esté lista sale en cuanto lo esté (triggerBuffer.js)
+    const trigger = wSpec.auto ? pressed : bufferedTrigger((this.triggerBuffer ??= { until: 0 }), performance.now(), pressed, this.fireCadenceState.cooldownSec || 0);
     const shots = stepFireAccumulator(
       this.fireCadenceState,
       dt,
       this.mouseDownLeft,
-      pressed,
+      trigger,
       fireIntervalSec,
       Boolean(wSpec.auto)
     );
+    if (shots > 0) clearTriggerBuffer(this.triggerBuffer);
 
     for (let s = 0; s < shots; s++) {
       if (!this.executeSinglePostCameraShot(mapData, wSpec, wState)) {
@@ -496,6 +522,7 @@ export const weaponMethods = {
       this.audio?.playThrow?.({ pin: !(this.grenadeCookFuseMs > 0), type }); // el seguro ya sonó al cocinar
     } else if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
+        this.playDryFire();
         this.tryReload();
         return false;
       }
@@ -590,6 +617,11 @@ export const weaponMethods = {
     const suppressed = this.isSuppressorActive();
     this.avatar?.triggerFireEffect(suppressed);
     this.fpRig.triggerFire(this.equipped, suppressed);
+    // Sacudida pequeña según el arma (gameFeel.js); emplazada, el trípode ya sacude a su manera
+    if (!mounted) this.addFireShake?.(this.equipped, Boolean(this.aimingZoom));
+    // Últimas balas del cargador: un clic mecánico sobre el disparo avisa sin mirar el contador
+    const tick = lowAmmoTickRounds(wSpec.magSize);
+    if (tick && wState.mag > 0 && wState.mag <= tick && !wSpec.throwable) this.audio?.playLowAmmoTick?.(wState.mag / tick);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
       let casingDelay = null;
       _fxShot.smoke = null;
@@ -630,6 +662,7 @@ export const weaponMethods = {
       }
       // view: en primera persona la vaina demorada sale de la ventana de expulsión de ese momento (sigue a la cámara)
       _fxShot.weapon = this.equipped;
+      _fxShot.suppressed = suppressed;
       _fxShot.casingDelay = casingDelay;
       _fxShot.view = this.viewMode === 'first' && !mounted ? this.camera : null;
       this.onShotFx(_fxShot);
@@ -765,6 +798,7 @@ export const weaponMethods = {
     }
     if (this.reloading || now < (this.deployNextShotAt || 0)) return;
     if (wState.mag <= 0) {
+      this.playDryFire();
       this.tryReload();
       return;
     }

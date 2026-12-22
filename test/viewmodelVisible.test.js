@@ -178,8 +178,10 @@ test('vigilante de la vista: un pack listo que no dibuja nada -> el arma de siem
 test('vigilante de la vista: NaN en el arma -> resortes a cero y se ve otra vez', async () => {
   const rig = await readyRig({ compileMs: 5 });
   const warns = await withWarns(async () => {
-    rig.recoilZ = NaN;
-    rig.recoilPitch = NaN;
+    // El retroceso vive en sus resortes (gameFeel.stepBounce): recoilZ/recoilPitch se reescriben desde ellos
+    rig.ensureRecoilSprings();
+    rig._rcZ.x = NaN;
+    rig._rcP.x = NaN;
     await frames(rig, 1600);
   });
   assert.ok(warns.some((w) => /vigilante: NaN en el arma/.test(w)), warns.join('\n'));

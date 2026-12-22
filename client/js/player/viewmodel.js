@@ -18,7 +18,7 @@ import { hipPose, hipRotation, FP_HIP_POSE, packReloadPose } from './viewmodelPo
 /** Postura de la recarga del pack de este fotograma (viewmodelPose.packReloadPose). */
 const _fpReloadPose = [0, 0, 0, 0, 0, 0];
 import { adsRecoil, adsNearPlane } from './adsView.js';
-import { opticSeat, seatBase, createOpticMount } from './opticMount.js';
+import { opticSeat, seatBase, createOpticMount, scaleOpticForWeapon } from './opticMount.js';
 import { disposeOpticModel, opticParts } from './opticModels.js';
 import { setIronSightsFolded, GRENADE_PIN_NAME } from './ironSights.js';
 import { createSuppressorModel, measureBoreFront } from './suppressorModel.js';
@@ -33,6 +33,8 @@ import {
   spareToEvict, retryDue, buildStuck
 } from './fpPackQueue.js';
 import { meleeFor } from './fpMelee.js';
+import { VIEW_RECOIL, STRAFE_TILT, stepBounce, viewmodelFov, viewmodelShift, VIEWMODEL_PACK_SIZE } from './gameFeel.js';
+import { getSettings } from '../core/settings.js';
 import { loadFpArms, usesPackArms, PACK_ARMS_VIEW, handRelFor, throwableView } from './fpArms.js';
 import {
   sampleBoxReload, createBoxSample, boxReloadPhases, settleBoxSample, BOX_POINTS, COVER_OPEN_RAD, sampleRocketReload, sampleTubeReload, createRocketSample,
@@ -148,6 +150,7 @@ const _fpPinOff = new THREE.Vector3();
 const FP_OMEGA = { ads: 17, sprint: 12, slide: 14, equip: 13, reload: 14 };
 /** Campo de visión vertical (°) de la cámara del arma; los packs animados traen el suyo (fpPackRig.js). */
 const FP_FOV = 60;
+const _fpSizeShift = { x: 0, y: 0 };
 /** Pack que llega con el viewmodel de siempre en pantalla (tras un fallo): este baja hasta aquí y sube el del pack. */
 const PACK_SWAP_AT = 0.06;
 /** Cede el hilo hasta un momento libre entre fotogramas (construcciones de fondo y precarga de packs). */
@@ -176,6 +179,12 @@ const PACK_RETRY_MS = 4000;
 const FP_BUILD_CHECK_GAP_MS = 2000;
 const PACK_RETRY_MAX_MS = 60000;
 const _fpPackHipRot = [0, 0, 0];
+/**
+ * Agarre táctico con silenciador, en cadera: alabeo (rad, positivo = arriba del arma hacia la izquierda) y cuánto suben
+ * las manos (m).
+ */
+export const SUPPRESSED_CANT = Object.freeze({ pistol: 0.3 });
+export const SUPPRESSED_LIFT = Object.freeze({ pistol: 0.03 });
 /** Postura de carrera [x, y, z, cabeceo, guiñada, alabeo] a carrera plena (armas del juego; los packs traen la suya). */
 const FP_SPRINT_POSE = Object.freeze([-0.07, -0.04, 0.05, 0, 0.45, 0.22]);
 
@@ -380,6 +389,15 @@ export class FirstPersonWeaponRig {
     this.bobTime = 0;
     this.recoilZ = 0;
     this.recoilPitch = 0;
+    // Retroceso con rebote (gameFeel.stepBounce): hacia atrás, hacia arriba, ladeo y de lado. recoilZ / recoilPitch
+    // copian su valor cada fotograma (los leen la corredera y adsRecoil)
+    this._rcZ = { x: 0, v: 0 };
+    this._rcP = { x: 0, v: 0 };
+    this._rcR = { x: 0, v: 0 };
+    this._rcX = { x: 0, v: 0 };
+    // Arma que se queda atrás: ladeo al moverse de lado y altura al subir, caer o aterrizar (resortes)
+    this._tiltS = { value: 0, vel: 0 };
+    this._liftS = { value: 0, vel: 0 };
     // Plano cercano al apuntar (updateNearPlane): el de la mira, el punto de la mira que sigue al arma y su distancia al
     // ojo en reposo apuntando (los pone update; render puede llegar antes)
     this._nearAds = FP_NEAR;
@@ -1078,7 +1096,7 @@ export class FirstPersonWeaponRig {
       this.ensureAspect(this._renderer);
       if (!(cam.aspect > 0)) cam.aspect = 16 / 9;
     }
-    if (!(cam.fov > 0 && cam.fov < 180)) cam.fov = this.activePack ? this.activePack.fov : FP_FOV;
+    if (!(cam.fov > 0 && cam.fov < 180)) cam.fov = this.heldFov();
     if (!(cam.near > 0)) cam.near = FP_NEAR;
     cam.updateProjectionMatrix();
     if (!finiteMatrix(this.pivot.matrixWorld)) {
@@ -1086,6 +1104,9 @@ export class FirstPersonWeaponRig {
       this._equipS.value = 1;
       this._equipS.vel = 0;
       this.swayX = this.swayY = this.recoilZ = this.recoilPitch = this.bobTime = 0;
+      this.ensureRecoilSprings();
+      this._rcZ.x = this._rcZ.v = this._rcP.x = this._rcP.v = this._rcR.x = this._rcR.v = this._rcX.x = this._rcX.v = 0;
+      this._tiltS.value = this._tiltS.vel = this._liftS.value = this._liftS.vel = 0;
       this.pivot.position.set(0, 0, 0);
       this.pivot.rotation.set(0, 0, 0);
       this.pivot.updateMatrixWorld(true);
@@ -1249,11 +1270,20 @@ export class FirstPersonWeaponRig {
       const holder = this.models[rig.slot];
       if (holder) holder.visible = false;
     }
-    const fov = rig ? rig.fov : FP_FOV;
+    const fov = this.heldFov();
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /**
+   * Campo de visión de la cámara del arma en mano: el del encuadre (pack o FP_FOV) abierto según el ajuste "Tamaño del
+   * arma en pantalla", y el del encuadre al apuntar del todo (gameFeel.viewmodelFov).
+   */
+  heldFov() {
+    const pack = this.activePack;
+    return viewmodelFov(pack ? pack.fov : FP_FOV, getSettings().viewmodelSize, this.adsBlend || 0, pack ? VIEWMODEL_PACK_SIZE[pack.key] ?? 1 : 1);
   }
 
   /** Modelo de la mira con materiales de primera persona (el mismo que se monta en las armas del juego). */
@@ -1423,6 +1453,17 @@ export class FirstPersonWeaponRig {
     this.swayY = Math.max(-0.035, Math.min(0.035, this.swayY + dy * 0.00014));
   }
 
+  /** Resortes del retroceso y del arma que se queda atrás (los crea el constructor; un rig armado a mano, al usarlos). */
+  ensureRecoilSprings() {
+    if (this._rcZ) return;
+    this._rcZ = { x: this.recoilZ || 0, v: 0 };
+    this._rcP = { x: this.recoilPitch || 0, v: 0 };
+    this._rcR = { x: 0, v: 0 };
+    this._rcX = { x: 0, v: 0 };
+    this._tiltS = { value: 0, vel: 0 };
+    this._liftS = { value: 0, vel: 0 };
+  }
+
   /** @param {string} weaponId @param {boolean} [suppressed] con silenciador no hay fogonazo */
   triggerFire(weaponId, suppressed = false) {
     this.interruptInteract(); // disparar corta el gesto de la tecla E: el arma sube ya (fpInteract.js)
@@ -1456,8 +1497,16 @@ export class FirstPersonWeaponRig {
       this.cycleKind = cyc.kind;
       this.cycleDur = cyc.dur;
     }
-    this.recoilZ = Math.min(0.12, this.recoilZ + recoilScale * recoilK);
-    this.recoilPitch = Math.min(0.22, this.recoilPitch + recoilScale * 1.1 * recoilK);
+    const kick = recoilScale * recoilK;
+    this.ensureRecoilSprings();
+    this._rcZ.x = Math.min(0.12, this._rcZ.x + kick);
+    this._rcP.x = Math.min(0.22, this._rcP.x + kick * 1.1);
+    // Ladeo y corrimiento al azar (cada disparo distinto); el resorte los devuelve con un rebote corto
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this._rcR.v += side * kick * VIEW_RECOIL.rollPerKick * VIEW_RECOIL.omegaRoll * (0.6 + Math.random() * 0.4);
+    this._rcX.v += -side * kick * VIEW_RECOIL.sidePerKick * VIEW_RECOIL.omegaX * (0.5 + Math.random() * 0.5);
+    this.recoilZ = this._rcZ.x;
+    this.recoilPitch = this._rcP.x;
     this.flashTimer = suppressed ? 0 : 0.035; // uno o dos fotogramas, como un fogonazo real
     this.flashJitter = 0.75 + Math.random() * 0.5;
   }
@@ -1725,6 +1774,7 @@ export class FirstPersonWeaponRig {
 
   /** Enrosca (o quita) el silenciador en la boca del cañón del arma indicada: solo cambia al cambiar de estado. */
   setSuppressor(weaponId, on) {
+    (this.suppressorOn ??= {})[weaponId] = Boolean(on); // agarre táctico de la pistola (SUPPRESSED_CANT)
     this.packs.get(weaponId)?.rig?.setSuppressor(on); // el pack de la ranura lleva el suyo (solo cambia si cambió)
     const cur = this.suppressorMount[weaponId];
     if (Boolean(cur) === Boolean(on)) return;
@@ -1774,6 +1824,8 @@ export class FirstPersonWeaponRig {
       mesh.updateWorldMatrix(true, false);
       const k = 1 / (mesh.getWorldScale(_fpV).x || 1);
       obj.scale.setScalar(k);
+      // Más pequeña según el arma (opticMount.OPTIC_SCALE): sus medidas se escalan con ella
+      scaleOpticForWeapon(obj, weaponId, sightId);
       obj.userData.belowLocal = obj.userData.below * k;
       obj.userData.rearLocal = obj.userData.rear * k;
       // Pistola y revólver con óptica: también a medio brazo (EYE_RELIEF); con los 14-16 cm de la óptica los
@@ -1886,7 +1938,7 @@ export class FirstPersonWeaponRig {
     // Al bajar: los brazos sueltan los mandos y bajan fuera de la vista (fpDrive.stepDriveExit) y después el arma sube
     // desde abajo
     if (this._driveArmsShown) {
-      const fov = this.activePack ? this.activePack.fov : FP_FOV;
+      const fov = this.heldFov();
       if (info.visible && this.stepDriveExit(dt, fov)) {
         this.pivot.visible = false;
         this.flashLight.intensity = 0;
@@ -1978,6 +2030,15 @@ export class FirstPersonWeaponRig {
     const adsAdd = mountNow?.adsAddMs || 0;
     const adsOmega = adsAdd > 0 ? 4.74 / (4.74 / adsOmegaBase + adsAdd / 1000) : adsOmegaBase;
     this.adsBlend = Math.min(1, Math.max(0, stepCriticallyDampedSpring(this._adsS, canAds ? 1 : 0, adsOmega, dt)));
+    // Tamaño del arma en pantalla (ajuste aparte del campo de visión del mundo): en cadera más abierta, al apuntar la
+    // del encuadre (fpMount fija la suya mientras se monta la M2)
+    if (!info.mount) {
+      const vf = this.heldFov();
+      if (Math.abs(this.camera.fov - vf) > 1e-3) {
+        this.camera.fov = vf;
+        this.camera.updateProjectionMatrix();
+      }
+    }
     // Al apuntar, lo que queda entre el ojo y la mira (culata, cajón) no se dibuja: plano cercano de la mira, que
     // retrocede con el arma al disparar (se fija en render, con el arma ya colocada: adsView.adsNearPlane)
     const wud = pack ? null : this.models[this.currentWeapon]?.userData;
@@ -2005,8 +2066,16 @@ export class FirstPersonWeaponRig {
     const swayRate = isThrowable ? 12 / (1 + 0.45 * this.packView('throwable').weight) : 12;
     this.swayX *= Math.exp(-swayRate * dt);
     this.swayY *= Math.exp(-swayRate * dt);
-    this.recoilZ *= Math.exp(-16 * dt);
-    this.recoilPitch *= Math.exp(-14 * dt);
+    this.ensureRecoilSprings();
+    this.recoilZ = stepBounce(this._rcZ, dt, VIEW_RECOIL.omegaZ);
+    this.recoilPitch = stepBounce(this._rcP, dt, VIEW_RECOIL.omegaPitch);
+    const recoilRoll = stepBounce(this._rcR, dt, VIEW_RECOIL.omegaRoll);
+    const recoilSide = stepBounce(this._rcX, dt, VIEW_RECOIL.omegaX);
+    // De lado: el arma se ladea hacia donde va; al subir se queda abajo, al caer sube y al aterrizar baja un poco más
+    const tiltTarget = -Math.max(-1.2, Math.min(1.2, (info.strafeSpeed || 0) / 4.5)) * STRAFE_TILT.weaponRad * (1 - this.adsBlend * 0.75);
+    const weaponTilt = stepCriticallyDampedSpring(this._tiltS, tiltTarget, STRAFE_TILT.omega, dt);
+    const liftTarget = Math.max(-0.03, Math.min(0.03, -(info.vy || 0) * 0.0035)) + Math.max(-0.05, (info.landingOffset || 0) * 0.25);
+    const weaponLift = stepCriticallyDampedSpring(this._liftS, liftTarget * (1 - this.adsBlend * 0.7), 12, dt);
 
     // Posición ADS despejada sin asignaciones new THREE.Vector3 por fotograma
     // Cadera como en los shooters modernos: el arma grande en la esquina inferior derecha, cerca de la cámara (los
@@ -2037,9 +2106,33 @@ export class FirstPersonWeaponRig {
       const k = 1 - this.adsBlend;
       for (let i = 0; i < 3; i++) _fpPackHipRot[i] = pack.hipRot[i] * k;
       hr = _fpPackHipRot;
+      // Arma blanca: durante el tajo, a la postura de ataque del pack (PACK_VIEW.attack: centrada, hacia la mira); al
+      // acabar vuelve a la guardia a un lado. Rápido al entrar, más suave al salir
+      const atk = pack.view?.attack;
+      const goal = atk && pack.meleeAttacking?.() ? 1 : 0;
+      this.meleeStrikeBlend = (this.meleeStrikeBlend || 0) + (goal - (this.meleeStrikeBlend || 0)) * Math.min(1, dt * (goal ? 30 : 8));
+      if (atk && this.meleeStrikeBlend > 1e-3) {
+        const b = this.meleeStrikeBlend;
+        _fpHipPos.x += (atk.hip[0] - pack.view.hip[0]) * b;
+        _fpHipPos.y += (atk.hip[1] - pack.view.hip[1]) * b;
+        _fpHipPos.z += (atk.hip[2] - pack.view.hip[2]) * b;
+        for (let i = 0; i < 3; i++) _fpPackHipRot[i] += (atk.hipRot[i] - pack.hipRot[i]) * b;
+      }
     } else {
       if (ud?.hipPos) _fpHipPos.copy(ud.hipPos);
       if (ud?.adsPos) _fpAdsPos.copy(ud.adsPos);
+    }
+    // Pistola con silenciador: agarre táctico, ladeada un poco a la izquierda en cadera (se endereza al apuntar para que
+    // la mira quede centrada). Con resorte, así al poner o quitar el silenciador no salta
+    const cantGoal = this.currentWeapon === 'pistol' && this.suppressorOn?.pistol ? SUPPRESSED_CANT.pistol : 0;
+    this.tacticalCant = (this.tacticalCant || 0) + (cantGoal - (this.tacticalCant || 0)) * Math.min(1, dt * 10);
+    if (Math.abs(this.tacticalCant) > 1e-4) {
+      const k = 1 - this.adsBlend;
+      for (let i = 0; i < 3; i++) _fpPackHipRot[i] = hr[i];
+      _fpPackHipRot[2] += this.tacticalCant * k;
+      hr = _fpPackHipRot;
+      // Las manos suben un poco con el giro (al apuntar manda la pose de apuntado, sin cambio)
+      _fpHipPos.y += SUPPRESSED_LIFT.pistol * (this.tacticalCant / SUPPRESSED_CANT.pistol);
     }
     if (packArms) {
       // Brazos del pack: la postura de cadera de siempre del arma más el ajuste de la ranura
@@ -2071,21 +2164,25 @@ export class FirstPersonWeaponRig {
     const sb = this.sprintBlend;
     // Recarga: el pack que la trae baja de la vista (AKM) se sube y se gira para que manos y cargador sigan a la vista
     const rp = packReloadPose(pack?.view.reload, this.reloadBlend, _fpReloadPose);
-    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0] + rp[0];
+    _fpPos.x += bobX + this.swayX * swayK + sb * sp[0] + rp[0] + recoilSide * (1 - this.adsBlend * 0.6);
+    // Más pequeña, también más a la esquina de abajo a la derecha (nada al apuntar)
+    const vs = viewmodelShift(getSettings().viewmodelSize, this.adsBlend, _fpSizeShift);
+    _fpPos.x += vs.x;
+    _fpPos.y += vs.y;
     // Al sacar el arma sube desde abajo; el pack con clip de sacar ya lo trae (el AKM lo hace aquí, girando la boca)
     const codeDraw = !pack || pack.state.codeDraw;
     const unequip = 1 - this.equipBlend;
     // Curarse (fpHeal.js) o un gesto de la tecla E o del dron (fpInteract.js): el arma baja y se inclina fuera de la vista
     // antes de que salgan las manos
     const lowerK = this.healLower > this.interactLower ? this.healLower : this.interactLower;
-    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - lowerK * 0.3 + rp[1];
+    _fpPos.y += bobY + this.swayY * swayK + sb * sp[1] - (codeDraw ? unequip * 0.22 : 0) - lowerK * 0.3 + rp[1] + weaponLift;
     // Retroceso: apuntando, más corto hacia atrás y con tope (la mira no se mete en el ojo, adsView.adsRecoil)
     adsRecoil(this.recoilZ, this.recoilPitch, this.adsBlend, _fpKick);
     _fpPos.z += _fpKick[0] + sb * sp[2] + rp[2];
 
     let rotX = hr[0] + _fpKick[1] + this.swayY * 1.4 + sb * sp[3] - lowerK * 0.6;
     let rotY = hr[1] + sb * sp[4] + this.swayX * 1.5 + rp[4];
-    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + rp[5];
+    let rotZ = hr[2] - this.slideBlend * 0.25 * (1 - this.adsBlend * 0.6) + sb * sp[5] - this.swayX * 1.6 + rp[5] + recoilRoll * (1 - this.adsBlend * 0.7) + weaponTilt;
     // Soltar el arma (Y, fpInteract.js): la mano la deja ir abajo y afuera, girando
     const fling = this.interactFling || 0;
     if (fling > 1e-4) {

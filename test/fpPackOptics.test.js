@@ -80,7 +80,10 @@ test('asiento medido: la base de cada mira apoya sobre el arma o su montura (toc
       for (const x of [-0.008, 0, 0.008]) {
         // Pasos de 6.5 mm (no múltiplo del paso de 10 mm del Picatinny): caen en dientes y en ranuras
         for (const z of [-0.02, -0.0135, -0.007, -0.0005, 0.006, 0.0125, 0.019]) {
-          ray.set(ob.localToWorld(new THREE.Vector3(x, -ob.userData.below + 0.03, z)), down);
+          // Mira achicada según el arma (opticMount.OPTIC_SCALE): `below` ya va escalado y el punto local también lo
+          // escala la matriz; se sondea 3 cm (del mundo) sobre la base
+          const sc = ob.userData.opticScale || 1;
+          ray.set(ob.localToWorld(new THREE.Vector3(x, (-ob.userData.below + 0.03) / sc, z)), down);
           ray.far = 0.1;
           const h = ray.intersectObjects(weaponTargets(rig), false)[0];
           if (h) gaps.push(h.distance - 0.03);

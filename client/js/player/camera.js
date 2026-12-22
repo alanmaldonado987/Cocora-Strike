@@ -245,11 +245,17 @@ export const cameraMethods = {
   },
 
   toggleCameraMode() {
-    // Juego en primera persona (controller.js, cameraMode): a pie no hay cambio de vista. En el avión V solo alterna
-    // entre la cabina y la vista exterior, las dos en tercera.
-    if (this.state !== PLAYER_STATE.PLANE) return;
-    this.planeViewMode = this.planeViewMode === 'plane_exterior' ? 'cabin_third' : 'plane_exterior';
-    this.onCameraModeChanged?.(this.planeViewMode);
+    // En el avión V alterna la cabina y la vista exterior (las dos en tercera)
+    if (this.state === PLAYER_STATE.PLANE) {
+      this.planeViewMode = this.planeViewMode === 'plane_exterior' ? 'cabin_third' : 'plane_exterior';
+      this.onCameraModeChanged?.(this.planeViewMode);
+      return;
+    }
+    // Tercera fija (caída, paracaídas, vehículo, gesto): no cambia nada (controller.isForcedThirdView)
+    if (this.isForcedThirdView?.()) return;
+    // A pie: primera (por defecto) o tercera persona
+    this.cameraMode = this.cameraMode === 'third' ? 'first' : 'third';
+    this.onCameraModeChanged?.(this.cameraMode);
   },
 
   updateCamera(dt, mapData, planeState, worldInstance, movingHoriz, sprinting, sniperAds) {

@@ -62,19 +62,28 @@ export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
   /**
-   * El juego es en primera persona: el jugador ya no elige la vista. Solo pasa a tercera, fija, en lo que se hace
-   * fuera del cuerpo: avión, caída libre, paracaídas, vehículos, atracciones sentado y gestos (emotes).
+   * ¿Va en tercera persona fija? En lo que se hace fuera del cuerpo: avión, caída libre, paracaídas, vehículos,
+   * atracciones sentado y gestos (emotes). Ahí la tecla de cámara no cambia la vista a pie.
+   */
+  isForcedThirdView() {
+    const s = this.state;
+    if (s === PLAYER_STATE.PLANE || s === PLAYER_STATE.SKYDIVING || s === PLAYER_STATE.PARACHUTING || s === PLAYER_STATE.VEHICLE) return true;
+    return Boolean(this.emoteId || this.ridingAttraction?.seated);
+  }
+
+  /**
+   * Vista: la elegida a pie (primera por defecto, la V la cambia) o tercera fija en lo de isForcedThirdView.
    * @returns {'first' | 'third'}
    */
   get cameraMode() {
-    const s = this.state;
-    if (s === PLAYER_STATE.PLANE || s === PLAYER_STATE.SKYDIVING || s === PLAYER_STATE.PARACHUTING || s === PLAYER_STATE.VEHICLE) return 'third';
-    if (this.emoteId || this.ridingAttraction?.seated) return 'third';
-    return 'first';
+    if (this.isForcedThirdView()) return 'third';
+    return this._chosenView === 'third' ? 'third' : 'first';
   }
 
-  /** La vista ya no se elige: se ignora cualquier asignación (sala, reaparición, consola). */
-  set cameraMode(_v) {}
+  /** Guarda la vista elegida a pie (la que vuelve al acabar el avión, el vehículo o el gesto). */
+  set cameraMode(v) {
+    this._chosenView = v === 'third' ? 'third' : 'first';
+  }
 
   /**
    * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con el mortero o el tatuco emplazado, que se
@@ -155,7 +164,7 @@ export class LocalPlayerController {
     this.camera.fov = 72;
     this.camera.updateProjectionMatrix();
 
-    this.cameraMode = 'third';
+    this.cameraMode = 'first';
     this.planeViewMode = 'cabin_third';
     this.avatar = null;
     this.seatIndex = 0;

@@ -28,7 +28,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'bandage', code: 'KeyQ', label: 'Venda' },
   { id: 'grenade', code: 'KeyG', label: 'Granada' },
   { id: 'parachute', code: 'KeyF', label: 'Paracaídas' },
-  { id: 'camera', code: 'KeyV', label: 'Vista del avión' },
+  { id: 'camera', code: 'KeyV', label: 'Cámara 1ra / 3ra' },
   { id: 'sight', code: 'KeyT', label: 'Cambiar mira' },
   { id: 'suppressor', code: 'KeyU', label: 'Poner / quitar silenciador' },
   { id: 'zoom', code: 'KeyZ', label: 'Zoom del francotirador' },

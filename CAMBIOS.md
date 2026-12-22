@@ -15,8 +15,8 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 
 ## Juego en primera persona (22 de diciembre de 2026)
 
-- Se quitó la tercera persona a elección. `cameraMode` en `client/js/player/controller.js` ya no se guarda: se calcula. Es `'first'` a pie y nadando. Es `'third'`, fija, en el avión, en caída libre, con paracaídas, en vehículos, sentado en una atracción (`ridingAttraction.seated`) y con un gesto (`emoteId`). Cualquier asignación a `cameraMode` se ignora.
-- La V (y el comando `camara`) solo sirve en el avión: alterna cabina y vista exterior. Ya no existe `cabin_first` en ese ciclo.
+- La partida empieza en primera persona y la V (o el comando `camara`) cambia a tercera a pie. `cameraMode` en `client/js/player/controller.js` se calcula: es `'third'` fija en el avión, en caída libre, con paracaídas, en vehículos, sentado en una atracción (`ridingAttraction.seated`) y con un gesto (`emoteId`), lo dice `isForcedThirdView()`. Ahí la V no cambia la vista a pie. En los demás casos devuelve la elegida (`_chosenView`, `'first'` por defecto y al empezar cada partida).
+- En el avión la V alterna cabina y vista exterior. Ya no existe `cabin_first` en ese ciclo.
 - Siguen igual la mira en tercera del mortero y la M2 por su alza.
 
 ## Machete y mezcla de disparos (22 de diciembre de 2026)

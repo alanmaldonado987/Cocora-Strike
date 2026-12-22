@@ -1414,7 +1414,7 @@ const net = new NetworkManager(scene, {
     localPlayer.resetPredictionBuffers?.();
     localPlayer.planeViewMode = 'cabin_third';
     localPlayer.resetSpectator?.();
-    localPlayer.cameraMode = 'third';
+    localPlayer.cameraMode = 'first'; // cada partida empieza en primera persona
     const myCharacter = me?.character || loadout.character;
     const spawnOwnAvatar = () => localPlayer.spawnAvatar(
       myNickname || 'Cafetero',

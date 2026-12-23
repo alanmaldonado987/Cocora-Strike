@@ -52,7 +52,7 @@ Modo nuevo en «Elige el modo». Es todos contra todos, en los escenarios de Res
   - Una baja con el machete en otro nivel sube un nivel, como cualquier otra.
   - Morir solo, por ejemplo por una caída o por el propio cohete, no cambia el nivel.
 - **Opciones del anfitrión:** escenario, jugadores (de 4 a 12, rellenando con bots), tiempo límite (5, 10 o 15 min) y dificultad de los bots.
-- **HUD:** no muestra cuántas armas hay ni en cuál va nadie, a pedido. Arriba solo queda el reloj; al empezar sale «CARRERA DE ARMAS · Todos contra todos», y al subir de nivel el arma cambia en la mano sin ningún aviso. La pantalla final muestra quién ganó, si fue con el machete o por tiempo, y los tres primeros con sus bajas.
+- **HUD:** no muestra cuántas armas hay ni en cuál va nadie, a pedido. Arriba no queda nada: el tiempo se ve debajo del minimapa; al empezar sale «CARRERA DE ARMAS · Todos contra todos», y al subir de nivel el arma cambia en la mano sin ningún aviso. La pantalla final muestra quién ganó, si fue con el machete o por tiempo, y los tres primeros con sus bajas.
 - **Cómo está hecho:**
   - Usa `teamMatch` con `kind: 'gungame'` y la misma forma que Resurgimiento.
   - Reutiliza su reaparición (`respawnParticipant`, `RESURGENCE_RESPAWN`), `resetForTeamRound` y el daño.

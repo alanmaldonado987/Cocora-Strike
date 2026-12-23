@@ -2087,9 +2087,9 @@ select:disabled {
 }
 .tm-bounds.hidden { display: none; }
 .tm-resurgence .tm-score-sep { font-size: 13px; }
-/* Modo Carrera de armas: sin marcador (ni cuántas armas hay ni en cuál va cada uno); solo queda el reloj */
+/* Modo Carrera de armas: nada arriba (ni marcador ni reloj; el tiempo ya va debajo del minimapa) */
 .tm-gungame .tm-side, .tm-gungame .tm-score-mid { display: none; }
-.tm-gungame .tm-score { padding: 0; background: none; border: 0; box-shadow: none; }
+.tm-gungame .tm-score { display: none; }
 .tm-revive-track { width: 220px; height: 8px; border-radius: 4px; background: rgba(15, 23, 42, 0.8); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
 .tm-revive-track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #34d399, #a3e635); }
 .tm-markers { position: absolute; inset: 0; }

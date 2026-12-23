@@ -137,8 +137,9 @@ function carroAlLado(map, rng, a) {
  * a 1–3 carros parados (uno de cada cinco quemado o destruido), saltando hacia el primero; 3 en la Luna del Río (en el
  * Malecón en las fases `in`, `enter` y `exit`; en los otros mapas, `in`, sin rueda en el mapa).
  * @param {any} map @param {() => number} rng @param {string[]} lineas @param {string[]} trazas @param {boolean} traza
+ * @param {typeof stepPlayer} paso
  */
-function jugador(map, rng, lineas, trazas, traza) {
+function jugador(map, rng, lineas, trazas, traza, paso) {
   const cuenta = { conducidos: 0, pasajeros: 0, capos: 0, rueda: 0 };
   const a = areaSim(map);
   const conRueda = Boolean(map.attractions?.ferris);
@@ -249,11 +250,11 @@ function jugador(map, rng, lineas, trazas, traza) {
       const moveX = i === 0 && dir ? dir[0] : rng() < 0.03 ? NaN : mx;
       const moveZ = i === 0 && dir ? dir[1] : mz;
       const input = { seq: i, buttons, moveX, moveZ, yaw, pitch, equipped: state.equipped };
-      stepPlayer(state, input, SIM_DT, map, { eventsOut: ev, vehicle: veh ?? undefined, vaultVehicles: clase === 2 ? parados : undefined });
+      paso(state, input, SIM_DT, map, { eventsOut: ev, vehicle: veh ?? undefined, vaultVehicles: clase === 2 ? parados : undefined });
       let hojas = hojasPaso(state, ev);
       if (pas) {
         const entradaPas = { seq: i, buttons: held ^ B.JUMP, moveX: -mx, moveZ: -mz, yaw: -yaw, pitch, equipped: pas.equipped };
-        stepPlayer(pas, entradaPas, SIM_DT, map, { eventsOut: evPas, vehicle: veh });
+        paso(pas, entradaPas, SIM_DT, map, { eventsOut: evPas, vehicle: veh });
         hojas = [...hojas, ...huella(valorEstado(pas), 'p'), ...huella(valorEventos(evPas), 'q')];
         cuenta.pasajeros++;
       }
@@ -275,13 +276,15 @@ function jugador(map, rng, lineas, trazas, traza) {
  * @param {any} map
  * @param {number} semilla
  * @param {boolean} [traza]
+ * @param {{ paso?: typeof stepPlayer }} [opciones] paso: el paso del jugador (por defecto stepPlayer; las pruebas pasan
+ *   el del WASM, client/js/net/wasmSim.js). No cambia las llamadas al generador ni los vectores.
  */
-export function recorridoVehiculos(map, semilla, traza = false) {
+export function recorridoVehiculos(map, semilla, traza = false, { paso = stepPlayer } = {}) {
   const rng = createRNG(semilla);
   /** @type {string[]} */
   const lineas = [];
   /** @type {string[]} */
   const trazas = [];
-  const cabecera = [conduccion(map, rng, lineas, trazas, traza), jugador(map, rng, lineas, trazas, traza)];
+  const cabecera = [conduccion(map, rng, lineas, trazas, traza), jugador(map, rng, lineas, trazas, traza, paso)];
   return { lineas, trazas, cabecera };
 }

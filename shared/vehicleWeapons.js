@@ -11,7 +11,7 @@
 // @ts-check
 
 import { vehicleLocalToWorld, worldToVehicleLocal } from './vehicles.js';
-import { datan2, dcos, dsin } from './detMath.js';
+import { dasin, datan2, dcos, dsin } from './detMath.js';
 
 /**
  * @typedef {{
@@ -115,7 +115,7 @@ export function mountAimTarget(mount, heading, yaw, pitch, out, vehPitch = 0, ve
     _tilt.roll = vehRoll;
     worldToVehicleLocal(_tilt, dsin(yaw) * c, dsin(pitch), dcos(yaw) * c, _l, true);
     y = datan2(_l.x, _l.z);
-    p = Math.asin(clamp(_l.y, -1, 1));
+    p = dasin(clamp(_l.y, -1, 1));
   }
   out.yaw = clamp(y, -mount.yawArc, mount.yawArc);
   out.pitch = clamp(p, mount.pitchMin, mount.pitchMax);

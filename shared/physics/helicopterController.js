@@ -16,7 +16,7 @@ import { VEHICLE_TYPES } from '../vehicles.js';
 import { PLAYER_INPUT_BUTTONS, WORLD_HALF, WATER_LEVEL } from '../config.js';
 import { getWaterDepthAt } from './collision.js';
 import { pushBodyOut } from './bodyPush.js';
-import { dcos, dsin } from '../detMath.js';
+import { dcos, dexp, dsin } from '../detMath.js';
 
 const G = 9.8;
 const STEP_UP = 0.45;
@@ -86,16 +86,16 @@ export function stepHelicopter(veh, input, dt, map, ev) {
   if (flying && !veh.onGround) {
     const want = throttle > 0 ? throttle * f.maxSpeed * (boost ? f.boostMult : 1) : throttle * f.maxBack;
     vf = approach(vf, want * lift, (throttle !== 0 ? f.accel : f.accel * AIR_BRAKE) * dt);
-    vl *= Math.exp(-SIDE_DAMP * dt);
+    vl *= dexp(-SIDE_DAMP * dt);
   } else if (veh.onGround) {
-    const k = Math.exp(-GROUND_FRICTION * dt);
+    const k = dexp(-GROUND_FRICTION * dt);
     vf *= k;
     vl *= k;
     // Despegando: con sustentación y Espacio se separa del suelo
     if (flying && up) veh.onGround = false;
   } else {
     // Cayendo sin sustentación: conserva lo que llevaba, con algo de rozamiento del aire
-    const k = Math.exp(-0.15 * dt);
+    const k = dexp(-0.15 * dt);
     vf *= k;
     vl *= k;
   }
@@ -155,7 +155,7 @@ export function stepHelicopter(veh, input, dt, map, ev) {
   // --- Inclinación visual: morro abajo al avanzar, alabeo al girar; en el suelo, nivelado
   const targetPitch = veh.onGround ? 0 : -(vf / f.maxSpeed) * f.maxTilt;
   const targetRoll = veh.onGround ? 0 : clamp(-veh.yawRate / f.yawRate, -1, 1) * f.maxRoll * clamp(Math.abs(vf) / 10 + 0.3, 0, 1);
-  const k = 1 - Math.exp(-TILT_RATE * dt);
+  const k = 1 - dexp(-TILT_RATE * dt);
   veh.pitch += (clamp(targetPitch, -f.maxTilt, f.maxTilt) - veh.pitch) * k;
   veh.roll += (targetRoll - veh.roll) * k;
   veh.flipped = false;

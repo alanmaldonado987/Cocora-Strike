@@ -360,6 +360,18 @@ No cambia el juego. `rust/cocora-sim` completa `stepPlayer`: vehículos (con el 
 
 Archivos: `rust/cocora-sim/src/{vehiculo,helicoptero,carroceria,rueda,recorrido_vehiculos}.rs` (nuevos), `jugador.rs`, `salto.rs`, `estado.rs`, `mapa.rs` y `recorrido.rs`; `rust/cocora-map/src/malecon/unido/mapa.rs` (`giro_corredor_rueda`), `rust/cocora-wasm/`, `tools/rust/recorridoVehiculos.mjs` (nueva) y `{hornearSim,huellaSim,vectoresSim}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
+## 33. Migración del servidor a Rust: fase 1f-1
+
+Sin parámetro en la URL el jugador predice como antes, en JS. Con `?simwasm` predice y re-simula su movimiento con el núcleo de Rust compilado a WASM; con `?simwasm=sombra` predice en JS y compara cada paso con el WASM. Pide `npm run wasm`; sin él, sale un aviso en la consola y sigue en JS ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1f-1»). Medido en calidad baja: los mismos FPS (topados por la pantalla), no más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron) y 0 diferencias en sombra en el Valle y el Malecón. Las medidas del Valle y parte de la sombra son de antes de acotar `syncMap` al radio del jugador y no se repitieron.
+
+Lo que sí cambia para todos: Chrome y Node daban otros bits en `Math.exp`, `tan`, `atan`, `asin` y otras, así que la predicción del navegador se apartaba del servidor. `shared/` usa ahora `dexp`, `dtan`, `dasin` y `dacos` de `detMath.js`, y ESLint prohíbe esas `Math.*` en `shared/`.
+
+- Puente y simulador en Rust (`cocora-sim/src/puente.rs` y `cliente.rs`, envuelto en `cocora-wasm/src/cliente.rs`).
+- `client/js/net/wasmSim.js`: el paso del WASM con la firma de `stepPlayer`; copia al WASM solo los colisionadores que cambian cerca del jugador y, si algo no se puede representar o el WASM falla, da el paso en JS. También copia los tramos caídos de los puentes del Valle (`br.broken`, que quita el tablero): sin eso el WASM seguía pisando el puente entero.
+- `resimulateFromServer` gana la opción `paso`. Con `?debug`, `__cocoro.simWasm()` muestra las cuentas y las correcciones.
+
+Archivos: `client/js/net/{wasmSim.js (nuevo),prediction.js}`, `client/js/player/controller.js`, `client/js/main.js`, `shared/detMath.js`, los módulos de `shared/` que usaban esas `Math.*` (`math.js`, `grenade.js`, `ballistics.js`, `javelinLock.js`, `sights.js`, `vehicleWeapons.js`, `map/maleconSouthLayout.js` y `physics/`), `eslint.config.js`, `rust/{cocora-math,cocora-map,cocora-sim,cocora-wasm}`, `tools/rust/{vectoresMath,recorridoSim,recorridoVehiculos}.mjs`, `test/{wasmSim (nueva),detMath,cocoraWasm,eventosPegados}.test.js` y `.github/workflows/rust.yml`. Pruebas: `wasmSim`, `cocoraWasm`, `detMath` y `cargo test --manifest-path rust/Cargo.toml`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -378,6 +390,8 @@ Por decidir:
 
 Por hacer:
 
+- Sesión en la LAN con `?simwasm=sombra&debug` antes de dar por probada la predicción con WASM (sección 33): `mismatches` en 0 en `__cocoro.simWasm()`.
+- El controlador del cliente no inicia `proneLockTimer`: como `undefined <= 0` es falso, no puede echarse hasta la primera corrección del servidor. Con `?simwasm` esos pasos van por JS (`fallbacks`).
 - Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
 - Bots que se quedan quietos más de 10 s junto a la avenida y la baranda del río: por eso `botsMalecon` falla cerca de la mitad de las veces (medido en 28 corridas, igual antes y después de cambiar los caños).
 - Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra.

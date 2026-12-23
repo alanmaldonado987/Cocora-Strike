@@ -45,17 +45,23 @@ export default [
     languageOptions: { globals: globals['shared-node-browser'] }
   },
   {
-    // Math.sin/cos/pow/atan2 dan resultados distintos según el motor y el sistema (V8, Firefox, Safari, Windows, Linux)
-    // y en Rust: shared/ usa los de detMath.js, iguales bit a bit en todas partes (docs/MIGRACION_RUST.md, «Fase 1a»)
+    // Math.sin/cos/tan/pow/exp/atan2/atan/asin/acos dan resultados distintos según el motor y el sistema (V8, Firefox,
+    // Safari, Chrome y Node, Windows, Linux) y en Rust: shared/ usa los de detMath.js, iguales bit a bit en todas partes
+    // (docs/MIGRACION_RUST.md, «Fase 1a»). Las demás trascendentes no tienen versión determinista todavía.
     files: ['shared/**/*.js'],
     ignores: ['shared/detMath.js'],
     rules: {
       'no-restricted-properties': [
         'error',
-        ...['sin', 'cos', 'pow', 'atan2'].map((property) => ({
+        ...['sin', 'cos', 'tan', 'pow', 'exp', 'atan2', 'atan', 'asin', 'acos'].map((property) => ({
           object: 'Math',
           property,
           message: `En shared/ usa d${property} de shared/detMath.js: Math.${property} cambia entre motores y sistemas.`
+        })),
+        ...['log', 'log2', 'log10', 'log1p', 'expm1', 'sinh', 'cosh', 'tanh', 'cbrt'].map((property) => ({
+          object: 'Math',
+          property,
+          message: `Math.${property} cambia entre motores y sistemas y no tiene versión determinista: agrégala a shared/detMath.js si la necesitas.`
         }))
       ],
       'no-restricted-syntax': [

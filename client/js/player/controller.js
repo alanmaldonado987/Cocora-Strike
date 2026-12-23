@@ -216,6 +216,10 @@ export class LocalPlayerController {
     this._stepEvents = createStepEvents();
     this._reconcileEvents = createStepEvents();
     this._reconcileProbe = {};
+    // Predicción con el WASM (?simwasm, net/wasmSim.js; lo crea y lo suelta main.js con el mapa) y correcciones de la
+    // reconciliación (net/prediction.js), para medir con ?debug
+    this.wasmSim = null;
+    this.predStats = { corrections: 0 };
     // Vehículo (server/room/vehicles.js): cuál, asiento (0 = conductor) y, conduciendo, su copia predicha
     this.vehicleId = null;
     this.seat = -1;
@@ -626,6 +630,12 @@ export class LocalPlayerController {
         // En un vehículo W/S/A/D son acelerador y dirección (vehicleDriving.js), no una dirección del mundo
         const inVehicle = this.state === PLAYER_STATE.VEHICLE;
         if (inVehicle) this.updateVehicleCameraAlign(dt);
+        // Con ?simwasm: el paso del WASM y, una vez por cuadro, los cambios del mapa (net/wasmSim.js)
+        let step = stepPlayer;
+        if (this.wasmSim) {
+          this.wasmSim.syncMap(mapData, this.x, this.z);
+          step = this.wasmStep() ?? stepPlayer;
+        }
 
         while (this.simAccum >= SIM_DT) {
           this.simAccum -= SIM_DT;
@@ -665,7 +675,7 @@ export class LocalPlayerController {
 
           clearStickyStepEvents(this._stepEvents);
           if (inVehicle && this.vehiclePred) this._vehPrevHeading = this.vehiclePred.heading;
-          const ev = stepPlayer(
+          const ev = step(
             this,
             cmd,
             SIM_DT,

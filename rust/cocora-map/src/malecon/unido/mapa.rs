@@ -11,6 +11,7 @@ use crate::huella::Valor;
 use crate::malecon::datos::datos_malecon;
 use crate::malecon::moviles::reiniciar_envolvente;
 use crate::malecon::sector::Sector;
+use crate::malecon::sur::levadizo::MandoLevadizo;
 use crate::malecon::unido::borde::BordeUrbano;
 use crate::malecon::unido::colocar::{correr, Colocacion, Marco};
 use crate::malecon::unido::datos::{constantes_unido, Tramo};
@@ -232,6 +233,17 @@ impl MapaUnido {
         }
     }
 
+    /// `Object.assign(map.southContext.bascule, { phase, since, from })`: el mando del puente levadizo de la Zona Sur
+    /// (el mapa unido comparte el contexto del tramo Sur). Se ve en el suelo de una vez y en los colisionadores con el
+    /// siguiente `mover_reloj`, como en JS.
+    pub fn poner_mando_levadizo(&mut self, mando: MandoLevadizo) {
+        if let Some(t) = self.tramos.iter_mut().find(|t| t.tramo.key == "south") {
+            if let Some(sur) = t.sector.sur_mut() {
+                sur.poner_mando(mando);
+            }
+        }
+    }
+
     /// `map.attractions?.ferris?.corridorRotY`: el giro del corredor de la Luna del Río (`None` si no hay rueda o no
     /// es un número).
     pub fn giro_corredor_rueda(&self) -> Option<f64> {
@@ -271,5 +283,107 @@ impl MapaUnido {
         let secciones = self.secciones();
         let consultas = self.consultas();
         crate::consultas::hash_mapa(secciones, &consultas)
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::malecon::sur::levadizo::{Fase, Orden};
+
+    /// Por colisionador, `enabled`, `walkableTop` y su forma; si se puede pasar; por punto, los bits del suelo y si hay
+    /// agua.
+    type Foto = (Vec<(bool, bool, Forma)>, bool, Vec<(u64, bool)>);
+
+    /// Lo que cambia el mando del levadizo: los colisionadores, si se puede pasar y el suelo y el agua sobre el tablero.
+    fn foto(m: &mut MapaUnido, puntos: &[(f64, f64)]) -> Foto {
+        let cols = m
+            .colisiones
+            .todos()
+            .iter()
+            .map(|c| (c.enabled, c.walkable_top, c.forma))
+            .collect();
+        let sur = m
+            .tramos
+            .iter_mut()
+            .find(|t| t.tramo.key == "south")
+            .and_then(|t| t.sector.sur_mut())
+            .expect("Zona Sur");
+        let pasable = sur.contexto().levadizo_pasable();
+        let suelo = puntos
+            .iter()
+            .map(|&(x, z)| (m.suelo(x, z, None).to_bits(), m.en_agua(x, 0.0, z)))
+            .collect();
+        (cols, pasable, suelo)
+    }
+
+    fn sur(m: &mut MapaUnido) -> &mut crate::malecon::sur::suelo::SueloSur {
+        m.tramos
+            .iter_mut()
+            .find(|t| t.tramo.key == "south")
+            .and_then(|t| t.sector.sur_mut())
+            .expect("Zona Sur")
+    }
+
+    /// El mando que copia el cliente (`Object.assign(southContext.bascule, …)`) mueve el puente igual que las órdenes
+    /// de la caseta (`commandBascule`), también al volver a subirlo a medio bajar.
+    #[test]
+    fn mando_puesto_igual_que_ordenado() {
+        let mut m = MapaUnido::generar(202699.0);
+        let puntos: Vec<(f64, f64)> = m
+            .colisiones
+            .todos()
+            .iter()
+            .filter(|c| c.tag == "bascule_leaf")
+            .step_by(97)
+            .map(|c| match c.forma {
+                Forma::Caja {
+                    min_x,
+                    max_x,
+                    min_z,
+                    max_z,
+                    ..
+                } => ((min_x + max_x) / 2.0, (min_z + max_z) / 2.0),
+                Forma::Cilindro { x, z, .. } => (x, z),
+            })
+            .collect();
+        assert!(puntos.len() >= 5, "hojas del levadizo");
+        let guion: [(f64, Option<Orden>); 9] = [
+            (100.0, Some(Orden::Subir)),
+            (103.0, None),
+            (110.0, None),
+            (118.0, None),
+            (125.0, Some(Orden::Bajar)),
+            (127.0, Some(Orden::Subir)),
+            (130.0, None),
+            (170.0, None),
+            (200.0, None),
+        ];
+        // Como el servidor: órdenes desde la caseta
+        let mut mandos = Vec::new();
+        let mut ordenado = Vec::new();
+        for &(t, orden) in &guion {
+            if let Some(o) = orden {
+                assert!(sur(&mut m).ordenar_levadizo(t, o));
+            }
+            mandos.push(sur(&mut m).contexto().mando);
+            m.mover_reloj(t);
+            ordenado.push(foto(&mut m, &puntos));
+        }
+        sur(&mut m).reiniciar_mando();
+        m.mover_reloj(0.0);
+        let cerrado = foto(&mut m, &puntos);
+        // Como el cliente: el mando copiado antes de cada reloj
+        for (k, &(t, _)) in guion.iter().enumerate() {
+            m.poner_mando_levadizo(mandos[k]);
+            m.mover_reloj(t);
+            assert!(foto(&mut m, &puntos) == ordenado[k], "t = {t}");
+        }
+        // El puente de verdad subió: no se pasa, las hojas se movieron y cambia el suelo
+        let arriba = &ordenado[3];
+        assert_eq!(mandos[3].fase, Fase::Aviso);
+        assert!(cerrado.1 && !arriba.1, "levantado no se pasa");
+        assert!(arriba.0 != cerrado.0, "las hojas se mueven");
+        assert!(arriba.2 != cerrado.2, "el suelo del tablero cambia");
     }
 }

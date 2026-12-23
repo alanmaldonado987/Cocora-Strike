@@ -106,6 +106,7 @@ import { SIGHTS } from '/shared/sights.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPingMeter } from './net/pingMeter.js';
+import { simWasmModeFromUrl } from './net/prediction.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels, createCocoraModel, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
@@ -436,6 +437,7 @@ function applyMatchWorld(data) {
   if (!world.isBuilt(data.seed, matchMapId)) {
     currentMap = world.buildFromSeed(data.seed, matchMapId);
     minimap.bake(currentMap);
+    if (simWasmMode) prepareWasmSim(currentMap); // (sin pantalla de carga: este camino ya arma el mapa de golpe)
     // El Gran Malecón termina de cargar sus modelos después: su estado se aplica cuando esté
     if (isMaleconMapId(matchMapId) && world._maleconReadyPromise) {
       const destroyedSnap = data.maleconDestroyed || [];
@@ -507,8 +509,58 @@ async function buildMatchMap(seed, mapId) {
   minimap.bake(currentMap);
   if (ui.minimapLabel) ui.minimapLabel.textContent = mapDisplayName(mapId);
   ui.lobbyScreen.classList.remove('no-world');
+  if (simWasmMode) {
+    mapLoading.set(85, 'Preparando la simulación…');
+    await nextFrame(); // (que se vea el texto: armar el mapa de Rust detiene la página un momento)
+    await prepareWasmSim(built);
+    if (token !== mapBuildToken) return false;
+  }
   mapLoading.set(86, 'Subiendo el mapa a la tarjeta gráfica…');
   return true;
+}
+
+/** Con qué predice el jugador local (?simwasm o ?simwasm=sombra; net/prediction.js). Sin el parámetro, null. */
+const simWasmMode = simWasmModeFromUrl(urlParams);
+/** La carga del WASM (una por página) y lo que tardó en armarse el simulador del último mapa, en ms (?debug). */
+let wasmSimLoad = null;
+let wasmSimBuildMs = null;
+
+/** Suelta el simulador del mapa anterior: su mapa de Rust y el `updateSouthClock` que envolvía (net/wasmSim.js). */
+function dropWasmSim() {
+  localPlayer.wasmSim?.free();
+  localPlayer.wasmSim = null;
+}
+
+/**
+ * Con ?simwasm, el simulador de Rust de `map` en `localPlayer.wasmSim`; el de otro mapa se suelta. Se crea en cuanto el
+ * mapa está armado: envuelve su reloj de atracciones (map.updateSouthClock). Salir a la sala no lo suelta: el mapa
+ * sigue armado y la próxima partida en la misma semilla lo reutiliza. No lanza: sin WASM se predice en JS.
+ * @param {any} map
+ */
+async function prepareWasmSim(map) {
+  if (!map || localPlayer.wasmSim?.map === map) return;
+  dropWasmSim();
+  try {
+    const { loadWasmSim, createWasmSim } = await import('./net/wasmSim.js');
+    const wasm = await (wasmSimLoad ??= loadWasmSim());
+    // Otro mapa lo reemplazó mientras cargaba, u otra llamada ya lo creó
+    if (currentMap !== map || localPlayer.wasmSim) return;
+    const t0 = performance.now();
+    localPlayer.wasmSim = createWasmSim(wasm, map, { shadow: simWasmMode === 'sombra' });
+    wasmSimBuildMs = Math.round(performance.now() - t0);
+  } catch (err) {
+    console.warn('[simwasm] no se preparó la simulación; la predicción sigue en JS:', err);
+  }
+}
+
+// ?debug: con qué se predice, las cuentas del simulador y las correcciones de la reconciliación (fase 1f-1)
+if (window.__cocoro) {
+  window.__cocoro.simWasm = () => ({
+    mode: simWasmMode ?? 'js',
+    stats: localPlayer.wasmSim ? { ...localPlayer.wasmSim.stats } : null,
+    corrections: localPlayer.predStats.corrections,
+    buildMs: wasmSimBuildMs
+  });
 }
 
 /** La partida ya se puede dibujar: fuera la pantalla de carga y aviso al servidor (el avión espera a todos). */

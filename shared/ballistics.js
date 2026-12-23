@@ -8,7 +8,7 @@
 // @ts-check
 
 import { EXPLOSIVE_GRAVITY, BALLISTICS_CONFIG } from './config.js';
-import { dcos, dsin } from './detMath.js';
+import { dcos, dsin, dtan } from './detMath.js';
 
 /** @typedef {{ x: number, y: number, z: number }} Vec3 */
 
@@ -30,7 +30,7 @@ export function solveLobVelocity(from, to, angleDeg, gravity = EXPLOSIVE_GRAVITY
   let theta = (angleDeg * Math.PI) / 180;
   for (let i = 0; i < 6; i++) {
     const cosT = dcos(theta);
-    const denom = 2 * (cosT * cosT) * (d * Math.tan(theta) - h);
+    const denom = 2 * (cosT * cosT) * (d * dtan(theta) - h);
     if (denom > 0.01) {
       const v = Math.sqrt((gravity * d * d) / denom);
       const vh = v * dcos(theta);

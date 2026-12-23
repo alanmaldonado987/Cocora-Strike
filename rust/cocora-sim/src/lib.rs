@@ -10,12 +10,14 @@
 #[rustfmt::skip]
 pub mod config_datos;
 pub mod carroceria;
+pub mod cliente;
 pub mod cobertura;
 pub mod colision;
 pub mod estado;
 pub mod helicoptero;
 pub mod jugador;
 pub mod mapa;
+pub mod puente;
 pub mod recorrido;
 pub mod recorrido_vehiculos;
 pub mod rueda;

@@ -4,6 +4,7 @@
 use cocora_map::consultas::ConsultasMapa;
 use cocora_map::escenarios::{Escenario, IdEscenario};
 use cocora_map::espacial::IndiceColisiones;
+use cocora_map::malecon::sur::levadizo::{Fase, MandoLevadizo};
 use cocora_map::malecon::unido::mapa::MapaUnido;
 use cocora_map::mapa::Mapa;
 
@@ -203,6 +204,44 @@ impl MapaJugable {
                 seed,
             ))),
         })
+    }
+
+    /// `updateSouthClock(t)`: mueve las piezas de las atracciones del Malecón (el puente levadizo y la Luna del Río) al
+    /// segundo `t` del reloj compartido. Los demás mapas no tienen piezas que se muevan.
+    pub fn mover_reloj(&mut self, t: f64) {
+        if let MapaJugable::Malecon(m) = self {
+            m.mover_reloj(t);
+        }
+    }
+
+    /// `Object.assign(map.southContext.bascule, { phase, since, from })`: el mando del puente levadizo que copia el
+    /// cliente (`maleconLoader.js`). `fase` es un texto de `BASCULE_PHASE` (con otro, `Err`); `since` y `from` van
+    /// tal cual (`basculeControlState` ya trata los que no son finitos). Fuera del Malecón no hace nada.
+    pub fn levadizo(&mut self, fase: &str, since: f64, from: f64) -> Result<(), String> {
+        let fase = Fase::desde_texto(fase)
+            .ok_or_else(|| format!("fase del levadizo desconocida: {fase:?}"))?;
+        if let MapaJugable::Malecon(m) = self {
+            m.poner_mando_levadizo(MandoLevadizo { fase, since, from });
+        }
+        Ok(())
+    }
+
+    /// `br.broken[k] = broken` de `setBridgeSectionBroken(map, bi, k, broken)` (`shared/map/bridges.js`): el tramo
+    /// caído que mira `evaluateBridgeHeight`. Sus colisionadores no: esos van con `ajustar_colisionadores`. Solo el
+    /// Valle tiene puentes; un puente o un tramo que no existe es `Err` y no cambia nada.
+    pub fn puente_roto(&mut self, bi: usize, k: usize, roto: bool) -> Result<(), String> {
+        let tramo = match self {
+            MapaJugable::Valle(m) => m
+                .estructuras
+                .bridges
+                .get_mut(bi)
+                .and_then(|br| br.broken.get_mut(k)),
+            _ => None,
+        };
+        let tramo =
+            tramo.ok_or_else(|| format!("puente_roto: no hay tramo {k} del puente {bi}"))?;
+        *tramo = roto;
+        Ok(())
     }
 
     fn interno(&mut self) -> &mut dyn MapaFisico {

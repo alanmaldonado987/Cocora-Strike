@@ -4,6 +4,7 @@
 // el fijado vuelve a empezar. Lógica pura: el cliente la usa cada fotograma y los tests la ejercitan sin navegador.
 
 import { raycastVoxels, hasLineOfSight, WORLD_HALF } from './mapData.js';
+import { dacos } from './detMath.js';
 
 export const JAVELIN_LOCK = Object.freeze({
   lockSec: 1.4,
@@ -45,7 +46,7 @@ export function findLockCandidate(map, eye, dir, candidates, range, minRange) {
     const d = Math.hypot(dx, dy, dz);
     if (d < minRange || d > range) continue;
     const cos = (dx * dir.x + dy * dir.y + dz * dir.z) / d;
-    const ang = Math.acos(Math.max(-1, Math.min(1, cos)));
+    const ang = dacos(Math.max(-1, Math.min(1, cos)));
     const score = (ang / (c.vehicle ? JAVELIN_LOCK.vehicleTol : JAVELIN_LOCK.playerTol)) * (c.vehicle ? 0.5 : 1);
     if (ang > (c.vehicle ? JAVELIN_LOCK.vehicleTol : JAVELIN_LOCK.playerTol) || score > bestScore) continue;
     if (!hasLineOfSight(map, eye, { x: tx, y: ty, z: tz }, 0.05)) continue;

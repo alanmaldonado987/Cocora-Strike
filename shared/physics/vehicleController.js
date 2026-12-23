@@ -17,7 +17,7 @@ import { MOVEMENT_CONFIG, PLAYER_INPUT_BUTTONS, WATER_LEVEL, WORLD_HALF } from '
 import { getWaterDepthAt } from './collision.js';
 import { pushBodyOut } from './bodyPush.js';
 import { stepHelicopter } from './helicopterController.js';
-import { datan2, dcos, dsin } from '../detMath.js';
+import { datan, datan2, dcos, dexp, dsin, dtan } from '../detMath.js';
 
 /** Gravedad de las pendientes (m/s²; la del salto del jugador es arcade y frenaría de más los vehículos). */
 const SLOPE_G = 9.8;
@@ -94,7 +94,7 @@ export function resetVehicleEvents(ev) {
 }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const approach = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
+const approach = (cur, target, rate, dt) => cur + (target - cur) * (1 - dexp(-rate * dt));
 
 /**
  * Alturas del suelo bajo las ruedas (frente, atrás, izquierda, derecha) y bajo el centro; escribe en `_g`.
@@ -246,7 +246,7 @@ export function stepVehicle(veh, input, dt, map, ev) {
     vf = clamp(vf, steep ? -30 : -t.maxReverse, maxSpeed);
     // Agua: arrastre al vadear; sin motor, se queda
     if (depth > 0) {
-      const k = Math.exp(-(veh.engine ? WADE_DRAG * (depth / t.wadeDepth) : 3) * dt);
+      const k = dexp(-(veh.engine ? WADE_DRAG * (depth / t.wadeDepth) : 3) * dt);
       vf *= k;
       vl *= k;
     }
@@ -255,7 +255,7 @@ export function stepVehicle(veh, input, dt, map, ev) {
     const speedFrac = clamp(Math.abs(vf) / t.maxSpeed, 0, 1);
     const steerTarget = steerIn * t.steerMax * (1 - speedFrac * (1 - t.steerAtSpeed));
     veh.steer = approach(veh.steer, steerTarget, STEER_RATE * 2, dt);
-    let yawRate = (-vf * Math.tan(veh.steer)) / t.wheelBase;
+    let yawRate = (-vf * dtan(veh.steer)) / t.wheelBase;
     const latMax = t.grip * LAT_PER_GRIP * (handbrake ? 1.8 : 1);
     const yawMax = latMax / Math.max(1, Math.abs(vf));
     if (handbrake) yawRate *= 1.6;
@@ -269,7 +269,7 @@ export function stepVehicle(veh, input, dt, map, ev) {
     fz = dcos(veh.heading);
     vf = vwx * fx + vwz * fz;
     vl = vwx * fz - vwz * fx;
-    vl *= Math.exp(-(handbrake ? t.handbrakeGrip : t.grip) * dt);
+    vl *= dexp(-(handbrake ? t.handbrakeGrip : t.grip) * dt);
   }
 
   veh.vx = fx * vf + fz * vl;
@@ -315,7 +315,7 @@ export function stepVehicle(veh, input, dt, map, ev) {
   if (veh.onGround) {
     veh.pitch = approach(veh.pitch, datan2(_g.front - _g.back, t.wheelBase), TILT_RATE, dt);
     let rollTarget;
-    if (_g.twoWheels) rollTarget = clamp(Math.atan((-vf * veh.yawRate) / SLOPE_G), -0.6, 0.6);
+    if (_g.twoWheels) rollTarget = clamp(datan((-vf * veh.yawRate) / SLOPE_G), -0.6, 0.6);
     else {
       const track = Math.abs(t.wheels[0].x - t.wheels[1].x) || 1;
       rollTarget = datan2(_g.left - _g.right, track);

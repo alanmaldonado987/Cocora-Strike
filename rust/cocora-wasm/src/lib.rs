@@ -2,6 +2,8 @@
 //!
 //! Cada una da lo mismo que su original de `shared/`, bit a bit (prueba: `test/cocoraWasm.test.js`).
 
+mod cliente;
+
 use cocora_map::contexto::Contexto;
 use cocora_map::escenarios::{Escenario, IdEscenario};
 use cocora_map::estructuras::{construir, secciones};

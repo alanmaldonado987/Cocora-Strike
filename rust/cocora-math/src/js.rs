@@ -6,7 +6,8 @@
 //! `sin`, `cos`, `pow` y `atan2` coinciden con `shared/detMath.js` (`dsin`, `dcos`, `dpow`, `datan2`), puerto a JS de
 //! este mismo `libm`: los `Math.sin`, `Math.cos` y `Math.pow` de V8 no son fdlibm (y su `Math.atan2` difiere con
 //! |y/x| > 2^60), así que el JS que deba coincidir usa detMath (docs/MIGRACION_RUST.md, «Fase 1a»). Las demás coinciden
-//! con `Math.*` de V8 (Node y Chrome).
+//! con `Math.*` de Node 24 (salvo `tan` con argumento reducido menor que 2^-28), pero no con las de Chrome, que da otros
+//! bits en varias: `shared/` usa también `dtan`, `dexp`, `datan`, `dasin` y `dacos`.
 //! `floor`, `ceil`, `abs` y `sqrt` usan las operaciones de `f64`: IEEE 754 las fija exactas en todas partes y en WASM
 //! son una instrucción (las de `libm` son software y hacían el ruido siete veces más lento que en JS).
 //! Pruebas: `tests/js_paridad.rs` con los vectores de `tools/rust/vectoresMath.mjs`.
@@ -29,31 +30,32 @@ pub fn cos(x: f64) -> f64 {
     libm::cos(x)
 }
 
-/// `Math.tan`
+/// `dtan` de `shared/detMath.js` (`Math.tan` de V8 difiere un ULP si el argumento reducido es menor que 2^-28)
 #[inline]
 pub fn tan(x: f64) -> f64 {
     libm::tan(x)
 }
 
-/// `Math.atan`
+/// `datan` de `shared/detMath.js` (los mismos bits que `Math.atan` de Node 24; Chrome difiere)
 #[inline]
 pub fn atan(x: f64) -> f64 {
     libm::atan(x)
 }
 
-/// `Math.asin`
+/// `dasin` de `shared/detMath.js` (los mismos bits que `Math.asin` de Node 24; Chrome difiere)
 #[inline]
 pub fn asin(x: f64) -> f64 {
     libm::asin(x)
 }
 
-/// `Math.acos`
+/// `dacos` de `shared/detMath.js` (los mismos bits que `Math.acos` de Node 24; Chrome difiere)
 #[inline]
 pub fn acos(x: f64) -> f64 {
     libm::acos(x)
 }
 
-/// `Math.exp`: fdlibm, salvo `exp(1)`, que V8 devuelve como `Math.E` (fdlibm da 2.7182818284590455, un ULP arriba).
+/// `dexp` de `shared/detMath.js` (y `Math.exp` de Node 24): fdlibm, salvo `exp(1)`, que V8 devuelve como `Math.E`
+/// (fdlibm da 2.7182818284590455, un ULP arriba).
 #[inline]
 pub fn exp(x: f64) -> f64 {
     if x == 1.0 {

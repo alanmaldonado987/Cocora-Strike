@@ -4,8 +4,9 @@
 //
 //   node tools/rust/vectoresMath.mjs
 //
-// sin, cos, pow y atan2 salen de shared/detMath.js (dsin, dcos, dpow, datan2: el puerto de libm que usa shared/ en vez
-// de Math.*, docs/MIGRACION_RUST.md, «Fase 1a»); las demás, de Math.* de V8.
+// sin, cos, tan, pow, exp, atan2, atan, asin y acos salen de shared/detMath.js (dsin, dcos, dtan, dpow, dexp, datan2,
+// datan, dasin, dacos: el puerto de libm que usa shared/ en vez de Math.*, docs/MIGRACION_RUST.md, «Fase 1a»); las
+// demás, de Math.* de V8.
 //
 // Escribe rust/cocora-math/tests/data/math.txt: una línea por caso, «función arg1 [arg2 …] resultado», cada número como
 // los 64 bits del double en hexadecimal. imul, to_int32 y to_uint32 guardan su resultado entero como double.
@@ -13,7 +14,7 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRNG } from '../../shared/math.js';
-import { dsin, dcos, dpow, datan2 } from '../../shared/detMath.js';
+import { dsin, dcos, dtan, dpow, dexp, datan2, datan, dasin, dacos } from '../../shared/detMath.js';
 
 const PER_FUNCTION = 1000;
 const rng = createRNG(20261219);
@@ -53,11 +54,11 @@ const toUint32 = (x) => x >>> 0;
 const FUNCTIONS = {
   sin: [dsin, 1, () => uniform(-10000, 10000)],
   cos: [dcos, 1, () => uniform(-10000, 10000)],
-  tan: [Math.tan, 1, () => uniform(-10000, 10000)],
-  atan: [Math.atan, 1, () => uniform(-2000, 2000)],
-  asin: [Math.asin, 1, () => uniform(-1.2, 1.2)],
-  acos: [Math.acos, 1, () => uniform(-1.2, 1.2)],
-  exp: [Math.exp, 1, () => (rng() < 0.9 ? uniform(-50, 50) : uniform(-750, 750))],
+  tan: [dtan, 1, () => uniform(-10000, 10000)],
+  atan: [datan, 1, () => uniform(-2000, 2000)],
+  asin: [dasin, 1, () => uniform(-1.2, 1.2)],
+  acos: [dacos, 1, () => uniform(-1.2, 1.2)],
+  exp: [dexp, 1, () => (rng() < 0.9 ? uniform(-50, 50) : uniform(-750, 750))],
   sqrt: [Math.sqrt, 1, () => (rng() < 0.9 ? uniform(0, 1e6) : uniform(-10, 10))],
   atan2: [datan2, 2, () => uniform(-2000, 2000)],
   pow: [dpow, 2,() => (rng() < 0.5 ? uniform(-10, 10) : Math.round(uniform(-50, 50)))],
@@ -199,6 +200,40 @@ for (const x of [0, -0, NaN, Infinity, -Infinity, 1e21, -1e21, 9.999999999999999
   -(2 ** 52) - 0.5, 2 ** 52 + 0.5, 5e-324, -5e-324, 1e-7, -1e-7, 0.5, -0.5, 1.0625, -1.0625, 2.5e-3, 0.0005, -0.0005,
   0.49999999999999994, 1.005, 1.255, 8.345, 123.4565, 999.9995]) {
   for (const d of [0, 1, 2, 3, 4, 20]) push('to_fixed', [x, d], toFixed);
+}
+
+// ─── Ramas de dtan, dexp, dasin y dacos (tarea 4b de la fase 1f-1) ───
+// Van al final y con su propio generador para no mover los casos de arriba.
+const rng2 = createRNG(20261221);
+/** @param {number} a @param {number} b */
+const uniform2 = (a, b) => a + (b - a) * rng2();
+
+// tan: los cortes de sin/cos, |x| ≈ 0.6744 (k_tan cambia de fórmula), múltiplos de π/2 hasta 2^20 con vecinos (ahí el
+// argumento reducido queda por debajo de 2^-28, donde Math.tan de V8 difiere y dtan sigue a libm) y la primera entrada
+// distinta que se encontró (c136bf7e84f92d8c)
+const TAN = [...TRIG, ...around(0.6744, 3), ...around(0.67434, 3), fromWords(0x3fe59428, 0), fromWords(0x3fe59427, 0xffffffff)];
+for (let k = 1; k <= 40; k++) TAN.push(...around(k * (Math.PI / 2), 4));
+for (let i = 0; i < 400; i++) TAN.push(...around(Math.round(uniform2(1, 2 ** 20)) * (Math.PI / 2), 2));
+bitView.setBigUint64(0, 0x4136bf7e84f92d8cn);
+TAN.push(bitView.getFloat64(0));
+for (const x of TAN) for (const v of [x, -x]) push('tan', [v], dtan);
+
+// exp: ±0, umbrales de x diminuto (2^-28), 0.5·ln2 y 1.5·ln2 (reducción), 708.39 (casos especiales), desborde
+// (709.78…) y subdesborde (−745.13…, resultados subnormales), exp(1) = Math.E, y el uso del juego (−k·dt)
+const EXP = [1, 2 ** -28, 0.34657359027997264, 1.0397207708399179, 708.3964185322641, 709.782712893384, 745.1332191019411, 740, 1e-300];
+for (const hi of [0x3e300000, 0x3fd62e42, 0x3ff0a2b2, 0x4086232b]) EXP.push(fromWords(hi - 1, 0xffffffff), fromWords(hi, 0), fromWords(hi, 0xffffffff), fromWords(hi + 1, 0));
+const EXP_ALL = EXP.flatMap((x) => [...around(x, 3), ...around(-x, 3)]);
+for (let i = 0; i < 300; i++) EXP_ALL.push(-uniform2(0, 30) / uniform2(30, 240), uniform2(-745.2, -708), 2 ** uniform2(-60, 9.47) * (rng2() < 0.5 ? -1 : 1));
+for (const x of EXP_ALL) push('exp', [x], dexp);
+
+// asin y acos: ±1 y sus vecinos (fuera del dominio da NaN), los cortes 0.5 y 0.975 (0x3fef3333), 2^-26, 2^-57, el
+// menor normal y subnormales, y valores cerca de ±1
+const ARC = [1, 0.5, 0.975, fromWords(0x3fef3333, 0), 2 ** -26, 2 ** -57, fromWords(0x3c600000, 0), 2.2250738585072014e-308, 5e-324, 1e-310, 0.9999999999999999];
+const ARC_ALL = ARC.flatMap((x) => [...around(x, 3), ...around(-x, 3)]);
+for (let i = 0; i < 300; i++) ARC_ALL.push((rng2() < 0.5 ? -1 : 1) * (1 - 2 ** uniform2(-53, -1)), uniform2(-1, 1));
+for (const x of ARC_ALL) {
+  push('asin', [x], dasin);
+  push('acos', [x], dacos);
 }
 
 const out = fileURLToPath(new URL('../../rust/cocora-math/tests/data/math.txt', import.meta.url));

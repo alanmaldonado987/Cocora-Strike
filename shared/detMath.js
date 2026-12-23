@@ -1,15 +1,21 @@
 // shared/detMath.js
-// Seno, coseno, potencia y arcotangente deterministas: dan el mismo double, bit a bit, en Node, en cualquier navegador,
-// en cualquier sistema y en Rust.
+// Seno, coseno, tangente, potencia, exponencial, arcotangente, arcoseno y arcocoseno deterministas: dan el mismo double,
+// bit a bit, en Node, en cualquier navegador, en cualquier sistema y en Rust.
 //
 // Por qué: Math.sin y Math.cos de V8 salen de una copia de glibc, Math.pow de la biblioteca C del sistema (cambia
 // entre Windows y Linux) y Math.atan2 difiere de fdlibm con |y/x| > 2^60; Firefox y Safari usan otras. Ninguna se puede
-// reproducir en Rust. Estas funciones son un puerto exacto, operación por operación, del crate `libm` 0.2.16 de Rust
+// reproducir en Rust. Math.exp, atan, asin y acos de Node 24 (V8 13.6) sí son fdlibm (y tan,
+// salvo argumentos reducidos diminutos), pero las de Chrome 156 ya no (dan otros bits): el cliente predecía distinto del
+// servidor. Estas funciones son un puerto exacto, operación por operación, del crate `libm` 0.2.16 de Rust
 // (puerto de fdlibm/musl), que es lo que usa el servidor de Rust (`rust/cocora-math/src/js.rs`). Detalle y decisión en
 // docs/MIGRACION_RUST.md, «Fase 1a». Paridad: `tools/rust/vectoresMath.mjs` y `rust/cocora-math/tests/js_paridad.rs`.
 //
-// Regla: el código de simulación y de mapas en shared/ usa dsin, dcos, dpow y datan2 en lugar de Math.sin, Math.cos,
-// Math.pow (y `**`) y Math.atan2 (eslint lo exige).
+// Regla: el código de simulación y de mapas en shared/ usa dsin, dcos, dtan, dpow, dexp, datan2, datan, dasin y dacos
+// en lugar de Math.sin, Math.cos, Math.tan, Math.pow (y `**`), Math.exp, Math.atan2, Math.atan, Math.asin y Math.acos
+// (eslint lo exige, y prohíbe también log, log2, log10, log1p, expm1, sinh, cosh, tanh y cbrt, que no tienen versión
+// determinista todavía). dexp, dtan, datan, dasin y dacos son iguales a `libm` de Rust. Con Math.* de Node 24 coinciden
+// dexp, datan, dasin y dacos; Math.tan de V8 difiere 1 ULP con argumento reducido < 2^-28, y Chrome difiere de Node en
+// varias Math.*.
 //
 // Notas del puerto:
 // - Los doubles de JS son IEEE 754 binary64 con redondeo al más cercano, igual que f64 en Rust (que no fusiona
@@ -26,7 +32,7 @@
 //   va la tabla de 64 bits.
 //
 // Origen: FreeBSD /usr/src/lib/msun/src/{s_sin.c, s_cos.c, k_sin.c, k_cos.c, e_rem_pio2.c, k_rem_pio2.c, e_pow.c,
-// e_atan2.c, s_atan.c}, por medio de rust-lang/libm 0.2.16 (licencia MIT). Aviso de los fuentes originales:
+// e_atan2.c, s_atan.c, s_tan.c, k_tan.c, e_exp.c, e_asin.c, e_acos.c}, por medio de rust-lang/libm 0.2.16 (licencia MIT). Aviso de los fuentes originales:
 //
 // ====================================================
 // Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
@@ -717,6 +723,94 @@ export function dcos(x) {
   }
 }
 
+// ─── k_tan.rs, tan.rs ────────────────────────────────────────────────────────────────────────────────────────────────
+
+const T0 = 3.33333333333334091986e-1; /* 3FD55555, 55555563 */
+const T1 = 1.33333333333201242699e-1; /* 3FC11111, 1110FE7A */
+const T2 = 5.39682539762260521377e-2; /* 3FABA1BA, 1BB341FE */
+const T3 = 2.18694882948595424599e-2; /* 3F9664F4, 8406D637 */
+const T4 = 8.86323982359930005737e-3; /* 3F8226E3, E96E8493 */
+const T5 = 3.59207910759131235356e-3; /* 3F6D6D22, C9560328 */
+const T6 = 1.45620945432529025516e-3; /* 3F57DBC8, FEE08315 */
+const T7 = 5.88041240820264096874e-4; /* 3F4344D8, F2F26501 */
+const T8 = 2.46463134818469906812e-4; /* 3F3026F7, 1A8D1068 */
+const T9 = 7.817944429395570923e-5; /* 3F147E88, A03792A6 */
+const T10 = 7.14072491382608190305e-5; /* 3F12B80F, 32F0A7E9 */
+const T11 = -1.85586374855275456654e-5; /* BEF375CB, DB605373 */
+const T12 = 2.59073051863633712884e-5; /* 3EFB2A70, 74BF7AD4 */
+const PIO4 = 7.85398163397448278999e-1; /* 3FE921FB, 54442D18 */
+const PIO4_LO = 3.06161699786838301793e-17; /* 3C81A626, 33145C07 */
+
+/**
+ * Tangente en ~[-π/4, π/4] de x + y (y es la cola de x): tan si odd = 0, −1/tan si odd = 1. No conserva −0: quien
+ * llama devuelve x antes con x diminuto.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} odd 0 o 1
+ * @returns {number}
+ */
+function kTan(x, y, odd) {
+  F64[0] = x;
+  const hx = U32[1];
+  const big = (hx & 0x7fffffff) >= 0x3fe59428; // |x| >= 0.6744
+  if (big) {
+    // tan(x) = tan(π/4 − y'), con y' = π/4 − |x|
+    if (hx >>> 31 !== 0) {
+      x = -x;
+      y = -y;
+    }
+    x = (PIO4 - x) + (PIO4_LO - y);
+    y = 0.0;
+  }
+  const z = x * x;
+  const w = z * z;
+  // x^5·(T1 + x^2·T2 + …) partido en los términos pares e impares de w = x^4
+  let r = T1 + w * (T3 + w * (T5 + w * (T7 + w * (T9 + w * T11))));
+  let v = z * (T2 + w * (T4 + w * (T6 + w * (T8 + w * (T10 + w * T12)))));
+  const s = z * x;
+  r = y + z * (s * (r + v) + y) + s * T0;
+  const w2 = x + r;
+  if (big) {
+    const sg = 1.0 - 2.0 * odd;
+    v = sg - 2.0 * (x + (r - (w2 * w2) / (w2 + sg)));
+    return hx >>> 31 !== 0 ? -v : v;
+  }
+  if (odd === 0) return w2;
+  // −1/(x + r) tiene hasta 2 ULP de error: se calcula con cuidado
+  const w0 = clearLow(w2);
+  v = r - (w0 - x); // w0 + v = r + x
+  const a = -1.0 / w2;
+  const a0 = clearLow(a);
+  return a0 + a * (1.0 + a0 * w0 + a0 * v);
+}
+
+/**
+ * Tangente de x (radianes), igual bit a bit a `libm::tan` de Rust (Math.tan de Node 24 difiere 1 ULP con argumento
+ * reducido < 2^-28). Úsalo en shared/ en lugar de Math.tan.
+ * @param {number} x
+ * @returns {number}
+ */
+export function dtan(x) {
+  F64[0] = x;
+  const ix = U32[1] & 0x7fffffff;
+
+  // |x| ~< π/4
+  if (ix <= 0x3fe921fb) {
+    if (ix < 0x3e400000) {
+      // |x| < 2^-27 (conserva −0)
+      return x;
+    }
+    return kTan(x, 0.0, 0);
+  }
+
+  // tan(±∞ o NaN) es NaN
+  if (ix >= 0x7ff00000) return x - x;
+
+  // Reducción del argumento
+  const n = remPio2(x);
+  return kTan(RY0, RY1, n & 1);
+}
+
 // ─── pow.rs ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const BP0 = 1.0;
@@ -1017,7 +1111,7 @@ const AT10 = 1.62858201153657823623e-2; /* 0x3F90AD3A, 0xE322DA11 */
 const ATAN_TINY = fromWords(0, 0x03800000);
 
 /**
- * Arcotangente de x, igual bit a bit a `libm::atan` de Rust (y a Math.atan de V8, que también es fdlibm).
+ * Arcotangente de x, igual bit a bit a `libm::atan` de Rust (y a Math.atan de Node 24, que también es fdlibm).
  * @param {number} x
  * @returns {number}
  */
@@ -1151,4 +1245,178 @@ export function datan2(y, x) {
   if (m === 1) return -z; // atan(−, +)
   if (m === 2) return PI - (z - PI_LO); // atan(+, −)
   return (z - PI_LO) - PI; // atan(−, −)
+}
+
+// ─── exp.rs ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const EXP_HALF = [0.5, -0.5];
+const LN2HI = 6.93147180369123816490e-1; /* 0x3fe62e42, 0xfee00000 */
+const LN2LO = 1.90821492927058770002e-10; /* 0x3dea39ef, 0x35793c76 */
+const INVLN2 = 1.44269504088896338700e0; /* 0x3ff71547, 0x652b82fe */
+// El polinomio usa P1 … P5 de pow.rs: son los mismos coeficientes
+
+/**
+ * e elevado a x, igual bit a bit a `cocora_math::js::exp` de Rust y a Math.exp de Node 24. Úsalo en shared/ en lugar de
+ * Math.exp. Como V8, exp(1) da Math.E (fdlibm solo daría un ULP más).
+ * @param {number} x
+ * @returns {number}
+ */
+export function dexp(x) {
+  if (x === 1) return Math.E;
+  F64[0] = x;
+  let hx = U32[1];
+  const sign = hx >>> 31;
+  hx &= 0x7fffffff; // palabra alta de |x|
+
+  // Casos especiales: |x| >= 708.39…
+  if (hx >= 0x4086232b) {
+    if (x !== x) return x;
+    if (x > 709.782712893383973096) return x * X1P1023; // desborda (∞ si no lo era)
+    if (x < -745.13321910194110842) return 0; // subdesborda (también −∞)
+  }
+
+  // Reducción del argumento: x = k·ln2 + r, |r| <= 0.5·ln2
+  let k;
+  let hi;
+  let lo;
+  if (hx > 0x3fd62e42) {
+    // |x| > 0.5·ln2
+    if (hx >= 0x3ff0a2b2) {
+      // |x| >= 1.5·ln2
+      k = (INVLN2 * x + EXP_HALF[sign]) | 0;
+    } else {
+      k = 1 - sign - sign;
+    }
+    hi = x - k * LN2HI; // k·ln2hi es exacto aquí
+    lo = k * LN2LO;
+    x = hi - lo;
+  } else if (hx > 0x3e300000) {
+    // |x| > 2^-28
+    k = 0;
+    hi = x;
+    lo = 0;
+  } else {
+    // |x| <= 2^-28 (también ±0)
+    return 1 + x;
+  }
+
+  // x ya está en el rango principal
+  const xx = x * x;
+  const c = x - xx * (P1 + xx * (P2 + xx * (P3 + xx * (P4 + xx * P5))));
+  const y = 1 + ((x * c) / (2 - c) - lo + hi);
+  return k === 0 ? y : scalbn(y, k);
+}
+
+// ─── asin.rs, acos.rs ────────────────────────────────────────────────────────────────────────────────────────────────
+
+const PIO2_HI = 1.570796326794896558e0; /* 0x3FF921FB, 0x54442D18 */
+const PIO2_LO = 6.12323399573676603587e-17; /* 0x3C91A626, 0x33145C07 */
+const PS0 = 1.66666666666666657415e-1; /* 0x3FC55555, 0x55555555 */
+const PS1 = -3.25565818622400915405e-1; /* 0xBFD4D612, 0x03EB6F7D */
+const PS2 = 2.01212532134862925881e-1; /* 0x3FC9C155, 0x0E884455 */
+const PS3 = -4.00555345006794114027e-2; /* 0xBFA48228, 0xB5688F3B */
+const PS4 = 7.91534994289814532176e-4; /* 0x3F49EFE0, 0x7501B288 */
+const PS5 = 3.4793310759602116757e-5; /* 0x3F023DE1, 0x0DFDF709 */
+const QS1 = -2.40339491173441421878e0; /* 0xC0033A27, 0x1C8A2D4B */
+const QS2 = 2.02094576023350569471e0; /* 0x40002AE5, 0x9C598AC8 */
+const QS3 = -6.8828397160545329303e-1; /* 0xBFE6066C, 0x1B8D0159 */
+const QS4 = 7.70381505559019352791e-2; /* 0x3FB3B8C5, 0xB12E9282 */
+const X1P_120 = fromWords(0x38700000, 0); // 2^-120
+
+/**
+ * Aproximación racional de (asin(x) − x)/x^3 en z = x^2 (`comp_r` de asin.rs, `r` de acos.rs).
+ * @param {number} z
+ * @returns {number}
+ */
+function asinR(z) {
+  const p = z * (PS0 + z * (PS1 + z * (PS2 + z * (PS3 + z * (PS4 + z * PS5)))));
+  const q = 1.0 + z * (QS1 + z * (QS2 + z * (QS3 + z * QS4)));
+  return p / q;
+}
+
+/**
+ * Arcoseno de x en [−π/2, π/2], igual bit a bit a `libm::asin` de Rust y a Math.asin de Node 24. Úsalo en shared/ en
+ * lugar de Math.asin. Con |x| > 1 da NaN.
+ * @param {number} x
+ * @returns {number}
+ */
+export function dasin(x) {
+  F64[0] = x;
+  const hx = U32[1];
+  const lx = U32[0];
+  const ix = hx & 0x7fffffff;
+
+  // |x| >= 1 o NaN
+  if (ix >= 0x3ff00000) {
+    if (((ix - 0x3ff00000) | lx) === 0) return x * PIO2_HI + X1P_120; // asin(±1) = ±π/2
+    return 0 / (x - x);
+  }
+
+  // |x| < 0.5
+  if (ix < 0x3fe00000) {
+    // 2^-1022 <= |x| < 2^-26: asin(x) = x (±0 y los subnormales siguen por la fórmula, que también los conserva)
+    if (ix >= 0x00100000 && ix < 0x3e500000) return x;
+    return x + x * asinR(x * x);
+  }
+
+  // 0.5 <= |x| < 1: asin(x) = π/2 − 2·asin(√((1 − x)/2))
+  const z = (1.0 - Math.abs(x)) * 0.5;
+  const s = Math.sqrt(z);
+  const r = asinR(z);
+  let v;
+  if (ix >= 0x3fef3333) {
+    // |x| > 0.975
+    v = PIO2_HI - (2 * (s + s * r) - PIO2_LO);
+  } else {
+    // f + c = √z
+    const f = clearLow(s);
+    const c = (z - f * f) / (s + f);
+    v = 0.5 * PIO2_HI - (2.0 * s * r - (PIO2_LO - 2.0 * c) - (0.5 * PIO2_HI - 2.0 * f));
+  }
+  return hx >>> 31 !== 0 ? -v : v;
+}
+
+/**
+ * Arcocoseno de x en [0, π], igual bit a bit a `libm::acos` de Rust y a Math.acos de Node 24. Úsalo en shared/ en
+ * lugar de Math.acos. Con |x| > 1 da NaN.
+ * @param {number} x
+ * @returns {number}
+ */
+export function dacos(x) {
+  F64[0] = x;
+  const hx = U32[1];
+  const lx = U32[0];
+  const ix = hx & 0x7fffffff;
+
+  // |x| >= 1 o NaN
+  if (ix >= 0x3ff00000) {
+    if (((ix - 0x3ff00000) | lx) === 0) {
+      // acos(1) = 0, acos(−1) = π
+      if (hx >>> 31 !== 0) return 2 * PIO2_HI + X1P_120;
+      return 0;
+    }
+    return 0 / (x - x);
+  }
+
+  // |x| < 0.5
+  if (ix < 0x3fe00000) {
+    if (ix <= 0x3c600000) return PIO2_HI + X1P_120; // |x| < 2^-57
+    return PIO2_HI - (x - (PIO2_LO - x * asinR(x * x)));
+  }
+
+  // x < −0.5
+  if (hx >>> 31 !== 0) {
+    const z = (1.0 + x) * 0.5;
+    const s = Math.sqrt(z);
+    const w = asinR(z) * s - PIO2_LO;
+    return 2 * (PIO2_HI - (s + w));
+  }
+
+  // x > 0.5
+  const z = (1.0 - x) * 0.5;
+  const s = Math.sqrt(z);
+  const df = clearLow(s);
+  const c = (z - df * df) / (s + df);
+  const w = asinR(z) * s + c;
+  return 2 * (df + w);
 }

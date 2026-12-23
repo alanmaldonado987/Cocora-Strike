@@ -8,6 +8,7 @@
 
 import { WORLD_HALF, WATER_LEVEL } from './config.js';
 import { raycastVoxels } from './physics/raycast.js';
+import { dexp } from './detMath.js';
 
 export const GRENADE_CONFIG = Object.freeze({
   /** Radio físico (m) del explosivo. */
@@ -129,7 +130,7 @@ export function stepGrenade(map, g) {
   const waterTop = /** @type {any} */ (map).waterLevel ?? WATER_LEVEL;
   const inWater = g.y < waterTop && (typeof map.isInWater === 'function' ? map.isInWater(g.x, g.y, g.z) : ground0 < waterTop);
   g.vy -= (g.gravity ?? C.gravity) * (inWater ? 0.35 : 1) * dt;
-  const k = Math.exp(-(inWater ? C.waterDrag : C.airDrag) * dt);
+  const k = dexp(-(inWater ? C.waterDrag : C.airDrag) * dt);
   g.vx *= k;
   g.vy *= k;
   g.vz *= k;
@@ -147,7 +148,7 @@ export function stepGrenade(map, g) {
       g.vy -= vn * ny;
       g.vz -= vn * nz;
     }
-    const kd = Math.exp(-C.groundDrag * dt);
+    const kd = dexp(-C.groundDrag * dt);
     g.vx *= kd;
     g.vy *= kd;
     g.vz *= kd;

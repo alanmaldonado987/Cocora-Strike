@@ -10,7 +10,7 @@ import {
   ANIMATION_FEEL_CONFIG
 } from './config.js';
 import { pinchRiverHalfWidth } from './map/bridges.js';
-import { dcos, dsin } from './detMath.js';
+import { dcos, dexp, dsin } from './detMath.js';
 
 /**
  * Generador pseudoaleatorio determinista (mulberry32) a partir de una semilla entera.
@@ -57,7 +57,7 @@ export function smoothstep(t) {
  * (Antes duplicada en client/js/player.js y client/js/world.js.)
  */
 export function damp(current, target, lambda, dt) {
-  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+  return current + (target - current) * (1 - dexp(-lambda * dt));
 }
 
 /**
@@ -72,7 +72,7 @@ export function stepCriticallyDampedSpring(state, target, omega, dt) {
     return target;
   }
   const delta = state.value - target;
-  const exp = Math.exp(-omega * dt);
+  const exp = dexp(-omega * dt);
   const c2 = state.vel + omega * delta;
   state.value = target + (delta + c2 * dt) * exp;
   state.vel = (state.vel - omega * c2 * dt) * exp;
@@ -93,7 +93,7 @@ export function stepCriticallyDampedSpring3D(pos, vel, target, omega, dt) {
     vel.z = 0;
     return pos;
   }
-  const exp = Math.exp(-omega * dt);
+  const exp = dexp(-omega * dt);
 
   const dx = pos.x - target.x;
   const cx = vel.x + omega * dx;
@@ -169,7 +169,7 @@ export function stepFireAccumulator(cadenceState, dt, triggerHeld, triggerPresse
  */
 export function stepRecoilSpring(recoilState, dt, cfg) {
   if (!(dt > 0)) return recoilState;
-  const returnDecay = Math.exp(-cfg.recoilReturnOmega * (recoilState.recover || 1) * dt);
+  const returnDecay = dexp(-cfg.recoilReturnOmega * (recoilState.recover || 1) * dt);
   recoilState.targetPitch *= returnDecay;
   recoilState.targetYaw *= returnDecay;
   if (Math.abs(recoilState.targetPitch) < 1e-5) recoilState.targetPitch = 0;
@@ -178,7 +178,7 @@ export function stepRecoilSpring(recoilState, dt, cfg) {
 
   // Resorte críticamente amortiguado en línea (idéntico a stepCriticallyDampedSpring, sin objetos temporales)
   const omega = cfg.recoilKickOmega;
-  const exp = Math.exp(-omega * dt);
+  const exp = dexp(-omega * dt);
 
   const dp = recoilState.pitch - recoilState.targetPitch;
   const cp = recoilState.pitchVel + omega * dp;
@@ -235,7 +235,7 @@ export function stepPoseWeights(weights, info, dt, cfg = ANIMATION_FEEL_CONFIG) 
     tIdle = 1;
   }
 
-  const alpha = dt > 0 ? 1 - Math.exp(-(cfg.poseBlendRate || 12) * dt) : 1;
+  const alpha = dt > 0 ? 1 - dexp(-(cfg.poseBlendRate || 12) * dt) : 1;
   weights.idle += (tIdle - weights.idle) * alpha;
   weights.walk += (tWalk - weights.walk) * alpha;
   weights.sprint += (tSprint - weights.sprint) * alpha;

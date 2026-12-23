@@ -55,7 +55,7 @@ Para temas específicos, carga también:
 
 - Escribe `map.waterLevel ?? WATER_LEVEL` y `map.worldHalf ?? WORLD_HALF`. Nunca uses la medida fija del Cocora.
 - Usa `isMaleconMapId(map.mapId)` y `isScenarioMapId(...)` para lo propio de cada mapa.
-- En `shared/`, `Math.sin`, `cos`, `pow`, `atan2` y `**` están prohibidos: usa `dsin`, `dcos`, `dpow` y `datan2` de `shared/detMath.js`.
+- En `shared/`, `Math.sin`, `cos`, `tan`, `pow`, `exp`, `atan2`, `atan`, `asin`, `acos` y `**` están prohibidos: usa `dsin`, `dcos`, `dtan`, `dpow`, `dexp`, `datan2`, `datan`, `dasin` y `dacos` de `shared/detMath.js`. `log`, `log2`, `log10`, `log1p`, `expm1`, `sinh`, `cosh`, `tanh` y `cbrt` también están prohibidos y no tienen versión determinista: pórtalos a `detMath.js` si los necesitas.
 - No edites a mano los `*.data.js`: corre su herramienta (tabla en `CLAUDE.md`).
 
 ## Cerrar una tarea

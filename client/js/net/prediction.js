@@ -4,12 +4,37 @@
 // - flushPendingNetworkSteps: entrega al NetworkManager los pasos de simulación pendientes de envío.
 // - resetPredictionBuffers: limpia acumuladores y colas de pasos sin confirmar.
 // - reconcileWithServer: re-simula los pasos no confirmados desde el snapshot del servidor y suaviza el error.
+// - wasmStep: el paso del WASM (?simwasm, net/wasmSim.js) si la predicción lo usa.
 
 import { PLAYER_STATE } from '/shared/mapData.js';
 import { PREDICTION_CARRY_FIELDS, resimulateFromServer } from '/shared/physics/reconcile.js';
 import { vehicleStateFromRow } from '../player/vehicleDriving.js';
 
+/** Error (m) entre la predicción y la re-simulación desde el servidor a partir del cual se corrige al jugador. */
+const CORRECTION_MIN_ERROR = 0.015;
+
+/**
+ * Con qué se predice, según la URL (fase 1f-1 de docs/MIGRACION_RUST.md): `?simwasm` con el WASM y `?simwasm=sombra`
+ * con stepPlayer, comparando cada paso con el WASM. Sin el parámetro, null: la predicción de siempre, en JS.
+ * @param {URLSearchParams} params
+ * @returns {'wasm' | 'sombra' | null}
+ */
+export function simWasmModeFromUrl(params) {
+  if (!params.has('simwasm')) return null;
+  return params.get('simwasm') === 'sombra' ? 'sombra' : 'wasm';
+}
+
 export const predictionMethods = {
+  /**
+   * El paso de `this.wasmSim` (net/wasmSim.js), o undefined para stepPlayer. En sombra siempre el del simulador: ya
+   * devuelve el resultado de stepPlayer y lo compara; sin sombra, solo mientras el WASM no haya fallado.
+   * @returns {((state: any, input: any, dt: number, map: any, options?: any) => any) | undefined}
+   */
+  wasmStep() {
+    const sim = this.wasmSim;
+    return sim && (sim.shadow || !sim.disabled) ? sim.step : undefined;
+  },
+
   flushPendingNetworkSteps() {
     if (this.pendingNetSteps.length === 0) return null;
     const n = Math.min(12, this.pendingNetSteps.length);
@@ -57,13 +82,17 @@ export const predictionMethods = {
     }
 
     const probe = this._reconcileProbe;
+    // Con ?simwasm se re-simula con el mismo paso que predice, sobre el mapa tal como está ahora (puertas, contenedores…)
+    const paso = this.wasmStep();
+    if (paso) this.wasmSim.syncMap(mapData, meSnapshot.x, meSnapshot.z);
     // Se retoma el estado interno (temporizadores de slide, coyote, vault, botones previos...) tal y como
     // estaba en lastSeq, no el actual: ver shared/physics/reconcile.js
     resimulateFromServer(probe, meSnapshot, this._lastAckCarry, this, this.unackedSteps, mapData, {
       reloading: this.reloading,
       eventsOut: this._reconcileEvents,
       vaultVehicles: this._vaultVehicles ?? null,
-      vehicleSnap: driving ? vehicleStateFromRow(vehRow, (this._vehSnapRow ??= {})) : null
+      vehicleSnap: driving ? vehicleStateFromRow(vehRow, (this._vehSnapRow ??= {})) : null,
+      paso
     });
     // Conduciendo, la predicción del vehículo sigue a la re-simulación (el cuerpo va sentado en él)
     if (driving && probe.vehicle) Object.assign(this.vehiclePred, probe.vehicle);
@@ -87,7 +116,9 @@ export const predictionMethods = {
     const errY = this.y - probe.y;
     const errZ = this.z - probe.z;
     const errDist = Math.hypot(errX, errY, errZ);
-    if (errDist < 0.015) return;
+    if (errDist < CORRECTION_MIN_ERROR) return;
+    // Para medir (?debug: __cocoro.simWasm()): predecir con el WASM no debe corregir más que con JS
+    this.predStats.corrections++;
 
     const prevRenderX = this.x + this.reconcileOffsetX;
     const prevRenderY = this.y + this.reconcileOffsetY;

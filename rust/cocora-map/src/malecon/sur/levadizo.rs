@@ -27,6 +27,18 @@ impl Fase {
             Fase::Bajando => "lowering",
         }
     }
+
+    /// Desde el texto de `BASCULE_PHASE`; `None` con otro texto.
+    pub fn desde_texto(t: &str) -> Option<Fase> {
+        match t {
+            "closed" => Some(Fase::Cerrado),
+            "warning" => Some(Fase::Aviso),
+            "raising" => Some(Fase::Subiendo),
+            "open" => Some(Fase::Arriba),
+            "lowering" => Some(Fase::Bajando),
+            _ => None,
+        }
+    }
 }
 
 /// Mando del puente (`createBasculeControl()` es `MandoLevadizo::default()`): fase de la última orden, reloj en que

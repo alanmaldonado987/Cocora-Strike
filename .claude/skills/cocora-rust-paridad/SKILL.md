@@ -13,13 +13,21 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 |---|---|
 | `cocora-math` | `cocora_math::js`: las funciones de `Math` y de `shared/detMath.js` con los resultados de V8; `Mulberry32` (`createRNG`); ruido |
 | `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado), escenarios (`src/escenarios/`), los tres sectores del Malecón (`src/malecon/`, el Sur en `src/malecon/sur/`) y el mapa unido (`src/malecon/unido/`, `MapaUnido`) |
-| `cocora-sim` | Movimiento (`stepPlayer` con `collision.js`, `vault.js` y `cover.js`; `stepVehicle` y el helicóptero; `stepFerrisRider` de la Luna del Río) sobre el trait `MapaFisico`, que implementan los cuatro mapas (`MapaJugable`) |
+| `cocora-sim` | Movimiento (`stepPlayer` con `collision.js`, `vault.js` y `cover.js`; `stepVehicle` y el helicóptero; `stepFerrisRider` de la Luna del Río) sobre el trait `MapaFisico`, que implementan los cuatro mapas (`MapaJugable`). `puente.rs` y `cliente.rs` (`SimCliente`) son la entrada de la predicción del cliente |
 | `cocora-wasm` | Esas funciones como WASM para Node (`npm run wasm` → `shared/wasm/`, que no va a git) |
 | `cocora-rapier-paridad` | Comprueba que Rapier nativo dé los mismos rayos que el WASM del juego |
 
+## Predicción del cliente con el WASM (fase 1f-1)
+
+- **Interruptor.** `?simwasm` predice y re-simula con el WASM; `?simwasm=sombra` predice con `stepPlayer` y compara. Sin el parámetro el WASM no se carga. Con `?debug`, `__cocoro.simWasm()` da `mode`, `stats` (`steps`, `fallbacks`, `failures`, `mismatches`, `ms`), `corrections` y `buildMs`.
+- **Puente.** `client/js/net/wasmSim.js` aplana estado, entrada, eventos y vehículo en tipos, números y textos; `rust/cocora-sim/src/puente.rs` los convierte, y `rust/cocora-wasm/src/cliente.rs` expone `SimCliente`. Los números van en un `Float64Array` (conserva −0 y NaN), nunca en JSON. Un campo nuevo va en las listas de `puente.rs`; si algo no se puede representar, ese paso lo da `stepPlayer` (`fallbacks`).
+- **Mapa.** `syncMap` manda los colisionadores que cambiaron a `SYNC_RADIUS` del jugador; los del reloj de atracciones los calcula Rust con el mismo reloj. Los tramos caídos de los puentes (`br.broken`, que no es un colisionador) van todos con `puente_roto`. Otro estado del mapa que lea la física necesitaría su propio aviso.
+- **Pruebas.** `npm run wasm` y `node --test test/wasmSim.test.js`. En el navegador, una diferencia sale como `mismatches` en sombra.
+- **Chrome no es Node.** Varias `Math.*` dan otros bits en cada uno: los vectores sacados con Node no prueban el navegador; la sombra sí.
+
 ## Reglas para portar
 
-- **Matemáticas.** Usa solo `cocora_math::js`: `sin`, `cos`, `atan2` (= `datan2`), `pow`, `floor`, `ceil`, `round`, `min`, `max`, `abs`, `sign`, `hypot(&[..])`, `to_uint32` y `to_int32`. **Nunca** `f64::sin`, `f64::round`, `f64::hypot` ni `f64::powf`: dan otros bits. `f64::sqrt`, `+`, `-`, `*`, `/` y `%` sí son iguales.
+- **Matemáticas.** Usa solo `cocora_math::js`: `sin`, `cos`, `tan`, `exp`, `atan`, `asin`, `acos`, `atan2` (= `datan2`), `pow` (todas iguales a las `d*` de `shared/detMath.js`), `floor`, `ceil`, `round`, `min`, `max`, `abs`, `sign`, `hypot(&[..])`, `to_uint32` y `to_int32`. **Nunca** `f64::sin`, `f64::round`, `f64::hypot` ni `f64::powf`: dan otros bits. `f64::sqrt`, `+`, `-`, `*`, `/` y `%` sí son iguales.
 - **Mismo orden de operaciones**, con los paréntesis del JS. `(a * b) / c` no es `a * (b / c)` en coma flotante. Los acumuladores (`z += 1.8`) se suman igual, en el mismo orden.
 - **Mismas llamadas al generador, en el mismo orden.** Un `rng()` de más o de menos cambia todo lo que sigue.
 - **Azar:** `createRNG(seed)` es `Mulberry32::new(js::to_uint32(seed))`, con `seed * 7 + 501` y similares envueltos igual que `>>> 0`.

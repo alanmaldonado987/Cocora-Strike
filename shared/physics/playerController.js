@@ -72,7 +72,7 @@ function swimClimbObstacleTop(map, x0, z0, x1, z1, minY, maxY) {
 const _flowOut = { x: 0, z: 0 };
 import { stepVehicle, createVehicleEvents, resetVehicleEvents } from './vehicleController.js';
 import { VEHICLE_TYPES, seatWorldPos, SEATED_FEET_BELOW_SEAT } from '../vehicles.js';
-import { dcos, dsin } from '../detMath.js';
+import { dcos, dexp, dsin } from '../detMath.js';
 
 /**
  * Amortiguación exponencial independiente de los FPS.
@@ -83,7 +83,7 @@ import { dcos, dsin } from '../detMath.js';
  * @returns {number}
  */
 function dampScalar(current, target, lambda, dt) {
-  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+  return current + (target - current) * (1 - dexp(-lambda * dt));
 }
 
 /**
@@ -745,8 +745,8 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       ev.parachuteClosed = true;
     }
 
-    state.airMomentumX = (state.airMomentumX || 0) * Math.exp(-1.9 * dt);
-    state.airMomentumZ = (state.airMomentumZ || 0) * Math.exp(-1.9 * dt);
+    state.airMomentumX = (state.airMomentumX || 0) * dexp(-1.9 * dt);
+    state.airMomentumZ = (state.airMomentumZ || 0) * dexp(-1.9 * dt);
 
     const baseHSpeed =
       state.state === PLAYER_STATE.SKYDIVING

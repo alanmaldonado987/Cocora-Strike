@@ -15,7 +15,7 @@
 //   calzada | separador | Franja 1: andén de adoquín + farolas | ciclorruta gris | Franja 3: paseo de adoquín +
 //   franja verde con bancas y árboles bajos | Franja 4: sendero junto a la baranda con pendones de Barranquilla | río
 
-import { datan2, dcos, dpow, dsin } from '../detMath.js';
+import { dacos, datan2, dcos, dpow, dsin, dtan } from '../detMath.js';
 
 const SQRT1_2 = Math.SQRT1_2;
 
@@ -143,10 +143,10 @@ export function southForkFillet() {
   const d1 = unit(mainHi(fork.off2 + 10) - tip[0], 10);
   const d2 = unit(brLo(fork.off2 + 10) - tip[0], 10);
   const dir = unit(d1[0] + d2[0], d1[1] + d2[1]);
-  const half = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))) / 2;
+  const half = dacos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))) / 2;
   const r = FORK_FILLET_R;
   const dc = r / dsin(half);
-  const dt = r / Math.tan(half);
+  const dt = r / dtan(half);
   _fillet = {
     tip,
     center: [tip[0] + dir[0] * dc, tip[1] + dir[1] * dc],

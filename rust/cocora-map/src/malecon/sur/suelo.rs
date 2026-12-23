@@ -446,6 +446,12 @@ impl SueloSur {
         ordenar(&mut self.ctx.mando, reloj, orden)
     }
 
+    /// `Object.assign(southContext.bascule, { phase, since, from })`: el mando que decidió el servidor (el cliente lo
+    /// copia así, `maleconLoader.js`). El puente se mueve con el siguiente `mover_reloj`; el suelo lo ve de una vez.
+    pub fn poner_mando(&mut self, mando: MandoLevadizo) {
+        self.ctx.mando = mando;
+    }
+
     /// Solo el reloj del contexto. `updateSouthClock(sec)` entero, con las barandas y las piezas móviles, es
     /// `Sector::mover_reloj`.
     pub fn mover_reloj(&mut self, t: f64) {

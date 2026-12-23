@@ -36,5 +36,5 @@ test('eventos pegados: resetStepEvents no los borra, así que el cliente tiene q
 
 test('eventos pegados: el controlador limpia sus eventos justo antes de cada stepPlayer', () => {
   const src = fs.readFileSync(new URL('../client/js/player/controller.js', import.meta.url), 'utf8');
-  assert.match(src, /clearStickyStepEvents\(this\._stepEvents\);\s*(?:\/\/[^\n]*\n\s*)*if \(inVehicle && this\.vehiclePred\)[^\n]*\n\s*const ev = stepPlayer\(/);
+  assert.match(src, /clearStickyStepEvents\(this\._stepEvents\);\s*(?:\/\/[^\n]*\n\s*)*if \(inVehicle && this\.vehiclePred\)[^\n]*\n\s*const ev = step\(/);
 });

@@ -167,8 +167,10 @@ function inicioRecorrido(map, rng, inicio) {
  * @param {any} map
  * @param {number} semilla
  * @param {boolean} [traza]
+ * @param {{ paso?: typeof stepPlayer }} [opciones] paso: el paso del jugador (por defecto stepPlayer; las pruebas pasan
+ *   el del WASM, client/js/net/wasmSim.js). No cambia las llamadas al generador ni los vectores.
  */
-export function recorridoSim(map, semilla, traza = false) {
+export function recorridoSim(map, semilla, traza = false, { paso = stepPlayer } = {}) {
   const rng = createRNG(semilla);
   /** @type {string[]} */
   const lineas = [];
@@ -228,7 +230,7 @@ export function recorridoSim(map, semilla, traza = false) {
       // adelante = (sen, cos) de la vista; derecha = (−cos, sen)
       const moveX = dirMundo ? dirMundo[0] : lz * dsin(yaw) - lx * dcos(yaw);
       const moveZ = dirMundo ? dirMundo[1] : lz * dcos(yaw) + lx * dsin(yaw);
-      stepPlayer(state, { seq: i, buttons, moveX, moveZ, yaw: yawIn, pitch, equipped: state.equipped }, SIM_DT, map, {
+      paso(state, { seq: i, buttons, moveX, moveZ, yaw: yawIn, pitch, equipped: state.equipped }, SIM_DT, map, {
         eventsOut: ev,
         reloading
       });

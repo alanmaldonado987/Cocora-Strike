@@ -51,8 +51,9 @@ export function capturePredictionCarry(src, vehicle = null) {
  * @param {Record<string, any>} fallback jugador local: valores de respaldo si falta algo
  * @param {Array<Record<string, any>>} unackedSteps pasos con seq > lastSeq, en orden
  * @param {any} map
- * @param {{ reloading?: boolean, eventsOut?: any, vehicleSnap?: Record<string, any> | null, vehicle?: any }} [options] vehicleSnap:
- *   el vehículo que conduce, tal como llegó en el snapshot (se re-simula con él y queda en probe.vehicle)
+ * @param {{ reloading?: boolean, eventsOut?: any, vehicleSnap?: Record<string, any> | null, vehicle?: any, paso?: typeof stepPlayer }} [options] vehicleSnap:
+ *   el vehículo que conduce, tal como llegó en el snapshot (se re-simula con él y queda en probe.vehicle); paso: el
+ *   paso que se repite (por defecto stepPlayer; el cliente puede pasar el del WASM, client/js/net/wasmSim.js)
  * @returns {Record<string, any>} probe
  */
 export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps, map, options = {}) {
@@ -142,8 +143,9 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
     Object.assign(stepOptions, options);
     stepOptions.vehicle = veh;
   }
+  const paso = options.paso ?? stepPlayer;
   for (let i = 0; i < unackedSteps.length; i++) {
-    stepPlayer(probe, unackedSteps[i], SIM_DT, map, stepOptions);
+    paso(probe, unackedSteps[i], SIM_DT, map, stepOptions);
   }
   return probe;
 }

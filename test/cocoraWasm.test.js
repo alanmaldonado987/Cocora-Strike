@@ -201,3 +201,53 @@ test('cocora-wasm: el recorrido de los vehículos y la rueda da la misma huella 
   }
   assert.equal(w.sim_vehiculos_huella('no_existe', 7), '{}', 'un mapId que no es jugable');
 });
+
+test('cocora-wasm: SimCliente deja la salida del paso en la memoria del WASM, sin copias', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async () => {
+  const mod = await import(URL_WASM.href);
+  const { readFile } = await import('node:fs/promises');
+  // `init` devuelve las exportaciones del WASM, con `memory`
+  const { memory } = await mod.default({ module_or_path: await readFile(new URL('../shared/wasm/cocora_wasm_bg.wasm', import.meta.url)) });
+  const sim = new mod.SimCliente('pueblo_atomico', 7);
+  const T_AUSENTE = 0, T_NULO = 1, T_NUM = 2, T_BOOL = 3, T_TEXTO = 4;
+  const textos = [];
+  const tipos = [];
+  const nums = [];
+  const poner = (t, n = 0) => { tipos.push(t); nums.push(n); };
+  const texto = (s) => { poner(T_TEXTO, textos.length); textos.push(s); };
+  const bools = new Set(['onGround', 'isCrouching', 'isProne', 'isDiving', 'isSliding', 'isSwimming', 'isVaulting', 'isHealing', 'prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld', 'prevCoverHeld',
+    'jumped', 'landed', 'fromParachute', 'wasUnprotectedSkydive', 'landedInDeepWater', 'enteredWater', 'exitedWater', 'vaultStarted', 'slideStarted', 'slideEnded', 'slideEndedToCrouch', 'parachuteOpened', 'parachuteClosed', 'cancelHeal', 'vehicle.drowned', 'vehicle.flippedNow']);
+  const texts = { state: 'ground', moveMode: 'idle', vaultMode: 'idle', equipped: 'fists' };
+  const ausentes = new Set(['prevParachuteHeld', 'parachuteToggleCooldown', 'swimClimbT', 'downed', 'shield', 'diveStarted', 'diveLanded', 'climbedOutOfWater']);
+  for (const grupo of ['estado', 'entrada', 'eventos']) {
+    for (const c of sim.constructor.campos(grupo).split(',')) {
+      if (c in texts) texto(texts[c]);
+      else if (c === 'vehicleId' || c === 'vaultBreakWindowId') poner(T_NULO);
+      else if (bools.has(c)) poner(T_BOOL, 0);
+      else if (ausentes.has(c) || c.startsWith('ridingAttraction')) poner(T_AUSENTE);
+      else poner(T_NUM, c === 'y' ? 50 : 0);
+    }
+  }
+  poner(T_BOOL, 0); // reloading
+  poner(T_BOOL, 0); // hayVehiculo
+  poner(T_NUM, 0); // nSaltables
+  sim.paso(new Uint8Array(tipos), new Float64Array(nums), textos.join('\u0001'), 1 / 60);
+
+  const largo = sim.salida_largo();
+  assert.ok(largo > 0);
+  const copiaTipos = sim.salida_tipos();
+  const copiaNums = sim.salida_nums();
+  assert.equal(copiaTipos.length, largo);
+  const vistaTipos = new Uint8Array(memory.buffer, sim.salida_ptr_tipos(), largo);
+  const vistaNums = new Float64Array(memory.buffer, sim.salida_ptr_nums(), largo);
+  for (let i = 0; i < largo; i++) {
+    assert.equal(vistaTipos[i], copiaTipos[i], `tipo ${i}`);
+    assert.ok(Object.is(vistaNums[i], copiaNums[i]), `número ${i}`);
+  }
+  // Un paso fallido deja la salida vacía
+  tipos[0] = T_TEXTO;
+  assert.throws(() => sim.paso(new Uint8Array(tipos), new Float64Array(nums), textos.join('\u0001'), 1 / 60));
+  assert.equal(sim.salida_largo(), 0);
+  // Datos de más o de menos al ajustar colisionadores
+  assert.throws(() => sim.ajustar_colisionadores(new Uint32Array([0]), new Float64Array([1, 0])));
+  sim.free();
+});

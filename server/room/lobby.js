@@ -247,7 +247,10 @@ export const lobbyMethods = {
       const next = sanitizeMapId(mapId);
       this.lobbyMapId = next;
       // Un escenario elegido en la sala es también el de Resurgimiento
-      if (isScenarioMapId(next)) this.resurgenceConfig = { ...this.resurgenceConfig, mapId: next };
+      if (isScenarioMapId(next)) {
+        this.resurgenceConfig = { ...this.resurgenceConfig, mapId: next };
+        this.gunGameConfig = { ...this.gunGameConfig, mapId: next };
+      }
       // Otro mapa: el que se preparaba por adelantado ya no sirve
       if (next !== this.nextMapId) {
         this.nextMapId = next;
@@ -513,6 +516,7 @@ export const lobbyMethods = {
       nextSeed: this.nextSeed,
       nextMapId: this.nextMapId,
       resurgenceConfig: this.resurgenceConfig,
+      gunGameConfig: this.gunGameConfig,
       teamConfig: this.teamConfig,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     };
@@ -565,7 +569,7 @@ export const lobbyMethods = {
     };
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, cloudiness, teams = false, resurgence = false, testField = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, cloudiness, teams = false, resurgence = false, gunGame = false, testField = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
     if (timeOfDay) this.timeOfDay = sanitizeTimeOfDay(timeOfDay);
     if (cloudiness) this.cloudiness = sanitizeCloudiness(cloudiness);
@@ -585,6 +589,12 @@ export const lobbyMethods = {
     if (resurgence) {
       this.clearTeamMatch?.();
       this.startResurgence();
+      return;
+    }
+    // Modo Carrera de armas: todos contra todos en un escenario de Resurgimiento (server/room/gunGame.js)
+    if (gunGame) {
+      this.clearTeamMatch?.();
+      this.startGunGame();
       return;
     }
     // Battle Royale, Práctica y Equipos se juegan en el mapa elegido en la sala

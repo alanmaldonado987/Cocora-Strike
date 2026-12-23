@@ -40,7 +40,7 @@ export function getWeaponSpec(id) {
 export function createWeaponInventory() {
   /** @type {WeaponInventory} */
   const inventory = {};
-  // `reserve`: munición propia de las armas con `ownReserve` (lanzacohetes, morteros); el resto usa la reserva común
+  // `reserve`: munición propia de las armas con `ownReserve` (lanzacohetes y Javelin); el resto usa la reserva común
   for (const id of WEAPON_IDS) inventory[id] = { unlocked: id === 'fists', mag: 0, reserve: 0 };
   return inventory;
 }

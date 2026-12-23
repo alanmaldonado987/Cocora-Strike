@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeByMaterial, mergeMeshGeometries } from '../world/modelMerge.js';
 import { markSharedCocoraResource } from '../world/cocoraAssets.js';
+import { MOVING_PART_WEAPONS } from './magazinePart.js';
 
 /** Piezas fundidas, por arma y las geometrías de las que salen. @type {Map<string, THREE.BufferGeometry>} */
 const _merged = new Map();
@@ -45,15 +46,19 @@ function mergeKnife(weapon) {
  * @param {string} [variant] apariencia
  * @returns {T} el mismo objeto
  */
+/** Piezas que se mueven solas al recargar (magazinePart.js): cargador y cañones abatibles. No se funden en las armas de MOVING_PART_WEAPONS. */
+const MOVING_PARTS = new Set(['magazine', 'barrels', 'forend', 'slide', 'bolt', 'charging_handle']);
+
 export function mergeHeldWeapon(weapon, slot, variant = '') {
   if (!weapon || _skipSlots.has(slot)) return weapon;
   if (slot === 'fists' && mergeKnife(weapon)) return weapon;
   // Los nodos a los que apunta el arma (boca, fogonazo…) siguen siendo los suyos
   const referenced = new Set(Object.values(weapon.userData).filter((v) => /** @type {any} */ (v)?.isObject3D));
+  const keepMoving = MOVING_PART_WEAPONS.has(slot);
   /** @type {Map<string, THREE.Mesh[]>} */
   const groups = new Map();
   const visit = (o) => {
-    if (o !== weapon && (!o.visible || referenced.has(o) || /^rocketbullet/i.test(o.name))) return;
+    if (o !== weapon && (!o.visible || referenced.has(o) || (keepMoving && MOVING_PARTS.has(o.name)) || /^rocketbullet/i.test(o.name))) return;
     if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !Array.isArray(o.material) && !o.children.length) {
       const key = `${o.material.uuid}|${attributesOf(o.geometry)}|${o.castShadow}|${o.receiveShadow}|${o.renderOrder}|${o.userData.isOptic ? 1 : 0}`;
       if (!groups.has(key)) groups.set(key, []);

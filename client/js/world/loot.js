@@ -70,7 +70,7 @@ const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', cra
 const LOOT_MODEL_SCALE = { drone_atlas: 0.75, drone_halcon: 0.09 };
 
 // Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
-const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable', 'crate', 'drone_atlas', 'drone_halcon']);
+const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'throwable', 'crate', 'drone_atlas', 'drone_halcon']);
 const BEAM_HEIGHT = 9;
 let _beamGeo = null;
 const _beamMats = new Map();
@@ -148,7 +148,7 @@ export function mountLootAttachments(model, slot, modelKey, item) {
   const k = 1 / (model.getWorldScale(_lootScale).x || 1);
   const spec = item.sight ? SIGHTS[item.sight] : null;
   // El francotirador trae su óptica de fábrica: la nocturna solo se nombra
-  if (spec && slot !== 'sniper') {
+  if (spec && slot !== 'sniper' && slot !== 'heavy_sniper') {
     // Con árboles de cajas temporales (raycastAccel.js): con rayos contra cada triángulo, las armas con mira del suelo
     // congelaban 3-5 s el principio de la partida en la Iris Xe (medido, tarea 14b)
     if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, withTempBoundsTrees(model, () => measureWeapon(model, slot)));
@@ -538,7 +538,14 @@ export const lootMethods = {
       'smg',
       'assault_rifle',
       'rifle',
-      'sniper'
+      'sniper',
+      'sawed_off',
+      'burst_pistol',
+      'rapid_pistol',
+      'burst_rifle',
+      'battle_rifle',
+      'drum_shotgun',
+      'heavy_sniper'
     ]);
 
     for (const item of items) {

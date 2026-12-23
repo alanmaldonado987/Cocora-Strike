@@ -29,14 +29,20 @@ export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly 
   assault_rifle: Object.freeze([{ id: 'glb:m4a1', label: 'Carabina M4A1', source: 'glb', ref: 'm4a1' }]),
   rifle: Object.freeze([{ id: 'glb:ak47', label: 'Fusil AK-47', source: 'glb', ref: 'ak47' }]),
   sniper: Object.freeze([{ id: 'glb:awm', label: 'Francotirador AWM .338', source: 'glb', ref: 'awm', factoryScope: 'hunter_scope' }]),
-  // Armas pesadas (tecla 3, con las de dos manos): un modelo cada una
+  // Armas nuevas (modelos de Meshy, diciembre de 2026)
+  sawed_off: Object.freeze([{ id: 'glb:sawed_off', label: 'Escopeta recortada de doble cañón', source: 'glb', ref: 'sawed_off' }]),
+  burst_pistol: Object.freeze([{ id: 'glb:burst_pistol', label: 'Pistola de ráfagas', source: 'glb', ref: 'burst_pistol' }]),
+  rapid_pistol: Object.freeze([{ id: 'glb:rapid_pistol', label: 'Pistola rápida', source: 'glb', ref: 'rapid_pistol' }]),
+  burst_rifle: Object.freeze([{ id: 'glb:burst_rifle', label: 'Fusil de ráfagas bullpup', source: 'glb', ref: 'burst_rifle' }]),
+  battle_rifle: Object.freeze([{ id: 'glb:battle_rifle', label: 'Fusil de infantería 7.62', source: 'glb', ref: 'battle_rifle' }]),
+  drum_shotgun: Object.freeze([{ id: 'glb:drum_shotgun', label: 'Escopeta automática de tambor', source: 'glb', ref: 'drum_shotgun' }]),
+  heavy_sniper: Object.freeze([{ id: 'glb:heavy_sniper', label: 'Francotirador pesado .50', source: 'glb', ref: 'heavy_sniper' }]),
+  // Armas pesadas (teclas 3 y 4, con las de dos manos): un modelo cada una
   lmg_m60: Object.freeze([{ id: 'glb:m249', label: 'Ametralladora M249', source: 'glb', ref: 'm249' }]),
   hmg_m2: Object.freeze([{ id: 'glb:m2_50cal', label: 'Ametralladora M2 .50', source: 'glb', ref: 'm2_50cal' }]),
   rocket_launcher: Object.freeze([{ id: 'glb:rpg7', label: 'Lanzacohetes RPG-7', source: 'glb', ref: 'rpg7', size: 0.95 }]),
   javelin: Object.freeze([{ id: 'glb:javelin', label: 'Lanzamisiles Javelin', source: 'glb', ref: 'javelin', size: 1.2 }]),
-  mortar_60mm: Object.freeze([{ id: 'glb:mortar_60mm', label: 'Mortero 60 mm', source: 'glb', ref: 'mortar_60mm' }]),
-  tatuco: Object.freeze([{ id: 'glb:tatuco', label: 'Tatuco', source: 'glb', ref: 'tatuco' }]),
-  // Explosivos lanzables (tecla 4): el tipo en mano es la variante elegida; su comportamiento está en
+  // Explosivos lanzables (tecla 5): el tipo en mano es la variante elegida; su comportamiento está en
   // EXPLOSIVES (shared/config.js) con el mismo id (los ids conservan su nombre histórico)
   throwable: Object.freeze([
     { id: 'v2:granada-fragmentacion', label: 'Granada de fragmentación', source: 'glb', ref: 'grenade_frag', size: 0.1 },
@@ -56,7 +62,7 @@ export const WEAPON_VARIANTS = Object.freeze(/** @type {Record<string, readonly 
  */
 export const ARSENAL_PREVIEW_ONLY = Object.freeze(/** @type {WeaponVariant[]} */ ([
   ...WEAPON_VARIANTS.throwable,
-  ...['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'].flatMap((slot) => WEAPON_VARIANTS[slot])
+  ...['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin'].flatMap((slot) => WEAPON_VARIANTS[slot])
 ]));
 
 export const WEAPON_VARIANT_SLOTS = Object.freeze(Object.keys(WEAPON_VARIANTS));

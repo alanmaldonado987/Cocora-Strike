@@ -239,7 +239,7 @@ export const explosivesMethods = {
     }
   },
 
-  /** El jugador elige otro tipo de lanzable (tecla 4 repetida). */
+  /** El jugador elige otro tipo de lanzable (tecla 5 repetida). */
   handleSelectThrowable(socketId, type) {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;

@@ -2,7 +2,8 @@
 // Pantallas de las consolas de la Torre de pruebas (shared/map/flatMap.js TEST_FIELD_TERMINALS). Se abren con [E]:
 //   · Ascensor: un botón por piso (y la salida a la plaza); lleva con `tp <piso>`.
 //   · Consola del piso: solo los ajustes de ese piso (bots y fauna en la arena, explosiones en el barrio, entorno en el
-//     pasillo de estructuras, vitrinas en su piso, suministros y cielo en el hangar...).
+//     pasillo de estructuras, vitrinas en su piso, suministros y cielo en el hangar...). En recepción y en el polígono,
+//     los accesorios de cada arma (mira y silenciador), que se aplican al momento sin pasar por la consola.
 //   · Garaje (hangar): lista de vehículos con vista previa 3D (ui/vehiclePreview.js); el elegido aparece en la zona
 //     terrestre o, si vuela, en el helipuerto, mirando al circuito.
 // Cada botón ejecuta una línea de consola (ui/consoleCommands.js), así la lógica y los permisos viven en un solo sitio.
@@ -26,8 +27,7 @@ const LOOT = [
 ];
 const EXPLOSIONS = [
   ['granada', 'Granada'], ['aturdidora', 'Aturdidora'], ['humo', 'Humo'], ['molotov', 'Molotov'], ['tubo', 'Bomba tubo'],
-  ['mochila', 'C4'], ['mina', 'Mina'], ['cohete', 'Cohete RPG'], ['misil', 'Misil de dron'], ['gbu12', 'GBU-12'],
-  ['mortero', 'Mortero'], ['tatuco', 'Tatuco']
+  ['mochila', 'C4'], ['mina', 'Mina'], ['cohete', 'Cohete RPG'], ['misil', 'Misil de dron'], ['gbu12', 'GBU-12']
 ];
 const FX = [['explosion', 'Explosión'], ['humo', 'Humo'], ['fuego', 'Fuego'], ['aturdidora', 'Destello'], ['impactos', 'Impactos'], ['chispas', 'Chispas']];
 const TIMES = [['amanecer', 'Amanecer'], ['mediodia', 'Mediodía'], ['atardecer', 'Atardecer'], ['nublado', 'Nublado'], ['noche', 'Noche'], ['normal', 'Como en el juego']];
@@ -35,8 +35,8 @@ const FOGS = [['no', 'Sin niebla'], ['baja', 'Baja'], ['media', 'Media'], ['alta
 
 /** Qué tiene la consola de cada piso (en este orden). */
 export const CONSOLE_SECTIONS = Object.freeze({
-  recepcion: ['jugador', 'dar', 'arsenal', 'general'],
-  tiro: ['arsenal', 'munecos', 'botin', 'jugadorCorto'],
+  recepcion: ['jugador', 'dar', 'arsenal', 'accesorios', 'general'],
+  tiro: ['arsenal', 'accesorios', 'munecos', 'botin', 'jugadorCorto'],
   obstaculos: ['jugador', 'dar'],
   arena: ['bots', 'fauna', 'retirarArena', 'jugadorCorto'],
   barrio: ['explosiones', 'efectos', 'retirarBarrio', 'jugadorCorto'],
@@ -51,6 +51,17 @@ const group = (title, inner, note = '') =>
   `<section class="tf-group"><h3>${escapeHtml(title)}</h3>${note ? `<p class="tf-note">${escapeHtml(note)}</p>` : ''}<div class="tf-grid">${inner}</div></section>`;
 
 /**
+ * Accesorios del jugador para la consola: armas que admiten alguno (con la mira montada y las que puede llevar), el arma
+ * en mano y el silenciador.
+ * @typedef {{
+ *   equipped: string,
+ *   weapons: Array<{ id: string, name: string, sight: string, sights: Array<{ id: string, label: string }>, suppressible: boolean }>,
+ *   suppressorOwned: boolean,
+ *   suppressorOn: boolean
+ * }} AttachmentState
+ */
+
+/**
  * @param {{
  *   run: (line: string, at?: { x: number, y: number, z: number } | null) => void,
  *   onClose?: (opts: { relock: boolean }) => void,
@@ -60,10 +71,13 @@ const group = (title, inner, note = '') =>
  *   showcaseList: () => Array<any>,
  *   houseTargets?: () => Array<{ label: string, x: number, y: number, z: number }>,
  *   groundY?: () => number,
- *   createPreview?: (canvas: HTMLCanvasElement) => { show: (type: string) => void, start: () => void, stop: () => void }
+ *   createPreview?: (canvas: HTMLCanvasElement) => { show: (type: string) => void, start: () => void, stop: () => void },
+ *   attachments?: () => AttachmentState,
+ *   setSight?: (weaponId: string, sightId: string) => void,
+ *   setSuppressor?: (on: boolean) => void
  * }} deps
  */
-export function createTestFieldPanel({ run, onClose, openArsenal, catalog, emotes, showcaseList, houseTargets = () => [], groundY = () => 20, createPreview }) {
+export function createTestFieldPanel({ run, onClose, openArsenal, catalog, emotes, showcaseList, houseTargets = () => [], groundY = () => 20, createPreview, attachments, setSight, setSuppressor }) {
   const el = document.createElement('div');
   el.id = 'test-field-panel';
   el.className = 'spec-menu test-field-panel hidden';
@@ -101,6 +115,8 @@ export function createTestFieldPanel({ run, onClose, openArsenal, catalog, emote
   let preview = null;
   // Selección del formulario de vitrinas
   const vit = { n: 1, type: 'arma', id: '', variant: '', emote: '' };
+  // Accesorios: arma elegida en la consola (al abrir, la de la mano)
+  let accWeapon = '';
 
   function padPoint(name) {
     const pad = TEST_FIELD_PADS[name];
@@ -149,8 +165,32 @@ export function createTestFieldPanel({ run, onClose, openArsenal, catalog, emote
       btn('tormenta on', 'Tormenta en marcha'), btn('tormenta off', 'Sin tormenta')
     ].join('')),
     retirarHangar: () => group('Retirar', [btn('quitar vehiculos', 'Vehículos'), btn('quitar botin', 'Botín')].join('')),
-    vitrinas: () => renderShowcase()
+    vitrinas: () => renderShowcase(),
+    accesorios: () => renderAttachments()
   };
+
+  /** Accesorios: mira de cualquier arma (aunque no esté en la mano) y silenciador. Se aplican al momento. */
+  function renderAttachments() {
+    const st = attachments?.();
+    if (!st || !st.weapons.length) return group('Accesorios', '', 'No hay armas con accesorios.');
+    if (!st.weapons.some((w) => w.id === accWeapon)) accWeapon = st.weapons.some((w) => w.id === st.equipped) ? st.equipped : st.weapons[0].id;
+    const w = st.weapons.find((x) => x.id === accWeapon);
+    const opt = (v, label) => `<option value="${escapeHtml(v)}"${v === accWeapon ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+    const pick = `<label class="tf-where">Arma<select data-acc-weapon>${st.weapons.map((x) => opt(x.id, x.id === st.equipped ? `${x.name} (en la mano)` : x.name)).join('')}</select></label>`;
+    const sightBtn = (id, label) =>
+      `<button type="button" class="tf-btn${w.sight === id ? ' tf-primary' : ''}" data-acc-sight="${escapeHtml(id)}" aria-pressed="${w.sight === id}">${escapeHtml(label)}</button>`;
+    const sights = w.sights.length
+      ? `<h3>Mira</h3><div class="tf-grid">${sightBtn('iron', 'Sin mira')}${w.sights.map((x) => sightBtn(x.id, x.label)).join('')}</div>`
+      : '<p class="tf-note">Esta arma no admite miras.</p>';
+    let sup = '';
+    if (w.suppressible && st.suppressorOwned) {
+      const b = (on, label) => `<button type="button" class="tf-btn${st.suppressorOn === on ? ' tf-primary' : ''}" data-acc-sup="${on ? 1 : 0}" aria-pressed="${st.suppressorOn === on}">${label}</button>`;
+      sup = `<h3>Silenciador</h3><div class="tf-grid">${b(true, 'Puesto')}${b(false, 'Quitado')}</div><p class="tf-note">Va a la vez en la pistola y el subfusil.</p>`;
+    } else if (w.suppressible) {
+      sup = '<p class="tf-note">No tienes silenciador: pídelo en «Botín al suelo» del polígono.</p>';
+    }
+    return `<section class="tf-group"><h3>Accesorios del arma</h3>${pick}${sights}${sup}</section>`;
+  }
 
   function renderShowcase() {
     const cat = catalog();
@@ -305,6 +345,18 @@ export function createTestFieldPanel({ run, onClose, openArsenal, catalog, emote
       render();
       return;
     }
+    const accSight = target.closest('[data-acc-sight]')?.dataset.accSight;
+    if (accSight) {
+      setSight?.(accWeapon, accSight);
+      render();
+      return;
+    }
+    const accSup = target.closest('[data-acc-sup]')?.dataset.accSup;
+    if (accSup !== undefined) {
+      setSuppressor?.(accSup === '1');
+      render();
+      return;
+    }
     const act = target.closest('[data-act]')?.dataset.act;
     if (act === 'veh-spawn') {
       // Rumbo 180°: hacia -z, el circuito
@@ -333,6 +385,11 @@ export function createTestFieldPanel({ run, onClose, openArsenal, catalog, emote
       houseTarget = Number(sel.value);
       return;
     }
+    if (sel.dataset?.accWeapon !== undefined) {
+      accWeapon = sel.value;
+      render();
+      return;
+    }
     const key = sel.dataset?.vit;
     if (!key) return;
     vit[key] = key === 'n' ? Number(sel.value) : sel.value;
@@ -348,6 +405,7 @@ export function createTestFieldPanel({ run, onClose, openArsenal, catalog, emote
   function open(t) {
     if (!t) return;
     terminal = t;
+    accWeapon = attachments?.().equipped || ''; // al abrir, el arma en mano
     render();
     setStatus('');
     el.classList.toggle('tf-elevator', t.kind === 'elevator');

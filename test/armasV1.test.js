@@ -16,7 +16,15 @@ test('Armas v1: catálogo completo de 7 armas de fuego configurado en slots y bo
     'smg',
     'assault_rifle',
     'rifle',
-    'sniper'
+    'sniper',
+    // Armas nuevas (diciembre de 2026, modelos de Meshy): sin versión v1 propia, usan la de su clase de respaldo
+    'sawed_off',
+    'burst_pistol',
+    'rapid_pistol',
+    'burst_rifle',
+    'battle_rifle',
+    'drum_shotgun',
+    'heavy_sniper'
   ]);
 
   for (const id of WEAPON_SLOTS) {

@@ -32,8 +32,14 @@ export const CARRY_CLASS = Object.freeze({
   hmg_m2: 'hmg',
   rocket_launcher: 'launcher',
   javelin: 'launcher',
-  mortar_60mm: 'tube',
-  tatuco: 'tube',
+  // Armas nuevas (diciembre de 2026)
+  sawed_off: 'shotgun',
+  burst_pistol: 'handgun',
+  rapid_pistol: 'handgun',
+  burst_rifle: 'rifle',
+  battle_rifle: 'rifle',
+  drum_shotgun: 'shotgun',
+  heavy_sniper: 'sniper',
   fists: 'melee',
   throwable: 'throwable'
 });

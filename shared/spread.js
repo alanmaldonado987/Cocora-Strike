@@ -15,14 +15,15 @@ const AIR_ADD = 0.05;
 const SLIDE_ADD = 0.016;
 /** Cuánto se nota moverse con cada arma: las cortas y ligeras se manejan bien; las largas y pesadas, no. */
 const HANDLING = Object.freeze(/** @type {Record<string, number>} */ ({
-  pistol: 0.8, revolver: 1, shotgun: 0.5, smg: 0.55, assault_rifle: 1, rifle: 1.15, sniper: 2.2, lmg_m60: 1.4, hmg_m2: 1.6
+  pistol: 0.8, revolver: 1, shotgun: 0.5, smg: 0.55, assault_rifle: 1, rifle: 1.15, sniper: 2.2, lmg_m60: 1.4, hmg_m2: 1.6,
+  sawed_off: 0.4, burst_pistol: 0.8, rapid_pistol: 0.7, burst_rifle: 1, battle_rifle: 1.3, drum_shotgun: 0.5, heavy_sniper: 2.6
 }));
 /** Con la mira puesta, parte del desvío por moverse que queda (el francotirador se bambolea más). */
 const ADS_MOVE = 0.25;
 const ADS_MOVE_SNIPER = 0.4;
 /** De más sin usar la mira (rad): un francotirador de cadera solo sirve a quemarropa. */
 // (los fusiles y ametralladoras de cadera tampoco son un láser a 25 m: docs/DISENO_BALISTICA_Y_ARMAS.md 3.1)
-const HIP_ADD = Object.freeze(/** @type {Record<string, number>} */ ({ sniper: 0.07, assault_rifle: 0.018, rifle: 0.022, lmg_m60: 0.032 }));
+const HIP_ADD = Object.freeze(/** @type {Record<string, number>} */ ({ sniper: 0.07, heavy_sniper: 0.085, assault_rifle: 0.018, rifle: 0.022, burst_rifle: 0.018, battle_rifle: 0.022, lmg_m60: 0.032 }));
 const CROUCH_MULT = 0.8;
 const PRONE_MULT = 0.6;
 

@@ -166,7 +166,7 @@ test('recarga por fases: los sonidos caen en los momentos del plan (táctica, va
   assert.deepEqual(rv, ['rl_revolver_open', 'rl_revolver_eject', 'rl_revolver_load', 'rl_revolver_close']);
   // Ordenados, dentro de la duración y todos registrados; cada arma de fuego tiene recarga
   for (const w of ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2',
-    'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco']) {
+    'rocket_launcher', 'javelin']) {
     const plan = planReload(w, 0, 5);
     const list = reloadEvents(w, plan);
     assert.ok(list.length >= 2, w);

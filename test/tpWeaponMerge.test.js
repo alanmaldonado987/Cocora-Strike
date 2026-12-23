@@ -39,6 +39,10 @@ test('arma de un soldado: una malla por material en el mismo sitio, con su boca 
   const b = mergeHeldWeapon(rifle(), 'rifle');
   const meshes = (w) => { const l = []; w.traverseVisible((o) => { if (o.isMesh) l.push(o); }); return l; };
   assert.equal(meshes(a).length, 2, 'acero y mira');
+  // Armas nuevas con piezas que se mueven al recargar (magazinePart.js): su cargador queda suelto
+  const nueva = mergeHeldWeapon(rifle(), 'burst_rifle');
+  assert.equal(meshes(nueva).length, 3, 'acero, mira y cargador');
+  assert.equal(meshes(nueva).filter((m) => m.name === 'magazine').length, 1);
   assert.deepEqual(bounds(a).min.toArray().map((v) => +v.toFixed(5)), bounds(ref).min.toArray().map((v) => +v.toFixed(5)));
   assert.deepEqual(bounds(a).max.toArray().map((v) => +v.toFixed(5)), bounds(ref).max.toArray().map((v) => +v.toFixed(5)));
   assert.deepEqual(meshes(a).map((m) => m.geometry), meshes(b).map((m) => m.geometry), 'la misma geometría');

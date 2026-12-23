@@ -52,7 +52,7 @@ import { iconSvg, setIconText } from '../ui/icons.js';
 import { WEAPON_SVG_PATHS } from '../ui/hud.js';
 import { createWeaponPanel, weaponHasOptions, weaponPanelItems } from '../ui/weaponPanel.js';
 import { createAutoPickup } from './autoPickup.js';
-import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
+import { ONE_HAND_WEAPON_IDS, primaryInSlot } from '/shared/weaponGroups.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { WEAPONS, MOVE_MODE, PLAYER_STATE } from '/shared/mapData.js';
@@ -73,7 +73,7 @@ const FIRE_IDS = new Set(['fire', 'fireL']);
 /** Modos dentro de un vehículo (su propia sensibilidad de cámara). */
 const VEHICLE_MODES = new Set(['drive', 'heli', 'passengerArmed', 'passenger']);
 /** Armas que no disparan solas aunque se active el disparo automático (explosivos y lanzadores). */
-const NO_AUTOFIRE = new Set(['throwable', 'rocket_launcher', 'javelin', 'tatuco', 'mortar_60mm']);
+const NO_AUTOFIRE = new Set(['throwable', 'rocket_launcher', 'javelin']);
 /** Con «apunta y dispara», el botón solo dispara: el Javelin fija el blanco apuntando y los explosivos se cocinan. */
 const NO_AIM_FIRE = new Set(['throwable', 'javelin']);
 const AIM_FIRE_MODES = new Set(['foot', 'passengerArmed']);
@@ -333,7 +333,7 @@ export function createTouchControls(deps) {
     let ads = layout.adsSens;
     if (player.aimingZoom) {
       const sight = SIGHTS[player.getActiveSightId?.()];
-      const sniper = player.equipped === 'sniper' || player.equipped === 'awm' || sight?.id === 'hunter_scope';
+      const sniper = player.equipped === 'sniper' || player.equipped === 'heavy_sniper' || sight?.id === 'hunter_scope';
       // Con la mira doble (4x + punto rojo encima) mirando por el punto rojo cuenta como punto rojo
       const mag = player.usingPiggyback?.() ? 1 : sight?.magnification || 1;
       ads *= layout.scopeMul[scopeBand(mag, sniper)] ?? 1;
@@ -370,7 +370,7 @@ export function createTouchControls(deps) {
         aimFire.down(performance.now(), {
           aiming: player.aimingZoom,
           settleMs: spec.auto ? AIM_FIRE_SETTLE_MS.auto : AIM_FIRE_SETTLE_MS.single,
-          onRelease: player.equipped === 'sniper' || player.equipped === 'awm'
+          onRelease: player.equipped === 'sniper' || player.equipped === 'heavy_sniper'
         });
         return;
       }
@@ -543,7 +543,7 @@ export function createTouchControls(deps) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
   // ---------------------------------------------------------------- ranuras de armas y minimapa (HUD)
-  const SLOT_CODES = { 'slot-fists': 'Digit1', 'slot-one-hand': 'Digit2', 'slot-two-hand': 'Digit3', 'slot-throwable': 'Digit4' };
+  const SLOT_CODES = { 'slot-fists': 'Digit1', 'slot-one-hand': 'Digit2', 'slot-two-hand': 'Digit3', 'slot-two-hand-b': 'Digit4', 'slot-throwable': 'Digit5' };
   const slotsBox = document.querySelector('.weapon-slots');
   slotsBox?.addEventListener('pointerdown', (e) => {
     if (!SLOT_MODES.has(mode) || slot.id !== -1) return;
@@ -649,18 +649,23 @@ export function createTouchControls(deps) {
   slotIcon('slot-fists', silhouette('fists'));
   slotIcon('slot-one-hand', silhouette('pistol'));
   slotIcon('slot-two-hand', silhouette('rifle'));
+  slotIcon('slot-two-hand-b', silhouette('rifle'));
   slotIcon('slot-throwable', iconSvg('bomb', 'tc-slot-ico'));
+  /** Secundaria: la de la mano o la que se lleva (si no, la silueta de antes). */
+  const oneHandHeld = (prev) => {
+    if (ONE_HAND_WEAPON_IDS.includes(player.equipped)) return player.equipped;
+    if (player.weapons?.[prev]?.unlocked) return prev;
+    return ONE_HAND_WEAPON_IDS.find((id) => player.weapons?.[id]?.unlocked) || prev;
+  };
   const slotGroups = [
-    { ids: ONE_HAND_WEAPON_IDS, path: document.querySelector('#slot-one-hand path'), held: 'pistol' },
-    { ids: TWO_HAND_WEAPON_IDS, path: document.querySelector('#slot-two-hand path'), held: 'rifle' }
+    { pick: oneHandHeld, path: document.querySelector('#slot-one-hand path'), held: 'pistol' },
+    // Principales: la de cada tecla (shared/weaponGroups.js)
+    { pick: (prev) => primaryInSlot(player, 0) || prev, path: document.querySelector('#slot-two-hand path'), held: 'rifle' },
+    { pick: (prev) => primaryInSlot(player, 1) || prev, path: document.querySelector('#slot-two-hand-b path'), held: 'rifle' }
   ];
   function updateSlots() {
     for (const g of slotGroups) {
-      let held = g.held;
-      if (g.ids.includes(player.equipped)) held = player.equipped;
-      else if (!player.weapons?.[held]?.unlocked) {
-        for (const id of g.ids) if (player.weapons?.[id]?.unlocked) { held = id; break; }
-      }
+      const held = g.pick(g.held);
       if (held !== g.held && WEAPON_SVG_PATHS[held]) {
         g.held = held;
         g.path?.setAttribute('d', WEAPON_SVG_PATHS[held]);
@@ -771,6 +776,7 @@ export function createTouchControls(deps) {
     if (vt && (vt.boost || vt.flight)) n |= NEED.boost;
     if (vt && vt.seats?.length > 1) n |= NEED.seats;
     if (sit.state === PLAYER_STATE.GROUND && player.canEmote?.(false)) n |= NEED.emote;
+    if (sit.state === PLAYER_STATE.GROUND && player.viewMode === 'third') n |= NEED.thirdPerson;
     return n;
   }
 

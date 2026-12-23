@@ -221,7 +221,8 @@ export const NEED = Object.freeze({
   aiming: 64,
   boost: 128,
   seats: 256,
-  emote: 2048
+  emote: 2048,
+  thirdPerson: 4096 // a pie en tercera persona (botón de cambiar de hombro)
 });
 
 /**
@@ -251,6 +252,7 @@ export const TOUCH_BUTTONS = Object.freeze([
   // ---- arriba a la derecha (casi todos los modos) ----
   { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 36, 32, 46] },
   { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 136, 32, 46], optional: true },
+  { id: 'shoulder', icon: 'arrow-left-right', label: 'Hombro', kind: 'tap', modes: ['foot'], act: { key: 'shoulder' }, pos: ['r', 't', 136, 84, 46], need: NEED.thirdPerson, optional: true },
   { id: 'emote', icon: 'party-popper', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 236, 32, 46], need: NEED.emote, optional: true },
   { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'ping' }, pos: ['r', 't', 186, 32, 46], optional: true },
   { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 86, 32, 46], optional: true },

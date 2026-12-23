@@ -16,6 +16,7 @@ import {
   chooseShotSample, compressorMakeupGain, buildRoomImpulse, shouldChokeTail, WEAPON_BUS_COMPRESSOR, MASTER_LIMITER,
   SHOT_VOLUME, SHOT_BUS_GAIN, SHOT_PITCH_JITTER, TAIL_CHOKE_TAU_S, ownShotSends, shotVolumeJitter, SHOT_ECHO, shotSoundDelay, shotEchoDelay
 } from './shotMix.js';
+import { shotSoundOf, reloadSoundOf } from '../player/weaponTraits.js';
 import { ownShotLayers, outdoorEcho, OUTDOOR_ECHO, meleeSwingVariation, stepSampleName, fallSampleName, bodyHitVolume } from './weaponFoley.js';
 
 /** Volumen de la música del lobby (en partida queda en 0). */
@@ -106,7 +107,7 @@ const SFX_CATEGORY_METHODS = {
 };
 
 // Lanzadores: sonido propio (cohete / explosión pequeña); las ametralladoras ya tienen grabación propia
-const LAUNCHER_IDS = new Set(['rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco']);
+const LAUNCHER_IDS = new Set(['rocket_launcher', 'javelin']);
 // Superficies con pisada grabada (la chapa: bota real sobre piedra + lámina sintetizada, tools/sound/sfxSources.mjs)
 const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water', 'metal']);
 
@@ -631,6 +632,8 @@ export class SoundEngine {
       this._sfxOwnShot(weaponId);
       this._ownShotLayers(weaponId, suppressed);
     }
+    // Armas nuevas: el disparo grabado de su arma de referencia (weaponTraits.SHOT_SOUND_OF)
+    weaponId = shotSoundOf(weaponId);
     // El disparo ajeno se oye cuando llega su sonido (343 m/s): la bala supersónica, su chasquido y su impacto llegan
     // antes. Todo queda agendado en el reloj del AudioContext (sin temporizadores).
     const when = this.ctx.currentTime + shotSoundDelay(distance, own);
@@ -1799,6 +1802,7 @@ export class SoundEngine {
    */
   playReload(weaponId = null, plan = null) {
     if (!this.ctx || this.muted) return;
+    weaponId = reloadSoundOf(weaponId);
     // Piezas grabadas por fases (sfxEngine.js); sin ellas, el clic de cierre grabado o sintetizado
     if (this._sfxReload(weaponId, plan)) return;
     if (!weaponId && this.playSample('weapon_select', { volume: 0.35, pitch: 1.1, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;

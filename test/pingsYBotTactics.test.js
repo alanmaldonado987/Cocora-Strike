@@ -9,7 +9,7 @@ import { GameRoom } from '../server/gameRoom.js';
 import { PLAYER_STATE } from '../shared/config.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { sanitizers } from '../server/validation.js';
-import { sanitizePing, PING_KINDS } from '../shared/pings.js';
+import { sanitizePing, PING_KINDS, PING_MAX_PER_PLAYER, PING_TTL_MS, PING_DOUBLE_MS, pingPressAction } from '../shared/pings.js';
 import { VEHICLE_TYPES, seatWorldPos } from '../shared/vehicles.js';
 import { TICK_DT } from '../server/room/constants.js';
 
@@ -35,15 +35,16 @@ test('marcas: el sanitizador acepta los tipos conocidos y limpia el nombre', () 
   assert.equal(sanitizePing({ kind: 'bomba', x: 0, y: 0, z: 0 }), null);
   assert.equal(sanitizePing({ kind: 'go', x: NaN, y: 0, z: 0 }), null);
   assert.equal(sanitizePing({ kind: 'go', x: 1e6, y: 0, z: 0 }), null);
-  const p = sanitizers[C2S.PLAYER_PING]({ kind: 'loot', x: 1, y: 2, z: 3, label: 'AK\u0000-47' + 'x'.repeat(80), extra: 1 });
-  assert.equal(p.kind, 'loot');
+  const p = sanitizers[C2S.PLAYER_PING]({ kind: 'go', x: 1, y: 2, z: 3, label: 'AK\u0000-47' + 'x'.repeat(80), extra: 1 });
+  assert.equal(p.kind, 'go');
   assert.equal(p.label.startsWith('AK-47'), true);
   assert.ok(p.label.length <= 40);
   assert.equal(p.extra, undefined);
   for (const k of Object.keys(PING_KINDS)) assert.ok(sanitizePing({ kind: k, x: 0, y: 0, z: 0 }));
+  assert.deepEqual(Object.keys(PING_KINDS).sort(), ['enemy', 'go']);
   // Invisibles: ancho cero, marca de dirección (invierte el texto) y control C1
   const ch = String.fromCharCode;
-  const hidden = sanitizePing({ kind: 'loot', x: 0, y: 0, z: 0, label: `AK${ch(0x200b)}${ch(0x202e)}-47${ch(0x85)}${ch(0x2066)} ok` });
+  const hidden = sanitizePing({ kind: 'go', x: 0, y: 0, z: 0, label: `AK${ch(0x200b)}${ch(0x202e)}-47${ch(0x85)}${ch(0x2066)} ok` });
   assert.equal(hidden.label, 'AK-47 ok');
 });
 
@@ -63,30 +64,44 @@ test('marcas: solo, nadie más la ve; en equipos, la ven los compañeros y no lo
   assert.equal(msg.kind, 'go');
 });
 
-test('marcas: una de enemigo sin enemigo de verdad allí queda como «Vamos aquí»; con él, se mantiene', () => {
+test('marcas: la roja de enemigo es un punto fijo (sin seguir a nadie) y «clear» quita la propia', () => {
   const { room, ps, sent } = makeRoom(2);
   const [a, b] = ps;
-  b.x = a.x + 30;
-  b.z = a.z;
-  room.handlePing(a.id, { kind: 'enemy', x: b.x + 40, y: b.y, z: b.z, targetId: b.id });
-  assert.equal(sent.at(-1).data.kind, 'go');
-  room.handlePing(a.id, { kind: 'enemy', x: b.x + 1, y: b.y + 1.9, z: b.z, targetId: b.id });
-  assert.equal(sent.at(-1).data.kind, 'enemy');
-  assert.equal(sent.at(-1).data.targetId, b.id);
-  // Un compañero no es un enemigo
   a.team = 'A';
   b.team = 'A';
-  room.handlePing(a.id, { kind: 'enemy', x: b.x, y: b.y, z: b.z, targetId: b.id });
-  assert.equal(sent.at(-1).data.kind, 'go');
+  // Lleva a quién apuntaba (clientes anteriores): no se reenvía
+  room.handlePing(a.id, { kind: 'enemy', x: a.x + 30, y: a.y, z: a.z, targetId: b.id });
+  const msg = sent.at(-1).data;
+  assert.equal(msg.kind, 'enemy');
+  assert.equal(msg.targetId, undefined);
+  assert.equal(msg.x, Math.round((a.x + 30) * 100) / 100);
+  sent.length = 0;
+  assert.equal(room.handlePing(a.id, sanitizePing({ kind: 'clear' })), true);
+  assert.deepEqual(sent.map((m) => [m.id, m.data.kind, m.data.from]).sort(), [[a.id, 'clear', a.id], [b.id, 'clear', a.id]].sort());
   // Lejísimos de quien marca: no vale
   assert.equal(room.handlePing(a.id, { kind: 'go', x: a.x + 2000, y: 0, z: a.z }), false);
 });
 
-test('marcas: el cliente las manda con la rueda y con L, y las dibuja en el minimapa', () => {
+test('marcas: azul con una pulsación, roja con dos seguidas, la mira sobre la propia la quita; una por jugador, 5 s', () => {
+  assert.equal(PING_MAX_PER_PLAYER, 1);
+  assert.equal(PING_TTL_MS, 5000);
+  assert.equal(PING_KINDS.go.color, '#3b82f6');
+  assert.equal(PING_KINDS.enemy.color, '#ef4444');
+  for (const k of Object.values(PING_KINDS)) assert.equal(k.ttlMs, PING_TTL_MS);
+  assert.equal(pingPressAction(1000, null, false), 'go');
+  assert.equal(pingPressAction(1000 + PING_DOUBLE_MS - 1, { t: 1000, kind: 'go' }, true), 'enemy');
+  assert.equal(pingPressAction(1000 + PING_DOUBLE_MS + 50, { t: 1000, kind: 'go' }, false), 'go');
+  assert.equal(pingPressAction(1000 + PING_DOUBLE_MS + 50, { t: 1000, kind: 'go' }, true), 'clear');
+  // Una tercera pulsación seguida no vuelve a cambiarla: la quita si se apunta a ella
+  assert.equal(pingPressAction(1100, { t: 1000, kind: 'enemy' }, true), 'clear');
+});
+
+test('marcas: el cliente las manda con la T (la rueda cambia el apuntado en 3.ª persona) y las dibuja en el minimapa', () => {
   const input = fs.readFileSync(new URL('../client/js/core/input.js', import.meta.url), 'utf8');
-  // Clic central (o su equivalente táctil): pointerPress(1) marca
-  assert.match(input, /button === 1\)[\s\S]{0,120}onPingRequest/);
-  assert.match(input, /code === 'KeyL'[\s\S]{0,40}onPingRequest/);
+  assert.match(input, /code === 'KeyT'[\s\S]{0,40}onPingRequest/);
+  assert.doesNotMatch(input, /KeyL/);
+  // Clic de la rueda: modo de apuntar en tercera persona, ya no marca
+  assert.match(input, /button === 1\)[\s\S]{0,60}toggleTpAimMode/);
   const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
   assert.match(main, /getPings: \(\) => pingMarkers\.list\(\)/);
   assert.match(main, /onPing\(data\) \{\s*pingMarkers\.add\(data\);/);
@@ -252,7 +267,7 @@ test('bots: no van a por un vehículo ocupado, volcado o de vuelo', () => {
 });
 
 test('marca: el nombre pierde los caracteres invisibles (de control, de ancho cero y bidireccionales) igual que antes', () => {
-  const p = sanitizePing({ kind: 'loot', x: 0, y: 0, z: 0, label: 'M\u200b4\u202eA\u20661\u0085!' });
+  const p = sanitizePing({ kind: 'go', x: 0, y: 0, z: 0, label: 'M\u200b4\u202eA\u20661\u0085!' });
   assert.equal(p.label, 'M4A1!');
   assert.equal(sanitizePing({ kind: 'go', x: 0, y: 0, z: 0, label: 'ñandú 😀' }).label, 'ñandú 😀');
 });

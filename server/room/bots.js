@@ -717,8 +717,6 @@ export const botsMethods = {
           ? 28
           : bot.equipped === 'sniper'
           ? 48
-          : bot.equipped === 'mortar_60mm' || bot.equipped === 'tatuco'
-          ? 55
           : bot.equipped === 'hmg_m2'
           ? 36
           : bot.equipped === 'javelin'
@@ -790,7 +788,7 @@ export const botsMethods = {
       moveSpeed = 5.4;
     }
 
-    // Mortero, tatuco o M2 con un enemigo a tiro: se queda quieto y emplazado (como el jugador) y no dispara hasta montarlo
+    // M2 con un enemigo a tiro: se queda quieto y emplazado (como el jugador) y no dispara hasta montarlo
     const deploySpec = WEAPONS[bot.equipped]?.deploy ? WEAPONS[bot.equipped] : null;
     const botDeploy = Boolean(
       deploySpec && nearestEnemy && bot.onGround && !bot.isSwimming && !outsideSafe && now >= ai.evadeUntil &&
@@ -1013,10 +1011,10 @@ export const botsMethods = {
           ai.nextThrowAt = now + BOT_THROW_COOLDOWN_MS;
           this.throwExplosive(bot, _botShotOrigin, { x: 0, y: 1, z: 0 }, now, enemyFeet);
         } else if (
-          wSpec && wSpec.projectile && nearestEnemyDist <= wSpec.range * 0.9 && (clearShot || EXPLOSIVES[wSpec.projectile]?.lob) &&
+          wSpec && wSpec.projectile && nearestEnemyDist <= wSpec.range * 0.9 && clearShot &&
           (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)
         ) {
-          // Lanzacohetes y morteros: el mortero dispara por encima de obstáculos al punto del enemigo
+          // Lanzacohetes y Javelin
           _botShotDir.x = nearestEnemy.x - _botShotOrigin.x;
           _botShotDir.y = aimTargetY - _botShotOrigin.y;
           _botShotDir.z = nearestEnemy.z - _botShotOrigin.z;

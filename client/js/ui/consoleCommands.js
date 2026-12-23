@@ -65,9 +65,7 @@ export const EXPLOSION_WORDS = Object.freeze({
   misil: 'uav_missile',
   gbu12: 'uav_gbu12',
   bt500: 'uav_bt500',
-  javelin: 'javelin',
-  mortero: 'mortar',
-  tatuco: 'tatuco'
+  javelin: 'javelin'
 });
 
 /** Efectos visuales locales (sin daño) de `fx`. */
@@ -631,7 +629,7 @@ export function createConsoleCommands(deps) {
     {
       name: 'explosion',
       aliases: ['explosión', 'boom'],
-      usage: 'explosion [granada|humo|molotov|mina|cohete|misil|mortero|tatuco…]',
+      usage: 'explosion [granada|humo|molotov|mina|cohete|misil|javelin…]',
       help: 'Campo: detona un explosivo real (hace daño) donde apuntas.',
       group: 'Campo de pruebas',
       run(args, out) {

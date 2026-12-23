@@ -61,7 +61,7 @@ const COLD_ALL = 2 ** PLAYER_COLD_FIELDS.length - 1;
  * Lo que solo le importa a su dueño (no viaja a los demás): va aparte en S2C.SELF_STATE, solo al cambiar, y el
  * decodificador lo junta con su fila (WorldTickDecoder.setSelf).
  */
-export const PLAYER_PRIVATE_FIELDS = Object.freeze(['reserveAmmo', 'medkits', 'bandages', 'throwables', 'attachments']);
+export const PLAYER_PRIVATE_FIELDS = Object.freeze(['reserveAmmo', 'medkits', 'bandages', 'throwables', 'attachments', 'primaries']);
 const PLAYER_BOOL_FIELDS = new Set([
   'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot', 'drone', 'ads'
 ]);

@@ -30,9 +30,10 @@ test('vainas: escopeta y francotirador las sueltan al bombear / al echar atrás 
   // Corredera atrás entre 0.433 y 0.499 s del clip, que va ×(0.867 / 0.78)
   assert.ok(Math.abs(sg - PACK_EJECT.shotgun.at / (0.867 / 0.78)) < 1e-9, String(sg));
   assert.ok(sg > 0.39 && sg < 0.45, `escopeta ${sg}`);
-  const sn = packCasingDelay('sniper', SNIPER, WEAPONS.sniper.fireRateMs / 1000);
-  // Cerrojo atrás entre 1.0 y 1.1 s del clip, que va ×(2 / 1.15)
-  assert.ok(sn > 1.0 / (2 / 1.15) && sn < 1.1 / (2 / 1.15) + 1e-9, `francotirador ${sn}`);
+  const snRate = WEAPONS.sniper.fireRateMs / 1000;
+  const sn = packCasingDelay('sniper', SNIPER, snRate);
+  // Cerrojo atrás entre 1.0 y 1.1 s del clip, que va ×(2 / cadencia)
+  assert.ok(sn > 1.0 / (2 / snRate) && sn < 1.1 / (2 / snRate) + 1e-9, `francotirador ${sn}`);
   // Antes del siguiente tiro
   assert.ok(sg < WEAPONS.shotgun.fireRateMs / 1000 && sn < WEAPONS.sniper.fireRateMs / 1000);
 });

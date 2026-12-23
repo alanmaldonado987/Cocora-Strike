@@ -22,6 +22,7 @@ import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { sanitizeLoadout } from '../shared/loadout.js';
 import { sanitizeTeamConfig, isTeamId } from '../shared/teamMode.js';
 import { sanitizeResurgenceConfig } from '../shared/resurgenceMode.js';
+import { sanitizeGunGameConfig } from '../shared/gunGameMode.js';
 import { stripInvisible } from '../shared/text.js';
 
 /** Bando: 'A', 'B' o null (sin bando). undefined si no vale. */
@@ -147,7 +148,7 @@ export const sanitizers = {
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, testField: p.testField === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, gunGame: p.gunGame === true, testField: p.testField === true, ...botConfig(p) };
   },
 
   // Modo Equipos
@@ -165,6 +166,8 @@ export const sanitizers = {
   [C2S.SET_TEAM_CONFIG]: (p) => (isObject(p) && isObject(p.config) ? { config: sanitizeTeamConfig(p.config) } : null),
   // Modo Resurgimiento: lo mismo con sus opciones (shared/resurgenceMode.js)
   [C2S.SET_RESURGENCE_CONFIG]: (p) => (isObject(p) && isObject(p.config) ? { config: sanitizeResurgenceConfig(p.config) } : null),
+  // Modo Carrera de armas (shared/gunGameMode.js)
+  [C2S.SET_GUN_GAME_CONFIG]: (p) => (isObject(p) && isObject(p.config) ? { config: sanitizeGunGameConfig(p.config) } : null),
   [C2S.TEAM_REVIVE]: (p) => {
     if (!targetIdOf(p)) return null;
     return { targetId: p.targetId, active: p.active === true };
@@ -241,14 +244,15 @@ export const sanitizers = {
     const viewTime = finite(p.viewTime) ? p.viewTime : null;
     // cookMs: lanzables cocinados (el servidor lo acota a la mecha de cada tipo)
     const cookMs = finite(p.cookMs) ? clamp(p.cookMs, 0, 20000) : 0;
-    // target: punto del terreno elegido con un mortero emplazado (el servidor acota el alcance)
+    // target: punto fijado por el Javelin (el servidor lo comprueba)
     const target = p.target === undefined ? null : vec3(p.target);
     // lockId: jugador o vehículo ('veh_N') fijado por el Javelin (el servidor comprueba que siga vivo y cerca del punto); antes se perdía
     // aquí y el misil nunca perseguía al blanco
     const lockId = typeof p.lockId === 'string' && p.lockId.length > 0 && p.lockId.length <= 64 ? p.lockId : null;
     // sup: el tirador lleva el silenciador puesto (el servidor comprueba que lo tenga y que el arma lo admita)
+    // alt: disparo alterno del clic derecho (la pistola rápida: tres balas en triángulo; shared/fireModes.js)
     // ads: apuntando con la mira (la escopeta cierra su patrón de perdigones)
-    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target, lockId, sup: p.sup === true, ads: p.ads === true };
+    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target, lockId, sup: p.sup === true, alt: p.alt === true, ads: p.ads === true };
   },
 
   [C2S.PLAYER_SWITCH_WEAPON]: (p) => {
@@ -384,6 +388,7 @@ export const RATE_LIMITS = {
   [C2S.MOVE_TEAM]: 8,
   [C2S.SET_TEAM_CONFIG]: 8,
   [C2S.SET_RESURGENCE_CONFIG]: 8,
+  [C2S.SET_GUN_GAME_CONFIG]: 8,
   [C2S.TEAM_REVIVE]: 8,
   [C2S.TEST_FIELD_CMD]: 8
 };

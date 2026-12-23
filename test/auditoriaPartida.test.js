@@ -19,7 +19,7 @@ function methodBody(name) {
 }
 
 test('quitar un cohete o un Javelin no libera la llama ni la esfera compartidas (bolas de fuego)', () => {
-  for (const type of ['rocket', 'javelin', 'mortar']) {
+  for (const type of ['rocket', 'javelin']) {
     const m = createProjectileMesh(type);
     const disposed = [];
     m.traverse((o) => o.geometry?.addEventListener('dispose', () => disposed.push(o.geometry.type)));

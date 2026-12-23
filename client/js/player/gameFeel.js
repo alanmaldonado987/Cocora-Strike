@@ -89,8 +89,13 @@ export const FIRE_SHAKE = Object.freeze({
   sniper: 0.42,
   rocket_launcher: 0.6,
   javelin: 0.5,
-  mortar_60mm: 0.3,
-  tatuco: 0.3
+  sawed_off: 0.55,
+  burst_pistol: 0.13,
+  rapid_pistol: 0.1,
+  burst_rifle: 0.16,
+  battle_rifle: 0.28,
+  drum_shotgun: 0.32,
+  heavy_sniper: 0.6
 });
 export const FIRE_SHAKE_ADS_MULT = 0.55;
 /** El trauma de los disparos seguidos no pasa de aquí (una ráfaga larga no debe marear). */
@@ -151,8 +156,11 @@ export function strafeTiltTarget(lateralSpeed, walkSpeed, maxRad = STRAFE_TILT.c
 
 // ==================== POCA MUNICIÓN Y POCA VIDA ====================
 
-/** Cargador: ámbar desde el 25 % y rojo desde el 10 % (o las últimas 2 balas en cargadores chicos). */
-export const LOW_AMMO = Object.freeze({ low: 0.25, critical: 0.1, criticalMinRounds: 2 });
+/**
+ * Cargador: ámbar desde la mitad y rojo, con el aviso «RECARGA», cuando queda el 30 % o menos (por abajo: en la
+ * recortada, de 2 cartuchos, solo al vaciarla; antes las últimas 2 balas avisaban siempre y ella nunca dejaba de avisar).
+ */
+export const LOW_AMMO = Object.freeze({ low: 0.5, critical: 0.3 });
 
 /**
  * @returns {'ok' | 'low' | 'critical' | 'empty'}
@@ -161,8 +169,8 @@ export function ammoLevel(mag, magSize) {
   if (!(magSize > 0)) return 'ok';
   const m = Math.max(0, mag | 0);
   if (m === 0) return 'empty';
-  if (m <= Math.max(LOW_AMMO.criticalMinRounds, Math.floor(magSize * LOW_AMMO.critical))) return 'critical';
-  if (m <= Math.ceil(magSize * LOW_AMMO.low)) return 'low';
+  if (m <= Math.floor(magSize * LOW_AMMO.critical)) return 'critical';
+  if (m <= Math.floor(magSize * LOW_AMMO.low)) return 'low';
   return 'ok';
 }
 
@@ -284,3 +292,135 @@ export function viewmodelShift(size, adsBlend = 0, out = { x: 0, y: 0 }) {
   out.y = VIEWMODEL_SIZE.shiftY * k;
   return out;
 }
+
+// ==================== TERCERA PERSONA ====================
+
+/**
+ * Cámara de tercera persona a pie, pegada al hombro: gira y sigue al personaje sin retraso (sin el resorte de
+ * seguimiento de antes) y sin balanceo al caminar. Solo se suaviza lo que daría saltos (resortes críticos, rad/s):
+ *   stepYOmega / stepJumpM: escalones y bordillos. Un salto de la altura de más de stepJumpM respecto al fotograma
+ *     anterior (una cuesta no lo da) se absorbe y vuelve con este resorte; lo demás va pegado
+ *   frameOmega: distancia y hombro al apuntar y al entrar a un interior (unos 60 ms)
+ *   shoulderOmega: cambio de hombro (tecla B, unos 150 ms)
+ *   shakePitchShare: la sacudida no mueve la cámara de sitio; va solo en el giro (alabeo y esta parte del cabeceo)
+ *   fireKickM / fireKickOmega: empujón hacia atrás de cada disparo propio (solo en profundidad: no mueve la mira)
+ *   dist/distAds, shoulder/shoulderAds: encuadre en cadera y apuntando (m)
+ */
+/**
+ * Armas de mano que, en tercera persona y con el modo «por la mira» (Ajustes tpAimMode, clic de la rueda), se apuntan
+ * pasando a primera persona por la mira. Con el modo «zoom» se quedan detrás del hombro y la cámara se acerca.
+ */
+export const TP_ADS_FIRST_WEAPONS = new Set(['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'lmg_m60', 'sawed_off', 'burst_pistol', 'burst_rifle', 'battle_rifle', 'drum_shotgun']);
+
+/** Modos de apuntar en tercera persona y su texto (el aviso al cambiarlo y Ajustes). */
+export const TP_AIM_MODES = Object.freeze({ sight: 'Por la mira (primera persona)', zoom: 'Zoom de cámara (tercera persona)' });
+
+/** ¿Este arma, en tercera persona, se apunta por la mira con este modo? */
+export const tpAimsThroughSight = (weaponId, mode) => mode !== 'zoom' && TP_ADS_FIRST_WEAPONS.has(weaponId);
+
+export const TP_CAMERA = Object.freeze({
+  followOnFoot: 0,
+  stepYOmega: 22,
+  stepJumpM: 0.05,
+  frameOmega: 34,
+  shoulderOmega: 24,
+  shakePitchShare: 0.55,
+  fireKickM: 0.02,
+  fireKickOmega: 26,
+  dist: 3.35,
+  distAds: 1.85,
+  shoulder: 0.54,
+  shoulderAds: 0.78
+});
+
+/** Lado del hombro (+1 derecha, -1 izquierda) a partir de cualquier valor guardado. */
+export const shoulderSign = (side) => (Number(side) < 0 ? -1 : 1);
+
+/**
+ * Lado al que se asoma en cobertura (coverPose: desplazamiento de la cabeza dx, dz) respecto a la derecha de la vista
+ * (rx, rz): +1, -1 o 0 si no se asoma de lado (por encima o sin cobertura).
+ */
+export function coverPeekSide(dx, dz, rx, rz, minM = 0.08) {
+  const s = (dx || 0) * rx + (dz || 0) * rz;
+  return Math.abs(s) < minM ? 0 : Math.sign(s);
+}
+
+/**
+ * Posición de la cámara de tercera persona: pivote (hombro) más `dist` hacia atrás. Sin estado: con la cámara pegada
+ * el resultado de un fotograma no depende de los anteriores (un giro de 90° la deja ya en su sitio).
+ * @param {{x:number,y:number,z:number}} pivot
+ * @param {{x:number,y:number,z:number}} back dirección hacia atrás (normalizada)
+ * @param {number} dist
+ * @param {{x:number,y:number,z:number}} out
+ */
+export function tpCameraPosition(pivot, back, dist, out) {
+  out.x = pivot.x + back.x * dist;
+  out.y = pivot.y + back.y * dist;
+  out.z = pivot.z + back.z * dist;
+  return out;
+}
+
+/**
+ * Giro en el sitio: con el personaje quieto, el cuerpo se queda donde estaba y solo gira el torso. Cuando el giro
+ * acumulado pasa de `stepRad`, los pies dan un paso para realinearse (en lugar de patinar), en `stepSec`.
+ */
+export const TP_TURN = Object.freeze({ stepRad: 0.96, stepSec: 0.32, maxTwistRad: 1.1 });
+
+/** ¿Toca un paso para realinear los pies? */
+export const needsTurnStep = (twist) => Math.abs(twist || 0) >= TP_TURN.stepRad;
+
+/**
+ * Retroceso visible en el cuerpo (tercera persona), por arma: hombros hacia atrás (rad), muñeca hacia arriba (rad)
+ * y empujón de la espalda (rad). Lo de las pesadas se ve; la pistola, poco y en la muñeca.
+ */
+export const TP_RECOIL = Object.freeze({
+  pistol: { shoulder: 0.03, wrist: 0.16, spine: 0.015 },
+  revolver: { shoulder: 0.05, wrist: 0.24, spine: 0.025 },
+  smg: { shoulder: 0.04, wrist: 0.06, spine: 0.02 },
+  shotgun: { shoulder: 0.11, wrist: 0.1, spine: 0.06 },
+  assault_rifle: { shoulder: 0.06, wrist: 0.05, spine: 0.03 },
+  rifle: { shoulder: 0.075, wrist: 0.06, spine: 0.04 },
+  sniper: { shoulder: 0.12, wrist: 0.08, spine: 0.07 },
+  lmg_m60: { shoulder: 0.07, wrist: 0.04, spine: 0.045 },
+  hmg_m2: { shoulder: 0.08, wrist: 0.03, spine: 0.05 },
+  rocket_launcher: { shoulder: 0.1, wrist: 0.02, spine: 0.06 },
+  javelin: { shoulder: 0.1, wrist: 0.02, spine: 0.06 },
+  sawed_off: { shoulder: 0.06, wrist: 0.3, spine: 0.03 },
+  burst_pistol: { shoulder: 0.03, wrist: 0.15, spine: 0.015 },
+  rapid_pistol: { shoulder: 0.025, wrist: 0.1, spine: 0.012 },
+  burst_rifle: { shoulder: 0.06, wrist: 0.05, spine: 0.03 },
+  battle_rifle: { shoulder: 0.09, wrist: 0.06, spine: 0.05 },
+  drum_shotgun: { shoulder: 0.09, wrist: 0.08, spine: 0.05 },
+  heavy_sniper: { shoulder: 0.15, wrist: 0.09, spine: 0.09 }
+});
+const TP_RECOIL_DEFAULT = Object.freeze({ shoulder: 0.026, wrist: 0, spine: 0.02 });
+/** Retroceso del cuerpo de un arma (el de antes para las que no están en la tabla). */
+export const tpRecoilFor = (weaponId) => TP_RECOIL[weaponId] || TP_RECOIL_DEFAULT;
+
+/**
+ * Inclinación del cuerpo al esprintar: hacia dentro de la curva según la velocidad de giro, y hacia atrás al frenar.
+ * Solo se dibuja; no cambia la física. rollMax/pitchMax en rad.
+ */
+export const TP_LEAN = Object.freeze({ rollMax: 0.105, rollPerRadS: 0.045, pitchMax: 0.09, pitchPerMps2: 0.012, omega: 8 });
+
+/**
+ * @param {number} yawRate giro del cuerpo (rad/s, positivo a la izquierda)
+ * @param {number} speed velocidad horizontal (m/s)
+ * @param {number} accel aceleración hacia adelante (m/s², negativa al frenar)
+ * @param {number} sprintSpeed velocidad de esprint (m/s)
+ * @returns {{ roll: number, pitch: number }}
+ */
+export function bodyLeanTarget(yawRate, speed, accel, sprintSpeed) {
+  const k = Math.max(0, Math.min(1, (speed || 0) / Math.max(0.1, sprintSpeed || 1)));
+  const roll = Math.max(-TP_LEAN.rollMax, Math.min(TP_LEAN.rollMax, -(yawRate || 0) * speed * TP_LEAN.rollPerRadS)) * k;
+  const brake = Math.max(0, -(accel || 0));
+  const pitch = Math.min(TP_LEAN.pitchMax, brake * TP_LEAN.pitchPerMps2) * k;
+  return { roll, pitch };
+}
+
+/**
+ * Cuerpo propio en tercera persona cuando la cámara se le acerca (pegado a una pared): transparente desde nearM + spanM
+ * y del todo invisible a nearM (m, de la cámara a la cabeza). Antes iba de 0,72 a 1,77 m: a media distancia se veía
+ * medio cuerpo tapando la mira; ahora se mantiene entero más tiempo y se va más rápido al pegarse.
+ */
+export const BODY_FADE = Object.freeze({ nearM: 0.55, spanM: 0.9 });

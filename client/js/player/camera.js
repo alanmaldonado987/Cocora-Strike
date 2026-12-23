@@ -20,14 +20,17 @@ import {
   getWaterDepthAt,
   damp
 } from '/shared/mapData.js';
-import { getSettings } from '../core/settings.js';
+import { getSettings, updateSettings, thirdPersonFov } from '../core/settings.js';
 import { vehicleCameraFor, SEATED_EYE_HEIGHT, seatedEyeDrop } from './vehicleDriving.js';
 import { isMobileMode } from '../core/mobile.js';
 import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
 import { SEATED_FEET_BELOW_SEAT } from '/shared/vehicles.js';
 import { M2_MOUNT, clampMountPitch } from './m2Mount.js';
 import { coverCameraOffset } from './coverPose.js';
-import { createShake, addTrauma, legacyShakeToTrauma, stepShake, addFireTrauma, hitPunch, strafeTiltTarget, STRAFE_TILT } from './gameFeel.js';
+import {
+  createShake, addTrauma, legacyShakeToTrauma, stepShake, addFireTrauma, fireShakeTrauma, hitPunch, strafeTiltTarget, STRAFE_TILT,
+  TP_CAMERA, coverPeekSide, tpCameraPosition, TP_ADS_FIRST_WEAPONS
+} from './gameFeel.js';
 
 const _eyeOff = { back: 0, down: 0 };
 /** Desplazamientos de la sacudida de este fotograma (gameFeel.stepShake) */
@@ -43,6 +46,8 @@ const _camTarget = new THREE.Vector3();
 const _mountSight = new THREE.Vector3();
 const _vehUp = new THREE.Vector3();
 const _camPos = new THREE.Vector3();
+/** Tercera persona pegada: la mirada con la parte de la sacudida que va en el cabeceo (centro de la pantalla) */
+const _camShookDir = new THREE.Vector3();
 export const _planeAnchor = new THREE.Vector3();
 
 // Margen de seguridad (0.3 unidades) y estructuras reutilizables para anti-clipping de cámara en 3ra persona
@@ -94,13 +99,35 @@ const ENCLOSURE_WALL_ANGLES = [0, 0.7, -0.7, Math.PI / 2, -Math.PI / 2];
 /** Cámara en espacios cerrados: distancia y hombro (normal / apuntando). */
 const INDOOR_CAM = Object.freeze({ dist: 1.85, distAds: 1.45, shoulder: 0.4, shoulderAds: 0.55 });
 
+/** Caja delgada que la cámara atraviesa (postes cuadrados, señales, columnas de reja): ancho máximo en planta (m). */
+const CAMERA_PASS_BOX_W = 0.55;
+/** Baranda baja que la cámara atraviesa: su parte alta queda al menos esto por debajo del origen del rayo (m). */
+const CAMERA_PASS_RAIL_DROP = 0.45;
+
 /**
- * ¿El impacto es un tronco (árbol, palma, poste delgado)? La cámara lo atraviesa: el follaje se desvanece cerca de ella
- * (world/foliageFade.js) y un bosque no es un interior.
+ * ¿La cámara atraviesa este impacto? Troncos (árbol, palma, poste delgado), cajas delgadas en planta (postes, señales)
+ * y barandas por debajo del hombro: chocar con ellos hacía saltar la cámara contra la espalda por un objeto pequeño.
+ * El follaje se desvanece cerca de ella (world/foliageFade.js) y un bosque no es un interior.
+ * @param {any} hit
+ * @param {number} [originY] altura del origen del rayo (para las barandas)
  */
-function isThinTrunk(hit) {
+function isThinTrunk(hit, originY = Infinity) {
   const c = hit?.collider;
-  return Boolean(c && c.type === 'cylinder' && c.r <= CAMERA_PASS_TRUNK_R);
+  if (!c) return false;
+  if (c.type === 'cylinder') return c.r <= CAMERA_PASS_TRUNK_R;
+  if (c.type !== 'box') return false;
+  if (Math.max(c.maxX - c.minX, c.maxZ - c.minZ) <= CAMERA_PASS_BOX_W) return true;
+  return c.tag === 'railing' && c.maxY <= originY - CAMERA_PASS_RAIL_DROP;
+}
+
+/** Distancia (desde `o`, por `d`) a la que el rayo sale de la caja `c`. */
+function boxExitDist(o, d, c) {
+  let tMax = Infinity;
+  for (const [p, v, lo, hi] of [[o.x, d.x, c.minX, c.maxX], [o.y, d.y, c.minY, c.maxY], [o.z, d.z, c.minZ, c.maxZ]]) {
+    if (Math.abs(v) < 1e-9) continue;
+    tMax = Math.min(tMax, Math.max((lo - p) / v, (hi - p) / v));
+  }
+  return Number.isFinite(tMax) ? Math.max(0, tMax) : 0;
 }
 
 /**
@@ -118,9 +145,10 @@ export function cameraRaycast(mapData, origin, dir, maxDist, stopInside = false)
     _camThroughOrigin.copy(origin).addScaledVector(dir, traveled);
     const hit = raycastVoxels(mapData, _camThroughOrigin, dir, maxDist - traveled);
     if (!hit.hit) return { hit: false, dist: maxDist };
-    if (!isThinTrunk(hit)) return { hit: true, dist: traveled + hit.dist };
+    if (!isThinTrunk(hit, origin.y)) return { hit: true, dist: traveled + hit.dist };
     const enter = traveled + hit.dist;
-    traveled = enter + hit.collider.r * 2 + 0.05;
+    const c = hit.collider;
+    traveled = c.type === 'cylinder' ? enter + c.r * 2 + 0.05 : Math.max(enter + 0.05, boxExitDist(origin, dir, c) + 0.05);
     if (traveled >= maxDist) return stopInside ? { hit: true, dist: enter } : { hit: false, dist: maxDist };
   }
   return { hit: false, dist: maxDist };
@@ -159,6 +187,27 @@ export const cameraMethods = {
   addFireShake(weaponId, ads = false) {
     this.cameraShake ??= createShake(Math.random() * 100);
     addFireTrauma(this.cameraShake, weaponId, ads);
+    // Tercera persona: empujón de la cámara hacia atrás (solo en profundidad, la mira no se mueve), según el arma
+    this.tpKickSpring ??= { value: 0, vel: 0 };
+    const k = Math.min(1.4, fireShakeTrauma(weaponId, ads) / 0.2) * (getSettings().shakeIntensity ?? 1);
+    this.tpKickSpring.vel += TP_CAMERA.fireKickM * TP_CAMERA.fireKickOmega * 2.7 * k;
+  },
+
+  /** Tecla de cambiar de hombro (O por defecto): la cámara de tercera persona pasa al otro lado (se guarda en Ajustes). */
+  /**
+   * Clic de la rueda: apuntar en tercera persona por la mira (primera persona) o con zoom de cámara (detrás del
+   * hombro). Solo en tercera persona a pie; avisa con onTpAimModeChange para el texto en pantalla.
+   */
+  toggleTpAimMode() {
+    if (this.cameraMode !== 'third' || this.state !== PLAYER_STATE.GROUND) return false;
+    const mode = getSettings().tpAimMode === 'zoom' ? 'sight' : 'zoom';
+    updateSettings({ tpAimMode: mode });
+    this.onTpAimModeChange?.(mode);
+    return true;
+  },
+
+  toggleShoulder() {
+    updateSettings({ shoulderLeft: !getSettings().shoulderLeft });
   },
 
   /** Trauma directo (0..1): pulso de la recarga, golpe recibido. */
@@ -474,11 +523,33 @@ export const cameraMethods = {
       return;
     }
 
-    // Mortero emplazado: el clic derecho no hace zoom; la cámara se aleja y sube para ver al artillero y la parábola
-    const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
+    // A pie la cámara va pegada al hombro (gameFeel.js TP_CAMERA): la sacudida no la mueve de sitio ni de rumbo; queda
+    // el alabeo y parte del cabeceo, así el personaje no baila en pantalla y la mira no se va de lado
+    const pinned = this.alive && this.state === PLAYER_STATE.GROUND;
+    let shX = shakeX;
+    let shY = shakeY;
+    let shZ = shakeZ;
+    if (pinned) {
+      shX = shY = shZ = 0;
+      const pinYaw = this.yaw + (this.recoilState?.yaw || 0);
+      // La posición sale de la mirada sin sacudida (no orbita con ella); el centro de la pantalla, con su parte
+      const clampP = (v) => (this.m2Mount?.phase === 'mounted' ? clampMountPitch(v) : Math.max(-1.42, Math.min(1.32, v)));
+      const baseP = this.pitch + (this.recoilState?.pitch || 0);
+      const pinPitch = clampP(baseP);
+      const shookPitch = clampP(baseP + sh.pitch * TP_CAMERA.shakePitchShare);
+      const cp = Math.cos(pinPitch);
+      _camLookDir.set(Math.sin(pinYaw) * cp, Math.sin(pinPitch), Math.cos(pinYaw) * cp).normalize();
+      const cs = Math.cos(shookPitch);
+      _camShookDir.set(Math.sin(pinYaw) * cs, Math.sin(shookPitch), Math.cos(pinYaw) * cs).normalize();
+      _camRightVec.set(-Math.cos(pinYaw), 0, Math.sin(pinYaw));
+    }
     const zoomAim = this.aimingZoom;
-    const hipFov = CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov;
-    let targetFov = zoomAim && !deployCam ? Math.min(hipFov, this.getAdsFov(wSpec)) : hipFov + sprintFovDelta;
+    const hipFov = thirdPersonFov(getSettings().fov); // solo una parte del ajuste (core/settings.js THIRD_FOV_SHARE)
+    // Modo «zoom» con un arma de mano: la cámara se acerca al hombro y el campo de visión se cierra como el del arma,
+    // sin los aumentos de la mira (esos son para mirar por ella)
+    const tpZoomOnly = getSettings().tpAimMode === 'zoom' && TP_ADS_FIRST_WEAPONS.has(this.equipped);
+    const adsFov = tpZoomOnly ? wSpec.adsFov || 56 : this.getAdsFov(wSpec);
+    let targetFov = zoomAim ? Math.min(hipFov, adsFov) : hipFov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);
     const newThirdFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
     if (Math.abs(newThirdFov - this.camera.fov) > 0.005) {
@@ -486,9 +557,9 @@ export const cameraMethods = {
       this.camera.updateProjectionMatrix();
     }
 
-    let desiredDist = deployCam ? 4.4 : this.aimingZoom ? 2.15 : 3.35;
-    let shoulderOffset = deployCam ? 0.95 : this.aimingZoom ? 0.78 : 0.54;
-    let targetPivotH = deployCam ? 1.75 : this.isSliding ? 1.05 : this.isProne ? 0.7 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
+    let desiredDist = this.aimingZoom ? TP_CAMERA.distAds : TP_CAMERA.dist;
+    let shoulderOffset = this.aimingZoom ? TP_CAMERA.shoulderAds : TP_CAMERA.shoulder;
+    let targetPivotH = this.isSliding ? 1.05 : this.isProne ? 0.7 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
 
     if (this.state === PLAYER_STATE.VEHICLE && !zoomAim) {
       // En un vehículo: detrás y por encima, centrada (vehicleDriving.js alinea el rumbo si no se mueve el ratón)
@@ -508,7 +579,7 @@ export const cameraMethods = {
     }
 
     // Espacios cerrados: la cámara se acerca (y el hombro se recoge) en interiores y entre muros
-    const onFoot = this.alive && this.state === PLAYER_STATE.GROUND && !deployCam;
+    const onFoot = this.alive && this.state === PLAYER_STATE.GROUND;
     if (onFoot && mapData) {
       this.enclosureProbeTimer = (this.enclosureProbeTimer || 0) - dt;
       if (this.enclosureProbeTimer <= 0) {
@@ -524,8 +595,21 @@ export const cameraMethods = {
     this.enclosure = damp(this.enclosure || 0, enclosureTarget, enclosureTarget > (this.enclosure || 0) ? 9 : 2.5, dt);
     if (onFoot && this.enclosure > 0.001) {
       const k = this.enclosure;
-      desiredDist += ((this.aimingZoom ? INDOOR_CAM.distAds : INDOOR_CAM.dist) - desiredDist) * k;
+      desiredDist += ((this.aimingZoom ? Math.min(INDOOR_CAM.distAds, TP_CAMERA.distAds) : INDOOR_CAM.dist) - desiredDist) * k;
       shoulderOffset += ((this.aimingZoom ? INDOOR_CAM.shoulderAds : INDOOR_CAM.shoulder) - shoulderOffset) * k;
+    }
+    // Apuntar y entrar a un interior cambian el encuadre con un resorte corto (antes saltaba de golpe); fuera de a pie
+    // (vehículo, caída, muerte) los resortes se quedan en el valor del momento, para volver sin saltos
+    this.tpDistSpring ??= { value: desiredDist, vel: 0 };
+    this.tpShoulderSpring ??= { value: shoulderOffset, vel: 0 };
+    this.tpSideSpring ??= { value: 1, vel: 0 };
+    if (onFoot) {
+      desiredDist = stepCriticallyDampedSpring(this.tpDistSpring, desiredDist, TP_CAMERA.frameOmega, dt);
+      shoulderOffset = stepCriticallyDampedSpring(this.tpShoulderSpring, shoulderOffset, TP_CAMERA.frameOmega, dt);
+    } else {
+      this.tpDistSpring.value = desiredDist;
+      this.tpShoulderSpring.value = shoulderOffset;
+      this.tpDistSpring.vel = this.tpShoulderSpring.vel = 0;
     }
 
     this.smoothEyeHeight = stepCriticallyDampedSpring(
@@ -535,13 +619,27 @@ export const cameraMethods = {
       dt
     );
 
-    const thirdBobY = canApplyBob
-      ? Math.sin((this.renderWalkPhase ?? this.walkPhase) * 2) * CAMERA_FEEL_CONFIG.headBobThirdAmpY * bobSpeedWeight * bobSprintScale * adsBobAtten
-      : 0;
+    // Sin balanceo al caminar en tercera persona: la cámara va pegada al hombro (TP_CAMERA)
+    const thirdBobY = 0;
 
     // El hombro no puede quedar dentro de una pared (pegado a un muro a la derecha): desde ahí los rayos hacia
     // atrás no la ven y la cámara la atraviesa. Se recoge hasta el borde con un margen.
-    const pivotY = camY + this.smoothEyeHeight + thirdBobY + this.cameraLandingOffset;
+    // Escalones y bordillos: un salto brusco de la altura (no una cuesta: esa se sigue pegada) se absorbe en un
+    // desplazamiento que vuelve a 0 con un resorte corto, y la vista no tiembla al subir una escalera. En el aire, al
+    // nadar o tras un salto grande (teletransporte, reaparecer) no hay nada que absorber
+    const dyFrame = this._tpLastCamY == null ? 0 : camY - this._tpLastCamY;
+    const stepJump = dyFrame - (this._tpLastDy || 0);
+    this.tpStepOff ??= { value: 0, vel: 0 };
+    if (pinned && this.onGround && !this.isSwimming && Math.abs(stepJump) > TP_CAMERA.stepJumpM && Math.abs(dyFrame) < 1.2) {
+      this.tpStepOff.value -= stepJump;
+    } else if (!pinned || !this.onGround || this.isSwimming) {
+      this.tpStepOff.value = 0;
+      this.tpStepOff.vel = 0;
+    }
+    stepCriticallyDampedSpring(this.tpStepOff, 0, TP_CAMERA.stepYOmega, dt);
+    this._tpLastDy = Math.abs(stepJump) > TP_CAMERA.stepJumpM ? 0 : dyFrame;
+    this._tpLastCamY = camY;
+    const pivotY = camY + this.tpStepOff.value + this.smoothEyeHeight + thirdBobY + this.cameraLandingOffset;
     // Asomado por una esquina (coverPose.js, ya suavizado): la cabeza, y con ella la cámara, sale hacia ese lado. Se
     // recorta antes de una pared para que el pivote no quede dentro de ella
     let headX = camX;
@@ -559,15 +657,24 @@ export const cameraMethods = {
       headX += (cover.dx / leanLen) * lean;
       headZ += (cover.dz / leanLen) * lean;
     }
+    // Hombro: el elegido con la tecla B; asomado por una esquina, el del lado por el que se asoma (vuelve al salir)
+    const chosenSide = feel.shoulderLeft ? -1 : 1;
+    const peek = cover ? coverPeekSide(cover.dx, cover.dz, _camRightVec.x, _camRightVec.z) : 0;
+    const sideTarget = onFoot && peek !== 0 ? peek : chosenSide;
+    const side = stepCriticallyDampedSpring(this.tpSideSpring, sideTarget, TP_CAMERA.shoulderOmega, dt);
+    const sideSign = side < 0 ? -1 : 1;
     if (mapData && shoulderOffset > 0.01 && this.alive) {
       _camHead.set(headX, pivotY, headZ);
-      const sideHit = raycastVoxels(mapData, _camHead, _camRightVec, shoulderOffset + CAMERA_COLLISION_OFFSET * 0.6);
+      _camProbeDir.copy(_camRightVec).multiplyScalar(sideSign);
+      const sideHit = raycastVoxels(mapData, _camHead, _camProbeDir, shoulderOffset + CAMERA_COLLISION_OFFSET * 0.6);
       if (sideHit.hit) shoulderOffset = Math.max(0, Math.min(shoulderOffset, sideHit.dist - CAMERA_COLLISION_OFFSET * 0.6));
     }
+    // Al cruzar de un hombro al otro la cámara pasa por detrás de la cabeza (side va de 1 a -1)
+    const signedShoulder = shoulderOffset * Math.abs(side) * sideSign;
     _camPivot.set(
-      headX + _camRightVec.x * shoulderOffset,
+      headX + _camRightVec.x * signedShoulder,
       pivotY,
-      headZ + _camRightVec.z * shoulderOffset
+      headZ + _camRightVec.z * signedShoulder
     );
 
     _camBackDir.copy(_camLookDir).negate();
@@ -621,13 +728,18 @@ export const cameraMethods = {
         : CAMERA_FEEL_CONFIG.distRecoverOmega;
     this.smoothCamDist = stepCriticallyDampedSpring(this.camDistSpring, unobstructedDist, distOmega, dt);
 
-    _camPos.copy(_camPivot).addScaledVector(_camBackDir, this.smoothCamDist);
+    tpCameraPosition(_camPivot, _camBackDir, this.smoothCamDist, _camPos);
+    // Empujón del disparo propio (addFireShake), hacia atrás por la línea de la mira
+    this.tpKickSpring ??= { value: 0, vel: 0 };
+    const kick = stepCriticallyDampedSpring(this.tpKickSpring, 0, TP_CAMERA.fireKickOmega, dt);
+    if (pinned && kick > 1e-4) _camPos.addScaledVector(_camBackDir, kick);
     if (mapData) {
       const minGroundCamY = mapData.getGroundHeightAt(_camPos.x, _camPos.z, _camPivot.y) + CAMERA_COLLISION_OFFSET;
       if (_camPos.y < minGroundCamY) _camPos.y = minGroundCamY;
     }
 
-    if (!this.cameraInitializedOnFoot) {
+    if (!this.cameraInitializedOnFoot || (pinned && TP_CAMERA.followOnFoot <= 0)) {
+      // A pie: pegada al hombro, sin resorte (gira y sigue al personaje en el mismo fotograma)
       this.smoothCamPos.copy(_camPos);
       this.smoothCamVel.set(0, 0, 0);
       this.cameraInitializedOnFoot = true;
@@ -674,16 +786,21 @@ export const cameraMethods = {
     }
 
     this.camera.position.set(
-      this.smoothCamPos.x + shakeX,
-      this.smoothCamPos.y + shakeY,
-      this.smoothCamPos.z + shakeZ
+      this.smoothCamPos.x + shX,
+      this.smoothCamPos.y + shY,
+      this.smoothCamPos.z + shZ
     );
     // Viniendo de la primera persona, la cámara sale de los ojos hacia atrás (y el cuerpo aparece según se aleja)
     this.applyViewBlend(dt, camX, camY, camZ);
     this.camBodyDist = this.camera.position.distanceTo(_camPivot);
     // Lo que mira la cámara (el centro del personaje o del vehículo): el follaje entre ambos se desvanece (foliageFade.js)
     (this.cameraFocus ??= new THREE.Vector3()).set(camX, pivotY - 0.3, camZ);
-    _camTarget.copy(_camPivot).addScaledVector(_camLookDir, 35);
+    _camTarget.copy(_camPivot).addScaledVector(pinned ? _camShookDir : _camLookDir, 35);
     this.camera.lookAt(_camTarget);
+    // Pegada: la sacudida y el golpe recibido van en el alabeo (no cambian adónde apunta el centro de la pantalla)
+    if (pinned) {
+      const roll = sh.roll + punchRoll;
+      if (Math.abs(roll) > 1e-5) this.camera.rotateZ(roll);
+    }
   }
 };

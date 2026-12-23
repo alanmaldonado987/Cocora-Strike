@@ -9,7 +9,8 @@
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs, isVaultMoveMode } from '/shared/mapData.js';
+import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, MOVEMENT_CONFIG, healDurationMs, isVaultMoveMode } from '/shared/mapData.js';
+import { TP_TURN, TP_LEAN, needsTurnStep, tpRecoilFor, bodyLeanTarget } from './gameFeel.js';
 import { loadCocoraGltf, releaseCocoraScene, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
 import { attachAvatarMatrices } from './avatarMatrices.js';
@@ -57,6 +58,8 @@ import { emoteLayerTarget, emoteAllowsLayer, stepEmoteBlend } from './emoteLayer
 import { createTpInteract, TP_STANCE } from './tpInteract.js';
 import { carryBesideShield, carryClassOf, carryPoseOf, selectCarryPose, createCarryState, blendCarry, carryBlendTau, carryWeight, carryLagTau, carrySwayScale, carryDrawLift, carrySway, CARRY_FIRE_HOLD_S, CARRY_DRAW_S, CARRY_DRAW_DIP } from './tpCarry.js';
 import { tpStockOf } from './tpSupport.js';
+import { magazineParts, updateMagazineParts, breakActionParts, updateBreakAction, MOVING_PART_WEAPONS } from './magazinePart.js';
+import { actionParts, updateActionParts, HAND_CYCLED } from './actionParts.js';
 import { shieldHoldPose, shieldFistFrame } from './shieldCarry.js';
 import { setBackOverShield, liftBack, SWIM_LIFT, measureHolsterFit, createHolsterRig, pickHolstered, syncHolsters, holsterShown, HOLSTER_ORDER, HOLSTER_SPOTS } from './tpHolster.js';
 
@@ -1076,6 +1079,7 @@ export function createSoldierAvatar(
     handsBusy: false, // saltando un obstáculo o abriendo una puerta: el arma de la mano va guardada en el cuerpo (updateHolsters)
     doorLeft: 0, // s que quedan del gesto de abrir una puerta (playInteract)
     recoil: 0, // 1 al disparar, se apaga solo: retroceso del arma en tercera persona
+    actionShotAt: -1, // segundos del último disparo: corredera o cerrojo (actionParts.js)
     backLift: 0, // separación por abajo de lo que va a la espalda (nadando)
     shieldHold: false, // levantado: la izquierda lo sujeta en vez de apoyar el arma
     punchFlip: false,
@@ -1577,6 +1581,8 @@ export function createSoldierAvatar(
         rotateBoneWorld(bones.get('neck'), _lateral, headPitch * 0.45);
         rotateBoneWorld(bones.get('Head'), _lateral, headPitch * 0.55);
       }
+      // Retroceso en la espalda según el arma (gameFeel.js TP_RECOIL): la escopeta y el francotirador empujan el tronco
+      if (st.recoil > 0.01) rotateBoneWorld(bones.get('Spine01'), _lateral, -tpRecoilFor(st.activeWeapon).spine * st.recoil * spineLook);
 
       // Contrarrotación del tronco respecto a las piernas (diagonales/giro en sitio) + mirada libre sentado en cabina
       const airborne = Math.max(st.flyBlend, st.chuteBlend);
@@ -1635,7 +1641,9 @@ export function createSoldierAvatar(
       const c = st.carry;
       const lift = carryDrawLift(st.drawT);
       const p = c.follow * st.lagPitch;
-      _carryEuler.set(-p + c.down + _sway.pitch + CARRY_DRAW_DIP.down * (1 - lift) - RECOIL_PITCH * st.recoil, c.yaw + st.lagYaw + _sway.yaw, c.roll);
+      // Retroceso por arma (TP_RECOIL): la muñeca sube (mucho en la pistola) y el hombro va atrás (las pesadas)
+      const rec = tpRecoilFor(st.activeWeapon);
+      _carryEuler.set(-p + c.down + _sway.pitch + CARRY_DRAW_DIP.down * (1 - lift) - Math.max(RECOIL_PITCH, rec.wrist) * st.recoil, c.yaw + st.lagYaw + _sway.yaw, c.roll);
       _qCarry.setFromEuler(_carryEuler);
       root.getWorldQuaternion(_qa);
       _qHandW.copy(_qa).multiply(_qCarry).multiply(_qMountInv);
@@ -1664,7 +1672,7 @@ export function createSoldierAvatar(
       }
       // Sacar el arma: la muñeca sube desde abajo; al disparar, el retroceso la lleva atrás
       _target.y += CARRY_DRAW_DIP.y * (1 - lift);
-      _target.z -= RECOIL_BACK_M * st.recoil;
+      _target.z -= RECOIL_BACK_M * st.recoil * Math.max(1, rec.shoulder / 0.05);
       _target.z += CARRY_DRAW_DIP.z * (1 - lift);
       // Javelin: al cambiar el tubo el lanzador baja del hombro a la cadera y vuelve a subir (fases de sampleTubeReload)
       if (st.activeWeapon === 'javelin' && st.reloadP >= 0) {
@@ -1705,6 +1713,19 @@ export function createSoldierAvatar(
       sampleReloadMotion(st.activeWeapon, st.reloadP, fg, weapon.userData.muzzleTip?.position, reloadSample, st.reloadPlan);
       _qPitch.setFromEuler(_euler.set(reloadSample.tiltX, 0, reloadSample.tiltZ));
       weaponMount.quaternion.multiply(_qPitch);
+    }
+    // Cargador de verdad de las armas nuevas (pieza 'magazine'): sale con la mano izquierda y cae el viejo
+    const movingParts = armed && weapon && MOVING_PART_WEAPONS.has(st.activeWeapon);
+    const tpMag = movingParts ? magazineParts(weapon) : null;
+    if (tpMag) updateMagazineParts(tpMag, reloading ? reloadSample : null, st.reloadP, dt);
+    // Recortada: cañones abiertos sobre la bisagra mientras recarga
+    const tpBrk = movingParts ? breakActionParts(weapon) : null;
+    if (tpBrk) updateBreakAction(tpBrk, reloading ? reloadSample.breakOpen || 0 : 0);
+    // Corredera, cerrojo o manija de carga: atrás y de vuelta con cada disparo (solo cerca, como el retroceso)
+    const tpAct = movingParts && st.animStride <= CARRY_DETAIL_MAX_STRIDE && !HAND_CYCLED.has(st.activeWeapon) ? actionParts(weapon) : null;
+    if (tpAct) {
+      tpAct.firedAt = st.actionShotAt;
+      updateActionParts(tpAct, performance.now() / 1000);
     }
     if (rk) {
       const shown = rocketShown(st.deployLoaded ? 1 : 0, rocketPhase, rocketShownTp);
@@ -2301,6 +2322,10 @@ export function createSoldierAvatar(
     st.lastX = x;
     st.lastY = y;
     st.lastZ = z;
+    // Aceleración hacia adelante (para echarse atrás al frenar: TP_LEAN)
+    const prevFwd = st.prevVelFwd ?? st.velFwd;
+    st.fwdAccel = (st.fwdAccel || 0) + (((st.velFwd - prevFwd) / Math.max(dt, 1e-3)) - (st.fwdAccel || 0)) * Math.min(1, dt * 6);
+    st.prevVelFwd = st.velFwd;
 
     // Actualizar el estado aerodinámico unificado (planeo <-> picada <-> transición al paracaídas)
     const ai = st.aeroInput;
@@ -2346,15 +2371,35 @@ export function createSoldierAvatar(
         }
       } else {
         st.walkDir = 1;
-        st.turnTwist = Math.max(-0.52, Math.min(0.52, (st.turnTwist - yawDelta) * Math.exp(-5.5 * dt)));
+        // Giro en el sitio (TP_TURN): los pies se quedan y gira el tronco; pasado el umbral, un paso los realinea en
+        // TP_TURN.stepSec (antes los pies patinaban siguiendo la vista)
+        let tw = st.turnTwist - yawDelta;
+        if (st.turnStepT > 0) {
+          st.turnStepT -= dt;
+          tw *= Math.exp((-3 * dt) / TP_TURN.stepSec);
+        } else if (needsTurnStep(tw)) {
+          st.turnStepT = TP_TURN.stepSec;
+        } else {
+          tw *= Math.exp(-0.5 * dt);
+        }
+        st.turnTwist = Math.max(-TP_TURN.maxTwistRad, Math.min(TP_TURN.maxTwistRad, tw));
         targetLowerYaw = st.turnTwist;
       }
       st.lowerYaw += (targetLowerYaw - st.lowerYaw) * Math.min(1, dt * 12);
     } else {
       st.walkDir = 1;
       st.turnTwist = 0;
+      st.turnStepT = 0;
       st.lowerYaw *= Math.exp(-12 * dt);
     }
+    // Inclinación al esprintar (TP_LEAN): hacia dentro de la curva y atrás al frenar; solo se dibuja
+    const leanOn = st.state === PLAYER_STATE.GROUND && airborne < 0.05 && st.sitBlend < 0.05 && st.rampBlend < 0.05 && st.horizBlend < 0.05;
+    const lean = leanOn ? bodyLeanTarget(st.yawRate, Math.max(0, st.velFwd), st.fwdAccel || 0, MOVEMENT_CONFIG.sprintSpeed) : null;
+    const kl = Math.min(1, dt * TP_LEAN.omega);
+    st.leanRoll = (st.leanRoll || 0) + ((lean ? lean.roll : 0) - (st.leanRoll || 0)) * kl;
+    st.leanPitch = (st.leanPitch || 0) + ((lean ? lean.pitch : 0) - (st.leanPitch || 0)) * kl;
+    if (Math.abs(st.leanRoll) > 1e-4) flight.rotation.z += st.leanRoll;
+    if (Math.abs(st.leanPitch) > 1e-4) flight.rotation.x -= st.leanPitch;
   }
 
   const tmpWorldVec = new THREE.Vector3();
@@ -2527,6 +2572,7 @@ export function createSoldierAvatar(
         st.fireHold = CARRY_FIRE_HOLD_S;
         // Retroceso que ven los demás: el arma salta atrás y arriba y vuelve (solo cerca: animStride <= 2)
         if (st.animStride <= CARRY_DETAIL_MAX_STRIDE) st.recoil = 1;
+        st.actionShotAt = performance.now() / 1000; // corredera o cerrojo atrás y de vuelta (actionParts.js)
       }
       // Mortero o tatuco emplazado: suelta la granada en la boca del tubo
       if (st.deployBlend > 0.5 && WEAPONS[st.activeWeapon]?.deploy === 'mortar') {

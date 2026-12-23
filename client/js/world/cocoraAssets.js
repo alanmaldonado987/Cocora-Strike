@@ -65,7 +65,21 @@ export const COCORA_MODELS = Object.freeze({
   m4a1: { url: 'weapons/m4a1.glb', size: 0.84, yaw: Math.PI, grip: 0.25, hand: [0.005, 0] },
   ak47: { url: 'weapons/ak47.glb', size: 0.88, yaw: Math.PI, grip: 0.27, hand: [-0.01, 0] },
   awm: { url: 'weapons/awm.glb', size: 1.2, yaw: Math.PI, grip: 0.21, hand: [-0.02, 0] },
-  // Armas pesadas (tecla 3, con las de dos manos)
+  // Armas nuevas (Meshy text-to-3d con textura PBR, diciembre de 2026: tools/import_cc0_weapon.mjs --pbr 512,256). Una
+  // sola malla cada una, la boca en -X del modelo (yaw π/2). grip/hand medidos sobre su vista lateral con rejilla; bore
+  // = [y, z] de la boca real respecto al agarre (muzzleTip queda a media altura de la caja, bajo el cañón)
+  // Armas a una mano algo más grandes que de verdad (recortada ×1.2, pistolas ×1.3), como en los shooters: a su tamaño
+  // real se veían diminutas en la mano de los brazos del juego. Sus medidas (aquí, ironSights, fpArms, reloadMotion) ya
+  // van escaladas. La de ráfagas es el subfusil compacto con empuñadura delantera; la rápida, la de cargador largo
+  sawed_off: { url: 'weapons/sawed_off.glb', size: 0.552, yaw: Math.PI / 2, grip: 0.15, hand: [-0.024, 0], bore: [0.072, 0.469] },
+  burst_pistol: { url: 'weapons/burst_pistol.glb', size: 0.39, yaw: Math.PI / 2, grip: 0.225, hand: [0.052, 0], bore: [0.169, 0.302] },
+  rapid_pistol: { url: 'weapons/rapid_pistol.glb', size: 0.273, yaw: Math.PI / 2, grip: 0.19, hand: [0.0325, 0], bore: [0.122, 0.221] },
+  burst_rifle: { url: 'weapons/burst_rifle.glb', size: 0.75, yaw: Math.PI / 2, grip: 0.48, hand: [0, 0], bore: [0.095, 0.39] },
+  battle_rifle: { url: 'weapons/battle_rifle.glb', size: 1.1, yaw: Math.PI / 2, grip: 0.245, hand: [0.03, 0], bore: [0.075, 0.83] },
+  drum_shotgun: { url: 'weapons/drum_shotgun.glb', size: 0.95, yaw: Math.PI / 2, grip: 0.29, hand: [-0.01, 0], bore: [0.095, 0.675] },
+  // .50 con el aspecto de un rifle de cerrojo ártico (culata verde con agujero para el pulgar, bípode plegado): 1,2 m
+  heavy_sniper: { url: 'weapons/heavy_sniper.glb', size: 1.2, yaw: Math.PI / 2, grip: 0.2875, hand: [-0.035, 0], bore: [0.08, 0.855] },
+  // Armas pesadas (teclas 3 y 4, con las de dos manos)
   // M249: la boca real (centro del último centímetro del cañón) 7 cm por encima de muzzleTip
   m249: { url: 'weapons/m249.glb', size: 1.04, yaw: Math.PI, grip: 0.25, hand: [0.02, 0], bore: [0.12, 0.775] },
   rpg7: { url: 'weapons/rpg7.glb', size: 0.95, yaw: Math.PI, grip: 0.44, hand: [-0.03, 0] },
@@ -73,13 +87,11 @@ export const COCORA_MODELS = Object.freeze({
   // dónde apunta el cañón: ahí va el fogonazo (muzzleTip, a media altura de la caja, queda 37 cm por debajo del cañón;
   // lo siguen usando las poses y el disparo)
   m2_50cal: { url: 'weapons/m2_50cal.glb', size: 1.6, yaw: Math.PI / 2, grip: 0.3, bore: [0.445, 1.115, 26] },
-  mortar_60mm: { url: 'weapons/mortar_60mm.glb', size: 0.9, grip: 0.45 },
-  tatuco: { url: 'weapons/tatuco.glb', size: 0.7, grip: 0.4 },
   // Cuchillos de los packs de primera persona de DJMaesen (tools/import_fp_pack.mjs "melee.export"): hoja hacia +Z,
   // filo abajo; `size` = largo y `grip` = centro del mango medidos por el importador
   knife_tactical: { url: 'weapons/knife_tactical.glb', size: 0.344, grip: 0.206 },
   knife_combat: { url: 'weapons/knife_combat.glb', size: 0.549, grip: 0.156 },
-  // Explosivos lanzables (tecla 4)
+  // Explosivos lanzables (tecla 5)
   grenade_frag: { url: 'weapons/grenade_frag.glb', size: 0.1 },
   flashbang: { url: 'weapons/flashbang.glb', size: 0.13 },
   smoke_m18: { url: 'weapons/smoke_m18.glb', size: 0.15 },

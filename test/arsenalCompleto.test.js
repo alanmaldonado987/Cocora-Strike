@@ -103,12 +103,12 @@ test('arsenal: recoger una variante pone su apariencia y un arma blanca cambia l
 test('arsenal: las armas pesadas se recogen con munición propia y se recargan de ella', () => {
   const { room, p } = makeRoom(0);
   try {
-    // Una sola arma de dos manos / pesada a la vez (shared/weaponGroups.js): cada una, recogida a mano, cambia la anterior
+    // Dos principales (dos manos / pesada) a la vez (shared/weaponGroups.js): con las dos llenas, recoger otra a mano cambia una
     for (const id of [...HEAVY_WEAPON_IDS, 'rocket_launcher']) {
       assert.equal(room.applyLootToPlayer(p, room.createLootItem(id, p.x, p.y, p.z, false), true), true, id);
       assert.equal(p.weapons[id].unlocked, true, id);
       assert.ok(p.weapons[id].mag > 0, `${id} sin cargador`);
-      assert.equal(HEAVY_WEAPON_IDS.filter((w) => p.weapons[w].unlocked).length, 1, `${id}: una pesada a la vez`);
+      assert.ok(HEAVY_WEAPON_IDS.filter((w) => p.weapons[w].unlocked).length <= 2, `${id}: dos principales a la vez como mucho`);
     }
     const rl = p.weapons.rocket_launcher;
     const reserveBefore = rl.reserve;

@@ -54,6 +54,9 @@ import { fpShieldMethods } from './fpShield.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
+import { HANDGUN_IDS, SCOPED_SNIPERS } from './weaponTraits.js';
+import { magazineParts, updateMagazineParts, breakActionParts, updateBreakAction, MOVING_PART_WEAPONS } from './magazinePart.js';
+import { actionParts, updateActionParts, HAND_CYCLED } from './actionParts.js';
 
 // Vectores temporales reutilizables a nivel de módulo (CERO new THREE.Vector3 en animate / updateCamera / disparos)
 const _fpHipPos = new THREE.Vector3();
@@ -131,14 +134,14 @@ const SUPPORT_WRAP = 0.55;
 const FP_MIN_CLEARANCE_ADS = 0.16;
 // Frecuencias (rad/s) de los resortes críticamente amortiguados de las transiciones (sin rebote ni saltos de velocidad)
 // Velocidad de apuntado por arma (rad/s del resorte ADS): las pesadas tardan más en subir el arma al ojo
-const FP_ADS_OMEGA = { pistol: 22, revolver: 21, smg: 19, shotgun: 16, assault_rifle: 17, rifle: 15, sniper: 12, lmg_m60: 11, hmg_m2: 9 };
+const FP_ADS_OMEGA = { pistol: 22, revolver: 21, smg: 19, shotgun: 16, assault_rifle: 17, rifle: 15, sniper: 12, lmg_m60: 11, hmg_m2: 9, sawed_off: 19, burst_pistol: 22, rapid_pistol: 21, burst_rifle: 17, battle_rifle: 14, drum_shotgun: 13, heavy_sniper: 9 };
 /** Plano cercano de la cámara del arma sin apuntar (m); al apuntar sube hasta justo antes de la mira (adsNear). */
 const FP_NEAR = 0.01;
 /**
  * Acción después de cada disparo: la escopeta bombea la corredera (mano izquierda atrás y adelante) y el
  * francotirador acciona el cerrojo (la mano derecha deja la empuñadura: levantar, atrás, adelante, bajar). dur en s.
  */
-const FP_CYCLE = { shotgun: { kind: 'pump', dur: 0.55 }, sniper: { kind: 'bolt', dur: 0.95 } };
+const FP_CYCLE = { shotgun: { kind: 'pump', dur: 0.55 }, sniper: { kind: 'bolt', dur: 0.95 }, heavy_sniper: { kind: 'bolt', dur: 1.25 } };
 const _fpCycleHand = new THREE.Vector3();
 const _fpBolt = new THREE.Vector3();
 /** Quitar el seguro (s): la mano de apoyo llega a la anilla, tira y el pasador cae; luego la mano baja. */
@@ -190,10 +193,10 @@ const FP_SPRINT_POSE = Object.freeze([-0.07, -0.04, 0.05, 0, 0.45, 0.22]);
 
 // Armas de época (GLB) en primera persona: cuánto se adelanta el arma (m), altura del alza sobre el eje del cañón y
 // distancia de la mira a la cámara en ADS
-const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22, lmg_m60: 0.2, hmg_m2: 0.3, rocket_launcher: 0.12, javelin: 0.12, mortar_60mm: 0.1, tatuco: 0.12 };
-const FP_SIGHT_ABOVE_BORE = { pistol: 0.055, revolver: 0.055 }; // armas largas: alza más alta (culata baja)
+const FP_FORWARD = { pistol: 0.02, revolver: 0.02, smg: 0.1, shotgun: 0.18, assault_rifle: 0.16, rifle: 0.2, sniper: 0.22, lmg_m60: 0.2, hmg_m2: 0.3, rocket_launcher: 0.12, javelin: 0.12, sawed_off: 0.05, burst_pistol: 0.03, rapid_pistol: 0.02, burst_rifle: 0.1, battle_rifle: 0.2, drum_shotgun: 0.18, heavy_sniper: 0.24 };
+const FP_SIGHT_ABOVE_BORE = { pistol: 0.055, revolver: 0.055, sawed_off: 0.04, burst_pistol: 0.055, rapid_pistol: 0.055 }; // armas largas: alza más alta (culata baja)
 const FP_SIGHT_ABOVE_BORE_LONG = 0.09;
-const FP_ADS_Z = { pistol: -0.32, revolver: -0.32, smg: -0.3, shotgun: -0.34, assault_rifle: -0.34, rifle: -0.36, sniper: -0.34 };
+const FP_ADS_Z = { pistol: -0.32, revolver: -0.32, smg: -0.3, shotgun: -0.34, assault_rifle: -0.34, rifle: -0.36, sniper: -0.34, sawed_off: -0.32, burst_pistol: -0.32, rapid_pistol: -0.32, burst_rifle: -0.3, battle_rifle: -0.36, drum_shotgun: -0.34, heavy_sniper: -0.34 };
 
 const smoothStep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -476,6 +479,8 @@ export class FirstPersonWeaponRig {
     this.lightT = -1;
     this.reloadGrip = null;
     this._rocketMag = null; // cohetes en el tubo del RPG-7 (info.magAmmo; rocketLoad.rocketShown)
+    /** @type {{ weapon: string, at: number } | null} último disparo, para la corredera o el cerrojo (actionParts.js) */
+    this._actionShot = null;
     this._rocketShown = createRocketShown();
     // M249 (tarea 7): la caja vieja que cae al soltarla (velocidad, m/s, y altura en el espacio del arma, m)
     this.boxVel = 0;
@@ -1478,8 +1483,12 @@ export class FirstPersonWeaponRig {
       return;
     }
     const recoilScale =
-      weaponId === 'shotgun' || weaponId === 'sniper'
+      weaponId === 'shotgun' || weaponId === 'sniper' || weaponId === 'sawed_off' || weaponId === 'drum_shotgun'
         ? 0.085
+        : weaponId === 'heavy_sniper'
+        ? 0.11
+        : weaponId === 'battle_rifle'
+        ? 0.06
         : weaponId === 'revolver'
         ? 0.068
         : weaponId === 'smg'
@@ -1490,6 +1499,8 @@ export class FirstPersonWeaponRig {
     // Pack animado: su clip de disparo (o el cerrojo por código) y el retroceso por código escalado (el M4 ya trae el golpe)
     const pack = this.activePack?.slot === weaponId ? this.activePack : null;
     if (pack) pack.fire();
+    // Corredera o cerrojo de las armas nuevas: atrás y de vuelta desde este fotograma (actionParts.js, en update)
+    this._actionShot = { weapon: weaponId, at: performance.now() / 1000 };
     const recoilK = pack ? pack.view.recoil : 1;
     const cyc = pack ? null : FP_CYCLE[weaponId];
     if (cyc) {
@@ -1682,10 +1693,14 @@ export class FirstPersonWeaponRig {
       ud.adsPosAlt = null;
     }
     ud.zShiftAds = 0;
-    // Plano cercano de la cámara al apuntar: un poco antes del alza/óptica (la culata y el cajón pegados al ojo no
-    // tapan la vista, como en los shooters modernos). Con ópticas de poca distancia de ojo queda casi en 1 cm.
+    // Plano cercano de la cámara al apuntar: como mucho un poco antes del alza/óptica y nunca más allá de la parte de
+    // atrás del arma. Antes llegaba siempre hasta la mira y cortaba lo que hubiera entre el ojo y ella (la empuñadura de
+    // las pistolas y la recortada, el cajón y la culata de los fusiles): con las mallas de una cara se veía el arma por
+    // dentro, hueca, al acercarla al ojo. Con la culata bajo el ojo (fusiles) queda en el mínimo y la culata se ve entera,
+    // por debajo de la línea de mira. Con ópticas de poca distancia de ojo queda casi en 1 cm.
     const s = mesh.scale.x || 1;
-    ud.adsNear = Math.max(FP_NEAR, Math.min(0.2, sightDist * s - 0.035));
+    const clearLocal = a.rearZ - eyeZ - 0.01; // del ojo a la parte de atrás del arma (negativo: la culata pasa bajo el ojo)
+    ud.adsNear = Math.max(FP_NEAR, Math.min(0.2, sightDist * s - 0.035, clearLocal * s));
     // Punto de la mira a sightDist delante del ojo: el plano cercano retrocede lo que se acerca al ojo (render)
     if (!ud.sightRef) {
       ud.sightRef = new THREE.Object3D();
@@ -1813,7 +1828,7 @@ export class FirstPersonWeaponRig {
       delete this.sightMount[weaponId];
     }
     // El francotirador trae su óptica de fábrica (la nocturna solo cambia la imagen): no se monta otra encima
-    if (!mesh || weaponId === 'fists' || weaponId === 'throwable' || weaponId === 'sniper') return;
+    if (!mesh || weaponId === 'fists' || weaponId === 'throwable' || SCOPED_SNIPERS.has(weaponId)) return;
     this.ensureAnchors(weaponId);
     const a = holder.userData.anchors;
     if (!a) return;
@@ -1830,7 +1845,7 @@ export class FirstPersonWeaponRig {
       obj.userData.rearLocal = obj.userData.rear * k;
       // Pistola y revólver con óptica: también a medio brazo (EYE_RELIEF); con los 14-16 cm de la óptica los
       // antebrazos subían en vertical y los guantes tapaban la corredera
-      const handgun = weaponId === 'pistol' || weaponId === 'revolver';
+      const handgun = HANDGUN_IDS.has(weaponId);
       obj.userData.reliefLocal = Math.max(spec.eyeReliefM || 0.14, handgun ? EYE_RELIEF[weaponId] : 0) * k;
       if (obj.userData.piggyY) obj.userData.piggyYLocal = obj.userData.piggyY * k;
       // Asiento de la variante (opticMount.js: la M249 con su riel en la tapa de alimentación); sin asiento, en el
@@ -2088,7 +2103,7 @@ export class FirstPersonWeaponRig {
     if (this.currentWeapon === 'fists') {
       _fpHipPos.set(0.28, -0.22, -0.42);
       _fpAdsPos.copy(_fpHipPos);
-    } else if (this.currentWeapon === 'pistol' || this.currentWeapon === 'revolver') {
+    } else if (HANDGUN_IDS.has(this.currentWeapon)) {
       _fpAdsPos.set(0.075, -0.152, -0.32);
     } else if (this.currentWeapon === 'assault_rifle') {
       _fpAdsPos.set(0.085, -0.178, -0.34);
@@ -2268,6 +2283,12 @@ export class FirstPersonWeaponRig {
       const mag = wMesh.userData.magGroup;
       const fg = wMesh.userData.forendGripPos;
       const blend = this.reloadBlend;
+      const act = MOVING_PART_WEAPONS.has(this.currentWeapon) ? actionParts(wMesh) : null;
+      if (act) {
+        const shot = this._actionShot;
+        act.firedAt = shot?.weapon === this.currentWeapon && !HAND_CYCLED.has(this.currentWeapon) ? shot.at : -1;
+        updateActionParts(act, performance.now() / 1000, info.magAmmo === 0 && !info.reloading);
+      }
       if (this.currentWeapon !== 'fists' && blend > 0.001) {
         // Recarga por fases (reloadMotion.js), sincronizada con el tiempo real de recarga del arma. Al empezar y al
         // acabar (o al cancelar cambiando de arma) todo se mezcla con `blend` para que no haya saltos
@@ -2301,15 +2322,25 @@ export class FirstPersonWeaponRig {
           if (wMesh.userData.isRevolver) mag.position.x = out * 0.036;
           else mag.position.y = -out * 0.14;
         }
+        // Cargador de verdad (pieza 'magazine' de las armas nuevas): sale con la mano, cae el viejo y entra el nuevo
+        const realMag = own ? null : magazineParts(wMesh);
+        if (realMag) updateMagazineParts(realMag, rs, p, dt);
+        // Recortada: los cañones se abren sobre la bisagra (reloadMotion.sampleBreakOpen)
+        const brk = own ? null : breakActionParts(wMesh);
+        if (brk) updateBreakAction(brk, (rs.breakOpen || 0) * blend);
         if (own) {
           if (prop) prop.visible = false;
         } else {
-          this.updateReloadProp(prop, wMesh, rs, p, dt, Boolean(mag));
+          this.updateReloadProp(prop, wMesh, rs, p, dt, Boolean(mag || realMag));
         }
       } else {
         if (prop) prop.visible = false;
         this.reloadGrip = null;
         if (packArms) this.sampleArmsReload(this.currentWeapon, -1, null, wMesh, dt);
+        const realMag = magazineParts(wMesh);
+        if (realMag) updateMagazineParts(realMag, null, 0, dt);
+        const brk = breakActionParts(wMesh);
+        if (brk) updateBreakAction(brk, 0);
         if (mag) {
           mag.position.x = 0;
           mag.position.y = 0;
@@ -2339,6 +2370,7 @@ export class FirstPersonWeaponRig {
             const pull = smoothStep(0.3, 0.45, t) * (1 - smoothStep(0.47, 0.62, t));
             _fpCycleHand.copy(gp).lerp(_fpBolt, up);
             _fpCycleHand.z -= 0.075 * pull;
+            if (act && HAND_CYCLED.has(this.currentWeapon)) act.holder.position.z = -0.075 * pull; // el cerrojo va con la mano
             _fpCycleHand.y += 0.012 * smoothStep(0.25, 0.32, t) * (1 - smoothStep(0.58, 0.66, t));
             this.cycleRight = _fpCycleHand;
             rotZ -= 0.16 * env; // el arma se ladea para dejar ver el cerrojo
@@ -2401,7 +2433,8 @@ export class FirstPersonWeaponRig {
    */
   updateReloadProp(prop, wMesh, rs, p, dt, hasOwnMag) {
     if (!prop) return;
-    const shotgun = this.currentWeapon === 'shotgun';
+    // La recortada también carga cartuchos sueltos (dos a la vez): el cartucho en la mano, como la escopeta
+    const shotgun = this.currentWeapon === 'shotgun' || this.currentWeapon === 'sawed_off';
     let show = false;
     // Fases del plan (táctica, en vacío o las de siempre): sale el viejo, cae, sube el nuevo y entra
     const ph = rs.phases;

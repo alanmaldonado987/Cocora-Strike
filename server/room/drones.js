@@ -56,9 +56,9 @@ export const dronesMethods = {
     return true;
   },
 
-  /** En Resurgimiento (escenario pequeño, a pie) no hay vehículos voladores: ni drones ni su bono. */
+  /** En Resurgimiento y Carrera de armas (escenario pequeño, a pie) no hay vehículos voladores: ni drones ni su bono. */
   dronesAllowed() {
-    return this.teamMatch?.kind !== 'resurgence';
+    return this.teamMatch?.kind !== 'resurgence' && this.teamMatch?.kind !== 'gungame';
   },
 
   /** Bono por baja (modo TEST: cada baja da el Halcón si no tiene uno guardado ni en el aire). */

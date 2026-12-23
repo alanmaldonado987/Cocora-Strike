@@ -172,7 +172,9 @@ export const resurgenceMethods = {
         ? undefined
         : { weapons: p.weapons, reserveAmmo: p.reserveAmmo, equipped: p.equipped, bandages: p.bandages, medkits: p.medkits }
     });
-    this.emitResurgenceState();
+    // (Carrera de armas también reaparece por aquí: server/room/gunGame.js)
+    if (tm.kind === 'gungame') this.emitGunGameState();
+    else this.emitResurgenceState();
   },
 
   /** Cada tick: reloj, reapariciones pendientes y fin por tiempo. */

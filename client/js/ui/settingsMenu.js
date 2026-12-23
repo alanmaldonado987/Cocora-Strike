@@ -71,6 +71,16 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <input type="checkbox" data-k="cameraTilt"></label>
           <label class="set-row"><span>Tamaño del arma en pantalla (no cambia con el campo de visión)</span>
             <input type="range" min="0.7" max="1.1" step="0.05" data-k="viewmodelSize"><output></output></label>
+          <label class="set-row"><span>Tercera persona: cámara sobre el hombro izquierdo (también con la tecla de cambiar de hombro)</span>
+            <input type="checkbox" data-k="shoulderLeft"></label>
+          <label class="set-row"><span>Tercera persona: al apuntar (también con el clic de la rueda)</span>
+            <select data-k="tpAimMode" data-str><option value="sight">Por la mira (primera persona)</option><option value="zoom">Zoom de cámara (tercera persona)</option></select></label>
+          <label class="set-row"><span>Contorno de los demás soldados (no se ve a través de las paredes)</span>
+            <input type="checkbox" data-k="outlines"></label>
+          <label class="set-row"><span>Color del contorno: enemigos</span>
+            <input type="color" data-k="outlineEnemyColor"></label>
+          <label class="set-row"><span>Color del contorno: compañeros</span>
+            <input type="color" data-k="outlineAllyColor"></label>
           <label class="set-row"><span>Mostrar FPS y ping</span>
             <input type="checkbox" data-k="showFps"></label>
           <label class="set-row set-pc"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
@@ -233,7 +243,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     const input = e.target.closest('[data-k]');
     if (!input) return;
     const k = input.dataset.k;
-    updateSettings({ [k]: input.type === 'checkbox' ? input.checked : Number(input.value) });
+    updateSettings({ [k]: input.type === 'checkbox' ? input.checked : input.type === 'color' || input.dataset.str !== undefined ? input.value : Number(input.value) });
     const out = input.parentElement.querySelector('output');
     if (out && fmt[k]) out.textContent = fmt[k](getSettings()[k]);
     if (k === 'fov') renderFov();

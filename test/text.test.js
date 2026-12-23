@@ -16,7 +16,7 @@ test('text: stripInvisible quita control C0/C1, ancho cero y control bidireccion
 test('text: nombre, chat y ping usan la misma regla (también el rango C1)', () => {
   assert.equal(sanitizeName(`Ro${ch(0x85)}sa${ch(0x202e)}`), 'Rosa');
   assert.equal(sanitizeChatText(`ho${ch(0x9b)}la`), 'hola');
-  assert.equal(sanitizePing({ kind: 'loot', x: 0, y: 0, z: 0, label: `AK${ch(0x85)}-47` }).label, 'AK-47');
+  assert.equal(sanitizePing({ kind: 'go', x: 0, y: 0, z: 0, label: `AK${ch(0x85)}-47` }).label, 'AK-47');
 });
 
 test('text: el nombre se recorta por caracteres, sin partir un emoji', () => {

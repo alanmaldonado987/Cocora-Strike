@@ -17,6 +17,7 @@ import { installMuzzleFlash } from './muzzleFlash.js';
 import { createOpticModel } from './opticModels.js';
 import { applyIronSights, GRENADE_PIN_NAME, AWM_SCOPE } from './ironSights.js';
 import { SIGHTS } from '/shared/sights.js';
+import { CLASSIC_FALLBACK } from './weaponTraits.js';
 
 const HANDGUNS = new Set(['pistol', 'revolver']);
 const _box = new THREE.Box3();
@@ -49,7 +50,7 @@ function finishWeapon(model, slot) {
 
 /**
  * Crea el arma de una ranura con la apariencia elegida (o la de por defecto si no existe o no cargó).
- * @param {string} slot fists | pistol | … | sniper | lmg_m60 | hmg_m2 | rocket_launcher | mortar_60mm | tatuco | throwable
+ * @param {string} slot fists | pistol | … | sniper | lmg_m60 | hmg_m2 | rocket_launcher | javelin | throwable
  * @param {string} [variantId]
  * @returns {THREE.Object3D}
  */
@@ -65,7 +66,8 @@ export function createWeaponVariantMesh(slot, variantId) {
 function createClassicV1(slot) {
   // Francotirador clásico = el "rifle de cazador": su mira de fábrica se cambia por la telescópica de cazador 3-9x
   const hunter = slot === 'sniper';
-  const m = createArmasV1WeaponMesh(slot, 1.0, hunter ? { omitParts: ['mira'] } : undefined);
+  // Armas nuevas: la clásica de su clase (weaponTraits.CLASSIC_FALLBACK); la .50 sin la telescópica de cazador
+  const m = createArmasV1WeaponMesh(CLASSIC_FALLBACK[slot] || slot, 1.0, hunter ? { omitParts: ['mira'] } : undefined);
   installMuzzleFlash(m, slot);
   if (hunter) mountHunterScope(m);
   return m;

@@ -13,6 +13,19 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Salto en tres fases (23 de diciembre de 2026)
+
+Antes el salto en tercera persona era un solo tramo del clip de Meshy a ritmo fijo, para saltar y para caer. No seguía el arco de la física: una caída larga se quedaba congelada en el último fotograma, bajar un bordillo arrancaba el despegue y al aterrizar corriendo el cuerpo pasaba de golpe a la carrera. Ahora (`client/js/player/jumpPhases.js`):
+
+- **Despegue:** las primeras 0,2 s del clip al pulsar (`JUMP_TAKEOFF_S`). Caer de un borde va directo al aire, y un `FALL` de menos de 0,12 s (escalones) sigue con la marcha (`FALL_GRACE_S`).
+- **Aire:** nodo nuevo `air` en `soldierAnimGraph.js`. Mezcla tres poses del mismo clip (subiendo, arriba con las piernas recogidas, cayendo con las piernas estiradas) según la velocidad vertical: la del jugador local (`airControl.vy`) o la de la instantánea en los remotos. Las poses se midieron sobre el clip (`JUMP_AIR_POSES`).
+- **Aterrizaje según la velocidad de caída** (`landingImpact`):
+  - En un salto normal o corriendo, la cadera baja unos centímetros y vuelve. Los pies quedan donde estaban (IK de piernas) y el tronco se adelanta un poco (`applyLandingDip` en `soldierAvatar.js`). Solo cerca de la cámara, como los pies en el terreno.
+  - El clip de amortiguar sale solo tras una caída fuerte (más de 9,5 m/s, unos 2 m), casi quieto (menos de 3 m/s). Dura más cuanto más fuerte fue la caída. Antes salía en cada salto de más de 0,6 s y también caminando rápido.
+- Fundidos propios del salto (`JUMP_FADE_S`): despegue y aterrizaje 0,08 s, aire 0,14 s.
+- Sin el paquete de Meshy, el aire sigue siendo el clip de saltar de siempre.
+- Prueba nueva: `test/saltoFases.test.js`. Revisado con capturas del banco de personajes (despegue, subida, arriba, caída larga y los tres aterrizajes).
+
 ## Juego en primera persona (22 de diciembre de 2026)
 
 - La partida empieza en primera persona y la V (o el comando `camara`) cambia a tercera a pie. `cameraMode` en `client/js/player/controller.js` se calcula: es `'third'` fija en el avión, en caída libre, con paracaídas, en vehículos, sentado en una atracción (`ridingAttraction.seated`) y con un gesto (`emoteId`), lo dice `isForcedThirdView()`. Ahí la V no cambia la vista a pie. En los demás casos devuelve la elegida (`_chosenView`, `'first'` por defecto y al empezar cada partida).

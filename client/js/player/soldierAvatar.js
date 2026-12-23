@@ -13,9 +13,10 @@ import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurati
 import { loadCocoraGltf, releaseCocoraScene, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
 import { attachAvatarMatrices } from './avatarMatrices.js';
-import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S, gaitStride, LANDING_SECONDS } from './soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S, gaitStride } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
+import { landingImpact, landingClipSeconds, landingDipAt, LAND_DIP_SPAN_S, LAND_DIP_LEAN } from './jumpPhases.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { createTpSwim } from './tpSwim.js';
 import { createCoverPoseState, stepCoverPose, applyCoverPose, setCoverFromPacked, setCoverFromState } from './coverPose.js';
@@ -206,8 +207,6 @@ const DOOR_KICK_SECONDS = 0.75;
 const RECOIL_BACK_M = 0.035;
 const RECOIL_PITCH = 0.05;
 const RECOIL_DECAY = 16;
-/** En el aire más de esto (s) y al tocar el suelo, aterrizaje con las rodillas (un salto normal en el sitio dura ~0,5 s). */
-const LANDING_MIN_AIR_S = 0.6;
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
 /**
@@ -1182,6 +1181,10 @@ export function createSoldierAvatar(
     horizSpeed: 0,
     airT: 0, // s en el aire (salto o caída) y lo que queda del aterrizaje (pickSoldierClip landing)
     landLeft: 0,
+    airVyLast: 0, // velocidad vertical del último fotograma en el aire (m/s)
+    landImpact: 0, // velocidad de caída al tocar el suelo (m/s) y s desde entonces (-1: no aterrizando)
+    landT: -1,
+    landSeconds: 0, // lo que dura el clip de amortiguar de este aterrizaje (0: sin clip)
     choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
   };
   const reloadSample = createReloadSample();
@@ -1252,6 +1255,25 @@ export function createSoldierAvatar(
       footTarget.copy(footPos[i]);
       footTarget.y += footSt.off[i] * w;
       solveTwoBoneIK(bones.get(s.up), bones.get(s.leg), bones.get(s.foot), footTarget, 1);
+    }
+  }
+
+  // Aterrizaje sin el clip de amortiguar (saltos normales, corriendo): la cadera baja unos centímetros y vuelve, los pies
+  // se quedan donde estaban (las rodillas se doblan por IK) y el tronco se adelanta un poco (jumpPhases.js). Solo cerca
+  // de la cámara, como los pies en el terreno
+  function applyLandingDip() {
+    if (st.landT < 0 || st.landLeft > 0) return;
+    const node = st.choice.node;
+    if (root.parent?.isScene !== true || st.animStride !== 1 || st.state !== PLAYER_STATE.GROUND) return;
+    if (node !== SOLDIER_NODES.loco && node !== SOLDIER_NODES.crouch) return;
+    const dip = landingDipAt(st.landT, st.landImpact);
+    if (dip < FOOT_IK_EPS_M) return;
+    for (let i = 0; i < 2; i++) bones.get(FOOT_SIDES[i].foot)?.getWorldPosition(footPos[i]);
+    body.position.y -= dip;
+    rotateBoneWorld(bones.get('Spine02') || bones.get('Spine01'), _lateral, dip * LAND_DIP_LEAN);
+    for (let i = 0; i < 2; i++) {
+      const s = FOOT_SIDES[i];
+      solveTwoBoneIK(bones.get(s.up), bones.get(s.leg), bones.get(s.foot), footPos[i], 1);
     }
   }
 
@@ -1517,6 +1539,7 @@ export function createSoldierAvatar(
     }
     // 1d) Pies apoyados en escalones, rampas y laderas
     applyFootIK(dt);
+    applyLandingDip();
     // 1e) Nadando a crol: cuerpo horizontal a ras del agua (cadera cabeceada, la cabeza fuera)
     swim.applyBody(_lateral);
 
@@ -2852,14 +2875,27 @@ export function createSoldierAvatar(
       st.stillTime = standingStill ? st.stillTime + dt : 0;
       if (st.stillTime >= IDLE_LOOK_AFTER_S + IDLE_LOOK_DURATION_S) st.stillTime = 0;
       st.breathT += dt;
-      // Aterrizaje: tras más de LANDING_MIN_AIR_S en el aire (salto largo o caída), unas décimas con las rodillas que
-      // amortiguan al tocar el suelo
+      // Salto (jumpPhases.js): en el aire, la pose la pide la velocidad vertical (la de la simulación: el jugador local la
+      // pasa en airControl y los remotos, la de su instantánea). Al tocar el suelo, según lo rápido que caía: la cadera
+      // baja con las rodillas (applyLandingDip) y, tras una caída fuerte casi quieto, el clip de amortiguar
       const inAir = state === PLAYER_STATE.GROUND && (moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.JUMP);
-      if (inAir) st.airT += dt;
-      else {
-        if (st.airT > LANDING_MIN_AIR_S && state === PLAYER_STATE.GROUND) st.landLeft = LANDING_SECONDS;
+      const vyNow = st.hasAirControl ? st.airVy : st.velVert;
+      if (inAir) {
+        st.airT += dt;
+        st.airVyLast = vyNow;
+      } else {
+        if (st.airT > 0 && state === PLAYER_STATE.GROUND) {
+          const impact = landingImpact(st.airVyLast, st.airT);
+          if (impact > 0) {
+            st.landImpact = impact;
+            st.landT = 0;
+            st.landSeconds = landingClipSeconds(impact);
+            st.landLeft = st.landSeconds;
+          }
+        }
         st.airT = 0;
         st.landLeft = Math.max(0, st.landLeft - dt);
+        if (st.landT >= 0) st.landT = st.landT + dt > LAND_DIP_SPAN_S ? -1 : st.landT + dt;
       }
       // Apuntado solo con armas de fuego: con el machete o un explosivo en mano los brazos son del clip
       pickSoldierClip(st.choice, state, moveMode, {
@@ -2874,7 +2910,10 @@ export function createSoldierAvatar(
         coverWall: st.cover.mode === 2 && st.cover.side !== 0,
         // ¿La esquina queda a la derecha del cuerpo? (el clip se asoma a su izquierda, +X del cuerpo)
         coverWallMirror: st.cover.side * (st.cover.nz * Math.cos(root.rotation.y + st.lowerYaw) + st.cover.nx * Math.sin(root.rotation.y + st.lowerYaw)) < 0,
-        landing: st.landLeft > 0
+        landing: st.landLeft > 0,
+        airT: st.airT,
+        vy: vyNow,
+        landSeconds: st.landSeconds
       });
       graph.apply(st.choice, st.walkDir);
 

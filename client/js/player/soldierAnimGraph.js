@@ -8,6 +8,8 @@
 //   Con el paquete de Meshy (parkourClips.js): sprint (6.4) al final de loco, vault / vaultHood / vaultWindow (saltos de
 //   obstáculos, una pasada), coverLow (cubierto agachado) y el salto y el nado de Meshy en jump, swim y swimFwd. Sin él,
 //   los saltos usan jump y la cobertura, crouch.
+//   air    : (con el paquete) LinearBlendTree de tres poses del salto de Meshy por la velocidad vertical: cayendo (-6)
+//            <- arriba (0) -> subiendo (4). jump queda para el despegue (jumpPhases.js).
 // Los cambios de nodo son transiciones por evento con fundido; golpes y patadas siguen siendo acciones sueltas del
 // mismo mixer (no pertenecen al grafo) que se superponen con más peso mientras duran.
 
@@ -24,8 +26,11 @@ import {
   PRONE_ANCHORS,
   IDLE_CALM_CLIP
 } from './soldierClips.js';
+import { JUMP_AIR_POSES, JUMP_AIR_CLIPS, AIR_ANCHORS } from './jumpPhases.js';
 
 export const GRAPH_FADE_S = 0.18;
+/** Fundidos del salto (s): el despegue y el aterrizaje entran rápido (responden al botón y al suelo); el aire, suave. */
+export const JUMP_FADE_S = Object.freeze({ takeoff: 0.08, air: 0.14, land: 0.08 });
 
 const _poseClips = new WeakMap();
 
@@ -111,6 +116,8 @@ export function createSoldierAnimGraph(mixer, clips) {
   ];
   // Sprint de Meshy: torso adelantado y zancada atlética por encima de correr (en fase con los demás)
   if (has(SOLDIER_CLIPS.sprint)) locoAnchors.push({ action: action(SOLDIER_CLIPS.sprint, true), value: LOCO_ANCHORS.sprint });
+  // Salto: el de Meshy si cargó (con el aire de abajo, solo su despegue; jumpPhases.js)
+  const jumpAction = action(has(SOLDIER_CLIPS.jumpAir) ? SOLDIER_CLIPS.jumpAir : SOLDIER_CLIPS.jump, false);
   const states = {
     [SOLDIER_NODES.loco]: new LinearBlendTree(locoAnchors),
     [SOLDIER_NODES.crouch]: new LinearBlendTree([
@@ -119,7 +126,7 @@ export function createSoldierAnimGraph(mixer, clips) {
       { action: action(SOLDIER_CLIPS.crouch, true), value: CROUCH_ANCHORS.walk }
     ]),
     // Salto: el de Meshy (despegue, aire y primer apoyo) si cargó
-    [SOLDIER_NODES.jump]: new ClipState(action(has(SOLDIER_CLIPS.jumpAir) ? SOLDIER_CLIPS.jumpAir : SOLDIER_CLIPS.jump, false)),
+    [SOLDIER_NODES.jump]: new ClipState(jumpAction),
     // Flotar quieto: pataleo y manos remando de Meshy si cargó
     [SOLDIER_NODES.swim]: new ClipState(action(has(SOLDIER_CLIPS.swimTread) ? SOLDIER_CLIPS.swimTread : SOLDIER_CLIPS.swim, true)),
     [SOLDIER_NODES.slide]: new ClipState(action(SOLDIER_CLIPS.slide, false)),
@@ -139,6 +146,13 @@ export function createSoldierAnimGraph(mixer, clips) {
   if (has(SOLDIER_CLIPS.coverWallMirror)) states[SOLDIER_NODES.coverWallMirror] = new ClipState(action(SOLDIER_CLIPS.coverWallMirror, true));
   const landAction = has(SOLDIER_CLIPS.land) ? action(SOLDIER_CLIPS.land, false) : null;
   if (landAction) states[SOLDIER_NODES.land] = new ClipState(landAction);
+  // Aire (jumpPhases.js): tres instantes del salto de Meshy (cayendo, arriba, subiendo) mezclados por la velocidad
+  // vertical. Sin el paquete, el aire es el mismo clip de saltar
+  if (has(SOLDIER_CLIPS.jumpAir)) {
+    const src = clips.get(SOLDIER_CLIPS.jumpAir);
+    const pose = (key) => ({ action: action(JUMP_AIR_CLIPS[key], true, createPoseClip(src, JUMP_AIR_POSES[key], JUMP_AIR_CLIPS[key])), value: AIR_ANCHORS[key], isSynchronized: false });
+    states[SOLDIER_NODES.air] = new LinearBlendTree([pose('fall'), pose('apex'), pose('rise')]);
+  }
   // Arrodillarse junto al arma emplazada (clip opcional: si no cargó, el agachado quieto hace de reposo)
   if (clips.has(SOLDIER_CLIPS.kneelDown)) states[SOLDIER_NODES.kneel] = new ClipState(action(SOLDIER_CLIPS.kneelDown, false));
   // Cuerpo a tierra (clips opcionales: si no cargaron, hace de reposo el agachado)
@@ -154,15 +168,25 @@ export function createSoldierAnimGraph(mixer, clips) {
   const loco = states[SOLDIER_NODES.loco];
   const crouch = states[SOLDIER_NODES.crouch];
   const prone = states[SOLDIER_NODES.prone] || null;
+  const air = states[SOLDIER_NODES.air] || null;
   loco.setBlend(0);
   crouch.setBlend(0);
   prone?.setBlend(0);
+  air?.setBlend(AIR_ANCHORS.rise);
 
   const machine = new AnimationMachine(loco, mixer);
+  const fadeOf = (name) =>
+    name === SOLDIER_NODES.jump
+      ? JUMP_FADE_S.takeoff
+      : name === SOLDIER_NODES.air
+        ? JUMP_FADE_S.air
+        : name === SOLDIER_NODES.land
+          ? JUMP_FADE_S.land
+          : GRAPH_FADE_S;
   // Tirarse al suelo dura lo que la transición de la simulación (proneTransitionSec): fundido más largo
   for (const [name, state] of Object.entries(states)) {
     // (los saltos de obstáculos duran ~0,5 s: entran casi de golpe para que el clip mande desde el despegue)
-    machine.addEventTransition(name, { to: state, duration: name === SOLDIER_NODES.prone ? 0.4 : VAULT_NODES.has(name) ? VAULT_FADE_S : GRAPH_FADE_S });
+    machine.addEventTransition(name, { to: state, duration: name === SOLDIER_NODES.prone ? 0.4 : VAULT_NODES.has(name) ? VAULT_FADE_S : fadeOf(name) });
   }
 
   return {
@@ -181,11 +205,12 @@ export function createSoldierAnimGraph(mixer, clips) {
             ? crouch
             : choice.node === SOLDIER_NODES.coverWall || choice.node === SOLDIER_NODES.coverWallMirror || choice.node === SOLDIER_NODES.land
               ? loco
-            : VAULT_NODES.has(choice.node)
+            : VAULT_NODES.has(choice.node) || choice.node === SOLDIER_NODES.air
               ? states[SOLDIER_NODES.jump]
               : loco);
-      if (state === loco || state === crouch || state === prone) {
-        const blend = (Number.isFinite(choice.blend) ? choice.blend : 0) * (dir < 0 ? -1 : 1);
+      if (state === loco || state === crouch || state === prone || state === air) {
+        // (la mezcla del aire es la velocidad vertical: retroceder no la invierte)
+        const blend = (Number.isFinite(choice.blend) ? choice.blend : 0) * (dir < 0 && state !== air ? -1 : 1);
         if (state.blendValue !== blend) state.setBlend(blend);
       }
       // (un salto sin su clip usa el de saltar a su ritmo de siempre)
@@ -195,6 +220,7 @@ export function createSoldierAnimGraph(mixer, clips) {
         // (cada vez desde el principio)
         if (state === states[SOLDIER_NODES.idleLook]) idleLookAction.reset();
         else if (landAction && state === states[SOLDIER_NODES.land]) landAction.reset();
+        else if (state === states[SOLDIER_NODES.jump]) jumpAction.reset();
         machine.handleEvent(state.name);
       }
     },

@@ -21,6 +21,7 @@ import {
 } from './common.js';
 import { perturbGeometry, mergeOrganicParts, createTexturedWindFoliageMaterial, createTexturedStaticMaterial } from './materials.js';
 import { buildUnityNaturePrototypes, relativeTint } from './unityNature.js';
+import { drapeRoots, groundTexture } from './treeRoots.js';
 import {
   buildElementosInstancedPrototypes,
   createElementosFallbackPrototypes
@@ -436,6 +437,13 @@ export const foliageMethods = {
       const [ratio, seams] = /** @type {[number, any]} */ (FAR[key]);
       return (phone || key === 'junglePalms' ? thinGeometry(U[key].geo, ratio, seams) : null) ?? U[key].lod;
     };
+    // Las raíces del árbol de selva siguen el terreno (treeRoots.js); -0.05 es el yOffset de su lote
+    if (U.jungleTrees && map.getTerrainHeightAt) {
+      const roots = drapeRoots(U.jungleTrees.mat, -0.05);
+      roots.uGroundTex.value?.dispose();
+      roots.uGroundHalf.value = Math.ceil(map.worldHalf ?? WORLD_HALF);
+      roots.uGroundTex.value = groundTexture(map.getTerrainHeightAt, roots.uGroundHalf.value, map.props.jungleTrees || []);
+    }
     for (const [key, tier, cast] of unityOnly) {
       if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, farOf(key));
     }

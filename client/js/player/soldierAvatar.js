@@ -14,9 +14,10 @@ import { TP_TURN, TP_LEAN, needsTurnStep, tpRecoilFor, bodyLeanTarget } from './
 import { loadCocoraGltf, releaseCocoraScene, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
 import { attachAvatarMatrices } from './avatarMatrices.js';
-import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S, gaitStride, LANDING_SECONDS } from './soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S, gaitStride } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
+import { landingImpact, landingClipSeconds, landingDipAt, LAND_DIP_SPAN_S, LAND_DIP_LEAN } from './jumpPhases.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
 import { createTpSwim } from './tpSwim.js';
 import { createCoverPoseState, stepCoverPose, applyCoverPose, setCoverFromPacked, setCoverFromState } from './coverPose.js';
@@ -32,6 +33,11 @@ import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody, neutralPoseFor } from './clipRetarget.js';
 import { normalizeBodyForAnim, UNUSED_CLIPS } from './rigProfile.js';
+import { HEAD_END_GAME_M } from './rigRegistry.js';
+import { palmCenter } from './palmMeasure.js';
+import { createSpringBones } from './secondaryBones.js';
+import { addCharacterOutline } from './charOutline.js';
+import { readQualityPreset } from '../core/quality.js';
 import { torsoAdditiveClip, hitReactionClipName } from './hitReaction.js';
 import { prepareParkourClips, mirrorClip, DOOR_OPEN_UPPER_CLIP, VAULT_CLIP_CLEAR, PARKOUR_CLIP_DURATION, PARKOUR_CLIPS, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
 import { parseEmoteField, EMOTES } from '/shared/emotes.js';
@@ -193,7 +199,7 @@ const _gripT = new THREE.Vector3();
 const _stockT = new THREE.Vector3();
 const _stockV = new THREE.Vector3();
 const _sway = { x: 0, y: 0, pitch: 0, yaw: 0 };
-const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false };
+const _carryIn = { cls: 'rifle', state: '', moveMode: '', speed: 0, ads: false, firing: false, reloading: false, sliding: false, oneShot: false, deployed: false, dead: false, seated: false, driving: false, swimming: false, airborne: false, busy: false, crouching: false, coverLow: false };
 /** Con la animación a saltos (lejos, animLod.js) sin balanceo ni retraso del arma: no se notan y ahorran trabajo. */
 const CARRY_DETAIL_MAX_STRIDE = 2;
 /** Puertas: corriendo a más de esto (m/s) se abren de un empujón; peso del gesto frente a la marcha y lo que dura el empujón. */
@@ -204,8 +210,6 @@ const DOOR_KICK_SECONDS = 0.75;
 const RECOIL_BACK_M = 0.035;
 const RECOIL_PITCH = 0.05;
 const RECOIL_DECAY = 16;
-/** En el aire más de esto (s) y al tocar el suelo, aterrizaje con las rodillas (un salto normal en el sitio dura ~0,5 s). */
-const LANDING_MIN_AIR_S = 0.6;
 /** Pivote de vuelo (altura del vientre): el cuerpo gira a su alrededor para descenso controlado sin invertirse. */
 const FLIGHT_PIVOT_Y = 1.0;
 /**
@@ -246,6 +250,24 @@ const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
 /** @type {Array<{ scene: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, aimPose: Map<string, THREE.Quaternion>, scale: number, offsetY: number, mountQuat: THREE.Quaternion, mountPos: THREE.Vector3 }>} */
 let _variants = [];
 
+/**
+ * Escala de un cuerpo: `head_end` queda siempre a HEAD_END_GAME_M del suelo, así el sombrero, el moño o el pelo no
+ * encogen ni agrandan el cuerpo (la paisa quedaba 11 % más baja, la maga ×1,148). Sin ese hueso, o con
+ * heightFrom 'box' en rigRegistry.js, la caja completa mide SOLDIER_HEIGHT_M como antes.
+ * @param {THREE.Object3D} scene
+ * @param {THREE.Box3} box
+ * @param {import('./rigRegistry.js').RigOverride} [override]
+ */
+export function bodyScale(scene, box, override = {}) {
+  if (override?.scaleOverride > 0) return override.scaleOverride;
+  const full = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
+  if (override?.heightFrom === 'box') return full;
+  const end = scene.getObjectByName('head_end');
+  if (!end) return full;
+  const h = end.getWorldPosition(new THREE.Vector3()).y - box.min.y;
+  return h > 0.3 ? HEAD_END_GAME_M / h : full;
+}
+
 /** Escala, apoyo en el piso y montaje del arma de un cuerpo con piel (plantilla compartida o variante). */
 function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = null, parkour = null, label = BASE_CHARACTER_FILE) {
   scene.rotation.y = SOLDIER_YAW;
@@ -254,7 +276,7 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   // que necesita un personaje nuevo: con él se adaptan todos los clips de abajo
   const rig = normalizeBodyForAnim(scene, label);
   const box = new THREE.Box3().setFromObject(scene, true);
-  const scale = SOLDIER_HEIGHT_M / Math.max(0.01, box.max.y - box.min.y);
+  const scale = bodyScale(scene, box, rig.override);
   const clips = retargetClipsToBody(sourceClips, scene, baseRest);
   // Gestos (bailes): vienen de otro rig de Meshy, con su propio reposo
   if (emotes) for (const [name, clip] of retargetClipsToBody(emotes.clips, scene, emotes.rest)) clips.set(name, clip);
@@ -274,14 +296,14 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = nu
   // Sitios de las armas guardadas en el cuerpo (tpHolster.js), medidos en su malla en reposo: antes de la pose de apuntar
   let holsterFit = null;
   try {
-    holsterFit = measureHolsterFit(scene, scale);
+    holsterFit = measureHolsterFit(scene, scale, rig.override?.holster);
   } catch (err) {
     console.warn('[soldierAvatar] sin armas guardadas en el cuerpo:', err?.message || err);
   }
   // Pose de partida en caída libre y paracaídas: la misma para todos los cuerpos (la de enlace de cada .glb es T en unos y A
   // en otros)
   const neutralPose = neutralPoseFor(baseRest, scene);
-  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, rig, neutralPose, mouth: measureMouth(scene, scale, label), ...calibrateHandMount(scene, aimPose, scale) };
+  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, rig, neutralPose, mouth: measureMouth(scene, scale, label), ...calibrateHandMount(scene, aimPose, scale, rig.override), rigOverride: rig.override };
 }
 
 
@@ -474,7 +496,7 @@ export function preloadSoldierModel(characters = []) {
 
 // Calcula una sola vez cómo montar el arma en la mano: con la pose de apuntado aplicada, el cañón (+Z del arma)
 // debe quedar hacia el frente del avatar y horizontal. Así no hay que ajustar ángulos a mano por cada rig.
-function calibrateHandMount(scene, aimPose, scale) {
+function calibrateHandMount(scene, aimPose, scale, override = null) {
   const bones = new Map();
   scene.traverse((o) => { if (o.isBone) bones.set(o.name, o); });
   const hand = bones.get('RightHand');
@@ -497,7 +519,7 @@ function calibrateHandMount(scene, aimPose, scale) {
   const mountQuat = inv.clone(); // handQuat * mountQuat = identidad (ejes del avatar)
   // Empuñadura en el centro de la palma de ESTE cuerpo (cada malla tiene la mano a otra distancia de la muñeca); sin
   // medida, el desplazamiento fijo: metros del avatar -> unidades de la plantilla -> espacio local del hueso
-  const mountPos = palmR ? palmR.clone() : GRIP_OFFSET_M.clone().divideScalar(scale).applyQuaternion(inv).divideScalar(handScale);
+  const mountPos = override?.handMount ? new THREE.Vector3(...override.handMount) : palmR ? palmR.clone() : GRIP_OFFSET_M.clone().divideScalar(scale).applyQuaternion(inv).divideScalar(handScale);
   // Orientación de cada mano RESPECTO AL ARMA en la pose de apuntado (el arma calibrada = ejes del avatar): la
   // primera persona la reutiliza para que las palmas envuelvan empuñadura y guardamanos
   const rightHandRel = handQuat.clone();
@@ -537,9 +559,8 @@ function rigidFist(hand, palm) {
  */
 function measurePalm(scene, hand) {
   if (!hand) return null;
-  const sum = new THREE.Vector3();
+  const pts = [];
   const v = new THREE.Vector3();
-  let n = 0;
   scene.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     const idx = o.skeleton.bones.indexOf(hand);
@@ -562,11 +583,13 @@ function measurePalm(scene, hand) {
       v.fromBufferAttribute(position, i);
       o.applyBoneTransform(i, v);
       o.localToWorld(v);
-      sum.add(hand.worldToLocal(v));
-      n++;
+      hand.worldToLocal(v);
+      pts.push(v.x, v.y, v.z);
     }
   });
-  return n > 0 ? sum.divideScalar(n) : null;
+  // Sin puños ni mangas anchas (palmMeasure.js): sin esto la empuñadura de la novia quedaba 4,6 cm de lado
+  const c = palmCenter(pts);
+  return c ? new THREE.Vector3(c[0], c[1], c[2]) : null;
 }
 
 const _qHandParent = new THREE.Quaternion();
@@ -873,12 +896,16 @@ export function createSoldierAvatar(
   flight.position.y = FLIGHT_PIVOT_Y;
   const bodyBaseY = tpl.offsetY - FLIGHT_PIVOT_Y;
   body.position.y = bodyBaseY;
+  // Cadera adelantada o atrasada del .glb respecto a la raíz (rigRegistry.js: bodyOffsetZ, m)
+  const bodyOffsetZ = tpl.rigOverride?.bodyOffsetZ ?? 0;
+  body.position.z = bodyOffsetZ;
   flight.add(body);
   root.add(flight);
 
   // Material propio por avatar (opacidad de cámara cercana y destello de daño) con la textura compartida y un
   // tinte leve del color del jugador para distinguir a cada uno
   const tint = new THREE.Color(0xffffff).lerp(new THREE.Color(accentHex), 0.22);
+  if (tpl.rigOverride?.colorScale) tint.multiplyScalar(tpl.rigOverride.colorScale); // ropa casi blanca: rigRegistry.js
   const mats = [];
   const bones = new Map();
   const bindPose = [];
@@ -904,6 +931,15 @@ export function createSoldierAvatar(
       mats.push(o.material);
     }
   });
+  // Borde de silueta (calidad alta, WebGL): una copia de la malla con las caras al revés (charOutline.js). El avatar propio no lo lleva
+  // (su material se funde al acercar la cámara)
+  if (!isLocal && readQualityPreset().outline) {
+    const skins = [];
+    body.traverse((o) => { if (o.isSkinnedMesh) skins.push(o); });
+    for (const m of skins) addCharacterOutline(m);
+  }
+  // Huesos colgantes de falda (Skirt_*): un resorte los mueve; null en los cuerpos que no los tienen
+  const springs = createSpringBones(bones);
   // Manos de cinco dedos (guantes) en lugar de la manopla, con el mismo agarre que en primera persona
   const gloves = attachFingerHands(bones, body);
   if (gloves) {
@@ -1149,6 +1185,10 @@ export function createSoldierAvatar(
     horizSpeed: 0,
     airT: 0, // s en el aire (salto o caída) y lo que queda del aterrizaje (pickSoldierClip landing)
     landLeft: 0,
+    airVyLast: 0, // velocidad vertical del último fotograma en el aire (m/s)
+    landImpact: 0, // velocidad de caída al tocar el suelo (m/s) y s desde entonces (-1: no aterrizando)
+    landT: -1,
+    landSeconds: 0, // lo que dura el clip de amortiguar de este aterrizaje (0: sin clip)
     choice: { clip: SOLDIER_CLIPS.idle, timeScale: 1, loop: true, holdAt: -1, aim: 0, sit: false, skydive: false, parachute: false, rampDive: false }
   };
   const reloadSample = createReloadSample();
@@ -1222,6 +1262,25 @@ export function createSoldierAvatar(
     }
   }
 
+  // Aterrizaje sin el clip de amortiguar (saltos normales, corriendo): la cadera baja unos centímetros y vuelve, los pies
+  // se quedan donde estaban (las rodillas se doblan por IK) y el tronco se adelanta un poco (jumpPhases.js). Solo cerca
+  // de la cámara, como los pies en el terreno
+  function applyLandingDip() {
+    if (st.landT < 0 || st.landLeft > 0) return;
+    const node = st.choice.node;
+    if (root.parent?.isScene !== true || st.animStride !== 1 || st.state !== PLAYER_STATE.GROUND) return;
+    if (node !== SOLDIER_NODES.loco && node !== SOLDIER_NODES.crouch) return;
+    const dip = landingDipAt(st.landT, st.landImpact);
+    if (dip < FOOT_IK_EPS_M) return;
+    for (let i = 0; i < 2; i++) bones.get(FOOT_SIDES[i].foot)?.getWorldPosition(footPos[i]);
+    body.position.y -= dip;
+    rotateBoneWorld(bones.get('Spine02') || bones.get('Spine01'), _lateral, dip * LAND_DIP_LEAN);
+    for (let i = 0; i < 2; i++) {
+      const s = FOOT_SIDES[i];
+      solveTwoBoneIK(bones.get(s.up), bones.get(s.leg), bones.get(s.foot), footPos[i], 1);
+    }
+  }
+
   /**
    * Postura del arma (tpCarry.js): elige la del estado, mezcla hacia ella con la rapidez de su peso, avanza el gesto de
    * sacarla, el tiempo que sigue arriba tras disparar, el paso (balanceo) y el retraso con que sigue la mirada. Devuelve
@@ -1248,6 +1307,8 @@ export function createSoldierAvatar(
     ci.swimming = st.choice.node === SOLDIER_NODES.swim || st.choice.node === SOLDIER_NODES.swimFwd || swim.climbing(); // (de pie, a crol o trepando)
     ci.airborne = st.state === PLAYER_STATE.SKYDIVING || st.state === PLAYER_STATE.PARACHUTING;
     ci.crouching = st.choice.node === SOLDIER_NODES.crouch;
+    ci.coverLow = st.choice.node === SOLDIER_NODES.coverLow;
+    ci.coverLow = st.choice.node === SOLDIER_NODES.coverLow;
     // Curándose, reanimando o con el mando del dron, las manos son de esa tarea
     ci.busy = heal.busy() || reviveKit || st.reviving || interact.dronePiloting();
     st.carryKey = selectCarryPose(ci);
@@ -1334,7 +1395,7 @@ export function createSoldierAvatar(
     // Reanimar desde lejos: el cuerpo de rodillas se acerca al compañero (solo a la vista, REVIVE_SHIFT_MAX)
     stepReviveShift(dt);
     body.position.x = st.reviveShiftX;
-    body.position.z = st.reviveShiftZ;
+    body.position.z = st.reviveShiftZ + bodyOffsetZ;
     // Reanimar: el cuerpo de rodillas gira, suave, hacia el compañero caído (su pecho delante de la cadera)
     const yawGoal = reviveYawGoal();
     st.reviveYaw += Math.atan2(Math.sin(yawGoal - st.reviveYaw), Math.cos(yawGoal - st.reviveYaw)) * Math.min(1, dt * REVIVE_TURN_RATE);
@@ -1482,6 +1543,7 @@ export function createSoldierAvatar(
     }
     // 1d) Pies apoyados en escalones, rampas y laderas
     applyFootIK(dt);
+    applyLandingDip();
     // 1e) Nadando a crol: cuerpo horizontal a ras del agua (cadera cabeceada, la cabeza fuera)
     swim.applyBody(_lateral);
 
@@ -1710,7 +1772,7 @@ export function createSoldierAvatar(
         // El hombro de apoyo se adelanta (gira la clavícula) hacia el punto medido antes de retrocederlo: la mano queda
         // más adelante en el guardamanos, y en la bomba de la escopeta
         tpSupportTarget(sup, weapon, _pA, null, 0, _target);
-        protractToReach(bones, 'Left', leftHand, _target, SUPPORT_PROTRACT * leftW * (1 - rw), SUPPORT_REACH);
+        protractToReach(bones, 'Left', leftHand, _target, SUPPORT_PROTRACT * (tpl.rigOverride?.reachScale ?? 1) * leftW * (1 - rw), SUPPORT_REACH);
         if (upper && lower) {
           upper.getWorldPosition(_supShoulder);
           lower.getWorldPosition(_supElbow);
@@ -1788,6 +1850,9 @@ export function createSoldierAvatar(
     }
     // El asiento propio (sillín, borde del cojín) hasta que se termina de levantar
     if (!st.driveActive && st.sitBlend < 0.01) st.seatGeom = null;
+
+    // 9) Falda: los huesos colgantes siguen al cuerpo ya posado, con retraso (secondaryBones.js)
+    springs?.step(dt);
   }
 
   /** Escudo levantado en el espacio del root: panel, codo y muñeca izquierdos (la correa). Lo lee shieldProp.js. */
@@ -2856,14 +2921,27 @@ export function createSoldierAvatar(
       st.stillTime = standingStill ? st.stillTime + dt : 0;
       if (st.stillTime >= IDLE_LOOK_AFTER_S + IDLE_LOOK_DURATION_S) st.stillTime = 0;
       st.breathT += dt;
-      // Aterrizaje: tras más de LANDING_MIN_AIR_S en el aire (salto largo o caída), unas décimas con las rodillas que
-      // amortiguan al tocar el suelo
+      // Salto (jumpPhases.js): en el aire, la pose la pide la velocidad vertical (la de la simulación: el jugador local la
+      // pasa en airControl y los remotos, la de su instantánea). Al tocar el suelo, según lo rápido que caía: la cadera
+      // baja con las rodillas (applyLandingDip) y, tras una caída fuerte casi quieto, el clip de amortiguar
       const inAir = state === PLAYER_STATE.GROUND && (moveMode === MOVE_MODE.FALL || moveMode === MOVE_MODE.JUMP);
-      if (inAir) st.airT += dt;
-      else {
-        if (st.airT > LANDING_MIN_AIR_S && state === PLAYER_STATE.GROUND) st.landLeft = LANDING_SECONDS;
+      const vyNow = st.hasAirControl ? st.airVy : st.velVert;
+      if (inAir) {
+        st.airT += dt;
+        st.airVyLast = vyNow;
+      } else {
+        if (st.airT > 0 && state === PLAYER_STATE.GROUND) {
+          const impact = landingImpact(st.airVyLast, st.airT);
+          if (impact > 0) {
+            st.landImpact = impact;
+            st.landT = 0;
+            st.landSeconds = landingClipSeconds(impact);
+            st.landLeft = st.landSeconds;
+          }
+        }
         st.airT = 0;
         st.landLeft = Math.max(0, st.landLeft - dt);
+        if (st.landT >= 0) st.landT = st.landT + dt > LAND_DIP_SPAN_S ? -1 : st.landT + dt;
       }
       // Apuntado solo con armas de fuego: con el machete o un explosivo en mano los brazos son del clip
       pickSoldierClip(st.choice, state, moveMode, {
@@ -2878,7 +2956,10 @@ export function createSoldierAvatar(
         coverWall: st.cover.mode === 2 && st.cover.side !== 0,
         // ¿La esquina queda a la derecha del cuerpo? (el clip se asoma a su izquierda, +X del cuerpo)
         coverWallMirror: st.cover.side * (st.cover.nz * Math.cos(root.rotation.y + st.lowerYaw) + st.cover.nx * Math.sin(root.rotation.y + st.lowerYaw)) < 0,
-        landing: st.landLeft > 0
+        landing: st.landLeft > 0,
+        airT: st.airT,
+        vy: vyNow,
+        landSeconds: st.landSeconds
       });
       graph.apply(st.choice, st.walkDir);
 

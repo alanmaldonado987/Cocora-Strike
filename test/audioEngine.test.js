@@ -289,7 +289,9 @@ test('robo de voz con fundido corto (sin clic) y AudioContext suspendido/interru
   engine.stopAmbientMusic();
   mockCtx.currentTime = 1.0;
   for (let i = 0; i < 25; i++) engine.playShot('pistol', 10 + i, { x: 5, y: 0, z: 5 });
-  const stops = mockCtx.events.stoppedNodes.filter((n) => n.when > 1.0 && n.when < 1.05);
+  // (los disparos ajenos suenan cuando llega su sonido, 343 m/s: una voz robada que aún no empezaba se para en su inicio)
+  const latest = 1.0 + (10 + 24) / 343;
+  const stops = mockCtx.events.stoppedNodes.filter((n) => n.when > 1.0 && n.when < latest + 0.05);
   assert.ok(stops.length >= 1, 'la voz robada se detiene tras un fundido breve, no en seco');
 
   mockCtx.state = 'interrupted';

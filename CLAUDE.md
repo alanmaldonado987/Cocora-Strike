@@ -26,6 +26,9 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 | Revisar todo | `npm run check` (lint, tipos y pruebas; tarda varios minutos) |
 | Una prueba | `node --test test/maleconMap.test.js` |
 | Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub) |
+| Capturas de los 20 personajes por postura | `node tools/capture_personajes.mjs capturas/personajes [--ids novia] [--poses sprint] [--calidad alta]` |
+| Rehacer las fotos de carga y la portada | `node tools/capture_cargas.mjs [--mapas cocora] [--solo-splash] [--explorar capturas/cargas]` (usa la GPU, ~1 min; encuadres en `tools/cargas_vistas.mjs`) |
+| Medir un `.glb` de personaje exportado de Blender | `node tools/blender/medir.mjs <archivo.glb> <id> --base <referencia.glb>` (Blender 4.5 no lee los `.glb` comprimidos: `tools/blender/convertir.mjs abrir`) |
 
 En la URL, `?debug` expone `window.__cocoro` y `?sinrecorte` apaga el recorte del Malecón para comparar FPS. En Práctica, `º` o `F2` abre la consola: `ir levadizo`, `carro tesla`.
 
@@ -78,6 +81,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | `shared/physics/playerController.js` | Predicción del cliente (`net/prediction.js`), `reconcile.js`, bots y la Luna del Río. Un campo nuevo del estado va en `PREDICTION_CARRY_FIELDS` | `swimming`, `vaultObstacles`, `cover` |
 | `shared/physics/vault.js` | Etiquetas de colisión del mapa (`railing`, `tall_fence`), `tpVault.js`, gestos de primera persona y atropellos en `server/room/vehicles.js` | `vaultObstacles` |
 | `shared/physics/cover.js` | Zona de impacto en `server/room/combat.js`, `coverPose.js`, la cámara y las instantáneas | `cover` |
+| Balas en vuelo (`shared/bulletSim.js`, `server/room/bullets.js`) | Disparo en `combat.js` (`fireBullet`), avance en el tick (`updateBullets`), rebobinado (`lagCompensation.js`), perforación por la etiqueta del choque (`window`, `door`, `fence`, `balcony_rail`), puntería de los bots y `BULLET_IMPACT` en `main.js`. Una prueba que dispara lejos necesita `room.updateBullets(now)` | `bulletSim`, `hitbox` |
 | `shared/hitbox.js` | Impactos, puntería de bots y `aimDistance` del cliente. Un gesto nuevo necesita su postura; la cobertura baja usa `coverBodyDrop` | `hitbox`, `cover` |
 | Escenarios pequeños (`shared/map/scenarios/`) | Inicio en tierra, zona (`scenarioStorm`), botín dentro de `playBounds` y muñecos de práctica | `mapasPequenos`, `resurgence` |
 | Pueblo atómico (`shared/map/scenarios/puebloAtomico.js`, `puebloProps.js`) | Choques en `shared/`, dibujo aparte en `client/js/world/pueblo*.js`: un objeto nuevo va en los dos (cajas en `PUEBLO_PROP_BOXES`, forma en `MODELS`). El suelo lo dibuja `puebloGround.js` con las medidas de `PUEBLO_GROUND`, las mismas de `surfaceAtWorld` | `puebloAtomico` |
@@ -85,6 +89,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | Contenedores del Carguero (`shared/map/containers.js`, sitios en `scenarios/cargueroStacks.js`) | Servidor (`server/room/containers.js`), dibujo (`client/js/world/containers.js`), trepar (`vault.js`) y Rapier (`moveBox` + `refresh` al moverlos). Si cambias las pilas, cada una de 3 necesita al lado una de 2, y esa una de 1 | `contenedores`, `carguero` |
 | Resurgimiento o Carrera de armas (`teamMatch.kind` `'resurgence'` / `'gungame'`) | Comparten reaparición (`respawnParticipant`), `resetForTeamRound` y `applyTeamLoadout`; cada sitio que pregunta por `kind` en `teams.js`, `combat.js`, `gameRoom.js`, `drones.js` y `main.js` debe cubrir los dos. En Carrera de armas nadie tiene bando (`team: null`) | `resurgence`, `gunGame` |
 | Mapa elegido (`setNextMapId`, `lobbyChosenMapId`) | Sala, navegación, `net.startGame` en `main.js` y Resurgimiento | `mapIdFlow`, `mapRegistry` |
+| Fotos de carga (`client/assets/ui/carga/`, `splash*.jpg`) | `PHOTOS_PER_MAP` en `ui/mapLoading.js`; un mapa nuevo en `MAP_IDS` necesita sus 10 fotos; las tres portadas se piden en `index.html` y `style.css`. Cambios grandes en un mapa dejan sus fotos viejas | `fotosCarga` |
 | Acción nueva del jugador | Si un abatido no puede hacerla, agrégala a `BLOCKED_WHILE_DOWNED` en `server/connections.js` | `downed` |
 | `shared/protocol.js` | `server/validation.js` (limpieza y límite), `server/connections.js` y `client/js/net/network.js` | `gameRoom` |
 | Datos por jugador en la instantánea | `shared/snapshotCodec.js`, `shared/snapshotBinary.js`, `network.js` | `snapshotCodec` |
@@ -97,8 +102,11 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | Luna del Río | `shared/map/ferrisRide.js` (medidas y recorrido), `server/room/interactables.js`, `main.js` y `maleconLoader.js`. Si cambia el tamaño de la cabina, cambian los límites y el asiento | `maleconAttractions` |
 | `client/js/player/soldierAvatar.js` | Lo usan nado, saltos, cobertura, vehículos y los 20 personajes | `soldierClips`, `parkourClips`, `swimAnim` |
 | GLB de las armas nuevas (`tools/import_cc0_weapon.mjs --split`) | Los nombres de las piezas (`magazine`, `barrels`, `forend`, `slide`, `bolt`, `charging_handle`) los buscan `magazinePart.js`, `actionParts.js` y `MOVING_PARTS` de `tpWeaponMerge.js`. Al reimportar, vuelve a correr `tools/weapon_metal_from_color.mjs` (y `tools/sawed_off_barrels.mjs` en la recortada) | `actionParts`, `tpWeaponMerge`, `armasNuevas` |
+| Salto en tercera persona (`client/js/player/jumpPhases.js`) | Despegue y nodo `air` del grafo (`soldierAnimGraph.js`), elección en `soldierClips.js` y hundimiento al aterrizar en `soldierAvatar.js` (`applyLandingDip`). La pose del aire sale de la velocidad vertical (`airControl.vy`): si cambia `jumpVelocity` o `gravity`, revisa las anclas `AIR_ANCHORS` | `saltoFases`, `soldierClips`, `parkourClips` |
 | `client/js/player/tpSmoke.js` o los tiempos del gesto del porro | Clip `emote_fumar`, `shared/emotes.js` (`drags`, `exhales`), `smokeFx.js` y la boca medida de los 20 cuerpos | `emotePorro`, `emoteCull` |
 | Personaje nuevo (`.glb`) o `client/js/player/rigProfile.js` | Se añade en `characterModels.js` y basta: `rigProfile.js` resuelve huesos, dedos y pose, y `clipRetarget.js` adapta los clips y ancla la cadera | `rigProfile`, `clipRetarget` |
+| Escala o empuñadura de un personaje (`bodyScale` y `calibrateHandMount` en `soldierAvatar.js`, `rigRegistry.js`, `palmMeasure.js`) | La escala mide hasta `head_end` (1,744 m en los 20), no la caja con sombrero. Las excepciones por skin van en `rigRegistry.js`. Las herramientas de medida cargan los 20 cuerpos (`tools/lib/avatarNode.mjs`) | `rigRegistry`, `skinStretch` |
+| Pesos de la piel de un personaje (`tools/fix_skin_weights.mjs`, `tools/close_skin_seams.mjs`) | Cortar entre brazo y tronco o entre muslos evita láminas estiradas pero abre huecos al animar (se ve el fondo); cerrarlos estira algo la axila. Si cierras las costuras de un cuerpo, apaga sus cortes en `REPAIR_OPTIONS` y baja su valor en `PENDING`. Si cerrarlas estira demasiado (brazo pegado al costado en un tramo largo), el cuerpo va de dos caras: `OPEN_SEAMS` en `tools/ajustes_skins_p2.mjs`, que si no lo vuelve a una cara | `skinSeams`, `skinStretch` |
 | `client/js/player/camera.js` | Todas las posturas, vehículos, cobertura y nado | `vistasCamara` |
 | `shared/vehicles.js` | Física, altura de los ojos, asientos, `vehicleCabins.js` y `vehicleModels.js` | `civilVehicles`, `vehicleModels` |
 | Objetos repetidos en el Malecón (`InstancedMesh`) | `maleconCulling.js` e `instanceCulling.js` deciden cuáles se dibujan | `maleconCulling` |

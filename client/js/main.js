@@ -38,7 +38,9 @@ import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
-import { droneDownType, impactMaterial } from './audio/sfxRegistry.js';
+import { droneDownType, impactMaterial, isSubsonicWeapon } from './audio/sfxRegistry.js';
+import { getWaterDepthAt } from '/shared/physics/collision.js';
+import { bulletTimeOfFlight } from '/shared/ballistics.js';
 import { createOwnShotLedger } from './audio/ownShotLedger.js';
 import { HIT_STOP_MS, lowHealthAmount, heartbeatBpm, TP_AIM_MODES } from './player/gameFeel.js';
 import { VoxelWorld } from './world/world.js';
@@ -499,7 +501,7 @@ function mapIsBuilt(seed, mapId) {
 async function buildMatchMap(seed, mapId) {
   if (mapIsBuilt(seed, mapId)) return true;
   const token = ++mapBuildToken;
-  mapLoading.show(mapFullName(mapId));
+  mapLoading.show(mapFullName(mapId), mapId);
   let built = null;
   try {
     built = await world.buildFromSeedAsync(seed, mapId, (k) => mapLoading.set(4 + k * 80, k < 0.5 ? 'Generando el terreno…' : 'Colocando edificios, árboles y agua…'));
@@ -992,6 +994,51 @@ const remoteFootprints = createRemoteFootprints(decals);
 // Vainas que caen y humo del cañón al disparar
 const gunFx = createGunFx(scene, () => currentMap, () => localPlayer, { addLightAnchor: world.addLightAnchor.bind(world) });
 world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
+const _splash = { x: 0, y: 0, z: 0 };
+
+/** ¿La bala de `from` a `to` entra al agua? Deja en _splash dónde cruza la superficie. */
+function bulletWaterSplash(from, to) {
+  const map = currentMap;
+  const wl = map?.waterLevel ?? WATER_LEVEL;
+  if (!map || to.y > wl + 0.05 || from.y <= wl) return false;
+  const k = (from.y - wl) / (from.y - to.y || 1);
+  _splash.x = from.x + (to.x - from.x) * k;
+  _splash.y = wl;
+  _splash.z = from.z + (to.z - from.z) * k;
+  return getWaterDepthAt(map, _splash.x, _splash.z) > 0.05;
+}
+
+/**
+ * Impacto de una bala en `point` (viene de `from`): sangre si dio en alguien; si no, salpicadura en el agua, o hueco
+ * (decals.js) y el polvo, astillas o chispas de su material (gunFx.js), con su sonido. Lo llama la trazadora al llegar la
+ * punta (effects.js onTracerArrive) y la corrección BULLET_IMPACT.
+ */
+function bulletImpactAt(weapon, from, point, flesh) {
+  if (!point || !from) return;
+  if (weapon === 'fists') {
+    if (flesh) audio.playBulletImpact?.(weapon, point, { flesh: true });
+    return;
+  }
+  if (flesh) {
+    gunFx.emitImpact(point, from, true);
+    audio.playBulletImpact?.(weapon, point, { flesh: true });
+    return;
+  }
+  if (bulletWaterSplash(from, point)) {
+    gunFx.emitImpact(_splash, from, false, 'water');
+    audio.playBulletImpact?.(weapon, _splash, { water: true });
+    return;
+  }
+  const hole = decals.addBulletHole(from, point);
+  gunFx.emitImpact(point, from, false, hole ? impactMaterial(hole) : 'stone');
+  if (hole) audio.playBulletImpact?.(weapon, point, hole);
+}
+
+// La punta de una trazadora llegó: su impacto (el principal, o el perdigón endIdx)
+world.onTracerArrive = (shot, endIdx) => {
+  const end = endIdx < 0 ? shot.endPoint : shot.extraEnds?.[endIdx];
+  bulletImpactAt(shot.weapon, shot.origin, end, endIdx < 0 && Boolean(shot.hitPlayer));
+};
 const _remoteMuzzle = new THREE.Vector3();
 const _selfMuzzle = new THREE.Vector3();
 const _selfFwd = new THREE.Vector3();
@@ -1906,24 +1953,21 @@ const net = new NetworkManager(scene, {
       }
     }
     if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
+    // Trazadora viajera (effects.js): sale a la velocidad del arma por su parábola y, al llegar la punta, el impacto,
+    // el hueco y su sonido (onTracerArrive -> bulletImpactAt). Con silenciador y bala subsónica apenas se ve.
+    const ballistic = WEAPONS[data.weapon] || null;
     // El machete no dispara: sin trazadora (se veía como una línea en el centro de la pantalla al golpear)
-    if (data.weapon !== 'fists') world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
-    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan. Y su sonido
-    // según el material (o carne si dio en alguien), y el chasquido de la bala si pasó cerca del oyente
-    const hole = data.weapon !== 'fists' && data.endPoint && !data.hitPlayer ? decals.addBulletHole(data.origin, data.endPoint) : null;
-    // Impacto: polvo, astillas y chispas del material de la superficie, o sangre si dio en alguien
-    if (data.weapon !== 'fists' && data.endPoint) {
-      gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer), hole ? impactMaterial(hole) : null);
-    }
-    if (data.endPoint && (hole || data.hitPlayer)) audio.playBulletImpact?.(data.weapon, data.endPoint, data.hitPlayer ? { flesh: true } : hole);
-    if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {
-      for (const end of data.extraEnds) {
-        const h = decals.addBulletHole(data.origin, end);
-        gunFx.emitImpact(end, data.origin, false, h ? impactMaterial(h) : null);
-        if (h) audio.playBulletImpact?.(data.weapon, end, h);
+    if (data.weapon === 'fists') {
+      if (data.hitPlayer && data.endPoint) bulletImpactAt(data.weapon, data.origin, data.endPoint, true);
+    } else {
+      const dimTracer = Boolean(data.suppressed) && isSubsonicWeapon(data.weapon);
+      world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal, ballistic, dimTracer, data);
+      // Chasquido de la bala si pasa cerca del oyente, en el instante en que pasa (audio: playBulletFlyby)
+      if (data.shooterId !== net.selfId && data.endPoint) {
+        const len = Math.hypot(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+        audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint, ballistic ? bulletTimeOfFlight(ballistic, len) : 0);
       }
     }
-    if (data.shooterId !== net.selfId && data.endPoint) audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint);
 
     const dist = Math.hypot(
       data.origin.x - localPlayer.x,
@@ -1952,6 +1996,11 @@ const net = new NetworkManager(scene, {
       localPlayer.weapons[data.weapon].mag = data.mag;
       localPlayer.reserveAmmo = data.reserveAmmo;
     }
+  },
+
+  // Corrección de una bala que voló más de un tick: el impacto real (sangre, o polvo y hueco en la superficie)
+  onBulletImpact(data) {
+    if (data?.point) bulletImpactAt(data.weapon, data.origin, data.point, Boolean(data.hitPlayer));
   },
 
   onPlayerDamaged(data) {

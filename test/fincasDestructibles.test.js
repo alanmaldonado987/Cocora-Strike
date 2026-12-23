@@ -60,7 +60,8 @@ test('el mapa levanta las fincas destructibles con fragmentos y puertas del jueg
       const d = map.doors.find((x) => x.id === id);
       if (d.shutter) continue; // contraventanas: la prueba de ventanas
       assert.ok(d && d.house === h.id && !d.destroyed && d.collider, id);
-      assert.ok(d.width > 0.7 && d.width < 2 && d.height >= 1.7, `${id} ${d.width}x${d.height}`);
+      // (una puerta doble de la finca, dos hojas juntas, mide hasta ~2,4 m)
+      assert.ok(d.width > 0.7 && d.width < 2.5 && d.height >= 1.7, `${id} ${d.width}x${d.height}`);
     }
   }
 });

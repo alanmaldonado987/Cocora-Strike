@@ -153,7 +153,7 @@ test('triángulo: tres balas a la misma distancia del centro, una arriba y dos a
   assert.deepEqual(shotRounds(WEAPONS.rapid_pistol, true, 21), { rounds: 3, pellets: 3 });
   assert.deepEqual(shotRounds(WEAPONS.rapid_pistol, true, 2), { rounds: 2, pellets: 2 }, 'con dos balas salen dos');
   assert.deepEqual(shotRounds(WEAPONS.rapid_pistol, false, 21), { rounds: 1, pellets: 1 });
-  assert.deepEqual(shotRounds(WEAPONS.shotgun, true, 6), { rounds: 1, pellets: 8 }, 'sin disparo alterno, el normal');
+  assert.deepEqual(shotRounds(WEAPONS.shotgun, true, 6), { rounds: 1, pellets: WEAPONS.shotgun.pellets }, 'sin disparo alterno, el normal');
 });
 
 /** Sala con un jugador que lleva un arma nueva (a mano: aún no está en el inventario). */

@@ -140,7 +140,7 @@ const TAG_MATERIAL = Object.freeze({
   stair_rail: 'wood', stair_guard: 'wood', upper_floor: 'wood', bridge: 'wood', bridge_ramp: 'wood', bridge_pier: 'wood',
   porch: 'wood', porch_step: 'wood', cart: 'wood', logs: 'wood', fallen_log: 'wood', door: 'wood', lintel: 'wood',
   sill: 'wood', sacks: 'dirt',
-  roof: 'metal', era_structure: 'metal', monument_truss: 'metal', vehicle: 'metal',
+  roof: 'metal', era_structure: 'metal', monument_truss: 'metal', vehicle: 'metal', container: 'metal',
   window: 'glass'
 });
 /** Material de pisada del terreno (shared/footstepSurface.js FOOTSTEP) -> material del impacto. */
@@ -171,6 +171,8 @@ export const RICOCHET_CHANCE = Object.freeze({ stone: 0.28, metal: 0.4 });
 /** Pasada de bala: a menos de esto (m) del oyente se oye el chasquido (supersónica) o el zumbido (subsónica). */
 export const FLYBY_M = 3.5;
 const SUBSONIC = new Set(['pistol', 'revolver', 'smg', 'shotgun']);
+/** Bala más lenta que el sonido: sin chasquido; con silenciador, sin trazadora visible (effects.js). */
+export const isSubsonicWeapon = (weaponId) => SUBSONIC.has(weaponId);
 export const flybySample = (weaponId) => (SUBSONIC.has(weaponId) ? 'flyby_whiz' : 'flyby_crack');
 
 /**

@@ -313,6 +313,11 @@ export class NetworkManager {
       this.callbacks.onShotFired?.(data);
     });
 
+    // Una bala con vuelo cayó en otro sitio del anunciado en SHOT_FIRED (server/room/bullets.js)
+    s.on(S2C.BULLET_IMPACT, (data) => {
+      this.callbacks.onBulletImpact?.(data);
+    });
+
     s.on(S2C.PLAYER_DAMAGED, (data) => {
       const targetEntry = this.remotePlayers.get(data.targetId);
       if (targetEntry) {

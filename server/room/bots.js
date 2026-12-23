@@ -38,6 +38,7 @@ import {
 import { normalizeAngle } from './constants.js';
 import { isAlly } from '../../shared/teamMode.js';
 import { bodyPoint } from '../../shared/hitbox.js';
+import { bulletDropAt, bulletTimeOfFlight } from '../../shared/ballistics.js';
 import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../../shared/shield.js';
 import { riverLedgeExit } from '../../shared/map/maleconRiverWall.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
@@ -1021,9 +1022,13 @@ export const botsMethods = {
           ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs * 2;
         } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85 && (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)) {
           const baseJitter = BOT_AIM_JITTER * diffCfg.spreadMult;
-          _botShotDir.x = _botAim.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.y = aimTargetY - _botShotOrigin.y + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.z = _botAim.z - _botShotOrigin.z + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          // La bala vuela y cae (server/room/bullets.js): sube la mira lo que cae a esa distancia y se adelanta a donde
+          // estará el enemigo al llegar; los dos con un error que crece con la dificultad (fácil ±85 %, difícil ±23 %)
+          const guess = 1 + (Math.random() - 0.5) * 0.5 * diffCfg.spreadMult;
+          const flight = bulletTimeOfFlight(wSpec, nearestEnemyDist) * guess;
+          _botShotDir.x = _botAim.x + (nearestEnemy.vx || 0) * flight - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.y = aimTargetY - bulletDropAt(wSpec, nearestEnemyDist) * guess - _botShotOrigin.y + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.z = _botAim.z + (nearestEnemy.vz || 0) * flight - _botShotOrigin.z + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult);
 
           if (Math.random() < 0.35) {

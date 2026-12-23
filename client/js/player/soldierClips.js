@@ -5,6 +5,7 @@
 import { PLAYER_STATE, MOVE_MODE, SWIM_CONFIG } from '../../../shared/config.js';
 import { VAULT_DURATION } from '../../../shared/physics/vault.js';
 import { PARKOUR_CLIPS, PARKOUR_CLIP_DURATION, LANDING_CLIP, LANDING_TRIM, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
+import { airBlend, isTakeoff, FALL_GRACE_S, LAND_CLIP_MAX_SPEED } from './jumpPhases.js';
 
 /** Nombres de los clips tal como vienen en los GLB de Meshy. */
 export const SOLDIER_CLIPS = Object.freeze({
@@ -83,7 +84,9 @@ export const SOLDIER_NODES = Object.freeze({
   // Cubierto de pie contra una pared (asomarse por la esquina) y aterrizaje tras una caída (paquete de Meshy, opcionales)
   coverWall: 'coverWall',
   coverWallMirror: 'coverWallMirror',
-  land: 'land'
+  land: 'land',
+  // En el aire tras el despegue: poses del salto de Meshy mezcladas por la velocidad vertical (jumpPhases.js)
+  air: 'air'
 });
 /**
  * Nadar avanzando: brazada (un ciclo de 1,33 s) a ritmo 1 a la velocidad normal de nado y más rápida al apurar; por
@@ -162,9 +165,9 @@ export function gaitStride(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CL
   return walk + ((speed - WALK_CLIP_SPEED) / (RUN_CLIP_SPEED - WALK_CLIP_SPEED)) * (run - walk);
 }
 
-/** Lo que dura el aterrizaje en el juego (s): el tramo del clip, algo acelerado para no frenar al que sigue corriendo. */
+/** Lo que dura el aterrizaje en el juego (s) si no se dice otra cosa (jumpPhases.js lo alarga en las caídas fuertes). */
 export const LANDING_SECONDS = 0.34;
-const LANDING_RATE = (LANDING_TRIM[1] - LANDING_TRIM[0]) / LANDING_SECONDS;
+const landingRate = (seconds) => (LANDING_TRIM[1] - LANDING_TRIM[0]) / (seconds > 0 ? seconds : LANDING_SECONDS);
 
 function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
   out.node = NODE_OF_CLIP[clip] ?? SOLDIER_NODES.loco;
@@ -217,8 +220,9 @@ function loco(out, clip, timeScale, speed, aim) {
  * - sit: sentado en la bodega del avión (el avatar dobla las piernas de forma procedural).
  * - skydive / parachute: pose procedural de planeo o de manos en las bandas del paracaídas.
  * - deployed: arrodillado junto a un arma emplazada (mortero, tatuco).
+ * Salto (jumpPhases.js): airT = s en el aire, vy = velocidad vertical (m/s), landSeconds = lo que dura el clip de amortiguar.
  */
-export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false, coverLow = false, coverWall = false, coverWallMirror = false, landing = false } = {}) {
+export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false, coverLow = false, coverWall = false, coverWallMirror = false, landing = false, airT = 0, vy = 0, landSeconds = 0 } = {}) {
   const speed = horizSpeed ?? 0;
   const aim = armed ? 1 : 0;
 
@@ -270,12 +274,23 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     out.rate = out.timeScale;
     return out;
   }
-  if (moveMode === MOVE_MODE.JUMP || moveMode === MOVE_MODE.FALL) return set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
-  // Recién en el suelo tras una caída: las rodillas amortiguan (de pie o andando; agachado, tumbado o esprintando, no)
-  if (landing && (moveMode === MOVE_MODE.IDLE || moveMode === MOVE_MODE.STAND || moveMode === MOVE_MODE.WALK) && speed < 6) {
-    set(out, SOLDIER_CLIPS.land, LANDING_RATE, false, -1, aim * 0.5);
+  // Salto: despegue unas décimas y luego el aire, con la pose que pide la velocidad vertical. Al bajar un escalón (FALL de
+  // un instante) sigue la marcha
+  if (moveMode === MOVE_MODE.JUMP || (moveMode === MOVE_MODE.FALL && airT >= FALL_GRACE_S)) {
+    set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
+    if (!isTakeoff(moveMode, airT, MOVE_MODE.JUMP)) {
+      out.node = SOLDIER_NODES.air;
+      out.blend = airBlend(vy);
+    }
+    return out;
+  }
+  // Recién en el suelo tras una caída fuerte: las rodillas amortiguan (de pie o andando despacio; corriendo, agachado o
+  // tumbado, no: ahí el avatar solo baja la cadera)
+  if (landing && (moveMode === MOVE_MODE.IDLE || moveMode === MOVE_MODE.STAND || moveMode === MOVE_MODE.WALK) && speed < LAND_CLIP_MAX_SPEED) {
+    const rate = landingRate(landSeconds);
+    set(out, SOLDIER_CLIPS.land, rate, false, -1, aim * 0.5);
     out.node = SOLDIER_NODES.land;
-    out.rate = LANDING_RATE;
+    out.rate = rate;
     return out;
   }
   // Cuerpo a tierra: árbol propio (pose tendida <-> arrastrarse); sin pose de apuntado de pie encima.

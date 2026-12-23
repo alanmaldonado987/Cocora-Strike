@@ -55,8 +55,8 @@ test('balance: TTK al cuerpo por clase dentro de los objetivos', () => {
   inRange('smg', 400, 480);
   inRange('assault_rifle', 480, 560);
   inRange('rifle', 480, 600);
-  inRange('lmg_m60', 520, 580);
-  inRange('hmg_m2', 420, 480);
+  inRange('lmg_m60', 440, 500);
+  inRange('hmg_m2', 280, 340);
   assert.ok(bodyTtk('rifle').ms > bodyTtk('assault_rifle').ms, 'el AK es más lento que el M4');
   assert.ok(WEAPONS.rifle.damage > WEAPONS.assault_rifle.damage, 'el AK pega más fuerte por bala');
   assert.ok(bodyTtk('pistol').shots >= 3 && bodyTtk('pistol').shots <= 4);
@@ -69,16 +69,18 @@ test('balance: todas las armas de fuego tienen balística, caída de daño y pat
   for (const id of FIREARMS) {
     const w = WEAPONS[id];
     assert.ok(w.muzzleVelocity > 0, `${id} muzzleVelocity`);
-    assert.equal(w.bulletGravity, 9.81);
+    assert.ok([12.5, 13.2, 14.5].includes(w.bulletGravity), `${id} bulletGravity (tabla 2.2 B)`);
+    assert.ok(w.armorPen > 0 && w.armorPen < 1 && w.drawMs > 0 && w.penPower >= 0, `${id} armorPen, drawMs, penPower`);
     assert.ok(w.zeroRange > 0 && w.zeroRange <= w.range, `${id} zeroRange`);
     assert.ok(w.falloffEnd >= w.falloffStart, `${id} falloff`);
     assert.ok(w.minDamageMult > 0 && w.minDamageMult <= 1);
     assert.equal(w.recoilPattern, RECOIL_PATTERNS[id]);
   }
-  assert.equal(WEAPONS.sniper.minDamageMult, 1, 'el francotirador no pierde daño con la distancia');
+  assert.equal(WEAPONS.sniper.minDamageMult, 0.88, 'el francotirador casi no pierde daño con la distancia');
   assert.ok(WEAPONS.shotgun.minDamageMult < WEAPONS.smg.minDamageMult && WEAPONS.smg.minDamageMult < WEAPONS.assault_rifle.minDamageMult);
-  assert.equal(WEAPONS.assault_rifle.muzzleVelocity, 880);
-  assert.equal(WEAPONS.rifle.muzzleVelocity, 715);
+  assert.equal(WEAPONS.assault_rifle.muzzleVelocity, 740);
+  assert.equal(WEAPONS.rifle.muzzleVelocity, 610);
+  assert.ok(WEAPONS.hmg_m2.armorPen > WEAPONS.sniper.armorPen && WEAPONS.sniper.armorPen > WEAPONS.pistol.armorPen);
 });
 
 // ---------- Balística ----------
@@ -91,7 +93,8 @@ test('balística: caída de daño lineal entre falloffStart y falloffEnd', () =>
   assert.equal(damageFalloffMult(w, 1e6), w.minDamageMult);
   const mid = damageFalloffMult(w, (w.falloffStart + w.falloffEnd) / 2);
   assert.ok(Math.abs(mid - (1 + w.minDamageMult) / 2) < 1e-9);
-  assert.equal(damageFalloffMult(WEAPONS.sniper, 500), 1);
+  assert.equal(damageFalloffMult(WEAPONS.sniper, 100), 1);
+  assert.equal(damageFalloffMult(WEAPONS.sniper, 500), WEAPONS.sniper.minDamageMult);
   assert.equal(damageFalloffMult(WEAPONS.fists, 3), 1, 'sin parámetros: sin caída');
 });
 
@@ -114,13 +117,13 @@ test('balística: la trayectoria es una parábola que cae por debajo de la líne
   assert.ok(bulletDropAt(w, 200) < bulletDropAt(w, 150));
   assert.ok(bulletDropAt(w, 20) > 0, 'antes del cero la bala va ligeramente por encima');
   assert.ok(path.flightTime > 0 && path.flightTime < 1);
-  assert.ok(Math.abs(bulletTimeOfFlight(w, 880) - 1) < 1e-9);
+  assert.ok(Math.abs(bulletTimeOfFlight(w, w.muzzleVelocity) - 1) < 1e-9);
 });
 
 test('balística: más lenta cae más y el francotirador cae menos que la pistola a la misma distancia', () => {
   const dist = 100;
   assert.ok(bulletDropAt(WEAPONS.pistol, dist) < bulletDropAt(WEAPONS.sniper, dist));
-  assert.ok(bulletDropAt(WEAPONS.rifle, 250) < bulletDropAt(WEAPONS.assault_rifle, 250), 'AK (715 m/s) cae más que M4 (880 m/s)');
+  assert.ok(bulletDropAt(WEAPONS.rifle, 250) < bulletDropAt(WEAPONS.assault_rifle, 250), 'AK (610 m/s) cae más que M4 (740 m/s)');
 });
 
 test('balística: armas sin velocidad de boca (machete, bots sin compensar) dan un tramo recto', () => {

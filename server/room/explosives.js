@@ -83,6 +83,7 @@ function distanceToDoor(door, x, y, z) {
 
 export const explosivesMethods = {
   resetExplosives() {
+    this.resetBullets?.(); // ninguna bala en el aire de la partida anterior (bullets.js)
     this.projectiles = new Map();
     this.areaEffects = [];
     this.nextProjectileId = 1;

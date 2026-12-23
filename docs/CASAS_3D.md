@@ -38,6 +38,7 @@ El nombre de la función o del componente tiene que decir qué es: `casa`, `finc
   (`shutter`/`postigo`/`contraventana`) se quitan del modelo. En cada vano, el juego pone un vidrio que se rompe solo y,
   si la ventana tenía contraventanas, dos hojas que se abren con E y se rompen a tiros.
 - **Tamaño:** se agranda sola hasta que su puerta mida al menos 2,5 m (el personaje mide 1,8 m).
+- **Cuartos más anchos:** `casa.json` con `{ "ancho": 1.3 }` agranda la casa solo en horizontal (x y z) y deja la altura como está: cuartos 30 % más anchos con el mismo techo, puertas y ventanas a su altura. Va después de ajustar la puerta a 2,5 m. Las puertas dobles (dos hojas juntas) pueden pasar de 2 m: `server/room/interactables.js` las derriba con la jamba de su lado.
 - **Tamaño de modelos sin escala:** en metros (una puerta mide unos 2,4 m). Si el modelo viene a tamaño 1, como los de Meshy, se lleva solo a
   12 m de largo; para otra medida pon en la carpeta un `casa.json` con `{ "largo": 10 }`.
 - **Sin efectos:** las luces, el fuego, el humo y los trozos pre-rotos se quitan solos.

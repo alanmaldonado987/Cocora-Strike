@@ -109,6 +109,9 @@ test('Armas v1: servidor autoritativo permite recoger, equipar y disparar revól
     room.handleSwitchWeapon('p1', 'assault_rifle');
     assert.equal(p.equipped, 'assault_rifle');
     p.lastShotAt = 0;
+    room.handleShoot('p1', { origin: { x: p.x, y: p.y + 1.6, z: p.z }, dir: { x: 0, y: 0, z: 1 }, weapon: 'assault_rifle' });
+    assert.equal(p.weapons.assault_rifle.mag, WEAPONS.assault_rifle.magSize, 'recién cambiada, aún la está sacando (drawMs)');
+    p.weaponReadyAt = Date.now() - 1; // ya pasó su tiempo de sacarla
     room.handleShoot('p1', {
       origin: { x: p.x, y: p.y + 1.6, z: p.z },
       dir: { x: 0, y: 0, z: 1 },

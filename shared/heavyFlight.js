@@ -22,7 +22,8 @@ import { EXPLOSIVE_GRAVITY } from './config.js';
 /** @type {Readonly<Record<string, RocketProfile>>} */
 export const ROCKET_FLIGHT = Object.freeze({
   // PG-7V: sale a ~117 m/s y el motor lo lleva a ~295 m/s; aquí a escala de juego (que se vea y se pueda esquivar)
-  rocket: Object.freeze({ ejectSpeed: 30, igniteS: 0.1, accel: 160, maxSpeed: 72 })
+  // (crucero 92 m/s: más cerca del PG-7V real sin volverse instantáneo; docs/DISENO_BALISTICA_Y_ARMAS.md)
+  rocket: Object.freeze({ ejectSpeed: 30, igniteS: 0.1, accel: 160, maxSpeed: 92 })
 });
 
 /**

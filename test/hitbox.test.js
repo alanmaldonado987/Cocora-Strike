@@ -72,11 +72,11 @@ test('la misma caja para todos los personajes: la postura no mira quién es', ()
   }
 });
 
-test('daño por zona: piernas y brazos menos, estómago algo más, cabeza según el arma; AWM en la cabeza, de un tiro', () => {
+test('daño por zona: brazos y piernas menos, el abdomen algo menos que el pecho, cabeza según el arma; AWM en la cabeza, de un tiro', () => {
   const ak = WEAPONS.rifle;
-  assert.ok(zoneDamageMult('leg', ak) < zoneDamageMult('arm', ak));
-  assert.ok(zoneDamageMult('arm', ak) < zoneDamageMult('chest', ak));
-  assert.ok(zoneDamageMult('chest', ak) < zoneDamageMult('stomach', ak));
+  assert.ok(zoneDamageMult('arm', ak) < zoneDamageMult('leg', ak));
+  assert.ok(zoneDamageMult('leg', ak) < zoneDamageMult('stomach', ak));
+  assert.ok(zoneDamageMult('stomach', ak) < zoneDamageMult('chest', ak), 'el abdomen ya no pega más que el pecho');
   assert.equal(zoneDamageMult('head', ak), ak.headshotMult);
   assert.ok(WEAPONS.sniper.damage * zoneDamageMult('head', WEAPONS.sniper) >= 100);
 });
@@ -107,10 +107,11 @@ function duel() {
 
 test('en la partida: cada zona quita lo suyo y un tiro al lado no quita nada', () => {
   const { b, fire, sent } = duel();
-  assert.equal(fire(0, 1.65), Math.round(17 * 1.6), 'cabeza');
+  const m4 = WEAPONS.assault_rifle;
+  assert.equal(fire(0, 1.65), Math.round(m4.damage * m4.headshotMult), 'cabeza');
   assert.equal(sent.findLast((m) => m.ev === 'player_damaged').data.zone, 'head');
-  assert.equal(fire(0, 1.2), 17, 'pecho');
-  assert.equal(fire(-0.06, 0.35), Math.round(17 * 0.75), 'pierna');
+  assert.equal(fire(0, 1.2), m4.damage, 'pecho');
+  assert.equal(fire(-0.06, 0.35), Math.round(m4.damage * 0.72), 'pierna');
   for (const side of [-0.5, 0.5]) assert.equal(fire(side, 1.2), 0, 'antes un tiro a medio metro del centro daba');
   b.isProne = true;
   assert.equal(fire(0, 1.2), 0, 'tumbado, por encima');
@@ -142,7 +143,8 @@ test('puntería: quieto < andando < corriendo < saltando; agachado y apuntando m
     assert.ok(at(w, { sliding: true, speed: 9 }) < at(w, { airborne: true }), w);
   }
   assert.ok(at('smg', { speed: 5.5 }) - at('smg', {}) < at('assault_rifle', { speed: 5.5 }) - at('assault_rifle', {}));
-  assert.ok(at('sniper', {}) > 5 * at('assault_rifle', {}), 'el francotirador de cadera no acierta de lejos');
+  // (el M4 de cadera también se abre: HIP_ADD de la fase 4)
+  assert.ok(at('sniper', {}) > 2 * at('assault_rifle', {}), 'el francotirador de cadera no acierta de lejos');
   assert.equal(at('javelin', { airborne: true }), 0);
   assert.equal(at('sniper', { ads: true, scoped: true }), WEAPONS.sniper.spread * 0.08, 'quieto y con la óptica, clavado');
 });

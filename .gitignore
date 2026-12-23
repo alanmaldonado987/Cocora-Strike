@@ -30,3 +30,7 @@ tools/_tmp_*
 # Instaladores y ejecutables de escritorio del servidor y del cliente (npm run dist:win)
 dist/
 !.env.example
+
+# Salida de tools/capture_personajes.mjs
+capturas/
+trabajo_blender/

@@ -596,24 +596,8 @@ export class VoxelWorld {
 
     this.updateWildlifeVisuals(dt, timeSec, viewerPos);
 
-    // Actualizar trazadores del Object Pool (un solo LineSegments: se desvanecen con el alfa por vértice)
-    let anyTracer = false;
-    const tracerCol = this.tracerColAttr;
-    for (let i = 0; i < this.tracerPool.length; i++) {
-      const t = this.tracerPool[i];
-      if (!t.active) continue;
-      t.ttl -= dt;
-      if (t.ttl <= 0) {
-        this.clearTracer(t);
-      } else {
-        const alpha = 0.88 * (t.ttl / t.maxTtl);
-        tracerCol.setW(t.index * 2, alpha);
-        tracerCol.setW(t.index * 2 + 1, alpha);
-        tracerCol.needsUpdate = true;
-        anyTracer = true;
-      }
-    }
-    this.tracerLines.visible = anyTracer;
+    // Trazadoras (un solo LineSegments): las viajeras avanzan y disparan su impacto al llegar (effects.js)
+    this.updateTracers(dt);
 
     // Actualizar partículas del Object Pool
     for (let i = 0; i < this.particlePool.length; i++) {

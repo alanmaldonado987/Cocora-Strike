@@ -13,6 +13,31 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Personajes sin huecos en la piel (23 de diciembre de 2026)
+
+Resumen: ningún personaje deja ver ya el fondo a través del cuerpo al animar (todos en 0,05 % o menos, medido de pie, corriendo, trepando y cuerpo a tierra).
+- **Costuras cerradas:** cuñado y ejecutiva.
+- **Material de dos caras** (`OPEN_SEAMS`): drifter, Petro, Uribe, bollo y guerrillero.
+- **Ya eran de dos caras:** pibe, paisa, novia y maga. Por sus rajas se ve la tela de dentro, no el fondo.
+
+- **Ejecutiva:** 31 costuras de axila cerradas con `close_skin_seams.mjs`. Pasó de 0,50 % a 0,03 % y su estiramiento mejoró (`skinStretch`: de 8,6 cm y 18 láminas a 7,8 cm y 29). En `REPAIR_OPTIONS` ya no se corta.
+- **Uribe y bollo:** al cerrar, Uribe pasaba de 41 a 128 láminas y el bollo a 12,6 cm (su hueco es la entrepierna bajo la falda). Van de dos caras: de 0,73 % y 0,40 % a 0 %.
+- **Guerrillero:** su hueco no venía de las costuras (cerrarlas apenas cambiaba: 1,39 % → 1,30 %). Eran los faldones sueltos de la camisa vistos por debajo. Va de dos caras: de 1,39 % a 0 %.
+
+- Al correr, trepar o ir cuerpo a tierra se veía el fondo por la espalda bajo la axila izquierda, por los costados y por la entrepierna. La causa eran 32 costuras: vértices repetidos en el mismo punto, una copia con pesos del brazo (o de un muslo) y otra del tronco (o del otro muslo). Eran los cortes de `cutWebs`, que evitan que la piel se estire en láminas, pero al mover el brazo las copias se separaban.
+- Herramienta nueva `tools/close_skin_seams.mjs` (con `tools/lib/skinSeams.mjs`). Hace dos pasos:
+  1. Da a cada grupo de copias el mismo peso, la media de las copias.
+  2. Vuelve a difundir los pesos con `fix_skin_weights` sin cortar.
+  Así la axila se pliega en lugar de abrirse. Solo toca brazo-tronco y muslo-muslo.
+- `character_cunado.glb` rehecho con ella. Medido con el render de caras vistas por dentro en cuatro posturas (de pie, corriendo, trepar y cuerpo a tierra, 8 ángulos): pasó de 1,46 % a 0,07 %, igual que los cuerpos limpios.
+- En `REPAIR_OPTIONS` (`fix_skin_weights.mjs`) el cuñado ya no se corta, para que una reparación posterior no vuelva a abrir las costuras.
+- Precio: la axila se estira algo más con los brazos arriba. `skinStretch` mide 11,4 cm (dentro del límite de 12) y 103 láminas. Al cuñado se le subió el límite de láminas a 110; en las capturas no se ve estirado.
+- Prueba nueva: `test/skinSeams.test.js`. Cuenta las costuras abiertas de cada cuerpo y no deja que suban (`PENDING`). Al cerrar las de otro personaje, se pone su valor a 0.
+- **Pibe, paisa y drifter:** cerrar sus costuras estira mucho la piel (su brazo va pegado al costado en un tramo largo). Pibe pasa de 15 a 21 cm y de 40 a 272 láminas; paisa, de 20 a 42 cm; drifter, de 21 a 26 cm. No se cerraron.
+- **Drifter y Petro, de dos caras:** eran los dos con material de una cara por los que se veía el fondo (drifter 1,61 %, Petro 0,41 % aun con su forro). Con dos caras quedan en 0 % en las cuatro posturas: por la raja se ve la tela de dentro. Las láminas no cambian. Están en `OPEN_SEAMS` de `tools/ajustes_skins_p2.mjs`, que se los pone y ya no los vuelve a una cara. Petro conserva su forro.
+- **Probado y descartado:** un forro general a los dos lados de cada costura, que generalizaba el de Petro. Bajaba el fondo visto de drifter de 1,61 % a 0,72 % con 2400 triángulos más; con dos caras el resultado es 0 % y no añade ninguno.
+- **Cómo se midió:** el personaje en las posturas del juego, desde 8 ángulos y dos alturas, dibujado dos veces: con el lado de material que usa el juego y con dos caras. Cuenta como hueco lo que en el segundo dibujo es cuerpo y en el primero es fondo. Correción de la primera revisión: pibe y paisa salieron con huecos porque ese conteo los dibujó de una cara.
+
 ## Salto en tres fases (23 de diciembre de 2026)
 
 Antes el salto en tercera persona era un solo tramo del clip de Meshy a ritmo fijo, para saltar y para caer. No seguía el arco de la física: una caída larga se quedaba congelada en el último fotograma, bajar un bordillo arrancaba el despegue y al aterrizar corriendo el cuerpo pasaba de golpe a la carrera. Ahora (`client/js/player/jumpPhases.js`):
@@ -548,6 +573,8 @@ Por decidir:
 
 Por hacer:
 
+- Huecos en la piel: ya no queda ningún personaje que deje ver el fondo (sección «Personajes sin huecos en la piel»). Falta mirarlo jugando. Queda por decidir la tela de dentro que se ve en los de dos caras: en la falda de maga y el vestido de la novia sale como manchas oscuras. Para un cuerpo nuevo: probar primero `node tools/close_skin_seams.mjs <id>` y mirar `skinStretch`; si estira demasiado, añadirlo a `OPEN_SEAMS` y correr `node tools/ajustes_skins_p2.mjs <id>`.
+- El pibe tiene 27 225 triángulos, por encima del tope de 25 000 de `tools/ajustes_skins_p2.mjs`: si se corre sin ids, lo simplifica.
 - Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
 - Bots que se quedan quietos más de 10 s junto a la avenida y la baranda del río: por eso `botsMalecon` falla cerca de la mitad de las veces (medido en 28 corridas, igual antes y después de cambiar los caños).
 - Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra. Las de `downed` y `javelin` ya se arreglaron así: siempre el mismo mapa (`DEFAULT_MAP_SEED`) y, la del abatido, un punto llano.

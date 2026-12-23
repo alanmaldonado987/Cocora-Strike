@@ -3,7 +3,8 @@
 //  - quita los clips residuales (Armature|clip0|baselayer) de los uniformes del Ejército (soldier.glb conserva los suyos);
 //  - baja neblina a ≤ 25 000 triángulos (simplificación de malla; los pesos de piel van en los vértices que se quedan);
 //  - material de una cara (doubleSided: false) en los cuerpos cerrados, salvo los de prendas abiertas (OPEN_GARMENTS) y
-//    los que tengan alguna cara con la normal al revés (con una cara se verían huecos).
+//    los que tengan alguna cara con la normal al revés (con una cara se verían huecos);
+//  - material de dos caras en los de costuras abiertas (OPEN_SEAMS): por la raja se ve tela, no el fondo.
 // Uso: node tools/ajustes_skins_p2.mjs [--seco] [ids...]   (sin ids: todos los personajes). --seco: solo informa.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +17,12 @@ import { CHARACTER_VARIANTS, characterFile } from '../client/js/player/character
 
 /** Faldas, velos, sombreros de ala y capas: sus interiores se ven y necesitan las dos caras. */
 export const OPEN_GARMENTS = Object.freeze(['novia', 'maga', 'paisa']);
+/**
+ * Costuras de la axila o la entrepierna que se abren al animar (test/skinSeams.test.js) y no se pueden cerrar sin estirar
+ * la piel (close_skin_seams.mjs), o faldones sueltos que se ven por debajo (guerrillero): con las dos caras, por la raja
+ * se ve la tela de dentro y no el fondo. Se les pone.
+ */
+export const OPEN_SEAMS = Object.freeze(['drifter', 'Petro', 'Uribe', 'bollo', 'guerrillero']);
 /** Uniformes con un clip suelto que nadie reproduce. */
 export const STRIP_CLIPS = Object.freeze(['selva', 'oficial', 'montana']);
 export const MAX_TRIS = 25000;
@@ -67,7 +74,12 @@ for (const id of ids.length ? ids : all) {
     notes.push(`triángulos ${Math.round(before)} -> ${Math.round(triCount(doc))}`);
     changed = true;
   }
-  if (!OPEN_GARMENTS.includes(id)) {
+  if (OPEN_SEAMS.includes(id)) {
+    const mats = doc.getRoot().listMaterials().filter((m) => !m.getDoubleSided());
+    for (const m of mats) m.setDoubleSided(true);
+    notes.push(mats.length ? 'costuras abiertas: doubleSided: true' : 'costuras abiertas: doubleSided se queda');
+    changed ||= mats.length > 0;
+  } else if (!OPEN_GARMENTS.includes(id)) {
     const flipped = flippedFaces(doc);
     const mats = doc.getRoot().listMaterials().filter((m) => m.getDoubleSided());
     if (flipped === 0 && mats.length) {

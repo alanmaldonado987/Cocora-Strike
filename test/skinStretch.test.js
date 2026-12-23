@@ -27,7 +27,10 @@ const LIMITS = {
   scout: [7, 5],
   ejecutiva: [15, 35],
   novia: [24, 270], // falda larga: se abre con las dos piernas
-  operadora: [7, 5]
+  operadora: [7, 5],
+  // Costuras de axilas y entrepierna cerradas (tools/close_skin_seams.mjs): ya no se ve el fondo por la espalda al correr,
+  // a cambio la axila se estira algo más al trepar y cuerpo a tierra (las láminas cuentan ese pliegue: 103 medidas)
+  cunado: [12, 110]
 };
 const DEFAULT_LIMIT = [12, 40];
 

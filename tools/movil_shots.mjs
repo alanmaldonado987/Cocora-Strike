@@ -562,7 +562,7 @@ try {
       if (SCENES.has('ranuras')) {
         const eq = () => lp((p) => p.equipped);
         const joy = P(1, 120, 250);
-        const slotOf = { 'slot-fists': ['fists'], 'slot-one-hand': ['pistol', 'revolver'], 'slot-throwable': ['throwable'], 'slot-two-hand': ['shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'] };
+        const slotOf = { 'slot-fists': ['fists'], 'slot-one-hand': ['pistol', 'revolver'], 'slot-throwable': ['throwable'], 'slot-two-hand': ['shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin'] };
         const each = async (label, others) => {
           for (const [id, ids] of Object.entries(slotOf)) {
             await tap(`#${id}`, others);

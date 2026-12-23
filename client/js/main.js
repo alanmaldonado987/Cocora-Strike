@@ -26,6 +26,7 @@ import {
   PLAYER_STATE,
   WATER_LEVEL,
   MOVE_MODE,
+  isProneMoveMode,
   GAME_PHASE,
   WEAPONS,
   healDurationMs,
@@ -39,7 +40,7 @@ import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
 import { droneDownType, impactMaterial } from './audio/sfxRegistry.js';
 import { createOwnShotLedger } from './audio/ownShotLedger.js';
-import { HIT_STOP_MS, lowHealthAmount, heartbeatBpm } from './player/gameFeel.js';
+import { HIT_STOP_MS, lowHealthAmount, heartbeatBpm, TP_AIM_MODES } from './player/gameFeel.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
@@ -104,7 +105,8 @@ import { createMapLoading } from './ui/mapLoading.js';
 import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
-import { SIGHTS } from '/shared/sights.js';
+import { SIGHTS, compatibleSights } from '/shared/sights.js';
+import { canSuppress } from '/shared/suppressor.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPingMeter } from './net/pingMeter.js';
@@ -141,6 +143,9 @@ import { createKillcam } from './player/killcam.js';
 import { respawnOnFoot } from './player/respawn.js';
 import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
+import { pickPingHit } from './ui/pingAim.js';
+import { PING_TTL_MS, PING_REMOVE_AIM_RAD, pingPressAction } from '/shared/pings.js';
+import { updateOutlineScale } from './player/avatarOutline.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
 import { installPageLifecycle } from './net/pageLifecycle.js';
@@ -760,75 +765,71 @@ const killcam = createKillcam({
   }
 });
 const _replayFwd = new THREE.Vector3();
-// Marcas (shared/pings.js): rueda del ratón o L marcan lo que hay en la mira; las ven tus compañeros
+// Marcas (shared/pings.js): rueda del ratón o L. Una pulsación pone una marca azul fija donde apunta la mira; otra
+// dentro de PING_DOUBLE_MS la vuelve roja (enemigo) en el mismo punto; pulsar con la mira sobre la tuya la quita.
+// Las ven tus compañeros. No sigue a nadie: es solo un punto
 const pingMarkers = createPingMarkers({
   camera,
   getSelfId: () => net.selfId,
   getSelfPos: () => (localPlayer.alive ? localPlayer : camera.position),
-  getTargetPos: (id) => {
-    const e = net.remotePlayers.get(id);
-    return e && e.alive && e.avatarShown !== false ? e.avatar?.root.position ?? null : null;
-  },
   onAdd: (ping) => audio.playPing?.(ping.kind)
 });
 const _pingDir = new THREE.Vector3();
 const _pingTo = new THREE.Vector3();
-let lastPingAt = 0;
-/** Qué hay en la mira: un enemigo a la vista, un objeto, un vehículo o el punto del suelo. */
+/** Última pulsación de marcar (hora y lo que hizo) y la marca propia viva según lo que se mandó. */
+let lastPing = null;
+let myPing = null;
 localPlayer.onPingRequest = () => {
   const now = performance.now();
-  if (now - lastPingAt < 350 || !currentMap || !localPlayer.alive) return;
-  lastPingAt = now;
+  if ((lastPing && now - lastPing.t < 60) || !currentMap || !localPlayer.alive) return;
+  if (myPing && now > myPing.until) myPing = null;
   const cam = camera.position;
   camera.getWorldDirection(_pingDir);
-  const wall = raycastVoxels(currentMap, cam, _pingDir, 500);
-  const wallDist = wall.hit ? wall.dist : 500;
-  // Enemigo: el más cercano a la línea de la mira (con más holgura cuanto más lejos) y sin pared delante
-  let enemy = null;
-  let bestScore = Infinity;
-  for (const e of net.remotePlayers.values()) {
-    if (!e.alive || !e.avatar || e.avatarShown === false || net.relationTo(e) === 'ally') continue;
-    if (e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
-    _pingTo.copy(e.avatar.root.position).setY(e.avatar.root.position.y + 1.1).sub(cam);
+  let aimingAtOwn = false;
+  if (myPing) {
+    _pingTo.set(myPing.x, myPing.y, myPing.z).sub(cam);
     const along = _pingTo.dot(_pingDir);
-    if (along < 1 || along > Math.min(400, wallDist + 1.5)) continue;
-    const perp = _pingTo.addScaledVector(_pingDir, -along).length();
-    const tol = 1.1 + along * 0.015;
-    if (perp < tol && perp / tol < bestScore) {
-      bestScore = perp / tol;
-      enemy = e;
+    if (along > 0) {
+      const perp = _pingTo.addScaledVector(_pingDir, -along).length();
+      aimingAtOwn = perp < Math.max(0.5, along * Math.tan(PING_REMOVE_AIM_RAD));
     }
   }
-  if (enemy) {
-    const p = enemy.avatar.root.position;
-    net.sendPing({ kind: 'enemy', x: p.x, y: p.y + 1.9, z: p.z, targetId: enemy.id });
+  const action = pingPressAction(now, lastPing, aimingAtOwn);
+  if (action === 'enemy') {
+    // La azul recién puesta pasa a roja en el mismo punto
+    net.sendPing({ kind: 'enemy', x: lastPing.x, y: lastPing.y, z: lastPing.z });
+    lastPing = { ...lastPing, t: now, kind: 'enemy' };
+    myPing = { ...lastPing, until: now + PING_TTL_MS };
     return;
   }
-  if (!wall.hit) return; // al cielo: nada que marcar
-  const hx = cam.x + _pingDir.x * wall.dist;
-  const hy = cam.y + _pingDir.y * wall.dist;
-  const hz = cam.z + _pingDir.z * wall.dist;
-  // Objeto del suelo cerca del punto
-  let item = null;
-  let itemD = 1.8;
-  for (const it of world.lootItemsData?.values() || []) {
-    const d = Math.hypot(it.x - hx, (it.y ?? hy) - hy, it.z - hz);
-    if (d < itemD) {
-      itemD = d;
-      item = it;
-    }
-  }
-  if (item) {
-    net.sendPing({ kind: 'loot', x: item.x, y: (item.y ?? hy) + 0.6, z: item.z, label: lootItemLabel(item) || undefined });
+  if (action === 'clear') {
+    net.sendPing({ kind: 'clear', x: 0, y: 0, z: 0 });
+    lastPing = { t: now, kind: 'clear' };
+    myPing = null;
     return;
   }
-  const veh = vehicleView.nearest(hx, hz, 1.5);
-  if (veh) {
-    const vp = veh.root.position;
-    net.sendPing({ kind: 'vehicle', x: vp.x, y: vp.y + 2, z: vp.z, label: VEHICLE_TYPES[veh.type]?.name });
-    return;
+  // Primer choque entre el mundo y lo que hay encima (soldados, bots, muñecos, vehículos, objetos): la marca cae justo
+  // sobre lo que se apunta (ui/pingAim.js), fija en ese punto
+  const wall = raycastVoxels(currentMap, cam, _pingDir, 500);
+  const bodies = [];
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || !e.avatar || e.avatarShown === false || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
+    const p = e.avatar.root.position;
+    const low = isProneMoveMode(e.moveMode) ? 0.6 : e.moveMode === MOVE_MODE.CROUCH_IDLE || e.moveMode === MOVE_MODE.CROUCH_WALK ? 1.25 : undefined;
+    bodies.push({ x: p.x, y: p.y, z: p.z, height: low });
   }
-  net.sendPing({ kind: 'go', x: hx, y: hy + 0.2, z: hz });
+  const loot = [];
+  for (const it of world.lootItemsData?.values() || []) loot.push({ x: it.x, y: it.y ?? 0, z: it.z });
+  const hit = pickPingHit(cam, _pingDir, wall.hit ? wall.dist : Infinity, { bodies, vehicles: vehicleView.pingBoxes(), loot }, 500);
+  if (!hit) return; // al cielo: nada que marcar
+  // En el mundo, un poco por encima del suelo; sobre un soldado o un vehículo, en el punto mismo
+  const lift = hit.what === 'world' ? 0.25 : 0;
+  const x = cam.x + _pingDir.x * hit.dist;
+  const y = cam.y + _pingDir.y * hit.dist + lift;
+  const z = cam.z + _pingDir.z * hit.dist;
+  net.sendPing({ kind: 'go', x, y, z });
+  lastPing = { t: now, kind: 'go', x, y, z };
+  myPing = { ...lastPing, until: now + PING_TTL_MS };
 };
 
 /** Retraso con que se dibuja a los demás (ms): un evento que llega ahora se ve dentro de esto. */
@@ -1022,8 +1023,7 @@ const _blastDir = new THREE.Vector3();
 
 /**
  * Rebufo, gases y fogonazo al disparar un arma pesada (world/explosivesFx.launchBlast; tarea 18), para el propio y los
- * demás: el RPG-7 y el Javelin desde la cola del tubo al hombro (la dirección de su mirada); el mortero y el tatuco en la
- * boca del tubo emplazado, que además da el golpe hacia la base.
+ * demás: el RPG-7 y el Javelin desde la cola del tubo al hombro (la dirección de su mirada).
  */
 function emitHeavyLaunchFx(data) {
   const wSpec = WEAPONS[data.weapon];
@@ -1031,10 +1031,6 @@ function emitHeavyLaunchFx(data) {
   const self = data.shooterId === net.selfId;
   const entry = self ? null : net.remotePlayers.get(data.shooterId);
   const avatar = self ? localPlayer.avatar : entry?.avatar;
-  if (wSpec.deploy === 'mortar') {
-    if (avatar?.triggerDeployBlast?.(_blastPos, _blastDir)) explosivesFx.launchBlast(wSpec.projectile === 'tatuco' ? 'tatuco' : 'mortar', _blastPos, _blastDir, blastDistance(_blastPos));
-    return;
-  }
   if (wSpec.projectile !== 'rocket' && wSpec.projectile !== 'javelin') return;
   const yaw = self ? localPlayer.yaw : entry?.yaw || 0;
   const pitch = self ? localPlayer.pitch : entry?.pitch || 0;
@@ -1304,6 +1300,7 @@ const net = new NetworkManager(scene, {
     lobby.renderLobbyState(data);
     teamLobby.render(data);
     resurgenceLobby.render(data);
+    gunGameLobby.render(data);
     lobbyCharacters = new Set((data.players || []).map((p) => p.character));
     // En plena partida solo llegan espectadores, que no se ven: su personaje se carga al volver a la sala
     if (!localPlayer.active) for (const id of lobbyCharacters) needCharacter(id);
@@ -1336,7 +1333,7 @@ const net = new NetworkManager(scene, {
       world.applyCloudiness(data.cloudiness || world.cloudiness || 'auto', data.nextSeed);
     }
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed)) {
-      lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId };
+      lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId, gunGameScenarioId: data.gunGameConfig?.mapId };
     }
     if (data.phase === GAME_PHASE.LOBBY) mapLoadingSent = false; // la partida que cargaba ya no sigue
   },
@@ -1646,6 +1643,8 @@ const net = new NetworkManager(scene, {
         // la que ya no se tiene
         localPlayer.fpRig?.syncPacks?.(me.unlockedWeapons);
       }
+      // Armas principales por tecla (3 y 4), en el orden de recogida que lleva el servidor
+      if (Array.isArray(me.primaries)) localPlayer.primaries = me.primaries;
       if (me.throwables) localPlayer.throwables = me.throwables;
       // Abatido: también por aquí, por si el aviso se perdió en un corte
       if (me.downed && !localPlayer.downed) goDown(me.downed);
@@ -2056,25 +2055,22 @@ const net = new NetworkManager(scene, {
     hideDeathUi();
     standUpRevived(data);
     respawnOnFoot(localPlayer, data);
-    const lo = data.loadout;
-    if (lo) {
-      localPlayer.weapons = createWeaponInventory();
-      for (const [id, w] of Object.entries(lo.weapons || {})) {
-        if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
-      }
-      localPlayer.reserveAmmo = lo.reserveAmmo ?? localPlayer.reserveAmmo;
-      localPlayer.bandages = lo.bandages ?? localPlayer.bandages;
-      localPlayer.medkits = lo.medkits ?? localPlayer.medkits;
-      localPlayer.throwables = {};
-      localPlayer.reloading = false;
-      audio.cancelReload?.();
-      if (lo.equipped && localPlayer.weapons[lo.equipped]) {
-        localPlayer.equipped = lo.equipped;
-        localPlayer.setEquippedWeaponVisual(lo.equipped, true);
-      }
-    }
+    if (data.loadout) applyServerLoadout(data.loadout);
     lifeStartedAt = performance.now();
     hud.showToast('¡De vuelta en la partida!', 'crosshair');
+  },
+
+  /** Modo Carrera de armas: niveles, muertes, reloj y reapariciones pendientes. */
+  onGunGameState(data) {
+    if (teamMatch?.kind === 'gungame') teamMatch = { ...teamMatch, ...data };
+    teamHud.gunGameState(data);
+  },
+
+  /** Modo Carrera de armas: subiste de nivel; si estás vivo, el arma nueva en la mano ya (sin aviso en pantalla). */
+  onGunGameLevel(data) {
+    if (data.playerId !== net.selfId || !data.loadout || !localPlayer.alive) return;
+    applyServerLoadout(data.loadout);
+    audio.playPickup?.();
   },
 
   onTeamReviveState(data) {
@@ -2194,7 +2190,7 @@ const net = new NetworkManager(scene, {
           }
         });
         // Resurgimiento: se vuelve a los 5 s, y la pantalla de eliminado sola ya dura casi eso (tapaba la cuenta atrás)
-        if (teamMatch?.kind === 'resurgence') {
+        if (teamMatch?.kind === 'resurgence' || teamMatch?.kind === 'gungame') {
           roundCutAt = performance.now() + RESPAWN_DELAY_MS;
           deathScreen.shorten(1200);
         }
@@ -2353,7 +2349,8 @@ const net = new NetworkManager(scene, {
     // Perfil local: partidas, bajas y victorias (nivel del lobby)
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
     // En el modo Equipos gana todo el bando ganador
-    const iWon = data.teams ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
+    // (Carrera de armas es todos contra todos: gana una persona, como en Battle Royale)
+    const iWon = data.teams && data.teams.kind !== 'gungame' ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
     const isNew = isNewMatchEnd(data); // al volver de un corte llega otra vez: ni se cuenta ni suena de nuevo
     if (iWon && isNew && !leftMatch) audio.playVictory();
     teamMatch = null;
@@ -2541,7 +2538,28 @@ let lastSnapshotPlayers = {};
 let teamMatch = null;
 /** Datos del modo Equipos para el letrero de la zona del HUD. */
 function teamHudMode(tm) {
-  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' };
+  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' || tm.kind === 'gungame' };
+}
+
+/**
+ * Inventario que manda el servidor al reaparecer (Resurgimiento, Carrera de armas) o al subir de nivel (Carrera de
+ * armas): sustituye las armas, la munición y las curas, y pone en la mano la que diga.
+ */
+function applyServerLoadout(lo) {
+  localPlayer.weapons = createWeaponInventory();
+  for (const [id, w] of Object.entries(lo.weapons || {})) {
+    if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+  }
+  localPlayer.reserveAmmo = lo.reserveAmmo ?? localPlayer.reserveAmmo;
+  localPlayer.bandages = lo.bandages ?? localPlayer.bandages;
+  localPlayer.medkits = lo.medkits ?? localPlayer.medkits;
+  localPlayer.throwables = {};
+  localPlayer.reloading = false;
+  audio.cancelReload?.();
+  if (lo.equipped && localPlayer.weapons[lo.equipped]) {
+    localPlayer.equipped = lo.equipped;
+    localPlayer.setEquippedWeaponVisual(lo.equipped, true);
+  }
 }
 // Aliado al que se está reviviendo con E mantenida (id) o null
 let revivingTargetId = null;
@@ -2725,6 +2743,20 @@ const testFieldPanel = createTestFieldPanel({
     (currentMap?.destructibleHouses || []).map((h, i) => ({ label: `Casa ${i + 1} · ${String(h.key).replace(/_/g, ' ')}`, x: h.x, y: h.y, z: h.z })),
   groundY: () => localPlayer.y,
   createPreview: (canvas) => createVehiclePreview(canvas),
+  // Accesorios de cada arma que se tiene (mira y silenciador): se aplican al momento, como T y U
+  attachments: () => {
+    localPlayer.ensureSightState?.();
+    const weapons = [];
+    for (const [id, spec] of Object.entries(WEAPONS)) {
+      if (!localPlayer.weapons?.[id]?.unlocked) continue;
+      const sights = compatibleSights(id).filter((s) => localPlayer.sights?.[s]).map((s) => ({ id: s, label: SIGHTS[s].label }));
+      const suppressible = canSuppress(id);
+      if (sights.length || suppressible) weapons.push({ id, name: spec.name || id, sight: localPlayer.getSightFor(id), sights, suppressible });
+    }
+    return { equipped: localPlayer.equipped, weapons, suppressorOwned: Boolean(localPlayer.suppressorOwned), suppressorOn: localPlayer.suppressorOn !== false };
+  },
+  setSight: (weaponId, sightId) => localPlayer.selectSightFor?.(weaponId, sightId),
+  setSuppressor: (on) => localPlayer.setSuppressorOn?.(on),
   onClose: ({ relock }) => {
     if (relock && inGameView() && localPlayer.alive && !gameMenu.isOpen() && !isMobileMode()) requestRawPointerLock(renderer.domElement);
   }
@@ -2857,10 +2889,9 @@ window.addEventListener('keydown', (e) => {
   });
 });
 
-// Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
+// Práctica: P abre directamente el arsenal (suelta el ratón para poder elegir). Antes era la B, que ahora cambia de hombro
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyB' || e.repeat || !practiceMatch || testFieldMatch || !inGameView() || !localPlayer.alive) return; // campo: en las consolas
-  if (localPlayer.state === PLAYER_STATE.VEHICLE) return; // en un vehículo B cambia de asiento
+  if (e.code !== 'KeyP' || e.repeat || !practiceMatch || testFieldMatch || !inGameView() || !localPlayer.alive) return; // campo: en las consolas
   if (settingsMenu.isOpen() || practiceArsenal.isOpen()) return;
   document.exitPointerLock?.(); // eso abre el menú Esc; el arsenal queda encima
   practiceArsenal.open();
@@ -2912,7 +2943,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   ui.stormVignette.style.opacity = '0';
   ui.lobbyScreen.classList.remove('hidden');
   // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
-  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence]) if (b) b.disabled = true;
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartGunGame]) if (b) b.disabled = true;
   mainMenu.syncPlayState();
   if (ui.lobbyCountdown) {
     ui.lobbyCountdown.textContent = ended
@@ -3026,6 +3057,8 @@ localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
   hud.showToast(picked ? `Mira montada: ${label} · T para cambiar` : `Mira: ${label}`, 'telescope');
 };
+// Clic de la rueda en tercera persona: el modo de apuntar que queda (player/camera.js toggleTpAimMode)
+localPlayer.onTpAimModeChange = (mode) => hud.showToast(`Apuntado: ${TP_AIM_MODES[mode]}`, mode === 'zoom' ? 'zoom-in' : 'crosshair');
 localPlayer.onSuppressorChange = (on, picked) => {
   const key = keyHint('suppressor');
   if (picked) hud.showToast(`Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
@@ -3179,6 +3212,8 @@ const mainMenu = createMainMenu({ ui, audio });
 const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
 // Modo Resurgimiento: el mismo panel de bandos con sus opciones (escenario, tamaño, duración, arma inicial, bots)
 const resurgenceLobby = createTeamLobby({ root: document.getElementById('rs-root'), net, audio, getSelfId: () => net.selfId, mode: 'resurgence' });
+// Modo Carrera de armas: el mismo panel sin bandos (escenario, jugadores, tiempo límite, bots)
+const gunGameLobby = createTeamLobby({ root: document.getElementById('gg-root'), net, audio, getSelfId: () => net.selfId, mode: 'gungame' });
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers, getMap: () => world.mapData });
 // Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?
@@ -3892,6 +3927,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   refreshOwnTracers();
   hud.update(dt);
   pingMarkers.update();
+  updateOutlineScale(camera, window.innerHeight);
   teamHud.update();
   updateGameAudio(dt);
 
@@ -4063,7 +4099,7 @@ net.startGame = (options = {}) => {
     return;
   }
   // Resurgimiento se juega en su escenario, no en el mapa del selector
-  const scenarioId = options?.resurgence ? lobbyNextMap.scenarioId : null;
+  const scenarioId = options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : null;
   const mapId = sanitizeMapId(scenarioId ?? options?.mapId ?? lobbyNextMap.mapId);
   const seed = lobbyNextMap.seed;
   // Otro mapa que el anunciado (el selector cambió y la sala aún no contestó): lo arma el inicio de la partida
@@ -4182,6 +4218,7 @@ if (window.__cocoro) {
   window.__cocoro.vehicleView = vehicleView;
   window.__cocoro.vehicleProxies = vehicleProxies;
   window.__cocoro.explosivesFx = explosivesFx;
+  window.__cocoro.testFieldPanel = testFieldPanel;
   // Gobernador de fotograma (depuración y tools/perf): escalones de GPU y CPU y objetivo
   Object.defineProperty(window.__cocoro, 'governor', { get: () => governor, configurable: true });
   Object.defineProperty(window.__cocoro, 'quality', { get: () => quality, configurable: true });

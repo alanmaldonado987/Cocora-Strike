@@ -241,7 +241,8 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
     installNodePatches(renderer);
     renderer.userData = { backend: renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGPURenderer/WebGL2' };
   } else {
-    renderer = new THREE.WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' });
+    // stencil: el contorno de los soldados solo se pinta fuera de su cuerpo (player/avatarOutline.js)
+    renderer = new THREE.WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance', stencil: true });
     renderer.userData = { backend: 'WebGL' };
   }
   // Sin reescalado (WebGPU) el pixelRatio del lienzo es la resolución interna: se acota a su presupuesto de píxeles

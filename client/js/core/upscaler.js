@@ -152,7 +152,8 @@ export class SceneUpscaler {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       generateMipmaps: false,
-      depthBuffer: true
+      depthBuffer: true,
+      stencilBuffer: true // contorno de los soldados: solo fuera de su cuerpo (player/avatarOutline.js)
     });
     this.material = new THREE.ShaderMaterial({
       uniforms: {

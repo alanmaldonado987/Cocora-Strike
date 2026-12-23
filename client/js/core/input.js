@@ -4,8 +4,9 @@
 // Los botones discretos (salto, agacharse, deslizarse, paracaídas) se encolan en `queuedButtonsMask` y se consumen
 // en el siguiente paso fijo de simulación (SIM_DT) para que cliente y servidor vean la misma secuencia.
 
-import { PLAYER_INPUT_BUTTONS, PLAYER_STATE, CAMERA_FEEL_CONFIG } from '/shared/mapData.js';
-import { getSettings, mapKey } from './settings.js';
+import { PLAYER_INPUT_BUTTONS, PLAYER_STATE, CAMERA_FEEL_CONFIG, WEAPONS } from '/shared/mapData.js';
+import { hasAltFire } from '/shared/fireModes.js';
+import { getSettings, mapKey, thirdPersonFov } from './settings.js';
 import { vehicleKeyAction } from '../player/vehicleDriving.js';
 import { isMobileMode } from './mobile.js';
 
@@ -58,7 +59,7 @@ export const inputMethods = {
       if (code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
       // Abatido (modo Equipos): solo arrastrarse, mirar, cambiar de cámara y marcar
-      if (this.downed && code !== 'KeyL') return;
+      if (this.downed && code !== 'KeyT') return;
 
       // Gestos (bailes): N abre el menú; con él abierto, 1..5 eligen y N / Escape lo cierran
       if (this.emoteMenuOpen && this.emoteMenuKey(code)) {
@@ -84,10 +85,10 @@ export const inputMethods = {
 
       // X: cuerpo a tierra (pulsar para tirarse / levantarse; corriendo hacia delante = plancha)
       if (code === 'KeyX') this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.PRONE;
-      // Alt: cubrirse tras un obstáculo bajo o recostarse en la pared (shared/physics/cover.js); pulsar entra y sale
+      // Alt: cambiar de mira (cubrirse se quitó: shared/physics/cover.js sigue, pero ninguna tecla lo pide)
       if (code === 'AltLeft') {
         e.preventDefault(); // sin el menú del navegador
-        if (!e.repeat) this.queuedButtonsMask |= PLAYER_INPUT_BUTTONS.COVER;
+        if (!e.repeat) this.cycleSight();
       }
       if (code === 'KeyC' || code === 'ControlLeft' || code === 'ControlRight') {
         if (code === 'KeyC') {
@@ -108,17 +109,18 @@ export const inputMethods = {
       }
 
       if (code === 'KeyR') this.tryReload();
-      if (code === 'KeyT' && !e.repeat) this.cycleSight();
       if (code === 'KeyU' && !e.repeat) this.toggleSuppressor();
+      if (code === 'KeyB' && !e.repeat && this.state !== PLAYER_STATE.VEHICLE) this.toggleShoulder(); // hombro de la cámara de tercera persona
       if (code === 'KeyZ' && !e.repeat) this.toggleScopeZoom(); // X es cuerpo a tierra
-      // Ranuras del personaje (shared/weaponGroups.js): 1 cuerpo a cuerpo, 2 una mano, 3 dos manos / pesada, 4 bombas
+      // Ranuras del personaje (shared/weaponGroups.js): 1 cuerpo a cuerpo, 2 secundaria, 3 y 4 las dos principales, 5 bombas
       if (code === 'Digit1' || code === 'Backquote' || code === 'Digit0') this.trySwitchWeapon('fists');
       if (code === 'Digit2') this.cycleWeaponGroup('oneHand');
-      if (code === 'Digit3') this.cycleWeaponGroup('twoHand');
-      if (code === 'Digit4') this.selectOrCycleThrowable();
+      if (code === 'Digit3') this.selectPrimarySlot(0);
+      if (code === 'Digit4') this.selectPrimarySlot(1);
+      if (code === 'Digit5') this.selectOrCycleThrowable();
 
-      // Marcar lo que hay en la mira (shared/pings.js); también con la rueda del ratón
-      if (code === 'KeyL' && !e.repeat) this.onPingRequest?.();
+      // Marcar lo que hay en la mira (shared/pings.js): T (dos veces seguidas, enemigo)
+      if (code === 'KeyT' && !e.repeat) this.onPingRequest?.();
       if (code === 'KeyE') this.onInteractRequest?.();
       if (code === 'KeyH') this.tryRequestHeal('medkit');
       if (code === 'KeyQ') this.tryRequestHeal('bandage');
@@ -200,7 +202,8 @@ export const inputMethods = {
   },
 
   /**
-   * Botón del ratón pulsado (o su equivalente táctil, core/touchControls.js): 0 disparar, 1 marcar, 2 apuntar. De
+   * Botón del ratón pulsado (o su equivalente táctil, core/touchControls.js): 0 disparar, 1 (rueda) cambiar el modo de
+   * apuntar en tercera persona, 2 apuntar. De
    * espectador cambia de jugador; con un dron o el menú de gestos abierto va a ellos.
    * @param {number} button
    */
@@ -213,7 +216,7 @@ export const inputMethods = {
       return;
     }
 
-    if (this.downed && button !== 1) return; // abatido: ni disparar ni apuntar
+    if (this.downed) return; // abatido: ni disparar ni apuntar
     if (this.droneControl?.onMouseDown(button)) return;
     if (this.emoteMenuOpen) {
       if (button === 0) this.emoteMenuClick();
@@ -221,14 +224,16 @@ export const inputMethods = {
       return;
     }
     if (button === 1) {
-      this.onPingRequest?.();
+      this.toggleTpAimMode?.();
       return;
     }
     if (button === 0) {
       this.mouseDownLeft = true;
       this.pendingShotPress = true;
     } else if (button === 2) {
-      this.aimingZoom = true;
+      // La pistola rápida no apunta: el clic derecho suelta su disparo en triángulo (shared/fireModes.js)
+      if (hasAltFire(WEAPONS[this.equipped])) this.pendingAltShot = true;
+      else this.aimingZoom = true;
     }
   },
 
@@ -259,7 +264,7 @@ export const inputMethods = {
     // vista lo mismo EN PANTALLA que sin zoom, sin sentirse "resbaloso"; más el multiplicador de apuntado de Ajustes
     let sens = radPerPx ?? 0.0022 * prefs.sensitivity;
     if (this.aimingZoom) {
-      const hipFov = (this.viewMode === 'first' ? CAMERA_FEEL_CONFIG.baseFirstFov : CAMERA_FEEL_CONFIG.baseThirdFov) + prefs.fov;
+      const hipFov = this.viewMode === 'first' ? CAMERA_FEEL_CONFIG.baseFirstFov + prefs.fov : thirdPersonFov(prefs.fov);
       const ratio = Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((hipFov * Math.PI) / 360);
       sens *= Math.min(1, Math.max(0.05, ratio)) * (adsMul ?? prefs.adsSensitivity);
     }
@@ -284,6 +289,7 @@ export const inputMethods = {
     }
     this.mouseDownLeft = false;
     this.pendingShotPress = false;
+    this.pendingAltShot = false;
     this.aimingZoom = false;
     this.queuedButtonsMask = 0;
     this.fireCadenceState.burstActive = false;

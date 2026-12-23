@@ -328,13 +328,13 @@ test('explosivos: anilla y cuchara de la granada, detonador propio (no la anilla
 // ==================== Revisión 1 ====================
 
 test('latencia: el eco del servidor de un disparo anterior NO corta la recarga que empezó después', () => {
-  const { engine, ctx } = engineWith(['shot_mortar_60mm_own', 'rl_mortar_round', 'rl_tube_load', 'launch_mortar', 'shot_assault_rifle_own', 'rl_ar_magout', 'rl_ar_magin', 'rl_ar_charge']);
-  // Mortero: el cliente dispara y enseguida empieza la recarga; el eco del disparo llega 80 ms después
-  engine.playReload('mortar_60mm', planReload('mortar_60mm', 0, 1));
+  const { engine, ctx } = engineWith(['shot_rocket_launcher_own', 'rl_tube_unlock', 'rl_tube_load', 'rl_tube_lock', 'launch_rocket', 'shot_assault_rifle_own', 'rl_ar_magout', 'rl_ar_magin', 'rl_ar_charge']);
+  // RPG-7: el cliente dispara y enseguida empieza la recarga; el eco del disparo llega 80 ms después
+  engine.playReload('rocket_launcher', planReload('rocket_launcher', 0, 1));
   const reload = ctx.made.sources.filter((s) => /^rl_/.test(s.buffer?.tag));
   assert.ok(reload.length >= 2);
   ctx.currentTime += 0.08;
-  engine.playShot('mortar_60mm', 0, null);
+  engine.playShot('rocket_launcher', 0, null);
   for (const s of reload) assert.equal(s.stoppedAt, undefined, 'el eco no la corta');
   // Automática que se queda sin balas: recarga automática y luego los ecos de la ráfaga
   engine.playReload('assault_rifle', planReload('assault_rifle', 0, 30));

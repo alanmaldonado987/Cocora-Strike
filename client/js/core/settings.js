@@ -19,9 +19,8 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'crouch', code: 'KeyC', label: 'Agacharse (nadando: mantener para bucear)' },
   { id: 'slide', code: 'ControlLeft', label: 'Deslizarse' },
   { id: 'prone', code: 'KeyX', label: 'Cuerpo a tierra' },
-  { id: 'cover', code: 'AltLeft', label: 'Cubrirse / recostarse en la pared' },
   { id: 'interact', code: 'KeyE', label: 'Recoger / puertas / vehículos' },
-  { id: 'seat', code: 'KeyB', label: 'Cambiar de asiento' },
+  { id: 'seat', code: 'KeyO', label: 'Cambiar de asiento' },
   { id: 'reload', code: 'KeyR', label: 'Recargar' },
   { id: 'dropWeapon', code: 'KeyY', label: 'Soltar arma' },
   { id: 'medkit', code: 'KeyH', label: 'Botiquín' },
@@ -29,27 +28,33 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'grenade', code: 'KeyG', label: 'Granada' },
   { id: 'parachute', code: 'KeyF', label: 'Paracaídas' },
   { id: 'camera', code: 'KeyV', label: 'Cámara 1ra / 3ra' },
-  { id: 'sight', code: 'KeyT', label: 'Cambiar mira' },
+  { id: 'shoulder', code: 'KeyB', label: 'Cambiar de hombro (3ra persona)' },
+  { id: 'sight', code: 'AltLeft', label: 'Cambiar mira' },
   { id: 'suppressor', code: 'KeyU', label: 'Poner / quitar silenciador' },
   { id: 'zoom', code: 'KeyZ', label: 'Zoom del francotirador' },
   { id: 'mute', code: 'KeyM', label: 'Silenciar' },
   { id: 'droneAtlas', code: 'KeyJ', label: 'Dron Atlas X1 (lanzar / cámara)' },
   { id: 'droneHalcon', code: 'KeyK', label: 'Halcón MQ-X (lanzar / cámara)' },
   { id: 'emote', code: 'KeyN', label: 'Gestos y bailes' },
-  { id: 'ping', code: 'KeyL', label: 'Marcar (o rueda del ratón)' },
+  { id: 'ping', code: 'KeyT', label: 'Marcar (dos veces seguidas: enemigo)' },
   { id: 'console', code: 'F2', label: 'Consola de comandos' }
 ]);
 
 /**
  * Campo de visión (grados, en vertical) que se puede elegir en primera persona. Se guarda como diferencia con el de
- * fábrica (`fov`, 0 = el de siempre) y la tercera persona se mueve lo mismo.
+ * fábrica (`fov`, 0 = el de siempre). La tercera persona se mueve solo una parte (THIRD_FOV_SHARE): con el campo
+ * alto la cámara del hombro se veía muy lejos.
  */
 export const FOV_FIRST_MIN = 60;
 export const FOV_FIRST_MAX = 110;
 export const FOV_OFFSET_MIN = FOV_FIRST_MIN - CAMERA_FEEL_CONFIG.baseFirstFov;
 export const FOV_OFFSET_MAX = FOV_FIRST_MAX - CAMERA_FEEL_CONFIG.baseFirstFov;
+/** Parte del ajuste que se aplica a la tercera persona (de 70° va de ~63° a ~83°, en vez de 52° a 102°). */
+export const THIRD_FOV_SHARE = 0.4;
+/** Campo de visión de la tercera persona (grados) con un ajuste `offset`. */
+export const thirdPersonFov = (offset = 0) => CAMERA_FEEL_CONFIG.baseThirdFov + offset * THIRD_FOV_SHARE;
 /** Grados reales de cada cámara con un ajuste `offset`. */
-export const fovDegrees = (offset = 0) => ({ first: CAMERA_FEEL_CONFIG.baseFirstFov + offset, third: CAMERA_FEEL_CONFIG.baseThirdFov + offset });
+export const fovDegrees = (offset = 0) => ({ first: CAMERA_FEEL_CONFIG.baseFirstFov + offset, third: Math.round(thirdPersonFov(offset)) });
 
 export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 1, // multiplicador de la velocidad del ratón
@@ -61,6 +66,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Inclinación de la cámara y del arma al moverse de lado
   cameraTilt: true,
   viewmodelSize: 0.85, // tamaño del arma y los brazos en pantalla (player/gameFeel.js VIEWMODEL_SIZE)
+  shoulderLeft: false, // cámara de tercera persona sobre el hombro izquierdo (tecla B, player/camera.js)
+  // Apuntar en tercera persona (clic de la rueda lo alterna): 'sight' = por la mira, en primera persona; 'zoom' = se
+  // queda detrás del hombro y la cámara se acerca (player/controller.js isTpAimThroughSight)
+  tpAimMode: 'sight',
+  outlines: true, // contorno delgado de los demás soldados (player/avatarOutline.js)
+  outlineEnemyColor: '#ff3b30',
+  outlineAllyColor: '#38bdf8',
   volMaster: 1,
   volMusic: 0.5, // la música a tope tapaba los disparos y los pasos
   volSfx: 1,
@@ -92,6 +104,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 export const FPS_CAPS = Object.freeze([30, 45, 60, 90, 120, 144]);
 
 const clamp = (v, a, b, d) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+/** Color «#rrggbb» (el que da <input type="color">) o el de fábrica. */
+const hexColor = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
 
 /**
  * Tope de FPS de fábrica de este equipo: 30 en teléfonos y tabletas (calidad «movil», core/quality.js; un ritmo parejo
@@ -121,6 +135,11 @@ function sanitize(raw) {
     shakeIntensity: clamp(+s.shakeIntensity, 0, 1, 1),
     cameraTilt: s.cameraTilt !== false,
     viewmodelSize: clamp(+s.viewmodelSize, 0.7, 1.1, 0.85),
+    shoulderLeft: s.shoulderLeft === true,
+    tpAimMode: s.tpAimMode === 'zoom' ? 'zoom' : 'sight',
+    outlines: s.outlines !== false,
+    outlineEnemyColor: hexColor(s.outlineEnemyColor, '#ff3b30'),
+    outlineAllyColor: hexColor(s.outlineAllyColor, '#38bdf8'),
     volMaster: clamp(+s.volMaster, 0, 1, 1),
     // Ajustes guardados antes de bajar la música por defecto (sin `v`): el 100 % era el valor de fábrica, no una
     // elección, así que pasa al 50 %

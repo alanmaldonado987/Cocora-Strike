@@ -22,7 +22,7 @@ export const FP_HIP_POSE = {
   // RPG-7 y Javelin: a la derecha y bajos (el Javelin, con su unidad de mira, más aún) para no tapar el centro
   rocket_launcher: { pos: [0.27, -0.22, -0.24], rot: [0, 0.18, -0.08] },
   javelin: { pos: [0.32, -0.26, -0.3], rot: [0, 0.15, -0.1] },
-  // Armas emplazadas (ametralladora .50, mortero, tatuco): la postura anterior; no se ajustaron en esta tarea
+  // Arma emplazada (ametralladora .50): la postura anterior; no se ajustó en esta tarea
   legacy: { pos: [0.15, -0.19, -0.34], rot: [0, -0.035, 0] },
   // Arma blanca y explosivo: su posición la fija viewmodel.js (pos null); solo el leve giro de siempre
   fists: { pos: null, rot: [0, -0.035, 0] },
@@ -30,10 +30,10 @@ export const FP_HIP_POSE = {
 };
 
 /** Armas con la postura de cadera anterior a la de los shooters modernos (sin capturas que la justifiquen). */
-const LEGACY_IDS = new Set(['hmg_m2', 'mortar_60mm', 'tatuco']);
+const LEGACY_IDS = new Set(['hmg_m2']);
 
 /** Armas cortas: comparten la postura de la pistola. */
-const HANDGUN_IDS = new Set(['pistol', 'revolver']);
+const HANDGUN_IDS = new Set(['pistol', 'revolver', 'sawed_off', 'burst_pistol', 'rapid_pistol']);
 
 /**
  * Postura de cadera del arma: la propia si la tiene; si no, la de su clase (corta, emplazada o larga).

@@ -4,7 +4,7 @@
 // siempre. Solo mira el objeto que el HUD ya tiene elegido (no recorre el botín). Lógica pura: test/autoPickup.test.js.
 
 import { LOOT_TYPES } from '../../../shared/config.js';
-import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS, weaponGroupOf } from '../../../shared/weaponGroups.js';
+import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS, PRIMARY_SLOT_COUNT, weaponGroupOf } from '../../../shared/weaponGroups.js';
 import { bestSight, compatibleSights, sightIdFromLootType } from '../../../shared/sights.js';
 import { canSuppress } from '../../../shared/suppressor.js';
 
@@ -25,7 +25,8 @@ export function fillsEmptySlot(item, who) {
   const has = (/** @type {string} */ w) => Boolean(who.weapons?.[w]?.unlocked);
   const group = weaponGroupOf(type);
   if (group === 'oneHand') return !ONE_HAND_WEAPON_IDS.some(has);
-  if (group === 'twoHand') return !TWO_HAND_WEAPON_IDS.some(has);
+  // Principales: mientras quede una de las dos ranuras libre (y no sea una que ya se lleva)
+  if (group === 'twoHand') return !has(type) && TWO_HAND_WEAPON_IDS.filter(has).length < PRIMARY_SLOT_COUNT;
   const sight = sightIdFromLootType(type);
   if (sight) return !who.sights?.[sight] && FIREARMS.some((w) => has(w) && compatibleSights(w).includes(sight) && bestSight(w, who.sights) === 'iron');
   if (type === 'suppressor') return !who.suppressorOwned && FIREARMS.some((w) => has(w) && canSuppress(w));

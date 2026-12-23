@@ -34,6 +34,7 @@ const AUTO_LOOT_RADIUS2 = (Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) =>
 const TICK_EARLY_TOLERANCE_MS = 4;
 const MAX_CATCHUP_TICKS = 4;
 import { WorldTickEncoder, PLAYER_PRIVATE_FIELDS } from '../shared/snapshotCodec.js';
+import { syncPrimaries } from '../shared/weaponGroups.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
 import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loadout.js';
 
@@ -71,6 +72,8 @@ import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
 import { resurgenceMethods } from './room/resurgence.js';
 import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
+import { gunGameMethods } from './room/gunGame.js';
+import { DEFAULT_GUN_GAME_CONFIG } from '../shared/gunGameMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
@@ -114,6 +117,8 @@ export class GameRoom {
     this.teamConfig = { ...DEFAULT_TEAM_CONFIG };
     // Modo Resurgimiento: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'resurgence')
     this.resurgenceConfig = { ...DEFAULT_RESURGENCE_CONFIG };
+    // Modo Carrera de armas: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'gungame')
+    this.gunGameConfig = { ...DEFAULT_GUN_GAME_CONFIG };
     this.teamMatch = null;
 
     this.players = new Map();
@@ -306,6 +311,7 @@ export class GameRoom {
       alertedUntil: 0,
       equipped: 'fists',
       weapons: this.createFreshWeaponsMap(),
+      primaries: [null, null], // armas principales por tecla (3 y 4), en orden de recogida (syncPrimaries)
       reserveAmmo: 24,
       medkits: 0,
       bandages: 0,
@@ -375,7 +381,7 @@ export class GameRoom {
     const holdForMap = this.mapLoadHolding(now);
 
     // (el reloj de Resurgimiento tampoco corre)
-    if (holdForMap && this.teamMatch?.kind === 'resurgence') this.teamMatch.roundEndsAt += TICK_DT * 1000;
+    if (holdForMap && (this.teamMatch?.kind === 'resurgence' || this.teamMatch?.kind === 'gungame')) this.teamMatch.roundEndsAt += TICK_DT * 1000;
 
     if (this.plane && this.plane.active && !holdForMap) {
       this.plane.elapsed += TICK_DT;
@@ -591,6 +597,7 @@ export class GameRoom {
 
   /** Lo privado de un jugador (shared/snapshotCodec.js PLAYER_PRIVATE_FIELDS). */
   selfStateOf(p) {
+    syncPrimaries(p); // armas principales en orden de recogida (teclas 3 y 4; shared/weaponGroups.js)
     const out = {};
     for (const k of PLAYER_PRIVATE_FIELDS) out[k] = p[k] ?? {}; // sin explosivos o sin accesorios: vacío
     return out;
@@ -703,6 +710,7 @@ Object.assign(
   dummiesMethods,
   teamsMethods,
   resurgenceMethods,
+  gunGameMethods,
   vehiclesMethods,
   pingsMethods,
   testFieldMethods

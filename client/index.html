@@ -270,6 +270,7 @@
       <button id="btn-start-practice" type="button" title="Partida libre de práctica"></button>
       <button id="btn-start-teams" type="button" title="Partida por equipos"></button>
       <button id="btn-start-resurgence" type="button" title="Partida de Resurgimiento"></button>
+      <button id="btn-start-gungame" type="button" title="Partida de Carrera de armas"></button>
     </div>
 
     <!-- ===== Paneles ===== -->
@@ -301,6 +302,15 @@
               <span class="lb-mode-tag">Escuadras · reaparición</span>
               <span class="lb-mode-title">RESURGIMIENTO</span>
               <span class="lb-mode-sub">Reaparece hasta que acabe el tiempo. Gana la escuadra con más bajas.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+          <button class="lb-mode" type="button" data-mode="gungame">
+            <span class="lb-mode-art" data-art="gungame"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 30h22l4-6h10v6h-6l-2 4H17l-2 8H8l2-8H6z"/><path d="M10 14h8M22 14h8M34 14h8"/><path d="M38 10l4 4-4 4"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">Todos contra todos · reaparición</span>
+              <span class="lb-mode-title">CARRERA DE ARMAS</span>
+              <span class="lb-mode-sub">Cada baja te da el arma siguiente. Gana la primera baja con el machete.</span>
               <span class="lb-mode-state"></span>
             </span>
           </button>
@@ -389,6 +399,14 @@
       </div>
     </div>
 
+    <div id="lb-drawer-gungame" class="lb-drawer hidden" role="dialog" aria-label="Modo Carrera de armas">
+      <div class="lb-drawer-box tm-box">
+        <div class="lb-drawer-head"><h2>Carrera de armas</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <!-- Lo arma client/js/ui/teamLobby.js (modo 'gungame'): escenario y opciones, sin bandos -->
+        <div id="gg-root"></div>
+      </div>
+    </div>
+
     <div id="lb-drawer-controls" class="lb-drawer hidden" role="dialog" aria-label="Controles">
       <div class="lb-drawer-box">
         <div class="lb-drawer-head"><h2>Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
@@ -396,24 +414,28 @@
           <div><kbd data-keys="move">WASD</kbd> Moverse</div>
           <div><kbd data-keys="forward+jump">W+Espacio</kbd> Parkour / Saltar</div>
           <div><kbd data-keys="interact">E</kbd> Recoger · Puertas · Subir/bajar de vehículos · Revivir (mantén, en Equipos)</div>
-          <div><kbd data-keys="seat">B</kbd> Cambiar de asiento (en un vehículo)</div>
+          <div><kbd data-keys="seat">O</kbd> Cambiar de asiento (en un vehículo)</div>
           <div><kbd data-keys="sprint">Shift</kbd> Sprint</div>
           <div><kbd data-keys="crouch">C</kbd> Sigilo Arbusto</div>
           <div><kbd data-keys="prone">X</kbd> Cuerpo a tierra</div>
           <div><kbd data-keys="sprint+forward+crouch">Shift+W+C</kbd> Derrape</div>
           <div><kbd>Clic Izq</kbd> Disparar</div>
           <div><kbd>Clic Der</kbd> Mira / Zoom</div>
-          <div><kbd>1</kbd> Machete · <kbd>2</kbd> Una mano · <kbd>3</kbd> Dos manos / pesada</div>
-          <div><kbd>4</kbd> Explosivos (otra vez: el siguiente tipo)</div>
+          <div><kbd>Rueda (clic)</kbd> 3ra persona: apuntar por la mira o con zoom de cámara</div>
+          <div><kbd data-keys="ping">T</kbd> Marcar (dos veces seguidas: enemigo)</div>
+          <div><kbd data-keys="sight">Alt</kbd> Cambiar mira</div>
+          <div><kbd>1</kbd> Machete · <kbd>2</kbd> Secundaria · <kbd>3</kbd> y <kbd>4</kbd> Principales</div>
+          <div><kbd>5</kbd> Explosivos (otra vez: el siguiente tipo)</div>
           <div><kbd data-keys="reload">R</kbd> Recargar</div>
           <div><kbd data-keys="dropWeapon">Y</kbd> Soltar arma</div>
           <div><kbd data-keys="medkit">H</kbd> Botiquín (2s)</div>
           <div><kbd data-keys="bandage">Q</kbd> Venda (2s)</div>
           <div><kbd data-keys="grenade">G</kbd> Granada (mantén para cocinar)</div>
           <div><kbd data-keys="camera">V</kbd> Cámara 1ra/3ra</div>
+          <div><kbd data-keys="shoulder">B</kbd> Cambiar de hombro (3ra persona)</div>
           <div><kbd data-keys="mute">M</kbd> Silenciar</div>
           <div><kbd>Tab</kbd> Tabla de la partida (mantén)</div>
-          <div><kbd>B</kbd> Elegir arma (solo práctica)</div>
+          <div><kbd>P</kbd> Elegir arma (solo práctica)</div>
         </div>
       </div>
     </div>
@@ -491,6 +513,8 @@
       <div id="hitmarker" class="hitmarker hidden"></div>
       <div id="ammo-prompt" class="ammo-prompt hidden"></div>
     </div>
+    <!-- Tercera persona: la bala chocaría antes de la cruz (player/tpAim.js); se pone donde chocaría -->
+    <div id="aim-block" class="aim-block hidden" aria-hidden="true"></div>
 
     <div id="floating-dmg-layer" class="floating-dmg-layer"></div>
 
@@ -525,8 +549,6 @@
       <div id="stealth-badge" class="stealth-badge hidden">
         OCULTO EN ARBUSTO · SIGILO
       </div>
-      <!-- Cobertura (shared/physics/cover.js): la tecla cuando hay un obstáculo o una pared al lado; cubierto, cómo asomarse -->
-      <div id="cover-prompt" class="cover-prompt hidden">[ALT] CUBRIRSE</div>
       <div id="drown-warning" class="drown-warning hidden">¡TE ESTÁS AHOGANDO! SUELTA C Y SACA LA CABEZA</div>
       <div class="hp-panel">
         <div id="breath-bar" class="breath-bar-bg hidden">
@@ -557,7 +579,7 @@
         <div class="consumables-row">
           <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)"><kbd data-keys="medkit">H</kbd> Botiquín <strong id="medkit-count">0</strong></span>
           <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)"><kbd data-keys="bandage">Q</kbd> Venda <strong id="bandage-count">1</strong></span>
-          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 4 para elegir · mantén G o el clic para cocinar y suelta para lanzar)"><kbd data-keys="grenade">G</kbd> Bomba <strong id="grenade-count">0</strong></span>
+          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 5 para elegir · mantén G o el clic para cocinar y suelta para lanzar)"><kbd data-keys="grenade">G</kbd> Bomba <strong id="grenade-count">0</strong></span>
         </div>
       </div>
     </div>
@@ -587,22 +609,26 @@
         </div>
       </div>
 
-      <!-- Ranuras del personaje (shared/weaponGroups.js): un arma de cada grupo y las bombas -->
+      <!-- Ranuras del personaje (shared/weaponGroups.js): machete, secundaria, dos principales y las bombas -->
       <div class="weapon-slots">
         <div id="slot-fists" class="w-slot active">
           <span class="slot-key">1</span>
           <span class="slot-name">Machete</span>
         </div>
-        <div id="slot-one-hand" class="w-slot locked" title="Una mano: pistola o revólver">
+        <div id="slot-one-hand" class="w-slot locked" title="Secundaria (una mano): pistola o revólver">
           <span class="slot-key">2</span>
-          <span class="slot-name">1 mano</span>
+          <span class="slot-name">Secundaria</span>
         </div>
-        <div id="slot-two-hand" class="w-slot locked" title="Dos manos / pesada: escopeta, subfusil, fusiles, francotirador y pesadas">
+        <div id="slot-two-hand" class="w-slot locked" title="Principal 1 (dos manos / pesada)">
           <span class="slot-key">3</span>
-          <span class="slot-name">2 manos</span>
+          <span class="slot-name">Principal</span>
+        </div>
+        <div id="slot-two-hand-b" class="w-slot locked" title="Principal 2 (dos manos / pesada)">
+          <span class="slot-key">4</span>
+          <span class="slot-name">Principal</span>
         </div>
         <div id="slot-throwable" class="w-slot locked" title="Bombas">
-          <span class="slot-key">4</span>
+          <span class="slot-key">5</span>
           <span class="slot-name">Bombas</span>
         </div>
       </div>

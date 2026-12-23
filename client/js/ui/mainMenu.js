@@ -10,9 +10,12 @@ const MODES = {
   br: { button: 'btnStartSolo', label: 'Battle Royale' },
   teams: { button: 'btnStartTeams', label: 'Equipos' },
   resurgence: { button: 'btnStartResurgence', label: 'Resurgimiento' },
+  gungame: { button: 'btnStartGunGame', label: 'Carrera de armas' },
   practice: { button: 'btnStartPractice', label: 'Práctica' }
 };
 const MODE_KEY = 'cocora.menuMode';
+/** Modos con su propio panel de opciones (se abre al elegirlos). */
+const CONFIG_DRAWER_MODES = new Set(['teams', 'resurgence', 'gungame']);
 
 /**
  * @param {{ ui: object, audio: object }} deps
@@ -30,6 +33,7 @@ export function createMainMenu({ ui, audio }) {
     room: $('lb-drawer-room'),
     teams: $('lb-drawer-teams'),
     resurgence: $('lb-drawer-resurgence'),
+    gungame: $('lb-drawer-gungame'),
     controls: $('lb-drawer-controls')
   };
   let mode = (() => {
@@ -59,8 +63,8 @@ export function createMainMenu({ ui, audio }) {
     const art = root.querySelector(`.lb-mode[data-mode="${mode}"] .lb-mode-art`);
     modeArt.dataset.art = mode;
     modeArt.innerHTML = art?.innerHTML || '';
-    modeConfig.classList.toggle('hidden', mode !== 'teams' && mode !== 'resurgence');
-    modeConfig.textContent = mode === 'resurgence' ? 'Configurar escuadras' : 'Configurar equipos';
+    modeConfig.classList.toggle('hidden', !CONFIG_DRAWER_MODES.has(mode));
+    modeConfig.textContent = mode === 'resurgence' ? 'Configurar escuadras' : mode === 'gungame' ? 'Configurar partida' : 'Configurar equipos';
     syncPlayState();
   }
 
@@ -76,7 +80,7 @@ export function createMainMenu({ ui, audio }) {
       audio.init();
       audio.playSelect?.();
       selectMode(b.dataset.mode);
-      if (b.dataset.mode === 'teams' || b.dataset.mode === 'resurgence') openDrawer(b.dataset.mode);
+      if (CONFIG_DRAWER_MODES.has(b.dataset.mode)) openDrawer(b.dataset.mode);
       else closeDrawers();
     });
   }
@@ -85,7 +89,7 @@ export function createMainMenu({ ui, audio }) {
     audio.playSelect?.();
     openDrawer('mode');
   });
-  modeConfig.addEventListener('click', () => openDrawer(mode === 'resurgence' ? 'resurgence' : 'teams'));
+  modeConfig.addEventListener('click', () => openDrawer(CONFIG_DRAWER_MODES.has(mode) ? mode : 'teams'));
   playBtn.addEventListener('click', () => {
     audio.init();
     const action = ui[MODES[mode].button];
@@ -93,7 +97,7 @@ export function createMainMenu({ ui, audio }) {
   });
   // lobby.js cambia `disabled` de las acciones al saber quién es el anfitrión: se copia al botón JUGAR
   const observer = new MutationObserver(syncPlayState);
-  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams', 'btnStartResurgence']) {
+  for (const key of ['btnStartSolo', 'btnStartMatch', 'btnStartPractice', 'btnStartTeams', 'btnStartResurgence', 'btnStartGunGame']) {
     if (ui[key]) observer.observe(ui[key], { attributes: true, attributeFilter: ['disabled', 'title'] });
   }
 

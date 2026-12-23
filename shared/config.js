@@ -43,7 +43,7 @@ export const MOVE_MODE = Object.freeze({
   SEATED: 'seated',
   WALK_CABIN: 'walk_cabin',
   RAMP_JUMP: 'ramp_jump',
-  DEPLOYED: 'deployed', // arrodillado junto a un arma emplazada en el suelo (mortero, tatuco)
+  DEPLOYED: 'deployed', // arrodillado junto a un arma emplazada en el suelo (la M2 sobre su trípode)
   REVIVING: 'reviving', // modo Equipos: arrodillado junto al cuerpo de un aliado, reviviéndolo (solo animación)
   PRONE_IDLE: 'prone_idle', // cuerpo a tierra, quieto
   PRONE_CRAWL: 'prone_crawl', // cuerpo a tierra, arrastrándose
@@ -59,9 +59,8 @@ export const isProneMoveMode = (m) => m === MOVE_MODE.PRONE_IDLE || m === MOVE_M
 
 /**
  * Armas que se emplazan en el suelo (WEAPONS[id].deploy): con el arma en mano, mantener el clic derecho arrodilla al
- * jugador y planta el arma (setupSec, quieto) y solo entonces puede disparar. 'mortar': apunta a un punto del terreno
- * y dropSec es lo que tarda la granada desde que la suelta en la boca hasta que sale. 'tripod': ametralladora sobre
- * su trípode, tiro directo hacia donde mira.
+ * jugador y planta el arma (setupSec, quieto) y solo entonces puede disparar. 'tripod': ametralladora sobre su
+ * trípode, tiro directo hacia donde mira. (Los morteros, que usaban 'mortar' y dropSec, se quitaron del juego.)
  */
 export const DEPLOY_CONFIG = Object.freeze({
   setupSec: 1.1,
@@ -77,8 +76,6 @@ export const DEPLOY_CONFIG = Object.freeze({
  * lanzamiento suave (~4 m) y antes de su alcance mínimo de fijado.
  */
 export const ARMING_CONFIG = Object.freeze({
-  mortar: Object.freeze({ armM: 4.5 }),
-  tatuco: Object.freeze({ armM: 4 }),
   rocket: Object.freeze({ armM: 5 }),
   javelin: Object.freeze({ armM: 8 })
 });
@@ -185,13 +182,24 @@ export const BLOCK = {
   WATER: 5
 };
 
-// Arsenal táctico: 7 armas de fuego, 6 armas pesadas, la ranura de explosivos lanzables y el machete de respaldo inicial.
-// El personaje lleva una de cada grupo (shared/weaponGroups.js): tecla 1 machete, 2 una mano, 3 dos manos / pesada, 4 bombas.
-// El `slot` de cada arma es esa tecla (la barra del HUD; los bots cambian a la de ranura mayor al recoger).
-export const FIREARM_SLOTS = ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper'];
-export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'];
+// Arsenal táctico: 7 armas de fuego, 4 armas pesadas, la ranura de explosivos lanzables y el machete de respaldo inicial.
+// Ranuras (shared/weaponGroups.js): tecla 1 machete, 2 secundaria (una mano), 3 y 4 dos principales (dos manos / pesada), 5 bombas.
+// El `slot` de cada arma es la tecla de su grupo (las principales, 3; los bots cambian a la de ranura mayor al recoger).
+export const FIREARM_SLOTS = [
+  'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper',
+  // Armas nuevas (diciembre de 2026, modelos de Meshy): recortada, pistolas de ráfagas y rápida, fusil de ráfagas,
+  // fusil de infantería, escopeta de tambor y francotirador pesado
+  'sawed_off', 'burst_pistol', 'rapid_pistol', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper'
+];
+export const HEAVY_WEAPON_IDS = ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin'];
 export const THROWABLE_WEAPON_ID = 'throwable';
 export const WEAPON_SLOTS = [...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS, THROWABLE_WEAPON_ID];
+/**
+ * Armas definidas (WEAPONS, con sus mecánicas) que todavía no tienen modelo 3D: no están en WEAPON_SLOTS, así que nadie
+ * las recoge, las recibe ni las ve. Para activar una: su modelo y animaciones en el cliente y moverla a FIREARM_SLOTS.
+ * (Vacía: las siete de diciembre de 2026 ya tienen modelo.)
+ */
+export const WEAPONS_AWAITING_MODEL = Object.freeze([]);
 
 export const WEAPONS = {
   fists: {
@@ -307,8 +315,8 @@ export const WEAPONS = {
     name: 'Fusil AK-47',
     magSize: 30,
     startAmmo: 60,
-    fireRateMs: 135,
-    damage: 22,
+    fireRateMs: 150,
+    damage: 24,
     headshotMult: 1.55,
     reloadMs: 1720,
     range: 250,
@@ -325,9 +333,9 @@ export const WEAPONS = {
     name: 'Francotirador AWM .338',
     magSize: 5,
     startAmmo: 15,
-    fireRateMs: 1150,
-    damage: 76,
-    headshotMult: 2.0, // 152 daño crítico en la cabeza
+    fireRateMs: 900,
+    damage: 68,
+    headshotMult: 2.0, // 136 daño crítico en la cabeza
     reloadMs: 2250,
     range: 540,
     spread: 0.0015,
@@ -338,7 +346,148 @@ export const WEAPONS = {
     auto: false
   },
 
-  // ---- Armas pesadas (tecla 3, con las de dos manos). Las ametralladoras disparan como las demás; las de `projectile` lanzan un
+  // ---- Armas nuevas (diciembre de 2026, modelos de Meshy). Mecánicas en shared/fireModes.js.
+  // Secundaria (una mano): escopeta de dos cañones recortados, para pegarse al enemigo; abre mucho
+  sawed_off: {
+    id: 'sawed_off',
+    slot: 2,
+    name: 'Escopeta recortada',
+    magSize: 2,
+    startAmmo: 12,
+    fireRateMs: 260,
+    damage: 10, // 10 perdigones x 10 = hasta 100 a quemarropa; a 10 m ya casi no sirve
+    headshotMult: 1.25,
+    reloadMs: 1700,
+    range: 24,
+    spread: 0.16,
+    pellets: 10,
+    recoil: 0.05,
+    adsFov: 62,
+    moveSpeedMult: 1.02,
+    auto: false
+  },
+  // Secundaria: tres balas por clic, con poca pausa entre ráfagas
+  burst_pistol: {
+    id: 'burst_pistol',
+    slot: 2,
+    name: 'Pistola de ráfagas',
+    magSize: 18,
+    startAmmo: 36,
+    burst: 3,
+    burstIntervalMs: 60,
+    fireRateMs: 300, // pausa tras la última bala de la ráfaga
+    damage: 17, // antes 19 (las armas de ráfagas pegaban demasiado)
+    headshotMult: 1.55,
+    reloadMs: 1150,
+    range: 100,
+    spread: 0.012,
+    pellets: 1,
+    recoil: 0.013,
+    adsFov: 58,
+    moveSpeedMult: 1.02,
+    auto: false
+  },
+  // Secundaria: poco daño y algo menos de cadencia que la Makarov (210 ms); el clic derecho no apunta: dispara tres balas
+  // en triángulo (corta distancia)
+  rapid_pistol: {
+    id: 'rapid_pistol',
+    slot: 2,
+    name: 'Pistola rápida',
+    magSize: 21,
+    startAmmo: 42,
+    fireRateMs: 240, // antes 115
+    damage: 13,
+    headshotMult: 1.4,
+    reloadMs: 1100,
+    range: 70,
+    spread: 0.02,
+    pellets: 1,
+    recoil: 0.011,
+    adsFov: 62,
+    moveSpeedMult: 1.04,
+    auto: true,
+    altFire: Object.freeze({ kind: 'triangle', pellets: 3, spreadRad: 0.045, fireRateMs: 520 }) // antes 420
+  },
+  // Principal: fusil de ráfagas de cuatro balas
+  burst_rifle: {
+    id: 'burst_rifle',
+    slot: 3,
+    name: 'Fusil de ráfagas',
+    magSize: 32,
+    startAmmo: 64,
+    burst: 4,
+    burstIntervalMs: 65,
+    fireRateMs: 360,
+    damage: 17, // antes 19
+    headshotMult: 1.6,
+    reloadMs: 1650,
+    range: 270,
+    spread: 0.008,
+    pellets: 1,
+    recoil: 0.013,
+    adsFov: 46,
+    moveSpeedMult: 0.97,
+    auto: false
+  },
+  // Principal: fusil de infantería semiautomático, lento y de mucho daño por bala
+  battle_rifle: {
+    id: 'battle_rifle',
+    slot: 3,
+    name: 'Fusil de infantería',
+    magSize: 20,
+    startAmmo: 40,
+    fireRateMs: 290,
+    damage: 40,
+    headshotMult: 1.7,
+    reloadMs: 1950,
+    range: 330,
+    spread: 0.006,
+    pellets: 1,
+    recoil: 0.03,
+    adsFov: 40,
+    moveSpeedMult: 0.95,
+    auto: false
+  },
+  // Principal: escopeta automática de tambor: más cadencia, menos daño por perdigón
+  drum_shotgun: {
+    id: 'drum_shotgun',
+    slot: 3,
+    name: 'Escopeta automática de tambor',
+    magSize: 12,
+    startAmmo: 24,
+    fireRateMs: 250,
+    damage: 8, // 8 perdigones x 8 = hasta 64 por disparo, unos 4 disparos por segundo
+    headshotMult: 1.3,
+    reloadMs: 2700, // se cambia el tambor entero
+    range: 36,
+    spread: 0.085,
+    pellets: 8,
+    recoil: 0.032,
+    adsFov: 60,
+    moveSpeedMult: 0.95,
+    auto: true
+  },
+  // Principal: francotirador antimaterial: tumba de un tiro al cuerpo sin blindaje, muy lento y de 3 balas
+  heavy_sniper: {
+    id: 'heavy_sniper',
+    slot: 3,
+    name: 'Francotirador antimaterial .50',
+    magSize: 3,
+    startAmmo: 9,
+    fireRateMs: 1900,
+    damage: 115,
+    headshotMult: 1.6,
+    reloadMs: 3300,
+    range: 620,
+    spread: 0.0015,
+    pellets: 1,
+    recoil: 0.1,
+    adsFov: 18,
+    moveSpeedMult: 0.86,
+    auto: false
+  },
+
+  // ---- Armas pesadas (teclas 3 y 4, con las de dos manos). Las ametralladoras disparan como las demás; las de `projectile` lanzan un
   // proyectil que explota (ver EXPLOSIVES). `ownReserve`: su munición no sale de la reserva común sino de la propia.
   lmg_m60: {
     id: 'lmg_m60',
@@ -421,56 +570,12 @@ export const WEAPONS = {
     moveSpeedMult: 0.8,
     auto: false
   },
-  mortar_60mm: {
-    id: 'mortar_60mm',
-    slot: 3,
-    name: 'Mortero 60 mm',
-    magSize: 1,
-    startAmmo: 4,
-    ownReserve: true,
-    projectile: 'mortar',
-    deploy: 'mortar', // tiro parabólico a un punto del terreno
-    minRange: 15,
-    fireRateMs: 1500,
-    damage: 0,
-    headshotMult: 1,
-    reloadMs: 2400,
-    range: 170,
-    spread: 0,
-    pellets: 1,
-    recoil: 0.07,
-    adsFov: 56,
-    moveSpeedMult: 0.8,
-    auto: false
-  },
-  tatuco: {
-    id: 'tatuco',
-    slot: 3,
-    name: 'Tatuco (mortero artesanal)',
-    magSize: 1,
-    startAmmo: 3,
-    ownReserve: true,
-    projectile: 'tatuco',
-    deploy: 'mortar',
-    minRange: 10,
-    fireRateMs: 1600,
-    damage: 0,
-    headshotMult: 1,
-    reloadMs: 2800,
-    range: 130,
-    spread: 0,
-    pellets: 1,
-    recoil: 0.07,
-    adsFov: 58,
-    moveSpeedMult: 0.85,
-    auto: false
-  },
 
-  // ---- Explosivos lanzables (tecla 4). Una sola ranura: el tipo en mano es la "apariencia" elegida de la ranura
+  // ---- Explosivos lanzables (tecla 5). Una sola ranura: el tipo en mano es la "apariencia" elegida de la ranura
   // (weaponSkins.throwable) y la cantidad de cada tipo vive en el inventario `throwables` del jugador.
   throwable: {
     id: 'throwable',
-    slot: 4,
+    slot: 5,
     name: 'Explosivo lanzable',
     magSize: 0,
     throwable: true,
@@ -497,11 +602,19 @@ export const WEAPONS = {
 //   revólver .357     36    430 ms     3     860 ms      1.85x = 66 (2)
 //   subfusil MP5      15     75 ms     7     450 ms      1.45x = 21 (5)
 //   M4A1 (asalto)     17    100 ms     6     500 ms      1.6x = 27  (4)
-//   AK-47 (fusil)     22    135 ms     5     540 ms      1.55x = 34 (3)  pega más fuerte y es más lento
+//   AK-47 (fusil)     24    150 ms     5     600 ms      1.55x = 37 (3)  pega más fuerte y es más lenta
 //   M249 (LMG)        15     92 ms     7     552 ms      1.5x = 22  (5)
 //   M2 .50 (HMG)      25    150 ms     4     450 ms      1.5x = 37  (3)  solo emplazada
-//   francotirador     76   1150 ms     2    1150 ms      2.0x = 152 (1)  cabeza = baja de un tiro
+//   francotirador     68    900 ms     2     900 ms      2.0x = 136 (1)  cabeza = baja de un tiro
 //   escopeta 12G   8 x 13    780 ms   1-2    0-780 ms     (104 a quemarropa; cae muy rápido con la distancia)
+//   -- armas nuevas (diciembre de 2026) --
+//   recortada     10 x 10    260 ms   1-2    0-260 ms     (100 a quemarropa, 2 cartuchos; inútil pasados ~10 m)
+//   pist. ráfagas     17    3 balas / 60 ms, 300 ms entre ráfagas: 6 balas = 2 ráfagas, ~420 ms   1.55x = 26 (4)
+//   pist. rápida      13    240 ms     8     1680 ms     clic derecho (520 ms): 3 balas en triángulo (39 si entran todas)
+//   fusil ráfagas     17    4 balas / 65 ms, 360 ms entre ráfagas: 6 balas = 2 ráfagas, ~555 ms   1.6x = 27 (4)
+//   fusil infantería  40    290 ms     3     580 ms      1.7x = 68  (2)  semiautomático
+//   escopeta tambor 8 x 8    250 ms   2-3   250-500 ms   (64 por disparo, automática)
+//   antimaterial     115   1900 ms     1       0 ms      1.6x = 184 (1)  3 balas por cargador
 //
 // muzzleVelocity (m/s) y bulletGravity (m/s²): la bala sigue una parábola (shared/ballistics.js). zeroRange es la
 // distancia a la que la mira "cruza" la trayectoria: más cerca la bala va casi recta, más lejos cae.
@@ -531,7 +644,14 @@ export const RECOIL_PATTERNS = {
   rifle: { vertical: 0.0175, horizontalBias: 0.5, horizontalRandom: 0.35, firstShotMult: 1.3, climb: 0.07, climbCap: 10, recovery: 0.9, maxPitch: 0.2, adsMult: 0.65, crouchMult: 0.82 },
   sniper: { vertical: 0.075, horizontalBias: 0.05, horizontalRandom: 0.1, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.7, maxPitch: 0.2, adsMult: 0.55, crouchMult: 0.8 },
   lmg_m60: { vertical: 0.0135, horizontalBias: 0.25, horizontalRandom: 0.5, firstShotMult: 1.1, climb: 0.1, climbCap: 14, recovery: 0.6, maxPitch: 0.24, adsMult: 0.7, crouchMult: 0.85 },
-  hmg_m2: { vertical: 0.024, horizontalBias: 0.15, horizontalRandom: 0.4, firstShotMult: 1.0, climb: 0.12, climbCap: 12, recovery: 0.55, maxPitch: 0.26, adsMult: 0.8, crouchMult: 1.0 }
+  hmg_m2: { vertical: 0.024, horizontalBias: 0.15, horizontalRandom: 0.4, firstShotMult: 1.0, climb: 0.12, climbCap: 12, recovery: 0.55, maxPitch: 0.26, adsMult: 0.8, crouchMult: 1.0 },
+  sawed_off: { vertical: 0.06, horizontalBias: 0, horizontalRandom: 0.25, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.9, maxPitch: 0.16, adsMult: 0.8, crouchMult: 0.85 },
+  burst_pistol: { vertical: 0.016, horizontalBias: 0.05, horizontalRandom: 0.35, firstShotMult: 1.0, climb: 0.04, climbCap: 3, recovery: 1.4, maxPitch: 0.12, adsMult: 0.7, crouchMult: 0.82 },
+  rapid_pistol: { vertical: 0.012, horizontalBias: 0, horizontalRandom: 0.9, firstShotMult: 1.0, climb: 0.02, climbCap: 8, recovery: 1.3, maxPitch: 0.1, adsMult: 0.7, crouchMult: 0.8 },
+  burst_rifle: { vertical: 0.0105, horizontalBias: 0.08, horizontalRandom: 0.35, firstShotMult: 1.1, climb: 0.05, climbCap: 4, recovery: 1.15, maxPitch: 0.14, adsMult: 0.6, crouchMult: 0.8 },
+  battle_rifle: { vertical: 0.03, horizontalBias: 0.1, horizontalRandom: 0.3, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.9, maxPitch: 0.18, adsMult: 0.65, crouchMult: 0.82 },
+  drum_shotgun: { vertical: 0.03, horizontalBias: 0.05, horizontalRandom: 0.4, firstShotMult: 1.0, climb: 0.03, climbCap: 6, recovery: 0.9, maxPitch: 0.18, adsMult: 0.75, crouchMult: 0.85 },
+  heavy_sniper: { vertical: 0.11, horizontalBias: 0.05, horizontalRandom: 0.1, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.6, maxPitch: 0.24, adsMult: 0.55, crouchMult: 0.8 }
 };
 
 const WEAPON_BALLISTICS = {
@@ -543,12 +663,19 @@ const WEAPON_BALLISTICS = {
   rifle: { muzzleVelocity: 715, bulletGravity: 9.81, zeroRange: 100, falloffStart: 55, falloffEnd: 190, minDamageMult: 0.75 },
   sniper: { muzzleVelocity: 900, bulletGravity: 9.81, zeroRange: 200, falloffStart: 0, falloffEnd: 540, minDamageMult: 1 },
   lmg_m60: { muzzleVelocity: 850, bulletGravity: 9.81, zeroRange: 120, falloffStart: 50, falloffEnd: 180, minDamageMult: 0.7 },
-  hmg_m2: { muzzleVelocity: 890, bulletGravity: 9.81, zeroRange: 150, falloffStart: 80, falloffEnd: 280, minDamageMult: 0.8 }
+  hmg_m2: { muzzleVelocity: 890, bulletGravity: 9.81, zeroRange: 150, falloffStart: 80, falloffEnd: 280, minDamageMult: 0.8 },
+  sawed_off: { muzzleVelocity: 380, bulletGravity: 9.81, zeroRange: 12, falloffStart: 4, falloffEnd: 16, minDamageMult: 0.15 },
+  burst_pistol: { muzzleVelocity: 370, bulletGravity: 9.81, zeroRange: 25, falloffStart: 22, falloffEnd: 65, minDamageMult: 0.65 },
+  rapid_pistol: { muzzleVelocity: 350, bulletGravity: 9.81, zeroRange: 20, falloffStart: 15, falloffEnd: 45, minDamageMult: 0.55 },
+  burst_rifle: { muzzleVelocity: 870, bulletGravity: 9.81, zeroRange: 100, falloffStart: 65, falloffEnd: 210, minDamageMult: 0.78 },
+  battle_rifle: { muzzleVelocity: 820, bulletGravity: 9.81, zeroRange: 150, falloffStart: 90, falloffEnd: 300, minDamageMult: 0.8 },
+  drum_shotgun: { muzzleVelocity: 390, bulletGravity: 9.81, zeroRange: 18, falloffStart: 7, falloffEnd: 26, minDamageMult: 0.25 },
+  heavy_sniper: { muzzleVelocity: 850, bulletGravity: 9.81, zeroRange: 250, falloffStart: 0, falloffEnd: 620, minDamageMult: 1 }
 };
 for (const [id, extra] of Object.entries(WEAPON_BALLISTICS)) Object.assign(WEAPONS[id], extra, { recoilPattern: RECOIL_PATTERNS[id] });
 
 // Comportamiento de cada explosivo. Las claves de los lanzables son los ids de variante de la ranura `throwable`
-// (shared/weaponVariants.js); `rocket`, `mortar` y `tatuco` son los proyectiles de las armas pesadas.
+// (shared/weaponVariants.js); `rocket` y `javelin` son los proyectiles de las armas pesadas.
 // kind: frag (explota y daña), stun (aturde), smoke (nube que tapa la visión), fire (fuego en el suelo),
 //       mine (se planta y explota al pasar alguien).
 export const EXPLOSIVE_GRAVITY = 16;
@@ -590,9 +717,7 @@ export const EXPLOSIVES = {
   // BT-500 «Trueno» (termobárica): arrasa el área (radio 16 m) y rompe todo lo que alcanza la onda
   uav_bt500: { kind: 'frag', fuseMs: 15000, radius: 16, damage: 260, vehicleDamage: 5200, speed: 45, impact: true, guided: true },
   // Misil del Javelin: guiado en ataque desde arriba (sube apexHeight sobre el blanco y cae en picada)
-  javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, vehicleDamage: 3000, speed: 44, impact: true, guided: true, apexHeight: 42 },
-  mortar: { kind: 'frag', fuseMs: 12000, radius: 7, damage: 115, impact: true, lob: true, launchAngleDeg: 62 },
-  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 }
+  javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, vehicleDamage: 3000, speed: 44, impact: true, guided: true, apexHeight: 42 }
 };
 
 export const LOOT_TYPES = {
@@ -607,8 +732,13 @@ export const LOOT_TYPES = {
   hmg_m2: { id: 'hmg_m2', label: 'Ametralladora M2 .50', color: '#64748b', pickupRadius: 2.0, autoPickup: false },
   rocket_launcher: { id: 'rocket_launcher', label: 'Lanzacohetes RPG-7', color: '#dc2626', pickupRadius: 1.9, autoPickup: false },
   javelin: { id: 'javelin', label: 'Lanzamisiles Javelin', color: '#b91c1c', pickupRadius: 1.9, autoPickup: false },
-  mortar_60mm: { id: 'mortar_60mm', label: 'Mortero 60 mm', color: '#78716c', pickupRadius: 1.9, autoPickup: false },
-  tatuco: { id: 'tatuco', label: 'Tatuco (mortero artesanal)', color: '#a16207', pickupRadius: 1.9, autoPickup: false },
+  sawed_off: { id: 'sawed_off', label: 'Escopeta recortada de doble cañón', color: '#c2410c', pickupRadius: 1.68, autoPickup: false },
+  burst_pistol: { id: 'burst_pistol', label: 'Pistola de ráfagas', color: '#0ea5e9', pickupRadius: 1.65, autoPickup: false },
+  rapid_pistol: { id: 'rapid_pistol', label: 'Pistola rápida', color: '#7dd3fc', pickupRadius: 1.65, autoPickup: false },
+  burst_rifle: { id: 'burst_rifle', label: 'Fusil de ráfagas bullpup', color: '#65a30d', pickupRadius: 1.75, autoPickup: false },
+  battle_rifle: { id: 'battle_rifle', label: 'Fusil de infantería 7.62', color: '#b45309', pickupRadius: 1.8, autoPickup: false },
+  drum_shotgun: { id: 'drum_shotgun', label: 'Escopeta automática de tambor', color: '#ea580c', pickupRadius: 1.8, autoPickup: false },
+  heavy_sniper: { id: 'heavy_sniper', label: 'Francotirador pesado .50', color: '#991b1b', pickupRadius: 1.9, autoPickup: false },
   // Explosivo lanzable y arma blanca: el modelo y el nombre concretos van en `variant` del objeto de botín
   throwable: { id: 'throwable', label: 'Explosivo', color: '#f97316', pickupRadius: 1.75, autoPickup: true },
   melee: { id: 'melee', label: 'Arma blanca', color: '#fde68a', pickupRadius: 1.65, autoPickup: false },

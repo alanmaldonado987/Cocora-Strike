@@ -36,18 +36,18 @@ import { ARMOR_MAX } from '/shared/armor.js';
 import { SHIELD_MAX } from '/shared/shield.js';
 import { createWeaponCard } from './weaponCard.js';
 import { lootItemLabel } from '../world/loot.js';
+
 import { shieldPoseFor } from '../player/shieldProp.js';
-import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
+import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS, primaryInSlot } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
-import { detectCover, createCoverHit } from '/shared/physics/cover.js';
-import { coverPromptText } from '../player/coverPose.js';
 import { ammoLevel, lowHealthAmount, heartbeatBpm } from '../player/gameFeel.js';
 
-/** Cobertura al alcance (shared/physics/cover.js), para el aviso de la tecla. */
-const hudCoverHit = createCoverHit();
 import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
+
+/** Punto del choque de la bala proyectado a la pantalla (aviso de disparo bloqueado). */
+const _aimBlockNdc = new THREE.Vector3();
 
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
@@ -65,8 +65,13 @@ export const WEAPON_SVG_PATHS = {
   hmg_m2: 'M10 13 L40 13 L40 10 L60 10 L60 13 L116 13 L116 18 L60 18 L60 24 L40 24 L40 20 L22 20 L22 27 L16 27 L16 20 L10 20 Z M44 24 L50 24 L56 35 L36 35 Z',
   rocket_launcher: 'M6 14 L114 14 L114 22 L6 22 Z M40 22 L48 22 L46 32 L40 32 Z M62 22 L70 22 L68 30 L62 30 Z M2 12 L8 12 L8 24 L2 24 Z',
   javelin: 'M4 15 L100 13 L112 11 L116 13 L116 23 L112 25 L100 23 L4 21 Z M58 6 L84 6 L84 13 L58 13 Z M66 23 L72 23 L72 31 L66 31 Z',
-  mortar_60mm: 'M30 30 L84 8 L90 13 L36 34 Z M40 30 L28 36 L64 36 Z M58 22 L60 36 L64 36 L62 20 Z',
-  tatuco: 'M8 16 L104 16 L112 18 L104 20 L8 20 Z M24 20 L32 20 L30 30 L24 30 Z M50 20 L56 20 L56 28 L50 28 Z',
+  sawed_off: 'M30 13 L104 13 L104 19 L92 19 L90 23 L62 23 L60 20 L46 21 L38 23 L26 36 L16 35 L22 24 L30 18 Z',
+  burst_pistol: 'M28 11 L92 11 L92 14 L100 14 L100 18 L92 18 L92 20 L84 20 L88 32 L82 32 L78 20 L54 20 L50 28 L52 38 L44 38 L42 28 L40 20 L28 20 Z',
+  rapid_pistol: 'M32 11 L88 11 L88 19 L56 19 L50 29 L48 38 L38 38 L40 29 L42 19 L32 19 Z',
+  burst_rifle: 'M8 14 L44 14 L50 8 L82 8 L90 14 L104 14 L104 12 L108 12 L108 16 L116 16 L116 19 L90 19 L86 23 L68 23 L66 34 L58 34 L60 23 L40 23 L44 36 L36 36 L30 24 L8 26 Z',
+  battle_rifle: 'M4 21 L24 17 L36 15 L82 14 L98 15 L116 15 L116 18 L80 18 L58 19 L52 22 L54 32 L46 32 L44 22 L34 22 L26 22 L6 27 Z',
+  drum_shotgun: 'M6 14 L30 14 L32 12 L46 12 L48 6 L66 6 L68 12 L112 12 L112 18 L84 18 L84 21 L66 21 L64 34 L48 34 L48 22 L42 22 L36 32 L30 32 L34 21 L22 20 L10 26 L6 26 Z',
+  heavy_sniper: 'M2 18 L30 16 L40 16 L42 10 L72 10 L74 15 L118 15 L118 19 L60 19 L52 22 L52 28 L44 28 L40 21 L34 22 L26 30 L20 30 L24 22 L4 25 Z',
   throwable: 'M52 12 L66 12 L66 8 L72 8 L76 12 L80 14 L72 16 C82 20 82 34 66 36 L54 36 C38 34 38 20 52 16 Z'
 };
 
@@ -218,9 +223,12 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
   /** Nombre corto de cada arma en la barra de ranuras (el modelo que se ve en la mano: shared/weaponVariants.js). */
   const SLOT_SHORT = {
     pistol: 'Makarov', revolver: '.357', shotgun: '870', smg: 'MP5', assault_rifle: 'M4A1', rifle: 'AK-47', sniper: 'AWM',
-    lmg_m60: 'M249', hmg_m2: 'M2 .50', rocket_launcher: 'RPG-7', javelin: 'Javelin', mortar_60mm: 'Mortero', tatuco: 'Tatuco'
+    lmg_m60: 'M249', hmg_m2: 'M2 .50', rocket_launcher: 'RPG-7', javelin: 'Javelin',
+    // Armas nuevas (diciembre de 2026)
+    sawed_off: 'Recortada', burst_pistol: 'Ráfagas', rapid_pistol: 'Rápida', burst_rifle: 'Fusil ráf.', battle_rifle: 'Infantería',
+    drum_shotgun: 'Tambor', heavy_sniper: '.50'
   };
-  const GROUP_EMPTY = { oneHand: '1 mano', twoHand: '2 manos' };
+  const GROUP_EMPTY = { oneHand: 'Secundaria', twoHand: 'Principal' };
 
   /** Ranura de un grupo: encendida si se lleva un arma de él, activa si es la de la mano, con el nombre del arma. */
   function updateGroupSlot(el, group, ids, owner, spec) {
@@ -231,6 +239,16 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     updateWeaponSlotIfChanged(hudCache, `slot_${group}`, el, Boolean(held), active);
     const name = el.querySelector('.slot-name');
     if (name) setTextIfChanged(hudCache, `slotName_${group}`, name, held ? SLOT_SHORT[held] || held : GROUP_EMPTY[group]);
+  }
+
+  /** Ranura de una de las dos armas principales (teclas 3 y 4); espectando solo se conoce la de la mano (en la 3). */
+  function updatePrimarySlot(el, index, owner, spec) {
+    if (!el) return;
+    const held = spec ? (index === 0 && TWO_HAND_WEAPON_IDS.includes(spec.equipped) ? spec.equipped : null) : primaryInSlot(localPlayer, index);
+    const active = Boolean(held) && owner.equipped === held;
+    updateWeaponSlotIfChanged(hudCache, `slot_primary${index}`, el, Boolean(held), active);
+    const name = el.querySelector('.slot-name');
+    if (name) setTextIfChanged(hudCache, `slotName_primary${index}`, name, held ? SLOT_SHORT[held] || held : GROUP_EMPTY.twoHand);
   }
 
   /** Partida de práctica: la zona no se cierra (el rótulo lo dice en vez de una cuenta atrás congelada). */
@@ -422,11 +440,6 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           (localPlayer.isCrouching || localPlayer.isSliding || localPlayer.isProne) &&
           currentMap.isConcealedInBush(localPlayer.x, localPlayer.z)
       );
-      // Cobertura al alcance: solo si no está ya cubierto (entonces el aviso dice cómo asomarse)
-      hudSensorState.coverNear =
-        currentMap && !(localPlayer.coverMode > 0) && localPlayer.onGround && !localPlayer.isSwimming && !localPlayer.isProne && !localPlayer.isSliding
-          ? detectCover(currentMap, localPlayer.x, localPlayer.y, localPlayer.z, localPlayer.yaw || 0, hudCoverHit).mode
-          : 0;
 
       if (ui.interactPrompt) {
         camera.getWorldDirection(hudLookDir);
@@ -468,12 +481,6 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     currentInteractable = hudSensorState.interactable;
-
-    if (ui.coverPrompt) {
-      const coverText = canSenseGround && !localPlayer.ridingAttraction ? coverPromptText(localPlayer, hudSensorState.coverNear || 0, K('cover')) : '';
-      if (coverText) setTextIfChanged(hudCache, 'coverText', ui.coverPrompt, coverText);
-      toggleClassIfChanged(hudCache, 'coverHidden', ui.coverPrompt, 'hidden', !coverText);
-    }
 
     if (ui.stealthBadge) {
       toggleClassIfChanged(hudCache, 'stealthHidden', ui.stealthBadge, 'hidden', !hudSensorState.concealed);
@@ -574,9 +581,10 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     updateSlotClass(ui.slotFists, 'fists', spec);
-    // Ranuras 2 (una mano) y 3 (dos manos / pesada): el arma que se lleva de ese grupo, con su nombre corto
+    // Ranura 2 (secundaria) y 3 y 4 (las dos principales): el arma que se lleva en cada una, con su nombre corto
     updateGroupSlot(ui.slotOneHand, 'oneHand', ONE_HAND_WEAPON_IDS, owner, spec);
-    updateGroupSlot(ui.slotTwoHand, 'twoHand', TWO_HAND_WEAPON_IDS, owner, spec);
+    updatePrimarySlot(ui.slotTwoHand, 0, owner, spec);
+    updatePrimarySlot(ui.slotTwoHandB, 1, owner, spec);
     updateSlotClass(ui.slotThrowable, 'throwable', spec);
 
     const isReloading = Boolean(localPlayer.reloading);
@@ -655,7 +663,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     let sightText = '';
     if (!spec) {
       const sightId = localPlayer.getActiveSightId();
-      if (wKey === 'sniper') {
+      if (wKey === 'sniper' || wKey === 'heavy_sniper') {
         sightText = `Zoom ${localPlayer.currentSniperZoom().label}${sightId === 'night' ? ' · NV' : ''}`;
       } else if (sightId !== 'iron') {
         sightText = SIGHTS[sightId].piggyback ? `${SIGHTS[sightId].short} + micro${localPlayer.usingPiggyback() ? ' (activa)' : ''}` : SIGHTS[sightId].short;
@@ -683,6 +691,20 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
       setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
       setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
+      // Tercera persona: la bala chocaría antes de la cruz (weapons.probeAimBlocked): cruz apagada y marca en el choque
+      const blocked = Boolean(localPlayer.alive && !spec && localPlayer.aimBlocked && localPlayer.aimBlockedPoint);
+      let shown = false;
+      if (blocked && ui.aimBlock) {
+        _aimBlockNdc.copy(localPlayer.aimBlockedPoint).project(camera);
+        if (_aimBlockNdc.z < 1 && Math.abs(_aimBlockNdc.x) < 1.2 && Math.abs(_aimBlockNdc.y) < 1.2) {
+          const x = Math.round(((_aimBlockNdc.x + 1) / 2) * window.innerWidth);
+          const y = Math.round(((1 - _aimBlockNdc.y) / 2) * window.innerHeight);
+          setStyleIfChanged(hudCache, 'aimBlockPos', ui.aimBlock, 'transform', `translate(${x}px, ${y}px)`);
+          shown = true;
+        }
+      }
+      setDatasetIfChanged(hudCache, 'chBlocked', ui.crosshair, 'blocked', shown ? 'true' : 'false');
+      if (ui.aimBlock) toggleClassIfChanged(hudCache, 'aimBlockHidden', ui.aimBlock, 'hidden', !shown);
     }
 
     if (!localPlayer.alive) {

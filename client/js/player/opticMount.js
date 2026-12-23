@@ -164,7 +164,10 @@ export const OPTIC_SCALE = Object.freeze({
   shotgun: 0.82,
   assault_rifle: 0.9,
   rifle: 0.9,
-  lmg_m60: 0.9
+  lmg_m60: 0.9,
+  burst_rifle: 0.9,
+  battle_rifle: 0.9,
+  drum_shotgun: 0.85
 });
 /** Retoque por mira (las de carcasa grande); se multiplica por el del arma. */
 export const OPTIC_SIGHT_SCALE = Object.freeze({ holo: 0.92, x3: 0.92, x4: 0.86, night: 0.92 });

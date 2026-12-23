@@ -23,6 +23,7 @@ import { isShotSuppressed } from '../../shared/suppressor.js';
 import { absorbWithArmor } from '../../shared/armor.js';
 import { absorbWithShield, shieldCovers, shieldCoversZone, shieldPoseOf, shieldStopsSource, shieldWearOf } from '../../shared/shield.js';
 import { shotSpread } from '../../shared/spread.js';
+import { hasAltFire, noteShot, shotCadenceOk, shotRounds, triangleDirs } from '../../shared/fireModes.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
 import { coverPeekPart } from '../../shared/physics/cover.js';
 
@@ -38,21 +39,7 @@ const _peekPart = { dx: 0, dz: 0, minY: 0, maxY: 0, r: 0 };
 const _coverEye = { dx: 0, dz: 0, minY: 0, maxY: 0, r: 0 };
 /** Los bots apuntan sin compensar la caída de la bala: tiro recto (sin velocidad de boca). */
 const _botStraightSpec = { range: 0 };
-
-/**
- * Punto de impacto pedido con un arma emplazada: finito y a una distancia horizontal de la boca del tubo dentro del
- * alcance del arma (con un pequeño margen por redondeo). null si no vale.
- * @param {{x:number,y:number,z:number}} origin
- * @param {{x:number,y:number,z:number}|null|undefined} target
- * @param {{ range: number, minRange?: number }} wSpec
- */
-export function sanitizeDeployTarget(origin, target, wSpec) {
-  if (!target || !origin) return null;
-  const d = Math.hypot(target.x - origin.x, target.z - origin.z);
-  if (d < (wSpec.minRange || 0) * 0.9 || d > wSpec.range * 1.02) return null;
-  if (Math.abs(target.y - origin.y) > wSpec.range) return null;
-  return { x: target.x, y: target.y, z: target.z };
-}
+const _triangleDirs = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
 
 /** Dónde lleva el escudo un jugador (shared/shield.js): lo mismo que dibujan los clientes. */
 function shieldPoseOfPlayer(p) {
@@ -118,7 +105,7 @@ export const combatMethods = {
       if (!seatCanShoot(VEHICLE_TYPES[veh.type], shooter.seat, veh.heading, Math.atan2(d.x || 0, d.z || 0), Math.asin(Math.max(-1, Math.min(1, (d.y || 0) / len))))) return;
     } else if (shooter.state !== PLAYER_STATE.GROUND) return;
 
-    // Armas emplazadas (mortero, tatuco, M2): solo con el montaje hecho; los morteros, al punto elegido dentro del alcance
+    // Armas emplazadas (la M2): solo con el montaje hecho
     let aimTarget = null;
     const wSpec = WEAPONS[shooter.equipped];
     if (wSpec?.lockOn && !shooter.isBot) {
@@ -128,10 +115,6 @@ export const combatMethods = {
     if (wSpec?.deploy) {
       if (shooter.moveMode !== MOVE_MODE.DEPLOYED) return;
       if ((shooter.deployTimer || 0) < DEPLOY_CONFIG.setupSec * DEPLOY_CONFIG.serverSetupFraction) return;
-      if (wSpec.deploy === 'mortar') {
-        aimTarget = sanitizeDeployTarget(payload.origin, payload.target, wSpec);
-        if (!aimTarget) return;
-      }
     }
 
     if (shooter.healingUntil > 0) {
@@ -139,13 +122,15 @@ export const combatMethods = {
     }
     if (shooter.reviving) this.cancelRevive(shooter); // disparar suelta al aliado que se revivía
     shooter.suppressorFitted = payload.sup === true;
-    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0);
+    const alt = payload.alt === true && hasAltFire(wSpec);
+    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0, alt);
   },
 
   // viewTime: instante (hora del servidor) en que el tirador veía a los demás; los bots no lo usan.
   // aimTarget (opcional, bots): punto al que apuntan los lanzables y morteros con tiro parabólico
   // cookMs (opcional): tiempo sin seguro de un lanzable cocinable antes de soltarlo
-  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0) {
+  // alt: disparo alterno (tres balas en triángulo, shared/fireModes.js); las ráfagas son disparos sueltos seguidos
+  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0, alt = false) {
     const now = Date.now();
     if (shooter.isBot && shooter.stunnedUntil > now) return; // aturdido por una granada aturdidora
     const rewindTime = shooter.isBot ? null : resolveRewindTime(viewTime, now);
@@ -154,16 +139,18 @@ export const combatMethods = {
     if (!wSpec || !wState || !wState.unlocked) return;
     // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
     if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
-    if (now - shooter.lastShotAt < wSpec.fireRateMs * 0.82) return;
+    // Cadencia: la normal, la de dentro de una ráfaga o la del disparo alterno
+    if (!shotCadenceOk(wSpec, shooter, now, alt)) return;
 
+    const shot = shotRounds(wSpec, alt, wState.mag);
     if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
         this.startReloadForPlayer(shooter);
         return;
       }
-      wState.mag -= 1;
+      wState.mag -= shot.rounds;
     }
-    shooter.lastShotAt = now;
+    noteShot(wSpec, shooter, now, alt);
 
     const eyeH = this.getParticipantEyeHeight(shooter);
     const expectedOrigin = { x: shooter.x, y: shooter.y + eyeH, z: shooter.z };
@@ -202,7 +189,7 @@ export const combatMethods = {
       }
     }
 
-    // Explosivos lanzables y armas de proyectil (lanzacohetes, morteros): no son disparos instantáneos
+    // Explosivos lanzables y armas de proyectil (lanzacohetes, Javelin): no son disparos instantáneos
     if (wSpec.throwable) {
       this.throwExplosive(shooter, origin, baseDir, now, aimTarget, cookMs);
       return;
@@ -243,9 +230,11 @@ export const combatMethods = {
       }
     }
 
-    const pelletCount = wSpec.pellets || 1;
+    const pelletCount = shot.pellets;
+    // Disparo en triángulo: las balas van a sus tres puntas, siempre iguales
+    const triangle = alt ? triangleDirs(baseDir, wSpec.altFire.spreadRad, _triangleDirs) : null;
     // Los perdigones los reparte el servidor: al correr, saltar o deslizarse se abren igual que las balas (shared/spread.js)
-    const pelletCone = pelletCount > 1 ? shotSpread(weaponId, wSpec, {
+    const pelletCone = pelletCount > 1 && !triangle ? shotSpread(weaponId, wSpec, {
       speed: Math.hypot(shooter.vx || 0, shooter.vz || 0),
       airborne: shooter.state === PLAYER_STATE.GROUND && shooter.onGround === false,
       sliding: shooter.isSliding,
@@ -261,7 +250,8 @@ export const combatMethods = {
 
     for (let pIdx = 0; pIdx < pelletCount; pIdx++) {
       let dir = baseDir;
-      if (pelletCount > 1) {
+      if (triangle) dir = triangle[pIdx];
+      else if (pelletCount > 1) {
         const cone = pelletCone;
         const px = baseDir.x + (Math.random() - 0.5) * cone * 1.8;
         const py = baseDir.y + (Math.random() - 0.5) * cone * 1.4;
@@ -693,6 +683,8 @@ export const combatMethods = {
     // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
     // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
     if (tm?.kind === 'resurgence') this.onResurgenceDeath(victim, attacker, sourceName);
+    // Carrera de armas: sube de nivel a quien hizo la baja, sin caja (gunGame.js)
+    else if (tm?.kind === 'gungame') this.onGunGameDeath(victim, attacker, sourceName);
     else if (tm) this.onTeamDeath(victim);
     // En el campo de pruebas no quedan cajas: se reaparece con todo (server/room/testField.js)
     else if (!this.testField && !(sourceName === 'quit' && wasInPlane)) {
@@ -766,6 +758,7 @@ export const combatMethods = {
     if (this.teamMatch) {
       if (humans.some((p) => !p.leftMatch)) return false;
       if (this.teamMatch.kind === 'resurgence') this.finishResurgence();
+      else if (this.teamMatch.kind === 'gungame') this.finishGunGame(null);
       else this.finishTeamMatch();
       return true;
     }

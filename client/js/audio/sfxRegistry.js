@@ -189,13 +189,14 @@ export function closestApproach(o, e, l) {
 /** Arma -> tipo de vaina (sin entrada: no expulsa al disparar). */
 const CASING_KIND = Object.freeze({
   pistol: 'small', smg: 'small', assault_rifle: 'rifle', rifle: 'rifle', sniper: 'rifle', lmg_m60: 'rifle',
+  burst_pistol: 'small', rapid_pistol: 'small', burst_rifle: 'rifle', battle_rifle: 'rifle', drum_shotgun: 'shell', heavy_sniper: 'heavy',
   hmg_m2: 'heavy', shotgun: 'shell'
 });
 /** Tono de la vaina por arma (las más grandes suenan más graves). */
 export const CASING_PITCH = Object.freeze({ sniper: 0.82, lmg_m60: 0.95, rifle: 0.93 });
 const SOFT = new Set(['grass', 'sand']);
 /** Demora del mecanismo antes de expulsar (s): cerrojo y corredera (client/js/world/gunFx.js CASINGS). */
-const MECH_DELAY = Object.freeze({ sniper: 0.42, shotgun: 0.27 });
+const MECH_DELAY = Object.freeze({ sniper: 0.42, heavy_sniper: 0.42, shotgun: 0.27 });
 /** Caída de la vaina hasta el suelo desde la altura del arma (s). */
 const CASING_FALL_S = 0.5;
 
@@ -211,7 +212,7 @@ export const casingDelaySec = (weaponId) => (MECH_DELAY[weaponId] || 0) + CASING
 /** Mecanismo tras el disparo propio: bombeo de la escopeta, cerrojo del francotirador. */
 export function mechanismAfterShot(weaponId) {
   if (weaponId === 'shotgun') return { name: 'mech_shotgun_pump', delay: 0.27 };
-  if (weaponId === 'sniper') return { name: 'mech_sniper_bolt', delay: 0.3 };
+  if (weaponId === 'sniper' || weaponId === 'heavy_sniper') return { name: 'mech_sniper_bolt', delay: 0.3 };
   return null;
 }
 
@@ -230,9 +231,7 @@ const RELOAD_KITS = Object.freeze({
   lmg_m60: { open: 'rl_lmg_open', out: 'rl_lmg_boxout', in: 'rl_lmg_boxin', seat: 'rl_lmg_close', charge: 'rl_lmg_charge' },
   hmg_m2: { open: 'rl_lmg_open', in: 'rl_lmg_boxin', seat: 'rl_lmg_close', charge: 'rl_hmg_charge', always: true },
   rocket_launcher: { toMag: 'rl_tube_unlock', in: 'rl_tube_load', seat: 'rl_tube_lock', always: true },
-  javelin: { out: 'rl_tube_unlock', in: 'rl_tube_load', seat: 'rl_tube_lock', always: true },
-  mortar_60mm: { toMag: 'rl_mortar_round', in: 'rl_tube_load', always: true },
-  tatuco: { toMag: 'rl_mortar_round', in: 'rl_tube_load', always: true }
+  javelin: { out: 'rl_tube_unlock', in: 'rl_tube_load', seat: 'rl_tube_lock', always: true }
 });
 
 /**

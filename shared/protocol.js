@@ -44,7 +44,7 @@ export const C2S = Object.freeze({
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
-  /** Marca (shared/pings.js): { kind: 'enemy'|'loot'|'vehicle'|'go', x, y, z, label?, targetId? } */
+  /** Marca (shared/pings.js): { kind: 'go'|'enemy'|'clear', x, y, z }: punto fijo, una por jugador */
   PLAYER_PING: 'player_ping',
   /** Práctica: consola de comandos → aparece un vehículo (type de VEHICLE_TYPES) delante del jugador */
   DEV_SPAWN_VEHICLE: 'dev_spawn_vehicle',
@@ -61,6 +61,8 @@ export const C2S = Object.freeze({
   SET_TEAM_CONFIG: 'set_team_config',
   // Modo Resurgimiento (shared/resurgenceMode.js): opciones del anfitrión
   SET_RESURGENCE_CONFIG: 'set_resurgence_config',
+  // Modo Carrera de armas (shared/gunGameMode.js): opciones del anfitrión
+  SET_GUN_GAME_CONFIG: 'set_gun_game_config',
   TEAM_REVIVE: 'team_revive',
   // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
   // disparo del Halcón { weapon, dir }
@@ -160,6 +162,10 @@ export const S2C = Object.freeze({
   // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
   RESURGENCE_STATE: 'resurgence_state',
   RESURGENCE_RESPAWN: 'resurgence_respawn',
+  // Modo Carrera de armas: orden, niveles, muertes y reloj; alguien subió de nivel { playerId, level, weapon, total, loadout? }
+  // (la reaparición es la de Resurgimiento)
+  GUN_GAME_STATE: 'gun_game_state',
+  GUN_GAME_LEVEL: 'gun_game_level',
   TEAM_DOWNED: 'team_downed',
   // Campo de pruebas (server/room/testField.js)
   /** Respuesta a un comando: { text, ok } (se escribe en la consola). */

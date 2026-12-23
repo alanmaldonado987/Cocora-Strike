@@ -233,7 +233,7 @@ test('miras: compatibilidad por arma', () => {
   for (const w of ['assault_rifle', 'rifle', 'lmg_m60']) {
     for (const id of ATTACHABLE_SIGHT_IDS) assert.ok(isSightCompatible(w, id), `${w} ${id}`);
   }
-  for (const w of ['fists', 'throwable', 'hmg_m2', 'rocket_launcher', 'mortar_60mm']) assert.equal(compatibleSights(w).length, 0, w);
+  for (const w of ['fists', 'throwable', 'hmg_m2', 'rocket_launcher', 'javelin']) assert.equal(compatibleSights(w).length, 0, w);
   assert.ok(!isSightCompatible('shotgun', 'x3'));
   assert.ok(!isSightCompatible('pistol', 'holo'));
 });

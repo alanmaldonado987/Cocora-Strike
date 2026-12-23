@@ -123,6 +123,7 @@ test('botones por modo: lo de cada situación y los contextuales solo cuando hay
   assert.ok(!foot.includes('atlas') && ids('foot', NEED.atlas).includes('atlas'));
   assert.ok(!foot.includes('sight') && ids('foot', NEED.aiming).includes('sight'), 'zoom de la mira solo apuntando');
   assert.ok(!foot.includes('vExit'));
+  assert.ok(!foot.includes('shoulder') && ids('foot', NEED.thirdPerson).includes('shoulder'), 'cambiar de hombro solo en tercera persona');
   const drive = ids('drive', NEED.boost | NEED.seats);
   for (const id of ['vBrake', 'vBoost', 'vExit', 'vSeat', 'pause']) assert.ok(drive.includes(id), `conducir: ${id}`);
   assert.ok(!drive.includes('fire') && !drive.includes('jump'));
@@ -143,7 +144,7 @@ test('botones por modo: lo de cada situación y los contextuales solo cuando hay
 });
 
 test('botones → acción: la tecla asignada en Ajustes, clic izquierdo/derecho o acción de la interfaz', () => {
-  const keys = { reload: 'KeyR', jump: 'Space', interact: 'KeyF', crouch: 'KeyC', seat: 'KeyB', grenade: 'KeyG', camera: 'KeyV', sprint: 'ShiftLeft' };
+  const keys = { reload: 'KeyR', jump: 'Space', interact: 'KeyF', crouch: 'KeyC', seat: 'KeyO', grenade: 'KeyG', camera: 'KeyV', sprint: 'ShiftLeft' };
   const k = (a) => keys[a];
   assert.deepEqual(buttonAction('reload', k), { code: 'KeyR' });
   assert.deepEqual(buttonAction('interact', k), { code: 'KeyF' }, 'con E reasignada a F se simula F');

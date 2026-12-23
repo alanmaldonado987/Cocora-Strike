@@ -80,6 +80,7 @@
 .lobby-v2 [data-art="br"] { background: linear-gradient(150deg, #f59e0b, #b45309 55%, #431407); }
 .lobby-v2 [data-art="teams"] { background: linear-gradient(150deg, #2563eb, #1e3a8a 48%, #7f1d1d 52%, #dc2626); }
 .lobby-v2 [data-art="practice"] { background: linear-gradient(150deg, #10b981, #047857 55%, #022c22); }
+.lobby-v2 [data-art="gungame"] { background: linear-gradient(150deg, #a855f7, #6d28d9 55%, #2e1065); }
 
 /* ==================== Pantalla de elegir modo ==================== */
 .lobby-v2 .lb-mode-screen { background: rgba(4, 5, 9, 0.9); backdrop-filter: blur(6px); }

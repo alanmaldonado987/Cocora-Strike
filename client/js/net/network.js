@@ -30,6 +30,7 @@ import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
 import { hideRemoteAvatar, showRemoteAvatar, cullRemoteAvatar, AVATAR_CULL_RADIUS, AVATAR_CULL_RADIUS_CHUTE, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
 import { syncReviveTarget } from '../player/reviveTarget.js';
+import { addAvatarOutline, setAvatarOutline } from '../player/avatarOutline.js';
 import { initialSocketOptions, createTransportFallback, createArrivalStats, createResumeStore, dropWhileOffline, ALIVE_TIMEOUT_MS } from './socketTransport.js';
 
 const _sample = createSampleOut();
@@ -60,6 +61,12 @@ function updateOverheadPlate(avatar, camera, relation = null) {
   }
   plate.visible = opacity > 0;
   plate.material.opacity = opacity;
+}
+
+/** Contorno del soldado (player/avatarOutline.js): se crea la primera vez que se dibuja, con el color de su relación. */
+function syncAvatarOutline(avatar, relation) {
+  avatar.outlines ??= addAvatarOutline(avatar.root);
+  setAvatarOutline(avatar.outlines, relation);
 }
 
 export class NetworkManager {
@@ -417,6 +424,13 @@ export class NetworkManager {
       this.callbacks.onTeamRevived?.(data);
     });
     // Modo Resurgimiento: marcador en vivo y reapariciones (server/room/resurgence.js)
+    // Modo Carrera de armas (server/room/gunGame.js)
+    s.on(S2C.GUN_GAME_STATE, (data) => {
+      this.callbacks.onGunGameState?.(data);
+    });
+    s.on(S2C.GUN_GAME_LEVEL, (data) => {
+      this.callbacks.onGunGameLevel?.(data);
+    });
     s.on(S2C.RESURGENCE_STATE, (data) => {
       this.callbacks.onResurgenceState?.(data);
     });
@@ -705,6 +719,7 @@ export class NetworkManager {
           entry.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
           entry.avatar.animate(localPose.walkCycle, 'plane', entry.equipped, entry.pitch || 0, cabinMode, dt, false, false, false);
           updateOverheadPlate(entry.avatar, camera, this.relationTo(entry));
+          syncAvatarOutline(entry.avatar, this.relationTo(entry));
         } else {
           this.hideAvatar(entry);
         }
@@ -771,6 +786,7 @@ export class NetworkManager {
       entry.avatar.setVehicleSeat?.(seatVeh?.root ?? null, seatVeh?.type, entry.seat);
       entry.avatar.setWeapon(entry.equipped);
       updateOverheadPlate(entry.avatar, camera, downedBody ? 'down' : this.relationTo(entry));
+      syncAvatarOutline(entry.avatar, this.relationTo(entry));
 
       let effectiveMode =
         entry.isSwimming && entry.moveMode !== MOVE_MODE.SWIM && entry.moveMode !== MOVE_MODE.SWIM_FAST && entry.moveMode !== MOVE_MODE.SWIM_IDLE
@@ -1288,6 +1304,11 @@ export class NetworkManager {
   /** Anfitrión: opciones del modo Resurgimiento (shared/resurgenceMode.js). */
   setResurgenceConfig(config) {
     this.socket?.emit(C2S.SET_RESURGENCE_CONFIG, { config });
+  }
+
+  /** Anfitrión: opciones del modo Carrera de armas (shared/gunGameMode.js). */
+  setGunGameConfig(config) {
+    this.socket?.emit(C2S.SET_GUN_GAME_CONFIG, { config });
   }
 
   /** Anfitrión: opciones del modo Equipos. */

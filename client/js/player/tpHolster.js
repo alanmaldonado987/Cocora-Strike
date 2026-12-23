@@ -24,13 +24,19 @@ export const HOLSTER_SPOT_OF = Object.freeze({
   hmg_m2: 'back',
   rocket_launcher: 'back',
   javelin: 'back',
-  mortar_60mm: 'back',
-  tatuco: 'back',
+  // Armas nuevas (diciembre de 2026)
+  sawed_off: 'thigh',
+  burst_pistol: 'thigh',
+  rapid_pistol: 'thigh',
+  burst_rifle: 'back',
+  battle_rifle: 'back',
+  drum_shotgun: 'back',
+  heavy_sniper: 'back',
   throwable: null
 });
 export const HOLSTER_SPOTS = Object.freeze(['back', 'thigh', 'belt']);
 /** Orden de preferencia si se llevan varias para el mismo sitio (solo se ve una por sitio). */
-export const HOLSTER_ORDER = Object.freeze(['assault_rifle', 'rifle', 'smg', 'shotgun', 'sniper', 'lmg_m60', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'hmg_m2', 'pistol', 'revolver', 'fists']);
+export const HOLSTER_ORDER = Object.freeze(['assault_rifle', 'rifle', 'smg', 'shotgun', 'sniper', 'lmg_m60', 'rocket_launcher', 'javelin', 'hmg_m2', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper', 'pistol', 'revolver', 'burst_pistol', 'rapid_pistol', 'sawed_off', 'fists']);
 
 /** @param {string} id */
 export function holsterSpotOf(id) {

@@ -4,7 +4,7 @@
 // mapa está en la GPU. Mismo aspecto que la de arranque (index.html), con el nombre del mapa y una barra que solo avanza.
 // De fondo pasan las fotos de ese mapa (assets/ui/carga/<mapa>/, hechas con tools/capture_cargas.mjs).
 
-import { isMaleconMapId, sanitizeMapId } from '../../../shared/maps.js';
+import { MAP_IDS, isMaleconMapId, sanitizeMapId } from '../../../shared/maps.js';
 
 const TIPS = [
   'Con <b>W + Espacio</b> saltas vallas, barriles y muros bajos.',
@@ -17,9 +17,11 @@ const TIPS = [
 export const PHOTOS_PER_MAP = 10;
 const PHOTO_MS = 4500;
 
+const photoFolder = (mapId) => (isMaleconMapId(mapId) ? 'malecon_rio' : sanitizeMapId(mapId));
+
 /** Las fotos de un mapa, barajadas (los sectores del Malecón usan las del mapa entero). */
 export function loadingPhotos(mapId, random = Math.random) {
-  const folder = isMaleconMapId(mapId) ? 'malecon_rio' : sanitizeMapId(mapId);
+  const folder = photoFolder(mapId);
   const list = Array.from({ length: PHOTOS_PER_MAP }, (_, i) => `/assets/ui/carga/${folder}/${String(i + 1).padStart(2, '0')}.webp`);
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -40,6 +42,17 @@ export function createMapLoading() {
   let timer = 0;
   let turn = 0; // cada show() descarta las fotos que aún venían del mapa anterior
 
+  // Una foto de cada mapa ya descargada al abrir el juego: armar el mapa ocupa el hilo principal y, si la primera
+  // se pidiera en ese momento, la pantalla quedaría en negro un buen rato
+  const ready = new Map();
+  for (const folder of new Set(MAP_IDS.map(photoFolder))) {
+    const src = loadingPhotos(folder)[0];
+    fetch(src)
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => blob && ready.set(folder, { src, url: URL.createObjectURL(blob) }))
+      .catch(() => {});
+  }
+
   /** Funde a la foto `i` cuando ya llegó (si falla, queda la anterior) y programa la siguiente. */
   function showPhoto(i, token) {
     const src = photos[i % photos.length];
@@ -50,6 +63,7 @@ export function createMapLoading() {
     img.onload = () => {
       if (token !== turn) return;
       layer = 1 - layer;
+      layers[layer].classList.remove('now');
       layers[layer].style.backgroundImage = `url('${src}')`;
       layers[layer].classList.add('show');
       layers[1 - layer].classList.remove('show');
@@ -94,9 +108,17 @@ export function createMapLoading() {
     show(mapName, mapId) {
       if (!el) build();
       stopPhotos();
-      for (const l of layers) l.classList.remove('show'); // sin la foto del mapa anterior
+      for (const l of layers) l.classList.remove('show', 'now'); // sin la foto del mapa anterior
       photos = loadingPhotos(mapId);
-      showPhoto(0, turn);
+      const first = ready.get(photoFolder(mapId));
+      if (first) {
+        photos = [first.src, ...photos.filter((src) => src !== first.src)];
+        layer = 0;
+        layers[0].style.backgroundImage = `url('${first.url}')`;
+        layers[0].classList.add('show', 'now'); // sin fundido: tiene que salir en el primer cuadro
+        const token = turn;
+        timer = window.setTimeout(() => showPhoto(1, token), PHOTO_MS);
+      } else showPhoto(0, turn);
       el.classList.remove('done');
       el.querySelector('.mls-name').textContent = mapName || '';
       el.querySelector('.mls-tip').innerHTML = TIPS[Math.floor(Math.random() * TIPS.length)];

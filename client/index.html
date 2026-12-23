@@ -12,6 +12,10 @@
   <link rel="apple-touch-icon" href="/assets/ui/icon-180.png" />
   <link rel="icon" type="image/png" href="/assets/ui/icon-180.png" />
   <link rel="manifest" href="/manifest.json" />
+  <!-- La portada se pide antes que las hojas de estilo, para que no se vea oscura mientras baja -->
+  <link rel="preload" as="image" href="/assets/ui/splash.jpg" media="(min-aspect-ratio: 3/2)" />
+  <link rel="preload" as="image" href="/assets/ui/splash_43.jpg" media="(min-aspect-ratio: 4/5) and (max-aspect-ratio: 3/2)" />
+  <link rel="preload" as="image" href="/assets/ui/splash_movil.jpg" media="(max-aspect-ratio: 4/5)" />
   <link rel="stylesheet" href="./style.css" />
   <link rel="stylesheet" href="./hud.css" />
   <link rel="stylesheet" href="./menus.css" />
@@ -43,12 +47,11 @@
       transition: opacity 0.6s ease;
     }
     /* Pantallas menos anchas: portadas compuestas a esa forma, para que no se recorten las columnas de los extremos */
-    @media (max-aspect-ratio: 3/2) {
-      #loading-screen { background-image: url('/assets/ui/splash_43.jpg'); }
-    }
-    @media (max-aspect-ratio: 4/5) {
-      #loading-screen { background-image: url('/assets/ui/splash_movil.jpg'); }
-    }
+    /* portada-mini: generado por tools/lib/portadaMini.mjs */
+    #loading-screen { background-image: url('/assets/ui/splash.jpg'), url('data:image/webp;base64,UklGRhYCAABXRUJQVlA4IAoCAACwCwCdASpAACQAPsFQokunpKMhqrv8APAYCWgAnTKvTffARMd6LP/SfwJl2ftb9oOeneJ+ZgfX1sJ8ffnrstb41/UisaHNJYvJR8qyTv0b4efYoO8fiNtQBxs6FnF5jd+l4cAlCSgA/vYTzXW7xtERw5juT/j+9Uy0W9pMkJdL+IfHUyuJGCQubJLDlJlmyhQZu/Nxgw45AjaDtIrWQVb+35A/9twAb2IIeE8+2cqB3XB6kQUblRd9BvcBiZbqF9JhyY2M3jFv0SKVBd2Cge/uGxyAh9OxT7gPtxQZEoa0tY3VZAx2EOxZWL03FhiSRo3PZ5P5y6ilc10LzCWr+ZxhXnanhOAjyXi8jYFiLB19uQ9OlMu3avu5y1TJEKGEosJHqAkUdasHDDrTTOvMNTwZqYrGRneHBvzQKZOA0ZkQ4Ll/uA41iUm3/GlVKuj7Ct/3tfI47zJcwls7QRUsJEB6vwJb5ewO5jfitrpX1fiKGIR0agcHCqEYWchCATK0e9jv6fV0umI7gLxlU8i2dhl38tGrb6y/RSbRXGxbrRlKGojQ+qKcxVJzl6GcJ/bImyJo1yZVoWNY0vbDbej7Y5SvrmZr7MOMrV92uK+S/FV1o2eFrcYK4AzH8zN5AEnFSnvzoOwxTRIBbw0hQL5EAh1PUjAVKqXznhDWEXhT7NdTKO4Uha0J318AAAA='); }
+    @media (max-aspect-ratio: 3/2) { #loading-screen { background-image: url('/assets/ui/splash_43.jpg'), url('data:image/webp;base64,UklGRpgCAABXRUJQVlA4IIwCAADQDQCdASpAADAAPsFQpUunpKOhrVzJIPAYCWoArDlBVj5t/cOR+0F/SpObGO2TrGIFpHNafhOyHZ342vXCDPPLiGcY61+x0jHCvfVdts0d+fBwcetZgasg9+QRhQHrhWVAPlo7sVuAg9RvPI5dupsyw+FoFyVp0AD++6p0C36buurvsH9ABua63VTKCZYOIRaz+HHZCvzJCcCbYt6lrBLdWHrTglZZHkH4DbS9YgMwJQcSbtAYy1GE5ERU+bgu+QDRy9ODInoJAcF0M5IKe5ceukmsAZs01Dx5McUarWsYs34LtLVCuqGYD0B0GPP/lqSHZSTVy00DVV8rSrsKNfxJLEvQhwgRkpNVpr/XlNsjhZu47HeDWmqutv5x/7cOxoRoK5Kjrxu9x9+wbXktUFp2D8ZL1txpnZsjXzIcz5L/pw5Osm3Bukgaw2AXwq0fnY7QfJ+fZwQdDKla6d52wF0y0E415grzybNdfg7xBVsMLqEKsHK4nfbujtqDrOJDuw6Sk6Z7eOE5nWCLUYkh7qjflg+t0hYp/eTmSjsaNmtAVJlqUOdNfFa2m4XK/ermEOh3jh+yifjsfE09nGd4DjedLf+BsyvT3lBNFSNmr11MOxdzT62gdWPn/xOMVf3PQfgzse5eNpkMRyhqf+25aCGVFkM7J49GBmxXbDS91OP7334LYHIqaAnV29CupHQfoyB+qE/4zEgdfm+GMTsMwLE+gqA1RnY0am71vU4A3QXWRX3G/tYwF1w8xseORUT5UIm+Ed5duvsFp/9Yqzyh2cVQEdWYVYXTFs0VYMq0PPcjjx5rDvNtdB/6kwGGEQCMNhj1PK9adxEkDgWF3HKnhiaK7qRKKTsQc/V6xAAA'); } }
+    @media (max-aspect-ratio: 4/5) { #loading-screen { background-image: url('/assets/ui/splash_movil.jpg'), url('data:image/webp;base64,UklGRu4BAABXRUJQVlA4IOIBAADwCwCdASokAEAAPsFUokunpKMhqBquMPAYCWQAtkfxBrHKHitBIdlGNhhr5Syces3UgZ0dWfQt2hwlmpCt/FZjUr5debUlW3KomaOSNeTf+5ooWVZC1U1f38S1LRUI0b2Wdr0HezwmAAD++d3v4+h/XrvyLRj14XE4CjHBEUumyUZ6L3e+bLlG6Ueb14pUiqVVdHsz+7FzNcgBCUmEiYTrM4F929EKz0QBTYFOs7YgGUUJxwYhVituqDkOzIgtAOlpq57MBqlPJjPP/Ljs+IeZrM3VsdsRLyI6onaQC4Uw/o+r6D3lfC9H9w3hVkvrInOECZR/zvt7NsFoy4SbONHs8qE8CrlJtT8bHmtE+cukPPz/2D9pQDraoVZmvacnbPYAehNDQ++KaUjzvwlCMrcyJ3Y6AF7rCxaWcjP03CV5ZN8VhgE0O8elEFicwYDvkFmodSS4Hmws8Yf73S1WX5PO13R+M3/bZItGbY9Mpw36YtAncqxRqDmkhUHPNb+l8MHTUqV46SWaNP5FCvkqTkm0n3Dy4nIGxP5lFFgkmm3oL7ih778pqnyAG9CleBQyJK1cQ4bpqwK1L0965r8Rv8FQH+A2izXtU/cs3Rim3yhcmXvUXgmD7R3ltgeAfWVz13wAAA=='); } }
+    /* fin portada-mini */
     #loading-screen.done { opacity: 0; pointer-events: none; }
     /* Viñeta: oscurece bordes, arriba (logo) y abajo (barra) sin tapar a los personajes */
     #loading-screen::before {

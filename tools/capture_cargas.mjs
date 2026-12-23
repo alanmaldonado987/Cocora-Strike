@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { takeChromeLock, freeChromeLock } from './lib/chromeLock.mjs';
 import { VISTAS } from './cargas_vistas.mjs';
+import { incrustarPortadas } from './lib/portadaMini.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -89,6 +90,7 @@ try {
     save(path.join(dir, 'splash.jpg'), await page.evaluate(() => window.__carga.splash({ width: 1920, height: 1080 })));
     save(path.join(dir, 'splash_43.jpg'), await page.evaluate(() => window.__carga.splash({ width: 1440, height: 1080 })));
     save(path.join(dir, 'splash_movil.jpg'), await page.evaluate(() => window.__carga.splash({ width: 900, height: 1600 })));
+    if (!explore) await incrustarPortadas();
   }
 } finally {
   await browser?.close();

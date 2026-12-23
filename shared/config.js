@@ -144,6 +144,11 @@ export const SWIM_CONFIG = {
   drownDps: 10 // daño por segundo con el aliento agotado
 };
 export const DEFAULT_MAP_SEED = 202699;
+/**
+ * Semilla reservada del campo de pruebas (shared/map/flatMap.js): un mapa plano en vez del Valle del Cocora. Fuera del
+ * rango de las partidas (DEFAULT_MAP_SEED + 0..899) para que nunca salga por sorteo.
+ */
+export const FLAT_TEST_MAP_SEED = 0x7e57f1e1; // 2119692769: ninguna partida ni prueba usa esta semilla
 
 // Proporciones humanas reales (Personaje = 1.80 metros)
 export const PLAYER_RADIUS = 0.38;

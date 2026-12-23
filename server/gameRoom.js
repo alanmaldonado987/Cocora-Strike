@@ -80,6 +80,7 @@ import { bridgesMethods } from './room/bridges.js';
 import { containersMethods } from './room/containers.js';
 import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
+import { testFieldMethods } from './room/testField.js';
 import { S2C, quantize } from '../shared/protocol.js';
 import { packCover } from '../shared/physics/cover.js';
 
@@ -408,6 +409,7 @@ export class GameRoom {
       }
     }
 
+    if (this.testField) this.updateTestField(now);
     if (isMaleconMapId(this.map?.mapId)) {
       this.attractionClockSec = (this.attractionClockSec || 0) + TICK_DT;
       // Zona Sur: el puente levadizo sube y baja con este reloj (suelo, caída al caño y baranda del tablero)
@@ -480,6 +482,7 @@ export class GameRoom {
       }
 
       if (p.isBot) {
+        if (p.testPassive) continue; // campo de pruebas: bot quieto (de blanco), sin IA
         // Un fallo en la IA de un bot no corta el tick: si no, nadie más se mueve ni sale la instantánea (todo congelado)
         try {
           this.updateBot(p, TICK_DT, now, allParticipants);
@@ -701,5 +704,6 @@ Object.assign(
   teamsMethods,
   resurgenceMethods,
   vehiclesMethods,
-  pingsMethods
+  pingsMethods,
+  testFieldMethods
 );

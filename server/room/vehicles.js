@@ -201,20 +201,29 @@ export const vehiclesMethods = {
     if (isScenarioMapId(this.map?.mapId)) return; // los escenarios pequeños son para ir a pie
     const isMalecon = isMaleconMapId(this.map?.mapId);
     const baseSpawns = isMalecon ? (this.map?.vehicleSpawns?.length ? this.map.vehicleSpawns : MALECON_VEHICLE_SPAWNS) : VEHICLE_SPAWNS;
-    const spots = baseSpawns.map((s) => ({ ...s }));
-    if (this.practice && !isMalecon) {
+    // Campo de pruebas: las plazas del hangar, un vehículo de cada tipo (server/room/testField.js), no los del Valle
+    const spots = this.testField ? this.testFieldVehicleSpots() : baseSpawns.map((s) => ({ ...s }));
+    if (this.practice && !isMalecon && !this.testField) {
       const sal = POIS.salento;
       for (const e of PRACTICE_EXTRA) spots.push({ type: e.type, x: sal.x + e.dx, z: sal.z + e.dz, heading: e.heading });
     }
-    for (const s of spots) {
-      const at = this.findVehicleSpot(s.type, s.x, s.z, s.heading);
-      const id = `veh_${this.nextVehicleId++}`;
-      const veh = createVehicleState(s.type, at.x, this.spawnGroundY(at.x, at.z), at.z, s.heading);
-      // El primer paso asienta el vehículo en el suelo (cabeceo y alabeo del terreno)
-      for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
-      veh.vx = veh.vz = veh.vy = veh.speed = 0;
-      this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[s.type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
-    }
+    for (const s of spots) this.spawnVehicleAt(s.type, s.x, s.z, s.heading);
+  },
+
+  /**
+   * Un vehículo nuevo en el hueco libre más cercano a (x, z), asentado en el suelo y parado. Lo ven los clientes en el
+   * siguiente world_tick.
+   * @returns {any} el vehículo
+   */
+  spawnVehicleAt(type, x, z, heading = 0) {
+    const at = this.findVehicleSpot(type, x, z, heading);
+    const id = `veh_${this.nextVehicleId++}`;
+    const veh = createVehicleState(type, at.x, this.spawnGroundY(at.x, at.z), at.z, heading);
+    // El primer paso asienta el vehículo en el suelo (cabeceo y alabeo del terreno)
+    for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
+    veh.vx = veh.vz = veh.vy = veh.speed = 0;
+    this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
+    return veh;
   },
 
   /**

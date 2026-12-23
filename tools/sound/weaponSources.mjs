@@ -30,7 +30,13 @@ export const LIBRARIES = {
   // recortada a 32 kHz)
   legado: process.env.LEGACY_SOUNDS_DIR || path.join(DOWNLOADS, 'armas-cc0-analisis', 'sonidos', 'legado'),
   // Fase 2: Sonniss GDC 2016 (sin redistribuir los originales: solo los recortes procesados entran al repo)
-  sonniss: process.env.SONNISS_DIR || path.join(DOWNLOADS, 'sonidos-sonniss-gdc2016')
+  sonniss: process.env.SONNISS_DIR || path.join(DOWNLOADS, 'sonidos-sonniss-gdc2016'),
+  // Sonniss GDC 2019 (licencia propia de Sonniss: uso libre en juegos, sin atribución; los originales no entran al
+  // repo). Solo lo que se usa, bajado del espejo público ftpmirror.your.org/pub/misc/sonniss2019 por rangos
+  sonniss19: process.env.SONNISS19_DIR || path.join(DOWNLOADS, 'sonidos-sonniss-gdc', '2019'),
+  // "Snake's Authentic Gun Sounds" 1 y 2 (F8 Studios, itch.io): grabaciones de estudio de armas reales; uso comercial
+  // sin atribución obligatoria. Los zip descomprimidos en ~/Downloads/sonidos-snake
+  snake: process.env.SNAKE_SOUNDS_DIR || path.join(DOWNLOADS, 'sonidos-snake')
 };
 
 export const libPath = (lib, file) => path.join(LIBRARIES[lib], file);
@@ -49,13 +55,36 @@ export const LOUDNESS_TIER = {
 /** Desfases de cada perspectiva respecto a la cercana (dB). */
 // Medidos a la salida del motor (compare_weapon_sounds.mjs): lejos y silenciado lejano al nivel de la toma cercana en el
 // punto de cambio (60 m / 30 m), sin salto; el propio (mono, sin paneo) suena además +3 dB por la ley de paneo.
-export const PERSPECTIVE_OFFSET_DB = { own: 1.5, far: 1, sup: -11, supFar: -11.5 };
+// Silenciado +5 dB (antes -11 y -11.5): se perdía frente a pasos y ambiente.
+export const PERSPECTIVE_OFFSET_DB = { own: 1.5, far: 1, sup: -6, supFar: -6.5 };
 
 /** Pico verdadero máximo de cualquier archivo (dBTP) y reducción máxima del limitador suave (sin "ladrillo"). */
 export const TRUE_PEAK_CEILING = -1;
 export const MAX_LIMIT_DB = 7;
 
 const ffsl = (file, extra = {}) => ({ lib: 'ffsl', file, ...extra });
+// Snake: la toma completa (con la reverberación natural del lugar) de cada calibre
+const SNAKE1 = "Snake's Authentic Gun Sounds And More/Snake's Authentic Gun Sounds/Full Sound";
+const SNAKE2 = "Snake's SECOND Authentic Gun Sounds/Snake's SECOND Authentic Gun Sounds/Full Sounds";
+// Las tomas que no son "Single" traen 2 a 10 tiros: `last` hace que se use solo el último (ver extractShots)
+const snake = (file, extra = {}) => ({ lib: 'snake', file, ...(/ Single/.test(file) ? {} : { last: true }), ...extra });
+const snakeCal = {
+  '9mm': (k, x) => snake(`${SNAKE2}/9mm/WAV/9mm ${k}.wav`, x),
+  '308': (k, x) => snake(`${SNAKE2}/.308 (7.62x51)/WAV/308 ${k}.wav`, x),
+  '20ga': (k, x) => snake(`${SNAKE2}/20 Gauge/WAV/20 Gauge ${k}.wav`, x),
+  '556': (k, x) => snake(`${SNAKE1}/5.56/WAV/556 ${k} WAV.wav`, x),
+  '762x39': (k, x) => snake(`${SNAKE1}/7.62x39/WAV/762x39 ${k} WAV.wav`, x),
+  '762x54r': (k, x) => snake(`${SNAKE1}/7.62x54R/WAV/762x54r ${k} WAV.wav`, x)
+};
+/** Toma "Isolated" del 9 mm (sin la reverberación del sitio): base del disparo con silenciador. */
+const snake9Iso = (k, x) => snake(`Snake's SECOND Authentic Gun Sounds/Snake's SECOND Authentic Gun Sounds/Isolated/9mm/WAV/9mm ${k} Isolated.wav`, x);
+/** Grabaciones de mecanismo de Snake para el disparo con silenciador (ver supMech). */
+const SNAKE_MECH = {
+  pistolSlide: { lib: 'snake', file: "Snake's SECOND Authentic Gun Sounds/Snake's SECOND Authentic Gun Sounds/& More/Pistol/WAV/9mm Pistol Slide Release.wav" },
+  boltRelease: { lib: 'snake', file: "Snake's Authentic Gun Sounds And More/Snake's Authentic Gun Sounds/Reloads, Cycling & More/WAV/AR Bolt Release WAV.wav" }
+};
+/** Tomas de un calibre: el disparo suelto, el doble y la ráfaga (de las dos últimas solo cuenta el último tiro). */
+const snakeTakes = (cal, extra) => ['Single', 'Double Tap', 'Burst'].map((k) => snakeCal[cal](k, extra));
 
 /**
  * Equilibrio espectral buscado por tipo de arma: parte de la energía en las bandas de análisis (ANALYSIS_BANDS de
@@ -87,15 +116,26 @@ export const BALANCE_MAX_DB = [4.5, 4.5, 5, 4.5, 4];
  */
 export const WEAPON_SOUNDS = {
   pistol: {
-    label: 'Makarov PM (toma: Walther PPQ 9 mm)',
+    label: 'Makarov PM (cerca: 9 mm de Snake; lejos: Walther PPQ de la FFSL)',
     tier: 'handgun',
-    near: [ffsl('Walther PPQ/X_39P.wav')],
+    // Cerca y propia: 9 mm de Snake (con su reverberación natural); lejos: la FFSL ya construida (keep)
+    // Ritmo de pistola: el tiro suelto, el doble y la ráfaga lenta (el último tiro de cada una). La ráfaga rápida y el
+    // "spray" quedan para el subfusil, así las dos armas no comparten toma.
+    near: [snakeCal['9mm']('Single'), snakeCal['9mm']('Double Tap'), snakeCal['9mm']('Slow Burst')],
     far: [ffsl('Walther PPQ/X_31P.wav')],
-    tail: { donors: [ffsl('Walther PPQ/X_31P.wav')], db: -33, fadeIn: 0.17, rt60: 0.8, rumble: 0.12 },
+    keep: ['far'],
+    tail: { donors: [snakeCal['9mm']('Single')], db: -36, fadeIn: 0.17, rt60: 0.8, rumble: 0.12 },
     punch: { hz0: 140, hz1: 70, ms: 45, share: 0.02 },
     len: 1.15, fade: 0.25, farLen: 1.4,
-    counts: { near: 2, own: 2, far: 1, sup: 1, supFar: 1 },
-    supersonic: false, action: 'slide', supLowpass: 1700
+    counts: { near: 3, own: 2, far: 1, sup: 2, supFar: 1 },
+    supersonic: false, action: 'slide', supLowpass: 5200,
+    // Silenciador (22 de diciembre de 2026: timbre nuevo): toma sin reverberación subida de tono (más seca y chica, el
+    // "pfft" de un 9 mm silenciado), corte más alto y estante más suave (antes 3 kHz y -9 dB: se perdía en la mezcla) y
+    // la corredera real más presente
+    supNear: [snake9Iso('Single', { pitch: 1.22 }), snake9Iso('Double Tap', { pitch: 1.18 })],
+    supShelf: { hz: 1800, db: -5 },
+    supMech: [{ ...SNAKE_MECH.pistolSlide, len: 0.12, at: 0.012, db: -2.5 }, { ...SNAKE_MECH.pistolSlide, len: 0.12, pitch: 1.06, at: 0.01, db: -3.5 }],
+    supTailDb: 4, supLen: 0.65
   },
   revolver: {
     label: 'Revólver .357 (toma: S&W 642 .38, más grave)',
@@ -109,77 +149,101 @@ export const WEAPON_SOUNDS = {
     supersonic: false, action: 'none'
   },
   shotgun: {
-    label: 'Escopeta 870 (toma: Benelli Nova 12G)',
+    label: 'Escopeta 870 (cerca: calibre 20 de Snake, más grave; lejos: Benelli Nova de la FFSL)',
     tier: 'heavy',
-    near: [ffsl('Nova/O_21P.wav')],
+    // Calibre 20 de Snake, más grave para sonar a 12
+    near: snakeTakes('20ga', { pitch: 0.92 }),
     far: [ffsl('Nova/O_17P.wav')],
-    tail: { donors: [ffsl('Nova/O_17P.wav')], db: -29, fadeIn: 0.18, rt60: 1.3, rumble: 0.35 },
+    keep: ['far'],
+    tail: { donors: [snakeCal['20ga']('Single', { pitch: 0.92 })], db: -32, fadeIn: 0.18, rt60: 1.3, rumble: 0.35 },
     punch: { hz0: 110, hz1: 48, ms: 90, share: 0.12 },
     len: 1.7, fade: 0.3, farLen: 2.0,
     counts: { near: 2, own: 2, far: 1, sup: 0, supFar: 0 },
     supersonic: false, action: 'none'
   },
   smg: {
-    label: 'HK MP5 (toma: Carl Gustav M45 9 mm)',
+    label: 'HK MP5 (cerca: 9 mm automático de Snake, más seco y agudo; lejos: Carl Gustav M45 de la FFSL)',
     tier: 'handgun',
-    near: [ffsl('Carl Gustav M45/G_31P.wav')],
+    // 9 mm en automático ("Spray" y "Burst"; de cada archivo, el último tiro, el único con la cola libre). Antes cada
+    // disparo sonaba como una ráfaga entera porque no se separaban los tiros. Algo más agudo y con más "chasquido"
+    // (peaking 2,6 kHz) y menos cuerpo grave que la pistola: el MP5 suena seco y metálico.
+    near: [
+      snakeCal['9mm']('Spray', { pitch: 1.06, eq: [['peaking', 2600, 1, 2.5], ['lowshelf', 160, 0.7, -2]] }),
+      snakeCal['9mm']('Burst', { pitch: 1.06, eq: [['peaking', 2600, 1, 2.5], ['lowshelf', 160, 0.7, -2]] }),
+      snake9Iso('Spray', { pitch: 1.08, eq: [['peaking', 2600, 1, 2], ['lowshelf', 160, 0.7, -1]] })
+    ],
     far: [ffsl('Carl Gustav M45/G_20P.wav')],
-    tail: { donors: [ffsl('Carl Gustav M45/G_20P.wav')], db: -34, fadeIn: 0.16, rt60: 0.8, rumble: 0.12 },
-    punch: { hz0: 130, hz1: 65, ms: 40, share: 0.02 },
-    len: 1.0, fade: 0.22, farLen: 1.4,
-    counts: { near: 3, own: 2, far: 2, sup: 2, supFar: 1 },
-    supersonic: false, action: 'bolt', supLowpass: 1600
+    keep: ['far'],
+    tail: { donors: [snakeCal['9mm']('Spray')], db: -38, fadeIn: 0.14, rt60: 0.7, rumble: 0.1 },
+    punch: { hz0: 140, hz1: 70, ms: 30, share: 0.015 },
+    len: 0.8, fade: 0.2, farLen: 1.4,
+    counts: { near: 3, own: 3, far: 2, sup: 3, supFar: 1 },
+    supersonic: false, action: 'bolt', supLowpass: 4800,
+    // Silenciador (22 de diciembre de 2026: timbre nuevo): toma sin reverberación subida de tono, corte más alto y estante
+    // más suave (antes 2,8 kHz y -10 dB) y el cerrojo real golpeando más fuerte (lo que más se oye de un MP5SD)
+    supNear: [snake9Iso('Spray', { pitch: 1.26 }), snake9Iso('Burst', { pitch: 1.24 }), snake9Iso('Slow Burst', { pitch: 1.28 })],
+    supShelf: { hz: 1600, db: -5 },
+    supMech: [{ ...SNAKE_MECH.boltRelease, len: 0.12, pitch: 1.15, at: 0.014, db: -4 }, { ...SNAKE_MECH.boltRelease, len: 0.12, pitch: 1.22, at: 0.012, db: -5 }],
+    supTailDb: 6, supLen: 0.5
   },
   assault_rifle: {
-    label: 'M4A1 (toma: AR-15 5.56)',
+    label: 'M4A1 (cerca: 5.56 de Snake; lejos: AR-15 de la FFSL)',
     tier: 'rifle',
-    near: [ffsl('AR-15/D_32P.wav')],
+    near: snakeTakes('556'),
     far: [ffsl('AR-15/D_24P.wav')],
-    tail: { donors: [ffsl('AR-15/D_24P.wav')], db: -32, fadeIn: 0.17, rt60: 1.1, rumble: 0.18 },
+    keep: ['far'], // sin silenciador (shared/suppressor.js): sin tomas _sup
+    tail: { donors: [snakeCal['556']('Single')], db: -34, fadeIn: 0.17, rt60: 1.1, rumble: 0.18 },
     punch: { hz0: 120, hz1: 60, ms: 55, share: 0.04 },
     len: 1.5, fade: 0.28, farLen: 1.8,
-    counts: { near: 3, own: 2, far: 2, sup: 2, supFar: 1 },
-    supersonic: true, action: 'bolt', supLowpass: 2000
+    counts: { near: 3, own: 2, far: 2, sup: 0, supFar: 0 },
+    supersonic: true, action: 'bolt'
   },
   rifle: {
-    label: 'AK-47 (toma: AK-47 7.62x39)',
+    label: 'AK-47 (cerca: 7.62x39 de Snake; lejos: AK-47 de la FFSL)',
     tier: 'rifle',
-    near: [ffsl('AK-47/C_28P.wav')],
+    near: snakeTakes('762x39'),
     far: [ffsl('AK-47/C_31P.wav')],
-    tail: { donors: [ffsl('AK-47/C_31P.wav')], db: -31, fadeIn: 0.17, rt60: 1.1, rumble: 0.2 },
+    keep: ['far'], // sin silenciador (shared/suppressor.js): sin tomas _sup
+    tail: { donors: [snakeCal['762x39']('Single')], db: -33, fadeIn: 0.17, rt60: 1.1, rumble: 0.2 },
     punch: { hz0: 115, hz1: 55, ms: 60, share: 0.05 },
     len: 1.5, fade: 0.28, farLen: 1.8,
-    counts: { near: 3, own: 2, far: 2, sup: 2, supFar: 1 },
-    supersonic: true, action: 'bolt', supLowpass: 1900
+    counts: { near: 3, own: 2, far: 2, sup: 0, supFar: 0 },
+    supersonic: true, action: 'bolt'
   },
   sniper: {
-    label: 'AWM .338 (tomas: Tikka T3 .30-06 y Mosin Nagant 7.62x54R)',
+    label: 'AWM .338 (cerca: 7.62x54R y .308 de Snake, más graves; lejos: Tikka T3 y Mosin Nagant de la FFSL)',
     tier: 'heavy',
-    near: [ffsl('Tikka/W_29P.wav'), ffsl('Mosin Nagant/M_21P.wav', { pitch: 0.94 })],
+    // 7.62x54R y .308 de Snake, más graves para el .338
+    near: [snakeCal['762x54r']('Single', { pitch: 0.94 }), snakeCal['308']('Single', { pitch: 0.92 }), snakeCal['762x54r']('Double Tap', { pitch: 0.94 })],
     far: [ffsl('Tikka/W_24P.wav'), ffsl('Mosin Nagant/M_26P.wav')],
-    tail: { donors: [ffsl('Tikka/W_24P.wav'), ffsl('Mosin Nagant/M_26P.wav')], db: -28, fadeIn: 0.19, rt60: 1.6, rumble: 0.35 },
+    keep: ['far'], // sin silenciador (shared/suppressor.js): sin tomas _sup
+    tail: { donors: [snakeCal['762x54r']('Single', { pitch: 0.94 }), snakeCal['308']('Single', { pitch: 0.92 })], db: -31, fadeIn: 0.19, rt60: 1.6, rumble: 0.35 },
     punch: { hz0: 100, hz1: 45, ms: 110, share: 0.14 },
     len: 2.0, fade: 0.3, farLen: 2.2,
-    counts: { near: 2, own: 2, far: 1, sup: 1, supFar: 1 },
-    supersonic: true, action: 'none', supLowpass: 2100
+    counts: { near: 2, own: 2, far: 1, sup: 0, supFar: 0 },
+    supersonic: true, action: 'none'
   },
   lmg_m60: {
-    label: 'M249 (tomas: "Light Machine Gun" de KuraiWolf y AR-15 5.56 algo más grave)',
+    label: 'M60 (cerca: .308 de Snake en ráfaga; lejos: AR-15 de la FFSL, más grave)',
     tier: 'rifle',
-    near: [{ lib: 'legado', file: 'kuraiwolf_light_machine_gun.wav', channel: 0, eq: [['lowshelf', 110, 0.7, -4]] }, ffsl('AR-15/D_32P.wav', { pitch: 0.96 })],
+    // .308 (7.62x51, el calibre de la M60) de Snake en ráfaga
+    near: [snakeCal['308']('Burst'), snakeCal['308']('Slow Burst'), snakeCal['308']('Double Tap')],
     far: [ffsl('AR-15/D_24P.wav', { pitch: 0.96 })],
-    tail: { donors: [ffsl('AK-47/C_31P.wav'), ffsl('AR-15/D_24P.wav')], db: -30, fadeIn: 0.17, rt60: 1.1, rumble: 0.2 },
+    keep: ['far'],
+    tail: { donors: [snakeCal['308']('Single')], db: -32, fadeIn: 0.17, rt60: 1.1, rumble: 0.2 },
     punch: { hz0: 115, hz1: 55, ms: 60, share: 0.05 },
     len: 1.5, fade: 0.28, farLen: 1.8,
     counts: { near: 3, own: 2, far: 2, sup: 0, supFar: 0 },
     supersonic: true, action: 'bolt'
   },
   hmg_m2: {
-    label: 'M2 .50 (tomas: Mosin Nagant 7.62x54R y "Light Machine Gun" de KuraiWolf, ambas más graves)',
+    label: 'M2 .50 (cerca: .308 y 7.62x54R de Snake, mucho más graves; lejos: Mosin Nagant de la FFSL)',
     tier: 'heavy',
-    near: [ffsl('Mosin Nagant/M_21P.wav', { pitch: 0.82 }), { lib: 'legado', file: 'kuraiwolf_light_machine_gun.wav', channel: 0, pitch: 0.8, eq: [['lowshelf', 90, 0.7, -2]] }],
+    // .50: .308 y 7.62x54R de Snake mucho más graves
+    near: [snakeCal['308']('Single', { pitch: 0.8 }), snakeCal['762x54r']('Single', { pitch: 0.8 }), snakeCal['308']('Double Tap', { pitch: 0.8 })],
     far: [ffsl('Mosin Nagant/M_26P.wav', { pitch: 0.85 })],
-    tail: { donors: [ffsl('Mosin Nagant/M_26P.wav', { pitch: 0.85 })], db: -27, fadeIn: 0.2, rt60: 1.5, rumble: 0.4 },
+    keep: ['far'],
+    tail: { donors: [snakeCal['308']('Single', { pitch: 0.8 })], db: -30, fadeIn: 0.2, rt60: 1.5, rumble: 0.4 },
     punch: { hz0: 90, hz1: 40, ms: 130, share: 0.18 },
     len: 1.9, fade: 0.3, farLen: 2.1,
     counts: { near: 3, own: 2, far: 1, sup: 0, supFar: 0 },

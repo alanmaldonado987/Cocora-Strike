@@ -313,7 +313,8 @@ export const terrainMethods = {
       }
     }
 
-    if (riverless) return;
+    // Sin río: escenarios pequeños y el campo de pruebas (mapa plano)
+    if (riverless || map.kind === 'flat') return;
     // Malla continua de superficie de agua para el Río Quindío elevado y su Desembocadura / Laguna Andina nadable
     const zSegs = 230;
     const xSegs = 14;

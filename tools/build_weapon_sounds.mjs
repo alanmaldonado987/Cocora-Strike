@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './sound/dsp.mjs';
+import { trimStart } from './sound/sfxSynth.mjs';
 import {
   WEAPON_SOUNDS, LOUDNESS_TIER, PERSPECTIVE_OFFSET_DB, TRUE_PEAK_CEILING, MAX_LIMIT_DB, PERSPECTIVES, SPECTRAL_TARGET,
   BALANCE_MAX_DB, libPath
@@ -65,13 +66,18 @@ export function extractShots(src, maxLen = 3) {
     for (const c of channels) m = Math.max(m, Math.abs(c[i]));
     env[i] = m;
   }
-  const onsets = D.findOnsets(env, rate, 0.6);
+  // src.last: toma de ráfaga (varios tiros a 50-250 ms). Se separan los tiros y se usa solo el último, el único con la
+  // cola libre; con la detección normal (0,6 s) toda la ráfaga salía como un solo disparo.
+  // (cada tiro trae un eco o golpe de mecanismo a 35-50 ms, unos 6 dB más bajo: por eso el umbral del 60 %)
+  const onsets = src.last ? D.findOnsets(env, rate, 0.03, 0.012) : D.findOnsets(env, rate, 0.6);
   const strongest = Math.max(...onsets.map((o) => o.peak));
+  const lastStrong = src.last ? onsets.reduce((m, o, k) => (o.peak >= strongest * 0.6 ? k : m), -1) : -1;
   const shots = [];
   onsets.forEach((o, k) => {
     if (o.peak < strongest * 0.3) return;
+    if (src.last && k !== lastStrong) return;
     const a = Math.max(0, o.index - Math.round(0.005 * rate));
-    const next = onsets[k + 1] ? onsets[k + 1].index - Math.round(0.03 * rate) : n;
+    const next = !src.last && onsets[k + 1] ? onsets[k + 1].index - Math.round(0.03 * rate) : n; // el último: hasta el final
     const b = Math.min(n, next, a + Math.round(maxLen * pitch * rate));
     const chans = (src.channel === undefined || src.channel === 'best' ? channels : [channels[src.channel]]).map((c) => {
       const seg = D.declip(c.subarray(a, b));
@@ -445,16 +451,36 @@ function renderFar(take, recipe) {
   return finish(limitDecay(x, RATE, (recipe.tail?.rt60 || 1) * 1.3), recipe.farLen, recipe.fade + 0.05);
 }
 
+/**
+ * Grabación de mecanismo (corredera, cerrojo) para el disparo con silenciador: mono, a RATE, con `pitch`, desde su
+ * primer golpe y como mucho `len` s.
+ * @param {{ lib: string, file: string, pitch?: number, t0?: number, len?: number }} src
+ */
+function loadMech(src) {
+  const { channels, rate } = loadSource(src);
+  const a = Math.round((src.t0 || 0) * rate);
+  const seg = channels[0].subarray(a, a + Math.round((src.len || 0.25) * (src.pitch || 1) * rate));
+  const y = D.removeDcAndRumble(D.resample(seg, Math.round(rate * (src.pitch || 1)), RATE), RATE, 60);
+  return trimStart(y, -30, 0.001);
+}
+
 function renderSup(take, recipe, tail, i, far) {
   const lp = far ? 700 : recipe.supLowpass;
   let body = D.lowpass4(take, RATE, lp);
   body = D.biquad(body, RATE, 'lowshelf', 120, 0.7, 2);
+  // supShelf: el silenciador apaga más los medios-agudos que un simple corte; con él se puede dejar el corte más alto
+  // (algo de "chasquido" del 9 mm, como suena de verdad) sin que el disparo se oiga abierto
+  if (!far && recipe.supShelf) body = D.biquad(body, RATE, 'highshelf', recipe.supShelf.hz, 0.7, recipe.supShelf.db);
   const pk = D.peakAbs(body);
   let x = body;
   if (!far) {
     x = D.mixInto(x, gasPuff(31 + i, pk * 0.6), 1, Math.max(0, peakIndex(take) - 24));
-    const clicks = actionClicks(recipe.action, 57 + i);
-    x = D.mixInto(x, clicks, (pk * 0.45) / (D.peakAbs(clicks) || 1), Math.max(0, peakIndex(take) - 24));
+    // supMech: el mecanismo real grabado (corredera o cerrojo); si no hay, los clics sintéticos de siempre
+    const mechSrc = recipe.supMech?.[i % recipe.supMech.length];
+    const clicks = mechSrc ? loadMech(mechSrc) : actionClicks(recipe.action, 57 + i);
+    const mechGain = mechSrc ? D.dbToGain(mechSrc.db ?? -6) : 0.45;
+    const at = Math.max(0, peakIndex(take) + Math.round((mechSrc?.at ?? 0) * RATE) - 24);
+    x = D.mixInto(x, clicks, (pk * mechGain) / (D.peakAbs(clicks) || 1), at);
   }
   if (recipe.supersonic) {
     const { y, offset } = crackLayer(take);
@@ -463,19 +489,24 @@ function renderSup(take, recipe, tail, i, far) {
   }
   if (tail.length) {
     const t = D.lowpass4(donorTail(tail[i % tail.length], recipe.tail.fadeIn, 1.2, recipe.tail.rt60, 300 + i, recipe.tail.rumble), RATE, far ? 900 : 1300);
-    x = D.mixInto(x, t, (pk * D.dbToGain(recipe.tail.db - (far ? -4 : 2))) / (rmsWin(t, 0.15, 0.35) || 1e-9));
+    x = D.mixInto(x, t, (pk * D.dbToGain(recipe.tail.db - (far ? -4 : recipe.supTailDb ?? 2))) / (rmsWin(t, 0.15, 0.35) || 1e-9));
   }
-  return finish(x, far ? 1.0 : recipe.supersonic ? 0.9 : 0.75, 0.2);
+  return finish(x, far ? 1.0 : recipe.supLen ?? (recipe.supersonic ? 0.9 : 0.75), 0.2);
 }
 
 // ==================== PRINCIPAL ====================
 
 function buildWeapon(id, recipe) {
   const nearShots = recipe.near.flatMap((s) => extractShots(s));
-  const farShots = recipe.far.flatMap((s) => extractShots(s));
+  // keep: perspectivas que no se rehacen (sus archivos y su entrada del manifiesto se conservan; p. ej. las lejanas de
+  // la FFSL cuando la cercana pasa a otra biblioteca que solo grabó de cerca)
+  const keep = new Set(recipe.keep || []);
+  const farShots = keep.has('far') ? [] : recipe.far.flatMap((s) => extractShots(s));
   const tail = (recipe.tail?.donors || []).flatMap((s) => pickTakes(extractShots(s), 4).map((t) => t.x));
   const c = recipe.counts;
   const nearTakes = pickTakes(nearShots, Math.max(c.near, c.own, c.sup));
+  // supNear: tomas propias para el silenciador (p. ej. las "Isolated" de Snake, sin la reverberación del sitio)
+  const supTakes = recipe.supNear ? pickTakes(recipe.supNear.flatMap((s) => extractShots(s)), Math.max(c.sup, c.supFar)) : nearTakes;
   const target = LOUDNESS_TIER[recipe.tier];
   const out = { near: [], own: [], far: [], sup: [], supFar: [], targets: {} };
   const push = (kind, x, label, offsetDb) => {
@@ -495,16 +526,16 @@ function buildWeapon(id, recipe) {
     push('own', renderNear(t.x, recipe, tail, i + 1, { own: true }), t.label, PERSPECTIVE_OFFSET_DB.own);
   }
   const farTakes = pickTakes(farShots, c.far);
-  for (let i = 0; i < c.far; i++) {
+  for (let i = 0; i < (keep.has('far') ? 0 : c.far); i++) {
     const t = farTakes[i % farTakes.length];
     push('far', renderFar(t.x, recipe), t.label, PERSPECTIVE_OFFSET_DB.far);
   }
   for (let i = 0; i < c.sup; i++) {
-    const t = nearTakes[i % nearTakes.length];
+    const t = supTakes[i % supTakes.length];
     push('sup', renderSup(t.x, recipe, tail, i, false), t.label, PERSPECTIVE_OFFSET_DB.sup);
   }
-  for (let i = 0; i < c.supFar; i++) {
-    const t = nearTakes[i % nearTakes.length];
+  for (let i = 0; i < (keep.has('supFar') ? 0 : c.supFar); i++) {
+    const t = supTakes[i % supTakes.length];
     push('supFar', renderSup(t.x, recipe, tail, i, true), t.label, PERSPECTIVE_OFFSET_DB.supFar);
   }
   return out;
@@ -524,11 +555,14 @@ function main() {
   for (const [id, recipe] of Object.entries(WEAPON_SOUNDS)) {
     if (only && !only.has(id)) continue;
     // Fuera los archivos y entradas viejos de esta arma (el número de variantes puede cambiar)
-    for (const f of fs.readdirSync(shotsDir)) if (new RegExp(`^${id}(_own|_far|_sup|_sup_far)?_\\d+\\.(wav|flac)$`).test(f)) fs.unlinkSync(path.join(shotsDir, f));
+    const keep = new Set(recipe.keep || []);
+    const kept = (f) => PERSPECTIVES.some(([kind, suffix]) => keep.has(kind) && new RegExp(`^${id}${suffix}_\\d+\\.(wav|flac)$`).test(f));
+    for (const f of fs.readdirSync(shotsDir)) if (new RegExp(`^${id}(_own|_far|_sup|_sup_far)?_\\d+\\.(wav|flac)$`).test(f) && !kept(f)) fs.unlinkSync(path.join(shotsDir, f));
     const built = buildWeapon(id, recipe);
     report[id] = {};
     for (const [kind, suffix] of PERSPECTIVES) {
       const key = `shot_${id}${suffix}`;
+      if (keep.has(kind)) continue; // se conserva lo ya construido
       delete manifest.samples[key];
       delete manifest.gains[key];
       const clips = built[kind];

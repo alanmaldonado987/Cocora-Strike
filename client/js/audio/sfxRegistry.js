@@ -421,11 +421,15 @@ export const SFX_SAMPLES = Object.freeze([
   'rl_tube_unlock', 'rl_tube_load', 'rl_tube_lock', 'rl_mortar_round',
   // Armas blancas
   'melee_swing', 'melee_hit', 'melee_hit_wood', 'melee_hit_metal',
+  // Cuerpo: la bala que entra (antes del quejido) y la caída sobre cada material (weaponFoley.fallSampleName)
+  'hit_body', 'body_fall_dirt', 'body_fall_stone', 'body_fall_wood', 'body_fall_metal',
   // Vehículos
   'veh_hummer_low', 'veh_hummer_high', 'veh_moto_low', 'veh_moto_high', 'veh_heli_rotor', 'veh_heli_turbine',
   'veh_skid', 'veh_brake', 'veh_crash',
   // Pasos
   'step_grass', 'step_stone', 'step_wood', 'step_sand', 'step_water', 'step_metal',
+  // Pasos al correr (weaponFoley.stepSampleName; sin la de esa superficie, la de caminar)
+  'step_grass_run', 'step_stone_run', 'step_wood_run', 'step_sand_run', 'step_metal_run',
   // Curación
   'heal_cloth', 'heal_tape', 'heal_zip', 'heal_inject',
   // Interfaz
@@ -465,6 +469,7 @@ export const SFX_MIX = Object.freeze({
   ui: 0.32,
   pin: 0.25,
   detonator: 0.4,
-  stepWalk: 0.38,
-  stepSprint: 0.36
+  // Pisadas ~5 dB más bajas (antes 0.38 y 0.36): se oían por encima de los disparos
+  stepWalk: 0.21,
+  stepSprint: 0.2
 });

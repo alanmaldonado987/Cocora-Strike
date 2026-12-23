@@ -282,6 +282,8 @@ export function attachConnections(io, room, {
     });
     play(C2S.DEV_SPAWN_VEHICLE, (id, data) => room.handleDevSpawnVehicle(id, data?.type, data?.ride === true));
     play(C2S.DEV_TELEPORT, (id, data) => room.handleDevTeleport(id, data?.x, data?.z));
+    // Campo de pruebas: comandos del anfitrión (server/room/testField.js comprueba que lo sea y que esté en el campo)
+    play(C2S.TEST_FIELD_CMD, (id, data) => room.handleTestFieldCmd(id, data));
     // Gestos (bailes): empezar uno o cortarlo
     play(C2S.PLAYER_PING, (id, data) => room.handlePing(id, data));
     play(C2S.PLAYER_EMOTE, (id, data) => room.handleEmote(id, data?.id ?? null, data?.seq));

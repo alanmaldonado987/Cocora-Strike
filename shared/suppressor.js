@@ -5,8 +5,11 @@
 
 export const SUPPRESSOR_LOOT_TYPE = 'suppressor';
 
-/** Armas con rosca para silenciador: pistola, subfusil, fusiles y francotirador (no revólver, escopeta ni pesadas). */
-export const SUPPRESSIBLE_WEAPONS = Object.freeze(['pistol', 'smg', 'assault_rifle', 'rifle', 'sniper']);
+/**
+ * Armas con rosca para silenciador: solo la pistola y el subfusil (9 mm subsónico, donde el silenciador sí apaga el
+ * disparo). Los fusiles, el francotirador, el revólver, la escopeta y las pesadas no lo admiten.
+ */
+export const SUPPRESSIBLE_WEAPONS = Object.freeze(['pistol', 'smg']);
 const SUPPRESSIBLE = new Set(SUPPRESSIBLE_WEAPONS);
 
 /** @param {string} weaponId */
@@ -26,8 +29,8 @@ export function isShotSuppressed(attachments, weaponId, fitted = true) {
 export const SUPPRESSOR_LOOT_COPIES = 4;
 export const SUPPRESSOR_LOOT_SHARE = 0.035;
 
-/** Distancia máxima a la que se oye un disparo silenciado (m); sin silenciador son 220 (380 el francotirador). */
-export const SUPPRESSED_MAX_HEAR = 70;
+/** Distancia máxima a la que se oye un disparo silenciado (m; antes 70); sin silenciador son 220 (380 el francotirador). */
+export const SUPPRESSED_MAX_HEAR = 90;
 
 /** Entrada de LOOT_TYPES (se mezcla en shared/config.js). */
 export const SUPPRESSOR_LOOT = Object.freeze({

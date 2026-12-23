@@ -28,8 +28,10 @@ test('recoger al pasar: miras y silenciador solo si valen para un arma que no ti
   assert.equal(fillsEmptySlot(loot('sight_x4'), who({ ...rifle, sights: { red_dot: true } })), false, 'ya lleva una que vale');
   assert.equal(fillsEmptySlot(loot('sight_x4'), who({ weapons: has('pistol') })), false, 'no vale para la pistola');
   assert.equal(fillsEmptySlot(loot('sight_red_dot'), who({ weapons: has('pistol') })), true);
-  assert.equal(fillsEmptySlot(loot('suppressor'), who(rifle)), true);
-  assert.equal(fillsEmptySlot(loot('suppressor'), who({ ...rifle, suppressorOwned: true })), false);
+  assert.equal(fillsEmptySlot(loot('suppressor'), who(rifle)), false, 'el AK no admite silenciador');
+  const smg = { weapons: has('fists', 'smg') };
+  assert.equal(fillsEmptySlot(loot('suppressor'), who(smg)), true);
+  assert.equal(fillsEmptySlot(loot('suppressor'), who({ ...smg, suppressorOwned: true })), false);
   assert.equal(fillsEmptySlot(loot('suppressor'), who({ weapons: has('rocket_launcher') })), false);
 });
 
@@ -55,10 +57,12 @@ test('recoger al pasar: lo que acabas de soltar no vuelve solo a la mano', () =>
 test('panel del arma: solo lo que se puede hacer, con la mira montada marcada', () => {
   const ak = { equipped: 'rifle', sights: { red_dot: true, x4: true, night: false }, suppressorOwned: true, suppressorOn: false };
   const items = weaponPanelItems(ak, { sight: 'x4', canDrop: true });
-  assert.deepEqual(items.map((i) => i.id || i.act), ['iron', 'red_dot', 'x4', 'suppressor', 'drop']);
+  assert.deepEqual(items.map((i) => i.id || i.act), ['iron', 'red_dot', 'x4', 'drop'], 'el AK no admite silenciador');
   assert.deepEqual(items.filter((i) => i.on).map((i) => i.id || i.act), ['x4']);
   for (const i of items) assert.ok(iconSvg(i.icon), i.icon);
   assert.equal(weaponHasOptions(ak), true);
+  const mp5 = { equipped: 'smg', sights: {}, suppressorOwned: true, suppressorOn: false };
+  assert.deepEqual(weaponPanelItems(mp5, { sight: 'iron', canDrop: true }).map((i) => i.id || i.act), ['suppressor', 'drop']);
   // Pistola con miras que no le valen: solo soltarla, y sin marca en la ranura
   const gun = { equipped: 'revolver', sights: { x4: true }, suppressorOwned: false };
   assert.deepEqual(weaponPanelItems(gun, { sight: 'iron', canDrop: true }).map((i) => i.act), ['drop']);

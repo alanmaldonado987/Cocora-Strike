@@ -12,11 +12,12 @@
 import { VOICE_PRIORITY, computeStereoPan } from './audio.js';
 import {
   explosionProfile, explosionLayers, distanceGainDb, impactMaterial, impactSample, IMPACT_HEAR_M, IMPACT_CURVE,
-  RICOCHET_CHANCE, FLYBY_M, flybySample, closestApproach, casingSample, casingDelaySec, CASING_PITCH, mechanismAfterShot,
+  RICOCHET_CHANCE, FLYBY_M, flybySample, closestApproach, mechanismAfterShot,
   reloadEvents, ENGINE_LOOPS, engineLoopMix, newEngineMix, brakeTrigger, BRAKE_SMOOTH_TAU, healEvents, HEAL_HEAR_M, EXPLOSION_BUS_COMPRESSOR,
   EXPLOSION_BUS_GAIN, SFX_MIX, NO_PIN_EXPLOSIVES
 } from './sfxRegistry.js';
-import { planReload } from '../../../shared/reloadPlan.js';
+import { planReload, MAG_RELOAD_PHASES } from '../../../shared/reloadPlan.js';
+import { reloadFoley, MELEE_FLESH_THUD } from './weaponFoley.js';
 
 /** Golpe del arma blanca según el material. */
 const MELEE_HIT = { flesh: 'melee_hit', wood: 'melee_hit_wood', metal: 'melee_hit_metal', stone: 'melee_hit_metal' };
@@ -99,6 +100,11 @@ export const sfxMethods = {
     const lowpass = d > 15 ? Math.max(1500, Math.round((18000 * 15) / d)) : 0;
     const opts = { distance: d, maxHear: IMPACT_HEAR_M, sourcePos: point, lowpass, jitter: 0.06, priority: d < 8 ? VOICE_PRIORITY.LOCAL : null };
     this._sfx(name, { ...opts, volume: (melee ? SFX_MIX.melee : SFX_MIX.impact) * g });
+    // Arma blanca en carne: además del corte, el golpe sordo del cuerpo
+    if (melee && mat === 'flesh') {
+      const [f0, f1, dur, vol] = MELEE_FLESH_THUD;
+      this._playPunchOsc('sine', f0, f1, dur, vol * g, { when: now, attack: 0.003, distance: d, sourcePos: d > 0.25 ? point : null, priority: opts.priority });
+    }
     const chance = RICOCHET_CHANCE[mat] || 0;
     if (!melee && chance && Math.random() < chance) this._sfx('ricochet', { ...opts, volume: SFX_MIX.ricochet * g, when: now + 0.006, jitter: 0.1 });
   },
@@ -117,8 +123,8 @@ export const sfxMethods = {
   // ==================== DISPARO PROPIO: VAINA, MECANISMO, RECARGA ====================
 
   /**
-   * Disparo propio (lo dispara el eco del servidor, que llega un RTT después): vaina y mecanismo. NO corta la recarga:
-   * cuando llega el eco puede haber empezado ya una recarga nueva (mortero, recarga automática al vaciar); la corta el
+   * Disparo propio (suena en el fotograma del clic, main.js -> onShotFx): el mecanismo (bombeo, cerrojo), sin vaina. NO corta la recarga:
+   * puede haber empezado ya una recarga nueva (mortero, recarga automática al vaciar); la corta el
    * juego con cancelReload() donde deja de recargar (client/js/player/weapons.js).
    */
   _sfxOwnShot(weaponId) {
@@ -126,10 +132,7 @@ export const sfxMethods = {
     const now = this.ctx.currentTime;
     const mech = mechanismAfterShot(weaponId);
     if (mech) this._sfx(mech.name, { volume: SFX_MIX.mech, when: now + mech.delay, jitter: 0.02, priority: VOICE_PRIORITY.LOCAL });
-    const name = casingSample(weaponId, this._groundSurface || 'grass');
-    if (!name || !this.hasSample(name) || now - (this._lastCasingAt ?? -9) < 0.06) return;
-    this._lastCasingAt = now;
-    this._sfx(name, { volume: SFX_MIX.casing, when: now + casingDelaySec(weaponId) + Math.random() * 0.04, pitch: CASING_PITCH[weaponId] || 1, jitter: 0.05 });
+    // Sin vaina cayendo al suelo tras cada disparo: no aportaba y ensuciaba la mezcla (casingSample queda para quien la quiera)
   },
 
   /**
@@ -148,6 +151,14 @@ export const sfxMethods = {
     for (const e of events) {
       this._lastSampleVoice = null;
       this._sfx(e.name, { volume: SFX_MIX.reload, when: now + e.t, jitter: 0.03, priority: VOICE_PRIORITY.LOCAL });
+      if (this._lastSampleVoice) this._reloadVoices.push(this._lastSampleVoice);
+    }
+    // Manos y ropa entre las piezas, y el cargador gastado al suelo en la recarga en vacío (weaponFoley.reloadFoley)
+    const foley = reloadFoley(weaponId, p, MAG_RELOAD_PHASES[p.kind] || null, this._groundSurface || 'grass');
+    for (const f of foley) {
+      if (!this.hasSample(f.name)) continue;
+      this._lastSampleVoice = null;
+      this._sfx(f.name, { volume: f.volume, pitch: f.pitch || 1, when: now + f.t, jitter: 0.06 });
       if (this._lastSampleVoice) this._reloadVoices.push(this._lastSampleVoice);
     }
     this._reloadSeqEnd = now + p.durationMs / 1000;

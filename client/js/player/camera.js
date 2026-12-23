@@ -27,8 +27,13 @@ import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
 import { SEATED_FEET_BELOW_SEAT } from '/shared/vehicles.js';
 import { M2_MOUNT, clampMountPitch } from './m2Mount.js';
 import { coverCameraOffset } from './coverPose.js';
+import { createShake, addTrauma, legacyShakeToTrauma, stepShake, addFireTrauma, hitPunch, strafeTiltTarget, STRAFE_TILT } from './gameFeel.js';
 
 const _eyeOff = { back: 0, down: 0 };
+/** Desplazamientos de la sacudida de este fotograma (gameFeel.stepShake) */
+const _shakeOut = { x: 0, y: 0, roll: 0, pitch: 0, yaw: 0 };
+/** Resorte del alabeo del golpe recibido (rad/s) */
+const PUNCH_ROLL_OMEGA = 11;
 
 const _camLookDir = new THREE.Vector3();
 const _camRightVec = new THREE.Vector3();
@@ -144,10 +149,43 @@ export const cameraMethods = {
     this.fpRig.setAspect(aspect);
   },
 
+  /** Sacudida (explosión, caída...): se suma a la que haya como trauma (gameFeel.js), no la reemplaza. */
   triggerCameraShake(intensity = 0.24, durationSec = 0.36) {
-    this.shakeIntensity = intensity;
-    this.shakeDuration = Math.max(0.05, durationSec);
-    this.shakeTimer = this.shakeDuration;
+    this.cameraShake ??= createShake(Math.random() * 100);
+    addTrauma(this.cameraShake, legacyShakeToTrauma(intensity, durationSec));
+  },
+
+  /** Sacudida pequeña de cada disparo propio, según el arma (gameFeel.js FIRE_SHAKE). */
+  addFireShake(weaponId, ads = false) {
+    this.cameraShake ??= createShake(Math.random() * 100);
+    addFireTrauma(this.cameraShake, weaponId, ads);
+  },
+
+  /** Trauma directo (0..1): pulso de la recarga, golpe recibido. */
+  addCameraTrauma(amount) {
+    this.cameraShake ??= createShake(Math.random() * 100);
+    addTrauma(this.cameraShake, amount);
+  },
+
+  /**
+   * Bala recibida: la vista se ladea hacia el lado contrario al tirador y tiembla (solo alabeo: no mueve la puntería).
+   * @param {number} damage
+   * @param {{x:number,z:number}|null} from de dónde vino
+   */
+  applyHitPunch(damage, from = null) {
+    let side = 0;
+    if (from && Number.isFinite(from.x) && Number.isFinite(from.z)) {
+      const dx = from.x - this.x;
+      const dz = from.z - this.z;
+      const len = Math.hypot(dx, dz) || 1;
+      // Derecha de la vista: (-cos yaw, sin yaw) (como _camRightVec)
+      side = (dx * -Math.cos(this.yaw) + dz * Math.sin(this.yaw)) / len;
+    }
+    const p = hitPunch(damage, side);
+    // Tirador a la derecha: la cabeza se va hacia la izquierda (rotateZ positivo)
+    this.punchRollSpring ??= { value: 0, vel: 0 };
+    this.punchRollSpring.vel += p.roll * PUNCH_ROLL_OMEGA * 2.2 * (getSettings().shakeIntensity ?? 1);
+    this.addCameraTrauma(p.trauma);
   },
 
   setHeadBobEnabled(enabled) {
@@ -207,23 +245,15 @@ export const cameraMethods = {
   },
 
   toggleCameraMode() {
+    // En el avión V alterna la cabina y la vista exterior (las dos en tercera)
     if (this.state === PLAYER_STATE.PLANE) {
-      if (this.planeViewMode === 'cabin_third') {
-        this.planeViewMode = 'cabin_first';
-        this.cameraMode = 'first';
-        this.onCameraModeChanged?.('cabin_first');
-      } else if (this.planeViewMode === 'cabin_first') {
-        this.planeViewMode = 'plane_exterior';
-        this.cameraMode = 'third';
-        this.onCameraModeChanged?.('plane_exterior');
-      } else {
-        this.planeViewMode = 'cabin_third';
-        this.cameraMode = 'third';
-        this.onCameraModeChanged?.('cabin_third');
-      }
+      this.planeViewMode = this.planeViewMode === 'plane_exterior' ? 'cabin_third' : 'plane_exterior';
+      this.onCameraModeChanged?.(this.planeViewMode);
       return;
     }
-
+    // Tercera fija (caída, paracaídas, vehículo, gesto): no cambia nada (controller.isForcedThirdView)
+    if (this.isForcedThirdView?.()) return;
+    // A pie: primera (por defecto) o tercera persona
     this.cameraMode = this.cameraMode === 'third' ? 'first' : 'third';
     this.onCameraModeChanged?.(this.cameraMode);
   },
@@ -236,23 +266,25 @@ export const cameraMethods = {
       dt
     );
 
-    let shakeX = 0;
-    let shakeY = 0;
-    if (this.shakeTimer > 0) {
-      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
-      const decay = this.shakeTimer / this.shakeDuration;
-      const amp = this.shakeIntensity * decay;
-      shakeX = (Math.random() - 0.5) * 2 * amp;
-      shakeY = (Math.random() - 0.5) * 2 * amp;
-    }
+    // Sacudida por trauma (gameFeel.js): suave, se suma y respeta el ajuste «Sacudida de cámara»
+    this.cameraShake ??= createShake(Math.random() * 100);
+    const feel = getSettings();
+    const sh = stepShake(this.cameraShake, dt, feel.shakeIntensity ?? 1, _shakeOut);
+    // Golpe recibido (alabeo con resorte) e inclinación al moverse de lado
+    this.punchRollSpring ??= { value: 0, vel: 0 };
+    this.tiltSpring ??= { value: 0, vel: 0 };
+    const punchRoll = stepCriticallyDampedSpring(this.punchRollSpring, 0, PUNCH_ROLL_OMEGA, dt);
 
-    const viewYaw = this.yaw + (this.recoilState?.yaw || 0);
+    const viewYaw = this.yaw + (this.recoilState?.yaw || 0) + sh.yaw;
     // Por el alza de la M2 la vista (y con ella el disparo) no pasa de los topes de la cuna, ni con el retroceso
-    const rawPitch = this.pitch + (this.recoilState?.pitch || 0);
+    const rawPitch = this.pitch + (this.recoilState?.pitch || 0) + sh.pitch;
     const viewPitch = this.m2Mount?.phase === 'mounted' ? clampMountPitch(rawPitch) : Math.max(-1.42, Math.min(1.32, rawPitch));
     const cosP = Math.cos(viewPitch);
     _camLookDir.set(Math.sin(viewYaw) * cosP, Math.sin(viewPitch), Math.cos(viewYaw) * cosP).normalize();
     _camRightVec.set(-Math.cos(viewYaw), 0, Math.sin(viewYaw));
+    const shakeX = _camRightVec.x * sh.x;
+    const shakeZ = _camRightVec.z * sh.x;
+    const shakeY = sh.y;
 
     if (this.alive && this.state === PLAYER_STATE.PLANE && planeState && worldInstance) {
       this.beginViewBlend('plane');
@@ -381,7 +413,7 @@ export const cameraMethods = {
         camX + _camRightVec.x * bobX + shakeX - Math.sin(eyeH) * _eyeOff.back + coverCam.dx,
         // (recoger: la vista baja unos centímetros mientras la mano coge el objeto, fpInteract.js interactDip)
         camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down - (this.fpRig?.interactDip || 0),
-        camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back + coverCam.dz
+        camZ + _camRightVec.z * bobX + shakeZ - Math.cos(eyeH) * _eyeOff.back + coverCam.dz
       );
       // En un vehículo inclinado (una cuesta, el helicóptero ladeado) los ojos van sobre el asiento en los ejes del
       // vehículo: en vertical, la vista se salía de la cabina por el costado
@@ -407,12 +439,36 @@ export const cameraMethods = {
       } else {
         this._mountEyeSet = false;
       }
+      // Interior o exterior también en primera persona (el eco del disparo propio lo usa: audio.setEnclosure)
+      if (this.alive && this.state === PLAYER_STATE.GROUND && mapData) {
+        this.enclosureProbeTimer = (this.enclosureProbeTimer || 0) - dt;
+        if (this.enclosureProbeTimer <= 0) {
+          this.enclosureProbeTimer = ENCLOSURE_PROBE_SEC;
+          _camHead.set(camX, camY + Math.min(1.5, this.smoothEyeHeight), camZ);
+          this.enclosureTarget = measureEnclosure(mapData, _camHead, viewYaw);
+        }
+      } else {
+        this.enclosureTarget = 0;
+      }
+      const encT = this.enclosureTarget || 0;
+      this.enclosure = damp(this.enclosure || 0, encT, encT > (this.enclosure || 0) ? 9 : 2.5, dt);
       // Viniendo de la tercera persona, la cámara llega a los ojos en un instante; la orientación es la de la mirada
       // desde el primer fotograma (el disparo sale por el centro de la pantalla)
       this.applyViewBlend(dt, camX, camY, camZ);
       this.camBodyDist = 0;
       _camTarget.copy(this.camera.position).addScaledVector(_camLookDir, 35);
       this.camera.lookAt(_camTarget);
+      // Alabeo (no cambia hacia dónde mira el centro de la pantalla): sacudida, golpe recibido y moverse de lado
+      const lateral = (this.vx || 0) * _camRightVec.x + (this.vz || 0) * _camRightVec.z;
+      const tiltOn = feel.cameraTilt !== false && this.state === PLAYER_STATE.GROUND && !this.isMountFp?.() && !this.isSwimming;
+      const tilt = stepCriticallyDampedSpring(
+        this.tiltSpring,
+        tiltOn ? strafeTiltTarget(lateral, MOVEMENT_CONFIG.walkSpeed) * (this.aimingZoom ? 0.35 : 1) : 0,
+        STRAFE_TILT.omega,
+        dt
+      );
+      const roll = sh.roll + punchRoll + tilt;
+      if (Math.abs(roll) > 1e-5) this.camera.rotateZ(roll);
       this.smoothCamPos.copy(this.camera.position);
       this.smoothCamVel.set(0, 0, 0);
       return;
@@ -620,7 +676,7 @@ export const cameraMethods = {
     this.camera.position.set(
       this.smoothCamPos.x + shakeX,
       this.smoothCamPos.y + shakeY,
-      this.smoothCamPos.z
+      this.smoothCamPos.z + shakeZ
     );
     // Viniendo de la primera persona, la cámara sale de los ojos hacia atrás (y el cuerpo aparece según se aleja)
     this.applyViewBlend(dt, camX, camY, camZ);

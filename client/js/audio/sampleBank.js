@@ -45,7 +45,7 @@ const MID_RATE_HZ = 32000;
  * banco nuevo de golpe tardaba 0,93 s más que el anterior.
  */
 export const DEFERRED_SAMPLE =
-  /^(exp_(claymore|stun|stun_far|metal|rocket|mortar)$|launch_|veh_|rl_(lmg|hmg|tube|mortar|revolver|sniper)_|melee_hit_(metal|wood)$|imp_glass$|step_metal$|mech_sniper_bolt$)/;
+  /^(exp_(claymore|stun|stun_far|metal|rocket|mortar)$|launch_|veh_|rl_(lmg|hmg|tube|mortar|revolver|sniper)_|melee_hit_(metal|wood)$|imp_glass$|step_metal$|mech_sniper_bolt$|body_fall_(stone|wood|metal)$|step_(wood|stone|metal)_run$)/;
 
 export const sampleBankMethods = {
   /** Carga el manifiesto y todas las muestras en paralelo (no bloquea si algo falla). */

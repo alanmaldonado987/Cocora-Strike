@@ -28,6 +28,7 @@ import {
 import { createWeaponInventory } from '/shared/weapons.js';
 import { classifyFootstepSurface } from '/shared/footstepSurface.js';
 import { capturePredictionCarry } from '/shared/physics/reconcile.js';
+import { getSettings } from '../core/settings.js';
 import { inputMethods } from '../core/input.js';
 import { addSimTime } from '../core/loop.js';
 import { spectatorMethods } from './spectator.js';
@@ -49,6 +50,7 @@ import { grenadeThrowMethods } from './grenadeThrow.js';
 import { vehicleDrivingMethods, vehicleInputFromKeys, seatFacing } from './vehicleDriving.js';
 import { createMountState, stepMount, mountWanted, clampMountPitch, M2_MOUNT } from './m2Mount.js';
 import { emoteMethods } from './emotes.js';
+import { HIT_STOP_TIME_SCALE, createShake } from './gameFeel.js';
 import { suspendAvatar } from '../net/remoteAvatarState.js';
 
 /** Armas que en tercera persona pasan a la vista por la mira al apuntar (las de mano con mira o alza). */
@@ -59,6 +61,30 @@ export const LOBBY_ORBIT_RAD_PER_MS = 0.00003;
 
 // ==================== CONTROLADOR PRINCIPAL EN ESCALA MÉTRICA REAL (1.80M) ====================
 export class LocalPlayerController {
+  /**
+   * ¿Va en tercera persona fija? En lo que se hace fuera del cuerpo: avión, caída libre, paracaídas, vehículos,
+   * atracciones sentado y gestos (emotes). Ahí la tecla de cámara no cambia la vista a pie.
+   */
+  isForcedThirdView() {
+    const s = this.state;
+    if (s === PLAYER_STATE.PLANE || s === PLAYER_STATE.SKYDIVING || s === PLAYER_STATE.PARACHUTING || s === PLAYER_STATE.VEHICLE) return true;
+    return Boolean(this.emoteId || this.ridingAttraction?.seated);
+  }
+
+  /**
+   * Vista: la elegida a pie (primera por defecto, la V la cambia) o tercera fija en lo de isForcedThirdView.
+   * @returns {'first' | 'third'}
+   */
+  get cameraMode() {
+    if (this.isForcedThirdView()) return 'third';
+    return this._chosenView === 'third' ? 'third' : 'first';
+  }
+
+  /** Guarda la vista elegida a pie (la que vuelve al acabar el avión, el vehículo o el gesto). */
+  set cameraMode(v) {
+    this._chosenView = v === 'third' ? 'third' : 'first';
+  }
+
   /**
    * Vista con la que se dibuja este fotograma: la elegida (1ra/3ra) salvo con el mortero o el tatuco emplazado, que se
    * ven desde detrás del hombro del artillero con su parábola. La M2 emplazada se juega en primera persona por su alza
@@ -138,7 +164,7 @@ export class LocalPlayerController {
     this.camera.fov = 72;
     this.camera.updateProjectionMatrix();
 
-    this.cameraMode = 'third';
+    this.cameraMode = 'first';
     this.planeViewMode = 'cabin_third';
     this.avatar = null;
     this.seatIndex = 0;
@@ -262,13 +288,18 @@ export class LocalPlayerController {
     this.healDuration = healDurationMs(null);
     this.healItemType = 'medkit';
     this.healParticleAccum = 0;
-    this.shakeTimer = 0;
-    this.shakeDuration = 0.35;
-    this.shakeIntensity = 0;
+    // Sacudida por trauma, alabeo del golpe recibido e inclinación al moverse de lado (camera.js, gameFeel.js)
+    this.cameraShake = createShake(Math.random() * 100);
+    this.punchRollSpring = { value: 0, vel: 0 };
+    this.tiltSpring = { value: 0, vel: 0 };
     this.reloading = false;
     this.reloadStart = 0;
     this.reloadDuration = 1500;
     this.fireCadenceState = { cooldownSec: 0, burstActive: false };
+    /** Hasta cuándo (performance.now) el arma en primera persona va casi congelada tras acertar un golpe (triggerHitStop) */
+    this.hitStopUntil = 0;
+    /** Clic guardado de las semiautomáticas (triggerBuffer.js) */
+    this.triggerBuffer = { until: 0 };
     this.recoilState = { targetPitch: 0, targetYaw: 0, pitch: 0, pitchVel: 0, yaw: 0, yawVel: 0 };
 
     this.keys = {};
@@ -912,7 +943,9 @@ export class LocalPlayerController {
     this.updateCamera(dt, mapData, planeState, worldInstance, movingHoriz, sprinting, sniperAds);
     this.processWeaponFireAfterCamera(dt, mapData);
 
-    this.fpRig.update(dt, {
+    // Hit-stop: un golpe cuerpo a cuerpo que acierta congela el arma un instante (solo lo que se ve, no la simulación)
+    const fpDt = performance.now() < (this.hitStopUntil || 0) ? dt * HIT_STOP_TIME_SCALE : dt;
+    this.fpRig.update(fpDt, {
       visible: this.alive && !this.downed && this.viewMode === 'first',
       state: this.state,
       // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
@@ -946,6 +979,10 @@ export class LocalPlayerController {
       alive: this.alive,
       moving: movingHoriz,
       onGround: this.onGround,
+      // Arma que se queda atrás (viewmodel.js): moverse de lado (m/s a la derecha de la vista), subir o caer y aterrizar
+      strafeSpeed: getSettings().cameraTilt === false ? 0 : (this.vx || 0) * -Math.cos(this.yaw) + (this.vz || 0) * Math.sin(this.yaw),
+      vy: this.onGround ? 0 : this.vy || 0,
+      landingOffset: this.cameraLandingOffset || 0,
       reloading: this.reloading,
       reloadProgress,
       reloadPlan: this.reloading ? this.reloadPlan : null,

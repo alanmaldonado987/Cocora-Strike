@@ -37,6 +37,7 @@ import { skyBodiesMethods } from './skyBodies.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
+import { testFieldWorldMethods } from './testField.js';
 import { visibilityMethods } from './visibility.js';
 import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
@@ -387,7 +388,12 @@ export class VoxelWorld {
         const town = buildPuebloGround(this, this.mapData);
         if (town) this.terrainGroup.add(town);
       }),
-      phase('estructuras', () => (scenario ? this.startScenarioPieces(this.mapData) : this.buildRealisticStructuresAndPOIsSteps(this.mapData))),
+      phase('estructuras', scenario
+        ? () => this.startScenarioPieces(this.mapData)
+        : function* () {
+          yield* this.buildRealisticStructuresAndPOIsSteps(this.mapData);
+          this.buildTestFieldVisuals(this.mapData); // campo de pruebas (mapa plano); en otro mapa no hace nada
+        }.bind(this)),
       phase('vegetacion', () => (scenario ? null : this.buildInstancedEnvironment(this.mapData))),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
       phase('horizonte', () => {
@@ -649,6 +655,7 @@ mixMethods(
   maleconWorldMethods,
   maleconCullingMethods,
   horizonLandscapeMethods,
+  testFieldWorldMethods,
   christmasTreeMethods,
   droneMethods,
   bridgeMethods,

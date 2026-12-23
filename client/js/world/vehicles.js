@@ -450,6 +450,13 @@ export function createVehicleView(scene, fx = {}) {
     clear() {
       for (const e of entries.values()) group.remove(e.root);
       entries.clear();
+    },
+    /** Quita uno sin explosión ni carcasa (el campo de pruebas lo retiró: `quitar vehiculos`). */
+    remove(id) {
+      const e = entries.get(id);
+      if (!e) return;
+      group.remove(e.root);
+      entries.delete(id);
     }
   };
 }

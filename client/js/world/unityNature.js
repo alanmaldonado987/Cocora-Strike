@@ -15,7 +15,7 @@ import { loadCocoraGltf } from './cocoraAssets.js';
  */
 export const UNITY_NATURE = Object.freeze({
   waxPalms: { url: 'nature/wax_palm.glb', fit: 'height', wind: 'tall', tint: 1.05 },
-  cloudTrees: { url: 'nature/cloud_tree.glb', fit: 'height', wind: 'tall', tint: 1.7, warm: [0.98, 1.12, 0.8] },
+  cloudTrees: { url: 'nature/cloud_tree.glb', fit: 'height', wind: 'tall', tint: 1.7, warm: [0.98, 1.12, 0.8], alphaTest: 0.45 },
   stealthBushes: { url: 'nature/stealth_bush.glb', fit: 'height', wind: 'low', tint: 1.9 },
   coffeeBushes: { url: 'nature/coffee_bush.glb', fit: 'height', wind: 'low', tint: 1.5, warm: [0.92, 1.12, 0.8] },
   tallGrass: { url: 'nature/tall_grass.glb', fit: 'height', wind: 'low', tint: 2.2 },
@@ -23,7 +23,7 @@ export const UNITY_NATURE = Object.freeze({
   fallenLogs: { url: 'nature/fallen_log.glb', fit: 'size', wind: null, tint: 2.4 },
   // Especies propias de Unity (listas del mapa en shared/map/props.js): altura en metros con escala 1, como las
   // alturas esperadas de PropPlacer.cs; versión lejana de tools/build_nature_lods.mjs
-  jungleTrees: { url: 'nature/jungle_tree.glb', lod: 'nature/jungle_tree_lod.glb', height: 16, wind: 'tall', tint: 1.4 },
+  jungleTrees: { url: 'nature/jungle_tree.glb', lod: 'nature/jungle_tree_lod.glb', height: 16, wind: 'tall', tint: 1.15, alphaTest: 0.45 },
   junglePalms: { url: 'nature/jungle_palm.glb', lod: 'nature/jungle_palm_lod.glb', height: 12, wind: 'tall', tint: 1.3 },
   guadua: { url: 'nature/guadua.glb', lod: 'nature/guadua_lod.glb', height: 9, wind: 'tall', tint: 1.55, warm: [0.98, 1.1, 0.8] },
   plantains: { url: 'nature/plantain.glb', lod: 'nature/plantain_lod.glb', height: 4, wind: 'low', tint: 1.3 }
@@ -182,6 +182,8 @@ export function buildUnityNaturePrototypes(prototypes, makeWindMat, makeStaticMa
     const mat = spec.wind ? makeWindMat(src.map, spec.wind) : makeStaticMat(src.map, key);
     mat.color.setScalar(spec.tint ?? 1);
     if (spec.warm) mat.color.setRGB(mat.color.r * spec.warm[0], mat.color.g * spec.warm[1], mat.color.b * spec.warm[2]);
+    // Hojas recortadas por transparencia (tools/build_jungle_leaves.mjs)
+    if (spec.alphaTest) mat.alphaTest = spec.alphaTest;
     mat.userData.relativeInstanceTint = true;
     out[key] = { geo, mat, lod };
   }

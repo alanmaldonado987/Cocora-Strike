@@ -13,6 +13,9 @@ const SHELL_CAPACITY = 40;
 const SMOKE_POOL = 72;
 const CHIP_CAPACITY = 120;
 const SPARK_POOL = 24;
+/** Tamaños de las astillas (reutilizados: sin crear un objeto por astilla). */
+const CHIP_SIZES = Object.freeze([0.012, 0.016, 0.021, 0.026].map((s) => Object.freeze({ r: s, l: s })));
+const _tint = new THREE.Color();
 const PENDING_POOL = 24; // vainas demoradas (cerrojo, corredera) a la espera
 const CASING_LIFE = 9; // s que una vaina queda en el suelo
 const CASING_FADE = 1.2; // s del final en que se encoge hasta desaparecer
@@ -101,9 +104,25 @@ function createCasingBatch(scene, geo, material, capacity) {
   return {
     mesh,
     items,
-    spawn(x, y, z, vx, vy, vz, scale, life = CASING_LIFE) {
+    /** color (hex, opcional): tinte de este trozo (astillas según el material del impacto). */
+    spawn(x, y, z, vx, vy, vz, scale, life = CASING_LIFE, color = -1) {
       const it = items[next] || (items[next] = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, age: 0, rest: false, scale: 1, bounces: 0, life: CASING_LIFE });
-      Object.assign(it, { x, y, z, vx, vy, vz, age: 0, rest: false, scale, bounces: 0, life });
+      // (campo a campo: sin objetos temporales en las ráfagas)
+      it.x = x;
+      it.y = y;
+      it.z = z;
+      it.vx = vx;
+      it.vy = vy;
+      it.vz = vz;
+      it.age = 0;
+      it.rest = false;
+      it.scale = scale;
+      it.bounces = 0;
+      it.life = life;
+      if (color >= 0) {
+        mesh.setColorAt(next, _tint.setHex(color));
+        mesh.instanceColor.needsUpdate = true;
+      }
       it.rx = Math.random() * Math.PI;
       it.ry = Math.random() * Math.PI;
       it.rz = Math.PI / 2;
@@ -174,7 +193,8 @@ export function createGunFx(scene, getMap, getViewer, opts = {}) {
   const casings = createCasingBatch(scene, casingGeo, brass, CASING_CAPACITY);
   const shells = createCasingBatch(scene, casingGeo, red, SHELL_CAPACITY);
   // Astillas del impacto: trocitos oscuros que saltan de la superficie y caen
-  const chipMat = new THREE.MeshLambertMaterial({ color: '#5b524a' });
+  // (blanco: cada trozo lleva el color de su material por instancia)
+  const chipMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
   const chips = createCasingBatch(scene, new THREE.BoxGeometry(1, 1, 1), chipMat, CHIP_CAPACITY);
 
   // Chispas: puntos brillantes aditivos que salen disparados y se apagan en un instante
@@ -191,7 +211,11 @@ export function createGunFx(scene, getMap, getViewer, opts = {}) {
   function spawnSpark(x, y, z, vx, vy, vz) {
     const s = sparks[sparkNext];
     sparkNext = (sparkNext + 1) % SPARK_POOL;
-    Object.assign(s, { age: 0, life: 0.07 + Math.random() * 0.08, vx, vy, vz });
+    s.age = 0;
+    s.life = 0.07 + Math.random() * 0.08;
+    s.vx = vx;
+    s.vy = vy;
+    s.vz = vz;
     s.sp.position.set(x, y, z);
     s.sp.scale.set(0.035, 0.035, 0.035);
     s.sp.visible = true;
@@ -213,7 +237,15 @@ export function createGunFx(scene, getMap, getViewer, opts = {}) {
   function spawnSmoke(x, y, z, vx, vy, vz, size0, size1, life, alpha, tint = 0xffffff, rise = 0.35) {
     const s = smoke[smokeNext];
     smokeNext = (smokeNext + 1) % SMOKE_POOL;
-    Object.assign(s, { age: 0, life, vx, vy, vz, size0, size1, alpha, rise });
+    s.age = 0;
+    s.life = life;
+    s.vx = vx;
+    s.vy = vy;
+    s.vz = vz;
+    s.size0 = size0;
+    s.size1 = size1;
+    s.alpha = alpha;
+    s.rise = rise;
     s.sp.material.color.setHex(tint);
     s.sp.position.set(x, y, z);
     s.sp.material.rotation = Math.random() * Math.PI * 2;
@@ -316,8 +348,10 @@ export function createGunFx(scene, getMap, getViewer, opts = {}) {
   }
 
   /**
-   * Impacto de una bala: contra una superficie levanta polvo del material, astillas y un par de chispas; contra un
-   * jugador o animal, una pequeña nube de sangre.
+   * Impacto de una bala según lo que tocó (material de client/js/audio/sfxRegistry.js impactMaterial, el mismo del
+   * sonido): agua, salpicadura blanca; metal, chispas vivas; madera, astillas marrones; tierra y pasto, polvo oscuro;
+   * piedra (paredes), polvo claro con alguna chispa; vidrio, esquirlas claras. Contra un jugador o animal, sangre.
+   * Como mucho 4 sprites (los de antes) y las astillas en su lote instanciado: no suma llamadas de dibujo.
    * @param {{x:number,y:number,z:number}} point
    * @param {{x:number,y:number,z:number}} from origen del disparo (de dónde vino la bala)
    * @param {boolean} [flesh] la bala dio en un jugador o animal
@@ -359,8 +393,7 @@ export function createGunFx(scene, getMap, getViewer, opts = {}) {
       const sx = bx * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 2.4;
       const sy = by * 2 + 1 + Math.random() * 2.2;
       const sz = bz * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 2.4;
-      const size = 0.012 + Math.random() * 0.016;
-      chips.spawn(point.x + bx * 0.03, point.y + by * 0.03, point.z + bz * 0.03, sx, sy, sz, { r: size, l: size }, 1.6 + Math.random());
+      chips.spawn(point.x + bx * 0.03, point.y + by * 0.03, point.z + bz * 0.03, sx, sy, sz, CHIP_SIZES[(Math.random() * CHIP_SIZES.length) | 0], 1.6 + Math.random(), fx.chip);
     }
     // Chispas: muchas en metal, algunas en piedra, ninguna en tierra, madera o vidrio
     if (fx.sparks > 0 && Math.random() < fx.sparkChance) {

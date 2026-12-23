@@ -11,6 +11,7 @@
 // Módulo puro (solo three): se prueba en Node (test/rigProfile.test.js).
 
 import * as THREE from 'three';
+import { rigOverrideFor } from './rigRegistry.js';
 
 /** Huesos canónicos (los del soldado base de Meshy) y sus alias en otros esqueletos. */
 export const RIG_BONES = Object.freeze({
@@ -102,7 +103,7 @@ function resolveNames(names, table) {
  * @param {THREE.Object3D} scene
  * @param {(o: THREE.Object3D) => boolean} [isJoint]
  */
-export function buildRigProfile(scene, isJoint = (o) => o.isBone) {
+export function buildRigProfile(scene, isJoint = (o) => o.isBone, override = null) {
   scene.updateMatrixWorld(true);
   const nodes = new Map();
   scene.traverse((o) => {
@@ -111,9 +112,9 @@ export function buildRigProfile(scene, isJoint = (o) => o.isBone) {
   const names = new Set(nodes.keys());
   const bones = resolveNames(names, RIG_BONES);
   const fingers = resolveNames(names, RIG_FINGER_BONES);
-  const hasFingers = Object.values(fingers).every(Boolean);
+  const hasFingers = override?.fingers === false ? false : Object.values(fingers).every(Boolean);
   const hips = bones.Hips ? nodes.get(bones.Hips) : null;
-  const hipsRest = hips ? hips.position.clone() : new THREE.Vector3();
+  const hipsRest = override?.hipsRest ? new THREE.Vector3(...override.hipsRest) : hips ? hips.position.clone() : new THREE.Vector3();
   // Familia de pose: caída del brazo izquierdo respecto a la horizontal, en el espacio del modelo
   let poseFamily = 'A';
   const arm = bones.LeftArm && nodes.get(bones.LeftArm);
@@ -125,6 +126,7 @@ export function buildRigProfile(scene, isJoint = (o) => o.isBone) {
     const drop = Math.atan2(-_b.y, Math.hypot(_b.x, _b.z));
     poseFamily = drop > A_POSE_MIN_DROP ? 'A' : 'T';
   }
+  if (override?.family) poseFamily = override.family;
   return {
     bones: { ...bones, ...(hasFingers ? fingers : Object.fromEntries(Object.keys(fingers).map((k) => [k, null]))) },
     hasFingers,
@@ -159,7 +161,9 @@ export function warnOnce(msg) {
  * @param {string} [label] nombre del archivo, para el aviso
  */
 export function normalizeBodyForAnim(scene, label = 'personaje') {
-  const profile = buildRigProfile(scene);
+  const override = rigOverrideFor(label);
+  const profile = buildRigProfile(scene, undefined, override);
+  profile.override = override;
   // Huesos con alias: se renombran al canónico, así los clips (con nombres canónicos) los encuentran
   for (const [key, real] of Object.entries(profile.bones)) {
     if (!real || real === key) continue;

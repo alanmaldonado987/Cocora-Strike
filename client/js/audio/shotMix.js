@@ -135,6 +135,31 @@ export function chooseShotSample(weaponId, { distance = 0, own = false, suppress
   return { name, pitch: 1, jitter: SHOT_PITCH_JITTER, lowpass, own };
 }
 
+/** Velocidad del sonido (m/s): el disparo ajeno llega después que su bala si es supersónica. */
+export const SHOT_SPEED_OF_SOUND = 343;
+/** Retardo máximo del sonido de un disparo (s). */
+export const MAX_SHOT_DELAY_S = 1.2;
+/**
+ * Cuánto tarda en llegar el sonido de un disparo ajeno a `distance` m (s). El propio suena ya.
+ * @param {number} distance
+ * @param {boolean} [own]
+ */
+export function shotSoundDelay(distance, own = false) {
+  if (own || !(distance > 0)) return 0;
+  return Math.min(MAX_SHOT_DELAY_S, distance / SHOT_SPEED_OF_SOUND);
+}
+/** Eco exterior de los disparos lejanos: desde minM metros, una repetición grave y baja que llega delay + d·perMeter s después. */
+export const SHOT_ECHO = Object.freeze({ minM: 65, delay: 0.32, perMeter: 1 / 600, maxExtra: 0.7, gain: 0.3, lowpass: 1100 });
+/**
+ * Retardo del eco de un disparo ajeno a `distance` m respecto al disparo (s); 0 = sin eco (cerca, o propio).
+ * @param {number} distance
+ * @param {boolean} [own]
+ */
+export function shotEchoDelay(distance, own = false) {
+  if (own || !(distance > SHOT_ECHO.minM)) return 0;
+  return SHOT_ECHO.delay + Math.min(SHOT_ECHO.maxExtra, distance * SHOT_ECHO.perMeter);
+}
+
 /** Ventana para cortar la cola del disparo anterior del mismo tirador (ráfagas): más allá, cada cola suena entera. */
 export const TAIL_CHOKE_WINDOW_S = 0.35;
 /** Constante de tiempo del fundido de la cola anterior (s): ~90 ms hasta -30 dB. */

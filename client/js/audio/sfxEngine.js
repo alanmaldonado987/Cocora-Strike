@@ -70,10 +70,10 @@ export const sfxMethods = {
     return true;
   },
 
-  _sfxLaunch(weaponId, distance, sourcePos) {
+  _sfxLaunch(weaponId, distance, sourcePos, when = 0) {
     const l = LAUNCH[weaponId];
     if (!l || !this.hasSample(l[0])) return false;
-    return this.playSample(l[0], { volume: SFX_MIX.launch, pitch: l[1], distance, maxHear: 320, sourcePos, jitter: 0.03 });
+    return this.playSample(l[0], { volume: SFX_MIX.launch, pitch: l[1], distance, maxHear: 320, sourcePos, jitter: 0.03, when });
   },
 
   // ==================== IMPACTOS Y PASADAS DE BALA ====================
@@ -109,15 +109,19 @@ export const sfxMethods = {
     if (!melee && chance && Math.random() < chance) this._sfx('ricochet', { ...opts, volume: SFX_MIX.ricochet * g, when: now + 0.006, jitter: 0.1 });
   },
 
-  /** Bala ajena que pasa cerca del oyente: chasquido (supersónica) o zumbido (subsónica) desde el punto de paso. */
-  playBulletFlyby(weaponId, origin, end) {
+  /**
+   * Bala ajena que pasa cerca del oyente: chasquido (supersónica) o zumbido (subsónica) desde el punto de paso, en el
+   * instante en que pasa: `flightTime` (s) es lo que tarda la bala de origin a end (la trazadora va igual, effects.js).
+   */
+  playBulletFlyby(weaponId, origin, end, flightTime = 0) {
     if (!this.ctx || this.muted || !origin || !end || !this.samples || weaponId === 'fists') return;
     const ca = closestApproach(origin, end, { x: this.listenerX, y: this.listenerY, z: this.listenerZ });
     if (ca.dist > FLYBY_M || ca.t <= 0.001 || ca.t >= 0.999) return;
     const name = flybySample(weaponId);
     const p = { x: origin.x + (end.x - origin.x) * ca.t, y: origin.y + (end.y - origin.y) * ca.t, z: origin.z + (end.z - origin.z) * ca.t };
     const g = 10 ** (distanceGainDb(ca.dist, { ref: 0.6, k: 1 }) / 20);
-    this._sfx(name, { volume: SFX_MIX.flyby * g, distance: ca.dist + 0.3, maxHear: FLYBY_M + 1, sourcePos: p, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL });
+    const when = flightTime > 0 ? this.ctx.currentTime + ca.t * flightTime : 0;
+    this._sfx(name, { volume: SFX_MIX.flyby * g, distance: ca.dist + 0.3, maxHear: FLYBY_M + 1, sourcePos: p, jitter: 0.05, priority: VOICE_PRIORITY.LOCAL, when });
   },
 
   // ==================== DISPARO PROPIO: VAINA, MECANISMO, RECARGA ====================

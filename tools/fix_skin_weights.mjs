@@ -27,9 +27,10 @@ export const REPAIR_OPTIONS = Object.freeze({
   neblina: { anatomy: false },
   maga: { anatomy: false },
   scout: { anatomy: false },
-  ejecutiva: { anatomy: false },
   operadora: { anatomy: false },
-  cunado: { anatomy: false },
+  // Costuras de axilas y entrepierna cerradas (tools/close_skin_seams.mjs): sin cortes, que volverían a abrir huecos
+  cunado: { anatomy: false, cuts: { arms: false }, legCuts: false, cutOver: 99 },
+  ejecutiva: { anatomy: false, cuts: { arms: false }, legCuts: false, cutOver: 99 },
   // Las axilas ya vienen cortadas en línea recta (los cortes de aquí, por triángulos enteros, rasgaban la manga)
   pibe: { anatomy: false, cuts: { arms: false }, cutOver: 0.2 },
   paisa: { cloth: 0.085, cuts: { armpitDrop: 0.05 } },

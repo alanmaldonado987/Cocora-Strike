@@ -262,7 +262,8 @@ export function createDecals(scene, getMap, getViewer) {
    * colisionador o, en el terreno, su material de pisada (pasto, piedra, arena, agua...).
    */
   function hitInfo(map, col, p) {
-    if (col) return { tag: col.meta?.doorId ? 'door' : col.tag || 'solid' };
+    // (los contenedores del Carguero son 'scenario_house' con meta.container: metal)
+    if (col) return { tag: col.meta?.doorId ? 'door' : col.meta?.container !== undefined ? 'container' : col.tag || 'solid' };
     return { terrain: classifyFootstepSurface(map, p.x, p.y, p.z) };
   }
 
@@ -287,8 +288,11 @@ export function createDecals(scene, getMap, getViewer) {
     if (!s) return _hit.collider ? hitInfo(map, _hit.collider, end) : null;
     // Si la superficie está bastante antes del final, la bala terminó en otra cosa (un jugador, un animal)
     if (s.dist < len - 0.6) return null;
+    const info = hitInfo(map, _hit.collider, s.point);
+    // En el agua no queda hueco (salpica: gunFx.js)
+    if (info.terrain === 'water') return info;
     bullets.add(s.point, s.normal, 0.11 + Math.random() * 0.05);
-    return hitInfo(map, _hit.collider, s.point);
+    return info;
   }
 
   /** Quemado de una explosión: en el suelo bajo ella y en las paredes que tenga cerca. */

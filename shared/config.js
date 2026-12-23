@@ -200,8 +200,8 @@ export const WEAPONS = {
     name: 'Machete Cafetero',
     magSize: 0,
     fireRateMs: 420,
-    damage: 28,
-    headshotMult: 1.3,
+    damage: 38,
+    headshotMult: 1.5,
     reloadMs: 0,
     range: 2.7,
     spread: 0.02,
@@ -218,8 +218,8 @@ export const WEAPONS = {
     magSize: 15,
     startAmmo: 30,
     fireRateMs: 210,
-    damage: 28,
-    headshotMult: 1.6,
+    damage: 27,
+    headshotMult: 1.85,
     reloadMs: 1050,
     range: 115,
     spread: 0.010,
@@ -236,8 +236,8 @@ export const WEAPONS = {
     magSize: 6,
     startAmmo: 18,
     fireRateMs: 430,
-    damage: 36,
-    headshotMult: 1.85,
+    damage: 44,
+    headshotMult: 2.28,
     reloadMs: 1680,
     range: 145,
     spread: 0.006,
@@ -254,12 +254,12 @@ export const WEAPONS = {
     magSize: 6,
     startAmmo: 18,
     fireRateMs: 780,
-    damage: 13, // 8 perdigones x 13 = hasta 104 de daño a corta distancia
+    damage: 13.5, // 8 perdigones x 13 = hasta 104 de daño a corta distancia
     headshotMult: 1.35,
     reloadMs: 1950,
     range: 42,
     spread: 0.076,
-    pellets: 8,
+    pellets: 9,
     recoil: 0.046,
     adsFov: 60,
     moveSpeedMult: 0.98,
@@ -272,8 +272,8 @@ export const WEAPONS = {
     magSize: 32,
     startAmmo: 64,
     fireRateMs: 75,
-    damage: 15,
-    headshotMult: 1.45,
+    damage: 16,
+    headshotMult: 1.75,
     reloadMs: 1320,
     range: 95,
     spread: 0.026,
@@ -290,8 +290,8 @@ export const WEAPONS = {
     magSize: 30,
     startAmmo: 60,
     fireRateMs: 100,
-    damage: 17,
-    headshotMult: 1.6,
+    damage: 19,
+    headshotMult: 1.95,
     reloadMs: 1560,
     range: 265,
     spread: 0.0095,
@@ -308,8 +308,8 @@ export const WEAPONS = {
     magSize: 30,
     startAmmo: 60,
     fireRateMs: 135,
-    damage: 22,
-    headshotMult: 1.55,
+    damage: 24,
+    headshotMult: 2.1,
     reloadMs: 1720,
     range: 250,
     spread: 0.013,
@@ -326,8 +326,8 @@ export const WEAPONS = {
     magSize: 5,
     startAmmo: 15,
     fireRateMs: 1150,
-    damage: 76,
-    headshotMult: 2.0, // 152 daño crítico en la cabeza
+    damage: 88,
+    headshotMult: 2.35, // 152 daño crítico en la cabeza
     reloadMs: 2250,
     range: 540,
     spread: 0.0015,
@@ -347,8 +347,8 @@ export const WEAPONS = {
     magSize: 100,
     startAmmo: 100,
     fireRateMs: 92,
-    damage: 15,
-    headshotMult: 1.5,
+    damage: 17.5,
+    headshotMult: 1.85,
     reloadMs: 4200,
     range: 260,
     spread: 0.022,
@@ -366,8 +366,8 @@ export const WEAPONS = {
     magSize: 50,
     startAmmo: 50,
     fireRateMs: 150,
-    damage: 25,
-    headshotMult: 1.5,
+    damage: 36,
+    headshotMult: 1.9,
     reloadMs: 5200,
     range: 340,
     spread: 0.028,
@@ -507,7 +507,7 @@ export const WEAPONS = {
 // distancia a la que la mira "cruza" la trayectoria: más cerca la bala va casi recta, más lejos cae.
 // falloffStart/falloffEnd/minDamageMult: el daño baja linealmente de 1x a minDamageMult entre ambas distancias.
 export const BALLISTICS_CONFIG = {
-  gravityScale: 2.0, // la gravedad real (9.81) se duplica para que la caída se note a las distancias de este mapa
+  gravityScale: 1.0, // la gravedad de cada bala ya es la efectiva (bulletGravity, 12,5-14,5 m/s²: ~1,35× la real)
   minSegments: 3,
   maxSegments: 12,
   segmentLengthM: 40 // un tramo del rayo cada ~40 m de alcance
@@ -529,23 +529,32 @@ export const RECOIL_PATTERNS = {
   smg: { vertical: 0.0074, horizontalBias: 0, horizontalRandom: 1.1, firstShotMult: 1.0, climb: 0.025, climbCap: 10, recovery: 1.2, maxPitch: 0.1, adsMult: 0.62, crouchMult: 0.78 },
   assault_rifle: { vertical: 0.0112, horizontalBias: 0.12, horizontalRandom: 0.4, firstShotMult: 1.2, climb: 0.05, climbCap: 10, recovery: 1.0, maxPitch: 0.16, adsMult: 0.6, crouchMult: 0.8 },
   rifle: { vertical: 0.0175, horizontalBias: 0.5, horizontalRandom: 0.35, firstShotMult: 1.3, climb: 0.07, climbCap: 10, recovery: 0.9, maxPitch: 0.2, adsMult: 0.65, crouchMult: 0.82 },
-  sniper: { vertical: 0.075, horizontalBias: 0.05, horizontalRandom: 0.1, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.7, maxPitch: 0.2, adsMult: 0.55, crouchMult: 0.8 },
-  lmg_m60: { vertical: 0.0135, horizontalBias: 0.25, horizontalRandom: 0.5, firstShotMult: 1.1, climb: 0.1, climbCap: 14, recovery: 0.6, maxPitch: 0.24, adsMult: 0.7, crouchMult: 0.85 },
+  sniper: { vertical: 0.075, horizontalBias: 0.05, horizontalRandom: 0.1, firstShotMult: 1.0, climb: 0, climbCap: 1, recovery: 0.7, maxPitch: 0.2, adsMult: 0.55, crouchMult: 0.8, proneMult: 0.38 },
+  // proneMult: cuerpo a tierra (shared/recoil.js; sin él, 0,52); la M60 y el francotirador con el bípode apoyado
+  lmg_m60: { vertical: 0.0135, horizontalBias: 0.25, horizontalRandom: 0.5, firstShotMult: 1.1, climb: 0.1, climbCap: 14, recovery: 0.6, maxPitch: 0.24, adsMult: 0.7, crouchMult: 0.85, proneMult: 0.38 },
   hmg_m2: { vertical: 0.024, horizontalBias: 0.15, horizontalRandom: 0.4, firstShotMult: 1.0, climb: 0.12, climbCap: 12, recovery: 0.55, maxPitch: 0.26, adsMult: 0.8, crouchMult: 1.0 }
 };
 
+// Balística, perforación y desenfunde (docs/DISENO_BALISTICA_Y_ARMAS.md, tabla 2.2 B). bulletGravity es la gravedad real de
+// la bala en m/s² (13,2 ≈ 1,35 × 9,81; 12,5 los calibres pesados); armorPen: parte del daño que atraviesa el chaleco
+// (shared/armor.js); penPower: qué materiales podrá atravesar (fase 2: 0 nada, 1 contraventana, 2 puerta...); drawMs:
+// tiempo de sacar el arma antes de poder disparar (cliente y servidor)
 const WEAPON_BALLISTICS = {
-  pistol: { muzzleVelocity: 360, bulletGravity: 9.81, zeroRange: 25, falloffStart: 25, falloffEnd: 70, minDamageMult: 0.65 },
-  revolver: { muzzleVelocity: 430, bulletGravity: 9.81, zeroRange: 35, falloffStart: 30, falloffEnd: 90, minDamageMult: 0.7 },
-  shotgun: { muzzleVelocity: 400, bulletGravity: 9.81, zeroRange: 20, falloffStart: 8, falloffEnd: 30, minDamageMult: 0.25 },
-  smg: { muzzleVelocity: 400, bulletGravity: 9.81, zeroRange: 30, falloffStart: 20, falloffEnd: 60, minDamageMult: 0.6 },
-  assault_rifle: { muzzleVelocity: 880, bulletGravity: 9.81, zeroRange: 100, falloffStart: 60, falloffEnd: 200, minDamageMult: 0.78 },
-  rifle: { muzzleVelocity: 715, bulletGravity: 9.81, zeroRange: 100, falloffStart: 55, falloffEnd: 190, minDamageMult: 0.75 },
-  sniper: { muzzleVelocity: 900, bulletGravity: 9.81, zeroRange: 200, falloffStart: 0, falloffEnd: 540, minDamageMult: 1 },
-  lmg_m60: { muzzleVelocity: 850, bulletGravity: 9.81, zeroRange: 120, falloffStart: 50, falloffEnd: 180, minDamageMult: 0.7 },
-  hmg_m2: { muzzleVelocity: 890, bulletGravity: 9.81, zeroRange: 150, falloffStart: 80, falloffEnd: 280, minDamageMult: 0.8 }
+  pistol: { muzzleVelocity: 295, bulletGravity: 13.2, zeroRange: 25, falloffStart: 18, falloffEnd: 65, minDamageMult: 0.58, armorPen: 0.15, penPower: 0, drawMs: 260 },
+  revolver: { muzzleVelocity: 390, bulletGravity: 13.2, zeroRange: 35, falloffStart: 25, falloffEnd: 85, minDamageMult: 0.62, armorPen: 0.35, penPower: 1, drawMs: 340 },
+  shotgun: { muzzleVelocity: 330, bulletGravity: 14.5, zeroRange: 15, falloffStart: 7, falloffEnd: 28, minDamageMult: 0.22, armorPen: 0.12, penPower: 0, drawMs: 460 },
+  smg: { muzzleVelocity: 360, bulletGravity: 13.2, zeroRange: 35, falloffStart: 20, falloffEnd: 68, minDamageMult: 0.58, armorPen: 0.18, penPower: 1, drawMs: 340 },
+  assault_rifle: { muzzleVelocity: 740, bulletGravity: 13.2, zeroRange: 100, falloffStart: 55, falloffEnd: 195, minDamageMult: 0.74, armorPen: 0.38, penPower: 2, drawMs: 450 },
+  rifle: { muzzleVelocity: 610, bulletGravity: 13.2, zeroRange: 100, falloffStart: 50, falloffEnd: 185, minDamageMult: 0.76, armorPen: 0.46, penPower: 3, drawMs: 500 },
+  sniper: { muzzleVelocity: 860, bulletGravity: 12.5, zeroRange: 150, falloffStart: 120, falloffEnd: 480, minDamageMult: 0.88, armorPen: 0.65, penPower: 4, drawMs: 680 },
+  lmg_m60: { muzzleVelocity: 720, bulletGravity: 13.2, zeroRange: 100, falloffStart: 55, falloffEnd: 190, minDamageMult: 0.72, armorPen: 0.38, penPower: 2, drawMs: 780 },
+  // M2 .50: además erosiona los muros de las casas destructibles (houseChunkDamage por tiro, server/room/combat.js)
+  hmg_m2: { muzzleVelocity: 810, bulletGravity: 12.5, zeroRange: 150, falloffStart: 90, falloffEnd: 320, minDamageMult: 0.82, armorPen: 0.72, penPower: 5, drawMs: 950, houseChunkDamage: 14 }
 };
 for (const [id, extra] of Object.entries(WEAPON_BALLISTICS)) Object.assign(WEAPONS[id], extra, { recoilPattern: RECOIL_PATTERNS[id] });
+// Machete: rompe puertas de madera (doorDamage por tajo) y no le hace nada a un tanque; lanzadores y morteros pesan al sacarlos
+Object.assign(WEAPONS.fists, { armorPen: 1, penPower: 0, drawMs: 240, doorDamage: 45, armoredImmune: true });
+for (const [id, drawMs] of [['rocket_launcher', 850], ['javelin', 950], ['mortar_60mm', 900], ['tatuco', 900]]) if (WEAPONS[id]) WEAPONS[id].drawMs = drawMs;
 
 // Comportamiento de cada explosivo. Las claves de los lanzables son los ids de variante de la ranura `throwable`
 // (shared/weaponVariants.js); `rocket`, `mortar` y `tatuco` son los proyectiles de las armas pesadas.

@@ -24,6 +24,10 @@ const POSES = [
   { name: 'arrastrarse', warm: 0.6, len: 1.2, mode: 'prone_crawl', speed: 1.1 },
   { name: 'nadar', warm: 0.6, len: 1.4, mode: 'swim', state: 'swimming', speed: 3 },
   { name: 'saltar', warm: 0.1, len: 0.8, mode: 'jump' },
+  // Obstáculos y abatido: eran los estados que más estiraban la piel y no se medían (AUDITORIA_INDIVIDUAL_SKINS.md)
+  { name: 'vault', warm: 0, len: 0.9, mode: 'vault', speed: 3 },
+  { name: 'trepar', warm: 0, len: 1.2, mode: 'vault_climb', speed: 2 },
+  { name: 'abatido', warm: 0.6, len: 1.2, mode: 'prone_crawl', speed: 1.1, downed: true },
   { name: 'deslizar', warm: 0.2, len: 0.6, mode: 'slide', slide: true },
   { name: 'curarse', warm: 0.1, len: 3.5, mode: 'idle', heal: true },
   { name: 'reanimar', warm: 0.4, len: 1.4, mode: 'reviving', heal: true },
@@ -147,6 +151,7 @@ export function sweepBody(avatar, { step = 0.125, dt = 1 / 30, poses = null, onS
     const weapon = p.weapon || 'assault_rifle';
     avatar.setWeapon(weapon);
     avatar.setAds?.(Boolean(p.ads));
+    avatar.setDowned?.(Boolean(p.downed));
     const total = p.warm + p.len;
     const every = Math.max(1, Math.round(step / dt));
     for (let i = 0; i * dt < total; i++) {
@@ -155,6 +160,7 @@ export function sweepBody(avatar, { step = 0.125, dt = 1 / 30, poses = null, onS
       if (t >= p.warm && (i % every === 0)) sample(p.name, t);
     }
     avatar.setAds?.(false);
+    avatar.setDowned?.(false);
   };
   const want = (n) => !poses || poses.includes(n);
   for (const p of POSES) if (want(p.name)) run(p);

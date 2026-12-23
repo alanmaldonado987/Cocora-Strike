@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   chooseShotSample, distanceLowpassHz, compressorCurveDb, compressorMakeupGain, buildRoomImpulse, shouldChokeTail,
   WEAPON_BUS_COMPRESSOR, MASTER_LIMITER, SHOT_PITCH_JITTER, SUPPRESSED_PITCH_JITTER, FAR_SAMPLE_M, SUPPRESSED_FAR_M,
-  DISTANCE_LOWPASS_START_M, SHOT_VOLUME, SHOT_BUS_GAIN
+  DISTANCE_LOWPASS_START_M, SHOT_VOLUME, SHOT_BUS_GAIN, shotSoundDelay, shotEchoDelay, SHOT_ECHO, MAX_SHOT_DELAY_S
 } from '../client/js/audio/shotMix.js';
 import { SoundEngine, VOICE_PRIORITY } from '../client/js/audio/audio.js';
 import { SUPPRESSED_MAX_HEAR } from '../shared/suppressor.js';
@@ -199,9 +199,14 @@ test('motor: el disparo propio usa la toma _own por la sala estéreo; el ajeno c
   engine.playShot('rifle', 25, { x: 25, y: 0, z: 0 });
   assert.equal(lastSource(ctx).buffer.tag, 'shot_rifle');
   engine.playShot('rifle', 90, { x: 90, y: 0, z: 0 });
-  assert.equal(lastSource(ctx).buffer.tag, 'shot_rifle_far');
-  const rate = lastSource(ctx).playbackRate.value;
+  // A 90 m: la toma lejana y, después, su eco exterior (la misma, más grave: shotEchoDelay)
+  const shot = ctx.made.sources[ctx.made.sources.length - 2];
+  const echo = lastSource(ctx);
+  assert.equal(shot.buffer.tag, 'shot_rifle_far');
+  assert.equal(echo.buffer.tag, 'shot_rifle_far');
+  const rate = shot.playbackRate.value;
   assert.ok(rate >= 1 - SHOT_PITCH_JITTER && rate <= 1 + SHOT_PITCH_JITTER);
+  assert.ok(echo.playbackRate.value < rate, 'el eco, más grave');
   // Las mismas dos salas aunque se dispare mucho
   for (let i = 0; i < 5; i++) engine.playShot('rifle', 0, null);
   assert.equal(ctx.made.convolvers.length, 2);
@@ -269,4 +274,21 @@ test('motor: el sintetizador de respaldo también varía el tono como mucho 1,8 
   const { engine, ctx } = engineWith([]);
   for (let i = 0; i < 20; i++) engine.playShot('smg', 5, { x: 5, y: 0, z: 0 });
   for (const s of ctx.made.sources) assert.ok(Math.abs(s.playbackRate.value - 1) <= SHOT_PITCH_JITTER + 1e-9, `tono ${s.playbackRate.value}`);
+});
+
+test('el disparo ajeno llega a 343 m/s (hasta 1,2 s) y el propio suena ya', () => {
+  assert.equal(shotSoundDelay(0), 0);
+  assert.equal(shotSoundDelay(120, true), 0, 'el propio no espera');
+  assert.ok(Math.abs(shotSoundDelay(343) - 1) < 1e-9);
+  assert.ok(Math.abs(shotSoundDelay(68.6) - 0.2) < 1e-9);
+  assert.equal(shotSoundDelay(5000), MAX_SHOT_DELAY_S);
+});
+
+test('eco exterior solo en disparos ajenos lejanos', () => {
+  assert.equal(shotEchoDelay(40), 0);
+  assert.equal(shotEchoDelay(SHOT_ECHO.minM), 0);
+  assert.equal(shotEchoDelay(200, true), 0);
+  const e = shotEchoDelay(200);
+  assert.ok(e > SHOT_ECHO.delay && e <= SHOT_ECHO.delay + SHOT_ECHO.maxExtra);
+  assert.ok(shotEchoDelay(300) > shotEchoDelay(100), 'más lejos, el eco tarda más');
 });

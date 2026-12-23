@@ -247,7 +247,8 @@ export const sanitizers = {
     // aquí y el misil nunca perseguía al blanco
     const lockId = typeof p.lockId === 'string' && p.lockId.length > 0 && p.lockId.length <= 64 ? p.lockId : null;
     // sup: el tirador lleva el silenciador puesto (el servidor comprueba que lo tenga y que el arma lo admita)
-    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target, lockId, sup: p.sup === true };
+    // ads: apuntando con la mira (la escopeta cierra su patrón de perdigones)
+    return { origin, dir: { x: dir.x / len, y: dir.y / len, z: dir.z / len }, viewTime, cookMs, target, lockId, sup: p.sup === true, ads: p.ads === true };
   },
 
   [C2S.PLAYER_SWITCH_WEAPON]: (p) => {

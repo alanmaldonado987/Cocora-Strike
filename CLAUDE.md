@@ -27,6 +27,7 @@ Lee esto antes de cambiar algo. Dice qué hay, qué depende de qué y qué se ro
 | Una prueba | `node --test test/maleconMap.test.js` |
 | Compilar Electron | `npm run dist:win` (la primera vez descarga de GitHub) |
 | Capturas de los 20 personajes por postura | `node tools/capture_personajes.mjs capturas/personajes [--ids novia] [--poses sprint] [--calidad alta]` |
+| Rehacer las fotos de carga y la portada | `node tools/capture_cargas.mjs [--mapas cocora] [--solo-splash] [--explorar capturas/cargas]` (usa la GPU, ~1 min; encuadres en `tools/cargas_vistas.mjs`) |
 | Medir un `.glb` de personaje exportado de Blender | `node tools/blender/medir.mjs <archivo.glb> <id> --base <referencia.glb>` (Blender 4.5 no lee los `.glb` comprimidos: `tools/blender/convertir.mjs abrir`) |
 
 En la URL, `?debug` expone `window.__cocoro` y `?sinrecorte` apaga el recorte del Malecón para comparar FPS. En Práctica, `º` o `F2` abre la consola: `ir levadizo`, `carro tesla`.
@@ -87,6 +88,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | Barco del Carguero (`shared/map/scenarios/ship.js`, `tools/bake_barco.mjs`) | Choques, puertas, vidrios y escaleras salen del modelo. Tiene pisos bajo la cubierta (`map.multiLevel`): para el suelo usa `getGroundHeightAt`, no `getTerrainHeightAt`. Bots: `map.navRamps` y `map.navAgent`. Dibujo en `client/js/world/shipModel.js` | `barcoPisos`, `carguero` |
 | Contenedores del Carguero (`shared/map/containers.js`, sitios en `scenarios/cargueroStacks.js`) | Servidor (`server/room/containers.js`), dibujo (`client/js/world/containers.js`), trepar (`vault.js`) y Rapier (`moveBox` + `refresh` al moverlos). Si cambias las pilas, cada una de 3 necesita al lado una de 2, y esa una de 1 | `contenedores`, `carguero` |
 | Mapa elegido (`setNextMapId`, `lobbyChosenMapId`) | Sala, navegación, `net.startGame` en `main.js` y Resurgimiento | `mapIdFlow`, `mapRegistry` |
+| Fotos de carga (`client/assets/ui/carga/`, `splash*.jpg`) | `PHOTOS_PER_MAP` en `ui/mapLoading.js`; un mapa nuevo en `MAP_IDS` necesita sus 10 fotos; las tres portadas se piden en `index.html` y `style.css`. Cambios grandes en un mapa dejan sus fotos viejas | `fotosCarga` |
 | Acción nueva del jugador | Si un abatido no puede hacerla, agrégala a `BLOCKED_WHILE_DOWNED` en `server/connections.js` | `downed` |
 | `shared/protocol.js` | `server/validation.js` (limpieza y límite), `server/connections.js` y `client/js/net/network.js` | `gameRoom` |
 | Datos por jugador en la instantánea | `shared/snapshotCodec.js`, `shared/snapshotBinary.js`, `network.js` | `snapshotCodec` |

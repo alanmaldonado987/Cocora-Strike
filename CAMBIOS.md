@@ -38,6 +38,14 @@ Resumen: ningún personaje deja ver ya el fondo a través del cuerpo al animar (
 - **Probado y descartado:** un forro general a los dos lados de cada costura, que generalizaba el de Petro. Bajaba el fondo visto de drifter de 1,61 % a 0,72 % con 2400 triángulos más; con dos caras el resultado es 0 % y no añade ninguno.
 - **Cómo se midió:** el personaje en las posturas del juego, desde 8 ángulos y dos alturas, dibujado dos veces: con el lado de material que usa el juego y con dos caras. Cuenta como hueco lo que en el segundo dibujo es cuerpo y en el primero es fondo. Correción de la primera revisión: pibe y paisa salieron con huecos porque ese conteo los dibujó de una cara.
 
+## Pantallas de carga con fotos nuevas (23 de diciembre de 2026)
+
+- **Portada (antes del lobby):** los 4 mapas en columnas unidas con degradado y cinco personajes delante (Abelardo, Petro, La garra, Uribe y el cuñado). Tres formas, para que no se recorten los extremos: `splash.jpg` (16:9), `splash_43.jpg` (menos de 3:2) y `splash_movil.jpg` (menos de 4:5).
+- **Carga de cada mapa:** 10 fotos por mapa en `client/assets/ui/carga/<mapa>/`, en orden al azar y fundiéndose cada 4,5 s (`client/js/ui/mapLoading.js`). Los sectores del Malecón usan las del mapa entero. Se piden aparte y una a la vez: no alargan la carga.
+- **Peso:** 4 MB las 40 fotos (WebP 1600×900, menos de 240 KB cada una) y entre 200 y 270 KB cada portada.
+- **Cómo se hacen:** `node tools/capture_cargas.mjs` (encuadres en `tools/cargas_vistas.mjs`). `tools/capture_splash.mjs` no servía tres librerías nuevas y el juego no arrancaba con él; corregido. `tools/splash_scene.js` queda para el fondo del lobby; su `captureSplash` pisaría la portada nueva.
+- Prueba nueva: `test/fotosCarga.test.js`.
+
 ## Salto en tres fases (23 de diciembre de 2026)
 
 Antes el salto en tercera persona era un solo tramo del clip de Meshy a ritmo fijo, para saltar y para caer. No seguía el arco de la física: una caída larga se quedaba congelada en el último fotograma, bajar un bordillo arrancaba el despegue y al aterrizar corriendo el cuerpo pasaba de golpe a la carrera. Ahora (`client/js/player/jumpPhases.js`):

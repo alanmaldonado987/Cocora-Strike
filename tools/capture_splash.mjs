@@ -35,11 +35,16 @@ app.use('/vendor/ferrsign', express.static(nm('ferrsign', 'dist')));
 app.use('/vendor/delaunator', express.static(nm('delaunator')));
 app.use('/vendor/robust-predicates', express.static(nm('robust-predicates')));
 app.use('/vendor/rapier', express.static(nm('@dimforge', 'rapier3d-deterministic-compat', 'dist')));
+app.use('/vendor/three.quarks', express.static(nm('three.quarks', 'dist')));
+app.use('/vendor/quarks.core', express.static(nm('quarks.core', 'dist')));
+app.use('/vendor/postprocessing', express.static(nm('postprocessing', 'build')));
 app.use(['/Modelos 3D', '/Modelos%203D'], express.static(path.join(ROOT, 'Modelos 3D')));
 app.use('/shared', express.static(path.join(ROOT, 'shared')));
 app.use(express.static(path.join(ROOT, 'client')));
 
 app.get('/__splash-scene.js', (_req, res) => res.type('text/javascript').sendFile(path.join(ROOT, 'tools', 'splash_scene.js')));
+// Escena de tools/capture_cargas.mjs (vistas por mapa y splash de 4 columnas)
+app.get('/__carga-scene.js', (_req, res) => res.type('text/javascript').sendFile(path.join(ROOT, 'tools', 'carga_scene.js')));
 // ?name=lobby_bg guarda el fondo del lobby; sin nombre, el arte de la pantalla de carga
 // ?name=preview: prueba de encuadre, fuera del juego (meshy_output no va a git)
 const OUTPUTS = {

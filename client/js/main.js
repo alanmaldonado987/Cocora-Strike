@@ -496,7 +496,7 @@ function mapIsBuilt(seed, mapId) {
 async function buildMatchMap(seed, mapId) {
   if (mapIsBuilt(seed, mapId)) return true;
   const token = ++mapBuildToken;
-  mapLoading.show(mapFullName(mapId));
+  mapLoading.show(mapFullName(mapId), mapId);
   let built = null;
   try {
     built = await world.buildFromSeedAsync(seed, mapId, (k) => mapLoading.set(4 + k * 80, k < 0.5 ? 'Generando el terreno…' : 'Colocando edificios, árboles y agua…'));

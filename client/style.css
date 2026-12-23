@@ -2290,16 +2290,21 @@ body.is-downed .consumables-row { visibility: hidden; }
 /* Pantalla de carga del mapa (client/js/ui/mapLoading.js): al pulsar JUGAR, hasta que el mapa está en la GPU */
 #map-loading-screen {
   position: fixed; inset: 0; z-index: 9000; overflow: hidden;
-  background: #120c14 url('/assets/ui/splash.jpg') center 58% / cover no-repeat;
+  background: #120c14;
   color: #f8fafc; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   transition: opacity 0.45s ease;
 }
+/* Fotos del mapa que se está cargando: dos capas que se funden (solo opacidad, no frena el armado del mapa) */
+#map-loading-screen .mls-photo {
+  position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; transition: opacity 0.9s ease;
+}
+#map-loading-screen .mls-photo.show { opacity: 1; }
 #map-loading-screen.done { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 0.45s ease, visibility 0s linear 0.45s; }
 #map-loading-screen::before {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
   background: linear-gradient(180deg, rgba(10, 6, 12, 0.72) 0%, rgba(10, 6, 12, 0) 28%, rgba(10, 6, 12, 0) 62%, rgba(10, 6, 12, 0.94) 100%);
 }
-#map-loading-screen .mls-title { position: absolute; top: clamp(16px, 4vh, 40px); left: clamp(18px, 3vw, 48px); line-height: 0.95; }
+#map-loading-screen .mls-title { z-index: 2; position: absolute; top: clamp(16px, 4vh, 40px); left: clamp(18px, 3vw, 48px); line-height: 0.95; }
 #map-loading-screen .mls-top {
   font-size: clamp(12px, 1.3vw, 18px); font-weight: 900; letter-spacing: 0.34em; text-transform: uppercase; color: #fde68a;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
@@ -2309,7 +2314,7 @@ body.is-downed .consumables-row { visibility: hidden; }
   background: linear-gradient(180deg, #ffffff 0%, #fef3c7 55%, #f59e0b 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 4px 0 #1c0f0a) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.7));
 }
-#map-loading-screen .mls-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 clamp(18px, 6vw, 110px) clamp(18px, 5vh, 46px); }
+#map-loading-screen .mls-bottom { z-index: 2; position: absolute; left: 0; right: 0; bottom: 0; padding: 0 clamp(18px, 6vw, 110px) clamp(18px, 5vh, 46px); }
 #map-loading-screen .mls-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
 #map-loading-screen .mls-stage { font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #f1f5f9; }
 #map-loading-screen .mls-pct { font-size: 22px; font-weight: 900; font-style: italic; color: #facc15; font-variant-numeric: tabular-nums; }
@@ -2326,3 +2331,9 @@ body.is-downed .consumables-row { visibility: hidden; }
 
 /* Sala sin mapa armado detrás (ninguno se arma al abrir el juego): la imagen de portada de fondo */
 #lobby-screen.no-world { background: #120c14 url('/assets/ui/splash.jpg') center 58% / cover no-repeat; }
+@media (max-aspect-ratio: 3/2) {
+  #lobby-screen.no-world { background-image: url('/assets/ui/splash_43.jpg'); }
+}
+@media (max-aspect-ratio: 4/5) {
+  #lobby-screen.no-world { background-image: url('/assets/ui/splash_movil.jpg'); }
+}

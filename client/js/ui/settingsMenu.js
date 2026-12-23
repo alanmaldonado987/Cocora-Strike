@@ -65,6 +65,12 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <input type="range" min="0.3" max="2" step="0.05" data-k="adsSensitivity"><output></output></label>
           <label class="set-row set-pc"><span>Invertir eje vertical</span>
             <input type="checkbox" data-k="invertY"></label>
+          <label class="set-row"><span>Sacudida de cámara (disparos, explosiones, golpes)</span>
+            <input type="range" min="0" max="1" step="0.05" data-k="shakeIntensity"><output></output></label>
+          <label class="set-row"><span>Inclinar la cámara al moverse de lado</span>
+            <input type="checkbox" data-k="cameraTilt"></label>
+          <label class="set-row"><span>Tamaño del arma en pantalla (no cambia con el campo de visión)</span>
+            <input type="range" min="0.7" max="1.1" step="0.05" data-k="viewmodelSize"><output></output></label>
           <label class="set-row"><span>Mostrar FPS y ping</span>
             <input type="checkbox" data-k="showFps"></label>
           <label class="set-row set-pc"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
@@ -156,6 +162,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     sensitivity: (v) => `${(+v).toFixed(2)}×`,
     adsSensitivity: (v) => `${(+v).toFixed(2)}×`,
     fov: (v) => `${fovDegrees(+v).first}°`,
+    shakeIntensity: (v) => `${Math.round(v * 100)}%`,
+    viewmodelSize: (v) => `${Math.round(v * 100)}%`,
     volMaster: (v) => `${Math.round(v * 100)}%`,
     volMusic: (v) => `${Math.round(v * 100)}%`,
     volSfx: (v) => `${Math.round(v * 100)}%`,

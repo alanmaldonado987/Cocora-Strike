@@ -400,6 +400,7 @@ export class GroundCover {
 
   update(viewer) {
     if (this.disabled || !this.map || !viewer || isMaleconMapId(this.map.mapId)) return;
+    if (this.map.kind === 'flat') return; // campo de pruebas: suelo limpio, sin pasto ni flores
     const visibleRadius = this.visibleRadius ?? VISIBLE_RADIUS;
     const groundY = this.map.getTerrainHeightAt(viewer.x, viewer.z);
     const nearGround = viewer.y - groundY < MAX_GROUND_CLEARANCE;

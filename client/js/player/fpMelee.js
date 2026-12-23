@@ -52,7 +52,7 @@ export const FP_MELEE = Object.freeze({
     pack: 'fists',
     model: Object.freeze({ guard: Object.freeze([0, 0, 0.095]), forward: Object.freeze([0, 0, 1]), edge: Object.freeze([-0.42, -0.9, 0]) }),
     attacks: Object.freeze(['slash', 'slash2']),
-    tilt: 0.55
+    tilt: 0.32
   }),
   // Cuchillo táctico: el del mismo pack, en su mano y con sus cuatro golpes (dos tajos, puñalada y estocada con la hoja
   // invertida, uno al azar distinto del anterior)

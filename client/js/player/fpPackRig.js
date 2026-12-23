@@ -34,7 +34,7 @@ import { EYE_RELIEF } from './weaponAnchors.js';
 import { ironSightLine } from './fpPackSight.js';
 import { createPackState, packEquip, packFire, packReload, packReloadEnd, packStep, packAttack, packAim } from './fpPackState.js';
 import { nextAttack, attackTiming, meleeAttachMatrix } from './fpMelee.js';
-import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMount.js';
+import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex, scaleOpticForWeapon } from './opticMount.js';
 import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
 
@@ -189,10 +189,15 @@ export const PACK_VIEW = Object.freeze({
     bolt: null
   }),
   // Arma blanca (brazos y golpes del cuchillo de DJMaesen con el machete cafetero en la mano, fpMelee.js)
+  // hip z +0.18 y más abajo: la mano del pack quedaba a ~0.60 m de la cámara (brazos estirados); a ~0.42 m. Con la
+  // punta algo levantada (FP_MELEE.cafetero.tilt) el machete entero cabe en pantalla en la guardia y en los tajos. La
+  // mano 7 cm a la derecha y girada (guiñada -0.5) deja la hoja casi de canto a la derecha: no tapa el centro
   fists: Object.freeze({
     fov: 55,
-    hip: [0.1, -0.07, 0],
-    hipRot: [0, 0, 0],
+    hip: [0.17, -0.12, 0.18],
+    hipRot: [0, -0.5, 0],
+    // Durante el tajo vuelve a la mano centrada y sin giro (si no, el golpe acaba a la derecha de la mira)
+    attack: Object.freeze({ hip: Object.freeze([0.1, -0.11, 0.18]), hipRot: Object.freeze([0, 0, 0]) }),
     grip: 'R_wrist_027',
     sprint: Object.freeze([0, 0, 0, -0.1, 0.15, 0.15]),
     arms: Object.freeze(['arms']),
@@ -203,7 +208,7 @@ export const PACK_VIEW = Object.freeze({
   // Cuchillo de combate (el otro pack de cuchillo de DJMaesen: bayoneta de 55 cm, antebrazos remangados)
   fists_combate: Object.freeze({
     fov: 55,
-    hip: [0.06, -0.06, 0],
+    hip: [0.06, -0.06, 0.1],
     hipRot: [0, 0, 0],
     grip: 'R_wrist_025',
     sprint: Object.freeze([0, 0, 0, -0.1, 0.15, 0.15]),
@@ -590,6 +595,11 @@ export class FpPackRig {
    * impacto medido en el golpe del juego y con la vuelta a la guardia dentro de la cadencia (fpMelee.attackTiming). Devuelve false si no hay golpe (sin entrada o sin clip).
    * @param {number} [rnd] 0..1
    */
+  /** ¿Va un golpe del arma blanca (su clip de ataque está sonando)? */
+  meleeAttacking() {
+    return Boolean(this.melee && this.state.clip && this.meleeEntry?.attacks?.includes(this.state.clip));
+  }
+
   attack(rnd = Math.random()) {
     const list = this.meleeEntry?.attacks;
     if (!list?.length) return false;
@@ -685,6 +695,7 @@ export class FpPackRig {
       const obj = makeOptic(spec);
       if (obj) {
         obj.userData.relief = spec.eyeReliefM || 0.14;
+        scaleOpticForWeapon(obj, this.slot, sightId); // más pequeña según el arma (opticMount.OPTIC_SCALE)
         // Asiento (opticMount.js): sobre el riel o la montura, las largas adelantadas para no meterse en la cara
         const seat = opticSeat(this.key, obj.userData.rear || 0);
         obj.position.set(0, seat.lift + (obj.userData.below || 0), seat.along);

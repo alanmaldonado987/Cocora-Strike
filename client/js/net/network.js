@@ -428,6 +428,11 @@ export class NetworkManager {
     s.on(S2C.RESURGENCE_RESPAWN, (data) => {
       this.callbacks.onResurgenceRespawn?.(data);
     });
+
+    // Campo de pruebas (server/room/testField.js)
+    s.on(S2C.TEST_FIELD_REPLY, (data) => this.callbacks.onTestFieldReply?.(data));
+    s.on(S2C.TEST_FIELD_RESPAWN, (data) => this.callbacks.onTestFieldRespawn?.(data));
+    s.on(S2C.TEST_FIELD_CLEARED, (data) => this.callbacks.onTestFieldCleared?.(data));
   }
 
   /** Relación de un jugador remoto con el local: 'ally', 'enemy' o null fuera del modo Equipos. */
@@ -1103,6 +1108,18 @@ export class NetworkManager {
     this.socket.emit(C2S.PRACTICE_DUMMIES_HERE, {});
   }
 
+  /**
+   * Campo de pruebas: comando del anfitrión (shared/testField.js); `at`, el punto al que apunta (o null). False sin conexión.
+   * @param {string} cmd
+   * @param {string[]} args
+   * @param {{x:number,y:number,z:number}|null} [at]
+   */
+  sendTestFieldCmd(cmd, args = [], at = null) {
+    if (!this.socket?.connected) return false;
+    this.socket.emit(C2S.TEST_FIELD_CMD, at ? { cmd, args, at } : { cmd, args });
+    return true;
+  }
+
   /** Marca (shared/pings.js): la reenvía el servidor a ti y a tus compañeros. */
   sendPing(ping) {
     this.socket.emit(C2S.PLAYER_PING, ping);
@@ -1153,11 +1170,6 @@ export class NetworkManager {
   requestShoot(payload) {
     // viewTime: instante del servidor que se veía en pantalla al disparar
     this.socket.emit(C2S.PLAYER_SHOOT, { ...payload, viewTime: this.lastRenderTime ?? undefined });
-  }
-
-  /** Disparo del arma del puesto del vehículo (shared/vehicleWeapons.js): { w, dir }. */
-  requestVehicleFire(payload) {
-    this.socket?.emit(C2S.VEHICLE_FIRE, { ...payload, viewTime: this.lastRenderTime ?? undefined });
   }
 
   /** Elige qué explosivo lanzable va en la mano (el servidor comprueba que lo tenga). */

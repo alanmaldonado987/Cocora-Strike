@@ -90,6 +90,8 @@ export function queryUiElements() {
     weaponIconPath: document.getElementById('weapon-icon-path'),
     weaponChargeFill: document.getElementById('weapon-charge-fill'),
     ammoCurrent: document.getElementById('ammo-current'),
+    ammoPrompt: document.getElementById('ammo-prompt'),
+    lowHealth: document.getElementById('low-health-vignette'),
     ammoReserve: document.getElementById('ammo-reserve'),
     slotFists: document.getElementById('slot-fists'),
     slotOneHand: document.getElementById('slot-one-hand'),

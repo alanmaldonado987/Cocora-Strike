@@ -36,7 +36,8 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'droneAtlas', code: 'KeyJ', label: 'Dron Atlas X1 (lanzar / cámara)' },
   { id: 'droneHalcon', code: 'KeyK', label: 'Halcón MQ-X (lanzar / cámara)' },
   { id: 'emote', code: 'KeyN', label: 'Gestos y bailes' },
-  { id: 'ping', code: 'KeyL', label: 'Marcar (o rueda del ratón)' }
+  { id: 'ping', code: 'KeyL', label: 'Marcar (o rueda del ratón)' },
+  { id: 'console', code: 'F2', label: 'Consola de comandos' }
 ]);
 
 /**
@@ -55,6 +56,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   adsSensitivity: 1, // multiplicador extra al apuntar (además del ajuste automático por el zoom de la mira)
   invertY: false,
   fov: 0, // grados sobre el campo de visión de fábrica (FOV_OFFSET_MIN .. FOV_OFFSET_MAX)
+  // Sacudida de cámara (disparos, explosiones, golpes recibidos; player/gameFeel.js): 0 = nada, 1 = la de fábrica
+  shakeIntensity: 1,
+  // Inclinación de la cámara y del arma al moverse de lado
+  cameraTilt: true,
+  viewmodelSize: 0.85, // tamaño del arma y los brazos en pantalla (player/gameFeel.js VIEWMODEL_SIZE)
   volMaster: 1,
   volMusic: 0.5, // la música a tope tapaba los disparos y los pasos
   volSfx: 1,
@@ -112,6 +118,9 @@ function sanitize(raw) {
     adsSensitivity: clamp(+s.adsSensitivity, 0.3, 2, 1),
     invertY: s.invertY === true,
     fov: clamp(+s.fov, FOV_OFFSET_MIN, FOV_OFFSET_MAX, 0),
+    shakeIntensity: clamp(+s.shakeIntensity, 0, 1, 1),
+    cameraTilt: s.cameraTilt !== false,
+    viewmodelSize: clamp(+s.viewmodelSize, 0.7, 1.1, 0.85),
     volMaster: clamp(+s.volMaster, 0, 1, 1),
     // Ajustes guardados antes de bajar la música por defecto (sin `v`): el 100 % era el valor de fábrica, no una
     // elección, así que pasa al 50 %

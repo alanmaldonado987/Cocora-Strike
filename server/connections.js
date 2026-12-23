@@ -25,7 +25,7 @@ export const BLOCKED_WHILE_DOWNED = new Set([
   C2S.PLAYER_SHOOT, C2S.PLAYER_RELOAD, C2S.PLAYER_SWITCH_WEAPON, C2S.PLAYER_SELECT_THROWABLE, C2S.PLAYER_DETONATE,
   C2S.PLAYER_JUMP, C2S.PLAYER_SLIDE, C2S.PLAYER_HEAL, C2S.PLAYER_PICKUP, C2S.CRATE_TAKE, C2S.PLAYER_DROP_WEAPON,
   C2S.PLAYER_INTERACT_DOOR, C2S.PLAYER_BREAK_WINDOW, C2S.PLAYER_EMOTE, C2S.TEAM_REVIVE, C2S.VEHICLE_ENTER,
-  C2S.VEHICLE_EXIT, C2S.VEHICLE_SEAT, C2S.VEHICLE_FLIP, C2S.VEHICLE_FIRE, C2S.DRONE_USE, C2S.DRONE_INPUT, C2S.DRONE_FIRE,
+  C2S.VEHICLE_EXIT, C2S.VEHICLE_SEAT, C2S.VEHICLE_FLIP, C2S.DRONE_USE, C2S.DRONE_INPUT, C2S.DRONE_FIRE,
   C2S.PLAYER_INTERACT_ATTRACTION, C2S.PICK_FRUIT
 ]);
 
@@ -282,6 +282,8 @@ export function attachConnections(io, room, {
     });
     play(C2S.DEV_SPAWN_VEHICLE, (id, data) => room.handleDevSpawnVehicle(id, data?.type, data?.ride === true));
     play(C2S.DEV_TELEPORT, (id, data) => room.handleDevTeleport(id, data?.x, data?.z));
+    // Campo de pruebas: comandos del anfitrión (server/room/testField.js comprueba que lo sea y que esté en el campo)
+    play(C2S.TEST_FIELD_CMD, (id, data) => room.handleTestFieldCmd(id, data));
     // Gestos (bailes): empezar uno o cortarlo
     play(C2S.PLAYER_PING, (id, data) => room.handlePing(id, data));
     play(C2S.PLAYER_EMOTE, (id, data) => room.handleEmote(id, data?.id ?? null, data?.seq));
@@ -294,7 +296,6 @@ export function attachConnections(io, room, {
     play(C2S.VEHICLE_EXIT, (id) => room.handleVehicleExit(id));
     play(C2S.VEHICLE_SEAT, (id) => room.handleVehicleSeat(id));
     play(C2S.VEHICLE_FLIP, (id, { vehicleId }) => room.handleVehicleFlip(id, vehicleId));
-    play(C2S.VEHICLE_FIRE, (id, data) => room.handleVehicleFire(id, data));
     // Drones (server/room/drones.js): J/K, mando y disparo del Halcón
     play(C2S.DRONE_USE, (id, { type }) => room.handleDroneUse(id, type));
     play(C2S.DRONE_INPUT, (id, data) => room.handleDroneInput(id, data));

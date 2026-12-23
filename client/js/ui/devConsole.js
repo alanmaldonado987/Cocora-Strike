@@ -1,165 +1,184 @@
 // client/js/ui/devConsole.js
-// Consola de comandos de la partida de práctica: se abre con º (la tecla de arriba a la izquierda) o F2, se escribe un
-// comando y Enter. Hace aparecer delante de uno un vehículo listo para usar (el servidor lo crea; solo en práctica).
-//
-//   helicoptero | heli        → helicóptero
-//   carro | auto [tipo]       → carro (taxi por defecto; tipos: taxi, spark, tesla, swift, hummer)
-//   moto [tipo]               → moto (tipos: akt, gixxer, gsxr, boxer)
-//   bici                      → bicicleta
-//   ayuda                     → lista de comandos
+// Consola del juego: panel arriba de la pantalla con lo escrito y una caja de texto. Se abre y cierra con la tecla de
+// la acción «console» (F2 de fábrica, reasignable en Ajustes → Controles); main.js decide cuándo. Los comandos están
+// en ui/consoleCommands.js.
+// En la caja: Enter ejecuta, ↑/↓ recorren el historial (se guarda en el navegador), Tab completa el nombre del comando
+// y Esc cierra. Las teclas no llegan al juego mientras se escribe.
 
-/** Palabra del comando → tipo de vehículo (shared/vehicles.js) */
-const VEHICLE_WORDS = Object.freeze({
-  helicoptero: 'helicopter',
-  helicóptero: 'helicopter',
-  heli: 'helicopter',
-  helicopter: 'helicopter',
-  carro: 'taxi_co',
-  auto: 'taxi_co',
-  taxi: 'taxi_co',
-  spark: 'spark_gt',
-  tesla: 'tesla_m3',
-  swift: 'suzuki_swift',
-  hummer: 'hummer',
-  camioneta: 'hummer',
-  moto: 'moto',
-  akt: 'akt_nkd',
-  gixxer: 'suzuki_gixxer',
-  gsxr: 'suzuki_gsxr',
-  boxer: 'bajaj_boxer',
-  bici: 'bicycle',
-  bicicleta: 'bicycle'
-});
+import { runCommandLine, completeCommand } from './consoleCommands.js';
 
-/**
- * Traduce lo escrito a un tipo de vehículo (o null). «carro spark» y «spark» dan lo mismo.
- * @param {string} text
- * @returns {string | null}
- */
-export function parseDevCommand(text) {
-  const words = String(text || '').trim().toLowerCase().split(/\s+/).filter((w) => w && !RIDE_WORDS.has(w));
-  if (!words.length) return null;
-  if (words[0] === 'spawn' || words[0] === 'aparecer') words.shift();
-  const [first, second] = words;
-  if (second && VEHICLE_WORDS[second] && (first === 'carro' || first === 'auto' || first === 'moto')) return VEHICLE_WORDS[second];
-  return VEHICLE_WORDS[first] || null;
+// Palabras de los vehículos y lugares de la Práctica (antes en esta consola)
+export { parseDevCommand, parseTeleport, wantsRide, DEV_PLACES } from './devVehicleWords.js';
+
+const HISTORY_KEY = 'cocora.consola.historial';
+const HISTORY_MAX = 40;
+/** Líneas que se dejan en el panel. */
+const LOG_MAX = 200;
+
+function loadHistory() {
+  try {
+    const list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((s) => typeof s === 'string').slice(-HISTORY_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(list) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(-HISTORY_MAX)));
+  } catch {
+    /* sin almacenamiento: solo esta sesión */
+  }
 }
 
 /**
- * Lugares del Gran Malecón para «ir …» (corredor unido: cx a lo largo del malecón, cz del río hacia la ciudad).
- * También «ir <cx> <cz>».
+ * @param {{
+ *   getCommands: () => import('./consoleCommands.js').ConsoleCommand[],
+ *   hotkeyLabel?: () => string,
+ *   isToggleKey?: (e: KeyboardEvent) => boolean,
+ *   onOpen?: () => void,
+ *   onClose?: () => void
+ * }} deps
  */
-export const DEV_PLACES = Object.freeze({
-  central: [-560, 4],
-  norte: [-250, 4],
-  plaza: [60, 30],
-  sur: [300, 4],
-  campina: [427, -20],
-  'campiña': [427, -20],
-  batiente: [649, -20],
-  levadizo: [649, -20],
-  aleta: [736, 0],
-  fin: [800, 4]
-});
-/**
- * «ir central», «ir 100 -20» → [x, z] del mundo, o null.
- * @param {string} text
- */
-export function parseTeleport(text) {
-  const w = String(text || '').trim().toLowerCase().split(/\s+/);
-  if (w[0] !== 'ir' && w[0] !== 'tp') return null;
-  let c = DEV_PLACES[w[1]];
-  if (!c && w.length >= 3 && Number.isFinite(Number(w[1])) && Number.isFinite(Number(w[2]))) c = [Number(w[1]), Number(w[2])];
-  if (!c) return null;
-  return [(c[0] - c[1]) * Math.SQRT1_2, (c[0] + c[1]) * Math.SQRT1_2];
-}
-
-/** Palabras que piden subirse de una vez al vehículo que aparece («moto akt subir»). */
-const RIDE_WORDS = new Set(['subir', 'montar', 'subirme', 'montarme']);
-/** ¿El comando pide subirse de una vez? */
-export function wantsRide(text) {
-  return String(text || '').toLowerCase().split(/\s+/).some((w) => RIDE_WORDS.has(w));
-}
-
-/**
- * @param {{ onSpawn: (type: string, ride?: boolean) => void, onTeleport?: (x: number, z: number) => void, onToast: (msg: string) => void, onClose: () => void, canUse: () => boolean }} opts
- */
-export function createDevConsole(opts) {
-  const box = document.createElement('div');
-  box.id = 'devConsole';
-  box.style.cssText =
-    'position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:9000;display:none;width:min(560px,90vw);' +
-    'background:rgba(10,14,20,0.88);border:1px solid rgba(250,204,21,0.6);border-radius:10px;padding:10px 12px;' +
-    'font:14px/1.4 system-ui,sans-serif;color:#e5e7eb;box-shadow:0 8px 24px rgba(0,0,0,0.45)';
-  const hint = document.createElement('div');
-  hint.style.cssText = 'color:#facc15;font-weight:600;margin-bottom:6px';
-  hint.textContent = 'Consola · escribe un comando y Enter (Esc para cerrar)';
+export function createDevConsole({ getCommands, hotkeyLabel = () => 'F2', isToggleKey = (e) => e.code === 'F2', onOpen, onClose }) {
+  const root = document.createElement('div');
+  root.id = 'dev-console';
+  root.className = 'dev-console hidden';
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-label', 'Consola de comandos');
+  const log = document.createElement('div');
+  log.className = 'dc-log';
+  log.setAttribute('aria-live', 'polite');
+  const form = document.createElement('form');
+  form.className = 'dc-form';
+  form.autocomplete = 'off';
+  const prompt = document.createElement('span');
+  prompt.className = 'dc-prompt';
+  prompt.textContent = '>';
   const input = document.createElement('input');
   input.type = 'text';
-  input.placeholder = 'helicoptero · carro · moto · taxi · spark · tesla · hummer · bici · ayuda';
-  input.autocomplete = 'off';
+  input.className = 'dc-input';
+  input.maxLength = 200;
   input.spellcheck = false;
-  input.style.cssText =
-    'width:100%;box-sizing:border-box;background:#0b1220;color:#f8fafc;border:1px solid #334155;border-radius:6px;' +
-    'padding:8px 10px;font:15px ui-monospace,monospace;outline:none';
-  box.append(hint, input);
-  document.body.appendChild(box);
-  let open = false;
+  input.setAttribute('aria-label', 'Comando');
+  form.append(prompt, input);
+  root.append(log, form);
+  document.body.appendChild(root);
 
-  const close = () => {
-    if (!open) return;
-    open = false;
-    box.style.display = 'none';
-    input.blur();
-    opts.onClose();
-  };
+  let open = false;
+  let greeted = false;
+  const history = loadHistory();
+  let historyPos = history.length;
+  let draft = '';
+
+  /** Escribe una línea en el panel. kind: 'info' | 'ok' | 'error' | 'cmd'. */
+  function print(text, kind = 'info') {
+    const line = document.createElement('div');
+    line.className = `dc-line dc-${kind}`;
+    line.textContent = String(text); // texto, nunca HTML: los nombres de los jugadores los escribe cualquiera
+    log.appendChild(line);
+    while (log.childElementCount > LOG_MAX) log.firstElementChild.remove();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function clear() {
+    log.replaceChildren();
+  }
+
+  function setOpen(next) {
+    if (next === open) return;
+    open = next;
+    root.classList.toggle('hidden', !open);
+    if (open) {
+      if (!greeted) {
+        greeted = true;
+        print(`Consola de Cocora Strike. Escribe «ayuda» para ver los comandos; ${hotkeyLabel()} o Esc la cierran.`, 'ok');
+      }
+      onOpen?.();
+      input.focus({ preventScroll: true });
+    } else {
+      input.blur();
+      onClose?.();
+    }
+  }
+
+  function submit() {
+    const line = input.value.trim();
+    input.value = '';
+    draft = '';
+    if (!line) return;
+    if (history[history.length - 1] !== line) history.push(line);
+    if (history.length > HISTORY_MAX) history.splice(0, history.length - HISTORY_MAX);
+    historyPos = history.length;
+    saveHistory(history);
+    print(`> ${line}`, 'cmd');
+    runCommandLine(line, getCommands(), print);
+  }
+
+  function browseHistory(step) {
+    if (!history.length) return;
+    if (historyPos === history.length) draft = input.value;
+    historyPos = Math.max(0, Math.min(history.length, historyPos + step));
+    input.value = historyPos === history.length ? draft : history[historyPos];
+    // El cursor al final (con ↑ el navegador lo dejaría al principio)
+    requestAnimationFrame(() => input.setSelectionRange(input.value.length, input.value.length));
+  }
+
+  function complete() {
+    const value = input.value.trimStart();
+    if (/\s/.test(value)) return; // solo el nombre del comando
+    const matches = completeCommand(value, getCommands());
+    if (matches.length === 1) input.value = `${matches[0]} `;
+    else if (matches.length > 1) {
+      // Lo que tienen en común, y si no avanza, la lista
+      let common = matches[0];
+      for (const m of matches) while (!m.startsWith(common)) common = common.slice(0, -1);
+      if (common.length > value.replace(/^\/+/, '').length) input.value = common;
+      else print(matches.join('   '));
+    }
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    submit();
+  });
 
   input.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Escape' || e.code === 'Backquote' || e.code === 'F2') {
+    e.stopPropagation(); // que las teclas no muevan al jugador ni abran otros menús
+    // Esc, o la tecla de la consola si no escribe una letra (reasignada a «P», la P se escribe)
+    if (e.key === 'Escape' || (isToggleKey(e) && e.key.length !== 1 && !e.repeat)) {
       e.preventDefault();
-      close();
-      return;
+      setOpen(false);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      browseHistory(-1);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      browseHistory(1);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      complete();
     }
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const text = input.value;
-    input.value = '';
-    if (/^\s*(ayuda|help|\?)\s*$/i.test(text)) {
-      opts.onToast('Comandos: helicoptero, carro [taxi|spark|tesla|swift|hummer], moto [akt|gixxer|gsxr|boxer], bici · agrega «subir» para montarte de una vez · ir central|norte|plaza|sur|campiña|batiente|aleta|fin');
-      return;
-    }
-    const tp = parseTeleport(text);
-    if (tp) {
-      opts.onTeleport?.(tp[0], tp[1]);
-      close();
-      return;
-    }
-    const type = parseDevCommand(text);
-    if (!type) {
-      opts.onToast(`Comando desconocido: «${text.trim()}». Escribe «ayuda».`);
-      return;
-    }
-    opts.onSpawn(type, wantsRide(text));
-    close();
+  });
+  input.addEventListener('keyup', (e) => e.stopPropagation());
+  // Clics y rueda dentro del panel no llegan al juego (disparar, cambiar de arma)
+  for (const t of ['mousedown', 'mouseup', 'wheel', 'pointerdown', 'contextmenu']) {
+    root.addEventListener(t, (e) => e.stopPropagation(), { passive: t === 'wheel' });
+  }
+  // Clic en lo escrito: el foco vuelve a la caja (salvo si se está seleccionando texto para copiarlo)
+  log.addEventListener('mouseup', () => {
+    if (!window.getSelection()?.toString()) input.focus({ preventScroll: true });
   });
 
   return {
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+    toggle: () => setOpen(!open),
     isOpen: () => open,
-    toggle() {
-      if (open) {
-        close();
-        return;
-      }
-      if (!opts.canUse()) {
-        opts.onToast('La consola de vehículos solo funciona en partidas de Práctica');
-        return;
-      }
-      open = true;
-      box.style.display = 'block';
-      document.exitPointerLock?.();
-      setTimeout(() => input.focus(), 0);
-    },
-    close
+    /** ¿El foco está en la caja de la consola? */
+    owns: (el) => el === input,
+    print,
+    clear
   };
 }

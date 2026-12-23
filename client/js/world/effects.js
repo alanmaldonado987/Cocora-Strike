@@ -6,16 +6,16 @@ import { WATER_LEVEL } from '/shared/mapData.js';
 import { pinnedTracerStart } from '../player/muzzleProject.js';
 import { bulletGravityOf } from '/shared/ballistics.js';
 
+/** Color de las trazadoras en espacio lineal: amarillo de bala (#ffd36b) y, al acertar a alguien, naranja (#ffb030). */
+const TRACER_RGB = Object.freeze([1, 0.658, 0.147]);
+const TRACER_HIT_RGB = Object.freeze([1, 0.434, 0.025]);
+
 const _pinEnd = { x: 0, y: 0, z: 0 };
 const _pinStart = { x: 0, y: 0, z: 0 };
 const _head = { x: 0, y: 0, z: 0 };
 const _tail = { x: 0, y: 0, z: 0 };
 /** Largo de la trazadora en segundos de vuelo: v₀ × 22 ms (16 m a 740 m/s). */
 export const TRACER_TRAIL_S = 0.022;
-/** Ámbar/latón (#fcd34d) en espacio lineal: el fósforo de una trazadora real. */
-const TRACER_R = 0.9734;
-const TRACER_G = 0.6514;
-const TRACER_B = 0.0742;
 const TRACER_ALPHA = 0.9;
 /** Silenciada y subsónica: casi no se ve. */
 const TRACER_DIM_ALPHA = 0.18;
@@ -44,7 +44,7 @@ export const effectMethods = {
    * (ox,oy,oz) a (ex,ey,ez) en `flight` segundos con gravedad `grav`; al llegar la punta avisa a onTracerArrive(shot,
    * endIdx) (impacto, hueco y sonido). Sin vuelo (machete, repetición) es la línea entera de antes, 80 ms.
    */
-  _acquireTracer(ox, oy, oz, ex, ey, ez, pinLocal = null, flight = 0, grav = 0, alpha = TRACER_ALPHA, shot = null, endIdx = -1) {
+  _acquireTracer(ox, oy, oz, ex, ey, ez, pinLocal = null, flight = 0, grav = 0, alpha = TRACER_ALPHA, shot = null, endIdx = -1, hitPlayer = false) {
     const slot = this.tracerPool[this.tracerCursor];
     this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
     // Se reutiliza una que aún volaba (más de 128 en el aire): su impacto sale ya, no se pierde
@@ -57,9 +57,6 @@ export const effectMethods = {
       slot.ly = pinLocal.y;
       slot.lz = pinLocal.z;
     }
-    slot.r = TRACER_R;
-    slot.g = TRACER_G;
-    slot.b = TRACER_B;
     slot.ox = ox;
     slot.oy = oy;
     slot.oz = oz;
@@ -75,6 +72,11 @@ export const effectMethods = {
     slot.arrived = false;
     slot.ttl = 0.08;
     slot.maxTtl = 0.08;
+    // Amarillo cálido de trazadora real (#ffd36b); al dar a un jugador, más naranja e intenso (#ffb030). Espacio lineal
+    const c = hitPlayer ? TRACER_HIT_RGB : TRACER_RGB;
+    slot.r = c[0];
+    slot.g = c[1];
+    slot.b = c[2];
     if (slot.flight > 0) this._writeFlyingTracer(slot);
     else {
       this.writeTracer(slot, ox, oy, oz, ex, ey, ez, alpha);
@@ -298,14 +300,14 @@ export const effectMethods = {
     const alpha = dim ? TRACER_DIM_ALPHA : TRACER_ALPHA;
     if (endPoint) {
       const flight = v > 0 ? Math.hypot(endPoint.x - origin.x, endPoint.y - origin.y, endPoint.z - origin.z) / v : 0;
-      this._acquireTracer(origin.x, origin.y, origin.z, endPoint.x, endPoint.y, endPoint.z, pinLocal, flight, grav, alpha, shot, -1);
+      this._acquireTracer(origin.x, origin.y, origin.z, endPoint.x, endPoint.y, endPoint.z, pinLocal, flight, grav, alpha, shot, -1, hitPlayer);
     }
     if (extraEnds && extraEnds.length > 0) {
       for (let i = 0; i < extraEnds.length; i++) {
         const ep = extraEnds[i];
         if (!ep) continue;
         const flight = v > 0 ? Math.hypot(ep.x - origin.x, ep.y - origin.y, ep.z - origin.z) / v : 0;
-        this._acquireTracer(origin.x, origin.y, origin.z, ep.x, ep.y, ep.z, pinLocal, flight, grav, alpha, shot, i);
+        this._acquireTracer(origin.x, origin.y, origin.z, ep.x, ep.y, ep.z, pinLocal, flight, grav, alpha, shot, i, hitPlayer);
       }
     }
 

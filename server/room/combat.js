@@ -141,32 +141,27 @@ export const combatMethods = {
   // viewTime: instante (hora del servidor) en que el tirador veía a los demás; los bots no lo usan.
   // aimTarget (opcional, bots): punto al que apuntan los lanzables y morteros con tiro parabólico
   // cookMs (opcional): tiempo sin seguro de un lanzable cocinable antes de soltarlo
-  // vehicleShot (opcional, server/room/vehicleWeapons.js): bala de un arma de vehículo { spec, origin, extra }: sale
-  // de la boca de la torreta (ya calculada por el servidor), sin el arma ni la munición del jugador; `extra` va en el
-  // SHOT_FIRED (vehículo, arma, munición)
-  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0, vehicleShot = null) {
+  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0) {
     const now = Date.now();
     if (shooter.isBot && shooter.stunnedUntil > now) return; // aturdido por una granada aturdidora
     const rewindTime = shooter.isBot ? null : resolveRewindTime(viewTime, now);
-    const wSpec = vehicleShot ? vehicleShot.spec : WEAPONS[weaponId];
-    const wState = vehicleShot ? null : shooter.weapons[weaponId];
-    if (!wSpec || (!vehicleShot && (!wState || !wState.unlocked))) return;
-    if (wState) {
-      // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
-      if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
-      if (now - shooter.lastShotAt < wSpec.fireRateMs * 0.82) return;
-      // Aún sacando el arma (handleSwitchWeapon); el margen cubre el vaivén de la red
-      if (!shooter.isBot && now < (shooter.weaponReadyAt || 0) - DRAW_NET_MARGIN_MS) return;
+    const wSpec = WEAPONS[weaponId];
+    const wState = shooter.weapons[weaponId];
+    if (!wSpec || !wState || !wState.unlocked) return;
+    // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
+    if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
+    if (now - shooter.lastShotAt < wSpec.fireRateMs * 0.82) return;
+    // Aún sacando el arma (handleSwitchWeapon); el margen cubre el vaivén de la red
+    if (!shooter.isBot && now < (shooter.weaponReadyAt || 0) - DRAW_NET_MARGIN_MS) return;
 
-      if (wSpec.magSize > 0) {
-        if (wState.mag <= 0) {
-          this.startReloadForPlayer(shooter);
-          return;
-        }
-        wState.mag -= 1;
+    if (wSpec.magSize > 0) {
+      if (wState.mag <= 0) {
+        this.startReloadForPlayer(shooter);
+        return;
       }
-      shooter.lastShotAt = now;
+      wState.mag -= 1;
     }
+    shooter.lastShotAt = now;
 
     const eyeH = this.getParticipantEyeHeight(shooter);
     const expectedOrigin = { x: shooter.x, y: shooter.y + eyeH, z: shooter.z };
@@ -183,8 +178,7 @@ export const combatMethods = {
     );
 
     let origin = expectedOrigin;
-    if (vehicleShot) origin = vehicleShot.origin;
-    else if (originDist <= 2.1 && hasLineOfSight(this.map, expectedOrigin, rawOrigin, 0.04)) {
+    if (originDist <= 2.1 && hasLineOfSight(this.map, expectedOrigin, rawOrigin, 0.04)) {
       origin = rawOrigin;
     }
 
@@ -196,7 +190,7 @@ export const combatMethods = {
     };
     // Pegado a una pared, un cliente antiguo podía mandar la dirección desde la boca del arma (metida en la pared)
     // hacia un punto que quedaba detrás: la bala salía hacia atrás. Nunca se dispara a espaldas de quien dispara.
-    if (!shooter.isBot && !vehicleShot && Number.isFinite(shooter.yaw)) {
+    if (!shooter.isBot && Number.isFinite(shooter.yaw)) {
       const fx = Math.sin(shooter.yaw);
       const fz = Math.cos(shooter.yaw);
       const horiz = Math.hypot(baseDir.x, baseDir.z);
@@ -249,7 +243,7 @@ export const combatMethods = {
 
     const pelletCount = wSpec.pellets || 1;
     // Los perdigones los reparte el servidor: al correr, saltar o deslizarse se abren igual que las balas (shared/spread.js)
-    const pelletCone = pelletCount > 1 && !vehicleShot ? shotSpread(weaponId, wSpec, {
+    const pelletCone = pelletCount > 1 ? shotSpread(weaponId, wSpec, {
       speed: Math.hypot(shooter.vx || 0, shooter.vz || 0),
       airborne: shooter.state === PLAYER_STATE.GROUND && shooter.onGround === false,
       sliding: shooter.isSliding,
@@ -301,22 +295,21 @@ export const combatMethods = {
 
     this.io.emit(S2C.SHOT_FIRED, {
       shooterId: shooter.id,
-      weapon: vehicleShot ? wSpec.sound : weaponId,
+      weapon: weaponId,
       origin,
       endPoint: tracerEnds[0] || origin,
       extraEnds: tracerEnds.slice(1),
       hitPlayer: anyEntityHit,
       // Silenciado: los demás lo oyen bajo y de cerca, sin fogonazo
-      suppressed: !vehicleShot && !shooter.isBot && isShotSuppressed(shooter.attachments, weaponId, shooter.suppressorFitted),
-      mag: wState ? wState.mag : 0,
-      reserveAmmo: shooter.reserveAmmo,
-      ...(vehicleShot ? vehicleShot.extra : null)
+      suppressed: !shooter.isBot && isShotSuppressed(shooter.attachments, weaponId, shooter.suppressorFitted),
+      mag: wState.mag,
+      reserveAmmo: shooter.reserveAmmo
     });
 
     // Daño de lo que dio en el primer tick (lo que sigue volando lo aplica updateBullets)
     this.flushBulletHits(now);
 
-    if (wState && wSpec.magSize > 0 && wState.mag === 0 && shooter.reserveAmmo > 0) {
+    if (wSpec.magSize > 0 && wState.mag === 0 && shooter.reserveAmmo > 0) {
       this.startReloadForPlayer(shooter);
     }
   },
@@ -411,6 +404,8 @@ export const combatMethods = {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
     // Recién abatido: la misma ráfaga no lo remata (abandonar sí cuenta)
     if (victim.downed && sourceName !== 'quit' && Date.now() < victim.downedGraceUntil) return;
+    // Campo de pruebas: modo dios (comando `dios`); abandonar sí cuenta
+    if (victim.godMode && sourceName !== 'quit') return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
@@ -509,7 +504,8 @@ export const combatMethods = {
     // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
     if (tm?.kind === 'resurgence') this.onResurgenceDeath(victim, attacker, sourceName);
     else if (tm) this.onTeamDeath(victim);
-    else if (!(sourceName === 'quit' && wasInPlane)) {
+    // En el campo de pruebas no quedan cajas: se reaparece con todo (server/room/testField.js)
+    else if (!this.testField && !(sourceName === 'quit' && wasInPlane)) {
       this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
     }
 
@@ -551,6 +547,8 @@ export const combatMethods = {
       this.checkTeamRound();
       return;
     }
+    // Campo de pruebas: no termina; quien cae reaparece (updateTestField)
+    if (this.testField) return;
 
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
@@ -573,7 +571,7 @@ export const combatMethods = {
    * @returns {boolean} si la terminó
    */
   endMatchIfNoHumans() {
-    if (this.phase !== GAME_PHASE.PLAYING) return false;
+    if (this.phase !== GAME_PHASE.PLAYING || this.testField) return false;
     const humans = this.matchHumans();
     if (this.teamMatch) {
       if (humans.some((p) => !p.leftMatch)) return false;

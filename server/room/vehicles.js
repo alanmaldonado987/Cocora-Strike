@@ -23,7 +23,6 @@ import { resolveSlidingHorizontal } from '../../shared/physics/collision.js';
 import { POIS } from '../../shared/map/pois.data.js';
 import { isMaleconMapId, isScenarioMapId } from '../../shared/maps.js';
 import { SIM_DT } from '../../shared/config.js';
-import { mountReloadByte } from './vehicleWeapons.js';
 
 /** Distancia máxima (m) del jugador a la carrocería para subir y para enderezar. */
 export const VEHICLE_ENTER_RANGE = 2.5;
@@ -72,8 +71,6 @@ const PRACTICE_EXTRA = [
   { type: 'hummer', dx: -6, dz: 39, heading: -Math.PI / 2 },
   { type: 'moto', dx: 2, dz: 39, heading: -Math.PI / 2 },
   { type: 'bicycle', dx: 7, dz: 39, heading: -Math.PI / 2 },
-  // Para probar la torreta (conductor y artillero)
-  { type: 'humvee_torreta', dx: -15, dz: 39, heading: -Math.PI / 2 },
   // Helicóptero en el claro al suroeste de la plaza (despejado en cualquier semilla: test/helicopter.test.js)
   { type: 'helicopter', dx: -34, dz: -34, heading: 0 }
 ];
@@ -204,21 +201,29 @@ export const vehiclesMethods = {
     if (isScenarioMapId(this.map?.mapId)) return; // los escenarios pequeños son para ir a pie
     const isMalecon = isMaleconMapId(this.map?.mapId);
     const baseSpawns = isMalecon ? (this.map?.vehicleSpawns?.length ? this.map.vehicleSpawns : MALECON_VEHICLE_SPAWNS) : VEHICLE_SPAWNS;
-    const spots = baseSpawns.map((s) => ({ ...s }));
-    if (this.practice && !isMalecon) {
+    // Campo de pruebas: las plazas del hangar, un vehículo de cada tipo (server/room/testField.js), no los del Valle
+    const spots = this.testField ? this.testFieldVehicleSpots() : baseSpawns.map((s) => ({ ...s }));
+    if (this.practice && !isMalecon && !this.testField) {
       const sal = POIS.salento;
       for (const e of PRACTICE_EXTRA) spots.push({ type: e.type, x: sal.x + e.dx, z: sal.z + e.dz, heading: e.heading });
     }
-    for (const s of spots) {
-      const at = this.findVehicleSpot(s.type, s.x, s.z, s.heading);
-      const id = `veh_${this.nextVehicleId++}`;
-      const veh = createVehicleState(s.type, at.x, this.spawnGroundY(at.x, at.z), at.z, s.heading);
-      // El primer paso asienta el vehículo en el suelo (cabeceo y alabeo del terreno)
-      for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
-      veh.vx = veh.vz = veh.vy = veh.speed = 0;
-      this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[s.type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
-      this.initVehicleMounts?.(veh);
-    }
+    for (const s of spots) this.spawnVehicleAt(s.type, s.x, s.z, s.heading);
+  },
+
+  /**
+   * Un vehículo nuevo en el hueco libre más cercano a (x, z), asentado en el suelo y parado. Lo ven los clientes en el
+   * siguiente world_tick.
+   * @returns {any} el vehículo
+   */
+  spawnVehicleAt(type, x, z, heading = 0) {
+    const at = this.findVehicleSpot(type, x, z, heading);
+    const id = `veh_${this.nextVehicleId++}`;
+    const veh = createVehicleState(type, at.x, this.spawnGroundY(at.x, at.z), at.z, heading);
+    // El primer paso asienta el vehículo en el suelo (cabeceo y alabeo del terreno)
+    for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
+    veh.vx = veh.vz = veh.vy = veh.speed = 0;
+    this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
+    return veh;
   },
 
   /**
@@ -604,9 +609,7 @@ export const vehiclesMethods = {
     if (!p || !veh || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming) return false;
     if (veh.destroyedAt || veh.flipped) return false;
     if (distanceToBody(veh, p.x, p.z) > VEHICLE_ENTER_RANGE || Math.abs(p.y - veh.y) > 2.5) return false;
-    // Orden de subida del tipo (el artillero antes que los pasajeros), si no el primero libre
-    const order = VEHICLE_TYPES[veh.type].enterOrder;
-    const seat = order ? order.find((s) => veh.occupants[s] === null) ?? -1 : veh.occupants.indexOf(null);
+    const seat = veh.occupants.indexOf(null);
     if (seat < 0) return false;
     this.seatPlayer(p, veh, seat);
     return true;
@@ -680,11 +683,8 @@ export const vehiclesMethods = {
     const veh = this.vehicleOf(p);
     if (!veh || !p.alive) return false;
     const n = veh.occupants.length;
-    // En el orden de subida del tipo (Humvee con torreta: del volante a la torreta), si no en el de los asientos
-    const order = VEHICLE_TYPES[veh.type].enterOrder || veh.occupants.map((_, i) => i);
-    const at = order.indexOf(p.seat);
     for (let k = 1; k < n; k++) {
-      const s = order[(at + k) % n];
+      const s = (p.seat + k) % n;
       if (veh.occupants[s] !== null) continue;
       veh.occupants[p.seat] = null;
       veh.occupants[s] = p.id;
@@ -730,7 +730,7 @@ export const vehiclesMethods = {
 const q3 = (v) => Math.round(v * 1000) / 1000;
 
 /** Fila del snapshot de un vehículo (shared/snapshotCodec.js: VEHICLE_FIELDS). */
-export function serializeVehicle(v, now = Date.now()) {
+export function serializeVehicle(v) {
   return {
     id: v.id,
     type: v.type,
@@ -749,14 +749,6 @@ export function serializeVehicle(v, now = Date.now()) {
     occupants: v.occupants.some(Boolean) ? v.occupants.map((o) => o || '').join(',') : '',
     // Régimen del rotor en un byte (0..250; 255 es la marca de escape del binario): el cliente lo divide entre 250
     rotor: Math.round(Math.min(1, Math.max(0, v.rotor || 0)) * ROTOR_BYTE),
-    // Primer puesto de armas (torreta): hacia dónde apunta y cuánta munición le queda a su primera arma
-    tyaw: v.mounts?.length ? q3(v.mounts[0].yaw) : 0,
-    tpitch: v.mounts?.length ? q3(v.mounts[0].pitch) : 0,
-    tammo: v.mounts?.length ? v.mounts[0].ammo[0] : 0,
-    // La segunda arma (cohetes del Little Bird) y lo que les falta de recarga a las dos: los misiles que se ven
-    tammo2: v.mounts?.length ? Math.min(250, v.mounts[0].ammo[1] ?? 0) : 0,
-    treload: mountReloadByte(v, 0, now),
-    treload2: mountReloadByte(v, 1, now),
     flags: (v.engine ? 1 : 0) | (v.flipped ? 2 : 0) | (v.destroyedAt ? 4 : 0) | (v.onGround ? 8 : 0)
   };
 }
@@ -765,7 +757,6 @@ vehiclesMethods.serializeVehicles = function serializeVehicles() {
   if (!this.vehicles || this.vehicles.size === 0) return null;
   const out = this._vehRows || (this._vehRows = []);
   out.length = 0;
-  const now = Date.now();
-  for (const v of this.vehicles.values()) out.push(serializeVehicle(v, now));
+  for (const v of this.vehicles.values()) out.push(serializeVehicle(v));
   return out;
 };

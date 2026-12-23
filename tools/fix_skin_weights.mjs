@@ -30,6 +30,8 @@ export const REPAIR_OPTIONS = Object.freeze({
   ejecutiva: { anatomy: false },
   operadora: { anatomy: false },
   cunado: { anatomy: false },
+  // Las axilas ya vienen cortadas en línea recta (los cortes de aquí, por triángulos enteros, rasgaban la manga)
+  pibe: { anatomy: false, cuts: { arms: false }, cutOver: 0.2 },
   paisa: { cloth: 0.085, cuts: { armpitDrop: 0.05 } },
   novia: { wideSleeves: true, skirt: 0.22 }
 });

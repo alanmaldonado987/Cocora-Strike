@@ -144,6 +144,11 @@ export const SWIM_CONFIG = {
   drownDps: 10 // daño por segundo con el aliento agotado
 };
 export const DEFAULT_MAP_SEED = 202699;
+/**
+ * Semilla reservada del campo de pruebas (shared/map/flatMap.js): un mapa plano en vez del Valle del Cocora. Fuera del
+ * rango de las partidas (DEFAULT_MAP_SEED + 0..899) para que nunca salga por sorteo.
+ */
+export const FLAT_TEST_MAP_SEED = 0x7e57f1e1; // 2119692769: ninguna partida ni prueba usa esta semilla
 
 // Proporciones humanas reales (Personaje = 1.80 metros)
 export const PLAYER_RADIUS = 0.38;
@@ -571,8 +576,8 @@ export const BLAST_ENV_CONFIG = {
   fireDoorDps: 22
 }; // m/s²: algo menos que el salto (22) para que el arco se lea bien
 // vehicleDamage: lo que le hace a un vehículo un impacto directo (baja con la distancia, como `damage`); sin él, `damage` por el
-// explosiveMult del vehículo. Con las vidas de shared/vehicles.js: el Javelin destruye de uno cualquiera menos el tanque (dos);
-// el RPG, moto y buggy de uno, Hummer y helicópteros de dos, camión de tres y tanque de cinco.
+// explosiveMult del vehículo. Con las vidas de shared/vehicles.js: el Javelin destruye de uno cualquiera;
+// el RPG, la moto de uno y el Hummer y los helicópteros de dos.
 export const EXPLOSIVES = {
   'v2:granada-fragmentacion': { kind: 'frag', fuseMs: 3000, radius: 6.5, damage: 110, throwSpeed: 19, maxCarry: 4, bounce: true },
   'v2:granada-aturdidora': { kind: 'stun', fuseMs: 1800, radius: 10, damage: 0, stunMs: 3200, throwSpeed: 19, maxCarry: 3, bounce: true },
@@ -596,11 +601,7 @@ export const EXPLOSIVES = {
   // Misil del Javelin: guiado en ataque desde arriba (sube apexHeight sobre el blanco y cae en picada)
   javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, vehicleDamage: 3000, speed: 44, impact: true, guided: true, apexHeight: 42 },
   mortar: { kind: 'frag', fuseMs: 12000, radius: 7, damage: 115, impact: true, lob: true, launchAngleDeg: 62 },
-  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 },
-  // Armas de los vehículos (shared/vehicleWeapons.js): obús del tanque, misil del camión y cohete del Little Bird
-  tank_shell: { kind: 'frag', fuseMs: 6000, radius: 7, damage: 175, vehicleDamage: 1700, speed: 170, gravity: 4, impact: true },
-  veh_missile: { kind: 'frag', fuseMs: 10000, radius: 9, damage: 200, vehicleDamage: 1700, speed: 75, gravity: 0.4, impact: true },
-  heli_rocket: { kind: 'frag', fuseMs: 6000, radius: 5, damage: 105, vehicleDamage: 300, speed: 95, gravity: 1, impact: true }
+  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 }
 };
 
 export const LOOT_TYPES = {

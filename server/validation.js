@@ -3,6 +3,7 @@
 // Cada sanitizador devuelve un payload limpio o null si el mensaje debe descartarse.
 
 import { sanitizePing } from '../shared/pings.js';
+import { sanitizeTestFieldCmd } from '../shared/testField.js';
 import {
   BOT_DIFFICULTIES,
   PLAYER_STATE,
@@ -134,6 +135,9 @@ export const sanitizers = {
   // Marca: tipo conocido, punto finito, nombre corto sin caracteres de control (shared/pings.js)
   [C2S.PLAYER_PING]: (p) => sanitizePing(p),
 
+  // Campo de pruebas: comando conocido, hasta 4 palabras cortas y, si viene, un punto finito dentro del mundo
+  [C2S.TEST_FIELD_CMD]: (p) => sanitizeTestFieldCmd(p),
+
   // Consola de práctica: tipo de vehículo (el manejador comprueba que exista y que sea partida de práctica)
   [C2S.DEV_SPAWN_VEHICLE]: (p) =>
     isObject(p) && typeof p.type === 'string' && /^[a-z0-9_]{1,24}$/.test(p.type) ? { type: p.type, ride: p.ride === true } : null,
@@ -143,7 +147,7 @@ export const sanitizers = {
 
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
-    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, ...botConfig(p) };
+    return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, testField: p.testField === true, ...botConfig(p) };
   },
 
   // Modo Equipos
@@ -276,12 +280,6 @@ export const sanitizers = {
     const vehicleId = isObject(p) ? id(p.vehicleId) : null;
     return vehicleId === null ? null : { vehicleId };
   },
-  // Arma del puesto: cuál (0 o 1), hacia dónde apunta y qué instante veía
-  [C2S.VEHICLE_FIRE]: (p) => {
-    if (!isObject(p)) return null;
-    const dir = vec3(p.dir);
-    return { w: p.w === 1 ? 1 : 0, dir: dir && Math.hypot(dir.x, dir.y, dir.z) > 1e-6 ? dir : null, viewTime: finite(p.viewTime) ? p.viewTime : null };
-  },
 
   // Saquear la caja de un jugador caído: sin este saneador el mensaje llegaba sin datos y no se podía tomar nada
   [C2S.CRATE_TAKE]: (p) => {
@@ -360,8 +358,6 @@ export const RATE_LIMITS = {
   [C2S.VEHICLE_EXIT]: 4,
   [C2S.VEHICLE_SEAT]: 4,
   [C2S.VEHICLE_FLIP]: 6,
-  // La minigun del helicóptero dispara cada 60 ms (~17/s)
-  [C2S.VEHICLE_FIRE]: 30,
   [C2S.PLAYER_DROP_WEAPON]: 4,
   [C2S.LOBBY_CHAT]: 2,
   [C2S.PLAYER_INTERACT_DOOR]: 8,
@@ -388,7 +384,8 @@ export const RATE_LIMITS = {
   [C2S.MOVE_TEAM]: 8,
   [C2S.SET_TEAM_CONFIG]: 8,
   [C2S.SET_RESURGENCE_CONFIG]: 8,
-  [C2S.TEAM_REVIVE]: 8
+  [C2S.TEAM_REVIVE]: 8,
+  [C2S.TEST_FIELD_CMD]: 8
 };
 
 /** Tamaño máximo de un mensaje del cliente (bytes). El mayor de verdad (entradas, aspecto de las armas) es de ~2 KB;

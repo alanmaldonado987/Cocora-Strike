@@ -561,7 +561,7 @@ html.is-mobile .reload-wrap { box-sizing: border-box; width: calc(150 * var(--u)
 html.is-mobile .heal-wrap { box-sizing: border-box; bottom: calc(var(--edge-b) + 84 * var(--u)); width: calc(190 * var(--u)); padding: 5px 14px 7px; }
 html.is-mobile .heal-top { margin-bottom: 3px; font-size: 12px; letter-spacing: 0.04em; }
 /* Al volante, en el avión, cayendo o mirando a otro no hay ranuras que tocar */
-html[data-tc-mode='drive'] .hud-bottom-right, html[data-tc-mode='heli'] .hud-bottom-right, html[data-tc-mode='gunner'] .hud-bottom-right,
+html[data-tc-mode='drive'] .hud-bottom-right, html[data-tc-mode='heli'] .hud-bottom-right,
 html[data-tc-mode='passenger'] .hud-bottom-right, html[data-tc-mode='plane'] .hud-bottom-right, html[data-tc-mode='air'] .hud-bottom-right,
 html[data-tc-mode^='drone'] .hud-bottom-right, html[data-tc-mode^='spectator'] .weapon-slots { display: none; }
 

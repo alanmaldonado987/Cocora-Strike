@@ -169,7 +169,6 @@ test('soldierAvatar: cada capa procedural pasa por emoteLayers y el arma se guar
   assert.match(src, /emoteAllowsLayer\('deploy', emoteOn\)/);
   assert.match(src, /if \(!emoteAllowsLayer\('detonator', emoteOn\)\) st\.detT = -1;/);
   assert.match(src, /emoteLayerTarget\('drive', onControls \? 1 : 0, emoteOn\)/);
-  assert.match(src, /emoteLayerTarget\('drive', onTurret \? 1 : 0, emoteOn\)/, 'artillero de la torreta');
   assert.match(src, /emoteLayerTarget\('revive', st\.reviving && st\.reviveAt \? 1 : 0/);
   assert.match(src, /emoteAllowsLayer\('reviveTurn'/);
   assert.match(src, /heal\.step\(dt, healing && !reviving && healAllowed,/);
@@ -177,5 +176,5 @@ test('soldierAvatar: cada capa procedural pasa por emoteLayers y el arma se guar
   assert.match(src, /weaponMount\.visible =[\s\S]{0,200}&& !emoteHides;/);
   // El porro sale de las definiciones compartidas (propFrom/litFrom) y la mano lo agarra
   assert.ok(getEmote('porro').propFrom < getEmote('porro').litFrom);
-  assert.match(src, /GRIP_POSES\[cigarProp\.visible \? 'cup' : grips\.right\]/);
+  assert.match(src, /GRIP_POSES\[cigarProp\.visible \? 'pinch' : grips\.right\]/);
 });

@@ -55,8 +55,6 @@ export const C2S = Object.freeze({
   VEHICLE_EXIT: 'vehicle_exit',
   VEHICLE_SEAT: 'vehicle_seat',
   VEHICLE_FLIP: 'vehicle_flip',
-  // Arma del puesto del vehículo que maneja (shared/vehicleWeapons.js): { w: 0 clic izquierdo | 1 derecho, dir, viewTime }
-  VEHICLE_FIRE: 'vehicle_fire',
   // Modo Equipos
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',
@@ -75,7 +73,12 @@ export const C2S = Object.freeze({
   PLAYER_INTERACT_ATTRACTION: 'player_interact_attraction',
   /** Agarrar un racimo de un árbol con fruta del Gran Malecón (shared/fruitTrees.js): { treeId } */
   PICK_FRUIT: 'pick_fruit',
-  SET_TIME_OF_DAY: 'set_time_of_day'
+  SET_TIME_OF_DAY: 'set_time_of_day',
+  /**
+   * Campo de pruebas (server/room/testField.js), solo el anfitrión: { cmd: uno de shared/testField.js, args: string[],
+   * at?: {x, y, z} punto al que apunta }
+   */
+  TEST_FIELD_CMD: 'test_field_cmd'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -159,7 +162,14 @@ export const S2C = Object.freeze({
   // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
   RESURGENCE_STATE: 'resurgence_state',
   RESURGENCE_RESPAWN: 'resurgence_respawn',
-  TEAM_DOWNED: 'team_downed'
+  TEAM_DOWNED: 'team_downed',
+  // Campo de pruebas (server/room/testField.js)
+  /** Respuesta a un comando: { text, ok } (se escribe en la consola). */
+  TEST_FIELD_REPLY: 'test_field_reply',
+  /** Reapareció en la base: { x, y, z, yaw, hp, maxHp, armor, shield, medkits, bandages, equipped, weapons, reserveAmmo, throwables } */
+  TEST_FIELD_RESPAWN: 'test_field_respawn',
+  /** Se retiraron cosas: { vehicles?: id[], loot?: id[] } */
+  TEST_FIELD_CLEARED: 'test_field_cleared'
 });
 
 /**

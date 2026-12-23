@@ -42,12 +42,12 @@ import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
 import { detectCover, createCoverHit } from '/shared/physics/cover.js';
 import { coverPromptText } from '../player/coverPose.js';
+import { ammoLevel, lowHealthAmount, heartbeatBpm } from '../player/gameFeel.js';
 
 /** Cobertura al alcance (shared/physics/cover.js), para el aviso de la tecla. */
 const hudCoverHit = createCoverHit();
 import { seatLayout, vehicleHudInfo } from '../player/vehicleDriving.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
-import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
@@ -188,11 +188,23 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     );
   }
 
-  function showHitmarker(isHeadshot = false) {
-    ui.hitmarker.classList.remove('hidden');
-    ui.hitmarker.classList.toggle('headshot', Boolean(isHeadshot));
+  /**
+   * Marca de impacto: entra con un pop y se desvanece (style.css .hm-anim).
+   * @param {boolean | 'body' | 'head' | 'armor' | 'kill'} [kind] true = cabeza (como antes); 'kill' = baja o abatido
+   */
+  function showHitmarker(kind = false) {
+    const k = kind === true ? 'head' : kind || 'body';
+    const el = ui.hitmarker;
+    el.classList.remove('hidden', 'hm-anim');
+    el.classList.toggle('headshot', k === 'head');
+    el.classList.toggle('armor', k === 'armor');
+    el.classList.toggle('kill', k === 'kill');
+    const ms = k === 'kill' ? 420 : k === 'head' ? 260 : 220;
+    el.style.setProperty('--hm-ms', `${ms}ms`);
+    void el.offsetWidth; // reinicia la animación aunque siga en pantalla (ráfagas)
+    el.classList.add('hm-anim');
     clearTimeout(hitmarkerTimeout);
-    hitmarkerTimeout = setTimeout(() => ui.hitmarker.classList.add('hidden'), 150);
+    hitmarkerTimeout = setTimeout(() => el.classList.add('hidden'), ms);
   }
 
   function updateSlotClass(el, weaponKey, spec = null) {
@@ -284,24 +296,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       h.seats.innerHTML = seatsHtml;
     }
     const driving = localPlayer.seat === 0;
-    // Puesto de armas (torreta, cañón, helicóptero): cada arma con su munición, o «recargando»
-    const mount = localPlayer.vehicleMount?.();
-    let weaponsTxt = '';
-    if (mount) {
-      const now = performance.now();
-      weaponsTxt = mount.mount.weapons
-        .map((id, w) => {
-          const spec = VEHICLE_WEAPONS[id];
-          const own = localPlayer.vehicleAmmo?.[w];
-          const reloading = (own && own.reloadUntil > now) || (w === 0 ? row?.treload : row?.treload2) > 0;
-          const ammo = (w === 0 ? row?.tammo : row?.tammo2) ?? own?.ammo ?? spec.magSize;
-          const btn = mount.mount.weapons.length > 1 ? (w === 0 ? 'Clic izq.: ' : 'Clic der.: ') : 'Clic: ';
-          return `${btn}${spec.name} ${reloading ? '(recargando)' : `· ${ammo}`}`;
-        })
-        .join(' · ');
-    }
     const keys =
-      (weaponsTxt ? `${weaponsTxt} · ` : '') +
       `[${K('interact')}] Bajar · ` +
       (type.seats.length > 1 ? `[${K('seat')}] Asiento · ` : '') +
       (driving && type.flight
@@ -310,15 +305,19 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         ? `[${K('jump')}] Freno de mano` + (type.boost ? ` · [${K('sprint')}] Turbo` : '')
         : localPlayer.seatIsArmed?.()
         ? 'Dispara por tu ventana'
-        : mount
-        ? 'Apunta con el ratón'
         : 'Pasajero');
     setTextIfChanged(hudCache, 'vehKeys', h.keys, keys);
   }
 
   function updateHUD(dt = 0.016) {
     updateVehicleHud();
-    if (!localPlayer.active) return;
+    if (!localPlayer.active) {
+      if (hudCache.lowHealth) {
+        hudCache.lowHealth = 0;
+        ui.lowHealth?.classList.remove('on');
+      }
+      return;
+    }
     const currentMap = getMap();
     const planeState = getPlaneState();
     const stormState = getStormState();
@@ -333,6 +332,16 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       ui.hpFill.style.width = `${hpPct}%`;
     }
     toggleClassIfChanged(hudCache, 'hpLow', ui.hpFill.parentElement, 'low', hpPct > 0 && hpPct <= 30);
+    // Poca vida: viñeta roja que late más rápido cuanto menos queda (solo la propia, no espectando)
+    if (ui.lowHealth) {
+      const lh = spec || !localPlayer.alive ? 0 : Math.round(lowHealthAmount(hpNow, hpMax) * 20) / 20;
+      if (hudCache.lowHealth !== lh) {
+        hudCache.lowHealth = lh;
+        ui.lowHealth.classList.toggle('on', lh > 0);
+        ui.lowHealth.style.setProperty('--lh', String(lh));
+        ui.lowHealth.style.setProperty('--lh-beat', `${(60 / heartbeatBpm(lh)).toFixed(2)}s`);
+      }
+    }
     const hpGrad = hpPct > 45 ? HP_GRAD_HIGH : hpPct > 22 ? HP_GRAD_MID : HP_GRAD_LOW;
     setStyleIfChanged(hudCache, 'hpBg', ui.hpFill, 'background', hpGrad);
 
@@ -482,6 +491,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     const owner = spec || localPlayer;
+    // Poca munición (gameFeel.ammoLevel): color del contador y aviso junto a la cruz
+    let ammoLvl = 'ok';
+    let ammoReserveLeft = 0;
     const wKey = (WEAPONS[owner.equipped] ? owner.equipped : null) || 'fists';
     const wSpec = WEAPONS[wKey] || WEAPONS.fists;
     const wState = localPlayer.weapons[wKey];
@@ -518,6 +530,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setStyleIfChanged(hudCache, 'wChargeW', ui.weaponChargeFill, 'width', '100%');
     } else {
       const curMag = wState ? wState.mag : 0;
+      ammoLvl = spec ? 'ok' : ammoLevel(curMag, wSpec.magSize);
+      ammoReserveLeft = wSpec.ownReserve ? (wState?.reserve || 0) : localPlayer.reserveAmmo;
       if (hudCache.ammoCurNum !== curMag) {
         hudCache.ammoCurNum = curMag;
         setTextIfChanged(hudCache, 'ammoCur', ui.ammoCurrent, String(curMag));
@@ -538,6 +552,25 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           setStyleIfChanged(hudCache, 'wChargeW', ui.weaponChargeFill, 'width', `${magPct}%`);
         }
       }
+    }
+
+    if (hudCache.ammoLvl !== ammoLvl) {
+      hudCache.ammoLvl = ammoLvl;
+      ui.ammoCurrent?.classList.toggle('ammo-low', ammoLvl === 'low');
+      ui.ammoCurrent?.classList.toggle('ammo-critical', ammoLvl === 'critical' || ammoLvl === 'empty');
+    }
+    const promptText =
+      localPlayer.reloading || !localPlayer.alive || spec
+        ? ''
+        : ammoLvl === 'empty' && ammoReserveLeft <= 0
+          ? 'SIN MUNICIÓN'
+          : (ammoLvl === 'empty' || ammoLvl === 'critical') && ammoReserveLeft > 0
+            ? 'RECARGA'
+            : '';
+    if (ui.ammoPrompt) {
+      setTextIfChanged(hudCache, 'ammoPrompt', ui.ammoPrompt, promptText);
+      toggleClassIfChanged(hudCache, 'ammoPromptHidden', ui.ammoPrompt, 'hidden', !promptText);
+      toggleClassIfChanged(hudCache, 'ammoPromptEmpty', ui.ammoPrompt, 'empty', promptText === 'SIN MUNICIÓN');
     }
 
     updateSlotClass(ui.slotFists, 'fists', spec);
@@ -649,7 +682,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       // Apuntando por la mira de hierro en primera persona: el alza y el guion ya son la mira (sin cruz encima)
       const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
       setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
-      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped || localPlayer.mountView?.() === 'sight' ? '0' : '1');
+      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
     }
 
     if (!localPlayer.alive) {

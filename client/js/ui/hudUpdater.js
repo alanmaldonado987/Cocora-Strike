@@ -97,6 +97,10 @@ export function stepHudSensorThrottle(sensorState, dt, canSense) {
   return true;
 }
 
+/** Destello de daño: subida (s) y bajada (s). */
+export const DAMAGE_FLASH_IN_S = 0.03;
+export const DAMAGE_FLASH_OUT_S = 0.42;
+
 export function createDamageFlashState() {
   return { timeoutId: null };
 }
@@ -113,8 +117,11 @@ export function triggerDamageFlash(
     flashState.timeoutId = null;
   }
   el.style.background = `radial-gradient(circle, transparent 48%, ${colorRgba} 100%)`;
+  // Sube casi en el acto (el golpe se siente al instante) y baja despacio, sin apagarse de golpe
+  el.style.transition = `opacity ${DAMAGE_FLASH_IN_S}s linear`;
   el.style.opacity = '1';
   flashState.timeoutId = setTimeout(() => {
+    el.style.transition = `opacity ${DAMAGE_FLASH_OUT_S}s ease-out`;
     el.style.opacity = '0';
     flashState.timeoutId = null;
   }, durationMs);

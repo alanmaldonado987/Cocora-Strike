@@ -73,7 +73,6 @@ import { teamsMethods } from './room/teams.js';
 import { resurgenceMethods } from './room/resurgence.js';
 import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
-import { vehicleWeaponsMethods } from './room/vehicleWeapons.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
@@ -82,6 +81,7 @@ import { bridgesMethods } from './room/bridges.js';
 import { containersMethods } from './room/containers.js';
 import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
+import { testFieldMethods } from './room/testField.js';
 import { S2C, quantize } from '../shared/protocol.js';
 import { packCover } from '../shared/physics/cover.js';
 
@@ -410,6 +410,7 @@ export class GameRoom {
       }
     }
 
+    if (this.testField) this.updateTestField(now);
     if (isMaleconMapId(this.map?.mapId)) {
       this.attractionClockSec = (this.attractionClockSec || 0) + TICK_DT;
       // Zona Sur: el puente levadizo sube y baja con este reloj (suelo, caída al caño y baranda del tablero)
@@ -482,6 +483,7 @@ export class GameRoom {
       }
 
       if (p.isBot) {
+        if (p.testPassive) continue; // campo de pruebas: bot quieto (de blanco), sin IA
         // Un fallo en la IA de un bot no corta el tick: si no, nadie más se mueve ni sale la instantánea (todo congelado)
         try {
           this.updateBot(p, TICK_DT, now, allParticipants);
@@ -523,7 +525,6 @@ export class GameRoom {
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
-    this.updateVehicleMounts(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
     this.updateDrones(TICK_DT, now);
     this.updateBullets(now); // balas en el aire (server/room/bullets.js)
@@ -706,6 +707,6 @@ Object.assign(
   teamsMethods,
   resurgenceMethods,
   vehiclesMethods,
-  vehicleWeaponsMethods,
-  pingsMethods
+  pingsMethods,
+  testFieldMethods
 );

@@ -15,18 +15,6 @@ const CHIP_CAPACITY = 120;
 const SPARK_POOL = 24;
 /** Tamaños de las astillas (reutilizados: sin crear un objeto por astilla). */
 const CHIP_SIZES = Object.freeze([0.012, 0.016, 0.021, 0.026].map((s) => Object.freeze({ r: s, l: s })));
-/**
- * Cómo salta cada material (sfxRegistry.impactMaterial): color del polvo (-1 sin polvo) y su opacidad, astillas
- * (mínimo y color) y chispas (cuántas, probabilidad y velocidad).
- */
-const IMPACT_FX = Object.freeze({
-  stone: Object.freeze({ dust: 0xb8ab98, dustAlpha: 1, chips: 3, chip: 0x5b524a, sparks: 2, sparkChance: 0.35, sparkSpeed: 7 }),
-  dirt: Object.freeze({ dust: 0x5e4c38, dustAlpha: 1, chips: 3, chip: 0x3b2f22, sparks: 0, sparkChance: 0, sparkSpeed: 0 }),
-  wood: Object.freeze({ dust: 0x9a7a55, dustAlpha: 0.6, chips: 4, chip: 0x7a5230, sparks: 0, sparkChance: 0, sparkSpeed: 0 }),
-  metal: Object.freeze({ dust: -1, dustAlpha: 0, chips: 0, chip: 0x6b6f75, sparks: 4, sparkChance: 1, sparkSpeed: 9 }),
-  glass: Object.freeze({ dust: -1, dustAlpha: 0, chips: 3, chip: 0xd8eef5, sparks: 0, sparkChance: 0, sparkSpeed: 0 }),
-  water: Object.freeze({ dust: -1, dustAlpha: 0, chips: 0, chip: 0xeef6fa, sparks: 0, sparkChance: 0, sparkSpeed: 0 })
-});
 const _tint = new THREE.Color();
 const PENDING_POOL = 24; // vainas demoradas (cerrojo, corredera) a la espera
 const CASING_LIFE = 9; // s que una vaina queda en el suelo
@@ -157,7 +145,47 @@ function createCasingBatch(scene, geo, material, capacity) {
  * @param {() => any} getMap mapa vigente (piso para que las vainas reboten)
  * @param {() => {x:number,y:number,z:number}} getViewer posición del jugador local
  */
-export function createGunFx(scene, getMap, getViewer) {
+/**
+ * Cómo se ve un impacto de bala según el material (audio/sfxRegistry.js impactMaterial, el mismo que decide su
+ * sonido): color del polvo y cuánto, astillas [mín, máx] y chispas (cuántas y con qué probabilidad).
+ */
+export const IMPACT_FX = Object.freeze({
+  default: { tint: 0xb8ab98, tint2: 0xa89a86, dust: 1, dustSize: 1, chips: [3, 5], sparks: 2, sparkChance: 0.7 },
+  dirt: { tint: 0x8a7158, tint2: 0x7a6650, dust: 1.15, dustSize: 1.2, chips: [2, 4], sparks: 0, sparkChance: 0 },
+  stone: { tint: 0xa9a49c, tint2: 0x96918a, dust: 1, dustSize: 1, chips: [3, 5], sparks: 2, sparkChance: 0.55 },
+  wood: { tint: 0xa1835e, tint2: 0x8c7150, dust: 0.75, dustSize: 0.9, chips: [5, 8], sparks: 0, sparkChance: 0 },
+  metal: { tint: 0x8f8f8f, tint2: 0x7d7d7d, dust: 0.25, dustSize: 0.6, chips: [0, 1], sparks: 5, sparkChance: 1 },
+  glass: { tint: 0xdce8ef, tint2: 0xcbd8e0, dust: 0.35, dustSize: 0.7, chips: [5, 8], sparks: 0, sparkChance: 0 },
+  water: { splash: true }
+});
+
+/** Luz del fogonazo en el mundo: alcance (m), brillo y duración (s). */
+const MUZZLE_LIGHT = Object.freeze({ distance: 7, intensity: 2.6, life: 0.05, color: '#ffb36b', maxDistance: 60 });
+
+/**
+ * @param {{ addLightAnchor?: Function }} [opts] addLightAnchor (world/lights.js): la luz del fogonazo toma una del pool
+ *   fijo del mundo solo mientras brilla (sin PointLight propia, que encarecería todos los píxeles aun apagada)
+ */
+export function createGunFx(scene, getMap, getViewer, opts = {}) {
+  let muzzleLight = null;
+  let muzzleLightTimer = 0;
+  if (opts.addLightAnchor) {
+    const a = opts.addLightAnchor(scene, MUZZLE_LIGHT.color, 0, MUZZLE_LIGHT.distance, 2, 0, 0, 0, true);
+    a.userData.light.priority = true;
+    a.visible = false;
+    muzzleLight = a;
+  }
+  /** Fogonazo: ilumina un instante lo que hay alrededor de la boca del arma. */
+  function flashMuzzleLight(muzzle, fx, fy, fz) {
+    if (!muzzleLight) return;
+    const viewer = getViewer();
+    if (viewer && Math.hypot(muzzle.x - viewer.x, muzzle.y - viewer.y, muzzle.z - viewer.z) > MUZZLE_LIGHT.maxDistance) return;
+    muzzleLight.position.set(muzzle.x + fx * 0.25, muzzle.y + fy * 0.25, muzzle.z + fz * 0.25);
+    muzzleLight.userData.light.intensity = MUZZLE_LIGHT.intensity * (0.85 + Math.random() * 0.3);
+    muzzleLight.visible = true;
+    muzzleLightTimer = MUZZLE_LIGHT.life;
+  }
+
   // Vainas: cilindros pequeños de latón con un poco de brillo; cartuchos rojos con base dorada
   const brass = new THREE.MeshStandardMaterial({ color: '#c9a03a', metalness: 0.85, roughness: 0.32 });
   const red = new THREE.MeshStandardMaterial({ color: '#b91c1c', metalness: 0.1, roughness: 0.55 });
@@ -238,7 +266,7 @@ export function createGunFx(scene, getMap, getViewer) {
    *   smokeScale?: number, eject?: {x:number,y:number,z:number} | null }} shot eject: la ventana de expulsión, si está
    *   lejos de donde se supone por la boca (las ametralladoras de los vehículos)
    */
-  function emitShot({ weapon, muzzle, forward, casingDelay = null, view = null, smoke = null, smokeScale = 1, eject = null }) {
+  function emitShot({ weapon, muzzle, forward, casingDelay = null, view = null, smoke = null, smokeScale = 1, eject = null, suppressed = false }) {
     if (!muzzle || !forward) return;
     const viewer = getViewer();
     if (viewer && Math.hypot(muzzle.x - viewer.x, muzzle.y - viewer.y, muzzle.z - viewer.z) > MAX_FX_DISTANCE) return;
@@ -250,6 +278,7 @@ export function createGunFx(scene, getMap, getViewer) {
     const rl = Math.hypot(fz, fx) || 1;
     const rx = -fz / rl;
     const rz = fx / rl;
+    if (!suppressed && weapon !== 'fists') flashMuzzleLight(muzzle, fx, fy, fz);
 
     // Humo: un soplo rápido hacia delante y volutas que suben despacio
     const amount = (SMOKE[weapon] ?? 0.7) * (smokeScale > 0 ? smokeScale : 1);
@@ -326,9 +355,9 @@ export function createGunFx(scene, getMap, getViewer) {
    * @param {{x:number,y:number,z:number}} point
    * @param {{x:number,y:number,z:number}} from origen del disparo (de dónde vino la bala)
    * @param {boolean} [flesh] la bala dio en un jugador o animal
-   * @param {string} [material] 'water' | 'metal' | 'wood' | 'dirt' | 'stone' | 'glass'
+   * @param {string|null} [material] lo que tocó (audio/sfxRegistry.js impactMaterial): cambia el polvo y las chispas
    */
-  function emitImpact(point, from, flesh = false, material = 'stone') {
+  function emitImpact(point, from, flesh = false, material = null) {
     if (!point) return;
     const viewer = getViewer();
     if (viewer && Math.hypot(point.x - viewer.x, point.y - viewer.y, point.z - viewer.z) > MAX_FX_DISTANCE) return;
@@ -345,34 +374,31 @@ export function createGunFx(scene, getMap, getViewer) {
       spawnSmoke(point.x, point.y, point.z, -bx * 0.9, 0.2, -bz * 0.9, 0.04, 0.22, 0.3, 0.6, 0x7f1d1d, -0.6);
       return;
     }
-    const fx = IMPACT_FX[material] || IMPACT_FX.stone;
-    if (material === 'water') {
-      // Salpicadura: columna blanca que sube y gotas que caen (sin hueco, polvo ni chispas)
-      spawnSmoke(point.x, point.y + 0.05, point.z, 0, 2.4, 0, 0.08, 0.42, 0.45, 0.85, 0xf4f8fa, 0.6);
-      spawnSmoke(point.x, point.y + 0.02, point.z, bx * 0.4, 0.5, bz * 0.4, 0.1, 0.55, 0.7, 0.55, 0xe6eef2, 0.2);
-      for (let i = 0; i < 5; i++) {
-        chips.spawn(point.x, point.y + 0.05, point.z, (Math.random() - 0.5) * 2.2, 2.5 + Math.random() * 2.5, (Math.random() - 0.5) * 2.2, CHIP_SIZES[i & 3], 0.6, fx.chip);
+    const fx = IMPACT_FX[material] || IMPACT_FX.default;
+    if (fx.splash) {
+      // Agua: un chorro blanco que sube y cae, sin polvo ni astillas
+      for (let i = 0; i < 3; i++) {
+        spawnSmoke(point.x, point.y + 0.02, point.z, (Math.random() - 0.5) * 0.6, 2.2 + Math.random() * 1.4, (Math.random() - 0.5) * 0.6, 0.05, 0.3, 0.45, 0.7, 0xe8f2f7, -3.5);
       }
+      spawnSmoke(point.x, point.y + 0.02, point.z, 0, 0.3, 0, 0.12, 0.55, 0.6, 0.45, 0xdfeaf0, 0);
       return;
     }
-    // Polvo del material: un soplo rápido que sale de la superficie y se queda flotando (el metal y el vidrio, sin polvo)
-    if (fx.dust >= 0) {
-      spawnSmoke(point.x + bx * 0.05, point.y + by * 0.05, point.z + bz * 0.05, bx * 1.4, by * 1.4 + 0.2, bz * 1.4, 0.07, 0.45, 0.7, 0.75 * fx.dustAlpha, fx.dust, 0.05);
-      spawnSmoke(point.x + bx * 0.08, point.y, point.z + bz * 0.08, bx * 0.5, 0.15, bz * 0.5, 0.06, 0.6, 1.2, 0.5 * fx.dustAlpha, fx.dust, 0.1);
-    }
-    // Astillas, terrones o esquirlas del color del material
-    const nChips = fx.chips + ((Math.random() * 3) | 0);
+    // Polvo del material: un soplo rápido que sale de la pared y se queda flotando
+    const d = fx.dust;
+    spawnSmoke(point.x + bx * 0.05, point.y + by * 0.05, point.z + bz * 0.05, bx * 1.4, by * 1.4 + 0.2, bz * 1.4, 0.07, 0.45 * fx.dustSize, 0.7, 0.75 * d, fx.tint, 0.05);
+    if (d > 0.3) spawnSmoke(point.x + bx * 0.08, point.y, point.z + bz * 0.08, bx * 0.5, 0.15, bz * 0.5, 0.06, 0.6 * fx.dustSize, 1.2, 0.5 * d, fx.tint2, 0.1);
+    // Astillas
+    const nChips = fx.chips[0] + ((Math.random() * (fx.chips[1] - fx.chips[0] + 1)) | 0);
     for (let i = 0; i < nChips; i++) {
       const sx = bx * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 2.4;
       const sy = by * 2 + 1 + Math.random() * 2.2;
       const sz = bz * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 2.4;
       chips.spawn(point.x + bx * 0.03, point.y + by * 0.03, point.z + bz * 0.03, sx, sy, sz, CHIP_SIZES[(Math.random() * CHIP_SIZES.length) | 0], 1.6 + Math.random(), fx.chip);
     }
-    // Chispas: el metal siempre y vivas; la piedra a veces; la madera, la tierra y el vidrio nunca
+    // Chispas: muchas en metal, algunas en piedra, ninguna en tierra, madera o vidrio
     if (fx.sparks > 0 && Math.random() < fx.sparkChance) {
       for (let i = 0; i < fx.sparks; i++) {
-        const k = fx.sparkSpeed;
-        spawnSpark(point.x + bx * 0.02, point.y + by * 0.02, point.z + bz * 0.02, bx * k + (Math.random() - 0.5) * 6, by * k + Math.random() * 4, bz * k + (Math.random() - 0.5) * 6);
+        spawnSpark(point.x + bx * 0.02, point.y + by * 0.02, point.z + bz * 0.02, bx * 7 + (Math.random() - 0.5) * 6, by * 7 + Math.random() * 4, bz * 7 + (Math.random() - 0.5) * 6);
       }
     }
   }
@@ -446,6 +472,13 @@ export function createGunFx(scene, getMap, getViewer) {
 
   function update(dt) {
     const map = getMap();
+    if (muzzleLightTimer > 0) {
+      muzzleLightTimer -= dt;
+      if (muzzleLightTimer <= 0 && muzzleLight) {
+        muzzleLight.userData.light.intensity = 0;
+        muzzleLight.visible = false;
+      }
+    }
     for (let i = 0; i < PENDING_POOL; i++) {
       const it = pending[i];
       if (!it.active) continue;

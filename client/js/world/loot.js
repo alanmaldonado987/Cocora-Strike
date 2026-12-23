@@ -13,7 +13,7 @@ import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVar
 import { measureWeapon } from '../player/weaponAnchors.js';
 import { withTempBoundsTrees } from './raycastAccel.js';
 import { setIronSightsFolded } from '../player/ironSights.js';
-import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
+import { opticSeat, seatBase, createOpticMount, scaleOpticForWeapon } from '../player/opticMount.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
 import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
@@ -159,6 +159,7 @@ export function mountLootAttachments(model, slot, modelKey, item) {
         if (o.userData?.isReticle) o.visible = false;
       });
       obj.scale.setScalar(k);
+      scaleOpticForWeapon(obj, slot, spec.id); // del mismo tamaño que en mano (opticMount.OPTIC_SCALE)
       // Asiento como en mano (opticMount.js, tarea 7): la M249 sobre el riel de su asa y el AK-47 y la escopeta con su
       // montura, sin hundirse ni flotar sobre el lomo real del arma; el resto, en el riel medido como siempre
       // (los asientos van por variante de nuestro modelo: sin variante, la de la ranura; nunca los de los packs)
@@ -829,6 +830,36 @@ export const lootMethods = {
       out.id = bestDoor.id;
       out.promptText = bestDoor.isOpen ? `${interactTag} CERRAR PUERTA` : `${interactTag} ABRIR PUERTA`;
       return out;
+    }
+
+    // Campo de pruebas (world/testField.js): ascensor y consolas de cada piso, mirándolas de cerca
+    if (this.testFieldTerminals) {
+      let best = null;
+      let bestScore = Infinity;
+      for (const t of this.testFieldTerminals) {
+        const horiz = Math.hypot(t.x - px, t.z - pz);
+        if (horiz > 2.6 || Math.abs(t.y - py) > 2.0) continue;
+        const vx = t.x - px;
+        const vy = t.y + 1.0 - eyeY;
+        const vz = t.z - pz;
+        const dot = (vx * lookDirX + vy * lookDirY + vz * lookDirZ) / (Math.hypot(vx, vy, vz) || 0.001);
+        if (horiz > 1.4 && dot < 0.4) continue;
+        const score = horiz - Math.max(0, dot) * 1.5;
+        if (score < bestScore) {
+          bestScore = score;
+          best = t;
+        }
+      }
+      if (best) {
+        out.kind = 'terminal';
+        out.id = best.id;
+        out.promptText = best.kind === 'elevator'
+          ? `${interactTag} USAR EL ASCENSOR`
+          : best.kind === 'garage'
+          ? `${interactTag} GARAJE · ELEGIR VEHÍCULO`
+          : `${interactTag} CONSOLA · ${best.zoneName.toUpperCase()}`;
+        return out;
+      }
     }
 
     // Vehículo al lado (client/js/world/vehicles.js): subir o, si está volcado, enderezarlo manteniendo la tecla

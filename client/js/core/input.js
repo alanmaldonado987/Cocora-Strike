@@ -139,6 +139,11 @@ export const inputMethods = {
       'wheel',
       (e) => {
         if (!this.active || !this.alive || this.downed || this.state !== PLAYER_STATE.GROUND) return;
+        // Con un menú abierto (Esc, ajustes, consola, arsenal, consolas del campo...) el ratón está suelto y la rueda
+        // es para desplazar el menú: no cambia de arma ni el zoom
+        if (!this.pointerLocked) return;
+        const target = /** @type {Element | null} */ (e.target instanceof Element ? e.target : null);
+        if (target && target !== this.domElement && target !== document.body && target !== document.documentElement) return;
         if (this.droneControl?.onWheel(e.deltaY)) return;
         if (this.emoteMenuOpen) return; // con el menú de gestos abierto la rueda no cambia de arma
         // Con el francotirador apuntando la rueda cambia el nivel de zoom en vez de cambiar de arma

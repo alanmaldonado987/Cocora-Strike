@@ -25,14 +25,14 @@ function openFieldRoom(events) {
 }
 
 test('silenciador: qué armas lo admiten', () => {
-  for (const w of ['pistol', 'smg', 'assault_rifle', 'rifle', 'sniper']) assert.ok(canSuppress(w), w);
-  for (const w of ['revolver', 'shotgun', 'lmg_m60', 'rocket_launcher', 'fists', 'throwable']) assert.ok(!canSuppress(w), w);
+  for (const w of ['pistol', 'smg']) assert.ok(canSuppress(w), w);
+  for (const w of ['assault_rifle', 'rifle', 'sniper', 'revolver', 'shotgun', 'lmg_m60', 'rocket_launcher', 'fists', 'throwable']) assert.ok(!canSuppress(w), w);
   assert.equal(isShotSuppressed({ suppressor: true }, 'smg'), true);
   assert.equal(isShotSuppressed({ suppressor: true }, 'smg', false), false, 'quitado con U');
   assert.equal(isShotSuppressed({ suppressor: true }, 'shotgun'), false);
   assert.equal(isShotSuppressed({}, 'smg'), false);
   assert.equal(isShotSuppressed(undefined, 'smg'), false);
-  assert.ok(SUPPRESSIBLE_WEAPONS.length === 5);
+  assert.ok(SUPPRESSIBLE_WEAPONS.length === 2);
 });
 
 test('silenciador: es un tipo de botín y el mapa garantiza algunas copias', () => {

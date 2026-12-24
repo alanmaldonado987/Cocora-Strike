@@ -4,7 +4,7 @@ Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` res
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** todo lo de este archivo está en la rama en GitHub, que contiene `main` hasta `4db17c5`. Lint y tipos pasan; de las pruebas solo fallan a ratos `botsMalecon` y una de `shield` (ver Pendientes).
+**Estado:** el 24 de diciembre de 2026 todo lo de este archivo se subió a `main`, y la rama quedó en el mismo punto. Lint y tipos pasan; de las pruebas solo fallan a ratos `botsMalecon` y una de `shield` (ver Pendientes).
 
 La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
 
@@ -12,6 +12,31 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - Battle Royale, Equipos y Práctica usan el mapa elegido en la sala; Resurgimiento usa su escenario sin cambiar esa elección (`lobbyChosenMapId`).
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
+
+## `main` traído a la rama local (23 de diciembre de 2026)
+
+- La rama avanzó a `main` (`7fb9b04`, con la Carrera de armas de `dev-sebasjf`). El trabajo sin commit de los chats se conservó: 14 archivos tenían cambios de los dos lados y se unieron línea a línea.
+- **Drones (`server/room/drones.js`, `dronesAllowed`):** la rama los permite en todos los modos y `main` los quitaba en Resurgimiento y en la Carrera de armas. Quedan en todos los modos menos en la Carrera de armas.
+- Lint y tipos pasan. De las pruebas, 2105 de 2106; `botsMalecon` falló con el equipo cargado y pasa sola.
+
+## Paracaídas: ya no se aterriza dentro de la pared de una casa (23 de diciembre de 2026)
+
+- **Error:** al bajar dirigido contra una casa destructible, a veces el jugador quedaba dentro de un muro y no podía salir. Pasaba sobre todo junto al corredor de `finca_destructible`: 22 de 1374 caídas simuladas dirigidas hacia las casas.
+- **Causa:** el choque horizontal (`resolveSlidingHorizontal`) deja pasar como escalón lo que queda hasta 0,38 m por encima de los pies, y las cajas pisables (aleros, pisos de balcón) hasta 0,85 m. En tierra el jugador se sube a ellas. En el aire no hay subida: la baranda del corredor o el alero quedaban dentro del cuerpo al bajar. Cuando por fin contaban como pared, el choque sacaba al jugador por la cara más cercana, que podía dar hacia la casa: hasta 2 m en un solo paso, dentro del muro.
+- **Arreglo:** el aterrizaje en paracaídas y en caída libre se apoya también en lo que el choque deja pasar como escalón y toca la huella de los pies (`queryLandingStepY` en `playerController.js`). La regla está ahora en una sola función, `slideStepsOver` (`collision.js`), que usan el choque y el aterrizaje.
+- **Resultado simulado:** 0 atascos en 1370 caídas dirigidas con paracaídas, 1282 en caída libre y 12 321 verticales sobre las nueve casas. Antes eran 22, 18 y 0 sin salida; en las verticales, 893 terminaban con el cuerpo 15 cm dentro de los escalones del techo, aunque se salía caminando.
+- Prueba nueva: `test/paracaidasCasas.test.js`. Falla sin el arreglo.
+
+## Modelos sin uso borrados (23 de diciembre de 2026)
+
+Se borraron 35 `.glb` de `client/assets/models` que el juego no cargaba (unos 52 MB). Antes se revisó que ningún módulo JS quedara sin importar, y no hay ninguno.
+
+- **13 edificios que ningún mapa colocaba:** `tienda`, `church`, `finca_1f`, `lab_shack`, `outpost`, `warehouse`, `rural_house`, `lumber_house`, `colonial_villa`, `stone_cottage`, `hacienda_courtyard`, `terracotta_cottages` y `ruined_house`. Salieron de `ERA_STRUCTURE_MODELS` y del proxy de colisión (`npm run build:collision`, que solo quitó esas 13 entradas). Como `preloadCocoraModels()` descarga todo el catálogo, cada partida baja ahora unos 6,5 MB menos. Ya no salen en la vitrina de Práctica. `ERA_COLLISION_CARVES` quedó vacío: solo lo usaba `ruined_house`.
+- **Sin ninguna referencia en el código:** `bollo_yuca.glb` (39 MB; el Bollo usa `character_bollo.glb`), las casas coloniales de 1, 2 y 3 pisos, `finca_2f`, `finca_3f`, `cocora_monument`, `stone_bridge`, los seis muebles de `furniture/`, los caminos `equestrian_trail` y `mossy_path`, `fern`, `rock_cliff`, `ch47_transport` y los tres árboles de `maps/malecon/trees/`.
+- `test/elementosInteriores.test.js` solo revisa los 7 modelos que quedan.
+- El pasillo de estructuras del campo de pruebas (`flatMap.js`) pone uno de cada modelo: ahora tiene 8. Antes, `test/testField.test.js` pedía al menos 15. Ahora revisa que estén todos los modelos del catálogo que no son casas ni decorado de eventos.
+- Si se vuelven a correr, `tools/import_unity_assets.mjs`, `tools/import_elementos_3d.mjs` y `tools/import_malecon_trees.mjs` crean otra vez algunos de estos archivos.
+- No se tocaron `dist/` (2,3 GB de instaladores) ni `capturas/`: no están en git y siguen ahí.
 
 ## Unión con `main`: balística nueva y armas nuevas (23 de diciembre de 2026)
 
@@ -622,8 +647,9 @@ Consola con `º` o `F2`, solo en Práctica: `carro tesla`, `moto gsxr`, `helicop
 - Corregido: en el Pueblo, la mayoría de los regalos caía fuera de las paredes (venía de `main`).
 - Corregido: al empezar en tierra la cámara miraba al lado contrario, también en Equipos y Resurgimiento.
 - Corregido: Equipos no mandaba si era de día o de noche.
+- Corregido (22 de diciembre de 2026): el Halcón MQ-X (tecla K) no servía en estos dos mapas. Orbita a 90 m y el techo invisible está a 40 m (`WALL_H`, tag `bounds`): el láser marcaba el techo y el misil estallaba contra él. Ahora el láser y las armas del Halcón atraviesan el techo y las paredes invisibles (`skipScenarioBounds` en `shared/drones.js`, filtro `skip` de `raycastVoxels`); las granadas y cohetes lanzados desde dentro siguen chocando con ellos. El Atlas X1 sí se detiene en el techo (es un choque de verdad).
 
-Prueba: `test/mapasPequenos.test.js`.
+Pruebas: `test/mapasPequenos.test.js`, `test/drones.test.js`.
 
 ## 11. Servidor en modo desarrollo
 
@@ -862,6 +888,39 @@ Detalle y tabla antes/después: [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKI
 - Hallazgo: el postproceso ya incluía bloom, saturación, contraste y viñeta (`core/postFx.js`, calidades media y alta); no se tocó.
 - `tools/capture_personajes.mjs` acepta `--calidad alta` para ver el borde.
 
+## 32. Halcón MQ-X: mira fija en el suelo (22 de diciembre de 2026)
+
+Antes el ratón movía la cámara de la torreta y el clic disparaba a donde apuntaba el láser en ese instante; como el dron orbita a 30 m/s, el punto se corría solo y costaba acertar. Ahora:
+
+- **La mira es un punto del suelo** que la torreta sigue sola mientras el dron da la vuelta: el suelo se queda quieto en pantalla y lo que gira es el horizonte. El ratón corre ese punto por el suelo (arriba = más lejos del dron, derecha = derecha), a la velocidad que giraría la cámara a esa distancia, partida por el zoom.
+- **Clic derecho fija** el punto donde pega el láser (se queda quieto aunque se mueva la mira; la mira se pone verde y se ve un anillo rojo en el suelo) y vuelve a soltarlo. **Clic izquierdo:** sin punto fijado dispara uno a la mira; con punto fijado lanza la ráfaga.
+- **Shift: vista cenital** desde encima de la mira, con el norte arriba, mientras se tiene pulsado.
+- Se entra con zoom 2×.
+- **Ráfaga en línea (clic o F).** Con un punto fijado, el Halcón suelta hasta tres misiles (o las bombas que queden) que caen en línea recta desde el punto fijado hacia donde está la mira, a 10 m uno del otro y cada 0,35 s, «caminando» por el suelo. Las marcas pequeñas en el suelo enseñan dónde caerán los demás (tantas como armas queden). Para volver a tirar de uno en uno hay que soltar el punto.
+- **Sin el fuselaje delante:** mientras se mira desde la torreta, el Halcón propio no se dibuja (antes tapaba la parte de arriba de la vista al mirar hacia delante). Los demás jugadores lo siguen viendo, y al salir de la cámara vuelve a verse (`hiddenDrone` y `showOwnDrone` en `droneControl.js`). El Atlas no cambia.
+- **Fijar un blanco:** si al fijar hay un enemigo a menos de 6 m del láser (8 m un vehículo con alguien dentro, 14 m un dron), el punto lo sigue y el misil lo persigue como el Javelin (`HALCON_LOCK_RADIUS`, `followHalconLock`). En la ráfaga solo persigue el primero. Si la mira está pegada al punto, la línea sigue la dirección del dron al punto. Mientras dura la ráfaga no se dispara otra cosa (`HALCON_SALVO`, `stepSalvo` en `server/room/drones.js`; `DRONE_FIRE` lleva `salvo`, `dx`, `dz`).
+- Servidor: `aimX`, `aimZ`, `aimY` y `lock` en el Halcón (`server/room/drones.js`: `handleDroneInput`, `halconLaserPoint`, `updateHalconAim`, `handleDroneFire`). La instantánea lleva `aimY` (caliente) y `lock` (frío): `DRONE_HOT_FIELDS`, `DRONE_COLD_FIELDS`, `DRONE_COLUMNS`. El cliente (`client/js/player/droneControl.js`) manda la mira 20 veces por segundo y el disparo solo lleva el arma.
+- **Torreta .50 (tecla 4, 23 de diciembre de 2026):** 500 balas, 10 por segundo mientras se tiene el clic, a la mira o al punto fijado (si sigue a un blanco, las balas van a donde está). 40 de daño por bala (la M2 del suelo hace 25), 1,5× en la cabeza, sin caída y con un poco de dispersión (unos 50 cm a 130 m). Son las balas con vuelo del juego (`HALCON_GUN` en `shared/drones.js`, `stepHalconGun` en `server/room/drones.js`): dañan vehículos, drones, puertas, ventanas y muros como la M2, el blindaje y el escudo las frenan igual, y la baja se anuncia como de la M2. El disparador viaja en `DRONE_INPUT` (`trigger`) y cada bala sale en `SHOT_FIRED` con `droneId`. El Halcón ya no se retira al gastar misiles y bombas si le quedan balas.
+- Táctil: el botón de disparar tira a la mira (con la torreta, mientras se mantenga); el botón de cambiar arma llega a la torreta; no hay botón para fijar todavía (ver Pendientes).
+
+**Drones en todos los modos y mapas (22 de diciembre de 2026).** Antes solo se conseguían en los regalos del árbol de Navidad del Cocora (y como bono por baja), y en Resurgimiento estaban prohibidos (`dronesAllowed`). Ahora:
+
+- Resurgimiento, Equipos, Práctica y Battle Royale permiten desplegarlos y reciben el bono por baja (modo TEST).
+- Los mapas sin árbol (Gran Malecón, Pueblo atómico, Carguero) reparten los mismos tres regalos (un Halcón y dos Atlas) junto a puntos de botín, separados entre sí (`spawnDroneGifts` en `server/room/loot.js`, marcados con `droneGift`). Por equipos van en los puntos más cercanos al centro entre las dos bases. En Equipos se reponen en cada ronda con el botín.
+- Los escenarios siguen sin avión, vehículos ni paquetes aéreos; el Atlas se detiene en su techo invisible y el Halcón orbita por encima.
+
+Pruebas: `test/drones.test.js`, `test/droneHandoff.test.js`, `test/snapshotCodec.test.js`, `test/resurgence.test.js`.
+
+## 33. Fusión de main en la rama (23 de diciembre de 2026)
+
+Commit `7cf8499`, sin subir. De `main` llegan la primera persona, el machete, el sonido, la consola y el campo de pruebas, y salen los vehículos militares. En los choques:
+
+- Se conservan de la rama las balas en vuelo, las trazadoras viajeras, la espera al sacar el arma y el eco del disparo ajeno lejano.
+- De `main`: color de las trazadoras, efectos de impacto por material, capas del disparo propio y El Pibe rehecho.
+- El comando `dron` de la sección 32 ahora está en la consola nueva (`ui/consoleCommands.js`), y la torreta del Halcón suena con `audio.playShot`.
+- Huellas del mapa regeneradas.
+- El Pibe rehecho tiene 27 225 triángulos: en `test/rigRegistry.test.js` su límite sube a 28 000 (los demás siguen en 25 000).
+
 ## Resumen de la línea de trabajo de personajes (auditoría de skins)
 
 Ver [AUDITORIA_INDIVIDUAL_SKINS.md](AUDITORIA_INDIVIDUAL_SKINS.md), [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKINS.md) y [ENCARGO_ARTISTA_3D.md](ENCARGO_ARTISTA_3D.md). Lo que queda: pesos, falda y pelo de varios personajes necesitan trabajo manual de un artista; ningún método automático probado (reparto por sectores, pesos de Blender, suavizado de brazos) mejoró la piel.
@@ -871,6 +930,7 @@ Ver [AUDITORIA_INDIVIDUAL_SKINS.md](AUDITORIA_INDIVIDUAL_SKINS.md), [PROGRESO_AJ
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
 - **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `CONTAINERS_DESTROYED`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`, `BULLET_IMPACT`.
 - **Otros:** botón `COVER` y modos `vault_climb`, `vault_hood` y `vault_window` (`shared/config.js`).
+- **Cambiados (22 de diciembre de 2026):** `DRONE_INPUT` del Halcón lleva la mira en el suelo (`ax`, `az`) y si está fijada (`lock`); `DRONE_FIRE` lleva el arma y, en la ráfaga, `salvo`, `dx`, `dz` (`server/validation.js`). Desde el 23, `DRONE_INPUT` lleva además `trigger` (torreta), `SHOT_FIRED` puede traer `droneId` y `BULLET_IMPACT`, `fromDrone`.
 
 Servidor y clientes deben tener la misma versión.
 
@@ -892,6 +952,8 @@ Por hacer:
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).
 - Mejorar el modelo de la cabina de la Luna del Río (medidas en `docs/ATRACCIONES_MALECON.md`, sección 2.5).
 - Botón táctil para cubrirse, y grabar la cobertura en la repetición de la muerte.
+- Botón táctil para fijar el blanco del Halcón (sección 32): en el celular el disparo va a la mira, sin fijar.
+- El misil del Halcón vuela en curva y desde algunos ángulos de la órbita roza la copa de un árbol que el láser no toca (medido en un punto del Cocora: 3 de 180 ángulos, estalla a 13 m del blanco).
 - Conectar dos animaciones que aún no se usan: patada a la puerta (en el Carguero ya se abren corriendo, sin la animación) y asomarse en pared alta.
 
 Por probar en el juego a FPS normales:
@@ -901,6 +963,9 @@ Por probar en el juego a FPS normales:
 - Dos jugadores en una cabina de la Luna del Río; la rueda en el celular.
 - El Carrusel Veneciano.
 - Una partida completa en el Carguero y en el Pueblo, y los abatidos de Equipos en el Malecón.
+- El Halcón MQ-X con la mira fija en el suelo (sección 32): sensación del ratón, el fijado, la ráfaga con el clic y la vista cenital, y sus misiles en el Pueblo y el Carguero.
+- La torreta .50 del Halcón (sección 32): daño y dispersión en una partida con gente, sonido a 10 balas por segundo y el clic sostenido con ratón de verdad y en el celular.
+- Los regalos con drones en el Gran Malecón y en una partida de Resurgimiento (sección 32): con prueba en el Pueblo y el Carguero, sin jugar.
 
 ## Qué incluir en el commit
 
@@ -914,3 +979,15 @@ Agrega las carpetas por nombre. Con `git add .` entraría también lo de la list
 - Al terminar un cambio, corrige la sección que le toca o agrega una. Escribe qué cambia para el jugador y en qué archivos.
 - Quita de Pendientes lo que quede resuelto.
 - Después de un commit, cambia el commit de referencia de arriba y deja solo lo que siga sin llegar a `main`.
+
+## Choques invisibles del Gran Malecón (23 de diciembre de 2026)
+
+Corregidos los cuatro de la auditoría. Hay que reiniciar el servidor para que valgan.
+
+- Avión estrellado del extremo norte: el choque sigue su huella dibujada (`PLANE_FOOTPRINT` en `maleconUnified.js`, medida sobre `ac130_transport.glb`; si se cambia el tamaño o giro del avión hay que volver a medirla).
+- Montañas rusas: dibujo y choque salen de las mismas columnas (`southCoasterSupports`).
+- Puente levadizo: los choques de los estribos van donde los muros dibujados, girados con el puente (`maleconMap.js`).
+- Árbol del borde (cx 838): el dibujo usa el mismo margen que las colisiones, así que ya se ve.
+- Restaurantes, locales, bodegas, quioscos y esculturas del caimán: chocaban con dos cuadrados sin girar que sobresalían hasta 9 m y cerraban el paso. Ahora usan su huella medida (`DESTRUCTIBLE_FOOTPRINTS` en `maleconMap.js`), con pared en el contorno y techo pisable.
+- `botsMalecon` («40 s de paseo») falla a ratos con bots quietos, también sin este cambio (2 de 6 corridas sin las huellas, 3 de 6 con ellas).
+- **Esquinas del mapa (24 de diciembre):** el cuadrado del mundo (±700) recortaba las dos esquinas del lado ciudad y se frenaba sin ver nada. `UNIFIED_WORLD_HALF` pasó a 880 y las paredes de los extremos empiezan en cz −560 (con el mundo más grande se podían rodear por el río). El minimapa se ve un 20 % más pequeño y su rejilla de alturas, que también usa Rapier, pasa de 4,4 a 5,5 m por celda.

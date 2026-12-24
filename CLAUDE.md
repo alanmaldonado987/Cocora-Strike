@@ -50,7 +50,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | | Valle del Cocora (`cocora`) | Gran Malecón (`malecon_rio`) |
 |---|---|---|
 | Generador | `shared/mapGen.js` | `shared/map/maleconUnified.js`, que une tres sectores de `maleconMap.js` |
-| Media anchura | 320 m | 700 m |
+| Media anchura | 320 m | 880 m (`UNIFIED_WORLD_HALF`; con menos, el mapa girado pierde sus esquinas) |
 | Nivel del agua | 12,4 m (`WATER_LEVEL`) | −1,38 m (`map.waterLevel`) |
 | Tormenta | `STORM_PHASES` | `map.stormPhases` |
 
@@ -78,12 +78,12 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 
 | Si cambias | También afecta | Prueba |
 |---|---|---|
-| `shared/physics/playerController.js` | Predicción del cliente (`net/prediction.js`), `reconcile.js`, bots y la Luna del Río. Un campo nuevo del estado va en `PREDICTION_CARRY_FIELDS` | `swimming`, `vaultObstacles`, `cover` |
+| `shared/physics/playerController.js` | Predicción del cliente (`net/prediction.js`), `reconcile.js`, bots y la Luna del Río. Un campo nuevo del estado va en `PREDICTION_CARRY_FIELDS`. Lo que el choque horizontal deja pasar como escalón (`slideStepsOver` en `collision.js`) es también apoyo para aterrizar en paracaídas | `swimming`, `vaultObstacles`, `cover`, `paracaidasCasas` |
 | `shared/physics/vault.js` | Etiquetas de colisión del mapa (`railing`, `tall_fence`), `tpVault.js`, gestos de primera persona y atropellos en `server/room/vehicles.js` | `vaultObstacles` |
 | `shared/physics/cover.js` | Zona de impacto en `server/room/combat.js`, `coverPose.js`, la cámara y las instantáneas | `cover` |
 | Balas en vuelo (`shared/bulletSim.js`, `server/room/bullets.js`) | Disparo en `combat.js` (`fireBullet`), avance en el tick (`updateBullets`), rebobinado (`lagCompensation.js`), perforación por la etiqueta del choque (`window`, `door`, `fence`, `balcony_rail`), puntería de los bots y `BULLET_IMPACT` en `main.js`. Una prueba que dispara lejos necesita `room.updateBullets(now)` | `bulletSim`, `hitbox` |
 | `shared/hitbox.js` | Impactos, puntería de bots y `aimDistance` del cliente. Un gesto nuevo necesita su postura; la cobertura baja usa `coverBodyDrop` | `hitbox`, `cover` |
-| Escenarios pequeños (`shared/map/scenarios/`) | Inicio en tierra, zona (`scenarioStorm`), botín dentro de `playBounds` y muñecos de práctica | `mapasPequenos`, `resurgence` |
+| Escenarios pequeños (`shared/map/scenarios/`) | Inicio en tierra, zona (`scenarioStorm`), botín dentro de `playBounds` y muñecos de práctica. El techo y las paredes invisibles llevan el tag `bounds`: las armas del Halcón los cruzan (`skipScenarioBounds`, filtro `skip` de `raycastVoxels`); lo demás choca | `mapasPequenos`, `resurgence`, `drones` |
 | Pueblo atómico (`shared/map/scenarios/puebloAtomico.js`, `puebloProps.js`) | Choques en `shared/`, dibujo aparte en `client/js/world/pueblo*.js`: un objeto nuevo va en los dos (cajas en `PUEBLO_PROP_BOXES`, forma en `MODELS`). El suelo lo dibuja `puebloGround.js` con las medidas de `PUEBLO_GROUND`, las mismas de `surfaceAtWorld` | `puebloAtomico` |
 | Barco del Carguero (`shared/map/scenarios/ship.js`, `tools/bake_barco.mjs`) | Choques, puertas, vidrios y escaleras salen del modelo. Tiene pisos bajo la cubierta (`map.multiLevel`): para el suelo usa `getGroundHeightAt`, no `getTerrainHeightAt`. Bots: `map.navRamps` y `map.navAgent`. Dibujo en `client/js/world/shipModel.js` | `barcoPisos`, `carguero` |
 | Contenedores del Carguero (`shared/map/containers.js`, sitios en `scenarios/cargueroStacks.js`) | Servidor (`server/room/containers.js`), dibujo (`client/js/world/containers.js`), trepar (`vault.js`) y Rapier (`moveBox` + `refresh` al moverlos). Si cambias las pilas, cada una de 3 necesita al lado una de 2, y esa una de 1 | `contenedores`, `carguero` |
@@ -91,6 +91,7 @@ Además de los dos de la tabla hay dos escenarios pequeños del modo Resurgimien
 | Mapa elegido (`setNextMapId`, `lobbyChosenMapId`) | Sala, navegación, `net.startGame` en `main.js` y Resurgimiento | `mapIdFlow`, `mapRegistry` |
 | Fotos de carga (`client/assets/ui/carga/`, `splash*.jpg`) | `PHOTOS_PER_MAP` en `ui/mapLoading.js`; un mapa nuevo en `MAP_IDS` necesita sus 10 fotos; las tres portadas se piden en `index.html` y `style.css`. Cambios grandes en un mapa dejan sus fotos viejas | `fotosCarga` |
 | Acción nueva del jugador | Si un abatido no puede hacerla, agrégala a `BLOCKED_WHILE_DOWNED` en `server/connections.js` | `downed` |
+| Drones (`shared/drones.js`, `server/room/drones.js`, `client/js/player/droneControl.js`) | Se usan en todos los modos y mapas: regalos del árbol de Navidad en el Cocora y `spawnDroneGifts` (`loot.js`) en los demás. La torreta .50 (`HALCON_GUN`) usa las balas con vuelo (`fireBullet`, `throughBounds`) y sale en `SHOT_FIRED` con `droneId` (`droneGunShot` en `main.js`). La mira del Halcón es un punto del suelo del servidor (`aimX`, `aimZ`, `lock`); el cliente solo la mueve y pide fijar. Un campo nuevo del dron va en `DRONE_HOT_FIELDS` o `DRONE_COLD_FIELDS` (`snapshotCodec.js`) y, si es caliente, en `DRONE_COLUMNS` (`snapshotBinary.js`) y en `droneFrom` | `drones`, `droneHandoff`, `snapshotCodec`, `resurgence` |
 | `shared/protocol.js` | `server/validation.js` (limpieza y límite), `server/connections.js` y `client/js/net/network.js` | `gameRoom` |
 | Datos por jugador en la instantánea | `shared/snapshotCodec.js`, `shared/snapshotBinary.js`, `network.js` | `snapshotCodec` |
 | Forma o colisión del Malecón | Se dibuja en `client/js/world/malecon*.js` y choca en `shared/map/malecon*.js`: cambia los dos. También la malla de los bots | `maleconMap`, `botsMalecon` |

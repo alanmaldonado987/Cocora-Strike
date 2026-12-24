@@ -303,6 +303,52 @@ fn cadena(
     }
 }
 
+/// `FILL_STRIP`.
+const FRANJA_RELLENO: f64 = 0.5;
+/// `PLANT_ROOF_RISE`.
+const ALTO_TECHO_PLANTA: f64 = 0.145;
+
+/// `solidRectStrips(profile, rect, top)`: relleno macizo de un rectángulo en diagonal, en franjas a lo largo de z.
+fn franjas_macizas(perfil: &[[f64; 2]], rect: &Rect, top: f64) -> Vec<Caja> {
+    let l = rect.cx1 - rect.cx0;
+    let d = rect.off1 - rect.off0;
+    let esquinas =
+        [[0.0, 0.0], [l, 0.0], [l, d], [0.0, d]].map(|[u, v]| punto_rect(perfil, rect, u, v));
+    let z0 = esquinas.iter().fold(f64::INFINITY, |m, e| js::min(m, e[1]));
+    let z1 = esquinas
+        .iter()
+        .fold(f64::NEG_INFINITY, |m, e| js::max(m, e[1]));
+    let n = js::ceil((z1 - z0) / FRANJA_RELLENO);
+    let paso = (z1 - z0) / n;
+    let mut out = Vec::new();
+    for i in 0..(n as usize) {
+        let min_z = z0 + i as f64 * paso;
+        let medio = min_z + paso * 0.5;
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        for k in 0..4 {
+            let [ax, az] = esquinas[k];
+            let [bx, bz] = esquinas[(k + 1) % 4];
+            if medio < js::min(az, bz) || medio > js::max(az, bz) {
+                continue;
+            }
+            let x = ax + ((bx - ax) * (medio - az)) / (bz - az);
+            min_x = js::min(min_x, x);
+            max_x = js::max(max_x, x);
+        }
+        out.push(Caja {
+            min_x,
+            max_x,
+            min_y: 0.08,
+            max_y: top,
+            min_z,
+            max_z: min_z + paso,
+            walkable: true,
+        });
+    }
+    out
+}
+
 /// `southIndustrialColliders(profile)`: paredes y estanterías en postes, cargas y contenedores en cajas, y tanques.
 pub fn colisiones_industria(perfil: &[[f64; 2]]) -> PiezasIndustria {
     colisiones_industria_con(perfil, constantes_sur().crudo("SOUTH_INDUSTRIAL"))
@@ -367,6 +413,8 @@ pub fn colisiones_industria_con(perfil: &[[f64; 2]], ind: &Valor) -> PiezasIndus
     ] {
         cadena(perfil, &mut out.posts, &b, lado, 0.3, bh, "malecon_wall");
     }
+    out.boxes
+        .extend(franjas_macizas(perfil, &b, bh + ALTO_TECHO_PLANTA));
     let yards: Vec<Rect> = lista(campo(ind, "yards")).iter().map(rect_de).collect();
     let en = |cx: f64, off: f64| {
         let y = yards

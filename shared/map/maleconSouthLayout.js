@@ -1850,6 +1850,42 @@ export function warehouseCrates(w) {
   ];
 }
 
+/** Fondo (m) de las franjas con que se rellena un edificio en diagonal. */
+const FILL_STRIP = 0.5;
+/** Lo que el techo de la planta sobresale de sus paredes (m): el cliente lo dibuja de 0.15 m, desde 5 mm por debajo. */
+const PLANT_ROOF_RISE = 0.145;
+
+/**
+ * Relleno macizo de un rectángulo que va en diagonal en el mundo: franjas a lo largo de z, cada una con el ancho que
+ * tiene el rectángulo en su mitad. Se pisa por arriba.
+ */
+function solidRectStrips(profile, rect, top) {
+  const L = rect.cx1 - rect.cx0;
+  const D = rect.off1 - rect.off0;
+  const corners = [[0, 0], [L, 0], [L, D], [0, D]].map(([u, v]) => southRectPoint(profile, rect, u, v));
+  const z0 = Math.min(...corners.map((c) => c[1]));
+  const z1 = Math.max(...corners.map((c) => c[1]));
+  const n = Math.ceil((z1 - z0) / FILL_STRIP);
+  const step = (z1 - z0) / n;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const minZ = z0 + i * step;
+    const mid = minZ + step * 0.5;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const [ax, az] = corners[k];
+      const [bx, bz] = corners[(k + 1) % 4];
+      if (mid < Math.min(az, bz) || mid > Math.max(az, bz)) continue;
+      const x = ax + ((bx - ax) * (mid - az)) / (bz - az);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+    }
+    out.push({ minX, maxX, minY: 0.08, maxY: top, minZ, maxZ: minZ + step, walkable: true });
+  }
+  return out;
+}
+
 /**
  * Colisiones de la zona industrial (en mundo, marco del sector): postes encadenados para las paredes y estanterías (van
  * en diagonal en el mundo y las cajas de colisión no giran), cajas para las cargas y contenedores, cilindros para
@@ -1886,6 +1922,8 @@ export function southIndustrialColliders(profile, I = SOUTH_INDUSTRIAL) {
   const L = b.cx1 - b.cx0;
   const D = b.off1 - b.off0;
   for (const [u0, v0, u1, v1] of [[0, 0, L, 0], [L, 0, L, D], [L, D, 0, D], [0, D, 0, 0]]) chain(b, u0, v0, u1, v1, 0.3, b.h, 'malecon_wall');
+  // Se ve cerrada: va maciza, para que quien caiga encima quede en el techo y no encerrado entre las paredes
+  boxes.push(...solidRectStrips(profile, b, b.h + PLANT_ROOF_RISE));
   const yardOf = (cx, off) => I.yards.find((y) => cx >= y.cx0 && cx <= y.cx1 && off >= y.off0 && off <= y.off1) || I.yards[0];
   const at = (cx, off) => {
     const y = yardOf(cx, off);
@@ -1988,6 +2026,9 @@ export function southIndustrialLoot(profile, warehouses = SOUTH_INDUSTRIAL.wareh
   return out;
 }
 
+/** Medio lado (m) de los postes de las paredes de la cabaña. */
+const CABIN_POST = 0.25;
+
 /**
  * Colisiones de la plaza (en mundo, marco del sector): kioscos (pared del fondo y de los lados, mostrador bajo al frente
  * con la puerta en un extremo), mesas, el pedestal de la estatua de Shakira y la baranda de la orilla nueva.
@@ -2029,14 +2070,16 @@ export function southPlazaColliders(profile) {
       const n = Math.max(1, Math.ceil(Math.hypot(u1 - u0, v1 - v0) / 0.6));
       for (let i = 0; i <= n; i++) {
         const [x, z] = southRectPoint(profile, r, u0 + ((u1 - u0) * i) / n, v0 + ((v1 - v0) * i) / n);
-        posts.push({ x, z, half: 0.25, top: c.h, tag: 'malecon_static' });
+        posts.push({ x, z, half: CABIN_POST, top: c.h, tag: 'malecon_static' });
       }
     };
     wall(0, 0, L, 0);
     wall(0, 0, 0, D);
     wall(L, 0, L, D);
-    wall(0, D, L / 2 - c.door / 2, D);
-    wall(L / 2 + c.door / 2, D, L, D);
+    // Los postes no giran con la pared: su esquina se mete media diagonal en el hueco, así que paran antes del marco
+    const jamb = c.door / 2 + CABIN_POST * Math.SQRT2;
+    wall(0, D, L / 2 - jamb, D);
+    wall(L / 2 + jamb, D, L, D);
   }
   const sh = P.moved.find((m) => m.id === 'shakira');
   if (sh) {

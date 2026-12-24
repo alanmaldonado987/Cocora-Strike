@@ -58,6 +58,7 @@ import { NORTH_FLAT_PROFILE, NORTH_WAREHOUSES, UNIFIED_ROAD_LINKS, isNorthModelB
 import { buildSouthIndustry, grainTexture } from './maleconSouthIndustry.js';
 import { buildMaleconBoundary } from './maleconBoundary.js';
 import { buildRiverWall } from './maleconRiverWall.js';
+import { openMaleconEntrances } from './maleconOpenings.js';
 import { applyCameraFade, setFoliageFadeTarget } from './foliageFade.js';
 import { TreeLodSet, treeMatrices, buildRootBlend } from './treeLod.js';
 
@@ -1086,6 +1087,7 @@ export const maleconWorldMethods = {
     sectorRoot.position.set(tf.pos[0], tf.pos[1], tf.pos[2]);
     sectorRoot.rotation.set(0, tf.rotY, 0);
     sectorRoot.scale.setScalar(tf.scale);
+    openMaleconEntrances(sectorRoot, data.sectorKey); // puerta del pabellón y portón de la cancha
     // Mapa unido, Norte: la urbanización del lado ciudad se corre tierra adentro (lo mismo hace el servidor con sus
     // colisiones); junto a la avenida queda una franja de árboles con la malla
     if (seg.urbanShift) {

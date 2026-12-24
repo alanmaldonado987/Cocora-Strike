@@ -396,6 +396,21 @@ Medido con partidas simuladas de 40 s con 6 bots. Sin malla falla 1 de 350 (un b
 
 Archivos: `server/room/{botLoot.js (nuevo),bots.js,botTactics.js}` y `test/botsMalecon.test.js`, que ahora dice la semilla cuando falla. Prueba: `botsMalecon`.
 
+## 36. Sitios del Malecón de los que no se podía salir
+
+Quien caía en paracaídas dentro del pabellón de cristal (Norte) o de la cancha de fútbol de la plaza del Malecón quedaba encerrado: ninguno de los dos modelos tiene puerta, el techo del pabellón se atraviesa y la reja de la cancha es muy alta para treparla. Pasaba también en otros tres sitios.
+
+- **Pabellón:** puerta de 2 m en el vidrio del lado del río, bajo el letrero, con su marco. El muro de atrás, que se ve macizo, ya no es hueco por dentro.
+- **Piso del pabellón:** la losa se dibujaba 26 cm más alta que el suelo y los pies se hundían en ella. Ahora se pisa a la altura a la que se ve (`PAVILION_SLAB`) y se sube como un escalón al entrar. Es parte del pabellón: si lo derriban, se va con él. El botín que cae adentro queda encima.
+- **Cancha:** portón de 3,4 m en la reja del lado de la avenida, entre dos postes del modelo.
+- **Esquina con el restaurante vecino:** la caja de choque de `destructible_restaurant_01` se metía en el pabellón y atrapaba a quien cayera ahí. Se recorta por el borde de su plataforma (`DESTRUCTIBLE_MIN_CX` en `maleconMap.js`) y queda un callejón de 2 m por el que se pasa.
+- **Cabaña del bosque:** la puerta se veía de 1,2 m, pero los postes de las paredes (que no giran con ellas) se metían en el hueco y solo dejaban medio metro. Ahora paran antes del marco (`CABIN_POST` en `maleconSouthLayout.js`) y se pasa por todo el ancho que se ve. Su techo se sigue atravesando.
+- **Planta química:** se ve cerrada y con techo, pero chocaban solo las paredes. Ahora va maciza (`solidRectStrips`): quien cae encima queda en el techo y se baja andando.
+
+Las medidas de la puerta, de la losa y del portón están en `shared/map/maleconOpenings.js`; el cliente recorta con ellos la malla del GLB al cargar el sector. El cambio está también en Rust, con sus datos y vectores regenerados: las grabaciones del Malecón hechas antes ya no se repiten igual, porque el mapa es otro.
+
+Archivos: `shared/map/{maleconOpenings.js (nuevo),ferrisRide.js,maleconMap.js,maleconSouthLayout.js,maleconExtraColliders.data.js}`, `client/js/world/{maleconOpenings.js (nuevo),maleconLoader.js}`, `tools/maleconExtraColliders.mjs`, `rust/cocora-map/` (`malecon/{sector,atracciones}.rs`, `malecon/sur/{ciudad,industria}.rs`, `datos/` y vectores), vectores de `rust/cocora-sim/` y `test/maleconEntradas.test.js` (nuevo). Prueba: `maleconEntradas`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -417,6 +432,7 @@ Por hacer:
 - Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para decidir si sigue la migración a Rust (secciones 33 y 34). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
+- Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 36 solo quita el lado que tocaba el pabellón.
 - Prueba «por defecto la ronda empieza saltando del avión» (`teamMode`): falla cerca de 1 de cada 60, porque mira a los 45 s y a veces la ronda ya terminó y la siguiente empezó en el avión. Mirar solo la primera ronda.
 - Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra.
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).

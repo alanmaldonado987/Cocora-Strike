@@ -3,7 +3,7 @@
 //! `sur::colisiones`), piezas móviles, botín, rejillas y las consultas del mapa. En la Zona Sur, el suelo, el agua, el
 //! botín y los lugares salen de [`SueloSur`].
 
-use super::atracciones::{disco_carrusel, levantar, losa_rueda, FERRIS_PLATFORM_TOP};
+use super::atracciones::{disco_carrusel, levantar, losa_girada, losa_rueda, FERRIS_PLATFORM_TOP};
 use super::corredor::{
     a_corredor, a_mundo, escalonar, perfil_cz, radio_arbol, velocidad_corriente,
 };
@@ -52,25 +52,65 @@ const CALLES_NORTE: [Calle; 1] = [(
     3.5,
 )];
 
-/// `EXTRA_DESTRUCTIBLE_WALLS.destructible_pabellon_cristal`: `[x0, z0, x1, z1, top]`.
-const PAREDES_PABELLON: [[f64; 5]; 16] = [
-    [29.77, 17.18, 36.79, 10.17, 5.6],
-    [36.79, 10.17, 37.96, 8.99, 5.6],
-    [37.96, 8.99, 38.97, 9.65, 5.6],
-    [38.97, 9.65, 44.68, 13.44, 5.6],
-    [44.68, 13.44, 45.43, 14.21, 5.6],
-    [45.43, 14.21, 50.19, 18.96, 5.6],
-    [50.19, 18.96, 50.99, 20.17, 5.6],
-    [50.99, 20.17, 54.65, 25.68, 5.6],
-    [54.65, 25.68, 53.47, 26.85, 5.6],
-    [53.47, 26.85, 46.46, 33.87, 5.6],
-    [29.2, 17.47, 46.17, 34.44, 4.9],
-    [30.05, 16.62, 47.02, 33.59, 4.9],
-    [29.2, 17.47, 30.05, 16.62, 4.9],
-    [46.17, 34.44, 47.02, 33.59, 4.9],
-    [29.77, 17.18, 29.2, 17.47, 5.6],
-    [46.46, 33.87, 46.17, 34.44, 5.6],
+/// `EXTRA_DESTRUCTIBLE_WALLS.destructible_pabellon_cristal`: `[x0, z0, x1, z1, top, base]` (en JS la base que falta es
+/// 0,08). El vidrio trae su puerta con el dintel, y el muro de servicio va relleno por el medio.
+const PAREDES_PABELLON: [[f64; 6]; 19] = [
+    [29.77, 17.18, 36.79, 10.17, 5.6, 0.08],
+    [36.79, 10.17, 37.96, 8.99, 5.6, 0.08],
+    [37.96, 8.99, 38.97, 9.65, 5.6, 0.08],
+    [38.97, 9.65, 44.68, 13.44, 5.6, 0.08],
+    [44.68, 13.44, 45.43, 14.21, 5.6, 0.08],
+    [45.43, 14.21, 46.45, 15.22, 5.6, 0.08],
+    [46.45, 15.22, 48.42, 17.19, 5.6, 2.5],
+    [48.42, 17.19, 50.19, 18.96, 5.6, 0.08],
+    [50.19, 18.96, 50.99, 20.17, 5.6, 0.08],
+    [50.99, 20.17, 54.65, 25.68, 5.6, 0.08],
+    [54.65, 25.68, 53.47, 26.85, 5.6, 0.08],
+    [53.47, 26.85, 46.46, 33.87, 5.6, 0.08],
+    [29.2, 17.47, 46.17, 34.44, 4.9, 0.08],
+    [30.05, 16.62, 47.02, 33.59, 4.9, 0.08],
+    [29.2, 17.47, 30.05, 16.62, 4.9, 0.08],
+    [46.17, 34.44, 47.02, 33.59, 4.9, 0.08],
+    [29.63, 17.05, 46.6, 34.02, 4.9, 0.08],
+    [29.77, 17.18, 29.2, 17.47, 5.6, 0.08],
+    [46.46, 33.87, 46.17, 34.44, 5.6, 0.08],
 ];
+/// `PAVILION_SLAB` (`maleconOpenings.js`), la única de `DESTRUCTIBLE_SLABS`: `[cx0, cx1, cz0, cz1]`, base y tope.
+const LOSA_PABELLON: [f64; 4] = [33.0, 57.0, -21.25, -7.75];
+const LOSA_PABELLON_BASE: f64 = 0.1;
+const LOSA_PABELLON_TOPE: f64 = 0.5;
+/// `CORRIDOR_ROT_Y`.
+const GIRO_CORREDOR: f64 = -std::f64::consts::PI / 4.0;
+/// `DESTRUCTIBLE_MIN_CX`: el único destructible con las cajas recortadas y su cx mínimo.
+const DESTRUCTIBLE_CX_MINIMO: (&str, f64) = ("north:destructible_restaurant_01", 59.2);
+/// `TRIM_STRIP`.
+const FRANJA_RECORTE: f64 = 0.3;
+
+/// `trimBoxAtCx(b, cxMin)`: la parte de la caja con cx ≥ `cx_min`, en franjas a lo largo de z y el resto entero.
+fn recortar_en_cx(b: [f64; 6], cx_min: f64) -> Vec<[f64; 6]> {
+    let suma = cx_min * std::f64::consts::SQRT_2;
+    let z_entera = suma - b[0];
+    if z_entera <= b[4] {
+        return vec![b];
+    }
+    let mut out = Vec::new();
+    let fin = js::min(z_entera, b[5]);
+    let n = js::ceil((fin - b[4]) / FRANJA_RECORTE);
+    let paso = (fin - b[4]) / n;
+    let mut i = 0.0;
+    while i < n {
+        let z = b[4] + i * paso;
+        let x = suma - (z + paso * 0.5);
+        if x < b[1] {
+            out.push([x, b[1], b[2], b[3], z, z + paso]);
+        }
+        i += 1.0;
+    }
+    if z_entera < b[5] {
+        out.push([b[0], b[1], b[2], b[3], z_entera, b[5]]);
+    }
+    out
+}
 /// `EXTRA_STATIC_BOXES.north` y `EXTRA_STATIC_CYLINDERS.north`.
 const CAJAS_NORTE: [[f64; 6]; 2] = [
     [8.27, 12.09, 0.25, 2.94, 4.31, 8.13],
@@ -473,17 +513,21 @@ impl Sector {
                 "destructibleId",
                 Valor::Texto(item.id.clone()),
             )])));
-            let mut cols: Vec<usize> = item
-                .boxes
+            let cajas = if item.id == DESTRUCTIBLE_CX_MINIMO.0 {
+                item.boxes
+                    .iter()
+                    .flat_map(|b| recortar_en_cx(*b, DESTRUCTIBLE_CX_MINIMO.1))
+                    .collect()
+            } else {
+                item.boxes.clone()
+            };
+            let mut cols: Vec<usize> = cajas
                 .iter()
                 .map(|b| caja(&mut col, *b, false, "malecon_destructible", Some(m)))
                 .collect();
-            let paredes: &[[f64; 5]] = if item.name == "destructible_pabellon_cristal" {
-                &PAREDES_PABELLON
-            } else {
-                &[]
-            };
-            for &[x0, z0, x1, z1, top] in paredes {
+            let es_pabellon = item.name == "destructible_pabellon_cristal";
+            let paredes: &[[f64; 6]] = if es_pabellon { &PAREDES_PABELLON } else { &[] };
+            for &[x0, z0, x1, z1, top, base] in paredes {
                 let n = js::max(1.0, js::ceil(js::hypot(&[x1 - x0, z1 - z0]) / 0.5));
                 let mut i = 0.0;
                 while i <= n {
@@ -491,12 +535,33 @@ impl Sector {
                     let z = z0 + ((z1 - z0) * i) / n;
                     cols.push(caja(
                         &mut col,
-                        [x - 0.3, x + 0.3, 0.08, top, z - 0.3, z + 0.3],
+                        [x - 0.3, x + 0.3, base, top, z - 0.3, z + 0.3],
                         false,
                         "malecon_destructible",
                         Some(m),
                     ));
                     i += 1.0;
+                }
+            }
+            if es_pabellon {
+                let [cx0, cx1, cz0, cz1] = LOSA_PABELLON;
+                let cx = (cx0 + cx1) / 2.0;
+                let cz = (cz0 + cz1) / 2.0;
+                let (medio_x, medio_z) = ((cx1 - cx0) / 2.0, (cz1 - cz0) / 2.0);
+                for [x0, x1, z0, z1] in losa_girada(
+                    (cx - cz) * S,
+                    (cx + cz) * S,
+                    medio_x,
+                    medio_z,
+                    GIRO_CORREDOR,
+                ) {
+                    cols.push(caja(
+                        &mut col,
+                        [x0, x1, LOSA_PABELLON_BASE, LOSA_PABELLON_TOPE, z0, z1],
+                        true,
+                        "malecon_destructible",
+                        Some(m),
+                    ));
                 }
             }
             destructibles.push((k, cols));
@@ -548,9 +613,13 @@ impl Sector {
             let wx = js::to_fixed((cx - cz) * S, 2);
             let wz = js::to_fixed((cx + cz) * S, 2);
             let hint = LOOT_HINTS[js::floor(rng.next_f64() * LOOT_HINTS.len() as f64) as usize];
+            // Norte: el que cae en el pabellón va sobre su losa
+            let [cx0, cx1, cz0, cz1] = LOSA_PABELLON;
+            let en_losa = norte && cx > cx0 && cx < cx1 && cz > cz0 && cz < cz1;
+            let piso = if en_losa { LOSA_PABELLON_TOPE } else { walk_y };
             botin.push(Botin {
                 x: js::to_fixed(wx, 2),
-                y: walk_y + 0.04,
+                y: piso + 0.04,
                 z: js::to_fixed(wz, 2),
                 hint,
                 high: i % 5 == 0,

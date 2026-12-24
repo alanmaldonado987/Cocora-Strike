@@ -68,11 +68,22 @@ fn mix(a: f64, b: f64, u: f64) -> f64 {
     a + (b - a) * u
 }
 
-/// `ferrisPlatformStrips(ferris)`: la losa de embarque (a 45°) en franjas `[minX, maxX, minZ, maxZ]`.
+/// `ferrisPlatformStrips(ferris)`: la losa de embarque (a 45°) en franjas.
 pub fn losa_rueda(f: &Ferris) -> Vec<[f64; 4]> {
-    let c = js::cos(f.corridor_rot_y);
-    let s = js::sin(f.corridor_rot_y);
-    let (hx, hz) = (FERRIS_PLATFORM_HALF_X, FERRIS_PLATFORM_HALF_Z);
+    let [px, _, pz] = f.pivot_world;
+    losa_girada(
+        px,
+        pz,
+        FERRIS_PLATFORM_HALF_X,
+        FERRIS_PLATFORM_HALF_Z,
+        f.corridor_rot_y,
+    )
+}
+
+/// `rotatedSlabStrips(px, pz, halfX, halfZ, rotY)`: una losa girada en franjas `[minX, maxX, minZ, maxZ]`.
+pub fn losa_girada(px: f64, pz: f64, hx: f64, hz: f64, rot_y: f64) -> Vec<[f64; 4]> {
+    let c = js::cos(rot_y);
+    let s = js::sin(rot_y);
     let corners =
         [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(|[a, b]| [a * c + b * s, -a * s + b * c]);
     let z0 = corners.iter().fold(f64::INFINITY, |m, k| js::min(m, k[1]));
@@ -81,7 +92,6 @@ pub fn losa_rueda(f: &Ferris) -> Vec<[f64; 4]> {
         .fold(f64::NEG_INFINITY, |m, k| js::max(m, k[1]));
     let n = js::ceil((z1 - z0) / 0.3);
     let step = (z1 - z0) / n;
-    let [px, _, pz] = f.pivot_world;
     let mut out = Vec::new();
     let mut i = 0.0;
     while i < n {

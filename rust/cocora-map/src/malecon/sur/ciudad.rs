@@ -159,6 +159,9 @@ fn cadena_rect(
     }
 }
 
+/// `CABIN_POST`.
+const POSTE_CABANA: f64 = 0.25;
+
 /// `southPlazaColliders(profile)`: kioscos, mesas, cabaña, pedestal de Shakira, baranda de la orilla nueva, pérgolas y
 /// caseta de la plazoleta del caño.
 pub fn colisiones_plaza(perfil: &[[f64; 2]]) -> PiezasPlaza {
@@ -201,14 +204,15 @@ pub fn colisiones_plaza(perfil: &[[f64; 2]]) -> PiezasPlaza {
         let (h, door) = (num(c, "h"), num(c, "door"));
         let l = r.cx1 - r.cx0;
         let d = r.off1 - r.off0;
+        let jamba = door / 2.0 + POSTE_CABANA * std::f64::consts::SQRT_2;
         for lado in [
             [0.0, 0.0, l, 0.0],
             [0.0, 0.0, 0.0, d],
             [l, 0.0, l, d],
-            [0.0, d, l / 2.0 - door / 2.0, d],
-            [l / 2.0 + door / 2.0, d, l, d],
+            [0.0, d, l / 2.0 - jamba, d],
+            [l / 2.0 + jamba, d, l, d],
         ] {
-            cadena_rect(perfil, &mut out.posts, &r, lado, 0.25, h);
+            cadena_rect(perfil, &mut out.posts, &r, lado, POSTE_CABANA, h);
         }
     }
     if let Some(sh) = lista(campo(p, "moved"))

@@ -111,13 +111,16 @@ export function ferrisDoorInReach(ferris, pose, x, z) {
 }
 
 /**
- * Losa de embarque como franjas (minX, maxX, minZ, maxZ): va a 45° del mundo y las cajas de colisión no giran.
- * @param {any} ferris
+ * Losa girada `rotY` y centrada en (px, pz), como franjas (minX, maxX, minZ, maxZ): las cajas de colisión no giran.
+ * @param {number} px
+ * @param {number} pz
+ * @param {number} halfX media medida a lo largo de cx
+ * @param {number} halfZ media medida a lo largo de cz
+ * @param {number} rotY
  */
-export function ferrisPlatformStrips(ferris) {
-  const c = dcos(ferris.corridorRotY);
-  const s = dsin(ferris.corridorRotY);
-  const { halfX, halfZ } = FERRIS_PLATFORM;
+export function rotatedSlabStrips(px, pz, halfX, halfZ, rotY) {
+  const c = dcos(rotY);
+  const s = dsin(rotY);
   const corners = [[-halfX, -halfZ], [halfX, -halfZ], [halfX, halfZ], [-halfX, halfZ]].map(([a, b]) => [a * c + b * s, -a * s + b * c]);
   const zs = corners.map((k) => k[1]);
   const z0 = Math.min(...zs);
@@ -136,10 +139,18 @@ export function ferrisPlatformStrips(ferris) {
       a = Math.min(a, x);
       b = Math.max(b, x);
     }
-    const [px, , pz] = ferris.pivotWorld;
     if (b > a) out.push([px + a, px + b, pz + z - step / 2, pz + z + step / 2]);
   }
   return out;
+}
+
+/**
+ * Losa de embarque en franjas: va a 45° del mundo.
+ * @param {any} ferris
+ */
+export function ferrisPlatformStrips(ferris) {
+  const [px, , pz] = ferris.pivotWorld;
+  return rotatedSlabStrips(px, pz, FERRIS_PLATFORM.halfX, FERRIS_PLATFORM.halfZ, ferris.corridorRotY);
 }
 
 /**

@@ -9,19 +9,29 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import * as THREE from 'three';
 import { MALECON_DATA } from '../shared/map/maleconData.data.js';
+import { SOCCER_GATE } from '../shared/map/maleconOpenings.js';
 
 const OUT = 'shared/map/maleconExtraColliders.data.js';
 const CELL = 0.35;
-/** Grupos: sector, nombre del nodo (o de un ancestro), si se pisa encima y a qué pieza movida pertenece. */
+/** Las celdas de los postes que enmarcan un hueco asoman hasta esto (m) hacia adentro: se dejan. */
+const GATE_POST = 0.2;
+/** Grupos: sector, nombre del nodo (o de un ancestro), si se pisa encima, a qué pieza movida pertenece y su hueco. */
 const GROUPS = [
   { id: 'benchWalls', sectors: ['central', 'north'], re: /Long low white concrete bench walls/i, walkable: true },
   { id: 'benches', sectors: ['central', 'north'], re: /Timber seating slats|Bench supports/i, walkable: true },
   { id: 'perimeterWalls', sectors: ['central', 'north'], re: /Concrete perimeter walls/i, walkable: false },
   { id: 'shakiraHedges', sectors: ['central'], re: /Clipped plaza hedges/i, walkable: false, piece: 'shakira' },
-  { id: 'soccerFence', sectors: ['central'], re: /Dark perimeter fence posts and rails/i, walkable: false, piece: 'deportes' },
+  { id: 'soccerFence', sectors: ['central'], re: /Dark perimeter fence posts and rails/i, walkable: false, piece: 'deportes', gate: SOCCER_GATE },
   // Arbustos del paseo y de las jardineras (el cliente los cambia por el arbusto nuevo con la misma caja)
   { id: 'shrubs', sectors: ['central', 'north'], re: /Shrubs on river promenade|Tropical shrubs/i, walkable: false }
 ];
+
+/** ¿La celda (marco del sector) cae en el hueco `o` (maleconOpenings.js)? */
+function inGate(o, x, z) {
+  const cx = (x + z) * Math.SQRT1_2;
+  const cz = (z - x) * Math.SQRT1_2;
+  return cx > o.cx0 + GATE_POST && cx < o.cx1 - GATE_POST && cz > o.cz0 && cz < o.cz1;
+}
 
 function nodeLocalMat(n) {
   return new THREE.Matrix4().compose(new THREE.Vector3(...n.getTranslation()), new THREE.Quaternion(...n.getRotation()), new THREE.Vector3(...n.getScale()));
@@ -101,6 +111,7 @@ for (const key of ['central', 'north']) {
     const flat = [];
     for (const [x, z, y0, y1] of cells.values()) {
       if (y1 - y0 < 0.12 && y1 < 0.35) continue; // pintura o losas a ras del piso
+      if (G.gate && inGate(G.gate, x, z)) continue;
       flat.push(Math.round(x * 100) / 100, Math.round(z * 100) / 100, Math.round(y0 * 100) / 100, Math.round(y1 * 100) / 100);
     }
     out[key][G.id] = { walkable: G.walkable, piece: G.piece || null, cells: flat };

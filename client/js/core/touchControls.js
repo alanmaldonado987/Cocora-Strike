@@ -45,7 +45,6 @@ import {
   resetSensitivity
 } from './touchLogic.js';
 import { SIGHTS } from '/shared/sights.js';
-import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { haptic, canVibrate } from './mobile.js';
 import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
@@ -53,7 +52,7 @@ import { iconSvg, setIconText } from '../ui/icons.js';
 import { WEAPON_SVG_PATHS } from '../ui/hud.js';
 import { createWeaponPanel, weaponHasOptions, weaponPanelItems } from '../ui/weaponPanel.js';
 import { createAutoPickup } from './autoPickup.js';
-import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
+import { ONE_HAND_WEAPON_IDS, primaryInSlot } from '/shared/weaponGroups.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { WEAPONS, MOVE_MODE, PLAYER_STATE } from '/shared/mapData.js';
@@ -70,13 +69,11 @@ const SLOT_HOLD_MS = 350;
 const SLOT_MODES = new Set(['foot', 'deployed', 'passengerArmed']);
 
 /** Botones de disparo (en rojo). */
-const FIRE_IDS = new Set(['fire', 'fireL', 'vFire']);
-/** Marca del botón de un arma de vehículo que recarga (se dibuja con el icono de recargar). */
-const RELOADING = 'recargando';
+const FIRE_IDS = new Set(['fire', 'fireL']);
 /** Modos dentro de un vehículo (su propia sensibilidad de cámara). */
-const VEHICLE_MODES = new Set(['drive', 'heli', 'gunner', 'passengerArmed', 'passenger']);
+const VEHICLE_MODES = new Set(['drive', 'heli', 'passengerArmed', 'passenger']);
 /** Armas que no disparan solas aunque se active el disparo automático (explosivos y lanzadores). */
-const NO_AUTOFIRE = new Set(['throwable', 'rocket_launcher', 'javelin', 'tatuco', 'mortar_60mm']);
+const NO_AUTOFIRE = new Set(['throwable', 'rocket_launcher', 'javelin']);
 /** Con «apunta y dispara», el botón solo dispara: el Javelin fija el blanco apuntando y los explosivos se cocinan. */
 const NO_AIM_FIRE = new Set(['throwable', 'javelin']);
 const AIM_FIRE_MODES = new Set(['foot', 'passengerArmed']);
@@ -156,7 +153,6 @@ export function createTouchControls(deps) {
   const vAimBtn = byId.get('vAim');
   /** Botones que además miran al arrastrarlos (disparo a pie y del conductor o piloto) y los de disparo. */
   const lookBtns = buttons.filter((b) => b.def.look);
-  const ammoBtns = [byId.get('fire'), byId.get('fire2'), byId.get('vFire'), byId.get('vFire2')];
   document.body.append(zone, root);
   // Sin los eventos de ratón de compatibilidad que el navegador genera tras un toque (soltarían el disparo) ni
   // desplazamiento: el único escucha no pasivo, y solo sobre los controles
@@ -337,7 +333,7 @@ export function createTouchControls(deps) {
     let ads = layout.adsSens;
     if (player.aimingZoom) {
       const sight = SIGHTS[player.getActiveSightId?.()];
-      const sniper = player.equipped === 'sniper' || player.equipped === 'awm' || sight?.id === 'hunter_scope';
+      const sniper = player.equipped === 'sniper' || player.equipped === 'heavy_sniper' || sight?.id === 'hunter_scope';
       // Con la mira doble (4x + punto rojo encima) mirando por el punto rojo cuenta como punto rojo
       const mag = player.usingPiggyback?.() ? 1 : sight?.magnification || 1;
       ads *= layout.scopeMul[scopeBand(mag, sniper)] ?? 1;
@@ -374,7 +370,7 @@ export function createTouchControls(deps) {
         aimFire.down(performance.now(), {
           aiming: player.aimingZoom,
           settleMs: spec.auto ? AIM_FIRE_SETTLE_MS.auto : AIM_FIRE_SETTLE_MS.single,
-          onRelease: player.equipped === 'sniper' || player.equipped === 'awm'
+          onRelease: player.equipped === 'sniper' || player.equipped === 'heavy_sniper'
         });
         return;
       }
@@ -547,7 +543,7 @@ export function createTouchControls(deps) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
   // ---------------------------------------------------------------- ranuras de armas y minimapa (HUD)
-  const SLOT_CODES = { 'slot-fists': 'Digit1', 'slot-one-hand': 'Digit2', 'slot-two-hand': 'Digit3', 'slot-throwable': 'Digit4' };
+  const SLOT_CODES = { 'slot-fists': 'Digit1', 'slot-one-hand': 'Digit2', 'slot-two-hand': 'Digit3', 'slot-two-hand-b': 'Digit4', 'slot-throwable': 'Digit5' };
   const slotsBox = document.querySelector('.weapon-slots');
   slotsBox?.addEventListener('pointerdown', (e) => {
     if (!SLOT_MODES.has(mode) || slot.id !== -1) return;
@@ -653,18 +649,23 @@ export function createTouchControls(deps) {
   slotIcon('slot-fists', silhouette('fists'));
   slotIcon('slot-one-hand', silhouette('pistol'));
   slotIcon('slot-two-hand', silhouette('rifle'));
+  slotIcon('slot-two-hand-b', silhouette('rifle'));
   slotIcon('slot-throwable', iconSvg('bomb', 'tc-slot-ico'));
+  /** Secundaria: la de la mano o la que se lleva (si no, la silueta de antes). */
+  const oneHandHeld = (prev) => {
+    if (ONE_HAND_WEAPON_IDS.includes(player.equipped)) return player.equipped;
+    if (player.weapons?.[prev]?.unlocked) return prev;
+    return ONE_HAND_WEAPON_IDS.find((id) => player.weapons?.[id]?.unlocked) || prev;
+  };
   const slotGroups = [
-    { ids: ONE_HAND_WEAPON_IDS, path: document.querySelector('#slot-one-hand path'), held: 'pistol' },
-    { ids: TWO_HAND_WEAPON_IDS, path: document.querySelector('#slot-two-hand path'), held: 'rifle' }
+    { pick: oneHandHeld, path: document.querySelector('#slot-one-hand path'), held: 'pistol' },
+    // Principales: la de cada tecla (shared/weaponGroups.js)
+    { pick: (prev) => primaryInSlot(player, 0) || prev, path: document.querySelector('#slot-two-hand path'), held: 'rifle' },
+    { pick: (prev) => primaryInSlot(player, 1) || prev, path: document.querySelector('#slot-two-hand-b path'), held: 'rifle' }
   ];
   function updateSlots() {
     for (const g of slotGroups) {
-      let held = g.held;
-      if (g.ids.includes(player.equipped)) held = player.equipped;
-      else if (!player.weapons?.[held]?.unlocked) {
-        for (const id of g.ids) if (player.weapons?.[id]?.unlocked) { held = id; break; }
-      }
+      const held = g.pick(g.held);
       if (held !== g.held && WEAPON_SVG_PATHS[held]) {
         g.held = held;
         g.path?.setAttribute('d', WEAPON_SVG_PATHS[held]);
@@ -736,7 +737,7 @@ export function createTouchControls(deps) {
   window.addEventListener('orientationchange', () => { layoutDirty = true; });
 
   // ---------------------------------------------------------------- cada fotograma
-  const sit = { active: false, alive: false, state: '', drone: null, seat: -1, flight: false, mountWeapons: 0, seatArmed: false, deployed: false, spectatorFree: false, blocked: false, replay: false };
+  const sit = { active: false, alive: false, state: '', drone: null, seat: -1, flight: false, seatArmed: false, deployed: false, spectatorFree: false, blocked: false, replay: false };
   let lastMode = '';
   let lastNeed = -1;
   let lastAim = false;
@@ -761,7 +762,6 @@ export function createTouchControls(deps) {
     sit.seat = player.seat ?? -1;
     const vt = sit.state === PLAYER_STATE.VEHICLE ? vehicleType() : null;
     sit.flight = Boolean(vt?.flight);
-    sit.mountWeapons = sit.state === PLAYER_STATE.VEHICLE ? player.vehicleMount?.()?.mount.weapons.length || 0 : 0;
     sit.seatArmed = sit.state === PLAYER_STATE.VEHICLE && Boolean(player.seatIsArmed?.());
     sit.deployed = player.moveMode === MOVE_MODE.DEPLOYED && Boolean(WEAPONS[player.equipped]?.deploy);
     sit.spectatorFree = !sit.alive && player.spectatorState?.().mode === 'free';
@@ -775,10 +775,8 @@ export function createTouchControls(deps) {
     if (player.aimingZoom) n |= NEED.aiming;
     if (vt && (vt.boost || vt.flight)) n |= NEED.boost;
     if (vt && vt.seats?.length > 1) n |= NEED.seats;
-    if (sit.mountWeapons > 1) n |= NEED.mount2;
-    if (sit.mountWeapons === 1) n |= NEED.mount1;
-    if (sit.mountWeapons > 0) n |= NEED.mountAny;
     if (sit.state === PLAYER_STATE.GROUND && player.canEmote?.(false)) n |= NEED.emote;
+    if (sit.state === PLAYER_STATE.GROUND && player.viewMode === 'third') n |= NEED.thirdPerson;
     return n;
   }
 
@@ -800,22 +798,6 @@ export function createTouchControls(deps) {
   }
 
   function updateBadges() {
-    // Munición de las armas del vehículo en sus botones (el icono de recargar mientras recarga); a pie, sin número
-    const mount = sit.mountWeapons > 0 ? player.vehicleMount?.() : null;
-    const now = mount ? performance.now() : 0;
-    for (let i = 0; i < ammoBtns.length; i++) {
-      const b = ammoBtns[i];
-      if (!b.visible || !mount) {
-        setBadgeOf(b, '');
-        continue;
-      }
-      const w = i % 2; // fire / vFire: arma 0; fire2 / vFire2: arma 1
-      const id = mount.mount.weapons[w];
-      const own = player.vehicleAmmo?.[w];
-      if (!id) setBadgeOf(b, '');
-      else if (own && own.reloadUntil > now) setBadgeOf(b, RELOADING);
-      else setBadgeOf(b, String(own?.ammo ?? VEHICLE_WEAPONS[id]?.magSize ?? ''));
-    }
     setBadge('medkit', player.medkits || 0);
     setBadge('bandage', player.bandages || 0);
     setBadge('grenade', player.throwableCount?.() ?? 0);
@@ -833,8 +815,7 @@ export function createTouchControls(deps) {
   function setBadgeOf(b, t) {
     if (b && b.badgeText !== t) {
       b.badgeText = t;
-      if (t === RELOADING) b.badge.innerHTML = iconSvg('refresh-cw');
-      else b.badge.textContent = t;
+      b.badge.textContent = t;
     }
   }
 
@@ -991,7 +972,7 @@ export function createTouchControls(deps) {
         <input type="range" min="0.5" max="1.5" step="0.05" data-t="ratioY"><output></output></label>
       <label class="set-row set-sub"><span>Invertir eje vertical</span>
         <input type="checkbox" data-t="invertY"></label>
-      <label class="set-row${sub}"><span>En vehículos (conducir, torreta, pasajero)</span>
+      <label class="set-row${sub}"><span>En vehículos (conducir, pasajero)</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="vehSens"><output></output></label>
       ${sensRow('adsSens', 'Al apuntar')}
       <label class="set-row${sub}"><span>Punto rojo, réflex y holo</span>

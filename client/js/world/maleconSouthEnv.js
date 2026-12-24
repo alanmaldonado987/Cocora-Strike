@@ -202,7 +202,7 @@ export function buildBicolorAdoquinMaterial() {
   let map = null;
   let bumpMap = null;
   if (typeof document !== 'undefined') {
-    const size = 256;
+    const size = 512;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
@@ -212,11 +212,12 @@ export function buildBicolorAdoquinMaterial() {
     cb.height = size;
     const gb = cb.getContext('2d');
     if (g && gb) {
-      g.fillStyle = '#3f4246';
+      g.fillStyle = '#8e8270'; // juntas de arena
       g.fillRect(0, 0, size, size);
       gb.fillStyle = '#282828';
       gb.fillRect(0, 0, size, size);
 
+      // (512 px: los mismos adoquines por tesela, el doble de detalle)
       const cols = 6;
       const rows = 12;
       const bw = size / cols;
@@ -231,10 +232,13 @@ export function buildBicolorAdoquinMaterial() {
           const jitter = (((r * 31 + col * 17) & 7) - 3) * 3;
           g.fillStyle = isBeige
             ? `rgb(${216 + jitter}, ${195 + jitter}, ${158 + jitter})`
-            : `rgb(${85 + jitter}, ${88 + jitter}, ${92 + jitter})`;
-          g.fillRect(x + 1.4, y + 1.4, bw - 2.8, bh - 2.8);
+            : `rgb(${168 + jitter}, ${92 + jitter}, ${62 + jitter})`; // terracota (antes gris oscuro)
+          g.fillRect(x + 2.8, y + 2.8, bw - 5.6, bh - 5.6);
+          // Desgaste: el centro algo más claro y alguna mancha
+          g.fillStyle = 'rgba(255, 250, 235, 0.08)';
+          g.fillRect(x + bw * 0.2, y + bh * 0.25, bw * 0.6, bh * 0.4);
           gb.fillStyle = '#dcdcdc';
-          gb.fillRect(x + 1.6, y + 1.6, bw - 3.2, bh - 3.2);
+          gb.fillRect(x + 3.2, y + 3.2, bw - 6.4, bh - 6.4);
         }
       }
       map = new THREE.CanvasTexture(c);
@@ -565,7 +569,9 @@ export function buildBarranquillaBackdrop(parentGroup, data, opts = {}) {
     parentGroup.add(cloudInst);
   }
 
-  // 3. Skyline urbano muy distante de Barranquilla en el horizonte Oeste (con bruma costera suave, 1 InstancedMesh)
+  // 3. Skyline urbano muy distante de Barranquilla en el horizonte Oeste (con bruma costera suave, 1 InstancedMesh). En el
+  //    Gran Malecón unido lo pinta el horizonte en imagen (maleconPanorama.js)
+  if (opts.skipTowers) return;
   const towerGeo = new THREE.BoxGeometry(1, 1, 1);
   towerGeo.translate(0, 0.5, 0);
   const towerMat = new THREE.MeshStandardMaterial({

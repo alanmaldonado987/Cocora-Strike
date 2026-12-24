@@ -431,7 +431,7 @@ export function mixInto(a, b, gain = 1, offset = 0) {
  * Ataques de disparo en una toma larga: la envolvente (4 ms) cruza 35 % del máximo tras un tramo tranquilo. Devuelve
  * los índices de inicio (retrocedidos hasta el 5 %), ordenados por tiempo, con su pico de envolvente.
  */
-export function findOnsets(x, rate, minGap = 0.25) {
+export function findOnsets(x, rate, minGap = 0.25, maxBack = Infinity) {
   const win = Math.max(1, Math.round(0.004 * rate));
   const env = new Float32Array(x.length);
   let acc = 0;
@@ -445,7 +445,9 @@ export function findOnsets(x, rate, minGap = 0.25) {
   for (let i = 0; i < env.length; i++) {
     if (env[i] > top * 0.35) {
       let j = i;
-      while (j > 0 && env[j] > top * 0.05) j--;
+      // maxBack (s): en ráfagas la cola del tiro anterior no baja del 5 %; se corta el retroceso para no caer en él
+      const stop = Number.isFinite(maxBack) ? Math.max(0, i - Math.round(maxBack * rate)) : 0;
+      while (j > stop && env[j] > top * 0.05) j--;
       let pk = 0;
       for (let k = i; k < Math.min(env.length, i + Math.round(0.02 * rate)); k++) pk = Math.max(pk, env[k]);
       out.push({ index: j, peak: pk });

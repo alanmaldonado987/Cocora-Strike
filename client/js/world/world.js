@@ -37,6 +37,7 @@ import { skyBodiesMethods } from './skyBodies.js';
 import { skyMethods } from './sky.js';
 import { structureMethods } from './structures.js';
 import { terrainMethods } from './terrain.js';
+import { testFieldWorldMethods } from './testField.js';
 import { visibilityMethods } from './visibility.js';
 import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
@@ -325,13 +326,8 @@ export class VoxelWorld {
         this.clearGroup(this.terrainGroup);
         this.clearGroup(this.structuresGroup);
         this.clearGroup(this.foliageGroup);
-        // Retirar también el anillo de montañas andinas de Cocora (vive directo en this.scene)
-        if (this.horizonLandscape) {
-          this.scene.remove(this.horizonLandscape);
-          this.horizonLandscape.geometry?.dispose?.();
-          this.horizonLandscape.material?.dispose?.();
-          this.horizonLandscape = null;
-        }
+        // Retirar también el anillo de montañas/panorama de Cocora (vive directo en this.scene)
+        this.disposeHorizonLandscape?.();
         this.doorVisuals.clear();
         this.windowVisuals.clear();
         // Lo que el mapa anterior dejó fuera de los grupos o en referencias (si no, al pasar del Cocora al Malecón
@@ -392,7 +388,12 @@ export class VoxelWorld {
         const town = buildPuebloGround(this, this.mapData);
         if (town) this.terrainGroup.add(town);
       }),
-      phase('estructuras', () => (scenario ? this.startScenarioPieces(this.mapData) : this.buildRealisticStructuresAndPOIsSteps(this.mapData))),
+      phase('estructuras', scenario
+        ? () => this.startScenarioPieces(this.mapData)
+        : function* () {
+          yield* this.buildRealisticStructuresAndPOIsSteps(this.mapData);
+          this.buildTestFieldVisuals(this.mapData); // campo de pruebas (mapa plano); en otro mapa no hace nada
+        }.bind(this)),
       phase('vegetacion', () => (scenario ? null : this.buildInstancedEnvironment(this.mapData))),
       phase('oclusoresCamara', () => this.rebuildCameraOccluders()),
       phase('horizonte', () => {
@@ -410,6 +411,9 @@ export class VoxelWorld {
   update(dt, timeSec, planeState, stormState, viewerPos = null, atmosphereViewer = viewerPos) {
     this.windUniform.value = timeSec;
     this.waterTexture.offset.y -= dt * 0.44;
+    // Río: bandas de espuma a ~1,6 m/s (12 m por vuelta de textura)
+    this.riverFlowTexture.offset.y = (this.riverFlowTexture.offset.y - dt * 0.13) % 1;
+    this.riverBumpRoughTexture.offset.y = this.riverFlowTexture.offset.y;
     // Ondas: avanzan con la corriente algo más lentas que las vetas de espuma y derivan un poco de lado
     if (this.waterNormalTexture) {
       this.waterNormalTexture.offset.y -= dt * 0.3;
@@ -592,24 +596,8 @@ export class VoxelWorld {
 
     this.updateWildlifeVisuals(dt, timeSec, viewerPos);
 
-    // Actualizar trazadores del Object Pool (un solo LineSegments: se desvanecen con el alfa por vértice)
-    let anyTracer = false;
-    const tracerCol = this.tracerColAttr;
-    for (let i = 0; i < this.tracerPool.length; i++) {
-      const t = this.tracerPool[i];
-      if (!t.active) continue;
-      t.ttl -= dt;
-      if (t.ttl <= 0) {
-        this.clearTracer(t);
-      } else {
-        const alpha = 0.88 * (t.ttl / t.maxTtl);
-        tracerCol.setW(t.index * 2, alpha);
-        tracerCol.setW(t.index * 2 + 1, alpha);
-        tracerCol.needsUpdate = true;
-        anyTracer = true;
-      }
-    }
-    this.tracerLines.visible = anyTracer;
+    // Trazadoras (un solo LineSegments): las viajeras avanzan y disparan su impacto al llegar (effects.js)
+    this.updateTracers(dt);
 
     // Actualizar partículas del Object Pool
     for (let i = 0; i < this.particlePool.length; i++) {
@@ -651,6 +639,7 @@ mixMethods(
   maleconWorldMethods,
   maleconCullingMethods,
   horizonLandscapeMethods,
+  testFieldWorldMethods,
   christmasTreeMethods,
   droneMethods,
   bridgeMethods,

@@ -9,7 +9,6 @@ import { PLAYER_INPUT_BUTTONS, PLAYER_STATE } from '../../../shared/config.js';
 import { VEHICLE_TYPES, seatWorldPos, seatCanShoot, SEATED_FEET_BELOW_SEAT, SEATED_EYE_HEIGHT as SEATED_EYE, ROTOR_BYTE } from '../../../shared/vehicles.js';
 import { WEAPONS } from '../../../shared/config.js';
 import { createVehicleState } from '../../../shared/physics/vehicleController.js';
-import { VEHICLE_WEAPONS, mountForSeat, mountAimTarget, stepMountAim, mountMuzzleWorld, mountEyeWorld, mountSightWorld, RELOAD_BYTE } from '../../../shared/vehicleWeapons.js';
 
 const SIM_STEP = 1 / 60;
 /** Cámara de 3ª persona dentro de un vehículo: distancia y altura del pivote sobre los pies del sentado. */
@@ -28,7 +27,7 @@ export const CABIN_EYE = Object.freeze({ headroom: 0.3, maxDrop: 0.16 });
 export function seatedEyeDrop(type, seat) {
   const t = VEHICLE_TYPES[type];
   const s = t?.seats[seat];
-  // Solo cabinas cerradas (carros civiles con piso y asientos de cabina); motos, bancas y torretas van al aire
+  // Solo cabinas cerradas (carros civiles con piso y asientos de cabina); motos y bancas van al aire
   if (!s || !(t.floorY != null || s.cabin)) return 0;
   const eye = s.y - SEATED_FEET_BELOW_SEAT + SEATED_EYE;
   // (eyeRoofY: techo de verdad por dentro, cuando height cuenta algo encima, como el letrero del taxi)
@@ -63,7 +62,7 @@ export function vehicleInputFromKeys(keys, out = { moveX: 0, moveZ: 0, buttons: 
  */
 export function vehicleKeyAction(code) {
   if (code === 'KeyE') return 'exit';
-  if (code === 'KeyB') return 'seat';
+  if (code === 'KeyO') return 'seat';
   return null;
 }
 
@@ -127,7 +126,7 @@ export function vehicleHudInfo(veh, seat) {
     name: t?.name || 'Vehículo',
     kmh: Math.round(Math.abs(veh.speed || 0) * 3.6),
     hpPct: t?.maxHp ? Math.max(0, Math.min(100, Math.round((veh.hp / t.maxHp) * 100))) : null,
-    seatName: flies ? HELI_SEAT_NAMES[seat] || `Pasajero ${seat}` : seat === 0 ? 'Conductor' : t?.seats[seat]?.gunner ? 'Artillero' : `Pasajero ${seat}`,
+    seatName: flies ? HELI_SEAT_NAMES[seat] || `Pasajero ${seat}` : seat === 0 ? 'Conductor' : `Pasajero ${seat}`,
     altitude: flies ? Math.max(0, Math.round(veh.altitude ?? 0)) : null,
     pilotless: flies && Boolean(veh.pilotless)
   };
@@ -137,13 +136,8 @@ export function vehicleHudInfo(veh, seat) {
 export function vehicleCameraFor(type) {
   const t = VEHICLE_TYPES[type];
   if (t?.flight) return HELI_CAM;
-  // Tanque y camión: más lejos y más alto, que se vea el vehículo entero y por encima del cañón
-  if (t && t.height > 4) return TALL_CAM;
-  return t && t.length > 7 ? BIG_CAM : VEHICLE_CAM;
+  return VEHICLE_CAM;
 }
-export const BIG_CAM = Object.freeze({ dist: 11.5, pivotH: 3.4, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
-/** Camión lanzamisiles: por encima de la rampa, que no tape la mira. */
-export const TALL_CAM = Object.freeze({ dist: 14, pivotH: 6.2, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
 export const HELI_CAM = Object.freeze({ dist: 12, pivotH: 3.5, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
 
 /** Hacia dónde mira el cuerpo sentado en ese asiento respecto al morro (bancas del helicóptero: hacia fuera). */
@@ -152,8 +146,6 @@ export function seatFacing(type, seat) {
 }
 
 const _seatPos = { x: 0, y: 0, z: 0 };
-const _aimTarget = { yaw: 0, pitch: 0, over: 0 };
-const _aimDir = { x: 0, y: 0, z: 0 };
 
 export const vehicleDrivingMethods = {
   /** ¿Va en un vehículo (según el servidor)? */
@@ -177,175 +169,6 @@ export const vehicleDrivingMethods = {
     return seatCanShoot(VEHICLE_TYPES[e.type], this.seat, heading, this.yaw, this.pitch);
   },
 
-  /**
-   * Puesto de armas que maneja desde su asiento (shared/vehicleWeapons.js): { type, mount, index } o null.
-   */
-  vehicleMount() {
-    if (this.state !== PLAYER_STATE.VEHICLE || !this.vehicleId) return null;
-    const e = this.vehicleView?.get(this.vehicleId);
-    const type = e && VEHICLE_TYPES[e.type];
-    const i = mountForSeat(type, this.seat);
-    return i < 0 ? null : { type, mount: type.mounts[i], index: i, entry: e };
-  },
-
-  /** El clic derecho dispara la segunda arma del puesto (cohetes del Little Bird): no hace zoom. */
-  rightClickFiresVehicle() {
-    return (this.vehicleMount()?.mount.weapons.length ?? 0) > 1;
-  },
-
-  /**
-   * Cada fotograma: la torreta propia gira en el cliente hacia la mirada (a la misma velocidad que en el servidor) y se
-   * dibuja así; al subir arranca de la del snapshot. Sin puesto, vuelve al snapshot.
-   * @param {number} dt
-   */
-  updateVehicleMountAim(dt) {
-    const m = this.vehicleMount();
-    const view = this.vehicleView;
-    if (!m) {
-      if (this._mountAimFor) {
-        view?.setMountAim?.(this._mountAimFor, null);
-        this._mountAimFor = null;
-      }
-      return;
-    }
-    const a = (this._mountAim ??= { yaw: 0, pitch: 0 });
-    if (this._mountAimFor !== this.vehicleId) {
-      if (this._mountAimFor) view?.setMountAim?.(this._mountAimFor, null);
-      const row = view?.latest(this.vehicleId);
-      a.yaw = row?.tyaw || 0;
-      a.pitch = row?.tpitch || 0;
-      this._mountAimFor = this.vehicleId;
-    }
-    this.syncVehicleAmmo(m.mount, view?.latest(this.vehicleId), performance.now());
-    const heading = this.vehicleRenderHeading ?? m.entry.drawnHeading ?? 0;
-    // Inclinación del vehículo: la de la predicción si lo conduce, si no la de la última fila
-    const tilt = (this.seat === 0 && this.vehiclePred) || view?.latest(this.vehicleId);
-    mountAimTarget(m.mount, heading, this.yaw, this.pitch, _aimTarget, tilt?.pitch || 0, tilt?.roll || 0);
-    // Por la mira la vista no pasa de los topes del arma (mirando más abajo se veía la propia carrocería de cerca)
-    if (this.mountView() === 'sight' && this.viewMode === 'first') this.pitch -= _aimTarget.over;
-    stepMountAim(a, m.mount, _aimTarget.yaw, _aimTarget.pitch, dt);
-    view?.setMountAim?.(this.vehicleId, a);
-  },
-
-  /**
-   * Cómo se ve su puesto en primera persona: 'sight' por su mira (clic derecho), 'seat' desde el asiento con las manos en
-   * los mandos (la cabina del camión, el Little Bird), 'eye' detrás del arma; null sin puesto.
-   * @returns {'sight' | 'seat' | 'eye' | null}
-   */
-  mountView() {
-    const m = this.vehicleMount();
-    if (!m) return null;
-    if (m.mount.sight && this.aimingZoom) return 'sight';
-    return m.mount.fpSeat ? 'seat' : 'eye';
-  },
-
-  /**
-   * Ojo de la primera persona del puesto propio (gira con la torreta; la mira, también con el arma), en `out`; false si
-   * no maneja uno o si lo ve desde el asiento.
-   * @param {{ x: number, y: number, z: number }} out
-   */
-  vehicleMountEye(out) {
-    const view = this.mountView();
-    if (!view || view === 'seat') return false;
-    const m = this.vehicleMount();
-    const veh = this.vehicleView?.sample(this.vehicleId, this.vehicleRenderTime?.() ?? 0, (this._mountVeh ??= {}));
-    if (!veh) return false;
-    if (this.seat === 0 && this._vehRender) Object.assign(veh, this._vehRender);
-    if (view === 'sight') mountSightWorld(veh, m.mount, this._mountAim?.yaw ?? 0, this._mountAim?.pitch ?? 0, out);
-    else mountEyeWorld(veh, m.mount, this._mountAim?.yaw ?? 0, out);
-    return true;
-  },
-
-  /**
-   * Hacia dónde apunta el arma del puesto propio (mundo), para el círculo del cañón (ui/vehicleSight.js): un punto a
-   * `dist` m de la boca; false sin puesto.
-   * @param {{ x: number, y: number, z: number }} out
-   * @param {number} dist
-   */
-  vehicleMountAimPoint(out, dist) {
-    if (!this.vehicleMountMuzzle(out, _aimDir)) return false;
-    out.x += _aimDir.x * dist;
-    out.y += _aimDir.y * dist;
-    out.z += _aimDir.z * dist;
-    return true;
-  },
-
-  /**
-   * Gatillo del puesto propio: clic izquierdo su primera arma, clic derecho la segunda (si tiene); la cadencia y la
-   * munición las lleva el servidor, aquí solo se espacian los pedidos y se avisa del cargador vacío.
-   * @param {number} dt
-   * @param {boolean} pressed clic nuevo de este fotograma
-   */
-  processVehicleWeaponFire(dt, pressed) {
-    const m = this.vehicleMount();
-    if (!m || !this.alive) return;
-    const now = performance.now();
-    const st = (this._mountFire ??= { last: [0, 0] });
-    const weapons = m.mount.weapons;
-    for (let w = 0; w < weapons.length; w++) {
-      const spec = VEHICLE_WEAPONS[weapons[w]];
-      const held = w === 0 ? this.mouseDownLeft : this.aimingZoom;
-      const want = w === 0 ? (spec.auto ? held || pressed : pressed) : held;
-      if (!want || now - st.last[w] < spec.fireRateMs) continue;
-      const ammo = this.vehicleAmmo?.[w];
-      if (ammo && ammo.reloadUntil > now) continue;
-      st.last[w] = now;
-      // Hacia dónde apunta: la mirada si el cañón ya llegó; si no, el cañón (lo elige el servidor)
-      const cp = Math.cos(this.pitch);
-      this.onVehicleFireRequest?.({ w, dir: { x: Math.sin(this.yaw) * cp, y: Math.sin(this.pitch), z: Math.cos(this.yaw) * cp } });
-    }
-  },
-
-  /**
-   * Boca del puesto propio en el mundo (para el fogonazo y la trazadora) y su dirección.
-   * @param {{ x: number, y: number, z: number }} origin
-   * @param {{ x: number, y: number, z: number }} dir
-   * @param {number} [barrel] boca (las que se alternan: data.vbarrel)
-   * @param {number} [w] arma del puesto
-   */
-  vehicleMountMuzzle(origin, dir, barrel = 0, w = 0) {
-    const m = this.vehicleMount();
-    const veh = m && this.vehicleView?.sample(this.vehicleId, this.vehicleRenderTime?.() ?? 0, (this._mountVeh ??= {}));
-    if (!veh) return false;
-    // Conduciendo se dibuja su predicción, no el snapshot
-    if (this.seat === 0 && this._vehRender) Object.assign(veh, this._vehRender);
-    mountMuzzleWorld(veh, m.mount, this._mountAim?.yaw ?? 0, this._mountAim?.pitch ?? 0, origin, dir, barrel, w);
-    return true;
-  },
-
-  /**
-   * SHOT_FIRED de un arma de vehículo propia: munición y recarga del puesto para el HUD.
-   * @param {{ vw: number, vammo: number, vreload: number }} data
-   */
-  onVehicleWeaponShot(data) {
-    const a = (this.vehicleAmmo ??= []);
-    const w = data.vw | 0;
-    a[w] = { ammo: data.vammo, reloadUntil: data.vreload ? performance.now() + data.vreload : 0 };
-  },
-
-  /**
-   * Munición del puesto propio al subir: la que lleva el vehículo (fila del snapshot), no un cargador lleno; y al acabar
-   * la recarga, lleno otra vez.
-   * @param {import('../../../shared/vehicleWeapons.js').VehicleMount} mount
-   * @param {Record<string, any> | null | undefined} row
-   * @param {number} now performance.now()
-   */
-  syncVehicleAmmo(mount, row, now) {
-    const a = (this.vehicleAmmo ??= []);
-    for (let w = 0; w < mount.weapons.length; w++) {
-      const spec = VEHICLE_WEAPONS[mount.weapons[w]];
-      const own = a[w];
-      if (!own) {
-        const ammo = w === 0 ? row?.tammo : row?.tammo2;
-        const left = ((w === 0 ? row?.treload : row?.treload2) || 0) / RELOAD_BYTE;
-        if (ammo !== undefined) a[w] = { ammo, reloadUntil: left > 0 ? now + left * spec.reloadMs : 0 };
-      } else if (own.ammo <= 0 && own.reloadUntil > 0 && now >= own.reloadUntil) {
-        own.ammo = spec.magSize;
-        own.reloadUntil = 0;
-      }
-    }
-  },
-
   /** ¿Conduce (asiento 0)? */
   isDriving() {
     return this.state === PLAYER_STATE.VEHICLE && this.seat === 0;
@@ -359,8 +182,6 @@ export const vehicleDrivingMethods = {
   syncVehicleFromServer(me, vehRow) {
     if (me.state === PLAYER_STATE.VEHICLE && me.vehicleId) {
       const changed = this.vehicleId !== me.vehicleId || this.seat !== me.seat;
-      // La munición y la recarga son del puesto: las del anterior bloqueaban el disparo del nuevo («recargando»)
-      if (changed) this.vehicleAmmo = null;
       const boarding = !this.vehicleId;
       this.vehicleId = me.vehicleId;
       this.seat = me.seat ?? 0;
@@ -396,7 +217,6 @@ export const vehicleDrivingMethods = {
       };
       this.vehicleId = null;
       this.seat = -1;
-      this.vehicleAmmo = null;
       this.vehiclePred = null;
       this.vehicleRenderHeading = null;
       this.vehicleView?.setPredicted(null, null);
@@ -467,8 +287,6 @@ export const vehicleDrivingMethods = {
   /** Conductor sin mover el ratón: la cámara vuelve poco a poco detrás del vehículo (sigue el rumbo con retraso). */
   updateVehicleCameraAlign(dt) {
     if (!this.isDriving() || !this.vehiclePred) return;
-    // Quien maneja y apunta una torreta (tanque): la mirada es la puntería, no se la lleva el rumbo
-    if (this.vehicleMount()) return;
     const v = this.vehiclePred;
     if (Math.abs(v.speed) < VEHICLE_CAM.minAlignSpeed) return;
     if (performance.now() - (this.lastMouseLookAt || 0) < VEHICLE_CAM.alignAfterMs) return;

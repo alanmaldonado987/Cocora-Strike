@@ -24,9 +24,8 @@ test('room.now: el reloj fijado manda; sin reloj, Date.now (también si una prue
 
 test('la lógica de la sala no lee Date.now() (todo pasa por room.now), salvo el programador del tick', () => {
   // Permitidos en gameRoom.js: room.now() mismo, el reloj del programador al crear la sala y al resincronizar, y el
-  // aviso de errores del tick (hora real, no de la partida). En vehicles.js, el valor por defecto de serializeVehicle (la
-  // sala siempre le pasa su hora)
-  const allowed = (u) => (u.pathname.endsWith('/server/gameRoom.js') ? 4 : u.pathname.endsWith('/server/room/vehicles.js') ? 1 : 0);
+  // aviso de errores del tick (hora real, no de la partida)
+  const allowed = (u) => (u.pathname.endsWith('/server/gameRoom.js') ? 4 : 0);
   const offenders = roomFiles()
     .map((u) => ({ u, n: codeOnly(u).split('Date.now()').length - 1 }))
     .filter(({ u, n }) => n > allowed(u))

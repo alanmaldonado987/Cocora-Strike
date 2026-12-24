@@ -38,6 +38,7 @@ import {
 import { normalizeAngle } from './constants.js';
 import { isAlly } from '../../shared/teamMode.js';
 import { bodyPoint } from '../../shared/hitbox.js';
+import { bulletDropAt, bulletTimeOfFlight } from '../../shared/ballistics.js';
 import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../../shared/shield.js';
 import { riverLedgeExit } from '../../shared/map/maleconRiverWall.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
@@ -809,8 +810,6 @@ export const botsMethods = {
           ? 28
           : bot.equipped === 'sniper'
           ? 48
-          : bot.equipped === 'mortar_60mm' || bot.equipped === 'tatuco'
-          ? 55
           : bot.equipped === 'hmg_m2'
           ? 36
           : bot.equipped === 'javelin'
@@ -882,7 +881,7 @@ export const botsMethods = {
       moveSpeed = 5.4;
     }
 
-    // Mortero, tatuco o M2 con un enemigo a tiro: se queda quieto y emplazado (como el jugador) y no dispara hasta montarlo
+    // M2 con un enemigo a tiro: se queda quieto y emplazado (como el jugador) y no dispara hasta montarlo
     const deploySpec = WEAPONS[bot.equipped]?.deploy ? WEAPONS[bot.equipped] : null;
     const botDeploy = Boolean(
       deploySpec && nearestEnemy && bot.onGround && !bot.isSwimming && !outsideSafe && now >= ai.evadeUntil &&
@@ -1107,10 +1106,10 @@ export const botsMethods = {
           ai.nextThrowAt = now + BOT_THROW_COOLDOWN_MS;
           this.throwExplosive(bot, _botShotOrigin, { x: 0, y: 1, z: 0 }, now, enemyFeet);
         } else if (
-          wSpec && wSpec.projectile && nearestEnemyDist <= wSpec.range * 0.9 && (clearShot || EXPLOSIVES[wSpec.projectile]?.lob) &&
+          wSpec && wSpec.projectile && nearestEnemyDist <= wSpec.range * 0.9 && clearShot &&
           (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)
         ) {
-          // Lanzacohetes y morteros: el mortero dispara por encima de obstáculos al punto del enemigo
+          // Lanzacohetes y Javelin
           _botShotDir.x = nearestEnemy.x - _botShotOrigin.x;
           _botShotDir.y = aimTargetY - _botShotOrigin.y;
           _botShotDir.z = nearestEnemy.z - _botShotOrigin.z;
@@ -1118,9 +1117,13 @@ export const botsMethods = {
           ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs * 2;
         } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85 && (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)) {
           const baseJitter = BOT_AIM_JITTER * diffCfg.spreadMult;
-          _botShotDir.x = _botAim.x - _botShotOrigin.x + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.y = aimTargetY - _botShotOrigin.y + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.z = _botAim.z - _botShotOrigin.z + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
+          // La bala vuela y cae (server/room/bullets.js): sube la mira lo que cae a esa distancia y se adelanta a donde
+          // estará el enemigo al llegar; los dos con un error que crece con la dificultad (fácil ±85 %, difícil ±23 %)
+          const guess = 1 + (this.random() - 0.5) * 0.5 * diffCfg.spreadMult;
+          const flight = bulletTimeOfFlight(wSpec, nearestEnemyDist) * guess;
+          _botShotDir.x = _botAim.x + (nearestEnemy.vx || 0) * flight - _botShotOrigin.x + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.y = aimTargetY - bulletDropAt(wSpec, nearestEnemyDist) * guess - _botShotOrigin.y + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.z = _botAim.z + (nearestEnemy.vz || 0) * flight - _botShotOrigin.z + (this.random() - 0.5) * baseJitter * nearestEnemyDist;
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult);
 
           if (this.random() < 0.35) {

@@ -44,12 +44,18 @@ export const PACK_ARMS_VIEW = Object.freeze({
   rocket_launcher: Object.freeze({ grip: [0, -0.055, 0.0], support: [0, -0.06, 0.18], right: 'rifle', left: 'tube', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.03, 0.07, 0.0], hipRot: [0, 0, 0] }),
   // Javelin: asa bajo el tubo y la izquierda bajo el tubo delante
   javelin: Object.freeze({ grip: [0, -0.12, -0.04], support: [0, -0.075, 0.32], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.04, -0.04, -0.3], hipRot: [0, 0, 0] }),
-  // Mortero y tatuco cargados (se emplazan en tercera persona): sostenidos por el tubo
+  // Armas nuevas (Meshy, diciembre de 2026; medidas sobre su vista lateral con rejilla). Recortada: puño en la
+  // empuñadura curva y la izquierda en la madera bajo los cañones. Pistolas: la izquierda envuelve a la derecha por
+  // debajo (la de ráfagas, en su empuñadura delantera plegable). Fusiles y escopeta de tambor: guardamanos
+  sawed_off: Object.freeze({ grip: [0, -0.053, 0], support: [0, 0.024, 0.312], right: 'pistol', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.02, 0.03, 0.12], hipRot: [0, 0, 0] }),
+  burst_pistol: Object.freeze({ grip: [0, 0.05, -0.0045], support: [0, 0.0195, 0.238], right: 'pistol', left: 'rifle', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.02, 0.03, 0.12], hipRot: [0, 0, 0] }),
+  rapid_pistol: Object.freeze({ grip: [0, 0.024, 0.0085], support: [0.026, -0.0025, 0.015], right: 'pistol', left: 'pistol', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.02, 0.05, 0.12], hipRot: [0, 0, 0] }),
+  burst_rifle: Object.freeze({ grip: [0, -0.028, -0.003], support: [0, 0.04, 0.21], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [-0.01, 0.015, 0.04], hipRot: [0, -0.08, 0] }),
+  battle_rifle: Object.freeze({ grip: [0, -0.005, -0.01], support: [0, 0.04, 0.36], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0.6, 0, 0], weaponRot: [0, 0, 0], hip: [0.03, 0.02, 0.14], hipRot: [0, -0.06, 0] }),
+  drum_shotgun: Object.freeze({ grip: [0, -0.039, 0.033], support: [0, 0.025, 0.4], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] }),
+  heavy_sniper: Object.freeze({ grip: [0, -0.05, -0.01], support: [0, -0.015, 0.26], right: 'rifle', left: 'handguard', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] }),
   // (el tubo va a lo largo del eje X del modelo, cruzado delante: una mano en cada extremo, lejos del soporte del
   // centro, rodeándolo por debajo; centros del tubo medidos con rayos, armas-cc0-analisis/fp_task4/fix1/modelos)
-  mortar_60mm: Object.freeze({ grip: [-0.2, 0.12, 0.01], support: [0.2, 0.06, 0.01], right: 'handguard', left: 'handguard', leftTurn: [0, 0, -Math.PI / 2], rightTurn: [0, 0, Math.PI / 2], weaponRot: [0, 0, 0], hip: [0, -0.02, 0], hipRot: [0, 0, 0] }),
-  // (tatuco: más bajo y algo más lejos, tarea 18: el tubo de 9 cm tapaba media pantalla)
-  tatuco: Object.freeze({ grip: [-0.22, 0.21, 0.04], support: [0.22, 0.095, 0.04], right: 'handguard', left: 'handguard', leftTurn: [0, 0, -Math.PI / 2], rightTurn: [0, 0, Math.PI / 2], weaponRot: [0, 0, 0], hip: [0.02, -0.13, -0.05], hipRot: [0.05, 0, 0] }),
   // Explosivos: en el puño derecho por su centro
   throwable: Object.freeze({ grip: [0, 0.05, 0], support: null, right: 'grenade', left: 'relaxed', leftTurn: [0, 0, 0], rightTurn: [0, 0, 0], weaponRot: [0, 0, 0], hip: [0, 0, 0], hipRot: [0, 0, 0] })
 });

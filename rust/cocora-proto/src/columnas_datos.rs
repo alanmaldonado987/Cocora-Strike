@@ -53,7 +53,7 @@ pub const FAUNA: [Columna; 11] = [
 ];
 
 /// `VEHICLE_COLUMNS`
-pub const VEHICULOS: [Columna; 23] = [
+pub const VEHICULOS: [Columna; 17] = [
     Columna::Prefijo, // id
     Columna::Texto, // type
     Columna::I32 { escala: 1000.0 }, // x
@@ -71,12 +71,6 @@ pub const VEHICULOS: [Columna; 23] = [
     Columna::Texto, // occupants
     Columna::U8, // flags
     Columna::U8, // rotor
-    Columna::I32 { escala: 1000.0 }, // tyaw
-    Columna::I32 { escala: 1000.0 }, // tpitch
-    Columna::U16, // tammo
-    Columna::U8, // tammo2
-    Columna::U8, // treload
-    Columna::U8, // treload2
 ];
 
 /// `DRONE_COLUMNS`

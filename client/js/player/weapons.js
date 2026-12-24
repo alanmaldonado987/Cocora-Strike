@@ -25,8 +25,7 @@ import {
   EXPLOSIVES
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
-import { DeployAimPreview } from './deployAim.js';
-import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
+import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS, primaryInSlot } from '/shared/weaponGroups.js';
 import { createJavelinLock, findLockCandidate, stepJavelinLock } from '/shared/javelinLock.js';
 import {
   SIGHTS,
@@ -39,11 +38,16 @@ import {
   adsFovForSight
 } from '/shared/sights.js';
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
-import { applyRecoilShot } from '/shared/recoil.js';
-import { shotSpread } from '/shared/spread.js';
-import { planReload } from '/shared/reloadPlan.js';
+import { applyRecoilShot, RECOIL_MOVE_SPEED } from '/shared/recoil.js';
+import { shotSpread, bloomAfterShot, decayBloom } from '/shared/spread.js';
+import { planReload, MAG_RELOAD_PHASES } from '/shared/reloadPlan.js';
 import { claimShotVisual, muzzleSmokeOrigin } from './muzzleProject.js';
 import { coverEyeFor } from './coverPose.js';
+import { bufferedTrigger, clearTriggerBuffer } from './triggerBuffer.js';
+import { burstInProgress, cancelBurst, hasAltFire, isBurstWeapon, shotRounds, stepBurstTrigger } from '/shared/fireModes.js';
+import { lowAmmoTickRounds, reloadPulses, TP_ADS_FIRST_WEAPONS } from './gameFeel.js';
+import { shotOriginKind, muzzleBlocked, TP_AIM_PROBE_SEC } from './tpAim.js';
+import { CLASSIC_FALLBACK, SCOPED_SNIPERS } from './weaponTraits.js';
 
 const SCOPE_NONE = 'none';
 /** Arma con óptica propia en el modelo y aumento de esa óptica (ver shared/sights.js). */
@@ -60,7 +64,13 @@ const _fireCoverEye = { eye: null, dx: 0, dz: 0 };
 const _fireEye = new THREE.Vector3();
 const _fireTmp = new THREE.Vector3();
 const _fireAimPoint = new THREE.Vector3();
-const _spreadIn = { ads: false, scoped: false, speed: 0, airborne: false, sliding: false, crouching: false, prone: false };
+const _probeDir = new THREE.Vector3();
+const _probeCam = new THREE.Vector3();
+const _probeEye = new THREE.Vector3();
+const _probeMuzzle = new THREE.Vector3();
+const _probeAim = new THREE.Vector3();
+const _probeHit = { x: 0, y: 0, z: 0 };
+const _spreadIn = { ads: false, scoped: false, speed: 0, airborne: false, sliding: false, crouching: false, prone: false, bloom: 0 };
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
 const _fxQuat = new THREE.Quaternion();
@@ -73,6 +83,7 @@ const _fxUp = new THREE.Vector3();
  */
 const _fxShot = {
   weapon: '',
+  suppressed: false,
   muzzle: _fxMuzzle,
   forward: _fireCamDir,
   casingDelay: /** @type {number | null} */ (null),
@@ -105,8 +116,10 @@ const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   weapon: 'fists',
   cookMs: 0,
   sup: false,
+  ads: false,
   target: undefined,
-  lockId: undefined
+  lockId: undefined,
+  alt: false
 }));
 
 /**
@@ -127,17 +140,19 @@ function takeShotPayload(weapon) {
   slot.weapon = weapon;
   slot.cookMs = 0;
   slot.sup = false;
+  slot.ads = false;
   slot.target = undefined;
   slot.lockId = undefined;
+  slot.alt = false;
   return slot;
 }
-const _deployMuzzle = new THREE.Vector3();
 const _lockEye = new THREE.Vector3();
 const _lockCam = new THREE.Vector3();
 const _lockDir = new THREE.Vector3();
-const _deployCamDir = new THREE.Vector3();
 /** Aviso "mantén el clic derecho" como mucho cada tantos ms. */
 const DEPLOY_HINT_MS = 2500;
+/** Entre dos clics de gatillo en vacío (ms). */
+const DRY_FIRE_GAP_MS = 280;
 
 let _shotPayloadCursor = 0;
 
@@ -252,7 +267,7 @@ export function createDetailedWeaponMesh(weaponId, scale = 1.0) {
     return root;
   }
 
-  return createArmasV1WeaponMesh(weaponId, scale);
+  return createArmasV1WeaponMesh(CLASSIC_FALLBACK[weaponId] || weaponId, scale);
 }
 
 export const weaponMethods = {
@@ -270,24 +285,40 @@ export const weaponMethods = {
   },
 
   /**
-   * Teclas 2 (una mano) y 3 (dos manos / pesada): saca el arma de ese grupo. Normalmente se lleva una sola; con todo
-   * el arsenal (práctica, «Arsenal completo») pulsar otra vez pasa a la siguiente del grupo.
+   * Tecla 2 (secundaria) y, con todo el arsenal, 3 y 4: saca un arma del grupo. Con todo el arsenal (práctica,
+   * «Arsenal completo») pulsar otra vez pasa a la siguiente (dir 1) o a la anterior (dir -1) del grupo.
    * @param {'oneHand' | 'twoHand'} group
+   * @param {1 | -1} [dir]
    */
-  cycleWeaponGroup(group) {
+  cycleWeaponGroup(group, dir = 1) {
     const ids = group === 'oneHand' ? ONE_HAND_WEAPON_IDS : TWO_HAND_WEAPON_IDS;
     const owned = ids.filter((w) => this.weapons[w]?.unlocked);
     if (owned.length === 0) return;
     const idx = owned.indexOf(this.equipped);
-    const next = owned[(idx + 1) % owned.length];
+    const from = idx >= 0 ? idx : dir > 0 ? -1 : 0;
+    const next = owned[(from + dir + owned.length) % owned.length];
     this.trySwitchWeapon(next);
     if (owned.length > 1) {
-      const key = group === 'oneHand' ? 2 : 3;
+      const key = group === 'oneHand' ? 2 : dir > 0 ? 3 : 4;
       this.onDeployHint?.(`${WEAPONS[next]?.name || next} (${owned.indexOf(next) + 1}/${owned.length}) · pulsa ${key} otra vez para la siguiente`, 'refresh-cw');
     }
   },
 
-  /** Tecla 4: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
+  /**
+   * Teclas 3 y 4: saca el arma principal de esa ranura (orden de recogida, shared/weaponGroups.js). Con todo el arsenal
+   * no hay ranuras: la 3 pasa a la siguiente principal y la 4 a la anterior.
+   * @param {0 | 1} index
+   */
+  selectPrimarySlot(index) {
+    if (this.fullArsenal) {
+      this.cycleWeaponGroup('twoHand', index === 0 ? 1 : -1);
+      return;
+    }
+    const id = primaryInSlot(this, index);
+    if (id) this.trySwitchWeapon(id);
+  },
+
+  /** Tecla 5: saca el explosivo en mano o, si ya está en mano, pasa al siguiente tipo que se tenga. */
   selectOrCycleThrowable() {
     if (this.throwPending && !this.throwPending.sent) return; // el que se está lanzando es el que sale (grenadeThrow.js)
     // El C4 sigue en la lista con cargas puestas aunque no quede ninguno en la mochila (su detonador)
@@ -313,10 +344,13 @@ export const weaponMethods = {
     this.flushPendingThrow?.(); // un lanzamiento a medio gesto sale antes que el cambio (grenadeThrow.js)
     this.equipped = weaponId;
     this.audio?.playSelect?.();
+    clearTriggerBuffer(this.triggerBuffer);
     this.reloading = false;
     this.audio?.cancelReload?.(); // la recarga que sonaba se corta con el cambio
     this.fireCadenceState.burstActive = false;
-    this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec, 0.08);
+    // Sacar el arma lleva su tiempo (WEAPONS[...].drawMs): sin él se cambiaba y disparaba al instante (el servidor lo exige)
+    this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec, (WEAPONS[weaponId]?.drawMs ?? 80) / 1000);
+    this.spreadBloom = 0; // el arma nueva sale sin el bloom de la anterior
     this.setEquippedWeaponVisual(weaponId, false);
     this.onSwitchWeaponRequest?.(weaponId);
   },
@@ -339,10 +373,21 @@ export const weaponMethods = {
     this.reloadDuration = plan.durationMs;
     this.reloadPlan = plan;
     this.reloadWeapon = this.equipped;
+    // Pulsos de la vista al meter el cargador, soltar el cerrojo o cada cartucho (gameFeel.js)
+    this.reloadPulseList = reloadPulses(plan, MAG_RELOAD_PHASES[plan.kind] || MAG_RELOAD_PHASES.legacy);
+    this.reloadPulseNext = 0;
     // Revólver: los casquillos gastados caen juntos al abrir el tambor y expulsarlos
     this.casingDropPending = plan.kind === 'revolver' ? wSpec.magSize - wState.mag : 0;
     this.audio.playReload(this.equipped, plan);
     this.onReloadRequest?.();
+  },
+
+  /** Gatillo en vacío: el clic del percutor (como mucho uno cada DRY_FIRE_GAP_MS, que las automáticas no lo repitan). */
+  playDryFire() {
+    const now = performance.now();
+    if (now - (this.lastDryFireAt || 0) < DRY_FIRE_GAP_MS) return;
+    this.lastDryFireAt = now;
+    this.audio?.playDryFire?.();
   },
 
   /** Casquillos del revólver al suelo cuando la mano los expulsa (boca arriba, ~1/3 de la recarga). */
@@ -374,6 +419,36 @@ export const weaponMethods = {
     return this.reloading ? Math.min(1, (performance.now() - this.reloadStart) / Math.max(1, this.reloadDuration)) : -1;
   },
 
+  /**
+   * Tercera persona: mide cada TP_AIM_PROBE_SEC si la bala chocaría antes del punto bajo la cruz (tpAim.js), con el
+   * mismo origen que elige el disparo. Deja this.aimBlocked y this.aimBlockedPoint para la retícula (hud.js).
+   */
+  probeAimBlocked(dt, mapData = this.currentMap) {
+    this._aimProbeT = (this._aimProbeT || 0) - dt;
+    if (this._aimProbeT > 0) return;
+    this._aimProbeT = TP_AIM_PROBE_SEC;
+    const wSpec = WEAPONS[this.equipped];
+    const armed = wSpec && this.equipped !== 'fists' && !wSpec.throwable;
+    if (!mapData || !this.alive || this.viewMode !== 'third' || this.isSniperScoped() || !armed || !this.avatar) {
+      this.aimBlocked = false;
+      return;
+    }
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldDirection(_probeDir);
+    _probeCam.copy(this.camera.position);
+    const range = (wSpec.range || 100) + 20;
+    const camHit = raycastVoxels(mapData, _probeCam, _probeDir, range);
+    const aimed = this.getAimDistance?.(_probeCam, _probeDir, camHit.dist) ?? camHit.dist;
+    _probeAim.copy(_probeDir).multiplyScalar(Math.min(aimed, camHit.dist)).add(_probeCam);
+    const eyeH = this.isProne ? PLAYER_PRONE_EYE_HEIGHT : this.isCrouching ? PLAYER_CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT;
+    _probeEye.set(this.x + (this.renderOffsetX || 0), this.y + (this.renderOffsetY || 0) + eyeH, this.z + (this.renderOffsetZ || 0));
+    this.avatar.getMuzzleWorldPosition(_probeEye, _probeMuzzle);
+    const origin = shotOriginKind(mapData, _probeEye, _probeMuzzle, _probeAim, _probeDir) === 'eye' ? _probeEye : _probeMuzzle;
+    const r = muzzleBlocked(mapData, origin, _probeAim, _probeHit);
+    this.aimBlocked = r.blocked;
+    (this.aimBlockedPoint ??= new THREE.Vector3()).set(_probeHit.x, _probeHit.y, _probeHit.z);
+  },
+
   processWeaponFireAfterCamera(dt, mapData = this.currentMap) {
     // Óptica activa del arma en mano: tras la máscara el viewmodel se oculta; si no, monta el modelo de la mira
     const scope = this.getScopeInfo();
@@ -386,12 +461,11 @@ export const weaponMethods = {
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     if (this.casingDropPending > 0) this.dropRevolverCasings();
-    // En el puesto de un arma del vehículo (torreta, cañón, armas del helicóptero): el gatillo es para ella
-    if (this.vehicleMount?.()) {
-      const pressedMount = this.pendingShotPress;
-      this.pendingShotPress = false;
-      this.processVehicleWeaponFire(dt, pressedMount);
-      return;
+    if (this.reloading && this.reloadPulseList?.length && this.viewMode === 'first') {
+      const prog = this.reloadProgressNow();
+      while (this.reloadPulseNext < this.reloadPulseList.length && prog >= this.reloadPulseList[this.reloadPulseNext].at) {
+        this.addCameraTrauma?.(this.reloadPulseList[this.reloadPulseNext++].trauma);
+      }
     }
     // Escopeta cargando cartucho a cartucho: el gatillo la interrumpe en cuanto hay alguno dentro (el servidor hace
     // lo mismo al recibir el disparo)
@@ -415,6 +489,10 @@ export const weaponMethods = {
 
     const pressed = this.pendingShotPress;
     this.pendingShotPress = false;
+    const altPressed = this.pendingAltShot === true;
+    this.pendingAltShot = false;
+    // La ráfaga a medias es del arma que la empezó: al cambiar de arma se corta
+    if (this.burstState?.weapon !== this.equipped) this.burstState = { weapon: this.equipped };
 
     // Otra arma que no fija: fuera el fijado del Javelin y su retícula (antes quedaba en pantalla con el mortero, que sale
     // por su rama antes de llegar aquí abajo)
@@ -422,16 +500,6 @@ export const weaponMethods = {
       this.javelinLock = null;
       this.onJavelinLock?.(null);
     }
-
-    // Mortero y tatuco: se emplazan (clic derecho), se apunta a un punto del terreno y se carga por la boca
-    if (wSpec?.deploy === 'mortar') {
-      this.updateDeployAim(mapData, wSpec, wState, canShootNow);
-      if (canShootNow) this.processDeployedFire(wSpec, wState, pressed);
-      else this.deployDrop = null;
-      return;
-    }
-    this.deployAim?.hide();
-    this.deployDrop = null;
 
     // Javelin: hay que fijar el blanco con la mira antes de disparar
     if (wSpec?.lockOn) {
@@ -452,6 +520,7 @@ export const weaponMethods = {
 
     if (!canShootNow) {
       stepFireAccumulator(this.fireCadenceState, dt, false, false, (wSpec?.fireRateMs || 200) / 1000, false);
+      cancelBurst(this.burstState, performance.now(), wSpec);
       return;
     }
 
@@ -471,15 +540,48 @@ export const weaponMethods = {
       return;
     }
 
+    // Pistola rápida: el clic derecho no apunta, dispara tres balas en triángulo (shared/fireModes.js)
+    if (altPressed && hasAltFire(wSpec) && !burstInProgress(this.burstState)) {
+      const nowMs = performance.now();
+      if (nowMs >= (this.altFireReadyAt || 0) && nowMs >= (this.altFireAfterShotAt || 0)) {
+        this.altFireReadyAt = nowMs + wSpec.altFire.fireRateMs;
+        this.fireAltShot = true;
+        this.executeSinglePostCameraShot(mapData, wSpec, wState);
+        this.fireAltShot = false;
+        this.fireCadenceState.cooldownSec = Math.max(this.fireCadenceState.cooldownSec || 0, wSpec.fireRateMs / 1000);
+      }
+      return;
+    }
+
+    // Ráfagas: un clic suelta varias balas seguidas, aunque se suelte el botón; luego, la pausa (shared/fireModes.js)
+    if (isBurstWeapon(wSpec)) {
+      const nowMs = performance.now();
+      const st = this.burstState;
+      const waitSec = burstInProgress(st) ? 1 : Math.max(0, ((st.readyAt || 0) - nowMs) / 1000);
+      const trigger = bufferedTrigger((this.triggerBuffer ??= { until: 0 }), nowMs, pressed, waitSec);
+      if (stepBurstTrigger(st, nowMs, trigger, wSpec) > 0) {
+        clearTriggerBuffer(this.triggerBuffer);
+        if (!this.executeSinglePostCameraShot(mapData, wSpec, wState)) cancelBurst(st, nowMs, wSpec);
+      }
+      return;
+    }
+
     const fireIntervalSec = Math.max(0.03, (wSpec.fireRateMs || 200) / 1000);
+    // Semiautomáticas: el clic dado justo antes de que el arma esté lista sale en cuanto lo esté (triggerBuffer.js)
+    const trigger = wSpec.auto ? pressed : bufferedTrigger((this.triggerBuffer ??= { until: 0 }), performance.now(), pressed, this.fireCadenceState.cooldownSec || 0);
     const shots = stepFireAccumulator(
       this.fireCadenceState,
       dt,
       this.mouseDownLeft,
-      pressed,
+      trigger,
       fireIntervalSec,
       Boolean(wSpec.auto)
     );
+    if (shots > 0) {
+      clearTriggerBuffer(this.triggerBuffer);
+      // Tras una bala normal, el disparo en triángulo espera la cadencia del arma
+      if (hasAltFire(wSpec)) this.altFireAfterShotAt = performance.now() + wSpec.fireRateMs;
+    }
 
     for (let s = 0; s < shots; s++) {
       if (!this.executeSinglePostCameraShot(mapData, wSpec, wState)) {
@@ -503,10 +605,12 @@ export const weaponMethods = {
       this.audio?.playThrow?.({ pin: !(this.grenadeCookFuseMs > 0), type }); // el seguro ya sonó al cocinar
     } else if (wSpec.magSize > 0) {
       if (wState.mag <= 0) {
+        this.playDryFire();
         this.tryReload();
         return false;
       }
-      wState.mag -= 1;
+      // El disparo en triángulo gasta una bala por cada una de sus tres (o las que queden)
+      wState.mag -= shotRounds(wSpec, this.fireAltShot === true, wState.mag).rounds;
     }
 
     // Orientación exacta del fotograma actual (calculada justo después de updateCamera)
@@ -556,7 +660,7 @@ export const weaponMethods = {
         // Pegado a una pared la boca del arma queda dentro o al otro lado de ella: entonces el punto apuntado queda
         // DETRÁS de la boca y la bala salía hacia atrás ("rebotaba"). En ese caso se dispara desde los ojos.
         _fireTmp.copy(_fireAimPoint).sub(_fireShotOrigin);
-        if (_fireTmp.dot(_fireCamDir) < 0.25 || !hasLineOfSight(mapData, _fireEye, _fireShotOrigin, 0.04)) {
+        if (shotOriginKind(mapData, _fireEye, _fireShotOrigin, _fireAimPoint, _fireCamDir) === 'eye') {
           _fireShotOrigin.copy(_fireEye);
         }
       }
@@ -566,13 +670,18 @@ export const weaponMethods = {
       _fireAimDir.normalize();
     }
 
-    if ((wSpec.pellets || 1) === 1) {
+    // (los perdigones y las balas del triángulo los reparte el servidor)
+    if ((wSpec.pellets || 1) === 1 && !this.fireAltShot) {
       const spread = this.currentSpread();
       _fireAimDir.x += (Math.random() - 0.5) * spread;
       _fireAimDir.y += (Math.random() - 0.5) * spread;
       _fireAimDir.z += (Math.random() - 0.5) * spread;
       _fireAimDir.normalize();
     }
+    // Fuego sostenido: cada disparo abre el cono de los siguientes y se recupera al soltar (shared/spread.js)
+    const shotAt = performance.now();
+    this.spreadBloom = bloomAfterShot(this.equipped, this.spreadBloom || 0, (shotAt - (this.lastSpreadShotAt ?? -1e9)) / 1000);
+    this.lastSpreadShotAt = shotAt;
 
     // Retroceso visual impulsado por resorte con retorno suave (tras emitir el rayo actual)
     // Patrón por arma: patada vertical, deriva lateral, primer disparo, trepada en ráfaga (shared/recoil.js)
@@ -580,7 +689,9 @@ export const weaponMethods = {
     const recoilPitch0 = this.recoilState.targetPitch;
     const recoilYaw0 = this.recoilState.targetYaw;
     if (wSpec.recoilPattern) {
-      applyRecoilShot(this.recoilState, wSpec.recoilPattern, this.aimingZoom, this.isCrouching, Math.random() * 2 - 1);
+      // Cuerpo a tierra se controla mejor que agachado (bípode en la M60 y el francotirador); moviéndose o en el aire, peor
+      const moving = (this.state === PLAYER_STATE.GROUND && !this.onGround) || Math.hypot(this.vx || 0, this.vz || 0) > RECOIL_MOVE_SPEED;
+      applyRecoilShot(this.recoilState, wSpec.recoilPattern, this.aimingZoom, this.isCrouching, Math.random() * 2 - 1, Boolean(this.isProne), moving);
     } else {
       const kickBase = (wSpec.recoil || 0.016) * WEAPON_FEEL_CONFIG.recoilVisualMult * (this.aimingZoom ? 0.78 : 1.0);
       this.recoilState.targetPitch = Math.min(0.28, this.recoilState.targetPitch + kickBase);
@@ -597,6 +708,11 @@ export const weaponMethods = {
     const suppressed = this.isSuppressorActive();
     this.avatar?.triggerFireEffect(suppressed);
     this.fpRig.triggerFire(this.equipped, suppressed);
+    // Sacudida pequeña según el arma (gameFeel.js); emplazada, el trípode ya sacude a su manera
+    if (!mounted) this.addFireShake?.(this.equipped, Boolean(this.aimingZoom));
+    // Últimas balas del cargador: un clic mecánico sobre el disparo avisa sin mirar el contador
+    const tick = lowAmmoTickRounds(wSpec.magSize);
+    if (tick && wState.mag > 0 && wState.mag <= tick && !wSpec.throwable) this.audio?.playLowAmmoTick?.(wState.mag / tick);
     if (this.onShotFx && this.equipped !== 'fists' && !wSpec.throwable) {
       let casingDelay = null;
       _fxShot.smoke = null;
@@ -637,6 +753,7 @@ export const weaponMethods = {
       }
       // view: en primera persona la vaina demorada sale de la ventana de expulsión de ese momento (sigue a la cámara)
       _fxShot.weapon = this.equipped;
+      _fxShot.suppressed = suppressed;
       _fxShot.casingDelay = casingDelay;
       _fxShot.view = this.viewMode === 'first' && !mounted ? this.camera : null;
       this.onShotFx(_fxShot);
@@ -653,6 +770,8 @@ export const weaponMethods = {
       lock.locked = false;
     }
     slot.sup = suppressed;
+    slot.alt = this.fireAltShot === true;
+    slot.ads = Boolean(this.aimingZoom); // la escopeta cierra su patrón apuntando (lo reparte el servidor)
     this.onShootRequest?.(slot);
     this.emitLocalLaunch?.(slot, wSpec); // primera persona: el proyectil sale de la mano o del cohete (grenadeThrow.js)
     slot.target = undefined;
@@ -670,6 +789,7 @@ export const weaponMethods = {
     s.sliding = Boolean(this.isSliding);
     s.crouching = Boolean(this.isCrouching);
     s.prone = Boolean(this.isProne);
+    s.bloom = decayBloom(this.spreadBloom || 0, (performance.now() - (this.lastSpreadShotAt ?? -1e9)) / 1000);
     return shotSpread(this.equipped, WEAPONS[this.equipped] || WEAPONS.fists, s);
   },
 
@@ -717,92 +837,6 @@ export const weaponMethods = {
   /** Emplazado y con el montaje terminado (el servidor exige lo mismo para disparar). */
   isDeployReady() {
     return this.moveMode === MOVE_MODE.DEPLOYED && (this.deployTimer || 0) >= DEPLOY_CONFIG.setupSec - 1e-3;
-  },
-
-  /** Trayectoria del mortero mientras está emplazado (deployAim.js). */
-  updateDeployAim(mapData, wSpec, wState, canShootNow) {
-    if (!this.deployAim && this.scene) this.deployAim = new DeployAimPreview(this.scene);
-    const aim = this.deployAim;
-    if (!aim) return;
-    if (!canShootNow || this.moveMode !== MOVE_MODE.DEPLOYED) {
-      aim.hide();
-      return;
-    }
-    if (!this.isDeployReady() || !this.avatar?.getDeployMuzzleWorldPosition?.(_deployMuzzle)) {
-      aim.showLabel(`Emplazando ${wSpec.name || 'mortero'}…`);
-      return;
-    }
-    this.camera.updateMatrixWorld();
-    this.camera.getWorldDirection(_deployCamDir);
-    aim.update({
-      from: _deployMuzzle,
-      camOrigin: this.camera.position,
-      camDir: _deployCamDir,
-      map: mapData,
-      wSpec,
-      ammo: (wState?.mag || 0) + (wState?.reserve || 0)
-    });
-  },
-
-  /**
-   * Clic con el mortero en mano: si está emplazado suelta la granada en la boca (la mano tarda DEPLOY_CONFIG.dropSec
-   * y entonces sale el disparo hacia el punto marcado); si no, recuerda cómo emplazarlo.
-   */
-  processDeployedFire(wSpec, wState, pressed) {
-    const now = performance.now();
-    const ready = this.isDeployReady();
-    if (this.deployDrop) {
-      if (!ready) {
-        this.deployDrop = null; // lo recogió antes de soltar la granada: no sale
-        return;
-      }
-      if (now >= this.deployDrop.at) {
-        this.executeDeployedShot(wSpec, wState, this.deployDrop.target);
-        this.deployDrop = null;
-      }
-      return;
-    }
-    if (!pressed) return;
-    if (!ready) {
-      if (now - (this.lastDeployHintAt || 0) > DEPLOY_HINT_MS) {
-        this.lastDeployHintAt = now;
-        this.onDeployHint?.(`Mantén el clic derecho para emplazar el ${(wSpec.name || 'mortero').toLowerCase()}`);
-      }
-      return;
-    }
-    if (this.reloading || now < (this.deployNextShotAt || 0)) return;
-    if (wState.mag <= 0) {
-      this.tryReload();
-      return;
-    }
-    if (!this.deployAim?.valid) {
-      // Algo encima de la boca: la granada chocaría antes de armarse (fallida); no se suelta
-      if (this.deployAim?.noClearance && now - (this.lastDeployHintAt || 0) > DEPLOY_HINT_MS) {
-        this.lastDeployHintAt = now;
-        this.onDeployHint?.('Sin espacio encima de la boca: emplázalo a cielo abierto');
-      }
-      return;
-    }
-    this.deployDrop = { at: now + DEPLOY_CONFIG.dropSec * 1000, target: this.deployAim.target.clone() };
-    this.deployNextShotAt = now + Math.max(wSpec.fireRateMs || 0, DEPLOY_CONFIG.dropSec * 1000 + 200);
-    if (this.isHealing) this.cancelClientHeal(true);
-    this.avatar?.triggerFireEffect(); // la mano suelta la granada en la boca del tubo
-  },
-
-  /** Sale la granada: desde la boca del tubo hacia el punto marcado; después se saca la siguiente. */
-  executeDeployedShot(wSpec, wState, target) {
-    if (wState.mag <= 0) return;
-    if (!this.avatar?.getDeployMuzzleWorldPosition?.(_fireShotOrigin)) return;
-    wState.mag -= 1;
-    _fireAimDir.set(target.x - _fireShotOrigin.x, target.y - _fireShotOrigin.y, target.z - _fireShotOrigin.z).normalize();
-    const kick = (wSpec.recoil || 0.05) * WEAPON_FEEL_CONFIG.recoilVisualMult * 0.6;
-    this.recoilState.targetPitch = Math.min(0.28, this.recoilState.targetPitch + kick);
-    const slot = takeShotPayload(this.equipped);
-    slot.target = { x: target.x, y: target.y, z: target.z };
-    this.onShootRequest?.(slot);
-    slot.target = undefined;
-    // Siguiente granada a la boca (recarga de su munición propia)
-    if ((wState.reserve || 0) > 0) this.tryReload();
   },
 
   /**
@@ -954,17 +988,34 @@ export const weaponMethods = {
 
   /** Monta una mira concreta en el arma en mano ('iron' la quita): el panel del arma del móvil. */
   selectSight(next) {
+    return this.selectSightFor(this.equipped, next);
+  },
+
+  /** Monta una mira en un arma cualquiera, aunque no esté en la mano (consola de accesorios del campo de pruebas). */
+  selectSightFor(weaponId, next) {
     this.ensureSightState();
-    if (next !== 'iron' && !(this.sights[next] && compatibleSights(this.equipped).includes(next))) return false;
-    if (next === this.getActiveSightId()) return false;
-    this.sightChoice[this.equipped] = next;
+    if (next !== 'iron' && !(this.sights[next] && compatibleSights(weaponId).includes(next))) return false;
+    if (next === this.getSightFor(weaponId)) return false;
+    this.sightChoice[weaponId] = next;
     this.audio?.playSelect?.();
-    this.onSightChange?.(this.equipped, next, false);
+    this.onSightChange?.(weaponId, next, false);
+    return true;
+  },
+
+  /** Pone (true) o quita (false) el silenciador sin depender del arma en mano (lo usan la pistola y el subfusil). */
+  setSuppressorOn(on) {
+    this.ensureSightState();
+    if (!this.suppressorOwned || this.suppressorOn === Boolean(on)) return false;
+    this.suppressorOn = Boolean(on);
+    this.audio?.playSelect?.();
+    this.onSuppressorChange?.(this.suppressorOn, false);
     return true;
   },
 
   /** ¿El francotirador en mano trae la telescópica de cazador 3-9x de fábrica (marca factoryScope de su variante)? */
   hasHunterScope() {
+    // La .50 (heavy_sniper) trae su propia telescópica: la de cazador es solo de la AWM
+    if (this.equipped === 'heavy_sniper') return false;
     const id = this.weaponSkins?.sniper ?? DEFAULT_WEAPON_SKINS.sniper;
     return getWeaponVariant('sniper', id)?.factoryScope === 'hunter_scope';
   },
@@ -982,7 +1033,7 @@ export const weaponMethods = {
 
   /** ¿Se apunta ahora por el micro punto rojo de encima de una mira doble (4x)? */
   usingPiggyback() {
-    if (!this.piggybackOn || this.equipped === 'sniper') return false;
+    if (!this.piggybackOn || SCOPED_SNIPERS.has(this.equipped)) return false;
     return Boolean(SIGHTS[this.getSightFor(this.equipped)]?.piggyback);
   },
 
@@ -994,7 +1045,7 @@ export const weaponMethods = {
   toggleScopeZoom(dir) {
     this.ensureSightState();
     if (!this.aimingZoom) return false;
-    if (this.equipped !== 'sniper') {
+    if (!SCOPED_SNIPERS.has(this.equipped)) {
       if (!SIGHTS[this.getSightFor(this.equipped)]?.piggyback) return false;
       const next = dir > 0 ? true : dir < 0 ? false : !this.piggybackOn;
       if (next !== this.piggybackOn) {
@@ -1011,7 +1062,7 @@ export const weaponMethods = {
   /** FOV objetivo al apuntar con el arma en mano y su mira. */
   getAdsFov(wSpec) {
     this.ensureSightState();
-    if (this.equipped === 'sniper') return this.currentSniperZoom().fov;
+    if (SCOPED_SNIPERS.has(this.equipped)) return this.currentSniperZoom().fov;
     // El lanzacohetes trae su propia óptica (2.5x): se apunta por ella como con una mira telescópica
     if (this.equipped === ROCKET_SCOPE_WEAPON) return adsFovForSight(ROCKET_SCOPE_SIGHT, wSpec.adsFov || 56);
     if (this.usingPiggyback()) return adsFovForSight(SIGHTS[this.getSightFor(this.equipped)].piggyback, wSpec.adsFov || 56);
@@ -1030,16 +1081,18 @@ export const weaponMethods = {
     info.wide = false;
     const sightId = this.getSightFor(this.equipped);
     info.sightId = sightId;
-    const canAim = this.alive && this.state === PLAYER_STATE.GROUND && this.aimingZoom && !this.reloading && !this.isSwimming;
+    // Tercera persona con zoom de cámara (Ajustes tpAimMode): un arma de mano se apunta detrás del hombro, sin óptica
+    const tpZoom = this.viewMode === 'third' && TP_ADS_FIRST_WEAPONS.has(this.equipped);
+    const canAim = this.alive && this.state === PLAYER_STATE.GROUND && this.aimingZoom && !this.reloading && !this.isSwimming && !tpZoom;
     if (canAim) {
       const s = SIGHTS[sightId];
-      if (this.equipped === 'sniper') {
+      if (SCOPED_SNIPERS.has(this.equipped)) {
         const hunter = this.hasHunterScope();
         info.mode = 'scope';
         info.reticle = hunter ? 'duplex' : 'sniper';
         info.color = hunter ? '#0b0f14' : '#f8fafc';
         info.nv = s.nightVision;
-        info.label = s.nightVision ? 'VISIÓN NOCTURNA' : hunter ? 'TELESCÓPICA DE CAZADOR' : 'ÓPTICA CÓNDOR';
+        info.label = s.nightVision ? 'VISIÓN NOCTURNA' : hunter ? 'TELESCÓPICA DE CAZADOR' : this.equipped === 'heavy_sniper' ? 'ÓPTICA .50' : 'ÓPTICA CÓNDOR';
         info.zoomLabel = this.currentSniperZoom().label;
       } else if (this.equipped === ROCKET_SCOPE_WEAPON) {
         info.mode = 'scope';

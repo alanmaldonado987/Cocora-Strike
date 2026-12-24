@@ -426,6 +426,7 @@ export const teamsMethods = {
     const tm = this.teamMatch;
     if (!tm) return null;
     if (tm.kind === 'resurgence') return this.serializeResurgence();
+    if (tm.kind === 'gungame') return this.serializeGunGame();
     return {
       round: tm.round,
       score: { ...tm.score },
@@ -538,6 +539,10 @@ export const teamsMethods = {
 
   /** Armamento de salida según la opción elegida. */
   applyTeamLoadout(p) {
+    if (this.teamMatch.kind === 'gungame') {
+      this.applyGunGameLoadout(p); // el arma de su nivel (gunGame.js)
+      return;
+    }
     const mode = this.teamMatch.config.weapons;
     p.weapons = this.createFreshWeaponsMap();
     p.throwables = {};
@@ -576,6 +581,10 @@ export const teamsMethods = {
     if (!tm) return;
     if (tm.kind === 'resurgence') {
       this.updateResurgence(dt, now);
+      return;
+    }
+    if (tm.kind === 'gungame') {
+      this.updateGunGame(dt, now);
       return;
     }
     if (tm.roundState === TEAM_ROUND_STATE.INTERMISSION) {
@@ -618,7 +627,7 @@ export const teamsMethods = {
   /** Comprueba si un bando se quedó sin nadie en pie (fin de la ronda). */
   checkTeamRound() {
     const tm = this.teamMatch;
-    if (tm?.kind === 'resurgence') return; // se reaparece: la partida acaba por tiempo
+    if (tm?.kind === 'resurgence' || tm?.kind === 'gungame') return; // se reaparece: la partida acaba por tiempo (o por el machete)
     if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING || this.phase !== GAME_PHASE.PLAYING) return;
     const alive = { A: 0, B: 0 };
     for (const p of this.players.values()) {
@@ -770,7 +779,9 @@ export const teamsMethods = {
     let enemy = null;
     let enemyDist = Infinity;
     for (const p of this.players.values()) {
-      if (!p.alive || p.spectating || p.isDummy || !isTeamId(p.team) || p.team === bot.team) continue;
+      if (!p.alive || p.spectating || p.isDummy) continue;
+      // Carrera de armas: todos contra todos (nadie tiene bando)
+      if (tm.kind === 'gungame' ? p.id === bot.id : !isTeamId(p.team) || p.team === bot.team) continue;
       const d = Math.hypot(p.x - bot.x, p.z - bot.z);
       if (d < enemyDist) {
         enemyDist = d;

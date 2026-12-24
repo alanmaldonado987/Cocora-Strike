@@ -12,11 +12,12 @@ import { sfxMethods } from './sfxEngine.js';
 import { SFX_MIX, NO_PIN_EXPLOSIVES, INTERACT_SOUNDS, INTERACT_HEAR_M } from './sfxRegistry.js';
 import { interactCues } from '../player/interactTimeline.js';
 import { SUPPRESSED_MAX_HEAR } from '../../../shared/suppressor.js';
-import { vehicleBase } from '../../../shared/vehicles.js';
 import {
   chooseShotSample, compressorMakeupGain, buildRoomImpulse, shouldChokeTail, WEAPON_BUS_COMPRESSOR, MASTER_LIMITER,
-  SHOT_VOLUME, SHOT_BUS_GAIN, SHOT_PITCH_JITTER, OWN_ROOM_SEND, TAIL_CHOKE_TAU_S
+  SHOT_VOLUME, SHOT_BUS_GAIN, SHOT_PITCH_JITTER, TAIL_CHOKE_TAU_S, ownShotSends, shotVolumeJitter, SHOT_ECHO, shotSoundDelay, shotEchoDelay
 } from './shotMix.js';
+import { shotSoundOf, reloadSoundOf } from '../player/weaponTraits.js';
+import { ownShotLayers, outdoorEcho, OUTDOOR_ECHO, meleeSwingVariation, stepSampleName, fallSampleName, bodyHitVolume } from './weaponFoley.js';
 
 /** Volumen de la música del lobby (en partida queda en 0). */
 const MUSIC_VOLUME = 0.3;
@@ -89,20 +90,24 @@ const VEHICLE_ENGINE = {
   helicopter: { idleHz: 180, gears: 1, gearSpan: 99, rise: 0.25, subRatio: 0.25, filterHz: 900, volume: 0.24, chopHz: 11 }
 };
 const HELI_HEAR_M = 260;
+/** Ducking del ambiente en combate: cuánto baja (dB), cuánto se queda abajo tras el último golpe y cuánto tarda en volver (s). */
+const DUCK_MAX_DB = 7;
+const DUCK_HOLD_S = 1.1;
+const DUCK_RELEASE_S = 0.9;
 
 export const SFX_CATEGORIES = Object.freeze(['weapons', 'explosions', 'player', 'world', 'ui']);
 const SFX_CATEGORY_METHODS = {
-  weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin', 'playDetonatorClick', 'playBulletImpact', 'playBulletFlyby'],
+  weapons: ['playShot', 'playReload', 'playSelect', 'playThrow', 'playGrenadePin', 'playDetonatorClick', 'playBulletImpact', 'playBulletFlyby', 'playDryFire', 'playLowAmmoTick'],
   explosions: ['playExplosion', 'playSmokeGrenade', 'playMolotov', 'playGrenadeBounce'],
-  player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing',
+  player: ['playFootstep', 'playJump', 'playVault', 'playSlide', 'playFallImpact', 'playDamage', 'playStunRing', 'playHeartbeat', 'playEarRing',
     'playParachuteOpen', 'playParachuteClose', 'playBandagingStart', 'playHealAt', 'playSwimStroke', 'playDrowning', 'playSplash'],
   world: ['playDoorToggle', 'playDoorBreak', 'playGlassBreak', 'playGiftOpen', 'playAnimalAlert', 'playVehicleCrash', 'playSkid', 'playPedal',
     'playInteractSound', 'playInteractCues'],
-  ui: ['playHitmarker', 'playPickup', 'playVictory']
+  ui: ['playHitmarker', 'playKillConfirm', 'playArmorBreak', 'playPickup', 'playVictory']
 };
 
 // Lanzadores: sonido propio (cohete / explosión pequeña); las ametralladoras ya tienen grabación propia
-const LAUNCHER_IDS = new Set(['rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco']);
+const LAUNCHER_IDS = new Set(['rocket_launcher', 'javelin']);
 // Superficies con pisada grabada (la chapa: bota real sobre piedra + lámina sintetizada, tools/sound/sfxSources.mjs)
 const STEP_SURFACES = new Set(['grass', 'stone', 'wood', 'sand', 'water', 'metal']);
 
@@ -159,8 +164,19 @@ export class SoundEngine {
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : 0.75 * this.vol.master;
-    // Limitador suave al final: nada pasa de ~-1 dBFS aunque coincidan explosiones y ráfagas
-    this.masterGain.connect(this._dynamics(MASTER_LIMITER, this.ctx.destination));
+    // Limitador suave al final: nada pasa de ~-1 dBFS aunque coincidan explosiones y ráfagas. Antes, un paso-bajo
+    // abierto (20 kHz) que muffleMix cierra un momento tras una explosión cercana o al quedar aturdido
+    const limiter = this._dynamics(MASTER_LIMITER, this.ctx.destination);
+    if (typeof this.ctx.createBiquadFilter === 'function') {
+      this._muffle = this.ctx.createBiquadFilter();
+      this._muffle.type = 'lowpass';
+      this._muffle.frequency.value = 20000;
+      this._muffle.Q.value = 0.5;
+      this.masterGain.connect(this._muffle);
+      this._muffle.connect(limiter);
+    } else {
+      this.masterGain.connect(limiter);
+    }
 
     this.sfxGain = this.ctx.createGain();
     this.sfxGain.gain.value = 0.85 * this.vol.sfx;
@@ -250,16 +266,48 @@ export class SoundEngine {
         room.normalize = false;
         room.buffer = ir;
         const send = this.ctx.createGain();
-        send.gain.value = OWN_ROOM_SEND;
+        const sends = ownShotSends(this._enclosure || 0);
+        send.gain.value = sends.room;
         bus.connect(room);
         room.connect(send);
         send.connect(out);
+        this._ownRoomSend = send;
+        // Sala larga (interiores): la misma toma con una cola de ~0,8 s; su envío lo abre setEnclosure
+        const [hl, hr] = buildRoomImpulse(rate, 0.85, 11, 0.8);
+        const hallIr = this.ctx.createBuffer(2, hl.length, rate);
+        hallIr.getChannelData(0).set(hl);
+        hallIr.getChannelData(1).set(hr);
+        const hall = this.ctx.createConvolver();
+        hall.normalize = false;
+        hall.buffer = hallIr;
+        const hallSend = this.ctx.createGain();
+        hallSend.gain.value = sends.hall;
+        bus.connect(hall);
+        hall.connect(hallSend);
+        hallSend.connect(out);
+        this._ownHallSend = hallSend;
       } catch {
         // sin sala: el disparo propio suena seco, en mono
       }
     }
     this._ownBus = bus;
     return bus;
+  }
+
+  /**
+   * Cuán cerrado está el sitio del jugador (0 campo abierto, 1 interior; camera.js measureEnclosure): mueve los envíos
+   * de las salas del disparo propio (shotMix.ownShotSends).
+   * @param {number} k
+   */
+  setEnclosure(k) {
+    const v = Math.round(Math.max(0, Math.min(1, +k || 0)) * 20) / 20;
+    if (v === this._enclosure) return;
+    this._enclosure = v;
+    if (!this.ctx || !this._ownRoomSend) return;
+    const sends = ownShotSends(v);
+    const t = this.ctx.currentTime;
+    this._ownRoomSend.gain.setTargetAtTime(sends.room, t, 0.15);
+    this._ownHallSend?.gain.setTargetAtTime(sends.hall, t, 0.15);
   }
 
   /**
@@ -580,22 +628,30 @@ export class SoundEngine {
   playShot(weaponId = 'pistol', distance = 0, sourcePos = null, suppressed = false, own = distance === 0 && !sourcePos) {
     if (!this.ctx || this.muted) return;
     // Propio: corta la recarga en curso, vaina al suelo y bombeo/cerrojo (sfxEngine.js)
-    if (own && weaponId !== 'fists') this._sfxOwnShot(weaponId);
+    if (own && weaponId !== 'fists') {
+      this._sfxOwnShot(weaponId);
+      this._ownShotLayers(weaponId, suppressed);
+    }
+    // Armas nuevas: el disparo grabado de su arma de referencia (weaponTraits.SHOT_SOUND_OF)
+    weaponId = shotSoundOf(weaponId);
+    // El disparo ajeno se oye cuando llega su sonido (343 m/s): la bala supersónica, su chasquido y su impacto llegan
+    // antes. Todo queda agendado en el reloj del AudioContext (sin temporizadores).
+    const when = this.ctx.currentTime + shotSoundDelay(distance, own);
     if (suppressed && weaponId !== 'fists' && !LAUNCHER_IDS.has(weaponId)) {
-      this._playSuppressedShot(weaponId, distance, distance > 0.25 ? sourcePos : null, own);
+      this._playSuppressedShot(weaponId, distance, distance > 0.25 ? sourcePos : null, own, when);
       return;
     }
     const maxHear = weaponId === 'sniper' ? 380 : 220;
     if (distance > maxHear) return;
     const atten = Math.max(0.04, 1 - distance / maxHear);
-    const now = this.ctx.currentTime;
+    const now = when;
     // Ligera variación orgánica de tono (+/-4%) para evitar timbre idéntico en ráfagas automáticas
     const pitchJitter = 1 - SHOT_PITCH_JITTER + Math.random() * SHOT_PITCH_JITTER * 2;
     const spatialPos = distance > 0.25 ? sourcePos : null;
 
-    if (this._playShotSample(weaponId, distance, spatialPos, maxHear, own)) return;
+    if (this._playShotSample(weaponId, distance, spatialPos, maxHear, own, when)) return;
     if (LAUNCHER_IDS.has(weaponId)) {
-      this._playLauncher(weaponId, distance, spatialPos);
+      this._playLauncher(weaponId, distance, spatialPos, when);
       return;
     }
 
@@ -838,7 +894,9 @@ export class SoundEngine {
     if (!this.ctx || this.muted) return;
     const scale = Math.min(1.3, 0.65 + damage / 90);
     // Cuerpo que cae contra el suelo y roce de ropa (grabados); sin muestras, golpe sintetizado
-    if (this.playSample('body_fall', { volume: Math.min(1, 0.75 * scale), jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) {
+    // Sobre lo que se pisa (tierra, piedra, madera, metal: weaponFoley.fallSampleName)
+    const fall = fallSampleName(this._groundSurface || 'grass', (n) => this.hasSample(n));
+    if (this.playSample(fall, { volume: Math.min(1, 0.75 * scale), jitter: 0.05, priority: VOICE_PRIORITY.LOCAL })) {
       this.playSample('cloth', { volume: 0.4, pitch: 0.9, priority: VOICE_PRIORITY.LOCAL });
       return;
     }
@@ -861,10 +919,11 @@ export class SoundEngine {
     const v = (isSprinting ? 1.35 : 1) * (0.85 + Math.random() * 0.15);
     const bright = isSprinting ? 1.12 : 1;
     const local = (attack, extra = null) => ({ when: t, priority: VOICE_PRIORITY.LOCAL, attack, ...extra });
-    this._groundSurface = mat; // las vainas del disparo propio caen sobre lo que se pisa
+    this._groundSurface = mat; // superficie que se pisa (la usan otros sonidos del jugador)
 
     // Pisada grabada según el material
-    const stepSample = `step_${STEP_SURFACES.has(mat) ? mat : 'grass'}`;
+    // Corriendo, la toma de carrera de esa superficie si la hay (weaponFoley.stepSampleName)
+    const stepSample = stepSampleName(STEP_SURFACES.has(mat) ? mat : 'grass', isSprinting, (n) => this.hasSample(n));
     if (this.playSample(stepSample, { volume: (isSprinting ? SFX_MIX.stepSprint : SFX_MIX.stepWalk) * v, pitch: isSprinting ? 1.06 : 1, jitter: 0.08, priority: VOICE_PRIORITY.LOCAL })) {
       return;
     }
@@ -1003,57 +1062,109 @@ export class SoundEngine {
    * Disparo con muestra grabada: propia (primera persona, por la sala estéreo), cercana o lejana según la distancia
    * (ver chooseShotSample). Devuelve false si no hay muestra y se sintetiza.
    */
-  _playShotSample(weaponId, distance, sourcePos, maxHear, own = false) {
+  _playShotSample(weaponId, distance, sourcePos, maxHear, own = false, when = 0) {
     if (!this.samples) return false;
     if (weaponId === 'fists') {
-      return this.playSample('melee_swing', { volume: 0.5, distance, maxHear: 40, sourcePos, jitter: 0.1 });
+      // Cada tajo con su tono y su fuerza (weaponFoley.meleeSwingVariation)
+      const sw = meleeSwingVariation();
+      return this.playSample('melee_swing', { volume: sw.volume, pitch: sw.pitch, distance, maxHear: 40, sourcePos, jitter: 0.03, when });
     }
     // Los lanzadores van por _playLauncher
     if (LAUNCHER_IDS.has(weaponId)) return false;
     const pick = chooseShotSample(weaponId, { distance, own, maxHear }, (n) => this.hasSample(n));
     if (!pick) return false;
-    return this._playShotPick(weaponId, pick, distance, sourcePos, maxHear);
+    return this._playShotPick(weaponId, pick, distance, sourcePos, maxHear, when);
   }
 
   /**
    * Reproduce la muestra elegida por el bus de disparos y, en ráfaga, apaga la cola del disparo anterior del mismo
    * tirador; solo si el nuevo de verdad suena (si el pool lleno lo deja mudo, la cola anterior sigue entera).
    */
-  _playShotPick(weaponId, pick, distance, sourcePos, maxHear) {
+  _playShotPick(weaponId, pick, distance, sourcePos, maxHear, when = 0) {
     this._lastSampleVoice = null;
     this._busOverride = this._shotBus || null;
     let ok;
     try {
       ok = this.playSample(pick.name, {
-        volume: SHOT_VOLUME,
+        volume: SHOT_VOLUME * shotVolumeJitter(),
         distance,
         maxHear,
         sourcePos,
         pitch: pick.pitch,
         jitter: pick.jitter,
         lowpass: pick.lowpass,
-        output: pick.own ? this._ownShotBus() : null
+        output: pick.own ? this._ownShotBus() : null,
+        when
       });
     } finally {
       this._busOverride = null;
     }
     const v = this._lastSampleVoice;
     if (v && !v.ended) {
-      this._chokeShotTail(weaponId, pick.own, sourcePos, v);
+      this._chokeShotTail(weaponId, pick.own, sourcePos, v, when || this.ctx.currentTime);
       v.shotWeapon = weaponId;
       v.shotOwn = pick.own;
       v.shotX = sourcePos ? sourcePos.x : NaN;
       v.shotZ = sourcePos ? sourcePos.z : NaN;
     }
+    if (ok && pick.own) this._ownShotEcho(weaponId, pick);
+    // Lejos (> 65 m), el eco del exterior del disparo ajeno: la misma toma, grave y baja, un poco después
+    const echo = shotEchoDelay(distance, pick.own);
+    if (ok && echo > 0) {
+      this.playSample(pick.name, {
+        volume: SHOT_VOLUME * SHOT_ECHO.gain, distance, maxHear, sourcePos, pitch: pick.pitch * 0.94, jitter: 0.005,
+        lowpass: SHOT_ECHO.lowpass, when: (when || this.ctx.currentTime) + echo, priority: VOICE_PRIORITY.FAR
+      });
+    }
     return ok;
+  }
+
+  /**
+   * Capas del disparo propio que la toma no trae (weaponFoley.ownShotLayers): el golpe grave en el pecho y el ciclo
+   * del mecanismo (ida y vuelta del cerrojo o la corredera).
+   */
+  _ownShotLayers(weaponId, suppressed = false) {
+    const L = ownShotLayers(weaponId, suppressed);
+    if (!L || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const [f0, f1, dur, vol] = L.punch;
+    const p = this._vary(0.05);
+    this._playPunchOsc('sine', f0 * p, f1 * p, dur, vol, { when: t, attack: 0.002, priority: VOICE_PRIORITY.LOCAL });
+    const m = L.mech;
+    if (m) {
+      const q = this._vary(0.06);
+      this.playFilteredNoise(0.018, m.hz * q, m.hz * 0.8 * q, m.vol, { when: t + m.delay, attack: 0.001, q: 2.4 });
+      this.playFilteredNoise(0.022, m.hz * 0.85 * q, m.hz * 0.7 * q, m.vol * 0.8, { when: t + m.delay + m.back, attack: 0.001, q: 2.4 });
+    }
+  }
+
+  /**
+   * Al aire libre, el valle devuelve un eco apagado del disparo propio (weaponFoley.outdoorEcho); en un interior
+   * suena la sala larga y no hay eco. Como mucho uno cada OUTDOOR_ECHO.minGapS (en ráfaga no se amontonan).
+   */
+  _ownShotEcho(weaponId, pick) {
+    const now = this.ctx.currentTime;
+    if (now - (this._lastEchoAt ?? -9) < OUTDOOR_ECHO.minGapS) return;
+    const e = outdoorEcho(weaponId, this._enclosure || 0, pick.name.includes('_sup'));
+    if (!e || e.gain < 0.005) return;
+    this._lastEchoAt = now;
+    this.playSample(pick.name, {
+      volume: SHOT_VOLUME * e.gain,
+      when: now + e.delay,
+      pitch: 0.97,
+      jitter: 0.03,
+      lowpass: e.lowpass,
+      output: this._shotBus || null
+    });
   }
 
   /**
    * Ráfagas: la cola (1-2 s) de cada disparo se apilaba con las siguientes y llenaba el pool de voces. El disparo
    * nuevo funde en ~90 ms la del anterior del mismo arma y tirador; el último de la ráfaga conserva la suya entera.
    */
-  _chokeShotTail(weaponId, own, sourcePos, except = null) {
-    const now = this.ctx.currentTime;
+  _chokeShotTail(weaponId, own, sourcePos, except = null, at = null) {
+    // `at`: cuando empieza a sonar el disparo nuevo (el ajeno llega tarde por la distancia); ahí se funde la cola
+    const now = Math.max(this.ctx.currentTime, at ?? 0);
     const x = sourcePos ? sourcePos.x : NaN;
     const z = sourcePos ? sourcePos.z : NaN;
     for (const v of this.activeVoices) {
@@ -1080,30 +1191,31 @@ export class SoundEngine {
    * y, en las supersónicas, el chasquido de la bala), con el tono natural ±2 % y solo el filtro normal de distancia.
    * Se oye a SUPPRESSED_MAX_HEAR metros como mucho.
    */
-  _playSuppressedShot(weaponId, distance, sourcePos, own = false) {
+  _playSuppressedShot(weaponId, distance, sourcePos, own = false, when = 0) {
     const maxHear = weaponId === 'sniper' ? SUPPRESSED_MAX_HEAR * 1.3 : SUPPRESSED_MAX_HEAR;
     if (distance > maxHear) return;
     const pick = this.samples && chooseShotSample(weaponId, { distance, own, suppressed: true, maxHear }, (n) => this.hasSample(n));
-    if (pick && this._playShotPick(weaponId, pick, distance, sourcePos, maxHear)) return;
+    if (pick && this._playShotPick(weaponId, pick, distance, sourcePos, maxHear, when)) return;
     // Sin muestras (aún cargando): soplido sordo y clic del cerrojo sintetizados
     const atten = Math.max(0.05, 1 - distance / maxHear);
     const jitter = 0.98 + Math.random() * 0.04;
-    const opts = { distance, sourcePos };
+    const opts = { distance, sourcePos, when: when || undefined };
     this.playFilteredNoise(0.1, 1100 * jitter, 380, 0.34 * atten, { ...opts, playbackRate: jitter });
     if (distance < 25) this.playFilteredNoise(0.035, 4200 * jitter, 2600, 0.1 * atten, opts);
   }
 
   /** Disparo de lanzacohetes o mortero: golpe grave y soplido de gases. */
-  _playLauncher(weaponId, distance, sourcePos) {
-    if (this._sfxLaunch(weaponId, distance, sourcePos)) return;
+  _playLauncher(weaponId, distance, sourcePos, when = 0) {
+    if (this._sfxLaunch(weaponId, distance, sourcePos, when)) return;
     const rocket = weaponId === 'rocket_launcher' || weaponId === 'javelin';
-    if (this.playSample(rocket ? 'rocket_launch' : 'blast_small', { volume: rocket ? 0.9 : 0.75, pitch: rocket ? 1 : 0.8, distance, maxHear: 300, sourcePos, jitter: 0.05 })) {
+    if (this.playSample(rocket ? 'rocket_launch' : 'blast_small', { volume: rocket ? 0.9 : 0.75, pitch: rocket ? 1 : 0.8, distance, maxHear: 300, sourcePos, jitter: 0.05, when })) {
       return;
     }
     const atten = Math.max(0.05, 1 - distance / 300);
     const mortar = !rocket;
-    this._playPunchOsc('sine', mortar ? 70 : 95, 30, mortar ? 0.45 : 0.3, 0.75 * atten, { distance, sourcePos });
-    this.playFilteredNoise(mortar ? 0.35 : 0.8, mortar ? 900 : 2400, 180, 0.55 * atten, { distance, sourcePos });
+    const at = when || undefined;
+    this._playPunchOsc('sine', mortar ? 70 : 95, 30, mortar ? 0.45 : 0.3, 0.75 * atten, { distance, sourcePos, when: at });
+    this.playFilteredNoise(mortar ? 0.35 : 0.8, mortar ? 900 : 2400, 180, 0.55 * atten, { distance, sourcePos, when: at });
   }
 
   // ==================== VEHÍCULOS ====================
@@ -1168,7 +1280,7 @@ export class SoundEngine {
       this.vehicleVoices.set(id, v);
     }
     v.seen = now;
-    const cfg = VEHICLE_ENGINE[vehicleBase(type)] || VEHICLE_ENGINE.hummer;
+    const cfg = VEHICLE_ENGINE[type] || VEHICLE_ENGINE.hummer;
     const s = Math.abs(speed);
     // Marchas: el tono sube dentro de cada una y cae un poco al cambiar
     const gear = Math.min(cfg.gears - 1, Math.floor(s / cfg.gearSpan));
@@ -1515,10 +1627,126 @@ export class SoundEngine {
     osc.stop(now + 0.12);
   }
 
-  /** Recibir daño: quejido del jugador (grabado); sin muestras, golpe grave sintetizado. */
-  playDamage() {
+  /**
+   * Confirmación de baja (o abatido) que causa uno: un golpe grave y seco bajo dos notas que bajan, distinto del tic del
+   * impacto. Con tiro a la cabeza, un brillo agudo encima.
+   */
+  playKillConfirm(isHeadshot = false) {
     if (!this.ctx || this.muted) return;
-    if (this.playSample('hurt', { volume: 0.6, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;
+    const t = this.ctx.currentTime + 0.035; // detrás del tic del impacto, que sí se oye
+    const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
+    this._playPunchOsc('sine', 150, 52, 0.16, 0.32, local(t, 0.002));
+    this.playFilteredNoise(0.05, 2400, 900, 0.1, local(t, 0.001, { q: 1.2 }));
+    this._playPunchOsc('triangle', 1175, 1170, 0.09, 0.1, local(t + 0.01, 0.003));
+    this._playPunchOsc('triangle', 880, 878, 0.16, 0.09, local(t + 0.075, 0.003));
+    if (isHeadshot) this._playPunchOsc('sine', 2640, 2600, 0.12, 0.05, local(t + 0.02, 0.002));
+  }
+
+  /** Chaleco del enemigo roto: crujido de placa que cede (ruido que se oscurece y un golpe hueco). */
+  playArmorBreak() {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime + 0.02;
+    const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
+    this.playFilteredNoise(0.22, 2600, 600, 0.2, local(t, 0.002, { q: 0.9 }));
+    this._playPunchOsc('square', 420, 160, 0.12, 0.06, local(t, 0.002));
+    this.playFilteredNoise(0.06, 4200, 3000, 0.08, local(t + 0.07, 0.001, { q: 1.8 }));
+  }
+
+  /**
+   * Últimas balas del cargador: un clic metálico corto y agudo encima del disparo propio, más agudo cuanto menos queda.
+   * @param {number} left fracción de las últimas balas que queda (1 = la primera de las últimas, ~0 = la última)
+   */
+  playLowAmmoTick(left = 1) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime + 0.012;
+    const f = 3100 + (1 - Math.max(0, Math.min(1, left))) * 900;
+    const local = (when, attack, extra = null) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL, ...extra });
+    this.playFilteredNoise(0.03, f, f * 0.8, 0.07, local(t, 0.001, { q: 2.2, filterType: 'bandpass' }));
+    this._playPunchOsc('triangle', f * 0.62, f * 0.6, 0.035, 0.035, local(t, 0.001));
+  }
+
+  /**
+   * Latido con poca vida: dos golpes graves (lub-dub), más fuertes cuanto menos vida.
+   * @param {number} amount 0..1 (gameFeel.lowHealthAmount)
+   */
+  playHeartbeat(amount = 0.5) {
+    if (!this.ctx || this.muted) return;
+    const a = Math.max(0, Math.min(1, amount));
+    const t = this.ctx.currentTime;
+    const v = 0.2 + a * 0.25;
+    const local = (when, attack) => ({ when, attack, priority: VOICE_PRIORITY.LOCAL });
+    this._playPunchOsc('sine', 62, 40, 0.12, v, local(t, 0.008));
+    this._playPunchOsc('sine', 56, 36, 0.1, v * 0.7, local(t + 0.17, 0.008));
+  }
+
+  /**
+   * Pitido en los oídos y la mezcla apagada (paso-bajo) tras una explosión cercana que no aturde.
+   * @param {number} strength 0..1 (cerca = 1)
+   */
+  playEarRing(strength = 0.6) {
+    if (!this.ctx || this.muted) return;
+    const k = Math.max(0, Math.min(1, strength));
+    const secs = 0.5 + k * 0.6;
+    this._playPunchOsc('sine', 3900, 3700, secs, 0.025 + k * 0.035, { attack: 0.02, priority: VOICE_PRIORITY.LOCAL });
+    this.muffleMix(secs, 900 + (1 - k) * 2400);
+  }
+
+  /**
+   * Amortigua toda la mezcla (paso-bajo en la salida general) y la devuelve poco a poco: explosión cercana, aturdido.
+   * @param {number} secs cuánto dura hasta volver del todo
+   * @param {number} cutoffHz el corte en el peor momento
+   */
+  muffleMix(secs = 1, cutoffHz = 1200) {
+    if (!this.ctx || !this._muffle) return;
+    const f = this._muffle.frequency;
+    const t = this.ctx.currentTime;
+    const now = typeof f.value === 'number' ? f.value : 20000;
+    f.cancelScheduledValues?.(t);
+    f.setValueAtTime(Math.min(now, 20000), t);
+    f.exponentialRampToValueAtTime(Math.max(300, Math.min(now, cutoffHz)), t + 0.04);
+    f.exponentialRampToValueAtTime(20000, t + 0.04 + Math.max(0.2, secs));
+  }
+
+  /**
+   * Ducking: con disparos y explosiones cerca, el ambiente (bosque, río, viento) baja unos dB y vuelve en ~2 s, para
+   * que el combate domine la mezcla.
+   * @param {number} depth 0..1 (1 = el máximo, DUCK_MAX_DB)
+   */
+  duckAmbience(depth = 1) {
+    if (!this.ctx || !this.ambienceGain) return;
+    const d = Math.max(0, Math.min(1, depth));
+    const g = this.ambienceGain.gain;
+    const t = this.ctx.currentTime;
+    const base = 0.9 * this.vol.ambience;
+    const target = base * 10 ** ((-DUCK_MAX_DB * d) / 20);
+    const cur = typeof g.value === 'number' ? g.value : base;
+    if (cur <= target + 1e-4 && t < (this._duckHoldUntil || 0)) {
+      this._duckHoldUntil = Math.max(this._duckHoldUntil, t + DUCK_HOLD_S);
+    } else {
+      this._duckHoldUntil = t + DUCK_HOLD_S;
+    }
+    g.cancelScheduledValues?.(t);
+    g.setValueAtTime(cur, t);
+    g.linearRampToValueAtTime(Math.min(cur, target), t + 0.06);
+    g.setValueAtTime(Math.min(cur, target), this._duckHoldUntil);
+    g.linearRampToValueAtTime(base, this._duckHoldUntil + DUCK_RELEASE_S);
+  }
+
+  /** Gatillo en vacío: clic seco del percutor (grabado; sin muestras, un clic sintetizado). */
+  playDryFire() {
+    if (!this.ctx || this.muted) return;
+    if (this.playSample('dry_fire', { volume: SFX_MIX.mech ?? 0.6, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;
+    const t = this.ctx.currentTime;
+    this.playFilteredNoise(0.025, 3800, 2600, 0.16, { when: t, attack: 0.001, q: 1.6, priority: VOICE_PRIORITY.LOCAL });
+    this._playPunchOsc('square', 1900, 1500, 0.02, 0.05, { when: t, attack: 0.001, priority: VOICE_PRIORITY.LOCAL });
+  }
+
+  /** Recibir daño: quejido del jugador (grabado); sin muestras, golpe grave sintetizado. */
+  playDamage(damage = 20) {
+    if (!this.ctx || this.muted) return;
+    // La bala entra en el cuerpo (golpe sordo grabado) y el quejido llega un instante después
+    const hit = this.hasSample('hit_body') && this.playSample('hit_body', { volume: bodyHitVolume(damage), jitter: 0.06, priority: VOICE_PRIORITY.LOCAL });
+    if (this.playSample('hurt', { volume: 0.6, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL, when: hit ? this.ctx.currentTime + 0.06 : 0 })) return;
     this._playPunchOsc('sine', 125, 38, 0.18, 0.45);
   }
 
@@ -1574,6 +1802,7 @@ export class SoundEngine {
    */
   playReload(weaponId = null, plan = null) {
     if (!this.ctx || this.muted) return;
+    weaponId = reloadSoundOf(weaponId);
     // Piezas grabadas por fases (sfxEngine.js); sin ellas, el clic de cierre grabado o sintetizado
     if (this._sfxReload(weaponId, plan)) return;
     if (!weaponId && this.playSample('weapon_select', { volume: 0.35, pitch: 1.1, jitter: 0.04, priority: VOICE_PRIORITY.LOCAL })) return;

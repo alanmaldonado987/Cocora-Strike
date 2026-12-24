@@ -5,7 +5,6 @@
 import { buildDeathCrateContents } from '../../shared/crate.js';
 import {
   WEAPONS,
-  raycastVoxels,
   hasLineOfSight,
   GAME_PHASE,
   PLAYER_STATE,
@@ -13,46 +12,29 @@ import {
   MOVE_MODE,
   DEPLOY_CONFIG
 } from '../../shared/mapData.js';
-import { positionAt, resolveRewindTime, vehiclePoseAt } from './lagCompensation.js';
-import { rayHitsVehicle } from './vehicles.js';
+import { resolveRewindTime } from './lagCompensation.js';
 import { VEHICLE_TYPES, seatCanShoot } from '../../shared/vehicles.js';
-import { rayHitsBody, hitboxPoseOf, coverBodyDrop, zoneDamageMult } from '../../shared/hitbox.js';
+import { rayHitsBody, hitboxPoseOf, coverBodyDrop } from '../../shared/hitbox.js';
 import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
 import { absorbWithArmor } from '../../shared/armor.js';
 import { absorbWithShield, shieldCovers, shieldCoversZone, shieldPoseOf, shieldStopsSource, shieldWearOf } from '../../shared/shield.js';
-import { shotSpread } from '../../shared/spread.js';
-import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
+import { shotSpread, pelletOffset } from '../../shared/spread.js';
+import { hasAltFire, noteShot, shotCadenceOk, shotRounds, triangleDirs } from '../../shared/fireModes.js';
 import { coverPeekPart } from '../../shared/physics/cover.js';
 
-// Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
-const _bulletPath = createBulletPath();
-const _segOrigin = { x: 0, y: 0, z: 0 };
-const _segDir = { x: 0, y: 0, z: 0 };
-const _vehPose = { type: '', x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };
 const _body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
-/** El machete es un tajo, no un punto: da con esto (m) de más alrededor del cuerpo. */
-const MELEE_REACH_M = 0.22;
+// Perdigones: ejes del disparo y dirección de cada uno (reutilizados)
+const _pelletRight = { x: 1, y: 0, z: 0 };
+const _pelletUp = { x: 0, y: 1, z: 0 };
+const _pelletUV = { u: 0, v: 0 };
+const _pelletDir = { x: 0, y: 0, z: 1 };
+/** Margen (ms) con que se acepta un disparo justo al terminar de sacar el arma: el vaivén de la red entre el cambio y el tiro. */
+const DRAW_NET_MARGIN_MS = 80;
 const _peekPart = { dx: 0, dz: 0, minY: 0, maxY: 0, r: 0 };
 const _coverEye = { dx: 0, dz: 0, minY: 0, maxY: 0, r: 0 };
-/** Los bots apuntan sin compensar la caída de la bala: tiro recto (sin velocidad de boca). */
-const _botStraightSpec = { range: 0 };
-
-/**
- * Punto de impacto pedido con un arma emplazada: finito y a una distancia horizontal de la boca del tubo dentro del
- * alcance del arma (con un pequeño margen por redondeo). null si no vale.
- * @param {{x:number,y:number,z:number}} origin
- * @param {{x:number,y:number,z:number}|null|undefined} target
- * @param {{ range: number, minRange?: number }} wSpec
- */
-export function sanitizeDeployTarget(origin, target, wSpec) {
-  if (!target || !origin) return null;
-  const d = Math.hypot(target.x - origin.x, target.z - origin.z);
-  if (d < (wSpec.minRange || 0) * 0.9 || d > wSpec.range * 1.02) return null;
-  if (Math.abs(target.y - origin.y) > wSpec.range) return null;
-  return { x: target.x, y: target.y, z: target.z };
-}
+const _triangleDirs = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
 
 /** Dónde lleva el escudo un jugador (shared/shield.js): lo mismo que dibujan los clientes. */
 function shieldPoseOfPlayer(p, now) {
@@ -118,7 +100,7 @@ export const combatMethods = {
       if (!seatCanShoot(VEHICLE_TYPES[veh.type], shooter.seat, veh.heading, Math.atan2(d.x || 0, d.z || 0), Math.asin(Math.max(-1, Math.min(1, (d.y || 0) / len))))) return;
     } else if (shooter.state !== PLAYER_STATE.GROUND) return;
 
-    // Armas emplazadas (mortero, tatuco, M2): solo con el montaje hecho; los morteros, al punto elegido dentro del alcance
+    // Armas emplazadas (la M2): solo con el montaje hecho
     let aimTarget = null;
     const wSpec = WEAPONS[shooter.equipped];
     if (wSpec?.lockOn && !shooter.isBot) {
@@ -128,10 +110,6 @@ export const combatMethods = {
     if (wSpec?.deploy) {
       if (shooter.moveMode !== MOVE_MODE.DEPLOYED) return;
       if ((shooter.deployTimer || 0) < DEPLOY_CONFIG.setupSec * DEPLOY_CONFIG.serverSetupFraction) return;
-      if (wSpec.deploy === 'mortar') {
-        aimTarget = sanitizeDeployTarget(payload.origin, payload.target, wSpec);
-        if (!aimTarget) return;
-      }
     }
 
     if (shooter.healingUntil > 0) {
@@ -139,36 +117,38 @@ export const combatMethods = {
     }
     if (shooter.reviving) this.cancelRevive(shooter); // disparar suelta al aliado que se revivía
     shooter.suppressorFitted = payload.sup === true;
-    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0);
+    const alt = payload.alt === true && hasAltFire(wSpec);
+    shooter.adsShot = payload.ads === true;
+    this.executeAuthoritativeShot(shooter, payload.origin, payload.dir, shooter.equipped, 1.0, payload.viewTime, aimTarget, payload.cookMs || 0, alt);
   },
 
   // viewTime: instante (hora del servidor) en que el tirador veía a los demás; los bots no lo usan.
   // aimTarget (opcional, bots): punto al que apuntan los lanzables y morteros con tiro parabólico
   // cookMs (opcional): tiempo sin seguro de un lanzable cocinable antes de soltarlo
-  // vehicleShot (opcional, server/room/vehicleWeapons.js): bala de un arma de vehículo { spec, origin, extra }: sale
-  // de la boca de la torreta (ya calculada por el servidor), sin el arma ni la munición del jugador; `extra` va en el
-  // SHOT_FIRED (vehículo, arma, munición)
-  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0, vehicleShot = null) {
+  // alt: disparo alterno (tres balas en triángulo, shared/fireModes.js); las ráfagas son disparos sueltos seguidos
+  executeAuthoritativeShot(shooter, rawOrigin, rawDir, weaponId, damageMult = 1.0, viewTime = null, aimTarget = null, cookMs = 0, alt = false) {
     const now = this.now();
     if (shooter.isBot && shooter.stunnedUntil > now) return; // aturdido por una granada aturdidora
     const rewindTime = shooter.isBot ? null : resolveRewindTime(viewTime, now);
-    const wSpec = vehicleShot ? vehicleShot.spec : WEAPONS[weaponId];
-    const wState = vehicleShot ? null : shooter.weapons[weaponId];
-    if (!wSpec || (!vehicleShot && (!wState || !wState.unlocked))) return;
-    if (wState) {
-      // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
-      if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
-      if (now - shooter.lastShotAt < wSpec.fireRateMs * 0.82) return;
+    const wSpec = WEAPONS[weaponId];
+    const wState = shooter.weapons[weaponId];
+    if (!wSpec || !wState || !wState.unlocked) return;
+    // Escopeta cargando cartucho a cartucho: disparar la interrumpe si ya hay alguno dentro
+    if (shooter.reloadingUntil > now && !this.interruptShellReload(shooter, weaponId, now)) return;
+    // Cadencia: la normal, la de dentro de una ráfaga o la del disparo alterno
+    if (!shotCadenceOk(wSpec, shooter, now, alt)) return;
+    // Aún sacando el arma (handleSwitchWeapon); el margen cubre el vaivén de la red
+    if (!shooter.isBot && now < (shooter.weaponReadyAt || 0) - DRAW_NET_MARGIN_MS) return;
 
-      if (wSpec.magSize > 0) {
-        if (wState.mag <= 0) {
-          this.startReloadForPlayer(shooter);
-          return;
-        }
-        wState.mag -= 1;
+    const shot = shotRounds(wSpec, alt, wState.mag);
+    if (wSpec.magSize > 0) {
+      if (wState.mag <= 0) {
+        this.startReloadForPlayer(shooter);
+        return;
       }
-      shooter.lastShotAt = now;
+      wState.mag -= shot.rounds;
     }
+    noteShot(wSpec, shooter, now, alt);
 
     const eyeH = this.getParticipantEyeHeight(shooter);
     const expectedOrigin = { x: shooter.x, y: shooter.y + eyeH, z: shooter.z };
@@ -185,8 +165,7 @@ export const combatMethods = {
     );
 
     let origin = expectedOrigin;
-    if (vehicleShot) origin = vehicleShot.origin;
-    else if (originDist <= 2.1 && hasLineOfSight(this.map, expectedOrigin, rawOrigin, 0.04)) {
+    if (originDist <= 2.1 && hasLineOfSight(this.map, expectedOrigin, rawOrigin, 0.04)) {
       origin = rawOrigin;
     }
 
@@ -198,7 +177,7 @@ export const combatMethods = {
     };
     // Pegado a una pared, un cliente antiguo podía mandar la dirección desde la boca del arma (metida en la pared)
     // hacia un punto que quedaba detrás: la bala salía hacia atrás. Nunca se dispara a espaldas de quien dispara.
-    if (!shooter.isBot && !vehicleShot && Number.isFinite(shooter.yaw)) {
+    if (!shooter.isBot && Number.isFinite(shooter.yaw)) {
       const fx = Math.sin(shooter.yaw);
       const fz = Math.cos(shooter.yaw);
       const horiz = Math.hypot(baseDir.x, baseDir.z);
@@ -208,7 +187,7 @@ export const combatMethods = {
       }
     }
 
-    // Explosivos lanzables y armas de proyectil (lanzacohetes, morteros): no son disparos instantáneos
+    // Explosivos lanzables y armas de proyectil (lanzacohetes, Javelin): no son disparos instantáneos
     if (wSpec.throwable) {
       this.throwExplosive(shooter, origin, baseDir, now, aimTarget, cookMs);
       return;
@@ -249,264 +228,78 @@ export const combatMethods = {
       }
     }
 
-    const pelletCount = wSpec.pellets || 1;
+    const pelletCount = shot.pellets;
+    // Disparo en triángulo: las balas van a sus tres puntas, siempre iguales
+    const triangle = alt ? triangleDirs(baseDir, wSpec.altFire.spreadRad, _triangleDirs) : null;
     // Los perdigones los reparte el servidor: al correr, saltar o deslizarse se abren igual que las balas (shared/spread.js)
-    const pelletCone = pelletCount > 1 && !vehicleShot ? shotSpread(weaponId, wSpec, {
+    const pelletCone = pelletCount > 1 && !triangle ? shotSpread(weaponId, wSpec, {
       speed: Math.hypot(shooter.vx || 0, shooter.vz || 0),
       airborne: shooter.state === PLAYER_STATE.GROUND && shooter.onGround === false,
       sliding: shooter.isSliding,
       crouching: shooter.isCrouching,
-      prone: shooter.isProne
+      prone: shooter.isProne,
+      // Apuntando con la mira, el patrón se cierra (lo manda el cliente en el disparo; los bots, de cadera)
+      ads: !shooter.isBot && shooter.adsShot === true
     }) : wSpec.spread;
-    const playerDamageMap = new Map();
-    const animalDamageMap = new Map();
-    const vehicleDamageMap = new Map();
-    const droneDamageMap = new Map();
+    // Perdigones en patrón circular (shared/spread.js pelletOffset), en los ejes derecha y arriba del disparo
+    const pelletRot = this.random() * Math.PI * 2;
+    if (pelletCount > 1) {
+      const h = Math.hypot(baseDir.x, baseDir.z);
+      if (h > 1e-4) {
+        _pelletRight.x = -baseDir.z / h;
+        _pelletRight.y = 0;
+        _pelletRight.z = baseDir.x / h;
+      } else {
+        _pelletRight.x = 1;
+        _pelletRight.y = 0;
+        _pelletRight.z = 0;
+      }
+      _pelletUp.x = _pelletRight.y * baseDir.z - _pelletRight.z * baseDir.y;
+      _pelletUp.y = _pelletRight.z * baseDir.x - _pelletRight.x * baseDir.z;
+      _pelletUp.z = _pelletRight.x * baseDir.y - _pelletRight.y * baseDir.x;
+    }
     const tracerEnds = [];
     let anyEntityHit = false;
+    this.ensureBulletPool();
 
     for (let pIdx = 0; pIdx < pelletCount; pIdx++) {
       let dir = baseDir;
-      if (pelletCount > 1) {
-        const cone = pelletCone;
-        const px = baseDir.x + (this.random() - 0.5) * cone * 1.8;
-        const py = baseDir.y + (this.random() - 0.5) * cone * 1.4;
-        const pz = baseDir.z + (this.random() - 0.5) * cone * 1.8;
+      if (triangle) dir = triangle[pIdx];
+      else if (pelletCount > 1) {
+        pelletOffset(pIdx, pelletCount, pelletCone, pelletRot, this.random() * 2 - 1, this.random() * 2 - 1, _pelletUV);
+        const px = baseDir.x + _pelletRight.x * _pelletUV.u + _pelletUp.x * _pelletUV.v;
+        const py = baseDir.y + _pelletRight.y * _pelletUV.u + _pelletUp.y * _pelletUV.v;
+        const pz = baseDir.z + _pelletRight.z * _pelletUV.u + _pelletUp.z * _pelletUV.v;
         const plen = Math.hypot(px, py, pz) || 1;
-        dir = { x: px / plen, y: py / plen, z: pz / plen };
+        _pelletDir.x = px / plen;
+        _pelletDir.y = py / plen;
+        _pelletDir.z = pz / plen;
+        dir = _pelletDir;
       }
-
-      // Trayectoria parabólica (caída de bala): el rayo se parte en tramos y se prueba cada uno en orden con el mundo y
-      // los blancos (con el mismo rebobinado de latencia). `travelled` = metros recorridos hasta el impacto (caída de daño).
-      let pathSpec = wSpec;
-      if (shooter.isBot) {
-        _botStraightSpec.range = wSpec.range;
-        pathSpec = _botStraightSpec;
-      }
-      computeBulletPath(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, pathSpec, _bulletPath, wSpec.range);
-      const pts = _bulletPath.pts;
-      let worldHit = null;
-      let endPoint = null;
-      let hitTarget = null;
-      let hitAnimal = null;
-      let hitVehicle = null;
-      let hitDrone = null;
-      let hitZone = null;
-      let travelled = 0;
-
-      for (let seg = 0; seg < _bulletPath.count; seg++) {
-        const k = seg * 3;
-        const sx = pts[k];
-        const sy = pts[k + 1];
-        const sz = pts[k + 2];
-        const ddx = pts[k + 3] - sx;
-        const ddy = pts[k + 4] - sy;
-        const ddz = pts[k + 5] - sz;
-        const segLen = Math.hypot(ddx, ddy, ddz);
-        if (segLen < 1e-6) continue;
-        _segOrigin.x = sx;
-        _segOrigin.y = sy;
-        _segOrigin.z = sz;
-        _segDir.x = ddx / segLen;
-        _segDir.y = ddy / segLen;
-        _segDir.z = ddz / segLen;
-
-        const segWorld = raycastVoxels(this.map, _segOrigin, _segDir, segLen);
-        let bestDist = segWorld.dist;
-        let segEnd = segWorld.point;
-        let segTarget = null;
-        let segAnimal = null;
-        let segZone = null;
-
-        // Vehículos (no el propio): carrocería, o la ventana de un asiento de la cabina
-        let segVehicle = null;
-        let segWindow = -1;
-        if (this.vehicles) {
-          for (const veh of this.vehicles.values()) {
-            if (veh.destroyedAt || veh.id === shooter.vehicleId) continue;
-            const pose = rewindTime === null ? veh : vehiclePoseAt(veh, rewindTime, _vehPose);
-            const hit = rayHitsVehicle(pose, _segOrigin, _segDir, bestDist);
-            if (hit && hit.dist < bestDist) {
-              bestDist = hit.dist;
-              segEnd = hit.point;
-              segVehicle = veh;
-              segWindow = hit.window;
-            }
-          }
-        }
-
-        // Drones en el aire (server/room/drones.js): esferas
-        let segDrone = null;
-        const droneHit = this.rayHitsDrone?.(_segOrigin, _segDir, bestDist, shooter.id);
-        if (droneHit) {
-          bestDist = droneHit.dist;
-          segEnd = droneHit.point;
-          segDrone = droneHit.drone;
-          segVehicle = null;
-          segWindow = -1;
-        }
-
-        for (const target of this.players.values()) {
-          if (target.id === shooter.id || !target.alive || target.state === PLAYER_STATE.PLANE || target.spectating) continue;
-          // Dentro de una cabina solo se le alcanza por su ventana (abajo)
-          if (this.isShieldedOccupant?.(target)) continue;
-          const pos = rewindTime === null ? target : positionAt(target, rewindTime);
-          const hit = this.intersectRayPlayer(_segOrigin, _segDir, target, bestDist, pos, weaponId === 'fists' ? MELEE_REACH_M : 0);
-          if (hit && hit.dist < bestDist) {
-            bestDist = hit.dist;
-            segEnd = hit.point;
-            segTarget = target;
-            segAnimal = null;
-            segZone = hit.zone;
-            segVehicle = null;
-            segWindow = -1;
-            segDrone = null;
-          }
-        }
-
-        for (const animal of this.wildlife.values()) {
-          if (!animal.alive) continue;
-          const aPos = rewindTime === null ? animal : positionAt(animal, rewindTime);
-          const hit = this.intersectRayCylinder(
-            _segOrigin,
-            _segDir,
-            aPos.x,
-            aPos.y,
-            aPos.z,
-            animal.radius + 0.14,
-            animal.height + 0.12,
-            bestDist
-          );
-          if (hit && hit.dist < bestDist) {
-            bestDist = hit.dist;
-            segEnd = hit.point;
-            segAnimal = animal;
-            segTarget = null;
-            segZone = null;
-            segVehicle = null;
-            segWindow = -1;
-            segDrone = null;
-          }
-        }
-
-        // Por una ventana: el tiro es para quien va en ese asiento si está expuesto (sin cabina, o disparando por
-        // ella); si no hay nadie o la cabina lo protege, el vidrio blindado es del vehículo
-        if (segVehicle && segWindow >= 0) {
-          const occ = segVehicle.occupants[segWindow];
-          const p = occ ? this.players.get(occ) : null;
-          if (p?.alive && !this.isShieldedOccupant?.(p)) {
-            segTarget = p;
-            segZone = segEnd.y > p.y + 1.05 ? 'head' : 'chest';
-            segVehicle = null;
-          }
-        }
-
-        endPoint = segEnd;
-        if (segWorld.hit || segTarget || segAnimal || segVehicle || segDrone || segWindow >= 0) {
-          worldHit = segWorld;
-          hitTarget = segTarget;
-          hitAnimal = segAnimal;
-          hitVehicle = segVehicle;
-          hitDrone = segDrone;
-          hitZone = segZone;
-          travelled += bestDist;
-          break;
-        }
-        travelled += segLen;
-      }
-      if (!endPoint) endPoint = { x: origin.x, y: origin.y, z: origin.z };
-      const falloff = damageFalloffMult(wSpec, travelled);
-
-      if (pIdx < 5) tracerEnds.push(endPoint);
-
-      if (hitTarget) {
-        anyEntityHit = true;
-        const pelletDmg = wSpec.damage * zoneDamageMult(hitZone, wSpec) * damageMult * falloff;
-        const prev = playerDamageMap.get(hitTarget) || { dmg: 0, best: 0, zone: hitZone, hitPoint: endPoint };
-        prev.dmg += pelletDmg;
-        // Con perdigones, la zona que se anuncia es la del que más daño hizo
-        if (pelletDmg > prev.best) {
-          prev.best = pelletDmg;
-          prev.zone = hitZone;
-        }
-        prev.hitPoint = endPoint;
-        playerDamageMap.set(hitTarget, prev);
-      } else if (hitDrone) {
-        anyEntityHit = true;
-        droneDamageMap.set(hitDrone, (droneDamageMap.get(hitDrone) || 0) + wSpec.damage * damageMult * falloff);
-      } else if (hitVehicle) {
-        anyEntityHit = true;
-        const prev = vehicleDamageMap.get(hitVehicle) || 0;
-        vehicleDamageMap.set(hitVehicle, prev + wSpec.damage * damageMult * falloff);
-      } else if (hitAnimal) {
-        anyEntityHit = true;
-        const pelletDmg = wSpec.damage * damageMult * falloff;
-        const prev = animalDamageMap.get(hitAnimal) || { dmg: 0, hitPoint: endPoint };
-        prev.dmg += pelletDmg;
-        prev.hitPoint = endPoint;
-        animalDamageMap.set(hitAnimal, prev);
-      } else if (worldHit && worldHit.hit && worldHit.collider) {
-        if (worldHit.collider.tag === 'door' && worldHit.collider.meta?.doorId) {
-          const door = this.doorsById.get(worldHit.collider.meta.doorId);
-          if (door && !door.destroyed) {
-            this.damageDoor(door, Math.max(8, Math.round(wSpec.damage * damageMult)));
-          }
-        } else if (worldHit.collider.tag === 'window' && worldHit.collider.meta?.windowId) {
-          const win = this.windowsById.get(worldHit.collider.meta.windowId);
-          if (win && !win.broken) {
-            this.shatterWindow(win);
-          }
-        } else if (worldHit.collider.tag === 'malecon_tree' && worldHit.collider.meta?.treeId !== undefined) {
-          const isMelee = Boolean(wSpec.melee || weaponId === 'fists' || weaponId === 'machete' || weaponId === 'knife');
-          const treeDmg = isMelee
-            ? Math.max(48, Math.round(wSpec.damage * 1.45))
-            : Math.max(10, Math.round(wSpec.damage * damageMult * 0.85));
-          this.damageMaleconTree?.(
-            worldHit.collider.meta.treeId,
-            treeDmg,
-            endPoint.x,
-            endPoint.y,
-            endPoint.z,
-            dir.x,
-            dir.z,
-            isMelee ? 'melee' : 'bullet'
-          );
-        }
-        // Muros de las casas destructibles ('house_chunk'): las balas solo dejan agujeros (los dibuja el cliente); a la
-        // estructura solo la destruyen las explosiones (damageHousesByBlast)
-      }
+      // Bala con tiempo de vuelo (server/room/bullets.js): el primer tick se resuelve ya (a quemarropa, sin retraso) con
+      // el rebobinado de latencia; si sigue volando, cae en los ticks siguientes. Aquí vuelve dónde da o dará.
+      const end = this.fireBullet(shooter, weaponId, wSpec, damageMult, origin, dir, rewindTime, now);
+      if (end.entity) anyEntityHit = true;
+      if (pIdx < 5) tracerEnds.push({ x: end.x, y: end.y, z: end.z });
     }
 
     this.io.emit(S2C.SHOT_FIRED, {
       shooterId: shooter.id,
-      weapon: vehicleShot ? wSpec.sound : weaponId,
+      weapon: weaponId,
       origin,
       endPoint: tracerEnds[0] || origin,
       extraEnds: tracerEnds.slice(1),
       hitPlayer: anyEntityHit,
       // Silenciado: los demás lo oyen bajo y de cerca, sin fogonazo
-      suppressed: !vehicleShot && !shooter.isBot && isShotSuppressed(shooter.attachments, weaponId, shooter.suppressorFitted),
-      mag: wState ? wState.mag : 0,
-      reserveAmmo: shooter.reserveAmmo,
-      ...(vehicleShot ? vehicleShot.extra : null)
+      suppressed: !shooter.isBot && isShotSuppressed(shooter.attachments, weaponId, shooter.suppressorFitted),
+      mag: wState.mag,
+      reserveAmmo: shooter.reserveAmmo
     });
 
-    for (const [target, info] of playerDamageMap.entries()) {
-      if (target.isBot && !isAlly(target, shooter)) {
-        target.lastAlertedById = shooter.id;
-        target.alertedUntil = now + 6000;
-      }
-      this.damagePlayer(target, Math.max(1, Math.round(info.dmg)), shooter, weaponId, info.zone === 'head', info.hitPoint, null, info.zone);
-    }
+    // Daño de lo que dio en el primer tick (lo que sigue volando lo aplica updateBullets)
+    this.flushBulletHits(now);
 
-    for (const [animal, info] of animalDamageMap.entries()) {
-      this.damageWildlife(animal, Math.max(1, Math.round(info.dmg)), shooter, info.hitPoint);
-    }
-
-    for (const [veh, dmg] of vehicleDamageMap.entries()) this.damageVehicle(veh, dmg, shooter.id, 'bullet');
-    for (const [drone, dmg] of droneDamageMap.entries()) this.damageDrone(drone, dmg, shooter.id);
-
-    if (wState && wSpec.magSize > 0 && wState.mag === 0 && shooter.reserveAmmo > 0) {
+    if (wSpec.magSize > 0 && wState.mag === 0 && shooter.reserveAmmo > 0) {
       this.startReloadForPlayer(shooter);
     }
   },
@@ -601,6 +394,8 @@ export const combatMethods = {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
     // Recién abatido: la misma ráfaga no lo remata (abandonar sí cuenta)
     if (victim.downed && sourceName !== 'quit' && this.now() < victim.downedGraceUntil) return;
+    // Campo de pruebas: modo dios (comando `dios`); abandonar sí cuenta
+    if (victim.godMode && sourceName !== 'quit') return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
@@ -626,7 +421,7 @@ export const combatMethods = {
     if (shieldHit > 0) isHeadshot = false; // el visor también para el tiro a la cabeza
 
     // Blindaje: las balas al cuerpo lo gastan primero (la cabeza, las explosiones y el resto van directo a la salud)
-    const shield = absorbWithArmor(victim.armor, amount, sourceName, isHeadshot);
+    const shield = absorbWithArmor(victim.armor, amount, sourceName, isHeadshot, zone);
     victim.armor = shield.armor;
     const armorHit = shield.absorbed;
     amount = shield.damage;
@@ -698,8 +493,11 @@ export const combatMethods = {
     // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
     // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
     if (tm?.kind === 'resurgence') this.onResurgenceDeath(victim, attacker, sourceName);
+    // Carrera de armas: sube de nivel a quien hizo la baja, sin caja (gunGame.js)
+    else if (tm?.kind === 'gungame') this.onGunGameDeath(victim, attacker, sourceName);
     else if (tm) this.onTeamDeath(victim);
-    else if (!(sourceName === 'quit' && wasInPlane)) {
+    // En el campo de pruebas no quedan cajas: se reaparece con todo (server/room/testField.js)
+    else if (!this.testField && !(sourceName === 'quit' && wasInPlane)) {
       this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
     }
 
@@ -741,6 +539,8 @@ export const combatMethods = {
       this.checkTeamRound();
       return;
     }
+    // Campo de pruebas: no termina; quien cae reaparece (updateTestField)
+    if (this.testField) return;
 
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
@@ -763,11 +563,12 @@ export const combatMethods = {
    * @returns {boolean} si la terminó
    */
   endMatchIfNoHumans() {
-    if (this.phase !== GAME_PHASE.PLAYING) return false;
+    if (this.phase !== GAME_PHASE.PLAYING || this.testField) return false;
     const humans = this.matchHumans();
     if (this.teamMatch) {
       if (humans.some((p) => !p.leftMatch)) return false;
       if (this.teamMatch.kind === 'resurgence') this.finishResurgence();
+      else if (this.teamMatch.kind === 'gungame') this.finishGunGame(null);
       else this.finishTeamMatch();
       return true;
     }

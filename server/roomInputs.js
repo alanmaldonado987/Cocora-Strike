@@ -51,6 +51,8 @@ const PLAY = {
   },
   [C2S.DEV_SPAWN_VEHICLE]: (room, id, data) => room.handleDevSpawnVehicle(id, data?.type, data?.ride === true),
   [C2S.DEV_TELEPORT]: (room, id, data) => room.handleDevTeleport(id, data?.x, data?.z),
+  // Campo de pruebas: comandos del anfitrión (server/room/testField.js comprueba que lo sea y que esté en el campo)
+  [C2S.TEST_FIELD_CMD]: (room, id, data) => room.handleTestFieldCmd(id, data),
   // Marcas y gestos (bailes)
   [C2S.PLAYER_PING]: (room, id, data) => room.handlePing(id, data),
   [C2S.PLAYER_EMOTE]: (room, id, data) => room.handleEmote(id, data?.id ?? null, data?.seq),
@@ -63,7 +65,6 @@ const PLAY = {
   [C2S.VEHICLE_EXIT]: (room, id) => room.handleVehicleExit(id),
   [C2S.VEHICLE_SEAT]: (room, id) => room.handleVehicleSeat(id),
   [C2S.VEHICLE_FLIP]: (room, id, { vehicleId }) => room.handleVehicleFlip(id, vehicleId),
-  [C2S.VEHICLE_FIRE]: (room, id, data) => room.handleVehicleFire(id, data),
   // Drones (server/room/drones.js)
   [C2S.DRONE_USE]: (room, id, { type }) => room.handleDroneUse(id, type),
   [C2S.DRONE_INPUT]: (room, id, data) => room.handleDroneInput(id, data),
@@ -78,7 +79,8 @@ const HOST = {
   [C2S.START_GAME]: (room, opts) => room.startGame(opts),
   [C2S.RESET_LOBBY]: (room) => room.resetToLobby(false),
   [C2S.SET_TEAM_CONFIG]: (room, { config }) => room.setTeamConfig(config),
-  [C2S.SET_RESURGENCE_CONFIG]: (room, { config }) => room.setResurgenceConfig(config)
+  [C2S.SET_RESURGENCE_CONFIG]: (room, { config }) => room.setResurgenceConfig(config),
+  [C2S.SET_GUN_GAME_CONFIG]: (room, { config }) => room.setGunGameConfig(config)
 };
 
 /** Operaciones de conexión. */

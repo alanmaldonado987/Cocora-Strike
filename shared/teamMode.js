@@ -69,7 +69,7 @@ export const TEAM_ZONE_DPS = 8;
 
 /** Armas con las que se puede limitar la partida («solo esta arma»). */
 export const TEAM_WEAPON_IDS = Object.freeze(
-  ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'rocket_launcher'].filter(
+  ['pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'rocket_launcher', 'sawed_off', 'burst_pistol', 'rapid_pistol', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper'].filter(
     (id) => Boolean(WEAPONS[id])
   )
 );

@@ -39,12 +39,11 @@ const FIJOS: [(&str, [f64; 3], f64); 16] = [
     ("terracotta_cottages", [13.5, 4.331, 5.884], 13.5),
     ("colonial_park", [12.838, 2.157, 13.0], 13.0),
 ];
-/// Modelos de CocoraStrikeUnity y vehículos de Meshy (van después de los horneados en `ERA_STRUCTURE_MODELS`).
-const FINALES: [(&str, [f64; 3], f64); 4] = [
+/// Modelos de CocoraStrikeUnity (van después de los horneados en `ERA_STRUCTURE_MODELS`).
+const FINALES: [(&str, [f64; 3], f64); 3] = [
     ("ruined_house", [0.95, 0.55, 0.94], 10.0),
     ("uh1h_wreck", [0.96, 0.28, 0.19], 14.0),
     ("ah64_wreck", [0.95, 0.27, 0.77], 15.0),
-    ("blackhawk", [0.95, 0.268, 0.787], 17.0),
 ];
 
 /// Una entrada de `ERA_STRUCTURE_MODELS`.
@@ -127,16 +126,15 @@ const CARVES: [(&str, [f64; 6]); 1] = [("ruined_house", [-0.2, 1.0, 0.0, 2.3, 3.
 const TREAD_RAIL_H: f64 = 1.1;
 const TREAD_RAIL_HALF: f64 = 0.08;
 /// Botín de cada edificación (`ERA_LOOT`).
-const ERA_LOOT: [(&str, &str); 6] = [
+const ERA_LOOT: [(&str, &str); 5] = [
     ("camp_shelter", "bandage"),
     ("andean_ruins", "revolver"),
     ("ah64_wreck", "ammo"),
     ("uh1h_wreck", "ammo"),
     ("colonial_park", "medkit"),
-    ("blackhawk", "ammo"),
 ];
 /// Qué edificaciones van junto a cada POI (`PLAN`).
-const PLAN: [(&str, &str); 10] = [
+const PLAN: [(&str, &str); 9] = [
     ("salento", "colonial_park"),
     ("fincaOcaso", "barrels"),
     ("fincaPalma", "barrels"),
@@ -146,7 +144,6 @@ const PLAN: [(&str, &str); 10] = [
     ("mirador", "camp_shelter"),
     ("puestoNorte", "ah64_wreck"),
     ("puestoSur", "uh1h_wreck"),
-    ("mirador", "blackhawk"),
 ];
 
 /// Un elemento de `eraStructures`.

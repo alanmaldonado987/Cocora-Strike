@@ -570,7 +570,7 @@ async function runOnce(rep) {
   await scenario('apuntando x4 (M4)', () => set(() => { window.__cocoro.localPlayer.aimingZoom = true; }), 5000);
   await set(() => { window.__cocoro.localPlayer.aimingZoom = false; });
   await wait(800);
-  const slots = ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable'];
+  const slots = ['fists', 'pistol', 'revolver', 'shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'throwable'];
   await scenario('cambiar por todas las ranuras', async () => {
     for (const s of slots) {
       if (s === 'throwable') await set(() => window.__cocoro.localPlayer.selectOrCycleThrowable());
@@ -579,7 +579,7 @@ async function runOnce(rep) {
     }
   }, 500);
   await scenario('disparar con cada arma', async () => {
-    for (const s of ['pistol', 'revolver', 'shotgun', 'smg', 'rifle', 'sniper', 'hmg_m2', 'javelin', 'mortar_60mm', 'tatuco']) {
+    for (const s of ['pistol', 'revolver', 'shotgun', 'smg', 'rifle', 'sniper', 'hmg_m2', 'javelin']) {
       await sw(s);
       await wait(700);
       await set(() => { window.__cocoro.localPlayer.pendingShotPress = true; });

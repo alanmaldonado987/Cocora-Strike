@@ -16,7 +16,8 @@ import { MAX_ACTIVE_POINT_LIGHTS } from './lights.js';
 const PARTICLE_POOL_SIZE = 220;
 /** Medio lado (m) del área con sombra solar alrededor del jugador. */
 const SUN_SHADOW_HALF = 56;
-const TRACER_POOL_SIZE = 36;
+// Trazadoras viajeras (effects.js): una bala dura en el aire hasta ~0,7 s, así que caben más a la vez
+const TRACER_POOL_SIZE = 128;
 
 export const skyMethods = {
   initLightingInstancedCloudsAndPools() {
@@ -256,7 +257,11 @@ export const skyMethods = {
     this.tracerPosAttr = tracerPosAttr;
     this.tracerColAttr = tracerColAttr;
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
-      this.tracerPool.push({ active: false, index: i, r: 1, g: 1, b: 1, ttl: 0, maxTtl: 0.08, pinned: false, lx: 0, ly: 0, lz: 0 });
+      this.tracerPool.push({
+        active: false, index: i, r: 1, g: 1, b: 1, ttl: 0, maxTtl: 0.08, pinned: false, lx: 0, ly: 0, lz: 0,
+        // Viajera: de (ox,oy,oz) a (ex,ey,ez) en `flight` s con gravedad `grav`; `shot`/`endIdx`: el impacto que avisa al llegar
+        ox: 0, oy: 0, oz: 0, ex: 0, ey: 0, ez: 0, flight: 0, t: 0, grav: 0, alpha: 0, arrived: true, shot: null, endIdx: -1
+      });
     }
   },
 
@@ -315,6 +320,8 @@ export const skyMethods = {
   clearTracer(t) {
     t.active = false;
     t.pinned = false;
+    t.arrived = true;
+    t.shot = null;
     const a = t.index * 2;
     this.tracerPosAttr.setXYZ(a, 0, -1000, 0);
     this.tracerPosAttr.setXYZ(a + 1, 0, -1000, 0);
@@ -414,7 +421,9 @@ export const skyMethods = {
       this.scene.background.set('#434832');
     } else {
       const isMal = Boolean(this.mapData?.maleconData);
-      const baseDens = (isMal ? 0.00095 : 0.00155) * (this.cloudFogMul ?? 1);
+      // Valle del Cocora: centro más nítido; la bruma va en bancos sobre las faldas (horizonLandscape.js)
+      const baseDens = this.baseFogDensity ?? (isMal ? 0.00095 : this.mapData?.mapId === 'cocora' ? 0.00105 : 0.00155) * (this.cloudFogMul ?? 1);
+      // (baseFogDensity: niebla fijada por el campo de pruebas, world/testEnvironment.js)
       this.scene.fog.color.copy(this.clearFogColor).lerp(this.crashFogColor, cf * 0.78).lerp(this.stormFogColor, sf);
       this.scene.fog.density = baseDens + cf * 0.0068 + sf * sf * 0.025;
       this.scene.background.copy(this.clearSkyColor).lerp(this.crashSkyColor, cf * 0.78).lerp(this.stormSkyColor, sf);

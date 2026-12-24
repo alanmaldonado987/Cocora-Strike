@@ -96,7 +96,13 @@ const COMPATIBLE = Object.freeze({
   assault_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
   rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
   lmg_m60: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
-  sniper: Object.freeze(['night'])
+  sniper: Object.freeze(['night']),
+  // Armas nuevas (diciembre de 2026); la recortada y las dos pistolas no llevan óptica (en la de ráfagas, el subfusil
+  // compacto, la réflex quedaba flotando sobre su lomo redondeado: se usa con su mira de hierro)
+  burst_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  battle_rifle: Object.freeze(['red_dot', 'reflex', 'holo', ...MAGNIFIED]),
+  drum_shotgun: Object.freeze(['red_dot', 'reflex', 'holo']),
+  heavy_sniper: Object.freeze(['night'])
 });
 const NONE = Object.freeze(/** @type {string[]} */ ([]));
 

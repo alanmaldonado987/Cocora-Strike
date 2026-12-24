@@ -1,7 +1,8 @@
 // client/js/audio/shotMix.js
 // Mezcla de los disparos (lógica pura, sin Web Audio, probada en test/shotMix.test.js):
 // - qué muestra suena según la perspectiva: propia (primera persona), cerca, lejos, con silenciador cerca / lejos
-// - tono (variación ±1,8 %), filtro de distancia (desde 40 m) y cambio a la toma lejana (60 m)
+// - tono (variación ±1,8 %) y volumen (±1,5 dB), filtro de distancia (desde 40 m) y cambio a la toma lejana (60 m)
+// - envíos a la sala corta y a la larga del disparo propio según se esté afuera o adentro
 // - ajustes del compresor del bus de armas y del limitador general, con la ganancia de compensación ("makeup") que
 //   el DynamicsCompressorNode añade por su cuenta y que hay que deshacer para no subir todo lo demás
 // - respuesta al impulso estéreo de la sala corta que da amplitud al disparo propio (mono) en primera persona
@@ -27,11 +28,34 @@ export const SUPPRESSED_FAR_M = 30;
  * actúa cuando se suman ráfagas y tiroteos; no aplasta cada tiro). El nivel se recupera después con SHOT_BUS_GAIN.
  */
 export const SHOT_VOLUME = 0.4;
-/** Ganancia tras el compresor del bus de disparos (recupera lo que bajó SHOT_VOLUME; el limitador general vigila). */
-export const SHOT_BUS_GAIN = 10 ** (9 / 20);
+/**
+ * Ganancia tras el compresor del bus de disparos (recupera lo que bajó SHOT_VOLUME; el limitador general vigila).
+ * +10 dB (antes +9; se probó +12 y se bajó a pedido): los disparos quedan más marcados que las pisadas.
+ */
+export const SHOT_BUS_GAIN = 10 ** (10 / 20);
 
 /** Nivel de la sala corta del disparo propio respecto al sonido directo (la respuesta tiene energía unitaria). */
 export const OWN_ROOM_SEND = 0.32;
+
+/**
+ * Interior o exterior (camera.js measureEnclosure: 0 campo abierto, 1 interior): afuera el disparo propio suena más
+ * seco (menos sala corta) y adentro se suma una sala larga (~0,8 s) que lo llena todo.
+ * @param {number} enclosure 0..1
+ * @returns {{ room: number, hall: number }} ganancias de los envíos a la sala corta y a la larga
+ */
+export function ownShotSends(enclosure) {
+  const k = Math.max(0, Math.min(1, +enclosure || 0));
+  return { room: OWN_ROOM_SEND * (0.7 + 0.45 * k), hall: OWN_HALL_SEND * k };
+}
+/** Nivel de la sala larga del disparo propio en un interior cerrado del todo. */
+export const OWN_HALL_SEND = 0.3;
+
+/** Variación de volumen de cada disparo (±dB): junto con las 2-3 tomas y el tono, ningún tiro suena igual al anterior. */
+export const SHOT_VOLUME_JITTER_DB = 1.5;
+/** Factor de volumen al azar de un disparo (±SHOT_VOLUME_JITTER_DB). */
+export function shotVolumeJitter(rnd = Math.random) {
+  return 10 ** (((rnd() * 2 - 1) * SHOT_VOLUME_JITTER_DB) / 20);
+}
 
 /** Compresor del bus de disparos: une los disparos y evita que las ráfagas y tiroteos saturen (ataque lento: el
  * transitorio del tiro pasa entero). Solo los disparos pasan por él (no recargas ni selección). */
@@ -111,6 +135,31 @@ export function chooseShotSample(weaponId, { distance = 0, own = false, suppress
   return { name, pitch: 1, jitter: SHOT_PITCH_JITTER, lowpass, own };
 }
 
+/** Velocidad del sonido (m/s): el disparo ajeno llega después que su bala si es supersónica. */
+export const SHOT_SPEED_OF_SOUND = 343;
+/** Retardo máximo del sonido de un disparo (s). */
+export const MAX_SHOT_DELAY_S = 1.2;
+/**
+ * Cuánto tarda en llegar el sonido de un disparo ajeno a `distance` m (s). El propio suena ya.
+ * @param {number} distance
+ * @param {boolean} [own]
+ */
+export function shotSoundDelay(distance, own = false) {
+  if (own || !(distance > 0)) return 0;
+  return Math.min(MAX_SHOT_DELAY_S, distance / SHOT_SPEED_OF_SOUND);
+}
+/** Eco exterior de los disparos lejanos: desde minM metros, una repetición grave y baja que llega delay + d·perMeter s después. */
+export const SHOT_ECHO = Object.freeze({ minM: 65, delay: 0.32, perMeter: 1 / 600, maxExtra: 0.7, gain: 0.3, lowpass: 1100 });
+/**
+ * Retardo del eco de un disparo ajeno a `distance` m respecto al disparo (s); 0 = sin eco (cerca, o propio).
+ * @param {number} distance
+ * @param {boolean} [own]
+ */
+export function shotEchoDelay(distance, own = false) {
+  if (own || !(distance > SHOT_ECHO.minM)) return 0;
+  return SHOT_ECHO.delay + Math.min(SHOT_ECHO.maxExtra, distance * SHOT_ECHO.perMeter);
+}
+
 /** Ventana para cortar la cola del disparo anterior del mismo tirador (ráfagas): más allá, cada cola suena entera. */
 export const TAIL_CHOKE_WINDOW_S = 0.35;
 /** Constante de tiempo del fundido de la cola anterior (s): ~90 ms hasta -30 dB. */
@@ -135,7 +184,7 @@ export function shouldChokeTail(voice, weaponId, own, x, z, now) {
  * oscurece): con un ConvolverNode compartido abre el disparo propio, que es mono, sin el peine de mezclar retardos.
  * @returns {[Float32Array, Float32Array]}
  */
-export function buildRoomImpulse(rate, seconds = 0.4, seed = 1) {
+export function buildRoomImpulse(rate, seconds = 0.4, seed = 1, rt60 = 0.35) {
   let a = seed >>> 0;
   const rnd = () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -160,7 +209,7 @@ export function buildRoomImpulse(rate, seconds = 0.4, seed = 1) {
       const k = 0.08 + 0.7 * Math.exp(-t / 0.08);
       lp += k * (rnd() * 2 - 1 - lp);
       const onset = Math.min(1, t / 0.012);
-      ch[i] += lp * 0.35 * onset * Math.exp((-6.9 * t) / 0.35);
+      ch[i] += lp * 0.35 * onset * Math.exp((-6.9 * t) / rt60);
     }
   }
   // Energía total unitaria: el nivel de la sala lo pone la ganancia del envío

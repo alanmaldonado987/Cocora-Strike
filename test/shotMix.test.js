@@ -7,9 +7,10 @@ import assert from 'node:assert/strict';
 import {
   chooseShotSample, distanceLowpassHz, compressorCurveDb, compressorMakeupGain, buildRoomImpulse, shouldChokeTail,
   WEAPON_BUS_COMPRESSOR, MASTER_LIMITER, SHOT_PITCH_JITTER, SUPPRESSED_PITCH_JITTER, FAR_SAMPLE_M, SUPPRESSED_FAR_M,
-  DISTANCE_LOWPASS_START_M, SHOT_VOLUME, SHOT_BUS_GAIN
+  DISTANCE_LOWPASS_START_M, SHOT_VOLUME, SHOT_BUS_GAIN, shotSoundDelay, shotEchoDelay, SHOT_ECHO, MAX_SHOT_DELAY_S
 } from '../client/js/audio/shotMix.js';
 import { SoundEngine, VOICE_PRIORITY } from '../client/js/audio/audio.js';
+import { SUPPRESSED_MAX_HEAR } from '../shared/suppressor.js';
 import fs from 'node:fs';
 
 const ALL = (name) => true;
@@ -27,13 +28,13 @@ test('perspectiva: propio -> _own, cerca -> base, lejos (>60 m) -> _far', () => 
 });
 
 test('silenciador: muestra _sup con tono natural ±2 % y solo el filtro normal de distancia', () => {
-  const near = chooseShotSample('assault_rifle', { distance: 10, suppressed: true, maxHear: 70 }, ALL);
-  assert.equal(near.name, 'shot_assault_rifle_sup');
+  const near = chooseShotSample('smg', { distance: 10, suppressed: true, maxHear: 70 }, ALL);
+  assert.equal(near.name, 'shot_smg_sup');
   assert.equal(near.pitch, 1, 'sin subir el tono (antes x1,22)');
   assert.ok(near.jitter <= 0.02 && near.jitter === SUPPRESSED_PITCH_JITTER);
   assert.equal(near.lowpass, 0, 'sin paso bajo de 1500 Hz fijo');
-  const far = chooseShotSample('assault_rifle', { distance: SUPPRESSED_FAR_M + 15, suppressed: true, maxHear: 70 }, ALL);
-  assert.equal(far.name, 'shot_assault_rifle_sup_far');
+  const far = chooseShotSample('smg', { distance: SUPPRESSED_FAR_M + 15, suppressed: true, maxHear: 70 }, ALL);
+  assert.equal(far.name, 'shot_smg_sup_far');
   assert.equal(far.lowpass, distanceLowpassHz(SUPPRESSED_FAR_M + 15, 70));
   // El propio silenciado es el cercano
   assert.equal(chooseShotSample('pistol', { own: true, suppressed: true }, ALL).name, 'shot_pistol_sup');
@@ -158,7 +159,7 @@ test('nivel de entrada: el disparo suelto más fuerte entra al compresor en el u
   // Archivos a -1 dBTP como mucho; cada perspectiva a la distancia más corta a la que suena (lejos desde 60 m,
   // silenciado lejano desde 30 m, con la atenuación del motor; la menor: francotirador, que se oye más lejos)
   const atten = (d, maxHear) => 40 * Math.log10(1 - d / maxHear);
-  const minDist = (k) => (k.endsWith('_sup_far') ? atten(SUPPRESSED_FAR_M, 70 * 1.3) : k.endsWith('_far') ? atten(FAR_SAMPLE_M, 380) : 0);
+  const minDist = (k) => (k.endsWith('_sup_far') ? atten(SUPPRESSED_FAR_M, SUPPRESSED_MAX_HEAR * 1.3) : k.endsWith('_far') ? atten(FAR_SAMPLE_M, 380) : 0);
   const hottestDb = Math.max(...Object.keys(manifest.samples).filter((k) => k.startsWith('shot_'))
     .map((k) => -1 + 20 * Math.log10(SHOT_VOLUME) + (manifest.gains?.[k] || 0) + minDist(k)));
   assert.ok(hottestDb <= WEAPON_BUS_COMPRESSOR.threshold + 0.5, `entra a ${hottestDb.toFixed(1)} dBFS`);
@@ -169,7 +170,10 @@ test('nivel de entrada: el disparo suelto más fuerte entra al compresor en el u
 test('motor: compresor en el bus de disparos (no en recargas) y limitador suave al final, con su compensación deshecha', () => {
   const { engine, ctx } = engineWith(['shot_rifle']);
   const bus = ctx.made.compressors.find((c) => engine._shotBus.out === c);
-  const master = ctx.made.compressors.find((c) => engine.masterGain.out === c);
+  // La salida general pasa por un paso-bajo abierto (muffleMix, explosiones cercanas y aturdido) antes del limitador
+  assert.equal(engine.masterGain.out, engine._muffle, 'paso-bajo de la mezcla antes del limitador');
+  assert.equal(engine._muffle.frequency.value, 20000, 'abierto mientras no hay explosión cerca');
+  const master = ctx.made.compressors.find((c) => engine._muffle.out === c);
   assert.ok(bus && master, 'dos compresores');
   assert.equal(engine.catGains.weapons.out, engine.sfxGain, 'recargas y selección no pasan por el compresor');
   assert.equal(bus.out.out, engine.catGains.weapons, 'tras el compresor, al bus de armas (volumen del menú)');
@@ -183,7 +187,6 @@ test('motor: compresor en el bus de disparos (no en recargas) y limitador suave 
   assert.equal(master.ratio.value, MASTER_LIMITER.ratio);
   // Salida del compresor: ganancia 1/makeup por la recuperación de nivel
   assert.ok(Math.abs(bus.out.gain.value - SHOT_BUS_GAIN / compressorMakeupGain(WEAPON_BUS_COMPRESSOR)) < 1e-9);
-  assert.equal(engine.masterGain.out, master);
   assert.equal(master.out.out, ctx.destination);
 });
 
@@ -191,16 +194,22 @@ test('motor: el disparo propio usa la toma _own por la sala estéreo; el ajeno c
   const { engine, ctx } = engineWith(['shot_rifle', 'shot_rifle_own', 'shot_rifle_far']);
   engine.playShot('rifle', 0, null);
   assert.equal(lastSource(ctx).buffer.tag, 'shot_rifle_own');
-  assert.ok(ctx.made.convolvers.length === 1 && ctx.made.convolvers[0].buffer, 'una sala compartida');
+  // Dos salas compartidas: la corta y la larga de los interiores (su envío lo abre setEnclosure)
+  assert.ok(ctx.made.convolvers.length === 2 && ctx.made.convolvers.every((c) => c.buffer), 'sala corta y larga compartidas');
   engine.playShot('rifle', 25, { x: 25, y: 0, z: 0 });
   assert.equal(lastSource(ctx).buffer.tag, 'shot_rifle');
   engine.playShot('rifle', 90, { x: 90, y: 0, z: 0 });
-  assert.equal(lastSource(ctx).buffer.tag, 'shot_rifle_far');
-  const rate = lastSource(ctx).playbackRate.value;
+  // A 90 m: la toma lejana y, después, su eco exterior (la misma, más grave: shotEchoDelay)
+  const shot = ctx.made.sources[ctx.made.sources.length - 2];
+  const echo = lastSource(ctx);
+  assert.equal(shot.buffer.tag, 'shot_rifle_far');
+  assert.equal(echo.buffer.tag, 'shot_rifle_far');
+  const rate = shot.playbackRate.value;
   assert.ok(rate >= 1 - SHOT_PITCH_JITTER && rate <= 1 + SHOT_PITCH_JITTER);
-  // Una sola sala aunque se dispare mucho
+  assert.ok(echo.playbackRate.value < rate, 'el eco, más grave');
+  // Las mismas dos salas aunque se dispare mucho
   for (let i = 0; i < 5; i++) engine.playShot('rifle', 0, null);
-  assert.equal(ctx.made.convolvers.length, 1);
+  assert.equal(ctx.made.convolvers.length, 2);
 });
 
 test('motor: disparo silenciado = muestra _sup sin cambio de tono ni paso bajo extra', () => {
@@ -215,13 +224,14 @@ test('motor: disparo silenciado = muestra _sup sin cambio de tono ni paso bajo e
   engine.playShot('assault_rifle', 50, { x: 50, y: 0, z: 0 }, true);
   assert.equal(lastSource(ctx).buffer.tag, 'shot_assault_rifle_sup_far');
   const f = ctx.made.filters[ctx.made.filters.length - 1];
-  assert.equal(f.frequency.value, distanceLowpassHz(50, 70));
+  assert.equal(f.frequency.value, distanceLowpassHz(50, SUPPRESSED_MAX_HEAR));
 });
 
 test('motor: en ráfaga el disparo nuevo apaga la cola del anterior del mismo tirador (y nada más)', () => {
   const { engine, ctx } = engineWith(['shot_smg', 'shot_smg_own']);
   engine.playShot('smg', 0, null);
-  const firstGain = engine.activeVoices[engine.activeVoices.length - 1].gainNode;
+  // El disparo propio suma capas (golpe grave, mecanismo, eco del valle): la voz de la toma es la marcada con el arma
+  const firstGain = engine.activeVoices.find((v) => v.shotWeapon === 'smg' && v.shotOwn).gainNode;
   engine.playShot('smg', 20, { x: 20, y: 0, z: 0 }); // otro jugador: no corta al propio
   assert.equal(firstGain.gain.calls.length, 0);
   ctx.currentTime = 1.08;
@@ -231,8 +241,12 @@ test('motor: en ráfaga el disparo nuevo apaga la cola del anterior del mismo ti
   assert.ok(!first || first.endTime <= 1.08 + 0.3, 'la voz cortada se libera pronto');
 });
 
-test('motor: la ganancia del manifiesto (lo que no cupo bajo el techo de pico) se aplica al disparo', () => {
+test('motor: la ganancia del manifiesto (lo que no cupo bajo el techo de pico) se aplica al disparo', (t) => {
   const { engine, ctx } = engineWith(['shot_pistol']);
+  // Sin la variación de volumen de cada disparo (shotVolumeJitter: con 0,5 da 1)
+  const rnd = Math.random;
+  Math.random = () => 0.5;
+  t.after(() => { Math.random = rnd; });
   engine.sampleGains = new Map([['shot_pistol', 10 ** (3 / 20)]]);
   engine.playShot('pistol', 10, { x: 10, y: 0, z: 0 });
   const g = ctx.made.gains[ctx.made.gains.length - 1].gain.value;
@@ -260,4 +274,21 @@ test('motor: el sintetizador de respaldo también varía el tono como mucho 1,8 
   const { engine, ctx } = engineWith([]);
   for (let i = 0; i < 20; i++) engine.playShot('smg', 5, { x: 5, y: 0, z: 0 });
   for (const s of ctx.made.sources) assert.ok(Math.abs(s.playbackRate.value - 1) <= SHOT_PITCH_JITTER + 1e-9, `tono ${s.playbackRate.value}`);
+});
+
+test('el disparo ajeno llega a 343 m/s (hasta 1,2 s) y el propio suena ya', () => {
+  assert.equal(shotSoundDelay(0), 0);
+  assert.equal(shotSoundDelay(120, true), 0, 'el propio no espera');
+  assert.ok(Math.abs(shotSoundDelay(343) - 1) < 1e-9);
+  assert.ok(Math.abs(shotSoundDelay(68.6) - 0.2) < 1e-9);
+  assert.equal(shotSoundDelay(5000), MAX_SHOT_DELAY_S);
+});
+
+test('eco exterior solo en disparos ajenos lejanos', () => {
+  assert.equal(shotEchoDelay(40), 0);
+  assert.equal(shotEchoDelay(SHOT_ECHO.minM), 0);
+  assert.equal(shotEchoDelay(200, true), 0);
+  const e = shotEchoDelay(200);
+  assert.ok(e > SHOT_ECHO.delay && e <= SHOT_ECHO.delay + SHOT_ECHO.maxExtra);
+  assert.ok(shotEchoDelay(300) > shotEchoDelay(100), 'más lejos, el eco tarda más');
 });

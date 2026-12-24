@@ -22,7 +22,8 @@ import { EXPLOSIVE_GRAVITY } from './config.js';
 /** @type {Readonly<Record<string, RocketProfile>>} */
 export const ROCKET_FLIGHT = Object.freeze({
   // PG-7V: sale a ~117 m/s y el motor lo lleva a ~295 m/s; aquí a escala de juego (que se vea y se pueda esquivar)
-  rocket: Object.freeze({ ejectSpeed: 30, igniteS: 0.1, accel: 160, maxSpeed: 72 })
+  // (crucero 92 m/s: más cerca del PG-7V real sin volverse instantáneo; docs/DISENO_BALISTICA_Y_ARMAS.md)
+  rocket: Object.freeze({ ejectSpeed: 30, igniteS: 0.1, accel: 160, maxSpeed: 92 })
 });
 
 /**
@@ -31,13 +32,12 @@ export const ROCKET_FLIGHT = Object.freeze({
  */
 export const JAVELIN_LAUNCH = Object.freeze({ ejectSpeed: 13, ejectPitch: 0.25, ejectS: 0.32, ejectGravity: 9.81 });
 
-/** Mortero y tatuco: elevación del tubo (grados) en el alcance mínimo (maxDeg) y en el máximo (minDeg). */
-export const LOB_ELEVATION = Object.freeze({
-  // M224 / mortero de 60 mm: de 45° a 85° en la tabla de tiro
-  mortar: Object.freeze({ maxDeg: 82, minDeg: 47 }),
-  // Tatuco: tubo artesanal sobre un caballete, más tendido
-  tatuco: Object.freeze({ maxDeg: 70, minDeg: 45 })
-});
+/**
+ * Tiro de ángulo alto: elevación del tubo (grados) en el alcance mínimo (maxDeg) y en el máximo (minDeg), por tipo de
+ * proyectil. Vacía desde que se quitaron el mortero y el tatuco; queda para un arma de tiro parabólico futura.
+ * @type {Readonly<Record<string, { maxDeg: number, minDeg: number }>>}
+ */
+export const LOB_ELEVATION = Object.freeze({});
 
 /**
  * Distancia (m) recorrida por el cohete a lo largo de la mira t segundos después de salir.

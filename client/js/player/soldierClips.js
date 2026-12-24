@@ -4,7 +4,8 @@
 
 import { PLAYER_STATE, MOVE_MODE, SWIM_CONFIG } from '../../../shared/config.js';
 import { VAULT_DURATION } from '../../../shared/physics/vault.js';
-import { PARKOUR_CLIPS, PARKOUR_CLIP_DURATION } from './parkourClips.js';
+import { PARKOUR_CLIPS, PARKOUR_CLIP_DURATION, LANDING_CLIP, LANDING_TRIM, COVER_WALL_MIRROR_CLIP } from './parkourClips.js';
+import { airBlend, isTakeoff, FALL_GRACE_S, LAND_CLIP_MAX_SPEED } from './jumpPhases.js';
 
 /** Nombres de los clips tal como vienen en los GLB de Meshy. */
 export const SOLDIER_CLIPS = Object.freeze({
@@ -25,8 +26,6 @@ export const SOLDIER_CLIPS = Object.freeze({
   throwOverhand: 'throw_overhand',
   placeMine: 'place_mine',
   kneelDown: 'kneel_down',
-  kneelReload: 'kneel_reload',
-  carryHeavy: 'carry_heavy',
   // Cuerpo a tierra (soldier_weapons.anim.glb): pose tendida con el fusil y arrastrarse
   proneIdle: 'prone_idle',
   proneCrawl: 'prone_crawl',
@@ -44,8 +43,15 @@ export const SOLDIER_CLIPS = Object.freeze({
   vaultWall: PARKOUR_CLIPS.vaultWall,
   vaultCar: PARKOUR_CLIPS.vaultCar,
   vaultWindow: PARKOUR_CLIPS.vaultWindow,
-  coverLow: PARKOUR_CLIPS.coverLow
+  coverLow: PARKOUR_CLIPS.coverLow,
+  coverWall: PARKOUR_CLIPS.coverWall,
+  coverWallMirror: COVER_WALL_MIRROR_CLIP,
+  // Aterrizaje tras una caída (final del salto de Meshy: rodillas que amortiguan)
+  land: LANDING_CLIP
 });
+
+/** Clips que no vienen en ningún .glb: se hacen al cargar a partir de otros (parkourClips.js). */
+export const DERIVED_CLIPS = Object.freeze(new Set([SOLDIER_CLIPS.land, SOLDIER_CLIPS.coverWallMirror]));
 
 /** Velocidades (m/s) a las que los clips de caminar/correr/agachado se ven a ritmo 1:1. */
 const WALK_CLIP_SPEED = 1.6;
@@ -74,7 +80,13 @@ export const SOLDIER_NODES = Object.freeze({
   vault: 'vault',
   vaultHood: 'vaultHood',
   vaultWindow: 'vaultWindow',
-  coverLow: 'coverLow'
+  coverLow: 'coverLow',
+  // Cubierto de pie contra una pared (asomarse por la esquina) y aterrizaje tras una caída (paquete de Meshy, opcionales)
+  coverWall: 'coverWall',
+  coverWallMirror: 'coverWallMirror',
+  land: 'land',
+  // En el aire tras el despegue: poses del salto de Meshy mezcladas por la velocidad vertical (jumpPhases.js)
+  air: 'air'
 });
 /**
  * Nadar avanzando: brazada (un ciclo de 1,33 s) a ritmo 1 a la velocidad normal de nado y más rápida al apurar; por
@@ -138,6 +150,25 @@ export function locomotionRate(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RU
   return clampRate((speed * cycle) / stride);
 }
 
+/**
+ * Metros que avanza un ciclo de paso (dos pasos) a esa velocidad, con la misma mezcla de clips que el árbol de locomoción:
+ * con ella el balanceo del arma (soldierAvatar.js stepCarry) va al ritmo real de los pies, también al esprintar (3,63 m por
+ * ciclo, no los 4,1 m de correr).
+ */
+export function gaitStride(speed, walkCycle = WALK_CLIP_CYCLE, runCycle = RUN_CLIP_CYCLE, sprintCycle = SPRINT_CLIP_CYCLE) {
+  const walk = WALK_CLIP_SPEED * walkCycle;
+  const run = RUN_CLIP_SPEED * runCycle;
+  const sprint = SPRINT_CLIP_SPEED * sprintCycle;
+  if (!(speed > WALK_CLIP_SPEED)) return walk;
+  if (speed >= SPRINT_CLIP_SPEED) return sprint;
+  if (speed >= RUN_CLIP_SPEED) return run + ((speed - RUN_CLIP_SPEED) / (SPRINT_CLIP_SPEED - RUN_CLIP_SPEED)) * (sprint - run);
+  return walk + ((speed - WALK_CLIP_SPEED) / (RUN_CLIP_SPEED - WALK_CLIP_SPEED)) * (run - walk);
+}
+
+/** Lo que dura el aterrizaje en el juego (s) si no se dice otra cosa (jumpPhases.js lo alarga en las caídas fuertes). */
+export const LANDING_SECONDS = 0.34;
+const landingRate = (seconds) => (LANDING_TRIM[1] - LANDING_TRIM[0]) / (seconds > 0 ? seconds : LANDING_SECONDS);
+
 function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
   out.node = NODE_OF_CLIP[clip] ?? SOLDIER_NODES.loco;
   out.blend = BLEND_OF_CLIP[clip] ?? 0;
@@ -160,7 +191,9 @@ const clampRate = (v) => Math.max(0.55, Math.min(1.6, v));
 /** Cada modo de salto: nodo del grafo, clip y duración del salto en la simulación (s). */
 const VAULT_NODE = Object.freeze({
   [MOVE_MODE.VAULT]: Object.freeze({ node: SOLDIER_NODES.vault, clip: SOLDIER_CLIPS.vaultWall, duration: VAULT_DURATION.vault }),
-  [MOVE_MODE.VAULT_CLIMB]: Object.freeze({ node: SOLDIER_NODES.vault, clip: SOLDIER_CLIPS.vaultWall, duration: VAULT_DURATION.climb }),
+  // Reja alta o contenedor (hasta 2,75 m): las piernas del salto de Meshy, recogidas, y encima la trepada de tpVault.js (las
+  // dos manos al borde de arriba, una pierna por encima). El clip de la baranda (1,3 m) parecía flotar pared arriba
+  [MOVE_MODE.VAULT_CLIMB]: Object.freeze({ node: SOLDIER_NODES.jump, clip: SOLDIER_CLIPS.jumpAir, duration: VAULT_DURATION.climb }),
   [MOVE_MODE.VAULT_HOOD]: Object.freeze({ node: SOLDIER_NODES.vaultHood, clip: SOLDIER_CLIPS.vaultCar, duration: VAULT_DURATION.hood }),
   [MOVE_MODE.VAULT_WINDOW]: Object.freeze({ node: SOLDIER_NODES.vaultWindow, clip: SOLDIER_CLIPS.vaultWindow, duration: VAULT_DURATION.window })
 });
@@ -187,8 +220,9 @@ function loco(out, clip, timeScale, speed, aim) {
  * - sit: sentado en la bodega del avión (el avatar dobla las piernas de forma procedural).
  * - skydive / parachute: pose procedural de planeo o de manos en las bandas del paracaídas.
  * - deployed: arrodillado junto a un arma emplazada (mortero, tatuco).
+ * Salto (jumpPhases.js): airT = s en el aire, vy = velocidad vertical (m/s), landSeconds = lo que dura el clip de amortiguar.
  */
-export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false, coverLow = false } = {}) {
+export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCrouching = false, horizSpeed = null, armed = false, idleLook = false, coverLow = false, coverWall = false, coverWallMirror = false, landing = false, airT = 0, vy = 0, landSeconds = 0 } = {}) {
   const speed = horizSpeed ?? 0;
   const aim = armed ? 1 : 0;
 
@@ -240,7 +274,25 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     out.rate = out.timeScale;
     return out;
   }
-  if (moveMode === MOVE_MODE.JUMP || moveMode === MOVE_MODE.FALL) return set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
+  // Salto: despegue unas décimas y luego el aire, con la pose que pide la velocidad vertical. Al bajar un escalón (FALL de
+  // un instante) sigue la marcha
+  if (moveMode === MOVE_MODE.JUMP || (moveMode === MOVE_MODE.FALL && airT >= FALL_GRACE_S)) {
+    set(out, SOLDIER_CLIPS.jump, 1, false, -1, aim * 0.5);
+    if (!isTakeoff(moveMode, airT, MOVE_MODE.JUMP)) {
+      out.node = SOLDIER_NODES.air;
+      out.blend = airBlend(vy);
+    }
+    return out;
+  }
+  // Recién en el suelo tras una caída fuerte: las rodillas amortiguan (de pie o andando despacio; corriendo, agachado o
+  // tumbado, no: ahí el avatar solo baja la cadera)
+  if (landing && (moveMode === MOVE_MODE.IDLE || moveMode === MOVE_MODE.STAND || moveMode === MOVE_MODE.WALK) && speed < LAND_CLIP_MAX_SPEED) {
+    const rate = landingRate(landSeconds);
+    set(out, SOLDIER_CLIPS.land, rate, false, -1, aim * 0.5);
+    out.node = SOLDIER_NODES.land;
+    out.rate = rate;
+    return out;
+  }
   // Cuerpo a tierra: árbol propio (pose tendida <-> arrastrarse); sin pose de apuntado de pie encima.
   // La plancha (DIVE) es la misma pose tendida, en el aire, hasta caer al suelo
   if (moveMode === MOVE_MODE.PRONE_CRAWL || moveMode === MOVE_MODE.PRONE_IDLE || moveMode === MOVE_MODE.DIVE) {
@@ -274,6 +326,13 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     return out;
   }
   // Cubierto tras un obstáculo bajo sin asomarse: agachado pegado a él, con micro-vigilancia (anim_cubrirse_bajo)
+  // Cubierto de pie contra una pared, quieto: el clip de Meshy (vigila y se asoma por la esquina). El clip se asoma a su
+  // izquierda; con la esquina a la derecha del cuerpo, su copia en espejo
+  if (coverWall && speed < 0.5) {
+    set(out, coverWallMirror ? SOLDIER_CLIPS.coverWallMirror : SOLDIER_CLIPS.coverWall, 1, true, -1, aim);
+    out.node = coverWallMirror ? SOLDIER_NODES.coverWallMirror : SOLDIER_NODES.coverWall;
+    return out;
+  }
   if (coverLow && speed < 0.5) {
     set(out, SOLDIER_CLIPS.coverLow, 1, true, -1, aim);
     out.node = SOLDIER_NODES.coverLow;

@@ -25,8 +25,12 @@ const LEGACY_INVENTORY = {
   rifle: { unlocked: false, mag: 0 },
   sniper: { unlocked: false, mag: 0 }
 };
+// Armas nuevas (diciembre de 2026), tras las siete de siempre
+for (const id of ['sawed_off', 'burst_pistol', 'rapid_pistol', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper']) {
+  LEGACY_INVENTORY[id] = { unlocked: false, mag: 0 };
+}
 // Pesadas y lanzables: munición propia en `reserve`
-for (const id of ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable']) {
+for (const id of ['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'throwable']) {
   LEGACY_INVENTORY[id] = { unlocked: false, mag: 0 };
 }
 for (const k of Object.keys(LEGACY_INVENTORY)) LEGACY_INVENTORY[k].reserve = 0;
@@ -57,7 +61,7 @@ test('armas: serialización de desbloqueadas ida y vuelta', () => {
   server.smg.unlocked = true;
   server.sniper.unlocked = true;
   const wire = serializeUnlockedWeapons(server);
-  assert.deepEqual(wire, { pistol: false, revolver: false, shotgun: false, smg: true, assault_rifle: false, rifle: false, sniper: true, lmg_m60: false, hmg_m2: false, rocket_launcher: false, javelin: false, mortar_60mm: false, tatuco: false, throwable: false });
+  assert.deepEqual(wire, { pistol: false, revolver: false, shotgun: false, smg: true, assault_rifle: false, rifle: false, sniper: true, sawed_off: false, burst_pistol: false, rapid_pistol: false, burst_rifle: false, battle_rifle: false, drum_shotgun: false, heavy_sniper: false, lmg_m60: false, hmg_m2: false, rocket_launcher: false, javelin: false, throwable: false });
   const client = createWeaponInventory();
   applyUnlockedWeapons(client, wire);
   assert.deepEqual(client, server);

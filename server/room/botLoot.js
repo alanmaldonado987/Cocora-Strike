@@ -16,7 +16,7 @@ const CHASE_GAP_MS = 2000;
 export const CHASE_SKIP_MS = 25000;
 
 /**
- * ¿Puede recoger el arma `type` al pasar por encima? Solo si no lleva otra del mismo grupo: así no la cambia
+ * ¿Puede recoger el arma `type` al pasar por encima? Solo si le queda sitio en su grupo: así no la cambia
  * (applyLootToPlayer en server/room/loot.js) y el bot se quedaba rondándola.
  * @param {any} bot
  * @param {string} type

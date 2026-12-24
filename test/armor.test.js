@@ -34,8 +34,13 @@ test('blindaje: solo las balas al cuerpo lo gastan', () => {
   assert.ok(!isBulletSource('explosion'));
   assert.ok(!isBulletSource('storm'));
 
-  assert.deepEqual(absorbWithArmor(100, 30, 'rifle', false), { armor: 70, damage: 0, absorbed: 30 });
-  assert.deepEqual(absorbWithArmor(20, 30, 'rifle', false), { armor: 0, damage: 10, absorbed: 20 }, 'lo que sobra pasa a la salud');
+  // AK (armorPen 0,46): el 46 % atraviesa el chaleco, el 54 % lo gasta
+  assert.deepEqual(absorbWithArmor(100, 30, 'rifle', false), { armor: 84, damage: 14, absorbed: 16 });
+  assert.deepEqual(absorbWithArmor(100, 30, 'rifle', false, 'stomach'), { armor: 84, damage: 14, absorbed: 16 }, 'el faldón cubre el abdomen');
+  assert.deepEqual(absorbWithArmor(10, 30, 'rifle', false), { armor: 0, damage: 20, absorbed: 10 }, 'lo que sobra pasa a la salud');
+  assert.deepEqual(absorbWithArmor(100, 30, 'pistol', false, 'chest'), { armor: 74, damage: 4, absorbed: 26 }, 'la 9 mm casi no lo atraviesa');
+  assert.deepEqual(absorbWithArmor(100, 30, 'rifle', false, 'leg'), { armor: 100, damage: 30, absorbed: 0 }, 'las piernas no las cubre');
+  assert.deepEqual(absorbWithArmor(100, 30, 'rifle', false, 'arm'), { armor: 100, damage: 30, absorbed: 0 }, 'los brazos tampoco');
   assert.deepEqual(absorbWithArmor(100, 30, 'rifle', true), { armor: 100, damage: 30, absorbed: 0 }, 'la cabeza no la cubre');
   assert.deepEqual(absorbWithArmor(100, 30, 'explosion', false), { armor: 100, damage: 30, absorbed: 0 });
   assert.deepEqual(absorbWithArmor(0, 30, 'rifle', false), { armor: 0, damage: 30, absorbed: 0 });
@@ -53,23 +58,29 @@ test('blindaje: el chaleco del suelo lo sube a 100 y protege el cuerpo en partid
   const extra = room.createLootItem('armor', b.x, b.y, b.z);
   assert.equal(room.applyLootToPlayer(b, extra), false, 'con el blindaje lleno el chaleco se queda en el suelo');
 
-  room.damagePlayer(b, 40, a, 'assault_rifle', false);
-  assert.equal(b.hp, 100, 'la bala al cuerpo la frena el blindaje');
-  assert.equal(b.armor, 60);
+  // M4 (armorPen 0,38): de 40, 25 los para el chaleco y 15 lo atraviesan
+  room.damagePlayer(b, 40, a, 'assault_rifle', false, null, null, 'chest');
+  assert.equal(b.hp, 85, 'la bala al pecho la frena casi toda el blindaje');
+  assert.equal(b.armor, 75);
   const hit = io.events.filter((e) => e.name === 'player_damaged').at(-1).data;
-  assert.equal(hit.armorDamage, 40);
-  assert.equal(hit.armor, 60);
+  assert.equal(hit.armorDamage, 25);
+  assert.equal(hit.armor, 75);
 
-  room.damagePlayer(b, 25, a, 'assault_rifle', true);
-  assert.equal(b.hp, 75, 'el tiro a la cabeza va directo a la salud');
-  assert.equal(b.armor, 60);
+  room.damagePlayer(b, 25, a, 'assault_rifle', true, null, null, 'head');
+  assert.equal(b.hp, 60, 'el tiro a la cabeza va directo a la salud');
+  assert.equal(b.armor, 75);
+
+  room.damagePlayer(b, 10, a, 'assault_rifle', false, null, null, 'leg');
+  assert.equal(b.hp, 50, 'la pierna no la cubre');
+  assert.equal(b.armor, 75);
 
   room.damagePlayer(b, 10, a, 'explosion', false);
-  assert.equal(b.hp, 65, 'la explosión no la cubre');
+  assert.equal(b.hp, 40, 'la explosión no la cubre');
 
-  room.damagePlayer(b, 80, a, 'rifle', false);
+  b.armor = 20;
+  room.damagePlayer(b, 60, a, 'rifle', false, null, null, 'chest');
   assert.equal(b.armor, 0);
-  assert.equal(b.hp, 45, 'lo que el blindaje no alcanza a frenar pasa a la salud');
+  assert.equal(b.hp, 0, 'lo que el blindaje no alcanza a frenar pasa a la salud');
 });
 
 test('blindaje: hay chalecos repartidos por el mapa y viaja en el snapshot', () => {

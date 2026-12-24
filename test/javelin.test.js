@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameRoom } from '../server/gameRoom.js';
 import { S2C } from '../shared/protocol.js';
-import { hasLineOfSight } from '../shared/mapData.js';
+import { hasLineOfSight, DEFAULT_MAP_SEED } from '../shared/mapData.js';
 
 function room() {
   const events = [];
@@ -15,6 +15,8 @@ function room() {
   clearInterval(r.tickInterval);
   r.addHumanPlayer({ id: 'a', emit() {} }, 'Ana');
   r.addHumanPlayer({ id: 'b', emit() {} }, 'Beto');
+  // Siempre el mismo mapa: con la semilla al azar, en alguno (202609) el claro elegido deja un árbol en el camino del misil
+  r.nextSeed = DEFAULT_MAP_SEED;
   r.startGame({});
   const a = r.players.get('a');
   const b = r.players.get('b');

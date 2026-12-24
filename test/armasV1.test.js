@@ -16,7 +16,15 @@ test('Armas v1: catálogo completo de 7 armas de fuego configurado en slots y bo
     'smg',
     'assault_rifle',
     'rifle',
-    'sniper'
+    'sniper',
+    // Armas nuevas (diciembre de 2026, modelos de Meshy): sin versión v1 propia, usan la de su clase de respaldo
+    'sawed_off',
+    'burst_pistol',
+    'rapid_pistol',
+    'burst_rifle',
+    'battle_rifle',
+    'drum_shotgun',
+    'heavy_sniper'
   ]);
 
   for (const id of WEAPON_SLOTS) {
@@ -101,6 +109,9 @@ test('Armas v1: servidor autoritativo permite recoger, equipar y disparar revól
     room.handleSwitchWeapon('p1', 'assault_rifle');
     assert.equal(p.equipped, 'assault_rifle');
     p.lastShotAt = 0;
+    room.handleShoot('p1', { origin: { x: p.x, y: p.y + 1.6, z: p.z }, dir: { x: 0, y: 0, z: 1 }, weapon: 'assault_rifle' });
+    assert.equal(p.weapons.assault_rifle.mag, WEAPONS.assault_rifle.magSize, 'recién cambiada, aún la está sacando (drawMs)');
+    p.weaponReadyAt = Date.now() - 1; // ya pasó su tiempo de sacarla
     room.handleShoot('p1', {
       origin: { x: p.x, y: p.y + 1.6, z: p.z },
       dir: { x: 0, y: 0, z: 1 },

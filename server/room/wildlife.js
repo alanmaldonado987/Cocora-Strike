@@ -20,44 +20,54 @@ export const wildlifeMethods = {
     this.wildlife.clear();
     this.nextAnimalId = 1;
 
-    for (const sp of this.map.wildlifeSpawns) {
-      const spec = WILDLIFE_TYPES[sp.species];
-      if (!spec) continue;
-      const id = `animal_${this.nextAnimalId++}`;
-      this.wildlife.set(id, {
-        id,
-        species: sp.species,
-        alive: true,
-        hp: spec.maxHp,
-        maxHp: spec.maxHp,
-        radius: spec.radius,
-        height: spec.height,
-        x: sp.x,
-        y: sp.y,
-        z: sp.z,
-        vy: 0,
-        onGround: sp.species !== 'condor',
-        yaw: rng() * Math.PI * 2,
-        aiState: WILDLIFE_STATE.PEACEFUL,
-        pose: sp.species === 'condor' ? 'soar' : 'wander',
-        animPhase: rng() * 6.28,
-        homeX: sp.x,
-        homeZ: sp.z,
-        orbitAngle: rng() * Math.PI * 2,
-        orbitRadius: 55 + rng() * 45,
-        baseAlt: sp.y,
-        nextStateAt: this.now() + 1500 + rng() * 3000,
-        targetId: null,
-        hostileUntil: 0,
-        fleeFromX: 0,
-        fleeFromZ: 0,
-        fleeUntil: 0,
-        lastAttackAt: 0,
-        stuckRefX: sp.x,
-        stuckRefZ: sp.z,
-        stuckTimer: 0
-      });
-    }
+    for (const sp of this.map.wildlifeSpawns) this.spawnAnimal(sp.species, sp.x, sp.y, sp.z, rng);
+  },
+
+  /**
+   * Un animal de `species` (WILDLIFE_TYPES) en (x, y, z); el cóndor vuela y da vueltas a esa altura. Lo ven los clientes
+   * en la siguiente sincronización de fauna.
+   * @returns {any} el animal, o null si la especie no existe
+   */
+  spawnAnimal(species, x, y, z, rng = () => this.random()) {
+    const spec = WILDLIFE_TYPES[species];
+    if (!spec) return null;
+    const sp = { species, x, y, z };
+    const id = `animal_${this.nextAnimalId++}`;
+    const animal = {
+      id,
+      species: sp.species,
+      alive: true,
+      hp: spec.maxHp,
+      maxHp: spec.maxHp,
+      radius: spec.radius,
+      height: spec.height,
+      x: sp.x,
+      y: sp.y,
+      z: sp.z,
+      vy: 0,
+      onGround: sp.species !== 'condor',
+      yaw: rng() * Math.PI * 2,
+      aiState: WILDLIFE_STATE.PEACEFUL,
+      pose: sp.species === 'condor' ? 'soar' : 'wander',
+      animPhase: rng() * 6.28,
+      homeX: sp.x,
+      homeZ: sp.z,
+      orbitAngle: rng() * Math.PI * 2,
+      orbitRadius: 55 + rng() * 45,
+      baseAlt: sp.y,
+      nextStateAt: this.now() + 1500 + rng() * 3000,
+      targetId: null,
+      hostileUntil: 0,
+      fleeFromX: 0,
+      fleeFromZ: 0,
+      fleeUntil: 0,
+      lastAttackAt: 0,
+      stuckRefX: sp.x,
+      stuckRefZ: sp.z,
+      stuckTimer: 0
+    };
+    this.wildlife.set(id, animal);
+    return animal;
   },
 
   damageWildlife(animal, amount, attacker, hitPoint) {

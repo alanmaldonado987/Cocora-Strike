@@ -4,7 +4,7 @@ Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` res
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** todo lo de este archivo está en la rama en GitHub, que contiene `main` hasta `4db17c5`. Lint y tipos pasan; de las pruebas solo fallan a ratos una de `shield` y una de `teamMode` (ver Pendientes).
+**Estado:** todo lo de este archivo está en la rama `dev-dairo`, que contiene `main` hasta `7fb9b04`. Lint y tipos pasan; de las pruebas falla siempre la de triángulos del pibe (`rigRegistry`) y a ratos una de `shield` y una de `teamMode` (ver Pendientes).
 
 La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
 
@@ -13,11 +13,517 @@ La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equi
 - El cuerpo por zonas respeta la cobertura (`coverBodyDrop` en `shared/hitbox.js`).
 - El reloj de la zona empieza cuando todos aterrizan, también en el Malecón.
 
+## Unión con `main`: balística nueva y armas nuevas (23 de diciembre de 2026)
+
+`main` trajo balas en vuelo, perforación, tiempo de desenfundar y multiplicadores a la cabeza más altos. Así se unió con lo de la rama:
+
+- **`shared/config.js`:**
+  - **Fusil FAL:** se queda la cadencia de la rama (150 ms) y se toma el multiplicador de cabeza de `main` (2,1).
+  - **Francotirador:** se quedan la cadencia y el daño de la rama (900 ms y 68, por debajo del AWP), con la cabeza de `main` (2,35). Son 160 de daño crítico.
+  - **Retroceso:** los nuevos `proneMult` de `main`, y también 0,38 para el AWP, que tiene bípode.
+  - **Balística de las 7 armas nuevas:** pasa a la escala nueva y con los campos que ahora se piden (`armorPen`, `penPower` y `drawMs`). Cada arma va junto a su par: las escopetas con la de corredera, las pistolas con la Makarov, el fusil de ráfagas con el AK, el de infantería con el FAL y el AWP con el francotirador.
+  - Sus multiplicadores a la cabeza siguen en la escala anterior: queda por revisar si se suben como hizo `main` con las demás.
+- **`shared/spread.js`:** la dispersión extra de cadera de `main`, más el fusil de ráfagas, el de infantería y el AWP.
+- **Disparo (`server/room/combat.js`, `validation.js` y `weapons.js`):**
+  - el disparo lleva los dos datos, el alterno (`alt`, el triángulo) y el apuntado (`ads`, que cierra los perdigones);
+  - la cadencia usa la de ráfaga y la alterna (`shotCadenceOk`) y respeta el tiempo de desenfundar;
+  - el triángulo va antes que el patrón circular de perdigones de `main`.
+- **`audio.js`:** el sonido de referencia de las armas nuevas (`shotSoundOf`) con el retraso del sonido por la distancia de `main`.
+- **Pruebas:** fallan las 3 de `mapFingerprint`, la de triángulos del Pibe (`rigRegistry`) y `botsMalecon`. Las 5 fallan igual en una copia limpia de `main`.
+
+## Aviso de recarga según el cargador (23 de diciembre de 2026)
+
+- **Antes:** el aviso «RECARGA» y el contador en rojo salían con el 10 % del cargador o con las últimas 2 balas. Por eso la recortada, que lleva 2 cartuchos, lo mostraba siempre, incluso llena.
+- **Ahora** depende solo del cargador:
+  - **Rojo, con el aviso:** cuando queda el 30 % o menos, redondeado hacia abajo. Un cargador de 30 avisa desde 9 balas y la pistola de 7 desde 2. La recortada y el lanzacohetes solo avisan al quedar vacíos.
+  - **Ámbar, sin aviso:** desde la mitad.
+- **Archivos:** `LOW_AMMO` y `ammoLevel` en `client/js/player/gameFeel.js`, y la prueba en `test/gameFeel.test.js`.
+
+## Modo Carrera de armas (23 de diciembre de 2026)
+
+Modo nuevo en «Elige el modo». Es todos contra todos, en los escenarios de Resurgimiento (Pueblo atómico y Carguero), y se reaparece a los 5 s.
+
+- **Reglas:**
+  - Al empezar se baraja una lista con todas las armas menos el Javelin, que es guiado, y la M2 .50, que solo dispara montada en su trípode. Son 16 armas, y el último nivel, el 17, es el machete, que hace de cuchillo.
+  - Todos empiezan con la primera arma y el machete. Cada baja cambia el arma por la siguiente al momento, aunque se esté vivo.
+  - Gana la primera baja con el machete en el último nivel.
+  - Si se acaba el tiempo, gana quien vaya más adelante: primero cuenta el nivel, después las bajas y después menos muertes.
+  - No hay botín en el suelo ni cajas de caídos, y no se puede soltar el arma.
+  - Una baja con el machete en otro nivel sube un nivel, como cualquier otra.
+  - Morir solo, por ejemplo por una caída o por el propio cohete, no cambia el nivel.
+- **Opciones del anfitrión:** escenario, jugadores (de 4 a 12, rellenando con bots), tiempo límite (5, 10 o 15 min) y dificultad de los bots.
+- **HUD:** no muestra cuántas armas hay ni en cuál va nadie, a pedido. Arriba no queda nada: el tiempo se ve debajo del minimapa; al empezar sale «CARRERA DE ARMAS · Todos contra todos», y al subir de nivel el arma cambia en la mano sin ningún aviso. La pantalla final muestra quién ganó, si fue con el machete o por tiempo, y los tres primeros con sus bajas.
+- **Cómo está hecho:**
+  - Usa `teamMatch` con `kind: 'gungame'` y la misma forma que Resurgimiento.
+  - Reutiliza su reaparición (`respawnParticipant`, `RESURGENCE_RESPAWN`), `resetForTeamRound` y el daño.
+  - Nadie tiene bando (`team: null`), así que `isAlly` siempre es falso. Los bots cazan al rival más cercano (`botTeamGoal`).
+  - Las reglas puras están en `shared/gunGameMode.js` y la partida en `server/room/gunGame.js`.
+  - Mensajes nuevos: `SET_GUN_GAME_CONFIG`, `GUN_GAME_STATE` y `GUN_GAME_LEVEL`. Este último lleva el inventario nuevo de quien sube.
+  - En el cliente:
+    - el panel de la sala es `teamLobby.js` en modo `'gungame'`, sin columnas de bandos;
+    - el HUD está en `teamHud.js`;
+    - los textos, en `client/js/ui/gunGameText.js`;
+    - `applyServerLoadout` de `main.js` lo comparten la reaparición y la subida de nivel.
+- **Comprobado:**
+  - Pruebas en `test/gunGame.test.js` (11).
+  - En el navegador, una partida de 6 desde el menú, con estos pasos:
+    - subida de nivel con el arma cambiada en la mano;
+    - muerte y reaparición con el arma del nivel;
+    - bots subiendo de nivel entre ellos;
+    - machete en el último nivel;
+    - pantalla final «¡GANASTE LA CARRERA!».
+  - Sin errores en la consola.
+
+## Rendimiento, modelos y piezas que se mueven al disparar (23 de diciembre de 2026)
+
+- **FPS: de 55 a 60 con muchos soldados a la vista.** Medido con Chrome visible en el campo de pruebas, con 28 soldados y calidad baja:
+
+  | Tercera persona | FPS | CPU por fotograma | Dibujo |
+  |---|---|---|---|
+  | Commit `7118006` (sin contorno) | 60 | 10,2 ms | 5,3 ms |
+  | Con contorno, antes del arreglo | 55-58 | 15,9 ms | 11,3 ms |
+  | Con contorno apagado | 60 | 11,6 ms | 6,2 ms |
+  | Con contorno, después del arreglo | 60 | 10,5 ms | 5,3 ms |
+
+  - **Causa:** el contorno de los soldados (`avatarOutline.js`) tenía un material por soldado. Con unos 60 contornos a la vista, Three.js cambiaba de material y de uniformes en cada uno: unos 5 ms de CPU por fotograma, sin depender de la calidad gráfica. Por eso bajar los gráficos no ayudaba.
+  - **Arreglo:** un solo material por relación (rival o aliado). El número de stencil de cada soldado se pone al dibujarlo (`onBeforeRender`); Three.js aplica `stencilRef` del material en cada dibujo.
+  - En una partida del Cocora con 6 bots no había diferencia (60 FPS, 8-9 ms): la caída solo se veía con muchos soldados en pantalla.
+- **Pistola de ráfagas sin ópticas** (`shared/sights.js`, `opticMount.js`, `ironSights.js`): la mira que flotaba sobre ella era la réflex del campo de pruebas. Ahora no acepta ninguna, como la otra pistola y la recortada.
+- **Recortada con dos cañones a la vista** (`tools/sawed_off_barrels.mjs`, nueva): rehace la parte de arriba de los cañones con dos tubos, bocas huecas y una costilla hundida entre ellos. Desde arriba se ve la hendidura. Conserva las piezas `barrels` y `forend`, así que la apertura de la recarga sigue igual.
+- **Francotirador .50 con forma de rifle de cerrojo ártico** (Meshy, borrador B): culata verde con agujero para el pulgar, bípode plegado y telescópica larga. Mide 1,2 m, antes 1,45 m.
+  - Importado con `--split "magazine=:0.10,-0.27,-1,0.275,-0.03,1" --split "bolt=:0.295,0.0,-1,0.37,0.12,-0.035"`.
+  - Medidas nuevas en `COCORA_MODELS.heavy_sniper`, `IRON_LINES`, `MAG_POINTS`, `SUPPORT_AT` y `PACK_ARMS_VIEW`.
+  - Créditos de Meshy restantes: 650.
+- **Armas que se veían de plástico** (`tools/weapon_metal_from_color.mjs`, nueva):
+  - **Causa:** los modelos de Meshy traen el mapa de metal casi en cero (el fusil de ráfagas, 97 % no metálico) y una rugosidad de 0,33 a 0,49. Con el entorno de la primera persona, toda el arma reflejaba como polímero barnizado. La AK y la M4 traen un 80 % de metal.
+  - **Arreglo:** la herramienta rehace la textura de metal y rugosidad a partir del color. Lo oscuro y gris pasa a acero satinado; lo que tiene color (polímero, madera) queda mate.
+  - Aplicada a las dos pistolas, los dos fusiles nuevos, la escopeta de tambor y la .50. La recortada se dejó igual, a pedido: ya traía un 59 % de metal.
+  - En tercera persona y en el suelo las armas siguen con el material toon, sin cambios.
+- **Corredera y cerrojos que se mueven al disparar** (`client/js/player/actionParts.js`, nuevo):
+  - Piezas separadas al importar: `slide` en la pistola rápida (`-1,0.64,-1,1,1,1`), `bolt` en la de ráfagas (`-0.118,0.653,-1,0.146,0.79,-0.05`) y `charging_handle` en el fusil de ráfagas (`-0.248,0.191,-1,0.028,0.246,-0.025`). Se mantuvieron los cortes de cargador de antes.
+  - La pieza va atrás en 25 ms y vuelve en 45 ms. Con el cargador vacío se queda atrás hasta recargar.
+  - En primera persona arranca en `viewmodel.triggerFire`, el mismo punto que el retroceso. En tercera persona arranca en `triggerFireEffect`, solo de cerca, como el retroceso.
+  - El cerrojo de la .50 no salta con el disparo: retrocede con la mano en el ciclo de cerrojo (`HAND_CYCLED`).
+  - `tpWeaponMerge` no funde esas piezas (`MOVING_PARTS`).
+  - El fusil de infantería no se tocó: su manija no es una pieza que se distinga en el modelo.
+- **Índice derecho en el gatillo en primera persona** (`PACK_ARMS_VIEW.grip` en `fpArms.js`):
+  - Antes el índice quedaba de 2 a 5 cm por debajo del gatillo en casi todas, y en la escopeta de tambor la mano iba detrás de la empuñadura.
+  - Se midió en el navegador dónde cae la falange del índice (`R_point3`) en el espacio del arma y se corrió cada puño para dejarla a 1 cm detrás del gatillo medido en la vista lateral de cada modelo.
+  - El fusil de infantería no tiene empuñadura de pistola: la mano toma la garganta de la culata y la muñeca se inclina 0,6 rad (`rightTurn`) para bajar el índice al gatillo.
+  - En la pistola rápida la izquierda subió con la derecha (`support`) para seguir envolviéndola.
+- **Mira de hierro sin ver el arma por dentro** (`applyAds` en `viewmodel.js`):
+  - **Causa:** al apuntar, el plano cercano de la cámara del arma avanzaba hasta 3,5 cm antes del alza (tope 20 cm) para esconder la culata. Cortaba lo que hubiera entre el ojo y la mira: la empuñadura de las pistolas y la recortada, el cajón del fusil de infantería bajo el alza. Como las mallas son de una cara, en el corte se veía el arma hueca.
+  - **Arreglo:** el plano no pasa de la parte de atrás del arma (`a.rearZ`, 1 cm antes). Las pistolas y la recortada, que quedan enteras delante del ojo, ya no se cortan. En los fusiles la culata pasa bajo el ojo y el plano queda en el mínimo (1 cm): la culata y el cajón se ven enteros, por debajo de la línea de mira.
+  - Comprobado con capturas a 120, 250, 450 y 1400 ms de empezar a apuntar en las siete armas nuevas y la M4.
+  - Pendiente: en la escopeta de tambor el ojo va por encima del asa y el poste delantero no se ve; el alza del fusil de infantería es un bloque macizo que tapa la mitad de abajo con la mira de hierro.
+- **Fusil de infantería: el alza se oculta al montar una óptica.** Era un bloque sobre el riel que tapaba el punto rojo, la réflex y la holográfica. Se separó al importar como pieza `rear_sight` (`--split "magazine=:0.060,-0.220,-1,0.251,-0.038,1" --split "rear_sight=:0.27,0.158,-1,0.41,0.22,1"`, luego `tools/weapon_metal_from_color.mjs`) y va en `hideWithOptic` de `IRON_LINES` (`ironSights.js`), como en la AK, la M4 y la M249. Con la mira de hierro sigue a la vista.
+- **Pruebas:** `actionParts` (nueva) y `contornoSoldados` (ahora comprueba que el material es compartido).
+- **Comprobado en el navegador** (campo de pruebas):
+  - En primera persona, la corredera de la pistola rápida retrocede 7,8 cm y vuelve en unos 30 ms.
+  - La pistola de ráfagas hace tres ciclos por ráfaga.
+  - La manija del fusil retrocede unos 6 cm.
+  - El cerrojo de la .50 retrocede 7,5 cm con la mano.
+  - La recortada sigue abriendo a 0,6 rad.
+  - No hubo errores de consola.
+- **Pendiente:**
+  - La sujeción de la mano izquierda no se revisó.
+  - En tercera persona el índice sigue cerrado sobre la empuñadura. Con el índice abierto, el dedo salía de lado (+X del arma) y no hacia el gatillo, por cómo se orienta la mano del soldado en el puño; se descartó.
+  - La silueta de la .50 en el HUD es la de antes.
+
+## Arsenal: sin morteros, dos principales y armas nuevas (23 de diciembre de 2026)
+
+- **Morteros quitados:** el Mortero 60 mm y el Tatuco ya no existen.
+  - Salieron de `WEAPONS`, `HEAVY_WEAPON_IDS`, los grupos, las variantes, el botín y las tablas del cliente (sonido, retroceso, cargado, funda, HUD, práctica y consola).
+  - También se quitaron sus proyectiles (`EXPLOSIVES.mortar` y `tatuco`), su espoleta (`ARMING_CONFIG`) y su tabla de elevación (`LOB_ELEVATION`, ahora vacía).
+  - Se quitaron la rama de tiro emplazado de `weapons.js` (`updateDeployAim`, `processDeployedFire`, `executeDeployedShot`) y `sanitizeDeployTarget` del servidor.
+  - Se borraron `client/js/player/deployAim.js`, `test/mortarDeploy.test.js` y los modelos `weapons/mortar_60mm.glb` y `tatuco.glb`.
+  - La M2 sigue emplazándose igual (`deploy: 'tripod'`).
+- **Dos armas principales:** las ranuras son 1 machete, 2 secundaria, 3 y 4 principales y 5 bombas.
+  - El servidor guarda `p.primaries`: dos ids en orden de recogida, que mantiene `syncPrimaries` en `shared/weaponGroups.js`. Viajan solo al dueño (`PLAYER_PRIVATE_FIELDS` en `snapshotCodec.js`).
+  - Una principal que se suelta deja su hueco, y la siguiente que se recoge entra en él.
+  - Con las dos llenas, recoger otra a mano cambia la de la mano. Si en la mano va otra cosa, cambia la de la tecla 3 (`weaponHeldInGroup`).
+  - En el HUD, `#slot-two-hand-b` es la tecla 4. El HUD, el táctil y la ayuda de teclas usan `primaryInSlot`.
+  - Con todo el arsenal (práctica, «Arsenal completo») no hay ranuras fijas: la 3 pasa a la siguiente principal y la 4 a la anterior.
+  - La recogida automática del móvil toma una principal mientras quede una ranura libre.
+  - El `slot` de la granada pasa de 4 a 5.
+- **AK-47:** 24 de daño cada 150 ms (antes 22 cada 135). **AWM:** 68 de daño cada 900 ms (antes 76 cada 1150); sigue tumbando de un tiro a la cabeza.
+- **Armas nuevas:** tienen sus estadísticas, balística, retroceso, dispersión, recarga y miras, y ya tienen modelo (ver la sección siguiente). Están en `FIREARM_SLOTS`; `WEAPONS_AWAITING_MODEL` queda vacía.
+
+  | Arma (id) | Ranura | Cómo funciona |
+  |---|---|---|
+  | Escopeta recortada (`sawed_off`) | Secundaria | 2 cartuchos de 10 perdigones × 10 y mucha dispersión |
+  | Pistola de ráfagas (`burst_pistol`) | Secundaria | 3 balas de 17 de daño cada 60 ms y 300 ms entre ráfagas |
+  | Pistola rápida (`rapid_pistol`) | Secundaria | 13 de daño cada 240 ms, algo más lenta que la Makarov (210); el clic derecho no apunta, dispara 3 balas en triángulo cada 520 ms |
+  | Fusil de ráfagas (`burst_rifle`) | Principal | 4 balas de 17 de daño cada 65 ms y 360 ms entre ráfagas |
+  | Fusil de infantería (`battle_rifle`) | Principal | Semiautomático, 40 de daño cada 290 ms |
+  | Escopeta automática de tambor (`drum_shotgun`) | Principal | 8 perdigones × 8 cada 250 ms y 12 en el tambor |
+  | Francotirador antimaterial .50 (`heavy_sniper`) | Principal | 115 de daño, 1,9 s entre tiros y 3 balas |
+
+  - Las mecánicas están en `shared/fireModes.js`:
+    - **Ráfagas:** en el cliente, `stepBurstTrigger`. En el servidor, `shotCadenceOk` y `noteShot`, que reemplazan la comprobación de `lastShotAt` en `executeAuthoritativeShot`.
+    - **Triángulo:** `triangleDirs` y `shotRounds`. El cliente manda `alt: true` (`server/validation.js`) y el servidor reparte las tres balas y gasta tres del cargador.
+- **Quedó sin usar:** el dibujo del arma emplazada (`deployProps.js`, `deployHands.js` y sus llamadas en `soldierAvatar.js`), el efecto de salida en `explosivesFx.launchBlast` y los perfiles de sonido `mortar`/`tatuco`. No hacen nada sin un arma `deploy: 'mortar'`; quedan para limpiar.
+- Pruebas: `armasNuevas` (nueva) y `ranurasArmas` y `autoPickup` (cambiadas). Se ajustaron las que nombraban los morteros.
+
+## Modelos de las armas nuevas (Meshy) y su activación (23 de diciembre de 2026)
+
+- **Modelos:** las siete se hicieron con la API de Meshy (text-to-3d: borrador y refinado con textura PBR).
+  - Se importaron con `tools/import_cc0_weapon.mjs --tex 1024 --pbr 512,256 --max-tris 9000` a `client/assets/models/weapons/<id>.glb`. Cada una tiene 9000 triángulos y pesa entre 180 y 340 KB.
+  - La primera persona usa su PBR. La tercera persona y el suelo usan el color en toon.
+  - Para repetir un modelo, los ids de las tareas de Meshy están en el registro de la sesión; no en el repo. La clave va en `.env` (`MESHY_API_KEY`, ignorado por git).
+- **Catálogo y variantes:**
+  - `COCORA_MODELS` en `cocoraAssets.js`: `yaw` π/2, porque la boca viene en −X, y `grip`, `hand` y `bore` medidos sobre una vista lateral con rejilla.
+  - Una variante por arma en `shared/weaponVariants.js`, que con eso entra en el catálogo de botín.
+  - Línea de mira y riel en `IRON_LINES` (`ironSights.js`).
+- **Primera persona:** brazos del pack con nuestra arma (`PACK_ARMS_VIEW` en `fpArms.js`, como la M249 y el RPG), con agarre y apoyo medidos. Postura de pistola para las tres secundarias.
+  - Recargas en `reloadMotion.js`:
+    - La recortada es abatible de verdad (`sampleBreakOpen`): los cañones con el guardamanos (piezas `barrels` y `forend` del GLB) giran 0,6 rad sobre la bisagra (`BREAK_HINGE`), la parte de atrás sube, salen las vainas con la boca arriba, la izquierda trae dos cartuchos de la cartuchera a las recámaras y cierra subiendo el guardamanos. `reloadMotion` devuelve `breakOpen` (0..1) y `breakActionParts`/`updateBreakAction` (`magazinePart.js`) lo aplican en primera y tercera persona. El cartucho en la mano es el de la escopeta.
+    - Las demás usan los puntos de su cargador y su manija (`MAG_POINTS`). El bullpup lleva el cargador detrás de la empuñadura, y la .50 tiene cerrojo a la derecha y lo acciona tras cada tiro (`FP_CYCLE`).
+  - El resto de tablas por arma también tienen sus entradas: ADS, adelanto, retroceso, distancia del ojo y apoyo (`weaponAnchors.js`), sacudida, retroceso del cuerpo, escala de óptica y apoyo medido en tercera persona.
+- **Cargadores de verdad:** las seis armas con cargador lo traen como pieza aparte, el nodo `magazine`.
+  - Se separó al importar con `--split "magazine=:x0,y0,z0,x1,y1,z1"`, una caja en el espacio del GLB de Meshy (el nodo de origen no tiene nombre).
+
+    | Arma | Caja |
+    |---|---|
+    | `burst_pistol` (subfusil compacto) | `0.349,-0.952,-1,0.730,-0.171,1` |
+    | `rapid_pistol` (cargador largo) | `0.136,-0.95,-1,0.952,-0.269,1` |
+    | `burst_rifle` | `0.241,-0.462,-1,0.622,-0.056,1` |
+    | `battle_rifle` | `0.060,-0.220,-1,0.251,-0.038,1` |
+    | `drum_shotgun` | `-0.161,-0.315,-1,0.100,0.006,1` |
+    | `heavy_sniper` | `0.196,-0.165,-1,0.374,-0.027,1` |
+
+  - Al recargar, el nuevo `client/js/player/magazinePart.js` mueve la pieza en primera persona (`viewmodel.js`) y en tercera (`soldierAvatar.js`):
+    - el cargador sale con la mano izquierda, desplazado lo que la mano se aleja del brocal (`reloadMotion` ahora devuelve `well`);
+    - el viejo cae por gravedad;
+    - el nuevo sube con la mano y entra.
+  - Usa las mismas fases que el cargador de utilería, que con ellas ya no se muestra.
+  - Las piezas se guardan en un `WeakMap`, no en `userData`, porque `clone` lo copia con JSON.
+  - En el navegador se midió la pieza durante la recarga en vacío del fusil de ráfagas: en su sitio hasta el 25 %, baja ~28 cm con la mano, cae y vuelve encajada al 57 %. La .50 hace lo mismo.
+  - La recortada no tiene cargador: se separaron sus cañones con `--split "barrels=:-0.166,0.104,-1,0.111,0.357,1" --split "forend=:-1,-0.016,-1,-0.166,0.357,1"`.
+  - En tercera persona `mergeHeldWeapon` (`tpWeaponMerge.js`) fundía esas piezas con el resto del arma al compartir material, y no se movían: ahora deja sueltas `magazine`, `barrels` y `forend`, pero solo en las armas de `MOVING_PART_WEAPONS` (`magazinePart.js`). El AK, la M4, el MP5 y la Makarov también traen un nodo `magazine` y siguen fundidos, sin mallas de más en cada soldado. `soldierAvatar.js` solo mueve piezas en esas armas.
+- **Ajustes de diciembre (pedido del 23):**
+  - Las pistolas cambiaron de modelo: la de ráfagas usa el subfusil compacto con empuñadura delantera y la rápida la de cargador largo. Se intercambiaron los GLB y todas sus medidas (catálogo, `IRON_LINES`, `PACK_ARMS_VIEW`, `MAG_POINTS`, apoyo, ojo, adelanto y silueta del HUD).
+  - Las armas a una mano se ven más grandes: pistolas ×1,3 y recortada ×1,2, con todas sus medidas escaladas (`size`, `hand`, `bore`, miras, agarres y puntos de recarga).
+  - Mira de hierro de las principales: el ojo va justo sobre lo más alto del lomo (perfil medido en el navegador). Antes el asa del fusil de ráfagas, el alza del de infantería y el cajón de la de tambor tapaban el centro. El fusil de ráfagas tiene el ojo a 0,2 m (antes 0,15).
+  - Armas a una mano más cerca en primera persona: en cadera `hip` [-0.02, 0.03, 0.12] (la rápida, 0.05 de alto) en `PACK_ARMS_VIEW`, y al apuntar el ojo a 0,38 m de la mira (`EYE_RELIEF`, antes 0,45–0,5). Las manos no tapan el alza.
+  - Cadera en primera persona: el fusil de ráfagas y el de infantería se ven más cerca y más rectos (`hip` y `hipRot` en `PACK_ARMS_VIEW`); antes quedaban pequeños y cruzados hacia el centro. En tercera persona se comparó de lado con el AK y la sostienen igual.
+- **Francotirador .50:** se apunta por la máscara de su telescópica de fábrica, con los zooms del Cóndor (8x/16x) y el rótulo «ÓPTICA .50». No se le monta otra óptica.
+  - `SCOPED_SNIPERS` en el nuevo `client/js/player/weaponTraits.js` se usa en `weapons.js`, `viewmodel.js`, botín, HUD y táctil.
+- **Sonido y efectos:**
+  - Disparo y recarga prestados de su arma de referencia (`SHOT_SOUND_OF` y `RELOAD_SOUND_OF` en `weaponTraits.js`, aplicados en `audio.js`). La recortada recarga con las piezas del revólver.
+  - Cada arma tiene su vaina, humo, fogonazo y familia de foley. La recortada no expulsa vainas al disparar.
+  - Si el GLB no carga, se ve el arma clásica v1 de su clase (`CLASSIC_FALLBACK`).
+- **Activación:**
+  - Las siete están en `FIREARM_SLOTS` y tienen su `LOOT_TYPES`.
+  - El botín suelto reparte el mismo 54 % de armas de fuego entre las 14 (`FIREARM_LOOT_WEIGHTS` en `server/room/loot.js`). Las nuevas le quitan parte a las de su clase.
+  - También aparecen en las copias del catálogo, el paquete aéreo (`shared/crate.js`), «solo esta arma» de Equipos, el arsenal de práctica y la silueta del HUD.
+- **Pruebas:**
+  - Cambiadas: `armasNuevas` (ahora exige que se recojan y salgan en el mapa), `weaponRegistry`, `viewmodelPose`, `armasV1`, `ironSights` y `tpWeaponMerge` (el cargador queda suelto).
+  - Suite completa (23 de diciembre, tras los ajustes): 1991 de 1994 pasan; solo fallan las tres de `mapFingerprint`, que ya fallaban.
+  - En el navegador (campo de pruebas): las siete se ven en cadera, apuntan y recargan en primera persona, sin errores de consola.
+- **Pendiente:**
+  - La pistola rápida quedó con poco daño por segundo (13 cada 240 ms): revisar en partidas si hay que subirle el daño.
+  - La recortada en tercera persona solo se comprobó midiendo el giro de la bisagra, no a la vista de cerca.
+## Personajes sin huecos en la piel (23 de diciembre de 2026)
+
+Resumen: ningún personaje deja ver ya el fondo a través del cuerpo al animar (todos en 0,05 % o menos, medido de pie, corriendo, trepando y cuerpo a tierra).
+- **Costuras cerradas:** cuñado y ejecutiva.
+- **Material de dos caras** (`OPEN_SEAMS`): drifter, Petro, Uribe, bollo y guerrillero.
+- **Ya eran de dos caras:** pibe, paisa, novia y maga. Por sus rajas se ve la tela de dentro, no el fondo.
+
+- **Ejecutiva:** 31 costuras de axila cerradas con `close_skin_seams.mjs`. Pasó de 0,50 % a 0,03 % y su estiramiento mejoró (`skinStretch`: de 8,6 cm y 18 láminas a 7,8 cm y 29). En `REPAIR_OPTIONS` ya no se corta.
+- **Uribe y bollo:** al cerrar, Uribe pasaba de 41 a 128 láminas y el bollo a 12,6 cm (su hueco es la entrepierna bajo la falda). Van de dos caras: de 0,73 % y 0,40 % a 0 %.
+- **Guerrillero:** su hueco no venía de las costuras (cerrarlas apenas cambiaba: 1,39 % → 1,30 %). Eran los faldones sueltos de la camisa vistos por debajo. Va de dos caras: de 1,39 % a 0 %.
+
+- Al correr, trepar o ir cuerpo a tierra se veía el fondo por la espalda bajo la axila izquierda, por los costados y por la entrepierna. La causa eran 32 costuras: vértices repetidos en el mismo punto, una copia con pesos del brazo (o de un muslo) y otra del tronco (o del otro muslo). Eran los cortes de `cutWebs`, que evitan que la piel se estire en láminas, pero al mover el brazo las copias se separaban.
+- Herramienta nueva `tools/close_skin_seams.mjs` (con `tools/lib/skinSeams.mjs`). Hace dos pasos:
+  1. Da a cada grupo de copias el mismo peso, la media de las copias.
+  2. Vuelve a difundir los pesos con `fix_skin_weights` sin cortar.
+  Así la axila se pliega en lugar de abrirse. Solo toca brazo-tronco y muslo-muslo.
+- `character_cunado.glb` rehecho con ella. Medido con el render de caras vistas por dentro en cuatro posturas (de pie, corriendo, trepar y cuerpo a tierra, 8 ángulos): pasó de 1,46 % a 0,07 %, igual que los cuerpos limpios.
+- En `REPAIR_OPTIONS` (`fix_skin_weights.mjs`) el cuñado ya no se corta, para que una reparación posterior no vuelva a abrir las costuras.
+- Precio: la axila se estira algo más con los brazos arriba. `skinStretch` mide 11,4 cm (dentro del límite de 12) y 103 láminas. Al cuñado se le subió el límite de láminas a 110; en las capturas no se ve estirado.
+- Prueba nueva: `test/skinSeams.test.js`. Cuenta las costuras abiertas de cada cuerpo y no deja que suban (`PENDING`). Al cerrar las de otro personaje, se pone su valor a 0.
+- **Pibe, paisa y drifter:** cerrar sus costuras estira mucho la piel (su brazo va pegado al costado en un tramo largo). Pibe pasa de 15 a 21 cm y de 40 a 272 láminas; paisa, de 20 a 42 cm; drifter, de 21 a 26 cm. No se cerraron.
+- **Drifter y Petro, de dos caras:** eran los dos con material de una cara por los que se veía el fondo (drifter 1,61 %, Petro 0,41 % aun con su forro). Con dos caras quedan en 0 % en las cuatro posturas: por la raja se ve la tela de dentro. Las láminas no cambian. Están en `OPEN_SEAMS` de `tools/ajustes_skins_p2.mjs`, que se los pone y ya no los vuelve a una cara. Petro conserva su forro.
+- **Probado y descartado:** un forro general a los dos lados de cada costura, que generalizaba el de Petro. Bajaba el fondo visto de drifter de 1,61 % a 0,72 % con 2400 triángulos más; con dos caras el resultado es 0 % y no añade ninguno.
+- **Cómo se midió:** el personaje en las posturas del juego, desde 8 ángulos y dos alturas, dibujado dos veces: con el lado de material que usa el juego y con dos caras. Cuenta como hueco lo que en el segundo dibujo es cuerpo y en el primero es fondo. Correción de la primera revisión: pibe y paisa salieron con huecos porque ese conteo los dibujó de una cara.
+
+## Pantallas de carga con fotos nuevas (23 de diciembre de 2026)
+
+- **Portada (antes del lobby):** los 4 mapas en columnas unidas con degradado y cinco personajes delante (Abelardo, Petro, La garra, Uribe y el cuñado). Tres formas, para que no se recorten los extremos: `splash.jpg` (16:9), `splash_43.jpg` (menos de 3:2) y `splash_movil.jpg` (menos de 4:5).
+- **Carga de cada mapa:** 10 fotos por mapa en `client/assets/ui/carga/<mapa>/`, en orden al azar y fundiéndose cada 4,5 s (`client/js/ui/mapLoading.js`). Los sectores del Malecón usan las del mapa entero. Se piden aparte y una a la vez: no alargan la carga.
+- **Sin pantalla negra al empezar:** la portada lleva incrustada en `index.html` una miniatura de 1 KB (`tools/lib/portadaMini.mjs`, la rehace `capture_cargas.mjs`) y se precarga; de cada mapa se baja una foto al abrir el juego, que sale en el primer cuadro.
+- **Peso:** 4 MB las 40 fotos (WebP 1600×900, menos de 240 KB cada una) y entre 200 y 270 KB cada portada.
+- **Cómo se hacen:** `node tools/capture_cargas.mjs` (encuadres en `tools/cargas_vistas.mjs`). `tools/capture_splash.mjs` no servía tres librerías nuevas y el juego no arrancaba con él; corregido. `tools/splash_scene.js` queda para el fondo del lobby; su `captureSplash` pisaría la portada nueva.
+- Prueba nueva: `test/fotosCarga.test.js`.
+
+## Salto en tres fases (23 de diciembre de 2026)
+
+Antes el salto en tercera persona era un solo tramo del clip de Meshy a ritmo fijo, para saltar y para caer. No seguía el arco de la física: una caída larga se quedaba congelada en el último fotograma, bajar un bordillo arrancaba el despegue y al aterrizar corriendo el cuerpo pasaba de golpe a la carrera. Ahora (`client/js/player/jumpPhases.js`):
+
+- **Despegue:** las primeras 0,2 s del clip al pulsar (`JUMP_TAKEOFF_S`). Caer de un borde va directo al aire, y un `FALL` de menos de 0,12 s (escalones) sigue con la marcha (`FALL_GRACE_S`).
+- **Aire:** nodo nuevo `air` en `soldierAnimGraph.js`. Mezcla tres poses del mismo clip (subiendo, arriba con las piernas recogidas, cayendo con las piernas estiradas) según la velocidad vertical: la del jugador local (`airControl.vy`) o la de la instantánea en los remotos. Las poses se midieron sobre el clip (`JUMP_AIR_POSES`).
+- **Aterrizaje según la velocidad de caída** (`landingImpact`):
+  - En un salto normal o corriendo, la cadera baja unos centímetros y vuelve. Los pies quedan donde estaban (IK de piernas) y el tronco se adelanta un poco (`applyLandingDip` en `soldierAvatar.js`). Solo cerca de la cámara, como los pies en el terreno.
+  - El clip de amortiguar sale solo tras una caída fuerte (más de 9,5 m/s, unos 2 m), casi quieto (menos de 3 m/s). Dura más cuanto más fuerte fue la caída. Antes salía en cada salto de más de 0,6 s y también caminando rápido.
+- Fundidos propios del salto (`JUMP_FADE_S`): despegue y aterrizaje 0,08 s, aire 0,14 s.
+- Sin el paquete de Meshy, el aire sigue siendo el clip de saltar de siempre.
+- Prueba nueva: `test/saltoFases.test.js`. Revisado con capturas del banco de personajes (despegue, subida, arriba, caída larga y los tres aterrizajes).
+
+## Juego en primera persona (22 de diciembre de 2026)
+
+- La partida empieza en primera persona y la V (o el comando `camara`) cambia a tercera a pie. `cameraMode` en `client/js/player/controller.js` se calcula: es `'third'` fija en el avión, en caída libre, con paracaídas, en vehículos, sentado en una atracción (`ridingAttraction.seated`) y con un gesto (`emoteId`), lo dice `isForcedThirdView()`. Ahí la V no cambia la vista a pie. En los demás casos devuelve la elegida (`_chosenView`, `'first'` por defecto y al empezar cada partida).
+- En el avión la V alterna cabina y vista exterior. Ya no existe `cabin_first` en ese ciclo.
+- Siguen igual la mira en tercera del mortero y la M2 por su alza.
+
+## Machete y mezcla de disparos (22 de diciembre de 2026)
+
+- **Machete:** ya no dibuja trazadora al golpear (`onShotFired` en `main.js`); era la línea en el centro de la pantalla. Los brazos de las armas blancas van más cerca de la cámara (`PACK_VIEW`, `fpPackRig.js`): `fists` con `hip` `[0.17, -0.12, 0.18]` y `hipRot` `[0, -0.5, 0]` (la mano a ~0.42 m, antes ~0.60 m, y la hoja casi de canto a la derecha para no tapar el centro). Durante el tajo vuelve a una postura centrada (`PACK_VIEW.fists.attack`, `meleeAttacking()` en `fpPackRig.js`, mezcla `meleeStrikeBlend` en `viewmodel.js`), así el golpe cruza la mira y `fists_combate` con z +0.1. Para que el machete se vea entero en la guardia y en los dos tajos, `FP_MELEE.cafetero.tilt` baja de 0.55 a 0.32 (`fpMelee.js`): la hoja pasa por encima de la mira y la punta no se sale. Revisado con `tools/fp_shots.mjs`.
+- **Pistola con silenciador:** agarre táctico, ladeada 0.3 rad a la izquierda y las manos 3 cm más arriba en cadera (`SUPPRESSED_CANT` y `SUPPRESSED_LIFT` en `viewmodel.js`, con `suppressorOn` que guarda `setSuppressor`). Se endereza al apuntar y entra y sale con suavizado.
+- **Silenciador (pistola y subfusil):** timbre nuevo y +5 dB. En `tools/sound/weaponSources.mjs`: tomas «Isolated» de 9 mm subidas de tono (1.18–1.28), corte más alto (5.2/4.8 kHz) y estante más suave (−5 dB), mecanismo más fuerte, y `PERSPECTIVE_OFFSET_DB.sup`/`supFar` de −11/−11.5 a −6/−6.5. Se regeneraron solo los `*_sup*` con `node tools/build_weapon_sounds.mjs --only pistol,smg` (los demás archivos y el manifiesto no cambian). Se oyen hasta 90 m (`SUPPRESSED_MAX_HEAR`, antes 70).
+- **Sin vainas:** el disparo propio ya no suena con la vaina cayendo (`_sfxOwnShot`, `sfxEngine.js`). El bombeo y el cerrojo siguen. `casingSample` queda en `sfxRegistry.js` sin usarse.
+- **Disparos frente a pisadas:** `SHOT_BUS_GAIN` sube de +9 a +10 dB (`shotMix.js`) y las pisadas bajan de 0.38/0.36 a 0.21/0.2 (`SFX_MIX.stepWalk`/`stepSprint`).
+
+## Consola y campo de pruebas (rama `dev-sebasjf`, 21 de diciembre de 2026)
+
+- **Una sola consola** (`client/js/ui/devConsole.js` + `consoleCommands.js`), con `F2` (reasignable) o `º`. Funciona en la sala y en la partida, con ayuda, historial y autocompletado. En Práctica se mantienen los comandos de la consola anterior: `carro tesla`, `moto gixxer subir`, `heli`, `ir levadizo`, `ir <x> <z>`. Las palabras de vehículos y lugares están en `ui/devVehicleWords.js`, y `devConsole.js` las sigue exportando para `devConsole.test.js`.
+- **Campo de pruebas:** el anfitrión, a solas, escribe `campo`. Se entra a un mapa plano (semilla reservada `FLAT_TEST_MAP_SEED`, generada con `mapId` `cocora`, con `kind: 'flat'`). Es una torre con un piso por zona: tiro, obstáculos, arena, barrio, estructuras, vitrinas y hangar de vehículos. Se sube por un ascensor con panel y cada piso tiene su consola.
+  - Mapa: `shared/map/flatMap.js`
+  - Servidor: `server/room/testField.js`
+  - Cliente: `client/js/world/testField.js`, `hangarPaint.js`, `showcase.js`, `testEnvironment.js`
+  - Pantallas: `client/js/ui/testFieldPanel.js`, `vehiclePreview.js`
+  - Wiki: `docs/Cocora-Wiki/04 Jugabilidad/Campo de pruebas.md`
+- **Hangar:** las 12 plazas salen de `vehicleBaySpot(i)` (dos filas de 6), que comparten el servidor, la pintura y las pruebas. Si se agrega un vehículo, cabe en una tercera fila (revisar `test/testField.test.js`).
+- **Cambios en el menú y los controles:**
+  - Se quitaron los botones de Práctica del menú Esc.
+  - En el campo no se usa la B.
+  - La rueda del ratón ya no cambia de arma con un menú abierto (`core/input.js`).
+- **Al fusionar `main`:**
+  - El `placeOnGround(p, x, z, yaw)` del campo pasó a llamarse `testFieldPlace`, porque `lobby.js` tiene su propio `placeOnGround(p, spot)`.
+  - La tormenta del campo solo corre con `tormenta on`.
+
+## Campo de visión más contenido en tercera persona (22 de diciembre de 2026)
+
+- El ajuste «Campo de visión» se aplica entero a la primera persona (60° a 110°). A la tercera solo le llega el 40 % (`THIRD_FOV_SHARE` en `core/settings.js`, función `thirdPersonFov`): de 70° va de unos 63° a 83°, antes de 52° a 102°. Con el campo alto la cámara del hombro se veía muy lejos.
+- Lo usan la cámara (`camera.js`), la sensibilidad al apuntar (`input.js`) y la nota de Ajustes, que dice los grados de cada vista. Prueba `campoVision`.
+
+## Teclas nuevas y modo de apuntar en tercera persona (22 de diciembre de 2026)
+
+- **Marcar (ping) pasa a la T.** Antes iba en la rueda del ratón y en la L, que quedó libre. Pulsar dos veces seguidas sigue marcando enemigo.
+- **Cambiar mira pasa a Alt izquierdo.** Antes iba en la T.
+- **Se quitó la acción de cubrirse.**
+  - Se borraron la tecla (`cover` en `KEY_ACTIONS`), el envío de `PLAYER_INPUT_BUTTONS.COVER` en `input.js` y el aviso «[ALT] CUBRIRSE» del HUD (`#cover-prompt`, `hud.js`).
+  - La física de la cobertura (`shared/physics/cover.js`) y el servidor siguen igual, pero ninguna tecla la pide.
+- **Clic de la rueda: modo de apuntar en tercera persona** (Ajustes `tpAimMode`, también en Ajustes > General):
+  - `sight` (de fábrica): «Por la mira». Al apuntar con un arma de mano se pasa a primera persona, como antes.
+  - `zoom`: «Zoom de cámara». Se queda detrás del hombro, la cámara se acerca y el campo de visión se cierra como el del arma, sin los aumentos ni la máscara de la mira.
+  - Solo cambia en tercera persona a pie (`camera.js` `toggleTpAimMode`). Al cambiar sale el texto «Apuntado: …» (`main.js` `onTpAimModeChange`).
+  - Las armas que apuntan por la mira (`TP_ADS_FIRST_WEAPONS`) pasaron de `controller.js` a `gameFeel.js`, con `tpAimsThroughSight` y `TP_AIM_MODES`. `weapons.js` `getScopeInfo` no pone óptica en tercera persona con zoom.
+- Pruebas en `terceraPersona` y `pingsYBotTactics`. En el navegador, en el campo de pruebas, con la M4A1:
+  - La rueda mostró el texto y, apuntando, siguió en tercera persona (campo de visión de 70° a 46°).
+  - Con la rueda otra vez, el apuntado volvió a la mira en primera persona.
+  - La T puso la marca azul y el Alt cambió la mira.
+
+## Accesorios de las armas en el campo de pruebas (22 de diciembre de 2026)
+
+- Las consolas de Recepción y del Polígono de tiro tienen la sección **Accesorios del arma** (`ui/testFieldPanel.js` `renderAttachments`):
+  - Se elige el arma. Al abrir, sale la de la mano; la lista trae todas las que se tienen y admiten mira o silenciador.
+  - Botones de mira: «Sin mira» y las compatibles con esa arma. La montada se ve resaltada.
+  - Silenciador «Puesto / Quitado» en la pistola y el subfusil. Es uno solo para las dos armas, como con la U.
+  - Se aplica al momento, sin pasar por la consola, y sirve para un arma que no esté en la mano.
+- `player/weapons.js`: `selectSightFor(arma, mira)` (`selectSight` la usa con el arma en mano) y `setSuppressorOn(on)`.
+- `main.js` pasa al panel `attachments`, `setSight` y `setSuppressor`, y con `?debug` expone `__cocoro.testFieldPanel`.
+- Prueba `accesoriosCampo`. En el navegador, en el Polígono de tiro:
+  - Con la pistola en la mano se quitó el silenciador.
+  - Con la consola se montó la mira 4x en la Carabina M4A1 sin sacarla.
+  - Al sacarla, ya llevaba la 4x.
+
+## Contorno de los soldados y marcas (ping) nuevas (22 de diciembre de 2026)
+
+- **Contorno delgado** de los demás soldados (`client/js/player/avatarOutline.js`):
+  - Es un casco invertido: una copia de cada malla con piel del cuerpo que comparte geometría y esqueleto, dibujada por dentro y engordada en el shader. Mide 1,3 px y, pasados unos 40 m, se afina con la distancia (tope de 4,5 cm).
+  - Tiene prueba de profundidad: **no se ve a través de las paredes**.
+  - **Solo la silueta exterior según la cámara.** El cuerpo de cada soldado escribe en el stencil su número (1 a 255) y su contorno solo se pinta donde no está ese número. Así no salen líneas por dentro, donde el brazo tapa el torso, y el contorno de uno sí se ve sobre otro soldado que está detrás. Para eso el lienzo (`quality.js`, `stencil: true`) y la textura del reescalado (`upscaler.js`, `stencilBuffer: true`) llevan búfer de stencil. Todos los contornos comparten un material por relación y el número de stencil se pone al dibujar cada uno (antes había uno por soldado y costaba unos 5 ms de CPU con muchos a la vista). En el Polígono de tiro, el stencil quita entre el 33 % y el 39 % de los píxeles del contorno (las líneas de adentro) en calidad baja y alta.
+  - `network.js` lo crea la primera vez que dibuja a cada jugador remoto (`syncAvatarOutline`) y le pone el color de su relación. Fuera del modo Equipos todos son rivales. Como comparte geometría con el cuerpo, `avatarLod.js` también lo simplifica.
+  - En Ajustes: `outlines` (encender o apagar), `outlineEnemyColor` (rojo `#ff3b30`) y `outlineAllyColor` (celeste `#38bdf8`), con selector de color. `settings.js` sanea los colores (`hexColor`).
+  - Con WebGPU (experimental) no se dibuja, porque `onBeforeCompile` no corre.
+- **Marcas** con la T (antes, la rueda del ratón o la L; `shared/pings.js`, `server/room/pings.js`, `ui/pingMarkers.js`, `main.js` `onPingRequest`):
+  - Una pulsación pone una marca **azul** fija donde apunta la mira.
+  - Una segunda pulsación en menos de 350 ms (`PING_DOUBLE_MS`) la vuelve **roja** (enemigo) en el mismo punto.
+  - Pulsar con la mira sobre la marca propia la quita (mensaje `clear`).
+  - Una por jugador (`PING_MAX_PER_PLAYER = 1`): la nueva reemplaza a la anterior. Duran 5 s (`PING_TTL_MS`).
+  - Ya **no siguen al enemigo** ni llevan `targetId`. Tampoco hay marcas de objeto ni de vehículo.
+  - En pantalla, un ícono pequeño con la distancia en metros y el nombre de quien la puso debajo.
+  - La regla de la pulsación es la función pura `pingPressAction`.
+  - El rayo de la mira choca con lo que hay encima del mundo: soldados (rivales, compañeros, bots, muñecos), vehículos y objetos del suelo (`ui/pingAim.js` `pickPingHit`, cápsula, caja girada por el rumbo y esfera; cajas de vehículos con `vehicleView.pingBoxes()`). La marca cae en el punto del choque y se queda fija ahí.
+  - Toca `shared/` y `server/`: hay que reiniciar el servidor de `npm start`.
+- Pruebas: `contornoSoldados` y `pingAim` (nuevas), `pingsYBotTactics` y `text`. En Práctica, la marca apuntando a un muñeco a 11 m cayó a 0,4 m de su centro, a la altura del pecho; el contorno sigue visible después de cambiar el color desde Ajustes. En el navegador se vio el contorno de un bot a 2,5 m y a 12 m, la marca azul, la roja con doble pulsación, el quitado apuntando y la desaparición a los 5 s.
+
+## Tercera persona: cámara pegada al hombro, cambio de hombro y aviso de disparo bloqueado (22 de diciembre de 2026)
+
+Base: `datos-temp/investigacion_game_feel_tps.md`. Constantes y funciones puras en `client/js/player/gameFeel.js` (`TP_CAMERA`, `TP_TURN`, `TP_RECOIL`, `TP_LEAN`, `BODY_FADE`). No se tocó `shared/`; `CAMERA_FEEL_CONFIG` sigue igual y ahora se usa solo fuera de a pie.
+
+- **Cámara pegada al hombro** (`camera.js`, a pie):
+  - Ya no usa el resorte de seguimiento: gira y sigue al personaje en el mismo fotograma. Medido en el navegador: 0 cm de desvío girando a 3 rad/s, 1 cm caminando (antes 19 cm) y 0,3 mm corriendo en curva.
+  - Sin balanceo al caminar.
+  - La sacudida ya no mueve la cámara de sitio: va en el alabeo y en parte del cabeceo, sin orbitar.
+  - Se suavizan solo los saltos bruscos de altura (escalones, bordillos), con `stepJumpM`. Las cuestas se siguen pegadas.
+  - Apuntar y entrar a un interior cambian la distancia y el hombro con un resorte corto; antes saltaban de golpe.
+  - El vehículo, la caída y la muerte siguen con el resorte de antes.
+- **Empujón del disparo:** unos 2 cm hacia atrás por la línea de la mira (`addFireShake`). No mueve la mira.
+- **Cambio de hombro:**
+  - Acción nueva `shoulder`, tecla **B** por defecto, configurable en Ajustes. Lo que estaba en la B se movió: **cambiar de asiento** pasa a la **O** (`KEY_ACTIONS.seat`, `vehicleDriving.vehicleKeyAction`) y **elegir arma en Práctica** a la **P** (`main.js`). Quien ya había cambiado esas teclas en Ajustes conserva las suyas.
+  - Ajuste "cámara sobre el hombro izquierdo" (`shoulderLeft`).
+  - Botón táctil "Hombro" (`NEED.thirdPerson`) y línea en la ayuda.
+  - Al asomarse por una esquina en cobertura, la cámara pasa sola a ese hombro (`coverPeekSide`).
+- **Aviso de disparo bloqueado** (`player/tpAim.js`, `weapons.probeAimBlocked`, cada 0,1 s):
+  - Si la bala chocaría antes del punto bajo la cruz (una esquina pegada al personaje), la cruz se apaga y aparece una marca roja donde chocaría (`#aim-block`, `hud.js`).
+  - El disparo no cambia: `shotOriginKind` es la misma regla que ya usaba `weapons.js`.
+- **Cámara más clara:**
+  - El rayo de la cámara atraviesa postes y señales (cajas de hasta 0,55 m en planta) y barandas por debajo del hombro, como ya hacía con los troncos.
+  - Apuntando queda más cerca (1,85 m; antes 2,15 m).
+  - El cuerpo propio se mantiene entero más tiempo al acercarse la cámara y se vuelve transparente entre 1,45 y 0,55 m (`BODY_FADE`).
+- **Cuerpo** (`soldierAvatar.js`):
+  - **Giro en el sitio:** el tronco gira hasta 63° con los pies quietos. Pasados 55°, los pies se realinean en 0,32 s (`TP_TURN`). Antes patinaban todo el tiempo desde 30°. No hay clip de paso: los pies giran, no caminan.
+  - **Retroceso por arma** (`TP_RECOIL`): la muñeca sube más con la pistola y el revólver, y el hombro y la espalda van más atrás con la escopeta, el francotirador y las pesadas.
+  - **Inclinación al esprintar** (`TP_LEAN`): hacia dentro de la curva y atrás al frenar. Solo se dibuja.
+  - **Tronco hacia la mira:** con las piernas en diagonal ya existía (`footCounterYaw`); no cambió.
+- **Pruebas nuevas:** `terceraPersona`, que mueve `updateCamera` con un jugador de prueba: giro de 90°, balanceo, hombro, sacudida, bordillo, cuesta, `muzzleBlocked` contra una caja del mapa, giro en el sitio, retroceso e inclinación. También `touchLogic` (botón del hombro).
+- **Pendiente:**
+  - Ver el aviso de bloqueo en el navegador contra una esquina real; en la prueba automática no apareció ninguna.
+  - Un clip de paso para el giro en el sitio.
+
+## Subfusil nuevo, un tiro por muestra y silenciador solo en pistola y subfusil (22 de diciembre de 2026)
+
+- **Error corregido: cada disparo sonaba como una ráfaga.** Las tomas "Double Tap", "Burst", "Slow Burst" y "Spray" de Snake traen de 2 a 10 tiros, y `extractShots` (con 0,6 s entre golpes) las tomaba enteras. El subfusil sonaba con 3 a 6 tiros por disparo y los fusiles y la M60 hasta con 9. Ahora esas tomas llevan `last: true` (lo pone solo `snake()` en `weaponSources.mjs`) y de cada una se usa el último tiro, el único con la cola libre. `findOnsets` (`tools/sound/dsp.mjs`) tiene un parámetro nuevo, `maxBack`, para separar tiros dentro de una ráfaga.
+- **Subfusil (MP5) con sonido propio:** 9 mm en automático ("Spray" y "Burst"), algo más agudo, con más chasquido y menos grave que la pistola, y una cola más corta. La pistola usa el tiro suelto, el doble y la ráfaga lenta, así las dos armas ya no comparten toma.
+- **Silenciador solo en la pistola y el subfusil** (`SUPPRESSIBLE_WEAPONS` en `shared/suppressor.js`). El M4A1, el AK-47 y el francotirador ya no lo admiten: no aparece en su panel, no se recoge solo para ellos y sus armas del suelo ya no traen silenciador. Se borraron sus muestras `_sup` y `_sup_far`. **El servidor de `npm start` debe reiniciarse para aplicar la regla.**
+- **Disparo con silenciador más real:**
+  - parte de la toma "Isolated" de Snake, sin la reverberación del sitio (`supNear`);
+  - el corte sube a 2,8-3 kHz y los medios-agudos bajan 9-10 dB (`supShelf`), así se oye el "pff" seco del 9 mm y no un golpe apagado;
+  - la corredera y el cerrojo son grabados (`supMech`: "Slide Release" de la pistola y "Bolt Release" del AR, más agudo, para el MP5), en lugar de clics sintéticos;
+  - la cola es más baja y corta (`supTailDb`, `supLen`).
+  
+  En el juego, el clic sintético del mecanismo ya no se refuerza x1,8 con silenciador (`weaponFoley.ownShotLayers`).
+- **Pruebas ajustadas:** `silenciador`, `autoPickup` (panel del arma), `shotMix` y `weaponFoley`.
+- **Peso:** 15,2 MB de descarga y 37,2 MB al arrancar.
+
+## Disparos y recargas reales de Snake's Authentic Gun Sounds (22 de diciembre de 2026)
+
+- **Fuente nueva y liviana.** Mientras no se puedan bajar los paquetes de armas de Sonniss 2020–2024, se usan los dos paquetes gratuitos "Snake's Authentic Gun Sounds" de F8 Studios (itch.io, uso comercial libre, sin atribución). Pesan unos 25 MB y van fuera del repo, en `~/Downloads/sonidos-snake` (`LIBRARIES.snake` en `tools/sound/weaponSources.mjs`). Licencia y tomas en `client/assets/sounds/CREDITOS.md`.
+- **Disparos cercanos y propios** de pistola, subfusil, M4A1, AK-47, escopeta, francotirador, M60 y M2 .50: ahora salen de grabaciones reales del calibre más cercano (9 mm, 5.56, 7.62x39, calibre 20, .308, 7.62x54R). El revólver no cambió, porque no hay toma de revólver.
+- **Lejanos sin cambio.** Snake solo grabó de cerca. La receta tiene un campo nuevo, `keep: ['far']`, y `tools/build_weapon_sounds.mjs` deja esas perspectivas tal como están: no borra sus archivos ni su entrada del manifiesto, y no pide las grabaciones de la FFSL, que ya no están en disco. El disparo lejano con silenciador (`_sup_far`) sí se rehace, a partir de las tomas de Snake.
+- **Recargas, bombeo, cerrojo, gatillo vacío y revólver** con tomas reales de Snake (`tools/sound/sfxSources.mjs`, ayudante `snk`). Reemplazan los recortes viejos y los clics sintéticos.
+- **Peso:** 15,5 MB de descarga y 39,1 MB al arrancar, dentro del límite de `soundBudget`.
+- **Escuchas comparativas** (antes y después) generadas en la carpeta temporal del chat; no van al repo.
+
+## Brazos más pequeños, miras a escala y sonidos de Sonniss (22 de diciembre de 2026)
+
+- **Tamaño del arma en pantalla.** Hay un ajuste nuevo, "Tamaño del arma en pantalla", de 70 a 110 % y 85 % por defecto (`viewmodelSize` en `core/settings.js`).
+  - El arma ya se dibujaba con su propia cámara: el campo de visión del mundo no la mueve. Lo comprobé con el mundo a 60°, 78° y 110°: la cámara del arma se quedó en 67°.
+  - En cadera, esa cámara se abre según el ajuste y el arma baja un poco. Al apuntar vuelve al encuadre de antes, así la mira queda igual.
+  - El AK (`rifle`), con su encuadre de 39,4°, se veía el doble de grande que las demás. Lleva un factor propio, `VIEWMODEL_PACK_SIZE`.
+  - La lógica está en `viewmodelFov` y `viewmodelShift` de `player/gameFeel.js`, y `viewmodel.heldFov()` la aplica.
+- **Miras a escala del arma.** Se agregó `OPTIC_SCALE` por arma (pistola 0,55, revólver 0,58, subfusil y escopeta 0,82, rifles y M60 0,9) y un retoque por mira para la holográfica, la 3x, la 4x y la nocturna (`opticMount.js`).
+  - `scaleOpticForWeapon` escala la malla junto con `below`, `rear`, `front` y `piggyY`, así que el asiento y el apuntado se recalculan solos.
+  - Se aplica en los tres lugares donde se monta una mira: `viewmodel.js`, `fpPackRig.setSight` y `loot.js`.
+- **Sonidos de Sonniss GDC 2019.** Licencia sin atribución obligatoria; el detalle está en `client/assets/sounds/CREDITOS.md`.
+  - Nueva biblioteca `sonniss19` en `tools/sound/weaponSources.mjs`. Los originales van fuera del repo, en `~/Downloads/sonidos-sonniss-gdc/2019`. Se bajaron del espejo público por rangos, solo los archivos usados.
+  - **Pasos:** tierra y grava reales (`step_sand`). Hay pasos de carrera con roce de equipo para pasto, piedra, madera, arena y metal (`step_<suelo>_run`, `weaponFoley.stepSampleName`). Sin la toma de esa superficie, suena el paso normal.
+  - **Caídas:** hay una por material (`body_fall_dirt`, `_stone`, `_wood`, `_metal`, en `weaponFoley.fallSampleName`).
+  - **Daño:** la bala que entra en el cuerpo (`hit_body`) suena antes del quejido, con volumen según el daño (`playDamage(damage)`).
+  - **Arma blanca:** tajo y golpe en carne nuevos (`melee_swing`, `melee_hit`).
+  - **Manos y equipo:** salen de grabaciones reales de bolsos (`heal_cloth`, que también usan la recarga y la curación).
+- **Carga y rendimiento.** La prueba nueva `soundBudget` limita la descarga a 21 MB y la memoria al arrancar a 80 MB; hoy son 15,2 MB y 38,4 MB, más 11,6 MB diferidos. Las caídas y los pasos de carrera poco usados se decodifican en tiempo libre (`DEFERRED_SAMPLE`).
+- **Pendiente: los paquetes de armas de Sonniss 2020–2024.** Mientras tanto, los disparos cercanos salen de Snake (sección de arriba). Su descarga pide pasar el control de Cloudflare y su espejo responde 504, así que no se descargaron. Si alguien los baja a mano, basta cambiar las tomas en `WEAPON_SOUNDS` y volver a correr `tools/build_weapon_sounds.mjs`.
+- **Pruebas ajustadas:**
+  - `fpPackOptics`: la sonda ahora tiene en cuenta la escala de la mira.
+  - `viewmodelVisible`: el NaN ahora se inyecta en los resortes del retroceso, que reescriben `recoilZ`.
+  - `opticMount`, `gameFeel` y `soundBudget`: casos nuevos.
+
+## Sonido de las armas más real y balas amarillas (22 de diciembre de 2026)
+
+Sin muestras nuevas: son capas que se agregan en tiempo real sobre las tomas grabadas. La lógica pura está en `client/js/audio/weaponFoley.js` y se prueba en `test/weaponFoley.test.js`.
+
+- **Balas:** los trazadores pasan del azul claro a amarillo cálido (`#ffd36b`). Si dan a un jugador, son más naranjas e intensos (`#ffb030`). Se cambia en `TRACER_RGB` y `TRACER_HIT_RGB` de `world/effects.js`.
+- **Distancia:** el disparo de otro jugador suena con el retraso de la velocidad del sonido (343 m/s). Primero se ve el fogonazo y luego se oye. No aplica a menos de 8 m y el retraso máximo es 1,2 s. La cola del disparo anterior se funde cuando llega el nuevo.
+- **Disparo propio:**
+  - Suma un golpe grave en el pecho según el tipo de arma.
+  - Suma el ciclo del mecanismo, con la ida y la vuelta del cerrojo o la corredera. La escopeta y el francotirador no lo llevan porque ya tienen su bombeo o su cerrojo grabado.
+  - Con silenciador, el golpe grave baja y el mecanismo se oye más.
+  - Al aire libre, el valle devuelve un eco apagado, como mucho uno cada 0,22 s. En un interior no hay eco: suena la sala larga.
+- **Recarga:** se oyen las manos y la ropa entre las piezas.
+  - En la recarga táctica, el cargador va al portacargador.
+  - En la recarga en vacío, el cargador cae al suelo y suena según lo que se pisa (tierra, piedra, madera, metal o agua).
+  - El revólver, la escopeta y las armas de cinta no sueltan cargador.
+- **Arma blanca:** cada tajo tiene su propio tono y su propia fuerza. Un golpe en un cuerpo suma un golpe sordo grave.
+- **Prueba:** `shotMix`. El disparo propio ahora agrega varias voces, así que la prueba busca la voz de la toma por su arma.
+
+## Sensación en primera persona (22 de diciembre de 2026)
+
+Plan a partir de `datos-temp/investigacion_game_feel_fps.md`, con estilo de punto medio: mucho impacto, pero sin estorbar la puntería. Las piezas puras están en `client/js/player/gameFeel.js`, `triggerBuffer.js` y `audio/ownShotLedger.js`, y se prueban en `test/gameFeel.test.js`.
+
+- **Respuesta:**
+  - El disparo propio suena en el fotograma del clic (`main.js` `onShotFx`), no con el eco del servidor, que llegaba un ping tarde. Su eco ya no lo repite (`ownShotLedger`).
+  - Gatillo en vacío (`dry_fire`, que estaba sin usar).
+  - Las semiautomáticas guardan un clic hecho hasta 120 ms antes de que el arma esté lista.
+- **Impacto:**
+  - Hitmarker con pop y fundido, y variantes: cabeza, chaleco o escudo (gris azulado), y baja o abatido (rojo y más grande).
+  - Sonido de baja y de chaleco roto (sintetizados).
+  - Polvo, astillas y chispas según el material, con `impactMaterial`, el mismo que decide el sonido.
+  - Hit-stop de 55 ms del arma al acertar un golpe cuerpo a cuerpo.
+- **Cámara:**
+  - La sacudida es por trauma: suave, se suma y tiene alabeo. Se mantiene `triggerCameraShake`.
+  - Sacudida al disparar según el arma (`FIRE_SHAKE`).
+  - Al recibir balas, la vista se ladea al lado contrario del tirador. Es solo alabeo: no mueve la puntería.
+  - Inclinación al moverse de lado.
+  - Pulso en la recarga, en las fases de `MAG_RELOAD_PHASES`.
+  - El enclosure también se mide en primera persona.
+- **Arma en mano (`viewmodel.js`):**
+  - Retroceso con resorte y rebote, con ladeo y corrimiento al azar.
+  - Se ladea al moverse de lado.
+  - Se queda atrás al subir, caer y aterrizar.
+- **Fogonazo:** ilumina el mundo con una luz del pool fijo (`addLightAnchor` con prioridad), no con una `PointLight` propia. Con 0 luces en la calidad no hay luz.
+- **HUD:**
+  - El contador del cargador se pone ámbar en el 25 % y rojo parpadeante en las últimas balas.
+  - Aviso «RECARGA» o «SIN MUNICIÓN» bajo la cruz.
+  - Viñeta roja que late con menos del 30 % de vida, con latido sonoro.
+  - El destello de daño sube en el acto y se apaga en 0,42 s.
+- **Sonido:**
+  - Volumen de cada disparo variable en ±1,5 dB. El tono sigue en ±1,8 %, porque el ±4 % de antes sonaba a otra arma.
+  - Clic mecánico en las últimas 3 o 4 balas.
+  - Sala larga del disparo propio en interiores (`ownShotSends`).
+  - Ducking del ambiente con disparos y explosiones cercanas (`duckAmbience`).
+  - Pitido y mezcla apagada tras una explosión muy cercana (`playEarRing` y `muffleMix`, un paso-bajo antes del limitador). Al quedar aturdido también se apaga la mezcla.
+- **Ajustes:** «Sacudida de cámara» (0–100 %) e «Inclinar la cámara al moverse de lado».
+- **Fuera del alcance:**
+  - Ragdoll al morir.
+  - Demora para disparar después de esprintar (el usuario no la quiso).
+  - Buffer de recarga: la R no se bloquea por otras acciones, así que no hacía falta.
+  - Desaturación con poca vida: un `backdrop-filter` de pantalla completa costaba demasiado.
+- **Prueba E2E (`test/e2e/lanMultiplayer.spec.js`) al día con la sala nueva:**
+  - Entra cuando aparece la ficha «TÚ» (antes esperaba `#waiting-panel`, que ya no existe).
+  - Pone los bots en el panel de la sala y arranca con JUGAR en Battle Royale. Con la cantidad elegida, el servidor pone esos bots justos.
+  - En el stderr ignora solo los avisos «CONGELADO» de la carga: los congelones del juego ya los mide con `MAX_FREEZES`.
+- **Falta probar en el juego:** las intensidades (`FIRE_SHAKE`, `SHAKE_CONFIG`, `HIT_PUNCH`, `VIEW_RECOIL`) están calculadas pero no se han jugado.
+
+## Vehículos militares retirados (17 de diciembre de 2026)
+
+Se quitaron los siete vehículos militares hechos con Meshy: Humvee, Humvee con torreta, tanque, camión lanzamisiles, buggy, Little Bird armado y el Black Hawk de decorado, con sus modelos, armas de vehículo, sonidos, botones táctiles, herramientas y pruebas. Quedan el Hummer, la moto, la bicicleta, el helicóptero de transporte y los 8 civiles del Malecón. La huella del Valle del Cocora cambió porque ya no está el Black Hawk.
+
+## El Pibe rehecho y el porro del baile (17 de diciembre de 2026)
+
+- **El Pibe:** el rigging de Meshy había puesto la tibia y el pie derechos dentro del balón del modelo original. Ahora tiene el esqueleto simétrico de El Vago, con las articulaciones medidas en su malla, los pies apoyados y la manga cortada en línea recta. Lo armó `meshy_output/personaje-pibe/v2/` (carpeta local, fuera de git) y `tools/build_meshy_character.mjs --sin-separar`.
+- **«Echarse un porro»** (`client/js/player/tpSmoke.js`): el porro va entre los dedos, se prende, la mano lo lleva a los labios en cada calada (`drags` en `shared/emotes.js`), la brasa se aviva y el humo sale de la boca con la mano apartada. La boca se mide en la malla de cada personaje.
+- **Prueba de la piel:** `skinStretch.test.js`, `itemClip.test.js` y las herramientas que usan `tools/lib/avatarNode.mjs` medían siempre al soldado base, porque los cuerpos se cargan solo al elegirlos. Ahora cargan los 20.
+
 ## Resumen
 
 | Área | Qué cambia para el jugador |
 |---|---|
 | Mapa nuevo | Gran Malecón del Río (Barranquilla), se elige en la sala junto al Valle del Cocora |
+| Valle del Cocora renovado | Anillo panorámico andino 360° e impostors exteriores (0 árboles 3D pesados fuera de `640 × 640 m`), río azul-turquesa cristalino con rápidos, surcos de café y texturas PBR `512×512` manteniendo semilla `2026`, colisiones y 30+ FPS |
 | Hora del día y clima | Día (con Sol 3D) o noche (con Luna 3D), y nubes 3D siempre visibles con cielos variables, poco nublados, parciales o nublados |
 | Vehículos civiles | 4 carros y 4 motos, con interior en primera persona |
 | Movimiento | Saltar barandas, rejas y carros; cubrirse; nado nuevo; animaciones de Meshy |
@@ -57,6 +563,13 @@ Detalle: [docs/ATRACCIONES_MALECON.md](docs/ATRACCIONES_MALECON.md).
 - **Cubrirse (Alt izquierdo):** tras un obstáculo bajo o contra una pared. Al apuntar, se asoma. La zona de impacto cambia con la postura.
 - **Nado:** brazada, flotar y trepar al salir, en primera y tercera persona.
 - **Paquete de animaciones de Meshy** adaptado a los 20 personajes: sprint, salto, nado, saltos de obstáculos, puerta y cobertura.
+- **Novia, textura nueva:** hecha con Meshy a partir de una imagen de referencia (tela vieja y deshilachada, tono marfil) y puesta sobre las UV de siempre; el rig no cambió. Detalle y archivos de trabajo: [docs/PROGRESO_PERSONAJE_3D.md](docs/PROGRESO_PERSONAJE_3D.md).
+- **Casas del Cocora más anchas:** las fincas modulares v1 y v2, `finca_destructible` y la choza salen 1,3 veces más anchas (`casa.json` `{ "ancho": 1.3 }`, opción nueva de `tools/bake_casas_3d.mjs`); la altura no cambia. El espacio libre sobre la cabeza ya era de 2,4 a 4,5 m en las plantas bajas. Áreas pisables: choza 19→37 m², finca 75→133, modular v1 29→59, modular v2 42→89. Las 9 casas siguen colocándose en 24 semillas. Las puertas dobles pueden medir hasta ~2,4 m (se derriban con la jamba de su lado). Hubo que regenerar las huellas del mapa (`test/fixtures/mapFingerprint.golden.json` y `DEFAULT_MAP_FINGERPRINT`).
+- **Árbol de niebla:** las mismas hojas con forma (1 918 → 2 660 triángulos; son 225 y no tienen versión lejana: en una vista de bosque el fotograma tarda ~11 % más). Los racimos de los dos árboles quedan dentro de su caja original, así no cambian de tamaño.
+- **Árbol de selva:** hojas con forma (racimos recortados, `tools/build_jungle_leaves.mjs`; 2 998 → 2 782 triángulos) y raíces que siguen el terreno en pendiente (`client/js/world/treeRoots.js`, solo dibujo: la colisión no cambia). El hueco máximo bajo las raíces pasa de 3,2 a 0,8 m. La versión lejana del árbol no cambia.
+- **Petro, hueco en la espalda del saco:** los cortes de la axila (los que evitan que el brazo arrastre la tela) dejaban ver el fondo al apuntar y correr. `character_daniel.glb` lleva ahora un forro por dentro (670 triángulos, pesos de columna, total 11 138) que lo tapa; las láminas no cambian (59). Queda una abertura pequeña al nadar.
+- **El Pibe, machete en el cinto:** con la pantaloneta que vuela la hoja quedaba a 10-13 cm de la pierna; ahora `rigRegistry.js` le limita lo que sale la cadera (`holster.beltMaxOut`, 0,14 m) y queda a 1-8 cm. `measureHolsterFit` acepta esa excepción para cualquier personaje.
+- **Cobertura baja sin asomarse:** los brazos son del clip `anim_cubrirse_bajo`; la guardia del arma ya no los aplasta (`tpCarry.js`, `coverLow`). Prueba de regresión del conjunto: `test/animPipeline.test.js`. Estado de la auditoría: [docs/PROGRESO_FIX_ANIMACIONES.md](docs/PROGRESO_FIX_ANIMACIONES.md).
 
 Archivos nuevos: `shared/physics/cover.js`, y en `client/js/player/`: `coverPose.js`, `tpVault.js`, `tpSwim.js`, `fpSwim.js`, `parkourClips.js`.
 Detalle: [docs/ANIMACIONES_NADO.md](docs/ANIMACIONES_NADO.md) (incluye cobertura y saltos) y [docs/ANIMACIONES_MOVIMIENTO_PARKOUR.md](docs/ANIMACIONES_MOVIMIENTO_PARKOUR.md).
@@ -196,7 +709,164 @@ Referencia: `Mapas/Pueblo Atomico_v1/`. La distribución no cambia: mismas pieza
 
 Archivos: `client/js/world/pueblo{Textures,Ground,Models,Town}.js`, `scenarioPieces.js`, `groundCover.js`. Prueba: `puebloAtomico`.
 
-## 19. Migración del servidor a Rust: fase 1a
+## 19. Animaciones de los personajes (auditoría de animaciones)
+
+Sobre `docs/AUDITORIA_ANIMACIONES_PERSONAJES.md`. Lo ve todo jugador en tercera persona y lo ven los demás.
+
+- **Perfil de esqueleto** (`client/js/player/rigProfile.js`, nuevo): al cargar cualquier personaje se detectan sus huesos (con alias), si tiene dedos, su pose de reposo (T o A) y la altura de la cadera. Un personaje nuevo solo necesita su `.glb` en `characterModels.js`.
+- **Cadera:** los clips se anclan al reposo de cada cuerpo. Novia, Montaña, Guerrillero y Maga ya no corren corridos hacia atrás, y no hay tirón al pasar de correr a esprintar (antes 4 cm).
+- **Saltar obstáculos y abrir puertas:** el arma va a la espalda y las manos al borde o a la manija. Trepar rejas y contenedores sube las dos manos al borde de arriba.
+- **Cuerpo a tierra, plancha, crol y saltos:** la mirada ya no retuerce la columna; solo la cabeza mira arriba y abajo.
+- **Abatido:** cuello, columna y manos con los nombres reales de los huesos (antes no se movían).
+- **Aterrizaje** tras más de 0,6 s en el aire, **cobertura alta** asomándose a los dos lados (copia en espejo del clip), **empujón** al abrir una puerta corriendo a más de 6 m/s y **retroceso** del arma al disparar.
+- **Caída libre y paracaídas:** parten de la misma pose en los 20 cuerpos.
+- **Memoria:** 7 clips que el juego no usa ya no se adaptan a cada personaje.
+
+Archivos: `client/js/player/` `rigProfile.js`, `clipRetarget.js`, `parkourClips.js`, `soldierClips.js`, `soldierAnimGraph.js`, `tpCarry.js`, `downedPose.js` y `soldierAvatar.js`. Pruebas: `rigProfile` (nueva), `tpCarry`, `parkourClips`, `soldierClips`.
+
+## 20. Gran Malecón: horizonte en imagen y suelos
+
+- **Horizonte:** el monte y la ciudad de afuera del mapa ya no son miles de árboles y cajas en 3D. Ahora es una banda pintada (monte costero cerca, la ciudad baja con torres detrás y la orilla de enfrente al otro lado del río), con bruma en la base; de noche se oscurece. En la vista del sur bajó de 4,5 a 3,5 millones de triángulos. Los árboles con choque de dentro del límite se quedan.
+- **Vía de la Aleta:** la salida de la rotonda hacia la ciudad se dibuja recta desde los 6 m de la rotonda. El servidor la sigue viendo curva (`shared/` no se tocó): la recta no pisa ningún choque, y el pasto ya no crece encima.
+- **Suelos:** adoquín beige y terracota (512 px) y asfalto gastado. El agua del río y los caños, algo más verdosa (ya tenía corriente y espuma).
+- **Patio de contenedores (Calle 69):** el modelo corrugado del Carguero (CBFU y otras marcas) en lugar de cajas, en los mismos sitios y medidas.
+
+Archivos: `client/js/world/maleconPanorama.js` (nuevo), `maleconBoundary.js`, `maleconLoader.js`, `maleconSouthEnv.js`, `maleconSouthIndustry.js`, `maleconSouthCity.js` y `riverWater.js`. Pruebas: `mapFingerprint`, `maleconMap`.
+
+## 21. Balística y armas, fase 1
+
+Fase 1 de [docs/DISENO_BALISTICA_Y_ARMAS.md](docs/DISENO_BALISTICA_Y_ARMAS.md) (sección 4). Cambia el balance: daño, chaleco y caída de la bala.
+
+- **Zonas del cuerpo** (`shared/hitbox.js`): pecho 1, abdomen 0,92 (antes 1,1, más que el pecho), brazo 0,68, pierna 0,72.
+- **Chaleco** (`shared/armor.js`): solo cubre pecho y abdomen. De cada bala, la parte `armorPen` del arma va directa a la salud y el resto al chaleco. `absorbWithArmor` recibe ahora la zona (`server/room/combat.js`).
+- **Tabla de armas** (`shared/config.js`, tabla 2.2 B): daño, multiplicador de cabeza, velocidad (295 a 860 m/s), gravedad propia de cada bala (13,2; 12,5 las pesadas; 14,5 la escopeta) con `gravityScale` en 1, puesta a cero, caída de daño, `armorPen`, `penPower` (aún sin uso, para la fase 2) y `drawMs`. La escopeta tira 9 perdigones de 13,5.
+- **Tiempo de sacar el arma**: al cambiar, el servidor guarda `weaponReadyAt` (`playerActions.js`) y no acepta tiros antes, con 80 ms de margen por la red. El cliente espera lo mismo (`weapons.js`). Los bots no pasan por ese control.
+- **RPG-7**: crucero de 72 a 92 m/s (`shared/heavyFlight.js`).
+- **Machete**: 38 de daño, 45 a las puertas (`doorDamage`) y nada al tanque (`armoredImmune`).
+- **M2 .50**: cada tiro le quita 14 a un fragmento de casa destructible (`houseChunkDamage`, `erodeHouseChunk` en `server/room/interactables.js`). Al llegar a 0 cae como con una explosión.
+- No se hizo: el cuchillo con 34 de daño y 340 ms. Las variantes del machete solo cambian el modelo y no tienen estadísticas propias.
+- Pruebas: `balisticaFase1` (nueva); `armor`, `hitbox`, `armasMirasBalistica` y `armasV1` actualizadas a los valores nuevos.
+
+## 22. Balística y armas, fase 2: balas con tiempo de vuelo
+
+Fase 2 de [docs/DISENO_BALISTICA_Y_ARMAS.md](docs/DISENO_BALISTICA_Y_ARMAS.md) (2.3, 2.4 y sección 4). Las balas dejan de ser instantáneas.
+
+- **`shared/bulletSim.js`** (nuevo, puro): `BulletPool` de 256 balas en arrays planos con *swap-remove*, avance por la parábola exacta y barrido de la cuerda entre P(t) y P(t + 50 ms). También trae la regla de perforación de un salto. `shared/ballistics.js` saca la velocidad de salida a `bulletLaunchVelocity`, la misma para el pool y para `computeBulletPath`.
+- **`server/room/bullets.js`** (nuevo, métodos de la sala):
+  - Al disparar, el primer tick (15–43 m) se resuelve en el acto con el rebobinado de siempre; lo que sigue volando avanza en `updateBullets` en cada tick.
+  - Los blancos se prueban en `now − ping` (hasta 300 ms): quien dispara solo adelanta la mira por el vuelo de la bala.
+  - Los perdigones de un mismo tiro que caen en el mismo tick se suman en un golpe.
+- **`server/room/combat.js`**: el bucle de rayos pasó a `bullets.js`. `SHOT_FIRED` sale en el acto con el impacto calculado (para la trazadora). Si la bala cae en otro sitio porque alguien se cruzó o se apartó, `BULLET_IMPACT` lo corrige y el cliente dibuja el impacto real (`main.js` → `onBulletImpact`).
+- **Perforación** (un salto por bala):
+  - Vidrio: lo atraviesa toda bala (0,85–1× de daño). Antes paraba hasta la .338.
+  - Contraventana: penPower 1 o más (0,65–0,85×).
+  - Puerta, baranda de balcón y cerca de madera: penPower 2 o más (0,55–0,85× y −25 % de velocidad).
+  - Lo demás para la bala.
+- **Bots** (`bots.js`): ya no tiran recto. Suben la mira lo que cae la bala (`bulletDropAt`) y se adelantan por el vuelo, con un error según la dificultad.
+- **Costo:** con 84 balas en el aire a la vez, `updateBullets` tarda 2,2 ms por tick de media y 4 ms en el p95. El cliente no dibuja nada nuevo. El pool no asigna memoria por bala; `raycastVoxels` sigue creando su objeto de resultado en cada tramo, como antes.
+- **Falta (fase 3):** la trazadora todavía se dibuja entera al disparar, no viaja.
+- Pruebas: `bulletSim` (nueva).
+
+## 23. Balística y armas, fase 3: trazadoras viajeras, impactos por material y sonido a 343 m/s
+
+Fase 3 de [docs/DISENO_BALISTICA_Y_ARMAS.md](docs/DISENO_BALISTICA_Y_ARMAS.md).
+
+- **Trazadora viajera** (`client/js/world/effects.js`, `sky.js`, `world.js`):
+  - Antes era una línea entera de 80 ms. Ahora es un segmento ámbar (#fcd34d) de v₀ × 22 ms que recorre la parábola exacta entre la boca y el impacto, a la velocidad del arma.
+  - Va en el mismo `LineSegments` de siempre, una llamada de dibujo, y no crea objetos por fotograma. El pool pasa de 36 a 128.
+  - Silenciada y subsónica (pistola, revólver, MP5, escopeta): casi transparente.
+  - El machete y la repetición siguen con la línea entera.
+- **Impacto al llegar la punta** (`main.js` → `bulletImpactAt`): el hueco, el polvo o la sangre y su sonido salen cuando la trazadora toca. Si una trazadora se reutiliza antes de llegar, su impacto sale en ese momento. `BULLET_IMPACT` usa la misma función.
+- **Impactos por material** (`client/js/world/gunFx.js`, con el material de `decals.js` / `sfxRegistry.impactMaterial`):
+  - Agua: salpicadura blanca donde la bala cruza la superficie, sin hueco.
+  - Metal (vehículos, contenedores): chispas vivas, sin polvo.
+  - Madera: astillas marrones.
+  - Tierra y pasto: polvo oscuro.
+  - Piedra: lo de antes, con menos chispas.
+  - Vidrio: esquirlas claras.
+  - Cada astilla toma el color de su material (color por instancia); las chispas y el polvo no pasan de los 4 sprites de antes. Se quitaron los objetos temporales de las vainas, astillas, chispas y humo.
+- **Sonido** (`client/js/audio/audio.js`, `shotMix.js`, `sfxEngine.js`):
+  - El disparo ajeno se agenda en el reloj de audio a d / 343 m/s, hasta 1,2 s, con eco exterior pasados 65 m.
+  - El chasquido de la bala suena cuando pasa de verdad (`ca.t × tiempo de vuelo`). Primero llegan el chasquido y el impacto, luego el disparo.
+  - Lanzadores y silenciados también esperan su sonido.
+- **No existía:** el límite adaptativo de 55 m del diseño. `MAX_FX_DISTANCE` sigue en 90 m fijos.
+- **Medido en Práctica:**
+  - Una ráfaga de M60 sintética: 422 → 423 llamadas de dibujo, 39,5 → 41,5 FPS; las 42 trazadoras dispararon su impacto.
+  - Los impactos a 35 m suman lo mismo que antes o menos (piedra +23, metal +4).
+- Pruebas: `shotMix` (retardo y eco); `audioEngine` ajustada al retardo.
+
+## 24. Balística y armas, fase 4: bloom, dispersión de cadera, escopeta circular y retroceso
+
+Fase 4 de [docs/DISENO_BALISTICA_Y_ARMAS.md](docs/DISENO_BALISTICA_Y_ARMAS.md).
+
+- **Bloom** (`shared/spread.js` → `bloomAfterShot`, `decayBloom`):
+  - Cada disparo abre el cono de los siguientes hasta un tope por arma. Al dejar de disparar se recupera de forma exponencial (τ = 0,28 s).
+  - Una ráfaga larga del M4 de cadera abre el cono ×1,7; apuntando pesa el 40 %.
+  - El cliente lo lleva en `weapons.js`, que lo pone a cero al cambiar de arma; la cruz lo muestra.
+- **Dispersión de cadera:** +0,018 el M4, +0,022 el AK y +0,032 la M60. El francotirador pasa de 0,05 a 0,07 para seguir siendo claramente peor sin mira.
+- **Escopeta:**
+  - El cliente manda `ads` en el disparo; pasa por `validation.js` y `combat.js` lo usa como `shooter.adsShot`. Apuntando, el patrón se cierra.
+  - Los 9 perdigones van en patrón circular (`pelletOffset`): 2 en un anillo interior y 7 en el exterior, girado al azar en cada tiro, con un poco de juego. Ya no quedan huecos en el centro.
+- **Retroceso** (`shared/recoil.js`, `weapons.js`):
+  - Cuerpo a tierra ×0,52, mejor que agachado (0,8), y ×0,38 con bípode (M60 y francotirador: `proneMult` en `RECOIL_PATTERNS`).
+  - Moviéndose a más de 1,2 m/s o en el aire, ×1,22.
+- **Medido en Práctica:** 12 tiradores simulados alrededor del jugador, con fusiles, M60, MP5, escopeta, pistola y francotirador (792 disparos en 8 s): 38,6 FPS contra 38,2 sin disparos, sin más llamadas de dibujo (407 contra 421 de media) y sin errores.
+- Pruebas: `dispersionRetroceso` (nueva); `hitbox` ajustada al M4 de cadera.
+
+## 25. Personajes: misma altura de cabeza y registro de excepciones (auditoría de skins, fase P0)
+
+Informe: [AUDITORIA_INDIVIDUAL_SKINS.md](AUDITORIA_INDIVIDUAL_SKINS.md).
+
+- **Escala sin sombrero ni pelo.** Antes la caja completa del cuerpo medía 1,78 m, así que el sombrero de la paisa la dejaba 11 % más baja y el de la maga la agrandaba ×1,148. Ahora el hueso `head_end` queda a 1,744 m en los 20 personajes (`bodyScale` en `soldierAvatar.js`). Sin `head_end` o con `heightFrom: 'box'` se usa la caja de antes.
+- **`client/js/player/rigRegistry.js`** (nuevo): excepciones opcionales por skin (`heightFrom`, `scaleOverride`, `family`, `fingers`, `hipsRest`, `handMount` ya aplican; `bodyOffsetZ` y `reachScale` están reservados y aún no los usa nadie). Un personaje nuevo sigue necesitando solo su `.glb` y una línea en `characterModels.js`. Hoy solo trae La Garra (`fingers: false`). No se movió ningún `.glb`.
+- **Centro de palma** (`palmMeasure.js`, nuevo): descarta los vértices que se apartan de lado (mangas anchas). La empuñadura de la novia pasa de 4,6 a 3,3 de lado. El recorte de «60 % hacia el antebrazo» quedó **desactivado** (`PALM_KEEP_FRACTION = 1`): movía la empuñadura de todos 3,5 cm hacia los dedos, incluido el soldado base, y no acercaba a la novia ni a la ejecutiva al base. Sigue pendiente su palma corta (~8,5 frente a 12,9 del base).
+- **Herramientas**: `tools/lib/avatarNode.mjs` ahora carga los 20 cuerpos (antes 15 de ellos caían al soldado base y salían con sus números) y `skinStretch.mjs` mide también `vault`, `trepar` y `abatido`. Con los cuerpos reales, el peor estiramiento es el de la novia (215 láminas, 22 cm), seguida de la paisa (80) y Petro (67).
+- Pruebas nuevas: `test/rigRegistry.test.js`.
+
+## 26. Personajes: reparación de pesos y limpieza de .glb (auditoría de skins, P1 y P2)
+
+Detalle y tabla antes/después: [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKINS.md).
+
+- **Pesos reparados** (`tools/fix_skin_weights.mjs`) en novia, drifter, guerrillero, Petro, montana, pibe y ejecutiva. Mejoran, pero ninguna llega a la meta de ≤ 12 láminas y ≤ 10 cm (solo el máximo de ejecutiva). Lo que queda viene de la falda (novia), de la pose de trepar (drifter, montana) y de la malla de pocos triángulos (paisa, guerrillero).
+- **`bodyOffsetZ`** (novia, montana, guerrillero, maga) lleva el cuerpo hacia atrás en `soldierAvatar.js`; **`reachScale`** multiplica lo que se adelanta la clavícula de apoyo (paisa y maga mejoran; los demás no).
+- **`tools/ajustes_skins_p2.mjs`** (nuevo): neblina y pibe a ≤ 25 000 triángulos, sin clips sueltos en los 3 uniformes y `doubleSided: false` en los cuerpos cerrados. Los `.glb` cambiaron de contenido, no de ruta.
+- Pruebas: `rigRegistry.test.js` (registro, triángulos y clips), `skinStretch.test.js` (límites) y `reviveDistance.test.js` (la regex del cuerpo admite `bodyOffsetZ`).
+
+## 27. Banco de capturas de los personajes
+
+- `node tools/capture_personajes.mjs <carpeta> [--poses a,b] [--ids novia,maga] [--vistas frente,lado,espalda]` (`tools/capture_personajes.html` + `.mjs`): los 20 cuerpos reales con sus clips en 22 posturas (idle y apuntar con fusil y pistola, caminar, sprint, agachado, cuerpo a tierra, saltar, deslizar, vault, trepar, nadar, abatido, curarse, recargar, caída libre, paracaídas y 4 bailes). Una imagen por postura, vista y grupo de 5 personajes, más `index.html`. Luz neutra: no reproduce el contorno ni las sombras del juego. Salida en `capturas/` (ignorada por git).
+
+## 28. Huesos colgantes de falda (prototipo, sin aplicar a ningún personaje)
+
+- `client/js/player/secondaryBones.js` (nuevo, con prueba): un resorte mueve los huesos `Skirt_0..N` de un cuerpo (punta que queda atrás con el movimiento, giro máximo, gravedad suave); `soldierAvatar.js` lo llama al final de `applyProceduralPose`. Un cuerpo sin esos huesos no paga nada.
+- `tools/add_skirt_bones.mjs` (nuevo): añade los huesos a un `.glb` y reparte parte de los pesos de la falda. **Probado en la Novia y descartado**: con solo 20 % de peso en los huesos nuevos, las láminas de piel pasaban de 145 a 767 (de 16 a 58 en reposo), aun con los huesos quietos. El `.glb` de la Novia quedó como estaba. Un reparto automático por altura y sector no basta: el peso de la falda hay que pintarlo a mano.
+
+## 29. Blender para pulir personajes (herramientas)
+
+- Blender 4.5 LTS instalado con winget (`C:\Program Files\Blender Foundation\Blender 4.5\blender.exe`). No lee `EXT_meshopt_compression`: `tools/blender/convertir.mjs abrir|cerrar` descomprime el `.glb` del juego para Blender y lo vuelve a comprimir.
+- `tools/blender/inspeccionar.py`: informe de malla, triángulos, influencias por vértice y pesos sin repartir (`blender -b --python tools/blender/inspeccionar.py -- plano.glb salida.json`). Los 20 cuerpos no tienen vértices sin peso ni con suma distinta de 1; la Novia es la que más vértices tiene con 4 influencias (51 %).
+- **Experimental, sin aplicar:** `pesos_automaticos.py` (pesos por calor de Blender, en una copia soldada de la malla) y `aplicar_pesos.mjs` (los mezcla con los del juego). En la Novia los pesos por calor dieron 4 000 láminas y estiramientos de más de 1 m (el calor asigna la tela a huesos lejanos), así que no se usan. Los `.glb` del juego no cambiaron.
+- `tools/blender/vestido_corto.py`: corta el vestido de la Novia a la rodilla y le genera piernas y pies sencillos con pesos. Funciona (se anima), pero las piernas salen como cajas blancas y las láminas no bajan (150 frente a 145). No aplicado.
+- `tools/blender/abrir_personaje.py` (abre un personaje en Blender con los huesos al tamaño real, sin la esfera del importador, o lo guarda en un `.blend`), `exportar_pose.mjs` + `aplicar_pose.py` (reproducen en Blender una pose del juego, p. ej. «curarse»), `injertar_pesos.mjs` (pasa pesos pintados en Blender a una sola zona) y `medir.mjs` (mide un `.glb` exportado, postura por postura, junto a una referencia). Con ellos se probó a mano a Petro: pintar más peso de brazo en las axilas empeoró el estiramiento (31 cm frente a 15); el `.glb` del juego no cambió.
+- [ENCARGO_ARTISTA_3D.md](ENCARGO_ARTISTA_3D.md): lo que queda por hacer a mano en Blender, con reglas del juego, orden de trabajo y cómo comprobarlo.
+
+## 30. Color de la Novia
+
+- `colorScale` en `rigRegistry.js` (0,5 para la Novia) oscurece el color del cuerpo en `soldierAvatar.js`. Con el vestido casi blanco, el sombreado toon del juego lo quemaba y se veía una silueta lisa; ahora se distinguen los pliegues del vestido y del velo. Se verificó en el lobby del juego. Se puede subir hacia 0,6 si se prefiere más blanco.
+- El fusil que cruza la cara de Pibe al apuntar no es un fallo de su pose: todos apuntan igual y su melena rizada es la que choca con la culata. No se tocó.
+
+## 31. Borde de silueta en los personajes (calidad alta)
+
+- `client/js/player/charOutline.js` (nuevo): segunda copia de la malla con piel, con las caras al revés y empujada 1 cm a lo largo de las normales, en casi negro. Comparte geometría y esqueleto con el cuerpo y el material es uno solo. `soldierAvatar.js` la añade en los avatares ajenos cuando el preset lleva `outline: true`, que hoy solo es **alta** (`core/quality.js`). El avatar propio no la lleva (su material se funde al acercar la cámara).
+- Cuesta un segundo dibujo de cada cuerpo (hasta 25 000 triángulos más por jugador cercano): por eso no está en media. Con WebGPU no tiene efecto (no usa `onBeforeCompile`); la copia queda tapada por el cuerpo. No se midió en una GPU real.
+- Hallazgo: el postproceso ya incluía bloom, saturación, contraste y viñeta (`core/postFx.js`, calidades media y alta); no se tocó.
+- `tools/capture_personajes.mjs` acepta `--calidad alta` para ver el borde.
+
+## Resumen de la línea de trabajo de personajes (auditoría de skins)
+
+Ver [AUDITORIA_INDIVIDUAL_SKINS.md](AUDITORIA_INDIVIDUAL_SKINS.md), [PROGRESO_AJUSTES_SKINS.md](PROGRESO_AJUSTES_SKINS.md) y [ENCARGO_ARTISTA_3D.md](ENCARGO_ARTISTA_3D.md). Lo que queda: pesos, falda y pelo de varios personajes necesitan trabajo manual de un artista; ningún método automático probado (reparto por sectores, pesos de Blender, suavizado de brazos) mejoró la piel.
+
+## 32. Migración del servidor a Rust: fase 1a
 
 No cambia el juego. Mide los riesgos de la fase 1 ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1a»).
 
@@ -209,7 +879,7 @@ Se regeneró `test/fixtures/mapFingerprint.golden.json` (cambian `colliders`, `e
 
 Archivos: `shared/detMath.js` (nuevo) y 36 archivos de `shared/` que lo usan, `eslint.config.js`, `rust/cocora-math/src/{js,noise,grid,geom}.rs`, `rust/cocora-rapier-paridad/`, `rust/cocora-wasm/`, `tools/rust/{vectoresMath,vectoresRuido,escenaRapier,compilarWasm}.mjs`, `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`, `detMath`, `cocoraWasm` y `mapFingerprint`.
 
-## 20. Migración del servidor a Rust: fase 1b
+## 33. Migración del servidor a Rust: fase 1b
 
 No cambia el juego. El crate nuevo `rust/cocora-map` genera el terreno base del Valle del Cocora y el cauce del río igual que `shared/`, bit a bit ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1b»).
 
@@ -220,7 +890,7 @@ No cambia el juego. El crate nuevo `rust/cocora-map` genera el terreno base del 
 
 Archivos: `rust/cocora-map/`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{hornearValle,vectoresValle}.mjs`, `test/cocoraWasm.test.js`, `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 21. Migración del servidor a Rust: fase 1c-1
+## 34. Migración del servidor a Rust: fase 1c-1
 
 No cambia el juego. `rust/cocora-map` arma ahora también las estructuras del Valle del Cocora igual que `shared/map/buildings.js`, bit a bit ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1c-1»).
 
@@ -228,11 +898,11 @@ No cambia el juego. `rust/cocora-map` arma ahora también las estructuras del Va
 - También los índices espaciales de colisiones y exclusión, `toFixed` y `getGroundHeightAt` con los puentes (con tramos caídos).
 - Rust arma las estructuras en 29 ms; Node, en 66 ms.
 - Los datos grandes (proxys de colisión, casas, puentes y eventos) se hornean a un binario, `rust/cocora-map/datos/estructuras.bin` (307 KB), con `node tools/rust/hornearValle.mjs`. El CI avisa si queda viejo y si alguien cambia las estructuras en `shared/` sin cambiar el puerto.
-- La 1c quedó partida en dos; la 1c-2 está en la sección 22.
+- La 1c quedó partida en dos; la 1c-2 está en la sección 35.
 
 Archivos: `rust/cocora-map/` (`src/{huella,datos,espacial,ayudantes,contexto}.rs`, `src/estructuras/`, `datos/`), `rust/cocora-math/src/js.rs` (`to_fixed`), `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaValle,hornearValle,vectoresValle,vectoresMath}.mjs`, `test/cocoraWasm.test.js`, `.github/workflows/rust.yml`, `.gitattributes` y `.gitignore` (las trazas de `rust/cocora-map/tests/data/trazas/` no van a git). Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 22. Migración del servidor a Rust: fase 1c-2
+## 35. Migración del servidor a Rust: fase 1c-2
 
 No cambia el juego. `rust/cocora-map` arma ahora el mapa completo del Valle del Cocora: el mismo que `generateMap(seed, 'cocora')`, bit a bit ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1c-2»). Con esto la fase 1c queda cerrada.
 
@@ -244,7 +914,7 @@ No cambia el juego. `rust/cocora-map` arma ahora el mapa completo del Valle del 
 
 Archivos: `rust/cocora-map/` (`src/{formas,deslizar,mapa,contexto}.rs`, `src/props/`, `src/valle_datos.rs` generado), `rust/cocora-wasm/src/lib.rs` (`valle_huella_mapa`), `tools/rust/{huellaValle,hornearValle,vectoresValle}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 23. Migración del servidor a Rust: fase 1d-1
+## 36. Migración del servidor a Rust: fase 1d-1
 
 No cambia el juego. `rust/cocora-map` arma ahora los dos escenarios pequeños, Pueblo atómico y Carguero, iguales bit a bit a los de `generateMap` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-1»). La fase 1d se partió: el Gran Malecón queda para la 1d-2.
 
@@ -258,7 +928,7 @@ No cambia el juego. `rust/cocora-map` arma ahora los dos escenarios pequeños, P
 
 Archivos: `rust/cocora-map/` (`src/consultas.rs`, `src/escenarios/` con `datos.rs` generado, y cambios pequeños en `mapa.rs`, `espacial.rs`, `terreno.rs` y `lib.rs`), `rust/cocora-wasm/src/lib.rs` (`escenario_huella_mapa`), `tools/rust/{huellaEscenarios,hornearEscenarios,vectoresEscenarios}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 24. Skills del proyecto para Claude Code
+## 37. Skills del proyecto para Claude Code
 
 No cambia el juego. En `.claude/skills/` quedan seis skills para que los Claude de todos los desarrolladores trabajen igual. Claude las carga solo cuando la tarea es de su tema:
 
@@ -271,7 +941,7 @@ No cambia el juego. En `.claude/skills/` quedan seis skills para que los Claude 
 
 `.claude/` entra a git salvo `launch.json` (tiene la contraseña de admin de pruebas) y `settings.local.json`, que quedan en `.gitignore`. `CLAUDE.md` dice cuándo usar cada skill.
 
-## 25. Migración del servidor a Rust: fase 1d-2a
+## 38. Migración del servidor a Rust: fase 1d-2a
 
 No cambia el juego. `rust/cocora-map` arma ahora los sectores Central y Norte del Gran Malecón, iguales bit a bit a los de `generateMaleconMap` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2a»). El Malecón se partió en tres: siguen la Zona Sur (1d-2b) y el mapa unido (1d-2c).
 
@@ -285,7 +955,7 @@ No cambia el juego. `rust/cocora-map` arma ahora los sectores Central y Norte de
 
 Archivos: `rust/cocora-map/` (`src/malecon/`, `datos/malecon.bin` generado, y cambios pequeños en `datos.rs`, `deslizar.rs`, `consultas.rs`, `espacial.rs` y `lib.rs`), `rust/cocora-wasm/src/lib.rs` (`malecon_sector_huella`), `tools/rust/{huellaMalecon,hornearMalecon,vectoresMalecon}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 26. Migración del servidor a Rust: fase 1d-2b-1
+## 39. Migración del servidor a Rust: fase 1d-2b-1
 
 No cambia el juego. `rust/cocora-map` arma ahora el trazado y el suelo de la Zona Sur del Gran Malecón, iguales bit a bit a los de `maleconSouthLayout.js` y `generateMaleconMap(seed, 'malecon_sur')` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2b-1»). La Zona Sur se partió en dos: siguen sus colisionadores y piezas móviles (1d-2b-2).
 
@@ -299,7 +969,7 @@ No cambia el juego. `rust/cocora-map` arma ahora el trazado y el suelo de la Zon
 
 Archivos: `rust/cocora-map/src/malecon/sur/` (nuevo), cambios pequeños en `malecon/{corredor,datos,mod,sector}.rs`, `datos/malecon.bin` generado, `tools/rust/{huellaMalecon,vectoresMalecon,geometriaSur}.mjs` y `rust/cocora-map/tests/malecon_sur_paridad.rs`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`.
 
-## 27. Migración del servidor a Rust: fase 1d-2b-2
+## 40. Migración del servidor a Rust: fase 1d-2b-2
 
 No cambia el juego. `rust/cocora-map` arma ahora la Zona Sur entera del Gran Malecón, igual bit a bit a `generateMaleconMap(seed, 'malecon_sur')` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2b-2»). Con esto los tres sectores tienen puerto; sigue el mapa unido (1d-2c).
 
@@ -312,7 +982,7 @@ No cambia el juego. `rust/cocora-map` arma ahora la Zona Sur entera del Gran Mal
 
 Archivos: `rust/cocora-map/src/malecon/sur/{paseo,industria,ciudad,parque,colisiones}.rs` (nuevos), cambios en `malecon/{mod,moviles,muro,sector}.rs` y `sur/{mod,suelo,trazado,zonas}.rs`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaMalecon,vectoresMalecon,piezasSur}.mjs`, `rust/cocora-map/tests/malecon_sur_piezas.rs`, `malecon_paridad.rs` y `test/cocoraWasm.test.js`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 28. Migración del servidor a Rust: fase 1d-2c-1
+## 41. Migración del servidor a Rust: fase 1d-2c-1
 
 No cambia el juego. `rust/cocora-map` tiene los datos del mapa unido del Gran Malecón y sus piezas sueltas, iguales bit a bit a las de `maleconUnified.js` y `skatepark.js` ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2c-1»). El mapa unido se partió en dos: sigue el ensamblado y el hash de `generateMap(seed, 'malecon_rio')` (1d-2c-2).
 
@@ -323,7 +993,7 @@ No cambia el juego. `rust/cocora-map` tiene los datos del mapa unido del Gran Ma
 
 Archivos: `rust/cocora-map/src/malecon/unido/` (nuevo), cambios en `malecon/mod.rs` y `sur/{industria,zonas}.rs`, `tools/rust/{huellaMalecon,vectoresMalecon,geometriaUnido}.mjs`, `rust/cocora-map/tests/malecon_unido_piezas.rs` (nuevo) y `malecon_paridad.rs`. Pruebas: `cargo test --manifest-path rust/Cargo.toml`.
 
-## 29. Migración del servidor a Rust: fase 1d-2c-2
+## 42. Migración del servidor a Rust: fase 1d-2c-2
 
 No cambia el juego. `rust/cocora-map` arma ahora el Gran Malecón entero, igual bit a bit a `generateMap(seed, 'malecon_rio')` en cinco semillas, contando sus consultas (la geometría del Malecón no depende de la semilla: entre semillas solo cambia el botín) ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1d-2c-2»). Con esto se cierra la fase 1d: todos los mapas tienen puerto. En Rust se arma en 92 ms; en Node, en 721 ms.
 
@@ -333,7 +1003,7 @@ No cambia el juego. `rust/cocora-map` arma ahora el Gran Malecón entero, igual 
 
 Archivos: `rust/cocora-map/src/malecon/unido/{colocar,mapa,piezas,monte,suelo,listas,secciones}.rs` (nuevos), cambios en `malecon/{moviles,sector,datos}.rs`, `espacial.rs`, `huella.rs` y `unido/{mod,borde}.rs`, `rust/cocora-wasm/src/lib.rs`, `tools/rust/{huellaMalecon,vectoresMalecon}.mjs`, `rust/cocora-map/tests/malecon_unido_paridad.rs` (nuevo) y `test/cocoraWasm.test.js`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 30. Migración del servidor a Rust: fase 1e-1
+## 43. Migración del servidor a Rust: fase 1e-1
 
 No cambia el juego. Crate nuevo `rust/cocora-sim`: `paso_jugador` mueve a un jugador a pie igual bit a bit que `stepPlayer` de `shared/physics/playerController.js`, en 10.000 pasos por mapa en el Valle, el Malecón, el Pueblo atómico y el Carguero ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1e-1»). Por cada 10.000 pasos tarda 20 ms en Rust frente a 45 ms en Node en el Valle, y 26 ms frente a 134 ms en el Malecón. Los vehículos y la Luna del Río quedan para la 1e-2.
 
@@ -343,13 +1013,13 @@ No cambia el juego. Crate nuevo `rust/cocora-sim`: `paso_jugador` mueve a un jug
 
 Archivos: `rust/cocora-sim/` (nuevo), cambios menores en `rust/cocora-map/src/escenarios/{mod,pueblo,carguero}.rs` y `malecon/unido/{suelo,secciones}.rs`, `rust/cocora-wasm/`, `tools/rust/{hornearSim,huellaSim,vectoresSim,recorridoSim}.mjs` (nuevos), `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 31. Gesto de las manos al saltar, también después de salir del río
+## 44. Gesto de las manos al saltar, también después de salir del río
 
 Tras salir trepando del río del Malecón una vez, en primera persona ya no se veía el gesto de las manos al saltar barandas, rejas o capós. `stepPlayer` crea `climbedOutOfWater`, `diveStarted` y `diveLanded` a medio camino y `resetStepEvents` no los borra, así que el cliente, que reutiliza su objeto de eventos, los veía en true para siempre. Ahora el controlador los pone en false antes de cada paso (`clearStickyStepEvents`). `shared/` no cambia, porque el puerto de Rust copia ese reinicio bit a bit.
 
 Archivos: `client/js/player/controller.js` y `test/eventosPegados.test.js` (nueva). Prueba: `eventosPegados`.
 
-## 32. Migración del servidor a Rust: fase 1e-2
+## 45. Migración del servidor a Rust: fase 1e-2
 
 No cambia el juego. `rust/cocora-sim` completa `stepPlayer`: vehículos (con el helicóptero), saltar por encima del capó de un carro y el pasajero de la Luna del Río dan lo mismo bit a bit que `shared/` en los cuatro mapas jugables ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1e-2»). Por cada 10.000 pasos de conducción tarda 22 ms en Rust frente a 41 ms en Node en el Valle, y 99 ms frente a 198 ms en el Malecón.
 
@@ -360,7 +1030,7 @@ No cambia el juego. `rust/cocora-sim` completa `stepPlayer`: vehículos (con el 
 
 Archivos: `rust/cocora-sim/src/{vehiculo,helicoptero,carroceria,rueda,recorrido_vehiculos}.rs` (nuevos), `jugador.rs`, `salto.rs`, `estado.rs`, `mapa.rs` y `recorrido.rs`; `rust/cocora-map/src/malecon/unido/mapa.rs` (`giro_corredor_rueda`), `rust/cocora-wasm/`, `tools/rust/recorridoVehiculos.mjs` (nueva) y `{hornearSim,huellaSim,vectoresSim}.mjs`, `test/cocoraWasm.test.js` y `.github/workflows/rust.yml`. Pruebas: `cargo test --manifest-path rust/Cargo.toml` y `cocoraWasm`.
 
-## 33. Migración del servidor a Rust: fase 1f-1
+## 46. Migración del servidor a Rust: fase 1f-1
 
 Sin parámetro en la URL el jugador predice como antes, en JS. Con `?simwasm` predice y re-simula su movimiento con el núcleo de Rust compilado a WASM; con `?simwasm=sombra` predice en JS y compara cada paso con el WASM. Pide `npm run wasm`; sin él, sale un aviso en la consola y sigue en JS ([docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Fase 1f-1»). Medido en calidad baja: los mismos FPS (topados por la pantalla), no más correcciones que en JS en el Valle y el Malecón (contadas antes de acotar `syncMap`; después no se contaron) y 0 diferencias en sombra en el Valle y el Malecón. Las medidas del Valle y parte de la sombra son de antes de acotar `syncMap` al radio del jugador y no se repitieron.
 
@@ -372,7 +1042,7 @@ Lo que sí cambia para todos: Chrome y Node daban otros bits en `Math.exp`, `tan
 
 Archivos: `client/js/net/{wasmSim.js (nuevo),prediction.js}`, `client/js/player/controller.js`, `client/js/main.js`, `shared/detMath.js`, los módulos de `shared/` que usaban esas `Math.*` (`math.js`, `grenade.js`, `ballistics.js`, `javelinLock.js`, `sights.js`, `vehicleWeapons.js`, `map/maleconSouthLayout.js` y `physics/`), `eslint.config.js`, `rust/{cocora-math,cocora-map,cocora-sim,cocora-wasm}`, `tools/rust/{vectoresMath,recorridoSim,recorridoVehiculos}.mjs`, `test/{wasmSim (nueva),detMath,cocoraWasm,eventosPegados}.test.js` y `.github/workflows/rust.yml`. Pruebas: `wasmSim`, `cocoraWasm`, `detMath` y `cargo test --manifest-path rust/Cargo.toml`.
 
-## 34. Migración del servidor a Rust: cierre del código de la fase 1
+## 47. Migración del servidor a Rust: cierre del código de la fase 1
 
 Sin parámetro en la URL el juego es el de siempre. Con `?protowasm` las tablas binarias del `world_tick` se leen con Rust (`?protowasm=sombra` lee con los dos y compara); no da FPS y queda apagado. Con `?simwasm` o `?protowasm`, al acabar o salir de una partida el navegador manda un resumen (línea `MEDIDA` en `logs/`). `npm run repetir:rust` repite una partida grabada en el WASM y, con `--nativo`, también en Rust nativo. `npm run informes` lee las líneas `MEDIDA` y dice si pasan Predicción, Correcciones y FPS. La fase 1 sigue abierta hasta la sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)); criterios en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Cierre de la fase 1».
 
@@ -383,7 +1053,7 @@ Sin parámetro en la URL el juego es el de siempre. Con `?protowasm` las tablas 
 
 Archivos: `rust/cocora-proto/` (nuevo), `rust/cocora-sim/src/{bitacora.rs,bin/}` (nuevos), `rust/cocora-wasm/`, `tools/replay/{replayWithRust,readReports,simLog,mapHash,stepSpy,stepSpyLoader}.mjs` (nuevos) y `replayMatch.mjs`, `tools/rust/{hornearProto,huellaProto,vectoresProto}.mjs` (nuevos), `client/js/net/{wasmProto,wasmReport}.js` (nuevos), `network.js`, `pingMeter.js`, `prediction.js` y `wasmSim.js`, `client/js/{main.js,core/errorLog.js,player/controller.js}`, `shared/snapshotCodec.js`, `server/clientErrors.js`, `package.json`, `eslint.config.js` y `.github/workflows/rust.yml`. Pruebas: `replayRust`, `readReports`, `wasmProto`, `wasmReport`, `wasmSim`, `cocoraWasm`, `clientErrors`, `simTiempoReal` y `cargo test --manifest-path rust/Cargo.toml`.
 
-## 35. Bots que se quedaban quietos en el Malecón
+## 48. Bots que se quedaban quietos en el Malecón
 
 Muchos bots se quedaban quietos, daban vueltas en un sitio o terminaban en el río, con la malla de navegación lista o sin ella (los primeros ~34 s). Eran varias causas distintas, todas en la IA (`shared/` no cambia):
 
@@ -396,7 +1066,7 @@ Medido con partidas simuladas de 40 s con 6 bots. Sin malla falla 1 de 350 (un b
 
 Archivos: `server/room/{botLoot.js (nuevo),bots.js,botTactics.js}` y `test/botsMalecon.test.js`, que ahora dice la semilla cuando falla. Prueba: `botsMalecon`.
 
-## 36. Sitios del Malecón de los que no se podía salir
+## 49. Sitios del Malecón de los que no se podía salir
 
 Quien caía en paracaídas dentro del pabellón de cristal (Norte) o de la cancha de fútbol de la plaza del Malecón quedaba encerrado: ninguno de los dos modelos tiene puerta, el techo del pabellón se atraviesa y la reja de la cancha es muy alta para treparla. Pasaba también en otros tres sitios.
 
@@ -411,10 +1081,21 @@ Las medidas de la puerta, de la losa y del portón están en `shared/map/malecon
 
 Archivos: `shared/map/{maleconOpenings.js (nuevo),ferrisRide.js,maleconMap.js,maleconSouthLayout.js,maleconExtraColliders.data.js}`, `client/js/world/{maleconOpenings.js (nuevo),maleconLoader.js}`, `tools/maleconExtraColliders.mjs`, `rust/cocora-map/` (`malecon/{sector,atracciones}.rs`, `malecon/sur/{ciudad,industria}.rs`, `datos/` y vectores), vectores de `rust/cocora-sim/` y `test/maleconEntradas.test.js` (nuevo). Prueba: `maleconEntradas`.
 
+## 50. Unión con `main`: armas nuevas con la sala repetible y Rust al día
+
+Trae a la rama la balística, las armas nuevas y Carrera de armas de `main` (hasta `7fb9b04`), sin cambiar sus reglas.
+
+- **Sala repetible:** el código nuevo usa el reloj y el azar de la sala (`this.now()`, `this.random()`), así que una partida grabada se repite igual. `roomClock` y `roomRandom` lo vigilan.
+- **Mensajes:** `SET_GUN_GAME_CONFIG` y `TEST_FIELD_CMD` van en `server/roomInputs.js`, como los demás. `validation` falla si un mensaje de `C2S` no llega a la sala.
+- **Matemáticas:** `fireModes.js`, `spread.js` y `flatMap.js` usan `detMath.js`.
+- **Rust:** sin vehículos militares ni Black Hawk, con las casas más anchas y sin las columnas de torreta. El campo de pruebas no se porta: con `?simwasm`, allí predice JavaScript.
+- **Grabaciones anteriores:** ya no se repiten igual, porque cambiaron las armas y el daño.
+- **Numeración:** las secciones 19 a 36 de esta rama pasaron a ser 32 a 49, porque `main` ya usaba esos números.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
-- **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `CONTAINERS_DESTROYED`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`.
+- **Servidor → cliente:** `MALECON_PROP_DESTROYED`, `MALECON_TREE_HIT`, `MALECON_TREE_FELLED`, `ATTRACTION_STATE`, `CONTAINERS_DESTROYED`, `FRUIT_STATE`, `TIME_OF_DAY_CHANGED`, `BULLET_IMPACT`.
 - **Otros:** botón `COVER` y modos `vault_climb`, `vault_hood` y `vault_window` (`shared/config.js`).
 
 Servidor y clientes deben tener la misma versión.
@@ -429,12 +1110,14 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para decidir si sigue la migración a Rust (secciones 33 y 34). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
-- Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para decidir si sigue la migración a Rust (secciones 46 y 47). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
-- Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 36 solo quita el lado que tocaba el pabellón.
+- Los demás edificios del modelo (restaurantes, comercios y bodegas del Norte y el Central) chocan con cuadrados sin girar: se choca con el aire en sus esquinas y en las terrazas. El recorte de la sección 49 solo quita el lado que tocaba el pabellón.
 - Prueba «por defecto la ronda empieza saltando del avión» (`teamMode`): falla cerca de 1 de cada 60, porque mira a los 45 s y a veces la ronda ya terminó y la siguiente empezó en el avión. Mirar solo la primera ronda.
-- Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra.
+- Huecos en la piel: ya no queda ningún personaje que deje ver el fondo (sección «Personajes sin huecos en la piel»). Falta mirarlo jugando. Queda por decidir la tela de dentro que se ve en los de dos caras: en la falda de maga y el vestido de la novia sale como manchas oscuras. Para un cuerpo nuevo: probar primero `node tools/close_skin_seams.mjs <id>` y mirar `skinStretch`; si estira demasiado, añadirlo a `OPEN_SEAMS` y correr `node tools/ajustes_skins_p2.mjs <id>`.
+- El pibe tiene 27 225 triángulos, por encima del tope de 25 000 de `tools/ajustes_skins_p2.mjs`: si se corre sin ids, lo simplifica. Por eso falla la prueba «GLB: neblina y pibe ≤ 25 000 triángulos» de `rigRegistry`, también en `main`.
+- Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
+- Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra. Las de `downed` y `javelin` ya se arreglaron así: siempre el mismo mapa (`DEFAULT_MAP_SEED`) y, la del abatido, un punto llano.
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).
 - Mejorar el modelo de la cabina de la Luna del Río (medidas en `docs/ATRACCIONES_MALECON.md`, sección 2.5).
 - Botón táctil para cubrirse, y grabar la cobertura en la repetición de la muerte.
@@ -442,6 +1125,7 @@ Por hacer:
 
 Por probar en el juego a FPS normales:
 
+- Las animaciones de la sección 19 con varios jugadores: trepar un contenedor, cubrirse contra una pared real y abrir puertas corriendo.
 - Saltos, cobertura y asomarse, con otro jugador mirando.
 - Dos jugadores en una cabina de la Luna del Río; la rueda en el celular.
 - El Carrusel Veneciano.

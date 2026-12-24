@@ -11,7 +11,6 @@
 
 import { MAG_RELOAD_PHASES } from '../../../shared/reloadPlan.js';
 import { healCues } from '../player/healTimeline.js';
-import { vehicleBase } from '../../../shared/vehicles.js';
 
 /** Velocidad del sonido (m/s): una explosión a 340 m se oye un segundo después de verla. */
 export const SPEED_OF_SOUND = 343;
@@ -66,11 +65,6 @@ const TYPE_PROFILE = Object.freeze({
   uav_missile: 'rocket',
   uav_gbu12: 'heavy',
   uav_bt500: 'heavy',
-  // Armas de los vehículos (shared/vehicleWeapons.js): el obús y el misil como las cargas grandes, el cohete del
-  // helicóptero como el del RPG
-  tank_shell: 'heavy',
-  veh_missile: 'javelin',
-  heli_rocket: 'rocket',
   vehicle: 'vehicle',
   // Drones que caen (droneDownType): el Atlas con su perfil; el Halcón, grande y con combustible, como un vehículo
   drone: 'drone',
@@ -146,7 +140,7 @@ const TAG_MATERIAL = Object.freeze({
   stair_rail: 'wood', stair_guard: 'wood', upper_floor: 'wood', bridge: 'wood', bridge_ramp: 'wood', bridge_pier: 'wood',
   porch: 'wood', porch_step: 'wood', cart: 'wood', logs: 'wood', fallen_log: 'wood', door: 'wood', lintel: 'wood',
   sill: 'wood', sacks: 'dirt',
-  roof: 'metal', era_structure: 'metal', monument_truss: 'metal', vehicle: 'metal',
+  roof: 'metal', era_structure: 'metal', monument_truss: 'metal', vehicle: 'metal', container: 'metal',
   window: 'glass'
 });
 /** Material de pisada del terreno (shared/footstepSurface.js FOOTSTEP) -> material del impacto. */
@@ -177,6 +171,8 @@ export const RICOCHET_CHANCE = Object.freeze({ stone: 0.28, metal: 0.4 });
 /** Pasada de bala: a menos de esto (m) del oyente se oye el chasquido (supersónica) o el zumbido (subsónica). */
 export const FLYBY_M = 3.5;
 const SUBSONIC = new Set(['pistol', 'revolver', 'smg', 'shotgun']);
+/** Bala más lenta que el sonido: sin chasquido; con silenciador, sin trazadora visible (effects.js). */
+export const isSubsonicWeapon = (weaponId) => SUBSONIC.has(weaponId);
 export const flybySample = (weaponId) => (SUBSONIC.has(weaponId) ? 'flyby_whiz' : 'flyby_crack');
 
 /**
@@ -195,13 +191,14 @@ export function closestApproach(o, e, l) {
 /** Arma -> tipo de vaina (sin entrada: no expulsa al disparar). */
 const CASING_KIND = Object.freeze({
   pistol: 'small', smg: 'small', assault_rifle: 'rifle', rifle: 'rifle', sniper: 'rifle', lmg_m60: 'rifle',
+  burst_pistol: 'small', rapid_pistol: 'small', burst_rifle: 'rifle', battle_rifle: 'rifle', drum_shotgun: 'shell', heavy_sniper: 'heavy',
   hmg_m2: 'heavy', shotgun: 'shell'
 });
 /** Tono de la vaina por arma (las más grandes suenan más graves). */
 export const CASING_PITCH = Object.freeze({ sniper: 0.82, lmg_m60: 0.95, rifle: 0.93 });
 const SOFT = new Set(['grass', 'sand']);
 /** Demora del mecanismo antes de expulsar (s): cerrojo y corredera (client/js/world/gunFx.js CASINGS). */
-const MECH_DELAY = Object.freeze({ sniper: 0.42, shotgun: 0.27 });
+const MECH_DELAY = Object.freeze({ sniper: 0.42, heavy_sniper: 0.42, shotgun: 0.27 });
 /** Caída de la vaina hasta el suelo desde la altura del arma (s). */
 const CASING_FALL_S = 0.5;
 
@@ -217,7 +214,7 @@ export const casingDelaySec = (weaponId) => (MECH_DELAY[weaponId] || 0) + CASING
 /** Mecanismo tras el disparo propio: bombeo de la escopeta, cerrojo del francotirador. */
 export function mechanismAfterShot(weaponId) {
   if (weaponId === 'shotgun') return { name: 'mech_shotgun_pump', delay: 0.27 };
-  if (weaponId === 'sniper') return { name: 'mech_sniper_bolt', delay: 0.3 };
+  if (weaponId === 'sniper' || weaponId === 'heavy_sniper') return { name: 'mech_sniper_bolt', delay: 0.3 };
   return null;
 }
 
@@ -236,9 +233,7 @@ const RELOAD_KITS = Object.freeze({
   lmg_m60: { open: 'rl_lmg_open', out: 'rl_lmg_boxout', in: 'rl_lmg_boxin', seat: 'rl_lmg_close', charge: 'rl_lmg_charge' },
   hmg_m2: { open: 'rl_lmg_open', in: 'rl_lmg_boxin', seat: 'rl_lmg_close', charge: 'rl_hmg_charge', always: true },
   rocket_launcher: { toMag: 'rl_tube_unlock', in: 'rl_tube_load', seat: 'rl_tube_lock', always: true },
-  javelin: { out: 'rl_tube_unlock', in: 'rl_tube_load', seat: 'rl_tube_lock', always: true },
-  mortar_60mm: { toMag: 'rl_mortar_round', in: 'rl_tube_load', always: true },
-  tatuco: { toMag: 'rl_mortar_round', in: 'rl_tube_load', always: true }
+  javelin: { out: 'rl_tube_unlock', in: 'rl_tube_load', seat: 'rl_tube_lock', always: true }
 });
 
 /**
@@ -302,7 +297,7 @@ export const ENGINE_LOOPS = Object.freeze({
  *   nuevos por fotograma); sin él, uno nuevo
  */
 export function engineLoopMix(type, speed, load, out = null) {
-  const cfg = ENGINE_LOOPS[vehicleBase(type)] || ENGINE_LOOPS.hummer;
+  const cfg = ENGINE_LOOPS[type] || ENGINE_LOOPS.hummer;
   const l = Math.min(1, Math.max(0, load || 0));
   const m = out || newEngineMix();
   if (type === 'helicopter') {
@@ -427,11 +422,15 @@ export const SFX_SAMPLES = Object.freeze([
   'rl_tube_unlock', 'rl_tube_load', 'rl_tube_lock', 'rl_mortar_round',
   // Armas blancas
   'melee_swing', 'melee_hit', 'melee_hit_wood', 'melee_hit_metal',
+  // Cuerpo: la bala que entra (antes del quejido) y la caída sobre cada material (weaponFoley.fallSampleName)
+  'hit_body', 'body_fall_dirt', 'body_fall_stone', 'body_fall_wood', 'body_fall_metal',
   // Vehículos
   'veh_hummer_low', 'veh_hummer_high', 'veh_moto_low', 'veh_moto_high', 'veh_heli_rotor', 'veh_heli_turbine',
   'veh_skid', 'veh_brake', 'veh_crash',
   // Pasos
   'step_grass', 'step_stone', 'step_wood', 'step_sand', 'step_water', 'step_metal',
+  // Pasos al correr (weaponFoley.stepSampleName; sin la de esa superficie, la de caminar)
+  'step_grass_run', 'step_stone_run', 'step_wood_run', 'step_sand_run', 'step_metal_run',
   // Curación
   'heal_cloth', 'heal_tape', 'heal_zip', 'heal_inject',
   // Interfaz
@@ -471,6 +470,7 @@ export const SFX_MIX = Object.freeze({
   ui: 0.32,
   pin: 0.25,
   detonator: 0.4,
-  stepWalk: 0.38,
-  stepSprint: 0.36
+  // Pisadas ~5 dB más bajas (antes 0.38 y 0.36): se oían por encima de los disparos
+  stepWalk: 0.21,
+  stepSprint: 0.2
 });

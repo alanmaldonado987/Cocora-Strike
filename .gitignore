@@ -48,3 +48,6 @@ rust/cocora-sim/tests/data/trazas/
 # Las skills del proyecto (.claude/skills/) sí van a git.
 .claude/launch.json
 .claude/settings.local.json
+# Salida de tools/capture_personajes.mjs
+capturas/
+trabajo_blender/

@@ -45,6 +45,7 @@ import {
   sampleRoadProfileCz,
   southCanalInland,
   southIndustrialBlocked,
+  southRoadDistance,
   southPromenadeFurniture
 } from '/shared/map/maleconSouthLayout.js';
 import { buildSouthGround, updateSouthBascule } from './maleconSouthFeatures.js';
@@ -55,7 +56,8 @@ import { buildShoreField, createRiverWaterMaterial, updateRiverWater } from './r
 import { upgradeRoadMaterials } from './asphaltDetail.js';
 import { createFruitTrees } from './fruitTrees.js';
 import { NORTH_FLAT_PROFILE, NORTH_WAREHOUSES, UNIFIED_ROAD_LINKS, isNorthModelBuilding, segmentGlobalWindow, UNIFIED_SEGMENTS } from '/shared/map/maleconUnified.js';
-import { buildSouthIndustry, grainTexture } from './maleconSouthIndustry.js';
+import { buildSouthIndustry, drawnCityExits, grainTexture } from './maleconSouthIndustry.js';
+import { buildMaleconPanorama, setMaleconPanoramaNight } from './maleconPanorama.js';
 import { buildMaleconBoundary } from './maleconBoundary.js';
 import { buildRiverWall } from './maleconRiverWall.js';
 import { openMaleconEntrances } from './maleconOpenings.js';
@@ -503,6 +505,41 @@ function swapInstancedModel(inst, model, lods) {
 }
 
 /**
+ * Asfalto gastado: manchas más claras y más oscuras (~6 m y ~1 m) y grano fino, en coordenadas del mundo (las vías del
+ * modelo no traen UV en metros). Sin texturas ni llamadas de dibujo de más.
+ * @param {THREE.MeshStandardMaterial} mat
+ */
+function wornAsphalt(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vAsphaltXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAsphaltXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vAsphaltXZ;
+float aHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float aNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(aHash(i), aHash(i + vec2(1.0, 0.0)), u.x), mix(aHash(i + vec2(0.0, 1.0)), aHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  float wear = aNoise(vAsphaltXZ * 0.16) * 0.6 + aNoise(vAsphaltXZ * 1.1) * 0.4;
+  float grain = aHash(floor(vAsphaltXZ * 18.0));
+  diffuseColor.rgb *= 0.82 + wear * 0.32 + (grain - 0.5) * 0.08;`
+      );
+  };
+  mat.customProgramCacheKey = () => 'malecon-asfalto-gastado';
+  return mat;
+}
+
+/**
  * Material del agua del Río Magdalena y los caños (riverWater.js): ondas con la corriente, color por distancia a la orilla,
  * espuma y reflejo del cielo. Uno solo para todo el agua del mapa.
  */
@@ -710,6 +747,8 @@ function samplePointsOnGrassMesh(mesh, maxCount, worldHalf, roadProfile = null, 
       if (c72 && isOnCalle72Arm(c72, cx, cz, 2.5)) continue;
       // Ni en los caños, ni en la zona industrial, ni en la rotonda de la Aleta del Tiburón
       if (southCanalInland(cx, cz - rCz, 2) || southIndustrialBlocked(roadProfile, cx, cz - rCz, 1)) continue;
+      // (la primera salida de la Aleta se dibuja recta: maleconSouthIndustry.drawnCityExits)
+      if (drawnCityExits().some((pts) => { const r = southRoadDistance(pts, cx, cz - rCz); return r.dist <= r.half + 1; })) continue;
       if (aletaDistance(roadProfile, cx, cz) <= ALETA.walkOuterR + 1) continue;
     }
     out.push([pt.x, pt.y, pt.z]);
@@ -821,7 +860,9 @@ export const maleconWorldMethods = {
         return rc.intersectObjects(cand, false).length > 0;
       };
       loadStage('árboles del borde (modelos)');
-      await buildMaleconBoundary(this.maleconState.root, top.boundary, { groundMat: this.maleconState.groundMat, meshyTrees, shrubTree, lods: this.maleconState.treeLods, hardGroundAt });
+      // Horizonte en imagen (monte costero y la ciudad, maleconPanorama.js) en lugar del monte y la ciudad en 3D de afuera
+      this.maleconState.panorama = buildMaleconPanorama(this.maleconState.root, top.boundary, { waterY: top.waterY });
+      await buildMaleconBoundary(this.maleconState.root, top.boundary, { panorama: true, groundMat: this.maleconState.groundMat, meshyTrees, shrubTree, lods: this.maleconState.treeLods, hardGroundAt });
       loadStage('monte del borde');
       if (buildToken !== undefined && this._buildToken !== buildToken) return;
     }
@@ -895,7 +936,8 @@ export const maleconWorldMethods = {
       towerSpan: [-760, 900],
       towerCz: 620,
       // el mapa unido es largo: las nubes, más allá de sus extremos (no encima del malecón)
-      cloudRadius: 860
+      cloudRadius: 860,
+      skipTowers: true
     });
     // El río sigue más allá de los dos extremos (afuera de las paredes invisibles): el agua no se corta en línea recta
     const bd = this.mapData?.maleconData?.boundary;
@@ -1056,7 +1098,7 @@ export const maleconWorldMethods = {
     const seenMaterials = new Set();
     const adoquinMat = buildBicolorAdoquinMaterial();
     const terracottaCycleMat = buildTerracottaCycleTrackMaterial();
-    const roadAsphaltMat = new THREE.MeshStandardMaterial({ color: '#4c5057', roughness: 0.88, metalness: 0.04 });
+    const roadAsphaltMat = wornAsphalt(new THREE.MeshStandardMaterial({ color: '#555a60', roughness: 0.88, metalness: 0.04 }));
     const yellowLineMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.5, metalness: 0.08 });
     const whiteLineMat = new THREE.MeshStandardMaterial({ color: '#f4f6f9', roughness: 0.55, metalness: 0.05 });
     const magdalenaWater = buildMagdalenaWaterMaterial();
@@ -2036,6 +2078,7 @@ export const maleconWorldMethods = {
     const clean = sanitizeTimeOfDay(mode);
     this.timeOfDay = clean;
     const isNight = clean === 'night';
+    setMaleconPanoramaNight(this.maleconState?.panorama, isNight);
     const isMalecon = isMaleconMapId(this.mapData?.mapId);
     if (this.puebloLights) this.puebloLights.visible = isNight; // postes del Pueblo atómico (puebloTown.js)
 

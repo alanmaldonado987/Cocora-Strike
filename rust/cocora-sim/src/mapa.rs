@@ -194,9 +194,11 @@ pub enum MapaJugable {
 }
 
 impl MapaJugable {
-    /// `generateMap(seed, mapId)`; `None` si `map_id` no es un mapa jugable.
+    /// `generateMap(seed, mapId)`; `None` si `map_id` no es un mapa jugable o si es el campo de pruebas
+    /// (`FLAT_TEST_MAP_SEED`, `shared/map/flatMap.js`), que solo existe en Node.
     pub fn generar(map_id: &str, seed: f64) -> Option<MapaJugable> {
         Some(match map_id {
+            "cocora" if seed == crate::config_datos::FLAT_TEST_MAP_SEED => return None,
             "cocora" => MapaJugable::Valle(Box::new(Mapa::generar(seed))),
             "malecon_rio" => MapaJugable::Malecon(Box::new(MapaUnido::generar(seed))),
             _ => MapaJugable::Escenario(Box::new(Escenario::generar(

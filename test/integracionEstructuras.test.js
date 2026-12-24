@@ -131,12 +131,12 @@ test('mortero contra una finca: fallido (sin armar) no la toca; armado le arranc
   const at = { x: (cell.min[0] + cell.max[0]) / 2, y: cell.min[1] + 0.5, z: (cell.min[2] + cell.max[2]) / 2 };
   const hpSum = () => [...h.cells.values()].reduce((s, c) => s + c.hp, 0);
   const hp0 = hpSum();
-  const dud = r.spawnProjectile('mortar', p, at.x, at.y, at.z, 0, 0, 0, Date.now());
-  Object.assign(dud, { armM: ARMING_CONFIG.mortar.armM, armX: at.x, armY: at.y + 1, armZ: at.z });
+  const dud = r.spawnProjectile('rocket', p, at.x, at.y, at.z, 0, 0, 0, Date.now());
+  Object.assign(dud, { armM: ARMING_CONFIG.rocket.armM, armX: at.x, armY: at.y + 1, armZ: at.z });
   r.impactDetonate(dud, Date.now());
   assert.equal(hpSum(), hp0, 'el fallido no daña la casa');
-  const live = r.spawnProjectile('mortar', p, at.x, at.y, at.z, 0, 0, 0, Date.now());
-  Object.assign(live, { armM: ARMING_CONFIG.mortar.armM, armX: at.x, armY: at.y + 40, armZ: at.z });
+  const live = r.spawnProjectile('rocket', p, at.x, at.y, at.z, 0, 0, 0, Date.now());
+  Object.assign(live, { armM: ARMING_CONFIG.rocket.armM, armX: at.x, armY: at.y + 40, armZ: at.z });
   r.impactDetonate(live, Date.now());
   assert.ok(hpSum() < hp0, 'armado sí');
   assert.ok(cell.destroyed, 'el fragmento del impacto cae');

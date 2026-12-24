@@ -14,7 +14,7 @@
 
 import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
-import { injectSplatVertex, SPLAT_FRAGMENT_COMMON } from './terrainSplat.js';
+import { injectSplatVertex, SPLAT_FRAGMENT_COMMON, terrainPlotGlsl } from './terrainSplat.js';
 
 const BASE = assetUrl('/assets/textures/terrain_pbr/');
 /** Orden = índice de capa en los arreglos (igual que en tools/build_terrain_pbr.py). Tamaño de la tesela en metros. */
@@ -250,7 +250,7 @@ export function applyTerrainPbr(material) {
     Object.assign(shader.uniforms, uniforms);
     injectSplatVertex(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAG_COMMON}`)
+      .replace('#include <common>', `#include <common>\n${FRAG_COMMON}\n${terrainPlotGlsl()}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -268,15 +268,28 @@ export function applyTerrainPbr(material) {
   if (vSplatB.x > PBR_MIN) pbrLayer(4, vSplatB.x, pbrDx, pbrDy, pbrCol, pbrN, pbrOrm);
   if (vSplatB.y > PBR_MIN) pbrLayer(5, vSplatB.y, pbrDx, pbrDy, pbrCol, pbrN, pbrOrm);
   float pbrW = vSplatA.x + vSplatA.y + vSplatA.z + vSplatA.w + vSplatB.x + vSplatB.y;
-  if (pbrW > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, pbrCol / pbrW * 1.08, clamp(pbrW, 0.0, 1.0) * 0.9);
+  if (pbrW > 0.002) diffuseColor.rgb = mix(diffuseColor.rgb, splatSoilTint(diffuseColor.rgb, pbrCol / pbrW, pbrW), clamp(pbrW, 0.0, 1.0) * 0.95);
   // Pasto: su textura sobre el tono del mapa (splatGrassTint, el mismo que el terreno toon)
   if (vSplatB.z > PBR_MIN) {
     vec3 gCol = vec3(0.0);
     pbrLayer(6, vSplatB.z, pbrDx, pbrDy, gCol, pbrN, pbrOrm);
     diffuseColor.rgb = mix(diffuseColor.rgb, splatGrassTint(diffuseColor.rgb, gCol / vSplatB.z), vSplatB.z);
   }
+  // Parcelas de café: surcos labrados pintados sobre el pasto (sin geometría)
+  float cofW = 0.0;
+  if (vSplatB.w > 0.01) {
+    float cRidge;
+    vec2 cBump;
+    cofW = coffeePlot(vSplatXZ, cRidge, cBump) * vSplatB.w;
+    if (cofW > PBR_MIN) {
+      vec3 cCol = vec3(0.0);
+      pbrLayer(5, cofW, pbrDx, pbrDy, cCol, pbrN, pbrOrm);
+      diffuseColor.rgb = mix(diffuseColor.rgb, coffeeGround(vSplatXZ, cRidge, cCol / cofW / SOIL_AVG), cofW);
+      pbrN.xy += cBump * cofW * 1.1;
+    }
+  }
   // Pesos que suman más de 1: se normalizan. Menos de 1 (poca capa): el resto es suelo plano, rugoso y sin oclusión
-  float pbrTot = pbrW + vSplatB.z;
+  float pbrTot = pbrW + vSplatB.z + cofW;
   if (pbrTot > 1.0) {
     pbrN /= pbrTot;
     pbrOrm /= pbrTot;
@@ -313,7 +326,7 @@ export function applyTerrainPbr(material) {
   }`
       );
   };
-  material.customProgramCacheKey = () => 'terrain-pbr-v3';
+  material.customProgramCacheKey = () => 'terrain-pbr-v4';
   material.needsUpdate = true;
   return true;
 }

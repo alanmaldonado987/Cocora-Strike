@@ -188,8 +188,8 @@ if (MODES.has('transiciones')) {
   await page.evaluate(() => window.__cocoro.world.syncDrones([]));
   await trigger('primeros vehículos', () => {
     const { vehicleView, localPlayer: p, net } = window.__cocoro;
-    const types = ['tanque', 'camion_misiles', 'buggy_militar', 'helicopter', 'humvee', 'moto'];
-    const base = { heading: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 900, occupants: '', flags: 9, rotor: 0, tyaw: 0, tpitch: 0, tammo: 0 };
+    const types = ['hummer', 'taxi_co', 'tesla_m3', 'helicopter', 'bicycle', 'moto'];
+    const base = { heading: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 900, occupants: '', flags: 9, rotor: 0 };
     const t1 = net.serverClock.serverNow(performance.now()) || 0;
     vehicleView.applySnapshot(types.map((type, i) => ({ ...base, id: `veh_9${i}`, type, x: p.x - Math.sin(p.yaw) * 14 + (i - 2.5) * 5, y: p.y, z: p.z - Math.cos(p.yaw) * 14 })), t1);
   });

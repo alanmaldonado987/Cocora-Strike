@@ -24,13 +24,19 @@ export const HOLSTER_SPOT_OF = Object.freeze({
   hmg_m2: 'back',
   rocket_launcher: 'back',
   javelin: 'back',
-  mortar_60mm: 'back',
-  tatuco: 'back',
+  // Armas nuevas (diciembre de 2026)
+  sawed_off: 'thigh',
+  burst_pistol: 'thigh',
+  rapid_pistol: 'thigh',
+  burst_rifle: 'back',
+  battle_rifle: 'back',
+  drum_shotgun: 'back',
+  heavy_sniper: 'back',
   throwable: null
 });
 export const HOLSTER_SPOTS = Object.freeze(['back', 'thigh', 'belt']);
 /** Orden de preferencia si se llevan varias para el mismo sitio (solo se ve una por sitio). */
-export const HOLSTER_ORDER = Object.freeze(['assault_rifle', 'rifle', 'smg', 'shotgun', 'sniper', 'lmg_m60', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'hmg_m2', 'pistol', 'revolver', 'fists']);
+export const HOLSTER_ORDER = Object.freeze(['assault_rifle', 'rifle', 'smg', 'shotgun', 'sniper', 'lmg_m60', 'rocket_launcher', 'javelin', 'hmg_m2', 'burst_rifle', 'battle_rifle', 'drum_shotgun', 'heavy_sniper', 'pistol', 'revolver', 'burst_pistol', 'rapid_pistol', 'sawed_off', 'fists']);
 
 /** @param {string} id */
 export function holsterSpotOf(id) {
@@ -143,9 +149,11 @@ const _m = new THREE.Matrix4();
  * falda) y el cinto por fuera de la cadera izquierda. null si al cuerpo le faltan huesos.
  * @param {THREE.Object3D} scene plantilla (sin escalar: el avatar la escala con `scale`)
  * @param {number} scale metros por unidad de la plantilla
+ * @param {{ beltSlope?: number, beltMaxOut?: number }} [opts] excepciones del cuerpo (rigRegistry.js, `holster`): pendiente
+ *   máxima del machete (con una pantaloneta que vuela, la hoja se inclina más hacia la pierna) y lo máximo que sale la cadera
  * @returns {Record<string, { bone: string, pos: THREE.Vector3, quat: THREE.Quaternion }> | null}
  */
-export function measureHolsterFit(scene, scale) {
+export function measureHolsterFit(scene, scale, opts = {}) {
   const bones = new Map();
   scene.traverse((o) => { if (/** @type {any} */ (o).isBone) bones.set(o.name, o); });
   const hips = bones.get('Hips');
@@ -254,7 +262,7 @@ export function measureHolsterFit(scene, scale) {
   const bo = new THREE.Vector3(Math.cos(BELT_SIDE), 0, -Math.sin(BELT_SIDE));
   const up = new THREE.Vector3(0, Math.cos(BELT_TILT), 0).addScaledVector(new THREE.Vector3(Math.sin(BELT_SIDE), 0, Math.cos(BELT_SIDE)), Math.sin(BELT_TILT));
   const hipC = hips.getWorldPosition(new THREE.Vector3()).multiplyScalar(scale);
-  const belt = hug(lower, new THREE.Vector3(hipC.x, hipC.y + 0.03, hipC.z), up, bo, BELT_REACH, 0.038, own.Left >= 0 ? { maxOut: 0.26, maxSlope: 0.2 } : { maxSlope: 0.2 });
+  const belt = hug(lower, new THREE.Vector3(hipC.x, hipC.y + 0.03, hipC.z), up, bo, BELT_REACH, 0.038, own.Left >= 0 ? { maxOut: opts.beltMaxOut ?? 0.26, maxSlope: opts.beltSlope ?? 0.2 } : { maxSlope: opts.beltSlope ?? 0.2 });
   if (!belt) return null;
   belt.dir.negate(); // +Z del machete: la punta, hacia abajo
   // (del muslo, como una funda atada a la pierna: colgado de la cadera, al correr el muslo lo atravesaba; sobre una

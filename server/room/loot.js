@@ -27,7 +27,10 @@ import { ERA_COLLISION_PROXY } from '../../shared/map/eraCollisionProxy.data.js'
 import { SUPPRESSOR_LOOT_TYPE, SUPPRESSOR_LOOT_COPIES, SUPPRESSOR_LOOT_SHARE, canSuppress } from '../../shared/suppressor.js';
 
 /** Copias garantizadas por variante: las armas pesadas y los explosivos son escasos y el mapa es grande. */
-const CATALOG_COPIES = { fists: 1, pistol: 3, revolver: 3, shotgun: 3, smg: 3, assault_rifle: 3, rifle: 3, sniper: 2, lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, mortar_60mm: 3, tatuco: 3, throwable: 3 };
+const CATALOG_COPIES = {
+  fists: 1, pistol: 3, revolver: 3, shotgun: 3, smg: 3, assault_rifle: 3, rifle: 3, sniper: 2, lmg_m60: 3, hmg_m2: 3, rocket_launcher: 3, javelin: 2, throwable: 3,
+  sawed_off: 3, burst_pistol: 3, rapid_pistol: 3, burst_rifle: 3, battle_rifle: 3, drum_shotgun: 2, heavy_sniper: 1
+};
 
 /**
  * Todo el catálogo como botín: cada variante de cada ranura (armas blancas, armas de fuego, pesadas y lanzables).
@@ -124,10 +127,28 @@ const ZONE_LOOT_MAX = 30;
 const isGun = (type) => Boolean(WEAPONS[type]) && type !== THROWABLE_WEAPON_ID && type !== 'fists';
 export const isAttachmentLoot = (type) => type === SUPPRESSOR_LOOT_TYPE || Boolean(sightIdFromLootType(type));
 
+/**
+ * Armas de fuego del botín suelto y su peso (suman 0.54, la parte de armas de fuego de randomLootType y pickGunType).
+ * Las nuevas de diciembre de 2026 le quitan una parte a las de siempre de su misma clase.
+ */
+const FIREARM_LOOT_WEIGHTS = Object.freeze([
+  ['pistol', 0.065], ['revolver', 0.05], ['sawed_off', 0.04], ['burst_pistol', 0.04], ['rapid_pistol', 0.035],
+  ['shotgun', 0.06], ['drum_shotgun', 0.03], ['smg', 0.07], ['assault_rifle', 0.06], ['burst_rifle', 0.035],
+  ['rifle', 0.045], ['battle_rifle', 0.035], ['sniper', 0.02], ['heavy_sniper', 0.01]
+]);
+/** Arma de fuego de FIREARM_LOOT_WEIGHTS para r en [0, 0.54). */
+function firearmAt(r) {
+  for (const [type, w] of FIREARM_LOOT_WEIGHTS) {
+    r -= w;
+    if (r < 0) return type;
+  }
+  return FIREARM_LOOT_WEIGHTS[FIREARM_LOOT_WEIGHTS.length - 1][0];
+}
+
 /** Arma al azar para un regalo, con las mismas proporciones que el botín suelto. @param {() => number} rng */
 function pickGunType(rng) {
   let r = rng() * 0.6;
-  for (const [type, w] of [['pistol', 0.1], ['revolver', 0.08], ['shotgun', 0.09], ['smg', 0.09], ['assault_rifle', 0.09], ['rifle', 0.07], ['sniper', 0.02]]) {
+  for (const [type, w] of FIREARM_LOOT_WEIGHTS) {
     r -= w;
     if (r < 0) return type;
   }
@@ -234,13 +255,7 @@ export const lootMethods = {
       if (r < extras + ARMOR_LOOT_SHARE + SHIELD_LOOT_SHARE) return 'shield';
       const used = extras + ARMOR_LOOT_SHARE + SHIELD_LOOT_SHARE;
       r = (r - used) / (1 - used);
-      if (r < 0.1) return 'pistol';
-      if (r < 0.18) return 'revolver';
-      if (r < 0.27) return 'shotgun';
-      if (r < 0.36) return 'smg';
-      if (r < 0.44) return 'assault_rifle';
-      if (r < 0.51) return 'rifle';
-      if (r < 0.54) return 'sniper';
+      if (r < 0.54) return firearmAt(r);
       if (r < 0.6) return pick(HEAVY_WEAPON_IDS);
       if (r < 0.72) return THROWABLE_WEAPON_ID;
       if (r < 0.74) return 'melee';
@@ -591,6 +606,7 @@ export const lootMethods = {
   handleDropWeapon(socketId) {
     const p = this.players.get(socketId);
     if (!p || !p.alive || p.state !== PLAYER_STATE.GROUND) return null;
+    if (this.teamMatch?.kind === 'gungame') return null; // Carrera de armas: el arma es la de tu nivel
     return this.dropWeaponSlot(p, p.equipped);
   },
 

@@ -32,8 +32,14 @@ export const CARRY_CLASS = Object.freeze({
   hmg_m2: 'hmg',
   rocket_launcher: 'launcher',
   javelin: 'launcher',
-  mortar_60mm: 'tube',
-  tatuco: 'tube',
+  // Armas nuevas (diciembre de 2026)
+  sawed_off: 'shotgun',
+  burst_pistol: 'handgun',
+  rapid_pistol: 'handgun',
+  burst_rifle: 'rifle',
+  battle_rifle: 'rifle',
+  drum_shotgun: 'shotgun',
+  heavy_sniper: 'sniper',
   fists: 'melee',
   throwable: 'throwable'
 });
@@ -227,11 +233,12 @@ export const CARRY_DRAW_DIP = Object.freeze({ down: 0.95, y: -0.16, z: -0.06 });
 /**
  * Qué postura toca según el estado. Entradas: { cls, state, moveMode, node, speed, ads, firing, reloading, sliding,
  * oneShot, deployed, dead, seated, driving, swimming, airborne, heal, drone, emote }.
- * - 'stowed': arma guardada (nadando, en el aire con paracaídas o en caída libre, conduciendo): no se dibuja.
+ * - 'stowed': arma guardada (nadando, en el aire con paracaídas o en caída libre, conduciendo, saltando un obstáculo):
+ *   no se dibuja en la mano.
  * - 'clip': manda el clip (muerto, golpe o lanzamiento en curso, arma emplazada, curándose, mando del dron, bailando).
  * @param {{ cls: string, state?: string, moveMode?: string, speed?: number, ads?: boolean, firing?: boolean,
  *   reloading?: boolean, sliding?: boolean, oneShot?: boolean, deployed?: boolean, dead?: boolean, seated?: boolean,
- *   driving?: boolean, swimming?: boolean, airborne?: boolean, busy?: boolean, crouching?: boolean }} s
+ *   driving?: boolean, swimming?: boolean, airborne?: boolean, busy?: boolean, crouching?: boolean, coverLow?: boolean }} s
  * @returns {string}
  */
 export function selectCarryPose(s) {
@@ -244,8 +251,16 @@ export function selectCarryPose(s) {
   if (s.cls === 'hmg') return prone ? 'clip' : 'ready';
   if (prone) return m === 'prone_crawl' && speed > 0.1 ? 'crawl' : 'prone';
   if (s.seated) return s.ads || s.firing ? 'aim' : 'ready';
+  // Cubierto tras un obstáculo bajo sin asomarse: los brazos son del clip anim_cubrirse_bajo; al apuntar, disparar o
+  // recargar vuelve la guardia
+  if (s.coverLow && !s.ads && !s.firing && !s.reloading) return 'clip';
+  // Cubierto tras un obstáculo bajo sin asomarse: los brazos son del clip anim_cubrirse_bajo (el arma, pegada al cuerpo);
+  // al apuntar, disparar o recargar vuelve la guardia
+  if (s.coverLow && !s.ads && !s.firing && !s.reloading) return 'clip';
   if (s.sliding || m === 'slide') return 'slide';
-  if (m === 'jump' || m === 'fall' || m === 'vault' || m === 'vault_climb' || m === 'vault_hood' || m === 'vault_window') return 'jump';
+  // Saltando un obstáculo las manos van al borde (el clip de Meshy o tpVault.js): el arma, a la espalda
+  if (m === 'vault' || m === 'vault_climb' || m === 'vault_hood' || m === 'vault_window') return 'stowed';
+  if (m === 'jump' || m === 'fall') return 'jump';
   if (m === 'sprint' && speed > 3.2 && !s.ads) return 'sprint';
   if (s.reloading) return 'reload';
   if (s.ads || s.firing) return 'aim';

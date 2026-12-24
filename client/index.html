@@ -12,6 +12,10 @@
   <link rel="apple-touch-icon" href="/assets/ui/icon-180.png" />
   <link rel="icon" type="image/png" href="/assets/ui/icon-180.png" />
   <link rel="manifest" href="/manifest.json" />
+  <!-- La portada se pide antes que las hojas de estilo, para que no se vea oscura mientras baja -->
+  <link rel="preload" as="image" href="/assets/ui/splash.jpg" media="(min-aspect-ratio: 3/2)" />
+  <link rel="preload" as="image" href="/assets/ui/splash_43.jpg" media="(min-aspect-ratio: 4/5) and (max-aspect-ratio: 3/2)" />
+  <link rel="preload" as="image" href="/assets/ui/splash_movil.jpg" media="(max-aspect-ratio: 4/5)" />
   <link rel="stylesheet" href="./style.css" />
   <link rel="stylesheet" href="./hud.css" />
   <link rel="stylesheet" href="./menus.css" />
@@ -42,6 +46,12 @@
       color: #f8fafc; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
       transition: opacity 0.6s ease;
     }
+    /* Pantallas menos anchas: portadas compuestas a esa forma, para que no se recorten las columnas de los extremos */
+    /* portada-mini: generado por tools/lib/portadaMini.mjs */
+    #loading-screen { background-image: url('/assets/ui/splash.jpg'), url('data:image/webp;base64,UklGRhYCAABXRUJQVlA4IAoCAACwCwCdASpAACQAPsFQokunpKMhqrv8APAYCWgAnTKvTffARMd6LP/SfwJl2ftb9oOeneJ+ZgfX1sJ8ffnrstb41/UisaHNJYvJR8qyTv0b4efYoO8fiNtQBxs6FnF5jd+l4cAlCSgA/vYTzXW7xtERw5juT/j+9Uy0W9pMkJdL+IfHUyuJGCQubJLDlJlmyhQZu/Nxgw45AjaDtIrWQVb+35A/9twAb2IIeE8+2cqB3XB6kQUblRd9BvcBiZbqF9JhyY2M3jFv0SKVBd2Cge/uGxyAh9OxT7gPtxQZEoa0tY3VZAx2EOxZWL03FhiSRo3PZ5P5y6ilc10LzCWr+ZxhXnanhOAjyXi8jYFiLB19uQ9OlMu3avu5y1TJEKGEosJHqAkUdasHDDrTTOvMNTwZqYrGRneHBvzQKZOA0ZkQ4Ll/uA41iUm3/GlVKuj7Ct/3tfI47zJcwls7QRUsJEB6vwJb5ewO5jfitrpX1fiKGIR0agcHCqEYWchCATK0e9jv6fV0umI7gLxlU8i2dhl38tGrb6y/RSbRXGxbrRlKGojQ+qKcxVJzl6GcJ/bImyJo1yZVoWNY0vbDbej7Y5SvrmZr7MOMrV92uK+S/FV1o2eFrcYK4AzH8zN5AEnFSnvzoOwxTRIBbw0hQL5EAh1PUjAVKqXznhDWEXhT7NdTKO4Uha0J318AAAA='); }
+    @media (max-aspect-ratio: 3/2) { #loading-screen { background-image: url('/assets/ui/splash_43.jpg'), url('data:image/webp;base64,UklGRpgCAABXRUJQVlA4IIwCAADQDQCdASpAADAAPsFQpUunpKOhrVzJIPAYCWoArDlBVj5t/cOR+0F/SpObGO2TrGIFpHNafhOyHZ342vXCDPPLiGcY61+x0jHCvfVdts0d+fBwcetZgasg9+QRhQHrhWVAPlo7sVuAg9RvPI5dupsyw+FoFyVp0AD++6p0C36buurvsH9ABua63VTKCZYOIRaz+HHZCvzJCcCbYt6lrBLdWHrTglZZHkH4DbS9YgMwJQcSbtAYy1GE5ERU+bgu+QDRy9ODInoJAcF0M5IKe5ceukmsAZs01Dx5McUarWsYs34LtLVCuqGYD0B0GPP/lqSHZSTVy00DVV8rSrsKNfxJLEvQhwgRkpNVpr/XlNsjhZu47HeDWmqutv5x/7cOxoRoK5Kjrxu9x9+wbXktUFp2D8ZL1txpnZsjXzIcz5L/pw5Osm3Bukgaw2AXwq0fnY7QfJ+fZwQdDKla6d52wF0y0E415grzybNdfg7xBVsMLqEKsHK4nfbujtqDrOJDuw6Sk6Z7eOE5nWCLUYkh7qjflg+t0hYp/eTmSjsaNmtAVJlqUOdNfFa2m4XK/ermEOh3jh+yifjsfE09nGd4DjedLf+BsyvT3lBNFSNmr11MOxdzT62gdWPn/xOMVf3PQfgzse5eNpkMRyhqf+25aCGVFkM7J49GBmxXbDS91OP7334LYHIqaAnV29CupHQfoyB+qE/4zEgdfm+GMTsMwLE+gqA1RnY0am71vU4A3QXWRX3G/tYwF1w8xseORUT5UIm+Ed5duvsFp/9Yqzyh2cVQEdWYVYXTFs0VYMq0PPcjjx5rDvNtdB/6kwGGEQCMNhj1PK9adxEkDgWF3HKnhiaK7qRKKTsQc/V6xAAA'); } }
+    @media (max-aspect-ratio: 4/5) { #loading-screen { background-image: url('/assets/ui/splash_movil.jpg'), url('data:image/webp;base64,UklGRu4BAABXRUJQVlA4IOIBAADwCwCdASokAEAAPsFUokunpKMhqBquMPAYCWQAtkfxBrHKHitBIdlGNhhr5Syces3UgZ0dWfQt2hwlmpCt/FZjUr5debUlW3KomaOSNeTf+5ooWVZC1U1f38S1LRUI0b2Wdr0HezwmAAD++d3v4+h/XrvyLRj14XE4CjHBEUumyUZ6L3e+bLlG6Ueb14pUiqVVdHsz+7FzNcgBCUmEiYTrM4F929EKz0QBTYFOs7YgGUUJxwYhVituqDkOzIgtAOlpq57MBqlPJjPP/Ljs+IeZrM3VsdsRLyI6onaQC4Uw/o+r6D3lfC9H9w3hVkvrInOECZR/zvt7NsFoy4SbONHs8qE8CrlJtT8bHmtE+cukPPz/2D9pQDraoVZmvacnbPYAehNDQ++KaUjzvwlCMrcyJ3Y6AF7rCxaWcjP03CV5ZN8VhgE0O8elEFicwYDvkFmodSS4Hmws8Yf73S1WX5PO13R+M3/bZItGbY9Mpw36YtAncqxRqDmkhUHPNb+l8MHTUqV46SWaNP5FCvkqTkm0n3Dy4nIGxP5lFFgkmm3oL7ih778pqnyAG9CleBQyJK1cQ4bpqwK1L0965r8Rv8FQH+A2izXtU/cs3Rim3yhcmXvUXgmD7R3ltgeAfWVz13wAAA=='); } }
+    /* fin portada-mini */
     #loading-screen.done { opacity: 0; pointer-events: none; }
     /* Viñeta: oscurece bordes, arriba (logo) y abajo (barra) sin tapar a los personajes */
     #loading-screen::before {
@@ -163,6 +173,7 @@
   <div id="game-container"></div>
 
   <!-- Efecto de daño / curación / tormenta -->
+  <div id="low-health-vignette"></div>
   <div id="damage-flash"></div>
   <div id="storm-vignette"></div>
 
@@ -269,6 +280,7 @@
       <button id="btn-start-practice" type="button" title="Partida libre de práctica"></button>
       <button id="btn-start-teams" type="button" title="Partida por equipos"></button>
       <button id="btn-start-resurgence" type="button" title="Partida de Resurgimiento"></button>
+      <button id="btn-start-gungame" type="button" title="Partida de Carrera de armas"></button>
     </div>
 
     <!-- ===== Paneles ===== -->
@@ -300,6 +312,15 @@
               <span class="lb-mode-tag">Escuadras · reaparición</span>
               <span class="lb-mode-title">RESURGIMIENTO</span>
               <span class="lb-mode-sub">Reaparece hasta que acabe el tiempo. Gana la escuadra con más bajas.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+          <button class="lb-mode" type="button" data-mode="gungame">
+            <span class="lb-mode-art" data-art="gungame"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 30h22l4-6h10v6h-6l-2 4H17l-2 8H8l2-8H6z"/><path d="M10 14h8M22 14h8M34 14h8"/><path d="M38 10l4 4-4 4"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">Todos contra todos · reaparición</span>
+              <span class="lb-mode-title">CARRERA DE ARMAS</span>
+              <span class="lb-mode-sub">Cada baja te da el arma siguiente. Gana la primera baja con el machete.</span>
               <span class="lb-mode-state"></span>
             </span>
           </button>
@@ -388,6 +409,14 @@
       </div>
     </div>
 
+    <div id="lb-drawer-gungame" class="lb-drawer hidden" role="dialog" aria-label="Modo Carrera de armas">
+      <div class="lb-drawer-box tm-box">
+        <div class="lb-drawer-head"><h2>Carrera de armas</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <!-- Lo arma client/js/ui/teamLobby.js (modo 'gungame'): escenario y opciones, sin bandos -->
+        <div id="gg-root"></div>
+      </div>
+    </div>
+
     <div id="lb-drawer-controls" class="lb-drawer hidden" role="dialog" aria-label="Controles">
       <div class="lb-drawer-box">
         <div class="lb-drawer-head"><h2>Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
@@ -395,24 +424,28 @@
           <div><kbd data-keys="move">WASD</kbd> Moverse</div>
           <div><kbd data-keys="forward+jump">W+Espacio</kbd> Parkour / Saltar</div>
           <div><kbd data-keys="interact">E</kbd> Recoger · Puertas · Subir/bajar de vehículos · Revivir (mantén, en Equipos)</div>
-          <div><kbd data-keys="seat">B</kbd> Cambiar de asiento (en un vehículo)</div>
+          <div><kbd data-keys="seat">O</kbd> Cambiar de asiento (en un vehículo)</div>
           <div><kbd data-keys="sprint">Shift</kbd> Sprint</div>
           <div><kbd data-keys="crouch">C</kbd> Sigilo Arbusto</div>
           <div><kbd data-keys="prone">X</kbd> Cuerpo a tierra</div>
           <div><kbd data-keys="sprint+forward+crouch">Shift+W+C</kbd> Derrape</div>
           <div><kbd>Clic Izq</kbd> Disparar</div>
           <div><kbd>Clic Der</kbd> Mira / Zoom</div>
-          <div><kbd>1</kbd> Machete · <kbd>2</kbd> Una mano · <kbd>3</kbd> Dos manos / pesada</div>
-          <div><kbd>4</kbd> Explosivos (otra vez: el siguiente tipo)</div>
+          <div><kbd>Rueda (clic)</kbd> 3ra persona: apuntar por la mira o con zoom de cámara</div>
+          <div><kbd data-keys="ping">T</kbd> Marcar (dos veces seguidas: enemigo)</div>
+          <div><kbd data-keys="sight">Alt</kbd> Cambiar mira</div>
+          <div><kbd>1</kbd> Machete · <kbd>2</kbd> Secundaria · <kbd>3</kbd> y <kbd>4</kbd> Principales</div>
+          <div><kbd>5</kbd> Explosivos (otra vez: el siguiente tipo)</div>
           <div><kbd data-keys="reload">R</kbd> Recargar</div>
           <div><kbd data-keys="dropWeapon">Y</kbd> Soltar arma</div>
           <div><kbd data-keys="medkit">H</kbd> Botiquín (2s)</div>
           <div><kbd data-keys="bandage">Q</kbd> Venda (2s)</div>
           <div><kbd data-keys="grenade">G</kbd> Granada (mantén para cocinar)</div>
           <div><kbd data-keys="camera">V</kbd> Cámara 1ra/3ra</div>
+          <div><kbd data-keys="shoulder">B</kbd> Cambiar de hombro (3ra persona)</div>
           <div><kbd data-keys="mute">M</kbd> Silenciar</div>
           <div><kbd>Tab</kbd> Tabla de la partida (mantén)</div>
-          <div><kbd>B</kbd> Elegir arma (solo práctica)</div>
+          <div><kbd>P</kbd> Elegir arma (solo práctica)</div>
         </div>
       </div>
     </div>
@@ -488,7 +521,10 @@
       <span class="ch-line ch-left"></span>
       <span class="ch-dot"></span>
       <div id="hitmarker" class="hitmarker hidden"></div>
+      <div id="ammo-prompt" class="ammo-prompt hidden"></div>
     </div>
+    <!-- Tercera persona: la bala chocaría antes de la cruz (player/tpAim.js); se pone donde chocaría -->
+    <div id="aim-block" class="aim-block hidden" aria-hidden="true"></div>
 
     <div id="floating-dmg-layer" class="floating-dmg-layer"></div>
 
@@ -523,8 +559,6 @@
       <div id="stealth-badge" class="stealth-badge hidden">
         OCULTO EN ARBUSTO · SIGILO
       </div>
-      <!-- Cobertura (shared/physics/cover.js): la tecla cuando hay un obstáculo o una pared al lado; cubierto, cómo asomarse -->
-      <div id="cover-prompt" class="cover-prompt hidden">[ALT] CUBRIRSE</div>
       <div id="drown-warning" class="drown-warning hidden">¡TE ESTÁS AHOGANDO! SUELTA C Y SACA LA CABEZA</div>
       <div class="hp-panel">
         <div id="breath-bar" class="breath-bar-bg hidden">
@@ -555,7 +589,7 @@
         <div class="consumables-row">
           <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)"><kbd data-keys="medkit">H</kbd> Botiquín <strong id="medkit-count">0</strong></span>
           <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)"><kbd data-keys="bandage">Q</kbd> Venda <strong id="bandage-count">1</strong></span>
-          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 4 para elegir · mantén G o el clic para cocinar y suelta para lanzar)"><kbd data-keys="grenade">G</kbd> Bomba <strong id="grenade-count">0</strong></span>
+          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 5 para elegir · mantén G o el clic para cocinar y suelta para lanzar)"><kbd data-keys="grenade">G</kbd> Bomba <strong id="grenade-count">0</strong></span>
         </div>
       </div>
     </div>
@@ -585,22 +619,26 @@
         </div>
       </div>
 
-      <!-- Ranuras del personaje (shared/weaponGroups.js): un arma de cada grupo y las bombas -->
+      <!-- Ranuras del personaje (shared/weaponGroups.js): machete, secundaria, dos principales y las bombas -->
       <div class="weapon-slots">
         <div id="slot-fists" class="w-slot active">
           <span class="slot-key">1</span>
           <span class="slot-name">Machete</span>
         </div>
-        <div id="slot-one-hand" class="w-slot locked" title="Una mano: pistola o revólver">
+        <div id="slot-one-hand" class="w-slot locked" title="Secundaria (una mano): pistola o revólver">
           <span class="slot-key">2</span>
-          <span class="slot-name">1 mano</span>
+          <span class="slot-name">Secundaria</span>
         </div>
-        <div id="slot-two-hand" class="w-slot locked" title="Dos manos / pesada: escopeta, subfusil, fusiles, francotirador y pesadas">
+        <div id="slot-two-hand" class="w-slot locked" title="Principal 1 (dos manos / pesada)">
           <span class="slot-key">3</span>
-          <span class="slot-name">2 manos</span>
+          <span class="slot-name">Principal</span>
+        </div>
+        <div id="slot-two-hand-b" class="w-slot locked" title="Principal 2 (dos manos / pesada)">
+          <span class="slot-key">4</span>
+          <span class="slot-name">Principal</span>
         </div>
         <div id="slot-throwable" class="w-slot locked" title="Bombas">
-          <span class="slot-key">4</span>
+          <span class="slot-key">5</span>
           <span class="slot-name">Bombas</span>
         </div>
       </div>

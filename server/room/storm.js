@@ -66,7 +66,8 @@ export const stormMethods = {
   },
 
   updateStorm(dt) {
-    if (this.practice) return; // partida libre: la zona no se cierra ni daña
+    // Partida libre: la zona no se cierra ni daña (en el campo de pruebas, salvo con `tormenta on`)
+    if (this.practice && !this.testFieldStorm) return;
     // El reloj de la zona no corre hasta que todos han aterrizado (como en modo Equipos): entre el vuelo y la caída se
     // gastaba casi toda la primera espera. Una vez abajo, volver a abrir el paracaídas no la frena
     if (!this.storm.dropDone) {

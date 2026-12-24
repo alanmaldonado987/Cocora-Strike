@@ -69,10 +69,10 @@ export function createSmokeFx() {
       // Hilo de la punta encendida
       if (lit && ember) {
         trailAcc += dt;
-        while (trailAcc > 0.11) {
-          trailAcc -= 0.11;
+        while (trailAcc > 0.07) {
+          trailAcc -= 0.07;
           _v.set((Math.random() - 0.5) * 0.04, 0.22 + Math.random() * 0.1, (Math.random() - 0.5) * 0.04);
-          emit(ember, _v, 1.8, 0.025, 0.2, 0.32);
+          emit(ember, _v, 1.6, 0.03, 0.2, 0.5);
         }
       }
       // Bocanada: sale de la boca hacia `dir` (adelante y arriba), más grande
@@ -84,7 +84,7 @@ export function createSmokeFx() {
           _v.x += (Math.random() - 0.5) * 0.14;
           _v.y += Math.random() * 0.12;
           _v.z += (Math.random() - 0.5) * 0.14;
-          emit(mouth, _v, 2.6, 0.06, 0.5 + Math.random() * 0.3, 0.55 * exhale);
+          emit(mouth, _v, 2.2, 0.05, 0.36 + Math.random() * 0.22, 0.3 * exhale);
         }
       }
       alive = 0;

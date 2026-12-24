@@ -141,6 +141,7 @@ use crate::vehiculo::{Asiento, Caja, Circulo, RuedaTipo, TipoVehiculo, Turbo, Vu
 `
   ];
   for (const k of [
+    'FLAT_TEST_MAP_SEED',
     'SIM_DT',
     'PLAYER_RADIUS',
     'PLAYER_HEIGHT',

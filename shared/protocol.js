@@ -44,7 +44,7 @@ export const C2S = Object.freeze({
   KICK_PLAYER: 'kick_player',
   TRANSFER_HOST: 'transfer_host',
   PRACTICE_DUMMIES_HERE: 'practice_dummies_here',
-  /** Marca (shared/pings.js): { kind: 'enemy'|'loot'|'vehicle'|'go', x, y, z, label?, targetId? } */
+  /** Marca (shared/pings.js): { kind: 'go'|'enemy'|'clear', x, y, z }: punto fijo, una por jugador */
   PLAYER_PING: 'player_ping',
   /** Práctica: consola de comandos → aparece un vehículo (type de VEHICLE_TYPES) delante del jugador */
   DEV_SPAWN_VEHICLE: 'dev_spawn_vehicle',
@@ -55,14 +55,14 @@ export const C2S = Object.freeze({
   VEHICLE_EXIT: 'vehicle_exit',
   VEHICLE_SEAT: 'vehicle_seat',
   VEHICLE_FLIP: 'vehicle_flip',
-  // Arma del puesto del vehículo que maneja (shared/vehicleWeapons.js): { w: 0 clic izquierdo | 1 derecho, dir, viewTime }
-  VEHICLE_FIRE: 'vehicle_fire',
   // Modo Equipos
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',
   SET_TEAM_CONFIG: 'set_team_config',
   // Modo Resurgimiento (shared/resurgenceMode.js): opciones del anfitrión
   SET_RESURGENCE_CONFIG: 'set_resurgence_config',
+  // Modo Carrera de armas (shared/gunGameMode.js): opciones del anfitrión
+  SET_GUN_GAME_CONFIG: 'set_gun_game_config',
   TEAM_REVIVE: 'team_revive',
   // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
   // disparo del Halcón { weapon, dir }
@@ -75,7 +75,12 @@ export const C2S = Object.freeze({
   PLAYER_INTERACT_ATTRACTION: 'player_interact_attraction',
   /** Agarrar un racimo de un árbol con fruta del Gran Malecón (shared/fruitTrees.js): { treeId } */
   PICK_FRUIT: 'pick_fruit',
-  SET_TIME_OF_DAY: 'set_time_of_day'
+  SET_TIME_OF_DAY: 'set_time_of_day',
+  /**
+   * Campo de pruebas (server/room/testField.js), solo el anfitrión: { cmd: uno de shared/testField.js, args: string[],
+   * at?: {x, y, z} punto al que apunta }
+   */
+  TEST_FIELD_CMD: 'test_field_cmd'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -120,6 +125,8 @@ export const S2C = Object.freeze({
   FRUIT_STATE: 'fruit_state',
   TIME_OF_DAY_CHANGED: 'time_of_day_changed',
   SHOT_FIRED: 'shot_fired',
+  /** Una bala que voló más de un tick cayó en otro sitio del que anunció SHOT_FIRED: { shooterId, weapon, origin, point, hitPlayer } */
+  BULLET_IMPACT: 'bullet_impact',
   PLAYER_DAMAGED: 'player_damaged',
   PLAYER_ELIMINATED: 'player_eliminated',
   WILDLIFE_HIT: 'wildlife_hit',
@@ -157,7 +164,18 @@ export const S2C = Object.freeze({
   // Modo Resurgimiento: marcador/reloj/reapariciones pendientes y un jugador que vuelve a la partida
   RESURGENCE_STATE: 'resurgence_state',
   RESURGENCE_RESPAWN: 'resurgence_respawn',
-  TEAM_DOWNED: 'team_downed'
+  // Modo Carrera de armas: orden, niveles, muertes y reloj; alguien subió de nivel { playerId, level, weapon, total, loadout? }
+  // (la reaparición es la de Resurgimiento)
+  GUN_GAME_STATE: 'gun_game_state',
+  GUN_GAME_LEVEL: 'gun_game_level',
+  TEAM_DOWNED: 'team_downed',
+  // Campo de pruebas (server/room/testField.js)
+  /** Respuesta a un comando: { text, ok } (se escribe en la consola). */
+  TEST_FIELD_REPLY: 'test_field_reply',
+  /** Reapareció en la base: { x, y, z, yaw, hp, maxHp, armor, shield, medkits, bandages, equipped, weapons, reserveAmmo, throwables } */
+  TEST_FIELD_RESPAWN: 'test_field_respawn',
+  /** Se retiraron cosas: { vehicles?: id[], loot?: id[] } */
+  TEST_FIELD_CLEARED: 'test_field_cleared'
 });
 
 /**

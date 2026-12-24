@@ -18,7 +18,8 @@ import { dcos, dsin } from './detMath.js';
  * Daño por zona (la cabeza usa el `headshotMult` de cada arma). Un tiro que entra por un brazo y sigue hacia el pecho o la
  * cabeza cuenta como el pecho o la cabeza: el arma en la mano no hace de escudo.
  */
-export const ZONE_DAMAGE = Object.freeze({ head: 1, chest: 1, stomach: 1.1, arm: 0.9, leg: 0.75 });
+// (docs/DISENO_BALISTICA_Y_ARMAS.md 2.2 A: el abdomen ya no pega más que el pecho; brazos y piernas, menos)
+export const ZONE_DAMAGE = Object.freeze({ head: 1, chest: 1, stomach: 0.92, arm: 0.68, leg: 0.72 });
 
 /** @param {HitZone} zone @param {{ headshotMult?: number }} spec */
 export function zoneDamageMult(zone, spec) {

@@ -13,7 +13,7 @@ import { createWeaponVariantMesh, createMountedOptic } from '../player/weaponVar
 import { measureWeapon } from '../player/weaponAnchors.js';
 import { withTempBoundsTrees } from './raycastAccel.js';
 import { setIronSightsFolded } from '../player/ironSights.js';
-import { opticSeat, seatBase, createOpticMount } from '../player/opticMount.js';
+import { opticSeat, seatBase, createOpticMount, scaleOpticForWeapon } from '../player/opticMount.js';
 import { createSuppressorModel, measureBoreFront } from '../player/suppressorModel.js';
 import { DEFAULT_WEAPON_SKINS, getWeaponVariant, WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { _yAxis } from './common.js';
@@ -70,7 +70,7 @@ const LOOT_MODEL = { medkit: 'medkit', bandage: 'bandage', ammo: 'ammo_box', cra
 const LOOT_MODEL_SCALE = { drone_atlas: 0.75, drone_halcon: 0.09 };
 
 // Haz de luz vertical sobre las armas pesadas y los explosivos, para encontrarlos de lejos (recursos compartidos)
-const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco', 'throwable', 'crate', 'drone_atlas', 'drone_halcon']);
+const SPECIAL_LOOT = new Set(['lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'throwable', 'crate', 'drone_atlas', 'drone_halcon']);
 const BEAM_HEIGHT = 9;
 let _beamGeo = null;
 const _beamMats = new Map();
@@ -148,7 +148,7 @@ export function mountLootAttachments(model, slot, modelKey, item) {
   const k = 1 / (model.getWorldScale(_lootScale).x || 1);
   const spec = item.sight ? SIGHTS[item.sight] : null;
   // El francotirador trae su óptica de fábrica: la nocturna solo se nombra
-  if (spec && slot !== 'sniper') {
+  if (spec && slot !== 'sniper' && slot !== 'heavy_sniper') {
     // Con árboles de cajas temporales (raycastAccel.js): con rayos contra cada triángulo, las armas con mira del suelo
     // congelaban 3-5 s el principio de la partida en la Iris Xe (medido, tarea 14b)
     if (!_lootAnchors.has(modelKey)) _lootAnchors.set(modelKey, withTempBoundsTrees(model, () => measureWeapon(model, slot)));
@@ -159,6 +159,7 @@ export function mountLootAttachments(model, slot, modelKey, item) {
         if (o.userData?.isReticle) o.visible = false;
       });
       obj.scale.setScalar(k);
+      scaleOpticForWeapon(obj, slot, spec.id); // del mismo tamaño que en mano (opticMount.OPTIC_SCALE)
       // Asiento como en mano (opticMount.js, tarea 7): la M249 sobre el riel de su asa y el AK-47 y la escopeta con su
       // montura, sin hundirse ni flotar sobre el lomo real del arma; el resto, en el riel medido como siempre
       // (los asientos van por variante de nuestro modelo: sin variante, la de la ranura; nunca los de los packs)
@@ -537,7 +538,14 @@ export const lootMethods = {
       'smg',
       'assault_rifle',
       'rifle',
-      'sniper'
+      'sniper',
+      'sawed_off',
+      'burst_pistol',
+      'rapid_pistol',
+      'burst_rifle',
+      'battle_rifle',
+      'drum_shotgun',
+      'heavy_sniper'
     ]);
 
     for (const item of items) {
@@ -829,6 +837,36 @@ export const lootMethods = {
       out.id = bestDoor.id;
       out.promptText = bestDoor.isOpen ? `${interactTag} CERRAR PUERTA` : `${interactTag} ABRIR PUERTA`;
       return out;
+    }
+
+    // Campo de pruebas (world/testField.js): ascensor y consolas de cada piso, mirándolas de cerca
+    if (this.testFieldTerminals) {
+      let best = null;
+      let bestScore = Infinity;
+      for (const t of this.testFieldTerminals) {
+        const horiz = Math.hypot(t.x - px, t.z - pz);
+        if (horiz > 2.6 || Math.abs(t.y - py) > 2.0) continue;
+        const vx = t.x - px;
+        const vy = t.y + 1.0 - eyeY;
+        const vz = t.z - pz;
+        const dot = (vx * lookDirX + vy * lookDirY + vz * lookDirZ) / (Math.hypot(vx, vy, vz) || 0.001);
+        if (horiz > 1.4 && dot < 0.4) continue;
+        const score = horiz - Math.max(0, dot) * 1.5;
+        if (score < bestScore) {
+          bestScore = score;
+          best = t;
+        }
+      }
+      if (best) {
+        out.kind = 'terminal';
+        out.id = best.id;
+        out.promptText = best.kind === 'elevator'
+          ? `${interactTag} USAR EL ASCENSOR`
+          : best.kind === 'garage'
+          ? `${interactTag} GARAJE · ELEGIR VEHÍCULO`
+          : `${interactTag} CONSOLA · ${best.zoneName.toUpperCase()}`;
+        return out;
+      }
     }
 
     // Vehículo al lado (client/js/world/vehicles.js): subir o, si está volcado, enderezarlo manteniendo la tecla

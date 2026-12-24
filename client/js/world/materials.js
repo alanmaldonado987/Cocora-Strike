@@ -5,9 +5,20 @@
 import * as THREE from 'three';
 import { MODEL_TEX } from '/Modelos%203D/cocoraModels.js';
 import { getSharedToonGradient } from '../player/avatar.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
+import {
+  getCocoraMossyStoneWallPbr,
+  getCocoraMossyWoodPbr
+} from './cocoraVisuals.js';
 import { createAllInstancedPrototypes } from './foliage.js';
 import { GroundCover, getGroundCoverTextures } from './groundCover.js';
-import { createRiverFlowTexture, createRiverNormalTexture, createFoamShaderMaterial } from './water.js';
+import {
+  createRiverBumpRoughTexture,
+  createOpenWaterTexture,
+  createRiverFlowTexture,
+  createRiverNormalTexture,
+  createFoamShaderMaterial
+} from './water.js';
 
 export function createCelToonMaterial(options = {}, rimStrength = 0.58) {
   const mat = new THREE.MeshToonMaterial({
@@ -56,6 +67,8 @@ export function mergeOrganicParts(parts) {
   const positions = [];
   const normals = [];
   const colors = [];
+  const uvs = [];
+  const partColors = [];
   const tmpColor = new THREE.Color();
   const mat4 = new THREE.Matrix4();
   const euler = new THREE.Euler();
@@ -64,6 +77,10 @@ export function mergeOrganicParts(parts) {
   const scaleVec = new THREE.Vector3();
   const normMat = new THREE.Matrix3();
   const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let maxR = 0.01;
 
   for (const p of parts) {
     const baseGeo = p.geo;
@@ -84,25 +101,50 @@ export function mergeOrganicParts(parts) {
     for (let i = 0; i < pAttr.count; i++) {
       v.fromBufferAttribute(pAttr, i).applyMatrix4(mat4);
       positions.push(v.x, v.y, v.z);
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+      const r = Math.hypot(v.x, v.z);
+      if (r > maxR) maxR = r;
 
-      v.fromBufferAttribute(nAttr, i).applyMatrix3(normMat).normalize();
-      normals.push(v.x, v.y, v.z);
+      n.fromBufferAttribute(nAttr, i).applyMatrix3(normMat).normalize();
+      normals.push(n.x, n.y, n.z);
 
-      const shade = 0.90 + Math.max(0, v.y) * 0.012;
-      colors.push(
-        Math.min(1, tmpColor.r * shade),
-        Math.min(1, tmpColor.g * shade),
-        Math.min(1, tmpColor.b * shade)
-      );
+      const ax = Math.abs(n.x);
+      const ay = Math.abs(n.y);
+      const az = Math.abs(n.z);
+      if (ay >= ax && ay >= az) uvs.push(v.x * 0.52, v.z * 0.52);
+      else if (ax >= az) uvs.push(v.z * 0.52, v.y * 0.52);
+      else uvs.push(v.x * 0.52, v.y * 0.52);
+
+      partColors.push(tmpColor.r, tmpColor.g, tmpColor.b);
     }
 
     if (nonIdx !== baseGeo) nonIdx.dispose();
     baseGeo.dispose();
   }
 
+  // Gradiente vertical y radial de luz ("chunky stylized"): oclusión suave en la base e iluminación cálida en la copa
+  const spanY = Math.max(0.25, maxY - minY);
+  const vCount = positions.length / 3;
+  for (let i = 0; i < vCount; i++) {
+    const px = positions[i * 3];
+    const py = positions[i * 3 + 1];
+    const pz = positions[i * 3 + 2];
+    const ny = normals[i * 3 + 1];
+    const hT = Math.max(0, Math.min(1, (py - minY) / spanY));
+    const rT = Math.min(1, Math.hypot(px, pz) / maxR);
+    const shade = 0.72 + hT * 0.34 + Math.max(0, ny) * 0.08 + rT * 0.05;
+    colors.push(
+      Math.min(1, partColors[i * 3] * shade),
+      Math.min(1, partColors[i * 3 + 1] * shade),
+      Math.min(1, partColors[i * 3 + 2] * shade)
+    );
+  }
+
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   merged.computeBoundingSphere();
   return merged;
@@ -110,10 +152,16 @@ export function mergeOrganicParts(parts) {
 
 // rimOutline: oscurece las superficies vistas de canto (contorno cel-shaded). Las flores lo
 // desactivan para que los pétalos conserven su color vivo.
-function createWindFoliageMaterial(windUniform, swayAmp = 0.035, side = THREE.FrontSide, rimOutline = true, map = null) {
-  // Con textura (modelos de CocoraStrikeUnity) el color sale de la textura; sin ella, de los colores por vértice
+function createWindFoliageMaterial(
+  windUniform,
+  swayAmp = 0.035,
+  side = THREE.FrontSide,
+  rimOutline = true,
+  map = null,
+  hasVertexColors = !map
+) {
   const mat = new THREE.MeshToonMaterial({
-    vertexColors: !map,
+    vertexColors: hasVertexColors,
     map,
     gradientMap: getSharedToonGradient(),
     side
@@ -183,24 +231,42 @@ export function createCardFoliageMaterial(windUniform, swayAmp, map, tintPetals)
   return mat;
 }
 
-/** Material de vegetación con viento y la textura de un modelo de Unity (palmas, árboles, matas). */
-export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map) {
-  return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map);
+/** Material de vegetación con viento, textura y gradiente vertical de luz en vértices ("chunky stylized"). */
+export function createTexturedWindFoliageMaterial(windUniform, swayAmp, map, hasVertexColors = true) {
+  return createWindFoliageMaterial(windUniform, swayAmp, THREE.FrontSide, true, map, hasVertexColors);
 }
 
 /**
- * Material sin viento con textura para modelos de Unity (rocas y troncos): toon con contorno, como el resto del
- * mundo. (Con PBR las rocas quedaban casi negras al atardecer y a contraluz.)
+ * Material sin viento con textura para modelos estáticos: en rocas (165) y troncos (46) aplica relieve PBR 512x512
+ * rugoso/musgoso con piso de luz ambiental suave para evitar siluetas negras a contraluz; el resto usa cel-toon.
  */
-export function createTexturedStaticMaterial(map) {
-  if (map) map.colorSpace = THREE.SRGBColorSpace;
+export function createTexturedStaticMaterial(map, kind = '') {
+  if (map) {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+  }
+  if (!usesCheapMaterials() && (kind === 'boulders' || kind === 'fallenLogs')) {
+    const br = kind === 'boulders' ? MODEL_TEX.rockBumpRoughness() : getCocoraMossyWoodPbr().bumpRough;
+    return new THREE.MeshStandardMaterial({
+      map: map || (kind === 'boulders' ? MODEL_TEX.rockDiffuse() : getCocoraMossyWoodPbr().map),
+      bumpMap: br,
+      bumpScale: kind === 'boulders' ? 0.16 : 0.13,
+      roughnessMap: br,
+      roughness: 0.86,
+      metalness: 0.04,
+      emissive: kind === 'boulders' ? '#172017' : '#1b150f',
+      emissiveIntensity: 0.16
+    });
+  }
   return createCelToonMaterial({ map }, 0.52);
 }
 
 export const materialMethods = {
   initSharedMaterialCache() {
     this.windUniform = { value: 0 };
-    this.waterTexture = createRiverFlowTexture();
+    this.waterTexture = createOpenWaterTexture();
+    this.riverFlowTexture = createRiverFlowTexture();
+    this.riverBumpRoughTexture = createRiverBumpRoughTexture();
     this.waterNormalTexture = createRiverNormalTexture();
     this.prototypes = createAllInstancedPrototypes();
 
@@ -208,7 +274,7 @@ export const materialMethods = {
     this.sharedGeometries = new Set(Object.values(this.prototypes));
     this.sharedMaterials = new Set();
 
-    // Materiales compartidos Cel-Shaded y material procedural de erosión/musgo para rocas instanciadas
+    // Materiales compartidos Cel-Shaded y materiales PBR 512x512 rugosos/musgosos para rocas, muros, cercas, barriles y troncos
     this.windMatTall = createWindFoliageMaterial(this.windUniform, 0.032);
     this.windMatLow = createWindFoliageMaterial(this.windUniform, 0.065);
     this.sharedInstancedMat = createCelToonMaterial({ vertexColors: true }, 0.52);
@@ -220,13 +286,46 @@ export const materialMethods = {
       bumpScale: 0.16,
       roughnessMap: rockBumpRough,
       roughness: 0.85,
-      metalness: 0.05
+      metalness: 0.05,
+      emissive: '#161e16',
+      emissiveIntensity: 0.14
     });
+    if (usesCheapMaterials()) {
+      this.stoneWallInstancedMat = this.sharedInstancedMat;
+      this.mossyWoodInstancedMat = this.sharedInstancedMat;
+    } else {
+      const stoneWallPbr = getCocoraMossyStoneWallPbr();
+      this.stoneWallInstancedMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: stoneWallPbr.map,
+        bumpMap: stoneWallPbr.bumpRough,
+        bumpScale: 0.16,
+        roughnessMap: stoneWallPbr.bumpRough,
+        roughness: 0.88,
+        metalness: 0.03,
+        emissive: '#161b15',
+        emissiveIntensity: 0.12
+      });
+      const mossyWoodPbr = getCocoraMossyWoodPbr();
+      this.mossyWoodInstancedMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: mossyWoodPbr.map,
+        bumpMap: mossyWoodPbr.bumpRough,
+        bumpScale: 0.14,
+        roughnessMap: mossyWoodPbr.bumpRough,
+        roughness: 0.86,
+        metalness: 0.04,
+        emissive: '#1a150f',
+        emissiveIntensity: 0.12
+      });
+    }
     this.foamInstancedMat = createFoamShaderMaterial(this.windUniform);
     this.sharedMaterials.add(this.windMatTall);
     this.sharedMaterials.add(this.windMatLow);
     this.sharedMaterials.add(this.sharedInstancedMat);
     this.sharedMaterials.add(this.rockInstancedMat);
+    this.sharedMaterials.add(this.stoneWallInstancedMat);
+    this.sharedMaterials.add(this.mossyWoodInstancedMat);
     this.sharedMaterials.add(this.foamInstancedMat);
 
     // Pasto denso y flores alrededor del jugador (hojas finas: se ven por ambas caras). Con sus texturas, tarjetas

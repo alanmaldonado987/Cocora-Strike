@@ -745,7 +745,11 @@ export function createAvatarAnimator(rig) {
       equipped === 'rifle' ||
       equipped === 'shotgun' ||
       equipped === 'smg' ||
-      equipped === 'sniper';
+      equipped === 'sniper' ||
+      equipped === 'burst_rifle' ||
+      equipped === 'battle_rifle' ||
+      equipped === 'drum_shotgun' ||
+      equipped === 'heavy_sniper';
     const sprintCarryW = st.recoilAmount < 0.05 ? w.sprint * (1 - w.slide) : 0;
 
     if (activeHeal) {
@@ -794,8 +798,8 @@ export function createAvatarAnimator(rig) {
       torsoGroup.worldToLocal(_ikTargetTorso);
       _ikPoleL.set(0.55, -1.0, 0.10);
       solveArmIK(leftArm.shoulder, leftArm.elbow, _ikTargetTorso, _ikPoleL, 0.28, 0.31);
-    } else if (equipped === 'pistol' || equipped === 'revolver') {
-      const handgunKick = equipped === 'revolver' ? recoilKick * 1.55 : recoilKick * 1.2;
+    } else if (equipped === 'pistol' || equipped === 'revolver' || equipped === 'sawed_off' || equipped === 'burst_pistol' || equipped === 'rapid_pistol') {
+      const handgunKick = equipped === 'revolver' || equipped === 'sawed_off' ? recoilKick * 1.55 : recoilKick * 1.2;
       rightArm.shoulder.rotation.set(
         damp(rightArm.shoulder.rotation.x, -1.42 - pitch * 0.8 + handgunKick, 18, dt),
         damp(rightArm.shoulder.rotation.y, -0.05, speed, dt),

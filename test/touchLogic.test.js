@@ -86,7 +86,7 @@ test('mirar: misma sensación en cualquier pantalla (el lado corto manda) y esca
   assert.ok(touchLookRadPerPx(0, 1) > 0, 'sin tamaño no divide por cero');
 });
 
-test('modos: a pie, vehículo, torreta, dron, espectador, avión, caída y oculto', () => {
+test('modos: a pie, vehículo, dron, espectador, avión, caída y oculto', () => {
   const base = { active: true, alive: true, state: 'ground' };
   assert.equal(resolveTouchMode({ ...base, active: false }), 'hidden');
   assert.equal(resolveTouchMode({ ...base, blocked: true }), 'hidden', 'con un menú abierto no hay controles');
@@ -100,7 +100,6 @@ test('modos: a pie, vehículo, torreta, dron, espectador, avión, caída y ocult
   assert.equal(resolveTouchMode({ ...base, state: 'parachuting' }), 'air');
   assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 0 }), 'drive');
   assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 0, flight: true }), 'heli');
-  assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 1, mountWeapons: 1 }), 'gunner');
   assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 2, seatArmed: true }), 'passengerArmed');
   assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 2 }), 'passenger');
   assert.equal(resolveTouchMode({ ...base, drone: 'atlas' }), 'droneAtlas');
@@ -109,7 +108,6 @@ test('modos: a pie, vehículo, torreta, dron, espectador, avión, caída y ocult
   assert.equal(resolveTouchMode({ ...base, alive: false, state: 'dead', spectatorFree: true }), 'spectatorFree');
   assert.equal(modeHasJoystick('foot'), true);
   assert.equal(modeHasJoystick('drive'), true);
-  assert.equal(modeHasJoystick('gunner'), false);
   assert.equal(modeHasJoystick('spectator'), false);
   assert.equal(modeHasJoystick('droneAtlas'), true);
 });
@@ -125,16 +123,13 @@ test('botones por modo: lo de cada situación y los contextuales solo cuando hay
   assert.ok(!foot.includes('atlas') && ids('foot', NEED.atlas).includes('atlas'));
   assert.ok(!foot.includes('sight') && ids('foot', NEED.aiming).includes('sight'), 'zoom de la mira solo apuntando');
   assert.ok(!foot.includes('vExit'));
+  assert.ok(!foot.includes('shoulder') && ids('foot', NEED.thirdPerson).includes('shoulder'), 'cambiar de hombro solo en tercera persona');
   const drive = ids('drive', NEED.boost | NEED.seats);
   for (const id of ['vBrake', 'vBoost', 'vExit', 'vSeat', 'pause']) assert.ok(drive.includes(id), `conducir: ${id}`);
   assert.ok(!drive.includes('fire') && !drive.includes('jump'));
   assert.ok(!ids('drive').includes('vBoost'), 'sin turbo en ese vehículo');
   const heli = ids('heli', NEED.boost);
   assert.ok(heli.includes('hUp') && heli.includes('hDown') && !heli.includes('vBrake'));
-  const gun2 = ids('gunner', NEED.mount2);
-  assert.ok(gun2.includes('fire') && gun2.includes('fire2') && !gun2.includes('ads'), 'torreta con dos armas: clic y clic derecho');
-  const gun1 = ids('gunner', NEED.mount1);
-  assert.ok(gun1.includes('ads') && !gun1.includes('fire2'), 'torreta de un arma: apuntar por detrás del arma');
   const spec = ids('spectator');
   assert.deepEqual(spec.sort(), ['chat', 'pause', 'specNext', 'specPrev', 'specView'].sort());
   assert.ok(ids('spectatorFree').includes('specUp'));
@@ -149,7 +144,7 @@ test('botones por modo: lo de cada situación y los contextuales solo cuando hay
 });
 
 test('botones → acción: la tecla asignada en Ajustes, clic izquierdo/derecho o acción de la interfaz', () => {
-  const keys = { reload: 'KeyR', jump: 'Space', interact: 'KeyF', crouch: 'KeyC', seat: 'KeyB', grenade: 'KeyG', camera: 'KeyV', sprint: 'ShiftLeft' };
+  const keys = { reload: 'KeyR', jump: 'Space', interact: 'KeyF', crouch: 'KeyC', seat: 'KeyO', grenade: 'KeyG', camera: 'KeyV', sprint: 'ShiftLeft' };
   const k = (a) => keys[a];
   assert.deepEqual(buttonAction('reload', k), { code: 'KeyR' });
   assert.deepEqual(buttonAction('interact', k), { code: 'KeyF' }, 'con E reasignada a F se simula F');
@@ -158,7 +153,6 @@ test('botones → acción: la tecla asignada en Ajustes, clic izquierdo/derecho 
   assert.deepEqual(buttonAction('hDown', k), { code: 'KeyC' });
   assert.deepEqual(buttonAction('vBoost', k), { code: 'ShiftLeft' });
   assert.deepEqual(buttonAction('fire', k), { fire: 0 });
-  assert.deepEqual(buttonAction('fire2', k), { fire: 1 });
   assert.deepEqual(buttonAction('ads', k), { ads: true });
   assert.deepEqual(buttonAction('melee', k), { code: 'Digit1' });
   assert.deepEqual(buttonAction('specNext', k), { code: 'ArrowRight' });
@@ -268,9 +262,8 @@ test('colocación: anclada a la esquina, escala con la pantalla, dentro de ella 
 test('los botones de un mismo modo no se tapan en la disposición de fábrica (móvil pequeño)', () => {
   const l = presetLayout('dosPulgares');
   const allNeed = Object.values(NEED).reduce((a, b) => a | b, 0);
-  for (const mode of ['foot', 'drive', 'heli', 'gunner', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree', 'plane', 'air', 'deployed', 'passengerArmed', 'passenger']) {
-    const need = mode === 'gunner' ? NEED.mount2 | NEED.mountAny : allNeed & ~NEED.mount1;
-    const vis = TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, need) && !resolveButton(b.id, l).hidden);
+  for (const mode of ['foot', 'drive', 'heli', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree', 'plane', 'air', 'deployed', 'passengerArmed', 'passenger']) {
+    const vis = TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, allNeed) && !resolveButton(b.id, l).hidden);
     const placed = vis.map((b) => {
       const p = placeButton(resolveButton(b.id, l), 667, 375, l.scale);
       return { id: b.id, ...p, w: b.pill ? p.d * 2.5 : p.d, h: b.pill ? p.d * 0.82 : p.d };
@@ -461,26 +454,6 @@ test('sensibilidad táctil: por mira, vertical, invertir, vehículo y restablece
   assert.equal(r.preset, 'compacto', 'restablecer la sensibilidad no toca la disposición');
   assert.deepEqual(r.buttons.fire, { s: 1.5 });
   assert.equal(r.sprintLock, false, 'ni el joystick');
-});
-
-test('vehículos con armas para el conductor o piloto: tanque, camión de misiles y Little Bird', () => {
-  const ids = (mode, need = 0) => TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, need)).map((b) => b.id);
-  // Tanque o camión: un arma (cañón o misiles) → disparar y apuntar por detrás del arma, además de conducir
-  const tank = ids('drive', NEED.mountAny | NEED.mount1 | NEED.seats);
-  for (const id of ['vFire', 'vAim', 'vBrake', 'vExit']) assert.ok(tank.includes(id), `tanque: ${id}`);
-  assert.ok(!tank.includes('vFire2'));
-  // Little Bird: ametralladora (clic) y cohetes (clic derecho) mientras se vuela
-  const bird = ids('heli', NEED.mountAny | NEED.mount2 | NEED.boost | NEED.seats);
-  for (const id of ['vFire', 'vFire2', 'hUp', 'hDown', 'vBoost']) assert.ok(bird.includes(id), `Little Bird: ${id}`);
-  assert.ok(!bird.includes('vAim'));
-  // Sin armas en el asiento (Humvee, helicóptero de transporte): nada de disparo
-  assert.ok(!ids('drive').includes('vFire') && !ids('heli').includes('vFire'));
-  // Buggy y Humvee con torreta: el artillero (otro asiento) usa el modo torreta
-  assert.ok(ids('gunner', NEED.mount1 | NEED.mountAny).includes('fire'));
-  const k = () => 'KeyX';
-  assert.deepEqual(buttonAction('vFire', k), { fire: 0 });
-  assert.deepEqual(buttonAction('vFire2', k), { fire: 1 });
-  assert.deepEqual(buttonAction('vAim', k), { ads: true });
 });
 
 test('pantalla de eliminado y repetición: solo el botón de saltar, que pulsa Espacio', () => {

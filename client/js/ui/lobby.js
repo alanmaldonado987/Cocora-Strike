@@ -6,6 +6,7 @@ import { AVATAR_COLORS } from '../player/avatar.js';
 import { escapeHtml } from './elements.js';
 import { mapKey } from '../core/settings.js';
 import { TEAMS } from '/shared/teamMode.js';
+import { gunGameGameOverText } from './gunGameText.js';
 
 /**
  * @param {object} deps
@@ -46,7 +47,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
    */
   function applyHostControls() {
     const host = isSelfHost();
-    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect, ui.cloudinessSelect]) {
+    for (const el of [ui.btnStartSolo, ui.btnStartPractice, ui.btnStartMatch, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartGunGame, ui.btnAddBot, ui.btnClearBots, ui.botDifficultySelect, ui.botCountSelect, ui.aircraftTypeSelect, ui.mapSelect, ui.timeOfDaySelect, ui.cloudinessSelect]) {
       if (!el) continue;
       el.disabled = !host;
       el.title = host ? el.title.replace(/ \(solo el anfitrión\)$/, '') : `${el.title.replace(/ \(solo el anfitrión\)$/, '')} (solo el anfitrión)`;
@@ -160,7 +161,12 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     const kicker = $('gameover-kicker');
     if (kicker) kicker.textContent = iWon ? 'Victoria' : 'Fin de la partida';
     ui.gameoverScreen.classList.toggle('go-won', iWon);
-    if (data.teams?.kind === 'resurgence') {
+    if (data.teams?.kind === 'gungame') {
+      // Carrera de armas: quién ganó y cómo, y los tres primeros con su arma y sus bajas
+      const { title, line } = gunGameGameOverText(data.teams, data.winnerId, getSelfId());
+      ui.gameoverTitle.textContent = title;
+      ui.gameoverWinner.textContent = line;
+    } else if (data.teams?.kind === 'resurgence') {
       // Modo Resurgimiento: bajas y muertes de cada escuadra y el que más bajas hizo
       const { winner, score, deaths, labels, bestId } = data.teams;
       const best = (data.ranking || []).find((r) => r.id === bestId);
@@ -333,6 +339,13 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       const timeOfDay = ui.timeOfDaySelect?.value || 'day';
       const cloudiness = ui.cloudinessSelect?.value || 'auto';
       net.startGame({ resurgence: true, timeOfDay, cloudiness });
+    });
+
+    ui.btnStartGunGame?.addEventListener('click', () => {
+      audio.init();
+      const timeOfDay = ui.timeOfDaySelect?.value || 'day';
+      const cloudiness = ui.cloudinessSelect?.value || 'auto';
+      net.startGame({ gunGame: true, timeOfDay, cloudiness });
     });
 
     ui.btnStartMatch.addEventListener('click', () => {

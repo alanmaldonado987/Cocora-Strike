@@ -69,7 +69,7 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
     const area = el.querySelector('.tce-area');
     for (const def of TOUCH_BUTTONS) {
       const n = document.createElement('div');
-      n.className = `tc-btn tce-btn${def.pill ? ' tc-pill' : ''}${['fire', 'fireL', 'vFire'].includes(def.id) ? ' tc-fire' : ''}`;
+      n.className = `tc-btn tce-btn${def.pill ? ' tc-pill' : ''}${['fire', 'fireL'].includes(def.id) ? ' tc-fire' : ''}`;
       n.dataset.btn = def.id;
       n.innerHTML = `${iconSvg(def.icon, 'tc-ico')}<span class="tc-lbl">${def.label}</span>`;
       area.appendChild(n);

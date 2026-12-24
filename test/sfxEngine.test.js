@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { SoundEngine } from '../client/js/audio/audio.js';
 import { compressorMakeupGain } from '../client/js/audio/shotMix.js';
 import {
-  EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SPEED_OF_SOUND, casingDelaySec, reloadEvents, engineLoopMix
+  EXPLOSION_BUS_COMPRESSOR, EXPLOSION_BUS_GAIN, SPEED_OF_SOUND, reloadEvents, engineLoopMix
 } from '../client/js/audio/sfxRegistry.js';
 import { healCues } from '../client/js/player/healTimeline.js';
 import { HEAL_HEAR_M } from '../client/js/audio/sfxRegistry.js';
@@ -193,19 +193,15 @@ test('pasada de bala: chasquido si pasa cerca del oyente (supersónica), zumbido
   assert.equal(src(ctx, 'flyby_crack').length, 1);
 });
 
-test('disparo propio: la vaina cae después (blanda en pasto) y una sola por ráfaga muy seguida; bombeo de la escopeta', () => {
+test('disparo propio: sin vaina cayendo al suelo; bombeo de la escopeta', () => {
   const { engine, ctx } = engineWith(['shot_pistol_own', 'casing_small', 'casing_small_soft', 'shot_shotgun_own', 'shot_shotgun', 'mech_shotgun_pump', 'casing_shell_soft']);
   engine.playShot('pistol', 0, null);
-  const c = src(ctx, 'casing_small_soft');
-  assert.equal(c.length, 1, 'sin pasos todavía: pasto');
-  assert.ok(Math.abs(c[0].startedAt - (1 + casingDelaySec('pistol'))) < 0.06);
-  engine.playShot('pistol', 0, null);
-  assert.equal(src(ctx, 'casing_small_soft').length, 1, 'mismo instante: una sola');
   engine.playFootstep('stone', false);
   ctx.currentTime = 1.5;
   engine.playShot('pistol', 0, null);
-  assert.equal(src(ctx, 'casing_small').length, 1, 'sobre piedra tintinea');
+  assert.equal(src(ctx, 'casing_small_soft').length + src(ctx, 'casing_small').length, 0, 'ni en pasto ni en piedra');
   engine.playShot('shotgun', 0, null);
+  assert.equal(src(ctx, 'casing_shell_soft').length, 0);
   const pump = src(ctx, 'mech_shotgun_pump');
   assert.equal(pump.length, 1);
   assert.ok(Math.abs(pump[0].startedAt - 1.77) < 1e-6);
@@ -332,13 +328,13 @@ test('explosivos: anilla y cuchara de la granada, detonador propio (no la anilla
 // ==================== Revisión 1 ====================
 
 test('latencia: el eco del servidor de un disparo anterior NO corta la recarga que empezó después', () => {
-  const { engine, ctx } = engineWith(['shot_mortar_60mm_own', 'rl_mortar_round', 'rl_tube_load', 'launch_mortar', 'shot_assault_rifle_own', 'rl_ar_magout', 'rl_ar_magin', 'rl_ar_charge']);
-  // Mortero: el cliente dispara y enseguida empieza la recarga; el eco del disparo llega 80 ms después
-  engine.playReload('mortar_60mm', planReload('mortar_60mm', 0, 1));
+  const { engine, ctx } = engineWith(['shot_rocket_launcher_own', 'rl_tube_unlock', 'rl_tube_load', 'rl_tube_lock', 'launch_rocket', 'shot_assault_rifle_own', 'rl_ar_magout', 'rl_ar_magin', 'rl_ar_charge']);
+  // RPG-7: el cliente dispara y enseguida empieza la recarga; el eco del disparo llega 80 ms después
+  engine.playReload('rocket_launcher', planReload('rocket_launcher', 0, 1));
   const reload = ctx.made.sources.filter((s) => /^rl_/.test(s.buffer?.tag));
   assert.ok(reload.length >= 2);
   ctx.currentTime += 0.08;
-  engine.playShot('mortar_60mm', 0, null);
+  engine.playShot('rocket_launcher', 0, null);
   for (const s of reload) assert.equal(s.stoppedAt, undefined, 'el eco no la corta');
   // Automática que se queda sin balas: recarga automática y luego los ecos de la ráfaga
   engine.playReload('assault_rifle', planReload('assault_rifle', 0, 30));

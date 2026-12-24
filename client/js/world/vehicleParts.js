@@ -145,3 +145,43 @@ export function mergeLooseMeshes(root, markShared = () => {}) {
   for (const o of empty) o.removeFromParent();
   return { before, after };
 }
+
+let makeMat = (m) => m;
+let markShared = () => {};
+/** @param {{ makeMat?: (m: THREE.Material) => THREE.Material, markShared?: (r: object) => void }} cfg */
+export function configureVehicleParts(cfg) {
+  if (cfg.makeMat) makeMat = cfg.makeMat;
+  if (cfg.markShared) markShared = cfg.markShared;
+}
+
+let _partsMat = null;
+/** Material de las piezas con el color en los vértices (uno para todos los vehículos). */
+export function partsMaterial() {
+  if (!_partsMat) {
+    _partsMat = /** @type {any} */ (makeMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7, metalness: 0.15 })));
+    _partsMat.vertexColors = true;
+    _partsMat.name = 'vehicleParts';
+    markShared(_partsMat);
+  }
+  return _partsMat;
+}
+
+const _geos = new Map();
+/** Geometría compartida por todas las copias. */
+export function partsGeo(key, make) {
+  let g = _geos.get(key);
+  if (!g) {
+    g = make();
+    markShared(g);
+    _geos.set(key, g);
+  }
+  return g;
+}
+
+/** Malla con nombre de piezas unidas. */
+export function partsMesh(key, make, name = key) {
+  const m = new THREE.Mesh(partsGeo(key, make), partsMaterial());
+  m.name = name;
+  m.castShadow = true;
+  return m;
+}

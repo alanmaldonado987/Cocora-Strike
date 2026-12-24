@@ -25,6 +25,32 @@ export const SOURCE_COMMIT = '74c720a';
 
 const repo = (file, extra = {}) => ({ src: { lib: 'repo', file }, ...extra });
 const ffsl = (file, extra = {}) => ({ src: { lib: 'ffsl', file }, ...extra });
+/** Snake's Authentic Gun Sounds 1 y 2 (ver LIBRARIES.snake y CREDITOS.md): recargas y mecanismos reales. */
+const snk = (file, extra = {}) => ({ src: { lib: 'snake', file }, trim: true, ...extra });
+const SNK1 = "Snake's Authentic Gun Sounds And More/Snake's Authentic Gun Sounds/Reloads, Cycling & More/WAV";
+const SNK2 = "Snake's SECOND Authentic Gun Sounds/Snake's SECOND Authentic Gun Sounds/& More";
+/** Sonniss GDC 2019 (ver LIBRARIES.sonniss19 y CREDITOS.md). */
+const snx = (file, extra = {}) => ({ src: { lib: 'sonniss19', file }, ...extra });
+const SNX = {
+  stepsGravel: 'PMSFX - STEPS Dirt & Gravel/PM_SDNG_Stereo_Walk_Seamless_Loop_1.wav',
+  metalJog: 'Studio 23 - Ultimate Footstep Collection/S23_SFX_Footsteps_Metal_Boots_Loop_Jogging.wav',
+  stepSingle: ['PMSFX - STEPS Dirt & Gravel/PM_SDNG_Single_Step_Footstep_19.wav', 'PMSFX - STEPS Dirt & Gravel/PM_SDNG_Single_Step_Footstep_46.wav'],
+  fall: {
+    dirt: 'Red Libraries - Bodyfall/RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10.wav',
+    stone: 'Red Libraries - Bodyfall/RL_bodyfall_Concrete_Generic_Feet_Mid_Mono_Med_Impact_02.wav',
+    wood: 'Red Libraries - Bodyfall/RL_bodyfall_Wood_Rustic_M2_Distant_Mono_Soft_Impact_07.wav',
+    metal: 'Red Libraries - Bodyfall/RL_bodyfall_Metal_Grid_M3_Close_Stereo_Hard_Impact_07.wav'
+  },
+  whoosh: 'Rock The Speakerbox - Melee/MELEE - CK - ROPE WHOOSH Fast Light 01.wav',
+  smack: 'Rock The Speakerbox - Melee/MELEE - CK - FLOG Leather Hit Smack 01.wav',
+  wound: 'Sound Spark LLC – Gore/Melee_Deep_Wound_05.wav',
+  smash: 'Sound Spark LLC – Gore/Smash_Gore_Juicy_Smash_07.wav',
+  rip: 'Sound Spark LLC – Gore/Attack_Gore_Flesh_Rip_01.wav',
+  sword: 'Sound Spark LLC – Gore/Melee_Sword_Attack_04.wav',
+  canvas: 'Borg Sound - Bag Foley/Bag Foley_Canvas bag_Cotton_Grab.wav',
+  backpack: 'Borg Sound - Bag Foley/Bag Foley_Backpack small,Ikea_Polyester_Prescence.wav',
+  duffel: 'Borg Sound - Bag Foley/Bag Foley_Duffel Sport bag_Polyester, Fake leather_Drop, Place.wav'
+};
 const rr = (r, lo, hi) => lo + r() * (hi - lo);
 const pick = (v, list) => list[v % list.length];
 
@@ -310,53 +336,29 @@ export const SFX_SOUNDS = {
   casing_shell_soft: { group: 'casings', variants: 1, len: 0.35, target: -27, layers: casing({ f0: 4200, decay: 0.05, soft: true, bounces: 2 }) },
 
   // ==================== MECANISMO Y RECARGAS ====================
+  // Bombeo (Snake): atrás y, 0,22 s después, adelante, dentro del ciclo de 0,55 s
   mech_shotgun_pump: { group: 'reload', variants: 1, len: 0.55, target: -18,
-    layers: () => [
-      repo('reload/reload_shotgun_1.wav', { db: 0 }),
-      ...clack({ at: 0.075, f0: 1900, decay: 0.03, db: -6, body: -4, bodyF: 260, seed: 560 }),
-      ...clack({ at: 0.18, f0: 2100, decay: 0.035, db: -5, body: -3, bodyF: 240, seed: 565 })
-    ] },
-  mech_sniper_bolt: { group: 'reload', variants: 1, len: 0.65, target: -19,
-    // Cerrojo: levantar, atrás (roce), tope, adelante (roce), cerrar y bajar
-    layers: () => [
-      ...clack({ at: 0, f0: 2500, decay: 0.03, db: -2, seed: 570 }),
-      ...clack({ at: 0.16, f0: 1700, decay: 0.04, db: 0, slide: -8, slideMs: 90, seed: 575 }),
-      ...clack({ at: 0.36, f0: 2100, decay: 0.035, db: -1, slide: -9, slideMs: 100, body: -6, bodyF: 500, seed: 580 }),
-      ...clack({ at: 0.42, f0: 2700, decay: 0.03, db: -4, seed: 585 }),
-      repo('reload/reload_rifle_1.wav', { t0: 1.2, t1: 1.42, db: -6, at: 0.34, pitch: 0.9 })
-    ] },
-  dry_fire: { group: 'reload', variants: 1, len: 0.2, target: -24, layers: () => clack({ f0: 3200, decay: 0.02, db: 0, seed: 590 }) },
-  rl_pistol_magout: { group: 'reload', variants: 1, len: 0.45, target: -20,
-    layers: () => [repo('reload/reload_pistol_1.wav', { t0: 0.48, t1: 0.8, db: 0 }), ...clack({ at: 0.02, f0: 3000, decay: 0.02, db: -8, seed: 600 })] },
-  rl_pistol_magin: { group: 'reload', variants: 1, len: 0.3, target: -19,
-    layers: () => [repo('reload/reload_pistol_1.wav', { t0: 0.9, t1: 1.07, db: 0 }), ...clack({ at: 0.1, f0: 2300, decay: 0.03, db: -6, body: -5, bodyF: 620, seed: 605 })] },
-  rl_pistol_slide: { group: 'reload', variants: 1, len: 0.3, target: -17,
-    layers: () => [repo('reload/reload_pistol_1.wav', { t0: 1.07, t1: 1.26, db: 0 }), ...clack({ at: 0.015, f0: 2000, decay: 0.04, db: -4, seed: 610 })] },
+    layers: () => [snk(`${SNK1}/Pump Reload Part 1 WAV.wav`, { t1: 0.25, db: 0, fadeOut: 0.04 }), snk(`${SNK1}/Pump Reload Part 2 WAV.wav`, { t0: 0.12, t1: 0.45, db: 0, at: 0.22 })] },
+  // Cerrojo del .308 (Snake): levantar, atrás, adelante, bajar; un poco más rápido para el ciclo del AWM (0,95 s)
+  mech_sniper_bolt: { group: 'reload', variants: 1, len: 0.9, target: -19, layers: () => [snk(`${SNK1}/308 Bolt Cycle WAV.wav`, { t1: 0.96, pitch: 1.08, db: 0 })] },
+  dry_fire: { group: 'reload', variants: 1, len: 0.25, target: -24, layers: () => [snk(`${SNK2}/Pistol/WAV/9mm Pistol Dry Fire.wav`, { t1: 0.25, db: 0 })] },
+  rl_pistol_magout: { group: 'reload', variants: 1, len: 0.38, target: -20, layers: () => [snk(`${SNK2}/Pistol/WAV/9mm Pistol Reload 1.wav`, { t1: 0.38, db: 0 })] },
+  rl_pistol_magin: { group: 'reload', variants: 1, len: 0.3, target: -19, layers: () => [snk(`${SNK2}/Pistol/WAV/9mm Pistol Reload 2.wav`, { t0: 0.22, t1: 0.52, db: 0 })] },
+  rl_pistol_slide: { group: 'reload', variants: 1, len: 0.3, target: -17, layers: () => [snk(`${SNK2}/Pistol/WAV/9mm Pistol Slide Release.wav`, { t1: 0.3, db: 0 })] },
   rl_smg_magout: { group: 'reload', variants: 1, len: 0.45, target: -20,
     layers: () => [repo('reload/reload_smg_1.wav', { t0: 0.03, t1: 0.42, db: 0 })] },
   rl_smg_magin: { group: 'reload', variants: 1, len: 0.45, target: -19,
     layers: () => [repo('reload/reload_smg_1.wav', { t0: 0.6, t1: 1.0, db: 0 }), ...clack({ at: 0.27, f0: 2100, decay: 0.03, db: -6, body: -5, bodyF: 560, seed: 615 })] },
   rl_smg_bolt: { group: 'reload', variants: 1, len: 0.4, target: -17,
     layers: () => [repo('reload/reload_smg_1.wav', { t0: 1.18, t1: 1.5, db: 0 }), ...clack({ at: 0.03, f0: 1800, decay: 0.04, db: -5, seed: 620 })] },
-  rl_ar_magout: { group: 'reload', variants: 1, len: 0.35, target: -20,
-    layers: () => [repo('reload/reload_rifle_1.wav', { t0: 0.95, t1: 1.12, db: 0 }), ...clack({ at: 0.03, f0: 2800, decay: 0.02, db: -9, seed: 625 })] },
-  rl_ar_magin: { group: 'reload', variants: 1, len: 0.4, target: -18,
-    layers: () => [repo('reload/reload_rifle_1.wav', { t0: 1.12, t1: 1.45, db: 0 }), ...clack({ at: 0.09, f0: 2000, decay: 0.035, db: -5, body: -6, bodyF: 520, seed: 630 })] },
-  rl_ar_charge: { group: 'reload', variants: 1, len: 0.45, target: -16,
-    // Retenida del cerrojo del M4: golpe seco del cerrojo que va adelante
-    layers: () => [...clack({ at: 0.0, f0: 2600, decay: 0.02, db: -6, seed: 635 }), ...clack({ at: 0.06, f0: 1600, decay: 0.05, db: 0, body: -4, bodyF: 380, seed: 640 }),
-      repo('reload/reload_rifle_1.wav', { t0: 1.2, t1: 1.42, db: -4, at: 0.05, pitch: 0.95 })] },
-  rl_ak_magout: { group: 'reload', variants: 1, len: 0.45, target: -19,
-    layers: () => [repo('reload/reload_rifle_1.wav', { t0: 0.95, t1: 1.12, db: 0, pitch: 0.88 }), ...clack({ at: 0.02, f0: 1900, decay: 0.03, db: -6, body: -6, bodyF: 400, seed: 645 })] },
-  rl_ak_magin: { group: 'reload', variants: 1, len: 0.45, target: -17,
-    layers: () => [repo('reload/reload_rifle_1.wav', { t0: 1.12, t1: 1.45, db: 0, pitch: 0.88 }), ...clack({ at: 0.11, f0: 1700, decay: 0.04, db: -4, body: -5, bodyF: 420, seed: 650 })] },
-  rl_ak_charge: { group: 'reload', variants: 1, len: 0.5, target: -16,
-    // Palanca del AK: atrás con el muelle y la suelta (golpe grande del portacerrojo)
-    layers: () => [...clack({ at: 0.0, f0: 1500, decay: 0.03, db: -6, slide: -10, slideMs: 80, seed: 655 }), ...clack({ at: 0.17, f0: 1350, decay: 0.06, db: 0, body: -3, bodyF: 330, seed: 660 })] },
-  rl_sniper_magout: { group: 'reload', variants: 1, len: 0.4, target: -20,
-    layers: () => [repo('reload/reload_rifle_1.wav', { t0: 0.95, t1: 1.12, db: 0, pitch: 0.92 }), ...clack({ at: 0.02, f0: 2400, decay: 0.03, db: -8, seed: 665 })] },
-  rl_sniper_magin: { group: 'reload', variants: 1, len: 0.45, target: -18,
-    layers: () => [repo('reload/reload_rifle_1.wav', { t0: 1.12, t1: 1.45, db: 0, pitch: 0.92 }), ...clack({ at: 0.1, f0: 1900, decay: 0.04, db: -5, body: -6, bodyF: 480, seed: 670 })] },
+  rl_ar_magout: { group: 'reload', variants: 1, len: 0.35, target: -20, layers: () => [snk(`${SNK1}/AR Reload Part 1 WAV.wav`, { t0: 0.09, t1: 0.46, db: 0 })] },
+  rl_ar_magin: { group: 'reload', variants: 1, len: 0.4, target: -18, layers: () => [snk(`${SNK1}/AR Reload Part 2 WAV.wav`, { t0: 0.26, t1: 0.68, db: 0 })] },
+  rl_ar_charge: { group: 'reload', variants: 1, len: 0.5, target: -16, layers: () => [snk(`${SNK1}/AR Charging Handle WAV.wav`, { t1: 0.52, db: 0 })] },
+  rl_ak_magout: { group: 'reload', variants: 1, len: 0.45, target: -19, layers: () => [snk(`${SNK1}/AK Reload Part 1 WAV.wav`, { t1: 0.47, db: 0 })] },
+  rl_ak_magin: { group: 'reload', variants: 1, len: 0.45, target: -17, layers: () => [snk(`${SNK1}/AK Reload Part 2 WAV.wav`, { t0: 0.12, t1: 0.6, db: 0 })] },
+  rl_ak_charge: { group: 'reload', variants: 1, len: 0.55, target: -16, layers: () => [snk(`${SNK1}/AK Rack WAV.wav`, { t0: 0.02, t1: 0.6, db: 0 })] },
+  rl_sniper_magout: { group: 'reload', variants: 1, len: 0.4, target: -20, layers: () => [snk(`${SNK1}/308 Magazine Part 1 WAV.wav`, { t0: 0.14, t1: 0.56, db: 0 })] },
+  rl_sniper_magin: { group: 'reload', variants: 1, len: 0.45, target: -18, layers: () => [snk(`${SNK1}/308 Magazine Part 2 WAV.wav`, { t0: 0.38, t1: 0.81, db: 0 })] },
   rl_lmg_open: { group: 'reload', variants: 1, len: 0.45, target: -18,
     layers: () => [...clack({ f0: 1400, decay: 0.05, db: 0, body: -4, bodyF: 300, seed: 675 }), { synth: 'metal', f0: 900, decay: 0.12, count: 5, sec: 0.5, seed: 676, db: -10 }] },
   rl_lmg_boxout: { group: 'reload', variants: 1, len: 0.5, target: -19,
@@ -376,28 +378,11 @@ export const SFX_SOUNDS = {
       ...clack({ at: 0.22, f0: 1000, decay: 0.08, db: 0, body: -2, bodyF: 220, seed: 710 }),
       ...clack({ at: 0.48, f0: 1050, decay: 0.05, db: -4, slide: -8, slideMs: 140, seed: 715 }),
       ...clack({ at: 0.68, f0: 950, decay: 0.09, db: 0, body: -2, bodyF: 210, seed: 720 })] },
-  rl_shell_insert: { group: 'reload', variants: 2, len: 0.3, target: -20,
-    // Cartucho al tubo: empuje con roce y el retén que lo atrapa
-    layers: (v, r) => [
-      { synth: 'burst', sec: 0.12, seed: 725 + v, bp: [1400, 1], attack: 0.03, tau: 0.02, db: -8 },
-      ...clack({ at: 0.06, f0: rr(r, 2200, 2600), decay: 0.025, db: 0, body: -3, bodyF: 950, seed: 730 + v * 5 })
-    ] },
-  rl_revolver_open: { group: 'reload', variants: 1, len: 0.35, target: -20, layers: () => clack({ f0: 2700, decay: 0.05, db: 0, body: -6, bodyF: 700, seed: 740 }) },
-  rl_revolver_eject: { group: 'reload', variants: 1, len: 0.9, target: -19,
-    // Varilla extractora y seis vainas que caen juntas
-    layers: (v, r) => [
-      ...clack({ f0: 2900, decay: 0.03, db: -4, seed: 745 }),
-      ...[0, 1, 2, 3, 4, 5].map((k) => ({ synth: 'metal', f0: 5000 * rr(r, 0.9, 1.1), decay: 0.04, count: 5, sec: 0.25, seed: 750 + k, ratios: [1, 1.51, 2.32, 2.93, 3.79], db: -2 - k, at: 0.12 + k * rr(r, 0.025, 0.05) })),
-      ...[0, 1, 2, 3].map((k) => ({ synth: 'metal', f0: 5200 * rr(r, 0.9, 1.1), decay: 0.035, count: 5, sec: 0.2, seed: 760 + k, ratios: [1, 1.51, 2.32, 2.93, 3.79], db: -9 - k, at: 0.36 + k * 0.06 }))
-    ] },
-  rl_revolver_load: { group: 'reload', variants: 1, len: 0.4, target: -20,
-    layers: () => [
-      { synth: 'scatter', sec: 0.12, n: 6, start: 0, seed: 770, grain: { kind: 'metal', f: [3500, 5000], decay: [0.01, 0.02] }, db: -6 },
-      ...clack({ at: 0.12, f0: 2200, decay: 0.03, db: 0, seed: 775 })
-    ] },
-  rl_revolver_close: { group: 'reload', variants: 1, len: 0.45, target: -20,
-    layers: () => [...clack({ f0: 2000, decay: 0.05, db: 0, body: -4, bodyF: 640, seed: 780 }),
-      { synth: 'scatter', sec: 0.3, n: 5, start: 0.06, seed: 785, grain: { kind: 'click', f: [3500, 4500], q: 4, ms: [0.8, 1.2] }, shape: { rise: 0.01, tau: 0.1 }, db: -12 }] },
+  rl_shell_insert: { group: 'reload', variants: 2, len: 0.3, target: -20, layers: (v) => [snk(`${SNK1}/Pump Shell Load WAV.wav`, { t0: 0.04, t1: 0.36, pitch: v ? 1.04 : 1, db: 0 })] },
+  rl_revolver_open: { group: 'reload', variants: 1, len: 0.35, target: -20, layers: () => [snk(`${SNK2}/Revolver/44 Magnum/WAV/44 Magnum Open Cylinder.wav`, { t0: 0.12, t1: 0.5, db: 0 })] },
+  rl_revolver_eject: { group: 'reload', variants: 1, len: 0.45, target: -19, layers: () => [snk(`${SNK2}/Revolver/44 Magnum/WAV/44 Magnum Eject Empty Full.wav`, { t1: 0.45, db: 0 })] },
+  rl_revolver_load: { group: 'reload', variants: 1, len: 0.3, target: -24, layers: () => [snk(`${SNK2}/Revolver/44 Magnum/WAV/44 Magnum Single Load.wav`, { t0: 0.12, t1: 0.38, db: 0 })] },
+  rl_revolver_close: { group: 'reload', variants: 1, len: 0.3, target: -20, layers: () => [snk(`${SNK2}/Revolver/44 Magnum/WAV/44 Magnum Close Cylinder.wav`, { t0: 0.04, t1: 0.34, db: 0 })] },
   rl_tube_unlock: { group: 'reload', variants: 1, len: 0.5, target: -21,
     layers: () => [...clack({ f0: 1300, decay: 0.05, db: 0, body: -3, bodyF: 260, seed: 790 }), { synth: 'burst', sec: 0.25, seed: 795, bp: [900, 0.8], attack: 0.05, tau: 0.05, db: -12, at: 0.05 }] },
   rl_tube_load: { group: 'reload', variants: 1, len: 0.7, target: -17,
@@ -411,17 +396,27 @@ export const SFX_SOUNDS = {
     layers: () => [{ synth: 'metal', f0: 1250, decay: 0.16, count: 6, sec: 0.6, seed: 815, db: 0 }, { synth: 'burst', sec: 0.2, seed: 816, bp: [1200, 0.8], attack: 0.03, tau: 0.04, db: -10 }] },
 
   // ==================== ARMAS BLANCAS ====================
-  melee_swing: { group: 'melee', variants: 3, len: 0.5, target: -19,
-    // Machete/cuchillo cortando el aire: el silbido grabado y el soplo grave del brazo
-    layers: (v, r) => [
-      repo(pick(v, ['melee/slice_1.wav', 'melee/slice_2.wav', 'melee/slice_1.wav']), { db: 0, trim: true, pitch: pick(v, [1, 1, 0.9]) }),
-      { synth: 'sweep', noise: true, f0: rr(r, 500, 700), f1: rr(r, 1800, 2600), sec: 0.35, q: 1.4, attack: 0.12, tau: 0.06, db: -6 }
+  melee_swing: { group: 'melee', variants: 4, len: 0.5, target: -19,
+    // Machete/cuchillo cortando el aire: el látigo de aire grabado (Sonniss 2019), el silbido de la hoja y el roce de
+    // la manga
+    layers: (v) => [
+      snx(SNX.whoosh, { ch: v % 2, shot: v, t1: 0.45, pitch: pick(v, [1, 0.92, 1.06, 0.97]), db: 0, fadeOut: 0.08 }),
+      repo(pick(v, ['melee/slice_1.wav', 'melee/slice_2.wav']), { db: -9, trim: true, pitch: pick(v, [1, 0.95, 1.05, 0.9]), at: 0.03 }),
+      snx(SNX.canvas, { shot: v + 1, t1: 0.25, db: -16, lp: 5000, fadeOut: 0.05 })
     ] },
-  melee_hit: { group: 'melee', variants: 3, len: 0.4, target: -15,
+  melee_hit: { group: 'melee', variants: 4, len: 0.45, target: -15,
+    // Hoja que entra en el cuerpo: el corte grabado (gore, Sonniss 2019), el golpe del puño contra el cuerpo (cuero) y
+    // un golpe sordo del tronco
     layers: (v, r) => [
-      repo(pick(v, ['melee/hit_1.wav', 'melee/hit_2.wav', 'melee/hit_3.wav']), { t1: 0.35, db: 0, fadeOut: 0.1 }),
-      { synth: 'burst', sec: 0.15, seed: 830 + v, bp: [rr(r, 2600, 3400), 2.2], attack: 0.001, tau: 0.02, db: -8 },
-      { synth: 'burst', sec: 0.2, seed: 835 + v, bp: [700, 1], attack: 0.003, tau: 0.04, db: -7, at: 0.005 }
+      snx(pick(v, [SNX.wound, SNX.sword, SNX.rip, SNX.smash]), { ch: v % 2, shot: 0, t1: 0.42, db: 0, fadeOut: 0.1 }),
+      snx(SNX.smack, { ch: v % 2, shot: v, t1: 0.25, db: -7, lp: 6000, fadeOut: 0.06 }),
+      { synth: 'thump', f0: rr(r, 130, 160), f1: 60, sweep: 0.02, tau: 0.05, sec: 0.3, db: -9, attack: 0.002 }
+    ] },
+  // Bala que entra en el cuerpo del jugador local (playDamage, antes del quejido): golpe carnoso corto y sordo
+  hit_body: { group: 'melee', variants: 3, len: 0.3, target: -17,
+    layers: (v, r) => [
+      snx(pick(v, [SNX.smash, SNX.wound, SNX.rip]), { ch: 0, shot: 0, t1: 0.25, db: 0, lp: 3500, fadeOut: 0.08 }),
+      { synth: 'thump', f0: rr(r, 95, 120), f1: 45, sweep: 0.03, tau: 0.07, sec: 0.3, db: -4, attack: 0.001 }
     ] },
   melee_hit_wood: { group: 'melee', variants: 2, len: 0.35, target: -19,
     layers: (v, r) => [...impact.wood(v + 1, r), { synth: 'burst', sec: 0.1, seed: 840 + v, bp: [3000, 2], attack: 0.001, tau: 0.015, db: -6 }] },
@@ -485,8 +480,43 @@ export const SFX_SOUNDS = {
       { synth: 'thump', f0: 120, f1: 75, sweep: 0.015, tau: 0.025, sec: 0.1, db: -15 }] },
   step_wood: { group: 'steps', variants: 7, len: 0.4, target: -25,
     layers: (v) => [repo(`steps/step_wood_${v + 1}.wav`, { db: 0, trim: true, eq: [['lowshelf', 120, 0.7, -3], ['peaking', 2500, 1, 3]] })] },
-  step_sand: { group: 'steps', variants: 7, len: 0.5, target: -23,
-    layers: (v) => [repo(`steps/step_sand_${v + 1}.wav`, { db: 0, trim: true, eq: [['highshelf', 3000, 0.7, 2]] })] },
+  // Tierra y grava (Sonniss 2019, PMSFX): pasos sueltos de una caminata grabada, cada uno su pisada
+  step_sand: { group: 'steps', variants: 8, len: 0.5, target: -23,
+    layers: (v) => [snx(SNX.stepsGravel, { ch: v % 2, shot: v * 3 + 1, t1: 0.45, db: 0, fadeOut: 0.08, eq: [['lowshelf', 150, 0.7, 2]] })] },
+  // Correr: la pisada más pesada (talón que golpea, un poco más grave), con el roce del equipo
+  step_sand_run: { group: 'steps', variants: 6, len: 0.5, target: -21,
+    layers: (v) => [
+      snx(SNX.stepsGravel, { ch: (v + 1) % 2, shot: v * 4 + 2, t1: 0.4, pitch: 0.94, db: 0, fadeOut: 0.08, eq: [['lowshelf', 140, 0.7, 3]] }),
+      snx(SNX.backpack, { shot: v, t1: 0.3, db: -15, lp: 6000, fadeOut: 0.06, at: 0.02 })
+    ] },
+  step_grass_run: { group: 'steps', variants: 6, len: 0.5, target: -21,
+    layers: (v) => [
+      repo(`steps/step_grass_${(v % 8) + 1}.wav`, { db: 0, trim: true, pitch: 0.95, eq: [['lowshelf', 140, 0.7, 4], ['highshelf', 7000, 0.7, -2]] }),
+      snx(SNX.stepsGravel, { ch: v % 2, shot: v * 5 + 3, t1: 0.2, db: -12, lp: 1800, fadeOut: 0.05 }),
+      snx(SNX.backpack, { shot: v + 3, t1: 0.3, db: -15, lp: 6000, fadeOut: 0.06, at: 0.02 })
+    ] },
+  step_stone_run: { group: 'steps', variants: 6, len: 0.45, target: -21,
+    layers: (v) => [
+      repo(`steps/step_stone_${(v % 7) + 1}.wav`, { db: 0, trim: true, pitch: 0.95, eq: [['lowshelf', 150, 0.7, 3]] }),
+      snx(SNX.backpack, { shot: v + 1, t1: 0.3, db: -15, lp: 6000, fadeOut: 0.06, at: 0.02 })
+    ] },
+  step_wood_run: { group: 'steps', variants: 6, len: 0.4, target: -23,
+    layers: (v) => [
+      repo(`steps/step_wood_${(v % 7) + 1}.wav`, { db: 0, trim: true, pitch: 0.95, eq: [['lowshelf', 120, 0.7, -1], ['peaking', 2500, 1, 3]] }),
+      snx(SNX.backpack, { shot: v + 2, t1: 0.3, db: -15, lp: 6000, fadeOut: 0.06, at: 0.02 })
+    ] },
+  // Botas trotando sobre chapa (Sonniss 2019, Studio 23): la pisada de cada paso
+  step_metal_run: { group: 'steps', variants: 6, len: 0.5, target: -21,
+    layers: (v) => [
+      snx(SNX.metalJog, { ch: v % 2, shot: v * 2 + 1, t1: 0.45, db: 0, fadeOut: 0.1 }),
+      snx(SNX.backpack, { shot: v + 4, t1: 0.3, db: -16, lp: 6000, fadeOut: 0.06, at: 0.02 })
+    ] },
+  // Caída del cuerpo sobre cada material (Sonniss 2019, Red Libraries), con el roce de la ropa
+  ...Object.fromEntries(['dirt', 'stone', 'wood', 'metal'].map((m) => [`body_fall_${m}`, { group: 'body', variants: 2, len: 1.1, target: -16,
+    layers: (v) => [
+      snx(SNX.fall[m], { ch: v % 2, t1: 1.05, pitch: v ? 0.93 : 1, db: 0, fadeOut: 0.2 }),
+      snx(SNX.duffel, { shot: v + 1, t1: 0.4, db: -14, lp: 5000, fadeOut: 0.1, at: 0.03 })
+    ] }])),
   step_water: { group: 'steps', variants: 3, len: 0.45, target: -22,
     layers: (v) => [repo(`steps/step_water_${v + 1}.wav`, { db: 0, trim: true, eq: [['lowshelf', 200, 0.7, 3]] })] },
   step_metal: { group: 'steps', variants: 5, len: 0.6, target: -22,
@@ -496,7 +526,9 @@ export const SFX_SOUNDS = {
       { synth: 'scatter', sec: 0.25, n: 6, start: 0.02, seed: 1010 + v, grain: { kind: 'metal', f: [900, 1800], decay: [0.01, 0.03] }, shape: { rise: 0.01, tau: 0.08 }, db: -14 }] },
 
   // ==================== CURACIÓN ====================
-  heal_cloth: { group: 'heal', variants: 4, len: 0.6, target: -22, layers: (v) => [repo(`cloth/cloth_${v + 1}.wav`, { db: 0, trim: true })] },
+  // Ropa y equipo (Sonniss 2019, bolsos de lona y mochila): manos que agarran, cargador al portacargador, vendas
+  heal_cloth: { group: 'heal', variants: 6, len: 0.6, target: -22,
+    layers: (v) => [snx(v % 2 ? SNX.backpack : SNX.canvas, { shot: Math.floor(v / 2) + 1, t1: 0.55, db: 0, fadeOut: 0.12, hp: 120 })] },
   heal_tape: { group: 'heal', variants: 2, len: 0.6, target: -22,
     // Cinta/esparadrapo que se despega: crepitar denso que acelera y su soplo
     layers: (v) => [

@@ -11,20 +11,26 @@ import { CHARACTER_VARIANTS } from '../client/js/player/characterModels.js';
  * Límite de cada cuerpo: [lo más que crece una arista (cm), láminas (triángulos que crecen más de 5 cm y 2.2 veces)],
  * medido tras tools/fix_skin_weights.mjs con algo de margen. Un personaje nuevo tiene el límite común.
  */
+// Desde la auditoría de skins (AUDITORIA_INDIVIDUAL_SKINS.md) la medida pasa también por vault, trepar y abatido y
+// por los 20 cuerpos reales; los límites de oficial, montana, drifter, pibe y novia se subieron al estado actual (P1 los baja).
 const LIMITS = {
   base: [7, 5],
-  montana: [16, 40],
+  oficial: [12, 50],
+  montana: [28, 40], // trepar: 26 cm
   paisa: [20, 65], // 4 mil triángulos: las caras son grandes
   guerrillero: [16, 50], // 4 mil triángulos
   Petro: [16, 65],
   Uribe: [12, 65],
   garra: [16, 20],
-  drifter: [20, 30],
-  pibe: [16, 40],
+  drifter: [26, 45], // trepar: 22-25 cm
+  pibe: [20, 45], // trepar: 17-18 cm
   scout: [7, 5],
   ejecutiva: [15, 35],
-  novia: [19, 270], // falda larga: se abre con las dos piernas
-  operadora: [7, 5]
+  novia: [24, 270], // falda larga: se abre con las dos piernas
+  operadora: [7, 5],
+  // Costuras de axilas y entrepierna cerradas (tools/close_skin_seams.mjs): ya no se ve el fondo por la espalda al correr,
+  // a cambio la axila se estira algo más al trepar y cuerpo a tierra (las láminas cuentan ese pliegue: 103 medidas)
+  cunado: [12, 110]
 };
 const DEFAULT_LIMIT = [12, 40];
 

@@ -443,8 +443,7 @@ try {
         const modes = {
           '1.ª persona': () => lp((p) => { p.cameraMode = 'first'; p.aimingZoom = false; }),
           '3.ª persona': () => lp((p) => { p.cameraMode = 'third'; }),
-          'apuntando (4x)': () => lp((p) => { p.cameraMode = 'first'; p.sightChoice.assault_rifle = 'x4'; p.ensureSightState?.(); p.aimingZoom = true; }),
-          'torreta (forzada)': async () => { await lp((p) => { p.aimingZoom = false; }); await page.evaluate(() => window.__touch.forceMode('gunner')); }
+          'apuntando (4x)': () => lp((p) => { p.cameraMode = 'first'; p.sightChoice.assault_rifle = 'x4'; p.ensureSightState?.(); p.aimingZoom = true; })
         };
         for (const [name, enter] of Object.entries(modes)) {
           await enter();
@@ -563,7 +562,7 @@ try {
       if (SCENES.has('ranuras')) {
         const eq = () => lp((p) => p.equipped);
         const joy = P(1, 120, 250);
-        const slotOf = { 'slot-fists': ['fists'], 'slot-one-hand': ['pistol', 'revolver'], 'slot-throwable': ['throwable'], 'slot-two-hand': ['shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'] };
+        const slotOf = { 'slot-fists': ['fists'], 'slot-one-hand': ['pistol', 'revolver'], 'slot-throwable': ['throwable'], 'slot-two-hand': ['shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin'] };
         const each = async (label, others) => {
           for (const [id, ids] of Object.entries(slotOf)) {
             await tap(`#${id}`, others);
@@ -842,13 +841,13 @@ try {
         await set(() => { window.__cocoro.localPlayer.aimingZoom = false; });
       }
       // Los modos que no se alcanzan en la práctica sin caminar hasta un vehículo: forzados, con su tarjeta de muestra
-      for (const m of ['drive', 'heli', 'gunner', 'passengerArmed', 'droneHalcon', 'plane', 'air']) {
+      for (const m of ['drive', 'heli', 'passengerArmed', 'droneHalcon', 'plane', 'air']) {
         if (!SCENES.has('vehicle')) break;
         await set((mm) => {
           window.__touch?.forceMode(mm);
           document.getElementById('muestra-vehiculo')?.remove();
-          if (['drive', 'heli', 'gunner', 'passengerArmed'].includes(mm)) {
-            document.getElementById('hud-screen').insertAdjacentHTML('beforeend', '<div id="muestra-vehiculo" class="vehicle-hud"><div class="vh-title">Humvee</div><div class="vh-speed"><b>86</b> <span>km/h</span></div><div class="vh-hp"><div class="vh-hp-fill" style="width:70%;height:100%"></div></div><div class="vh-seats"><i class="vh-seat self"></i><i class="vh-seat"></i><i class="vh-seat taken"></i></div></div>');
+          if (['drive', 'heli', 'passengerArmed'].includes(mm)) {
+            document.getElementById('hud-screen').insertAdjacentHTML('beforeend', '<div id="muestra-vehiculo" class="vehicle-hud"><div class="vh-title">Hummer</div><div class="vh-speed"><b>86</b> <span>km/h</span></div><div class="vh-hp"><div class="vh-hp-fill" style="width:70%;height:100%"></div></div><div class="vh-seats"><i class="vh-seat self"></i><i class="vh-seat"></i><i class="vh-seat taken"></i></div></div>');
           }
         }, m);
         await shot(`modo_${m}`, 600);

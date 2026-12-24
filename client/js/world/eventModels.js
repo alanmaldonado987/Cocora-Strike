@@ -13,16 +13,18 @@
 
 import * as THREE from 'three';
 import { createCocoraModel, loadCocoraGltf, markSharedCocoraResource } from './cocoraAssets.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
+import { ensureArchitecturalUVs, getCocoraAgedWoodRopePbr } from './cocoraVisuals.js';
 import { dedupeMaterials, mergeByMaterial, mergeMeshGeometries } from './modelMerge.js';
 import { REGALOS } from '/shared/regalos.data.js';
 
 /** Distancia (m, desde la base del árbol) a partir de la que se dibuja la versión lejana. */
 export const TREE_LOD_DISTANCE = 80;
 /**
- * Edificaciones de una malla con muchos triángulos (36 mil el Black Hawk caído) y la distancia (m) a partir de la que se
+ * Edificaciones de una malla con muchos triángulos y la distancia (m) a partir de la que se
  * dibuja su versión lejana: a esas distancias miden pocos píxeles por triángulo.
  */
-export const ERA_LODS = Object.freeze({ blackhawk: 55, andean_ruins: 70, colonial_park: 70 });
+export const ERA_LODS = Object.freeze({ andean_ruins: 70, colonial_park: 70 });
 /** GLB de las versiones lejanas (sin texturas: usan los materiales del modelo completo por su nombre). */
 const LOD_URLS = Object.freeze({
   arbol_navidad: 'structures/arbol_navidad_lod.glb',
@@ -157,6 +159,30 @@ function buildLodEraTemplate(key) {
 function buildMergedEraTemplate(key) {
   const model = createCocoraModel(`era_${key}`);
   if (!model) return null;
+  // Puentes de madera: textura PBR 512x512 de tablones envejecidos y amarres de soga con bumpMap/roughnessMap
+  if (/^puente_madera/i.test(key) && !usesCheapMaterials()) {
+    const woodRopePbr = getCocoraAgedWoodRopePbr();
+    const patchedMats = new Map();
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      ensureArchitecturalUVs(o.geometry, 0.45);
+      const src = o.material;
+      if (!src || Array.isArray(src)) return;
+      let m = patchedMats.get(src);
+      if (!m) {
+        m = src.clone();
+        if (!m.map) m.map = woodRopePbr.map;
+        if (!m.normalMap && !m.bumpMap) {
+          m.bumpMap = woodRopePbr.bumpRough;
+          m.bumpScale = 0.13;
+        }
+        if (!m.roughnessMap) m.roughnessMap = woodRopePbr.bumpRough;
+        m.roughness = 0.88;
+        patchedMats.set(src, m);
+      }
+      o.material = m;
+    });
+  }
   dedupeMaterials(model);
   // Todas las piezas directamente bajo la raíz (también las únicas de su material): bridges.js las parte por tramos
   mergeByMaterial(model, { minMeshes: 1, colorToVertex: true });

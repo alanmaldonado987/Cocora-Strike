@@ -205,20 +205,21 @@ test('bot en el borde de un puente, por fuera de la baranda: vuelve al tablero',
   }
 });
 
-test('bot con las dos manos ocupadas: no se queda rondando un arma pesada que no puede recoger', () => {
+test('bot con sus dos armas principales: no se queda rondando un arma pesada que no puede recoger', () => {
   const room = maleconRoom(1, 5);
   room.loot.clear();
   const bot = [...room.players.values()].find((p) => p.isBot);
   const p = w(-240, -45);
+  standBot(bot, p, 'smg');
   standBot(bot, p, 'rifle');
   bot.throwables = { 'v2:granada-fragmentacion': 1 };
   const gun = room.createLootItem('lmg_m60', p.x, p.y, p.z);
   play(room, 15);
-  assert.ok(room.loot.has(gun.id), 'no la recoge: ya lleva un arma de dos manos');
+  assert.ok(room.loot.has(gun.id), 'no la recoge: ya lleva dos armas principales');
   assert.ok(Math.hypot(bot.x - p.x, bot.z - p.z) > 12, `sigue junto al arma (a ${Math.hypot(bot.x - p.x, bot.z - p.z).toFixed(1)} m)`);
 });
 
-test('bot con las dos manos libres: sí va por el arma pesada', () => {
+test('bot con una ranura principal libre: sí va por el arma pesada', () => {
   const room = maleconRoom(1, 5);
   room.loot.clear();
   const bot = [...room.players.values()].find((p) => p.isBot);

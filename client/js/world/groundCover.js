@@ -12,6 +12,8 @@
 
 import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
+import { coffeePlotAt } from './coffeePlots.js';
+import { trailBranchAt } from './trailBranches.js';
 import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG, isMaleconMapId } from '/shared/mapData.js';
 
 const TILE_SIZE = 24;
@@ -271,6 +273,8 @@ export class GroundCover {
     const half = (map.groundHalf ?? WORLD_HALF) - 3; // en un escenario, solo sobre su suelo dibujado
     if (Math.abs(x) > half || Math.abs(z) > half) return -Infinity;
     if (!GRASS_SURFACES.has(map.getSurfaceAt(x, z))) return -Infinity;
+    if (map.mapId === 'cocora' && coffeePlotAt(x, z, 0.3)) return -Infinity; // parcela labrada
+    if (trailBranchAt(map, x, z).weight > 0.35) return -Infinity; // ramal de camino
     if (map.getSlopeAt(x, z) > 0.75) return -Infinity;
     const h = map.getTerrainHeightAt(x, z);
     if (h <= WATER_LEVEL + 0.4) return -Infinity;
@@ -396,6 +400,7 @@ export class GroundCover {
 
   update(viewer) {
     if (this.disabled || !this.map || !viewer || isMaleconMapId(this.map.mapId)) return;
+    if (this.map.kind === 'flat') return; // campo de pruebas: suelo limpio, sin pasto ni flores
     const visibleRadius = this.visibleRadius ?? VISIBLE_RADIUS;
     const groundY = this.map.getTerrainHeightAt(viewer.x, viewer.z);
     const nearGround = viewer.y - groundY < MAX_GROUND_CLEARANCE;

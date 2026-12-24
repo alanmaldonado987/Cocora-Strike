@@ -20,6 +20,7 @@ import {
 // Movimiento de chocones, sillas y barco: el mismo que mueve su colisión en el servidor (maleconMovingColliders.js)
 import { SOUTH_PARK_MOTION, southBumperCarPose, southShipAngle } from '/shared/map/maleconMovingColliders.js';
 import { canvasTexture, corrugatedTexture, grainTexture } from './maleconSouthIndustry.js';
+import { loadCocoraGltf } from './cocoraAssets.js';
 
 const ROT = -Math.PI / 4;
 
@@ -88,6 +89,8 @@ export function buildSouthCity(parent, profile) {
   };
   /** @type {Record<string, THREE.BufferGeometry[]>} */
   const buckets = {};
+  /** Contenedores del patio: centro y giro de cada uno (para el modelo real) */
+  const yardSlots = [];
   const bake = (key, geo, matrix) => {
     geo.applyMatrix4(matrix);
     if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
@@ -302,7 +305,7 @@ export function buildSouthCity(parent, profile) {
       const [x, z] = W(Y.cx0, off);
       bake('fence', new THREE.BoxGeometry(0.35, 3.4, 0.35), new THREE.Matrix4().makeTranslation(x, 1.7, z));
     }
-    // Contenedores apilados (12.2 m, alineados con el corredor)
+    // Contenedores apilados (12.2 m, alineados con el corredor). Mientras carga el modelo real (useYardContainers), cajas
     const contMats = {};
     for (const c of southContainerSlots()) {
       const key = `cont_${c.color}`;
@@ -313,7 +316,9 @@ export function buildSouthCity(parent, profile) {
         const g = new THREE.BoxGeometry(12.2, 2.59, 2.44);
         const uv = g.attributes.uv;
         for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 8, uv.getY(i));
-        bake(key, g, local(F, ((l * 3) % 2) * 0.3, 0.1 + 1.295 + l * 2.6, 0));
+        const m = local(F, ((l * 3) % 2) * 0.3, 0.1 + 1.295 + l * 2.6, 0);
+        yardSlots.push({ m: m.clone(), k: yardSlots.length });
+        bake(key, g, m);
       }
     }
   }
@@ -568,6 +573,7 @@ export function buildSouthCity(parent, profile) {
     if (!merged) continue;
     merged.computeBoundingSphere();
     const mesh = new THREE.Mesh(merged, mats[key]);
+    mesh.name = `MaleconSouthCity_${key}`;
     const flat = ['asphalt', 'yellow', 'dirt', 'sand', 'dryDirt', 'track', 'pave', 'floor', 'mesh'].includes(key);
     mesh.castShadow = !flat;
     mesh.receiveShadow = true;
@@ -575,6 +581,9 @@ export function buildSouthCity(parent, profile) {
     mesh.updateMatrix();
     group.add(mesh);
   }
+  // Contenedores del patio con el modelo corrugado real (el del Carguero: CBFU y las demás marcas), una InstancedMesh por
+  // marca: las cajas de arriba se quitan cuando llega. Mismas medidas y sitios: sus choques no cambian
+  useYardContainers(group, yardSlots);
   for (const s of signs) {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), new THREE.MeshStandardMaterial({ color: '#ffffff', map: signTexture(s.text, s.bg), roughness: 0.5, side: THREE.DoubleSide }));
     s.M.decompose(mesh.position, mesh.quaternion, mesh.scale);
@@ -610,4 +619,60 @@ export function buildSouthCity(parent, profile) {
       }
     }
   };
+}
+
+/** Marcas de contenedor horneadas en el modelo del Carguero (tools/bake_contenedores.mjs), la primera la CBFU_448759-2. */
+const YARD_BRANDS = Object.freeze(['cbfu', 'hymu', 'tclu', 'glfu', 'ndsu', 'atsu', 'boru']);
+
+/**
+ * Cambia las cajas de los contenedores del patio por el modelo real (carguero.glb), escalado a 12,2 × 2,59 × 2,44 m. Si no
+ * carga, quedan las cajas.
+ * @param {THREE.Group} group grupo de la ciudad sur
+ * @param {{ m: THREE.Matrix4, k: number }[]} slots
+ */
+async function useYardContainers(group, slots) {
+  if (!slots.length) return;
+  let gltf;
+  try {
+    gltf = await loadCocoraGltf('scenarios/carguero/carguero.glb');
+  } catch (err) {
+    console.warn('[malecon] contenedores del patio con cajas:', err?.message || err);
+    return;
+  }
+  if (!group.parent) return; // ya se cambió de mapa
+  const parts = YARD_BRANDS.map((b) => gltf.scene.getObjectByName(`cont_${b}`)).filter((o) => o?.isMesh || o?.children?.[0]?.isMesh);
+  if (!parts.length) return;
+  const fit = new THREE.Matrix4();
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  const tmp = new THREE.Matrix4();
+  parts.forEach((node, b) => {
+    const mesh = node.isMesh ? node : node.children[0];
+    const mine = slots.filter((s) => s.k % parts.length === b);
+    if (!mine.length) return;
+    const geo = mesh.geometry;
+    geo.computeBoundingBox();
+    box.copy(geo.boundingBox);
+    box.getSize(size);
+    box.getCenter(center);
+    // Lado largo del modelo a lo largo del eje x de la caja (12,2 m), centrado como ella
+    const long = size.z > size.x ? 'z' : 'x';
+    fit.makeTranslation(-center.x, -center.y, -center.z);
+    if (long === 'z') fit.premultiply(tmp.makeRotationY(Math.PI / 2));
+    fit.premultiply(tmp.makeScale(12.2 / Math.max(size.x, size.z), 2.59 / size.y, 2.44 / Math.min(size.x, size.z)));
+    const inst = new THREE.InstancedMesh(geo, mesh.material, mine.length);
+    inst.name = `MaleconYardContainers_${YARD_BRANDS[b]}`;
+    mine.forEach((s, i) => inst.setMatrixAt(i, tmp.multiplyMatrices(s.m, fit)));
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    inst.matrixAutoUpdate = false;
+    group.add(inst);
+  });
+  for (const o of [...group.children]) if (/^MaleconSouthCity_cont_/.test(o.name)) {
+    o.removeFromParent();
+    o.geometry.dispose();
+  }
 }

@@ -92,3 +92,16 @@ test('alza plegada: se quitan enteras las piezas que caben en la caja (sin astil
   const keep = foldedIndex(P, index, box, 0.005);
   assert.deepEqual(keep, [0, 1, 2]);
 });
+
+test('escala de la mira por arma: más pequeña en pistola que en rifle y sus medidas se escalan con ella', async () => {
+  const { opticScale, scaleOpticForWeapon } = await import('../client/js/player/opticMount.js');
+  assert.ok(opticScale('pistol', 'red_dot') < opticScale('smg', 'red_dot'));
+  assert.ok(opticScale('smg', 'red_dot') < opticScale('assault_rifle', 'red_dot'));
+  assert.ok(opticScale('assault_rifle', 'x4') < opticScale('assault_rifle', 'red_dot'));
+  assert.equal(opticScale('sniper', 'night'), 0.92, 'sin entrada por arma: solo el retoque de la mira');
+  const obj = { scale: { v: 1, multiplyScalar(k) { this.v *= k; } }, userData: { below: 0.04, rear: 0.03, front: 0.03, piggyY: 0.05 } };
+  const f = scaleOpticForWeapon(obj, 'pistol', 'red_dot');
+  assert.equal(obj.scale.v, f);
+  assert.ok(Math.abs(obj.userData.below - 0.04 * f) < 1e-12 && Math.abs(obj.userData.piggyY - 0.05 * f) < 1e-12);
+  assert.equal(obj.userData.opticScale, f);
+});

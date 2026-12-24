@@ -152,6 +152,47 @@ export const OPTIC_SEATS = Object.freeze({
 const NO_SEAT = Object.freeze({ lift: 0, back: Infinity, mount: null });
 
 /**
+ * Escala de la mira según el arma que la lleva. Las miras se modelan a tamaño real, pero en primera persona, a medio
+ * brazo de la cara, una de 6 cm sobre la corredera de una pistola se veía más grande que el arma. Por arma (ranura) y,
+ * para las ópticas largas, un retoque por mira. El ojo al apuntar sale de las medidas ya escaladas (below, rear,
+ * piggyY): la distancia del ojo (relief) no cambia.
+ */
+export const OPTIC_SCALE = Object.freeze({
+  pistol: 0.55,
+  revolver: 0.58,
+  smg: 0.82,
+  shotgun: 0.82,
+  assault_rifle: 0.9,
+  rifle: 0.9,
+  lmg_m60: 0.9,
+  burst_rifle: 0.9,
+  battle_rifle: 0.9,
+  drum_shotgun: 0.85
+});
+/** Retoque por mira (las de carcasa grande); se multiplica por el del arma. */
+export const OPTIC_SIGHT_SCALE = Object.freeze({ holo: 0.92, x3: 0.92, x4: 0.86, night: 0.92 });
+
+/** Escala de una mira en un arma (1 si no hay entrada). */
+export function opticScale(weaponId, sightId) {
+  return (OPTIC_SCALE[weaponId] ?? 1) * (OPTIC_SIGHT_SCALE[sightId] ?? 1);
+}
+
+/**
+ * Achica una mira ya creada para el arma que la lleva: su escala y sus medidas (userData.below/rear/front/piggyY, que
+ * usan el asiento y el apuntado). Devuelve el factor.
+ * @param {{ scale: { multiplyScalar(k: number): unknown }, userData: Record<string, any> }} obj
+ */
+export function scaleOpticForWeapon(obj, weaponId, sightId) {
+  const f = opticScale(weaponId, sightId);
+  if (f === 1 || !obj) return 1;
+  obj.scale.multiplyScalar(f);
+  const ud = obj.userData;
+  for (const k of ['below', 'rear', 'front', 'piggyY']) if (typeof ud[k] === 'number') ud[k] *= f;
+  ud.opticScale = f;
+  return f;
+}
+
+/**
  * Altura de la montura (y de todo el asiento) sobre el punto de montaje medido (OPTIC_SEATS.base; 0 si no hay).
  * @param {string} key ranura del pack o variante de nuestro modelo
  */

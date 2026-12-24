@@ -248,7 +248,10 @@ export const lobbyMethods = {
       const next = sanitizeMapId(mapId);
       this.lobbyMapId = next;
       // Un escenario elegido en la sala es también el de Resurgimiento
-      if (isScenarioMapId(next)) this.resurgenceConfig = { ...this.resurgenceConfig, mapId: next };
+      if (isScenarioMapId(next)) {
+        this.resurgenceConfig = { ...this.resurgenceConfig, mapId: next };
+        this.gunGameConfig = { ...this.gunGameConfig, mapId: next };
+      }
       // Otro mapa: el que se preparaba por adelantado ya no sirve
       if (next !== this.nextMapId) {
         this.nextMapId = next;
@@ -514,6 +517,7 @@ export const lobbyMethods = {
       nextSeed: this.nextSeed,
       nextMapId: this.nextMapId,
       resurgenceConfig: this.resurgenceConfig,
+      gunGameConfig: this.gunGameConfig,
       teamConfig: this.teamConfig,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
     };
@@ -566,10 +570,15 @@ export const lobbyMethods = {
     };
   },
 
-  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, cloudiness, teams = false, resurgence = false } = {}) {
+  startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, mapId, timeOfDay, cloudiness, teams = false, resurgence = false, gunGame = false, testField = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
     if (timeOfDay) this.timeOfDay = sanitizeTimeOfDay(timeOfDay);
     if (cloudiness) this.cloudiness = sanitizeCloudiness(cloudiness);
+    // Campo de pruebas (server/room/testField.js): mapa plano, solo con el anfitrión a solas
+    if (testField) {
+      this.startTestField();
+      return;
+    }
     // Los bailes de la sala no siguen en la partida
     for (const p of this.players.values()) {
       p.emote = '';
@@ -581,6 +590,12 @@ export const lobbyMethods = {
     if (resurgence) {
       this.clearTeamMatch?.();
       this.startResurgence();
+      return;
+    }
+    // Modo Carrera de armas: todos contra todos en un escenario de Resurgimiento (server/room/gunGame.js)
+    if (gunGame) {
+      this.clearTeamMatch?.();
+      this.startGunGame();
       return;
     }
     // Battle Royale, Práctica y Equipos se juegan en el mapa elegido en la sala
@@ -637,40 +652,7 @@ export const lobbyMethods = {
     for (const p of this.players.values()) {
       if (groundSpots) this.placeOnGround(p, groundSpots[seatCounter++ % groundSpots.length]);
       else this.boardPlane(p, seatCounter++);
-      p.alive = true;
-      p.spectating = false;
-      p.leftMatch = false;
-      p.hp = 100;
-      p.maxHp = 100;
-      p.armor = 0;
-      p.shield = 0;
-      p.kills = 0;
-      p.placement = 0;
-      p.lastAlertedById = null;
-      p.alertedUntil = 0;
-      p.breath = SWIM_CONFIG.maxBreath;
-      p.isSwimming = false;
-      p.drownDamageAccum = 0;
-      p.equipped = 'fists';
-      p.weapons = this.createFreshWeaponsMap();
-      p.throwables = {};
-      p.stunnedUntil = 0;
-      p.fireDamageAccum = 0;
-      p.burningUntil = 0;
-      if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
-      p.reserveAmmo = 24;
-      p.medkits = 0;
-      p.bandages = 1;
-      // Accesorios de cero en cada partida (antes los de la práctica seguían en el servidor y no en el cliente)
-      p.attachments = {};
-      // En la partida libre (práctica) se empieza con todo el arsenal para probarlo sin buscar botín
-      if (this.practice && !p.isBot) this.givePracticeArsenal(p);
-      p.healingUntil = 0;
-      p.healingItem = null;
-      p.healEnd = '';
-      p.reloadingUntil = 0;
-      p.reloadWeapon = null;
-
+      this.resetForMatch(p);
       if (p.isBot && p.ai) {
         p.ai.jumpDelay = this.plane ? 1.6 + rng() * (this.plane.maxDuration * 0.75) : 0;
         p.ai.targetPoint = null;
@@ -699,6 +681,46 @@ export const lobbyMethods = {
       // Práctica: el inventario completo (cargadores llenos) de cada humano; el snapshot solo trae qué armas tiene
       practiceLoadouts: this.practice ? this.practiceLoadouts() : undefined
     });
+  },
+
+  /**
+   * Vida, inventario y estado de cero para empezar una partida (Battle Royale, práctica y campo de pruebas). No toca
+   * la posición: la pone quien llama (boardPlane, placeOnGround).
+   */
+  resetForMatch(p) {
+    p.alive = true;
+    p.spectating = false;
+    p.leftMatch = false;
+    p.hp = 100;
+    p.maxHp = 100;
+    p.armor = 0;
+    p.shield = 0;
+    p.kills = 0;
+    p.placement = 0;
+    p.lastAlertedById = null;
+    p.alertedUntil = 0;
+    p.breath = SWIM_CONFIG.maxBreath;
+    p.isSwimming = false;
+    p.drownDamageAccum = 0;
+    p.equipped = 'fists';
+    p.weapons = this.createFreshWeaponsMap();
+    p.throwables = {};
+    p.stunnedUntil = 0;
+    p.fireDamageAccum = 0;
+    p.burningUntil = 0;
+    if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
+    p.reserveAmmo = 24;
+    p.medkits = 0;
+    p.bandages = 1;
+    // Accesorios de cero en cada partida (antes los de la práctica seguían en el servidor y no en el cliente)
+    p.attachments = {};
+    // En la partida libre (práctica) se empieza con todo el arsenal para probarlo sin buscar botín
+    if (this.practice && !p.isBot) this.givePracticeArsenal(p);
+    p.healingUntil = 0;
+    p.healingItem = null;
+    p.healEnd = '';
+    p.reloadingUntil = 0;
+    p.reloadWeapon = null;
   },
 
   /**
@@ -829,6 +851,7 @@ export const lobbyMethods = {
     this.mapLoadWait = null;
     this.clearTeamMatch?.();
     this.practice = false;
+    this.endTestField?.();
     this.removePracticeDummies?.();
     this.pickNextSeed();
     this.plane = null;

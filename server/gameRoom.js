@@ -34,6 +34,7 @@ const AUTO_LOOT_RADIUS2 = (Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) =>
 const TICK_EARLY_TOLERANCE_MS = 4;
 const MAX_CATCHUP_TICKS = 4;
 import { WorldTickEncoder, PLAYER_PRIVATE_FIELDS } from '../shared/snapshotCodec.js';
+import { syncPrimaries } from '../shared/weaponGroups.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
 import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loadout.js';
 
@@ -59,6 +60,7 @@ import { interactablesMethods } from './room/interactables.js';
 import { lootMethods } from './room/loot.js';
 import { playerActionsMethods } from './room/playerActions.js';
 import { combatMethods } from './room/combat.js';
+import { bulletsMethods } from './room/bullets.js';
 import { botsMethods } from './room/bots.js';
 import { wildlifeMethods } from './room/wildlife.js';
 import { stormMethods } from './room/storm.js';
@@ -70,8 +72,9 @@ import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
 import { resurgenceMethods } from './room/resurgence.js';
 import { DEFAULT_RESURGENCE_CONFIG } from '../shared/resurgenceMode.js';
+import { gunGameMethods } from './room/gunGame.js';
+import { DEFAULT_GUN_GAME_CONFIG } from '../shared/gunGameMode.js';
 import { vehiclesMethods } from './room/vehicles.js';
-import { vehicleWeaponsMethods } from './room/vehicleWeapons.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
@@ -80,6 +83,7 @@ import { bridgesMethods } from './room/bridges.js';
 import { containersMethods } from './room/containers.js';
 import { pingsMethods } from './room/pings.js';
 import { botTacticsMethods } from './room/botTactics.js';
+import { testFieldMethods } from './room/testField.js';
 import { S2C, quantize } from '../shared/protocol.js';
 import { packCover } from '../shared/physics/cover.js';
 import { SendGate } from './room/sendGate.js';
@@ -128,6 +132,8 @@ export class GameRoom {
     this.teamConfig = { ...DEFAULT_TEAM_CONFIG };
     // Modo Resurgimiento: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'resurgence')
     this.resurgenceConfig = { ...DEFAULT_RESURGENCE_CONFIG };
+    // Modo Carrera de armas: opciones de la sala (el estado de la partida va en this.teamMatch, kind 'gungame')
+    this.gunGameConfig = { ...DEFAULT_GUN_GAME_CONFIG };
     this.teamMatch = null;
 
     this.players = new Map();
@@ -324,6 +330,7 @@ export class GameRoom {
       alertedUntil: 0,
       equipped: 'fists',
       weapons: this.createFreshWeaponsMap(),
+      primaries: [null, null], // armas principales por tecla (3 y 4), en orden de recogida (syncPrimaries)
       reserveAmmo: 24,
       medkits: 0,
       bandages: 0,
@@ -415,7 +422,7 @@ export class GameRoom {
     const holdForMap = this.mapLoadHolding(now);
 
     // (el reloj de Resurgimiento tampoco corre)
-    if (holdForMap && this.teamMatch?.kind === 'resurgence') this.teamMatch.roundEndsAt += TICK_DT * 1000;
+    if (holdForMap && (this.teamMatch?.kind === 'resurgence' || this.teamMatch?.kind === 'gungame')) this.teamMatch.roundEndsAt += TICK_DT * 1000;
 
     if (this.plane && this.plane.active && !holdForMap) {
       this.plane.elapsed += TICK_DT;
@@ -449,6 +456,7 @@ export class GameRoom {
       }
     }
 
+    if (this.testField) this.updateTestField(now);
     if (isMaleconMapId(this.map?.mapId)) {
       this.attractionClockSec = (this.attractionClockSec || 0) + TICK_DT;
       // Zona Sur: el puente levadizo sube y baja con este reloj (suelo, caída al caño y baranda del tablero)
@@ -521,6 +529,7 @@ export class GameRoom {
       }
 
       if (p.isBot) {
+        if (p.testPassive) continue; // campo de pruebas: bot quieto (de blanco), sin IA
         // Un fallo en la IA de un bot no corta el tick: si no, nadie más se mueve ni sale la instantánea (todo congelado)
         try {
           this.updateBot(p, TICK_DT, now, allParticipants);
@@ -562,9 +571,9 @@ export class GameRoom {
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
-    this.updateVehicleMounts(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
     this.updateDrones(TICK_DT, now);
+    this.updateBullets(now); // balas en el aire (server/room/bullets.js)
 
     const tickTime = this.tickTimeMs(now);
     this.recordPositionHistory(tickTime);
@@ -721,6 +730,7 @@ export class GameRoom {
 
   /** Lo privado de un jugador (shared/snapshotCodec.js PLAYER_PRIVATE_FIELDS). */
   selfStateOf(p) {
+    syncPrimaries(p); // armas principales en orden de recogida (teclas 3 y 4; shared/weaponGroups.js)
     const out = {};
     for (const k of PLAYER_PRIVATE_FIELDS) out[k] = p[k] ?? {}; // sin explosivos o sin accesorios: vacío
     return out;
@@ -817,6 +827,7 @@ Object.assign(
   lootMethods,
   playerActionsMethods,
   combatMethods,
+  bulletsMethods,
   botsMethods,
   botTacticsMethods,
   wildlifeMethods,
@@ -833,7 +844,8 @@ Object.assign(
   dummiesMethods,
   teamsMethods,
   resurgenceMethods,
+  gunGameMethods,
   vehiclesMethods,
-  vehicleWeaponsMethods,
-  pingsMethods
+  pingsMethods,
+  testFieldMethods
 );

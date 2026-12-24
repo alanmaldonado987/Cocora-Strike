@@ -26,6 +26,7 @@ import {
   PLAYER_STATE,
   WATER_LEVEL,
   MOVE_MODE,
+  isProneMoveMode,
   GAME_PHASE,
   WEAPONS,
   healDurationMs,
@@ -33,16 +34,19 @@ import {
   raycastVoxels
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
-import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
-import { droneDownType } from './audio/sfxRegistry.js';
+import { droneDownType, impactMaterial, isSubsonicWeapon } from './audio/sfxRegistry.js';
+import { getWaterDepthAt } from '/shared/physics/collision.js';
+import { bulletTimeOfFlight } from '/shared/ballistics.js';
+import { createOwnShotLedger } from './audio/ownShotLedger.js';
+import { HIT_STOP_MS, lowHealthAmount, heartbeatBpm, TP_AIM_MODES } from './player/gameFeel.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap, resolveQualityId, clearAutoDowngrade, qualityChoices } from './core/quality.js';
 import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTier, withinMobileCeiling, mobileTierForCost, MOBILE_ORDER } from './core/autoQuality.js';
 import { installCheapLighting } from './core/cheapLighting.js';
 import { setTextureLimits } from './core/textureBudget.js';
@@ -86,30 +90,32 @@ import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
 import { createVehicleProxies } from './world/vehicleProxies.js';
 import { prepareSimplifier } from './player/avatarLod.js';
-import { createVehicleSight } from './ui/vehicleSight.js';
-import { launchSlotWorld, LAUNCH_TAIL } from './world/vehicleRig.js';
 import { configureVehicleModels, createVehicleModel, preloadCivilVehicleModels } from './world/vehicleModels.js';
-import { createDeployProp } from './player/deployProps.js';
-import { createMuzzleFlash } from './player/muzzleFlash.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
 import { createTeamHud } from './ui/teamHud.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
-import { onSettingsChange, renderKeyHints, keyHint, getSettings, mapKey } from './core/settings.js';
+import { onSettingsChange, renderKeyHints, keyHint, getSettings, updateSettings, mapKey, fovDegrees, FOV_FIRST_MIN, FOV_FIRST_MAX } from './core/settings.js';
+import { createConsoleCommands, runCommandLine } from './ui/consoleCommands.js';
+import { createTestFieldPanel } from './ui/testFieldPanel.js';
+import { createVehiclePreview } from './ui/vehiclePreview.js';
+import { createTestEnvironment, TIME_PRESETS, FOG_PRESETS } from './world/testEnvironment.js';
+import { createShowcase, showcaseCatalog, SHOWCASE_EMOTES } from './world/showcase.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
 import { createMapLoading } from './ui/mapLoading.js';
 import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
-import { SIGHTS } from '/shared/sights.js';
+import { SIGHTS, compatibleSights } from '/shared/sights.js';
+import { canSuppress } from '/shared/suppressor.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPingMeter } from './net/pingMeter.js';
 import { protoWasmModeFromUrl, simWasmModeFromUrl } from './net/prediction.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
-import { preloadCocoraModels, createCocoraModel, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
+import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
 import { preloadEventLods } from './world/eventModels.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
@@ -140,6 +146,9 @@ import { createKillcam } from './player/killcam.js';
 import { respawnOnFoot } from './player/respawn.js';
 import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
+import { pickPingHit } from './ui/pingAim.js';
+import { PING_TTL_MS, PING_REMOVE_AIM_RAD, pingPressAction } from '/shared/pings.js';
+import { updateOutlineScale } from './player/avatarOutline.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
 import { installPageLifecycle } from './net/pageLifecycle.js';
@@ -229,6 +238,8 @@ applyPostFx();
 onSettingsChange(applyPostFx);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
+/** Disparos propios que ya sonaron en el cliente y cuyo eco del servidor no debe repetirlos */
+const ownShotLedger = createOwnShotLedger();
 // Villancicos alrededor del árbol de Navidad gigante de la Plaza de Salento (map.christmasTree)
 const christmasMusic = new ChristmasMusic(audio);
 // La música del lobby se intenta encender ya al cargar (y el tema se descarga mientras tanto). Si el navegador lo
@@ -363,8 +374,7 @@ loadingUi.set(80, 'Compilando shaders…');
   scene.add(explosivesWarm);
   warmGroupList.push(explosivesWarm);
   configureVehicleModels({
-    makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel,
-    createDeployed: createDeployProp, createFlash: createMuzzleFlash
+    makeMat: toToonMaterial, markShared: markSharedCocoraResource
   });
   const vehicleWarm = new THREE.Group();
   vehicleWarm.name = 'vehicleWarmUp';
@@ -493,7 +503,7 @@ function mapIsBuilt(seed, mapId) {
 async function buildMatchMap(seed, mapId) {
   if (mapIsBuilt(seed, mapId)) return true;
   const token = ++mapBuildToken;
-  mapLoading.show(mapFullName(mapId));
+  mapLoading.show(mapFullName(mapId), mapId);
   let built = null;
   try {
     built = await world.buildFromSeedAsync(seed, mapId, (k) => mapLoading.set(4 + k * 80, k < 0.5 ? 'Generando el terreno…' : 'Colocando edificios, árboles y agua…'));
@@ -885,75 +895,71 @@ const killcam = createKillcam({
   }
 });
 const _replayFwd = new THREE.Vector3();
-// Marcas (shared/pings.js): rueda del ratón o L marcan lo que hay en la mira; las ven tus compañeros
+// Marcas (shared/pings.js): rueda del ratón o L. Una pulsación pone una marca azul fija donde apunta la mira; otra
+// dentro de PING_DOUBLE_MS la vuelve roja (enemigo) en el mismo punto; pulsar con la mira sobre la tuya la quita.
+// Las ven tus compañeros. No sigue a nadie: es solo un punto
 const pingMarkers = createPingMarkers({
   camera,
   getSelfId: () => net.selfId,
   getSelfPos: () => (localPlayer.alive ? localPlayer : camera.position),
-  getTargetPos: (id) => {
-    const e = net.remotePlayers.get(id);
-    return e && e.alive && e.avatarShown !== false ? e.avatar?.root.position ?? null : null;
-  },
   onAdd: (ping) => audio.playPing?.(ping.kind)
 });
 const _pingDir = new THREE.Vector3();
 const _pingTo = new THREE.Vector3();
-let lastPingAt = 0;
-/** Qué hay en la mira: un enemigo a la vista, un objeto, un vehículo o el punto del suelo. */
+/** Última pulsación de marcar (hora y lo que hizo) y la marca propia viva según lo que se mandó. */
+let lastPing = null;
+let myPing = null;
 localPlayer.onPingRequest = () => {
   const now = performance.now();
-  if (now - lastPingAt < 350 || !currentMap || !localPlayer.alive) return;
-  lastPingAt = now;
+  if ((lastPing && now - lastPing.t < 60) || !currentMap || !localPlayer.alive) return;
+  if (myPing && now > myPing.until) myPing = null;
   const cam = camera.position;
   camera.getWorldDirection(_pingDir);
-  const wall = raycastVoxels(currentMap, cam, _pingDir, 500);
-  const wallDist = wall.hit ? wall.dist : 500;
-  // Enemigo: el más cercano a la línea de la mira (con más holgura cuanto más lejos) y sin pared delante
-  let enemy = null;
-  let bestScore = Infinity;
-  for (const e of net.remotePlayers.values()) {
-    if (!e.alive || !e.avatar || e.avatarShown === false || net.relationTo(e) === 'ally') continue;
-    if (e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
-    _pingTo.copy(e.avatar.root.position).setY(e.avatar.root.position.y + 1.1).sub(cam);
+  let aimingAtOwn = false;
+  if (myPing) {
+    _pingTo.set(myPing.x, myPing.y, myPing.z).sub(cam);
     const along = _pingTo.dot(_pingDir);
-    if (along < 1 || along > Math.min(400, wallDist + 1.5)) continue;
-    const perp = _pingTo.addScaledVector(_pingDir, -along).length();
-    const tol = 1.1 + along * 0.015;
-    if (perp < tol && perp / tol < bestScore) {
-      bestScore = perp / tol;
-      enemy = e;
+    if (along > 0) {
+      const perp = _pingTo.addScaledVector(_pingDir, -along).length();
+      aimingAtOwn = perp < Math.max(0.5, along * Math.tan(PING_REMOVE_AIM_RAD));
     }
   }
-  if (enemy) {
-    const p = enemy.avatar.root.position;
-    net.sendPing({ kind: 'enemy', x: p.x, y: p.y + 1.9, z: p.z, targetId: enemy.id });
+  const action = pingPressAction(now, lastPing, aimingAtOwn);
+  if (action === 'enemy') {
+    // La azul recién puesta pasa a roja en el mismo punto
+    net.sendPing({ kind: 'enemy', x: lastPing.x, y: lastPing.y, z: lastPing.z });
+    lastPing = { ...lastPing, t: now, kind: 'enemy' };
+    myPing = { ...lastPing, until: now + PING_TTL_MS };
     return;
   }
-  if (!wall.hit) return; // al cielo: nada que marcar
-  const hx = cam.x + _pingDir.x * wall.dist;
-  const hy = cam.y + _pingDir.y * wall.dist;
-  const hz = cam.z + _pingDir.z * wall.dist;
-  // Objeto del suelo cerca del punto
-  let item = null;
-  let itemD = 1.8;
-  for (const it of world.lootItemsData?.values() || []) {
-    const d = Math.hypot(it.x - hx, (it.y ?? hy) - hy, it.z - hz);
-    if (d < itemD) {
-      itemD = d;
-      item = it;
-    }
-  }
-  if (item) {
-    net.sendPing({ kind: 'loot', x: item.x, y: (item.y ?? hy) + 0.6, z: item.z, label: lootItemLabel(item) || undefined });
+  if (action === 'clear') {
+    net.sendPing({ kind: 'clear', x: 0, y: 0, z: 0 });
+    lastPing = { t: now, kind: 'clear' };
+    myPing = null;
     return;
   }
-  const veh = vehicleView.nearest(hx, hz, 1.5);
-  if (veh) {
-    const vp = veh.root.position;
-    net.sendPing({ kind: 'vehicle', x: vp.x, y: vp.y + 2, z: vp.z, label: VEHICLE_TYPES[veh.type]?.name });
-    return;
+  // Primer choque entre el mundo y lo que hay encima (soldados, bots, muñecos, vehículos, objetos): la marca cae justo
+  // sobre lo que se apunta (ui/pingAim.js), fija en ese punto
+  const wall = raycastVoxels(currentMap, cam, _pingDir, 500);
+  const bodies = [];
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || !e.avatar || e.avatarShown === false || e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
+    const p = e.avatar.root.position;
+    const low = isProneMoveMode(e.moveMode) ? 0.6 : e.moveMode === MOVE_MODE.CROUCH_IDLE || e.moveMode === MOVE_MODE.CROUCH_WALK ? 1.25 : undefined;
+    bodies.push({ x: p.x, y: p.y, z: p.z, height: low });
   }
-  net.sendPing({ kind: 'go', x: hx, y: hy + 0.2, z: hz });
+  const loot = [];
+  for (const it of world.lootItemsData?.values() || []) loot.push({ x: it.x, y: it.y ?? 0, z: it.z });
+  const hit = pickPingHit(cam, _pingDir, wall.hit ? wall.dist : Infinity, { bodies, vehicles: vehicleView.pingBoxes(), loot }, 500);
+  if (!hit) return; // al cielo: nada que marcar
+  // En el mundo, un poco por encima del suelo; sobre un soldado o un vehículo, en el punto mismo
+  const lift = hit.what === 'world' ? 0.25 : 0;
+  const x = cam.x + _pingDir.x * hit.dist;
+  const y = cam.y + _pingDir.y * hit.dist + lift;
+  const z = cam.z + _pingDir.z * hit.dist;
+  net.sendPing({ kind: 'go', x, y, z });
+  lastPing = { t: now, kind: 'go', x, y, z };
+  myPing = { ...lastPing, until: now + PING_TTL_MS };
 };
 
 /** Retraso con que se dibuja a los demás (ms): un evento que llega ahora se ve dentro de esto. */
@@ -1050,23 +1056,17 @@ function recordReplayFrame() {
     f.speed = v.drawnSpeed || 0;
     f.steer = v.drawnSteer || 0;
     f.rotor = v.drawnRotor || 0;
-    // Torreta y arma (en `look` y `phase`, que los vehículos no usan): hacia dónde apuntaban
-    f.look = v.rig?.aimYaw ?? 0;
-    f.phase = v.rig?.aimPitch ?? 0;
     v.replayInfo ??= { vehicleType: v.type, vehicleId: v.id };
     v.replayKey ??= `veh:${v.id}`;
     replayRecorder.record(v.replayKey, now, f, v.replayInfo);
   });
 }
-// Mira del tanque y de la rampa del camión, y el círculo de su cañón (ui/vehicleSight.js)
-const vehicleSight = createVehicleSight(ui.hudScreen);
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;
 const getPlaneState = () => planeState;
 const getStormState = () => stormState;
 /** Oculta óptica, retícula, visión nocturna y filtro verde (muerte, fin de partida, volver a la sala) y sincroniza la caché del HUD. */
 function hideOpticsUi() {
-  vehicleSight.hide();
   ui.sniperScopeOverlay?.classList.add('hidden');
   ui.reflexReticle?.classList.add('hidden');
   ui.nvOverlay?.classList.add('hidden');
@@ -1120,8 +1120,53 @@ const decals = createDecals(scene, () => currentMap, () => localPlayer);
 // Huellas en la arena de los otros jugadores y bots (con sus posiciones interpoladas)
 const remoteFootprints = createRemoteFootprints(decals);
 // Vainas que caen y humo del cañón al disparar
-const gunFx = createGunFx(scene, () => currentMap, () => localPlayer);
+const gunFx = createGunFx(scene, () => currentMap, () => localPlayer, { addLightAnchor: world.addLightAnchor.bind(world) });
 world.impactFxExternal = true; // sin los cuadritos amarillos de impacto: polvo, astillas y chispas de gunFx
+const _splash = { x: 0, y: 0, z: 0 };
+
+/** ¿La bala de `from` a `to` entra al agua? Deja en _splash dónde cruza la superficie. */
+function bulletWaterSplash(from, to) {
+  const map = currentMap;
+  const wl = map?.waterLevel ?? WATER_LEVEL;
+  if (!map || to.y > wl + 0.05 || from.y <= wl) return false;
+  const k = (from.y - wl) / (from.y - to.y || 1);
+  _splash.x = from.x + (to.x - from.x) * k;
+  _splash.y = wl;
+  _splash.z = from.z + (to.z - from.z) * k;
+  return getWaterDepthAt(map, _splash.x, _splash.z) > 0.05;
+}
+
+/**
+ * Impacto de una bala en `point` (viene de `from`): sangre si dio en alguien; si no, salpicadura en el agua, o hueco
+ * (decals.js) y el polvo, astillas o chispas de su material (gunFx.js), con su sonido. Lo llama la trazadora al llegar la
+ * punta (effects.js onTracerArrive) y la corrección BULLET_IMPACT.
+ */
+function bulletImpactAt(weapon, from, point, flesh) {
+  if (!point || !from) return;
+  if (weapon === 'fists') {
+    if (flesh) audio.playBulletImpact?.(weapon, point, { flesh: true });
+    return;
+  }
+  if (flesh) {
+    gunFx.emitImpact(point, from, true);
+    audio.playBulletImpact?.(weapon, point, { flesh: true });
+    return;
+  }
+  if (bulletWaterSplash(from, point)) {
+    gunFx.emitImpact(_splash, from, false, 'water');
+    audio.playBulletImpact?.(weapon, _splash, { water: true });
+    return;
+  }
+  const hole = decals.addBulletHole(from, point);
+  gunFx.emitImpact(point, from, false, hole ? impactMaterial(hole) : 'stone');
+  if (hole) audio.playBulletImpact?.(weapon, point, hole);
+}
+
+// La punta de una trazadora llegó: su impacto (el principal, o el perdigón endIdx)
+world.onTracerArrive = (shot, endIdx) => {
+  const end = endIdx < 0 ? shot.endPoint : shot.extraEnds?.[endIdx];
+  bulletImpactAt(shot.weapon, shot.origin, end, endIdx < 0 && Boolean(shot.hitPlayer));
+};
 const _remoteMuzzle = new THREE.Vector3();
 const _selfMuzzle = new THREE.Vector3();
 const _selfFwd = new THREE.Vector3();
@@ -1153,8 +1198,7 @@ const _blastDir = new THREE.Vector3();
 
 /**
  * Rebufo, gases y fogonazo al disparar un arma pesada (world/explosivesFx.launchBlast; tarea 18), para el propio y los
- * demás: el RPG-7 y el Javelin desde la cola del tubo al hombro (la dirección de su mirada); el mortero y el tatuco en la
- * boca del tubo emplazado, que además da el golpe hacia la base.
+ * demás: el RPG-7 y el Javelin desde la cola del tubo al hombro (la dirección de su mirada).
  */
 function emitHeavyLaunchFx(data) {
   const wSpec = WEAPONS[data.weapon];
@@ -1162,10 +1206,6 @@ function emitHeavyLaunchFx(data) {
   const self = data.shooterId === net.selfId;
   const entry = self ? null : net.remotePlayers.get(data.shooterId);
   const avatar = self ? localPlayer.avatar : entry?.avatar;
-  if (wSpec.deploy === 'mortar') {
-    if (avatar?.triggerDeployBlast?.(_blastPos, _blastDir)) explosivesFx.launchBlast(wSpec.projectile === 'tatuco' ? 'tatuco' : 'mortar', _blastPos, _blastDir, blastDistance(_blastPos));
-    return;
-  }
   if (wSpec.projectile !== 'rocket' && wSpec.projectile !== 'javelin') return;
   const yaw = self ? localPlayer.yaw : entry?.yaw || 0;
   const pitch = self ? localPlayer.pitch : entry?.pitch || 0;
@@ -1179,83 +1219,6 @@ function emitHeavyLaunchFx(data) {
   const sy = Math.sin(yaw);
   _blastPos.set(px - cy * 0.18, data.origin.y - 0.05, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
   explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
-}
-
-/**
- * Sonido de un disparo de arma de vehículo (shared/vehicleWeapons.js `sound`): el de su arma de mano, sin las vainas
- * ni el cerrojo del arma propia; se oye desde la boca (también quien la maneja: va justo detrás).
- */
-function vehicleShotSound(data) {
-  const self = data.shooterId === net.selfId;
-  const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
-  if (data.weapon === 'cannon') {
-    // Cañón del tanque: estampido grave (la explosión grande, más aguda y corta) y el golpe del tubo
-    const o = { distance: self ? 0 : d, maxHear: 600, sourcePos: self ? null : data.origin, jitter: 0.04 };
-    audio.playSample?.('exp_heavy', { ...o, volume: 0.95, pitch: 1.3 });
-    audio.playSample?.('launch_mortar', { ...o, volume: 0.8, pitch: 0.7 });
-    return;
-  }
-  audio.playShot(data.weapon, self ? 0 : d, self ? null : data.origin, false, false);
-}
-
-/**
- * Fogonazo de un proyectil que sale de un vehículo (cañón, misil, cohete): la llamarada en la boca, hacia `dir`.
- * @param {{ origin: { x: number, y: number, z: number }, dir?: { x: number, y: number, z: number }, vweapon?: string }} data
- */
-function emitVehicleLaunchFx(data) {
-  if (!data.dir) return;
-  const p = VEHICLE_WEAPONS[data.vweapon]?.projectile;
-  if (!p) return;
-  _blastDir.set(data.dir.x, data.dir.y, data.dir.z);
-  _blastPos.set(data.origin.x, data.origin.y, data.origin.z);
-  const d = blastDistance(_blastPos);
-  explosivesFx.vehicleBlast(p === 'tank_shell' ? 'cannon' : p === 'veh_missile' ? 'missile' : 'podrocket', _blastPos, _blastDir, LAUNCH_TAIL[data.vweapon] || 0, d);
-}
-
-/**
- * Sacudida de la cámara con las armas de los vehículos (solo mueve la cámara, no la mira): la propia entera; las de los
- * demás, el cañón y el misil cuando disparan cerca.
- */
-const VEHICLE_SHAKE = Object.freeze({
-  tank_cannon: Object.freeze({ own: 0.16, sec: 0.5, nearM: 28 }),
-  truck_missile: Object.freeze({ own: 0.1, sec: 0.7, nearM: 20 }),
-  heli_rocket: Object.freeze({ own: 0.035, sec: 0.18, nearM: 0 }),
-  turret_m2: Object.freeze({ own: 0.014, sec: 0.1, nearM: 0 }),
-  turret_m240: Object.freeze({ own: 0.01, sec: 0.08, nearM: 0 }),
-  heli_minigun: Object.freeze({ own: 0.006, sec: 0.07, nearM: 0 })
-});
-function vehicleShotShake(data) {
-  const s = VEHICLE_SHAKE[data.vweapon];
-  if (!s) return;
-  let k = 0;
-  if (data.vehicleId === localPlayer.vehicleId && localPlayer.alive) k = data.shooterId === net.selfId ? 1 : 0.7;
-  else {
-    const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
-    if (d < s.nearM) k = 0.6 * (1 - d / s.nearM);
-  }
-  // Una sacudida más fuerte en curso (una explosión) no la corta la ráfaga
-  const now = localPlayer.shakeTimer > 0 ? (localPlayer.shakeIntensity * localPlayer.shakeTimer) / localPlayer.shakeDuration : 0;
-  if (s.own * k > now) localPlayer.triggerCameraShake(s.own * k, s.sec);
-}
-
-const _ejectAt = new THREE.Vector3();
-/** Sonidos de la recarga de los misiles y cohetes (vehicleReload.js): muestras del juego con otro tono. */
-const RELOAD_CUE_SOUNDS = Object.freeze({
-  hydraulic: Object.freeze({ name: 'smoke_hiss', volume: 0.3, pitch: 0.55 }),
-  lock: Object.freeze({ name: 'rl_tube_lock', volume: 0.85, pitch: 0.6 }),
-  ready: Object.freeze({ name: 'rl_hmg_charge', volume: 0.7, pitch: 0.75 }),
-  shellIn: Object.freeze({ name: 'rl_mortar_round', volume: 0.8, pitch: 0.65 }),
-  beltOpen: Object.freeze({ name: 'rl_lmg_open', volume: 0.7, pitch: 0.95 }),
-  beltIn: Object.freeze({ name: 'rl_lmg_boxin', volume: 0.75, pitch: 0.95 }),
-  beltClose: Object.freeze({ name: 'rl_lmg_close', volume: 0.7, pitch: 0.95 }),
-  rocketIn: Object.freeze({ name: 'rl_tube_load', volume: 0.6, pitch: 1.25 })
-});
-function vehicleReloadCue(cue, pos) {
-  const s = RELOAD_CUE_SOUNDS[cue];
-  if (!s) return;
-  const d = Math.hypot(pos.x - localPlayer.x, pos.y - localPlayer.y, pos.z - localPlayer.z);
-  if (d > 60) return;
-  audio.playSample?.(s.name, { volume: s.volume, pitch: s.pitch, distance: d, maxHear: 60, sourcePos: pos, jitter: 0.04 });
 }
 
 /** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
@@ -1274,9 +1237,6 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
   // (particleScale: «movil» con un 35 %; sin él, la mitad con lowDetail)
-  // Misil o cohete de un vehículo: de qué riel o tubo salió y dónde está ahora (world/vehicles.js, vehicleRig.js)
-  claimVehicleLaunch: (type, x, y, z) => vehicleView.claimLaunch(type, x, y, z),
-  launchSlotWorld: (rig, w, k, pos, quat) => launchSlotWorld(rig, w, k, pos, quat),
   quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail), particleScale: quality.particleScale }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
@@ -1290,8 +1250,58 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
 let airdropSmokeId = 0;
 // Vehículos de tierra (modelos por código con los materiales del juego; configureVehicleModels va arriba, antes del
 // primer precalentado, con un vehículo de cada tipo oculto)
+// ==================== CAMPO DE PRUEBAS (solo en este cliente) ====================
+// Entorno (hora, niebla, nubes) y vitrinas configurables; se activan en el mapa plano y se deshacen al salir.
+const testEnvironment = createTestEnvironment(world);
+const showcase = createShowcase({ scene, getMap: () => (testFieldMatch ? currentMap : null) });
+/** Al entrar o salir del campo de pruebas: vitrinas puestas o quitadas, entorno como en el juego. */
+function syncTestFieldScene() {
+  testEnvironment.reset();
+  showcase.rebuild();
+  if (!testFieldMatch) testFieldPanel?.close();
+}
+const _tfDir = new THREE.Vector3();
+/** Punto fijo que pone la consola de un piso mientras ejecuta un botón (frente a la consola solo está el muro). */
+let testFieldAimOverride = null;
+/** Punto del mundo al que apunta la cámara (hasta 200 m), o null si mira al cielo. */
+function testFieldAimPoint() {
+  if (testFieldAimOverride) return testFieldAimOverride;
+  if (!currentMap) return null;
+  camera.getWorldDirection(_tfDir);
+  const hit = raycastVoxels(currentMap, camera.position, _tfDir, 200);
+  if (!hit.hit) return null;
+  const d = Math.max(0, hit.dist - 0.05);
+  return { x: camera.position.x + _tfDir.x * d, y: camera.position.y + _tfDir.y * d, z: camera.position.z + _tfDir.z * d };
+}
+let localFxId = 0;
+/** Efecto visual sin daño (fx de la consola) donde se apunta o 8 m delante. */
+function playLocalFx(kind) {
+  let at = testFieldAimPoint();
+  if (!at) {
+    at = { x: localPlayer.x + Math.sin(localPlayer.yaw) * -8, y: localPlayer.y, z: localPlayer.z + Math.cos(localPlayer.yaw) * -8 };
+    at.y = currentMap ? currentMap.getGroundHeightAt(at.x, at.z, at.y + 2) : at.y;
+  }
+  const id = `local_fx_${++localFxId}`;
+  switch (kind) {
+    case 'explosion': explosivesFx.explode({ id, x: at.x, y: at.y, z: at.z, r: 6 }); break;
+    case 'aturdidora': explosivesFx.explode({ id, kind: 'stun', x: at.x, y: at.y, z: at.z, r: 6 }); break;
+    case 'humo': explosivesFx.addArea({ id, kind: 'smoke', x: at.x, y: at.y, z: at.z, r: 5, durationMs: 15000 }); break;
+    case 'fuego': explosivesFx.addArea({ id, kind: 'fire', x: at.x, y: at.y, z: at.z, r: 3.5, durationMs: 10000 }); break;
+    case 'chispas': explosivesFx.explode({ id, kind: 'fire', x: at.x, y: at.y, z: at.z, r: 2 }); break;
+    case 'impactos': {
+      const origin = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+      for (let i = 0; i < 6; i++) {
+        const end = { x: at.x + (Math.random() - 0.5) * 1.5, y: at.y + Math.random() * 1.2, z: at.z + (Math.random() - 0.5) * 1.5 };
+        gunFx.emitImpact(end, origin, false);
+        decals.addBulletHole(origin, end);
+      }
+      break;
+    }
+    default: return false;
+  }
+  return true;
+}
 const vehicleView = createVehicleView(scene, {
-  onReloadCue: vehicleReloadCue,
   onHitSparks(x, y, z) {
     for (let i = 0; i < 6; i++) {
       world._acquireParticle(
@@ -1392,6 +1402,10 @@ function standUpRevived(at) {
 
 /** Mensajes del chat en plena partida (aviso corto): los del equipo en todos los equipos; los demás, en el móvil. */
 let matchChatToast = null;
+/** Último estado de la sala (fase, anfitrión, jugadores) para la consola (F2); antes de la red, que lo rellena. */
+let lastLobbyState = null;
+/** La partida en curso es el campo de pruebas (mapa plano; server/room/testField.js). */
+let testFieldMatch = false;
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
@@ -1453,6 +1467,7 @@ const net = new NetworkManager(scene, {
   },
 
   onLobbyState(data) {
+    lastLobbyState = data; // la consola (F2) mira quién es el anfitrión, la fase y los jugadores
     // También llega con la partida en curso (alguien se conecta): ahí no se corta la repetición ni se borran las marcas
     if (data.phase === GAME_PHASE.LOBBY) {
       killcam.stop();
@@ -1461,6 +1476,7 @@ const net = new NetworkManager(scene, {
     lobby.renderLobbyState(data);
     teamLobby.render(data);
     resurgenceLobby.render(data);
+    gunGameLobby.render(data);
     lobbyCharacters = new Set((data.players || []).map((p) => p.character));
     // En plena partida solo llegan espectadores, que no se ven: su personaje se carga al volver a la sala
     if (!localPlayer.active) for (const id of lobbyCharacters) needCharacter(id);
@@ -1493,7 +1509,7 @@ const net = new NetworkManager(scene, {
       world.applyCloudiness(data.cloudiness || world.cloudiness || 'auto', data.nextSeed);
     }
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed)) {
-      lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId };
+      lobbyNextMap = { seed: data.nextSeed, mapId: sanitizeMapId(data.mapId), scenarioId: data.resurgenceConfig?.mapId, gunGameScenarioId: data.gunGameConfig?.mapId };
     }
     if (data.phase === GAME_PHASE.LOBBY) mapLoadingSent = false; // la partida que cargaba ya no sigue
   },
@@ -1537,11 +1553,15 @@ const net = new NetworkManager(scene, {
     if (practiceMatch) localPlayer.grantAllSights(); // práctica: todas las miras para probarlas
     // Accesorios que el servidor ya da al empezar (Equipos con «Arsenal completo», práctica)
     localPlayer.syncAttachments(data.players?.[net.selfId]?.attachments);
-    if (data.practice) {
+    testFieldMatch = Boolean(data.testField);
+    if (testFieldMatch) {
+      hud.showToast(`Campo de pruebas · ${keyHint('console')}: consola («ayuda») · «panel» para el menú de pruebas`, 'crosshair');
+    } else if (data.practice) {
       hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed/mapId): solo se reconstruye si no coincide
     const lootSync = applyMatchWorld(data);
+    syncTestFieldScene(); // vitrinas y entorno del campo de pruebas (o fuera, si no lo es)
 
     const me = data.players?.[net.selfId];
     // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
@@ -1568,7 +1588,7 @@ const net = new NetworkManager(scene, {
     localPlayer.resetPredictionBuffers?.();
     localPlayer.planeViewMode = 'cabin_third';
     localPlayer.resetSpectator?.();
-    localPlayer.cameraMode = 'third';
+    localPlayer.cameraMode = 'first'; // cada partida empieza en primera persona
     const myCharacter = me?.character || loadout.character;
     const spawnOwnAvatar = () => localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
@@ -1643,7 +1663,7 @@ const net = new NetworkManager(scene, {
       localPlayer.yaw = planeState.yaw + Math.PI;
       localPlayer.pitch = -0.08;
     } else if (me) {
-      // Sin avión: Equipos en su base, Resurgimiento, o un escenario pequeño en cualquier modo
+      // Sin avión: Equipos en su base, Resurgimiento, un escenario pequeño en cualquier modo o el campo de pruebas
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.state = PLAYER_STATE.GROUND;
       localPlayer.onGround = true;
@@ -1801,6 +1821,8 @@ const net = new NetworkManager(scene, {
         // la que ya no se tiene
         localPlayer.fpRig?.syncPacks?.(me.unlockedWeapons);
       }
+      // Armas principales por tecla (3 y 4), en el orden de recogida que lleva el servidor
+      if (Array.isArray(me.primaries)) localPlayer.primaries = me.primaries;
       if (me.throwables) localPlayer.throwables = me.throwables;
       // Abatido: también por aquí, por si el aviso se perdió en un corte
       if (me.downed && !localPlayer.downed) goDown(me.downed);
@@ -2025,19 +2047,8 @@ const net = new NetworkManager(scene, {
     let tracerOrigin = data.origin;
     let pinLocal = null;
     const isSelfShot = data.shooterId === net.selfId;
-    // Arma de un vehículo (torreta, cañón, helicóptero: shared/vehicleWeapons.js): sale de la boca que mandó el servidor
-    const fromVehicle = Boolean(data.vehicleId);
-    if (fromVehicle) {
-      if (isSelfShot) localPlayer.onVehicleWeaponShot?.(data);
-      vehicleView.onShot(data);
-      vehicleShotShake(data);
-      // La propia sale de la boca tal como se dibuja ahora (la torreta local va un pelo por delante del servidor)
-      if (isSelfShot && localPlayer.vehicleMountMuzzle?.(_selfMuzzle, _remoteFwd, data.vbarrel | 0, data.vw | 0)) tracerOrigin = _selfMuzzle;
-    }
     // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
-    if (fromVehicle) {
-      // (nada: ni la boca del arma de mano ni la del avatar)
-    } else if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
+    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
       const shot = localPlayer.takeShotVisual(data.origin, data.endPoint, data.weapon);
       if (shot) {
         _selfEye.copy(shot.eye);
@@ -2072,30 +2083,22 @@ const net = new NetworkManager(scene, {
         }
       }
     }
-    if (fromVehicle) emitVehicleLaunchFx(data);
-    else if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
-    // Proyectil de vehículo: sin trazadora ni impacto (el proyectil y su explosión van aparte)
-    if (fromVehicle && VEHICLE_WEAPONS[data.vweapon]?.kind === 'projectile') {
-      vehicleShotSound(data);
-      return;
-    }
-    world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
-    // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
-    if (data.weapon !== 'fists' && data.endPoint) {
-      gunFx.emitImpact(data.endPoint, data.origin, Boolean(data.hitPlayer));
-      if (Array.isArray(data.extraEnds)) for (const end of data.extraEnds) gunFx.emitImpact(end, data.origin, false);
-    }
-    // Hueco donde la bala (o cada perdigón) pegó en una superficie; el machete y los lanzadores no dejan. Y su sonido
-    // según el material (o carne si dio en alguien), y el chasquido de la bala si pasó cerca del oyente
-    const hole = data.weapon !== 'fists' && data.endPoint && !data.hitPlayer ? decals.addBulletHole(data.origin, data.endPoint) : null;
-    if (data.endPoint && (hole || data.hitPlayer)) audio.playBulletImpact?.(data.weapon, data.endPoint, data.hitPlayer ? { flesh: true } : hole);
-    if (data.weapon !== 'fists' && Array.isArray(data.extraEnds)) {
-      for (const end of data.extraEnds) {
-        const h = decals.addBulletHole(data.origin, end);
-        if (h) audio.playBulletImpact?.(data.weapon, end, h);
+    if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
+    // Trazadora viajera (effects.js): sale a la velocidad del arma por su parábola y, al llegar la punta, el impacto,
+    // el hueco y su sonido (onTracerArrive -> bulletImpactAt). Con silenciador y bala subsónica apenas se ve.
+    const ballistic = WEAPONS[data.weapon] || null;
+    // El machete no dispara: sin trazadora (se veía como una línea en el centro de la pantalla al golpear)
+    if (data.weapon === 'fists') {
+      if (data.hitPlayer && data.endPoint) bulletImpactAt(data.weapon, data.origin, data.endPoint, true);
+    } else {
+      const dimTracer = Boolean(data.suppressed) && isSubsonicWeapon(data.weapon);
+      world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal, ballistic, dimTracer, data);
+      // Chasquido de la bala si pasa cerca del oyente, en el instante en que pasa (audio: playBulletFlyby)
+      if (data.shooterId !== net.selfId && data.endPoint) {
+        const len = Math.hypot(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+        audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint, ballistic ? bulletTimeOfFlight(ballistic, len) : 0);
       }
     }
-    if (data.shooterId !== net.selfId && data.endPoint) audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint);
 
     const dist = Math.hypot(
       data.origin.x - localPlayer.x,
@@ -2103,17 +2106,12 @@ const net = new NetworkManager(scene, {
       data.origin.z - localPlayer.z
     );
     const isSelf = data.shooterId === net.selfId;
-    if (fromVehicle) {
-      vehicleShotSound(data);
-      // Fogonazo y vaina en la boca de la torreta (también la propia: no hay arma en la mano que los saque)
-      _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
-      if (_remoteFwd.lengthSq() > 1e-4) {
-        _remoteMuzzle.set(tracerOrigin.x, tracerOrigin.y, tracerOrigin.z);
-        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd.normalize(), eject: vehicleView.ejectPoint(data, _ejectAt) });
-      }
-      return;
+    // El propio ya sonó en el fotograma del clic (localPlayer.onShotFx): su eco no lo repite
+    if (!isSelf || !ownShotLedger.consume(data.weapon, performance.now())) {
+      audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
     }
-    audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
+    // Tiroteo cerca: el ambiente baja para que manden los disparos
+    if (!isSelf && dist < 45 && !data.suppressed) audio.duckAmbience?.(1 - dist / 60);
     // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
     if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
       const shooter = net.remotePlayers.get(data.shooterId);
@@ -2121,7 +2119,7 @@ const net = new NetworkManager(scene, {
       if (_remoteFwd.lengthSq() > 1e-4) {
         _remoteMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
         if (shooter?.avatar?.getMuzzleWorldPosition) shooter.avatar.getMuzzleWorldPosition(_remoteMuzzle, _remoteMuzzle, true);
-        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd });
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd, suppressed: Boolean(data.suppressed) });
       }
     }
 
@@ -2131,11 +2129,26 @@ const net = new NetworkManager(scene, {
     }
   },
 
+  // Corrección de una bala que voló más de un tick: el impacto real (sangre, o polvo y hueco en la superficie)
+  onBulletImpact(data) {
+    if (data?.point) bulletImpactAt(data.weapon, data.origin, data.point, Boolean(data.hitPlayer));
+  },
+
   onPlayerDamaged(data) {
     if (data.attackerId === net.selfId && data.targetId !== net.selfId) {
       damageLog.addDealt(data, lastSnapshotPlayers?.[data.targetId]?.hp, performance.now());
+      // Baja (o abatido): marca roja y su propio golpe; chaleco o escudo: marca gris azulada
+      const lethal = (data.hp ?? 1) <= 0;
+      // Golpe cuerpo a cuerpo que acierta: el arma en pantalla se congela un instante y la vista da un tirón
+      if (data.source === 'fists') {
+        localPlayer.hitStopUntil = performance.now() + HIT_STOP_MS;
+        localPlayer.addCameraTrauma?.(0.28);
+      }
+      const armorOnly = !lethal && (data.armorDamage || 0) + (data.shieldDamage || 0) > (data.damage || 0);
       audio.playHitmarker(data.isHeadshot);
-      hud.showHitmarker(data.isHeadshot);
+      if (lethal) audio.playKillConfirm?.(data.isHeadshot);
+      else if (data.armorDamage > 0 && data.armor === 0) audio.playArmorBreak?.();
+      hud.showHitmarker(lethal ? 'kill' : data.isHeadshot ? 'head' : armorOnly ? 'armor' : 'body');
       hud.spawnFloatingDamage(data.hitPoint, data.damage, data.isHeadshot, data.armorDamage || 0, data.shieldDamage || 0);
       if (data.shieldDamage) audio.playShieldHit?.(data.shieldBroken);
       hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
@@ -2156,9 +2169,11 @@ const net = new NetworkManager(scene, {
         hud.flashDamage('rgba(220, 38, 38, 0.78)');
         hud.showToast(`¡Impacto por caída! (-${data.damage} HP)`, 'triangle-alert');
       } else {
-        audio.playDamage();
+        audio.playDamage(data.damage);
         hud.flashDamage('rgba(239, 68, 68, 0.65)');
         if (data.from) damageIndicator.add(data.from, data.damage, data.attackerId, performance.now());
+        // Golpe de cámara: se ladea hacia el lado contrario al tirador y tiembla según el daño (no mueve la puntería)
+        if (data.damage > 0 && data.source !== 'explosion') localPlayer.applyHitPunch?.(data.damage, data.from || null);
       }
     }
   },
@@ -2220,25 +2235,22 @@ const net = new NetworkManager(scene, {
     hideDeathUi();
     standUpRevived(data);
     respawnOnFoot(localPlayer, data);
-    const lo = data.loadout;
-    if (lo) {
-      localPlayer.weapons = createWeaponInventory();
-      for (const [id, w] of Object.entries(lo.weapons || {})) {
-        if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
-      }
-      localPlayer.reserveAmmo = lo.reserveAmmo ?? localPlayer.reserveAmmo;
-      localPlayer.bandages = lo.bandages ?? localPlayer.bandages;
-      localPlayer.medkits = lo.medkits ?? localPlayer.medkits;
-      localPlayer.throwables = {};
-      localPlayer.reloading = false;
-      audio.cancelReload?.();
-      if (lo.equipped && localPlayer.weapons[lo.equipped]) {
-        localPlayer.equipped = lo.equipped;
-        localPlayer.setEquippedWeaponVisual(lo.equipped, true);
-      }
-    }
+    if (data.loadout) applyServerLoadout(data.loadout);
     lifeStartedAt = performance.now();
     hud.showToast('¡De vuelta en la partida!', 'crosshair');
+  },
+
+  /** Modo Carrera de armas: niveles, muertes, reloj y reapariciones pendientes. */
+  onGunGameState(data) {
+    if (teamMatch?.kind === 'gungame') teamMatch = { ...teamMatch, ...data };
+    teamHud.gunGameState(data);
+  },
+
+  /** Modo Carrera de armas: subiste de nivel; si estás vivo, el arma nueva en la mano ya (sin aviso en pantalla). */
+  onGunGameLevel(data) {
+    if (data.playerId !== net.selfId || !data.loadout || !localPlayer.alive) return;
+    applyServerLoadout(data.loadout);
+    audio.playPickup?.();
   },
 
   onTeamReviveState(data) {
@@ -2265,6 +2277,30 @@ const net = new NetworkManager(scene, {
     } else if (data.reviverId === net.selfId) {
       hud.showToast(`Reviviste a ${data.playerName}`, 'briefcase-medical');
     }
+  },
+
+  // ---- Campo de pruebas (server/room/testField.js) ----
+  /** Respuesta del servidor a un comando de la consola. */
+  onTestFieldReply(data) {
+    devConsole.print(data.text, data.ok ? 'ok' : 'error');
+    if (testFieldPanel.isOpen()) testFieldPanel.setStatus(data.text, data.ok);
+    else if (toastNextReply && data.ok) hud.showToast(data.text, toastNextReply);
+    else if (!data.ok && !devConsole.isOpen()) hud.showToast(data.text, 'triangle-alert');
+    toastNextReply = null;
+  },
+  /** Reaparición en la base tras caer: de pie, con la vida y el inventario de nuevo. */
+  onTestFieldRespawn(data) {
+    standUpRevived(data);
+    localPlayer.yaw = (data.yaw || 0) + Math.PI;
+    localPlayer.pitch = -0.05;
+    applyLootedInventory(data);
+    localPlayer.armor = data.armor ?? 0;
+    hud.showToast(data.place ? `De vuelta: ${data.place}` : 'De vuelta en la torre', 'rotate-ccw');
+  },
+  /** Se retiraron vehículos o botín (`quitar`): fuera de la escena sin explosión. */
+  onTestFieldCleared(data) {
+    for (const id of data.vehicles || []) vehicleView.remove(id);
+    for (const id of data.loot || []) world.removeLootItem(id);
   },
 
   onPlayerEliminated(data) {
@@ -2319,7 +2355,10 @@ const net = new NetworkManager(scene, {
       };
       killcam.stop();
       deathInfo.hide();
-      if (summary) {
+      if (testFieldMatch) {
+        // Campo de pruebas: sin pantalla de eliminado; el servidor te devuelve a la base en 3 s
+        hud.showToast(`Caíste (${data.killerName}). Reapareces en la base en 3 s`, 'rotate-ccw');
+      } else if (summary) {
         deathScreen.show({
           summary,
           match,
@@ -2331,7 +2370,7 @@ const net = new NetworkManager(scene, {
           }
         });
         // Resurgimiento: se vuelve a los 5 s, y la pantalla de eliminado sola ya dura casi eso (tapaba la cuenta atrás)
-        if (teamMatch?.kind === 'resurgence') {
+        if (teamMatch?.kind === 'resurgence' || teamMatch?.kind === 'gungame') {
           roundCutAt = performance.now() + RESPAWN_DELAY_MS;
           deathScreen.shorten(1200);
         }
@@ -2373,6 +2412,9 @@ const net = new NetworkManager(scene, {
     if (data.kind !== 'smoke' && dist < data.r * 5) {
       const k = 1 - dist / (data.r * 5);
       localPlayer.triggerCameraShake(Math.min(0.6, 0.08 + k * 0.5), 0.3 + k * 0.4);
+      // Cerca: el ambiente baja y, muy cerca, pitido y mezcla apagada (la aturdidora ya lo hace en onStunned)
+      audio.duckAmbience?.(Math.min(1, 0.4 + k));
+      if (k > 0.45 && data.kind !== 'fire' && data.kind !== 'stun' && localPlayer.alive) audio.playEarRing?.((k - 0.45) / 0.55);
     }
   },
 
@@ -2410,6 +2452,7 @@ const net = new NetworkManager(scene, {
   onStunned(data) {
     hud.flashStun?.(data.ms) ?? hud.flashDamage('rgba(255, 255, 255, 0.95)');
     audio.playStunRing?.(data.ms);
+    audio.muffleMix?.(Math.max(1, (data.ms || 3000) / 1000), 700);
   },
 
   onReloadComplete(data) {
@@ -2487,7 +2530,8 @@ const net = new NetworkManager(scene, {
     // Perfil local: partidas, bajas y victorias (nivel del lobby)
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
     // En el modo Equipos gana todo el bando ganador
-    const iWon = data.teams ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
+    // (Carrera de armas es todos contra todos: gana una persona, como en Battle Royale)
+    const iWon = data.teams && data.teams.kind !== 'gungame' ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
     const isNew = isNewMatchEnd(data); // al volver de un corte llega otra vez: ni se cuenta ni suena de nuevo
     if (iWon && isNew && !leftMatch) audio.playVictory();
     teamMatch = null;
@@ -2526,6 +2570,10 @@ const net = new NetworkManager(scene, {
     teamHud.hide();
     hud.setTeamMode(null);
     practiceMatch = false;
+    if (testFieldMatch) {
+      testFieldMatch = false;
+      syncTestFieldScene();
+    }
     hud.setPracticeMode(false);
     practiceArsenal.close();
     leftMatch = false;
@@ -2609,20 +2657,22 @@ onSettingsChange((s) => {
   });
   for (const el of [ui.fpsCount, ui.pingMs]) el?.parentElement?.classList.toggle('hidden', !s.showFps);
 });
+/** Calidad elegida (Ajustes o la consola): se aplica al momento, sin recargar la página. */
+function applyChosenQuality(id, label = id) {
+  const preset = QUALITY_PRESETS[id];
+  if (!preset || preset.id === quality.id) return;
+  try {
+    applyQualityLive(preset);
+  } catch {
+    // Aún cargando (el bucle de dibujo no existe todavía): se aplica al recargar
+    location.reload();
+    return;
+  }
+  hud.showToast?.(`Calidad gráfica «${label}» aplicada`, 'monitor');
+}
 const settingsMenu = createSettingsMenu({
   // La calidad elegida en Ajustes se aplica al momento, sin recargar la página
-  onQualityChange(id, label = id) {
-    const preset = QUALITY_PRESETS[id];
-    if (!preset || preset.id === quality.id) return;
-    try {
-      applyQualityLive(preset);
-    } catch {
-      // Aún cargando (el bucle de dibujo no existe todavía): se aplica al recargar
-      location.reload();
-      return;
-    }
-    hud.showToast?.(`Calidad gráfica «${label}» aplicada`, 'monitor');
-  },
+  onQualityChange: applyChosenQuality,
   // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
   onClose({ needsReload } = {}) {
     if (!needsReload) return;
@@ -2670,7 +2720,28 @@ let lastSnapshotPlayers = {};
 let teamMatch = null;
 /** Datos del modo Equipos para el letrero de la zona del HUD. */
 function teamHudMode(tm) {
-  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' };
+  return { round: tm.round, unlimited: tm.config.roundTimeSec === 0, closing: tm.config.stormCloseSec > 0, resurgence: tm.kind === 'resurgence' || tm.kind === 'gungame' };
+}
+
+/**
+ * Inventario que manda el servidor al reaparecer (Resurgimiento, Carrera de armas) o al subir de nivel (Carrera de
+ * armas): sustituye las armas, la munición y las curas, y pone en la mano la que diga.
+ */
+function applyServerLoadout(lo) {
+  localPlayer.weapons = createWeaponInventory();
+  for (const [id, w] of Object.entries(lo.weapons || {})) {
+    if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+  }
+  localPlayer.reserveAmmo = lo.reserveAmmo ?? localPlayer.reserveAmmo;
+  localPlayer.bandages = lo.bandages ?? localPlayer.bandages;
+  localPlayer.medkits = lo.medkits ?? localPlayer.medkits;
+  localPlayer.throwables = {};
+  localPlayer.reloading = false;
+  audio.cancelReload?.();
+  if (lo.equipped && localPlayer.weapons[lo.equipped]) {
+    localPlayer.equipped = lo.equipped;
+    localPlayer.setEquippedWeaponVisual(lo.equipped, true);
+  }
 }
 // Aliado al que se está reviviendo con E mantenida (id) o null
 let revivingTargetId = null;
@@ -2729,6 +2800,7 @@ const practiceArsenal = createPracticeArsenal({
 const gameMenu = createGameMenu({
   isAlive: () => localPlayer.alive,
   isPractice: () => practiceMatch,
+  isTestField: () => testFieldMatch,
   onArsenal: () => practiceArsenal.open(),
   onResume: () => requestRawPointerLock(renderer.domElement),
   onSettings: (tab) => settingsMenu.open(tab),
@@ -2749,6 +2821,161 @@ const inGameView = () =>
   localPlayer.state !== PLAYER_STATE.LOBBY &&
   !ui.hudScreen.classList.contains('hidden') &&
   ui.gameoverScreen.classList.contains('hidden');
+
+// ==================== CONSOLA (F2) ====================
+// ui/devConsole.js (panel) + ui/consoleCommands.js (comandos). Se abre en la sala y en partida; al abrirla se suelta el
+// ratón (sin abrir el menú Esc) y al cerrarla, en partida, se vuelve a capturar.
+// F2 (reasignable) o º, la tecla de arriba a la izquierda
+const isConsoleKey = (e) => mapKey(e.code) === 'F2' || e.code === 'Backquote';
+/** Jugadores para la consola: los de la sala, con vivos y bajas de la partida en curso si la hay. */
+function consolePlayers() {
+  const hostId = lastLobbyState?.hostId;
+  const byId = new Map();
+  for (const p of lastLobbyState?.players || []) {
+    byId.set(p.id, { id: p.id, name: p.name || 'Jugador', isBot: Boolean(p.isBot), team: p.team || null });
+  }
+  if (lastLobbyState?.phase !== GAME_PHASE.LOBBY) {
+    for (const [id, p] of Object.entries(lastSnapshotPlayers || {})) {
+      const prev = byId.get(id) || { id, name: p.name || 'Jugador', isBot: Boolean(p.isBot), team: p.team || null };
+      byId.set(id, { ...prev, alive: p.alive !== false, kills: Math.max(0, Number(p.kills) | 0) });
+    }
+  }
+  return [...byId.values()].map((p) => ({ ...p, self: p.id === net.selfId, host: p.id === hostId }));
+}
+const START_BUTTONS = { br: 'btnStartSolo', practice: 'btnStartPractice', teams: 'btnStartTeams' };
+const consoleCommands = createConsoleCommands({
+  settings: { get: getSettings, update: updateSettings, fovMin: FOV_FIRST_MIN, fovMax: FOV_FIRST_MAX, fovBase: fovDegrees(0).first },
+  clear: () => devConsole.clear(),
+  getPosition: () => (inGameView() ? { x: localPlayer.x, y: localPlayer.y, z: localPlayer.z } : null),
+  measurePing: (done) => net.askAlive(done),
+  listPlayers: consolePlayers,
+  toggleMute: () => {
+    ui.btnMute.click(); // el mismo botón de Audio (ui/lobby.js cambia también su icono)
+    return Boolean(audio.muted);
+  },
+  qualityChoices: () => qualityChoices(),
+  currentQuality: () => (readQualityChoice() === 'auto' ? `auto (${quality.id})` : quality.id),
+  setQuality: (choice) => {
+    try {
+      if (choice === 'auto') localStorage.removeItem('cocora.calidad');
+      else localStorage.setItem('cocora.calidad', choice);
+    } catch {}
+    clearAutoDowngrade();
+    applyChosenQuality(resolveQualityId(choice));
+  },
+  toggleCamera: () => {
+    if (!inGameView() || (!localPlayer.alive && localPlayer.state !== PLAYER_STATE.PLANE)) return null;
+    localPlayer.toggleCameraMode();
+    return localPlayer.state === PLAYER_STATE.PLANE ? localPlayer.planeViewMode : localPlayer.cameraMode;
+  },
+  sendChat: (text) => net.sendLobbyChat(text),
+  isHost: () => Boolean(lastLobbyState && net.selfId && lastLobbyState.hostId === net.selfId),
+  inLobby: () => lastLobbyState?.phase === GAME_PHASE.LOBBY,
+  isPractice: () => practiceMatch && inGameView(),
+  configureBots: (cfg) => net.configureBots(cfg),
+  addBot: () => net.addBot(),
+  clearBots: () => {
+    if (ui.botCountSelect) ui.botCountSelect.value = '0';
+    net.clearBots();
+  },
+  // Los mismos botones que usa el menú principal (ui/mainMenu.js): mismas opciones de bots y avión
+  startGame: (mode) => ui[START_BUTTONS[mode]]?.click(),
+  resetLobby: () => net.resetLobby(),
+  kick: (id) => net.kickPlayer(id),
+  transferHost: (id) => net.transferHost(id),
+  dummiesHere: () => net.practiceDummiesHere(),
+  // Práctica (antes en la consola de vehículos): un vehículo delante, montado o no, e «ir» a un lugar
+  devSpawnVehicle: (type, ride) => net.devSpawnVehicle(type, ride),
+  devTeleport: (x, z) => net.devTeleport(x, z),
+  // Campo de pruebas (server/room/testField.js): entrar, comandos con el punto al que se apunta, entorno y vitrinas
+  startTestField: () => net.startGame({ testField: true }),
+  inTestField: () => testFieldMatch && inGameView(),
+  testFieldCmd: (cmd, args) => net.sendTestFieldCmd(cmd, args, testFieldAimPoint()),
+  environment: () => testEnvironment,
+  timePresets: () => Object.keys(TIME_PRESETS),
+  fogPresets: () => FOG_PRESETS,
+  localFx: (kind) => playLocalFx(kind),
+  showcase: () => showcase,
+  showcaseCatalog,
+  showcaseEmotes: () => SHOWCASE_EMOTES
+});
+/** Una consola cerró su pantalla tras mandar un comando (ascensor, garaje): la respuesta sale como aviso con este icono. */
+let toastNextReply = null;
+// Pantallas de las consolas de la Torre de pruebas (ascensor y consola de cada piso): se abren con [E]
+const testFieldPanel = createTestFieldPanel({
+  run: (line, at = null) => {
+    if (line.startsWith('tp ')) toastNextReply = 'chevrons-up';
+    else if (line.startsWith('aparecer vehiculo ')) toastNextReply = 'car';
+    testFieldAimOverride = at;
+    try {
+      runCommandLine(line, consoleCommands, (text, kind) => {
+        devConsole.print(text, kind);
+        if (testFieldPanel.isOpen()) testFieldPanel.setStatus(text, kind !== 'error');
+        else if (kind === 'error') hud.showToast(text, 'triangle-alert');
+      });
+    } finally {
+      testFieldAimOverride = null;
+    }
+  },
+  openArsenal: () => practiceArsenal.open(),
+  catalog: showcaseCatalog,
+  emotes: () => SHOWCASE_EMOTES,
+  showcaseList: () => showcase.list(),
+  houseTargets: () =>
+    (currentMap?.destructibleHouses || []).map((h, i) => ({ label: `Casa ${i + 1} · ${String(h.key).replace(/_/g, ' ')}`, x: h.x, y: h.y, z: h.z })),
+  groundY: () => localPlayer.y,
+  createPreview: (canvas) => createVehiclePreview(canvas),
+  // Accesorios de cada arma que se tiene (mira y silenciador): se aplican al momento, como T y U
+  attachments: () => {
+    localPlayer.ensureSightState?.();
+    const weapons = [];
+    for (const [id, spec] of Object.entries(WEAPONS)) {
+      if (!localPlayer.weapons?.[id]?.unlocked) continue;
+      const sights = compatibleSights(id).filter((s) => localPlayer.sights?.[s]).map((s) => ({ id: s, label: SIGHTS[s].label }));
+      const suppressible = canSuppress(id);
+      if (sights.length || suppressible) weapons.push({ id, name: spec.name || id, sight: localPlayer.getSightFor(id), sights, suppressible });
+    }
+    return { equipped: localPlayer.equipped, weapons, suppressorOwned: Boolean(localPlayer.suppressorOwned), suppressorOn: localPlayer.suppressorOn !== false };
+  },
+  setSight: (weaponId, sightId) => localPlayer.selectSightFor?.(weaponId, sightId),
+  setSuppressor: (on) => localPlayer.setSuppressorOn?.(on),
+  onClose: ({ relock }) => {
+    if (relock && inGameView() && localPlayer.alive && !gameMenu.isOpen() && !isMobileMode()) requestRawPointerLock(renderer.domElement);
+  }
+});
+/** [E] frente a una consola de la torre (world.testFieldTerminals): abre su pantalla y suelta el ratón. */
+function openTestFieldTerminal(id) {
+  if (!testFieldMatch) return;
+  const terminal = world.testFieldTerminals?.find((t) => t.id === id);
+  if (!terminal) return;
+  localPlayer.clearActiveInputs();
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  testFieldPanel.open(terminal);
+}
+const devConsole = createDevConsole({
+  getCommands: () => consoleCommands,
+  hotkeyLabel: () => keyHint('console'),
+  isToggleKey: isConsoleKey,
+  onOpen() {
+    localPlayer.clearActiveInputs(); // que no siga corriendo ni disparando con lo que estaba pulsado
+    scoreboard.hide();
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  },
+  onClose() {
+    if (inGameView() && !gameMenu.isOpen() && !settingsMenu.isOpen() && !practiceArsenal.isOpen() && !testFieldPanel.isOpen() && !cratePanel.isOpen() && !isMobileMode()) {
+      requestRawPointerLock(renderer.domElement);
+    }
+  }
+});
+window.addEventListener('keydown', (e) => {
+  if (!isConsoleKey(e) || e.repeat || settingsMenu.isCapturing()) return;
+  const el = document.activeElement;
+  // Escribiendo en otra caja (chat de la sala, apodo) la tecla es suya
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+  e.preventDefault();
+  devConsole.toggle();
+});
+
 // Atajos del navegador (Ctrl+W cierra la pestaña…): pantalla completa con teclado bloqueado, atajos cancelados y
 // confirmación antes de cerrar mientras se juega (core/browserShortcuts.js)
 installBrowserShortcutGuard({
@@ -2768,34 +2995,16 @@ window.addEventListener('keyup', (e) => {
 });
 // Al perder el foco la ventana (Alt+Tab) no llega el keyup: se cierra igual
 window.addEventListener('blur', () => scoreboard.hide());
-// Consola de práctica (º o F2): escribir un comando hace aparecer un vehículo delante de uno
-const devConsole = createDevConsole({
-  canUse: () => practiceMatch && inGameView() && localPlayer.alive,
-  onSpawn: (type, ride) => {
-    net.devSpawnVehicle(type, ride);
-    hud.showToast(ride ? 'Vehículo listo: ya vas montado' : 'Vehículo en camino: míralo delante de ti');
-  },
-  onTeleport: (x, z) => {
-    net.devTeleport(x, z);
-  },
-  onToast: (msg) => hud.showToast(msg),
-  onClose: () => {
-    if (inGameView() && localPlayer.alive && !gameMenu.isOpen()) requestRawPointerLock(renderer.domElement);
-  }
-});
-window.addEventListener('keydown', (e) => {
-  if ((e.code !== 'Backquote' && e.code !== 'F2') || e.repeat || !inGameView()) return;
-  if (document.activeElement?.tagName === 'INPUT' && !devConsole.isOpen()) return;
-  e.preventDefault();
-  devConsole.toggle();
-});
 // Esc suelta el ratón (lo hace el navegador): en partida, eso abre el menú
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !devConsole.isOpen()) gameMenu.open();
+  // Clic en el juego con la consola abierta: vuelve el ratón, la consola se cierra (si no, las teclas irían al jugador)
+  if (document.pointerLockElement && devConsole.isOpen()) devConsole.close();
+  if (!document.pointerLockElement && inGameView() && !settingsMenu.isOpen() && !cratePanel.isOpen() && !devConsole.isOpen() && !testFieldPanel.isOpen()) gameMenu.open();
 });
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'Escape' || document.pointerLockElement || settingsMenu.isOpen() || !inGameView()) return;
   if (practiceArsenal.isOpen()) practiceArsenal.close(); // Esc en el arsenal vuelve al menú
+  else if (testFieldPanel.isOpen()) testFieldPanel.close();
   else if (gameMenu.isOpen()) gameMenu.close();
   else gameMenu.open();
 });
@@ -2817,6 +3026,7 @@ document.addEventListener('cocora:touch-resume', () => {
   gameMenu.close();
   settingsMenu.close();
   practiceArsenal.close();
+  testFieldPanel.close();
 });
 // Al volver a capturar el ratón (clic en el juego) el menú se cierra
 document.addEventListener('pointerlockchange', () => {
@@ -2824,6 +3034,7 @@ document.addEventListener('pointerlockchange', () => {
     gameMenu.close();
     settingsMenu.close();
     practiceArsenal.close();
+    testFieldPanel.close();
   }
 });
 // Caja militar abierta: se cierra al alejarse, al morir o si la caja desapareció
@@ -2838,7 +3049,7 @@ const dropGuard = { pending: false };
 // Soltar el arma en la mano (Y por defecto, se cambia en Ajustes → Controles): queda en el suelo para un aliado
 window.addEventListener('keydown', (e) => {
   if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive || localPlayer.downed) return;
-  if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen()) return;
+  if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen()) return;
   if (document.activeElement?.tagName === 'INPUT') return;
   if (localPlayer.state !== PLAYER_STATE.GROUND) return;
   if (droneControl.isControlling()) return; // manejando un dron las teclas son del dron
@@ -2860,10 +3071,9 @@ window.addEventListener('keydown', (e) => {
   });
 });
 
-// Práctica: B abre directamente el arsenal (suelta el ratón para poder elegir)
+// Práctica: P abre directamente el arsenal (suelta el ratón para poder elegir). Antes era la B, que ahora cambia de hombro
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'KeyB' || e.repeat || !practiceMatch || !inGameView() || !localPlayer.alive) return;
-  if (localPlayer.state === PLAYER_STATE.VEHICLE) return; // en un vehículo B cambia de asiento
+  if (e.code !== 'KeyP' || e.repeat || !practiceMatch || testFieldMatch || !inGameView() || !localPlayer.alive) return; // campo: en las consolas
   if (settingsMenu.isOpen() || practiceArsenal.isOpen()) return;
   document.exitPointerLock?.(); // eso abre el menú Esc; el arsenal queda encima
   practiceArsenal.open();
@@ -2895,6 +3105,10 @@ function leaveMatchToLobby({ ended = false } = {}) {
   teamHud.hide();
   hud.setTeamMode(null);
   practiceMatch = false;
+  if (testFieldMatch) {
+    testFieldMatch = false;
+    syncTestFieldScene();
+  }
   hud.setPracticeMode(false);
   practiceArsenal.close();
   scoreboard.hide();
@@ -2912,7 +3126,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   ui.stormVignette.style.opacity = '0';
   ui.lobbyScreen.classList.remove('hidden');
   // No se puede iniciar otra partida mientras esta sigue: el servidor devuelve a todos a la sala al terminar
-  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence]) if (b) b.disabled = true;
+  for (const b of [ui.btnStartSolo, ui.btnStartMatch, ui.btnStartPractice, ui.btnStartTeams, ui.btnStartResurgence, ui.btnStartGunGame]) if (b) b.disabled = true;
   mainMenu.syncPlayState();
   if (ui.lobbyCountdown) {
     ui.lobbyCountdown.textContent = ended
@@ -2929,7 +3143,6 @@ world.onContainerLanded = (at, speed) => audio.playVehicleCrash(Math.min(18, 6 +
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
 localPlayer.getAimDistance = (origin, dir, maxDist) => net.aimDistance(origin, dir, maxDist, localPlayer.vehicleId);
-localPlayer.onVehicleFireRequest = (payload) => net.requestVehicleFire(payload);
 // Gestos (bailes): menú con la tecla N y aviso al servidor (player/emotes.js)
 const emoteWheel = createEmoteWheel();
 localPlayer.onEmoteMenuChange = (open, pick) => emoteWheel.update(open, pick);
@@ -2948,7 +3161,13 @@ window.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   openLobbyEmotes();
 });
-localPlayer.onShotFx = (shot) => gunFx.emitShot(shot);
+localPlayer.onShotFx = (shot) => {
+  gunFx.emitShot(shot);
+  // Sonido del disparo propio sin esperar al servidor (un RTT tarde se sentía blando); el eco ya no lo repite
+  audio.playShot(shot.weapon, 0, null, Boolean(shot.suppressed));
+  ownShotLedger.note(shot.weapon, performance.now());
+  audio.duckAmbience?.(shot.suppressed ? 0.3 : 0.7);
+};
 localPlayer.onCasingDrop = (drop) => gunFx.emitDrop(drop);
 localPlayer.onReloadRequest = () => net.requestReload();
 localPlayer.onSwitchWeaponRequest = (w) => net.requestSwitchWeapon(w);
@@ -3021,6 +3240,8 @@ localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
   hud.showToast(picked ? `Mira montada: ${label} · T para cambiar` : `Mira: ${label}`, 'telescope');
 };
+// Clic de la rueda en tercera persona: el modo de apuntar que queda (player/camera.js toggleTpAimMode)
+localPlayer.onTpAimModeChange = (mode) => hud.showToast(`Apuntado: ${TP_AIM_MODES[mode]}`, mode === 'zoom' ? 'zoom-in' : 'crosshair');
 localPlayer.onSuppressorChange = (on, picked) => {
   const key = keyHint('suppressor');
   if (picked) hud.showToast(`Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
@@ -3112,6 +3333,8 @@ localPlayer.onInteractRequest = () => {
   } else if (currentInteractable.kind === 'vehicle') {
     localPlayer.interruptEmote(); // subirse corta el baile (el servidor también)
     net.vehicleEnter(currentInteractable.id);
+  } else if (currentInteractable.kind === 'terminal') {
+    openTestFieldTerminal(currentInteractable.id); // ascensor o consola de un piso de la torre
   } else if (currentInteractable.kind === 'vehicle_flip') {
     localPlayer.interruptEmote(); // empujar el vehículo volcado, también
     startVehicleFlipHold(currentInteractable.id);
@@ -3172,6 +3395,8 @@ const mainMenu = createMainMenu({ ui, audio });
 const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
 // Modo Resurgimiento: el mismo panel de bandos con sus opciones (escenario, tamaño, duración, arma inicial, bots)
 const resurgenceLobby = createTeamLobby({ root: document.getElementById('rs-root'), net, audio, getSelfId: () => net.selfId, mode: 'resurgence' });
+// Modo Carrera de armas: el mismo panel sin bandos (escenario, jugadores, tiempo límite, bots)
+const gunGameLobby = createTeamLobby({ root: document.getElementById('gg-root'), net, audio, getSelfId: () => net.selfId, mode: 'gungame' });
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers, getMap: () => world.mapData });
 // Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?
@@ -3208,7 +3433,7 @@ const touchControls = isMobileMode()
       world,
       droneControl,
       isBlocked: () =>
-        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen(),
+        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen() || testFieldPanel.isOpen(),
       openPause: () => gameMenu.open(),
       openEmotes: () =>
         emoteWheel.openPicker((id) => {
@@ -3481,9 +3706,20 @@ function updateVehicleAudio(dt, inGame) {
   audio.pruneVehicleEngines?.();
 }
 
+/** Siguiente latido con poca vida (performance.now), 0 = sin latido */
+let nextHeartbeatAt = 0;
 function updateGameAudio(dt) {
   const inGame = localPlayer.active && localPlayer.state !== PLAYER_STATE.LOBBY;
   updateVehicleAudio(dt, inGame);
+  // Eco del disparo propio: sala larga en interiores, seco en campo abierto (camera.js measureEnclosure)
+  audio.setEnclosure?.(inGame ? localPlayer.enclosure || 0 : 0);
+  // Poca vida: latido, más rápido y fuerte cuanto menos queda (gameFeel.js; la viñeta la pone ui/hud.js)
+  const lowHp = inGame && localPlayer.alive && !localPlayer.downed ? lowHealthAmount(localPlayer.hp, localPlayer.maxHp || 100) : 0;
+  if (lowHp <= 0) nextHeartbeatAt = 0;
+  else if (performance.now() >= nextHeartbeatAt) {
+    audio.playHeartbeat?.(lowHp);
+    nextHeartbeatAt = performance.now() + 60000 / heartbeatBpm(lowHp);
+  }
   christmasMusic.update(inGame, world.mapData?.christmasTree);
   // Cañonazos: mientras el avión dispara, un impacto cada ~0,6 s en su punto de mira
   if (inGame && world.aircraftFiring && planeState?.active !== false) {
@@ -3520,7 +3756,8 @@ function updateGameAudio(dt) {
     s.riverProximity = Math.max(0, Math.min(1, 1 - fromShore / 45));
   } else {
     const wp = getWaterProfileAt(localPlayer.x, localPlayer.z);
-    s.riverProximity = wp.active ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
+    // El campo de pruebas (mapa plano) no tiene río
+    s.riverProximity = wp.active && currentMap?.kind !== 'flat' ? Math.max(0, Math.min(1, 1 - wp.distFromEdge / 45)) : 0;
   }
   s.planeDistance = Math.min(
     planeState && planeState.active !== false && world.planeSmoothPos ? camera.position.distanceTo(world.planeSmoothPos) : 1e9,
@@ -3777,6 +4014,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer, atmosphereViewer());
+  if (testFieldMatch) showcase.update(dt);
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   // Filtro subacuático en cámara (tinte azul-verdoso turbio del Río Magdalena cuando camera.position.y < waterLevel)
   const activeWaterY = currentMap?.waterLevel ?? WATER_LEVEL;
@@ -3878,8 +4116,8 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   refreshOwnTracers();
   hud.update(dt);
   pingMarkers.update();
+  updateOutlineScale(camera, window.innerHeight);
   teamHud.update();
-  vehicleSight.update(localPlayer, camera, window.innerWidth, window.innerHeight);
   updateGameAudio(dt);
 
   fpPrewarm.accum += dt;
@@ -4044,8 +4282,13 @@ const sendStartGame = net.startGame.bind(net);
 let startingMatch = false;
 net.startGame = (options = {}) => {
   if (startingMatch) return;
+  // Campo de pruebas: su mapa plano no es el del selector; se arma al llegar GAME_STARTED
+  if (options?.testField) {
+    sendStartGame(options);
+    return;
+  }
   // Resurgimiento se juega en su escenario, no en el mapa del selector
-  const scenarioId = options?.resurgence ? lobbyNextMap.scenarioId : null;
+  const scenarioId = options?.resurgence ? lobbyNextMap.scenarioId : options?.gunGame ? lobbyNextMap.gunGameScenarioId : null;
   const mapId = sanitizeMapId(scenarioId ?? options?.mapId ?? lobbyNextMap.mapId);
   const seed = lobbyNextMap.seed;
   // Otro mapa que el anunciado (el selector cambió y la sala aún no contestó): lo arma el inicio de la partida
@@ -4187,6 +4430,7 @@ if (window.__cocoro) {
   window.__cocoro.vehicleView = vehicleView;
   window.__cocoro.vehicleProxies = vehicleProxies;
   window.__cocoro.explosivesFx = explosivesFx;
+  window.__cocoro.testFieldPanel = testFieldPanel;
   // Gobernador de fotograma (depuración y tools/perf): escalones de GPU y CPU y objetivo
   Object.defineProperty(window.__cocoro, 'governor', { get: () => governor, configurable: true });
   Object.defineProperty(window.__cocoro, 'quality', { get: () => quality, configurable: true });

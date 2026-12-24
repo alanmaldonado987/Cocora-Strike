@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- Banco de pruebas visual de los personajes (lo sirve tools/capture_personajes.mjs en /__chars.html del servidor del juego):
+     pone los cuerpos reales (soldierAvatar.js, clips adaptados, armas) en una rejilla bajo luz neutra y los lleva a cada
+     postura del juego con avatar.animate(). No reproduce la luz, el contorno ni las sombras del juego: sirve para juzgar
+     modelo, proporciones, manos y deformaciones. -->
+<html><head><meta charset="utf-8"><title>personajes</title>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three.quarks":"/vendor/three.quarks/three.quarks.esm.js","quarks.core":"/vendor/quarks.core/quarks.core.esm.js","postprocessing":"/vendor/postprocessing/index.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/addons/":"/vendor/three-addons/","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
+</script>
+<style>html,body{margin:0;background:#202833;overflow:hidden}canvas{display:block}
+.l{position:fixed;transform:translate(-50%,0);color:#fff;font:600 13px sans-serif;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap}
+#t{position:fixed;left:10px;top:8px;color:#ffd24a;font:700 18px sans-serif;text-shadow:0 1px 3px #000}</style></head>
+<body><div id="t"></div>
+<script type="module">
+import * as THREE from 'three';
+import { preloadSoldierModel, ensureSoldierCharacter } from '/js/player/soldierAvatar.js';
+import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
+import { createVoxelAvatar } from '/js/player/avatar.js';
+import { CHARACTER_VARIANTS } from '/js/player/characterModels.js';
+
+const W = innerWidth, H = innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#5d7a99');
+scene.add(new THREE.HemisphereLight('#e8f2ff', '#6a5a46', 1.7));
+const sun = new THREE.DirectionalLight('#fff1da', 2.2);
+sun.position.set(6, 12, 9);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshLambertMaterial({ color: '#6f7d4c' }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const camera = new THREE.PerspectiveCamera(32, W / H, 0.1, 200);
+
+const G = 'ground';
+/** Posturas: las mismas del medidor de estiramiento (tools/lib/skinStretch.mjs) más las que miran las manos. shot = segundo de la captura. */
+const POSES = {
+  idle_fusil: { weapon: 'assault_rifle', mode: 'idle', shot: 0.8 },
+  apuntar_fusil: { weapon: 'assault_rifle', mode: 'idle', ads: true, shot: 0.8 },
+  idle_pistola: { weapon: 'pistol', mode: 'idle', shot: 0.8 },
+  apuntar_pistola: { weapon: 'pistol', mode: 'idle', ads: true, shot: 0.8 },
+  caminar: { weapon: 'assault_rifle', mode: 'walk', speed: 4.2, shot: 1.1 },
+  sprint: { weapon: 'assault_rifle', mode: 'sprint', speed: 6.4, shot: 1.0 },
+  agachado: { weapon: 'assault_rifle', mode: 'crouch_walk', speed: 3, crouch: true, shot: 1.1 },
+  cuerpo_a_tierra: { weapon: 'assault_rifle', mode: 'prone_crawl', speed: 1.1, shot: 1.3 },
+  saltar: { weapon: 'assault_rifle', mode: 'jump', shot: 0.35 },
+  deslizar: { weapon: 'assault_rifle', mode: 'slide', slide: true, shot: 0.5 },
+  vault: { weapon: 'assault_rifle', mode: 'vault', speed: 3, shot: 0.4 },
+  trepar: { weapon: 'assault_rifle', mode: 'vault_climb', speed: 2, shot: 0.6 },
+  nadar: { weapon: 'assault_rifle', mode: 'swim', state: 'swimming', speed: 3, shot: 1.4 },
+  abatido: { weapon: 'assault_rifle', mode: 'prone_crawl', speed: 1.1, downed: true, shot: 1.3 },
+  curarse: { weapon: 'assault_rifle', mode: 'idle', heal: true, shot: 1.5 },
+  recargar: { weapon: 'assault_rifle', mode: 'idle', reload: true, shot: 1.0, total: 2 },
+  caida_libre: { weapon: 'assault_rifle', mode: 'fall', state: 'skydiving', shot: 1.0 },
+  paracaidas: { weapon: 'assault_rifle', mode: 'fall', state: 'parachuting', shot: 1.0 },
+  baile_salsa: { emote: 'salsa', shot: 2.6 },
+  baile_caballito: { emote: 'caballito', shot: 3.0 },
+  baile_porro: { emote: 'porro', shot: 3.4 },
+  baile_raya: { emote: 'raya', shot: 2.2 }
+};
+window.POSES = Object.keys(POSES);
+
+let avatars = [];
+let labels = [];
+const clearAll = () => {
+  for (const a of avatars) { a.root.removeFromParent(); a.dispose?.(); }
+  for (const l of labels) l.remove();
+  avatars = []; labels = [];
+};
+
+/** Coloca hasta 5 personajes (ids) en una fila; con 1 o 2, más grandes. */
+window.setup = (ids) => {
+  clearAll();
+  const n = ids.length;
+  const cols = Math.min(n, 5);
+  const rows = Math.ceil(n / cols);
+  const dx = n <= 2 ? 1.7 : 1.65, dz = 1.9;
+  ids.forEach((id, i) => {
+    const a = createVoxelAvatar(id, 0, false, null, id);
+    const c = i % cols, r = Math.floor(i / cols);
+    a.root.position.set((c - (cols - 1) / 2) * dx, 0, -r * dz);
+    scene.add(a.root);
+    avatars.push(a);
+    const el = document.createElement('div');
+    el.className = 'l';
+    el.textContent = id;
+    document.body.appendChild(el);
+    labels.push(el);
+  });
+  const midZ = -((rows - 1) * dz) / 2;
+  if (n <= 2) {
+    camera.position.set(0, 1.5, 6.2);
+    camera.lookAt(0, 0.95, 0);
+  } else {
+    camera.position.set(0, 1.35, midZ + 9);
+    camera.lookAt(0, 0.9, midZ);
+  }
+  camera.updateProjectionMatrix();
+};
+
+const refreshLabels = () => {
+  avatars.forEach((a, i) => {
+    const p = new THREE.Vector3(a.root.position.x, -0.05, a.root.position.z).project(camera);
+    labels[i].style.left = `${(p.x * 0.5 + 0.5) * W}px`;
+    labels[i].style.top = `${(-p.y * 0.5 + 0.5) * H + 2}px`;
+  });
+};
+
+/** Lleva a todos a la postura, gira el cuerpo `yawDeg` (0 = de frente a la cámara) y deja el fotograma listo. */
+window.pose = (name, yawDeg = 0) => {
+  const p = POSES[name];
+  document.getElementById('t').textContent = `${name} · ${yawDeg === 0 ? 'frente' : yawDeg === 90 ? 'lado' : `${yawDeg}°`}`;
+  const dt = 1 / 30;
+  for (const a of avatars) {
+    a.root.rotation.y = (yawDeg * Math.PI) / 180;
+    a.setEmote?.('');
+    a.setAds?.(false);
+    a.setDowned?.(false);
+    a.setWeapon(p.weapon || 'assault_rifle');
+    a.setAds?.(Boolean(p.ads));
+    a.setDowned?.(Boolean(p.downed));
+    const idle = (d) => a.animate(0, G, 'assault_rifle', -0.05, 'idle', d, false, false, false, 0, -1, null);
+    if (p.emote) {
+      for (let i = 0; i < 10; i++) idle(dt);
+      a.setEmote(`${p.emote}#${Math.floor(Math.random() * 1e6)}`);
+      for (let t = 0; t < p.shot; t += 0.1) idle(0.1);
+    } else {
+      const weapon = p.weapon || 'assault_rifle';
+      const total = p.total || p.shot;
+      const warm = Math.min(0.6, p.shot * 0.5);
+      for (let i = 0, t = 0; t < p.shot; i++, t += dt) {
+        a.animate(i * 0.2, p.state || G, weapon, p.pitch ?? -0.05, p.mode, dt, Boolean(p.slide), Boolean(p.crouch), Boolean(p.heal), p.speed || 0, p.reload ? Math.min(1, t / total) : -1, null);
+      }
+    }
+  }
+  scene.updateMatrixWorld(true);
+  refreshLabels();
+  renderer.render(scene, camera);
+};
+
+await preloadCocoraModels();
+const ids = CHARACTER_VARIANTS.map((v) => v.id);
+if (!(await preloadSoldierModel(ids))) throw new Error('no cargó el soldado');
+for (const id of ids) await ensureSoldierCharacter(id);
+window.ids = ['base', ...ids];
+window.ready = true;
+</script></body></html>

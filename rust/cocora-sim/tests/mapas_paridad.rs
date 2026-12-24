@@ -89,3 +89,12 @@ fn mapas_responden_como_en_node() {
         assert!(n > 300, "{id}: {n} líneas");
     }
 }
+
+/// El campo de pruebas (`shared/map/flatMap.js`) es un Valle con una semilla reservada y solo existe en Node: aquí no
+/// es un mapa jugable, para que el cliente siga en JavaScript en vez de predecir sobre un Valle que no es.
+#[test]
+fn el_campo_de_pruebas_no_es_jugable() {
+    let campo = cocora_sim::config_datos::FLAT_TEST_MAP_SEED;
+    assert!(MapaJugable::generar("cocora", campo).is_none());
+    assert!(MapaJugable::generar("pueblo_atomico", campo).is_some());
+}

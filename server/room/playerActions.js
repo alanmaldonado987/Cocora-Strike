@@ -104,6 +104,11 @@ export const playerActionsMethods = {
       this.returnToLobbyIfUnwatched();
       return;
     }
+    // Campo de pruebas: salir es cerrarlo (solo juega el anfitrión) y la sala vuelve al mapa del Valle
+    if (this.testField) {
+      this.resetToLobby(true);
+      return;
+    }
     // Antes de la baja: si con ella termina la partida, ya cuenta como fuera (la sala vuelve sin esperar)
     p.leftMatch = true;
     if (p.alive) this.damagePlayer(p, Math.max(1, p.hp), null, 'quit');
@@ -519,7 +524,11 @@ export const playerActionsMethods = {
     const p = this.players.get(socketId);
     if (!p || !p.alive) return;
     if (p.weapons[weaponId] && p.weapons[weaponId].unlocked) {
-      if (p.equipped !== weaponId) p.equippedAt = this.now(); // el detonador exige el C4 en mano un momento
+      if (p.equipped !== weaponId) {
+        p.equippedAt = this.now(); // el detonador exige el C4 en mano un momento
+        // Sacar el arma: no dispara hasta pasado su drawMs (sin cambio-y-disparo instantáneo; combat.js)
+        p.weaponReadyAt = p.equippedAt + (WEAPONS[weaponId]?.drawMs || 0);
+      }
       p.equipped = weaponId;
       p.reloadingUntil = 0;
       p.reloadWeapon = null;

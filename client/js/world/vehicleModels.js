@@ -18,18 +18,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VEHICLE_TYPES, CIVIL_VEHICLE_IDS } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
-import { configureVehicleAmmo, addTruckLauncher, addHeliWeapons, createTankMuzzle, partsMesh } from './vehicleAmmo.js';
-import { mergeLooseMeshes, PartsBuilder } from './vehicleParts.js';
-import { addTracks } from './vehicleTracks.js';
+import { configureVehicleParts, mergeLooseMeshes, partsMesh } from './vehicleParts.js';
 import { CABINS, cabinGeometry, cabinGlassGeometry, heliPanelGeometry } from './vehicleCabins.js';
 
-
-export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird', ...CIVIL_VEHICLE_IDS]);
-/**
- * Vehículos con carrocería de Meshy (client/assets/models/vehicles/<id>.glb, tools/import_meshy_vehicle.mjs): la
- * plantilla `vehicle_<id>` de cocoraAssets (COCORA_MODELS). Sin ella (pruebas en Node) se dibujan como el Hummer.
- */
-export const MESHY_VEHICLE_IDS = Object.freeze(['humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar']);
+export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', ...CIVIL_VEHICLE_IDS]);
 
 const _civilGlbTemplates = new Map();
 let _civilPreloadPromise = null;
@@ -81,25 +73,11 @@ export function preloadCivilVehicleModels() {
 
 let makeMat = (m) => m;
 let markShared = () => {};
-/** @type {(key: string) => THREE.Object3D | null} */
-let createModel = () => null;
-/** @type {((weaponId: string) => any) | null} arma emplazada (player/deployProps.createDeployProp): la M2 de la torreta */
-let createDeployed = null;
-/** @type {((scale: number) => THREE.Object3D) | null} fogonazo (player/muzzleFlash.createMuzzleFlash) */
-let createFlash = null;
-/**
- * (createDeployed y createFlash se pasan desde fuera: sus módulos solo cargan en el navegador)
- * @param {{ makeMat?: (m: THREE.Material) => THREE.Material, markShared?: (r: object) => void,
- *   createModel?: (key: string) => THREE.Object3D | null, createDeployed?: (weaponId: string) => any,
- *   createFlash?: (scale: number) => THREE.Object3D }} cfg
- */
+/** @param {{ makeMat?: (m: THREE.Material) => THREE.Material, markShared?: (r: object) => void }} cfg */
 export function configureVehicleModels(cfg) {
   if (cfg.makeMat) makeMat = cfg.makeMat;
   if (cfg.markShared) markShared = cfg.markShared;
-  if (cfg.createModel) createModel = cfg.createModel;
-  if (cfg.createDeployed) createDeployed = cfg.createDeployed;
-  if (cfg.createFlash) createFlash = cfg.createFlash;
-  configureVehicleAmmo(cfg);
+  configureVehicleParts(cfg);
 }
 
 const _mats = new Map();
@@ -300,9 +278,8 @@ function steeringWheelRig(root, drv) {
   }
 }
 
-/** @param {string} [id] tipo (los Humvee sin su GLB se dibujan así, con sus ruedas y asientos) */
-function buildHummer(id = 'hummer') {
-  const t = VEHICLE_TYPES[id];
+function buildHummer() {
+  const t = VEHICLE_TYPES.hummer;
   const root = new THREE.Group();
   const olive = mat('olive', '#5a6236');
   const dark = mat('dark', '#2a2c28');
@@ -366,264 +343,6 @@ function buildHummer(id = 'hummer') {
     }
   });
   return root;
-}
-
-// ------------------------------------------------------------------- Humvee de Meshy
-
-/**
- * Carrocería del GLB con sus cuatro ruedas (nodos wheel_<i>, en el orden de t.wheels) colgadas de un eje que gira y,
- * las delanteras, de un pivote de dirección; asientos y volante como en el Hummer (el interior de Meshy no los trae a
- * la medida de la postura sentada).
- * @param {string} id
- */
-function buildMeshyHumvee(id) {
-  const t = VEHICLE_TYPES[id];
-  const body = createModel(`vehicle_${id}`);
-  if (!body) {
-    // Pruebas en Node: el respaldo también lleva su torreta, sus misiles y sus pivotes
-    const r = buildHummer(id);
-    rigMounts(r, t);
-    return r;
-  }
-  const root = new THREE.Group();
-  root.add(body);
-  root.updateMatrixWorld(true);
-  const tires = [];
-  body.traverse((o) => {
-    if (/^wheel_\d+$/.test(o.name)) tires.push(o);
-  });
-  for (const tire of tires) {
-    const i = Number(tire.name.slice(6));
-    const w = t.wheels[i];
-    tire.name = `tire_${i}`;
-    // Eje de la rueda: el origen del nodo es el centro de su caja (la cuantización del GLB lo movió), no el eje
-    const spin = new THREE.Group();
-    spin.name = `wheel_${i}`;
-    if (w.z > 0) {
-      const pivot = new THREE.Group();
-      pivot.name = `steer_${i}`;
-      pivot.position.set(w.x, 0, w.z);
-      root.add(pivot);
-      spin.position.set(0, w.r, 0);
-      pivot.add(spin);
-    } else {
-      spin.position.set(w.x, w.r, w.z);
-      root.add(spin);
-    }
-    spin.updateMatrixWorld(true);
-    spin.attach(tire);
-  }
-  // Interior (asientos, tablero, puertas, techo) y vidrios: vehicleCabins.js
-  const cabin = CABINS[id];
-  root.add(partsMesh(`cabin_${id}`, () => cabinGeometry(cabin, t), 'cabin'));
-  if (cabin.glass) {
-    const g = cabinGlassGeometry(cabin);
-    markShared(g);
-    const glass = new THREE.Mesh(g, mat('glass', '#3b4f5c', { roughness: 0.15, metalness: 0.4, opacity: 0.32 }));
-    glass.name = 'cabinGlass';
-    root.add(glass);
-  }
-  steeringWheelRig(root, t.seats[0]);
-  rigMounts(root, t);
-  return root;
-}
-
-/** Separación de las empuñaduras de pala de una M2 (m, de centro a centro / 2). */
-const SPADE_HALF_GAP = 0.075;
-/** Marco del agarre (deployProps.js, la M2 emplazada): x = (-1, 0, 0), y = nudillos hacia delante, z = pulgar arriba. */
-const _spadeBasis = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
-const _gripBox = new THREE.Box3();
-const _gripPart = new THREE.Box3();
-const _gripInv = new THREE.Matrix4();
-
-/**
- * Agarres de las dos manos detrás del arma de una torreta (la cola de su malla, a media altura), hijos del pivote del
- * cabeceo: { right, left } (la derecha en -X, mirando a +Z).
- * @param {THREE.Object3D} gun pivote del cabeceo
- * @param {THREE.Object3D} gunMesh
- */
-export function spadeGrips(gun, gunMesh) {
-  gun.updateMatrixWorld(true);
-  _gripInv.copy(gun.matrixWorld).invert();
-  _gripBox.makeEmpty();
-  gunMesh.traverse((o) => {
-    const g = /** @type {any} */ (o).geometry;
-    if (!g) return;
-    if (!g.boundingBox) g.computeBoundingBox();
-    _gripBox.union(_gripPart.copy(g.boundingBox).applyMatrix4(o.matrixWorld).applyMatrix4(_gripInv));
-  });
-  const y = _gripBox.isEmpty() ? 0 : (_gripBox.min.y + _gripBox.max.y) / 2;
-  const z = _gripBox.isEmpty() ? -0.4 : _gripBox.min.z + 0.03;
-  const hands = {};
-  for (const sx of [-1, 1]) {
-    const a = new THREE.Object3D();
-    a.name = sx < 0 ? 'turret_grip_R' : 'turret_grip_L';
-    a.position.set(sx * SPADE_HALF_GAP, y, z);
-    a.quaternion.setFromRotationMatrix(_spadeBasis);
-    gun.add(a);
-    hands[sx < 0 ? 'right' : 'left'] = a;
-  }
-  return hands;
-}
-
-/**
- * Empuñaduras de pala de cada arma de torreta (m, en el pivote del arma con el puesto a 0/0; +X la izquierda del
- * artillero): medidas en la malla `gun` de humvee_torreta.glb (la placa trasera de la M2 va de z −0.95 a −0.90 del
- * vehículo y sus dos asas a x ±0.13, y 2.32). Nudillos hacia fuera y algo adelante, pulgares arriba (al gatillo de mariposa).
- * La ametralladora del buggy (buggy_militar.glb, malla `gun`): el final de atrás a z −0.08..0 del vehículo, las asas a
- * x ±0.14, y ~2.10 (el pivote del arma a 0, 2.15, 0.5).
- */
-const TURRET_GRIPS = Object.freeze({
-  turret_m2: Object.freeze({ x: 0.13, y: -0.08, z: -0.28 }),
-  turret_m240: Object.freeze({ x: 0.14, y: -0.05, z: -0.53 })
-});
-
-/**
- * Blindado de Meshy sin ruedas a la vista ni cabina (tanque): la carrocería y su torreta; dentro no se ve a nadie.
- * Sin el GLB (pruebas en Node), un bloque del tamaño del tipo.
- * @param {string} id
- */
-function buildMeshyArmored(id) {
-  const t = VEHICLE_TYPES[id];
-  const root = new THREE.Group();
-  const body = createModel(`vehicle_${id}`);
-  if (body) {
-    root.add(body);
-    addTracks(root);
-  } else box(root, t.width, t.height, t.length, 0, t.height / 2, 0, mat(`armored_${id}`, '#4b5043'));
-  rigMounts(root, t);
-  return root;
-}
-
-/**
- * Torretas del vehículo (shared/vehicleWeapons.js): el nodo `turret` del GLB pasa a girar sobre +Y en su pivote y el
- * `gun` a cabecear sobre +X en el suyo, dentro de la torreta (si la hay): grupos turretPivot y gunPivot (_i desde
- * el segundo puesto); root.userData.mountCount dice cuántos hay (world/vehicles.js los busca por nombre).
- * @param {THREE.Object3D} root
- * @param {import('../../../shared/vehicles.js').VehicleType} t
- */
-export function rigMounts(root, t) {
-  if (!t.mounts?.length) return;
-  root.updateMatrixWorld(true);
-  const rig = t.mounts.map((m, i) => {
-    const suffix = i ? `_${i}` : '';
-    const turretMesh = root.getObjectByName(`turret${suffix}`);
-    const gunMesh = root.getObjectByName(`gun${suffix}`);
-    let turret = null;
-    if (m.turret) {
-      turret = new THREE.Group();
-      turret.name = `turretPivot${suffix}`;
-      turret.position.set(...m.turret);
-      root.add(turret);
-      turret.updateMatrixWorld(true);
-      if (turretMesh) turret.attach(turretMesh);
-    }
-    const gun = new THREE.Group();
-    gun.name = `gunPivot${suffix}`;
-    const parent = turret || root;
-    gun.position.set(m.gun[0] - (turret ? m.turret[0] : 0), m.gun[1] - (turret ? m.turret[1] : 0), m.gun[2] - (turret ? m.turret[2] : 0));
-    parent.add(gun);
-    // Lo que retrocede al disparar (vehicleRig.js): el arma, no las empuñaduras
-    const recoil = new THREE.Group();
-    recoil.name = `gunRecoil${suffix}`;
-    gun.add(recoil);
-    gun.updateMatrixWorld(true);
-    const m2 = m.weapons[0] === 'turret_m2' ? turretM2() : null;
-    if (m2) {
-      // La M2 del arsenal en lugar de la de la malla de Meshy (una púa sin forma)
-      gunMesh?.removeFromParent();
-      recoil.add(m2.gun);
-      gun.add(m2.box);
-    } else if (gunMesh) recoil.attach(gunMesh);
-    if (m.weapons[0] === 'truck_missile') addTruckLauncher(root, turret, gun, m);
-    if (m.weapons[0] === 'tank_cannon' && gunMesh) recoil.add(createTankMuzzle(m));
-    if (m.weapons.includes('heli_rocket')) addHeliWeapons(gun, m);
-    addMuzzleFlashes(gun, m, m2);
-    // Empuñaduras de pala del arma (el artillero en tercera persona: soldierAvatar.js applyGunnerHands)
-    const g = m2?.grips ?? TURRET_GRIPS[m.weapons[0]];
-    if (g) {
-      for (const s of [1, -1]) {
-        const side = s > 0 ? 'left' : 'right';
-        gripFrame(pivotAt(gun, `gunGrip_${side}${suffix}`, s * g.x, g.y, g.z), [s, 0, 0.5], [0, 1, 0]);
-      }
-    }
-    // Manos del artillero en primera persona (fpMount.js, como la M2 emplazada): agarres en las empuñaduras de pala de la
-    // parte de atrás del arma, que cabecean con ella; el cuerpo se orienta con la torreta (solo gira)
-    const hands = g && (m2 || m.weapons[0] === 'turret_m240') ? gripAnchors(gun, g) : gunMesh && m.turret && g ? spadeGrips(gun, gunMesh) : null;
-    if (hands) (turret || gun).userData.hands = hands;
-    return { turret, gun };
-  });
-  root.userData.mountCount = rig.length;
-}
-
-/** Agarres de las dos manos del artillero en primera persona en las empuñaduras medidas del arma (marco de la M2). */
-function gripAnchors(gun, g) {
-  const hands = {};
-  for (const sx of [-1, 1]) {
-    const a = new THREE.Object3D();
-    a.name = sx < 0 ? 'turret_grip_R' : 'turret_grip_L';
-    a.position.set(sx * g.x, g.y, g.z);
-    a.quaternion.setFromRotationMatrix(_spadeBasis);
-    gun.add(a);
-    hands[sx < 0 ? 'right' : 'left'] = a;
-  }
-  return hands;
-}
-
-/** Dónde va la cuna de la M2 respecto al pivote del arma (m): el cajón sobre el pivote y las palas al alcance. */
-const M2_AT = Object.freeze({ x: 0, y: 0.04, z: 0.24 });
-/**
- * La M2 del arsenal (la misma del trípode: cajón, empuñaduras de pala, mariposa, alza y guion) sin sus patas, con su caja
- * de munición y la horquilla, para la torreta del Humvee. null sin el modelo (pruebas en Node).
- * @returns {{ gun: THREE.Object3D, box: THREE.Object3D, grips: { x: number, y: number, z: number }, muzzle: THREE.Vector3 } | null}
- */
-function turretM2() {
-  const prop = createDeployed?.('hmg_m2');
-  const cradle = prop?.userData.cradle;
-  if (!cradle) return null;
-  const gun = new THREE.Group();
-  gun.name = 'turretM2';
-  for (const c of [...cradle.children]) if (c !== prop.userData.belt && !/^m2_grip/.test(c.name)) gun.add(c);
-  const drop = [];
-  gun.traverse((o) => {
-    if (/^m2_leg/.test(o.name) || o.name === 'muzzleFlash') drop.push(o);
-  });
-  for (const o of drop) o.removeFromParent();
-  gun.position.set(M2_AT.x, M2_AT.y, M2_AT.z);
-  const r = prop.userData.hands.right.position;
-  const box = partsMesh('m2AmmoBox', () => {
-    const b = new PartsBuilder();
-    // Caja a la izquierda (+X), con su cinta hasta el cajón, y la horquilla que la sujeta a la torreta
-    b.box(0.13, 0.2, 0.3, 0.2, -0.08, 0.2, '#4d5136');
-    b.box(0.135, 0.02, 0.305, 0.2, 0.03, 0.2, '#3a3d29');
-    for (let i = 0; i < 5; i++) b.box(0.035, 0.012, 0.1, 0.145 - i * 0.022, 0.045 + Math.sin((i / 4) * Math.PI) * 0.03, 0.24, '#a98a35');
-    for (const s of [-1, 1]) b.box(0.02, 0.16, 0.12, s * 0.075, -0.04, 0.2, '#3b3d37');
-    b.box(0.17, 0.025, 0.12, 0, -0.12, 0.2, '#3b3d37');
-    b.tube([0, -0.42, 0.2], [0, -0.12, 0.2], 0.035, '#33352f');
-    return b.build();
-  });
-  const at = prop.userData.boreTip || prop.userData.muzzleTip;
-  prop.updateMatrixWorld(true);
-  const muzzle = new THREE.Vector3(M2_AT.x, M2_AT.y + 0.06, M2_AT.z + 0.75);
-  if (at) {
-    gun.updateMatrixWorld(true);
-    at.getWorldPosition(muzzle);
-  }
-  return { gun, box, grips: { x: Math.abs(r.x), y: r.y + M2_AT.y, z: r.z + M2_AT.z }, muzzle };
-}
-
-/** Fogonazos de las ametralladoras del puesto (ocultos), en sus bocas: mgFlash_0 y, con dos bocas, mgFlash_1. */
-const MG_FLASH = Object.freeze({ turret_m2: 2.2, turret_m240: 1.7, heli_minigun: 1.6 });
-function addMuzzleFlashes(gun, m, m2) {
-  const scale = MG_FLASH[m.weapons[0]];
-  if (!scale || !createFlash) return;
-  const list = m2 ? [m2.muzzle.toArray()] : (m.weaponMuzzles?.[0] || [m.muzzle]).map((p) => p.map((v, i) => v - m.gun[i]));
-  list.forEach((p, i) => {
-    const f = createFlash(scale);
-    f.name = `mgFlash_${i}`;
-    f.position.set(p[0], p[1], p[2]);
-    gun.add(f);
-  });
 }
 
 // ------------------------------------------------------------------- Moto TTR (enduro)
@@ -884,23 +603,12 @@ function buildCivilMoto(typeId) {
 }
 
 const BUILDERS = {
-  hummer: () => buildHummer(),
+  hummer: buildHummer,
   moto: buildMoto,
   bicycle: buildBicycle,
   helicopter: () => {
     const root = buildLittleBird();
     root.add(partsMesh('heliPanel', heliPanelGeometry));
-    return root;
-  },
-  humvee: () => buildMeshyHumvee('humvee'),
-  humvee_torreta: () => buildMeshyHumvee('humvee_torreta'),
-  tanque: () => buildMeshyArmored('tanque'),
-  camion_misiles: () => buildMeshyHumvee('camion_misiles'),
-  buggy_militar: () => buildMeshyHumvee('buggy_militar'),
-  littlebird: () => {
-    const root = buildLittleBird(true);
-    root.add(partsMesh('heliPanel', heliPanelGeometry));
-    rigMounts(root, VEHICLE_TYPES.littlebird);
     return root;
   },
   taxi_co: () => buildCivilCar('taxi_co'),
@@ -916,11 +624,6 @@ const _templates = new Map();
 
 /** Plantilla lista para clonar: las mallas sueltas unidas por material en cada pieza que se mueve. */
 function finishTemplate(root) {
-  root.traverse((o) => {
-    if (!o.userData.hands) return;
-    delete o.userData.hands;
-    o.userData.hasHands = true;
-  });
   mergeLooseMeshes(root, markShared);
   return root;
 }
@@ -946,8 +649,6 @@ export function createVehicleModel(type) {
   let doorLeft = null;
   let doorRight = null;
   m.traverse((o) => {
-    // Las manos del artillero se enlazan en cada copia (clone pasa userData por JSON: no guarda objetos)
-    if (o.userData.hasHands) o.userData.hands = { right: o.getObjectByName('turret_grip_R'), left: o.getObjectByName('turret_grip_L') };
     if (o.name === 'mainRotor') mainRotor = o;
     else if (o.name === 'tailRotor') tailRotor = o;
     else if (o.name === 'rotorBlur') rotorBlur = o;

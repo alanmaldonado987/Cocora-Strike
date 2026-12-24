@@ -2,9 +2,9 @@
 // Balística compartida (cliente y servidor).
 // 1) Tiro parabólico de morteros, tatucos y lanzables: el servidor lanza con solveLobVelocity e integra la parábola
 //    exacta (ver server/room/explosives.js); el cliente dibuja con lobPointAt la misma curva.
-// 2) Trayectoria de las balas (computeBulletPath): sigue siendo "hitscan" con compensación de latencia, pero el rayo
-//    se parte en tramos que siguen una parábola (caída de bala). El servidor comprueba impactos tramo a tramo y el
-//    cliente usa la misma función para tiempo de vuelo y trazadoras.
+// 2) Trayectoria de las balas: parábola con la velocidad de salida de cada arma (bulletLaunchVelocity). El servidor
+//    las hace volar tick a tick con shared/bulletSim.js; computeBulletPath da la misma curva en tramos (trazadoras del
+//    cliente y pruebas).
 // @ts-check
 
 import { EXPLOSIVE_GRAVITY, BALLISTICS_CONFIG } from './config.js';
@@ -118,12 +118,11 @@ export function computeBulletPath(ox, oy, oz, dx, dy, dz, spec, out, range = spe
     out.flightTime = 0;
     return out;
   }
-  const g = (spec.bulletGravity ?? 9.81) * BALLISTICS_CONFIG.gravityScale;
-  // Compensación de la puesta a cero: velocidad vertical extra para anular la caída hasta zeroRange
-  const lift = 0.5 * g * ((spec.zeroRange ?? 0) / v);
-  const vx = dx * v;
-  const vy = dy * v + lift;
-  const vz = dz * v;
+  const g = bulletGravityOf(spec);
+  bulletLaunchVelocity(spec, dx, dy, dz, _launch);
+  const vx = _launch.x;
+  const vy = _launch.y;
+  const vz = _launch.z;
   const flightTime = range / Math.hypot(vx, vy, vz);
   let n = Math.ceil(range / BALLISTICS_CONFIG.segmentLengthM);
   if (n < BALLISTICS_CONFIG.minSegments) n = BALLISTICS_CONFIG.minSegments;
@@ -149,6 +148,32 @@ export function computeBulletPath(ox, oy, oz, dx, dy, dz, spec, out, range = spe
   out.count = n;
   out.totalLen = total;
   out.flightTime = flightTime;
+  return out;
+}
+
+/** Gravedad efectiva de la bala de un arma (m/s²). @param {{ bulletGravity?: number }} spec */
+export function bulletGravityOf(spec) {
+  return (spec.bulletGravity ?? 9.81) * BALLISTICS_CONFIG.gravityScale;
+}
+
+const _launch = { x: 0, y: 0, z: 0 };
+
+/**
+ * Velocidad de salida (m/s) hacia (dx, dy, dz) normalizada, con la corrección de la puesta a cero: velocidad vertical
+ * extra para anular la caída hasta zeroRange (la mira "cruza" la trayectoria ahí).
+ * @param {{ muzzleVelocity?: number, bulletGravity?: number, zeroRange?: number }} spec
+ * @param {number} dx
+ * @param {number} dy
+ * @param {number} dz
+ * @param {Vec3} out
+ * @returns {Vec3}
+ */
+export function bulletLaunchVelocity(spec, dx, dy, dz, out) {
+  const v = spec.muzzleVelocity || 0;
+  const lift = v > 0 ? 0.5 * bulletGravityOf(spec) * ((spec.zeroRange ?? 0) / v) : 0;
+  out.x = dx * v;
+  out.y = dy * v + lift;
+  out.z = dz * v;
   return out;
 }
 
@@ -184,7 +209,7 @@ export function damageFalloffMult(spec, dist) {
 export function bulletDropAt(spec, dist) {
   const v = spec.muzzleVelocity || 0;
   if (!(v > 0)) return 0;
-  const g = (spec.bulletGravity ?? 9.81) * BALLISTICS_CONFIG.gravityScale;
+  const g = bulletGravityOf(spec);
   const t = dist / v;
   return 0.5 * g * (spec.zeroRange ?? 0) * t / v - 0.5 * g * t * t;
 }

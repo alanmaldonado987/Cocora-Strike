@@ -53,11 +53,16 @@ let _ready = null;
 /** Carga los cuerpos y los clips (y las armas con weapons) una vez. Devuelve createVoxelAvatar de avatar.js. */
 export function loadAvatars({ weapons = true } = {}) {
   _ready ??= (async () => {
-    const { preloadSoldierModel } = await import('../../client/js/player/soldierAvatar.js');
+    const { preloadSoldierModel, ensureSoldierCharacter } = await import('../../client/js/player/soldierAvatar.js');
     const { preloadCocoraModels } = await import('../../client/js/world/cocoraAssets.js');
     const { createVoxelAvatar } = await import('../../client/js/player/avatar.js');
+    const { CHARACTER_VARIANTS } = await import('../../client/js/player/characterModels.js');
+    // Los 20 personajes: preloadSoldierModel() sin ids solo trae el base y los 3 uniformes de 'auto', y un avatar de otro
+    // personaje caía al soldado base (la medida del estiramiento de 15 personajes era la del base)
+    const ids = CHARACTER_VARIANTS.map((v) => v.id);
     if (weapons) await preloadCocoraModels();
-    if (!(await preloadSoldierModel())) throw new Error('no cargaron los cuerpos');
+    if (!(await preloadSoldierModel(ids))) throw new Error('no cargaron los cuerpos');
+    for (const id of ids) await ensureSoldierCharacter(id);
     return createVoxelAvatar;
   })();
   return _ready;

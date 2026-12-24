@@ -14,6 +14,7 @@
 import { PLAYER_STATE } from '../../shared/config.js';
 import { S2C } from '../../shared/protocol.js';
 import { raycastVoxels } from '../../shared/physics/raycast.js';
+import { skipScenarioBounds } from '../../shared/drones.js';
 import { zoneDamageMult } from '../../shared/hitbox.js';
 import { isAlly } from '../../shared/teamMode.js';
 import { damageFalloffMult } from '../../shared/ballistics.js';
@@ -77,7 +78,8 @@ const TRACER = {
     _d.x = dx;
     _d.y = dy;
     _d.z = dz;
-    const world = raycastVoxels(room.map, _o, _d, len);
+    // (la torreta del Halcón viene de arriba: pasa el techo invisible de los escenarios)
+    const world = raycastVoxels(room.map, _o, _d, len, ref.spec.throughBounds ? skipScenarioBounds : undefined);
     let best = world.hit ? world.dist : len;
     let kind = world.hit ? HIT_WORLD : HIT_NONE;
     let target = null;
@@ -318,7 +320,8 @@ export const bulletsMethods = {
           weapon: ref.weaponId,
           origin: { x: ref.shotOx, y: ref.shotOy, z: ref.shotOz },
           point: { x: _ctx.hx, y: _ctx.hy, z: _ctx.hz },
-          hitPlayer: _ctx.endEntity
+          hitPlayer: _ctx.endEntity,
+          fromDrone: ref.spec.throughBounds || undefined
         });
       }
       ref.shooter = null;

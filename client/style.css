@@ -2280,12 +2280,15 @@ body.is-downed .consumables-row { visibility: hidden; }
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4); }
 .drone-hud[data-type="halcon"] .dh-cross::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
   margin: -3px 0 0 -3px; background: #f43f5e; border-radius: 50%; box-shadow: 0 0 10px #f43f5e; }
+/* Blanco fijado con el clic derecho (player/droneControl.js): la mira se pone verde */
+.drone-hud[data-type="halcon"].locked .dh-cross { border-color: rgba(74, 222, 128, 0.95); }
+.drone-hud[data-type="halcon"].locked .dh-cross::after { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
 .drone-hud .dh-top { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px;
   align-items: center; background: rgba(2, 6, 23, 0.6); padding: 6px 14px; border-radius: 6px; font-size: 14px; letter-spacing: 0.04em; }
 .drone-hud .dh-hp { display: inline-block; width: 140px; height: 8px; background: rgba(148, 163, 184, 0.3); border-radius: 4px; overflow: hidden; }
 .drone-hud .dh-hp i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #22c55e, #a3e635); }
 .drone-hud .dh-weapons { position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
-.drone-hud .dh-weapons span { background: rgba(2, 6, 23, 0.65); padding: 6px 10px; border-radius: 5px; font-size: 13px; border: 1px solid transparent; }
+.drone-hud .dh-weapons span { background: rgba(2, 6, 23, 0.65); padding: 6px 10px; border-radius: 5px; font-size: 13px; border: 1px solid transparent; white-space: nowrap; }
 .drone-hud .dh-weapons span.on { border-color: #f43f5e; color: #fff; }
 .drone-hud .dh-weapons span.empty { opacity: 0.4; text-decoration: line-through; }
 .drone-hud .dh-hint { position: absolute; bottom: 56px; left: 50%; transform: translateX(-50%); font-size: 12px;

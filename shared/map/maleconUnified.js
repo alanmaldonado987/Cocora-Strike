@@ -39,7 +39,11 @@ export const UNIFIED_SEGMENTS = Object.freeze([
   Object.freeze({ key: 'south', mapId: 'malecon_sur', shift: Object.freeze([504, -34.0]), window: Object.freeze([-334, 580]), mirror: true })
 ]);
 
-export const UNIFIED_WORLD_HALF = 700;
+/**
+ * Media anchura del cuadrado del mundo. El mapa va girado 45°: para que sus esquinas quepan (extremos del malecón contra
+ * el límite del lado ciudad) hacen falta ±872 m; con menos, el cuadrado las corta como una pared invisible.
+ */
+export const UNIFIED_WORLD_HALF = 880;
 /**
  * Límite del lado ciudad (cz del corredor unido): una pared invisible justo detrás de las bodegas del Norte, a lo largo de
  * todo el mapa y alta para los helicópteros. Más allá solo queda el fondo (campo y la ciudad a lo lejos), que no se alcanza.
@@ -265,6 +269,18 @@ export const UNIFIED_ROADBLOCKS = Object.freeze([
 const WRECK_CARS = Object.freeze(['taxi_co', 'spark_gt', 'suzuki_swift', 'tesla_m3', 'hummer', 'taxi_co', 'suzuki_swift']);
 
 /**
+ * Huella del avión estrellado a la altura del cuerpo, medida sobre el modelo dibujado (ac130_transport.glb): [dcz, dcx0,
+ * dcx1] en metros desde su centro. Si cambia su len, yaw, roll o pitch, hay que volver a medirla.
+ */
+const PLANE_FOOTPRINT = Object.freeze([
+  [-15, 2, 3], [-14, 2, 4], [-13, 2, 4], [-12, 1, 4], [-11, 1, 4], [-10, 1, 4],
+  [-9, 1, 3], [-8, 1, 3], [-7, 0, 3], [-6, 0, 3], [-5, 0, 3], [-4, 0, 2],
+  [-3, 1, 2], [-2, -9, -3], [-1, -9, 1], [0, -7, 5], [1, -2, 8], [2, 2, 8],
+  [3, -2, -2], [4, -2, 0], [5, -2, 1], [6, -3, 0], [7, -3, -2], [8, -3, 0],
+  [9, -2, 0]
+]);
+
+/**
  * Piezas de los choques (cliente y colisiones): { model, cx, cz, yaw, roll, len, wid, top } en el corredor unido; yaw 0 =
  * el frente del vehículo hacia +cx (a lo largo de la avenida), π/2 hacia +cz (atravesado).
  */
@@ -282,7 +298,7 @@ export function roadblockLayout() {
     const edge = rb.end === 0 ? B.cx0 : B.cx1;
     if (rb.kind === 'plane') {
       // Fuselaje atravesado (a lo largo de cz), la nariz enterrada hacia el río, un ala sobre la avenida
-      out.push({ model: 'ac130', cx: edge + dir * 22, cz: rb.cz, yaw: Math.PI / 2 + 0.22, roll: 0.16, pitch: -0.07, len: 30, wid: 4, top: 6, span: 38 });
+      out.push({ model: 'ac130', cx: edge + dir * 22, cz: rb.cz, yaw: Math.PI / 2 + 0.22, roll: 0.16, pitch: -0.07, len: 30, wid: 4, top: 6, footprint: PLANE_FOOTPRINT });
       // y dos carros que se estrellaron contra él
       for (const [dz, dx] of [[-6, 9], [5, 8]]) {
         out.push({ model: WRECK_CARS[k++ % WRECK_CARS.length], cx: edge + dir * (22 + dx), cz: rb.cz + 14 + dz, yaw: (rnd() - 0.5) * 1.2, roll: 0, len: 4.4, wid: 1.9, top: 1.6 });
@@ -512,12 +528,12 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
   // Paredes invisibles en los dos extremos del malecón (del río hasta el límite del lado ciudad, también en el agua)
   const bounds = unifiedBounds();
   for (const [cx, dir] of [[bounds.cx0, -1], [bounds.cx1, 1]]) {
-    for (let cz = -460; cz <= bounds.czCity + 1; cz += 1) {
+    for (let cz = -560; cz <= bounds.czCity + 1; cz += 1) {
       const [x, z] = c2w(cx + dir * 1.2, cz);
       colliders.adopt({ type: 'box', minX: x - 0.75, maxX: x + 0.75, minY: -8, maxY: 420, minZ: z - 0.75, maxZ: z + 0.75, walkableTop: false, tag: 'map_limit', enabled: true, meta: null });
     }
   }
-  // Choques que tapan las vías en los extremos: postes a lo largo de cada vehículo (y del ala del avión)
+  // Choques que tapan las vías en los extremos: postes a lo largo de cada vehículo (el avión, sobre su huella dibujada)
   for (const p of roadblockLayout()) {
     const ax = Math.cos(p.yaw);
     const az = Math.sin(p.yaw);
@@ -525,17 +541,14 @@ export function generateUnifiedMaleconMap(seed = DEFAULT_MAP_SEED) {
       const [x, z] = c2w(cx, cz);
       colliders.adopt({ type: 'box', minX: x - half, maxX: x + half, minY: 0, maxY: top, minZ: z - half, maxZ: z + half, walkableTop: false, tag: 'malecon_static', enabled: true, meta: null });
     };
+    if (p.footprint) {
+      for (const [dz, dx0, dx1] of p.footprint) for (let dx = dx0; dx <= dx1; dx++) post(p.cx + dx, p.cz + dz, 0.45, 2.2);
+      continue;
+    }
     const n = Math.max(2, Math.ceil(p.len / 0.8));
     for (let i = 0; i <= n; i++) {
       const t = (i / n - 0.5) * (p.len - p.wid * 0.6);
       post(p.cx + ax * t, p.cz + az * t, p.wid * 0.45, p.top);
-    }
-    if (p.span) {
-      const m = Math.ceil(p.span / 0.8);
-      for (let i = 0; i <= m; i++) {
-        const t = (i / m - 0.5) * p.span;
-        post(p.cx - az * t + ax * 2, p.cz + ax * t + az * 2, 0.6, 2.2);
-      }
     }
   }
 

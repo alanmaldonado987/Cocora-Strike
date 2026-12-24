@@ -224,6 +224,8 @@ const GIFT_SCATTER_MIN = 2.1;
 const GIFT_SCATTER_MAX = 2.9;
 /** Modelos de regalo (shared/regalos.data.js, npm run regalos): `model` del objeto es el índice en esta lista. */
 const GIFT_MODELS = Object.keys(REGALOS);
+/** Los tres regalos con drones de cada mapa (árbol de Navidad o puntos de botín): un Halcón MQ-X y dos Atlas X1. */
+const DRONE_GIFT_CONTENTS = Object.freeze([[{ type: 'drone_halcon' }], [{ type: 'drone_atlas' }], [{ type: 'drone_atlas' }]]);
 
 /** Tipo de botín de la ranura de un arma (las armas blancas van como 'melee'). */
 const lootSlotOf = (type) => (type === 'melee' ? 'fists' : type);
@@ -346,8 +348,48 @@ export const lootMethods = {
       const at = group[0];
       this.createGiftItem(group, at.x, at.y, at.z, at.onFlatStructure, rng);
     }
-    // 3) Regalos del árbol de Navidad con los drones: dos en la copa y uno a media escalera
+    // 3) Regalos con los drones: en el árbol de Navidad (dos en la copa y uno a media escalera) o, en los mapas sin
+    //    árbol, en puntos de botín
     this.spawnTreeGifts(rng);
+    this.spawnDroneGifts(rng);
+  },
+
+  /**
+   * Mapas sin árbol de Navidad (Gran Malecón, Pueblo atómico, Carguero): los mismos tres regalos con drones (un Halcón
+   * MQ-X y dos Atlas X1) junto a puntos de botín del mapa, separados entre sí. Por equipos (Equipos y Resurgimiento)
+   * van en los puntos más cercanos al centro entre las dos bases, para que ninguna escuadra los tenga en casa.
+   */
+  spawnDroneGifts(rng = Math.random) {
+    if (this.map.christmasTree) return; // (los pone spawnTreeGifts)
+    const spots = (this.map.lootSpawns || []).filter((s) => Number.isFinite(s.x) && Number.isFinite(s.z));
+    if (!spots.length) return;
+    const center = this.teamMatch?.bases?.center || null;
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+    let ordered;
+    if (center) ordered = spots.slice().sort((a, b) => dist(a, center) - dist(b, center));
+    else {
+      ordered = spots.slice();
+      for (let i = ordered.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+      }
+    }
+    // Separados: en un escenario pequeño caben a 18 m; en el Malecón, a 60 m
+    const minGap = this.map.playBounds ? 18 : 60;
+    const chosen = [];
+    for (const s of ordered) {
+      if (chosen.every((c) => dist(c, s) >= minGap)) chosen.push(s);
+      if (chosen.length === DRONE_GIFT_CONTENTS.length) break;
+    }
+    chosen.forEach((s, i) => {
+      // Un poco al lado del botín que ya hay en ese punto, sin meterse en una pared
+      const a = rng() * Math.PI * 2;
+      const y = Number.isFinite(s.y) ? s.y : this.map.getGroundHeightAt(s.x, s.z);
+      const safe = this.map.findSafeLootPlacement(s.x + Math.cos(a) * 1.4, y, s.z + Math.sin(a) * 1.4);
+      const g = this.createGiftItem(DRONE_GIFT_CONTENTS[i], safe.x, safe.y, safe.z, safe.onFlatStructure, rng);
+      g.scatter = 1.2;
+      g.droneGift = true;
+    });
   },
 
   /**

@@ -49,6 +49,8 @@ export const C2S = Object.freeze({
   /** Práctica: consola de comandos → aparece un vehículo (type de VEHICLE_TYPES) delante del jugador */
   DEV_SPAWN_VEHICLE: 'dev_spawn_vehicle',
   DEV_TELEPORT: 'dev_teleport',
+  /** Práctica: consola «dron atlas|halcon» → el dron guardado, listo para J / K (server/room/drones.js) */
+  DEV_GRANT_DRONE: 'dev_grant_drone',
   PLAYER_EMOTE: 'player_emote', // { id: gesto de shared/emotes.js | null para cortarlo, seq?: último paso de entrada }
   // Vehículos (server/room/vehicles.js): subir { vehicleId }, bajar, siguiente asiento, enderezar { vehicleId }
   VEHICLE_ENTER: 'vehicle_enter',
@@ -64,8 +66,9 @@ export const C2S = Object.freeze({
   // Modo Carrera de armas (shared/gunGameMode.js): opciones del anfitrión
   SET_GUN_GAME_CONFIG: 'set_gun_game_config',
   TEAM_REVIVE: 'team_revive',
-  // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando { mx, mz, up, yaw, pitch };
-  // disparo del Halcón { weapon, dir }
+  // Drones (server/room/drones.js): J/K { type } despliega o entra/sale de su cámara; mando del Atlas { mx, mz, up, yaw,
+  // pitch } y del Halcón { ax, az, lock, trigger }; disparo del Halcón { weapon, salvo, dx, dz } (la torreta .50 va con
+  // trigger y cada bala llega en SHOT_FIRED con droneId)
   DRONE_USE: 'drone_use',
   DRONE_INPUT: 'drone_input',
   DRONE_FIRE: 'drone_fire',

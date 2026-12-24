@@ -7,7 +7,7 @@
 
 import { TEST_FIELD_ARG_RE, TEST_FIELD_GIVE, TEST_FIELD_CLEAR } from '../../../shared/testField.js';
 import { TEST_FIELD_ZONES, findTestFieldZone, floorLabel } from '../../../shared/map/flatMap.js';
-import { parseDevCommand, parseTeleport, wantsRide } from './devVehicleWords.js';
+import { parseDevCommand, parseDroneCommand, parseTeleport, wantsRide } from './devVehicleWords.js';
 import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 
 /** Dificultades de los bots: lo que se escribe -> id del servidor (BOT_DIFFICULTIES de shared/config.js). */
@@ -214,6 +214,7 @@ export function findPlayerByName(query, players) {
  *   dummiesHere: () => void,
  *   devSpawnVehicle?: (type: string, ride: boolean) => void,
  *   devTeleport?: (x: number, z: number) => void,
+ *   devGrantDrone?: (type: string) => void,
  *   startTestField?: () => void,
  *   inTestField?: () => boolean,
  *   testFieldCmd?: (cmd: string, args: string[]) => boolean,
@@ -590,6 +591,21 @@ export function createConsoleCommands(deps) {
         const ride = wantsRide(text);
         deps.devSpawnVehicle(type, ride);
         out(ride ? 'Vehículo listo: ya vas montado.' : 'Vehículo en camino: míralo delante de ti.', 'ok');
+      }
+    },
+
+    {
+      name: 'dron',
+      aliases: ['drone'],
+      usage: 'dron [halcon|atlas]',
+      help: 'Práctica y campo: el dron guardado (Halcón por defecto), listo para J / K.',
+      group: 'Sala',
+      run(args, out) {
+        const type = parseDroneCommand(['dron', ...args].join(' '));
+        if (!type) fail('Uso: dron [halcon|atlas]');
+        if (!deps.isPractice() || !deps.devGrantDrone) fail('Solo en una partida de Práctica o en el campo de pruebas.');
+        deps.devGrantDrone(type);
+        out('Dron guardado: J el Atlas, K el Halcón.', 'ok');
       }
     },
 

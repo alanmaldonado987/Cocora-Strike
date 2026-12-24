@@ -34,6 +34,7 @@ import {
   raycastVoxels
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
+import { HALCON_GUN } from '/shared/drones.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { RESPAWN_DELAY_MS } from '/shared/resurgenceMode.js';
 import { SoundEngine } from './audio/audio.js';
@@ -753,7 +754,7 @@ const killcam = createKillcam({
     else audio.playExplosion(d, data);
   },
   emitShot: (shot, muzzle, firstPerson) => {
-    const from = muzzle || shot.origin;
+    const from = shot.droneId ? shot.origin : muzzle || shot.origin; // (la torreta del dron no sale de sus manos)
     if (!from || !shot.endPoint) return;
     if (shot.weapon !== 'fists') {
       world.spawnShotFX(from, shot.endPoint, shot.hitPlayer, shot.extraEnds, null);
@@ -1091,6 +1092,38 @@ function emitHeavyLaunchFx(data) {
   const sy = Math.sin(yaw);
   _blastPos.set(px - cy * 0.18, data.origin.y - 0.05, pz + sy * 0.18).addScaledVector(_blastDir, -0.45);
   explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
+}
+
+/** El hueco de una bala del dron se busca desde cerca: desde arriba lo taparía el techo invisible de los escenarios. */
+function nearImpactOrigin(from, point) {
+  const len = Math.hypot(point.x - from.x, point.y - from.y, point.z - from.z) || 1;
+  const k = Math.min(1, 8 / len);
+  return { x: point.x - (point.x - from.x) * k, y: point.y - (point.y - from.y) * k, z: point.z - (point.z - from.z) * k };
+}
+
+const _droneMuzzle = new THREE.Vector3();
+/** Torreta del Halcón (SHOT_FIRED con droneId): trazadora, fogonazo en el dron y sonido. */
+function droneGunShot(data) {
+  const self = data.shooterId === net.selfId;
+  replayRecorder.recordShot(performance.now() + (self ? 0 : drawDelayMs()), {
+    shooterId: data.shooterId, droneId: data.droneId, origin: data.origin, endPoint: data.endPoint, extraEnds: [],
+    weapon: data.weapon, hitPlayer: data.hitPlayer
+  });
+  let from = data.origin;
+  // Mirando desde la torreta, la boca es la cámara: la trazadora sale por debajo para que se vea
+  if (self && droneControl.viewOnDrone()) from = _droneMuzzle.set(0, -2.5, -9).applyMatrix4(camera.matrixWorld);
+  const ballistic = HALCON_GUN;
+  world.spawnShotFX(from, data.endPoint, data.hitPlayer, [], null, ballistic, false, { ...data, origin: nearImpactOrigin(data.origin, data.endPoint) });
+  const heard = self ? 0 : Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+  audio.playShot(data.weapon, heard, self ? null : data.origin, false, false);
+  if (self) return;
+  const len = Math.hypot(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+  audio.playBulletFlyby?.(data.weapon, data.origin, data.endPoint, bulletTimeOfFlight(ballistic, len));
+  _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+  if (_remoteFwd.lengthSq() > 1e-4) {
+    _droneMuzzle.set(data.origin.x, data.origin.y, data.origin.z);
+    gunFx.emitShot({ weapon: data.weapon, muzzle: _droneMuzzle, forward: _remoteFwd.normalize() });
+  }
 }
 
 /** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
@@ -1903,6 +1936,10 @@ const net = new NetworkManager(scene, {
   },
 
   onShotFired(data) {
+    if (data.droneId) {
+      droneGunShot(data);
+      return;
+    }
     localPlayer.spectatorShot(data.shooterId, data.weapon, Boolean(data.suppressed));
     // Para la repetición: los ajenos se dibujan con retraso; los propios, ya
     replayRecorder.recordShot(performance.now() + (data.shooterId === net.selfId ? 0 : drawDelayMs()), {
@@ -2000,7 +2037,7 @@ const net = new NetworkManager(scene, {
 
   // Corrección de una bala que voló más de un tick: el impacto real (sangre, o polvo y hueco en la superficie)
   onBulletImpact(data) {
-    if (data?.point) bulletImpactAt(data.weapon, data.origin, data.point, Boolean(data.hitPlayer));
+    if (data?.point) bulletImpactAt(data.weapon, data.fromDrone ? nearImpactOrigin(data.origin, data.point) : data.origin, data.point, Boolean(data.hitPlayer));
   },
 
   onPlayerDamaged(data) {
@@ -2754,6 +2791,7 @@ const consoleCommands = createConsoleCommands({
   // Práctica (antes en la consola de vehículos): un vehículo delante, montado o no, e «ir» a un lugar
   devSpawnVehicle: (type, ride) => net.devSpawnVehicle(type, ride),
   devTeleport: (x, z) => net.devTeleport(x, z),
+  devGrantDrone: (type) => net.devGrantDrone(type),
   // Campo de pruebas (server/room/testField.js): entrar, comandos con el punto al que se apunta, entorno y vitrinas
   startTestField: () => net.startGame({ testField: true }),
   inTestField: () => testFieldMatch && inGameView(),

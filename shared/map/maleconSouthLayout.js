@@ -2171,6 +2171,11 @@ export function southCoasterPath(c, n = 96) {
   return pts;
 }
 
+/** Columnas de una montaña rusa, [cx, off, y][]: las mismas para el dibujo y para el choque. */
+export function southCoasterSupports(c) {
+  return southCoasterPath(c, 30);
+}
+
 /** ¿(cx, off) cae en algo del lado ciudad entre la Calle 69 y la Calle 72 (vías, construcción, muro, patio, parque)? */
 export function southCityBlocked(profile, cx, off, margin = 0) {
   const C = SOUTH_CITY;
@@ -2249,8 +2254,7 @@ export function southCityColliders(profile) {
     line(a, b, 0.1, 1.8, 0.6, PARK_FENCE);
   }
   for (const c of [pk.coasterMed, pk.coasterSmall]) {
-    const path = southCoasterPath(c, 48);
-    for (const [cx, off, y] of path) {
+    for (const [cx, off, y] of southCoasterSupports(c)) {
       const [x, z] = P(cx, off);
       cylinders.push({ x, z, r: 0.25, top: y });
     }

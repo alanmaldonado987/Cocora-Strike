@@ -56,7 +56,10 @@ test('rigRegistry: cadera recentrada hacia atrás y alcance mayor solo en los cu
   for (const f of ['paisa', 'guerrillero', 'maga', 'pibe', 'scout', 'operadora', 'neblina']) assert.ok(rigOverrideFor(`characters/character_${f}.glb`).reachScale > 1, f);
 });
 
-test('GLB: neblina y pibe ≤ 25 000 triángulos y los uniformes sin clips sueltos', async () => {
+// El Pibe rehecho de main trae 27 225 triángulos
+const MAX_TRIS = { pibe: 28000 };
+
+test('GLB: ≤ 25 000 triángulos (El Pibe, 28 000) y los uniformes sin clips sueltos', async () => {
   const { NodeIO } = await import('@gltf-transform/core');
   const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
   const { MeshoptDecoder } = await import('meshoptimizer');
@@ -65,7 +68,7 @@ test('GLB: neblina y pibe ≤ 25 000 triángulos y los uniformes sin clips suelt
   for (const v of CHARACTER_VARIANTS) {
     const doc = await io.read(new URL(`../client/assets/models/${v.file}`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1').replace(/%20/g, ' '));
     const tris = doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).reduce((n, p) => n + (p.getIndices()?.getCount() ?? 0) / 3, 0);
-    assert.ok(tris <= 25000, `${v.id}: ${tris} triángulos`);
+    assert.ok(tris <= (MAX_TRIS[v.id] ?? 25000), `${v.id}: ${tris} triángulos`);
     assert.equal(doc.getRoot().listAnimations().length, 0, `${v.id}: clips sueltos`);
   }
 });

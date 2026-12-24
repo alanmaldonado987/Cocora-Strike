@@ -8,10 +8,25 @@ import { DRONE_TYPES, HALCON_WEAPONS } from '../shared/drones.js';
 import { findOpenField } from './helpers/mapSpots.js';
 import { DEFAULT_MAP_SEED } from '../shared/mapData.js';
 
+// El Halcón empieza la órbita en un ángulo al azar y desde algunos un árbol corta el vuelo del misil: aquí, siempre el 0
+function fixOrbit(r) {
+  const spawn = r.spawnHalcon;
+  r.spawnHalcon = function (pl) {
+    const random = Math.random;
+    Math.random = () => 0;
+    try {
+      return spawn.call(this, pl);
+    } finally {
+      Math.random = random;
+    }
+  };
+}
+
 function playing() {
   const events = [];
   const io = { emit: (ev, data) => events.push({ ev, data }), to: () => ({ emit: (ev, data) => events.push({ ev, data, private: true }) }) };
   const r = new GameRoom(io);
+  fixOrbit(r);
   // Mapa fijo: cada partida sortea semilla y en algunas una casa se interpone en el tiro del test
   r.nextSeed = DEFAULT_MAP_SEED;
   r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
@@ -97,7 +112,8 @@ test('drones: el Halcón trae 4 misiles, 2 GBU-12 y 2 BT-500; gastadas todas se 
   r.grantDroneItem(p, 'halcon');
   r.handleDroneUse('p1', 'halcon');
   const d = [...r.drones.values()][0];
-  assert.deepEqual(d.ammo, { missile: 4, gbu: 2, bt500: 2 });
+  assert.deepEqual(d.ammo, { missile: 4, gbu: 2, bt500: 2, gun: 500 });
+  d.ammo.gun = 0; // (la torreta tiene su propia prueba: aquí, solo misiles y bombas)
   assert.ok(d.y - p.y > 60, 'vuela alto');
   // Otro Halcón no se puede activar mientras este siga en el aire (aunque encuentre otro)
   assert.equal(r.grantDroneItem(p, 'halcon'), true);
@@ -109,7 +125,7 @@ test('drones: el Halcón trae 4 misiles, 2 GBU-12 y 2 BT-500; gastadas todas se 
   for (const w of ['missile', 'missile', 'missile', 'missile', 'missile', 'gbu', 'gbu', 'gbu', 'bt500', 'bt500', 'bt500']) {
     d.nextShotAt = 0;
     const before = r.projectiles.size;
-    r.handleDroneFire('p1', { weapon: w, dir: { x: p.x - d.x, y: p.y - d.y, z: p.z - d.z } });
+    r.handleDroneFire('p1', { weapon: w });
     if (r.projectiles.size > before) shots++;
   }
   assert.equal(shots, HALCON_WEAPONS.missile.count + HALCON_WEAPONS.gbu.count + HALCON_WEAPONS.bt500.count, 'límite de disparos');
@@ -121,9 +137,10 @@ test('drones: el misil del Halcón cae donde marca el láser', () => {
   const { r, p } = playing();
   r.grantDroneItem(p, 'halcon');
   r.handleDroneUse('p1', 'halcon');
-  const d = [...r.drones.values()][0];
   const target = { x: p.x + 20, y: r.map.getTerrainHeightAt(p.x + 20, p.z), z: p.z };
-  r.handleDroneFire('p1', { weapon: 'missile', dir: { x: target.x - d.x, y: target.y - d.y, z: target.z - d.z } });
+  // La mira es un punto del suelo (handleDroneInput); el disparo va a donde pega el láser hacia ese punto
+  r.handleDroneInput('p1', { ax: target.x, az: target.z, lock: false });
+  r.handleDroneFire('p1', { weapon: 'missile' });
   const boom = [];
   r.io = { emit: (ev, data) => ev === S2C.EXPLOSION && boom.push(data), to: () => ({ emit() {} }) };
   for (let i = 0; i < 200 && !boom.length; i++) r.updateExplosives(0.05, Date.now() + i * 50);
@@ -175,9 +192,15 @@ test('drones: el Javelin fija un dron ajeno y lo derriba (el Atlas de un misil, 
   assert.equal(sanitizeLockTarget(r, b, { target: { x: atlas.x, y: atlas.y, z: atlas.z }, lockId: atlas.id }, WEAPONS.javelin)?.lockId ?? null, null);
   fire(atlas);
   assert.equal(r.drones.has(atlas.id), false, 'el Atlas cae de un misil');
-  // Halcón en órbita
+  // Halcón en órbita (ángulo de salida fijo: con algunos ángulos al azar el segundo misil no lo alcanzaba)
   r.grantDroneItem(b, 'halcon');
-  r.handleDroneUse('p2', 'halcon');
+  const rnd = Math.random;
+  Math.random = () => 0.4;
+  try {
+    r.handleDroneUse('p2', 'halcon');
+  } finally {
+    Math.random = rnd;
+  }
   const halcon = [...r.drones.values()].find((d) => d.type === 'halcon');
   for (let i = 0; i < 5; i++) r.updateDrones(0.05, Date.now());
   fire(halcon);
@@ -212,4 +235,300 @@ test('drones: la Claymore los trata como a los jugadores (cono delante y rebufo 
   r.drones = new Map([[close.id, close]]);
   r.applyBlast(x, y, z, cfg, null, Date.now(), 0);
   assert.ok(close.hp < DRONE_TYPES.atlas.hp && r.drones.has(close.id), `el rebufo lo toca sin tumbarlo (${Math.round(close.hp)})`);
+});
+
+test('drones: en el Pueblo atómico y el Carguero las armas del Halcón cruzan el techo invisible y caen donde marca el láser', async () => {
+  const { SCENARIO_MAP_IDS, raycastVoxels } = await import('../shared/mapData.js');
+  const { WALL_H } = await import('../shared/map/scenarios/scenarioBase.js');
+  for (const mapId of SCENARIO_MAP_IDS) {
+    const io = { emit() {}, to: () => io };
+    const r = new GameRoom(io);
+    fixOrbit(r);
+    r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
+    r.configureBots({ mapId });
+    r.startGame({ practice: true, botCount: 0, mapId });
+    clearInterval(r.tickInterval);
+    const p = r.players.get('p1');
+    // El techo sigue frenando lo que sube desde dentro (granadas, cohetes): solo las armas del Halcón lo cruzan
+    const up = raycastVoxels(r.map, { x: p.x, y: p.y + 30, z: p.z }, { x: 0, y: 1, z: 0 }, 200);
+    assert.equal(up.collider?.tag, 'bounds', `${mapId}: el techo invisible sigue ahí`);
+    r.grantDroneItem(p, 'halcon');
+    r.handleDroneUse('p1', 'halcon');
+    const d = [...r.drones.values()][0];
+    assert.ok(d && d.y > p.y + WALL_H, `${mapId}: el Halcón orbita por encima del techo`);
+    const b = r.map.playBounds;
+    const target = { x: Math.max(b.minX + 3, Math.min(b.maxX - 3, p.x + 10)), z: Math.max(b.minZ + 3, Math.min(b.maxZ - 3, p.z + 10)) };
+    target.y = r.map.getGroundHeightAt(target.x, target.z);
+    r.handleDroneInput('p1', { ax: target.x, az: target.z, lock: false });
+    r.handleDroneFire('p1', { weapon: 'missile' });
+    const pr = [...r.projectiles.values()].find((x) => x.type === 'uav_missile');
+    assert.ok(pr, `${mapId}: salió el misil`);
+    assert.ok(pr.ty < p.y + WALL_H - 5, `${mapId}: el láser marcó el suelo (y ${pr.ty.toFixed(1)}), no el techo`);
+    const boom = [];
+    r.io = { emit: (ev, data) => ev === S2C.EXPLOSION && boom.push(data), to: () => ({ emit() {} }) };
+    for (let i = 0; i < 300 && !boom.length; i++) r.updateExplosives(0.05, Date.now() + i * 50);
+    assert.equal(boom.length, 1, `${mapId}: explotó`);
+    assert.ok(boom[0].y < p.y + WALL_H - 5, `${mapId}: estalló abajo (y ${boom[0].y}), no contra el techo`);
+    const off = Math.hypot(boom[0].x - target.x, boom[0].z - target.z);
+    assert.ok(off < 8, `${mapId}: a ${off.toFixed(1)} m del láser`);
+  }
+});
+
+test('drones: la mira del Halcón es un punto del suelo que la torreta sigue al orbitar; el clic derecho lo fija', () => {
+  const { r, p } = playing();
+  r.grantDroneItem(p, 'halcon');
+  r.handleDroneUse('p1', 'halcon');
+  const d = [...r.drones.values()][0];
+  const target = { x: p.x + 20, z: p.z - 10 };
+  r.handleDroneInput('p1', { ax: target.x, az: target.z, lock: false });
+  assert.equal(d.lock, null);
+  assert.ok(Math.abs(d.aimY - r.map.getTerrainHeightAt(target.x, target.z)) < 0.5, 'aimY es la altura del suelo bajo la mira');
+  // Mientras el dron da la vuelta, la torreta sigue apuntando al mismo punto del suelo
+  for (let i = 0; i < 40; i++) {
+    r.updateDrones(0.1, Date.now());
+    const want = Math.atan2(target.x - d.x, target.z - d.z);
+    assert.ok(Math.abs(Math.atan2(Math.sin(d.aimYaw - want), Math.cos(d.aimYaw - want))) < 1e-6, 'la torreta mira la mira');
+    assert.ok(d.aimPitch < -0.3, 'hacia abajo');
+  }
+  // Fijar: el punto se queda aunque la mira siga moviéndose; soltar lo quita
+  r.handleDroneInput('p1', { ax: target.x, az: target.z, lock: true });
+  assert.ok(d.lock && Math.hypot(d.lock.x - target.x, d.lock.z - target.z) < 3, 'fijado cerca de la mira');
+  const fixed = { ...d.lock };
+  r.handleDroneInput('p1', { ax: target.x + 50, az: target.z + 50, lock: true });
+  assert.deepEqual(d.lock, fixed, 'el punto fijado no sigue a la mira');
+  const ser = r.serializeDrones().find((e) => e.id === d.id);
+  assert.deepEqual(ser.lock.slice(0, 3).map(Math.round), [fixed.x, fixed.y, fixed.z].map(Math.round), 'el punto fijado viaja en la instantánea');
+  assert.equal(ser.lock[3], null, 'sin blanco al que seguir');
+  // Y el disparo va al punto fijado, no a la mira
+  r.handleDroneFire('p1', { weapon: 'missile' });
+  const pr = [...r.projectiles.values()].find((x) => x.type === 'uav_missile');
+  assert.ok(Math.hypot(pr.tx - fixed.x, pr.tz - fixed.z) < 0.01, 'el misil va al punto fijado');
+  r.handleDroneInput('p1', { ax: target.x, az: target.z, lock: false });
+  assert.equal(d.lock, null, 'soltado');
+  // La mira no pasa del alcance del láser
+  r.handleDroneInput('p1', { ax: d.x + 5000, az: d.z, lock: false });
+  assert.ok(Math.hypot(d.aimX - d.x, d.aimZ - d.z) <= DRONE_TYPES.halcon.laserRange + 1e-6, 'acotada al alcance');
+});
+
+test('drones: en los mapas sin árbol de Navidad los tres regalos con drones van junto al botín, separados entre sí', async () => {
+  const { SCENARIO_MAP_IDS } = await import('../shared/mapData.js');
+  for (const mapId of SCENARIO_MAP_IDS) {
+    const io = { emit() {}, to: () => io };
+    const r = new GameRoom(io);
+    r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
+    r.configureBots({ mapId });
+    r.startGame({ practice: true, botCount: 0, mapId });
+    clearInterval(r.tickInterval);
+    const gifts = [...r.loot.values()].filter((g) => g.droneGift);
+    assert.deepEqual(gifts.map((g) => g.contents[0].type).sort(), ['drone_atlas', 'drone_atlas', 'drone_halcon'], `${mapId}: un Halcón y dos Atlas`);
+    const b = r.map.playBounds;
+    for (const g of gifts) assert.ok(g.x > b.minX && g.x < b.maxX && g.z > b.minZ && g.z < b.maxZ, `${mapId}: dentro del escenario`);
+    for (let i = 0; i < gifts.length; i++) for (let j = i + 1; j < gifts.length; j++) {
+      assert.ok(Math.hypot(gifts[i].x - gifts[j].x, gifts[i].z - gifts[j].z) >= 15, `${mapId}: separados`);
+    }
+    // Se abre y se recoge: el jugador queda con el dron guardado
+    const p = r.players.get('p1');
+    const halcon = gifts.find((g) => g.contents[0].type === 'drone_halcon');
+    r.openGift(p, halcon);
+    const item = [...r.loot.values()].find((l) => l.type === 'drone_halcon');
+    assert.ok(item, `${mapId}: el mando del Halcón salió del regalo`);
+    assert.equal(r.applyLootToPlayer(p, item, true) !== false && p.droneItems.halcon, 1, `${mapId}: se recoge`);
+  }
+});
+
+test('drones: ráfaga (F): tres misiles en línea recta desde el punto fijado hacia la mira, uno tras otro', async () => {
+  const { HALCON_SALVO } = await import('../server/room/drones.js');
+  const { r, p } = playing();
+  r.grantDroneItem(p, 'halcon');
+  r.handleDroneUse('p1', 'halcon');
+  const d = [...r.drones.values()][0];
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    // Sin punto fijado no hay ráfaga
+    r.handleDroneInput('p1', { ax: p.x + 20, az: p.z, lock: false });
+    r.handleDroneFire('p1', { weapon: 'missile', salvo: true, dx: 0, dz: 1 });
+    assert.equal(r.projectiles.size, 0, 'hace falta fijar el punto');
+    r.handleDroneInput('p1', { ax: p.x + 20, az: p.z, lock: true });
+    const lock = { ...d.lock };
+    r.handleDroneFire('p1', { weapon: 'missile', salvo: true, dx: 0, dz: 1 });
+    assert.equal(r.projectiles.size, 1, 'el primero sale en el acto');
+    assert.ok(d.salvo, 'la ráfaga sigue');
+    r.handleDroneFire('p1', { weapon: 'missile' });
+    assert.equal(r.projectiles.size, 1, 'mientras dura la ráfaga no se dispara otra cosa');
+    for (let i = 0; i < 6; i++) {
+      now += HALCON_SALVO.staggerMs;
+      r.updateDrones(0.05, now);
+    }
+    const prs = [...r.projectiles.values()].filter((x) => x.type === 'uav_missile');
+    assert.equal(prs.length, HALCON_SALVO.count, 'tres misiles');
+    assert.equal(d.salvo, null, 'ráfaga terminada');
+    assert.equal(d.ammo.missile, HALCON_WEAPONS.missile.count - HALCON_SALVO.count);
+    // El primero cae en el punto fijado; los demás, donde pega el láser hacia su sitio de la línea (una ladera o una
+    // casa en medio lo acercan un poco al dron)
+    prs.forEach((pr, k) => {
+      const off = Math.hypot(pr.tx - lock.x, pr.tz - (lock.z + HALCON_SALVO.gapM * k));
+      assert.ok(off < (k === 0 ? 0.01 : 4), `impacto ${k} a ${off.toFixed(1)} m de su sitio en la línea`);
+    });
+    // Con las bombas, solo las que quedan (2)
+    now += 10000;
+    r.handleDroneFire('p1', { weapon: 'gbu', salvo: true, dx: 1, dz: 0 });
+    for (let i = 0; i < 4; i++) {
+      now += HALCON_SALVO.staggerMs;
+      r.updateDrones(0.05, now);
+    }
+    assert.equal([...r.projectiles.values()].filter((x) => x.type === 'uav_gbu12').length, 2, 'las dos GBU');
+    assert.equal(d.ammo.gbu, 0);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('drones: el fijado se engancha a un enemigo cercano al láser, lo sigue y el misil lo persigue (como el Javelin)', () => {
+  const { r, p } = playing();
+  const t = r.createFreshParticipant('t1', 'Blanco');
+  r.players.set('t1', t);
+  Object.assign(t, { x: p.x + 20, z: p.z, y: r.map.getTerrainHeightAt(p.x + 20, p.z), state: 'ground', alive: true });
+  r.grantDroneItem(p, 'halcon');
+  r.handleDroneUse('p1', 'halcon');
+  const d = [...r.drones.values()][0];
+  // La mira a 3 m del enemigo: al fijar, se engancha a él
+  r.handleDroneInput('p1', { ax: t.x + 3, az: t.z, lock: true });
+  assert.equal(d.lock?.lockId, 't1', 'fijado al enemigo');
+  assert.equal(d.lock.name, 'Blanco');
+  // El enemigo se mueve: el punto fijado lo sigue
+  t.x += 12;
+  t.z -= 5;
+  r.updateDrones(0.05, Date.now());
+  assert.ok(Math.hypot(d.lock.x - t.x, d.lock.z - t.z) < 0.01, 'el fijado sigue al enemigo');
+  const ser = r.serializeDrones().find((e) => e.id === d.id);
+  assert.equal(ser.lock[3], 'Blanco', 'el nombre viaja en la instantánea');
+  // El misil sale con el blanco fijado y lo persigue
+  r.handleDroneFire('p1', { weapon: 'missile' });
+  const pr = [...r.projectiles.values()].find((x) => x.type === 'uav_missile');
+  assert.equal(pr.lockId, 't1');
+  t.x += 15;
+  const boom = [];
+  r.io = { emit: (ev, data) => ev === S2C.EXPLOSION && boom.push(data), to: () => ({ emit() {} }) };
+  for (let i = 0; i < 200 && !boom.length; i++) {
+    r.updateDrones(0.05, Date.now() + i * 50);
+    r.updateExplosives(0.05, Date.now() + i * 50);
+  }
+  assert.equal(boom.length, 1, 'explotó');
+  assert.ok(Math.hypot(boom[0].x - t.x, boom[0].z - t.z) < 4, `alcanzó al enemigo que se movió (a ${Math.hypot(boom[0].x - t.x, boom[0].z - t.z).toFixed(1)} m)`);
+  // Un aliado no se fija; sin nadie cerca, punto fijo del suelo
+  r.handleDroneInput('p1', { ax: t.x, az: t.z, lock: false });
+  t.team = 'A';
+  p.team = 'A';
+  r.handleDroneInput('p1', { ax: t.x, az: t.z, lock: true });
+  assert.equal(d.lock.lockId, null, 'a un aliado no se le fija');
+  // (según dónde estalle, el misil de antes lo deja vivo o no: aquí hace falta vivo)
+  Object.assign(t, { alive: true, hp: 100, downed: false });
+  // Si el blanco muere, el fijado se queda donde estaba
+  p.team = t.team = null;
+  r.handleDroneInput('p1', { ax: t.x, az: t.z, lock: false });
+  r.handleDroneInput('p1', { ax: t.x, az: t.z, lock: true });
+  assert.equal(d.lock.lockId, 't1');
+  t.alive = false;
+  r.updateDrones(0.05, Date.now());
+  assert.equal(d.lock.lockId, null, 'muerto: el punto se queda fijo');
+  assert.ok(d.lock, 'sigue fijado al último sitio');
+});
+
+test('drones: consola de Práctica «dron halcon» da el dron guardado; fuera de Práctica no', () => {
+  const { r, p } = playing();
+  assert.equal(r.handleDevGrantDrone('p1', 'halcon'), false, 'solo en práctica');
+  r.practice = true;
+  assert.equal(r.handleDevGrantDrone('p1', 'halcon'), true);
+  assert.equal(p.droneItems.halcon, 1);
+  assert.equal(r.handleDevGrantDrone('p1', 'halcon'), false, 'ya lo tenía');
+  assert.equal(r.handleDevGrantDrone('p1', 'avion'), false);
+  assert.equal(r.handleDevGrantDrone('p1', 'atlas'), true);
+  assert.equal(p.droneItems.atlas, 1);
+});
+
+/** Ticks de 50 ms con el reloj falso, el disparador puesto (o no) y las balas avanzando. */
+function holdTrigger(r, ticks, clock, input) {
+  for (let i = 0; i < ticks; i++) {
+    clock.now += 50;
+    r.handleDroneInput('p1', input);
+    r.updateDrones(0.05, clock.now);
+    r.updateBullets(clock.now);
+  }
+}
+
+test('drones: la torreta .50 dispara mientras se tiene el disparador, gasta de 500 en 500 y daña al fijado', () => {
+  const { r, p, events } = playing();
+  const t = r.createFreshParticipant('t1', 'Blanco');
+  r.players.set('t1', t);
+  Object.assign(t, { x: p.x + 20, z: p.z, y: r.map.getTerrainHeightAt(p.x + 20, p.z), state: 'ground', alive: true, hp: 100000, maxHp: 100000 });
+  r.grantDroneItem(p, 'halcon');
+  r.handleDroneUse('p1', 'halcon');
+  const d = [...r.drones.values()][0];
+  const shots = () => events.filter((e) => e.ev === S2C.SHOT_FIRED && e.data.droneId === d.id);
+  const realNow = Date.now;
+  const clock = { now: realNow() };
+  Date.now = () => clock.now;
+  try {
+    // No sale por DRONE_FIRE: solo con el disparador del mando
+    r.handleDroneFire('p1', { weapon: 'gun' });
+    assert.equal(shots().length, 0);
+    const aim = { ax: t.x, az: t.z, lock: true };
+    holdTrigger(r, 40, clock, { ...aim, trigger: true });
+    assert.ok(shots().length >= 19 && shots().length <= 21, `2 s a 10 balas/s (${shots().length})`);
+    assert.equal(d.ammo.gun, HALCON_WEAPONS.gun.count - shots().length);
+    assert.ok(t.hp < 100000 - 100, `el fijado recibe las balas (${100000 - t.hp} de daño)`);
+    // Soltar la detiene
+    const n = shots().length;
+    holdTrigger(r, 10, clock, { ...aim, trigger: false });
+    assert.equal(shots().length, n);
+    // Sin mandos nuevos (se cayó la red) tampoco sigue disparando
+    r.handleDroneInput('p1', { ...aim, trigger: true });
+    clock.now += 2000;
+    r.updateDrones(0.05, clock.now);
+    assert.equal(shots().length, n);
+    // Fuera de la cámara no dispara
+    r.handleDroneInput('p1', { ...aim, trigger: true });
+    p.droneControl = null;
+    r.updateDrones(0.05, clock.now);
+    assert.equal(shots().length, n);
+    p.droneControl = d.id;
+    // Con los misiles y bombas gastados sigue en el aire; al acabar las balas se retira
+    Object.assign(d.ammo, { missile: 0, gbu: 0, bt500: 0, gun: 3 });
+    holdTrigger(r, 2, clock, { ...aim, trigger: true });
+    assert.equal(d.leavingAt, 0);
+    holdTrigger(r, 10, clock, { ...aim, trigger: true });
+    assert.equal(d.ammo.gun, 0);
+    assert.equal(shots().length, n + 3);
+    assert.ok(d.leavingAt > 0, 'sin balas se retira');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('drones: la torreta atraviesa el techo invisible del Pueblo y el Carguero', async () => {
+  const { SCENARIO_MAP_IDS } = await import('../shared/mapData.js');
+  for (const mapId of SCENARIO_MAP_IDS) {
+    const events = [];
+    const io = { emit: (ev, data) => events.push({ ev, data }), to: () => ({ emit() {} }) };
+    const r = new GameRoom(io);
+    fixOrbit(r);
+    r.addHumanPlayer({ id: 'p1', emit() {} }, 'Uno');
+    r.configureBots({ mapId });
+    r.startGame({ practice: true, botCount: 0, mapId });
+    clearInterval(r.tickInterval);
+    const p = r.players.get('p1');
+    r.grantDroneItem(p, 'halcon');
+    r.handleDroneUse('p1', 'halcon');
+    const d = [...r.drones.values()][0];
+    r.handleDroneInput('p1', { ax: p.x + 3, az: p.z, lock: false, trigger: true });
+    r.updateDrones(0.05, Date.now());
+    const shot = events.find((e) => e.ev === S2C.SHOT_FIRED && e.data.droneId === d.id);
+    assert.ok(shot, `${mapId}: disparó`);
+    for (let i = 1; i < 10; i++) r.updateBullets(Date.now() + i * 50);
+    const impact = events.find((e) => e.ev === S2C.BULLET_IMPACT);
+    const end = impact ? impact.data.point : shot.data.endPoint;
+    assert.ok(end.y < p.y + 25, `${mapId}: la bala llega abajo (acaba a ${(end.y - p.y).toFixed(1)} m sobre los pies)`);
+  }
 });

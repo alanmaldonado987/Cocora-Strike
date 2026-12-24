@@ -123,6 +123,7 @@ test('durante el gesto el clic no dispara (Halcón), ni el ratón ni las teclas 
   assert.equal(dc.controlType, 'halcon');
   const yaw = dc.yaw;
   const pitch = dc.pitch;
+  const zoom = dc.zoom;
   assert.equal(dc.onMouseDown(0), true, 'el clic se consume');
   dc.fire();
   assert.equal(fired.length, 0, 'sin disparo durante el gesto');
@@ -132,7 +133,7 @@ test('durante el gesto el clic no dispara (Halcón), ni el ratón ni las teclas 
   assert.equal(dc.onKeyDown('KeyW', { repeat: false }), true);
   assert.equal(dc.keys.KeyW, undefined, 'la tecla no queda pulsada para el dron');
   assert.equal(dc.onWheel(-100), true);
-  assert.equal(dc.zoom, 1);
+  assert.equal(dc.zoom, zoom);
   for (let i = 0; i < 20; i++) dc.update(1 / 60);
   assert.equal(sent.length, 0);
   for (let i = 0; i < 20; i++) dc.update(1 / 60);
@@ -201,4 +202,111 @@ test('mientras la vista no está en el dron, nada lo maneja (aunque el gesto ya 
   assert.equal(fired.length, 0);
   assert.equal(dc.onKeyDown('KeyW', { repeat: false }), true);
   assert.equal(dc.keys.KeyW, undefined);
+});
+
+test('Halcón: la mira es un punto del suelo que el ratón corre y la cámara sigue; clic derecho fija; Shift, vista cenital', () => {
+  const { dc, camera, sent, fired } = setup({ gestureS: 0 });
+  dc.items = { atlas: 0, halcon: 1 };
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { halcon: 'h1' }, control: 'h1' });
+  assert.ok(dc.viewOnDrone(), 'sin gesto, la vista pasa en el acto');
+  // El setup devuelve un dron nuevo en cada consulta: aquí hace falta uno estable para cambiarle el estado
+  const view = dc.world.getDroneView('h1');
+  dc.world = { getDroneView: () => view };
+  const drone = { x: 5, z: 5 }; // el dron del setup está en (5, 20, 5)
+  const dist = () => Math.hypot(dc.aim.x - drone.x, dc.aim.z - drone.z);
+  const d0 = dist();
+  // Ratón hacia arriba: la mira se aleja del dron; hacia un lado: se corre de lado (misma distancia, otro rumbo)
+  dc.onMouseMove(0, -100);
+  assert.ok(dist() > d0 + 1, 'arriba = más lejos del dron');
+  const yawBefore = Math.atan2(dc.aim.x - drone.x, dc.aim.z - drone.z);
+  dc.onMouseMove(100, 0);
+  assert.ok(Math.abs(Math.atan2(dc.aim.x - drone.x, dc.aim.z - drone.z) - yawBefore) > 0.05, 'de lado = cambia el rumbo');
+  // La cámara mira la mira (en el suelo, y = aimY del servidor) desde la torreta
+  view.state.aimY = 2;
+  dc.update(1 / 60);
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  const want = new THREE.Vector3(dc.aim.x, 2, dc.aim.z).sub(camera.position).normalize();
+  assert.ok(dir.distanceTo(want) < 0.01, 'la cámara apunta a la mira');
+  assert.ok(camera.position.x === 5 && camera.position.z === 5, 'desde el dron');
+  // Mando al servidor: la mira y el fijado
+  dc.update(0.1);
+  const last = sent[sent.length - 1];
+  assert.ok(Math.abs(last.ax - dc.aim.x) < 1e-9 && Math.abs(last.az - dc.aim.z) < 1e-9 && last.lock === false);
+  // Clic derecho: fija; el servidor devuelve el punto y la cámara lo mira aunque la mira se mueva
+  dc.onMouseDown(2);
+  assert.ok(dc.locked && sent[sent.length - 1].lock === true, 'pide fijar');
+  const fixed = [dc.aim.x, 1, dc.aim.z];
+  view.state.lock = fixed;
+  dc.onMouseMove(300, -300);
+  dc.update(1 / 60);
+  camera.getWorldDirection(dir);
+  want.set(fixed[0], fixed[1], fixed[2]).sub(camera.position).normalize();
+  assert.ok(dir.distanceTo(want) < 0.01, 'la cámara sigue el punto fijado, no la mira');
+  assert.ok(dc.ui.root.classList.contains('locked'), 'la mira se marca como fijada');
+  // Clic con el punto fijado: la ráfaga (el blanco lo tiene el servidor)
+  dc.onMouseDown(0);
+  assert.equal(fired[fired.length - 1][0], 'missile');
+  assert.equal(fired[fired.length - 1][1]?.salvo, true);
+  // Shift: vista cenital desde encima del punto, mirando hacia abajo
+  dc.onKeyDown('ShiftLeft', { repeat: false });
+  dc.update(1 / 60);
+  camera.getWorldDirection(dir);
+  assert.ok(dir.y < -0.99, 'mira hacia abajo');
+  assert.ok(Math.abs(camera.position.x - fixed[0]) < 1e-6 && Math.abs(camera.position.z - fixed[2]) < 1e-6, 'encima del punto');
+  dc.onKeyUp('ShiftLeft');
+  // Soltar
+  dc.onMouseDown(2);
+  assert.equal(dc.locked, false);
+  assert.equal(sent[sent.length - 1].lock, false);
+  // Sin punto fijado el clic lanza uno solo: nada más que el arma
+  dc.onMouseDown(0);
+  assert.deepEqual(fired[fired.length - 1], ['missile', undefined]);
+  // Salir deja la mira sin fijar y el panel sin la marca
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { halcon: 'h1' }, control: null });
+  assert.ok(!dc.ui.root.classList.contains('locked'));
+});
+
+test('Halcón: F lanza la ráfaga solo con un punto fijado, en la dirección del punto hacia la mira', () => {
+  const { dc, fired } = setup({ gestureS: 0 });
+  dc.items = { atlas: 0, halcon: 1 };
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { halcon: 'h1' }, control: 'h1' });
+  const view = dc.world.getDroneView('h1');
+  dc.world = { getDroneView: () => view };
+  dc.onKeyDown('KeyF', { repeat: false });
+  assert.equal(fired.length, 0, 'sin punto fijado no hay ráfaga');
+  dc.onMouseDown(2);
+  view.state.lock = [10, 0, 10];
+  dc.aim = { x: 10, z: 40 }; // la mira, 30 m más allá en +Z
+  dc.onKeyDown('KeyF', { repeat: false });
+  assert.equal(fired.length, 1);
+  const [weapon, extra] = fired[0];
+  assert.equal(weapon, 'missile');
+  assert.ok(extra.salvo && Math.abs(extra.dx) < 1e-9 && Math.abs(extra.dz - 1) < 1e-9, 'dirección del punto a la mira');
+  // Repetir la tecla no vuelve a disparar
+  dc.onKeyDown('KeyF', { repeat: true });
+  assert.equal(fired.length, 1);
+  // Recién fijado (el punto del servidor aún no llega) el clic ya lanza la ráfaga; la dirección la pone el servidor
+  view.state.lock = null;
+  dc.onMouseDown(0);
+  assert.deepEqual(fired[1], ['missile', { salvo: true, dx: 0, dz: 0 }]);
+});
+
+test('Halcón: con la torreta (4) el clic apretado va en el mando y al soltarlo se apaga', () => {
+  const { dc, sent, fired } = setup({ gestureS: 0 });
+  dc.items = { atlas: 0, halcon: 1 };
+  dc.onItems({ items: { atlas: 0, halcon: 0 }, active: { halcon: 'h1' }, control: 'h1' });
+  const view = dc.world.getDroneView('h1');
+  view.state.ammo.gun = 500;
+  dc.world = { getDroneView: () => view };
+  dc.onKeyDown('Digit4', { repeat: false });
+  assert.equal(dc.weapon, 'gun');
+  dc.onMouseDown(0);
+  assert.equal(sent[sent.length - 1].trigger, true);
+  assert.equal(fired.length, 0, 'la torreta no usa DRONE_FIRE');
+  dc.onMouseUp(0);
+  assert.equal(sent[sent.length - 1].trigger, false);
+  // Cambiar de arma con el clic apretado también suelta el disparador
+  dc.onMouseDown(0);
+  dc.onKeyDown('Digit1', { repeat: false });
+  assert.equal(sent[sent.length - 1].trigger, false);
 });

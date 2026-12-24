@@ -207,15 +207,25 @@ test('resurgence: las escuadras empiezan en los extremos opuestos del escenario'
   });
 });
 
-test('resurgence: nadie usa vehículos voladores (ni el dron de bono ni desplegar drones)', () => {
+test('resurgence: los drones también se usan: la baja da el Halcón, se despliegan y hay regalos con drones entre las bases', () => {
   withFakeClock(() => {
     const { room, a, b } = resurgenceRoom();
     room.damagePlayer(b, 999, a, 'assault_rifle', false);
-    assert.deepEqual({ ...a.droneItems }, { atlas: 0, halcon: 0 }, 'la baja no da el Halcón');
+    assert.deepEqual({ ...a.droneItems }, { atlas: 0, halcon: 1 }, 'la baja da el Halcón (modo TEST)');
     a.droneItems = { atlas: 1, halcon: 1 };
     room.handleDroneUse('a1', 'atlas');
     room.handleDroneUse('a1', 'halcon');
-    assert.equal(room.drones.size, 0, 'no se despliega ningún dron');
+    assert.equal(room.drones.size, 2, 'los dos drones en el aire');
     assert.equal(room.vehicles.size, 0, 'sin vehículos');
+    // Tres regalos con drones (un Halcón y dos Atlas), dentro del escenario y cerca del centro entre las dos bases
+    const gifts = [...room.loot.values()].filter((g) => g.droneGift);
+    assert.deepEqual(gifts.map((g) => g.contents[0].type).sort(), ['drone_atlas', 'drone_atlas', 'drone_halcon']);
+    const b0 = room.map.playBounds;
+    const c = room.teamMatch.bases.center;
+    const span = Math.hypot(b0.maxX - b0.minX, b0.maxZ - b0.minZ);
+    for (const g of gifts) {
+      assert.ok(g.x > b0.minX && g.x < b0.maxX && g.z > b0.minZ && g.z < b0.maxZ, 'dentro del escenario');
+      assert.ok(Math.hypot(g.x - c.x, g.z - c.z) < span * 0.35, `cerca del centro (a ${Math.hypot(g.x - c.x, g.z - c.z).toFixed(0)} m)`);
+    }
   });
 });

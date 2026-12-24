@@ -24,7 +24,7 @@ import {
   raycastVoxels,
   hasLineOfSight
 } from '../../shared/mapData.js';
-import { DRONE_TYPES } from '../../shared/drones.js';
+import { DRONE_TYPES, skipScenarioBounds } from '../../shared/drones.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { WEAPONS } from '../../shared/config.js';
 import { WEAPON_VARIANTS } from '../../shared/weaponVariants.js';
@@ -484,7 +484,8 @@ export const explosivesMethods = {
       }
     }
 
-    const hit = raycastVoxels(this.map, from, _dir, len);
+    // Armas del Halcón (throughBounds): cruzan el techo y las paredes invisibles de los escenarios pequeños
+    const hit = raycastVoxels(this.map, from, _dir, len, pr.throughBounds ? skipScenarioBounds : null);
     let onGround;
     let floor;
     if (!hit.hit || hit.dist > len) {

@@ -30,6 +30,7 @@ import {
   isSwimmingAt,
   getSwimFloatY,
   resolveSlidingHorizontal,
+  slideStepsOver,
   stepCharacterPhysics
 } from './collision.js';
 import { findVaultableObstacle } from './vault.js';
@@ -352,6 +353,34 @@ export function hasCapsuleClearance(map, x, footY, z, radius = PLAYER_RADIUS, he
     }
   }
   return true;
+}
+
+/**
+ * Apoyo para aterrizar del paracaídas: la cima más alta que toca la huella de los pies entre lo que el choque
+ * horizontal deja pasar como escalón (slideStepsOver: barandas y poyos bajos, aleros y pisos transitables). Al bajar
+ * sin apoyarse en eso, quedaba dentro del cuerpo y el choque lo sacaba por la cara más cercana, a veces dentro de la
+ * pared de una casa (hasta 2 m en un paso).
+ * @returns {number} -Infinity si no hay nada
+ */
+function queryLandingStepY(map, wx, wy, wz, radius = PLAYER_RADIUS) {
+  let bestY = -Infinity;
+  if (!map?.colliders) return bestY;
+  const near = map.colliders.queryNear(wx, wz, radius + 0.35);
+  for (let i = 0; i < near.length; i++) {
+    const c = near[i];
+    if (c.enabled === false || c.maxY <= bestY || !slideStepsOver(c, wy)) continue;
+    if (c.type === 'box') {
+      const dx = wx - Math.max(c.minX, Math.min(c.maxX, wx));
+      const dz = wz - Math.max(c.minZ, Math.min(c.maxZ, wz));
+      if (dx * dx + dz * dz < radius * radius) bestY = c.maxY;
+    } else if (c.type === 'cylinder') {
+      const dx = wx - c.x;
+      const dz = wz - c.z;
+      const rSum = c.r + radius;
+      if (dx * dx + dz * dz < rSum * rSum) bestY = c.maxY;
+    }
+  }
+  return bestY;
 }
 
 // Obtiene la superficie de soporte bajo los pies incluyendo escalones/bordillos sólidos hasta maxReachAboveFeet
@@ -833,7 +862,7 @@ function stepPlayerCore(state, input, dt, map, options = {}) {
       state.airPeakY = state.y;
     }
 
-    const updatedFloorY = map.getFloorBelowY(state.x, state.y + 0.7, state.z);
+    const updatedFloorY = Math.max(map.getFloorBelowY(state.x, state.y + 0.7, state.z), queryLandingStepY(map, state.x, state.y, state.z));
     const splashWaterDepth = getWaterDepthAt(map, state.x, state.z);
     // (nivel del agua de cada mapa: el Gran Malecón tiene el suyo, no el del Cocora)
     if (splashWaterDepth > SWIM_CONFIG.swimDepth && state.y <= (/** @type {any} */ (map).waterLevel ?? WATER_LEVEL) + 0.2) {

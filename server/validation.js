@@ -146,6 +146,8 @@ export const sanitizers = {
   [C2S.DEV_TELEPORT]: (p) =>
     isObject(p) && Number.isFinite(p.x) && Number.isFinite(p.z) && Math.abs(p.x) < 5000 && Math.abs(p.z) < 5000 ? { x: Number(p.x), z: Number(p.z) } : null,
 
+  [C2S.DEV_GRANT_DRONE]: (p) => (isObject(p) && (p.type === 'atlas' || p.type === 'halcon') ? { type: p.type } : null),
+
   [C2S.START_GAME]: (p) => {
     if (!isObject(p)) return { autoFillBots: false };
     return { autoFillBots: p.autoFillBots === true, practice: p.practice === true, teams: p.teams === true, resurgence: p.resurgence === true, gunGame: p.gunGame === true, testField: p.testField === true, ...botConfig(p) };
@@ -322,17 +324,24 @@ export const sanitizers = {
     const type = isObject(p) ? p.type : null;
     return type === 'atlas' || type === 'halcon' ? { type } : null;
   },
+  // Atlas: mx, mz, up, yaw, pitch. Halcón: la mira en el suelo (ax, az), si está fijada (lock) y el disparador de la
+  // torreta (trigger)
   [C2S.DRONE_INPUT]: (p) => {
     if (!isObject(p)) return null;
     const n = (v, lim) => (finite(v) ? clamp(v, -lim, lim) : 0);
-    return { mx: n(p.mx, 1), mz: n(p.mz, 1), up: n(p.up, 1), yaw: n(p.yaw, 1000), pitch: n(p.pitch, 2) };
+    const out = { mx: n(p.mx, 1), mz: n(p.mz, 1), up: n(p.up, 1), yaw: n(p.yaw, 1000), pitch: n(p.pitch, 2), lock: Boolean(p.lock), trigger: Boolean(p.trigger) };
+    if (finite(p.ax) && finite(p.az)) Object.assign(out, { ax: clamp(p.ax, -2000, 2000), az: clamp(p.az, -2000, 2000) });
+    return out;
   },
+  // Halcón: el arma; el blanco es el punto fijado o la mira que ya tiene el servidor. salvo: ráfaga en línea
+  // desde el punto fijado en la dirección (dx, dz) del suelo
   [C2S.DRONE_FIRE]: (p) => {
-    if (!isObject(p) || !isObject(p.dir)) return null;
+    if (!isObject(p)) return null;
     const weapon = ['missile', 'gbu', 'bt500'].includes(p.weapon) ? p.weapon : null;
-    const { x, y, z } = p.dir;
-    if (!weapon || !finite(x) || !finite(y) || !finite(z)) return null;
-    return { weapon, dir: { x: clamp(x, -1, 1), y: clamp(y, -1, 1), z: clamp(z, -1, 1) } };
+    if (!weapon) return null;
+    const out = { weapon, salvo: Boolean(p.salvo) };
+    if (out.salvo) Object.assign(out, { dx: finite(p.dx) ? clamp(p.dx, -1, 1) : 0, dz: finite(p.dz) ? clamp(p.dz, -1, 1) : 0 });
+    return out;
   },
 
 };
@@ -381,6 +390,7 @@ export const RATE_LIMITS = {
   [C2S.PRACTICE_DUMMIES_HERE]: 2,
   [C2S.DEV_SPAWN_VEHICLE]: 2,
   [C2S.DEV_TELEPORT]: 2,
+  [C2S.DEV_GRANT_DRONE]: 2,
   [C2S.PICK_FRUIT]: 4,
   [C2S.PLAYER_EMOTE]: 4,
   [C2S.PLAYER_PING]: 3,

@@ -83,10 +83,11 @@ export const WILDLIFE_FIELDS = Object.freeze([
 
 /**
  * Drones en el aire (server/room/drones.js): lo que cambia en cada tick, en binario; lo demás (tipo, dueño, vida máxima y,
- * en el Halcón, munición, armas ya lanzadas y si se va) en `dc`, solo al cambiar.
+ * en el Halcón, munición, armas ya lanzadas, si se va y el punto fijado del láser) en `dc`, solo al cambiar.
+ * aimYaw y aimY (rumbo de la torreta y altura del suelo bajo la mira): solo el Halcón.
  */
-export const DRONE_HOT_FIELDS = Object.freeze(['id', 'x', 'y', 'z', 'yaw', 'pitch', 'hp', 'aimYaw']);
-export const DRONE_COLD_FIELDS = Object.freeze(['type', 'owner', 'maxHp', 'ammo', 'fired', 'leaving']);
+export const DRONE_HOT_FIELDS = Object.freeze(['id', 'x', 'y', 'z', 'yaw', 'pitch', 'hp', 'aimYaw', 'aimY']);
+export const DRONE_COLD_FIELDS = Object.freeze(['type', 'owner', 'maxHp', 'ammo', 'fired', 'leaving', 'lock']);
 
 /** Parte del avión que cambia en cada tick. */
 export const PLANE_HOT_FIELDS = Object.freeze(['x', 'y', 'z', 'elapsed', 'active']);
@@ -288,7 +289,7 @@ export class WorldTickEncoder {
 
     // Drones en el aire (y una vez más al quedarse sin ninguno, para que el cliente quite el último)
     if (full.drones && (full.drones.length > 0 || this.dronesSent)) {
-      msg.d = full.drones.map((d) => packFields({ ...d, aimYaw: d.aimYaw ?? null }, DRONE_HOT_FIELDS));
+      msg.d = full.drones.map((d) => packFields({ ...d, aimYaw: d.aimYaw ?? null, aimY: d.aimY ?? null }, DRONE_HOT_FIELDS));
       let dc = null;
       for (const d of full.drones) {
         const c = packFields(d, DRONE_COLD_FIELDS);
@@ -346,10 +347,15 @@ export class WorldTickEncoder {
 
 /** Dron completo desde su fila y lo frío: los mismos campos que serializeDrones (el Atlas no lleva los del Halcón). */
 function droneFrom(row, c) {
-  const [id, x, y, z, yaw, pitch, hp, aimYaw] = row;
-  const [type, owner, maxHp, ammo, fired, leaving] = c;
+  const [id, x, y, z, yaw, pitch, hp, aimYaw, aimY] = row;
+  const [type, owner, maxHp, ammo, fired, leaving, lock] = c;
   const d = /** @type {Record<string, any>} */ ({ id, type, owner, x, y, z, yaw, pitch, hp, maxHp });
-  if (aimYaw !== null && aimYaw !== undefined) Object.assign(d, { aimYaw, ammo, fired, leaving });
+  if (aimYaw !== null && aimYaw !== undefined) {
+    Object.assign(d, { aimYaw, ammo, fired, leaving });
+    // (aimY y lock solo si vienen: un Halcón sin punto fijado no lleva lock)
+    if (aimY !== null && aimY !== undefined) d.aimY = aimY;
+    if (lock !== null && lock !== undefined) d.lock = lock;
+  }
   return d;
 }
 

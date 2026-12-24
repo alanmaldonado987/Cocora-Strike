@@ -1724,10 +1724,10 @@ export const maleconWorldMethods = {
     const dummy = new THREE.Object3D();
     // Mapa unido: árboles por sector (para derribarlos) y nada fuera de la ventana del sector
     const ti = seg && seg.window ? (this.maleconState.treeInstancesBySector[data.sectorKey] = { palmTrunks: null, palmCrowns: null, mangroveVariants: [] }) : this.maleconState?.treeInstances;
-    const outside = (x, z) => {
+    const outside = (x, z, margin = 0) => {
       if (!seg?.window) return false;
       const lcx = (x + z) * Math.SQRT1_2;
-      return lcx < seg.window[0] || lcx > seg.window[1];
+      return lcx < seg.window[0] - margin || lcx > seg.window[1] + margin;
     };
     const addFoliage = (...objs) => parent.add(...objs);
 
@@ -1877,7 +1877,8 @@ export const maleconWorldMethods = {
     // (y en el Norte del mapa unido, la franja de árboles y arbustos que quedó junto a la avenida)
     const lotSource = data.sectorKey === 'south' && data.roadProfile?.length ? southPromenadeFurniture(data.roadProfile).lotTrees : seg?.edge?.trees || null;
     if (lotSource) {
-      const lot = lotSource.filter((t) => !outside(t.x, t.z));
+      // Mismo margen que las colisiones (maleconUnified.js, inWindow): si no, queda un tronco que choca sin dibujarse
+      const lot = lotSource.filter((t) => !outside(t.x, t.z, 0.5));
       for (let v = 0; v < 3; v++) {
         const items = lot.filter((t) => t.kind === v);
         const meshy = groveTrees[v];

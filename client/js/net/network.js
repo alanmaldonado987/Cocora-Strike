@@ -306,7 +306,7 @@ export class NetworkManager {
 
     s.on(S2C.SHOT_FIRED, (data) => {
       const shooterEntry = this.remotePlayers.get(data.shooterId);
-      if (shooterEntry) {
+      if (shooterEntry && !data.droneId) { // (la torreta de un dron no mueve el arma de quien lo maneja)
         // (los explosivos no llegan como disparo: su gesto va por PLAYER_THREW)
         if (data.weapon !== 'throwable') shooterEntry.avatar.triggerFireEffect(Boolean(data.suppressed));
       }
@@ -1151,6 +1151,11 @@ export class NetworkManager {
     this.socket.emit(C2S.DEV_SPAWN_VEHICLE, { type, ride: Boolean(ride) });
   }
 
+  /** Práctica: consola «dron atlas|halcon» → el dron guardado, listo para J / K. */
+  devGrantDrone(type) {
+    this.socket.emit(C2S.DEV_GRANT_DRONE, { type });
+  }
+
   /** Pide un gesto (baile) de shared/emotes.js, o lo corta con null; seq: último paso de entrada al pedirlo. */
   sendEmote(id, seq) {
     this.socket.emit(C2S.PLAYER_EMOTE, Number.isFinite(seq) && id ? { id, seq } : { id: id ?? null });
@@ -1269,9 +1274,12 @@ export class NetworkManager {
     this.socket.emit(C2S.DRONE_INPUT, input);
   }
 
-  /** Disparo del Halcón hacia donde apunta su cámara. */
-  droneFire(weapon, dir) {
-    this.socket.emit(C2S.DRONE_FIRE, { weapon, dir });
+  /**
+   * Disparo del Halcón: al punto fijado o a la mira en el suelo que ya tiene el servidor (droneInput). `extra`:
+   * { salvo: true, dx, dz } para la ráfaga en línea desde el punto fijado.
+   */
+  droneFire(weapon, extra = null) {
+    this.socket.emit(C2S.DRONE_FIRE, extra ? { weapon, ...extra } : { weapon });
   }
 
   vehicleFlip(vehicleId) {

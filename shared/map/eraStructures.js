@@ -65,21 +65,9 @@ import { WATER_LEVEL } from '../config.js';
 export const CLIMBABLE_ERA_KEYS = new Set(['barrels', 'camp_shelter']);
 
 export const ERA_STRUCTURE_MODELS = Object.freeze({
-  tienda: { dims: [0.95, 0.55, 0.95], size: 9 },
-  church: { dims: [2.0, 1.63, 1.53], size: 15 },
-  finca_1f: { dims: [0.95, 0.6, 0.95], size: 11 },
-  lab_shack: { dims: [0.95, 0.6, 0.91], size: 7 },
-  outpost: { dims: [0.96, 0.86, 0.96], size: 8 },
-  warehouse: { dims: [0.96, 0.59, 0.92], size: 13 },
-  rural_house: { dims: [0.96, 0.86, 0.79], size: 9 },
-  lumber_house: { dims: [0.95, 0.63, 0.89], size: 9 },
   camp_shelter: { dims: [0.93, 0.7, 0.95], size: 6 },
   andean_ruins: { dims: [0.96, 0.51, 0.31], size: 12 },
   barrels: { dims: [0.95, 0.48, 0.77], size: 2.6 },
-  colonial_villa: { dims: [10.5, 6.081, 9.469], size: 10.5 },
-  stone_cottage: { dims: [8.199, 8.261, 8.6], size: 8.6 },
-  hacienda_courtyard: { dims: [12.0, 4.378, 6.917], size: 12.0 },
-  terracotta_cottages: { dims: [13.5, 4.331, 5.884], size: 13.5 },
   colonial_park: { dims: [12.838, 2.157, 13.0], size: 13.0 },
   // Casas de "Modelos 3D/Elementos 3D/Casas 3D" (npm run casas): no se colocan aquí sino en destructibleHouses.js,
   // destructibles por fragmentos. Se registran solas desde shared/map/casas3d.data.js.
@@ -94,7 +82,6 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
     return [key, { dims: c.dims, size: Math.max(...c.dims) * (h ? h / above : 1), ground: c.ground ?? 0 }];
   })),
   // Modelos de CocoraStrikeUnity (tools/import_unity_assets.mjs)
-  ruined_house: { dims: [0.95, 0.55, 0.94], size: 10 },
   uh1h_wreck: { dims: [0.96, 0.28, 0.19], size: 14 },
   ah64_wreck: { dims: [0.95, 0.27, 0.77], size: 15 }
 });
@@ -102,11 +89,10 @@ export const ERA_STRUCTURE_MODELS = Object.freeze({
 /**
  * Huecos que se abren en la colisión de un modelo (coordenadas del modelo sin girar, desde su punto de
  * colocación: [x0, x1, y0, y1, z0, z1] en metros). La voxelización del proxy estrecha las aberturas hasta una celda
- * por lado: la puerta de la casa en ruinas quedaba en ~0,7 m y el jugador (0,76 m de ancho) no podía entrar.
+ * por lado (una puerta de ~1 m puede quedar en ~0,7 m, y el jugador mide 0,76 m de ancho). Hoy ningún modelo lo usa.
+ * @type {Readonly<Record<string, number[][]>>}
  */
-export const ERA_COLLISION_CARVES = Object.freeze({
-  ruined_house: [[-0.2, 1.0, 0, 2.3, 3.3, 4.8]]
-});
+export const ERA_COLLISION_CARVES = Object.freeze({});
 
 /** Caja local [x0,x1,y0,y1,z0,z1] girada por cuartos de vuelta como placeCollisionProxy, en coordenadas de mundo. */
 function carveToWorld(c, p) {

@@ -4,10 +4,12 @@
 //   y se ve por su cámara; marca en el minimapa a los enemigos que ve. Se usa hasta que lo derriben. Si choca rápido
 //   contra una casa o un personaje, explota (daña la casa o al personaje) y se pierde.
 // - Halcón MQ-X: avión no tripulado que da vueltas sobre donde se activó. Quien lo activa entra y sale de su cámara
-//   cuando quiera, apunta con el láser y lanza sus misiles y bombas (las que trae el modelo: 4 + 2 + 2). Se va cuando
-//   las gasta todas o cuando lo derriban.
-// Se consiguen en los regalos del árbol de Navidad (la copa y la mitad de la escalera) y, el Halcón, como bono por
-// cada baja (modo TEST). Uno de cada tipo a la vez por persona; para otro hay que volver a encontrarlo.
+//   cuando quiera, apunta con el láser y lanza sus misiles y bombas (las que trae el modelo: 4 + 2 + 2) o dispara su
+//   torreta .50 (500 balas). Se va cuando lo gasta todo o cuando lo derriban.
+// Se consiguen en los regalos del árbol de Navidad (la copa y la mitad de la escalera); en los mapas sin árbol (Gran
+// Malecón, Pueblo atómico, Carguero) los mismos tres regalos van en puntos de botín (server/room/loot.js
+// spawnDroneGifts). El Halcón también llega como bono por cada baja (modo TEST). Se usan en todos los modos. Uno de
+// cada tipo a la vez por persona; para otro hay que volver a encontrarlo.
 // Cliente y servidor usan estas reglas (la física del Atlas corre en el servidor; el cliente solo interpola).
 // @ts-check
 
@@ -63,13 +65,36 @@ export const DRONE_TYPES = Object.freeze({
 export const HALCON_WEAPONS = Object.freeze({
   missile: Object.freeze({ label: 'Misil guiado', count: 4, projectile: 'uav_missile', cooldownMs: 1100, parts: ['misil_1', 'misil_4', 'misil_2', 'misil_3'] }),
   gbu: Object.freeze({ label: 'Bomba GBU-12', count: 2, projectile: 'uav_gbu12', cooldownMs: 2500, parts: ['bomba_gbu12_izq', 'bomba_gbu12_der'] }),
-  bt500: Object.freeze({ label: 'BT-500 «Trueno»', count: 2, projectile: 'uav_bt500', cooldownMs: 6000, parts: ['bomba_bt500_1', 'bomba_bt500_2'] })
+  bt500: Object.freeze({ label: 'BT-500 «Trueno»', count: 2, projectile: 'uav_bt500', cooldownMs: 6000, parts: ['bomba_bt500_1', 'bomba_bt500_2'] }),
+  // La torreta no suelta proyectiles: dispara balas mientras se tiene el clic (HALCON_GUN)
+  gun: Object.freeze({ label: 'Torreta .50', count: 500, gun: true })
 });
-export const HALCON_WEAPON_IDS = Object.freeze(['missile', 'gbu', 'bt500']);
+export const HALCON_WEAPON_IDS = Object.freeze(['missile', 'gbu', 'bt500', 'gun']);
+
+/**
+ * Torreta .50 del Halcón, como arma de las balas con vuelo (server/room/bullets.js). `id` es la M2: con ella cuentan el
+ * blindaje, el escudo, el sonido y el aviso de la baja. Sin caída (bulletGravity 0): la bala va a donde marca la mira.
+ * throughBounds: atraviesa el techo y las paredes invisibles de los escenarios, como el resto de armas del Halcón.
+ */
+export const HALCON_GUN = Object.freeze({
+  id: 'hmg_m2',
+  fireRateMs: 100,
+  damage: 40,
+  headshotMult: 1.5,
+  /** Dispersión (rad): a 130 m, unos 50 cm alrededor de la mira. */
+  spread: 0.004,
+  range: 500,
+  muzzleVelocity: 900,
+  bulletGravity: 0,
+  zeroRange: 0,
+  penPower: 5,
+  houseChunkDamage: 14,
+  throughBounds: true
+});
 
 /** Munición inicial del Halcón. */
 export function halconAmmo() {
-  return { missile: HALCON_WEAPONS.missile.count, gbu: HALCON_WEAPONS.gbu.count, bt500: HALCON_WEAPONS.bt500.count };
+  return { missile: HALCON_WEAPONS.missile.count, gbu: HALCON_WEAPONS.gbu.count, bt500: HALCON_WEAPONS.bt500.count, gun: HALCON_WEAPONS.gun.count };
 }
 
 /** Tipo de botín de cada dron (lo que sale del regalo y se recoge). */
@@ -111,6 +136,16 @@ export function stepAtlasFlight(d, input, dt) {
   d.x += d.vx * dt;
   d.y += d.vy * dt;
   d.z += d.vz * dt;
+}
+
+/**
+ * Las armas del Halcón vienen de arriba: atraviesan el techo y las paredes invisibles de los escenarios pequeños
+ * (Pueblo atómico y Carguero, tag 'bounds' en shared/map/scenarios/scenarioBase.js), que solo deben frenar lo que se
+ * lanza desde dentro. Filtro para raycastVoxels(..., skip): el láser y el vuelo del misil o la bomba.
+ * @param {any} c colisionador del mapa
+ */
+export function skipScenarioBounds(c) {
+  return c.tag === 'bounds';
 }
 
 /**

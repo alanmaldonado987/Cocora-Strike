@@ -27,6 +27,9 @@ import { sanitizeTestFieldCmd } from '../shared/testField.js';
 import { sanitizers } from '../server/validation.js';
 import { C2S } from '../shared/protocol.js';
 import { DUMMY_COUNT } from '../server/room/dummies.js';
+import { ERA_STRUCTURE_MODELS } from '../shared/map/eraStructures.js';
+import { CASAS_3D } from '../shared/map/casas3d.data.js';
+import { EVENTOS_3D } from '../shared/map/eventos3d.data.js';
 
 test('mapa plano: misma forma que el del Valle, suelo a 20 m, sin agua y con sus zonas', () => {
   const flat = generateCocoraMap(FLAT_TEST_MAP_SEED);
@@ -43,7 +46,10 @@ test('mapa plano: misma forma que el del Valle, suelo a 20 m, sin agua y con sus
     assert.equal(flat.isInWater(x, FLAT_GROUND_Y - 10, z), false);
   }
   assert.ok(flat.landmarks.length >= Object.keys(TEST_FIELD_ZONES).length, 'landmarks no vacío (los bots lo usan)');
-  assert.ok(flat.eraStructures.length >= 15, 'pasillo de estructuras');
+  // Pasillo de estructuras: uno de cada modelo, menos las casas (van al barrio) y el decorado de eventos
+  const hallKeys = Object.keys(ERA_STRUCTURE_MODELS).filter((k) => !(k in CASAS_3D) && !(k in EVENTOS_3D));
+  assert.ok(hallKeys.length >= 5, 'pasillo de estructuras con modelos');
+  for (const key of hallKeys) assert.ok(flat.eraStructures.some((e) => e.key === key), `pasillo de estructuras sin ${key}`);
   assert.ok(flat.destructibleHouses.length >= 5, 'barrio destructible');
   assert.ok(flat.doors.length > 0 && flat.windows.length > 0, 'las casas traen puertas y ventanas');
   assert.equal(flat.bridges.length, 0);

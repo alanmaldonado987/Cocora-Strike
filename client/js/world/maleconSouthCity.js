@@ -15,6 +15,7 @@ import {
   corridorToWorldXZ,
   sampleRoadProfileCz,
   southCoasterPath,
+  southCoasterSupports,
   southContainerSlots
 } from '/shared/map/maleconSouthLayout.js';
 // Movimiento de chocones, sillas y barco: el mismo que mueve su colisión en el servidor (maleconMovingColliders.js)
@@ -381,9 +382,10 @@ export function buildSouthCity(parent, profile) {
         m.setPosition(p.x, p.y - 0.12, p.z);
         bake('steel', tie, m);
       }
-      if (i % 8 === 0 && p.y > 0.8) {
-        bake('steel', new THREE.CylinderGeometry(0.16, 0.22, p.y, 8), new THREE.Matrix4().makeTranslation(p.x, p.y / 2, p.z));
-      }
+    }
+    for (const [cx, off, y] of southCoasterSupports(c)) {
+      const [x, z] = W(cx, off);
+      bake('steel', new THREE.CylinderGeometry(0.16, 0.22, y, 8), new THREE.Matrix4().makeTranslation(x, y / 2, z));
     }
     for (const rp of railPts) {
       const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rp, true), N, 0.09, 6, true);

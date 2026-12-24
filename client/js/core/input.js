@@ -239,6 +239,7 @@ export const inputMethods = {
 
   /** Botón del ratón (o táctil) soltado. */
   pointerRelease(button) {
+    this.droneControl?.onMouseUp?.(button); // torreta del Halcón: se suelta el disparador
     if (button === 0) this.mouseDownLeft = false;
     if (button === 2) this.aimingZoom = false;
   },
@@ -287,6 +288,7 @@ export const inputMethods = {
     for (const key in this.keys) {
       this.keys[key] = false;
     }
+    this.droneControl?.releaseTrigger?.();
     this.mouseDownLeft = false;
     this.pendingShotPress = false;
     this.pendingAltShot = false;

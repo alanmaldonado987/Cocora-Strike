@@ -22,7 +22,7 @@ export const MAP_CATALOG = Object.freeze({
     name: 'Gran Malecón del Río',
     shortName: 'GRAN MALECÓN',
     subtitle: 'Barranquilla · Aleta del Tiburón, puentes, Calle 72, Skatepark, Luna del Río y Caimán',
-    worldHalf: 700,
+    worldHalf: 880,
     supportsNight: true
   }),
   malecon_sur: Object.freeze({

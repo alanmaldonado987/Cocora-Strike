@@ -73,6 +73,18 @@ export function parseTeleport(text) {
   return [(c[0] - c[1]) * Math.SQRT1_2, (c[0] + c[1]) * Math.SQRT1_2];
 }
 
+/**
+ * «dron», «dron halcon», «dron atlas» → tipo de dron (shared/drones.js), o null.
+ * @param {string} text
+ */
+export function parseDroneCommand(text) {
+  const w = String(text || '').trim().toLowerCase().split(/\s+/);
+  if (w[0] !== 'dron' && w[0] !== 'drone') return null;
+  if (!w[1] || w[1] === 'halcon' || w[1] === 'halcón') return 'halcon';
+  if (w[1] === 'atlas') return 'atlas';
+  return null;
+}
+
 /** Palabras que piden subirse de una vez al vehículo que aparece («moto akt subir»). */
 const RIDE_WORDS = new Set(['subir', 'montar', 'subirme', 'montarme']);
 /** ¿El comando pide subirse de una vez? */

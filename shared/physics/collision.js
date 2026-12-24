@@ -34,6 +34,18 @@ const ERA_PROXY_SKIP_HEIGHT = MOVEMENT_CONFIG.maxStepHeight;
 const FINE_SLIDE_MARGIN = 1.2;
 
 /**
+ * Si el choque horizontal deja pasar el colisionador a esta altura de los pies porque se sube como escalón: lo que
+ * no pasa de 0,38 m sobre los pies (las rocas, solo hasta 5 cm) y las cajas transitables hasta su altura de escalón.
+ * Un cuerpo en el aire no sube escalones: el aterrizaje en paracaídas se apoya en estos (playerController.js).
+ * @param {any} c colisionador
+ * @param {number} y altura de los pies
+ */
+export function slideStepsOver(c, y) {
+  if ((c.tag === 'boulder' ? y + 0.05 : y + 0.38) >= c.maxY) return true;
+  return Boolean(c.walkableTop) && c.maxY <= y + (c.tag === 'era_structure' || c.tag === 'ship_prop' ? ERA_PROXY_SKIP_HEIGHT : WALKABLE_SKIP_HEIGHT);
+}
+
+/**
  * Profundidad del río en (x, z): distancia de la superficie al lecho (0 fuera del agua).
  * @param {import('../mapGen.js').CocoraMap} map
  * @param {number} x
@@ -110,7 +122,6 @@ export function resolveSlidingHorizontal(map, x, y, z, radius = PLAYER_RADIUS, h
   let rx = Math.max(-limit, Math.min(limit, x));
   let rz = Math.max(-limit, Math.min(limit, z));
 
-  const yBottom = y + 0.38;
   const yTop = y + height - 0.04;
 
   const nearby = map.colliders.queryNear(rx, rz, radius + 2.2, undefined, radius + FINE_SLIDE_MARGIN);
@@ -121,8 +132,7 @@ export function resolveSlidingHorizontal(map, x, y, z, radius = PLAYER_RADIUS, h
       if (c.enabled === false) continue;
       // Las rocas no se "saltan" por la franja de 0.38 m de los escalones: al saltar contra una roca con la cima a
       // ~1.2-1.6 m de los pies, el cuerpo entraba en ella sin llegar a pararse encima y caía dentro
-      if (yTop <= c.minY || (c.tag === 'boulder' ? y + 0.05 : yBottom) >= c.maxY) continue;
-      if (c.walkableTop && c.maxY <= y + (c.tag === 'era_structure' || c.tag === 'ship_prop' ? ERA_PROXY_SKIP_HEIGHT : WALKABLE_SKIP_HEIGHT)) continue;
+      if (yTop <= c.minY || slideStepsOver(c, y)) continue;
 
       if (c.type === 'cylinder') {
         const dx = rx - c.x;

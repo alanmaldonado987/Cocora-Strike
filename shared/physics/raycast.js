@@ -102,8 +102,10 @@ function intersectRayCylinder3D(ox, oy, oz, dx, dy, dz, cyl, maxDist) {
  * @param {{ x: number, y: number, z: number }} origin
  * @param {{ x: number, y: number, z: number }} dir dirección normalizada
  * @param {number} [maxDist]
+ * @param {((collider: any) => boolean) | null} [skip] colisionadores del mapa que el rayo atraviesa (true = ignorar),
+ *   p. ej. el techo invisible de los escenarios pequeños para las armas del Halcón (shared/drones.js)
  */
-export function raycastVoxels(map, origin, dir, maxDist = 540) {
+export function raycastVoxels(map, origin, dir, maxDist = 540, skip = null) {
   const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
   const dx = dir.x / len;
   const dy = dir.y / len;
@@ -111,8 +113,8 @@ export function raycastVoxels(map, origin, dir, maxDist = 540) {
 
   // Mundo Rapier del mapa (shared/physics/rapierWorld.js): geometría exacta, incluidas las edificaciones GLB
   const physics = /** @type {any} */ (map).physics;
-  if (physics && physics.world) return raycastRapier(physics, origin, dx, dy, dz, maxDist, /** @type {any} */ (map).worldHalf ?? WORLD_HALF);
-  return raycastLegacy(map, origin, dx, dy, dz, maxDist);
+  if (physics && physics.world) return raycastRapier(physics, origin, dx, dy, dz, maxDist, /** @type {any} */ (map).worldHalf ?? WORLD_HALF, skip);
+  return raycastLegacy(map, origin, dx, dy, dz, maxDist, skip);
 }
 
 /**
@@ -142,11 +144,11 @@ function rayResult(origin, dx, dy, dz, hitFound, dist, collider, maxDist) {
   };
 }
 
-function raycastRapier(physics, origin, dx, dy, dz, maxDist, half = WORLD_HALF) {
+function raycastRapier(physics, origin, dx, dy, dz, maxDist, half = WORLD_HALF, skip = null) {
   // El borde del mundo bloquea como una pared (igual que la implementación anterior)
   const edge = distanceToWorldEdge(origin.x, origin.z, dx, dz, half);
   const limit = Math.min(maxDist, edge);
-  const hit = limit > 0 ? physics.raycast(origin.x, origin.y, origin.z, dx, dy, dz, limit) : null;
+  const hit = limit > 0 ? physics.raycast(origin.x, origin.y, origin.z, dx, dy, dz, limit, skip) : null;
   if (hit) {
     // Mismo mínimo que las intersecciones analíticas (origen dentro de una caja -> 0.001)
     return rayResult(origin, dx, dy, dz, true, Math.max(0.001, hit.t), hit.collider, maxDist);
@@ -158,7 +160,7 @@ function raycastRapier(physics, origin, dx, dy, dz, maxDist, half = WORLD_HALF) 
 /**
  * Implementación anterior (sin Rapier): cajas y cilindros analíticos + marcha de 0.45 m sobre la rejilla de alturas.
  */
-function raycastLegacy(map, origin, dx, dy, dz, maxDist) {
+function raycastLegacy(map, origin, dx, dy, dz, maxDist, skip = null) {
 
   let bestT = maxDist;
   let hitFound = false;
@@ -170,7 +172,7 @@ function raycastLegacy(map, origin, dx, dy, dz, maxDist) {
 
   for (let i = 0; i < candidates.length; i++) {
     const col = candidates[i];
-    if (col.enabled === false) continue;
+    if (col.enabled === false || (skip && skip(col))) continue;
     const t =
       col.type === 'box'
         ? intersectRayBox3D(origin.x, origin.y, origin.z, dx, dy, dz, col, bestT)

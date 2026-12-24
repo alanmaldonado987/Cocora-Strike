@@ -4,7 +4,7 @@ Qué trae de nuevo la rama `feat/texturas-casas-ventanas-puertas-paracaidas` res
 
 Cómo está armado el proyecto y qué se afecta al tocar cada parte: [CLAUDE.md](CLAUDE.md).
 
-**Estado:** todo lo de este archivo está en la rama en GitHub, que contiene `main` hasta `4db17c5`. Lint y tipos pasan; de las pruebas solo fallan a ratos `botsMalecon` y una de `shield` (ver Pendientes).
+**Estado:** todo lo de este archivo está en la rama en GitHub, que contiene `main` hasta `4db17c5`. Lint y tipos pasan; de las pruebas solo fallan a ratos una de `shield` y una de `teamMode` (ver Pendientes).
 
 La fusión trajo de `main` el combate por zonas del cuerpo, los abatidos en Equipos y el modo Resurgimiento (Pueblo atómico y Carguero). Cómo conviven con lo de esta rama:
 
@@ -383,6 +383,19 @@ Sin parámetro en la URL el juego es el de siempre. Con `?protowasm` las tablas 
 
 Archivos: `rust/cocora-proto/` (nuevo), `rust/cocora-sim/src/{bitacora.rs,bin/}` (nuevos), `rust/cocora-wasm/`, `tools/replay/{replayWithRust,readReports,simLog,mapHash,stepSpy,stepSpyLoader}.mjs` (nuevos) y `replayMatch.mjs`, `tools/rust/{hornearProto,huellaProto,vectoresProto}.mjs` (nuevos), `client/js/net/{wasmProto,wasmReport}.js` (nuevos), `network.js`, `pingMeter.js`, `prediction.js` y `wasmSim.js`, `client/js/{main.js,core/errorLog.js,player/controller.js}`, `shared/snapshotCodec.js`, `server/clientErrors.js`, `package.json`, `eslint.config.js` y `.github/workflows/rust.yml`. Pruebas: `replayRust`, `readReports`, `wasmProto`, `wasmReport`, `wasmSim`, `cocoraWasm`, `clientErrors`, `simTiempoReal` y `cargo test --manifest-path rust/Cargo.toml`.
 
+## 35. Bots que se quedaban quietos en el Malecón
+
+Muchos bots se quedaban quietos, daban vueltas en un sitio o terminaban en el río, con la malla de navegación lista o sin ella (los primeros ~34 s). Eran varias causas distintas, todas en la IA (`shared/` no cambia):
+
+- **Aterrizaje:** ya no caen en el agua, en un puente sobre ella ni en un recinto cerrado del que no se sale andando o cuesta salir (el pabellón de cristal). Lo decide `isEnclosed`, que explora con la física del bot.
+- **Botín:** en todos los mapas, no van por un arma pesada si ya llevan otra de su grupo («un arma por grupo»), y desisten de lo que no alcanzan en vez de rondarlo (3 s sin acercarse, 8 s con malla; `botLoot.js`). Al desistir se alejan un rato. Lo mismo al ir a pie hacia un carro.
+- **Borde de un puente:** el que queda por fuera de la baranda vuelve al tablero (`bridgeRimExit`).
+- **Al volante:** si el carro no sale de 8 m en 6 s, se bajan; en el Malecón frenan antes del río y de los caños.
+
+Medido con partidas simuladas de 40 s con 6 bots. Sin malla falla 1 de 350 (un bot que va y viene por la orilla de un caño); antes, 28 de 40. Con malla, 0 de 42; antes, 33 de 42.
+
+Archivos: `server/room/{botLoot.js (nuevo),bots.js,botTactics.js}` y `test/botsMalecon.test.js`, que ahora dice la semilla cuando falla. Prueba: `botsMalecon`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -403,7 +416,8 @@ Por hacer:
 
 - Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para decidir si sigue la migración a Rust (secciones 33 y 34). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
-- Bots que se quedan quietos más de 10 s junto a la avenida y la baranda del río: por eso `botsMalecon` falla cerca de la mitad de las veces (medido en 28 corridas, igual antes y después de cambiar los caños).
+- Un carro que pega contra el borde de la orilla del río del Malecón sale lanzado hasta 17 m hacia arriba (física del vehículo en `shared/`, con puerto en Rust).
+- Prueba «por defecto la ronda empieza saltando del avión» (`teamMode`): falla cerca de 1 de cada 60, porque mira a los 45 s y a veces la ronda ya terminó y la siguiente empezó en el avión. Mirar solo la primera ronda.
 - Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra.
 - Empalmar las ciclorrutas del Sur y del Norte (unos 8 m de diferencia).
 - Mejorar el modelo de la cabina de la Luna del Río (medidas en `docs/ATRACCIONES_MALECON.md`, sección 2.5).

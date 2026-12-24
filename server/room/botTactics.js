@@ -15,6 +15,7 @@ import {
   SIM_DT,
   PLAYER_INPUT_BUTTONS,
   hasLineOfSight,
+  isMaleconMapId,
   isSwimmingAt
 } from '../../shared/mapData.js';
 import { VEHICLE_TYPES } from '../../shared/vehicles.js';
@@ -22,6 +23,8 @@ import { stepVehicle, createVehicleEvents } from '../../shared/physics/vehicleCo
 import { isAlly } from '../../shared/teamMode.js';
 import { ONE_HAND_WEAPON_IDS } from '../../shared/weaponGroups.js';
 import { shieldRaisedWith } from '../../shared/shield.js';
+import { CHASE_SKIP_MS } from './botLoot.js';
+import { isWetSpot } from './bots.js';
 import { normalizeAngle } from './constants.js';
 
 /** Cada cuánto (ms) mira si hay una granada cerca. */
@@ -47,6 +50,17 @@ const BOT_VEHICLE_ENEMY_M = 45;
 const BOT_VEHICLE_ENTER_M = 2.4;
 /** Se baja cuando el vehículo va más despacio que esto (m/s): sin daño (SAFE_EXIT_SPEED es 8). */
 const BOT_VEHICLE_EXIT_SPEED = 3;
+/** Al volante, si en este tiempo (s) no sale de este radio (m), se baja: contra un obstáculo iba y venía 15 s. */
+const BOT_VEHICLE_IDLE_SEC = 6;
+const BOT_VEHICLE_IDLE_M = 8;
+/** Gran Malecón: mira si hay agua delante a esta distancia (m) más este tiempo (s) de marcha, cada tantos metros. */
+const BOT_VEHICLE_WATER_LOOK_M = 8;
+const BOT_VEHICLE_WATER_LOOK_SEC = 1.3;
+const BOT_VEHICLE_WATER_STEP_M = 3;
+/** Agua a un costado (este ángulo en rad, a esta fracción de la distancia): por encima de esta velocidad (m/s) no acelera. */
+const BOT_VEHICLE_SIDE_RAD = 0.3;
+const BOT_VEHICLE_SIDE_LOOK = 0.6;
+const BOT_VEHICLE_SIDE_SPEED = 8;
 /** Con escudo, a menos de esto (m) de un enemigo saca la pistola para llevarlo levantado. */
 export const BOT_SHIELD_PISTOL_M = 24;
 /** Escudo con menos aguante que esto: ya no vale la pena (vuelve a su arma). */
@@ -263,6 +277,11 @@ export const botTacticsMethods = {
       trip.drivingSince = now;
       return null;
     }
+    if (this.botGivesUpOn(bot, veh.id, veh, now)) {
+      ai.vehicleTrip = null;
+      ai.nextVehicleCheckAt = now + CHASE_SKIP_MS;
+      return null;
+    }
     return { x: veh.x, z: veh.z };
   },
 
@@ -274,6 +293,22 @@ export const botTacticsMethods = {
     ai.nextVehicleCheckAt = now + cooldownMs;
     ai.navRepathAt = 0;
     bot.moveMode = MOVE_MODE.IDLE;
+  },
+
+  /**
+   * Gran Malecón: ¿el río o un caño delante del vehículo, a la distancia de frenado?
+   * @param {number} [turn] desvío del rumbo (rad)
+   * @param {number} [lookScale] fracción de esa distancia
+   */
+  botVehicleWaterAhead(veh, speed, turn = 0, lookScale = 1) {
+    if (!isMaleconMapId(this.map?.mapId)) return false;
+    const look = (BOT_VEHICLE_WATER_LOOK_M + speed * BOT_VEHICLE_WATER_LOOK_SEC) * lookScale;
+    const dx = Math.sin(veh.heading + turn);
+    const dz = Math.cos(veh.heading + turn);
+    for (let d = BOT_VEHICLE_WATER_STEP_M; d <= look; d += BOT_VEHICLE_WATER_STEP_M) {
+      if (isWetSpot(this.map, veh.x + dx * d, veh.z + dz * d)) return true;
+    }
+    return false;
   },
 
   /**
@@ -297,6 +332,11 @@ export const botTacticsMethods = {
       return;
     }
     if (veh.flipped || !veh.engine || veh.destroyedAt) trip.stopping = true;
+    if (trip.idleSec === undefined || Math.hypot(veh.x - trip.idleX, veh.z - trip.idleZ) > BOT_VEHICLE_IDLE_M) {
+      trip.idleX = veh.x;
+      trip.idleZ = veh.z;
+      trip.idleSec = 0;
+    } else if ((trip.idleSec += dt) > BOT_VEHICLE_IDLE_SEC) trip.stopping = true;
 
     // La tormenta manda: si el destino quedó fuera, al centro
     const s = this.storm;
@@ -378,6 +418,23 @@ export const botTacticsMethods = {
       }
       // Turbo en recta (si el vehículo lo tiene)
       if (Math.abs(diff) < 0.2 && distGoal > 80) buttons |= PLAYER_INPUT_BUTTONS.SPRINT;
+      if (this.botVehicleWaterAhead(veh, speed)) {
+        // Agua delante: frena y, ya despacio, maniobra hacia atrás para girar
+        throttle = -1;
+        buttons = 0;
+        if (speed < BOT_VEHICLE_EXIT_SPEED) {
+          trip.reverseUntil = now + 1200;
+          trip.reverseSteer = steer > 0 ? -1 : 1;
+        }
+      } else if (
+        speed > BOT_VEHICLE_SIDE_SPEED &&
+        (this.botVehicleWaterAhead(veh, speed, BOT_VEHICLE_SIDE_RAD, BOT_VEHICLE_SIDE_LOOK) ||
+          this.botVehicleWaterAhead(veh, speed, -BOT_VEHICLE_SIDE_RAD, BOT_VEHICLE_SIDE_LOOK))
+      ) {
+        // Agua a un costado: sin acelerar, que un roce lo desvía hacia ella
+        throttle = 0;
+        buttons = 0;
+      }
     }
     _input.moveX = steer;
     _input.moveZ = throttle;

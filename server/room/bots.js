@@ -41,6 +41,7 @@ import { bodyPoint } from '../../shared/hitbox.js';
 import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../../shared/shield.js';
 import { riverLedgeExit } from '../../shared/map/maleconRiverWall.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
+import { botCanCarryGun, hasGivenUp, noteChase, CHASE_PATIENCE_SEC, CHASE_PATIENCE_NAV_SEC } from './botLoot.js';
 import { BotCrowd } from '../nav/botCrowd.js';
 
 // Armas que un bot empuña y dispara: las de fuego y las pesadas (los lanzables se lanzan aparte)
@@ -69,6 +70,14 @@ const BOT_LEDGE_PROBE_STEPS = 4;
 /** Aterrizaje: intentos para encontrar suelo y altura máxima (m) de lo que haya encima del terreno (techo bajo sí). */
 const BOT_LANDING_TRIES = 8;
 const BOT_LANDING_MAX_RISE_M = 8;
+/** Un punto está encerrado si andando no se aleja esto (m); el mayor recinto cerrado del Malecón mide unos 25 m. */
+const ENCLOSED_REACH_M = 30;
+/** Esa búsqueda: velocidad (m/s), casilla (m), ticks de cada paso, rumbos y tope de casillas (en campo abierto sale con unas 30). */
+const ENCLOSED_SPEED = 6;
+const ENCLOSED_CELL_M = 1.2;
+const ENCLOSED_STEP_TICKS = 5;
+const ENCLOSED_DIRS = 8;
+const ENCLOSED_MAX_CELLS = 150;
 
 // ==================== GRAN MALECÓN: EL RÍO ====================
 // El río Magdalena y los caños hacen daño a quien nada (server/room/swimming.js): los bots no se tiran al agua salvo
@@ -84,6 +93,12 @@ const DRY_GOAL_CACHE_MS = 1500;
 const WATER_EXIT_MAX_R = 40;
 const WATER_EXIT_CACHE_MS = 700;
 const RING_DIRS = 16;
+/**
+ * Borde de un puente, por fuera de la baranda: pasos (m) que se prueban para volver al tablero por encima de ella, y
+ * hasta dónde (m) se busca el agua del otro lado.
+ */
+const BRIDGE_RIM_REACH = Object.freeze([1.6, 2, 2.4, 2.8]);
+const BRIDGE_RIM_WATER_M = 1.2;
 /** Persigue a quien nada (y se mete al agua) solo con al menos esta vida. */
 const CHASE_SWIMMER_MIN_HP = 60;
 
@@ -181,12 +196,71 @@ export function findWaterExit(map, x, z) {
   return null;
 }
 
-/** La esquiva local mantiene el lado elegido este tiempo (ms) mientras ese lado siga libre. */
+/**
+ * ¿El punto está en un recinto cerrado? Explora andando, con la misma física de los bots. El suelo de esos sitios está
+ * despejado por arriba y un paracaídas sí cae dentro. Con el tope de casillas también da cerrado un sitio del que cuesta
+ * salir (el pabellón de cristal, con una sola puerta): solo cuesta elegir otro punto.
+ */
+export function isEnclosed(map, x, z) {
+  const cellOf = (p) => `${Math.round(p.x / ENCLOSED_CELL_M)},${Math.round(p.z / ENCLOSED_CELL_M)}`;
+  const first = { x, y: map.getFloorBelowY(x, map.getTerrainHeightAt(x, z) + 1, z), z, vx: 0, vy: 0, vz: 0, onGround: true };
+  // Metido en un muro: el choque lo puede sacar hacia el lado cerrado
+  if (!hasCapsuleClearance(map, x, first.y, z, PLAYER_RADIUS, PLAYER_HEIGHT)) return true;
+  const seen = new Set([cellOf(first)]);
+  const pending = [first];
+  // En profundidad: en campo abierto sale en unos pocos pasos
+  while (pending.length && seen.size < ENCLOSED_MAX_CELLS) {
+    const from = pending.pop();
+    for (let k = 0; k < ENCLOSED_DIRS; k++) {
+      const yaw = (k / ENCLOSED_DIRS) * Math.PI * 2;
+      const p = { ...from };
+      for (let i = 0; i < ENCLOSED_STEP_TICKS; i++) {
+        stepCharacterPhysics(map, p, Math.sin(yaw) * ENCLOSED_SPEED, Math.cos(yaw) * ENCLOSED_SPEED, 0.05, 22);
+      }
+      if (Math.hypot(p.x - x, p.z - z) > ENCLOSED_REACH_M) return false;
+      const cell = cellOf(p);
+      if (seen.has(cell)) continue;
+      seen.add(cell);
+      pending.push(p);
+    }
+  }
+  return true;
+}
+
+/**
+ * Punto del tablero al que pasa un bot parado en el borde de un puente, entre el agua y la baranda (cayó ahí o salió
+ * nadando), o null si no está en esa situación. Como riverLedgeExit en el muro del río: los bots no saltan barandas y al
+ * agua no se tiran, así que se quedaban ahí toda la partida.
+ * @returns {{ x: number, z: number } | null}
+ */
+export function bridgeRimExit(map, x, y, z) {
+  if (getWaterDepthAt(map, x, z) <= SWIM_CONFIG.swimDepth) return null; // en tierra: no es un puente
+  for (const reach of BRIDGE_RIM_REACH) {
+    for (let k = 0; k < RING_DIRS; k++) {
+      const a = (k / RING_DIRS) * Math.PI * 2;
+      const dx = Math.sin(a);
+      const dz = Math.cos(a);
+      if (!isWetSpot(map, x - dx * BRIDGE_RIM_WATER_M, z - dz * BRIDGE_RIM_WATER_M)) continue;
+      const px = x + dx * reach;
+      const pz = z + dz * reach;
+      const floorY = map.getFloorBelowY(px, y + 1, pz);
+      if (Math.abs(floorY - y) > 0.6 || isWetSpot(map, px, pz)) continue;
+      const railTop = climbObstacleTop(map, x, z, px, pz, y + 0.4, y + 2.2) - y;
+      if (!(railTop > 0 && railTop <= SWIM_CLIMB_OVER_MAX)) continue; // sin baranda baja en medio se llega andando
+      if (hasCapsuleClearance(map, px, floorY, pz, PLAYER_RADIUS, PLAYER_HEIGHT)) return { x: px, z: pz };
+    }
+  }
+  return null;
+}
+
 /** Un abatido a la vista cuenta como si estuviera esta distancia más lejos (m). */
 const DOWNED_TARGET_PENALTY_M = 1000;
 
+/** La esquiva local mantiene el lado elegido este tiempo (ms) mientras ese lado siga libre. */
 export const WHISKER_KEEP_MS = 600;
 const _whiskerOut = { yaw: 0 };
+/** Tras desistir de algo a lo que no llega, se aleja este tiempo (ms) sin buscar otro botín ni carro. */
+const WALK_AWAY_MS = 4500;
 
 /**
  * Dirección de la esquiva local según las tres sondas (enfrente bloqueada). Sin `memo`, como siempre: el lado libre
@@ -423,8 +497,23 @@ export const botsMethods = {
   },
 
   /**
-   * Punto de aterrizaje de un bot: cerca de un lugar de interés y en suelo, no sobre una estructura alta (la copa del
-   * árbol de Navidad de la plaza, un techo alto): de ahí solo bajaba tirándose al vacío y moría de la caída.
+   * Anota que el bot persigue `target`; true si desiste ya por no acercarse. Entonces se aleja un rato, en vez de probar
+   * lo de al lado, que suele estar igual de lejos de alcanzar.
+   */
+  botGivesUpOn(bot, targetId, target, now) {
+    const ai = bot.ai;
+    const dist = Math.hypot(target.x - bot.x, target.z - bot.z);
+    if (!noteChase(ai, targetId, dist, now, this.botNavMesh() ? CHASE_PATIENCE_NAV_SEC : CHASE_PATIENCE_SEC)) return false;
+    ai.wanderAngle = Math.atan2(bot.x - target.x, bot.z - target.z);
+    ai.awayUntil = now + WALK_AWAY_MS;
+    ai.nextDecisionAt = ai.awayUntil;
+    return true;
+  },
+
+  /**
+   * Punto de aterrizaje de un bot: cerca de un lugar de interés y en suelo firme, no sobre una estructura alta (la copa
+   * del árbol de Navidad de la plaza, un techo alto): de ahí solo bajaba tirándose al vacío y moría de la caída. Tampoco
+   * en el agua ni en un puente sobre ella: empezaba nadando, o parado por fuera de la baranda.
    */
   pickBotLandingPoint(bot = null) {
     // Modo Equipos: en la base de su bando (dentro de la zona), no en cualquier pueblo del valle
@@ -444,7 +533,8 @@ export const botsMethods = {
     for (let i = 0; i < BOT_LANDING_TRIES; i++) {
       const poi = marks[Math.floor(this.random() * marks.length)];
       pt = { x: poi.x + (this.random() - 0.5) * 60, z: poi.z + (this.random() - 0.5) * 60 };
-      if (this.map.getTopSolidY(pt.x, pt.z) - this.map.getTerrainHeightAt(pt.x, pt.z) <= BOT_LANDING_MAX_RISE_M) return pt;
+      if (this.map.getTopSolidY(pt.x, pt.z) - this.map.getTerrainHeightAt(pt.x, pt.z) > BOT_LANDING_MAX_RISE_M || getWaterDepthAt(this.map, pt.x, pt.z) >= 0.3) continue;
+      if (!isMaleconMapId(this.map.mapId) || !isEnclosed(this.map, pt.x, pt.z)) return pt;
     }
     return pt;
   },
@@ -647,6 +737,8 @@ export const botsMethods = {
     } else if (outsideSafe) {
       desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, this.storm.centerX, this.storm.centerZ);
       moveSpeed = 8.0;
+    } else if (now < (ai.awayUntil || 0) && !nearestEnemy) {
+      // Desistió de algo a lo que no llega: sigue alejándose (abajo, el rumbo del paseo)
     } else if (bot.equipped === 'fists' || bot.hp < 55 || bot.reserveAmmo < 12) {
       let bestLoot = null;
       let bestDist = 85;
@@ -655,7 +747,8 @@ export const botsMethods = {
         if (item.type === 'gift' && item.opened) continue; // regalo ya abierto: solo decorado
         // La distancia antes que el contenido: casi todo lo del mapa está más lejos que lo mejor encontrado
         const d = Math.hypot(item.x - bot.x, item.z - bot.z);
-        if (d >= bestDist) continue;
+        if (d >= bestDist || hasGivenUp(ai, item.id, now)) continue;
+        if (BOT_GUN_TYPES.has(item.type) && !botCanCarryGun(bot, item.type)) continue;
         // Caja militar o regalo: cuenta lo que lleva dentro (y solo se va a por ella si le sirve, para no quedarse
         // rondando una caja con lo que ya no puede cargar)
         const isCrate = item.type === 'crate' || item.type === 'gift';
@@ -665,7 +758,7 @@ export const botsMethods = {
             : item.type === 'gift'
             ? item.contents.some((e) => pred({ kind: e.type, type: e.type }))
             : pred({ kind: item.type, type: item.type });
-        const isGun = has((e) => BOT_GUN_TYPES.has(e.type));
+        const isGun = has((e) => BOT_GUN_TYPES.has(e.type) && botCanCarryGun(bot, e.type));
         const wantsWeapon = bot.equipped === 'fists' && isGun;
         const wantsHeal =
           bot.hp < 65 &&
@@ -675,7 +768,7 @@ export const botsMethods = {
         bestDist = d;
         bestLoot = item;
       }
-      if (bestLoot) {
+      if (bestLoot && !this.botGivesUpOn(bot, bestLoot.id, bestLoot, now)) {
         desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, bestLoot.x, bestLoot.z);
         moveSpeed = 7.4;
       }
@@ -688,17 +781,17 @@ export const botsMethods = {
         if (Math.abs(item.y - bot.y) > 4.0) continue;
         if (item.type === 'gift' && item.opened) continue;
         const d = Math.hypot(item.x - bot.x, item.z - bot.z);
-        if (d >= bestDist) continue;
+        if (d >= bestDist || hasGivenUp(ai, item.id, now)) continue;
         // En un regalo cuenta lo que trae dentro
         const types = item.type === 'gift' ? item.contents.map((e) => e.type) : [item.type];
         const wants = types.some(
-          (t) => (t === THROWABLE_WEAPON_ID && !hasThrowables) || (HEAVY_WEAPON_IDS.includes(t) && !bot.weapons[t]?.unlocked)
+          (t) => (t === THROWABLE_WEAPON_ID && !hasThrowables) || (HEAVY_WEAPON_IDS.includes(t) && !bot.weapons[t]?.unlocked && botCanCarryGun(bot, t))
         );
         if (!wants) continue;
         bestDist = d;
         bestLoot = item;
       }
-      if (bestLoot) {
+      if (bestLoot && !this.botGivesUpOn(bot, bestLoot.id, bestLoot, now)) {
         desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, bestLoot.x, bestLoot.z);
         moveSpeed = 7.0;
       }
@@ -765,7 +858,7 @@ export const botsMethods = {
 
     // Viaje largo sin enemigos a la vista: a por un vehículo libre cercano y subirse (botTactics.js)
     if (!nearestEnemy && now >= ai.evadeUntil && !ai.coverGoal && !reviveArrive && !bot.reviving) {
-      if (!ai.vehicleTrip && (outsideSafe || !desiredGoal)) this.botPlanVehicleTrip(bot, now, outsideSafe);
+      if (!ai.vehicleTrip && now >= (ai.awayUntil || 0) && (outsideSafe || !desiredGoal)) this.botPlanVehicleTrip(bot, now, outsideSafe);
       const vehGoal = this.botSeekVehicle(bot, now, nearestEnemy);
       if (bot.state === PLAYER_STATE.VEHICLE) return; // se acaba de subir
       if (vehGoal) {
@@ -882,6 +975,7 @@ export const botsMethods = {
       shouldJump = steered.shouldJump;
     }
 
+
     if (shouldJump && bot.onGround && !botInSwimWater) {
       bot.vy = 7.6;
       bot.onGround = false;
@@ -927,6 +1021,7 @@ export const botsMethods = {
           // Orilla del río o de un caño: no se tira; elige otro rumbo de paseo
           moveSpeed = 0;
           ai.nextDecisionAt = 0;
+          if (bot.onGround) Object.assign(bot, bridgeRimExit(this.map, bot.x, bot.y, bot.z));
           break;
         }
       }

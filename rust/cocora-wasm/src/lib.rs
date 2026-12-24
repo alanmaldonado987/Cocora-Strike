@@ -15,6 +15,7 @@ use cocora_map::malecon::IdSector;
 use cocora_map::mapa::Mapa;
 use cocora_map::terreno::Terreno;
 use cocora_math::{noise, Mulberry32};
+use cocora_proto::{leer_tabla, Tabla};
 use cocora_sim::mapa::MapaJugable;
 use cocora_sim::recorrido::{recorrido, SEMILLA_RECORRIDO};
 use cocora_sim::recorrido_vehiculos::{recorrido_vehiculos, SEMILLA_VEHICULOS};
@@ -139,6 +140,14 @@ pub fn sim_vehiculos_huella(map_id: &str, seed: f64) -> String {
         sha_lineas(&lineas),
         lineas.len()
     )
+}
+
+/// `unpackDeltaRows` (tabla 0, jugadores) y `unpackRows` (1 fauna, 2 vehículos, 3 drones) de `snapshotBinary.js`, sin
+/// bases, textos ni escapes: la lista plana de `cocora_proto::leer_tabla`. Con un mensaje cortado o una tabla que no
+/// existe, lanza.
+#[wasm_bindgen]
+pub fn proto_leer_tabla(tabla: u8, datos: &[u8]) -> Result<Vec<f64>, JsError> {
+    Ok(leer_tabla(Tabla::desde(tabla)?, datos)?)
 }
 
 /// `{ sección: sha256, …, "mapa": hash }`

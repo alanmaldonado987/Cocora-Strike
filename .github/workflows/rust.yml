@@ -16,6 +16,12 @@ on:
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
             'tools/perf/loader.mjs',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/playerActions.js',
+            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/scriptedMatch.mjs',
+            'client/js/net/network.js', 'shared/protocol.js', 'server/gameRoom.js', 'server/roomInputs.js', 'server/validation.js',
+            'server/recording/**', 'client/js/main.js', 'client/js/net/wasmReport.js',
+            'server/clientErrors.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
   pull_request:
     paths: ['rust/**', 'tools/rust/**', 'test/cocoraWasm.test.js', 'shared/math.js', 'shared/detMath.js', 'shared/config.js',
@@ -31,6 +37,12 @@ on:
             'shared/map/malecon*.js', 'shared/map/skatepark*.js', 'shared/map/ferrisRide.js', 'shared/fruitTrees.js',
             'client/js/net/wasmSim.js', 'shared/physics/reconcile.js', 'test/wasmSim.test.js', 'client/js/net/prediction.js',
             'tools/perf/loader.mjs',
+            'shared/snapshot*.js', 'client/js/net/wasmProto.js', 'tools/replay/**', 'server/room/playerActions.js',
+            'test/wasmProto.test.js', 'test/replayRust.test.js', 'test/helpers/scriptedMatch.mjs',
+            'client/js/net/network.js', 'shared/protocol.js', 'server/gameRoom.js', 'server/roomInputs.js', 'server/validation.js',
+            'server/recording/**', 'client/js/main.js', 'client/js/net/wasmReport.js',
+            'server/clientErrors.js', 'client/js/core/errorLog.js', 'client/js/net/pingMeter.js',
+            'test/readReports.test.js', 'test/wasmReport.test.js', 'test/clientErrors.test.js',
             '.gitattributes', '.github/workflows/rust.yml']
 
 jobs:
@@ -72,7 +84,11 @@ jobs:
       # (y cargo test dirá si además falta portarlo a Rust)
       - run: node ../tools/rust/hornearSim.mjs --comprobar
       - run: node ../tools/rust/vectoresSim.mjs --traza
-      - run: git diff --exit-code -- cocora-sim/tests/data
+      # Y con las tablas binarias del world_tick (cocora-proto): las columnas horneadas y los vectores, vueltos a sacar de
+      # shared/snapshotBinary.js
+      - run: node ../tools/rust/hornearProto.mjs --comprobar
+      - run: node ../tools/rust/vectoresProto.mjs
+      - run: git diff --exit-code -- cocora-sim/tests/data cocora-proto/tests/data
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -85,3 +101,13 @@ jobs:
       - run: node --test ../test/cocoraWasm.test.js
       # La predicción del cliente con ese WASM (client/js/net/wasmSim.js, ?simwasm) da lo mismo que stepPlayer
       - run: node --test ../test/wasmSim.test.js
+      # Las pruebas siguientes cargan el servidor, que pide las dependencias de npm (sin las de desarrollo)
+      - run: npm ci --omit=dev --ignore-scripts
+        working-directory: .
+      # El decodificador con ese WASM (?protowasm) lee lo mismo que shared/snapshotBinary.js
+      - run: node --test ../test/wasmProto.test.js
+      # Los informes de la sesión en la LAN: el que arma cada navegador, el registro y quien decide (npm run informes)
+      - run: node --test ../test/readReports.test.js ../test/wasmReport.test.js ../test/clientErrors.test.js
+      # Las grabaciones en Rust (npm run repetir:rust): partidas guionizadas con el WASM y, como hay cargo, también con
+      # Rust nativo (--nativo)
+      - run: node --test ../test/replayRust.test.js

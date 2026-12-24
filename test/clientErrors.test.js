@@ -149,3 +149,32 @@ test('servidor: guarda el aviso en logs/, con tope por dirección, y también su
     fs.rmSync(path.dirname(dir), { recursive: true, force: true });
   }
 });
+
+test('errorLog: el informe de partida no se descarta por repetido ni por el tope de avisos de la página', () => {
+  const { sent, fire, log } = fakePage();
+  log.report('medida', 'Informe de partida', { ctx: { minutos: 2 } });
+  log.report('medida', 'Informe de partida', { ctx: { minutos: 3 } });
+  assert.deepEqual(sent.map((s) => [s.kind, s.count, s.ctx.minutos]), [['medida', 1, 2], ['medida', 1, 3]]);
+  for (let i = 0; i < 60; i++) fire('error', { message: `fallo ${i}`, error: new Error(`fallo ${i}`) });
+  assert.equal(sent.length, 42, '40 errores como mucho, sin contar los informes');
+  log.report('medida', 'Informe de partida', { ctx: { minutos: 4 } });
+  assert.equal(sent.at(-1).ctx.minutos, 4);
+});
+
+test('servidor: el informe de partida sale como MEDIDA y las clases desconocidas se siguen rechazando', async () => {
+  const written = [];
+  const app = express();
+  mountClientErrors(app, { json: express.json, file: { write: (t) => written.push(t) }, ipOf: () => '192.168.1.9', log: () => {} });
+  const server = http.createServer(app).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const url = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}/api/client-error`;
+  const post = (body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status);
+  try {
+    assert.equal(await post({ kind: 'medida', message: 'Informe de partida', ctx: { jugador: 'Ana', modo: 'sombra', minutos: 2, distintos: 0 } }), 204);
+    assert.equal(await post({ kind: 'medidas', message: 'x' }), 400);
+    assert.equal(written.length, 1);
+    assert.match(written[0], /^MEDIDA · Ana \(192\.168\.1\.9\)\n {4}Informe de partida\n {4}modo: sombra · minutos: 2 · distintos: 0$/);
+  } finally {
+    server.close();
+  }
+});

@@ -10,7 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { constants, gunzipSync } from 'node:zlib';
 import { GameRoom } from '../../server/gameRoom.js';
 import { applyRoomInput } from '../../server/roomInputs.js';
 import { stateDigest } from '../../server/recording/stateDigest.js';
@@ -23,20 +23,33 @@ function silentIo() {
   return io;
 }
 
-/** Lee la grabación; tolera un final cortado (el servidor se cerró sin vaciar el gzip). */
+/**
+ * Lee la grabación; tolera un final cortado (el servidor se cerró sin vaciar el gzip).
+ * @returns {Promise<{ lines: any[], truncated: boolean }>} truncated: le falta el final o lo que sigue a una línea ilegible
+ */
 async function readRecording(file) {
   const raw = await fs.readFile(file);
-  const text = gunzipSync(raw, { finishFlush: (await import('node:zlib')).constants.Z_SYNC_FLUSH }).toString('utf8');
+  let truncated = false;
+  let text;
+  try {
+    text = gunzipSync(raw).toString('utf8');
+  } catch (err) {
+    if (err?.code !== 'Z_BUF_ERROR') throw err;
+    // Al gzip le falta el cierre
+    truncated = true;
+    text = gunzipSync(raw, { finishFlush: constants.Z_SYNC_FLUSH }).toString('utf8');
+  }
   const lines = [];
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
       lines.push(JSON.parse(line));
     } catch {
-      break; // última línea a medias
+      truncated = true; // a medias (la última) o dañada
+      break;
     }
   }
-  return lines;
+  return { lines, truncated };
 }
 
 /**
@@ -58,12 +71,12 @@ async function createReplayNav() {
 
 /**
  * @param {string} file grabación (.cocorarec.gz)
- * @param {{ onTick?: (tick: number) => void }} [opts]
- * @returns {Promise<{ ticks: number, inputErrors: number, tickErrors: number,
+ * @param {{ onTick?: (tick: number) => void | Promise<void> }} [opts] onTick: tras cada tick, y se espera
+ * @returns {Promise<{ ticks: number, inputErrors: number, tickErrors: number, truncated: boolean,
  *   firstDivergence: null | { tick: number, expected: string, got: string } }>}
  */
 export async function replayRecording(file, { onTick } = {}) {
-  const lines = await readRecording(file);
+  const { lines, truncated } = await readRecording(file);
   const header = lines[0];
   if (!header || header.k !== 'h') throw new Error(`${file}: no es una grabación de partida (falta la cabecera)`);
   if (header.physics === 'rapier') {
@@ -108,14 +121,14 @@ export async function replayRecording(file, { onTick } = {}) {
         }
         ticks++;
         const got = stateDigest(room);
-        if (got !== rec.dg) return { ticks, inputErrors, tickErrors, firstDivergence: { tick: rec.t, expected: rec.dg, got } };
-        onTick?.(rec.t);
+        if (got !== rec.dg) return { ticks, inputErrors, tickErrors, truncated, firstDivergence: { tick: rec.t, expected: rec.dg, got } };
+        await onTick?.(rec.t);
       }
     }
   } finally {
     nav?.dispose();
   }
-  return { ticks, inputErrors, tickErrors, firstDivergence: null };
+  return { ticks, inputErrors, tickErrors, truncated, firstDivergence: null };
 }
 
 // Uso por consola

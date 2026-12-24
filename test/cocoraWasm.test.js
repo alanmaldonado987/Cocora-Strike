@@ -21,6 +21,7 @@ import { SECTORES, consultasSector, consultasUnido, seccionesSector, seccionesUn
 import { generateMaleconMap } from '../shared/map/maleconMap.js';
 import { recorridoSim, SEMILLA_RECORRIDO } from '../tools/rust/recorridoSim.mjs';
 import { recorridoVehiculos, SEMILLA_VEHICULOS } from '../tools/rust/recorridoVehiculos.mjs';
+import { TABLAS, flatFromJs, mensajesProto } from '../tools/rust/huellaProto.mjs';
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -250,4 +251,26 @@ test('cocora-wasm: SimCliente deja la salida del paso en la memoria del WASM, si
   // Datos de más o de menos al ajustar colisionadores
   assert.throws(() => sim.ajustar_colisionadores(new Uint32Array([0]), new Float64Array([1, 0])));
   sim.free();
+});
+
+test('cocora-wasm: las tablas del world_tick dan lo mismo que snapshotBinary.js', { skip: !hayWasm && 'sin WASM: npm run wasm' }, async (t) => {
+  const w = await cargar();
+  // 52 ticks nuevos (otra semilla que la de los vectores de Rust): 13 con cada número de jugadores
+  const mensajes = mensajesProto(20261222, 13);
+  const vistas = new Set();
+  for (const [n, { tableId, data }] of mensajes.entries()) {
+    const rust = w.proto_leer_tabla(tableId, new Uint8Array(data));
+    const js = flatFromJs(tableId, data);
+    assert.ok(rust instanceof Float64Array);
+    assert.equal(rust.length, js.length, `mensaje ${n}, tabla ${TABLAS[tableId].nombre}`);
+    for (let i = 0; i < js.length; i++) {
+      assert.ok(Object.is(rust[i], js[i]), `mensaje ${n}, tabla ${TABLAS[tableId].nombre}, valor ${i}: ${rust[i]} frente a ${js[i]}`);
+    }
+    vistas.add(tableId);
+  }
+  assert.equal(vistas.size, TABLAS.length, 'las cuatro tablas');
+  t.diagnostic(`${mensajes.length} tablas`);
+  // Un mensaje cortado o una tabla que no existe lanzan, con el ErrorProto en el mensaje
+  assert.throws(() => w.proto_leer_tabla(1, new Uint8Array([1, 0])), /mensaje corto, en el byte 2 faltan 2/);
+  assert.throws(() => w.proto_leer_tabla(4, new Uint8Array([0, 0])), /tabla desconocida 4/);
 });

@@ -24,6 +24,7 @@ import { recorridoVehiculos, SEMILLA_VEHICULOS } from '../tools/rust/recorridoVe
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
 const { loadWasmSim, createWasmSim, ABSENT_AS_DEFAULT, SYNC_RADIUS } = await import('../client/js/net/wasmSim.js');
 const { predictionMethods, simWasmModeFromUrl } = await import('../client/js/net/prediction.js');
+const { createWasmReport } = await import('../client/js/net/wasmReport.js');
 
 const URL_WASM = new URL('../shared/wasm/cocora_wasm.js', import.meta.url);
 const hayWasm = existsSync(URL_WASM);
@@ -647,7 +648,7 @@ test('predicción: wasmStep elige el paso del simulador y reconcileWithServer lo
   const elegir = (wasmSim) => predictionMethods.wasmStep.call({ wasmSim });
   assert.equal(elegir(null), undefined, 'sin simulador, stepPlayer');
   assert.equal(elegir({ shadow: false, disabled: false, step }), step);
-  assert.equal(elegir({ shadow: false, disabled: true, step }), undefined, 'tras un fallo, stepPlayer');
+  assert.equal(elegir({ shadow: false, disabled: true, step }), step, 'tras un fallo también: el simulador da stepPlayer y lo cuenta');
   assert.equal(elegir({ shadow: true, disabled: true, step }), step, 'la sombra siempre (ya da el resultado de JS)');
 
   // Un simulador falso que avanza 1 m en x por paso, y un mapa sin nada (el paso falso no lo lee)
@@ -816,4 +817,57 @@ test('wasmSim: un jugador como el del cliente (sin esos campos) predice por el W
   assert.deepEqual(a, b);
   assert.equal(otro.stats.fallbacks, 1);
   otro.free();
+});
+
+/** Un paso a pie en el Pueblo atómico, para contar. */
+function pasoSuelto(map) {
+  const y = map.getGroundHeightAt(0, 0);
+  const state = createPlayerKinematicState({ x: 0, y, z: 0, onGround: true });
+  return [state, { seq: 1, buttons: 0, moveX: 0, moveZ: 1, yaw: 0, pitch: 0 }, SIM_DT, map];
+}
+
+test('wasmSim: todo paso que no dio el WASM (o que la sombra no comparó) suma una vez en fallbacks', SKIP, async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const wasm = await cargar();
+  const map = mapa('pueblo_atomico', 7);
+  for (const shadow of [false, true]) {
+    for (const [nombre, error] of [['pánico', new WebAssembly.RuntimeError('unreachable')], ['Err del puente', new Error('no cuadra')]]) {
+      const sim = createWasmSim(wasm, map, { shadow });
+      sim.core.paso = () => { throw error; };
+      const caso = `${nombre}, ${shadow ? 'sombra' : 'wasm'}`;
+      sim.step(...pasoSuelto(map));
+      assert.equal(sim.stats.fallbacks, 1, `${caso}: el paso que falla`);
+      sim.step(...pasoSuelto(map));
+      sim.step(...pasoSuelto(map));
+      assert.equal(sim.stats.fallbacks, 3, `${caso}: los siguientes`);
+      assert.equal(sim.stats.steps, 3, caso);
+      sim.free();
+    }
+  }
+});
+
+test('informe: una partida nueva con un simulador ya fallado sale con todos los pasos en JS', SKIP, async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const wasm = await cargar();
+  const map = mapa('pueblo_atomico', 7);
+  for (const shadow of [false, true]) {
+    const sim = createWasmSim(wasm, map, { shadow });
+    sim.core.paso = () => { throw new WebAssembly.RuntimeError('unreachable'); };
+    sim.step(...pasoSuelto(map)); // falla en la partida anterior
+    const sent = [];
+    let now = 0;
+    const report = createWasmReport({ send: (fields) => sent.push(fields), now: () => now });
+    const totals = () => ({ sim, steps: sim.stats.steps, fallbacks: sim.stats.fallbacks, failures: sim.stats.failures, mismatches: sim.stats.mismatches, corrections: 0 });
+    report.begin(totals(), 2);
+    // Como el cliente: el paso que elige la predicción
+    const paso = predictionMethods.wasmStep.call({ wasmSim: sim }) ?? stepPlayer;
+    for (let i = 0; i < 4; i++) paso(...pasoSuelto(map));
+    now = 90_000;
+    report.finish(totals(), { modo: shadow ? 'sombra' : 'wasm', proto: 'js' });
+    assert.equal(sent[0].pasos, 4);
+    assert.equal(sent[0].fallbacks, 4);
+    assert.equal(sent[0].fallas, 0);
+    assert.equal('distintos' in sent[0], false, 'no se comparó nada');
+    sim.free();
+  }
 });

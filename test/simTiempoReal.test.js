@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { register } from 'node:module';
-import { SIM_DT } from '../shared/config.js';
+import { SIM_DT, PLAYER_INPUT_BUTTONS } from '../shared/config.js';
 import { MAX_FRAME_DT, MAX_SIM_FRAME_DT, frameDeltas, addSimTime } from '../client/js/core/loop.js';
 
 register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
@@ -15,6 +15,7 @@ const { NetworkManager, MAX_INPUT_PACKETS_PER_SEND } = await import('../client/j
 const { predictionMethods } = await import('../client/js/net/prediction.js');
 const { sanitizers } = await import('../server/validation.js');
 const { C2S } = await import('../shared/protocol.js');
+const { stepPlayer } = await import('../shared/physics/playerController.js');
 
 /** Pasos de simulación que da el controlador en `seconds` de juego a `fps` (mismo bucle que controller.update). */
 function simulatedSteps(fps, seconds) {
@@ -120,6 +121,14 @@ test('LocalPlayerController: la corrección de la reconciliación se desvanece c
   c.reconcileOffsetX = 1;
   c.update(0.05, map, null, null, [], 0.2);
   assert.ok(Math.abs(c.reconcileOffsetX - Math.exp(-20 * 0.2)) < 1e-9, `${c.reconcileOffsetX}`);
+});
+
+test('LocalPlayerController: puede echarse antes de la primera corrección del servidor', async () => {
+  const { c, map } = await createLocalPlayer();
+  assert.equal(c.proneLockTimer, 0);
+  const input = { seq: 1, buttons: PLAYER_INPUT_BUTTONS.PRONE, moveX: 0, moveZ: 0, yaw: 0, pitch: 0 };
+  stepPlayer(c, input, SIM_DT, map, {});
+  assert.equal(c.isProne, true);
 });
 
 test('LocalPlayerController: la bajada por la rampa del avión cuenta tiempo real', async () => {

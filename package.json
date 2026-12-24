@@ -38,6 +38,8 @@
     "barco": "node tools/bake_barco.mjs",
     "ambiente": "node tools/bake_ambiente.mjs",
     "repetir": "node tools/replay/replayMatch.mjs",
+    "repetir:rust": "node tools/replay/replayWithRust.mjs",
+    "informes": "node tools/replay/readReports.mjs",
     "wasm": "node tools/rust/compilarWasm.mjs"
   },
   "engines": {

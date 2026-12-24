@@ -24,15 +24,25 @@ export function simWasmModeFromUrl(params) {
   return params.get('simwasm') === 'sombra' ? 'sombra' : 'wasm';
 }
 
+/**
+ * Lo mismo para las tablas del `world_tick` (`?protowasm`, net/wasmProto.js). Está aquí y no allá para saber el modo
+ * pedido sin cargar ese módulo: el informe de la partida debe decirlo aunque no cargue.
+ * @param {URLSearchParams} params
+ * @returns {'wasm' | 'sombra' | null}
+ */
+export function protoWasmModeFromUrl(params) {
+  if (!params.has('protowasm')) return null;
+  return params.get('protowasm') === 'sombra' ? 'sombra' : 'wasm';
+}
+
 export const predictionMethods = {
   /**
-   * El paso de `this.wasmSim` (net/wasmSim.js), o undefined para stepPlayer. En sombra siempre el del simulador: ya
-   * devuelve el resultado de stepPlayer y lo compara; sin sombra, solo mientras el WASM no haya fallado.
+   * El paso de `this.wasmSim` (net/wasmSim.js), o undefined (stepPlayer) sin simulador. También tras un fallo del WASM:
+   * el simulador da entonces stepPlayer y cuenta el paso en `fallbacks`, que si no parecería que corrió en Rust.
    * @returns {((state: any, input: any, dt: number, map: any, options?: any) => any) | undefined}
    */
   wasmStep() {
-    const sim = this.wasmSim;
-    return sim && (sim.shadow || !sim.disabled) ? sim.step : undefined;
+    return this.wasmSim?.step;
   },
 
   flushPendingNetworkSteps() {

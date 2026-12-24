@@ -22,6 +22,8 @@ Nada está listo si no lo prueba un comando cuya salida leíste. «Debería func
 | Todas | `npm test` |
 | Lint, tipos y todas | `npm run check` (tarda varios minutos: córrelo en segundo plano) |
 | End to end | `npm run test:e2e` (Playwright, `test/e2e/*.spec.js`) |
+| Revisar los informes `MEDIDA` de la LAN | `npm run informes -- <log> --personas N` (prueba: `readReports`) |
+| Repetir una grabación en Rust | `npm run repetir:rust -- <archivo .cocorarec.gz> --nativo` (pide `npm run wasm` y `cargo`) |
 
 Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md`.
 
@@ -33,7 +35,9 @@ Qué prueba va con qué archivo: la columna «Prueba» de la tabla de `CLAUDE.md
 4. Compara valores exactos. En `shared/` el resultado es determinista: una tolerancia esconde diferencias reales, salvo que la regla sea aproximada.
 5. Corre la prueba del área **y** las de la tabla de `CLAUDE.md` del archivo que tocaste.
 
-**Pruebas inestables.** `viewmodelBuildQueue`, `viewmodelVisible` y `botsMalecon` a veces fallan con el equipo cargado. Córrelas solas antes de darlas por rotas. Si otra prueba falla y no es por tu cambio, dilo con su nombre: no la ignores.
+**Pruebas con WASM.** `wasmSim`, `wasmProto` y `replayRust` se saltan (entera o en parte) sin `shared/wasm/`: corre `npm run wasm` y mira que no salgan como `skipped`. Con un WASM viejo no se prueba el código actual.
+
+**Pruebas inestables.** `viewmodelBuildQueue` y `viewmodelVisible` a veces fallan con el equipo cargado. Córrelas solas antes de darlas por rotas. El paseo de 40 s de `botsMalecon` usa azar nuevo en cada corrida (falla cerca de 1 de cada 350): repítelo con la semilla de su mensaje. Si otra prueba falla y no es por tu cambio, dilo con su nombre: no la ignores.
 
 ## Verificar en el navegador
 

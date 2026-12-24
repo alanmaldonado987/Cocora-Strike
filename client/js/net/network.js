@@ -84,6 +84,8 @@ export class NetworkManager {
 
     this.remotePlayers = new Map();
     this.serverClock = new ServerClock();
+    /** Lectores de las tablas binarias del world_tick (?protowasm); undefined: los de JS. */
+    this.unpack = undefined;
     this.tickDecoder = new WorldTickDecoder();
     /** Ficha para volver al mismo jugador tras un corte (socketTransport.js: también tras recargar la pestaña). */
     this.resume = createResumeStore();
@@ -95,6 +97,16 @@ export class NetworkManager {
     this._remoteEntityBuffer = [];
 
     this.registerSocketEvents();
+  }
+
+  /**
+   * Cambia con qué se leen las tablas binarias: vale para el decodificador actual y para los de las reconexiones.
+   * Siempre con lectores de verdad: el decodificador actual no vuelve solo a los de JS.
+   * @param {NonNullable<NonNullable<ConstructorParameters<typeof WorldTickDecoder>[0]>['unpack']>} unpack
+   */
+  setUnpack(unpack) {
+    this.unpack = unpack;
+    this.tickDecoder.unpack = unpack;
   }
 
   registerSocketEvents() {
@@ -114,7 +126,7 @@ export class NetworkManager {
       if (!this._lostConnection) return;
       this._lostConnection = false;
       this.serverClock.reset();
-      this.tickDecoder = new WorldTickDecoder();
+      this.tickDecoder = new WorldTickDecoder({ unpack: this.unpack });
       if (this.lastJoinName !== undefined && !this.kicked) this.joinLobby(this.lastJoinName);
       this.callbacks.onConnectionChange?.({ connected: true });
     });

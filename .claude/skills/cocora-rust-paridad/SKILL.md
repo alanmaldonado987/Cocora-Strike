@@ -14,6 +14,7 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 | `cocora-math` | `cocora_math::js`: las funciones de `Math` y de `shared/detMath.js` con los resultados de V8; `Mulberry32` (`createRNG`); ruido |
 | `cocora-map` | Valle (terreno, cauce, estructuras, props, mapa armado), escenarios (`src/escenarios/`), los tres sectores del Malecón (`src/malecon/`, el Sur en `src/malecon/sur/`) y el mapa unido (`src/malecon/unido/`, `MapaUnido`) |
 | `cocora-sim` | Movimiento (`stepPlayer` con `collision.js`, `vault.js` y `cover.js`; `stepVehicle` y el helicóptero; `stepFerrisRider` de la Luna del Río) sobre el trait `MapaFisico`, que implementan los cuatro mapas (`MapaJugable`). `puente.rs` y `cliente.rs` (`SimCliente`) son la entrada de la predicción del cliente |
+| `cocora-proto` | Lee las cuatro tablas binarias del `world_tick` como `shared/snapshotBinary.js` (`leer_tabla`), sin estado |
 | `cocora-wasm` | Esas funciones como WASM para Node (`npm run wasm` → `shared/wasm/`, que no va a git) |
 | `cocora-rapier-paridad` | Comprueba que Rapier nativo dé los mismos rayos que el WASM del juego |
 
@@ -24,6 +25,12 @@ El plan y el estado de cada fase están en `docs/MIGRACION_RUST.md`. Cada fase p
 - **Mapa.** `syncMap` manda los colisionadores que cambiaron a `SYNC_RADIUS` del jugador; los del reloj de atracciones los calcula Rust con el mismo reloj. Los tramos caídos de los puentes (`br.broken`, que no es un colisionador) van todos con `puente_roto`. Otro estado del mapa que lea la física necesitaría su propio aviso.
 - **Pruebas.** `npm run wasm` y `node --test test/wasmSim.test.js`. En el navegador, una diferencia sale como `mismatches` en sombra.
 - **Chrome no es Node.** Varias `Math.*` dan otros bits en cada uno: los vectores sacados con Node no prueban el navegador; la sombra sí.
+
+## Decodificador y grabaciones (cierre de la fase 1)
+
+- **`?protowasm`.** `client/js/net/wasmProto.js` lee las tablas con `proto_leer_tabla`; bases, textos y escapes siguen en `WorldTickDecoder`. Las columnas se hornean con `tools/rust/hornearProto.mjs` y los vectores salen de `tools/rust/vectoresProto.mjs`.
+- **`npm run repetir:rust -- <archivo> [--nativo]`.** Da cada paso de una grabación con `stepPlayer` y con el WASM (y, con `--nativo`, con Rust nativo). Un paso que cayó a JS no está probado. Un método nuevo de `SimCliente` va en `tools/replay/simLog.mjs` y en `cocora-sim/src/bitacora.rs`.
+- Las grabaciones tienen nombres de personas: no van a git, al CI ni a ningún servicio. La decisión de la fase 1 está en `docs/MIGRACION_RUST.md`, «Cierre de la fase 1».
 
 ## Reglas para portar
 
@@ -63,6 +70,8 @@ node tools/rust/vectoresEscenarios.mjs --detalle
 node tools/rust/vectoresMalecon.mjs --detalle
 node tools/rust/hornearSim.mjs             # movimiento: constantes
 node tools/rust/vectoresSim.mjs --traza    # movimiento: consultas, recorrido a pie y de vehículos y rueda por mapa
+node tools/rust/hornearProto.mjs           # códec: columnas de las tablas del world_tick
+node tools/rust/vectoresProto.mjs
 cargo test --manifest-path rust/Cargo.toml
 ```
 
@@ -76,6 +85,6 @@ En `rust/` corre:
 cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
 ```
 
-Luego `npm run wasm` y `node --test test/cocoraWasm.test.js`, `npm run lint` y los `--comprobar`. Los vectores vueltos a generar deben quedar iguales a los de git. Una fase no toca `client/`, `server/` ni `shared/` salvo que su plan lo diga.
+Luego `npm run wasm` y `node --test test/cocoraWasm.test.js test/wasmSim.test.js test/wasmProto.test.js test/replayRust.test.js`, `npm run lint` y los `--comprobar`. Los vectores vueltos a generar deben quedar iguales a los de git. Una fase no toca `client/`, `server/` ni `shared/` salvo que su plan lo diga.
 
 En Bash de Windows, cargo necesita `export PATH="$HOME/.cargo/bin:$PATH"`.

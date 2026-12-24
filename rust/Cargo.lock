@@ -90,6 +90,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cocora-proto"
+version = "0.1.0"
+
+[[package]]
 name = "cocora-rapier-paridad"
 version = "0.1.0"
 dependencies = [
@@ -111,6 +115,7 @@ version = "0.1.0"
 dependencies = [
  "cocora-map",
  "cocora-math",
+ "cocora-proto",
  "cocora-sim",
  "wasm-bindgen",
 ]

@@ -1,0 +1,7 @@
+[package]
+name = "cocora-proto"
+version = "0.1.0"
+description = "Protocolo de CocoraStrike en Rust: lee las tablas binarias del world_tick como shared/snapshotBinary.js"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true

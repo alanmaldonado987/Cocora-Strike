@@ -372,6 +372,17 @@ Lo que sí cambia para todos: Chrome y Node daban otros bits en `Math.exp`, `tan
 
 Archivos: `client/js/net/{wasmSim.js (nuevo),prediction.js}`, `client/js/player/controller.js`, `client/js/main.js`, `shared/detMath.js`, los módulos de `shared/` que usaban esas `Math.*` (`math.js`, `grenade.js`, `ballistics.js`, `javelinLock.js`, `sights.js`, `vehicleWeapons.js`, `map/maleconSouthLayout.js` y `physics/`), `eslint.config.js`, `rust/{cocora-math,cocora-map,cocora-sim,cocora-wasm}`, `tools/rust/{vectoresMath,recorridoSim,recorridoVehiculos}.mjs`, `test/{wasmSim (nueva),detMath,cocoraWasm,eventosPegados}.test.js` y `.github/workflows/rust.yml`. Pruebas: `wasmSim`, `cocoraWasm`, `detMath` y `cargo test --manifest-path rust/Cargo.toml`.
 
+## 34. Migración del servidor a Rust: cierre del código de la fase 1
+
+Sin parámetro en la URL el juego es el de siempre. Con `?protowasm` las tablas binarias del `world_tick` se leen con Rust (`?protowasm=sombra` lee con los dos y compara); no da FPS y queda apagado. Con `?simwasm` o `?protowasm`, al acabar o salir de una partida el navegador manda un resumen (línea `MEDIDA` en `logs/`). `npm run repetir:rust` repite una partida grabada en el WASM y, con `--nativo`, también en Rust nativo. `npm run informes` lee las líneas `MEDIDA` y dice si pasan Predicción, Correcciones y FPS. La fase 1 sigue abierta hasta la sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)); criterios en [docs/MIGRACION_RUST.md](docs/MIGRACION_RUST.md), «Cierre de la fase 1».
+
+- El jugador puede echarse cuerpo a tierra desde el principio: el controlador del cliente no iniciaba `proneLockTimer`.
+- Crate `cocora-proto`, sin dependencias.
+- ESLint prohíbe también `asinh`, `acosh` y `atanh` en `shared/`.
+- En `shared/` solo cambia `snapshotCodec.js` (opción `unpack`); en `server/`, `clientErrors.js` (clase `medida`).
+
+Archivos: `rust/cocora-proto/` (nuevo), `rust/cocora-sim/src/{bitacora.rs,bin/}` (nuevos), `rust/cocora-wasm/`, `tools/replay/{replayWithRust,readReports,simLog,mapHash,stepSpy,stepSpyLoader}.mjs` (nuevos) y `replayMatch.mjs`, `tools/rust/{hornearProto,huellaProto,vectoresProto}.mjs` (nuevos), `client/js/net/{wasmProto,wasmReport}.js` (nuevos), `network.js`, `pingMeter.js`, `prediction.js` y `wasmSim.js`, `client/js/{main.js,core/errorLog.js,player/controller.js}`, `shared/snapshotCodec.js`, `server/clientErrors.js`, `package.json`, `eslint.config.js` y `.github/workflows/rust.yml`. Pruebas: `replayRust`, `readReports`, `wasmProto`, `wasmReport`, `wasmSim`, `cocoraWasm`, `clientErrors`, `simTiempoReal` y `cargo test --manifest-path rust/Cargo.toml`.
+
 ## Mensajes de red nuevos (`shared/protocol.js`)
 
 - **Cliente → servidor:** `MAP_LOADING`, `MAP_READY`, `PLAYER_INTERACT_ATTRACTION`, `PICK_FRUIT`, `SET_TIME_OF_DAY`, `DEV_SPAWN_VEHICLE`, `DEV_TELEPORT`.
@@ -390,8 +401,7 @@ Por decidir:
 
 Por hacer:
 
-- Sesión en la LAN con `?simwasm=sombra&debug` antes de dar por probada la predicción con WASM (sección 33): `mismatches` en 0 en `__cocoro.simWasm()`.
-- El controlador del cliente no inicia `proneLockTimer`: como `undefined <= 0` es falso, no puede echarse hasta la primera corrección del servidor. Con `?simwasm` esos pasos van por JS (`fallbacks`).
+- Sesión en la LAN ([docs/PRUEBA_LAN_RUST.md](docs/PRUEBA_LAN_RUST.md)) para decidir si sigue la migración a Rust (secciones 33 y 34). Antes de ella solo se probó con clientes automáticos: faltan personas de verdad, una sola partida de 15 minutos y el navegador con 7 personas.
 - Confirmar en una partida con lanzacohetes que la pantalla ya no se congela (sección 17): está corregido y con prueba, falta jugarlo.
 - Bots que se quedan quietos más de 10 s junto a la avenida y la baranda del río: por eso `botsMalecon` falla cerca de la mitad de las veces (medido en 28 corridas, igual antes y después de cambiar los caños).
 - Prueba "escudo levantado" (`shield`, viene de `main`): falla de vez en cuando porque empieza en un punto al azar y, si cae en el agua, el escudo no cambia la velocidad. Darle un punto fijo en tierra.

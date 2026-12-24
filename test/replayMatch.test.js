@@ -71,3 +71,30 @@ test('una entrada que falla al repetirse no detiene la repetición (como en vivo
   assert.equal(r.firstDivergence, null);
   assert.equal(r.inputErrors, 1);
 });
+
+test('una grabación cortada o con una línea ilegible se repite hasta ahí y se avisa', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cocorarec-'));
+  const path = await recordScripted(dir);
+  assert.equal((await replayRecording(path)).truncated, false);
+  const lines = gunzipSync(readFileSync(path)).toString('utf8').trim().split('\n');
+  /** Repite `bytes` como grabación. */
+  const replayBytes = async (name, bytes) => {
+    const file = join(dir, `${name}.cocorarec.gz`);
+    writeFileSync(file, bytes);
+    const { firstDivergence, truncated, ticks } = await replayRecording(file);
+    assert.equal(firstDivergence, null);
+    return { truncated, ticks };
+  };
+
+  // El servidor se cerró sin terminar el gzip: a media línea, o justo después de vaciarlo (no queda ninguna a medias)
+  const gz = readFileSync(path);
+  const cut = await replayBytes('cortada', gz.subarray(0, gz.length >> 1));
+  assert.ok(cut.truncated && cut.ticks > 0 && cut.ticks < 400, JSON.stringify(cut));
+  const whole = gzipSync(lines.join('\n') + '\n');
+  assert.deepEqual(await replayBytes('sin_cierre', whole.subarray(0, whole.length - 8)), { truncated: true, ticks: 400 });
+
+  // Una línea dañada a mitad: lo que sigue no se repite
+  const at = lines.findIndex((l) => l.startsWith('{"k":"t","t":101,'));
+  const damaged = lines.toSpliced(at, 1, lines[at].slice(0, 20));
+  assert.deepEqual(await replayBytes('ilegible', gzipSync(damaged.join('\n') + '\n')), { truncated: true, ticks: 100 });
+});

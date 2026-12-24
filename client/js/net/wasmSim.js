@@ -35,7 +35,8 @@ const READ_ONLY_STATE = Object.freeze(['downed', 'shield']);
  * - coverMode, coverSide, coverPeek (0): `> 0`, `=== LOW/WALL/OVER/SIDE`, `& 3`, `|| 0` o si es verdadero.
  * - coverNx, coverNz, coverTop (0): con `|| 0` o `|| 1`; sin eso, solo en cobertura, tras escribirlos con coverMode.
  * - vaultMode (MOVE_MODE.VAULT): `state.vaultMode || MOVE_MODE.VAULT`, o tras escribirlo al empezar el salto.
- * proneLockTimer no va: `proneLockTimer <= 0` es false si falta y true en 0 (ese paso lo da stepPlayer).
+ * proneLockTimer no va: ausente no se lee igual que 0 (`proneLockTimer <= 0` es false si falta), así que ese paso lo da
+ * stepPlayer; controller.js ya lo inicia en 0.
  */
 export const ABSENT_AS_DEFAULT = Object.freeze([
   'isDiving',
@@ -75,21 +76,24 @@ export const SYNC_RADIUS = 48;
 let warnedLoad = false;
 
 /**
- * Carga el WASM. En el navegador basta la URL; en Node, `bytes` es el contenido de `cocora_wasm_bg.wasm`.
+ * Carga el WASM (lo comparten ?simwasm y ?protowasm; `leerTabla` falta si está compilado sin `proto_leer_tabla`). En el
+ * navegador basta la URL; en Node, `bytes` es el contenido de `cocora_wasm_bg.wasm`.
  * @param {string} [url]
  * @param {Uint8Array} [bytes]
- * @returns {Promise<{ SimCliente: any, memory: WebAssembly.Memory } | null>} null si falta o no carga (un aviso, una vez)
+ * @returns {Promise<{ SimCliente: any, memory: WebAssembly.Memory, leerTabla?: Function } | null>}
+ *   null si falta o no carga (un aviso, una vez)
  */
 export async function loadWasmSim(url = '/shared/wasm/cocora_wasm.js', bytes = undefined) {
   try {
     const mod = await import(url);
     const exports = await mod.default(bytes === undefined ? undefined : { module_or_path: bytes });
     if (typeof mod.SimCliente !== 'function' || !exports?.memory) throw new Error('el módulo no trae SimCliente');
-    return { SimCliente: mod.SimCliente, memory: exports.memory };
+    const leerTabla = typeof mod.proto_leer_tabla === 'function' ? mod.proto_leer_tabla : undefined;
+    return { SimCliente: mod.SimCliente, memory: exports.memory, leerTabla };
   } catch (e) {
     if (!warnedLoad) {
       warnedLoad = true;
-      console.warn('[simwasm] no se cargó el WASM; la predicción sigue en JS:', e?.message ?? e);
+      console.warn('[wasm] no se cargó el WASM; se sigue en JS:', e?.message ?? e);
     }
     return null;
   }
@@ -255,8 +259,9 @@ class WasmSim {
     this.map = map;
     this.shadow = shadow;
     this.layout = layoutOf(wasm.SimCliente);
-    /** steps: pasos pedidos; fallbacks: pasos que dio stepPlayer porque el puente no los representa; failures:
-     * fallos del WASM (lo desactivan); mismatches: pasos de la sombra distintos; ms: tiempo en el puente y el WASM. */
+    /** steps: pasos pedidos; fallbacks: pasos que el WASM no dio (o que la sombra no comparó): el puente no los
+     * representa, o el simulador falló; failures: fallos del WASM (lo desactivan); mismatches: pasos de la sombra
+     * distintos; ms: tiempo en el puente y el WASM. */
     this.stats = { steps: 0, fallbacks: 0, failures: 0, mismatches: 0, ms: 0 };
     /** true tras un fallo del WASM (o tras `free`): los pasos siguientes los da stepPlayer. */
     this.disabled = false;
@@ -591,7 +596,10 @@ class WasmSim {
 
   runStep(state, input, dt, map, options) {
     this.stats.steps++;
-    if (this.disabled) return stepPlayer(state, input, dt, map, options);
+    if (this.disabled) {
+      this.stats.fallbacks++;
+      return stepPlayer(state, input, dt, map, options);
+    }
     if (!state || map !== this.map) {
       this.stats.fallbacks++;
       return stepPlayer(state, input, dt, map, options);
@@ -639,8 +647,8 @@ class WasmSim {
   }
 
   /**
-   * Da el paso en el WASM con el registro ya aplanado. Un `Err` del puente cuenta como `fallback`; un pánico (una trampa
-   * del WASM) lo desactiva.
+   * Da el paso en el WASM con el registro ya aplanado. Si no sale, cuenta como `fallback`; un pánico (una trampa del
+   * WASM) además lo desactiva.
    * @param {number} dt
    * @returns {boolean} si hay salida
    */
@@ -650,10 +658,10 @@ class WasmSim {
       this.core.paso(this.tiposView, this.numsView, this.texts.join(SEP), dt);
       return true;
     } catch (e) {
+      this.stats.fallbacks++;
       if (e instanceof WebAssembly.RuntimeError) {
         this.fail(e);
       } else {
-        this.stats.fallbacks++;
         if (!this.warnedFallback) {
           this.warnedFallback = true;
           console.warn('[simwasm] un paso va por JS:', e?.message ?? e);

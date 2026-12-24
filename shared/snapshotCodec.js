@@ -357,9 +357,15 @@ function droneFrom(row, c) {
   return d;
 }
 
+/** Lectores de las tablas binarias en JS; `?protowasm` pone los de Rust (client/js/net/wasmProto.js). */
+const JS_UNPACK = Object.freeze({ rows: unpackRows, deltaRows: unpackDeltaRows });
+
 /** Decodificador del cliente: reconstruye el snapshot completo con la caché de lo frío. */
 export class WorldTickDecoder {
-  constructor() {
+  /** @param {{ unpack?: { rows: typeof unpackRows, deltaRows: typeof unpackDeltaRows } }} [options] */
+  constructor({ unpack = JS_UNPACK } = {}) {
+    /** Con qué se leen las tablas binarias: no guarda estado, se puede cambiar a mitad de partida. */
+    this.unpack = unpack;
     /** @type {string[] | null} tabla de ids de jugador de la parte binaria */
     this.pid = null;
     /** @type {Map<string, any[]>} última fila caliente por jugador (base del envío diferencial) */
@@ -520,7 +526,7 @@ export class WorldTickDecoder {
       if (typeof msg.n === 'number') this.lastN = msg.n;
       if (msg.k) this.needsKeyframe = false;
       const pid = this.pid;
-      const { rows, rowIds } = unpackDeltaRows(msg.pb, PLAYER_COLUMNS, msg.st, esc, 0, (rowId) => (pid ? this.lastRows.get(pid[rowId]) : null));
+      const { rows, rowIds } = this.unpack.deltaRows(msg.pb, PLAYER_COLUMNS, msg.st, esc, 0, (rowId) => (pid ? this.lastRows.get(pid[rowId]) : null));
       const p = {};
       for (let i = 0; i < rows.length; i++) {
         const id = pid ? pid[rowIds[i]] : undefined;
@@ -534,9 +540,9 @@ export class WorldTickDecoder {
       }
       out.p = p;
     }
-    if (msg.wb) out.w = unpackRows(msg.wb, WILDLIFE_COLUMN_LIST, msg.st, esc, 1);
-    if (msg.vb) out.v = unpackRows(msg.vb, VEHICLE_COLUMN_LIST, msg.st, esc, 2);
-    if (msg.db) out.d = unpackRows(msg.db, DRONE_COLUMN_LIST, msg.st, esc, 3);
+    if (msg.wb) out.w = this.unpack.rows(msg.wb, WILDLIFE_COLUMN_LIST, msg.st, esc, 1);
+    if (msg.vb) out.v = this.unpack.rows(msg.vb, VEHICLE_COLUMN_LIST, msg.st, esc, 2);
+    if (msg.db) out.d = this.unpack.rows(msg.db, DRONE_COLUMN_LIST, msg.st, esc, 3);
     return out;
   }
 }

@@ -235,6 +235,7 @@ export class LocalPlayerController {
 
     this.isCrouching = false;
     this.isProne = false;
+    this.proneLockTimer = 0; // undefined <= 0 es falso: sin esto no se podía echar hasta la primera corrección del servidor
     this.isSliding = false;
     this.isSwimming = false;
     this.swimStrokeAccum = 0;

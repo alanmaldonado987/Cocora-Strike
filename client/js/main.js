@@ -106,7 +106,7 @@ import { SIGHTS } from '/shared/sights.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPingMeter } from './net/pingMeter.js';
-import { simWasmModeFromUrl } from './net/prediction.js';
+import { protoWasmModeFromUrl, simWasmModeFromUrl } from './net/prediction.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels, createCocoraModel, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
@@ -521,14 +521,86 @@ async function buildMatchMap(seed, mapId) {
 
 /** Con qué predice el jugador local (?simwasm o ?simwasm=sombra; net/prediction.js). Sin el parámetro, null. */
 const simWasmMode = simWasmModeFromUrl(urlParams);
+/** Con qué se leen las tablas del world_tick (?protowasm o ?protowasm=sombra), aunque el WASM no cargue. Sin él, null. */
+const protoWasmMode = protoWasmModeFromUrl(urlParams);
 /** La carga del WASM (una por página) y lo que tardó en armarse el simulador del último mapa, en ms (?debug). */
 let wasmSimLoad = null;
 let wasmSimBuildMs = null;
+
+/**
+ * Con ?simwasm o ?protowasm, el informe de cada partida (net/wasmReport.js): al acabar o salir manda una línea MEDIDA.
+ * Sin ellos es null y no se mide ni se manda nada.
+ */
+let wasmReport = null;
+/** De qué partida es el informe: el id del servidor sube en cada ronda de Equipos, así que se le restan las rondas. */
+let reportMatch = 0;
+if (simWasmMode || urlParams.has('protowasm')) {
+  import('./net/wasmReport.js')
+    .then(({ createWasmReport }) => {
+      wasmReport = createWasmReport({ send: (fields) => window.__errorLog?.report('medida', 'Informe de partida', { ctx: fields }) });
+      // Con la pestaña oculta no hay fotogramas: ese rato no es tiempo jugado
+      document.addEventListener('visibilitychange', syncReportPlaying);
+      window.addEventListener('pagehide', finishReport); // cerrar o recargar a mitad de partida (el envío usa keepalive)
+    })
+    .catch((err) => console.warn('[informe] no se cargó net/wasmReport.js:', err));
+}
+
+/** Las cuentas de ahora. Sin simulador o sin decodificador, las suyas quedan sin valor (no en 0). */
+function reportTotals() {
+  const sim = localPlayer.wasmSim;
+  const proto = protoWasmUnpack?.stats;
+  return {
+    sim,
+    steps: sim?.stats.steps,
+    fallbacks: sim?.stats.fallbacks,
+    failures: sim?.stats.failures,
+    mismatches: sim?.stats.mismatches,
+    corrections: localPlayer.predStats.corrections,
+    protoTables: proto?.tables,
+    protoMismatches: proto?.mismatches,
+    protoFallbacks: proto?.fallbacks
+  };
+}
+
+/** El tiempo jugado cuenta solo vivo, en la partida y con la pestaña a la vista. */
+function syncReportPlaying() {
+  wasmReport?.playing(inGameView() && localPlayer.alive && !document.hidden, localPlayer.predStats.corrections);
+}
+
+function reportInfo() {
+  return {
+    modo: simWasmMode ?? 'js',
+    proto: protoWasmMode ?? 'js',
+    mapa: currentMap?.mapId ?? '',
+    calidad: quality.id,
+    jugador: net.lastJoinName || ''
+  };
+}
+
+/** Fin de la partida o salida. */
+function finishReport() {
+  wasmReport?.finish(reportTotals(), reportInfo());
+}
+
+/**
+ * Llegan los datos de una partida, antes de tocar el mapa: si el informe abierto es de otra, se cierra con lo de ahora.
+ * @param {{ matchId: number, teams?: { round?: number } | null }} data
+ */
+function noteReportMatch(data) {
+  reportMatch = data.matchId - (data.teams?.round ?? 1);
+  wasmReport?.closeIfOther(reportMatch, reportTotals(), reportInfo());
+}
 
 /** Suelta el simulador del mapa anterior: su mapa de Rust y el `updateSouthClock` que envolvía (net/wasmSim.js). */
 function dropWasmSim() {
   localPlayer.wasmSim?.free();
   localPlayer.wasmSim = null;
+}
+
+/** El módulo de net/wasmSim.js y el WASM, que se carga una vez por página: lo comparten ?simwasm y ?protowasm. */
+async function loadWasmModule() {
+  const { loadWasmSim, createWasmSim } = await import('./net/wasmSim.js');
+  return { createWasmSim, wasm: await (wasmSimLoad ??= loadWasmSim()) };
 }
 
 /**
@@ -541,8 +613,7 @@ async function prepareWasmSim(map) {
   if (!map || localPlayer.wasmSim?.map === map) return;
   dropWasmSim();
   try {
-    const { loadWasmSim, createWasmSim } = await import('./net/wasmSim.js');
-    const wasm = await (wasmSimLoad ??= loadWasmSim());
+    const { createWasmSim, wasm } = await loadWasmModule();
     // Otro mapa lo reemplazó mientras cargaba, u otra llamada ya lo creó
     if (currentMap !== map || localPlayer.wasmSim) return;
     const t0 = performance.now();
@@ -569,6 +640,11 @@ function matchDrawable() {
   mapLoading.hide();
   if (mapLoadingSent) net.mapReady();
   mapLoadingSent = false;
+  // (el precalentado puede acabar cuando ya se salió a la sala o ya terminó la partida: ahí no empieza informe)
+  if (wasmReport && inGameView()) {
+    wasmReport.begin(reportTotals(), reportMatch);
+    syncReportPlaying();
+  }
 }
 
 /**
@@ -1345,6 +1421,7 @@ const net = new NetworkManager(scene, {
     else hud.showToast('Conexión perdida con el servidor… reconectando', 'wifi-off');
   },
   onKicked({ by, reason, max } = {}) {
+    finishReport();
     // También la sala llena y la misma partida abierta en otra pestaña (server/connections.js)
     const [title, note] = reason === 'full'
       ? ['La sala está llena', max ? `Ya hay ${max} jugadores. Vuelve a intentarlo cuando salga alguien.` : 'Vuelve a intentarlo en un momento.']
@@ -1425,6 +1502,7 @@ const net = new NetworkManager(scene, {
     // Modo Equipos: cada ronda nueva llega como GAME_STARTED; quien salió a la sala abandonó esa partida y no vuelve a sus
     // rondas siguientes (una partida nueva empieza en la ronda 1 y en esa sí entra)
     if (leftMatch && data.teams?.round > 1) return;
+    noteReportMatch(data);
     // Partida nueva (no otra ronda de Equipos): el avión espera a que esta página la pueda dibujar (matchDrawable)
     if (!(data.teams?.round > 1) && !mapLoadingSent) {
       mapLoadingSent = true;
@@ -1594,6 +1672,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    noteReportMatch(data);
     if (!mapIsBuilt(data.seed, sanitizeMapId(data.mapId))) {
       buildMatchMap(data.seed, sanitizeMapId(data.mapId)).then((ok) => {
         if (ok && net.matchId === data.matchId) this.onJoinedMidgame(data);
@@ -2396,6 +2475,7 @@ const net = new NetworkManager(scene, {
   },
 
   onGameOver(data) {
+    finishReport(); // (Equipos y Resurgimiento: solo al acabar la partida, no en cada ronda)
     killcam.stop();
     hideDeathUi();
     document.exitPointerLock?.();
@@ -2434,6 +2514,7 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    finishReport(); // por si la sala volvió sin pantalla final
     // Igual que al abandonar (leaveMatchToLobby): sin esto el panel del dron quedaba encima de la sala y seguía mandando
     // el control del dron de la partida anterior
     droneControl.reset();
@@ -2805,6 +2886,7 @@ window.addEventListener('blur', releaseRevive);
 
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
+  finishReport();
   resetDeathSummary();
   droneControl.reset();
   world.syncDrones([]);
@@ -3455,12 +3537,18 @@ const pingMeter = createPingMeter({
     if (!el) return;
     el.textContent = ms === null ? '--' : `${ms} ms`;
     el.className = `fps-${level}`;
-  }
+  },
+  onSample: (ms) => wasmReport?.ping(ms)
 });
 // Contador de FPS del HUD (se actualiza dos veces por segundo; el DOM no se toca por fotograma)
 const fpsMeter = createFpsMeter({
   onUpdate(fps, level, worstMs) {
-    if (getSettings().showFps && inGameView()) pingMeter.tick();
+    if (wasmReport) {
+      wasmReport.fps(fps); // la ventana que acaba de pasar, antes de mirar cómo se está ahora
+      syncReportPlaying();
+    }
+    // Con el informe, el ping se mide aunque el contador esté oculto
+    if ((getSettings().showFps || wasmReport) && inGameView()) pingMeter.tick();
     const el = ui.fpsCount;
     if (!el) return;
     el.textContent = String(fps);
@@ -3974,6 +4062,29 @@ net.startGame = (options = {}) => {
   });
 };
 if (window.__cocoro) Object.assign(window.__cocoro, { net, killcam, replayRecorder });
+
+/** Con ?protowasm (o =sombra), los lectores de Rust ya puestos; sin ellos se lee en JS. */
+let protoWasmUnpack = null;
+
+/** Pone en la red los lectores de Rust de las tablas del world_tick (net/wasmProto.js). Hasta que carga, JS. */
+async function prepareWasmProto() {
+  try {
+    const { createWasmUnpack } = await import('./net/wasmProto.js');
+    const { wasm } = await loadWasmModule();
+    protoWasmUnpack = createWasmUnpack(wasm, { shadow: protoWasmMode === 'sombra' });
+    if (protoWasmUnpack) net.setUnpack(protoWasmUnpack);
+    else console.warn('[protowasm] no hay decodificador en el WASM (npm run wasm); el world_tick se lee en JS');
+  } catch (err) {
+    console.warn('[protowasm] no se preparó el decodificador; el world_tick se lee en JS:', err);
+  }
+}
+if (urlParams.has('protowasm')) prepareWasmProto();
+if (window.__cocoro) {
+  window.__cocoro.protoWasm = () => ({
+    mode: protoWasmMode ?? 'js',
+    stats: protoWasmUnpack ? { ...protoWasmUnpack.stats } : null
+  });
+}
 // Qué se estaba haciendo, para el registro de errores (core/errorLog.js): se lee cada segundo, solo campos simples
 const gpuName = (() => {
   const gl = renderer.getContext?.();

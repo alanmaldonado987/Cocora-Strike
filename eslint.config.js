@@ -58,7 +58,7 @@ export default [
           property,
           message: `En shared/ usa d${property} de shared/detMath.js: Math.${property} cambia entre motores y sistemas.`
         })),
-        ...['log', 'log2', 'log10', 'log1p', 'expm1', 'sinh', 'cosh', 'tanh', 'cbrt'].map((property) => ({
+        ...['log', 'log2', 'log10', 'log1p', 'expm1', 'sinh', 'cosh', 'tanh', 'cbrt', 'asinh', 'acosh', 'atanh'].map((property) => ({
           object: 'Math',
           property,
           message: `Math.${property} cambia entre motores y sistemas y no tiene versión determinista: agrégala a shared/detMath.js si la necesitas.`

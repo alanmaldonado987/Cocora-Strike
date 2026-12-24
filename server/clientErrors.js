@@ -8,10 +8,10 @@ import path from 'node:path';
 import { format } from 'node:util';
 
 export const MAX_PER_MINUTE = 20;
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const KEEP_DAYS = 14;
 const FILE = /^errores-\d{4}-\d{2}-\d{2}\.log$/;
-const KINDS = { error: 'ERROR', congelado: 'CONGELADO', grafica: 'GRÁFICA', cierre: 'CIERRE DE GOLPE' };
+const KINDS = { error: 'ERROR', congelado: 'CONGELADO', grafica: 'GRÁFICA', cierre: 'CIERRE DE GOLPE', medida: 'MEDIDA' };
 
 /** Texto imprimible en una línea (o varias, con `lines`): sin caracteres de control ni secuencias de la terminal. */
 function clean(v, max, lines = false) {
